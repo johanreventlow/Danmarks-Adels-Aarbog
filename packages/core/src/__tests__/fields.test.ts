@@ -172,6 +172,33 @@ describe('kortLivsdato — årstal med bogens forbehold', () => {
     expect(kortLivsdato('1712 i Kiel, eller efter kirkebogen i Slesvig 1713')).toBe('1712');
     expect(kortLivsdato('1496 - 10. okt.')).toBe('1496');
   });
+  test.each([
+    ['levede 1363 eller 1364, var død 1370', '1363/1370'],
+    ['levede 1599 eller 1600', '1599/1600'],
+    ['mellem 14. juni og 2. maj 1364, og begravet 1365', '1364'],
+    ['1599 på vejen mellem Kiel og Slesvig (bisat 1601 og flyttet 1605)', '1599'],
+    ['mellem jul og nytår 1599 (kirkebogen og epitafiet 1600)', '1599'],
+    ['3. eller 4. maj 1599 eller 1600', '1599 eller 1600'],
+    ['12./13. jan. 1599 eller 1600', '1599 eller 1600'],
+    ['1712 (25. marts) eller 1713', '1712 eller 1713'],
+    ['1599? eller 1600', '1599 eller 1600'],
+    ['1599 – 3. maj 1600', '1599–1600'],
+    ['1599- 1600', '1599-1600'],
+    ['1599 eller 1600/01', '1599 eller 1600/01'],
+    ['mellem ca. 1363 og 1364', 'ca. 1363/1364'],
+    ['mellem 159(8?) og 1600', '159(8?)/1600'],
+    ['1599 eller gift 1620', '1599'],
+    ['1599 eller over 100 år gammel', '1599'],
+    ['1599 - 1200 daler', '1599'],
+  ])('to år læses kun, når teksten siger det: %s', (tekst, ventet) => {
+    expect(kortLivsdato(tekst)).toBe(ventet);
+  });
+  test('en lang tekst uden årspar læses hurtigt', () => {
+    const foer = performance.now();
+    kortLivsdato('mellem 1599 '.repeat(2000));
+    kortLivsdato('3. maj '.repeat(3000));
+    expect(performance.now() - foer).toBeLessThan(1000);
+  });
   test('forbehold skrevet med punktum bevares', () => {
     expect(kortLivsdato('AFT. 1767 i Kiel')).toBe('efter 1767');
     expect(kortLivsdato('BEF. 1767/68')).toBe('før 1767/68');

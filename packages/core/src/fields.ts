@@ -32,32 +32,41 @@ const FORBEHOLD_SOM: Record<string, string> = {
   'o.': 'ca.', 'omkr.': 'ca.', omkring: 'ca.', circa: 'ca.', abt: 'ca.', 'abt.': 'ca.', 'eft.': 'efter', aft: 'efter', 'aft.': 'efter', bef: 'før', 'bef.': 'før',
   'var †': 'senest', 'var død': 'senest',
 };
-// Første år med alt foran sig, »eller«, og næste år med højst tre ord eller tal foran (»kort før«, »4. juni«).
-const ENTEN_ELLER = /^(\D*(?:\d{1,2}\D+)?\d{3,4}(?:\(\d\?\))?(?:\s*\(\?\))?)[\s,(]+(?:eller|el\.)\s+((?:[\p{L}\d]{1,9}\.?\s+){0,3}\d{3,4}(?!\d)(?:\(\d\?\))?(?:\s*\(\?\))?)/iu;
+// To mulige år skrevet som »1599 eller 1600«, »1599 – 1600« eller »mellem 3. maj 1599 og 1600«. Mellem årstallene må der kun
+// stå dage, måneder, forbehold og en kort parentes (»(?)«, »(2. maj)«); ellers handler »eller« og »og« om noget andet end
+// året (»1712 i Kiel, eller …«, »mellem jul og nytår 1599«), og teksten læses som én dato.
+const AARSTAL = '(?<!\\d)(?:\\d{4}|\\d{3}\\(\\d\\?\\))(?!\\d)';
+const FYLD = '(?:(?:\\d{1,2}\\.?(?:/\\d{1,2}\\.?)?|(?:jan|feb|mar|apr|maj|may|jun|jul|aug|sep|okt|oct|nov|dec)\\p{L}*\\.?|ca\\.|o\\.|omkr\\.|omkring|kort|før|efter|senest|tidligst|formentlig)\\s+){0,5}';
+const NOTE = '(?:\\??\\s*\\((?:\\?|\\d{1,2}\\.? ?\\p{L}+\\.?)\\)|\\?)?';
+const MELLEM = new RegExp(`mellem\\s+(${FYLD}${AARSTAL}${NOTE}),?\\s+og\\s+(${FYLD}${AARSTAL}${NOTE})`, 'iu');
+const ENTEN_ELLER = new RegExp(`^((?:(?!\\d{3}).)*${AARSTAL}${NOTE})[\\s,]*\\(?(?:eller|el\\.)\\s+(${FYLD}${AARSTAL}(?:[/–—-]\\d{2,4})?${NOTE})`, 'iu');
+const SPAEND = new RegExp(`^((?:(?!\\d{3}).)*${AARSTAL}${NOTE})(?:\\s+([/–—-])\\s*|([/–—-])\\s+)(${FYLD}${AARSTAL}${NOTE})`, 'iu');
 export function kortLivsdato(tekst: string): string {
   // »+« er 1939-OCR'ens † (»+ ung«). MIDLERTIDIG (#604): fjernes, når datoerne er OCR-rettet.
   const t = visDato(tekst).replace(/^[*†+\s]+/, '').replace(/\s+/g, ' ').trim();
-  const mellem = /mellem\b.*?(?<!\d)(\d{3,4})\b.*?\bog\b.*?(?<!\d)(\d{3,4})\b/i.exec(t);
-  if (mellem) return mellem[1] === mellem[2] ? mellem[1] : `${mellem[1]}/${mellem[2]}`;
-  // »1599 eller 1600« er to mulige år, og begge vises. Mellem årstallene må der kun stå et (?), en parentes, dag, måned
-  // og forbehold; ellers handler »eller« om noget andet end året (»1712 i Kiel, eller …«).
-  const enten = ENTEN_ELLER.exec(t);
-  if (enten) {
-    const [a, b] = [kortLivsdato(enten[1]), kortLivsdato(enten[2])];
-    return a === b ? a : `${a} eller ${b}`;
-  }
+  const toAar = (foerste: string, sidste: string, tegn: string): string => {
+    const [a, b] = [kortLivsdato(foerste), kortLivsdato(sidste)];
+    return a === b ? a : a + tegn + b;
+  };
+  const mellem = MELLEM.exec(t);
+  if (mellem) return toAar(mellem[1], mellem[2], '/');
   // »levede 1363, var død Aaret efter (1364)« → 1363/1364; »levede 1626, men død ikke længe efter« → efter 1626.
   if (/^levede\b/i.test(t)) {
     const aar = [...t.matchAll(/\d{3,4}/g)].map((x) => x[0]);
     if (aar.length >= 2) return `${aar[0]}/${aar[aar.length - 1]}`;
     if (aar.length === 1) return `efter ${aar[0]}`;
   }
-  const m = /(\d{3,4})(\(\d\?\))?([/–—-]\d{2,4}|\s+[/–—-]\s*\d{4}(?!\d))?/.exec(t);
+  const enten = ENTEN_ELLER.exec(t);
+  if (enten) return toAar(enten[1], enten[2], ' eller ');
+  // »1599 - 1200 daler« er ikke et spænd: det sidste år skal ligge efter det første.
+  const spaend = SPAEND.exec(t);
+  if (spaend && (parseYear(spaend[4]) ?? 0) >= (parseYear(spaend[1]) ?? 0)) return toAar(spaend[1], spaend[4], spaend[2] ?? spaend[3]);
+  const m = /(\d{3,4})(\(\d\?\))?([/–—-]\d{2,4})?/.exec(t);
   if (!m) return t;
   const ord = [...t.slice(0, m.index).matchAll(FORBEHOLD)].pop()?.[1].toLowerCase().replace('vistnok', 'vist nok');
   const forbehold = ord ? (FORBEHOLD_SOM[ord] ?? ord) + ' ' : '';
   const tvivl = /^\s*\(\?\)/.test(t.slice(m.index + m[0].length)) ? '?' : '';
-  return forbehold + m[0].replace(/\s+/g, '') + tvivl;
+  return forbehold + m[0] + tvivl;
 }
 
 // Som kortLivsdato, men med årstallet som reserve, når bogens tekst mangler. Null, når begge mangler.
