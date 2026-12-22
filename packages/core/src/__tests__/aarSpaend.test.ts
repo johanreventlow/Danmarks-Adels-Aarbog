@@ -71,7 +71,13 @@ test('dåb med s.å. opløses mod fødslen', () => {
     .toEqual({ fra: 1720, til: 1720, omtrentlig: false, relationId: null });
 });
 
-test.each([undefined, 'ca. 1720', '21. marts 1720'])('dåb med s.å. forkaster en ubrugelig reference (%s)', (foedtTekst) => {
+test('dåb med s.d. opløses som på personsiden, når fødslen har året først', () => {
+  const dato = { ...tomDato, date_raw: 'døbt s.d.' };
+  expect(begivenhedsSpaend('dåb', dato, { ...person, foedtTekst: '1720 (14. jan.)' }))
+    .toEqual({ fra: 1720, til: 1720, omtrentlig: false, relationId: null });
+});
+
+test.each([undefined, 'ca. 1720', 'ABT 1720', '21. marts 1720'])('dåb med s.å. forkaster en ubrugelig reference (%s)', (foedtTekst) => {
   const dato = { ...tomDato, date_raw: 'døbt 20. marts s.å.' };
   expect(begivenhedsSpaend('dåb', dato, { ...person, foedtTekst })).toBeNull();
 });
