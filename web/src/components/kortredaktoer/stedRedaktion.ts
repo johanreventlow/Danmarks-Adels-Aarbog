@@ -1,24 +1,7 @@
 import { distanceKm } from '@daa/core';
-import type { HistPost } from '../../data/historik';
 import type { KortListe, Navneform, RegisterSted } from '../../data/kortredaktoer';
 import type { StrukturFejl } from '../../data/redaktionWrite';
 import { stedformNorm } from './stedNavneTjek';
-
-function tidIMikrosekunder(tidspunkt?: string): number {
-  // Date.parse håndterer tidszonen, men afkorter brøkdelen efter millisekunder.
-  const rest = tidspunkt?.match(/\.\d{3}(\d{1,3})/)?.[1] ?? '';
-  return Date.parse(tidspunkt ?? '') * 1000 + Number(rest.padEnd(3, '0'));
-}
-
-export function vaelgFortrydPost(foer: HistPost[], efter: HistPost[]): HistPost | null {
-  const foerIds = new Set(foer.map((post) => post.id));
-  const nyesteFoer = Math.max(-Infinity, ...foer.map((post) => tidIMikrosekunder(post.createdAt)));
-  const kandidater = efter.filter((post) => (
-    !foerIds.has(post.id) && (post.operation === 'steder' || post.operation === 'red_slet_sted') // #746: sletningen har egen operation
-      && tidIMikrosekunder(post.createdAt) > nyesteFoer
-  ));
-  return kandidater.length === 1 && kandidater[0].canReverse === true ? kandidater[0] : null;
-}
 
 export function foreslaaDetalje(kildeNavn: string | null, maalNavn: string | null): string {
   const kilde = kildeNavn?.trim();

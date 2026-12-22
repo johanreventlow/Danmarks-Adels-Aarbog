@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { KortGods, KortSted, Navneform } from '../../../data/kortredaktoer';
 import { ugemteFormularer } from '../../../data/ugemt';
 import { UgemtDialog } from '../../UgemtDialog';
-import { StedPlacering } from '../StedPlacering';
+import { StedSide } from '../../../test/stedHarness';
+import type { StedPlacering } from '../StedPlacering';
 
 const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn(), brug: vi.fn(), register: vi.fn(), former: vi.fn(), kort: vi.fn() }));
 vi.mock('../../../data/kortredaktoer', async (orig) => ({
@@ -18,11 +19,8 @@ vi.mock('../../../data/kortredaktoer', async (orig) => ({
 vi.mock('../../../data/redaktionWrite', async (orig) => ({
   ...(await orig<typeof import('../../../data/redaktionWrite')>()), submitChange: mocks.submit,
 }));
-vi.mock('../../../data/historik', async (orig) => ({
-  ...(await orig<typeof import('../../../data/historik')>()), fetchHistorik: vi.fn(async () => []),
-}));
 vi.mock('../../HistorikPanel', () => ({
-  HistorikPanel: (p: { onFortryd?: (post: unknown, force: boolean) => unknown }) => <button type="button" onClick={() => void p.onFortryd?.({ id: '-99' }, false)}>Fortryd i historik</button>,
+  HistorikPanel: (p: { fortryd?: (s: unknown, valgt: unknown, force: boolean) => unknown }) => <button type="button" onClick={() => void p.fortryd?.({ id: -99 }, null, false)}>Fortryd i historik</button>,
 }));
 vi.mock('../PlaceringsKort', () => ({ PlaceringsKort: (p: unknown) => { mocks.kort(p); return null; } }));
 vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
@@ -50,7 +48,7 @@ const ugemt = () => screen.queryByRole('dialog', { name: 'Du har ugemte ændring
 const findUgemt = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const iRo = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const vis = (over: Partial<Parameters<typeof StedPlacering>[0]> = {}) => {
-  const el = (o: Partial<Parameters<typeof StedPlacering>[0]>) => <><StedPlacering role="redaktion" dryRun={false} fortryd={vi.fn(async () => 'ok' as const)} {...over} {...o} /><UgemtDialog /></>;
+  const el = (o: Partial<Parameters<typeof StedPlacering>[0]>) => <><StedSide role="redaktion" dryRun={false} fortryd={vi.fn(async () => 'ok' as const)} {...over} {...o} /><UgemtDialog /></>;
   const r = render(el({}));
   return { ...r, igen: (o: Partial<Parameters<typeof StedPlacering>[0]>) => r.rerender(el(o)) };
 };
@@ -114,7 +112,7 @@ describe('punktet på kortet', () => {
     await act(async () => { svar.loes(gemt()); });
     expect(noegler()).toEqual([]); // straks efter det bekræftede gem, før listen er hentet igen
     await act(async () => { hentning.loes({ steder: [{ ...A, lat: 55.1, lon: 10.2, koord_sikkerhed: 'sikker' }, B, C], godser: [GODS] }); });
-    await screen.findByText('Gemt.');
+    await screen.findByTestId('kvittering-tekst');
     expect(noegler()).toEqual([]);
     expect(koord().value).toBe('55.100000, 10.200000');
   });
@@ -254,7 +252,7 @@ describe('punktet på kortet', () => {
       klik('Fjern punkt');
       saetSteder([A, B, { ...P, lat: null, lon: null, koord_sikkerhed: null }]);
       fireEvent.click(d().getByRole('button', { name: 'Fjern punktet' }));
-      await screen.findByText('Gemt.');
+      await screen.findByTestId('kvittering-tekst');
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(koord().value).toBe('');
       expect(omtrentlig().checked).toBe(false);
@@ -430,7 +428,7 @@ describe('punktet på kortet', () => {
     await act(async () => { svar.loes(gemt(77)); });
     await iRo();
     expect(screen.getAllByText('Andet Eksempel')).toHaveLength(2); // rækken og ruden
-    expect(screen.queryByText('Gemt.')).toBeNull();
+    expect(screen.getByText('Ændring i ›Eksempelgård‹')).toBeTruthy(); // kvitteringen siger, hvilken post den gælder
     skriv(koord(), '56.1, 11.2');
     expect(noegler()).toEqual(['kort:placering:sted:-2']);
   });

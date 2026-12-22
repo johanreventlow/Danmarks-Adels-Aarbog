@@ -3259,6 +3259,7 @@ DECLARE
     'public.red_slet_person_preview(bigint)'::regprocedure,
     'public.red_slet_person_helt(bigint,text)'::regprocedure,
     'public.red_slet_person_helt_preview(bigint)'::regprocedure,
+    to_regprocedure('public.red_person_navn_i_log(bigint)'),  -- person-navn-i-log (#783), defineres sidst
     'public.red_slettede_personer(integer)'::regprocedure,
     'public.red_person_purge_udbakke()'::regprocedure,
     'public.red_person_purge_udbakke_kvitter(text,text)'::regprocedure,
@@ -16608,6 +16609,35 @@ BEGIN
   RAISE NOTICE 'OK: fortryd-kaskade — fortrydelsen kender alle % kaskader mellem loggede tabeller, og de seks sletninger er handlinger', cardinality(v_maalt);
 END $verify_fortryd_kaskade$;
 -- END-VERIFY fortryd-kaskade
+
+-- BEGIN-VERIFY person-navn-i-log
+-- ===== Navnet i ændringsloggens tekster om andre (#783, blok person-navn-i-log) =====
+-- Adfærden bevises i tests/sql/test-person-purge.sql, gruppen navn_i_log. Læser kun.
+DO $verify_person_navn_i_log$
+DECLARE f regprocedure := to_regprocedure('public.red_person_navn_i_log(bigint)'); v_krop text;
+BEGIN
+  IF f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-navn-i-log — public.red_person_navn_i_log(bigint) mangler';
+  END IF;
+  -- STABLE: PostgreSQL afviser selv enhver skrivning fra funktionen.
+  IF NOT (SELECT p.prosecdef AND p.provolatile = 's'
+            AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog, public, private', 'jit=off'] FROM pg_proc p WHERE p.oid = f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-navn-i-log — funktionen skal være STABLE, SECURITY DEFINER og have fast search_path og jit=off';
+  END IF;
+  IF has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('service_role', f, 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', f, 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-navn-i-log — funktionen skal kun kunne kaldes af authenticated';
+  END IF;
+  v_krop := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = f);
+  IF strpos(v_krop, 'IF public.current_rolle() IS DISTINCT FROM ''redaktion'' THEN RAISE EXCEPTION ''Kun redaktion''') = 0
+     OR strpos(v_krop, 'IF public.current_rolle()') > strpos(v_krop, 'person_purge_findes') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-navn-i-log — rollen skal kontrolleres som det første';
+  END IF;
+  RAISE NOTICE 'OK: person-navn-i-log — søgningen er skrivebeskyttet, kun for redaktionen og lukket for anon';
+END $verify_person_navn_i_log$;
+-- END-VERIFY person-navn-i-log
 
 -- BEGIN-VERIFY import-l1b-rester
 -- 7b L1b-rester: (a) de tre fremmednøgleindeks, (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med, (d) tillægsgodkendelsen

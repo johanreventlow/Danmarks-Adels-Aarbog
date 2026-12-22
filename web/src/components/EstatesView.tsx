@@ -8,7 +8,7 @@ import { withUrl } from '../data/media';
 import type { EstateInfo, EstateItem, HoererUnder } from '../data/public';
 import type { Ejerraekke, EjerRaekke } from '../data/ejerraekke';
 import type { Geo } from '../data/types';
-import { EMPTY_GEO, estatePoints, periodeVisning, estateArtEtiket, MAJORAT_SLAGS, type EstateSlags } from '@daa/core';
+import { compareDanish, EMPTY_GEO, estatePoints, periodeVisning, estateArtEtiket, MAJORAT_SLAGS, type EstateSlags } from '@daa/core';
 import { NarrativRenderer } from './NarrativRenderer';
 import { Lightbox } from './Lightbox';
 import { ViewHeader, MediaThumb } from './primitives';
@@ -37,12 +37,13 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
   useEffect(() => { if (viewMode === 'kort') onBehovGeo?.(); }, [viewMode, onBehovGeo]);
   // Stabil reference: et nyt array pr. gengivelse ville få kortet til at bygge samlingen igen, lukke boksen og zoome ud.
   const points = useMemo(() => (geo ? estatePoints(geo) : []), [geo]);
+  const iOrden = useMemo(() => [...estates ?? []].sort((x, y) => compareDanish(x.navn, y.navn)), [estates]);
   if (estateId) {
     if (estatesFejl) return <HentFejl helSide onRetry={onRetryEstates} />;
-    if (!estates) return <p style={{ padding: 40, margin: 0, fontFamily: T.sans, color: T.inkMuted }}>Henter besiddelsen …</p>;
+    if (!estates) return <p style={{ padding: '40px clamp(16px, 4vw, 40px)', margin: 0, fontFamily: T.sans, color: T.inkMuted }}>Henter besiddelsen …</p>;
     if (!estate) {
       return (
-        <div style={{ padding: 40 }}>
+        <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
           <Tilstand helSide etiket="Findes ikke" titel="Besiddelsen findes ikke i Aarbogen"
             handlinger={<Link href={besiddelserHref} onNavigate={onBesiddelser} style={{ ...tilstandSekundaer }}>Alle slægtens besiddelser</Link>}>
             Linket peger på en besiddelse, Aarbogen ikke har, eller som er fjernet.
@@ -82,7 +83,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
         ) : <div style={{ color: T.inkMuted }}>Ingen besiddelser er kortlagt endnu.</div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(220px,1fr))', gap: 12 }}>
-          {estates.map((e) => (
+          {iOrden.map((e) => (
             <Link key={e.id} href={estatePath(e.id)} onNavigate={() => onOpen(e.id)} style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 13, padding: 15, boxShadow: '0 1px 2px rgba(34,31,26,.03)', display: 'block' }}>
               <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 8, background: T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 17, color: T.bordeaux }}>⌂</span>
               <div style={{ fontFamily: T.serif, fontSize: 20, fontWeight: 600, lineHeight: 1.05, marginTop: 11 }}>{e.navn}</div>
@@ -98,7 +99,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
 
 function HentFejl({ onRetry, helSide = false }: { onRetry: () => void; helSide?: boolean }) {
   return (
-    <div style={{ padding: 40 }}>
+    <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
       <Tilstand fejl helSide={helSide} etiket="Fejl" titel="Besiddelserne kunne ikke hentes"
         handlinger={<button type="button" onClick={onRetry} style={tilstandSekundaer}>Prøv igen</button>}>
         Forbindelsen til arkivet svigtede et øjeblik. Prøv igen om lidt.
@@ -123,7 +124,7 @@ function BesiddelseSide({ estate, estates, hoererUnder, onOpen, info, ejere, onR
   return (
     <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '20px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: 28, fontFamily: T.sans, color: T.ink }}>
       <nav aria-label="Brødkrumme" style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>
-        <Link href="/" style={{ color: T.bordeaux }}>Aarbogen</Link> / <Link href={slaegtPath(slaegt.slug)} style={{ color: T.bordeaux }}>{slaegt.navn}</Link> / <Link href={besiddelserHref} onNavigate={onBesiddelser} style={{ color: T.bordeaux }}>Besiddelser</Link> / <span aria-current="page">{estate.navn}</span>
+        <Link href="/" style={{ color: T.bordeaux, textDecoration: 'underline' }}>Aarbogen</Link> / <Link href={slaegtPath(slaegt.slug)} style={{ color: T.bordeaux, textDecoration: 'underline' }}>{slaegt.navn}</Link> / <Link href={besiddelserHref} onNavigate={onBesiddelser} style={{ color: T.bordeaux, textDecoration: 'underline' }}>Besiddelser</Link> / <span aria-current="page">{estate.navn}</span>
       </nav>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: smal ? 28 : 40, alignItems: 'flex-start' }}>
         <article style={{ flex: '999 1 600px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 28 }}>

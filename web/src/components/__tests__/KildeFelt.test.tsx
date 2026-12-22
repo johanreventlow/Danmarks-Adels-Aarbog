@@ -81,7 +81,7 @@ test('fejl vises som alert, advarsel som tekst, dryRun med sin tekst', () => {
   vis({ fejl: 'KILDE_UKENDT: ukendt', advarsel: 'Den gemte side (PDF 544) kunne ikke omregnes. Skriv den trykte side.', dryRun: true });
   expect(screen.getByRole('alert').textContent).toContain('KILDE_UKENDT: ukendt');
   expect(screen.getByText('Den gemte side (PDF 544) kunne ikke omregnes. Skriv den trykte side.')).toBeTruthy();
-  expect(screen.getByText('Siden er ikke kontrolleret i prøvetilstand')).toBeTruthy();
+  expect(screen.getByText('Siden er ikke kontrolleret i øvetilstand')).toBeTruthy();
 });
 
 test('to forekomster: hver label peger på sit eget felt, og radiogrupperne er adskilte', () => {
@@ -128,7 +128,7 @@ test('kilder uden år sorteres sidst, stabilt', () => {
 test('ingen alert og ingen dry-run-tekst som standard', () => {
   vis();
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.queryByText('Siden er ikke kontrolleret i prøvetilstand')).toBeNull();
+  expect(screen.queryByText('Siden er ikke kontrolleret i øvetilstand')).toBeNull();
 });
 
 // #389 (review): en forudfyldt kilde, der ikke er i listen (fx fordi kildelisten ikke kunne hentes), vises som »Kilde #id«

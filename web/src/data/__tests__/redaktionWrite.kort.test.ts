@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { oversaetFejl, submitChange } from '../redaktionWrite';
 import { supabase } from '../../supabase';
 
+import { rpcSvar } from '../../test/rpcSvar';
 vi.mock('../../supabase', () => ({
   supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } },
 }));
@@ -16,9 +17,9 @@ describe('PLACE_I_BRUG fra fortryd', () => {
   });
 
   it('en rpc-fejl ved fortryd når redaktøren læsbart (samme sti som Redaktion.fortrydChangeSet)', async () => {
-    vi.mocked(supabase.rpc).mockResolvedValue({
+    vi.mocked(supabase.rpc).mockReturnValue(rpcSvar({
       data: null, error: { message: 'PLACE_I_BRUG: sted 12 er stadig i brug (fact.sted_id=2)', code: '23503' },
-    } as never);
+    }) as never);
     const fejl = await submitChange({ art: 'fortryd', subjektType: 'estate', subjektId: '', payload: { changeSetId: 5, force: false } },
       { dryRun: false, role: 'redaktion' }).catch((e: Error) => e);
     expect(fejl).toBeInstanceOf(Error);

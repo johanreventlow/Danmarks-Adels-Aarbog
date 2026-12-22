@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
+import { linje, saet } from '../../../test/historikFixtur';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import { hentKortredaktoerListe, hentNavneformer, hentStedBrug, hentStedRegister, type KortSted, type Navneform } from '../../../data/kortredaktoer';
-import { mapHistRow } from '../../../data/historik';
 import { strukturFejl, submitChange } from '../../../data/redaktionWrite';
-import type { FortrydUdfald } from '../../HistorikPanel';
-import { Kvittering } from '../Kvittering';
+import { ugemteFormularer } from '../../../data/ugemt';
+import type { FortrydUdfald } from '../../useFortryd';
 import { SammenlaegDialog } from '../SammenlaegDialog';
-import { StedPlacering } from '../StedPlacering';
+import { StedSide } from '../../../test/stedHarness';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../../supabase', () => ({ supabase: { rpc, auth: { onAuthStateChange: vi.fn() } } }));
@@ -54,8 +54,10 @@ const form = (detalje: string | null, over: Partial<Navneform> = {}): Navneform 
   opslag: false, antal_fakta: 3, detalje_redaktion: false, ...over,
 });
 const SVAR = { flyttet_fakta: 3, flyttet_godser: 1, flyttet_boern: 0, koordinat: null, opslag_aendret: true };
-const POST = { id: 9, actor_navn: 'Testredaktør', created_at: '2026-01-02T09:00:00Z', operation: 'steder', summary: 'Sammenlagde teststeder', reverterer_id: null };
-const TIDLIGERE = { ...POST, id: 8, operation: 'kortredaktoer', summary: 'Placerede teststed', created_at: '2026-01-01T09:00:00Z' };
+// Posterne nævner det sted, panelet står på, så intet spørges.
+const SAET = saet({ id: 9, handling: 'sted_sammenlaeg', poster: [{ type: 'place', id: 4, navn: 'Testrup Kirke' }],
+  linjer: [linje({ slags: 'sted', felt: 'navn', foer: 'koret', efter: 'Testrup Kirke' })] });
+const SAET_TEKST = 'Rettede sted, navn: koret → Testrup Kirke';
 const DETALJE = 'Detalje (vises ved begivenheden i Livsrejse og på kortet)';
 const dialog = () => within(screen.getByRole('dialog'));
 const detaljeFelt = () => dialog().getByLabelText<HTMLInputElement>(DETALJE);
@@ -75,7 +77,7 @@ function monterDialog(over: Partial<ComponentProps<typeof SammenlaegDialog>> = {
 
 function monterSide() {
   const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
-  const side = (dryRun: boolean) => <StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} />;
+  const side = (dryRun: boolean) => <StedSide role="redaktion" dryRun={dryRun} fortryd={fortryd} />;
   const { rerender } = render(side(false));
   return { fortryd, dryRun: () => rerender(side(true)) };
 }
@@ -101,11 +103,10 @@ beforeEach(() => {
   vi.mocked(hentKortredaktoerListe).mockReset().mockResolvedValue({ steder: STEDER, godser: [] });
   vi.mocked(hentStedRegister).mockReset().mockResolvedValue(STEDER);
   vi.mocked(submitChange).mockReset().mockResolvedValue({
-    dryRun: false, direkte: true, call: { fn: 'red_sammenlaeg_sted', args: {} }, result: SVAR,
+    noegle: 'n', dryRun: false, direkte: true, call: { fn: 'red_sammenlaeg_sted', args: {} }, result: SVAR,
   });
-  let opslag = 0;
   rpc.mockReset().mockImplementation(async (fn: string, args: { p_id: number }) => ({
-    data: fn === 'hist_for_subjekt' && args.p_id === 4 ? (++opslag === 1 ? [TIDLIGERE] : [POST, TIDLIGERE]) : [],
+    data: fn === 'red_historik' ? { saet: args.p_id === 4 ? [SAET] : [], naeste_foer_id: null } : [],
     error: null,
   }));
 });
@@ -140,6 +141,19 @@ describe('Læg sammen-dialogen', () => {
       art: 'sammenlaegSted', subjektType: 'place', subjektId: '4',
       payload: { fraId: '4', tilId: '3', detalje: null, opslag: true },
     });
+  });
+
+  // Målet er forvalgt (fra »Ret navn«), så klikket er redaktørens eneste ændring. Fra knappen »Læg sammen…« er målet altid også valgt.
+  it.each([
+    ['fluebenet', () => dialog().getByRole('checkbox', { name: /^Importen må genkende/ })],
+    ['»Byt om«', () => dialog().getByRole('button', { name: 'Byt om' })],
+  ])('%s alene melder dialogen ugemt, og samme klik igen gør den urørt', async (_navn, knap) => {
+    monterDialog({ advar: true });
+    expect(ugemteFormularer()).toEqual([]);
+    await userEvent.click(knap());
+    expect(ugemteFormularer().map((f) => f.noegle)).toEqual(['kort:sammenlaeg:3']);
+    await userEvent.click(knap());
+    expect(ugemteFormularer()).toEqual([]);
   });
 
   it('venter med at sende til navneformerne for det ombyttede par er læst', async () => {
@@ -483,10 +497,10 @@ describe('Læg sammen gennem StedPlacering', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Søg på navn').value).toBe('');
     expect(screen.getByRole('button', { name: 'Alle' }).getAttribute('aria-pressed')).toBe('true');
     const historik = screen.getByText('Historik', { selector: 'summary' }).parentElement!;
-    expect(await within(historik).findByText(POST.summary)).toBeTruthy();
+    expect(await within(historik).findByText(SAET_TEKST)).toBeTruthy();
   });
 
-  it.each(['klik', 'Enter'])('bevarer kvitteringen ved automatisk målskift og rydder den ved %s på en række', async (handling) => {
+  it.each(['klik', 'Enter'])('bevarer kvitteringen ved automatisk målskift og ved %s på en række (til den lukkes eller næste skrivning)', async (handling) => {
     monterSide();
     await aabnFraListe();
     await userEvent.click(sammenlaeg());
@@ -499,7 +513,8 @@ describe('Læg sammen gennem StedPlacering', () => {
       raekke.focus();
       await userEvent.keyboard('{Enter}');
     }
-    expect(screen.queryByText('Ændring i ›Testrup Kirke‹')).toBeNull();
+    expect(kvittering().getByText('Ændring i ›Testrup Kirke‹')).toBeTruthy();
+    await userEvent.click(kvittering().getByRole('button', { name: 'Luk' }));
     expect(screen.queryByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder')).toBeNull();
   });
 
@@ -517,7 +532,7 @@ describe('Læg sammen gennem StedPlacering', () => {
     const side = monterSide();
     side.dryRun();
     vi.mocked(submitChange).mockResolvedValueOnce({
-      dryRun: true, direkte: true, call: { fn: 'red_sammenlaeg_sted', args: { p_fra: 3, p_til: 4, p_detalje: 'koret', p_opslag: true } },
+      noegle: 'n', dryRun: true, direkte: true, call: { fn: 'red_sammenlaeg_sted', args: { p_fra: 3, p_til: 4, p_detalje: 'koret', p_opslag: true } },
     });
     await aabnFraListe();
     await dialog().findByText(/\(forventet\): ›koret‹/);
@@ -531,63 +546,15 @@ describe('Læg sammen gennem StedPlacering', () => {
     expect(dialog().queryByText(/red_sammenlaeg_sted/)).toBeNull();
   });
 
-  it('binder Fortryd til post 9 og kræver et eksplicit force-klik efter konflikt', async () => {
-    const { fortryd } = monterSide();
-    fortryd.mockResolvedValueOnce('konflikt');
-    await aabnFraListe();
-    await userEvent.click(sammenlaeg());
-    await screen.findByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder');
-    await userEvent.click(kvittering().getByRole('button', { name: 'Fortryd' }));
-    expect(fortryd).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: '9' }), false);
-    expect(kvittering().getByRole('button', { name: 'Annullér' })).toBeTruthy();
-    await userEvent.click(kvittering().getByRole('button', { name: 'Fortryd alligevel' }));
-    expect(fortryd).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: '9' }), true);
-    expect(await kvittering().findByText('Fortrudt.')).toBeTruthy();
-    expect(kvittering().getByText('Ændring i ›Testrup Kirke‹')).toBeTruthy();
-    expect(kvittering().getByText('Før fortrydelsen:')).toBeTruthy();
-    expect(kvittering().queryByRole('button', { name: /Fortryd/ })).toBeNull();
-  });
-
-  it.each([false, true])('opdaterer kvitteringens Fortryd efter samme post fra Historik (dry-run: %s)', async (dryRun) => {
-    const side = monterSide();
-    await aabnFraListe();
-    await userEvent.click(sammenlaeg());
-    await screen.findByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder');
-    if (dryRun) side.dryRun();
-    const overskrift = screen.getByText('Historik', { selector: 'summary' });
-    await userEvent.click(overskrift);
-    const post = await within(overskrift.parentElement!).findByText(POST.summary);
-    await userEvent.click(within(post.parentElement!).getByRole('button', { name: 'Fortryd' }));
-    expect(side.fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '9' }), false);
-    if (dryRun) {
-      expect(kvittering().getByRole('button', { name: 'Fortryd' })).toBeTruthy();
-    } else {
-      expect(await kvittering().findByText('Fortrudt.')).toBeTruthy();
-      expect(kvittering().queryByText('Fortryd i ›Testrup Kirke‹s Historik')).toBeNull();
-    }
-  });
-
-  it('bevarer Fortryd efter dry-run fra kvitteringen', async () => {
-    const side = monterSide();
-    await aabnFraListe();
-    await userEvent.click(sammenlaeg());
-    await screen.findByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder');
-    side.dryRun();
-    await userEvent.click(kvittering().getByRole('button', { name: 'Fortryd' }));
-    expect(side.fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '9' }), false);
-    expect(kvittering().getByRole('button', { name: 'Fortryd' })).toBeTruthy();
-    expect(kvittering().queryByText('Fortrudt.')).toBeNull();
-  });
-
-  it('rydder den gamle knap ved en ny skrivning og spærrer Historik gennem efterlæsningen', async () => {
+  it('rydder den gamle kvittering ved en ny skrivning og spærrer Historik gennem efterlæsningen', async () => {
     const { fortryd } = monterSide();
     await aabnFraListe();
     await userEvent.click(sammenlaeg());
     await screen.findByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder');
-    const gammelFortryd = kvittering().getByRole('button', { name: 'Fortryd' });
+    const gammel = kvittering().getByText('Ændring i ›Testrup Kirke‹');
     const overskrift = screen.getByText('Historik', { selector: 'summary' });
     await userEvent.click(overskrift);
-    const historikPost = await within(overskrift.parentElement!).findByText(POST.summary);
+    const historikPost = await within(overskrift.parentElement!).findByText(SAET_TEKST);
     const historikFortryd = within(historikPost.parentElement!).getByRole('button', { name: 'Fortryd' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Læg sammen…' }));
@@ -597,21 +564,25 @@ describe('Læg sammen gennem StedPlacering', () => {
     vi.mocked(hentNavneformer).mockImplementationOnce(() => new Promise((resolve) => { frigiv = resolve; }));
     await userEvent.click(sammenlaeg());
     await waitFor(() => expect(frigiv).toBeTypeOf('function'));
-    expect(gammelFortryd.isConnected).toBe(false);
+    expect(gammel.isConnected).toBe(false);
     expect(historikFortryd.hasAttribute('disabled')).toBe(true);
-    fireEvent.click(gammelFortryd);
     fireEvent.click(historikFortryd);
     expect(fortryd).not.toHaveBeenCalled();
     await act(async () => { frigiv([]); });
   });
 
-  it('lader ikke kvitteringens knap starte Fortryd under en igangværende handling', async () => {
-    const onFortryd = vi.fn();
-    render(<Kvittering maalId="4" maalNavn="Testrup Kirke" visMaal={false} linjer={[]} travl
-      fortrydPost={mapHistRow(POST)} onFortryd={onFortryd} onVisMaal={vi.fn()} />);
-    const knap = screen.getByRole<HTMLButtonElement>('button', { name: 'Fortryd' });
-    expect(knap.disabled).toBe(true);
-    await userEvent.click(knap);
-    expect(onFortryd).not.toHaveBeenCalled();
-  });
+
+});
+
+it('lukkes »Læg sammen« af en fortrydelse, der ikke har spurgt, vises den tabte tekst, og intet sendes', async () => {
+  const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
+  const side = (revision: number) => <StedSide role="redaktion" dryRun={false} fortryd={fortryd} aendringsRevision={revision} />;
+  const { rerender } = render(side(0));
+  await aabnFraListe();
+  fireEvent.change(detaljeFelt(), { target: { value: 'tårnet' } });
+  rerender(side(1));
+  expect(await screen.findByText('»Læg sammen« er lukket efter fortrydelsen. Åbn den igen for at se et nyt forslag.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText(/Dialogen blev lukket/).textContent).toContain('tårnet');
+  expect(submitChange).not.toHaveBeenCalled();
 });
