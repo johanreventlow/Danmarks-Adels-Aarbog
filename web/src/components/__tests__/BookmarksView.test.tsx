@@ -102,3 +102,15 @@ describe('BookmarksView', () => {
     expect(screen.getByText(/1/).textContent).toMatch(/1/);
   });
 });
+
+it('sortering og »Log ind« er knapper, så de kan bruges med tastatur (#820)', () => {
+  const setSort = vi.fn(), onRequireLogin = vi.fn();
+  const { rerender } = render(<BookmarksView model={makeModel([person('1', 'Alma Prøvesen')])} ids={['1']} sort="navn" setSort={setSort} onPick={vi.fn()} onRemove={vi.fn()} loggedIn onRequireLogin={onRequireLogin} />);
+  const knapper = Array.from(screen.getByRole('group', { name: 'Sortering' }).querySelectorAll('button'));
+  expect(knapper.filter((k) => k.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
+  fireEvent.click(knapper.find((k) => k.getAttribute('aria-pressed') === 'false')!);
+  expect(setSort).toHaveBeenCalledTimes(1);
+  rerender(<BookmarksView model={makeModel([])} ids={[]} sort="navn" setSort={setSort} onPick={vi.fn()} onRemove={vi.fn()} loggedIn={false} onRequireLogin={onRequireLogin} />);
+  fireEvent.click(screen.getByRole('button', { name: /Log ind/ }));
+  expect(onRequireLogin).toHaveBeenCalledTimes(1);
+});

@@ -105,9 +105,9 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
     sync();
   }, [variant, anchorId, up.length, down.length]);
 
-  if (!model || !focusId) return <div style={{ padding: 40, color: T.inkMuted }}>Henter…</div>;
+  if (!model || !focusId) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>;
   const f = model.byId[focusId];
-  if (!f) return <div style={{ padding: 40, color: T.inkMuted }}>Ukendt person.</div>;
+  if (!f) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Ukendt person.</div>;
   // Fokusvisningen (variant A) bor i FokusTrae.tsx (fase 5c); her er kun Kolonner (variant B).
   const childCount = (id: string) => model.indexes.childIdx[id]?.size ?? 0;
   const hasParents = (id: string) => (model.indexes.parentsByChild[id]?.length ?? 0) > 0;

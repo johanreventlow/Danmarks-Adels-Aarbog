@@ -91,7 +91,8 @@ export function KortFiltre({
         maxWidth: '100%', maxHeight: '100%', minHeight: 0, pointerEvents: 'auto',
       }}
     >
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      {/* base.css gør knapperne smallere på de mindste telefoner, så de står på én række og ikke dækker stederne. */}
+      <div data-kort-chips style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {knap('linje', linje !== null ? { label: 'Fjern linjefilter', naar: () => onLinje(null) } : undefined)}
         {kanPeriode ? knap('periode', periode ? {
           label: 'Fjern periodefilter', naar: () => { onPeriode(null); onVisUdenAar(true); },
