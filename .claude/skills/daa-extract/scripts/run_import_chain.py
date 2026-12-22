@@ -97,6 +97,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -112,6 +113,7 @@ from build_source_evidence_manifest import er_unummereret_record_key  # noqa: E4
 from compare_interpretation_proposal_projection import strict_json_loads  # noqa: E402
 import kandidatgate as kg  # noqa: E402
 import rygrad_udvaelg as ru  # noqa: E402
+import lokal_kopi as lk  # noqa: E402
 from krydstjek_placering import krydstjek_port  # noqa: E402
 from private_io import PrivateIOError, write_private_replace  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
@@ -151,12 +153,15 @@ Runner = Callable[[list], "tuple[int, str, str]"]
 PsqlKalder = Callable[[Path, dict], "tuple[int, str, str]"]
 
 
-def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
+def standard_psql(fil: Path, variabler: dict, lokal: "dict | None" = None) -> "tuple[int, str, str]":
     # Forbindelsen kommer kun fra libpq-miljøet (PGHOST/PGDATABASE/… eller PGSERVICE/~/.pgpass), som runnerens.
+    # `lokal` (--lokal-kopi) er det kontrollerede miljø; vagten kører da først i samme session.
     argv = ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1"]
     for navn, vaerdi in sorted(variabler.items()):
         argv += ["-v", f"{navn}={vaerdi}"]
-    r = subprocess.run([*argv, "-f", str(fil)], capture_output=True, text=True, encoding="utf-8")
+    if lokal is not None:
+        argv += ["-f", str(lk.VAGT)]
+    r = subprocess.run([*argv, "-f", str(fil)], capture_output=True, text=True, encoding="utf-8", **({} if lokal is None else {"env": lokal}))
     return r.returncode, r.stdout, r.stderr
 
 
@@ -406,9 +411,25 @@ def _tjek_manifest_bytes(rå: bytes, kaede: dict, step: dict, profil: dict, pakk
     return filsha, manifest
 
 
-def standard_runner(argv: list) -> "tuple[int, str, str]":
-    r = subprocess.run(["Rscript", str(RUNNER), *argv], capture_output=True, text=True)
+def standard_runner(argv: list, lokal: "dict | None" = None) -> "tuple[int, str, str]":
+    if lokal is None:
+        r = subprocess.run(["Rscript", str(RUNNER), *argv], capture_output=True, text=True)
+    else:   # --lokal-kopi: uden ~/.Renviron og ~/.Rprofile (de overskriver miljøet), og runneren kører selv vagten på hver forbindelse
+        r = subprocess.run(["Rscript", "--vanilla", str(RUNNER), "--lokal-kopi", *argv], capture_output=True, text=True, env=lokal)
     return r.returncode, r.stdout, r.stderr
+
+
+def lokal_kopi_kald() -> "tuple[PsqlKalder, Runner]":
+    """--lokal-kopi: psql og runner bundet til det kontrollerede miljø, efter at serveren selv har svaret, at den er en lokal kopi."""
+    try:
+        miljoe = lk.lokalt_miljoe(os.environ)
+    except lk.LokalKopiFejl as fejl:
+        raise KaedeFejl(lk.KODE, str(fejl)) from None
+    kode, _, stderr = standard_psql(Path(os.devnull), {}, lokal=miljoe)
+    # Kun vagtens egen besked: en forbindelsesfejl fra libpq kan nævne værtsnavne og brugere.
+    grund = re.search(rf"{lk.KODE}: (.+)", stderr)
+    _krav(kode == 0, lk.KODE, grund[1] if grund else "den lokale server svarer ikke")
+    return partial(standard_psql, lokal=miljoe), partial(standard_runner, lokal=miljoe)
 
 
 def _runner_resultat(stdout: str) -> dict:
@@ -1049,12 +1070,10 @@ GODKENDELSE_GRUNDLAG = "godkendelse-grundlag.json"
 GODKENDELSE_KORT = "godkendelse-kort.json"
 #: Bogens tekst til de ægteskabsmarkører, ingen fortolkning eller disposition dækker, i prøvemappen (0600).
 GODKENDELSE_HULLER = "godkendelse-huller.json"
-#: Tillægsgodkendelsen (Å1) findes ikke i prod endnu: driveren stopper ved trinnet, indtil den gør (tests sætter den til True).
+#: Vagterne for den første import i prod. DDL'en (`import-l1b-rester`) er i prod siden 22/12, men når importen har registreret sin første
+#: kandidatkørsel dér, kan blokken ikke længere rulles tilbage. Runbooken 2026-12-20-7b-l1b-import-ddl.md §8.4 kræver derfor projektejerens
+#: særskilte ja, før de to konstanter sættes til True. Mod en lokal kopi åbner `--lokal-kopi` begge (lokal_kopi.py) uden at røre dem.
 TILLAEG_UNDERSTOETTET = False
-#: Gatekørslernes registrering (`red_record_identity_candidates`, led A og B) er først sikker, når DDL'en fra `fix/7b-l1b-rester` er i prod: uden den
-#: bliver en `import-gate-`-kørsel kildens nyeste kandidatkørsel og bryder identitetssporet (13 steder på serveren, to fejler ikke lukket;
-#: afgørelsen »(a) DDL i rester-blokken«). Driveren stopper derfor med `venter_paa_ddl`, før `registrer` kalder serveren.
-#: SLÅ BEGGE VAGTE TIL (GATE_REGISTRERING_UNDERSTOETTET og TILLAEG_UNDERSTOETTET), når DDL'en fra `fix/7b-l1b-rester` er i prod (delplan §8).
 GATE_REGISTRERING_UNDERSTOETTET = False
 #: Trinrækkefølgen (Å3; dispositionerne samles i godkendelsen, så de har intet eget trin). `udvaelger` er en læse-kun SQL-fil fra 20g.
 #: STUB: RYGRAD_TRIN's klasser valideres ikke mod KAEDE_KLASSER (KAEDE_KLASSE_UKENDT gælder kun L1a-kædefilens trin, :290);
@@ -1099,7 +1118,7 @@ RYGRAD_TRIN: tuple = (
 def standard_gate(eksport: dict, led: str, taerskler: dict) -> dict:
     """import-gate (node) for en eksport med profilens tærskler (`taerskler` = kaedeprofil["gate"]). Eksporten rummer fornavne:
     den skrives privat i en midlertidig mappe, som slettes. npm får et miljø uden databaseforbindelsen (PG*, DATABASE_URL)."""
-    miljoe = {k: v for k, v in os.environ.items() if not k.startswith("PG") and k != "DATABASE_URL"}
+    miljoe = {k: v for k, v in os.environ.items() if not k.startswith(("PG", "SUPABASE_")) and k != "DATABASE_URL"}
     with tempfile.TemporaryDirectory() as mappe:
         inp, ud = Path(mappe) / "input.json", Path(mappe) / "gate.json"
         try:
@@ -1163,11 +1182,12 @@ def _input_sha_gyldig(d: Any) -> bool:
 
 
 class _Rygrad:
-    def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, filer=None):
+    def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, filer=None, lokal_kopi=False):
         self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
         self.actor, self.kp, self.pakke, self.s3_pakke_sha, self.koersel = actor, kp, pakke, s3_pakke_sha, koersel
         #: Frosne input fra kommandolinjen: s3_manifester [Path], godkendelse_input (Path, sha), relationspersona (Path, sha).
         self.filer = {"s3_manifester": [], "godkendelse_input": (None, None), "relationspersona": (None, None), **(filer or {})}
+        self.lokal_kopi = lokal_kopi   #: psql og runner er lokal_kopi_kald's: vagterne for prod gælder ikke
         self.pakke_a: "dict | None" = None
         self.gates: dict = {}
         self.gate_frossen: dict = {}   #: led -> gaten er læst fra en frossen fil (en tidligere kørsel), ikke eksporteret nu
@@ -1310,8 +1330,9 @@ class _Rygrad:
             self.frys(filnavn, json.dumps(gate, ensure_ascii=False, sort_keys=True).encode("utf-8"),
                       registreret=not gate.get("registrering"))
         if frys and self.indeks[filnavn].get("registreret") is False:
-            if not GATE_REGISTRERING_UNDERSTOETTET:   # gaten er frosset; en genkørsel efter DDL'en registrerer den (indekset siger registreret: False)
-                raise _Venter("venter_paa_ddl", fejl="KAEDE_DDL_IKKE_I_PROD: gatekørslens registrering kræver DDL'en fra fix/7b-l1b-rester")
+            if not (GATE_REGISTRERING_UNDERSTOETTET or self.lokal_kopi):   # gaten er frosset; en genkørsel registrerer den (registreret: False)
+                raise _Venter("venter_paa_ddl", fejl="KAEDE_DDL_IKKE_I_PROD: gatekørslens registrering i prod kræver projektejerens særskilte ja "
+                              "(runbook 2026-12-20-7b-l1b-import-ddl.md §8.4); på en lokal kopi: --lokal-kopi")
             self.registrer(led, gate, filnavn)
         self.pakke, self.gates[led] = ny, gate
         if led == "A":
@@ -1798,8 +1819,9 @@ class _Rygrad:
 
     def runner_trin(self, nr: int, trin: dict) -> None:
         navn = trin["navn"]
-        if trin.get("tillaeg") and not TILLAEG_UNDERSTOETTET:
-            raise _Venter("venter_paa_tillaeg", fejl="KAEDE_TILLAEG_IKKE_UNDERSTOETTET: tillægsgodkendelsen findes ikke på serveren endnu")
+        if trin.get("tillaeg") and not (TILLAEG_UNDERSTOETTET or self.lokal_kopi):
+            raise _Venter("venter_paa_tillaeg", fejl="KAEDE_TILLAEG_IKKE_UNDERSTOETTET: tillægget i prod kræver projektejerens særskilte ja "
+                          "(runbook 2026-12-20-7b-l1b-import-ddl.md §8.4); på en lokal kopi: --lokal-kopi")
         slettes = any(bim.OPERATIONSKLASSE.get(k) == bim.SLETTES for k in trin["klasser"])
         filnavn = f"{nr:02d}-{navn}.json"
         frossen = self.frossen / filnavn
@@ -1930,13 +1952,17 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
                 s3_pakke_sha: str, afgoerelser: Path, afgoerelser_sha: str,
                 gate: "Callable[[dict, str, dict], dict] | None" = None, s3_manifester=(), godkendelse_input: "Path | None" = None,
                 godkendelse_input_sha: "str | None" = None, relationspersona_manifest: "Path | None" = None,
-                relationspersona_manifest_sha: "str | None" = None) -> dict:
+                relationspersona_manifest_sha: "str | None" = None, lokal_kopi: bool = False) -> dict:
     """Kør L1b-trinnene (RYGRAD_TRIN) efter L1a-kæden (forudsætning: den er færdig; --rygrad i main sikrer det). Returnerer
     {"status": "faerdig"|"stoppet"|"venter_paa_<art>"|"venter_paa_autorisation"|"venter_paa_tillaeg"|"venter_paa_ddl", "trin", "stoppet_ved"?,
     "fejl"?, "aabne_kort"?}. KaedeFejl betyder, at intet er kørt. `afgoerelser` er L1b's afgørelsespakke (med rygradsprofilen og
     kortenes afgørelser, bundet af `afgoerelser_sha` = filens sha256); `gate(eksport, led, taerskler)` er import-gate med profilens tærskler.
     Filerne er de input, databasen ikke har: `s3_manifester` (de finaliserede S3-manifester, som L1a's replay), `godkendelse_input`
-    ({disposition, par}) og `relationspersona_manifest` (skelet-manifestet fra udtrækket), de to sidste sha-pinnet."""
+    ({disposition, par}) og `relationspersona_manifest` (skelet-manifestet fra udtrækket), de to sidste sha-pinnet.
+    `lokal_kopi` åbner vagterne for prod og erstatter `psql` og `runner` med dem, der er bundet til den kontrollerede lokale kopi: en kalder
+    kan ikke få det ene uden det andet."""
+    if lokal_kopi:
+        psql, runner = lokal_kopi_kald()
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
     _krav(isinstance(s3_pakke_sha, str) and HEX64.fullmatch(s3_pakke_sha), "KAEDE_S3_MANGLER", "angiv --s3-pakke-sha256")
     sti = Path(sti)
@@ -1968,7 +1994,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     _krav(tilstand["status"] in IMPORT_STATUS_TILLADT, "KAEDE_IMPORT_STATUS", f"importens status er {tilstand['status']!r}")
     r = _Rygrad(basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"], filer={
         "s3_manifester": [Path(x) for x in s3_manifester], "godkendelse_input": (godkendelse_input, godkendelse_input_sha),
-        "relationspersona": (relationspersona_manifest, relationspersona_manifest_sha)})
+        "relationspersona": (relationspersona_manifest, relationspersona_manifest_sha)}, lokal_kopi=lokal_kopi)
     for nr, trin in enumerate(RYGRAD_TRIN):
         try:
             r.trin(nr, trin)
@@ -2016,6 +2042,9 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                         help="relationspersonaernes skelet-manifest fra udtrækket (relationsprofilen, profiler/relationspersona.json); kræves først, "
                              "når kæden når trinnet relationspersona (udtrækket kan først laves efter S5)")
     parser.add_argument("--relationspersona-manifest-sha256", help="godkendt SHA-256 for --relationspersona-manifest")
+    parser.add_argument("--lokal-kopi", action="store_true",
+                        help="kør mod en lokal kopi: åbner de trin, der i prod kræver projektejerens ja (runbook §8.4). Virker kun over en lokal "
+                             "unix-socket (PGHOST=<socket-mappe>, PGDATABASE=<kopiens navn>) som superbruger; ellers " + lk.KODE)
     gruppe = parser.add_mutually_exclusive_group(required=True)
     gruppe.add_argument("--dry-run", action="store_true")
     gruppe.add_argument("--apply", action="store_true")
@@ -2027,6 +2056,8 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
         parser.error("--rygrad og --stop-foer-s4 udelukker hinanden (L1b kører først, når S4 er kørt)")
     modus = "apply" if args.apply else "dry-run"
     try:
+        if args.lokal_kopi:   # også L1a-delen, så hele kørslen kun kan ramme kopien
+            psql, runner = lokal_kopi_kald()
         if args.rygrad and _er_skrevet(Path(args.kaede), psql):
             print(json.dumps({"status": "faerdig", "trin": [], "allerede_skrevet": True}, ensure_ascii=False, indent=2))
             return EXIT["faerdig"]
@@ -2043,7 +2074,7 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                                       s3_manifester=args.s3_manifest, godkendelse_input=args.godkendelse_input,
                                       godkendelse_input_sha=args.godkendelse_input_sha256,
                                       relationspersona_manifest=args.relationspersona_manifest,
-                                      relationspersona_manifest_sha=args.relationspersona_manifest_sha256),
+                                      relationspersona_manifest_sha=args.relationspersona_manifest_sha256, lokal_kopi=args.lokal_kopi),
                         "l1a": l1a}
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
