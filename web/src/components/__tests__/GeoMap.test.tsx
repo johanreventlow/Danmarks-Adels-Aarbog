@@ -231,7 +231,7 @@ describe('GeoMap (kort spor 4)', () => {
     const { udloes, setText } = await monter([sogn, sogn, sogn, kirke, { ...kirke, detalje: ' koret ' }]);
     udloes('mousemove', 'kort-steder', klik(kirke));
     expect(setText).toHaveBeenCalledWith(
-      'Testrup Sogn · Testrup Kirke (koret) · 2 personer/godser · omtrentlig placering',
+      'Testrup Sogn · Testrup Kirke (koret) · 2 personer · omtrentlig placering',
     );
   });
 
@@ -416,7 +416,7 @@ describe('GeoMap (kort spor 4)', () => {
   it('hover i explorer nævner antal', async () => {
     const { setText, udloes } = await monter([SIKKER, SIKKER_DOED]);
     udloes('mousemove', 'kort-steder', klik(SIKKER));
-    expect(setText).toHaveBeenCalledWith('Købstad · 2 personer/godser');
+    expect(setText).toHaveBeenCalledWith('Købstad · 2 personer');
   });
 
   it('lagskift sætter data igen, men tilpasser ikke udsnittet; periodeskift gør', async () => {
