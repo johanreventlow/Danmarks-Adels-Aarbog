@@ -23,6 +23,8 @@ import { SignedImg } from './SignedImg';
 import { fetchFeedPins } from '../data/feedPins';
 import { redaktionensForslag } from '../data/home';
 import { synligeLinjer } from '../data/lineage';
+import { useKlarEllerVent } from '../useKlarEllerVent';
+import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Link } from '../Link';
 import { NarrativRenderer } from './NarrativRenderer';
 import { Avatar } from './primitives';
@@ -61,7 +63,9 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
   }, []);
   const [helIndledning, setHelIndledning] = useState(false);
   const indledningId = useId();
-  const vaaben = useSlaegtsVaaben(slaegt.slug)?.slaegt;
+  const smal = useSmalSkaerm();
+  const vaabenSvar = useSlaegtsVaaben(slaegt.slug); // null: hentes stadig
+  const vaaben = vaabenSvar?.slaegt;
   // Forsiden viser farvetegningen; det brune mærke bruges kun til de små mærker (#654). Mangler farven, vises mærket.
   const heltBillede = vaaben?.farve?.url ?? vaaben?.maerke?.url;
 
@@ -74,27 +78,32 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
     () => (model && feedPins ? redaktionensForslag(model, feedPins, 4, new Date().getFullYear()) : []),
     [model, feedPins],
   );
+  // Afsnittene under indledningen vises først, når alt over dem er hentet, så siden ikke hopper (R38-21).
+  const resten = useKlarEllerVent(!!model && !!about && !!feedPins, model ? 'model' : 'ingen') && !!model;
   const kanFoldes = useMemo(() => !!generelt && indledningHarMere(generelt.tekst), [generelt]);
 
   return (
     <div style={{ padding: 'clamp(24px, 4vw, 40px) clamp(16px, 4vw, 44px) 54px', maxWidth: 1140, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 48 }}>
       <section aria-labelledby="slaegt-titel" style={{ display: 'flex', flexWrap: 'wrap', gap: 'clamp(20px, 4vw, 40px)', alignItems: 'flex-start' }}>
-        {heltBillede && (
-          <figure style={{ margin: 0, flex: 'none', width: 'clamp(120px, 28vw, 200px)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <SignedImg src={heltBillede} alt={`${slaegt.navn}s våben`} style={{ display: 'block', width: '100%', height: 'auto' }} />
-            {vaaben?.vaaben.note && <figcaption style={{ fontFamily: T.sans, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{vaaben?.vaaben.note}</figcaption>}
+        {/* Pladsen holdes, fra siden åbner. 3:4 dækker våbentegningerne; noten står ved siden af på telefonen, så den ikke
+            skubber overskriften ned, når den lander. */}
+        {(heltBillede || !vaabenSvar) && (
+          <figure style={{ margin: 0, flex: 'none', maxWidth: '100%', display: 'flex', flexDirection: smal ? 'row' : 'column', gap: smal ? 14 : 8 }}>
+            <div style={{ flex: 'none', width: 'clamp(120px, 28vw, 200px)', aspectRatio: '3 / 4' }}>
+              {heltBillede && <SignedImg src={heltBillede} alt={`${slaegt.navn}s våben`} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'top' }} />}
+            </div>
+            {vaaben?.vaaben.note && <figcaption style={{ maxWidth: smal ? undefined : 'clamp(120px, 28vw, 200px)', minWidth: 0, fontFamily: T.sans, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{vaaben?.vaaben.note}</figcaption>}
           </figure>
         )}
         <div style={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={etiket}>Slægt i Danmarks Adels Aarbog</p>
           <h1 id="slaegt-titel" style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(40px, 7vw, 64px)', lineHeight: 1, fontWeight: 500, color: T.ink }}>{slaegt.navn}</h1>
           <span aria-hidden="true" style={{ display: 'block', width: 44, height: 1.5, background: T.gold }} />
-          {model && (
-            <p style={{ margin: 0, fontFamily: T.sans, fontSize: 13.5, color: T.inkMuted }}>
-              {[`${personCount.toLocaleString('da')} personer`, estateCount != null ? `${estateCount.toLocaleString('da')} besiddelser` : null,
+          {/* Linjen har sin plads, før tallene kendes. */}
+          <p style={{ margin: 0, minHeight: 20, fontFamily: T.sans, fontSize: 13.5, lineHeight: '20px', color: T.inkMuted }}>
+            {model && [`${personCount.toLocaleString('da')} personer`, estateCount != null ? `${estateCount.toLocaleString('da')} besiddelser` : null,
                 linjer.length ? `${linjer.length} linjer` : null].filter(Boolean).join(' · ')}
-            </p>
-          )}
+          </p>
           {!about ? (
             <p role="status" style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter indledningen …</p>
           ) : generelt ? (
@@ -118,7 +127,7 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
         </div>
       </section>
 
-      {(linjer.length > 0 || linjeAfsnit.length > 0) && (
+      {resten && (linjer.length > 0 || linjeAfsnit.length > 0) && (
         <section aria-labelledby="slaegt-linjer" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <h2 id="slaegt-linjer" style={h2Stil}>Linjerne</h2>
           {linjer.length > 0 && (
@@ -156,7 +165,7 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
         </section>
       )}
 
-      {forslag.length > 0 && (
+      {resten && forslag.length > 0 && (
         <section aria-labelledby="slaegt-foreslaar" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <h2 id="slaegt-foreslaar" style={etiket}>Redaktionen foreslår</h2>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxWidth: 760 }}>
@@ -177,14 +186,14 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
         </section>
       )}
 
-      <section aria-labelledby="slaegt-feed">
+      {(resten || !model) && <section aria-labelledby="slaegt-feed">
         <h2 id="slaegt-feed" style={{ ...etiket, marginBottom: 14 }}>Fra Aarbogen</h2>
         {model && feedPins ? (
           <FeedStreamView model={model} feedPins={feedPins} {...feed} />
         ) : (
           <p role="status" style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter blade fra Aarbogen …</p>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 // resultaterne eller selve træet vises. Slægtskab har sine egne personvælgere (fase 6a).
 // Udtrukket fra Folgesvend.tsx (review 27 W-K1) — samme bundt-kontrakt, blot flyttet fil.
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { LEVENDE_SKJULT_TEKST } from '@daa/core';
 import { T } from '../theme';
 import { SearchIcon, PersonCard, LinjeChip } from './primitives';
 import { personPath } from '../data/nav';
@@ -106,7 +107,7 @@ export function TreeSearch(s: TreeSearchBundle) {
           {s.browse.flat.length === 0 && (
             <div style={{ padding: '20px 4px', fontFamily: T.sans }}>
               <div style={{ fontFamily: T.serif, fontSize: 24, fontWeight: 600, color: T.ink }}>{s.query.trim() ? `Ingen hedder »${s.query.trim()}«` : 'Ingen personer at vise'}</div>
-              <div style={{ fontSize: 14.5, lineHeight: 1.5, color: T.inkSecondary, marginTop: 6 }}>{s.query.trim() ? 'Prøv en anden stavemåde. Stavemåder skifter gennem udgaverne.' : 'Ingen personer passer til de valgte filtre.'}</div>
+              <div style={{ fontSize: 14.5, lineHeight: 1.5, color: T.inkSecondary, marginTop: 6 }}>{s.query.trim() ? `Prøv en anden stavemåde. Stavemåder skifter gennem udgaverne. ${LEVENDE_SKJULT_TEKST}` : 'Ingen personer passer til de valgte filtre.'}</div>
             </div>
           )}
         </div>

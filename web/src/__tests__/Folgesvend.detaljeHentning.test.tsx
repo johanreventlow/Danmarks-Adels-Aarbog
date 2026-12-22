@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Review 36 P1: persondetaljen (og en besiddelses ejerrække) hentes ÉN gang ved et dybt link — ikke før modellen
 // findes, når den lander og igen, når den lazy geo-kæde laver et nyt model-objekt.
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 // Geo-svaret bærer et mærke, så testen ser forskel på modellens tomme start-geo og det landede svar.
@@ -58,10 +58,21 @@ vi.mock('../data/bookmarks', () => ({
 // Personsiden viser, om modellen har fået geo — beviset for, at geo-kæden faktisk er landet i testen.
 // Hver render noteres (focusId + detaljens bio), så testen kan se, om en anden persons detalje nåede siden.
 const personSideRenders = vi.hoisted(() => [] as { focusId: string; bio: string | null }[]);
+// Knappen »rul« svarer til, at livsrejsen nærmer sig skærmen.
 vi.mock('../components/PersonSide', () => ({
-  PersonSide: (props: { focusId: string; model: { geo?: { maerke?: string } }; detail: { bio: string } | null }) => (
+  PersonSide: (props: {
+    focusId: string; model: { geo?: { maerke?: string } }; detail: { bio: string; media: { id: string }[] | null; mediaFejl?: boolean } | null;
+    geoFejl?: boolean; geoLoading?: boolean; onBehovGeo?: () => void; onProevGeoIgen?: () => void;
+  }) => (
     personSideRenders.push({ focusId: props.focusId, bio: props.detail?.bio ?? null }),
-    <main>Personside {props.focusId}: {props.detail ? props.detail.bio : 'henter'} · {props.model.geo?.maerke === GEO_MAERKE ? 'geo landet' : 'uden geo'}</main>
+    <main>
+      Personside {props.focusId}: {props.detail ? props.detail.bio : 'henter'} · {props.model.geo?.maerke === GEO_MAERKE ? 'geo landet' : 'uden geo'}
+      <p data-testid="billeder">{props.detail?.mediaFejl ? 'fejl' : props.detail?.media === null ? 'på vej' : props.detail?.media.map((m) => m.id).join(',') ?? '-'}</p>
+      {props.geoFejl && <p>kortfejl</p>}
+      {props.geoLoading && <p>kortet henter</p>}
+      <button type="button" onClick={props.onBehovGeo}>rul</button>
+      <button type="button" onClick={props.onProevGeoIgen}>prøv kort igen</button>
+    </main>
   ),
 }));
 vi.mock('../components/EstatesView', () => ({
@@ -116,7 +127,8 @@ test('dybt link /person/<id>: detaljen hentes præcis én gang gennem model=null
   await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1));
   expect(mocks.fetchPersonDetail).not.toHaveBeenCalled();
 
-  modelSvar.resolve({ ...lavModel(), loadGeo: () => geoSvar.promise });
+  const loadGeo = vi.fn(() => geoSvar.promise);
+  modelSvar.resolve({ ...lavModel(), loadGeo });
   await screen.findByText(/Personside 1: Hentet · uden geo/);
   expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
   // Hentet med modellens viden: begge medlems-id'er, og ingen kildeopslag (personen har et bog-nummer).
@@ -126,7 +138,11 @@ test('dybt link /person/<id>: detaljen hentes præcis én gang gennem model=null
   expect(hentKilder).toBe(false);
   expect(redaktoer).toBe(false);
 
-  geoSvar.resolve({ placesById: {}, factsByPerson: {}, maerke: GEO_MAERKE });
+  // R38-22: stederne hentes først, når kortet nærmer sig skærmen.
+  expect(loadGeo).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'rul' }));
+  expect(loadGeo).toHaveBeenCalledTimes(1);
+  geoSvar.resolve({ geo: { points: [], maerke: GEO_MAERKE }, fejl: false });
   await screen.findByText(/geo landet/);
   expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
 });
@@ -163,7 +179,7 @@ test('dybt link /besiddelse/<id>: ejerrækken hentes præcis én gang gennem mod
   expect(mocks.fetchEstateOwners).toHaveBeenCalledTimes(1);
   expect(geoBedt).toBe(true);
 
-  geoSvar.resolve({ placesById: {}, factsByPerson: {}, maerke: GEO_MAERKE });
+  geoSvar.resolve({ geo: { points: [], maerke: GEO_MAERKE }, fejl: false });
   await screen.findByText('Besiddelse: ejere ok · geo landet');
   expect(mocks.fetchEstateOwners).toHaveBeenCalledTimes(1);
 });
@@ -308,4 +324,101 @@ test('3d, redaktør: en gemt detalje over 10 s gammel vises straks og skiftes ud
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('kortets steder fejler: siden får det at vide, og »Prøv igen« henter dem på ny (R38-22)', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  const loadGeo = vi.fn()
+    .mockResolvedValueOnce({ geo: { points: [] }, fejl: true })
+    .mockRejectedValueOnce(new Error('opdigtet fejl'))
+    .mockResolvedValueOnce({ geo: { points: [], maerke: GEO_MAERKE }, fejl: false });
+  mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo });
+  render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  fireEvent.click(screen.getByRole('button', { name: 'rul' }));
+  await screen.findByText('kortfejl');
+  fireEvent.click(screen.getByRole('button', { name: 'prøv kort igen' }));
+  await waitFor(() => expect(loadGeo).toHaveBeenCalledTimes(2));
+  await screen.findByText('kortfejl');
+  fireEvent.click(screen.getByRole('button', { name: 'prøv kort igen' }));
+  await screen.findByText(/geo landet/);
+  expect(screen.queryByText('kortfejl')).toBeNull();
+});
+
+test('genforsøg efter en fejl siger »henter«, også når der allerede er punkter fra andre (R38-22)', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  const loadGeo = vi.fn()
+    .mockResolvedValueOnce({ geo: { points: [{ id: 1 }] }, fejl: true })
+    .mockReturnValueOnce(new Promise(() => {}));
+  mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo });
+  render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  fireEvent.click(screen.getByRole('button', { name: 'rul' }));
+  await screen.findByText('kortfejl');
+  fireEvent.click(screen.getByRole('button', { name: 'prøv kort igen' }));
+  await screen.findByText('kortet henter');
+  expect(screen.queryByText('kortfejl')).toBeNull();
+});
+
+test('rolleopslaget fejler, og »Prøv igen« lykkes for samme bruger: den nye model henter selv stederne', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  mocks.currentSession.mockResolvedValue({ email: 'r@example.test', role: 'redaktion', userId: 'u1' });
+  const loadGeo: ReturnType<typeof vi.fn>[] = [];
+  mocks.loadModel.mockImplementation(async () => {
+    const hent = vi.fn(async () => ({ geo: { points: [{ id: 1 }], maerke: GEO_MAERKE }, fejl: false }));
+    loadGeo.push(hent); // som i produktion: hver model har sin egen loadGeo
+    return { ...lavModel(), loadGeo: hent };
+  });
+  render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  fireEvent.click(screen.getByRole('button', { name: 'rul' }));
+  await screen.findByText(/geo landet/);
+  const foer = loadGeo.length;
+
+  mocks.currentSession.mockRejectedValueOnce(new Error('rolleopslag fejlede'));
+  await act(async () => { mocks.authLytter!('USER_UPDATED', 'u1'); });
+  fireEvent.click(await screen.findByRole('button', { name: 'Prøv igen' }));
+  await screen.findByText(/geo landet/);
+  expect(loadGeo.length).toBeGreaterThan(foer);
+  expect(loadGeo.at(-1)).toHaveBeenCalledTimes(1);
+});
+
+describe('billederne kommer efter teksten (R38-23)', () => {
+  const billede = (id: string) => ({ media: [{ id }], mediaFejl: false });
+  beforeEach(() => { window.history.replaceState({}, '', '/person/1'); });
+
+  test('teksten vises straks; billederne sættes ind, når de lander', async () => {
+    const senere = udskudt<unknown>();
+    mocks.fetchPersonDetail.mockResolvedValue({ ...DETALJE, media: null, mediaSenere: senere.promise });
+    mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Hentet/);
+    expect(screen.getByTestId('billeder').textContent).toBe('på vej');
+    await act(async () => senere.resolve(billede('b1')));
+    expect(screen.getByTestId('billeder').textContent).toBe('b1');
+    expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
+  });
+
+  test('billederne kan ikke hentes: siden får fejlen, ikke »ingen billeder«', async () => {
+    const senere = udskudt<unknown>();
+    mocks.fetchPersonDetail.mockResolvedValue({ ...DETALJE, media: null, mediaSenere: senere.promise });
+    mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Hentet/);
+    await act(async () => senere.resolve({ media: [], mediaFejl: true }));
+    expect(screen.getByTestId('billeder').textContent).toBe('fejl');
+  });
+
+  test('log ud, mens redaktørens billeder er på vej: de når aldrig gæstens side', async () => {
+    const senere = udskudt<unknown>();
+    mocks.currentSession.mockResolvedValue({ email: 'r@example.test', role: 'redaktion', userId: 'u1' });
+    mocks.loadModel.mockImplementation(async () => ({ ...lavModel(), loadGeo: () => new Promise(() => {}) }));
+    mocks.fetchPersonDetail.mockResolvedValueOnce({ ...DETALJE, bio: 'Kladde', media: null, mediaSenere: senere.promise });
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Kladde/);
+    await act(async () => { mocks.authLytter!('SIGNED_OUT', null); });
+    await screen.findByText(/Personside 1: Hentet/);
+    await act(async () => senere.resolve(billede('kladdebillede')));
+    expect(screen.getByTestId('billeder').textContent).toBe('');
+  });
 });

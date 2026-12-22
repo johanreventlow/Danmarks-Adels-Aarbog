@@ -13,6 +13,9 @@ for (let i = 0; i < DANISH_ORDER.length; i++) {
   rank[DANISH_ORDER[i]] = i;
 }
 const UNKNOWN = 900;
+// Mellemrum og bindestreg står før bogstaverne, så et helt ord kommer før et længere, der begynder ens: Anna Holck
+// før Annabel Holck, Johan før Johanne (#820, lav 8).
+const FOER_BOGSTAVER = -1;
 // Accent-folding for almindelige danske/europæiske varianter til basis-bogstav.
 const FOLD: Record<string, string> = {
   À: 'A', Â: 'A', Ä: 'A', Ã: 'A',
@@ -24,6 +27,7 @@ const FOLD: Record<string, string> = {
 };
 
 function rankOf(ch: string): number {
+  if (ch === ' ' || ch === '-') return FOER_BOGSTAVER;
   const u = ch.toUpperCase();
   const folded = FOLD[u] ?? u;
   return rank[folded] ?? UNKNOWN;

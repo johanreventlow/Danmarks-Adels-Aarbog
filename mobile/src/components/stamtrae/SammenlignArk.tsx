@@ -153,9 +153,9 @@ function ArkIndhold({
     <TastaturRamme>
       <View style={styles.ark}>
         <View style={styles.titellinje}>
-          <View ref={genoptagelse ? undefined : titel} accessible accessibilityRole="header" accessibilityLabel="Find familieforbindelse"
+          <View ref={genoptagelse ? undefined : titel} accessible accessibilityRole="header" accessibilityLabel="Er vi i familie?"
             style={styles.titel}>
-            <Serif size={Type.title.fontSize}>Find familieforbindelse</Serif>
+            <Serif size={Type.title.fontSize}>Er vi i familie?</Serif>
           </View>
           <Pressable accessibilityRole="button" onPress={onLuk} style={[styles.knap, styles.centreret]}>
             <BtnLabel color={Colors.bordeaux}>Luk</BtnLabel>

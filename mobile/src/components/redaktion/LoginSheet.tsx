@@ -28,9 +28,9 @@ export function LoginSheet({ visible, onClose }: { visible: boolean; onClose: ()
         <View style={styles.sheet}>
           <View style={styles.handle} />
           <Serif size={22} style={{ marginBottom: 14 }}>Log ind</Serif>
-          <TextInput style={styles.input} placeholder="E-mail" autoCapitalize="none"
+          <TextInput style={styles.input} placeholder="E-mail" placeholderTextColor={Colors.inkMuted} autoCapitalize="none"
             keyboardType="email-address" value={email} onChangeText={setEmail} />
-          <TextInput style={styles.input} placeholder="Adgangskode" secureTextEntry
+          <TextInput style={styles.input} placeholder="Adgangskode" placeholderTextColor={Colors.inkMuted} secureTextEntry
             value={pw} onChangeText={setPw} />
           {fejl ? <Mono size={11} color={Colors.bordeaux} style={{ marginBottom: 8 }}>{fejl}</Mono> : null}
           <Pressable style={[styles.btn, busy && { opacity: 0.6 }]} disabled={busy} onPress={submit}>
@@ -49,6 +49,6 @@ const styles = StyleSheet.create({
   handle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2,
     backgroundColor: Border.medium, marginBottom: 14 },
   input: { backgroundColor: Colors.surfaceRaised, borderWidth: 1, borderColor: Border.light,
-    borderRadius: Radius.field, padding: 12, marginBottom: 10, fontFamily: Fonts.sans, fontSize: 15 },
+    borderRadius: Radius.field, padding: 12, marginBottom: 10, fontFamily: Fonts.sans, fontSize: 15, color: Colors.ink },
   btn: { backgroundColor: Colors.bordeaux, borderRadius: Radius.field, padding: 14, alignItems: 'center' },
 });

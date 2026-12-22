@@ -130,3 +130,46 @@ describe('personDetaljeCache (#607 pkt 3c, 3d)', () => {
     expect(cache.skalFornyes('7', ['7'], false)).toBe(false);
   });
 });
+
+describe('billeder, der kommer efter teksten (R38-23)', () => {
+  const B = [{ id: '1', url: 'signed:1' }] as unknown as NonNullable<PersonDetailData['media']>;
+  const medSenere = () => {
+    let loes!: (v: { media: NonNullable<PersonDetailData['media']>; mediaFejl: boolean }) => void;
+    const mediaSenere = new Promise<{ media: NonNullable<PersonDetailData['media']>; mediaFejl: boolean }>((r) => { loes = r; });
+    return { d: detalje({ media: null, mediaSenere }), loes: async (v: Parameters<typeof loes>[0]) => { loes(v); await mediaSenere; } };
+  };
+
+  it('sættes ind i den gemte detalje', async () => {
+    const { cache, hent } = opsaet();
+    const { d, loes } = medSenere();
+    hent.mockResolvedValueOnce(d);
+    await cache.hent('7', ['7'], false, K, false);
+    expect(cache.slaaOp('7', ['7'], false, false, K)?.media).toBeNull();
+    await loes({ media: B, mediaFejl: false });
+    expect(cache.slaaOp('7', ['7'], false, false, K)?.media).toBe(B);
+    expect(cache.slaaOp('7', ['7'], false, false, K)?.mediaSenere).toBeUndefined();
+  });
+  it('fejler de, glemmes detaljen, så næste besøg prøver igen', async () => {
+    const { cache, hent } = opsaet();
+    const { d, loes } = medSenere();
+    hent.mockResolvedValueOnce(d);
+    await cache.hent('7', ['7'], false, K, false);
+    await loes({ media: [], mediaFejl: true });
+    expect(cache.slaaOp('7', ['7'], false, false, K)).toBeNull();
+  });
+  it('lander de efter log ud, gemmes de ikke', async () => {
+    const { cache, hent } = opsaet();
+    const { d, loes } = medSenere();
+    hent.mockResolvedValueOnce(d);
+    await cache.hent('7', ['7'], false, K, false);
+    cache.ryd();
+    await loes({ media: B, mediaFejl: false });
+    expect(cache.slaaOp('7', ['7'], false, false, K)).toBeNull();
+  });
+  it.each([{ stederUkendt: true }, { mediaFejl: true }])('et ufuldstændigt svar gemmes ikke: %o', async (o) => {
+    const { cache, hent } = opsaet();
+    hent.mockResolvedValueOnce(detalje(o));
+    await cache.hent('7', ['7'], false, K, false);
+    expect(cache.slaaOp('7', ['7'], false, false, K)).toBeNull();
+  });
+});
