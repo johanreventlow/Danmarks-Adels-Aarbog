@@ -17,6 +17,7 @@ import { FaktaListe } from '../../components/FaktaListe';
 import { LivsrejseKort } from '../../components/LivsrejseKort';
 import { begivenhedsTekst } from '../../components/kort/StedIndholdVisning';
 import { Lightbox } from '../../components/Lightbox';
+import { LoadGate } from '../../components/LoadGate';
 import { NarrativRenderer } from '../../components/NarrativRenderer';
 import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
@@ -78,6 +79,8 @@ export default function PersonScreen() {
   // Resolv rute-id til kanonisk: et link til enten et alias (fx III-58) eller den kanoniske (V-1)
   // lander på den samme, samlede person (samme_som-collapse).
   const personId = id ? canonicalId(String(id)) : null;
+  // Bundet til personen, så den næste person igen begynder med de ti første hverv (#820, lav 5).
+  const [alleHvervFor, setAlleHvervFor] = useState<string | null>(null);
   const person = personId && model ? model.byId[personId] : null;
   // »Senest set« (spec 2026-11-29-stamtrae-fokus): en vist profil tæller med; noterSet ignorerer ukendte personer.
   const noterSet = useStore((s) => s.noterSet);
@@ -145,12 +148,13 @@ export default function PersonScreen() {
 
   if (!person || !model) {
     return (
+      // Et direkte link kan åbne skærmen, før personerne er hentet; så ventes der, i stedet for at melde fejl (#820, lav 7).
       <View style={{ flex: 1 }}>
-        <TopBar title="Person" />
-        <UfuldstaendigBesked />
-        <View style={{ padding: 24 }}>
-          <Body color={Colors.inkMuted}>Personen blev ikke fundet.</Body>
-        </View>
+        <LoadGate header={<TopBar title="Person" />}>
+          <View style={{ padding: 24 }}>
+            <Body color={Colors.inkMuted}>Personen blev ikke fundet.</Body>
+          </View>
+        </LoadGate>
       </View>
     );
   }
@@ -401,14 +405,17 @@ export default function PersonScreen() {
         {/* Embeder */}
         {offices.length ? (
           <Section title="Embeder, rang & hverv">
-            {offices.slice(0, 10).map((o, i) => (
+            {(alleHvervFor === person.id ? offices : offices.slice(0, 10)).map((o, i) => (
               <View key={i} style={styles.officeRow}>
                 <Body size={13.5} color={Colors.inkSecondary} style={{ flex: 1, lineHeight: 13.5 * 1.3 }}>{o.label}</Body>
                 {o.period ? <Mono size={10} color={Colors.inkMuted}>{o.period}</Mono> : null}
               </View>
             ))}
             {offices.length > 10 ? (
-              <Body size={12} color={Colors.inkMuted} style={{ marginTop: 8 }}>+ {offices.length - 10} flere hverv</Body>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: alleHvervFor === person.id }}
+                onPress={() => setAlleHvervFor(alleHvervFor === person.id ? null : person.id)} style={{ minHeight: NavigationSize.pressTarget, justifyContent: 'center' }}>
+                <Body size={13} color={Colors.bordeaux} style={{ fontFamily: Fonts.sansSemi }}>{alleHvervFor === person.id ? 'Vis færre hverv' : `Vis alle ${offices.length} hverv`}</Body>
+              </Pressable>
             ) : null}
           </Section>
         ) : null}
