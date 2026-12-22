@@ -89,7 +89,7 @@ test('mapAppPersons: årsspænd sættes, så buildModel beholder forældrelink n
   expect(persons[0].foedtSpaend).toEqual([1540, 1540]);
   const db = { persons, unions: [], parentChild: [{ parent: '1', child: '2', union: 'u1' }] };
   expect(buildModel(db as never).indexes.parentsByChild['2']).toEqual(['1']);
-  // uden spænd (punktår = første årstal) droppes linket: det var fejlen
-  const punkt = persons.map((p) => ({ ...p, foedtSpaend: undefined, doedSpaend: undefined }));
+  // uden spænd og bogens tekst (punktår = første årstal) droppes linket: det var fejlen
+  const punkt = persons.map((p) => ({ ...p, foedtSpaend: undefined, doedSpaend: undefined, foedtTekst: undefined, doedTekst: undefined }));
   expect(buildModel({ ...db, persons: punkt } as never).indexes.parentsByChild['2'] ?? []).toHaveLength(0);
 });

@@ -9,6 +9,7 @@ import { VIELSE_NAVNE, VIELSE_TILFAELDE } from '../../../../packages/core/src/__
 import { passerTilKortPeriode } from '../../data/kortFiltre';
 import { begivenhedsTekst, StedIndholdVisning, StedRaekke } from '../kort/StedIndholdVisning';
 
+jest.mock('../BogmaerkeKnap', () => ({ BogmaerkeKnap: () => null }));
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: '1' }), useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));

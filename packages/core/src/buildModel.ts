@@ -6,6 +6,7 @@
 // hvor persons IKKE har parentId/spouse. buildModel er et separat 2. stadie der afleder dem.
 // I React var indekserne implicitte instans-felter; her returneres de eksplicit så Zustand-
 // storen kan gemme dem (uden dem: træ uden forældre, tomme børn-grupper).
+import { sikreGraenser } from './aarSpaend';
 import { KONFIDENS_RANK } from './types';
 import type { Db, Model, ModelIndexes, ModelPerson } from './types';
 
@@ -17,20 +18,20 @@ export function buildModel(db: Db): Model {
   // fjern umulige forælder→barn-kanter (barn ældre end forælder, eller født >1 år efter
   // forælderens død — 1 års margin tillader posthume fødsler). Stopgap i app-laget indtil
   // data rettes mod den korrekte GEDCOM-base. Rører ikke basen.
-  // Sammenlign HELE fuzzy spænd. Ældre modeller uden spænd bruger rååret som punkt.
-  // Manglende datoer kan ikke bevise umulighed. Ingen rå datotekst fortolkes her.
-  const bornOf: Record<string, [number, number] | null> = {};
-  const diedOf: Record<string, [number, number] | null> = {};
+  // Kun sikre årstal kan bevise umulighed (#820, R38-10): »† ca. 1575« må ikke fjerne et barn født 1581. sikreGraenser
+  // læser bogens forbehold; en ukendt grænse beviser intet. Ældre modeller uden spænd og tekst bruger rååret som punkt.
+  const bornOf: Record<string, [number | null, number | null]> = {};
+  const diedOf: Record<string, [number | null, number | null]> = {};
   persons.forEach((p) => {
-    bornOf[p.id] = p.foedtSpaend ?? (p.born != null ? [p.born, p.born] : null);
-    diedOf[p.id] = p.doedSpaend ?? (p.died != null ? [p.died, p.died] : null);
+    bornOf[p.id] = sikreGraenser(p.foedtTekst, p.foedtSpaend ?? (p.born != null ? [p.born, p.born] : null), 'foedt');
+    diedOf[p.id] = sikreGraenser(p.doedTekst, p.doedSpaend ?? (p.died != null ? [p.died, p.died] : null), 'doed');
   });
   const parentChild = (db.parentChild ?? []).filter((pc) => {
-    const cb = bornOf[pc.child];
-    const pb = bornOf[pc.parent];
-    const pd = diedOf[pc.parent];
-    if (cb && pb && cb[1] < pb[0]) return false; // selv seneste barnefødsel er før tidligste forældrefødsel
-    if (cb && pd && cb[0] > pd[1] + 1) return false; // selv tidligste barnefødsel er for sent
+    const [barnTidligst, barnSenest] = bornOf[pc.child] ?? [null, null];
+    const foraelderTidligst = bornOf[pc.parent]?.[0] ?? null;
+    const doedSenest = diedOf[pc.parent]?.[1] ?? null;
+    if (barnSenest != null && foraelderTidligst != null && barnSenest < foraelderTidligst) return false; // født før forælderen
+    if (barnTidligst != null && doedSenest != null && barnTidligst > doedSenest + 1) return false; // født for længe efter forælderens død
     return true;
   });
 

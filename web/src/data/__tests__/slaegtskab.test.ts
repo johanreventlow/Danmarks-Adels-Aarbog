@@ -18,15 +18,15 @@ model.indexes.konfByEdge = { '4|3': 'formodet' };
 
 describe('personForslag', () => {
   it('navnet begynder > et ord begynder > indeholder; dansk alfabetisk inden for hver', () => {
-    expect(personForslag(model, 'con').map((f) => f.name)).toEqual(['Conradine Holck', 'Anna Conradina', 'Lensgreve Conrad Reventlow', 'Hans Falconer']);
-    expect(personForslag(model, 'otto').map((f) => f.id)).toEqual(['1', '2']);
-    expect(personForslag(model, '   ')).toEqual([]);
+    expect(personForslag(model, 'con').forslag.map((f) => f.name)).toEqual(['Conradine Holck', 'Anna Conradina', 'Lensgreve Conrad Reventlow', 'Hans Falconer']);
+    expect(personForslag(model, 'otto').forslag.map((f) => f.id)).toEqual(['1', '2']);
+    expect(personForslag(model, '   ')).toEqual({ forslag: [], iAlt: 0 });
   });
   it('stavemåde-foldet: Detlev finder Detlef', () => {
-    expect(personForslag(model, 'detlev').map((f) => f.name)).toEqual(['Detlef Reventlow']);
+    expect(personForslag(model, 'detlev').forslag.map((f) => f.name)).toEqual(['Detlef Reventlow']);
   });
   it('bærer leveår, så to med samme navn kan skelnes', () => {
-    expect(personForslag(model, 'otto').map((f) => f.years)).toEqual(['1634', 'ca. 1660–1700']);
+    expect(personForslag(model, 'otto').forslag.map((f) => f.years)).toEqual(['1634', 'ca. 1660–1700']);
   });
 });
 

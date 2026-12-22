@@ -16458,13 +16458,13 @@ BEGIN
   -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
   -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
   -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
-  -- historik_handling_regel pinner kroppen fra blokken steder-slet (#746), der tilføjer rækken for red_slet_sted.
+  -- historik_handling_regel pinner kroppen fra blokken fortryd-kaskade (#784), der tilføjer story og story_kilde.
   FOR v_r IN SELECT * FROM (VALUES
     ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','2741581d53b8a3d6d7eff40391cb5cf9','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','3c2515a2df1d8469811f96d1cd15c58c','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer_for(bigint[],text,bigint)','cfd71c1c747fc6d4b50ec7d932c25fed','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
@@ -16510,11 +16510,12 @@ END $verify_redaktion_etape1$;
 -- BEGIN-VERIFY fortryd-d9-694
 -- #694: D-9-kontrollen i red_fortryd_change_set samler sine rækker i et array (lineært). Pin på krop, SECURITY DEFINER,
 -- search_path og EXECUTE (kun authenticated); flyttet hertil fra enheden import-fortryd-l1b, som pinnede den forrige krop.
+-- Kroppen er den fra blokken fortryd-kaskade (#784).
 DO $verify_fortryd_d9_694$
 DECLARE v_proc oid := to_regprocedure('public.red_fortryd_change_set(bigint,boolean)'); v_acl text[];
 BEGIN
   IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — public.red_fortryd_change_set(bigint,boolean) mangler'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='15b08f7d238a35d472ce415ebf029c38'
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='5b047aeef6799cb0dc2f48113bc3c1b3'
                  AND array_to_string(proconfig,', ')='search_path=public') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — red_fortryd_change_set har afvigende krop, SECURITY eller search_path';
   END IF;
@@ -16574,6 +16575,41 @@ BEGIN
   RAISE NOTICE 'OK: steder-slet — red_slet_sted er lukket for anon og har stedwriternes vagter, låse, 7b-tjek og sin egen handling i historikken';
 END $verify_steder_slet$;
 -- END-VERIFY steder-slet
+
+-- BEGIN-VERIFY fortryd-kaskade
+-- ===== Fortryd af sletninger med kaskader (#784, blok fortryd-kaskade) =====
+-- Kroppene er pinnet i enhederne fortryd-d9-694 og redaktion-etape1; adfærden bevises i tests/sql/test-tillid-historik.sql
+-- (kaskade_kan_fortrydes). Her holdes listen i red_fortryd_change_set op mod kataloget, så en ny ON DELETE CASCADE eller
+-- SET NULL mellem to loggede tabeller ikke glemmes. En kolonne i skip_cols logges ikke og kan ikke være med. Læser kun.
+DO $verify_fortryd_kaskade$
+DECLARE v_krop text; v_maalt text[]; v_liste text[]; v_forkert text;
+BEGIN
+  SELECT p.prosrc INTO v_krop FROM pg_proc p WHERE p.oid = to_regprocedure('public.red_fortryd_change_set(bigint,boolean)');
+  SELECT array_agg(DISTINCT m[1]||'.'||m[2]||'>'||m[3]) INTO v_liste
+    FROM regexp_matches(substring(v_krop FROM 'WITH fk\(barn, kol, foraelder\) AS \(VALUES(.*?)\), h AS'),
+                        '\(''(\w+)'',''(\w+)'',''(\w+)''\)', 'g') m;
+  SELECT array_agg(DISTINCT b.relname||'.'||a.attname||'>'||f.relname) INTO v_maalt
+    FROM pg_constraint c
+    JOIN pg_class b ON b.oid = c.conrelid JOIN pg_class f ON f.oid = c.confrelid
+    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+    JOIN public.version_pk_registry rb ON rb.tabel = b.relname
+    JOIN public.version_pk_registry rf ON rf.tabel = f.relname
+   WHERE c.contype = 'f' AND c.confdeltype IN ('c','n','d')
+     AND b.relnamespace = 'public'::regnamespace AND f.relnamespace = 'public'::regnamespace
+     AND NOT a.attname = ANY (coalesce(rb.skip_cols, '{}'));
+  IF v_liste IS NULL OR NOT (v_liste @> v_maalt AND v_maalt @> v_liste) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fortryd-kaskade — red_fortryd_change_set kender kaskaderne %, databasen har %', v_liste, v_maalt;
+  END IF;
+  SELECT string_agg(x.handling, ', ' ORDER BY x.handling) INTO v_forkert
+    FROM (VALUES ('red_slet_relation','story'), ('red_fjern_samme_som','story'), ('red_fjern_ikke_samme_som','story'),
+                 ('red_saet_vaaben','story'), ('red_slet_medierelation_uden_evidens','story'), ('red_slet_story','story_kilde')) x(handling, tabel)
+   WHERE NOT EXISTS (SELECT 1 FROM private.historik_handling_regel() r WHERE r.handling = x.handling AND x.tabel = ANY (r.tabeller));
+  IF v_forkert IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fortryd-kaskade — private.historik_handling_regel() mangler kaskadens tabel for %', v_forkert;
+  END IF;
+  RAISE NOTICE 'OK: fortryd-kaskade — fortrydelsen kender alle % kaskader mellem loggede tabeller, og de seks sletninger er handlinger', cardinality(v_maalt);
+END $verify_fortryd_kaskade$;
+-- END-VERIFY fortryd-kaskade
 
 -- BEGIN-VERIFY adgangsregel-622
 -- ===== De tre synlighedsregler genbruger deres plan (#622, R38-26) =====

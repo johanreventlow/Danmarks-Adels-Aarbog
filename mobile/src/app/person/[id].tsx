@@ -8,6 +8,7 @@
 // sætning for børn uden kendt ægteskab. Batch 7: fakta med kilde pr. udgave (data/personFakta.ts, rendret som web's
 // PersonFakta), udgavevælgeren over udgaver med fakta, »Besiddelser«, ingen tom »Materiale«-sektion og slægtskabet til
 // »mig« over navnet (core's slaegtskabsKontekst, som web's SlaegtskabsLinje).
+import { BogmaerkeKnap } from '../../components/BogmaerkeKnap';
 import { SignedImage } from '../../components/SignedImage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -22,7 +23,7 @@ import { TopBar } from '../../components/TopBar';
 import { UfuldstaendigBesked } from '../../components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, uenigOmForaelder,
+  byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, udgaveUenighed, uenigOmForaelder,
 } from '@daa/core';
 import type { BioSourceVersion, ParKilder, VielsesSted } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -158,6 +159,7 @@ export default function PersonScreen() {
   // hydrate/load-rækkefølge, så sammenligningen kan ske direkte.
   const erValgtPerson = meId === person.id;
   const parents = parentsOf(model, person.id);
+  const foraeldreUenighed = udgaveUenighed(model, person.id);
   const spouses = spousesOf(model, person.id);
   // Dato og sted pr. ægtefælle; core vælger nyeste udgaves sted og skriver noter om andre udgavers uenige sted (#737) og dato.
   const aegteskaber = familieIderForPerson(model.indexes, person.id).aegteskaber;
@@ -211,7 +213,7 @@ export default function PersonScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <TopBar title={person.name} />
+      <TopBar title={person.name} right={<BogmaerkeKnap id={person.id} navn={person.name} />} />
       <UfuldstaendigBesked />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 28 }}>
         {/* Header: portræt + navn + badges */}
@@ -294,12 +296,21 @@ export default function PersonScreen() {
         {parents.length ? (
           <View style={styles.barnAf}>
             <Kicker size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.1 }}>Barn af</Kicker>
-            {parents.map((p, i) => (
+            {parents.map((p, i) => {
+              // Samme regel som web (R38-13): en udgave-uenig forælder får udgaven i stedet for »omstridt«.
+              const uenig = foraeldreUenighed?.foraeldre.find((f) => f.id === p.id);
+              const forbehold = uenig ? `ifølge ${uenig.udgaver || 'én udgave'}` : konfTekst(model.indexes.konfByEdge?.[`${person.id}|${p.id}`]);
+              return (
               <View key={p.id} style={styles.inlineItem}>
                 {i > 0 ? <Serif size={16} italic color={Colors.goldInk} style={{ fontFamily: Fonts.serifItalic }}>&</Serif> : null}
                 <Serif size={17} color={Colors.bordeaux} onPress={() => router.push(`/person/${p.id}`)}>{p.name} ›</Serif>
+                {forbehold ? <Body size={11} color={Colors.inkMuted}>{forbehold}</Body> : null}
               </View>
-            ))}
+              );
+            })}
+            {foraeldreUenighed ? (
+              <Body size={11} color={Colors.inkMuted} style={{ flexBasis: '100%' }} accessibilityLabel={`${foraeldreUenighed.maerke}. ${foraeldreUenighed.linje}`}>{foraeldreUenighed.maerke}</Body>
+            ) : null}
           </View>
         ) : null}
 
@@ -471,7 +482,7 @@ export default function PersonScreen() {
               router.dismissTo({ pathname: '/dit-stamtrae', params: { til: person.id } });
             } else router.push({ pathname: '/slaegtskab', params: { a: person.id } });
           }}>
-            <BtnLabel size={13} color={Colors.inkOnInverse}>Slægtskab</BtnLabel>
+            <BtnLabel size={13} color={Colors.inkOnInverse}>Er vi i familie?</BtnLabel>
           </Pressable>
         </View>
         {meId == null || erValgtPerson ? (
@@ -553,7 +564,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 7,
   },
-  inlineItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  inlineItem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   block: { marginHorizontal: 22, marginTop: 16 },
   linjeLink: { fontFamily: Fonts.serifItalic, textDecorationLine: 'underline' },
   personRaekke: {
