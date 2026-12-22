@@ -15,7 +15,8 @@ import pytest
 
 import lokal_kopi as lk
 import run_import_chain as rc
-from test_rygrad_kaede import IMPORT_ID, KP, Gate, H, Miljoe, Psql, RYGRAD_FILFLAG, Runner, _miljoe  # noqa: F401  (_miljoe er autouse)
+from test_rygrad_kaede import (IMPORT_ID, KP, MAAL, Gate, H, Miljoe, Psql, RYGRAD_FILFLAG, Runner, _frossen, _miljoe, read,
+                               write)  # noqa: F401  (_miljoe er autouse)
 
 KOERSEL = subprocess.run
 
@@ -154,6 +155,112 @@ def test_main_giver_flaget_videre_og_l1a_koerer_ogsaa_mod_kopien(tmp_path, monke
     brugt, ubrugt = (lokale, kalderens) if flag else (kalderens, lokale)
     assert brugt[0].kald and brugt[1].kald and not ubrugt[0].kald and not ubrugt[1].kald
     assert (kode, ud["status"]) == ((0, "faerdig") if flag else (11, "venter_paa_tillaeg")), ud
+
+
+# --- den frosne tilstand er bundet til databasen og kørselsformen ---------------------------------------------------------
+
+def _oevelse(tmp_path, monkeypatch):
+    """En anvendt lokal kørsel: gate A er registreret på kopien, og kæden er standset ved en senere autorisation."""
+    _vagter_fra(monkeypatch)
+    m, lokal = Miljoe(tmp_path), (Psql(IMPORT_ID), Runner())
+    monkeypatch.setattr(rc, "lokal_kopi_kald", lambda: lokal)
+    res = m.koer("apply", None, None, lokal_kopi=True)
+    assert res["status"] == "venter_paa_autorisation" and read(_frossen(tmp_path) / rc.INDEKS)["gate-A.json"]["registreret"] is True, res
+    return m, lokal
+
+
+def _kun_tilstand(p, r, g):
+    """Kun tilstanden er læst: ingen udvælger, registrering, runner eller gate."""
+    return [k[0] for k in p.kald] == ["rygrad_tilstand.sql"] and r.kald == [] and g.kald == []
+
+
+@pytest.mark.parametrize("vagter", [False, True])   # også efter projektejerens ja må øvelsens tilstand ikke bruges
+@pytest.mark.parametrize("modus", ["apply", "dry-run"])
+def test_a_oevelsens_mappe_uden_flaget_stopper_foer_noget_koeres(tmp_path, monkeypatch, vagter, modus):
+    m, _ = _oevelse(tmp_path, monkeypatch)
+    monkeypatch.setattr(rc, "GATE_REGISTRERING_UNDERSTOETTET", vagter)
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", vagter)
+    foer = {f.name: f.read_bytes() for f in _frossen(tmp_path).iterdir()}
+    p, r, g = Psql(IMPORT_ID), Runner(), Gate()
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_FROSSEN_AFVIGER.*lokal_kopi"):
+        m.koer(modus, r, p, g)
+    assert _kun_tilstand(p, r, g) and {f.name: f.read_bytes() for f in _frossen(tmp_path).iterdir()} == foer
+
+
+def test_a_main_stopper_foer_l1a(tmp_path, monkeypatch, capsys):
+    """L1a kører før rygraden, så kontrollen skal ligge før den: ellers skriver L1a først."""
+    from test_run_import_chain import _basis_sha
+    m, _ = _oevelse(tmp_path, monkeypatch)
+    p, r, g = Psql(IMPORT_ID), Runner(), Gate()
+    monkeypatch.setattr(rc, "standard_gate", g)
+    kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--apply", "--rygrad", "--afgoerelser", str(m.afg),
+                    "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)], psql=p, runner=r)
+    ud = capsys.readouterr()
+    assert kode == 2 and ud.out == "" and json.loads(ud.err)["fejl"].startswith("KAEDE_FROSSEN_AFVIGER")
+    assert _kun_tilstand(p, r, g)
+
+
+@pytest.mark.parametrize("andet", [
+    {"base": "opdigtet_b", "base_oid": "16999"},   # en kopi gendannet i samme klynge: samme system_identifier
+    {"base_oid": "16999"},                         # droppet og gendannet under samme navn
+    {"system_identifier": "7000000000000000002"},  # en anden server
+])
+def test_b_samme_mappe_mod_en_anden_database_stopper(tmp_path, monkeypatch, andet):
+    m, _ = _oevelse(tmp_path, monkeypatch)
+    p = Psql(IMPORT_ID, **{"rygrad_tilstand.sql": {"import_id": IMPORT_ID, "koersel": 1, "status": "forberedt", "maal": {**MAAL, **andet}}})
+    r, g = Runner(), Gate()
+    monkeypatch.setattr(rc, "lokal_kopi_kald", lambda: (p, r))
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_FROSSEN_AFVIGER") as e:
+        m.koer("apply", None, None, g, lokal_kopi=True)
+    assert all(k in str(e.value) for k in andet) and _kun_tilstand(p, r, g)
+
+
+def test_c_haandrettet_registreret_kommer_aldrig_forbi_vagten(tmp_path, monkeypatch):
+    """Tilstanden er lavet uden flaget mod samme database, så bindingen passer; index.json er rettet til registreret: true."""
+    _vagter_fra(monkeypatch)
+    m = Miljoe(tmp_path)
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_ddl"
+    sti = _frossen(tmp_path) / rc.INDEKS
+    indeks = read(sti)
+    assert indeks["gate-A.json"]["registreret"] is False
+    indeks["gate-A.json"]["registreret"] = True
+    write(sti, indeks)
+    p, r, g = Psql(IMPORT_ID), Runner(), Gate()
+    res = m.koer("apply", r, p, g)
+    assert res["status"] == "venter_paa_ddl" and res["stoppet_ved"] == "klynge-a", res
+    assert _kun_tilstand(p, r, g)
+
+
+@pytest.mark.parametrize("skade", ["mangler", "ugyldig", "ekstra"])
+def test_en_mappe_uden_gyldig_binding_opgraderes_ikke(tmp_path, monkeypatch, skade):
+    m, lokal = _oevelse(tmp_path, monkeypatch)
+    sti = _frossen(tmp_path) / rc.MAAL
+    if skade == "mangler":
+        sti.unlink()
+    else:
+        sti.write_text("{" if skade == "ugyldig" else json.dumps({**read(sti), "x": 1}), encoding="utf-8")
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_FROSSEN_AFVIGER"):
+        m.koer("apply", None, None, lokal_kopi=True)
+    assert sti.exists() is (skade != "mangler")
+
+
+def test_d_genkoersel_mod_samme_kopi_virker_og_genbruger_det_frosne(tmp_path, monkeypatch):
+    m, (p, r) = _oevelse(tmp_path, monkeypatch)
+    assert read(_frossen(tmp_path) / rc.MAAL) == {**MAAL, "lokal_kopi": True}
+    g = Gate()
+    res = m.koer("apply", None, None, g, lokal_kopi=True)
+    assert res["status"] == "venter_paa_autorisation" and [k[0] for k in p.kald].count("write-candidates.sql") == 1, res
+
+
+def test_maalet_kontrolleres_igen_lige_foer_en_autorisation_bruges(tmp_path):
+    m = Miljoe(tmp_path)
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
+    maal = iter([MAAL])
+    p = Psql(IMPORT_ID, **{"rygrad_tilstand.sql": lambda: {"import_id": IMPORT_ID, "koersel": 1, "status": "forberedt",
+                                                           "maal": next(maal, {**MAAL, "base_oid": "16999"})}})
+    r = Runner()
+    res = m.koer("apply", r, p)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KOERSEL_AENDRET") and r.anvendte() == [], res
 
 
 def test_main_afviser_flaget_i_et_fjernt_miljoe_foer_noget_koeres(tmp_path, monkeypatch, capsys, kald):

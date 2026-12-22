@@ -1066,6 +1066,7 @@ TILLAEG_GRUNDLAG = "tillaeg-grundlag.json"
 TILLAEG_KORT = "tillaeg-kort.json"
 #: Det samme for hovedgodkendelsen: {udvaelg: udvælgerens data, par: inputfilens forældrepar} ved siden af manifestet, og hovedposternes åbne
 #: dødskort med bogens tekst i prøvemappen (0600).
+MAAL = "maal.json"   #: i k<n>/: den database (rygrad_tilstand.sql: maal) og den kørselsform (lokal_kopi), tilstanden er lavet med
 GODKENDELSE_GRUNDLAG = "godkendelse-grundlag.json"
 GODKENDELSE_KORT = "godkendelse-kort.json"
 #: Bogens tekst til de ægteskabsmarkører, ingen fortolkning eller disposition dækker, i prøvemappen (0600).
@@ -1181,8 +1182,33 @@ def _input_sha_gyldig(d: Any) -> bool:
                                        for k, v in d.items())
 
 
+def _laes_tilstand(psql: PsqlKalder, import_id: str) -> dict:
+    """Importens kørsel og status og den database, der svarer: {import_id, koersel, status, maal}."""
+    t = _psql_json(psql, HER / "rygrad_tilstand.sql", {"import_id": import_id}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
+    _krav(isinstance(t, dict) and set(t) == {"import_id", "koersel", "status", "maal"} and t["import_id"] == import_id
+          and _heltal(t["koersel"]) and t["koersel"] > 0 and isinstance(t["status"], str) and isinstance(t["maal"], dict)
+          and set(t["maal"]) == {"base", "base_oid", "system_identifier"} and all(isinstance(v, str) and v for v in t["maal"].values()),
+          "KAEDE_TILSTAND_UGYLDIG")
+    return t
+
+
+def _tjek_maal(frossen: Path, maal: dict) -> None:
+    """Den frosne tilstand (gate, svar, godkendelser) i k<n>/ må kun bruges mod den database og i den kørselsform, den er lavet med: en øvelse med
+    --lokal-kopi må aldrig blive til en import i prod. Kaldes, før noget læses fra eller skrives til mappen. En mappe med indhold, men uden
+    gyldig binding, opgraderes ikke. Fejlen nævner kun felternes navne."""
+    if not frossen.exists() or not any(frossen.iterdir()):
+        return
+    sti = frossen / MAAL
+    _krav(sti.is_file(), "KAEDE_FROSSEN_AFVIGER", f"{RYGRAD_MAPPE}/{frossen.name} har ingen {MAAL} og kan ikke bindes til en database; brug en ny kædemappe")
+    gemt = _laes_json(sti, "KAEDE_FROSSEN_AFVIGER")
+    _krav(isinstance(gemt, dict) and set(gemt) == set(maal), "KAEDE_FROSSEN_AFVIGER", f"{MAAL} er ugyldig")
+    afviger = sorted(k for k in maal if gemt[k] != maal[k])
+    _krav(not afviger, "KAEDE_FROSSEN_AFVIGER", f"{RYGRAD_MAPPE}/{frossen.name} er lavet mod en anden database eller i en anden kørselsform "
+          f"({', '.join(afviger)} afviger) og genbruges aldrig; brug en ny kædemappe til dette mål")
+
+
 class _Rygrad:
-    def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, filer=None, lokal_kopi=False):
+    def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, maal, filer=None, lokal_kopi=False):
         self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
         self.actor, self.kp, self.pakke, self.s3_pakke_sha, self.koersel = actor, kp, pakke, s3_pakke_sha, koersel
         #: Frosne input fra kommandolinjen: s3_manifester [Path], godkendelse_input (Path, sha), relationspersona (Path, sha).
@@ -1199,6 +1225,8 @@ class _Rygrad:
         # Et manifest bygges altid i prøvemappen; først efter en prøve (finalized/already_applied) fryses det i `frossen` (kun
         # --apply). En tør kørsel fryser aldrig (et trin bygget uden de forrige anvendt må ikke genbruges), men læser det frosne.
         self.proeve = basis / RYGRAD_MAPPE / f"k{koersel}-proeve"
+        self.maal = {**maal, "lokal_kopi": lokal_kopi}
+        _tjek_maal(self.frossen, self.maal)
         self.autor = self._laes_autorisationer()
         self.indeks = self._laes_indeks()
 
@@ -1218,6 +1246,10 @@ class _Rygrad:
         """Fryser en fil i k<n>/ og dens indeksrække (sha'er). Indekset skrives først: en afbrudt frysning efterlader en
         indeksrække uden fil (filen bygges så igen), aldrig en fil uden indeks."""
         _mappe(self.frossen)
+        if any(self.frossen.iterdir()):
+            _tjek_maal(self.frossen, self.maal)   # også hvis en anden kørsel har oprettet mappen imens
+        else:   # bindingen er mappens første fil
+            _skriv_rygrad(self.frossen / MAAL, json.dumps(self.maal, sort_keys=True, ensure_ascii=False))
         self.indeks[filnavn] = {"fil_sha256": hashlib.sha256(raa).hexdigest(), **felter}
         _skriv_rygrad(self.frossen / INDEKS, json.dumps(self.indeks, sort_keys=True, ensure_ascii=False))
         _skriv_rygrad(self.frossen / filnavn, raa)
@@ -1329,10 +1361,12 @@ class _Rygrad:
             # Filen fryses før registreringen: en registrering uden frosset gate kunne ikke gentages med samme gate.
             self.frys(filnavn, json.dumps(gate, ensure_ascii=False, sort_keys=True).encode("utf-8"),
                       registreret=not gate.get("registrering"))
+        # Vagten afhænger aldrig af den gemte tilstand (registreret, eller om gaten har noget at registrere): filerne kan komme fra en anden kørsel
+        # eller være rettet i hånden. Gaten er frosset; en genkørsel efter ja'et registrerer den.
+        if frys and not (GATE_REGISTRERING_UNDERSTOETTET or self.lokal_kopi):
+            raise _Venter("venter_paa_ddl", fejl="KAEDE_DDL_IKKE_I_PROD: gatekørslens registrering i prod kræver projektejerens særskilte ja "
+                          "(runbook 2026-12-20-7b-l1b-import-ddl.md §8.4); på en lokal kopi: --lokal-kopi")
         if frys and self.indeks[filnavn].get("registreret") is False:
-            if not (GATE_REGISTRERING_UNDERSTOETTET or self.lokal_kopi):   # gaten er frosset; en genkørsel registrerer den (registreret: False)
-                raise _Venter("venter_paa_ddl", fejl="KAEDE_DDL_IKKE_I_PROD: gatekørslens registrering i prod kræver projektejerens særskilte ja "
-                              "(runbook 2026-12-20-7b-l1b-import-ddl.md §8.4); på en lokal kopi: --lokal-kopi")
             self.registrer(led, gate, filnavn)
         self.pakke, self.gates[led] = ny, gate
         if led == "A":
@@ -1742,10 +1776,9 @@ class _Rygrad:
         autorisation til et kørsel <n>-manifest åbne en batch i den nye kørsel (serveren binder batchen til importrækkens kørsel). Tilstanden
         læses derfor igen lige før hvert --apply. Vinduet mellem denne læsning og runnerens transaktion lukkes først af en kontrol i
         serveren (begin_import_kerne mod den låste importrække), som kræver DDL og ikke hører til denne gren."""
-        t = _psql_json(self.psql, HER / "rygrad_tilstand.sql", {"import_id": self.import_id}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
-        _krav(isinstance(t, dict) and t.get("import_id") == self.import_id and t.get("koersel") == self.koersel
-              and t.get("status") in IMPORT_STATUS_TILLADT, "KAEDE_KOERSEL_AENDRET",
-              f"{navn}: importen er ikke længere i kørsel {self.koersel} med en skrivbar status; autorisationen er ikke brugt, kør kæden igen")
+        t = _laes_tilstand(self.psql, self.import_id)
+        _krav(t["koersel"] == self.koersel and t["status"] in IMPORT_STATUS_TILLADT and {**t["maal"], "lokal_kopi": self.lokal_kopi} == self.maal,
+              "KAEDE_KOERSEL_AENDRET", f"{navn}: importen er ikke længere i kørsel {self.koersel} med en skrivbar status i samme database; autorisationen er ikke brugt, kør kæden igen")
 
     def tjek_kandidatgrundlag(self, led: str = "A") -> None:
         """Codex-review af #786, fund 4 (for led B: før tillægget anvendes, på samme måde): en gate A, der er frosset i en tidligere kørsel, er kun hovedgodkendelsens grundlag, hvis den stadig er
@@ -1985,14 +2018,11 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
                and a["profile_id"] != kp["profile_id"]]
     _krav(not fremmed, "KAEDE_KORT_PROFIL_AFVIGER",
           f"{len(fremmed)} kortafgørelser står under en anden profil end rygradsprofilen {kp['profile_id']}")
-    tilstand = _psql_json(psql, HER / "rygrad_tilstand.sql", {"import_id": kaede["import_id"]}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
-    _krav(isinstance(tilstand, dict) and set(tilstand) == {"import_id", "koersel", "status"}
-          and tilstand["import_id"] == kaede["import_id"] and _heltal(tilstand["koersel"]) and tilstand["koersel"] > 0
-          and isinstance(tilstand["status"], str), "KAEDE_TILSTAND_UGYLDIG")
+    tilstand = _laes_tilstand(psql, kaede["import_id"])
     if tilstand["status"] == "skrevet":   # en genkørsel efter red_import_skrevet: intet at gøre
         return {"status": "faerdig", "trin": [], "allerede_skrevet": True}
     _krav(tilstand["status"] in IMPORT_STATUS_TILLADT, "KAEDE_IMPORT_STATUS", f"importens status er {tilstand['status']!r}")
-    r = _Rygrad(basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"], filer={
+    r = _Rygrad(basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"], tilstand["maal"], filer={
         "s3_manifester": [Path(x) for x in s3_manifester], "godkendelse_input": (godkendelse_input, godkendelse_input_sha),
         "relationspersona": (relationspersona_manifest, relationspersona_manifest_sha)}, lokal_kopi=lokal_kopi)
     for nr, trin in enumerate(RYGRAD_TRIN):
@@ -2010,12 +2040,15 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     return {"status": "faerdig", "trin": r.rapport}
 
 
-def _er_skrevet(sti: Path, psql: PsqlKalder) -> bool:
+def _er_skrevet(sti: Path, psql: PsqlKalder, lokal_kopi: bool = False) -> bool:
     """Er importen allerede skrevet (red_import_skrevet)? Spørges før L1a: serveren afviser L1a's batches på en skrevet import
-    (IMPORT_STATUS_UGYLDIG), så en genkørsel ville ellers melde en fejl, selv om alt er i orden."""
-    import_id = laes_kaede(sti)["import_id"]
-    t = _psql_json(psql, HER / "rygrad_tilstand.sql", {"import_id": import_id}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
-    return isinstance(t, dict) and t.get("import_id") == import_id and t.get("status") == "skrevet"
+    (IMPORT_STATUS_UGYLDIG), så en genkørsel ville ellers melde en fejl, selv om alt er i orden. Kædemappens binding til databasen kontrolleres
+    også her, ellers ville L1a skrive, før koer_rygrad afviser mappen."""
+    t = _laes_tilstand(psql, laes_kaede(sti)["import_id"])
+    if t["status"] == "skrevet":
+        return True
+    _tjek_maal(sti.parent / RYGRAD_MAPPE / f"k{t['koersel']}", {**t["maal"], "lokal_kopi": lokal_kopi})
+    return False
 
 
 def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql) -> int:
@@ -2058,7 +2091,7 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
     try:
         if args.lokal_kopi:   # også L1a-delen, så hele kørslen kun kan ramme kopien
             psql, runner = lokal_kopi_kald()
-        if args.rygrad and _er_skrevet(Path(args.kaede), psql):
+        if args.rygrad and _er_skrevet(Path(args.kaede), psql, args.lokal_kopi):
             print(json.dumps({"status": "faerdig", "trin": [], "allerede_skrevet": True}, ensure_ascii=False, indent=2))
             return EXIT["faerdig"]
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner, psql=psql,

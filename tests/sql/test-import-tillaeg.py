@@ -150,8 +150,12 @@ class Kaede:
         self.relation = None
 
     def kopi(self, db, mappe):
-        """Samme kæde i en kopi af basen og af mappen (autorisationerne gælder kun den base, de er udstedt i)."""
+        """Samme kæde i en kopi af basen og af mappen (autorisationerne gælder kun den base, de er udstedt i). Kæden afviser den kopierede mappe
+        (KAEDE_FROSSEN_AFVIGER); testen binder den om, fordi basen er en nøjagtig kopi af den, tilstanden er lavet i."""
         shutil.copytree(self.mappe, mappe)
+        oid = psql(db, "SELECT oid::text FROM pg_database WHERE datname = current_database()")
+        for sti in mappe.glob(f"{rc.RYGRAD_MAPPE}/k[0-9]*/{rc.MAAL}"):
+            sti.write_text(json.dumps({**json.loads(sti.read_text(encoding="utf-8")), "base": db, "base_oid": oid}), encoding="utf-8")
         ny = object.__new__(Kaede)
         ny.__dict__.update(self.__dict__, db=db, mappe=mappe, afg=list(self.afg))
         (mappe / rc.RYGRAD_AUTORISATIONER).unlink(missing_ok=True)
@@ -586,12 +590,40 @@ def forloeb_huller(b, t0, tmp):
     ok("to forslag med samme citat parkeres af udtrækket: hullet ses først ved dækningen, og én disposition i hovedgodkendelsen lukker det")
 
 
+def tilstand_er_bundet(k, b):
+    """Kædemappen må ikke bruges mod en anden base (heller ikke en nøjagtig kopi i samme klynge) eller i en anden kørselsform."""
+    global LOKAL
+    sql = "SELECT (SELECT count(*) FROM person)||'/'||(SELECT count(*) FROM private.reimport_event)||'/'||(SELECT count(*) FROM private.source_persona_identity_candidate_run)"
+    base, lokal = k.db, LOKAL
+    foer = {f: f.read_bytes() for f in (k.mappe / "rygrad").rglob("*.json")}
+
+    def afvist(hvad, felt):
+        audit = psql(k.db, sql)
+        try:
+            r = k.driver()
+        except rc.KaedeFejl as f:
+            krav(f.kode == "KAEDE_FROSSEN_AFVIGER" and felt in str(f), f"{hvad}: {f}")
+        else:
+            krav(False, f"{hvad} blev godtaget: {r['status']} ved {r.get('stoppet_ved')}")
+        krav(psql(k.db, sql) == audit and {f: f.read_bytes() for f in (k.mappe / "rygrad").rglob("*.json")} == foer, f"{hvad} ændrede noget")
+    try:
+        k.db = b.kopi(base, "tom_anden")
+        afvist("samme mappe mod en kopi af basen", "base, base_oid")
+        k.db, LOKAL = base, not lokal
+        if lokal:   # over TCP (CI) kan flaget ikke slås til
+            afvist("øvelsens mappe uden --lokal-kopi", "lokal_kopi")
+    finally:
+        k.db, LOKAL = base, lokal
+    ok("den frosne tilstand kan kun bruges mod den base og i den kørselsform, den er lavet med")
+
+
 def forloeb_tom(b, t0, tmp):
     print("tomt tillæg", flush=True)
     k = Kaede(b.kopi(t0, "tom"), tmp / "tom", "tom")
     koer(k, "stoppet", "relationspersona")
+    tilstand_er_bundet(k, b)
     k.udtraek()
-    r = koer(k, "faerdig")
+    r = koer(k, "faerdig")   # genkørslen mod den samme base bruger den samme mappe
     st = {t["navn"]: t["status"] for t in r["trin"] if "status" in t}
     krav(st["tillaeg"] == st["identitetsregel-aegtefaelle"] == "trin_tomt", f"et tomt tillæg skal være trin_tomt: {st}")
     krav(psql(k.db, f"SELECT status FROM private.creation_import WHERE id='{k.import_id}'") == "skrevet", "importen er ikke skrevet")

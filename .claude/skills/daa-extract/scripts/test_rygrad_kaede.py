@@ -33,6 +33,7 @@ H = lambda c: c * 64  # noqa: E731
 ACTOR = "55555555-5555-4555-8555-555555555555"
 KP = bim.kaedeprofil(load_profile(RYGRAD_FIL))
 GATE_FIL = "kandidatgate_eksport.sql"
+MAAL = {"base": "opdigtet_a", "base_oid": "16400", "system_identifier": "7000000000000000001"}   # rygrad_tilstand.sql: databasen selv
 
 
 @pytest.fixture(autouse=True)
@@ -129,7 +130,7 @@ class Psql:
             v = self.over[navn]
             return v() if callable(v) else v
         if navn == "rygrad_tilstand.sql":
-            return {"import_id": self.import_id, "koersel": self.koersel, "status": self.status}
+            return {"import_id": self.import_id, "koersel": self.koersel, "status": self.status, "maal": MAAL}
         if navn == "rygrad_daekning.sql":
             return {"hul": 0, "raekker": []}
         if navn == "rygrad_analyse.sql":
@@ -826,12 +827,13 @@ def test_k2_registreringen_staar_bag_vagten_og_gaten_fryses_til_en_genkoersel(tm
     assert read(k1 / rc.INDEKS)["gate-A.json"]["registreret"] is True
 
 
-def test_k2_gate_uden_kandidater_kraever_ikke_ddl(tmp_path, monkeypatch):
-    """En gate uden registreringsrækker kalder aldrig serveren, så vagten rammer den ikke."""
+def test_k2_gate_uden_kandidater_stopper_ogsaa(tmp_path, monkeypatch):
+    """Ændret 23/12 (sikkerhedsfund i 23796342): før slap en gate uden registreringsrækker forbi vagten. Men om der er noget at registrere, stod kun i
+    de gemte filer, og vagten må ikke afhænge af dem: uden projektejerens ja går --apply aldrig forbi led A."""
     monkeypatch.setattr(rc, "GATE_REGISTRERING_UNDERSTOETTET", False)
     gd = {**gate_dict("A"), "registrering": []}
     res = Miljoe(tmp_path).koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))
-    assert res["status"] != "venter_paa_ddl", res
+    assert res["status"] == "venter_paa_ddl" and res["stoppet_ved"] == "klynge-a", res
 
 
 def test_write_candidates_citerer_cand_file():
@@ -1459,14 +1461,14 @@ def test_codex3_koersel_aendret_foer_apply_stopper_uden_at_forbruge_autorisation
     m = Miljoe(tmp_path)
     m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
     svar = iter([1])
-    p = Psql(IMPORT_ID, **{"rygrad_tilstand.sql": lambda: {"import_id": IMPORT_ID, "koersel": next(svar, 2), "status": "forberedt"}})
+    p = Psql(IMPORT_ID, **{"rygrad_tilstand.sql": lambda: {"import_id": IMPORT_ID, "koersel": next(svar, 2), "status": "forberedt", "maal": MAAL}})
     runner = Runner()
     res = m.koer("apply", runner, p)
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse", res
     assert res["fejl"].startswith("KAEDE_KOERSEL_AENDRET") and runner.anvendte() == []
     # Fortrudt (status) mellem prøve og apply stopper også.
     status = iter(["forberedt"])
-    p = Psql(IMPORT_ID, **{"rygrad_tilstand.sql": lambda: {"import_id": IMPORT_ID, "koersel": 1, "status": next(status, "fortrudt")}})
+    p = Psql(IMPORT_ID, **{"rygrad_tilstand.sql": lambda: {"import_id": IMPORT_ID, "koersel": 1, "status": next(status, "fortrudt"), "maal": MAAL}})
     res = m.koer("apply", runner, p)
     assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KOERSEL_AENDRET") and runner.anvendte() == []
 
