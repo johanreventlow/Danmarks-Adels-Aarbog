@@ -84,7 +84,8 @@ kilde, privat; `source`: id, sidekort). `UPDATE OF` duer ikke: biografiens skriv
 - `db-verify`: trigger på hver tabel ovenfor, ingen klientadgang, ufiltreret gemt = beregnet, og md5 af beregningen og dens hjælpefunktioner mod
   versionen. Ændres en af dem, skal versionen hæves, og tabellen bygges om.
 - Ordret-tjekket af redaktørens gren i `verify_redaktoer_ser_levende` skal passe til den nye krop.
-- Efter gendannelse af en kopi, eller skrivning uden om triggere, tømmes mærkerne, og tabellen bygges om.
+- Mærket fyrer altid (`ENABLE ALWAYS`), også i en session med `session_replication_role=replica`.
+- Efter gendannelse af en kopi, eller skrivning med triggerne slået helt fra, tømmes mærkerne, og tabellen bygges om.
 - Prod-blokken opretter, bygger og kontrollerer i samme transaktion.
 
 ## Fravalgt

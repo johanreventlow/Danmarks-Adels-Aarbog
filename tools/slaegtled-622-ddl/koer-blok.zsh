@@ -29,11 +29,11 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=66a64ed453b45cb06c0722bcf448b98445eb363c8a9261d8087fa8e86296b6d0
+SHA_BLOK=498e49d685f848259169cc79dc3efe4ccbd03824014d746e0eac3bbeb7b77430
 SHA_FOER=2b35fd9932e99f14230cc1af3433a8e72579525367457db2b42041f73bf6a793
 SHA_FORTRYD=c7d9b66af811b815324d5b0518295be90a30f85d4705f85dd5956f3d28026d90
 SHA_GAEST=e611c19976457b74daa3ff7e87c1ca5ede70997f0f68bf1be30f84c1ab37b9e4
-SHA_ENHED=b3bf2c5e05e37e59938f7333e043a086d924ea8d91a3aef4cd32db3cc0195abc
+SHA_ENHED=27d0a0a6d6fdf2099b8bbd9b443529bc417b8c9ffa498bbcea05332d11601e09
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den. Så længe kan redaktionen ikke gemme; læserne mærker intet
 FRI_MB=2048          # mindste fri plads til generalprøven
 

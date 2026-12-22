@@ -84,6 +84,9 @@ BEGIN; INSERT INTO source(id,titel) VALUES(622001,'prøve'); COMMIT;
 BEGIN; UPDATE narrative SET source_id=622001 WHERE id=(SELECT min(id) FROM narrative); SELECT kg.kraev('biografiens kilde',1,NULL); ROLLBACK;
 BEGIN; UPDATE source SET titel='x'; SELECT kg.kraev('kildens titel',0,true);
 UPDATE source SET sidekort='[{"pdf_fra":1,"pdf_til":2,"trykt_fra":5}]' WHERE id=622001; SELECT kg.kraev('kildens sidekort',1,NULL); ROLLBACK;
+-- En session, der springer almindelige triggere over, sætter også mærket og bygger om.
+BEGIN; SET LOCAL session_replication_role=replica; SELECT kg.ret(9005);
+SELECT kg.kraev('replica',1,NULL); COMMIT; SELECT kg.kraev('replica efter commit',0,true);
 -- Bygget med en anden beregning: forfra, selv om intet mærke står, og tabellen har en forkert værdi.
 BEGIN; UPDATE private.koordinat_tilstand SET version='x'; UPDATE private.person_kilde_koordinat k SET printed_number=777777 FROM kg.v WHERE k.person_id=v.p;
 SELECT kg.kraev('forkert version',0,false);
@@ -93,10 +96,6 @@ BEGIN; DELETE FROM private.person_kilde_koordinat; DELETE FROM private.koordinat
 -- Uden for READ COMMITTED bygges der ikke om; mærket står.
 BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT kg.ret(9003); COMMIT; SELECT kg.kraev('repeatable read',1,false);
 SELECT kg.ret(9004); SELECT kg.kraev('næste rettelse bygger om',0,true);
--- Grænsen: replica går uden om triggerne. Genopbygningen retter det; derfor står det i runbooken.
-SET session_replication_role=replica; SELECT kg.ret(9005); SET session_replication_role=DEFAULT;
-DO $$ BEGIN IF kg.gemt() OR kg.maerker()<>0 THEN RAISE EXCEPTION 'TEST_FAILED replica: grænsen har flyttet sig'; END IF; END $$;
-SELECT private.koordinat_genopbyg(); SELECT kg.kraev('replica rettet',0,true);
 SQL
 echo "OK rettelser_savepoint_synlighed_isolation"
 

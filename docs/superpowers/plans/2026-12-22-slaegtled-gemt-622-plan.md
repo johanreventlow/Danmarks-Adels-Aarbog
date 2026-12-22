@@ -23,7 +23,8 @@ Rettet efter planreview. Alle testdata er opdigtede. Hver opgave slutter med sin
    mens den er i gang. Mærket skal stå bagefter, og svaret være rigtigt. Modprøve: en kopi af genopbygningen med omvendt rækkefølge skal fejle.
 9. Under en import står hverken mærket eller koordinatrækkerne på skrivelisten.
 10. Rollback til savepoint efter en rettelse: mærket følger med tilbage, og svaret er rigtigt.
-11. Skrivning med `session_replication_role=replica` går uden om mærket. Testen dokumenterer grænsen, og at `koordinat_genopbyg()` retter den.
+11. Skrivning med `session_replication_role=replica` sætter også mærket (`ENABLE ALWAYS`). Planen godtog først, at den gik uden om; måletestene for
+    6d-1, 6d-2a og 6e-2 viste, at læserne så fik gamle tal uden varsel.
 
 Rød, før opgave 2 er lavet.
 

@@ -16653,20 +16653,21 @@ DO $verify_slaegtled_gemt_622$
 DECLARE v_t text; v_f text; v_n bigint; v_def text;
 BEGIN
   -- 1. Mærket sættes ved hver slags skrivning på hver tabel, beregningen læser. tgtype: 4 INSERT, 8 DELETE, 16 UPDATE, 32 TRUNCATE.
+  -- tgenabled 'A': også når sessionen springer almindelige triggere over (session_replication_role=replica).
   FOREACH v_t IN ARRAY ARRAY['public.person_external_id','public.person_lineage_membership','public.person_slaegt_membership',
       'public.lineage_scheme_entry','public.lineage_scheme_entry_lineage','private.source_persona_placement',
       'private.source_persona_placement_decision','private.source_record_placement','private.source_record_placement_decision',
       'private.source_persona_identity','private.source_record','private.source_record_occurrence',
       'private.source_record_anchor_event','private.narrative_record_publication'] LOOP
-    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk' AND tgenabled='O'
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk' AND tgenabled='A'
                     AND tgfoid='private.koordinat_maerk()'::regprocedure AND tgtype=60 AND tgqual IS NULL) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % sætter ikke mærket ved hver skrivning',v_t;
     END IF;
   END LOOP;
   FOREACH v_t IN ARRAY ARRAY['public.narrative','public.source'] LOOP
-    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk' AND tgenabled='O'
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk' AND tgenabled='A'
                     AND tgfoid='private.koordinat_maerk()'::regprocedure AND tgtype=44 AND tgqual IS NULL)
-       OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk_ret' AND tgenabled='O'
+       OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk_ret' AND tgenabled='A'
                     AND tgfoid='private.koordinat_maerk()'::regprocedure AND tgtype=17 AND tgqual IS NOT NULL AND tgattr='') THEN
       RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % sætter ikke mærket',v_t;
     END IF;
@@ -16678,7 +16679,7 @@ BEGIN
     END LOOP;
   END LOOP;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='private.koordinat_foraeldet'::regclass AND tgname='koordinat_ved_commit'
-                  AND tgenabled='O' AND tgdeferrable AND tginitdeferred AND tgfoid='private.koordinat_ved_commit()'::regprocedure) THEN
+                  AND tgenabled='A' AND tgdeferrable AND tginitdeferred AND tgfoid='private.koordinat_ved_commit()'::regprocedure) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — genopbygningen ved commit mangler';
   END IF;
   -- 2. Lukket for klienter; ingen fremmednøgle til eller fra tabellerne.
