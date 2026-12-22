@@ -50,6 +50,7 @@ import { kanoniskeLinjerPrPerson, synligeLinjer } from './data/lineage';
 import { labelOfMode, parseFolgesvendPath, pathForMode, detailOpenFor, erUkendt, type Mode, personPath, estatePath, stamtraePath, soegPath, slaegtskabPath, STANDARD_SLAEGT, SLAEGTER, findSlaegt } from './data/nav';
 import { sidetitel, VAERK } from './data/sidetitel';
 import { Tilstand, tilstandPrimaer, tilstandSekundaer } from './components/Tilstand';
+import { UfuldstaendigBesked } from './components/UfuldstaendigBesked';
 import { T } from './theme';
 
 const EMPTY_CANONICAL_IDS: Record<string, string> = {};
@@ -256,9 +257,14 @@ export default function Folgesvend() {
   ukendtRef.current = ukendt;
   // Er der sat en hentning i gang (eller lykkedes den)? Falsk, når den er udskudt på en ukendt adresse.
   const bestiltRef = useRef(false);
+  // »Prøv igen« på linjen om manglende oplysninger er i gang (#444 §3).
+  const [henterIgen, setHenterIgen] = useState(false);
+  // Er der sat geo i gang for den viste model? (se geo-effekten nedenfor)
+  const geoRequestedRef = useRef(false);
   const loadData = useCallback(() => {
     const gen = ++loadGenRef.current;
     setErr(null);
+    setHenterIgen(false); // et igangværende »Prøv igen« er nu forældet
     // Efter generationstælleren: på en ukendt adresse skal et sent svar stadig være forældet (W5).
     bestiltRef.current = !ukendtRef.current;
     if (ukendtRef.current) return;
@@ -267,6 +273,21 @@ export default function Folgesvend() {
       .catch((e) => { console.warn('[Folgesvend] model-hentning fejlede:', describeErr(e)); if (gen === loadGenRef.current) setErr('fejl'); });
   }, []);
   loadDataRef.current = loadData;
+  // Henter modellen igen, mens den viste side bliver stående (#444 §3). Kun en komplet model tages i brug; er den
+  // stadig ufuldstændig, eller fejler hentningen, beholdes den viste. Generationstælleren kasserer svaret ved log ind/ud.
+  const hentIgen = () => {
+    const gen = ++loadGenRef.current;
+    setHenterIgen(true);
+    loadModel().then((m) => {
+      if (gen !== loadGenRef.current || m.ufuldstaendig) return;
+      geoRequestedRef.current = false;
+      // Den hentede geo-kæde følger med, til den nye er hentet, så et åbent kort ikke tømmes. Er modellen ryddet
+      // imens, må den ikke genopstå.
+      setModel((cur) => (cur ? { ...m, geo: cur.geo } : cur));
+    })
+      .catch((e) => console.warn('[Folgesvend] ny model-hentning fejlede:', describeErr(e)))
+      .finally(() => { if (gen === loadGenRef.current) setHenterIgen(false); });
+  };
   useEffect(() => { if (!ukendt && !bestiltRef.current) loadData(); }, [ukendt, loadData]);
 
   // Resolv et (evt. alias-)id til dets kanoniske (samme_som-collapse). canonicalIdById bor på
@@ -634,18 +655,22 @@ export default function Folgesvend() {
   // ref, ikke state, så gentagne mode-skift ikke refetcher selvom resultatet reelt blev tomt).
   // 'estates'/'kort' er selvforklarende kort-visninger; 'person' har livsrejsen (fase 5b). Panelet har ikke
   // længere et minikort (5b) og henter derfor ikke geo.
-  const geoRequestedRef = useRef(false);
+  const geoHentRef = useRef(0); // nyeste geo-hentning; kun den afslutter ventetilstanden
   const [geoLoading, setGeoLoading] = useState(false);
   useEffect(() => {
     const needsGeo = mode === 'estates' || mode === 'kort' || mode === 'person';
     if (!needsGeo || !model || geoRequestedRef.current) return;
     geoRequestedRef.current = true;
-    setGeoLoading(true);
-    const gen = loadGenRef.current;
+    const hent = ++geoHentRef.current;
+    // Har modellen punkter med fra før »Prøv igen«, bliver kortet stående, mens de nye hentes.
+    setGeoLoading(!model.geo?.points.length);
+    const { loadGeo } = model;
+    // Svaret hører til den model, det blev hentet for (ikke til en nyere efter log ind/ud eller »Prøv igen«). Et
+    // mislykket »Prøv igen« skifter ikke model, og så når svaret stadig frem.
     model.loadGeo()
-      .then((geo) => { if (gen === loadGenRef.current) setModel((m) => (m ? { ...m, geo } : m)); })
+      .then((geo) => setModel((m) => (m && m.loadGeo === loadGeo ? { ...m, geo } : m)))
       .catch((e) => console.warn('[Folgesvend] geo-hentning fejlede — intet kort:', e))
-      .finally(() => setGeoLoading(false));
+      .finally(() => { if (hent === geoHentRef.current) setGeoLoading(false); });
   }, [mode, model]);
 
   // Modellen hentes igen, når brugeren logger ind eller ud: RLS afgør, hvilke personer (levende)
@@ -763,6 +788,8 @@ export default function Folgesvend() {
           <Link href={personPath(meCanon)} onNavigate={() => visPerson(meCanon)} title="Din plads i slægten" aria-label="Din plads i slægten" style={{ width: smal ? 44 : 38, height: smal ? 44 : 38, borderRadius: '50%', background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.bordeaux, flex: 'none', textDecoration: 'none' }}>{initials(model.byId[meCanon].name)}</Link>
         ) : null}
       />
+
+      {model?.ufuldstaendig && !ukendt && <UfuldstaendigBesked henter={henterIgen} onProevIgen={hentIgen} />}
 
       {findSlaegt(parsed.slaegt) && !erUkendt(mode) && (
         <Slaegtsbjaelke slaegt={findSlaegt(parsed.slaegt)!} aktivMode={mode} visPraesens={session?.role === 'redaktion'}
