@@ -40,11 +40,12 @@ const TABELLER: Record<string, Post> = {
 
 // RPC-funktioner (.rpc('…')).
 const RPCER: Record<string, Post> = {
-  hist_for_subjekt: B, narrative_record_contract_version: B, public_haendelse_feed: B,
+  narrative_record_contract_version: B, public_haendelse_feed: B,
   public_person_bio_source_versions: B, public_person_bio_source_versions_v2: B,
   red_bekraeft_media_upload: B, red_match_personer: B, red_media_efter_sha: B, red_media_interne_felter: B, red_person_narrative_records: B,
   red_registrer_media_variant: B, red_slet_person_preview: B, red_udrens_media_preview: B,
   public_person_facts: B,
+  hist_for_subjekt: mobil('mobilen skifter til red_historik i #781'),
   hist_for_subjekter: web('mobilen viser kun historik for ét subjekt ad gangen; samlet historik er ikke planlagt (paritetsrapport 2.6)'),
   red_kortredaktoer_liste: web(IKKE_KORTREDAKTOER),
   red_sted_brug: web(IKKE_KORTREDAKTOER),
@@ -52,10 +53,13 @@ const RPCER: Record<string, Post> = {
   red_ocr_historik: web(IKKE_OCR),
   red_person_grid_udsnit: web(IKKE_OCR),
   red_ret_ocr_felt: web(IKKE_OCR),
+  red_historik: web('mobilen følger i #781'),
+  red_min_handling: web('mobilen følger i #781'),
+  red_relation_oprindelse: web('mobilen følger i #781'),
   red_overview_mentions: web('mobilen læser text_mention direkte i stedet for oversigts-RPC\'en'),
-  red_person_narrative_publication_history: web(IKKE_RECORDFANER),
   red_person_purge_udbakke: web(IKKE_SLET_HELT),
   red_slet_person_helt_preview: web(IKKE_SLET_HELT),
+  red_person_navn_i_log: web(IKKE_SLET_HELT),
   red_slettede_personer: web(IKKE_SLET_HELT),
   red_source_persona_detail: web(IKKE_PERSONA),
   red_source_persona_history: web(IKKE_PERSONA),

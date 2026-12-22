@@ -37,7 +37,7 @@ export const BookmarkFlag = ({ active, onClick }: { active: boolean; onClick: ()
     onClick={(e) => { e.stopPropagation(); onClick(); }}
     title={active ? 'Fjern bogmærke' : 'Bogmærk denne person'}
     aria-label={active ? 'Fjern bogmærke' : 'Bogmærk denne person'}
-    style={{ cursor: 'pointer', lineHeight: 1, flex: 'none', display: 'inline-flex', border: 0, padding: 0, background: 'transparent' }}
+    style={{ cursor: 'pointer', lineHeight: 1, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, margin: '-7px -9px' /* tegnet står, hvor det stod; kun trykfladen er større */, border: 0, padding: 0, background: 'transparent' }}
   >
     <svg width={14} height={17} viewBox="0 0 14 17" style={{ display: 'block' }}>
       <path

@@ -167,7 +167,7 @@ export default function SearchScreen() {
                     onPress={() => setActiveLetter(l.key)}
                     style={[styles.letterChip, active && styles.letterChipActive]}>
                     <Mono
-                      size={10}
+                      size={13}
                       color={active ? Colors.inkOnInverse : Colors.inkMuted}
                       style={{ letterSpacing: 0 }}>
                       {l.label}
@@ -450,9 +450,11 @@ const styles = StyleSheet.create({
   sortPillActive: { backgroundColor: Colors.bordeaux },
   letterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 3, marginTop: 12 },
   letterChip: {
-    minWidth: 19,
+    // Mindst 32 × 36, så et bogstav kan rammes med en finger (#820, lav 11).
+    minWidth: 32,
+    minHeight: 36,
+    justifyContent: 'center',
     paddingHorizontal: 5,
-    paddingVertical: 3,
     borderRadius: Radius.badge,
     alignItems: 'center',
     backgroundColor: 'transparent',

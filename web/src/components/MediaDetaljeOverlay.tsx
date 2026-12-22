@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { bekraeftLinje, bekraeftUgemt, type BekraeftValg } from './BekraeftDialog';
 import type { MediaAnvendelse, PersonMedia, UdrensPreview } from '../data/redaktionRead';
 import { MEDIA_FAKTATYPER, type MediaFakta, type MediaFaktatype } from '../data/media';
@@ -98,7 +98,7 @@ export type MediaFletResultat =
   | { kind: 'dry-run' | 'completed'; lines: string[]; teknisk?: string[] }
   | { kind: 'mentions-changed'; mentions: MediaAnvendelse['mentions'] };
 
-export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKandidater = [], fakta, onClose, onPreview, onGemMetadata, onGemRettigheder, onGemFakta, onFjernFakta, onFjern, onFjernTilknytning, onTilknyt, onFlet, onSlet, onGenopret, onErstatFil, onUdrens, udrensPreview, onSaetPortraet, onSaetVaabenmaerke, spoerg }: {
+export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKandidater = [], fakta, onClose, onPreview, onGemMetadata, onGemRettigheder, onGemFakta, onFjernFakta, onFjern, onFjernTilknytning, onTilknyt, onFlet, onSlet, onGenopret, onErstatFil, onUdrens, udrensPreview, onSaetPortraet, onSaetVaabenmaerke, spoerg, historik }: {
   media: DetaljeMedia;
   anvendelse?: MediaAnvendelse;
   anvendelseFejl?: string;
@@ -128,6 +128,8 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
   // Required (#552): sletning og filskift spørger først. Ejeren (Arbejdsbord) viser dialogen over vinduet; for medlemmer
   // udfører den straks. En glemt wiring bliver en kompileringsfejl i stedet for en tavs sletning uden spørgsmål.
   spoerg: (valg: BekraeftValg) => void;
+  // Billedets ændringshistorik (#552); ejeren giver den kun til redaktionen.
+  historik?: ReactNode;
 }) {
   const erstatFilRef = useRef<HTMLInputElement>(null);
   // Vinduet monteres forfra pr. billede (key i Redaktion), så startværdierne altid hører til dette billede.
@@ -600,6 +602,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
           </>}
         </section>
         </fieldset>
+        {historik}
       </div>
     </div>
   );

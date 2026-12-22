@@ -56,7 +56,7 @@ function detalje(foedt: string, sourceTitel: string, narrativ: string): Kandidat
         boern: [{ personId: '40', navn: '#40', aar: '1690–1750', rolle: 'barn', konfidens: null, ordinal: 1 }],
       }],
     },
-    relationer: [{ relationId: 7, art: 'gods', objektType: 'estate', objektId: '9', navn: 'Frisenvold', rolle: 'ejer', periode: '1700–1710', fraBogen: false }],
+    relationer: [{ relationId: 7, art: 'gods', objektType: 'estate', objektId: '9', navn: 'Frisenvold', rolle: 'ejer', periode: '1700–1710', oprindelse: 'ingen', kildeTekst: null }],
   };
 }
 

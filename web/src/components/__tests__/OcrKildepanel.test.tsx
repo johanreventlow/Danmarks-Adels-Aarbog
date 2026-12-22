@@ -486,3 +486,36 @@ describe('OcrKildepanel — ugemte ændringer', () => {
     expect(noegler()).toEqual(['ocr:-1:navn']);
   });
 });
+
+describe('OcrKildepanel — rækken får en ny værdi (fx efter »Fortryd«)', () => {
+  const noegler = () => ugemteFormularer().map((f) => f.noegle);
+  const felt = () => screen.getByLabelText('Ny værdi') as HTMLInputElement;
+  const foer = () => row({ personId: '-1', navn: 'Anne Eksempel' });
+  const efter = () => row({ personId: '-1', navn: 'Anna Eksempel' });
+
+  test('en urørt formular følger med', () => {
+    const { rerender } = render(<OcrKildepanel {...baseProps({ row: foer() })} />);
+    rerender(<OcrKildepanel {...baseProps({ row: efter() })} />);
+    expect(felt().value).toBe('Anna Eksempel');
+    expect(noegler()).toEqual([]);
+  });
+
+  test('en rørt formular bliver stående og er ugemt', () => {
+    const { rerender } = render(<OcrKildepanel {...baseProps({ row: foer() })} />);
+    fireEvent.change(felt(), { target: { value: 'Ane Eksempel' } });
+    rerender(<OcrKildepanel {...baseProps({ row: efter() })} />);
+    expect(felt().value).toBe('Ane Eksempel');
+    expect(noegler()).toEqual(['ocr:-1:navn']);
+  });
+
+  test('det gemte følger også med, når det fortrydes', async () => {
+    const { rerender } = render(<OcrKildepanel {...baseProps({ row: efter() })} />);
+    fireEvent.change(felt(), { target: { value: 'Anne Eksempel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    rerender(<OcrKildepanel {...baseProps({ row: foer() })} />);
+    await waitFor(() => expect(noegler()).toEqual([]));
+    rerender(<OcrKildepanel {...baseProps({ row: efter() })} />);
+    expect(felt().value).toBe('Anna Eksempel');
+    expect(noegler()).toEqual([]);
+  });
+});

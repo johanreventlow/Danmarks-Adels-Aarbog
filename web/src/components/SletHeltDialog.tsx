@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { fetchPurgePreview, purgeFejl, type PurgePreview, type PurgeResult } from '../data/personPurge';
+import { fetchNavnILog, fetchPurgePreview, purgeFejl, type NavnILog, type PurgePreview, type PurgeResult } from '../data/personPurge';
 import { T } from '../theme';
 
 const purgeLabels: Record<string, string> = {
@@ -42,6 +42,7 @@ const tabelNavn = (tabel: string) => TABEL_NAVN[tabel]
 type Props = {
   personId: string; navn: string; dryRun: boolean;
   loadPreview?: (id: string) => Promise<PurgePreview>;
+  loadNavnILog?: (id: string) => Promise<NavnILog>;
   execute: (opts: { personId: string; previewSha256: string; dryRun: boolean }) => Promise<PurgeResult>;
   // Review 37 P5: filoprydningen alene. Køres, når profilen allerede er væk (svaret på sletningen gik tabt).
   oprydning?: () => Promise<PurgeResult>;
@@ -69,7 +70,34 @@ function kontrolListe(poster: KontrolPost[]) {
   </>;
 }
 
-export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurgePreview, execute, oprydning, onDeleted, onClose,
+// #783 trin 1: hvor navnet bliver stående i ændringsloggen efter sletningen. Kun til orientering; intet rettes herfra.
+type NavnILogTilstand = { tilstand: 'soeger' } | { tilstand: 'fejl' } | { tilstand: 'svar'; svar: NavnILog };
+function NavnILogAfsnit({ t, igen }: { t: NavnILogTilstand; igen: () => void }) {
+  if (t.tilstand === 'soeger') return <p role="status">Søger efter navnet i ændringsloggen…</p>;
+  if (t.tilstand === 'fejl') return <>
+    <p>Ændringsloggen kunne ikke gennemsøges, så navnet kan stadig stå i gamle tekster om andre. Du kan slette alligevel, men så kan navnet ikke søges frem bagefter.</p>
+    <button type="button" onClick={igen}>Søg igen</button>
+  </>;
+  const { soegt, navne, antal, fund } = t.svar;
+  if (!soegt) return <p>Der er ikke søgt i ændringsloggen, fordi profilen ikke har både et fornavn og et slægtsnavn. Navnet kan stadig stå i gamle tekster om andre.</p>;
+  return <>
+    {antal === 0 ? <p>Navnet blev ikke fundet i ændringsloggens tekster om andre.</p>
+      : <p><b>Navnet står stadig {antal} {antal === 1 ? 'sted' : 'steder'} i ændringsloggen, også efter sletningen.</b></p>}
+    {fund.length < antal && <p>Her vises de første {fund.length} af {antal}.</p>}
+    {fund.length > 0 && <ul>{fund.map((f) => <li key={`${f.tabel}-${JSON.stringify(f.pk)}-${f.felt}`} style={{ marginBottom: 8 }}>
+      <q>{f.uddrag}</q>
+      <div style={{ fontSize: 12.5, color: T.inkSecondary }}>
+        {f.subjekt_type === 'person' && f.subjekt_id != null && <>Om{' '}
+          <a href={`/redaktion/person/${encodeURIComponent(String(f.subjekt_id))}`} target="_blank" rel="noreferrer">{f.subjekt_navn ?? `person ${f.subjekt_id}`}</a>{' · '}</>}
+        {`${tabelNavn(f.tabel)}, felt ${f.felt} · ${f.antal} ${f.antal === 1 ? 'ændring' : 'ændringer'} · senest ${new Date(f.seneste).toLocaleDateString('da-DK')} · ${f.pk.id != null ? `id ${f.pk.id}` : JSON.stringify(f.pk)} · ændringssæt ${f.change_set_id}`}
+        {f.match === 'kort' && ' · kun en del af navnet eller et tidligere navn, kan være en anden person'}
+      </div>
+    </li>)}</ul>}
+    <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti.</p>
+  </>;
+}
+
+export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurgePreview, loadNavnILog = fetchNavnILog, execute, oprydning, onDeleted, onClose,
   overskrift = 'Slet helt', intro }: Props) {
   const [preview, setPreview] = useState<PurgePreview | null>(null);
   const [typedId, setTypedId] = useState('');
@@ -109,6 +137,19 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
     // haandterFejl læser oprydning/onDeleted via refs; dryRun følger med i afhængighederne.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personId, loadPreview, revision, dryRun]);
+  // Søgningen venter på forhåndsvisningen, så de to tunge kald ikke kører samtidig. Den påvirker aldrig canDelete.
+  const [soegning, setSoegning] = useState(0);
+  const [navnILog, setNavnILog] = useState<NavnILogTilstand>({ tilstand: 'soeger' });
+  useEffect(() => {
+    if (!preview) return;
+    let active = true;
+    setNavnILog({ tilstand: 'soeger' });
+    // Databasen stopper selv efter 8 s; fristen her dækker et svar, der aldrig når frem. Et sent svar vises stadig.
+    const frist = setTimeout(() => { if (active) setNavnILog({ tilstand: 'fejl' }); }, 15_000);
+    loadNavnILog(personId).then((svar) => { if (active) setNavnILog({ tilstand: 'svar', svar }); })
+      .catch(() => { if (active) setNavnILog({ tilstand: 'fejl' }); }).finally(() => clearTimeout(frist));
+    return () => { active = false; clearTimeout(frist); };
+  }, [preview, personId, loadNavnILog, soegning]);
   const done = result?.kind === 'completed';
   const canDelete = !!preview && !loading && !busy && !done && !error
     && typedId === personId && preview.blokeringer.length === 0;
@@ -188,6 +229,9 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
             {kontrolListe(tal)}
           </details>;
         })()}
+        <h3>Navnet i ændringsloggen</h3>
+        <NavnILogAfsnit t={navnILog} igen={() => setSoegning((n) => n + 1)} />
+        {preview.levende_bruger && <p>Personen er selv bruger. Brugernavnet bliver stående ved de ændringer, personen har lavet, og er ikke med i søgningen.</p>}
         <label>Skriv personens id for at bekræfte
           <input aria-label="Personens id" value={typedId} onChange={(e) => setTypedId(e.target.value)} disabled={busy || done} autoComplete="off" />
         </label>

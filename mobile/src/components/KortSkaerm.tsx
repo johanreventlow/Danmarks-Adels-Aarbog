@@ -203,7 +203,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
     if (hoejde === 'lille' || hoejde === 'skjult') return false;
     skiftHoejde('lille');
     return true;
-  }, [erKlynge, hoejde, rydSoegning, rydValg, skiftHoejde, soegning.art, valgt]);
+  }, [erKlynge, hoejde, rydSoegning, rydValg, skiftHoejde, soegning, valgt]);
 
   const valgtSted = valgt === null ? undefined : stederVedNoegle.get(valgt);
   const valgtIndhold = valgt === null ? null : indhold(valgt);

@@ -41,9 +41,10 @@ function monter(over: Partial<RegisterSted> = {}, korSted = vi.fn().mockResolved
   const register = new Map([redigeret, foraelder, relativ].map((s) => [s.id, s]));
   const onFaerdig = vi.fn();
   const onSammenlaegMed = vi.fn();
-  render(<RetNavnDialog sted={redigeret} register={register} typer={typer} korSted={korSted}
-    onFaerdig={onFaerdig} onLuk={vi.fn()} onSammenlaegMed={onSammenlaegMed} />);
-  return { korSted, onFaerdig, onSammenlaegMed };
+  const el = (spaerret: boolean) => <RetNavnDialog sted={redigeret} register={register} typer={typer} korSted={korSted} spaerret={spaerret}
+    onFaerdig={onFaerdig} onLuk={vi.fn()} onSammenlaegMed={onSammenlaegMed} />;
+  const { rerender } = render(el(false));
+  return { korSted, onFaerdig, onSammenlaegMed, spaer: (spaerret: boolean) => rerender(el(spaerret)) };
 }
 const navn = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Navn' });
 const gem = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Gem' });
@@ -139,6 +140,23 @@ it('viser dry-run-kaldet i den åbne dialog på StedPlacering', async () => {
   expect(teknisk.open).toBe(false);
   await userEvent.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('åbner ikke »Læg sammen« og gemmer ikke, mens siden er spærret, og beholder det skrevne', async () => {
+  const { onSammenlaegMed, spaer } = monter({}, vi.fn().mockResolvedValue({
+    ok: false, fejl: { kode: 'PLACE_DUBLET', besked: '', details: 'place_id=42', hint: null },
+  }));
+  await userEvent.type(navn(), ' Nord');
+  await userEvent.click(gem());
+  const knap = screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen med det i stedet' });
+  spaer(true);
+  await userEvent.click(knap);
+  expect(onSammenlaegMed).not.toHaveBeenCalled();
+  expect(gem().disabled).toBe(true);
+  expect(navn().value).toBe('Testrup Kirke Nord');
+  spaer(false);
+  await userEvent.click(knap);
+  expect(onSammenlaegMed).toHaveBeenCalledWith('42');
 });
 
 it('overfører dublettens id som forvalgt mål på StedPlacering', async () => {
