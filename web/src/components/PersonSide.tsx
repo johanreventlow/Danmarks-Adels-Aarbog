@@ -265,9 +265,11 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
                 <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null} /></div>
               )}
-              {henter && <Henter />}
-              <Sektion titel="Biografi" vis={!henter && v.vaelger.form !== 'skift' && (!!v.bioText || v.vaelger.form === 'chips')}>
-                {v.bioText ? (
+              {/* Under hentning: overskriften står fast på bred skærm (#607 pkt 3a). På telefonen ville den blive skubbet ned,
+                  når fakta med noter fylder mere end anslået, så dér står kun »Henter …« (R38-21). */}
+              {henter && smal && <Henter />}
+              <Sektion titel="Biografi" vis={henter ? !smal : v.vaelger.form !== 'skift' && (!!v.bioText || v.vaelger.form === 'chips')}>
+                {henter ? <Henter /> : v.bioText ? (
                   <div style={{ maxWidth: '36em', fontSize: 16, lineHeight: '27px', color: T.ink }}>
                     {/* Redaktøren ser levende (decisions 2026-11-13): en kladde, gæster aldrig ser, siges med ord — med
                         kilden, fordi én kladde alene ikke giver nogen udgavevælger. */}

@@ -532,6 +532,20 @@ describe('PersonSide', () => {
     expect(screen.queryByTestId('udgave-pladsholder')).toBeNull();
   });
 
+  it('henter: overskriften »Biografi« står fast på bred skærm, men vises på telefonen først med teksten', () => {
+    const { unmount } = render(<PersonSide {...props({ detail: null })} />);
+    expect(screen.getByRole('heading', { name: 'Biografi' })).toBeTruthy();
+    unmount();
+    smal.v = true;
+    try {
+      const { rerender } = render(<PersonSide {...props({ detail: null })} />);
+      expect(screen.queryByRole('heading', { name: 'Biografi' })).toBeNull();
+      expect(screen.getAllByRole('status').some((e) => e.textContent === 'Henter …')).toBe(true);
+      rerender(<PersonSide {...props()} />);
+      expect(screen.getByRole('heading', { name: 'Biografi' })).toBeTruthy();
+    } finally { smal.v = false; }
+  });
+
   it('henter ikke ved fejl: ingen pladsholder, kun forklaringen', () => {
     render(<PersonSide {...props({ detail: null, detailError: 'PUBLIC_BIO_SOURCE_V2_UNAVAILABLE' })} />);
     expect(screen.queryByTestId('fakta-pladsholder')).toBeNull();
