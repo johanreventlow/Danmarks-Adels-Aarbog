@@ -2,6 +2,58 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: fortryd og historik i redaktionen på web (#552 etape 1, 2026-12-22)
+
+> Plan: [etape 1, PR 3](superpowers/plans/2026-12-21-redaktion-etape1-pr3-web.md). Ingen databaseændring. Gælder web, når
+> PR'en er merget; mobilen følger i #781. Projektejeren kan ændre afgørelserne.
+
+**Hvornår redaktøren får »Fortryd«**
+
+- **Gamle samlede ændringer, der rører flere poster** (16 + 19 i prod), får »Fortryd«, hvis de har en kendt handling, men
+  altid med et spørgsmål først. Spørgsmålet nævner de berørte **personer, godser, steder, organisationer og billeder** og
+  antallet af dem; familier, slægter, linjer, våben og kilder hverken nævnes eller tælles. Ændringer uden kendt handling får
+  aldrig knappen. **Undtagelsen er udgivet og tilbagetrukket tekst:** den har ingen kendt handling, men sin egen fortrydelse,
+  når databasen giver lov til den (`kan_fortrydes`). En ændring fortrydes altid helt, og der er intet loft over antallet: et
+  loft ville også ramme en ny, lovlig flytning af mange oplysninger.
+- **De syv bogforbindelser uden for spærringen** (`henviser_til` 4, `fejlpost_af` 2, `gren_af` 1) får ingen slette-knap
+  noget sted. Databasen ændres ikke.
+- **Kun handlinger, som en SQL-test har fortrudt, får knappen** (`tests/sql/test-tillid-historik.sql`; drifttesten holder
+  listen i `packages/core/src/fortrydelse.ts` i trit). Det gælder også »Slet sted« (`red_slet_sted`), som derfor kan
+  fortrydes fra kvitteringen. Tekstpublicering har sin egen fortrydelse og står uden for listen (se ovenfor).
+- **Løftet i spørgsmålet før en handling er forsigtigt.** En handling, der aldrig kan fortrydes, siger »Kan ikke
+  fortrydes.«, også når den ellers kunne siges at være »normalt« fortrydelig; en handling, koden ikke kender, siger »Kan
+  ikke fortrydes herfra.« To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
+  ikke står i en historik på den side, man er på. En slettet minihistorie med kilder kan fortrydes igen (#784), så der er
+  ikke længere nogen særtekst for den.
+
+**Hvad redaktøren ser efter en ændring**
+
+- »Fortryd« og »Se historik« vises sammen. Efter »Skift sted« går »Se historik« til den person, der var åben, ikke til det
+  nye sted.
+- Har ændringen ingen post at gå til (fx et slettet sted), er knappen i kvitteringen den eneste vej tilbage. Derfor prøves
+  opslaget én gang til, hvis det fejler, og derefter står der »Prøv igen«. En fortrydelse i øvetilstand erstatter heller
+  ikke den kvittering.
+- **Et svar, der ikke er kommet efter 30 sekunder,** behandles som tabt: for de fleste ændringer slås der op, om den blev
+  gemt. Det gælder også kvalitetsarkets OCR-rettelse. Kaldet afbrydes ikke. Undtaget er bl.a. handlinger i flere trin
+  (upload, erstat fil, udrensning og tekstpublicering med dens fortrydelse), hvor redaktøren bedes se efter selv, og fuld
+  personsletning og identitetsafgørelsen af en kildepost, som har deres egen fejlhåndtering uden opslag.
+- **En gemt ændring kaldes aldrig en fejl.** Er den fundet, men svaret tabt, hedder vinduet »Ændringen er gemt«, og
+  formularen lukkes, så det samme ikke gemmes to gange. Er udfaldet ukendt, hedder det »Vi ved ikke, om ændringen er
+  gemt«, og teksten bliver stående.
+- **Ved logout midt i en handling** står der kun »Ændringen er ikke gemt«, når intet skrivekald er sendt; ellers »Se efter,
+  om ændringen er gemt«.
+- En publicering uden linjer hedder »Publicerede N personer«, og en tekst, der er taget ned, kaldes aldrig publiceret.
+- På Steder lukker enhver fortrydelse fra kvitteringen dialogen »Læg sammen« (der spørges først, hvis noget er udfyldt).
+  Retningen regnes aldrig om i en åben dialog.
+- Kontakten i topbjælken hedder altid »Øvetilstand«; om den er slået til, ses på dens udseende og på båndet under bjælken.
+  Redaktøren starter med den slået fra.
+
+**For fremtidig kode**
+
+- Én brugerhandling har én nøgle (`x-daa-handling`), og delkald deler den. Et nyt forsøg efter et ukendt udfald får en
+  **ny** nøgle, ellers kan et sent landet første kald få det nye til at ligne gemt.
+- Web bruger ikke længere `hist_for_subjekt`. `hist_for_subjekter` bliver: oversigten over matchbeslutninger bruger den.
+
 ## VALGT: Vercel bygger kun main, og en prøveudgave kun på bestilling (2026-12-22)
 
 Den 22/12 nåede vi Vercels byggegrænse: 82 udgivelser på en dag, hvoraf 54 var prøveudgaver af grene. To mergede PR'er
@@ -256,7 +308,7 @@ Sletter to sessioner samme forhold samtidig med `red_slet_relation` og `red_slet
 
 **Kendt rest: syv forbindelser med uforanderlig påstand er uden for spærringen.** Målt i prod 21/12: person til person `henviser_til` (4) og
 `fejlpost_af` (2) og linje til linje `gren_af` (1). Ingen skærm på web eller mobil kan slette dem i dag, og ingen må tilbyde
-det; det afgøres i PR 3's plan. `samme_som` og `ikke_samme_som` har egne funktioner og er med vilje uden for.
+det; afgjort 2026-12-22: ingen slette-knap (øverst i dette dokument). `samme_som` og `ikke_samme_som` har egne funktioner og er med vilje uden for.
 
 **Historikken viser kun tekst, der stadig findes.** `red_historik` og `red_min_handling` viser en navne- eller titeltekst kun, når
 netop den tekst stadig står i en levende række (og en faktatype eller rolle kun, når ordet er kendt), fordi personsletningens

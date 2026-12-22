@@ -7,7 +7,7 @@
 //
 // Én instans retter ÉT felt for ÉN række — `felt` er fast pr. panel-instans, så
 // gem-payloaden kan pr. konstruktion aldrig røre mere end ét felt.
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { normaliserOcrDato, type OcrFelt, type PersonKvalitetsarkRow } from '@daa/core';
 import type { OcrHistorikEntry } from '../data/personKvalitetsark';
 import { formatTidspunkt } from '../data/format';
@@ -38,7 +38,7 @@ export type OcrKildepanelProps = {
   busy: boolean;
   error: string | null;
   // Kontraktfaktum 4: der findes ingen dry-run på red_ret_ocr_felt. Redaktion.tsx's globale
-  // prøvekørsels-tilstand (dryRun, default true) skal trædes ind hertil af integrationen —
+  // prøvekørsels-tilstand (dryRun; fra som standard for redaktionen, #552) skal trædes ind hertil af integrationen —
   // panelet nægter selv at gemme når den er sand, uanset hvad kalderen ellers gør.
   proevekoersel: boolean;
   onSave: (input: RetOcrFeltInput) => Promise<void>;
@@ -152,6 +152,19 @@ export function OcrKildepanel({
     setRefreshedRow(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row.personId, felt]);
+
+  // Rækken er hentet igen med en anden værdi (fx efter »Fortryd«): en urørt formular følger med; en rørt bliver stående og er
+  // stadig ugemt, nu målt mod den nye værdi.
+  const vaerdiNu = raekkensVaerdi();
+  const vaerdiFoer = useRef(vaerdiNu);
+  useEffect(() => {
+    if (vaerdiFoer.current === vaerdiNu) return;
+    vaerdiFoer.current = vaerdiNu;
+    if (udkast === start) { setUdkast(vaerdiNu); setBekraeftUfortolkelig(false); }
+    setStart(vaerdiNu);
+    // Kun en ny værdi udløser det.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vaerdiNu]);
 
   const datoInfo = useMemo(() => (isDato ? normaliserOcrDato(udkast) : null), [isDato, udkast]);
 

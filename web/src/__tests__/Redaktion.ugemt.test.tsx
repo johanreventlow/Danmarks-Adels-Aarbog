@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonEvidence: vi.fn(),
   fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
-  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), fetchHistorik: vi.fn(), fetchMediaFakta: vi.fn(),
+  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(), fetchMediaFakta: vi.fn(),
   fetchMediaBibliotek: vi.fn(), fetchMediaAnvendelse: vi.fn(), fetchEntityRecords: vi.fn(), fetchExistingMediaBySha: vi.fn(), signOut: vi.fn(),
 }));
 
@@ -51,13 +51,14 @@ vi.mock('../data/mediaDedup', async (importOriginal) => ({
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
@@ -110,7 +111,7 @@ beforeEach(() => {
   mocks.fetchMediaFakta.mockResolvedValue(new Map());
   mocks.fetchExistingMediaBySha.mockResolvedValue(null);
   mocks.loadModel.mockResolvedValue(null);
-  mocks.fetchHistorik.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   mocks.submitChange.mockResolvedValue(svar(true));
 });
 afterEach(iRo);
@@ -233,9 +234,11 @@ describe('ugemt oplysning — hvornår er den ændret', () => {
 
   test('øvetilstand og fejl: stadig ugemt; gemt: ikke ugemt', async () => {
     await aabnOgSkriv();
+    await slaaOevetilstandTil();
     const gem = () => fireEvent.click(screen.getByText('Gem ændring'));
     gem();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     await iRo();
     expect(ugemteFormularer()).toHaveLength(1);
     mocks.submitChange.mockRejectedValue(new Error('opdigtet fejl'));
@@ -243,7 +246,7 @@ describe('ugemt oplysning — hvornår er den ændret', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Luk' }));
     expect(ugemteFormularer()).toHaveLength(1);
     mocks.submitChange.mockResolvedValue(svar(false));
-    klik('Øvetilstand til'); // LIVE
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true })); // LIVE
     gem();
     await waitFor(() => expect(ugemteFormularer()).toEqual([]));
     fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
@@ -343,7 +346,6 @@ describe('»Annullér« er låst, mens oplysningen gemmes', () => {
       felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [laesbar] }] } });
     render(<App />);
     await screen.findByText('1 oplysning');
-    klik('Øvetilstand til');
     const formular = await aabn();
     fireEvent.change(within(formular).getByPlaceholderText(pladsholder), { target: { value: '1703' } });
     let afvis!: (e: Error) => void;
@@ -364,7 +366,6 @@ describe('»Annullér« er låst, mens oplysningen gemmes', () => {
   test('et billede, der er ved at blive gemt', async () => {
     mocks.fetchExistingMediaBySha.mockResolvedValue(null);
     await vaelgBillede();
-    klik('Øvetilstand til');
     let loes!: (v: unknown) => void;
     mocks.submitChange.mockImplementation(() => new Promise((r) => { loes = r; }));
     fireEvent.click(screen.getByText('Gem'));
@@ -435,7 +436,7 @@ describe('gem undervejs, mens dialogen spørger', () => {
     const gem = udsat<unknown>();
     mocks.submitChange.mockReturnValue(gem.promise);
     await aabnOgSkriv();
-    if (live) klik('Øvetilstand til');
+    if (!live) await slaaOevetilstandTil();
     fireEvent.click(screen.getByText('Gem ændring'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     return gem;
@@ -469,6 +470,7 @@ describe('gem undervejs, mens dialogen spørger', () => {
     ['øvetilstand', false, (g: ReturnType<typeof udsat<unknown>>) => g.resolve(svar(true))],
   ] as const)('%s: dialogen bliver, og teksten står', async (_navn, live, afslut) => {
     const gem = await gemUndervejs(live);
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: !live });
     fireEvent.click(screen.getByText('Godser'));
     await findUgemtDialog();
     await act(async () => { afslut(gem); });
@@ -494,7 +496,6 @@ describe('gem undervejs, mens dialogen spørger', () => {
     const gem = udsat<unknown>();
     mocks.submitChange.mockReturnValue(gem.promise);
     await aabnOgSkriv();
-    klik('Øvetilstand til');
     klik('Privat');
     klik('Skjul personen');
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
@@ -513,7 +514,6 @@ describe('gem undervejs, mens dialogen spørger', () => {
     mocks.submitChange.mockReturnValue(gem.promise);
     await vaelgBillede();
     fireEvent.change(await aabnRet(), { target: { value: '1703' } });
-    klik('Øvetilstand til');
     fireEvent.click(screen.getByText('Gem ændring'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByText('Godser'));
@@ -542,7 +542,6 @@ describe('upload undervejs', () => {
     const gem = udsat<unknown>();
     mocks.submitChange.mockReturnValue(gem.promise);
     await vaelgBillede();
-    klik('Øvetilstand til');
     fireEvent.click(screen.getByText('Gem'));
     expect(last(screen.getByPlaceholderText('Titel'))).toBe(true);
     const slags = screen.getByText('public_domain');
@@ -562,7 +561,6 @@ describe('upload undervejs', () => {
     const gem = udsat<unknown>();
     mocks.submitChange.mockReturnValue(gem.promise);
     await vaelgBillede();
-    klik('Øvetilstand til');
     fireEvent.click(screen.getByText('Gem'));
     fireEvent.click(await screen.findByText('Tilknyt til Anna Eksempel i stedet'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
@@ -588,7 +586,6 @@ describe('upload undervejs', () => {
     const gem = udsat<unknown>();
     mocks.submitChange.mockReturnValue(gem.promise);
     await vaelgBillede();
-    klik('Øvetilstand til');
     fireEvent.click(screen.getByText('Gem'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await skiftTilB();
@@ -621,7 +618,6 @@ describe('upload undervejs', () => {
     const gem = udsat<unknown>();
     mocks.submitChange.mockReturnValue(gem.promise);
     await vaelgBillede();
-    klik('Øvetilstand til');
     fireEvent.click(screen.getByText('Gem'));
     fireEvent.click(await screen.findByText('Tilknyt til Anna Eksempel i stedet'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));

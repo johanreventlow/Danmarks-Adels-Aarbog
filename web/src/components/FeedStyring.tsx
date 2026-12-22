@@ -30,12 +30,14 @@ export function kortEtiket(noegle: string, personNavn: (id: string) => string | 
 const KURERING_NOEGLE = 'feed:kurering';
 type PublicStory = StoryPost & { subjektId: number };
 
-export function FeedStyring({ role, model, run, spoerg }: {
+export function FeedStyring({ role, model, run, spoerg, revision = 0 }: {
   role?: string;
   model: Model | null;
   run: (change: Change, titel: string) => Promise<unknown>;
   // Required (#552): »Afpublicér« spørger først. Ejeren (Arbejdsbord) viser dialogen; for medlemmer udfører den straks.
   spoerg: (valg: BekraeftValg) => void;
+  /** Stiger efter en fortrydelse: listerne hentes igen. */
+  revision?: number;
 }) {
   const [pins, setPins] = useState<FeedPinRow[]>([]);
   const [stories, setStories] = useState<PublicStory[]>([]);
@@ -64,7 +66,7 @@ export function FeedStyring({ role, model, run, spoerg }: {
       .then(([p, s]) => { if (alive) { setPins(p); setStories(s); } })
       .catch((e) => alive && setError(String((e as Error)?.message ?? e)));
     return () => { alive = false; };
-  }, [refresh]);
+  }, [refresh, revision]);
 
   const personIds = useMemo(() => new Set(Object.keys(model?.byId ?? {})), [model]);
   const storyIds = useMemo(() => new Set(stories.map((s) => String(s.id))), [stories]);

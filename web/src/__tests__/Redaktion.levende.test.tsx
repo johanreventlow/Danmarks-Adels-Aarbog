@@ -53,6 +53,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
@@ -87,7 +88,6 @@ test('efter »Ja, sæt som afdød« i LIVE viser knappen afdød og tilbyder kun 
   render(<Redaktion />);
   const knap = await screen.findByRole('button', { name: 'Levende' });
   expect(knap.getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
   fireEvent.click(knap);
   fireEvent.click(screen.getByRole('button', { name: 'Ja, sæt som afdød' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Levende' }).getAttribute('aria-pressed')).toBe('false'));
@@ -101,8 +101,10 @@ test('efter »Ja, sæt som afdød« i LIVE viser knappen afdød og tilbyder kun 
 
 test('i dry-run ændres knappens tilstand ikke', async () => {
   render(<Redaktion />);
+  await slaaOevetilstandTil();
   fireEvent.click(await screen.findByRole('button', { name: 'Levende' }));
   fireEvent.click(screen.getByRole('button', { name: 'Ja, sæt som afdød' }));
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
   expect(screen.getByRole('button', { name: 'Levende' }).getAttribute('aria-pressed')).toBe('true');
 });

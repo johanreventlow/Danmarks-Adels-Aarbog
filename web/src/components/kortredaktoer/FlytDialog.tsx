@@ -75,7 +75,7 @@ export function FlytDialog({
       () => { if (aktuel) setMaalLaesning({ id: tilId, former: null }); },
     );
     return () => { aktuel = false; };
-  }, [tilId, forsoeg]);
+  }, [tilId, forsoeg, factIds]); // en ny liste betyder, at noget er ændret udefra: målets navneformer læses også igen
 
   const optaget = travl || skriver;
   const til = tilId === null ? undefined : register.get(tilId);

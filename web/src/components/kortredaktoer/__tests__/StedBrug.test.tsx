@@ -177,9 +177,9 @@ it('genindlæser for samme sted, når revisionen stiger', async () => {
   expect(mocks.hent.mock.calls).toEqual([['1'], ['1']]);
 });
 
-function StedBrugMedValg({ revision = 0, markeret }: { revision?: number; markeret?: string }) {
+function StedBrugMedValg({ stedId = '1', revision = 0, markeret }: { stedId?: string; revision?: number; markeret?: string }) {
   const [valgte, setValgte] = useState(new Set<string>());
-  return <StedBrug stedId="1" revision={revision} markeret={markeret} valgte={valgte} onValgte={setValgte} />;
+  return <StedBrug stedId={stedId} revision={revision} markeret={markeret} valgte={valgte} onValgte={setValgte} />;
 }
 
 it('vælger de første 200 viste fakta og afviser manuel afkrydsning af nr. 201', async () => {
@@ -220,12 +220,13 @@ it('forklarer ved afkortning at kun de viste fakta kan vælges og fremhæver fak
   expect(screen.queryByRole('checkbox')).toBeNull();
 });
 
-it('nulstiller de styrede afkrydsninger ved ny revision på samme sted', async () => {
+it('beholder de styrede afkrydsninger ved ny revision på samme sted og nulstiller dem ved skift af sted', async () => {
   mocks.hent.mockResolvedValue(brug({ fakta: [fakt('11')], antal: { fakta: 1, godser: 0, boern: 0 } }));
   const { rerender } = render(<StedBrugMedValg />);
   await userEvent.click(await screen.findByRole('checkbox'));
-  expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
   rerender(<StedBrugMedValg revision={1} />);
-  expect((await screen.findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
+  expect((await screen.findByRole<HTMLInputElement>('checkbox')).checked).toBe(true);
   expect(mocks.hent.mock.calls).toEqual([['1'], ['1']]);
+  rerender(<StedBrugMedValg stedId="2" revision={1} />);
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false));
 });

@@ -196,7 +196,7 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
     }]);
     mocks.submitChange.mockResolvedValue({});
 
-    // dryRun ikke angivet → default true (samme sikre default som Redaktion.tsx's egen useState).
+    // dryRun ikke angivet → komponentens egen sikre default true. Redaktionen sender altid sin tilstand med (#552).
     render(<SammenlignUdgaver role="redaktion" />);
     fireEvent.click(await screen.findByRole('button', { name: /Historik/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));

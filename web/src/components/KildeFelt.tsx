@@ -106,7 +106,7 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, k
           onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} style={{ ...inp, width: '100%' }} />
       </div>
       {advarsel && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>{advarsel}</div>}
-      {dryRun && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>Siden er ikke kontrolleret i prøvetilstand</div>}
+      {dryRun && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>Siden er ikke kontrolleret i øvetilstand</div>}
       {fejl && <div role="alert" style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>{fejl}</div>}
     </div>
   );
