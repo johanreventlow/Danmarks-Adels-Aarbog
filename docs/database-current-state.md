@@ -529,6 +529,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 106. Navnet i ændringsloggen før en fuld sletning (#783 trin 1): blokken `person-navn-i-log` — LIVE i prod (2026-12-22)
+
+PR #837. Tilføjer én læsefunktion; ingen tabeller, kolonner eller data er ændret.
+
+- **`public.red_person_navn_i_log(bigint) RETURNS jsonb`** (md5 `c13721f4…`): STABLE, SECURITY DEFINER, `jit=off`. EXECUTE kun til
+  `authenticated`, og funktionen kræver rollen `redaktion`. Viser, hvor personens navn bliver stående i loggens tekster om andre.
+- **Udrulning:** backup `~/.private/person-navn-i-log/daa-prod-20261222162612-foer-person-navn-i-log.dump`, generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, blok og verify i én transaktion. 6768 ændringssæt og
+  26415 hændelser før og efter.
+- **Svartid på kopien:** højst 1,0 s for de ti personer med flest ændringssæt. Ikke målt i selve prod.
+- **Kontrol efter:** verify-enhederne `fortryd-d9-694`, `redaktion-etape1`, `steder-slet`, `fortryd-kaskade` og `person-navn-i-log` er
+  grønne i prod.
+- **Tilbagerulning:** `DROP FUNCTION public.red_person_navn_i_log(bigint)`. Dialogen »Slet helt« viser da en søgefejl; sletningen virker.
+- **Åbne PR'er med egen sidste blok (#831, #787):** flet `main` ind, og tilpas opgraderingstestens base, før de køres i prod.
+
 ## 105. Fortryd af sletninger, der også rørte en minihistorie (#784): blokken `fortryd-kaskade` — LIVE i prod (2026-12-22)
 
 PR #823. Erstatter kun kroppen af to funktioner; ingen nye tabeller, kolonner, funktioner eller rettigheder.
