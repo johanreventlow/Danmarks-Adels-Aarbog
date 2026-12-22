@@ -318,7 +318,7 @@ describe('Fortryd samme person', () => {
     }]);
   };
 
-  test('spørger med begge navne, og siger, at det normalt kan fortrydes', async () => {
+  test('spørger med begge navne, og siger, at det kan fortrydes', async () => {
     opsaet();
     render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
     fireEvent.click(await screen.findByRole('button', { name: /Historik/ }));
@@ -327,7 +327,7 @@ describe('Fortryd samme person', () => {
     expect(within(d).getByRole('heading', { name: 'Er det ikke samme person?' })).toBeTruthy();
     expect(d.textContent).toContain('Alfa Eksempel');
     expect(d.textContent).toContain('Gamma Eksempel');
-    expect(d.textContent).toContain('Kan normalt fortrydes i historikken på personens side.');
+    expect(d.textContent).toContain('Kan fortrydes i historikken på personens side.');
     expect(mocks.submitChange).not.toHaveBeenCalled();
     fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
     expect(mocks.submitChange).not.toHaveBeenCalled();

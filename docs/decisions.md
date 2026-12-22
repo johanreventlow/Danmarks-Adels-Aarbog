@@ -21,8 +21,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   listen i `packages/core/src/fortrydelse.ts` i trit). Det gælder også »Slet sted« (`red_slet_sted`), som derfor kan
   fortrydes fra kvitteringen. Tekstpublicering har sin egen fortrydelse og står uden for listen (se ovenfor).
 - **Løftet i spørgsmålet før en handling er forsigtigt.** En handling, der aldrig kan fortrydes, siger »Kan ikke
-  fortrydes.«, også når den ellers kunne siges at være »normalt« fortrydelig; en handling, koden ikke kender, siger »Kan
-  ikke fortrydes herfra.« To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
+  fortrydes.«; en handling, koden ikke kender, siger »Kan ikke fortrydes herfra.« De seks slags sletninger, hvor der før
+  stod »Kan normalt fortrydes«, siger nu »Kan fortrydes« (projektejeren 22/12; forbeholdet gjaldt #784, som er rettet). To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
   ikke står i en historik på den side, man er på. En slettet minihistorie med kilder kan fortrydes igen (#784), så der er
   ikke længere nogen særtekst for den.
 
