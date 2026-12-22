@@ -108,16 +108,7 @@ export function iNaerheden(
     .map(({ sted, km }) => ({ sted, km, retning: grovPlacering(her.noejagtighedM) ? null : kompas(her, sted) }));
 }
 
-export function stederIUdsnit(steder: KortSted[], bbox: [number, number, number, number], max = 20):
-  { steder: KortSted[]; flere: boolean } {
-  const [vest, syd, oest, nord] = bbox;
-  // Sammenlign østpå fra vestkanten, også over datolinjen og i en forskudt verdenskopi.
-  const rundt = (grader: number) => ((grader % 360) + 360) % 360;
-  const bredde = oest >= vest ? oest - vest : rundt(oest - vest);
-  const iUdsnit = steder.filter(({ lat, lon }) => lat >= syd && lat <= nord && rundt(lon - vest) <= bredde);
-  iUdsnit.sort((a, b) => b.antal - a.antal);
-  return { steder: iUdsnit.slice(0, max), flere: iUdsnit.length > max };
-}
+export { stederIUdsnit } from '@daa/core';
 
 function omtrentligTekst(punkt: GeoPoint): string | null {
   if (!punkt.omtrentlig) return null;

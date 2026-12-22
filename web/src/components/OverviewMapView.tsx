@@ -3,6 +3,7 @@
 // Udtrukket fra Folgesvend.tsx (review 27 W-K1) — samme komponent, blot flyttet fil.
 import { Suspense, useMemo, useState } from 'react';
 import { T } from '../theme';
+import { useSmalSkaerm } from '../useSmalSkaerm';
 import type { Model } from '../data/types';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
 import { EMPTY_GEO, filterByLineage, samlKortSteder, KORT_LAG, type KortLag, type Periode } from '@daa/core';
@@ -10,6 +11,7 @@ import { ViewHeader } from './primitives';
 import { GeoMap, MapFallback } from './lazyMaps';
 import { KortFejl } from './KortFejl';
 import { KortFiltre, type FilterNavn } from './KortFiltre';
+import { StederIUdsnittet, type Udsnit } from './StederIUdsnittet';
 import type { GeoPoint } from '../data/types';
 
 // Stabil tom liste: et nyt [] pr. gengivelse ville få kortet til at sætte data og zoome ud igen.
@@ -18,10 +20,12 @@ const INGEN: GeoPoint[] = [];
 export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, onProevGeoIgen, onPickPerson, onPickEstate }: {
   model: Model | null; geoLoading: boolean; geoFejl?: boolean; onProevGeoIgen?: () => void; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
 }) {
+  const smal = useSmalSkaerm(); // på telefon skal der være plads til at rulle forbi kortet til stedlisten
   const [linje, setLinje] = useState<string | null>(null);
   const [aaben, setAaben] = useState<FilterNavn | null>(null);
   const [periode, setPeriode] = useState<Periode | null>(null);
   const [visUdenAar, setVisUdenAar] = useState(true);
+  const [udsnit, setUdsnit] = useState<Udsnit | null>(null);
   // Stabil tilstandsværdi: GeoMap tilpasser udsnittet, når samlingen skifter, så lag må ikke være et nyt array pr. gengivelse.
   const [lag, setLag] = useState<KortLag[]>([...KORT_LAG]);
   // Før modellen og stederne er landet, er svaret »henter« og ikke »0 steder«.
@@ -40,11 +44,12 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
   // steder. Chipsenes tal (`lagtal`: gælder alle lag, så et slukket lag stadig viser, hvad det ville give) og tallet
   // bag »Vis også dem uden årstal« (`udenAar`: personer/godser, uanset om valget er slået til) kommer fra samme kald.
   const samling = useMemo(
-    () => samlKortSteder(linjePunkter, { lag, periode, visUdenAar }),
+    () => samlKortSteder(linjePunkter, { lag, periode, visUdenAar, medBegivenheder: true }),
     [linjePunkter, lag, periode, visUdenAar],
   );
   const { lagtal, udenAar } = samling;
   const antal = samling.steder.length + samling.graa.length;
+  const alleSteder = useMemo(() => [...samling.steder, ...samling.graa], [samling]);
   // Kun når kortet er tomt med nogle lag slået fra: er det også tomt med alle lag, er det perioden, ikke lagene, der er skyld.
   const tomMedAlleLag = useMemo(() => {
     if (antal > 0 || lag.length >= KORT_LAG.length) return false;
@@ -61,7 +66,8 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
     ? ` for ${linjenavn ?? 'linje ' + linje}`
     : periode ? '' : ' — flere følger efterhånden som slægtens steder kortlægges';
   return (
-    <div style={{ padding: '30px 40px 0', height: 'calc(100vh - 60px)', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ padding: '30px clamp(16px, 4vw, 40px) 0' }}>
+    <div style={{ height: smal ? '62vh' : 'calc(100vh - 90px)', minHeight: 335, display: 'flex', flexDirection: 'column' }}>
       <ViewHeader title="Slægtens kort" />
       <div style={{ fontSize: 14, color: T.inkMuted, marginTop: 4, marginBottom: 12 }}>
         {geoLoading ? 'Indlæser kortlagte steder…'
@@ -81,7 +87,7 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
               mode="explorer"
               fuldSkaerm
               pynt={{ kartouche: 'Slægtens Kort' }}
-              personNavn={(id) => model?.byId[id]?.name ?? null}
+              personNavn={(id) => model?.byId?.[id]?.name ?? null}
               onVaelgPerson={onPickPerson}
               onVaelgGods={onPickEstate}
               filtre={
@@ -96,10 +102,16 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
               filtreAabne={aaben !== null}
               onLukFiltre={() => setAaben(null)}
               tomTekst={tomTekst}
+              onUdsnit={setUdsnit}
             />
           </Suspense>
         )}
       </div>
+    </div>
+    {!geoLoading && (
+      <StederIUdsnittet steder={alleSteder} udsnit={udsnit} personNavn={(id) => model?.byId?.[id]?.name ?? null}
+        onPickPerson={onPickPerson} onPickEstate={onPickEstate} />
+    )}
     </div>
   );
 }

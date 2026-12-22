@@ -27,7 +27,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
       <Serif size={22} style={{ textAlign: 'center' }}>Der opstod en fejl</Serif>
       <Body color={Colors.inkMuted} style={{ textAlign: 'center' }}>{error.message}</Body>
       <Pressable
-        onPress={retry}
+        accessibilityRole="button" onPress={retry}
         style={{ marginTop: 12, backgroundColor: Colors.bordeaux, borderRadius: Radius.field, paddingVertical: 12, paddingHorizontal: 24 }}>
         <BtnLabel color={Colors.inkOnInverse}>Prøv igen</BtnLabel>
       </Pressable>

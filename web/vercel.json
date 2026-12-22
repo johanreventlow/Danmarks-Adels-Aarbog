@@ -1,5 +1,8 @@
 {
   "installCommand": "npm ci --prefix ..",
+  "git": {
+    "deploymentEnabled": { "**": false, "main": true, "preview/**": true }
+  },
   "rewrites": [
     { "source": "/((?!api/|_vercel/|assets/|vaaben/|kortfiler/|robots.txt|daf-logo.png).*)", "destination": "/index.html" }
   ],

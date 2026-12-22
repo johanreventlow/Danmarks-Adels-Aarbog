@@ -205,7 +205,7 @@ test('gammel sti (/stamtrae) erstattes med den nye, og history.state bevares', a
   window.history.replaceState({ prevFocusId: '9' }, '', '/stamtrae');
   mocks.fetchPersonDetail.mockResolvedValue({ bio: '', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
   render(<Folgesvend />);
-  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae', { replace: true, state: { prevFocusId: '9' } }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae', { replace: true, state: expect.objectContaining({ prevFocusId: '9' }) }));
 });
 
 test('/slaegtskab?a=<alias> erstattes med det kanoniske id; et ukendt id bliver stående', async () => {

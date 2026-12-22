@@ -989,6 +989,49 @@ describe('harRigtigeData', () => {
   });
 });
 
+describe('linjevalget fra kopifasen overlever overgangen', () => {
+  const nulstil = () => useStore.setState(useStore.getInitialState(), true);
+  beforeEach(() => { nulstil(); useStore.setState({ modelIdentitet: null }); });
+  afterEach(nulstil);
+
+  const person = (id: string) => ({ id, name: 'Frisk ' + id, born: null, died: null, years: '', title: '', bio: '', privat: false });
+  const vaelgIKopien = async () => {
+    const frisk = deferred<unknown>();
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(kopi());
+    void st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    st().setSporLinje('kvinde');
+    expect(await AsyncStorage.getItem('daa_spor_linje')).toBe('kvinde');
+    await AsyncStorage.setItem('daa_spor_linje', 'mand'); // overgangen må ikke læse lageret igen
+    return frisk;
+  };
+  const friskUdenTo = (over: Record<string, unknown> = {}) => ({
+    ...svar(), db: { persons: [person('1'), person('3')], unions: [], parentChild: [] }, ...over,
+  });
+
+  test('fokus mangler i den friske model → stadig kvindelinje', async () => {
+    await AsyncStorage.setItem('daa_trae_fokus', '2');
+    const frisk = await vaelgIKopien();
+    expect(st().focusId).toBe('2');
+    frisk.resolve(friskUdenTo());
+    await flush(); await flush();
+    expect(st()).toMatchObject({ source: 'live', focusId: '1', sporLinje: 'kvinde' });
+    expect(st().traeer.dit.sporLinje).toBe('kvinde');
+    expect(st().traeer.slaegt.sporLinje).toBe('mand');
+  });
+
+  test('fokus kanoniseret til en anden person → stadig kvindelinje', async () => {
+    await AsyncStorage.setItem('daa_trae_fokus', '2');
+    const frisk = await vaelgIKopien();
+    frisk.resolve(friskUdenTo({ canonicalIdById: { '2': '3' } }));
+    await flush(); await flush();
+    expect(st()).toMatchObject({ source: 'live', focusId: '3', sporLinje: 'kvinde' });
+    expect(st().traeer.dit.sporLinje).toBe('kvinde');
+  });
+});
+
 // #444 §3: storens »ufuldstændig« følger altid det friske svar og hænger aldrig ved.
 describe('ufuldstændig indlæsning', () => {
   const ufuldstaendigt = () => ({ ...svar(), ufuldstaendig: true });
@@ -1038,5 +1081,70 @@ describe('ufuldstændig indlæsning', () => {
     mockLoad.mockReturnValue(deferred<unknown>().promise);
     st().haandterAuthEvent('SIGNED_OUT', null);
     expect(st().ufuldstaendig).toBe(false);
+  });
+});
+
+describe('indlæsning, der trækker ud (#820, R38-14)', () => {
+  beforeEach(() => { loadTiming.langsomtMs = 20; useStore.setState({ modelIdentitet: null }); });
+  afterEach(() => { loadTiming.langsomtMs = 10_000; });
+  const vent = () => new Promise((r) => setTimeout(r, 40));
+
+  test('»Prøv igen« starter et forsøg mere, og et sent svar på det første bruges', async () => {
+    const foerste = deferred<unknown>();
+    mockLoad.mockReturnValueOnce(foerste.promise).mockReturnValue(new Promise(() => undefined));
+    const p = st().load();
+    expect(st().langsomt).toBe(false);
+    await vent();
+    expect(st().langsomt).toBe(true);
+    st().proevIgen();
+    expect(st().langsomt).toBe(false);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    await vent();
+    expect(st().langsomt).toBe(true); // stadig intet svar: beskeden kommer igen
+    foerste.resolve({ ...svar(), sessionsloes: true });
+    await p;
+    expect(st().source).toBe('live');
+  });
+
+  test('hænger det første forsøg, lander det nye', async () => {
+    mockLoad.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValueOnce({ ...svar(), sessionsloes: true });
+    const p = st().load();
+    await vent();
+    st().proevIgen();
+    await p;
+    expect(st().source).toBe('live');
+  });
+
+  test('et svar fra før et identitetsskift kasseres, også efter »Prøv igen«, og uret starter forfra', async () => {
+    useStore.setState({ modelIdentitet: 'u1:redaktion' });
+    const gammel = deferred<unknown>();
+    mockLoad.mockReturnValueOnce(gammel.promise).mockReturnValue(new Promise(() => undefined));
+    void st().load();
+    await vent();
+    st().proevIgen();
+    st().haandterAuthEvent('SIGNED_OUT', null);
+    expect(st().langsomt).toBe(false);
+    gammel.resolve(svar());
+    await flush(); await flush();
+    expect(st().source).toBeNull();
+    expect(st().model).toBeNull();
+  });
+
+  test('fejler det nye forsøg, mens det første hænger, kommer beskeden straks igen', async () => {
+    loadTiming.langsomtMs = 10_000;
+    mockLoad.mockReturnValueOnce(new Promise(() => undefined)).mockRejectedValue(new Error('net'));
+    void st().load();
+    await flush();
+    st().proevIgen();
+    await vent();
+    expect(st().langsomt).toBe(true);
+    expect(st().status).toBe('loading');
+  });
+
+  test('»Prøv igen« gør intet, når data allerede vises', () => {
+    useStore.setState({ status: 'ready', source: 'cache' });
+    st().proevIgen();
+    expect(mockLoad).not.toHaveBeenCalled();
+    expect(st().status).toBe('ready');
   });
 });

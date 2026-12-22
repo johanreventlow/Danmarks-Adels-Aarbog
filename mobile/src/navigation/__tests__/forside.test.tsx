@@ -53,7 +53,7 @@ test('forsiden fjerner tilbagekaldte kort og genåbner strømmen ved skift fra d
   await act(async () => {});
 
   expect(kortId()).toEqual(expect.arrayContaining(['portrait:beholdt', 'portrait:tilbagekaldt']));
-  expect(screen.getByRole('button', { name: 'Åbn profil for Fabel Prøvesen tilbagekaldt' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Fabel Prøvesen tilbagekaldt' })).toBeOnTheScreen();
   expect(screen.getByText('Du har set dagens blade')).toBeOnTheScreen();
 
   // Hold genoptagelsen tilbage, mens bogmærkerne mangler et klart snapshot.
@@ -62,7 +62,7 @@ test('forsiden fjerner tilbagekaldte kort og genåbner strømmen ved skift fra d
   await act(async () => useStore.setState({ source: 'live', model: modelMed(['beholdt', ...friskePersoner]), fornyetEpoch: 1 }));
 
   expect(kortId()).toEqual(['portrait:beholdt']);
-  expect(screen.queryByRole('button', { name: 'Åbn profil for Fabel Prøvesen tilbagekaldt' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Fabel Prøvesen tilbagekaldt' })).toBeNull();
   expect(screen.queryByText('Du har set dagens blade')).toBeNull();
   expect(screen.getByText('Rul for flere blade')).toBeOnTheScreen();
   vedListeSlut();

@@ -112,7 +112,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
 
 export function GeoMap({
   points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, height, pynt,
-  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom,
+  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom, onUdsnit,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
@@ -144,10 +144,12 @@ export function GeoMap({
   /** Loft for den automatiske tilpasning til punkterne (ikke for brugerens zoom); udeladt = minikortets loft i mini,
    *  15 i explorer. MapLightbox sætter minikortets loft, så det forstørrede kort åbner på landsdelsniveau (20/12). */
   tilpasMaxZoom?: number;
+  /** Kaldes med [vest, syd, øst, nord], når kortet er flyttet (listen under slægtens kort). */
+  onUdsnit?: (bbox: [number, number, number, number]) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre, fokusPersonId });
+  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre, fokusPersonId, onUdsnit });
   const rammeRef = useRef<HTMLDivElement>(null);
   // Var et filter åbent, da trykket begyndte? KortFiltre lukker sig selv på pointerdown, så MapLibres click (efter
   // pointerup) ville ellers se et allerede lukket filter og åbne sted/person.
@@ -168,7 +170,7 @@ export function GeoMap({
   );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
   useEffect(() => {
-    callbacksRef.current = { onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre, fokusPersonId };
+    callbacksRef.current = { onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre, fokusPersonId, onUdsnit };
     periodeRef.current = periode; tallRef.current = tallene;
   });
   const lukBoks = useCallback(() => setAaben(null), []);
@@ -198,6 +200,11 @@ export function GeoMap({
     }
     // Fuld skærm og vinduesskift ændrer kortets størrelse: en åben boks står så forkert placeret.
     map.on('resize', () => setAaben(null));
+    map.on('moveend', () => {
+      if (!callbacksRef.current.onUdsnit) return;
+      const b = map.getBounds();
+      callbacksRef.current.onUdsnit([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    });
     if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
     // Hover-tekst: stedets navn (og antal ved flere). setText (ikke setHTML): navnene kommer fra databasen.

@@ -45,12 +45,12 @@ describe('Spor (variant C) i Aarbogens rækkefølge', () => {
   });
 
   test('førstefødt-halen følger det første barn i bogen', () => {
-    expect(buildSnapPath(model, '10', '10')).toEqual({ path: ['10', '22', '30'], depth: 0 });
+    expect(buildSnapPath(model, '10', '10', 'mand')).toEqual({ path: ['10', '22', '30'], depth: 0 });
   });
 
   test('vej til mig tæller søskendeskift i bogens rækkefølge', () => {
-    const p = buildSnapPath(model, '22', '10'); // ['10','22','30'], depth 1 på Zc
-    const t = { snapPath: p.path, snapDepth: p.depth, foraeldreValg: {} };
+    const p = buildSnapPath(model, '22', '10', 'mand'); // ['10','22','30'], depth 1 på Zc
+    const t = { snapPath: p.path, snapDepth: p.depth, foraeldreValg: {}, sporLinje: 'mand' as const };
     expect(findVej(model, t, '21')!.trin.map((x) => x.handling.type)).toEqual(['right', 'right']); // Zc → Xa → Yb
     const mod31 = vejTilMig(model, t, '31'); // Xa, så ned til Xa-barn
     expect(mod31).toMatchObject({ status: 'vej', pil: '▸' });

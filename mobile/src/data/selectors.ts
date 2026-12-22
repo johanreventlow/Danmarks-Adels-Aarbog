@@ -5,7 +5,12 @@
 // der læser mobilens childrenByUnion/parentsByChild-indekser) og øvrige mobil-selektorer bor her.
 import { compareDanish, initialOf, sorterBoernEfterBogen, synligeLinjer } from '@daa/core';
 import { debiter, type Tael } from './budget';
+import { parentsOf } from './foraeldre';
+import { standardForaelder } from './foraeldreSider';
+import type { SporLinje } from './sporLinje';
 import type { Aux, Model, ModelPerson } from './types';
+
+export { parentsOf };
 
 // Forside-tællere: personer / linjer / godser.
 export function counts(model: Model | null, aux: Aux | null) {
@@ -15,13 +20,6 @@ export function counts(model: Model | null, aux: Aux | null) {
     linjer: synligeLinjer(model?.lineage?.list ?? []).length,
     godser: aux?.estateList.length ?? 0,
   };
-}
-
-// Forældre for en person (fra primær fødselsfamilie).
-export function parentsOf(model: Model, id: string): ModelPerson[] {
-  return (model.indexes.parentsByChild[id] || [])
-    .map((pid) => model.byId[pid])
-    .filter((p): p is ModelPerson => Boolean(p));
 }
 
 // Ægtefæller (navn + evt. id hvis personen findes i basen).
@@ -89,23 +87,25 @@ export function siblingsOf(model: Model, id: string): ModelPerson[] {
 
 // Variant C · slægtsspor: byg en lodret linje [rod … fokus … første-barn-efterkommere]; »første« = først i bogen.
 // depth = indeks for fokus-personen i path. Port af buildSnapPath fra v2-designet (linje 997).
-// barn → valgt forælder (#715). Opstigning følger valget, når det er en gyldig forælder, ellers parentId.
+// barn → valgt forælder (#715). Opstigning følger valget, når det er en gyldig forælder, ellers linjens standardforælder.
 export type ForaeldreValg = Record<string, string>;
 
 export function buildSnapPath(
   model: Model,
   fid: string,
   fallbackRootId: string | null,
+  sporLinje: SporLinje,
   valg?: ForaeldreValg,
 ): { path: string[]; depth: number } {
-  const up = opstigning(model, fid, valg);
+  const up = opstigning(model, fid, sporLinje, valg);
   if (!up.length && fallbackRootId) up.push(fallbackRootId);
-  const path = up.concat(sporHale(model, up[up.length - 1]));
+  const path = up.concat(sporHale(model, up[up.length - 1], sporLinje));
   return { path, depth: Math.max(0, up.length - 1) };
 }
 
-// Opstigningen alene (rod … fid), som buildSnapPath klatrer den: valget, når det er en gyldig forælder, ellers parentId.
-export function opstigning(model: Model, fid: string, valg?: ForaeldreValg, tael?: Tael): string[] {
+// Opstigningen alene (rod … fid), som buildSnapPath klatrer den: valget, når det er en gyldig forælder, ellers
+// linjens standardforælder.
+export function opstigning(model: Model, fid: string, sporLinje: SporLinje, valg?: ForaeldreValg, tael?: Tael): string[] {
   const up: string[] = [];
   let c: ModelPerson | undefined = model.byId[fid];
   let g = 0;
@@ -113,7 +113,8 @@ export function opstigning(model: Model, fid: string, valg?: ForaeldreValg, tael
     debiter(tael);
     up.unshift(c.id);
     const valgt: string | undefined = valg?.[c.id];
-    const naeste: string | null | undefined = valgt && parentsOf(model, c.id).some((p) => p.id === valgt) ? valgt : c.parentId;
+    const gyldigtValg: boolean = !!valgt && parentsOf(model, c.id).some((p) => p.id === valgt);
+    const naeste: string | null | undefined = gyldigtValg ? valgt : standardForaelder(model, c.id, sporLinje);
     c = naeste ? model.byId[naeste] : undefined;
     g++;
   }
@@ -121,9 +122,9 @@ export function opstigning(model: Model, fid: string, valg?: ForaeldreValg, tael
 }
 
 // Hvilket barn »ned« lander på i Spor: barnet, der fører slægten videre (spec 2026-11-29-spor-linjen). Kun børn med egne
-// børn; sønner før døtre; længst efterkommerkæde; lighed → først i bogen. Fører intet barn videre: først i bogen. Intet
-// linjefilter, så sporet fortsætter ind i en ny linje. Én regel for buildSnapPath, storens moveSnapSib og vejviseren, så
-// stryg, badge og rød streg ikke divergerer.
+// børn; sønner før døtre (kvindelinjen: døtre før sønner); længst efterkommerkæde; lighed → først i bogen. Fører intet
+// barn videre: først i bogen. Intet linjefilter, så sporet fortsætter ind i en ny linje. Én regel for buildSnapPath,
+// storens moveSnapSib og vejviseren, så stryg, badge og rød streg ikke divergerer.
 // Nøglen er model.indexes (afhænger kun af childrenByUnion og hvilke id'er der findes), så memoet overlever withBios.
 const dybdeMemo = new WeakMap<object, Map<string, number>>();
 // Længste efterkommerkæde inkl. personen selv (1 = ingen børn). Cyklus-sikker; kun fuldstændige resultater gemmes.
@@ -152,13 +153,14 @@ function efterkommerDybde(model: Model, id: string): number {
 }
 
 // tael: kun søgecachen (vejviseren); ned-reglen debiterer intet.
-export function nedBarn(model: Model, parentId: string, tael?: Tael): string | null {
+export function nedBarn(model: Model, parentId: string, sporLinje: SporLinje, tael?: Tael): string | null {
   const kids = boernIBogensOrden(model, parentId, tael);
   if (!kids.length) return null;
   const fortsaetter = kids.map((k) => ({ k, d: efterkommerDybde(model, k.id) })).filter((x) => x.d >= 2);
   if (!fortsaetter.length) return kids[0].id;
-  const soenner = fortsaetter.filter((x) => x.k.koen === 'mand');
-  const pulje = soenner.length ? soenner : fortsaetter;
+  // SporLinje-værdierne er bevidst de samme ord som koen ('mand'/'kvinde'), så de kan sammenlignes direkte.
+  const foretrukne = fortsaetter.filter((x) => x.k.koen === sporLinje);
+  const pulje = foretrukne.length ? foretrukne : fortsaetter;
   let best = pulje[0];
   for (const x of pulje) if (x.d > best.d) best = x;
   return best.k.id;
@@ -166,22 +168,23 @@ export function nedBarn(model: Model, parentId: string, tael?: Tael): string | n
 
 // Halen under `fra` (eksklusiv) efter ned-reglen; stopper ved gentagelse eller 40 led. Med tæller (vejviseren) gemmes
 // halen pr. model.indexes; den er rutens uafhængige forberedelse og tæller ikke i budgettet (samme forbrug kold og varm).
-export function sporHale(model: Model, fra: string | undefined, tael?: Tael): string[] {
+export function sporHale(model: Model, fra: string | undefined, sporLinje: SporLinje, tael?: Tael): string[] {
   const ud: string[] = [];
   if (!fra) return ud;
   const cache = tael ? soegeCache(model) : null;
-  const kendt = cache?.hale.get(fra);
+  const noegle = `${sporLinje}|${fra}`;
+  const kendt = cache?.hale.get(noegle);
   if (kendt) return kendt.slice();
   const set = new Set([fra]);
   let cur: string | null = fra;
   while (cur && ud.length < 40) {
-    const n = nedBarn(model, cur, tael);
+    const n = nedBarn(model, cur, sporLinje, tael);
     if (!n || set.has(n)) break;
     ud.push(n);
     set.add(n);
     cur = n;
   }
-  cache?.hale.set(fra, ud.slice());
+  cache?.hale.set(noegle, ud.slice());
   return ud;
 }
 
