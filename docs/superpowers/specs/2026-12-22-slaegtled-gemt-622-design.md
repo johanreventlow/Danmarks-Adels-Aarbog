@@ -1,6 +1,6 @@
 # Hastighed trin 3: slægtled og bognumre gemmes (R38-25)
 
-Del af #622. Bygger på trin 2 (#831). Status: design til review, intet er bygget.
+Del af #622. Bygger på trin 2 (#831). Status: design, rettet efter uafhængigt review; intet er bygget.
 
 ## Problemet
 
@@ -9,68 +9,83 @@ forfra. Fejler kaldet, mangler numre og generationer på siden, og klienten prø
 
 ## Målt
 
-Lokalt på opdigtede data i prods størrelse (2.000 personer, 1.150 placeringer), median af 5 skiftevise runder:
+Lokalt på opdigtede data i prods størrelse (2.000 personer, 1.150 placeringer), efter trin 2. CPU-tid pr. kald, median af 7, fordi maskinen
+var belastet; forholdene er det, der kan bruges:
 
-| Del | Prods regel nu | Med trin 2 |
+| | Regnet forfra | Gemt |
 |---|---|---|
-| Hele kaldet | 137 ms | 96 ms |
-| – gældende medlemskaber | 37 ms | 36 ms |
-| – synlighed pr. person | 53 ms | 18 ms |
-| – poster, sider og sidetal | 6 ms | 5 ms |
-| Fem samtidige kald, hvert | 227 ms | 165 ms |
+| Gæst (1.056 rækker) | 206 ms | 57 ms |
+| Redaktør (1.162 rækker) | 121 ms | 12 ms |
+| Opslag på 8 personer | – | 0,8 ms |
+| Genopbygning uden ændringer | – | 120 ms |
 
-Resten er sammenkobling, sortering og JSON. Med gemte bogdata og synlighed ved læsning: **24 ms** og nøjagtig samme svar.
+Svaret er ens for gæst og redaktør. Resten af gæstens tid er synlighed pr. person og JSON.
 
-**Prod kan ikke bruges som målestok i millisekunder.** Den samme læsning tog 4,5 til 399 ms med alt i hukommelsen; serveren mangler til tider
-regnekraft. Det gør det vigtigere at bruge lidt af den pr. sidevisning, men før/efter bevises lokalt.
+Prod kan ikke bruges som målestok i millisekunder: samme læsning tog 4,5 til 399 ms med alt i hukommelsen.
 
 ## Valget
 
-1. **`private.person_kilde_koordinat`**: de ti felter for alle personer, nøgle (person, kilde). Ingen adgang for klienter. `person_id` har
-   `ON DELETE CASCADE`, så en slettet persons række forsvinder med det samme.
-2. **`private.koordinat_foraeldet`**: ét mærke pr. transaktion (`xid8`, nøgle), som har rørt en tabel, bogdata afhænger af. Sættes af en
-   trigger pr. sætning på hver af tabellerne (`ON CONFLICT DO NOTHING`). Mærket er pr. transaktion, så to samtidige redaktører aldrig venter på
-   hinanden. En transaktion må ikke springe mærket over, fordi en andens allerede findes: jobbet kunne slette det uden at have set ændringen.
-3. **Læsning:** findes der et mærke, regnes svaret forfra som i dag. Ellers læses den gemte tabel. En skrivning ser sit eget mærke, så
-   databasens egne kontroller i samme transaktion (`private.postmarkering_tjek`) får altid det rigtige svar.
-4. **Synligheden gemmes aldrig.** Den afgøres ved hver læsning med `entitet_offentlig`, som i dag. Bliver nogen markeret levende, forsvinder
-   rækken straks.
-5. **Genopbygning:** en funktion sletter de mærker, den kan se, og regner derefter hele tabellen forfra i samme transaktion (ca. 0,1 s). En
-   ændring, der gemmes undervejs, har sit eget mærke, som bliver stående til næste gang. Kun én genopbygning ad gangen (advisory-lås, springer over
-   hvis optaget). Den køres af `pg_cron` hvert minut og gør intet, når der ingen mærker er. En gang i døgnet bygges alt forfra uanset mærker.
-6. **Fejler jobbet, er svaret stadig rigtigt**, bare så langsomt som i dag.
+1. **`private.person_kilde_koordinat`**: de ti felter for **alle** personer, også skjulte, med nøglen (person, kilde). Ingen adgang for klienter.
+   **Ingen fremmednøgle** til `person`: den gav deadlock med personsletning og spærrede for fortrydelse af importer.
+2. **`private.person_kilde_koordinat_beregn()`**: dagens beregning uden rolle og synlighed. Eneste sted, bogdata regnes ud. Ingen adgang for klienter.
+3. **`private.koordinat_foraeldet`**: ét mærke pr. transaktion (`xid8`, nøgle), sat af en trigger på hver tabel, beregningen læser. To
+   redaktører venter aldrig på hinanden. Triggerfunktionen er `SECURITY DEFINER` med låst `search_path`.
+4. **`private.koordinat_tilstand`**: versionen, tabellen er bygget med. Mangler den, eller passer den ikke, regnes svaret forfra. En tom eller
+   aldrig bygget tabel kan derfor ikke give et tomt svar.
+5. **Læsning:** `public_person_source_coordinates()` regner forfra, hvis der findes et mærke, eller versionen ikke passer; ellers læser den
+   tabellen. Den forbliver `STABLE`, så mærke og tabel ses i samme øjebliksbillede. En skrivning ser sit eget mærke, så databasens egne kontroller
+   i samme transaktion altid får det rigtige svar.
+6. **Synligheden gemmes aldrig.** Den afgøres ved hver læsning, som i dag. Bliver nogen markeret levende, forsvinder rækken straks.
+7. **Genopbygning ved commit:** en udskudt trigger på mærketabellen kører én gang pr. transaktion, uanset antal skrivninger. Den sletter mærkerne,
+   den kan se, og beregner derefter (rækkefølgen er afgørende) med `MERGE`, som kun skriver ændrede rækker. Aldrig `TRUNCATE`: en samtidig
+   læser ville se en tom tabel. Kun én ad gangen (`pg_try_advisory_xact_lock`), kun under READ COMMITTED.
+8. **Kan genopbygningen ikke køre** (optaget, anden isolation eller fejl), gemmes redaktørens rettelse alligevel, og mærket bliver stående. Svaret er
+   stadig rigtigt, bare så langsomt som i dag, indtil næste skrivning bygger om.
+   Tidsgrænsen (`query_canceled`) fanges ved navn: `WHEN OTHERS` tager den ikke med, og så ville en langsom server vælte rettelsen.
 
 Funktionernes navne, felter, sortering og adgang er uændrede, så web og mobil ikke skal ændres.
 
-## Fravalgt
-
-- **Genberegning i selve skrivningen:** en datafejl ville spærre for redaktøren, og bundter ville regne det samme mange gange.
-- **Materialiseret view:** genopbygges helt, ses ikke af vores katalogvagter og har intet mærke for »forældet«.
-- **Synlighed regnet samlet** (1,4 ms mod 18): en ekstra kopi af reglen, der beskytter nulevende. Kan genovervejes, hvis tabellen vokser.
-- **Gem svaret i Vercels cache:** en skjult person kunne ses, til cachen fornyes.
-
-## Tabeller, der skal have triggeren
+## Tabeller med trigger
 
 `person_external_id`, `person_lineage_membership`, `person_slaegt_membership`, `lineage_scheme_entry`, `lineage_scheme_entry_lineage`, `source`,
 `narrative`, og i `private`: `source_persona_placement` og `_decision`, `source_record_placement` og `_decision`, `source_persona_identity`,
-`source_record`, `source_record_occurrence`, `source_record_anchor_event`, `narrative_record_publication`. På `narrative` og `source` kun for
-indsættelse, sletning og de kolonner, svaret bruger, så en rettet biografi ikke udløser arbejde.
+`source_record`, `source_record_occurrence`, `source_record_anchor_event`, `narrative_record_publication`. Alle med indsættelse, ændring, sletning og
+`TRUNCATE`. En ændring i `narrative` og `source` sætter kun mærket, når et felt, beregningen bruger, faktisk er ændret (`narrative`: id, subjekt,
+kilde, privat; `source`: id, sidekort). `UPDATE OF` duer ikke: biografiens skrivefunktion skriver altid `privat`.
 
 ## Regler i databasen, der skal følges
 
-- Begge tabeller klassificeres til 7b (afledte, som `slaegtsnavn_karantaene`), med importtrigger og TRUNCATE-vagt.
-- Personsletningens inventar og importfortryds faste lister skal kende `person_id`.
-- `db-verify`: enhed, der kræver triggeren på hver tabel ovenfor, ingen klientadgang, og at gemt = beregnet, når der ingen mærker er.
-- Ordret-tjekket af redaktørens gren i `verify_redaktoer_ser_levende` skal flyttes med.
-- En skrivning, der går uden om triggere (`session_replication_role`, gendannelse), skal efterfølges af genopbygning; den daglige kørsel er bagstopperen.
+- 7b: mærket er `midlertidig` (sættes og slettes i samme transaktion). Koordinattabellens felter er `cache`.
+- Personsletning tager genopbygningens lås blokerende og sletter personens rækker. Rækkerne indgår ikke i forhåndsvisningens hash, ellers kunne en
+  genopbygning imellem spærre for sletningen.
+- `db-verify`: trigger på hver tabel ovenfor, ingen klientadgang, ufiltreret gemt = beregnet, og md5 af beregningen og dens hjælpefunktioner mod
+  versionen. Ændres en af dem, skal versionen hæves, og tabellen bygges om.
+- Ordret-tjekket af redaktørens gren i `verify_redaktoer_ser_levende` skal passe til den nye krop.
+- Efter gendannelse af en kopi, eller skrivning uden om triggere, tømmes mærkerne, og tabellen bygges om.
+- Prod-blokken opretter, bygger og kontrollerer i samme transaktion.
+
+## Fravalgt
+
+- **`pg_cron`:** kræver en udvidelse i prod og oprydning i dens log, og kan ikke prøves i CI.
+- **Materialiseret view:** ses ikke af vores katalogvagter og har intet mærke for »forældet«.
+- **Synlighed regnet samlet:** en ekstra kopi af reglen, der beskytter nulevende.
+- **Gem svaret i Vercels cache:** en skjult person kunne ses, til cachen fornyes.
+- **Billigere hash i `membership_current_set()`:** gør genopbygningen hurtigere, men hashen følger basens sortering, som er forskellig lokalt og i prod.
+  Tages kun som egen ændring, hvis genopbygningstiden kræver det.
+
+## Til trin 4
+
+Én persons slægtled kan ikke regnes ud uden hele kilden, fordi dublerede numre vurderes pr. kilde. Tabellen er derfor en forudsætning for, at en
+side kun henter sine egne personer. Opslaget på en liste af personer med loft designes i trin 4 sammen med adgangen.
 
 ## Færdigt, når
 
-- Svaret er bevist ens for gæst, medlem og redaktør efter hver slags skrivning, i samme transaktion og efter genopbygning.
-- To samtidige forbindelser kan ikke få et forældet svar til at stå.
-- Hele kaldet er mindst tre gange hurtigere lokalt, også med ti gange så mange personer.
-
-## Kræver projektejerens ja
-
-`pg_cron` er ikke slået til i prod. Den er en gratis udvidelse på Supabase, men det er en ændring i prod. Uden den skal genopbygningen startes et
-andet sted fra.
+- Gemt = beregnet for gæst, medlem og redaktør, også med skjulte, levende og staged personer, efter hver slags skrivning på hver tabel, i samme
+  transaktion og efter commit.
+- Tom, aldrig bygget eller forkert version giver det rigtige svar.
+- Fejl og tidsgrænse i genopbygningen vælter ikke redaktørens rettelse.
+- Import, genopbygning og fortrydelse af importen virker, og de eksisterende import- og personsletningstests er grønne.
+- Personsletning samtidig med en genopbygning i begge rækkefølger: ingen deadlock, ingen efterladt række.
+- En ren biografirettelse sætter intet mærke.
+- Presprøve med flere forbindelser: ingen forældede svar uden mærke; modprøven med omvendt rækkefølge fanges.
+- Kaldet er mindst tre gange billigere i CPU-tid end efter trin 2, i prods størrelse.
