@@ -7,6 +7,7 @@ Databaseændring: blokken `fortryd-d9-694` (PR #778), `docs/database-current-sta
 - Kontrollen for døde links ved fortryd voksede med kvadratet af antallet af hændelser i sættet: 3000 hændelser tog ca. 7 s mod
   redaktørens loft på 8 s. Nu vokser den lineært (målt lokalt: 3000 hændelser 1,4 s).
 - Ingen ændring i, hvad fortryd gør: samme fejl, samme rækkefølge, samme rettigheder. Kun funktionens krop er skiftet.
+
 ## 2026-12-22 — Ekstra led i adresser, nyt forsøg ved opstart og danske fejltekster på mobil
 
 Ingen databaseændring.
