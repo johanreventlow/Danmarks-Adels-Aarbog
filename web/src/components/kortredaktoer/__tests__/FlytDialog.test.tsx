@@ -379,3 +379,26 @@ it('venter på den aktuelle forhåndslæsning før afsendelse og bruger id’ern
   await screen.findByRole('button', { name: 'Vis ›Testrup Kirke‹' });
   expect(hentFaktaDetaljer).toHaveBeenNthCalledWith(2, ['11', '12']);
 });
+
+it('en fortrydelse udefra under en fejlende flytning prøver valget efter, når flytningen er slut', async () => {
+  let afvis!: (e: Error) => void;
+  vi.mocked(submitChange).mockReturnValue(new Promise((_, r) => { afvis = r; }));
+  const { fortrudtUdefra } = monterSide();
+  await klarMedForventning();
+  await userEvent.click(flyt());
+  await waitFor(() => expect(submitChange).toHaveBeenCalled());
+  vi.mocked(hentStedBrug).mockImplementation(async (id) => brug(id, id === '3' ? ['11'] : ['21']));
+  fortrudtUdefra();
+  await act(async () => { afvis(new Error('Eksempelfejl')); });
+  expect(await screen.findByText(/1 valgt begivenhed står ikke længere på stedet/)).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('en åben Flyt henter målets navneformer igen efter en fortrydelse udefra', async () => {
+  const { fortrudtUdefra } = monterSide();
+  await klarMedForventning();
+  expect(dialog().getByText('Målet har allerede navneformen med detaljen ›kor‹ (forventet)')).toBeTruthy();
+  vi.mocked(hentNavneformer).mockImplementation(async (id) => id === '4' ? [{ ...FORM, detalje: 'tårn' }] : []);
+  fortrudtUdefra();
+  expect(await dialog().findByText('Målet har allerede navneformen med detaljen ›tårn‹ (forventet)')).toBeTruthy();
+});

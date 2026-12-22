@@ -371,6 +371,94 @@ describe('Steders kvittering', () => {
     expect(nyt.getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelholm');
   });
 
+  // B er omdøbt ved en fejl; fortrydelsen giver det gamle navn tilbage, mens Flyt står åben med det forkerte forudfyldt.
+  const FEJLNAVN = 'Eksempelfejlnavn';
+  const flytFraOmdoebt = async () => {
+    eget = { ...eget, handling: 'sted_ret' };
+    steder = [A, { ...B, navn: FEJLNAVN }];
+    svar.red_fortryd_change_set = () => { steder = [A, B]; return { data: null, error: null }; };
+    await vis();
+    await placer(FEJLNAVN);
+    await vaelgFakta();
+    klik('Flyt valgte til…');
+    const d = within(await screen.findByRole('dialog', { name: /^Flyt valgte/ }));
+    expect(d.getByLabelText<HTMLInputElement>('Navneform (bogens ordlyd)').value).toBe(FEJLNAVN);
+    return d;
+  };
+  const LUKKET = 'Stedet er ændret, så »Flyt valgte til…« er lukket.';
+
+  test('er kildestedets navn fortrudt, lukkes Flyt med besked, og det fortrudte navn sendes ikke', async () => {
+    await flytFraOmdoebt();
+    await fortrydOgVent();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(LUKKET)).toBeTruthy();
+    expect(valgte()).toEqual([true, true]);
+    expect(kald('red_flyt_fakta_sted')).toEqual([]);
+  });
+
+  test('en udfyldt Flyt på et omdøbt sted spørger først og lukkes derefter med besked', async () => {
+    const d = await flytFraOmdoebt();
+    skriv(d.getByLabelText(/^Detalje \(vises/), 'tårnet');
+    fireEvent.click(await fortrydKnap());
+    await findUgemt();
+    klik('Forlad uden at gemme');
+    await waitFor(() => expect(screen.getByText(LUKKET)).toBeTruthy());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('tabt tekst fra en lukket dialog får ikke overskriften om et forsvundet sted', async () => {
+    await aabnUdfyldtFlyt();
+    mocks.brug.mockImplementation(async (id: string) => brugAf(id, [1]));
+    await fortrydOgVent();
+    expect(screen.getByText('Dialogen blev lukket, så dette er ikke gemt:')).toBeTruthy();
+    expect(screen.queryByText(/Stedet kunne ikke længere vises/)).toBeNull();
+  });
+
+  test('skiftes der sted under genhentningen, får det nye sted ingen besked om det gamles valg', async () => {
+    await vis();
+    await placer();
+    await raekke('Eksempelrup');
+    await vaelgFakta();
+    let slip!: () => void;
+    const venter = new Promise<void>((r) => { slip = r; });
+    mocks.liste.mockImplementationOnce(async () => { await venter; return { steder, godser: [] }; });
+    const foer = mocks.liste.mock.calls.length;
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(mocks.liste.mock.calls.length).toBe(foer + 1));
+    await raekke('Eksempelby');
+    await act(async () => { slip(); });
+    await iRo();
+    expect(screen.queryByText(/står ikke længere på stedet/)).toBeNull();
+  });
+
+  // Oprettelsen af B fortrydes, mens en dialog har B valgt som forælder.
+  const FORAELDER_VAEK = 'Den valgte forælder findes ikke længere og er fjernet.';
+  const vaelgForaelderB = async (d: ReturnType<typeof within>) => {
+    skriv(d.getByRole('combobox', { name: 'Forælder' }), 'Eksempelrup');
+    fireEvent.click(await d.findByRole('option', { name: /^Eksempelrup/ }));
+  };
+  const bOprettet = async () => {
+    eget = { ...eget, handling: 'sted_opret' };
+    await vis();
+    await placer('Eksempelrup');
+    svar.red_fortryd_change_set = () => { steder = [A]; return { data: null, error: null }; };
+  };
+
+  test.each([['Nyt sted', '+ Nyt sted'], ['Ret navn', 'Ret navn…']])(
+    'fjerner fortrydelsen den valgte forælder, ryddes den i »%s« med besked', async (titel, knap) => {
+      await bOprettet();
+      if (titel === 'Ret navn') await raekke('Eksempelby');
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: knap }).disabled).toBe(false));
+      klik(knap);
+      const d = within(await screen.findByRole('dialog', { name: titel }));
+      skriv(d.getByLabelText('Navn'), 'Eksempelholm');
+      await vaelgForaelderB(d);
+      fireEvent.click(await fortrydKnap());
+      expect(await d.findByText(FORAELDER_VAEK)).toBeTruthy();
+      expect(d.queryByRole('button', { name: 'Ryd valg' })).toBeNull();
+      expect(d.getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelholm');
+    });
+
   test('»Fortryd« spørger, før en udfyldt Flyt på det ændrede sted', async () => {
     await vis();
     await placer('Eksempelrup');

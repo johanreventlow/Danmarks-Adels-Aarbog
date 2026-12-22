@@ -157,6 +157,20 @@ export function SammenlaegDialog({
   });
   const gaarTabt = til ? ugemtPaaStedet?.(par.fra) : undefined;
 
+  // Ændres stederne udefra (en fortrydelse), må intet forudfyldt leve videre: en urørt detalje følger det nye forslag,
+  // og retningslinjen, der byggede på de gamle oplysninger, fjernes. Redaktørens egne valg røres ikke.
+  const [sidsteForslag, setSidsteForslag] = useState(forslagDetalje);
+  if (sidsteForslag !== forslagDetalje) {
+    setSidsteForslag(forslagDetalje);
+    if (detalje.trim() === sidsteForslag.trim()) setDetalje(forslagDetalje);
+  }
+  const grundlag = JSON.stringify([fra, til].map((s) => s && [s.navn, s.type, s.parent_id, s.lat, s.lon, s.wikidata_qid]));
+  const [sidsteGrundlag, setSidsteGrundlag] = useState({ par, grundlag });
+  if (sidsteGrundlag.par !== par || sidsteGrundlag.grundlag !== grundlag) {
+    setSidsteGrundlag({ par, grundlag });
+    if (sidsteGrundlag.par === par) setRetningslinje(null);
+  }
+
   function skiftPar(nytPar: StedPar, valg: Pick<ParValg, 'linje' | 'afventer'> = { linje: null, afventer: false }) {
     setPar(nytPar);
     setDetalje(foreslaaDetalje(

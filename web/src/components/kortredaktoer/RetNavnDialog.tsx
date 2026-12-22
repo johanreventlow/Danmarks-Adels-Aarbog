@@ -29,6 +29,12 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, adv
   const [type, setType] = useState(oprindelig.type);
   const [parentId, setParentId] = useState(oprindelig.parent_id);
   const [fejl, setFejl] = useState<StrukturFejl | null>(null);
+  // En fortrydelse udefra kan have fjernet den forælder, redaktøren netop har valgt. Der er ingen fremmednøgle.
+  const [foraelderVaek, setForaelderVaek] = useState(false);
+  if (parentId !== null && parentId !== oprindelig.parent_id && register.size > 0 && !register.has(parentId)) {
+    setParentId(oprindelig.parent_id);
+    setForaelderVaek(true);
+  }
   const [travl, setTravl] = useState(false);
   const tilladteTyper = typer.filter(({ code }) => !UDELAD_TYPER.has(code));
   const nuvaerendeType = oprindelig.type;
@@ -84,7 +90,8 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, adv
         {tilladteTyper.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
       </select>
       <StedVaelger label="Forælder" register={register} udelad={new Set([sted.id])}
-        udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId} onVaelg={(id) => rediger(() => setParentId(id))} />
+        udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId} onVaelg={(id) => { setForaelderVaek(false); rediger(() => setParentId(id)); }} />
+      {foraelderVaek ? <p role="status" style={{ fontSize: 13 }}>Den valgte forælder findes ikke længere og er fjernet.</p> : null}
       </fieldset>
       <p style={{ fontSize: 13 }}>
         Det gamle navn gemmes som navneform, når stedet havde et navn, navnet ikke er en relativ henvisning (fx ›s.st.‹), og det ændres mere end i stavemåde.

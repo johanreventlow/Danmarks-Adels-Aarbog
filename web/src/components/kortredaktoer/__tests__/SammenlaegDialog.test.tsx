@@ -130,6 +130,28 @@ describe('Læg sammen-dialogen', () => {
     expect(korMedKvittering.mock.lastCall?.[0]).toMatchObject({ payload: { opslag: false } });
   });
 
+  it.each([
+    ['en urørt detalje følger det nye forslag', null, 'tårnet'],
+    ['en rettet detalje bliver stående', 'skibet', 'skibet'],
+  ])('omdøbes kildestedet udefra, %s', (_navn, rettet, efter) => {
+    const onLuk = vi.fn();
+    const side = (kildeNavn: string) => <SammenlaegDialog fraId="3" startMaalId="4" laastIds={new Set()} onLuk={onLuk}
+      register={register(sted('3', kildeNavn, { parent_id: '1' }))} korMedKvittering={vi.fn()} vaelgSted={vi.fn()} />;
+    const { rerender } = render(side('koret i Testrup Kirke'));
+    if (rettet) fireEvent.change(detaljeFelt(), { target: { value: rettet } });
+    rerender(side('tårnet i Testrup Kirke'));
+    expect(detaljeFelt().value).toBe(efter);
+  });
+
+  it('fjerner retningslinjen, når stedernes oplysninger ændres udefra', () => {
+    const side = (lat: number | null) => <SammenlaegDialog fraId="3" startMaalId="4" laastIds={new Set()} onLuk={vi.fn()}
+      register={register(sted('3', 'koret i Testrup Kirke', { parent_id: '1', lat, lon: lat }))} korMedKvittering={vi.fn()} vaelgSted={vi.fn()} />;
+    const { rerender } = render(side(55));
+    expect(dialog().getAllByRole('status').some((s) => /punkt/i.test(s.textContent ?? ''))).toBe(true);
+    rerender(side(null));
+    expect(dialog().queryAllByRole('status').some((s) => /punkt/i.test(s.textContent ?? ''))).toBe(false);
+  });
+
   it('bytter både forhåndsvisning og det afsendte par og nulstiller detaljefeltet', async () => {
     const { korMedKvittering } = monterDialog();
     await userEvent.click(dialog().getByRole('button', { name: 'Byt om' }));

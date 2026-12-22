@@ -26,6 +26,12 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = f
   const [parentId, setParentId] = useState<string | null>(null);
   const [fejl, setFejl] = useState<StrukturFejl | null>(null);
   const [travl, setTravl] = useState(false);
+  // En fortrydelse udefra kan have fjernet det valgte sted. Der er ingen fremmednøgle, der ville stoppe et gem.
+  const [foraelderVaek, setForaelderVaek] = useState(false);
+  if (parentId !== null && register.size > 0 && !register.has(parentId)) {
+    setParentId(null);
+    setForaelderVaek(true);
+  }
   const kanGemme = !!navn.trim() && !travl;
   const luk = () => { if (!travl) onLuk(); };
   useUgemt({
@@ -70,7 +76,9 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = f
           <option key={code} value={code}>{label}</option>
         ))}
       </select>
-      <StedVaelger label="Forælder" register={register} udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId} onVaelg={setParentId} />
+      <StedVaelger label="Forælder" register={register} udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId}
+        onVaelg={(id) => { setForaelderVaek(false); setParentId(id); }} />
+      {foraelderVaek ? <p role="status" style={{ fontSize: 13 }}>Den valgte forælder findes ikke længere og er fjernet.</p> : null}
       </fieldset>
       {fejl ? <FejlVisning fejl={fejl} /> : null}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
