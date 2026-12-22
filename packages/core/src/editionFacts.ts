@@ -238,8 +238,9 @@ const unikkeUdsagn = (st: PersonFactStatement[]) => {
   });
 };
 
-// Distinkte værdier efter lighedsreglen, i første-set-rækkefølge. Hver gruppe samler alle sine kildeformer, så resultatet
-// ikke afhænger af, i hvilken rækkefølge ens værdier kommer.
+// Distinkte værdier efter lighedsreglen, i første-set-rækkefølge. Hver gruppe samler alle sine kildeformer, så en senere
+// værdi sammenlignes med dem alle. Helt uafhængigt af rækkefølgen er resultatet dog ikke: »ABT 1712«, teksten
+// »Kammerherre o. 1712« og derefter »o. 1712« giver stadig to værdier, som før.
 const distinkte = <T extends Dobbeltform>(faktatype: string, poster: T[]) => {
   const ud: (T & Gruppe)[] = [];
   for (const v of poster) {
