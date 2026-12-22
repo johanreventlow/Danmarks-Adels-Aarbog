@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22 — Ugyldige id'er henter ingen data, og mobilen prøver igen ved opstart
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #810):** et id i adressen, der ikke er et positivt heltal (fx `/person/abc` og `/besiddelse/abc`), viser
+  »Siden findes ikke« uden at hente slægtens data. Kontrolleret i prod: 0 datakald mod 62 før (`/person/abc`).
+- **Web, i prod (#462, PR #810):** alle svar har `Cross-Origin-Opener-Policy: same-origin`.
+- **Mobil (#444 §3, PR #811):** ti af opstartens hentninger (bl.a. linjer, embeder og våben) prøver igen efter 0,5 s, hvis de
+  fejler én gang, som på web. Ikke prøvet på telefon.
+- Kendte rester: et ukendt tal (`/person/999999`) henter stadig modellen, og CSP-rapportering mangler (#462); læseren får ingen
+  besked, hvis begge forsøg fejler (#444).
+
 ## 2026-12-22 — Stamtræet viser, når udgaverne er uenige om et barns forælder (#794, web i prod)
 
 PR #797. Ingen databaseændring.
