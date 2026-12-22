@@ -105,7 +105,7 @@ export type LoadResult = {
   // Sand, når den tolerante hentning faldt tilbage til tomt pga. fejl (ikke blot var tom).
   degraderet: { haendelser: boolean; historier: boolean; livsdatoer: boolean; pins: boolean };
   // #444 §3: koordinaterne eller et af getAllMedGenforsoeg-kaldene endte i tilbagefaldet af en fejl, der kan gå over;
-  // appen siger det til læseren. Holdes uden for degraderet, som den lokale kopi vurderes på.
+  // appen siger det til læseren, og den lokale kopi regnes ikke for fuldstændig (lokalKopi/format.ts).
   ufuldstaendig?: boolean;
 };
 
