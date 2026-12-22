@@ -12,6 +12,7 @@ import { useStore } from '@/store/useStore';
 import { Colors, NavigationSize, Radius, Space } from '@/theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
 import { Body, BtnLabel, Kicker, Serif } from './Typography';
+import { UfuldstaendigBesked } from './UfuldstaendigBesked';
 import { DaaKort, type DaaKortRef } from './kort/DaaKort';
 import { arkKanRulle, KortArk, type ArkHoejde } from './kort/KortArk';
 import { KortKnapper } from './kort/KortKnapper';
@@ -471,7 +472,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
           <KortKnapper fane={fane} onTilbage={() => router.back()}
             onFind={findHer} finder={finder} bundPadding={bundPadding} />
         )}
-        <KortArk hoejde={hoejde} onHoejde={skiftHoejde} onFastHoejdePx={meldBundPadding} onTilbage={onTilbage} hoved={arkHoved}>
+        <KortArk hoejde={hoejde} onHoejde={skiftHoejde} onFastHoejdePx={meldBundPadding} onTilbage={onTilbage} hoved={<><UfuldstaendigBesked />{arkHoved}</>}>
           {arkIndhold}
         </KortArk>
       </View>
