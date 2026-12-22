@@ -53,10 +53,13 @@ test('redaktørens valgte sted og levende person forsvinder ved logud', async ()
   expect(result.current.indhold(noegle)).toBeNull();
 });
 
-test('eksempeldata giver offline', () => {
-  useStore.setState({ source: 'seed' });
+test('fejlet indlæsning giver offline, og »Prøv igen« henter Aarbogen', () => {
+  const load = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({ status: 'error', source: null, load });
   const { result } = renderHook(useKortData);
   expect(result.current.status).toBe('offline');
+  act(() => result.current.genhent());
+  expect(load).toHaveBeenCalledTimes(1);
 });
 
 test('lokal kopi kan vise steder og deres indhold', () => {

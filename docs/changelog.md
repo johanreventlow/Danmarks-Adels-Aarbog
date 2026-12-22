@@ -11,6 +11,16 @@ Kun web. Ingen databaseændring, og siderne ser ud som før.
   2,7 → 2,4 s. Personsiden 4,2 → 4,1 s: den venter stadig på hele slægten, og det løses i del B.
 - **Kan en sides fil ikke hentes,** siger siden det og tilbyder at genindlæse; resten af hjemmesiden virker imens.
 
+## 2026-12-22 — Appen: følg mødrene i Slægt, og ur og batteri kan læses (PR #830, #834, mobil)
+
+Kun mobilappen; ingen databaseændring. Set af projektejeren på iPhone 16 Pro. Android er ikke prøvet.
+
+- I Dit stamtræ → Slægt vælger læseren **Mandslinje** eller **Kvindelinje**. I Kvindelinje står mor først i hvert led, og far nås med et
+  swipe. Appen husker valget. Vælgeren afløser hjælpeteksten om, hvordan man swiper.
+- Kvindelinjen stopper ved en mor uden registrerede forældre, og det står ved »MOR« (`docs/decisions.md` 2026-12-22).
+- Ur og batteri øverst er sorte på appens lyse skærme, også når telefonen er i mørk tilstand, og hvide over et billede i fuld skærm.
+- Mangler: lille iPhone, Android, VoiceOver og stor tekst (tjeklisten står i PR #830).
+
 ## 2026-12-22 — Databasen afgør hurtigere, hvad en gæst må se (#622 trin 2)
 
 Databaseændring: tre funktioner (PR #831), i prod 2026-12-22 (`docs/database-current-state.md` §107). Gælder web og mobil.
@@ -21,7 +31,8 @@ Databaseændring: tre funktioner (PR #831), i prod 2026-12-22 (`docs/database-cu
 
 ## 2026-12-22 — Redaktionen gemmer med det samme, og det kan fortrydes (#552 etape 1, web)
 
-Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i #781.
+Ingen databaseændring. På web siden 2026-12-22 (PR #838 og #841). Mobilen følger i #781; udskudte småting står i #842, #843 og
+#844.
 
 - **Ændringer gemmes med det samme.** »Øvetilstand« er nu noget, redaktøren selv slår til; før var den slået til fra
   start.
@@ -35,8 +46,8 @@ Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i 
   fejl. Er den gemt, siger siden det og lukker formularen; ved vi det ikke, siger den det og lader teksten stå.
 - **Egne ejerforhold** viser »Tilføjet af redaktionen« med kilde og kan trækkes tilbage. Bogens udsagn kan fortsat ikke
   slettes.
-- **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på en
-  prøveudgave (`preview/`-gren) før merge.
+- **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på
+  hjemmesiden.
 
 ## 2026-12-22 — »Slet helt« viser, hvor navnet bliver stående i ændringsloggen (#783 trin 1)
 

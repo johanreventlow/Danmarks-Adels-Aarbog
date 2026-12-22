@@ -32,7 +32,7 @@ import type { Model, ModelPerson } from '@/data/types';
 import { BAAND_MIN_H, CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
 import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
-import { harRigtigeData, selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
+import { selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
 type SoeskendeSkift = { id: string; flytVoiceOver: boolean };
@@ -89,7 +89,6 @@ export function TraeSkaerm({ trae, fokus }:
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
   const meRolle = useStore((s) => s.meRolle);
-  const offlineMedGemtValg = useStore((s) => !harRigtigeData(s) && s.harGemtMe);
   const ditVenter = useStore((s) => trae === 'dit' && s.ditVenter);
   const friskFejl = useStore((s) => trae === 'dit' && s.friskFejl);
   const genhentFrisk = useStore((s) => s.genhentFrisk);
@@ -97,7 +96,6 @@ export function TraeSkaerm({ trae, fokus }:
   const setDitStart = useStore((s) => s.setDitStart);
   const setDitTil = useStore((s) => s.setDitTil);
   const tilId = useStore((s) => trae === 'dit' ? s.ditTilId : null);
-  const offlineTilMangler = useStore((s) => trae === 'dit' && selectDitTilManglerOffline(s));
   const ditVistUdefra = useStore((s) => s.ditVistUdefra);
   const ditSammenlignAaben = useStore((s) => trae === 'dit' && s.ditSammenlignAaben);
   const ditSammenlignPause = useStore((s) => trae === 'dit' ? s.ditSammenlignPause : null);
@@ -113,7 +111,7 @@ export function TraeSkaerm({ trae, fokus }:
   const fokusperson = fokusId ? model?.byId[fokusId] : undefined;
   const harPersoner = !!model?.persons.length;
   const fraId = startId && model?.byId[startId] ? startId : null;
-  const foersteGang = trae === 'dit' && harPersoner && !ditVistUdefra && !offlineMedGemtValg && !(meId && model?.byId[meId]);
+  const foersteGang = trae === 'dit' && harPersoner && !ditVistUdefra && !(meId && model?.byId[meId]);
   const startEtiket = fraId && fraId === meId ? (meRolle === 'forfar' ? 'Din forfar' : 'Dig') : 'Startperson';
   const hjem = useStore(useShallow((s) => hjemForslag(s, trae, traeSlot(s, trae).focusId)));
   const forslag = useMemo(() => model
@@ -262,13 +260,12 @@ export function TraeSkaerm({ trae, fokus }:
           </View>
         )}
       </LoadGate>
-      {trae === 'dit' && !ditVenter && (
+      {trae === 'dit' && !ditVenter && model && (
         <SammenlignArk
           visible={ditSammenlignAaben}
           fraId={fraId}
           tilId={tilId}
           startEtiket={startEtiket}
-          offlineTilMangler={offlineTilMangler}
           fokusTrinId={ditSammenlignPause?.fase === 'profil' ? ditSammenlignPause.trinId : undefined}
           startScrollY={ditSammenlignPause?.fase === 'profil' ? ditSammenlignPause.scrollY : undefined}
           onVaelgFra={setDitStart}

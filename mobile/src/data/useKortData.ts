@@ -33,6 +33,7 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   const genhentGeo = useStore((s) => s.genhentGeo);
   const friskFejl = useStore((s) => s.friskFejl);
   const genhentFrisk = useStore((s) => s.genhentFrisk);
+  const load = useStore((s) => s.load);
   useGeoOnMount();
 
   const person = fokusPerson === null ? null : model?.byId[fokusPerson];
@@ -98,8 +99,8 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   }, [rigtigeData, punkterVedNoegle, model, aux, periode, stedNavne, samletVedNoegle, fokusPerson]);
   const manglerFriskGeo = source === 'cache' && friskFejl && !geoLoaded;
   const genhent = useCallback(() => {
-    void (manglerFriskGeo ? genhentFrisk() : genhentGeo());
-  }, [manglerFriskGeo, genhentFrisk, genhentGeo]);
+    void (!rigtigeData ? load() : manglerFriskGeo ? genhentFrisk() : genhentGeo());
+  }, [rigtigeData, load, manglerFriskGeo, genhentFrisk, genhentGeo]);
 
   let status: KortStatus;
   if (source === null && (modelStatus === 'idle' || modelStatus === 'loading')) status = 'henter';
