@@ -83,7 +83,9 @@ En fuld personsletning fjerner personens egne rækker i `change_event`, men ikke
   samtidig sletning venter på importen og kan ramme sin låsegrænse på 5 s. Den afvises da uden at ændre noget og kan prøves igen.
 - **Kendte rester:** fornavne uden slægtsnavn søges ikke (de ville ramme alle af samme fornavn og skjule de rigtige fund).
   Kun nogle af fornavnene, en titel midt i navnet, stavevarianter og omskrivninger (»hans enke«) findes ikke. Er personen selv bruger, bliver brugernavnet stående på egne ændringer. Levende tekster dækkes som før af kontrollisten i
-  forhåndsvisningen. Sikkerhedskopier er ikke med. Selve rensningen er trin 2 og afventer projektejerens to svar i #783.
+  forhåndsvisningen. Sikkerhedskopier er ikke med. Selve rensningen er trin 2: afgjort (se ovenfor), men ikke bygget.
+  Et navn i bindestregsnavne (»Lund-Jensen«) vises som fund. Er en person i linjer med to forskellige slægtsnavne, kendes slægtsnavnet ikke,
+  og kun navnet, som det står, søges (0 personer i prod 22/12).
 
 ## VALGT: fortryd genskaber en forælder før det, databasen selv slettede med (#784, 2026-12-22)
 
