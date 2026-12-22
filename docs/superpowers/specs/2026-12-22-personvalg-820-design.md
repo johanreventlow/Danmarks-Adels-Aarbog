@@ -80,7 +80,8 @@ Ordet læses pr. årstal: ordet foran det mindste år styrer »tidligst«, ordet
 
 Et bånd fjernes kun, når de sikre grænser viser, at det er umuligt. »Ca.« får ikke en fast bredde: bogen siger ikke, hvor bredt det er
 (samme holdning som i `levetid`). Prisen er, at en grov udtræksfejl med »ca.« ikke længere skjules. Det rammer i dag kun det ene kendte par, og
-læseren ser da bogens egne datoer. Forbehold efter årstallet (»1496, før 10. okt.«) gælder dagen og ændrer ikke året.
+læseren ser da bogens egne datoer. Redaktionen får stadig besked: dataauditten,
+der køres efter hver import (`tools/dataaudit`, kontrol K1-05), regner »ca. 1672« som 1672 og melder umulige par, også 270-718. Forbehold efter årstallet (»1496, før 10. okt.«) gælder dagen og ændrer ikke året.
 
 ## Prøver
 
