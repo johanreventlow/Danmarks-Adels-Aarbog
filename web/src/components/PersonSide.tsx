@@ -416,7 +416,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                       <li key={m.id}>
                         <figure style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
                           <BilledKnap m={m} onClick={() => setLightbox(v.lightboxItems.findIndex((x) => x.id === m.id))} />
-                          <figcaption style={{ fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{billedtekst(m) || m.slags}</figcaption>
+                          <figcaption style={{ fontSize: 12, lineHeight: '16px', color: T.inkMuted, overflowWrap: 'anywhere' }}>{billedtekst(m) || m.slags}</figcaption>
                         </figure>
                       </li>
                     ))}
@@ -454,7 +454,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                 <span style={{ ...etiketStil, color: T.inkMuted, background: T.surfaceRaised, padding: '4px 8px', borderRadius: radius.badge }}>Portræt</span>
               </div>
             )}
-            <figcaption style={{ fontSize: 13, lineHeight: '19px', color: T.inkMuted }}>
+            <figcaption style={{ fontSize: 13, lineHeight: '19px', color: T.inkMuted, overflowWrap: 'anywhere' }}>
               {henter || billederPaaVej ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : billedFejl ? 'Billederne kunne ikke hentes.' : 'Intet portræt i Aarbogen.'}
             </figcaption>
           </figure>}
