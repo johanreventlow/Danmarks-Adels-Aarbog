@@ -95,3 +95,9 @@ export function tjekVist(kilde: string, vist: string, valg: { kunAarOgForbehold?
   if (!ensMaengde(k.datoer, v.datoer)) fejl.push('datoer');
   return fejl;
 }
+
+// Det, tjekket ovenfor ikke ser: ordene uden for datoerne og tegnene mellem dem (skråstreg og streger). Månedsord,
+// forbehold og al øvrig tegnsætning udelades, for de er netop skrivemåden.
+export function andreOrdOgTegn(tekst: string): string[] {
+  return (tekst.replace(FORBEHOLD, ' ').match(/\p{L}+|[/\-–—]/gu) ?? []).filter((t) => maaned(t) == null);
+}

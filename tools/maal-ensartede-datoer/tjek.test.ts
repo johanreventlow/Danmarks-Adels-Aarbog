@@ -1,6 +1,6 @@
 // Kør fra repo-roden: npx vitest run --root tools/maal-ensartede-datoer. Alle datoer er opdigtede.
 import { describe, expect, it } from 'vitest';
-import { tjekVist } from './tjek';
+import { andreOrdOgTegn, tjekVist } from './tjek';
 
 describe('tjekVist', () => {
   it.each([
@@ -34,4 +34,13 @@ describe('tjekVist', () => {
     expect(tjekVist('ABT 3 JUN 1767', '1767', { kunAarOgForbehold: true })).not.toEqual([]);
     expect(tjekVist('3 JUN 1767', '1768', { kunAarOgForbehold: true })).not.toEqual([]);
   });
+});
+
+describe('andreOrdOgTegn', () => {
+  it('ser bort fra månedsord, forbehold og tegnsætning', () => {
+    expect(andreOrdOgTegn('døbt ABT 3 JUN 1701 (i X-by)')).toEqual(andreOrdOgTegn('døbt ca. 3. juni 1701 i X-by'));
+  });
+  it.each([
+    ['døbt 3 Juni 1701', '3. juni 1701'], ['3 Juni 1701 - 1702', '3. juni 1701 1702'], ['1701/02', '1701 02'],
+  ])('skelner %j fra %j', (a, b) => expect(andreOrdOgTegn(a)).not.toEqual(andreOrdOgTegn(b)));
 });
