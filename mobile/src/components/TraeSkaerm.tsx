@@ -19,6 +19,7 @@ import { TopBar } from '@/components/TopBar';
 import { Skifter } from '@/components/stamtrae/Skifter';
 import { RaekkePil } from '@/components/stamtrae/RaekkePil';
 import { SammenlignArk } from '@/components/stamtrae/SammenlignArk';
+import { SporLinjeVaelger } from '@/components/stamtrae/SporLinjeVaelger';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, uenigOmForaelder, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
@@ -28,7 +29,7 @@ import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
+import { BAAND_MIN_H, CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
 import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
 import { harRigtigeData, selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
@@ -717,6 +718,8 @@ const FRAME_H = 118; // fokusrammens højde; rammen er centreret om fokusMidte
 const FRAME_NUDGE_X = 0.5; // skubber fokus-ramme en anelse mod højre (afbalancerer venstre/højre margin)
 const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
+const SPORSKIFT_VENT_MS = 500;
+
 // Den røde vej og vejteksten toner ud, mens en række trækkes vandret: fokus skifter først, når rækken falder til ro,
 // og indtil da ville stregen pege ud fra det forrige kort (projektejeren 17/12).
 const VEJ_UD_MS = 120;
@@ -769,6 +772,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const moveSnapGen = useStore((s) => s.moveSnapGen);
   const moveSnapSib = useStore((s) => s.moveSnapSib);
   const vaelgForaelder = useStore((s) => s.vaelgForaelder);
+  const setSporLinje = useStore((s) => s.setSporLinje);
   // Stiversionen tælles op ved hver ny sti eller dybde; synk og fokusflytning efter et skift hænger på den.
   const stiTaeller = useRef({ snapPath, snapDepth, version: 0 });
   if (stiTaeller.current.snapPath !== snapPath || stiTaeller.current.snapDepth !== snapDepth) {
@@ -819,13 +823,26 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const hPad = Math.max(0, size.w / 2 - CARD_W / 2);
   const haptic = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
+  // Efter et linjeskift kan et rul, der var i gang, stadig melde sig færdigt mod det nye spor. Slut-events gør derfor
+  // intet, før læseren selv trækker igen, og senest efter SPORSKIFT_VENT_MS (skærmlæseren ruller uden træk).
+  const sporSkift = useRef({ linje: sporLinje, afventer: false });
+  if (sporSkift.current.linje !== sporLinje) sporSkift.current = { linje: sporLinje, afventer: true };
+  useEffect(() => {
+    if (!sporSkift.current.afventer) return;
+    const timer = setTimeout(() => { sporSkift.current.afventer = false; }, SPORSKIFT_VENT_MS);
+    return () => clearTimeout(timer);
+  }, [sporLinje]);
+  const nytTraek = () => { sporSkift.current.afventer = false; };
+
   // Slut-events kan komme sent; de afgøres mod storens tilstand nu, ikke mod den render, der lagde dem ind.
   const onVEnd = (y: number) => {
+    if (sporSkift.current.afventer) return;
     const { snapPath: sti, snapDepth: dybde } = useStore.getState();
     const d = Math.round(y / STEPY);
     if (d !== dybde && d >= 0 && d < sti.length) { moveSnapGen(d - dybde); haptic(); }
   };
   const onHEnd = (d: number, raekkeForaelder: string | undefined, x: number) => {
+    if (sporSkift.current.afventer) return;
     const { snapPath: sti, snapDepth: dybde } = useStore.getState();
     if (d !== dybde || sti[d - 1] !== raekkeForaelder) return; // kun fokus-rækken styrer valget
     const sibIds = d === 0 ? [sti[0]] : boernIBogensOrden(model, sti[d - 1]).map((p) => p.id);
@@ -869,12 +886,10 @@ function VariantC({ model, visForfar, daekket = 0 }: {
 
   return (
     <View style={{ flex: 1 }}>
-      {/* Bånd over rullefladen, lige under søgefeltet (højde efter teksten, mindst 24 pt): hjælpeteksten øverst, så
-          vejbeskrivelsen. Projektejeren 16/12 (#714): båndet flyttede op, så den svævende skifter står på træets farve. */}
+      <SporLinjeVaelger valgt={sporLinje} onVaelg={setSporLinje} />
+      {/* Bånd over rullefladen med vejbeskrivelsen (højde efter teksten, mindst BAAND_MIN_H). Projektejeren 16/12
+          (#714): båndet flyttede op, så den svævende skifter står på træets farve. */}
       <View testID="generationer-baand" style={styles.snapHintBand} pointerEvents="none">
-        <Mono size={8} color="#bcae93" style={[styles.snapHint, { marginBottom: 3 }]}>
-          ↕ generationer · ↔ søskende · ↔ over dig: far / mor
-        </Mono>
         {meId == null ? (
           <Mono size={8} color={Colors.bordeaux} style={[styles.snapVej, { letterSpacing: 8 * 0.08, textTransform: 'uppercase' }]}>Vælg dig selv i en profil</Mono>
         ) : way?.status === 'fremme' ? (
@@ -900,6 +915,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
           snapToOffsets={rows.map((_, i) => i * STEPY)}
           decelerationRate="fast"
           contentOffset={{ x: 0, y: snapDepth * STEPY }}
+          onScrollBeginDrag={nytTraek}
           onMomentumScrollEnd={(e) => onVEnd(e.nativeEvent.contentOffset.y)}
           contentContainerStyle={{ paddingBottom: vBund }}
         >
@@ -992,7 +1008,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                   decelerationRate="fast"
                   scrollEnabled={isFocusRow}
                   contentOffset={{ x: r.selIndex * HSTEP, y: 0 }}
-                  onScrollBeginDrag={isFocusRow ? skjulVej : undefined}
+                  onScrollBeginDrag={isFocusRow ? () => { nytTraek(); skjulVej(); } : undefined}
                   onScrollEndDrag={isFocusRow ? () => visVej(VEJ_UDEN_MOMENTUM_MS) : undefined}
                   onMomentumScrollBegin={isFocusRow ? stopVisTimer : undefined}
                   onMomentumScrollEnd={(e) => { onHEnd(r.d, snapPath[r.d - 1], e.nativeEvent.contentOffset.x); if (isFocusRow) visVej(0); }}
@@ -1196,7 +1212,6 @@ const styles = StyleSheet.create({
   snapTopLuft: { paddingHorizontal: Space[4], justifyContent: 'flex-end', alignItems: 'center' },
   snapNote: { marginBottom: NOTE_BUND, textAlign: 'center', letterSpacing: 9 * 0.04 },
   snapHalv: { marginTop: 3, letterSpacing: 0.8 },
-  snapHintBand: { minHeight: 24, justifyContent: 'center', paddingVertical: 4, backgroundColor: Colors.surfaceGround },
-  snapHint: { textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
+  snapHintBand: { minHeight: BAAND_MIN_H, justifyContent: 'center', paddingVertical: 4, backgroundColor: Colors.surfaceGround },
   snapVej: { textAlign: 'center' },
 });

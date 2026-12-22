@@ -5,6 +5,11 @@ export const CARD_W = 150;
 export const CARD_GAP = 14; // vandret mellemrum mellem søskendekort
 export const HSTEP = CARD_W + CARD_GAP;
 
+// Over gitteret: linjevælgeren (det, den optager i layoutet; trykfladen er højere) og vejbeskrivelsens bånd, også
+// uden tekst. Tilsammen må de højst koste gitteret 20 pt mere end det tidligere bånd på 38 pt.
+export const VAELGER_H = 30;
+export const BAAND_MIN_H = 22;
+
 // Fokus står lavere end midten, så der bliver plads til rækken med far/mor og vejviseren over det.
 export function fokusMidte(h: number): number {
   return Math.max(0.5 * h, Math.min(0.6 * h, h - 190));
