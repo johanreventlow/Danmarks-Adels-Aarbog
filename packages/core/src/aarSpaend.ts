@@ -1,5 +1,6 @@
 import { aarSpaend, FORBEHOLD } from './fields';
 import { erRelativDato, oploesRelativDato } from './relativeDates';
+import { visDato } from './visDato';
 import type { AarSpaend, AppPerson, GeoDato, GeoEjerskab, GeoKind } from './types';
 
 function isoAar(dato: string | null): number | null {
@@ -26,7 +27,8 @@ export function begivenhedsSpaend(kind: GeoKind, dato: GeoDato | undefined, pers
   if (fra == null && til == null) {
     if (kind === 'vielse' || !dato.date_raw || !erRelativDato(dato.date_raw)) return null;
     const reference = kind === 'dåb' ? person?.foedtTekst : person?.doedTekst;
-    const spaend = aarSpaend(oploesRelativDato(dato.date_raw, reference ?? null, { ikkeFoerReference: true }));
+    // Referencen skrives som på personsiden, så begge steder kan læse »1720 (14. jan.)«.
+    const spaend = aarSpaend(oploesRelativDato(dato.date_raw, reference ? visDato(reference) : null, { ikkeFoerReference: true }));
     if (!spaend) return null;
     [fra, til] = spaend;
   }

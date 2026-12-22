@@ -1350,7 +1350,7 @@ INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55603
 INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) VALUES ('fact', -55601, -55601, 'afklaret'),
   ('fact', -55602, -55602, 'afklaret'), ('fact', -55603, -55603, 'afklaret'), ('fact', -55604, -55604, 'afklaret');
 
--- ---------- alle_handlinger: hver af de 67 handlinger fra et rigtigt kald af skriveren (ingen er syntetiske) ----------
+-- ---------- alle_handlinger: hver af de 68 handlinger fra et rigtigt kald af skriveren (ingen er syntetiske) ----------
 -- Skriverne til medier rører kun rækker, ikke filerne i Storage, så også de kaldes rigtigt. Grenene dækker de skrivninger,
 -- der kun sker af og til: til sidst skal tabellerne i historik_handling_regel() være præcis dem, kaldene faktisk ramte.
 DO $oplysninger$
@@ -1572,6 +1572,12 @@ BEGIN
   INSERT INTO public.place_navneform(id, place_id, navneform, oprindelse, opslag) VALUES (-55601, v_s2::bigint, 'Eksempelhaverne', 'redaktion', true);
   PERFORM pg_temp.th_h('sted_flyt_fakta', 'kun ny navneform', format('public.red_flyt_fakta_sted(ARRAY[-55611, -55612]::bigint[], %s, %L)', v_s2, 'Eksempelhavens Kirke'));
   PERFORM pg_temp.th_h('sted_flyt_fakta', 'skift af navneform', format('public.red_flyt_fakta_sted(ARRAY[-55611, -55612]::bigint[], %s, %L)', v_s2, 'Eksempelhaverne'));
+
+  -- Sletning af et ubrugt sted (#746): et sted med en navneform og en ubrugt relativ henvisning. Det er ikke en sammenlægning.
+  INSERT INTO public.place(id, navn, type) VALUES (-55606, 'Eksempeltorp', 'by'), (-55607, 'sammesteds', 'relativ_henvisning');
+  INSERT INTO public.place_navneform(place_id, navneform, oprindelse) VALUES (-55606, 'Eksempeltorpe', 'redaktion');
+  PERFORM pg_temp.th_h('red_slet_sted', 'med navneform', 'public.red_slet_sted(-55606)');
+  PERFORM pg_temp.th_h('red_slet_sted', 'relativ henvisning', 'public.red_slet_sted(-55607)');
 END
 $steder$;
 
@@ -1635,12 +1641,12 @@ BEGIN
 END
 $publicering$;
 
--- ---------- alle_handlinger, opgørelsen: 67 handlinger, og hver regels tabeller er præcis de ramte ----------
+-- ---------- alle_handlinger, opgørelsen: 68 handlinger, og hver regels tabeller er præcis de ramte ----------
 DO $opgoerelse$
 DECLARE r record; v_cs bigint; v_n int;
 BEGIN
   SELECT count(DISTINCT h.handling) INTO v_n FROM private.historik_handling_regel() h;
-  PERFORM pg_temp.th_lig(v_n::text, '67', 'alle_handlinger (reglens handlinger)');
+  PERFORM pg_temp.th_lig(v_n::text, '68', 'alle_handlinger (reglens handlinger)');
   PERFORM pg_temp.th_lig(
     (SELECT string_agg(DISTINCT p.handling, ' ' ORDER BY p.handling) FROM th_proeve p),
     (SELECT string_agg(DISTINCT h.handling, ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h), 'alle_handlinger (prøvede og regel)');
@@ -1805,6 +1811,8 @@ INSERT INTO th_loft_proeve(handling, gren, opsaet, kald1, kald2) VALUES
   ('sted_sammenlaeg', 'to par', NULL, 'red_sammenlaeg_sted(-55801, -55803)', 'red_sammenlaeg_sted(-55802, -55804)'),
   ('sted_sammenlaeg', 'to steder ind i samme', NULL, 'red_sammenlaeg_sted(-55801, -55803)', 'red_sammenlaeg_sted(-55802, -55803)'),
   ('sted_opret', 'to steder', NULL, $q$red_opret_sted('Eksempelkilen', 'by')$q$, $q$red_opret_sted('Eksempelkjærene', 'by')$q$),
+  ('red_slet_sted', 'to ubrugte steder', $q$INSERT INTO public.place(id, navn, type) VALUES (-55851, 'Eksempelmose', 'by'), (-55852, 'Eksempelkær', 'by')$q$,
+    'red_slet_sted(-55851)', 'red_slet_sted(-55852)'),
   ('sted_flyt_fakta', 'til to steder', NULL, 'red_flyt_fakta_sted(ARRAY[-55831]::bigint[], -55803)', 'red_flyt_fakta_sted(ARRAY[-55832]::bigint[], -55804)'),
   ('sted_flyt_fakta', 'fra to relative henvisninger til to steder', NULL, 'red_flyt_fakta_sted(ARRAY[-55841]::bigint[], -55803)', 'red_flyt_fakta_sted(ARRAY[-55842]::bigint[], -55804)'),
   ('sted_flyt_fakta', 'kun navneform, to steder', NULL, $q$red_flyt_fakta_sted(ARRAY[-55831]::bigint[], -55801, 'Eksempelvadestedet')$q$, $q$red_flyt_fakta_sted(ARRAY[-55832]::bigint[], -55802, 'Eksempelvangene')$q$),

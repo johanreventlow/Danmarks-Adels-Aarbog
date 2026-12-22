@@ -32,6 +32,13 @@ describe('noindex for robotter, der henter siden trods robots.txt (#462 A2)', ()
   });
 });
 
+// Robotter og misbrug (#462 A2): et vindue fra et andet domæne må ikke beholde en reference til vores (window.opener).
+describe('vercel.json: Cross-Origin-Opener-Policy (#462 A2)', () => {
+  it('alle svar har Cross-Origin-Opener-Policy: same-origin', () => {
+    expect(alle.find((h) => h.key === 'Cross-Origin-Opener-Policy')?.value).toBe('same-origin');
+  });
+});
+
 // /kortfiler/ rummer kortets statiske filer (glyphs m.m.). Vercel serverer eksisterende filer før rewrites;
 // udelukkelsen gør, at en manglende fil giver 404 i stedet for index.html (som MapLibre ikke kan læse).
 describe('vercel.json: /kortfiler', () => {

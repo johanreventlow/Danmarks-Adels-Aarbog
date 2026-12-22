@@ -24,7 +24,14 @@ vi.mock('../../data/vielser', () => ({
   hentParKilder: async () => vielser.kilder,
 }));
 vi.mock('../lazyMaps', () => ({
-  ExpandableMiniMap: ({ points }: { points: unknown[] }) => <div data-testid="livsrejse">{points.length} steder</div>,
+  ExpandableMiniMap: ({ points, fokusPersonId, personNavn, onVaelgPerson }: {
+    points: unknown[]; fokusPersonId?: string; personNavn?: (id: string) => string | null; onVaelgPerson?: (id: string) => void;
+  }) => (
+    <div data-testid="livsrejse" data-fokus={fokusPersonId} data-navn={personNavn?.('392') ?? ''}>
+      {points.length} steder
+      <button type="button" onClick={() => onVaelgPerson?.('501')}>hop</button>
+    </div>
+  ),
   MapFallback: () => null,
 }));
 const { PersonSide } = await import('../PersonSide');
@@ -697,7 +704,19 @@ describe('PersonSide', () => {
     u2.unmount();
     render(<PersonSide {...props({ model: medGeo })} />);
     expect(screen.getByText('Livsrejse')).toBeTruthy();
-    expect((await screen.findByTestId('livsrejse')).textContent).toBe('1 steder');
+    expect((await screen.findByTestId('livsrejse')).textContent).toContain('1 steder');
+  });
+
+  it('livsrejsen får fokus på personen, navneopslag fra modellen og et klik, der åbner den anden persons side', async () => {
+    const punkt = { placeId: 'p1', navn: 'Clausholm', lat: 56.4, lon: 10.1, kind: 'fødsel', personId: '392', estateId: null, unionId: null, year: 1644, stedType: null, omtrentlig: false, laantFra: null, aar: [], aarUfuldstaendig: false };
+    const medGeo = { ...model, geo: { points: [punkt], byPerson: { '392': [punkt] }, byEstate: {} } } as unknown as Model;
+    const p = props({ model: medGeo });
+    render(<PersonSide {...p} />);
+    const kort = await screen.findByTestId('livsrejse');
+    expect(kort.getAttribute('data-fokus')).toBe('392');
+    expect(kort.getAttribute('data-navn')).toBe(medGeo.byId['392'].name);
+    fireEvent.click(screen.getByRole('button', { name: 'hop' }));
+    expect(p.onVisPerson).toHaveBeenCalledWith('501');
   });
 
   it('slægtskab over navnet: intet uden »Det er mig«, »Det er dig« på egen side, skifter uden genindlæsning', () => {

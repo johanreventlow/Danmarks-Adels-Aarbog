@@ -2,6 +2,80 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: datoer i faktafelterne skrives ens ved visning; databasen beholder kildens ordlyd (2026-12-22)
+
+> Design: [ensartede datoer](superpowers/specs/2026-12-21-ensartede-datoer-design.md). Gælder web og mobil.
+
+**Reglen.** En dato, der kan læses sikkert, vises ens (»3 Juni 1701« og »03 JUN 1701« → »3. juni 1701«). Kun
+skrivemåden ændres: et forbehold, et »?«, et interval eller anden betydning fjernes aldrig, og en dato bliver aldrig mere
+præcis end kilden. Forstås teksten ikke, vises den ordret. `date_raw` og `vaerdi_tekst` er uændrede (invariant 1 og 5).
+
+**De fem godkendte valg.**
+
+1. »febr.« vises som »feb.«, som i vielser og på forsiden.
+2. »1701 (3. juni)« vendes til »3. juni 1701«.
+3. Noten »<udgave> skriver: …« bruger den ensartede form. Det ændrer trin 6e: noten er ikke længere udgavens tekst
+   bogstav for bogstav.
+4. Leveårslinjen under navnet får samme datoform, og de korte leveår beholder forbeholdet.
+5. »o.«, »omkr.«, »omkring« og »circa« vises som »ca.«.
+
+GEDCOM-ordene `ABT`, `AFT` og `BEF` læses desuden som forbehold og dermed som usikre referencer for »s.å.« og »s.d.«.
+
+**Målt på offentlige prod-data 22/12** (`tools/maal-ensartede-datoer`, 914 afdøde personer efter sammenlægning,
+1.726 personrækker): 5.847 påstande tjekket, 899 ændret (12 af dem kun i mellemrum), 0 afvigende; teksten uden for
+datoerne er uændret. Linjer, ✓ og »skriver« er talt over tre visninger pr. person: ingen ✓ tabt (1.940 → 1.942),
+»skriver« 1.722 → 1.720, linjer 10.227 → 10.226 (to fakta med samme dato står nu som ét). »Kun i …« og opløste relative
+datoer er uændrede. 19 leveårslinjer er ændret. Der var ingen `ABT`, `AFT` eller `BEF` i de målte data, så de regler er
+kun dækket af tests.
+
+**Tilføjet samme dag:** dag og måned uden årstal vises også ens, når teksten ikke rummer andet end et forbehold (»11 Juni« →
+»11. juni«). Målt på de samme data mod den første udgave: 65 datoer på siden, 0 afvigende, og ingen linjer, ✓ eller noter er
+ændret. Kortet læser desuden fødslen og døden på samme måde som personsiden, når en dåb eller begravelse har »s.d.« eller
+»s.å.«.
+
+**Kendt rest (vises stadig ordret på siden).** 29 datoer med en genkendelig måned: 5 med dag og måned adskilt fra
+årstallet eller helt uden årstal, 8 med året først inde i en længere tekst eller et spænd, 8 uopløste relative
+(»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og 1 måned + år. Dertil 1 opløst relativ dato med en
+læsefejl i dagen. I 2 påstande står den ene dato i kort form og den anden ordret.
+
+## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
+
+> Projektejerens ja 22/12. Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
+> Afløser etape 2-5 fra 20/12; etape 1 er uændret. Reglerne bygges i etape 2 og gælder først, når de er i prod.
+
+**Rækkefølgen.** 2: personen samlet på web. 3: køen »Næste sag« på web. 4: mobil. 5: resten. De nye sider ligger ved siden af de
+gamle, og intet menupunkt fjernes uden projektejerens ja.
+
+**Redaktøren må fjerne embeder, redaktøren selv har tilføjet.** Det udvider reglen fra 20/12, som kun gjaldt ejerforhold.
+Oprindelsen læses af loggen på samme måde, og bogens embeder er stadig spærret.
+
+**En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle påstand slettes i samme ændringssæt og kan
+hentes tilbage med »Fortryd«. Historikken viser rettelsen; en gammel dato kan læses dér, men ikke en gammel tekst, fordi historikken kun
+viser tekst, der stadig findes (21/12). Ellers ser læseren den gamle under »Andre udsagn«, mens den gældende er skjult. Bogens ord slettes
+aldrig på den måde, heller ikke når redaktøren har skrevet dem af fra en bog (`citation.kvalitet = 'primær'`).
+
+**Mobilens »+ Tilføj hverv« lukkes til etape 4,** fordi den gemmer uden kilde. Imens tilføjes hverv på web.
+
+**Ikke besluttet:** hvad læseren ser, når redaktionen vælger mellem udgaver eller har en bedre oplysning, og om sammenligning af
+udgaver bliver et fast værktøj. Det afgøres med etape 3's design; beslutningerne 12/11, 15/11, 24/11 og 19/12 står.
+
+## VALGT: »Udgaverne er uenige« erstatter kun usikkerhedsordet ved den forælder, uenigheden gælder (#794, 2026-12-22)
+
+Merget i PR #797. Et barn kan have både en udgaveuenighed om den ene forælder og et usikkert bånd til den anden. Mærket træder
+derfor kun i stedet for »formodet«/»omstridt«, når den viste forælder selv er blandt de omstridte (`uenigOmForaelder` i `@daa/core`,
+brugt i stamtræ og på personside, web og mobil). Ellers står begge dele. Fravalgt: at mærket altid erstatter ordet; det skjulte
+et usikkert bånd til den fælles far og brød invariant 7.
+
+## BESLUTTET: en vielse er én række på kortet, og webs livsrejse i fuld skærm kan klikkes (2026-12-22)
+
+Stedets boks (web) og kortfanens ark (mobil) viser en vielse med to synlige partnere som én række (»Conrad … og
+Friderica …«, hvert navn sit eget link) i stedet for to løse personrækker; rækken grupperes på de sorterede synlige
+partnere. Webs livsrejse i fuld skærm (`MapLightbox`) er ikke længere »ren betragter« (bruger-afklaring 2026-07-05, som
+kun stod som kommentar i koden): et klik på et punkt åbner stedets boks med fokuspersonens egne begivenheder som tekst
+(»Født 1749«, »Viet med …«) og et link til ægtefællen; et hop til en anden person lukker lightboxen først. Ægtefællen
+tages kun fra de synlige partnere (invariant 8). Godssidens minikort er uændret (ét punkt, godset selv), og mobilens
+livsrejse-Alert er uændret. Ingen databaseændring. Spec: `docs/superpowers/specs/2026-12-22-kort-vielse-og-klik-design.md`.
+
 ## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
 
 `red_opret_foraeldrefamilie(p_foraelder)` opretter en `union` med én partner. Vi lod `red_opret_union` være (to

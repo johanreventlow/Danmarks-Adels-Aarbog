@@ -159,6 +159,7 @@ const TEKSTER: Record<Art, Lav> = {
   sammenlaegSted: fast('Steder lagt sammen', 'lægge to steder sammen'),
   flytFaktaSted: fast('Oplysninger flyttet til et andet sted', 'flytte oplysninger til et andet sted'),
   retNavneformDetalje: fast('Stednavnets detalje rettet', 'rette stednavnets detalje'),
+  sletSted: fast('Sted slettet', 'slette et ubrugt sted'),
   saetVaaben: fast('Våben ændret', 'ændre våbnet'),
   saetVaabenmaerke: fast('Våbenmærke ændret', 'ændre våbenmærket'),
   // Hændelser og feed

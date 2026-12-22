@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { KortStedSamlet } from '@daa/core';
+import { samlKortSteder, type KortStedSamlet } from '@daa/core';
 import type { GeoPoint } from '../../data/types';
 import { kortPopupTekst, kortStedPopupTekst } from '../kortPopupTekst';
 
@@ -78,25 +78,47 @@ describe('kortPopupTekst (kort spor 2)', () => {
 const vesterby = (personId: string, omtrentlig = false): GeoPoint =>
   punkt({ placeId: 'p' + personId, navn: 'Vesterby', lat: 55, lon: 12, personId, stedType: 'by', omtrentlig });
 const sted = (punkter: GeoPoint[], antal: number, omtrentlig: KortStedSamlet['omtrentlig'] = 'ingen'): KortStedSamlet => ({
-  noegle: '55.00000,12.00000', lat: 55, lon: 12, navn: 'Vesterby', ogsaa: [], lag: ['foedsel'], antal, omtrentlig, punkter,
+  noegle: '55.00000,12.00000', lat: 55, lon: 12, navn: 'Vesterby', ogsaa: [], lag: ['foedsel'], antal, antalPr: { personer: antal, vielser: 0, godser: 0 }, omtrentlig, punkter, originaler: punkter,
 });
 
 describe('kortStedPopupTekst', () => {
   it('ét punkt giver samme tekst som kortPopupTekst', () => {
     const p = vesterby('1');
-    expect(kortStedPopupTekst(sted([p], 1))).toBe(kortPopupTekst(p));
+    expect(kortStedPopupTekst(sted([p], 1), null, false)).toBe(kortPopupTekst(p));
+    expect(kortStedPopupTekst(sted([p], 1))).toBe(`${kortPopupTekst(p)} · 1 person`);
   });
 
   it('flere personer: navn og antal', () => {
-    expect(kortStedPopupTekst(sted([vesterby('1'), vesterby('2'), vesterby('3')], 3))).toBe('Vesterby · 3 personer/godser');
+    expect(kortStedPopupTekst(sted([vesterby('1'), vesterby('2'), vesterby('3')], 3))).toBe('Vesterby · 3 personer');
   });
 
   it('et enkelt antal på flere punkter bruger ental', () => {
-    expect(kortStedPopupTekst(sted([vesterby('1'), { ...vesterby('1'), kind: 'død' }], 1))).toBe('Vesterby · 1 person/gods');
+    expect(kortStedPopupTekst(sted([vesterby('1'), { ...vesterby('1'), kind: 'død' }], 1))).toBe('Vesterby · 1 person');
+  });
+
+  it('blandet: personer · vielser · godser, kun de ikke-tomme, ental/flertal', () => {
+    const blandet = { ...sted([vesterby('1'), vesterby('2')], 6), antal: 6, antalPr: { personer: 3, vielser: 1, godser: 2 } };
+    expect(kortStedPopupTekst(blandet)).toBe('Vesterby · 3 personer · 1 vielse · 2 godser');
+    const enkelt = { ...sted([vesterby('1'), vesterby('2')], 3), antalPr: { personer: 1, vielser: 2, godser: 1 } };
+    expect(kortStedPopupTekst(enkelt)).toBe('Vesterby · 1 person · 2 vielser · 1 gods');
+  });
+
+  it('vielse + død for én partner: »1 person · 1 vielse« (vielsen er én række, ikke to personer)', () => {
+    const v = { ...vesterby('1'), kind: 'vielse' as const, personId: null, partnere: ['1', '2'], unionId: 'u1' };
+    const s = samlKortSteder([v, { ...vesterby('3'), kind: 'død' as const }]).steder[0];
+    expect(kortStedPopupTekst(s)).toBe('Vesterby · 1 person · 1 vielse');
+  });
+
+  it('et sted med én vielse (ét flettet punkt) viser »1 vielse« efter stedets tekst', () => {
+    const v = { ...vesterby('1'), kind: 'vielse' as const, personId: null, partnere: ['1', '2'], unionId: 'u1' };
+    const s = samlKortSteder([v, { ...v, placeId: 'x2', unionId: 'u2' }]).steder[0];
+    expect(s.punkter).toHaveLength(1);
+    expect(kortStedPopupTekst(s)).toBe(`${kortPopupTekst(s.punkter[0])} · 1 vielse`);
+    expect(kortStedPopupTekst(s, null, false)).toBe(kortPopupTekst(s.punkter[0]));
   });
 
   it('usikkert sted får »omtrentlig placering«', () => {
-    expect(kortStedPopupTekst(sted([vesterby('1', true), vesterby('2')], 2, 'nogle'))).toBe('Vesterby · 2 personer/godser · omtrentlig placering');
+    expect(kortStedPopupTekst(sted([vesterby('1', true), vesterby('2')], 2, 'nogle'))).toBe('Vesterby · 2 personer · omtrentlig placering');
   });
 
   it('uden antal (medAntal=false): kun navn, og evt. omtrentlig placering', () => {
@@ -115,22 +137,22 @@ it.each([
   });
   const samlet = { ...sted([kirke], 1, 'alle'), navn: kirke.navn, begivenheder: [kirke, { ...kirke, detalje: 'koret' }] };
   expect(kortStedPopupTekst(samlet, { fra: 1700, til: 1750 }))
-    .toBe(`Testrup Kirke (koret) (bygning) · placeret ved Testrup Sogn · ${etiket}`);
+    .toBe(`Testrup Kirke (koret) (bygning) · placeret ved Testrup Sogn · ${etiket} · 1 person`);
 });
 
 it('bevarer typen ved det viste hovedsted, når samme person har en detalje ved et andet sted', () => {
   const sogn = punkt({ navn: 'Testrup Sogn', stedType: 'sogn' });
   const kirke = { ...sogn, placeId: 'kirke', navn: 'Testrup Kirke', stedType: 'bygning', detalje: 'koret' };
   const samlet = { ...sted([sogn], 1), navn: sogn.navn, begivenheder: [sogn, kirke] };
-  expect(kortStedPopupTekst(samlet)).toBe('Testrup Sogn (sogn) · Testrup Kirke (koret)');
+  expect(kortStedPopupTekst(samlet)).toBe('Testrup Sogn (sogn) · Testrup Kirke (koret) · 1 person');
 });
 
 it('gråt sted med flere punkter beholder »uden årstal« i den valgte periode', () => {
     const periode = { fra: 1700, til: 1750 };
     const graa = sted([vesterby('1'), vesterby('2')], 2);
-    expect(kortStedPopupTekst(graa, periode)).toBe('Vesterby · 2 personer/godser · uden årstal');
+    expect(kortStedPopupTekst(graa, periode)).toBe('Vesterby · 2 personer · uden årstal');
     expect(kortStedPopupTekst(graa, periode, false)).toBe('Vesterby · uden årstal');
-    expect(kortStedPopupTekst(graa, null)).toBe('Vesterby · 2 personer/godser');
+    expect(kortStedPopupTekst(graa, null)).toBe('Vesterby · 2 personer');
 });
 
 it('sted med flere punkter nævner »periode omtrentlig«, når et punkt kun er i perioden via omtrentlige år', () => {
@@ -138,7 +160,7 @@ it('sted med flere punkter nævner »periode omtrentlig«, når et punkt kun er 
     const cirka = [{ fra: 1710, til: 1720, omtrentlig: true, relationId: null }];
     const sikkert = [{ fra: 1710, til: 1720, omtrentlig: false, relationId: null }];
     const s = sted([{ ...vesterby('1'), aar: cirka }, { ...vesterby('2'), aar: sikkert }], 2);
-    expect(kortStedPopupTekst(s, periode)).toBe('Vesterby · 2 personer/godser · periode omtrentlig');
+    expect(kortStedPopupTekst(s, periode)).toBe('Vesterby · 2 personer · periode omtrentlig');
     expect(kortStedPopupTekst(sted([{ ...vesterby('1'), aar: sikkert }, { ...vesterby('2'), aar: sikkert }], 2), periode))
-      .toBe('Vesterby · 2 personer/godser');
+      .toBe('Vesterby · 2 personer');
 });

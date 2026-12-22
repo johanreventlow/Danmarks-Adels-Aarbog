@@ -464,7 +464,7 @@ describe('collapseSameAs — leveår fra én udgave', () => {
   });
   it('siger den nyeste udgave intet om datoerne, bruges den ældres udsagn samlet', () => {
     const k = fold([P('K'), fra('A', 'o. 1500', 'o. 1575')]);
-    expect(k.years).toBe('* o. 1500 † o. 1575');
+    expect(k.years).toBe('* ca. 1500 † ca. 1575');
     expect(k.born).toBe(1500);
   });
 });

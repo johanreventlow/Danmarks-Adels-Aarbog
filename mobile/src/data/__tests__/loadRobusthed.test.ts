@@ -89,7 +89,15 @@ beforeEach(() => {
   mock.rows = {};
   jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+// En forbigående fejl (57014) på et tolerant kald giver ét genforsøg efter 500 ms (#444 §3) — spol ventetiden frem.
+async function indlaesMedGenforsoeg() {
+  jest.useFakeTimers();
+  const p = loadFromSupabase();
+  await jest.advanceTimersByTimeAsync(500);
+  return p;
+}
 
 test('fetchNavnProveniens: .in()-lister deles i bidder à højst 200 id', async () => {
   const n = 450;
@@ -119,7 +127,7 @@ test('fetchNavnProveniens: en fejlet bid degraderer til ingen proveniens i stede
 test('loadFromSupabase: 57014 på person-relationerne giver en degraderet model, ikke en kastet fejl', async () => {
   mock.rows.person = [{ id: 1, visning_navn: 'Rod', visning_foedt: '1600', visning_doed: null, privat: false }];
   mock.fejlRelationPerson = true;
-  const r = await loadFromSupabase();
+  const r = await indlaesMedGenforsoeg();
   expect(r.db.persons.length).toBe(1);
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('person-relationer utilgængelige'), expect.anything());
 });
@@ -164,7 +172,7 @@ test('loadFromSupabase: henter henviser_til/fejlpost_af og lægger dem på model
 test('loadFromSupabase: et fejlet markeringsopslag giver tom liste og en advarsel, ikke en kastet fejl', async () => {
   mock.rows.person = [{ id: 1, visning_navn: 'Rod', visning_foedt: '1600', visning_doed: null, privat: false }];
   mock.fejlPostMark = true;
-  const r = await loadFromSupabase();
+  const r = await indlaesMedGenforsoeg();
   expect(r.udgaveLag.postMarkeringer).toEqual([]);
   expect(r.db.persons.length).toBe(1);
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('postmarkeringer'), expect.anything());
