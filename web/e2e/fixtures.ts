@@ -1,3 +1,4 @@
+import type { HistorikSaet } from '../../packages/core/src/fortrydelse';
 import type { Page, Route } from '@playwright/test';
 
 // Minimal, selvstændig testdatasæt til e2e-røgtesten (task 11). Stort nok til at
@@ -74,6 +75,8 @@ export const TABLE_FIXTURES: Record<string, unknown[]> = {
 // PATCH/DELETE mod en tabel, eller en skrivning til storage) registreres i `skrivekald` og afvises med 500, og enhver
 // læsning, mocken ikke kender, registreres i `ukendte` og afvises også. En prøve, der afslutter med to tomme lister, har
 // altså set alle sine kald og ingen skrivning.
+// En prøve kan tillade udvalgte skrivninger (`mock.tillad`). Svarene på historikkens læsefunktioner regnes ud af
+// forespørgslen: et sæt findes kun på den handlingsnøgle (`x-daa-handling`), mocken selv har set på skrivekaldet.
 // ---------------------------------------------------------------------------------------------------------------------
 
 export const REDAKTOER = { epost: 'eksempel-redaktoer@e2e.invalid', adgangskode: 'eksempel-adgangskode', uid: 'e2e-redaktoer-uid' };
@@ -86,43 +89,71 @@ export const RED_PERSONER = [
   personRaekke(-1, 'Eksempel Hansen', '1700', '1760'),
   personRaekke(-2, 'Eksempel Jensen', '1702', '1765'),
   personRaekke(-3, 'Eksempel Madsen', '1705', '1770'),
+  // Positive, opdigtede id'er fra 900001: skriveren afviser negative id'er, så kun her rammer en handling sin rigtige RPC.
+  personRaekke(900001, 'Eksempel Nielsen', '1710', '1780'),
 ];
 export const RED_KILDE = { id: -1, slags: 'DAA-udgave', titel: 'Eksempel-aarbogen', udgave: 'DAA Eksempel 1900', aar: 1900, ekstern: null };
 
-// Person -1: dødsfaktum med to oplysninger (bogens og redaktørens egen), to embeder (bogens og redaktørens egen) og ét billede.
+// Person -1: dødsfaktum med to oplysninger (bogens og redaktørens egen), to embeder (bogens og redaktørens eget med en
+// foranderlig påstand) og ét billede. Det, en prøve kan slette, har positive id'er: skriveren afviser negative.
 const FAKTA = [
   { id: 90011, faktatype: 'død', subjekt_type: 'person', subjekt_id: -1, sted_id: 9101, place: { navn: 'Eksempel-kirken' } },
+  { id: 900011, faktatype: 'død', subjekt_type: 'person', subjekt_id: 900001, sted_id: null, place: null },
 ];
 const PAASTANDE = [
   { id: -111, target_type: 'fact', target_id: 90011, vaerdi_tekst: null, date_min: '1760-01-01', date_max: '1760-12-31', date_qualifier: null, date_raw: '1760', uforanderlig: true },
-  { id: -112, target_type: 'fact', target_id: 90011, vaerdi_tekst: null, date_min: '1761-01-01', date_max: '1761-12-31', date_qualifier: null, date_raw: '1761', uforanderlig: false },
+  { id: 900102, target_type: 'fact', target_id: 90011, vaerdi_tekst: null, date_min: '1761-01-01', date_max: '1761-12-31', date_qualifier: null, date_raw: '1761', uforanderlig: false },
   { id: -211, target_type: 'relation', target_id: -21, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: true },
-  { id: -221, target_type: 'relation', target_id: -22, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: false },
+  { id: -221, target_type: 'relation', target_id: 900024, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: false },
+  // Person 900001: bogens og redaktørens egen dødsoplysning, bogens ejerforhold og redaktionens eget ejerforhold.
+  { id: 900111, target_type: 'fact', target_id: 900011, vaerdi_tekst: null, date_min: '1779-01-01', date_max: '1779-12-31', date_qualifier: null, date_raw: '1779', uforanderlig: true },
+  { id: 900112, target_type: 'fact', target_id: 900011, vaerdi_tekst: null, date_min: '1780-01-01', date_max: '1780-12-31', date_qualifier: null, date_raw: '1780', uforanderlig: false },
+  { id: 900211, target_type: 'relation', target_id: 900021, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: true },
+  { id: 900221, target_type: 'relation', target_id: 900022, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: true },
 ];
-const KONKLUSIONER = [{ target_type: 'fact', target_id: 90011, valgt_assertion_id: -111, status: 'afklaret' }];
+const KONKLUSIONER = [
+  { target_type: 'fact', target_id: 90011, valgt_assertion_id: -111, status: 'afklaret' },
+  { target_type: 'fact', target_id: 900011, valgt_assertion_id: 900112, status: 'afklaret' },
+];
 const CITATIONER = [
   { assertion_id: -111, source_id: -1, side: '12', side_trykt: '12', citat_tekst: null, citat_dato: null, kvalitet: 'primær', source: { titel: RED_KILDE.titel, udgave: RED_KILDE.udgave, slags: RED_KILDE.slags } },
+  { assertion_id: 900211, source_id: -1, side: '34', side_trykt: '34', citat_tekst: null, citat_dato: null, kvalitet: 'primær', source: { titel: RED_KILDE.titel, udgave: RED_KILDE.udgave, slags: RED_KILDE.slags } },
 ];
 const RELATIONER = [
   { id: -21, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'organisation', objekt_id: -31, rolle: 'embede', periode_raw: '1740-1750', kvalifikator: null },
-  { id: -22, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'organisation', objekt_id: -32, rolle: 'embede', periode_raw: '1751-1755', kvalifikator: null },
-  { id: -41, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'media', objekt_id: -51, rolle: 'afbildet', periode_raw: null, kvalifikator: { primaer: true } },
+  { id: 900024, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'organisation', objekt_id: -32, rolle: 'embede', periode_raw: '1751-1755', kvalifikator: null },
+  { id: 900043, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'media', objekt_id: -51, rolle: 'afbildet', periode_raw: null, kvalifikator: { primaer: true } },
+  { id: 900021, subjekt_type: 'person', subjekt_id: 900001, objekt_type: 'estate', objekt_id: 900031, rolle: 'ejer', periode_raw: '1740-1750', kvalifikator: null },
+  { id: 900022, subjekt_type: 'person', subjekt_id: 900001, objekt_type: 'estate', objekt_id: 900032, rolle: 'ejer', periode_raw: '1751-1760', kvalifikator: null },
+  { id: 900041, subjekt_type: 'person', subjekt_id: 900001, objekt_type: 'media', objekt_id: 900051, rolle: 'afbildet', periode_raw: null, kvalifikator: { primaer: true } },
 ];
 const MEDIER = [{
   id: -51, slags: 'portræt', titel: 'Eksempelportræt', kunstner: null, datering: null, storage_path: 'eksempel/-51.png',
   upload_status: 'klar', maa_publiceres: true, rettigheder_status: 'ukendt', mime_type: 'image/png', byte_size: 70, bredde: 1, hoejde: 1,
   created_at: '2020-01-01T00:00:00Z',
 }];
+MEDIER.push({ ...MEDIER[0], id: 900051, titel: 'Eksempelmaleri', storage_path: 'eksempel/900051.png' });
+
+// Stederne: ét ubrugt (kan slettes) og ét med et punkt (kan flyttes). Kortlisten hentes som en kopi pr. prøve, så en
+// prøve kan spille »en anden redaktør har flyttet punktet«.
+type RedSted = {
+  id: number; navn: string; type: string | null; parent_id: number | null; lat: number | null; lon: number | null; koord_kilde: string | null;
+  koord_sikkerhed: string | null; wikidata_qid: string | null; fakta: number; godser: number; godssted_for: number[]; laast_7b: boolean;
+};
+export const redSteder = (): RedSted[] => [
+  { id: 900061, navn: 'Eksempel-lunden', type: null, parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null, wikidata_qid: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false },
+  { id: 900062, navn: 'Eksempelby', type: null, parent_id: null, lat: 55.1, lon: 10.2, koord_kilde: 'redaktoer', koord_sikkerhed: 'sikker', wikidata_qid: null, fakta: 1, godser: 0, godssted_for: [], laast_7b: false },
+];
 
 // Kendte tabeller; alle andre læsninger er »ukendte« og afvises. En tom liste er et bevidst svar: »findes ikke for personen«.
 export const RED_TABELLER: Record<string, Record<string, unknown>[]> = {
-  person: RED_PERSONER, source: [RED_KILDE], estate: [], family_member: [], family: [], lineage: [], lineage_scheme: [],
+  person: RED_PERSONER, source: [RED_KILDE], estate: [{ id: 900031, navn: 'Eksempelgård' }, { id: 900032, navn: 'Eksempelholm' }], family_member: [], family: [], lineage: [], lineage_scheme: [],
   lineage_scheme_entry: [], lineage_scheme_entry_lineage: [], person_external_id: [], profiles: [{ id: REDAKTOER.uid, rolle: 'redaktion' }],
   fact: FAKTA, assertion: PAASTANDE, conclusion: KONKLUSIONER, citation: CITATIONER, relation: RELATIONER, media: MEDIER,
   media_variant: [], haendelse: [], story: [], narrative: [], text_mention: [], organisation: [
     { id: -31, navn: 'Eksempel-kancelliet' }, { id: -32, navn: 'Eksempel-rådet' },
   ],
-  red_foraeldre_konflikt: [],
+  red_foraeldre_konflikt: [], vocab: [], place: redSteder().map(({ id, navn, type, parent_id, lat, lon, wikidata_qid }) => ({ id, navn, type, parent_id, lat, lon, wikidata_qid })),
 };
 
 // Et PNG på 1 × 1 punkt: billedet, signerede adresser peger på.
@@ -160,16 +191,55 @@ function filtrer(rows: Raekke[], params: URLSearchParams): Raekke[] | null {
   return ud;
 }
 
-export type RedMock = { skrivekald: string[]; ukendte: string[]; kald: string[] };
+/** Et skrivekald, som det nåede frem: `noegler` er hver eneste `x-daa-handling`-header på kaldet. */
+export type RedSkrivning = { navn: string; body: Record<string, unknown>; noegler: string[] };
+/** Svaret på en tilladt skrivning. `saet` er det ændringssæt, databasen ville have oprettet. */
+export type RedSvar = { status?: number; body?: unknown; saet?: HistorikSaet };
+export type RedMock = {
+  skrivekald: string[]; ukendte: string[]; kald: string[];
+  skrivninger: RedSkrivning[];
+  /** Tom = enhver skrivning afvises. */
+  tillad: Record<string, (body: Record<string, unknown>) => RedSvar>;
+  steder: RedSted[];
+};
+
+// Som private.relationers_oprindelse (schema.sql): kun uforanderlige påstande tæller. Ingen = 'ingen'; er de alle oprettet af
+// red_tilfoej_ejerforhold (i databasen læst af loggen, her listet) = 'redaktion'; ellers 'bog'.
+const EGNE_EJERPAASTANDE = new Set([900211]);
+const oprindelse = (relationId: number): 'bog' | 'redaktion' | 'ingen' => {
+  const faste = PAASTANDE.filter((a) => a.target_type === 'relation' && a.target_id === relationId && a.uforanderlig !== false);
+  return faste.length === 0 ? 'ingen' : faste.every((a) => EGNE_EJERPAASTANDE.has(a.id)) ? 'redaktion' : 'bog';
+};
 
 /** Mock for hele redaktionen: login, læsninger fra RED_TABELLER, signerede billedadresser. Se afsnittets forklaring. */
 export async function mockRedaktion(page: Page): Promise<RedMock> {
-  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [] };
-  // Læse-rpc'er med et kendt, tomt svar. Alt andet, der hedder red_*, er en skrivning (de eneste læsninger er disse).
-  const rpcSvar: Record<string, unknown> = {
-    narrative_record_contract_version: 2, public_person_source_coordinates_samlet: [], hist_for_subjekt: [], hist_for_subjekter: [],
-    red_overview_mentions: [], red_person_purge_udbakke: [], red_person_narrative_publication_history: [],
-    red_media_interne_felter: [{ id: '-51', original_filnavn: 'eksempelportraet.png', sha256: null }],
+  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder() };
+  // De gemte ændringssæt, ældste først, med den handlingsnøgle skrivekaldet bar.
+  const gemte: { noegle: string; saet: HistorikSaet }[] = [];
+  const nyesteFoerst = (liste: typeof gemte) => liste.map((g) => g.saet).reverse();
+  // Læse-rpc'er med et kendt svar. Alt andet, der hedder red_*, er en skrivning (de eneste læsninger er disse).
+  const laesSvar: Record<string, (body: Record<string, unknown>) => unknown> = {
+    narrative_record_contract_version: () => 2, public_person_source_coordinates_samlet: () => [], hist_for_subjekter: () => [],
+    red_overview_mentions: () => [], red_person_purge_udbakke: () => [], red_person_narrative_records: () => [],
+    red_media_interne_felter: () => [
+      { id: '-51', original_filnavn: 'eksempelportraet.png', sha256: null },
+      { id: '900051', original_filnavn: 'eksempelmaleri.png', sha256: null },
+    ],
+    red_min_handling: (b) => {
+      const egne = gemte.filter((g) => g.noegle === b.p_noegle);
+      return { saet: nyesteFoerst(egne), antal: egne.length };
+    },
+    red_historik: (b) => ({
+      saet: nyesteFoerst(gemte.filter((g) => g.saet.poster.some((p) => p.type === b.p_type && p.id === b.p_id))),
+      naeste_foer_id: null,
+    }),
+    red_relation_oprindelse: (b) => (b.p_relation_ids as number[]).filter((id) => RELATIONER.some((r) => r.id === id)).map((id) => ({ relation_id: id, oprindelse: oprindelse(id) })),
+    red_kortredaktoer_liste: () => ({ steder: mock.steder, godser: [] }),
+    red_sted_brug: (b) => {
+      const sted = mock.steder.find((s) => s.id === b.p_place_id);
+      return { sted: { id: b.p_place_id, navn: sted?.navn ?? null, type: null, parent_id: null, parent_navn: null }, fakta: [], godser: [], boern: [], antal: { fakta: 0, godser: 0, boern: 0 }, afkortet: false };
+    },
+    red_sted_navneformer: () => [],
   };
   const svar = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const afvis = (route: Route, liste: string[], tekst: string) => { liste.push(tekst); return svar(route, { message: `e2e: ${tekst}` }, 500); };
@@ -219,10 +289,26 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
     if (sti.startsWith('rpc/')) {
       const navn = sti.slice(4);
       const body = req.postDataJSON?.() as Record<string, unknown> | null;
-      // Alt, der skriver (en red_*-rpc uden kendt læsesvar), registreres og afvises, så en prøve uden skrivning ender med en tom liste.
-      if (navn.startsWith('red_') && !(navn in rpcSvar)) return afvis(route, mock.skrivekald, `rpc ${navn} ${JSON.stringify(body ?? {})}`);
-      if (navn in rpcSvar) return svar(route, rpcSvar[navn]);
-      return afvis(route, mock.ukendte, `rpc ${navn}`);
+      if (navn in laesSvar) return svar(route, laesSvar[navn](body ?? {}));
+      if (!navn.startsWith('red_')) return afvis(route, mock.ukendte, `rpc ${navn}`);
+      // Alt andet, der hedder red_*, skriver: det registreres altid og afvises, medmindre prøven har tilladt det.
+      // headersArray, ikke headers(): en header sendt to gange må ikke smelte sammen til én værdi.
+      const noegler = (await req.headersArray()).filter((h) => h.name.toLowerCase() === 'x-daa-handling').map((h) => h.value);
+      mock.skrivninger.push({ navn, body: body ?? {}, noegler });
+      const tekst = `rpc ${navn} ${JSON.stringify(body ?? {})}`;
+      const tilladt = mock.tillad[navn];
+      if (!tilladt) return afvis(route, mock.skrivekald, tekst);
+      mock.skrivekald.push(tekst);
+      const s = tilladt(body ?? {});
+      if (s.saet && noegler.length === 1) {
+        // En fortrydelse markerer det sæt, den ruller tilbage.
+        const fortrudt = navn === 'red_fortryd_change_set' ? gemte.find((g) => g.saet.id === body?.p_change_set_id) : undefined;
+        if (fortrudt) fortrudt.saet = { ...fortrudt.saet, reverteret_af: s.saet.id };
+        gemte.push({ noegle: noegler[0], saet: s.saet });
+      }
+      // void-funktioner (returns void) svarer 204 uden krop.
+      if (s.body === undefined && (s.status ?? 200) === 200) return route.fulfill({ status: 204 });
+      return svar(route, s.body, s.status ?? 200);
     }
     if (req.method() !== 'GET' && req.method() !== 'HEAD') return afvis(route, mock.skrivekald, `${req.method()} ${sti}`);
     const raekker = RED_TABELLER[sti];

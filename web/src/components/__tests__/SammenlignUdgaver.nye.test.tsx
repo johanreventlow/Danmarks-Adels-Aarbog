@@ -28,9 +28,11 @@ vi.mock('../../data/redaktionWrite', () => ({
   // Dry-run-svar vises via describeCall; fejl oversættes via oversaetFejl. Uden dem kaster
   // komponenten en ufanget fejl efter testen, og vitest afslutter med exit 1.
   describeCall: () => 'red_samme_som(…)',
+  planCall: () => ({ fn: 'red_samme_som', args: {} }),
   oversaetFejl: (s: string) => s,
 }));
 
+import { GemtUdenSvarFejl, UafklaretFejl } from '../../data/handling';
 import { SammenlignUdgaver } from '../SammenlignUdgaver';
 
 // »✓ Bekræft« uden sammenligning og »Publicér« spørger i den fælles dialog (#552), kun for redaktionen.
@@ -240,7 +242,7 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
     await bekraeftUdenSammenligning();
     await waitFor(() => expect(onSvar).toHaveBeenCalledTimes(1));
     expect(orden.slice(0, 3)).toEqual(['begynd', 'submit', 'svar']);
-    expect(onSvar.mock.calls[0]).toMatchObject([{ art: 'sammeSom' }, { dryRun: false, direkte: true }]);
+    expect(onSvar.mock.calls[0]).toMatchObject([{ art: 'sammeSom' }, { dryRun: false, direkte: true }, { sted: undefined }]);
   });
 
   // #552 I1: valget af personer til publicering ryddes kun, når publiceringen er lykkedes.
@@ -336,5 +338,42 @@ describe('SammenlignUdgaver: indgiftet ægtefælle født efter den ældre udgave
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '7' } });
     await screen.findByText(/Christian Reventlow \(\* 1935/);
     expect(screen.queryByText(/Sophie Reventlow/)).toBeNull();
+  });
+});
+
+describe('SammenlignUdgaver: svaret på en afgørelse går tabt (#552)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.fetchSources.mockResolvedValue([
+      { id: 3, titel: 'Opdigtet bog', udgave: '1939', slags: 'bog', aar: 1939 }, { id: 7, titel: 'Opdigtet bog', udgave: '2018-20', slags: 'bog', aar: 2018 },
+    ]);
+    mocks.fetchMatchPersoner.mockResolvedValue([person('1', 3), person('2', 7)]);
+    mocks.fetchIkkeSammeSomPar.mockResolvedValue([]);
+    mocks.fetchSammeSomPar.mockResolvedValue([]);
+    mocks.fetchMatchAudit.mockResolvedValue([]);
+    mocks.fetchFamilyGraph.mockResolvedValue({ unions: [], parentChild: [] });
+  });
+  const afgoer = async () => {
+    render(<SammenlignUdgaver role="redaktion" />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
+    fireEvent.click(await screen.findByRole('button', { name: '✓ Bekræft' }));
+    await bekraeftUdenSammenligning();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  };
+
+  test('gemt: afgørelsen vises som gemt, og listerne hentes igen', async () => {
+    mocks.submitChange.mockRejectedValue(new GemtUdenSvarFejl('Ændringen er gemt, men svaret gik tabt.'));
+    const foer = () => mocks.fetchSammeSomPar.mock.calls.length;
+    const antal = foer();
+    await afgoer();
+    await waitFor(() => expect(foer()).toBeGreaterThan(antal + 1));
+    expect(await screen.findByText(/Svaret gik tabt undervejs, men ændringen er gemt/)).toBeTruthy();
+    expect(screen.queryByText(/Fejl:/)).toBeNull();
+  });
+
+  test('uafklaret: titlen siger, at vi ikke ved det', async () => {
+    mocks.submitChange.mockRejectedValue(new UafklaretFejl('Vi fik intet svar.'));
+    await afgoer();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^\s*Vi ved ikke, om ændringen er gemt: Vi fik intet svar\./);
   });
 });

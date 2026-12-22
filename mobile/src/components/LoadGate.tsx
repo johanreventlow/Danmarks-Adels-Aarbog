@@ -1,10 +1,38 @@
 // Indlæsnings-gate med spinner og banner, når appen viser eksempeldata, en lokal kopi efter fejl eller ufuldstændige data.
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { formaterKopiDato } from '../lib/kopiDato';
 import { useStore } from '../store/useStore';
 import { Colors } from '../theme/tokens';
-import { Kicker } from './Typography';
+import { Body, BtnLabel, Kicker } from './Typography';
 import { UfuldstaendigBesked } from './UfuldstaendigBesked';
+
+// #820, R38-14: svarer nettet ikke, stod der »Henter slægtsdata…« for evigt. Tiden måles i storen, så alle skærme er enige.
+export const LANGSOMT = 'Det tager længere end normalt.';
+
+// Ét abonnement for hele appen, som i UfuldstaendigBesked: flere skærme kan være monteret, men beskeden siges én gang.
+useStore.subscribe((ny, foer) => {
+  if (Platform.OS === 'ios' && ny.langsomt && !foer.langsomt) {
+    AccessibilityInfo.announceForAccessibilityWithOptions(LANGSOMT, { queue: true });
+  }
+});
+
+function Henter() {
+  const langsomt = useStore((s) => s.langsomt);
+  return (
+    <View style={styles.center}>
+      <ActivityIndicator color={Colors.bordeaux} />
+      <Kicker style={{ marginTop: 12 }}>Henter slægtsdata…</Kicker>
+      {langsomt ? (
+        <>
+          <Body accessibilityLiveRegion="polite" size={13} style={{ marginTop: 12 }}>{LANGSOMT}</Body>
+          <Pressable accessibilityRole="button" onPress={() => useStore.getState().proevIgen()} style={styles.proevIgen}>
+            <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
+          </Pressable>
+        </>
+      ) : null}
+    </View>
+  );
+}
 
 export function LoadGate({ children, header }: { children: React.ReactNode; header?: React.ReactNode }) {
   const status = useStore((s) => s.status);
@@ -20,10 +48,7 @@ export function LoadGate({ children, header }: { children: React.ReactNode; head
     <>
       {header}
       {status === 'loading' || status === 'idle' ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.bordeaux} />
-          <Kicker style={{ marginTop: 12 }}>Henter slægtsdata…</Kicker>
-        </View>
+        <Henter />
       ) : (
         <View style={{ flex: 1 }}>
           {source === 'seed' ? (
@@ -61,6 +86,7 @@ export function LoadGate({ children, header }: { children: React.ReactNode; head
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surfaceGround },
+  proevIgen: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 },
   banner: {
     backgroundColor: Colors.bordeauxTint,
     paddingVertical: 5,

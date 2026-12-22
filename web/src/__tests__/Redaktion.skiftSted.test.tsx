@@ -63,6 +63,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
@@ -124,7 +125,7 @@ beforeEach(() => {
     sted('101', 'Opdigtby Kirke', 'kirke'), sted('202', 'Fiktivgaard Kapel', 'kirke'),
     sted('303', 'Fiktivland', 'land'), sted('404', 'Fiktivgaard s.st.', 'relativ_henvisning'),
   ]);
-  mocks.submitChange.mockResolvedValue(svar(true));
+  mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => svar(o.dryRun));
   mocks.hentFaktaDetaljer.mockResolvedValue(new Map());
   mocks.hentNavneformer.mockResolvedValue([]);
 });
@@ -134,6 +135,13 @@ describe('Redaktion — Skift sted (#775)', () => {
     await aabnKort('1 oplysning');
     expect(await screen.findByText('Sted: Opdigtby Kirke')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Skift sted' })).toBeTruthy();
+  });
+
+  test('dialogen lover kun det, databasen kan: fortryd i kvitteringen og under Historik', async () => {
+    await aabnKort('1 oplysning');
+    fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Ingen kilde kræves. Kan fortrydes i kvitteringen og under Historik.');
   });
 
   test('faktum uden sted viser »Sted: intet«', async () => {
@@ -210,12 +218,14 @@ describe('Redaktion — Skift sted (#775)', () => {
 
   test('øvetilstand: dialogen står åben, og personen genindlæses ikke', async () => {
     await aabnKort('1 oplysning');
+    await slaaOevetilstandTil();
     fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
     const dialog =await screen.findByRole('dialog');
     fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
     fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
     await klikSkift(dialog);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Øvetilstand: ville/));
     expect(screen.queryByRole('dialog')).not.toBeNull();
     expect(mocks.fetchPersonEvidence).toHaveBeenCalledTimes(1);
@@ -225,7 +235,6 @@ describe('Redaktion — Skift sted (#775)', () => {
   test('LIVE (øvetilstand slået fra): dialogen lukker, og personens evidens genindlæses', async () => {
     mocks.submitChange.mockResolvedValue(svar(false));
     await aabnKort('1 oplysning');
-    fireEvent.click(screen.getByRole('button', { name: 'Slå fra' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });

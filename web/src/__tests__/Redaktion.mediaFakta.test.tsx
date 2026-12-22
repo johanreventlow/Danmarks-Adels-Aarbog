@@ -56,6 +56,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 // Fjern en billedoplysning spørger først (#552 opgave 4): bekræftelsen er det, der sender kaldet.
@@ -110,7 +111,7 @@ async function aabnMediaDetalje() {
 }
 
 describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM-10)', () => {
-  test('Gem kilde & beskrivelse sender dryRun=true (default) og dryRun=false efter flip', async () => {
+  test('Gem kilde & beskrivelse sender dryRun=true i øvetilstand og dryRun=false efter flip', async () => {
     // Andet kald simulerer en realistisk backend: efter det LIVE gem er værdien reelt persisteret,
     // så refetch'et (brief-step 2) rent faktisk finder den — en evigt-tom mock ville stille nulstille
     // faktaForm til '' via Task 4's præudfyld-effekt og gøre resten af testen meningsløs.
@@ -120,6 +121,7 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
         ['42', { fotograf: { factId: '1', vaerdi: 'Sönke Ehlert', dateMin: null, dateMax: null, dateQualifier: null, dateRaw: null } }],
       ]));
     await aabnMediaDetalje();
+    await slaaOevetilstandTil();
 
     fireEvent.change(screen.getByLabelText('Fotograf'), { target: { value: 'Sönke Ehlert' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
@@ -128,18 +130,18 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     const [change1, opts1] = mocks.submitChange.mock.calls[0];
     expect(change1.art).toBe('mediaFakta');
     expect(change1.payload.faktatype).toBe('fotograf');
-    expect(opts1).toEqual({ dryRun: true, role: 'redaktion' });
+    expect(opts1).toEqual({ dryRun: true, role: 'redaktion', erAktuel: expect.any(Function) });
     // dry-run: ingen refetch af fakta (kun det ene indledende kald fra åbningen af overlayet).
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1);
 
     // Flip 1: slå prøvekørsel fra via den EKSISTERENDE topbjælke-kontrol.
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
 
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
     const [change2, opts2] = mocks.submitChange.mock.calls[1];
     expect(change2.art).toBe('mediaFakta');
-    expect(opts2).toEqual({ dryRun: false, role: 'redaktion' });
+    expect(opts2).toEqual({ dryRun: false, role: 'redaktion', erAktuel: expect.any(Function) });
     // LIVE-gem: overlayet skal vise de netop gemte værdier → eksplicit refetch (brief-step 2).
     await waitFor(() => expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(2));
     await waitFor(() => expect((screen.getByLabelText('Fotograf') as HTMLInputElement).value).toBe('Sönke Ehlert'));
@@ -148,10 +150,10 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     // overleve begge flips i samme test). En ny ændring, da feltet efter refetch'et matcher den
     // gemte værdi og "Gem"-knappen ellers er disabled uden en reel diff.
     fireEvent.change(screen.getByLabelText('Fotograf'), { target: { value: 'Ny fotograf' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand fra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(3));
-    expect(mocks.submitChange.mock.calls[2][1]).toEqual({ dryRun: true, role: 'redaktion' });
+    expect(mocks.submitChange.mock.calls[2][1]).toEqual({ dryRun: true, role: 'redaktion', erAktuel: expect.any(Function) });
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(2); // stadig ingen refetch ved dry-run
   });
 });
@@ -194,6 +196,7 @@ describe('Redaktion — medie-fakta wiring: Fjern → tilbagetraekFakta + refetc
       ['42', { fotograf: { factId: '77', vaerdi: 'Eksisterende', dateMin: null, dateMax: null, dateQualifier: null, dateRaw: null } }],
     ]));
     await aabnMediaDetalje();
+    await slaaOevetilstandTil();
 
     // Dry-run: Fjern sender changen, men genhenter IKKE (tilbagetraekFakta er en generisk art,
     // uden for MEDIA_ARTER — run()'s automatiske medie-refetch fyrer derfor ikke; wiring'en i
@@ -204,15 +207,15 @@ describe('Redaktion — medie-fakta wiring: Fjern → tilbagetraekFakta + refetc
     const [change1, opts1] = mocks.submitChange.mock.calls[0];
     expect(change1.art).toBe('tilbagetraekFakta');
     expect(change1.factId).toBe('77');
-    expect(opts1).toEqual({ dryRun: true, role: 'redaktion' });
+    expect(opts1).toEqual({ dryRun: true, role: 'redaktion', erAktuel: expect.any(Function) });
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1); // kun det indledende hent-kald
 
     // LIVE: samme knap, nu skal en refetch følge.
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Fjern Fotograf' }));
     await bekraeftFjernOplysning();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
-    expect(mocks.submitChange.mock.calls[1][1]).toEqual({ dryRun: false, role: 'redaktion' });
+    expect(mocks.submitChange.mock.calls[1][1]).toEqual({ dryRun: false, role: 'redaktion', erAktuel: expect.any(Function) });
     await waitFor(() => expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(2));
   });
 });
@@ -221,7 +224,6 @@ describe('Redaktion — medie-fakta: en fejlet LIVE-skrivning bevarer det indtas
   test('ingen genhentning efter fejl i Gem; feltet beholder sin tekst', async () => {
     mocks.fetchMediaFakta.mockResolvedValue(new Map<string, MediaFakta>());
     await aabnMediaDetalje();
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' })); // LIVE
     mocks.submitChange.mockRejectedValueOnce(new Error('LEVENDE_UAENDRET'));
     fireEvent.change(screen.getByLabelText('Fotograf'), { target: { value: 'Min fotograf' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
@@ -236,7 +238,6 @@ describe('Redaktion — medie-fakta: en fejlet LIVE-skrivning bevarer det indtas
       ['42', { fotograf: { factId: '77', vaerdi: 'Eksisterende', dateMin: null, dateMax: null, dateQualifier: null, dateRaw: null } }],
     ]));
     await aabnMediaDetalje();
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' })); // LIVE
     mocks.submitChange.mockRejectedValueOnce(new Error('LEVENDE_UAENDRET'));
     fireEvent.click(screen.getByRole('button', { name: 'Fjern Fotograf' }));
     await bekraeftFjernOplysning();
@@ -258,7 +259,6 @@ describe('Redaktion — permanent sletning af billede: Storage-advarslen står i
     mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_udrens_media', args: {} }, direkte: true,
       result: { stier: [{ bucket: 'media', sti: 'x.jpg' }] } });
     await aabnMediaDetalje();
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' })); // LIVE
     const knap = await screen.findByRole('button', { name: 'Slet permanent…' });
     await waitFor(() => expect((knap as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(knap);
@@ -283,12 +283,14 @@ describe.each([
     mocks.fetchMediaFakta.mockResolvedValue(new Map<string, MediaFakta>());
     saet();
     await aabnMediaDetalje();
+    if (_navn === 'øvetilstand') await slaaOevetilstandTil();
     const knap = await screen.findByRole('button', { name: 'Tilknyt til…' });
     await waitFor(() => expect((knap as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(knap);
     await screen.findByText('Tilknyt medie');
     fireEvent.click(await screen.findByText('Opdigtet Person'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: _navn === 'øvetilstand' });
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'tilknytMedia', payload: { maalType: 'person', maalId: '-7' } });
     if (staarAaben) {
       await waitFor(() => expect(screen.getByRole('status').textContent || screen.queryAllByRole('dialog').length).toBeTruthy());

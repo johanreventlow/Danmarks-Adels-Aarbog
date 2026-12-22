@@ -15,6 +15,11 @@ export class ErrorBoundary extends Component<Props, State> {
     return { error };
   }
 
+  // Tilbage og Frem fører væk fra siden, der fejlede; vis den nye side i stedet for fejlen (#820, R38-01).
+  nulstil = () => { if (this.state.error) this.setState({ error: null }); };
+  componentDidMount() { window.addEventListener('popstate', this.nulstil); }
+  componentWillUnmount() { window.removeEventListener('popstate', this.nulstil); }
+
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[errorboundary]', error, info.componentStack);
   }

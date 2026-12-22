@@ -197,10 +197,10 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   );
 
   return (
-    <main style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '16px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 16 : 24 }}>
+    <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '16px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 16 : 24 }}>
       <nav aria-label="Brødkrumme" style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>
-        <Link href="/" style={{ color: T.bordeaux }}>Aarbogen</Link>
-        {slaegt && <> / <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onSlaegt(slaegt.slug)} style={{ color: T.bordeaux }}>{slaegt.navn}</Link></>}
+        <Link href="/" style={{ color: T.bordeaux, textDecoration: 'underline' }}>Aarbogen</Link>
+        {slaegt && <> / <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onSlaegt(slaegt.slug)} style={{ color: T.bordeaux, textDecoration: 'underline' }}>{slaegt.navn}</Link></>}
         {linjeNavne.length > 0 && <> / {linjeNavne.join(', ')}</>}
         {' / '}<span aria-current="page">{p.name}</span>
       </nav>
@@ -481,7 +481,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
       {lightbox != null && (
         <Lightbox items={v.lightboxItems} index={lightbox} onClose={() => setLightbox(null)} onNavigate={setLightbox} />
       )}
-    </main>
+    </div>
   );
 }
 

@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   fetchPersonKvalitetsarkRaekke: vi.fn(),
   fetchOcrHistorik: vi.fn(),
   retOcrFelt: vi.fn(),
+  hentMinHandling: vi.fn(),
 }));
 
 // Udbakken hentes ved mount for redaktion; uden mock rammer den et rigtigt netværkskald (ustabil under belastning).
@@ -67,6 +68,10 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchBarnFamilie: mocks.fetchBarnFamilie,
 }));
 
+// Opslaget efter en skrivning (#552): uden mock rammer det et rigtigt netværkskald.
+vi.mock('../data/handling', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/handling')>()), hentMinHandling: mocks.hentMinHandling,
+}));
 vi.mock('../data/model', () => ({
   loadModel: mocks.loadModel,
 }));
@@ -83,6 +88,8 @@ vi.mock('../data/personKvalitetsark', async (importOriginal) => ({
   retOcrFelt: mocks.retOcrFelt,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
+import { GemtUdenSvarFejl } from '../data/handling';
 import Redaktion from '../Redaktion';
 
 function session(role: string): RedSession {
@@ -165,6 +172,7 @@ beforeEach(() => {
   mocks.fetchPersonKvalitetsark.mockResolvedValue([kvRow()]);
   mocks.fetchOcrHistorik.mockResolvedValue([]);
   mocks.retOcrFelt.mockResolvedValue(kvRow());
+  mocks.hentMinHandling.mockResolvedValue({ saet: [], antal: 0 });
 });
 
 // Åbner kvalitetsark-tilstanden og venter på at griddet er hentet — delt opstart for de tests
@@ -303,10 +311,6 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     await aabnKvalitetsark();
     expect(screen.getByText('Anna Sofie Reventlow')).toBeTruthy();
 
-    // dryRun default = true → slå fra, så Gem reelt er aktiv (se separat prøvekørsels-test for
-    // selve trådningen).
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
-
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
     fireEvent.change(nyVaerdi, { target: { value: 'Christian Ditlev Reventlow (rettet)' } });
@@ -325,19 +329,21 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
   test('en vellykket OCR-gem giver en dansk kvittering', async () => {
     mocks.retOcrFelt.mockResolvedValue(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (rettet)' }));
     await aabnKvalitetsark();
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Christian Ditlev Reventlow (rettet)' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet/));
     expect(screen.getByRole('status').textContent).not.toMatch(/red_|\{/);
+    // Samme nøgle til skrivningen og til opslaget af, hvad den gemte (#552).
+    const noegle = mocks.retOcrFelt.mock.calls[0][1];
+    expect(noegle).toMatch(/^[0-9a-f-]{36}$/);
+    expect(mocks.hentMinHandling).toHaveBeenCalledWith(noegle);
   });
 
   test('en gammel kvittering ryddes, før OCR-gem sendes, og en afvist gem efterlader ingen kvittering', async () => {
     mocks.retOcrFelt.mockResolvedValueOnce(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow' }))
       .mockRejectedValueOnce(new Error('OCR_VALUE_INVALID'));
     await aabnKvalitetsark();
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Første' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
@@ -348,11 +354,32 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''));
   });
 
+  // #552: går svaret tabt, må arket ikke modsige databasen.
+  const gemRettelsen = async () => {
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Christian Ditlev Reventlow (rettet)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(mocks.retOcrFelt).toHaveBeenCalledTimes(1));
+  };
+  test('gemt uden svar: rækken hentes, og det kaldes gemt', async () => {
+    mocks.retOcrFelt.mockRejectedValue(new GemtUdenSvarFejl('Ændringen er gemt, men svaret gik tabt.'));
+    mocks.fetchPersonKvalitetsarkRaekke.mockResolvedValue(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (rettet)' }));
+    await gemRettelsen();
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet.*ændringen er gemt/));
+    expect(screen.getByRole('button', { name: 'Christian Ditlev Reventlow (rettet)' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  test('gemt uden svar, og rækken kan ikke hentes: stadig gemt, aldrig en fejl', async () => {
+    mocks.retOcrFelt.mockRejectedValue(new GemtUdenSvarFejl('Ændringen er gemt, men svaret gik tabt.'));
+    mocks.fetchPersonKvalitetsarkRaekke.mockRejectedValue(new Error('opdigtet hentefejl'));
+    await gemRettelsen();
+    expect((await screen.findByRole('dialog', { name: 'Ændringen er gemt' })).textContent).toMatch(/rækken kunne ikke hentes igen/);
+  });
+
   test('en afvist gemning lader lokale data stå uændret', async () => {
     mocks.retOcrFelt.mockRejectedValue(new Error('OCR_VALUE_INVALID'));
     await aabnKvalitetsark();
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
-
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
     fireEvent.change(nyVaerdi, { target: { value: 'Noget andet' } });
@@ -372,8 +399,6 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     mocks.fetchPersonKvalitetsarkRaekke.mockResolvedValue(
       kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (frisk)' }));
     await aabnKvalitetsark();
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
-
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
     fireEvent.change(nyVaerdi, { target: { value: 'Noget andet' } });
@@ -416,22 +441,52 @@ describe('Redaktion — exit bevarer den valgte person', () => {
 describe('Redaktion — prøvekørsel er den globale dryRun-værdi (regression, begge polariteter)', () => {
   test('flipper topbjælkens dry-run og ser panelet følge med i begge retninger', async () => {
     await aabnKvalitetsark();
+    await slaaOevetilstandTil();
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
 
-    // dryRun default = true → panelet nægter at gemme og viser prøvekørsels-banneret.
+    // Øvetilstand slået til → panelet nægter at gemme og viser prøvekørsels-banneret.
     await screen.findByRole('note');
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(true);
 
     // Flip 1: slå prøvekørsel fra via den EKSISTERENDE topbjælke-kontrol (ikke en ny, testkun
     // kontrol) — panelet skal nu tillade gemning (navn-feltet er allerede udfyldt fra row.navn).
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true }));
     expect(screen.queryByRole('note')).toBeNull();
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(false);
 
     // Flip 2: slå den til igen — banneret og blokeringen skal komme tilbage. En hardkodet
     // proevekoersel={true} eller ={false} kan ikke overleve begge flips i samme test.
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand fra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: false }));
     expect(await screen.findByRole('note')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+// »Se historik« i kvitteringen må ikke lukke kildepanelet med en ugemt rettelse uden at spørge (#552).
+describe('Redaktion — »Se historik« og en ugemt OCR-rettelse', () => {
+  const gemOgSeHistorik = async (sti: string, ugemt?: string) => {
+    window.history.pushState(null, '', sti);
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Første' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet/));
+    if (ugemt) fireEvent.change(screen.getByLabelText('Ny værdi'), { target: { value: ugemt } });
+    fireEvent.click(screen.getByRole('button', { name: 'Se historik' }));
+  };
+
+  test.each([
+    ['kvitteringens person er valgt', '/redaktion/person/1'],
+    ['en anden person er valgt', '/redaktion/person/2'],
+  ])('%s: der spørges, og »Bliv« bevarer teksten', async (_n, sti) => {
+    await gemOgSeHistorik(sti, 'Ugemt rettelse');
+    fireEvent.click(await screen.findByRole('button', { name: 'Bliv' }));
+    expect((screen.getByLabelText('Ny værdi') as HTMLInputElement).value).toBe('Ugemt rettelse');
+  });
+
+  test('intet ugemt: intet spørgsmål, og listen åbnes', async () => {
+    await gemOgSeHistorik('/redaktion/person/1');
+    expect(screen.queryByRole('button', { name: 'Bliv' })).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText('Ny værdi')).toBeNull());
   });
 });

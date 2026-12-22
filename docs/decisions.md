@@ -11,6 +11,83 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **En gemt kolonne »offentlig« er fravalgt:** den ville være en ekstra kopi af reglen, og en glemt opdatering kunne vise en nulevende.
 - **Kopien i `db-migrations.sql`** (`$media_rls_migration$`) skal være den samme som i `db-rls.sql`; upgrade-testen fanger en afvigelse.
 
+## BESLUTTET: fortryd og historik i redaktionen på web (#552 etape 1, 2026-12-22)
+
+> Plan: [etape 1, PR 3](superpowers/plans/2026-12-21-redaktion-etape1-pr3-web.md). Ingen databaseændring. Gælder web, når
+> PR'en er merget; mobilen følger i #781. Projektejeren kan ændre afgørelserne.
+
+**Hvornår redaktøren får »Fortryd«**
+
+- **Gamle samlede ændringer, der rører flere poster** (16 + 19 i prod), får »Fortryd«, hvis de har en kendt handling, men
+  altid med et spørgsmål først. Spørgsmålet nævner de berørte **personer, godser, steder, organisationer og billeder** og
+  antallet af dem; familier, slægter, linjer, våben og kilder hverken nævnes eller tælles. Ændringer uden kendt handling får
+  aldrig knappen. **Undtagelsen er udgivet og tilbagetrukket tekst:** den har ingen kendt handling, men sin egen fortrydelse,
+  når databasen giver lov til den (`kan_fortrydes`). En ændring fortrydes altid helt, og der er intet loft over antallet: et
+  loft ville også ramme en ny, lovlig flytning af mange oplysninger.
+- **De syv bogforbindelser uden for spærringen** (`henviser_til` 4, `fejlpost_af` 2, `gren_af` 1) får ingen slette-knap
+  noget sted. Databasen ændres ikke.
+- **Kun handlinger, som en SQL-test har fortrudt, får knappen** (`tests/sql/test-tillid-historik.sql`; drifttesten holder
+  listen i `packages/core/src/fortrydelse.ts` i trit). Det gælder også »Slet sted« (`red_slet_sted`), som derfor kan
+  fortrydes fra kvitteringen. Tekstpublicering har sin egen fortrydelse og står uden for listen (se ovenfor).
+- **Løftet i spørgsmålet før en handling er forsigtigt.** En handling, der aldrig kan fortrydes, siger »Kan ikke
+  fortrydes.«, også når den ellers kunne siges at være »normalt« fortrydelig; en handling, koden ikke kender, siger »Kan
+  ikke fortrydes herfra.« To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
+  ikke står i en historik på den side, man er på. En slettet minihistorie med kilder kan fortrydes igen (#784), så der er
+  ikke længere nogen særtekst for den.
+
+**Hvad redaktøren ser efter en ændring**
+
+- »Fortryd« og »Se historik« vises sammen. Efter »Skift sted« går »Se historik« til den person, der var åben, ikke til det
+  nye sted.
+- Har ændringen ingen post at gå til (fx et slettet sted), er knappen i kvitteringen den eneste vej tilbage. Derfor prøves
+  opslaget én gang til, hvis det fejler, og derefter står der »Prøv igen«. En fortrydelse i øvetilstand erstatter heller
+  ikke den kvittering.
+- **Et svar, der ikke er kommet efter 30 sekunder,** behandles som tabt: for de fleste ændringer slås der op, om den blev
+  gemt. Det gælder også kvalitetsarkets OCR-rettelse. Kaldet afbrydes ikke. Undtaget er bl.a. handlinger i flere trin
+  (upload, erstat fil, udrensning og tekstpublicering med dens fortrydelse), hvor redaktøren bedes se efter selv, og fuld
+  personsletning og identitetsafgørelsen af en kildepost, som har deres egen fejlhåndtering uden opslag.
+- **En gemt ændring kaldes aldrig en fejl.** Er den fundet, men svaret tabt, hedder vinduet »Ændringen er gemt«, og
+  formularen lukkes, så det samme ikke gemmes to gange. Er udfaldet ukendt, hedder det »Vi ved ikke, om ændringen er
+  gemt«, og teksten bliver stående.
+- **Ved logout midt i en handling** står der kun »Ændringen er ikke gemt«, når intet skrivekald er sendt; ellers »Se efter,
+  om ændringen er gemt«.
+- En publicering uden linjer hedder »Publicerede N personer«, og en tekst, der er taget ned, kaldes aldrig publiceret.
+- På Steder lukker enhver fortrydelse fra kvitteringen dialogen »Læg sammen« (der spørges først, hvis noget er udfyldt).
+  Retningen regnes aldrig om i en åben dialog.
+- Kontakten i topbjælken hedder altid »Øvetilstand«; om den er slået til, ses på dens udseende og på båndet under bjælken.
+  Redaktøren starter med den slået fra.
+
+**For fremtidig kode**
+
+- Én brugerhandling har én nøgle (`x-daa-handling`), og delkald deler den. Et nyt forsøg efter et ukendt udfald får en
+  **ny** nøgle, ellers kan et sent landet første kald få det nye til at ligne gemt.
+- Web bruger ikke længere `hist_for_subjekt`. `hist_for_subjekter` bliver: oversigten over matchbeslutninger bruger den.
+
+## VALGT: Vercel bygger kun main, og en prøveudgave kun på bestilling (2026-12-22)
+
+Den 22/12 nåede vi Vercels byggegrænse: 82 udgivelser på en dag, hvoraf 54 var prøveudgaver af grene. To mergede PR'er
+(#826 og #832) kom derfor ikke på hjemmesiden samme dag.
+
+- `web/vercel.json` slår automatiske udgivelser fra for alle grene undtagen `main` og `preview/**`.
+- Skal en gren ses med rigtige data før merge, skubbes den også som en prøvegren:
+  `git push origin HEAD:preview/<navn>`. Hvert push dertil er ét byg.
+- Valgt frem for `ignoreCommand`, fordi den først afbryder, når udgivelsen er oprettet.
+- Grene fra før ændringen bygger stadig, indtil `main` er flettet ind i dem, da Vercel læser filen fra grenen selv.
+
+## BESLUTTET: læseren vælger mellem mandslinje og kvindelinje i Slægt (2026-12-22)
+
+> Design og de fravalgte løsninger: [mandslinje og kvindelinje](superpowers/specs/2026-12-22-kvindelinje-i-slaegt-design.md).
+> Gælder mobil, Dit stamtræ → Slægt. Familie, Aarbogen, profiler, slægtskabsberegningen og web er uændrede.
+
+- **Mandslinje er standard** og følger samme regler som før. I Kvindelinje står mor først i hvert led; far nås stadig med et swipe.
+- **Linjen stopper ved mor, når hendes forældre ikke er registreret.** Sporet går ikke videre over far, for så ville det
+  ikke være en kvindelinje. Er der ingen mor, bruges far.
+- **Nedad** foretrækkes døtre med egne børn i Kvindelinje, som sønner med egne børn i Mandslinje.
+- **Kvindelinjerne er korte,** fordi Aarbogen følger mandslinjen: 12 % af dem med kendt mor har mindst to led op i mors
+  linje mod 80 % i fars (prod 22/12). Det vises som en note ved »MOR«, ikke skjult.
+- **Vælgeren afløser hjælpeteksten** om generationer og søskende; der er ikke plads til begge på en lille telefon.
+- Valget gemmes på enheden, også uden login. Skift nulstiller læserens far/mor-swipes, men beholder personen.
+
 ## BESLUTTET: læsernes hastighed måles uden at sende, hvem de ser på (#622, 2026-12-22)
 
 > Design: [hastighed, trin 1 og 2](superpowers/specs/2026-12-22-hastighed-trin-1-2-design.md).
@@ -65,6 +142,36 @@ commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos proj
 - **Rækkefølge:** ingen databaseændring, profilregistrering eller prøveimport, før 7b's første import er kørt.
 - **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
   repoet står kode, opdigtede testdata, antal og kontrolsummer.
+
+## VALGT: rensning af navne i ændringsloggen og frist for sikkerhedskopier (#783 trin 2, projektejeren 2026-12-22)
+
+Ikke bygget endnu; afgørelserne er rammen for trin 2.
+
+- **En renset tekst mister sin fortrydelse.** Det gælder kun de tekster, redaktøren renser. Ellers kan »Fortryd« hente navnet tilbage.
+- **Sikkerhedskopier gemmes i højst 90 dage.** Et slettet navn er dermed også væk fra kopierne senest 90 dage efter sletningen. Eksisterende
+  kopier slettes først, når projektejeren har set en målt liste og sagt ja.
+
+## VALGT: redaktøren ser, hvor navnet bliver stående i ændringsloggen efter en fuld sletning (#783 trin 1, 2026-12-22)
+
+En fuld personsletning fjerner personens egne rækker i `change_event`, men ikke navnet i gamle tekster om andre (opdigtet:
+»enke efter Anders Eksempel« i en titel, der siden er slettet). Dialogen »Slet helt« viser nu de steder.
+
+- **Egen læsefunktion, `red_person_navn_i_log`,** og ikke et felt i `red_slet_person_helt_preview`. Forhåndsvisningen genberegnes under
+  sletningens låse og bindes af en sha256, og den har alene taget 7,2 s i en kold base (grænsen er 8 s). En langsom søgning må
+  ikke spærre for en sletning, og en ny logpost om en anden må ikke afvise den.
+- **Redaktøren ser et uddrag af teksten** (op til 60 tegn på hver side af navnet) og hvem den handler om. Historikken skjuler de samme tekster, men
+  uden uddraget kan et menneske ikke afgøre, om det er den rigtige person. Kun rollen `redaktion` kan kalde funktionen.
+- **Der søges efter** personens navn nu og tidligere med linjens slægtsnavn, fornavnene med fødenavnet, og første fornavn +
+  slægtsnavn eller et tidligere navn eller giftenavn, som det står (alle mærket som et muligt fund). 153 personer i prod er født i
+  linjen og har et andet efternavn i bogens navn (22/12). 1103 af 2025 personer i prod har ikke slægtsnavnet i bogens navn (22/12). Uden både fornavn og
+  slægtsnavn søges der ikke, og det siger dialogen.
+- **Kendt rest, låse:** søgningen læser loggen. Lukkes et importvindue i de samme sekunder, venter importen på søgningen, og en
+  samtidig sletning venter på importen og kan ramme sin låsegrænse på 5 s. Den afvises da uden at ændre noget og kan prøves igen.
+- **Kendte rester:** fornavne uden slægtsnavn søges ikke (de ville ramme alle af samme fornavn og skjule de rigtige fund).
+  Kun nogle af fornavnene, en titel midt i navnet, stavevarianter og omskrivninger (»hans enke«) findes ikke. Er personen selv bruger, bliver brugernavnet stående på egne ændringer. Levende tekster dækkes som før af kontrollisten i
+  forhåndsvisningen. Sikkerhedskopier er ikke med. Selve rensningen er trin 2: afgjort (se ovenfor), men ikke bygget.
+  Et navn i bindestregsnavne (»Lund-Jensen«) vises som fund. Er en person i linjer med to forskellige slægtsnavne, kendes slægtsnavnet ikke,
+  og kun navnet, som det står, søges (0 personer i prod 22/12).
 
 ## VALGT: fortryd genskaber en forælder før det, databasen selv slettede med (#784, 2026-12-22)
 
@@ -210,7 +317,7 @@ Sletter to sessioner samme forhold samtidig med `red_slet_relation` og `red_slet
 
 **Kendt rest: syv forbindelser med uforanderlig påstand er uden for spærringen.** Målt i prod 21/12: person til person `henviser_til` (4) og
 `fejlpost_af` (2) og linje til linje `gren_af` (1). Ingen skærm på web eller mobil kan slette dem i dag, og ingen må tilbyde
-det; det afgøres i PR 3's plan. `samme_som` og `ikke_samme_som` har egne funktioner og er med vilje uden for.
+det; afgjort 2026-12-22: ingen slette-knap (øverst i dette dokument). `samme_som` og `ikke_samme_som` har egne funktioner og er med vilje uden for.
 
 **Historikken viser kun tekst, der stadig findes.** `red_historik` og `red_min_handling` viser en navne- eller titeltekst kun, når
 netop den tekst stadig står i en levende række (og en faktatype eller rolle kun, når ordet er kendt), fordi personsletningens

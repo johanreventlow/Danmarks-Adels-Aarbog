@@ -83,7 +83,10 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
         // Kladden hører til en bestemt navneform: forsvinder den, mister kladden sit formål.
         const gaelder = (h: Handling) => data.some((form) => form.id === h.id && form.detalje === h.foer);
         setHandling((h) => h && gaelder(h) ? h : null);
-        if (ugemtNu.current && !gaelder(ugemtNu.current)) setTabt(ugemtNu.current.tekst.trim());
+        // Står netop den tekst der nu, er den gemt (et tidligere gem uden svar slog igennem).
+        const { current: ugemt } = ugemtNu;
+        const erGemt = (h: Handling & { art: 'ret' }) => data.some((form) => form.id === h.id && (form.detalje ?? '').trim() === h.tekst.trim());
+        if (ugemt && !gaelder(ugemt) && !erGemt(ugemt)) setTabt(ugemt.tekst.trim());
       },
       (e) => { if (aktuel) setLaesefejl(strukturFejl(e)); },
     );

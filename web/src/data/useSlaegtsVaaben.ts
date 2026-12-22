@@ -55,6 +55,18 @@ export function useVaabenData(aktiv = true): VaabenData | null {
   return useSyncExternalStore(aktiv ? abonner : afvent, snapshot);
 }
 
+// Hentningen faldt tilbage til tomt: så ved vi ikke, om slægten har et våben (#820, R38-12).
+export function useVaabenFejl(): { fejl: boolean; proevIgen: () => void } {
+  return { fejl: useVaabenData()?.grundlag === TOMT_VAABENGRUNDLAG, proevIgen };
+}
+
+function proevIgen() {
+  vaabenData = null;
+  hentning = null;
+  lyttere.forEach((opdater) => opdater());
+  hent();
+}
+
 export function useSlaegtsVaaben(slug: string): VaabenOversigt<MediaItem> | null {
   const data = useVaabenData()?.grundlag;
   return useMemo(() => data ? vaabenOversigt({

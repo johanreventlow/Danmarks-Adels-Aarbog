@@ -296,7 +296,7 @@ describe('RelateView — flere veje', () => {
 
   it('»Vej 1 af 2«; næste vej skifter etiket og trin', () => {
     vis({ model: m, relA: 'A', relB: 'B' });
-    expect(screen.getByText(/Vej 1 af 2/)).toBeTruthy();
+    expect(screen.getByText(/^Vej 1 af 2/)).toBeTruthy();
     const h = () => screen.getByRole('heading', { level: 2 }).textContent;
     const foer = h();
     fireEvent.click(screen.getByRole('button', { name: 'Næste vej ›' }));
@@ -334,5 +334,26 @@ describe('RelateView — flere veje', () => {
     expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(/^Sandsynligvis/);
     expect(screen.getByText('sandsynligt led')).toBeTruthy();
     expect(screen.queryByText(/Vejen går gennem et formodet led/)).toBeNull();
+  });
+});
+
+describe('RelateView: svaret læses op (R38-30)', () => {
+  it('statusfeltet findes før svaret, og er det samme element bagefter', () => {
+    const { rerender, p } = vis();
+    const felt = screen.getByTestId('slaegtskab-svar');
+    expect(felt.getAttribute('role')).toBe('status');
+    expect(felt.textContent).toBe('');
+    rerender(<RelateView {...p} relA="1" relB="4" />);
+    expect(screen.getByTestId('slaegtskab-svar')).toBe(felt);
+    expect(felt.textContent).toMatch(/^Sandsynligvis .+\. Otto Reventlow og Magdalena Sophia Reventlow\.$/);
+    // Overskriften er ikke selv et live-felt, ellers læses svaret op to gange.
+    expect(screen.getByRole('heading', { level: 2 }).hasAttribute('aria-live')).toBe(false);
+    rerender(<RelateView {...p} relA="1" relB={null} />);
+    expect(felt.textContent).toBe('');
+  });
+
+  it('siger det også, når Aarbogen ikke viser en forbindelse', () => {
+    vis({ relA: '1', relB: '9' });
+    expect(screen.getByTestId('slaegtskab-svar').textContent).toContain(screen.getByRole('heading', { level: 2 }).textContent);
   });
 });

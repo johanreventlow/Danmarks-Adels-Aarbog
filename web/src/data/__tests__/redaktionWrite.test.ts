@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildResumeMediaUploadPlan, buildRpcCall, buildSuggestCall, erFortrydKonflikt, FELT_FAKTATYPE,
-  oversaetFejl, planCall, submitChange, type Change,
+  fortrydFejlTekst, oversaetFejl, planCall, submitChange, type Change,
 } from '../redaktionWrite';
 
 vi.mock('../../supabase', () => ({
@@ -863,5 +863,15 @@ describe('våbnets ejere og mærke', () => {
     ['VAABENMAERKE_IKKE_KOBLET', 'Billedet er ikke tilknyttet våbnet — tilknyt det først.'],
   ])('oversætter %s', (kode, tekst) => {
     expect(oversaetFejl(kode)).toBe(tekst);
+  });
+});
+
+describe('fortrydFejlTekst (#552)', () => {
+  it('kendte koder går forud for fejlkoden: PLACE_I_BRUG er også 23503', () => {
+    expect(fortrydFejlTekst({ message: 'PLACE_I_BRUG: stedet bruges stadig', code: '23503' })).toBe('Stedet bruges stadig.');
+    expect(fortrydFejlTekst({ message: 'FORTRYD_AF_FORTRYDELSE: x', code: 'P0001' })).toMatch(/^En fortrydelse kan ikke selv fortrydes/);
+  });
+  it('en fejl uden kode beholder sin egen tekst', () => {
+    expect(fortrydFejlTekst({ message: 'Du er logget ud. Ændringen er ikke gemt.' })).toBe('Du er logget ud. Ændringen er ikke gemt.');
   });
 });

@@ -20,8 +20,8 @@ const byg = (persons: AppPerson[], kanter: Kant[]): Model => {
 };
 
 const tilst = (m: Model, id: string, rod: string): NavTilstand => {
-  const s = buildSnapPath(m, id, rod);
-  return { snapPath: s.path, snapDepth: s.depth, foraeldreValg: {} };
+  const s = buildSnapPath(m, id, rod, 'mand');
+  return { snapPath: s.path, snapDepth: s.depth, foraeldreValg: {}, sporLinje: 'mand' };
 };
 const rute = (m: Model, t: NavTilstand, me: string) => {
   const vej = findVej(m, t, me);
@@ -36,28 +36,28 @@ const model = byg(
 );
 
 describe('ned følger barnet, der fører slægten videre', () => {
-  test('søn med børn før datter med længere kæde; barnløs søn tæller ikke', () => expect(nedBarn(model, '10')).toBe('20'));
+  test('søn med børn før datter med længere kæde; barnløs søn tæller ikke', () => expect(nedBarn(model, '10', 'mand')).toBe('20'));
   test('uden sønner med børn: datteren', () => {
     const m = byg([mk('1', 'F', 1700, 'mand'), mk('2', 'S', 1730, 'mand'), mk('3', 'D', 1731, 'kvinde'), mk('4', 'DB', 1760)],
       [['2', '1'], ['3', '1'], ['4', '3']]);
-    expect(nedBarn(m, '1')).toBe('3');
+    expect(nedBarn(m, '1', 'mand')).toBe('3');
   });
   test('ingen børn med børn: første i bogen', () => {
     const m = byg([mk('1', 'F', 1700), mk('2', 'A', 1730), mk('3', 'B', 1731)], [['2', '1'], ['3', '1']]);
-    expect(nedBarn(m, '1')).toBe('2');
+    expect(nedBarn(m, '1', 'mand')).toBe('2');
   });
   test('to sønner med lige dybde: første i bogen', () => {
     const m = byg([mk('1', 'F', 1700), mk('2', 'A', 1730, 'mand'), mk('3', 'B', 1731, 'mand'), mk('4', 'AB', 1760), mk('5', 'BB', 1761)],
       [['2', '1'], ['3', '1'], ['4', '2'], ['5', '3']]);
-    expect(nedBarn(m, '1')).toBe('2');
+    expect(nedBarn(m, '1', 'mand')).toBe('2');
   });
   test('cyklus i data: halen gentager ikke og hænger ikke', () => {
     const m = byg([mk('1', 'A', 1700), mk('2', 'B', 1730)], [['2', '1'], ['1', '2']]);
-    const hale = sporHale(m, '1');
+    const hale = sporHale(m, '1', 'mand');
     expect(new Set(hale).size).toBe(hale.length);
     expect(hale).not.toContain('1');
   });
-  test('sporet følger reglen', () => expect(buildSnapPath(model, '10', '10').path).toEqual(['10', '20', '31']));
+  test('sporet følger reglen', () => expect(buildSnapPath(model, '10', '10', 'mand').path).toEqual(['10', '20', '31']));
   test('vej til mig regner sidelæns fra landingsbarnet, også mod venstre', () => {
     const t = tilst(model, '10', '10');
     expect(findVej(model, t, '32')!.trin.map((x) => x.handling.type)).toEqual(['down', 'left', 'down', 'down']);

@@ -31,13 +31,14 @@ vi.mock('../data/familieArk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/familieArk')>()), fetchFamilieArk: mocks.fetchFamilieArk,
 }));
 vi.mock('../data/historik', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../data/historik')>()), fetchHistorik: vi.fn(async () => []),
+  ...(await importOriginal<typeof import('../data/historik')>()), hentHistorik: vi.fn(async () => ({ saet: [], naeste_foer_id: null })),
 }));
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()), submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const pers = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
@@ -61,7 +62,8 @@ const knap = (navn: string) => screen.getByRole<HTMLButtonElement>('button', { n
 const skriv = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const dato = () => screen.getByLabelText<HTMLInputElement>('Dato');
 const noegler = () => ugemteFormularer().map((f) => f.noegle);
-const live = () => { klik('Øvetilstand til'); mocks.submitChange.mockResolvedValue(svar(false)); };
+// Redaktøren starter uden øvetilstand (#552); herfra svarer skrivningen, at den er gemt.
+const live = () => { mocks.submitChange.mockResolvedValue(svar(false)); };
 const ugemtDialog = () => screen.queryByRole('dialog', { name: 'Du har ugemte ændringer' });
 const findUgemtDialog = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const sti = () => window.location.pathname;
@@ -93,6 +95,7 @@ describe('familiens formularer', () => {
   ])('$form: åbn → ingen; skriv → navnet; tilbage → ingen; øvelse og fejl → stadig; låst under gem; gemt → ingen', async ({ noegle, navn, aabn, gem }) => {
     render(<App />);
     const felt = await aabn();
+    await slaaOevetilstandTil();
     const foer = felt.value;
     expect(noegler()).toEqual([]);
     skriv(felt, '1703');
@@ -104,6 +107,7 @@ describe('familiens formularer', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await iRo();
     expect(noegler()).toEqual([noegle]);
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true })); // fra igen
     live();
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     klik(gem);
@@ -309,6 +313,7 @@ describe('Opret person', () => {
 
   test('åbn med forudfyldt navn → ingen; skriv → ugemt; tilbage → ingen; øvelse og fejl → stadig', async () => {
     await aabn();
+    await slaaOevetilstandTil();
     expect(noegler()).toEqual([]);
     for (const [felt, v, foer] of [['Navn', 'Egon B. Eksempel', 'Egon Eksempel'], ['Titel/rang', 'Opdigtet titel', ''], ['Født (som kilden skriver det)', '1801', '']] as const) {
       skriv(screen.getByLabelText(felt), v);
@@ -321,6 +326,7 @@ describe('Opret person', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await iRo();
     expect(noegler()).toEqual(['person:ny']);
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true })); // fra igen
     live();
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     klik('Opret person');

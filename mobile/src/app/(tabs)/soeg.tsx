@@ -162,10 +162,12 @@ export default function SearchScreen() {
                 return (
                   <Pressable
                     key={l.label}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
                     onPress={() => setActiveLetter(l.key)}
                     style={[styles.letterChip, active && styles.letterChipActive]}>
                     <Mono
-                      size={10}
+                      size={13}
                       color={active ? Colors.inkOnInverse : Colors.inkMuted}
                       style={{ letterSpacing: 0 }}>
                       {l.label}
@@ -385,7 +387,7 @@ function SortPill({
   onPress: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={[styles.sortPill, active && styles.sortPillActive]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[styles.sortPill, active && styles.sortPillActive]}>
       <BtnLabel size={11} color={active ? Colors.inkOnInverse : Colors.inkMuted}>{label}</BtnLabel>
     </Pressable>
   );
@@ -393,7 +395,7 @@ function SortPill({
 
 function PersonRow({ item, onPress }: { item: SearchItem; onPress: () => void }) {
   return (
-    <Pressable style={styles.row} onPress={onPress}>
+    <Pressable accessibilityRole="link" style={styles.row} onPress={onPress}>
       <InitialBadge name={item.name} size={40} bg={Colors.surfaceSunken} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Serif size={18} style={{ lineHeight: 19 }}>{item.name}</Serif>
@@ -448,9 +450,11 @@ const styles = StyleSheet.create({
   sortPillActive: { backgroundColor: Colors.bordeaux },
   letterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 3, marginTop: 12 },
   letterChip: {
-    minWidth: 19,
+    // Mindst 32 × 36, så et bogstav kan rammes med en finger (#820, lav 11).
+    minWidth: 32,
+    minHeight: 36,
+    justifyContent: 'center',
     paddingHorizontal: 5,
-    paddingVertical: 3,
     borderRadius: Radius.badge,
     alignItems: 'center',
     backgroundColor: 'transparent',

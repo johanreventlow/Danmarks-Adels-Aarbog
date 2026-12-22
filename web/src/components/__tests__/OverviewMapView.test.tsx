@@ -228,3 +228,39 @@ it('før modellen og stederne er landet, står der »Indlæser«, ikke »0 stede
     unmount();
   }
 });
+
+it('kortets steder står som liste under kortet og følger udsnit og filtre (#820, R38-28)', () => {
+  const syd = punkt('1', 1700), nord = { ...punkt('2', 1750), lat: 57, placeId: 'n', navn: 'Nordby' };
+  const model = {
+    geo: { ...EMPTY_GEO, points: [syd, nord] },
+    byId: { 1: { id: '1', name: 'Eksempel Sydmand' }, 2: { id: '2', name: 'Eksempel Nordmand' } },
+  } as unknown as Model;
+  const vaelg = vi.fn();
+  render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vaelg} onPickEstate={vi.fn()} />);
+  const liste = screen.getByRole('region', { name: 'Steder i udsnittet' });
+  expect(within(liste).getByRole('link', { name: 'Eksempel Sydmand', hidden: true }).getAttribute('href')).toBe('/person/1');
+  expect(within(liste).getByText('Nordby')).toBeTruthy();
+  const kort = geoMap.mock.lastCall![0] as unknown as { onUdsnit: (b: number[]) => void };
+  act(() => kort.onUdsnit([10, 54, 14, 56]));
+  expect(within(liste).queryByText('Nordby')).toBeNull();
+  expect(within(liste).getByText('Prøveby')).toBeTruthy();
+  fireEvent.click(within(liste).getByRole('link', { name: 'Eksempel Sydmand', hidden: true }));
+  expect(vaelg).toHaveBeenCalledWith('1');
+  act(() => kort.onUdsnit([0, 0, 1, 1]));
+  expect(within(liste).getByText('Ingen steder her. Flyt kortet, eller zoom ud.')).toBeTruthy();
+});
+
+it('kortet åbner på hjemområdet, siger, hvor mange steder der ligger udenfor, og kan vise alle (#820, R38-19)', () => {
+  const hjemme = punkt('1', 1700), ude = { ...punkt('2', 1750), lat: 38.7, lon: -9.1, placeId: 'l', navn: 'Fjernby' };
+  const model = (points: GeoPoint[]) => ({ geo: { ...EMPTY_GEO, points } }) as unknown as Model;
+  const el = (m: Model) => <OverviewMapView model={m} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />;
+  const { rerender } = render(el(model([hjemme, ude])));
+  expect(geoMap.mock.lastCall?.[0]).toMatchObject({ hjemomraadet: true });
+  expect(screen.getByText(/1 ligger uden for Danmark, Holsten og Skåne/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Vis alle steder' }));
+  expect(geoMap.mock.lastCall?.[0]).toMatchObject({ hjemomraadet: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Tilbage til hjemområdet' }));
+  expect(geoMap.mock.lastCall?.[0]).toMatchObject({ hjemomraadet: true });
+  rerender(el(model([hjemme])));
+  expect(screen.queryByRole('button', { name: 'Vis alle steder' })).toBeNull();
+});

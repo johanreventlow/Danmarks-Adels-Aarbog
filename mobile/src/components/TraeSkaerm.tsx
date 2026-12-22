@@ -19,6 +19,7 @@ import { TopBar } from '@/components/TopBar';
 import { Skifter } from '@/components/stamtrae/Skifter';
 import { RaekkePil } from '@/components/stamtrae/RaekkePil';
 import { SammenlignArk } from '@/components/stamtrae/SammenlignArk';
+import { SporLinjeVaelger } from '@/components/stamtrae/SporLinjeVaelger';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, uenigOmForaelder, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
@@ -28,7 +29,7 @@ import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
+import { BAAND_MIN_H, CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
 import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
 import { harRigtigeData, selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
@@ -391,7 +392,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
         <>
           <View testID="foraelder-raekke" style={raekkeStil} onLayout={(e) => setForaeldreY(e.nativeEvent.layout.y)}>
             {fam.foraeldre.map((p) => (
-              <Pressable key={p.person.id} style={[styles.parentCard, toRammer ? styles.foraelderHalvdel : null, p.konf ? styles.kortUsikker : null]}
+              <Pressable key={p.person.id} accessibilityRole="button" style={[styles.parentCard, toRammer ? styles.foraelderHalvdel : null, p.konf ? styles.kortUsikker : null]}
                 onPress={() => setFocus(p.person.id)}>
                 <View style={{ flexShrink: 1 }}>
                   <Kicker size={8.5} color={Colors.goldInk} style={{ letterSpacing: 8.5 * 0.12 }}>{p.rolle} ▲</Kicker>
@@ -637,7 +638,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                       <Mono size={8} color={Colors.inkMuted} style={{ letterSpacing: 8 * 0.08, textTransform: 'uppercase' }}>Kuld {kuld}</Mono>
                     ) : null}
                     {people.map((p) => (
-                      <Pressable key={p.id} onPress={() => setFocus(p.id, undefined, { noter: false })} style={styles.bCardFallback}>
+                      <Pressable key={p.id} accessibilityRole="button" onPress={() => setFocus(p.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={16}>{p.name}</Serif>
@@ -661,7 +662,11 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                 : col.kind === 'descendant' ? () => selectDescendant(col.depth, p.id)
                 : () => setFocus(p.id, undefined, { noter: false });
               return (
-                <Pressable key={p.id} onPress={onPress} onLongPress={() => nyMidte(p.id)} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
+                <Pressable key={p.id} accessibilityRole="button" accessibilityState={{ selected: sel }}
+                  // Knapperne inde i kortet kan VoiceOver ikke nå; de samme handlinger ligger derfor på kortet.
+                  accessibilityActions={[{ name: 'profil', label: 'Åbn profil' }, ...(visCentrer(p.id, focusId, anchorId) ? [{ name: 'centrer', label: 'Centrér' }] : [])]}
+                  onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'profil') router.push(`/person/${p.id}`); else if (e.nativeEvent.actionName === 'centrer') nyMidte(p.id); }}
+                  onPress={onPress} onLongPress={() => nyMidte(p.id)} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     {canAnc ? <Serif size={16} color="#bcae93">‹</Serif> : null}
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -671,7 +676,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                     {canDesc ? <Serif size={16} color="#bcae93">›</Serif> : null}
                   </View>
                   {sel ? (
-                    <Pressable onPress={() => router.push(`/person/${p.id}`)} style={styles.bOpenBtn}>
+                    <Pressable accessibilityRole="link" onPress={() => router.push(`/person/${p.id}`)} style={styles.bOpenBtn}>
                       <BtnLabel size={11.5} color={Colors.inkOnInverse}>Åbn profil ›</BtnLabel>
                     </Pressable>
                   ) : null}
@@ -690,7 +695,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                   <View key={group.grade} style={{ gap: 8, marginBottom: 6 }}>
                     <Mono size={9} color={Colors.inkMuted} style={{ lineHeight: 12 }}>{group.note}</Mono>
                     {group.people.map(({ person, kilde }) => (
-                      <Pressable key={person.id} onPress={() => setFocus(person.id, undefined, { noter: false })} style={styles.bCardFallback}>
+                      <Pressable key={person.id} accessibilityRole="button" onPress={() => setFocus(person.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={15}>{person.name}</Serif>
@@ -723,6 +728,8 @@ const VEJ_UD_MS = 120;
 const VEJ_IND_MS = 200;
 const VEJ_EFTER_SLIP_MS = 350; // forælderrækken: siden glider på plads efter slip
 const VEJ_UDEN_MOMENTUM_MS = 400; // slip uden fart giver intet momentum-slut
+const SPORSKIFT_VENT_MS = 500; // efter linjeskift: ventetid på et sent slut-event fra et rul, der var i gang
+const PAA_PLADS = 2; // pt: et slut-offset så tæt på sit mål skal ikke rettes ind
 
 function VariantC({ model, visForfar, daekket = 0 }: {
   model: Model;
@@ -735,6 +742,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const snapDepth = useStore((s) => s.snapDepth);
   const meId = useStore(selectMeId);
   const foraeldreValg = useStore((s) => s.foraeldreValg);
+  const sporLinje = useStore((s) => s.sporLinje);
   const aktivtTrae = useStore((s) => s.aktivtTrae);
 
   const [vejSkjult, setVejSkjult] = useState(false);
@@ -756,7 +764,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const sidsteVej = useRef<{ vej: Vej; meId: string; indexes: Model['indexes']; trae: TraeNoegle } | null>(null);
   const { way, rute }: { way: VejVisning | null; rute: VejRute | null } = useMemo(() => {
     if (!meId) return { way: null, rute: null };
-    const t = { snapPath, snapDepth, foraeldreValg };
+    const t = { snapPath, snapDepth, foraeldreValg, sporLinje };
     const husk = sidsteVej.current;
     const gyldigHusk = husk && husk.meId === meId && husk.indexes === model.indexes && husk.trae === aktivtTrae;
     const rest: Restvej | null = gyldigHusk ? restFra(husk.vej, t) : null;
@@ -764,10 +772,11 @@ function VariantC({ model, visForfar, daekket = 0 }: {
     sidsteVej.current = visning.status === 'vej'
       ? { vej: visning.vej, meId, indexes: model.indexes, trae: aktivtTrae } : null;
     return { way: visning, rute: visning.status === 'vej' ? vejRute(model, t, visning.vej) : null };
-  }, [meId, model, snapPath, snapDepth, foraeldreValg, aktivtTrae]);
+  }, [meId, model, snapPath, snapDepth, foraeldreValg, sporLinje, aktivtTrae]);
   const moveSnapGen = useStore((s) => s.moveSnapGen);
   const moveSnapSib = useStore((s) => s.moveSnapSib);
   const vaelgForaelder = useStore((s) => s.vaelgForaelder);
+  const setSporLinje = useStore((s) => s.setSporLinje);
   // Stiversionen tælles op ved hver ny sti eller dybde; synk og fokusflytning efter et skift hænger på den.
   const stiTaeller = useRef({ snapPath, snapDepth, version: 0 });
   if (stiTaeller.current.snapPath !== snapPath || stiTaeller.current.snapDepth !== snapDepth) {
@@ -818,9 +827,26 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const hPad = Math.max(0, size.w / 2 - CARD_W / 2);
   const haptic = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
+  // Efter et linjeskift kan et rul, der var i gang, stadig melde sig færdigt mod det nye spor. Slut-events skifter derfor
+  // ikke fokus, men retter kun gitteret ind, før læseren selv trækker igen, og senest efter SPORSKIFT_VENT_MS
+  // (skærmlæseren ruller uden træk).
+  const sporSkift = useRef({ linje: sporLinje, afventer: false });
+  if (sporSkift.current.linje !== sporLinje) sporSkift.current = { linje: sporLinje, afventer: true };
+  useEffect(() => {
+    if (!sporSkift.current.afventer) return;
+    const timer = setTimeout(() => { sporSkift.current.afventer = false; }, SPORSKIFT_VENT_MS);
+    return () => clearTimeout(timer);
+  }, [sporLinje]);
+  const nytTraek = () => { sporSkift.current.afventer = false; };
+
   // Slut-events kan komme sent; de afgøres mod storens tilstand nu, ikke mod den render, der lagde dem ind.
   const onVEnd = (y: number) => {
     const { snapPath: sti, snapDepth: dybde } = useStore.getState();
+    // Synken ved skiftet kan være overhalet af et træk, der stadig var i gang: ret ind uden at skifte fokus.
+    if (sporSkift.current.afventer) {
+      if (Math.abs(y - dybde * STEPY) > PAA_PLADS) retLodret();
+      return;
+    }
     const d = Math.round(y / STEPY);
     if (d !== dybde && d >= 0 && d < sti.length) { moveSnapGen(d - dybde); haptic(); }
   };
@@ -829,11 +855,21 @@ function VariantC({ model, visForfar, daekket = 0 }: {
     if (d !== dybde || sti[d - 1] !== raekkeForaelder) return; // kun fokus-rækken styrer valget
     const sibIds = d === 0 ? [sti[0]] : boernIBogensOrden(model, sti[d - 1]).map((p) => p.id);
     const selIndex = sibIds.indexOf(sti[d]);
+    if (sporSkift.current.afventer) {
+      if (selIndex >= 0 && Math.abs(x - selIndex * HSTEP) > PAA_PLADS) hRefs.current[d]?.scrollTo({ x: selIndex * HSTEP, animated: false });
+      return;
+    }
     const idx = Math.round(x / HSTEP);
     if (selIndex >= 0 && idx !== selIndex && idx >= 0 && idx < sibIds.length) { moveSnapSib(idx - selIndex); haptic(); }
   };
   const tapCard = (d: number, i: number, selIndex: number, id: string) => {
-    if (d !== snapDepth) return;
+    if (d !== snapDepth) {
+      // Et kort i en anden generation: flyt visningen dertil, og vælg personen (R38-32).
+      moveSnapGen(d - snapDepth);
+      if (i !== selIndex) moveSnapSib(i - selIndex, { aktivt: true });
+      haptic();
+      return;
+    }
     if (i === selIndex) { router.push(`/person/${id}`); return; }
     hRefs.current[d]?.scrollTo({ x: i * HSTEP, animated: true });
     glidX.current = i * HSTEP;
@@ -855,23 +891,23 @@ function VariantC({ model, visForfar, daekket = 0 }: {
     if (r && !(glider !== null && glider === r.selIndex * HSTEP)) hRefs.current[dybde]?.scrollTo({ x: r.selIndex * HSTEP, animated: false });
   }, [stiVersion, size.w, size.h, daekket]);
 
-  // Står stiens øverste person uden forældre og er hun ikke en mand, siges det over rækken (intet snaptrin).
+  // Står stiens øverste person uden forældre og er hun ikke en mand, siges det (intet snaptrin): ved hendes FAR/MOR,
+  // når barnet er i fokus, ellers over rækken.
   const oeverst = model.byId[snapPath[0]];
   const note = oeverst && oeverst.koen !== 'mand' && parentsOf(model, oeverst.id).length === 0
     ? (oeverst.koen === 'kvinde' ? 'Hendes forældre er ikke registreret' : 'Forældrene er ikke registreret')
     : null;
+  const noteVedEtiket = snapDepth === 1;
   const fokusId = snapPath[snapDepth];
   const vistForaelder = snapDepth > 0 ? snapPath[snapDepth - 1] : null;
   const maalForaelder = way?.status === 'vej' ? way.maalForaelder : null;
 
   return (
     <View style={{ flex: 1 }}>
-      {/* Bånd over rullefladen, lige under søgefeltet (højde efter teksten, mindst 24 pt): hjælpeteksten øverst, så
-          vejbeskrivelsen. Projektejeren 16/12 (#714): båndet flyttede op, så den svævende skifter står på træets farve. */}
+      <SporLinjeVaelger valgt={sporLinje} onVaelg={setSporLinje} />
+      {/* Bånd over rullefladen med vejbeskrivelsen (højde efter teksten, mindst BAAND_MIN_H). Projektejeren 16/12
+          (#714): båndet flyttede op, så den svævende skifter står på træets farve. */}
       <View testID="generationer-baand" style={styles.snapHintBand} pointerEvents="none">
-        <Mono size={8} color="#bcae93" style={[styles.snapHint, { marginBottom: 3 }]}>
-          ↕ generationer · ↔ søskende · ↔ over dig: far / mor
-        </Mono>
         {meId == null ? (
           <Mono size={8} color={Colors.bordeaux} style={[styles.snapVej, { letterSpacing: 8 * 0.08, textTransform: 'uppercase' }]}>Vælg dig selv i en profil</Mono>
         ) : way?.status === 'fremme' ? (
@@ -880,7 +916,10 @@ function VariantC({ model, visForfar, daekket = 0 }: {
           </Mono>
         ) : way?.status === 'vej' ? (
           <Animated.View testID="generationer-vejtekst" style={vejStil}>
-            <Mono size={10} color={Colors.bordeaux} style={styles.snapVej}>{`${way.pil} ${way.tekst}`}</Mono>
+            {/* Kvindelinjens veje gennem fædre bliver lange; én linje, så gitteret ikke hopper. Kun visningen
+                afkortes: skærmlæseren får hele teksten. */}
+            <Mono size={10} color={Colors.bordeaux} style={styles.snapVej}
+              numberOfLines={sporLinje === 'kvinde' ? 1 : undefined}>{`${way.pil} ${way.tekst}`}</Mono>
           </Animated.View>
         ) : null}
       </View>
@@ -897,11 +936,12 @@ function VariantC({ model, visForfar, daekket = 0 }: {
           snapToOffsets={rows.map((_, i) => i * STEPY)}
           decelerationRate="fast"
           contentOffset={{ x: 0, y: snapDepth * STEPY }}
+          onScrollBeginDrag={nytTraek}
           onMomentumScrollEnd={(e) => onVEnd(e.nativeEvent.contentOffset.y)}
           contentContainerStyle={{ paddingBottom: vBund }}
         >
           <View style={[styles.snapTopLuft, { height: vPad }]}>
-            {note ? <Mono size={9} color={Colors.inkMuted} style={styles.snapNote}>{note}</Mono> : null}
+            {note && !noteVedEtiket ? <Mono size={9} color={Colors.inkMuted} style={styles.snapNote}>{note}</Mono> : null}
           </View>
           {rows.map((r) => {
             const isFocusRow = r.d === snapDepth;
@@ -977,8 +1017,9 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                 {r.d === snapDepth - 1 && vistForaelder ? (
                   <>
                     <ForaelderRaekke model={model} barn={fokusId} vist={vistForaelder} vistRaekke={r.sibIds} bredde={size.w}
-                      traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder}
-                      onTraekStatus={foraelderTraek} onVaelg={(f) => vaelgForaelder(fokusId, f)} />
+                      traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder} note={noteVedEtiket ? note : null}
+                      onTraekStatus={foraelderTraek} onVaelg={(f) => vaelgForaelder(fokusId, f)}
+                      onSoeskende={(id) => tapCard(r.d, r.sibIds.indexOf(id), r.selIndex, id)} />
                   </>
                 ) : (
                 <ScrollView
@@ -989,7 +1030,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                   decelerationRate="fast"
                   scrollEnabled={isFocusRow}
                   contentOffset={{ x: r.selIndex * HSTEP, y: 0 }}
-                  onScrollBeginDrag={isFocusRow ? skjulVej : undefined}
+                  onScrollBeginDrag={isFocusRow ? () => { nytTraek(); skjulVej(); } : undefined}
                   onScrollEndDrag={isFocusRow ? () => visVej(VEJ_UDEN_MOMENTUM_MS) : undefined}
                   onMomentumScrollBegin={isFocusRow ? stopVisTimer : undefined}
                   onMomentumScrollEnd={(e) => { onHEnd(r.d, snapPath[r.d - 1], e.nativeEvent.contentOffset.x); if (isFocusRow) visVej(0); }}
@@ -1011,7 +1052,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                     // Halvsøskende i forhold til den viste forælder, beregnet som i core (mulige helsøskende mærkes ikke).
                     const halv = isFocusRow && !isSel && !!vistForaelder && erHalvSoeskende(model, fokusId, id, vistForaelder);
                     return (
-                      <Pressable key={id} onPress={() => tapCard(r.d, i, r.selIndex, id)}
+                      <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: isSel }} accessibilityHint={isSel ? 'Åbner profilen' : 'Flytter visningen hertil'} onPress={() => tapCard(r.d, i, r.selIndex, id)}
                         style={[styles.snapCard, isMe && styles.snapCardMe, { opacity: isFocusRow ? (isSel ? 1 : 0.62) : 0.45 }]}>
                         {isMe && (
                           <Mono size={visForfar ? Type.label.fontSize : 7.5} color={Colors.bordeaux}
@@ -1069,7 +1110,7 @@ function fokuserKort(kort: ViewInstance | null) {
 
 function LinjeChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={[styles.linjeChip, active ? styles.linjeChipActive : styles.linjeChipIdle]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[styles.linjeChip, active ? styles.linjeChipActive : styles.linjeChipIdle]}>
       <BtnLabel size={12} color={active ? Colors.inkOnInverse : Colors.inkMuted}>{label}</BtnLabel>
     </Pressable>
   );
@@ -1193,7 +1234,6 @@ const styles = StyleSheet.create({
   snapTopLuft: { paddingHorizontal: Space[4], justifyContent: 'flex-end', alignItems: 'center' },
   snapNote: { marginBottom: NOTE_BUND, textAlign: 'center', letterSpacing: 9 * 0.04 },
   snapHalv: { marginTop: 3, letterSpacing: 0.8 },
-  snapHintBand: { minHeight: 24, justifyContent: 'center', paddingVertical: 4, backgroundColor: Colors.surfaceGround },
-  snapHint: { textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
+  snapHintBand: { minHeight: BAAND_MIN_H, justifyContent: 'center', paddingVertical: 4, backgroundColor: Colors.surfaceGround },
   snapVej: { textAlign: 'center' },
 });

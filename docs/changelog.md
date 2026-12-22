@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026-12-22 — Databasen afgør hurtigere, hvad en gæst må se (#622 trin 2)
+
+Databaseændring: tre funktioner (PR #831), i prod 2026-12-22 (`docs/database-current-state.md` §107). Gælder web og mobil.
+
+- Opslag i fakta, forhold, påstande og kilder er 2-3 gange hurtigere, målt på opdigtede data. Læseren mærker det kun lidt endnu; den
+  lange ventetid på personsiden løses i trin 3 og 4.
+- Ingen kan se mere eller mindre end før: en gæsts rækker er sammenlignet i prod før og efter.
+
+## 2026-12-22 — Redaktionen gemmer med det samme, og det kan fortrydes (#552 etape 1, web)
+
+Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i #781.
+
+- **Ændringer gemmes med det samme.** »Øvetilstand« er nu noget, redaktøren selv slår til; før var den slået til fra
+  start.
+- **Fortryd lige efter:** kvitteringen nederst har »Fortryd« og »Se historik«. Det gælder også et slettet sted.
+- **Historikken er til at læse:** personer, familier, godser, steder, slægter og linjer, våben, billeder og en ny kilde
+  viser, hvem der ændrede hvad, i almindeligt dansk, med »Fortryd«, hvor det kan lade sig gøre. Kortredaktøren bruger den samme kvittering som resten.
+- **Ændret af en anden:** har en anden redaktør imens flyttet stedets punkt (eller ændret dets sikkerhed eller Wikidata-id)
+  eller rettet godsets navn eller art, siger siden det, og det indtastede bliver stående. OCR-rettelser, udgivelse af
+  tekst og afgørelser af kildeposter har deres egne vagter; de fleste andre felter har ingen.
+- **Går svaret tabt,** slår siden for de fleste ændringer selv op, om ændringen blev gemt, i stedet for at kalde den en
+  fejl. Er den gemt, siger siden det og lukker formularen; ved vi det ikke, siger den det og lader teksten stå.
+- **Egne ejerforhold** viser »Tilføjet af redaktionen« med kilde og kan trækkes tilbage. Bogens udsagn kan fortsat ikke
+  slettes.
+- **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på en
+  prøveudgave (`preview/`-gren) før merge.
+
+## 2026-12-22 — »Slet helt« viser, hvor navnet bliver stående i ændringsloggen (#783 trin 1)
+
+Databaseændring: blokken `person-navn-i-log` (PR #837), i prod 2026-12-22 (`docs/database-current-state.md` §106). Kun web; fuld
+sletning findes ikke i mobilappen.
+
+- Før en fuld sletning ser redaktøren, hvor personens navn stadig står i gamle tekster om andre, med et kort uddrag og et link til den
+  person, teksten handler om. Søgningen kan ikke spærre for sletningen, hvis den fejler.
+- Dialogen siger selv, hvad der ikke findes: fornavne uden slægtsnavn, stavevarianter og omskrivninger som »hans enke«.
+- Kendt rest: afsluttes en import, mens der søges, kan en samtidig sletning blive afvist. Intet er da ændret, og den kan prøves igen.
+- Selve rensningen af teksterne er trin 2 og ikke bygget endnu.
+
+## 2026-12-22 — Sletninger, der også rørte en minihistorie, kan fortrydes (#784)
+
+Databaseændring: blokken `fortryd-kaskade` (PR #823), i prod 2026-12-22 (`docs/database-current-state.md` §105).
+
+- Sletning af en minihistorie med kilder, eller af en forbindelse en historie peger på, kan nu fortrydes. Før stoppede
+  fortrydelsen med en fejl; intet gik tabt. Prod havde ingen minihistorier og ingen ramte sletninger.
+- Samme fejl er rettet for sletning af en oplysning, der er koblet til en bestemt skrivemåde af et stednavn.
+- »Fortryd alligevel« giver kun historien dens link igen. En historie, der siden er arkiveret eller gjort privat, forbliver skjult.
+- Kendt rest: fortrydes sletningen af en publiceret historie, bliver den offentlig igen, også hvis teksten nævner en person,
+  der siden er slettet helt (#783).
+
 ## 2026-12-22 — Læseren får besked, når oplysninger ikke kunne hentes (#444 §3)
 
 Ingen databaseændring. Vises, når en af opstartens hentninger fejler to gange, og kun ved fejl, der kan gå over.

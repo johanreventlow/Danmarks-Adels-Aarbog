@@ -20,10 +20,10 @@ export function MinSide({ model, meId, onSaetMig }: {
   onSaetMig: (id: string | null) => void;
 }) {
   const smal = useSmalSkaerm();
-  if (!model) return <div style={{ padding: 40, color: T.inkMuted }}>Henter …</div>;
+  if (!model) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter …</div>;
   const me = meId ? model.byId[meId] ?? null : null;
   return (
-    <main style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '40px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 20 : 28, fontFamily: T.sans, color: T.ink }}>
+    <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '40px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 20 : 28, fontFamily: T.sans, color: T.ink }}>
       <header style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <p style={etiket}>Dine valg</p>
         <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 36 : 48, lineHeight: 1.05, fontWeight: 500 }}>Min side</h1>
@@ -58,6 +58,6 @@ export function MinSide({ model, meId, onSaetMig }: {
         <p style={tekst}>De personer, du har gemt. Siden beder dig om at logge ind, hvis du ikke allerede er det.</p>
         <Link href="/min-side/bogmaerker" style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: 15, fontWeight: 600, color: T.bordeaux, textDecoration: 'underline' }}>Mine bogmærker</Link>
       </section>
-    </main>
+    </div>
   );
 }

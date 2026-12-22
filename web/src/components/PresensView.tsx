@@ -275,19 +275,19 @@ export default function PresensView(props: {
     if (liste && fokusId) document.querySelector(`[data-person-id="${fokusId}"]`)?.scrollIntoView({ block: 'center' });
   }, [liste, fokusId]);
 
-  if (session === 'henter') return <div style={{ padding: 40, color: T.inkMuted }}>Henter…</div>;
+  if (session === 'henter') return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>;
   // Listen viser levende og kan i dag kun ses af redaktionen (webredesign fase 0; medlemmer får
   // adgang i fase 8). Teksten siger, hvad der faktisk gælder, også for et indlogget medlem.
   if (session?.role !== 'redaktion') {
     const tilStamtrae = onGoTree && <button type="button" onClick={onGoTree} style={tilstandSekundaer}>Se stamtræet i stedet</button>;
     return (
-      <div style={{ padding: 40 }}>
+      <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
         {session ? (
-          <Tilstand etiket="Kun for redaktionen" titel="Præsenslisten er ikke åben for medlemmer endnu" handlinger={tilStamtrae}>
+          <Tilstand helSide etiket="Kun for redaktionen" titel="Præsenslisten er ikke åben for medlemmer endnu" handlinger={tilStamtrae}>
             Den viser slægtens nulevende. Indtil reglerne for levende personer er på plads, kan den kun ses af redaktionen.
           </Tilstand>
         ) : (
-          <Tilstand etiket="Kræver login" titel="Præsenslisten er ikke offentlig"
+          <Tilstand helSide etiket="Kræver login" titel="Præsenslisten er ikke offentlig"
             handlinger={<>{onLogin && <button type="button" onClick={onLogin} style={tilstandPrimaer}>Log ind</button>}{tilStamtrae}</>}>
             Den viser slægtens nulevende og kan indtil videre kun ses af redaktionen.
           </Tilstand>
@@ -295,10 +295,10 @@ export default function PresensView(props: {
       </div>
     );
   }
-  if (fejl) return <div style={{ padding: 40, color: T.bordeaux }}>Kunne ikke hente grundlaget: {fejl}</div>;
-  if (!liste) return <div style={{ padding: 40, color: T.inkMuted }}>Henter…</div>;
+  if (fejl) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.bordeaux }}>Kunne ikke hente grundlaget: {fejl}</div>;
+  if (!liste) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>;
   if (liste.grene.length === 0)
-    return <div style={{ padding: 40, color: T.inkMuted, fontFamily: T.sans }}>
+    return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted, fontFamily: T.sans }}>
       Ingen overhoveder udpeget endnu. Udpeg et linje-/gren-overhoved via person-editorens felt
       "Overhoved (linje/gren)" (værdi fx "II linje, 1. gren").
       {Object.values(grundlag?.levendeById ?? {}).every((v) => !v) && (
