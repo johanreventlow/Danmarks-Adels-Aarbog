@@ -9,6 +9,20 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - En lokal kopi går stadig forud for beskeden. Læserens gemte valg (»mig«, fokus og links) røres ikke af en fejl.
 - Et byg uden `mobile/.env` siger, at filen mangler, og har ingen »Prøv igen«, fordi det aldrig kan lykkes.
 
+## BESLUTTET: gæster kan hente én persons kreds i ét kald (#622 trin 4, 2026-12-23)
+
+> Design: [personsiden henter kun sine egne data](superpowers/specs/2026-12-22-egne-data-622-design.md), felter og regler:
+> [planen for del B](superpowers/plans/2026-12-22-egne-data-622-del-b.md).
+
+- **To nye funktioner for `anon` og `authenticated`:** `public_person_kreds(bigint)` og `public_person_koordinater_for(bigint[])`. De erstatter
+  læsning, gæster allerede har gennem tabellerne og `public_person_source_coordinates()`, og viser ikke mere. Når web og app kommer bag
+  betaling, lukkes de sammen med tabellerne.
+- **Kredsen er `SECURITY INVOKER` og har ingen egen synlighedsregel:** tabellernes regler afgør hver række. Føj aldrig en kopi af reglen til den.
+  Hjælpefunktionen er `SECURITY DEFINER`, fordi de gemte slægtled ligger i `private`; den har samme gate som den fulde liste, også for
+  linjernes stiftere. Er stifteren skjult, sendes den næste synlige post i linjen.
+- **Aldrig et afkortet svar:** over 10 led `samme_som` eller 600 personer giver fejl `22023`, og klienten henter den fulde model.
+- Henter `loadModel` en ny kolonne eller et nyt filter, skal kredsen følge med; `tests/sql/test-person-kreds-622.sh` sammenligner de to.
+
 ## BESLUTTET: slægtled og bognumre gemmes færdigberegnet og bygges om ved commit (#622 trin 3, 2026-12-22)
 
 > Design og tal: [gemte slægtled og bognumre](superpowers/specs/2026-12-22-slaegtled-gemt-622-design.md).

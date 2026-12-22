@@ -121,6 +121,8 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
 - Blokken er kun `CREATE OR REPLACE FUNCTION`, rettigheder og `NOTIFY pgrst, 'reload schema'`. Den rører ingen tabel, politik eller eksisterende funktion.
 - **Intet nyt indeks fra start.** Kun hvis opgave 5 måler stifterne til over 10 ms ved 20.000 personer, tilføjes
   `private.person_kilde_koordinat(source_id, legacy_line_code, generation_local)`. Tabellen genopbygges uden at blive slettet, så indekset består.
+  Stifterne findes i ét gennemløb af tabellen i stifterens orden (det hurtigste uden indeks, også mens der regnes forfra). Indekset hjælper derfor
+  først, når opslaget på den gemte tabel også skrives om til ét opslag pr. linje.
 - `db-verify.sql`:
   - begge funktioner på listen `begge(fn)` i enheden `c1`
   - hjælpefunktionen på listen i `$verify_redaktoer_ser_levende$`; samme gate-tekst, så den eksisterende kontrol passer uændret
