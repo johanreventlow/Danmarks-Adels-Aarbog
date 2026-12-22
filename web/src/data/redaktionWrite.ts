@@ -3,12 +3,15 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, UDEN_NAVN, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
 import type { MediaFaktatype } from './media';
 import { MEDIA_AFBILDET_OBJEKT_TYPER } from './mediaKontrakt';
+import {
+  GemtUdenSvarFejl, INTET_SVAR, UafklaretFejl, hentMinHandling, kraevAktuel, medFrist, medNoegle, nyHandling,
+} from './handling';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
 // daab/begravelse/floruit/naturalisering er del af rygraden og lå allerede i DB (loaderen
@@ -104,6 +107,7 @@ type StedKald = { subjektType: 'place' } & (
   | { art: 'sammenlaegSted'; payload: { fraId: string; tilId: string; detalje: string | null; opslag: boolean } }
   | { art: 'flytFaktaSted'; payload: { factIds: string[]; tilId: string; navneform: string | null; detalje: string | null } }
   | { art: 'retNavneformDetalje'; payload: { navneformId: string; detalje: string | null } }
+  | { art: 'sletSted'; placeId: string }
 );
 
 export type Change = ({
@@ -176,6 +180,8 @@ export type Change = ({
   lon?: number | null;
   sikkerhed?: 'sikker' | 'omtrentlig' | null;
   fjernQid?: boolean;
+  // Versionsvagt (#552): placerSted — stedets egne værdier, som formularen så dem. saetEstate har sin i payload.forventet.
+  forventet?: { lat: number | null; lon: number | null; sikkerhed: string | null; qid: string | null };
   payload?: Record<string, unknown>;
 };
 
@@ -281,14 +287,18 @@ export async function resumeMediaUpload(
   mediaId: string,
   large: ResizedVariant,
   variants: ResizedVariant[],
+  { noegle, erAktuel }: { noegle: string; erAktuel?: () => boolean },
 ): Promise<void> {
   for (const step of buildResumeMediaUploadPlan(mediaId, large, variants)) {
     if (step.kind === 'upload') {
+      kraevAktuel(erAktuel, harSendt(noegle));
       await performUpload(step.file, step.storagePath);
       continue;
     }
-    const { error } = await supabase.rpc(step.fn, step.args);
-    if (error) throw new Error(error.message);
+    const svar = await skrivekald(() => supabase.rpc(step.fn, step.args), noegle, erAktuel, harSendt(noegle));
+    // Som ved almindelig upload: flere trin, så ét opslag kan ikke afgøre det. »Færdiggør« kan trygt gentages.
+    if (svar.tabt) throw new UafklaretFejl(UAFKLARET);
+    if (svar.error) throw new Error(svar.error.message);
   }
 }
 
@@ -410,10 +420,10 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_set_haendelse_status', args: { p_haendelse_id: c.haendelseId, p_status: c.status } };
   }
   if (c.art === 'fortryd') {
-    const csId = c.payload?.changeSetId;
+    const csId = parsePostgresBigintId(c.payload?.changeSetId);
     if (csId == null) return null;
     return { fn: 'red_fortryd_change_set',
-             args: { p_change_set_id: Number(csId), p_force: Boolean(c.payload?.force) } };
+             args: { p_change_set_id: csId, p_force: Boolean(c.payload?.force) } };
   }
   if (c.art === 'opretStory') {
     const p = c.payload || {};
@@ -437,8 +447,9 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_set_story_status', args: { p_story_id: c.storyId, p_status: c.storyStatus } };
   }
   if (c.art === 'sletStory') {
-    if (c.storyId == null || !Number.isFinite(c.storyId)) return null;
-    return { fn: 'red_slet_story', args: { p_story_id: c.storyId } };
+    const id = parsePostgresBigintId(c.storyId);
+    if (id == null) return null;
+    return { fn: 'red_slet_story', args: { p_story_id: id } };
   }
   if (c.art === 'setStoryKilder') {
     if (c.storyId == null || !Number.isFinite(c.storyId) || !Array.isArray(c.kilder)) return null;
@@ -485,8 +496,9 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_ret_ocr_paastand', args: { p_assertion_id: aid, p_forventet: forventet, p_ny: ny } };
   }
   if (c.art === 'sletOplysning') {
-    if (aid == null) return null;
-    return { fn: 'red_slet_oplysning', args: { p_assertion_id: aid } };
+    const id = parsePostgresBigintId(c.assertionId);
+    if (id == null) return null;
+    return { fn: 'red_slet_oplysning', args: { p_assertion_id: id } };
   }
   if (c.art === 'setPrivat') {
     return { fn: 'red_set_privat', args: { p_person_id: sid, p_privat: Boolean(c.payload?.privat) } };
@@ -508,7 +520,9 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_person_purge_udbakke_kvitter', args: { p_bucket: bucket, p_sti: sti } };
   }
   if (c.art === 'sletPerson') {
-    return { fn: 'red_slet_person', args: { p_person_id: sid } };
+    const id = parsePostgresBigintId(c.subjektId);
+    if (id == null) return null;
+    return { fn: 'red_slet_person', args: { p_person_id: id } };
   }
   // Operation A: tilføj oplysning til EKSISTERENDE fact (fact-målrettet, fact-kardinalitet).
   if (c.art === 'tilfoejOplysning') {
@@ -564,9 +578,8 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   // FJERN markering: tilbagetræk fakta-slottets konklusion (status → 'tilbagetrukket'). IKKE
   // sletOplysning — den re-peger til ældste påstand og genopliver markeringen efter Opdatér (HIGH 2).
   if (c.art === 'tilbagetraekFakta') {
-    const raw = (c.factId ?? '').trim();
-    const fid = raw === '' ? NaN : Number(raw); // Number('')===0 → afvis tom/blank eksplicit
-    if (!Number.isFinite(fid)) return null; // afvis "", "x", NaN — ikke kun null
+    const fid = parsePostgresBigintId(c.factId);
+    if (fid == null) return null;
     return { fn: 'red_tilbagetraek_fakta', args: { p_fact_id: fid } };
   }
   if (c.art === 'narrativ') {
@@ -604,8 +617,11 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const id = parsePostgresBigintId(c.subjektId);
     const p = c.payload || {};
     const navn = typeof p.navn === 'string' ? p.navn.trim() : '';
-    if (id == null || !navn) return null;
-    return { fn: 'red_saet_estate', args: { p_estate_id: id, p_navn: navn, p_slags: (p.slags as string | null | undefined) || null } };
+    if (id == null || !navn || navn === UDEN_NAVN) return null; // pladsholderen er ikke et navn
+    // Versionsvagten: navn og art sendes altid sammen; tom art = »forventet uden art«.
+    const forventet = p.forventet as { navn: string; slags: string | null } | undefined;
+    return { fn: 'red_saet_estate', args: { p_estate_id: id, p_navn: navn, p_slags: (p.slags as string | null | undefined) || null,
+      ...(forventet ? { p_forventet_navn: forventet.navn, p_forventet_slags: forventet.slags || null } : {}) } };
   }
   if (c.art === 'opretSted' || c.art === 'retSted') {
     const { navn, type, parentId } = c.payload;
@@ -641,6 +657,11 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if (id == null) return null;
     return { fn: 'red_ret_navneform_detalje', args: { p_navneform_id: id, p_detalje: detalje } };
   }
+  if (c.art === 'sletSted') {
+    const id = parsePostgresBigintId(c.placeId);
+    if (id == null) return null;
+    return { fn: 'red_slet_sted', args: { p_id: id } };
+  }
   if (c.art === 'placerSted') {
     // lat/lon begge null = fjern punktet; 0 er en gyldig koordinat (aldrig `|| null`).
     const id = parsePostgresBigintId(c.placeId);
@@ -650,7 +671,12 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if ((lat == null) !== (lon == null)) return null;
     if (lat != null && (!Number.isFinite(lat) || !Number.isFinite(lon))) return null;
     if (lat != null && !c.sikkerhed) return null;
-    return { fn: 'red_placer_sted', args: { p_place_id: id, p_lat: lat, p_lon: lon, p_sikkerhed: lat == null ? null : c.sikkerhed, p_fjern_qid: c.fjernQid === true } };
+    // Versionsvagten: forventes alt tomt, siges det med p_forventet_tom; fire null-værdier ville slå kontrollen fra.
+    const f = c.forventet;
+    const tom = f != null && f.lat == null && f.lon == null && f.sikkerhed == null && f.qid == null;
+    return { fn: 'red_placer_sted', args: { p_place_id: id, p_lat: lat, p_lon: lon, p_sikkerhed: lat == null ? null : c.sikkerhed, p_fjern_qid: c.fjernQid === true,
+      ...(f == null ? {} : tom ? { p_forventet_tom: true }
+        : { p_forventet_lat: f.lat, p_forventet_lon: f.lon, p_forventet_sikkerhed: f.sikkerhed, p_forventet_qid: f.qid }) } };
   }
   if (c.art === 'placerGods') {
     const id = parsePostgresBigintId(c.estateId);
@@ -747,8 +773,12 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   }
   if (c.art === 'setFamilieKonfidens') { const b = famLinkBase(c); if (!b) return null;
     return { fn: 'red_set_familie_konfidens', args: { ...b, p_konfidens: c.konfidens ?? null } }; }
-  if (c.art === 'sletFamilieLink') { const b = famLinkBase(c); if (!b) return null;
-    return { fn: 'red_slet_familie_link', args: b }; }
+  if (c.art === 'sletFamilieLink') {
+    const familie = parsePostgresBigintId(c.familyId);
+    const person = parsePostgresBigintId(c.personId);
+    if (familie == null || person == null || !c.rolle) return null;
+    return { fn: 'red_slet_familie_link', args: { p_family_id: familie, p_person_id: person, p_rolle: c.rolle } };
+  }
   if (c.art === 'setFamilieOrdinal') { const b = famLinkBase(c); if (!b || c.ordinal == null) return null;
     return { fn: 'red_set_familie_ordinal', args: { ...b, p_ordinal: c.ordinal } }; }
   if (c.art === 'sammeSom') {
@@ -757,8 +787,9 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_samme_som', args: { p_alias_id: Number(p.aliasId), p_objekt_id: Number(p.objektId) } };
   }
   if (c.art === 'fjernSammeSom') {
-    if (c.relationId == null) return null;
-    return { fn: 'red_fjern_samme_som', args: { p_relation_id: Number(c.relationId) } };
+    const rid = parsePostgresBigintId(c.relationId);
+    if (rid == null) return null;
+    return { fn: 'red_fjern_samme_som', args: { p_relation_id: rid } };
   }
   if (c.art === 'ikkeSammeSom') {
     const p = c.payload || {};
@@ -766,8 +797,9 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_ikke_samme_som', args: { p_a: Number(p.aId), p_b: Number(p.bId) } };
   }
   if (c.art === 'fjernIkkeSammeSom') {
-    if (c.relationId == null) return null;
-    return { fn: 'red_fjern_ikke_samme_som', args: { p_relation_id: Number(c.relationId) } };
+    const rid = parsePostgresBigintId(c.relationId);
+    if (rid == null) return null;
+    return { fn: 'red_fjern_ikke_samme_som', args: { p_relation_id: rid } };
   }
   if (c.art === 'publicerPersoner') {
     const p = c.payload || {};
@@ -1012,7 +1044,10 @@ export function buildSuggestCall(c: Change): RpcCall {
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
   'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
-  'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje']);
+  'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje', 'sletSted',
+  // #552: en sletning uden gyldigt mål må hverken sendes eller blive til et forslag.
+  'sletOplysning', 'sletRelation', 'sletMediaRelationUdenEvidens', 'sletPerson', 'sletFamilieLink', 'sletStory', 'fjernMedia',
+  'fjernSammeSom', 'fjernIkkeSammeSom', 'fjernFeedPin', 'tilbagetraekFakta', 'fortryd']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
   const bygget = buildRpcCall(c);
@@ -1029,12 +1064,111 @@ export function planCall(c: Change, role: string | undefined): RpcCall {
   return direct ?? buildSuggestCall(c);
 }
 
+// --- Tabt svar (#552) ---
+const SVAR_FRIST_MS = 30_000;
+
+// Positiv liste: arter, hvis kaldere kan undvære RPC'ens svar. Kun de kan meldes gemt uden det.
+const KLARER_SIG_UDEN_SVAR = new Set<Change['art']>([
+  'redigerOplysning', 'retLaesefejl', 'sletOplysning', 'setKonklusion', 'setPrivat', 'setLevende', 'sletRelation', 'relation',
+  'setFamilieKonfidens', 'setFamilieOrdinal', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
+  'saetEstate', 'placerSted', 'retSted', 'sletSted', 'fjernSammeSom', 'fjernIkkeSammeSom', 'tilbagetraekFakta', 'fortryd',
+]);
+// Flere trin: ét fundet change_set siger ikke, at de øvrige trin nåede frem. Der slås ikke op.
+const FLERE_TRIN = new Set<Change['art']>(['uploadMedia', 'erstatMediaFil', 'udrensMedia', 'narrativRecord', 'fortrydNarrativPublicering']);
+// Personsletningen tolker selv den rå fejl (purgeFejl).
+const RAA_FEJL = new Set<Change['art']>(['sletPersonHelt', 'kvitterPersonPurgeFil']);
+
+const GEMT_UDEN_SVAR = 'Ændringen er gemt, men svaret gik tabt. Hent siden igen, før du fortsætter, så den ikke bliver lavet to gange.';
+const UAFKLARET = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Hent siden igen, og se efter, før du prøver igen.';
+
+const bekraeftede = new Map<string, number>(); // nøgle → antal skrivekald, databasen har bekræftet
+const uafklarede = new Map<string, string>(); // art:subjektId → nøglen fra et forsøg med ukendt udfald
+
+function erTabt(error: { code?: string }, status: number | undefined): boolean {
+  if (error.code || status == null) return false;
+  return status === 0 || status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 599);
+}
+
+/** Har databasen bekræftet et skrivekald med nøglen? Så må et brugerskift ikke love, at intet er gemt. */
+export const harSendt = (noegle: string | undefined): boolean => noegle !== undefined && bekraeftede.has(noegle);
+
+/**
+ * Ét skrivekald med handlingens nøgle. `tabt` = vi ved ikke, om det nåede frem.
+ * Kaldet bygges af kalderen, så paritetstesten stadig kan læse RPC-navnene.
+ */
+async function skrivekald(byg: () => ReturnType<typeof supabase.rpc>, noegle: string, erAktuel?: () => boolean, sendt = false) {
+  kraevAktuel(erAktuel, sendt);
+  const svar = await medFrist(medNoegle(byg(), noegle), SVAR_FRIST_MS);
+  if (svar === INTET_SVAR || (svar.error && erTabt(svar.error, svar.status))) return { tabt: true as const };
+  if (!svar.error) bekraeftede.set(noegle, (bekraeftede.get(noegle) ?? 0) + 1);
+  return { tabt: false as const, data: svar.data, error: svar.error };
+}
+
+/** Sandt, når databasen har flere sæt med nøglen, end vi allerede har fået bekræftet. */
+async function fundetIDatabasen(noegle: string, erAktuel?: () => boolean): Promise<boolean> {
+  kraevAktuel(erAktuel, true); // opslaget sker kun efter et sendt skrivekald
+  const { antal } = await hentMinHandling(noegle);
+  if (antal <= (bekraeftede.get(noegle) ?? 0)) return false;
+  bekraeftede.set(noegle, antal);
+  return true;
+}
+
+function uafklaret(c: Change, noegle: string): UafklaretFejl {
+  uafklarede.set(`${c.art}:${c.subjektId}`, noegle);
+  return new UafklaretFejl(UAFKLARET);
+}
+
+/** Returnerer kun, når ændringen er fundet, og kalderen kan undvære svaret. */
+async function efterTabtSvar(c: Change, noegle: string, erAktuel?: () => boolean): Promise<void> {
+  if (FLERE_TRIN.has(c.art)) throw uafklaret(c, noegle);
+  const fundet = await fundetIDatabasen(noegle, erAktuel).catch((e) => {
+    kraevAktuel(erAktuel, true);
+    console.warn('[redaktion] opslag efter tabt svar fejlede:', e);
+    return false;
+  });
+  if (!fundet) throw uafklaret(c, noegle);
+  if (!KLARER_SIG_UDEN_SVAR.has(c.art)) {
+    throw new GemtUdenSvarFejl(GEMT_UDEN_SVAR, noegle);
+  }
+}
+
+/** Ét skrivekald uden om `submitChange` (kvalitetsarket), med samme frist, opslag og fejltyper ved tabt svar. */
+export async function etSkrivekald(byg: () => ReturnType<typeof supabase.rpc>, noegle: string) {
+  const svar = await skrivekald(byg, noegle);
+  if (!svar.tabt) return svar;
+  if (await fundetIDatabasen(noegle).catch(() => false)) throw new GemtUdenSvarFejl(GEMT_UDEN_SVAR, noegle);
+  throw new UafklaretFejl(UAFKLARET);
+}
+
+// En konflikt efter et uafklaret forsøg kan skyldes vores egen ændring: slå den gamle nøgle op.
+async function kontrollerForrige(c: Change, besked: string, erAktuel?: () => boolean): Promise<void> {
+  const maal = `${c.art}:${c.subjektId}`;
+  const gammel = uafklarede.get(maal);
+  if (!gammel || !/_AENDRET_IMENS/.test(besked)) return;
+  if (!await fundetIDatabasen(gammel, erAktuel).catch(() => false)) return;
+  uafklarede.delete(maal);
+  // Koden bevares, så formularen viser forklaringen, hvor den ellers ville vise konflikten.
+  throw Object.assign(new Error('Din forrige ændring blev gemt, selv om svaret gik tabt. Hent igen, og ret derfra.'), { code: 'PT409' });
+}
+
+export type SubmitValg = {
+  dryRun: boolean;
+  role?: string;
+  // Én pr. brugerhandling; delskrivninger genbruger den. Et genforsøg efter `UafklaretFejl` skal bruge en ny nøgle,
+  // ellers kan det første, sent landede kald få det andet til at ligne gemt.
+  noegle?: string;
+  erAktuel?: () => boolean; // falsk, når brugeren er skiftet
+};
+export type SubmitSvar =
+  | { dryRun: true; call: RpcCall; direkte: boolean; noegle: string }
+  | { dryRun: false; call: RpcCall; direkte: boolean; noegle: string; result: unknown; svarTabt?: true };
+
 // dry-run: returnér det planlagte kald (UI viser fn+args). live: udfør via supabase.rpc.
 // uploadMedia er særligt: bytes skal lande i Storage FØR RPC'en (Postgres-txn og Storage-upload
 // kan ikke dele transaktion). Sker KUN når kaldet reelt går direkte (direkte===true, dvs. rolle
 // redaktion) — falder changen igennem til red_suggest (ikke-redaktion) uploades intet, da
 // forslags-laget ikke ejer nogen fil-bytes at pege på.
-export async function submitChange(c: Change, opts: { dryRun: boolean; role?: string }) {
+export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitSvar> {
   const call = planCall(c, opts.role);
   const direkte = call.fn !== 'red_suggest';
   // Arter der IKKE kan degradere til red_suggest — et forslag ville kvittere som sendt, men lyve.
@@ -1056,50 +1190,82 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
     opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering', tilfoejEjerforhold: 'Godsredigering',
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
-    flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering',
+    flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering', sletSted: 'Stedredigering',
     opretPerson: 'Oprettelse af person', // #553: et forslag ville kvittere, mens ingen person oprettes
   };
   const gateNavn = IKKE_DEGRADERBAR[c.art];
   if (gateNavn && !direkte) {
     throw new Error(`${gateNavn} kræver redaktør-rettigheder — kan ikke sendes som forslag.`);
   }
-  if (opts.dryRun) return { dryRun: true as const, call, direkte };
+  const noegle = opts.noegle ?? nyHandling();
+  const { erAktuel } = opts;
+  if (opts.dryRun) return { dryRun: true, call, direkte, noegle };
+  // Sand, når et skrivekald i handlingen er sendt: her eller tidligere med samme nøgle.
+  let sendt = harSendt(noegle);
+  const upload = async (fil: Blob, sti: string) => {
+    kraevAktuel(erAktuel, sendt);
+    await performUpload(fil, sti);
+  };
   if (c.art === 'erstatMediaFil') {
     // Bytes FØR RPC (idempotent på sha-stier, fase 3). Modsat upload er der ingen bekræft-fase:
     // rækken forbliver 'klar' hele vejen, og RPC'en re-registrerer varianterne selv.
     const p = c.payload || {};
     if (!p.file || !p.storagePath) throw new Error('Mangler fil eller sti til erstatning');
     const varianter = (p.varianter ?? []) as Array<{ file: Blob; storagePath: string }>;
-    await performUpload(p.file as Blob, String(p.storagePath));
-    await Promise.all(varianter.map((v) => performUpload(v.file, v.storagePath)));
+    await upload(p.file as Blob, String(p.storagePath));
+    await Promise.all(varianter.map((v) => upload(v.file, v.storagePath)));
   }
   if (c.art === 'uploadMedia') {
     const p = c.payload || {};
     if (!p.file || !p.storagePath) throw new Error('Mangler fil eller sti til upload');
-    await performUpload(p.file as Blob, String(p.storagePath));
+    await upload(p.file as Blob, String(p.storagePath));
   }
-  const { data, error } = await supabase.rpc(call.fn, call.args);
-  if (error) throw Object.assign(new Error(error.message), { code: error.code, details: error.details, hint: error.hint });
+  const fejlFra = (e: { message: string; code?: string; details?: string; hint?: string }) =>
+    Object.assign(new Error(e.message), { code: e.code, details: e.details, hint: e.hint });
+  // Forslag og personsletning har ingen tabt-svar-håndtering; alt andet, redaktøren skriver, slås op ved tabt svar.
+  if (!direkte || RAA_FEJL.has(c.art)) {
+    kraevAktuel(erAktuel, sendt);
+    const kald = supabase.rpc(call.fn, call.args);
+    const { data, error } = await (direkte ? medNoegle(kald, noegle) : kald);
+    if (error) throw fejlFra(error);
+    return { dryRun: false, call, direkte, noegle, result: data };
+  }
+  const svar = await skrivekald(() => supabase.rpc(call.fn, call.args), noegle, erAktuel, sendt);
+  sendt = true;
+  if (svar.tabt) {
+    await efterTabtSvar(c, noegle, erAktuel);
+    uafklarede.delete(`${c.art}:${c.subjektId}`);
+    return { dryRun: false, call, direkte, noegle, result: undefined, svarTabt: true };
+  }
+  if (svar.error) {
+    await kontrollerForrige(c, svar.error.message, erAktuel);
+    throw fejlFra(svar.error);
+  }
+  const data = svar.data;
   if (c.art === 'uploadMedia') {
     // Billedstørrelser Slice B2: thumb+medium er selvstændige størrelsestrin (media_variant),
     // ikke en del af red_upload_media selv. Rækken forbliver 'kladde', indtil ALLE varianter
     // ligger i Storage og er registreret; ellers kan en variantfejl efterlade en ufuldstændig
     // 'klar'-række, som kladde-resume-flowet ikke kan reparere.
+    const trin = async (byg: () => ReturnType<typeof supabase.rpc>) => {
+      const s = await skrivekald(byg, noegle, erAktuel, sendt);
+      if (s.tabt) throw uafklaret(c, noegle);
+      if (s.error) throw new Error(s.error.message);
+    };
     const varianter = (c.payload?.varianter ?? []) as Array<{
       tier: string; file: Blob; storagePath: string; mimeType: string; byteSize: number; bredde: number; hoejde: number;
     }>;
     await Promise.all(varianter.map(async (v) => {
-      await performUpload(v.file, v.storagePath);
-      const { error: variantError } = await supabase.rpc('red_registrer_media_variant', {
+      await upload(v.file, v.storagePath);
+      await trin(() => supabase.rpc('red_registrer_media_variant', {
         p_media_id: data, p_tier: v.tier, p_storage_path: v.storagePath,
         p_mime: v.mimeType, p_byte_size: v.byteSize, p_bredde: v.bredde, p_hoejde: v.hoejde,
-      });
-      if (variantError) throw new Error(variantError.message);
+      }));
     }));
-    const { error: bekraeftError } = await supabase.rpc('red_bekraeft_media_upload', { p_media_id: data });
-    if (bekraeftError) throw new Error(bekraeftError.message);
+    await trin(() => supabase.rpc('red_bekraeft_media_upload', { p_media_id: data }));
   }
-  return { dryRun: false as const, call, direkte, result: data };
+  uafklarede.delete(`${c.art}:${c.subjektId}`);
+  return { dryRun: false, call, direkte, noegle, result: data };
 }
 
 // Genkender red_fortryd_change_set's B9-divergens-RAISE ("... afvist (brug force)").
@@ -1109,6 +1275,23 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
 export function erFortrydKonflikt(rawMessage: string): boolean {
   return /afvist.*force/i.test(rawMessage);
 }
+
+/** Ændringen er fortrudt i forvejen (fx af et første forsøg, hvis svar gik tabt). */
+export const erAlleredeFortrudt = (besked: string): boolean => /allerede fortrudt/i.test(besked);
+
+/**
+ * Fejlteksten for en fortrydelse, brugt af alle fortrydelser. Konflikten (`erFortrydKonflikt`) afgøres af kalderen først.
+ * Siger teksten ikke, hvad databasen afviste (`FORTRYD_IKKE_HERFRA`), viser kalderen selv den rå besked ved siden af.
+ */
+export function fortrydFejlTekst(e: { message: string; code?: string }): string {
+  if (erAlleredeFortrudt(e.message)) return 'Ændringen er allerede fortrudt.';
+  const kendt = oversaetFejl(e.message);
+  if (kendt !== e.message) return kendt;
+  if (e.code === '23503') return 'Ændringen kan ikke fortrydes herfra, fordi andet bygger på den.';
+  if (e.code === 'P0001') return FORTRYD_IKKE_HERFRA;
+  return e.message;
+}
+export const FORTRYD_IKKE_HERFRA = 'Ændringen kan ikke fortrydes herfra.';
 
 export type NarrativeRecordErrorState =
   | 'stale_state'
@@ -1215,6 +1398,8 @@ export function oversaetFejl(message: string): string {
   }
   // Review 37 R37C2-1: red_fortryd_change_set afviser et sæt, der selv er en fortrydelse (HistorikPanel skjuler knappen).
   if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
+  // #746: fortryd af fx en flytning til et sted, der siden er slettet; sletningen skal fortrydes først.
+  if (message.includes('FORTRYD_DOED_LINK')) return 'Ændringen kan ikke fortrydes, fordi noget, den peger på, er slettet siden. Fortryd først sletningen.';
   if (message.includes('LEVENDE_UGYLDIG')) return 'Vælg om personen er levende eller afdød.';
   if (message.includes('LEVENDE_UAENDRET')) return 'Personen har allerede den markering. Genindlæs siden for at se den aktuelle tilstand.';
   // Review 37 P11: den simple sletning afviser en person, der (nu) ikke er offentlig.

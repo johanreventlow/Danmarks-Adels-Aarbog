@@ -12,7 +12,7 @@ const SIDER = [
   { id: 'familie', navn: 'Familie', label: 'Familie – familien omkring personen', Ikon: FamilieIkon },
   { id: 'generationer', navn: 'Slægt', label: 'Slægt – op og ned gennem slægten', Ikon: SlaegtIkon },
 ] as const;
-const SLAEGTSKAB_NAVN = 'Find familieforbindelse';
+const SLAEGTSKAB_NAVN = 'Er vi i familie?';
 const KNOP_VARIGHED = 220;
 
 /**

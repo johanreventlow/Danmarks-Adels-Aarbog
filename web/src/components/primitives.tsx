@@ -12,16 +12,17 @@ export const Kicker = ({ children }: { children: React.ReactNode }) => (
   <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.2em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 6 }}>{children}</div>
 );
 export const H1 = ({ children }: { children: React.ReactNode }) => (
-  <div style={{ fontFamily: T.serif, fontSize: 30, fontWeight: 600, lineHeight: 1 }}>{children}</div>
+  <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 30, fontWeight: 600, lineHeight: 1 }}>{children}</h1>
 );
 // Fælles visnings-overskrift: kicker + titel + bordeaux-streg. mb='6px' når der følger en
 // undertekst, '18px' når overskriften står alene.
 export const ViewHeader = ({ title, mb = '6px' }: { title: string; mb?: string }) => (
-  <>
+  // Ét element: som fragment blev delene spredt ud over rækken, overskriften stod i (R38-18).
+  <div>
     <Kicker>Slægten Reventlow</Kicker>
     <H1>{title}</H1>
     <div style={{ width: 42, height: 1.5, background: T.bordeaux, margin: `11px 0 ${mb}` }} />
-  </>
+  </div>
 );
 export const Avatar = ({ n, size }: { n: string; size: number }) => (
   <div style={{ width: size, height: size, borderRadius: '50%', background: '#f4ece0', border: '1px solid rgba(34,31,26,.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: size * 0.4, fontWeight: 600, color: T.bordeaux, flex: 'none' }}>{initials(n)}</div>
@@ -36,7 +37,7 @@ export const BookmarkFlag = ({ active, onClick }: { active: boolean; onClick: ()
     onClick={(e) => { e.stopPropagation(); onClick(); }}
     title={active ? 'Fjern bogmærke' : 'Bogmærk denne person'}
     aria-label={active ? 'Fjern bogmærke' : 'Bogmærk denne person'}
-    style={{ cursor: 'pointer', lineHeight: 1, flex: 'none', display: 'inline-flex', border: 0, padding: 0, background: 'transparent' }}
+    style={{ cursor: 'pointer', lineHeight: 1, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, margin: '-7px -9px' /* tegnet står, hvor det stod; kun trykfladen er større */, border: 0, padding: 0, background: 'transparent' }}
   >
     <svg width={14} height={17} viewBox="0 0 14 17" style={{ display: 'block' }}>
       <path
@@ -114,7 +115,7 @@ export const Counter = ({ n, label }: { n: number; label: string }) => (
 );
 // Gren-filter-chip (§9.2). Aktiv = bordeaux fyld. Bruges af TreeSearch.
 export const LinjeChip = ({ label, active, onClick, title }: { label: string; active: boolean; onClick: () => void; title?: string }) => (
-  <div onClick={onClick} title={title} style={{ padding: '5px 11px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: active ? T.bordeaux : 'transparent', color: active ? T.onBordeaux : T.inkMuted, border: `1px solid ${active ? T.bordeaux : T.lineStrong}` }}>{label}</div>
+  <button type="button" aria-pressed={active} onClick={onClick} title={title} style={{ padding: '5px 11px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: active ? T.bordeaux : 'transparent', color: active ? T.onBordeaux : T.inkMuted, border: `1px solid ${active ? T.bordeaux : T.lineStrong}` }}>{label}</button>
 );
 // Sektionslabel (mono, kapitæler). Bruges af TreeView/DetailPanel/EstatesView/ArmsView.
 export const Label = ({ children }: { children: React.ReactNode }) => <div style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted, margin: '6px 0 12px' }}>{children}</div>;

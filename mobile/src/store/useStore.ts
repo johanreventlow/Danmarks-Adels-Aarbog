@@ -19,7 +19,7 @@ import { haandterFriskResultat, lavRedaktoerKopi, nySeq } from '../data/lokalKop
 import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
-import { SEED } from '../data/seed';
+import { parseSporLinje, type SporLinje } from '../data/sporLinje';
 import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, rydPreviewSammeSomCache, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
 import type { Aux, Geo, Model } from '../data/types';
@@ -37,12 +37,12 @@ let geoOenskeIKopi = false;
 export const appStartMs = Date.now();
 // En geo-bestilling gælder den indlæsningsgeneration, hvor loadGeo blev kaldt.
 const geoBestilteGen = new Set<number>();
-const intetGemtMe = { meId: null, meRolle: 'mig' as const, harGemtMe: false };
+const intetGemtMe = { meId: null, meRolle: 'mig' as const };
 
-async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe'> | null> {
+async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle'> | null> {
   try {
     const [[, meId], [, rolle]] = await AsyncStorage.multiGet([ME_KEY, ME_ROLLE_KEY]);
-    return meId ? { meId, meRolle: rolle === 'forfar' ? 'forfar' : 'mig', harGemtMe: true } : intetGemtMe;
+    return meId ? { meId, meRolle: rolle === 'forfar' ? 'forfar' : 'mig' } : intetGemtMe;
   } catch {
     return null;
   }
@@ -50,25 +50,31 @@ async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe
 // Stamtræets fokus (spec 2026-11-29-stamtrae-fokus): seneste fokus og »Senest set«, kun lokalt på enheden.
 const FOKUS_KEY = 'daa_trae_fokus';
 const SENEST_KEY = 'daa_senest_set';
-type FokusLager = { fokus: string | null; senest: string[] };
+// Mands- eller kvindelinje i Slægt, kun lokalt på enheden og uafhængigt af login.
+const SPOR_LINJE_KEY = 'daa_spor_linje';
+type FokusLager = { fokus: string | null; senest: string[]; sporLinje: SporLinje };
 async function laesFokusLager(): Promise<FokusLager> {
   try {
-    const [fokus, senest] = await Promise.all([AsyncStorage.getItem(FOKUS_KEY), AsyncStorage.getItem(SENEST_KEY)]);
-    return { fokus, senest: parseSenestSet(senest) };
+    const [fokus, senest, sporLinje] = await Promise.all([
+      AsyncStorage.getItem(FOKUS_KEY),
+      AsyncStorage.getItem(SENEST_KEY),
+      // Egen catch: en fejl på linjens nøgle må ikke koste fokus og »Senest set«.
+      AsyncStorage.getItem(SPOR_LINJE_KEY).then(parseSporLinje).catch((): SporLinje => 'mand'),
+    ]);
+    return { fokus, senest: parseSenestSet(senest), sporLinje };
   } catch {
-    return { fokus: null, senest: [] };
+    return { fokus: null, senest: [], sporLinje: 'mand' };
   }
 }
 
 // Lazy geo-kæde (review 27 P3): loadFromSupabase() vedhæfter en loadGeo-closure (kapslet
 // facts/estates/places/persons/unions/canonicalIdById) i stedet for at bygge Geo eagerly.
 // Stashet i en modul-ref (ikke i store-state) — den er ikke render-relevant og skal blot
-// overleve mellem load() og et senere loadGeo()-kald. null i seed-fald (SEED.geo er allerede
-// fuldt bygget, ingen closure at kalde).
+// overleve mellem load() og et senere loadGeo()-kald. null uden friske data.
 // Pause før load() prøver igen (testene sætter den ikke; se useStore.load).
 export const LOAD_RETRY_MS = 1500;
 // Tidsindstillinger, som tests kan sætte ned: pause før genforsøg, og hvor længe fejlvejen højst venter på kopilæsningen.
-export const loadTiming = { retryMs: LOAD_RETRY_MS, kopiVentMs: 2000 };
+export const loadTiming = { retryMs: LOAD_RETRY_MS, kopiVentMs: 2000, langsomtMs: 10_000 };
 // Øvre grænse for bio-hentningen i baggrunden (prod 25/11: ~10 s over hotspot).
 export const BIOS_FRIST_MS = 45_000;
 
@@ -123,12 +129,39 @@ const udlogget = () => ({
 });
 
 // Læsermodellens indlæsningsgeneration (review 37 M5, spejl af web's loadGenRef): hver load() og hver nulstilling ved
-// identitetsskift tæller op, og et svar (live, genforsøg eller seed) lander kun, hvis tælleren er uændret. Ellers kan
+// identitetsskift tæller op, og et svar (live, genforsøg eller fejl) lander kun, hvis tælleren er uændret. Ellers kan
 // en indlæsning startet under redaktørens session lande efter logout og lægge levende personer tilbage.
 let loadGeneration = 0;
 // Generationen for den igangværende friske hentning (null = ingen). Vagten mod dobbeltkald er
 // `friskGen === loadGeneration`: et identitetsskift tæller loadGeneration op, så den gamle vagt ikke blokerer.
 let friskGen: number | null = null;
+// »Prøv igen« under en indlæsning, der trækker ud (#820, R38-14): et ekstra forsøg i SAMME load(), så generationen (og
+// dermed værnet mod en gammel identitets svar) er urørt, og et sent svar på det første forsøg stadig kan bruges.
+let nytForsoeg: (() => void) | null = null;
+let langsomTimer: ReturnType<typeof setTimeout> | undefined;
+function startLangsomTimer() {
+  clearTimeout(langsomTimer);
+  const gen = loadGeneration;
+  langsomTimer = setTimeout(() => {
+    if (gen === loadGeneration && useStore.getState().status === 'loading') useStore.setState({ langsomt: true });
+  }, loadTiming.langsomtMs);
+}
+// Kører hent(); hvert kald af nytForsoeg starter hent() igen ved siden af. Første svar vinder; fejler kun, når alle er fejlet.
+function hentMedForsoeg<T>(hent: () => Promise<T>): Promise<T> {
+  const gen = loadGeneration;
+  return new Promise<T>((resolve, reject) => {
+    let iGang = 0;
+    const start = () => {
+      iGang++;
+      hent().then(resolve, (e) => {
+        if (--iGang === 0) reject(e);
+        else if (gen === loadGeneration && useStore.getState().status === 'loading') useStore.setState({ langsomt: true }); // knappen igen med det samme
+      });
+    };
+    nytForsoeg = start;
+    start();
+  });
+}
 // Læsningen af den lokale kopi, startet synkront i load(); Task 6b anvender resultatet.
 let kopiLaesning: Promise<LokalKopi | null> | null = null;
 export const hentKopiLaesning = () => kopiLaesning;
@@ -159,7 +192,7 @@ const tomLaesermodel = () => ({
   status: 'idle' as const, source: null, error: null, model: null, aux: null, geo: EMPTY_GEO,
   geoLoading: false, geoLoaded: false, geoFejl: false, biosStatus: 'idle' as const, genCoordsByPerson: {}, parentsUnknownByPerson: {},
   livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [], canonicalIdById: {},
-  friskFejl: false, kopiSkrevet: null, ditVenter: false,
+  friskFejl: false, kopiSkrevet: null, ditVenter: false, ufuldstaendig: false, langsomt: false,
 });
 
 // Fælles skrivevej for auth-tilstanden (spejl af web's brugerId-effekt i Folgesvend.tsx). Skifter den effektive
@@ -188,8 +221,8 @@ export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 // Biografierne hentes i baggrunden efter load() (data/load.ts's loadBios). 'fejl' = ingen bidder lykkedes;
 // 'delvis' = nogle bidder ramte gæsteloftet, resten er stemplet ind.
 export type BiosStatus = 'idle' | 'loading' | 'komplet' | 'delvis' | 'fejl';
-export type DataSource = 'live' | 'cache' | 'seed' | null;
-// Ægte data (frisk eller lokal kopi) — modsat offline-eksempeltræet.
+export type DataSource = 'live' | 'cache' | null;
+// Ægte data (frisk eller lokal kopi).
 export const harRigtigeData = (s: Pick<State, 'source'>) => s.source === 'live' || s.source === 'cache';
 export type Visning = 'familie' | 'generationer' | 'slaegtled';
 export type BrowseSort = 'alpha' | 'born';
@@ -210,17 +243,20 @@ export type TraeTilstand = {
   senestSet: string[];
   // Valgt forælder pr. barn i Generationer (#715); huskes pr. træ.
   foraeldreValg: ForaeldreValg;
+  // Mandslinje eller kvindelinje i Slægt; Slægtens stamtræ står altid i mandslinjen.
+  sporLinje: SporLinje;
 };
 
 // Slægtens stamtræ viser kun Aarbogen (visning 'slaegtled', #714); Dit stamtræ starter i Familie.
 const tomtTrae = (visning: Visning = 'familie'): TraeTilstand => ({
   focusId: null, visning, activeLinje: null, anchorId: null,
   up: [], down: [], snapPath: [], snapDepth: 0, senestSet: [], foraeldreValg: {},
+  sporLinje: 'mand',
 });
 
-function traeMedStart(model: Model, focusId: string, rootId: string): TraeTilstand {
-  const snap = buildSnapPath(model, focusId, rootId);
-  return { ...tomtTrae(), focusId, anchorId: focusId, snapPath: snap.path, snapDepth: snap.depth };
+function traeMedStart(model: Model, focusId: string, rootId: string, sporLinje: SporLinje): TraeTilstand {
+  const snap = buildSnapPath(model, focusId, rootId, sporLinje);
+  return { ...tomtTrae(), focusId, anchorId: focusId, snapPath: snap.path, snapDepth: snap.depth, sporLinje };
 }
 
 // __DEV__-diagnose (#715): antal børn med visningskant. Kan ikke tælles i databasen (family_member_en_foedselsfamilie
@@ -241,9 +277,11 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, 
     (id) => !!model.byId[id],
   ) ?? rootId;
   const { activeLinje } = s.aktivtTrae === 'dit' ? s : s.traeer.dit;
-  const dit = { ...traeMedStart(model, start, rootId), activeLinje, senestSet: lager.senest };
-  const slaegt: TraeTilstand = { ...traeMedStart(model, stamfader, rootId), visning: 'slaegtled' };
-  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt } };
+  // Det gemte linjevalg bruges højst én gang pr. appstart; et valg, læseren nåede at træffe først, vinder.
+  const sporLinje = s.sporLinjeAfgjort ? traeSlot(s, 'dit').sporLinje : lager.sporLinje;
+  const dit = { ...traeMedStart(model, start, rootId, sporLinje), activeLinje, senestSet: lager.senest };
+  const slaegt: TraeTilstand = { ...traeMedStart(model, stamfader, rootId, 'mand'), visning: 'slaegtled' };
+  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt }, sporLinjeAfgjort: true };
 }
 
 // Overgangen kopi → frisk (Task 7b): hvert træ beholdes, hvis dets fokus, anker og spor (efter kanonisering gennem den friske
@@ -255,15 +293,15 @@ function overgangsTraeer(foer: State, model: Model, rootId: string, lager: Fokus
     [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].every((id) => !id || !!model.byId[kan(id)]);
   // traeSlot giver hele staten for det aktive træ: udtræk kun træfelterne.
   const slot = (t: TraeNoegle): TraeTilstand => {
-    const { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } = traeSlot(foer, t);
-    return { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg };
+    const { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje } = traeSlot(foer, t);
+    return { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje };
   };
   // Et fokus, der er slået sammen i den friske model, følges til den kanoniske person (stien genopbygges).
   const kanoniser = (t: TraeTilstand): TraeTilstand => {
     const andet = [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].some((id) => !!id && kan(id) !== id);
     if (!andet || !t.focusId) return t;
     // Kun fokus, anker og spor erstattes; visning, »senest set«, linje og forældrevalg er læserens egne.
-    const { focusId, anchorId, up, down, snapPath, snapDepth } = traeMedStart(model, kan(t.focusId), rootId);
+    const { focusId, anchorId, up, down, snapPath, snapDepth } = traeMedStart(model, kan(t.focusId), rootId, t.sporLinje);
     return { ...t, focusId, anchorId, up, down, snapPath, snapDepth };
   };
   const dit = slot('dit');
@@ -280,7 +318,7 @@ function overgangsTraeer(foer: State, model: Model, rootId: string, lager: Fokus
 
 // Tilstanden for en model bygget af den lokale kopi (Task 6b): som live-grenen i load(), men source 'cache'. Skriver aldrig
 // kopien tilbage. ditVenter: første startkandidat (gemt fokus, ellers »mig«) findes ikke i kopien → Dit stamtræ venter på frisk.
-function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick<State, 'meId' | 'meRolle' | 'harGemtMe'>, friskFejl: boolean): Partial<State> {
+function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick<State, 'meId' | 'meRolle'>, friskFejl: boolean): Partial<State> {
   const d = kopi.data;
   const model: Model = {
     ...buildModel(d.db), ...d.udgaveLag,
@@ -290,7 +328,7 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
   }
   const medBio = withBios(model, d.bioBy ?? {});
-  const { meId, meRolle, harGemtMe } = gemtMe;
+  const { meId, meRolle } = gemtMe;
   const kanon = (id: string | null) => (id ? d.canonicalIdById[id] ?? id : null);
   const kanoniskMe = kanon(meId);
   const foerste = kanon(lager.fokus) ?? kanoniskMe;
@@ -299,6 +337,7 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     source: 'cache',
     error: null,
     friskFejl,
+    ufuldstaendig: false,
     kopiSkrevet: kopi.skrevet,
     ditVenter: foerste !== null && !medBio.byId[foerste],
     model: medBio,
@@ -317,12 +356,10 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     feedPins: d.feedPins ?? [],
     rootId: d.rootId,
     ...startTraeer(foer, medBio, d.rootId, lager, kanoniskMe),
-    relA: d.relAId,
-    relB: d.relBId,
+    ...sammeValg(foer, d.canonicalIdById),
     canonicalIdById: d.canonicalIdById,
     meId: kanoniskMe,
     meRolle,
-    harGemtMe,
     ditStartId: gyldigtIdIModel(foer.ditStartId, medBio),
     ditTilId: gyldigtDitTil(foer, medBio),
   };
@@ -346,20 +383,23 @@ export type State = TraeTilstand & {
   // Lokal kopi (Task 6b): den friske hentning fejlede, mens kopien vises; kopiens skrivetidspunkt; Dit stamtræ venter på
   // frisk hentning, fordi gemt fokus/»mig« ikke findes i kopien; fornyetEpoch tælles op af den stille overgang (Task 7a).
   friskFejl: boolean;
+  // #444 §3: det viste friske svar mangler oplysninger, der ikke kunne hentes. Altid false for en kopi.
+  ufuldstaendig: boolean;
+  langsomt: boolean; // indlæsningen har varet længere end loadTiming.langsomtMs
   kopiSkrevet: number | null;
   ditVenter: boolean;
   fornyetEpoch: number;
-  // Tælles op ved HVER load() (live og seed), men ikke når biografierne stemples ind: forsiden starter sin strøm
-  // forfra på en ny indlæsning (fx »Prøv igen« efter offline-seed), og genoptager blot, når biografierne kommer.
+  // Tælles op ved hver ny model, men ikke ved fejl eller når biografierne stemples ind: forsiden starter sin strøm
+  // forfra på en ny indlæsning (fx »Prøv igen« efter en fejl), og genoptager blot, når biografierne kommer.
   loadEpoch: number;
-  // Generations-koordinater pr. kanonisk person-id (Task C1's hul-reparation); {} indtil load/SEED.
+  // Generations-koordinater pr. kanonisk person-id (Task C1's hul-reparation); {} indtil load.
   genCoordsByPerson: Record<string, GenCoord[]>;
-  // Marker-gatet "forældre ukendt" pr. kanonisk person-id (grad + proveniens); {} indtil load/SEED.
+  // Marker-gatet "forældre ukendt" pr. kanonisk person-id (grad + proveniens); {} indtil load.
   parentsUnknownByPerson: Record<string, ParentsUnknown>;
   // Strukturerede fødsels-/dødsdatoer pr. kanonisk person-id, til dag-præcise feed-kort
-  // (fase1-design.md §6.1); {} indtil load/SEED (SEED bærer ingen livsdatoer).
+  // (fase1-design.md §6.1); {} indtil load.
   livsdatoBy: LivsdatoBy;
-  // Narrativ-hændelser til arkiv-/hændelseskort; {} indtil load/SEED.
+  // Narrativ-hændelser til arkiv-/hændelseskort; {} indtil load.
   haendelserBy: HaendelserBy;
   // Publicerede minihistorier + redaktionel feed-kurering; tomme værdier degraderer til fase 2.
   storieBy: StorieBy;
@@ -372,8 +412,6 @@ export type State = TraeTilstand & {
 
   meId: string | null;
   meRolle: MeRolle;
-  // Et valg på enheden kan stadig findes, selv om »mig« ryddes i eksempeldata.
-  harGemtMe: boolean;
   // Start og mål for sammenligningen hører kun til Dit stamtræ og gemmes ikke på enheden.
   ditStartId: string | null; // null følger meId
   ditTilId: string | null;
@@ -384,6 +422,9 @@ export type State = TraeTilstand & {
   ditVistUdefra: boolean;
   relA: string | null;
   relB: string | null;
+
+  // Linjevalget er afgjort i denne appstart (læst fra enheden eller valgt af læseren); derefter gælder storens værdi.
+  sporLinjeAfgjort: boolean;
 
   // samme_som-collapse: ethvert medlems-id → kanonisk id (alias-resolution i ruter/fokus/mig).
   canonicalIdById: Record<string, string>;
@@ -411,6 +452,7 @@ export type State = TraeTilstand & {
   // »Prøv igen«, mens den lokale kopi vises: starter kun en ny frisk hentning (kopien, træerne og loadEpoch røres ikke).
   // No-op, når en frisk hentning for den aktuelle generation allerede kører, eller kopien ikke vises.
   genhentFrisk: () => Promise<void>;
+  proevIgen: () => void; // »Prøv igen«, mens status er 'loading' (langsomt)
   loadGeo: () => Promise<void>;
   genhentGeo: () => Promise<void>;
   // Henter kun slægtens og linjernes våben igen (data/vaabenGenhent.ts), så ændringer i redaktionen ses uden genstart.
@@ -440,6 +482,7 @@ export type State = TraeTilstand & {
   moveSnapGen: (delta: number) => void;
   moveSnapSib: (delta: number, opts?: { aktivt?: boolean }) => void;
   vaelgForaelder: (barn: string, foraelder: string) => void;
+  setSporLinje: (l: SporLinje) => void;
   udfoerHandling: (h: Handling) => boolean;
   noterSet: (id: string, trae?: TraeNoegle) => void;
   snapOpenId: () => string | null;
@@ -493,6 +536,8 @@ export const useStore = create<State>((set, get) => ({
   geoFejl: false,
   biosStatus: 'idle',
   friskFejl: false,
+  langsomt: false,
+  ufuldstaendig: false,
   kopiSkrevet: null,
   ditVenter: false,
   fornyetEpoch: 0,
@@ -509,7 +554,6 @@ export const useStore = create<State>((set, get) => ({
   traeer: { dit: tomtTrae(), slaegt: tomtTrae('slaegtled') },
   meId: null,
   meRolle: 'mig',
-  harGemtMe: false,
   ditStartId: null,
   ditTilId: null,
   ditTilLink: null,
@@ -519,6 +563,7 @@ export const useStore = create<State>((set, get) => ({
   ditVistUdefra: false,
   relA: null,
   relB: null,
+  sporLinjeAfgjort: false,
   canonicalIdById: {},
   modelIdentitet: undefined,
   session: null,
@@ -545,6 +590,7 @@ export const useStore = create<State>((set, get) => ({
     }
     const meLaesning = meGeneration; // et »mig«-valg efter dette punkt (også i kopifasen) vinder over det gemte
     friskGen = gen;
+    nytForsoeg = null; // en ældre indlæsnings forsøg må ikke startes herfra
     const skriverSeq = nySeq(); // løbenummer ved indlæsningens start (ældre resultater kan kun kassere)
     let kopiP: Promise<LokalKopi | null>;
     try {
@@ -556,7 +602,7 @@ export const useStore = create<State>((set, get) => ({
     const identitet = get().modelIdentitet;
     // Vises kopien allerede (»Prøv igen« efter en fejl), bliver den stående; kun en frisk hentning startes.
     if (get().source === 'cache' && get().status === 'ready') set({ error: null, geoFejl: false });
-    else set({ status: 'loading', error: null, geoFejl: false });
+    else { set({ status: 'loading', error: null, geoFejl: false, langsomt: false }); startLangsomTimer(); }
     const lagerP = laesFokusLager(); // læses parallelt med hentningen; generationen tjekkes igen efter await
     // Frisk hentning: afventer → landet (kopien ignoreres) | fejlet (kopien vises med friskFejl).
     let friskStatus = 'afventer' as 'afventer' | 'landet' | 'fejlet';
@@ -580,7 +626,7 @@ export const useStore = create<State>((set, get) => ({
         set(patch);
         logVisningskanter(get().model as Model);
       } catch (e) {
-        // En kopi, der ikke kan bygges til en model, er defekt: slet den, og lad fejlvejen falde til eksemplet.
+        // En kopi, der ikke kan bygges til en model, er defekt: slet den, og lad fejlvejen vise beskeden.
         if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('lokal kopi: visning fejlede', e instanceof Error ? e.name : 'UkendtFejl');
         void sletKopi().catch(() => undefined);
       }
@@ -597,15 +643,17 @@ export const useStore = create<State>((set, get) => ({
         if (!delt) { klient = sessionsloesKlient() ?? undefined; } else klient = supabase;
       }
       if (gen !== loadGeneration) return;
-      // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
-      // enkelt 57014 skal ikke efterlade læseren på 5 eksempelpersoner, til appen genstartes.
-      const res = await loadFromSupabase({ klient }).catch(async (e) => {
+      // Ét genforsøg efter en kort pause, før appen viser en fejlbesked: en kold free-tier-base eller et
+      // enkelt 57014 skal ikke efterlade læseren uden Aarbogen.
+      // includePrivat: RLS sender kun private personer til redaktionen, som ser alt i læseren (decisions 2026-11-13), som web.
+      const hent = () => loadFromSupabase({ klient, includePrivat: true }).catch(async (e) => {
         if (gen !== loadGeneration) throw e; // forældet — intet genforsøg
         console.warn('[useStore] indlæsning fejlede — prøver igen:', e);
         await new Promise((r) => setTimeout(r, loadTiming.retryMs));
         if (gen !== loadGeneration) throw e;
-        return loadFromSupabase({ klient });
+        return loadFromSupabase({ klient, includePrivat: true });
       });
+      const res = await hentMedForsoeg(hent);
       // Resultatet er data fra databasen, også når generationen er forældet: skriveren afgør kopiens skæbne
       // (kun sessionsløse resultater kan skrive; skriveren læser aldrig butikkens tilstand). Fejl sluges dér.
       const redaktoerBios = res.sessionsloes ? null : res.loadBios();
@@ -647,13 +695,13 @@ export const useStore = create<State>((set, get) => ({
       }
       const foer = get();
       const fraKopi = foer.source === 'cache';
-      // Et live-valg under læsningen gælder med det samme. Eksempeltræets valg gælder kun i seed-modellen.
+      // Et live-valg under læsningen gælder med det samme.
       const migValgtUnderLaesning = meLaesning !== meGeneration;
       // Et »mig« valgt i kopifasen er ikke gemt (setMe gater på 'live'): valget (sporet uafhængigt af load(), så det
       // overlever »Prøv igen«) vinder og gemmes ved overgangen.
       const kopiValg = fraKopi ? migValgIKopi : null;
-      const { meId, meRolle, harGemtMe } = kopiValg
-        ? { meId: kopiValg.id, meRolle: kopiValg.rolle, harGemtMe: !!kopiValg.id }
+      const { meId, meRolle } = kopiValg
+        ? { meId: kopiValg.id, meRolle: kopiValg.rolle }
         : harRigtigeData(foer) && (migValgtUnderLaesning || !gemtMe) ? foer : gemtMe ?? intetGemtMe;
       const geoBestilt = fraKopi && geoOenskeIKopi;
       migValgIKopi = null;
@@ -673,6 +721,7 @@ export const useStore = create<State>((set, get) => ({
         ...(res.sessionsloes && identitetNu === undefined ? { modelIdentitet: null } : {}),
         error: null,
         friskFejl: false,
+        ufuldstaendig: res.ufuldstaendig ?? false,
         kopiSkrevet: null,
         ditVenter: false,
         aux: res.aux,
@@ -687,12 +736,10 @@ export const useStore = create<State>((set, get) => ({
         storieBy: res.storieBy ?? {},
         feedPins: res.feedPins ?? [],
         rootId: res.rootId,
-        relA: res.relAId,
-        relB: res.relBId,
+        ...sammeValg(foer, res.canonicalIdById),
         canonicalIdById: res.canonicalIdById,
         meId: kanoniskMe,
         meRolle,
-        harGemtMe,
         ditStartId: gyldigtIdIModel(foer.ditStartId, model),
         ditTilId: gyldigtDitTil(foer, model),
       };
@@ -767,9 +814,9 @@ export const useStore = create<State>((set, get) => ({
         },
       );
     } catch (e) {
-      if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge seed oven på en nyere indlæsning
+      if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge en fejlbesked oven på en nyere indlæsning
       friskStatus = 'fejlet';
-      // Frisk → kopi → eksempeldata: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
+      // Frisk → kopi → fejlbesked: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
       let ventTimer: ReturnType<typeof setTimeout> | undefined;
       const kopi = await Promise.race([
         kopiP,
@@ -786,50 +833,24 @@ export const useStore = create<State>((set, get) => ({
           return;
         }
       }
-      // Offline-fallback: indlejret Reventlow-seed, så appen ikke står blank.
-      const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
-      if (gen !== loadGeneration) return;
-      const model: Model = { ...buildModel(SEED.db), ...SEED.udgaveLag };
-      // SEED.geo er allerede fuldt bygget (intet loadGeo() at kalde) — geoLoaded:true gør
-      // loadGeo()-actionen til en no-op i offline-tilstand.
+      // Hverken friske data eller en lokal kopi: ingen model, kun en besked med »Prøv igen« (#820, R38-15). Appen viste før
+      // fem eksempelpersoner, som kunne forveksles med Aarbogen. Læserens egne valg (»mig«, fokus, link) røres ikke.
       stashedLoadGeo = null;
-      migValgIKopi = null; // seed-tilstanden gemmer ikke; et kopi-valg hører ikke til en senere kopi
+      migValgIKopi = null; // et valg fra en kopi, der ikke længere vises, hører ikke til en senere kopi
       geoOenskeIKopi = false;
       geoGeneration++;
-      const foer = get();
-      set({
-        status: 'ready',
-        source: 'seed',
-        error: fejlTekst(e),
-        friskFejl: false,
-        kopiSkrevet: null,
-        ditVenter: false,
-        model,
-        aux: SEED.aux,
-        geo: SEED.geo,
-        geoLoading: false,
-        geoLoaded: true,
-        geoFejl: false,
-        loadEpoch: get().loadEpoch + 1,
-        biosStatus: 'komplet', // SEED bærer sine biografier i db
-        genCoordsByPerson: {}, // SEED bærer ikke generations-koordinater — ingen kandidat-ring i offline-tilstand
-        parentsUnknownByPerson: {}, // SEED bærer ingen forældre_ukendt-markeringer
-        livsdatoBy: {}, // SEED bærer ingen livsdatoer — tidslige feed-kort degraderer til års-niveau
-        haendelserBy: {}, // SEED bærer ingen hændelser — arkiv-/hændelseskort udelades
-        storieBy: {}, // SEED bærer ingen stories — historie-kort udelades
-        feedPins: [], // SEED bærer ingen pins — feed'en vises ukurateret
-        rootId: SEED.rootId,
-        ...startTraeer(foer, model, SEED.rootId, lager, foer.meId ?? gemtMe?.meId ?? null),
-        relA: SEED.relAId,
-        relB: SEED.relBId,
-        canonicalIdById: {}, // seed har ingen samme_som
-        ditStartId: gyldigtIdIModel(foer.ditStartId, model),
-        ditTilId: gyldigtDitTil(foer, model),
-      });
-      logVisningskanter(model);
+      set({ ...tomLaesermodel(), status: 'error', error: fejlTekst(e) });
     } finally {
       if (friskGen === gen) friskGen = null;
+      if (gen === loadGeneration) { clearTimeout(langsomTimer); nytForsoeg = null; }
     }
+  },
+
+  proevIgen: () => {
+    if (get().status !== 'loading') return;
+    set({ langsomt: false });
+    startLangsomTimer();
+    nytForsoeg?.();
   },
 
   genhentFrisk: async () => {
@@ -904,13 +925,11 @@ export const useStore = create<State>((set, get) => ({
         ...gemtMe,
         ditStartId: gemtMe.meId === get().meId ? get().ditStartId : null,
       });
-    } else {
-      set({ harGemtMe: false });
     }
   },
 
   setMe: async (id, rolle = 'mig') => {
-    const generation = ++meGeneration;
+    meGeneration++;
     const { source } = get();
     if (id) set({ meId: id, meRolle: rolle, ditStartId: null });
     else set({
@@ -923,7 +942,6 @@ export const useStore = create<State>((set, get) => ({
     try {
       if (id) await AsyncStorage.multiSet([[ME_KEY, id], [ME_ROLLE_KEY, rolle]]);
       else await AsyncStorage.multiRemove([ME_KEY, ME_ROLLE_KEY]);
-      if (generation === meGeneration) set({ harGemtMe: !!id });
     } catch {
       // ignore
     }
@@ -999,12 +1017,12 @@ export const useStore = create<State>((set, get) => ({
   },
 
   aktiverTrae: (noegle) => {
-    const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } = get();
+    const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje } = get();
     if (noegle === aktivtTrae) return;
     set({
       ...traeer[noegle],
       aktivtTrae: noegle,
-      traeer: { ...traeer, [aktivtTrae]: { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } },
+      traeer: { ...traeer, [aktivtTrae]: { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje } },
     });
   },
 
@@ -1025,7 +1043,7 @@ export const useStore = create<State>((set, get) => ({
     const { model, rootId, aktivtTrae, traeer, source } = state;
     // Eksplicitte indgange tømmer træets valg; stien bygges altid med træets (evt. tømte) valg.
     const foraeldreValg = opts?.nulstilValg ? {} : traeSlot(state, trae).foraeldreValg;
-    const snap = model ? buildSnapPath(model, id, rootId, foraeldreValg) : { path: [id], depth: 0 };
+    const snap = model ? buildSnapPath(model, id, rootId, traeSlot(state, trae).sporLinje, foraeldreValg) : { path: [id], depth: 0 };
     const fokus = { focusId: id, anchorId: id, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth, foraeldreValg };
     if (trae === aktivtTrae) set(fokus);
     else set({ traeer: { ...traeer, [trae]: { ...traeer[trae], ...fokus } } });
@@ -1048,7 +1066,7 @@ export const useStore = create<State>((set, get) => ({
     if (visning === 'generationer' && model && focusId) {
       // En allerede gyldig sti (fx efter søskendeskift) beholdes; ellers bygges den med valgene.
       if (slot.snapPath[slot.snapDepth] !== focusId) {
-        const snap = buildSnapPath(model, focusId, rootId, slot.foraeldreValg);
+        const snap = buildSnapPath(model, focusId, rootId, slot.sporLinje, slot.foraeldreValg);
         Object.assign(skift, { snapPath: snap.path, snapDepth: snap.depth });
       }
     } else if (visning === 'slaegtled') {
@@ -1091,10 +1109,10 @@ export const useStore = create<State>((set, get) => ({
   // Variant C: skift mellem søskende på nuværende dybde, genopbyg efterkommer-halen. Atomisk: |delta| overgange
   // på en lokal kopi, ét set; ud over kanten stopper ved kanten.
   moveSnapSib: (delta) => {
-    const { model, snapPath, snapDepth, foraeldreValg } = get();
+    const { model, snapPath, snapDepth, foraeldreValg, sporLinje } = get();
     if (!model || !delta) return;
     const handling: Handling = { type: delta < 0 ? 'left' : 'right' };
-    let t: NavTilstand = { snapPath, snapDepth, foraeldreValg };
+    let t: NavTilstand = { snapPath, snapDepth, foraeldreValg, sporLinje };
     for (let k = 0; k < Math.abs(delta); k++) {
       const ny = anvendHandling(model, t, handling);
       if (!ny) break;
@@ -1111,11 +1129,28 @@ export const useStore = create<State>((set, get) => ({
     get().udfoerHandling({ type: 'skift', barn, foraelder });
   },
 
+  // Skift af linje i Dit stamtræ: fokus beholdes, swipes tømmes, og sporet bygges om. Den valgte linje igen gør intet,
+  // så egne swipes ikke går tabt.
+  setSporLinje: (l) => {
+    const state = get();
+    const dit = traeSlot(state, 'dit');
+    if (dit.sporLinje === l) return;
+    const { model, rootId, aktivtTrae, traeer } = state;
+    const skift: Partial<TraeTilstand> = { sporLinje: l, foraeldreValg: {} };
+    if (model && dit.focusId) {
+      const snap = buildSnapPath(model, dit.focusId, rootId, l);
+      Object.assign(skift, { snapPath: snap.path, snapDepth: snap.depth });
+    }
+    if (aktivtTrae === 'dit') set({ ...skift, sporLinjeAfgjort: true });
+    else set({ traeer: { ...traeer, dit: { ...traeer.dit, ...skift } }, sporLinjeAfgjort: true });
+    AsyncStorage.setItem(SPOR_LINJE_KEY, l).catch(() => undefined);
+  },
+
   // Samme overgang som UI'et; false hvis den er umulig eller et no-op.
   udfoerHandling: (h) => {
-    const { model, snapPath, snapDepth, foraeldreValg } = get();
+    const { model, snapPath, snapDepth, foraeldreValg, sporLinje } = get();
     if (!model) return false;
-    const ny = anvendHandling(model, { snapPath, snapDepth, foraeldreValg }, h);
+    const ny = anvendHandling(model, { snapPath, snapDepth, foraeldreValg, sporLinje }, h);
     if (!ny) return false;
     set({ ...ny, focusId: ny.snapPath[ny.snapDepth] });
     return true;
@@ -1126,7 +1161,7 @@ export const useStore = create<State>((set, get) => ({
     return snapPath[snapDepth] ?? null;
   },
 
-  // §9.2 linje-hop: spring fokus til linjens stamfader + filtrér gren (+ seed B/C).
+  // §9.2 linje-hop: spring fokus til linjens stamfader + filtrér gren (+ start B/C).
   pickLinje: (linje, headId) => {
     if (!headId) return;
     get().gaaTil(headId);
@@ -1163,7 +1198,7 @@ export const useStore = create<State>((set, get) => ({
       set({ redaktionModel: model, redaktionAux: res.aux, redaktionStatus: 'ready' });
     } catch {
       if (gen !== redaktionGeneration) return; // en forældet fejl må ikke overskrive nyere tilstand
-      // Redaktion skal VIDE hvis det fejler — ingen seed-fallback. Kaldere tjekker redaktionStatus.
+      // Redaktion skal VIDE hvis det fejler — ingen fallback. Kaldere tjekker redaktionStatus.
       set({ redaktionStatus: 'error' });
     }
   },
@@ -1302,12 +1337,15 @@ useStore.subscribe((st, prev) => {
 export const selectMeId = (s: State): string | null =>
   s.meId ? (s.canonicalIdById[s.meId] ?? s.meId) : null;
 
-export const selectDitTilManglerOffline = (s: State): boolean =>
-  s.source === 'seed' && s.ditTilLink !== null && s.ditTilId === null;
-
 function gyldigtIdIModel(id: string | null, model: Model | null, canonicalIdById = model?.canonicalIdById): string | null {
   const kanonisk = id ? canonicalIdById?.[id] ?? id : null;
   return kanonisk && model?.byId[kanonisk] ? kanonisk : null;
+}
+
+// »Er vi i familie?«: kun læseren vælger de to personer (R38-07). Et valg, modellen ikke kender (endnu), bliver stående, så et
+// link overlever, at den lokale kopi mangler personen; skærmen viser feltet tomt imens.
+function sammeValg(s: State, kanon: Record<string, string>): Pick<State, 'relA' | 'relB'> {
+  return { relA: s.relA && (kanon[s.relA] ?? s.relA), relB: s.relB && (kanon[s.relB] ?? s.relB) };
 }
 
 function gyldigtDitTil(s: State, model: Model): string | null {

@@ -8,13 +8,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import { navigate, saetNavigationsvagt, usePath } from '../router';
 import { hentUgemtSpoergsmaal, ugemteFormularer } from '../data/ugemt';
+import { post, saet } from '../test/historikFixtur';
 
 const mocks = vi.hoisted(() => ({
   authCb: null as null | ((event: string, userId: string | null) => void),
   currentSession: vi.fn(), signOut: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonEvidence: vi.fn(),
   fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
-  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), fetchHistorik: vi.fn(),
+  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchSletPreview: vi.fn(), fetchForaeldreKonfliktAntal: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchMatchPersoner: vi.fn(), fetchIkkeSammeSomPar: vi.fn(), fetchSammeSomPar: vi.fn(), fetchMatchAudit: vi.fn(), fetchFamilyGraph: vi.fn(),
   kortListe: vi.fn(), kortRegister: vi.fn(),
@@ -57,7 +58,7 @@ vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: (
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
@@ -65,6 +66,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
 }));
 
 import Redaktion from '../Redaktion';
+import { UgemtFelt } from '../components/UgemtFelt';
 
 const session = (userId: string, role = 'redaktion'): RedSession => ({ email: `${userId}@example.dk`, role, userId });
 const pers = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
@@ -97,10 +99,11 @@ beforeEach(() => {
   mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-1', 'Anna Eksempel'), pers('-2', 'Bent Eksempel')]);
   mocks.fetchSources.mockResolvedValue([]);
   mocks.fetchPersonEvidence.mockImplementation(async (id: string) => (id !== '-1' ? { felter: {}, koen: null } : { koen: null, felter: { foedt: [{
-    felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, oplysninger: [oplysning] }] } }));
+    felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [oplysning] }] } }));
   for (const f of [mocks.fetchHaendelserForPerson, mocks.fetchStoriesForPerson, mocks.fetchNarrativer, mocks.fetchPersonRelationer,
-    mocks.fetchSammeSomLinks, mocks.fetchRedPersonMedia, mocks.fetchEntityRecords, mocks.fetchHistorik,
+    mocks.fetchSammeSomLinks, mocks.fetchRedPersonMedia, mocks.fetchEntityRecords,
     mocks.fetchMatchPersoner, mocks.fetchIkkeSammeSomPar, mocks.fetchSammeSomPar, mocks.fetchMatchAudit]) f.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   for (const f of [mocks.fetchForaeldreUkendtMarkering, mocks.fetchForaeldreSlot, mocks.fetchBarnFamilie, mocks.loadModel]) f.mockResolvedValue(null);
   mocks.fetchPersonFamilie.mockResolvedValue({ somPartner: [], somBarn: [] });
   mocks.fetchFamilyGraph.mockResolvedValue({ unions: [], parentChild: [] });
@@ -113,7 +116,6 @@ afterEach(iRo);
 
 const send = (event: string, userId: string | null) => act(async () => { mocks.authCb!(event, userId); });
 const klik = (navn: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: navn }));
-const live = () => klik('Øvetilstand til');
 const loginSkaerm = () => screen.queryByRole('heading', { name: 'Redaktør-login' });
 const findUgemtDialog = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const sti = () => window.location.pathname;
@@ -182,7 +184,7 @@ describe('logout udefra lukker straks', () => {
 
   test('åben bekræftelse (»Slet oplysning«) oven på ugemt tekst', async () => {
     mocks.fetchPersonEvidence.mockResolvedValue({ koen: null, felter: { foedt: [{ felt: 'foedt', faktatype: 'foedt', factId: -5,
-      konklusionAssertionId: -31, uenig: false, oplysninger: [oplysning, { ...oplysning, assertionId: -32, erKonklusion: false, vaerdi: '1705 i Eksempelby' }] }] } });
+      konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [oplysning, { ...oplysning, assertionId: -32, erKonklusion: false, vaerdi: '1705 i Eksempelby' }] }] } });
     render(<App />);
     fireEvent.click(await screen.findByText('2 oplysninger'));
     fireEvent.click((await screen.findAllByTitle('Redigér'))[0]);
@@ -208,7 +210,6 @@ describe('logout udefra lukker straks', () => {
     mocks.submitChange.mockReturnValue(svar.promise);
     render(<App />);
     await screen.findByText('1 oplysning');
-    live();
     await skriv();
     fireEvent.click(screen.getByText('Gem ændring'));
     await send('SIGNED_OUT', null);
@@ -226,7 +227,6 @@ describe('et sent svar rører ikke den næste session', () => {
     mocks.submitChange.mockReturnValue(svar.promise);
     render(<App />);
     await screen.findByText('1 oplysning');
-    live();
     await skriv();
     fireEvent.click(screen.getByText('Gem ændring'));
     await send('SIGNED_OUT', null);
@@ -243,13 +243,24 @@ describe('et sent svar rører ikke den næste session', () => {
     expect(sti()).toBe('/redaktion/person/-1');
   });
 
+  test('nyt gods og svaret »Bliv«: knappen står ikke klar til at oprette det samme igen (#820)', async () => {
+    mocks.submitChange.mockResolvedValue(gemt('-77'));
+    navigate('/redaktion/estate');
+    render(<><App /><UgemtFelt noegle="proeve" navn="Opdigtet formular" tekst="ugemt" aendret nulstil={() => undefined} /></>);
+    fireEvent.change(await screen.findByPlaceholderText('Søg…'), { target: { value: 'Opdigtet Gods' } });
+    klik('+ Opret gods »Opdigtet Gods«');
+    fireEvent.click(await screen.findByRole('button', { name: 'Bliv' }));
+    expect(sti()).toBe('/redaktion/estate');
+    expect(screen.queryByRole('button', { name: '+ Opret gods »Opdigtet Gods«' })).toBeNull();
+    expect(mocks.submitChange).toHaveBeenCalledTimes(1);
+  });
+
   test.each([['logout', null], ['brugerskift', 'u2']])('nyt gods oprettet lige før %s åbnes ikke bagefter', async (_navn, bruger) => {
     const svar = udsat<unknown>();
     mocks.submitChange.mockReturnValue(svar.promise);
     navigate('/redaktion/estate');
     render(<App />);
     fireEvent.change(await screen.findByPlaceholderText('Søg…'), { target: { value: 'Opdigtet Gods' } });
-    live();
     klik('+ Opret gods »Opdigtet Gods«');
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     mocks.currentSession.mockResolvedValue(session('u2'));
@@ -265,7 +276,6 @@ describe('et sent svar rører ikke den næste session', () => {
     mocks.submitChange.mockReturnValueOnce(svar.promise);
     render(<App />);
     const nyt = await screen.findByText('+ Nyt partnerskab');
-    live();
     fireEvent.click(nyt);
     fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Cilla Eksempel' } });
     klik('+ Findes ikke? Opret »Cilla Eksempel«');
@@ -295,7 +305,6 @@ describe('et sent svar rører ikke den næste session', () => {
     navigate('/redaktion/sammenlign');
     render(<App />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
-    live();
     klik('Markér som ny person');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Afvis kandidaterne' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
@@ -307,7 +316,7 @@ describe('et sent svar rører ikke den næste session', () => {
     expect(mocks.submitChange).toHaveBeenCalledTimes(1);
   });
 
-  // Sammenlægningen læser stedets historik, før den skriver; skiftet kan ske imens.
+  // Sammenlægningen sendes et øjeblik efter klikket (bag Steders spærre); skiftet kan ske imens.
   test('sammenlægning af steder sendes ikke i en andens navn', async () => {
     const sted = (id: string, navn: string) => ({ id, navn, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null,
       koord_sikkerhed: null, wikidata_qid: null, fakta: 1, godser: 0, godssted_for: [], laast_7b: false });
@@ -317,25 +326,42 @@ describe('et sent svar rører ikke den næste session', () => {
     navigate('/redaktion/steder');
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: /^Eksempelby/ }));
-    live();
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }).disabled).toBe(false));
     klik('Læg sammen…');
     const d = within(await screen.findByRole('dialog', { name: /^Læg ›/ }));
     fireEvent.change(d.getByLabelText('Mål'), { target: { value: 'Eksempelrup' } });
     fireEvent.click(await d.findByRole('option', { name: /^Eksempelrup/ }));
-    const historik = udsat<unknown[]>();
     const knap = d.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' });
     await waitFor(() => expect(knap.disabled).toBe(false));
-    mocks.fetchHistorik.mockClear();
-    mocks.fetchHistorik.mockReturnValueOnce(historik.promise);
-    fireEvent.click(knap);
-    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledTimes(1));
     mocks.currentSession.mockResolvedValue(session('u2'));
-    await send('SIGNED_IN', 'u2');
-    await iRo();
-    await act(async () => { historik.resolve([]); });
+    await act(async () => { fireEvent.click(knap); mocks.authCb!('SIGNED_IN', 'u2'); });
     await iRo();
     expect(mocks.submitChange).not.toHaveBeenCalled();
+  });
+
+  test.each([['logout', null], ['brugerskift', 'u2']])('en fortrydelse, der er undervejs ved %s, låser ikke Steder for den næste', async (_navn, bruger) => {
+    mocks.hentHistorik.mockResolvedValue({ saet: [saet({ poster: [post(-1)] })], naeste_foer_id: null });
+    mocks.kortListe.mockResolvedValue({ steder: [], godser: [] });
+    mocks.kortRegister.mockResolvedValue([]);
+    const svar = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(svar.promise);
+    const nytSted = () => screen.findByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' });
+    render(<App />);
+    await screen.findByTestId('historik-raekke');
+    fireEvent.click(within(screen.getByTestId('historik-raekke')).getByRole('button', { name: 'Fortryd' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('Steder'));
+    expect((await nytSted()).disabled).toBe(true);
+    mocks.currentSession.mockResolvedValue(session('u2'));
+    await send(bruger ? 'SIGNED_IN' : 'SIGNED_OUT', bruger);
+    if (!bruger) await send('SIGNED_IN', 'u2');
+    await iRo();
+    expect((await nytSted()).disabled).toBe(false);
+    const hentet = mocks.kortListe.mock.calls.length;
+    await act(async () => { svar.resolve(gemt()); });
+    await iRo();
+    expect((await nytSted()).disabled).toBe(false);
+    expect(mocks.kortListe.mock.calls.length).toBe(hentet);
   });
 
   test('brugerskift til en anden redaktør: den forriges ugemte tekst er væk, og formularen åbner ren', async () => {

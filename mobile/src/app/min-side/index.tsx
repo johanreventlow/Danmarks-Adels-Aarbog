@@ -4,6 +4,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { HENTFEJL_TITEL, ProevIgen } from '@/components/HentFejl';
 import { InitialBadge } from '@/components/InitialBadge';
 import { MigValg } from '@/components/MigValg';
 import { TopBar } from '@/components/TopBar';
@@ -20,6 +21,7 @@ export default function Konto() {
   const rolleFejl = useStore((s) => s.rolleFejl);
   const hydrateAuth = useStore((s) => s.hydrateAuth);
   const doSignOut = useStore((s) => s.doSignOut);
+  const hentFejlet = useStore((s) => s.status === 'error');
   const harModel = useStore((s) => s.model !== null);
   const mig = useStore(selectMeBeskrivelse);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -39,7 +41,7 @@ export default function Konto() {
               </View>
             </View>
             {rolleFejl ? (
-              <Pressable onPress={() => hydrateAuth()} style={{ marginTop: 10 }}>
+              <Pressable accessibilityRole="button" onPress={() => hydrateAuth()} style={{ marginTop: 10 }}>
                 <Mono size={11} color={Colors.bordeaux}>{rolleFejl} — tryk for at prøve igen</Mono>
               </Pressable>
             ) : null}
@@ -51,7 +53,7 @@ export default function Konto() {
               Log ind for at gemme bogmærker på tværs af dine enheder. Redaktører kan
               derudover bidrage med rettelser.
             </Body>
-            <Pressable style={styles.loginBtn} onPress={() => setLoginOpen(true)}>
+            <Pressable accessibilityRole="button" style={styles.loginBtn} onPress={() => setLoginOpen(true)}>
               <BtnLabel color={Colors.ink}>Log ind</BtnLabel>
             </Pressable>
           </View>
@@ -63,16 +65,22 @@ export default function Konto() {
             {mig && <Body>{mig}</Body>}
             <MigValg />
           </View>
+        ) : hentFejlet ? (
+          <View style={[styles.card, styles.mig]}>
+            <Serif size={Type.name.fontSize}>Hvem er du i Aarbogen?</Serif>
+            <Body>{HENTFEJL_TITEL}. Dit valg kan ses og ændres, når den er hentet.</Body>
+            <ProevIgen />
+          </View>
         ) : null}
 
         {session && rolle === 'redaktion' ? (
-          <Pressable style={styles.redaktionBtn} onPress={() => router.push('/redaktion')}>
+          <Pressable accessibilityRole="link" style={styles.redaktionBtn} onPress={() => router.push('/redaktion')}>
             <BtnLabel color="#fff">Gå til redaktion</BtnLabel>
           </Pressable>
         ) : null}
 
         {session ? (
-          <Pressable style={styles.logout} onPress={doSignOut}>
+          <Pressable accessibilityRole="button" style={styles.logout} onPress={doSignOut}>
             <BtnLabel color={Colors.danger}>Log ud</BtnLabel>
           </Pressable>
         ) : null}

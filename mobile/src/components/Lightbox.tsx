@@ -8,6 +8,7 @@
 // `uri` er i dag den samme fil som thumbnailen (kun én størrelse findes endnu) — Slice B
 // (media_variant, planen §1-2) skifter kaldernes uri til en 'large'-variant; denne komponent
 // rører ikke ved dét, den viser bare den uri den får.
+import { StatusBar } from 'expo-status-bar';
 import { SignedImage } from './SignedImage';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Mono, Body } from './Typography';
@@ -29,9 +30,16 @@ export function Lightbox({ items, index, onClose, onNavigate }: {
   const cap = mediaCaption(m);
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <SignedImage uri={m.uri} style={styles.image} contentFit="contain" />
+    // Ikke `transparent`: over et gennemsigtigt lag bestemmer skærmen nedenunder statuslinjen, og ur og batteri bliver
+    // sorte på sort.
+    <Modal visible backdropColor={BAGGRUND} animationType="fade" onRequestClose={onClose}>
+      <StatusBar style="light" />
+      {/* Knapperne er søskende til baggrunden, ikke børn: en trykflade er ét element for VoiceOver, så knapper inde i
+          den kan ikke nås (R38-31). Baggrunden er billedet for skærmlæseren; ×-knappen lukker. */}
+      <View style={styles.ramme} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="image" accessibilityLabel={cap || 'Billede'}>
+          <SignedImage uri={m.uri} style={styles.image} contentFit="contain" />
+        </Pressable>
         {(cap || items.length > 1) && (
           <View style={styles.captionWrap} pointerEvents="none">
             {cap ? <Body size={13} color={Colors.inkOnInverse} style={{ textAlign: 'center' }}>{cap}</Body> : null}
@@ -53,15 +61,18 @@ export function Lightbox({ items, index, onClose, onNavigate }: {
         <Pressable accessibilityRole="button" accessibilityLabel="Luk billedevisning" style={styles.closeBtn} onPress={onClose} hitSlop={16}>
           <Mono size={24} color={Colors.inkOnInverse}>×</Mono>
         </Pressable>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
 
+const BAGGRUND = '#181614';
+
 const styles = StyleSheet.create({
+  ramme: { flex: 1 },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10,8,6,.94)',
+    backgroundColor: BAGGRUND,
     alignItems: 'center',
     justifyContent: 'center',
   },

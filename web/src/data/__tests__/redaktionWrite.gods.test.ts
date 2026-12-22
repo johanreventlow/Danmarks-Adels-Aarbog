@@ -122,6 +122,14 @@ describe('oversaetFejl for godsfunktionerne', () => {
       .toBe('Gods 12 har et narrativ, som ikke kan flyttes ved en sammenlægning; flyt eller fjern den først.');
     expect(oversaetFejl('KILDE_FINDES_IKKE: kilde 99 findes ikke')).toBe('Kilde 99 findes ikke.');
   });
+  it('bogens udsagn og ændret-imens, samme tekst som mobilen (#552)', () => {
+    expect(oversaetFejl('RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'))
+      .toBe('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.');
+    expect(oversaetFejl('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'))
+      .toBe('Stedet er ændret af en anden, siden du åbnede det.');
+    expect(oversaetFejl('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'))
+      .toBe('Godset er ændret af en anden, siden du åbnede det.');
+  });
 });
 
 describe('opretPerson (#553)', () => {
@@ -143,5 +151,19 @@ describe('opretPerson (#553)', () => {
     expect(() => planCall(ch({ art: 'opretPerson', subjektType: 'person', payload: { navn: '  ' } }), 'redaktion')).toThrow();
     await expect(submitChange(ch({ art: 'opretPerson', subjektType: 'person', payload: { navn: 'Test' } }), { dryRun: true, role: 'medlem' }))
       .rejects.toThrow(/Oprettelse af person kræver redaktør-rettigheder/);
+  });
+});
+
+// #552: versionsvagten i red_saet_estate.
+describe('saetEstate: forventning', () => {
+  const args = (forventet: { navn: string; slags: string | null }) =>
+    buildRpcCall(ch({ art: 'saetEstate', subjektId: '12', payload: { navn: 'Prøvegård', slags: 'gård', forventet } }))!.args;
+  const grund = { p_estate_id: 12, p_navn: 'Prøvegård', p_slags: 'gård' };
+
+  it('sender altid både navn og art; tom eller null art er »forventet uden art«', () => {
+    expect(args({ navn: 'Eksempelgård', slags: 'stamhus' }))
+      .toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: 'stamhus' });
+    expect(args({ navn: 'Eksempelgård', slags: '' })).toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: null });
+    expect(args({ navn: 'Eksempelgård', slags: null })).toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: null });
   });
 });

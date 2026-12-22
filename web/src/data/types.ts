@@ -45,7 +45,9 @@ export type {
 // starter geo tom (EMPTY_GEO) og vedhæfter denne closure, så place+fact først hentes ved
 // første kort-brug. Core-typen (app-agnostisk) kender ikke loadGeo — kontrakten hører hjemme
 // her, ikke i @daa/core.
-export type AppModel = Model & { loadGeo: () => Promise<Geo> };
+// `ufuldstaendig` (#444 §3): et af opstartens tolerante kald faldt tilbage til tomt, så siden siger det til læseren.
+// loadGeo's `fejl`: steder eller fakta kunne ikke hentes, så få eller ingen punkter ikke betyder »ingen steder« (R38-22).
+export type AppModel = Model & { loadGeo: () => Promise<{ geo: Geo; fejl: boolean }>; ufuldstaendig?: boolean };
 
 // Rå rækker fra Supabase (kun de felter loaderen selecter) — web-specifikke.
 export type RawPerson = {

@@ -23,15 +23,19 @@ const ROLLE: Record<ForaelderSide['rolle'], string> = { far: 'Far', mor: 'Mor', 
 
 type Side = ForaelderSide & { raekke: string[]; idx: number };
 
-export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoegle, stiVersion, maalForaelder, onTraekStatus, onVaelg }: {
+export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoegle, stiVersion, maalForaelder, note, onTraekStatus, onVaelg, onSoeskende }: {
   model: Model; barn: string; vist: string; vistRaekke: string[]; bredde: number; traeNoegle: TraeNoegle;
   stiVersion: number; maalForaelder: string | null;
+  /** »Forældre ikke registreret« om den viste forælder; står på FAR/MOR's linje. */
+  note: string | null;
   onTraekStatus: (s: 'vandret' | 'slip') => void; onVaelg: (foraelder: string) => void;
+  onSoeskende: (id: string) => void; // tryk på en af den viste forælders søskende
 }) {
   const router = useRouter();
   const meId = useStore(selectMeId);
   const visForfar = useStore((s) => traeNoegle === 'dit' && s.meRolle === 'forfar');
   const foraeldreValg = useStore((s) => s.foraeldreValg);
+  const sporLinje = useStore((s) => s.sporLinje);
   const rulRef = useRef<ScrollViewInstance>(null);
   const kortRefs = useRef<Record<string, ViewInstance | null>>({});
   const traekAabent = useRef(false);
@@ -40,10 +44,13 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   const slipSkift = useRef<{ side: number; version: number } | null>(null);
   const stiVersionNu = useRef(stiVersion);
   stiVersionNu.current = stiVersion;
-  // Rækken er én instans pr. træ (nøglen følger ikke barnet); et nyt barn lukker et åbent træk og et ventende fokus.
+  // Rækken er én instans pr. træ (nøglen følger ikke barnet); et nyt barn eller et linjeskift (ny sideorden) lukker et
+  // åbent træk og et ventende fokus.
   const sidsteBarn = useRef(barn);
-  if (sidsteBarn.current !== barn) {
+  const sidsteLinje = useRef(sporLinje);
+  if (sidsteBarn.current !== barn || sidsteLinje.current !== sporLinje) {
     sidsteBarn.current = barn;
+    sidsteLinje.current = sporLinje;
     traekAabent.current = false;
     ventFokus.current = null;
     slipSkift.current = null;
@@ -105,20 +112,20 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   }, [barn]);
 
   const sider = useMemo((): Side[] => {
-    const liste = foraeldreSider(model, barn, vist);
+    const liste = foraeldreSider(model, barn, vist, sporLinje);
     const ramme: ForaelderSide[] = sideIndeks(liste, vist) >= 0 ? liste
       : [{ id: vist, rolle: rolleAf(model, vist), gyldig: false, uenig: false, udgave: null }];
     return ramme.map((s) => {
       let raekke = vistRaekke;
       if (s.id !== vist) {
         // Forælderens egen sti har en efterkommerhale; søskendene er børn af leddet lige over forælderen.
-        const sti = buildSnapPath(model, s.id, null, foraeldreValg);
+        const sti = buildSnapPath(model, s.id, null, sporLinje, foraeldreValg);
         raekke = sti.depth === 0 ? [s.id] : boernIBogensOrden(model, sti.path[sti.depth - 1]).map((p) => p.id);
       }
       if (!raekke.includes(s.id)) raekke = [s.id];
       return { ...s, raekke, idx: raekke.indexOf(s.id) };
     });
-  }, [model, barn, vist, vistRaekke, foraeldreValg]);
+  }, [model, barn, vist, vistRaekke, foraeldreValg, sporLinje]);
   const indeks = Math.max(0, sideIndeks(sider, vist));
   const flere = sider.length > 1;
   // contentOffset gælder kun ved oprettelsen; ændres værdien bagefter, anvender iOS Fabric den igen midt i et stryg.
@@ -156,17 +163,24 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
     return skiftet;
   };
 
+  // Forælderrækkens sider og den vistes plads lige nu, læst i storen; null når barnet ikke længere er i fokus.
+  const nuTilstand = () => {
+    const s = useStore.getState();
+    const nuVist = s.snapPath[s.snapDepth - 1];
+    if (!s.model || s.aktivtTrae !== traeNoegle || s.focusId !== barn || s.snapPath[s.snapDepth] !== barn || !nuVist) return null;
+    const nuSider = foraeldreSider(s.model, barn, nuVist, s.sporLinje);
+    const nu = sideIndeks(nuSider, nuVist);
+    return nu === -1 ? null : { nuSider, nu };
+  };
+
   // Træk-kontrakten: et slut-event afgøres kun ud fra sit offset og storens tilstand nu (aldrig eventhistorik).
   // kunSkift: iOS' mål ved slip kan kun give et skift; tilbagerul afgøres først af hvilepositionen (momentum-slut).
   const afgoer = (x: number, kunSkift = false) => {
     if (!traekAabent.current || !bredde) return;
     if (kunSkift && Math.abs(x - Math.round(x / bredde) * bredde) > PAA_SIDEN) return;
-    const s = useStore.getState();
-    const nuVist = s.snapPath[s.snapDepth - 1];
-    if (!s.model || s.aktivtTrae !== traeNoegle || s.focusId !== barn || s.snapPath[s.snapDepth] !== barn || !nuVist) return;
-    const nuSider = foraeldreSider(s.model, barn, nuVist);
-    const nu = sideIndeks(nuSider, nuVist);
-    if (nu === -1) return;
+    const tilstand = nuTilstand();
+    if (!tilstand) return;
+    const { nuSider, nu } = tilstand;
     const side = Math.round(x / bredde);
     if (Math.abs(x - side * bredde) > PAA_SIDEN) { rulRulTil(nu); return; } // mellem to sider
     if (side === nu) return;
@@ -177,6 +191,14 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
     if (!vaelg(maal.id)) { slipSkift.current = null; rulRulTil(nu); }
   };
   const rulRulTil = (side: number) => rulRef.current?.scrollTo({ x: side * bredde, animated: true });
+
+  // Et linjeskift eller nyt barn lukker trækket, men rækkens momentum kan stadig lande på den gamle plads: rul
+  // tilbage til den viste side uden at vælge nogen.
+  const retTilVist = (x: number) => {
+    const tilstand = nuTilstand();
+    if (!bredde || !tilstand || Math.abs(x - tilstand.nu * bredde) <= PAA_SIDEN) return;
+    rulRef.current?.scrollTo({ x: tilstand.nu * bredde, animated: false });
+  };
 
   const naboer = [sider[indeks - 1], sider[indeks + 1]].filter((s): s is Side => !!s && s.gyldig);
   const handlinger = naboer.map((s) => ({ name: `vis-${s.id}`, label: handlingTekst(model, sider, s) }));
@@ -198,7 +220,11 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
           const maal = e.nativeEvent.targetContentOffset;
           if (maal) afgoer(maal.x, true);
         }}
-        onMomentumScrollEnd={(e) => afgoer(e.nativeEvent.contentOffset.x)}
+        onMomentumScrollEnd={(e) => {
+          const { x } = e.nativeEvent.contentOffset;
+          if (traekAabent.current) afgoer(x);
+          else retTilVist(x);
+        }}
       >
         {sider.map((side, si) => {
           const erVist = si === indeks;
@@ -229,10 +255,12 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
                   : null;
                 if (i !== side.idx) {
                   return (
-                    <View key={id} style={[styles.kort, mig && styles.kortMig, { left: x, opacity: SOESKENDE_OPACITET }]}>
+                    <Pressable key={id} disabled={!erVist} onPress={() => onSoeskende(id)} accessibilityRole="button"
+                      accessibilityHint="Flytter visningen hertil"
+                      style={[styles.kort, mig && styles.kortMig, { left: x, opacity: SOESKENDE_OPACITET }]}>
                       {navn}
                       {titelLinje}
-                    </View>
+                    </Pressable>
                   );
                 }
                 return (
@@ -260,11 +288,23 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
         })}
       </ScrollView>
       {/* FAR/MOR over kortets øverste kant, så kortet har samme linjer som søskendekortene. Falmer med kortet;
-          skærmlæseren hører rollen i kortets egen tekst. */}
-      <Animated.View pointerEvents="none" testID="foraelder-etiket" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={[styles.etiket, { left: bredde / 2 - CARD_W / 2 + 14, opacity: opacitet }]}>
-        <Mono size={8} color={Colors.goldInk} style={{ letterSpacing: 8 * 0.12 }}>{sider[indeks]?.rolle.toUpperCase()}</Mono>
-      </Animated.View>
+          skærmlæseren hører rollen i kortets egen tekst. Noten står efter etiketten, falmer ikke og læses op. */}
+      <View pointerEvents="none" testID="foraelder-etiketlinje"
+        style={[styles.etiketLinje, note ? styles.etiketLinjeMedNote : { left: bredde / 2 - CARD_W / 2 + 14 }]}>
+        <Animated.View testID="foraelder-etiket" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+          style={[styles.etiket, { opacity: opacitet }]}>
+          <Mono size={8} color={Colors.goldInk} style={{ letterSpacing: 8 * 0.12 }}>{sider[indeks]?.rolle.toUpperCase()}</Mono>
+        </Animated.View>
+        {note ? (
+          <>
+            <Mono size={9} color={Colors.inkMuted} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              {' · '}
+            </Mono>
+            <Mono testID="foraelder-note" size={9} color={Colors.inkMuted} numberOfLines={1} adjustsFontSizeToFit
+              style={styles.note}>{note}</Mono>
+          </>
+        ) : null}
+      </View>
       {flere ? (
         <View pointerEvents="none" style={styles.prikker}>
           {sider.map((s, i) => {
@@ -321,7 +361,10 @@ const styles = StyleSheet.create({
   kortMedPrikker: { paddingBottom: PRIK + 6 },
   mig: { position: 'absolute', top: 6, right: 9, letterSpacing: 0.8 },
   // Lige over kortets kant, i mellemrummet til rækken ovenover (GAP_V = 34 pt).
-  etiket: { position: 'absolute', top: -ETIKET_OVER_KORT },
+  etiketLinje: { position: 'absolute', top: -ETIKET_OVER_KORT, flexDirection: 'row' },
+  etiketLinjeMedNote: { left: 8, right: 8, justifyContent: 'center' },
+  etiket: { flexShrink: 0 },
+  note: { flexShrink: 1, letterSpacing: 9 * 0.04 },
   uenig: { marginTop: 3, letterSpacing: 0.4, textTransform: 'uppercase' },
   titel: { marginTop: 7, fontFamily: Fonts.sansMedium },
   prikker: {

@@ -231,7 +231,7 @@ describe('GeoMap (kort spor 4)', () => {
     const { udloes, setText } = await monter([sogn, sogn, sogn, kirke, { ...kirke, detalje: ' koret ' }]);
     udloes('mousemove', 'kort-steder', klik(kirke));
     expect(setText).toHaveBeenCalledWith(
-      'Testrup Sogn · Testrup Kirke (koret) · 2 personer/godser · omtrentlig placering',
+      'Testrup Sogn · Testrup Kirke (koret) · 2 personer · omtrentlig placering',
     );
   });
 
@@ -243,7 +243,7 @@ describe('GeoMap (kort spor 4)', () => {
       { ...kirke, factId: '2', aar: medAar(1710) },
     ], { periode: { fra: 1700, til: 1750 } });
     udloes('mousemove', 'kort-steder', klik(kirke));
-    expect(setText).toHaveBeenCalledWith('Testrup Kirke (bygning) · placeret ved Bydel');
+    expect(setText).toHaveBeenCalledWith('Testrup Kirke (bygning) · placeret ved Bydel · 1 person');
   });
 
   it('klik på et sted med to personer åbner boksen; Escape lukker', async () => {
@@ -275,7 +275,7 @@ describe('GeoMap (kort spor 4)', () => {
     const { udloes, } = await monter([SIKKER, SIKKER_DOED]);
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
     expect(screen.getByRole('dialog')).toBeTruthy();
-    const container = screen.getByRole('dialog').parentElement!.parentElement!.firstElementChild as HTMLElement;
+    const container = screen.getByTestId('kort-flade');
     fireEvent.keyDown(container, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -329,6 +329,45 @@ describe('GeoMap (kort spor 4)', () => {
     expect(onVaelgGods).toHaveBeenCalledWith('g1');
   });
 
+  it('et sted med kun én vielse åbner boksen (ingen genvej)', async () => {
+    const vielse: GeoPoint = {
+      ...SIKKER, kind: 'vielse', personId: null, unionId: 'f1', partnere: ['per1', 'per2'], aar: [{ fra: 1783, til: 1783, omtrentlig: false, relationId: null }],
+    };
+    const { udloes, onVaelgPerson } = await monter([vielse]);
+    act(() => udloes('click', 'kort-steder', klik(vielse)));
+    expect(onVaelgPerson).not.toHaveBeenCalled();
+    expect(screen.getByRole('group', { name: 'Vielse 1783: Navn per1 og Navn per2' })).toBeTruthy();
+  });
+
+  it('M4: klik på en udateret (grå) vielse med periodefilter viser én vielsesgruppe med begge navne', async () => {
+    const udateret: GeoPoint = { ...SIKKER, kind: 'vielse', personId: null, unionId: 'f1', partnere: ['per1', 'per2'], aar: [], year: null };
+    const dateret: GeoPoint = { ...SIKKER, placeId: 'p7', lat: 57, lon: 9, aar: [{ fra: 1720, til: 1720, omtrentlig: false, relationId: null }] };
+    const { udloes } = await monter([udateret, dateret], { periode: { fra: 1700, til: 1750 } });
+    act(() => udloes('click', 'kort-graa', klik(udateret)));
+    const grupper = screen.getAllByRole('group');
+    expect(grupper).toHaveLength(1);
+    expect(grupper[0].getAttribute('aria-label')).toBe('Vielse: Navn per1 og Navn per2');
+  });
+
+  it('med fokusPersonId åbner et klik altid boksen (aldrig genvejen til siden, man står på)', async () => {
+    const { udloes, onVaelgPerson } = await monter([SIKKER], { ekstra: { fokusPersonId: 'per1' } });
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(onVaelgPerson).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Købstad' })).toBeTruthy();
+    expect(screen.getByText('Født')).toBeTruthy();
+  });
+
+  it('Escape i boksen og på kortet er defaultPrevented, så en lightbox udenom ikke lukker med', async () => {
+    const { udloes } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(false);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    const container = screen.getByTestId('kort-flade');
+    expect(fireEvent.keyDown(container, { key: 'Escape' })).toBe(false);
+    // Uden åben boks røres hændelsen ikke (lightboxen må selv lukke).
+    expect(fireEvent.keyDown(container, { key: 'Escape' })).toBe(true);
+  });
+
   it('uden callbacks sker der intet ved klik (minikort, lightbox)', async () => {
     const { udloes } = await monter([SIKKER, SIKKER_DOED], { udenCallbacks: true });
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
@@ -362,7 +401,7 @@ describe('GeoMap (kort spor 4)', () => {
       ({ features: [{ properties: { noegle: stedsnoegle(p) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }] });
     udloes('mousemove', 'kort-steder', hent(LAANT));
     udloes('mousemove', 'kort-steder', hent(SIKKER));
-    expect(setText).toHaveBeenNthCalledWith(1, 'Huset (bygning) · placeret ved Bydel');
+    expect(setText).toHaveBeenNthCalledWith(1, 'Huset (bygning) · placeret ved Bydel · 1 person');
     expect(setText).toHaveBeenNthCalledWith(2, expect.stringContaining('Købstad'));
     udloes('mouseleave', 'kort-steder');
     expect(fjern).toHaveBeenCalled();
@@ -377,7 +416,7 @@ describe('GeoMap (kort spor 4)', () => {
   it('hover i explorer nævner antal', async () => {
     const { setText, udloes } = await monter([SIKKER, SIKKER_DOED]);
     udloes('mousemove', 'kort-steder', klik(SIKKER));
-    expect(setText).toHaveBeenCalledWith('Købstad · 2 personer/godser');
+    expect(setText).toHaveBeenCalledWith('Købstad · 2 personer');
   });
 
   it('lagskift sætter data igen, men tilpasser ikke udsnittet; periodeskift gør', async () => {
@@ -404,6 +443,24 @@ describe('GeoMap (kort spor 4)', () => {
   it('explorer med tilpasMaxZoom 8 tilpasser sig højst til 8 (Livsrejse-fuldskærm, spec 2026-12-20)', async () => {
     const stor = await monter(LIVSREJSE_KANTTILFAELDE.etSted.points, { ekstra: { tilpasMaxZoom: 8 } });
     expect(stor.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 60, maxZoom: 8 }));
+  });
+
+  it('hjemområdet holder fjerne steder ude; »alle« tager også et fjernt sted uden årstal med (#820, R38-19)', async () => {
+    const hjemme = { ...SIKKER, lat: 55.5, lon: 11.5 };
+    const fjern = { ...SIKKER, placeId: 'fjern', navn: 'Fjernby', lat: 38.7, lon: -9.1, aar: [] } as GeoPoint;
+    const valg = { periode: { fra: 1000, til: 2100 }, visUdenAar: true };
+    const { gengiv, fitBounds } = await monter([hjemme, fjern], { ...valg, ekstra: { hjemomraadet: true } });
+    const vest = () => (fitBounds.mock.lastCall![0] as [[number, number], [number, number]])[0][0];
+    expect(vest()).toBeCloseTo(11.5);
+    gengiv([hjemme, fjern], { ...valg, ekstra: { hjemomraadet: false } });
+    expect(vest()).toBeCloseTo(-9.1);
+  });
+
+  it('på et lavt kort med filterknapper tager luften højst en andel af pladsen (#820, R38-19)', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(288);
+    const { fitBounds } = await monter([SIKKER], { ekstra: { filtre: <span /> } });
+    expect(fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: { top: 70, bottom: 20, left: 35, right: 35 } }));
   });
 
   it('minikortet starter højst på landsdelsniveau (projektejeren 20/12)', async () => {
@@ -472,7 +529,7 @@ describe('GeoMap (kort spor 4)', () => {
       const { udloes, udloesKort, onVaelgPerson } = await monter([SIKKER], { styret: true });
       fireEvent.click(screen.getByRole('button', { name: 'Lag' }));
       expect(screen.getByRole('dialog', { name: 'Lag' })).toBeTruthy();
-      const kortflade = screen.getByTestId('kort-filtre').parentElement!.firstElementChild as HTMLElement;
+      const kortflade = screen.getByTestId('kort-flade');
       // Tryk (pointerdown) lukker filteret via dokument-lytteren; først derefter kommer MapLibres click.
       fireEvent.pointerDown(kortflade);
       vi.spyOn(mapProto, 'queryRenderedFeatures').mockReturnValue([]);

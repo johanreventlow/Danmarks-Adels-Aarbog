@@ -1,4 +1,4 @@
-import { byggEjerraekke, distanceKm, kortStedEgenskaber, periodeTekst, periodeStatus, stedEtiket, type EjerRaekke, type GeoKind, type GeoPoint, type KortSamling, type KortStedEgenskaber, type Model, type ModelPerson, type Periode, type Union } from '@daa/core';
+import { byggEjerraekke, distanceKm, kortStedEgenskaber, kortStedRaekker, samlKortSteder, periodeTekst, periodeStatus, stedEtiket, type EjerRaekke, type GeoKind, type GeoPoint, type KortRaekke, type KortSamling, type KortStedEgenskaber, type KortStedSamlet, type Model, type ModelPerson, type Periode, type Union } from '@daa/core';
 import { ejerRelationer, ejerTekst } from './besiddelser';
 import type { Aux } from './types';
 
@@ -6,7 +6,7 @@ type LatLon = { lat: number; lon: number };
 type Omtrentlig = 'alle' | 'nogle' | 'ingen';
 
 export type KortSted = { noegle: string; lat: number; lon: number; navn: string; slags: 'gods' | 'sted';
-  antal: number; personer: number; godser: number; daempet: boolean; omtrentlig: Omtrentlig;
+  antal: number; personer: number; vielser: number; godser: number; daempet: boolean; omtrentlig: Omtrentlig;
   egenskaber: KortStedEgenskaber; skyggeM?: number | null };
 export type Kompas = 'N' | 'NØ' | 'Ø' | 'SØ' | 'S' | 'SV' | 'V' | 'NV';
 export type NaerSted = { sted: KortSted; km: number; retning: Kompas | null };
@@ -16,8 +16,10 @@ export type StedGruppe = { art: 'gods'; estateId: string; navn: string; omtrentl
   ejere: { raekker: KortEjer[] }; ejerTekst: string } | { art: 'sted'; placeId: string; navn: string; omtrentligTekst: string | null };
 export type BegivenhedLinje = { personId: string; navn: string; begivenheder: { kind: GeoKind; aar: number | null;
   sted: Pick<GeoPoint, 'placeId' | 'navn' | 'detalje'>; etiket: PeriodeEtiket; partnere?: { id: string; navn: string }[] }[] };
+/** Vielsesrækker bygges af kernens kortStedRaekker (samme som webs boks), ikke af mobilens egen gruppering. */
+export type VielseRaekke = Extract<KortRaekke, { art: 'vielse' }> & { etiket: PeriodeEtiket };
 export type StedIndhold = { overskrift: string; ogsaa: string[]; slags: 'gods' | 'sted'; antalPersoner: number;
-  grupper: StedGruppe[]; begivenheder: BegivenhedLinje[]; omtrentlig: Omtrentlig };
+  grupper: StedGruppe[]; begivenheder: BegivenhedLinje[]; vielser: VielseRaekke[]; omtrentlig: Omtrentlig };
 
 export function stedsnoegle(p: LatLon): string {
   const koordinat = (n: number) => n.toFixed(5).replace(/^-0\.00000$/, '0.00000');
@@ -58,19 +60,12 @@ function opsummer(punkter: SynligtPunkt[]) {
   return { navn, godser, personer, stednavne, godsnavne, omtrentlig, slags };
 }
 
-// Mobilens steder fra kernens samling: tallene (personer + godser) kommer fra kernen, så web og mobil er enige.
+// Mobilens steder fra kernens samling: tallene (rækker: personer, vielser, godser) kommer fra kernen, så web og mobil er enige.
 export function kortSteder(samling: KortSamling, visTal: boolean): KortSted[] {
   const bygSted = (s: KortSamling['steder'][number], graa: boolean): KortSted => {
-    const personer = new Set<string>();
-    const godser = new Set<string>();
-    for (const p of s.punkter) {
-      if (p.personId) personer.add(p.personId);
-      for (const id of p.partnere ?? []) personer.add(id);
-      if (p.estateId) godser.add(p.estateId);
-    }
     return {
       noegle: s.noegle, lat: s.lat, lon: s.lon, navn: s.navn, slags: s.lag.includes('gods') ? 'gods' : 'sted',
-      antal: s.antal, personer: personer.size, godser: godser.size, daempet: graa, omtrentlig: s.omtrentlig,
+      antal: s.antal, personer: s.antalPr.personer, vielser: s.antalPr.vielser, godser: s.antalPr.godser, daempet: graa, omtrentlig: s.omtrentlig,
       egenskaber: kortStedEgenskaber(s, graa, visTal), skyggeM: graa ? null : s.skyggeM ?? null,
     };
   };
@@ -113,16 +108,7 @@ export function iNaerheden(
     .map(({ sted, km }) => ({ sted, km, retning: grovPlacering(her.noejagtighedM) ? null : kompas(her, sted) }));
 }
 
-export function stederIUdsnit(steder: KortSted[], bbox: [number, number, number, number], max = 20):
-  { steder: KortSted[]; flere: boolean } {
-  const [vest, syd, oest, nord] = bbox;
-  // Sammenlign østpå fra vestkanten, også over datolinjen og i en forskudt verdenskopi.
-  const rundt = (grader: number) => ((grader % 360) + 360) % 360;
-  const bredde = oest >= vest ? oest - vest : rundt(oest - vest);
-  const iUdsnit = steder.filter(({ lat, lon }) => lat >= syd && lat <= nord && rundt(lon - vest) <= bredde);
-  iUdsnit.sort((a, b) => b.antal - a.antal);
-  return { steder: iUdsnit.slice(0, max), flere: iUdsnit.length > max };
-}
+export { stederIUdsnit } from '@daa/core';
 
 function omtrentligTekst(punkt: GeoPoint): string | null {
   if (!punkt.omtrentlig) return null;
@@ -240,8 +226,27 @@ function begivenhedLinjer(punkter: SynligtPunkt[], periode?: Periode | null): Be
   ).map(([, linje]) => linje);
 }
 
+// Vielsesrækkerne kommer fra kernens kortStedRaekker på det samlede sted (samme periode, »uden årstal« og nøgler som web).
+function vielseRaekker(
+  samletSted: KortStedSamlet | undefined, model: Model, periode?: Periode | null, fokusPersonId?: string,
+): VielseRaekke[] {
+  if (!samletSted) return [];
+  const etiketRang = (etiket: PeriodeEtiket) => etiket === null ? 0 : etiket === 'periode omtrentlig' ? 1 : 2;
+  const raekker = kortStedRaekker(samletSted, { fokusPersonId, navn: (id) => model.byId[id]?.name ?? 'Ukendt person' });
+  return raekker.flatMap((r) => {
+    if (r.art !== 'vielse') return [];
+    // Periodeforbeholdet beregnes af de originaler, der indgår i kernerækken: den mindst usikre vinder.
+    const etiket = r.punkter.map((p) => periodeEtiket(p, periode))
+      .reduce<PeriodeEtiket>((bedst, e) => (etiketRang(e) < etiketRang(bedst) ? e : bedst), r.punkter.length ? 'uden årstal' : null);
+    return [{ ...r, etiket }];
+  });
+}
+
 export function stedetsIndhold(noegle: string, points: GeoPoint[], model: Model, aux: Aux, periode?: Periode | null): StedIndhold | null {
-  return stedetsIndholdFraPunkter(points.filter((p) => stedsnoegle(p) === noegle), model, aux, periode);
+  const stedets = points.filter((p) => stedsnoegle(p) === noegle);
+  const samling = samlKortSteder(stedets, { periode: periode ?? null, visUdenAar: true });
+  const samletSted = [...samling.steder, ...samling.graa].find((s) => s.noegle === noegle);
+  return stedetsIndholdFraPunkter(stedets, model, aux, periode, undefined, samletSted);
 }
 
 /** Personens begivenheder på det trykkede sted i livsrejsen, til alerten: ALLE stedets punkter (også med andre placeId'er
@@ -252,16 +257,27 @@ export function livsrejseBegivenheder(punkt: GeoPoint, journey: GeoPoint[], pers
   return linje?.begivenheder.some((b) => b.sted.detalje?.trim()) ? linje.begivenheder : null;
 }
 
+// Arkets person-, vielses- og godsrækker bygges af det samlede steds originaler (periodefilter og »uden årstal«) som seglet
+// og webs boks, så antal rækker i arket = seglets tal.
+function efterOriginaler(punkter: SynligtPunkt[], samletSted?: KortStedSamlet): SynligtPunkt[] {
+  if (!samletSted) return punkter;
+  const originaler = new Set(samletSted.originaler);
+  return punkter.filter(({ punkt }) => originaler.has(punkt));
+}
+
 // `navn` (stedets navn fra kortets sted) er overskriften, når den er givet, så arket og tegnet er enige.
+// `samletSted` er kernens samlede sted (samlKortSteder med kortets periode og »uden årstal«); vielsesrækkerne bygges af det.
 export function stedetsIndholdFraPunkter(
   points: GeoPoint[], model: Model, aux: Aux, periode?: Periode | null, navn?: string,
+  samletSted?: KortStedSamlet, fokusPersonId?: string,
 ): StedIndhold | null {
   const punkter = points.flatMap((p) => synligtPunkt(p, model) ?? []);
   if (punkter.length === 0) return null;
-  const opsummeret = opsummer(punkter);
+  const raekkePunkter = efterOriginaler(punkter, samletSted);
+  const opsummeret = opsummer(raekkePunkter.length > 0 ? raekkePunkter : punkter);
   const { slags, personer, stednavne, godsnavne, omtrentlig } = opsummeret;
   const overskrift = navn ?? opsummeret.navn;
   const ogsaa = [...new Set([...godsnavne, ...stednavne])].filter((n) => n !== overskrift);
   return { overskrift, ogsaa, slags, antalPersoner: personer.size, omtrentlig,
-    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(punkter, periode) };
+    grupper: stedGrupper(raekkePunkter, model, aux, periode), begivenheder: begivenhedLinjer(raekkePunkter, periode), vielser: vielseRaekker(samletSted, model, periode, fokusPersonId) };
 }

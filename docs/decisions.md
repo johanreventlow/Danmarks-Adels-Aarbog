@@ -2,6 +2,390 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: appen viser aldrig eksempelpersoner (#820 R38-15, #423 punkt 21, 2026-12-22)
+
+- Kan Aarbogen hverken hentes eller vises fra telefonens lokale kopi, siger appen »Aarbogen kunne ikke hentes« med »Prøv igen«.
+  Før viste den fem indbyggede eksempelpersoner, som kunne forveksles med Aarbogen.
+- En lokal kopi går stadig forud for beskeden. Læserens gemte valg (»mig«, fokus og links) røres ikke af en fejl.
+- Et byg uden `mobile/.env` siger, at filen mangler, og har ingen »Prøv igen«, fordi det aldrig kan lykkes.
+
+## BESLUTTET: de tre synlighedsregler skrives i plpgsql (#622 trin 2, 2026-12-22)
+
+> Design og tal: [adgangsreglen](superpowers/specs/2026-12-22-adgangsregel-622-design.md).
+
+- `person_offentlig`, `family_offentlig` og `entitet_offentlig` er plpgsql, så databasen genbruger planen i stedet for at lægge en ny for
+  hver række. Betingelserne er de samme, og ingen kan se flere eller færre personer. Målt lokalt: 2-3 gange hurtigere.
+- **En gemt kolonne »offentlig« er fravalgt:** den ville være en ekstra kopi af reglen, og en glemt opdatering kunne vise en nulevende.
+- **Kopien i `db-migrations.sql`** (`$media_rls_migration$`) skal være den samme som i `db-rls.sql`; upgrade-testen fanger en afvigelse.
+
+## BESLUTTET: fortryd og historik i redaktionen på web (#552 etape 1, 2026-12-22)
+
+> Plan: [etape 1, PR 3](superpowers/plans/2026-12-21-redaktion-etape1-pr3-web.md). Ingen databaseændring. Gælder web, når
+> PR'en er merget; mobilen følger i #781. Projektejeren kan ændre afgørelserne.
+
+**Hvornår redaktøren får »Fortryd«**
+
+- **Gamle samlede ændringer, der rører flere poster** (16 + 19 i prod), får »Fortryd«, hvis de har en kendt handling, men
+  altid med et spørgsmål først. Spørgsmålet nævner de berørte **personer, godser, steder, organisationer og billeder** og
+  antallet af dem; familier, slægter, linjer, våben og kilder hverken nævnes eller tælles. Ændringer uden kendt handling får
+  aldrig knappen. **Undtagelsen er udgivet og tilbagetrukket tekst:** den har ingen kendt handling, men sin egen fortrydelse,
+  når databasen giver lov til den (`kan_fortrydes`). En ændring fortrydes altid helt, og der er intet loft over antallet: et
+  loft ville også ramme en ny, lovlig flytning af mange oplysninger.
+- **De syv bogforbindelser uden for spærringen** (`henviser_til` 4, `fejlpost_af` 2, `gren_af` 1) får ingen slette-knap
+  noget sted. Databasen ændres ikke.
+- **Kun handlinger, som en SQL-test har fortrudt, får knappen** (`tests/sql/test-tillid-historik.sql`; drifttesten holder
+  listen i `packages/core/src/fortrydelse.ts` i trit). Det gælder også »Slet sted« (`red_slet_sted`), som derfor kan
+  fortrydes fra kvitteringen. Tekstpublicering har sin egen fortrydelse og står uden for listen (se ovenfor).
+- **Løftet i spørgsmålet før en handling er forsigtigt.** En handling, der aldrig kan fortrydes, siger »Kan ikke
+  fortrydes.«; en handling, koden ikke kender, siger »Kan ikke fortrydes herfra.« De seks slags sletninger, hvor der før
+  stod »Kan normalt fortrydes«, siger nu »Kan fortrydes« (projektejeren 22/12; forbeholdet gjaldt #784, som er rettet). To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
+  ikke står i en historik på den side, man er på. En slettet minihistorie med kilder kan fortrydes igen (#784), så der er
+  ikke længere nogen særtekst for den.
+
+**Hvad redaktøren ser efter en ændring**
+
+- »Fortryd« og »Se historik« vises sammen. Efter »Skift sted« går »Se historik« til den person, der var åben, ikke til det
+  nye sted.
+- Har ændringen ingen post at gå til (fx et slettet sted), er knappen i kvitteringen den eneste vej tilbage. Derfor prøves
+  opslaget én gang til, hvis det fejler, og derefter står der »Prøv igen«. En fortrydelse i øvetilstand erstatter heller
+  ikke den kvittering.
+- **Et svar, der ikke er kommet efter 30 sekunder,** behandles som tabt: for de fleste ændringer slås der op, om den blev
+  gemt. Det gælder også kvalitetsarkets OCR-rettelse. Kaldet afbrydes ikke. Undtaget er bl.a. handlinger i flere trin
+  (upload, erstat fil, udrensning og tekstpublicering med dens fortrydelse), hvor redaktøren bedes se efter selv, og fuld
+  personsletning og identitetsafgørelsen af en kildepost, som har deres egen fejlhåndtering uden opslag.
+- **En gemt ændring kaldes aldrig en fejl.** Er den fundet, men svaret tabt, hedder vinduet »Ændringen er gemt«, og
+  formularen lukkes, så det samme ikke gemmes to gange. Er udfaldet ukendt, hedder det »Vi ved ikke, om ændringen er
+  gemt«, og teksten bliver stående.
+- **Ved logout midt i en handling** står der kun »Ændringen er ikke gemt«, når intet skrivekald er sendt; ellers »Se efter,
+  om ændringen er gemt«.
+- En publicering uden linjer hedder »Publicerede N personer«, og en tekst, der er taget ned, kaldes aldrig publiceret.
+- På Steder lukker enhver fortrydelse fra kvitteringen dialogen »Læg sammen« (der spørges først, hvis noget er udfyldt).
+  Retningen regnes aldrig om i en åben dialog.
+- Kontakten i topbjælken hedder altid »Øvetilstand«; om den er slået til, ses på dens udseende og på båndet under bjælken.
+  Redaktøren starter med den slået fra.
+
+**For fremtidig kode**
+
+- Én brugerhandling har én nøgle (`x-daa-handling`), og delkald deler den. Et nyt forsøg efter et ukendt udfald får en
+  **ny** nøgle, ellers kan et sent landet første kald få det nye til at ligne gemt.
+- Web bruger ikke længere `hist_for_subjekt`. `hist_for_subjekter` bliver: oversigten over matchbeslutninger bruger den.
+
+## VALGT: Vercel bygger kun main, og en prøveudgave kun på bestilling (2026-12-22)
+
+Den 22/12 nåede vi Vercels byggegrænse: 82 udgivelser på en dag, hvoraf 54 var prøveudgaver af grene. To mergede PR'er
+(#826 og #832) kom derfor ikke på hjemmesiden samme dag.
+
+- `web/vercel.json` slår automatiske udgivelser fra for alle grene undtagen `main` og `preview/**`.
+- Skal en gren ses med rigtige data før merge, skubbes den også som en prøvegren:
+  `git push origin HEAD:preview/<navn>`. Hvert push dertil er ét byg.
+- Valgt frem for `ignoreCommand`, fordi den først afbryder, når udgivelsen er oprettet.
+- Grene fra før ændringen bygger stadig, indtil `main` er flettet ind i dem, da Vercel læser filen fra grenen selv.
+
+## BESLUTTET: læseren vælger mellem mandslinje og kvindelinje i Slægt (2026-12-22)
+
+> Design og de fravalgte løsninger: [mandslinje og kvindelinje](superpowers/specs/2026-12-22-kvindelinje-i-slaegt-design.md).
+> Gælder mobil, Dit stamtræ → Slægt. Familie, Aarbogen, profiler, slægtskabsberegningen og web er uændrede.
+
+- **Mandslinje er standard** og følger samme regler som før. I Kvindelinje står mor først i hvert led; far nås stadig med et swipe.
+- **Linjen stopper ved mor, når hendes forældre ikke er registreret.** Sporet går ikke videre over far, for så ville det
+  ikke være en kvindelinje. Er der ingen mor, bruges far.
+- **Nedad** foretrækkes døtre med egne børn i Kvindelinje, som sønner med egne børn i Mandslinje.
+- **Kvindelinjerne er korte,** fordi Aarbogen følger mandslinjen: 12 % af dem med kendt mor har mindst to led op i mors
+  linje mod 80 % i fars (prod 22/12). Det vises som en note ved »MOR«, ikke skjult.
+- **Vælgeren afløser hjælpeteksten** om generationer og søskende; der er ikke plads til begge på en lille telefon.
+- Valget gemmes på enheden, også uden login. Skift nulstiller læserens far/mor-swipes, men beholder personen.
+
+## BESLUTTET: læsernes hastighed måles uden at sende, hvem de ser på (#622, 2026-12-22)
+
+> Design: [hastighed, trin 1 og 2](superpowers/specs/2026-12-22-hastighed-trin-1-2-design.md).
+
+- **Vercel Speed Insights** er bygget ind på web og gør intet, før projektejeren slår den til i Vercel. Den er valgt, fordi den kører på sidens
+  egen adresse (CSP'en er uændret) og hverken bruger cookies eller gemmer noget hos læseren.
+- **Kun sidetypen sendes** (`/person/[id]`, `/soeg`), aldrig person-id, valgte personer i »Er vi i familie?« eller søgeord. Scriptet
+  sender desuden navnet (id og klasse) på det element, der flyttede sig. Læsersidernes elementer må derfor ikke få et id med en persons
+  nummer eller navn. Redaktionens har det; den måles ikke, og har den været vist, stopper målingen, til siden genindlæses.
+- **En ny sidetype** skal føjes til `sidetypeSti` i `web/src/maaling.ts`; ukendte adresser sendes ikke. `Referrer-Policy` er strammet til
+  `strict-origin`, så browseren heller ikke sender adressen med.
+- **Begrænsning:** den gratis udgave viser én samlet karakter pr. sidetype. Før/efter-tal kommer derfor fra egne målinger.
+- **»Ved ikke« er ikke »ingen«:** kan steder, billeder eller kortdata ikke hentes, siger siden det, og svaret gemmes ikke. Billeders kreditering
+  står altid synligt på siden, også på telefonen, hvor teksten ved miniaturen er kortet af.
+
+## REVIEW 38: helhedsreview af web og mobil (2026-12-22)
+
+> Rapport: [review 38](reviews/38-helhedsreview-web-mobil-2026-12-22.md). Fundene følges i #820.
+
+Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 12 er et forslag, ikke en beslutning. To valg venter
+på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net (afgjort 22/12: nej, se øverst), og om gæsternes grundmodel må ligge i en færdig fil.
+
+**#622 er ikke længere parkeret:** projektejeren er villig til at arbejde med hastighedsissuet nu (22/12). Det ændrer pausen fra 3/12. Forslag til trin og et
+åbent designspørgsmål står i rapportens afsnit 13; selve ombygningen kræver design og plan først.
+
+**Fast regel fra reviewet:** repoet er offentligt, så sårbarheder, der ikke er rettet, skrives ikke i rapporter, issues, PR'er eller
+commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos projektejeren.
+
+## BESLUTTET: Bardenfleth (DAA 1948) er næste slægt efter 7b, og alle poster skal med (2026-12-22)
+
+> Projektejerens ja 22/12 til forundersøgelsen: »du skal ikke kun fokusere på de sikkert døde — vi skal have alle
+> posterne med«. Design: [forundersøgelsen](superpowers/specs/2026-12-22-bardenfleth-forundersoegelse-design.md).
+
+- **Kandidat:** Bardenfleth-stamtavlen i DAA 1948, PDF-side 516-542. Foreningens accept (2026-10-28 pkt. 3) gives af
+  projektejeren for denne kandidat. Roadmapets aktive mål er uændret (7b); her laves kun forberedelsen.
+- **Alle poster skal med,** også personer, der kan leve i dag. Det går ud over 7b, hvor levende personer er et ikke-mål
+  (spec §2). Invariant 8 gælder uændret: en person uden kendt død oprettes som levende og er skjult for læsere, til der er
+  samtykke eller en kendt død. En post udelades aldrig stiltiende; kan den ikke oprettes, står den på en liste.
+- **Modellæsning:** beslutningen 2026-12-02 udvides fra OCR-øvelsen til forberedelsen af importen: segmentering,
+  personliste og kontrol. Samme 27 sider, samme sha256, stadig kun Claude. Teksten må ikke sendes til andre leverandører,
+  heller ikke i reviews. **Faktaudtrækket laves også af Claude** (projektejerens ja 22/12), så teksten ikke når flere
+  leverandører. 7b's kørsel bruger OpenAI-modeller og skal udvides. De 6, der kan leve i dag, går ikke gennem udtrækket;
+  deres oplysninger indtastes og kontrolleres i hånden.
+- **Ægtefæller (projektejerens ja 22/12):** en ægtefælle regnes for levende og er skjult, medmindre bogen har en død, eller
+  årstal viser, at personen er født senest 1906. Målt: ingen af de 53 kan leve i dag.
+- **Projektejerens svar på personlisten (22/12, arkets sha256 `d2f32489…ba4485`):**
+  - De 6, der kan leve i dag: »ved ikke«. De oprettes som levende og er skjult for læsere, til en død er kendt.
+  - Linje B's stamfader og `A.2.-.4` er **én person**, og vielsen med sønnens mor vises som sandsynlig.
+  - Det nummer, bogen bruger to gange, vises som **4a og 4b**. Bogens trykte »4« bevares i kildeteksten.
+  - Indledningens ældre slægtsfølge (7 led, trykt s. 6) oprettes **som personer**. Bogen gengiver den efter et ældre værk;
+    årstal i parentes er år, hvor personen er nævnt, ikke fødsels- eller dødsår (invariant 5).
+- **Rækkefølge:** ingen databaseændring, profilregistrering eller prøveimport, før 7b's første import er kørt.
+- **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
+  repoet står kode, opdigtede testdata, antal og kontrolsummer.
+
+## VALGT: rensning af navne i ændringsloggen og frist for sikkerhedskopier (#783 trin 2, projektejeren 2026-12-22)
+
+Ikke bygget endnu; afgørelserne er rammen for trin 2.
+
+- **En renset tekst mister sin fortrydelse.** Det gælder kun de tekster, redaktøren renser. Ellers kan »Fortryd« hente navnet tilbage.
+- **Sikkerhedskopier gemmes i højst 90 dage.** Et slettet navn er dermed også væk fra kopierne senest 90 dage efter sletningen. Eksisterende
+  kopier slettes først, når projektejeren har set en målt liste og sagt ja.
+
+## VALGT: redaktøren ser, hvor navnet bliver stående i ændringsloggen efter en fuld sletning (#783 trin 1, 2026-12-22)
+
+En fuld personsletning fjerner personens egne rækker i `change_event`, men ikke navnet i gamle tekster om andre (opdigtet:
+»enke efter Anders Eksempel« i en titel, der siden er slettet). Dialogen »Slet helt« viser nu de steder.
+
+- **Egen læsefunktion, `red_person_navn_i_log`,** og ikke et felt i `red_slet_person_helt_preview`. Forhåndsvisningen genberegnes under
+  sletningens låse og bindes af en sha256, og den har alene taget 7,2 s i en kold base (grænsen er 8 s). En langsom søgning må
+  ikke spærre for en sletning, og en ny logpost om en anden må ikke afvise den.
+- **Redaktøren ser et uddrag af teksten** (op til 60 tegn på hver side af navnet) og hvem den handler om. Historikken skjuler de samme tekster, men
+  uden uddraget kan et menneske ikke afgøre, om det er den rigtige person. Kun rollen `redaktion` kan kalde funktionen.
+- **Der søges efter** personens navn nu og tidligere med linjens slægtsnavn, fornavnene med fødenavnet, og første fornavn +
+  slægtsnavn eller et tidligere navn eller giftenavn, som det står (alle mærket som et muligt fund). 153 personer i prod er født i
+  linjen og har et andet efternavn i bogens navn (22/12). 1103 af 2025 personer i prod har ikke slægtsnavnet i bogens navn (22/12). Uden både fornavn og
+  slægtsnavn søges der ikke, og det siger dialogen.
+- **Kendt rest, låse:** søgningen læser loggen. Lukkes et importvindue i de samme sekunder, venter importen på søgningen, og en
+  samtidig sletning venter på importen og kan ramme sin låsegrænse på 5 s. Den afvises da uden at ændre noget og kan prøves igen.
+- **Kendte rester:** fornavne uden slægtsnavn søges ikke (de ville ramme alle af samme fornavn og skjule de rigtige fund).
+  Kun nogle af fornavnene, en titel midt i navnet, stavevarianter og omskrivninger (»hans enke«) findes ikke. Er personen selv bruger, bliver brugernavnet stående på egne ændringer. Levende tekster dækkes som før af kontrollisten i
+  forhåndsvisningen. Sikkerhedskopier er ikke med. Selve rensningen er trin 2: afgjort (se ovenfor), men ikke bygget.
+  Et navn i bindestregsnavne (»Lund-Jensen«) vises som fund. Er en person i linjer med to forskellige slægtsnavne, kendes slægtsnavnet ikke,
+  og kun navnet, som det står, søges (0 personer i prod 22/12).
+
+## VALGT: fortryd genskaber en forælder før det, databasen selv slettede med (#784, 2026-12-22)
+
+Slettes en minihistorie med kilder eller en forbindelse, som en minihistorie peger på, ændrer databasen selv kilderne eller
+linket bagefter (`ON DELETE CASCADE`/`SET NULL`). Fortryd gik loggen igennem baglæns og prøvede derfor at genskabe kilden før
+historien (23503).
+
+- **Vej A valgt:** `red_fortryd_change_set` tager en sådan afledt hændelse lige efter sin forælder. Vej B (skriverne rydder selv op
+  før sletningen) ville ikke hjælpe sletninger, der allerede står i loggen.
+- **Ingen anden rækkefølge ændres.** En hændelse flyttes kun, når rækken mistede henvisningen, *efter* at forælderen blev slettet i
+  samme sæt (og ikke genindsat). Det kan kun en kaskade gøre, og de hændelser fejlede altid før.
+- **Fast liste med vagt:** seks fremmednøgler, også `fact_stedform.fact_id`, som havde samme fejl. Verify-enheden `fortryd-kaskade`
+  bliver rød, hvis databasen får en ny kaskade mellem to loggede tabeller, som ikke er på listen.
+- **»Fortryd alligevel« (force) giver kun historien dens link igen.** Er historien siden arkiveret, gjort privat eller rettet,
+  består det, og er den slettet, kommer den ikke tilbage sammen med forbindelsen.
+- **Kendte rester:** fortrydes selve sletningen af en publiceret historie, bliver den publiceret igen, også hvis den i ren tekst
+  nævner en person, der siden er slettet helt (samme hul som #783; links afvises), eller nævner en person, der siden er
+  registreret som levende. Det sidste gælder også en historie, der aldrig blev slettet. Ændrer én og samme SQL-sætning både forælderen
+  og historien, afvises fortrydelsen som før; ingen skriver gør det.
+- **Målt i prod 22/12:** 0 minihistorier og 0 ramte ændringssæt.
+
+## BESLUTTET: datoer i faktafelterne skrives ens ved visning; databasen beholder kildens ordlyd (2026-12-22)
+
+> Design: [ensartede datoer](superpowers/specs/2026-12-21-ensartede-datoer-design.md). Gælder web og mobil.
+
+**Reglen.** En dato, der kan læses sikkert, vises ens (»3 Juni 1701« og »03 JUN 1701« → »3. juni 1701«). Kun
+skrivemåden ændres: et forbehold, et »?«, et interval eller anden betydning fjernes aldrig, og en dato bliver aldrig mere
+præcis end kilden. Forstås teksten ikke, vises den ordret. `date_raw` og `vaerdi_tekst` er uændrede (invariant 1 og 5).
+
+**De fem godkendte valg.**
+
+1. »febr.« vises som »feb.«, som i vielser og på forsiden.
+2. »1701 (3. juni)« vendes til »3. juni 1701«.
+3. Noten »<udgave> skriver: …« bruger den ensartede form. Det ændrer trin 6e: noten er ikke længere udgavens tekst
+   bogstav for bogstav.
+4. Leveårslinjen under navnet får samme datoform, og de korte leveår beholder forbeholdet.
+5. »o.«, »omkr.«, »omkring« og »circa« vises som »ca.«.
+
+GEDCOM-ordene `ABT`, `AFT` og `BEF` læses desuden som forbehold og dermed som usikre referencer for »s.å.« og »s.d.«.
+
+**Målt på offentlige prod-data 22/12** (`tools/maal-ensartede-datoer`, 914 afdøde personer efter sammenlægning,
+1.726 personrækker): 5.847 påstande tjekket, 899 ændret (12 af dem kun i mellemrum), 0 afvigende; teksten uden for
+datoerne er uændret. Linjer, ✓ og »skriver« er talt over tre visninger pr. person: ingen ✓ tabt (1.940 → 1.942),
+»skriver« 1.722 → 1.720, linjer 10.227 → 10.226 (to fakta med samme dato står nu som ét). »Kun i …« og opløste relative
+datoer er uændrede. 19 leveårslinjer er ændret. Der var ingen `ABT`, `AFT` eller `BEF` i de målte data, så de regler er
+kun dækket af tests.
+
+**Tilføjet samme dag:** dag og måned uden årstal vises også ens, når teksten ikke rummer andet end et forbehold (»11 Juni« →
+»11. juni«). Målt på de samme data mod den første udgave: 65 datoer på siden, 0 afvigende, og ingen linjer, ✓ eller noter er
+ændret. Kortet læser desuden fødslen og døden på samme måde som personsiden, når en dåb eller begravelse har »s.d.« eller
+»s.å.«.
+
+**Kendt rest (vises stadig ordret på siden).** 29 datoer med en genkendelig måned: 5 med dag og måned adskilt fra
+årstallet eller helt uden årstal, 8 med året først inde i en længere tekst eller et spænd, 8 uopløste relative
+(»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og 1 måned + år. Dertil 1 opløst relativ dato med en
+læsefejl i dagen. I 2 påstande står den ene dato i kort form og den anden ordret.
+
+## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
+
+> Projektejerens ja 22/12. Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
+> Afløser etape 2-5 fra 20/12; etape 1 er uændret. Reglerne bygges i etape 2 og gælder først, når de er i prod.
+
+**Rækkefølgen.** 2: personen samlet på web. 3: køen »Næste sag« på web. 4: mobil. 5: resten. De nye sider ligger ved siden af de
+gamle, og intet menupunkt fjernes uden projektejerens ja.
+
+**Redaktøren må fjerne embeder, redaktøren selv har tilføjet.** Det udvider reglen fra 20/12, som kun gjaldt ejerforhold.
+Oprindelsen læses af loggen på samme måde, og bogens embeder er stadig spærret.
+
+**En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle påstand slettes i samme ændringssæt og kan
+hentes tilbage med »Fortryd«. Historikken viser rettelsen; en gammel dato kan læses dér, men ikke en gammel tekst, fordi historikken kun
+viser tekst, der stadig findes (21/12). Ellers ser læseren den gamle under »Andre udsagn«, mens den gældende er skjult. Bogens ord slettes
+aldrig på den måde, heller ikke når redaktøren har skrevet dem af fra en bog (`citation.kvalitet = 'primær'`).
+
+**Mobilens »+ Tilføj hverv« lukkes til etape 4,** fordi den gemmer uden kilde. Imens tilføjes hverv på web.
+
+**Ikke besluttet:** hvad læseren ser, når redaktionen vælger mellem udgaver eller har en bedre oplysning, og om sammenligning af
+udgaver bliver et fast værktøj. Det afgøres med etape 3's design; beslutningerne 12/11, 15/11, 24/11 og 19/12 står.
+
+## VALGT: »Udgaverne er uenige« erstatter kun usikkerhedsordet ved den forælder, uenigheden gælder (#794, 2026-12-22)
+
+Merget i PR #797. Et barn kan have både en udgaveuenighed om den ene forælder og et usikkert bånd til den anden. Mærket træder
+derfor kun i stedet for »formodet«/»omstridt«, når den viste forælder selv er blandt de omstridte (`uenigOmForaelder` i `@daa/core`,
+brugt i stamtræ og på personside, web og mobil). Ellers står begge dele. Fravalgt: at mærket altid erstatter ordet; det skjulte
+et usikkert bånd til den fælles far og brød invariant 7.
+
+## BESLUTTET: en vielse er én række på kortet, og webs livsrejse i fuld skærm kan klikkes (2026-12-22)
+
+Stedets boks (web) og kortfanens ark (mobil) viser en vielse med to synlige partnere som én række (»Conrad … og
+Friderica …«, hvert navn sit eget link) i stedet for to løse personrækker; rækken grupperes på de sorterede synlige
+partnere. Webs livsrejse i fuld skærm (`MapLightbox`) er ikke længere »ren betragter« (bruger-afklaring 2026-07-05, som
+kun stod som kommentar i koden): et klik på et punkt åbner stedets boks med fokuspersonens egne begivenheder som tekst
+(»Født 1749«, »Viet med …«) og et link til ægtefællen; et hop til en anden person lukker lightboxen først. Ægtefællen
+tages kun fra de synlige partnere (invariant 8). Godssidens minikort er uændret (ét punkt, godset selv), og mobilens
+livsrejse-Alert er uændret. Ingen databaseændring. Spec: `docs/superpowers/specs/2026-12-22-kort-vielse-og-klik-design.md`.
+
+Tillæg (PR #801, projektejeren 22/12): **seglets tal tæller rækkerne i stedets boks**, ikke personer, så tallet passer
+med det, man ser ved klik (en vielse = 1). Rækkerne bygges ét sted, `kortStedRaekker` i `@daa/core`, som web og mobil
+begge bruger. Fravalgt: at beholde persontallet (uenigt med boksen) og at lade kun vielsen tælle 1 (blander personer og
+par). Filterpanelets samlede tal forbliver et persontal. I fokusvisning kan boksen bevidst have flere rækker end seglet.
+
+## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
+
+`red_opret_foraeldrefamilie(p_foraelder)` opretter en `union` med én partner. Vi lod `red_opret_union` være (to
+forskellige parter krævet), fordi en valgfri anden part ville svække reglen for ægteskaber og ændre signaturen for
+web og mobil. Typen `union` er den neutrale »ukendt slags forhold«, som importen allerede bruger. Funktionen tager
+ikke fortryd/slet-låsen (den indsætter kun). Ingen anon-grant. Kendt rest: afbrydes redaktøren mellem oprettelse og
+kobling af barnet, ligger en tom familie med én forælder tilbage; den fjernes med fortryd.
+
+## BESLUTTET: fortrydelsen fjerner børneklausulens foreslåede version 1 (7b L1b-rester, 2026-12-20)
+
+> Projektejerens valg »fjern v1« (20/12) på rest (a) i [PR 3's afgørelser](superpowers/plans/7b-l1b/pr3-afgoerelser.md) §15.
+
+Familiewriteren opretter børneklausulens v1 (`proposed`, method `boerneklausul-v1`) og accepterer den straks som v2; fortrydelsen slettede kun v2 og
+efterlod én forældreløs v1 pr. fortrudt kørsel. `private.import_fortryd_saet` tager nu også v1 af samme `interpretation_key` med (og dens
+observation og part), når importen selv har indsat den, og v2 er i sættet. `familie-accept-v1`'s v1 er et S3-forslag og overlever. Samme
+blok `import-l1b-rester` lægger indeks på de tre fremmednøgler `creation_import(source_id)`, `creation_import_fortrydelse(batch_id)` og
+`creation_import_udskudt(interpretation_id)`. Skeletinvarianten (`skelet.sql`) kræver nu, at v1 er væk efter en fortrydelse.
+
+Samme blok får tre ting mere (20/12, opgave 2, og 21/12 for (e); ingen ny tabel, ingen ny anon/authenticated-grant). (d) **Tillægsgodkendelse:** `red_apply_reimport_import_godkendelse`
+har en gren, når payload har `tillaeg_til` (afgørelsens sha), og delegerer til `private.import_godkendelse_tillaeg`. Et tillæg tilføjer kun dispositionsrækker af art
+`identitet`/`doedsgrundlag` for ubundne ægtefælle-personaer af importens egen pakke, som skeletrækker under kørslens egen autorisation (`koersel` skal være
+importens nuværende, og autorisationens metadata skal nævne importens `import_id`); en række, der er lig en eksisterende, genbruges (`tillaeg_genbruger`), en afvigende er `IMPORT_GODKENDELSE_DRIFT`.
+(b) **Hurtigere fortrydelsesvindue:** `private.import_vindue_vurder` finder kandidater med GIN-indekset `ix_change_event_vindue` (udtrykket over de nøgler, betingelsen kan
+ramme) og kører den uændrede betingelse kun på dem; `WHERE`/`ORDER BY`/`LIMIT` er ordret. Differenstest (`test-import-vindue-hurtig.sql`) mod den gamle krop og en skalatest.
+**F1b er afgjort med K2:** en ægtefælle med egen hovedpost, der står alene i led A (`ny_person`), kan bindes til en klynge via tillægget; `red_apply_reimport_identity_rule`
+og `private.check_import_regel` tillader nu, at oprettelsesposten er `ny_person`, når medlemmet er en relationspersona (ægtefælle uden egen hovedmention); for andre medlemmer kræves
+stadig klynge på oprettelsesposten.
+(e) **Gatekørsler er aldrig kildens gældende kandidatkørsel (projektejerens valg (a) 21/12):** importkæden registrerer sine gatekørsler (`generator_version` `import-gate-*`, config `{kandidat,sikker,led}`)
+som evidens (Task 5, C18), men serveren vælger »kildens nyeste kandidatkørsel« 13 steder, og en gatekørsel ville blive den nyeste og slå Reventlows identitetsspor i stykker (to steder uden at fejle lukket:
+stikprøvevagten i `red_afgoer_source_persona` og undtagelsesarkets rækker). Den nye private `private.gaeldende_kandidatkoersel(source_id)` (højeste `run_seq` blandt kørsler, hvis `generator_version` ikke begynder med
+`import-gate-`; lukket for PUBLIC, anon, authenticated og service_role; ingen ny grant) erstatter alle 13 opslag i ti funktioner (`red_source_persona_queue`, `red_source_persona_detail`, `red_afgoer_source_persona`,
+`write_publication_identity`, `verify_publication_identity_input`, `control_run_status`, `red_register_identity_control_run`, `check_family_corroboration`, `spouse_exception_projection`,
+`person_purge_preview_fra_plan`). Præfikset `import-gate-` er en kontrakt med `GATE_VERSION` i `packages/identity-candidates/src/klynge.ts` (kæde-grenen); verify-enheden fejler, hvis en anden funktion vælger
+seneste kørsel med `run_seq DESC`. md5-pins for hjælperen, de ti funktioner, de fem tillægs-/vindue-/K2-funktioner, `red_apply_reimport_spouse_create`, relationspersona-skriveren (f) og indeksudtrykket står i verify-enheden `import-l1b-rester`; DDL-fortryd-runbooken ruller alt tilbage.
+
+(f) **To vagter efter dommen over PR #786 (22/12):** `private.check_import_regel` binder kun til en person, der selv er registreret som afdød (`levende=false`; levende og uafklaret afvises med
+`IMPORT_REGEL_MAALPERSON_IKKE_AFDOED`, for importen omfatter kun afdøde), og kun når personaens *egne* oplysninger opfylder dødsreglen, eller kørslens godkendelse har et dødskort på det aktuelle grundlag (`IMPORT_REGEL_DOEDSGRUNDLAG`). Før kunne en post om en mulig nulevende (sent eller intet
+fødselsår) bindes til en afdød og få sin tekst vist. `private.write_relation_persona` kræver under en importbatch, at hovedpersonaen er importens egen (`IMPORT_PERSONA_FREMMED`);
+vejen uden importbatch er uændret. Ingen ny grant.
+**Ægtefællers død afgøres i denne import altid på et kort med bogens klausultekst**, også når ægtefællen bindes til en eksisterende person: v3-udtrækket læser fortsat ikke årstal,
+så relationspersonaerne får ingen år, og reglen kan ikke opfyldes af sig selv (controllerens valg; kan genbesøges, når årene er talt op på kopien).
+**Fællesregel for ægtefæller uden egen hovedpost (Codex-review af #787, 22/12):** de bindes først, når *alle* deres gældende vielser har et udtrykkeligt `{"valg":"familie"}` i kørslen, fra
+hovedgodkendelsen eller tillægget. Mangler en række, eller er en vielse disponeret, afviser både `red_apply_reimport_spouse_create` og `check_import_regel` (`red_apply_reimport_identity_rule`) med
+`IMPORT_VIELSE_IKKE_FAMILIE`. Reglen står ét sted, i den nye private hjælper `private.import_vielser_er_familie` (ingen grant). Uden den kunne en identitetsrække alene binde ægtefællen og gøre dækningen
+grøn, uden at vielsen var afgjort. En køpost (`creation_import_udskudt`) erstatter ikke rækken; den skrives først, når ægtefællen er bundet. `import_daekning` er uændret.
+**`aegteskab` i tillægget (projektejerens valg 22/12):** et »nej« til at oprette en ægtefælle skal kunne afsluttes i samme kørsel. Hovedgodkendelsen udelader derfor en vielse, hvis ægtefælle først afgøres i led B
+(dækningen er rød, til den er afgjort), og tillægget skriver enten `{"valg":"familie"}` (»ja«, sammen med ægtefællens identitetsrække) eller `{"valg":"disposition","grund":"ikke_oprettet"}` (»nej«). Kun tilføjelser: en ens
+række genbruges, en afvigende er `IMPORT_GODKENDELSE_DRIFT`. Kun vielser i importens egne poster, hvor ægtefællen er importens egen, endnu ubundne persona uden hovedpost; aldrig `klausul:`-nøgler eller `person_id`.
+For samme ægtefælle udelukker »nej« både en identitetsrække og et »ja« til en anden vielse, i begge rækkefølger og også mod hovedgodkendelsen (`IMPORT_GODKENDELSE_TILLAEG_UDELUKKER`); »ja« kræver en identitetsrække.
+Rummer hovedgodkendelsen selv både »nej« og en identitetsrække, vinder »nej« (fællesreglen ovenfor). Et sent »ja« afvises kun, når familien uden vielse er skrevet for netop den hovedpost
+(`IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET`), ikke fordi en anden hovedpost om samme menneske har en familie. En fortrydelse sletter ikke
+rækkerne, men en ny kørsel arver dem ikke, så svaret kan være et andet dér. Ingen ny grant.
+
+(g) **Et uafklaret årstal er ikke dødsbevis (kontrol af #787, 22/12):** før kunne et årstal alene fra en `unresolved` fortolkning opfylde dødsreglen (en person med det uafklarede fødselsår 1890 som eneste
+oplysning blev regnet for afdød). Nu kræver reglen mindst ét årstal eller dødsfaktum fra en `proposed`/`accepted` fortolkning. Uafklarede årstal kan fortsat kun blokere: et uafklaret sent år gør reglen
+uopfyldt. `private.persona_aar_og_faktum` giver et år, der kun står i uafklarede fortolkninger, med minus, og `private.person_from_persona_grundlag` lægger dem i det nye felt `aarstal_uafklaret`, som indgår i
+grundlagets sha. `aarstal` er stadig alle år. Feltet findes kun, når der er sådanne år, så sha'en for alle andre personaer er uændret. Et dødskort gælder derfor ikke længere, når et årstal er blevet uafklaret
+eller afklaret siden kortet. Hvilke `person.*`-felter der giver årstal, er uændret. Signaturerne er de samme, så de tre kaldere (`red_apply_reimport_person_from_persona`,
+`red_apply_reimport_spouse_create`, `check_import_regel`) er ikke ændret. Python-spejlet (`build_import_manifest.doedsgrundlag`) følger med i PR #786.
+
+Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).
+
+## BESLUTTET: bogens udsagn kan ikke slettes, men redaktionens egne ejerforhold kan trækkes tilbage (#552, 2026-12-20)
+
+> Projektejerens beslutning 20/12. Design: [redaktionens etape 1](superpowers/specs/2026-12-20-redaktion-etape1-tillid-design.md),
+> afsnit 3 og 3b.
+
+**Reglen.** `red_slet_relation` afviser med `RELATION_BOGENS_UDSAGN`, når forholdet går fra en person til en
+organisation, et gods eller en historisk begivenhed, eller fra et gods til et gods, og mindst én uforanderlig påstand er
+bogens. Er bogen læst forkert, rettes det; det slettes ikke. Billeder, samme-person-koblinger og tilføjelser uden påstand
+slettes som før. Et ejerforhold, som redaktionen selv har tilføjet med `red_tilfoej_ejerforhold`, kan trækkes tilbage.
+
+**Undtagelsen fra invariant 1.** Påstanden overskrives ikke: hele udsagnet slettes i ét logget sæt, som kan fortrydes.
+`red_slet_oplysning` afviser stadig at fjerne en uforanderlig påstand fra et forhold, der bliver stående.
+
+**Oprindelsen læses af loggen (`private.relation_oprindelse`), ikke af et nyt flag.** Påstanden er `uforanderlig = true`
+i begge tilfælde. Den er redaktionens, når ét ændringssæt med operationen `red_tilfoej_ejerforhold` opfylder tre krav:
+
+1. Sættet indsætter påstanden.
+2. Sættet indsætter også selve relationen. Ellers kunne en bogpåstand, der logges i et genbrugt sæt, ligne redaktionens.
+3. Sættet indsætter relationens konklusion med `blaastemplet_af = 'Redaktør (ejerforhold)'`, som kun
+   `red_tilfoej_ejerforhold` skriver. Ellers kunne en kopi, der genbruger sættet i samme transaktion, ligne redaktionens.
+
+Alt andet er bogens, også en påstand uden fundet oprettelse. Fejl går altså mod beskyttelse.
+
+**Kopier og »hører under« forbliver spærret.** `red_kopier_ejerforhold` og `red_hoerer_under` gengiver bogens udsagn. En
+fejlagtig kopi fjernes ved at fortryde dens oprettelse, og teksten for `ESTATE_HOERER_UNDER_INDBYRDES` siger nu det.
+Undtagelse: en kopi af et forhold, som først er rettet med `red_ret_ejerforhold`, arver rettelsens foranderlige påstand og
+har ingen uforanderlig; den regnes som »ingen« og kan slettes (fortrydeligt). Ingen skærm laver kopier.
+
+**En oprettelse med en senere bogpåstand kan ikke fortrydes.** Fortrydelsen sletter kun sættets egne rækker, så
+`guard_relation_evidence_delete` afviser den, også med `force`. Det er meningen: bogens påstand må ikke miste sit forhold.
+
+**Kendt rest.** Trækkes et ejerforhold tilbage, tilføjes igen, og fortrydes tilbagetrækningen, står det to gange. Der er
+ingen unik-begrænsning på relationer. Det rettes ved at trække det ene tilbage.
+Sletter to sessioner samme forhold samtidig med `red_slet_relation` og `red_slet_oplysning`, kan den ene afvises med
+`40P01` (deadlock) uden tab af data. Ingen skærm kalder `red_slet_oplysning` på et forholds påstand; det hører til #397 R37B-6.
+
+**Kendt rest: syv forbindelser med uforanderlig påstand er uden for spærringen.** Målt i prod 21/12: person til person `henviser_til` (4) og
+`fejlpost_af` (2) og linje til linje `gren_af` (1). Ingen skærm på web eller mobil kan slette dem i dag, og ingen må tilbyde
+det; afgjort 2026-12-22: ingen slette-knap (øverst i dette dokument). `samme_som` og `ikke_samme_som` har egne funktioner og er med vilje uden for.
+
+**Historikken viser kun tekst, der stadig findes.** `red_historik` og `red_min_handling` viser en navne- eller titeltekst kun, når
+netop den tekst stadig står i en levende række (og en faktatype eller rolle kun, når ordet er kendt), fordi personsletningens
+forhåndsvisning ikke ser teksten i `change_event`; prisen er, at den gamle ordlyd af en slettet eller stavefejlsrettet titel, og det
+gamle navn på en omdøbt eller slettet post, ikke vises i historikken.
+
 ## BESLUTTET: fortryd af en hel import — vindue, personsletning og kortredaktøren (7b L1b PR 3, 2026-12-20)
 
 > Projektejeren godkendte 20/12 de foreløbige afgørelser fra PR 3 (#732). Detaljer og begrundelser:

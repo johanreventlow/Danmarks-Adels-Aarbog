@@ -13,7 +13,7 @@
 //
 // Mangler siges med ord. »i den valgte udgave« bruges kun, hvor vælgeren faktisk filtrerer (biografi, fakta,
 // godser); familie og embeder kommer fra den samlede model.
-import { Suspense, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, estatePath, slaegtPath, stamtraePath, slaegtskabPath, findSlaegt, STANDARD_SLAEGT } from '../data/nav';
@@ -22,7 +22,7 @@ import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
-import { fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
+import { EMPTY_GEO, erLivsrejseFaktum, fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, uenigOmForaelder, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
 import { hentParKilder, hentVielsesDatoer, hentVielsesSteder } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
 import { FaktaPladsholder, PersonFakta } from './PersonFakta';
@@ -34,7 +34,10 @@ import { Tilstand, tilstandSekundaer } from './Tilstand';
 import { usePersonVisning } from './personVisning';
 import { SlaegtsMaerke } from './SlaegtsMaerke';
 import { ExpandableMiniMap, MapFallback } from './lazyMaps';
+import { KortFejl } from './KortFejl';
 import { radius, shadow } from '@daa/theme';
+import { useNaerSkaermen } from '../useNaerSkaermen';
+import { useKlarEllerVent } from '../useKlarEllerVent';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { delLink, type DelUdfald } from '../data/delLink';
 import { SignedImg } from './SignedImg';
@@ -43,13 +46,15 @@ const FOERSTE_EMBEDER = 7;
 const FOERSTE_GODSER = 6;
 
 export function PersonSide({ model, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
-  loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, onVisPraesens, redaktionHref, meId = null }: {
+  loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, geoFejl = false, onBehovGeo, onProevGeoIgen, onVisPraesens, redaktionHref, meId = null }: {
   model: Model; focusId: string; detail: PersonDetailData | null; detailError: string | null; onRetry: () => void;
   onVisPerson: (id: string) => void; // familie og biografiens personlinks (→ /person/<id>)
   onFindSlaegtskab: () => void;
   onSlaegt: (slug: string) => void;
   loggetInd: boolean; onLogin: () => void; erBogmaerket: boolean; onToggleBogmaerke: () => void;
   geoLoading?: boolean; // geo hentes dovent; minikortet vises først, når hentningen er færdig (intet flimmer)
+  geoFejl?: boolean; onProevGeoIgen?: () => void; // stederne kunne ikke hentes
+  onBehovGeo?: () => void; // livsrejsen nærmer sig skærmen: hent stederne nu (R38-22)
   onVisPraesens?: () => void; // kun redaktionen (præsenslisten kræver i dag rollen)
   redaktionHref?: string; // kun redaktionen: adressen på personen i redaktionen; gæster får aldrig linket
   meId?: string | null; // »Det er mig« (kanonisk, vælges på Min side); null → ingen slægtskabslinje over navnet
@@ -73,17 +78,19 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   // sted og skriver noter om andre udgavers uenige sted. Begge svar nulstilles ved ny person, og sene svar droppes.
   const [vielseByFam, setVielseByFam] = useState<Record<string, string>>({});
   const [vielseSteder, setVielseSteder] = useState<Record<string, VielsesSted>>({});
+  const [vielseStederUkendt, setVielseStederUkendt] = useState(false); // svaret dækker ikke alle steder
   // Datoernes udgaver (tolerant: fejl giver ingen noter), så en anden udgaves uenige vielses- eller skilsmissedato nævnes.
   const [parKilder, setParKilder] = useState<Record<string, ParKilder>>({});
   useEffect(() => {
     let aktuel = true;
     setVielseByFam({});
     setVielseSteder({});
+    setVielseStederUkendt(false);
     setParKilder({});
     if (!familieNoegle) return;
     const ider = familieNoegle.split(',');
     void hentVielsesDatoer(ider).then((byFam) => { if (aktuel) setVielseByFam(byFam); });
-    void hentVielsesSteder(ider).then((steder) => { if (aktuel) setVielseSteder(steder); });
+    void hentVielsesSteder(ider, () => { if (aktuel) setVielseStederUkendt(true); }).then((steder) => { if (aktuel) setVielseSteder(steder); });
     void hentParKilder(ider).then((kilder) => { if (aktuel) setParKilder(kilder); });
     return () => { aktuel = false; };
   }, [familieNoegle]);
@@ -102,6 +109,16 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
         ...detail.offices.map((o) => o.rolle),
       ].filter((x): x is string => !!x)
     : null, [detail]);
+  // Kommer der et kort? Stederne hentes først, når læseren er på vej ned til det, så svaret må læses af det, siden allerede
+  // har: personens stedfakta og vielsesstederne (de eneste kilder til livsrejsens punkter, buildGeo). Kunne de ikke
+  // hentes, er svaret »måske«, og stederne hentes. Først efter detaljen: før den er siden så kort, at afsnittet altid ville
+  // være tæt på skærmen.
+  const geoKlar = !geoLoading && !!model.geo && model.geo !== EMPTY_GEO;
+  const harSteder = Object.values(detail?.faktaInput?.stedForFakta ?? {}).some((s) => erLivsrejseFaktum(s.faktatype))
+    || Object.keys(vielseSteder).length > 0;
+  const maaskeSteder = (!!detail?.stederUkendt || vielseStederUkendt) && !geoKlar;
+  const visLivsrejse = !!detail && (livsrejse.length > 0 || harSteder || maaskeSteder || (geoFejl && (!!detail.stederUkendt || vielseStederUkendt)));
+  const resten = useKlarEllerVent(!!detail || !!detailError || !smal, focusId); // telefonen: Familie m.m. venter på teksten (R38-21)
   const p = v.p;
   if (!p) return null;
   const kunI = kunIAeldreTekst(model, focusId);
@@ -133,6 +150,8 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   const visteEmbeder = visAlleEmbeder ? offices : offices.slice(0, FOERSTE_EMBEDER);
   const visteGodser = visAlleGodser ? v.godser : v.godser.slice(0, FOERSTE_GODSER);
   const portrait = v.portrait?.url ? v.portrait : null; // kun et portræt, der kan vises, får billedtekst
+  const billedFejl = !!detail?.mediaFejl && !portrait;
+  const billederPaaVej = detail?.media === null; // personen har billeder, men de er ikke landet endnu (R38-23)
   const kopier = async () => {
     setKopieret(await delLink(`${window.location.origin}${personPath(focusId)}`, document.title, smal));
   };
@@ -178,33 +197,39 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   );
 
   return (
-    <main style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '16px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 16 : 24 }}>
+    <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '16px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 16 : 24 }}>
       <nav aria-label="Brødkrumme" style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>
-        <Link href="/" style={{ color: T.bordeaux }}>Aarbogen</Link>
-        {slaegt && <> / <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onSlaegt(slaegt.slug)} style={{ color: T.bordeaux }}>{slaegt.navn}</Link></>}
+        <Link href="/" style={{ color: T.bordeaux, textDecoration: 'underline' }}>Aarbogen</Link>
+        {slaegt && <> / <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onSlaegt(slaegt.slug)} style={{ color: T.bordeaux, textDecoration: 'underline' }}>{slaegt.navn}</Link></>}
         {linjeNavne.length > 0 && <> / {linjeNavne.join(', ')}</>}
         {' / '}<span aria-current="page">{p.name}</span>
       </nav>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 40, alignItems: 'flex-start' }}>
-        <article style={{ flex: '999 1 640px', minWidth: 0, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 4, boxShadow: shadow.card, padding: smal ? 20 : 'clamp(24px, 5vw, 64px)', display: 'flex', flexDirection: 'column', gap: smal ? 28 : 36 }}>
+        <article style={{ flex: '999 1 640px', minWidth: 0, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 4, boxShadow: shadow.card, padding: smal ? 20 : 'clamp(24px, 5vw, 64px)', minHeight: resten ? undefined : '100vh', display: 'flex', flexDirection: 'column', gap: smal ? 28 : 36 }}>
           <header style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
               {etiket ? <p style={{ ...etiketStil, color: T.goldInk }}>{etiket}</p> : <span />}
-              {harVaelger && <Udgavevaelger chips={v.vaelger.chips} valgt={v.valgtIdx} onVaelg={v.vaelgChip} />}
+              {harVaelger ? <Udgavevaelger chips={v.vaelger.chips} valgt={v.valgtIdx} onVaelg={v.vaelgChip} />
+                : henter && nokFlereUdgaver(model, focusId) && <span data-testid="udgave-pladsholder" aria-hidden="true" style={{ width: 190, height: 36 }} />}
             </div>
             <SlaegtskabsLinje kontekst={kontekst} meId={meId} focusId={focusId} onVisPerson={onVisPerson} />
-            {smal && portrait?.url ? (
+            {/* Miniaturens plads holdes, fra det vides, at personen har et billede, så siden ikke hopper, når det lander
+                (R38-21). Personer uden billede (de fleste) får ingen ramme. */}
+            {smal && (portrait?.url || billederPaaVej || billedFejl) ? (
               <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+                {!portrait?.url ? <div data-testid="miniature-pladsholder" aria-hidden="true" style={{ flex: 'none', width: 92, boxSizing: 'border-box', aspectRatio: '4 / 5', background: T.surfaceSunken, borderRadius: radius.card, border: `1px solid ${T.line}` }} /> : (
                 <button type="button" onClick={() => setLightbox(0)} aria-label={`Vis portrættet af ${p.name} større`}
                   style={{ flex: 'none', width: 92, padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}>
-                  <SignedImg src={portrait.url} alt={portrait.altTekst || `Portræt af ${p.name}`}
-                    style={{ display: 'block', width: '100%', aspectRatio: '4 / 5', ...portraetTilpasning(portrait), background: T.surfaceSunken, borderRadius: radius.card, border: `1px solid ${T.line}` }} />
-                </button>
+                  <SignedImg src={portrait.thumbUrl ?? portrait.url} alt={portrait.altTekst || `Portræt af ${p.name}`}
+                    style={{ display: 'block', width: '100%', boxSizing: 'border-box', aspectRatio: '4 / 5', ...portraetTilpasning(portrait), background: T.surfaceSunken, borderRadius: radius.card, border: `1px solid ${T.line}` }} />
+                </button>)}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
                   {navneblok}
                   {/* Billedtekst og kilde (kunstner, år, ejer/institution) — kilder vises også på telefonen. */}
-                  {billedtekst(portrait) && <p style={{ margin: 0, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>Portræt: {billedtekst(portrait)}</p>}
+                  {(!portrait || billedtekst(portrait)) && (
+                    <p style={miniatureTekst}>{portrait ? `Portræt: ${billedtekst(portrait)}` : billedFejl ? 'Billederne kunne ikke hentes.' : 'Henter billedet …'}</p>
+                  )}
                 </div>
               </div>
             ) : navneblok}
@@ -240,7 +265,10 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
                 <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null} /></div>
               )}
-              <Sektion titel="Biografi" vis={henter || v.vaelger.form !== 'skift' && (!!v.bioText || v.vaelger.form === 'chips')}>
+              {/* Under hentning: overskriften står fast på bred skærm (#607 pkt 3a). På telefonen ville den blive skubbet ned,
+                  når fakta med noter fylder mere end anslået, så dér står kun »Henter …« (R38-21). */}
+              {henter && smal && <Henter />}
+              <Sektion titel="Biografi" vis={henter ? !smal : v.vaelger.form !== 'skift' && (!!v.bioText || v.vaelger.form === 'chips')}>
                 {henter ? <Henter /> : v.bioText ? (
                   <div style={{ maxWidth: '36em', fontSize: 16, lineHeight: '27px', color: T.ink }}>
                     {/* Redaktøren ser levende (decisions 2026-11-13): en kladde, gæster aldrig ser, siges med ord — med
@@ -257,7 +285,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
             </>
           )}
 
-          <Sektion titel="Familie">
+          <Sektion titel="Familie" vis={resten}>
             <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 140px) minmax(0, 1fr)', gap: smal ? '4px 0' : '10px 20px', fontSize: 15, lineHeight: '22px' }}>
               <dt style={dtStil}>Forældre</dt>
               <dd style={{ margin: 0 }}>
@@ -304,7 +332,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                             return (
                               <li key={c.id}>
                                 {/* På en udgave-uenig mors egen side er kanten omstridt; mærket nedenfor siger hvorfor, så ordet udelades. */}
-                                <PersonLink id={c.id} navn={c.name} aar={c.years} konf={udgaveUenig ? undefined : konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} />
+                                <PersonLink id={c.id} navn={c.name} aar={c.years} konf={uenigOmForaelder(udgaveUenig, focusId) ? undefined : konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} />
                                 {/* Udgaverne knytter barnet til hvert sit ægteskab: det står under begge, med hvad hver udgave siger. */}
                                 {udgaveUenig && (
                                   <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 10px', marginLeft: 10 }}>
@@ -366,12 +394,20 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                   </ul>
               </Sektion>
 
-              {/* Livsrejsen vises kun, når personen har steder; de fleste har ingen, og en tom boks ville
-                  bare flimre ind og ud, mens geo hentes. */}
-              <Sektion titel="Livsrejse" vis={livsrejse.length > 0}>
-                <Suspense fallback={<MapFallback />}>
-                  <ExpandableMiniMap points={livsrejse} />
-                </Suspense>
+              {/* Livsrejsen vises kun, når personen har steder; de fleste har ingen. Kortets plads holdes fra start, men
+                  stederne og kortprogrammet hentes først, når afsnittet er tæt på skærmen (R38-22). */}
+              <Sektion titel="Livsrejse" vis={visLivsrejse}>
+                <NaarNaer onNaer={onBehovGeo} pladsholder={<MapFallback />}>
+                  {livsrejse.length > 0 ? (
+                    <Suspense fallback={<MapFallback />}>
+                      <ExpandableMiniMap
+                        points={livsrejse} fokusPersonId={focusId} onVaelgPerson={onVisPerson}
+                        personNavn={(id) => model.byId[id]?.name ?? null}
+                      />
+                    </Suspense>
+                  ) : geoFejl ? <KortFejl onProevIgen={onProevGeoIgen} />
+                    : geoKlar ? <Mangel>Stederne kan ikke vises på et kort.</Mangel> : <MapFallback />}
+                </NaarNaer>
               </Sektion>
 
               <Sektion titel="Billeder og dokumenter" vis={!henter && v.gallery.length > 0}>
@@ -380,7 +416,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                       <li key={m.id}>
                         <figure style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
                           <BilledKnap m={m} onClick={() => setLightbox(v.lightboxItems.findIndex((x) => x.id === m.id))} />
-                          <figcaption style={{ fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{billedtekst(m) || m.slags}</figcaption>
+                          <figcaption style={{ fontSize: 12, lineHeight: '16px', color: T.inkMuted, overflowWrap: 'anywhere' }}>{billedtekst(m) || m.slags}</figcaption>
                         </figure>
                       </li>
                     ))}
@@ -389,7 +425,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
             </>
           )}
 
-          <footer style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: `1px solid ${T.line}`, paddingTop: 14 }}>
+          {resten && <footer style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: `1px solid ${T.line}`, paddingTop: 14 }}>
             <p style={{ ...etiketStil, color: T.inkMuted }}>Kilde i Aarbogen</p>
             {v.sources.length ? v.sources.map((s, i) => (
               <p key={i} style={{ margin: 0, display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'baseline' }}>
@@ -398,7 +434,10 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                 {s.ref && <span style={{ fontFamily: T.mono, fontSize: 12, color: T.inkMuted }}>{s.ref}</span>}
               </p>
             )) : henter ? <Henter /> : <Mangel>Ingen kildehenvisning registreret.</Mangel>}
-          </footer>
+            {smal && portrait && billedtekst(portrait) && (
+              <p data-testid="portraet-kreditering" style={{ margin: 0, fontSize: 12, lineHeight: '16px', color: T.inkMuted, overflowWrap: 'anywhere' }}>Portræt: {billedtekst(portrait)}</p>
+            )}
+          </footer>}
         </article>
 
         <aside style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -411,12 +450,12 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                   style={{ display: 'block', width: '100%', aspectRatio: '4 / 5', ...portraetTilpasning(portrait), background: T.surfaceSunken, borderRadius: radius.card, border: `1px solid ${T.line}` }} />
               </button>
             ) : (
-              <div role="img" aria-label="Intet portræt" style={{ aspectRatio: '4 / 5', width: '100%', borderRadius: radius.card, border: `1px solid ${T.line}`, background: `repeating-linear-gradient(135deg, ${T.surfaceSunken} 0 12px, ${T.surfaceGround} 12px 24px)`, display: 'flex', alignItems: 'flex-end', padding: 14 }}>
+              <div role="img" aria-label={henter || billederPaaVej ? 'Portrættet hentes' : billedFejl ? 'Portrættet kunne ikke hentes' : 'Intet portræt'} style={{ aspectRatio: '4 / 5', width: '100%', borderRadius: radius.card, border: `1px solid ${T.line}`, background: `repeating-linear-gradient(135deg, ${T.surfaceSunken} 0 12px, ${T.surfaceGround} 12px 24px)`, display: 'flex', alignItems: 'flex-end', padding: 14 }}>
                 <span style={{ ...etiketStil, color: T.inkMuted, background: T.surfaceRaised, padding: '4px 8px', borderRadius: radius.badge }}>Portræt</span>
               </div>
             )}
-            <figcaption style={{ fontSize: 13, lineHeight: '19px', color: T.inkMuted }}>
-              {henter ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : 'Intet portræt i Aarbogen.'}
+            <figcaption style={{ fontSize: 13, lineHeight: '19px', color: T.inkMuted, overflowWrap: 'anywhere' }}>
+              {henter || billederPaaVej ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : billedFejl ? 'Billederne kunne ikke hentes.' : 'Intet portræt i Aarbogen.'}
             </figcaption>
           </figure>}
 
@@ -442,13 +481,25 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
       {lightbox != null && (
         <Lightbox items={v.lightboxItems} index={lightbox} onClose={() => setLightbox(null)} onNavigate={setLightbox} />
       )}
-    </main>
+    </div>
   );
 }
 
 const etiketStil = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '.16em', textTransform: 'uppercase' } as const;
+// To linjer, også mens billedet hentes: en museumstekst kan fylde 16 linjer på telefonen og skubbe siden ned (R38-21). Hele
+// teksten med kilde og licens står altid synligt nederst på siden (krav ved CC-licenser, jf. Lightbox) og ved det store billede.
+const miniatureTekst: CSSProperties = { margin: 0, minHeight: 32, fontSize: 12, lineHeight: '16px', color: T.inkMuted, overflowWrap: 'anywhere',
+  display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' };
 const tekstKnap = { fontFamily: T.sans, fontSize: 14, lineHeight: '20px', fontWeight: 600, color: T.bordeaux, background: 'none', border: 0, padding: 0, cursor: 'pointer' } as const;
 const knap = { display: 'flex', justifyContent: 'center', fontFamily: T.sans, fontSize: 14, lineHeight: '20px', fontWeight: 600, padding: '12px 14px', borderRadius: radius.field, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink, cursor: 'pointer' } as const;
+
+// Kommer der en udgavevælger, når detaljen lander? Modellen ved, hvilke udgaver personens rækker står i; en foldet række
+// uden kendt udgave (typisk en ægtefælle) regnes for en ny. Bruges kun til at holde vælgerens plads (R38-21).
+function nokFlereUdgaver(model: Model, id: string): boolean {
+  const raekker = model.byId[id]?.mergedFrom?.map((m) => m.personId) ?? [id];
+  const udgaver = raekker.map((r) => model.udgaveForPersonRaekke?.[r]);
+  return new Set(udgaver.filter(Boolean)).size > 1 || (raekker.length > 1 && udgaver.some((u) => !u));
+}
 
 function Sektion({ titel, children, vis = true }: { titel: string; children: ReactNode; vis?: boolean }) {
   if (!vis) return null;
@@ -460,12 +511,20 @@ function Sektion({ titel, children, vis = true }: { titel: string; children: Rea
   );
 }
 
+// Viser pladsholderen, til afsnittet er tæt på skærmen, og siger så til én gang.
+function NaarNaer({ onNaer, pladsholder, children }: { onNaer?: () => void; pladsholder: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const naer = useNaerSkaermen(ref);
+  useEffect(() => { if (naer) onNaer?.(); }, [naer, onNaer]);
+  return <div ref={ref}>{naer ? children : pladsholder}</div>;
+}
+
 function Mangel({ children }: { children: ReactNode }) {
   return <p style={{ margin: 0, fontSize: 15, lineHeight: '22px', color: T.inkMuted }}>{children}</p>;
 }
 
 function Henter() {
-  return <p style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter …</p>;
+  return <p role="status" style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter …</p>;
 }
 
 // Mærke i samme stil som konf/kunI i PersonLink (fx »Udgaverne er uenige«); titlen forklarer.

@@ -35,12 +35,8 @@ export function kerneord(navn: string): string | null {
   return k.length < 3 ? null : k;
 }
 
-// Spejler private.er_relativ_ordlyd i SQL med samme blanktegn ved markørerne.
-const RELATIV_ORDLYD = /(^|[ \t\n\r\f\v(,])(s\.[ \t\n\r\f\v]?st\.|smst\.|s\.[ \t\n\r\f\v]?m\.|s\.[ \t\n\r\f\v]?[åÅ]\.)($|[ \t\n\r\f\v),;])/i;
-
-export function erRelativOrdlyd(tekst: string | null): boolean {
-  return tekst !== null && RELATIV_ORDLYD.test(tekst);
-}
+// erRelativOrdlyd bor i @daa/core (delt med mobil); genudgives her, så web-kaldere er uændrede.
+export { erRelativOrdlyd } from '@daa/core';
 
 // Spejler private.stedform_norm i SQL.
 export function stedformNorm(tekst: string): string {

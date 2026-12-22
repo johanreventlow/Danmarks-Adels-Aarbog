@@ -17,7 +17,8 @@ function aegtefaelleIder(model: Model, id: string): string[] {
 
 /**
  * Har personen en (ikke-teknisk) linje i slægten, dvs. er hun/han født ind i den? Bruges også af personsidens
- * faktarække »Fornavne«/»Navn« (faktaTypeNavn): kun for født i slægten er navne-faktummet rene fornavne.
+ * faktarække »Fornavne«/»Navn« (faktaTypeNavn): for født i slægten er navne-faktummet rene fornavne; en ingift får
+ * »Fornavne« kun, når fødenavnet er udskilt af navnet (#537 variant B, `UdgaveFaktaLinje.fornavne`), ellers »Navn«.
  */
 export function foedtISlaegten(model: Model, id: string): boolean {
   return (model.lineage?.byPerson[id] ?? []).some((key) => !erTekniskLinje(key));

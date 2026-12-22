@@ -44,10 +44,11 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => {
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: vi.fn().mockResolvedValue([]),
+  hentHistorik: vi.fn().mockResolvedValue({ saet: [], naeste_foer_id: null }),
 }));
 vi.mock('../supabase', () => ({ supabase: { rpc: mocks.rpc, from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
@@ -78,9 +79,9 @@ describe('Tilføj gods fra personsiden', () => {
     const knap = await screen.findByText('+ Tilføj gods (med kilde)');
     expect(knap.getAttribute('title')).toBe('Vælg gods — kilden udfyldes på godsets side');
     if (live) {
-      fireEvent.click(screen.getByText('Slå fra'));
-      await waitFor(() => expect(screen.queryByText('Øvetilstand: intet bliver gemt')).toBeNull());
+      expect(screen.queryByText('Øvetilstand: intet bliver gemt')).toBeNull();
     } else {
+      await slaaOevetilstandTil();
       expect(screen.getByText('Øvetilstand: intet bliver gemt')).toBeTruthy();
     }
     fireEvent.click(knap);

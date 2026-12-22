@@ -187,3 +187,7 @@ describe('slutrettelser (final review 6e-1)', () => {
     for (const v of ['i Slesvig Domkirke', 'hjemmedøbt', '']) expect(indeholderDato(v), v).toBe(false);
   });
 });
+
+it.each(['ABT 1767', 'AFT 1767', 'BEF 1767', 'eft. 1767'])('usikker reference %s opløser ikke s.å.', (ref) => {
+  expect(oploesRelativDato('3. maj s.å.', ref)).toBeNull();
+});

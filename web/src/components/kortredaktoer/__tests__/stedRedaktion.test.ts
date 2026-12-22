@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Navneform, RegisterSted } from '../../../data/kortredaktoer';
-import { mapHistRow } from '../../../data/historik';
 import { strukturFejl } from '../../../data/redaktionWrite';
 import {
   afstandKm, faellesDetalje, forventetDetaljeVedFlyt, forventetDetaljeVedSammenlaeg,
-  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, stedEtiket, vaelgFortrydPost,
+  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, sletHenvisningerTekst, stedEtiket, stedErUbrugt,
 } from '../stedRedaktion';
+import type { KortListe, KortSted } from '../../../data/kortredaktoer';
 
 vi.mock('../../../supabase', () => ({ supabase: { auth: { onAuthStateChange: vi.fn() } } }));
 vi.mock('../../../data/mediaUpload', () => ({ performUpload: vi.fn() }));
@@ -195,33 +195,51 @@ describe('stedEtiket', () => {
   });
 });
 
-describe('vaelgFortrydPost', () => {
-  const post = (id: number, operation: string, created_at: string, reverteret = false) => mapHistRow({
-    id, operation, created_at, actor_navn: 'Testredaktør', summary: null, reverterer_id: null,
-  }, new Set(reverteret ? [id] : []));
-  const gammel = post(7, 'kortredaktoer', '2026-01-01T10:00:00Z');
-  const ny = post(9, 'steder', '2026-01-01T10:05:00Z');
-  const anden = post(10, 'kortredaktoer', '2026-01-01T10:06:00Z');
-  const samtidig = post(11, 'steder', '2026-01-01T10:06:00Z');
-  const tidlig = post(12, 'steder', '2026-01-01T10:00:00.001+01:00');
-  const fortrudt = post(13, 'steder', '2026-01-01T10:06:00Z', true);
-  const ligetid = post(14, 'steder', '2026-01-01T11:00:00+01:00');
+describe('stedErUbrugt', () => {
+  const kortSted = (id: string, over: Partial<KortSted> = {}): KortSted => ({
+    id, navn: `Sted ${id}`, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null,
+    wikidata_qid: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false, ...over,
+  });
+  const liste = (...steder: KortSted[]): KortListe => ({ steder, godser: [] });
 
-  it.each([
-    ['én ny stedpost', [ny, gammel], ny],
-    ['en anden operation samtidig', [anden, ny, gammel], ny],
-    ['to nye stedposter', [samtidig, ny, gammel], null],
-    ['en post fra før udgangspunktet', [tidlig, gammel], null],
-    ['samme tidspunkt som udgangspunktet', [ligetid, gammel], null],
-    ['en post der er fortrudt', [fortrudt, gammel], null],
-    ['en fortrudt og en senere aktiv stedpost', [fortrudt, post(17, 'steder', '2026-01-01T10:07:00Z'), gammel], null],
-  ] as const)('bruger den krævede binding ved %s', (_navn, efter, forventet) => {
-    expect(vaelgFortrydPost([gammel], [...efter])).toBe(forventet);
+  it('er sand kun uden fakta, godser, godssted-brug og understeder', () => {
+    expect(stedErUbrugt('1', liste(kortSted('1')))).toBe(true);
+    expect(stedErUbrugt('1', liste(kortSted('1', { fakta: 1 })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1', { godser: 1 })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1', { godssted_for: ['7'] })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1'), kortSted('2', { parent_id: '1' })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('2')))).toBe(false);
+  });
+});
+
+describe('sletHenvisningerTekst', () => {
+  it('oversætter serverens liste og bevarer ukendte kilder', () => {
+    expect(sletHenvisningerTekst(strukturFejl({
+      message: 'PLACE_HAR_HENVISNINGER: sted 3 bruges stadig (note.target=2, story.tekst-maerke=1)',
+      details: 'note.target=2, story.tekst-maerke=1',
+    }))).toBe('Stedet bruges stadig og kan ikke slettes: 2 noter, 1 mærke i en fortælling. '
+      + 'Flyt eller fjern det, der bruger stedet, først.');
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: 'ny.kilde=1' })))
+      .toBe('Stedet bruges stadig og kan ikke slettes: ny.kilde=1. Flyt eller fjern det, der bruger stedet, først.');
+    // Kun henvisninger, som en sammenlægning flytter med, giver råd om at lægge sammen.
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: 'fact.sted_id=1, place.parent_id=2' })))
+      .toBe('Stedet bruges stadig og kan ikke slettes: 1 begivenhed, 2 understeder. '
+        + 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.');
   });
 
-  it('sammenligner alle poster i før-opslaget med Postgres-tidsstemplets præcision', () => {
-    const nyesteFoer = post(15, 'kortredaktoer', '2026-01-01T10:05:00.000001Z');
-    const nyere = post(16, 'steder', '2026-01-01T10:05:00.000002Z');
-    expect(vaelgFortrydPost([gammel, nyesteFoer], [ny, nyere, nyesteFoer, gammel])).toBe(nyere);
+  it('har en læsbar tekst for hver kilde, private.place_henvisninger kan melde', () => {
+    // Kilderne fra schema.sql (place_henvisninger og place_henvisning_par) undtagen stedets egne navneformer.
+    const kilder = ['fact.sted_id', 'fact_stedform.navneform_id', 'estate.sted_id', 'estate.godssted_id', 'place.parent_id',
+      'fact.subjekt', 'relation.subjekt', 'relation.objekt', 'assertion.objekt', 'assertion.target', 'conclusion.target',
+      'note.target', 'narrative.subjekt', 'story.subjekt', 'haendelse.subjekt', 'suggestion.subjekt', 'text_mention.maal',
+      'story.tekst-maerke', 'story.titel-maerke', 'entity_description.tekst-maerke'];
+    for (const kilde of kilder) {
+      const tekst = sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: `${kilde}=2` }));
+      expect(tekst, kilde).not.toContain(`${kilde}=`);
+    }
+  });
+
+  it('giver null for andre fejl', () => {
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_7B_LAAST: place {"id": 3}' }))).toBeNull();
   });
 });

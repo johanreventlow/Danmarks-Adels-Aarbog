@@ -2,7 +2,7 @@
 // Review 37 W5: ved logout ryddes modellen (med redaktørens levende personer) straks, og et sent
 // svar fra en tidligere hentning overskriver ikke den nyeste model.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
@@ -51,6 +51,7 @@ vi.mock('../components/TreeView', () => ({
 vi.mock('../components/DetailPanel', () => ({ DetailPanel: () => <aside>panel</aside> }));
 
 import Folgesvend from '../Folgesvend';
+import { hentAlleSider } from '../test/hentSider';
 
 const model = (navn: string) => ({
   ...buildModel({
@@ -66,6 +67,7 @@ function udsat<T>() {
   return { promise, resolve };
 }
 
+beforeAll(hentAlleSider);
 beforeEach(() => {
   vi.clearAllMocks();
   locCache.v = null;
@@ -265,4 +267,43 @@ test('review 37 W8: login-dialogen starter i e-mailfeltet, Esc lukker, og fokus 
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(document.activeElement).toBe(knap);
+});
+
+// #462: en opdigtet adresse henter ingen data, heller ikke når sessionen skifter.
+const vent = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+test('ukendt adresse: genskabt session, login-skift og logout henter ikke modellen', async () => {
+  window.history.replaceState({}, '', '/x/y/z');
+  mocks.loadModel.mockResolvedValue(model('Afdød Anna'));
+  const { rerender } = render(<Folgesvend />);
+  await screen.findByRole('button', { name: 'Log ud' });
+  await vent();
+  act(() => { mocks.authCb?.('SIGNED_IN', 'u2'); });
+  await vent();
+  act(() => { mocks.authCb?.('SIGNED_OUT', null); });
+  await vent();
+  expect(mocks.loadModel).not.toHaveBeenCalled();
+  window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+  rerender(<Folgesvend />);
+  expect(await screen.findByText(/Afdød Anna/)).toBeTruthy();
+  await vent();
+  expect(mocks.loadModel).toHaveBeenCalledTimes(1);
+});
+
+test('logout på en ukendt adresse rydder modellen; den hentes først igen på en kendt side', async () => {
+  mocks.loadModel.mockResolvedValueOnce(model('Levende Lars')).mockResolvedValue(model('Afdød Anna'));
+  const { rerender } = render(<Folgesvend />);
+  expect(await screen.findByText(/Levende Lars/)).toBeTruthy();
+  await screen.findByRole('button', { name: 'Log ud' });
+  window.history.replaceState({}, '', '/findes-ikke');
+  rerender(<Folgesvend />);
+  await vent();
+  act(() => { mocks.authCb?.('SIGNED_OUT', null); });
+  await vent();
+  expect(mocks.loadModel).toHaveBeenCalledTimes(1);
+  window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+  rerender(<Folgesvend />);
+  expect(screen.queryByText(/Levende Lars/)).toBeNull();
+  expect(await screen.findByText(/Afdød Anna/)).toBeTruthy();
+  expect(mocks.loadModel).toHaveBeenCalledTimes(2);
 });

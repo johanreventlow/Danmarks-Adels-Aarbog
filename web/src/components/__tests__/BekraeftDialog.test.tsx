@@ -21,7 +21,7 @@ function Vaert({ noegle = 'a', valg, onOverlayKlik }: {
     <div onClick={onOverlayKlik}>
       <button type="button" onClick={() => spoerg({
         titel: 'Slet oplysning', tekst: 'Oplysningen fjernes.', knap: 'Slet oplysning',
-        fortrydelse: 'Kan endnu ikke fortrydes herfra.', ...valg,
+        fortrydelse: 'Prøvetekst om fortrydelse.', ...valg,
       })}>Åbn</button>
       {dialog}
     </div>
@@ -133,7 +133,7 @@ describe('useBekraeft', () => {
   it('teksten om fortrydelse vises', () => {
     render(<Vaert valg={{ udfoer: vi.fn().mockResolvedValue(undefined) }} />);
     aabn();
-    expect(screen.getByText('Kan endnu ikke fortrydes herfra.')).toBeTruthy();
+    expect(screen.getByText('Prøvetekst om fortrydelse.')).toBeTruthy();
     expect(screen.getByText('Oplysningen fjernes.')).toBeTruthy();
   });
 
@@ -214,6 +214,6 @@ describe('useBekraeft', () => {
     expect(ids.length).toBe(2);
     const tekst = ids.map((id) => document.getElementById(id)?.textContent).join(' | ');
     expect(tekst).toContain('Oplysningen fjernes.');
-    expect(tekst).toContain('Kan endnu ikke fortrydes herfra.');
+    expect(tekst).toContain('Prøvetekst om fortrydelse.');
   });
 });

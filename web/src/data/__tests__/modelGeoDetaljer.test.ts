@@ -49,7 +49,8 @@ const { loadModel } = await import('../model');
 
 it('loadGeo henter detaljer til alle synlige kortfakta og bruger særskilte dato-id’er', async () => {
   const model = await loadModel({ collapse: false });
-  const geo = await model.loadGeo!();
+  const { geo, fejl } = await model.loadGeo!();
+  expect(fejl).toBe(false);
   expect(opslag.datoer).toHaveBeenCalledExactlyOnceWith(['13', '14', '15', '16']);
   expect(opslag.detaljer).toHaveBeenCalledExactlyOnceWith(['11', '12', '13', '14', '15', '16']);
   expect(geo.byPerson['1']).toEqual(expect.arrayContaining([

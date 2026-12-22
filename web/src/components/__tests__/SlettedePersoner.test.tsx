@@ -54,6 +54,13 @@ it('en fejl oversættes og rækken bliver stående', async () => {
   expect(p.fortryd).toHaveBeenCalledTimes(1);
 });
 
+it('en fejl fra databasen får samme danske tekst som andre fortrydelser (23503)', async () => {
+  setup({ fortryd: () => Promise.reject(Object.assign(new Error('violates foreign key constraint "x"'), { code: '23503' })) });
+  await screen.findByText('Christian Reventlow');
+  fireEvent.click(knap('Christian Reventlow'));
+  expect((await screen.findByRole('alert')).textContent).toBe('Ændringen kan ikke fortrydes herfra, fordi andet bygger på den.');
+});
+
 it('dry-run fortryder intet og beholder rækken', async () => {
   setup({ dryRun: true, fortryd: () => Promise.resolve({ dryRun: true }) });
   await screen.findByText('Christian Reventlow');
@@ -102,18 +109,20 @@ it('»Annullér« lukker konflikten uden at fortryde', async () => {
 const mange = (n: number): SlettetPerson[] => Array.from({ length: n }, (_, i) =>
   ({ changeSetId: String(1000 + i), slettetNaar: '2026-11-22T10:15:00Z', actorNavn: null, personId: String(5000 + i), navn: `Person ${i}` }));
 
+// Fundet på teksten: getByRole beregner navnet på hver af de op til 500 »Fortryd«-knapper og tog over 20 s på en travl maskine.
+const visFlere = () => screen.queryByText('Vis flere', { selector: 'button' });
 it('»Vis flere« henter 100 ad gangen, højst 500', async () => {
   const p = setup({ load: (limit) => Promise.resolve(mange(Math.min(limit, 500))) });
   await screen.findByText('Person 99');
   expect(p.load).toHaveBeenLastCalledWith(100);
   for (const limit of [200, 300, 400, 500]) {
-    fireEvent.click(screen.getByRole('button', { name: 'Vis flere' }));
+    fireEvent.click(visFlere()!);
     await screen.findByText(`Person ${limit - 1}`);
     expect(p.load).toHaveBeenLastCalledWith(limit);
   }
-  expect(screen.queryByRole('button', { name: 'Vis flere' })).toBeNull();
+  expect(visFlere()).toBeNull();
   expect(screen.getByText('Viser de 500 nyeste sletninger.')).toBeTruthy();
-}, 20_000); // 4 × op til 500 rækker: over vitests standard på 5 s, når hele suiten kører samtidig.
+});
 
 it('»Vis flere« bliver stående, når en række fra en fuld side er genskabt', async () => {
   setup({ load: (limit) => Promise.resolve(mange(Math.min(limit, 500))) });

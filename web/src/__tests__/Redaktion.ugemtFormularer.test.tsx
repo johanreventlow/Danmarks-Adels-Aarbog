@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonEvidence: vi.fn(),
   fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
-  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), fetchHistorik: vi.fn(), fetchMediaFakta: vi.fn(),
+  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(), fetchMediaFakta: vi.fn(),
   fetchLineages: vi.fn(), fetchPersonNarrativeRecords: vi.fn(), fetchOverviewMarks: vi.fn(), fetchPersonKvalitetsark: vi.fn(),
   retOcrFelt: vi.fn(), fetchMediaBibliotek: vi.fn(), fetchMediaAnvendelse: vi.fn(), fetchEntityRecords: vi.fn(), fetchExistingMediaBySha: vi.fn(), signOut: vi.fn(), fetchFamilieArk: vi.fn(),
 }));
@@ -63,14 +63,16 @@ vi.mock('../data/familieArk', async (importOriginal) => ({
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
+import { post as post_, saet } from '../test/historikFixtur';
 
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
 const pers = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
@@ -81,7 +83,7 @@ const oplysning = (assertionId: number, dato: string, over: Record<string, unkno
 });
 // factId er positivt: -1 betyder »intet faktum endnu« i redaktionen.
 const evidens = (...oplysninger: ReturnType<typeof oplysning>[]) => ({ koen: null, felter: { foedt: [{
-  felt: 'foedt', faktatype: 'foedt', factId: 5, konklusionAssertionId: -31, uenig: false, oplysninger }] } });
+  felt: 'foedt', faktatype: 'foedt', factId: 5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger }] } });
 const HELE = () => evidens(oplysning(-31, '1702'), oplysning(-32, '1704', { uforanderlig: true, kilder: [{ sourceId: -61, citatTekst: null }] }));
 const historie = (id: number, titel: string, tekst: string) => ({
   id, titel, tekst, dato: { min: null, max: null, qualifier: null, raw: null }, status: 'kladde', publiceretDato: null, privat: false,
@@ -190,7 +192,7 @@ beforeEach(() => {
     factId: '-80', faktatype: 'vielse', sted: null, tilbagetrukket: false, paastande: [
       { assertionId: '-81', dateRaw: '1702', dateMin: '1702-01-01', dateMax: '1702-12-31', valgt: true, sourceIds: [], sideTrykt: null, uforanderlig: false }] }] }]);
   mocks.loadModel.mockResolvedValue(null);
-  mocks.fetchHistorik.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   mocks.fetchPersonNarrativeRecords.mockReset().mockImplementation(async (id: number) => (id === -1 ? poster(post('A', 'A gammel'), post('B', 'B gammel')) : poster()));
   mocks.fetchOverviewMarks.mockResolvedValue({ bySource: new Map(), byNarrative: new Map() });
   mocks.fetchPersonKvalitetsark.mockResolvedValue([kvRaekke('-1', 'Anna Eksempel'), kvRaekke('-2', 'Bent Eksempel')]);
@@ -203,7 +205,8 @@ const klik = (navn: string) => fireEvent.click(screen.getByRole('button', { name
 const ugemtDialog = () => screen.queryByRole('dialog', { name: 'Du har ugemte ændringer' });
 const findUgemtDialog = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const sti = () => window.location.pathname;
-const live = () => { klik('Øvetilstand til'); mocks.submitChange.mockResolvedValue(svar(false)); };
+// Herfra svarer skrivningen, at den er gemt. Redaktøren starter uden øvetilstand (#552); et medlem skal selv slå den fra.
+const live = () => { mocks.submitChange.mockResolvedValue(svar(false)); };
 const skriv = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const val = (el: HTMLElement) => (el as HTMLInputElement).value;
 function udsat<T>() {
@@ -252,6 +255,7 @@ describe.each(FORMULARER)('formular — $form', ({ sted, noegle, navn, aabn, ny,
     if (sted) navigate(sted);
     render(<App />);
     const felt = await aabn();
+    await slaaOevetilstandTil();
     const foer = val(felt);
     expect(ugemteFormularer()).toEqual([]);
     skriv(felt, ny);
@@ -264,7 +268,7 @@ describe.each(FORMULARER)('formular — $form', ({ sted, noegle, navn, aabn, ny,
     await iRo();
     expect(noegler()).toEqual([noegle]);
     expect(val(felt)).toBe(ny);
-    klik('Øvetilstand til');
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true }));
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     gem();
     const fejl = await screen.findByRole('dialog', { name: /fejlede/ });
@@ -401,8 +405,12 @@ describe('et medlem får ingen besked om lukkede formularer (M5)', () => {
     render(<App />);
     await forbered();
     expect(screen.getByText(gemKnap)).toBeTruthy();
-    live();
+    fireEvent.click(screen.getByRole('button', { name: 'Slå fra' })); // et medlem starter i øvetilstand (#552)
+    // Mocken følger det sendte, så en anden skrivning i øvetilstand ikke kan ligne en gemt.
+    mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => svar(o.dryRun));
     fireEvent.click(screen.getAllByRole('button', { name: 'klar' })[0]);
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: false });
     await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledTimes(2));
     await iRo();
     expect(screen.queryByText(gemKnap)).toBeNull();
@@ -415,7 +423,6 @@ describe('et sent svar for A rører ikke B', () => {
     mocks.fetchPersonEvidence.mockImplementation(async () => HELE());
     render(<App />);
     skriv(await aabnRet(), '1703');
-    klik('Øvetilstand til');
     const svaret = udsat<unknown>();
     mocks.submitChange.mockReturnValueOnce(svaret.loefte);
     fireEvent.click(screen.getByText('Gem ændring'));
@@ -423,6 +430,7 @@ describe('et sent svar for A rører ikke B', () => {
     await findUgemtDialog();
     klik('Forlad uden at gemme');
     await screen.findByText('id -2');
+    await iRo(); // B's formularer nulstilles lidt efter, at B er tegnet
     skriv(await aabnTilfoej(), '1799');
     const hentet = mocks.fetchPersonEvidence.mock.calls.length;
     await act(async () => { svaret.loes(svar(false)); });
@@ -489,9 +497,11 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
   test('statusskift i øvetilstand ændrer ikke listen', async () => {
     render(<App />);
     await aabnHistorie();
+    await slaaOevetilstandTil();
     fireEvent.click(screen.getAllByRole('button', { name: 'publiceret' })[0]);
     klik('Vis historien');
     await ventSendt(1);
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     await iRo();
     fireEvent.click(privat());
     klik('Gem historie');
@@ -524,13 +534,16 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
     expect(kilde()).toBe('5');
     live();
   };
-  test('ny historie uden gyldigt id fra basen: kilderne blev aldrig sendt, så den urørte historie er ugemt', async () => {
+  // Historien er gemt: stod formularen åben, ville næste »Gem« oprette den igen. Kilden, der mangler, nævnes i vinduet.
+  test('ny historie uden gyldigt id fra basen: den kaldes gemt, editoren lukker, og kilden, der ikke blev gemt, nævnes', async () => {
     await aabnForudfyldt();
     mocks.submitChange.mockResolvedValue(svar(false));
     klik('Gem historie');
-    fireEvent.click(within(await screen.findByRole('dialog', { name: /Opret historie fejlede/ })).getByRole('button', { name: 'Luk' }));
-    expect(kilde()).toBe('5');
-    expect(noegler()).toEqual(['historie:ny']);
+    const vindue = await screen.findByRole('dialog', { name: 'Ændringen er gemt' });
+    expect(vindue.textContent).toMatch(/kilderne er ikke gemt.*s\. 5/);
+    expect(noegler()).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Gem historie' })).toBeNull();
+    expect(mocks.submitChange).toHaveBeenCalledTimes(1);
   });
   test('ny historie med forudfyldt kilde, kun kilderne fejler: kilden står og er ugemt, og næste gem sender den (N1)', async () => {
     await aabnForudfyldt();
@@ -587,10 +600,9 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
     await ventSendt(1);
     await iRo();
   };
-  const HISTORIK = [{ id: 'opdigtet-1', hvem: 'Redaktør', hvornaar: 'i dag', resume: 'Redigerede historie', reverteret: false, erFortryd: false,
-    undoKind: 'change_set', canReverse: true, createdAt: '2026-01-01T00:00:00Z' }];
+  const HISTORIK = { saet: [saet({ id: 900001, poster: [post_(-1)] })], naeste_foer_id: null };
   test('»Fortryd« med en urørt, åben historie viser den genskabte tekst, og den er ikke ugemt', async () => {
-    mocks.fetchHistorik.mockResolvedValue(HISTORIK);
+    mocks.hentHistorik.mockResolvedValue(HISTORIK);
     render(<App />);
     await aabnHistorie();
     mocks.fetchStoriesForPerson.mockResolvedValue(historier({ tekst: 'Genskabt tekst' }));
@@ -599,7 +611,7 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
     expect(noegler()).toEqual([]);
   });
   test('»Fortryd« med en ændret historie: teksten står, og de urørte felter følger serveren', async () => {
-    mocks.fetchHistorik.mockResolvedValue(HISTORIK);
+    mocks.hentHistorik.mockResolvedValue(HISTORIK);
     render(<App />);
     skriv(await aabnHistorie(), 'Påbegyndt');
     mocks.fetchStoriesForPerson.mockResolvedValue(historier({ tekst: 'Genskabt tekst', privat: true }));
@@ -784,7 +796,6 @@ describe('kvalitetsark', () => {
   });
   test('en sen fejl fra den forrige celle vises ikke ved den nye', async () => {
     skriv(await iPanelet(), 'Ugemt');
-    klik('Øvetilstand til');
     const svaret = udsat<unknown>();
     mocks.retOcrFelt.mockReturnValueOnce(svaret.loefte);
     klik('Gem OCR-rettelse');
@@ -815,13 +826,13 @@ describe('den automatisk valgte person (punkt e)', () => {
 });
 
 describe('fortrudt publicering', () => {
-  const historik = (ref: string) => [{ id: `opdigtet-${ref}`, hvem: 'Redaktør', hvornaar: 'i dag', resume: `Publicerede ${ref}`, reverteret: false, erFortryd: false,
-    undoKind: 'publication_event', canReverse: true, sourceRecordRef: `ref-${ref}`, createdAt: '2026-01-01T00:00:00Z' }];
+  const historik = (ref: string) => ({ saet: [saet({ id: 900001, handling: null, poster: [post_(-1)], tekstpublicering: [{ event_id: `opdigtet-${ref}`,
+    event_type: 'published', source_record_ref: `ref-${ref}`, legacy_publication_ref: null, kan_fortrydes: true, blokering: null }] })], naeste_foer_id: null });
   const efter = (key: string) => mocks.fetchPersonNarrativeRecords.mockResolvedValue(poster(
     post('A', 'A gammel', key === 'A' ? { stateSha256: nySha } : {}), post('B', key === 'B' ? 'B fortrudt' : 'B gammel', key === 'B' ? { stateSha256: nySha } : {})));
 
   test('fortrudt publicering af kildepost B bevarer kladden i kildepost A', async () => {
-    mocks.fetchHistorik.mockResolvedValue(historik('B'));
+    mocks.hentHistorik.mockResolvedValue(historik('B'));
     render(<App />);
     await screen.findByLabelText('Tekst for Post A');
     skriv(kildepost('A'), 'A ugemt');
@@ -835,7 +846,7 @@ describe('fortrudt publicering', () => {
   });
 
   test('fortrudt publicering af kildepost A med kladde i A spørger først', async () => {
-    mocks.fetchHistorik.mockResolvedValue(historik('A'));
+    mocks.hentHistorik.mockResolvedValue(historik('A'));
     render(<App />);
     await screen.findByLabelText('Tekst for Post A');
     skriv(kildepost('A'), 'A ugemt');
@@ -851,11 +862,11 @@ describe('fortrudt publicering', () => {
     expect(mocks.submitChange).not.toHaveBeenCalled();
     expect(val(kildepost('A'))).toBe('A ugemt');
     await fortryd();
-    const hentet = mocks.fetchHistorik.mock.calls.length;
+    const hentet = mocks.hentHistorik.mock.calls.length;
     klik('Forlad uden at gemme');
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(val(kildepost('A'))).toBe('A gammel'));
-    await waitFor(() => expect(mocks.fetchHistorik.mock.calls.length).toBeGreaterThan(hentet)); // historikken hentes igen
+    await waitFor(() => expect(mocks.hentHistorik.mock.calls.length).toBeGreaterThan(hentet)); // historikken hentes igen
     expect(noegler()).toEqual([]);
   });
 });
@@ -928,11 +939,13 @@ describe('billedvinduet på en person', () => {
     const staar = () => { expect(val(screen.getByLabelText('Teknik'))).toBe('Ugemt teknik'); expect(noegler()).toEqual(['billede:-71:teknik']); };
     fireEvent.click(within(await spoerg()).getByRole('button', { name: 'Annullér' }));
     staar();
+    await slaaOevetilstandTil();
     await spoerg();
     klik('Fjern billedet'); // øvetilstand
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await iRo();
     staar();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true })); // fra igen
     live();
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     await spoerg();

@@ -529,6 +529,164 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 108. Import af nye slægter, L1b-rester: blokken `import-l1b-rester` — LIVE i prod (2026-12-22)
+
+PR #787. Ændrer 21 funktioner, tilføjer tre private funktioner og fire indeks; ingen nye tabeller, kolonner eller klientrettigheder, og
+ingen data er ændret. Runbook: `docs/runbooks/2026-12-20-7b-l1b-import-ddl.md` §8; afgørelser: `docs/decisions.md` (L1b-rester, (a)-(g)).
+
+- **Nye funktioner, uden klientadgang:** `private.gaeldende_kandidatkoersel`, `private.import_godkendelse_tillaeg` og
+  `private.import_vielser_er_familie`.
+- **Indeks:** GIN-indekset `ix_change_event_vindue` på `change_event` (gyldigt i prod) og indeks på de tre fremmednøgler, som §100 nævnte
+  som rest (`creation_import.source_id`, `creation_import_fortrydelse.batch_id`, `creation_import_udskudt.interpretation_id`).
+- **Blok (SHA-256):** `dca10dcb…72ea`; før-kontrol `efdf2408…`, DDL-fortryd `39e55aa5…`, verify-enhed `979bef28…`.
+- **Generalprøve** 22/12 på en lokal kopi af dump `20261222204720`: grøn; blokken tog 8,9 og 9,2 s. Kopien havde allerede funktionerne fra
+  §106 og §107.
+- **Backup lige før:** `~/.private/7b-l1b-rester/daa-prod-20261222230105-foer-import-l1b-rester.dump` (22.784.504 byte, sha256 `5d303c16…`).
+- **Udrulning:** før-kontrollen var grøn; derefter før-kontrol, blok og verify i én transaktion. Blokken tog 5,9 s og hele turen 15,8 s.
+  6.773 ændringssæt og 32.549 hændelser.
+- **Afvigelse fra runbooken:** §8.1's tjek mod main skulle svare med ingenting, men viste #831 (§107). Det blev bevidst accepteret, fordi
+  generalprøven kørte på en kopi, der allerede havde §107's funktioner.
+- **Kontrol efter:** verify-enheden `import-l1b-rester` og efterkontrollen (`--efter`) er grønne i prod.
+- **For brugerne nu:** ingen forskel. Der er 0 importer i prod, så importens funktioner står stille.
+- **Tilbagerulning:** `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod fortryd-ddl --jeg-mener-det`, men kun indtil den første
+  kandidatkørsel er registreret. Derfor kræver importstart projektejerens særskilte ja (runbookens §8.4); et ja til blokken er ikke et ja til
+  importen.
+
+## 107. Adgangsreglen genbruger sin plan (#622 trin 2): tre DO-blokke fra `db-rls.sql` — LIVE i prod (2026-12-22)
+
+PR #831. Erstatter kun kroppen af tre funktioner; ingen nye tabeller, kolonner, funktioner eller rettigheder, og ingen data er ændret.
+
+- **`person_offentlig(bigint)`** (md5 `cc2eeeac…`, før `af950ed1…`), **`family_offentlig(bigint)`** (`1470daf9…`, før `d61e8121…`) og
+  **`entitet_offentlig(text,bigint)`** (`bf081285…`, før `3e77f9ef…`): plpgsql i stedet for sql, med de samme betingelser.
+- **Udrulning:** backup `~/.private/adgangsregel-622/daa-prod-20261222194959-foer-adgangsregel-622.dump`, generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, gæstekontrol, blokke, verify og gæstekontrol igen i én
+  transaktion. 6769 ændringssæt og 26416 hændelser.
+- **Synlighed:** en gæst ser præcis de samme rækker før og efter. 1726 personer, 2166 familiemedlemmer, 7290 fakta, 2757 forhold, 1100
+  biografier, 984 noter, 3931 hændelser og 187 medier.
+- **Kontrol efter:** verify-enheden `adgangsregel-622` er grøn i prod.
+- **Tilbagerulning:** `zsh tools/adgangsregel-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`.
+
+## 106. Navnet i ændringsloggen før en fuld sletning (#783 trin 1): blokken `person-navn-i-log` — LIVE i prod (2026-12-22)
+
+PR #837. Tilføjer én læsefunktion; ingen tabeller, kolonner eller data er ændret.
+
+- **`public.red_person_navn_i_log(bigint) RETURNS jsonb`** (md5 `c13721f4…`): STABLE, SECURITY DEFINER, `jit=off`. EXECUTE kun til
+  `authenticated`, og funktionen kræver rollen `redaktion`. Viser, hvor personens navn bliver stående i loggens tekster om andre.
+- **Udrulning:** backup `~/.private/person-navn-i-log/daa-prod-20261222162612-foer-person-navn-i-log.dump`, generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, blok og verify i én transaktion. 6768 ændringssæt og
+  26415 hændelser før og efter.
+- **Svartid på kopien:** højst 1,0 s for de ti personer med flest ændringssæt. Ikke målt i selve prod.
+- **Kontrol efter:** verify-enhederne `fortryd-d9-694`, `redaktion-etape1`, `steder-slet`, `fortryd-kaskade` og `person-navn-i-log` er
+  grønne i prod.
+- **Tilbagerulning:** `DROP FUNCTION public.red_person_navn_i_log(bigint)`. Dialogen »Slet helt« viser da en søgefejl; sletningen virker.
+- **Åbne PR'er med egen sidste blok (#831, #787):** flet `main` ind, og tilpas opgraderingstestens base, før de køres i prod.
+
+## 105. Fortryd af sletninger, der også rørte en minihistorie (#784): blokken `fortryd-kaskade` — LIVE i prod (2026-12-22)
+
+PR #823. Erstatter kun kroppen af to funktioner; ingen nye tabeller, kolonner, funktioner eller rettigheder.
+
+- **`public.red_fortryd_change_set`** (md5 `5b047aee…`, før `15b08f7d…`): det, databasen selv ændrede via `ON DELETE CASCADE`/
+  `SET NULL`, genskabes lige efter sin forælder. Før stoppede fortrydelsen med 23503.
+- **`private.historik_handling_regel`** (md5 `3c2515a2…`, før `2741581d…`): seks sletninger, der også rører en minihistorie, regnes
+  som én handling.
+- **Udrulning:** backup `~/.private/fortryd-kaskade/daa-prod-20261222103015-foer-fortryd-kaskade.dump`, generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, blok og verify i én transaktion. 6768 ændringssæt og
+  26415 hændelser før og efter backuppen; ingen data ændret.
+- **Kontrol efter:** verify-enhederne `fortryd-d9-694`, `redaktion-etape1`, `steder-slet` og `fortryd-kaskade` er grønne i prod.
+- **Tilbagerulning:** de to funktioner fra `git show 6e7736e2:schema.sql`. Runbooks for §101 og §103 afviser nu at køre, fordi
+  funktionernes md5 er ændret; det er tilsigtet.
+
+## 104. Slet et ubrugt sted: blokken `steder-slet` — LIVE i prod (2026-12-22)
+
+Kørt med `psql -X -1` over session pooleren efter grøn CI på `0c2744f9` (PR #777, #746), en lokal generalprøve og projektejerens ja.
+Kun den navngivne blok (181 linjer, SHA-256 `31af0ba9…89fa`) og verify-enhederne `steder-slet` og `redaktion-etape1` i én transaktion.
+
+- **Ny funktion** `red_slet_sted(bigint) RETURNS jsonb`: SECURITY DEFINER, `search_path=public`, ejer `postgres`. Sletter et sted, som
+  intet bruger, sammen med dets navneformer i ét ændringssæt, der kan fortrydes. Ellers `PLACE_HAR_HENVISNINGER`.
+- **Erstattet (én):** `private.historik_handling_regel()` har fået en række for `red_slet_sted` (md5 af definitionen `792ab8d6…` →
+  `8a8110b5…`).
+- **Backup:** `~/.private/steder-slet/daa-prod-20261222060526-foer-steder-slet.dump` (22 610 183 B, sha `1e6fa016…199f949`). Intet var
+  gemt mellem backup og deploy (seneste ændringssæt 9901, hændelse 40257).
+- **Generalprøve** på en lokal kopi af backuppen (restore: 8 fejl, ingen i `public` eller `private`): begge verify-enheder grønne;
+  tilbagerulningen gav prods tidligere regel igen (samme md5). Kopien er slettet.
+- **Efterkontrol i prod:** begge verify-enheder grønne. ACL `{postgres=X/postgres,authenticated=X/postgres}`; anon og `service_role` har
+  ikke EXECUTE. Ingen nye ændringssæt (seneste stadig 9901), 987 steder. Security advisors: kun +1
+  `authenticated_security_definer_function_executable` (231 → 232, den nye funktion); øvrige uændrede (77 INFO, 13 anon-WARN, 1 auth-WARN).
+- **Tilbagerulning:** `DROP FUNCTION public.red_slet_sted(bigint);` og `private.historik_handling_regel()` med sin REVOKE fra
+  `git show 686f65c1:schema.sql`. Etape 1's fortryd-runbook (§101) afviser nu at køre, fordi reglens md5 er ændret. Det er tilsigtet.
+
+**Dataoprydning samme dag:** de 63 steder uden henvisninger (målt med `private.place_henvisninger`, ingen med navneformer eller 7b-lås)
+er slettet med `red_slet_sted` i ét ændringssæt, 9902 (`steder-oprydning-746`), efter projektejerens ja.
+
+- **Backup:** `~/.private/steder-oprydning/daa-prod-20261222074951-foer-steder-oprydning.dump` (22 613 765 B, sha `02c36d96…2e2c62`).
+  Script og liste (id og navnets md5) ligger samme sted: `slet.sql`, sha `1481a387…a3da02`.
+- **Generalprøve** på en lokal kopi: sletning 3,3 s, anden kørsel afvist, og fortrydelsen gav alle 987 steder igen (samme digest).
+- **Efterkontrol i prod:** 924 steder, 0 ubrugte, ingen døde links fra fakta, godser eller understeder; antallet af fakta (8513), godser
+  (450) og navneformer (275) uændret.
+- **Fortryd:** `red_fortryd_change_set(9902)` som redaktør.
+
+## 103. Fortryd: lineær D-9-kontrol (#694): blokken `fortryd-d9-694` — LIVE i prod (2026-12-22)
+
+Projektejeren kørte blokken i egen shell med `tools/fortryd-d9-694-ddl/koer-blok.zsh` fra en separat worktree af
+`fix/694-d9-lineaer` på `bfbbbf05` (PR #778) efter grøn CI. Runbook: `docs/runbooks/2026-12-21-fortryd-d9-694-ddl.md`.
+`main` havde ingen databaseændring efter prods SQL (`686f65c1`, §102).
+
+- **Ændret:** kun kroppen af `public.red_fortryd_change_set(bigint,boolean)` (md5 `a0f40381…` → `15b08f7d…`). D-9-kontrollen
+  samler sine rækker i et array i stedet for en jsonb, der blev kopieret for hver hændelse; samme fejl i samme rækkefølge.
+  Signatur, SECURITY DEFINER, `search_path=public`, ejer og ACL uændrede (`CREATE OR REPLACE`); ingen PostgREST-genindlæsning.
+- **Kontroltal (SHA-256):** blok `e44b4ecd…`, før-fil `351321cf…`, DDL-fortryd `5389b793…`, verify-enhed `da6cd91c…`.
+- **Backup:** `daa-prod-20261222000209-foer-fortryd-d9-694.dump` (22.610.183 byte, sha256 `149a23a9…d1ed29`), 0600 i
+  `~/.private/fortryd-d9-694/`.
+- **Generalprøve på kopi af backuppen:** 8 restore-fejl (kun Supabases egne dele), før-kontrol grøn, blok 3,8 ms, verify
+  grøn, tilbagerulning til `a0f40381`, blok igen 3,5 ms, verify grøn; ingen tabel låst. Kopien slettet.
+- **Kørsel:** `--foer` OK (6767 ændringssæt, 26352 hændelser, `backup_passer`); `--jeg-mener-det` OK (blok 345 ms, hele turen
+  1007 ms, verify-enheden i samme transaktion); `--efter`: verify-enheden `fortryd-d9-694` grøn.
+- **Tilbagerulning, hvis nødvendig:** `zsh tools/fortryd-d9-694-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det` lægger
+  `a0f40381`-kroppen tilbage i én transaktion.
+
+## 102. Forældrefamilie med én kendt forælder: blokken `red-opret-foraeldrefamilie` — LIVE i prod (2026-12-21)
+
+Kørt via `supabase-write` efter grøn CI på PR #780 og projektejerens ja; main var uændret siden grenen blev lavet.
+Kun den navngivne blok (25 linjer, SHA-256 `2b9301c5…292d`) i én transaktion. Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny funktion** `red_opret_foraeldrefamilie(bigint) RETURNS bigint`: SECURITY DEFINER, `search_path=public`, ejer
+  `postgres`. Opretter `family(type='union')` med én partner i et nyt ændringssæt. Ingen eksisterende funktion ændret.
+- **Efterkontrol:** ACL `{postgres=X/postgres,authenticated=X/postgres}`; anon har ikke EXECUTE. Ingen nye ændringssæt
+  (seneste stadig 9898). Security advisors: kun +1 `authenticated_security_definer_function_executable` (den nye funktion,
+  som alle `red_*`); øvrige uændrede (77 INFO, 13 anon-WARN, 1 auth-WARN).
+## 101. Redaktionens etape 1: blokken `redaktion-etape1` — LIVE i prod (2026-12-21)
+
+Projektejeren kørte blokken i egen shell med `tools/redaktion-etape1-ddl/koer-blok.zsh` fra checkout `1f9f03e2` (PR #782, #552) efter
+grøn CI og en generalprøve, efter `docs/runbooks/2026-12-21-redaktion-etape1-ddl.md`.
+
+- **Nyt:** kolonnen `change_set.handling_noegle` med indeks; `red_historik`, `red_min_handling` og `red_relation_oprindelse` (kun
+  `authenticated`, kun for redaktionen; ingen anon-adgang) og deres private hjælpere.
+- **Erstattet (syv):** `begin_change_set`, `red_slet_relation`, `red_sammenlaeg_estate`, `red_publicer_udgave`,
+  `private.person_purge_undtagelser` og, med nye signaturer, `red_placer_sted` og `red_saet_estate`.
+- **Mærkes med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan ikke
+  slettes (`RELATION_BOGENS_UDSAGN`). Resten er usynligt, til PR 3 er på web.
+- **Kontroltal (SHA-256):** blok `4848e03e…`, før-fil `793c4129…`, DDL-fortryd `e4f8dba4…`, verify-enhed `db025cc4…`, måling `b9be6090…`.
+- **Backup:** `~/.private/redaktion-etape1/daa-prod-20261221084014-foer-redaktion-etape1.dump` (22 522 167 B, sha `af0bd4ea…063f68d`).
+- **Generalprøve** på en lokal kopi af backuppen (restore: 8 fejl, ingen i `public` eller `private`): blokken 17 ms, hele turen 66 ms,
+  `AccessExclusiveLock` og `ShareLock` kun på `change_set`; tilbagerulning 48 ms og kopien som før. Højeste historikmedian 292 ms.
+  Kopien er slettet.
+- **Efterkontrol i prod (`--efter`):** verify-enheden grøn. Medianer for `red_historik`: person 509 ms (højeste enkeltkald 646 ms), gods
+  419 ms, sted 370 ms; første kald 591 ms. Kravet er 1000 ms. `red_relation_oprindelse` 5 ms for 500 forhold, `red_min_handling` højst
+  23 ms. De fire søgeindstillinger på `private.historik_saet_for_post` bliver derfor stående.
+- **Læst i prod bagefter:** alle 24 funktioner har den ventede md5 og er lukket for anon; 6766 ændringssæt og 26 324 hændelser, som i
+  backuppen.
+- **Advisors (security):** de tre nye funktioner står i `authenticated_security_definer_function_executable` som ventet; ingen af
+  blokkens funktioner står i anon-listen (13 kendte).
+- **Afgjort 2026-12-22 (web-delen af #552):** `handling_flere_poster` 16 (gamle sæt, der ligner én handling, men rører mere end
+  fem poster) og `handling_faa_poster_sted_flyt_fakta` 19 (to til fem poster) får »Fortryd«, men altid med et spørgsmål, der
+  nævner de berørte personer, godser, steder, organisationer og billeder og antallet af dem (andre posttyper nævnes ikke). De syv i `bogens_uden_for_spaerring` får ingen slette-knap (`docs/decisions.md`
+  2026-12-22).
+- **Efter blokken** må `tools/7b-l1b-ddl/koer-blok.zsh` og dens `fortryd-ddl` ikke køres mere: de kender ikke de ændrede
+  `red_publicer_udgave` og `person_purge_undtagelser`.
+- **Fortryd:** `koer-blok.zsh fortryd-ddl --jeg-mener-det`. Fra den dag, web-delen af #552 (PR 3) er merget, må den kun køres,
+  når web først er rullet tilbage til en version fra før den.
+
 ## 100. Import af nye slægter, L1b: blokkene `import-rygrad-l1b` og `import-fortryd-l1b` — LIVE i prod (2026-12-20)
 
 Projektejeren kørte begge blokke i egen shell med `tools/7b-l1b-ddl/koer-blok.zsh` fra checkout `1ba79f67` (PR #725 og
@@ -1923,6 +2081,19 @@ afvist af klassifikatoren). Kun DDL, ingen data.
   baglæns som redaktør efter `docs/runbooks/2026-11-29-godser-fase1-fortryd.md`. Prøvet lokalt 29/11: alle 507 gav
   0 divergenser, og alle berørte tabeller var bagefter række for række som før kørslen. Restore fra backup'en er sidste
   udvej (den ligger før DDL'en og fjerner alt redigeret siden).
+
+## 60a. Køn for de 22 levende ingifte — DATA i prod (2026-11-29)
+
+**Grundlag:** §59's redaktørliste (levende blev bevidst udeladt af ægteskabsreglen). Udløst af en levende ingift kvinde,
+hvis statuslinje manglede »gift …«, fordi gift-delen kræver `koen = 'kvinde'` (`packages/core/src/statuslinje.ts`).
+Projektejeren gennemså forslagslisten (privat, `~/.private/navnevisning/koen-levende-forslag.tsv`) og sagde ja. Alle 22
+entydige: én ægtefælle, som har køn.
+
+- **Backup:** `~/.private/navnevisning/daa-prod-pre-koen-levende-20261129204252.dump` (21 MB, 0 fejllinjer).
+- **Ændringssæt 4867** via `red_set_koen` (MCP, én transaktion med vagt: tomt køn, levende, reglen giver samme køn):
+  14 kvinde, 8 mand; 22 change_events. Tomt køn i alt nu 23 (21 uden ægtefælle, 2 med ægtefælle uden køn).
+- **Efter:** anon ser 0 levende.
+- **Fortryd:** `red_fortryd_change_set(4867)`.
 
 ## 60. Titel ud af navnet — DATA i prod (2026-11-29)
 

@@ -8,7 +8,7 @@ import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  KORT_LAG, boundsOf, kortSkygger, kortStedEgenskaber, samlKortSteder,
+  KORT_LAG, boundsOf, kortSkygger, kortStedEgenskaber, kortStedRaekker, samlKortSteder, stederIHjemomraadet,
   type KortLag, type KortSamling, type KortStedSamlet, type Periode,
 } from '@daa/core';
 import { KLYNGE_MAX_ZOOM, KLYNGE_RADIUS_PX, KORT_SKRIFTER, MINI_MAX_ZOOM, SKYGGE_ID, skyggeLag } from '@daa/map-style';
@@ -16,7 +16,7 @@ import { minitegnId, seglId } from '@daa/map-style/tegn';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { KortPynt } from './KortPynt';
-import { KortStedBoks, kortStedDeltagere } from './KortStedBoks';
+import { KortStedBoks } from './KortStedBoks';
 import { kortBoksPlacering, type BoksPlacering } from './kortBoksPlacering';
 import { kortStedPopupTekst } from './kortPopupTekst';
 import { talStil } from './kortTalStil';
@@ -110,9 +110,18 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
   }
 }
 
+// Luft om stederne: fast på et stort kort, en andel af et lille. Uden mål (ikke lagt ud endnu) bruges det faste.
+function luft(ramme: HTMLElement | null) {
+  const h = ramme?.clientHeight ?? 0;
+  const b = ramme?.clientWidth ?? 0;
+  const hoejst = (px: number, andel: number, af: number) => (af ? Math.min(px, Math.round(af * andel)) : px);
+  const side = hoejst(60, 0.12, b);
+  return { top: hoejst(84, 0.35, h), bottom: hoejst(60, 0.1, h), left: side, right: side };
+}
+
 export function GeoMap({
-  points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, onVaelgPerson, onVaelgGods, height, pynt,
-  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom,
+  points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, height, pynt,
+  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom, onUdsnit, hjemomraadet,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
@@ -124,7 +133,9 @@ export function GeoMap({
   mode?: 'mini' | 'explorer';
   /** Navn til boksen ved klik på et sted (null/udeladt → »Ukendt person«). */
   personNavn?: (personId: string) => string | null;
-  /** Klik på et sted: er en af disse givet, åbner stedet en boks (eller går direkte, ved præcis én deltager). */
+  /** Livsrejsen: personen, hvis side man står på. Et klik åbner altid boksen, og dennes egne begivenheder vises som tekst. */
+  fokusPersonId?: string;
+  /** Klik på et sted: er en af disse givet, åbner stedet en boks (eller går direkte, når stedet kun har én person- eller godsrække). */
   onVaelgPerson?: (personId: string) => void;
   onVaelgGods?: (estateId: string) => void;
   height?: number | string;
@@ -142,10 +153,15 @@ export function GeoMap({
   /** Loft for den automatiske tilpasning til punkterne (ikke for brugerens zoom); udeladt = minikortets loft i mini,
    *  15 i explorer. MapLightbox sætter minikortets loft, så det forstørrede kort åbner på landsdelsniveau (20/12). */
   tilpasMaxZoom?: number;
+  /** Kaldes med [vest, syd, øst, nord], når kortet er flyttet (listen under slægtens kort). */
+  onUdsnit?: (bbox: [number, number, number, number]) => void;
+  /** true: tilpas til stederne i Danmark, Holsten og Skåne, hvis der er nogen. false: til alle steder, også dem uden
+   *  årstal. Udeladt: til de daterede steder, og kun til dem uden årstal, når der ingen daterede er. */
+  hjemomraadet?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre });
+  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre, fokusPersonId, onUdsnit });
   const rammeRef = useRef<HTMLDivElement>(null);
   // Var et filter åbent, da trykket begyndte? KortFiltre lukker sig selv på pointerdown, så MapLibres click (efter
   // pointerup) ville ellers se et allerede lukket filter og åbne sted/person.
@@ -158,15 +174,16 @@ export function GeoMap({
   const stedMapRef = useRef<Map<string, KortStedSamlet>>(new Map());
   const anvendRef = useRef<(() => void) | null>(null);
   // Sidste udsnit, kortet blev tilpasset til: lagskift og tal-skift må ikke kaste læseren tilbage til hele udsnittet.
-  const tilpasRef = useRef<{ points: GeoPoint[]; periode: string; visUdenAar: boolean } | null>(null);
+  const tilpasRef = useRef<{ points: GeoPoint[]; periode: string; visUdenAar: boolean; hjemomraadet?: boolean } | null>(null);
   const tallene = mode !== 'mini' && visTal;
+  const medFiltre = filtre != null;
   const samling: KortSamling = useMemo(
     () => samlKortSteder(points, { lag, periode, visUdenAar, medBegivenheder: true }),
     [points, lag, periode, visUdenAar],
   );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
   useEffect(() => {
-    callbacksRef.current = { onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre };
+    callbacksRef.current = { onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre, fokusPersonId, onUdsnit };
     periodeRef.current = periode; tallRef.current = tallene;
   });
   const lukBoks = useCallback(() => setAaben(null), []);
@@ -196,6 +213,11 @@ export function GeoMap({
     }
     // Fuld skærm og vinduesskift ændrer kortets størrelse: en åben boks står så forkert placeret.
     map.on('resize', () => setAaben(null));
+    map.on('moveend', () => {
+      if (!callbacksRef.current.onUdsnit) return;
+      const b = map.getBounds();
+      callbacksRef.current.onUdsnit([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    });
     if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
     // Hover-tekst: stedets navn (og antal ved flere). setText (ikke setHTML): navnene kommer fra databasen.
@@ -219,13 +241,14 @@ export function GeoMap({
         const sted = stedMapRef.current.get(feature.properties?.noegle);
         if (!sted) return;
         const { onVaelgPerson: vaelgPerson, onVaelgGods: vaelgGods } = callbacksRef.current;
-        if (!vaelgPerson && !vaelgGods) return; // minikort og lightbox: ingen klik
+        if (!vaelgPerson && !vaelgGods) return; // minikort og lightbox uden klik (godssidens minikort): ingen klik
         popup.remove();
-        const { personer, godser } = kortStedDeltagere(sted);
-        if (personer.length + godser.length === 1) {
-          // Præcis én deltager: ingen boks, direkte til personen/godset.
-          if (personer.length === 1) vaelgPerson?.(personer[0].id); else vaelgGods?.(godser[0].id);
-          return;
+        // Med fokus (livsrejsen) åbner et klik altid boksen: genvejen ville sende læseren til siden, de står på.
+        if (!callbacksRef.current.fokusPersonId) {
+          const raekker = kortStedRaekker(sted, { navn: () => '' });
+          // Præcis én person- eller godsrække: ingen boks, direkte til personen/godset. En vielse åbner boksen.
+          if (raekker.length === 1 && raekker[0].art === 'person') { vaelgPerson?.(raekker[0].id); return; }
+          if (raekker.length === 1 && raekker[0].art === 'gods') { vaelgGods?.(raekker[0].id); return; }
         }
         const { x, y } = map.project([sted.lon, sted.lat]);
         const bredde = rammeRef.current?.clientWidth ?? 0;
@@ -305,23 +328,26 @@ export function GeoMap({
           type: 'Feature', geometry: { type: 'Point', coordinates: [k.lon, k.lat] }, properties: {},
         })),
       });
-      const vist = samling.steder.length ? samling.steder : samling.graa;
+      const alle = hjemomraadet !== undefined ? [...samling.steder, ...samling.graa] : samling.steder.length ? samling.steder : samling.graa;
+      const hjemme = hjemomraadet ? stederIHjemomraadet(alle) : [];
+      const vist = hjemme.length ? hjemme : alle;
       const bounds = boundsOf(vist.flatMap((s) => s.punkter));
       const periodeNoegle = periode ? `${periode.fra}-${periode.til}` : '';
       const sidste = tilpasRef.current;
-      const skalTilpasses = !sidste || sidste.points !== points || sidste.periode !== periodeNoegle || sidste.visUdenAar !== visUdenAar;
+      const skalTilpasses = !sidste || sidste.points !== points || sidste.periode !== periodeNoegle || sidste.visUdenAar !== visUdenAar || sidste.hjemomraadet !== hjemomraadet;
       if (bounds && skalTilpasses) {
-        tilpasRef.current = { points, periode: periodeNoegle, visUdenAar };
+        tilpasRef.current = { points, periode: periodeNoegle, visUdenAar, hjemomraadet };
         map.fitBounds(
           [[bounds.minLon, bounds.minLat], [bounds.maxLon, bounds.maxLat]],
           // Minikortet starter højst på landsdelsniveau (MINI_MAX_ZOOM, PE 20/12), så man ser, hvor i landet stedet ligger.
-          { padding: mode === 'mini' ? 36 : 60, maxZoom: tilpasMaxZoom ?? (mode === 'mini' ? MINI_MAX_ZOOM : 15), duration: 0 },
+          // Med filterknapper i toppen skal det nordligste segl stå under dem; på et lavt kort må luften ikke tage pladsen.
+          { padding: mode === 'mini' ? 36 : medFiltre ? luft(rammeRef.current) : 60, maxZoom: tilpasMaxZoom ?? (mode === 'mini' ? MINI_MAX_ZOOM : 15), duration: 0 },
         );
       }
     };
     anvendRef.current = anvend;
     anvend();
-  }, [samling, tallene, mode, points, periode, visUdenAar, tilpasMaxZoom]);
+  }, [samling, tallene, mode, points, periode, visUdenAar, tilpasMaxZoom, hjemomraadet, medFiltre]);
 
   // Fast forklaring af de hule segl (PE 3/12, valg c): vises kun, når mindst ét vist sted er omtrentligt, og ikke i
   // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære. Også når et vist sted kun har en
@@ -337,7 +363,8 @@ export function GeoMap({
       // Capture på rammen kører før KortFiltres dokument-lytter og fanger altså filterets tilstand ved trykket.
       onPointerDownCapture={() => { aabneVedTryk.current = filtreAabne; }}
       // Escape med fokus på kortet lukker boksen (med fokus i boksen klarer den det selv); ikke et dokument-lyt.
-      onKeyDown={(e) => { if (e.key === 'Escape' && aaben) lukBoks(); }}
+      // preventDefault, så en omsluttende lightbox ikke lukker med; uden åben boks røres hændelsen ikke.
+      onKeyDown={(e) => { if (e.key === 'Escape' && aaben) { e.preventDefault(); lukBoks(); } }}
       style={{
         position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
@@ -347,7 +374,7 @@ export function GeoMap({
         border: fuld ? 'none' : `1px solid ${T.line}`,
       }}
     >
-      <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
+      <div ref={containerRef} data-testid="kort-flade" style={{ position: 'absolute', inset: 0 }} />
       {pynt && <KortPynt kartouche={pynt.kartouche} underFiltre={filtre != null} />}
       {tomTekst && (
         <div
@@ -375,7 +402,7 @@ export function GeoMap({
       {aaben && (
         <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4 }}>
           <KortStedBoks
-            key={aaben.sted.noegle} maxHoejde={aaben.maxHoejde} sted={aaben.sted} personNavn={personNavn} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
+            key={aaben.sted.noegle} maxHoejde={aaben.maxHoejde} sted={aaben.sted} personNavn={personNavn} fokusPersonId={fokusPersonId} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
             fokusFallback={() => containerRef.current?.querySelector('canvas') ?? containerRef.current}
           />
         </div>
@@ -384,7 +411,7 @@ export function GeoMap({
         <div
           data-testid="kort-forklaring"
           style={{
-            position: 'absolute', left: 12, bottom: 8, zIndex: 2, pointerEvents: 'none', // under filtrene (3) og stedboksen (4)
+            position: 'absolute', left: 12, bottom: 8, maxWidth: 'calc(100% - 130px)' /* plads til målestokken */, zIndex: 2, pointerEvents: 'none', // under filtrene (3) og stedboksen (4)
             background: 'rgba(248, 243, 230, 0.82)', color: T.inkSecondary, fontFamily: T.serif,
             fontSize: 11.5, lineHeight: 1.4, padding: '0 6px',
           }}

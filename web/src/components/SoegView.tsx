@@ -4,6 +4,7 @@
 import { useDeferredValue, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
+import { navigate } from '../router';
 import { estatePath, personPath, SLAEGTER } from '../data/nav';
 import { initials } from '../data/format';
 import {
@@ -44,7 +45,12 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
 }) {
   const smal = useSmalSkaerm();
   const saet = (x: Partial<SoegFiltre>) => onFiltre(soegSti({ ...f, ...x }));
-  const res = useMemo(() => (model ? soeg(model, estates ?? [], f, bogmaerker ?? undefined) : null), [model, estates, f, bogmaerker]);
+  // Besiddelserne hentes først her (#622). Fundne personer vises straks, og besiddelserne kommer til under dem; men før de er
+  // landet, ville »Ingen resultater« og »(0)« være forkerte svar.
+  const res = useMemo(() => {
+    const r = model && soeg(model, estates ?? [], f, bogmaerker ?? undefined);
+    return r && (estates || f.type === 'personer' || (f.type === 'alt' && r.personer.length > 0)) ? r : null;
+  }, [model, estates, f, bogmaerker]);
   // Andre stavemåder (Reventlow ↔ Reventlou) med antal træffere under de samme filtre; kun dem, der finder noget.
   // Review 37 Y7: ordbogen bygges én gang pr. model, og forslagene (op til tre ekstra søgninger) regnes på en
   // udskudt kopi af filtrene, så de aldrig forsinker selve indtastningen og hovedresultatet.
@@ -64,9 +70,16 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
       {x.q}{medAntal ? ` (${x.n})` : ''}
     </Link>
   );
-  const [vist, setVist] = useState({ noegle: '', n: SIDE });
+  // Hvor mange der er foldet ud, står i historikindgangen, så Tilbage viser den samme liste (R38-16).
+  // Læses ved hver tegning: Tilbage mellem to søgninger skifter indgang, uden at siden oprettes på ny.
+  const [vist, setVistNu] = useState({ noegle: '', n: SIDE });
+  const gemtVist = (window.history.state as { soegVist?: { noegle: string; n: number } } | null)?.soegVist;
+  const setVist = (v: { noegle: string; n: number }) => {
+    setVistNu(v);
+    navigate(window.location.pathname + window.location.search, { replace: true, state: { ...(window.history.state as object | null), soegVist: v } });
+  };
   const noegle = soegSti(f);
-  const antalVist = vist.noegle === noegle ? vist.n : SIDE;
+  const antalVist = [gemtVist, vist].find((v) => v?.noegle === noegle)?.n ?? SIDE;
 
   const visPersoner = f.type !== 'besiddelser';
   const visGodser = f.type !== 'personer' && !!res?.godser.length;
@@ -80,7 +93,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
         <legend style={{ ...etiket, marginBottom: 8 }}>Type</legend>
         {([['alt', 'Alt', personer.length + godser.length], ['personer', 'Personer', personer.length], ['besiddelser', 'Besiddelser', godser.length]] as [SoegType, string, number][]).map(([v, navn, n]) => (
           <label key={v} style={{ display: 'flex', gap: 8, fontSize: 14, cursor: 'pointer' }}>
-            <input type="radio" name="soeg-type" checked={f.type === v} onChange={() => saet({ type: v })} /> {navn} ({n})
+            <input type="radio" name="soeg-type" checked={f.type === v} onChange={() => saet({ type: v })} /> {navn}{res && estates ? ` (${n})` : ''}
           </label>
         ))}
       </fieldset>
@@ -130,7 +143,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
   );
 
   return (
-    <main style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '32px 24px 64px', display: 'flex', flexDirection: 'column', gap: 24, fontFamily: T.sans, color: T.ink }}>
+    <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '32px 24px 64px', display: 'flex', flexDirection: 'column', gap: 24, fontFamily: T.sans, color: T.ink }}>
       <h1 style={{ ...skjult }}>Søg i Aarbogen</h1>
       <form role="search" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: 760 }}>
         <label htmlFor="soegeside-q" style={skjult}>Søgeord</label>
@@ -244,7 +257,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 

@@ -172,6 +172,39 @@ test('oversaetFejl: ukendt kvalifikator og ugyldig billedretning → dansk (revi
     .toBe('Et billede kan kun afbilde en person, et gods, et våben, en linje, en familie eller et sted.');
 });
 
+// #397 »Fra #409«: Postgres' faste engelske tekster ved optaget eller langsom base.
+const OPTAGET = 'En anden ændring var i gang samtidig. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
+const FOR_LANGSOM = 'Databasen var for længe om at svare. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
+
+test.each([
+  ['deadlock detected', OPTAGET],
+  ['canceling statement due to lock timeout', OPTAGET],
+  ['could not obtain lock on row in relation "relation"', OPTAGET],
+  ['canceling statement due to statement timeout', FOR_LANGSOM],
+  // mediaDedup og redaktionRead sætter en dansk forklaring og kolon foran Postgres' tekst.
+  ['Kunne ikke kontrollere mediebiblioteket: canceling statement due to statement timeout', FOR_LANGSOM],
+  ['red_media_interne_felter: canceling statement due to lock timeout', OPTAGET],
+])('oversaetFejl: %s → dansk (#397)', (raa, dansk) => {
+  expect(oversaetFejl(raa)).toBe(dansk);
+});
+
+test.each([
+  ['duplicate key value violates unique constraint "x"', 'Findes allerede.'],
+  ['FEJL: change_set 12 er allerede fortrudt', 'Denne ændring er allerede fortrudt.'],
+  ['PLACE_7B_LAAST: sted 1 er låst', 'Begivenheden er skrevet af en import, der stadig kan fortrydes. Prøv igen senere.'],
+])('oversaetFejl: eksisterende oversættelse af %s er uændret (#397)', (raa, dansk) => {
+  expect(oversaetFejl(raa)).toBe(dansk);
+});
+
+test.each([
+  // schema.sql (40001): databasens egen danske samtidighedstekst vises, som den er.
+  'faktaenes steder skiftede under kaldet; prøv igen',
+  'canceling statement due to user request',
+  'noget helt ukendt',
+])('oversaetFejl: %s returneres råt (#397)', (raa) => {
+  expect(oversaetFejl(raa)).toBe(raa);
+});
+
 test('oversaetFejl: rolle-gating → dansk', () => {
   expect(oversaetFejl('Kun redaktion')).toBe('Kræver redaktør-rettigheder.');
 });
@@ -297,6 +330,14 @@ describe('tilfoejEjerforhold (#749)', () => {
   });
   test('oversaetFejl bruger godsFejlTekst', () => {
     expect(oversaetFejl('EJERFORHOLD_CITAT_TOMT: bogens ordlyd mangler')).toBe('Bogens ordlyd mangler.');
+  });
+  test('oversaetFejl: bogens udsagn og ændret-imens, fuld PostgREST-besked (#552)', () => {
+    expect(oversaetFejl('RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'))
+      .toBe('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.');
+    expect(oversaetFejl('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'))
+      .toBe('Stedet er ændret af en anden, siden du åbnede det.');
+    expect(oversaetFejl('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'))
+      .toBe('Godset er ændret af en anden, siden du åbnede det.');
   });
 });
 
@@ -834,5 +875,30 @@ describe('buildRpcCall — #558 de fem ekstra oplysningstyper', () => {
       vaerdi: 'Opdigtet', payload: { dateRaw: 's.å.' } });
     expect(c!.args.p_date_raw).toBe('s.å.');
     expect(c!.args.p_date_min).toBeUndefined();
+  });
+});
+
+describe('buildRpcCall — flytFaktaSted (#775)', () => {
+  it('bygger red_flyt_fakta_sted med literal args', () => {
+    expect(buildRpcCall({ art: 'flytFaktaSted', subjektType: 'place', subjektId: '202',
+      payload: { factIds: ['90311'], tilId: '202', navneform: 'Kapellet', detalje: null } } as never)).toEqual({
+      fn: 'red_flyt_fakta_sted',
+      args: { p_fact_ids: [90311], p_til: 202, p_navneform: 'Kapellet', p_detalje: null },
+    });
+  });
+  it('ugyldigt id, tom liste eller over 200 fakta → null', () => {
+    const base = { art: 'flytFaktaSted', subjektType: 'place', subjektId: '202' };
+    expect(buildRpcCall({ ...base, payload: { factIds: ['x'], tilId: '202', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: [], tilId: '202', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: ['1'], tilId: '0', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: Array.from({ length: 201 }, (_, i) => String(i + 1)), tilId: '2', navneform: null, detalje: null } } as never)).toBeNull();
+  });
+  it('PLACE-fejl oversættes til dansk', () => {
+    expect(oversaetFejl('PLACE_7B_LAAST: noget')).toMatch(/import/);
+    expect(oversaetFejl('PLACE_RELATIV: x')).toMatch(/relativ henvisning/);
+  });
+  it('PLACE_DETALJE_KONFLIKT og PLACE_DETALJE_UDENFOR_ORDLYD oversættes som på web', () => {
+    expect(oversaetFejl('PLACE_DETALJE_KONFLIKT: x')).toBe('Detaljen kan ikke forenes med en eksisterende navneform.');
+    expect(oversaetFejl('PLACE_DETALJE_UDENFOR_ORDLYD: x')).toBe('Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.');
   });
 });

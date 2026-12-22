@@ -78,6 +78,7 @@ export type Change = {
      | 'tilknytMedia' // fase 2 — genbrug eksisterende medie på person/objekt
      | 'fjernMedia' // Slice 0h — blødt fjern (upload_status='fjernet'); unlink går via sletRelation
      | 'erstatMediaFil' | 'udrensMedia' | 'saetPortraet'
+     | 'flytFaktaSted' // #775: skift ét faktums sted fra personsiden (red_flyt_fakta_sted; ingen kilde)
      | 'narrativRecord'; // #152: eneste mobile person/DAA-vej ved contract v2
   subjektType: string;
   subjektId: string;
@@ -155,6 +156,15 @@ export function buildRpcCall(c: Change): RpcCall | null {
         || typeof c.payload?.sourceId !== 'number' || typeof c.vaerdi !== 'string') return null;
     return buildPersonNarrativeRecordUpsertCall({ personId: c.subjektId, sourceId: c.payload.sourceId,
       recordKey: c.recordKey, tekst: c.vaerdi, privat: Boolean(c.payload.privat), expectedStateSha256: c.expectedStateSha256 });
+  }
+  if (c.art === 'flytFaktaSted') {
+    const p = c.payload || {};
+    const til = parsePostgresBigintId(p.tilId);
+    const ids = Array.isArray(p.factIds) ? p.factIds : null;
+    if (til == null || !ids || ids.length === 0 || ids.length > 200) return null;
+    const fakta = ids.map(parsePostgresBigintId);
+    if (fakta.includes(null)) return null;
+    return { fn: 'red_flyt_fakta_sted', args: { p_fact_ids: fakta, p_til: til, p_navneform: p.navneform ?? null, p_detalje: p.detalje ?? null } };
   }
   if (c.art === 'haendelseStatus') {
     if (c.haendelseId == null || !Number.isFinite(c.haendelseId) || !c.status || !['kandidat','interessant','skjult'].includes(c.status)) return null;
@@ -616,6 +626,17 @@ export function erFortrydKonflikt(rawMessage: string): boolean {
   return /afvist.*force/i.test(rawMessage);
 }
 
+const STED_FEJL: Record<string, string> = {
+  PLACE_7B_LAAST: 'Begivenheden er skrevet af en import, der stadig kan fortrydes. Prøv igen senere.',
+  PLACE_UKENDT: 'Stedet findes ikke længere. Vælg igen.',
+  PLACE_RELATIV: 'Stedet er en relativ henvisning. Vælg et konkret sted.',
+  PLACE_NAVNEFORM_RELATIV: 'Navneformen er en relativ henvisning. Angiv en konkret navneform, eller lad feltet stå tomt.',
+  PLACE_FAKTA_UKENDT: 'Oplysningen findes ikke længere. Genindlæs personen.',
+  PLACE_DETALJE_KONFLIKT: 'Detaljen kan ikke forenes med en eksisterende navneform.',
+  PLACE_DETALJE_UDENFOR_ORDLYD: 'Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.',
+  PLACE_FOR_MANGE_FAKTA: 'For mange oplysninger ad gangen.',
+};
+
 // PostgREST/Postgres-fejl → dansk UI-tekst (spec §9). Fald tilbage til rå besked.
 export function oversaetFejl(message: string): string {
   // Review 37 R37C2-1 (spejler web): red_fortryd_change_set afviser et sæt, der selv er en fortrydelse.
@@ -634,6 +655,9 @@ export function oversaetFejl(message: string): string {
   // #749: gods-/ejerforholdsfejl (delt med web via @daa/core).
   const godsTekst = godsFejlTekst(message);
   if (godsTekst) return godsTekst;
+  // #775: »Skift sted« — de stedfejl, der kan opstå ved at flytte ét faktum (spejler web's STED_FEJL).
+  const stedKode = /\b(PLACE_[A-Z0-9_]+)\b/.exec(message)?.[1];
+  if (stedKode && STED_FEJL[stedKode]) return STED_FEJL[stedKode];
   if (/kun redaktion/i.test(message)) return 'Kræver redaktør-rettigheder.';
   if (/medie med samme indhold findes allerede/i.test(message)) return "Billedet findes allerede i biblioteket — brug 'Tilknyt eksisterende' i stedet.";
   if (/allerede tilknyttet dette subjekt/i.test(message)) return 'Mediet er allerede tilknyttet dette subjekt.';
@@ -662,5 +686,13 @@ export function oversaetFejl(message: string): string {
   // Defensivt fald-tilbage (review10 H2): UI'en skal skjule Fortryd-knappen for allerede
   // fortrudte poster, men hvis en race/forældet liste alligevel rammer DB-guarden direkte.
   if (/allerede fortrudt/i.test(message)) return 'Denne ændring er allerede fortrudt.';
+  // #397: Postgres' egne faste tekster (40P01, 55P03, 57014). Hele teksten til sidst i beskeden, evt. efter »…: «.
+  // Der loves ikke, at intet er gemt: submitChange kan bestå af flere kald (upload, varianter, bekræftelse).
+  if (/(^|: )(deadlock detected$|canceling statement due to lock timeout$|could not obtain lock on )/.test(message)) {
+    return 'En anden ændring var i gang samtidig. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
+  }
+  if (/(^|: )canceling statement due to statement timeout$/.test(message)) {
+    return 'Databasen var for længe om at svare. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
+  }
   return message;
 }

@@ -1,7 +1,6 @@
 // Storen husker forældrevalg pr. træ (#715, Task 4). Opdigtede personer.
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
-jest.mock('../../data/seed', () => ({ get SEED() { return mockSeed(); } }));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false, sessionsloesKlient: () => null }));
 
@@ -46,21 +45,18 @@ const svar = (udgaveLag: Record<string, unknown> = {}) => ({
   }),
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
 });
-const mockSeed = () => ({
-  db: db(), udgaveLag: {}, aux: {}, geo: { points: [] }, rootId: 'olav', focusId: 'ida', relAId: 'olav', relBId: 'ida',
-});
 
 const s = () => useStore.getState();
 const tomt = () => ({ focusId: null, visning: 'familie' as const, activeLinje: null, anchorId: null, up: [], down: [],
-  snapPath: [], snapDepth: 0, senestSet: [], foraeldreValg: {} });
+  snapPath: [], snapDepth: 0, senestSet: [], foraeldreValg: {}, sporLinje: 'mand' as const });
 
 // Dit stamtræ i Generationer med fokus på Ida under Karl (far).
 function start(valg: Record<string, string> = { ida: 'karl' }, fid = 'ida') {
   const model = byg();
-  const snap = buildSnapPath(model, fid, 'olav', valg);
+  const snap = buildSnapPath(model, fid, 'olav', 'mand', valg);
   useStore.setState({
     model, rootId: 'olav', status: 'ready', aktivtTrae: 'dit', visning: 'generationer',
-    focusId: fid, anchorId: fid, snapPath: snap.path, snapDepth: snap.depth, foraeldreValg: valg,
+    focusId: fid, anchorId: fid, snapPath: snap.path, snapDepth: snap.depth, foraeldreValg: valg, sporLinje: 'mand',
     senestSet: ['olav'], query: 'ida', traeer: { dit: tomt(), slaegt: tomt() },
   });
 }
@@ -164,11 +160,13 @@ describe('indlæsning', () => {
     expect(s().traeer.dit.foraeldreValg).toEqual({});
     expect(s().traeer.slaegt.foraeldreValg).toEqual({});
   });
-  test('seed starter tomt', async () => {
-    mockLoad.mockRejectedValue(new Error('offline'));
+  test('live efter en fejlet indlæsning starter tomt', async () => {
+    mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
     useStore.setState({ foraeldreValg: { ida: 'else' } });
     await s().load();
-    expect(s().source).toBe('seed');
+    expect(s().status).toBe('error');
+    mockLoad.mockResolvedValueOnce(svar());
+    await s().load();
     expect(s().foraeldreValg).toEqual({});
   });
   test('diagnoselinjen tæller børn med visningskant', async () => {

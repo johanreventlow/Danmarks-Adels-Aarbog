@@ -3,6 +3,7 @@
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
+import { BogmaerkeKnap } from '@/components/BogmaerkeKnap';
 import { InitialBadge } from '@/components/InitialBadge';
 import { LoadGate } from '@/components/LoadGate';
 import { TopBar } from '@/components/TopBar';
@@ -31,7 +32,7 @@ export default function BogmaerkerScreen() {
             <Body size={13} color={Colors.inkMuted}>
               Log ind for at samle dine bogmærker på tværs af dine enheder.
             </Body>
-            <Pressable onPress={() => router.push('/min-side')} style={{ marginTop: 12 }}>
+            <Pressable accessibilityRole="link" onPress={() => router.push('/min-side')} style={{ marginTop: 12 }}>
               <BtnLabel size={13} color={Colors.bordeaux}>Log ind ›</BtnLabel>
             </Pressable>
           </View>
@@ -41,27 +42,25 @@ export default function BogmaerkerScreen() {
             <Body size={13} color={Colors.inkMuted} style={{ marginTop: 6 }}>
               Forbindelsen til arkivet svigtede et øjeblik. Dine bogmærker er ikke væk — prøv igen om lidt.
             </Body>
-            <Pressable onPress={genindlaes} style={{ marginTop: 12 }}>
+            <Pressable accessibilityRole="button" onPress={genindlaes} style={{ marginTop: 12 }}>
               <BtnLabel size={13} color={Colors.bordeaux}>Prøv igen ›</BtnLabel>
             </Pressable>
           </View>
         ) : people.length === 0 ? (
           <Body size={13} color={Colors.inkMuted} style={{ marginTop: 24 }}>
-            Du har endnu ikke gemt nogen blade. Tryk bogmærke-ikonet på et kort i feedet.
+            Du har ikke gemt nogen endnu. Tryk på bogmærket på en personside eller et kort på forsiden.
           </Body>
         ) : (
           <>
             <Body size={13} color={Colors.inkMuted} style={{ marginBottom: 14 }}>
-              Blade du har gemt fra feedet.
+              Personer, du har gemt.
             </Body>
             {people.map((p) => (
+              <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: Border.faint }}>
               <Pressable
-                key={p.id}
+                accessibilityRole="button"
                 onPress={() => router.push(`/person/${p.id}`)}
-                style={{
-                  flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12,
-                  borderBottomWidth: 1, borderBottomColor: Border.faint,
-                }}>
+                style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12 }}>
                 <InitialBadge name={p.name} size={42} bg={Colors.surfaceSunken} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Serif size={18} style={{ lineHeight: 19 }}>{p.name}</Serif>
@@ -69,6 +68,8 @@ export default function BogmaerkerScreen() {
                 </View>
                 <Serif size={18} color="#bcae93">›</Serif>
               </Pressable>
+              <BogmaerkeKnap id={p.id} navn={p.name} />
+              </View>
             ))}
           </>
         )}

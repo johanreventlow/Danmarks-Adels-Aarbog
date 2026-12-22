@@ -88,13 +88,22 @@ grant execute on function public.narrative_record_contract_version()
 -- ---------- HJÆLPEFUNKTION ----------
 -- SECURITY DEFINER: kører med ejer-rettigheder og omgår RLS internt, så den kan
 -- afgøre en persons synlighed uden at trigge person-politikken rekursivt.
+--
+-- #622 (R38-26): person_offentlig, family_offentlig og entitet_offentlig er plpgsql, ikke sql. De kaldes pr. række i
+-- politikkerne og kalder hinanden; en ikke-inlinet sql-funktion kaldt inde fra en anden funktion planlægges forfra ved
+-- hvert kald, mens plpgsql genbruger planen (samme grund som person_gruppe_skjult, schema.sql). Reglerne er de samme.
+-- Hver står i sin egen DO-blok, så prod kan tage de tre alene (ikke hele db-rls.sql); CREATE OR REPLACE bevarer ACL'en.
+-- db-verify (adgangsregel-622) låser sproget.
+DO $adgangsregel_622_person$
+BEGIN
 create or replace function public.person_offentlig(pid bigint)
 returns boolean
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
 as $$
+begin
   -- FAIL-CLOSED på levende: 'levende = false' udelukker også NULL (NULL = false → NULL → ej true),
   -- så en person hvor levende aldrig blev sat ikke lækker. privat: NULL behandles som ikke-privat.
   -- staged (K2-kuratering): en ny udgaves poster skjules indtil redaktør har matchet dem; NULL =
@@ -102,13 +111,16 @@ as $$
   -- fact/relation/narrative via entitet_offentlig (F-02c) — ét ændringspunkt for hele PII-fladen.
   -- #415: rækken er desuden skjult, hvis et andet medlem af dens samme_som-gruppe er levende/privat
   -- (person_gruppe_skjult, schema.sql) — en ældre udgaves alias må ikke vise en nulevende. staged smitter ikke.
-  select exists (
+  return exists (
     select 1 from public.person p
     where p.id = pid and p.levende = false
       and coalesce(p.privat, false) = false
       and coalesce(p.staged, false) = false
   ) and not public.person_gruppe_skjult(pid);
+end
 $$;
+END
+$adgangsregel_622_person$;
 
 revoke all on function public.person_offentlig(bigint) from public;
 grant execute on function public.person_offentlig(bigint) to anon, authenticated;
@@ -125,13 +137,15 @@ grant execute on function public.person_offentlig(bigint) to anon, authenticated
 DO $review37_s3_tom_familie$
 BEGIN
 create or replace function public.family_offentlig(fid bigint)
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
+returns boolean language plpgsql stable security definer set search_path = public as $$
+begin
+  return exists (
     select 1 from public.family_member fm where fm.family_id = fid
   ) and not exists (
     select 1 from public.family_member fm
     where fm.family_id = fid and not public.person_offentlig(fm.person_id)
   );
+end
 $$;
 END
 $review37_s3_tom_familie$;
@@ -289,11 +303,16 @@ grant execute on function public.media_synlig_auth(bigint) to authenticated;
 -- blev behandlet som offentlig. FAIL-CLOSED ELSE. NB: fact/relation-mål (kun note/text_mention kan
 -- pege der) håndteres IKKE her — de skal cascade gennem targetets EGEN RLS (se note/text_mention-
 -- policyerne), ikke entitets-gates. SECURITY DEFINER pga. family_offentlig.
--- Står EFTER media_synlig_anon fordi media-grenen kalder den (SQL-bodies valideres ved CREATE).
+-- Står EFTER media_synlig_anon, som media-grenen kalder. Siden #622 er kroppen plpgsql og slår først funktionerne op ved
+-- kaldet, så en manglende hjælpefunktion fanges af verify-enheden adgangsregel-622, ikke ved CREATE.
 -- Blokken blev flyttet hertil 2026-09-20 netop af den grund — den stod før over media-helperne.
+-- db-migrations.sql ($media_rls_migration$) har en kopi, som SKAL være identisk: den, der køres sidst, vinder.
+DO $adgangsregel_622_entitet$
+BEGIN
 create or replace function public.entitet_offentlig(p_type text, p_id bigint)
-returns boolean language sql stable security definer set search_path = public as $$
-  select case
+returns boolean language plpgsql stable security definer set search_path = public as $$
+begin
+  return case
     when p_type = 'person' then public.person_offentlig(p_id)
     when p_type = 'family' then public.family_offentlig(p_id)
     -- media: fakta/noter/narrativer/relationer/tekst-henvisninger følger mediets EGEN
@@ -311,7 +330,10 @@ returns boolean language sql stable security definer set search_path = public as
                     'historical_event','source','repository') then true
     else false  -- ukendt/fejlstavet type → fail-closed
   end;
+end
 $$;
+END
+$adgangsregel_622_entitet$;
 revoke all on function public.entitet_offentlig(text, bigint) from public;
 grant execute on function public.entitet_offentlig(text, bigint) to anon, authenticated;
 
@@ -760,6 +782,9 @@ BEGIN
     'public.red_relation_persona_v2_input(bigint)',
     'public.red_relation_persona_v3_input(bigint)',
     'public.red_relation_child_sheet_input(bigint)',
+    'public.red_relation_oprindelse(bigint[])',  -- redaktion-etape1 (#552)
+    'public.red_historik(text,bigint,bigint,integer)',  -- redaktion-etape1 (#552)
+    'public.red_min_handling(uuid)',  -- redaktion-etape1 (#552)
     'public.red_marriage_ordinal_correction_input(bigint)',
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
     'public.red_ret_ejerforhold(bigint,text,text)',
@@ -784,6 +809,7 @@ BEGIN
     'public.red_opret_organisation(text,text)',
     'public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)',
     'public.red_opret_story(text,bigint,text,text,bigint,bigint,bigint,bigint,date,date,text,text,boolean)',
+    'public.red_opret_foraeldrefamilie(bigint)',
     'public.red_opret_union(bigint,bigint,text,integer)',
     'public.red_paastand_historik(bigint)',
     'public.red_person_grid()',
@@ -810,9 +836,9 @@ BEGIN
     'public.red_ret_ocr_paastand(bigint,jsonb,jsonb)',
     'public.red_ret_datolaesning(bigint,jsonb,jsonb)',
     'public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)',
-    'public.red_saet_estate(bigint,text,text)',
+    'public.red_saet_estate(bigint,text,text,text,text)',
     'public.red_kortredaktoer_liste()',
-    'public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
+    'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)',
     'public.red_placer_gods(bigint,double precision,double precision,text)',
     'public.red_sted_brug(bigint)',
     'public.red_sted_navneformer(bigint)',
@@ -821,6 +847,7 @@ BEGIN
     'public.red_opret_sted(text,text,bigint)',
     'public.red_sammenlaeg_sted(bigint,bigint,text,boolean)',
     'public.red_flyt_fakta_sted(bigint[],bigint,text,text)',
+    'public.red_slet_sted(bigint)',
     'public.red_saet_portraet(bigint,bigint)',
     'public.red_saet_vaaben(text,bigint,bigint)',
     'public.red_saet_vaabenmaerke(bigint,bigint)',
@@ -847,6 +874,7 @@ BEGIN
     'public.red_slet_person_preview(bigint)',
     'public.red_slet_person_helt(bigint,text)',
     'public.red_slet_person_helt_preview(bigint)',
+    'public.red_person_navn_i_log(bigint)',
     'public.red_slettede_personer(integer)',
     'public.red_person_purge_udbakke()',
     'public.red_person_purge_udbakke_kvitter(text,text)',

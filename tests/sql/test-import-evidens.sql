@@ -617,7 +617,7 @@ BEGIN
                        ORDER BY p.persona_key COLLATE "C")
        FROM private.source_persona p JOIN private.source_persona_mention pm ON pm.persona_id=p.id
        JOIN private.source_record r ON r.source_id=p.source_id AND 'pc:'||r.record_key=p.persona_key
-       JOIN private.source_mention m ON m.observation_id=private.record_helpost_observation(r.id,'person')
+       JOIN private.source_mention m ON m.observation_id=CASE WHEN 'pc:'||r.record_key=p.persona_key THEN private.record_helpost_observation(r.id,'person') END   -- CASE: kaldes først for de matchende poster, uanset joinrækkefølgen
       WHERE p.source_id=current_setting('pc.source')::bigint AND p.persona_key LIKE 'pc:%'),
     'pc:record-6f1d2c3b-4a59-4e87-9d6c-5b4a39281706|primary|1|t;pc:testslaegt-pc-p1|primary|1|t');
   PERFORM pg_temp.forvent('persona_uden_person (kvitteringens persona)',

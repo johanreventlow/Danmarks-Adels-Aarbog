@@ -33,6 +33,7 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   const genhentGeo = useStore((s) => s.genhentGeo);
   const friskFejl = useStore((s) => s.friskFejl);
   const genhentFrisk = useStore((s) => s.genhentFrisk);
+  const load = useStore((s) => s.load);
   useGeoOnMount();
 
   const person = fokusPerson === null ? null : model?.byId[fokusPerson];
@@ -79,6 +80,7 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
     }
     return grupper;
   }, [punkterFoerPeriode, lag, periode, visUdenAar]);
+  const samletVedNoegle = useMemo(() => new Map([...samling.steder, ...samling.graa].map((s) => [s.noegle, s])), [samling]);
   const stedNavne = useMemo(() => new Map(steder.map((sted) => [sted.noegle, sted.navn])), [steder]);
   const indhold = useMemo(() => {
     const cache = new Map<string, StedIndhold | null>();
@@ -88,15 +90,17 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
       if (!punkter) return null;
       const gemt = cache.get(noegle);
       if (gemt !== undefined) return gemt;
-      const resultat = stedetsIndholdFraPunkter(punkter, model, aux, periode, stedNavne.get(noegle));
+      const resultat = stedetsIndholdFraPunkter(
+        punkter, model, aux, periode, stedNavne.get(noegle), samletVedNoegle.get(noegle), fokusPerson ?? undefined,
+      );
       cache.set(noegle, resultat);
       return resultat;
     };
-  }, [rigtigeData, punkterVedNoegle, model, aux, periode, stedNavne]);
+  }, [rigtigeData, punkterVedNoegle, model, aux, periode, stedNavne, samletVedNoegle, fokusPerson]);
   const manglerFriskGeo = source === 'cache' && friskFejl && !geoLoaded;
   const genhent = useCallback(() => {
-    void (manglerFriskGeo ? genhentFrisk() : genhentGeo());
-  }, [manglerFriskGeo, genhentFrisk, genhentGeo]);
+    void (!rigtigeData ? load() : manglerFriskGeo ? genhentFrisk() : genhentGeo());
+  }, [rigtigeData, load, manglerFriskGeo, genhentFrisk, genhentGeo]);
 
   let status: KortStatus;
   if (source === null && (modelStatus === 'idle' || modelStatus === 'loading')) status = 'henter';

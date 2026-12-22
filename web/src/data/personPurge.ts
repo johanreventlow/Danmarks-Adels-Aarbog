@@ -1,4 +1,5 @@
 import { supabase } from '../supabase';
+import { LoggetUdFejl, kraevAktuel } from './handling';
 import type { Change } from './redaktionWrite';
 
 export type PurgeFil = { bucket: string; sti: string; oprettet?: string };
@@ -23,6 +24,12 @@ export type PurgePreview = {
   til_kontrol: { sted: string; tabel: string; pk: Record<string, unknown>; grund: string }[];
   levende_bruger: boolean;
 };
+// #783 trin 1: personens navn i ændringsloggens tekster om andre. Hentes for sig, så en langsom eller fejlet søgning aldrig
+// spærrer for sletningen. soegt=false betyder, at profilen ikke har både et fornavn og et slægtsnavn, ikke »ingen fund«.
+export type NavnILogFund = { tabel: string; pk: Record<string, unknown>; felt: string; match: 'fuldt' | 'kort'; antal: number;
+  seneste: string; change_set_id: number | string; subjekt_type: string | null; subjekt_id: number | string | null;
+  subjekt_navn: string | null; uddrag: string };
+export type NavnILog = { soegt: boolean; navne: string[]; antal: number; fund: NavnILogFund[] };
 type SubmitFn = (c: Change, o: { dryRun: boolean; role?: string }) => Promise<{ dryRun: boolean; result?: unknown }>;
 type RemoveResult = { data: { name: string }[] | null; error: { message: string } | null };
 export type PurgeStorageDeps = {
@@ -38,6 +45,12 @@ export async function fetchPurgePreview(personId: string): Promise<PurgePreview>
   const { data, error } = await supabase.rpc('red_slet_person_helt_preview', { p_person_id: personId });
   if (error) throw error;
   return data as PurgePreview;
+}
+export async function fetchNavnILog(personId: string): Promise<NavnILog> {
+  const { data, error } = await supabase.rpc('red_person_navn_i_log', { p_person_id: personId });
+  if (error) throw error;
+  if (!Array.isArray((data as NavnILog | null)?.fund)) throw new Error('Uventet svar fra logsøgningen');
+  return data as NavnILog;
 }
 export async function fetchPurgeUdbakke(): Promise<PurgeFil[]> {
   const { data, error } = await supabase.rpc('red_person_purge_udbakke');
@@ -91,50 +104,66 @@ export function purgeFejl(e: unknown): { kind: 'retry' | 'blocked' | 'raw' | 'fi
 // Udbakken er autoritativ EFTER commit. Samme oprydning bruges ved sletning og ved genforsøg.
 // Fejl efter DB-sletning er advarsler, også når Storage, læsning eller kvittering kaster.
 export async function executePurgeOprydning(
-  opts: { dryRun: boolean; role?: string }, deps: PurgeStorageDeps,
+  // `sendt`: et skrivekald i handlingen er allerede sendt (personsletningen forud for oprydningen).
+  opts: { dryRun: boolean; role?: string; erAktuel?: () => boolean; sendt?: boolean }, deps: PurgeStorageDeps,
 ): Promise<PurgeResult> {
   if (opts.role !== 'redaktion') throw new Error('Kun redaktion');
   if (opts.dryRun) return { kind: 'dry-run' };
   const fejl: string[] = [];
+  let sendt = opts.sendt ?? false;
+  const kraev = () => kraevAktuel(opts.erAktuel, sendt);
   try {
     const byBucket = new Map<string, Set<string>>();
+    kraev();
     for (const { bucket, sti } of await deps.listOutbox()) {
       if (!byBucket.has(bucket)) byBucket.set(bucket, new Set());
       byBucket.get(bucket)!.add(sti);
     }
     for (const [bucket, paths] of byBucket) {
       try {
+        kraev();
+        sendt = true;
         const { data, error } = await deps.removeObjects(bucket, [...paths]);
         if (error) { fejl.push(`${bucket}: ${error.message}`); continue; }
         const confirmed = new Set((data ?? []).map((f) => f.name));
         for (const sti of paths) {
           try {
-            if (!confirmed.has(sti) && !await deps.objectAbsent(bucket, sti)) {
-              fejl.push(`${bucket}/${sti}: sletning ikke bekræftet`); continue;
+            if (!confirmed.has(sti)) {
+              kraev();
+              if (!await deps.objectAbsent(bucket, sti)) { fejl.push(`${bucket}/${sti}: sletning ikke bekræftet`); continue; }
             }
+            kraev();
             const ack = await deps.submit({ art: 'kvitterPersonPurgeFil', subjektType: 'storage', subjektId: '',
               payload: { bucket, sti } }, { dryRun: opts.dryRun, role: opts.role });
             if (ack.dryRun) fejl.push(`${bucket}/${sti}: kvittering ikke udført`);
           } catch (e) {
+            if (e instanceof LoggetUdFejl) throw e;
             // Review 37 P8: databasen kvitterer kun, når objektet er væk fra lageret.
             const raw = rawError(e);
             fejl.push(`${bucket}/${sti}: ${/\bPURGE_FIL_FINDES_STADIG\b/.test(raw) ? 'filen ligger stadig i lageret' : raw}`);
           }
         }
-      } catch (e) { fejl.push(`${bucket}: ${rawError(e)}`); }
+      } catch (e) {
+        if (e instanceof LoggetUdFejl) throw e;
+        fejl.push(`${bucket}: ${rawError(e)}`);
+      }
     }
-  } catch (e) { fejl.push(rawError(e)); }
+  } catch (e) {
+    if (e instanceof LoggetUdFejl) throw e; // et brugerskift stopper oprydningen; det er ikke en advarsel
+    fejl.push(rawError(e));
+  }
   return fejl.length ? { kind: 'completed', storageAdvarsel:
     `Filer venter stadig på sletning eller kvittering (${fejl.join('; ')}). Prøv oprydningen igen i »Filer der venter på sletning«.` }
     : { kind: 'completed' };
 }
 
 export async function executeSletHelt(
-  opts: { personId: string; previewSha256: string; dryRun: boolean; role?: string }, deps: PurgeStorageDeps,
+  opts: { personId: string; previewSha256: string; dryRun: boolean; role?: string; erAktuel?: () => boolean },
+  deps: PurgeStorageDeps,
 ): Promise<PurgeResult> {
   if (opts.role !== 'redaktion') throw new Error('Kun redaktion');
   const res = await deps.submit({ art: 'sletPersonHelt', subjektType: 'person', subjektId: opts.personId,
     payload: { previewSha256: opts.previewSha256 } }, { dryRun: opts.dryRun, role: opts.role });
   if (res.dryRun) return { kind: 'dry-run' };
-  return executePurgeOprydning(opts, deps);
+  return executePurgeOprydning({ ...opts, sendt: true }, deps);
 }

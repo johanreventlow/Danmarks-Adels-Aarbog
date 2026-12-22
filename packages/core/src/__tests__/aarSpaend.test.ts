@@ -15,6 +15,8 @@ const eksaktDato = { ...tomDato, date_min: '1720-03-20', date_max: '1720-03-20' 
 test.each([
   ['1640', [1640, 1640], false],
   ['ca. 1640', [1640, 1640], true],
+  ['ABT 1767', [1767, 1767], true],
+  ['ABT. 1767', [1767, 1767], true],
   ['før 1640', [1640, 1640], true],
   ['efter 1640', [1640, 1640], true],
   ['1640?', [1640, 1640], true],
@@ -69,7 +71,13 @@ test('dåb med s.å. opløses mod fødslen', () => {
     .toEqual({ fra: 1720, til: 1720, omtrentlig: false, relationId: null });
 });
 
-test.each([undefined, 'ca. 1720', '21. marts 1720'])('dåb med s.å. forkaster en ubrugelig reference (%s)', (foedtTekst) => {
+test('dåb med s.d. opløses som på personsiden, når fødslen har året først', () => {
+  const dato = { ...tomDato, date_raw: 'døbt s.d.' };
+  expect(begivenhedsSpaend('dåb', dato, { ...person, foedtTekst: '1720 (14. jan.)' }))
+    .toEqual({ fra: 1720, til: 1720, omtrentlig: false, relationId: null });
+});
+
+test.each([undefined, 'ca. 1720', 'ABT 1720', '21. marts 1720', '1720 (juni)'])('dåb med s.å. forkaster en ubrugelig reference (%s)', (foedtTekst) => {
   const dato = { ...tomDato, date_raw: 'døbt 20. marts s.å.' };
   expect(begivenhedsSpaend('dåb', dato, { ...person, foedtTekst })).toBeNull();
 });

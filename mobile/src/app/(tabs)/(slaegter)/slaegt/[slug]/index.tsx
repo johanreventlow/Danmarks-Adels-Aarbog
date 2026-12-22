@@ -4,7 +4,9 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SignedImage } from '@/components/SignedImage';
 import { CrestRing } from '@/components/CrestRing';
 import { useAabnSlaegtArk } from '@/components/SlaegtArk';
+import { HentFejl } from '@/components/HentFejl';
 import { TabTopBar } from '@/components/TabTopBar';
+import { UfuldstaendigBesked } from '@/components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { counts } from '@/data/selectors';
 import { useSlaegtsVaaben } from '@/data/vaaben';
@@ -23,6 +25,7 @@ export default function SlaegtensSide() {
   const [visNavn, setVisNavn] = useState(false);
   const model = useStore((s) => s.model);
   const aux = useStore((s) => s.aux);
+  const fejlet = useStore((s) => s.status === 'error');
   const { data } = usePraesensGrundlag();
   const slaegt = findSlaegt(slug);
   const vaaben = useSlaegtsVaaben(aux, slug);
@@ -76,7 +79,8 @@ export default function SlaegtensSide() {
           </Pressable>
         }
       />
-      <ScrollView
+      <UfuldstaendigBesked />
+      {fejlet ? <HentFejl /> : <ScrollView
         contentContainerStyle={styles.content}
         onScroll={(e) => setVisNavn(hovedHoejde > 0 && e.nativeEvent.contentOffset.y >= hovedHoejde + Space[5])}
         scrollEventThrottle={32}>
@@ -106,7 +110,7 @@ export default function SlaegtensSide() {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </ScrollView>}
     </View>
   );
 }

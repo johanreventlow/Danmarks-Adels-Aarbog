@@ -1,5 +1,237 @@
 # Changelog
 
+## 2026-12-22 — Importen af nye slægter er sikrere, før den tages i brug (7b L1b-rester)
+
+Databaseændring: blokken `import-l1b-rester` (PR #787), i prod 2026-12-22 (`docs/database-current-state.md` §108). Læsere og redaktører mærker
+ingen forskel; der er endnu ingen import i prod.
+
+- **Det er sværere ved en fejl at regne en mulig nulevende for død.** Et årstal, importen er i tvivl om, tæller ikke længere som bevis for, at en person
+  er død, og en post kan kun knyttes til en person, der er registreret som afdød. Er bogens oplysninger ikke nok, afgør et menneske det på et
+  kort.
+- **Et »nej« til at oprette en ægtefælle** kan gøres færdigt i samme import. Før skulle hele importen fortrydes og begyndes forfra.
+- **Fortrydelse af en import** efterlader ikke længere en løs oplysning om børnene, og kontrollen af, om der stadig kan fortrydes, bliver ikke
+  langsommere, når historikken vokser.
+- **Importens egne kontrolkørsler** forstyrrer ikke arbejdet med Reventlows personer.
+- Den første import kræver et særskilt ja fra projektejeren: når den er begyndt, kan databaseændringen ikke længere rulles tilbage. Selve
+  importen kan stadig fortrydes.
+
+## 2026-12-22 — Hjemmesiden henter mindre fra start (#622 trin 4, del A)
+
+Kun web. Ingen databaseændring, og siderne ser ud som før.
+
+- **Hver side ligger i sin egen fil.** Det, alle sider henter fra start, er faldet fra 247 til 177 kB; personsidens egen del er 23 kB. De
+  øvrige sider hentes i baggrunden, når den viste side er på plads.
+- **Besiddelserne** hentes kun på forsiden, slægtssiden, besiddelser og søgning, ikke længere på personsiden.
+- **Målt** på telefon med langsomt net, tid til det største indhold er vist: forside 2,1 → 1,7 s, »Er vi i familie?« 1,8 → 1,6 s, slægten
+  2,7 → 2,4 s. Personsiden 4,2 → 4,1 s: den venter stadig på hele slægten, og det løses i del B.
+- **Kan en sides fil ikke hentes,** siger siden det og tilbyder at genindlæse; resten af hjemmesiden virker imens.
+
+## 2026-12-22 — Appen: følg mødrene i Slægt, og ur og batteri kan læses (PR #830, #834, mobil)
+
+Kun mobilappen; ingen databaseændring. Set af projektejeren på iPhone 16 Pro. Android er ikke prøvet.
+
+- I Dit stamtræ → Slægt vælger læseren **Mandslinje** eller **Kvindelinje**. I Kvindelinje står mor først i hvert led, og far nås med et
+  swipe. Appen husker valget. Vælgeren afløser hjælpeteksten om, hvordan man swiper.
+- Kvindelinjen stopper ved en mor uden registrerede forældre, og det står ved »MOR« (`docs/decisions.md` 2026-12-22).
+- Ur og batteri øverst er sorte på appens lyse skærme, også når telefonen er i mørk tilstand, og hvide over et billede i fuld skærm.
+- Mangler: lille iPhone, Android, VoiceOver og stor tekst (tjeklisten står i PR #830).
+
+## 2026-12-22 — Databasen afgør hurtigere, hvad en gæst må se (#622 trin 2)
+
+Databaseændring: tre funktioner (PR #831), i prod 2026-12-22 (`docs/database-current-state.md` §107). Gælder web og mobil.
+
+- Opslag i fakta, forhold, påstande og kilder er 2-3 gange hurtigere, målt på opdigtede data. Læseren mærker det kun lidt endnu; den
+  lange ventetid på personsiden løses i trin 3 og 4.
+- Ingen kan se mere eller mindre end før: en gæsts rækker er sammenlignet i prod før og efter.
+
+## 2026-12-22 — Redaktionen gemmer med det samme, og det kan fortrydes (#552 etape 1, web)
+
+Ingen databaseændring. På web siden 2026-12-22 (PR #838 og #841). Mobilen følger i #781; udskudte småting står i #842, #843 og
+#844.
+
+- **Ændringer gemmes med det samme.** »Øvetilstand« er nu noget, redaktøren selv slår til; før var den slået til fra
+  start.
+- **Fortryd lige efter:** kvitteringen nederst har »Fortryd« og »Se historik«. Det gælder også et slettet sted.
+- **Historikken er til at læse:** personer, familier, godser, steder, slægter og linjer, våben, billeder og en ny kilde
+  viser, hvem der ændrede hvad, i almindeligt dansk, med »Fortryd«, hvor det kan lade sig gøre. Kortredaktøren bruger den samme kvittering som resten.
+- **Ændret af en anden:** har en anden redaktør imens flyttet stedets punkt (eller ændret dets sikkerhed eller Wikidata-id)
+  eller rettet godsets navn eller art, siger siden det, og det indtastede bliver stående. OCR-rettelser, udgivelse af
+  tekst og afgørelser af kildeposter har deres egne vagter; de fleste andre felter har ingen.
+- **Går svaret tabt,** slår siden for de fleste ændringer selv op, om ændringen blev gemt, i stedet for at kalde den en
+  fejl. Er den gemt, siger siden det og lukker formularen; ved vi det ikke, siger den det og lader teksten stå.
+- **Egne ejerforhold** viser »Tilføjet af redaktionen« med kilde og kan trækkes tilbage. Bogens udsagn kan fortsat ikke
+  slettes.
+- **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på
+  hjemmesiden.
+
+## 2026-12-22 — »Slet helt« viser, hvor navnet bliver stående i ændringsloggen (#783 trin 1)
+
+Databaseændring: blokken `person-navn-i-log` (PR #837), i prod 2026-12-22 (`docs/database-current-state.md` §106). Kun web; fuld
+sletning findes ikke i mobilappen.
+
+- Før en fuld sletning ser redaktøren, hvor personens navn stadig står i gamle tekster om andre, med et kort uddrag og et link til den
+  person, teksten handler om. Søgningen kan ikke spærre for sletningen, hvis den fejler.
+- Dialogen siger selv, hvad der ikke findes: fornavne uden slægtsnavn, stavevarianter og omskrivninger som »hans enke«.
+- Kendt rest: afsluttes en import, mens der søges, kan en samtidig sletning blive afvist. Intet er da ændret, og den kan prøves igen.
+- Selve rensningen af teksterne er trin 2 og ikke bygget endnu.
+
+## 2026-12-22 — Sletninger, der også rørte en minihistorie, kan fortrydes (#784)
+
+Databaseændring: blokken `fortryd-kaskade` (PR #823), i prod 2026-12-22 (`docs/database-current-state.md` §105).
+
+- Sletning af en minihistorie med kilder, eller af en forbindelse en historie peger på, kan nu fortrydes. Før stoppede
+  fortrydelsen med en fejl; intet gik tabt. Prod havde ingen minihistorier og ingen ramte sletninger.
+- Samme fejl er rettet for sletning af en oplysning, der er koblet til en bestemt skrivemåde af et stednavn.
+- »Fortryd alligevel« giver kun historien dens link igen. En historie, der siden er arkiveret eller gjort privat, forbliver skjult.
+- Kendt rest: fortrydes sletningen af en publiceret historie, bliver den offentlig igen, også hvis teksten nævner en person,
+  der siden er slettet helt (#783).
+
+## 2026-12-22 — Læseren får besked, når oplysninger ikke kunne hentes (#444 §3)
+
+Ingen databaseændring. Vises, når en af opstartens hentninger fejler to gange, og kun ved fejl, der kan gå over.
+
+- **Web, i prod (PR #818):** en linje under sidehovedet siger, at der kan mangle noget. »Prøv igen« henter igen, mens siden bliver
+  stående. Kontrolleret i prod ved at afvise hentningen af kilder i browseren.
+- **Mobil (PR #819):** et banner siger det samme og beder læseren lukke appen helt og åbne den igen. Der er ingen »Prøv igen«, fordi
+  en ny indlæsning i værste fald kan erstatte de rigtige data med eksempeldata. Ikke prøvet på telefon.
+- **Rettet på mobil (PR #819):** en mangelfuld indlæsning blev gemt som en fuldstændig lokal kopi og kunne erstatte en god kopi.
+- Kendt rest: hjælpehentninger uden for opstartens samlede kald (fx livsdatoer og adelsnavne) udløser ikke beskeden.
+
+## 2026-12-22 — Kortet: en vielse er én række, livsrejsen kan klikkes, og seglet tæller rækker (PR #798, #801, web i prod)
+
+Ingen databaseændring.
+
+- **Web og mobil:** i stedets boks og mobilens kortark står en vielse som én række (»X / og Y«, hvert navn et link) og ikke som
+  to løse personrækker. Samme par gift to gange på samme sted bliver én række. Er ægtefællen privat, står der kun »Viet« + år.
+- **Web:** livsrejsen i fuld skærm kan klikkes. Boksen viser personens egne begivenheder (»Født 1748–1750«, »Døbt«, »Viet med
+  X«) med ægtefællen som link. Første Escape lukker boksen, anden kortet. Godssidens minikort er uændret.
+- **Web og mobil (PR #801):** seglets tal tæller rækkerne i boksen (en vielse = 1). Hover og mobil skriver fx »3 personer ·
+  1 vielse · 2 godser«. Filterpanelets persontal er uændret.
+- Web og mobil bygger rækkerne med samme kernefunktion (`kortStedRaekker`), holdt ens af en delt testfixture.
+- Kendt rest: i fokusvisning kan boksen have flere rækker end seglets tal (personens egne begivenheder vises hver for sig).
+  Mobilen er ikke prøvet på telefon.
+
+## 2026-12-22 — Kortredaktøren kan slette et ubrugt sted (#746, web i prod)
+
+Databaseændring: blokken `steder-slet` (PR #777), i prod 2026-12-22 (`docs/database-current-state.md` §104).
+
+- **Web, i prod:** »Slet sted…« i kortredaktøren fjerner et sted, som intet bruger, sammen med dets navneformer. Før kunne det kun
+  blive stående eller lægges sammen med et andet sted, og så blev et forkert navn gemt som skrivemåde.
+- Bruges stedet stadig, afviser databasen og fortæller på dansk, hvad der bruger det. Skal navnet bevares, henviser dialogen til
+  »Læg sammen…«.
+- Sletningen er én ændring og kan fortrydes fra kvitteringen; stedet og navneformerne kommer da tilbage.
+- Kun redaktionen kan slette (EXECUTE til `authenticated`, ingen anon-grant).
+- Kendte rester: kvitteringen forsvinder ved genindlæsning og faneskift, og der er ingen liste over slettede steder. Mobil
+  følger i #664.
+- **Data, i prod:** de 63 steder, som intet brugte, er slettet (987 → 924). De fleste var rester fra den gamle indlæsning, fx
+  »73 Aar gl.« og »Kiel, 86 Aar«. Ingen oplysninger er ændret. Ét ændringssæt (9902), som kan fortrydes samlet.
+
+## 2026-12-22 — Ugyldige id'er henter ingen data, og mobilen prøver igen ved opstart
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #810):** et id i adressen, der ikke er et positivt heltal (fx `/person/abc` og `/besiddelse/abc`), viser
+  »Siden findes ikke« uden at hente slægtens data. Kontrolleret i prod: 0 datakald mod 62 før (`/person/abc`).
+- **Web, i prod (#462, PR #810):** alle svar har `Cross-Origin-Opener-Policy: same-origin`.
+- **Mobil (#444 §3, PR #811):** ti af opstartens hentninger (bl.a. linjer, embeder og våben) prøver igen efter 0,5 s, hvis de
+  fejler én gang, som på web. Ikke prøvet på telefon.
+- Kendte rester: et ukendt tal (`/person/999999`) henter stadig modellen, og CSP-rapportering mangler (#462); læseren får ingen
+  besked, hvis begge forsøg fejler (#444).
+
+## 2026-12-22 — Stamtræet viser, når udgaverne er uenige om et barns forælder (#794, web i prod)
+
+PR #797. Ingen databaseændring.
+
+- **Web og mobil:** står et barn under to ægteskaber, fordi udgaverne er uenige om moderen eller faderen, har barnets kort i
+  stamtræet mærket »Udgaverne er uenige«. På web står udgavernes udsagn, når musen holdes over mærket; på mobil læses de op.
+  Mobilens personskærm viser mærke og udsagn som tekst, ligesom webs personside. Kontrolleret i prod på web; ikke prøvet på telefon.
+- **Rettet på webs personside:** mærket skjulte også »formodet« ved den forælder, udgaverne er enige om.
+- **Målt (#424):** 273 par står i flere familier. Hverken Fokus eller Kolonner viser samme ægtefælle to gange (507 personer).
+- **Test (#799, PR #800):** `Redaktion.mediaFakta` klikkede, før siden var klar, og gjorde CI rød tilfældigt. Den venter nu på Reacts
+  effekter. Kendt rest: under stærk overbelastning kan den og andre `Redaktion.*`-tests stadig få tidsfejl.
+- Kendt rest: mærket vises også, når kun én udgave nævner den anden forælder (0 tilfælde i gæsternes data 22/12).
+
+## 2026-12-22 — Ensartede datoer i faktafelterne
+
+- Datoer, der kan læses sikkert, vises ens i fakta og leveår på web og mobil; databasen er uændret (`docs/decisions.md`
+  2026-12-22; målt på 914 personer efter sammenlægning (1.726 personrækker): 899 af 5.847 påstande vises anderledes, heraf 12
+  kun i mellemrum, 0 afvigende; linjer, ✓ og »skriver« talt over tre visninger pr. person, ingen ✓ tabt).
+- Tilføjet: datoer uden årstal vises også ens (»11 Juni« → »11. juni«; 65 på siden), og kortet opløser »s.d.« og »s.å.« fra
+  samme læsning af fødsel og død som personsiden.
+
+## 2026-12-22 — Fortryd af store ændringer er hurtigere (#694, i prod)
+
+Databaseændring: blokken `fortryd-d9-694` (PR #778), `docs/database-current-state.md` §103.
+
+- Kontrollen for døde links ved fortryd voksede med kvadratet af antallet af hændelser i sættet: 3000 hændelser tog ca. 7 s mod
+  redaktørens loft på 8 s. Nu vokser den lineært (målt lokalt: 3000 hændelser 1,4 s).
+- Ingen ændring i, hvad fortryd gør: samme fejl, samme rækkefølge, samme rettigheder. Kun funktionens krop er skiftet.
+
+## 2026-12-22 — Ekstra led i adresser, nyt forsøg ved opstart og danske fejltekster på mobil
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #803):** adresser med ekstra led efter en kendt side (fx `/soeg/a/b` og `/person/1/x`) viser
+  »Siden findes ikke« uden at hente slægtens data. Kontrolleret i prod: 0 datakald. Det lukker en af resterne fra PR #793.
+- **Web, i prod (#444 §3, PR #805):** fejler hentningen af linjer, kilder, godser eller postmarkeringer én gang ved opstart,
+  prøver siden igen efter 0,5 s. Før manglede de uden besked, til siden blev genindlæst. Kontrolleret i prod for kilder og
+  godser ved at afvise ét kald i browseren.
+- **Mobil (#397, PR #804):** redaktøren får en dansk besked, når databasen er optaget eller for langsom, i stedet for
+  Postgres' engelske tekst. Ikke prøvet på telefon.
+- Kendte rester: et ukendt person-id henter stadig modellen (#462); mobilens opstart mangler samme genforsøg, og læseren får
+  ingen besked, hvis begge forsøg fejler (#444); webbens redaktion viser stadig den engelske tekst (#397).
+
+## 2026-12-22 — Ukendte adresser, »Er vi i familie?« på mobil og test af »Fortryd«
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #793):** en adresse, der ikke findes, viser »Siden findes ikke« uden at hente slægtens data, så en
+  robot, der opdigter adresser, ikke bruger datakvoten. Kontrolleret i prod: 0 datakald på `/x/y/z` og på en ukendt slægt.
+  `/person`, `/besiddelse`, `/slaegt`, `/estate` og `/gods` uden id viste før forsiden og viser nu også »Siden findes ikke«.
+- **Mobil (#444 §2, PR #791):** »Er vi i familie?« bruger samme tekster som web, når to personer ingen fælles ane har:
+  »Ægtefæller«, de to linjer, som bogen ikke forbinder, eller »Aarbogen viser ingen forbindelse«. Ikke prøvet på telefon.
+- **Test (#397, PR #790):** testen af OCR-rettelser kræver nu, at en fortrydelse genskaber alle fem datokolonner, også
+  `date_certainty`. Den fandt ingen fejl.
+- Kendt rest: ekstra led efter en kendt side (fx `/soeg/a/b`) og et ukendt person-id henter stadig modellen (#462).
+
+## 2026-12-21 — Redaktion: skift en oplysnings sted fra personsiden (#775, web i prod)
+
+PR #785. Ingen databaseændring: bruger den eksisterende `red_flyt_fakta_sted`.
+
+- **Ny knap:** på personsiden i redaktionen (web og mobil) viser oplysninger som fødsel, dåb, død og begravelse »Sted: …« og
+  »Skift sted«. En oplysning uden sted kan få et. Ingen kilde kræves (som i Steder-redaktionen), og hvert skift kan fortrydes.
+- **Præcisering:** har oplysningen en stedpræcisering (fx »i slotskapellet«), henvises redaktøren til Steder-redaktionen, så
+  præciseringen følger med.
+- Mobilens stedsøgning viser overordnet sted og #id, så enslydende steder kan skelnes.
+- Kendte rester: mobilen er ikke prøvet på telefon; mobilen advarer ikke, når målstedet har samme navneform med en præcisering.
+
+## 2026-12-21 — Redaktionen kan oprette en forældrefamilie med kun én kendt forælder
+
+Databaseændring: blokken `red-opret-foraeldrefamilie`, i prod 2026-12-21 (`docs/database-current-state.md` §102). Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny redaktørfunktion `red_opret_foraeldrefamilie(p_foraelder)`:** opretter en familie af typen `union` med én
+  partner og returnerer dens id. Barnet knyttes bagefter med `red_tilfoej_foraeldre_paastand`, og den anden forælder
+  kan tilføjes senere med `red_tilfoej_partner`. Ændringen kan fortrydes som andre ændringssæt.
+- Kun redaktionen kan kalde den (EXECUTE til `authenticated`, ingen anon-grant). `red_opret_union` er uændret og
+  kræver stadig to parter. Ingen klient kalder funktionen endnu.
+## 2026-12-21 — Bogens udsagn kan ikke længere slettes fra Redaktionen (#552, i prod)
+
+Databaseændring: blokken `redaktion-etape1` (PR #782), `docs/database-current-state.md` §101. Anden del af etape 1.
+
+- **Ændret med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan
+  ikke slettes, hverken på web eller mobil. Ejerforhold, redaktionen selv har tilføjet, kan stadig slettes.
+- **Klar til næste del på web:** databasen kan vise en posts historik i almindelige ord, genkende en handling, hvis svar gik tabt, og
+  sige fra, når en anden har ændret et gods eller et sted imens. Det ses først, når PR 3 er på web.
+- Kendt rest: et slettet navn kan stå tilbage i ændringsloggens gamle tekster om andre (#783).
+
+## 2026-12-21 — Mobil: redaktøren ser også private personer i læseren
+
+En redaktør kunne på mobilen åbne en person, men ikke personens forældre og aner, hvis de var markeret private. Læserens
+indlæsning sorterede private personer fra i selve appen, også når databasen havde sendt dem. Nu viser læseren dem, som på
+web og som besluttet 2026-11-13 (»Redaktionen ser alt«). Gæster og medlemmer får dem stadig ikke, for det afgør databasens
+adgangsregler, og offline-kopien hentes fortsat som gæst. Kun mobil, ingen databaseændring.
+
 ## 2026-12-20 — Import af nye slægter kan nu fortrydes som helhed (7b L1b i prod)
 
 Databaseændring: blokkene `import-rygrad-l1b` (PR #725) og `import-fortryd-l1b` (PR #732), `docs/database-current-state.md`

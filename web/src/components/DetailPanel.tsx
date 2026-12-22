@@ -65,7 +65,7 @@ export function DetailPanel({ model, focusId, detail, backName, onBack, onClose,
           <SignedImg src={portraet.thumbUrl ?? portraet.url ?? undefined} alt={portraet.altTekst || `Portræt af ${p.name}`} onError={() => setBilledFejl(portraet.id)}
             style={{ display: 'block', width: '100%', aspectRatio: '4 / 3', ...portraetTilpasning(portraet), background: T.surfaceSunken, borderRadius: radius.field, border: `1px solid ${T.line}` }} />
         ) : (
-          <div role="img" aria-label="Intet portræt" style={{ aspectRatio: '4 / 3', borderRadius: radius.field, background: `repeating-linear-gradient(135deg, ${T.surfaceSunken} 0 10px, ${T.surfaceGround} 10px 20px)` }} />
+          <div role="img" aria-label={!detail ? 'Portrættet er ikke hentet' : detail.media === null ? 'Portrættet hentes' : detail.mediaFejl ? 'Portrættet kunne ikke hentes' : 'Intet portræt'} style={{ aspectRatio: '4 / 3', borderRadius: radius.field, background: `repeating-linear-gradient(135deg, ${T.surfaceSunken} 0 10px, ${T.surfaceGround} 10px 20px)` }} />
         )}
 
         {etiket && <p style={{ margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '.16em', textTransform: 'uppercase', color: T.goldInk }}>{etiket}</p>}

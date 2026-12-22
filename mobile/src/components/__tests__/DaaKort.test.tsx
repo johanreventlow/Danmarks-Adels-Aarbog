@@ -24,10 +24,10 @@ jest.mock('react-native-webview', () => {
 function lavSted(daempet: boolean): KortSted {
   const samlet = {
     noegle: '55.50000,10.50000', lat: 55.5, lon: 10.5, navn: 'Prøveborg', ogsaa: [], lag: ['gods' as const],
-    antal: 2, omtrentlig: 'nogle' as const, punkter: [],
+    antal: 2, antalPr: { personer: 1, vielser: 0, godser: 1 }, omtrentlig: 'nogle' as const, punkter: [], originaler: [],
   };
   return { noegle: samlet.noegle, lat: 55.5, lon: 10.5, navn: 'Prøveborg', slags: 'gods', antal: 2, personer: 1,
-    godser: 1, daempet, omtrentlig: 'nogle', egenskaber: kortStedEgenskaber(samlet, daempet, true) };
+    vielser: 0, godser: 1, daempet, omtrentlig: 'nogle', egenskaber: kortStedEgenskaber(samlet, daempet, true) };
 }
 const sted = lavSted(false);
 const stedBesked = (s: KortSted) => ({ ...s.egenskaber, lat: s.lat, lon: s.lon });

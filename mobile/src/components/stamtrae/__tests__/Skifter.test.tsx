@@ -36,7 +36,7 @@ jest.mock('react-native-reanimated', () => {
 
 const FAMILIE = 'Familie – familien omkring personen';
 const SLAEGT = 'Slægt – op og ned gennem slægten';
-const SLAEGTSKAB = 'Find familieforbindelse';
+const SLAEGTSKAB = 'Er vi i familie?';
 
 function layout(width: number) {
   return { nativeEvent: { layout: { width, height: 50, x: 0, y: 0 } } };

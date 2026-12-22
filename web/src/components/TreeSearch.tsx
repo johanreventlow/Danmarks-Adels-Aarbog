@@ -3,6 +3,7 @@
 // resultaterne eller selve træet vises. Slægtskab har sine egne personvælgere (fase 6a).
 // Udtrukket fra Folgesvend.tsx (review 27 W-K1) — samme bundt-kontrakt, blot flyttet fil.
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { LEVENDE_SKJULT_TEKST } from '@daa/core';
 import { T } from '../theme';
 import { SearchIcon, PersonCard, LinjeChip } from './primitives';
 import { personPath } from '../data/nav';
@@ -33,7 +34,7 @@ export function TreeSearch(s: TreeSearchBundle) {
   return (
     <div style={{ marginBottom: 16 }}>
       {/* Søgefelt */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 12, padding: '13px 17px', boxShadow: '0 2px 8px rgba(20,17,13,.04)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: T.surfaceRaised, border: '1px solid #837a69' /* som base.css' felter */, borderRadius: 12, padding: '13px 17px', boxShadow: '0 2px 8px rgba(20,17,13,.04)' }}>
         <SearchIcon size={19} />
         <input ref={inputRef} type="search" aria-label="Søg person" value={s.query} onChange={(e) => s.setQuery(e.target.value)} placeholder="Søg i slægten…" style={{ flex: 1, minWidth: 0, fontFamily: T.sans, fontSize: 16, color: T.ink, background: 'transparent', border: 'none', outline: 'none' }} />
         {s.showResults && (
@@ -59,32 +60,32 @@ export function TreeSearch(s: TreeSearchBundle) {
         <div style={{ marginTop: 16 }}>
           {/* Filter-række: linje-chips + bogmærke-filter + sortér */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, flex: 1 }}>
+            <div role="group" aria-label="Vis" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, flex: 1 }}>
               <LinjeChip label="Hele slægten" active={!s.activeLinje} onClick={() => s.setActiveLinje(null)} />
               {s.linjeList.map((l) => (
                 <LinjeChip key={l.linje} label={l.navn ?? `Linje ${l.linje}`} title={l.navn ?? undefined} active={s.activeLinje === l.linje} onClick={() => s.setActiveLinje(l.linje)} />
               ))}
               {s.hasBookmarks && (
-                <span onClick={() => s.setBmOnly(!s.bmOnly)} title="Vis kun bogmærkede" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 12px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: s.bmOnly ? T.bordeaux : T.surfaceRaised, color: s.bmOnly ? T.onBordeaux : T.inkSecondary, border: `1px solid ${s.bmOnly ? T.bordeaux : 'rgba(34,31,26,.14)'}` }}>
+                <button type="button" aria-pressed={s.bmOnly} onClick={() => s.setBmOnly(!s.bmOnly)} title="Vis kun bogmærkede" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 12px', borderRadius: 15, fontFamily: T.sans, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: s.bmOnly ? T.bordeaux : T.surfaceRaised, color: s.bmOnly ? T.onBordeaux : T.inkSecondary, border: `1px solid ${s.bmOnly ? T.bordeaux : 'rgba(34,31,26,.14)'}` }}>
                   {/* Samme ribbon-form som BookmarkFlag-primitiven (bruger-bestemt, konsistent). */}
-                  <svg viewBox="0 0 14 17" width={11} height={13} fill={s.bmOnly ? T.surfaceRaised : 'none'} stroke={s.bmOnly ? T.surfaceRaised : T.inkMuted} strokeWidth={1.5} strokeLinejoin="round"><path d="M3 1.5 H11 V15.5 L7 11.8 L3 15.5 Z" /></svg>
+                  <svg viewBox="0 0 14 17" width={11} height={13} fill={s.bmOnly ? T.surfaceRaised : 'none'} stroke={s.bmOnly ? T.surfaceRaised : T.inkMuted} strokeWidth={1.5} strokeLinejoin="round" aria-hidden="true"><path d="M3 1.5 H11 V15.5 L7 11.8 L3 15.5 Z" /></svg>
                   Bogmærker
-                </span>
+                </button>
               )}
             </div>
-            <div style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 7, padding: 2, gap: 2, flex: 'none' }}>
+            <div role="group" aria-label="Sortér" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 7, padding: 2, gap: 2, flex: 'none' }}>
               {(['navn', 'aar'] as const).map((so) => (
-                <span key={so} onClick={() => s.setSort(so)} style={{ fontFamily: T.sans, fontSize: 12, fontWeight: 600, padding: '4px 11px', borderRadius: 5, cursor: 'pointer', background: s.sort === so ? T.bordeaux : 'transparent', color: s.sort === so ? T.onBordeaux : T.inkSecondary }}>{so === 'navn' ? 'A–Å' : 'Født'}</span>
+                <button type="button" aria-pressed={s.sort === so} key={so} onClick={() => s.setSort(so)} style={{ border: 0, fontFamily: T.sans, fontSize: 12, fontWeight: 600, padding: '4px 11px', borderRadius: 5, cursor: 'pointer', background: s.sort === so ? T.bordeaux : 'transparent', color: s.sort === so ? T.onBordeaux : T.inkSecondary }}>{so === 'navn' ? 'A–Å' : 'Født'}</button>
               ))}
             </div>
           </div>
 
           {/* Alfabet-hop */}
           {s.browse.grouped && s.browse.letters.length > 1 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 16 }}>
+            <div role="group" aria-label="Forbogstav" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 16 }}>
               {[{ key: null as string | null, label: 'Alle' }, ...s.browse.letters.map((l) => ({ key: l as string | null, label: l }))].map((L) => {
                 const on = s.activeLetter === L.key;
-                return <span key={L.label} onClick={() => s.setActiveLetter(L.key)} style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 500, minWidth: 24, height: 24, padding: '0 5px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 6, cursor: 'pointer', background: on ? T.bordeaux : T.surfaceSunken, color: on ? T.onBordeaux : T.inkMuted }}>{L.label}</span>;
+                return <button type="button" aria-pressed={on} key={L.label} onClick={() => s.setActiveLetter(L.key)} style={{ border: 0, fontFamily: T.mono, fontSize: 12, fontWeight: 500, minWidth: 24, height: 24, padding: '0 5px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 6, cursor: 'pointer', background: on ? T.bordeaux : T.surfaceSunken, color: on ? T.onBordeaux : T.inkMuted }}>{L.label}</button>;
               })}
             </div>
           )}
@@ -106,7 +107,7 @@ export function TreeSearch(s: TreeSearchBundle) {
           {s.browse.flat.length === 0 && (
             <div style={{ padding: '20px 4px', fontFamily: T.sans }}>
               <div style={{ fontFamily: T.serif, fontSize: 24, fontWeight: 600, color: T.ink }}>{s.query.trim() ? `Ingen hedder »${s.query.trim()}«` : 'Ingen personer at vise'}</div>
-              <div style={{ fontSize: 14.5, lineHeight: 1.5, color: T.inkSecondary, marginTop: 6 }}>{s.query.trim() ? 'Prøv en anden stavemåde. Stavemåder skifter gennem udgaverne.' : 'Ingen personer passer til de valgte filtre.'}</div>
+              <div style={{ fontSize: 14.5, lineHeight: 1.5, color: T.inkSecondary, marginTop: 6 }}>{s.query.trim() ? `Prøv en anden stavemåde. Stavemåder skifter gennem udgaverne. ${LEVENDE_SKJULT_TEKST}` : 'Ingen personer passer til de valgte filtre.'}</div>
             </div>
           )}
         </div>

@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { EMPTY_GEO } from '@daa/core';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
-vi.mock('../lazyMaps', () => ({ GeoMap: () => null, ExpandableMiniMap: () => <div>Kort</div>, MapFallback: () => <div>Henter kort</div> }));
+const minikort = vi.hoisted(() => ({ props: [] as Record<string, unknown>[] }));
+vi.mock('../lazyMaps', () => ({
+  GeoMap: () => null,
+  ExpandableMiniMap: (p: Record<string, unknown>) => { minikort.props.push(p); return <div>Kort</div>; },
+  MapFallback: () => <div>Henter kort</div>,
+}));
 const { EstatesView } = await import('../EstatesView');
 
 const estates = [{ id: '6', navn: 'Wittenberg', slags: 'gods', ownerCount: 3 }];
@@ -61,11 +67,51 @@ describe('besiddelsens side', () => {
     expect(screen.getByRole('link', { name: 'Alle slægtens besiddelser' }).getAttribute('href')).toBe('/slaegt/reventlow/besiddelser');
   });
 
+  it('godssidens minikort sender hverken fokus eller klik videre (ét punkt: godset selv)', () => {
+    minikort.props.length = 0;
+    const point = { placeId: 'pl', navn: 'Wittenberg', lat: 54.1, lon: 10.1, kind: 'estate', personId: null, estateId: '6', unionId: null, year: null, stedType: null, omtrentlig: false, laantFra: null, aar: [], aarUfuldstaendig: false };
+    vis({ geo: { points: [point], byPerson: {}, byEstate: { '6': point } } as never });
+    expect(screen.getByText('Kort')).toBeTruthy();
+    const p = minikort.props.at(-1)!;
+    expect(p.points).toEqual([point]);
+    expect(p.fokusPersonId).toBeUndefined();
+    expect(p.onVaelgPerson).toBeUndefined();
+    expect(p.personNavn).toBeUndefined();
+  });
+
   it('listen kunne ikke hentes: fejl, ikke »ingen besiddelser«', () => {
     const { p } = vis({ estateId: null, estate: null, estates: [], estatesFejl: true });
     expect(screen.getByRole('alert').textContent).toContain('Besiddelserne kunne ikke hentes');
     expect(screen.queryByText('Ingen besiddelser registreret.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
     expect(p.onRetryEstates).toHaveBeenCalled();
+  });
+});
+
+describe('listens kort henter stederne ved behov (R38-22)', () => {
+  const tom = { points: [], byPerson: {}, byEstate: {} } as never;
+  const kort = () => fireEvent.click(screen.getByRole('button', { name: 'Kort' }));
+
+  it('listen beder ikke om steder; det gør »Kort«, og imens står der ikke, at intet er kortlagt', () => {
+    const onBehovGeo = vi.fn();
+    vis({ estateId: null, estate: null, geo: EMPTY_GEO, onBehovGeo });
+    expect(onBehovGeo).not.toHaveBeenCalled();
+    kort();
+    expect(onBehovGeo).toHaveBeenCalled();
+    expect(screen.getByText('Henter kort')).toBeTruthy();
+    expect(screen.queryByText(/er kortlagt endnu/)).toBeNull();
+  });
+
+  it('hentet uden punkter og fejlet er to forskellige svar', () => {
+    const { unmount } = vis({ estateId: null, estate: null, geo: tom });
+    kort();
+    expect(screen.getByText('Ingen besiddelser er kortlagt endnu.')).toBeTruthy();
+    unmount();
+    const onProevGeoIgen = vi.fn();
+    vis({ estateId: null, estate: null, geo: tom, geoFejl: true, onProevGeoIgen });
+    kort();
+    expect(screen.queryByText(/er kortlagt endnu/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    expect(onProevGeoIgen).toHaveBeenCalled();
   });
 });

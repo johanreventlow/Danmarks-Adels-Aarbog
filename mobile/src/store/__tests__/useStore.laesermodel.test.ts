@@ -27,6 +27,7 @@ jest.mock('../../lib/supabase', () => ({ sessionsloesKlient: () => null, supabas
   },
 } }));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { LoadedBios } from '../../data/load';
 import { useStore } from '../useStore';
 
@@ -108,6 +109,20 @@ describe('logout og SIGNED_OUT rydder læsermodellen og henter igen', () => {
     expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 
+  test('valget af kvindelinje overlever logout og den nye indlæsning', async () => {
+    await redaktoerMedModel();
+    st().setSporLinje('kvinde');
+    await AsyncStorage.setItem('daa_spor_linje', 'mand'); // storens valg gælder, ikke en ny læsning
+    mockLoad.mockResolvedValueOnce(svar('Gæst'));
+    await st().doSignOut(); // går gennem saetAuth, som rydder modellen og henter igen
+    await flush();
+    expect(navn()).toBe('Gæst');
+    expect(st().sporLinje).toBe('kvinde');
+    expect(st().traeer.dit.sporLinje).toBe('kvinde');
+    useStore.setState({ sporLinje: 'mand', sporLinjeAfgjort: false });
+    await AsyncStorage.clear();
+  });
+
   test('bio-svar fra den gamle model lander ikke efter logout', async () => {
     useStore.setState({ session: sess('u1'), rolle: 'redaktion', modelIdentitet: 'u1:redaktion' });
     const bios = deferred<LoadedBios>();
@@ -156,7 +171,7 @@ describe('forældede indlæsninger kasseres', () => {
     expect(st().loadEpoch).toBe(epoke);
   });
 
-  test('en forældet fejl lægger ikke offline-seed oven på den nye indlæsning', async () => {
+  test('en forældet fejl lægger ikke en fejlbesked oven på den nye indlæsning', async () => {
     useStore.setState({ session: sess('u1'), rolle: 'redaktion', modelIdentitet: 'u1:redaktion' });
     const gammel = deferred<unknown>();
     mockLoad.mockReturnValueOnce(gammel.promise).mockReturnValueOnce(deferred<unknown>().promise);

@@ -96,7 +96,7 @@ export default function Dashboard() {
           ENTITETER I BASEN
         </Mono>
         <View style={styles.grid}>
-          <GridCell n={c.personer} label="Personer" onPress={() => router.navigate('/redaktion/entiteter')} />
+          <GridCell n={model ? c.personer : '–'} label="Personer" onPress={() => router.navigate('/redaktion/entiteter')} />
           {/* flere celler additivt fra counts(): familier, godser, kilder … */}
         </View>
       </ScrollView>
@@ -105,7 +105,7 @@ export default function Dashboard() {
   );
 }
 
-function GridCell({ n, label, onPress }: { n: number; label: string; onPress?: () => void }) {
+function GridCell({ n, label, onPress }: { n: number | string; label: string; onPress?: () => void }) {
   return (
     <Pressable style={styles.cell} onPress={onPress} disabled={!onPress}>
       <Serif size={21} color={Colors.bordeaux}>{n}</Serif>

@@ -10,6 +10,7 @@ import {
   buildSlaegt,
   buildVaaben,
   firstQuotableSentence,
+  kortBio,
 } from '../pool';
 import { stableHash } from '../prng';
 import type { FeedAux, FeedCard, HaendelseItem, HaendelserBy, Model } from '../types';
@@ -236,6 +237,7 @@ describe('buildJubilaeer', () => {
       person('efter', { died: 1576, doedTekst: '† efter 1576' }),
       person('ca', { born: 1476, foedtTekst: '* ca. 1476' }),
       person('omkr', { born: 1476, foedtTekst: '* o. 1476' }),
+      person('abt', { born: 1476, foedtTekst: 'ABT 1476' }),
       person('senest', { died: 1576, doedTekst: 'var † 1576' }),
       person('tvivl', { born: 1926, foedtTekst: '* 1926 (?)' }),
       person('mellem', { died: 1576, doedTekst: '† mellem 1576 og 1580' }),
@@ -311,4 +313,17 @@ describe('tom model', () => {
     expect(buildForbundet(m)).toHaveLength(0);
     expect(buildSlaegt(m, null, null)).toHaveLength(0);
   });
+});
+
+describe('kortBio (#820, R38-05)', () => {
+  it('en kort tekst er uændret', () => { expect(kortBio(LONG_BIO)).toBe(LONG_BIO); });
+  it('en lang tekst afkortes ved en ordgrænse', () => {
+    const lang = 'prøvetekst '.repeat(500).trim();
+    const kort = kortBio(lang);
+    expect(kort.length).toBeLessThanOrEqual(602);
+    expect(kort.length).toBeGreaterThan(550);
+    expect(kort).toMatch(/prøvetekst …$/);
+    expect(lang.startsWith(kort.slice(0, -2))).toBe(true);
+  });
+  it('en tekst uden mellemrum afkortes også', () => { expect(kortBio('a'.repeat(900))).toBe(`${'a'.repeat(600)} …`); });
 });

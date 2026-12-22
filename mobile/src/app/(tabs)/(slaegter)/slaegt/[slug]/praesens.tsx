@@ -61,7 +61,7 @@ function PraesensNodeView({
   return (
     <View style={{ marginLeft: dybde === 0 ? 0 : 16, marginBottom: 4 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' }}>
-        <Pressable onPress={() => router.push(`/person/${n.id}`)}>
+        <Pressable accessibilityRole="link" onPress={() => router.push(`/person/${n.id}`)}>
           <Body
             size={13.5}
             color={n.forbindelsesled ? Colors.inkMuted : Colors.ink}
@@ -86,7 +86,7 @@ function PraesensNodeView({
           style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' }}
         >
           <Body size={12} color={Colors.inkMuted}>· g. m. </Body>
-          <Pressable onPress={() => router.push(`/person/${partner.id}`)}>
+          <Pressable accessibilityRole="link" onPress={() => router.push(`/person/${partner.id}`)}>
             <Body size={12} color={Colors.inkMuted}>
               {navnAf(partner.id)}
             </Body>
@@ -329,7 +329,7 @@ export default function PraesensScreen() {
             <Body size={13} color={Colors.inkMuted}>
               Præsenslisten kræver redaktør-login (v1 er redaktion-only).
             </Body>
-            <Pressable onPress={() => router.push('/min-side')} style={{ marginTop: 12 }}>
+            <Pressable accessibilityRole="link" onPress={() => router.push('/min-side')} style={{ marginTop: 12 }}>
               <BtnLabel size={13} color={Colors.bordeaux}>Log ind ›</BtnLabel>
             </Pressable>
           </View>

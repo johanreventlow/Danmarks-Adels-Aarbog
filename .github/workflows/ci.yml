@@ -135,6 +135,10 @@ jobs:
       - name: web · build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build -w web
+      # #622 trin 4: startfilen er lille, appen højst 185 kB i højst 3 filer, og sidefilerne findes.
+      - name: web · bygtest (node:test)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test web/scripts/byg.test.mjs
       # Review 37 C5: lint. Fejl stopper altid; advarsler har et loft (målt 27/11: 10, alle
       # react-hooks/exhaustive-deps — de rettes kun med test, fordi en ændret afhængighedsliste ændrer
       # adfærd). Sænk loftet, når én rettes; hæv det aldrig uden en begrundelse her.
@@ -225,7 +229,7 @@ jobs:
           set -o pipefail
           # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
           # tools/kort-wikidata: kort spor 2's Wikidata-matcher, kun stdlib, intet netværk (injiceret SPARQL-lag).
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata tools/steder-fase4 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata tools/steder-fase4 tools/foedenavn-537 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
@@ -320,6 +324,8 @@ jobs:
           bash tests/sql/test-control-model-v2.sh
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-predicate.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-identity-candidates.sql
+          # 7b L1b-rester (e): gatekørsler er aldrig kildens gældende kandidatkørsel.
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-gaeldende-kandidatkoersel.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-identity-decision.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-identity-detail.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-spouse-review-context.sql
@@ -533,6 +539,8 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aegtefaelle -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=familie -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=medlemskab -f tests/sql/test-import-rygrad.sql
+          # 7b L1b-rester: tillægsgodkendelsen (d) og K2 (ægtefælle med egen hovedpost i led A).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
           # 7b L1b Task 20g: SQL-udvælgerne mod en committet fixture (kopi af databasen; udvælgerne kører i egne forbindelser).
           createdb -h localhost -U postgres -T reimport_legacy_empty_153 udvaelg_20g
           psql -h localhost -U postgres -d udvaelg_20g -v ON_ERROR_STOP=1 -f tests/sql/import-kontrol/udvaelg-opsaet.sql
@@ -636,6 +644,10 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=narrativ_fortryd_lukker_vindue -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=s8_genkoersel_efter_genaabn -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjernet_koepost_og_genaabn -f tests/sql/test-import-fortryd.sql
+          # 7b L1b-rester: tillægsrækkerne overlever fortrydelsen; en ny kørsel kræver sit eget tillæg.
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg_fortryd -f tests/sql/test-import-fortryd.sql
+          # 7b L1b-rester (b): det hurtige vindue mod den gamle krop som reference, og tidsgrænsen på stor skala.
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-import-vindue-hurtig.sql
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner-fortryd.sh ci_fortryd_sessioner
           # 7b L1b PR 3 Task 15b fix 1 (N4): to-sessionstest med rigtige redaktørwritere mod en committet aktivering og skjul (egne baser ci_to_sessioner_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner.sh ci_to_sessioner
@@ -939,20 +951,19 @@ jobs:
         # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
-      # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold og biografi-forlaengelse er pensioneret
-      # (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. 7b L1b's rygrad-test nedenfor bygger på prods SQL efter §99.
+      # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log og adgangsregel-622 er pensioneret
+      # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
+      # upgrade-test. L1b-resternes test nedenfor bygger på prods SQL efter PR #831 (adgangsregel-622).
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
         # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
-      - name: Opgradering fra prods skema (7b L1b · rygrad)
+      - name: Opgradering fra prods skema (7b L1b · rester)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 11aa55f3 = main efter PR #761 med prods SQL efter 20/12 §99 (biografi-forlaengelse).
-        run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade 11aa55f3960b45be96a221e69bd21fabd50ab966
-      - name: Opgradering fra prods skema (7b L1b · fortryd)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        run: bash tests/sql/test-import-fortryd-upgrade.sh ci_fortryd_upgrade 11aa55f3960b45be96a221e69bd21fabd50ab966
+        # 19b2254f = main efter PR #831 (prods SQL efter 22/12 §107; db-migrations.sql slutter med person-navn-i-log).
+        run: bash tests/sql/test-import-l1b-rester-upgrade.sh ci_l1b_rester_upgrade 19b2254fc52e494ba482f30f6c40f36eebfa1b40
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
@@ -1159,6 +1170,26 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-byejendom-ejerforhold.sql)
           grep -qx 'OK test-byejendom-ejerforhold' <<<"$out"
+      - name: "Redaktionens tillid: nøgle"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-tillid-noegle.sql)
+          grep -qx 'OK test-tillid-noegle' <<<"$out"
+      - name: "Redaktionens tillid: spærring"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-tillid-spaerring.sql)
+          grep -qx 'OK test-tillid-spaerring' <<<"$out"
+      - name: "Redaktionens tillid: historik (find)"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -v gruppe=find -f tests/sql/test-tillid-historik.sql)
+          grep -qx 'OK test-tillid-historik find' <<<"$out"
+      - name: "Redaktionens tillid: historik (linjer)"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -v gruppe=linjer -f tests/sql/test-tillid-historik.sql)
+          grep -qx 'OK test-tillid-historik linjer' <<<"$out"
+      - name: "Redaktionens tillid: historik (handling)"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -v gruppe=handling -f tests/sql/test-tillid-historik.sql)
+          grep -qx 'OK test-tillid-historik handling' <<<"$out"
       - name: Datolæsning af 1939 (#409)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)
@@ -1203,6 +1234,19 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform-detalje.sql)
           grep -qx 'OK test-steder-navneform-detalje' <<<"$out"
+      - name: Steder · slet et ubrugt sted (#746)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-slet.sql)
+          grep -qx 'OK test-steder-slet' <<<"$out"
+      - name: Fortryd · lineær D-9-kontrol (#694)
+        # Kørte før i den pensionerede test-fortryd-d9-upgrade.sh. Testen committer sin opsætning: hver gruppe i sin engangsbase.
+        run: |
+          for g in adfaerd maaling; do
+            createdb -T "$PGDATABASE" "ci_d9_$g"
+            out=$(psql -X -v ON_ERROR_STOP=1 -d "ci_d9_$g" -v gruppe=$g -f tests/sql/test-fortryd-d9.sql)
+            grep -qx "OK test-fortryd-d9 $g" <<<"$out"
+            dropdb "ci_d9_$g"
+          done
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)

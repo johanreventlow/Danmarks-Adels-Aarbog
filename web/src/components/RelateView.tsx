@@ -2,7 +2,7 @@
 // De to valgte personer ligger i adressen (/slaegtskab?a=&b=), så resultatet kan deles og åbnes direkte.
 // Hver plads har sin egen personvælger (combobox); vejen er en liste af links til personsiderne.
 import { useMemo, useState, type CSSProperties } from 'react';
-import { computeRelationship, type RelationLine } from '@daa/core';
+import { BEGYND_MED_AFDOED, computeRelationship, type RelationLine } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, slaegtskabPath, stamtraePath } from '../data/nav';
@@ -12,6 +12,7 @@ import { PersonVaelger } from './PersonVaelger';
 import type { Model } from '../data/types';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { delLink, type DelUdfald } from '../data/delLink';
+import { kunSkaermlaeser, useMeldOp } from './skaermlaeser';
 
 const etiket: CSSProperties = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '0.16em', textTransform: 'uppercase' };
 const knap: CSSProperties = { fontFamily: T.sans, fontSize: 14, lineHeight: '20px', fontWeight: 600, padding: '10px 16px', borderRadius: 11, cursor: 'pointer', textDecoration: 'none' };
@@ -31,9 +32,12 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
   const b = relB && model ? model.byId[relB] ?? null : null;
   const me = meId && model ? model.byId[meId] ?? null : null;
   const rel = useMemo(() => (model && a && b ? computeRelationship(model, a.id, b.id) : null), [model, a, b]);
+  // R38-30: en skærmlæser siger kun noget om et statusfelt, der fandtes, før teksten kom. Resultat oprettes på ny ved
+  // hvert valg, så feltet bor her, og Resultat sender sin tekst op.
+  const [svar, setSvar] = useState('');
 
   return (
-    <main style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '40px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 24 : 32, fontFamily: T.sans, color: T.ink }}>
+    <div style={{ position: 'relative', maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '40px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 24 : 32, fontFamily: T.sans, color: T.ink }}>
       <header style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <p style={{ ...etiket, color: T.goldInk }}>På tværs af slægterne</p>
         <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 36 : 48, lineHeight: 1.05, fontWeight: 500 }}>Er vi i familie?</h1>
@@ -41,12 +45,12 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div role="group" aria-label="Vælg to personer" style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) auto minmax(0, 1fr)', gap: smal ? 10 : 16, alignItems: 'start' }}>
-          <PersonVaelger label="Første person" smal={smal} model={model} valgtId={relA} valgt={a} onVaelg={(id) => onVaelg(id, relB)} />
+          <PersonVaelger label="Første person" smal={smal} model={model} valgtId={relA} valgt={a} onVaelg={(id) => onVaelg(id, relB)} raadVedIngen={BEGYND_MED_AFDOED} />
           <button type="button" aria-label="Byt om på de to personer" title="Byt om" disabled={!relA && !relB} onClick={() => onVaelg(relB, relA)}
             style={{ width: 44, height: 44, marginTop: smal ? 0 : 22, justifySelf: 'center', borderRadius: 11, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
             <svg width={18} height={18} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke={T.ink} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" style={smal ? { transform: 'rotate(90deg)' } : undefined}><path d="M4 7h12l-3-3M16 13H4l3 3" /></svg>
           </button>
-          <PersonVaelger label="Anden person" smal={smal} model={model} valgtId={relB} valgt={b} onVaelg={(id) => onVaelg(relA, id)} />
+          <PersonVaelger label="Anden person" smal={smal} model={model} valgtId={relB} valgt={b} onVaelg={(id) => onVaelg(relA, id)} raadVedIngen={BEGYND_MED_AFDOED} />
         </div>
         {me && relA !== me.id && (
           <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkMuted }}>
@@ -58,22 +62,29 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
         )}
       </div>
 
+      <p role="status" data-testid="slaegtskab-svar" style={kunSkaermlaeser}>{svar}</p>
       {!model ? <p style={{ margin: 0, fontSize: 15, color: T.inkMuted }}>Henter Aarbogen …</p>
         : !a || !b ? <p style={{ margin: 0, fontSize: 15, lineHeight: '24px', color: T.inkSecondary, maxWidth: '52em' }}>Vælg to personer for at se, om og hvordan Aarbogen forbinder dem.</p>
         : rel && <Resultat key={`${a.id}|${b.id}`} lines={rel.lines} found={rel.found}
-          ingen={rel.found ? null : ingenForbindelseTekst(model, a.id, b.id)} aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} />}
-    </main>
+          ingen={rel.found ? null : ingenForbindelseTekst(model, a.id, b.id)} aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} onSvar={setSvar} />}
+    </div>
   );
 }
 
-function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal }: {
+function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal, onSvar }: {
   lines: RelationLine[]; found: boolean; ingen: IngenForbindelse | null;
-  aNavn: string; bNavn: string; delSti: string; slug: string; smal: boolean;
+  aNavn: string; bNavn: string; delSti: string; slug: string; smal: boolean; onSvar: (tekst: string) => void;
 }) {
   const [vej, setVej] = useState(0);
   const [kopieret, setKopieret] = useState<DelUdfald | null>(null);
   // Telefonen deler med sin egen delemenu; bred skærm kopierer (fase 9).
   const kopier = async () => { setKopieret(await delLink(`${window.location.origin}${delSti}`, document.title, smal)); };
+  const vist = found ? lines[Math.min(vej, lines.length - 1)] : null;
+  const forbehold = !vist?.usikker ? '' : vist.weakestKonfidens === 'omstridt' ? 'Omstridt: ' : 'Sandsynligvis ';
+  const svar = vist
+    ? `${forbehold}${vist.label}. ${aNavn} og ${bNavn}.${lines.length > 1 ? ` Vej ${vej + 1} af ${lines.length}.` : ''}`
+    : ingen ? `${ingen.overskrift}. ${ingen.tekst}` : '';
+  useMeldOp(svar, onSvar);
   if (!found && ingen) {
     return (
       <section aria-label="Resultat" style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 22, padding: smal ? 22 : 32, maxWidth: 720 }}>
@@ -96,9 +107,9 @@ function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal }: {
   const samme = line.d1 === 0 && line.d2 === 0;
   return (
     <section aria-label="Resultat" style={{ display: 'flex', flexWrap: 'wrap', gap: smal ? 20 : 32, alignItems: 'flex-start' }}>
-      <div style={{ flex: '1 1 420px', minWidth: 0, background: T.surfaceInverse, color: T.inkOnInverse, borderRadius: 22, padding: smal ? 22 : 32, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div data-flade-moerk style={{ flex: '1 1 420px', minWidth: 0, background: T.surfaceInverse, color: T.inkOnInverse, borderRadius: 22, padding: smal ? 22 : 32, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <p style={{ ...etiket, color: T.goldOnInverse }}>Slægtskab</p>
-        <h2 aria-live="polite" style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 32 : 40, fontWeight: 500, lineHeight: 1.05 }}>
+        <h2 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 32 : 40, fontWeight: 500, lineHeight: 1.05 }}>
           {line.usikker && <span style={{ display: 'block', fontSize: smal ? 20 : 24, fontStyle: 'italic', color: T.goldOnInverse }}>{omstridt ? 'Omstridt' : 'Sandsynligvis'}</span>}
           {line.label}
         </h2>

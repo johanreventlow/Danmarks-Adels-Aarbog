@@ -30,7 +30,8 @@ jest.mock('../../components/kort/DaaKort', () => {
 });
 jest.mock('../../hooks/useMinPlacering', () => ({ useMinPlacering: jest.fn() }));
 jest.mock('../../navigation/BogmaerkerProvider', () => ({ useFaellesBogmaerker: () => ({ count: 3 }) }));
-jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
+let mockOpsat = true;
+jest.mock('../../lib/supabase', () => ({ supabase: null, get supabaseEnabled() { return mockOpsat; } }));
 jest.mock('../../lib/auth', () => ({ signOut: async () => undefined }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
@@ -157,6 +158,12 @@ function soegEfter(q: string) {
   fireEvent(soegefelt(), 'focus');
   fireEvent.changeText(soegefelt(), q);
 }
+
+test('kortet viser beskeden om ufuldstændige data én gang (#444)', () => {
+  useStore.setState({ ufuldstaendig: true });
+  render(<KortSkaerm fane />);
+  expect(screen.getAllByText(/^Nogle oplysninger kunne ikke hentes/)).toHaveLength(1);
+});
 
 test.each([true, false])('har søgefelt og piller i trækzonen og viser personens steder (fane=%s)', (fane) => {
   visSoegning(fane);
@@ -481,8 +488,21 @@ test('grundkortet er monteret fra koldstart, arket viser genforsøg og har en of
   fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
   expect(genhentGeo).toHaveBeenCalledTimes(1);
 
-  act(() => useStore.setState({ source: 'seed' }));
-  expect(screen.getByText('Kortet kræver internet')).toBeOnTheScreen();
+  const load = jest.fn().mockResolvedValue(undefined);
+  act(() => useStore.setState({ status: 'error', source: null, model: null, load }));
+  expect(screen.getByText('Aarbogen kunne ikke hentes')).toBeOnTheScreen();
+  fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+test('et byg uden databaseadresse: kortet siger hvorfor og har ingen »Prøv igen«', () => {
+  mockOpsat = false;
+  try {
+    useStore.setState({ status: 'error', source: null, model: null });
+    render(<KortSkaerm fane />);
+    expect(screen.getByText(/mobile\/\.env mangler/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Prøv igen' })).toBeNull();
+  } finally { mockOpsat = true; }
 });
 
 test('viser menu, bogmærketæller og Min placering, som finder position og flyver til den', () => {
@@ -703,7 +723,7 @@ test('fokus på en person, hvis steder slukkede lag skjuler, siger lag', () => {
   expect(screen.getByText('Ingen steder med de valgte lag.')).toBeOnTheScreen();
 });
 
-test('i fokus-tilstand står listerækken for en vielse som antal personer', () => {
+test('i fokus-tilstand står listerækken for en vielse som én vielse (seglet tæller rækker, R19)', () => {
   const vielse: GeoPoint = {
     ...foedsel, placeId: 'kapel', navn: 'Prøvekapel', lat: 55.2, kind: 'vielse', unionId: 'u', partnere: ['1', '2'],
   };
@@ -718,5 +738,14 @@ test('i fokus-tilstand står listerækken for en vielse som antal personer', () 
   render(<KortSkaerm fane />);
   soegEfter('liv');
   fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
-  expect(screen.getByRole('button', { name: /Prøvekapel/ })).toHaveTextContent('PrøvekapelSted · 2 personer');
+  expect(screen.getByRole('button', { name: /Prøvekapel/ })).toHaveTextContent('PrøvekapelSted · 1 vielse');
+});
+
+test('Android: Tilbage rydder en søgning, der er skrevet i et allerede åbnet felt (#820, lav 18)', () => {
+  const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  visSoegning();
+  fireEvent(soegefelt(), 'focus');
+  soegEfter('con');
+  act(() => expect(back.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true));
+  expect(soegefelt()).toHaveDisplayValue('');
 });

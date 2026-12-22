@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
@@ -24,7 +24,7 @@ class PublicNarrativeFetchError extends Error {
 
 // Tolerant fallback — en dokumenteret undtagelse fra fejlreglen øverst (review 36 K4). Kun for hentninger, hvis
 // kaldere IKKE har en fejl-tilstand, og hvor en tom visning er acceptabel: fetchVaabenGrundlag (slægtens våben + feedets våbenkort),
-// fetchAbout (»Om slægten«) og fetchEstateInfo (besiddelsens historik/beliggenhed/billeder; ejerrækken har sin egen
+// og fetchEstateInfo (besiddelsens historik/beliggenhed/billeder; ejerrækken har sin egen
 // fejl). Kalderne sætter også selv tom ved .catch. Får en af dem en fejl-UI, skal den ud af safe() og kaste.
 async function safe<T>(fn: () => Promise<T>, fallback: T, label: string): Promise<T> {
   try {
@@ -136,7 +136,7 @@ export async function fetchEstates(): Promise<EstatesData> {
   });
   const alle = estates
     .filter((e) => !estateErSammenlagt(String(e.id), sammenlagt))
-    .map((e) => ({ id: String(e.id), navn: e.navn ?? '(uden navn)', slags: e.slags ?? '', ownerCount: ejere[String(e.id)]?.size ?? 0, ejerIds: [...(ejere[String(e.id)] ?? [])] }))
+    .map((e) => ({ id: String(e.id), navn: e.navn ?? UDEN_NAVN, slags: e.slags ?? '', ownerCount: ejere[String(e.id)]?.size ?? 0, ejerIds: [...(ejere[String(e.id)] ?? [])] }))
     .sort((a, b) => b.ownerCount - a.ownerCount || a.navn.localeCompare(b.navn, 'da'));
   return { estates: alle.filter((e) => !erIkkeGods(e.slags)), sammenlagt, hoererUnder, ikkeGods: alle.filter((e) => erIkkeGods(e.slags)) };
 }
@@ -255,7 +255,11 @@ export type PersonEstate = { id: string; navn: string; personId: string; period:
 // facts/factsError (B11, spec 2026-10-29 §4.3-4.4): personens fakta med kilde fra public_person_facts; en fejl dér
 // sætter factsError, så sektionen siger det i stedet for at stå tom, mens resten af detaljen vises.
 // facts: forældet i web — brug faktaInput/byggUdgaveFakta (bevares for planens kompatibilitet).
-export type PersonDetailData = { bio: string; bioVersions: BioSourceVersion[]; offices: PersonOffice[]; estates: PersonEstate[]; media: MediaItem[]; sources: SourceRef[]; facts: PersonFactView[]; factsError: boolean; faktaInput: UdgaveFaktaInput | null };
+// media: null = personen har billeder, men de er på vej (R38-23: teksten venter ikke på dem); de kommer i mediaSenere,
+// som aldrig afvises. [] = ingen billeder, medmindre mediaFejl siger, at de ikke kunne hentes.
+// stederUkendt: opslaget af faktaenes steder fejlede, så et tomt stedkort ikke betyder »ingen steder«.
+export type BilledSvar = { media: MediaItem[]; mediaFejl: boolean };
+export type PersonDetailData = { bio: string; bioVersions: BioSourceVersion[]; offices: PersonOffice[]; estates: PersonEstate[]; media: MediaItem[] | null; mediaSenere?: Promise<BilledSvar>; mediaFejl?: boolean; sources: SourceRef[]; facts: PersonFactView[]; factsError: boolean; stederUkendt?: boolean; faktaInput: UdgaveFaktaInput | null };
 
 type RawPersonRel = {
   subjekt_id: number | string; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null;
@@ -263,13 +267,13 @@ type RawPersonRel = {
 };
 
 // #687: personens faktums steder (fact.sted_id → place) og detaljer (fact_steddetalje) til faktumlinjen. Tolerant: enhver
-// fejl — også en synkron — giver {}, så linjerne står uden sted og aldrig med en fejlbesked (ingen orThrow). Samme
+// fejl — også en synkron — giver null (»ukendt«), så linjerne står uden sted og aldrig med en fejlbesked (ingen orThrow). Samme
 // select-streng som mobilens personFakta.ts (paritetstesten).
-async function fetchStedForFakta(numIds: number[]): Promise<StedForFakta> {
+async function fetchStedForFakta(numIds: number[]): Promise<StedForFakta | null> {
   try {
     const res = await supabase.from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')
       .eq('subjekt_type', 'person').in('subjekt_id', numIds).not('sted_id', 'is', null);
-    if (!res || res.error || !Array.isArray(res.data)) return {};
+    if (!res || res.error || !Array.isArray(res.data)) return null;
     const raekker = res.data as unknown as StedRaekke[];
     const kort = stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
     // #731: forælderkæden til uenighedsnoterne; fejl giver kaedeUkendt, aldrig {}
@@ -278,7 +282,7 @@ async function fetchStedForFakta(numIds: number[]): Promise<StedForFakta> {
       return !r || r.error || !Array.isArray(r.data) ? null : (r.data as ForaeldreRaekke[]);
     });
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -435,7 +439,21 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
     }
     const contractVersion = await hentKontraktVersion(rpcClient.rpc!.bind(rpcClient));
     const usesV2 = contractVersion >= 2;
-    const [narr, rels, media, rpcVersions, factRows, kladder, stedForFakta] = await Promise.all([
+    // Portræt/materiale: union over foldede medlems-id'er (afbildet person→media). RLS-gatet. Bølgen nedenfor venter kun på
+    // svaret på, om der er billeder; er selve billederne ikke færdige med den, kommer de i mediaSenere (R38-23).
+    let billeder: BilledSvar | null = null;
+    let antalBilleder = 0;
+    let koblingerKendt: () => void = () => {};
+    const billederAfklaret = new Promise<void>((r) => { koblingerKendt = r; });
+    const mediaSenere: Promise<BilledSvar> = fetchPersonMedia(numIds, {
+      kastVedFejl: true, vedKoblinger: (antal) => { antalBilleder = antal; koblingerKendt(); },
+    }).then(
+      // Koblinger uden ét viseligt billede er en fejl (opslag eller signering), ikke »ingen billeder«.
+      (media) => ({ media, mediaFejl: antalBilleder > 0 && !media.some((m) => m.url) }),
+      (e) => { console.warn('[public] personens billeder kunne ikke hentes:', e); return { media: [], mediaFejl: true }; },
+    );
+    void mediaSenere.then((svar) => { billeder = svar; koblingerKendt(); });
+    const [narr, rels, , rpcVersions, factRows, kladder, stedSvar] = await Promise.all([
       // V1 keeps its existing fallback query.  At contract v2 this query is
       // never issued: event text is available only through the v2 RPC.
       usesV2
@@ -445,8 +463,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
           .eq('privat', false).order('id', { ascending: true }),
       getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
         .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate']).order('id')),
-      // Portræt/materiale: union over foldede medlems-id'er (afbildet person→media). RLS-gatet.
-      fetchPersonMedia(numIds),
+      billederAfklaret,
       // The contract version, not an RPC error, selects the reader.  A v2
       // failure rejects the complete biography fetch and never reaches v1.
       Promise.resolve()
@@ -550,10 +567,14 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         udgaveForPersonRaekke: udgaveKontekst?.udgaveForPersonRaekke ?? {},
         fritekstKilde,
         slukketEnighed: SLUKKET_ENIGHED,
-        stedForFakta,
+        stedForFakta: stedSvar ?? {},
       }
       : null;
-    return { bio, bioVersions, offices, estates, media, sources, facts, factsError: factRows === null, faktaInput };
+    const nu: BilledSvar | null = billeder ?? (antalBilleder > 0 ? null : { media: [], mediaFejl: false });
+    return {
+      bio, bioVersions, offices, estates, ...(nu ?? { media: null, mediaSenere }), sources, facts,
+      factsError: factRows === null, stederUkendt: stedSvar === null || !faktaInput, faktaInput,
+    };
   })();
 }
 
@@ -562,19 +583,17 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
 export { byggAboutSections };
 export type { AboutSection, RawAboutRow, RawAboutLineage };
 
-export function fetchAbout(): Promise<AboutSection[]> {
-  return safe(async () => {
-    // Håndfuld rækker (6 subjekter × få udgaver) — ingen getAll-paginering nødvendig. Rå cast
-    // (samme mønster som RawNarr ovenfor): Supabases genererede typer for et embedded
-    // source_id(...)-join matcher ikke automatisk to-en-kardinalitet.
-    const [narr, lin] = await Promise.all([
-      // privat filtreres i query (matcher fetchPersonDetail/fetchEstateInfo); RLS gater også
-      // privat for anon+auth — empirisk verificeret mod prod 2026-07-12.
-      supabase.from('narrative').select('id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)').in('subjekt_type', ['slaegt', 'lineage']).eq('privat', false),
-      supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }),
-    ]);
-    const rows = (orThrow(narr, 'fetchAbout/narrative') ?? []) as unknown as RawAboutRow[];
-    const lineageRows = (orThrow(lin, 'fetchAbout/lineage') ?? []) as RawAboutLineage[];
-    return byggAboutSections(rows, lineageRows);
-  }, [], 'fetchAbout');
+export async function fetchAbout(): Promise<AboutSection[]> {
+  // Håndfuld rækker (6 subjekter × få udgaver) — ingen getAll-paginering nødvendig. Rå cast
+  // (samme mønster som RawNarr ovenfor): Supabases genererede typer for et embedded
+  // source_id(...)-join matcher ikke automatisk to-en-kardinalitet.
+  const [narr, lin] = await Promise.all([
+    // privat filtreres i query (matcher fetchPersonDetail/fetchEstateInfo); RLS gater også
+    // privat for anon+auth — empirisk verificeret mod prod 2026-07-12.
+    supabase.from('narrative').select('id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)').in('subjekt_type', ['slaegt', 'lineage']).eq('privat', false),
+    supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }),
+  ]);
+  const rows = (orThrow(narr, 'fetchAbout/narrative') ?? []) as unknown as RawAboutRow[];
+  const lineageRows = (orThrow(lin, 'fetchAbout/lineage') ?? []) as RawAboutLineage[];
+  return byggAboutSections(rows, lineageRows);
 }

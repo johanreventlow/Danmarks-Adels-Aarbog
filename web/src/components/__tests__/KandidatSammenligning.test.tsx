@@ -29,7 +29,7 @@ function evidence(foedt: string, sourceTitel: string): PersonEvidence {
     koen: 'mand',
     felter: {
       foedt: [{
-        felt: 'foedt', faktatype: 'fødsel', factId: 1, konklusionAssertionId: 11, uenig: false,
+        felt: 'foedt', faktatype: 'fødsel', factId: 1, konklusionAssertionId: 11, uenig: false, stedId: null, stedNavn: null,
         oplysninger: [{
           assertionId: 11, vaerdi: foedt, erKonklusion: true,
           dato: { min: `${foedt}-01-01`, max: `${foedt}-12-31`, qualifier: null, raw: foedt },
@@ -37,7 +37,7 @@ function evidence(foedt: string, sourceTitel: string): PersonEvidence {
         }],
       }],
       doed: [{
-        felt: 'doed', faktatype: 'død', factId: 2, konklusionAssertionId: 12, uenig: false,
+        felt: 'doed', faktatype: 'død', factId: 2, konklusionAssertionId: 12, uenig: false, stedId: null, stedNavn: null,
         oplysninger: [{ assertionId: 12, vaerdi: '1730', erKonklusion: true, kilder: [] }],
       }],
     },
@@ -56,7 +56,7 @@ function detalje(foedt: string, sourceTitel: string, narrativ: string): Kandidat
         boern: [{ personId: '40', navn: '#40', aar: '1690–1750', rolle: 'barn', konfidens: null, ordinal: 1 }],
       }],
     },
-    relationer: [{ relationId: 7, art: 'gods', objektType: 'estate', objektId: '9', navn: 'Frisenvold', rolle: 'ejer', periode: '1700–1710', fraBogen: false }],
+    relationer: [{ relationId: 7, art: 'gods', objektType: 'estate', objektId: '9', navn: 'Frisenvold', rolle: 'ejer', periode: '1700–1710', oprindelse: 'ingen', kildeTekst: null }],
   };
 }
 

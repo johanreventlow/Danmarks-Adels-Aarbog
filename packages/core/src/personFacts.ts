@@ -2,6 +2,7 @@
 // public_person_facts (én pr. påstand og citation); her grupperes de pr. faktum, ordnes og får deres kildevisning:
 // bundet til bogens post (trin 4-binding), fra den oprindelige import (citation), eller ingen registreret kilde.
 import { visbarPostEtiket } from './recordLabel';
+import { visDato } from './visDato';
 
 export type PublicPersonFactRow = {
   person_id: number | string;
@@ -95,15 +96,28 @@ export const visDel = (v: string | null) => {
   return u == null || u.trim() === '' ? null : u;
 };
 
-export function factValue(r: PublicPersonFactRow, del: (v: string) => string = (v) => v): string {
+// Navne (og overhoved) omskrives aldrig: et ord eller tal i et navn er ikke en dato, der skal skrives pænere.
+const ORDRET_TYPER: ReadonlySet<string> = new Set(['navn', 'tilnavn', 'fødenavn', 'overhoved']);
+// Står der stadig et livstegn efter `visDel` (»* † 1767«), ville `visDato` fjerne det sporløst; så vises kildens form.
+const RESTTEGN = /^\s*[*†⚭]/u;
+
+// `form` 'kilde' er værdien med kildens skrivemåde; editionFacts sammenligner også på den, så ingen enighed går tabt.
+export function factValue(r: PublicPersonFactRow, del: (v: string) => string = (v) => v,
+  form: 'vist' | 'kilde' = 'vist'): string {
   const vis = (v: string | null) => {
     const u = visDel(v);
     return u == null ? null : del(u);
   };
+  const skriv = (v: string | null) =>
+    v == null || form === 'kilde' || ORDRET_TYPER.has(r.faktatype) || RESTTEGN.test(v) ? v : visDato(v);
   const tekst = vis(r.vaerdi_tekst);
   const dato = vis(r.date_raw);
-  const dateRaw = dato && tekst && datoVisesIForvejen(tekst, dato) ? null : dato;
-  const parts = [tekst, dateRaw].filter((x): x is string => !!x && x.trim() !== '');
+  const vistTekst = skriv(tekst);
+  const vistDato = skriv(dato);
+  // datofeltet udelades, når det står i teksten enten før eller efter omskrivningen — ellers kom datoen med to gange
+  const dobbelt = !!tekst && !!dato
+    && (datoVisesIForvejen(tekst, dato) || datoVisesIForvejen(vistTekst!, vistDato!));
+  const parts = [vistTekst, dobbelt ? null : vistDato].filter((x): x is string => !!x && x.trim() !== '');
   return parts.length ? parts.join(', ') : '—';
 }
 
