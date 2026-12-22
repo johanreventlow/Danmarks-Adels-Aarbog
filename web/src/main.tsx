@@ -4,7 +4,7 @@ import Folgesvend from "./Folgesvend";
 import { navigate, usePath } from "./router";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { forhaandsHentForsideData } from "./data/forside/klient";
-import { startMaaling } from "./maaling";
+import { startMaaling, stopMaaling } from "./maaling";
 import "./fonts";
 import "./base.css";
 
@@ -24,7 +24,9 @@ function Root() {
       navigate("/redaktion", { replace: true });
     }
   }, []);
-  if (!path.startsWith("/redaktion")) return <Folgesvend />;
+  const iRedaktionen = path.startsWith("/redaktion");
+  React.useEffect(() => { if (iRedaktionen) stopMaaling(); }, [iRedaktionen]); // redaktionen måles aldrig (#622)
+  if (!iRedaktionen) return <Folgesvend />;
   return (
     <React.Suspense fallback={<div role="status" style={{ padding: 24 }}>Indlæser redaktionen…</div>}>
       <Redaktion />

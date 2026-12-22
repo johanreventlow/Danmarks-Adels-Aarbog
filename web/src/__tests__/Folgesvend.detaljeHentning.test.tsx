@@ -62,13 +62,14 @@ const personSideRenders = vi.hoisted(() => [] as { focusId: string; bio: string 
 vi.mock('../components/PersonSide', () => ({
   PersonSide: (props: {
     focusId: string; model: { geo?: { maerke?: string } }; detail: { bio: string; media: { id: string }[] | null; mediaFejl?: boolean } | null;
-    geoFejl?: boolean; onBehovGeo?: () => void; onProevGeoIgen?: () => void;
+    geoFejl?: boolean; geoLoading?: boolean; onBehovGeo?: () => void; onProevGeoIgen?: () => void;
   }) => (
     personSideRenders.push({ focusId: props.focusId, bio: props.detail?.bio ?? null }),
     <main>
       Personside {props.focusId}: {props.detail ? props.detail.bio : 'henter'} · {props.model.geo?.maerke === GEO_MAERKE ? 'geo landet' : 'uden geo'}
       <p data-testid="billeder">{props.detail?.mediaFejl ? 'fejl' : props.detail?.media === null ? 'på vej' : props.detail?.media.map((m) => m.id).join(',') ?? '-'}</p>
       {props.geoFejl && <p>kortfejl</p>}
+      {props.geoLoading && <p>kortet henter</p>}
       <button type="button" onClick={props.onBehovGeo}>rul</button>
       <button type="button" onClick={props.onProevGeoIgen}>prøv kort igen</button>
     </main>
@@ -344,6 +345,21 @@ test('kortets steder fejler: siden får det at vide, og »Prøv igen« henter de
   expect(screen.queryByText('kortfejl')).toBeNull();
 });
 
+test('genforsøg efter en fejl siger »henter«, også når der allerede er punkter fra andre (R38-22)', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  const loadGeo = vi.fn()
+    .mockResolvedValueOnce({ geo: { points: [{ id: 1 }] }, fejl: true })
+    .mockReturnValueOnce(new Promise(() => {}));
+  mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo });
+  render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  fireEvent.click(screen.getByRole('button', { name: 'rul' }));
+  await screen.findByText('kortfejl');
+  fireEvent.click(screen.getByRole('button', { name: 'prøv kort igen' }));
+  await screen.findByText('kortet henter');
+  expect(screen.queryByText('kortfejl')).toBeNull();
+});
+
 describe('billederne kommer efter teksten (R38-23)', () => {
   const billede = (id: string) => ({ media: [{ id }], mediaFejl: false });
   beforeEach(() => { window.history.replaceState({}, '', '/person/1'); });
@@ -368,5 +384,18 @@ describe('billederne kommer efter teksten (R38-23)', () => {
     await screen.findByText(/Personside 1: Hentet/);
     await act(async () => senere.resolve({ media: [], mediaFejl: true }));
     expect(screen.getByTestId('billeder').textContent).toBe('fejl');
+  });
+
+  test('log ud, mens redaktørens billeder er på vej: de når aldrig gæstens side', async () => {
+    const senere = udskudt<unknown>();
+    mocks.currentSession.mockResolvedValue({ email: 'r@example.test', role: 'redaktion', userId: 'u1' });
+    mocks.loadModel.mockImplementation(async () => ({ ...lavModel(), loadGeo: () => new Promise(() => {}) }));
+    mocks.fetchPersonDetail.mockResolvedValueOnce({ ...DETALJE, bio: 'Kladde', media: null, mediaSenere: senere.promise });
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Kladde/);
+    await act(async () => { mocks.authLytter!('SIGNED_OUT', null); });
+    await screen.findByText(/Personside 1: Hentet/);
+    await act(async () => senere.resolve(billede('kladdebillede')));
+    expect(screen.getByTestId('billeder').textContent).toBe('');
   });
 });

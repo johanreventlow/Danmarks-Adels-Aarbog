@@ -573,7 +573,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
     const nu: BilledSvar | null = billeder ?? (antalBilleder > 0 ? null : { media: [], mediaFejl: false });
     return {
       bio, bioVersions, offices, estates, ...(nu ?? { media: null, mediaSenere }), sources, facts,
-      factsError: factRows === null, stederUkendt: stedSvar === null, faktaInput,
+      factsError: factRows === null, stederUkendt: stedSvar === null || !faktaInput, faktaInput,
     };
   })();
 }

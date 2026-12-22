@@ -6,11 +6,11 @@ import { useEffect, useState } from 'react';
 export const VENT_HOEJST_MS = 3000;
 
 export function useKlarEllerVent(klar: boolean, noegle: string): boolean {
-  const [ventetFor, setVentetFor] = useState<string | null>(null);
+  const [visFor, setVisFor] = useState<string | null>(null);
   useEffect(() => {
-    if (klar) return;
-    const t = setTimeout(() => setVentetFor(noegle), VENT_HOEJST_MS);
+    if (klar) { setVisFor(noegle); return; } // vist én gang: skjules ikke igen, fx ved »Prøv igen«
+    const t = setTimeout(() => setVisFor(noegle), VENT_HOEJST_MS);
     return () => clearTimeout(t);
   }, [klar, noegle]);
-  return klar || ventetFor === noegle;
+  return klar || visFor === noegle;
 }

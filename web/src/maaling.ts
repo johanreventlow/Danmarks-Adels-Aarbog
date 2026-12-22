@@ -20,7 +20,14 @@ export function sidetypeSti(sti: string, query = ''): string | null {
 
 type Haendelse = { type: 'vital'; url: string; route?: string };
 
+// Målingen sender også navnet på det element, der flyttede sig eller blev klikket på (id og klasser), og det ser beforeSend
+// ikke. Læsersidernes elementer rummer ingen id'er på personer, men redaktionens gør. Adressen er tit den, siden blev åbnet
+// på, så den alene kan ikke afgøre det: har redaktionen været vist, sendes intet mere, før siden genindlæses.
+let stoppet = false;
+export function stopMaaling(): void { stoppet = true; }
+
 export function udenPersondata(h: Haendelse): Haendelse | null {
+  if (stoppet) return null;
   try {
     const u = new URL(h.url);
     const sti = sidetypeSti(u.pathname, u.search);

@@ -8,8 +8,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - **Vercel Speed Insights** er bygget ind på web og gør intet, før projektejeren slår den til i Vercel. Den er valgt, fordi den kører på sidens
   egen adresse (CSP'en er uændret) og hverken bruger cookies eller gemmer noget hos læseren.
-- **Kun sidetypen sendes** (`/person/[id]`, `/soeg`), aldrig person-id, valgte personer i »Er vi i familie?« eller søgeord. Redaktionen måles
-  ikke. En ny sidetype skal føjes til `sidetypeSti` i `web/src/maaling.ts`; ukendte adresser sendes ikke. `Referrer-Policy` er strammet til
+- **Kun sidetypen sendes** (`/person/[id]`, `/soeg`), aldrig person-id, valgte personer i »Er vi i familie?« eller søgeord. Scriptet
+  sender desuden navnet (id og klasse) på det element, der flyttede sig. Læsersidernes elementer må derfor ikke få et id med en persons
+  nummer eller navn. Redaktionens har det; den måles ikke, og har den været vist, stopper målingen, til siden genindlæses. En ny sidetype skal føjes til `sidetypeSti` i `web/src/maaling.ts`; ukendte adresser sendes ikke. `Referrer-Policy` er strammet til
   `strict-origin`, så browseren heller ikke sender adressen med.
 - **Begrænsning:** den gratis udgave viser én samlet karakter pr. sidetype. Før/efter-tal kommer derfor fra egne målinger.
 - **»Ved ikke« er ikke »ingen«:** kan steder, billeder eller kortdata ikke hentes, siger siden det, og svaret gemmes ikke. Billeders kreditering

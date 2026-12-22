@@ -78,7 +78,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   // sted og skriver noter om andre udgavers uenige sted. Begge svar nulstilles ved ny person, og sene svar droppes.
   const [vielseByFam, setVielseByFam] = useState<Record<string, string>>({});
   const [vielseSteder, setVielseSteder] = useState<Record<string, VielsesSted>>({});
-  const [vielseStederUkendt, setVielseStederUkendt] = useState(false); // opslaget fejlede: {} er ikke »ingen steder«
+  const [vielseStederUkendt, setVielseStederUkendt] = useState(false); // svaret dækker ikke alle steder
   // Datoernes udgaver (tolerant: fejl giver ingen noter), så en anden udgaves uenige vielses- eller skilsmissedato nævnes.
   const [parKilder, setParKilder] = useState<Record<string, ParKilder>>({});
   useEffect(() => {

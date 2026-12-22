@@ -8,14 +8,15 @@ import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
 import { filterByLineage, samlKortSteder, KORT_LAG, type KortLag, type Periode } from '@daa/core';
 import { ViewHeader } from './primitives';
 import { GeoMap, MapFallback } from './lazyMaps';
+import { KortFejl } from './KortFejl';
 import { KortFiltre, type FilterNavn } from './KortFiltre';
 import type { GeoPoint } from '../data/types';
 
 // Stabil tom liste: et nyt [] pr. gengivelse ville få kortet til at sætte data og zoome ud igen.
 const INGEN: GeoPoint[] = [];
 
-export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate }: {
-  model: Model | null; geoLoading: boolean; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
+export function OverviewMapView({ model, geoLoading, geoFejl = false, onProevGeoIgen, onPickPerson, onPickEstate }: {
+  model: Model | null; geoLoading: boolean; geoFejl?: boolean; onProevGeoIgen?: () => void; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
 }) {
   const [linje, setLinje] = useState<string | null>(null);
   const [aaben, setAaben] = useState<FilterNavn | null>(null);
@@ -62,10 +63,11 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
       <ViewHeader title="Slægtens kort" />
       <div style={{ fontSize: 14, color: T.inkMuted, marginTop: 4, marginBottom: 12 }}>
         {geoLoading ? 'Indlæser kortlagte steder…'
+          : geoFejl ? <KortFejl tekst={allPoints.length ? 'Nogle steder kunne ikke hentes.' : undefined} onProevIgen={onProevGeoIgen} />
           : `${periodeTekst}${antal} ${antal === 1 ? 'sted' : 'steder'} kortlagt${kortlaegning}.`}
       </div>
       <div style={{ flex: 1, minHeight: 0, paddingBottom: 24 }}>
-        {geoLoading ? (
+        {geoFejl && !allPoints.length ? null : geoLoading ? (
           <MapFallback height="100%" />
         ) : (
           <Suspense fallback={<MapFallback height="100%" />}>

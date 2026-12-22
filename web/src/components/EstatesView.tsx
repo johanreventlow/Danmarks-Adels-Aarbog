@@ -71,7 +71,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
         {slaegtensKortHref && <> <Link href={slaegtensKortHref} onNavigate={onSlaegtensKort} style={{ color: T.bordeaux, fontWeight: 600 }}>Slægtens kort med personernes steder</Link></>}
       </div>
       {estatesFejl ? <HentFejl onRetry={onRetryEstates} /> : !estates ? <div style={{ color: T.inkMuted }}>Henter…</div> : !estates.length ? <div style={{ color: T.inkMuted }}>Ingen besiddelser registreret.</div> : viewMode === 'kort' ? (
-        geoFejl && !points.length ? <KortFejl onProevIgen={onProevGeoIgen} /> : geoLoading || geo === EMPTY_GEO ? (
+        geoFejl && !points.length ? <KortFejl onProevIgen={onProevGeoIgen} /> : geoLoading || !geo || geo === EMPTY_GEO ? (
           <div style={{ flex: 1, minHeight: 0 }}><MapFallback height="100%" /></div>
         ) : points.length ? (
           <div style={{ flex: 1, minHeight: 0 }}>

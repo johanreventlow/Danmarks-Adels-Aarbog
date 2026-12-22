@@ -208,3 +208,13 @@ it('filtrene åbne/lukket følger GeoMap', () => {
   act(() => geoMap.mock.lastCall?.[0].onLukFiltre?.());
   expect(geoMap.mock.lastCall?.[0].filtreAabne).toBe(false);
 });
+
+it('kunne stederne ikke hentes, siges det med »Prøv igen« i stedet for »ingen steder« (#622)', () => {
+  const onProevGeoIgen = vi.fn();
+  const tom = { geo: { ...EMPTY_GEO }, lineage: { byPerson: {}, list: [], navn: {} } } as unknown as Model;
+  render(<OverviewMapView model={tom} geoLoading={false} geoFejl onProevGeoIgen={onProevGeoIgen} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
+  expect(screen.queryByText(/kortlagt/)).toBeNull();
+  expect(screen.getByText(/Kortet kunne ikke hentes/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+  expect(onProevGeoIgen).toHaveBeenCalled();
+});

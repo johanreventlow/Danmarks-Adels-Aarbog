@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 const inject = vi.hoisted(() => vi.fn());
 vi.mock('@vercel/speed-insights', () => ({ injectSpeedInsights: inject }));
 
-import { startMaaling, udenPersondata } from '../maaling';
+import { startMaaling, stopMaaling, udenPersondata } from '../maaling';
 
 const send = (sti: string) => udenPersondata({ type: 'vital', url: `https://eksempel.dk${sti}` })?.url.replace('https://eksempel.dk', '') ?? null;
 
@@ -32,5 +32,20 @@ describe('måling uden persondata (#622)', () => {
   it('starter ikke uden for produktionsbygget', () => {
     startMaaling();
     expect(inject).not.toHaveBeenCalled();
+  });
+
+  it('i produktionsbygget går hver måling gennem saneringen, og ruten sættes ikke', () => {
+    vi.stubEnv('PROD', true);
+    try {
+      startMaaling();
+      expect(inject).toHaveBeenCalledExactlyOnceWith({ beforeSend: udenPersondata });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('når redaktionen har været vist, sendes intet mere, heller ikke for læsersider', () => {
+    expect(send('/person/123')).toBe('/person/[id]');
+    stopMaaling();
+    expect(send('/person/123')).toBeNull();
+    expect(send('/')).toBeNull();
   });
 });

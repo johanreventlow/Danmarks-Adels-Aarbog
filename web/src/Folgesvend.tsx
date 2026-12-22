@@ -151,7 +151,6 @@ export default function Folgesvend() {
     sessGenRef.current++;
     try { await signOut(); } catch { /* sessionen ryddes lokalt alligevel */ }
     setSessionFejl(false); setSession(null); setModel(null);
-    geoRequestedRef.current = false;
     loadData();
   };
   // Sessionsskift uden for denne komponents egen login/logout (logout i en anden fane, udløb,
@@ -165,7 +164,6 @@ export default function Folgesvend() {
     const nulstil = () => {
       sessGenRef.current++;
       forrigeBrugerRef.current = null;
-      geoRequestedRef.current = false;
       setSessionFejl(false); setSession(null); setModel(null);
       loadDataRef.current();
     };
@@ -260,7 +258,8 @@ export default function Folgesvend() {
   // »Prøv igen« på linjen om manglende oplysninger er i gang (#444 §3).
   const [henterIgen, setHenterIgen] = useState(false);
   // Er der sat geo i gang for den viste model? (se geo-effekten nedenfor)
-  const geoRequestedRef = useRef(false);
+  // Den model (dens loadGeo), stederne sidst blev bedt om for; en ny model har ingen og henter dem derfor altid selv.
+  const geoHentetForRef = useRef<AppModel['loadGeo'] | null>(null);
   const loadData = useCallback(() => {
     const gen = ++loadGenRef.current;
     setErr(null);
@@ -280,7 +279,6 @@ export default function Folgesvend() {
     setHenterIgen(true);
     loadModel().then((m) => {
       if (gen !== loadGenRef.current || m.ufuldstaendig) return;
-      geoRequestedRef.current = false;
       // Den hentede geo-kæde følger med, til den nye er hentet, så et åbent kort ikke tømmes. Er modellen ryddet
       // imens, må den ikke genopstå.
       setModel((cur) => (cur ? { ...m, geo: cur.geo } : cur));
@@ -669,7 +667,7 @@ export default function Folgesvend() {
   }, [detailOpen, mode]);
 
   // Lazy geo-kæde (review 27 P3): place+fact hentes IKKE ved cold-start (se loadModel) —
-  // kun de tre kort-bærende flader udløser hentningen, og kun ÉN gang (geoRequestedRef er en
+  // kun de tre kort-bærende flader udløser hentningen, og kun ÉN gang pr. model (geoHentetForRef er en
   // ref, ikke state, så gentagne mode-skift ikke refetcher selvom resultatet reelt blev tomt).
   // 'estates'/'kort' er selvforklarende kort-visninger; 'person' har livsrejsen (fase 5b). Panelet har ikke
   // længere et minikort (5b) og henter derfor ikke geo.
@@ -680,27 +678,30 @@ export default function Folgesvend() {
   const bedOmGeo = useCallback(() => setGeoOensket(true), []);
   // Hentningen fejlede: siden siger det og tilbyder »Prøv igen« i stedet for at påstå, at stederne mangler.
   const [geoFejl, setGeoFejl] = useState(false);
+  const geoFejletRef = useRef(false);
   const [geoForsoeg, setGeoForsoeg] = useState(0);
-  const proevGeoIgen = useCallback(() => { geoRequestedRef.current = false; setGeoFejl(false); setGeoForsoeg((n) => n + 1); }, []);
+  const proevGeoIgen = useCallback(() => { geoHentetForRef.current = null; setGeoForsoeg((n) => n + 1); }, []);
   useEffect(() => {
     const needsGeo = mode === 'kort' || (mode === 'estates' && !!estateId) || (geoOensket && (mode === 'estates' || mode === 'person'));
-    if (!needsGeo || !model || geoRequestedRef.current) return;
-    geoRequestedRef.current = true;
+    if (!needsGeo || !model || geoHentetForRef.current === model.loadGeo) return;
+    geoHentetForRef.current = model.loadGeo;
     setGeoFejl(false);
     const hent = ++geoHentRef.current;
-    // Har modellen punkter med fra før »Prøv igen«, bliver kortet stående, mens de nye hentes.
-    setGeoLoading(!model.geo?.points.length);
+    // Har modellen punkter med fra før »Prøv igen«, bliver kortet stående, mens de nye hentes. Fejlede sidste hentning, er
+    // punkterne ufuldstændige, og så er svaret »henter« og ikke »ingen steder«.
+    setGeoLoading(geoFejletRef.current || !model.geo?.points.length);
+    geoFejletRef.current = false;
     const { loadGeo } = model;
     // Svaret hører til den model, det blev hentet for (ikke til en nyere efter log ind/ud eller »Prøv igen«). Et
     // mislykket »Prøv igen« skifter ikke model, og så når svaret stadig frem.
     model.loadGeo()
       .then(({ geo, fejl }) => {
         setModel((m) => (m && m.loadGeo === loadGeo ? { ...m, geo } : m));
-        if (hent === geoHentRef.current) setGeoFejl(fejl);
+        if (hent === geoHentRef.current) { setGeoFejl(fejl); geoFejletRef.current = fejl; }
       })
       .catch((e) => {
         console.warn('[Folgesvend] geo-hentning fejlede — intet kort:', e);
-        if (hent === geoHentRef.current) setGeoFejl(true);
+        if (hent === geoHentRef.current) { setGeoFejl(true); geoFejletRef.current = true; }
       })
       .finally(() => { if (hent === geoHentRef.current) setGeoLoading(false); });
   }, [mode, model, estateId, geoOensket, geoForsoeg]);
@@ -716,7 +717,6 @@ export default function Folgesvend() {
     if (forrigeBrugerRef.current === undefined) { forrigeBrugerRef.current = brugerId; return; }
     if (forrigeBrugerRef.current === brugerId) return;
     forrigeBrugerRef.current = brugerId;
-    geoRequestedRef.current = false; // den nye model har ingen geo; lad geo-effekten hente igen
     // Ryd den gamle model med det samme: den kan rumme redaktørens levende personer (W5).
     setModel(null);
     loadData();
@@ -877,7 +877,7 @@ export default function Folgesvend() {
                   onBrowseAll: () => goToMode('soeg') }} />
             : mode === 'bookmarks' ? (model ? <BookmarksView model={model} ids={bookmarkIds} sort={bmSort} setSort={setBmSort} onPick={pickBookmark} onRemove={saveOrPrompt} loggedIn={bookmarks.canSave} onRequireLogin={() => setLoginOpen(true)} fejl={bookmarks.fejl} onRetry={bookmarks.genindlaes} /> : <div style={{ padding: 40, color: T.inkMuted }}>Henter…</div>)
             : mode === 'minSide' ? <MinSide model={model} meId={meCanon} onSaetMig={saetMig} />
-            : mode === 'kort' ? <OverviewMapView key={slug} model={model} geoLoading={geoLoading} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
+            : mode === 'kort' ? <OverviewMapView key={slug} model={model} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
             : mode === 'praesens' ? <PresensView model={model} onPickPerson={visPerson} session={sessionKlar ? session : 'henter'} onLogin={() => setLoginOpen(true)} onGoTree={() => goToMode('tree')} />
             : mode === 'soeg' ? (
               <SoegView model={model} estates={estatesVist} filtre={soegFiltreNu} linjer={linjeList} bogmaerker={bogmaerkeSaet}
