@@ -16,12 +16,12 @@ describe('tjekVist', () => {
     ['AFT 1834', 'før 1834'], ['1767', 'ca. 1767'], ['3 Juni 1977', '3. juli 1977'], ['3 Juni 1977', '3. juni 1978'],
     ['3 Juni 1977', 'juni 1977'], ['JUN 1977', '1. juni 1977'], ['1977', '1977, 1977'],
     ['3 Juni 1977 og 5 Juli 1978', '3. juli 1977 og 5. juni 1978'],
-    ['3 Juni\n1977', '4. juni 1977'],
+    ['3 Juni\n1977', '4. juni 1977'], ['11 Juni', '13. juni'], ['11 Juni', '11. juli'], ['før 27 Maj', '27. maj'], ['11 Juni', '11. juni 1977'],
   ])('fanger også %j → %j', (kilde, vist) => expect(tjekVist(kilde, vist)).not.toEqual([]));
 
   it.each([
     ['03.06.1977', '3. juni 1977'], ['13. febr. 1601', '13. feb. 1601'], ['† efter 1834', 'efter 1834'], ['o. 1767', 'ca. 1767'],
-    ['1977 (juni)', 'juni 1977'], ['BEF 1606', 'før 1606'], ['AFT 19 JAN 1671', 'efter 19. jan. 1671'],
+    ['11 Juni', '11. juni'], ['19 Febr.', '19. feb.'], ['1977 (juni)', 'juni 1977'], ['BEF 1606', 'før 1606'], ['AFT 19 JAN 1671', 'efter 19. jan. 1671'],
     ['døbt 03 May 1977 i X Kirke', 'døbt 3. maj 1977 i X Kirke'],
     // linjeskift og dobbelte mellemrum er skrivemåde
     ['3 Juni\n1977', '3. juni 1977'], ['Kammerherre, 1702\n(30  Maj)', 'Kammerherre, 30. maj 1702'],

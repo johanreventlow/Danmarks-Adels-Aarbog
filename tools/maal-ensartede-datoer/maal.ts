@@ -290,10 +290,9 @@ function aendredeStykker(a: string, b: string): [string, string][] {
 }
 
 async function maal(fil: string, foer: string, ud: string) {
-  const gl = (await import(path.join(foer, 'packages/core/src/index.ts'))) as Core & { visDato?: unknown };
-  const glFakta = (await import(path.join(foer, 'packages/core/src/personFacts.ts'))) as { factValue: (r: PublicPersonFactRow) => string };
+  const gl = (await import(path.join(foer, 'packages/core/src/index.ts'))) as Core;
+  const glFakta = (await import(path.join(foer, 'packages/core/src/personFacts.ts'))) as { factValue: typeof factValue };
   const glEd = (await import(path.join(foer, 'packages/core/src/editionFacts.ts'))) as { relativeDatoer: typeof relativeDatoer };
-  if (gl.visDato) throw new Error('--foer er ikke koden før grenen (den har visDato)');
   mkdirSync(ud, { recursive: true });
   const { hoved, poster } = laesData(fil);
   if (poster.length !== hoved.antalPersoner || new Set(poster.map((p) => p.id)).size !== poster.length) {
@@ -329,7 +328,7 @@ async function maal(fil: string, foer: string, ud: string) {
       if (FAKTA_UDELADT.includes(r.faktatype)) continue;
       const kilde = factValue(r, undefined, 'kilde'), vist = factValue(r);
       // »før«-koden skal give præcis kildeformen, ellers er sammenligningsgrundlaget forkert
-      if (glFakta.factValue(r) !== kilde) { basisAfvig++; uventet('»før«-koden afviger fra kildeformen', `påstand ${r.assertion_id}`); }
+      if (glFakta.factValue(r, undefined, 'kilde') !== kilde) { basisAfvig++; uventet('»før«-koden afviger fra kildeformen', `påstand ${r.assertion_id}`); }
       paastande.set(String(r.assertion_id), {
         person: p.id, factId: String(r.fact_id), faktatype: r.faktatype, kilde, vist,
       });
@@ -564,6 +563,11 @@ async function maal(fil: string, foer: string, ud: string) {
   console.log(`uventede forskelle: ${sum(uventede)}`);
   for (const [k, v] of Object.entries(uventede)) console.log(`  ${k}: ${v.size} ids=${[...v].slice(0, 20).join(' ')}`);
   if (afvigelser.length || sum(uventede)) process.exitCode = 1;
+  // Viser de to versioner det samme, er intet målt (fx forkert --foer), og et grønt resultat ville være misvisende.
+  if (!taeller['viste værdipar tjekket'] && !idSaet['leveår: ændrede linjer']?.size) {
+    console.log('INTET MÅLT: --foer viser det samme som grenen');
+    process.exitCode = 1;
+  }
 }
 
 const argv = process.argv.slice(2);

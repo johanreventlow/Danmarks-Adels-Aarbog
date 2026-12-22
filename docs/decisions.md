@@ -55,10 +55,15 @@ datoerne er uændret. Linjer, ✓ og »skriver« er talt over tre visninger pr. 
 datoer er uændrede. 19 leveårslinjer er ændret. Der var ingen `ABT`, `AFT` eller `BEF` i de målte data, så de regler er
 kun dækket af tests.
 
-**Kendt rest (vises stadig ordret på siden).** 94 datoer med en genkendelig måned: 70 uden årstal, 8 med året først inde
-i en længere tekst eller et spænd, 8 uopløste relative (»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og
-1 måned + år. Dertil 1 opløst relativ dato med en læsefejl i dagen. I 2 påstande står den ene dato i kort form og den
-anden ordret.
+**Tilføjet samme dag:** dag og måned uden årstal vises også ens, når teksten ikke rummer andet end et forbehold (»11 Juni« →
+»11. juni«). Målt på de samme data mod den første udgave: 65 datoer på siden, 0 afvigende, og ingen linjer, ✓ eller noter er
+ændret. Kortet læser desuden fødslen og døden på samme måde som personsiden, når en dåb eller begravelse har »s.d.« eller
+»s.å.«.
+
+**Kendt rest (vises stadig ordret på siden).** 29 datoer med en genkendelig måned: 5 med dag og måned adskilt fra
+årstallet eller helt uden årstal, 8 med året først inde i en længere tekst eller et spænd, 8 uopløste relative
+(»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og 1 måned + år. Dertil 1 opløst relativ dato med en
+læsefejl i dagen. I 2 påstande står den ene dato i kort form og den anden ordret.
 
 ## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
 
@@ -97,6 +102,11 @@ kun stod som kommentar i koden): et klik på et punkt åbner stedets boks med fo
 (»Født 1749«, »Viet med …«) og et link til ægtefællen; et hop til en anden person lukker lightboxen først. Ægtefællen
 tages kun fra de synlige partnere (invariant 8). Godssidens minikort er uændret (ét punkt, godset selv), og mobilens
 livsrejse-Alert er uændret. Ingen databaseændring. Spec: `docs/superpowers/specs/2026-12-22-kort-vielse-og-klik-design.md`.
+
+Tillæg (PR #801, projektejeren 22/12): **seglets tal tæller rækkerne i stedets boks**, ikke personer, så tallet passer
+med det, man ser ved klik (en vielse = 1). Rækkerne bygges ét sted, `kortStedRaekker` i `@daa/core`, som web og mobil
+begge bruger. Fravalgt: at beholde persontallet (uenigt med boksen) og at lade kun vielsen tælle 1 (blander personer og
+par). Filterpanelets samlede tal forbliver et persontal. I fokusvisning kan boksen bevidst have flere rækker end seglet.
 
 ## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
 
