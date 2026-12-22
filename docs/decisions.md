@@ -57,6 +57,26 @@ commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos proj
 - **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
   repoet står kode, opdigtede testdata, antal og kontrolsummer.
 
+## VALGT: fortryd genskaber en forælder før det, databasen selv slettede med (#784, 2026-12-22)
+
+Slettes en minihistorie med kilder eller en forbindelse, som en minihistorie peger på, ændrer databasen selv kilderne eller
+linket bagefter (`ON DELETE CASCADE`/`SET NULL`). Fortryd gik loggen igennem baglæns og prøvede derfor at genskabe kilden før
+historien (23503).
+
+- **Vej A valgt:** `red_fortryd_change_set` tager en sådan afledt hændelse lige efter sin forælder. Vej B (skriverne rydder selv op
+  før sletningen) ville ikke hjælpe sletninger, der allerede står i loggen.
+- **Ingen anden rækkefølge ændres.** En hændelse flyttes kun, når rækken mistede henvisningen, *efter* at forælderen blev slettet i
+  samme sæt (og ikke genindsat). Det kan kun en kaskade gøre, og de hændelser fejlede altid før.
+- **Fast liste med vagt:** seks fremmednøgler, også `fact_stedform.fact_id`, som havde samme fejl. Verify-enheden `fortryd-kaskade`
+  bliver rød, hvis databasen får en ny kaskade mellem to loggede tabeller, som ikke er på listen.
+- **»Fortryd alligevel« (force) giver kun historien dens link igen.** Er historien siden arkiveret, gjort privat eller rettet,
+  består det, og er den slettet, kommer den ikke tilbage sammen med forbindelsen.
+- **Kendte rester:** fortrydes selve sletningen af en publiceret historie, bliver den publiceret igen, også hvis den i ren tekst
+  nævner en person, der siden er slettet helt (samme hul som #783; links afvises), eller nævner en person, der siden er
+  registreret som levende. Det sidste gælder også en historie, der aldrig blev slettet. Ændrer én og samme SQL-sætning både forælderen
+  og historien, afvises fortrydelsen som før; ingen skriver gør det.
+- **Målt i prod 22/12:** 0 minihistorier og 0 ramte ændringssæt.
+
 ## BESLUTTET: datoer i faktafelterne skrives ens ved visning; databasen beholder kildens ordlyd (2026-12-22)
 
 > Design: [ensartede datoer](superpowers/specs/2026-12-21-ensartede-datoer-design.md). Gælder web og mobil.
