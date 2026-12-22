@@ -13253,26 +13253,27 @@ BEGIN
 
   -- #784: databasens egne kaskader (ON DELETE CASCADE/SET NULL) logges efter sletningen, der udløste dem. I ren omvendt orden
   -- ville barnet derfor blive genskabt før sin forælder og standse på fremmednøglen (23503). v_kaskade = hændelsens id → seq
-  -- for forælderens sletning, når barnet mistede henvisningen EFTER, at forælderen blev slettet i sættet; det kan kun en
-  -- kaskade gøre. Listen er fremmednøglerne mellem loggede tabeller; verify-enheden fortryd-kaskade holder den op mod
+  -- for forælderens sletning, når barnet mistede henvisningen, mens forælderens seneste hændelse i sættet var sletningen (og
+  -- ikke en genindsættelse); det kan kun en kaskade gøre. Listen er fremmednøglerne mellem loggede tabeller; verify-enheden fortryd-kaskade holder den op mod
   -- kataloget. haendelse.narrative_id er ikke med: kolonnen logges ikke. Vinduet sorterer én gang (lineært nok, jf. #694).
   WITH fk(barn, kol, foraelder) AS (VALUES
     ('story_kilde','story_id','story'), ('story','relation_id','relation'), ('story','fact_id','fact'),
     ('story','haendelse_id','haendelse'), ('story','historical_event_id','historical_event'),
     ('fact_stedform','fact_id','fact')
   ), h AS (
-    SELECT ce.tabel AS foraelder, ce.row_pk->>'id' AS fid, ce.seq, NULL::bigint AS barn_ev
+    SELECT ce.tabel AS foraelder, ce.row_pk->>'id' AS fid, ce.seq, ce.op, NULL::bigint AS barn_ev
       FROM change_event ce
-     WHERE ce.change_set_id=p_change_set_id AND ce.op='DELETE' AND ce.tabel IN (SELECT fk.foraelder FROM fk)
+     WHERE ce.change_set_id=p_change_set_id AND ce.op IN ('DELETE','INSERT') AND ce.tabel IN (SELECT fk.foraelder FROM fk)
     UNION ALL
-    SELECT fk.foraelder, ce.foer->>fk.kol, ce.seq, ce.id
+    SELECT fk.foraelder, ce.foer->>fk.kol, ce.seq, NULL, ce.id
       FROM change_event ce JOIN fk ON fk.barn=ce.tabel
      WHERE ce.change_set_id=p_change_set_id AND ce.foer->>fk.kol IS NOT NULL AND ce.efter->>fk.kol IS NULL
   ), v AS (
-    SELECT h.barn_ev, max(h.seq) FILTER (WHERE h.barn_ev IS NULL) OVER (PARTITION BY h.foraelder, h.fid ORDER BY h.seq) AS slettet FROM h
+    SELECT h.barn_ev, max(h.seq) FILTER (WHERE h.op='DELETE') OVER w AS slettet, max(h.seq) FILTER (WHERE h.op='INSERT') OVER w AS indsat
+      FROM h WINDOW w AS (PARTITION BY h.foraelder, h.fid ORDER BY h.seq)
   )
   SELECT coalesce(jsonb_object_agg(k.barn_ev, k.slettet), '{}') INTO v_kaskade
-    FROM (SELECT v.barn_ev, max(v.slettet) AS slettet FROM v WHERE v.barn_ev IS NOT NULL AND v.slettet IS NOT NULL GROUP BY v.barn_ev) k;
+    FROM (SELECT v.barn_ev, max(v.slettet) AS slettet FROM v WHERE v.barn_ev IS NOT NULL AND v.slettet > coalesce(v.indsat, 0) GROUP BY v.barn_ev) k;
 
   -- inverse-apply i OMVENDT seq-orden, alt i denne ene transaktion; en kaskade tages lige efter sin forælder (#784)
   FOR ev IN SELECT * FROM change_event WHERE change_set_id=p_change_set_id

@@ -1652,6 +1652,32 @@ BEGIN
   PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
   PERFORM pg_temp.th_lig(pg_temp.th_fortaellinger() || (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id)::text FROM public.fact f) || (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.fact_id)::text FROM public.fact_stedform f),
     v_foer, 'kaskade_kan_fortrydes (blandet sæt)');
+
+  -- En forælder, der er genskabt, før henvisningen nulstilles, er ikke slettet: nulstillingen er en almindelig ændring og
+  -- beholder sin plads i rækkefølgen, også når forælderen siden slettes igen.
+  UPDATE public.story SET relation_id = NULL WHERE id = -55609;
+  v_foer := pg_temp.th_fortaellinger();
+  v_cs := pg_temp.th_syntetisk('eksempel', $q$
+    DELETE FROM public.relation WHERE id = -55602;
+    INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-55602, 'person', -55629, 'media', -55461, 'afbildet');
+    UPDATE public.story SET relation_id = -55602 WHERE id = -55609;
+    UPDATE public.story SET relation_id = NULL WHERE id = -55609;
+    DELETE FROM public.relation WHERE id = -55602$q$);
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  PERFORM pg_temp.th_lig(pg_temp.th_fortaellinger(), v_foer, 'kaskade_kan_fortrydes (genskabt forælder)');
+
+  -- Kontrollen for døde links gælder også en genskabt fortælling med kilder, også med force.
+  INSERT INTO public.person(id, levende, staged) VALUES (-55699, false, false);
+  UPDATE public.story SET tekst = 'Eksempel: [[person:-55699|Eksempel]]' WHERE id = -55609;
+  INSERT INTO public.story_kilde(story_id, source_id) VALUES (-55609, -55441);
+  v_cs := pg_temp.th_som('SELECT public.red_slet_story(-55609)');
+  DELETE FROM public.person WHERE id = -55699;
+  BEGIN
+    PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s, true)', v_cs));
+    RAISE EXCEPTION 'TILLID_HISTORIK kaskade_kan_fortrydes: et dødt link blev genskabt';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'FORTRYD_DOED_LINK: person %' THEN RAISE; END IF;
+  END;
 END
 $kaskade$;
 

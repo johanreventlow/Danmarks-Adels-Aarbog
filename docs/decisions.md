@@ -11,7 +11,7 @@ historien (23503).
 - **Vej A valgt:** `red_fortryd_change_set` tager en sådan afledt hændelse lige efter sin forælder. Vej B (skriverne rydder selv op
   før sletningen) ville ikke hjælpe sletninger, der allerede står i loggen.
 - **Ingen anden rækkefølge ændres.** En hændelse flyttes kun, når rækken mistede henvisningen, *efter* at forælderen blev slettet i
-  samme sæt. Det kan kun en kaskade gøre, og de hændelser fejlede altid før.
+  samme sæt (og ikke genindsat). Det kan kun en kaskade gøre, og de hændelser fejlede altid før.
 - **Fast liste med vagt:** seks fremmednøgler, også `fact_stedform.fact_id`, som havde samme fejl. Verify-enheden `fortryd-kaskade`
   bliver rød, hvis databasen får en ny kaskade mellem to loggede tabeller, som ikke er på listen.
 - **Målt i prod 22/12:** 0 minihistorier og 0 ramte ændringssæt.

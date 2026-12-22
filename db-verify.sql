@@ -16515,7 +16515,7 @@ DO $verify_fortryd_d9_694$
 DECLARE v_proc oid := to_regprocedure('public.red_fortryd_change_set(bigint,boolean)'); v_acl text[];
 BEGIN
   IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — public.red_fortryd_change_set(bigint,boolean) mangler'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='f3070389fb4fbaead27f7dc5dee8199b'
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='0dc460822d9c5192ee1b8d64f0ffe02e'
                  AND array_to_string(proconfig,', ')='search_path=public') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — red_fortryd_change_set har afvigende krop, SECURITY eller search_path';
   END IF;
