@@ -1,5 +1,5 @@
 -- 7b L1b-rester: FORTRYD DDL-blokken `import-l1b-rester` (db-migrations.sql). Bringer kataloget tilbage til prods stand efter
--- blokken red-opret-foraeldrefamilie (686f65c1, PR #780; den og redaktion-etape1 rører intet af det følgende, så kroppene er stadig import-fortryd-l1b's, a76db943) for alt, blokken rører: de tre fremmednøgleindeks og vinduets kandidatindeks
+-- blokken steder-slet (6e7736e2, PR #777, §104; den, fortryd-d9-694, red-opret-foraeldrefamilie og redaktion-etape1 rører intet af det følgende, så kroppene er stadig import-fortryd-l1b's, a76db943) for alt, blokken rører: de tre fremmednøgleindeks og vinduets kandidatindeks
 -- (ix_change_event_vindue) droppes, private.import_godkendelse_tillaeg og private.import_vielser_er_familie droppes, og private.begin_import_kerne(...), private.import_fortryd_saet(uuid), private.import_fortryd_personer(text,jsonb),
 -- private.import_vindue_vurder(uuid,boolean), public.red_apply_reimport_import_godkendelse(uuid,text,jsonb), private.check_import_regel(...) og
 -- public.red_apply_reimport_identity_rule(uuid,text,jsonb) genskabes med basens kroppe (kun v2 af børneklausulen i fortrydelsessættet; personfri
@@ -743,7 +743,7 @@ BEGIN
   RETURN v_receipt;
 END $$;
 
--- Basens relationspersona-skriver (686f65c1) uden kravet om importens egen hovedpersona.
+-- Basens relationspersona-skriver (6e7736e2) uden kravet om importens egen hovedpersona.
 CREATE OR REPLACE FUNCTION private.write_relation_persona(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
 DECLARE
