@@ -68,11 +68,12 @@ export type StedDialogProps = {
 };
 
 type Ugemt = { noegler: string[]; linjer: string[] };
-// Tekst, der forsvandt uden at være gemt. Overskriften afhænger af, om det var stedet eller kun en dialog, der forsvandt.
-type Tabt = { stedetVaek: boolean; linjer: string[] };
-const INTET_TABT: Tabt = { stedetVaek: false, linjer: [] };
-const medTabt = (linjer: string[], stedetVaek = false) => (nu: Tabt): Tabt =>
-  ({ stedetVaek: nu.stedetVaek || stedetVaek, linjer: [...new Set([...nu.linjer, ...linjer])] });
+// Tekst, der forsvandt uden at være gemt. Hver linje husker, om stedet forsvandt, eller kun en dialog.
+type Tabt = { linje: string; stedetVaek: boolean };
+const medTabt = (linjer: string[], stedetVaek = false) => (nu: Tabt[]): Tabt[] =>
+  [...nu.filter((t) => !linjer.includes(t.linje)), ...linjer.map((linje) => ({ linje, stedetVaek }))];
+const SAMMENLAEG_LUKKET = '»Læg sammen« er lukket efter fortrydelsen. Åbn den igen for at se et nyt forslag.';
+
 // Det ugemte i højre rude, der hører til ét sted eller gods: punktet og en navneform.
 function ugemtPaa(raekke: string): Ugemt {
   const praefikser = [placeringNoegle(raekke), ...(raekke.startsWith('sted:') ? [`kort:navneform:${raekke.slice(5)}`] : [])];
@@ -129,7 +130,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const [hentetRevision, setHentetRevision] = useState(aendringsRevision);
   const travl = skriver || foraeldet || laast || hentetRevision !== aendringsRevision;
   const [valgBesked, setValgBesked] = useState('');
-  const [tabt, setTabt] = useState<Tabt>(INTET_TABT);
+  const [tabt, setTabt] = useState<Tabt[]>([]);
   const advar = role === 'redaktion';
   const meldGemt = useMeldGemt();
   const monteret = useRef(true);
@@ -434,13 +435,18 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
 
   async function fortrydSted(s: HistorikSaet, valgtPost: { type: string; id: number } | null, force?: boolean): Promise<FortrydUdfald> {
     const operation = tagSpaerren(async () => {
-      const udfald = await fortryd(s, valgtPost, force);
-      if (udfald === 'ok' && !dryRun) {
-        const foer = senesteListe.current;
-        await genindlaesEfterAendring();
-        forklarForsvundet(foer);
+      foerPanelFortryd.current = genhentninger.current;
+      try {
+        const udfald = await fortryd(s, valgtPost, force);
+        if (udfald === 'ok' && !dryRun) {
+          const foer = senesteListe.current;
+          await genindlaesEfterAendring();
+          forklarForsvundet(foer);
+        }
+        return udfald;
+      } finally {
+        foerPanelFortryd.current = null;
       }
-      return udfald;
     });
     return operation ?? 'fejl';
   }
@@ -465,9 +471,18 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   // spærren. Udføres den herfra, holder ruden selv spærren, og fortrydSted henter.
   const setAendring = useRef(aendringsRevision);
   const genhentninger = useRef(0); // hvor mange gange ruden selv har hentet og ryddet valget efter en skrivning
+  // Sat, mens panelets »Fortryd« kører: den henter selv, også når revisionen først når frem, efter hentningen er begyndt.
+  const foerPanelFortryd = useRef<number | null>(null);
   useEffect(() => {
     if (laast || setAendring.current === aendringsRevision) return;
     setAendring.current = aendringsRevision;
+    // »Læg sammen« lukkes altid: retning og detalje er dannet af de gamle data og regnes aldrig om, mens den er åben.
+    const lukSammenlaeg = aabenDialog?.art === 'sammenlaeg';
+    if (lukSammenlaeg) {
+      const linjer = ugemteLinjer('kort:sammenlaeg:');
+      if (linjer.length) setTabt(medTabt(linjer));
+      setAabenDialog(null);
+    }
     const hent = async () => {
       const noegle = valgtNu.current;
       const foer = senesteListe.current;
@@ -478,6 +493,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         setRevision((n) => n + 1);
         lukForaeldetRetNavn(foerRegister, noegle);
         forklarForsvundet(foer);
+        if (lukSammenlaeg) setValgBesked((nu) => (nu && nu !== SAMMENLAEG_LUKKET ? `${SAMMENLAEG_LUKKET} ${nu}` : SAMMENLAEG_LUKKET));
       } catch (e) {
         // Intet er prøvet efter: hverken valget eller en åben Flyt må bruges, og ruden må ikke blive låst.
         console.warn('[steder] genhentningen efter en fortrydelse fejlede:', e);
@@ -492,7 +508,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     const start = () => { if (!tagSpaerren(hent)) void hent(); };
     if (!egenOperation.current) { start(); return; }
     // Ruden holder selv spærren. Henter operationen ikke (en skrivning, der fejler), gøres det bagefter.
-    const foerNr = genhentninger.current;
+    const foerNr = foerPanelFortryd.current ?? genhentninger.current;
     void spaerre.current?.then(() => {
       if (genhentninger.current !== foerNr) setHentetRevision(aendringsRevision);
       else start();
@@ -619,11 +635,18 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
       </div>
       <div data-scroll style={{ display: 'flex', flexDirection: 'column', flex: 1, height: '100%', minWidth: 0, overflowY: 'auto' }}>
         {valgBesked ? <div aria-live="polite" style={{ margin: '12px 22px 0', fontSize: 13, color: T.danger }}>{valgBesked}</div> : null}
-        {tabt.linjer.length ? (
+        {tabt.length ? (
           <div aria-live="polite" style={{ margin: '12px 22px 0', fontSize: 13, color: T.danger }}>
-            {tabt.stedetVaek ? 'Stedet kunne ikke længere vises, så dette er ikke gemt:' : 'Dialogen blev lukket, så dette er ikke gemt:'}
-            <ul style={{ margin: '4px 0', paddingLeft: 20 }}>{tabt.linjer.map((linje, i) => <li key={i}>{linje}</li>)}</ul>
-            <button type="button" onClick={() => setTabt(INTET_TABT)}>Fjern beskeden</button>
+            {[true, false].map((vaek) => {
+              const linjer = tabt.filter((t) => t.stedetVaek === vaek);
+              return linjer.length ? (
+                <div key={String(vaek)}>
+                  {vaek ? 'Stedet kunne ikke længere vises, så dette er ikke gemt:' : 'Dialogen blev lukket, så dette er ikke gemt:'}
+                  <ul style={{ margin: '4px 0', paddingLeft: 20 }}>{linjer.map((t) => <li key={t.linje}>{t.linje}</li>)}</ul>
+                </div>
+              ) : null;
+            })}
+            <button type="button" onClick={() => setTabt([])}>Fjern beskeden</button>
           </div>
         ) : null}
         {valgtRaekke ? (

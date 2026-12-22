@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { saet } from '../../../test/historikFixtur';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -73,7 +74,7 @@ function monterSide(dryRun = false) {
   const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
   const side = (aendringsRevision: number) => <StedSide role="redaktion" dryRun={dryRun} fortryd={fortryd} aendringsRevision={aendringsRevision} />;
   const { rerender } = render(side(0));
-  return { fortrudtUdefra: () => rerender(side(1)) };
+  return { fortryd, fortrudtUdefra: () => rerender(side(1)) };
 }
 
 async function aabnFlyt(kilde = KILDE) {
@@ -401,4 +402,30 @@ it('en åben Flyt henter målets navneformer igen efter en fortrydelse udefra', 
   vi.mocked(hentNavneformer).mockImplementation(async (id) => id === '4' ? [{ ...FORM, detalje: 'tårn' }] : []);
   fortrudtUdefra();
   expect(await dialog().findByText('Målet har allerede navneformen med detaljen ›tårn‹ (forventet)')).toBeTruthy();
+});
+
+// Browserens rækkefølge: revisionen når frem, efter panelets fortrydelse selv er begyndt at hente.
+it.each([
+  ['henter listen én gang', false],
+  ['giver det nyvalgte sted ingen fremmed besked', true],
+])('panelets »Fortryd« med sen revision %s', async (_navn, skift) => {
+  const s = saet({ id: 7, handling: 'sted_ret', poster: [{ type: 'place', id: 3, navn: null }] });
+  rpc.mockImplementation(async (fn: string) => ({ data: fn === 'red_historik' ? { saet: [s], naeste_foer_id: null } : [], error: null }));
+  const { fortryd, fortrudtUdefra } = monterSide();
+  await userEvent.click(await screen.findByRole('button', { name: (n) => n.startsWith(KILDE.navn!) }));
+  await userEvent.click(await brugAf().findByRole('button', { name: 'Vælg alle viste (højst 200)' }));
+  await userEvent.click(screen.getByText('Historik', { selector: 'summary' }));
+  let slip!: () => void;
+  const venter = new Promise<void>((r) => { slip = r; });
+  const foer = vi.mocked(hentKortredaktoerListe).mock.calls.length;
+  vi.mocked(hentKortredaktoerListe).mockImplementationOnce(async () => { await venter; return { steder: STEDER, godser: [] }; });
+  await userEvent.click(within(await screen.findByTestId('historik-raekke')).getByRole('button', { name: 'Fortryd' }));
+  await waitFor(() => expect(hentKortredaktoerListe).toHaveBeenCalledTimes(foer + 1));
+  expect(fortryd).toHaveBeenCalled();
+  fortrudtUdefra();
+  if (skift) await userEvent.click(screen.getByRole('button', { name: (n) => n.startsWith(MAAL.navn!) }));
+  await act(async () => { slip(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  expect(screen.queryByText(/står ikke længere på stedet/)).toBeNull();
+  expect(hentKortredaktoerListe).toHaveBeenCalledTimes(foer + 1);
 });

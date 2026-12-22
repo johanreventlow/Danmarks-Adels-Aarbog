@@ -2031,8 +2031,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const er = (...handlinger: string[]) => handlinger.includes(s.handling ?? '');
     const fjernerSted = er('sted_opret', 'kort_placer_gods');
     // Flyt lukkes kun, når begivenheder falder bort: det kan de kun fra det sted, ændringen hører til.
-    const praefikser = [sted ? `kort:flyt:${sted}` : 'kort:flyt:'];
-    if (sted && fjernerSted) praefikser.push(`kort:placering:sted:${sted}`, `kort:sammenlaeg:${sted}`);
+    // »Læg sammen« lukkes af enhver fortrydelse, uanset sted og handling.
+    const praefikser = [sted ? `kort:flyt:${sted}` : 'kort:flyt:', 'kort:sammenlaeg:'];
+    if (sted && fjernerSted) praefikser.push(`kort:placering:sted:${sted}`);
     if (sted && (fjernerSted || er('sted_ret', 'sted_sammenlaeg'))) praefikser.push(`kort:ret-navn:${sted}`);
     if (fjernerSted || er('sted_flyt_fakta', 'sted_sammenlaeg', 'sted_navneform_detalje')) {
       praefikser.push(sted ? `kort:navneform:${sted}:` : 'kort:navneform:');

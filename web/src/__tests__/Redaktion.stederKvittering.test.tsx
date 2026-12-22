@@ -431,6 +431,130 @@ describe('Steders kvittering', () => {
     await waitFor(() => expect(boksene()[0].disabled).toBe(false));
   });
 
+  // »Læg sammen«: C får et punkt (kvitteringen), mens dialogen åbnes fra A (9 henvisninger) med B (5) som mål; systemet vender.
+  const C = sted('900003', 'Eksempelholm');
+  const LUKKET_SAMMEN = '»Læg sammen« er lukket efter fortrydelsen. Åbn den igen for at se et nyt forslag.';
+  const antal = (a: number, b: number) => mocks.brug.mockImplementation(async (id: string) =>
+    brugAf(id, Array.from({ length: id === A.id ? a : id === B.id ? b : 0 }, (_, i) => i + 1)));
+  const aabnSammenFraA = async () => {
+    await raekke(steder[0].navn!);
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }).disabled).toBe(false));
+    klik('Læg sammen…');
+    const d = within(await screen.findByRole('dialog', { name: /^Læg ›/ }));
+    skriv(d.getByLabelText('Mål'), 'Eksempelrup');
+    fireEvent.click(await d.findByRole('option', { name: /^Eksempelrup/ }));
+    await waitFor(() => expect(d.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' }).disabled).toBe(false));
+    return d;
+  };
+  const sammenKlar = async (handling: string, navnA = 'Eksempelby') => {
+    eget = { ...eget, handling };
+    steder = [{ ...A, navn: navnA }, B, C];
+    antal(9, 5);
+    svar.red_sammenlaeg_sted = () => ({ data: null, error: { message: 'Eksempelfejl' } });
+    await vis();
+    await placer('Eksempelholm');
+    const d = await aabnSammenFraA();
+    expect(await d.findByText(/er valgt som mål/)).toBeTruthy();
+    await waitFor(() => expect(d.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' }).disabled).toBe(false));
+    return d;
+  };
+  const sendtePar = () => kald('red_sammenlaeg_sted').map((a) => [a.p_fra, a.p_til]);
+  // Fortryder (og bekræfter et eventuelt spørgsmål); står dialogen der stadig bagefter, trykkes »Læg sammen«.
+  const fortrydOgLaegSammen = async () => {
+    fireEvent.click(await fortrydKnap());
+    if (ugemt()) klik('Forlad uden at gemme');
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    await iRo();
+    const d = screen.queryByRole('dialog', { name: /^Læg ›/ });
+    if (d) {
+      const knap = within(d).getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' });
+      await waitFor(() => expect(knap.disabled).toBe(false));
+      fireEvent.click(knap);
+      await iRo();
+    }
+  };
+
+  test('»Læg sammen« efter en fortrydelse, der kun ændrer antallet i »Brugt af«: intet sendes, og genåbning giver den nye retning', async () => {
+    await sammenKlar('sted_flyt_fakta');
+    svar.red_fortryd_change_set = () => { antal(1, 5); return { data: null, error: null }; };
+    await fortrydOgLaegSammen();
+    expect(sendtePar()).toEqual([]);
+    expect(screen.getByText(LUKKET_SAMMEN)).toBeTruthy();
+    const d = await aabnSammenFraA();
+    await iRo();
+    fireEvent.click(d.getByRole('button', { name: 'Læg sammen' }));
+    await waitFor(() => expect(sendtePar()).toEqual([[Number(A.id), Number(B.id)]]));
+  });
+
+  test('»Læg sammen« med skrevet detalje efter et fortrudt navn: intet sendes, og genåbning giver retningen af de nye data', async () => {
+    const foer = await sammenKlar('sted_ret', 'Eksempelfejlnavn');
+    skriv(foer.getByLabelText(/^Detalje \(vises/), 'tårnet');
+    svar.red_fortryd_change_set = () => { steder = [A, B, C]; return { data: null, error: null }; };
+    await fortrydOgLaegSammen();
+    expect(sendtePar()).toEqual([]);
+    const d = await aabnSammenFraA();
+    expect(await d.findByText(/er valgt som mål/)).toBeTruthy();
+    await waitFor(() => expect(d.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' }).disabled).toBe(false));
+    expect(d.getByLabelText<HTMLInputElement>(/^Detalje \(vises/).value).toBe('');
+    fireEvent.click(d.getByRole('button', { name: 'Læg sammen' }));
+    await waitFor(() => expect(sendtePar()).toEqual([[Number(B.id), Number(A.id)]]));
+  });
+
+  test.each([
+    ['en skrevet detalje', (d: ReturnType<typeof within>) => skriv(d.getByLabelText(/^Detalje \(vises/), 'tårnet')],
+    ['et fjernet flueben', (d: ReturnType<typeof within>) => fireEvent.click(d.getByRole('checkbox', { name: /^Importen må genkende/ }))],
+    ['»Byt om«', (d: ReturnType<typeof within>) => fireEvent.click(d.getByRole('button', { name: 'Byt om' }))],
+    ['et valgt mål', () => {}],
+  ])('»Læg sammen« med %s: »Fortryd« spørger, og »Bliv« lader alt stå', async (_navn, udfyld) => {
+    const d = await sammenKlar('sted_flyt_fakta');
+    udfyld(d);
+    await iRo(); // forhåndsvisningen må være færdig, før dialogens indhold aflæses
+    const tekst = screen.getByRole('dialog', { name: /^Læg ›/ }).textContent;
+    fireEvent.click(await fortrydKnap());
+    await findUgemt();
+    klik('Bliv');
+    await iRo();
+    expect(kald('red_fortryd_change_set')).toEqual([]);
+    expect(screen.getByRole('dialog', { name: /^Læg ›/ }).textContent).toBe(tekst);
+  });
+
+  test('en urørt »Læg sammen« (målet givet ved åbningen) lukkes uden spørgsmål', async () => {
+    eget = { ...eget, handling: 'sted_flyt_fakta' };
+    await vis();
+    await placer('Eksempelrup');
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }).disabled).toBe(false));
+    klik('Læg sammen…');
+    await screen.findByRole('dialog', { name: /^Læg ›/ });
+    fireEvent.click(await fortrydKnap());
+    expect(ugemt()).toBeNull();
+    await waitFor(() => expect(screen.getByText(LUKKET_SAMMEN)).toBeTruthy());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // Panelets egen »Fortryd« på B, mens to begivenheder er valgt.
+  const panelFortryd = async () => {
+    fireEvent.click(screen.getByText('Historik', { selector: 'summary' }));
+    const panel = screen.getByText('Historik', { selector: 'summary' }).closest('details')!;
+    await waitFor(() => expect(within(panel).getAllByTestId('historik-raekke').length).toBeGreaterThan(1));
+    fireEvent.click(within(within(panel).getAllByTestId('historik-raekke')[1]).getByRole('button', { name: 'Fortryd' }));
+  };
+
+  test('tabt tekst fra en lukket dialog og fra et forsvundet sted får hver sin overskrift', async () => {
+    await aabnUdfyldtFlyt();
+    mocks.brug.mockImplementation(async (id: string) => brugAf(id, [1]));
+    await fortrydOgVent();
+    skriv(koord(), '55.7, 10.8');
+    svar.red_fortryd_change_set = () => { steder = [A]; return { data: null, error: null }; };
+    await panelFortryd();
+    if (ugemt()) klik('Forlad uden at gemme');
+    const vaek = await screen.findByText(/Stedet kunne ikke længere vises/);
+    const lukket = screen.getByText(/Dialogen blev lukket/);
+    expect(lukket.textContent).toContain('Flyt fra Eksempelrup');
+    expect(lukket.textContent).not.toContain('55.7');
+    expect(vaek.textContent).toContain('55.7');
+    expect(vaek.textContent).not.toContain('Flyt fra');
+  });
+
   test('skiftes der sted under genhentningen, får det nye sted ingen besked om det gamles valg', async () => {
     await vis();
     await placer();
