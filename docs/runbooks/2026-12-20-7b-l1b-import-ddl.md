@@ -407,18 +407,18 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
 
 ## 8. Blokken `import-l1b-rester`: udrulning, tilbagerulning og kendte rester
 
-Blokken er **ikke i prod**. Når den er kørt, beskrives den i `docs/database-current-state.md` som næste ledige sektion (§106 den 22/12).
-Den ændrer 21 funktioner, tilføjer tre private funktioner og fire indeks og rører ingen data. Læsere og Redaktion mærker intet, ud over at »Gem« kan vente
-nogle sekunder, mens indekset på `change_event` bygges.
+Blokken er **ikke i prod**. Når den er kørt, beskrives den i `docs/database-current-state.md` som næste ledige sektion (§107 den 22/12).
+Den ændrer 21 funktioner, tilføjer tre private funktioner og fire indeks og rører ingen data. Læsere mærker intet. I Redaktionen kan et »Gem«
+stå i cirka 10 sekunder eller fejle på sin tidsgrænse, mens blokken kører, fordi `change_event` er låst for skrivning, mens indekset bygges (8,9-9,2 s på generalprøvens kopi 22/12).
 
 ### 8.1 Hvad der skal være på plads
 
 - CI på PR #787 er grøn, og du står i et rent checkout af netop det godkendte commit.
 - Ingen andre ændrer databasen imens (heller ikke en anden session), og importkæden står stille.
-- Prods SQL er main `af705c35` (§105, blokken `fortryd-kaskade`). Denne kommando skal svare med ingenting; skriver den noget, så stop:
+- Prods SQL er main `8da9bdbb` (§106, blokken `person-navn-i-log`). Denne kommando skal svare med ingenting; skriver den noget, så stop:
 
   ```sh
-  git fetch origin main && git log --oneline af705c35a885e044088137704b49351e0b9ff896..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
+  git fetch origin main && git log --oneline 8da9bdbbace2cba9d2b745d4d4bca4aed9594e56..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
   ```
 
 Alt køres med ét script, både i generalprøven og i prod: `tools/7b-l1b-rester-ddl/koer-blok.zsh`. Målet skal skrives hver gang (`prod` eller `lokal:<database>`); der er
@@ -428,6 +428,7 @@ ind i en chat**; de kan rumme oplysninger om nulevende.
 Blokkens udtræk (præcis ét par `-- BEGIN import-l1b-rester` / `-- END import-l1b-rester` i `db-migrations.sql`, 2.648 linjer) har SHA-256
   `dca10dcb529e273078b7d5ac83f0de1c3c0aa086abff7662ec58c8f9d5ee72ea`.
 Scriptet kontrollerer den og de tre andre filers sum, før det opretter en forbindelse.
+Før-kontrollen og DDL-fortryd nævner i deres kommentarer `af705c35` (§105). Det er stadig rigtigt: §106 tilføjede kun en ny funktion, som blokken ikke rører, og teksterne er bevidst uændrede, så generalprøven gælder.
 
 ### 8.2 Udrulning, trin for trin
 
@@ -442,11 +443,13 @@ Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står d
 | 5. Før-kontrol i prod (læser kun) | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --foer` | `OK foer` og `OK backup_passer`. Står der `BEMÆRK L1BR_NYE_DATA`, så gentag trin 2; trin 3 behøver ikke gentages |
 | 6. Blokken i prod | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --jeg-mener-det` | `OK udrulning` |
 | 7. Efterkontrol i prod (ændrer intet) | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --efter` | `OK efter` |
-| 8. Aflevér | Vis linjerne fra trin 2, 3, 6 og 7 | Current-state (§106) og changelog skrives, og først derefter merges PR'en |
+| 8. Aflevér | Vis linjerne fra trin 2, 3, 6 og 7 | Current-state (§107) og changelog skrives, og først derefter merges PR'en |
 
 - **Trin 3** indlæser backuppen i en ny database på din maskine og kører før-kontrol, blok, verify, tilbagerulning, blok og verify. Den stopper selv, hvis blokken tager over 10
   sekunder på kopien, eller hvis andre tabeller end de ventede bliver låst. Kræver en lokal PostgreSQL med rollerne `anon`, `authenticated`, `service_role` og `postgres` og 2 GB fri disk.
-- **Trin 6** kører før-kontrollen, blokken og verify-enheden i én transaktion. Fejler en af dem, er intet ændret. Verify fanger det, før-kontrollen ikke ser: en ændret EXECUTE-rettighed
+- **Trin 6: gem ikke i Redaktionen imens**, hverken på web eller mobil, og luk åbne redigeringer først. Blokken tog 8,9 og 9,2 s på kopien, og så længe er `change_event` låst for skrivning: et »Gem«
+  kan stå i cirka 10 sekunder eller fejle på sin tidsgrænse. Fejler det, er det ikke gemt; gem igen, når trin 7 er grønt.
+  Trinnet kører før-kontrollen, blokken og verify-enheden i én transaktion. Fejler en af dem, er intet ændret. Verify fanger det, før-kontrollen ikke ser: en ændret EXECUTE-rettighed
   (bl.a. på `private.write_relation_persona`) og et forkert indeks med det forventede navn. Ingen af dem ser en ændret funktionsejer.
 - **Trin 7** laver en midlertidig tabel for at sammenligne indeksudtrykket og kan derfor ikke køre skrivebeskyttet; transaktionen rulles altid tilbage.
 - `koer-blok.zsh` for selve L1b (`tools/7b-l1b-ddl/`) må ikke bruges til denne blok (se 8.6).
