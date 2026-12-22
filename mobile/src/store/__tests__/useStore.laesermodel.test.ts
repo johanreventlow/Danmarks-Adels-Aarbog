@@ -171,7 +171,7 @@ describe('forældede indlæsninger kasseres', () => {
     expect(st().loadEpoch).toBe(epoke);
   });
 
-  test('en forældet fejl lægger ikke offline-seed oven på den nye indlæsning', async () => {
+  test('en forældet fejl lægger ikke en fejlbesked oven på den nye indlæsning', async () => {
     useStore.setState({ session: sess('u1'), rolle: 'redaktion', modelIdentitet: 'u1:redaktion' });
     const gammel = deferred<unknown>();
     mockLoad.mockReturnValueOnce(gammel.promise).mockReturnValueOnce(deferred<unknown>().promise);

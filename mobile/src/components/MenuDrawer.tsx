@@ -3,6 +3,7 @@ import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { HENTFEJL_TITEL } from '@/components/HentFejl';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import appConfig from '../../app.json';
 import { selectMeBeskrivelse } from '../data/ditStamtrae';
@@ -21,6 +22,7 @@ export function MenuDrawer({ visible, onClose }: { visible: boolean; onClose: ()
   const rolle = useStore((s) => s.rolle);
   const doSignOut = useStore((s) => s.doSignOut);
   const mig = useStore(selectMeBeskrivelse);
+  const hentFejlet = useStore((s) => s.status === 'error');
   const { count } = useFaellesBogmaerker();
   const [loggerUd, setLoggerUd] = useState(false);
   const [logudFejl, setLogudFejl] = useState(false);
@@ -92,7 +94,7 @@ export function MenuDrawer({ visible, onClose }: { visible: boolean; onClose: ()
           <MenuLink title="Bogmærker" count={count} onPress={() => go('/min-side/bogmaerker')} />
           <MenuLink
             title="Det er mig"
-            subtitle={mig ?? 'Vælg hvem du er i Aarbogen'}
+            subtitle={hentFejlet ? HENTFEJL_TITEL : mig ?? 'Vælg hvem du er i Aarbogen'}
             onPress={() => go('/min-side')}
           />
           {redaktoer && <MenuLink title="Redaktionen" onPress={() => go('/redaktion')} />}

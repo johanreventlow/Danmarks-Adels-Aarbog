@@ -46,7 +46,7 @@ export function SlaegtArk({ visible, onClose }: { visible: boolean; onClose: () 
 
 export function SlaegtListe({ onVaelg }: { onVaelg?: () => void }) {
   const router = useRouter();
-  const personCount = useStore((s) => s.model?.persons.length ?? 0);
+  const personCount = useStore((s) => s.model?.persons.length);
   const [query, setQuery] = useState('');
   const q = query.trim().toLocaleLowerCase('da-DK');
   const matches = SLAEGTER.filter((slaegt) => slaegt.navn.toLocaleLowerCase('da-DK').includes(q));
@@ -80,7 +80,7 @@ export function SlaegtListe({ onVaelg }: { onVaelg?: () => void }) {
             <View style={styles.rowText}>
               <Serif size={NavigationSize.cardTitle}>{navn}</Serif>
               <Mono numberOfLines={1}>{tilgaengelig
-                  ? [`${personCount} ${personCount === 1 ? 'person' : 'personer'}`, udgave].filter(Boolean).join(' · ')
+                  ? [personCount !== undefined && `${personCount} ${personCount === 1 ? 'person' : 'personer'}`, udgave].filter(Boolean).join(' · ')
                   : 'Tilføjes i kommende udtræk'}</Mono>
             </View>
           </Pressable>

@@ -20,7 +20,7 @@ Lav `mobile/.env`. Den må ikke committes.
 
 | Variabel | Bruges til |
 |---|---|
-| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Databasen. Uden dem viser appen kun fem indbyggede eksempelpersoner |
+| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Databasen. Uden dem henter appen intet og siger, at `mobile/.env` mangler |
 | `EXPO_PUBLIC_PROTOMAPS_KEY` | Grundkortet |
 
 Alt med `EXPO_PUBLIC_` kan læses i den færdige app. Brug kun anon-nøglen, aldrig `service_role`.
@@ -30,7 +30,7 @@ Alt med `EXPO_PUBLIC_` kan læses i den færdige app. Brug kun anon-nøglen, ald
 | Hvad | Kommando fra `mobile/` |
 |---|---|
 | Tests | `npm test` |
-| Typetjek | `npx tsc --noEmit` |
+| Typetjek | `npx tsc --noEmit` og for tests `npx tsc --noEmit -p tsconfig.test.json` |
 | Lint | `npm run lint` (har kendte fejl) |
 
 Testene bruger attrapper. Skærmlæser, kort og bevægelser skal prøves på en telefon.
@@ -41,7 +41,7 @@ Testene bruger attrapper. Skærmlæser, kort og bevægelser skal prøves på en 
 |---|---|
 | `app/` | Skærme; filens placering er adressen (Expo Router). `(tabs)/` er fanebladene |
 | `components/` | Visninger og byggesten |
-| `data/` | Læsning og skrivning mod databasen, den lokale kopi på telefonen (`lokalKopi/`) og eksempelpersonerne (`seed.ts`) |
+| `data/` | Læsning og skrivning mod databasen og den lokale kopi på telefonen (`lokalKopi/`) |
 | `lib/` | Supabase-klient, login, bogmærker og billeder |
 | `store/` | Appens fælles tilstand (Zustand) |
 | `hooks/`, `navigation/`, `theme/` | Hjælpere til skærmene, navigation og udseende |
@@ -52,7 +52,7 @@ Slægtskab, søgning og datoer beregnes i `packages/core`, ikke her.
 
 | Det sker | Sandsynlig årsag |
 |---|---|
-| Kun fem personer | `mobile/.env` mangler, eller databasen svarede ikke |
+| »Aarbogen kunne ikke hentes« | Intet net, eller databasen svarede ikke. Nævner beskeden `mobile/.env`, mangler filen i bygget |
 | Nulevende mangler | Det skal de for gæster. Redaktører ser dem efter login |
 | Kun 1.000 rækker hentet | Kaldet henter ikke side for side med `.range()` |
 | Fejl om to udgaver af React | Der er installeret fra `mobile/`. Kør `npm ci` fra roden |

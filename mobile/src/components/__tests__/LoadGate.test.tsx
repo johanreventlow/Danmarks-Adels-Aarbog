@@ -3,7 +3,8 @@ import { AccessibilityInfo, Platform, Text } from 'react-native';
 import { useStore } from '../../store/useStore';
 import { LoadGate } from '../LoadGate';
 
-jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
+let mockOpsat = true;
+jest.mock('../../lib/supabase', () => ({ supabase: null, get supabaseEnabled() { return mockOpsat; } }));
 
 beforeEach(() => useStore.setState(useStore.getInitialState(), true));
 
@@ -54,8 +55,8 @@ test('ufuldstændige live-data får en besked, der læses op, ikke afkortes og i
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-test.each(['cache', 'seed'] as const)('ingen besked om ufuldstændige data ved %s', (source) => {
-  useStore.setState({ status: 'ready', source, ufuldstaendig: true });
+test('ingen besked om ufuldstændige data ved en lokal kopi', () => {
+  useStore.setState({ status: 'ready', source: 'cache', ufuldstaendig: true });
   render(<LoadGate><Text>Prøveindhold</Text></LoadGate>);
   expect(screen.queryByText(UFULDSTAENDIG)).toBeNull();
 });
@@ -89,4 +90,31 @@ test('trækker indlæsningen ud, kommer der besked og »Prøv igen« på alle sk
   fireEvent.press(screen.getAllByRole('button', { name: 'Prøv igen' })[0]);
   expect(proevIgen).toHaveBeenCalledTimes(1);
   sig.mockRestore();
+});
+
+test('uden data og uden kopi: besked, årsag og »Prøv igen« i stedet for indhold, sagt én gang (#820, R38-15)', () => {
+  const sig = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+  sig.mockClear();
+  const load = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({ status: 'loading', load });
+  render(<><LoadGate header={<Text>Hoved</Text>}><Text>A</Text></LoadGate><LoadGate><Text>B</Text></LoadGate></>);
+  act(() => useStore.setState({ status: 'error', source: null, error: 'TypeError: Failed to fetch' }));
+  expect(screen.getAllByRole('header', { name: 'Aarbogen kunne ikke hentes' })).toHaveLength(2);
+  expect(screen.getAllByText('TypeError: Failed to fetch')).toHaveLength(2);
+  expect(screen.getByText('Hoved')).toBeOnTheScreen();
+  expect(screen.queryByText('A')).toBeNull();
+  expect(sig).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getAllByRole('button', { name: 'Prøv igen' })[0]);
+  expect(load).toHaveBeenCalledTimes(1);
+  sig.mockRestore();
+});
+
+test('et byg uden databaseadresse siger det og har ingen »Prøv igen«', () => {
+  mockOpsat = false;
+  try {
+    useStore.setState({ status: 'error', source: null, error: 'Supabase ikke konfigureret' });
+    render(<LoadGate><Text>A</Text></LoadGate>);
+    expect(screen.getByText(/mobile\/\.env mangler/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Prøv igen' })).toBeNull();
+  } finally { mockOpsat = true; }
 });
