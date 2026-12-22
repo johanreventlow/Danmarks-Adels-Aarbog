@@ -125,6 +125,13 @@ const STEDER: Array<[string, string, string, (() => Promise<void>)?]> = [
     async () => { fireEvent.click(await screen.findByRole('button', { name: /^Historik \(/ })); }],
 ];
 
+// Det, et medlem ser på siden (familiesiden har intet ark for et medlem, kun forklaringen).
+const MEDLEM_SER: Record<string, RegExp> = {
+  person: /Anna Eksempel/, gods: /Eksempelgård/, sted: /Eksempelsted/, familie: /Familier redigeres indtil videre/,
+  linje: /Eksempellinje/, '»Generelt«': /hele slægten/, 'våben': /Eksempelvåben/, billede: /Eksempelfoto/,
+  'kildens publiceringer': /Trufne beslutninger/,
+};
+
 describe('panelet står på hver post', () => {
   for (const [navn, sti, noegle, aabn] of STEDER) {
     test(`${navn}: redaktionen henter ${noegle}`, async () => {
@@ -139,7 +146,9 @@ describe('panelet står på hver post', () => {
       mocks.currentSession.mockResolvedValue(session('medlem'));
       window.history.pushState(null, '', sti);
       render(<Redaktion />);
-      await aabn?.().catch(() => {}); // noget af det findes slet ikke for et medlem
+      await aabn?.();
+      // Siden skal være tegnet, før et fravær siger noget.
+      expect((await screen.findAllByText(MEDLEM_SER[navn])).length).toBeGreaterThan(0);
       await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
       expect(rpcNavne()).not.toContain('red_historik');
       expect(screen.queryByText('Rettede køn: mand → kvinde')).toBeNull();
