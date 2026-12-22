@@ -1,8 +1,8 @@
 # Redaktionen efter arbejdet, ikke menuen — design for etape 2-5
 
-Dato: 2026-12-22 · Status: **byggertjekket mod koden 22/12, afventer projektejerens godkendelse** · Samle-issue: #552 (rører #555, #556, #557, #781)
+Dato: 2026-12-22 · Status: **byggertjekket og reviewet mod koden 22/12, rettet efter begge, afventer projektejerens godkendelse** · Samle-issue: #552 (rører #555, #556, #557, #781)
 Afløser etape 2-5 fra 20/12. Etape 1 ([design](2026-12-20-redaktion-etape1-tillid-design.md)) er uændret.
-Review-budget: 1 byggertjek af dette dokument; derefter 1 plan-review pr. etape (Opus eller Codex).
+Review: byggertjek (Opus) og uafhængigt designreview (Fable, NO-GO med to blokerende fund, begge rettet). Derefter 1 plan-review pr. etape.
 
 Dokumentet har to lag. **Paraplyen** (afsnit 1-6) fastlægger retning, etaper og de valg, der gælder på tværs.
 **Etape 2** (afsnit 7) er beskrevet, så den kan planlægges. Etape 3-5 får hver sit eget korte design, før de planlægges.
@@ -50,8 +50,8 @@ får først en henvisning til den nye og fjernes senere i sin egen PR, når den 
 
 | Etape | Indhold | Hvad rammer prod? | Mobil |
 |---|---|---|---|
-| **2. Personen samlet (web)** | Én side pr. person på tværs af udgaver, én retteformular, embeder med periode og kilde, ret ejerforhold | PR 1: kun web. PR 2: to nye skrivefunktioner til embeder | Reglerne lægges i `@daa/core`; skærmen følger i etape 4 |
-| **3. Næste sag (web)** | Køen: uenige udgaver, samme person, forældre. Læseren ser redaktionens valg | To nye skrivefunktioner, nye roller i `vocab`, ændret visning på web og mobil | Læservisningen følger med samtidig; køen i etape 4 |
+| **2. Personen samlet (web)** | Én side pr. person på tværs af udgaver, én retteformular, embeder med periode og kilde, ret ejerforhold | PR 1: kun web. PR 2: to nye skrivefunktioner til embeder og en tilføjelse til den, der retter oplysninger | Reglerne lægges i `@daa/core`; skærmen følger i etape 4 |
+| **3. Næste sag (web)** | Køen: uenige udgaver, samme person, forældre. Læseren ser redaktionens valg, også »bedre oplysning« om fakta og embeder | To nye skrivefunktioner, nye roller i `vocab`, ændret visning på web og mobil | Læservisningen følger med samtidig; køen i etape 4 |
 | **4. Mobil** | Samme sager som hurtige kort, »Læg til computeren«, opslag og retteformular | Intet nyt i databasen forventet | Er etapen |
 | **5. Resten** | Links fra læsersiderne til redaktionen, godser og organisationer (#555), dubletter inden for samme udgave, våben, kilder, overblik | Afgøres i etapens design | Afgøres i etapens design |
 
@@ -140,7 +140,7 @@ afgøres efter målingen i etape 3's design.
 | Roadmapmål | Intet nyt trin; omprioriterer ikke 7b. Redaktør-værktøj under #552, som genimportens afgørelser kan bruge |
 | Led i værdikæden | »Menneskelig afgørelse« og offentlig læsning med kildehenvisning |
 | Slags leverance | Generel; ingen udgavenavne i overflader |
-| Værdi | Redaktøren kan rette og afgøre tvivl uden ark og uden hjælp; læseren ser redaktionens valg |
+| Værdi | Redaktøren kan rette og afgøre tvivl uden ark og uden hjælp; læseren ser redaktionens valg fra etape 3 |
 | Færdigbevis | De seks opgaver fra 22/12 gennemføres på den nye flade i preview af projektejeren |
 | Erstatter | Etape 2: personskærmen i redaktionen. Etape 3: »Sammenlign udgaver«, forældrelisten og kildepersona-køen som særskilte indgange |
 
@@ -184,33 +184,66 @@ Bøgernes egne ord: …
 - **Står samme oplysning i flere udgaver,** er det én linje, men hver udgave har sit eget faktum. Linjen bærer derfor en
   **liste** over, hvad der kan rettes (udgave, personrække, faktum, påstand), og stedet har sin egen liste, fordi det kan
   komme fra et andet faktum end værdien.
-- **Embeder** samles, når embedets navn (rolle, organisation og »nævnt som«) og periode er ens, som hos læseren. Ellers står de
-  hver for sig med udgavens navn. Siden gætter ikke på, at to næsten ens embeder er det samme.
-- **Godser** samles som hos læseren (`godserTilVisning`): ét gods er én linje med sine perioder. Linjen bærer listen af
-  ejerforhold bag sig, og »Ret« spørger hvilket, når der er flere.
+- **Embeder** samles, når embedets navn (rolle, organisation og »nævnt som«) og periode er ens, som på web hos læseren.
+  Ellers står de hver for sig med udgavens navn. I dag er det uden virkning: alle 506 embeder kommer fra DAA 2018-20, og ingen
+  person har embeder på flere rækker (målt 22/12). De 34 historiske begivenheder på personer vises uden »Ret«.
+- **Godser** viser **alle** ejerforhold fra alle personens udgaver, ét gods pr. linje med udgavens navn. Læseren ser kun
+  ejer, medejer og panthaver i den valgte udgave; resten (forpagter, lejer, »ikke et gods«) er her mærket »Vises ikke for
+  læserne«. Ellers ville en rettelse fra ejer til forpagter få linjen til at forsvinde for redaktøren. »Ret« spørger, hvilket
+  ejerforhold det gælder, når der er flere.
+- **Omstridte linjer og linjer uden et valg** får intet »Ret«, men et link til den gamle skærm. Der findes ingen i prod (målt 22/12).
 
 ### 7.3 »Hvad er galt?« ved fakta
 
-| Svar | Hvad der sker | Bruger |
-|---|---|---|
-| **Vi har læst bogen forkert** | Afskriften rettes på stedet; originalen gemmes. Står oplysningen i flere udgaver, vælges bogen først | `red_ret_ocr_paastand`, eller kvalitetsarkets `red_ret_ocr_felt`, hvor arket dækker personen. Formularen vælger selv |
-| **Jeg har en bedre oplysning** | Ny påstand med kilde; de gamle bliver stående. Er linjen »Begge udgaver«, lægges den på den nyeste udgaves person | `red_edit_oplysning` på den påstand, der er **valgt** nu, og ikke den viste. Kun da følger valget med |
-| **Stedet er forkert** | Vælg det rigtige sted | den nuværende »Skift sted«; har stedet en præcisering, linker den som i dag til Steder |
-| **Udgaverne er uenige** | Vælg, hvem redaktionen følger | **Kommer i etape 3.** Etape 2 viser uenigheden på linjen |
+| Svar | Hvad der sker | Hvad læseren ser bagefter | Bruger |
+|---|---|---|---|
+| **Vi har læst bogen forkert** | Afskriften rettes på stedet; originalen gemmes. Står oplysningen i flere udgaver, vælges bogen først | Den rettede tekst | `red_ret_ocr_felt` eller `red_ret_ocr_paastand`, se nedenfor |
+| **Jeg har en bedre oplysning** | Ny påstand med kilde; bogens bliver stående | **Kun ændringen i navn og leveår øverst. Andre oplysninger er uændrede for læseren indtil etape 3** | `red_edit_oplysning` på den påstand, der er **valgt** nu, og ikke den viste |
+| **Stedet er forkert** | Vælg det rigtige sted | Det nye sted | den nuværende »Skift sted«; har stedet en præcisering, linker den til Steder |
+| **Udgaverne er uenige** | Vælg, hvem redaktionen følger | Afgøres i etape 3 | **Kommer i etape 3.** Etape 2 viser uenigheden på linjen |
+| **Tilføj** (tomt felt) | Ny oplysning med kilde | Oplysningen med kilde, når den nyeste udgave er valgt | fødsel og død: `red_upsert_fakta`, så der ikke opstår to; ellers `red_opret_fakta` |
 
-- **Når »læst forkert« ikke kan bruges** (redaktørens egen oplysning, eller en påstand uden præcis én bog som kilde), står
-  svaret gråt med grunden i én sætning. Har oplysningen både tekst og dato, vælges den ene; der rettes én ad gangen.
-- **Kilden** til en bedre oplysning er påkrævet og vælges med det nuværende kildefelt, også »bogens ord / min
-  vurdering« uden standard (beslutningen 1/12, #389).
-- **Tomme felter** hedder »Tilføj« og bruger samme formular uden »Hvad er galt?« (`red_opret_fakta`). Oplysningen lægges altid
-  på den nyeste udgaves person. Lå den på den ældre, ville læseren ikke se den, når den nyeste udgave er valgt.
-- **Leveårene ved navnet** kommer samlet fra én udgave (beslutningen 24/11). Det giver to kanter i etape 2:
-  - Har kun den ældre udgave en fødsels- eller dødsdato, fjerner en tilføjelse på den nyeste den ældres årstal fra navnet. Det
-    gælder 3 personer i prod (målt 22/12). Formularen siger det, før der gemmes.
-  - En rettelse af en dato, der kun står i den ældre bog, ændrer ikke altid leveårene. Kvitteringen siger, om de ændrede sig.
-  - Etape 3's design afgør, om reglen skal ændres; 5.2 dækker i dag kun valg mellem udgaver, der begge har en dato.
-- Gem, kvittering, »Fortryd«, ugemt-advarsel og beskyttelse ved brugerskift er etape 1's dele. Hvert svar er ét
-  kald og ét ændringssæt.
+**Bedre oplysning.** At læseren ikke ser den i fakta-blokken, er dagens regel (12/11: blokken viser bogens ord) og ændres ikke
+i etape 2. Men den må ikke være skjult for redaktøren:
+
+- Formularen siger det **før** »Gem«, og kvitteringen gentager det: »Læserne ser den i leveårene« eller »Læserne ser den ikke
+  endnu«.
+- **Kilden** er påkrævet og vælges med det nuværende kildefelt, også »bogens ord / min vurdering« uden standard (1/12, #389).
+  Kravet håndhæves i formularen; databasen tager imod uden.
+- Vælges **samme udgave og »bogens ord«**, er det i virkeligheden en læsefejl: rettelsen ville stå for læseren som bogens egne
+  ord ved siden af den gamle læsning. Formularen sender derfor videre til »Vi har læst bogen forkert«.
+- **Rettes redaktørens egen oplysning igen,** erstatter den nye den gamle. I dag bliver den første liggende, og læseren ser den
+  under »Andre udsagn«, mens den gældende er skjult. Løsningen er en tilføjelse til `red_edit_oplysning` i PR 2: den kan i samme
+  ændringssæt fjerne den påstand, den erstatter, når den er redaktørens egen (`uforanderlig = false`) og ikke er bogens ord.
+  Alt andet afvises. Den gamle værdi står i historikken og kommer igen ved »Fortryd«. Til PR 2 er i prod, retter PR 1 kun
+  bogens oplysninger og linker til den gamle skærm for redaktørens egne.
+- **Hvilken person?** Står linjen i begge udgaver, eller er det fødsel eller død, lægges den på den nyeste udgaves person; har
+  den ingen sådan oplysning, tilføjes den dér. Ellers når den aldrig leveårene ved navnet. Andre oplysninger »Kun i« den ældre bog
+  rettes på den ældres række.
+- Formularen læser linjen igen lige før »Gem« og stopper, hvis valget er ændret i en anden fane. Databasen tjekker det ikke
+  selv; det er en kendt rest med én redaktør.
+
+**Læst forkert.** For navn, fødsel og død henter formularen personens række i kvalitetsarket (`red_person_grid_udsnit`).
+Dækker arket netop den påstand, bruges `red_ret_ocr_felt`; ellers `red_ret_ocr_paastand`. Svaret er gråt med grunden i én
+sætning ved redaktørens egen oplysning og ved en påstand uden præcis én bog som kilde. En tredje grund, at rettelsen bryder en
+bekræftet binding til bogen, kan først ses, når der gemmes, og vises som en almindelig fejl. Har oplysningen både tekst og dato,
+rettes én ad gangen.
+
+**Stedet er forkert.** Peger flere udgavers fakta på samme forkerte sted, flyttes de samlet. Formularen viser dem med flueben, så
+en udgave kan holdes ude. Flyttes kun den ene, ville rettelsen selv skabe en uenighed.
+
+**Tilføj** lægges altid på den nyeste udgaves person. Lå den på den ældre, ville læseren ikke se den, når den nyeste er valgt.
+
+**Leveårene ved navnet** kommer samlet fra én udgave (24/11). Det giver to kanter i etape 2:
+
+- Har kun den ældre udgave fødsels- og dødsår, og får den nyeste det ene, forsvinder den ældres andet årstal fra navnet.
+  Formularen siger det, før der gemmes. En måling 22/12 gav 3 personer; beslutningen 24/11 nævner 11 med en bredere optælling.
+  Planen måler det igen med core's egen regel.
+- Kvitteringen siger, om leveårene ændrede sig.
+- Etape 3's design afgør, om reglen skal ændres; 5.2 dækker kun valg mellem udgaver, der begge har en dato.
+
+Gem, kvittering, »Fortryd«, ugemt-advarsel og beskyttelse ved brugerskift er etape 1's dele. Hvert svar er ét kald og ét
+ændringssæt.
 
 ### 7.4 Embeder og godser (PR 2, med databaseændring)
 
@@ -218,19 +251,29 @@ I dag kan embeder tilføjes uden kilde og periode, og de kan ikke rettes. To nye
 
 | | Regel |
 |---|---|
-| **Tilføj embede** | Organisation, rolle, periode og kilde. Bogens ordlyd kræves som ved ejerforhold. Rollen er fritekst med forslag fra de eksisterende. Perioden må mangle årstal (»s.å.«, »s.m.«). Afløser den gamle knap, som gemmer uden kilde |
-| **Ret: læst forkert** | Rolle og periode rettes; bogens citation følger med. Gælder den valgte bog |
-| **Ret: bedre oplysning** (kræver ja, 7.7) | Rolle og periode med egen kilde. Gælder **alle** udgavers rækker i linjen, i ét ændringssæt; ellers ville læseren se både det gamle og det nye embede |
-| **»Nævnt som«** | Et valg i formularen. Funktionen holder `period_type` i takt med den valgte påstand, som #530 har udskudt til netop denne formular |
-| **Embeder uden kilde** | Findes ikke i prod (målt 22/12). Webbens gamle knap afløses; mobilens tilføjelse uden kilde skjules i samme PR, hvis den findes. »Ret« afviser et embede uden kilde med en forklaring |
-| **Fjern** (kræver ja, 7.7) | Et embede, redaktøren selv har tilføjet, kan trækkes tilbage som et ejerforhold (etape 1, 3b): påstanden er uforanderlig, og `private.relationers_oprindelse` genkender også den nye funktion ud fra loggen. Bogens embeder forbliver spærret |
+| **Tilføj embede** | Organisation, rolle, periode, kilde og bogens ordlyd, som `red_tilfoej_ejerforhold`. Lægges på den nyeste udgaves person. Rollen er fritekst med forslag fra de eksisterende. Perioden er tom eller indeholder et årstal: »s.å.« peger på embedet lige før, og det nye står sidst. Findes samme embede med samme kilde, sker der intet |
+| **Ret: læst forkert** | Rolle og periode rettes i ét embede; bogens citation følger med, som `red_ret_ejerforhold`. »s.å.« og »s.m.« er tilladt |
+| **»Nævnt som«** | Et valg i begge formularer, som både kan sættes og fjernes. Påstandens `date_qualifier` og relationens `period_type` skrives sammen, som #530 har udskudt til netop denne formular |
+| **Fjern** (kræver ja, 7.7) | Kun et embede, redaktøren selv har tilføjet, som et ejerforhold (etape 1, 3b): påstanden er uforanderlig, og `private.relationers_oprindelse` genkender også den nye funktion ud fra loggen. Bogens embeder forbliver spærret |
+| **Bedre oplysning** | **Ikke i etape 2.** Læserne ser embeder uden kilde, så en bedre oplysning ville erstatte bogens ord uden, at det kunne ses. Den kommer med etape 3, hvor læserens visning af redaktionens oplysninger afgøres |
 
-- Bogens påstande ændres aldrig; en rettelse er en ny påstand oven på.
+Begge funktioner:
+
+- skriver en ny påstand og opdaterer `relation.rolle`, `periode_raw` og `period_type` i samme ændringssæt; det er de felter, læseren ser.
+  Bogens påstand ændres aldrig;
+- får den forventede nuværende tilstand med ved »Ret« og afviser, hvis den er ændret, og tager låse som `red_ret_ejerforhold`;
+- skriver kun id'er i ændringssættets tekst. Rollen er fritekst, og personsletningen ser ikke den tekst;
+- afviser et embede uden kilde med en forklaring (findes ikke i prod, målt 22/12).
+
+**De gamle knapper.** Webbens afløses. Mobilens »+ Tilføj hverv« gemmer også uden kilde og erstattes i samme PR af teksten
+»Tilføjes på web med kilde«, til etape 4 giver mobilen formularen. `red_tilfoej_relation` lukkes ikke i databasen for
+organisationer, før mobilen er med; indtil da kan en ældre telefonudgave stadig bruge den. Kendt rest.
+
 - **Roller er i dag fritekst** (215 forskellige, ingen i `vocab`), selv om invariant 9 siger kontrolleret vokabular. Etape 2
-  ændrer ikke på det og gør det ikke værre: forslagene kommer fra de roller, der findes. Oprydningen tages i etape 5.
+  ændrer ikke på det: forslagene kommer fra de roller, der findes. Oprydningen tages i etape 5.
 - **Forkert organisation kan ikke rettes i etape 2.** Det tages med organisationerne i etape 5.
-- **Godser:** »Ret« får knap til den funktion, der allerede findes (`red_ret_ejerforhold`: rolle og periode, »læst forkert«).
-  »Tilføj« linker til godsets side, hvor kilden skrives (#749).
+- **Godser:** »Ret« bruger databasefunktionen `red_ret_ejerforhold` (rolle og periode, »læst forkert«), som ingen skærm kalder i
+  dag; kaldet og dets fejltekster er nyt i webbens skrivelag. »Tilføj« linker til godsets side, hvor kilden skrives (#749).
 - `relationers_oprindelse` ændres, så dens tjek i `db-verify.sql` følger med. De to nye funktioner føjes til
   de tre `red_*`-lister (`db-rls.sql`, `db-verify.sql`, ACL-blokken i `db-migrations.sql`) og til historikkens regler, så de
   vises og kan fortrydes.
@@ -241,36 +284,43 @@ køres i prod efter grøn CI og før merge.
 ### 7.5 Teknik
 
 - Ny kode i egne filer under `web/src/redaktion/` og ikke i `Redaktion.tsx`, som kun får ruten og linket.
-- `@daa/core` får en ren funktion, der bygger linjerne i 7.2 oven på `byggUdgaveFakta`. Læsernes output må ikke ændre sig;
-  det nye er en tilføjelse.
-- To læsninger pr. person: `public_person_facts` (det, læseren ser; giver redaktøren også levende og ikke-publicerede) og
-  redaktionens evidenslæsning for alle personens rækker. Kun den sidste siger, om en påstand er importeret eller redaktørens.
-- Personens rækker findes med de afklarede `samme_som`-links. Kan gruppen ikke foldes entydigt, vises én række ad gangen
+- `@daa/core` får en ren funktion, der bygger linjerne i 7.2. Den ligger i `editionFacts.ts`, fordi `byggUdgaveFakta` fjerner id'erne
+  fra det, den giver læserne. Læsernes output må ikke ændre sig; det nye er en tilføjelse.
+- To læsninger pr. person: `public_person_facts` og redaktionens evidenslæsning for alle personens rækker. Kun den sidste siger,
+  om en påstand er importeret eller redaktørens, og den viser også tilbagetrukne. Kvalitetsarkets række hentes først, når
+  »læst forkert« åbnes.
+- Webbens regel for at samle ens embeder flyttes uændret til `@daa/core`. Mobilens læser samler ikke i dag og ændres ikke her;
+  det har ingen virkning på de nuværende data og tages i etape 4.
+- »Vis som læser« viser redaktørens udsyn: levende, private og ikke-publicerede ses, selv om gæster ikke ser dem. Det står ved
+  linket for sådanne personer.
+- Personens rækker findes med læserens egen regel (`resolveSameAs`), og »den nyeste udgaves person« er den række, de andre foldes
+  ind i. Kan gruppen ikke foldes entydigt, vises én række ad gangen
   med en forklaring. Ingen nye grants til læsere.
 
 ### 7.6 Færdigbevis
 
 1. Kernetests med opdigtede personer: én udgave; enige og uenige udgaver; »Kun i«; markeret post; redaktørens egen
    oplysning valgt; samme oplysning på to fakta; fem rækker. Hver linje peger på de rigtige mål.
-2. Web-tests: hvert svar kalder den rigtige funktion med den rigtige påstand, og intet kald sker uden »Gem«. **To
-   rettelser efter hinanden af samme oplysning: den sidste gælder.** En tilføjet død
-   ses, når den nyeste udgave er valgt, og formularen advarer, når den ældres årstal forsvinder fra navnet.
-3. Læserens og mobilens nuværende tests er uændrede og grønne.
-4. PR 2: databasetest af adgang, kildekrav, uændret bogtekst, »nævnt som«, tilbagetrækning kun af egne embeder, begge udgaver i ét sæt, historik
-   og fortrydelse; test af opgradering fra prods version.
-5. Projektejeren gennemfører »ret en person efter bogen« og »tilføj et embede« i preview, i computer- og telefonbredde.
+2. **Kernetest af, hvad læseren ser efter hvert svar i 7.3** (fakta-blok og leveår), for en person med én og med to udgaver, før og
+   efter »Fortryd«. Rettes samme oplysning to gange, står den første ingen steder. En tilføjet død ses, når den nyeste udgave er valgt.
+3. Web-tests: hvert svar kalder den rigtige funktion med den rigtige påstand; intet kald sker uden »Gem«; teksten om, hvad læserne
+   ser, passer til svaret; formularen advarer, når den ældres årstal forsvinder fra navnet; begge veje for »læst forkert«. Én
+   Playwright-test af hele vejen fra linje til kvittering.
+4. Læserens og mobilens nuværende tests er uændrede og grønne, bortset fra mobilens test af »+ Tilføj hverv«, hvis den findes. PR 2: databasetest af adgang,
+   kildekrav, uændret bogtekst, »nævnt som« sat og fjernet, afvisning ved forældet tilstand, tilbagetrækning kun af egne embeder,
+   erstatning kun af redaktørens egen oplysning, historik og fortrydelse; test af opgradering fra prods version.
+5. Projektejeren gennemfører »ret en person efter bogen«, »bedre oplysning« to gange på samme linje, »tilføj et embede« og »Fortryd« i
+   preview på en person med to udgaver, i computer- og telefonbredde.
 
 »mobil:«-linjen i PR'erne: reglerne ligger i `@daa/core`; skærmen følger i etape 4 (issue oprettes ved etape 2's start).
 
 ### 7.7 Følger af et ja til etape 2
 
-To ting ved embeder ændrer noget, projektejeren tidligere har afgjort eller læseren kan se:
+**Én tidligere afgørelse udvides:** redaktøren må fjerne embeder, redaktøren selv har tilføjet. Beslutningen 20/12 gælder kun
+ejerforhold. Den skrives i `docs/decisions.md` efter ja og bygges i PR 2.
 
-1. **En bedre oplysning om et embede erstatter det viste i alle udgaver.** Læseren ser derefter kun det rettede. Bogens ord ligger
-   stadig i databasen, i biografien og i historikken. Uden dette ville embedet stå to gange.
-2. **Redaktøren må fjerne embeder, redaktøren selv har tilføjet.** Beslutningen 20/12 gælder kun ejerforhold og udvides.
-
-Begge skrives i `docs/decisions.md` efter ja og bygges først i PR 2.
+**Én begrænsning består til etape 3:** retter redaktøren en oplysning ud fra en bedre kilde, ser læserne det kun i navn og leveår. Det er
+sådan i dag. Formularen siger det tydeligt, men viser det ikke for læserne.
 
 ## 8. Overladt til byggeren
 
@@ -284,7 +334,11 @@ Truffet af mig og ikke af projektejeren; ret dem gerne:
 - Embeder får kilde og periode, og ejerforhold kan rettes, allerede i etape 2 (før: etape 4), fordi skitsen viser det, og fordi personen ellers kun kan rettes halvt.
 - Links fra læsersiderne flyttes til etape 5. De er nyttige, men gør ikke selve arbejdet lettere.
 - En linje viser redaktørens egen oplysning, når den er valgt, med bogens ord nedenunder. Gælder kun redaktionens side.
-- »Tilføj«, og en bedre oplysning på en linje fra begge udgaver, lægges på den nyeste udgaves person.
+- »Tilføj«, og en bedre oplysning om fødsel, død eller en linje fra begge udgaver, lægges på den nyeste udgaves person.
+- »Bedre oplysning« om embeder venter til etape 3 (efter reviewet 22/12); etape 2 kan kun rette læsefejl i dem.
+- En ny rettelse af redaktørens egen oplysning erstatter den gamle, som derefter kun står i historikken.
+- Mobilens »+ Tilføj hverv« lukkes, til mobilen får formularen med kilde i etape 4.
+- Redaktionens godsliste viser også forpagtere, lejere og »ikke et gods«, mærket som skjult for læserne.
 - »Ret« ved godser gælder rolle og periode (»læst forkert«); et nyt gods tilføjes fortsat fra godsets side.
 - Et embedes organisation kan først rettes i etape 5, og rollerne ryddes først op dér.
 - Navneforskelle er ikke sager fra start.
