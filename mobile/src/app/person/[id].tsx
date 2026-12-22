@@ -21,7 +21,7 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle,
+  byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, uenigOmForaelder,
 } from '@daa/core';
 import type { BioSourceVersion, ParKilder, VielsesSted } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -369,12 +369,12 @@ export default function PersonScreen() {
                 {!g.aegteskab && fam.boerneNote ? (
                   <Body size={12.5} color={Colors.inkMuted} style={{ marginBottom: 4 }}>{fam.boerneNote}</Body>
                 ) : null}
-                {g.boern.map(({ person: c }) => {
+                {g.boern.map(({ person: c, udgaveUenig }) => {
                   const barnKunI = kunIAeldreTekst(model, c.id);
                   const aktiv = barnErAktivt(barnKunI, v.aktivChip, v.vaelger.chips);
                   return (
-                    <PersonRaekke key={c.id} navn={c.name} aar={c.years} konf={konfTekst(model.indexes.konfByEdge?.[`${c.id}|${person.id}`])}
-                      kunI={barnKunI?.maerke} kunIFejl={barnKunI?.fejl} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
+                    <PersonRaekke key={c.id} navn={c.name} aar={c.years} konf={uenigOmForaelder(udgaveUenig, person.id) ? undefined : konfTekst(model.indexes.konfByEdge?.[`${c.id}|${person.id}`])}
+                      uenig={udgaveUenig} kunI={barnKunI?.maerke} kunIFejl={barnKunI?.fejl} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
                   );
                 })}
               </View>
@@ -502,8 +502,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // Én person i familieblokken (som web's PersonLink): navnet som link (grå tekst uden link, når barnet kun står i en
 // anden udgave end den valgte), så år og ⚭-dato adskilt med komma — så vielsen ikke læses som ægtefællens livsdato —
 // og usikkert slægtskab med ordet (invariant 7) og »Kun i …«-mærket.
-function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, kunI, kunIFejl, onPress }: {
-  navn: string; aar?: string; vielse?: string; noter?: string[]; skilt?: string; konf?: string; kunI?: string; kunIFejl?: boolean; onPress?: () => void;
+function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, uenig, kunI, kunIFejl, onPress }: {
+  navn: string; aar?: string; vielse?: string; noter?: string[]; skilt?: string; konf?: string; uenig?: { kortMaerke: string; linje: string }; kunI?: string; kunIFejl?: boolean; onPress?: () => void;
 }) {
   const detaljer = [aar, vielse, skilt].filter(Boolean).join(', ');
   return (
@@ -512,6 +512,9 @@ function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, kunI, kunIFejl, o
       {detaljer ? <Mono size={10.5} color={Colors.inkMuted}>{detaljer}</Mono> : null}
       {konf ? <Mono size={9.5} color={Colors.danger} style={styles.maerke}>{konf}</Mono> : null}
       {kunI ? <Mono size={9.5} color={kunIFejl ? Colors.danger : Colors.goldInk} style={styles.maerke}>{kunI}</Mono> : null}
+      {/* Udgaverne knytter barnet til hvert sit ægteskab: det står under begge, med hvad hver udgave siger (som web). */}
+      {uenig ? <Mono size={9.5} color={Colors.goldInk} style={styles.maerke}>{uenig.kortMaerke}</Mono> : null}
+      {uenig ? <View style={{ width: '100%' }}><Body size={12} color={Colors.inkMuted}>{uenig.linje}</Body></View> : null}
       {/* #737: en anden udgaves uenige vielsessted, med samme ordlyd som noterne under personens fakta. */}
       {noter?.map((n) => <View key={n} style={{ width: '100%' }}><Body size={12} color={Colors.bordeaux}>{n}</Body></View>)}
     </Pressable>

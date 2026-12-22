@@ -43,6 +43,16 @@ test('én fejl → prøver igen og lander live', async () => {
   expect(useStore.getState().model?.persons[0].name).toBe('Live');
 });
 
+// Redaktionen ser alt i læseren (decisions 2026-11-13); RLS afgør, om private rækker overhovedet kommer med.
+test('læsermodellen beder om private personer, også i genforsøget', async () => {
+  mockLoad.mockRejectedValueOnce({ code: '57014', message: 'canceling statement due to statement timeout' });
+  mockLoad.mockResolvedValueOnce(svar());
+  await useStore.getState().load();
+  expect(mockLoad).toHaveBeenCalledTimes(2);
+  expect(mockLoad).toHaveBeenNthCalledWith(1, expect.objectContaining({ includePrivat: true }));
+  expect(mockLoad).toHaveBeenNthCalledWith(2, expect.objectContaining({ includePrivat: true }));
+});
+
 test('to fejl → offline-seed med læsbar fejltekst (ikke [object Object])', async () => {
   mockLoad.mockRejectedValue({ code: '57014', message: 'canceling statement due to statement timeout' });
   await useStore.getState().load();

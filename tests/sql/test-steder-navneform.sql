@@ -1679,6 +1679,54 @@ BEGIN
 END
 $t16d$;
 
+-- 16d2. personsiden (#775): et faktum UDEN sted får et sted (NULL → A, navneform tom og givet), flyttes mellem steder (A → B),
+-- og begge ændringssæt fortrydes (NULL genskabes, så A).
+DO $t16d2$
+DECLARE v_a bigint; v_b bigint; v_p bigint; v_f bigint; v_res jsonb; v_cs1 bigint; v_cs2 bigint; v_form bigint;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Nullkirke Alfa', 'kirke') RETURNING id INTO v_a;
+  INSERT INTO public.place(navn, type) VALUES ('Nullkirke Beta', 'kirke') RETURNING id INTO v_b;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Mia Nullsted', false) RETURNING id INTO v_p;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype) VALUES ('person', v_p, 'begravelse') RETURNING id INTO v_f;
+  IF (SELECT sted_id FROM public.fact WHERE id = v_f) IS NOT NULL THEN RAISE EXCEPTION 'FEJL: fixturens faktum har et sted'; END IF;
+
+  -- NULL → A (uden navneform).
+  v_res := pg_temp.sn_kald(format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s)', v_f, v_a));
+  v_cs1 := current_setting('sn.cs')::bigint;
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'flyttet')::int <> 1 OR v_res->>'navneform_id' IS NOT NULL OR (SELECT sted_id FROM public.fact WHERE id = v_f) IS DISTINCT FROM v_a THEN
+    RAISE EXCEPTION 'FEJL: NULL → sted gav %', v_res;
+  END IF;
+
+  -- A → B med navneform.
+  v_res := pg_temp.sn_kald(format($q$SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, 'Betakirken')$q$, v_f, v_b));
+  v_cs2 := current_setting('sn.cs')::bigint;
+  PERFORM pg_temp.sn_vagter();
+  v_form := (v_res->>'navneform_id')::bigint;
+  IF v_cs2 = v_cs1 OR (v_res->>'flyttet')::int <> 1 OR v_form IS NULL OR (SELECT sted_id FROM public.fact WHERE id = v_f) IS DISTINCT FROM v_b
+     OR NOT EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_f AND navneform_id = v_form) THEN
+    RAISE EXCEPTION 'FEJL: sted → sted gav %', v_res;
+  END IF;
+
+  -- Fortryd A → B: tilbage på A uden kobling.
+  v_res := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs2));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'divergenser')::int <> 0 THEN RAISE EXCEPTION 'FEJL: fortryd af sted → sted gav divergenser: %', v_res; END IF;
+  IF (SELECT sted_id FROM public.fact WHERE id = v_f) IS DISTINCT FROM v_a OR EXISTS (SELECT 1 FROM public.fact_stedform WHERE fact_id = v_f)
+     OR EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_form) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af sted → sted gav ikke A tilbage';
+  END IF;
+
+  -- Fortryd NULL → A: faktummet har igen intet sted.
+  v_res := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs1));
+  PERFORM pg_temp.sn_vagter();
+  IF (v_res->>'divergenser')::int <> 0 THEN RAISE EXCEPTION 'FEJL: fortryd af NULL → sted gav divergenser: %', v_res; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.fact WHERE id = v_f AND subjekt_type = 'person' AND subjekt_id = v_p AND sted_id IS NULL) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af NULL → sted genskabte ikke samme faktum (id %) med sted_id NULL', v_f;
+  END IF;
+END
+$t16d2$;
+
 -- 16e. 7b: låst faktum, låst kobling, låst genbrugsform, låst relativt kildested → PLACE_7B_LAAST.
 DO $t16e$
 DECLARE v_k bigint; v_r bigint; v_p bigint; v_f bigint; v_f2 bigint; v_form bigint; v_a bigint; v_fa bigint; v_n int; v_imp uuid; r record;

@@ -1,5 +1,56 @@
 # Changelog
 
+## 2026-12-22 — Ukendte adresser, »Er vi i familie?« på mobil og test af »Fortryd«
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #793):** en adresse, der ikke findes, viser »Siden findes ikke« uden at hente slægtens data, så en
+  robot, der opdigter adresser, ikke bruger datakvoten. Kontrolleret i prod: 0 datakald på `/x/y/z` og på en ukendt slægt.
+  `/person`, `/besiddelse`, `/slaegt`, `/estate` og `/gods` uden id viste før forsiden og viser nu også »Siden findes ikke«.
+- **Mobil (#444 §2, PR #791):** »Er vi i familie?« bruger samme tekster som web, når to personer ingen fælles ane har:
+  »Ægtefæller«, de to linjer, som bogen ikke forbinder, eller »Aarbogen viser ingen forbindelse«. Ikke prøvet på telefon.
+- **Test (#397, PR #790):** testen af OCR-rettelser kræver nu, at en fortrydelse genskaber alle fem datokolonner, også
+  `date_certainty`. Den fandt ingen fejl.
+- Kendt rest: ekstra led efter en kendt side (fx `/soeg/a/b`) og et ukendt person-id henter stadig modellen (#462).
+
+## 2026-12-21 — Redaktion: skift en oplysnings sted fra personsiden (#775, web i prod)
+
+PR #785. Ingen databaseændring: bruger den eksisterende `red_flyt_fakta_sted`.
+
+- **Ny knap:** på personsiden i redaktionen (web og mobil) viser oplysninger som fødsel, dåb, død og begravelse »Sted: …« og
+  »Skift sted«. En oplysning uden sted kan få et. Ingen kilde kræves (som i Steder-redaktionen), og hvert skift kan fortrydes.
+- **Præcisering:** har oplysningen en stedpræcisering (fx »i slotskapellet«), henvises redaktøren til Steder-redaktionen, så
+  præciseringen følger med.
+- Mobilens stedsøgning viser overordnet sted og #id, så enslydende steder kan skelnes.
+- Kendte rester: mobilen er ikke prøvet på telefon; mobilen advarer ikke, når målstedet har samme navneform med en præcisering.
+
+## 2026-12-21 — Redaktionen kan oprette en forældrefamilie med kun én kendt forælder
+
+Databaseændring: blokken `red-opret-foraeldrefamilie`, i prod 2026-12-21 (`docs/database-current-state.md` §102). Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny redaktørfunktion `red_opret_foraeldrefamilie(p_foraelder)`:** opretter en familie af typen `union` med én
+  partner og returnerer dens id. Barnet knyttes bagefter med `red_tilfoej_foraeldre_paastand`, og den anden forælder
+  kan tilføjes senere med `red_tilfoej_partner`. Ændringen kan fortrydes som andre ændringssæt.
+- Kun redaktionen kan kalde den (EXECUTE til `authenticated`, ingen anon-grant). `red_opret_union` er uændret og
+  kræver stadig to parter. Ingen klient kalder funktionen endnu.
+## 2026-12-21 — Bogens udsagn kan ikke længere slettes fra Redaktionen (#552, i prod)
+
+Databaseændring: blokken `redaktion-etape1` (PR #782), `docs/database-current-state.md` §101. Anden del af etape 1.
+
+- **Ændret med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan
+  ikke slettes, hverken på web eller mobil. Ejerforhold, redaktionen selv har tilføjet, kan stadig slettes.
+- **Klar til næste del på web:** databasen kan vise en posts historik i almindelige ord, genkende en handling, hvis svar gik tabt, og
+  sige fra, når en anden har ændret et gods eller et sted imens. Det ses først, når PR 3 er på web.
+- Kendt rest: et slettet navn kan stå tilbage i ændringsloggens gamle tekster om andre (#783).
+
+## 2026-12-21 — Mobil: redaktøren ser også private personer i læseren
+
+En redaktør kunne på mobilen åbne en person, men ikke personens forældre og aner, hvis de var markeret private. Læserens
+indlæsning sorterede private personer fra i selve appen, også når databasen havde sendt dem. Nu viser læseren dem, som på
+web og som besluttet 2026-11-13 (»Redaktionen ser alt«). Gæster og medlemmer får dem stadig ikke, for det afgør databasens
+adgangsregler, og offline-kopien hentes fortsat som gæst. Kun mobil, ingen databaseændring.
+
 ## 2026-12-20 — Import af nye slægter kan nu fortrydes som helhed (7b L1b i prod)
 
 Databaseændring: blokkene `import-rygrad-l1b` (PR #725) og `import-fortryd-l1b` (PR #732), `docs/database-current-state.md`

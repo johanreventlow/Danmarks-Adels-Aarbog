@@ -89,7 +89,7 @@ describe('klientvalg ved start', () => {
   test('ingen gemt session → sessionsløs klient og modelIdentitet null', async () => {
     mockLoad.mockResolvedValueOnce({ ...svar(), sessionsloes: true });
     await st().load();
-    expect(mockLoad).toHaveBeenCalledWith({ klient: mockGaest });
+    expect(mockLoad).toHaveBeenCalledWith({ klient: mockGaest, includePrivat: true });
     expect(st().source).toBe('live');
     expect(st().modelIdentitet).toBeNull();
     expect(mockGetSession).not.toHaveBeenCalled();
@@ -99,7 +99,7 @@ describe('klientvalg ved start', () => {
     await AsyncStorage.setItem(STORAGE_KEY, '{"access_token":"x"}');
     mockLoad.mockResolvedValueOnce(svar());
     await st().load();
-    expect(mockLoad).toHaveBeenCalledWith({ klient: mockDelt });
+    expect(mockLoad).toHaveBeenCalledWith({ klient: mockDelt, includePrivat: true });
     expect(mockGetSession).not.toHaveBeenCalled();
     expect(st().modelIdentitet).toBeUndefined();
   });
@@ -108,7 +108,7 @@ describe('klientvalg ved start', () => {
     jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('boom'));
     mockLoad.mockResolvedValueOnce(svar());
     await st().load();
-    expect(mockLoad).toHaveBeenCalledWith({ klient: mockGaest });
+    expect(mockLoad).toHaveBeenCalledWith({ klient: mockGaest, includePrivat: true });
   });
 
   test('kendt identitet → klient vælges synkront', () => {
@@ -116,11 +116,11 @@ describe('klientvalg ved start', () => {
     useStore.setState({ modelIdentitet: 'u1:redaktion' });
     void st().load();
     expect(mockLoad).toHaveBeenCalledTimes(1);
-    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt });
+    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt, includePrivat: true });
     // Identitetsskift ('u1:redaktion' → null) åbner for en ny indlæsning, selv om den første stadig kører
     st().haandterAuthEvent('SIGNED_OUT', null);
     expect(mockLoad).toHaveBeenCalledTimes(2);
-    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockGaest });
+    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockGaest, includePrivat: true });
   });
 
   test('lokal kopi læses synkront ved start, uafhængigt af klientvalget', () => {
@@ -181,7 +181,7 @@ describe('saetAuth efter sessionsløs start', () => {
     st().haandterAuthEvent('SIGNED_IN', sess('u2'));
     await flush(); await flush();
     expect(st().modelIdentitet).toBe('u2:redaktion');
-    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt });
+    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt, includePrivat: true });
   });
 });
 
@@ -269,7 +269,7 @@ describe('kopien vises (Task 6b)', () => {
     mockLaesKopi.mockResolvedValue(kopi());
     mockLoad.mockRejectedValue(new Error('net'));
     await st().load();
-    expect(mockLoad).toHaveBeenCalledWith({ klient: mockDelt });
+    expect(mockLoad).toHaveBeenCalledWith({ klient: mockDelt, includePrivat: true });
     expect(st().source).toBe('cache');
     expect(st().friskFejl).toBe(true);
   });
@@ -337,7 +337,7 @@ describe('sessionsløs model og identitet (M1/M3)', () => {
     expect(st().modelIdentitet).toBe('u1:redaktion');
     expect(st().model).toBeNull();
     expect(mockLoad).toHaveBeenCalledTimes(2);
-    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt });
+    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt, includePrivat: true });
   });
 
   test('rigtig identitet landet imens, mens en kopi vises → kopien bliver stående', async () => {
@@ -353,7 +353,7 @@ describe('sessionsløs model og identitet (M1/M3)', () => {
     expect(st().source).toBe('cache');
     expect(st().model?.byId['1'].name).toBe('Kopi Et');
     expect(mockLoad).toHaveBeenCalledTimes(2);
-    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt });
+    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt, includePrivat: true });
   });
 
   test('delt klient uden storageKey → advarsel i udvikling og ingen gemt session', async () => {
@@ -363,7 +363,7 @@ describe('sessionsløs model og identitet (M1/M3)', () => {
       mockLoad.mockResolvedValueOnce({ ...svar(), sessionsloes: true });
       await st().load();
       expect(console.warn).toHaveBeenCalledWith('[useStore] den delte klient har ingen storageKey — antager ingen gemt session');
-      expect(mockLoad).toHaveBeenCalledWith({ klient: mockGaest });
+      expect(mockLoad).toHaveBeenCalledWith({ klient: mockGaest, includePrivat: true });
     } finally {
       mockDelt.auth.storageKey = orig;
     }
@@ -935,7 +935,7 @@ describe('skriv og kassér kopien (Task 8)', () => {
     const kaldFoerBios = mockLoad.mock.calls.slice();
     afgjort.resolve();
     await flush(); await flush(); await flush();
-    expect(kaldFoerBios).toEqual([[{ klient: mockDelt }]]);
+    expect(kaldFoerBios).toEqual([[{ klient: mockDelt, includePrivat: true }]]);
     expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockGaest });
     expect(mockSkrivKopi).toHaveBeenCalledTimes(1);
   });

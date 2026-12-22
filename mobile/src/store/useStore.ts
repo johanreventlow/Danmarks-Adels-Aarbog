@@ -599,12 +599,13 @@ export const useStore = create<State>((set, get) => ({
       if (gen !== loadGeneration) return;
       // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
       // enkelt 57014 skal ikke efterlade læseren på 5 eksempelpersoner, til appen genstartes.
-      const res = await loadFromSupabase({ klient }).catch(async (e) => {
+      // includePrivat: RLS sender kun private personer til redaktionen, som ser alt i læseren (decisions 2026-11-13), som web.
+      const res = await loadFromSupabase({ klient, includePrivat: true }).catch(async (e) => {
         if (gen !== loadGeneration) throw e; // forældet — intet genforsøg
         console.warn('[useStore] indlæsning fejlede — prøver igen:', e);
         await new Promise((r) => setTimeout(r, loadTiming.retryMs));
         if (gen !== loadGeneration) throw e;
-        return loadFromSupabase({ klient });
+        return loadFromSupabase({ klient, includePrivat: true });
       });
       // Resultatet er data fra databasen, også når generationen er forældet: skriveren afgør kopiens skæbne
       // (kun sessionsløse resultater kan skrive; skriveren læser aldrig butikkens tilstand). Fejl sluges dér.

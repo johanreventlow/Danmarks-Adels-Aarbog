@@ -25,6 +25,8 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchPersonFamilie: mocks.fetchPersonFamilie, fetchPersonRelationer: mocks.fetchPersonRelationer, fetchSammeSomLinks: mocks.fetchSammeSomLinks,
   fetchRedPersonMedia: mocks.fetchRedPersonMedia, fetchForaeldreUkendtMarkering: mocks.fetchForaeldreUkendtMarkering,
   fetchForaeldreSlot: mocks.fetchForaeldreSlot, fetchBarnFamilie: mocks.fetchBarnFamilie, fetchForaeldreKonfliktAntal: mocks.fetchForaeldreKonfliktAntal,
+  // Umocket ramte den netværket og loggede efter testens slutning (EnvironmentTeardownError i CI).
+  fetchOverviewMarks: vi.fn().mockResolvedValue({ bySource: new Map(), byNarrative: new Map() }),
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
@@ -35,7 +37,7 @@ import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
 const orden = (factId: number, tekst: string, dato: string | null) => ({
-  felt: 'dekoration', faktatype: 'dekoration', factId, konklusionAssertionId: factId * 10, uenig: false,
+  felt: 'dekoration', faktatype: 'dekoration', factId, konklusionAssertionId: factId * 10, uenig: false, stedId: null, stedNavn: null,
   oplysninger: [{ assertionId: factId * 10, vaerdi: tekst, vaerdiTekst: tekst, dateRaw: dato, kilder: [], erKonklusion: true, uforanderlig: true }],
 });
 
@@ -88,7 +90,7 @@ test('et tilnavn tilføjes som almindeligt faktum uden datofelt', async () => {
 
 test('en ukendt slags oplysning vises som læse-kort med værdi, dato og kilde', async () => {
   mocks.fetchPersonEvidence.mockResolvedValue({ felter: {}, koen: null, ukendte: [{
-    felt: 'opdigtet_slags', faktatype: 'opdigtet_slags', factId: 9, konklusionAssertionId: 90, uenig: false,
+    felt: 'opdigtet_slags', faktatype: 'opdigtet_slags', factId: 9, konklusionAssertionId: 90, uenig: false, stedId: null, stedNavn: null,
     oplysninger: [{ assertionId: 90, vaerdi: 'Opdigtet', vaerdiTekst: 'Opdigtet', dateRaw: '1777', erKonklusion: true, uforanderlig: true,
       kilder: [{ sourceId: 1, sourceUdgave: 'DAA 2018-20' }] }],
   }] });

@@ -529,6 +529,47 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 102. Forældrefamilie med én kendt forælder: blokken `red-opret-foraeldrefamilie` — LIVE i prod (2026-12-21)
+
+Kørt via `supabase-write` efter grøn CI på PR #780 og projektejerens ja; main var uændret siden grenen blev lavet.
+Kun den navngivne blok (25 linjer, SHA-256 `2b9301c5…292d`) i én transaktion. Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny funktion** `red_opret_foraeldrefamilie(bigint) RETURNS bigint`: SECURITY DEFINER, `search_path=public`, ejer
+  `postgres`. Opretter `family(type='union')` med én partner i et nyt ændringssæt. Ingen eksisterende funktion ændret.
+- **Efterkontrol:** ACL `{postgres=X/postgres,authenticated=X/postgres}`; anon har ikke EXECUTE. Ingen nye ændringssæt
+  (seneste stadig 9898). Security advisors: kun +1 `authenticated_security_definer_function_executable` (den nye funktion,
+  som alle `red_*`); øvrige uændrede (77 INFO, 13 anon-WARN, 1 auth-WARN).
+## 101. Redaktionens etape 1: blokken `redaktion-etape1` — LIVE i prod (2026-12-21)
+
+Projektejeren kørte blokken i egen shell med `tools/redaktion-etape1-ddl/koer-blok.zsh` fra checkout `1f9f03e2` (PR #782, #552) efter
+grøn CI og en generalprøve, efter `docs/runbooks/2026-12-21-redaktion-etape1-ddl.md`.
+
+- **Nyt:** kolonnen `change_set.handling_noegle` med indeks; `red_historik`, `red_min_handling` og `red_relation_oprindelse` (kun
+  `authenticated`, kun for redaktionen; ingen anon-adgang) og deres private hjælpere.
+- **Erstattet (syv):** `begin_change_set`, `red_slet_relation`, `red_sammenlaeg_estate`, `red_publicer_udgave`,
+  `private.person_purge_undtagelser` og, med nye signaturer, `red_placer_sted` og `red_saet_estate`.
+- **Mærkes med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan ikke
+  slettes (`RELATION_BOGENS_UDSAGN`). Resten er usynligt, til PR 3 er på web.
+- **Kontroltal (SHA-256):** blok `4848e03e…`, før-fil `793c4129…`, DDL-fortryd `e4f8dba4…`, verify-enhed `db025cc4…`, måling `b9be6090…`.
+- **Backup:** `~/.private/redaktion-etape1/daa-prod-20261221084014-foer-redaktion-etape1.dump` (22 522 167 B, sha `af0bd4ea…063f68d`).
+- **Generalprøve** på en lokal kopi af backuppen (restore: 8 fejl, ingen i `public` eller `private`): blokken 17 ms, hele turen 66 ms,
+  `AccessExclusiveLock` og `ShareLock` kun på `change_set`; tilbagerulning 48 ms og kopien som før. Højeste historikmedian 292 ms.
+  Kopien er slettet.
+- **Efterkontrol i prod (`--efter`):** verify-enheden grøn. Medianer for `red_historik`: person 509 ms (højeste enkeltkald 646 ms), gods
+  419 ms, sted 370 ms; første kald 591 ms. Kravet er 1000 ms. `red_relation_oprindelse` 5 ms for 500 forhold, `red_min_handling` højst
+  23 ms. De fire søgeindstillinger på `private.historik_saet_for_post` bliver derfor stående.
+- **Læst i prod bagefter:** alle 24 funktioner har den ventede md5 og er lukket for anon; 6766 ændringssæt og 26 324 hændelser, som i
+  backuppen.
+- **Advisors (security):** de tre nye funktioner står i `authenticated_security_definer_function_executable` som ventet; ingen af
+  blokkens funktioner står i anon-listen (13 kendte).
+- **Afgøres før PR 3:** `handling_flere_poster` 16 (gamle sæt, der ligner én handling, men rører mere end fem poster) og
+  `handling_faa_poster_sted_flyt_fakta` 19 (to til fem poster) må ikke uden videre få en »Fortryd«-knap. `bogens_uden_for_spaerring` er 7
+  som ventet (`docs/decisions.md` 2026-12-20).
+- **Efter blokken** må `tools/7b-l1b-ddl/koer-blok.zsh` og dens `fortryd-ddl` ikke køres mere: de kender ikke de ændrede
+  `red_publicer_udgave` og `person_purge_undtagelser`.
+- **Fortryd:** `koer-blok.zsh fortryd-ddl --jeg-mener-det`, og først når web er rullet tilbage til før PR 3.
+
 ## 100. Import af nye slægter, L1b: blokkene `import-rygrad-l1b` og `import-fortryd-l1b` — LIVE i prod (2026-12-20)
 
 Projektejeren kørte begge blokke i egen shell med `tools/7b-l1b-ddl/koer-blok.zsh` fra checkout `1ba79f67` (PR #725 og
@@ -1923,6 +1964,19 @@ afvist af klassifikatoren). Kun DDL, ingen data.
   baglæns som redaktør efter `docs/runbooks/2026-11-29-godser-fase1-fortryd.md`. Prøvet lokalt 29/11: alle 507 gav
   0 divergenser, og alle berørte tabeller var bagefter række for række som før kørslen. Restore fra backup'en er sidste
   udvej (den ligger før DDL'en og fjerner alt redigeret siden).
+
+## 60a. Køn for de 22 levende ingifte — DATA i prod (2026-11-29)
+
+**Grundlag:** §59's redaktørliste (levende blev bevidst udeladt af ægteskabsreglen). Udløst af en levende ingift kvinde,
+hvis statuslinje manglede »gift …«, fordi gift-delen kræver `koen = 'kvinde'` (`packages/core/src/statuslinje.ts`).
+Projektejeren gennemså forslagslisten (privat, `~/.private/navnevisning/koen-levende-forslag.tsv`) og sagde ja. Alle 22
+entydige: én ægtefælle, som har køn.
+
+- **Backup:** `~/.private/navnevisning/daa-prod-pre-koen-levende-20261129204252.dump` (21 MB, 0 fejllinjer).
+- **Ændringssæt 4867** via `red_set_koen` (MCP, én transaktion med vagt: tomt køn, levende, reglen giver samme køn):
+  14 kvinde, 8 mand; 22 change_events. Tomt køn i alt nu 23 (21 uden ægtefælle, 2 med ægtefælle uden køn).
+- **Efter:** anon ser 0 levende.
+- **Fortryd:** `red_fortryd_change_set(4867)`.
 
 ## 60. Titel ud af navnet — DATA i prod (2026-11-29)
 
