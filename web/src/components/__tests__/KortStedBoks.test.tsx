@@ -85,6 +85,13 @@ describe('KortStedBoks', () => {
     expect(screen.getAllByRole('group')).toHaveLength(1);
   });
 
+  it('F4: en vielse uden synlige partnere viser »Viet« også uden fokus', () => {
+    const s = sted([punkt({ kind: 'vielse', unionId: 'f1', partnere: [], aar: aar(1783) })], { lag: ['vielse'] });
+    render(<KortStedBoks sted={s} personNavn={personNavn} onLuk={() => {}} />);
+    expect(screen.getByText('Viet')).toBeTruthy();
+    expect(screen.getByText('1783')).toBeTruthy();
+  });
+
   it('privatliv: en vielse med én synlig partner er en almindelig personrække', () => {
     const s = sted([punkt({ kind: 'vielse', unionId: 'f1', partnere: ['p1'], aar: aar(1783) })]);
     render(<KortStedBoks sted={s} personNavn={personNavn} onLuk={() => {}} />);

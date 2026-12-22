@@ -125,7 +125,9 @@ export function KortStedBoks({ sted, maxHoejde, personNavn, fokusPersonId, onVae
             <>
               <span style={{ display: 'flex' }}>{lille('vielse')}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
-                {r.fokus && <span style={{ display: 'block' }}>{r.partnere.length ? 'Viet med' : 'Viet'}</span>}
+                {(r.fokus || r.partnere.length === 0) && (
+                  <span style={{ display: 'block' }}>{r.partnere.length ? 'Viet med' : 'Viet'}</span>
+                )}
                 {r.partnere.map((p, i) => (
                   <div key={p.id}>
                     {!r.fokus && i > 0 && <span>og </span>}
