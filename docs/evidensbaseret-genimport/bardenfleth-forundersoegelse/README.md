@@ -50,7 +50,7 @@ Indledningen (s. 5) nævner desuden en ældre slægtsfølge uden numre. Den er i
 | 8 | Stamtavlens segmenter kræver entydige numre pr. linje | Numre gentages i hver flok | `segmenter_stamtavle_generel` | Løst tørt; skal kobles til S1 |
 | 9 | To placeringer med samme trykte nummer i samme flok slår bogens koordinater fra for **hele** kilden | Den ene dublet rammer alle 88 poster | »Kildegate«, `schema.sql:3317-3324` | Redaktionelt nummer (fx 4a/4b) før placering |
 | 10 | Den verificerede tekst har markeringer og sidemærker, som kæden ikke kender. Teksttypen `ocr_text` findes allerede (1939) | Markeringerne skal fjernes, og hver tegnposition skal kunne føres tilbage til den verificerede tekst | `verificeret-samlet.txt`, `rendition_kind` | Lille omformer med positionstabel |
-| 11 | Én person kan stå som to poster i samme udgave (`B.1.-.U` og `A.2.-.4`), og `B.1.-.U` nævner et par, ikke én person | To personer og ingen forbindelse mellem linje A og B | Indledningen s. 5; `krydshenvisninger` i segmenteringens rapport | Begge poster skal bindes til samme person, eller to personer forbindes med `samme_som`; kvinden er en ægtefælle/partner. Efterprøves mod kandidatkort og persona-binding i specen |
+| 11 | Én person kan stå som to poster i samme udgave (`B.1.-.U` og `A.2.-.4`), og `B.1.-.U` nævner et par, ikke én person | To personer og ingen forbindelse mellem linje A og B | Indledningen s. 5; `krydshenvisninger` i segmenteringens rapport | Begge poster skal bindes til samme person, eller to personer forbindes med `samme_som`; kvinden er en ægtefælle/partner. Bogen slutter sig til identiteten (»maa være«), så leddets konfidens afgøres i specen, sammen med kandidatkort og persona-binding |
 
 Databasen kan allerede rumme adressen (linje, slægtled, flok, nr.): placeringens nøgle har `kuld_label`, og et eneste barn
 uden nummer er tilladt. Der kræves altså ikke nye tabeller til stamrækken.
@@ -61,7 +61,8 @@ må ikke oprettes igen.
 ## Hvad der skal afgøres
 
 1. De 6, der kan leve i dag, den fælles stamfader, det dublerede nummer og indledningens ældre slægtsfølge:
-   `work_1948_bardenfleth/personliste.html`. Samme sted vises de 16 poster uden dødskors, som regnes for døde.
+   `work_1948_bardenfleth/personliste.html`. Samme sted vises de 16 poster uden dødskors, som regnes for døde (forslag
+   efter fødselsår eller slægtninges årstal; 7b's regel godtager det ikke endnu, mangel 4). Ægtefæller er ikke med (mangel 3).
 2. Hvem der må udtrække fakta (mangel 6). Uden et valg kan kun Claude bruges.
 3. Hvordan mulige nulevende håndteres i importen (mangel 2-3), før importen specificeres.
 
