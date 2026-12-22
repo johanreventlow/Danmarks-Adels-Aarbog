@@ -1,0 +1,33 @@
+{
+ "floks_uden_foraelder": [],
+ "henvisninger_uden_flok": [],
+ "poster": 88,
+ "unummererede": 5,
+ "pr_linje": {
+  "A": 20,
+  "B": 68
+ },
+ "floks": 24,
+ "indledningslinjer": 194,
+ "kontekstlinjer": 2,
+ "ulaeste_linjer": 0,
+ "planchesider": [
+  516,
+  529,
+  530,
+  531,
+  532,
+  533,
+  534
+ ],
+ "dubletter": [
+  "B.6.I.4"
+ ],
+ "livsstatus": {
+  "doed_i_bogen": 66,
+  "foedt_senest_graense": 11,
+  "mulig_nulevende": 6,
+  "uden_eget_aarstal": 5
+ },
+ "kilde_sha256": "e4b05c50759ea60b39c44d28258890daed672f776bc863ec11b9c2f4817f1ee6"
+}
