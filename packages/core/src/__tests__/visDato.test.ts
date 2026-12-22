@@ -12,6 +12,8 @@ describe('visDato', () => {
     ['circa 1767', 'ca. 1767'], ['* ca. 1767', 'ca. 1767'], ['ABT JUN 1977', 'ca. juni 1977'],
     ['AFT 1834', 'efter 1834'], ['eft. 1834', 'efter 1834'], ['† efter 1834', 'efter 1834'],
     ['AFT 19 JAN 1671', 'efter 19. jan. 1671'], ['BEF 1606', 'før 1606'], ['† før 1606', 'før 1606'],
+    ['11 Juni', '11. juni'], ['19 Febr.', '19. feb.'], ['* 5 MAY', '5. maj'], ['før 27 Maj', 'før 27. maj'],
+    ['29 Febr.', '29. feb.'],
     ['senest 1414', 'senest 1414'], ['tidligst 1414', 'tidligst 1414'],
   ])('hele teksten: %j → %j', (raw, vist) => {
     expect(visDato(raw)).toBe(vist);
@@ -30,6 +32,7 @@ describe('visDato', () => {
     '1475?', '147(5?)', '1475 (?)', '3 Juni 1977?', '3 Juni 1977 (?)', 'døbt 3 Juni 1977? i X', '1342/1353',
     '3 Juni 1977/78', '1708-1712', '-1353', '(-1358)', '23-24 April 1602', '23.–24. April 1602', '31. april 1500',
     '29 FEB 1701', '03.13.1977', 'ung', '† lille', 's.d.', '10. s.m.', '6 Febr. s. A.', '…', '',
+    '30 Febr.', '11 Juni?', '11-14 Juni', '12 Mand', '1768, 23 Juli', '26 Sept. s. A.', '2 Maj (Okt.)',
     'BET 1700 AND 1705', 'kort før 1761',
     'ſenest 1414', 'tidligſt 1414', '* † 1767', '*† 1767',
   ])('ordret: %j', (raw) => expect(visDato(raw)).toBe(raw));
