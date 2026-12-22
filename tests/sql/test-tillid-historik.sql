@@ -1608,6 +1608,13 @@ BEGIN
       IF SQLERRM NOT LIKE 'FEJL: nyere ændring rører story/%' THEN RAISE; END IF;
     END;
   END IF;
+  -- Er sletningens egen hændelse fjernet fra loggen (fuld personsletning), er resten ingen handling.
+  BEGIN
+    DELETE FROM public.change_event ce WHERE ce.change_set_id = v_cs AND ce.op = 'DELETE' AND ce.tabel <> 'story_kilde';
+    PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'kaskade_kan_fortrydes (kun kaskaden tilbage) ' || p_handling);
+    RAISE EXCEPTION 'rul tilbage' USING ERRCODE = 'TH003';
+  EXCEPTION WHEN SQLSTATE 'TH003' THEN NULL;
+  END;
   PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
   PERFORM pg_temp.th_lig(pg_temp.th_fortaellinger(), v_foer, 'kaskade_kan_fortrydes ' || p_handling);
 END
@@ -1666,12 +1673,22 @@ BEGIN
   PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
   PERFORM pg_temp.th_lig(pg_temp.th_fortaellinger(), v_foer, 'kaskade_kan_fortrydes (genskabt forælder)');
 
+  -- Med force får fortællingen kun sit link igen: en nyere status, privat-markering og tekst består, og en fortælling, der
+  -- er slettet siden, kommer ikke tilbage sammen med forbindelsen.
+  UPDATE public.story SET relation_id = -55602, status = 'publiceret' WHERE id IN (-55609, -55608);
+  v_cs := pg_temp.th_som('SELECT public.red_slet_medierelation_uden_evidens(-55602)');
+  UPDATE public.story SET status = 'arkiveret', privat = true, tekst = 'Nyere tekst' WHERE id = -55609;
+  DELETE FROM public.story WHERE id = -55608;
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s, true)', v_cs));
+  PERFORM pg_temp.th_lig((SELECT string_agg(concat_ws(' ', s.id, s.relation_id, s.status, s.privat, s.tekst), ' | ') FROM public.story s WHERE s.id IN (-55609, -55608)),
+    '-55609 -55602 arkiveret t Nyere tekst', 'kaskade_kan_fortrydes (force)');
+
   -- Kontrollen for døde links gælder også en genskabt fortælling med kilder, også med force.
-  INSERT INTO public.person(id, levende, staged) VALUES (-55699, false, false);
-  UPDATE public.story SET tekst = 'Eksempel: [[person:-55699|Eksempel]]' WHERE id = -55609;
+  INSERT INTO public.person(id, levende, staged) VALUES (784699, false, false);
+  UPDATE public.story SET tekst = 'Eksempel: [[person:784699|Eksempel]]' WHERE id = -55609;
   INSERT INTO public.story_kilde(story_id, source_id) VALUES (-55609, -55441);
   v_cs := pg_temp.th_som('SELECT public.red_slet_story(-55609)');
-  DELETE FROM public.person WHERE id = -55699;
+  DELETE FROM public.person WHERE id = 784699;
   BEGIN
     PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s, true)', v_cs));
     RAISE EXCEPTION 'TILLID_HISTORIK kaskade_kan_fortrydes: et dødt link blev genskabt';

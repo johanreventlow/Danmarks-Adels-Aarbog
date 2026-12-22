@@ -13336,6 +13336,12 @@ BEGIN
           jsonb_build_object('fact_id', (ev.row_pk->>'id')::bigint);
       END IF;
     END IF;
+    -- #784: kaskaden ændrede kun henvisningen (SET NULL). Med p_force genskabes derfor kun den; en nyere status, privat-
+    -- markering eller tekst på fortællingen består, og er fortællingen slettet siden, bliver den ved med at være det.
+    IF ev.op='UPDATE' AND v_kaskade ? ev.id::text THEN
+      CONTINUE WHEN v_cur IS NULL;
+      ev.foer := v_cur || (SELECT jsonb_object_agg(t.key, t.value) FROM jsonb_each(ev.foer) t WHERE t.value IS DISTINCT FROM ev.efter->t.key);
+    END IF;
     -- Efter K5-låsene: en inverse, der efterlader en pin, skal have eksisterende
     -- mål, også med force. Kun eksistenskontrol her; mållåsene blev taget før
     -- pin-rækken. INSERT-inverse fjerner pinnen og behøver ikke et levende mål.
@@ -14337,7 +14343,15 @@ BEGIN
     -- Mediets egen række logges kun, når status eller flag ændres; ellers er sættet op til tre oplysninger (licens,
     -- kildehenvisning og gengivelsestilladelse).
     (1, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['media','fact','assertion','citation','conclusion'], 'media:UPDATE', 'media', 1),
-    (2, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['fact','assertion','citation','conclusion'], NULL, 'assertion', 3)
+    (2, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['fact','assertion','citation','conclusion'], NULL, 'assertion', 3),
+    -- Sletningen skrev også på en fortælling (databasens kaskade, #784). kraever: er sletningen selv fjernet fra loggen ved en
+    -- fuld personsletning, er resten ikke en handling.
+    (2, 'red_slet_relation', 'red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_fjern_samme_som', 'red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_fjern_ikke_samme_som', 'red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_slet_medierelation_uden_evidens', 'red_slet_medierelation_uden_evidens', ARRAY['relation','story'], 'relation:DELETE', 'relation', 1),
+    (2, 'red_saet_vaaben', 'red_saet_vaaben', ARRAY['relation','story'], 'relation:DELETE', 'relation.subjekt', 1),
+    (2, 'red_slet_story', 'red_slet_story', ARRAY['story','story_kilde'], 'story:DELETE', 'story', 1)
   ) v(p, h, o, t, k, ht, m)
   UNION ALL
   -- Resten har hver sin operation, og handlingen hedder det samme.
@@ -14362,7 +14376,7 @@ BEGIN
     -- relationer og ejerforhold
     ('red_relation', ARRAY['relation'], 'relation', 1),
     ('red_tilfoej_relation', ARRAY['relation'], 'relation', 1),
-    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation', 1),
+    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
     ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
@@ -14389,18 +14403,18 @@ BEGIN
     -- samme person
     ('red_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
     ('red_ikke_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
-    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation', 1),
-    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation', 1),
+    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
     -- fortællinger og tekst
     ('red_opret_story', ARRAY['story'], 'story', 1),
     ('red_rediger_story', ARRAY['story'], 'story', 1),
-    ('red_slet_story', ARRAY['story','story_kilde'], 'story', 1),
+    ('red_slet_story', ARRAY['story'], 'story', 1),
     ('red_set_story_status', ARRAY['story'], 'story', 1),
     ('red_set_story_kilder', ARRAY['story_kilde'], 'story_kilde.story', 1),
     ('red_upsert_narrativ', ARRAY['narrative'], 'narrative', 1),
     -- billeder og våben
     ('red_saet_portraet', ARRAY['relation'], 'relation.subjekt', 1),
-    ('red_saet_vaaben', ARRAY['relation','story'], 'relation.subjekt', 1),
+    ('red_saet_vaaben', ARRAY['relation'], 'relation.subjekt', 1),
     ('red_saet_vaabenmaerke', ARRAY['relation'], 'relation.objekt', 1),
     ('red_opdater_media', ARRAY['media'], 'media', 1),
     ('red_fjern_media', ARRAY['media'], 'media', 1),
@@ -14409,7 +14423,7 @@ BEGIN
     ('red_upload_media', ARRAY['media','relation'], 'media', 1),
     ('red_bekraeft_media_upload', ARRAY['media'], 'media', 1),
     ('red_udrens_media', ARRAY['media'], 'media', 1),
-    ('red_slet_medierelation_uden_evidens', ARRAY['relation','story'], 'relation', 1),
+    ('red_slet_medierelation_uden_evidens', ARRAY['relation'], 'relation', 1),
     -- publicering af personer
     ('red_publicer_personer', ARRAY['person'], NULL, NULL),
     ('red_publicer_udgave', ARRAY['person'], NULL, NULL)

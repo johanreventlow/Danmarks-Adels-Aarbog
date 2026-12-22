@@ -16464,7 +16464,7 @@ BEGIN
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','85d5d8096937011919488e7db3854c7b','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','3c2515a2df1d8469811f96d1cd15c58c','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer_for(bigint[],text,bigint)','cfd71c1c747fc6d4b50ec7d932c25fed','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
@@ -16515,7 +16515,7 @@ DO $verify_fortryd_d9_694$
 DECLARE v_proc oid := to_regprocedure('public.red_fortryd_change_set(bigint,boolean)'); v_acl text[];
 BEGIN
   IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — public.red_fortryd_change_set(bigint,boolean) mangler'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='0dc460822d9c5192ee1b8d64f0ffe02e'
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='5b047aeef6799cb0dc2f48113bc3c1b3'
                  AND array_to_string(proconfig,', ')='search_path=public') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — red_fortryd_change_set har afvigende krop, SECURITY eller search_path';
   END IF;
