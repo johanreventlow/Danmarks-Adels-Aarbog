@@ -13,6 +13,12 @@ PR #797. Ingen databaseændring.
   effekter. Kendt rest: under stærk overbelastning kan den og andre `Redaktion.*`-tests stadig få tidsfejl.
 - Kendt rest: mærket vises også, når kun én udgave nævner den anden forælder (0 tilfælde i gæsternes data 22/12).
 
+## 2026-12-22 — Ensartede datoer i faktafelterne
+
+- Datoer, der kan læses sikkert, vises ens i fakta og leveår på web og mobil; databasen er uændret (`docs/decisions.md`
+  2026-12-22; målt på 914 personer efter sammenlægning (1.726 personrækker): 899 af 5.847 påstande vises anderledes, heraf 12
+  kun i mellemrum, 0 afvigende; linjer, ✓ og »skriver« talt over tre visninger pr. person, ingen ✓ tabt).
+
 ## 2026-12-22 — Fortryd af store ændringer er hurtigere (#694, i prod)
 
 Databaseændring: blokken `fortryd-d9-694` (PR #778), `docs/database-current-state.md` §103.
