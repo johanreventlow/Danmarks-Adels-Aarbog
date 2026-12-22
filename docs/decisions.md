@@ -33,10 +33,10 @@ kun dækket af tests.
 ændret. Kortet læser desuden fødslen og døden på samme måde som personsiden, når en dåb eller begravelse har »s.d.« eller
 »s.å.«.
 
-**Kendt rest (vises stadig ordret på siden).** 29 datoer med en genkendelig måned: 5 uden årstal inde i
-anden tekst, 8 med året først inde i en længere tekst eller et spænd, 8 uopløste relative (»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og
-1 måned + år. Dertil 1 opløst relativ dato med en læsefejl i dagen. I 2 påstande står den ene dato i kort form og den
-anden ordret.
+**Kendt rest (vises stadig ordret på siden).** 29 datoer med en genkendelig måned: 5 med dag og måned adskilt fra
+årstallet eller helt uden årstal, 8 med året først inde i en længere tekst eller et spænd, 8 uopløste relative
+(»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og 1 måned + år. Dertil 1 opløst relativ dato med en
+læsefejl i dagen. I 2 påstande står den ene dato i kort form og den anden ordret.
 
 ## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
 
