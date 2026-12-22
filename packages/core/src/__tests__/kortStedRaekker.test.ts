@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BEGIVENHED_VERBUM, kortStedRaekker, samlKortSteder } from '../kortSteder';
 import type { GeoPoint } from '../types';
+import { VIELSE_NAVNE, VIELSE_TILFAELDE } from './kortVielseFixtures';
 
 let taeller = 0;
 // Fabrik med opdigtede værdier.
@@ -148,5 +149,16 @@ describe('kortStedRaekker (fokus)', () => {
   it('andre personers punkter er almindelige personrækker', () => {
     const r = kortStedRaekker(sted([punkt({ personId: 'p3' })]), { navn, fokusPersonId: 'p1' });
     expect(r[0]).toMatchObject({ art: 'person', id: 'p3' });
+  });
+});
+
+describe('delt vielsesfixture (samme tilfælde køres på mobilens ark)', () => {
+  it.each(VIELSE_TILFAELDE)('$navn', (t) => {
+    const samling = samlKortSteder(t.punkter, { periode: t.periode ?? null, visUdenAar: t.visUdenAar });
+    const s = t.graa ? samling.graa[0] : samling.steder[0];
+    const raekker = kortStedRaekker(s, { fokusPersonId: t.fokusPersonId, navn: (id) => VIELSE_NAVNE[id] ?? 'Ukendt person' });
+    const vielser = raekker.flatMap((r) => (r.art === 'vielse'
+      ? [{ noegle: r.noegle, partnere: r.partnere.map((p) => p.id), fra: r.fra, til: r.til, steder: r.steder }] : []));
+    expect(vielser).toEqual(t.forventet);
   });
 });

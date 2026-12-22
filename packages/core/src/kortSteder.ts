@@ -267,7 +267,8 @@ export type KortRaekke =
 
 function aarSpaend(punkter: GeoPoint[]): { fra: number | null; til: number | null } {
   const fra = punkter.flatMap((p) => p.aar.map((a) => a.fra)).filter((v): v is number => v != null);
-  const til = punkter.flatMap((p) => p.aar.map((a) => a.til)).filter((v): v is number => v != null);
+  // Et spænd uden slutår (»fra 1790«) slutter, for visningen, på sit startår — så det ikke forsvinder bag et tidligere slutår.
+  const til = punkter.flatMap((p) => p.aar.map((a) => a.til ?? a.fra)).filter((v): v is number => v != null);
   const lo = fra.length ? Math.min(...fra) : til.length ? Math.min(...til) : null;
   const hi = til.length ? Math.max(...til) : fra.length ? Math.max(...fra) : null;
   return { fra: lo, til: hi };
