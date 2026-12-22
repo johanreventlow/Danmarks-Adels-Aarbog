@@ -51,7 +51,7 @@ const model = (ufuldstaendig: boolean, loadGeo: () => Promise<unknown> = () => n
   ...buildModel({ persons: [{ id: '1', name: 'Eksempel Person', born: null, died: 1900, years: '', title: '', bio: '', privat: false }], unions: [], parentChild: [] }),
   geo: EMPTY_GEO,
   ...(ufuldstaendig ? { ufuldstaendig: true } : {}),
-  loadGeo,
+  loadGeo: () => loadGeo().then((g) => ({ geo: g, fejl: false })),
 });
 function udskudt<T>() {
   let loes!: (v: T) => void, afvis!: (e: unknown) => void;

@@ -57,6 +57,18 @@ describe('vercel.json: /kortfiler', () => {
   });
 });
 
+// #622: målingen (web/src/maaling.ts) sender kun sidetypen; Referer må ikke røbe person-id'er og søgeord alligevel, og
+// målescriptet må ikke få index.html som svar.
+describe('vercel.json: måling uden persondata (#622)', () => {
+  it('Referrer-Policy sender kun domænet, også til egne adresser', () => {
+    expect(alle.find((h) => h.key === 'Referrer-Policy')?.value).toBe('strict-origin');
+  });
+  it('rewrite til index.html rammer ikke /_vercel/', () => {
+    const { source } = (cfg as unknown as { rewrites: { source: string }[] }).rewrites[0];
+    expect(new RegExp(`^${source}$`).test('/_vercel/speed-insights/script.js')).toBe(false);
+  });
+});
+
 describe('vercel.json: CSP', () => {
   it('har præcis én CSP-header, og den håndhæves', () => {
     expect(csp.map((h) => h.key)).toEqual(['Content-Security-Policy']);

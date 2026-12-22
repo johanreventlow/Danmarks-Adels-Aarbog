@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Personsiden /person/<id> (webredesign fase 3): samme data som panelets udgavetest (Conrad Reventlow), vist som
 // egen side. Mangler siges med ord; henter, tom og fejl er tre tilstande; usikkert slægtskab vises med ordet.
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { buildModel, type AppPerson, type BioSourceVersionV2, type PublicPersonFactRow, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { EMPTY_GEO, buildModel, type AppPerson, type BioSourceVersionV2, type PublicPersonFactRow, type Udgave, type UdgaveFaktaInput } from '@daa/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersonDetailData } from '../../data/public';
 import type { Model } from '../../data/types';
@@ -20,7 +20,7 @@ const vielser = vi.hoisted(() => ({
 vi.mock('../../data/vielser', () => ({
   hentVielsesDatoer: async (ids: string[]) => { vielser.kald.push(ids); return vielser.svar; },
   // #737: tolerant som den rigtige — en fejl giver {} (datoen står alene)
-  hentVielsesSteder: async (ids: string[]) => { vielser.stederKald.push(ids); return vielser.stederFejl ? {} : vielser.steder; },
+  hentVielsesSteder: async (ids: string[], vedFejl?: () => void) => { vielser.stederKald.push(ids); if (vielser.stederFejl) { vedFejl?.(); return {}; } return vielser.steder; },
   hentParKilder: async () => vielser.kilder,
 }));
 vi.mock('../lazyMaps', () => ({
@@ -520,6 +520,32 @@ describe('PersonSide', () => {
     expect(screen.queryByTestId('fakta-pladsholder')).toBeNull();
   });
 
+  it('henter: udgavevælgerens plads holdes kun for personer, der står i flere udgaver (R38-21)', () => {
+    const med = (ids: string[]) => ({ ...model, byId: { ...model.byId, '392': { ...model.byId['392'], mergedFrom: ids.map((personId) => ({ personId, linje: null, nr: null, nr_label: null })) } } }) as unknown as Model;
+    const { rerender } = render(<PersonSide {...props({ detail: null, model: med(['392', '1198']) })} />);
+    expect(screen.getByTestId('udgave-pladsholder')).toBeTruthy();
+    rerender(<PersonSide {...props({ detail: null, model: med(['392', '255']) })} />); // to rækker i samme udgave
+    expect(screen.queryByTestId('udgave-pladsholder')).toBeNull();
+    rerender(<PersonSide {...props({ detail: null })} />);
+    expect(screen.queryByTestId('udgave-pladsholder')).toBeNull();
+    rerender(<PersonSide {...props({ model: med(['392', '1198']) })} />);
+    expect(screen.queryByTestId('udgave-pladsholder')).toBeNull();
+  });
+
+  it('henter: overskriften »Biografi« står fast på bred skærm, men vises på telefonen først med teksten', () => {
+    const { unmount } = render(<PersonSide {...props({ detail: null })} />);
+    expect(screen.getByRole('heading', { name: 'Biografi' })).toBeTruthy();
+    unmount();
+    smal.v = true;
+    try {
+      const { rerender } = render(<PersonSide {...props({ detail: null })} />);
+      expect(screen.queryByRole('heading', { name: 'Biografi' })).toBeNull();
+      expect(screen.getAllByRole('status').some((e) => e.textContent === 'Henter …')).toBe(true);
+      rerender(<PersonSide {...props()} />);
+      expect(screen.getByRole('heading', { name: 'Biografi' })).toBeTruthy();
+    } finally { smal.v = false; }
+  });
+
   it('henter ikke ved fejl: ingen pladsholder, kun forklaringen', () => {
     render(<PersonSide {...props({ detail: null, detailError: 'PUBLIC_BIO_SOURCE_V2_UNAVAILABLE' })} />);
     expect(screen.queryByTestId('fakta-pladsholder')).toBeNull();
@@ -581,7 +607,8 @@ describe('PersonSide', () => {
       try {
         const kunInstitution = { ...PORTRAET, titel: '', kunstner: '', datering: '', kildeInstitution: 'Frederiksborgmuseet' } as unknown as MediaItem;
         render(<PersonSide {...props({ detail: detalje({ media: [kunInstitution] }) })} />);
-        expect(screen.getByText(/Frederiksborgmuseet/)).toBeTruthy();
+        expect(screen.getAllByText(/Frederiksborgmuseet/)).toHaveLength(2); // kort ved miniaturen, hel ved kilderne
+        expect(screen.getByTestId('portraet-kreditering').textContent).toBe('Portræt: Frederiksborgmuseet');
       } finally { smal.v = false; }
     });
 
@@ -591,6 +618,31 @@ describe('PersonSide', () => {
         render(<PersonSide {...props({ onVisPraesens: vi.fn() })} />);
         expect(parseFloat(screen.getByRole('button', { name: 'Vis i præsensliste' }).style.minHeight)).toBeGreaterThanOrEqual(44);
       } finally { smal.v = false; }
+    });
+
+    it('billedet er på vej: miniaturens plads holdes; uden billede ingen ramme (R38-21)', () => {
+      smal.v = true;
+      try {
+        const { rerender } = render(<PersonSide {...props({ detail: detalje({ media: null }) })} />);
+        expect(screen.getByTestId('miniature-pladsholder')).toBeTruthy();
+        rerender(<PersonSide {...props()} />);
+        expect(screen.queryByTestId('miniature-pladsholder')).toBeNull();
+      } finally { smal.v = false; }
+    });
+
+    it('familien venter på teksten, men højst 3 sekunder (R38-21)', () => {
+      smal.v = true;
+      vi.useFakeTimers();
+      try {
+        const { rerender } = render(<PersonSide {...props({ detail: null })} />);
+        expect(screen.queryByText('Familie')).toBeNull();
+        act(() => { vi.advanceTimersByTime(3000); });
+        expect(screen.getByText('Familie')).toBeTruthy();
+        rerender(<PersonSide {...props({ detail: null, focusId: '500' })} />);
+        expect(screen.queryByText('Familie')).toBeNull(); // ny person: ny ventetid
+        rerender(<PersonSide {...props({ detail: null, focusId: '500', detailError: 'fejl' })} />);
+        expect(screen.getByText('Familie')).toBeTruthy();
+      } finally { vi.useRealTimers(); smal.v = false; }
     });
 
     it('uden portræt: ingen tom portrætboks', () => {
@@ -705,6 +757,59 @@ describe('PersonSide', () => {
     render(<PersonSide {...props({ model: medGeo })} />);
     expect(screen.getByText('Livsrejse')).toBeTruthy();
     expect((await screen.findByTestId('livsrejse')).textContent).toContain('1 steder');
+  });
+
+  describe('livsrejsen hentes ved behov (R38-22)', () => {
+    const steder = (faktatype: string) => ({ ...detalje().faktaInput!, stedForFakta: { '1': { stedId: 1, navn: 'Prøveby', detalje: null, faktatype } } }) as unknown as PersonDetailData['faktaInput'];
+    const udenGeo = { ...model, geo: EMPTY_GEO } as unknown as Model;
+    const tomGeo = { ...model, geo: { ...EMPTY_GEO } } as unknown as Model;
+
+    it('personen har steder: afsnittet vises og beder om dem', () => {
+      const onBehovGeo = vi.fn();
+      render(<PersonSide {...props({ model: udenGeo, onBehovGeo, detail: detalje({ faktaInput: steder('fødsel') }) })} />);
+      expect(screen.getByText('Livsrejse')).toBeTruthy();
+      expect(onBehovGeo).toHaveBeenCalled();
+    });
+    it('ingen steder, eller kun fakta, kortet ikke bruger: intet afsnit, og intet hentes', () => {
+      const onBehovGeo = vi.fn();
+      const { rerender } = render(<PersonSide {...props({ model: udenGeo, onBehovGeo })} />);
+      rerender(<PersonSide {...props({ model: udenGeo, onBehovGeo, detail: detalje({ faktaInput: steder('titel') }) })} />);
+      expect(screen.queryByText('Livsrejse')).toBeNull();
+      expect(onBehovGeo).not.toHaveBeenCalled();
+    });
+    it('stedopslaget fejlede: svaret er »måske«, og stederne hentes', () => {
+      const onBehovGeo = vi.fn();
+      const { rerender } = render(<PersonSide {...props({ model: udenGeo, onBehovGeo, detail: detalje({ stederUkendt: true }) })} />);
+      expect(onBehovGeo).toHaveBeenCalled();
+      rerender(<PersonSide {...props({ model: tomGeo, onBehovGeo, detail: detalje({ stederUkendt: true }) })} />);
+      expect(screen.queryByText('Livsrejse')).toBeNull(); // hentet: der var ingen
+    });
+    it('vielsesstedernes opslag fejlede: også »måske«', async () => {
+      vielser.stederFejl = true;
+      render(<PersonSide {...props({ model: udenGeo })} />);
+      expect(await screen.findByText('Livsrejse')).toBeTruthy();
+    });
+    it('hentet uden koordinater siges med ord; en fejl siges som fejl og kan prøves igen', () => {
+      const d = detalje({ faktaInput: steder('død') });
+      const onProevGeoIgen = vi.fn();
+      const { rerender } = render(<PersonSide {...props({ model: tomGeo, detail: d })} />);
+      expect(screen.getByText('Stederne kan ikke vises på et kort.')).toBeTruthy();
+      rerender(<PersonSide {...props({ model: tomGeo, detail: d, geoFejl: true, onProevGeoIgen })} />);
+      expect(screen.queryByText('Stederne kan ikke vises på et kort.')).toBeNull();
+      expect(screen.getByText(/Kortet kunne ikke hentes/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+      expect(onProevGeoIgen).toHaveBeenCalled();
+    });
+  });
+
+  it('billeder: på vej, fejlet og ingen er tre forskellige svar (R38-23)', () => {
+    const { rerender } = render(<PersonSide {...props({ detail: detalje({ media: null }) })} />);
+    expect(screen.getByText('Henter billeder …')).toBeTruthy();
+    rerender(<PersonSide {...props({ detail: detalje({ mediaFejl: true }) })} />);
+    expect(screen.getByText('Billederne kunne ikke hentes.')).toBeTruthy();
+    expect(screen.queryByText('Intet portræt i Aarbogen.')).toBeNull();
+    rerender(<PersonSide {...props()} />);
+    expect(screen.getByText('Intet portræt i Aarbogen.')).toBeTruthy();
   });
 
   it('livsrejsen får fokus på personen, navneopslag fra modellen og et klik, der åbner den anden persons side', async () => {

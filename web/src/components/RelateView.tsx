@@ -2,7 +2,7 @@
 // De to valgte personer ligger i adressen (/slaegtskab?a=&b=), så resultatet kan deles og åbnes direkte.
 // Hver plads har sin egen personvælger (combobox); vejen er en liste af links til personsiderne.
 import { useMemo, useState, type CSSProperties } from 'react';
-import { computeRelationship, type RelationLine } from '@daa/core';
+import { BEGYND_MED_AFDOED, computeRelationship, type RelationLine } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, slaegtskabPath, stamtraePath } from '../data/nav';
@@ -45,12 +45,12 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div role="group" aria-label="Vælg to personer" style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) auto minmax(0, 1fr)', gap: smal ? 10 : 16, alignItems: 'start' }}>
-          <PersonVaelger label="Første person" smal={smal} model={model} valgtId={relA} valgt={a} onVaelg={(id) => onVaelg(id, relB)} />
+          <PersonVaelger label="Første person" smal={smal} model={model} valgtId={relA} valgt={a} onVaelg={(id) => onVaelg(id, relB)} raadVedIngen={BEGYND_MED_AFDOED} />
           <button type="button" aria-label="Byt om på de to personer" title="Byt om" disabled={!relA && !relB} onClick={() => onVaelg(relB, relA)}
             style={{ width: 44, height: 44, marginTop: smal ? 0 : 22, justifySelf: 'center', borderRadius: 11, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
             <svg width={18} height={18} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke={T.ink} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" style={smal ? { transform: 'rotate(90deg)' } : undefined}><path d="M4 7h12l-3-3M16 13H4l3 3" /></svg>
           </button>
-          <PersonVaelger label="Anden person" smal={smal} model={model} valgtId={relB} valgt={b} onVaelg={(id) => onVaelg(relA, id)} />
+          <PersonVaelger label="Anden person" smal={smal} model={model} valgtId={relB} valgt={b} onVaelg={(id) => onVaelg(relA, id)} raadVedIngen={BEGYND_MED_AFDOED} />
         </div>
         {me && relA !== me.id && (
           <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkMuted }}>

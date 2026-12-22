@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { Colors, DitTraeSize, Fonts, NavigationSize, Space, Type } from '@/theme/tokens';
@@ -7,6 +8,7 @@ import { Body, BtnLabel, Serif } from './Typography';
 
 export function DitStamtraeStart() {
   const aabnArk = useAabnSlaegtArk();
+  const router = useRouter();
   return (
     <ScrollView contentContainerStyle={styles.indhold}>
       <View style={styles.intro}>
@@ -26,6 +28,9 @@ export function DitStamtraeStart() {
         <Body size={Type.bodySm.fontSize} color={Colors.inkMuted} style={styles.centreret}>
           Levende personer vises kun med samtykke. Du kan altid ændre valget under Min side.
         </Body>
+        <Pressable onPress={() => router.push('/slaegtskab')} accessibilityRole="button" style={styles.springOver}>
+          <BtnLabel color={Colors.bordeaux} style={styles.centreret}>Er vi i familie? Sammenlign to personer ›</BtnLabel>
+        </Pressable>
         <Pressable onPress={aabnArk} accessibilityRole="button" style={styles.springOver}>
           <BtnLabel color={Colors.bordeaux} style={styles.centreret}>Spring over – udforsk en slægts stamtræ ›</BtnLabel>
         </Pressable>

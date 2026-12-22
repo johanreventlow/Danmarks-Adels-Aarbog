@@ -1,15 +1,11 @@
-// »Er vi i familie?« (webredesign fase 6a) som rene funktioner: forslag i personvælgeren og vejen trin for trin.
-// Selve beregningen bor i @daa/core (computeRelationship); her formes den til visning.
+// »Er vi i familie?« (webredesign fase 6a) som rene funktioner: vejen trin for trin.
+// Selve beregningen bor i @daa/core (computeRelationship); her formes den til visning. Personvælgerens forslag står i soeg.ts.
 //
 // Flyttet fra web/src/data/slaegtskab.ts (mobil-paritet, batch 7), så mobilen viser samme slægtskabslinje over navnet;
 // web re-eksporterer fra den gamle sti.
-import { compareDanish } from './collation';
-import { foldToken } from './navnevarianter';
 import { aneKoen, computeRelationship, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
 import { erTekniskLinje } from './lineage';
 import type { Koen, Konfidens, Model } from './types';
-
-export type PersonForslag = { id: string; name: string; years: string; linje: string | null };
 
 // Linjens navn til at skelne personer med samme navn. Tekniske nøgler vises aldrig. Er personen stamfader til en
 // linje, vises dén (Conrad Reventlow: grevelige linje af 1673, ikke den mecklenborgske, han er født i; telefontest
@@ -19,32 +15,6 @@ export function linjeNavnFor(model: Model, id: string): string | null {
   if (!lin) return null;
   const stifter = lin.list.filter((l) => l.headId === id && !erTekniskLinje(l.linje)).map((l) => l.navn ?? lin.navn[l.linje]).find(Boolean);
   return stifter ?? (lin.byPerson[id] ?? []).filter((k) => !erTekniskLinje(k)).map((k) => lin.navn[k]).find(Boolean) ?? null;
-}
-
-const ord = (s: string) => s.toLowerCase().split(/[\s,.()-]+/).filter(Boolean);
-
-// Forslag til personvælgeren. Et navn rammes, når det indeholder søgeordet, eller når hvert søgeord
-// (stavemåde-foldet, så Detlev finder Detlef) er begyndelsen på et ord i navnet. Rangering: navnet
-// begynder med søgeordet, et ord begynder med det, ellers indeholder det det; så dansk alfabetisk.
-export function personForslag(model: Model, query: string, n = 8): PersonForslag[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const qFold = ord(q).map(foldToken);
-  const ramte: { p: Model['persons'][number]; rang: number }[] = [];
-  for (const p of model.persons) {
-    const navn = p.name.toLowerCase();
-    let rang = -1;
-    if (navn.startsWith(q)) rang = 0;
-    else if (ord(navn).some((w) => w.startsWith(q))) rang = 1;
-    else if (navn.includes(q)) rang = 2;
-    else {
-      const navnFold = ord(navn).map(foldToken);
-      if (qFold.length && qFold.every((t) => navnFold.some((w) => w.startsWith(t)))) rang = 3;
-    }
-    if (rang >= 0) ramte.push({ p, rang });
-  }
-  ramte.sort((a, b) => a.rang - b.rang || compareDanish(a.p.name, b.p.name));
-  return ramte.slice(0, n).map(({ p }) => ({ id: p.id, name: p.name, years: p.years, linje: linjeNavnFor(model, p.id) }));
 }
 
 export type VejTrin = {

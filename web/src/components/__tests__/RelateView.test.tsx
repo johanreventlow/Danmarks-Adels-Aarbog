@@ -100,7 +100,42 @@ describe('RelateView', () => {
   it('ingen forslag siges med ord', () => {
     vis();
     fireEvent.change(screen.getByRole('combobox', { name: 'Anden person' }), { target: { value: 'xyz' } });
-    expect(screen.getByText('Ingen i Aarbogen hedder »xyz«')).toBeTruthy();
+    // Ikke »findes ikke i Aarbogen«: personen kan være nulevende og skjult (#820, R38-03).
+    expect(screen.getByText('Ingen hedder »xyz«. Nulevende personer vises ikke offentligt. Begynd med en afdød forælder, bedste- eller oldeforælder.').getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Anden person' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  describe('mange med samme navn (#820, R38-02)', () => {
+    const mange = buildModel({
+      persons: Array.from({ length: 22 }, (_, i) => ({ ...P(String(i + 1), 'Detlef Prøvesen', i === 21 ? '' : `* ${1600 + i}`, 'mand'), born: i === 21 ? null : 1600 + i })),
+      unions: [], parentChild: [],
+    }) as unknown as Model;
+    const skriv = (value: string) => fireEvent.change(screen.getByRole('combobox', { name: 'Første person' }), { target: { value } });
+
+    it('alle kan nås, og antallet siges', () => {
+      const { p } = vis({ model: mange });
+      skriv('Detlef Prøvesen');
+      const valg = screen.getAllByRole('option');
+      expect(valg).toHaveLength(22);
+      expect(screen.getByText('22 personer. Tilføj et årstal for at finde den rigtige.')).toBeTruthy();
+      fireEvent.click(valg[21]); // uden årstal: kun til at nå i listen
+      expect(p.onVaelg).toHaveBeenCalledWith('22', null);
+    });
+    it('piletasten når den sidste', () => {
+      const { p } = vis({ model: mange });
+      skriv('detlef');
+      const felt = screen.getByRole('combobox', { name: 'Første person' });
+      fireEvent.keyDown(felt, { key: 'ArrowUp' });
+      fireEvent.keyDown(felt, { key: 'Enter' });
+      expect(p.onVaelg).toHaveBeenCalledWith('22', null);
+    });
+    it('et årstal skiller dem, og rådet om årstal forsvinder', () => {
+      vis({ model: mange });
+      skriv('Detlef Prøvesen f. 1610');
+      expect(screen.getAllByRole('option')).toHaveLength(1);
+      expect(screen.queryByText(/Tilføj et årstal/)).toBeNull();
+    });
   });
 
   it('byt om sender pladserne omvendt', () => {
@@ -214,7 +249,7 @@ describe('RelateView', () => {
 
   it('ukendt id i linket: siges ved feltet, intet resultat', () => {
     vis({ relA: '1', relB: '999' });
-    expect(screen.getByText(/Personen i linket findes ikke i Aarbogen/)).toBeTruthy();
+    expect(screen.getByText(/Personen i linket kan ikke vises/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Resultat' })).toBeNull();
   });
 
