@@ -162,17 +162,24 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
     return skiftet;
   };
 
+  // Forælderrækkens sider og den vistes plads lige nu, læst i storen; null når barnet ikke længere er i fokus.
+  const nuTilstand = () => {
+    const s = useStore.getState();
+    const nuVist = s.snapPath[s.snapDepth - 1];
+    if (!s.model || s.aktivtTrae !== traeNoegle || s.focusId !== barn || s.snapPath[s.snapDepth] !== barn || !nuVist) return null;
+    const nuSider = foraeldreSider(s.model, barn, nuVist, s.sporLinje);
+    const nu = sideIndeks(nuSider, nuVist);
+    return nu === -1 ? null : { nuSider, nu };
+  };
+
   // Træk-kontrakten: et slut-event afgøres kun ud fra sit offset og storens tilstand nu (aldrig eventhistorik).
   // kunSkift: iOS' mål ved slip kan kun give et skift; tilbagerul afgøres først af hvilepositionen (momentum-slut).
   const afgoer = (x: number, kunSkift = false) => {
     if (!traekAabent.current || !bredde) return;
     if (kunSkift && Math.abs(x - Math.round(x / bredde) * bredde) > PAA_SIDEN) return;
-    const s = useStore.getState();
-    const nuVist = s.snapPath[s.snapDepth - 1];
-    if (!s.model || s.aktivtTrae !== traeNoegle || s.focusId !== barn || s.snapPath[s.snapDepth] !== barn || !nuVist) return;
-    const nuSider = foraeldreSider(s.model, barn, nuVist, s.sporLinje);
-    const nu = sideIndeks(nuSider, nuVist);
-    if (nu === -1) return;
+    const tilstand = nuTilstand();
+    if (!tilstand) return;
+    const { nuSider, nu } = tilstand;
     const side = Math.round(x / bredde);
     if (Math.abs(x - side * bredde) > PAA_SIDEN) { rulRulTil(nu); return; } // mellem to sider
     if (side === nu) return;
@@ -183,6 +190,14 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
     if (!vaelg(maal.id)) { slipSkift.current = null; rulRulTil(nu); }
   };
   const rulRulTil = (side: number) => rulRef.current?.scrollTo({ x: side * bredde, animated: true });
+
+  // Et linjeskift eller nyt barn lukker trækket, men rækkens momentum kan stadig lande på den gamle plads: rul
+  // tilbage til den viste side uden at vælge nogen.
+  const retTilVist = (x: number) => {
+    const tilstand = nuTilstand();
+    if (!bredde || !tilstand || Math.abs(x - tilstand.nu * bredde) <= PAA_SIDEN) return;
+    rulRef.current?.scrollTo({ x: tilstand.nu * bredde, animated: false });
+  };
 
   const naboer = [sider[indeks - 1], sider[indeks + 1]].filter((s): s is Side => !!s && s.gyldig);
   const handlinger = naboer.map((s) => ({ name: `vis-${s.id}`, label: handlingTekst(model, sider, s) }));
@@ -204,7 +219,11 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
           const maal = e.nativeEvent.targetContentOffset;
           if (maal) afgoer(maal.x, true);
         }}
-        onMomentumScrollEnd={(e) => afgoer(e.nativeEvent.contentOffset.x)}
+        onMomentumScrollEnd={(e) => {
+          const { x } = e.nativeEvent.contentOffset;
+          if (traekAabent.current) afgoer(x);
+          else retTilVist(x);
+        }}
       >
         {sider.map((side, si) => {
           const erVist = si === indeks;

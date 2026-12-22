@@ -338,6 +338,30 @@ test('et sent slut-event efter linjeskift vælger ingen forælder', async () => 
   expect(useStore.getState().foraeldreValg).toEqual({});
 });
 
+test('sent slut-event efter linjeskift: rækken rulles tilbage til den viste side uden valg', async () => {
+  start(byg());
+  await render(<Ramme />);
+  const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
+  begynd();
+  act(() => useStore.getState().setSporLinje('kvinde'));
+  rul.mockClear(); // synken ved skiftet er ikke det, der prøves
+  momentum(B); // det gamle stryg lander på side 1, mens den viste mor er side 0
+  expect(rul.mock.calls).toEqual([[{ x: 0, animated: false }]]);
+  expect(vaelg).not.toHaveBeenCalled();
+  expect(vist()).toBe('else');
+});
+
+test('almindeligt skift: hviler rækken på den viste side, rulles der ikke en ekstra gang', async () => {
+  start(byg());
+  await render(<Ramme />);
+  const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
+  rul.mockClear();
+  begynd();
+  momentum(B);
+  momentum(B);
+  expect(rul.mock.calls).toEqual([[{ x: B, animated: false }]]);
+});
+
 test('kvindelinje: mor er side 1, far side 2, og swipe til far virker', async () => {
   start(byg());
   useStore.getState().setSporLinje('kvinde');

@@ -1286,7 +1286,7 @@ test.each([
     'Hendes forældre er ikke registreret'],
   ['forælder af ukendt køn', { ...holm, persons: holm.persons.map((p) => p.id === 'else' ? { ...p, koen: null } : p) },
     'Forældrene er ikke registreret'],
-])('noten over rækken: %s', async (_navn, db, note) => {
+])('noten om manglende forældre: %s', async (_navn, db, note) => {
   const view = await visHolm(db);
   if (useStore.getState().snapPath[0] !== 'else') {
     // Under faren (Olav øverst, en mand) er der ingen note.
@@ -1305,6 +1305,11 @@ test.each([
   const bund = StyleSheet.flatten(view.getByText(note).props.style).marginBottom;
   expect(bund).toBeGreaterThan(ETIKET_OVER_KORT);
   expect(bund).toBeLessThanOrEqual(ETIKET_OVER_KORT + 8);
+  // To led nede står noten stadig kun over kortet, ikke ved forælderrækkens FAR/MOR.
+  act(() => useStore.getState().moveSnapGen(2));
+  expect(useStore.getState()).toMatchObject({ snapPath: ['else', 'ida', 'per'], snapDepth: 2 });
+  expect(view.getAllByText(note)).toHaveLength(1);
+  expect(within(view.getByTestId('foraelder-etiketlinje')).queryByText(note)).toBeNull();
 });
 
 // #714: båndet står over træet; hjælpeteksten øverst, vejbeskrivelsen under.
