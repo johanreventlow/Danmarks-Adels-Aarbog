@@ -278,6 +278,16 @@ describe('Redaktionens egne ejerforhold', () => {
     expect(mocks.fetchPersonRelationer).toHaveBeenLastCalledWith('-1', { redaktion: true });
   });
 
+  test('kan relationerne ikke hentes igen efter afvisningen, siger intet, at ændringen er gemt (#552)', async () => {
+    mocks.fetchPersonRelationer.mockResolvedValueOnce([relation(EGET)]).mockRejectedValue(new Error('opdigtet hentefejl'));
+    afvis();
+    render(<Redaktion />);
+    await traekTilbage();
+    expect(await screen.findByText(/Relationerne kunne ikke hentes igen/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Ændringen er gemt/);
+    expect(screen.getByText('Træk ejerforholdet tilbage fejlede')).toBeTruthy();
+  });
+
   test('et sent svar på genhentningen rammer ikke en anden person', async () => {
     let svar: (v: unknown) => void = () => {};
     mocks.fetchPersonRelationer.mockResolvedValueOnce([relation(EGET)])

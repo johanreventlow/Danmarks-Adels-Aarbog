@@ -34,11 +34,11 @@ vi.mock('../../../data/redaktionWrite', async (orig) => ({
 }));
 vi.mock('../../HistorikPanel', () => ({
   HistorikPanel: (p: {
-    type: string; id: string; revision: number; dryRun?: boolean;
+    type: string; id: string; revision: number;
     fortryd?: (s: HistorikSaet, valgt: { type: string; id: number }, force?: boolean) => Promise<FortrydUdfald>;
   }) => (
     <>
-      <div data-testid="historik" data-dry-run={p.dryRun} data-revision={p.revision}>{`${p.type}:${p.id}`}</div>
+      <div data-testid="historik" data-revision={p.revision}>{`${p.type}:${p.id}`}</div>
       <button type="button" onClick={() => void p.fortryd?.(SAET, { type: p.type, id: Number(p.id) }, false)}>Fortryd fra Historik</button>
     </>
   ),
@@ -659,7 +659,6 @@ describe('StedPlacering · fælles spærre', () => {
   it('fortryd i dry-run genindlæser hverken liste, register eller samme steds brug', async () => {
     const { fortryd } = monter(true);
     await aabnSted();
-    expect(screen.getByTestId('historik').getAttribute('data-dry-run')).toBe('true');
     await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
     expect(fortryd).toHaveBeenCalledWith(SAET, expect.anything(), false);
     expect(mocks.liste).toHaveBeenCalledTimes(1);

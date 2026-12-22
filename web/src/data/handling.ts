@@ -23,11 +23,29 @@ export function medFrist<T>(kald: PromiseLike<T>, ms: number): Promise<T | typeo
 }
 
 export class UafklaretFejl extends Error {} // svaret kom aldrig, og intet blev fundet
-export class GemtUdenSvarFejl extends Error {} // ændringen er fundet, men svaret, kalderen skal bruge, er tabt
+/** Ændringen er fundet, men svaret, kalderen skal bruge, er tabt. `noegle`: handlingens nøgle, så kvitteringen kan slå den op. */
+export class GemtUdenSvarFejl extends Error {
+  constructor(besked: string, readonly noegle = '') { super(besked); }
+}
 export class LoggetUdFejl extends Error {
   /** `sendt`: mindst ét skrivekald i handlingen er sendt, så vi kan ikke love, at intet er gemt. */
   constructor(sendt = false) {
     super(sendt ? 'Du er logget ud. Se efter, om ændringen er gemt.' : 'Du er logget ud. Ændringen er ikke gemt.');
+  }
+}
+
+/** Titlen på fejlvinduet: en gemt ændring må ikke hedde en fejl, og et ukendt udfald må ikke hedde hverken gemt eller fejlet. */
+export function skriveFejlTitel(e: unknown, ellers: string): string {
+  if (e instanceof GemtUdenSvarFejl) return 'Ændringen er gemt';
+  if (e instanceof UafklaretFejl) return 'Vi ved ikke, om ændringen er gemt';
+  return ellers;
+}
+
+/** Et delskridt, hvis svar ikke bruges: er det fundet i databasen, er det gennemført. */
+export async function taalTabtSvar<T>(kald: Promise<T>): Promise<T | undefined> {
+  try { return await kald; } catch (e) {
+    if (e instanceof GemtUdenSvarFejl) return undefined;
+    throw e;
   }
 }
 

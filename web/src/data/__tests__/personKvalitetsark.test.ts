@@ -23,6 +23,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
+const { GemtUdenSvarFejl, UafklaretFejl } = await import('../handling');
 const { fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl } = await import(
   '../personKvalitetsark'
 );
@@ -324,6 +325,27 @@ describe('retOcrFelt', () => {
     await retOcrFelt(input);
     expect(svar[0].headere).toEqual({ 'x-daa-handling': 'min-noegle' });
     expect(svar[1].headere['x-daa-handling']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('retOcrFelt: svaret går tabt', () => {
+  const TABT = { data: null, error: { message: 'Failed to fetch', code: '' }, status: 0 };
+  const input = { personId: '42', importKey: 'eksempel', recordKey: 'p-042', felt: 'navn' as const,
+    inputFingerprint: 'fp', korrigeret: { value: 'X' }, status: 'rettet' as const };
+  const kald = async (antal: number) => {
+    let n = 0;
+    rpcImpl = () => rpcSvar(n++ === 0 ? TABT : { data: { saet: [], antal }, error: null });
+    return retOcrFelt(input).catch((e: Error) => e) as Promise<Error>;
+  };
+  it('fundet i databasen: gemt uden svar', async () => {
+    const e = await kald(1);
+    expect(e).toBeInstanceOf(GemtUdenSvarFejl);
+    expect(oversaetOcrFejl(e)).toMatch(/^Ændringen er gemt, men svaret gik tabt/);
+  });
+  it('ikke fundet: uafklaret, ikke »Ukendt fejl«', async () => {
+    const e = await kald(0);
+    expect(e).toBeInstanceOf(UafklaretFejl);
+    expect(oversaetOcrFejl(e)).toMatch(/^Vi fik intet svar, så vi ved ikke/);
   });
 });
 

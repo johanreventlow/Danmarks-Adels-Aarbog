@@ -814,7 +814,7 @@ describe('Steders kvittering', () => {
   // Fortrydelsen fra personsidens egen historik.
   const fortrydPaaPersonen = async () => {
     fireEvent.click(within((await screen.findAllByTestId('historik-raekke'))[1]).getByRole('button', { name: 'Fortryd' }));
-    if (screen.queryByRole('dialog', { name: 'Fortryd ændringen?' })) klik(/^Fortryd for|^Fortryd$/);
+    if (screen.queryByRole('dialog', { name: 'Fortryd ændringen?' })) klik(/^Fortryd hele ændringen$|^Fortryd$/);
     await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
   };
   const visPerson = async () => {
@@ -1017,17 +1017,89 @@ describe('Steders kvittering', () => {
   });
 
   // --- Udfaldet af rudens egen skrivning ---
-  test('går svaret på en sammenlægning tabt, siger dialogen, at den er gemt, og ingen fortrydelse kan lukke den imens', async () => {
+  test('går svaret på en sammenlægning tabt, lukkes dialogen, kvitteringen siger, at den er gemt, og ingen fortrydelse kan lukke den imens', async () => {
     const knap = await (async () => { await vis(); await placer('Eksempelrup'); return aabnSammenlaeg(); })();
     let slip!: (v: unknown) => void;
     svar.red_sammenlaeg_sted = () => new Promise((r) => { slip = r; });
     fireEvent.click(knap);
     await waitFor(() => expect(sendtePar()).toHaveLength(1));
     expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+    steder = [B];
     await act(async () => { slip(tabtSvar); });
-    expect(await within(screen.getByRole('dialog', { name: /^Læg ›/ })).findByText(/Ændringen er gemt, men svaret gik tabt/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Læg ›/ })).toBeNull());
+    expect(kvittering().getByText(/Svaret gik tabt undervejs, men ændringen er gemt/)).toBeTruthy();
+    expect(raekken('Eksempelby')).toBeNull();
     expect(screen.queryByText(/så dette er ikke gemt/)).toBeNull();
-    expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+    expect(sendtePar()).toHaveLength(1);
+  });
+
+  // --- B4: tabt svar på en skrivning i Steder ---
+  const ukendt = () => { svar.red_min_handling = () => ({ data: { saet: [], antal: 0 }, error: null }); };
+  test('et gods, der er placeret, men hvis svar gik tabt, kaldes gemt, aldrig »ikke gemt«, og godsets sted vælges', async () => {
+    const GODS = { id: '900301', navn: 'Eksempelgård', slags: 'gård', sted_id: null, ejerforhold: 0, laast_7b: false };
+    let godser = [GODS] as unknown[];
+    mocks.liste.mockImplementation(async () => ({ steder, godser }));
+    svar.red_placer_gods = () => { steder = [A, B, sted('900302', 'Eksempelgård', { lat: 55.1, lon: 10.2, godssted_for: ['900301'], godser: 1 })]; godser = []; return tabtSvar; };
+    await vis();
+    await raekke('Eksempelgård');
+    skriv(koord(), '55.1, 10.2');
+    klik('Gem');
+    await waitFor(() => expect(kvittering().getByText(/Svaret gik tabt undervejs, men ændringen er gemt/)).toBeTruthy());
+    expect(screen.queryByText(/ikke gemt/)).toBeNull();
+    expect(ugemteFormularer()).toEqual([]);
+    expect(kald('red_placer_gods')).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByText(/Vælg et sted eller et gods/)).toBeNull());
+  });
+
+  test('uklart udfald, men godset er placeret: teksten kaldes ikke »ikke gemt«', async () => {
+    ukendt();
+    mocks.liste.mockImplementation(async () => ({ steder, godser: steder.length > 2 ? [] : [{ id: '900301', navn: 'Eksempelgård', slags: 'gård', sted_id: null, ejerforhold: 0, laast_7b: false }] }));
+    svar.red_placer_gods = () => { steder = [A, B, sted('900302', 'Eksempelgård', { lat: 55.1, lon: 10.2, godssted_for: ['900301'], godser: 1 })]; return tabtSvar; };
+    await vis();
+    await raekke('Eksempelgård');
+    skriv(koord(), '55.1, 10.2');
+    klik('Gem');
+    expect(await screen.findByText(/Vi ved ikke, om dette er gemt/)).toBeTruthy();
+    expect(screen.queryByText(/så dette er ikke gemt/)).toBeNull();
+  });
+
+  test('et nyt sted, der er gemt uden svar: dialogen lukker, så det ikke oprettes igen', async () => {
+    svar.red_opret_sted = () => { steder = [A, B, sted('900003', 'Eksempelholm')]; return tabtSvar; };
+    await vis();
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+    klik('+ Nyt sted');
+    const d = within(await screen.findByRole('dialog', { name: 'Nyt sted' }));
+    skriv(d.getByLabelText('Navn'), 'Eksempelholm');
+    fireEvent.click(d.getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nyt sted' })).toBeNull());
+    expect(screen.getByText(/Stedet er gemt, men svaret gik tabt/)).toBeTruthy();
+    expect(ugemteFormularer()).toEqual([]);
+  });
+
+  test('et nyt sted med uklart udfald: dialogen og navnet bliver stående, og listen hentes igen', async () => {
+    ukendt();
+    svar.red_opret_sted = () => tabtSvar;
+    await vis();
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+    klik('+ Nyt sted');
+    const d = within(await screen.findByRole('dialog', { name: 'Nyt sted' }));
+    skriv(d.getByLabelText('Navn'), 'Eksempelholm');
+    const hentet = mocks.liste.mock.calls.length;
+    fireEvent.click(d.getByRole('button', { name: 'Gem' }));
+    expect(await d.findByText(/vi ved ikke, om ændringen er gemt/)).toBeTruthy();
+    expect(d.getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelholm');
+    await waitFor(() => expect(mocks.liste.mock.calls.length).toBe(hentet + 1));
+  });
+
+  test('en sammenlægning med uklart udfald, der slog igennem: beskeden står, og teksten kaldes ikke »ikke gemt«', async () => {
+    ukendt();
+    await vis();
+    const knap = await aabnSammenlaeg();
+    svar.red_sammenlaeg_sted = () => { steder = [B]; return tabtSvar; };
+    fireEvent.click(knap);
+    await waitFor(() => expect(raekken('Eksempelby')).toBeNull());
+    await waitFor(() => expect(screen.getByText(/vi ved ikke, om ændringen er gemt/)).toBeTruthy());
+    expect(screen.queryByText(/så dette er ikke gemt/)).toBeNull();
   });
 
   test('er Steder åben og selv i gang, venter fortrydelsen, til ruden er færdig', async () => {
@@ -1332,7 +1404,7 @@ describe('Steders kvittering', () => {
     svar.red_min_handling = opslagsfejl;
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     fireEvent.click(await fortrydKnap());
-    await screen.findByRole('dialog', { name: 'Fortryd fejlede' });
+    await screen.findByRole('dialog', { name: 'Vi ved ikke, om ændringen er gemt' });
     await iRo();
     expect(raekken('Eksempelmose')).toBeNull();
     // Den landede først efter genhentningen: listen skal hentes igen, når databasen siger, at den er fortrudt.
@@ -1341,7 +1413,7 @@ describe('Steders kvittering', () => {
     fireEvent.click(await fortrydKnap());
     await waitFor(() => expect(tekst()).toBe('Ændringen er allerede fortrudt: Sted slettet'));
     expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
-    expect(screen.queryByRole('dialog', { name: 'Fortryd fejlede' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /fejlede|Vi ved ikke/ })).toBeNull();
     await waitFor(() => expect(raekken('Eksempelmose')).toBeTruthy());
     await waitFor(() => expect(nytSted().disabled).toBe(false));
   });

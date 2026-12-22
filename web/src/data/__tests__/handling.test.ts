@@ -355,3 +355,10 @@ describe('sletning og øvetilstand', () => {
     expect(performUpload).not.toHaveBeenCalled();
   });
 });
+
+describe('pladsholderen for et navnløst gods', () => {
+  it('sendes aldrig som navn', async () => {
+    await expect(submitChange({ art: 'saetEstate', subjektType: 'estate', subjektId: '900001', payload: { navn: '(uden navn)', slags: 'gård' } }, R)).rejects.toThrow();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});

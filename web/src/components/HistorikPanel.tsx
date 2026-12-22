@@ -24,8 +24,6 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
   /** Tæller op efter hver skrivning: listen hentes igen, uden at de viste rækker forsvinder imens. */
   revision: number;
   travl?: boolean;
-  /** Panelet behøver den ikke selv: i øvetilstand skrives intet, så revision tæller ikke op. */
-  dryRun?: boolean;
   fortryd: ReturnType<typeof useFortryd>['fortryd'];
 }) {
   const noegle = `${type}:${id}`;

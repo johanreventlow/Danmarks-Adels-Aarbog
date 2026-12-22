@@ -1,12 +1,13 @@
 // Redaktion → Steder (#602): arbejdsliste over steder og godser uden (eller med lånt/omtrentligt) punkt og et kort,
 // hvor redaktøren placerer dem. Siden ejer listen og alle skrivninger (submitChange: dry-run/rolle som resten af
 // Redaktion); den valgte række bliver stående efter gem, og et gods går over i det nye godssted.
-import type { HistorikSaet } from '@daa/core';
+import { UDEN_NAVN, type HistorikSaet } from '@daa/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { T } from '../../theme';
 import { hentKortredaktoerListe, hentStedBrug, hentStedRegister, hentStedTyper, vistVedUdenPunkt, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
 import { aendringTekst, tekniskKald } from '../../data/aendringTekst';
-import { laesOpretStedSvar, oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
+import { GemtUdenSvarFejl, UafklaretFejl } from '../../data/handling';
+import { laesOpretStedSvar, oversaetFejl, planCall, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
 import { forladSikkert, ugemteFormularer, ugemteLinjer, useMeldGemt } from '../../data/ugemt';
 import { bekraeftUgemt, spoergKunForRedaktionen, useBekraeft } from '../BekraeftDialog';
 import { HistorikPanel } from '../HistorikPanel';
@@ -71,9 +72,16 @@ export type StedDialogProps = {
 
 type Ugemt = { noegler: string[]; linjer: string[] };
 // Tekst, der forsvandt uden at være gemt. Hver linje husker, om stedet forsvandt, eller kun en dialog.
-type Tabt = { linje: string; stedetVaek: boolean };
-const medTabt = (linjer: string[], stedetVaek = false) => (nu: Tabt[]): Tabt[] =>
-  [...nu.filter((t) => !linjer.includes(t.linje)), ...linjer.map((linje) => ({ linje, stedetVaek }))];
+// 'uvist': den forsvandt efter et gem uden svar, så den kan være gemt.
+type TabtGrund = 'stedetVaek' | 'dialog' | 'uvist';
+type Tabt = { linje: string; grund: TabtGrund };
+const TABT_OVERSKRIFT: Record<TabtGrund, string> = {
+  stedetVaek: 'Stedet kunne ikke længere vises, så dette er ikke gemt:',
+  dialog: 'Dialogen blev lukket, så dette er ikke gemt:',
+  uvist: 'Vi ved ikke, om dette er gemt. Se efter på stederne, før du skriver det igen:',
+};
+const medTabt = (linjer: string[], grund: TabtGrund = 'dialog') => (nu: Tabt[]): Tabt[] =>
+  [...nu.filter((t) => !linjer.includes(t.linje)), ...linjer.map((linje) => ({ linje, grund }))];
 const SAMMENLAEG_LUKKET = '»Læg sammen« er lukket efter fortrydelsen. Åbn den igen for at se et nyt forslag.';
 
 // Det ugemte i højre rude, der hører til ét sted eller gods: punktet og en navneform.
@@ -152,7 +160,8 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const senesteListe = useRef<KortListe | null>(null); // til fortrydelsen, der må se den netop hentede liste
   const senesteRegister = useRef<Map<string, RegisterSted>>(new Map());
   // efterAendring: der er netop skrevet, så fejler listen, er det viste forældet.
-  const genindlaes = useCallback(async (efterAendring = false) => {
+  // uvist: skrivningens udfald er ukendt, så tekst, der forsvinder med stedet, må ikke kaldes »ikke gemt«.
+  const genindlaes = useCallback(async (efterAendring = false, uvist = false) => {
     const laesning = ++laeseRev.current;
     await Promise.all([
       hentKortredaktoerListe().then((liste) => {
@@ -161,7 +170,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         const { current: valgt } = valgtNu;
         if (valgt !== null && !byggRaekker(liste).some((r) => r.noegle === valgt)) {
           const { linjer } = ugemtPaa(valgt);
-          if (linjer.length) setTabt(medTabt(linjer, true));
+          if (linjer.length) setTabt(medTabt(linjer, uvist ? 'uvist' : 'stedetVaek'));
         }
         senesteListe.current = liste;
         setListe(liste);
@@ -183,7 +192,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         setRegister(senesteRegister.current);
         setRegisterFejl(fejlTekst(e));
         const linjer = ugemteLinjer('kort:ret-navn');
-        if (linjer.length) setTabt(medTabt(linjer));
+        if (linjer.length) setTabt(medTabt(linjer, uvist ? 'uvist' : 'dialog'));
         setAabenDialog((dialog) => dialog?.art === 'retNavn' ? null : dialog);
       }),
     ]);
@@ -220,7 +229,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const laastIds = useMemo(() => new Set(raekker.filter((r) => r.kind === 'sted' && r.laast).map((r) => r.id)), [raekker]);
   // Årsager til at et navn ser snavset ud (importen: »i Kbhvn.«, »Adelgade s.st.« …), pr. række.
   const mistanke = useMemo(
-    () => new Map(raekker.map((r) => [r.noegle, r.navn === '(uden navn)' ? [] : mistaenkeligeNavn(r.navn)])),
+    () => new Map(raekker.map((r) => [r.noegle, r.navn === UDEN_NAVN ? [] : mistaenkeligeNavn(r.navn)])),
     [raekker],
   );
   const synlige = useMemo(() => {
@@ -252,7 +261,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   // Efter en genhentning, ruden ikke selv har skrevet til: valget beskæres til de fakta, der stadig står på stedet.
   // Flytningen får intet kildested med, så et forældet id ville flytte et faktum fra det sted, det nu ligger på.
   // »noegle« er det sted, der var valgt, da genhentningen begyndte: valget og dialogen hører til det.
-  async function proevValgEfter(noegle: string | null) {
+  async function proevValgEfter(noegle: string | null, uvist = false) {
     const flyt = aabenDialog?.art === 'flyt' ? aabenDialog : null;
     const ids = [...new Set([...valgteFakta, ...(flyt?.factIds ?? [])])];
     if (!noegle?.startsWith('sted:') || valgtNu.current !== noegle || ids.length === 0) return;
@@ -273,7 +282,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     setAabenDialog((dialog) => (dialog?.art !== 'flyt' ? dialog : lukFlyt ? null : { ...dialog, factIds: [...dialog.factIds] }));
     if (lukFlyt) {
       const linjer = ugemteLinjer(`kort:flyt:${noegle.slice(5)}`);
-      if (linjer.length) setTabt(medTabt(linjer));
+      if (linjer.length) setTabt(medTabt(linjer, uvist ? 'uvist' : 'dialog'));
     }
     if (!mistet) {
       if (lukFlyt) {
@@ -316,11 +325,19 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     setTravl(false);
   }
 
-  async function genindlaesEfterAendring() {
-    await genindlaes(true);
+  async function genindlaesEfterAendring(uvist = false) {
+    await genindlaes(true, uvist);
     rydFaktavalg();
     setRevision((n) => n + 1);
     setAabenDialog((dialog) => dialog?.art === 'flyt' ? null : dialog);
+  }
+
+  // Efter et ukendt udfald: vis, hvad der faktisk står i databasen, men luk ikke dialogen og ryd ikke valget uden grund.
+  async function genindlaesEfterUvist() {
+    const noegle = valgtNu.current;
+    await genindlaes(true, true);
+    await proevValgEfter(noegle, true);
+    setRevision((n) => n + 1);
   }
 
   // naarGemt kaldes, så snart databasen har bekræftet (aldrig i øvetilstand), før listen hentes igen.
@@ -344,9 +361,17 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
       try {
         res = await send(change, { dryRun, role });
       } catch (e) {
-        // En afvist eller uafklaret sletning betyder, at listen ikke længere passer: stedet er i brug eller måske væk.
-        if (placering || change.art === 'sletSted') await genindlaesEfterAendring();
-        return { ok: false, fejl: strukturFejl(e) };
+        if (!(e instanceof GemtUdenSvarFejl)) {
+          // En afvist eller uafklaret sletning betyder, at listen ikke længere passer: stedet er i brug eller måske væk.
+          if (placering || change.art === 'sletSted') await genindlaesEfterAendring(e instanceof UafklaretFejl);
+          else if (e instanceof UafklaretFejl) {
+            setFejl(fejlTekst(e)); // står også, hvis dialogen lukkes, fordi ændringen viser sig at være sket
+            await genindlaesEfterUvist();
+          }
+          return { ok: false, fejl: strukturFejl(e) };
+        }
+        // Gemt; kun svaret mangler. Resten er som efter ethvert andet gem.
+        res = { dryRun: false, direkte: true, call: planCall(change, role), noegle: e.noegle, result: undefined, svarTabt: true };
       }
 
       if (res.dryRun) {
@@ -368,7 +393,10 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         }
       }
       await genindlaesEfterAendring();
-      let id: unknown = kendtId ?? (change.art === 'placerGods' ? res.result : null);
+      // Uden svar findes godsets nye sted på den liste, der netop er hentet.
+      const godsSted = change.art !== 'placerGods' ? null : res.result
+        ?? senesteListe.current?.steder.find((s) => s.godssted_for.includes(change.subjektId))?.id ?? null;
+      let id: unknown = kendtId ?? godsSted;
       let intetGemt = false;
       if (change.art === 'opretSted') {
         try {
@@ -383,7 +411,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
           ...(k?.visMaal ? { vis: { tekst: `Vis ›${k.maalNavn}‹`, post: { entity: 'steder' as const, id: k.maalId } } } : {}),
         });
       }
-      return { ok: true, result: res.result };
+      return { ok: true, result: godsSted ?? res.result };
     });
     return operation ?? { ok: false, fejl: strukturFejl(new Error('En anden handling er i gang.')) };
   }
@@ -672,11 +700,11 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         {valgBesked ? <div aria-live="polite" style={{ margin: '12px 22px 0', fontSize: 13, color: T.danger }}>{valgBesked}</div> : null}
         {tabt.length ? (
           <div aria-live="polite" style={{ margin: '12px 22px 0', fontSize: 13, color: T.danger }}>
-            {[true, false].map((vaek) => {
-              const linjer = tabt.filter((t) => t.stedetVaek === vaek);
+            {(['stedetVaek', 'dialog', 'uvist'] as const).map((grund) => {
+              const linjer = tabt.filter((t) => t.grund === grund);
               return linjer.length ? (
-                <div key={String(vaek)}>
-                  {vaek ? 'Stedet kunne ikke længere vises, så dette er ikke gemt:' : 'Dialogen blev lukket, så dette er ikke gemt:'}
+                <div key={grund}>
+                  {TABT_OVERSKRIFT[grund]}
                   <ul style={{ margin: '4px 0', paddingLeft: 20 }}>{linjer.map((t) => <li key={t.linje}>{t.linje}</li>)}</ul>
                 </div>
               ) : null;
@@ -723,7 +751,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
               <details ref={historikRef} style={{ flexShrink: 0, padding: '0 22px 12px' }}>
                 <summary style={{ cursor: 'pointer', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, margin: '8px 0 10px' }}>Historik</summary>
                 <HistorikPanel key={valgtRaekke.noegle} type={valgtRaekke.kind === 'gods' ? 'estate' : 'place'} id={valgtRaekke.id}
-                  revision={revision} dryRun={dryRun} travl={travl} fortryd={fortrydSted} />
+                  revision={revision} travl={travl} fortryd={fortrydSted} />
               </details>
             ) : null}
           </>
@@ -740,6 +768,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         <NytStedDialog register={register} typer={typer} korSted={korSted} dryRunTekst={dryRunVisning} advar={advar} spaerret={travl}
           onLuk={lukDialog} onFaerdig={(id, resultat) => {
             lukDialog();
+            if (id === null) { setBesked(resultat); return; }
             setBesked(`Nyt sted: ${resultat}`); // står der, hvis redaktøren bliver på det viste sted for at gemme dét
             // Et almindeligt »Gemt.« siger kvitteringen; kun det, den ikke siger, gentages ved stedet.
             vaelgSted(id, resultat === 'Gemt.' ? undefined : () => setBesked(resultat));

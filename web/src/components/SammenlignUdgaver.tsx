@@ -13,8 +13,8 @@ import {
   fetchKandidatDetalje, fetchMatchAudit,
   type KandidatDetalje, type MatchAuditPost, type MatchRelationPar, type SourceRow,
 } from '../data/redaktionRead';
-import { oversaetFejl, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
-import { nyHandling } from '../data/handling';
+import { oversaetFejl, planCall, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
+import { GemtUdenSvarFejl, nyHandling, skriveFejlTitel } from '../data/handling';
 import { SkriveKvittering, kvitteringFraSvar, type Kvittering, type KvitteringPost } from './SkriveKvittering';
 import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './BekraeftDialog';
 import { HistorikPanel } from './HistorikPanel';
@@ -111,6 +111,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   const [nyKildeId, setNyKildeId] = useState<number | null>(() => senesteKildeId(cache?.sources ?? []));
   const [loading, setLoading] = useState(true);
   const [fejl, setFejl] = useState<string | null>(null);
+  const [fejlTitel, setFejlTitel] = useState('Fejl');
   const [egenKvittering, setEgenKvittering] = useState<Kvittering | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -150,7 +151,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   useEffect(() => {
     let alive = true;
     const epoke = cacheEpoke;
-    setLoading(true); setFejl(null);
+    setLoading(true); setFejl(null); setFejlTitel('Fejl');
     Promise.all([
       fetchSources(), fetchMatchPersoner(), fetchIkkeSammeSomPar(), fetchSammeSomPar(),
       fetchFamilyGraph(),
@@ -379,10 +380,15 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     onSuccess?: (result: Awaited<ReturnType<typeof submitChange>>) => void | Promise<void>,
     faelles?: string, // nøglen, når handlingen har flere skrivekald
   ): Promise<boolean> => {
-    setBusy(key); setFejl(null); setEgenKvittering(null);
+    setBusy(key); setFejl(null); setFejlTitel('Fejl'); setEgenKvittering(null);
     const sted = onBegynd?.() || undefined;
     try {
-      const result = await send(change, { dryRun, role, noegle: faelles });
+      const result = await send(change, { dryRun, role, noegle: faelles }).catch((e) => {
+        if (!(e instanceof GemtUdenSvarFejl)) throw e;
+        // Afgørelsen er gemt; kun linkets id mangler. Listerne hentes igen, så den kan fortrydes her.
+        rydSammenlignCache(); setRefresh((r) => r + 1);
+        return { dryRun: false as const, direkte: true, call: planCall(change, role), noegle: e.noegle, result: undefined, svarTabt: true as const };
+      });
       if (onSvar) onSvar(change, result, { sted, ...(faelles === undefined ? {} : { samlet: true }) });
       else setEgenKvittering(kvitteringFraSvar(change, result));
       if ('dryRun' in result && result.dryRun) return false; // øvetilstand: intet er gemt, så intet nulstilles
@@ -390,6 +396,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
       return true;
     } catch (e) {
       setEgenKvittering(null);
+      setFejlTitel(skriveFejlTitel(e, 'Fejl'));
       setFejl(oversaetFejl(String((e as { message?: string })?.message ?? e)));
       return false;
     } finally { setBusy(null); }
@@ -746,7 +753,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
 
       {fejl && (
         <p role="alert" style={{ color: T.bordeaux }}>
-          Fejl: {fejl} <button type="button" onClick={() => setFejl(null)}>Luk</button>
+          {fejlTitel}: {fejl} <button type="button" onClick={() => setFejl(null)}>Luk</button>
         </p>
       )}
 
@@ -965,7 +972,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
       {aktivFane === 'historik' && role === 'redaktion' && fortryd && nyKildeId != null && (
         <section style={{ marginTop: '.75rem' }}>
           <h3>Udgavens publiceringer</h3>
-          <HistorikPanel key={nyKildeId} type="source" id={String(nyKildeId)} revision={revision} dryRun={dryRun} fortryd={fortryd} />
+          <HistorikPanel key={nyKildeId} type="source" id={String(nyKildeId)} revision={revision} fortryd={fortryd} />
         </section>
       )}
 

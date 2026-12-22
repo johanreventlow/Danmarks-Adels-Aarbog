@@ -35,6 +35,12 @@ describe('saveStoryWithSources', () => {
     expect(noegler[2]).not.toBe(noegler[0]);
   });
 
+  it.each([undefined, null])('uden historiens id (%j) gemmes kilderne ikke på historie 0', async (result) => {
+    const run = vi.fn().mockResolvedValue({ dryRun: false, direkte: true, result });
+    await expect(saveStoryWithSources(createChange, kilder, run)).resolves.toEqual({ status: 'invalid-story-id', storyId: null });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('melder komplet gemning først efter både story og kilder er gemt', async () => {
     const run = vi.fn()
       .mockResolvedValueOnce({ dryRun: false, direkte: true, result: 41 })

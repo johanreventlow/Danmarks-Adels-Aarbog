@@ -49,6 +49,15 @@ describe('Feed-styring — Afpublicér spørger først', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  test('en fortrydelse (ny revision) henter listerne igen', async () => {
+    const el = (revision: number) => <FeedStyring role="redaktion" model={model} run={vi.fn()} revision={revision} />;
+    const { rerender } = render(el(0));
+    await screen.findByRole('button', { name: 'Afpublicér' });
+    mocks.fetchPubliceredeStories.mockResolvedValue([]);
+    rerender(el(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Afpublicér' })).toBeNull());
+  });
+
   test('Escape annullerer uden at sende', async () => {
     const run = vi.fn();
     render(<FeedStyring role="redaktion" model={model} run={run} />);

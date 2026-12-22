@@ -19,7 +19,8 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = f
   advar?: boolean;
   /** Siden er optaget eller viser gamle data: der kan skrives i felterne, men hverken gemmes eller gås videre på dem. */
   spaerret?: boolean;
-  onFaerdig: (id: string, besked: string) => void;
+  /** id er null, når stedet er gemt, men svaret gik tabt. */
+  onFaerdig: (id: string | null, besked: string) => void;
   onLuk: () => void;
 }) {
   const feltId = useId();
@@ -50,7 +51,9 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = f
         art: 'opretSted', subjektType: 'place', subjektId: '', payload: { navn: navn.trim(), type, parentId },
       });
       if (svar.ok === false) setFejl(svar.fejl);
-      if (svar.ok === true) {
+      if (svar.ok === true && svar.result === undefined) {
+        onFaerdig(null, 'Stedet er gemt, men svaret gik tabt. Søg det frem på navnet; opret det ikke igen.');
+      } else if (svar.ok === true) {
         const { id, ny } = laesOpretStedSvar(svar.result);
         const udenForListe = type === 'land' || type === 'region';
         const gemt = udenForListe ? `Gemt (#${id}).` : 'Gemt.';

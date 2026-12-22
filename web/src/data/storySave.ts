@@ -64,7 +64,8 @@ export async function saveStoryWithSources(
   if (first.dryRun) return { status: 'dry-run', storyId: originalStoryId };
   if (!first.direkte) return { status: 'staged', storyId: originalStoryId };
 
-  const storyId = originalStoryId ?? Number(first.result);
+  // Uden svar (gemt, men svaret tabt) er id'et ukendt: Number(null) er 0 og ville ligne et id.
+  const storyId = originalStoryId ?? (first.result == null ? NaN : Number(first.result));
   if (!Number.isFinite(storyId)) return { status: 'invalid-story-id', storyId: null };
 
   const sources = await run({

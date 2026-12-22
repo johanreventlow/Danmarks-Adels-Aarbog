@@ -6,6 +6,7 @@
 // - Skifter `noegle` (fx et andet emne), lukkes dialogen, og et sent svar rører ikke en ny dialog.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { T } from '../theme';
+import { skriveFejlTitel } from '../data/handling';
 import { oversaetFejl } from '../data/redaktionWrite';
 import { Dialog } from './kortredaktoer/Dialog';
 
@@ -39,7 +40,7 @@ export function spoergKunForRedaktionen(
 ): (valg: BekraeftValg) => void {
   return (valg) => {
     if (role !== 'redaktion') {
-      valg.udfoer().catch((e: unknown) => visFejl(`${valg.knap} fejlede`, oversaetFejl(String((e as Error)?.message ?? e))));
+      valg.udfoer().catch((e: unknown) => visFejl(skriveFejlTitel(e, `${valg.knap} fejlede`), oversaetFejl(String((e as Error)?.message ?? e))));
       return;
     }
     spoergRedaktion(valg);

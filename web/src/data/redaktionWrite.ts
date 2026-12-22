@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, UDEN_NAVN, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
@@ -287,14 +287,18 @@ export async function resumeMediaUpload(
   mediaId: string,
   large: ResizedVariant,
   variants: ResizedVariant[],
+  { noegle, erAktuel }: { noegle: string; erAktuel?: () => boolean },
 ): Promise<void> {
   for (const step of buildResumeMediaUploadPlan(mediaId, large, variants)) {
     if (step.kind === 'upload') {
+      kraevAktuel(erAktuel, harSendt(noegle));
       await performUpload(step.file, step.storagePath);
       continue;
     }
-    const { error } = await supabase.rpc(step.fn, step.args);
-    if (error) throw new Error(error.message);
+    const svar = await skrivekald(() => supabase.rpc(step.fn, step.args), noegle, erAktuel, harSendt(noegle));
+    // Som ved almindelig upload: flere trin, så ét opslag kan ikke afgøre det. »Færdiggør« kan trygt gentages.
+    if (svar.tabt) throw new UafklaretFejl(UAFKLARET);
+    if (svar.error) throw new Error(svar.error.message);
   }
 }
 
@@ -613,7 +617,7 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const id = parsePostgresBigintId(c.subjektId);
     const p = c.payload || {};
     const navn = typeof p.navn === 'string' ? p.navn.trim() : '';
-    if (id == null || !navn) return null;
+    if (id == null || !navn || navn === UDEN_NAVN) return null; // pladsholderen er ikke et navn
     // Versionsvagten: navn og art sendes altid sammen; tom art = »forventet uden art«.
     const forventet = p.forventet as { navn: string; slags: string | null } | undefined;
     return { fn: 'red_saet_estate', args: { p_estate_id: id, p_navn: navn, p_slags: (p.slags as string | null | undefined) || null,
@@ -1074,6 +1078,7 @@ const FLERE_TRIN = new Set<Change['art']>(['uploadMedia', 'erstatMediaFil', 'udr
 // Personsletningen tolker selv den rå fejl (purgeFejl).
 const RAA_FEJL = new Set<Change['art']>(['sletPersonHelt', 'kvitterPersonPurgeFil']);
 
+const GEMT_UDEN_SVAR = 'Ændringen er gemt, men svaret gik tabt. Hent siden igen, før du fortsætter, så den ikke bliver lavet to gange.';
 const UAFKLARET = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Hent siden igen, og se efter, før du prøver igen.';
 
 const bekraeftede = new Map<string, number>(); // nøgle → antal skrivekald, databasen har bekræftet
@@ -1123,8 +1128,16 @@ async function efterTabtSvar(c: Change, noegle: string, erAktuel?: () => boolean
   });
   if (!fundet) throw uafklaret(c, noegle);
   if (!KLARER_SIG_UDEN_SVAR.has(c.art)) {
-    throw new GemtUdenSvarFejl('Ændringen er gemt, men svaret gik tabt. Hent siden igen, før du fortsætter, så den ikke bliver lavet to gange.');
+    throw new GemtUdenSvarFejl(GEMT_UDEN_SVAR, noegle);
   }
+}
+
+/** Ét skrivekald uden om `submitChange` (kvalitetsarket), med samme frist, opslag og fejltyper ved tabt svar. */
+export async function etSkrivekald(byg: () => ReturnType<typeof supabase.rpc>, noegle: string) {
+  const svar = await skrivekald(byg, noegle);
+  if (!svar.tabt) return svar;
+  if (await fundetIDatabasen(noegle).catch(() => false)) throw new GemtUdenSvarFejl(GEMT_UDEN_SVAR, noegle);
+  throw new UafklaretFejl(UAFKLARET);
 }
 
 // En konflikt efter et uafklaret forsøg kan skyldes vores egen ændring: slå den gamle nøgle op.
@@ -1268,7 +1281,7 @@ export const erAlleredeFortrudt = (besked: string): boolean => /allerede fortrud
 
 /**
  * Fejlteksten for en fortrydelse, brugt af alle fortrydelser. Konflikten (`erFortrydKonflikt`) afgøres af kalderen først.
- * `linjer` er den rå besked til fejlvinduet, når teksten ikke siger, hvad databasen afviste.
+ * Siger teksten ikke, hvad databasen afviste (`FORTRYD_IKKE_HERFRA`), viser kalderen selv den rå besked ved siden af.
  */
 export function fortrydFejlTekst(e: { message: string; code?: string }): string {
   if (erAlleredeFortrudt(e.message)) return 'Ændringen er allerede fortrudt.';

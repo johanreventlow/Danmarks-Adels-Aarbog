@@ -89,6 +89,7 @@ vi.mock('../data/personKvalitetsark', async (importOriginal) => ({
 }));
 
 import { slaaOevetilstandTil } from '../test/oevetilstand';
+import { GemtUdenSvarFejl } from '../data/handling';
 import Redaktion from '../Redaktion';
 
 function session(role: string): RedSession {
@@ -351,6 +352,29 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
     await waitFor(() => expect(mocks.retOcrFelt).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''));
+  });
+
+  // #552: går svaret tabt, må arket ikke modsige databasen.
+  const gemRettelsen = async () => {
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Christian Ditlev Reventlow (rettet)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(mocks.retOcrFelt).toHaveBeenCalledTimes(1));
+  };
+  test('gemt uden svar: rækken hentes, og det kaldes gemt', async () => {
+    mocks.retOcrFelt.mockRejectedValue(new GemtUdenSvarFejl('Ændringen er gemt, men svaret gik tabt.'));
+    mocks.fetchPersonKvalitetsarkRaekke.mockResolvedValue(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (rettet)' }));
+    await gemRettelsen();
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet.*ændringen er gemt/));
+    expect(screen.getByRole('button', { name: 'Christian Ditlev Reventlow (rettet)' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  test('gemt uden svar, og rækken kan ikke hentes: stadig gemt, aldrig en fejl', async () => {
+    mocks.retOcrFelt.mockRejectedValue(new GemtUdenSvarFejl('Ændringen er gemt, men svaret gik tabt.'));
+    mocks.fetchPersonKvalitetsarkRaekke.mockRejectedValue(new Error('opdigtet hentefejl'));
+    await gemRettelsen();
+    expect((await screen.findByRole('dialog', { name: 'Ændringen er gemt' })).textContent).toMatch(/rækken kunne ikke hentes igen/);
   });
 
   test('en afvist gemning lader lokale data stå uændret', async () => {

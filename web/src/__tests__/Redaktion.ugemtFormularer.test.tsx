@@ -533,13 +533,16 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
     expect(kilde()).toBe('5');
     live();
   };
-  test('ny historie uden gyldigt id fra basen: kilderne blev aldrig sendt, så den urørte historie er ugemt', async () => {
+  // Historien er gemt: stod formularen åben, ville næste »Gem« oprette den igen. Kilden, der mangler, nævnes i vinduet.
+  test('ny historie uden gyldigt id fra basen: den kaldes gemt, editoren lukker, og kilden, der ikke blev gemt, nævnes', async () => {
     await aabnForudfyldt();
     mocks.submitChange.mockResolvedValue(svar(false));
     klik('Gem historie');
-    fireEvent.click(within(await screen.findByRole('dialog', { name: /Opret historie fejlede/ })).getByRole('button', { name: 'Luk' }));
-    expect(kilde()).toBe('5');
-    expect(noegler()).toEqual(['historie:ny']);
+    const vindue = await screen.findByRole('dialog', { name: 'Ændringen er gemt' });
+    expect(vindue.textContent).toMatch(/kilderne er ikke gemt.*s\. 5/);
+    expect(noegler()).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Gem historie' })).toBeNull();
+    expect(mocks.submitChange).toHaveBeenCalledTimes(1);
   });
   test('ny historie med forudfyldt kilde, kun kilderne fejler: kilden står og er ugemt, og næste gem sender den (N1)', async () => {
     await aabnForudfyldt();
