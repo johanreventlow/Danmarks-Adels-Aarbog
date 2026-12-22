@@ -132,10 +132,12 @@ test('en besiddelse, der ikke kan hentes, har stadig en hovedoverskrift', async 
   await expect(page.getByRole('heading', { level: 1, name: 'Besiddelserne kunne ikke hentes' })).toBeVisible({ timeout: 25_000 });
 });
 
-test('telefon på tværs: kortet har stadig en brugbar højde', async ({ page }) => {
+test('telefon på tværs: kortet er brugbart og kan rulles forbi', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await page.goto('/slaegt/reventlow/besiddelser?visning=kort');
   const kort = page.locator('.maplibregl-canvas').first();
   await expect(kort).toBeVisible({ timeout: 20_000 });
-  expect((await kort.boundingBox())!.height).toBeGreaterThan(200);
+  const [k, m] = [(await kort.boundingBox())!, (await flade(page).boundingBox())!];
+  expect(k.height).toBeGreaterThan(200);
+  expect(m.height - k.height).toBeGreaterThan(40); // plads til at rulle forbi kortet, som selv tager imod berøring
 });

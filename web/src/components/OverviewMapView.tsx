@@ -67,7 +67,7 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
     : periode ? '' : ' — flere følger efterhånden som slægtens steder kortlægges';
   return (
     <div style={{ padding: '30px clamp(16px, 4vw, 40px) 0' }}>
-    <div style={{ height: smal ? '62vh' : 'calc(100vh - 90px)', minHeight: 400, display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: smal ? '62vh' : 'calc(100vh - 90px)', minHeight: 335, display: 'flex', flexDirection: 'column' }}>
       <ViewHeader title="Slægtens kort" />
       <div style={{ fontSize: 14, color: T.inkMuted, marginTop: 4, marginBottom: 12 }}>
         {geoLoading ? 'Indlæser kortlagte steder…'
