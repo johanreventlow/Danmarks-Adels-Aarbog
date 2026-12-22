@@ -8,6 +8,7 @@
 // `uri` er i dag den samme fil som thumbnailen (kun én størrelse findes endnu) — Slice B
 // (media_variant, planen §1-2) skifter kaldernes uri til en 'large'-variant; denne komponent
 // rører ikke ved dét, den viser bare den uri den får.
+import { StatusBar } from 'expo-status-bar';
 import { SignedImage } from './SignedImage';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Mono, Body } from './Typography';
@@ -29,7 +30,10 @@ export function Lightbox({ items, index, onClose, onNavigate }: {
   const cap = mediaCaption(m);
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    // Ikke `transparent`: over et gennemsigtigt lag bestemmer skærmen nedenunder statuslinjen, og ur og batteri bliver
+    // sorte på sort.
+    <Modal visible backdropColor={BAGGRUND} animationType="fade" onRequestClose={onClose}>
+      <StatusBar style="light" />
       {/* Knapperne er søskende til baggrunden, ikke børn: en trykflade er ét element for VoiceOver, så knapper inde i
           den kan ikke nås (R38-31). Baggrunden er billedet for skærmlæseren; ×-knappen lukker. */}
       <View style={styles.ramme} accessibilityViewIsModal onAccessibilityEscape={onClose}>
@@ -62,11 +66,13 @@ export function Lightbox({ items, index, onClose, onNavigate }: {
   );
 }
 
+const BAGGRUND = '#181614';
+
 const styles = StyleSheet.create({
   ramme: { flex: 1 },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10,8,6,.94)',
+    backgroundColor: BAGGRUND,
     alignItems: 'center',
     justifyContent: 'center',
   },

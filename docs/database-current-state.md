@@ -529,6 +529,20 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 107. Adgangsreglen genbruger sin plan (#622 trin 2): tre DO-blokke fra `db-rls.sql` — LIVE i prod (2026-12-22)
+
+PR #831. Erstatter kun kroppen af tre funktioner; ingen nye tabeller, kolonner, funktioner eller rettigheder, og ingen data er ændret.
+
+- **`person_offentlig(bigint)`** (md5 `cc2eeeac…`, før `af950ed1…`), **`family_offentlig(bigint)`** (`1470daf9…`, før `d61e8121…`) og
+  **`entitet_offentlig(text,bigint)`** (`bf081285…`, før `3e77f9ef…`): plpgsql i stedet for sql, med de samme betingelser.
+- **Udrulning:** backup `~/.private/adgangsregel-622/daa-prod-20261222194959-foer-adgangsregel-622.dump`, generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, gæstekontrol, blokke, verify og gæstekontrol igen i én
+  transaktion. 6769 ændringssæt og 26416 hændelser.
+- **Synlighed:** en gæst ser præcis de samme rækker før og efter. 1726 personer, 2166 familiemedlemmer, 7290 fakta, 2757 forhold, 1100
+  biografier, 984 noter, 3931 hændelser og 187 medier.
+- **Kontrol efter:** verify-enheden `adgangsregel-622` er grøn i prod.
+- **Tilbagerulning:** `zsh tools/adgangsregel-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`.
+
 ## 106. Navnet i ændringsloggen før en fuld sletning (#783 trin 1): blokken `person-navn-i-log` — LIVE i prod (2026-12-22)
 
 PR #837. Tilføjer én læsefunktion; ingen tabeller, kolonner eller data er ændret.

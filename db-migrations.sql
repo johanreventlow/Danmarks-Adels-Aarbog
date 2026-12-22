@@ -11192,16 +11192,18 @@ BEGIN
      AND to_regprocedure('public.media_synlig_anon(bigint)') IS NOT NULL THEN
     EXECUTE $function$
       create or replace function public.entitet_offentlig(p_type text, p_id bigint)
-      returns boolean language sql stable security definer set search_path = public as $body$
-        select case
+      returns boolean language plpgsql stable security definer set search_path = public as $body$
+      begin
+        return case
           when p_type = 'person' then public.person_offentlig(p_id)
           when p_type = 'family' then public.family_offentlig(p_id)
-          -- SKAL spejle db-rls.sql: mediets EGEN synlighed, ikke rå rettigheder
+          -- SKAL spejle db-rls.sql: mediets EGEN synlighed, ikke rå rettigheder; plpgsql, så planen genbruges (#622)
           when p_type = 'media' then public.media_synlig_anon(p_id)
           when p_type in ('place','estate','coat_of_arms','slaegt','lineage','organisation',
                           'historical_event','source','repository') then true
           else false
         end;
+      end
       $body$
     $function$;
   END IF;

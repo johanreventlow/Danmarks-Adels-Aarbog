@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: de tre synlighedsregler skrives i plpgsql (#622 trin 2, 2026-12-22)
+
+> Design og tal: [adgangsreglen](superpowers/specs/2026-12-22-adgangsregel-622-design.md).
+
+- `person_offentlig`, `family_offentlig` og `entitet_offentlig` er plpgsql, så databasen genbruger planen i stedet for at lægge en ny for
+  hver række. Betingelserne er de samme, og ingen kan se flere eller færre personer. Målt lokalt: 2-3 gange hurtigere.
+- **En gemt kolonne »offentlig« er fravalgt:** den ville være en ekstra kopi af reglen, og en glemt opdatering kunne vise en nulevende.
+- **Kopien i `db-migrations.sql`** (`$media_rls_migration$`) skal være den samme som i `db-rls.sql`; upgrade-testen fanger en afvigelse.
+
 ## BESLUTTET: fortryd og historik i redaktionen på web (#552 etape 1, 2026-12-22)
 
 > Plan: [etape 1, PR 3](superpowers/plans/2026-12-21-redaktion-etape1-pr3-web.md). Ingen databaseændring. Gælder web, når
@@ -21,8 +30,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   listen i `packages/core/src/fortrydelse.ts` i trit). Det gælder også »Slet sted« (`red_slet_sted`), som derfor kan
   fortrydes fra kvitteringen. Tekstpublicering har sin egen fortrydelse og står uden for listen (se ovenfor).
 - **Løftet i spørgsmålet før en handling er forsigtigt.** En handling, der aldrig kan fortrydes, siger »Kan ikke
-  fortrydes.«, også når den ellers kunne siges at være »normalt« fortrydelig; en handling, koden ikke kender, siger »Kan
-  ikke fortrydes herfra.« To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
+  fortrydes.«; en handling, koden ikke kender, siger »Kan ikke fortrydes herfra.« De seks slags sletninger, hvor der før
+  stod »Kan normalt fortrydes«, siger nu »Kan fortrydes« (projektejeren 22/12; forbeholdet gjaldt #784, som er rettet). To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
   ikke står i en historik på den side, man er på. En slettet minihistorie med kilder kan fortrydes igen (#784), så der er
   ikke længere nogen særtekst for den.
 
