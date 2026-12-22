@@ -10,7 +10,7 @@
   \echo 'PURGE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manifest','oprindelse','preview','preview_q3','vagt','purge','purge_ekstra','purge_binding','fortryd_link','db_verify','udbakke','purge_gdpr','purge_familiefoto','p11_blindgyde','review37_c2','stedform','ingen_rester') AS gruppe_kendt,
+SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manifest','oprindelse','preview','preview_q3','vagt','purge','purge_ekstra','purge_binding','fortryd_link','db_verify','udbakke','purge_gdpr','purge_familiefoto','p11_blindgyde','review37_c2','stedform','ingen_rester','navn_i_log') AS gruppe_kendt,
        :'gruppe'='udbakke' AS g_udbakke, :'gruppe'='inventar' AS g_inventar, :'gruppe'='binding' AS g_binding,
        :'gruppe'='plan' AS g_plan, :'gruppe'='historik' AS g_historik, :'gruppe'='fortrydelse' AS g_fortrydelse,
        :'gruppe'='manifest' AS g_manifest, :'gruppe'='oprindelse' AS g_oprindelse,
@@ -19,7 +19,7 @@ SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manif
        :'gruppe'='purge_binding' AS g_purge_binding, :'gruppe'='purge' AS g_purge, :'gruppe'='purge_ekstra' AS g_purge_ekstra,
        :'gruppe'='purge_gdpr' AS g_purge_gdpr, :'gruppe'='purge_familiefoto' AS g_purge_familiefoto,
        :'gruppe'='p11_blindgyde' AS g_p11_blindgyde, :'gruppe'='review37_c2' AS g_review37_c2,
-       :'gruppe'='stedform' AS g_stedform, :'gruppe'='ingen_rester' AS g_ingen_rester,
+       :'gruppe'='stedform' AS g_stedform, :'gruppe'='ingen_rester' AS g_ingen_rester, :'gruppe'='navn_i_log' AS g_navn_i_log,
        :'gruppe' IN ('preview','preview_q3') AS g_preview_helpers \gset
 \if :gruppe_kendt
 \else
@@ -5401,4 +5401,190 @@ BEGIN
   PERFORM pg_temp.ir_assert(NOT EXISTS (SELECT 1 FROM public.change_event ce WHERE strpos(concat(ce.foer,ce.efter),'den Yngre')>0),'Q''s navn i loggen');
 END $t$;
 \echo OK purge_ingen_rester
+\endif
+
+-- #783 trin 1: navnet i loggens tekster om andre (red_person_navn_i_log). Alt er opdigtet.
+\if :g_navn_i_log
+SET request.jwt.claim.sub='a2a00000-0000-4000-8000-00000000a001';
+CREATE FUNCTION pg_temp.nl_assert(p_ok boolean,p_test text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED purge_navn_i_log: %',p_test; END IF; END $$;
+-- Fundene for (tabel, felt), hvis uddrag rummer teksten.
+CREATE FUNCTION pg_temp.nl_fund(p_j jsonb,p_tabel text,p_felt text,p_tekst text) RETURNS bigint LANGUAGE sql AS $$
+  SELECT count(*) FROM jsonb_array_elements(p_j->'fund') f
+   WHERE f->>'tabel'=p_tabel AND f->>'felt'=p_felt AND strpos(f->>'uddrag',p_tekst)>0 $$;
+CREATE FUNCTION pg_temp.nl_afvist(p_sql text,p_fejl text,p_test text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  BEGIN EXECUTE p_sql;
+  EXCEPTION WHEN OTHERS THEN
+    IF strpos(SQLERRM,p_fejl)>0 THEN RETURN; END IF;
+    RAISE EXCEPTION 'TEST_FAILED purge_navn_i_log %: %',p_test,SQLERRM;
+  END;
+  RAISE EXCEPTION 'TEST_FAILED purge_navn_i_log %: kaldet gik igennem',p_test;
+END $$;
+
+BEGIN;
+DO $t$
+DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_navn bigint; v_fakta bigint; v_paastand bigint;
+BEGIN
+  SELECT c.valgt_assertion_id INTO STRICT v_navn FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+   WHERE f.subjekt_type='person' AND f.subjekt_id=v_p AND f.faktatype='navn';
+  -- P hed først Gammelnavn, nu Anders Christian Prøveslettesen.
+  PERFORM purge_test.nyt(); PERFORM public.red_edit_oplysning(v_navn,'Anders Gammelnavnesen');
+  SELECT c.valgt_assertion_id INTO STRICT v_navn FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+   WHERE f.subjekt_type='person' AND f.subjekt_id=v_p AND f.faktatype='navn';
+  PERFORM purge_test.nyt(); PERFORM public.red_edit_oplysning(v_navn,'Anders Christian Prøveslettesen');
+  PERFORM pg_temp.nl_assert((SELECT visning_navn FROM public.person WHERE id=v_p)='Anders Christian Prøveslettesen','fixtur (navnet)');
+  -- En titel hos A, der er slettet igen: navnet står kun i loggen. Kort navn, stort skrevet og delt over to linjer.
+  PERFORM purge_test.nyt(); PERFORM public.red_opret_fakta('person',v_a,'titel',E'enke efter ANDERS\nPrøveslettesen');
+  SELECT max(id) INTO v_fakta FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_a AND faktatype='titel';
+  SELECT id INTO STRICT v_paastand FROM public.assertion WHERE target_type='fact' AND target_id=v_fakta;
+  PERFORM purge_test.gem('nl_paastand',v_paastand);
+  PERFORM purge_test.nyt(); PERFORM public.red_slet_oplysning(v_paastand);
+  PERFORM purge_test.nyt(); PERFORM public.red_opret_story('person',v_a,'Boede hos Anders Christian Prøveslettesen i "Eksempelgården".',p_titel=>'Nabo');
+  PERFORM purge_test.nyt(); PERFORM public.red_opret_story('person',v_a,'Kendte Anders Gammelnavnesen.',p_titel=>'Bekendt');
+  PERFORM purge_test.nyt(); PERFORM public.red_opret_story('person',v_a,'Anders Christian Andennavn og fru Prøveslettesen.',p_titel=>'Ikke P');
+  -- Overskriften på et andet sæt.
+  PERFORM purge_test.nyt(); PERFORM public.begin_change_set('red_set_koen','Rettede efter samtale med Anders Prøveslettesen','person',v_a);
+  PERFORM public.red_set_koen(v_a,'ukendt');
+  PERFORM purge_test.gem('nl_saet',purge_test.saet());
+  -- P's egen tekst: slettes med P og skal ikke vises.
+  PERFORM purge_test.nyt(); PERFORM public.red_opret_story('person',v_p,'Anders Christian Prøveslettesen selv.',p_titel=>'Egen');
+  PERFORM purge_test.nyt();
+END $t$;
+COMMIT;
+
+DO $t$
+DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v jsonb; v_f jsonb; v_sha text; v_foer bigint;
+BEGIN
+  v_foer:=(SELECT count(*) FROM public.change_event);
+  v:=public.red_person_navn_i_log(v_p);
+  PERFORM pg_temp.nl_assert((v->>'soegt')::boolean,'soegt');
+  PERFORM pg_temp.nl_assert(v->'navne' ?& ARRAY['Anders Christian Prøveslettesen','Anders Prøveslettesen','Anders Gammelnavnesen'],'navnene: nuværende, kort form og tidligere');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'assertion','vaerdi_tekst','enke efter ANDERS Prøveslettesen')=1,'den slettede titel (linjeskift, versaler, kort form)');
+  SELECT f INTO v_f FROM jsonb_array_elements(v->'fund') f WHERE f->>'tabel'='assertion' AND (f->'pk'->>'id')::bigint=purge_test.id('nl_paastand');
+  PERFORM pg_temp.nl_assert(v_f->>'antal'='2' AND v_f->>'match'='kort' AND v_f->>'subjekt_type'='person'
+    AND (v_f->>'subjekt_id')::bigint=v_a AND v_f->>'seneste' IS NOT NULL,'ét sted for oprettelse og sletning, med person og tid');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Boede hos Anders Christian')=1,'det fulde navn i en historie');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Gammelnavnesen')=1,'det tidligere navn');
+  PERFORM pg_temp.nl_assert((SELECT bool_and(f->>'match'='kort') FROM jsonb_array_elements(v->'fund') f
+    WHERE f->>'tabel'='story' AND strpos(f->>'uddrag','Gammelnavnesen')>0),'et tidligere navn kan være en anden person');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Andennavn')=0,'fornavn og efternavn hver for sig er ikke et fund');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','selv')=0,'P''s egen tekst slettes med P');
+  PERFORM pg_temp.nl_assert((SELECT count(*) FROM jsonb_array_elements(v->'fund') f WHERE f->>'tabel'='change_set' AND f->>'felt'='summary'
+    AND (f->'pk'->>'id')::bigint=purge_test.id('nl_saet'))=1,'overskriften på et bevaret sæt');
+  PERFORM pg_temp.nl_assert(v->'fund'->0->>'match'='fuldt','fulde navne først');
+  PERFORM pg_temp.nl_assert((v->>'antal')::int=jsonb_array_length(v->'fund'),'antal');
+  -- Ingen fund ligger i en hændelse eller et sæt, som sletningen fjerner.
+  PERFORM pg_temp.nl_assert(NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'fund') f
+    JOIN private.person_purge_historik(v_p) h ON h.tabel='change_set' AND h.pk->>'id'=f->>'change_set_id'),'sletningens egne sæt er ikke med');
+  PERFORM pg_temp.nl_assert((SELECT count(*) FROM public.change_event)=v_foer,'søgningen skriver intet');
+  -- Forhåndsvisningen og dens hash er uændret af søgningen, og sletningen går igennem. Navnet står stadig i loggen bagefter.
+  v_sha:=public.red_slet_person_helt_preview(v_p)->>'sha256';
+  PERFORM purge_test.nyt(); PERFORM public.red_slet_person_helt(v_p,v_sha);
+  PERFORM pg_temp.nl_assert((SELECT count(*) FROM public.change_event WHERE tabel='assertion' AND (row_pk->>'id')::bigint=purge_test.id('nl_paastand')
+    AND strpos(concat(foer,efter),'enke efter ANDERS')>0)=2,'advarslen passer: teksten overlever sletningen');
+END $t$;
+SELECT pg_temp.nl_afvist('SELECT public.red_person_navn_i_log(purge_test.id(''P''))','PURGE_FINDES_IKKE','en slettet person') \g /dev/null
+-- Opus-review: slægtsnavnet står for det meste ikke i visning_navn (bogens navn) men i visning_efternavn/visning_fuldt_navn, og
+-- fødenavn er kun et slægtsnavn. B er født i linjen (kun fornavne i navnet), C er gift ind med et fødenavn på to ord.
+BEGIN;
+DO $t$
+DECLARE v_a bigint:=purge_test.id('tredje'); v_b bigint; v_c bigint; v jsonb;
+BEGIN
+  PERFORM purge_test.nyt();
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_b;
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_c;
+  PERFORM public.red_opret_fakta('person',v_b,'navn','Conrad Ditmar Testus');
+  PERFORM public.red_opret_fakta('person',v_c,'navn','Anna Birthe Prøve');
+  PERFORM public.red_opret_fakta('person',v_c,'fødenavn','von Eksempelgren');
+  UPDATE public.person SET visning_efternavn='Prøveslægt',visning_fuldt_navn='Conrad Ditmar Testus Prøveslægt' WHERE id=v_b;
+  PERFORM public.red_opret_story('person',v_a,'Enke efter Conrad Prøveslægt. Nabo til Conrad Ditmar Testus Prøveslægt.',p_titel=>'B');
+  PERFORM public.red_opret_story('person',v_a,'Kendte Anna Birthe von Eksempelgren.',p_titel=>'C');
+  PERFORM public.red_opret_story('person',v_a,'Kendte Peter von Eksempelgren og Conrad Andetnavn.',p_titel=>'D');
+  -- Indlejret JSON hos en anden: linjeskiftet står som \n inde i objektet.
+  PERFORM purge_test.hist_event(purge_test.saet(),900001,'import_korrektion','INSERT',NULL,
+    jsonb_build_object('id',1,'import_key','x','record_key','y','importeret',jsonb_build_object('value',E'enke efter "Conrad\nPrøveslægt"')));
+  v:=public.red_person_navn_i_log(v_b);
+  PERFORM pg_temp.nl_assert((v->>'soegt')::boolean AND v->'navne' ?& ARRAY['Conrad Ditmar Testus Prøveslægt','Conrad Prøveslægt'],'B''s navne med slægtsnavn');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Enke efter Conrad Prøveslægt')=1,'B med slægtsnavn');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Andetnavn')=0,'fornavnet alene er ikke et fund');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'import_korrektion','importeret','Conrad Prøveslægt')=1,'indlejret JSON med linjeskift');
+  v:=public.red_person_navn_i_log(v_c);
+  PERFORM pg_temp.nl_assert(v->'navne' ?& ARRAY['Anna Birthe Prøve','Anna Birthe von Eksempelgren','Anna von Eksempelgren'] AND NOT v->'navne' ? 'von Eksempelgren',
+    'C''s fødenavn kun sammen med fornavnet');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Anna Birthe von Eksempelgren')=1,'C med fødenavn');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Peter')=0,'en anden med samme fødenavn er ikke et fund');
+  -- Codex-review: et navn inde i andre navne er ikke et fund; ejefald er. Navnet findes også længere fremme i teksten.
+  PERFORM public.red_opret_story('person',v_a,'Mødte MaConrad Prøveslægtsen og Conrad Prøveslægtsen.',p_titel=>'E');
+  PERFORM public.red_opret_story('person',v_a,'Mødte MaConrad Prøveslægtsen hos Conrad Prøveslægts søster.',p_titel=>'F');
+  -- Et tidligere navn, der kun står i loggen.
+  PERFORM purge_test.hist_event(purge_test.saet(),900002,'fact','DELETE',jsonb_build_object('id',990000783,'subjekt_type','person','subjekt_id',v_b,'faktatype','navn'),NULL);
+  PERFORM purge_test.hist_event(purge_test.saet(),900003,'assertion','DELETE',jsonb_build_object('id',990000784,'target_type','fact','target_id',990000783,'vaerdi_tekst','Kasper Logsen'),NULL);
+  PERFORM public.red_opret_story('person',v_a,'Kendte Kasper Logsen.',p_titel=>'G');
+  -- Samme felt: fuldt navn i et ældre sæt, kun kort form i et nyere. Fundet er fuldt, men dateret efter den seneste.
+  INSERT INTO public.change_set(operation,created_at) VALUES ('nl_test','2030-01-01 12:00+00') RETURNING id INTO v_c;
+  PERFORM purge_test.hist_event(v_c,1,'place','UPDATE','{"id":990000785,"note":"Conrad Ditmar Testus Prøveslægt"}','{"id":990000785,"note":"x"}');
+  INSERT INTO public.change_set(operation,created_at) VALUES ('nl_test','2031-02-03 12:00+00') RETURNING id INTO v_c;
+  PERFORM purge_test.hist_event(v_c,1,'place','UPDATE','{"id":990000785,"note":"Conrad Prøveslægt"}','{"id":990000785,"note":"Conrad Prøveslægt!"}');
+  v:=public.red_person_navn_i_log(v_b);
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Prøveslægtsen og Conrad')=0,'et navn inde i andre navne');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Conrad Prøveslægts søster')=1,'ejefald, efter en forekomst inde i et andet navn');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Kasper Logsen')=1,'et tidligere navn, der kun står i loggen');
+  PERFORM pg_temp.nl_assert((SELECT f->>'match'='fuldt' AND (f->>'seneste')::timestamptz='2031-02-03 12:00+00' AND f->>'antal'='2'
+    FROM jsonb_array_elements(v->'fund') f WHERE f->'pk'->>'id'='990000785'),'fuldt fund med den seneste dato');
+  -- Kun det nuværende fulde navn er et sikkert fund; et tidligere navn med linjens slægtsnavn er et muligt.
+  PERFORM public.red_opret_story('person',v_a,'Kendte Kasper Logsen Prøveslægt.',p_titel=>'M');
+  PERFORM pg_temp.nl_assert((SELECT count(*)=1 AND bool_and(f->>'match'='kort') FROM jsonb_array_elements(public.red_person_navn_i_log(v_b)->'fund') f
+    WHERE strpos(f->>'uddrag','Kasper Logsen Prøveslægt')>0 AND f->>'felt'='tekst'),'tidligere navn med linjens slægtsnavn');
+  -- Ejefald er kun »s«: »Prøveslægte« er et andet navn.
+  PERFORM public.red_opret_story('person',v_a,'Mødte Conrad Prøveslægte.',p_titel=>'H');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(public.red_person_navn_i_log(v_b),'story','tekst','Prøveslægte.')=0,'et andet bogstav end s er et andet navn');
+  -- Et slægtsnavn på to ord i bogens navn må ikke skjule fornavnene + fødenavnet.
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_c;
+  PERFORM public.red_opret_fakta('person',v_c,'navn','Berta Cilia von Prøvegren');
+  PERFORM public.red_opret_fakta('person',v_c,'fødenavn','Tidligersen');
+  PERFORM public.red_opret_story('person',v_a,'Kendte Berta Cilia Tidligersen.',p_titel=>'I');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(public.red_person_navn_i_log(v_c),'story','tekst','Berta Cilia Tidligersen')=1,'fornavne + fødenavn');
+  -- Ét fornavn og linjens slægtsnavn, på en person uden andre navne.
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_b;
+  PERFORM public.red_opret_fakta('person',v_b,'navn','Conrad');
+  UPDATE public.person SET visning_efternavn='Prøveslægt',visning_fuldt_navn='Conrad Prøveslægt' WHERE id=v_b;
+  v:=public.red_person_navn_i_log(v_b);
+  PERFORM pg_temp.nl_assert(v->'navne'='["Conrad Prøveslægt"]' AND pg_temp.nl_fund(v,'story','tekst','Enke efter Conrad Prøveslægt')=1,'ét fornavn + slægtsnavn');
+  -- Første fornavn + et slægtsnavn på flere ord (v_c hedder »Berta Cilia von Prøvegren« ovenfor).
+  PERFORM public.red_opret_story('person',v_a,'Enke efter Berta von Prøvegren.',p_titel=>'L');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(public.red_person_navn_i_log(v_c),'story','tekst','Enke efter Berta von Prøvegren')=1,'første fornavn + von + slægtsnavn');
+  -- En profil, der kun består af et slægtsnavn, gør ikke navnet til et fornavn.
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_c;
+  PERFORM public.red_opret_fakta('person',v_c,'navn','Andetnavn');
+  -- Født i linjen, men med et andet efternavn i bogens navn: navnet søges også, som det står.
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_c;
+  PERFORM public.red_opret_fakta('person',v_c,'navn','Dagny Elna Andetnavn');
+  UPDATE public.person SET visning_efternavn='Prøveslægt',visning_fuldt_navn='Dagny Elna Andetnavn Prøveslægt' WHERE id=v_c;
+  PERFORM public.red_opret_story('person',v_a,'Gift med Dagny Elna Andetnavn.',p_titel=>'J');
+  PERFORM pg_temp.nl_assert((SELECT count(*)=1 AND bool_and(f->>'match'='kort') FROM jsonb_array_elements(public.red_person_navn_i_log(v_c)->'fund') f
+    WHERE strpos(f->>'uddrag','Dagny Elna Andetnavn')>0 AND f->>'felt'='tekst'),'nuværende navn med et andet efternavn end linjens');
+  -- Kun fornavne (Conrad er en andens fornavn): med linje søges de ikke alene, uden linje kun som et muligt fund.
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_c;
+  PERFORM public.red_opret_fakta('person',v_c,'navn','Elmar Conrad');
+  PERFORM public.red_opret_story('person',v_a,'Mødte Elmar Conrad Andetnavn.',p_titel=>'K');
+  PERFORM pg_temp.nl_assert((SELECT count(*)=1 AND bool_and(f->>'match'='kort') FROM jsonb_array_elements(public.red_person_navn_i_log(v_c)->'fund') f
+    WHERE f->>'felt'='tekst'),'kun fornavne uden linje er et muligt fund');
+  UPDATE public.person SET visning_efternavn='Prøveslægt',visning_fuldt_navn='Elmar Conrad Prøveslægt' WHERE id=v_c;
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(public.red_person_navn_i_log(v_c),'story','tekst','Elmar')=0,'kun fornavne med linje søges ikke alene');
+  UPDATE public.person SET visning_navn='Anders',visning_fuldt_navn='Anders Prøveslægt' WHERE id=v_a;
+  PERFORM pg_temp.nl_assert(public.red_person_navn_i_log(v_b) @> '{"fund": [{"tabel": "story", "subjekt_navn": "Anders Prøveslægt"}]}','den anden persons fulde navn');
+END $t$;
+ROLLBACK;
+-- Uden et navn på mindst to ord kan der ikke søges; det må ikke ligne »ingen fund«.
+BEGIN;
+INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id AS nl_uden \gset
+SELECT pg_temp.nl_assert(public.red_person_navn_i_log(:nl_uden)='{"soegt": false, "navne": [], "antal": 0, "fund": []}','person uden navn') \g /dev/null
+ROLLBACK;
+SET request.jwt.claim.sub='00000000-0000-4000-8000-0000000000ff';
+SELECT pg_temp.nl_afvist('SELECT public.red_person_navn_i_log(purge_test.id(''tredje''))','Kun redaktion','en bruger uden rolle') \g /dev/null
+SELECT pg_temp.nl_assert(NOT has_function_privilege('anon','public.red_person_navn_i_log(bigint)','EXECUTE')
+  AND NOT has_function_privilege('service_role','public.red_person_navn_i_log(bigint)','EXECUTE')
+  AND has_function_privilege('authenticated','public.red_person_navn_i_log(bigint)','EXECUTE'),'rettigheder') \g /dev/null
+\echo OK purge_navn_i_log
 \endif

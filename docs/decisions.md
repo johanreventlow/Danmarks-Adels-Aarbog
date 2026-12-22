@@ -82,6 +82,36 @@ commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos proj
 - **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
   repoet står kode, opdigtede testdata, antal og kontrolsummer.
 
+## VALGT: rensning af navne i ændringsloggen og frist for sikkerhedskopier (#783 trin 2, projektejeren 2026-12-22)
+
+Ikke bygget endnu; afgørelserne er rammen for trin 2.
+
+- **En renset tekst mister sin fortrydelse.** Det gælder kun de tekster, redaktøren renser. Ellers kan »Fortryd« hente navnet tilbage.
+- **Sikkerhedskopier gemmes i højst 90 dage.** Et slettet navn er dermed også væk fra kopierne senest 90 dage efter sletningen. Eksisterende
+  kopier slettes først, når projektejeren har set en målt liste og sagt ja.
+
+## VALGT: redaktøren ser, hvor navnet bliver stående i ændringsloggen efter en fuld sletning (#783 trin 1, 2026-12-22)
+
+En fuld personsletning fjerner personens egne rækker i `change_event`, men ikke navnet i gamle tekster om andre (opdigtet:
+»enke efter Anders Eksempel« i en titel, der siden er slettet). Dialogen »Slet helt« viser nu de steder.
+
+- **Egen læsefunktion, `red_person_navn_i_log`,** og ikke et felt i `red_slet_person_helt_preview`. Forhåndsvisningen genberegnes under
+  sletningens låse og bindes af en sha256, og den har alene taget 7,2 s i en kold base (grænsen er 8 s). En langsom søgning må
+  ikke spærre for en sletning, og en ny logpost om en anden må ikke afvise den.
+- **Redaktøren ser et uddrag af teksten** (op til 60 tegn på hver side af navnet) og hvem den handler om. Historikken skjuler de samme tekster, men
+  uden uddraget kan et menneske ikke afgøre, om det er den rigtige person. Kun rollen `redaktion` kan kalde funktionen.
+- **Der søges efter** personens navn nu og tidligere med linjens slægtsnavn, fornavnene med fødenavnet, og første fornavn +
+  slægtsnavn eller et tidligere navn eller giftenavn, som det står (alle mærket som et muligt fund). 153 personer i prod er født i
+  linjen og har et andet efternavn i bogens navn (22/12). 1103 af 2025 personer i prod har ikke slægtsnavnet i bogens navn (22/12). Uden både fornavn og
+  slægtsnavn søges der ikke, og det siger dialogen.
+- **Kendt rest, låse:** søgningen læser loggen. Lukkes et importvindue i de samme sekunder, venter importen på søgningen, og en
+  samtidig sletning venter på importen og kan ramme sin låsegrænse på 5 s. Den afvises da uden at ændre noget og kan prøves igen.
+- **Kendte rester:** fornavne uden slægtsnavn søges ikke (de ville ramme alle af samme fornavn og skjule de rigtige fund).
+  Kun nogle af fornavnene, en titel midt i navnet, stavevarianter og omskrivninger (»hans enke«) findes ikke. Er personen selv bruger, bliver brugernavnet stående på egne ændringer. Levende tekster dækkes som før af kontrollisten i
+  forhåndsvisningen. Sikkerhedskopier er ikke med. Selve rensningen er trin 2: afgjort (se ovenfor), men ikke bygget.
+  Et navn i bindestregsnavne (»Lund-Jensen«) vises som fund. Er en person i linjer med to forskellige slægtsnavne, kendes slægtsnavnet ikke,
+  og kun navnet, som det står, søges (0 personer i prod 22/12).
+
 ## VALGT: fortryd genskaber en forælder før det, databasen selv slettede med (#784, 2026-12-22)
 
 Slettes en minihistorie med kilder eller en forbindelse, som en minihistorie peger på, ændrer databasen selv kilderne eller

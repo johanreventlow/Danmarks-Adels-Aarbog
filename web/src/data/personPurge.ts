@@ -23,6 +23,12 @@ export type PurgePreview = {
   til_kontrol: { sted: string; tabel: string; pk: Record<string, unknown>; grund: string }[];
   levende_bruger: boolean;
 };
+// #783 trin 1: personens navn i ændringsloggens tekster om andre. Hentes for sig, så en langsom eller fejlet søgning aldrig
+// spærrer for sletningen. soegt=false betyder, at profilen ikke har både et fornavn og et slægtsnavn, ikke »ingen fund«.
+export type NavnILogFund = { tabel: string; pk: Record<string, unknown>; felt: string; match: 'fuldt' | 'kort'; antal: number;
+  seneste: string; change_set_id: number | string; subjekt_type: string | null; subjekt_id: number | string | null;
+  subjekt_navn: string | null; uddrag: string };
+export type NavnILog = { soegt: boolean; navne: string[]; antal: number; fund: NavnILogFund[] };
 type SubmitFn = (c: Change, o: { dryRun: boolean; role?: string }) => Promise<{ dryRun: boolean; result?: unknown }>;
 type RemoveResult = { data: { name: string }[] | null; error: { message: string } | null };
 export type PurgeStorageDeps = {
@@ -38,6 +44,12 @@ export async function fetchPurgePreview(personId: string): Promise<PurgePreview>
   const { data, error } = await supabase.rpc('red_slet_person_helt_preview', { p_person_id: personId });
   if (error) throw error;
   return data as PurgePreview;
+}
+export async function fetchNavnILog(personId: string): Promise<NavnILog> {
+  const { data, error } = await supabase.rpc('red_person_navn_i_log', { p_person_id: personId });
+  if (error) throw error;
+  if (!Array.isArray((data as NavnILog | null)?.fund)) throw new Error('Uventet svar fra logsøgningen');
+  return data as NavnILog;
 }
 export async function fetchPurgeUdbakke(): Promise<PurgeFil[]> {
   const { data, error } = await supabase.rpc('red_person_purge_udbakke');
