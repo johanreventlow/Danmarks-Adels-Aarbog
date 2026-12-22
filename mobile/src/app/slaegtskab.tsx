@@ -3,7 +3,7 @@
 // relations-etiket + fælles ane, og "Forbindelsen, trin for trin"-tidslinje (A → LCA → B).
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadGate } from '@/components/LoadGate';
 import { PersonPicker } from '@/components/PersonPicker';
@@ -64,12 +64,26 @@ export default function RelateScreen() {
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
   const ingen = model && rel && !rel.found && a && b ? ingenForbindelseTekst(model, a.id, b.id) : null;
 
+  // R38-30: svaret kommer længere nede på skærmen, så VoiceOver og TalkBack får det sagt. Kun et nyt svar siges, ikke
+  // det samme igen ved et genbesøg, og kun når skærmen er fremme.
+  const linje = rel?.found ? rel.lines[0] : null;
+  const forbehold = !linje?.usikker ? '' : linje.weakestKonfidens === 'omstridt' ? 'Omstridt: ' : 'Sandsynligvis ';
+  const svar = !a || !b || !rel ? '' : ingen ? `${ingen.overskrift}. ${ingen.tekst}` : `${forbehold}${rel.label}. ${a.name} og ${b.name}.`;
+  const sagt = useRef('');
+  useFocusEffect(useCallback(() => {
+    // Et link sætter sit par i storen i samme omgang: så hører svaret her til det forrige par og må ikke siges.
+    const nu = useStore.getState();
+    if (nu.relA !== relA || nu.relB !== relB) return;
+    if (svar && svar !== sagt.current) AccessibilityInfo.announceForAccessibilityWithOptions(svar, { queue: true });
+    sagt.current = svar;
+  }, [svar, relA, relB]));
+
   return (
     <LoadGate header={<TopBar title="Er vi i familie?" />}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, paddingTop: Space[4], paddingBottom: insets.bottom + 80 }}>
         {/* Sæt mig som den ledige/relevante person — udfylder A hvis tom, ellers B (se relateSlot.ts) */}
         {meSlot ? (
-          <Pressable style={styles.meShortcut} onPress={() => (meSlot === 'A' ? setRelA(meId!) : setRelB(meId!))}>
+          <Pressable accessibilityRole="button" style={styles.meShortcut} onPress={() => (meSlot === 'A' ? setRelA(meId!) : setRelB(meId!))}>
             <Body size={12.5} color={Colors.bordeaux} style={{ fontFamily: Fonts.sansSemi }}>
               ★ Sæt mig ({me!.name}) som {meSlot === 'A' ? 'første' : 'anden'} person
             </Body>
@@ -78,11 +92,11 @@ export default function RelateScreen() {
 
         {/* A & B felter */}
         <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 10 }}>
-          <PersonField label={a?.name} init={a ? a.name[0]?.toUpperCase() : '?'} onPress={() => setPicking('A')} />
+          <PersonField plads="Første person" label={a?.name} init={a ? a.name[0]?.toUpperCase() : '?'} onPress={() => setPicking('A')} />
           <View style={{ justifyContent: 'center' }}>
             <Serif size={20} italic color={Colors.goldInk} style={{ fontFamily: Fonts.serifItalic }}>&</Serif>
           </View>
-          <PersonField label={b?.name} init={b ? b.name[0]?.toUpperCase() : '?'} onPress={() => setPicking('B')} />
+          <PersonField plads="Anden person" label={b?.name} init={b ? b.name[0]?.toUpperCase() : '?'} onPress={() => setPicking('B')} />
         </View>
 
         {/* Resultat-kort */}
@@ -184,9 +198,9 @@ export default function RelateScreen() {
   );
 }
 
-function PersonField({ label, init, onPress }: { label?: string; init?: string; onPress: () => void }) {
+function PersonField({ plads, label, init, onPress }: { plads: 'Første person' | 'Anden person'; label?: string; init?: string; onPress: () => void }) {
   return (
-    <Pressable style={styles.field} onPress={onPress}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label ? `${plads}: ${label}. Skift` : `Vælg ${plads.toLowerCase()}`} style={styles.field} onPress={onPress}>
       <View style={styles.fieldAvatar}><Serif size={20} color={Colors.bordeaux}>{init ?? '?'}</Serif></View>
       <Serif size={17} style={{ marginTop: 9, lineHeight: 18, textAlign: 'center' }}>{label ?? 'Vælg person'}</Serif>
       <Body size={11} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansSemi }}>{label ? 'skift ▾' : 'vælg ▾'}</Body>

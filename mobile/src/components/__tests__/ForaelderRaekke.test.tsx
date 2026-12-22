@@ -65,7 +65,7 @@ function Ramme({ maal = null }: { maal?: string | null }) {
   return (
     <ForaelderRaekke model={model} barn={barn} vist={snapPath[d]} vistRaekke={vistRaekke} bredde={B} traeNoegle="dit"
       stiVersion={v.current.n} maalForaelder={maal} onTraekStatus={traekStatus}
-      onVaelg={(f) => { vaelg(f); useStore.getState().vaelgForaelder(barn, f); }} />
+      onVaelg={(f) => { vaelg(f); useStore.getState().vaelgForaelder(barn, f); }} onSoeskende={jest.fn()} />
   );
 }
 
