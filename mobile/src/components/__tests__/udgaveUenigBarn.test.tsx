@@ -127,6 +127,6 @@ describe('udgaverne er uenige om moderen', () => {
     mockId = '23';
     useStore.setState({ model });
     await render(<PersonSkaerm />);
-    expect(screen.queryByText(/ifølge|formodet|uenige/)).toBeNull();
+    expect(screen.queryByText(/ifølge|formodet|sandsynlig|omstridt|uenige/)).toBeNull();
   });
 });

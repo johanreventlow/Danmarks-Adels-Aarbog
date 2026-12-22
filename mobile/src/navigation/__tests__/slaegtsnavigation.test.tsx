@@ -2158,6 +2158,19 @@ test('fra en personside er det andet felt tomt, og et nyt valg overlever en geni
   expect(useStore.getState()).toMatchObject({ relA: '404', relB: null });
 });
 
+test('en valgt person, som modellen ikke kender, tæller som et tomt felt i »Sæt mig« (#820, R38-07)', async () => {
+  useStore.setState({ model: stitrae, meId: '101' });
+  const view = await vis('/slaegtskab');
+  act(() => useStore.setState({ relA: 'findes-ikke', relB: null }));
+  fireEvent.press(view.getByText(/^★ Sæt mig .* som første person$/));
+  expect(useStore.getState()).toMatchObject({ relA: '101', relB: null });
+});
+
+test('personsiden har knappen, der gemmer personen (#820, R38-17)', async () => {
+  const view = await vis('/person/202');
+  expect(view.getByRole('button', { name: 'Gem Bertel Eksempelsen' })).toBeOnTheScreen();
+});
+
 test('»Er vi i familie?« kan findes i menuen og på startskærmen for Dit stamtræ (#820, R38-08)', async () => {
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('button', { name: /^Er vi i familie\? Sammenlign to personer/ }));

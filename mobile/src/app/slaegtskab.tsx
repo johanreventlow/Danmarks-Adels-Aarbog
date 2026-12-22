@@ -60,7 +60,7 @@ export default function RelateScreen() {
     [model, a, b],
   );
   const me = meId && model ? model.byId[meId] : null;
-  const meSlot = me && meId ? chooseMeSlot(relA, relB, meId) : null;
+  const meSlot = me && meId ? chooseMeSlot(a?.id ?? null, b?.id ?? null, meId) : null;
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
   const ingen = model && rel && !rel.found && a && b ? ingenForbindelseTekst(model, a.id, b.id) : null;
 
@@ -188,7 +188,7 @@ function PersonField({ label, init, onPress }: { label?: string; init?: string; 
     <Pressable style={styles.field} onPress={onPress}>
       <View style={styles.fieldAvatar}><Serif size={20} color={Colors.bordeaux}>{init ?? '?'}</Serif></View>
       <Serif size={17} style={{ marginTop: 9, lineHeight: 18, textAlign: 'center' }}>{label ?? 'Vælg person'}</Serif>
-      <Body size={11} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansSemi }}>skift ▾</Body>
+      <Body size={11} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansSemi }}>{label ? 'skift ▾' : 'vælg ▾'}</Body>
     </Pressable>
   );
 }
