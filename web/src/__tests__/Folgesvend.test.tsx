@@ -506,3 +506,64 @@ test('/besiddelse/<id> på en række markeret »ikke et gods« vises med artseti
   expect(screen.getByText('Ikke et gods')).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Besiddelsen findes ikke i Aarbogen' })).toBeNull();
 });
+
+describe('ukendt adresse henter ingen data (#462)', () => {
+  const hentere = () => [mocks.loadModel, mocks.fetchPersonDetail, mocks.fetchEstates, mocks.fetchVaabenGrundlag,
+    mocks.fetchVaabenGalleri, mocks.fetchAbout, mocks.fetchEstateInfo, mocks.fetchEstateOwners];
+  const vent = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  // Som browserens tilbage/frem: adressen skifter uden et klik i appen.
+  const gaaTil = async (rerender: (ui: JSX.Element) => void, sti: string) => {
+    window.history.replaceState({}, '', sti);
+    rerender(<Folgesvend />);
+    await vent();
+  };
+
+  test('»findes ikke« uden kald; derefter hentes modellen præcis én gang og genbruges', async () => {
+    window.history.replaceState({}, '', '/x/y/z');
+    const { rerender } = render(<Folgesvend />);
+    await vent();
+    expect(screen.getByRole('heading', { name: 'Siden findes ikke' })).toBeTruthy();
+    expect(screen.getByText('Linket peger på en side, Aarbogen ikke har.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Til forsiden' }).getAttribute('href')).toBe('/');
+    expect(document.title).toBe('Siden findes ikke · Danmarks Adels Aarbog');
+    for (const h of hentere()) expect(h).not.toHaveBeenCalled();
+
+    await gaaTil(rerender, '/');
+    expect(screen.queryByRole('heading', { name: 'Siden findes ikke' })).toBeNull();
+    expect(mocks.loadModel).toHaveBeenCalledTimes(1);
+
+    await gaaTil(rerender, '/findes-ikke');
+    expect(screen.getByRole('heading', { name: 'Siden findes ikke' })).toBeTruthy();
+    await gaaTil(rerender, '/');
+    expect(mocks.loadModel).toHaveBeenCalledTimes(1);
+  });
+
+  test('ukendt slægt beholder sin tekst og henter heller intet', async () => {
+    window.history.replaceState({}, '', '/slaegt/findes-ikke');
+    render(<Folgesvend />);
+    await vent();
+    expect(screen.getByRole('heading', { name: 'Slægten findes ikke i Aarbogen' })).toBeTruthy();
+    for (const h of hentere()) expect(h).not.toHaveBeenCalled();
+  });
+
+  test('»Til forsiden« henter modellen', async () => {
+    window.history.replaceState({}, '', '/findes-ikke');
+    vi.mocked(navigate).mockImplementationOnce((sti) => window.history.replaceState({}, '', sti));
+    const { rerender } = render(<Folgesvend />);
+    await vent();
+    fireEvent.click(screen.getByRole('link', { name: 'Til forsiden' }));
+    rerender(<Folgesvend />);
+    await vent();
+    expect(mocks.loadModel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('heading', { name: 'Siden findes ikke' })).toBeNull();
+  });
+
+  test('fra ukendt adresse til en besiddelse: besiddelsen, ikke listen, mens modellen hentes', async () => {
+    mocks.loadModel.mockReturnValue(new Promise(() => {}));
+    window.history.replaceState({}, '', '/findes-ikke');
+    const { rerender } = render(<Folgesvend />);
+    await vent();
+    await gaaTil(rerender, '/besiddelse/7');
+    expect(mocks.fetchEstateInfo).toHaveBeenCalledWith('7');
+  });
+});
