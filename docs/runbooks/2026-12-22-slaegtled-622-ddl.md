@@ -88,7 +88,8 @@ zsh tools/slaegtled-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det
 - Tabellen bygges om af sig selv, hver gang redaktionen gemmer noget, der ændrer et bognummer eller slægtled. Går det galt, gemmes
   rettelsen stadig, databasen regner svaret ud som før, og næste rettelse bygger tabellen om.
 - **Kontrol:** `SELECT count(*) FROM private.koordinat_foraeldet;` skal være 0, når ingen gemmer. Bliver tallet stående, er siderne lige så
-  langsomme som før ændringen, men svarene er rigtige.
+  langsomme som før ændringen, men svarene er rigtige. Det sker efter et importtrin i `REPEATABLE READ`; kør så `SELECT private.koordinat_genopbyg();`
+  bagefter, eller lad næste rettelse i redaktionen gøre det.
 - **Efter en genindlæsning af en backup, eller hvis en af de syv funktioner bag beregningen ændres,** skal tabellen bygges én gang. Glemmes
   det, regnes svaret forfra, til nogen gemmer:
 
