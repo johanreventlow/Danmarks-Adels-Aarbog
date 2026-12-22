@@ -230,6 +230,21 @@ describe('kopien vises (Task 6b)', () => {
     expect(st().friskFejl).toBe(false);
   });
 
+  test('»Er vi i familie?« starter tomt, og læserens valg overlever, at friske data lander (#820, R38-07)', async () => {
+    const frisk = deferred<unknown>();
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(kopi());
+    useStore.setState({ modelIdentitet: null, relA: null, relB: null });
+    void st().load();
+    await flush(); await flush();
+    expect(st()).toMatchObject({ source: 'cache', relA: null, relB: null });
+    st().setRelA('2'); st().setRelB('9'); // 2 er foldet ind i 1 i de friske data; 9 kender modellen ikke
+    frisk.resolve({ ...svar(), canonicalIdById: { 2: '1' } });
+    await flush(); await flush();
+    expect(st()).toMatchObject({ source: 'live', relA: '1', relB: '9' });
+    useStore.setState({ relA: null, relB: null });
+  });
+
   test('frisk fejler med kopi → kopi, friskFejl true, ikke seed', async () => {
     mockLaesKopi.mockResolvedValue(kopi());
     mockLoad.mockRejectedValue(new Error('net'));

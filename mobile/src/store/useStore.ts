@@ -318,8 +318,7 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     feedPins: d.feedPins ?? [],
     rootId: d.rootId,
     ...startTraeer(foer, medBio, d.rootId, lager, kanoniskMe),
-    relA: d.relAId,
-    relB: d.relBId,
+    ...sammeValg(foer, d.canonicalIdById),
     canonicalIdById: d.canonicalIdById,
     meId: kanoniskMe,
     meRolle,
@@ -693,8 +692,7 @@ export const useStore = create<State>((set, get) => ({
         storieBy: res.storieBy ?? {},
         feedPins: res.feedPins ?? [],
         rootId: res.rootId,
-        relA: res.relAId,
-        relB: res.relBId,
+        ...sammeValg(foer, res.canonicalIdById),
         canonicalIdById: res.canonicalIdById,
         meId: kanoniskMe,
         meRolle,
@@ -827,8 +825,6 @@ export const useStore = create<State>((set, get) => ({
         feedPins: [], // SEED bærer ingen pins — feed'en vises ukurateret
         rootId: SEED.rootId,
         ...startTraeer(foer, model, SEED.rootId, lager, foer.meId ?? gemtMe?.meId ?? null),
-        relA: SEED.relAId,
-        relB: SEED.relBId,
         canonicalIdById: {}, // seed har ingen samme_som
         ditStartId: gyldigtIdIModel(foer.ditStartId, model),
         ditTilId: gyldigtDitTil(foer, model),
@@ -1315,6 +1311,12 @@ export const selectDitTilManglerOffline = (s: State): boolean =>
 function gyldigtIdIModel(id: string | null, model: Model | null, canonicalIdById = model?.canonicalIdById): string | null {
   const kanonisk = id ? canonicalIdById?.[id] ?? id : null;
   return kanonisk && model?.byId[kanonisk] ? kanonisk : null;
+}
+
+// »Er vi i familie?«: kun læseren vælger de to personer (R38-07). Et valg, modellen ikke kender (endnu), bliver stående, så et
+// link overlever, at den lokale kopi mangler personen; skærmen viser feltet tomt imens.
+function sammeValg(s: State, kanon: Record<string, string>): Pick<State, 'relA' | 'relB'> {
+  return { relA: s.relA && (kanon[s.relA] ?? s.relA), relB: s.relB && (kanon[s.relB] ?? s.relB) };
 }
 
 function gyldigtDitTil(s: State, model: Model): string | null {
