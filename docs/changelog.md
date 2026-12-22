@@ -20,7 +20,8 @@ Databaseændring: tre funktioner (PR #831), i prod 2026-12-22 (`docs/database-cu
 
 ## 2026-12-22 — Redaktionen gemmer med det samme, og det kan fortrydes (#552 etape 1, web)
 
-Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i #781.
+Ingen databaseændring. På web siden 2026-12-22 (PR #838 og #841). Mobilen følger i #781; udskudte småting står i #842, #843 og
+#844.
 
 - **Ændringer gemmes med det samme.** »Øvetilstand« er nu noget, redaktøren selv slår til; før var den slået til fra
   start.
@@ -34,8 +35,8 @@ Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i 
   fejl. Er den gemt, siger siden det og lukker formularen; ved vi det ikke, siger den det og lader teksten stå.
 - **Egne ejerforhold** viser »Tilføjet af redaktionen« med kilde og kan trækkes tilbage. Bogens udsagn kan fortsat ikke
   slettes.
-- **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på en
-  prøveudgave (`preview/`-gren) før merge.
+- **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på
+  hjemmesiden.
 
 ## 2026-12-22 — »Slet helt« viser, hvor navnet bliver stående i ændringsloggen (#783 trin 1)
 
