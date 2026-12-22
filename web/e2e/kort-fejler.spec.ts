@@ -18,7 +18,7 @@ const besked = (page: Page) => page.getByText('Kortet kan ikke vises i denne bro
 
 const SIDER = [
   { navn: 'personsiden', sti: '/person/1', overskrift: 'Person 1 af Testslægten', tekst: null },
-  { navn: 'kortsiden', sti: '/slaegt/reventlow/besiddelser?visning=kort', overskrift: null, tekst: /Godser, gårde, len og stamhuse/ },
+  { navn: 'kortsiden', sti: '/slaegt/reventlow/besiddelser?visning=kort', overskrift: null, tekst: /1 sted kortlagt/ },
 ];
 for (const side of SIDER) {
   test(`${side.navn}: uden WebGL står siden, og kortets plads siger det`, async ({ page }) => {
