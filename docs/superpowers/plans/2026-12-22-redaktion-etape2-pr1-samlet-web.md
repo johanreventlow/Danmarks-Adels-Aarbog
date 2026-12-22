@@ -1,0 +1,381 @@
+# Redaktionen, etape 2, PR 1 »Personen samlet« (web) — implementeringsplan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Redaktøren får én side pr. person med alle udgaver samlet og én formular, »Hvad er galt?«, der retter læsefejl, tilføjer bedre oplysninger og flytter forkerte steder, og som siger, hvad læserne ser bagefter.
+
+**Architecture:** `@daa/core` bygger linjerne med rettemål ud fra samme interne funktion som læsersiden, så de to ikke kan glide fra hinanden. En ny side i `web/src/redaktion/` bruger etape 1's skrivevej (`run`, kvittering, »Fortryd«, ugemt-advarsel). En SQL-test og en kernetest deler samme fixturefil, så teksten om »hvad læserne ser« er bevist mod databasens rigtige funktioner. Ingen databaseændring.
+
+**Tech Stack:** TypeScript, React, Vite, vitest, Playwright; PostgreSQL 17 kun til testen.
+
+**Spec:** `docs/superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md`, afsnit 7 (uden 7.4). Embeder, »Ret« for godser og ny rettelse af redaktørens egen oplysning er PR 2: `2026-12-22-redaktion-etape2-pr2-embeder-db.md`.
+
+## Global Constraints
+
+- **Ingen kode, før etape 1's PR 3 (#552) er merget i main.** Grenen `feat/redaktion-etape2-samlet-web` starter fra main derefter.
+- Ingen ændring af `schema.sql`, `db-*.sql` eller prod. `red_upsert_fakta` må ikke kaldes fra den nye side.
+- Læsernes output er uændret: `byggUdgaveFakta`, `collapseSameAs` og `fetchPersonDetail` giver det samme som før, og deres nuværende tests ændres ikke.
+- Ny kode ligger i `web/src/redaktion/` og `packages/core/src/`. `Redaktion.tsx` får kun rute, link og kontrakten i Task 6.
+- Den gamle personskærm er standard. Intet menupunkt og ingen gammel formular fjernes.
+- Kun rollen `redaktion` får siden. Andre ser den gamle.
+- Tekster ordret: »Læserne ser den i leveårene« · »Læserne ser den på siden og i leveårene« · »Læserne ser den ikke endnu« · »Redaktionens oplysning« · »Vises ikke for læserne« · »Kun i DAA 1939« · »Åbn samlet« · »Åbn den gamle visning« · »Vis som læser«.
+- Id'er og RPC-navne står kun under »Teknisk« i kvitteringen.
+- Testdata er opdigtet: negative id'er og navne med »Eksempel«. Hvor skrivelaget afviser negative id'er, bruges id'er fra 900001.
+- Ingen `.env*`, `~/.private`, `work_presens*`, `tmp/` eller prod-forbindelse. Aldrig `dropdb`.
+- Efter hver opgave: berørte tests, `npm run build -w web`, `npm --workspace web exec -- tsc --noEmit -p tsconfig.test.json` og ved ændringer i kernen `npm run test -w @daa/core`.
+- Én commit pr. opgave: dansk Conventional Commits med `(#552)`, `git add` og `git commit` som to kald, ingen attributionslinjer.
+
+## Review Focus
+
+1. **Evidenslæsningen fejler, mens fakta lykkes.** Siden ved da ikke, hvad der er bogens og redaktørens. Linjerne vises, men uden »Ret«, og med besked om at prøve igen (Task 7, `uden_evidens_ingen_ret`).
+2. **Samme oplysning står på to fakta i samme udgave.** Formularen spørger, hvilken der menes, i stedet for at tage den første (Task 7, `to_fakta_samme_udgave`).
+3. **Genlæsningen efter »Gem« fejler.** Kvitteringen siger stadig »gemt«, og siden siger, at den viser den gamle værdi (Task 8, `genlaesning_fejler`).
+4. **Redaktøren skifter udgave eller person med ugemt tekst.** Etape 1's ugemt-advarsel kommer, og teksten går ikke tabt ved »Bliv« (Task 7, `skift_udgave_ugemt`).
+5. **Adressen peger på et ukendt id eller en person, der ikke kan foldes entydigt.** Siden siger det og linker til den gamle visning, aldrig en tom side (Task 6, `ukendt_id`, `uafklaret_gruppe`).
+
+## Filer
+
+| Fil | Ansvar |
+|---|---|
+| `tests/sql/test-redaktion-laeservirkning.sql` (ny) | Databasens facit for, hvad hvert svar gør |
+| `packages/core/src/__tests__/fixtures/laeservirkning.json` (ny) | Facit, delt af SQL-testen og kernetesten |
+| `packages/core/src/leveaar.ts` (ny) | Leveårene for en gruppe rækker, før og efter en ændring |
+| `packages/core/src/editionFacts.ts` | `byggRedaktionsLinjer` oven på den fælles interne funktion |
+| `packages/core/src/embeder.ts` (ny) | Webbens samling af ens embeder, flyttet uændret |
+| `packages/core/src/redaktionSvar.ts` (ny) | Hvilken række et svar rammer, og hvad læserne ser |
+| `web/src/redaktion/samletData.ts` (ny) | Hentning og genlæsning |
+| `web/src/redaktion/SamletPerson.tsx` (ny) | Siden |
+| `web/src/redaktion/LinjeListe.tsx` (ny) | Linjer for fakta, embeder og godser |
+| `web/src/redaktion/HvadErGalt.tsx` (ny) | Formularens ramme og valg af svar |
+| `web/src/redaktion/svar/{LaestForkert,BedreOplysning,StedForkert,Tilfoej}.tsx` (nye) | Ét svar pr. fil |
+| `web/src/Redaktion.tsx`, `web/src/components/SkriveKvittering.tsx` | Rute, link, kontrakt og kvitteringens tilføjelse |
+
+---
+
+### Task 0: Start på det rigtige grundlag
+
+**Files:** ingen kodeændring.
+
+- [ ] **Step 1:** `gh pr list --state merged --search "etape 1 in:title" --limit 5` viser PR 3 som merget. Er den ikke det, stoppes her.
+- [ ] **Step 2:** Lav worktree med EnterWorktree fra opdateret main og gren `feat/redaktion-etape2-samlet-web`. Kør `npm ci` og de tre pakkers tests; alle er grønne.
+- [ ] **Step 3:** Kontrollér, at disse navne findes i main med samme form. Afviger en, rettes planens Interfaces, før Task 1 begynder: `run(change, titel, {refresh, kastFejl, kastKildeFejl, noegle})`, `gemOplysning`, `visKvittering`, `begyndSkrivning`, `forladSikkert`, `skriveRevision`, `useUgemt`, `useMeldGemt`, `KildeFelt`/`kildeValgKlar`/`kildeTilAendring`, `byggOcrPaastand`/`kanRetteLaesefejl`, `retOcrFelt(input, noegle)`, `HistorikPanel({type,id,revision,dryRun,fortryd})`, `HANDLINGER_MED_FORTRYD`.
+- [ ] **Step 4:** Opret GitHub-issuet »Redaktion etape 4: Personen samlet på mobil« med link til spec afsnit 7. Nummeret bruges i PR'ens »mobil:«-linje.
+
+---
+
+### Task 1: Databasens facit for hvert svar
+
+De tre alvorlige fejl i designet lå alle her. Derfor bevises adfærden først, med funktioner, der allerede er i prod.
+
+**Files:**
+- Create: `tests/sql/test-redaktion-laeservirkning.sql`, `packages/core/src/__tests__/fixtures/laeservirkning.json`
+- Modify: `.github/workflows/ci.yml` (jobbet `narrative-record-contract-db`, trin efter »Redaktionens tillid: historik (handling)«)
+
+**Interfaces:**
+- Produces: JSON-filen, et array af
+  `{ sag: string, foer: Tilstand, efter: Tilstand }`, hvor
+  `Tilstand = { facts: PublicPersonFactRow[], personer: { id, visning_navn, visning_titel, visning_foedt, visning_doed, visning_floruit }[], steder: { fact_id, sted_id }[] }`.
+  Rækker sorteres efter `person_id, fact_id, assertion_id`. Id'er oprettet under testen skrives som `900001, 900002 …` i id-orden pr. tabel.
+
+- [ ] **Step 1: Skriv testen.** Personerne er »Anna Eksempel« (`-56001`, kun 2018-20) og »Bo Eksempel« (`-56011` i 2018-20, `-56012` i 1939, koblet med `samme_som`). Kald sker som redaktør via `fixtures/kalder-matrix.sql`, aflæsning som `anon`. Hver sag sammenligner `foer` og `efter` med JSON-filen (læst med `\set facit \`cat packages/core/src/__tests__/fixtures/laeservirkning.json\``), kalder `red_fortryd_change_set(cs, false)` og kræver, at tilstanden igen er lig `foer`.
+
+| `sag` | Kald | Skal gælde i `efter` |
+|---|---|---|
+| `laest_forkert_doed` | `red_ret_ocr_paastand` på Annas død | samme påstands-id, ny `date_raw`, `visning_doed` følger |
+| `bedre_doed` | `red_edit_oplysning`, kilde uden for DAA | bogens påstand findes stadig og er ikke `chosen`; `visning_doed` = den nye |
+| `bedre_begravelse` | samme på begravelse | `personer` er uændret |
+| `bedre_titel` | samme på titel | `visning_titel` = den nye |
+| `bedre_to_gange` | to kald efter hinanden | begge redaktørens påstande findes (dagens adfærd, som PR 2 ændrer) |
+| `tilfoej_doed_kun_i_aeldre` | `red_opret_fakta` på `-56011` | nyt faktum på `-56011`; `-56012` er uændret |
+| `tilfoej_efter_tilbagetrukket` | død trukket tilbage, så `red_opret_fakta` | den tilbagetrukne påstand er **ikke** i `facts` |
+| `flyt_sted_begge` | `red_flyt_fakta_sted` med begge udgavers fakta | begge fakta har det nye `sted_id` |
+
+- [ ] **Step 2: Kør den på en frisk base.** Opskriften er den fra etape 1's PR 2-plan, én kommando ad gangen: `createdb e2_t1`, derefter `evidence-promotion-bootstrap.sql`, `CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions`, `schema.sql`, `db-migrations.sql`, `db-rls.sql` og `psql -X -v ON_ERROR_STOP=1 -d e2_t1 -f tests/sql/test-redaktion-laeservirkning.sql`.
+  Expected: FAIL på første sag, fordi JSON-filen er tom (`[]`).
+- [ ] **Step 3: Udfyld JSON-filen** med den målte tilstand, og kontrollér hver sag mod tabellens sidste kolonne. Passer en sag ikke, er specen forkert: stop, og meld det, i stedet for at skrive facit om.
+- [ ] **Step 4: Kør igen.** Expected: sidste linje `OK test-redaktion-laeservirkning`.
+- [ ] **Step 5: Sæt testen i CI** med samme mønster som nabotrinnene (`grep -qx 'OK test-redaktion-laeservirkning'`), og kør dækningsguarden: `python3 -m pytest .claude/skills/daa-extract/scripts/test_ci_sql_r_coverage.py -q -p no:cacheprovider`. Expected: grøn.
+- [ ] **Step 6: Commit** `test(redaktion): bevis hvad læserne ser efter hvert svar (#552)`.
+
+---
+
+### Task 2: Leveårene før og efter en ændring
+
+**Files:**
+- Create: `packages/core/src/leveaar.ts`, `packages/core/src/__tests__/leveaar.test.ts`
+- Modify: `packages/core/src/collapseSameAs.ts`, `packages/core/src/index.ts`
+
+**Interfaces:**
+- Produces:
+
+```ts
+export type LivsRaekke = { id: string; foedt: string | null; doed: string | null; floruit: string | null }; // visning_*
+export function leveaarForGruppe(raekker: LivsRaekke[]): { aar: string; kildeId: string };  // raekker[0] = den kanoniske
+export function leveaarVirkning(raekker: LivsRaekke[], ny: { id: string; felt: 'foedsel' | 'doed'; vaerdi: string }):
+  { foer: string; efter: string; aendret: boolean; mistet: 'foedsel' | 'doed' | null };
+```
+
+`collapseSameAs` skal bruge samme regel (nuværende `harDatoUdsagn` og `regenYears`), så den står ét sted. Rækkerne efter den første sorteres på id som i dag.
+
+- [ ] **Step 1: Skriv testene.**
+
+```ts
+const aeldreKunDoed = [{ id: '1', foedt: null, doed: null, floruit: null }, { id: '2', foedt: null, doed: '1741', floruit: null }];
+it('nyeste uden datoer: hele udsagnet tages fra den ældre', () =>
+  expect(leveaarForGruppe(aeldreKunDoed).kildeId).toBe('2'));
+it('fødsel på den nyeste fjerner den ældres dødsår', () =>
+  expect(leveaarVirkning(aeldreKunDoed, { id: '1', felt: 'foedsel', vaerdi: '1702' })).toMatchObject({ aendret: true, mistet: 'doed' }));
+it('død på den nyeste erstatter den ældres uden tab', () =>
+  expect(leveaarVirkning(aeldreKunDoed, { id: '1', felt: 'doed', vaerdi: '1747' })).toMatchObject({ aendret: true, mistet: null }));
+it('kun dagen ændres: leveårene er de samme', () =>
+  expect(leveaarVirkning([{ id: '1', foedt: '1702', doed: '1747', floruit: null }], { id: '1', felt: 'doed', vaerdi: '3. maj 1747' }).aendret).toBe(false));
+```
+
+  Desuden: for hver sag i `laeservirkning.json` er `leveaarVirkning(foer, …).efter` lig `leveaarForGruppe(efter.personer).aar` for `bedre_doed`, `tilfoej_doed_kun_i_aeldre` og `tilfoej_efter_tilbagetrukket`.
+- [ ] **Step 2:** `npm run test -w @daa/core -- leveaar`. Expected: FAIL, modulet findes ikke.
+- [ ] **Step 3: Implementér**, og lad `collapseSameAs` bruge reglen. Beregningen går gennem `livsdatoFelter`.
+- [ ] **Step 4:** `npm run test -w @daa/core`. Expected: PASS, og `collapseSameAs.test.ts` er uændret.
+- [ ] **Step 5: Commit** `refactor(core): saml reglen for leveår ét sted (#552)`.
+
+---
+
+### Task 3: Linjerne med rettemål
+
+**Files:**
+- Modify: `packages/core/src/editionFacts.ts`, `packages/core/src/index.ts`
+- Test: `packages/core/src/__tests__/redaktionsLinjer.test.ts` (ny)
+
+**Interfaces:**
+- Produces:
+
+```ts
+export type RettemaalRolle = 'linje' | 'enig' | 'skriver' | 'kun-i';
+export type Rettemaal = { rolle: RettemaalRolle; udgave: Udgave | null; personId: string; factId: string;
+  vistAssertionId: string | null; valgtAssertionId: string | null };
+export type StedMaal = { udgave: Udgave | null; personId: string; factId: string; stedId: number; stedNavn: string; harDetalje: boolean };
+export type RedaktionsLinje = {
+  noegle: string; faktatype: string; vaerdi: string;            // det, læseren ser; ved redaktionens valg: den valgte værdi
+  redaktionens: { vaerdi: string; assertionId: string; factId: string; personId: string } | null;
+  bogensOrd: { udgave: Udgave; vaerdi: string }[];              // de bøger, der siger noget andet end vaerdi
+  enige: Udgave[]; kunI: Udgave | null;
+  spaerret: 'omstridt' | 'uden-valg' | null;
+  maal: Rettemaal[]; stedMaal: StedMaal[];
+};
+export function byggRedaktionsLinjer(input: UdgaveFaktaInput, valgt: string | null, egne: ReadonlySet<string>): RedaktionsLinje[];
+```
+
+`egne` er påstands-id'er med `uforanderlig = false` fra redaktionens evidenslæsning. `FaktumVisning` får `vistAssertionId` og `valgtAssertionId`. Den fælles krop flyttes til en intern funktion, der beholder id'erne, også for hver »Kun i«-værdi og hver enig udgave; `byggUdgaveFakta` er den samme uden id'er.
+
+- [ ] **Step 1: Skriv testene** med `row()`-hjælperen fra `editionFacts.test.ts`:
+
+| Test | Krav |
+|---|---|
+| `en_udgave` | ét mål, `rolle: 'linje'`, `kunI: null`, `enige: []` |
+| `enige_udgaver` | én linje, to mål (`linje`, `enig`) med hver sin `personId`, `factId` og `vistAssertionId` |
+| `uenige_udgaver` | `bogensOrd` = `[{ udgave: 1939, vaerdi: '1741' }]`, og målet for 1939 har `rolle: 'skriver'` |
+| `kun_i_aeldre` | `kunI` = 1939, ét mål med den ældres række |
+| `redaktionens_valgt` | `vaerdi` = redaktørens, `redaktionens.assertionId` = den valgte, `bogensOrd` rummer bogens ord, `vistAssertionId !== valgtAssertionId` |
+| `rettet_laesefejl_er_ikke_egen` | en valgt påstand uden for `egne` giver `redaktionens: null` |
+| `samme_vaerdi_to_fakta` | én linje med to mål i samme udgave |
+| `markeret_post` | målet findes ikke på hovedlinjen |
+| `omstridt`, `uden_valg` | `spaerret` er sat |
+| `sted_fra_andet_faktum` | `stedMaal[0].factId` er forskellig fra `maal[0].factId` |
+| `fem_raekker` | fem mål, ingen gentagelser |
+| `laeserens_output_uden_id` | intet objekt fra `byggUdgaveFakta` har nøglerne `maal`, `stedMaal`, `assertionId` eller `factId` |
+| `facit_fra_databasen` | for `bedre_begravelse` er læserens linje fra `byggUdgaveFakta(efter)` lig `foer`, mens `byggRedaktionsLinjer(efter)` viser den nye værdi; for `tilfoej_efter_tilbagetrukket` står kun den nye død |
+
+- [ ] **Step 2:** `npm run test -w @daa/core -- redaktionsLinjer`. Expected: FAIL.
+- [ ] **Step 3: Implementér.**
+- [ ] **Step 4:** `npm run test -w @daa/core`. Expected: PASS. `git diff --stat` viser ingen ændring i `editionFacts.test.ts`, `editionFactsSted.test.ts`, `godserIUdgave.test.ts` eller `kunIAeldreUdgave.test.ts`.
+- [ ] **Step 5: Commit** `feat(core): byg redaktionens linjer med rettemål (#552)`.
+
+---
+
+### Task 4: Embeder og godser som linjer
+
+**Files:**
+- Create: `packages/core/src/embeder.ts`, `packages/core/src/__tests__/embeder.test.ts`
+- Modify: `web/src/data/public.ts` (bruger den flyttede regel), `packages/core/src/index.ts`
+
+**Interfaces:**
+- Produces:
+
+```ts
+export type EmbedeRaekke = { relationId: string; personId: string; rolle: string | null; organisation: string | null;
+  organisationId: string; periode: string | null; periodType: string | null };
+export function embedeLabel(rolle: string | null, organisation: string | null | undefined): string;  // flyttet fra public.ts
+export function samlEmbeder(raekker: EmbedeRaekke[]): { label: string; periode: string; rolle: string | null; raekker: EmbedeRaekke[] }[];
+export type GodsRaekke = { relationId: string; personId: string; estateId: string; navn: string; rolle: string | null; periode: string | null; ikkeGods: boolean };
+export function godsLinjer(raekker: GodsRaekke[]): { estateId: string; navn: string; forhold: (GodsRaekke & { visesForLaesere: boolean })[] }[];
+```
+
+`samlEmbeder` bevarer nuværende nøgle (`label|periode`), årstalssortering og `#<id>` ved manglende navn. `visesForLaesere` = `erBesiddelse(rolle) && !ikkeGods`.
+
+- [ ] **Step 1: Skriv testene:** ens embede i to rækker giver én linje med to `raekker`; »nævnt som« holder to ellers ens embeder adskilt; »s.å.« arver kun inden for samme `personId`; ukendt år står sidst; forpagter og »ikke et gods« har `visesForLaesere: false` og er stadig med; to perioder på samme gods er én linje med to forhold.
+- [ ] **Step 2:** Kør. Expected: FAIL. **Step 3:** Flyt og implementér. **Step 4:** `npm run test -w @daa/core` og `npm run test -w web`. Expected: PASS med uændrede tests for `public.ts`.
+- [ ] **Step 5: Commit** `refactor(core): flyt samling af embeder til kernen (#552)`.
+
+---
+
+### Task 5: Hvilken række rammer svaret, og hvad ser læserne?
+
+**Files:**
+- Create: `packages/core/src/redaktionSvar.ts`, `packages/core/src/__tests__/redaktionSvar.test.ts`
+- Modify: `packages/core/src/index.ts`
+
+**Interfaces:**
+- Consumes: `RedaktionsLinje`, `Rettemaal` (Task 3), `leveaarVirkning`, `LivsRaekke` (Task 2).
+- Produces:
+
+```ts
+export type BedreMaal =
+  | { slags: 'ret'; personId: string; factId: string; assertionId: string; udgave: Udgave | null }
+  | { slags: 'opret'; personId: string; faktatype: string }
+  | { slags: 'lukket'; grund: 'egen' | 'omstridt' | 'uden-valg' };
+export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string): BedreMaal;
+export type LaeserVirkning = 'navn' | 'titel' | 'leveaar' | 'side' | 'side-og-leveaar' | 'ikke-endnu';
+export const LAESER_TEKST: Record<LaeserVirkning, string>;
+export function laeserVirkning(a: { slags: 'ret' | 'opret'; faktatype: string; personId: string; nyesteId: string; vaerdi: string; raekker: LivsRaekke[] }):
+  { virkning: LaeserVirkning; mistet: 'foedsel' | 'doed' | null };
+export function erLaesefejl(kilde: { sourceId: number | null; bogensOrd: boolean | null }, udgave: Udgave | null): boolean;
+```
+
+Regler for `maalForBedreOplysning`, i rækkefølge: spærret linje → `lukket`; `redaktionens` sat → `lukket: 'egen'`; et mål på `nyesteId` → `ret` dér med målets **`valgtAssertionId`**; fødsel eller død uden mål på `nyesteId` → `opret` på `nyesteId`; ellers `ret` på linjens egen række.
+
+`LAESER_TEKST`: de tre tekster fra Global Constraints plus `side` = »Læserne ser den på siden«, `navn` = »Læserne ser den i navnet øverst« og `titel` = »Læserne ser den ved navnet øverst, hvis det er personens vigtigste titel«. De tre sidste er planens egne, fordi navn og titel også står øverst hos læseren.
+
+- [ ] **Step 1: Skriv testene:** én test pr. regel; `ret` på begravelse → `ikke-endnu`; `ret` på død, hvor kun dagen ændres → `ikke-endnu`; `opret` af død → `side-og-leveaar`; `opret` af begravelse → `side`; navn på den ældre række → `ikke-endnu`; fødsel på den nyeste, når kun den ældre har død → `mistet: 'doed'`. `erLaesefejl` er kun sand ved samme `sourceId` og `bogensOrd === true`. Drifttest: for hver sag i `laeservirkning.json` skal virkningen passe med, om `byggUdgaveFakta` og `leveaarForGruppe` faktisk ændrer sig fra `foer` til `efter`.
+- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS.
+- [ ] **Step 5: Commit** `feat(core): afgør svarets række og hvad læserne ser (#552)`.
+
+---
+
+### Task 6: Rute, data og sidens skelet
+
+**Files:**
+- Create: `web/src/redaktion/samletData.ts`, `web/src/redaktion/SamletPerson.tsx`, `web/src/redaktion/LinjeListe.tsx`, `web/src/redaktion/__tests__/{samletData,SamletPerson}.test.tsx`
+- Modify: `web/src/Redaktion.tsx`, `web/src/components/SkriveKvittering.tsx`, `web/src/data/model.ts`, `web/src/components/personVisning.tsx`, `packages/core/src/__tests__/paritet.test.ts` (kun hvis der kommer et nyt kald)
+
+**Interfaces:**
+- Consumes: Task 3 og 4.
+- Produces:
+
+```ts
+// samletData.ts
+export type Gruppe = { ids: string[]; nyesteId: string; uafklaret: boolean };   // ids[0] = nyesteId
+export function findGruppe(model: AppModel, id: string): Gruppe | null;          // null = ukendt id
+export type Samlet = { gruppe: Gruppe; detail: PersonDetailData; livsraekker: LivsRaekke[]; relationer: PersonRelation[];
+  evidens: Map<string, FeltEvidens[]> | null;   // null = evidensen kunne ikke hentes
+  egne: ReadonlySet<string> };
+export function hentSamlet(model: AppModel, gruppe: Gruppe): Promise<Samlet>;
+// personVisning.tsx: udskilt fra usePersonVisning, uændret virkning
+export function byggFaktaInput(model: Model, focusId: string, detail: PersonDetailData | null): UdgaveFaktaInput | null;
+// Redaktion.tsx → SamletPerson
+export type SamletKontrakt = {
+  dryRun: boolean; sources: SourceRow[]; kildelisteFejl: boolean; revision: number;
+  gem: (c: Change, titel: string) => Promise<SubmitResult | undefined>;      // run(…, { refresh: false, kastKildeFejl: true })
+  gemOcrFelt: (i: RetOcrFeltInput, tekst: AendringTekst) => Promise<boolean>; // false = øvetilstand, intet sendt
+  suppler: (tekst: string) => void;                                          // ekstra linje på den seneste kvittering
+  forladSikkert: (videre: () => void) => void; fortryd: ReturnType<typeof useFortryd>['fortryd'];
+};
+```
+
+Beslutninger, der ellers ville være uklare:
+- `parseRedaktionPath` får `visning: 'samlet' | null`, kun sat for `person` med id og tredje led `samlet`. Ukendt tredje led ignoreres som i dag.
+- Siden bruger læserens **foldede** model (`loadModel()`), hentet første gang siden åbnes og holdt i `Arbejdsbord`. Så er regler for navn, familie og gruppering de samme som hos læseren. `loadModel` udstiller `sammeSomKarantaene: string[]` (id'erne i `collapsed.quarantined`); `uafklaret` er sand, når id'et er med. Gruppen er da rækken alene.
+- Efter »Gem« genhentes kun personens egne data; `livsraekker` læses fra `person.visning_*` for gruppens id'er.
+- `gemOcrFelt` går uden om `submitChange`. Den viser i øvetilstand øvekvitteringen uden at kalde noget. Ellers laver den en nøgle med `nyHandling()`, tjekker `erAktuel` før og efter kaldet, tæller `skriveRevision` op og viser kvittering med nøglen, så »Fortryd« findes som ved andre svar.
+- `suppler` skriver kun, hvis kvitteringen stadig er den fra samme skrivning.
+- Levende, privat og ikke-publiceret vises øverst. For dem står ved »Vis som læser«: »Du ser siden som redaktør. Gæster ser den ikke.«
+- Familie, biografi, billeder, tidslinje og minihistorier vises med læserens komponenter eller som link til den gamle visning. Historikken er `HistorikPanel` for hver række i gruppen, med udgavens navn over, når der er flere.
+
+- [ ] **Step 1: Skriv testene:** `alias_id_samme_side` (id'et fra 1939 giver samme side); `ukendt_id`; `uafklaret_gruppe`; `en_udgave_intet_skift`; `kun_i_maerke`; `gods_ikke_for_laesere`; `embeder_uden_ret` (også de historiske begivenheder, og med link til den gamle skærm for at tilføje); `levende_note`; `gammel_er_standard` (`/redaktion/person/900001` viser den gamle skærm med linket »Åbn samlet«); `ikke_redaktion_faar_gammel`; `to_laesninger` (én `public_person_facts` for gruppen og én evidenslæsning pr. række); `uden_evidens` (`evidens: null` giver besked og intet »Ret«).
+- [ ] **Step 2:** `npm run test -w web -- redaktion/`. Expected: FAIL. **Step 3:** Implementér. Ved bredde under 768 px ligger bøgernes ord under linjerne.
+- [ ] **Step 4:** Kør hele webpakkens tests. Expected: PASS, også de nuværende `Redaktion.*.test.tsx` uændret.
+- [ ] **Step 5: Commit** `feat(redaktion): vis personen samlet på én side (#552)`.
+
+---
+
+### Task 7: »Hvad er galt?« og »Vi har læst bogen forkert«
+
+**Files:**
+- Create: `web/src/redaktion/HvadErGalt.tsx`, `web/src/redaktion/svar/LaestForkert.tsx`, `web/src/redaktion/__tests__/HvadErGalt.test.tsx`
+- Modify: `web/src/redaktion/{SamletPerson,LinjeListe}.tsx`, `web/src/redaktion/samletData.ts`
+
+**Interfaces:**
+- Consumes: `SamletKontrakt`, `Samlet`, `RedaktionsLinje`.
+- Produces:
+
+```ts
+export type SvarProps = { linje: RedaktionsLinje; samlet: Samlet; kontrakt: SamletKontrakt; onGemt: () => Promise<void>; onLuk: () => void };
+export function HvadErGalt(p: SvarProps): JSX.Element;
+export type LaesefejlVej = { vej: 'ark'; raekke: PersonKvalitetsarkRow; felt: OcrFelt }
+  | { vej: 'paastand' } | { vej: 'lukket'; grund: string };
+export function vaelgLaesefejlVej(m: Rettemaal, f: FeltEvidens, o: Oplysning, ark: PersonKvalitetsarkRow | null): LaesefejlVej;
+export function gentjek(maal: { personId: string; factId: string; assertionId: string }): Promise<'uaendret' | 'aendret'>;
+```
+
+- `vaelgLaesefejlVej`: arket vælges kun for navn, fødsel og død, når rækkens tilsvarende `…AssertionId` er **netop** målets påstand og `kanRettes[felt]` er sand. Ellers `paastand`, hvis `kanRetteLaesefejl`. Ellers `lukket` med »Det er redaktionens egen oplysning, ikke bogens« eller »Oplysningen har ikke præcis én bog som kilde«.
+- Læsefejl retter målets **viste** påstand (`vistAssertionId`), ikke den valgte. Er der flere mål, vælges bogen først; ved flere fakta i samme udgave vises også værdien.
+- Har påstanden både tekst og dato, vælges, hvilken der rettes.
+- Formularen er et panel ved siden af linjerne og et ark nederst under 768 px. Bøgernes ord forbliver synlige. Fokus styres som i etape 1's dialoger. Ugemt-nøgle: `samlet:<factId>:<svar>`.
+- »Udgaverne er uenige« står i listen som ikke valgbar med teksten »Kommer senere«.
+- Før »Gem« læses påstanden igen med `gentjek`. Er valget ændret, sendes intet, og formularen siger: »Oplysningen er ændret imens. Siden er hentet igen, så se på den, før du retter.«
+
+- [ ] **Step 1: Skriv testene:** `ark_vej` kalder `red_ret_ocr_felt` med rækkens fingeraftryk; `paastand_vej` kalder `red_ret_ocr_paastand` med den **viste** påstand, også når redaktørens er valgt; `lukket_grund` for begge grunde; `ark_daekker_ikke_paastanden` → påstandsvejen; `to_fakta_samme_udgave`; `intet_kald_uden_gem`; `aendret_imens`; `skift_udgave_ugemt`; `uden_evidens_ingen_ret`; `oevetilstand_intet_kald` for begge veje; `dobbeltklik_et_kald`; `binding_brydes` viser databasens fejl på dansk, og formularen bliver stående.
+- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS.
+- [ ] **Step 5: Commit** `feat(redaktion): ret læsefejl fra den samlede side (#552)`.
+
+---
+
+### Task 8: »Jeg har en bedre oplysning« og »Tilføj«
+
+**Files:**
+- Create: `web/src/redaktion/svar/BedreOplysning.tsx`, `web/src/redaktion/svar/Tilfoej.tsx`, `web/src/redaktion/__tests__/BedreOplysning.test.tsx`
+- Modify: `web/src/redaktion/{HvadErGalt,SamletPerson}.tsx`
+
+**Interfaces:**
+- Consumes: `maalForBedreOplysning`, `laeserVirkning`, `LAESER_TEKST`, `erLaesefejl` (Task 5), `gentjek` (Task 7), `KildeFelt`.
+- Produces: `export function kildeErUdfyldt(v: KildeValg, sources: SourceRow[]): boolean`, sand når `kildeValgKlar` er sand, og der enten er valgt en kilde eller skrevet en note. (`kildeValgKlar` alene godtager en tom kilde.)
+
+- `ret` sender `redigerOplysning` med målets valgte påstand; `opret` sender `opretFakta`. Datofelter bygger argumenter som i den gamle formular, så datogrænserne kommer med.
+- Teksten om, hvad læserne ser, står over »Gem« og opdateres, mens der skrives. Ved `mistet` står: »Den ældre bogs dødsår forsvinder fra navnet øverst, fordi leveårene kommer samlet fra én udgave.« (»fødselsår« ved fødsel).
+- `erLaesefejl` skifter til »Vi har læst bogen forkert« med værdien bevaret. Er den vej lukket, står grunden der med link til den gamle skærm.
+- `lukket: 'egen'` viser: »Det er redaktionens egen oplysning. Ret den i den gamle visning.« med link.
+- »Tilføj« lægges på `nyesteId`. Listen viser de faktatyper, som den gamle skærm kan oprette, og som nyeste række ikke har. Før »Gem« genlæses, at typen stadig mangler.
+- Efter et vellykket kald genhentes siden. `suppler` får `LAESER_TEKST[virkning]` og »Leveårene ændrede sig fra … til …« eller »Leveårene er uændrede«, målt på de genhentede rækker.
+
+- [ ] **Step 1: Skriv testene:** `kalder_den_valgte`; `kun_i_aeldre_doed_opretter_paa_nyeste`; `kun_i_aeldre_begravelse_retter_den_aeldre`; `kilde_kraeves`; `daa_uden_valg_om_bogens_ord_kan_ikke_gemmes`; `samme_udgave_bogens_ord_skifter`; `tekst_passer` (én pr. `LaeserVirkning`); `advarsel_mistet_aar`; `tilfoej_kalder_opret_fakta` og aldrig `red_upsert_fakta`; `tilfoej_type_findes_nu`; `kvittering_leveaar`; `genlaesning_fejler`; `kildefejl_ved_feltet`; `egen_linker_til_gammel`.
+- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS.
+- [ ] **Step 5: Commit** `feat(redaktion): tilføj bedre oplysninger med kilde (#552)`.
+
+---
+
+### Task 9: »Stedet er forkert«
+
+**Files:**
+- Create: `web/src/redaktion/svar/StedForkert.tsx`, `web/src/redaktion/__tests__/StedForkert.test.tsx`
+- Modify: `web/src/components/SkiftStedDialog.tsx` (stedvælgeren udskilles som `StedVaelger`, dialogens virkning er uændret), `web/src/redaktion/HvadErGalt.tsx`
+
+**Interfaces:**
+- Consumes: `RedaktionsLinje.stedMaal`, `Change` med `art: 'flytFaktaSted'`.
+- Produces: `StedVaelger({ stedId, stedNavn, onVaelg })`, brugt af både dialogen og formularen.
+
+- [ ] **Step 1: Skriv testene:** `begge_udgaver_forvalgt` sender ét kald med begge `factIds`; `en_udgave_holdt_ude` sender én; `andet_sted_ikke_med` (kun mål med samme `stedId` som det forkerte vises); `praecisering_linker` (`harDetalje` giver link til Steder og intet »Gem«); `intet_sted_intet_svar`; `ingen_valgt_kan_ikke_gemmes`. De nuværende tests af `SkiftStedDialog` er uændrede.
+- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS.
+- [ ] **Step 5: Commit** `feat(redaktion): flyt et forkert sted for flere udgaver (#552)`.
+
+---
+
+### Task 10: Hele vejen, dokumentation og draft-PR
+
+**Files:**
+- Create: `web/e2e/redaktion-samlet.spec.ts`
+- Modify: `web/e2e/fixtures.ts`, `docs/changelog.md`
+
+- [ ] **Step 1: Skriv e2e-testen** `ret_doed_fra_linje_til_fortryd` med `mockRedaktion` og `logIndSomRedaktoer`: åbn samlet, slå øvetilstand fra, ret »Død« med kilde, se teksten »Læserne ser den i leveårene«, gem, se kvitteringen med »Fortryd«, og fortryd. `mock.skrivekald` er præcis `red_edit_oplysning` og `red_fortryd_change_set`; `mock.ukendte` er tom. Kør den også ved 390 px bredde.
+- [ ] **Step 2:** `PLAYWRIGHT_PORT=5293 VITE_SUPABASE_URL=https://e2e.invalid VITE_SUPABASE_ANON_KEY=e2e-dummy npx playwright test` fra `web/`. Expected: alle grønne; en kendt rød test på main nævnes i PR'en.
+- [ ] **Step 3:** `python3 tools/ci-lokalt/ci_lokalt.py`. Expected: alle jobs grønne.
+- [ ] **Step 4: Slutreview af hele grenen** med en uafhængig læser. Fund rettes i egne commits.
+- [ ] **Step 5:** Push grenen, og opret PR med `--draft` efter `docs/pull_request_template.md`. Titlen begynder med `[MÅ MERGES]`, når CI er grøn. »mobil:«-linjen: »reglerne ligger i `@daa/core`; skærmen følger i issue #<nummeret fra Task 0>«.
+- [ ] **Step 6: Projektejerens prøve i preview** på en person med to udgaver, på computer og i telefonbredde: ret en læsefejl, giv en bedre oplysning, tilføj en oplysning, fortryd. PR'en merges først efter projektejerens ja.

@@ -243,9 +243,8 @@ mandens dødsdato hos hustruen), ville den genåbne den gamle, og læseren ville
 
 **Leveårene ved navnet** kommer samlet fra én udgave (24/11). Det giver to kanter i etape 2:
 
-- Har kun den ældre udgave fødsels- og dødsår, og får den nyeste det ene, forsvinder den ældres andet årstal fra navnet.
-  Formularen siger det, før der gemmes. En måling 22/12 gav 3 personer; beslutningen 24/11 nævner 11 med en bredere optælling.
-  Planen måler det igen med core's egen regel.
+- Har kun den ældre udgave et årstal, og får den nyeste det andet, forsvinder den ældres årstal fra navnet. Formularen siger
+  det, før der gemmes. Det kan ske for 9 personer (målt 22/12 på visningsfelterne; hos alle 9 har den ældre kun det ene årstal).
 - Kvitteringen siger, om leveårene ændrede sig.
 - Etape 3's design afgør, om reglen skal ændres; 5.2 dækker kun valg mellem udgaver, der begge har en dato.
 
