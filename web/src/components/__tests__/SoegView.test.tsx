@@ -36,8 +36,8 @@ describe('SoegView', () => {
     expect(screen.queryByText('Henter Aarbogen …')).toBeNull();
   });
 
-  it('»Personer« venter ikke på besiddelserne, men viser ingen tal, før de er landet', () => {
-    vis({ type: 'personer' }, { estates: null });
+  it.each(['personer', 'alt'] as const)('fundne personer venter ikke på besiddelserne, og typerne viser ingen tal imens (%s)', (type) => {
+    vis({ type }, { estates: null });
     expect(screen.queryByText('Henter Aarbogen …')).toBeNull();
     expect(screen.getByText(/^\d+ personer/)).toBeTruthy();
     expect(screen.queryByRole('radio', { name: /\(\d+\)/ })).toBeNull();

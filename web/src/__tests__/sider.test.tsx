@@ -48,6 +48,16 @@ it('en fil, der ikke kan hentes, giver besked; hovedet bliver stående, og en an
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it('en fejl huskes ikke: næste gang siden åbnes, hentes filen igen', async () => {
+  const hent = vi.fn<() => Promise<typeof modul>>().mockRejectedValueOnce(new Error('nettet')).mockResolvedValue(modul);
+  const Side = lavSide(hent, (m) => m.Indhold);
+  const { unmount } = render(<Side navn="G" />);
+  await screen.findByRole('heading', { name: 'Siden kunne ikke hentes' });
+  unmount();
+  render(<Side navn="G" />);
+  expect(await screen.findByText('siden G')).toBeTruthy();
+});
+
 it('en stille side (panelet) viser hverken ventetilstand eller fejl', async () => {
   const Panel = lavSide(() => Promise.reject(new Error('404')) as Promise<typeof modul>, (m) => m.Indhold, { stille: true });
   const { container } = render(<Panel navn="F" />);

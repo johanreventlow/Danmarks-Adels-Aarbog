@@ -919,7 +919,7 @@ export default function Folgesvend() {
             : mode === 'tree' ? <TreeView model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
               startFra={model ? <StartFra model={model} focusId={focusId} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} slug={slug} onVaelg={findSlaegtskab} />
-            : mode === 'estates' ? <EstatesView estates={estatesVist} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { estatesHentesRef.current = false; setEstatesFejl(false); setEstates(null); }}
+            : mode === 'estates' ? <EstatesView estates={estatesVist} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
               estateId={estateId} estate={estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId) ?? null} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}
               slaegt={findSlaegt(slug) ?? SLAEGTER[0]} geo={model?.geo} geoLoading={geoLoading} geoFejl={geoFejl} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} onOpen={(id) => { setEstateId(id); navigate(estatePath(id)); }} onPickOwner={visPerson}
               besiddelserHref={pathForMode('estates', slug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', slug)); }}

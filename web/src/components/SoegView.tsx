@@ -45,9 +45,12 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
 }) {
   const smal = useSmalSkaerm();
   const saet = (x: Partial<SoegFiltre>) => onFiltre(soegSti({ ...f, ...x }));
-  // Besiddelserne hentes først her (#622): før de er landet, ville »ingen resultater« og »(0)« være forkerte svar. »Personer«
-  // bruger dem ikke og venter derfor ikke; kun tallene ved typerne gør.
-  const res = useMemo(() => (model && (estates || f.type === 'personer') ? soeg(model, estates ?? [], f, bogmaerker ?? undefined) : null), [model, estates, f, bogmaerker]);
+  // Besiddelserne hentes først her (#622). Fundne personer vises straks, og besiddelserne kommer til under dem; men før de er
+  // landet, ville »Ingen resultater« og »(0)« være forkerte svar.
+  const res = useMemo(() => {
+    const r = model && soeg(model, estates ?? [], f, bogmaerker ?? undefined);
+    return r && (estates || f.type === 'personer' || (f.type === 'alt' && r.personer.length > 0)) ? r : null;
+  }, [model, estates, f, bogmaerker]);
   // Andre stavemåder (Reventlow ↔ Reventlou) med antal træffere under de samme filtre; kun dem, der finder noget.
   // Review 37 Y7: ordbogen bygges én gang pr. model, og forslagene (op til tre ekstra søgninger) regnes på en
   // udskudt kopi af filtrene, så de aldrig forsinker selve indtastningen og hovedresultatet.

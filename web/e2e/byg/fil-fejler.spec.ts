@@ -20,11 +20,17 @@ async function spaer(page: Page, moenster: string) {
   return fil;
 }
 
-test('den byggede personside henter sin egen fil på forhånd og vises', async ({ page }) => {
+test('den byggede personside henter sin egen fil, før appen er landet', async ({ page }) => {
   await mock(page);
-  await page.goto('/person/1');
+  // Appens fil holdes tilbage: kun startfilen kan da bede om personsidens.
+  let slip!: () => void;
+  const fri = new Promise<void>((r) => { slip = r; });
+  await page.route('**/assets/app-*.js', async (route) => { await fri; await route.continue(); });
+  const personfil = page.waitForRequest('**/assets/PersonSide-*.js');
+  await page.goto('/person/1', { waitUntil: 'commit' });
+  await personfil;
+  slip();
   await expect(page.getByRole('heading', { name: OVERSKRIFT })).toBeVisible();
-  await expect(page.locator('link[rel="modulepreload"][href*="/assets/PersonSide-"]').first()).toBeAttached();
 });
 
 test('appens fil svarer 404: beskeden vises, og genindlæsning henter siden', async ({ page }) => {

@@ -26,6 +26,7 @@ import Folgesvend from '../Folgesvend';
 
 const hentede = () => Object.keys(sider).filter((n) => sider[n].mock.calls.length > 0).sort();
 const alle = Object.keys(sider).sort();
+let afleverModel!: () => void;
 const vent = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
 beforeEach(() => {
@@ -33,15 +34,18 @@ beforeEach(() => {
   vi.stubGlobal('cancelIdleCallback', () => {});
   window.history.replaceState({}, '', '/person/1');
   const base = buildModel({ persons: [{ id: '1', name: 'Testperson', born: null, died: 1900, years: '', title: '', bio: '', privat: false }], unions: [], parentChild: [] });
-  mocks.loadModel.mockResolvedValue({ ...base, loadGeo: () => new Promise(() => {}) });
+  mocks.loadModel.mockReturnValue(new Promise((r) => { afleverModel = () => r({ ...base, loadGeo: () => new Promise(() => {}) }); }));
   mocks.currentSession.mockResolvedValue(null);
 });
 
 // Én test: hentningen huskes på tværs af visninger (som i appen).
-test('gæst på en personside: kun personsiden, indtil biografien er landet; derefter alle undtagen præsenslisten', async () => {
+test('gæst på en personside: kun personsiden, allerede før modellen og indtil biografien er landet; derefter alle undtagen præsenslisten', async () => {
   let aflever!: (d: unknown) => void;
   mocks.fetchPersonDetail.mockReturnValue(new Promise((r) => { aflever = r; }));
   render(<Folgesvend />);
+  await vent();
+  expect(hentede()).toEqual(['person']);
+  await act(async () => { afleverModel(); });
   await waitFor(() => expect(mocks.fetchPersonDetail).toHaveBeenCalled());
   await vent();
   expect(hentede()).toEqual(['person']);
