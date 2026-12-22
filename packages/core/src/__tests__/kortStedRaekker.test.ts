@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEGIVENHED_VERBUM, kortStedRaekker, samlKortSteder } from '../kortSteder';
+import { BEGIVENHED_VERBUM, kortStedEgenskaber, kortStedRaekker, samlKortSteder } from '../kortSteder';
 import type { GeoPoint } from '../types';
 import { VIELSE_NAVNE, VIELSE_TILFAELDE } from './kortVielseFixtures';
 
@@ -160,6 +160,42 @@ describe('kortStedRaekker (fokus)', () => {
   it('andre personers punkter er almindelige personrækker', () => {
     const r = kortStedRaekker(sted([punkt({ personId: 'p3' })]), { navn, fokusPersonId: 'p1' });
     expect(r[0]).toMatchObject({ art: 'person', id: 'p3' });
+  });
+});
+
+describe('seglets tal = antal rækker i boksen (22/12)', () => {
+  const tal = (ps: GeoPoint[]) => {
+    const s = samlKortSteder(ps).steder[0];
+    return { antal: s.antal, pr: s.antalPr };
+  };
+
+  it('et sted med kun én vielse er 1 (ikke 2)', () => {
+    expect(tal([vielse()])).toEqual({ antal: 1, pr: { personer: 0, vielser: 1, godser: 0 } });
+  });
+
+  it('vielse + fødsel for en tredje person = 2 (1 person · 1 vielse)', () => {
+    expect(tal([vielse(), punkt({ personId: 'p3', aar: aar(1749) })])).toEqual({
+      antal: 2, pr: { personer: 1, vielser: 1, godser: 0 },
+    });
+  });
+
+  it('en person født og død på stedet er 1', () => {
+    expect(tal([punkt({ kind: 'fødsel' }), punkt({ kind: 'død' })])).toEqual({
+      antal: 1, pr: { personer: 1, vielser: 0, godser: 0 },
+    });
+  });
+
+  it('godser tæller 1 pr. gods; samme par gift to gange er 1 vielse', () => {
+    expect(tal([
+      punkt({ kind: 'estate', personId: null, estateId: 'g1', navn: 'Testgaard' }), vielse({ unionId: 'f1' }), vielse({ unionId: 'f2' }),
+    ])).toEqual({ antal: 2, pr: { personer: 0, vielser: 1, godser: 1 } });
+  });
+
+  it('klyngernes sum (summen af stedernes antal-egenskab) følger rækkerne', () => {
+    const a = [punkt({ kind: 'fødsel' }), punkt({ kind: 'død' })];
+    const b = [punkt({ kind: 'fødsel', lat: 56.5 }), punkt({ kind: 'død', lat: 56.5 })];
+    const samling = samlKortSteder([...a, ...b]);
+    expect(samling.steder.reduce((sum, s) => sum + kortStedEgenskaber(s, false, true).antal, 0)).toBe(2);
   });
 });
 

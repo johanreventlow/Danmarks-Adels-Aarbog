@@ -66,7 +66,7 @@ describe('samlKortSteder', () => {
       punkt({ kind: 'vielse', personId: null, unionId: 'f2', partnere: ['a', 'b'] }),
     ]);
     expect(r.lagtal.vielse).toBe(1);
-    expect(r.steder[0].antal).toBe(2);
+    expect(r.steder[0].antal).toBe(1);
   });
 
   it('vielse med én synlig partner tæller 1', () => {
