@@ -89,7 +89,6 @@ export function TraeSkaerm({ trae, fokus }:
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
   const meRolle = useStore((s) => s.meRolle);
-  const hentFejlet = useStore((s) => s.status === 'error');
   const ditVenter = useStore((s) => trae === 'dit' && s.ditVenter);
   const friskFejl = useStore((s) => trae === 'dit' && s.friskFejl);
   const genhentFrisk = useStore((s) => s.genhentFrisk);
@@ -261,7 +260,7 @@ export function TraeSkaerm({ trae, fokus }:
           </View>
         )}
       </LoadGate>
-      {trae === 'dit' && !ditVenter && !hentFejlet && (
+      {trae === 'dit' && !ditVenter && model && (
         <SammenlignArk
           visible={ditSammenlignAaben}
           fraId={fraId}

@@ -439,6 +439,31 @@ describe('defekt kopi og kopilæsning (I1, M2, M3)', () => {
     expect(st().model).toBeNull();
   });
 
+  test('kopi, der lander efter fejlbeskeden, erstatter den', async () => {
+    loadTiming.kopiVentMs = 20;
+    const kopiD = deferred<unknown>();
+    mockLaesKopi.mockReturnValue(kopiD.promise);
+    mockLoad.mockRejectedValue(new Error('net'));
+    useStore.setState({ modelIdentitet: null });
+    await st().load();
+    expect(st().status).toBe('error');
+    kopiD.resolve(kopi());
+    await flush(); await flush(); await flush();
+    expect(st()).toMatchObject({ status: 'ready', source: 'cache', friskFejl: true });
+  });
+
+  test('log ud i fejltilstand henter forfra som gæst', async () => {
+    mockLaesKopi.mockResolvedValue(null);
+    useStore.setState({ session: sess('u1'), rolle: 'redaktion', modelIdentitet: 'u1:redaktion' });
+    mockLoad.mockRejectedValueOnce(new Error('net')).mockRejectedValueOnce(new Error('net'));
+    await st().load();
+    expect(st().status).toBe('error');
+    mockLoad.mockResolvedValue(svar());
+    st().haandterAuthEvent('SIGNED_OUT', null);
+    await flush(); await flush(); await flush();
+    expect(st()).toMatchObject({ status: 'ready', source: 'live', error: null });
+  });
+
   test('kopilæsning der hænger → fejlvejen venter højst kopiVentMs, så fejlbesked', async () => {
     loadTiming.kopiVentMs = 20;
     mockLaesKopi.mockReturnValue(new Promise(() => undefined));

@@ -70,8 +70,7 @@ async function laesFokusLager(): Promise<FokusLager> {
 // Lazy geo-kæde (review 27 P3): loadFromSupabase() vedhæfter en loadGeo-closure (kapslet
 // facts/estates/places/persons/unions/canonicalIdById) i stedet for at bygge Geo eagerly.
 // Stashet i en modul-ref (ikke i store-state) — den er ikke render-relevant og skal blot
-// overleve mellem load() og et senere loadGeo()-kald. null i seed-fald (SEED.geo er allerede
-// fuldt bygget, ingen closure at kalde).
+// overleve mellem load() og et senere loadGeo()-kald. null uden friske data.
 // Pause før load() prøver igen (testene sætter den ikke; se useStore.load).
 export const LOAD_RETRY_MS = 1500;
 // Tidsindstillinger, som tests kan sætte ned: pause før genforsøg, og hvor længe fejlvejen højst venter på kopilæsningen.
@@ -130,7 +129,7 @@ const udlogget = () => ({
 });
 
 // Læsermodellens indlæsningsgeneration (review 37 M5, spejl af web's loadGenRef): hver load() og hver nulstilling ved
-// identitetsskift tæller op, og et svar (live, genforsøg eller seed) lander kun, hvis tælleren er uændret. Ellers kan
+// identitetsskift tæller op, og et svar (live, genforsøg eller fejl) lander kun, hvis tælleren er uændret. Ellers kan
 // en indlæsning startet under redaktørens session lande efter logout og lægge levende personer tilbage.
 let loadGeneration = 0;
 // Generationen for den igangværende friske hentning (null = ingen). Vagten mod dobbeltkald er
@@ -390,17 +389,17 @@ export type State = TraeTilstand & {
   kopiSkrevet: number | null;
   ditVenter: boolean;
   fornyetEpoch: number;
-  // Tælles op ved HVER load() (live og seed), men ikke når biografierne stemples ind: forsiden starter sin strøm
+  // Tælles op ved hver ny model, men ikke ved fejl eller når biografierne stemples ind: forsiden starter sin strøm
   // forfra på en ny indlæsning (fx »Prøv igen« efter en fejl), og genoptager blot, når biografierne kommer.
   loadEpoch: number;
-  // Generations-koordinater pr. kanonisk person-id (Task C1's hul-reparation); {} indtil load/SEED.
+  // Generations-koordinater pr. kanonisk person-id (Task C1's hul-reparation); {} indtil load.
   genCoordsByPerson: Record<string, GenCoord[]>;
-  // Marker-gatet "forældre ukendt" pr. kanonisk person-id (grad + proveniens); {} indtil load/SEED.
+  // Marker-gatet "forældre ukendt" pr. kanonisk person-id (grad + proveniens); {} indtil load.
   parentsUnknownByPerson: Record<string, ParentsUnknown>;
   // Strukturerede fødsels-/dødsdatoer pr. kanonisk person-id, til dag-præcise feed-kort
-  // (fase1-design.md §6.1); {} indtil load/SEED (SEED bærer ingen livsdatoer).
+  // (fase1-design.md §6.1); {} indtil load.
   livsdatoBy: LivsdatoBy;
-  // Narrativ-hændelser til arkiv-/hændelseskort; {} indtil load/SEED.
+  // Narrativ-hændelser til arkiv-/hændelseskort; {} indtil load.
   haendelserBy: HaendelserBy;
   // Publicerede minihistorier + redaktionel feed-kurering; tomme værdier degraderer til fase 2.
   storieBy: StorieBy;
@@ -741,7 +740,7 @@ export const useStore = create<State>((set, get) => ({
         canonicalIdById: res.canonicalIdById,
         meId: kanoniskMe,
         meRolle,
-            ditStartId: gyldigtIdIModel(foer.ditStartId, model),
+        ditStartId: gyldigtIdIModel(foer.ditStartId, model),
         ditTilId: gyldigtDitTil(foer, model),
       };
       // Stille overgang (Task 7a/7b): vises den lokale kopi, erstattes modellen uden loadEpoch-skift (forside og træer ville
@@ -815,7 +814,7 @@ export const useStore = create<State>((set, get) => ({
         },
       );
     } catch (e) {
-      if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge seed oven på en nyere indlæsning
+      if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge en fejlbesked oven på en nyere indlæsning
       friskStatus = 'fejlet';
       // Frisk → kopi → fejlbesked: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
       let ventTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1162,7 +1161,7 @@ export const useStore = create<State>((set, get) => ({
     return snapPath[snapDepth] ?? null;
   },
 
-  // §9.2 linje-hop: spring fokus til linjens stamfader + filtrér gren (+ seed B/C).
+  // §9.2 linje-hop: spring fokus til linjens stamfader + filtrér gren (+ start B/C).
   pickLinje: (linje, headId) => {
     if (!headId) return;
     get().gaaTil(headId);
@@ -1199,7 +1198,7 @@ export const useStore = create<State>((set, get) => ({
       set({ redaktionModel: model, redaktionAux: res.aux, redaktionStatus: 'ready' });
     } catch {
       if (gen !== redaktionGeneration) return; // en forældet fejl må ikke overskrive nyere tilstand
-      // Redaktion skal VIDE hvis det fejler — ingen seed-fallback. Kaldere tjekker redaktionStatus.
+      // Redaktion skal VIDE hvis det fejler — ingen fallback. Kaldere tjekker redaktionStatus.
       set({ redaktionStatus: 'error' });
     }
   },

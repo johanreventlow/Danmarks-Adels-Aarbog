@@ -30,7 +30,8 @@ jest.mock('../../components/kort/DaaKort', () => {
 });
 jest.mock('../../hooks/useMinPlacering', () => ({ useMinPlacering: jest.fn() }));
 jest.mock('../../navigation/BogmaerkerProvider', () => ({ useFaellesBogmaerker: () => ({ count: 3 }) }));
-jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
+let mockOpsat = true;
+jest.mock('../../lib/supabase', () => ({ supabase: null, get supabaseEnabled() { return mockOpsat; } }));
 jest.mock('../../lib/auth', () => ({ signOut: async () => undefined }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
@@ -492,6 +493,16 @@ test('grundkortet er monteret fra koldstart, arket viser genforsøg og har en of
   expect(screen.getByText('Aarbogen kunne ikke hentes')).toBeOnTheScreen();
   fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
   expect(load).toHaveBeenCalledTimes(1);
+});
+
+test('et byg uden databaseadresse: kortet siger hvorfor og har ingen »Prøv igen«', () => {
+  mockOpsat = false;
+  try {
+    useStore.setState({ status: 'error', source: null, model: null });
+    render(<KortSkaerm fane />);
+    expect(screen.getByText(/mobile\/\.env mangler/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Prøv igen' })).toBeNull();
+  } finally { mockOpsat = true; }
 });
 
 test('viser menu, bogmærketæller og Min placering, som finder position og flyver til den', () => {

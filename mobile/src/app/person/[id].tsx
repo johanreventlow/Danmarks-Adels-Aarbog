@@ -57,6 +57,7 @@ export default function PersonScreen() {
   const setMe = useStore((s) => s.setMe);
   const canonicalId = useStore((s) => s.canonicalId);
   const status = useStore((s) => s.status);
+  const hentFejlet = status === 'error'; // »Prøv igen« skal også hente biografiens udgaver igen
   const [bioExpanded, setBioExpanded] = useState(false);
   const [lightbox, setLightbox] = useState<number | null>(null); // Slice A
   const [bioVersionResult, setBioVersionResult] = useState<{ personId: string; versions: BioSourceVersion[] | null } | null>(null);
@@ -89,12 +90,12 @@ export default function PersonScreen() {
 
   useEffect(() => {
     let current = true;
-    if (!personId || !supabase) return () => { current = false; };
+    if (!personId || !supabase || hentFejlet) return () => { current = false; };
     fetchPublicBioVersionsForPerson(supabase, personId, person?.mergedFrom).then((versions) => {
       if (current) setBioVersionResult({ personId, versions });
     }).catch(() => { if (current) setBioVersionResult({ personId, versions: null }); });
     return () => { current = false; };
-  }, [personId, person?.mergedFrom]);
+  }, [personId, person?.mergedFrom, hentFejlet]);
 
   // Fakta med kilde (batch 7), hentet for sig og bundet til personen; et sent svar lander aldrig hos den næste.
   const [fakta, setFakta] = useState<({ personId: string } & PersonFaktaResultat) | null>(null);

@@ -7,9 +7,9 @@ import { Body, BtnLabel, Mono, Serif } from './Typography';
 
 // Titlen skal passe både uden net og ved et langsomt svar fra databasen.
 export const HENTFEJL_TITEL = 'Aarbogen kunne ikke hentes';
-const HENTFEJL_TEKST = 'Tjek, at telefonen har forbindelse til internettet, og prøv igen.';
+const HENTFEJL_TEKST = 'Tjek, at telefonen har forbindelse til internettet, og prøv igen. Virker det ikke, så vent lidt.';
 // Et byg uden mobile/.env: »Prøv igen« kan aldrig lykkes, så knappen udelades.
-const UDEN_OPSAETNING = 'Appen er bygget uden adresse på databasen (mobile/.env mangler).';
+export const UDEN_OPSAETNING = 'Appen er bygget uden adresse på databasen (mobile/.env mangler).';
 
 // iOS har ingen »live region«. Ét abonnement for hele appen: flere skærme kan vise beskeden, men den siges én gang.
 useStore.subscribe((ny, foer) => {
@@ -18,18 +18,23 @@ useStore.subscribe((ny, foer) => {
   }
 });
 
+export function ProevIgen() {
+  const load = useStore((s) => s.load);
+  if (!supabaseEnabled) return null;
+  return (
+    <Pressable accessibilityRole="button" onPress={() => { void load(); }} style={styles.knap}>
+      <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
+    </Pressable>
+  );
+}
+
 export function HentFejl() {
   const error = useStore((s) => s.error);
-  const load = useStore((s) => s.load);
   return (
     <ScrollView style={styles.flade} contentContainerStyle={styles.indhold}>
       <Serif accessibilityRole="header" accessibilityLiveRegion="polite" size={22} style={styles.midt}>{HENTFEJL_TITEL}</Serif>
       <Body style={styles.midt}>{supabaseEnabled ? HENTFEJL_TEKST : UDEN_OPSAETNING}</Body>
-      {supabaseEnabled ? (
-        <Pressable accessibilityRole="button" onPress={() => { void load(); }} style={styles.knap}>
-          <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
-        </Pressable>
-      ) : null}
+      <ProevIgen />
       {/* Et Release-build har ingen konsol: uden fejlteksten kan årsagen ikke ses. */}
       {error ? <Mono size={11} color={Colors.inkMuted} style={styles.midt}>{error}</Mono> : null}
     </ScrollView>

@@ -1527,6 +1527,31 @@ test.each([['/dit-stamtrae'], ['/slaegt/reventlow'], ['/soeg']])('fejlet indlæs
   expect(load).toHaveBeenCalledTimes(1);
 });
 
+test('fejlet indlæsning: slægtslisten viser ikke »0 personer«, og Min side forklarer og kan prøve igen', async () => {
+  const load = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({ status: 'error', source: null, model: null, aux: null, load });
+  const liste = await vis('/slaegter');
+  expect(liste.getByRole('button', { name: 'Reventlow' })).toBeOnTheScreen();
+  expect(liste.queryByText(/0 personer/)).toBeNull();
+  liste.unmount();
+
+  const minSide = await vis('/min-side');
+  expect(minSide.getByText(/Aarbogen kunne ikke hentes/)).toBeOnTheScreen();
+  load.mockClear();
+  fireEvent.press(minSide.getByRole('button', { name: 'Prøv igen' }));
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+test('»?til=« åbnet under en fejl venter og bruges, når Aarbogen er hentet', async () => {
+  const { model, aux } = useStore.getState();
+  useStore.setState({ status: 'error', source: null, model: null, aux: null, load: jest.fn().mockResolvedValue(undefined) });
+  const view = await vis('/dit-stamtrae?til=202');
+  expect(useStore.getState().ditTilLink).toBeNull();
+  await act(async () => useStore.setState({ status: 'ready', source: 'live', model, aux }));
+  expect(useStore.getState().ditTilId).toBe('202');
+  expect(view.getByRole('button', { name: 'Til: Bertel Eksempelsen. Skift' })).toBeOnTheScreen();
+});
+
 test('Min side kan skifte person og rolle, som menuen viser', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
