@@ -57,6 +57,21 @@ commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos proj
 - **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
   repoet står kode, opdigtede testdata, antal og kontrolsummer.
 
+## VALGT: redaktøren ser, hvor navnet bliver stående i ændringsloggen efter en fuld sletning (#783 trin 1, 2026-12-22)
+
+En fuld personsletning fjerner personens egne rækker i `change_event`, men ikke navnet i gamle tekster om andre (opdigtet:
+»enke efter Anders Eksempel« i en titel, der siden er slettet). Dialogen »Slet helt« viser nu de steder.
+
+- **Egen læsefunktion, `red_person_navn_i_log`,** og ikke et felt i `red_slet_person_helt_preview`. Forhåndsvisningen genberegnes under
+  sletningens låse og bindes af en sha256, og den har alene taget 7,2 s i en kold base (grænsen er 8 s). En langsom søgning må
+  ikke spærre for en sletning, og en ny logpost om en anden må ikke afvise den.
+- **Redaktøren ser et uddrag af teksten** (op til 60 tegn på hver side af navnet) og hvem den handler om. Historikken skjuler de samme tekster, men
+  uden uddraget kan et menneske ikke afgøre, om det er den rigtige person. Kun rollen `redaktion` kan kalde funktionen.
+- **Der søges efter** personens navn og fødenavn nu og tidligere, og første + sidste ord af lange navne (mærket som et muligt
+  fund). Uden et navn på mindst to ord søges der ikke, og det siger dialogen.
+- **Kendte rester:** stavevarianter og omskrivninger (»hans enke«) findes ikke. Levende tekster dækkes som før af kontrollisten i
+  forhåndsvisningen. Sikkerhedskopier er ikke med. Selve rensningen er trin 2 og afventer projektejerens to svar i #783.
+
 ## VALGT: fortryd genskaber en forælder før det, databasen selv slettede med (#784, 2026-12-22)
 
 Slettes en minihistorie med kilder eller en forbindelse, som en minihistorie peger på, ændrer databasen selv kilderne eller
