@@ -52,15 +52,15 @@ const mockSeed = () => ({
 
 const s = () => useStore.getState();
 const tomt = () => ({ focusId: null, visning: 'familie' as const, activeLinje: null, anchorId: null, up: [], down: [],
-  snapPath: [], snapDepth: 0, senestSet: [], foraeldreValg: {} });
+  snapPath: [], snapDepth: 0, senestSet: [], foraeldreValg: {}, sporLinje: 'mand' as const });
 
 // Dit stamtræ i Generationer med fokus på Ida under Karl (far).
 function start(valg: Record<string, string> = { ida: 'karl' }, fid = 'ida') {
   const model = byg();
-  const snap = buildSnapPath(model, fid, 'olav', valg);
+  const snap = buildSnapPath(model, fid, 'olav', 'mand', valg);
   useStore.setState({
     model, rootId: 'olav', status: 'ready', aktivtTrae: 'dit', visning: 'generationer',
-    focusId: fid, anchorId: fid, snapPath: snap.path, snapDepth: snap.depth, foraeldreValg: valg,
+    focusId: fid, anchorId: fid, snapPath: snap.path, snapDepth: snap.depth, foraeldreValg: valg, sporLinje: 'mand',
     senestSet: ['olav'], query: 'ida', traeer: { dit: tomt(), slaegt: tomt() },
   });
 }

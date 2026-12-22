@@ -989,6 +989,49 @@ describe('harRigtigeData', () => {
   });
 });
 
+describe('linjevalget fra kopifasen overlever overgangen', () => {
+  const nulstil = () => useStore.setState(useStore.getInitialState(), true);
+  beforeEach(() => { nulstil(); useStore.setState({ modelIdentitet: null }); });
+  afterEach(nulstil);
+
+  const person = (id: string) => ({ id, name: 'Frisk ' + id, born: null, died: null, years: '', title: '', bio: '', privat: false });
+  const vaelgIKopien = async () => {
+    const frisk = deferred<unknown>();
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(kopi());
+    void st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    st().setSporLinje('kvinde');
+    expect(await AsyncStorage.getItem('daa_spor_linje')).toBe('kvinde');
+    await AsyncStorage.setItem('daa_spor_linje', 'mand'); // overgangen må ikke læse lageret igen
+    return frisk;
+  };
+  const friskUdenTo = (over: Record<string, unknown> = {}) => ({
+    ...svar(), db: { persons: [person('1'), person('3')], unions: [], parentChild: [] }, ...over,
+  });
+
+  test('fokus mangler i den friske model → stadig kvindelinje', async () => {
+    await AsyncStorage.setItem('daa_trae_fokus', '2');
+    const frisk = await vaelgIKopien();
+    expect(st().focusId).toBe('2');
+    frisk.resolve(friskUdenTo());
+    await flush(); await flush();
+    expect(st()).toMatchObject({ source: 'live', focusId: '1', sporLinje: 'kvinde' });
+    expect(st().traeer.dit.sporLinje).toBe('kvinde');
+    expect(st().traeer.slaegt.sporLinje).toBe('mand');
+  });
+
+  test('fokus kanoniseret til en anden person → stadig kvindelinje', async () => {
+    await AsyncStorage.setItem('daa_trae_fokus', '2');
+    const frisk = await vaelgIKopien();
+    frisk.resolve(friskUdenTo({ canonicalIdById: { '2': '3' } }));
+    await flush(); await flush();
+    expect(st()).toMatchObject({ source: 'live', focusId: '3', sporLinje: 'kvinde' });
+    expect(st().traeer.dit.sporLinje).toBe('kvinde');
+  });
+});
+
 // #444 §3: storens »ufuldstændig« følger altid det friske svar og hænger aldrig ved.
 describe('ufuldstændig indlæsning', () => {
   const ufuldstaendigt = () => ({ ...svar(), ufuldstaendig: true });
