@@ -548,6 +548,16 @@ Kun den navngivne blok (181 linjer, SHA-256 `31af0ba9…89fa`) og verify-enheder
 - **Tilbagerulning:** `DROP FUNCTION public.red_slet_sted(bigint);` og `private.historik_handling_regel()` med sin REVOKE fra
   `git show 686f65c1:schema.sql`. Etape 1's fortryd-runbook (§101) afviser nu at køre, fordi reglens md5 er ændret. Det er tilsigtet.
 
+**Dataoprydning samme dag:** de 63 steder uden henvisninger (målt med `private.place_henvisninger`, ingen med navneformer eller 7b-lås)
+er slettet med `red_slet_sted` i ét ændringssæt, 9902 (`steder-oprydning-746`), efter projektejerens ja.
+
+- **Backup:** `~/.private/steder-oprydning/daa-prod-20261222074951-foer-steder-oprydning.dump` (22 613 765 B, sha `02c36d96…2e2c62`).
+  Script og liste (id og navnets md5) ligger samme sted: `slet.sql`, sha `1481a387…a3da02`.
+- **Generalprøve** på en lokal kopi: sletning 3,3 s, anden kørsel afvist, og fortrydelsen gav alle 987 steder igen (samme digest).
+- **Efterkontrol i prod:** 924 steder, 0 ubrugte, ingen døde links fra fakta, godser eller understeder; antallet af fakta (8513), godser
+  (450) og navneformer (275) uændret.
+- **Fortryd:** `red_fortryd_change_set(9902)` som redaktør.
+
 ## 103. Fortryd: lineær D-9-kontrol (#694): blokken `fortryd-d9-694` — LIVE i prod (2026-12-22)
 
 Projektejeren kørte blokken i egen shell med `tools/fortryd-d9-694-ddl/koer-blok.zsh` fra en separat worktree af
