@@ -13,7 +13,7 @@ const STEDER_HREF = '/redaktion/steder'; // Steder-redaktionen har ingen rute pr
 
 /**
  * #775: skift stedet på ét faktum fra personsiden. Ingen kilde kræves (stedet er en kobling på faktummet, ikke en påstand);
- * skriver red_flyt_fakta_sted gennem det almindelige dry-run/LIVE-flow og kan fortrydes i målstedets historik.
+ * skriver red_flyt_fakta_sted gennem det almindelige dry-run/LIVE-flow og kan fortrydes i kvitteringen og under Historik.
  * Kun oplysninger UDEN præcisering (detalje) kan skiftes her: har faktummet en præcisering, henvises til Steder-redaktionen,
  * hvor den følger med (FlytDialog). `send` er personsidens runOgLuk: den lukker dialogen, når skrivningen er gemt.
  */

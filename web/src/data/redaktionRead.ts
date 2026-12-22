@@ -1137,11 +1137,12 @@ async function oprindelseFraDatabasen(relationIds: number[]): Promise<(id: numbe
   return (id) => svar.get(id) ?? 'ukendt';
 }
 
-type RawEgenCit = Pick<RawCit, 'assertion_id' | 'source_id' | 'side_trykt' | 'citat_tekst' | 'source'>;
+type RawEgenCit = Pick<RawCit, 'assertion_id' | 'source_id' | 'side_trykt' | 'source'>;
 
 // Kilden til redaktionens egne ejerforhold (»<kilde, side>«), formateret med kildeAf som på oplysningskortene og taget
 // fra den nyeste påstand med en citation (red_ret_ejerforhold lægger en ny påstand oven på og kopierer citationen).
-// Note og kvalitet gives ikke videre, så teksten er den samme før og efter en rettelse. Kan den ikke hentes, udelades den.
+// Citat og kvalitet gives ikke videre: teksten er den samme før og efter en rettelse, og et citat vises aldrig som kilde.
+// Mangler kilden, eller kan den ikke hentes, udelades den.
 async function fetchEjerforholdKilder(relationIds: number[]): Promise<Map<number, string>> {
   const tekster = new Map<number, string>();
   if (!relationIds.length) return tekster;
@@ -1150,19 +1151,16 @@ async function fetchEjerforholdKilder(relationIds: number[]): Promise<Map<number
       supabase.from('assertion').select('id,target_id').eq('target_type', 'relation').in('target_id', idsChunk), 'assertion'));
     if (!paastande.length) return tekster;
     const citationer = await fetchInChunks(paastande.map((a) => a.id), (idsChunk) => alleEllerFejl<RawEgenCit>(
-      supabase.from('citation').select('assertion_id,source_id,side_trykt,citat_tekst,source(titel,udgave)').in('assertion_id', idsChunk), 'citation'));
+      supabase.from('citation').select('assertion_id,source_id,side_trykt,source(titel,udgave)').in('assertion_id', idsChunk), 'citation'));
     for (const a of [...paastande].sort((x, y) => y.id - x.id)) {
       const relationId = Number(a.target_id);
       const c = citationer.find((x) => Number(x.assertion_id) === Number(a.id));
       if (!c || tekster.has(relationId)) continue;
-      const sourceTitel = c.source?.titel ?? undefined;
-      const sourceUdgave = c.source?.udgave ?? undefined;
       const tekst = kildeAf({
         assertionId: a.id, vaerdi: '', erKonklusion: true,
         kilder: [{
-          sourceId: c.source_id, sourceTitel, sourceUdgave, sideTrykt: c.side_trykt ?? undefined,
-          // Uden bog er friteksten selve kilden.
-          citatTekst: sourceTitel || sourceUdgave ? undefined : c.citat_tekst ?? undefined,
+          sourceId: c.source_id, sourceTitel: c.source?.titel ?? undefined, sourceUdgave: c.source?.udgave ?? undefined,
+          sideTrykt: c.side_trykt ?? undefined,
         }],
       });
       if (tekst !== 'ingen kilde') tekster.set(relationId, tekst);

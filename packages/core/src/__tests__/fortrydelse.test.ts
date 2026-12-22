@@ -87,6 +87,18 @@ describe('kanFortrydesTekst', () => {
   it('uden fortryd vinder', () => expect(kanFortrydesTekst('red_upload_media')).toBe('Kan ikke fortrydes.'));
   it('ukendt handling lover ikke fortrydelse', () => expect(kanFortrydesTekst('red_ny_ting')).toBe('Kan ikke fortrydes herfra.'));
   it('øvrige', () => expect(kanFortrydesTekst('red_edit_oplysning')).toBe('Kan fortrydes i kvitteringen og under Historik.'));
+  it('historikSted erstatter »under Historik«', () => {
+    expect(kanFortrydesTekst('red_fjern_samme_som', { historikSted: 'i historikken på personens side' }))
+      .toBe('Kan normalt fortrydes i historikken på personens side.');
+    expect(kanFortrydesTekst('red_publicer_personer', { historikSted: 'i historikken på personernes sider' }))
+      .toBe('Kan fortrydes i kvitteringen og i historikken på personernes sider.');
+  });
+  it('en handling uden fortrydelse får ikke et sted', () => {
+    const o = { historikSted: 'i historikken på personens side' };
+    expect(kanFortrydesTekst('red_upload_media', o)).toBe('Kan ikke fortrydes.');
+    expect(kanFortrydesTekst('red_ny_ting', o)).toBe('Kan ikke fortrydes herfra.');
+    expect(kanFortrydesTekst('red_slet_story', { ...o, historieMedKilder: true })).toBe('Kan ikke fortrydes.');
+  });
 });
 
 describe('drift mod databasen', () => {

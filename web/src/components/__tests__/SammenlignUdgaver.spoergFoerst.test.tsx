@@ -69,7 +69,7 @@ describe('Publicér valgte', () => {
     const d = await dialog();
     expect(within(d).getByRole('heading', { name: 'Publicér 2 personer?' })).toBeTruthy();
     expect(d.textContent).toContain('Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.');
-    expect(d.textContent).toContain('Kan fortrydes i kvitteringen og under Historik.');
+    expect(d.textContent).toContain('Kan fortrydes i kvitteringen og i historikken på personernes sider.');
     expect(document.activeElement).toBe(within(d).getByRole('button', { name: 'Annullér' }));
     expect(mocks.submitChange).not.toHaveBeenCalled();
     fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
@@ -327,7 +327,7 @@ describe('Fortryd samme person', () => {
     expect(within(d).getByRole('heading', { name: 'Er det ikke samme person?' })).toBeTruthy();
     expect(d.textContent).toContain('Alfa Eksempel');
     expect(d.textContent).toContain('Gamma Eksempel');
-    expect(d.textContent).toContain('Kan normalt fortrydes under Historik.');
+    expect(d.textContent).toContain('Kan normalt fortrydes i historikken på personens side.');
     expect(mocks.submitChange).not.toHaveBeenCalled();
     fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
     expect(mocks.submitChange).not.toHaveBeenCalled();

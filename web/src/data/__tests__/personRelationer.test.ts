@@ -249,7 +249,7 @@ describe('fetchPersonRelationer — redaktion (red_relation_oprindelse)', () => 
   });
 
   // red_ret_ejerforhold: ny påstand (uforanderlig=false) oven på, med kopieret citat_tekst og kvalitet.
-  test('kildeTekst er kun kilde og side, også efter en rettelse; uden bog er det fritekst-kilden', async () => {
+  test('kildeTekst er kun kilde og side, også efter en rettelse; uden bog er der ingen kilde (citatet vises aldrig som kilde)', async () => {
     stand.relationer = [rel(900001, 'estate'), rel(900002, 'estate')];
     stand.oprindelseSvar = (ids) => svarRaekker(ids, 'redaktion');
     stand.assertionSvar = () => ({
@@ -263,7 +263,7 @@ describe('fetchPersonRelationer — redaktion (red_relation_oprindelse)', () => 
       { assertion_id: 900103, source_id: null, side_trykt: null, citat_tekst: 'Opdigtet brev', kvalitet: null, source: null },
     ];
     const rows = await fetchPersonRelationer('-5', { redaktion: true });
-    expect(rows.map((r) => r.kildeTekst)).toEqual(['Eksempeludgaven, s. 12', 'Opdigtet brev']);
+    expect(rows.map((r) => r.kildeTekst)).toEqual(['Eksempeludgaven, s. 12', null]);
   });
 
   test('kildeTekst: mangler citationen, eller fejler opslaget, er den null, og oprindelsen står', async () => {

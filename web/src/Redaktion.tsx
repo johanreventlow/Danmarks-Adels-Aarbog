@@ -1113,6 +1113,17 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const historieHentningRef = useRef(0);
   const retHistorier = useCallback((ret: (alle: StoryPost[]) => StoryPost[]) => { historieHentningRef.current++; setStories(ret); }, []);
 
+  // Et svar gælder kun, når der ikke er begyndt en nyere indlæsning (gen). Rollen læses af en ref, så loadPerson ikke
+  // skifter identitet med den.
+  const hentRelationer = useCallback((id: string, gen: number, meld?: (e: unknown) => void) => {
+    const aktuel = () => gen === personGenRef.current;
+    fetchPersonRelationer(id, { redaktion: rolleRef.current === 'redaktion' }).then((v) => { if (aktuel()) setRelationer(v); })
+      .catch((e) => {
+        if (aktuel()) setRelationer((cur) => cur ?? []);
+        if (meld) meld(e); else if (aktuel()) setForaeldet(oversaetFejl(String((e as Error)?.message ?? e)));
+      });
+  }, []);
+
   // Henter personens data og lader både visning og formularer stå, til svarene kommer. Bruges efter en skrivning på samme
   // person: kun den formular, der blev gemt, lukker (det gør kalderen selv), og fejler hentningen, bliver det viste stående.
   const hentPerson = useCallback((id: string, opts?: { skipMedia?: boolean; nyPerson?: boolean }) => {
@@ -1130,15 +1141,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     familieModelRef.current = modelRef.current;
     fetchPersonFamilie(id, modelRef.current).then((v) => { if (aktuel()) setFamilie(v); })
       .catch((e) => { if (aktuel()) setFamilie((cur) => cur ?? { somPartner: [], somBarn: [] }); meld(e); });
-    fetchPersonRelationer(id, { redaktion: rolleRef.current === 'redaktion' }).then((v) => { if (aktuel()) setRelationer(v); })
-      .catch((e) => { if (aktuel()) setRelationer((cur) => cur ?? []); meld(e); });
+    hentRelationer(id, gen, meld);
     fetchSammeSomLinks(id).then((v) => { if (aktuel()) setSammeSom(v); }).catch(meld);
     if (!opts?.skipMedia) {
       const mediaGen = ++mediaGenRef.current;
       fetchRedPersonMedia(id).then((v) => { if (mediaGen === mediaGenRef.current) visMedia(v); })
         .catch((e) => { if (mediaGen === mediaGenRef.current) meldFejl(oversaetFejl(String((e as Error)?.message ?? e))); });
     }
-  }, [visMedia]);
+  }, [visMedia, hentRelationer]);
   // En ny person: den forriges data væk først, så de aldrig står under det nye navn. Formularerne nulstiller postskiftet.
   const loadPerson = useCallback((id: string) => {
     setEvidence(null); setHaendelser([]); setStories([]); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setMedia([]);
@@ -1476,9 +1486,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       // #389: en kildefejl vises ved kildefeltet af formularen selv; alle andre fejl går til panelet som før.
       if (options?.kastKildeFejl && kildeFejlTekst(String((e as Error)?.message ?? e)) != null) throw e;
       visFejl(titel + ' fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
+      // Databasen siger, at udsagnet er bogens: rækken viser noget forældet. Kun relationerne hentes igen.
+      if (change.art === 'sletRelation' && String((e as Error)?.message ?? e).includes('RELATION_BOGENS_UDSAGN')
+        && entity === 'person' && recordId && erValgt(entity, recordId)) hentRelationer(recordId, personGenRef.current);
       return undefined;
     }
-  }, [dryRun, role, entity, recordId, hentPerson, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
+  }, [dryRun, role, entity, recordId, hentPerson, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
 
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem

@@ -3,7 +3,7 @@
 // ud af bogen, viser »Fra bogen« og en forklaring i stedet for krydset; øvrige rækker får et kryds, der er en
 // rigtig knap med navn (»Fjern <navn>«).
 // Et ejerforhold, redaktionen selv har tilføjet, trækkes tilbage med »Træk tilbage«, der spørger først.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 
@@ -68,6 +68,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
 
 import Redaktion from '../Redaktion';
 import { useUgemt } from '../data/ugemt';
+import { navigate } from '../router';
 import { buildRpcCall, type Change } from '../data/redaktionWrite';
 
 const FORKLARING = 'Bogens udsagn slettes ikke. Er det læst forkert, rettes det.';
@@ -257,6 +258,49 @@ describe('Redaktionens egne ejerforhold', () => {
     render(<Redaktion />);
     expect(await screen.findByText('Tilføjet af redaktionen')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^(Fjern|Træk tilbage)/ })).toBeNull();
+  });
+
+  const afvis = () => mocks.submitChange.mockRejectedValue(new Error('RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'));
+  const traekTilbage = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: TRAEK }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Træk tilbage' }));
+  };
+
+  test('efter RELATION_BOGENS_UDSAGN hentes relationerne igen: knappen er væk, og beskeden står', async () => {
+    mocks.fetchPersonRelationer.mockResolvedValueOnce([relation(EGET)]).mockResolvedValue([relation(BOGENS_GODS)]);
+    afvis();
+    render(<Redaktion />);
+    await traekTilbage();
+    expect(await screen.findByText('Fra bogen')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: TRAEK })).toBeNull();
+    expect(screen.getByText('Træk ejerforholdet tilbage fejlede')).toBeTruthy();
+    expect(screen.getByText(FORKLARING)).toBeTruthy();
+    expect(mocks.fetchPersonRelationer).toHaveBeenLastCalledWith('-1', { redaktion: true });
+  });
+
+  test('et sent svar på genhentningen rammer ikke en anden person', async () => {
+    let svar: (v: unknown) => void = () => {};
+    mocks.fetchPersonRelationer.mockResolvedValueOnce([relation(EGET)])
+      .mockImplementationOnce(() => new Promise((r) => { svar = r; }))
+      .mockResolvedValue([relation({ navn: 'Bents Embede' })]);
+    afvis();
+    render(<Redaktion />);
+    await traekTilbage();
+    await waitFor(() => expect(mocks.fetchPersonRelationer).toHaveBeenCalledTimes(2));
+    act(() => navigate('/redaktion/person/-2'));
+    expect(await screen.findByText('Bents Embede')).toBeTruthy();
+    await act(async () => { svar([relation(BOGENS_GODS)]); });
+    expect(screen.getByText('Bents Embede')).toBeTruthy();
+    expect(screen.queryByText('Eksempelgård')).toBeNull();
+  });
+
+  test('en anden fejl henter ikke relationerne igen', async () => {
+    mocks.fetchPersonRelationer.mockResolvedValue([relation(EGET)]);
+    mocks.submitChange.mockRejectedValue(new Error('timeout'));
+    render(<Redaktion />);
+    await traekTilbage();
+    expect(await screen.findByText('Træk ejerforholdet tilbage fejlede')).toBeTruthy();
+    expect(mocks.fetchPersonRelationer).toHaveBeenCalledTimes(1);
   });
 
   test('ukendt oprindelse giver hverken kryds, »Træk tilbage« eller historiklink', async () => {

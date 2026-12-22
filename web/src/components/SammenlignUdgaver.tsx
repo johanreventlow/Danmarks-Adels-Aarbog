@@ -448,7 +448,8 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
       tekst: <>{bekraeftLinje('Person', visning(byId.get(aId)))}
         {par ? bekraeftLinje('Markeret som samme som', visning(byId.get(par.aId === aId ? par.bId : par.aId))) : null}
         <div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
-      knap: 'Fjern linket', fortrydelse: kanFortrydesTekst('red_fjern_samme_som'), farlig: true,
+      // Sættet har intet subjekt og står derfor ikke på fanen »Historik« her, kun i personernes egen historik.
+      knap: 'Fjern linket', fortrydelse: kanFortrydesTekst('red_fjern_samme_som', { historikSted: 'i historikken på personens side' }), farlig: true,
       udfoer: () => fortrydSammeSom(relationId, aId),
     });
   };
@@ -505,7 +506,8 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     spoerg({
       titel: `Publicér ${antalPersoner(ids.length)}?`,
       tekst: <div>{PUBLICERING_FORBEHOLD}</div>,
-      knap: `Publicér ${antalPersoner(ids.length)}`, fortrydelse: kanFortrydesTekst('red_publicer_personer'),
+      knap: `Publicér ${antalPersoner(ids.length)}`,
+      fortrydelse: kanFortrydesTekst('red_publicer_personer', { historikSted: 'i historikken på personernes sider' }),
       udfoer: async () => {
         const lykkedes = await run({ art: 'publicerPersoner', subjektType: 'person', subjektId: ids[0],
           payload: { personIds: ids } }, 'publicer', () => setRefresh((r) => r + 1));

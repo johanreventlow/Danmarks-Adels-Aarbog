@@ -98,9 +98,9 @@ describe('Redaktion — personskift', () => {
     const b = udsat<ReturnType<typeof hverv>>();
     mocks.fetchPersonRelationer.mockImplementation((id: string) => (id === '1' ? a.promise : b.promise));
     render(<Redaktion />);
-    await waitFor(() => expect(mocks.fetchPersonRelationer).toHaveBeenCalledWith('1'));
+    await waitFor(() => expect(mocks.fetchPersonRelationer).toHaveBeenCalledWith('1', { redaktion: true }));
     act(() => navigate('/redaktion/person/2'));
-    await waitFor(() => expect(mocks.fetchPersonRelationer).toHaveBeenCalledWith('2'));
+    await waitFor(() => expect(mocks.fetchPersonRelationer).toHaveBeenCalledWith('2', { redaktion: true }));
 
     await act(async () => { b.resolve(hverv('Hverv-B')); });
     expect(await screen.findByText('Hverv-B')).toBeTruthy();
