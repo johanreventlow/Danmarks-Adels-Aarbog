@@ -14,6 +14,7 @@ på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden ne
 
 **Fast regel fra reviewet:** repoet er offentligt, så sårbarheder, der ikke er rettet, skrives ikke i rapporter, issues, PR'er eller
 commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos projektejeren.
+
 ## BESLUTTET: Bardenfleth (DAA 1948) er næste slægt efter 7b, og alle poster skal med (2026-12-22)
 
 > Projektejerens ja 22/12 til forundersøgelsen: »du skal ikke kun fokusere på de sikkert døde — vi skal have alle
