@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Navneform, RegisterSted } from '../../../data/kortredaktoer';
-import { mapHistRow } from '../../../data/historik';
 import { strukturFejl } from '../../../data/redaktionWrite';
 import {
   afstandKm, faellesDetalje, forventetDetaljeVedFlyt, forventetDetaljeVedSammenlaeg,
-  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, stedEtiket, vaelgFortrydPost,
+  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, stedEtiket,
 } from '../stedRedaktion';
 
 vi.mock('../../../supabase', () => ({ supabase: { auth: { onAuthStateChange: vi.fn() } } }));
@@ -192,36 +191,5 @@ describe('stedEtiket', () => {
 
   it('viser kun Uden navn og id for et navnløst sted', () => {
     expect(stedEtiket({ ...til, navn: null }, new Map([[fra.id, fra]]))).toBe('Uden navn · #2');
-  });
-});
-
-describe('vaelgFortrydPost', () => {
-  const post = (id: number, operation: string, created_at: string, reverteret = false) => mapHistRow({
-    id, operation, created_at, actor_navn: 'Testredaktør', summary: null, reverterer_id: null,
-  }, new Set(reverteret ? [id] : []));
-  const gammel = post(7, 'kortredaktoer', '2026-01-01T10:00:00Z');
-  const ny = post(9, 'steder', '2026-01-01T10:05:00Z');
-  const anden = post(10, 'kortredaktoer', '2026-01-01T10:06:00Z');
-  const samtidig = post(11, 'steder', '2026-01-01T10:06:00Z');
-  const tidlig = post(12, 'steder', '2026-01-01T10:00:00.001+01:00');
-  const fortrudt = post(13, 'steder', '2026-01-01T10:06:00Z', true);
-  const ligetid = post(14, 'steder', '2026-01-01T11:00:00+01:00');
-
-  it.each([
-    ['én ny stedpost', [ny, gammel], ny],
-    ['en anden operation samtidig', [anden, ny, gammel], ny],
-    ['to nye stedposter', [samtidig, ny, gammel], null],
-    ['en post fra før udgangspunktet', [tidlig, gammel], null],
-    ['samme tidspunkt som udgangspunktet', [ligetid, gammel], null],
-    ['en post der er fortrudt', [fortrudt, gammel], null],
-    ['en fortrudt og en senere aktiv stedpost', [fortrudt, post(17, 'steder', '2026-01-01T10:07:00Z'), gammel], null],
-  ] as const)('bruger den krævede binding ved %s', (_navn, efter, forventet) => {
-    expect(vaelgFortrydPost([gammel], [...efter])).toBe(forventet);
-  });
-
-  it('sammenligner alle poster i før-opslaget med Postgres-tidsstemplets præcision', () => {
-    const nyesteFoer = post(15, 'kortredaktoer', '2026-01-01T10:05:00.000001Z');
-    const nyere = post(16, 'steder', '2026-01-01T10:05:00.000002Z');
-    expect(vaelgFortrydPost([gammel, nyesteFoer], [ny, nyere, nyesteFoer, gammel])).toBe(nyere);
   });
 });

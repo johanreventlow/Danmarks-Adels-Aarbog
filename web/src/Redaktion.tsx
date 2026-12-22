@@ -34,7 +34,7 @@ import { kildeAf } from './data/kildeAf';
 import { useFortryd, type FortrydUdfald } from './components/useFortryd';
 import { GodsRedigering } from './components/GodsRedigering';
 import { VaabenEjere } from './components/VaabenEjere';
-import { StedPlacering } from './components/kortredaktoer/StedPlacering';
+import { StedPlacering, type StedOnske } from './components/kortredaktoer/StedPlacering';
 import { OPRET_PERSON_NOEGLE, OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
 import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
 import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
@@ -419,6 +419,16 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     : Promise.reject(new LoggetUdFejl(harSendt(opts.noegle)))), []);
   const [fortrudtBesked, setFortrudtBesked] = useState('');
   const stedSpaerre = useRef<Promise<void> | null>(null);
+  const [stedLaast, setStedLaast] = useState(false);
+  const [stedOnske, setStedOnske] = useState<StedOnske | null>(null); // kvitteringens vej til et sted
+  // Steder må ikke skrive, mens en fortrydelse fra kvitteringen er undervejs. Venter først på en skrivning derfra.
+  const laasSteder = useCallback(async () => {
+    while (stedSpaerre.current) await stedSpaerre.current;
+    let faerdig!: () => void;
+    stedSpaerre.current = new Promise<void>((r) => { faerdig = r; });
+    setStedLaast(true);
+    return () => { stedSpaerre.current = null; setStedLaast(false); faerdig(); };
+  }, []);
   const [dryRun, setDryRun] = useState(true);
   const [showAnno, setShowAnno] = useState(true);
   // Personers OCR-kvalitetsark (Task 9b) — kun for entity==='person' && role==='redaktion'
@@ -650,10 +660,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // `samlet`: handlingen har flere skrivekald, så ét fundet sæt ville ikke dække den; der slås ikke op.
   const visSvar = useCallback((change: Change,
     res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown; noegle?: string; svarTabt?: true },
-    opts: { sted: KvitteringPost | undefined; samlet?: boolean; linjer?: string[] }) => {
+    opts: { sted: KvitteringPost | undefined; samlet?: boolean; linjer?: string[]; vis?: Kvittering['vis'] }) => {
     setFejlVindue(null);
     const gemtAfRedaktionen = !res.dryRun && res.direkte && session.role === 'redaktion';
-    const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts.linjer,
+    const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts.linjer, vis: gemtAfRedaktionen ? opts.vis : undefined,
       post: gemtAfRedaktionen ? kvitteringsPost(change, res.result, opts.sted) : undefined });
     // En fortrydelse kan ikke selv fortrydes.
     if (gemtAfRedaktionen && !opts.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering') {
@@ -1824,7 +1834,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const fortrudtPaa = valgt ? panelPost(valgt) : egen?.post; // hvor det fortrudte hører til
     let nr = 0;
     let sted: KvitteringPost | undefined;
+    // Fra kvitteringen (valgt === null) på en ændring i Steder: ruden må ikke skrive imens. Panelet dér holder selv spærren.
+    const fraStedKvittering = valgt === null && egen?.post?.entity === 'steder';
     const udfoer = async (change: Change): Promise<FortrydUdfald> => {
+      const frigiv = fraStedKvittering ? await laasSteder() : undefined;
       try {
         const res = await submitChange(change, { dryRun, role });
         if (egen && !res.dryRun) {
@@ -1847,6 +1860,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         }
         meldFejl(e);
         return 'fejl';
+      } finally {
+        frigiv?.();
       }
     };
     sted = begyndSkrivning();
@@ -1878,7 +1893,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     let svar: Promise<FortrydUdfald> | undefined;
     forladSikkert(() => { svar = udfoer(change); }, kildepost.noegle);
     return svar ?? 'afbrudt';
-  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse, saetKvittering]);
+  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse, saetKvittering, laasSteder]);
   const { fortryd, dialog: fortrydDialog } = useFortryd(udfoerFortrydelse);
 
   // Ændringshistorikken på en post. Redaktion-only: red_historik er rolle-gated i DB'en, og fortryd kan ikke degradere
@@ -2003,8 +2018,29 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     void gemStoryNu(personId);
   };
 
+  // Steder ejer selv sit valg: siden får et ønske. Står man dér, spørger den selv om ugemt tekst.
+  const gaaTilSted = (id: string, historik: boolean) => {
+    const oensk = () => setStedOnske({ id, historik });
+    if (valgtRef.current.entity === 'steder') oensk();
+    else forladSikkert(() => { oensk(); goToEntity('steder'); });
+  };
+  // »Fortryd« i kvitteringen. Enhver fortrydelse henter Steder igen, hvad kvitteringen end gælder: det lukker Flyt-dialogen,
+  // og en fortrudt oprettelse fjerner stedet. Har de ugemt tekst, spørges der først, mens kvitteringen endnu står.
+  const fortrydFraKvittering = (s: HistorikSaet) => {
+    const post = kvittering?.post;
+    const praefikser = ['kort:flyt:', ...(post?.entity === 'steder' && (s.handling === 'sted_opret' || s.handling === 'kort_placer_gods')
+      ? ['placering:sted', 'navneform', 'ret-navn', 'sammenlaeg'].map((p) => `kort:${p}:${post.id}`) : [])];
+    let udfoer = () => { void fortryd(s, null); };
+    for (const praefiks of praefikser) {
+      const naeste = udfoer;
+      udfoer = () => forladSikkert(naeste, praefiks);
+    }
+    udfoer();
+  };
+  useEffect(() => { if (entity !== 'steder') setStedOnske(null); }, [entity]);
   // Skiftet til listevisningen lukker kvalitetsarkets kildepanel, også når posten allerede er valgt: så spørges der om det.
   const seHistorik = (post: KvitteringPost) => {
+    if (post.entity === 'steder') { gaaTilSted(post.id, true); return; }
     const gaa = () => {
       setHistorikMaal({ ...post });
       if (post.entity === 'person') setPersonVisning('liste');
@@ -2055,7 +2091,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   return { dryRun: kunDryRun };
                 }} />
               : entity === 'steder'
-              ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortryd} aendringsRevision={aendringsRevision} spaerre={stedSpaerre} onBegynd={begyndSkrivning} />
+              ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortryd} aendringsRevision={aendringsRevision} spaerre={stedSpaerre} laast={stedLaast} onBegynd={begyndSkrivning} onSvar={visSvar}
+                  onske={stedOnske} onOnskeBrugt={() => setStedOnske(null)} />
               : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
           </div>
         ) : visKvalitetsark ? (
@@ -2106,7 +2143,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         }} />}
       {renderFejlVindue()}
       <SkriveKvittering kvittering={kvittering} onLuk={() => saetKvittering(null)}
-        onFortryd={(s) => { void fortryd(s, null); }} onSeHistorik={seHistorik} />
+        onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} />
       {renderPicker()}
       {opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
         onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}

@@ -9,7 +9,7 @@ import {
 import { submitChange } from '../../../data/redaktionWrite';
 import type { FortrydUdfald } from '../../useFortryd';
 import { FlytDialog } from '../FlytDialog';
-import { StedPlacering } from '../StedPlacering';
+import { StedSide } from '../../../test/stedHarness';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../../supabase', () => ({ supabase: { rpc, auth: { onAuthStateChange: vi.fn() } } }));
@@ -53,8 +53,6 @@ const FORM: Navneform = {
   id: '9', navneform: 'TESTRUP  Kirke', detalje: 'kor', oprindelse: 'flytning',
   opslag: true, antal_fakta: 3, detalje_redaktion: false,
 };
-const FOER = { id: 8, actor_navn: 'Testredaktør', created_at: '2026-01-01T09:00:00Z', operation: 'kortredaktoer', summary: 'Placerede teststed', reverterer_id: null };
-const EFTER = { ...FOER, id: 9, created_at: '2026-01-02T09:00:00Z', operation: 'steder', summary: 'Flyttede testbegivenheder' };
 const RESULTAT = { flyttet: 2, navneform_id: 9, slettet_relativt: [] };
 const SVAR = { noegle: 'n', direkte: true, dryRun: false, call: { fn: 'red_flyt_fakta_sted', args: {} }, result: RESULTAT } as const;
 const SAMME_DETALJE = new Map([['11', 'kor'], ['12', 'kor']]);
@@ -73,8 +71,9 @@ function brugSteder(steder: KortSted[]) {
 
 function monterSide(dryRun = false) {
   const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
-  render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} />);
-  return { fortryd };
+  const side = (aendringsRevision: number) => <StedSide role="redaktion" dryRun={dryRun} fortryd={fortryd} aendringsRevision={aendringsRevision} />;
+  const { rerender } = render(side(0));
+  return { fortrudtUdefra: () => rerender(side(1)) };
 }
 
 async function aabnFlyt(kilde = KILDE) {
@@ -103,11 +102,7 @@ beforeEach(() => {
   vi.mocked(hentFaktaDetaljer).mockReset().mockResolvedValue(SAMME_DETALJE);
   vi.mocked(hentNavneformer).mockReset().mockImplementation(async (id) => id === '4' ? [FORM] : []);
   vi.mocked(submitChange).mockReset().mockResolvedValue(SVAR);
-  let opslag = 0;
-  rpc.mockReset().mockImplementation(async (fn: string, args: { p_id: number }) => ({
-    data: fn === 'hist_for_subjekt' && args.p_id === 4 ? (++opslag === 1 ? [FOER] : [EFTER, FOER]) : [],
-    error: null,
-  }));
+  rpc.mockReset().mockResolvedValue({ data: [], error: null });
 });
 afterEach(() => cleanup());
 
@@ -248,6 +243,9 @@ it('sender de valgte id’er og viser de genlæste præciseringer samt målet i 
   }, { role: 'redaktion', dryRun: false });
   expect(await screen.findByText('2 begivenheder har nu præciseringen ›kor‹, 0 har ingen')).toBeTruthy();
   expect(hentFaktaDetaljer).toHaveBeenNthCalledWith(2, ['11', '12']);
+  expect(screen.getByTestId('kvittering-tekst').textContent).toBe('Oplysninger flyttet til et andet sted');
+  expect(screen.getByText('Ændring i ›Testrup Kirke‹')).toBeTruthy();
+  expect(rpc).not.toHaveBeenCalledWith('hist_for_subjekt', expect.anything());
   await userEvent.click(screen.getByRole('button', { name: 'Vis ›Testrup Kirke‹' }));
   expect(await brugAf().findByText('Testvielse')).toBeTruthy();
 });
@@ -317,16 +315,14 @@ it('vælger målet og bekræfter skrivningen, når flyttesvaret er uden for kont
 });
 
 it('rydder en ny afkrydsning ved et vellykket fortryd på samme sted', async () => {
-  const { fortryd } = monterSide();
+  const { fortrudtUdefra } = monterSide();
   await klarMedForventning();
   vi.mocked(hentStedBrug).mockImplementation(async (id) => brug(id, ['13']));
   await userEvent.click(flyt());
   await userEvent.click(await brugAf().findByRole('checkbox'));
   expect(afkrydsninger()[0].checked).toBe(true);
-  await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
-  expect(await screen.findByText('Fortrudt.')).toBeTruthy();
-  expect(fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), null, false);
-  expect((await brugAf().findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
+  fortrudtUdefra();
+  await waitFor(() => expect(brugAf().getByRole<HTMLInputElement>('checkbox').checked).toBe(false));
   expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
 });
 

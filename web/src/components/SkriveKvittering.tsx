@@ -18,6 +18,8 @@ export type Kvittering = {
   /** Det ene ændringssæt, opslaget fandt på handlingens nøgle. */
   saet?: HistorikSaet;
   fortrudt?: boolean;
+  /** En vej til det sted, ændringen endte på (Steder). */
+  vis?: { tekst: string; post: { entity: 'steder'; id: string } };
   /** Teksten fra selve ændringen, når `tekst` er afløst af en konflikt: »Fortrudt: …« skal stadig nævne ændringen. */
   oprindeligTekst?: string;
 };
@@ -51,29 +53,31 @@ const PRIKKER: Record<Kvittering['slags'], string> = { gemt: '#1f8a5b', oevelse:
 const handlingKnap: React.CSSProperties = { border: 0, background: 'transparent', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', padding: '2px 0' };
 
 /** »Fortryd«, når sættet kan fortrydes, eller hvorfor ikke (når der er en grund), og vejen til historikken. */
-function Handlinger({ k, onFortryd, onSeHistorik }: {
-  k: Kvittering; onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void;
+function Handlinger({ k, onFortryd, onSeHistorik, onVis }: {
+  k: Kvittering; onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void; onVis?: (p: KvitteringPost) => void;
 }) {
   if (k.fortrudt) return null;
   const valg = k.saet && k.slags !== 'konflikt' ? fortrydValg(k.saet) : null;
   const fortryd = valg?.slags === 'fortryd' && onFortryd;
   const grund = valg?.slags === 'ingen' && valg.tekst ? oversaetFejl(valg.tekst) : null;
   const historik = k.post && onSeHistorik;
-  if (!fortryd && !grund && !historik) return null;
+  const vis = onVis ? k.vis : undefined;
+  if (!fortryd && !grund && !historik && !vis) return null;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, marginTop: 6, marginLeft: 19 }}>
       {grund ? <span style={{ fontSize: 12.5, color: T.inkMuted }}>{grund}</span> : null}
       {fortryd ? <button type="button" onClick={() => onFortryd(k.saet!)} style={handlingKnap}>Fortryd</button> : null}
       {historik ? <button type="button" onClick={() => onSeHistorik(k.post!)} style={handlingKnap}>Se historik</button> : null}
+      {vis ? <button type="button" onClick={() => onVis!(vis.post)} style={handlingKnap}>{vis.tekst}</button> : null}
     </div>
   );
 }
 
 // Selve regionen (role="status") er altid monteret, også tom: skærmlæsere melder pålideligt kun om indhold, der
 // ændres i en live-region, som allerede fandtes (#552 M3). Kortet inde i den vises kun, når der er en kvittering.
-export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik }: {
+export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik, onVis }: {
   kvittering: Kvittering | null; onLuk: () => void;
-  onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void;
+  onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void; onVis?: (p: KvitteringPost) => void;
 }) {
   return createPortal(
     <div data-kvittering role="status" style={{ position: 'fixed', left: 0, right: 0, bottom: 18, zIndex: 190, display: 'flex', justifyContent: 'center', pointerEvents: 'none', padding: '0 16px' }}>
@@ -86,7 +90,7 @@ export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik }:
           </div>
           <button type="button" onClick={onLuk} style={{ border: 0, background: 'transparent', fontSize: 13, fontWeight: 600, color: T.inkMuted, cursor: 'pointer', padding: '2px 6px' }}>Luk</button>
         </div>
-        <Handlinger k={kvittering} onFortryd={onFortryd} onSeHistorik={onSeHistorik} />
+        <Handlinger k={kvittering} onFortryd={onFortryd} onSeHistorik={onSeHistorik} onVis={onVis} />
         {kvittering.teknisk.trim() !== '' && <details style={{ marginTop: 6, marginLeft: 19 }}>
           <summary style={{ fontSize: 12, color: T.inkMuted, cursor: 'pointer' }}>Teknisk</summary>
           <pre style={{ margin: '6px 0 0', fontFamily: T.mono, fontSize: 11.5, lineHeight: 1.45, color: T.inkSecondary, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 220, overflowY: 'auto' }}>{kvittering.teknisk}</pre>

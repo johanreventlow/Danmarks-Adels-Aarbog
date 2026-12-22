@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), signOut: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonEvidence: vi.fn(),
   fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
-  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(), fetchHistorik: vi.fn(),
+  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchSletPreview: vi.fn(), fetchForaeldreKonfliktAntal: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchMatchPersoner: vi.fn(), fetchIkkeSammeSomPar: vi.fn(), fetchSammeSomPar: vi.fn(), fetchMatchAudit: vi.fn(), fetchFamilyGraph: vi.fn(),
   kortListe: vi.fn(), kortRegister: vi.fn(),
@@ -57,7 +57,7 @@ vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: (
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  hentHistorik: mocks.hentHistorik, fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
@@ -99,7 +99,7 @@ beforeEach(() => {
   mocks.fetchPersonEvidence.mockImplementation(async (id: string) => (id !== '-1' ? { felter: {}, koen: null } : { koen: null, felter: { foedt: [{
     felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [oplysning] }] } }));
   for (const f of [mocks.fetchHaendelserForPerson, mocks.fetchStoriesForPerson, mocks.fetchNarrativer, mocks.fetchPersonRelationer,
-    mocks.fetchSammeSomLinks, mocks.fetchRedPersonMedia, mocks.fetchEntityRecords, mocks.fetchHistorik,
+    mocks.fetchSammeSomLinks, mocks.fetchRedPersonMedia, mocks.fetchEntityRecords,
     mocks.fetchMatchPersoner, mocks.fetchIkkeSammeSomPar, mocks.fetchSammeSomPar, mocks.fetchMatchAudit]) f.mockResolvedValue([]);
   mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   for (const f of [mocks.fetchForaeldreUkendtMarkering, mocks.fetchForaeldreSlot, mocks.fetchBarnFamilie, mocks.loadModel]) f.mockResolvedValue(null);
@@ -308,7 +308,7 @@ describe('et sent svar rører ikke den næste session', () => {
     expect(mocks.submitChange).toHaveBeenCalledTimes(1);
   });
 
-  // Sammenlægningen læser stedets historik, før den skriver; skiftet kan ske imens.
+  // Sammenlægningen sendes et øjeblik efter klikket (bag Steders spærre); skiftet kan ske imens.
   test('sammenlægning af steder sendes ikke i en andens navn', async () => {
     const sted = (id: string, navn: string) => ({ id, navn, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null,
       koord_sikkerhed: null, wikidata_qid: null, fakta: 1, godser: 0, godssted_for: [], laast_7b: false });
@@ -324,17 +324,10 @@ describe('et sent svar rører ikke den næste session', () => {
     const d = within(await screen.findByRole('dialog', { name: /^Læg ›/ }));
     fireEvent.change(d.getByLabelText('Mål'), { target: { value: 'Eksempelrup' } });
     fireEvent.click(await d.findByRole('option', { name: /^Eksempelrup/ }));
-    const historik = udsat<unknown[]>();
     const knap = d.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' });
     await waitFor(() => expect(knap.disabled).toBe(false));
-    mocks.fetchHistorik.mockClear();
-    mocks.fetchHistorik.mockReturnValueOnce(historik.promise);
-    fireEvent.click(knap);
-    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledTimes(1));
     mocks.currentSession.mockResolvedValue(session('u2'));
-    await send('SIGNED_IN', 'u2');
-    await iRo();
-    await act(async () => { historik.resolve([]); });
+    await act(async () => { fireEvent.click(knap); mocks.authCb!('SIGNED_IN', 'u2'); });
     await iRo();
     expect(mocks.submitChange).not.toHaveBeenCalled();
   });
