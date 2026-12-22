@@ -152,6 +152,12 @@ type Dobbeltform = { vaerdi: string; kildeVaerdi: string };
 const ensFakta = (t: string, a: Dobbeltform, b: Dobbeltform) =>
   faktaVaerdierEns(t, a.vaerdi, b.vaerdi) || faktaVaerdierEns(t, a.kildeVaerdi, b.kildeVaerdi);
 
+// En gruppe sammenlagte fakta (en linje eller en værdi i »Kun i …«): den viste værdi og kildeformen af ALLE i gruppen.
+type Gruppe = { vaerdi: string; kildeVaerdier: string[] };
+// Ligner værdien gruppen — den viste form, eller et af gruppens fakta i kildens form?
+const gruppeEns = (t: string, g: Gruppe, x: Dobbeltform) =>
+  g.kildeVaerdier.some((kildeVaerdi) => ensFakta(t, { vaerdi: g.vaerdi, kildeVaerdi }, x));
+
 type Paastand = Dobbeltform & { assertionId: string; rows: PublicPersonFactRow[]; chosen: boolean; bundet: boolean };
 
 // Et faktums visning i sin egen udgave (§5.2).
@@ -232,10 +238,15 @@ const unikkeUdsagn = (st: PersonFactStatement[]) => {
   });
 };
 
-// Distinkte værdier efter lighedsreglen, i første-set-rækkefølge.
+// Distinkte værdier efter lighedsreglen, i første-set-rækkefølge. Hver gruppe samler alle sine kildeformer, så resultatet
+// ikke afhænger af, i hvilken rækkefølge ens værdier kommer.
 const distinkte = <T extends Dobbeltform>(faktatype: string, poster: T[]) => {
-  const ud: T[] = [];
-  for (const v of poster) if (!ud.some((u) => ensFakta(faktatype, u, v))) ud.push(v);
+  const ud: (T & Gruppe)[] = [];
+  for (const v of poster) {
+    const g = ud.find((u) => gruppeEns(faktatype, u, v));
+    if (g) g.kildeVaerdier.push(v.kildeVaerdi);
+    else ud.push({ ...v, kildeVaerdier: [v.kildeVaerdi] });
+  }
   return ud;
 };
 
@@ -353,8 +364,9 @@ function daekker(e: FaktumVisning, o: FaktumVisning, slaegtsord: ReadonlySet<str
     const de = e.dato, dO = o.dato;
     if (!de || !dO || de.min !== dO.min || de.max !== dO.max || de.kval !== dO.kval || de.sikkerhed !== dO.sikkerhed) return false;
     // de strukturerede felter alene dækker aldrig: den viste (opløste) tekst skal også være ens eller stå i egen posts
-    // (slutreview I1 — ellers forsvandt en afvigende opløst »s.d.« eller et »omkr.«)
-    return ensFakta(t, e, o) || staarITeksten(e.vaerdi, o.vaerdi) || staarITeksten(e.kildeVaerdi, o.kildeVaerdi);
+    // (slutreview I1 — ellers forsvandt en afvigende opløst »s.d.« eller et »omkr.«). »Står i« måles kun på kildens egen
+    // ordlyd: den omskrevne ville dække flere omtaler (»3. juni 1712« står i »efter 3. juni 1712«).
+    return ensFakta(t, e, o) || staarITeksten(e.kildeVaerdi, o.kildeVaerdi);
   }
   if (t === 'navn') return navnDaekker(e.vaerdi, o.vaerdi, slaegtsord);
   return ensFakta(t, e, o);
@@ -691,10 +703,6 @@ function oploser(ref: Referencer, valg: OploesValg, kaedebrud?: Set<string>): Va
 // `kildeVaerdier`: kildeformen af ALLE linjens sammenlagte fakta (ikke de markerede) — en anden udgave kan ligne hvilken som helst.
 type Linje = UdgaveFaktaLinje & { egen: boolean; norm: string | null; kildeVaerdier: string[]; egneIder: string[]; egenIder: string[]; stedSomVaerdi?: true; kunSted?: true };
 
-// Ligner værdien linjen — den viste form, eller en af de sammenlagte fakta i kildens form?
-const linjeEns = (t: string, l: Linje, x: Dobbeltform) =>
-  l.kildeVaerdier.some((kildeVaerdi) => ensFakta(t, { vaerdi: l.vaerdi, kildeVaerdi }, x));
-
 function linjerFor(fs: FaktumVisning[]): Linje[] {
   const linjer: Linje[] = [];
   const ids = new Map<Linje, string[]>();
@@ -703,7 +711,7 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
     // tom linje og uopløst relativ dato sammenlægges aldrig (samme tekst kan betyde forskellige datoer)
     const norm = f.vaerdi === '' || uopløstRelativ(f.faktatype, f.vaerdi) ? null : normaliserFaktaVaerdi(f.faktatype, f.vaerdi);
     const hit = norm == null ? undefined
-      : linjer.find((l) => l.faktatype === f.faktatype && l.norm !== null && linjeEns(f.faktatype, l, f));
+      : linjer.find((l) => l.faktatype === f.faktatype && l.norm !== null && gruppeEns(f.faktatype, l, f));
     if (hit) {
       // sammenlægning (§5.2): samme type og ens værdi → én linje, kilderne samlet
       hit.kilder = unikkeEfterLabel([...hit.kilder, ...f.kilder]);
@@ -752,7 +760,7 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
     // ens med en linje af typen (fx et hovedopslag, der ikke er `klar`, fordi det har andre udsagn) → lagt sammen med
     // linjen som i første gennemløb; en note må ikke gentage linjens egen værdi (task-review 1/12)
     const ensLinje = uopløstRelativ(f.faktatype, o.vaerdi) ? undefined
-      : linjer.find((l) => l.faktatype === f.faktatype && !l.daempet && l.norm !== null && linjeEns(f.faktatype, l, f));
+      : linjer.find((l) => l.faktatype === f.faktatype && !l.daempet && l.norm !== null && gruppeEns(f.faktatype, l, f));
     if (ensLinje) {
       ensLinje.kilder = unikkeEfterLabel([...ensLinje.kilder, ...f.kilder]);
       ids.get(ensLinje)!.push(f.factId);
@@ -947,8 +955,8 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
   const markeretIder = new Set(fs.filter((f) => f.markeret).map((f) => f.factId));
   const kort = input.stedForFakta;
   // #731 (D2.6): den anden udgaves sted ved en værdi — kun for sikre værdier med ét entydigt sted, uden markerede fakta
-  const stedForVaerdi = (t: string, p: Pulje, v: Dobbeltform): StedForFaktum | null => {
-    const gruppe = p.filter((x) => ensFakta(t, v, x));
+  const stedForVaerdi = (t: string, p: Pulje, v: Gruppe): StedForFaktum | null => {
+    const gruppe = p.filter((x) => gruppeEns(t, v, x));
     if (!kort || !gruppe.length || !gruppe.every((x) => x.sikker)) return null;
     return entydigtSted(kort, gruppe.map((x) => x.factId).filter((id) => !markeretIder.has(id)));
   };
@@ -1003,7 +1011,7 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
         return a && b ? stederForenelige(a, b) : null;
       };
       const ens = (l: Linje, x: Pulje[number]) => x.sikker
-        && !uopløstRelativ(t, l.vaerdi) && !uopløstRelativ(t, x.vaerdi) && (stedLigner(l, x) ?? linjeEns(t, l, x));
+        && !uopløstRelativ(t, l.vaerdi) && !uopløstRelativ(t, x.vaerdi) && (stedLigner(l, x) ?? gruppeEns(t, l, x));
       const giverEnig = (l: Linje, ider: string[]) => {
         const pr = enigPrUdgave.get(l) ?? enigPrUdgave.set(l, new Map()).get(l)!;
         pr.set(anden.sourceId, [...(pr.get(anden.sourceId) ?? []), ...ider]);
@@ -1018,7 +1026,7 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
       const ksLinjer = egne.filter((l) => l.kunSted);
       if (ksLinjer.length) {
         const lSteder = ksLinjer.map((l) => entydigtSted(kort!, l.egenIder.filter((id) => !markeretIder.has(id))));
-        const modsiger = (v: Dobbeltform) => {
+        const modsiger = (v: (typeof alle)[number]) => {
           const k = stedForVaerdi(t, p, v);
           return !!k && lSteder.every((x) => !!x && !stederForenelige(x, k));
         };

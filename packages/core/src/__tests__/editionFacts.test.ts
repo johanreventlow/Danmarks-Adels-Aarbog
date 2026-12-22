@@ -2072,8 +2072,6 @@ describe('byggUdgaveFakta: datoer skrives ens på tværs af udgaver', () => {
     const v = vis([a('fødsel', null, '3. juni 1977'), b('fødsel', null, '03 JUN 1977')]);
     expect(kort(v)).toEqual([['3. juni 1977', ['enig']]]);
     expect(kunI(v)).toEqual([]);
-    // kildeformen er intern
-    expect(Object.keys(v.linjer[0])).not.toContain('kildeVaerdier');
   });
 
   // datoen står i teksten i den ene udgave og i datofeltet i den anden: ens i kildens form, ikke i den viste
@@ -2157,5 +2155,67 @@ describe('byggUdgaveFakta: datoer skrives ens på tværs af udgaver', () => {
     }), '1');
     expect(kort(v)).toEqual([[vist, []]]);
     expect(v.linjer[0].ogsaaSom).toBeUndefined();
+  });
+
+  // En omtale dækkes kun efter kildens egen ordlyd: den viste form »3. juni 1712« må ikke få den til at forsvinde
+  describe('omtale under egen post dækkes ikke af den omskrevne ordlyd', () => {
+    const g = { date_min: '1712-06-03', date_max: '1712-06-03' };
+    const omtalt = (rows: PublicPersonFactRow[]) =>
+      byggUdgaveFakta(input(rows, { udgaveForPersonRaekke: { '700': '1', '701': '3' } }), '1');
+    it('datoen står omskrevet i egen posts tekst → omtalen står stadig, med ✓ fra den anden udgave', () => {
+      const v = omtalt([a('dåb', 'døbt 3. juni 1712 i X Kirke', null, g), a('dåb', null, '3 juni 1712', { person_id: O, ...g }),
+        b('dåb', null, '3 Juni 1712', g)]);
+      expect(kort(v)).toEqual([['døbt 3. juni 1712 i X Kirke', ['skriver 3. juni 1712']], ['3. juni 1712', ['enig']]]);
+    });
+    it.each([
+      ['efter 3 juni 1712', '3. juni 1712', 'efter 3. juni 1712', '3. juni 1712'],
+      ['3 Juni 1712', 'JUN 1712', '3. juni 1712', 'juni 1712'],
+    ])('egen »%s« og omtale »%s« uden grænser → begge vises', (egen, omtale, vistEgen, vistOmtale) => {
+      const v = omtalt([a('dåb', null, egen), a('dåb', null, omtale, { person_id: O })]);
+      expect(linje(v, 'dåb').map((l) => l.vaerdi)).toEqual([vistEgen, vistOmtale]);
+    });
+  });
+
+  // grupperne i »Kun i …« samler alle kildeformer, så resultatet ikke afhænger af rækkefølgen
+  describe('»Kun i …« samler alle gruppens kildeformer', () => {
+    const tre = () => [b('titel', 'Kammerherre', 'ABT 1712'), b('titel', 'Kammerherre', 'o. 1712'), b('titel', 'Kammerherre o. 1712', null)];
+    it('to titler i datofeltet og én i teksten → én værdi', () => {
+      expect(kunI(vis(tre()))).toEqual([['Kammerherre, ca. 1712']]);
+    });
+    it('stedet på den sidste følger med i gruppen', () => {
+      const rows = tre();
+      const v = byggUdgaveFakta(input(rows, {
+        udgaveForPersonRaekke: { '700': '1', '701': '3' },
+        stedForFakta: { [String(rows[2].fact_id)]: { stedId: 1, navn: 'Prøveholm Slot', detalje: null } },
+      }), '1');
+      expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'titel', vaerdier: ['Kammerherre, ca. 1712'], steder: ['Prøveholm Slot'] }]);
+    });
+  });
+
+  it('kildeformerne er interne: ingen steder i resultatet', () => {
+    const noegler = (x: unknown): string[] => (x == null || typeof x !== 'object' ? []
+      : Object.entries(x).flatMap(([k, v]) => [k, ...noegler(v)]));
+    // et resultat med »Kun i …«, noter og en dæmpet note (ogsaaSom), plus filens øvrige fixtures
+    const rig = input([
+      a('dåb', null, '03 JUN 1712'), a('dåb', null, '04 JUN 1712', { person_id: O }),
+      b('dåb', null, '5 Juni 1712'), b('titel', 'Kammerherre', 'ABT 1712'),
+    ], {
+      udgaveForPersonRaekke: { '700': '1', '701': '3', '702': '1' },
+      koordinatForPersonRaekke: {
+        '700': { sourceId: '1', nr: 'II-13', side: null, provenance: 'placement' },
+        '702': { sourceId: '1', nr: 'II-14', side: null, provenance: 'placement' },
+      },
+      postMarkeringer: [{ fra: '702', til: '700', rolle: 'henviser_til' }],
+    });
+    const v = byggUdgaveFakta(rig, '1');
+    expect(v.kunI.length).toBeGreaterThan(0);
+    expect(v.linjer.some((l) => l.ogsaaSom?.length)).toBe(true);
+    expect(v.linjer.some((l) => l.noter.length)).toBe(true);
+    for (const inp of [rig, ...FIXTURES.map((f) => f.input)]) {
+      for (const valgt of [null, ...inp.udgaver.map((u) => u.sourceId)]) {
+        const fundet = noegler(byggUdgaveFakta(inp, valgt)).filter((k) => ['kildeVaerdi', 'kildeVaerdier', 'poster'].includes(k));
+        expect(fundet).toEqual([]);
+      }
+    }
   });
 });
