@@ -30,7 +30,7 @@ partnere, sorteret (invariant 8). Navne hentes altid via modellen/`personNavn`, 
 
 1. **Vielse = én række (web og mobils kortfane).** Et vielsespunkt med to synlige partnere bliver én række:
    vielsessegl, »Conrad Georg Reventlow« / »og Friderica Sophia Rømeling« (hvert navn sit eget link), år og evt.
-   bogens præcisering (»i slotskapellet«) under navnene. Rækken grupperes på `unionId`. Med kun én synlig partner
+   bogens præcisering (»i slotskapellet«) under navnene. Rækken grupperes efter R1 og runde 1: på de sorterede partnere ved to synlige partnere, ellers på `unionId`. Med kun én synlig partner
    ser rækken ud som i dag (personrække). Fødsel, død osv. på samme sted bliver i personens egen række; en person kan
    altså stå både i sin personrække og i en vielsesrække.
 2. **Ny kernefunktion til rækkerne; `kortStedDeltagere` røres ikke.** Seglets tal, hover-teksten og persontællingen
@@ -43,7 +43,7 @@ partnere, sorteret (invariant 8). Navne hentes altid via modellen/`personNavn`, 
    - tryk på et punkt åbner altid boksen (aldrig genvejen — den ville sende læseren til siden, de står på);
    - fokuspersonens egne begivenheder vises som `begivenhed`-rækker med tekst pr. `GeoKind` (»Født 1749«, »Døbt«,
      »Død 1815«, »Begravet«, »Bisat«) og ikke som klikbare navne;
-   - en vielse med fokuspersonen vises som »Gift med <ægtefælle>«, hvor ægtefællen er et link;
+   - en vielse med fokuspersonen vises som »Viet med <ægtefælle>«, hvor ægtefællen er et link;
    - andre personers punkter (hvis nogen) vises som almindelige personrækker;
    - et hop til en anden person lukker lightboxen først og navigerer derefter.
    Begivenhedsteksterne pr. `GeoKind` flyttes fra mobilens `BEGIVENHED` til kernen og deles.
@@ -99,6 +99,10 @@ R16. **Hop til anden person:** `onVaelgPerson` i lightboxen kalder `onClose()` o
     tick); `PersonSide` er keyed på `focusId`, så fokus lander på den nye sides normale startpunkt.
 R17. Godssidens minikort (`EstatesView.tsx:177`) sender ingen `fokusPersonId`/`onVaelgPerson` og reagerer fortsat
     ikke på klik — test det. Grå (udaterede) steder får samme rækker.
+R18. **Mobil har ingen egen vielseslogik** (runde 2, G1): arkets `StedIndhold.vielser` er kernens `kortStedRaekker`-vielsesrækker
+    for det samlede sted (`samlKortSteder` med kortets periode og »uden årstal«), så web og mobil har samme nøgler, årsspænd
+    og præciseringer. Det afgøres af den delte fixture `packages/core/src/__tests__/kortVielseFixtures.ts`, som web-, kerne- og
+    mobiltests kører. `BegivenhedLinje`/`begivenhedLinjer`/`livsrejseBegivenheder` er uændrede (livsrejse-Alerten).
 
 ## Krav
 
