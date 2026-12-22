@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-22 — Læseren får besked, når oplysninger ikke kunne hentes (#444 §3)
+
+Ingen databaseændring. Vises, når en af opstartens hentninger fejler to gange, og kun ved fejl, der kan gå over.
+
+- **Web, i prod (PR #818):** en linje under sidehovedet siger, at der kan mangle noget. »Prøv igen« henter igen, mens siden bliver
+  stående. Kontrolleret i prod ved at afvise hentningen af kilder i browseren.
+- **Mobil (PR #819):** et banner siger det samme og beder læseren lukke appen helt og åbne den igen. Der er ingen »Prøv igen«, fordi
+  en ny indlæsning i værste fald kan erstatte de rigtige data med eksempeldata. Ikke prøvet på telefon.
+- **Rettet på mobil (PR #819):** en mangelfuld indlæsning blev gemt som en fuldstændig lokal kopi og kunne erstatte en god kopi.
+- Kendt rest: hjælpehentninger uden for opstartens samlede kald (fx livsdatoer og adelsnavne) udløser ikke beskeden.
+
 ## 2026-12-22 — Kortet: en vielse er én række, livsrejsen kan klikkes, og seglet tæller rækker (PR #798, #801, web i prod)
 
 Ingen databaseændring.
