@@ -1,8 +1,9 @@
 // Den fælles fortrydelse (#552): historikpanelet (og kvitteringen) kalder `fortryd`, som spørger først, når ændringen rører
 // andet end den post, man står på. Selve skrivningen (`udfoer`) ejes af Arbejdsbordet.
 import { useCallback, useRef, useState, type ReactNode } from 'react';
-import { skalVisePoster, type HistorikSaet } from '@daa/core';
+import { skalVisePoster, UDEN_NAVN, type HistorikSaet } from '@daa/core';
 import { usePath } from '../router';
+import { T } from '../theme';
 import { useBekraeft } from './BekraeftDialog';
 
 // 'afbrudt': intet er sket (endnu). 'uafklaret': svaret gik tabt, så fortrydelsen kan være slået igennem.
@@ -14,12 +15,13 @@ function PostListe({ saet }: { saet: HistorikSaet }) {
   const [alle, setAlle] = useState(false);
   const poster = alle ? saet.poster : saet.poster.slice(0, VIST);
   return <>
-    <div>Ændringen rører:</div>
+    <div>Ændringen rører bl.a.{saet.antal_poster > 1 ? ` ${saet.antal_poster} poster` : ''}:</div>
     <ul style={{ margin: '4px 0 0', paddingLeft: 20, maxHeight: 260, overflowY: 'auto' }}>
-      {poster.map((p) => <li key={`${p.type}:${p.id}`}>{p.navn ?? '(uden navn)'}</li>)}
+      {poster.map((p) => <li key={`${p.type}:${p.id}`}>{p.navn ?? UDEN_NAVN}</li>)}
     </ul>
     {!alle && saet.poster.length > VIST
       ? <button type="button" onClick={() => setAlle(true)}>Vis alle {saet.antal_poster}</button> : null}
+    <div style={{ marginTop: 6, fontSize: 12.5, color: T.inkMuted }}>Familier, kilder, linjer og våben står ikke på listen.</div>
   </>;
 }
 
@@ -61,7 +63,7 @@ export function useFortryd(udfoer: (s: HistorikSaet, force: boolean, valgt: Valg
       spoergRef.current({
         titel: 'Fortryd ændringen?',
         tekst: <PostListe key={s.id} saet={s} />,
-        knap: s.antal_poster > 1 ? `Fortryd for ${s.antal_poster} poster` : 'Fortryd',
+        knap: s.antal_poster > 1 ? 'Fortryd hele ændringen' : 'Fortryd',
         fortrydelse: tillaeg(s),
         annuller: () => resolve('afbrudt'),
         // Dialogen lukker straks: fortrydelsen kan selv stille et spørgsmål (ugemt tekst), som ikke må ligge under den.

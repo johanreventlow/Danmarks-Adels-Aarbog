@@ -262,7 +262,7 @@ describe('fortrydelse', () => {
     const foer = mocks.fetchMatchPersoner.mock.calls.length;
     await fortryd();
     expect(screen.getByText('2 personer sættes tilbage til ikke-publiceret.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Fortryd for 2 poster' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fortryd hele ændringen' }));
     await waitFor(() => expect(mocks.fetchMatchPersoner.mock.calls.length).toBe(foer + 1));
     expect(rpcNavne()).toContain('red_fortryd_change_set');
   });

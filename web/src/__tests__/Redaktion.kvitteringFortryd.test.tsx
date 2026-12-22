@@ -306,7 +306,7 @@ describe('»Fortryd« i kvitteringen', () => {
     expect(kald('red_fortryd_change_set')).toHaveLength(0);
     // Kvitteringen bliver stående, mens der spørges.
     expect(fortrydKnap()).toBeTruthy();
-    fireEvent.click(d.getByRole('button', { name: 'Fortryd for 2 poster' }));
+    fireEvent.click(d.getByRole('button', { name: 'Fortryd hele ændringen' }));
     await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
   });
 

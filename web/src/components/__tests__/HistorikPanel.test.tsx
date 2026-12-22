@@ -176,7 +176,7 @@ describe('»Fortryd«', () => {
     expect(within(dialogen()).getAllByRole('listitem')).toHaveLength(10);
     fireEvent.click(within(dialogen()).getByRole('button', { name: 'Vis alle 12' }));
     expect(within(dialogen()).getAllByRole('listitem')).toHaveLength(12);
-    expect(within(dialogen()).getByRole('button', { name: 'Fortryd for 12 poster' })).toBeTruthy();
+    expect(within(dialogen()).getByRole('button', { name: 'Fortryd hele ændringen' })).toBeTruthy();
     fireEvent.click(within(dialogen()).getByRole('button', { name: 'Annullér' }));
     await waitFor(() => expect(knap('Fortryd').disabled).toBe(false));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -188,7 +188,7 @@ describe('»Fortryd«', () => {
     const udfoer = vi.fn<Udfoer>().mockResolvedValue('ok');
     render(<Panel udfoer={udfoer} />);
     await klikFortryd();
-    fireEvent.click(screen.getByRole('button', { name: 'Fortryd for 2 poster' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fortryd hele ændringen' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(udfoer.mock.calls).toEqual([[flerePoster(2), false, expect.anything()]]);
   });

@@ -38,7 +38,7 @@ test('bekræftet: udfaldet kommer fra udførelsen', async () => {
   udfoer.mockResolvedValueOnce('konflikt');
   render(<Proeve />);
   const p = spoerg();
-  fireEvent.click(screen.getByRole('button', { name: 'Fortryd for 2 poster' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Fortryd hele ændringen' }));
   await expect(p).resolves.toBe('konflikt');
 });
 
@@ -58,5 +58,5 @@ test('et nyt spørgsmål afløser det gamle, som giver »afbrudt«', async () =>
   const foerste = spoerg();
   spoerg(flerePoster(3));
   await expect(foerste).resolves.toBe('afbrudt');
-  expect(screen.getByRole('button', { name: 'Fortryd for 3 poster' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Fortryd hele ændringen' })).toBeTruthy();
 });
