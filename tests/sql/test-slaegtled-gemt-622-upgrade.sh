@@ -5,8 +5,8 @@
 # 2) Prod-formet base (2. arg = prods SQL-commit, efter trin 2) med opdigtede data. Facit = koordinatsvaret for gæst, medlem og
 #    redaktør + alt, hvad gæster og medlemmer kan se (fixtures/adgangsregel-622-facit.sql).
 # 3) Deploy-transaktionen: kroppe/ACL = frisk, katalog-delta = kun de ventede objekter, facit uændret. En gang til ændrer intet, heller
-#    ikke i en transaktion, der allerede har skrevet i tabellerne; hele db-migrations.sql og db-rls.sql oveni heller ikke.
-# 4) Fuld db-verify på en anden, ens opgraderet base.
+#    ikke i en transaktion, der allerede har skrevet i tabellerne.
+# 4) Hele db-migrations.sql og db-rls.sql oveni ændrer hverken kroppe eller ACL, og fuld db-verify er grøn, på en ens opgraderet base.
 # Kun lokalt/CI. Ved succes droppes de tre baser, scriptet selv oprettede (<db>_f, _p, _v); ved fejl står de tilbage, og
 # næste kørsel skal have et andet præfiks.
 set -euo pipefail
@@ -66,20 +66,20 @@ facit "$dbp" "$tmp/facit-efter.txt"; diff "$tmp/facit-foer.txt" "$tmp/facit-efte
 kat "$dbp" "$tmp/kat-efter.txt"
 LC_ALL=C comm -3 <(LC_ALL=C sort "$tmp/kat-foer.txt") <(LC_ALL=C sort "$tmp/kat-efter.txt") | sed 's/^\t//' > "$tmp/delta.txt"
 [ -s "$tmp/delta.txt" ] || fail "katalog-delta er tomt"
-if grep -vE 'koordinat|^fn\|(public_person_source_coordinates|creation_import_tabelklasse|creation_import_projektion|person_purge_undtagelser|red_slet_person_helt)\(' "$tmp/delta.txt" >&2; then
+if grep -vE 'koordinat|^fn\|(public_person_source_coordinates|red_slet_person_helt|private\.(creation_import_tabelklasse|creation_import_projektion|person_purge_undtagelser))\(' "$tmp/delta.txt" >&2; then
   fail "katalog-delta rummer andet end de ventede objekter"; fi
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
 # Første udgave af blokken fejlede her: de udskudte triggere fra skrivningen ventede stadig.
 out=$(deploy "$dbp" -c "UPDATE public.person_external_id SET nr=nr WHERE person_id=(SELECT min(person_id) FROM public.person_external_id)") \
   || { echo "$out" >&2; fail "blokken kan ikke køre efter en skrivning i samme transaktion"; }
 kat "$dbp" "$tmp/kat-efter2.txt"; cmp -s "$tmp/kat-efter.txt" "$tmp/kat-efter2.txt" || fail "blokken flere gange ændrer kataloget"
-q "$dbp" -f db-migrations.sql; q "$dbp" -1 -f db-rls.sql
-[ "$(sha "$dbp")" = "$fresh" ] || fail "hele db-migrations.sql og db-rls.sql oveni ændrer krop/ACL"
-facit "$dbp" "$tmp/facit-mig.txt"; diff "$tmp/facit-foer.txt" "$tmp/facit-mig.txt" >&2 || fail "db-migrations.sql oveni ændrer svaret"
-q "$dbp" -f "$tmp/v.sql" 2>/dev/null || fail "verify-enheden fejlede til sidst"
+facit "$dbp" "$tmp/facit-igen.txt"; diff "$tmp/facit-foer.txt" "$tmp/facit-igen.txt" >&2 || fail "blokken flere gange ændrer svaret"
 
-# 4) Fuld verify på en ens opgraderet base.
+# 4) Hele db-migrations.sql og db-rls.sql oveni og fuld verify på en ens opgraderet base uden testdata: den historiske backfill af
+#    linjerne tildeler selv id 1-5 og kan ikke køre oven på fixturens linjer.
 out=$(deploy "$dbv") || { echo "$out" >&2; fail "deploy-transaktionen fejlede på verify-basen"; }
+q "$dbv" -f db-migrations.sql; q "$dbv" -1 -f db-rls.sql
+[ "$(sha "$dbv")" = "$fresh" ] || fail "hele db-migrations.sql og db-rls.sql oveni ændrer krop/ACL"
 q "$dbv" -f tests/sql/run-db-verify-disposable.sql
 dropdb "$dbf"; dropdb "$dbp"; dropdb "$dbv"
 echo SLAEGTLED_622_OK
