@@ -14,6 +14,7 @@ export type Raekke = {
   sikkerhed: 'sikker' | 'omtrentlig' | null;
   lat: number | null; // rækkens EGET punkt (for et gods: stedets)
   lon: number | null;
+  koordSikkerhed: string | null; // rækkens rå værdi, til versionsvagten (sikkerhed er normaliseret)
   center: [number, number] | null; // [lon, lat]: eget punkt, ellers forælderens
   laast: boolean;
   brug: number;
@@ -40,7 +41,7 @@ export function byggRaekker(liste: KortListe): Raekke[] {
       const { status, laantFra } = kortStatus(s.id, kort);
       return {
         noegle: `sted:${s.id}`, kind: 'sted', id: s.id, navn: s.navn ?? '(uden navn)', sub: s.type ?? 'sted',
-        status, laantFra, sikkerhed: sikkerhedAf(s.koord_sikkerhed), lat: s.lat, lon: s.lon,
+        status, laantFra, sikkerhed: sikkerhedAf(s.koord_sikkerhed), lat: s.lat, lon: s.lon, koordSikkerhed: s.koord_sikkerhed,
         center: eget(s.id) ?? eget(s.parent_id), laast: s.laast_7b, brug: s.fakta + s.godser,
         fakta: s.fakta, godser: s.godser, laanende: laanendeBoern(s.id, liste), qid: s.wikidata_qid,
       };
@@ -53,7 +54,7 @@ export function byggRaekker(liste: KortListe): Raekke[] {
     return {
       noegle: `gods:${g.id}`, kind: 'gods', id: g.id, navn: g.navn ?? '(uden navn)', sub: g.slags ?? 'gods',
       status: e ? 'laant' : 'mangler', laantFra: e ? (e.laantFra ?? sogn?.navn ?? '') : null, sikkerhed: null,
-      lat: null, lon: null, center: e ? [e.lon, e.lat] : null, laast: g.laast_7b, brug: g.ejerforhold,
+      lat: null, lon: null, koordSikkerhed: null, center: e ? [e.lon, e.lat] : null, laast: g.laast_7b, brug: g.ejerforhold,
       fakta: 0, godser: 0, laanende: 0, qid: null,
     };
   });

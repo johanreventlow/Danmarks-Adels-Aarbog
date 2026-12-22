@@ -19,7 +19,7 @@ import { NYT_STED_NOEGLE, NytStedDialog } from './NytStedDialog';
 import { RetNavnDialog, retNavnNoegle } from './RetNavnDialog';
 import { SammenlaegDialog } from './SammenlaegDialog';
 import { StedBrug } from './StedBrug';
-import { placeringNoegle, StedDetalje, type GemInput } from './StedDetalje';
+import { placeringNoegle, StedDetalje, type Forventet, type GemInput } from './StedDetalje';
 import { byggRaekker, filtrerOgSorter, fjernKode, type Filter } from './kortRaekke';
 import { erRelativOrdlyd, mistaenkeligeNavn } from './stedNavneTjek';
 import { vaelgFortrydPost } from './stedRedaktion';
@@ -314,26 +314,30 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     }
   }
 
-  const gem = (input: GemInput, naarSkrevet: () => void) => {
+  const gem = (input: GemInput & { forventet: Forventet }, naarSkrevet: () => void) => {
     if (!valgtRaekke) return;
     void kor(valgtRaekke.kind === 'gods'
       ? { art: 'placerGods', subjektType: 'estate', subjektId: valgtRaekke.id, estateId: valgtRaekke.id, lat: input.lat, lon: input.lon, sikkerhed: input.sikkerhed }
-      : { art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: input.lat, lon: input.lon, sikkerhed: input.sikkerhed },
+      : { art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: input.lat, lon: input.lon, sikkerhed: input.sikkerhed, forventet: input.forventet },
     naarSkrevet);
   };
-  const fjern = async (naarSkrevet: () => void) => {
+  const fjern = async (forventet: Forventet, naarSkrevet: () => void) => {
     if (!valgtRaekke || valgtRaekke.kind !== 'sted') return;
-    await kor({ art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: null, lon: null, sikkerhed: null, fjernQid: false }, naarSkrevet);
+    await kor({ art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: null, lon: null, sikkerhed: null, fjernQid: false, forventet }, naarSkrevet);
   };
 
-  function fjernWikidataId() {
+  // Punktet sendes uændret med, taget fra forventningen, så det aldrig er ældre end den.
+  function fjernWikidataId(forventet: Forventet, naarSkrevet: () => void) {
     if (valgtRaekke?.kind !== 'sted' || !valgtRaekke.qid) return;
-    const { id, status, lat, lon, sikkerhed } = valgtRaekke;
-    const eget = status === 'eget' && lat !== null && lon !== null;
+    const { id } = valgtRaekke;
+    const { lat, lon, sikkerhed } = forventet;
+    const eget = lat !== null && lon !== null;
     void kor({
       art: 'placerSted', subjektType: 'place', subjektId: id, placeId: id, fjernQid: true,
-      lat: eget ? lat : null, lon: eget ? lon : null, sikkerhed: eget ? sikkerhed : null,
-    });
+      lat: eget ? lat : null, lon: eget ? lon : null,
+      sikkerhed: eget && (sikkerhed === 'sikker' || sikkerhed === 'omtrentlig') ? sikkerhed : null,
+      forventet,
+    }, naarSkrevet);
   }
 
   async function fortrydSted(s: HistorikSaet, valgtPost: { type: string; id: number } | null, force?: boolean): Promise<FortrydUdfald> {

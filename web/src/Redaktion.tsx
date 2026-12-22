@@ -1439,7 +1439,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // --- Skrivning ---
   const run = useCallback(async (change: Change, titel: string,
-    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean }) => {
+    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; onKonflikt?: (tekst: string) => boolean }) => {
     // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
     const medKvittering = options?.kvittering !== false;
     const sted = medKvittering ? begyndSkrivning() : undefined;
@@ -1485,6 +1485,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       if (options?.kastFejl) throw e;
       // #389: en kildefejl vises ved kildefeltet af formularen selv; alle andre fejl går til panelet som før.
       if (options?.kastKildeFejl && kildeFejlTekst(String((e as Error)?.message ?? e)) != null) throw e;
+      // #552: ændret af en anden. Formularen viser det selv, hvis den stadig står der.
+      if ((e as { code?: string })?.code === 'PT409' && options?.onKonflikt?.(oversaetFejl(String((e as Error)?.message ?? e)))) return undefined;
       visFejl(titel + ' fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       // Databasen siger, at udsagnet er bogens: rækken viser noget forældet. Kun relationerne hentes igen.
       if (change.art === 'sletRelation' && String((e as Error)?.message ?? e).includes('RELATION_BOGENS_UDSAGN')

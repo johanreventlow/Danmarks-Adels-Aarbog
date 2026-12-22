@@ -247,3 +247,47 @@ test('en ny ejer gemt LIVE: kvitteringen siger det, ejerlisten hentes igen, og f
   expect(felt('te-citat--1').value).toBe('');
   expect(noegler()).toEqual([]);
 });
+
+// #552: konflikten går gennem sidens `run` og vises i formularen, ikke i fejlvinduet.
+const konflikt = () => Object.assign(new Error('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'), { code: 'PT409' });
+const IMENS = 'Godset er ændret af en anden, siden du åbnede det.';
+
+test('anden har rettet godset: fejlen står ved formularen, »Hent igen« henter, og næste gem venter de nye data', async () => {
+  render(<App />);
+  await screen.findByText('Navn og art');
+  live();
+  mocks.submitChange.mockRejectedValueOnce(konflikt());
+  skriv('gods-navn--1', 'Mit navn');
+  klik('Gem navn og art');
+  expect(await screen.findByText(IMENS)).toBeTruthy();
+  expect(screen.queryByText('Ret gods fejlede')).toBeNull();
+  expect(felt('gods-navn--1').value).toBe('Mit navn');
+  mocks.fetchEntityRecords.mockImplementation(async (e: string) => (e === 'majorat' ? [] : [gods('-1', 'Andet navn', 'byejendom')]));
+  klik('Hent igen');
+  expect(await screen.findByText(/Ændret imens: nu »Andet navn«/)).toBeTruthy();
+  expect(felt('gods-navn--1').value).toBe('Mit navn');
+  klik('Behold min');
+  klik('Gem navn og art');
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
+  expect(mocks.submitChange.mock.calls[1][0].payload).toEqual({
+    navn: 'Mit navn', slags: 'byejendom', forventet: { navn: 'Andet navn', slags: 'byejendom' },
+  });
+});
+
+test('kommer konflikten, efter at et andet gods er valgt, vises den i fejlvinduet og ikke på det andet gods', async () => {
+  render(<App />);
+  await screen.findByText('Navn og art');
+  live();
+  let afvis!: (e: Error) => void;
+  mocks.submitChange.mockReturnValueOnce(new Promise((_r, rej) => { afvis = rej; }));
+  skriv('gods-navn--1', 'Mit navn');
+  klik('Gem navn og art');
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('link', { name: /Andet Eksempel/ }));
+  await ugemtDialog();
+  klik('Forlad uden at gemme');
+  await waitFor(() => expect(felt('gods-navn--2')).toBeTruthy());
+  await act(async () => { afvis(konflikt()); });
+  expect(await screen.findByText('Ret gods fejlede')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Hent igen' })).toBeNull();
+});

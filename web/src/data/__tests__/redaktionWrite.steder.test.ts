@@ -145,3 +145,32 @@ describe('Svar fra stedredigering', () => {
     expect(() => laesFlytSvar({ flyttet: 1, navneform_id: null })).toThrow('Ugyldigt svar fra stedredigering.');
   });
 });
+
+// #552: versionsvagten i red_placer_sted — web sender, hvad redaktøren så.
+describe('placerSted: forventning', () => {
+  const placer = (forventet?: Change['forventet']) => buildRpcCall({
+    art: 'placerSted', subjektType: 'place', subjektId: '3', placeId: '3', lat: 55.5, lon: 10.5, sikkerhed: 'sikker', forventet,
+  })!.args;
+  const grund = { p_place_id: 3, p_lat: 55.5, p_lon: 10.5, p_sikkerhed: 'sikker', p_fjern_qid: false };
+
+  it('tomt sted: kun p_forventet_tom', () => {
+    expect(placer({ lat: null, lon: null, sikkerhed: null, qid: null })).toStrictEqual({ ...grund, p_forventet_tom: true });
+  });
+
+  it('delvist sted: alle fire, uden p_forventet_tom', () => {
+    expect(placer({ lat: null, lon: null, sikkerhed: null, qid: 'Q123' })).toStrictEqual({
+      ...grund, p_forventet_lat: null, p_forventet_lon: null, p_forventet_sikkerhed: null, p_forventet_qid: 'Q123',
+    });
+  });
+
+  it('fuldt sted, også på koordinaten 0', () => {
+    expect(placer({ lat: 0, lon: 0, sikkerhed: 'omtrentlig', qid: 'Q123' })).toStrictEqual({
+      ...grund, p_forventet_lat: 0, p_forventet_lon: 0, p_forventet_sikkerhed: 'omtrentlig', p_forventet_qid: 'Q123',
+    });
+    expect(placer({ lat: 0, lon: 0, sikkerhed: null, qid: null })).toMatchObject({ p_forventet_lat: 0, p_forventet_lon: 0 });
+  });
+
+  it('uden forventning sendes ingen', () => {
+    expect(placer()).toStrictEqual(grund);
+  });
+});

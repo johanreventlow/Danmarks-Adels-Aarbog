@@ -31,6 +31,10 @@ const erGaardEllerByejendom = (slags: string | null | undefined) => slags === 'g
 const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const; // låser formularens felter, mens den gemmes
 type Rettet = { navn: string; slags: string };
 type RunResultat = { dryRun: boolean } | undefined;
+// onKonflikt: en versionskonflikt vises af formularen selv. Falsk = formularen er væk, og siden viser fejlen.
+type Koer = (change: Change, titel: string, options?: { onKonflikt?: (tekst: string) => boolean }) => Promise<RunResultat>;
+// Listens navn for et gods uden navn i databasen. Det kan ikke forventes, så dér sendes ingen forventning.
+const UDEN_NAVN = '(uden navn)';
 export type GodsPerson = { id: string; navn: string; aar: string; levende?: boolean; privat?: boolean };
 // Skelnen mellem navnlige personer: id og et mærke for nulevende/private, så redaktøren ikke vælger forkert.
 const personMaerke = (p: GodsPerson): string => [p.levende ? 'nulevende' : '', p.privat ? 'privat' : ''].filter(Boolean).join(', ');
@@ -43,7 +47,7 @@ export function GodsRedigering({ gods, side, godser, sources, personer, forvalgt
   personer: GodsPerson[];                   // til personsøgningen i »Tilføj ejer«
   forvalgtPersonId?: string;                // personen, redaktøren kom fra (personsidens »Tilføj gods«)
   revision?: number;                        // skifter efter en ændring: ejerlisten genhentes
-  run: (change: Change, titel: string) => Promise<RunResultat>;
+  run: Koer;
   // Efter en LIVE-ændring: genindlæs lister og koblinger. rettet = det netop gemte navn og art, så de kan vises straks.
   onAendret: (rettet?: Rettet) => void;
   foraeldet?: boolean;                      // navn og art kunne ikke hentes igen og må ikke sendes, før de er hentet
@@ -81,8 +85,11 @@ const hjaelp: React.CSSProperties = { fontSize: 12.5, color: T.inkMuted, lineHei
 const ensTekst = (a: string, b: string) => a.trim() === b.trim();
 
 function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: { id: string; navn: string; slags: string | null }; foraeldet: boolean;
-  run: (c: Change, t: string) => Promise<RunResultat>; onAendret: (rettet?: Rettet) => void }) {
+  run: Koer; onAendret: (rettet?: Rettet) => void }) {
   const [gemmer, setGemmer] = useState(false);
+  const [konflikt, setKonflikt] = useState('');
+  const monteret = useRef(true);
+  useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
   const data = useMemo<Rettet>(() => ({ navn: gods.navn, slags: gods.slags ?? '' }), [gods.navn, gods.slags]);
   const fletning = useFletning(data, ensTekst, gemmer);
   const { v: { navn, slags }, start } = fletning;
@@ -94,10 +101,14 @@ function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: { id: string; na
   const gem = async () => {
     if (!kanGemme) return;
     setGemmer(true);
+    setKonflikt('');
+    // Det, formularen sidst flettede med: listens data, eller det netop gemte.
+    const forventet = start.navn === UDEN_NAVN ? undefined : { navn: start.navn, slags: start.slags || null };
     try {
-      const res = await run({ art: 'saetEstate', subjektType: 'estate', subjektId: gods.id, payload: { navn, slags } }, 'Ret gods');
+      const res = await run({ art: 'saetEstate', subjektType: 'estate', subjektId: gods.id, payload: { navn, slags, ...(forventet && { forventet }) } },
+        'Ret gods', { onKonflikt: (tekst) => { if (monteret.current) setKonflikt(tekst); return monteret.current; } });
       if (!res || res.dryRun) return;
-      fletning.gemt({ navn, slags });
+      fletning.gemt({ navn: navn.trim(), slags }); // databasen gemmer uden mellemrum i enderne
       onAendret({ navn: navn.trim(), slags });
       meldGemt(noegle);
     } finally { setGemmer(false); }
@@ -122,6 +133,12 @@ function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: { id: string; na
         <div style={{ marginTop: 10 }}>
           <button type="button" disabled={!kanGemme} onClick={gem} style={knap(kanGemme)}>Gem navn og art</button>
         </div>
+        {konflikt && (
+          <div role="alert" style={{ fontSize: 13, color: T.danger, marginTop: 8 }}>
+            {konflikt}{' '}
+            <button type="button" onClick={() => { setKonflikt(''); onAendret(); }}>Hent igen</button>
+          </div>
+        )}
       </fieldset>
     </>
   );

@@ -1,6 +1,7 @@
 // Fletning pr. felt, når data ændres, mens en formular er åben (#552). Et urørt felt følger de nye data. Et ændret felt beholder det
-// skrevne; er det også ændret i databasen, er feltet i konflikt, til redaktøren vælger. Et gem må vente på valget: skrivningerne har
-// ingen versionsvagt, så det ville ellers overskrive den andens rettelse i det stille.
+// skrevne; er det også ændret i databasen, er feltet i konflikt, til redaktøren vælger. Et gem må vente på valget, ellers
+// overskrives den andens rettelse i det stille. Kun steders punkt og godsers navn og art har også en versionsvagt i databasen
+// (red_placer_sted, red_saet_estate): den afviser et gem, der bygger på data, som er ændret, uden at formularen har set det.
 import { useState } from 'react';
 
 // start: det gemte eller senest hentede, som »ændret« måles fra. modtaget: de data, der sidst blev set.

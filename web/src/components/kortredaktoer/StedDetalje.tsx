@@ -3,6 +3,7 @@
 import { Suspense, useMemo, useState } from 'react';
 import { formatKoordinat, muligvisByttet, parseKoordinat } from '@daa/core';
 import { useFletning } from '../../data/fletning';
+import type { Change } from '../../data/redaktionWrite';
 import { ugemteLinjer, useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import { AendretImens } from '../AendretImens';
@@ -15,6 +16,15 @@ import type { Raekke } from './kortRaekke';
 type Punkt = { lat: number; lon: number };
 export const placeringNoegle = (raekke: string) => `kort:placering:${raekke}`;
 export type GemInput = { lat: number; lon: number; sikkerhed: 'sikker' | 'omtrentlig' };
+/** Stedets egne værdier, som databasen forventes at have dem (versionsvagten i red_placer_sted). */
+export type Forventet = NonNullable<Change['forventet']>;
+const forventetFra = (r: Raekke): Forventet => ({ lat: r.lat, lon: r.lon, sikkerhed: r.koordSikkerhed, qid: r.qid });
+// Det, red_placer_sted efterlader. En flytning på højst 1e-6 grader beholder de gamle koordinater.
+function efterPlacering(f: Forventet, p: GemInput | null): Forventet {
+  if (!p) return { ...f, lat: null, lon: null, sikkerhed: null };
+  const flyttet = f.lat == null || f.lon == null || Math.abs(p.lat - f.lat) > 1e-6 || Math.abs(p.lon - f.lon) > 1e-6;
+  return { ...f, lat: flyttet ? p.lat : f.lat, lon: flyttet ? p.lon : f.lon, sikkerhed: p.sikkerhed };
+}
 
 const felt: React.CSSProperties = { width: '100%', boxSizing: 'border-box', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px' };
 const knap = (aktiv: boolean, primaer = true): React.CSSProperties => ({
@@ -56,10 +66,10 @@ export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, godss
   handlinger?: React.ReactNode;
   brug?: React.ReactNode;
   /** naarSkrevet kaldes, så snart databasen har bekræftet (aldrig i øvetilstand), før listen hentes igen. */
-  onGem: (input: GemInput, naarSkrevet: () => void) => void;
-  onFjern: (naarSkrevet: () => void) => Promise<void>;
+  onGem: (input: GemInput & { forventet: Forventet }, naarSkrevet: () => void) => void;
+  onFjern: (forventet: Forventet, naarSkrevet: () => void) => Promise<void>;
   onFejl: (tekst: string) => void;
-  onFjernQid: () => void;
+  onFjernQid: (forventet: Forventet, naarSkrevet: () => void) => void;
 }) {
   const eget = raekke.status === 'eget' && raekke.lat != null && raekke.lon != null;
   const data = useMemo(() => ({ placering: placeringFra(raekke) }), [raekke]);
@@ -67,6 +77,11 @@ export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, godss
   const { start: { placering: start }, v: { placering } } = fletning;
   const { nål, tekst, sikkerhed } = placering;
   const saet = (del: Partial<Placering>) => fletning.saet({ placering: { ...placering, ...del } });
+  // Forventningen følger rækken. Efter et bekræftet gem rettes den straks, så næste gem ikke afhænger af en ny liste.
+  const [vagt, setVagt] = useState(() => ({ raekke, forventet: forventetFra(raekke) }));
+  if (vagt.raekke !== raekke) setVagt({ raekke, forventet: forventetFra(raekke) });
+  const { forventet } = vagt;
+  const ret = (aendring: (f: Forventet) => Forventet) => setVagt((nu) => ({ ...nu, forventet: aendring(nu.forventet) }));
   const [fokus, setFokus] = useState<Punkt | null>(null);
   const [vistTekst, setVistTekst] = useState(data.placering.tekst);
   if (vistTekst !== data.placering.tekst) { setVistTekst(data.placering.tekst); setFokus(null); }
@@ -96,16 +111,22 @@ export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, godss
 
   const gem = () => {
     if (!nål || !kanGemme) return;
-    onGem({ lat: nål.lat, lon: nål.lon, sikkerhed }, () => {
+    const input: GemInput = { lat: nål.lat, lon: nål.lon, sikkerhed };
+    onGem({ ...input, forventet }, () => {
+      ret((f) => efterPlacering(f, input));
       fletning.gemt({ placering });
       meldGemt(noegle);
     });
   };
   // Fjernes punktet, forsvinder også en ugemt ændring af det; ellers ville næste Gem genskabe det.
-  const fjern = () => onFjern(() => {
+  const fjern = () => onFjern(forventet, () => {
+    ret((f) => efterPlacering(f, null));
     fletning.gemt({ placering: INTET_PUNKT });
     meldGemt(noegle);
   });
+  // Kun Wikidata-ID'et fjernes: en ugemt koordinat bliver stående som ugemt.
+  // Uden punkt sendes et tomt punkt med, og så nulstiller databasen også sikkerheden.
+  const fjernQid = () => onFjernQid(forventet, () => ret((f) => ({ ...(f.lat == null ? efterPlacering(f, null) : f), qid: null })));
   const spoergFjern = () => spoergKunForRedaktionen(role, spoerg, (_titel, besked) => onFejl(besked))({
     titel: `Fjern punktet fra ${raekke.navn}?`,
     tekst: (
@@ -163,7 +184,7 @@ export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, godss
             Wikidata:{' '}
             <a href={`https://www.wikidata.org/wiki/${raekke.qid}`} target="_blank" rel="noopener noreferrer" style={{ color: T.bordeaux, fontWeight: 600 }}>{raekke.qid}</a>
             {' '}— ID'et bevares
-            <button type="button" disabled={!kanFjerneQid} style={{ ...knap(kanFjerneQid, false), marginTop: 6 }} onClick={onFjernQid}>
+            <button type="button" disabled={!kanFjerneQid} style={{ ...knap(kanFjerneQid, false), marginTop: 6 }} onClick={fjernQid}>
               Fjern Wikidata-ID
             </button>
           </div>

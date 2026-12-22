@@ -205,6 +205,15 @@ describe('PT409 efter et uafklaret forsøg', () => {
     expect(opslagAntal()).toBe(2);
   });
 
+  it('placerSted slås op på stedet, og forklaringen er stadig en konflikt (PT409)', async () => {
+    baner([TABT, konflikt], [opslag(0), opslag(1)]);
+    const id = String(nr++);
+    const c: Change = { art: 'placerSted', subjektType: 'place', subjektId: id, placeId: id, lat: 55.5, lon: 10.5, sikkerhed: 'sikker' };
+    await expect(submitChange(c, { ...R, noegle: 'sted-409' })).rejects.toBeInstanceOf(UafklaretFejl);
+    await expect(submitChange(c, R)).rejects.toMatchObject({ message: FORRIGE, code: 'PT409' });
+    expect(rpc).toHaveBeenLastCalledWith('red_min_handling', { p_noegle: 'sted-409' });
+  });
+
   it('uden fund, eller ved fejlet opslag, står den oprindelige fejl', async () => {
     baner([TABT, konflikt, konflikt], [opslag(0), opslag(0), { data: null, error: { message: 'boom' }, status: 500 }]);
     const c = konklusion();

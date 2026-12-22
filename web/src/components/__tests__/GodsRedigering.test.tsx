@@ -141,6 +141,60 @@ describe('Navn og art', () => {
     expect(run.mock.calls[0][0]).toMatchObject({ art: 'saetEstate', subjektId: '1', payload: { navn: 'Prøvegaard', slags: 'stamhus' } });
   });
 
+  // #552: databasen afviser et gem, der bygger på forældede data (GODS_AENDRET_IMENS).
+  const sendt = (n: number) => (run.mock.calls[n][0] as { payload: { forventet: unknown } }).payload.forventet;
+  const gemKnap = () => screen.getByRole('button', { name: 'Gem navn og art' });
+  const skrivNavn = (v: string) => fireEvent.change(screen.getByLabelText('Navn'), { target: { value: v } });
+  const skrivArt = (v: string) => fireEvent.change(screen.getByLabelText('Art'), { target: { value: v } });
+  const faerdig = (n: number) => vi.waitFor(() => expect(onAendret).toHaveBeenCalledTimes(n));
+
+  it('sender det, formularen så, og efter et gem de nu gemte værdier, også før listen er hentet', async () => {
+    setup();
+    skrivNavn('  Prøvegaard ');
+    fireEvent.click(gemKnap());
+    await faerdig(1);
+    expect(sendt(0)).toEqual({ navn: 'Prøvegård', slags: 'gård' });
+    skrivArt('');
+    await vi.waitFor(() => expect((gemKnap() as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(gemKnap());
+    await faerdig(2);
+    expect(sendt(1)).toEqual({ navn: 'Prøvegaard', slags: 'gård' });
+    skrivArt('byejendom');
+    await vi.waitFor(() => expect((gemKnap() as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(gemKnap());
+    await faerdig(3);
+    expect(sendt(2)).toEqual({ navn: 'Prøvegaard', slags: null });
+  });
+
+  it('et gods uden navn i databasen får ingen forventning', async () => {
+    setup({ id: '5', navn: '(uden navn)', slags: null });
+    skrivNavn('Eksempelgård');
+    fireEvent.click(gemKnap());
+    await faerdig(1);
+    expect(sendt(0)).toBeUndefined();
+  });
+
+  it('konflikt: det indtastede består, fejlen står i formularen, og »Hent igen« viser begge værdier', async () => {
+    const tekst = 'Godset er ændret af en anden, siden du åbnede det.';
+    run.mockImplementationOnce(async (_c, _t, o?: { onKonflikt?: (t: string) => boolean }) => { o?.onKonflikt?.(tekst); return undefined; });
+    const el = (navn: string) => <GodsRedigering gods={{ id: '1', navn, slags: 'gård' }} side="estate" godser={godser} sources={sources}
+      personer={personer} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />;
+    const { rerender } = render(el('Prøvegård'));
+    skrivNavn('Mit navn');
+    fireEvent.click(gemKnap());
+    expect(await screen.findByText(tekst)).toBeTruthy();
+    expect((screen.getByLabelText('Navn') as HTMLInputElement).value).toBe('Mit navn');
+    fireEvent.click(screen.getByRole('button', { name: 'Hent igen' }));
+    expect(onAendret).toHaveBeenCalledWith();
+    expect(screen.queryByText(tekst)).toBeNull();
+    rerender(el('Andet navn'));
+    expect(screen.getByText(/Ændret imens: nu »Andet navn«/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Behold min' }));
+    fireEvent.click(gemKnap());
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(sendt(1)).toEqual({ navn: 'Andet navn', slags: 'gård' });
+  });
+
   it('genindlæser ikke efter en dry-run', async () => {
     run.mockResolvedValue({ dryRun: true });
     setup();

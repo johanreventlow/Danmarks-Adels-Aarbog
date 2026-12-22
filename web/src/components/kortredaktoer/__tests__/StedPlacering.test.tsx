@@ -11,6 +11,8 @@ import type { FortrydUdfald } from '../../useFortryd';
 import { saet } from '../../../test/historikFixtur';
 import { Kvittering } from '../Kvittering';
 import { StedPlacering } from '../StedPlacering';
+import { StedDetalje } from '../StedDetalje';
+import { byggRaekker } from '../kortRaekke';
 
 const mocks = vi.hoisted(() => ({
   liste: vi.fn(), submit: vi.fn(), soeg: vi.fn(), brug: vi.fn(), register: vi.fn(), typer: vi.fn(),
@@ -350,6 +352,159 @@ describe('StedPlacering', () => {
   });
 });
 
+// #552: databasen afviser en placering, der bygger på forældede data (STED_AENDRET_IMENS).
+describe('StedPlacering · forventning', () => {
+  const punkt = { lat: 55.5, lon: 10.5, koord_sikkerhed: 'sikker', koord_kilde: 'redaktoer' };
+  const listeMed = (over: Partial<KortSted>): KortListe => ({ ...LISTE, steder: [...LISTE.steder, sted('6', 'Eksempelsted', over)] });
+  const tom = { lat: null, lon: null, sikkerhed: null, qid: null };
+  const vaelg = async (navn = 'Eksempelsted') => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText(navn));
+  };
+  const koordinat = () => screen.getByLabelText(/Koordinat/) as HTMLInputElement;
+  const skriv = async (t: string) => { await userEvent.clear(koordinat()); await userEvent.type(koordinat(), t); };
+  const gem = () => userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+  const kaldNr = (n: number) => mocks.submit.mock.calls[n][0];
+  const sendt = async (antal: number) => { await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(antal)); return kaldNr(antal - 1); };
+  const konflikt = () => Object.assign(new Error('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'), { code: 'PT409' });
+
+  it.each([
+    ['et tomt sted', '3', 'Teststed', tom],
+    ['et lånt punkt er ikke stedets eget', '2', 'Testby', tom],
+    ['eget punkt', '1', 'Testsogn', { ...tom, lat: 55, lon: 10 }],
+    ['rå sikkerhed og QID uden punkt', '4', 'Delt sted', { ...tom, qid: 'Q123' }],
+  ])('%s', async (_navn, _id, navn, forventet) => {
+    monter();
+    await vaelg(navn);
+    await skriv('56.1, 11.2');
+    await gem();
+    expect((await sendt(1)).forventet).toStrictEqual(forventet);
+  });
+
+  it('»Fjern punkt« sender forventningen, og næste gem venter et tomt punkt', async () => {
+    mocks.liste.mockResolvedValueOnce(listeMed({ ...punkt, wikidata_qid: 'Q9' })).mockResolvedValue(listeMed({ wikidata_qid: 'Q9' }));
+    monter();
+    await vaelg();
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern punkt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern punktet' }));
+    expect((await sendt(1)).forventet).toStrictEqual({ lat: 55.5, lon: 10.5, sikkerhed: 'sikker', qid: 'Q9' });
+    await waitFor(() => expect(koordinat().value).toBe(''));
+    await skriv('56.1, 11.2');
+    await gem();
+    expect((await sendt(2)).forventet).toStrictEqual({ ...tom, qid: 'Q9' });
+  });
+
+  it('anden_har_flyttet: det indtastede består, de nye data hentes, og nyt gem venter den andens punkt', async () => {
+    mocks.liste.mockResolvedValueOnce(listeMed(punkt)).mockResolvedValue(listeMed({ ...punkt, lat: 57.5, lon: 12.5 }));
+    mocks.submit.mockRejectedValueOnce(konflikt());
+    monter();
+    await vaelg();
+    await skriv('56.1, 11.2');
+    await gem();
+    expect(await screen.findByText('Stedet er ændret af en anden, siden du åbnede det.')).toBeTruthy();
+    expect(koordinat().value).toBe('56.1, 11.2');
+    expect(screen.getByText(/Ændret imens: nu 57\.500000, 12\.500000/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Hent igen' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Behold min' }));
+    await gem();
+    expect(await sendt(2)).toMatchObject({ lat: 56.1, lon: 11.2, forventet: { lat: 57.5, lon: 12.5, sikkerhed: 'sikker', qid: null } });
+  });
+
+  it('har den anden kun rettet Wikidata-ID, bærer næste gem det nye', async () => {
+    mocks.liste.mockResolvedValueOnce(listeMed(punkt)).mockResolvedValue(listeMed({ ...punkt, wikidata_qid: 'Q77' }));
+    mocks.submit.mockRejectedValueOnce(konflikt());
+    monter();
+    await vaelg();
+    await skriv('56.1, 11.2');
+    await gem();
+    expect(await screen.findByText('Stedet er ændret af en anden, siden du åbnede det.')).toBeTruthy();
+    expect(koordinat().value).toBe('56.1, 11.2');
+    await gem();
+    expect((await sendt(2)).forventet).toStrictEqual({ lat: 55.5, lon: 10.5, sikkerhed: 'sikker', qid: 'Q77' });
+  });
+
+  it('fejler genhentningen efter konflikten, vises »Hent igen«, og det indtastede består', async () => {
+    mocks.liste.mockResolvedValueOnce(listeMed(punkt)).mockRejectedValueOnce(new Error('opdigtet hentefejl'))
+      .mockResolvedValue(listeMed({ ...punkt, lat: 57.5, lon: 12.5 }));
+    mocks.submit.mockRejectedValueOnce(konflikt());
+    monter();
+    await vaelg();
+    await skriv('56.1, 11.2');
+    await gem();
+    await userEvent.click(await screen.findByRole('button', { name: 'Hent igen' }));
+    expect(await screen.findByText(/Ændret imens: nu 57\.500000, 12\.500000/)).toBeTruthy();
+    expect(koordinat().value).toBe('56.1, 11.2');
+  });
+
+  // Listen er ikke hentet igen (samme række): forventningen skal alligevel være det, databasen nu har.
+  describe('to gem i træk uden ny liste', () => {
+    const raekke = (over: Partial<KortSted>) => byggRaekker(listeMed(over)).find((r) => r.noegle === 'sted:6')!;
+    const vis = (over: Partial<KortSted>) => {
+      const onGem = vi.fn((_i: unknown, naarSkrevet: () => void) => naarSkrevet());
+      const onFjern = vi.fn(async (_f: unknown, naarSkrevet: () => void) => naarSkrevet());
+      const onFjernQid = vi.fn((_f: unknown, naarSkrevet: () => void) => naarSkrevet());
+      render(<StedDetalje raekke={raekke(over)} naboer={[]} travl={false} role="redaktion" fejl="" besked=""
+        onGem={onGem} onFjern={onFjern} onFjernQid={onFjernQid} onFejl={vi.fn()} />);
+      return { onGem, onFjern, onFjernQid };
+    };
+    const forventet = (onGem: ReturnType<typeof vis>['onGem'], n: number) => (onGem.mock.calls[n][0] as { forventet: unknown }).forventet;
+
+    it('efter en flytning venter næste gem det nye punkt', async () => {
+      const { onGem } = vis(punkt);
+      await skriv('56.1, 11.2');
+      await gem();
+      await gem();
+      expect(forventet(onGem, 1)).toStrictEqual({ lat: 56.1, lon: 11.2, sikkerhed: 'sikker', qid: null });
+    });
+
+    it('en flytning på højst 1e-6 grader: databasen beholder de gamle koordinater, men får den nye sikkerhed', async () => {
+      const { onGem } = vis({ ...punkt, lat: 55.1234564, lon: 10.5 });
+      await userEvent.click(screen.getByRole('radio', { name: /omtrentlig/ }));
+      await skriv('55.123457, 10.5');
+      await gem();
+      await gem();
+      expect(onGem.mock.calls[0][0]).toMatchObject({ lat: 55.123457 });
+      expect(forventet(onGem, 1)).toStrictEqual({ lat: 55.1234564, lon: 10.5, sikkerhed: 'omtrentlig', qid: null });
+    });
+
+    it('kun sikkerheden ændret', async () => {
+      const { onGem } = vis({ ...punkt, lat: 55.12345678, lon: 10.87654321 });
+      await userEvent.click(screen.getByRole('radio', { name: /omtrentlig/ }));
+      await gem();
+      await gem();
+      expect(forventet(onGem, 1)).toStrictEqual({ lat: 55.12345678, lon: 10.87654321, sikkerhed: 'omtrentlig', qid: null });
+    });
+
+    it('efter »Fjern punkt«', async () => {
+      const { onGem, onFjern } = vis({ ...punkt, wikidata_qid: 'Q9' });
+      await userEvent.click(screen.getByRole('button', { name: 'Fjern punkt' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Fjern punktet' }));
+      expect(onFjern.mock.calls[0][0]).toStrictEqual({ lat: 55.5, lon: 10.5, sikkerhed: 'sikker', qid: 'Q9' });
+      await skriv('56.1, 11.2');
+      await gem();
+      expect(forventet(onGem, 0)).toStrictEqual({ ...tom, qid: 'Q9' });
+    });
+
+    it('»Fjern Wikidata-ID« uden punkt: databasen nulstiller også sikkerheden', async () => {
+      const { onGem } = vis({ koord_sikkerhed: 'sikker', wikidata_qid: 'Q9' });
+      await userEvent.click(screen.getByRole('button', { name: 'Fjern Wikidata-ID' }));
+      await skriv('56.1, 11.2');
+      await gem();
+      expect(forventet(onGem, 0)).toStrictEqual(tom);
+    });
+
+    it('efter »Fjern Wikidata-ID«; en ugemt koordinat er stadig ugemt', async () => {
+      const { onGem, onFjernQid } = vis({ ...punkt, wikidata_qid: 'Q9' });
+      await skriv('56.1, 11.2');
+      await userEvent.click(screen.getByRole('button', { name: 'Fjern Wikidata-ID' }));
+      expect(onFjernQid.mock.calls[0][0]).toStrictEqual({ lat: 55.5, lon: 10.5, sikkerhed: 'sikker', qid: 'Q9' });
+      expect(koordinat().value).toBe('56.1, 11.2');
+      await gem();
+      expect(forventet(onGem, 0)).toStrictEqual({ lat: 55.5, lon: 10.5, sikkerhed: 'sikker', qid: null });
+    });
+  });
+});
+
 describe('StedPlacering · mistænkelige navne', () => {
   const MISK: KortListe = {
     steder: [
@@ -555,6 +710,7 @@ describe('StedPlacering · navnehandlinger', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Fjern Wikidata-ID' }));
     expect(mocks.submit).toHaveBeenCalledWith({
       art: 'placerSted', subjektType: 'place', subjektId: '6', placeId: '6', ...punkt, fjernQid: true,
+      forventet: { ...punkt, qid: 'Q123' },
     }, { dryRun: false, role: 'redaktion' });
   });
 });

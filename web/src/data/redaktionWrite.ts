@@ -179,6 +179,8 @@ export type Change = ({
   lon?: number | null;
   sikkerhed?: 'sikker' | 'omtrentlig' | null;
   fjernQid?: boolean;
+  // Versionsvagt (#552): placerSted — stedets egne værdier, som formularen så dem. saetEstate har sin i payload.forventet.
+  forventet?: { lat: number | null; lon: number | null; sikkerhed: string | null; qid: string | null };
   payload?: Record<string, unknown>;
 };
 
@@ -611,7 +613,10 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const p = c.payload || {};
     const navn = typeof p.navn === 'string' ? p.navn.trim() : '';
     if (id == null || !navn) return null;
-    return { fn: 'red_saet_estate', args: { p_estate_id: id, p_navn: navn, p_slags: (p.slags as string | null | undefined) || null } };
+    // Versionsvagten: navn og art sendes altid sammen; tom art = »forventet uden art«.
+    const forventet = p.forventet as { navn: string; slags: string | null } | undefined;
+    return { fn: 'red_saet_estate', args: { p_estate_id: id, p_navn: navn, p_slags: (p.slags as string | null | undefined) || null,
+      ...(forventet ? { p_forventet_navn: forventet.navn, p_forventet_slags: forventet.slags || null } : {}) } };
   }
   if (c.art === 'opretSted' || c.art === 'retSted') {
     const { navn, type, parentId } = c.payload;
@@ -656,7 +661,12 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if ((lat == null) !== (lon == null)) return null;
     if (lat != null && (!Number.isFinite(lat) || !Number.isFinite(lon))) return null;
     if (lat != null && !c.sikkerhed) return null;
-    return { fn: 'red_placer_sted', args: { p_place_id: id, p_lat: lat, p_lon: lon, p_sikkerhed: lat == null ? null : c.sikkerhed, p_fjern_qid: c.fjernQid === true } };
+    // Versionsvagten: forventes alt tomt, siges det med p_forventet_tom; fire null-værdier ville slå kontrollen fra.
+    const f = c.forventet;
+    const tom = f != null && f.lat == null && f.lon == null && f.sikkerhed == null && f.qid == null;
+    return { fn: 'red_placer_sted', args: { p_place_id: id, p_lat: lat, p_lon: lon, p_sikkerhed: lat == null ? null : c.sikkerhed, p_fjern_qid: c.fjernQid === true,
+      ...(f == null ? {} : tom ? { p_forventet_tom: true }
+        : { p_forventet_lat: f.lat, p_forventet_lon: f.lon, p_forventet_sikkerhed: f.sikkerhed, p_forventet_qid: f.qid }) } };
   }
   if (c.art === 'placerGods') {
     const id = parsePostgresBigintId(c.estateId);
@@ -1118,7 +1128,8 @@ async function kontrollerForrige(c: Change, besked: string, erAktuel?: () => boo
   if (!gammel || !/_AENDRET_IMENS/.test(besked)) return;
   if (!await fundetIDatabasen(gammel, erAktuel).catch(() => false)) return;
   uafklarede.delete(maal);
-  throw new Error('Din forrige ændring blev gemt, selv om svaret gik tabt. Hent igen, og ret derfra.');
+  // Koden bevares, så formularen viser forklaringen, hvor den ellers ville vise konflikten.
+  throw Object.assign(new Error('Din forrige ændring blev gemt, selv om svaret gik tabt. Hent igen, og ret derfra.'), { code: 'PT409' });
 }
 
 export type SubmitValg = {
