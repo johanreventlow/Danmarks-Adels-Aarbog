@@ -17,7 +17,8 @@ historien (23503).
 - **»Fortryd alligevel« (force) giver kun historien dens link igen.** Er historien siden arkiveret, gjort privat eller rettet,
   består det, og er den slettet, kommer den ikke tilbage sammen med forbindelsen.
 - **Kendte rester:** fortrydes selve sletningen af en publiceret historie, bliver den publiceret igen, også hvis den i ren tekst
-  nævner en person, der siden er slettet helt (samme hul som #783; links afvises). Ændrer én og samme SQL-sætning både forælderen
+  nævner en person, der siden er slettet helt (samme hul som #783; links afvises), eller nævner en person, der siden er
+  registreret som levende. Det sidste gælder også en historie, der aldrig blev slettet. Ændrer én og samme SQL-sætning både forælderen
   og historien, afvises fortrydelsen som før; ingen skriver gør det.
 - **Målt i prod 22/12:** 0 minihistorier og 0 ramte ændringssæt.
 
