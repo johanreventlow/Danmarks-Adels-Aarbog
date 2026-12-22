@@ -33,6 +33,15 @@ Med ti gange så mange personer (20.000 personer, 11.620 rækker, samme antal pl
 **Tabellen løser altså ikke vækst, så længe hver side henter hele listen:** synlighed pr. person vokser med antallet. Opslaget på en sides egne
 personer er uændret. Væksten løses i trin 4, som tabellen er en forudsætning for.
 
+**Slutmåling på den færdige kode** (kun `public_person_source_coordinates()`, gammel og ny side om side i samme base, CPU-tid, median af 7;
+tallene ovenfor er fra prøveudgaven og `_samlet()`):
+
+| | 2.000 personer, før → nu | 20.000 personer, før → nu |
+|---|---|---|
+| Gæst | 131 → 40 ms | 533 → 371 ms |
+| Redaktør | 103 → 12 ms | 171 → 96 ms |
+| Genopbygning ved commit | 97 ms | 101 ms |
+
 Prod kan ikke bruges som målestok i millisekunder: samme læsning tog 4,5 til 399 ms med alt i hukommelsen.
 
 ## Valget
