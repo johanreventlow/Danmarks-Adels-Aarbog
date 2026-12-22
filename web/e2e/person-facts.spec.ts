@@ -139,7 +139,7 @@ test('to udgaver: den valgte forrest, den anden som note; ingen tekniske postnø
   const kald = { coords: 0, legacy: 0, facts: [] as unknown[] };
   await mockSupabase(page, kald, { toUdgaver: true });
   await page.goto('/person/4');
-  await expect(page.getByText('DAA 1939 skriver: 4 Maj 1730')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('DAA 1939 skriver: 4. maj 1730')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText('3. maj 1730', { exact: true })).toBeVisible();
   await expect(page.getByText(/også i/)).toHaveCount(0);
   // detaljen beder om begge medlems-id'er (medlemskontrakten), ikke kun det kanoniske
@@ -153,7 +153,7 @@ test('to udgaver: den valgte forrest, den anden som note; ingen tekniske postnø
 
   await page.getByRole('button', { name: 'DAA 1939', exact: true }).click();
   await expect(page.getByText('Biografi fra 1939-udgaven.')).toBeVisible();
-  await expect(page.getByText('1 Maj 1730', { exact: true })).toBeVisible();
+  await expect(page.getByText('1. maj 1730', { exact: true })).toBeVisible();
   await expect(page.getByText('DAA 2012-14 skriver: 3. maj 1730')).toBeVisible();
   await expect(page.getByText(/også i/)).toHaveCount(0);
   await expect(page.getByText('Du ser en tidligere udgave.', { exact: true })).toBeVisible();
