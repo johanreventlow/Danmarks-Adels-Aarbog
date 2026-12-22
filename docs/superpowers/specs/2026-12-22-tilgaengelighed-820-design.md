@@ -15,6 +15,18 @@ Fundene er R38-27, 30, 31, 32 og 33 i `docs/reviews/38-helhedsreview-web-mobil-2
 | R38-32 mobil | Hjælpeteksten får `inkMuted`. Et tryk på et kort i en anden generation flytter visningen dertil og vælger personen. Et tryk på kortet i midten åbner stadig profilen. |
 | R38-33 web | Mørke flader mærkes `data-flade-moerk`; inde i dem er fokusringen `goldOnInverse`. Lyse øer (kortet i det forstørrede kort) mærkes `data-flade-lys` og beholder bordeaux. |
 
+### Mobildelen af de ærlige beskeder (R38-12 og R38-14)
+
+Ligger her, så der kun skal bygges til telefonen én gang. Efter #818/#819 viser appen allerede et banner, når dele af
+opstarten mangler, og en mangelfuld kopi gemmes ikke som hel. Tilbage var to ting:
+
+- »Om slægten« skrev »Ingen slægts-narrativ registreret endnu«, når hentningen fejlede. Nu står der »Indledningen kunne
+  ikke hentes.« med »Prøv igen«. Et tomt svar vises som før.
+- En hentning uden svar stod med »Henter slægtsdata…« uden ende. Efter 10 sekunder står der »Det tager længere end
+  normalt.« med »Prøv igen«, som starter en ny hentning i stedet for at dele den, der hænger.
+
+Web-delen ligger i filer, som #622 arbejder i, og følger, når #825 er merget.
+
 ## Overvejet og fravalgt
 
 - **Dobbelt fokusring overalt** (lys og mørk): virker uden mærker, men ændrer udseendet på alle lyse flader.

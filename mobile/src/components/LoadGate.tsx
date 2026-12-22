@@ -1,10 +1,48 @@
 // Indlæsnings-gate med spinner og banner, når appen viser eksempeldata, en lokal kopi efter fejl eller ufuldstændige data.
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { formaterKopiDato } from '../lib/kopiDato';
 import { useStore } from '../store/useStore';
 import { Colors } from '../theme/tokens';
-import { Kicker } from './Typography';
+import { Body, BtnLabel, Kicker } from './Typography';
 import { UfuldstaendigBesked } from './UfuldstaendigBesked';
+
+// #820, R38-14: svarer nettet ikke, stod der »Henter slægtsdata…« for evigt.
+const LANGSOMT_MS = 10_000;
+const LANGSOMT = 'Det tager længere end normalt.';
+
+function Henter() {
+  const [forsoeg, setForsoeg] = useState(0);
+  const [langsomt, setLangsomt] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setLangsomt(true);
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(LANGSOMT, { queue: true });
+    }, LANGSOMT_MS);
+    return () => clearTimeout(t);
+  }, [forsoeg]);
+  const proevIgen = () => {
+    setLangsomt(false);
+    setForsoeg((n) => n + 1);
+    // load() deler ellers den hentning, der hænger; kun 'idle' åbner for en ny.
+    useStore.setState({ status: 'idle' });
+    void useStore.getState().load();
+  };
+  return (
+    <View style={styles.center}>
+      <ActivityIndicator color={Colors.bordeaux} />
+      <Kicker style={{ marginTop: 12 }}>Henter slægtsdata…</Kicker>
+      {langsomt ? (
+        <>
+          <Body accessibilityLiveRegion="polite" size={13} style={{ marginTop: 12 }}>{LANGSOMT}</Body>
+          <Pressable accessibilityRole="button" onPress={proevIgen} style={styles.proevIgen}>
+            <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
+          </Pressable>
+        </>
+      ) : null}
+    </View>
+  );
+}
 
 export function LoadGate({ children, header }: { children: React.ReactNode; header?: React.ReactNode }) {
   const status = useStore((s) => s.status);
@@ -20,10 +58,7 @@ export function LoadGate({ children, header }: { children: React.ReactNode; head
     <>
       {header}
       {status === 'loading' || status === 'idle' ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.bordeaux} />
-          <Kicker style={{ marginTop: 12 }}>Henter slægtsdata…</Kicker>
-        </View>
+        <Henter />
       ) : (
         <View style={{ flex: 1 }}>
           {source === 'seed' ? (
@@ -61,6 +96,7 @@ export function LoadGate({ children, header }: { children: React.ReactNode; head
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surfaceGround },
+  proevIgen: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 },
   banner: {
     backgroundColor: Colors.bordeauxTint,
     paddingVertical: 5,

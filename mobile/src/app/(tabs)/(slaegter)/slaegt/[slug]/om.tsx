@@ -5,11 +5,11 @@
 // linjeskift/indlejrede billeder i selve prosaen, ikke kun rå tekst. 6e: hvert afsnit nævner sin udgave (»§ Kilde:
 // DAA 2018-20«), så linjeafsnit fra forskellige udgaver ikke står umærkede side om side (som web's AboutView).
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { LoadGate } from '@/components/LoadGate';
 import { TopBar } from '@/components/TopBar';
 import { NarrativRenderer } from '@/components/NarrativRenderer';
-import { Body, Mono, Serif } from '@/components/Typography';
+import { Body, BtnLabel, Mono, Serif } from '@/components/Typography';
 import { fetchAbout, indledningKilde, type AboutSection } from '@/data/about';
 import { Border, Colors, Radius } from '@/theme/tokens';
 
@@ -17,7 +17,15 @@ const SLAEGT = 'Reventlow';
 
 export default function AboutScreen() {
   const [sections, setSections] = useState<AboutSection[] | null>(null);
-  useEffect(() => { fetchAbout().then(setSections).catch(() => setSections([])); }, []);
+  // En fejlet hentning er ikke »ingen indledning« (#820, R38-12).
+  const [fejl, setFejl] = useState(false);
+  const [forsoeg, setForsoeg] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setFejl(false);
+    fetchAbout().then((s) => { if (alive) setSections(s); }, () => { if (alive) setFejl(true); });
+    return () => { alive = false; };
+  }, [forsoeg]);
 
   return (
     <View style={{ flex: 1 }}>
@@ -30,7 +38,14 @@ export default function AboutScreen() {
           </Mono>
           <View style={styles.rule} />
 
-          {sections == null ? (
+          {fejl ? (
+            <View>
+              <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite">Indledningen kunne ikke hentes.</Body>
+              <Pressable accessibilityRole="button" onPress={() => setForsoeg((n) => n + 1)} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+                <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
+              </Pressable>
+            </View>
+          ) : sections == null ? (
             <Body size={13} color={Colors.inkMuted}>Henter…</Body>
           ) : sections.length === 0 ? (
             <View style={styles.placeholder}>

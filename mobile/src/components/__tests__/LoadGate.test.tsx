@@ -75,3 +75,23 @@ test.each([['ios', 1], ['android', 0]] as const)(
     if (antal) expect(laes).toHaveBeenCalledWith(UFULDSTAENDIG, { queue: true });
     jest.restoreAllMocks();
   });
+
+test('en hentning, der hænger, giver besked efter 10 sekunder, og »Prøv igen« starter en ny (#820, R38-14)', () => {
+  jest.useFakeTimers();
+  try {
+    const statusVedLoad: string[] = [];
+    const load = jest.fn(async () => { statusVedLoad.push(useStore.getState().status); useStore.setState({ status: 'loading' }); });
+    useStore.setState({ status: 'loading', load });
+    render(<LoadGate><Text>Prøveindhold</Text></LoadGate>);
+    act(() => { jest.advanceTimersByTime(9_000); });
+    expect(screen.queryByText('Det tager længere end normalt.')).toBeNull();
+    act(() => { jest.advanceTimersByTime(1_500); });
+    expect(screen.getByText('Det tager længere end normalt.')).toBeOnTheScreen();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
+    expect(statusVedLoad).toEqual(['idle']); // ellers deler load() den hentning, der hænger
+    expect(screen.queryByText('Det tager længere end normalt.')).toBeNull();
+    act(() => { jest.advanceTimersByTime(10_500); });
+    expect(screen.getByText('Det tager længere end normalt.')).toBeOnTheScreen();
+  } finally { jest.useRealTimers(); }
+});
