@@ -4,20 +4,41 @@
 // pickPreferredBio vælger én pr. subjekt. NarrativRenderer (Slice C1) giver ##-overskrifter/
 // linjeskift/indlejrede billeder i selve prosaen, ikke kun rå tekst. 6e: hvert afsnit nævner sin udgave (»§ Kilde:
 // DAA 2018-20«), så linjeafsnit fra forskellige udgaver ikke står umærkede side om side (som web's AboutView).
-import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { LoadGate } from '@/components/LoadGate';
 import { TopBar } from '@/components/TopBar';
 import { NarrativRenderer } from '@/components/NarrativRenderer';
-import { Body, Mono, Serif } from '@/components/Typography';
+import { Body, BtnLabel, Mono, Serif } from '@/components/Typography';
 import { fetchAbout, indledningKilde, type AboutSection } from '@/data/about';
 import { Border, Colors, Radius } from '@/theme/tokens';
 
 const SLAEGT = 'Reventlow';
+const LANGSOMT_MS = 10_000;
 
 export default function AboutScreen() {
   const [sections, setSections] = useState<AboutSection[] | null>(null);
-  useEffect(() => { fetchAbout().then(setSections).catch(() => setSections([])); }, []);
+  // En fejlet hentning er ikke »ingen indledning« (#820, R38-12).
+  const [fejl, setFejl] = useState<string | null>(null);
+  const [forsoeg, setForsoeg] = useState(0);
+  const monteret = useRef(true);
+  const faerdig = useRef(false); // et sent svar er landet: intet forsøg må melde fejl bagefter
+  useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
+  useEffect(() => {
+    let nyeste = true; // en fejl fra et ældre forsøg tæller ikke, men et sent svar gør
+    const meld = (tekst: string) => {
+      if (!nyeste || faerdig.current) return;
+      setFejl(tekst);
+      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(tekst, { queue: true });
+    };
+    setFejl(null);
+    const t = setTimeout(() => meld('Det tager længere end normalt at hente indledningen.'), LANGSOMT_MS);
+    fetchAbout().then(
+      (s) => { clearTimeout(t); faerdig.current = true; if (monteret.current) { setSections(s); setFejl(null); } },
+      () => { clearTimeout(t); meld('Indledningen kunne ikke hentes.'); },
+    );
+    return () => { nyeste = false; clearTimeout(t); };
+  }, [forsoeg]);
 
   return (
     <View style={{ flex: 1 }}>
@@ -30,7 +51,14 @@ export default function AboutScreen() {
           </Mono>
           <View style={styles.rule} />
 
-          {sections == null ? (
+          {fejl && !sections ? (
+            <View>
+              <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite">{fejl}</Body>
+              <Pressable accessibilityRole="button" onPress={() => setForsoeg((n) => n + 1)} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+                <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
+              </Pressable>
+            </View>
+          ) : sections == null ? (
             <Body size={13} color={Colors.inkMuted}>Henter…</Body>
           ) : sections.length === 0 ? (
             <View style={styles.placeholder}>

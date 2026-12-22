@@ -112,7 +112,7 @@ export function NarrativRenderer(props: {
           const cap = b.label || (row?.titel as string | undefined) || '';
           return (
             <View key={i} style={styles.mediaBlock}>
-              <Pressable onPress={() => setLightbox(lightboxIndex)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Vis ${cap || 'billede'} i fuld størrelse`} onPress={() => setLightbox(lightboxIndex)}>
                 <SignedImage uri={mediumUri} style={styles.mediaImage} contentFit="cover" />
               </Pressable>
               {cap ? <Body size={(size ?? 14) - 2} color={Colors.inkMuted} style={styles.mediaCaption}>{cap}</Body> : null}

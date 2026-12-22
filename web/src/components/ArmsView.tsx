@@ -48,7 +48,7 @@ export function ArmsView({ oversigt, galleri = null }: { oversigt: VaabenOversig
       <ViewHeader title="Slægtens våben" mb="18px" />
       {!oversigt ? <div style={{ color: T.inkMuted }}>Henter…</div> : (
         <>
-          <div style={{ background: T.surfaceInverse, borderRadius: 16, padding: 26, display: 'flex', gap: 24, alignItems: 'center' }}>
+          <div data-flade-moerk style={{ background: T.surfaceInverse, borderRadius: 16, padding: 26, display: 'flex', gap: 24, alignItems: 'center' }}>
             {mainCrest ? (
               <div style={{ flex: 'none' }}><MediaThumb m={mainCrest} w={150} h={185} radius={10} onClick={() => setAabentMedieId(mainCrest.id)} /></div>
             ) : (

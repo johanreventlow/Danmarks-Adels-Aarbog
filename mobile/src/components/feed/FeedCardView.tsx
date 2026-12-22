@@ -38,7 +38,7 @@ function FeedCardViewImpl({ card, onOpen, onSave, bookmarked, person, rawMedia =
   switch (card.kind) {
     case 'gods':
       return (
-        <Pressable onPress={() => onOpen(card)} style={cardBase15}>
+        <Pressable accessibilityRole="link" onPress={() => onOpen(card)} style={cardBase15}>
           <Kicker color={Colors.goldInk}>{card.kicker}</Kicker>
           <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 }}>
             <View style={{ width: 44, height: 44, borderRadius: 11, backgroundColor: Colors.surfaceSunken, borderWidth: 1, borderColor: Border.light, alignItems: 'center', justifyContent: 'center' }}>
@@ -76,7 +76,7 @@ function FeedCardViewImpl({ card, onOpen, onSave, bookmarked, person, rawMedia =
       );
     case 'slaegt':
       return (
-        <Pressable onPress={() => onOpen(card)} style={{ backgroundColor: Colors.surfaceSunken, borderRadius: Radius.card, padding: 17, borderWidth: 1, borderColor: Colors.lineStrong }}>
+        <Pressable accessibilityRole="link" onPress={() => onOpen(card)} style={{ backgroundColor: Colors.surfaceSunken, borderRadius: Radius.card, padding: 17, borderWidth: 1, borderColor: Colors.lineStrong }}>
           <Kicker color={Colors.goldInk}>{card.kicker}</Kicker>
           <Serif size={20} style={{ marginTop: 9, lineHeight: 26 }}>
             <Serif size={20} color={Colors.bordeaux}>{card.aName}</Serif> og <Serif size={20} color={Colors.bordeaux}>{card.bName}</Serif> — {card.rel}
@@ -86,7 +86,7 @@ function FeedCardViewImpl({ card, onOpen, onSave, bookmarked, person, rawMedia =
       );
     case 'vaaben':
       return (
-        <Pressable onPress={() => onOpen(card)} style={{ ...cardBase15, flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+        <Pressable accessibilityRole="link" onPress={() => onOpen(card)} style={{ ...cardBase15, flexDirection: 'row', gap: 14, alignItems: 'center' }}>
           <StripedPlaceholder width={66} height={82} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Kicker color={Colors.goldInk}>{card.kicker}</Kicker>
@@ -97,7 +97,7 @@ function FeedCardViewImpl({ card, onOpen, onSave, bookmarked, person, rawMedia =
       );
     case 'samle':
       return (
-        <Pressable onPress={() => onOpen(card)} style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: Colors.lineStrong, borderRadius: Radius.card, padding: 14 }}>
+        <Pressable accessibilityRole="link" onPress={() => onOpen(card)} style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: Colors.lineStrong, borderRadius: Radius.card, padding: 14 }}>
           <Kicker>{card.kicker}</Kicker>
           {/* Ikke »…og N flere«: uden viste personkort er N hele registeret (#444, som web). */}
           <Serif size={18} color={Colors.inkSecondary} style={{ marginTop: 6, lineHeight: 23 }}><Serif size={18} color={Colors.bordeaux}>{card.count}</Serif> {card.tail} uden eget blad</Serif>
