@@ -100,14 +100,16 @@ export function StedBrug({ stedId, revision = 0, markeret, valgte, onValgte, tra
   const [data, setData] = useState<StedBrugData | null>(null);
   const [fejl, setFejl] = useState('');
   const [visValgloft, setVisValgloft] = useState(false);
-  const valgKontekst = useRef({ stedId, revision });
+  const valgtSted = useRef(stedId);
 
+  // Kun et skift af sted rydder valget. Efter ændringer på samme sted rydder eller beskærer ruden det selv.
   useEffect(() => {
-    if (valgKontekst.current.stedId === stedId && valgKontekst.current.revision === revision) return;
-    valgKontekst.current = { stedId, revision };
+    if (valgtSted.current === stedId) return;
+    valgtSted.current = stedId;
     if (valgte?.size) onValgte?.(new Set());
-    setVisValgloft(false);
-  }, [stedId, revision, valgte, onValgte]);
+  }, [stedId, valgte, onValgte]);
+
+  useEffect(() => { setVisValgloft(false); }, [stedId, revision]);
 
   useEffect(() => {
     let aktuel = true;

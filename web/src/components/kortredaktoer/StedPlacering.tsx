@@ -4,7 +4,7 @@
 import type { HistorikSaet } from '@daa/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { T } from '../../theme';
-import { hentKortredaktoerListe, hentStedRegister, hentStedTyper, vistVedUdenPunkt, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
+import { hentKortredaktoerListe, hentStedBrug, hentStedRegister, hentStedTyper, vistVedUdenPunkt, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
 import { aendringTekst, tekniskKald } from '../../data/aendringTekst';
 import { laesOpretStedSvar, oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
 import { forladSikkert, ugemteFormularer, ugemteLinjer, useMeldGemt } from '../../data/ugemt';
@@ -120,7 +120,10 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const [skriver, setTravl] = useState(false);
   // Listen kunne ikke hentes igen efter en ændring: intet kan skrives på de gamle data, før den er hentet.
   const [foraeldet, setForaeldet] = useState(false);
-  const travl = skriver || foraeldet || laast;
+  // Indtil en fortrydelse udefra er hentet ind (og faktavalget prøvet efter), kan intet skrives på det viste.
+  const [hentetRevision, setHentetRevision] = useState(aendringsRevision);
+  const travl = skriver || foraeldet || laast || hentetRevision !== aendringsRevision;
+  const [valgBesked, setValgBesked] = useState('');
   const [tabt, setTabt] = useState<string[]>([]);
   const advar = role === 'redaktion';
   const meldGemt = useMeldGemt();
@@ -139,6 +142,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const laeseRev = useRef(0);
 
   const senesteListe = useRef<KortListe | null>(null); // til fortrydelsen, der må se den netop hentede liste
+  const senesteRegister = useRef<Map<string, RegisterSted>>(new Map());
   // efterAendring: der er netop skrevet, så fejler listen, er det viste forældet.
   const genindlaes = useCallback(async (efterAendring = false) => {
     const laesning = ++laeseRev.current;
@@ -162,7 +166,8 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
       }),
       hentStedRegister().then((steder) => {
         if (laesning !== laeseRev.current) return;
-        setRegister(new Map(steder.map((sted) => [sted.id, sted])));
+        senesteRegister.current = new Map(steder.map((sted) => [sted.id, sted]));
+        setRegister(senesteRegister.current);
         setRegisterFejl('');
       }, (e) => {
         if (laesning !== laeseRev.current) return;
@@ -225,7 +230,57 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   }, [liste, valgtRaekke]);
 
   // Alt, der kan være forældet, hentes: listen, registret og (med revisionen) navneformer, »Brugt af« og historik.
-  const hentIgen = () => { void genindlaes(); setRevision((n) => n + 1); };
+  const hentIgen = () => {
+    const hent = async () => {
+      await genindlaes();
+      await proevValgEfter();
+      setRevision((n) => n + 1);
+    };
+    if (!tagSpaerren(hent)) void hent();
+  };
+
+  // Efter en genhentning, ruden ikke selv har skrevet til: valget beskæres til de fakta, der stadig står på stedet.
+  // Flytningen får intet kildested med, så et forældet id ville flytte et faktum fra det sted, det nu ligger på.
+  async function proevValgEfter() {
+    const noegle = valgtNu.current;
+    const flyt = aabenDialog?.art === 'flyt' ? aabenDialog : null;
+    const ids = [...new Set([...valgteFakta, ...(flyt?.factIds ?? [])])];
+    if (!noegle?.startsWith('sted:') || ids.length === 0) return;
+    let tilbage: Set<string> | null = null;
+    try {
+      tilbage = new Set((await hentStedBrug(noegle.slice(5))).fakta.map((f) => f.fact_id));
+    } catch { /* intet id kan bekræftes: valget ryddes */ }
+    if (valgtNu.current !== noegle) return; // et andet sted er valgt imens, og valget dermed ryddet
+    const staar = (id: string) => tilbage?.has(id) ?? false;
+    const mistet = ids.filter((id) => !staar(id)).length;
+    const lukFlyt = flyt !== null && !flyt.factIds.every(staar);
+    setValgteFakta((nu) => new Set([...nu].filter(staar)));
+    setMarkeretFaktum((id) => (id !== null && staar(id) ? id : null));
+    // Bliver dialogen stående, får den en ny liste, så den læser begivenhedernes præcisering igen.
+    setAabenDialog((dialog) => (dialog?.art !== 'flyt' ? dialog : lukFlyt ? null : { ...dialog, factIds: [...dialog.factIds] }));
+    if (!mistet) return;
+    if (lukFlyt) {
+      const linjer = ugemteLinjer(`kort:flyt:${noegle.slice(5)}`);
+      if (linjer.length) setTabt(linjer);
+    }
+    const hvad = tilbage === null
+      ? 'Stedets »Brugt af« kunne ikke hentes, så valget er ryddet.'
+      : mistet === 1
+        ? '1 valgt begivenhed står ikke længere på stedet og er taget ud af valget.'
+        : `${mistet} valgte begivenheder står ikke længere på stedet og er taget ud af valget.`;
+    setValgBesked(lukFlyt ? `${hvad} »Flyt valgte til…« er lukket.` : hvad);
+  }
+
+  // »Ret navn« beholder det, den åbnede med. Er stedet ændret under den, ville et gem sende det fortrudte med igen.
+  function lukForaeldetRetNavn(foer: Map<string, RegisterSted>) {
+    if (aabenDialog?.art !== 'retNavn' || !valgtNu.current?.startsWith('sted:')) return;
+    const id = valgtNu.current.slice(5);
+    const [a, b] = [foer.get(id), senesteRegister.current.get(id)];
+    if (a && b && a.navn === b.navn && a.type === b.type && a.parent_id === b.parent_id) return;
+    const linjer = ugemteLinjer(retNavnNoegle(id));
+    if (linjer.length) setTabt(linjer);
+    setAabenDialog((dialog) => (dialog?.art === 'retNavn' ? null : dialog));
+  }
 
   // Arbejdsbordet holder spærren ved faneskift. Ref'en spærrer også, før state når at gengive.
   function tagSpaerren<T>(handling: () => Promise<T>): Promise<T> | null {
@@ -257,6 +312,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
       onBegynd?.();
       setFejl('');
       setBesked('');
+      setValgBesked('');
       setDryRunVisning(null);
       const placering = change.art === 'placerSted' || change.art === 'placerGods';
       // Fanges, før noget sendes: et andet sted kan være valgt, når svaret kommer. Et gods' og et nyt steds id kendes først dér.
@@ -379,6 +435,8 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     if (valgtFoer === null || !efter || efter === foer) return; // intet valgt, eller listen kunne ikke hentes
     const raekkerEfter = new Set(byggRaekker(efter).map((r) => r.noegle));
     if (raekkerEfter.has(valgtFoer)) return;
+    // Stedets egne dialoger ville ellers dukke op igen ved næste valg. »Nyt sted« hører ikke til noget sted.
+    setAabenDialog((dialog) => (dialog?.art === 'opret' ? dialog : null));
     const gods = foer?.steder.find((s) => `sted:${s.id}` === valgtFoer)?.godssted_for
       .find((id) => raekkerEfter.has(`gods:${id}`));
     if (gods !== undefined) { setValgt(`gods:${gods}`); return; }
@@ -392,11 +450,16 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   useEffect(() => {
     if (laast || setAendring.current === aendringsRevision) return;
     setAendring.current = aendringsRevision;
-    if (egenOperation.current) return;
+    if (egenOperation.current) { setHentetRevision(aendringsRevision); return; }
     const hent = async () => {
       const foer = senesteListe.current;
-      await genindlaesEfterAendring();
+      const foerRegister = senesteRegister.current;
+      await genindlaes(true);
+      await proevValgEfter(); // før spærren slippes
+      setRevision((n) => n + 1);
+      lukForaeldetRetNavn(foerRegister);
       forklarForsvundet(foer);
+      setHentetRevision(aendringsRevision);
     };
     if (!tagSpaerren(hent)) void hent();
     // Kun en ny fortrydelse udløser hentningen.
@@ -416,6 +479,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const vaelg = (noegle: string) => {
     if (noegle !== valgt) rydFaktavalg();
     setValgt(noegle);
+    setValgBesked('');
     setFejl('');
     setBesked('');
     setDryRunVisning(null);
@@ -439,7 +503,10 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     if (!onske || !liste) return;
     onOnskeBrugt?.();
     const noegle = `sted:${onske.id}`;
+    const skifter = noegle !== valgtNu.current;
     vaelgSted(onske.id, () => {
+      // En åben dialog hører til det sted, den blev åbnet på. Har den ugemt tekst, er der netop spurgt.
+      if (skifter) setAabenDialog(null);
       if (!byggRaekker(liste).some((r) => r.noegle === noegle)) setBesked('Stedet står ikke i arbejdslisten.');
       else if (onske.historik) setTilHistorik(noegle);
     });
@@ -516,6 +583,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         ))}
       </div>
       <div data-scroll style={{ display: 'flex', flexDirection: 'column', flex: 1, height: '100%', minWidth: 0, overflowY: 'auto' }}>
+        {valgBesked ? <div aria-live="polite" style={{ margin: '12px 22px 0', fontSize: 13, color: T.danger }}>{valgBesked}</div> : null}
         {tabt.length ? (
           <div aria-live="polite" style={{ margin: '12px 22px 0', fontSize: 13, color: T.danger }}>
             Stedet kunne ikke længere vises, så dette er ikke gemt:

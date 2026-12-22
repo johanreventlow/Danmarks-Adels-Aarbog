@@ -314,16 +314,22 @@ it('vælger målet og bekræfter skrivningen, når flyttesvaret er uden for kont
   expect(await brugAf().findByText('Testvielse')).toBeTruthy();
 });
 
-it('rydder en ny afkrydsning ved et vellykket fortryd på samme sted', async () => {
+it.each([
+  ['står faktummet der stadig, beholdes afkrydsningen', ['13'], true],
+  ['er faktummet væk, ryddes den', ['14'], false],
+])('en ny afkrydsning ved fortryd udefra: %s', async (_navn, efter, beholdt) => {
   const { fortrudtUdefra } = monterSide();
   await klarMedForventning();
   vi.mocked(hentStedBrug).mockImplementation(async (id) => brug(id, ['13']));
   await userEvent.click(flyt());
   await userEvent.click(await brugAf().findByRole('checkbox'));
   expect(afkrydsninger()[0].checked).toBe(true);
+  vi.mocked(hentStedBrug).mockImplementation(async (id) => brug(id, efter));
   fortrudtUdefra();
-  await waitFor(() => expect(brugAf().getByRole<HTMLInputElement>('checkbox').checked).toBe(false));
-  expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
+  await brugAf().findByText(`Familie ${efter[0]}`);
+  await waitFor(() => expect(brugAf().getByRole<HTMLInputElement>('checkbox').disabled).toBe(false));
+  expect(brugAf().getByRole<HTMLInputElement>('checkbox').checked).toBe(beholdt);
+  expect(screen.queryByRole('button', { name: 'Flyt valgte til…' }) !== null).toBe(beholdt);
 });
 
 it.each([

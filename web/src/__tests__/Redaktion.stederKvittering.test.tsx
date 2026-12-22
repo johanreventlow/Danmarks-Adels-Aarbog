@@ -12,7 +12,7 @@ import { saet } from '../test/historikFixtur';
 import { rpcSvar } from '../test/rpcSvar';
 import { ugemteFormularer } from '../data/ugemt';
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), currentSession: vi.fn(), liste: vi.fn(), register: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), currentSession: vi.fn(), liste: vi.fn(), register: vi.fn(), brug: vi.fn(), former: vi.fn() }));
 
 vi.mock('../supabase', () => {
   const tom: unknown = new Proxy(function kaede() {}, {
@@ -32,13 +32,7 @@ vi.mock('../data/kortredaktoer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
   hentKortredaktoerListe: mocks.liste, hentStedRegister: mocks.register,
   hentStedTyper: vi.fn(async () => [{ code: 'by', label: 'By' }]), hentFaktaDetaljer: vi.fn(async () => new Map()),
-  hentNavneformer: vi.fn(async () => []),
-  hentStedBrug: vi.fn(async (id: string) => ({
-    sted: { id, navn: null, type: null, parent_id: null, parent_navn: null },
-    fakta: [{ fact_id: `${id}1`, faktatype: 'Eksempeldåb', subjekt_type: 'family', subjekt_id: '900021', navn: null, levende: null,
-      partnere: [], konklusion_status: null, dato_raw: null, date_min: null, date_max: null, kilder: [], narrativ: null }],
-    godser: [], boern: [], antal: { fakta: 1, godser: 0, boern: 0 }, afkortet: false,
-  })),
+  hentNavneformer: mocks.former, hentStedBrug: mocks.brug,
 }));
 vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: () => null }));
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
@@ -55,6 +49,13 @@ const B = sted('900002', 'Eksempelrup');
 const EGET = 900101;
 const FREMMED = 900102;
 
+// Fakta i et steds »Brugt af«: `<sted-id><nummer>`.
+const brugAf = (id: string, numre = [1, 2]) => ({
+  sted: { id, navn: null, type: null, parent_id: null, parent_navn: null },
+  fakta: numre.map((n) => ({ fact_id: `${id}${n}`, faktatype: 'Eksempeldåb', subjekt_type: 'family', subjekt_id: '900021', navn: null,
+    levende: null, partnere: [], konklusion_status: null, dato_raw: null, date_min: null, date_max: null, kilder: [], narrativ: null })),
+  godser: [], boern: [], antal: { fakta: numre.length, godser: 0, boern: 0 }, afkortet: false,
+});
 let steder: KortSted[];
 let eget: HistorikSaet;
 let svar: Record<string, () => unknown>;
@@ -74,6 +75,8 @@ beforeEach(() => {
   mocks.currentSession.mockResolvedValue(session);
   mocks.liste.mockImplementation(async () => ({ steder, godser: [] }));
   mocks.register.mockImplementation(async () => steder);
+  mocks.brug.mockImplementation(async (id: string) => brugAf(id));
+  mocks.former.mockResolvedValue([]);
   svar = {
     red_min_handling: () => ({ data: { saet: [eget], antal: 1 }, error: null }),
     red_historik: () => ({ data: { saet: [saet({ id: FREMMED, aktoer: 'Anden Eksempelredaktør' }), eget], naeste_foer_id: null }, error: null }),
@@ -120,12 +123,16 @@ async function aabnSammenlaeg() {
   await waitFor(() => expect(knap.disabled).toBe(false));
   return knap;
 }
-async function aabnFlyt() {
+const boksene = () => within(screen.getByTestId('sted-brug')).getAllByRole<HTMLInputElement>('checkbox');
+const valgte = () => boksene().map((b) => b.checked);
+async function vaelgFakta() {
   fireEvent.click(await screen.findByRole('button', { name: 'Vælg alle viste (højst 200)' }));
-  klik('Flyt valgte til…');
-  return within(await screen.findByRole('dialog', { name: /^Flyt valgte/ }));
 }
-
+async function aabnRetNavn() {
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ret navn…' }).disabled).toBe(false));
+  klik('Ret navn…');
+  return within(await screen.findByRole('dialog', { name: 'Ret navn' }));
+}
 describe('Steders kvittering', () => {
   test('et placeret punkt giver én kvittering; sættet findes på handlingens egen nøgle, aldrig i historikken', async () => {
     await vis();
@@ -203,6 +210,13 @@ describe('Steders kvittering', () => {
     await waitFor(() => expect(kald('red_historik').at(-1)).toMatchObject({ p_type: 'place', p_id: 900001 }));
     const panel = screen.getByText('Historik', { selector: 'summary' }).closest('details')!;
     await waitFor(() => expect(panel.open).toBe(true));
+    // Panelet er den eneste vej til tvang: først uden, og efter konflikten med.
+    await waitFor(() => expect(within(panel).getAllByTestId('historik-raekke')).toHaveLength(2));
+    const raekken2 = () => within(within(panel).getAllByTestId('historik-raekke')[1]);
+    fireEvent.click(raekken2().getByRole('button', { name: 'Fortryd' }));
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Fortryd alligevel' }));
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(3));
+    expect(kald('red_fortryd_change_set').map((a) => a.p_force)).toEqual([false, false, true]);
   });
 
   test('»Se historik« spørger, før ugemt tekst på et andet sted forlades', async () => {
@@ -234,6 +248,7 @@ describe('Steders kvittering', () => {
     await raekke('Eksempelrup');
     skriv(koord(), '55.4, 10.5');
     fireEvent.click(screen.getByLabelText('omtrentlig'));
+    await vaelgFakta();
     fireEvent.click(await fortrydKnap());
     await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
     await waitFor(() => expect(mocks.liste.mock.calls.length).toBeGreaterThan(2));
@@ -241,21 +256,186 @@ describe('Steders kvittering', () => {
     expect(ugemt()).toBeNull();
     expect(koord().value).toBe('55.4, 10.5');
     expect(screen.getByLabelText<HTMLInputElement>('omtrentlig').checked).toBe(true);
+    expect(valgte()).toEqual([true, true]);
     expect(ugemteFormularer().map((f) => f.noegle)).toEqual(['kort:placering:sted:900002']);
   });
 
-  test('»Fortryd« spørger, før en udfyldt Flyt-dialog lukkes', async () => {
+  const fortrydOgVent = async () => {
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    await waitFor(() => expect(mocks.liste.mock.calls.length).toBeGreaterThan(2));
+    await iRo();
+  };
+  const aabnUdfyldtFlyt = async () => {
     await vis();
     await placer();
     await raekke('Eksempelrup');
-    const d = await aabnFlyt();
+    await vaelgFakta();
+    klik('Flyt valgte til…');
+    const d = within(await screen.findByRole('dialog', { name: /^Flyt valgte/ }));
+    skriv(d.getByLabelText('Navneform (bogens ordlyd)'), 'Eksempelrup kirke');
+    return d;
+  };
+
+  test('fortrydes A, består B’s afkrydsninger og åbne Flyt-dialog, uden spørgsmål', async () => {
+    const d = await aabnUdfyldtFlyt();
+    await fortrydOgVent();
+    expect(ugemt()).toBeNull();
+    expect(d.getByLabelText<HTMLInputElement>('Navneform (bogens ordlyd)').value).toBe('Eksempelrup kirke');
+    expect(valgte()).toEqual([true, true]);
+  });
+
+  test('falder et valgt faktum bort, fjernes netop det, og Flyt lukkes med besked om den tabte tekst', async () => {
+    await aabnUdfyldtFlyt();
+    mocks.brug.mockImplementation(async (id: string) => brugAf(id, [1]));
+    await fortrydOgVent();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(valgte()).toEqual([true]);
+    expect(screen.getByText('1 valgt begivenhed står ikke længere på stedet og er taget ud af valget. »Flyt valgte til…« er lukket.')).toBeTruthy();
+    expect(screen.getByText(/Flyt fra Eksempelrup: Eksempelrup kirke/)).toBeTruthy();
+  });
+
+  test('kan »Brugt af« ikke hentes efter fortrydelsen, kan intet ubekræftet flyttes', async () => {
+    await aabnUdfyldtFlyt();
+    mocks.brug.mockRejectedValueOnce(new Error('Eksempelfejl'));
+    await fortrydOgVent();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(valgte()).toEqual([false, false]);
+    expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
+    expect(screen.getByText('Stedets »Brugt af« kunne ikke hentes, så valget er ryddet. »Flyt valgte til…« er lukket.')).toBeTruthy();
+  });
+
+  test('»Hent igen« beskærer valget til det, der stadig står på stedet', async () => {
+    await vis();
+    await placer();
+    await raekke('Eksempelrup');
+    await vaelgFakta();
+    mocks.liste.mockRejectedValueOnce(new Error('Eksempelfejl'));
+    await fortrydOgVent();
+    mocks.brug.mockImplementation(async (id: string) => brugAf(id, [1]));
+    fireEvent.click(screen.getByRole('button', { name: 'Hent igen' }));
+    expect(await screen.findByText('1 valgt begivenhed står ikke længere på stedet og er taget ud af valget.')).toBeTruthy();
+    await waitFor(() => expect(valgte()).toEqual([true]));
+  });
+
+  test('skift af sted rydder stadig afkrydsningerne', async () => {
+    await vis();
+    await raekke('Eksempelrup');
+    await vaelgFakta();
+    await raekke('Eksempelby');
+    await raekke('Eksempelrup');
+    await waitFor(() => expect(valgte()).toEqual([false, false]));
+  });
+
+  test.each(['en navneformskladde', 'en udfyldt Flyt'])('efter en rigtig flytning A→B spørger »Fortryd« ved %s på B', async (hvad) => {
+    eget = { ...eget, handling: 'sted_flyt_fakta' };
+    svar.red_flyt_fakta_sted = ok({ flyttet: 1, navneform_id: 900031, slettet_relativt: [] });
+    mocks.former.mockResolvedValue([{ id: '900031', navneform: 'Eksempelkirken', detalje: 'kor', antal_fakta: 2, detalje_redaktion: false, opslag: true, oprindelse: 'import' }]);
+    await vis();
+    await raekke('Eksempelby');
+    await vaelgFakta();
+    klik('Flyt valgte til…');
+    const d = within(await screen.findByRole('dialog', { name: /^Flyt valgte/ }));
+    skriv(d.getByLabelText('Mål'), 'Eksempelrup');
+    fireEvent.click(await d.findByRole('option', { name: /^Eksempelrup/ }));
+    await waitFor(() => expect(d.getByRole<HTMLButtonElement>('button', { name: 'Flyt' }).disabled).toBe(false));
+    fireEvent.click(d.getByRole('button', { name: 'Flyt' }));
+    await fortrydKnap();
+    fireEvent.click(kvittering().getByRole('button', { name: 'Vis ›Eksempelrup‹' }));
+    if (hvad === 'en navneformskladde') {
+      fireEvent.click(await screen.findByRole('button', { name: 'Ret' }));
+      skriv(screen.getByLabelText(/^Detalje \(vises/), 'tårnet');
+    } else {
+      await vaelgFakta();
+      klik('Flyt valgte til…');
+      skriv(within(await screen.findByRole('dialog', { name: /^Flyt valgte/ })).getByLabelText('Navneform (bogens ordlyd)'), 'Eksempelrup kirke');
+    }
+    fireEvent.click(await fortrydKnap());
+    await findUgemt();
+    klik('Bliv');
+    expect(kald('red_fortryd_change_set')).toEqual([]);
+  });
+
+  test('forsvinder det valgte sted ved fortrydelsen, bliver en udfyldt »Nyt sted« stående', async () => {
+    eget = { ...eget, handling: 'sted_opret' };
+    await vis();
+    await placer('Eksempelrup');
+    svar.red_fortryd_change_set = () => { steder = [A]; return { data: null, error: null }; };
+    klik('+ Nyt sted');
+    const nyt = within(screen.getByRole('dialog', { name: 'Nyt sted' }));
+    skriv(nyt.getByLabelText('Navn'), 'Eksempelholm');
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(screen.queryByRole('button', { name: (n) => n.startsWith('Eksempelrup') })).toBeNull());
+    await iRo();
+    expect(screen.getByRole('dialog', { name: 'Nyt sted' })).toBeTruthy();
+    expect(nyt.getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelholm');
+  });
+
+  test('»Fortryd« spørger, før en udfyldt Flyt på det ændrede sted', async () => {
+    await vis();
+    await placer('Eksempelrup');
+    await vaelgFakta();
+    klik('Flyt valgte til…');
+    const d = within(await screen.findByRole('dialog', { name: /^Flyt valgte/ }));
     skriv(d.getByLabelText('Navneform (bogens ordlyd)'), 'Eksempelrup kirke');
     fireEvent.click(await fortrydKnap());
     await findUgemt();
     klik('Bliv');
     expect(kald('red_fortryd_change_set')).toEqual([]);
     expect(d.getByLabelText<HTMLInputElement>('Navneform (bogens ordlyd)').value).toBe('Eksempelrup kirke');
-    expect(await fortrydKnap()).toBeTruthy();
+  });
+
+  test('»Se historik« lukker en urørt »Ret navn« fra et andet sted, og den dukker ikke op igen', async () => {
+    await vis();
+    await placer();
+    await raekke('Eksempelrup');
+    await aabnRetNavn();
+    fireEvent.click(kvittering().getByRole('button', { name: 'Se historik' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await raekke('Eksempelrup');
+    await iRo();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // Kvitteringen er for et punkt på B; handlingen sættes til den, der ville ændre navnet.
+  const omdoebVedFortryd = async () => {
+    eget = { ...eget, handling: 'sted_ret' };
+    await vis();
+    await placer('Eksempelrup');
+    svar.red_fortryd_change_set = () => { steder = [A, { ...B, navn: 'Eksempelrup Gamle' }]; return { data: null, error: null }; };
+    return aabnRetNavn();
+  };
+
+  test('»Fortryd« lukker en urørt »Ret navn«, når stedets navn er ændret', async () => {
+    await omdoebVedFortryd();
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('»Fortryd« spørger ved en udfyldt »Ret navn«', async () => {
+    const d = await omdoebVedFortryd();
+    skriv(d.getByLabelText('Navn'), 'Eksempelrup Ny');
+    fireEvent.click(await fortrydKnap());
+    await findUgemt();
+    klik('Bliv');
+    expect(kald('red_fortryd_change_set')).toEqual([]);
+    expect(d.getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelrup Ny');
+  });
+
+  test.each(['sted_flyt_fakta', 'sted_sammenlaeg', 'sted_navneform_detalje'])('»Fortryd« af %s spørger ved en navneformskladde på stedet', async (handling) => {
+    eget = { ...eget, handling };
+    mocks.former.mockResolvedValue([{ id: '900031', navneform: 'Eksempelkirken', detalje: 'kor', antal_fakta: 2, detalje_redaktion: false, opslag: true, oprindelse: 'import' }]);
+    await vis();
+    await placer('Eksempelrup');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ret' }));
+    const felt = screen.getByLabelText<HTMLInputElement>(/^Detalje \(vises/);
+    skriv(felt, 'tårnet');
+    fireEvent.click(await fortrydKnap());
+    await findUgemt();
+    klik('Bliv');
+    expect(kald('red_fortryd_change_set')).toEqual([]);
+    expect(felt.value).toBe('tårnet');
   });
 
   test('fortrydes en oprettelse, mens der skrives på det nye sted, spørges der først', async () => {
@@ -313,7 +493,7 @@ describe('Steders kvittering', () => {
     await fortrydKnap();
     expect(document.querySelectorAll('[data-kvittering]')).toHaveLength(1);
     expect(kvittering().getByText('Ændring i ›Eksempelrup‹')).toBeTruthy();
-    expect(kvittering().getByText('1 begivenheder har nu ingen præcisering')).toBeTruthy();
+    expect(kvittering().getByText('2 begivenheder har nu ingen præcisering')).toBeTruthy();
     expect(kald('red_min_handling')).toEqual([{ p_noegle: noegleFor('red_flyt_fakta_sted') }]);
     await raekke('Eksempelby');
     skriv(koord(), '55.7, 10.8');

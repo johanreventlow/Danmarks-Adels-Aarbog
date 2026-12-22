@@ -2024,12 +2024,19 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (valgtRef.current.entity === 'steder') oensk();
     else forladSikkert(() => { oensk(); goToEntity('steder'); });
   };
-  // »Fortryd« i kvitteringen. Enhver fortrydelse henter Steder igen, hvad kvitteringen end gælder: det lukker Flyt-dialogen,
-  // og en fortrudt oprettelse fjerner stedet. Har de ugemt tekst, spørges der først, mens kvitteringen endnu står.
+  // »Fortryd« i kvitteringen. Steder hentes igen efter enhver fortrydelse. Kan det lukke noget, der er skrevet i, spørges der
+  // først, mens kvitteringen endnu står. Tekst andre steder bliver stående og spørges der ikke om.
   const fortrydFraKvittering = (s: HistorikSaet) => {
-    const post = kvittering?.post;
-    const praefikser = ['kort:flyt:', ...(post?.entity === 'steder' && (s.handling === 'sted_opret' || s.handling === 'kort_placer_gods')
-      ? ['placering:sted', 'navneform', 'ret-navn', 'sammenlaeg'].map((p) => `kort:${p}:${post.id}`) : [])];
+    const sted = kvittering?.post?.entity === 'steder' ? kvittering.post.id : null;
+    const er = (...handlinger: string[]) => handlinger.includes(s.handling ?? '');
+    const fjernerSted = er('sted_opret', 'kort_placer_gods');
+    // Flyt lukkes kun, når begivenheder falder bort: det kan de kun fra det sted, ændringen hører til.
+    const praefikser = [sted ? `kort:flyt:${sted}` : 'kort:flyt:'];
+    if (sted && fjernerSted) praefikser.push(`kort:placering:sted:${sted}`, `kort:sammenlaeg:${sted}`);
+    if (sted && (fjernerSted || er('sted_ret', 'sted_sammenlaeg'))) praefikser.push(`kort:ret-navn:${sted}`);
+    if (fjernerSted || er('sted_flyt_fakta', 'sted_sammenlaeg', 'sted_navneform_detalje')) {
+      praefikser.push(sted ? `kort:navneform:${sted}:` : 'kort:navneform:');
+    }
     let udfoer = () => { void fortryd(s, null); };
     for (const praefiks of praefikser) {
       const naeste = udfoer;
