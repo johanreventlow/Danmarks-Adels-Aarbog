@@ -1,6 +1,6 @@
 # Review 38: helhedsreview af web og mobil med læseren først (2026-12-22)
 
-**Grundlag:** main @ `36756638923d7ce6b37663e4e6a92bb43077255c`. Produktionen kørte samme kode, bortset fra dokumentation.
+**Grundlag:** main @ `36756638923d7ce6b37663e4e6a92bb43077255c`. Produktionen kørte samme web-, mobil- og databasekode.
 Intet er rettet; rapporten er kun fund og forslag.
 
 ## 1. Kort fortalt
@@ -12,9 +12,9 @@ der er ikke fundet nogen vej, hvor en gæst kan åbne en person, der er markeret
 **De ti vigtigste ting at gøre:**
 
 1. Lad ikke et kort, der fejler, fjerne hele siden (R38-01).
-2. Gør det muligt at vælge alle personer i webbens »Er vi i familie?« (R38-02).
+2. Gør det muligt at finde og vælge alle personer i »Er vi i familie?« på web og mobil (R38-02, R38-04).
 3. Sig »nulevende vises ikke« i stedet for »findes ikke i Aarbogen« (R38-03).
-4. Lad mobilens personvælger finde »Christian Reventlow«, også når der er et mellemnavn (R38-04).
+4. Lad ikke et »ca.« foran et dødsår slette båndet mellem mor og søn (R38-10).
 5. Lad skærmlæsere læse forsidens kort op (R38-05).
 6. Gennemgå sikkerhedsfundene, som projektejeren har fået særskilt (afsnit 9).
 7. Skriv »kunne ikke hentes« i stedet for »0 besiddelser« og lignende, når en hentning fejler (R38-12).
@@ -22,7 +22,7 @@ der er ikke fundet nogen vej, hvor en gæst kan åbne en person, der er markeret
 9. Stop hoppene på telefonen, og vis biografien før billederne (R38-21, R38-23).
 10. Få besked, når siden fejler hos en læser (R38-34).
 
-**Antal fund:** 0 kritiske · 5 høje og 1, der bliver høj før udgivelse af appen · 34 middel · 20 lave. Sikkerhedsfund tælles for sig
+**Antal fund:** 0 kritiske · 6 høje og 1, der bliver høj før udgivelse af appen · 33 middel · 20 lave. Sikkerhedsfund tælles for sig
 i afsnit 9.
 
 **Sådan læses fundene.** Mærket er NY, KENDT eller DELVIST (med issue). Størrelsen er S (under en dag), M eller L. Grundlaget er
@@ -40,11 +40,11 @@ Median af tre målinger; tal i parentes er laveste og højeste.
 
 | Side | Computer: LCP | Computer: CLS | Computer: blokering | Telefon, langsomt net: LCP | Telefon: CLS |
 |---|---|---|---|---|---|
-| Forside | 0,4 s (0,4-1,3) | 0,003 | 0 s | 6,0 s (5,9-6,2) | ikke noteret |
+| Forside | 0,4 s (0,4-1,3) | 0,003 | 0 s | 6,0 s (5,9-6,2) | 0,004 |
 | Person | 2,4 s (2,4-6,4) | 0,002 (én gang 0,21) | 1,3 s (0,9-1,4) | 4,4 s (4,2-5,3) | **0,35** |
 | Slægt | 0,6 s (0,6-3,5) | 0,10 | 0 s | 3,4 s (2,9-5,7) | **0,39** |
 | Stamtræ | 0,4 s (0,3-0,4) | 0,003 | 0 s | 4,4 s (4,3-4,4) | 0,004 |
-| Er vi i familie? | 1,6 s (1,5-1,6) | 0,001 | 0 s | 4,2 s (4,2-4,3) | ikke noteret |
+| Er vi i familie? | 1,6 s (1,5-1,6) | 0,001 | 0 s | 4,2 s (4,2-4,3) | 0,003 |
 | Kort | 0,4 s (kun teksten) | 0,004 (én gang 0,04) | 3,7 s (2,5-3,8) | 2,1 s (kun teksten); ro efter 12 s | 0,03 |
 
 **Læs tallene med forbehold.** Browseren tegnede kortet uden grafikkort, så blokeringen på kort- og personsiden er for høj i forhold til en almindelig
@@ -115,6 +115,18 @@ begge · NY · S · [kode], på web også [målt] med axe · WCAG 1.3.1 og 2.5.3
   (`:37-47`). Ikke prøvet med en rigtig skærmlæser.
 - **Rettelse:** Fjern etiketten, så kortets egen tekst bliver læst.
 
+### R38-10 · Et »ca.« eller »efter« foran dødsåret kan slette båndet mellem forælder og barn ✔
+begge · DELVIST #397 (M3, sat som løst i #406) · S · [målt] på produktionen
+
+- **For læseren:** Hanns Detlev Reventlow (person 270) har ingen mor på sin side, moderen (718) mangler ham blandt sine børn, og »Er vi i familie?« svarer
+  »Aarbogen viser ingen forbindelse« om de to. Databasen har båndet; appen fjerner det uden besked.
+- **Belæg:** Moderens dødsår står som »ca.« og ligger seks år før sønnens fødsel. `packages/core/src/fields.ts:17-21` læser kun årstallet og ikke ordet
+  foran, og `buildModel.ts:32-33` sletter derefter båndet som umuligt. Det samme sker ved »efter«, »før« og »nævnt«. **Omfang 22/12:** 2 af 1.768
+  synlige forælder-barn-par kasseres, begge på grund af et »ca.«, og de er samme mor og søn i to udgaver. 11 andre forældre har »efter« i
+  dødsåret, så næste slægt kan ramme flere. Om båndet selv er rigtigt, må redaktionen vurdere; reviewet siger kun, at læseren bør se bogens oplysning.
+- **Rettelse:** Lad spændet være åbent eller bredere, når der står et forbehold, og slet kun bånd, der er umulige med sikre årstal. `aarSpaend.test.ts:20-21`
+  fastholder dagens læsning i kortets periodefilter, så den test skal der tages stilling til.
+
 ### R38-06 · Appen kan ikke udgives, som den er ✔
 mobil · **høj før udgivelse, lav i dag** · DELVIST #444, #397 (C12) · M · [kode]
 
@@ -133,7 +145,6 @@ mobil · **høj før udgivelse, lav i dag** · DELVIST #444, #397 (C12) · M · 
 | R38-07 mobil ✔ | »Slægtskab« på en person giver straks et svar mod en person, man ikke har valgt. Har man selv valgt to, kan de blive skiftet ud, når friske data lander. | [målt] i appens browserudgave: feltet var udfyldt på forhånd. `app/person/[id].tsx:469`, `app/slaegtskab.tsx:44-63`, `store/useStore.ts:691-692` | Start med tomme felter som web, og bevar læserens valg ved den stille opdatering | NY · S |
 | R38-08 mobil | Kernefunktionen er svær at finde: ikke i menuen, og i »Dit stamtræ« først, når man har valgt sig selv. Den har tre navne. | [kode] `MenuDrawer.tsx:91-99`. At den ikke har egen fane, er besluttet 5/12. | Linje i menuen og på startskærmen for Dit stamtræ; ét navn overalt | NY · S |
 | R38-09 begge ✔ | »grev Christian Ditlev«, »Johan f. 1751« og »1751-1801« giver »Ingen hedder …«, selv om personen findes. Siden viser selv datoer som »* 1751 † 1801«. | [målt] på produktionen. `packages/core/src/soeg.ts:83-97` | Se bort fra titler, tegn og »f./d.« før årstal, og del årstal med streg | NY · S |
-| R38-10 begge ✔ | Står der, at faren døde »efter 1575«, og barnet er født 1580, fjerner appen båndet mellem dem. Ordene foran årstallet ses ikke. **Målt i databasen 22/12: 0 af 1.768 synlige forælder-barn-par rammes i dag**; 11 forældre har »efter« i dødsåret. Næste slægt kan ramme det. | [målt] `packages/core/src/fields.ts:17-21`, `buildModel.ts:32-33` | Lad spændet være åbent i den ende, ordet peger | DELVIST #397 (M3) · S |
 | R38-11 begge ✔ | Er udgaverne uenige om moderen, kan to brødre blive til »Dobbelt brødre«, og om svaret kaldes »omstridt«, afhænger af databasens numre. **Målt 22/12: 0 søskendeflokke rammes i dag**, ét barn har to mulige mødre. | [målt] `packages/core/src/relationship.ts:417-499` | Regn to mulige forældre som én linje, og skriv, at udgaverne er uenige | NY · M |
 | R38-13 mobil | Personskærmen viser usikre og omstridte forældre som sikre. Web skriver »formodet« og »Udgaverne er uenige«. Brud på invariant 7. | [kode] `app/person/[id].tsx:290-301` mod `PersonSide.tsx:264-277` | Samme regel som web | NY · S |
 
@@ -142,7 +153,7 @@ mobil · **høj før udgivelse, lav i dag** · DELVIST #444, #397 (C12) · M · 
 | Id | Hvad læseren oplever | Belæg | Rettelse | Mærke · str. |
 |---|---|---|---|---|
 | R38-12 begge ✔ | En fejlet hentning bliver til en påstand om bogen: »0 besiddelser«, »Ingen steder kortlagt endnu«, »endnu ingen indledning«, »Blasonering ikke registreret«. Fejler koordinaterne to gange, mister siderne linjer og numre uden besked, og stamtræet starter hos en person fra 1333. På mobil forsvinder hverv og godser, og den mangelfulde kopi kan gemmes som hel. Kortet prøver aldrig igen. | [målt] ved at afbryde kald i egen browser. `web/src/data/public.ts:29-36`, `model.ts:76-80,194-195`, `Folgesvend.tsx:637-649`; `mobile/src/data/load.ts:353,406-425`, `slaegt/[slug]/om.tsx:20` | Skeln mellem tomt og fejlet, og vis »Kunne ikke hentes. Prøv igen«. Mønstret findes i ejerrækken og bogmærkerne. Grenen `fix/444-…-mangler-besked` er begyndt på noget beslægtet; afstem først | DELVIST #444 (3) · M |
-| R38-14 begge ✔ | Svarer nettet ikke, står der »Henter …« uden besked. Webben stod sådan efter 9 sekunder; appen ventede 16 sekunder, før den gav op, og på dødt net er der ingen grænse. | [målt] med afbrudt net. `mobile/src/store/useStore.ts:603-609` | »Det tager længere end normalt. Prøv igen« efter ca. 10 s | NY · S |
+| R38-14 begge ✔ | Svarer nettet ikke, står der »Henter …« uden besked. Webben stod sådan efter 9 sekunder. Appen har ingen tidsgrænse. | Web [målt] med afbrudt net; mobil [kode]. `mobile/src/store/useStore.ts:603-609` | »Det tager længere end normalt. Prøv igen« efter ca. 10 s | NY · S |
 | R38-15 mobil ✔ | Uden forbindelse ved første start viser appen fem eksempelpersoner. Banneret siger »Offline-visning · begrænset seed-data« og »TypeError: Failed to fetch« med meget lille skrift, og personsiden har intet banner. | [set] i appens browserudgave. `LoadGate.tsx:28-42`, `data/seed.ts` | »Ingen forbindelse til Aarbogen« med »Prøv igen« i stedet for eksempelpersoner | DELVIST #444 · S-M |
 
 ### 4.3 Navigation og udseende (UX og UI)
@@ -157,7 +168,8 @@ mobil · **høj før udgivelse, lav i dag** · DELVIST #444, #397 (C12) · M · 
 
 ### 4.4 Hastighed
 
-Projektejeren satte 3/12 den store ombygning på pause til før produktion (#622). Den gentages ikke her. Fundene er det, der kan tages før.
+Den store ombygning står i #622 og gentages ikke her. Projektejeren satte den på pause 3/12, men er 22/12 villig til at tage den med. Fundene skal derfor
+læses sammen med planen i afsnit 13, som siger, hvad der bør laves nu, og hvad ombygningen alligevel afløser.
 
 | Id | Hvad læseren oplever | Belæg | Rettelse | Mærke · str. |
 |---|---|---|---|---|
@@ -289,7 +301,7 @@ fremmed kode kan sættes ind gennem tekster, og ingen hemmelige nøgler ligger i
 
 ## 12. Forslag til rækkefølge
 
-**Bølge 1: små rettelser, stor effekt (web og kerne).** R38-01, 02, 03, 09, 18, 21 og lav 8. Dertil sikkerhedsfundene.
+**Bølge 1: små rettelser, stor effekt (web og kerne).** R38-01, 02, 03, 09, 10, 18, 21 og lav 8. Dertil sikkerhedsfundene.
 
 **Bølge 2: ærlige beskeder.** R38-12, 14, 15 og 34. Afstem med grenen `fix/444-…-mangler-besked` først.
 
@@ -297,10 +309,31 @@ fremmed kode kan sættes ind gennem tekster, og ingen hemmelige nøgler ligger i
 
 **Bølge 4: tilgængelighed.** R38-05, 16, 27, 29, 30 og 33 på web; derefter 28, 31 og 32.
 
-**Bølge 5: hastighed før den store ombygning.** R38-22, 23, 24 og 25; mål R38-26 først.
+**Bølge 5: hastighed og #622.** Se afsnit 13. Kan køre ved siden af bølge 2-4.
 
-**Når det passer ind:** R38-10 og 11 før næste slægt udgives. R38-35, 36 og 40 er små. R38-37 til 39 tages i små skridt sammen med andet
+**Når det passer ind:** R38-11 før næste slægt udgives. R38-35, 36 og 40 er små. R38-37 til 39 tages i små skridt sammen med andet
 arbejde. R38-06, før appen skal ud til andre.
 
-**Kun projektejeren kan afgøre:** (a) om appen skal vise eksempelpersoner eller en ren fejlskærm uden net (R38-15), og (b) om gæsternes
+**Kun projektejeren kan afgøre** (tilføjet til #423): (a) om appen skal vise eksempelpersoner eller en ren fejlskærm uden net (R38-15), og (b) om gæsternes
 grundmodel må ligge i en færdig fil. Det kan gøre alle sider markant hurtigere, men så kan en person, der gøres privat, være synlig, indtil filen er fornyet.
+
+## 13. Hastighed: sådan passer fundene ind i #622
+
+#622 har fem punkter. Reviewets målinger bekræfter behovet, men ændrer rækkefølgen lidt og peger på et hul i planen.
+
+| Trin | Hvad | Fra | Hvorfor her |
+|---|---|---|---|
+| 1 | Måling af rigtige brugere (LCP, CLS, tidsudløb) sammen med fejlmeldinger | #622 punkt 5, R38-34 | Uden tal før ombygningen kan gevinsten ikke vises. Telefonens hop blev først fundet i dette review |
+| 2 | Stop hop, vis teksten før billederne, og hent kort og steder, først når de skal bruges | R38-21, 22, 23 | Tre små rettelser i skærmene, som ombygningen ikke afløser |
+| 3 | Mål adgangsreglen, og ret de to regelfunktioner, hvis gevinsten holder | R38-26 | Hjælper alle opslag, også de nye. Lille databaseændring |
+| 4 | Linjer og numre som færdigberegnede data | #622 punkt 1, R38-25 | Fjerner kaldet, der fejlede. Lav den endelige løsning med det samme i stedet for en midlertidig fil |
+| 5 | Hver side henter kun sine egne data | #622 punkt 1 | Den store opgave: design, review og plan først. Fælles for web og mobil |
+| 6 | Færdigbyggede sider, og forside-filen bygget af et job | #622 punkt 2 og 3 | Bygger oven på trin 5 |
+| Når som helst | Betalt database | #622 punkt 4 | Projektejerens køb. Giver backup, så det bør ske før databaseændringerne i trin 4 og 5 |
+
+**Spring over:** R38-24 (færre småkald) og lav 1 bliver afløst af trin 5 og 6. De er kun værd at lave, hvis trin 5 bliver udskudt igen.
+
+**Hullet i planen:** #622 siger, at hver side henter sine egne data, men »Er vi i familie?«, søgningen og stamtræet skal kunne se hele slægten på én gang. De har
+brug for en slank udgave med navne, årstal og familiebånd. Det skal afgøres først i designet af trin 5, for det bestemmer både fart og persondata.
+Tre veje: (a) hent den slanke udgave direkte fra databasen, altid frisk; (b) læg den i en færdig fil, hurtigst, men en person, der gøres privat, kan være synlig, indtil
+filen er fornyet; (c) regn slægtskab og søgning ud i databasen. Forslag: begynd med (a), mål, og vælg kun (b), hvis (a) ikke er hurtig nok.

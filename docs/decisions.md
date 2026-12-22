@@ -9,8 +9,33 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 12 er et forslag, ikke en beslutning. To valg venter
 på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net, og om gæsternes grundmodel må ligge i en færdig fil.
 
+**#622 er ikke længere parkeret:** projektejeren er villig til at arbejde med hastighedsissuet nu (22/12). Det ændrer pausen fra 3/12. Forslag til trin og et
+åbent designspørgsmål står i rapportens afsnit 13; selve ombygningen kræver design og plan først.
+
 **Fast regel fra reviewet:** repoet er offentligt, så sårbarheder, der ikke er rettet, skrives ikke i rapporter, issues, PR'er eller
 commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos projektejeren.
+## BESLUTTET: Bardenfleth (DAA 1948) er næste slægt efter 7b, og alle poster skal med (2026-12-22)
+
+> Projektejerens ja 22/12 til forundersøgelsen: »du skal ikke kun fokusere på de sikkert døde — vi skal have alle
+> posterne med«. Design: [forundersøgelsen](superpowers/specs/2026-12-22-bardenfleth-forundersoegelse-design.md).
+
+- **Kandidat:** Bardenfleth-stamtavlen i DAA 1948, PDF-side 516-542. Foreningens accept (2026-10-28 pkt. 3) gives af
+  projektejeren for denne kandidat. Roadmapets aktive mål er uændret (7b); her laves kun forberedelsen.
+- **Alle poster skal med,** også personer, der kan leve i dag. Det går ud over 7b, hvor levende personer er et ikke-mål
+  (spec §2). Invariant 8 gælder uændret: en person uden kendt død oprettes som levende og er skjult for læsere, til der er
+  samtykke eller en kendt død. En post udelades aldrig stiltiende; kan den ikke oprettes, står den på en liste.
+- **Modellæsning:** beslutningen 2026-12-02 udvides fra OCR-øvelsen til forberedelsen af importen: segmentering,
+  personliste og kontrol. Samme 27 sider, samme sha256, stadig kun Claude. Teksten må ikke sendes til andre leverandører,
+  heller ikke i reviews. Hvilken model der må udtrække fakta (7b bruger OpenAI-modeller), er ikke besluttet.
+- **Projektejerens svar på personlisten (22/12, arkets sha256 `d2f32489…ba4485`):**
+  - De 6, der kan leve i dag: »ved ikke«. De oprettes som levende og er skjult for læsere, til en død er kendt.
+  - Linje B's stamfader og `A.2.-.4` er **én person**, og vielsen med sønnens mor vises som sandsynlig.
+  - Det nummer, bogen bruger to gange, vises som **4a og 4b**. Bogens trykte »4« bevares i kildeteksten.
+  - Indledningens ældre slægtsfølge (7 led, trykt s. 6) oprettes **som personer**. Bogen gengiver den efter et ældre værk;
+    årstal i parentes er år, hvor personen er nævnt, ikke fødsels- eller dødsår (invariant 5).
+- **Rækkefølge:** ingen databaseændring, profilregistrering eller prøveimport, før 7b's første import er kørt.
+- **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
+  repoet står kode, opdigtede testdata, antal og kontrolsummer.
 
 ## BESLUTTET: datoer i faktafelterne skrives ens ved visning; databasen beholder kildens ordlyd (2026-12-22)
 
@@ -85,6 +110,11 @@ kun stod som kommentar i koden): et klik på et punkt åbner stedets boks med fo
 (»Født 1749«, »Viet med …«) og et link til ægtefællen; et hop til en anden person lukker lightboxen først. Ægtefællen
 tages kun fra de synlige partnere (invariant 8). Godssidens minikort er uændret (ét punkt, godset selv), og mobilens
 livsrejse-Alert er uændret. Ingen databaseændring. Spec: `docs/superpowers/specs/2026-12-22-kort-vielse-og-klik-design.md`.
+
+Tillæg (PR #801, projektejeren 22/12): **seglets tal tæller rækkerne i stedets boks**, ikke personer, så tallet passer
+med det, man ser ved klik (en vielse = 1). Rækkerne bygges ét sted, `kortStedRaekker` i `@daa/core`, som web og mobil
+begge bruger. Fravalgt: at beholde persontallet (uenigt med boksen) og at lade kun vielsen tælle 1 (blander personer og
+par). Filterpanelets samlede tal forbliver et persontal. I fokusvisning kan boksen bevidst have flere rækker end seglet.
 
 ## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
 
