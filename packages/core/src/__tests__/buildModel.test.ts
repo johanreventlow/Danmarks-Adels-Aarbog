@@ -1,4 +1,5 @@
 import { buildModel } from '../buildModel';
+import { livsdatoFelter } from '../livsdatoFelter';
 import type { Db } from '../types';
 
 const mk = (id: string, name: string) => ({
@@ -143,5 +144,33 @@ describe('buildModel — sanity-guard mod umulige forælder→barn-kanter', () =
       parentChild: [{ child: 'b2', parent: 'p2', union: 'f2' }],
     });
     expect(kv.byId['b2'].parentId).toBeNull();
+  });
+});
+
+describe('buildModel — kun sikre årstal fjerner et bånd (#820, R38-10)', () => {
+  const person = (id: string, foedt: string | null, doed: string | null) =>
+    ({ id, name: id, years: '', title: '', bio: '', privat: false, ...livsdatoFelter(foedt, doed) });
+  const harBaand = (foraelder: [string | null, string | null], barnFoedt: string) => buildModel({
+    persons: [person('mor', ...foraelder), person('barn', barnFoedt, null)],
+    unions: [],
+    parentChild: [{ child: 'barn', parent: 'mor', union: 'f1' }],
+  }).byId.barn.parentId === 'mor';
+
+  test.each([
+    [[null, '† ca. 1475'], '1481', true],
+    [[null, '† efter 1475'], '1481', true],
+    [[null, 'levede 1475'], '1481', true],
+    [[null, '1475'], '1481', false],
+    [[null, '† før 1475'], '1481', false],
+    [[null, 'var † 1475'], '1481', false],
+    [['ca. 1500', null], '1495', true],
+    [['før 1500', null], '1495', true],
+    [['1500', null], '1495', false],
+    [['efter 1500', null], '1495', false],
+    [[null, '1475'], 'ca. 1481', true],
+    [[null, '1475'], 'før 1481', true],
+    [[null, '1475'], 'efter 1481', false],
+  ] as const)('forælder %j, barn født %s → bånd %s', (foraelder, barn, ventet) => {
+    expect(harBaand(foraelder as unknown as [string | null, string | null], barn)).toBe(ventet);
   });
 });
