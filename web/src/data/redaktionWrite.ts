@@ -1263,12 +1263,15 @@ export function erFortrydKonflikt(rawMessage: string): boolean {
   return /afvist.*force/i.test(rawMessage);
 }
 
+/** Ændringen er fortrudt i forvejen (fx af et første forsøg, hvis svar gik tabt). */
+export const erAlleredeFortrudt = (besked: string): boolean => /allerede fortrudt/i.test(besked);
+
 /**
  * Fejlteksten for en fortrydelse, brugt af alle fortrydelser. Konflikten (`erFortrydKonflikt`) afgøres af kalderen først.
  * `linjer` er den rå besked til fejlvinduet, når teksten ikke siger, hvad databasen afviste.
  */
 export function fortrydFejlTekst(e: { message: string; code?: string }): string {
-  if (/allerede fortrudt/i.test(e.message)) return 'Ændringen er allerede fortrudt.';
+  if (erAlleredeFortrudt(e.message)) return 'Ændringen er allerede fortrudt.';
   const kendt = oversaetFejl(e.message);
   if (kendt !== e.message) return kendt;
   if (e.code === '23503') return 'Ændringen kan ikke fortrydes herfra, fordi andet bygger på den.';

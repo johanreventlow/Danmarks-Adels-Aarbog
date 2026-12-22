@@ -3,7 +3,7 @@
 // fortrydelse med Steder låst imens, og hverken »Fortryd«, »Se historik« eller »Vis ›X‹« må slette ugemt tekst uden at spørge.
 // Skrivevejen er den rigtige (`submitChange`); kun `supabase.rpc` og læsningerne er mocket. Opdigtede data; skriveren
 // afviser negative id'er, så de er positive fra 900001.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { HistorikSaet } from '@daa/core';
 import type { RedSession } from '../data/auth';
@@ -1207,5 +1207,142 @@ describe('Steders kvittering', () => {
     expect(slettet()).toEqual([]);
     expect(raekken('Eksempelmose')).toBeTruthy();
     expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+  });
+
+  // --- Rettelsesrunde 1: uden historik må vejen tilbage ikke forsvinde ---
+  const OEVET = 'Øvetilstand: ville fortryde ændringen. Intet er gemt.';
+  const tekst = () => kvittering().getByTestId('kvittering-tekst').textContent;
+
+  test('»Fortryd« i øvetilstand lader sletningens kvittering stå, så den kan fortrydes rigtigt bagefter', async () => {
+    await slet();
+    await slaaOevetilstandTil();
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(await fortrydKnap());
+      await iRo();
+      expect(tekst()).toBe('Sted slettet');
+      expect(kvittering().getAllByText(OEVET)).toHaveLength(1);
+    }
+    expect(kvittering().getByText('Stedet er slettet med 2 navneformer.')).toBeTruthy();
+    expect(kald('red_fortryd_change_set')).toEqual([]);
+    klik('Slå fra');
+    // Fejler den rigtige fortrydelse, står øvelsens »Intet er gemt« der ikke længere.
+    const virker = svar.red_fortryd_change_set;
+    svar.red_fortryd_change_set = () => ({ data: null, error: { message: 'Eksempelfejl' } });
+    fireEvent.click(await fortrydKnap());
+    await screen.findByRole('dialog', { name: 'Fortryd fejlede' });
+    expect(kvittering().getByText('Stedet er slettet med 2 navneformer.')).toBeTruthy();
+    expect(kvittering().queryByText(OEVET)).toBeNull();
+    svar.red_fortryd_change_set = virker;
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(raekken('Eksempelmose')).toBeTruthy());
+    expect(kald('red_fortryd_change_set').map((a) => a.p_change_set_id)).toEqual([EGET, EGET]);
+    expect(tekst()).toBe('Fortrudt: Sted slettet');
+    expect(kvittering().queryByText(OEVET)).toBeNull();
+  });
+
+  const opslagsfejl = () => ({ data: null, error: { message: 'Eksempelfejl i opslaget' } });
+  const proevIgen = () => kvittering().findByRole<HTMLButtonElement>('button', { name: 'Prøv igen' });
+  const IKKE_HENTET = 'Vi kunne ikke hente fortrydelsen.';
+  const sletMedOpslag = async (opslag: () => unknown) => {
+    await sletKlar();
+    svar.red_min_handling = opslag;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await spoergSlet();
+    klik('Slet sted');
+    await waitFor(() => expect(tekst()).toBe('Sted slettet'));
+  };
+
+  test('fejler opslaget én gang efter »Slet sted«, prøves det igen af sig selv', async () => {
+    let nr = 0;
+    await sletMedOpslag(() => (nr++ === 0 ? opslagsfejl() : { data: { saet: [eget], antal: 1 }, error: null }));
+    expect(await fortrydKnap()).toBeTruthy();
+    expect(kald('red_min_handling')).toHaveLength(2);
+    expect(kvittering().queryByText(IKKE_HENTET)).toBeNull();
+  });
+
+  test('fejler opslaget to gange efter »Slet sted«, kan det prøves igen på samme nøgle', async () => {
+    await sletMedOpslag(opslagsfejl);
+    fireEvent.click(await proevIgen());
+    // Fejler det igen, kommer knappen igen; ændringen er stadig gemt, og der meldes ingen fejl.
+    await waitFor(() => expect(kald('red_min_handling')).toHaveLength(3));
+    await waitFor(async () => expect((await proevIgen()).disabled).toBe(false));
+    expect(kvittering().getAllByText(IKKE_HENTET)).toHaveLength(1);
+    expect(tekst()).toBe('Sted slettet');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    svar.red_min_handling = () => ({ data: { saet: [eget], antal: 1 }, error: null });
+    fireEvent.click(await proevIgen());
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(raekken('Eksempelmose')).toBeTruthy());
+    const noegle = noegleFor('red_slet_sted');
+    expect(kald('red_min_handling').map((a) => a.p_noegle)).toEqual([noegle, noegle, noegle, noegle]);
+    expect(kvittering().queryByText(IKKE_HENTET)).toBeNull();
+  });
+
+  test('siger det nye opslag, at sættet ikke kan fortrydes, er der intet at prøve igen', async () => {
+    await sletMedOpslag(opslagsfejl);
+    svar.red_min_handling = () => ({ data: { saet: [], antal: 0 }, error: null });
+    fireEvent.click(await proevIgen());
+    await waitFor(() => expect(kvittering().queryByRole('button', { name: 'Prøv igen' })).toBeNull());
+    await iRo();
+    expect(kvittering().queryByText(IKKE_HENTET)).toBeNull();
+    expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+    expect(tekst()).toBe('Sted slettet');
+  });
+
+  test('et sent svar på »Prøv igen« rammer ikke en nyere kvittering', async () => {
+    await sletMedOpslag(opslagsfejl);
+    let sent!: (v: unknown) => void;
+    svar.red_min_handling = () => new Promise((r) => { sent = r; });
+    fireEvent.click(await proevIgen());
+    svar.red_min_handling = () => ({ data: { saet: [], antal: 0 }, error: null });
+    await raekke('Eksempelrup');
+    skriv(koord(), '55.1, 10.2');
+    klik('Gem');
+    await waitFor(() => expect(tekst()).toBe('Sted placeret på kortet'));
+    await act(async () => { sent({ data: { saet: [eget], antal: 1 }, error: null }); });
+    await iRo();
+    expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+  });
+
+  test('er arbejdsbordet lukket (logout, brugerskift), slås der ikke op igen', async () => {
+    let foerste!: (v: unknown) => void;
+    await sletMedOpslag(() => new Promise((r) => { foerste = r; }));
+    cleanup();
+    await act(async () => { foerste(opslagsfejl()); });
+    await iRo();
+    expect(kald('red_min_handling')).toHaveLength(1);
+  });
+
+  test('fejler opslaget for en ændring med historik, er kvitteringen som før', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    svar.red_min_handling = opslagsfejl;
+    await vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    klik('Gem');
+    expect(await kvittering().findByRole('button', { name: 'Se historik' })).toBeTruthy();
+    await iRo();
+    expect(kald('red_min_handling')).toHaveLength(1);
+    expect(kvittering().queryByRole('button', { name: 'Prøv igen' })).toBeNull();
+  });
+
+  test('var den første »Fortryd« slået igennem uden svar, siger den næste, at ændringen er fortrudt', async () => {
+    await slet();
+    svar.red_fortryd_change_set = () => tabtSvar;
+    svar.red_min_handling = opslagsfejl;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fireEvent.click(await fortrydKnap());
+    await screen.findByRole('dialog', { name: 'Fortryd fejlede' });
+    await iRo();
+    expect(raekken('Eksempelmose')).toBeNull();
+    // Den landede først efter genhentningen: listen skal hentes igen, når databasen siger, at den er fortrudt.
+    steder = [A, B, U];
+    svar.red_fortryd_change_set = () => ({ data: null, error: { message: `FEJL: change_set ${EGET} er allerede fortrudt`, code: 'P0001' } });
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(tekst()).toBe('Ændringen er allerede fortrudt: Sted slettet'));
+    expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Fortryd fejlede' })).toBeNull();
+    await waitFor(() => expect(raekken('Eksempelmose')).toBeTruthy());
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
   });
 });

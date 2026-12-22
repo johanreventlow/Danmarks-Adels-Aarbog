@@ -842,6 +842,19 @@ describe('StedPlacering · slet ubrugt sted (#746)', () => {
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Slet sted…' }).disabled).toBe(false));
     expect(mocks.submit).not.toHaveBeenCalled();
   });
+
+  it('lukker et åbent spørgsmål, når øvetilstanden skifter, og sletter intet', async () => {
+    mocks.liste.mockResolvedValue({ steder: [UBRUGT], godser: [] });
+    const props = { role: 'redaktion', fortryd: vi.fn() };
+    const { rerender } = render(<StedPlacering {...props} dryRun />);
+    await userEvent.click(await screen.findByText('Ubrugt sted'));
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    const knap = await screen.findByRole('button', { name: 'Slet sted' });
+    rerender(<StedPlacering {...props} dryRun={false} />);
+    await userEvent.click(knap);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
 });
 
 describe('StedPlacering og den fælles fortrydelse', () => {

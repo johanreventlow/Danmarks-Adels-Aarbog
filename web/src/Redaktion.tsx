@@ -24,7 +24,7 @@ import {
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange as sendAendring, describeCall, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
+import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
 import { SkriveKvittering, byggKvittering, kvitteringFraSvar, medTabtSvar, type Kvittering, type KvitteringPost } from './components/SkriveKvittering';
 import { tekniskKald } from './data/aendringTekst';
 import { Dialog } from './components/kortredaktoer/Dialog';
@@ -135,6 +135,7 @@ const beskyttelse = (r: PersonRelation): Beskyttet | undefined => {
 };
 // Siderne, der har et historikpanel (historikAfsnit); »Se historik« i kvitteringen går kun dertil.
 const HISTORIK_SIDER = new Set(['person', 'estate', 'majorat', 'family', 'slaegt', 'arms', 'media']);
+const OEVET_FORTRYDELSE = 'Øvetilstand: ville fortryde ændringen. Intet er gemt.';
 /**
  * Posten, kvitteringens »Se historik« går til: den, der var åben, da skrivningen begyndte. En oprettelse går til den nye
  * post, en sammenlægning til den, der er tilbage; en sletning (også af et sted) og en ny kilde har ingen. På en side uden panel (en arbejdskø) bruges ændringens person eller gods.
@@ -656,17 +657,32 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     [session.role, spoergRedaktion, visFejl],
   );
   // Slår op, hvad handlingen faktisk gemte. Kvitteringen står allerede: fejler eller hænger opslaget, bliver den, som den er.
-  const slaaOp = useCallback((nr: number, noegle: string) => {
-    hentMinHandling(noegle).then(({ saet, antal }) => {
-      if (antal === 1 && saet[0] && kvitteringNr.current === nr) setKvittering((k) => k && { ...k, saet: saet[0] });
-    }).catch((e) => console.warn('[redaktion] opslag af den gemte ændring fejlede:', e));
+  // Uden post er der ingen historik at gå til, og »Fortryd« er den eneste vej tilbage: så prøves der igen, først af sig selv
+  // og derefter med »Prøv igen«.
+  const slaaOp = useCallback(async (nr: number, noegle: string, udenPost: boolean, forsoeg = udenPost ? 2 : 1) => {
+    const aktuel = () => monteretRef.current && erAktuelRef.current() && kvitteringNr.current === nr;
+    for (let i = 0; i < forsoeg; i++) {
+      try {
+        const { saet, antal } = await hentMinHandling(noegle);
+        if (aktuel()) setKvittering((k) => k && { ...k, saet: antal === 1 ? saet[0] : undefined, opslagFejlet: undefined });
+        return;
+      } catch (e) {
+        console.warn('[redaktion] opslag af den gemte ændring fejlede:', e);
+        if (!aktuel()) return;
+      }
+    }
+    if (udenPost) setKvittering((k) => k && { ...k, opslagFejlet: { noegle, henter: false } });
   }, []);
+  const proevOpslagIgen = (noegle: string) => {
+    setKvittering((k) => k && { ...k, opslagFejlet: { noegle, henter: true } });
+    void slaaOp(kvitteringNr.current, noegle, true, 1);
+  };
   const visKvittering = useCallback((slags: Kvittering['slags'], udfoert: string, villeGoere: string, teknisk: string,
     valg?: { noegle?: string; post?: KvitteringPost }) => {
     setFejlVindue(null);
     const gemtAfRedaktionen = slags === 'gemt' && session.role === 'redaktion';
     const nr = saetKvittering({ ...byggKvittering(slags, { udfoert, villeGoere }, teknisk), post: gemtAfRedaktionen ? valg?.post : undefined });
-    if (gemtAfRedaktionen && valg?.noegle) slaaOp(nr, valg.noegle);
+    if (gemtAfRedaktionen && valg?.noegle) void slaaOp(nr, valg.noegle, !valg.post);
   }, [session.role, saetKvittering, slaaOp]);
   // Svar fra submitChange: dansk tekst ud fra ændringen; RPC-navn og JSON ligger under »Teknisk«.
   // `samlet`: handlingen har flere skrivekald, så ét fundet sæt ville ikke dække den; der slås ikke op.
@@ -675,11 +691,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     opts: { sted: KvitteringPost | undefined; samlet?: boolean; linjer?: string[]; vis?: Kvittering['vis'] }) => {
     setFejlVindue(null);
     const gemtAfRedaktionen = !res.dryRun && res.direkte && session.role === 'redaktion';
-    const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts.linjer, vis: gemtAfRedaktionen ? opts.vis : undefined,
-      post: gemtAfRedaktionen ? kvitteringsPost(change, res.result, opts.sted) : undefined });
+    const post = gemtAfRedaktionen ? kvitteringsPost(change, res.result, opts.sted) : undefined;
+    const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts.linjer, vis: gemtAfRedaktionen ? opts.vis : undefined, post });
     // En fortrydelse kan ikke selv fortrydes.
     if (gemtAfRedaktionen && !opts.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering') {
-      slaaOp(nr, res.noegle);
+      void slaaOp(nr, res.noegle, !post);
     }
   }, [session.role, saetKvittering, slaaOp]);
 
@@ -1841,24 +1857,29 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     };
     // Viser kvitteringen netop det sæt, der fortrydes (herfra eller fra panelet), siger den bagefter, hvad der blev af det.
     const foer = kvitteringRef.current;
-    const egen = foer?.saet?.id === s.id ? foer : null;
+    const egen = foer?.saet?.id === s.id ? { ...foer, linjer: foer.linjer?.filter((l) => l !== OEVET_FORTRYDELSE) } : null;
     const oprindelig = egen ? egen.oprindeligTekst ?? egen.tekst : '';
     const fortrudtPaa = valgt ? panelPost(valgt) : egen?.post; // hvor det fortrudte hører til
     let nr = 0;
     let sted: KvitteringPost | undefined;
     const fraStedersPanel = ent === 'steder' && (valgt?.type === 'place' || valgt?.type === 'estate');
+    const erFortrudt = (change: Change) => {
+      efterFortrydelse();
+      if (change.art === 'fortrydNarrativPublicering') setPersonNarrativeRefresh((version) => version + 1);
+      void genhentEfterFortrydRef.current(s, fortrudtPaa);
+    };
     const send = async (change: Change): Promise<FortrydUdfald> => {
       try {
         const res = await submitChange(change, { dryRun, role });
         if (egen && !res.dryRun) {
           setFejlVindue(null);
           saetKvittering({ slags: 'gemt', tekst: medTabtSvar(`Fortrudt: ${oprindelig}`, res.svarTabt), teknisk: tekniskKald(res.call), post: egen.post, fortrudt: true });
+        } else if (egen && !egen.post) {
+          // Uden historik er kvitteringen den eneste vej tilbage: øvelsen må ikke afløse den.
+          setFejlVindue(null);
+          saetKvittering({ ...egen, linjer: [...(egen.linjer ?? []), OEVET_FORTRYDELSE] });
         } else visSvar(change, res, { sted });
-        if (!res.dryRun) {
-          efterFortrydelse();
-          if (change.art === 'fortrydNarrativPublicering') setPersonNarrativeRefresh((version) => version + 1);
-          void genhentEfterFortrydRef.current(s, fortrudtPaa);
-        }
+        if (!res.dryRun) erFortrudt(change);
         return 'ok';
       } catch (e) {
         if (!force && erFortrydKonflikt(String((e as Error)?.message ?? e))) {
@@ -1869,6 +1890,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           return 'konflikt';
         }
         const nyeste = kvitteringNr.current === nr;
+        // Fortrudt i forvejen, fx af et første forsøg uden svar: det, redaktøren bad om, er sket.
+        if (egen && nyeste && erAlleredeFortrudt(String((e as Error)?.message ?? e))) {
+          saetKvittering({ slags: 'gemt', tekst: `Ændringen er allerede fortrudt: ${oprindelig}`, teknisk: egen.teknisk, post: egen.post, fortrudt: true });
+          erFortrudt(change);
+          return 'ok';
+        }
         meldFejl(e);
         // Har ændringen ingen historik at gå til (fx et slettet sted), er kvitteringen den eneste vej til at prøve igen.
         if (egen && !egen.post && nyeste) saetKvittering(egen);
@@ -2163,7 +2190,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         }} />}
       {renderFejlVindue()}
       <SkriveKvittering kvittering={kvittering} onLuk={() => saetKvittering(null)}
-        onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} />
+        onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} onProevIgen={proevOpslagIgen} />
       {renderPicker()}
       {opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
         onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}

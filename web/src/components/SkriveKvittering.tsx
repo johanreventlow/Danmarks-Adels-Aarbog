@@ -17,6 +17,8 @@ export type Kvittering = {
   post?: KvitteringPost;
   /** Det ene ændringssæt, opslaget fandt på handlingens nøgle. */
   saet?: HistorikSaet;
+  /** Opslaget fejlede, og ændringen har ingen historik at gå til: »Prøv igen« slår op på samme nøgle. */
+  opslagFejlet?: { noegle: string; henter: boolean };
   fortrudt?: boolean;
   /** En vej til det sted, ændringen endte på (Steder). */
   vis?: { tekst: string; post: { entity: 'steder'; id: string } };
@@ -53,8 +55,8 @@ const PRIKKER: Record<Kvittering['slags'], string> = { gemt: '#1f8a5b', oevelse:
 const handlingKnap: React.CSSProperties = { border: 0, background: 'transparent', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', padding: '2px 0' };
 
 /** »Fortryd«, når sættet kan fortrydes, eller hvorfor ikke (når der er en grund), og vejen til historikken. */
-function Handlinger({ k, onFortryd, onSeHistorik, onVis }: {
-  k: Kvittering; onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void; onVis?: (p: KvitteringPost) => void;
+function Handlinger({ k, onFortryd, onSeHistorik, onVis, onProevIgen }: {
+  k: Kvittering; onProevIgen?: (noegle: string) => void; onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void; onVis?: (p: KvitteringPost) => void;
 }) {
   if (k.fortrudt) return null;
   const valg = k.saet && k.slags !== 'konflikt' ? fortrydValg(k.saet) : null;
@@ -62,10 +64,15 @@ function Handlinger({ k, onFortryd, onSeHistorik, onVis }: {
   const grund = valg?.slags === 'ingen' && valg.tekst ? oversaetFejl(valg.tekst) : null;
   const historik = k.post && onSeHistorik;
   const vis = onVis ? k.vis : undefined;
-  if (!fortryd && !grund && !historik && !vis) return null;
+  const igen = onProevIgen ? k.opslagFejlet : undefined;
+  if (!fortryd && !grund && !historik && !vis && !igen) return null;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, marginTop: 6, marginLeft: 19 }}>
       {grund ? <span style={{ fontSize: 12.5, color: T.inkMuted }}>{grund}</span> : null}
+      {igen ? <>
+        <span style={{ fontSize: 12.5, color: T.inkMuted }}>Vi kunne ikke hente fortrydelsen.</span>
+        <button type="button" disabled={igen.henter} onClick={() => onProevIgen!(igen.noegle)} style={handlingKnap}>Prøv igen</button>
+      </> : null}
       {fortryd ? <button type="button" onClick={() => onFortryd(k.saet!)} style={handlingKnap}>Fortryd</button> : null}
       {historik ? <button type="button" onClick={() => onSeHistorik(k.post!)} style={handlingKnap}>Se historik</button> : null}
       {vis ? <button type="button" onClick={() => onVis!(vis.post)} style={handlingKnap}>{vis.tekst}</button> : null}
@@ -75,8 +82,8 @@ function Handlinger({ k, onFortryd, onSeHistorik, onVis }: {
 
 // Selve regionen (role="status") er altid monteret, også tom: skærmlæsere melder pålideligt kun om indhold, der
 // ændres i en live-region, som allerede fandtes (#552 M3). Kortet inde i den vises kun, når der er en kvittering.
-export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik, onVis }: {
-  kvittering: Kvittering | null; onLuk: () => void;
+export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik, onVis, onProevIgen }: {
+  kvittering: Kvittering | null; onLuk: () => void; onProevIgen?: (noegle: string) => void;
   onFortryd?: (s: HistorikSaet) => void; onSeHistorik?: (p: KvitteringPost) => void; onVis?: (p: KvitteringPost) => void;
 }) {
   return createPortal(
@@ -90,7 +97,7 @@ export function SkriveKvittering({ kvittering, onLuk, onFortryd, onSeHistorik, o
           </div>
           <button type="button" onClick={onLuk} style={{ border: 0, background: 'transparent', fontSize: 13, fontWeight: 600, color: T.inkMuted, cursor: 'pointer', padding: '2px 6px' }}>Luk</button>
         </div>
-        <Handlinger k={kvittering} onFortryd={onFortryd} onSeHistorik={onSeHistorik} onVis={onVis} />
+        <Handlinger k={kvittering} onFortryd={onFortryd} onSeHistorik={onSeHistorik} onVis={onVis} onProevIgen={onProevIgen} />
         {kvittering.teknisk.trim() !== '' && <details style={{ marginTop: 6, marginLeft: 19 }}>
           <summary style={{ fontSize: 12, color: T.inkMuted, cursor: 'pointer' }}>Teknisk</summary>
           <pre style={{ margin: '6px 0 0', fontFamily: T.mono, fontSize: 11.5, lineHeight: 1.45, color: T.inkSecondary, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 220, overflowY: 'auto' }}>{kvittering.teknisk}</pre>
