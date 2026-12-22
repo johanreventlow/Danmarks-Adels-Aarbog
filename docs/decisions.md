@@ -4,7 +4,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## REVIEW 38: helhedsreview af web og mobil (2026-12-22)
 
-> Rapport: [review 38](reviews/38-helhedsreview-web-mobil-2026-12-22.md). Fundene følges i ét samle-issue.
+> Rapport: [review 38](reviews/38-helhedsreview-web-mobil-2026-12-22.md). Fundene følges i #820.
 
 Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 12 er et forslag, ikke en beslutning. To valg venter
 på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net, og om gæsternes grundmodel må ligge i en færdig fil.
