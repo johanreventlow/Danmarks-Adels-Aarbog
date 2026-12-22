@@ -6,7 +6,7 @@ type LatLon = { lat: number; lon: number };
 type Omtrentlig = 'alle' | 'nogle' | 'ingen';
 
 export type KortSted = { noegle: string; lat: number; lon: number; navn: string; slags: 'gods' | 'sted';
-  antal: number; personer: number; godser: number; daempet: boolean; omtrentlig: Omtrentlig;
+  antal: number; personer: number; vielser: number; godser: number; daempet: boolean; omtrentlig: Omtrentlig;
   egenskaber: KortStedEgenskaber; skyggeM?: number | null };
 export type Kompas = 'N' | 'NØ' | 'Ø' | 'SØ' | 'S' | 'SV' | 'V' | 'NV';
 export type NaerSted = { sted: KortSted; km: number; retning: Kompas | null };
@@ -60,19 +60,12 @@ function opsummer(punkter: SynligtPunkt[]) {
   return { navn, godser, personer, stednavne, godsnavne, omtrentlig, slags };
 }
 
-// Mobilens steder fra kernens samling: tallene (personer + godser) kommer fra kernen, så web og mobil er enige.
+// Mobilens steder fra kernens samling: tallene (rækker: personer, vielser, godser) kommer fra kernen, så web og mobil er enige.
 export function kortSteder(samling: KortSamling, visTal: boolean): KortSted[] {
   const bygSted = (s: KortSamling['steder'][number], graa: boolean): KortSted => {
-    const personer = new Set<string>();
-    const godser = new Set<string>();
-    for (const p of s.punkter) {
-      if (p.personId) personer.add(p.personId);
-      for (const id of p.partnere ?? []) personer.add(id);
-      if (p.estateId) godser.add(p.estateId);
-    }
     return {
       noegle: s.noegle, lat: s.lat, lon: s.lon, navn: s.navn, slags: s.lag.includes('gods') ? 'gods' : 'sted',
-      antal: s.antal, personer: personer.size, godser: godser.size, daempet: graa, omtrentlig: s.omtrentlig,
+      antal: s.antal, personer: s.antalPr.personer, vielser: s.antalPr.vielser, godser: s.antalPr.godser, daempet: graa, omtrentlig: s.omtrentlig,
       egenskaber: kortStedEgenskaber(s, graa, visTal), skyggeM: graa ? null : s.skyggeM ?? null,
     };
   };
