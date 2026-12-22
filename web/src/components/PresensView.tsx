@@ -283,11 +283,11 @@ export default function PresensView(props: {
     return (
       <div style={{ padding: 40 }}>
         {session ? (
-          <Tilstand etiket="Kun for redaktionen" titel="Præsenslisten er ikke åben for medlemmer endnu" handlinger={tilStamtrae}>
+          <Tilstand helSide etiket="Kun for redaktionen" titel="Præsenslisten er ikke åben for medlemmer endnu" handlinger={tilStamtrae}>
             Den viser slægtens nulevende. Indtil reglerne for levende personer er på plads, kan den kun ses af redaktionen.
           </Tilstand>
         ) : (
-          <Tilstand etiket="Kræver login" titel="Præsenslisten er ikke offentlig"
+          <Tilstand helSide etiket="Kræver login" titel="Præsenslisten er ikke offentlig"
             handlinger={<>{onLogin && <button type="button" onClick={onLogin} style={tilstandPrimaer}>Log ind</button>}{tilStamtrae}</>}>
             Den viser slægtens nulevende og kan indtil videre kun ses af redaktionen.
           </Tilstand>

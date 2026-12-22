@@ -391,7 +391,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
         <>
           <View testID="foraelder-raekke" style={raekkeStil} onLayout={(e) => setForaeldreY(e.nativeEvent.layout.y)}>
             {fam.foraeldre.map((p) => (
-              <Pressable key={p.person.id} style={[styles.parentCard, toRammer ? styles.foraelderHalvdel : null, p.konf ? styles.kortUsikker : null]}
+              <Pressable key={p.person.id} accessibilityRole="button" style={[styles.parentCard, toRammer ? styles.foraelderHalvdel : null, p.konf ? styles.kortUsikker : null]}
                 onPress={() => setFocus(p.person.id)}>
                 <View style={{ flexShrink: 1 }}>
                   <Kicker size={8.5} color={Colors.goldInk} style={{ letterSpacing: 8.5 * 0.12 }}>{p.rolle} ▲</Kicker>
@@ -637,7 +637,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                       <Mono size={8} color={Colors.inkMuted} style={{ letterSpacing: 8 * 0.08, textTransform: 'uppercase' }}>Kuld {kuld}</Mono>
                     ) : null}
                     {people.map((p) => (
-                      <Pressable key={p.id} onPress={() => setFocus(p.id, undefined, { noter: false })} style={styles.bCardFallback}>
+                      <Pressable key={p.id} accessibilityRole="button" onPress={() => setFocus(p.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={16}>{p.name}</Serif>
@@ -661,7 +661,11 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                 : col.kind === 'descendant' ? () => selectDescendant(col.depth, p.id)
                 : () => setFocus(p.id, undefined, { noter: false });
               return (
-                <Pressable key={p.id} onPress={onPress} onLongPress={() => nyMidte(p.id)} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
+                <Pressable key={p.id} accessibilityRole="button" accessibilityState={{ selected: sel }}
+                  // Knapperne inde i kortet kan VoiceOver ikke nå; de samme handlinger ligger derfor på kortet.
+                  accessibilityActions={[{ name: 'profil', label: 'Åbn profil' }, ...(visCentrer(p.id, focusId, anchorId) ? [{ name: 'centrer', label: 'Centrér' }] : [])]}
+                  onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'profil') router.push(`/person/${p.id}`); else if (e.nativeEvent.actionName === 'centrer') nyMidte(p.id); }}
+                  onPress={onPress} onLongPress={() => nyMidte(p.id)} style={[styles.bCard, sel ? styles.bCardSelected : styles.bCardIdle]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     {canAnc ? <Serif size={16} color="#bcae93">‹</Serif> : null}
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -671,7 +675,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                     {canDesc ? <Serif size={16} color="#bcae93">›</Serif> : null}
                   </View>
                   {sel ? (
-                    <Pressable onPress={() => router.push(`/person/${p.id}`)} style={styles.bOpenBtn}>
+                    <Pressable accessibilityRole="link" onPress={() => router.push(`/person/${p.id}`)} style={styles.bOpenBtn}>
                       <BtnLabel size={11.5} color={Colors.inkOnInverse}>Åbn profil ›</BtnLabel>
                     </Pressable>
                   ) : null}
@@ -690,7 +694,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                   <View key={group.grade} style={{ gap: 8, marginBottom: 6 }}>
                     <Mono size={9} color={Colors.inkMuted} style={{ lineHeight: 12 }}>{group.note}</Mono>
                     {group.people.map(({ person, kilde }) => (
-                      <Pressable key={person.id} onPress={() => setFocus(person.id, undefined, { noter: false })} style={styles.bCardFallback}>
+                      <Pressable key={person.id} accessibilityRole="button" onPress={() => setFocus(person.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={15}>{person.name}</Serif>
@@ -833,7 +837,13 @@ function VariantC({ model, visForfar, daekket = 0 }: {
     if (selIndex >= 0 && idx !== selIndex && idx >= 0 && idx < sibIds.length) { moveSnapSib(idx - selIndex); haptic(); }
   };
   const tapCard = (d: number, i: number, selIndex: number, id: string) => {
-    if (d !== snapDepth) return;
+    if (d !== snapDepth) {
+      // Et kort i en anden generation: flyt visningen dertil, og vælg personen (R38-32).
+      moveSnapGen(d - snapDepth);
+      if (i !== selIndex) moveSnapSib(i - selIndex, { aktivt: true });
+      haptic();
+      return;
+    }
     if (i === selIndex) { router.push(`/person/${id}`); return; }
     hRefs.current[d]?.scrollTo({ x: i * HSTEP, animated: true });
     glidX.current = i * HSTEP;
@@ -869,7 +879,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
       {/* Bånd over rullefladen, lige under søgefeltet (højde efter teksten, mindst 24 pt): hjælpeteksten øverst, så
           vejbeskrivelsen. Projektejeren 16/12 (#714): båndet flyttede op, så den svævende skifter står på træets farve. */}
       <View testID="generationer-baand" style={styles.snapHintBand} pointerEvents="none">
-        <Mono size={8} color="#bcae93" style={[styles.snapHint, { marginBottom: 3 }]}>
+        <Mono size={8} color={Colors.inkMuted} style={[styles.snapHint, { marginBottom: 3 }]}>
           ↕ generationer · ↔ søskende · ↔ over dig: far / mor
         </Mono>
         {meId == null ? (
@@ -978,7 +988,8 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                   <>
                     <ForaelderRaekke model={model} barn={fokusId} vist={vistForaelder} vistRaekke={r.sibIds} bredde={size.w}
                       traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder}
-                      onTraekStatus={foraelderTraek} onVaelg={(f) => vaelgForaelder(fokusId, f)} />
+                      onTraekStatus={foraelderTraek} onVaelg={(f) => vaelgForaelder(fokusId, f)}
+                      onSoeskende={(id) => tapCard(r.d, r.sibIds.indexOf(id), r.selIndex, id)} />
                   </>
                 ) : (
                 <ScrollView
@@ -1011,7 +1022,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                     // Halvsøskende i forhold til den viste forælder, beregnet som i core (mulige helsøskende mærkes ikke).
                     const halv = isFocusRow && !isSel && !!vistForaelder && erHalvSoeskende(model, fokusId, id, vistForaelder);
                     return (
-                      <Pressable key={id} onPress={() => tapCard(r.d, i, r.selIndex, id)}
+                      <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: isSel }} accessibilityHint={isSel ? 'Åbner profilen' : 'Flytter visningen hertil'} onPress={() => tapCard(r.d, i, r.selIndex, id)}
                         style={[styles.snapCard, isMe && styles.snapCardMe, { opacity: isFocusRow ? (isSel ? 1 : 0.62) : 0.45 }]}>
                         {isMe && (
                           <Mono size={visForfar ? Type.label.fontSize : 7.5} color={Colors.bordeaux}
@@ -1069,7 +1080,7 @@ function fokuserKort(kort: ViewInstance | null) {
 
 function LinjeChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={[styles.linjeChip, active ? styles.linjeChipActive : styles.linjeChipIdle]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[styles.linjeChip, active ? styles.linjeChipActive : styles.linjeChipIdle]}>
       <BtnLabel size={12} color={active ? Colors.inkOnInverse : Colors.inkMuted}>{label}</BtnLabel>
     </Pressable>
   );

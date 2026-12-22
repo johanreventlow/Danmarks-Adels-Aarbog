@@ -1040,3 +1040,68 @@ describe('ufuldstændig indlæsning', () => {
     expect(st().ufuldstaendig).toBe(false);
   });
 });
+
+describe('indlæsning, der trækker ud (#820, R38-14)', () => {
+  beforeEach(() => { loadTiming.langsomtMs = 20; useStore.setState({ modelIdentitet: null }); });
+  afterEach(() => { loadTiming.langsomtMs = 10_000; });
+  const vent = () => new Promise((r) => setTimeout(r, 40));
+
+  test('»Prøv igen« starter et forsøg mere, og et sent svar på det første bruges', async () => {
+    const foerste = deferred<unknown>();
+    mockLoad.mockReturnValueOnce(foerste.promise).mockReturnValue(new Promise(() => undefined));
+    const p = st().load();
+    expect(st().langsomt).toBe(false);
+    await vent();
+    expect(st().langsomt).toBe(true);
+    st().proevIgen();
+    expect(st().langsomt).toBe(false);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    await vent();
+    expect(st().langsomt).toBe(true); // stadig intet svar: beskeden kommer igen
+    foerste.resolve({ ...svar(), sessionsloes: true });
+    await p;
+    expect(st().source).toBe('live');
+  });
+
+  test('hænger det første forsøg, lander det nye', async () => {
+    mockLoad.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValueOnce({ ...svar(), sessionsloes: true });
+    const p = st().load();
+    await vent();
+    st().proevIgen();
+    await p;
+    expect(st().source).toBe('live');
+  });
+
+  test('et svar fra før et identitetsskift kasseres, også efter »Prøv igen«, og uret starter forfra', async () => {
+    useStore.setState({ modelIdentitet: 'u1:redaktion' });
+    const gammel = deferred<unknown>();
+    mockLoad.mockReturnValueOnce(gammel.promise).mockReturnValue(new Promise(() => undefined));
+    void st().load();
+    await vent();
+    st().proevIgen();
+    st().haandterAuthEvent('SIGNED_OUT', null);
+    expect(st().langsomt).toBe(false);
+    gammel.resolve(svar());
+    await flush(); await flush();
+    expect(st().source).toBeNull();
+    expect(st().model).toBeNull();
+  });
+
+  test('fejler det nye forsøg, mens det første hænger, kommer beskeden straks igen', async () => {
+    loadTiming.langsomtMs = 10_000;
+    mockLoad.mockReturnValueOnce(new Promise(() => undefined)).mockRejectedValue(new Error('net'));
+    void st().load();
+    await flush();
+    st().proevIgen();
+    await vent();
+    expect(st().langsomt).toBe(true);
+    expect(st().status).toBe('loading');
+  });
+
+  test('»Prøv igen« gør intet, når data allerede vises', () => {
+    useStore.setState({ status: 'ready', source: 'cache' });
+    st().proevIgen();
+    expect(mockLoad).not.toHaveBeenCalled();
+    expect(st().status).toBe('ready');
+  });
+});

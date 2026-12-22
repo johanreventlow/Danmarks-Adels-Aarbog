@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { vaabenOversigt } from '@daa/core';
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ArmsView } from '../ArmsView';
 import type { MediaItem } from '../../data/media';
 
@@ -64,4 +64,13 @@ describe('ArmsView', () => {
     rerender(<ArmsView oversigt={oversigt()} galleri={null} />);
     expect(screen.queryByText('Våben i Danmarks Adels Aarbog 2018-20')).toBeNull();
   });
+});
+
+it('en fejlet hentning bliver ikke til »Blasonering ikke registreret« (#820, R38-12)', () => {
+  const igen = vi.fn();
+  render(<ArmsView oversigt={oversigt(false)} fejl onProevIgen={igen} />);
+  expect(screen.queryByText('Blasonering ikke registreret.')).toBeNull();
+  expect(screen.getByRole('heading', { level: 1, name: 'Slægtens våben' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+  expect(igen).toHaveBeenCalledTimes(1);
 });

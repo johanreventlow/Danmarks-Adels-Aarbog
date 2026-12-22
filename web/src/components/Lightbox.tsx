@@ -59,7 +59,7 @@ export function Lightbox({ items, index, onClose, onNavigate }: {
   const visInfoBlok = cap || items.length > 1 || m.kreditlinje || kildeLinkOk || m.beskrivelse;
 
   return (
-    <div ref={dialogRef} onClick={onClose} data-overlay role="dialog" aria-modal="true"
+    <div ref={dialogRef} onClick={onClose} data-overlay data-flade-moerk role="dialog" aria-modal="true"
       aria-label={m.titel ? `Billede: ${m.titel}` : 'Billede i fuld størrelse'} style={{
       position: 'fixed', inset: 0, background: 'rgba(10,8,6,.92)', zIndex: 300,
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24,
