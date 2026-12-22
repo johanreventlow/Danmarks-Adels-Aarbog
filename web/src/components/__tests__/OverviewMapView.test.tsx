@@ -218,3 +218,13 @@ it('kunne stederne ikke hentes, siges det med »Prøv igen« i stedet for »inge
   fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
   expect(onProevGeoIgen).toHaveBeenCalled();
 });
+
+it('før modellen og stederne er landet, står der »Indlæser«, ikke »0 steder« (#622)', () => {
+  const uhentet = { geo: EMPTY_GEO, lineage: { byPerson: {}, list: [], navn: {} } } as unknown as Model;
+  for (const model of [null, uhentet]) {
+    const { unmount } = render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
+    expect(screen.getByText('Indlæser kortlagte steder…')).toBeTruthy();
+    expect(screen.queryByText(/0 steder/)).toBeNull();
+    unmount();
+  }
+});

@@ -690,7 +690,6 @@ export default function Folgesvend() {
     // Har modellen punkter med fra før »Prøv igen«, bliver kortet stående, mens de nye hentes. Fejlede sidste hentning, er
     // punkterne ufuldstændige, og så er svaret »henter« og ikke »ingen steder«.
     setGeoLoading(geoFejletRef.current || !model.geo?.points.length);
-    geoFejletRef.current = false;
     const { loadGeo } = model;
     // Svaret hører til den model, det blev hentet for (ikke til en nyere efter log ind/ud eller »Prøv igen«). Et
     // mislykket »Prøv igen« skifter ikke model, og så når svaret stadig frem.
