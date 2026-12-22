@@ -538,6 +538,14 @@ describe('ukendt adresse henter ingen data (#462)', () => {
     expect(mocks.loadModel).toHaveBeenCalledTimes(1);
   });
 
+  test('ekstra led efter en person: »findes ikke« uden kald', async () => {
+    window.history.replaceState({}, '', '/person/1/x');
+    render(<Folgesvend />);
+    await vent();
+    expect(screen.getByRole('heading', { name: 'Siden findes ikke' })).toBeTruthy();
+    for (const h of hentere()) expect(h).not.toHaveBeenCalled();
+  });
+
   test('ukendt slægt beholder sin tekst og henter heller intet', async () => {
     window.history.replaceState({}, '', '/slaegt/findes-ikke');
     render(<Folgesvend />);

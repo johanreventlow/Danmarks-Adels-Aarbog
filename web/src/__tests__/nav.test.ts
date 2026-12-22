@@ -44,12 +44,22 @@ describe('parseFolgesvendPath — ny grammatik', () => {
       expect(parseFolgesvendPath(sti), sti).toEqual({ ...tom, mode: 'ukendtSide' });
     }
   });
+  it('ekstra led efter en kendt side → ukendtSide (#462)', () => {
+    for (const [sti, q = ''] of [['/soeg/a/b'], ['/slaegtskab/x'], ['/person/1/x'], ['/besiddelse/7/x'], ['/min-side/bogmaerker/x'],
+      ['/estate/7/x'], ['/gods/7/x'], ['/soeg/a', '?q=x'], ['/slaegtskab/x', '?a=1&b=2']]) {
+      expect(parseFolgesvendPath(sti, q), sti + q).toEqual({ ...tom, mode: 'ukendtSide' });
+    }
+  });
   it('/index.html (rewrite-målet) og efterstillet skråstreg er stadig kendte', () => {
     expect(parseFolgesvendPath('/index.html')).toEqual({ ...tom, mode: 'home' });
     expect(parseFolgesvendPath('/person/1/').mode).toBe('person');
     expect(parseFolgesvendPath('/besiddelse/7/').mode).toBe('estates');
     expect(parseFolgesvendPath('/slaegtskab/').mode).toBe('relate');
     expect(parseFolgesvendPath('/soeg/').mode).toBe('soeg');
+    expect(parseFolgesvendPath('/soeg/', '?q=x')).toEqual({ ...tom, mode: 'soeg', q: 'x' });
+    expect(parseFolgesvendPath('/estate/7/').omdiriger).toBe('/besiddelse/7');
+    expect(parseFolgesvendPath('/estate/7')).toEqual({ ...tom, mode: 'estates', estateId: '7', omdiriger: '/besiddelse/7' });
+    expect(parseFolgesvendPath('/gods/7')).toEqual({ ...tom, mode: 'estates', estateId: '7', omdiriger: '/besiddelse/7' });
     expect(parseFolgesvendPath('/min-side/bogmaerker/').mode).toBe('bookmarks');
     expect(parseFolgesvendPath('/slaegt/reventlow/').mode).toBe('about');
   });

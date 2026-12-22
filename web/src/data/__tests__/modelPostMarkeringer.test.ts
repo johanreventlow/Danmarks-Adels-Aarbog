@@ -26,6 +26,12 @@ function kaede(t: string, rows: unknown[]) {
 vi.mock('../../supabase', () => ({
   supabase: { from: (t: string) => kaede(t, TABELLER[t] ?? []), rpc: () => kaede('rpc', []) },
 }));
+vi.mock('../genforsoeg', async (orig) => {
+  const m = await orig<typeof import('../genforsoeg')>();
+  // Genforsøget uden ventetid i testen, så intet genforsøg hænger over i næste test.
+  return { ...m, medGenforsoeg: <T,>(hvad: string, _ventMs: number, kald: () => Promise<T>, proevIgen?: (e: unknown) => boolean) => m.medGenforsoeg(hvad, 0, kald, proevIgen) };
+});
+
 const { loadModel } = await import('../model');
 
 describe('loadModel: postmarkeringer', () => {
