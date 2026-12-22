@@ -29,6 +29,11 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
+    // Attrapper, så prøverne kører uden .env.local; alle kald mockes. Vite lader dem gå forud for .env-filerne.
+    env: {
+      VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL ?? 'https://e2e.invalid',
+      VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY ?? 'e2e-attrap',
+    },
   },
   projects: [
     {
