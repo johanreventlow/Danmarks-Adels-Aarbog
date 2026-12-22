@@ -1789,7 +1789,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       if (!res || res.dryRun) return;
       refreshGodser();
       // Gemt: knappen med det samme navn må ikke stå klar til at oprette det igen, heller ikke uden kendt id eller efter »Bliv«.
-      setQuery((q) => (q === navn ? '' : q));
+      setQuery((q) => (q.trim() === navn.trim() ? '' : q));
       const nyId = 'result' in res ? res.result : null;
       if (nyId != null) forladSikkert(() => { setQuery(''); openRecord('estate', String(nyId)); });
     } finally {
