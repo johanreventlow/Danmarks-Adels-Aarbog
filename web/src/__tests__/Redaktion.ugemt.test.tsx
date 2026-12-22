@@ -75,7 +75,7 @@ const medie = (id: string, titel: string) => ({
   antalAfbildet: 0, antalMentions: 0, koeer: [],
 });
 
-// Som main.tsx: under /redaktion vises arbejdsbordet, ellers websiden.
+// Som app.tsx: under /redaktion vises arbejdsbordet, ellers websiden.
 function App() {
   return usePath().startsWith('/redaktion') ? <Redaktion /> : <div>Websiden</div>;
 }
