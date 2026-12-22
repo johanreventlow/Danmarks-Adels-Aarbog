@@ -31,9 +31,9 @@ Fravalgt: kun at fjerne navnet fra de valgte felter.
 
 ## 3. Databasen
 
-**`public.red_rens_navn_i_log(p_person_id bigint, p_steder jsonb) RETURNS jsonb`**, kun `redaktion`.
+**`public.red_rens_navn_i_log(p_person_id bigint, p_steder text[]) RETURNS jsonb`**, kun `redaktion`.
 
-- `p_steder`: 1–200 stk. `{tabel, pk, felt}` fra søgningen; ellers `22023`. Et åbent ændringssæt afvises, som i sletningen.
+- `p_steder`: 1–200 nøgler (`sted`), som søgningen har dannet, så store id'er ikke mister cifre i browseren; ellers `22023`. Et åbent ændringssæt afvises, som i sletningen.
 - Funktionen søger selv igen under låsen med samme navnebygning som trin 1 (en fælles, lukket hjælpefunktion). Er et sted ikke længere et fund, afvises hele
   kaldet (`RENS_STED_AENDRET`).
 - Feltet erstattes i `foer` og `efter` i alle logposter om samme række, hvor feltet rummer navnet. `row_pk`, id'er, typer og datoer røres aldrig.
