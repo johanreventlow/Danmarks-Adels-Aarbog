@@ -126,6 +126,12 @@ describe('KortStedBoks', () => {
       expect(within(raekke).queryAllByRole('button')).toHaveLength(0);
     });
 
+    it('F2: en fødsel med årsspænd vises som »Født 1748–1750« (hele spændet i teksten)', () => {
+      const s = sted([punkt({ personId: 'p1', kind: 'fødsel', aar: aar(1748, 1750) })]);
+      render(<KortStedBoks sted={s} personNavn={personNavn} fokusPersonId="p1" onLuk={() => {}} />);
+      expect(screen.getByText('Født 1748–1750')).toBeTruthy();
+    });
+
     it('fødsel og dåb på samme sted er to rækker', () => {
       const s = sted([punkt({ personId: 'p1', kind: 'fødsel', aar: aar(1700) }), punkt({ personId: 'p1', kind: 'dåb', aar: aar(1701) })]);
       render(<KortStedBoks sted={s} personNavn={personNavn} fokusPersonId="p1" onLuk={() => {}} />);

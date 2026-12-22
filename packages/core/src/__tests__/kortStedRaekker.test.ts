@@ -128,6 +128,17 @@ describe('kortStedRaekker (fokus)', () => {
     expect(r2.map((x) => x.art === 'begivenhed' && x.steder)).toEqual([[], ['Testby (i kirken)']]);
   });
 
+  it('F2/F3: samme begivenhed fra to udgaver er én række med hele spændet og alle præciseringer', () => {
+    const r = kortStedRaekker(sted([
+      punkt({ kind: 'fødsel', aar: aar(1699, 1701) }), punkt({ kind: 'fødsel', aar: aar(1700), detalje: 'i kirken' }),
+      punkt({ kind: 'dåb', aar: aar(1701) }),
+    ]), { navn, fokusPersonId: 'p1' });
+    expect(r.map((x) => x.art === 'begivenhed' && [x.noegle, x.tekst, x.fra, x.til, x.steder])).toEqual([
+      ['b:fødsel', 'Født 1699–1701', 1699, 1701, ['Testby (i kirken)']],
+      ['b:dåb', 'Døbt', 1701, 1701, []],
+    ]);
+  });
+
   it('V1: uden fokus samles fødsel og dåb i én personrække med begge lag-år', () => {
     const r = kortStedRaekker(sted([punkt({ kind: 'fødsel', aar: aar(1700) }), punkt({ kind: 'dåb', aar: aar(1701) })]), { navn });
     expect(r).toHaveLength(1);

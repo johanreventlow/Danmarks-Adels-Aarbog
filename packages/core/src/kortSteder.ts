@@ -345,17 +345,15 @@ export function kortStedRaekker(
       ...aarSpaend(g.punkter), steder: praeciseringer(g.punkter), sortNavn: partnere[0]?.navn ?? '',
     });
   }
-  const set = new Set<string>();
-  for (const p of egne) {
-    const verbum = BEGIVENHED_VERBUM[p.kind];
-    const { fra, til } = aarSpaend([p]);
-    const tekst = verbum.charAt(0).toUpperCase() + verbum.slice(1)
-      + ((p.kind === 'fødsel' || p.kind === 'død') && fra != null ? ` ${fra}` : '');
-    const steder = praeciseringer([p]);
-    const noegle = `b:${p.kind}:${fra}:${til}:${steder.join('|')}`;
-    if (set.has(noegle)) continue; // samme begivenhed fra to udgaver
-    set.add(noegle);
-    raekker.push({ art: 'begivenhed', noegle, kind: p.kind, tekst, fra, til, steder, sortNavn: tekst });
+  // Fokuspersonens egne begivenheder: én række pr. slags (samme begivenhed fra flere udgaver samles), med hele spændet.
+  const prSlags = new Map<GeoKind, GeoPoint[]>();
+  for (const p of egne) prSlags.set(p.kind, [...(prSlags.get(p.kind) ?? []), p]);
+  for (const [kind, ps] of prSlags) {
+    const verbum = BEGIVENHED_VERBUM[kind];
+    const { fra, til } = aarSpaend(ps);
+    const aarTekst = fra == null ? '' : til == null || til === fra ? ` ${fra}` : ` ${fra}–${til}`;
+    const tekst = verbum.charAt(0).toUpperCase() + verbum.slice(1) + (kind === 'fødsel' || kind === 'død' ? aarTekst : '');
+    raekker.push({ art: 'begivenhed', noegle: 'b:' + kind, kind, tekst, fra, til, steder: praeciseringer(ps), sortNavn: tekst });
   }
 
   const aar = (r: KortRaekke) => (r.art === 'gods' ? null : r.fra) ?? Infinity;
