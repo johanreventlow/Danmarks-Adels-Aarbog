@@ -6,7 +6,7 @@ import { T } from '../theme';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import type { Model } from '../data/types';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
-import { EMPTY_GEO, filterByLineage, samlKortSteder, KORT_LAG, type KortLag, type Periode } from '@daa/core';
+import { EMPTY_GEO, filterByLineage, samlKortSteder, stederIHjemomraadet, KORT_LAG, type KortLag, type Periode } from '@daa/core';
 import { ViewHeader } from './primitives';
 import { GeoMap, MapFallback } from './lazyMaps';
 import { KortFejl } from './KortFejl';
@@ -25,6 +25,7 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
   const [aaben, setAaben] = useState<FilterNavn | null>(null);
   const [periode, setPeriode] = useState<Periode | null>(null);
   const [visUdenAar, setVisUdenAar] = useState(true);
+  const [visAlle, setVisAlle] = useState(false); // ellers åbner kortet på Danmark, Holsten og Skåne (R38-19)
   const [udsnit, setUdsnit] = useState<Udsnit | null>(null);
   // Stabil tilstandsværdi: GeoMap tilpasser udsnittet, når samlingen skifter, så lag må ikke være et nyt array pr. gengivelse.
   const [lag, setLag] = useState<KortLag[]>([...KORT_LAG]);
@@ -50,6 +51,8 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
   const { lagtal, udenAar } = samling;
   const antal = samling.steder.length + samling.graa.length;
   const alleSteder = useMemo(() => [...samling.steder, ...samling.graa], [samling]);
+  const hjemme = useMemo(() => stederIHjemomraadet(alleSteder).length, [alleSteder]);
+  const ude = hjemme ? alleSteder.length - hjemme : 0;
   // Kun når kortet er tomt med nogle lag slået fra: er det også tomt med alle lag, er det perioden, ikke lagene, der er skyld.
   const tomMedAlleLag = useMemo(() => {
     if (antal > 0 || lag.length >= KORT_LAG.length) return false;
@@ -67,12 +70,18 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
     : periode ? '' : ' — flere følger efterhånden som slægtens steder kortlægges';
   return (
     <div style={{ padding: '30px clamp(16px, 4vw, 40px) 0' }}>
-    <div style={{ height: smal ? '62vh' : 'calc(100vh - 90px)', minHeight: 335, display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: smal ? '62vh' : 'calc(100vh - 170px)' /* sidehoved, bjælke og luft: hele kortet er på skærmen */, minHeight: 335, display: 'flex', flexDirection: 'column' }}>
       <ViewHeader title="Slægtens kort" />
       <div style={{ fontSize: 14, color: T.inkMuted, marginTop: 4, marginBottom: 12 }}>
         {geoLoading ? 'Indlæser kortlagte steder…'
           : geoFejl ? <KortFejl tekst={allPoints.length ? 'Nogle steder kunne ikke hentes.' : undefined} onProevIgen={onProevGeoIgen} />
           : `${periodeTekst}${antal} ${antal === 1 ? 'sted' : 'steder'} kortlagt${kortlaegning}.`}
+        {!geoLoading && ude > 0 && (
+          <> {ude} ligger uden for Danmark, Holsten og Skåne.{' '}
+            <button type="button" onClick={() => setVisAlle(!visAlle)} style={{ font: 'inherit', fontWeight: 600, color: T.bordeaux, background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline' }}>
+              {visAlle ? 'Tilbage til hjemområdet' : 'Vis alle steder'}
+            </button></>
+        )}
       </div>
       <div style={{ flex: 1, minHeight: 0, paddingBottom: 24 }}>
         {geoFejl && !allPoints.length ? null : geoLoading ? (
@@ -103,6 +112,7 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
               onLukFiltre={() => setAaben(null)}
               tomTekst={tomTekst}
               onUdsnit={setUdsnit}
+              hjemomraadet={!visAlle}
             />
           </Suspense>
         )}

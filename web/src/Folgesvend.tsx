@@ -883,8 +883,8 @@ export default function Folgesvend() {
                   geoLoading={geoLoading} geoFejl={geoFejl} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} meId={meCanon}
                   onVisPraesens={erRedaktoer ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: focusId } }) : undefined}
                   redaktionHref={erRedaktoer ? `/redaktion/person/${focusId}` : undefined} />
-              ) : !model ? <div style={{ padding: 40, color: T.inkMuted }}>Henter …</div> : (
-                <div style={{ padding: 40 }}>
+              ) : !model ? <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter …</div> : (
+                <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
                   <Tilstand helSide etiket="Kan ikke vises" titel="Personen kan ikke vises"
                     handlinger={<Link href={soegPath()} onNavigate={() => goToMode('soeg')} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Søg efter personen</Link>}>
                     Linket kan være forkert, eller personen vises kun for indloggede.
@@ -909,7 +909,7 @@ export default function Folgesvend() {
                   onOpenArms: () => goToMode('arms'),
                   onOpenSlaegt: (aId, bId) => findSlaegtskab(aId, bId),
                   onBrowseAll: () => goToMode('soeg') }} />
-            : mode === 'bookmarks' ? (model ? <BookmarksView model={model} ids={bookmarkIds} sort={bmSort} setSort={setBmSort} onPick={pickBookmark} onRemove={saveOrPrompt} loggedIn={bookmarks.canSave} onRequireLogin={() => setLoginOpen(true)} fejl={bookmarks.fejl} onRetry={bookmarks.genindlaes} /> : <div style={{ padding: 40, color: T.inkMuted }}>Henter…</div>)
+            : mode === 'bookmarks' ? (model ? <BookmarksView model={model} ids={bookmarkIds} sort={bmSort} setSort={setBmSort} onPick={pickBookmark} onRemove={saveOrPrompt} loggedIn={bookmarks.canSave} onRequireLogin={() => setLoginOpen(true)} fejl={bookmarks.fejl} onRetry={bookmarks.genindlaes} /> : <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter…</div>)
             : mode === 'minSide' ? <MinSide model={model} meId={meCanon} onSaetMig={saetMig} />
             : mode === 'kort' ? <OverviewMapView key={slug} model={model} geoLoading={geoLoading} geoFejl={geoFejl} onProevGeoIgen={proevGeoIgen} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
             : mode === 'praesens' ? <PresensView model={model} onPickPerson={visPerson} session={sessionKlar ? session : 'henter'} onLogin={() => setLoginOpen(true)} onGoTree={() => goToMode('tree')} />
@@ -918,7 +918,7 @@ export default function Folgesvend() {
                 visLevende={erRedaktoer} onFiltre={(sti) => navigate(sti, { replace: true, state: window.history.state })} />
             )
             : erUkendt(mode) ? (
-              <div style={{ padding: 40 }}>
+              <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
                 <Tilstand helSide etiket="Findes ikke" titel={mode === 'ukendtSide' ? 'Siden findes ikke' : 'Slægten findes ikke i Aarbogen'}
                   handlinger={<Link href="/" onNavigate={() => goToMode('home')} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til forsiden</Link>}>
                   {mode === 'ukendtSide' ? 'Linket peger på en side, Aarbogen ikke har.' : 'Linket peger på en slægt eller side, Aarbogen ikke har.'}
@@ -986,7 +986,7 @@ function LoginDialog({ login, setLogin, onClose, onSubmit }: {
 // aldrig sider, der ikke findes.
 function Placeholder({ label, onHome }: { label: string; onHome: () => void }) {
   return (
-    <div style={{ padding: 40 }}>
+    <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
       <Tilstand helSide etiket="Ikke bygget endnu" titel={label ? `${label} findes ikke endnu` : 'Siden findes ikke endnu'}
         handlinger={<Link href="/" onNavigate={onHome} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til forsiden</Link>}>
         Den side, linket peger på, er ikke en del af Aarbogen endnu.
