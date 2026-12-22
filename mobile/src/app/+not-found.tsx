@@ -12,7 +12,7 @@ export default function IkkeFundet() {
       <TopBar title="Siden findes ikke" />
       <View style={{ padding: 24, gap: 8, alignItems: 'flex-start' }}>
         <Body>Linket fører ikke til en side i appen.</Body>
-        <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Pressable accessibilityRole="button" onPress={() => router.dismissTo('/')} style={{ minHeight: 44, justifyContent: 'center' }}>
           <BtnLabel color={Colors.bordeaux}>Gå til forsiden</BtnLabel>
         </Pressable>
       </View>

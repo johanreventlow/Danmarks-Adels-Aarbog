@@ -108,7 +108,12 @@ test('ny dag: forsiden skifter dato, når appen kommer frem igen, men ikke samme
   await frem();
   expect(nytSeed).not.toHaveBeenCalled();
   jest.setSystemTime(new Date(2031, 4, 7, 7));
+  const rul = (y: number) => act(async () => { fireEvent.scroll(liste(), { nativeEvent: { contentOffset: { x: 0, y } } }); });
+  await rul(900);
   await frem();
+  expect(nytSeed).not.toHaveBeenCalled(); // midt i læsningen skiftes kortene ikke ud
+  await rul(0);
+  expect(nytSeed).toHaveBeenCalledTimes(1);
   expect(nytSeed).toHaveBeenCalledWith('2031-05-07');
   lyt.mockRestore();
   nytSeed.mockRestore();

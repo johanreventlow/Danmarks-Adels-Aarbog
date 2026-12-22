@@ -107,8 +107,10 @@ it('en anden vej kan vælges, og trinene åbner personerne (#820, lav 10)', () =
     ],
   });
   vis(m);
+  const sig = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
   expect(screen.queryByText('Marie Prøvemor')).toBeNull();
   fireEvent.press(screen.getByRole('button', { name: /via Gerda Opdigtet/ }));
+  expect(sig).toHaveBeenLastCalledWith(expect.stringMatching(/^Trinene viser nu: .* via Gerda Opdigtet\.$/), { queue: true });
   fireEvent.press(screen.getByRole('link', { name: /Marie Prøvemor/ }));
   expect(mockPush).toHaveBeenCalledWith('/person/M');
   fireEvent.press(screen.getByRole('button', { name: /Vis den nærmeste vej igen/ }));

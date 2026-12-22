@@ -9,7 +9,7 @@ import { LoadGate } from '@/components/LoadGate';
 import { PersonPicker } from '@/components/PersonPicker';
 import { TopBar } from '@/components/TopBar';
 import { Body, Kicker, Mono, Serif } from '@/components/Typography';
-import { BEGYND_MED_AFDOED, computeRelationship, ingenForbindelseTekst, trinLed, type RelationResult } from '@daa/core';
+import { BEGYND_MED_AFDOED, computeRelationship, ingenForbindelseTekst, trinLed, type RelationLine, type RelationResult } from '@daa/core';
 import type { Konfidens } from '@/data/types';
 import { chooseMeSlot } from '@/lib/relateSlot';
 import { selectMeId, useStore } from '@/store/useStore';
@@ -67,6 +67,11 @@ export default function RelateScreen() {
   const par = `${relA}|${relB}`;
   const vej = rel?.found && valgtVej?.par === par ? rel.lines.slice(1).find((l) => l.lcaId === valgtVej.lcaId) : undefined;
   const trin = vej?.steps ?? rel?.steps ?? [];
+  // Trinene skifter længere nede på skærmen, så skærmlæseren får valget sagt.
+  const vaelgVej = (l: RelationLine | null) => {
+    setValgtVej(l ? { par, lcaId: l.lcaId } : null);
+    AccessibilityInfo.announceForAccessibilityWithOptions(l ? `Trinene viser nu: ${l.label} via ${l.aner[0]}.` : 'Trinene viser nu den nærmeste vej.', { queue: true });
+  };
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
   const ingen = model && rel && !rel.found && a && b ? ingenForbindelseTekst(model, a.id, b.id) : null;
 
@@ -143,7 +148,7 @@ export default function RelateScreen() {
             <Kicker size={9.5} style={{ marginBottom: 6, letterSpacing: 9.5 * 0.14 }}>Også beslægtet</Kicker>
             {rel.lines.slice(1).map((l) => (
               <Pressable key={l.lcaId} accessibilityRole="button" accessibilityState={{ selected: vej === l }} accessibilityHint="Viser trinene ad denne vej"
-                onPress={() => setValgtVej(vej === l ? null : { par, lcaId: l.lcaId })} style={[styles.alsoRow, vej === l && styles.alsoRowValgt]}>
+                onPress={() => vaelgVej(vej === l ? null : l)} style={[styles.alsoRow, vej === l && styles.alsoRowValgt]}>
                 <Serif size={14} style={{ flex: 1, lineHeight: 16 }}>{l.label}</Serif>
                 {l.usikker ? <Mono size={8} color={Colors.bordeaux} style={{ flexShrink: 0, textTransform: 'uppercase', letterSpacing: 0.5 }}>{konfTekst(l.weakestKonfidens)}</Mono> : null}
                 <Body size={11} color={Colors.inkMuted} style={{ flexShrink: 0 }}>via {l.aner.join(' · ')}</Body>
@@ -157,8 +162,8 @@ export default function RelateScreen() {
           <View style={{ marginTop: 20 }}>
             <Kicker size={9.5} style={{ marginBottom: 4, letterSpacing: 9.5 * 0.14 }}>Forbindelsen, trin for trin</Kicker>
             {vej ? (
-              <Pressable accessibilityRole="button" onPress={() => setValgtVej(null)} style={{ minHeight: 44, justifyContent: 'center' }}>
-                <Body size={12.5} color={Colors.bordeaux}>{vej.label} via {vej.aner.join(' · ')}. Vis den nærmeste vej igen</Body>
+              <Pressable accessibilityRole="button" onPress={() => vaelgVej(null)} style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Body size={12.5} color={Colors.bordeaux}>{vej.label} via {vej.aner[0]}. Vis den nærmeste vej igen</Body>
               </Pressable>
             ) : null}
             {trin.map((s, i) => {

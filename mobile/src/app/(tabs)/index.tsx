@@ -101,15 +101,18 @@ export default function HomeScreen() {
   const [seed, setSeed] = useState(() => newSeed(today));
   const [refreshing, setRefreshing] = useState(false);
   // Har appen ligget åben natten over, skal »På denne dag« følge med, når den kommer frem igen (#820, lav 6).
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (tilstand) => {
-      const nu = todayISO();
-      if (tilstand !== 'active' || nu === today) return;
-      setToday(nu);
-      setSeed(newSeed(nu));
-    });
-    return () => sub.remove();
+  // Skiftet deler nye kort ud, så det sker kun øverst; er læseren midt i listen, venter det, til toppen er nået igen.
+  const oeverst = useRef(true);
+  const foelgDagen = useCallback(() => {
+    const nu = todayISO();
+    if (nu === today || !oeverst.current) return;
+    setToday(nu);
+    setSeed(newSeed(nu));
   }, [today]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (tilstand) => { if (tilstand === 'active') foelgDagen(); });
+    return () => sub.remove();
+  }, [foelgDagen]);
 
   // Første uddeling venter højst FEED_FOERSTE_UDDELING_FRIST_MS på biografierne (spejl af web bfef23bb): de tager
   // ~10 s i prod efter modellen, og læseren må ikke stirre på en tom forside så længe. Fristen regnes fra, at
@@ -318,7 +321,13 @@ export default function HomeScreen() {
         <FlatList
           data={harModel ? shown : []}
           keyExtractor={(item) => item.id}
-          onScroll={(e) => setShowBrand(e.nativeEvent.contentOffset.y > NavigationSize.homeBrandScroll)}
+          onScroll={(e) => {
+            const { y } = e.nativeEvent.contentOffset;
+            setShowBrand(y > NavigationSize.homeBrandScroll);
+            const varOeverst = oeverst.current;
+            oeverst.current = y <= 0;
+            if (oeverst.current && !varOeverst) foelgDagen();
+          }}
           scrollEventThrottle={32}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={Colors.bordeaux} />}
           onEndReached={handleEndReached}

@@ -2550,6 +2550,7 @@ test('en ukendt adresse forklares på dansk og fører til forsiden (#820, lav 7)
   expect(view.getByText('Siden findes ikke')).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Gå til forsiden' }));
   expect(view.getPathname()).toBe('/');
+  expect(router.canGoBack()).toBe(false); // ingen ekstra forside bag forsiden, når man trykker Tilbage på Android
 });
 
 test('alle hverv kan foldes ud på personsiden (#820, lav 5)', async () => {
