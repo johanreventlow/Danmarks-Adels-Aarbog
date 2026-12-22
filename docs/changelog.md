@@ -24,8 +24,10 @@ Databaseændring: blokken `steder-slet` (PR #777), i prod 2026-12-22 (`docs/data
   »Læg sammen…«.
 - Sletningen er én ændring og kan fortrydes fra kvitteringen; stedet og navneformerne kommer da tilbage.
 - Kun redaktionen kan slette (EXECUTE til `authenticated`, ingen anon-grant).
-- Kendte rester: kvitteringen forsvinder ved genindlæsning og faneskift, og der er ingen liste over slettede steder. De 63 ubrugte
-  steder i prod er ikke ryddet op endnu (#746). Mobil følger i #664.
+- Kendte rester: kvitteringen forsvinder ved genindlæsning og faneskift, og der er ingen liste over slettede steder. Mobil
+  følger i #664.
+- **Data, i prod:** de 63 steder, som intet brugte, er slettet (987 → 924). De fleste var rester fra den gamle indlæsning, fx
+  »73 Aar gl.« og »Kiel, 86 Aar«. Ingen oplysninger er ændret. Ét ændringssæt (9902), som kan fortrydes samlet.
 
 ## 2026-12-22 — Ugyldige id'er henter ingen data, og mobilen prøver igen ved opstart
 
