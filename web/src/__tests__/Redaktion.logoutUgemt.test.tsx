@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import { navigate, saetNavigationsvagt, usePath } from '../router';
 import { hentUgemtSpoergsmaal, ugemteFormularer } from '../data/ugemt';
+import { post, saet } from '../test/historikFixtur';
 
 const mocks = vi.hoisted(() => ({
   authCb: null as null | ((event: string, userId: string | null) => void),
@@ -330,6 +331,32 @@ describe('et sent svar rører ikke den næste session', () => {
     await act(async () => { fireEvent.click(knap); mocks.authCb!('SIGNED_IN', 'u2'); });
     await iRo();
     expect(mocks.submitChange).not.toHaveBeenCalled();
+  });
+
+  test.each([['logout', null], ['brugerskift', 'u2']])('en fortrydelse, der er undervejs ved %s, låser ikke Steder for den næste', async (_navn, bruger) => {
+    mocks.hentHistorik.mockResolvedValue({ saet: [saet({ poster: [post(-1)] })], naeste_foer_id: null });
+    mocks.kortListe.mockResolvedValue({ steder: [], godser: [] });
+    mocks.kortRegister.mockResolvedValue([]);
+    const svar = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(svar.promise);
+    const nytSted = () => screen.findByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' });
+    render(<App />);
+    await screen.findByTestId('historik-raekke');
+    live();
+    fireEvent.click(within(screen.getByTestId('historik-raekke')).getByRole('button', { name: 'Fortryd' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('Steder'));
+    expect((await nytSted()).disabled).toBe(true);
+    mocks.currentSession.mockResolvedValue(session('u2'));
+    await send(bruger ? 'SIGNED_IN' : 'SIGNED_OUT', bruger);
+    if (!bruger) await send('SIGNED_IN', 'u2');
+    await iRo();
+    expect((await nytSted()).disabled).toBe(false);
+    const hentet = mocks.kortListe.mock.calls.length;
+    await act(async () => { svar.resolve(gemt()); });
+    await iRo();
+    expect((await nytSted()).disabled).toBe(false);
+    expect(mocks.kortListe.mock.calls.length).toBe(hentet);
   });
 
   test('brugerskift til en anden redaktør: den forriges ugemte tekst er væk, og formularen åbner ren', async () => {

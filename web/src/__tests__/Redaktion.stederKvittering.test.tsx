@@ -1028,6 +1028,25 @@ describe('Steders kvittering', () => {
     expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
   });
 
+  test('er Steder åben og selv i gang, venter fortrydelsen, til ruden er færdig', async () => {
+    await vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    mocks.liste.mockRejectedValueOnce(new Error('Eksempelfejl'));
+    klik('Gem');
+    const fortrydIgen = await fortrydKnap();
+    let hentet!: () => void;
+    const venter = new Promise<void>((r) => { hentet = r; });
+    mocks.liste.mockImplementationOnce(async () => { await venter; return { steder, godser: [] }; });
+    klik('Hent igen');
+    fireEvent.click(fortrydIgen);
+    await iRo();
+    expect(kald('red_fortryd_change_set')).toEqual([]);
+    await act(async () => { hentet(); });
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+  });
+
   test('stedregistrets »Prøv igen« kan ikke afløse en genhentning, der er i gang, så ruden låses op på gamle data', async () => {
     await vis();
     await placer();
