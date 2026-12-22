@@ -2,7 +2,7 @@
 
 Dato: 2026-12-22 · Status: **byggertjekket og reviewet mod koden 22/12, rettet efter begge, afventer projektejerens godkendelse** · Samle-issue: #552 (rører #555, #556, #557, #781)
 Afløser etape 2-5 fra 20/12. Etape 1 ([design](2026-12-20-redaktion-etape1-tillid-design.md)) er uændret.
-Review: byggertjek (Opus) og uafhængigt designreview (Fable, NO-GO med to blokerende fund, begge rettet). Derefter 1 plan-review pr. etape.
+Review: byggertjek (Opus) og uafhængigt designreview i to runder (Fable; tre blokerende fund i alt, alle rettet). Derefter 1 plan-review pr. etape.
 
 Dokumentet har to lag. **Paraplyen** (afsnit 1-6) fastlægger retning, etaper og de valg, der gælder på tværs.
 **Etape 2** (afsnit 7) er beskrevet, så den kan planlægges. Etape 3-5 får hver sit eget korte design, før de planlægges.
@@ -199,23 +199,28 @@ Bøgernes egne ord: …
 |---|---|---|---|
 | **Vi har læst bogen forkert** | Afskriften rettes på stedet; originalen gemmes. Står oplysningen i flere udgaver, vælges bogen først | Den rettede tekst | `red_ret_ocr_felt` eller `red_ret_ocr_paastand`, se nedenfor |
 | **Jeg har en bedre oplysning** | Ny påstand med kilde; bogens bliver stående | **Kun ændringen i navn og leveår øverst. Andre oplysninger er uændrede for læseren indtil etape 3** | `red_edit_oplysning` på den påstand, der er **valgt** nu, og ikke den viste |
+| — fødsel eller død, der kun står i den ældre bog | Ny oplysning på den nyeste udgaves person; den ældres bliver stående | Oplysningen med kilde i fakta-blokken og i leveårene; den ældre bogs ord står fortsat som dens | `red_opret_fakta` |
 | **Stedet er forkert** | Vælg det rigtige sted | Det nye sted | den nuværende »Skift sted«; har stedet en præcisering, linker den til Steder |
 | **Udgaverne er uenige** | Vælg, hvem redaktionen følger | Afgøres i etape 3 | **Kommer i etape 3.** Etape 2 viser uenigheden på linjen |
-| **Tilføj** (tomt felt) | Ny oplysning med kilde | Oplysningen med kilde, når den nyeste udgave er valgt | fødsel og død: `red_upsert_fakta`, så der ikke opstår to; ellers `red_opret_fakta` |
+| **Tilføj** (tomt felt) | Ny oplysning med kilde | Oplysningen med kilde, når den nyeste udgave er valgt | `red_opret_fakta`, også for fødsel og død |
 
 **Bedre oplysning.** At læseren ikke ser den i fakta-blokken, er dagens regel (12/11: blokken viser bogens ord) og ændres ikke
 i etape 2. Men den må ikke være skjult for redaktøren:
 
-- Formularen siger det **før** »Gem«, og kvitteringen gentager det: »Læserne ser den i leveårene« eller »Læserne ser den ikke
-  endnu«.
+- Formularen siger det **før** »Gem«, og kvitteringen gentager det: »Læserne ser den i leveårene«, »Læserne ser den på
+  siden og i leveårene« eller »Læserne ser den ikke endnu«.
 - **Kilden** er påkrævet og vælges med det nuværende kildefelt, også »bogens ord / min vurdering« uden standard (1/12, #389).
   Kravet håndhæves i formularen; databasen tager imod uden.
 - Vælges **samme udgave og »bogens ord«**, er det i virkeligheden en læsefejl: rettelsen ville stå for læseren som bogens egne
-  ord ved siden af den gamle læsning. Formularen sender derfor videre til »Vi har læst bogen forkert«.
+  ord ved siden af den gamle læsning. Formularen sender derfor videre til »Vi har læst bogen forkert«. Er den vej
+  lukket, står grunden der med et link til den gamle skærm.
 - **Rettes redaktørens egen oplysning igen,** erstatter den nye den gamle. I dag bliver den første liggende, og læseren ser den
   under »Andre udsagn«, mens den gældende er skjult. Løsningen er en tilføjelse til `red_edit_oplysning` i PR 2: den kan i samme
-  ændringssæt fjerne den påstand, den erstatter, når den er redaktørens egen (`uforanderlig = false`) og ikke er bogens ord.
-  Alt andet afvises. Den gamle værdi står i historikken og kommer igen ved »Fortryd«. Til PR 2 er i prod, retter PR 1 kun
+  ændringssæt fjerne den påstand, den erstatter, når den er redaktørens egen (`uforanderlig = false`) og ikke er mærket »bogens
+  ord« (`citation.kvalitet = 'primær'`; ikke `udgavens_ord`, som også er sand for ældre rettelser med fritekstkilde). Er den
+  mærket sådan, gemmes rettelsen uden at fjerne noget, for så er den en anden bogs ord. Fjernelsen vælges med en ny parameter,
+  der er slået fra som standard, så den gamle webskærm og mobilen er uændrede. Funktionen tager da samme lås som
+  `red_slet_oplysning`. Den gamle værdi står i historikken og kommer igen ved »Fortryd«. Til PR 2 er i prod, retter PR 1 kun
   bogens oplysninger og linker til den gamle skærm for redaktørens egne.
 - **Hvilken person?** Står linjen i begge udgaver, eller er det fødsel eller død, lægges den på den nyeste udgaves person; har
   den ingen sådan oplysning, tilføjes den dér. Ellers når den aldrig leveårene ved navnet. Andre oplysninger »Kun i« den ældre bog
@@ -233,6 +238,8 @@ rettes én ad gangen.
 en udgave kan holdes ude. Flyttes kun den ene, ville rettelsen selv skabe en uenighed.
 
 **Tilføj** lægges altid på den nyeste udgaves person. Lå den på den ældre, ville læseren ikke se den, når den nyeste er valgt.
+Den laver altid et nyt faktum. `red_upsert_fakta` må ikke bruges her: er feltet tomt, fordi en oplysning er trukket tilbage (fx
+mandens dødsdato hos hustruen), ville den genåbne den gamle, og læseren ville se den forkerte dato som bogens ord.
 
 **Leveårene ved navnet** kommer samlet fra én udgave (24/11). Det giver to kanter i etape 2:
 
@@ -276,7 +283,7 @@ organisationer, før mobilen er med; indtil da kan en ældre telefonudgave stadi
   dag; kaldet og dets fejltekster er nyt i webbens skrivelag. »Tilføj« linker til godsets side, hvor kilden skrives (#749).
 - `relationers_oprindelse` ændres, så dens tjek i `db-verify.sql` følger med. De to nye funktioner føjes til
   de tre `red_*`-lister (`db-rls.sql`, `db-verify.sql`, ACL-blokken i `db-migrations.sql`) og til historikkens regler, så de
-  vises og kan fortrydes.
+  vises og kan fortrydes. `red_edit_oplysning` får ny signatur: den gamle droppes, og dens linjer i de samme lister opdateres.
 
 **PR 1** (kun web) viser embeder og godser uden »Ret« og linker til den gamle skærm for at tilføje. **PR 2**'s databaseblok
 køres i prod efter grøn CI og før merge.
@@ -302,11 +309,12 @@ køres i prod efter grøn CI og før merge.
 1. Kernetests med opdigtede personer: én udgave; enige og uenige udgaver; »Kun i«; markeret post; redaktørens egen
    oplysning valgt; samme oplysning på to fakta; fem rækker. Hver linje peger på de rigtige mål.
 2. **Kernetest af, hvad læseren ser efter hvert svar i 7.3** (fakta-blok og leveår), for en person med én og med to udgaver, før og
-   efter »Fortryd«. Rettes samme oplysning to gange, står den første ingen steder. En tilføjet død ses, når den nyeste udgave er valgt.
+   efter »Fortryd«. Rettes samme oplysning to gange, står den første ingen steder. En tilføjet død ses, når den nyeste udgave er valgt,
+   også når en forkert død tidligere er trukket tilbage; den gamle må ikke komme frem. Fødsel eller død kun i den ældre bog er med.
 3. Web-tests: hvert svar kalder den rigtige funktion med den rigtige påstand; intet kald sker uden »Gem«; teksten om, hvad læserne
    ser, passer til svaret; formularen advarer, når den ældres årstal forsvinder fra navnet; begge veje for »læst forkert«. Én
    Playwright-test af hele vejen fra linje til kvittering.
-4. Læserens og mobilens nuværende tests er uændrede og grønne, bortset fra mobilens test af »+ Tilføj hverv«, hvis den findes. PR 2: databasetest af adgang,
+4. Læserens og mobilens nuværende tests er uændrede og grønne, bortset fra det, der tester mobilens »+ Tilføj hverv«. PR 2: databasetest af adgang,
    kildekrav, uændret bogtekst, »nævnt som« sat og fjernet, afvisning ved forældet tilstand, tilbagetrækning kun af egne embeder,
    erstatning kun af redaktørens egen oplysning, historik og fortrydelse; test af opgradering fra prods version.
 5. Projektejeren gennemfører »ret en person efter bogen«, »bedre oplysning« to gange på samme linje, »tilføj et embede« og »Fortryd« i
@@ -319,7 +327,10 @@ køres i prod efter grøn CI og før merge.
 **Én tidligere afgørelse udvides:** redaktøren må fjerne embeder, redaktøren selv har tilføjet. Beslutningen 20/12 gælder kun
 ejerforhold. Den skrives i `docs/decisions.md` efter ja og bygges i PR 2.
 
-**Én begrænsning består til etape 3:** retter redaktøren en oplysning ud fra en bedre kilde, ser læserne det kun i navn og leveår. Det er
+**En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle forsvinder fra siden, men står i historikken og kan
+hentes tilbage med »Fortryd«. Bøgernes ord slettes aldrig på den måde.
+
+**Én begrænsning består til etape 3:** retter redaktøren en oplysning ud fra en bedre kilde, ser læserne det som hovedregel kun i navn og leveår. Det er
 sådan i dag. Formularen siger det tydeligt, men viser det ikke for læserne.
 
 ## 8. Overladt til byggeren
