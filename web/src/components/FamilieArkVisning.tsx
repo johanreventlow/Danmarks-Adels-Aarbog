@@ -38,7 +38,7 @@ export function familieTitel(ark: FamilieArk, navn: (id: string) => string): str
 }
 
 export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link, kanRedigere, run, spoerg, onTilfoejBarn, onAendret,
-  sources = [], kildelisteFejl = false, dryRun = false, hentning = 'ok', onTabt = () => {} }: {
+  sources = [], kildelisteFejl = false, dryRun = false, hentning = 'ok', onTabt = () => {}, historik }: {
   ark: FamilieArk;
   tvillinger: FamilieArk[];
   personInfo: (id: string) => { navn: string; aar: string };
@@ -55,6 +55,8 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
   hentning?: 'henter' | 'ok' | 'fejl';
   // En ændret formular er lukket, fordi dens plads på arket er væk: linjerne er det, der ikke blev gemt.
   onTabt?: (linjer: string[]) => void;
+  // Familiens ændringshistorik (#552); ejeren giver den kun til redaktionen.
+  historik?: ReactNode;
 }) {
   const navn = (id: string) => personInfo(id).navn;
   const skriv = async (c: Change, titel: string) => { const r = await run(c, titel); if (r && !r.dryRun) { onAendret(); return true; } return false; };
@@ -251,6 +253,8 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
       )}
 
       <div style={{ fontSize: 12, color: T.inkMuted, marginTop: 18 }}>Ændringer af børnene står i historikken på den person, ændringen gjaldt. Ændringer af vielse og skilsmisse har endnu ingen historik her.</div>
+
+      {historik}
     </div>
   );
 }

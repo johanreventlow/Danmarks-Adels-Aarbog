@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), signOut: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonEvidence: vi.fn(),
   fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
-  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), fetchHistorik: vi.fn(),
+  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(), fetchHistorik: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchSletPreview: vi.fn(), fetchForaeldreKonfliktAntal: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchMatchPersoner: vi.fn(), fetchIkkeSammeSomPar: vi.fn(), fetchSammeSomPar: vi.fn(), fetchMatchAudit: vi.fn(), fetchFamilyGraph: vi.fn(),
   kortListe: vi.fn(), kortRegister: vi.fn(),
@@ -57,7 +57,7 @@ vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: (
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik, fetchHistorik: mocks.fetchHistorik,
 }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
@@ -101,6 +101,7 @@ beforeEach(() => {
   for (const f of [mocks.fetchHaendelserForPerson, mocks.fetchStoriesForPerson, mocks.fetchNarrativer, mocks.fetchPersonRelationer,
     mocks.fetchSammeSomLinks, mocks.fetchRedPersonMedia, mocks.fetchEntityRecords, mocks.fetchHistorik,
     mocks.fetchMatchPersoner, mocks.fetchIkkeSammeSomPar, mocks.fetchSammeSomPar, mocks.fetchMatchAudit]) f.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   for (const f of [mocks.fetchForaeldreUkendtMarkering, mocks.fetchForaeldreSlot, mocks.fetchBarnFamilie, mocks.loadModel]) f.mockResolvedValue(null);
   mocks.fetchPersonFamilie.mockResolvedValue({ somPartner: [], somBarn: [] });
   mocks.fetchFamilyGraph.mockResolvedValue({ unions: [], parentChild: [] });

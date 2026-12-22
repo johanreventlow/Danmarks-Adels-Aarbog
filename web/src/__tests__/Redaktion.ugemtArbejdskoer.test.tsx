@@ -19,7 +19,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => ({ persons: [], byId: { '-42': { id: '-42', name: 'Eksempel Person' } } })) }));
 vi.mock('../data/feedPins', () => ({ fetchFeedPinRows: vi.fn(async () => []) }));
 vi.mock('../data/historik', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../data/historik')>()), fetchHistorik: vi.fn(async () => []),
+  ...(await importOriginal<typeof import('../data/historik')>()), hentHistorik: vi.fn(async () => ({ saet: [], naeste_foer_id: null })),
 }));
 vi.mock('../data/kortredaktoer', async (importOriginal) => {
   const steder = [{ id: '-1', navn: 'Eksempelby', type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null,

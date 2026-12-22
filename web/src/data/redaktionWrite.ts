@@ -1243,6 +1243,20 @@ export function erFortrydKonflikt(rawMessage: string): boolean {
   return /afvist.*force/i.test(rawMessage);
 }
 
+/**
+ * Fejlteksten for en fortrydelse, brugt af alle fortrydelser. Konflikten (`erFortrydKonflikt`) afgøres af kalderen først.
+ * `linjer` er den rå besked til fejlvinduet, når teksten ikke siger, hvad databasen afviste.
+ */
+export function fortrydFejlTekst(e: { message: string; code?: string }): string {
+  if (/allerede fortrudt/i.test(e.message)) return 'Ændringen er allerede fortrudt.';
+  const kendt = oversaetFejl(e.message);
+  if (kendt !== e.message) return kendt;
+  if (e.code === '23503') return 'Ændringen kan ikke fortrydes herfra, fordi andet bygger på den.';
+  if (e.code === 'P0001') return FORTRYD_IKKE_HERFRA;
+  return e.message;
+}
+export const FORTRYD_IKKE_HERFRA = 'Ændringen kan ikke fortrydes herfra.';
+
 export type NarrativeRecordErrorState =
   | 'stale_state'
   | 'identity_required'

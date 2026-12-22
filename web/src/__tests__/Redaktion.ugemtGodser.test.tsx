@@ -26,7 +26,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 vi.mock('../supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
 vi.mock('../data/historik', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../data/historik')>()), fetchHistorik: vi.fn(async () => []),
+  ...(await importOriginal<typeof import('../data/historik')>()), hentHistorik: vi.fn(async () => ({ saet: [], naeste_foer_id: null })),
 }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()), submitChange: mocks.submitChange,

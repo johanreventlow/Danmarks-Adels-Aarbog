@@ -1,6 +1,7 @@
 // Redaktion → Steder (#602): arbejdsliste over steder og godser uden (eller med lånt/omtrentligt) punkt og et kort,
 // hvor redaktøren placerer dem. Siden ejer listen og alle skrivninger (submitChange: dry-run/rolle som resten af
 // Redaktion); den valgte række bliver stående efter gem, og et gods går over i det nye godssted.
+import type { HistorikSaet } from '@daa/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { T } from '../../theme';
 import { hentKortredaktoerListe, hentStedRegister, hentStedTyper, vistVedUdenPunkt, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
@@ -8,7 +9,8 @@ import { aendringTekst, tekniskKald } from '../../data/aendringTekst';
 import { oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
 import { fetchHistorik, type HistPost } from '../../data/historik';
 import { forladSikkert, ugemteFormularer, ugemteLinjer, useMeldGemt } from '../../data/ugemt';
-import { HistorikPanel, type FortrydUdfald } from '../HistorikPanel';
+import { HistorikPanel } from '../HistorikPanel';
+import type { useFortryd, FortrydUdfald } from '../useFortryd';
 import { type DryRunTekst, TekniskFold } from './Dialog';
 import { FlytDialog } from './FlytDialog';
 import { Kvittering, type KvitteringData } from './Kvittering';
@@ -73,16 +75,25 @@ const formularNoegle = (change: Change): string | null => {
   return null;
 };
 
+// Kvitteringen her bygger stadig på den gamle historikliste: posten pakkes ind som et sæt uden postliste, så den fælles
+// fortrydelse udføres uden dialog.
+const somSaet = (post: HistPost): HistorikSaet => ({
+  id: Number(post.id), tidspunkt: post.createdAt ?? '', aktoer: null, operation: post.operation ?? '', handling: null,
+  reverteret_af: null, reverterer_id: null, antal_poster: 0, poster: [], linjer: [], antal_linjer: 0, tekstpublicering: [],
+});
+
 const fejlTekst = (e: unknown) => fjernKode(String((e as Error)?.message ?? e));
 
-export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, renderDialog, send = submitChange, onBegynd }: {
+export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, spaerre: deltSpaerre, renderDialog, send = submitChange, onBegynd }: {
   role: string;
   /** Arbejdsbordets skrivevej: den afviser efter logout eller brugerskift (historikken læses før skrivningen). */
   send?: typeof submitChange;
   /** En ny skrivning begynder: ejeren rydder sin gamle kvittering (#552). */
   onBegynd?: () => void;
   dryRun: boolean;
-  fortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
+  fortryd: ReturnType<typeof useFortryd>['fortryd'];
+  /** Tæller op efter en fortrydelse, også en der er udført uden for ruden. */
+  aendringsRevision?: number;
   spaerre?: MutableRefObject<Promise<void> | null>;
   renderDialog?: (props: StedDialogProps) => React.ReactNode;
 }) {
@@ -321,23 +332,28 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
     });
   }
 
-  async function fortrydSted(post: HistPost, force: boolean): Promise<FortrydUdfald> {
+  async function fortrydSted(s: HistorikSaet, valgtPost: { type: string; id: number } | null, force?: boolean): Promise<FortrydUdfald> {
     const operation = tagSpaerren(async () => {
-      const udfald = await fortryd(post, force);
+      const udfald = await fortryd(s, valgtPost, force);
       if (udfald === 'ok' && !dryRun) {
         await genindlaesEfterAendring();
-        setKvittering((k) => k?.fortrydPost?.id === post.id ? { ...k, fortrydPost: null, fortrudt: true } : k);
+        setKvittering((k) => k?.fortrydPost && Number(k.fortrydPost.id) === s.id ? { ...k, fortrydPost: null, fortrudt: true } : k);
       }
       return udfald;
     });
     return operation ?? 'fejl';
   }
+  const fortrydKvittering = (post: HistPost, force: boolean) => fortrydSted(somSaet(post), null, force);
 
-  const godsIder = useMemo(
-    // Et godssteds historik viser de godser, der har stedet som godssted (godssted_for) — ikke sognets uplacerede godser.
-    () => (liste && valgtRaekke?.kind === 'sted' ? liste.steder.find((s) => s.id === valgtRaekke.id)?.godssted_for ?? [] : []),
-    [liste, valgtRaekke],
-  );
+  // En fortrydelse udført andetsteds: hent igen. Udføres den herfra, holdes spærren, og fortrydSted henter selv.
+  const setAendring = useRef(aendringsRevision);
+  useEffect(() => {
+    if (setAendring.current === aendringsRevision) return;
+    setAendring.current = aendringsRevision;
+    if (!spaerre.current) void genindlaesEfterAendring();
+    // Kun en ny fortrydelse udløser hentningen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aendringsRevision]);
 
   function rydFaktavalg() {
     setValgteFakta(new Set());
@@ -434,7 +450,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
         ))}
       </div>
       <div data-scroll style={{ display: 'flex', flexDirection: 'column', flex: 1, height: '100%', minWidth: 0, overflowY: 'auto' }}>
-        {kvittering ? <Kvittering key={kvittering.nummer} {...kvittering} travl={travl} onFortryd={fortrydSted} onVisMaal={(id) => vaelgSted(id)} /> : null}
+        {kvittering ? <Kvittering key={kvittering.nummer} {...kvittering} travl={travl} onFortryd={fortrydKvittering} onVisMaal={(id) => vaelgSted(id)} /> : null}
         {tabt.length ? (
           <div aria-live="polite" style={{ margin: '12px 22px 0', fontSize: 13, color: T.danger }}>
             Stedet kunne ikke længere vises, så dette er ikke gemt:
@@ -474,12 +490,13 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
                 ) : null}
               />
             </div>
-            <details style={{ flexShrink: 0, padding: '0 22px 12px' }}>
-              <summary style={{ cursor: 'pointer', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, margin: '8px 0 10px' }}>Historik</summary>
-              <HistorikPanel key={`${valgtRaekke.noegle}:${revision}`} personId={valgtRaekke.id}
-                subjektType={valgtRaekke.kind === 'gods' ? 'estate' : 'place'} godsIds={godsIder.length > 0 ? godsIder : undefined}
-                dryRun={dryRun} travl={travl} onFortryd={fortrydSted} />
-            </details>
+            {role === 'redaktion' ? (
+              <details style={{ flexShrink: 0, padding: '0 22px 12px' }}>
+                <summary style={{ cursor: 'pointer', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, margin: '8px 0 10px' }}>Historik</summary>
+                <HistorikPanel key={valgtRaekke.noegle} type={valgtRaekke.kind === 'gods' ? 'estate' : 'place'} id={valgtRaekke.id}
+                  revision={revision} dryRun={dryRun} travl={travl} fortryd={fortrydSted} />
+              </details>
+            ) : null}
           </>
         ) : (
           <div style={{ padding: 24, fontSize: 14, color: T.inkMuted }}>

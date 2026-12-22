@@ -162,7 +162,15 @@ function saetSaetning(s: HistorikSaet): string {
   if (s.tekstpublicering.length > 0) return HISTORIK_TEKSTHAENDELSER[s.tekstpublicering[0].event_type] ?? 'Ændring af tekst';
   if (s.reverterer_id !== null) return 'Fortrydelse af en tidligere ændring';
   if (s.handling === null) return 'Samlet ændring';
+  if (s.handling === 'red_publicer_personer' || s.handling === 'red_publicer_udgave') return publiceretSaetning(s);
   return 'Ændring';
+}
+
+/** Kildens egen historik har ingen linjer ved publicering; antallet læses af sættets person-poster. */
+function publiceretSaetning(s: HistorikSaet): string {
+  const n = s.poster.filter((p) => p.type === 'person').length;
+  if (n === 0) return 'Publicerede personer';
+  return `Publicerede ${n} ${n === 1 ? 'person' : 'personer'}`;
 }
 
 export function historikTekst(s: HistorikSaet): { overskrift: string; linjer: string[]; flere: number } {

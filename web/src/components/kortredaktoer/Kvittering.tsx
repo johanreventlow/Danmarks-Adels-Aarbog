@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { HistPost } from '../../data/historik';
 import { T } from '../../theme';
-import type { FortrydUdfald } from '../HistorikPanel';
+import type { FortrydUdfald } from '../useFortryd';
 
 export type KvitteringData = {
   maalId: string;

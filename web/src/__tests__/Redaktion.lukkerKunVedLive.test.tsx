@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonEvidence: vi.fn(),
   fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
-  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), fetchHistorik: vi.fn(),
+  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), hentHistorik: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -30,7 +30,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
@@ -94,7 +94,7 @@ beforeEach(() => {
   mocks.fetchForaeldreSlot.mockResolvedValue(null);
   mocks.fetchBarnFamilie.mockResolvedValue(null);
   mocks.loadModel.mockResolvedValue(null);
-  mocks.fetchHistorik.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
 });
 
 describe.each(STEDER)('Redaktion — $navn lukker kun ved gemt skrivning', (sted) => {

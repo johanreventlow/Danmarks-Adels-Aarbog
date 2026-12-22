@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
   fetchBarnFamilie: vi.fn(),
   fetchLineages: vi.fn(),
   fetchRedObjectMedia: vi.fn(),
-  fetchHistorik: vi.fn(),
+  hentHistorik: vi.fn(),
   loadModel: vi.fn(),
   submitChange: vi.fn(),
 }));
@@ -55,7 +55,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
@@ -92,7 +92,7 @@ beforeEach(() => {
   mocks.fetchForaeldreSlot.mockResolvedValue(null);
   mocks.fetchBarnFamilie.mockResolvedValue(null);
   mocks.fetchLineages.mockResolvedValue([]);
-  mocks.fetchHistorik.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   mocks.fetchRedObjectMedia.mockResolvedValue([]);
   mocks.loadModel.mockResolvedValue(null);
   mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true });

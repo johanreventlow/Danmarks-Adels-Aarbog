@@ -22,7 +22,7 @@ vi.mock('../../../data/historik', async (orig) => ({
   ...(await orig<typeof import('../../../data/historik')>()), fetchHistorik: vi.fn(async () => []),
 }));
 vi.mock('../../HistorikPanel', () => ({
-  HistorikPanel: (p: { onFortryd?: (post: unknown, force: boolean) => unknown }) => <button type="button" onClick={() => void p.onFortryd?.({ id: '-99' }, false)}>Fortryd i historik</button>,
+  HistorikPanel: (p: { fortryd?: (s: unknown, valgt: unknown, force: boolean) => unknown }) => <button type="button" onClick={() => void p.fortryd?.({ id: -99 }, null, false)}>Fortryd i historik</button>,
 }));
 vi.mock('../PlaceringsKort', () => ({ PlaceringsKort: (p: unknown) => { mocks.kort(p); return null; } }));
 vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));

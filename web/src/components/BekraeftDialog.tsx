@@ -16,6 +16,8 @@ export type BekraeftValg = {
   fortrydelse: string;
   farlig?: boolean;
   udfoer: () => Promise<unknown>;
+  /** Kaldes præcis én gang, hvis dialogen forsvinder uden bekræftelse: »Annullér«, Escape, nøgleskift, et nyt spørgsmål eller afmontering. */
+  annuller?: () => void;
 };
 
 // En linje i en bekræftelse: »Etiket: værdi«. Værdien er den, der blev vist, da der blev spurgt.
@@ -63,8 +65,16 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
   const indholdRef = useRef<HTMLDivElement>(null);
   const tekstId = useId();
   const fortrydId = useId();
+  // Spørgsmålet, der endnu ikke er svaret på.
+  const ventende = useRef<BekraeftValg | null>(null);
+  function opgiv() {
+    const valg = ventende.current;
+    ventende.current = null;
+    valg?.annuller?.();
+  }
 
   function nulstil() {
+    opgiv();
     generation.current += 1;
     korerRef.current = false;
     setKorer(false);
@@ -75,7 +85,7 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
   useEffect(() => {
     nulstil();
     // Kun ved skift af nøgle (og ved afmontering, hvor et sent svar skal ignoreres).
-    return () => { generation.current += 1; };
+    return () => { generation.current += 1; opgiv(); };
   }, [noegle]);
 
   // Efter en fejl er »Annullér« igen aktiv; fokus går dertil, så tastaturbrugeren ikke står tabt.
@@ -89,6 +99,8 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
     korerRef.current = false;
     setKorer(false);
     setFejl(null);
+    opgiv();
+    ventende.current = valg;
     setAaben({ valg, noegle });
   }
 
@@ -100,6 +112,7 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
   async function bekraeft() {
     if (korerRef.current || !aaben) return;
     korerRef.current = true;
+    ventende.current = null;
     // Begge knapper bliver spærret; fokus flyttes til beholderen, så browseren ikke mister det.
     indholdRef.current?.focus();
     const min = generation.current;

@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
   fetchBarnFamilie: vi.fn(),
   fetchLineages: vi.fn(),
   fetchRedObjectMedia: vi.fn(),
-  fetchHistorik: vi.fn(),
+  hentHistorik: vi.fn(),
   loadModel: vi.fn(),
   submitChange: vi.fn(),
 }));
@@ -58,7 +58,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
@@ -67,6 +67,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
 }));
 
 import Redaktion from '../Redaktion';
+import { linje, saet } from '../test/historikFixtur';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
 const person = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
@@ -96,7 +97,7 @@ beforeEach(() => {
   mocks.fetchForaeldreSlot.mockResolvedValue(null);
   mocks.fetchBarnFamilie.mockResolvedValue(null);
   mocks.fetchLineages.mockResolvedValue([{ id: 10, source_id: 1, kode: 'A', navn: 'Linje-A', udenforMatchning: false }, { id: 11, source_id: 1, kode: 'B', navn: 'Linje-B', udenforMatchning: false }]);
-  mocks.fetchHistorik.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   mocks.fetchRedObjectMedia.mockResolvedValue([]);
   mocks.loadModel.mockResolvedValue(null);
   mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true });
@@ -104,7 +105,7 @@ beforeEach(() => {
 
 
 const narr = (tekst: string) => [{ id: 1, sourceId: 1, side: null, tekst, privat: false, udgave: null, sourceTitel: 'K' }];
-const post = (id: string, resume: string) => ({ id, hvem: 'x', hvornaar: 'nu', resume, reverteret: false, erFortryd: false, undoKind: 'change_set' as const, canReverse: true });
+const svar = (id: number, navn: string) => ({ saet: [saet({ id, linjer: [linje({ felt: 'navn', foer: 'x', efter: navn })] })], naeste_foer_id: null });
 
 describe('W1 — skrivning afsluttes efter personskift', () => {
   test('A\'s skrivning genindlæser ikke A, når B er valgt; B\'s data står urørt', async () => {
@@ -129,18 +130,18 @@ describe('W1 — skrivning afsluttes efter personskift', () => {
 
 describe('W2 — historik på tværs af personer', () => {
   test('et sent historiksvar for A vises ikke under B', async () => {
-    const a = udsat<ReturnType<typeof post>[]>();
-    const b = udsat<ReturnType<typeof post>[]>();
-    mocks.fetchHistorik.mockImplementation((id: string) => (id === '1' ? a.promise : b.promise));
+    const a = udsat<ReturnType<typeof svar>>();
+    const b = udsat<ReturnType<typeof svar>>();
+    mocks.hentHistorik.mockImplementation((_type: string, id: string) => (id === '1' ? a.promise : b.promise));
     render(<Redaktion />);
-    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledWith('1', 'person'));
+    await waitFor(() => expect(mocks.hentHistorik).toHaveBeenCalledWith('person', '1', null));
     act(() => navigate('/redaktion/person/2'));
-    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledWith('2', 'person'));
-    await act(async () => { b.resolve([post('20', 'Hist-B')]); });
-    expect(await screen.findByText('Hist-B')).toBeTruthy();
-    await act(async () => { a.resolve([post('10', 'Hist-A')]); });
-    expect(screen.queryByText('Hist-A')).toBeNull();
-    expect(screen.getByText('Hist-B')).toBeTruthy();
+    await waitFor(() => expect(mocks.hentHistorik).toHaveBeenCalledWith('person', '2', null));
+    await act(async () => { b.resolve(svar(20, 'Hist-B')); });
+    expect(await screen.findByText(/Hist-B/)).toBeTruthy();
+    await act(async () => { a.resolve(svar(10, 'Hist-A')); });
+    expect(screen.queryByText(/Hist-A/)).toBeNull();
+    expect(screen.getByText(/Hist-B/)).toBeTruthy();
   });
 });
 

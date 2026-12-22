@@ -145,6 +145,27 @@ describe('tekstpublicering', () => {
   }
 });
 
+describe('publicering uden linjer i kildens historik', () => {
+  const post = (id: number, type: 'person' | 'estate' = 'person') => ({ type, id, navn: 'Eksempel' });
+  for (const handling of ['red_publicer_personer', 'red_publicer_udgave']) {
+    it(`${handling}: antallet af person-poster står i overskriften`, () => {
+      const s = saet({ handling, linjer: [], antal_linjer: 0, antal_poster: 3, poster: [post(-1), post(-2), post(-3, 'estate')] });
+      expect(historikTekst(s).overskrift).toBe('Publicerede 2 personer');
+    });
+  }
+  it('én person', () => {
+    expect(historikTekst(saet({ handling: 'red_publicer_udgave', linjer: [], antal_linjer: 0, poster: [post(-1)] })).overskrift)
+      .toBe('Publicerede 1 person');
+  });
+  it('ingen person-poster tilbage: intet tal', () => {
+    expect(historikTekst(saet({ handling: 'red_publicer_udgave', linjer: [], antal_linjer: 0, poster: [] })).overskrift)
+      .toBe('Publicerede personer');
+  });
+  it('andre handlinger uden linjer hedder fortsat »Ændring«', () => {
+    expect(historikTekst(saet({ handling: 'red_set_koen', linjer: [], antal_linjer: 0, poster: [post(-1)] })).overskrift).toBe('Ændring');
+  });
+});
+
 describe('drift mod databasen', () => {
   const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
   const start = schema.indexOf('CREATE OR REPLACE FUNCTION private.historik_linjer_for(');

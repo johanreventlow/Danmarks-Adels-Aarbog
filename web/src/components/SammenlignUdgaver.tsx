@@ -16,6 +16,8 @@ import {
 import { oversaetFejl, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
 import { SkriveKvittering, kvitteringFraSvar, type Kvittering } from './SkriveKvittering';
 import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './BekraeftDialog';
+import { HistorikPanel } from './HistorikPanel';
+import type { useFortryd } from './useFortryd';
 import {
   beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, sammeSomRetning, scorePersonPar,
   type ArbejdslistePerson, type Kandidat,
@@ -82,7 +84,7 @@ const antalPersoner = (n: number) => `${n} ${n === 1 ? 'person' : 'personer'}`;
 // Det, redaktøren skal vide, før noget publiceres (samme ordlyd ved »valgte« og »hele udgaven«).
 const PUBLICERING_FORBEHOLD: ReactNode = 'Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.';
 
-export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, onBegynd, onSvar }: {
+export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, onBegynd, onSvar, revision = 0, aendringsRevision = 0, fortryd }: {
   role?: string; dryRun?: boolean;
   /** Arbejdsbordets skrivevej: den afviser efter logout eller brugerskift, så en samlet afvisning ikke fortsætter i en andens navn. */
   send?: typeof submitChange;
@@ -90,6 +92,11 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   onBegynd?: () => void;
   /** Svaret på en skrivning (øvelse eller LIVE) vises som kvittering af ejeren; uden den viser komponenten selv én. */
   onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown }) => void;
+  // Historikpanelet for udgavens publiceringer (#552); uden `fortryd` vises det ikke.
+  revision?: number;
+  /** Tæller op efter en fortrydelse: fanen henter sine data igen. */
+  aendringsRevision?: number;
+  fortryd?: ReturnType<typeof useFortryd>['fortryd'];
 }) {
   // Cachen rummer levende og skjulte personer og overlever et brugerskift i samme fane: kun redaktøren må se den.
   const cache = role === 'redaktion' ? senesteDatasaet : null;
@@ -131,6 +138,14 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   const spoergAndreRoller = (tekst: string) => role === 'redaktion' || window.confirm(tekst);
   const spoerg = (valg: BekraeftValg) => spoergKunForRedaktionen(role, spoergRedaktion,
     (titel, tekst) => setFejl(`${titel}: ${tekst}`))(valg);
+
+  const setAendring = useRef(aendringsRevision);
+  useEffect(() => {
+    if (setAendring.current === aendringsRevision) return;
+    setAendring.current = aendringsRevision;
+    rydSammenlignCache();
+    setRefresh((r) => r + 1);
+  }, [aendringsRevision]);
 
   useEffect(() => {
     let alive = true;
@@ -939,6 +954,13 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
                 </ul>
               </>
             )}
+        </section>
+      )}
+
+      {aktivFane === 'historik' && role === 'redaktion' && fortryd && nyKildeId != null && (
+        <section style={{ marginTop: '.75rem' }}>
+          <h3>Udgavens publiceringer</h3>
+          <HistorikPanel key={nyKildeId} type="source" id={String(nyKildeId)} revision={revision} dryRun={dryRun} fortryd={fortryd} />
         </section>
       )}
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { linje, saet } from '../../../test/historikFixtur';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +7,7 @@ import type { ComponentProps } from 'react';
 import { hentKortredaktoerListe, hentNavneformer, hentStedBrug, hentStedRegister, type KortSted, type Navneform } from '../../../data/kortredaktoer';
 import { mapHistRow } from '../../../data/historik';
 import { strukturFejl, submitChange } from '../../../data/redaktionWrite';
-import type { FortrydUdfald } from '../../HistorikPanel';
+import type { FortrydUdfald } from '../../useFortryd';
 import { Kvittering } from '../Kvittering';
 import { SammenlaegDialog } from '../SammenlaegDialog';
 import { StedPlacering } from '../StedPlacering';
@@ -55,6 +56,10 @@ const form = (detalje: string | null, over: Partial<Navneform> = {}): Navneform 
 });
 const SVAR = { flyttet_fakta: 3, flyttet_godser: 1, flyttet_boern: 0, koordinat: null, opslag_aendret: true };
 const POST = { id: 9, actor_navn: 'Testredaktør', created_at: '2026-01-02T09:00:00Z', operation: 'steder', summary: 'Sammenlagde teststeder', reverterer_id: null };
+// Samme sæt som POST, i panelets form (`red_historik`). Posterne nævner det sted, panelet står på, så intet spørges.
+const SAET = saet({ id: 9, handling: 'sted_sammenlaeg', poster: [{ type: 'place', id: 4, navn: 'Testrup Kirke' }],
+  linjer: [linje({ slags: 'sted', felt: 'navn', foer: 'koret', efter: 'Testrup Kirke' })] });
+const SAET_TEKST = 'Rettede sted, navn: koret → Testrup Kirke';
 const TIDLIGERE = { ...POST, id: 8, operation: 'kortredaktoer', summary: 'Placerede teststed', created_at: '2026-01-01T09:00:00Z' };
 const DETALJE = 'Detalje (vises ved begivenheden i Livsrejse og på kortet)';
 const dialog = () => within(screen.getByRole('dialog'));
@@ -105,7 +110,8 @@ beforeEach(() => {
   });
   let opslag = 0;
   rpc.mockReset().mockImplementation(async (fn: string, args: { p_id: number }) => ({
-    data: fn === 'hist_for_subjekt' && args.p_id === 4 ? (++opslag === 1 ? [TIDLIGERE] : [POST, TIDLIGERE]) : [],
+    data: fn === 'red_historik' ? { saet: args.p_id === 4 ? [SAET] : [], naeste_foer_id: null }
+      : fn === 'hist_for_subjekt' && args.p_id === 4 ? (++opslag === 1 ? [TIDLIGERE] : [POST, TIDLIGERE]) : [],
     error: null,
   }));
 });
@@ -483,7 +489,7 @@ describe('Læg sammen gennem StedPlacering', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Søg på navn').value).toBe('');
     expect(screen.getByRole('button', { name: 'Alle' }).getAttribute('aria-pressed')).toBe('true');
     const historik = screen.getByText('Historik', { selector: 'summary' }).parentElement!;
-    expect(await within(historik).findByText(POST.summary)).toBeTruthy();
+    expect(await within(historik).findByText(SAET_TEKST)).toBeTruthy();
   });
 
   it.each(['klik', 'Enter'])('bevarer kvitteringen ved automatisk målskift og rydder den ved %s på en række', async (handling) => {
@@ -538,10 +544,10 @@ describe('Læg sammen gennem StedPlacering', () => {
     await userEvent.click(sammenlaeg());
     await screen.findByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder');
     await userEvent.click(kvittering().getByRole('button', { name: 'Fortryd' }));
-    expect(fortryd).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: '9' }), false);
+    expect(fortryd).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 9 }), null, false);
     expect(kvittering().getByRole('button', { name: 'Annullér' })).toBeTruthy();
     await userEvent.click(kvittering().getByRole('button', { name: 'Fortryd alligevel' }));
-    expect(fortryd).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: '9' }), true);
+    expect(fortryd).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 9 }), null, true);
     expect(await kvittering().findByText('Fortrudt.')).toBeTruthy();
     expect(kvittering().getByText('Ændring i ›Testrup Kirke‹')).toBeTruthy();
     expect(kvittering().getByText('Før fortrydelsen:')).toBeTruthy();
@@ -556,9 +562,9 @@ describe('Læg sammen gennem StedPlacering', () => {
     if (dryRun) side.dryRun();
     const overskrift = screen.getByText('Historik', { selector: 'summary' });
     await userEvent.click(overskrift);
-    const post = await within(overskrift.parentElement!).findByText(POST.summary);
+    const post = await within(overskrift.parentElement!).findByText(SAET_TEKST);
     await userEvent.click(within(post.parentElement!).getByRole('button', { name: 'Fortryd' }));
-    expect(side.fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '9' }), false);
+    expect(side.fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), { type: 'place', id: 4 }, false);
     if (dryRun) {
       expect(kvittering().getByRole('button', { name: 'Fortryd' })).toBeTruthy();
     } else {
@@ -574,7 +580,7 @@ describe('Læg sammen gennem StedPlacering', () => {
     await screen.findByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder');
     side.dryRun();
     await userEvent.click(kvittering().getByRole('button', { name: 'Fortryd' }));
-    expect(side.fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '9' }), false);
+    expect(side.fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), null, false);
     expect(kvittering().getByRole('button', { name: 'Fortryd' })).toBeTruthy();
     expect(kvittering().queryByText('Fortrudt.')).toBeNull();
   });
@@ -587,7 +593,7 @@ describe('Læg sammen gennem StedPlacering', () => {
     const gammelFortryd = kvittering().getByRole('button', { name: 'Fortryd' });
     const overskrift = screen.getByText('Historik', { selector: 'summary' });
     await userEvent.click(overskrift);
-    const historikPost = await within(overskrift.parentElement!).findByText(POST.summary);
+    const historikPost = await within(overskrift.parentElement!).findByText(SAET_TEKST);
     const historikFortryd = within(historikPost.parentElement!).getByRole('button', { name: 'Fortryd' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Læg sammen…' }));

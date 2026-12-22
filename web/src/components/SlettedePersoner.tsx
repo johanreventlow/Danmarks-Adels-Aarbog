@@ -3,7 +3,7 @@
 // (red_fortryd_change_set). En person slettet helt (GDPR) står ikke her: den sletning tager historikken med.
 import { useEffect, useRef, useState } from 'react';
 import { fetchSlettedePersoner, type SlettetPerson } from '../data/redaktionRead';
-import { erFortrydKonflikt, oversaetFejl } from '../data/redaktionWrite';
+import { erFortrydKonflikt, fortrydFejlTekst, oversaetFejl } from '../data/redaktionWrite';
 import { T } from '../theme';
 
 type Props = {
@@ -69,7 +69,7 @@ export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, f
       const raw = String((e as Error)?.message ?? e);
       // Nyere ændringer rører samme data: tilbyd tvangsvalget som i historikpanelet (HistorikPanel.tsx).
       if (!force && erFortrydKonflikt(raw)) setKonfliktId(r.changeSetId);
-      else setRowFejl((f) => ({ ...f, [r.changeSetId]: oversaetFejl(raw) }));
+      else setRowFejl((f) => ({ ...f, [r.changeSetId]: fortrydFejlTekst({ message: raw, code: (e as { code?: string }).code }) }));
     } finally { writing.current = false; setBusy(null); }
   };
 

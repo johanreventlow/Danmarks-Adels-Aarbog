@@ -31,7 +31,7 @@ vi.mock('../data/familieArk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/familieArk')>()), fetchFamilieArk: mocks.fetchFamilieArk,
 }));
 vi.mock('../data/historik', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../data/historik')>()), fetchHistorik: vi.fn(async () => []),
+  ...(await importOriginal<typeof import('../data/historik')>()), hentHistorik: vi.fn(async () => ({ saet: [], naeste_foer_id: null })),
 }));
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({

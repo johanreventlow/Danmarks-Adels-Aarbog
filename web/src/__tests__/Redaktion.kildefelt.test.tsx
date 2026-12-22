@@ -2,6 +2,7 @@
 // #389: Redaktions fire kildefelter (tilføj oplysning, ny oplysning, ret oplysning, »forældre ukendt«) bruger KildeFelt —
 // bog, trykt side, »bogens ord / min vurdering« og note. Formularerne venter på run(), og en KILDE_-fejl fra databasen
 // står ved feltet, mens indtastningen bevares. Eksempeldata er opdigtede (negative id'er).
+import { saet } from '../test/historikFixtur';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
@@ -26,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   fetchBarnFamilie: vi.fn(),
   loadModel: vi.fn(),
   submitChange: vi.fn(),
-  fetchHistorik: vi.fn(),
+  hentHistorik: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -55,7 +56,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
@@ -150,7 +151,7 @@ beforeEach(() => {
   mocks.fetchForaeldreSlot.mockResolvedValue(null);
   mocks.fetchBarnFamilie.mockResolvedValue(null);
   mocks.loadModel.mockResolvedValue(null);
-  mocks.fetchHistorik.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   mocks.submitChange.mockResolvedValue(ok());
 });
 
@@ -326,9 +327,10 @@ describe('Redaktion — øvetilstand: bånd og kontakt', () => {
 });
 
 describe('Redaktion — fortryd fra historikken giver kvittering', () => {
-  const post = { id: '-100', hvem: 'Opdigtet Redaktør', hvornaar: 'i går', resume: 'Opdigtet ændring', reverteret: false, erFortryd: false, undoKind: 'change_set' as const };
+  // Sættet nævner ingen post: så fortrydes der uden dialog.
+  const SAET = saet({ id: 900001, poster: [], antal_poster: 0 });
   const fortryd = async () => {
-    mocks.fetchHistorik.mockResolvedValue([post]);
+    mocks.hentHistorik.mockResolvedValue({ saet: [SAET], naeste_foer_id: null });
     render(<Redaktion />);
     return screen.findByRole('button', { name: 'Fortryd' });
   };
@@ -336,7 +338,7 @@ describe('Redaktion — fortryd fra historikken giver kvittering', () => {
   test('i øvetilstand: kvittering uden dialog, og intet er fortrudt', async () => {
     fireEvent.click(await fortryd());
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-    expect(sendt()).toMatchObject({ art: 'fortryd', payload: { changeSetId: '-100', force: false } });
+    expect(sendt()).toMatchObject({ art: 'fortryd', payload: { changeSetId: '900001', force: false } });
     expect((await screen.findByRole('status')).textContent).toContain('Øvetilstand: ville fortryde en ændring. Intet er gemt.');
     expect(screen.queryByRole('dialog')).toBeNull();
   });

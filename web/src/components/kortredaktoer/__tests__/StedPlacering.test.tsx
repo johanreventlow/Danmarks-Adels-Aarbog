@@ -6,7 +6,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KortGods, KortListe, KortSted } from '../../../data/kortredaktoer';
 import type { HistPost } from '../../../data/historik';
-import type { FortrydUdfald } from '../../HistorikPanel';
+import type { HistorikSaet } from '@daa/core';
+import type { FortrydUdfald } from '../../useFortryd';
+import { saet } from '../../../test/historikFixtur';
 import { Kvittering } from '../Kvittering';
 import { StedPlacering } from '../StedPlacering';
 
@@ -32,12 +34,12 @@ vi.mock('../../../data/redaktionWrite', async (orig) => ({
 }));
 vi.mock('../../HistorikPanel', () => ({
   HistorikPanel: (p: {
-    personId: string; subjektType: string; godsIds?: string[]; dryRun?: boolean;
-    onFortryd?: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
+    type: string; id: string; revision: number; dryRun?: boolean;
+    fortryd?: (s: HistorikSaet, valgt: { type: string; id: number }, force?: boolean) => Promise<FortrydUdfald>;
   }) => (
     <>
-      <div data-testid="historik" data-dry-run={p.dryRun}>{`${p.subjektType}:${p.personId}:${(p.godsIds ?? []).join(',')}`}</div>
-      <button type="button" onClick={() => void p.onFortryd?.(POST, false)}>Fortryd fra Historik</button>
+      <div data-testid="historik" data-dry-run={p.dryRun} data-revision={p.revision}>{`${p.type}:${p.id}`}</div>
+      <button type="button" onClick={() => void p.fortryd?.(SAET, { type: p.type, id: Number(p.id) }, false)}>Fortryd fra Historik</button>
     </>
   ),
 }));
@@ -64,6 +66,7 @@ const LISTE: KortListe = {
 
 const visFejl = (m: string) => Object.assign(new Error(m), { code: '55000' });
 const POST: HistPost = { id: '42', hvem: 'Testredaktør', hvornaar: '', resume: 'Rettede Testby', reverteret: false, erFortryd: false };
+const SAET = saet({ id: 42 });
 const GEMT = { dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null };
 const monter = (dryRun = false, spaerre?: ComponentProps<typeof StedPlacering>['spaerre']) => {
   const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
@@ -126,10 +129,10 @@ describe('StedPlacering', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
     await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
     expect(mocks.submit.mock.calls[0][0]).toMatchObject({ art: 'placerGods', estateId: '9', lat: 55.1, lon: 10.2, sikkerhed: 'sikker' });
-    await waitFor(() => expect(screen.getByTestId('historik').textContent).toBe('place:77:9'));
+    await waitFor(() => expect(screen.getByTestId('historik').textContent).toBe('place:77'));
   });
 
-  it('et sogn viser ikke historik for de uplacerede godser i sognet; godssted_for gør det kun for det eget godssted', async () => {
+  it('historikken hører til det valgte sted alene (red_historik dækker selv stedets godser)', async () => {
     mocks.liste.mockResolvedValue({
       steder: [sted('1', 'Testsogn', { type: 'sogn', lat: 55, lon: 10 }), sted('77', 'Testgård', { type: 'gods', parent_id: '1', lat: 55.1, lon: 10.2, godssted_for: ['9'] })],
       godser: [gods('8', 'Testgods i sognet', { sted_id: '1' })],
@@ -137,9 +140,9 @@ describe('StedPlacering', () => {
     monter();
     await userEvent.click(await screen.findByRole('button', { name: 'Alle' }));
     await userEvent.click(await screen.findByText('Testsogn'));
-    expect(screen.getByTestId('historik').textContent).toBe('place:1:');
+    expect(screen.getByTestId('historik').textContent).toBe('place:1');
     await userEvent.click(screen.getAllByText('Testgård')[0]);
-    expect(screen.getByTestId('historik').textContent).toBe('place:77:9');
+    expect(screen.getByTestId('historik').textContent).toBe('place:77');
   });
 
   it('Enter og mellemrum på en listerække vælger rækken og rydder fejl og besked', async () => {
@@ -399,7 +402,7 @@ describe('StedPlacering · fælles spærre', () => {
     fortryd.mockReturnValue(new Promise((resolve) => { frigiv = resolve; }));
     await aabnSted();
     await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
-    expect(fortryd).toHaveBeenCalledWith(POST, false);
+    expect(fortryd).toHaveBeenCalledWith(SAET, expect.anything(), false);
     await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
     expect(mocks.submit).not.toHaveBeenCalled();
 
@@ -418,7 +421,7 @@ describe('StedPlacering · fælles spærre', () => {
     foerste.fortryd.mockReturnValue(new Promise((resolve) => { frigiv = resolve; }));
     await aabnSted();
     await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
-    expect(foerste.fortryd).toHaveBeenCalledWith(POST, false);
+    expect(foerste.fortryd).toHaveBeenCalledWith(SAET, expect.anything(), false);
     foerste.unmount();
 
     monter(false, spaerre);
@@ -481,7 +484,7 @@ describe('StedPlacering · fælles spærre', () => {
     await aabnSted();
     expect(screen.getByTestId('historik').getAttribute('data-dry-run')).toBe('true');
     await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
-    expect(fortryd).toHaveBeenCalledWith(POST, false);
+    expect(fortryd).toHaveBeenCalledWith(SAET, expect.anything(), false);
     expect(mocks.liste).toHaveBeenCalledTimes(1);
     expect(mocks.register).toHaveBeenCalledTimes(1);
     expect(mocks.brug.mock.calls).toEqual([['3']]);
@@ -567,5 +570,22 @@ describe('Kvittering', () => {
     expect(screen.getByText('Ændring i ›Testby‹')).toBeTruthy();
     expect(screen.getByText('Fortryd i ›Testby‹s Historik')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('StedPlacering og den fælles fortrydelse', () => {
+  it('en fortrydelse udført uden for ruden henter listen igen', async () => {
+    const props = { role: 'redaktion', dryRun: false, fortryd: vi.fn() };
+    const { rerender } = render(<StedPlacering {...props} aendringsRevision={0} />);
+    await screen.findByText('Teststed');
+    expect(mocks.liste).toHaveBeenCalledTimes(1);
+    rerender(<StedPlacering {...props} aendringsRevision={1} />);
+    await waitFor(() => expect(mocks.liste).toHaveBeenCalledTimes(2));
+  });
+
+  it('et medlem får intet historikpanel', async () => {
+    render(<StedPlacering role="medlem" dryRun fortryd={vi.fn()} />);
+    await userEvent.click(await screen.findByText('Teststed'));
+    expect(screen.queryByTestId('historik')).toBeNull();
   });
 });

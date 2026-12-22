@@ -32,7 +32,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
 vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: vi.fn().mockResolvedValue([]),
+  hentHistorik: vi.fn().mockResolvedValue({ saet: [], naeste_foer_id: null }),
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),

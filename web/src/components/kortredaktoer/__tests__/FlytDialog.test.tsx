@@ -7,7 +7,7 @@ import {
   type KortSted, type Navneform, type StedBrug as StedBrugData,
 } from '../../../data/kortredaktoer';
 import { submitChange } from '../../../data/redaktionWrite';
-import type { FortrydUdfald } from '../../HistorikPanel';
+import type { FortrydUdfald } from '../../useFortryd';
 import { FlytDialog } from '../FlytDialog';
 import { StedPlacering } from '../StedPlacering';
 
@@ -325,7 +325,7 @@ it('rydder en ny afkrydsning ved et vellykket fortryd på samme sted', async () 
   expect(afkrydsninger()[0].checked).toBe(true);
   await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
   expect(await screen.findByText('Fortrudt.')).toBeTruthy();
-  expect(fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '9' }), false);
+  expect(fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), null, false);
   expect((await brugAf().findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
   expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
 });

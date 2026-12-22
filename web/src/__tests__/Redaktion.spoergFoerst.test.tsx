@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
   fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), fetchLineages: vi.fn(), fetchRedObjectMedia: vi.fn(),
-  fetchHistorik: vi.fn(), fetchMediaAnvendelse: vi.fn(), fetchMediaFakta: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(),
+  hentHistorik: vi.fn(), fetchMediaAnvendelse: vi.fn(), fetchMediaFakta: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -37,7 +37,7 @@ vi.mock('../data/media', async (importOriginal) => ({
 }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: mocks.fetchHistorik,
+  hentHistorik: mocks.hentHistorik,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
@@ -111,7 +111,7 @@ beforeEach(() => {
   mocks.fetchBarnFamilie.mockResolvedValue(null);
   mocks.fetchLineages.mockResolvedValue([]);
   mocks.fetchRedObjectMedia.mockResolvedValue([]);
-  mocks.fetchHistorik.mockResolvedValue([]);
+  mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
   mocks.fetchMediaAnvendelse.mockResolvedValue(anvendelse);
   mocks.fetchMediaFakta.mockResolvedValue(new Map([
     ['-42', { fotograf: { factId: '-77', vaerdi: 'Eksisterende Fotograf', dateMin: null, dateMax: null, dateQualifier: null, dateRaw: null } }]]));

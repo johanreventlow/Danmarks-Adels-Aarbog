@@ -21,14 +21,15 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange as sendAendring, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change, type RpcCall } from './data/redaktionWrite';
+import { submitChange as sendAendring, describeCall, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change, type RpcCall } from './data/redaktionWrite';
 import { SkriveKvittering, byggKvittering, kvitteringFraSvar, type Kvittering } from './components/SkriveKvittering';
 import { Dialog } from './components/kortredaktoer/Dialog';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
-import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
+import { HistorikPanel } from './components/HistorikPanel';
+import { useFortryd, type FortrydUdfald } from './components/useFortryd';
 import { GodsRedigering } from './components/GodsRedigering';
 import { VaabenEjere } from './components/VaabenEjere';
 import { StedPlacering } from './components/kortredaktoer/StedPlacering';
@@ -37,7 +38,7 @@ import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning'
 import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
 import { LevendeKnap } from './components/LevendeKnap';
 import { PersonNarrativeRecordEditor, kildepostNoegle, recordId as kildepostId, type NarrativFokus } from './components/PersonNarrativeRecordEditor';
-import type { HistPost } from './data/historik';
+import type { HistorikType } from './data/historik';
 import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
 } from './data/personKvalitetsark';
@@ -108,6 +109,7 @@ const BOGENS_UDSAGN = { chip: 'Fra bogen', tekst: 'Bogens udsagn slettes ikke. E
 const KILDE_UKENDT = { chip: 'Kilden kunne ikke kontrolleres', tekst: 'Rækken kan ikke fjernes, før kilden er kontrolleret.' };
 // Fortrydelsesløfter i bekræftelserne (#552): kun det, der faktisk kan fortrydes, må siges at kunne det.
 const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
+const OPRETTELSE_FORTRUDT = 'Posten findes ikke længere: oprettelsen er fortrudt.';
 const feltEtiket = (felt: string) => [...FELT_DEFS, ...EKSTRA_FELT_DEFS].find(([k]) => k === felt)?.[1] ?? felt;
 // Nøgler i registret over ugemte formularer (data/ugemt.ts).
 const oplysningNoegle = (assertionId: number) => `oplysning:${assertionId}`;
@@ -393,9 +395,15 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const meldGemt = useMeldGemt();
   const erAktuelRef = useRef(erAktuel);
   erAktuelRef.current = erAktuel;
+  // skriveRevision tæller op efter hver skrivning (også en fejlet: den kan være nået delvist frem), så historikpanelerne
+  // henter igen. aendringsRevision tæller kun op efter en fortrydelse.
+  const [skriveRevision, setSkriveRevision] = useState(0);
+  const [aendringsRevision, setAendringsRevision] = useState(0);
   const submitChange = useCallback<typeof sendAendring>((change, opts) => (erAktuelRef.current()
     ? sendAendring(change, { ...opts, erAktuel: () => erAktuelRef.current() })
+      .finally(() => { if (!opts.dryRun) setSkriveRevision((n) => n + 1); })
     : Promise.reject(new LoggetUdFejl())), []);
+  const [fortrudtBesked, setFortrudtBesked] = useState('');
   const stedSpaerre = useRef<Promise<void> | null>(null);
   const [dryRun, setDryRun] = useState(true);
   const [showAnno, setShowAnno] = useState(true);
@@ -566,8 +574,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // Review 37 P11: én »Slet person…«-dialog; den vælger selv mellem den fortrydelige og den fulde sletning.
   const [sletPerson, setSletPerson] = useState<{ id: string; navn: string } | null>(null);
-  // Efter en fortrydelig sletning hentes ændringshistorikken igen, så »Slettede person …« straks kan fortrydes.
-  const [historikRevision, setHistorikRevision] = useState(0);
   const [purgeRevision, setPurgeRevision] = useState(0);
   // Kvittering nederst efter en skrivning (#552). Kun fejl bruger et vindue (fejlVindue); den afløser det gamle RPC-panel.
   const [kvittering, setKvittering] = useState<Kvittering | null>(null);
@@ -895,6 +901,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     setNyUdgave(null); setOpretPerson(null);
     setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM);
     if (entity !== 'media') setMediaDetalje(null); // mediebiblioteket åbner selv det valgte billede
+    if (recordId) setFortrudtBesked('');
   }, [entity, recordId]);
   // Navigation kan ikke annullere et allerede sendt RPC-kald, men invaliderer dets UI-resultat,
   // så en sen completion aldrig lukker eller overskriver editoren for en anden person.
@@ -1627,59 +1634,145 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     else if (!gaaet && erValgt(fra.entity, fra.recordId)) forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
   };
 
-  // Fortryd fra historik-panelet (issue #144): samme submitChange-flow som run(), men med
-  // rå-fejl-klassifikation FØR oversaetFejl — B9-konflikten ("nyere ændring rører samme data")
-  // skal tilbage til panelet som et eksplicit force-valg, ikke ende som død fejltekst i fejlvinduet.
-  const fortrydChangeSet = useCallback(async (post: HistPost, force: boolean): Promise<FortrydUdfald> => {
+  // Den viste post efter en fortrydelse findes måske ikke mere (fortrudt oprettelse): så vises listen.
+  const visIkkeLaengere = useCallback((ent: string, id: string) => {
+    if (!erValgt(ent, id)) return;
+    forladSikkert(() => {
+      setRecordId(null); navigate(redaktionPath(ent, null));
+      setFortrudtBesked(OPRETTELSE_FORTRUDT);
+    });
+  }, [erValgt, forladSikkert]);
+
+  // Henter det viste igen efter en fortrydelse (#552). Kortet, Sammenlign udgaver og kvalitetsarket lytter selv på
+  // aendringsRevision. Kaldes gennem en ref, så den altid ser det, der er valgt, når svaret er kommet.
+  const genhentEfterFortryd = async (s: HistorikSaet) => {
+    let personer: RedPerson[] | undefined;
+    if (s.poster.some((p) => p.type === 'person')) {
+      try {
+        personer = await fetchRedaktionPersoner();
+        setPersons(personer);
+      } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
+    }
+    const { entity: ent, recordId: id } = valgtRef.current;
+    const detalje = mediaDetaljeRef.current?.id;
+    if (detalje) {
+      void refetchMediaFakta();
+      fetchMediaAnvendelse(detalje).then((a) => { if (mediaDetaljeRef.current?.id === detalje) setMediaAnvendelse(a); })
+        .catch(() => { if (mediaDetaljeRef.current?.id === detalje) setMediaAnvendelseFejl('Kunne ikke kontrollere anvendelser. Sletning er derfor blokeret.'); });
+    }
+    const oprettelse = s.handling?.startsWith('red_opret_') ?? false;
+    const tjekFindes = (hent: Promise<{ id?: string; familyId?: string }[]>) => {
+      if (!oprettelse || !id) return;
+      hent.then((rs) => { if (!rs.some((r) => (r.familyId ?? r.id) === id)) visIkkeLaengere(ent, id); }).catch(() => {});
+    };
+    if (ent === 'person' && id) {
+      if (personer && !personer.some((p) => p.id === id)) visIkkeLaengere(ent, id);
+      else hentPerson(id);
+    } else if (ent === 'estate' || ent === 'majorat') {
+      refreshGodser();
+      refreshObjMedia();
+      tjekFindes(oprettelse ? fetchEntityRecords('estate') : Promise.resolve([]));
+    } else if (ent === 'family') {
+      genhentFamilier();
+      tjekFindes(oprettelse ? fetchFamilieArk() : Promise.resolve([]));
+    } else if (ent === 'media') {
+      refreshMediaBibliotek();
+    } else if (ent === 'arms') {
+      setVaabenRevision((v) => v + 1);
+      refreshObjMedia();
+    } else if (ent === 'slaegt' && slaegtSubjekt) {
+      const { type, id: subjektId } = slaegtSubjekt;
+      // Teksten hentes kun oven i det viste, hvis intet er ugemt, eller redaktøren siger ja.
+      forladSikkert(() => { if (erValgt(ent, id)) loadNarrativer(type, subjektId); }, 'narrativ');
+      if (type === 'lineage') {
+        fetchRedObjectMedia('lineage', String(subjektId)).then((v) => { if (erValgt(ent, id)) visMedia(v); })
+          .catch((e) => { if (erValgt(ent, id)) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); });
+      }
+    }
+  };
+  const genhentEfterFortrydRef = useRef(genhentEfterFortryd);
+  genhentEfterFortrydRef.current = genhentEfterFortryd;
+
+  const efterFortrydelse = useCallback(() => {
+    rydSammenlignCache();
+    setAendringsRevision((n) => n + 1);
+  }, []);
+
+  // Selve fortrydelsen (issue #144, #552): samme submitChange-flow som run(). B9-konflikten (»nyere ændring rører samme
+  // data«) går tilbage til kalderen som et eksplicit valg om tvang i stedet for at ende i fejlvinduet.
+  const udfoerFortrydelse = useCallback(async (s: HistorikSaet, force: boolean): Promise<FortrydUdfald> => {
+    const { entity: ent, recordId: id } = valgtRef.current;
+    const subjekt = { subjektType: ent === 'majorat' ? 'estate' : ent, subjektId: id ?? '' };
+    const meldFejl = (e: unknown) => {
+      const { message, code } = e as { message?: string; code?: string };
+      const raw = String(message ?? e);
+      const tekst = fortrydFejlTekst({ message: raw, code });
+      visFejl('Fortryd fejlede', tekst, tekst === FORTRYD_IKKE_HERFRA ? [raw] : []);
+    };
     const udfoer = async (change: Change): Promise<FortrydUdfald> => {
       try {
         const res = await submitChange(change, { dryRun, role });
         visSvar(change, res);
-        if (!dryRun && recordId && erValgt('person', recordId)) {
-          hentPerson(recordId, { skipMedia: true });
-          if (post.undoKind === 'publication_event') setPersonNarrativeRefresh((version) => version + 1);
+        if (!res.dryRun) {
+          efterFortrydelse();
+          if (change.art === 'fortrydNarrativPublicering') setPersonNarrativeRefresh((version) => version + 1);
+          void genhentEfterFortrydRef.current(s);
         }
-        // #555: en fortrudt godsændring (navn, art, sammenlægning, hører under) flytter poster mellem listerne.
-        if (!dryRun && (entity === 'estate' || entity === 'majorat')) refreshGodser();
         return 'ok';
       } catch (e) {
-        const raw = String((e as Error)?.message ?? e);
-        if (!force && erFortrydKonflikt(raw)) return 'konflikt';
-        visFejl('Fortryd fejlede', oversaetFejl(raw));
+        if (!force && erFortrydKonflikt(String((e as Error)?.message ?? e))) return 'konflikt';
+        meldFejl(e);
         return 'fejl';
       }
     };
     begyndSkrivning();
-    if (post.undoKind !== 'publication_event') {
-      return udfoer({ art: 'fortryd', subjektType: entity === 'person' ? 'person' : 'estate', subjektId: recordId ?? '',
-        payload: { changeSetId: post.id, force } });
-    }
+    const valg = fortrydValg(s);
+    if (valg.slags !== 'tekst') return udfoer({ art: 'fortryd', ...subjekt, payload: { changeSetId: String(s.id), force } });
+    const { publicering } = valg;
+    const personId = ent === 'person' && id ? id : String(s.poster.find((p) => p.type === 'person')?.id ?? '');
     let kildepost: { noegle: string; expectedStateSha256: string };
     try {
-      const current = await fetchPersonNarrativeRecords(Number(recordId));
-      const record = post.sourceRecordRef ? current.records.find((x) => x.sourceRecordRef === post.sourceRecordRef) : undefined;
-      const legacy = post.sourceRecordRef ? undefined : current.legacyPublications.find((x) => x.legacyPublicationRef === post.legacyPublicationRef);
+      const current = await fetchPersonNarrativeRecords(Number(personId));
+      const record = publicering.source_record_ref ? current.records.find((x) => x.sourceRecordRef === publicering.source_record_ref) : undefined;
+      const legacy = publicering.source_record_ref ? undefined
+        : current.legacyPublications.find((x) => x.legacyPublicationRef === publicering.legacy_publication_ref);
       const expectedStateSha256 = (record ?? legacy)?.stateSha256;
       if (!expectedStateSha256) throw new Error('NARRATIVE_RECORD_REVERSAL_STATE_UNAVAILABLE');
-      kildepost = { expectedStateSha256, noegle: kildepostNoegle(record ? kildepostId(record) : `overgang:${post.legacyPublicationRef}`) };
+      kildepost = { expectedStateSha256, noegle: kildepostNoegle(record ? kildepostId(record) : `overgang:${publicering.legacy_publication_ref}`) };
     } catch (e) {
-      visFejl('Fortryd fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
+      meldFejl(e);
       return 'fejl';
     }
-    const change: Change = { art: 'fortrydNarrativPublicering', subjektType: 'person', subjektId: recordId ?? '', payload: {
-      eventId: post.id, expectedStateSha256: kildepost.expectedStateSha256,
+    const change: Change = { art: 'fortrydNarrativPublicering', subjektType: 'person', subjektId: personId, payload: {
+      eventId: publicering.event_id, expectedStateSha256: kildepost.expectedStateSha256,
     } };
+    // Er siden forladt, mens kildeposten blev hentet, er der ingen formular at spørge om: fortrydelsen udføres.
+    if (!monteretRef.current) return udfoer(change);
     // Fortrydelsen ændrer kildeposten: har netop den en ugemt rettelse, spørges der først. Panelet får straks sin knap igen, og
     // historikken hentes på ny, når den udsatte fortrydelse er lykkedes.
     let svar: Promise<FortrydUdfald> | undefined;
-    let udsat = false;
-    forladSikkert(() => {
-      svar = udfoer(change);
-      if (udsat) void svar.then((udfald) => { if (udfald === 'ok' && !dryRun) setHistorikRevision((n) => n + 1); });
-    }, kildepost.noegle);
-    udsat = true;
+    forladSikkert(() => { svar = udfoer(change); }, kildepost.noegle);
     return svar ?? 'afbrudt';
-  }, [dryRun, role, recordId, hentPerson, erValgt, entity, refreshGodser, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange]);
+  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse]);
+  const { fortryd, dialog: fortrydDialog } = useFortryd(udfoerFortrydelse);
+
+  // Ændringshistorikken på en post. Redaktion-only: red_historik er rolle-gated i DB'en, og fortryd kan ikke degradere
+  // til forslag.
+  const historikAfsnit = (type: HistorikType, id: string) => (role === 'redaktion' ? (
+    <>
+      <div style={sectionHeader(24)}>Ændringshistorik</div>
+      <HistorikPanel key={`${type}:${id}`} type={type} id={id} revision={skriveRevision} dryRun={dryRun} fortryd={fortryd} />
+    </>
+  ) : undefined);
+
+  // Kvalitetsarket har sine egne data: de hentes igen efter en fortrydelse, straks eller ved næste besøg.
+  useEffect(() => {
+    if (aendringsRevision === 0 || !kvGridFetchedRef.current) return;
+    if (valgtRef.current.entity === 'person' && personVisning === 'kvalitetsark') loadKvalitetsark();
+    else kvGridFetchedRef.current = false;
+    // Kun en fortrydelse udløser hentningen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aendringsRevision]);
 
   const submitNarrativeRecordChange = useCallback(async (change: Change, title: string): Promise<boolean> => {
     begyndSkrivning();
@@ -1809,7 +1902,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             {entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} spoerg={spoerg} />
               : entity === 'sammenlign'
-              ? <SammenlignUdgaver role={role} dryRun={dryRun} send={submitChange} onBegynd={begyndSkrivning} onSvar={visSvar} />
+              ? <SammenlignUdgaver role={role} dryRun={dryRun} send={submitChange} onBegynd={begyndSkrivning} onSvar={visSvar}
+                  revision={skriveRevision} aendringsRevision={aendringsRevision} fortryd={fortryd} />
               : entity === 'foraeldre-konflikter'
               ? <ForaeldreKonflikterListe onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'
@@ -1818,6 +1912,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                     payload: { changeSetId: r.changeSetId, force: opts?.force ?? false } }, 'Fortryd sletning', { refresh: false, kastFejl: true });
                   const kunDryRun = res?.dryRun ?? dryRun;
                   if (!kunDryRun) {
+                    efterFortrydelse();
                     // Den genskabte person skal straks stå i personlisten og modellen igen.
                     fetchRedaktionPersoner().then(setPersons).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
                     loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
@@ -1825,7 +1920,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   return { dryRun: kunDryRun };
                 }} />
               : entity === 'steder'
-              ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortrydChangeSet} spaerre={stedSpaerre} onBegynd={begyndSkrivning} />
+              ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortryd} aendringsRevision={aendringsRevision} spaerre={stedSpaerre} onBegynd={begyndSkrivning} />
               : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
           </div>
         ) : visKvalitetsark ? (
@@ -1848,6 +1943,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   <button type="button" onClick={refreshGodser}>Hent igen</button>
                 </div>
               )}
+              {fortrudtBesked && !recordId ? <div role="status" style={{ margin: 18, fontSize: 14, color: T.ink }}>{fortrudtBesked}</div> : null}
               {loadErr && <pre style={{ margin: 18, color: T.danger, fontSize: 13, whiteSpace: 'pre-wrap' }}>{loadErr}</pre>}
               {entity === 'person' ? renderPersonEditor() : entity === 'slaegt' ? renderSlaegtEditor() : entity === 'media' ? renderMediaBibliotekEditor() : renderGenericEditor()}
             </div>
@@ -1860,11 +1956,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         onLuk={() => setSkiftSted(null)} />}
       {sletPerson && <SletPersonDialog key={sletPerson.id}
         personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role}
-        sletFortrydeligt={async () => {
-          const res = await run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true });
-          if (res && !res.dryRun) setHistorikRevision((n) => n + 1);
-          return res;
-        }}
+        sletFortrydeligt={() => run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true })}
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
         executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
         oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }); }}
@@ -1890,6 +1982,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       {renderMediaDetalje()}
       {renderMediaDedupDialog()}
       {bekraeftDialog}
+      {fortrydDialog}
       <UgemtDialog />
     </div>
   );
@@ -2409,14 +2502,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
         {renderMateriale({ subjektType: 'person', subjektId: p.id, uploadTarget: { afbildetPersonId: p.id } })}
 
-        {/* Historik-panelet er redaktion-only: hist_for_subjekt er rolle-gated i DB'en, og
-            fortryd kan ikke degradere til forslag — for medlemmer ville panelet kun kunne fejle. */}
-        {role === 'redaktion' ? (
-          <>
-            <div style={sectionHeader(24)}>Ændringshistorik</div>
-            <HistorikPanel key={`${p.id}:${historikRevision}`} personId={String(p.id)} onFortryd={fortrydChangeSet} />
-          </>
-        ) : null}
+        {historikAfsnit('person', String(p.id))}
       </div>
     );
   }
@@ -2524,6 +2610,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           subjektType: 'lineage', subjektId: String(slaegtSubjekt.id),
           uploadTarget: { objektType: 'lineage', objektId: String(slaegtSubjekt.id) },
         })}
+        {historikAfsnit(slaegtSubjekt.type, String(slaegtSubjekt.id))}
       </div>
     );
   }
@@ -2822,6 +2909,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       <MediaDetaljeOverlay key={m.id}
         spoerg={spoerg}
         media={m}
+        historik={historikAfsnit('media', m.id)}
         anvendelse={mediaAnvendelse}
         anvendelseFejl={mediaAnvendelseFejl}
         fletKandidater={fletKandidater}
@@ -3840,6 +3928,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           sources={sources}
           kildelisteFejl={kildelisteFejl}
           dryRun={dryRun}
+          historik={historikAfsnit('family', ark.familyId)}
         />
         </>
       );
@@ -3891,12 +3980,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             onSammenlagt={(tilId) => openRecord('estate', tilId)}
           />
         )}
-        {erGodsSide && role === 'redaktion' && (
-          <>
-            <div style={sectionHeader(24)}>Ændringshistorik</div>
-            <HistorikPanel key={`estate:${curRecord.id}:${godsRevision}`} personId={curRecord.id} subjektType="estate" onFortryd={fortrydChangeSet} />
-          </>
-        )}
+        {erGodsSide && historikAfsnit('estate', curRecord.id)}
         {vaabenId != null && (
           vaabenEjere?.noegle === vaabenNoegle && vaabenEjere?.data
             ? <VaabenEjere key={vaabenNoegle} vaabenId={vaabenId} data={vaabenEjere.data}
@@ -3917,6 +4001,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         {HAR_OBJEKT_MATERIALE.has(entity)
           ? renderMateriale({ subjektType: db.type, subjektId: curRecord.id, uploadTarget: { objektType: db.type, objektId: curRecord.id } })
           : null}
+        {entity === 'arms' && historikAfsnit('coat_of_arms', curRecord.id)}
       </div>
     );
   }
