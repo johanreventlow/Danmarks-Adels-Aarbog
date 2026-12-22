@@ -36721,12 +36721,12 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import') THEN
       EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
-                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), ) <> ) '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
                      'EXECUTE FUNCTION private.creation_import_capture()',r);
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import_truncate') THEN
       EXECUTE format('CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT '
-                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), ) <> ) '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
                      'EXECUTE FUNCTION private.creation_import_truncate_afvis()',r);
     END IF;
   END LOOP;
@@ -36756,14 +36756,20 @@ BEGIN
   DELETE FROM private.koordinat_foraeldet;
   MERGE INTO private.person_kilde_koordinat k
   USING (SELECT * FROM private.person_kilde_koordinat_beregn()) n ON k.person_id=n.person_id AND k.source_id=n.source_id
-  WHEN MATCHED AND ({liste('k.','                   ')})
+  WHEN MATCHED AND (k.legacy_line_code,k.printed_number,k.printed_number_label,k.generation_local,
+                   k.generation_global,k.kuld_label,k.provenance_kind,k.printed_page)
                IS DISTINCT FROM
-                   ({liste('n.','                   ')}) THEN
-    UPDATE SET {(',
-               ').join(','.join(f'{c}=n.{c}' for c in kol[i:i+2]) for i in range(0,8,2))}
+                   (n.legacy_line_code,n.printed_number,n.printed_number_label,n.generation_local,
+                   n.generation_global,n.kuld_label,n.provenance_kind,n.printed_page) THEN
+    UPDATE SET legacy_line_code=n.legacy_line_code,printed_number=n.printed_number,
+               printed_number_label=n.printed_number_label,generation_local=n.generation_local,
+               generation_global=n.generation_global,kuld_label=n.kuld_label,
+               provenance_kind=n.provenance_kind,printed_page=n.printed_page
   WHEN NOT MATCHED BY TARGET THEN
-    INSERT (person_id,source_id,{liste('','            ')})
-    VALUES (n.person_id,n.source_id,{liste('n.','            ')})
+    INSERT (person_id,source_id,legacy_line_code,printed_number,printed_number_label,generation_local,
+            generation_global,kuld_label,provenance_kind,printed_page)
+    VALUES (n.person_id,n.source_id,n.legacy_line_code,n.printed_number,n.printed_number_label,n.generation_local,
+            n.generation_global,n.kuld_label,n.provenance_kind,n.printed_page)
   WHEN NOT MATCHED BY SOURCE THEN DELETE;
   v_version:=private.koordinat_version();
   INSERT INTO private.koordinat_tilstand(version) VALUES (v_version)
@@ -36805,7 +36811,48 @@ BEGIN
   END IF;
 END $koordinat_ved_commit$;
 
-{trg}
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_external_id
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_lineage_membership
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_slaegt_membership
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.lineage_scheme_entry
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.lineage_scheme_entry_lineage
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_placement
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_placement_decision
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_placement
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_placement_decision
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_identity
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_occurrence
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_anchor_event
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.narrative_record_publication
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+-- narrative og source: kun de felter, beregningen læser. UPDATE OF duer ikke, for red_upsert_narrativ skriver altid privat.
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR DELETE OR TRUNCATE ON public.narrative
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk_ret AFTER UPDATE ON public.narrative FOR EACH ROW
+  WHEN ((OLD.id,OLD.subjekt_type,OLD.subjekt_id,OLD.source_id,OLD.privat) IS DISTINCT FROM
+        (NEW.id,NEW.subjekt_type,NEW.subjekt_id,NEW.source_id,NEW.privat))
+  EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR DELETE OR TRUNCATE ON public.source
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk_ret AFTER UPDATE ON public.source FOR EACH ROW
+  WHEN ((OLD.id,OLD.sidekort) IS DISTINCT FROM
+        (NEW.id,NEW.sidekort))
+  EXECUTE FUNCTION private.koordinat_maerk();
+
 -- Første bygning, efter triggerne: en rettelse, der gemmes imens, sætter så altid sit mærke.
 DO $koordinat_foerste_bygning$
 DECLARE v text:=private.koordinat_genopbyg();
