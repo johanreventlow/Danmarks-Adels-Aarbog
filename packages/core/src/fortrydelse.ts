@@ -149,6 +149,7 @@ export function skalVisePoster(s: HistorikSaet, valgt: { type: string; id: numbe
   return !p || p.type !== valgt.type || p.id !== valgt.id;
 }
 
+// Sletninger, hvor teksten kun henviser til historikken og ikke til kvitteringen.
 const SLETNING_MED_HISTORIE: ReadonlySet<string> = new Set([
   'red_slet_relation',
   'red_slet_medierelation_uden_evidens',
@@ -166,6 +167,6 @@ export function kanFortrydesTekst(handling: string, o?: { historikSted?: string 
   if (HANDLINGER_UDEN_FORTRYD.has(handling)) return 'Kan ikke fortrydes.';
   if (!HANDLINGER_MED_FORTRYD.has(handling)) return IKKE_HERFRA;
   const sted = o?.historikSted ?? 'under Historik';
-  if (SLETNING_MED_HISTORIE.has(handling)) return `Kan normalt fortrydes ${sted}.`;
+  if (SLETNING_MED_HISTORIE.has(handling)) return `Kan fortrydes ${sted}.`;
   return `Kan fortrydes i kvitteringen og ${sted}.`;
 }

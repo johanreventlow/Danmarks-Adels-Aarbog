@@ -79,18 +79,18 @@ describe('skalVisePoster', () => {
 });
 
 describe('kanFortrydesTekst', () => {
-  it('sletninger kan normalt fortrydes', () => {
+  it('sletninger kan fortrydes under Historik', () => {
     for (const h of ['red_slet_relation', 'red_slet_medierelation_uden_evidens', 'red_fjern_samme_som', 'red_fjern_ikke_samme_som', 'red_saet_vaaben', 'red_slet_story']) {
-      expect(kanFortrydesTekst(h)).toBe('Kan normalt fortrydes under Historik.');
+      expect(kanFortrydesTekst(h)).toBe('Kan fortrydes under Historik.');
     }
   });
-  it('en slettet fortælling kan fortrydes, også med kilder (#784)', () => expect(kanFortrydesTekst('red_slet_story')).toBe('Kan normalt fortrydes under Historik.'));
+  it('en slettet fortælling kan fortrydes, også med kilder (#784)', () => expect(kanFortrydesTekst('red_slet_story')).toBe('Kan fortrydes under Historik.'));
   it('uden fortryd vinder', () => expect(kanFortrydesTekst('red_upload_media')).toBe('Kan ikke fortrydes.'));
   it('ukendt handling lover ikke fortrydelse', () => expect(kanFortrydesTekst('red_ny_ting')).toBe('Kan ikke fortrydes herfra.'));
   it('øvrige', () => expect(kanFortrydesTekst('red_edit_oplysning')).toBe('Kan fortrydes i kvitteringen og under Historik.'));
   it('historikSted erstatter »under Historik«', () => {
     expect(kanFortrydesTekst('red_fjern_samme_som', { historikSted: 'i historikken på personens side' }))
-      .toBe('Kan normalt fortrydes i historikken på personens side.');
+      .toBe('Kan fortrydes i historikken på personens side.');
     expect(kanFortrydesTekst('red_publicer_personer', { historikSted: 'i historikken på personernes sider' }))
       .toBe('Kan fortrydes i kvitteringen og i historikken på personernes sider.');
   });
