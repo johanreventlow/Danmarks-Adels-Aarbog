@@ -116,7 +116,7 @@ def test_skjult_tab_er_ulaest(gammel, ny):
 
 @pytest.mark.parametrize("linje", [
     "3. et dødfødt Barn.", "3, {sp:Bo}, f. 1682.", "3—4. to Døtre.", "3.", "3. Bo, f. 1682.",
-    "{sp:Siv}, f. 1682.", "{k:af tredje Ægteskab med Eva}",
+    "3 {sp:Bo}, f. 1682.", "3) {sp:Bo}, f. 1682.", " 3. {sp:Bo}, f. 1682.", "{sp:Siv}, f. 1682.", "{k:af tredje Ægteskab med Eva}",
 ])
 def test_linje_der_ligner_en_post_meldes(linje):
     foer = sf.segmenter(TEKST)["rapport"]["mulige_poststarter"]
@@ -145,9 +145,24 @@ def test_krydshenvisninger_meldes():
     ("Per, f. 1920; viet 1945 til Eva † 1946.", "mulig_nulevende"),
     ("Per, f. 1920 (Forældre: Bo † 1930).", "mulig_nulevende"),
     ("Per, f. i Testby, 1903 Student.", "uden_eget_aarstal"),
+    ("Per, f. 1920 (Tvillingbroder † 1921).", "mulig_nulevende"),
+    ("Per, f. 1920, 1945 Amtmand—†.", "mulig_nulevende"),
+    ("Per, f. efter 1900.", "uden_eget_aarstal"),
 ])
 def test_livsstatus_laeser_kun_personens_egen_del(tekst, status):
     assert sf.livsstatus(tekst)["status"] == status
+
+
+@pytest.mark.parametrize("tekst,alene", [
+    ("Per, f. 1920, Søn af Bo † 1930.", True),
+    ("Per † 1930.", True),
+    ("Per † som Barn.", True),
+    ("Per, f. 1880 † 1930.", False),
+    ("Per † 1699.", False),
+    ("Per, f. 1920.", False),
+])
+def test_doedskors_alene_meldes(tekst, alene):
+    assert sf.livsstatus(tekst)["kun_doedskors"] is alene
 
 
 def test_livsstatus_melder_bolig_og_kors_efter_vielsen():

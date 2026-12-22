@@ -167,7 +167,7 @@ const tomLaesermodel = () => ({
   status: 'idle' as const, source: null, error: null, model: null, aux: null, geo: EMPTY_GEO,
   geoLoading: false, geoLoaded: false, geoFejl: false, biosStatus: 'idle' as const, genCoordsByPerson: {}, parentsUnknownByPerson: {},
   livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [], canonicalIdById: {},
-  friskFejl: false, kopiSkrevet: null, ditVenter: false,
+  friskFejl: false, kopiSkrevet: null, ditVenter: false, ufuldstaendig: false,
 });
 
 // Fælles skrivevej for auth-tilstanden (spejl af web's brugerId-effekt i Folgesvend.tsx). Skifter den effektive
@@ -312,6 +312,7 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     source: 'cache',
     error: null,
     friskFejl,
+    ufuldstaendig: false,
     kopiSkrevet: kopi.skrevet,
     ditVenter: foerste !== null && !medBio.byId[foerste],
     model: medBio,
@@ -359,6 +360,8 @@ export type State = TraeTilstand & {
   // Lokal kopi (Task 6b): den friske hentning fejlede, mens kopien vises; kopiens skrivetidspunkt; Dit stamtræ venter på
   // frisk hentning, fordi gemt fokus/»mig« ikke findes i kopien; fornyetEpoch tælles op af den stille overgang (Task 7a).
   friskFejl: boolean;
+  // #444 §3: det viste friske svar mangler oplysninger, der ikke kunne hentes. Altid false for kopi og eksempeldata.
+  ufuldstaendig: boolean;
   kopiSkrevet: number | null;
   ditVenter: boolean;
   fornyetEpoch: number;
@@ -510,6 +513,7 @@ export const useStore = create<State>((set, get) => ({
   geoFejl: false,
   biosStatus: 'idle',
   friskFejl: false,
+  ufuldstaendig: false,
   kopiSkrevet: null,
   ditVenter: false,
   fornyetEpoch: 0,
@@ -692,6 +696,7 @@ export const useStore = create<State>((set, get) => ({
         ...(res.sessionsloes && identitetNu === undefined ? { modelIdentitet: null } : {}),
         error: null,
         friskFejl: false,
+        ufuldstaendig: res.ufuldstaendig ?? false,
         kopiSkrevet: null,
         ditVenter: false,
         aux: res.aux,
@@ -821,6 +826,7 @@ export const useStore = create<State>((set, get) => ({
         source: 'seed',
         error: fejlTekst(e),
         friskFejl: false,
+        ufuldstaendig: false,
         kopiSkrevet: null,
         ditVenter: false,
         model,

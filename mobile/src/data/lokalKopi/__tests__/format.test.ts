@@ -217,6 +217,16 @@ describe('byggKopi', () => {
     expect(byggKopi(res(), { bioBy: {}, komplet: false }, null, NU)!.fuldstaendig).toBe(false);
   });
 
+  // #444 §3: ellers erstattede en indlæsning uden linjer, embeder eller våben en god kopi på telefonen.
+  it('ufuldstændig indlæsning → fuldstaendig false, og en god kopi beholdes', () => {
+    const god = byggKopi(res(), bios, null, NU)!;
+    const mangelfuld = byggKopi(res({ ufuldstaendig: true }), bios, null, NU)!;
+    expect(god.fuldstaendig).toBe(true);
+    expect(mangelfuld.fuldstaendig).toBe(false);
+    expect(maaErstatte(god, mangelfuld)).toBe(false);
+    expect(maaErstatte(null, mangelfuld)).toBe(true); // hellere en mangelfuld kopi end ingen
+  });
+
   it('degraderet hændelser → fuldstaendig false', () => {
     const r = res({ degraderet: { haendelser: true, historier: false, livsdatoer: false, pins: false } });
     expect(byggKopi(r, bios, null, NU)!.fuldstaendig).toBe(false);

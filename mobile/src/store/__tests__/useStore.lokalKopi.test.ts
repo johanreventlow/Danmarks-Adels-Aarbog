@@ -1016,3 +1016,55 @@ describe('linjevalget fra kopifasen overlever overgangen', () => {
     expect(st().traeer.dit.sporLinje).toBe('kvinde');
   });
 });
+
+// #444 §3: storens »ufuldstændig« følger altid det friske svar og hænger aldrig ved.
+describe('ufuldstændig indlæsning', () => {
+  const ufuldstaendigt = () => ({ ...svar(), ufuldstaendig: true });
+  async function hentUfuldstaendigt() {
+    useStore.setState({ modelIdentitet: null });
+    mockLoad.mockResolvedValueOnce(ufuldstaendigt());
+    await st().load();
+    expect(st().ufuldstaendig).toBe(true);
+  }
+
+  test('sættes af et ufuldstændigt svar og ryddes af et efterfølgende fuldstændigt', async () => {
+    await hentUfuldstaendigt();
+    mockLoad.mockResolvedValueOnce(svar());
+    await st().load();
+    expect(st().source).toBe('live');
+    expect(st().ufuldstaendig).toBe(false);
+  });
+
+  test('sættes også ved overgangen fra lokal kopi; false mens kopien vises', async () => {
+    const frisk = deferred<unknown>();
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(kopi());
+    useStore.setState({ modelIdentitet: null, ufuldstaendig: true });
+    void st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    expect(st().ufuldstaendig).toBe(false);
+    frisk.resolve(ufuldstaendigt());
+    await flush(); await flush();
+    expect(st().source).toBe('live');
+    expect(st().ufuldstaendig).toBe(true);
+  });
+
+  test('false for eksempeldata', async () => {
+    await hentUfuldstaendigt();
+    mockLoad.mockRejectedValue(new Error('net'));
+    await st().load();
+    expect(st().source).toBe('seed');
+    expect(st().ufuldstaendig).toBe(false);
+  });
+
+  test('ryddes ved logout, før den nye indlæsning er landet', async () => {
+    useStore.setState({ session: sess('u1'), rolle: 'redaktion', modelIdentitet: 'u1:redaktion' });
+    mockLoad.mockResolvedValueOnce(ufuldstaendigt());
+    await st().load();
+    expect(st().ufuldstaendig).toBe(true);
+    mockLoad.mockReturnValue(deferred<unknown>().promise);
+    st().haandterAuthEvent('SIGNED_OUT', null);
+    expect(st().ufuldstaendig).toBe(false);
+  });
+});

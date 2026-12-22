@@ -16,6 +16,19 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Vælgeren afløser hjælpeteksten** om generationer og søskende; der er ikke plads til begge på en lille telefon.
 - Valget gemmes på enheden, også uden login. Skift nulstiller læserens far/mor-swipes, men beholder personen.
 
+## REVIEW 38: helhedsreview af web og mobil (2026-12-22)
+
+> Rapport: [review 38](reviews/38-helhedsreview-web-mobil-2026-12-22.md). Fundene følges i #820.
+
+Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 12 er et forslag, ikke en beslutning. To valg venter
+på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net, og om gæsternes grundmodel må ligge i en færdig fil.
+
+**#622 er ikke længere parkeret:** projektejeren er villig til at arbejde med hastighedsissuet nu (22/12). Det ændrer pausen fra 3/12. Forslag til trin og et
+åbent designspørgsmål står i rapportens afsnit 13; selve ombygningen kræver design og plan først.
+
+**Fast regel fra reviewet:** repoet er offentligt, så sårbarheder, der ikke er rettet, skrives ikke i rapporter, issues, PR'er eller
+commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos projektejeren.
+
 ## BESLUTTET: Bardenfleth (DAA 1948) er næste slægt efter 7b, og alle poster skal med (2026-12-22)
 
 > Projektejerens ja 22/12 til forundersøgelsen: »du skal ikke kun fokusere på de sikkert døde — vi skal have alle
@@ -28,7 +41,11 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   samtykke eller en kendt død. En post udelades aldrig stiltiende; kan den ikke oprettes, står den på en liste.
 - **Modellæsning:** beslutningen 2026-12-02 udvides fra OCR-øvelsen til forberedelsen af importen: segmentering,
   personliste og kontrol. Samme 27 sider, samme sha256, stadig kun Claude. Teksten må ikke sendes til andre leverandører,
-  heller ikke i reviews. Hvilken model der må udtrække fakta (7b bruger OpenAI-modeller), er ikke besluttet.
+  heller ikke i reviews. **Faktaudtrækket laves også af Claude** (projektejerens ja 22/12), så teksten ikke når flere
+  leverandører. 7b's kørsel bruger OpenAI-modeller og skal udvides. De 6, der kan leve i dag, går ikke gennem udtrækket;
+  deres oplysninger indtastes og kontrolleres i hånden.
+- **Ægtefæller (projektejerens ja 22/12):** en ægtefælle regnes for levende og er skjult, medmindre bogen har en død, eller
+  årstal viser, at personen er født senest 1906. Målt: ingen af de 53 kan leve i dag.
 - **Projektejerens svar på personlisten (22/12, arkets sha256 `d2f32489…ba4485`):**
   - De 6, der kan leve i dag: »ved ikke«. De oprettes som levende og er skjult for læsere, til en død er kendt.
   - Linje B's stamfader og `A.2.-.4` er **én person**, og vielsen med sønnens mor vises som sandsynlig.
