@@ -32,6 +32,7 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   const meId = useStore(selectMeId);
   const visForfar = useStore((s) => traeNoegle === 'dit' && s.meRolle === 'forfar');
   const foraeldreValg = useStore((s) => s.foraeldreValg);
+  const sporLinje = useStore((s) => s.sporLinje);
   const rulRef = useRef<ScrollViewInstance>(null);
   const kortRefs = useRef<Record<string, ViewInstance | null>>({});
   const traekAabent = useRef(false);
@@ -105,20 +106,20 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   }, [barn]);
 
   const sider = useMemo((): Side[] => {
-    const liste = foraeldreSider(model, barn, vist);
+    const liste = foraeldreSider(model, barn, vist, sporLinje);
     const ramme: ForaelderSide[] = sideIndeks(liste, vist) >= 0 ? liste
       : [{ id: vist, rolle: rolleAf(model, vist), gyldig: false, uenig: false, udgave: null }];
     return ramme.map((s) => {
       let raekke = vistRaekke;
       if (s.id !== vist) {
         // Forælderens egen sti har en efterkommerhale; søskendene er børn af leddet lige over forælderen.
-        const sti = buildSnapPath(model, s.id, null, foraeldreValg);
+        const sti = buildSnapPath(model, s.id, null, sporLinje, foraeldreValg);
         raekke = sti.depth === 0 ? [s.id] : boernIBogensOrden(model, sti.path[sti.depth - 1]).map((p) => p.id);
       }
       if (!raekke.includes(s.id)) raekke = [s.id];
       return { ...s, raekke, idx: raekke.indexOf(s.id) };
     });
-  }, [model, barn, vist, vistRaekke, foraeldreValg]);
+  }, [model, barn, vist, vistRaekke, foraeldreValg, sporLinje]);
   const indeks = Math.max(0, sideIndeks(sider, vist));
   const flere = sider.length > 1;
   // contentOffset gælder kun ved oprettelsen; ændres værdien bagefter, anvender iOS Fabric den igen midt i et stryg.
@@ -164,7 +165,7 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
     const s = useStore.getState();
     const nuVist = s.snapPath[s.snapDepth - 1];
     if (!s.model || s.aktivtTrae !== traeNoegle || s.focusId !== barn || s.snapPath[s.snapDepth] !== barn || !nuVist) return;
-    const nuSider = foraeldreSider(s.model, barn, nuVist);
+    const nuSider = foraeldreSider(s.model, barn, nuVist, s.sporLinje);
     const nu = sideIndeks(nuSider, nuVist);
     if (nu === -1) return;
     const side = Math.round(x / bredde);

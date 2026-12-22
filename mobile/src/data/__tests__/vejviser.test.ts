@@ -21,8 +21,8 @@ const byg = (persons: AppPerson[], fams: Fam[]): Model => {
   return { ...buildModel(db), canonicalIdById: {}, parentsUnknownByPerson: {} } as Model;
 };
 const fra = (m: Model, id: string, valg: Record<string, string> = {}): NavTilstand => {
-  const s = buildSnapPath(m, id, null, valg);
-  return { snapPath: s.path, snapDepth: s.depth, foraeldreValg: valg };
+  const s = buildSnapPath(m, id, null, 'mand', valg);
+  return { snapPath: s.path, snapDepth: s.depth, foraeldreValg: valg, sporLinje: 'mand' };
 };
 const handlinger = (v: Vej | null) => v?.trin.map((x) => x.handling) ?? null;
 const skift = (barn: string, foraelder: string): Handling => ({ type: 'skift', barn, foraelder });
@@ -117,7 +117,7 @@ const bygLige = (opts: { omvendt?: boolean; omstridt?: string } = {}): Model => 
       konf: opts.omstridt ? { [opts.omstridt]: 'omstridt' } : undefined },
     { id: 'fV', foraeldre: ['vv'], boern: ['fok'] }],
 );
-const fraVilhelm: NavTilstand = { snapPath: ['vv', 'fok'], snapDepth: 1, foraeldreValg: {} };
+const fraVilhelm: NavTilstand = { snapPath: ['vv', 'fok'], snapDepth: 1, foraeldreValg: {}, sporLinje: 'mand' };
 
 // Fars vej 20 led op til Top, mors vej 1 led.
 const bygLang = (): Model => {
@@ -221,7 +221,7 @@ describe('kun gyldige kanter', () => {
           : [{ id: 'fB', foraeldre: ['b'], boern: ['x'] }, { id: 'fA', foraeldre: ['a'], boern: ['t'] },
               { id: 'fA2', foraeldre: ['a'], boern: ['x'] }, { id: 'fX', foraeldre: ['x'], boern: ['y'] }])]);
     };
-    const t: NavTilstand = { snapPath: ['a', 'w'], snapDepth: 1, foraeldreValg: {} };
+    const t: NavTilstand = { snapPath: ['a', 'w'], snapDepth: 1, foraeldreValg: {}, sporLinje: 'mand' };
     expect(findVej(medWilma(false), t, 't')).toBeNull();
     expect(handlinger(findVej(medWilma(true), t, 't'))).toEqual([RIGHT, RIGHT]);
   });
@@ -231,7 +231,7 @@ describe('kun gyldige kanter', () => {
       [mk('v', 'Vagn Holm', 1580, 'mand'), mk('b', 'Birthe Holm', 1610, 'kvinde'), mk('c', 'Carl Holm', 1640, 'mand')],
       [{ id: 'fV', foraeldre: ['v'], boern: ['b'] }, { id: 'fB', foraeldre: ['b'], boern: ['c'] }, { id: 'fV2', foraeldre: ['v'], boern: ['c'] }],
     );
-    const t: NavTilstand = { snapPath: ['v', 'c'], snapDepth: 1, foraeldreValg: {} };
+    const t: NavTilstand = { snapPath: ['v', 'c'], snapDepth: 1, foraeldreValg: {}, sporLinje: 'mand' };
     expect(handlinger(findVej(m, t, 'v'))).toEqual([skift('c', 'b'), UP, UP]);
   });
 });
@@ -411,7 +411,7 @@ describe('budget', () => {
       if (g < 12) fams.push({ id: `f${g}`, foraeldre: [`m${g}`, `k${g}`], boern: [`m${g + 1}`, `k${g + 1}`] });
     }
     const { model, n } = medOpslagstaeller(byg(ps, fams));
-    const t: NavTilstand = { snapPath: Array.from({ length: 13 }, (_x, g) => `m${g}`), snapDepth: 12, foraeldreValg: {} };
+    const t: NavTilstand = { snapPath: Array.from({ length: 13 }, (_x, g) => `m${g}`), snapDepth: 12, foraeldreValg: {}, sporLinje: 'mand' };
     const tael = { n: 0, max: VEJ_BUDGET };
     const v = findVej(model, t, 'k0', { tael });
     expect(tael.n).toBeLessThanOrEqual(VEJ_BUDGET);
@@ -434,7 +434,7 @@ describe('budget', () => {
       fams.push({ id: `f${id}`, foraeldre: [id], boern });
     }
     fams.push({ id: 'fs', foraeldre: ['s'], boern: soenner });
-    const t: NavTilstand = { snapPath: ['p', 'f'], snapDepth: 1, foraeldreValg: {} };
+    const t: NavTilstand = { snapPath: ['p', 'f'], snapDepth: 1, foraeldreValg: {}, sporLinje: 'mand' };
     // Efterkommerdybden er rutens uafhængige forberedelse og tæller ikke: vejen er ét højre, også med lavt budget.
     const tael = { n: 0, max: 300 };
     expect(handlinger(findVej(byg(ps, fams), t, 's', { tael }))).toEqual([RIGHT]);
@@ -451,7 +451,7 @@ describe('budget', () => {
       const bogNrBy = new Proxy(bogNr, { get(mål, k, r) { opslag++; return Reflect.get(mål, k, r); } });
       return { ...base, bogNrBy, udgaver: [{ sourceId: '2', label: 'DAA 2018-20', aar: 2018 }, { sourceId: '1', label: 'DAA 1939', aar: 1939 }] };
     };
-    const t: NavTilstand = { snapPath: ['p', 'c0'], snapDepth: 1, foraeldreValg: {} };
+    const t: NavTilstand = { snapPath: ['p', 'c0'], snapDepth: 1, foraeldreValg: {}, sporLinje: 'mand' };
     const m = bygStor();
     const v = findVej(m, t, 'c999')!;
     expect(v).not.toBeNull();
@@ -643,7 +643,7 @@ describe('vej til mig i Spor (de gamle wayToMe/routeToMe-scenarier)', () => {
     expect(vejTilMig(wm, fra(wm, '4'), 'ukendt')).toEqual({ status: 'ingen' });
   });
   test('mig ligger på stien under fokus (scrollet op): ren lodret', () => {
-    const t: NavTilstand = { snapPath: ['1', '3', '5'], snapDepth: 0, foraeldreValg: {} };
+    const t: NavTilstand = { snapPath: ['1', '3', '5'], snapDepth: 0, foraeldreValg: {}, sporLinje: 'mand' };
     expect(handlinger(findVej(wm, t, '5'))).toEqual([DOWN, DOWN]);
     expect(vejTilMig(wm, t, '5')).toMatchObject({ tekst: '2 ned til dig' });
   });
@@ -686,4 +686,11 @@ describe('vejRute', () => {
     const m = bygSpor();
     expect(rute(m, fra(m, '30'), '30')).toEqual({ lodret: [], skraa: null, fortsaetter: null, skift: null });
   });
+});
+
+test('mandslinjens budgetforbrug er uændret', () => {
+  const m = bygFamilie();
+  const tael = { n: 0, max: VEJ_BUDGET };
+  findVej(m, fra(m, 'hans'), 'ingrid', { tael });
+  expect(tael.n).toBe(55); // målt før linjevalget kom til
 });

@@ -42,10 +42,10 @@ function byg({ bodil = false, udenMor = false } = {}): Model {
 }
 
 function start(model: Model, valg: Record<string, string> = {}) {
-  const snap = buildSnapPath(model, 'ida', null, valg);
+  const snap = buildSnapPath(model, 'ida', null, 'mand', valg);
   useStore.setState({
     model, aktivtTrae: 'dit', visning: 'generationer', focusId: 'ida', anchorId: 'ida',
-    snapPath: snap.path, snapDepth: snap.depth, foraeldreValg: valg,
+    snapPath: snap.path, snapDepth: snap.depth, foraeldreValg: valg, sporLinje: 'mand',
   });
 }
 

@@ -1,16 +1,22 @@
 // Forældresider over et barn (#715): hver side er én mulig forælder, i fast orden uanset indsættelsesorden i
 // parentsByChild (den følger parentChild-rækkefølgen, ikke familien).
 import { debiter, type Tael } from './budget';
-import { parentsOf } from './selectors';
+import { parentsOf } from './foraeldre';
+import type { SporLinje } from './sporLinje';
 import type { Model } from './types';
 
 export type ForaelderRolle = 'far' | 'mor' | 'forælder';
 export type ForaelderSide = { id: string; rolle: ForaelderRolle; gyldig: boolean; uenig: boolean; udgave: string | null };
 
-const ROLLE_ORDEN: Record<ForaelderRolle, number> = { far: 0, mor: 1, forælder: 2 };
+const ROLLE_ORDEN: Record<SporLinje, Record<ForaelderRolle, number>> = {
+  mand: { far: 0, mor: 1, forælder: 2 },
+  kvinde: { mor: 0, far: 1, forælder: 2 },
+};
 
 // Med tæller (vejviseren) koster hver side 1.
-export function foraeldreSider(model: Model, barn: string, vistForaelder: string | null, tael?: Tael): ForaelderSide[] {
+export function foraeldreSider(
+  model: Model, barn: string, vistForaelder: string | null, sporLinje: SporLinje, tael?: Tael,
+): ForaelderSide[] {
   const gyldige = parentsOf(model, barn).map((p) => p.id);
   const ids = [...gyldige];
   // En visningskant (vist, men ikke en gyldig forælder) får sin egen side.
@@ -37,12 +43,22 @@ export function foraeldreSider(model: Model, barn: string, vistForaelder: string
     };
   });
 
+  const orden = ROLLE_ORDEN[sporLinje];
   return sider.sort((a, b) =>
-    ROLLE_ORDEN[a.rolle] - ROLLE_ORDEN[b.rolle]
+    orden[a.rolle] - orden[b.rolle]
     || Number(b.gyldig) - Number(a.gyldig)
     || Number(iFoersteFamilie(b.id)) - Number(iFoersteFamilie(a.id))
     || udgaveIdx.get(a.id)! - udgaveIdx.get(b.id)!
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+// Den forælder, sporet går op ad uden et swipe: mandslinjen parentId; kvindelinjen første gyldige mor i sideordenen,
+// ellers parentId. Uden tæller: forberedelse, ikke søgning.
+export function standardForaelder(model: Model, barn: string, sporLinje: SporLinje): string | null {
+  const mor = sporLinje === 'kvinde'
+    ? foraeldreSider(model, barn, null, sporLinje).find((s) => s.rolle === 'mor' && s.gyldig)
+    : undefined;
+  return mor?.id ?? model.byId[barn]?.parentId ?? null;
 }
 
 export function sideIndeks(sider: ForaelderSide[], foraelder: string): number {

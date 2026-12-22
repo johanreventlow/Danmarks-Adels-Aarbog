@@ -735,6 +735,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const snapDepth = useStore((s) => s.snapDepth);
   const meId = useStore(selectMeId);
   const foraeldreValg = useStore((s) => s.foraeldreValg);
+  const sporLinje = useStore((s) => s.sporLinje);
   const aktivtTrae = useStore((s) => s.aktivtTrae);
 
   const [vejSkjult, setVejSkjult] = useState(false);
@@ -756,7 +757,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const sidsteVej = useRef<{ vej: Vej; meId: string; indexes: Model['indexes']; trae: TraeNoegle } | null>(null);
   const { way, rute }: { way: VejVisning | null; rute: VejRute | null } = useMemo(() => {
     if (!meId) return { way: null, rute: null };
-    const t = { snapPath, snapDepth, foraeldreValg };
+    const t = { snapPath, snapDepth, foraeldreValg, sporLinje };
     const husk = sidsteVej.current;
     const gyldigHusk = husk && husk.meId === meId && husk.indexes === model.indexes && husk.trae === aktivtTrae;
     const rest: Restvej | null = gyldigHusk ? restFra(husk.vej, t) : null;
@@ -764,7 +765,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
     sidsteVej.current = visning.status === 'vej'
       ? { vej: visning.vej, meId, indexes: model.indexes, trae: aktivtTrae } : null;
     return { way: visning, rute: visning.status === 'vej' ? vejRute(model, t, visning.vej) : null };
-  }, [meId, model, snapPath, snapDepth, foraeldreValg, aktivtTrae]);
+  }, [meId, model, snapPath, snapDepth, foraeldreValg, sporLinje, aktivtTrae]);
   const moveSnapGen = useStore((s) => s.moveSnapGen);
   const moveSnapSib = useStore((s) => s.moveSnapSib);
   const vaelgForaelder = useStore((s) => s.vaelgForaelder);

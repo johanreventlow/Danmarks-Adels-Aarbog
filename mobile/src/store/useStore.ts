@@ -19,6 +19,7 @@ import { haandterFriskResultat, lavRedaktoerKopi, nySeq } from '../data/lokalKop
 import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
+import type { SporLinje } from '../data/sporLinje';
 import { SEED } from '../data/seed';
 import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, rydPreviewSammeSomCache, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
@@ -210,17 +211,20 @@ export type TraeTilstand = {
   senestSet: string[];
   // Valgt forælder pr. barn i Generationer (#715); huskes pr. træ.
   foraeldreValg: ForaeldreValg;
+  // Mandslinje eller kvindelinje i Slægt; Slægtens stamtræ står altid i mandslinjen.
+  sporLinje: SporLinje;
 };
 
 // Slægtens stamtræ viser kun Aarbogen (visning 'slaegtled', #714); Dit stamtræ starter i Familie.
 const tomtTrae = (visning: Visning = 'familie'): TraeTilstand => ({
   focusId: null, visning, activeLinje: null, anchorId: null,
   up: [], down: [], snapPath: [], snapDepth: 0, senestSet: [], foraeldreValg: {},
+  sporLinje: 'mand',
 });
 
-function traeMedStart(model: Model, focusId: string, rootId: string): TraeTilstand {
-  const snap = buildSnapPath(model, focusId, rootId);
-  return { ...tomtTrae(), focusId, anchorId: focusId, snapPath: snap.path, snapDepth: snap.depth };
+function traeMedStart(model: Model, focusId: string, rootId: string, sporLinje: SporLinje): TraeTilstand {
+  const snap = buildSnapPath(model, focusId, rootId, sporLinje);
+  return { ...tomtTrae(), focusId, anchorId: focusId, snapPath: snap.path, snapDepth: snap.depth, sporLinje };
 }
 
 // __DEV__-diagnose (#715): antal børn med visningskant. Kan ikke tælles i databasen (family_member_en_foedselsfamilie
@@ -241,8 +245,8 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, 
     (id) => !!model.byId[id],
   ) ?? rootId;
   const { activeLinje } = s.aktivtTrae === 'dit' ? s : s.traeer.dit;
-  const dit = { ...traeMedStart(model, start, rootId), activeLinje, senestSet: lager.senest };
-  const slaegt: TraeTilstand = { ...traeMedStart(model, stamfader, rootId), visning: 'slaegtled' };
+  const dit = { ...traeMedStart(model, start, rootId, 'mand'), activeLinje, senestSet: lager.senest };
+  const slaegt: TraeTilstand = { ...traeMedStart(model, stamfader, rootId, 'mand'), visning: 'slaegtled' };
   return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt } };
 }
 
@@ -255,15 +259,15 @@ function overgangsTraeer(foer: State, model: Model, rootId: string, lager: Fokus
     [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].every((id) => !id || !!model.byId[kan(id)]);
   // traeSlot giver hele staten for det aktive træ: udtræk kun træfelterne.
   const slot = (t: TraeNoegle): TraeTilstand => {
-    const { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } = traeSlot(foer, t);
-    return { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg };
+    const { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje } = traeSlot(foer, t);
+    return { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje };
   };
   // Et fokus, der er slået sammen i den friske model, følges til den kanoniske person (stien genopbygges).
   const kanoniser = (t: TraeTilstand): TraeTilstand => {
     const andet = [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].some((id) => !!id && kan(id) !== id);
     if (!andet || !t.focusId) return t;
     // Kun fokus, anker og spor erstattes; visning, »senest set«, linje og forældrevalg er læserens egne.
-    const { focusId, anchorId, up, down, snapPath, snapDepth } = traeMedStart(model, kan(t.focusId), rootId);
+    const { focusId, anchorId, up, down, snapPath, snapDepth } = traeMedStart(model, kan(t.focusId), rootId, t.sporLinje);
     return { ...t, focusId, anchorId, up, down, snapPath, snapDepth };
   };
   const dit = slot('dit');
@@ -1000,12 +1004,12 @@ export const useStore = create<State>((set, get) => ({
   },
 
   aktiverTrae: (noegle) => {
-    const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } = get();
+    const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje } = get();
     if (noegle === aktivtTrae) return;
     set({
       ...traeer[noegle],
       aktivtTrae: noegle,
-      traeer: { ...traeer, [aktivtTrae]: { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } },
+      traeer: { ...traeer, [aktivtTrae]: { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg, sporLinje } },
     });
   },
 
@@ -1026,7 +1030,7 @@ export const useStore = create<State>((set, get) => ({
     const { model, rootId, aktivtTrae, traeer, source } = state;
     // Eksplicitte indgange tømmer træets valg; stien bygges altid med træets (evt. tømte) valg.
     const foraeldreValg = opts?.nulstilValg ? {} : traeSlot(state, trae).foraeldreValg;
-    const snap = model ? buildSnapPath(model, id, rootId, foraeldreValg) : { path: [id], depth: 0 };
+    const snap = model ? buildSnapPath(model, id, rootId, traeSlot(state, trae).sporLinje, foraeldreValg) : { path: [id], depth: 0 };
     const fokus = { focusId: id, anchorId: id, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth, foraeldreValg };
     if (trae === aktivtTrae) set(fokus);
     else set({ traeer: { ...traeer, [trae]: { ...traeer[trae], ...fokus } } });
@@ -1049,7 +1053,7 @@ export const useStore = create<State>((set, get) => ({
     if (visning === 'generationer' && model && focusId) {
       // En allerede gyldig sti (fx efter søskendeskift) beholdes; ellers bygges den med valgene.
       if (slot.snapPath[slot.snapDepth] !== focusId) {
-        const snap = buildSnapPath(model, focusId, rootId, slot.foraeldreValg);
+        const snap = buildSnapPath(model, focusId, rootId, slot.sporLinje, slot.foraeldreValg);
         Object.assign(skift, { snapPath: snap.path, snapDepth: snap.depth });
       }
     } else if (visning === 'slaegtled') {
@@ -1092,10 +1096,10 @@ export const useStore = create<State>((set, get) => ({
   // Variant C: skift mellem søskende på nuværende dybde, genopbyg efterkommer-halen. Atomisk: |delta| overgange
   // på en lokal kopi, ét set; ud over kanten stopper ved kanten.
   moveSnapSib: (delta) => {
-    const { model, snapPath, snapDepth, foraeldreValg } = get();
+    const { model, snapPath, snapDepth, foraeldreValg, sporLinje } = get();
     if (!model || !delta) return;
     const handling: Handling = { type: delta < 0 ? 'left' : 'right' };
-    let t: NavTilstand = { snapPath, snapDepth, foraeldreValg };
+    let t: NavTilstand = { snapPath, snapDepth, foraeldreValg, sporLinje };
     for (let k = 0; k < Math.abs(delta); k++) {
       const ny = anvendHandling(model, t, handling);
       if (!ny) break;
@@ -1114,9 +1118,9 @@ export const useStore = create<State>((set, get) => ({
 
   // Samme overgang som UI'et; false hvis den er umulig eller et no-op.
   udfoerHandling: (h) => {
-    const { model, snapPath, snapDepth, foraeldreValg } = get();
+    const { model, snapPath, snapDepth, foraeldreValg, sporLinje } = get();
     if (!model) return false;
-    const ny = anvendHandling(model, { snapPath, snapDepth, foraeldreValg }, h);
+    const ny = anvendHandling(model, { snapPath, snapDepth, foraeldreValg, sporLinje }, h);
     if (!ny) return false;
     set({ ...ny, focusId: ny.snapPath[ny.snapDepth] });
     return true;

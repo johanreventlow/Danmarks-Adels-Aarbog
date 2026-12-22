@@ -644,7 +644,7 @@ const kusineTrae = (() => {
 async function foelgPillen(view: Awaited<ReturnType<typeof vis>>) {
   const nu = () => {
     const s = useStore.getState();
-    return { snapPath: s.snapPath, snapDepth: s.snapDepth, foraeldreValg: s.foraeldreValg };
+    return { snapPath: s.snapPath, snapDepth: s.snapDepth, foraeldreValg: s.foraeldreValg, sporLinje: s.sporLinje };
   };
   const foerste = vejTilMig(useStore.getState().model!, nu(), useStore.getState().meId!);
   if (foerste.status !== 'vej') throw new Error('ingen vej fra start');
