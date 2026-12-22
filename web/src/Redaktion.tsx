@@ -1778,13 +1778,23 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     }
     refreshGodser();
   };
+  // Ref'en spærrer for det andet af to hurtige klik, før knappen er tegnet om; tilstanden viser, at der gemmes (#820).
+  const opretterGodsRef = useRef(false);
+  const [opretterGods, setOpretterGods] = useState(false);
   const opretGods = async (navn: string) => {
-    const res = await run({ art: 'opretEstate', subjektType: 'estate', subjektId: '', payload: { navn: navn.trim() } }, 'Opret gods');
-    if (!res || res.dryRun) return;
-    refreshGodser();
-    const nyId = 'result' in res ? res.result : null;
-    if (nyId != null) forladSikkert(() => { setQuery(''); openRecord('estate', String(nyId)); });
-    else setQuery(''); // gemt, men uden kendt id: knappen med det samme navn må ikke stå klar til at oprette det igen
+    if (opretterGodsRef.current) return;
+    opretterGodsRef.current = true; setOpretterGods(true);
+    try {
+      const res = await run({ art: 'opretEstate', subjektType: 'estate', subjektId: '', payload: { navn: navn.trim() } }, 'Opret gods');
+      if (!res || res.dryRun) return;
+      refreshGodser();
+      // Gemt: knappen med det samme navn må ikke stå klar til at oprette det igen, heller ikke uden kendt id eller efter »Bliv«.
+      setQuery((q) => (q.trim() === navn.trim() ? '' : q));
+      const nyId = 'result' in res ? res.result : null;
+      if (nyId != null) forladSikkert(() => { setQuery(''); openRecord('estate', String(nyId)); });
+    } finally {
+      opretterGodsRef.current = false; setOpretterGods(false);
+    }
   };
 
   // #553: opret personen; ved LIVE genindlæses personlisten og modellen, og personen åbnes — eller kobles straks, når
@@ -2426,9 +2436,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           )}
           {/* #555: opret et nyt gods (red_opret_estate). Navnet tages fra søgefeltet, så »findes ikke → opret« er ét skridt. */}
           {entity === 'estate' && role === 'redaktion' && (
-            <button type="button" disabled={!query.trim()} onClick={() => void opretGods(query)}
-              style={{ marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: query.trim() ? 'pointer' : 'default', opacity: query.trim() ? 1 : 0.5 }}>
-              {query.trim() ? `+ Opret gods »${query.trim()}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
+            <button type="button" disabled={!query.trim() || opretterGods} onClick={() => void opretGods(query)}
+              style={{ marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: query.trim() && !opretterGods ? 'pointer' : 'default', opacity: query.trim() && !opretterGods ? 1 : 0.5 }}>
+              {opretterGods ? 'Opretter gods…' : query.trim() ? `+ Opret gods »${query.trim()}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
             </button>
           )}
         </div>

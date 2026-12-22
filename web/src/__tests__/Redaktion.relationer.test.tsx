@@ -230,7 +230,7 @@ describe('Redaktionens egne ejerforhold', () => {
     fireEvent.click(await screen.findByRole('button', { name: TRAEK }));
     let d = await screen.findByRole('dialog');
     expect(within(d).getByRole('heading', { name: 'Træk ejerforholdet tilbage?' })).toBeTruthy();
-    for (const t of ['Eksempelgård', 'ejer', '1720–1730', 'Eksempeludgaven, s. 12', 'Kan normalt fortrydes under Historik.']) {
+    for (const t of ['Eksempelgård', 'ejer', '1720–1730', 'Eksempeludgaven, s. 12', 'Kan fortrydes under Historik.']) {
       expect(d.textContent).toContain(t);
     }
     fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));

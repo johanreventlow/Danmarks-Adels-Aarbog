@@ -198,7 +198,7 @@ test('bogens embede har ingen »Fjern«-knap og siger hvorfor; redaktørens eget
   await eget.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Navn: Eksempel-rådet');
-  await expect(dialog).toContainText('Kan normalt fortrydes under Historik.');
+  await expect(dialog).toContainText('Kan fortrydes under Historik.');
   await dialog.getByRole('button', { name: 'Annullér' }).click();
   await expect(dialog).toHaveCount(0);
   await ingenKvittering(page);
@@ -218,7 +218,7 @@ test('billedvindue: »Fjern billedet herfra« ligger øverst, og »Annullér« s
   const dialog = page.getByRole('dialog', { name: 'Fjern billedet herfra?' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Billede: Eksempelportræt');
-  await expect(dialog).toContainText('Kan normalt fortrydes under Historik.');
+  await expect(dialog).toContainText('Kan fortrydes under Historik.');
   // Øverst: det, der ligger i midten af dialogen, hører til dialogen og er ikke dækket af billedvinduet.
   const daekket = await dialog.evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -266,7 +266,7 @@ test('»Træk tilbage« på redaktionens eget ejerforhold: spørger først, »An
   await traek.click();
   const dialog = page.getByRole('dialog', { name: 'Træk ejerforholdet tilbage?' });
   await expect(dialog).toContainText('Gods: Eksempelgård');
-  await expect(dialog).toContainText('Kan normalt fortrydes under Historik.');
+  await expect(dialog).toContainText('Kan fortrydes under Historik.');
   await dialog.getByRole('button', { name: 'Annullér' }).click();
   await expect(dialog).toHaveCount(0);
   await ingenKvittering(page);
