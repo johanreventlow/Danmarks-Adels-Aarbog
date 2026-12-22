@@ -239,10 +239,10 @@ it('viser, hvor navnet stadig står i ændringsloggen, med uddrag, person og for
   await screen.findByText('Navnet står stadig 2 steder i ændringsloggen, også efter sletningen.');
   expect(screen.getByText(/enke efter Rå profil/)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Birgitte Prøve' }).getAttribute('href')).toBe('/redaktion/person/44');
-  expect(screen.getByText(/Påstande · 2 ændringer · senest 1\.12\.2026/)).toBeTruthy();
+  expect(screen.getByText(/Påstande, felt vaerdi_tekst · 2 ændringer · senest 1\.12\.2026/)).toBeTruthy();
   expect(screen.getByText(/kun en del af navnet eller et tidligere navn, kan være en anden person/)).toBeTruthy();
   expect(screen.getByText(/Der er søgt efter: Rå profil, Rå Gammelnavn/)).toBeTruthy();
-  expect(screen.getByText(/finder ikke fornavne uden slægtsnavn, stavevarianter eller omskrivninger som »hans enke«/)).toBeTruthy();
+  expect(screen.getByText(/finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, stavevarianter eller omskrivninger som »hans enke«/)).toBeTruthy();
 });
 it('siger til, når kun de første fund vises', async () => {
   setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: true, navne: ['Rå profil'], antal: 250, fund: [fund()] }));
@@ -286,4 +286,8 @@ it('kommer svaret på logsøgningen aldrig, vises det som en fejl, og sletningen
     await vi.advanceTimersByTimeAsync(15_000);
     await screen.findByText(/Ændringsloggen kunne ikke gennemsøges/); expect(button().disabled).toBe(false);
   } finally { vi.useRealTimers(); }
+});
+it('samme navn i to felter på samme række kan skelnes', async () => {
+  setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: true, navne: ['Rå profil'], antal: 2, fund: [fund({ felt: 'titel' }), fund({ felt: 'tekst' })] }));
+  await screen.findByText(/felt titel/); expect(screen.getByText(/felt tekst/)).toBeTruthy();
 });

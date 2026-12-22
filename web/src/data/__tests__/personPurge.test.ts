@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { executePurgeOprydning, executeSletHelt, purgeFejl, purgeStorage, type PurgeFil, type PurgeStorageDeps } from '../personPurge';
+import { executePurgeOprydning, executeSletHelt, fetchNavnILog, purgeFejl, purgeStorage, type PurgeFil, type PurgeStorageDeps } from '../personPurge';
 import { buildRpcCall, planCall, submitChange } from '../redaktionWrite';
 import { supabase } from '../../supabase';
 
@@ -154,4 +154,8 @@ describe('purgeFejl — oversættelse af afbrudte kald', () => {
     expect(purgeFejl({ message: 'PURGE_BLOKERET: x' }).kind).toBe('blocked');
     expect(purgeFejl({ code: '42501', message: 'Kun redaktion' }).kind).toBe('raw');
   });
+});
+it('et tomt svar på logsøgningen er en fejl, ikke »ingen fund« (#783)', async () => {
+  vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: null } as never);
+  await expect(fetchNavnILog('1')).rejects.toThrow();
 });
