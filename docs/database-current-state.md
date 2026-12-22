@@ -529,6 +529,25 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 103. Fortryd: lineær D-9-kontrol (#694): blokken `fortryd-d9-694` — LIVE i prod (2026-12-22)
+
+Projektejeren kørte blokken i egen shell med `tools/fortryd-d9-694-ddl/koer-blok.zsh` fra en separat worktree af
+`fix/694-d9-lineaer` på `bfbbbf05` (PR #778) efter grøn CI. Runbook: `docs/runbooks/2026-12-21-fortryd-d9-694-ddl.md`.
+`main` havde ingen databaseændring efter prods SQL (`686f65c1`, §102).
+
+- **Ændret:** kun kroppen af `public.red_fortryd_change_set(bigint,boolean)` (md5 `a0f40381…` → `15b08f7d…`). D-9-kontrollen
+  samler sine rækker i et array i stedet for en jsonb, der blev kopieret for hver hændelse; samme fejl i samme rækkefølge.
+  Signatur, SECURITY DEFINER, `search_path=public`, ejer og ACL uændrede (`CREATE OR REPLACE`); ingen PostgREST-genindlæsning.
+- **Kontroltal (SHA-256):** blok `e44b4ecd…`, før-fil `351321cf…`, DDL-fortryd `5389b793…`, verify-enhed `da6cd91c…`.
+- **Backup:** `daa-prod-20261222000209-foer-fortryd-d9-694.dump` (22.610.183 byte, sha256 `149a23a9…d1ed29`), 0600 i
+  `~/.private/fortryd-d9-694/`.
+- **Generalprøve på kopi af backuppen:** 8 restore-fejl (kun Supabases egne dele), før-kontrol grøn, blok 3,8 ms, verify
+  grøn, tilbagerulning til `a0f40381`, blok igen 3,5 ms, verify grøn; ingen tabel låst. Kopien slettet.
+- **Kørsel:** `--foer` OK (6767 ændringssæt, 26352 hændelser, `backup_passer`); `--jeg-mener-det` OK (blok 345 ms, hele turen
+  1007 ms, verify-enheden i samme transaktion); `--efter`: verify-enheden `fortryd-d9-694` grøn.
+- **Tilbagerulning, hvis nødvendig:** `zsh tools/fortryd-d9-694-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det` lægger
+  `a0f40381`-kroppen tilbage i én transaktion.
+
 ## 102. Forældrefamilie med én kendt forælder: blokken `red-opret-foraeldrefamilie` — LIVE i prod (2026-12-21)
 
 Kørt via `supabase-write` efter grøn CI på PR #780 og projektejerens ja; main var uændret siden grenen blev lavet.

@@ -544,7 +544,7 @@ describe('byggUdgaveFakta', () => {
       .toEqual([['begr. 30. juli 1708 i Slesvig Domkirke', [{ art: 'enig', udgave: D39 }]]]);
     expect(v.kunI).toEqual([]);
     const w = byggUdgaveFakta(inp, '3');
-    expect(linje(w, 'dåb').map((l) => [l.vaerdi, l.noter])).toEqual([['29 april 1644', [{ art: 'enig', udgave: D18 }]]]);
+    expect(linje(w, 'dåb').map((l) => [l.vaerdi, l.noter])).toEqual([['29. april 1644', [{ art: 'enig', udgave: D18 }]]]);
     // uden udgaver (valgt = null) opløses også ud fra samme personrække — og de opløste værdier lægges sammen
     expect(linje(byggUdgaveFakta(inp, null), 'dåb').map((l) => [l.vaerdi, l.kilder.length])).toEqual([['29. april 1644', 2]]);
   });
@@ -614,7 +614,7 @@ describe('byggUdgaveFakta', () => {
       r18({ person_id: 242, faktatype: 'død', date_raw: '2. jan. 1790' }),
       r18({ person_id: 242, faktatype: 'bisættelse', date_raw: 'bisat 7. febr. s.å.' }),
     ], { udgaveForPersonRaekke: { '242': '1' } });
-    expect(linje(byggUdgaveFakta(inp, '1'), 'bisættelse').map((l) => l.vaerdi)).toEqual(['bisat 7. febr. 1790']);
+    expect(linje(byggUdgaveFakta(inp, '1'), 'bisættelse').map((l) => l.vaerdi)).toEqual(['bisat 7. feb. 1790']);
   });
 
   it('død med s.å. giver aldrig ✓', () => {
@@ -663,15 +663,15 @@ describe('byggUdgaveFakta', () => {
     // afgørelse 13 revideret 2026-11-24: datoen står ordret i teksten → vises én gang
     expect(linje(v, 'fødsel').map((l) => l.vaerdi)).toEqual(['12. jan. 1922 i København']);
     // teksten opløses for sig; derefter er datofeltet dobbelt
-    expect(linje(v, 'dåb').map((l) => [l.vaerdi, l.noter])).toEqual([['hjemmedøbt 10. febr. 1922', [{ art: 'enig', udgave: D39 }]]]);
+    expect(linje(v, 'dåb').map((l) => [l.vaerdi, l.noter])).toEqual([['hjemmedøbt 10. feb. 1922', [{ art: 'enig', udgave: D39 }]]]);
     // datofeltet står ordret i teksten → intet selvstændigt led (#478); teksten opløses for sig
-    expect(linje(v, 'begravelse').map((l) => l.vaerdi)).toEqual(['bisat 27. november 1922, begravet 19. sept. 1924']);
+    expect(linje(v, 'begravelse').map((l) => l.vaerdi)).toEqual(['bisat 27. nov. 1922, begravet 19. sept. 1924']);
     // C3: en tekst med en sikker dato og et relativt datofelt — datofeltet kan henvise til tekstens dato
     const tekstDato = input([
       r18({ person_id: 283, faktatype: 'fødsel', date_raw: '12. jan. 1922' }),
       r18({ person_id: 283, faktatype: 'dåb', vaerdi_tekst: 'hjemmedøbt 10. febr. 1922', date_raw: '10. febr. s.å.' }),
     ], { udgaveForPersonRaekke: { '283': '1' } });
-    expect(linje(byggUdgaveFakta(tekstDato, '1'), 'dåb').map((l) => l.vaerdi)).toEqual(['hjemmedøbt 10. febr. 1922, 10. febr. s.å.']);
+    expect(linje(byggUdgaveFakta(tekstDato, '1'), 'dåb').map((l) => l.vaerdi)).toEqual(['hjemmedøbt 10. feb. 1922, 10. febr. s.å.']);
     // kan én del ikke opløses (»s.d.« efter bisættelsen), vises hele værdien som bogens tekst
     const halv = input([
       r18({ person_id: 282, faktatype: 'død', date_raw: '1. april 1928' }),
@@ -761,7 +761,7 @@ describe('byggUdgaveFakta', () => {
       r18({ person_id: 323, faktatype: 'fødsel', date_raw: '12. jan. 1922' }),
       r18({ person_id: 323, faktatype: 'dåb', vaerdi_tekst: 'hjemmedøbt 10. febr. s.å.', date_raw: '10. febr. s.å.' }),
     ], { udgaveForPersonRaekke: { '323': '1' } });
-    expect(linje(byggUdgaveFakta(gentaget, '1'), 'dåb').map((l) => l.vaerdi)).toEqual(['hjemmedøbt 10. febr. 1922']);
+    expect(linje(byggUdgaveFakta(gentaget, '1'), 'dåb').map((l) => l.vaerdi)).toEqual(['hjemmedøbt 10. feb. 1922']);
   });
 
   it('#478: et datofelt, der står ordret INDE i teksten, er intet selvstændigt led — teksten opløses for sig', () => {
@@ -777,7 +777,7 @@ describe('byggUdgaveFakta', () => {
         vaerdi_tekst: 'bisat 27. s.m. fra Garnisons Kirke s.st. og begravet 29. s.m. i Theophili Skov', date_raw: '29. s.m.' }),
     ], { udgaveForPersonRaekke: { '341': '1' } });
     expect(linje(byggUdgaveFakta(bisat, '1'), 'begravelse').map((l) => l.vaerdi))
-      .toEqual(['bisat 27. januar 1923 fra Garnisons Kirke s.st. og begravet 29. januar 1923 i Theophili Skov']);
+      .toEqual(['bisat 27. jan. 1923 fra Garnisons Kirke s.st. og begravet 29. jan. 1923 i Theophili Skov']);
     // Værnet flytter: et nøgent »s.d.« står nu også »i teksten«. Kæden i teksten (»s.d.« = bisættelsens dag) skal
     // stadig stoppe opløsningen, når den giver en anden dag end dødsdagen.
     const kaede = input([
@@ -1717,7 +1717,7 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     expect(f.map((l) => l.vaerdi)).toEqual(['7. marts 1688']);
     expect(f[0].ogsaaSom).toEqual([{ udgave: D39, frase: 'på s. 12', vaerdi: '1699', fejl: true }]);
     const d = linje(v, 'død');
-    expect(d.map((l) => l.vaerdi)).toEqual(['12 juni 1742']);
+    expect(d.map((l) => l.vaerdi)).toEqual(['12. juni 1742']);
     expect(d[0].ogsaaSom).toBeUndefined();
     expect(v.linjer.some((l) => l.daempet)).toBe(false);
   });
@@ -1774,7 +1774,7 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     const v = byggUdgaveFakta(fxOversigt, '3');
     expect(linje(v, 'navn').map((l) => [l.vaerdi, l.ogsaaSom])).toEqual([['Anna', undefined]]);
     expect(linje(v, 'død').map((l) => [l.vaerdi, l.daempet])).toEqual([
-      ['9 Juni 1870', { udgave: D39, frase: 'i oversigten', vaerdi: '9 Juni 1870', fejl: false }],
+      ['9. juni 1870', { udgave: D39, frase: 'i oversigten', vaerdi: '9. juni 1870', fejl: false }],
     ]);
     expect(linje(byggUdgaveFakta(fxOversigt, '1'), 'navn')[0].noter).toEqual([{ art: 'enig', udgave: D39 }]);
   });
@@ -1839,13 +1839,13 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     }, '3');
     for (const yMin of [null, '1870-06-09']) {
       const v = fx('9 Juni 1870', yMin, '9. juni 1870');
-      expect(linje(v, 'død').map((l) => l.vaerdi)).toEqual(['9 Juni 1870']);
+      expect(linje(v, 'død').map((l) => l.vaerdi)).toEqual(['9. juni 1870']);
       expect(ogsaa(v)).toEqual([]);
     }
     for (const [y, x] of [['1870', '1871'], ['1870', '1870?'], ['1870', 'omkr. 1870'], ['omkr. 1870', '1870']]) {
       const v = fx(y, null, x);
-      expect(linje(v, 'død').map((l) => l.vaerdi), `${y} / ${x}`).toEqual([y]);
-      expect(ogsaa(v).map((o) => o.vaerdi), `${y} / ${x}`).toEqual([x]);
+      expect(linje(v, 'død').map((l) => l.vaerdi), `${y} / ${x}`).toEqual([y.replace('omkr.', 'ca.')]);
+      expect(ogsaa(v).map((o) => o.vaerdi), `${y} / ${x}`).toEqual([x.replace('omkr.', 'ca.')]);
     }
   });
 
@@ -1925,8 +1925,8 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
     for (const [y, x] of [['1688', '1689'], ['1688', '1688?'], ['1688', 'omkr. 1688'], ['omkr. 1688', '1688'], ['1688?', '1688']]) {
       for (const yMin of [null, '1688-01-01']) {
         const v = fx(y, yMin, x);
-        expect(linje(v, 'fødsel').map((l) => l.vaerdi), `${y} / ${x}`).toEqual([y]);
-        expect(ogsaa(v).map((o) => o.vaerdi), `${y} / ${x}`).toEqual([x]);
+        expect(linje(v, 'fødsel').map((l) => l.vaerdi), `${y} / ${x}`).toEqual([y.replace('omkr.', 'ca.')]);
+        expect(ogsaa(v).map((o) => o.vaerdi), `${y} / ${x}`).toEqual([x.replace('omkr.', 'ca.')]);
       }
     }
   });
@@ -2046,5 +2046,176 @@ describe('byggUdgaveFakta: henvisnings- og fejlposter (#541 rest)', () => {
       }
     }
     expect(tjekket).toBeGreaterThanOrEqual(6);
+  });
+});
+
+// Datoer vises ens (spec 2026-12-21-ensartede-datoer-design.md). Lighed gælder, når de viste ELLER kildens former er ens,
+// så ingen enighed går tabt ved omskrivningen. Opdigtede datoer.
+describe('byggUdgaveFakta: datoer skrives ens på tværs af udgaver', () => {
+  const A = 700, B = 701, O = 702; // A = post i 2018-20, B = post i 1939, O = omtale i 2018-20
+  const a = (faktatype: string, vaerdi_tekst: string | null, date_raw: string | null, o: Partial<PublicPersonFactRow> = {}) =>
+    r18({ person_id: A, faktatype, vaerdi_tekst, date_raw, ...o });
+  const b = (faktatype: string, vaerdi_tekst: string | null, date_raw: string | null, o: Partial<PublicPersonFactRow> = {}) =>
+    r39({ person_id: B, faktatype, vaerdi_tekst, date_raw, ...o });
+  const vis = (rows: PublicPersonFactRow[], valgt = '1') =>
+    byggUdgaveFakta(input(rows, { udgaveForPersonRaekke: { '700': '1', '701': '3' } }), valgt);
+  const kort = (v: UdgaveFaktaVisning) => v.linjer.map((l) => [l.vaerdi,
+    l.noter.map((n) => (n.art === 'skriver' ? `skriver ${n.vaerdier.join(' | ')}` : n.art))]);
+  const kunI = (v: UdgaveFaktaVisning) => v.kunI.map((k) => k.vaerdier);
+
+  it('»3 Juni 1977« og »3. juni 1977«, 1939 valgt → ens skrivemåde og ✓', () => {
+    const v = vis([b('fødsel', null, '3 Juni 1977'), a('fødsel', null, '3. juni 1977')], '3');
+    expect(kort(v)).toEqual([['3. juni 1977', ['enig']]]);
+    expect(kunI(v)).toEqual([]);
+  });
+  it('»03 JUN 1977« og »3. juni 1977« → ✓, ikke »skriver«', () => {
+    const v = vis([a('fødsel', null, '3. juni 1977'), b('fødsel', null, '03 JUN 1977')]);
+    expect(kort(v)).toEqual([['3. juni 1977', ['enig']]]);
+    expect(kunI(v)).toEqual([]);
+  });
+
+  // datoen står i teksten i den ene udgave og i datofeltet i den anden: ens i kildens form, ikke i den viste
+  describe.each([
+    ['1712 (25. marts)', 'Kammerherre, 25. marts 1712'],
+    ['JUN 1977', 'Kammerherre, juni 1977'],
+    ['o. 1767', 'Kammerherre, ca. 1767'],
+  ])('titel med datoen »%s« i teksten hhv. datofeltet', (dato, vistDelt) => {
+    const samlet = `Kammerherre ${dato}`;
+    it('tekstformen valgt → ✓ og intet under »Kun i …«', () => {
+      const v = vis([a('titel', samlet, null), b('titel', 'Kammerherre', dato)]);
+      expect(kort(v)).toEqual([[samlet, ['enig']]]);
+      expect(kunI(v)).toEqual([]);
+    });
+    it('den delte form valgt → ✓ og intet under »Kun i …«', () => {
+      const v = vis([a('titel', samlet, null), b('titel', 'Kammerherre', dato)], '3');
+      expect(kort(v)).toEqual([[vistDelt, ['enig']]]);
+      expect(kunI(v)).toEqual([]);
+    });
+    it('begge i samme udgave → én linje', () => {
+      expect(kort(vis([a('titel', samlet, null), a('titel', 'Kammerherre', dato)]))).toEqual([[samlet, []]]);
+    });
+    it('begge i den anden udgave → værdien én gang i »Kun i …«', () => {
+      expect(kunI(vis([b('titel', samlet, null), b('titel', 'Kammerherre', dato)]))).toEqual([[samlet]]);
+    });
+  });
+
+  // linjen er lagt sammen på den viste form; den anden udgave passer på det ANDET faktums kildeform
+  it('»ABT 1767« og »o. 1767« i samme udgave → én linje, og alle kildeformer tæller', () => {
+    const v = vis([a('titel', 'Kammerherre', 'ABT 1767'), a('titel', 'Kammerherre', 'o. 1767'), b('titel', 'Kammerherre o. 1767', null)]);
+    expect(kort(v)).toEqual([['Kammerherre, ca. 1767', ['enig']]]);
+    expect(kunI(v)).toEqual([]);
+  });
+
+  it('dåb »døbt 1712 (25. marts)« mod »døbt« + datofelt → ✓', () => {
+    const v = vis([a('dåb', 'døbt 1712 (25. marts)', null), b('dåb', 'døbt', '1712 (25. marts)')]);
+    expect(kort(v)).toEqual([['døbt 1712 (25. marts)', ['enig']]]);
+  });
+  it('fødsel »1712 (25. marts)« mod »1712, 25. marts« → ✓', () => {
+    const v = vis([a('fødsel', null, '1712 (25. marts)'), b('fødsel', null, '1712, 25. marts')]);
+    expect(kort(v)).toEqual([['25. marts 1712', ['enig']]]);
+  });
+  it('forbeholdet er en reel forskel: »skriver: ca. 1767«', () => {
+    const v = vis([a('fødsel', null, '1767'), b('fødsel', null, 'ABT 1767')]);
+    expect(kort(v)).toEqual([['1767', ['skriver ca. 1767']]]);
+  });
+
+  it.each([
+    ['12 Aug. 1708', '29. s.m.', '29. aug. 1708'],
+    ['ABT 1767', 's.å.', 's.å.'],
+    ['1712 (25. marts)', 's.d.', '25. marts 1712'],
+  ])('død »%s« + begravelse »%s« → »%s«', (doed, begravet, vist) => {
+    const v = vis([a('død', null, doed), a('begravelse', null, begravet)]);
+    expect(linje(v, 'begravelse').map((l) => l.vaerdi)).toEqual([vist]);
+  });
+  it('uopløst »s.å.« i begge udgaver giver aldrig ✓', () => {
+    const v = vis([a('død', null, 'ABT 1767'), a('begravelse', null, 's.å.'), b('død', null, 'ABT 1767'), b('begravelse', null, 's.å.')]);
+    expect(linje(v, 'begravelse').map((l) => l.noter.map((n) => n.art))).toEqual([['skriver']]);
+  });
+
+  // #541: omtalens dato er dækket af egen posts tekst — i kildens form, ikke i den viste
+  it('omtalens dato står i egen posts tekst → ingen ekstra linje', () => {
+    const g = { date_min: '1767-01-01', date_max: '1767-12-31' };
+    const v = byggUdgaveFakta(input([a('dåb', 'døbt omkr. 1767 i X Kirke', null, g), a('dåb', null, 'omkr. 1767', { person_id: O, ...g })],
+      { udgaveForPersonRaekke: { '700': '1' } }), '1');
+    expect(kort(v)).toEqual([['døbt omkr. 1767 i X Kirke', []]]);
+  });
+  it.each([
+    ['omkr. 1767', 'omkr. 1767', 'ca. 1767'],
+    ['1712 (25. marts)', '1712, 25. marts', '25. marts 1712'],
+  ])('markeret post uden grænser: »%s« dækker »%s«', (egen, omtale, vist) => {
+    const v = byggUdgaveFakta(input([
+      a('dåb', null, egen, { date_min: '1601-03-17', date_max: '1601-03-17' }), a('dåb', null, omtale, { person_id: O }),
+    ], {
+      udgaveForPersonRaekke: { '700': '1', '702': '1' },
+      koordinatForPersonRaekke: {
+        '700': { sourceId: '1', nr: 'II-13', side: null, provenance: 'placement' },
+        '702': { sourceId: '1', nr: 'II-14', side: null, provenance: 'placement' },
+      },
+      postMarkeringer: [{ fra: '702', til: '700', rolle: 'henviser_til' }],
+    }), '1');
+    expect(kort(v)).toEqual([[vist, []]]);
+    expect(v.linjer[0].ogsaaSom).toBeUndefined();
+  });
+
+  // En omtale dækkes kun efter kildens egen ordlyd: den viste form »3. juni 1712« må ikke få den til at forsvinde
+  describe('omtale under egen post dækkes ikke af den omskrevne ordlyd', () => {
+    const g = { date_min: '1712-06-03', date_max: '1712-06-03' };
+    const omtalt = (rows: PublicPersonFactRow[]) =>
+      byggUdgaveFakta(input(rows, { udgaveForPersonRaekke: { '700': '1', '701': '3' } }), '1');
+    it('datoen står omskrevet i egen posts tekst → omtalen står stadig, med ✓ fra den anden udgave', () => {
+      const v = omtalt([a('dåb', 'døbt 3. juni 1712 i X Kirke', null, g), a('dåb', null, '3 juni 1712', { person_id: O, ...g }),
+        b('dåb', null, '3 Juni 1712', g)]);
+      expect(kort(v)).toEqual([['døbt 3. juni 1712 i X Kirke', ['skriver 3. juni 1712']], ['3. juni 1712', ['enig']]]);
+    });
+    it.each([
+      ['efter 3 juni 1712', '3. juni 1712', 'efter 3. juni 1712', '3. juni 1712'],
+      ['3 Juni 1712', 'JUN 1712', '3. juni 1712', 'juni 1712'],
+    ])('egen »%s« og omtale »%s« uden grænser → begge vises', (egen, omtale, vistEgen, vistOmtale) => {
+      const v = omtalt([a('dåb', null, egen), a('dåb', null, omtale, { person_id: O })]);
+      expect(linje(v, 'dåb').map((l) => l.vaerdi)).toEqual([vistEgen, vistOmtale]);
+    });
+  });
+
+  // grupperne i »Kun i …« samler alle kildeformer, så resultatet ikke afhænger af rækkefølgen
+  describe('»Kun i …« samler alle gruppens kildeformer', () => {
+    const tre = () => [b('titel', 'Kammerherre', 'ABT 1712'), b('titel', 'Kammerherre', 'o. 1712'), b('titel', 'Kammerherre o. 1712', null)];
+    it('to titler i datofeltet og én i teksten → én værdi', () => {
+      expect(kunI(vis(tre()))).toEqual([['Kammerherre, ca. 1712']]);
+    });
+    it('stedet på den sidste følger med i gruppen', () => {
+      const rows = tre();
+      const v = byggUdgaveFakta(input(rows, {
+        udgaveForPersonRaekke: { '700': '1', '701': '3' },
+        stedForFakta: { [String(rows[2].fact_id)]: { stedId: 1, navn: 'Prøveholm Slot', detalje: null } },
+      }), '1');
+      expect(v.kunI).toEqual([{ udgave: D39, faktatype: 'titel', vaerdier: ['Kammerherre, ca. 1712'], steder: ['Prøveholm Slot'] }]);
+    });
+  });
+
+  it('kildeformerne er interne: ingen steder i resultatet', () => {
+    const noegler = (x: unknown): string[] => (x == null || typeof x !== 'object' ? []
+      : Object.entries(x).flatMap(([k, v]) => [k, ...noegler(v)]));
+    // et resultat med »Kun i …«, noter og en dæmpet note (ogsaaSom), plus filens øvrige fixtures
+    const rig = input([
+      a('dåb', null, '03 JUN 1712'), a('dåb', null, '04 JUN 1712', { person_id: O }),
+      b('dåb', null, '5 Juni 1712'), b('titel', 'Kammerherre', 'ABT 1712'),
+    ], {
+      udgaveForPersonRaekke: { '700': '1', '701': '3', '702': '1' },
+      koordinatForPersonRaekke: {
+        '700': { sourceId: '1', nr: 'II-13', side: null, provenance: 'placement' },
+        '702': { sourceId: '1', nr: 'II-14', side: null, provenance: 'placement' },
+      },
+      postMarkeringer: [{ fra: '702', til: '700', rolle: 'henviser_til' }],
+    });
+    const v = byggUdgaveFakta(rig, '1');
+    expect(v.kunI.length).toBeGreaterThan(0);
+    expect(v.linjer.some((l) => l.ogsaaSom?.length)).toBe(true);
+    expect(v.linjer.some((l) => l.noter.length)).toBe(true);
+    for (const inp of [rig, ...FIXTURES.map((f) => f.input)]) {
+      for (const valgt of [null, ...inp.udgaver.map((u) => u.sourceId)]) {
+        const fundet = noegler(byggUdgaveFakta(inp, valgt)).filter((k) => ['kildeVaerdi', 'kildeVaerdier', 'poster'].includes(k));
+        expect(fundet).toEqual([]);
+      }
+    }
   });
 });
