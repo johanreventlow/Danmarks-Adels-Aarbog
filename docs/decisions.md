@@ -54,6 +54,13 @@ aldrig på den måde, heller ikke når redaktøren har skrevet dem af fra en bog
 **Ikke besluttet:** hvad læseren ser, når redaktionen vælger mellem udgaver eller har en bedre oplysning, og om sammenligning af
 udgaver bliver et fast værktøj. Det afgøres med etape 3's design; beslutningerne 12/11, 15/11, 24/11 og 19/12 står.
 
+## VALGT: »Udgaverne er uenige« erstatter kun usikkerhedsordet ved den forælder, uenigheden gælder (#794, 2026-12-22)
+
+Merget i PR #797. Et barn kan have både en udgaveuenighed om den ene forælder og et usikkert bånd til den anden. Mærket træder
+derfor kun i stedet for »formodet«/»omstridt«, når den viste forælder selv er blandt de omstridte (`uenigOmForaelder` i `@daa/core`,
+brugt i stamtræ og på personside, web og mobil). Ellers står begge dele. Fravalgt: at mærket altid erstatter ordet; det skjulte
+et usikkert bånd til den fælles far og brød invariant 7.
+
 ## BESLUTTET: en vielse er én række på kortet, og webs livsrejse i fuld skærm kan klikkes (2026-12-22)
 
 Stedets boks (web) og kortfanens ark (mobil) viser en vielse med to synlige partnere som én række (»Conrad … og
