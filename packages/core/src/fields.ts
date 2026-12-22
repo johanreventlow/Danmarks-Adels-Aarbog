@@ -1,4 +1,5 @@
 // Felt-hjælpere — port fra design-HTML (parseYear linje 872, fmtYears 873-880, stripParen 812).
+import { visDato } from './visDato';
 
 // Bogens usikre sidste ciffer (»147(5?)«, person 77) læses som det foreslåede år (1475), ikke som år 147.
 const USIKKERT_CIFFER = /(\d{3})\((\d)\?\)/g;
@@ -24,12 +25,16 @@ export function aarSpaend(s: string | null | undefined): [number, number] | null
 // »† mellem 1363 og 1364« → »1363/1364«. Tekst uden årstal (»lille«, »ung«) gives ordret. Et forbehold, der står efter
 // årstallet, gælder dagen (»† 1496, før 10. okt.«) og falder bort med den (projektejeren 2026-11-24).
 // Forbeholdet er det sidste forbeholdsord foran årstallet (»kort før 1761« → »før 1761«, »† efter 17. jan. 1670« →
-// »efter 1670«). »var † 1616« betyder død senest 1616 og vises som bogens eget »senest«.
-export const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
-const FORBEHOLD_SOM: Record<string, string> = { 'eft.': 'efter', 'var †': 'senest', 'var død': 'senest' };
+// »efter 1670«). »var † 1616« betyder død senest 1616 og vises som bogens eget »senest«. TNG's engelske ord (ABT, AFT,
+// BEF) og de øvrige ca.-former skrives som i faktafelterne, også når visDato ikke kan læse resten af teksten.
+export const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|omkring|circa|abt|aft|bef|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
+const FORBEHOLD_SOM: Record<string, string> = {
+  'o.': 'ca.', 'omkr.': 'ca.', omkring: 'ca.', circa: 'ca.', abt: 'ca.', 'eft.': 'efter', aft: 'efter', bef: 'før',
+  'var †': 'senest', 'var død': 'senest',
+};
 export function kortLivsdato(tekst: string): string {
   // »+« er 1939-OCR'ens † (»+ ung«). MIDLERTIDIG (#604): fjernes, når datoerne er OCR-rettet.
-  const t = tekst.replace(/^[*†+\s]+/, '').replace(/\s+/g, ' ').trim();
+  const t = visDato(tekst).replace(/^[*†+\s]+/, '').replace(/\s+/g, ' ').trim();
   const mellem = /mellem\s+(\d{3,4})\b.*?\bog\s+(\d{3,4})\b/i.exec(t);
   if (mellem) return `${mellem[1]}/${mellem[2]}`;
   // »levede 1363, var død Aaret efter (1364)« → 1363/1364; »levede 1626, men død ikke længe efter« → efter 1626.
@@ -70,9 +75,11 @@ export function fmtVisningsAar(
   doed: string | null | undefined,
   floruit: string | null | undefined,
 ): string {
-  const liv = fmtYears(foedt, doed);
+  // Skrives her og ikke i fmtYears, som redaktionen bruger til at vise kildens tekst.
+  const vis = (s: string | null | undefined) => (s == null ? '' : visDato(String(s)));
+  const liv = fmtYears(vis(foedt), vis(doed));
   if (liv) return liv;
-  return floruit ? 'Nævnes ' + floruit : '';
+  return floruit ? 'Nævnes ' + vis(floruit) : '';
 }
 
 // Fjern omkransende parenteser/whitespace fra periode-tekst.

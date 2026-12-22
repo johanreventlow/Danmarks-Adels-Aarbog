@@ -84,6 +84,13 @@ describe('fmtVisningsAar — livsdatoer vinder over floruit', () => {
   test('livsdatoer vises som fmtYears, floruit ignoreres', () => {
     expect(fmtVisningsAar('* 1640', '† 1708', '1660')).toBe('* 1640 † 1708');
   });
+  test('fmtVisningsAar skriver datoer ens', () => {
+    expect(fmtVisningsAar('03 JUN 1977', '† 14. febr. 1999', null)).toBe('* 3. juni 1977 † 14. feb. 1999');
+    expect(fmtVisningsAar('ABT 1767', 'AFT 1834', null)).toBe('* ca. 1767 † efter 1834');
+    expect(fmtVisningsAar(null, '† ung', null)).toBe('† ung');
+    expect(fmtVisningsAar(null, '(-1358)', null)).toBe('† (-1358)');
+    expect(fmtVisningsAar(null, null, '1712 (25. marts)')).toBe('Nævnes 25. marts 1712');
+  });
   test('kun floruit-interval → Nævnes', () => {
     expect(fmtVisningsAar(null, null, '1349–1391')).toBe('Nævnes 1349–1391');
   });
@@ -109,7 +116,7 @@ describe('kortLivsdato — årstal med bogens forbehold', () => {
   });
   test('forbehold foran årstallet bevares', () => {
     expect(kortLivsdato('† efter 1575')).toBe('efter 1575');
-    expect(kortLivsdato('o. 1500')).toBe('o. 1500');
+    expect(kortLivsdato('o. 1500')).toBe('ca. 1500');
     expect(kortLivsdato('* ca. 1484')).toBe('ca. 1484');
     expect(kortLivsdato('† før 1606')).toBe('før 1606');
     expect(kortLivsdato('† senest 1414')).toBe('senest 1414');
@@ -117,7 +124,7 @@ describe('kortLivsdato — årstal med bogens forbehold', () => {
     expect(kortLivsdato('† efter 17. jan. 1670')).toBe('efter 1670');
     expect(kortLivsdato('eft. 1672')).toBe('efter 1672');
     expect(kortLivsdato('kort før 1761, 25 Juli')).toBe('før 1761');
-    expect(kortLivsdato('o.\n1655')).toBe('o. 1655');
+    expect(kortLivsdato('o.\n1655')).toBe('ca. 1655');
     expect(kortLivsdato('formentlig † 1677')).toBe('formentlig 1677');
     expect(kortLivsdato('† formentlig dec. 1530')).toBe('formentlig 1530');
     expect(kortLivsdato('* vist nok 1587')).toBe('vist nok 1587');
@@ -125,6 +132,22 @@ describe('kortLivsdato — årstal med bogens forbehold', () => {
     expect(kortLivsdato('levede 1363, var død Aaret efter (1364)')).toBe('1363/1364');
     expect(kortLivsdato('levede 14 April 1459, var død 24 Marts 1460')).toBe('1459/1460');
     expect(kortLivsdato('levede 1626, men død ikke længe efter')).toBe('efter 1626');
+  });
+  test('kortLivsdato beholder engelske forbehold', () => {
+    expect(kortLivsdato('ABT 1767')).toBe('ca. 1767');
+    expect(kortLivsdato('AFT 17 JAN 1670')).toBe('efter 1670');
+    expect(kortLivsdato('BEF 1606')).toBe('før 1606');
+    expect(kortLivsdato('omkring 1767')).toBe('ca. 1767');
+    expect(kortLivsdato('1712 (25. marts)')).toBe('1712');
+  });
+  // En tekst, visDato ikke forstår, vises ordret; forbeholdet skal så oversættes her.
+  test('forbehold bevares også, når resten af teksten ikke kan læses', () => {
+    expect(kortLivsdato('ABT 1767 (?)')).toBe('ca. 1767?');
+    expect(kortLivsdato('AFT 1767/68')).toBe('efter 1767/68');
+    expect(kortLivsdato('BEF 1606 i Kiel')).toBe('før 1606');
+    expect(kortLivsdato('circa 1767 (?)')).toBe('ca. 1767?');
+    expect(kortLivsdato('omkring 1767 (?)')).toBe('ca. 1767?');
+    expect(kortLivsdato('o. 1500 (?)')).toBe('ca. 1500?');
   });
   test('forbehold om dagen, ikke året, giver rent årstal', () => {
     expect(kortLivsdato('† 1496, før 10. okt.')).toBe('1496');
