@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-22 — Appen: følg mødrene i Slægt, og ur og batteri kan læses (PR #830, #834, mobil)
+
+Kun mobilappen; ingen databaseændring. Set af projektejeren på iPhone 16 Pro. Android er ikke prøvet.
+
+- I Dit stamtræ → Slægt vælger læseren **Mandslinje** eller **Kvindelinje**. I Kvindelinje står mor først i hvert led, og far nås med et
+  swipe. Appen husker valget. Vælgeren afløser hjælpeteksten om, hvordan man swiper.
+- Kvindelinjen stopper ved en mor uden registrerede forældre, og det står ved »MOR« (`docs/decisions.md` 2026-12-22).
+- Ur og batteri øverst er sorte på appens lyse skærme, også når telefonen er i mørk tilstand, og hvide over et billede i fuld skærm.
+- Mangler: lille iPhone, Android, VoiceOver og stor tekst (tjeklisten står i PR #830).
+
 ## 2026-12-22 — Databasen afgør hurtigere, hvad en gæst må se (#622 trin 2)
 
 Databaseændring: tre funktioner (PR #831), i prod 2026-12-22 (`docs/database-current-state.md` §107). Gælder web og mobil.
