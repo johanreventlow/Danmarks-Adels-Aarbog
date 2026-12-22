@@ -12,6 +12,47 @@ function harForbehold(tekst: string | null | undefined): boolean {
   return tekst != null && (tekst.includes('?') || tekst.match(FORBEHOLD) != null);
 }
 
+// De grænser, bogens tekst kan bevise (#820, R38-10): [tidligst, senest], null = ukendt. Bruges til at afgøre, om et bånd
+// mellem forælder og barn er umuligt, så et forbehold aldrig må læses som et præcist år. Ordet læses pr. årstal: ordet foran
+// det mindste år styrer »tidligst«, ordet foran det største »senest«. Et ord, listen ikke kender, giver ukendt. »ca.« får ingen
+// fast bredde; bogen siger ikke, hvor bredt det er. Kortets periodefilter (begivenhedsSpaend) har sin egen læsning.
+const NEUTRALT_ORD = /^(?:\d{1,2}[.?]*(?:[-/]\d{1,2}\.?)?|(?:jan|feb|mar|marts|apr|maj|may|jun|jul|aug|sep|okt|oct|nov|dec)[a-z]*\.?|den|d\.|i|på|af|og|eller|mellem|ml\.|m\.|t|født|død|døbt|faldt|dræbt|myrdet|henrettet|bisat|begravet|slutningen|begyndelsen|samme|maaned|måned|[-–—])$/;
+const har = (ord: string[], ...soegte: string[]) => soegte.some((o) => ord.includes(o));
+
+function beviser(foran: string, slags: 'foedt' | 'doed'): { nedre: boolean; oevre: boolean } {
+  const raa = foran.replace(/[*†+()[\],;:]/g, ' ').split(/\s+/).filter(Boolean);
+  const ord = raa.map((o) => o.replace(/\.$/, ''));
+  if (har(ord, 'ikke')) return { nedre: false, oevre: false };
+  if (har(ord, 'var')) return { nedre: false, oevre: true }; // »var † 1616«, »var død Aaret efter (1364)«
+  if (har(ord, 'levede', 'nævnt', 'nævnes', 'live')) return { nedre: slags === 'doed', oevre: slags === 'foedt' };
+  if (har(ord, 'efter', 'eft', 'aft', 'tidligst')) return { nedre: true, oevre: false };
+  if (har(ord, 'før', 'bef', 'senest', 'inden')) return { nedre: false, oevre: true };
+  const sikkert = raa.every((o) => NEUTRALT_ORD.test(o));
+  return { nedre: sikkert, oevre: sikkert };
+}
+
+export function sikreGraenser(tekst: string | null | undefined, spaend: [number, number] | null | undefined, slags: 'foedt' | 'doed'): [number | null, number | null] {
+  if (!spaend) return [null, null];
+  const t = (tekst ?? '').toLowerCase();
+  if (/\d\(\d\?\)/.test(t)) return [null, null]; // »147(5?)«
+  const fund = [...t.matchAll(/\d{3,4}/g)].map((m, i, alle) => {
+    const slut = m.index + m[0].length;
+    const aar = Number(m[0]);
+    const efter = t.slice(slut);
+    // »1700/01«: det andet år er skrevet med to cifre og når til 1701.
+    const kort = /^\s*[-–—/]\s*(\d{2})(?![-\d])/.exec(efter);
+    const til = kort ? Math.floor(aar / 100) * 100 + Number(kort[1]) : aar;
+    const tvivl = /^\s*\(?\?/.test(efter);
+    const foran = t.slice(i ? alle[i - 1].index + alle[i - 1][0].length : 0, m.index).replace(/^\/|\/$/g, ' ');
+    const b = beviser(foran, slags);
+    return { aar, til: Math.max(aar, til), nedre: b.nedre && !tvivl, oevre: b.oevre && !tvivl };
+  });
+  if (!fund.length) return spaend; // ingen tekst, eller et relativt »s.å.«, som spændet allerede har opløst
+  const foerst = fund.reduce((a, b) => (b.aar < a.aar ? b : a));
+  const sidst = fund.reduce((a, b) => (b.til > a.til ? b : a));
+  return [foerst.nedre ? foerst.aar : null, sidst.oevre ? sidst.til : null];
+}
+
 export function begivenhedsSpaend(kind: GeoKind, dato: GeoDato | undefined, person: AppPerson | undefined): AarSpaend | null {
   if (kind === 'fødsel' || kind === 'død') {
     const spaend = kind === 'fødsel' ? person?.foedtSpaend : person?.doedSpaend;
