@@ -215,6 +215,7 @@ describe('det gemte valg ved indlæsning', () => {
   });
   test('et valg truffet, mens load() venter på nettet, vinder', async () => {
     await gemt('mand');
+    await AsyncStorage.setItem('daa_trae_fokus', 'per');
     let land!: (v: unknown) => void;
     mockLoad.mockReturnValueOnce(new Promise((r) => { land = r; }));
     const p = s().load();
@@ -222,7 +223,7 @@ describe('det gemte valg ved indlæsning', () => {
     land(svar());
     await p;
     expect(s()).toMatchObject({ source: 'live', sporLinje: 'kvinde' });
-    expect(s().snapPath[0]).toBe('olav'); // fokus er stamfaderen uden forældre
+    expect(s().snapPath).toEqual(['else', 'ida', 'per']);
   });
   test.each([['live', false], ['eksempeldata', true]])('ny load() efter et valg beholder det (første indlæsning: %s)', async (_navn, offline) => {
     if (offline) mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
