@@ -633,6 +633,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     return id && HISTORIK_SIDER.has(ent) ? { entity: ent, id } : undefined;
   }, [session.role]);
   // »Se historik« i kvitteringen: rulles til og får fokus, når posten er valgt og panelet tegnet.
+  // Uden afhængigheder med vilje: overskriften findes først, når posten er hentet og panelet tegnet.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!historikMaal || historikMaal.entity !== entity || historikMaal.id !== recordId) return;
     const overskrift = document.getElementById('historik');

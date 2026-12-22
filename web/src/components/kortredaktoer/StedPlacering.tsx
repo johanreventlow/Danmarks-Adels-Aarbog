@@ -559,6 +559,8 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     // Kun et nyt ønske (eller den første liste) udløser valget.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onske, liste !== null]);
+  // Uden afhængigheder med vilje: panelet findes først, når det valgte sted er tegnet.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     const panel = historikRef.current;
     if (!panel || tilHistorik === null || tilHistorik !== valgt) return;

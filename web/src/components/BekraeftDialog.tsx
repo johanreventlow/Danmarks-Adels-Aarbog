@@ -86,6 +86,7 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
     nulstil();
     // Kun ved skift af nøgle (og ved afmontering, hvor et sent svar skal ignoreres).
     return () => { generation.current += 1; opgiv(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noegle]);
 
   // Efter en fejl er »Annullér« igen aktiv; fokus går dertil, så tastaturbrugeren ikke står tabt.

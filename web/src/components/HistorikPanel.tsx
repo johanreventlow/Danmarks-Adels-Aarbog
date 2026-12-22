@@ -65,7 +65,11 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
       // Et åbent konfliktvalg bliver stående: det forsvinder selv, hvis sættet ikke længere kan fortrydes.
     })().catch((e) => { if (min === gen.current) setFejl({ noegle, tekst: fejlTekst(e) }); })
       .finally(() => { if (min === gen.current) setGenhenter(false); });
+    // gen er en tæller, ikke et DOM-element: den nyeste værdi er netop den, der skal tælles op.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => { gen.current++; };
+  // type og id indgår i noegle.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noegle, revision]);
 
   const vist = liste?.noegle === noegle ? liste : null;
