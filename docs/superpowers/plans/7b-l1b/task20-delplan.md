@@ -691,10 +691,25 @@ uden for repoet, og bogens tekst må hverken i chat, commits eller issues. **Rø
    | Parkerede vielser pr. årsag | linjen `RELATION_EXTRACT_OK … parkeret={…}`, kun importens egne poster (træk `udeladt_fremmede` fra) |
    | Udeladte | `udeladt` ved `s5` (uden placering eller dødsgrundlag) og `tillaeg` (ægtefæller uden for tillægget) |
    | Vielser overladt til tillægget | `vielser_til_tillaeg` ved `godkendelse` |
-   | Hårde stop, de seks i »Før Task 21« punkt 2 | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`, hele listen i én fejl |
+   | Hårde stop, de seks i »Før Task 21« punkt 2 | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`; `co_principal` først ved `s8-medlemskab`. Fejlen nævner kun det første element: tæl som nedenfor |
    | Dækningshuller, der er tilbage | `daekning`; hvert er en disposition, hovedgodkendelsen mangler |
    | VII-3: står de to alternativer som to vielser eller som `dublet`? | udtrækkets `parkeret` og ægtefællekortene |
    | Tid pr. trin | loggen; `daekning` især |
+
+   De hårde stop tælles for sig, når `daekning` er 0: kør `udvaelg_familie.sql` (`-v navnepar=` er `navnepar` fra inputfilen) og `udvaelg_membership_create.sql` til hver sin 0600-fil, og giv
+   elementerne til byggerne. Det skriver kun antal pr. stop:
+
+   ```python
+   # python3 - <udvælgerens fil> .claude/skills/daa-extract/references/reimport-profiles/daa-2018-20-r2-rygrad-v1.json
+   import json, sys
+   from collections import Counter
+   sys.path.insert(0, ".claude/skills/daa-extract/scripts")
+   import build_import_manifest as bim
+   from reimport_profile import load_profile
+   p = bim.kaedeprofil(load_profile(sys.argv[2]))
+   ud = (bim.PAYLOAD_BYGGERE[e["dependency_class"]](e, None, p) for e in json.load(open(sys.argv[1]))["elementer"])
+   print(Counter(u["kort"] for u in ud if u and "kort" in u))
+   ```
 
    Stopper kæden på et hårdt stop, så notér antallet, og afslut. Ret ikke data for at komme videre.
 8. **Hvor de rigtige kort besvares.** Ikke her og ikke i chatten. I Task 21 får projektejeren ét interaktivt HTML-ark pr. kortsæt (radioknapper, filter, gem/eksport), bygget lokalt af driverens kort og
