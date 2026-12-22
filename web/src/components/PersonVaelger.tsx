@@ -28,8 +28,9 @@ export function PersonVaelger({ label, smal, model, valgtId, valgt, onVaelg, raa
   const [aktiv, setAktiv] = useState(0);
   const { forslag, iAlt } = useMemo(() => (model && tekst ? personForslag(model, tekst) : { forslag: [], iAlt: 0 }), [model, tekst]);
   const aaben = tekst !== null && tekst.trim() !== '';
-  // Piletasterne kan gå ud over det synlige; aria-activedescendant ruller ikke selv.
-  useEffect(() => { if (aaben) document.getElementById(`${id}-f${aktiv}`)?.scrollIntoView?.({ block: 'nearest' }); }, [id, aktiv, aaben]);
+  // Den aktive række skal kunne ses: piletasterne kan gå ud over det synlige, og et ændret søgeord giver en ny liste, der
+  // ellers blev stående nedrullet. aria-activedescendant ruller ikke selv.
+  useEffect(() => { if (aaben) document.getElementById(`${id}-f${aktiv}`)?.scrollIntoView?.({ block: 'nearest' }); }, [id, aktiv, aaben, tekst]);
   const vist = tekst ?? (valgt ? `${valgt.name}${valgt.years && !smal ? ` (${valgt.years})` : ''}` : '');
   const aarUnder = smal && tekst === null && valgt?.years ? valgt.years : null;
   const statusTekst = aaben ? besked(tekst!, forslag.length, iAlt, raadVedIngen) : '';

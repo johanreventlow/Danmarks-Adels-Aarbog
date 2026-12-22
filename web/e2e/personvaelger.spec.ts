@@ -51,6 +51,16 @@ test('tastaturet når ud over de synlige, og den aktive række er rullet frem', 
   await expect(page).toHaveURL(/a=13/);
 });
 
+test('ændres søgeordet, ruller listen op til den række, Enter vælger', async ({ page }) => {
+  await aabn(page, '/slaegtskab');
+  const felt = page.getByRole('combobox', { name: 'Første person' });
+  await felt.fill('detlef');
+  await page.getByRole('option').last().scrollIntoViewIfNeeded();
+  await felt.press('End');
+  await felt.pressSequentially(' p');
+  await expect(page.getByRole('option', { selected: true })).toBeInViewport();
+});
+
 test('et årstal skiller dem, og nul træf forklares', async ({ page }) => {
   await aabn(page, '/slaegtskab');
   const felt = page.getByRole('combobox', { name: 'Første person' });
