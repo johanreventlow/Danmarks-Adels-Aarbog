@@ -104,11 +104,11 @@ const PAASTANDE = [
   { id: -111, target_type: 'fact', target_id: 90011, vaerdi_tekst: null, date_min: '1760-01-01', date_max: '1760-12-31', date_qualifier: null, date_raw: '1760', uforanderlig: true },
   { id: 900102, target_type: 'fact', target_id: 90011, vaerdi_tekst: null, date_min: '1761-01-01', date_max: '1761-12-31', date_qualifier: null, date_raw: '1761', uforanderlig: false },
   { id: -211, target_type: 'relation', target_id: -21, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: true },
-  { id: -221, target_type: 'relation', target_id: -22, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: false },
+  { id: -221, target_type: 'relation', target_id: 900024, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: false },
   // Person 900001: bogens og redaktørens egen dødsoplysning, bogens ejerforhold og redaktionens eget ejerforhold.
   { id: 900111, target_type: 'fact', target_id: 900011, vaerdi_tekst: null, date_min: '1779-01-01', date_max: '1779-12-31', date_qualifier: null, date_raw: '1779', uforanderlig: true },
   { id: 900112, target_type: 'fact', target_id: 900011, vaerdi_tekst: null, date_min: '1780-01-01', date_max: '1780-12-31', date_qualifier: null, date_raw: '1780', uforanderlig: false },
-  { id: 900211, target_type: 'relation', target_id: 900021, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: false },
+  { id: 900211, target_type: 'relation', target_id: 900021, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: true },
   { id: 900221, target_type: 'relation', target_id: 900022, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: true },
 ];
 const KONKLUSIONER = [
@@ -121,8 +121,7 @@ const CITATIONER = [
 ];
 const RELATIONER = [
   { id: -21, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'organisation', objekt_id: -31, rolle: 'embede', periode_raw: '1740-1750', kvalifikator: null },
-  { id: -22, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'organisation', objekt_id: -32, rolle: 'embede', periode_raw: '1751-1755', kvalifikator: null },
-  { id: 900024, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'organisation', objekt_id: -33, rolle: 'embede', periode_raw: '1756-1759', kvalifikator: null },
+  { id: 900024, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'organisation', objekt_id: -32, rolle: 'embede', periode_raw: '1751-1755', kvalifikator: null },
   { id: 900043, subjekt_type: 'person', subjekt_id: -1, objekt_type: 'media', objekt_id: -51, rolle: 'afbildet', periode_raw: null, kvalifikator: { primaer: true } },
   { id: 900021, subjekt_type: 'person', subjekt_id: 900001, objekt_type: 'estate', objekt_id: 900031, rolle: 'ejer', periode_raw: '1740-1750', kvalifikator: null },
   { id: 900022, subjekt_type: 'person', subjekt_id: 900001, objekt_type: 'estate', objekt_id: 900032, rolle: 'ejer', periode_raw: '1751-1760', kvalifikator: null },
@@ -152,7 +151,7 @@ export const RED_TABELLER: Record<string, Record<string, unknown>[]> = {
   lineage_scheme_entry: [], lineage_scheme_entry_lineage: [], person_external_id: [], profiles: [{ id: REDAKTOER.uid, rolle: 'redaktion' }],
   fact: FAKTA, assertion: PAASTANDE, conclusion: KONKLUSIONER, citation: CITATIONER, relation: RELATIONER, media: MEDIER,
   media_variant: [], haendelse: [], story: [], narrative: [], text_mention: [], organisation: [
-    { id: -31, navn: 'Eksempel-kancelliet' }, { id: -32, navn: 'Eksempel-rådet' }, { id: -33, navn: 'Eksempel-kollegiet' },
+    { id: -31, navn: 'Eksempel-kancelliet' }, { id: -32, navn: 'Eksempel-rådet' },
   ],
   red_foraeldre_konflikt: [], vocab: [], place: redSteder().map(({ id, navn, type, parent_id, lat, lon, wikidata_qid }) => ({ id, navn, type, parent_id, lat, lon, wikidata_qid })),
 };
@@ -204,10 +203,12 @@ export type RedMock = {
   steder: RedSted[];
 };
 
-// Som private.relationers_oprindelse i det små: ingen påstande = 'ingen', en importeret (uforanderlig) = 'bog'.
+// Som private.relationers_oprindelse (schema.sql): kun uforanderlige påstande tæller. Ingen = 'ingen'; er de alle oprettet af
+// red_tilfoej_ejerforhold (i databasen læst af loggen, her listet) = 'redaktion'; ellers 'bog'.
+const EGNE_EJERPAASTANDE = new Set([900211]);
 const oprindelse = (relationId: number): 'bog' | 'redaktion' | 'ingen' => {
-  const egne = PAASTANDE.filter((a) => a.target_type === 'relation' && a.target_id === relationId);
-  return egne.length === 0 ? 'ingen' : egne.some((a) => a.uforanderlig) ? 'bog' : 'redaktion';
+  const faste = PAASTANDE.filter((a) => a.target_type === 'relation' && a.target_id === relationId && a.uforanderlig !== false);
+  return faste.length === 0 ? 'ingen' : faste.every((a) => EGNE_EJERPAASTANDE.has(a.id)) ? 'redaktion' : 'bog';
 };
 
 /** Mock for hele redaktionen: login, læsninger fra RED_TABELLER, signerede billedadresser. Se afsnittets forklaring. */

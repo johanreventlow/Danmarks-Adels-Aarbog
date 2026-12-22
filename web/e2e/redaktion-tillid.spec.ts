@@ -48,7 +48,7 @@ const saet = (id: number, handling: string | null, over: Partial<HistorikSaet> =
   linjer: [{ slags: 'oplysning', op: 'UPDATE', om: 'død', modpart: null, felt: 'død', foer: '1780', efter: '1782' }],
   antal_linjer: 1, tekstpublicering: [], ...over,
 });
-const tilladRetDoed = (mock: RedMock) => { mock.tillad.red_edit_oplysning = () => ({ saet: saet(900501, 'red_edit_oplysning') }); };
+const tilladRetDoed = (mock: RedMock) => { mock.tillad.red_edit_oplysning = () => ({ body: { ny_assertion_id: 900113, citation_id: null }, saet: saet(900501, 'red_edit_oplysning') }); };
 const tilladFortryd = (mock: RedMock, fortrudt: HistorikSaet) => {
   mock.tillad.red_fortryd_change_set = () => ({
     body: { reversal_change_set: 900599, divergenser: 0 },
@@ -183,20 +183,18 @@ test('ugemt tekst: et klik på en anden person spørger, »Bliv« beholder tekst
   ingenSkrivning(mock);
 });
 
-test('kun et embede uden påstand har »Fjern«: bogens og redaktionens egen påstand siger hvorfor; »Annullér« skriver intet', async ({ page }) => {
+test('bogens embede har ingen »Fjern«-knap og siger hvorfor; redaktørens eget embede spørger, og »Annullér« skriver intet', async ({ page }) => {
   const mock = await aabnPerson(page);
   await skrivningErSlaaetTil(page);
   await expect(page.getByText('Eksempel-kancelliet', { exact: true })).toBeVisible();
   await expect(page.getByText('Fra bogen', { exact: true })).toBeVisible();
   await expect(page.getByText('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Fjern Eksempel-kancelliet/ })).toHaveCount(0);
-  await expect(page.getByText('Tilføjet af redaktionen', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Fjern Eksempel-rådet/ })).toHaveCount(0);
-  const eget = page.getByRole('button', { name: /^Fjern Eksempel-kollegiet/ });
+  const eget = page.getByRole('button', { name: /^Fjern Eksempel-rådet/ });
   await expect(eget).toHaveCount(1);
   await eget.click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Navn: Eksempel-kollegiet');
+  await expect(dialog).toContainText('Navn: Eksempel-rådet');
   await expect(dialog).toContainText('Kan normalt fortrydes under Historik.');
   await dialog.getByRole('button', { name: 'Annullér' }).click();
   await expect(dialog).toHaveCount(0);
@@ -300,12 +298,13 @@ test('»Se historik« i kvitteringen efter et personskift går til den person, d
 
 test('to felter på et billede er én handling: begge skrivekald bærer samme nøgle', async ({ page }) => {
   const mock = await aabnPerson(page, 900001);
-  mock.tillad.red_upsert_fakta = () => ({ body: 900901 });
+  mock.tillad.red_upsert_fakta = () => ({ body: { fact_id: 900901, assertion_id: 900902, citation_id: null, conclusion_id: 900903 } });
   await page.getByRole('img', { name: 'Eksempelmaleri' }).first().click();
   await page.getByLabel('Beskrivelse', { exact: true }).fill('Eksempel på en beskrivelse');
   await page.getByLabel('Alt-tekst', { exact: true }).fill('Eksempel på en alt-tekst');
   await page.getByRole('button', { name: 'Gem kilde & beskrivelse' }).click();
   await expect.poll(() => mock.skrivninger.length).toBe(2);
+  expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_upsert_fakta', 'red_upsert_fakta']);
   const [foerste, anden] = noegler(mock);
   expect(anden).toBe(foerste);
   // Handlingen har flere sæt, så kvitteringen lover ikke »Fortryd« fra ét af dem.
@@ -355,9 +354,13 @@ test('»Slet sted…« → »Fortryd«: kvitteringen fortryder netop det sæt, d
 
 test('PT409 på et sted: konflikten forklares, det indtastede står der endnu, og intet kaldes gemt', async ({ page }) => {
   const mock = await mockRedaktion(page);
-  // En anden redaktør har flyttet punktet, siden vi åbnede stedet: databasen afviser med PT409 (HTTP 409).
-  mock.tillad.red_placer_sted = () => {
+  // En anden redaktør flytter punktet, efter vi åbnede stedet. Som databasen afvises kun, hvis de forventede værdier i kaldet
+  // ikke passer på stedet, som det står nu (PT409, HTTP 409).
+  mock.tillad.red_placer_sted = (b) => {
     mock.steder = mock.steder.map((s) => (s.id === 900062 ? { ...s, lat: 56.5, lon: 9.5 } : s));
+    const nu = mock.steder.find((s) => s.id === 900062)!;
+    const forventet = b.p_forventet_lat !== undefined || b.p_forventet_tom === true;
+    if (!forventet || (b.p_forventet_lat === nu.lat && b.p_forventet_lon === nu.lon)) return {};
     return { status: 409, body: { code: 'PT409', details: null, hint: null, message: 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' } };
   };
   await logIndSomRedaktoer(page, '/redaktion/steder');
@@ -371,6 +374,7 @@ test('PT409 på et sted: konflikten forklares, det indtastede står der endnu, o
   await expect(felt).toHaveValue('55.700000, 10.900000');
   await ingenKvittering(page);
   expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_placer_sted']);
+  expect(mock.skrivninger[0].body).toMatchObject({ p_place_id: 900062, p_lat: 55.7, p_lon: 10.9, p_forventet_lat: 55.1, p_forventet_lon: 10.2, p_forventet_sikkerhed: 'sikker', p_forventet_qid: null });
   noegler(mock);
   expect(mock.ukendte).toEqual([]);
 });
