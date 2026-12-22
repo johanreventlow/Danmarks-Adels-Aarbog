@@ -8,7 +8,7 @@
 //     npx vite-node ../tools/maal-ensartede-datoer/maal.ts -- --data <fil> --foer <mappen> --ud <mappe uden for repo'et>
 //
 // Datafilen og filerne i --ud bærer værdier og skal ligge uden for repo'et (repo'et er offentligt). Stdout viser kun
-// antal og person-/fact-id'er.
+// antal og person-/fact-id'er. Exit 1 ved en afvigende dato eller en uventet forskel (reglerne står i sammenlign.ts).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as ny from '../../packages/core/src/index';
@@ -16,7 +16,8 @@ import { factValue, FAKTA_UDELADT } from '../../packages/core/src/personFacts';
 // måle-hook, bevidst ikke i core's offentlige index
 import { relativeDatoer } from '../../packages/core/src/editionFacts';
 import { gyldigDag } from '../../packages/core/src/relativeDates';
-import type { PublicPersonFactRow, Udgave, UdgaveFaktaInput, UdgaveFaktaVisning } from '../../packages/core/src/index';
+import type { PublicPersonFactRow, Udgave, UdgaveFaktaInput } from '../../packages/core/src/index';
+import { flad, medlemsForskel, sammenlignVisninger, tekstAendret } from './sammenlign';
 import { andreOrdOgTegn, tjekVist } from './tjek';
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -115,11 +116,13 @@ async function hent(fil: string, genoptag: boolean) {
 
   const fejl: string[] = [];
   const advarsler: string[] = [];
+  const undertrykt: Record<string, number> = { '[lineage]': 0, '[samme_som]': 0 };
   const tal = vagtFetch(new URL(adresse).origin, fejl);
   console.warn = (...a: unknown[]) => {
     const maerke = /^\[[^\]]*\]/.exec(String(a[0]))?.[0] ?? '(uden mærke)';
     // karantæne (samme_som) og uafklarede linjekoordinater (lineage) er datameddelelser fra appen, ikke fejlede opslag
-    if (maerke !== '[samme_som]' && maerke !== '[lineage]') advarsler.push(maerke);
+    if (maerke in undertrykt) undertrykt[maerke]++;
+    else advarsler.push(maerke);
   };
   const tjekFejl = () => {
     if (fejl.length || advarsler.length) {
@@ -149,6 +152,15 @@ async function hent(fil: string, genoptag: boolean) {
   const model = await loadModel();
   tjekFejl();
   if (model.persons.some((p) => p.levende || !afdoede.has(p.id))) throw new Error('STOP: modellen har personer uden for levende=false');
+  // Fuldstændighed: hver personrække, anon kan se, skal indgå i en persons medlemmer — ellers måles der ikke på alle.
+  const medlemmer = new Map(model.persons.map((p) => [p.id, personMemberIds(p.id, p as { mergedFrom?: [] })]));
+  const forskel = medlemsForskel(afdoede, medlemmer.values());
+  console.log(`raekker=${afdoede.size} personer=${model.persons.length} medlemmer=${new Set([...medlemmer.values()].flat()).size} `
+    + `mangler=${forskel.mangler.length} fremmede=${forskel.fremmede.length}`);
+  if (forskel.mangler.length || forskel.fremmede.length) {
+    throw new Error(`STOP: medlemmerne svarer ikke til personrækkerne; mangler id: ${forskel.mangler.slice(0, 20).join(' ')} `
+      + `fremmede id: ${forskel.fremmede.slice(0, 20).join(' ')}`);
+  }
   const udgaver = model.udgaver ?? [];
   const udgaveForPersonRaekke = model.udgaveForPersonRaekke ?? {};
   const hoved: Hoved = {
@@ -169,8 +181,7 @@ async function hent(fil: string, genoptag: boolean) {
     while (!stop && i < koe.length) {
       const p = koe[i++];
       try {
-        const members = personMemberIds(p.id, p as { mergedFrom?: [] });
-        if (members.some((m) => !afdoede.has(m))) throw new Error(`STOP: medlem uden for levende=false (person ${p.id})`);
+        const members = medlemmer.get(p.id)!;
         const detail = await fetchPersonDetail(p.id, members, false, { udgaver, udgaveForPersonRaekke });
         tjekFejl();
         if (detail.factsError || !detail.faktaInput) throw new Error(`fakta mangler for person ${p.id}`);
@@ -191,43 +202,13 @@ async function hent(fil: string, genoptag: boolean) {
   await Promise.all(Array.from({ length: MAKS_KALD }, arbejder));
   if (stop) throw stop;
   console.log(`hentet=${faerdige}/${koe.length} kald=${tal.kald} billedsigneringer_sprunget_over=${tal.signeringer} fejl=0`);
+  console.log(`undertrykte meddelelser: [lineage]=${undertrykt['[lineage]']} [samme_som]=${undertrykt['[samme_som]']}`);
 }
 
 // ---- --data ----
 
 type Core = Pick<typeof ny, 'byggUdgaveFakta' | 'fmtVisningsAar' | 'kortLivsdatoEllerAar' | 'livsdatoFelter' | 'erRelativDato'>;
-type Linje = UdgaveFaktaVisning['linjer'][number];
-
-const factIds = (l: Linje) => l.noegle.slice(l.noegle.indexOf(':') + 1).split('+');
 const plus = (m: Record<string, number>, k: string, n = 1) => { m[k] = (m[k] ?? 0) + n; };
-
-// En visning flad: hvad står der pr. faktum, og hvilke noter har det?
-function flad(v: UdgaveFaktaVisning) {
-  const linje = new Map<string, Linje>();
-  const enig = new Set<string>(), stednote = new Set<string>(), skriver = new Map<string, string[]>(), kunI = new Map<string, string[]>();
-  const andre = new Map<string, string>();
-  const antal = { linjer: v.linjer.length, enig: 0, skriver: 0, sted: 0, kunI: v.kunI.length, kunIVaerdier: 0, ogsaaSom: 0, daempet: 0 };
-  for (const l of v.linjer) {
-    for (const id of factIds(l)) linje.set(id, l);
-    antal.ogsaaSom += l.ogsaaSom?.length ?? 0;
-    if (l.daempet) antal.daempet++;
-    for (const a of l.andre) andre.set(a.assertionId, a.value);
-    for (const n of l.noter) {
-      antal[n.art === 'sted' ? 'sted' : n.art]++;
-      for (const id of factIds(l)) {
-        const k = `${id}|${n.udgave.sourceId}`;
-        if (n.art === 'enig') enig.add(k);
-        else if (n.art === 'sted') stednote.add(k);
-        else skriver.set(k, n.vaerdier);
-      }
-    }
-  }
-  for (const k of v.kunI) {
-    kunI.set(`${k.udgave.sourceId}|${k.faktatype}`, k.vaerdier);
-    antal.kunIVaerdier += k.vaerdier.length;
-  }
-  return { linje, enig, stednote, skriver, kunI, andre, antal };
-}
 
 const MAANEDSORD = String.raw`(?:januar|februar|marts|april|maj|maji|mai|juni|juli|august|september|oktober|november|december|january|february|march|may|june|july|october|(?:janr|jan|febr|feb|mar|apr|jun|jul|aug|sept|sep|okt|oct|nov|dec|septbr|oktbr|octbr|novbr|decbr)\.?)(?![\p{L}])`;
 const DAG_MAANED = new RegExp(String.raw`(?<![\d\p{L}])(\d{1,2})\.? ?(?:die |de )?${MAANEDSORD}`, 'giu');
@@ -327,6 +308,9 @@ async function maal(fil: string, foer: string, ud: string) {
   const idSaet: Record<string, Set<string>> = {};
   // hver ting tælles én gang pr. (person, faktum …), ikke én gang pr. visning
   const set = (k: string, id: string) => (idSaet[k] ??= new Set()).add(id);
+  // forskelle uden en regel (exit 1) og forskelle, en regel forklarer
+  const uventede: Record<string, Set<string>> = {}, tilsigtede: Record<string, Set<string>> = {};
+  const uventet = (art: string, id: string) => (uventede[art] ??= new Set()).add(id);
 
   const paastande = new Map<string, {
     person: string; factId: string; faktatype: string; kilde: string; vist: string; synlig?: 'ordret' | 'opløst' | 'ikke vist';
@@ -345,7 +329,7 @@ async function maal(fil: string, foer: string, ud: string) {
       if (FAKTA_UDELADT.includes(r.faktatype)) continue;
       const kilde = factValue(r, undefined, 'kilde'), vist = factValue(r);
       // »før«-koden skal give præcis kildeformen, ellers er sammenligningsgrundlaget forkert
-      if (glFakta.factValue(r) !== kilde) basisAfvig++;
+      if (glFakta.factValue(r) !== kilde) { basisAfvig++; uventet('»før«-koden afviger fra kildeformen', `påstand ${r.assertion_id}`); }
       paastande.set(String(r.assertion_id), {
         person: p.id, factId: String(r.fact_id), faktatype: r.faktatype, kilde, vist,
       });
@@ -357,7 +341,7 @@ async function maal(fil: string, foer: string, ud: string) {
       : [p.foedtTekst, p.doedTekst, p.floruit]) as (string | null)[];
     const linjeAf = (c: Core) => { const [f, d, fl] = aarDele(c); return c.fmtVisningsAar(f, d, fl); };
     const glLinje = linjeAf(gl), nyLinje = linjeAf(ny);
-    if (nyLinje !== p.years) set('leveår: genskabt linje afviger fra appens', p.id);
+    if (nyLinje !== p.years) { set('leveår: genskabt linje afviger fra appens', p.id); uventet('leveår: genskabt linje afviger fra appens', p.id); }
     set('leveår: personer', p.id);
     if (glLinje !== nyLinje) {
       set('leveår: ændrede linjer', p.id);
@@ -372,6 +356,7 @@ async function maal(fil: string, foer: string, ud: string) {
         const a = vis(gl), b = vis(ny);
         if (a === b) return;
         dele++;
+        if (tekstAendret(a, b)) uventet('leveår: tekst uden for datoen ændret', `${p.id}|${navn}`);
         const kilde = [p.foedtTekst ?? (p.born == null ? '' : String(p.born)), p.doedTekst ?? (p.died == null ? '' : String(p.died)), p.floruit ?? ''][i];
         const fejl = tjekVist(kilde, b, { kunAarOgForbehold: p.sammenlagt });
         if (fejl.length) afvigelser.push({ art: 'leveår', person: p.id, del: navn, sammenlagt: p.sammenlagt, fejl, kilde, foer: a, efter: b });
@@ -389,6 +374,33 @@ async function maal(fil: string, foer: string, ud: string) {
     const liv = (c: Core) => { const f = c.livsdatoFelter(p.foedtTekst, p.doedTekst); return JSON.stringify([f.born, f.died, f.foedtSpaend, f.doedSpaend]); };
     if (liv(gl) !== liv(ny)) set('info: årstal/spænd i modellen ændret (relativ dødsdato)', p.id);
 
+    // ---- D. relative datoer pr. faktum ----
+    const relativeFakta = new Set<string>();
+    const glRel = new Map(glEd.relativeDatoer(input).map((r) => [r.factId, r]));
+    const nyRel = new Map(relativeDatoer(input).map((r) => [r.factId, r]));
+    for (const factId of new Set([...glRel.keys(), ...nyRel.keys()])) {
+      const a = glRel.get(factId), b = nyRel.get(factId);
+      if (a?.oploest) plus(taeller, 'relative opløste før');
+      if (b?.oploest) plus(taeller, 'relative opløste efter');
+      if (!a !== !b) {
+        set('relativ: faktum kun i den ene udgave af koden', `${p.id}|${factId}`);
+        uventet('relativ: faktum kun i den ene udgave af koden', `${p.id}|${factId}`);
+      }
+      if (!!a?.oploest === !!b?.oploest) continue;
+      const nyOpl = !!b?.oploest;
+      // tilsigtet, når referencen er en parentesdato (ny opløst) eller bærer ABT/AFT/BEF (ikke længere opløst)
+      const ref = (nyOpl ? b?.reference : a?.reference) ?? '';
+      const raaRef = input.rows.filter((r) => String(r.person_id) === String(input.rows.find((x) => String(x.fact_id) === factId)?.person_id)
+        && r.faktatype === (a?.faktatype === 'dåb' || b?.faktatype === 'dåb' ? 'fødsel' : 'død')).map((r) => `${r.vaerdi_tekst ?? ''} | ${r.date_raw ?? ''}`);
+      const forklaret = nyOpl ? raaRef.some((s) => /\d{4} ?\(/u.test(s)) : raaRef.some((s) => /(?<![\p{L}])(ABT|AFT|BEF)(?![\p{L}])/iu.test(s));
+      set(nyOpl ? 'relativ: ny opløst' : 'relativ: ikke længere opløst', `${p.id}|${factId}`);
+      set(forklaret ? `relativ: forklaret (${nyOpl ? 'parentesdato' : 'ABT/AFT/BEF'})` : 'relativ: UFORKLARET', `${p.id}|${factId}`);
+      if (forklaret) relativeFakta.add(factId);
+      else uventet('relativ: UFORKLARET', `${p.id}|${factId}`);
+      forskelle.push({ art: 'relativ', person: p.id, factId, nyOpl, forklaret, referenceFoer: a?.reference, referenceEfter: b?.reference, raaRef, ref, foer: a?.vist, efter: b?.vist });
+    }
+    const relativePaastande = new Set([...paastande].filter(([, s]) => s.person === p.id && relativeFakta.has(s.factId)).map(([k]) => k));
+
     // ---- C. visningerne ----
     const paaSiden = new Set<string>(); // alt, personens visninger viser efter ændringen
     const flereOmtaler = hoved.udgaver.some((u) => new Set(input.rows.map((r) => String(r.person_id))
@@ -401,69 +413,25 @@ async function maal(fil: string, foer: string, ud: string) {
           ...l.noter.flatMap((n) => (n.art === 'skriver' ? n.vaerdier : []))]) if (v) paaSiden.add(v);
       }
       for (const k of nyVisning.kunI) k.vaerdier.forEach((v) => paaSiden.add(v));
-      const a = flad(gl.byggUdgaveFakta(input, valgt)), b = flad(nyVisning);
+      const foerVisning = gl.byggUdgaveFakta(input, valgt);
+      const a = flad(foerVisning), b = flad(nyVisning);
       for (const [k, v] of Object.entries(a.antal)) plus(foer_, k, v);
       for (const [k, v] of Object.entries(b.antal)) plus(efter_, k, v);
       const meld = (art: string, noegle: string, mere?: Record<string, unknown>) => {
         set(art, `${p.id}|${noegle}`);
         forskelle.push({ art, person: p.id, udgave: valgt, noegle, ...mere });
       };
-      const vaerdier = (f: typeof a, id: string) => ({ vaerdi: f.linje.get(id)?.vaerdi, linje: f.linje.get(id)?.noegle });
-      for (const id of a.linje.keys()) if (!b.linje.has(id)) meld('faktum forsvundet fra linjerne', id, vaerdier(a, id));
-      for (const id of b.linje.keys()) if (!a.linje.has(id)) meld('faktum nyt på linjerne', id, vaerdier(b, id));
-      const grupper = (f: typeof a) => new Set([...f.linje.values()].map((l) => l.noegle));
-      for (const g of grupper(a)) {
-        const nye = new Set(factIds({ noegle: g } as Linje).flatMap((id) => (b.linje.has(id) ? [b.linje.get(id)!.noegle] : [])));
-        if (nye.size > 1) meld('linje delt i flere (ny linje)', g);
-      }
-      for (const g of grupper(b)) {
-        const gamle = new Set(factIds({ noegle: g } as Linje).flatMap((id) => (a.linje.has(id) ? [a.linje.get(id)!.noegle] : [])));
-        if (gamle.size > 1) meld('linjer lagt sammen', g, { foer: [...gamle], vaerdi: factIds({ noegle: g } as Linje).map((id) => a.linje.get(id)?.vaerdi) });
-      }
-      for (const k of a.enig) if (!b.enig.has(k)) {
-        meld(b.stednote.has(k) ? '✓ blevet til stednote' : '✓ mistet', k, { ...vaerdier(a, k.split('|')[0]), efter: b.linje.get(k.split('|')[0])?.vaerdi });
-        if (!b.stednote.has(k) && flereOmtaler) set('a: ✓ mistet hos person med flere omtaler i samme udgave', `${p.id}|${k}`);
-      }
-      for (const k of b.enig) if (!a.enig.has(k)) meld('✓ nyt', k, { ...vaerdier(b, k.split('|')[0]) });
-      for (const [k, v] of b.skriver) {
-        const g = a.skriver.get(k);
-        if (!g) meld('»skriver« ny', k, { efter: v });
-        else if (v.length > g.length) meld('»skriver« med flere værdier', k, { foer: g, efter: v });
-      }
-      for (const [k, v] of a.skriver) if (!b.skriver.has(k)) meld('»skriver« væk', k, { foer: v });
-      for (const [k, v] of b.kunI) if (v.length > (a.kunI.get(k)?.length ?? 0)) meld('»Kun i« ny', k, { efter: v });
-      for (const [k, v] of a.kunI) if (v.length > (b.kunI.get(k)?.length ?? 0)) meld('»Kun i« væk', k, { foer: v });
-      // værdierne i »Kun i …«, »skriver« og andre udsagn: samme plads før og efter skal sige det samme (ingen ombytning)
-      const par = (hvor: string, k: string, x: string[] | undefined, y: string[]) => {
-        if (!x || x.length !== y.length) return;
-        x.forEach((v, i) => {
-          if (v === y[i] || gl.erRelativDato(v) !== ny.erRelativDato(y[i])) return;
-          plus(taeller, 'viste værdipar tjekket');
-          const fejl = tjekVist(v, y[i]);
-          if (fejl.length) afvigelser.push({ art: 'linje', hvor, person: p.id, udgave: valgt, noegle: k, fejl, foer: v, efter: y[i] });
-        });
-      };
-      for (const [k, v] of b.kunI) par('»Kun i«', k, a.kunI.get(k), v);
-      for (const [k, v] of b.skriver) par('»skriver«', k, a.skriver.get(k), v);
-      for (const [k, v] of b.andre) par('andet udsagn', k, a.andre.has(k) ? [a.andre.get(k)!] : undefined, [v]);
-      for (const k of b.andre.keys()) if (!a.andre.has(k)) meld('andet udsagn nyt', k);
-      for (const k of a.andre.keys()) if (!b.andre.has(k)) meld('andet udsagn væk', k);
-      for (const k of b.stednote) if (!a.stednote.has(k)) meld('stednote ny', k);
-      for (const k of a.stednote) if (!b.stednote.has(k)) meld('stednote væk', k);
-      for (const [id, l] of a.linje) {
-        const m = b.linje.get(id);
-        if (!m) continue;
-        if (l.sted && !m.sted) meld('d: linje viste et sted, men gør ikke efter', id, { foer: [l.vaerdi, l.sted], efter: m.vaerdi });
-        else if (!l.sted && m.sted) meld('sted nyt på linje', id, { efter: [m.vaerdi, m.sted] });
-        else if (l.sted !== m.sted) meld('sted ændret på linje', id, { foer: l.sted, efter: m.sted });
-        const fast = (x: Linje) => JSON.stringify([x.omstridt, x.fornavne, x.bogensNavn?.vaerdi, x.valgtNavn?.vaerdi, !!x.daempet]);
-        if (fast(l) !== fast(m)) meld('navn/omstridt/dæmpet ændret', id);
-        // linjens viste værdi (også opløste relative datoer), når linjen samler de samme fakta før og efter
-        if (l.noegle === m.noegle && l.vaerdi !== m.vaerdi && gl.erRelativDato(l.vaerdi) === ny.erRelativDato(m.vaerdi)) {
-          plus(taeller, 'viste værdipar tjekket');
-          const fejl = tjekVist(l.vaerdi, m.vaerdi);
-          if (fejl.length) afvigelser.push({ art: 'linje', person: p.id, udgave: valgt, noegle: l.noegle, fejl, foer: l.vaerdi, efter: m.vaerdi });
-        }
+      const r = sammenlignVisninger(foerVisning, nyVisning,
+        { erRelativFoer: gl.erRelativDato, erRelativEfter: ny.erRelativDato, relativeFakta, relativePaastande });
+      plus(taeller, 'viste værdipar tjekket', r.tjekket);
+      for (const f of r.fund) {
+        const id = `${p.id}|${f.noegle}`;
+        meld(f.art, f.noegle, f.mere);
+        if (f.tilsigtet) (tilsigtede[`${f.tilsigtet}: ${f.art}`] ??= new Set()).add(id);
+        else uventet(f.art, id);
+        const fejl = f.mere?.fejl as string[] | undefined;
+        if (f.art.endsWith(': dato ændret')) afvigelser.push({ art: 'linje', person: p.id, udgave: valgt, noegle: f.noegle, ...f.mere, fejl });
+        if (f.art === '✓ mistet' && flereOmtaler) set('a: ✓ mistet hos person med flere omtaler i samme udgave', id);
       }
       // ---- D. relative datoer i andre udsagn ----
       for (const [k, v] of a.andre) {
@@ -475,9 +443,7 @@ async function maal(fil: string, foer: string, ud: string) {
       }
     }
 
-    // ---- D. relative datoer pr. faktum ----
-    const glRel = new Map(glEd.relativeDatoer(input).map((r) => [r.factId, r]));
-    const nyRel = new Map(relativeDatoer(input).map((r) => [r.factId, r]));
+    // ---- D. hvad står ordret, og hvad er opløst på siden ----
     for (const s of paastande.values()) {
       if (s.person !== p.id) continue;
       s.synlig = paaSiden.has(s.vist) ? 'ordret' : nyRel.get(s.factId)?.oploest ? 'opløst' : 'ikke vist';
@@ -485,22 +451,6 @@ async function maal(fil: string, foer: string, ud: string) {
     // opløste relative datoer, som stadig bærer en dato uden for den korte form
     for (const r of nyRel.values()) if (r.oploest && paaSiden.has(r.vist)) {
       for (const aarsag of ordrette(r.vist, r.faktatype)) set(`e: opløst relativ dato, stadig ordret (${aarsag})`, `${p.id}|${r.factId}`);
-    }
-    for (const factId of new Set([...glRel.keys(), ...nyRel.keys()])) {
-      const a = glRel.get(factId), b = nyRel.get(factId);
-      if (a?.oploest) plus(taeller, 'relative opløste før');
-      if (b?.oploest) plus(taeller, 'relative opløste efter');
-      if (!a !== !b) set('relativ: faktum kun i den ene udgave af koden', `${p.id}|${factId}`);
-      if (!!a?.oploest === !!b?.oploest) continue;
-      const nyOpl = !!b?.oploest;
-      // tilsigtet, når referencen er en parentesdato (ny opløst) eller bærer ABT/AFT/BEF (ikke længere opløst)
-      const ref = (nyOpl ? b?.reference : a?.reference) ?? '';
-      const raaRef = input.rows.filter((r) => String(r.person_id) === String(input.rows.find((x) => String(x.fact_id) === factId)?.person_id)
-        && r.faktatype === (a?.faktatype === 'dåb' || b?.faktatype === 'dåb' ? 'fødsel' : 'død')).map((r) => `${r.vaerdi_tekst ?? ''} | ${r.date_raw ?? ''}`);
-      const forklaret = nyOpl ? raaRef.some((s) => /\d{4} ?\(/u.test(s)) : raaRef.some((s) => /(?<![\p{L}])(ABT|AFT|BEF)(?![\p{L}])/iu.test(s));
-      set(nyOpl ? 'relativ: ny opløst' : 'relativ: ikke længere opløst', `${p.id}|${factId}`);
-      set(forklaret ? `relativ: forklaret (${nyOpl ? 'parentesdato' : 'ABT/AFT/BEF'})` : 'relativ: UFORKLARET', `${p.id}|${factId}`);
-      forskelle.push({ art: 'relativ', person: p.id, factId, nyOpl, forklaret, referenceFoer: a?.reference, referenceEfter: b?.reference, raaRef, ref, foer: a?.vist, efter: b?.vist });
     }
   }
 
@@ -525,11 +475,12 @@ async function maal(fil: string, foer: string, ud: string) {
     aendret++;
     const ko = andreOrdOgTegn(s.kilde), vo = andreOrdOgTegn(s.vist);
     if (ko.join(' ') !== vo.join(' ')) {
-      // en delfølge = ord fra et udeladt, gentaget datofelt; alt andet er en ændring af teksten
+      // begge dele er uventede: et udeladt datofelt består kun af månedsord og forbehold, som ikke står i listen
       let n = 0;
       for (const t of ko) if (t === vo[n]) n++;
       if (n === vo.length) andenTekst.udeladt++;
       else andenTekst.aendret.push(assertionId);
+      uventet('påstand: tekst uden for datoen ændret', `${s.person}|${assertionId}`);
     }
     // linjeskift og dobbelte mellemrum samles; tælles for sig, så de ikke fylder i mønstrene
     const glat = s.kilde.replace(/\s+/gu, ' ').trim();
@@ -580,6 +531,8 @@ async function maal(fil: string, foer: string, ud: string) {
   skriv('afvigelser.json', afvigelser);
   skriv('forskelle.json', forskelle);
   skriv('to-datoer.json', toDatoer);
+  const somTal = (m: Record<string, Set<string>>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, [...v]]));
+  skriv('uventede.json', { uventede: somTal(uventede), tilsigtede: somTal(tilsigtede) });
 
   console.log(`personer=${poster.length} sammenlagte=${poster.filter((p) => p.sammenlagt).length} visninger=${taeller.visninger}`);
   console.log(`paastande_tjekket=${paastande.size} aendret=${aendret} afvigende=${afvigende} foer_kode_afviger_fra_kildeform=${basisAfvig} moenstre=${former.size}`);
@@ -605,7 +558,12 @@ async function maal(fil: string, foer: string, ud: string) {
   console.log(`e: ordrette datoer med genkendelig måned, i alt ${Object.values(aarsager).reduce((n, x) => n + x.antal, 0)}`);
   console.log(`e: ordret form i en påstand, men ikke sådan på siden: ${JSON.stringify(ikkeVist)}`);
   for (const [k, x] of Object.entries(aarsager).sort((a, b) => b[1].antal - a[1].antal)) console.log(`  ${k}: ${x.antal} (${x.paastande.size} påstande)`);
-  if (afvigelser.length) process.exitCode = 1;
+  const sum = (m: Record<string, Set<string>>) => Object.values(m).reduce((n, x) => n + x.size, 0);
+  console.log(`tilsigtede forskelle: ${sum(tilsigtede)}`);
+  for (const [k, v] of Object.entries(tilsigtede)) console.log(`  ${k}: ${v.size}`);
+  console.log(`uventede forskelle: ${sum(uventede)}`);
+  for (const [k, v] of Object.entries(uventede)) console.log(`  ${k}: ${v.size} ids=${[...v].slice(0, 20).join(' ')}`);
+  if (afvigelser.length || sum(uventede)) process.exitCode = 1;
 }
 
 const argv = process.argv.slice(2);
