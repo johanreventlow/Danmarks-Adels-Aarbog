@@ -382,6 +382,9 @@ Mor-3 (»Vælg mor«), Mor-5 (fokusplacering) og Mor-6 (forælderen falmer). Mor
     forældre står lige over »FAR«/»MOR«. Hvor spec'en nedenfor siger »pillen«, menes denne linje.
 
 **Sådan ser det ud**
+> *(22/12)* Punkt 1's sideorden og punkt 6 er ændret: i Kvindelinje står mor først, og vælgeren Mandslinje | Kvindelinje
+> har afløst hjælpeteksten. Se [2026-12-22-kvindelinje-i-slaegt-design.md](2026-12-22-kvindelinje-i-slaegt-design.md).
+
 1. **Rækken over fokus bladrer som én side.** Forælderen og forælderens søskende udgør én side; stryget skifter hele
    siden, med en synlig kant mellem siderne (Mor-1). Det må ikke ligne rul mellem søskende. Far står altid til
    venstre, Mor til højre; ved ukendt køn hedder kortet »FORÆLDER«, og sideordenen står under Regler.
