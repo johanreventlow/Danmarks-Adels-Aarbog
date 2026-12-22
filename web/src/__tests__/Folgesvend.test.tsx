@@ -546,6 +546,14 @@ describe('ukendt adresse henter ingen data (#462)', () => {
     for (const h of hentere()) expect(h).not.toHaveBeenCalled();
   });
 
+  test.each(['/person/abc', '/besiddelse/abc'])('id, der ikke er et tal (%s): »findes ikke« uden kald', async (sti) => {
+    window.history.replaceState({}, '', sti);
+    render(<Folgesvend />);
+    await vent();
+    expect(screen.getByRole('heading', { name: 'Siden findes ikke' })).toBeTruthy();
+    for (const h of hentere()) expect(h).not.toHaveBeenCalled();
+  });
+
   test('ukendt slægt beholder sin tekst og henter heller intet', async () => {
     window.history.replaceState({}, '', '/slaegt/findes-ikke');
     render(<Folgesvend />);

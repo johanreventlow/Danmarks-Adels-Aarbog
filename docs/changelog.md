@@ -1,5 +1,46 @@
 # Changelog
 
+## 2026-12-22 — Stamtræet viser, når udgaverne er uenige om et barns forælder (#794, web i prod)
+
+PR #797. Ingen databaseændring.
+
+- **Web og mobil:** står et barn under to ægteskaber, fordi udgaverne er uenige om moderen eller faderen, har barnets kort i
+  stamtræet mærket »Udgaverne er uenige«. På web står udgavernes udsagn, når musen holdes over mærket; på mobil læses de op.
+  Mobilens personskærm viser mærke og udsagn som tekst, ligesom webs personside. Kontrolleret i prod på web; ikke prøvet på telefon.
+- **Rettet på webs personside:** mærket skjulte også »formodet« ved den forælder, udgaverne er enige om.
+- **Målt (#424):** 273 par står i flere familier. Hverken Fokus eller Kolonner viser samme ægtefælle to gange (507 personer).
+- **Test (#799, PR #800):** `Redaktion.mediaFakta` klikkede, før siden var klar, og gjorde CI rød tilfældigt. Den venter nu på Reacts
+  effekter. Kendt rest: under stærk overbelastning kan den og andre `Redaktion.*`-tests stadig få tidsfejl.
+- Kendt rest: mærket vises også, når kun én udgave nævner den anden forælder (0 tilfælde i gæsternes data 22/12).
+
+## 2026-12-22 — Ensartede datoer i faktafelterne
+
+- Datoer, der kan læses sikkert, vises ens i fakta og leveår på web og mobil; databasen er uændret (`docs/decisions.md`
+  2026-12-22; målt på 914 personer efter sammenlægning (1.726 personrækker): 899 af 5.847 påstande vises anderledes, heraf 12
+  kun i mellemrum, 0 afvigende; linjer, ✓ og »skriver« talt over tre visninger pr. person, ingen ✓ tabt).
+
+## 2026-12-22 — Fortryd af store ændringer er hurtigere (#694, i prod)
+
+Databaseændring: blokken `fortryd-d9-694` (PR #778), `docs/database-current-state.md` §103.
+
+- Kontrollen for døde links ved fortryd voksede med kvadratet af antallet af hændelser i sættet: 3000 hændelser tog ca. 7 s mod
+  redaktørens loft på 8 s. Nu vokser den lineært (målt lokalt: 3000 hændelser 1,4 s).
+- Ingen ændring i, hvad fortryd gør: samme fejl, samme rækkefølge, samme rettigheder. Kun funktionens krop er skiftet.
+
+## 2026-12-22 — Ekstra led i adresser, nyt forsøg ved opstart og danske fejltekster på mobil
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #803):** adresser med ekstra led efter en kendt side (fx `/soeg/a/b` og `/person/1/x`) viser
+  »Siden findes ikke« uden at hente slægtens data. Kontrolleret i prod: 0 datakald. Det lukker en af resterne fra PR #793.
+- **Web, i prod (#444 §3, PR #805):** fejler hentningen af linjer, kilder, godser eller postmarkeringer én gang ved opstart,
+  prøver siden igen efter 0,5 s. Før manglede de uden besked, til siden blev genindlæst. Kontrolleret i prod for kilder og
+  godser ved at afvise ét kald i browseren.
+- **Mobil (#397, PR #804):** redaktøren får en dansk besked, når databasen er optaget eller for langsom, i stedet for
+  Postgres' engelske tekst. Ikke prøvet på telefon.
+- Kendte rester: et ukendt person-id henter stadig modellen (#462); mobilens opstart mangler samme genforsøg, og læseren får
+  ingen besked, hvis begge forsøg fejler (#444); webbens redaktion viser stadig den engelske tekst (#397).
+
 ## 2026-12-22 — Ukendte adresser, »Er vi i familie?« på mobil og test af »Fortryd«
 
 Ingen databaseændring.

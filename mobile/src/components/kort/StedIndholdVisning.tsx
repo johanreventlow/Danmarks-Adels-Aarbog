@@ -1,4 +1,4 @@
-import { BEGIVENHED_VERBUM, periodeVisning, stedEtiket } from '@daa/core';
+import { BEGIVENHED_VERBUM, kortStedTalTekst, periodeVisning, stedEtiket } from '@daa/core';
 import { Ionicons } from '@expo/vector-icons';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold, type VielseRaekke } from '../../data/kort';
@@ -19,13 +19,9 @@ export function afstandOgRetning({ km, retning }: NaerSted, noejagtighedM: numbe
   return [afstandTekst(km, noejagtighedM), retning].filter(Boolean).join(' ');
 }
 
-function godserTekst(antal: number) {
-  return `${antal} ${antal === 1 ? 'gods' : 'godser'}`;
-}
-
-// Tallene som seglet på kortet: personer og godser, nuller udeladt.
-export function stedTal({ personer, godser }: Pick<KortSted, 'personer' | 'godser'>) {
-  return [personer > 0 && personerTekst(personer), godser > 0 && godserTekst(godser)].filter(Boolean).join(' · ');
+// Tallene som seglet på kortet: rækkerne i stedets boks (personer, vielser, godser), nuller udeladt.
+export function stedTal({ personer, vielser, godser }: Pick<KortSted, 'personer' | 'vielser' | 'godser'>) {
+  return kortStedTalTekst({ personer, vielser, godser });
 }
 
 export function StedRaekke({ sted, afstand, onTryk }: {

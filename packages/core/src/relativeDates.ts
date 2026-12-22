@@ -15,7 +15,7 @@ const MAANED_NAVNE = ['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'jul
 
 // Usikre eller flertydige referencer (mit valg): en sikker dato må ikke udledes af »ca. 1644«, »1644?«, »før 1644«,
 // »1643 eller 1644«, et interval (»21.-22. april«) eller en skråstreg (»21. april/1. maj«, »1644/45«).
-const USIKKER = /\?|\/|(?<![\p{L}])(?:ca|circa|o|omkr|før|efter|mellem|eller|el|senest|tidligst|formentlig|antagelig|vistnok)(?![\p{L}])|\d\.?\s*[-–]\s*\d/iu;
+const USIKKER = /\?|\/|(?<![\p{L}])(?:ca|circa|abt|aft|bef|eft|o|omkr|omkring|før|efter|mellem|eller|el|senest|tidligst|formentlig|antagelig|vistnok)(?![\p{L}])|\d\.?\s*[-–]\s*\d/iu;
 
 const DATO = /(?<![\p{L}\p{N}])(?:(\d{1,2})\.?\s+)?(\p{L}+)\.?\s+(\d{4})(?!\d)/gu;
 const AAR = /(?<!\d)\d{4}(?!\d)/g;
@@ -101,7 +101,7 @@ function parseReference(ref: string | null): Reference | Exclude<ReferenceStatus
 }
 
 // Findes dagen i måneden? 29. februar kun i år delelige med 4 (konservativ tommelregel, final review C6).
-function gyldigDag(aar: number, maaned: number, dag: number): boolean {
+export function gyldigDag(aar: number, maaned: number, dag: number): boolean {
   const dage = [31, aar % 4 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][maaned - 1];
   return dage != null && dag >= 1 && dag <= dage;
 }

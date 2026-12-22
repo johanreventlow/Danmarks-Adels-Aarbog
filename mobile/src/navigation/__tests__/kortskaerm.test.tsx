@@ -703,7 +703,7 @@ test('fokus på en person, hvis steder slukkede lag skjuler, siger lag', () => {
   expect(screen.getByText('Ingen steder med de valgte lag.')).toBeOnTheScreen();
 });
 
-test('i fokus-tilstand står listerækken for en vielse som antal personer', () => {
+test('i fokus-tilstand står listerækken for en vielse som én vielse (seglet tæller rækker, R19)', () => {
   const vielse: GeoPoint = {
     ...foedsel, placeId: 'kapel', navn: 'Prøvekapel', lat: 55.2, kind: 'vielse', unionId: 'u', partnere: ['1', '2'],
   };
@@ -718,5 +718,5 @@ test('i fokus-tilstand står listerækken for en vielse som antal personer', () 
   render(<KortSkaerm fane />);
   soegEfter('liv');
   fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
-  expect(screen.getByRole('button', { name: /Prøvekapel/ })).toHaveTextContent('PrøvekapelSted · 2 personer');
+  expect(screen.getByRole('button', { name: /Prøvekapel/ })).toHaveTextContent('PrøvekapelSted · 1 vielse');
 });

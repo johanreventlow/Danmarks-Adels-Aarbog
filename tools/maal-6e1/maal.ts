@@ -6,6 +6,9 @@
 // --json (#478): hele visningen pr. komponent × udgave, de relative datoer og ✓-parrene som JSON, til en før/efter-
 // sammenligning af en regelændring. Filen bærer værdier og skal, som arket, ligge uden for repo'et.
 //
+// Værktøjet sammenligner de VISTE værdier. Core giver fra 2026-12-21 også ✓, når kun kildens egen skrivemåde er ens
+// (ensartede datoer), så et sådant ✓ kan her blive meldt som »enig uden modpart«.
+//
 // Kun læsning: SELECT og de offentlige læse-RPC'er. Stdout bærer kun tal og id'er; stikprøvearket (med værdier)
 // skrives kun til --ark-stien, som skal ligge uden for repo'et.
 import { execFileSync } from 'node:child_process';

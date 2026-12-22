@@ -23,6 +23,7 @@ const flyt = {
 const fjernDetalje = {
   ...sted, art: 'retNavneformDetalje', subjektId: '3', payload: { navneformId: '9', detalje: null },
 } as const;
+const slet = { ...sted, art: 'sletSted', subjektId: '3', placeId: '3' } as const;
 
 const kald: { change: Change; call: RpcCall; svar: unknown }[] = [
   { change: opret, call: { fn: 'red_opret_sted', args: { p_navn: 'Testby', p_type: 'by', p_parent_id: 7 } }, svar: { id: 42, ny: true } },
@@ -39,6 +40,7 @@ const kald: { change: Change; call: RpcCall; svar: unknown }[] = [
     change: fjernDetalje, call: { fn: 'red_ret_navneform_detalje', args: { p_navneform_id: 9, p_detalje: null } },
     svar: { id: 9, place_id: 3, detalje: null, detalje_redaktion: false, antal_fakta: 2 },
   },
+  { change: slet, call: { fn: 'red_slet_sted', args: { p_id: 3 } }, svar: { id: 3, navneformer: 2 } },
 ];
 
 beforeEach(() => {
@@ -71,6 +73,7 @@ it.each<{ navn: string; change: Change }>([
   { navn: 'tomt stednavn', change: { ...opret, payload: { ...opret.payload, navn: '  ' } } },
   { navn: 'ugyldigt forælder-id', change: { ...opret, payload: { ...opret.payload, parentId: 'x' } } },
   { navn: 'ugyldigt sted-id', change: { ...ret, placeId: '0' } },
+  { navn: 'ugyldigt sted-id ved sletning', change: { ...slet, placeId: 'x' } },
   { navn: 'ugyldigt navneform-id', change: { ...fjernDetalje, payload: { ...fjernDetalje.payload, navneformId: '9.5' } } },
   { navn: 'sammenlægning med sig selv', change: { ...sammenlaeg, payload: { ...sammenlaeg.payload, tilId: '3' } } },
   { navn: 'ingen fakta', change: { ...flyt, payload: { ...flyt.payload, factIds: [] } } },

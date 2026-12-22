@@ -32,5 +32,5 @@ import SammenlignUdgaver from '../../app/redaktion/sammenlign';
 test('person og kandidat vises med årstal og forbehold', async () => {
   await render(<SammenlignUdgaver />);
   expect(await screen.findByText('Bent Prøvesen (* ca. 1501 † efter 1561)')).toBeTruthy();
-  expect(screen.getByText(/Bent Prøvesen \(\* o\. 1501 † før 1561\)/)).toBeTruthy();
+  expect(screen.getByText(/Bent Prøvesen \(\* ca\. 1501 † før 1561\)/)).toBeTruthy();
 });

@@ -205,7 +205,7 @@ describe('paritet: buildGeo får aeldreFamilier i begge apps (#731)', () => {
 
 // #731: »Kun i …« viser stedet ved hver værdi i begge apps (en glemt visning ville tabe det tavst).
 describe('paritet: »Kun i …« viser steder i begge apps (#731)', () => {
-  const visninger = { web: 'web/src/components/PersonFakta.tsx', mobil: 'mobile/src/app/person/[id].tsx' } as const;
+  const visninger = { web: 'web/src/components/PersonFakta.tsx', mobil: 'mobile/src/components/FaktaListe.tsx' } as const;
   for (const [app, fil] of Object.entries(visninger)) {
     it(`${app}: vaerdierMedSted(k.vaerdier, k.steder)`, () => {
       const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '');
