@@ -160,3 +160,15 @@ it('et tomt svar på logsøgningen er en fejl, ikke »ingen fund« (#783)', asyn
   vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: null } as never);
   await expect(fetchNavnILog('1')).rejects.toThrow();
 });
+
+describe('rensNavnILog (#783 trin 2)', () => {
+  const c = (steder: unknown, id = '1791') => ({ art: 'rensNavnILog' as const, subjektType: 'person', subjektId: id, payload: { steder } });
+  it('sender serverens nøgler uændret, og store id\'er mister ikke cifre', () => {
+    const sted = '["note", {"id": 9007199254740993}, "indhold"]';
+    expect(buildRpcCall(c([sted]))).toEqual({ fn: 'red_rens_navn_i_log', args: { p_person_id: 1791, p_steder: [sted] } });
+  });
+  it('sender aldrig et ufuldstændigt kald eller et forslag', () => {
+    for (const steder of [undefined, [], [''], [1], Array(201).fill('x')]) expect(() => planCall(c(steder), 'redaktion')).toThrow(/Ufuldstændig/);
+    expect(() => planCall(c(['x']), 'bidragyder')).toThrow(/kræver redaktør/);
+  });
+});

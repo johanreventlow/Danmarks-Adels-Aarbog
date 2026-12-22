@@ -9,7 +9,7 @@ import { sletAarsagTekst, sletKraeverSletHelt, type SletAarsag } from '@daa/core
 import { fetchSletPreview, type SletPreview } from '../data/redaktionRead';
 import { oversaetFejl } from '../data/redaktionWrite';
 import { SletHeltDialog } from './SletHeltDialog';
-import type { PurgePreview, PurgeResult } from '../data/personPurge';
+import type { PurgePreview, PurgeResult, RensOpts } from '../data/personPurge';
 import { T } from '../theme';
 
 type Props = {
@@ -20,6 +20,8 @@ type Props = {
   sletFortrydeligt: () => Promise<{ dryRun: boolean } | void>;
   // Den fulde sletning, som SletHeltDialog kalder den.
   executeHelt: (opts: { personId: string; previewSha256: string; dryRun: boolean }) => Promise<PurgeResult>;
+  // #783: fjern gamle tekster med navnet fra ændringsloggen, før personen slettes helt.
+  rensHelt?: (opts: RensOpts) => Promise<{ dryRun: boolean }>;
   // Review 37 P5: filoprydningen alene, når profilen allerede er væk (tabt svar efter sletningen).
   oprydningHelt?: () => Promise<PurgeResult>;
   loadPurgePreview?: (id: string) => Promise<PurgePreview>;
@@ -30,7 +32,7 @@ type Props = {
 const knap = { fontSize: 13.5, fontWeight: 600, borderRadius: 9, padding: '10px 16px', cursor: 'pointer' } as const;
 
 export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = fetchSletPreview, sletFortrydeligt,
-  executeHelt, oprydningHelt, loadPurgePreview, onHeltSlettet, onClose }: Props) {
+  executeHelt, rensHelt, oprydningHelt, loadPurgePreview, onHeltSlettet, onClose }: Props) {
   const redaktion = role === 'redaktion';
   const [preview, setPreview] = useState<SletPreview | null>(null);
   const [previewFejl, setPreviewFejl] = useState('');
@@ -59,6 +61,7 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
     const tekst = heltAarsag ? sletAarsagTekst(heltAarsag) : null;
     return <SletHeltDialog personId={personId} navn={navn} dryRun={dryRun} execute={executeHelt}
       {...(loadPurgePreview ? { loadPreview: loadPurgePreview } : {})}
+      {...(rensHelt ? { rens: rensHelt } : {})}
       {...(oprydningHelt ? { oprydning: oprydningHelt } : {})}
       onDeleted={onHeltSlettet} onClose={onClose} overskrift="Slet helt — kan ikke fortrydes"
       intro={tekst

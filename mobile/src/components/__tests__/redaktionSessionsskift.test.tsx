@@ -33,7 +33,7 @@ import Dashboard from '../../app/redaktion/(red-tabs)/index';
 import { useStore } from '../../store/useStore';
 
 const sess = (id: string) => ({ user: { id, email: `${id}@example.dk` } }) as never;
-const post = { id: '5', resume: 'Skjult ændring', hvem: 'Prøve', hvornaar: '1. januar', reverteret: false, erFortryd: false };
+const post = { id: '5', resume: 'Skjult ændring', hvem: 'Prøve', hvornaar: '1. januar', reverteret: false, erFortryd: false, renset: false };
 
 beforeEach(() => {
   mockHistorik.mockReset().mockResolvedValue([post]);

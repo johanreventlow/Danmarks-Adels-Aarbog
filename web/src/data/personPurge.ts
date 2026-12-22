@@ -1,5 +1,5 @@
 import { supabase } from '../supabase';
-import { LoggetUdFejl, kraevAktuel } from './handling';
+import { GemtUdenSvarFejl, LoggetUdFejl, UafklaretFejl, kraevAktuel } from './handling';
 import type { Change } from './redaktionWrite';
 
 export type PurgeFil = { bucket: string; sti: string; oprettet?: string };
@@ -26,10 +26,13 @@ export type PurgePreview = {
 };
 // #783 trin 1: personens navn i ændringsloggens tekster om andre. Hentes for sig, så en langsom eller fejlet søgning aldrig
 // spærrer for sletningen. soegt=false betyder, at profilen ikke har både et fornavn og et slægtsnavn, ikke »ingen fund«.
-export type NavnILogFund = { tabel: string; pk: Record<string, unknown>; felt: string; match: 'fuldt' | 'kort'; antal: number;
+// #783 trin 2: grund = hvorfor stedet ikke kan renses (null: det kan). sted er serverens nøgle og sendes uændret tilbage. Felterne er
+// valgfri: en database uden rensningen sender dem ikke, og så vises kun fundene.
+export type RensGrund = 'publiceringshistorik' | 'bogens_tekst' | 'slet_oplysningen' | 'ret_teksten' | 'staar_i_databasen';
+export type NavnILogFund = { sted?: string; grund?: RensGrund | null; sletning_af_person?: boolean; tabel: string; pk: Record<string, unknown>; felt: string; match: 'fuldt' | 'kort'; antal: number;
   seneste: string; change_set_id: number | string; subjekt_type: string | null; subjekt_id: number | string | null;
   subjekt_navn: string | null; uddrag: string };
-export type NavnILog = { soegt: boolean; navne: string[]; antal: number; fund: NavnILogFund[] };
+export type NavnILog = { soegt: boolean; navne: string[]; antal: number; rensbare?: number; delt_navn?: boolean; fund: NavnILogFund[] };
 type SubmitFn = (c: Change, o: { dryRun: boolean; role?: string }) => Promise<{ dryRun: boolean; result?: unknown }>;
 type RemoveResult = { data: { name: string }[] | null; error: { message: string } | null };
 export type PurgeStorageDeps = {
@@ -155,6 +158,25 @@ export async function executePurgeOprydning(
   return fejl.length ? { kind: 'completed', storageAdvarsel:
     `Filer venter stadig på sletning eller kvittering (${fejl.join('; ')}). Prøv oprydningen igen i »Filer der venter på sletning«.` }
     : { kind: 'completed' };
+}
+
+export type RensOpts = { personId: string; steder: string[]; dryRun: boolean };
+export async function executeRensNavnILog(opts: RensOpts & { role?: string }, submit: SubmitFn): Promise<{ dryRun: boolean }> {
+  if (opts.role !== 'redaktion') throw new Error('Kun redaktion');
+  const res = await submit({ art: 'rensNavnILog', subjektType: 'person', subjektId: opts.personId, payload: { steder: opts.steder } },
+    { dryRun: opts.dryRun, role: opts.role });
+  return { dryRun: res.dryRun };
+}
+/** Fejl fra rensningen. Dialogen henter altid forhåndsvisning og søgning igen, så listen viser, hvad der står nu. */
+export function rensFejl(e: unknown): string {
+  const raw = rawError(e);
+  if (e instanceof GemtUdenSvarFejl) return 'Teksten er fjernet, men svaret gik tabt. Listen er hentet igen.';
+  if (e instanceof UafklaretFejl || /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(raw)) {
+    return 'Vi fik intet svar, så vi ved ikke, om teksten blev fjernet. Listen er hentet igen og viser, hvad der står nu.';
+  }
+  if (/\bRENS_(STED_AENDRET|KAN_IKKE|REST)\b/.test(raw)) return 'Noget har ændret sig siden søgningen, så intet er fjernet. Listen er hentet igen.';
+  if (/\b(57014|40P01|55P03)\b/.test(raw)) return 'Det tog for lang tid, så intet er fjernet. Prøv igen, eventuelt med færre steder.';
+  return raw;
 }
 
 export async function executeSletHelt(

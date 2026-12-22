@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { SletHeltDialog } from '../SletHeltDialog';
-import type { NavnILog, PurgePreview } from '../../data/personPurge';
+import type { NavnILog, NavnILogFund, PurgePreview } from '../../data/personPurge';
+import { GemtUdenSvarFejl, UafklaretFejl } from '../../data/handling';
 vi.mock('../../supabase', () => ({ supabase: { rpc: vi.fn() } }));
 afterEach(cleanup);
 const preview = (overrides: Partial<PurgePreview> = {}): PurgePreview => ({
@@ -290,4 +291,77 @@ it('kommer svaret på logsøgningen aldrig, vises det som en fejl, og sletningen
 it('samme navn i to felter på samme række kan skelnes', async () => {
   setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: true, navne: ['Rå profil'], antal: 2, fund: [fund({ felt: 'titel' }), fund({ felt: 'tekst' })] }));
   await screen.findByText(/felt titel/); expect(screen.getByText(/felt tekst/)).toBeTruthy();
+});
+// #783 trin 2: fjern hele den gamle tekst på valgte steder i ændringsloggen, før personen slettes.
+const rensFund = (o: Partial<NavnILogFund>): NavnILogFund => ({ sted: 'a', grund: null, sletning_af_person: false, tabel: 'assertion', pk: { id: 1 }, felt: 'vaerdi_tekst',
+  match: 'fuldt', antal: 1, seneste: '2026-01-02T10:00:00Z', change_set_id: 5, subjekt_type: 'person', subjekt_id: 9, subjekt_navn: 'En Anden', uddrag: 'enke efter Rå Profil', ...o });
+const medFund = (f: NavnILogFund[], o: Partial<NavnILog> = {}): NavnILog => ({ soegt: true, navne: ['Rå Profil'], antal: f.length, rensbare: 1, delt_navn: false, fund: f, ...o });
+function rensSetup(svar: NavnILog, rens: Mock = vi.fn().mockResolvedValue({ dryRun: false }), dryRun = false) {
+  const loadPreview = vi.fn().mockResolvedValueOnce(preview()).mockResolvedValue(preview({ sha256: 'b'.repeat(64) }));
+  const props = { personId: '1791', navn: 'Listeprofil', dryRun, loadPreview, loadNavnILog: vi.fn().mockResolvedValue(svar),
+    execute: vi.fn().mockResolvedValue({ kind: 'completed' }), rens, onDeleted: vi.fn(), onClose: vi.fn() };
+  render(<SletHeltDialog {...props} />); return props;
+}
+const flueben = () => screen.findAllByRole('checkbox') as Promise<HTMLInputElement[]>;
+async function vaelgOgBekraeft() {
+  fireEvent.click((await flueben())[0]!);
+  fireEvent.click(screen.getByRole('button', { name: 'Fjern teksten 1 sted' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ja, fjern teksten' }));
+}
+it('rensning: kun steder uden grund kan vælges, intet er valgt på forhånd, og grunden vises', async () => {
+  rensSetup(medFund([rensFund({}), rensFund({ sted: 'b', pk: { id: 2 }, grund: 'ret_teksten' }), rensFund({ sted: 'c', pk: { id: 3 }, grund: 'publiceringshistorik' })]));
+  const felter = await flueben();
+  expect(felter).toHaveLength(1); expect(felter[0]!.checked).toBe(false);
+  expect(screen.getByText(/ret teksten først/)).toBeTruthy(); expect(screen.getByText(/gemt i publiceringens historik/)).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Fjern teksten på de valgte steder' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: /Vælg alle/ })).toBeNull();
+});
+it('rensning: bekræftes, henter ny forhåndsvisning og søgning, og sletningen bruger kun den nye hash', async () => {
+  const p = rensSetup(medFund([rensFund({})]));
+  await typeId();
+  fireEvent.click((await flueben())[0]!);
+  expect(button().disabled).toBe(true); // valgt, men ikke renset
+  fireEvent.click(screen.getByRole('button', { name: 'Fjern teksten 1 sted' }));
+  expect(p.rens).not.toHaveBeenCalled(); expect(screen.getByText(/kan ikke fortrydes bagefter/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Ja, fjern teksten' }));
+  await screen.findByText(/Teksten er fjernet 1 sted i ændringsloggen/);
+  expect(p.rens).toHaveBeenCalledWith({ personId: '1791', steder: ['a'], dryRun: false });
+  await waitFor(() => { expect(p.loadPreview).toHaveBeenCalledTimes(2); expect(p.loadNavnILog).toHaveBeenCalledTimes(2); });
+  expect((await flueben())[0]!.checked).toBe(false);
+  expect(button().disabled).toBe(true); // id'et skal skrives igen
+  await typeId(); fireEvent.click(button());
+  await waitFor(() => expect(p.execute).toHaveBeenCalledWith({ personId: '1791', previewSha256: 'b'.repeat(64), dryRun: false }));
+});
+it.each([
+  ['uafklaret', new UafklaretFejl('x'), /ved ikke, om teksten blev fjernet/],
+  ['gemt uden svar', new GemtUdenSvarFejl('x', 'n'), /Teksten er fjernet, men svaret gik tabt/],
+  ['ændret', new Error('RENS_STED_AENDRET'), /intet er fjernet/],
+])('rensning: ved %s hentes alt igen, og de gamle valg gælder ikke', async (_navn, fejl, tekst) => {
+  const p = rensSetup(medFund([rensFund({})]), vi.fn().mockRejectedValue(fejl));
+  await vaelgOgBekraeft();
+  expect((await screen.findAllByRole('alert')).some((a) => tekst.test(a.textContent ?? ''))).toBe(true);
+  await waitFor(() => expect(p.loadPreview).toHaveBeenCalledTimes(2));
+  expect((await flueben())[0]!.checked).toBe(false);
+});
+it('rensning: sletning er spærret, mens rensningen kører', async () => {
+  let faerdig!: (v: { dryRun: boolean }) => void;
+  rensSetup(medFund([rensFund({})]), vi.fn().mockReturnValue(new Promise((r) => { faerdig = r; })));
+  await typeId(); await vaelgOgBekraeft();
+  expect(button().disabled).toBe(true); expect((screen.getByRole('button', { name: 'Luk' }) as HTMLButtonElement).disabled).toBe(true);
+  faerdig({ dryRun: false }); await screen.findByText(/Teksten er fjernet/);
+});
+it('rensning: advarer om en andens sletning og om et delt navn', async () => {
+  rensSetup(medFund([rensFund({ sletning_af_person: true })], { delt_navn: true }));
+  fireEvent.click((await flueben())[0]!); fireEvent.click(screen.getByRole('button', { name: 'Fjern teksten 1 sted' }));
+  expect(screen.getByText(/sletningen af en anden person/)).toBeTruthy(); expect(screen.getByText(/en anden person har samme navn/)).toBeTruthy();
+});
+it('rensning: øvetilstanden henter intet nyt og siger, at intet er fjernet', async () => {
+  const p = rensSetup(medFund([rensFund({})]), vi.fn().mockResolvedValue({ dryRun: true }), true);
+  await vaelgOgBekraeft(); await screen.findByText('Øvetilstand: ingen tekst er fjernet.');
+  expect(p.rens).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true })); expect(p.loadPreview).toHaveBeenCalledTimes(1);
+});
+it('rensning: en database uden rensningen viser kun fundene', async () => {
+  const { sted: _s, grund: _g, ...gammel } = rensFund({});
+  rensSetup(medFund([gammel])); await screen.findByText('enke efter Rå Profil');
+  expect(screen.queryByRole('checkbox')).toBeNull();
 });
