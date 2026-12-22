@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SletHeltDialog } from '../SletHeltDialog';
-import type { PurgePreview } from '../../data/personPurge';
+import type { NavnILog, PurgePreview } from '../../data/personPurge';
 vi.mock('../../supabase', () => ({ supabase: { rpc: vi.fn() } }));
 afterEach(cleanup);
 const preview = (overrides: Partial<PurgePreview> = {}): PurgePreview => ({
@@ -14,9 +14,11 @@ const preview = (overrides: Partial<PurgePreview> = {}): PurgePreview => ({
     { sted: 'S58', tabel: 'private.interpretation', pk: { id: 'uuid' }, grund: 'fritekst' }],
   levende_bruger: true, ...overrides,
 });
-function setup(p = preview(), execute = vi.fn().mockResolvedValue({ kind: 'completed' })) {
+const ingenFund: NavnILog = { soegt: true, navne: ['Rå profil'], antal: 0, fund: [] };
+function setup(p = preview(), execute = vi.fn().mockResolvedValue({ kind: 'completed' }),
+  loadNavnILog: (id: string) => Promise<NavnILog> = vi.fn().mockResolvedValue(ingenFund)) {
   const props = { personId: '1791', navn: 'Listeprofil', dryRun: false, loadPreview: vi.fn().mockResolvedValue(p),
-    execute, onDeleted: vi.fn(), onClose: vi.fn() };
+    loadNavnILog, execute, onDeleted: vi.fn(), onClose: vi.fn() };
   render(<SletHeltDialog {...props} />); return props;
 }
 const button = () => screen.getByRole('button', { name: 'Slet helt (kan ikke fortrydes)' }) as HTMLButtonElement;
@@ -225,4 +227,40 @@ it('viser filer, historik, samme person og forældede, og tabeller med navne (P6
   expect(screen.getByText(/12 ændringer i 3 ændringssæt slettes/)).toBeTruthy();
   expect(screen.getByText(/koblet som samme person som: 2001\./)).toBeTruthy();
   expect(screen.getByText(/1 biografier og 0 kildebindinger bevares/)).toBeTruthy();
+});
+
+// #783 trin 1: navnet i ændringsloggens tekster om andre. Eksemplerne er opdigtede.
+const fund = (over: Partial<NavnILog['fund'][number]> = {}): NavnILog['fund'][number] => ({
+  tabel: 'assertion', pk: { id: 71 }, felt: 'vaerdi_tekst', match: 'fuldt', antal: 2, seneste: '2026-12-01T10:00:00Z',
+  change_set_id: 9, subjekt_type: 'person', subjekt_id: 44, subjekt_navn: 'Birgitte Prøve', uddrag: 'enke efter Rå profil', ...over });
+it('viser, hvor navnet stadig står i ændringsloggen, med uddrag, person og forbehold (#783)', async () => {
+  setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: true, navne: ['Rå profil', 'Rå Gammelnavn'], antal: 2,
+    fund: [fund(), fund({ tabel: 'change_set', felt: 'summary', antal: 1, match: 'kort', subjekt_type: 'place', subjekt_id: 3, subjekt_navn: null, uddrag: 'Rettede efter Rå' })] }));
+  await screen.findByText('Navnet står stadig 2 steder i ændringsloggen, også efter sletningen.');
+  expect(screen.getByText(/enke efter Rå profil/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Birgitte Prøve' }).getAttribute('href')).toBe('/redaktion/person/44');
+  expect(screen.getByText(/Påstande · 2 ændringer · senest 1\.12\.2026/)).toBeTruthy();
+  expect(screen.getByText(/kun fornavn og efternavn/)).toBeTruthy();
+  expect(screen.getByText(/Der er søgt efter: Rå profil, Rå Gammelnavn/)).toBeTruthy();
+  expect(screen.getByText(/finder ikke stavevarianter eller omskrivninger som »hans enke«/)).toBeTruthy();
+});
+it('siger til, når kun de første fund vises', async () => {
+  setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: true, navne: ['Rå profil'], antal: 250, fund: [fund()] }));
+  await screen.findByText(/Her vises de første 1 af 250/);
+});
+it('ingen fund vises med samme forbehold', async () => {
+  setup(); await screen.findByText('Navnet blev ikke fundet i ændringsloggens tekster om andre.');
+  expect(screen.getByText(/finder ikke stavevarianter/)).toBeTruthy();
+});
+it('uden et søgbart navn siger dialogen, at der ikke er søgt', async () => {
+  setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: false, navne: [], antal: 0, fund: [] }));
+  await screen.findByText(/Der er ikke søgt i ændringsloggen/);
+  expect(screen.queryByText(/blev ikke fundet/)).toBeNull();
+});
+it('en fejlet logsøgning spærrer ikke for sletningen og ligner ikke »ingen fund«', async () => {
+  const props = setup(preview(), undefined, vi.fn().mockRejectedValue({ code: '57014', message: 'canceling statement due to statement timeout' }));
+  await screen.findByText(/Ændringsloggen kunne ikke gennemsøges/);
+  expect(screen.queryByText(/blev ikke fundet/)).toBeNull();
+  await typeId(); fireEvent.click(button());
+  await waitFor(() => expect(props.execute).toHaveBeenCalledTimes(1));
 });
