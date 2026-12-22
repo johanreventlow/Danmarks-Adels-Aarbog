@@ -117,13 +117,17 @@ test.each(['mand', 'kvinde'] as const)('hver vej kan udføres i %slinjen', (spor
 });
 ```
 
+Tilføj også, så testen ovenfor ikke kan bestå uden veje: for fra ∈ {ida, per, tor, ulf, maja, liv} og til ∈ {olav, karl, gro, else} er `findVej` ikke `null` i begge linjer.
+
+Lås mandslinjens budget: aflæs **før** ændringen `tael.n` for én fast vej i `vejviser.test.ts` (kald `findVej` med `opts.tael`), og skriv tallet som forventning for `'mand'`.
+
 Tilføj også: `parseSporLinje` for `'kvinde'`, `null` og `'x'`; efter skift fra Else til Karl i kvindelinjen følger opstigningen over Karl hans mor, når træet får en; to mødre → `standardForaelder` er første side; en forælder med `koen: null` står sidst i begge linjer; og `standardForaelder(m, b, 'kvinde') === foraeldreSider(m, b, null, 'kvinde')[0].id` for alle børn med mor.
 
 - [ ] **Step 2: Kør testen.** Forventet: FAIL (modul `../sporLinje` findes ikke).
 - [ ] **Step 3: Implementér.**
   - `foraeldreSider.ts`: rolleorden pr. linje: mand `far 0, mor 1, forælder 2`; kvinde `mor 0, far 1, forælder 2`. Resten af sorteringen er uændret.
   - `standardForaelder`: mand → `model.byId[barn]?.parentId ?? null`. Kvinde → første side med `rolle === 'mor' && gyldig` fra `foraeldreSider` **uden** tæller; ellers `parentId`.
-  - Undgå cyklus: `foraeldreSider.ts` må ikke længere importere fra `selectors.ts`. Flyt mobilens `parentsOf` til en ny fil `mobile/src/data/foraeldre.ts` og re-eksportér den fra `selectors.ts`.
+  - Undgå cyklus: `foraeldreSider.ts` må ikke længere importere fra `selectors.ts`. Flyt mobilens `parentsOf` til en ny fil `mobile/src/data/foraeldre.ts` og importér og re-eksportér den i `selectors.ts` (som selv bruger den). Den nye fil importerer kun typer.
   - `opstigning`: et gyldigt valg vinder; ellers `standardForaelder`. Debitering uændret (1 pr. led).
   - `nedBarn`: den foretrukne pulje er `koen === 'mand'` hhv. `'kvinde'`.
   - `soegeCache.hale` nøgles på `${sporLinje}|${fra}`.
@@ -235,8 +239,8 @@ test('noten står på etikettens linje', async () => {
 - [ ] **Step 2: Kør.** Forventet: FAIL.
 - [ ] **Step 3: Implementér.**
   - Nulstillingen ved nyt barn (`traekAabent`, `ventFokus`, `slipSkift`) sker også, når `sporLinje` skifter.
-  - Etiketten lægges i en `View` med testID `foraelder-etiketlinje`, `position: 'absolute'`, `top: -ETIKET_OVER_KORT`, `flexDirection: 'row'`, `pointerEvents="none"`. Uden note står den som i dag (`left: bredde / 2 - CARD_W / 2 + 14`). Med note: `left: 8, right: 8, justifyContent: 'center'`, og teksten er »MOR« efterfulgt af » · « og noten.
-  - Den eksisterende `Animated.View` med testID `foraelder-etiket` beholder falmningen og er fortsat skjult for skærmlæsere. Dens `top` flytter til linjen; ret den eksisterende stilforventning tilsvarende. Noten er en søskende uden falmning, `Colors.inkMuted`, `numberOfLines={1}`, `adjustsFontSizeToFit`, og kan læses af skærmlæsere.
+  - Etiketten lægges i en `View` med testID `foraelder-etiketlinje`, `position: 'absolute'`, `top: -ETIKET_OVER_KORT`, `flexDirection: 'row'`, `pointerEvents="none"`. Uden note står den som i dag (`left: bredde / 2 - CARD_W / 2 + 14`). Med note: `left: 8, right: 8, justifyContent: 'center'`, og teksten er »MOR« efterfulgt af » · « og noten. Prikken er en egen tekst, skjult for skærmlæsere og kun med, når der er en note; noteteksten er uændret.
+  - Den eksisterende `Animated.View` med testID `foraelder-etiket` beholder falmningen og er fortsat skjult for skærmlæsere. Dens `top` flytter til linjen; ret den eksisterende stilforventning tilsvarende. Noten er en søskende uden falmning, `Colors.inkMuted`, `numberOfLines={1}`, `adjustsFontSizeToFit`, `flexShrink: 1` (etiketten har `flexShrink: 0`), og kan læses af skærmlæsere.
   - `VariantC`: `note` går til `ForaelderRaekke`, når `snapDepth === 1`; ellers vises den over rækken som i dag.
 - [ ] **Step 4: Kør** de to testfiler og begge typetjek. Forventet: grønt.
 - [ ] **Step 5: Commit** – `feat(mobil): vis noten om manglende forældre ved MOR og afbryd stryg ved linjeskift`
@@ -282,21 +286,21 @@ test('to faner med navn, valgt tilstand og 44 pt trykflade', async () => {
 });
 ```
 
-  Tilføj i `SporLinjeVaelger.test.tsx`: med `useWindowDimensions().fontScale = 1.6` har beholderen `marginBottom: 0`; ved 1 er den `-14`.
+  Tilføj i `SporLinjeVaelger.test.tsx`: med `useWindowDimensions().fontScale` mocket til 1.6 har beholderen `marginBottom: 0` og `flexWrap: 'wrap'`; mocket til 1 er `marginBottom` `-14`. Mock begge eksplicit (jest-standarden er 2).
 
   I `slaegtsnavigation.test.tsx`:
   - `spor-linje` findes i Slægt i Dit stamtræ, men ikke i Familie og ikke i Slægtens stamtræ.
   - Rækkefølgen er `spor-linje`, `generationer-baand`, `generationer-gitter`, og vælgeren ligger ikke inde i båndet.
   - Tryk på Kvindelinje (holm, Ida i fokus) viser »Mor, Else Brun, 1 af 2«, og fokus er stadig `ida`.
-  - Efter trykket giver et sent `momentumScrollEnd` på den lodrette flade og på fokusrækken intet fokusskift; efter et nyt `scrollBeginDrag` virker de igen.
+  - Efter trykket giver et sent `momentumScrollEnd` på den lodrette flade og på fokusrækken intet fokusskift. De virker igen efter et nyt `scrollBeginDrag`, og også uden træk, når der er gået 500 ms.
   - De fire forventninger til hjælpeteksten erstattes: den findes ikke, og vejbeskrivelsen er båndets eneste tekst.
 
-- [ ] **Step 2: Kør.** Forventet: FAIL.
+- [ ] **Step 2: Kør.** Forventet: FAIL. Undtagelse: MOR-testen i geometrien består allerede; den er et værn mod senere ændringer. 20-pt-testen måler kun konstanterne; den faktiske højde ses i telefonprøven.
 - [ ] **Step 3: Implementér.**
   - Vælgeren: `accessibilityRole="tablist"`, to `Pressable` med rolle `tab` og `minHeight: NavigationSize.pressTarget`. Den synlige pille er 28 pt høj og ligger øverst i trykfladen (2 pt fra toppen); den valgte side har `Colors.surfaceSunken` og `Colors.ink`, den anden `Colors.inkMuted`. Ingen bordeaux, så Familie | Slægt forbliver den tydeligste kontrol. Ingen glidende animation.
-  - Beholderen er `NavigationSize.pressTarget` (44) høj med `marginBottom: VAELGER_H - 44` og `zIndex: 1`, så trykfladen rækker ned over båndet, der ikke tager imod tryk. Ved `fontScale > 1.2` er `marginBottom` 0, og pillen vokser med teksten.
+  - Beholderen har `minHeight: NavigationSize.pressTarget` (44), aldrig fast `height`, med `marginBottom: VAELGER_H - 44` og `zIndex: 1`, så trykfladen rækker ned over båndet, der ikke tager imod tryk. Ved `fontScale > 1.2` er `marginBottom` 0, pillen vokser med teksten, og fanerne må brydes på to linjer. Etiketterne har ingen `numberOfLines`.
   - `VariantC`: vælgeren er første barn, over båndet, med `valgt={sporLinje}` og `onVaelg={setSporLinje}`. Fjern hjælpeteksten og den ubrugte stil `snapHint`. Båndets `minHeight` er `BAAND_MIN_H`.
-  - Sene rulle-events: en ref sættes, når `sporLinje` skifter, og ryddes i `onScrollBeginDrag` på den lodrette flade og fokusrækken. Mens den er sat, gør `onVEnd` og `onHEnd` intet.
+  - Sene rulle-events: en ref sættes, når `sporLinje` skifter, og ryddes i `onScrollBeginDrag` på den lodrette flade og fokusrækken og senest efter 500 ms (timer, ryddes ved unmount), så skærmlæserens rul uden træk virker. Mens den er sat, gør `onVEnd` og `onHEnd` intet.
 - [ ] **Step 4: Kør** hele `mobile`-suiten og begge typetjek. Forventet: grønt.
 - [ ] **Step 5: Commit** – `feat(mobil): vælg mellem mandslinje og kvindelinje i Slægt`
 
@@ -310,4 +314,4 @@ test('to faner med navn, valgt tilstand og 44 pt trykflade', async () => {
 - [ ] **Step 1: Skriv beslutningen:** valget findes kun i Slægt i Dit stamtræ på mobil; kvindelinjen stopper ved mor uden kendte forældre; mangler mor, bruges far; »ned« foretrækker døtre med børn; vælgeren afløser hjælpeteksten. Begrundelse og de to fravalgte løsninger står i spec'en og henvises til.
 - [ ] **Step 2: Kør** `python3 tools/ci-lokalt/ci_lokalt.py --typecheck` og hele `mobile`-suiten. Forventet: grønt.
 - [ ] **Step 3: Commit** – `docs(decisions): mandslinje og kvindelinje i Slægt`
-- [ ] **Step 4: Telefonprøve (projektejeren, efter `/phone-build`):** swipe mor → far og tilbage i begge linjer; »MOR« og noten er synlige; vælgeren rammes let; genstart husker valget; stor tekst; VoiceOver bliver på vælgeren efter et skift.
+- [ ] **Step 4: Telefonprøve (projektejeren, efter `/phone-build`):** swipe mor → far og tilbage i begge linjer; »MOR« og noten er synlige; vælgeren rammes let; genstart husker valget; største tekst på en smal telefon (320–375 pt); VoiceOver bliver på vælgeren efter et skift.
