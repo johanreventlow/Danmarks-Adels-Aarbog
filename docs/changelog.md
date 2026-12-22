@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-22 — Ensartede datoer i faktafelterne
+
+- Datoer, der kan læses sikkert, vises ens i fakta og leveår på web og mobil; databasen er uændret (`docs/decisions.md`
+  2026-12-22; målt: 899 af 5.847 påstande vises anderledes, 0 afvigende).
+
 ## 2026-12-21 — Redaktionen kan oprette en forældrefamilie med kun én kendt forælder
 
 Databaseændring: blokken `red-opret-foraeldrefamilie`, i prod 2026-12-21 (`docs/database-current-state.md` §102). Spec:
