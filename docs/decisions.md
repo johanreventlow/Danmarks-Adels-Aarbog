@@ -57,6 +57,14 @@ commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos proj
 - **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
   repoet står kode, opdigtede testdata, antal og kontrolsummer.
 
+## VALGT: rensning af navne i ændringsloggen og frist for sikkerhedskopier (#783 trin 2, projektejeren 2026-12-22)
+
+Ikke bygget endnu; afgørelserne er rammen for trin 2.
+
+- **En renset tekst mister sin fortrydelse.** Det gælder kun de tekster, redaktøren renser. Ellers kan »Fortryd« hente navnet tilbage.
+- **Sikkerhedskopier gemmes i højst 90 dage.** Et slettet navn er dermed også væk fra kopierne senest 90 dage efter sletningen. Eksisterende
+  kopier slettes først, når projektejeren har set en målt liste og sagt ja.
+
 ## VALGT: redaktøren ser, hvor navnet bliver stående i ændringsloggen efter en fuld sletning (#783 trin 1, 2026-12-22)
 
 En fuld personsletning fjerner personens egne rækker i `change_event`, men ikke navnet i gamle tekster om andre (opdigtet:
