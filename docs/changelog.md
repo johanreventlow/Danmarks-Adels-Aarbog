@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-22 — Hjemmesiden henter mindre fra start (#622 trin 4, del A)
+
+Kun web. Ingen databaseændring, og siderne ser ud som før.
+
+- **Hver side ligger i sin egen fil.** Det, alle sider henter fra start, er faldet fra 247 til 177 kB; personsidens egen del er 23 kB. De
+  øvrige sider hentes i baggrunden, når den viste side er på plads.
+- **Besiddelserne** hentes kun på forsiden, slægtssiden, besiddelser og søgning, ikke længere på personsiden.
+- **Målt** på telefon med langsomt net, tid til det største indhold er vist: forside 2,1 → 1,7 s, »Er vi i familie?« 1,8 → 1,6 s, slægten
+  2,7 → 2,4 s. Personsiden 4,2 → 4,1 s: den venter stadig på hele slægten, og det løses i del B.
+- **Kan en sides fil ikke hentes,** siger siden det og tilbyder at genindlæse; resten af hjemmesiden virker imens.
+
 ## 2026-12-22 — Appen: følg mødrene i Slægt, og ur og batteri kan læses (PR #830, #834, mobil)
 
 Kun mobilappen; ingen databaseændring. Set af projektejeren på iPhone 16 Pro. Android er ikke prøvet.

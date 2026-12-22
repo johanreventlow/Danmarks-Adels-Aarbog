@@ -2,7 +2,7 @@
 // Review 36 K4 (læserdelen), hele vejen: en databasefejl i den RIGTIGE fetchPersonDetail (kun supabase er mocket)
 // når personpanelets fejl-tilstand med »Prøv igen« — ikke en tom biografi uden fejl.
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
@@ -70,7 +70,9 @@ vi.mock('../components/DetailPanel', () => ({
 }));
 
 import Folgesvend from '../Folgesvend';
+import { hentAlleSider } from '../test/hentSider';
 
+beforeAll(hentAlleSider);
 beforeEach(() => {
   locCache.v = null;
   mocks.relationFejler = true;
