@@ -11,7 +11,7 @@ export default defineConfig({
     testTimeout: 20000,
     setupFiles: ['./src/test/setup.ts'],
     // Attrapper, så testene kører i en frisk kopi uden .env.local og aldrig rammer en rigtig base (R38-35). `.invalid` findes
-    // ikke på nettet, så et kald, en test har glemt at mocke, fejler.
+    // ikke på nettet, så et kald, en test har glemt at mocke, når aldrig frem (testen bliver ikke nødvendigvis rød af det).
     env: { VITE_SUPABASE_URL: 'https://test.invalid', VITE_SUPABASE_ANON_KEY: 'test-attrap' },
     // Konsollen skrives direkte. Ellers sendes hver linje gennem testprocessens forbindelse, og en advarsel, der kommer,
     // netop som en testfil lukker, gør hele kørslen rød, selv om alle tests er grønne (set i CI på PR #838).

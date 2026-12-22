@@ -22,7 +22,7 @@ const FAMILIE = [
 const GODSER = [{ id: 1, navn: 'Eksempelgård', slags: 'Gods', sted_id: null }];
 const LAESER = { epost: 'laeser@e2e.invalid', adgangskode: 'opdigtet-kode', uid: 'e2e-laeser-uid' };
 
-/** Alle kald mockes. `bogmaerker` er databasens tabel; `skrivninger` er alle andre kald, der ville ændre noget. */
+/** Alle kald mockes. `bogmaerker` er databasens tabel; `skrivninger` er alle andre tabelskrivninger og redaktionens kald. */
 async function mock(page: Page) {
   const tilstand = { bogmaerker: [] as string[], skrivninger: [] as string[], logout: 0 };
   await page.route('**/auth/v1/**', (route) => {
@@ -45,6 +45,8 @@ async function mock(page: Page) {
     const tabel = url.pathname.split('/rest/v1/')[1];
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     if (tabel === 'bookmark') {
+      // Som databasens adgangsregler: uden læserens egen adgangsnøgle er der ingen bogmærker.
+      if (req.headers().authorization !== 'Bearer e2e-opdigtet-adgang') return route.fulfill({ status: 401, contentType: 'application/json', body: '{"message":"ingen adgang"}' });
       if (req.method() === 'POST') {
         const krop = req.postDataJSON() as { person_id: number | string } | { person_id: number | string }[];
         tilstand.bogmaerker.push(...[krop].flat().map((r) => String(r.person_id)));
@@ -57,7 +59,7 @@ async function mock(page: Page) {
       }
       return json(tilstand.bogmaerker.map((b) => ({ person_id: Number(b) })));
     }
-    if (req.method() !== 'GET' && !tabel.startsWith('rpc/')) tilstand.skrivninger.push(`${req.method()} ${tabel}`);
+    if (tabel.startsWith('rpc/red_') || (req.method() !== 'GET' && !tabel.startsWith('rpc/'))) tilstand.skrivninger.push(`${req.method()} ${tabel}`);
     return json(tabel === 'person' ? PERSONER : tabel === 'family_member' ? FAMILIE : tabel === 'estate' ? GODSER
       : tabel === 'profiles' ? [{ rolle: 'medlem' }] : tabel === 'rpc/narrative_record_contract_version' ? 2 : []);
   });
@@ -77,7 +79,7 @@ test.describe('»Er vi i familie?«', () => {
     await page.goto('/slaegtskab');
     await vaelg(page, 'Første person', 'Ida Eksempel');
     await vaelg(page, 'Anden person', 'Jens Prøvesen');
-    await expect(resultat(page).getByRole('heading', { level: 2 })).toHaveText(/fætter|kusine|søskendebarn/i);
+    await expect(resultat(page).getByRole('heading', { level: 2 })).toHaveText('Fætter & kusine');
     const trin = page.getByRole('list', { name: 'Vejen, trin for trin' }).getByRole('link');
     await expect(trin).toHaveCount(5);
     await expect(trin.first()).toContainText('Ida Eksempel');
@@ -114,18 +116,24 @@ test.describe('»Er vi i familie?«', () => {
 });
 
 test.describe('stamtræet', () => {
+  // Kun personen i midten har et link til sin egen side; slægtninge kan stå i træet, uden at midten er flyttet.
+  const midten = (page: Page, navn: string) => page.getByRole('main').getByRole('link', { name: `Åbn personsiden for ${navn}` });
+
   test('forældre og børn står om personen, og et klik flytter midten', async ({ page }) => {
     await mock(page);
     await page.goto('/slaegt/reventlow/stamtrae?fokus=3');
     const link = (navn: string) => page.getByRole('main').getByRole('link', { name: new RegExp(navn) });
-    for (const navn of ['Otto Eksempel', 'Karen Eksempel', 'Ida Eksempel']) await expect(link(navn).first()).toBeVisible();
+    await expect(midten(page, 'Henrik Eksempel')).toBeVisible();
+    await expect(link('Otto Eksempel.*Far')).toBeVisible();
+    await expect(link('Karen Eksempel.*Mor')).toBeVisible();
+    await expect(link('Ida Eksempel').first()).toBeVisible();
     await expect(link('Jens Prøvesen')).toHaveCount(0);
     await link('Karen Eksempel').first().click();
     await expect(page).toHaveURL(/fokus=2/);
-    await expect(link('Grete Eksempel').first()).toBeVisible();
+    await expect(midten(page, 'Karen Eksempel')).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/fokus=3/);
-    await expect(link('Ida Eksempel').first()).toBeVisible();
+    await expect(midten(page, 'Henrik Eksempel')).toBeVisible();
   });
 
   test('søgning i slægten finder en person og sætter den i midten', async ({ page }) => {
@@ -134,7 +142,7 @@ test.describe('stamtræet', () => {
     await page.getByRole('searchbox', { name: 'Søg person' }).fill('Jens');
     await page.getByRole('main').getByRole('link', { name: /Jens Prøvesen/ }).click();
     await expect(page).toHaveURL(/fokus=6/);
-    await expect(page.getByRole('main').getByRole('link', { name: /Grete Eksempel/ }).first()).toBeVisible();
+    await expect(midten(page, 'Jens Prøvesen')).toBeVisible();
   });
 });
 

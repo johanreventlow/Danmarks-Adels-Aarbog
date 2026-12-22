@@ -430,6 +430,7 @@ describe('et sent svar for A rører ikke B', () => {
     await findUgemtDialog();
     klik('Forlad uden at gemme');
     await screen.findByText('id -2');
+    await iRo(); // B's formularer nulstilles lidt efter, at B er tegnet
     skriv(await aabnTilfoej(), '1799');
     const hentet = mocks.fetchPersonEvidence.mock.calls.length;
     await act(async () => { svaret.loes(svar(false)); });
