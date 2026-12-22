@@ -75,7 +75,7 @@ const KALD: { tabel: string; fald: string; harData: (m: Model) => boolean | Prom
 ];
 
 let warn: ReturnType<typeof vi.spyOn>;
-const advarsler = () => warn.mock.calls.map((c) => String(c[0]));
+const advarsler = (): string[] => warn.mock.calls.map((c: unknown[]) => String(c[0]));
 
 beforeEach(() => {
   stat.hentet = {};
