@@ -2,6 +2,17 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## VALGT: Vercel bygger kun main, og en prøveudgave kun på bestilling (2026-12-22)
+
+Den 22/12 nåede vi Vercels byggegrænse: 82 udgivelser på en dag, hvoraf 54 var prøveudgaver af grene. To mergede PR'er
+(#826 og #832) kom derfor ikke på hjemmesiden samme dag.
+
+- `web/vercel.json` slår automatiske udgivelser fra for alle grene undtagen `main` og `preview/**`.
+- Skal en gren ses med rigtige data før merge, skubbes den også som en prøvegren:
+  `git push origin HEAD:preview/<navn>`. Hvert push dertil er ét byg.
+- Valgt frem for `ignoreCommand`, fordi den først afbryder, når udgivelsen er oprettet.
+- Grene fra før ændringen bygger stadig, indtil `main` er flettet ind i dem, da Vercel læser filen fra grenen selv.
+
 ## BESLUTTET: læsernes hastighed måles uden at sende, hvem de ser på (#622, 2026-12-22)
 
 > Design: [hastighed, trin 1 og 2](superpowers/specs/2026-12-22-hastighed-trin-1-2-design.md).
