@@ -573,6 +573,7 @@ describe('»Fortryd« efter »Ny udgave«', () => {
       expect(screen.queryByRole('button', { name: 'Bliv' })).toBeNull();
       expect(tekstfelt().value).toBe('Første tekst');
       fireEvent.click(screen.getByText('+ Ny udgave'));
+      expect(screen.getByText('Udgave C')).toBeTruthy(); // listen er åben: fraværet nedenfor siger noget
       expect(screen.queryByText('Nyudg')).toBeNull();
       fireEvent.change(tekstfelt(), { target: { value: 'Rettet tekst' } });
       fireEvent.click(screen.getByText('Gem narrativ'));
@@ -611,7 +612,10 @@ describe('»Fortryd« efter »Ny udgave«', () => {
     fireEvent.click(await screen.findByText('Udgave B'));
     fireEvent.change(tekstfelt(), { target: { value: 'Ugemt på B' } });
     mocks.fetchNarrativer.mockClear();
+    mocks.fetchSources.mockClear();
     await fortryd();
+    await waitFor(() => expect(mocks.fetchSources).toHaveBeenCalled()); // udgave-listen er hentet, før fraværet prøves
+    await ro();
     expect(screen.queryByRole('button', { name: 'Bliv' })).toBeNull();
     expect(tekstfelt().value).toBe('Ugemt på B');
     expect(mocks.fetchNarrativer).not.toHaveBeenCalled();
