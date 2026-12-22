@@ -1286,9 +1286,7 @@ class _Rygrad:
                 raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", f"{filnavn}: ikke gyldig JSON") from None
             _krav(isinstance(gate, dict), "KAEDE_FROSSEN_AFVIGER", filnavn)
         else:
-            _krav(self.gate is not None, "KAEDE_GATE_MANGLER", "angiv en gate-funktion")
-            eksport = _psql_json(self.psql, HER / "kandidatgate_eksport.sql", self.vars(), "KAEDE_GATE_EKSPORT_FEJL", f"led {led}")
-            gate = self.gate(eksport, led, self.kp["gate"])
+            gate = self.eksporter_og_gate(led, f"led {led}")
         self.tjek_gate_profil(gate, led)
         ny = kg.gate_til_pakke(gate, self.pakke)   # validerer gatens form
         if frys and not fil.exists():
@@ -1302,10 +1300,21 @@ class _Rygrad:
         self.pakke, self.gates[led] = ny, gate
         if led == "A":
             self.pakke_a = ny
-        self.rapport.append({"navn": trin["navn"], "led": led, "status": "gate_klar"})
+        self.rapport.append({"navn": trin["navn"], "led": led, "status": "gate_klar" if gate.get("klynger") else "trin_tomt"})
         aabne = kg.aabne_kort(gate, ny)
         if aabne:
             raise _Venter("venter_paa_identitet", aabne_kort=aabne)
+
+    def eksporter_og_gate(self, led: str, hvad: str) -> dict:
+        """Ledets eksport (A: primary-personaer, B: ægtefæller) og gatens udfald for den. Uden uafgjorte personaer på leddet svarer
+        eksporten {led, tom: true} uden serverens kandidatkald (som afviser en tom liste): gaten køres ikke, udfaldet er en tom gate."""
+        _krav(self.gate is not None, "KAEDE_GATE_MANGLER", "angiv en gate-funktion")
+        eksport = _psql_json(self.psql, HER / "kandidatgate_eksport.sql", {**self.vars(), "led": led}, "KAEDE_GATE_EKSPORT_FEJL", hvad)
+        if eksport != {"led": led, "tom": True}:
+            return self.gate(eksport, led, self.kp["gate"])
+        g = self.kp["gate"]
+        return {"gate_version": g["gate_version"], "led": led, "cfg": {k: float(g[k]) for k in ("kandidat", "sikker")},
+                "registrering": [], "klynger": []}
 
     # -- runner-trin -------------------------------------------------------------------------------------------------
     def valider_udvaelg(self, trin: dict, data: Any) -> list:
@@ -1443,8 +1452,9 @@ class _Rygrad:
               and all(isinstance(d[k], list) for k in ("disposition", "par", "navnepar"))
               and all(isinstance(n, dict) and set(n) == {"barn", "foraelder"} and all(isinstance(v, str) and v for v in n.values())
                       for n in d["navnepar"])
-              and isinstance(d["grundlag"], dict) and set(d["grundlag"]) == {"import_id", "krydstjek_afgoerelser_sha256"},
-              "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen skal være {disposition: [...], par: [...], navnepar: [{barn, foraelder}], "
+              and isinstance(d["grundlag"], dict) and set(d["grundlag"]) == {"import_id", "krydstjek_afgoerelser_sha256"}
+              and all(isinstance(p, dict) and p.get("art") == "foraeldre_par" for p in d["par"]),
+              "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen skal være {disposition: [...], par: [foraeldre_par-rækker], navnepar: [{barn, foraelder}], "
               "grundlag: {import_id, krydstjek_afgoerelser_sha256}}")
         # Codex-review af #786, fund 5: `par` og `navnepar` er afledt af krydstjekkets afgørelsesfil. Filen skal være skrevet for denne import
         # og med den afgørelsesfil, porten før S4 er bundet til (krydstjek-bundet.json); en fil fra et ældre krydstjek (fx før et par fik
@@ -1561,9 +1571,7 @@ class _Rygrad:
         kandidater og kortets input-sha pr. persona) skal være de frosnes. Også en gate uden kandidater kontrolleres: en ny eller rettet
         prod-person kan være blevet kandidat, og S5 ville ellers oprette en dublet. Designvalg: hele gate-udfaldet sammenlignes (ikke kun
         eksportens hash), så en ændring uden betydning for importens klynger ikke stopper kæden."""
-        _krav(self.gate is not None, "KAEDE_GATE_MANGLER", "angiv en gate-funktion")
-        eksport = _psql_json(self.psql, HER / "kandidatgate_eksport.sql", self.vars(), "KAEDE_GATE_EKSPORT_FEJL", "led A (aktualitet)")
-        frisk = self.gate(eksport, "A", self.kp["gate"])
+        frisk = self.eksporter_og_gate("A", "led A (aktualitet)")
         self.tjek_gate_profil(frisk, "A")
         tom = {**self.pakke, "runner_output": []}
         _krav(kg.gate_til_pakke(frisk, tom)["runner_output"] == kg.gate_til_pakke(self.gates["A"], tom)["runner_output"],
@@ -1758,6 +1766,14 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     return {"status": "faerdig", "trin": r.rapport}
 
 
+def _er_skrevet(sti: Path, psql: PsqlKalder) -> bool:
+    """Er importen allerede skrevet (red_import_skrevet)? Spørges før L1a: serveren afviser L1a's batches på en skrevet import
+    (IMPORT_STATUS_UGYLDIG), så en genkørsel ville ellers melde en fejl, selv om alt er i orden."""
+    import_id = laes_kaede(sti)["import_id"]
+    t = _psql_json(psql, HER / "rygrad_tilstand.sql", {"import_id": import_id}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
+    return isinstance(t, dict) and t.get("import_id") == import_id and t.get("status") == "skrevet"
+
+
 def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=(
         "Med registrerede S3-profiler tjekker --apply begge S3-manifester som replay før S4. "
@@ -1779,20 +1795,23 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                         help="{disposition: [...], par: [...]}: redaktørens dispositioner og forældreparrene (krydstjek_placering); kræves med --rygrad")
     parser.add_argument("--godkendelse-input-sha256", help="godkendt SHA-256 for --godkendelse-input")
     parser.add_argument("--relationspersona-manifest", type=Path,
-                        help="relationspersonaernes skelet-manifest fra udtrækket (relationsprofilen, profiler/relationspersona.json); kræves med --rygrad")
+                        help="relationspersonaernes skelet-manifest fra udtrækket (relationsprofilen, profiler/relationspersona.json); kræves først, "
+                             "når kæden når trinnet relationspersona (udtrækket kan først laves efter S5)")
     parser.add_argument("--relationspersona-manifest-sha256", help="godkendt SHA-256 for --relationspersona-manifest")
     gruppe = parser.add_mutually_exclusive_group(required=True)
     gruppe.add_argument("--dry-run", action="store_true")
     gruppe.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     if args.rygrad and not (args.afgoerelser and args.afgoerelser_sha256 and args.s3_pakke_sha256 and args.godkendelse_input
-                            and args.godkendelse_input_sha256 and args.relationspersona_manifest and args.relationspersona_manifest_sha256):
-        parser.error("--rygrad kræver --afgoerelser, --afgoerelser-sha256, --s3-pakke-sha256, --godkendelse-input, --godkendelse-input-sha256, "
-                     "--relationspersona-manifest og --relationspersona-manifest-sha256")
+                            and args.godkendelse_input_sha256):
+        parser.error("--rygrad kræver --afgoerelser, --afgoerelser-sha256, --s3-pakke-sha256, --godkendelse-input og --godkendelse-input-sha256")
     if args.rygrad and args.stop_foer_s4:
         parser.error("--rygrad og --stop-foer-s4 udelukker hinanden (L1b kører først, når S4 er kørt)")
     modus = "apply" if args.apply else "dry-run"
     try:
+        if args.rygrad and _er_skrevet(Path(args.kaede), psql):
+            print(json.dumps({"status": "faerdig", "trin": [], "allerede_skrevet": True}, ensure_ascii=False, indent=2))
+            return EXIT["faerdig"]
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner, psql=psql,
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
                               s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256,

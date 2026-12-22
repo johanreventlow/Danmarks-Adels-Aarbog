@@ -43,11 +43,11 @@
   "provenance": {
     "generator": "build_import_manifest.py:v1",
     "profil_sha256": "ef351b0df8db593ceb9884f6f612ea8e287aa772fd70ed58ca9fa97cbc70872c",
-    "database_preview_sha256": "476ba4e29d7989df9b5b995055b982fa14bf52577db764dedf92cf5d6a4632e9",
+    "database_preview_sha256": "d57ca3ddc6f72419cd27bf1e7982d8a0a887df63b56eae147ee9631973756aa7",
     "afgoerelser": {
       "skrevet": 1,
       "sprunget_over": 0
     }
   },
-  "manifest_content_sha256": "d40d2c7e0c7b5b532b760d1e12ad7781f566def5b1f5072fa3d4ab31de70dcd7"
+  "manifest_content_sha256": "222e754b9c475c244796ac587be2dfdf6674638ca6113dcfde0887904d5c61de"
 }

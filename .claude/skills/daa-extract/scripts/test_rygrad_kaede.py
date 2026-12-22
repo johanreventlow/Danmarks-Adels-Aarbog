@@ -866,6 +866,81 @@ def test_genkoersel_efter_skrevet_er_faerdig(tmp_path):
     assert [k[0] for k in p.kald] == ["rygrad_tilstand.sql"] and r.kald == []
 
 
+def test_fund10_genkoersel_efter_skrevet_stopper_foer_l1a(tmp_path, monkeypatch, capsys):
+    """main kørte L1a før rygradens tilstandslæsning; på en skrevet import afviser serveren L1a's batch (IMPORT_STATUS_UGYLDIG)."""
+    from test_run_import_chain import _basis_sha
+    m = Miljoe(tmp_path)
+    r, p = Runner(), Psql(IMPORT_ID, status="skrevet")
+    kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--apply", "--rygrad", "--afgoerelser", str(m.afg),
+                    "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)], runner=r, psql=p)
+    ud = json.loads(capsys.readouterr().out)
+    assert kode == 0 and ud == {"status": "faerdig", "trin": [], "allerede_skrevet": True}, ud
+    assert r.kald == [] and [k[0] for k in p.kald] == ["rygrad_tilstand.sql"]
+
+
+def test_nye1_relationspersona_manifestet_kraeves_foerst_ved_trinnet(tmp_path, monkeypatch, capsys):
+    """Manifestet bygges af et udtræk, der først kan laves, når S5 har oprettet personerne: kæden skal kunne køre frem til trinnet."""
+    from test_run_import_chain import _basis_sha
+    m = Miljoe(tmp_path)
+    monkeypatch.setattr(rc, "standard_gate", Gate())
+    r = Runner()
+    kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--dry-run", "--rygrad", "--afgoerelser", str(m.afg),
+                    "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)[:4]], runner=r, psql=Psql(IMPORT_ID))
+    ud = json.loads(capsys.readouterr().out)
+    assert kode == rc.EXIT["stoppet"] and ud["stoppet_ved"] == "relationspersona", ud
+    assert ud["fejl"].startswith("KAEDE_RELATIONSPERSONA_MANGLER")
+    assert any(e[1].endswith("-s5") for e in r.kald if e[0] == "runner")
+
+
+def test_fund2_inputfilens_par_maa_kun_vaere_foraeldre_par(tmp_path):
+    """`par` står ikke i pakken og kontrolleres ikke mod den: en anden art ville gå uden om kortene."""
+    m = Miljoe(tmp_path)
+    fremmed = {"art": "identitet", "noegle": "rygrad:p-9", "vaerdi": {"grundlag": "kort_samme"}, "person_id": 7}
+    m.godkendelse_input = m.inp("g-par.json", {"disposition": [], "par": [fremmed], "navnepar": []})
+    log: list = []
+    res = m.koer("dry-run", Runner(log=log), Psql(IMPORT_ID, log=log))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_UGYLDIG"), res
+    assert not any(e[0] == "runner" for e in log)
+
+
+class TomGatePsql(Psql):
+    """Eksporten svarer for leddene i `tomme` med det mærkede tomme svar (ingen uafgjorte personaer på leddet)."""
+
+    def __init__(self, *a, tomme=(), **kw):
+        super().__init__(*a, **kw)
+        self.tomme = set(tomme)
+
+    def __call__(self, fil, variabler):
+        kode, ud, fejl = super().__call__(fil, variabler)
+        if fil.name == GATE_FIL and variabler.get("led") in self.tomme:
+            ud = json.dumps({"led": variabler["led"], "tom": True})
+        return kode, ud, fejl
+
+
+def test_fund9_eksporten_faar_leddet(tmp_path):
+    m = Miljoe(tmp_path)
+    p = Psql(IMPORT_ID)
+    m.koer("dry-run", Runner(), p)
+    assert [v.get("led") for n, v in p.kald if n == GATE_FIL] == ["A", "B"]
+
+
+def test_fund9_tom_gatepopulation_giver_trin_tomt_uden_gatekald_og_registrering(tmp_path):
+    m = Miljoe(tmp_path)
+    gate = Gate()
+    tor = m.koer("dry-run", Runner(), TomGatePsql(IMPORT_ID, tomme="AB"), gate)
+    assert tor["status"] == "venter_paa_tillaeg", tor
+    assert gate.kald == []
+    assert [(r["navn"], r["status"]) for r in tor["trin"] if "led" in r] == [("klynge-a", "trin_tomt"), ("klynge-b", "trin_tomt")]
+    # apply uden autorisation fryser gate A og stopper ved godkendelsen; næste kørsel eksporterer led A igen (aktualitetsprøven)
+    assert m.koer("apply", Runner(), TomGatePsql(IMPORT_ID, tomme="AB"), gate)["status"] == "venter_paa_autorisation"
+    m.autoriser(tor)
+    log: list = []
+    res = m.koer("apply", Runner(log=log), TomGatePsql(IMPORT_ID, tomme="AB", log=log), gate)
+    assert res["status"] == "venter_paa_tillaeg" and gate.kald == [], res    # det tomme svar er stadig gatens udfald
+    assert "write-candidates.sql" not in [e[0] for e in log]
+    assert [e[1]["led"] for e in log if e[0] == GATE_FIL] == ["A", "B"]      # aktualitetsprøven (gate A er frosset) og gate B
+
+
 def test_laesende_sql_er_laese_kun():
     for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql"):
         assert "BEGIN READ ONLY;" in (HER / fil).read_text(encoding="utf-8"), fil

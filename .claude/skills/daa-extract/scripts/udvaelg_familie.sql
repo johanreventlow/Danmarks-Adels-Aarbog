@@ -54,7 +54,12 @@ b AS (SELECT f.persona_key AS foraelder, cr.record_key, cp.persona_key,
              (ci.decision_status = 'accepted') AS bundet,
              coalesce(EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'person'
                                 AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', ci.canonical_person_id)), false) AS egen,
-             d.vaerdi->'klausuler' AS klausuler, false AS kun_navnepar
+             d.vaerdi->'klausuler' AS klausuler, false AS kun_navnepar,
+             -- Barnets person er oprettet af barnets egen post (serverens krav, FAMILY_CREATE_BARN_PERSONA); et klyngemedlem er bundet af
+             -- identity_rule og har ingen sådan hændelse.
+             EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch cb ON cb.batch_id = e.batch_id
+                      WHERE cb.import_id = (SELECT id FROM i) AND e.operation = 'person_from_persona' AND e.canonical_person_id = ci.canonical_person_id
+                        AND e.payload->>'source_persona_id' = cp.id::text AND e.payload->>'record_key' = cr.record_key) AS fra_egen_post
         FROM f JOIN g ON true JOIN private.creation_import_disposition d ON d.import_id = g.import_id AND d.koersel = g.koersel AND d.art = 'foraeldre_par'
          AND d.noegle LIKE '%:' || f.record_key
         CROSS JOIN pr
@@ -67,7 +72,10 @@ b AS (SELECT f.persona_key AS foraelder, cr.record_key, cp.persona_key,
       SELECT f.persona_key, cr.record_key, cp.persona_key, (ci.decision_status = 'accepted'),
              coalesce(EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'person'
                                 AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', ci.canonical_person_id)), false),
-             '[]'::jsonb, true
+             '[]'::jsonb, true,
+             EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch cb ON cb.batch_id = e.batch_id
+                      WHERE cb.import_id = (SELECT id FROM i) AND e.operation = 'person_from_persona' AND e.canonical_person_id = ci.canonical_person_id
+                        AND e.payload->>'source_persona_id' = cp.id::text AND e.payload->>'record_key' = cr.record_key)
         FROM f CROSS JOIN pr
         JOIN jsonb_to_recordset(:'navnepar'::jsonb) AS np(barn text, foraelder text) ON np.foraelder = f.record_key
         JOIN private.source_record cr ON cr.source_id = (SELECT source_id FROM i) AND cr.record_key = np.barn
@@ -77,7 +85,8 @@ b AS (SELECT f.persona_key AS foraelder, cr.record_key, cp.persona_key,
                           AND d.art = 'foraeldre_par' AND d.noegle = cr.record_key || ':' || f.record_key)),
 bs AS (SELECT b.foraelder,
               jsonb_agg(jsonb_build_object('record_key', b.record_key, 'persona_key', b.persona_key, 'bundet', coalesce(b.bundet, false), 'egen', b.egen,
-                                           'par_godkendt', NOT b.kun_navnepar, 'kun_navnepar', b.kun_navnepar, 'par_klausuler', b.klausuler)
+                                           'par_godkendt', NOT b.kun_navnepar, 'kun_navnepar', b.kun_navnepar, 'fra_egen_post', b.fra_egen_post,
+                                           'par_klausuler', b.klausuler)
                         ORDER BY b.record_key COLLATE "C") AS born,
               (array_agg((b.klausuler->0) - 'ref' ORDER BY b.record_key COLLATE "C") FILTER (WHERE NOT b.kun_navnepar))[1] AS boerneklausul
          FROM b GROUP BY b.foraelder),

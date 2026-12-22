@@ -528,7 +528,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   `udvaelg-opsaet.sql` giver alle fixturens importer en ekstra persona-profil (`rygrad-persona-v1`, uden grænse, sorterer først); testen kræver grænsen 1800
   og viser, at profilvalget styrer den. Uden rettelsen fejler `test-import-udvaelg.py` (kontrolleret).
 - **Slutreview, V3 (21/12): værktøjet til relationspersonaernes skelet-manifest, `byg_relationspersona_manifest.py`** (`--udtraek --profil --pakke --preview
-  --import-id --ud`). Det bygger manifestet af `relation_persona_extract_v3.py`s udtræk og relationsprofilen: `operations` med `element_key`
+  --v1-input --import-id --ud`). Det bygger manifestet af `relation_persona_extract_v3.py`s udtræk og relationsprofilen: `operations` med `element_key`
   `relation_persona:` + sha af `{"interpretation_key": k}` (`deterministisk_noegle_tekst`), element-id `relation-persona:<k>`, elementets felter som payload,
   `operationsklasse: skelet`, `import` (kørslens id og L1a-pakkens sha), `source` (relationsprofilen), `expected_counts` (to basistællinger,
   `canonical_delta: 0`, `relation_personas`), `provenance.database_preview_sha256` og `manifest_content_sha256`. `database_preview_sha256` kræver ikke et
@@ -559,3 +559,22 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   3. **Slå begge vagter til** (`GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET`), når DDL'en fra `fix/7b-l1b-rester` er i prod; `--rygrad --apply` må ikke køres uden den.
   4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og begge registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
   5. **Relationspersonaernes manifest** bygges med `byg_relationspersona_manifest.py`; `red_apply_reimport_relation_persona` i en importbatch er stadig ikke prøvet mod en database (F2).
+- **Reviewfund i importkæden (22/12; numrene er dommens, ikke dem fra Codex' #786-runde).** Ingen DDL; serverdelen står i #787.
+  - **1:** R's S5-gren nøgler `person_id_map` på payloadens `record_key` (S5 rullede tilbage på første person). Alle tolv fixturer køres nu gennem `execute_reimport`.
+  - **2:** `par` må kun bære `foraeldre_par` (`KAEDE_GODKENDELSE_INPUT_UGYLDIG` i driveren, `MANIFEST_GRUNDLAG_UGYLDIG` i byggeren).
+  - **3 (Python):** dødskortet »nej« for et medlem af en klynge eller `kort_samme` stopper med **`MANIFEST_IDENTITET_NEJ`**. Vejen ud er »afdoed«, eller for et
+    `kort_samme`-medlem identitetsvalget `ny_person`. En klynge, gaten har dannet selv, har intet identitetskort at skille ad: kendt rest.
+  - **5:** led A var dækket af `tjek_kandidatgrundlag` (nu med `-v led=A`). Led B får kontrollen sammen med tillægstrinnet.
+  - **6:** `udvaelg_membership_create.sql` binder »har allerede medlemskab« til personen, så kørsel 2 får medlemskaberne.
+  - **7:** `byg_relationspersona_manifest.py` medtager kun relationer på importens egne poster (`record_persona_create` i L1a-previewet). Ny, krævet
+    `--v1-input` (udtrækkets v1-input; `record_key` pr. fortolkning). Koder: **`RELPERS_V1_INPUT_AFVIGER`**, **`RELPERS_EGNE_POSTER_MANGLER`**,
+    **`RELPERS_INGEN_EGNE_ELEMENTER`**; svaret tæller `udeladt_fremmede`.
+  - **9:** gate-eksporten får `-v led=` (A: `primary`, B: `spouse` uden `primary`). Tom mængde giver `{led, tom: true}` uden serverkald, og trinnet meldes
+    `trin_tomt`. Ægtefæller står aldrig i hovedgodkendelsen; de hører til led B og tillægget, også i kørsel 2.
+  - **10:** `main --rygrad` læser tilstanden før L1a og svarer `allerede_skrevet` på en skrevet import.
+  - **11:** et barn, hvis person ikke er oprettet af barnets egen post (klyngemedlem), giver familiekortet **`klyngebarn`** (`MANIFEST_ELEMENT_KORT`, hårdt
+    stop) i stedet for en payload, serveren afviser. At lade barnet komme med er en kendt rest (server-DDL). **Føj `klyngebarn` til målingen af de hårde stop
+    før Task 21** (punkt 2 ovenfor).
+  - **12:** kønsudvælgeren læser titler fra alle personaer på personen og prøver skrivelisten på alle versioner af `interpretation_key`.
+  - **Ny fejl 1:** `--relationspersona-manifest` kræves først, når kæden når trinnet (udtrækket kan først laves efter S5).
+  - **Ikke bygget:** tillægstrinnet, `udvaelg_tillaeg.sql`, fund 8 og klausulteksten på ægtefællens dødskort (fund 13). Begge `*_UNDERSTOETTET`-vagter er `False`.

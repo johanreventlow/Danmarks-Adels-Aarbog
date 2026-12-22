@@ -33,10 +33,11 @@ def _relationspersona() -> dict:
     import test_byg_relationspersona_manifest as t
     import test_rygrad_kaede as k
     elementer = dict(t._element(n) for n in (1, 2))
-    udtraek = {"expected_counts": {"person_creates": 0, "source_evidence": 0, "relation_personas": 2}, "authorized_elements": elementer}
+    udtraek = {"expected_counts": {"person_creates": 0, "source_evidence": 0, "relation_personas": 2}, "authorized_elements": elementer,
+               "v1_input_file_sha256": "c" * 64}
     pakke = {"schema_version": ap.SCHEMA_VERSION, "import_key": "test-l1a", "runner_output": [], "afgoerelser": [], "profiles": []}
-    preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": []}
-    return brm.byg_manifest(udtraek, k.RELATION_PROFIL, pakke, preview, import_id=k.IMPORT_ID, udtraek_sha256="e" * 64)
+    return brm.byg_manifest(udtraek, k.RELATION_PROFIL, pakke, t._preview((1, 2)), t._v1_input(2), import_id=k.IMPORT_ID,
+                            udtraek_sha256="e" * 64, v1_input_sha256="c" * 64)
 
 
 def byg_alle() -> "dict[str, bytes]":

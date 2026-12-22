@@ -115,6 +115,47 @@ def main() -> None:
         assert ved_id.setdefault(r["occurrence_id"], r["occurrence_key"]) == r["occurrence_key"]
     assert all(k["occurrence_id"] in ved_id for k in eksport["klausuler"])
     print("OK navnepar og occurrence_key")
+    # Fund 11: fm-k1 er bundet af identity_rule (klyngemedlem), ikke oprettet af sin egen post. Serveren afviser barnet
+    # (FAMILY_CREATE_BARN_PERSONA), så udvælgeren flager det, og byggeren giver et kort.
+    fk = next(e for e in uden["elementer"] if e["dependency_class"] == "family_create" and e["grundlag"]["record_key"] == noegle("fm-k"))
+    assert [(b["record_key"], b["bundet"], b["egen"], b["fra_egen_post"]) for b in fk["grundlag"]["born"]] == [(noegle("fm-k1"), True, True, False)]
+    assert bim.byg_family_create(fk, None, PROFIL) == {"kort": "klyngebarn"}
+    assert all(b["fra_egen_post"] for k, e in foer.items() if k[0] == noegle("fm-a") for b in e["grundlag"]["born"] if b["bundet"])
+    print("OK klyngebarn")
+    # Fund 12: titler fra ALLE personaer med accepteret identitet på personen (her kun klyngemedlemmet fm-k1), og skrivelisten
+    # prøves på alle versioner af interpretation_key (kn-a's titel har fået en ny version uden for importen).
+    koen = json.loads(psql(str(SCRIPTS / "udvaelg_koen_rule.sql"), *ramme))
+    kilder = {e["grundlag"]["persona_key"]: e["grundlag"]["kilder"] for e in koen["elementer"]}
+    a_pk, kn_a = skema["k"]["persona_key"], skema["kn-a"]["persona_key"]   # fm-k1 hører til k's klynge
+    assert [(k["vaerdi"], k["skrevet_af_importen"]) for k in kilder.get(a_pk, [])] == [("greve", True)], kilder.get(a_pk)
+    assert koen["antal_kilder"][a_pk] == 1
+    assert [(k["status"], k["skrevet_af_importen"]) for k in kilder[kn_a]] == [("accepted", True)], kilder[kn_a]
+    print("OK koen: klyngemedlemmets titel og ny version")
+    # Fund 6: kørsel 2 efter fortryd og genåbning. Kørsel 1's membership_create-hændelser består; de nye personer skal have medlemskab.
+    g = json.loads(psql("SELECT scenarie->'records' FROM public.udvaelg_test WHERE navn = 'genaabnet'"))
+    k2 = json.loads(psql(str(SCRIPTS / "udvaelg_membership_create.sql"), "-v", f"import_id={importer['genaabnet']}",
+                         "-v", f"actor={ACTOR}", "-v", "koersel=2"))
+    assert k2["koersel"] == 2, k2["koersel"]
+    valgt = [e["grundlag"]["persona_key"] for e in k2["elementer"]]
+    assert valgt == sorted([g["a"]["persona_key"], g["b"]["persona_key"]]), f"medlemskab i kørsel 2: {valgt}"
+    print("OK medlemskab i kørsel 2")
+    # Fund 9: hovedgodkendelsen tager kun hovedposter; gaten for led A kun primary-personaer, led B kun ægtefæller; tom mængde
+    # giver et mærket tomt svar uden serverens kandidatkald (som afviser en tom liste).
+    for navn in ("godkendelse", "forud"):
+        data = json.loads(psql(str(SCRIPTS / "udvaelg_godkendelse.sql"), "-v", f"import_id={importer[navn]}", "-v", f"actor={ACTOR}",
+                               "-v", "koersel=1"))
+        assert all("record_key" in d["noegle"] for d in data["doedsgrundlag"]), f"{navn}: ægtefæller i hovedgodkendelsen"
+    eksport = str(SCRIPTS / "kandidatgate_eksport.sql")
+    keys = {}
+    for led in ("A", "B"):
+        e = json.loads(psql(eksport, "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", f"led={led}"))
+        keys[led] = [p["persona_key"] for p in e["input"]["personas"]]
+    assert keys["A"] and not [k for k in keys["A"] if "#" in k], f"led A: {keys['A'][:5]}"
+    assert keys["B"] and all("#" in k for k in keys["B"]), f"led B: {keys['B'][:5]}"
+    for led in ("A", "B"):
+        e = json.loads(psql(eksport, "-v", f"import_id={importer['tom']}", "-v", f"actor={ACTOR}", "-v", f"led={led}"))
+        assert e == {"led": led, "tom": True}, e
+    print("OK led A/B og tom gate-population")
     # MINDRE 6: navnepar_kontrol.sql giver de record_keys i navnepar, som ikke er records importen selv har indsat (sorteret, uden gentagelser).
     kontrol = str(SCRIPTS / "navnepar_kontrol.sql")
     gyldig = [{"barn": noegle("fm-c4"), "foraelder": noegle("fm-a")}]

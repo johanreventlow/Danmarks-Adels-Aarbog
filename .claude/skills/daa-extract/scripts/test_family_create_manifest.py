@@ -23,8 +23,10 @@ KLAUSUL = {"occurrence_key": "occ-a", "char_from": 40, "char_to": 60}
 REF = {"count": 2, "sex": "mand", "uncertain": False, "gen_local": None, "gen_through": None, "section": None, "nr_from": None, "nr_to": None}
 
 
-def _barn(rk="rygrad:b-1/1", pk="rygrad:b-1", bundet=True, par=True, egen=True, klausuler=None, kun_navnepar=False):
+def _barn(rk="rygrad:b-1/1", pk="rygrad:b-1", bundet=True, par=True, egen=True, klausuler=None, kun_navnepar=False,
+          fra_egen_post=True):
     return {"record_key": rk, "persona_key": pk, "bundet": bundet, "egen": egen, "par_godkendt": par, "kun_navnepar": kun_navnepar,
+            "fra_egen_post": fra_egen_post,
             "par_klausuler": [dict(KLAUSUL, ref=REF)] if klausuler is None else klausuler}
 
 
@@ -72,6 +74,16 @@ def test_springer_over_naar_foraelder_ikke_er_bundet():
 
 def test_springer_over_naar_vielse_mangler_familievalg():
     assert bim.byg_family_create(_element(har_familie_valg=False), None, PROFIL) is None
+
+
+def test_klyngebarn_giver_kort_i_stedet_for_et_element_serveren_afviser():
+    """Fund 11: et barn, hvis person ikke er oprettet af barnets egen post (identity_rule), afvises af serveren
+    (FAMILY_CREATE_BARN_PERSONA) og vælter hele familiebatchen; familien bliver et kort."""
+    born = [_barn(), _barn("rygrad:b-2/1", "rygrad:b-2", fra_egen_post=False)]
+    assert bim.byg_family_create(_element(born=born), None, PROFIL) == {"kort": "klyngebarn"}
+    # et barn, der alligevel ikke kommer med, giver intet kort
+    born = [_barn(), _barn("rygrad:b-2/1", "rygrad:b-2", fra_egen_post=False, par=False)]
+    assert [b["record_key"] for b in bim.byg_family_create(_element(born=born), None, PROFIL)["born"]] == ["rygrad:b-1/1"]
 
 
 def test_barn_uden_binding_eller_godkendt_par_udelades_men_familien_bliver():

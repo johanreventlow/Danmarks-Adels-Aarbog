@@ -230,6 +230,36 @@ def test_doedskort_nej_giver_ingen_raekke_og_ukendt_valg_stopper():
     assert _kode(lambda: _disp(gate, pakke)).kode == "MANIFEST_VALG_UKENDT"
 
 
+@pytest.mark.parametrize("persona", ["rygrad:p-2", "rygrad:p-3", "rygrad:p-4"])
+def test_doedskort_nej_paa_et_bundet_medlem_stopper(persona):
+    """Fund 3: et klyngemedlem (også oprettelsesposten) eller en kort_samme-persona med »nej« må ikke bindes til en afdød."""
+    gate, pakke = _pakke()
+    d = bim.doedsgrundlag(persona, [1950], False, 1906)
+    noegle = {"record_key": persona, "klasse": "person_from_persona"}
+    pakke["afgoerelser"].append(_afg(noegle, ap.input_sha256("kort", d), "nej"))
+    fejl = _kode(lambda: _disp(gate, pakke, doedsgrundlag=[{"noegle": noegle, "grundlag": d}]))
+    assert fejl.kode == "MANIFEST_IDENTITET_NEJ" and persona in str(fejl)
+
+
+def test_doedskort_nej_paa_en_ny_person_stopper_ikke():
+    gate, pakke = _pakke()
+    d = bim.doedsgrundlag("rygrad:p-1", [1950], False, 1906)
+    noegle = {"record_key": "rygrad:p-1", "klasse": "person_from_persona"}
+    pakke["afgoerelser"].append(_afg(noegle, ap.input_sha256("kort", d), "nej"))
+    assert not [r for r in _disp(gate, pakke, doedsgrundlag=[{"noegle": noegle, "grundlag": d}]) if r["art"] == "doedsgrundlag"]
+
+
+@pytest.mark.parametrize("raekke", [
+    {"art": "identitet", "noegle": "rygrad:p-9", "vaerdi": {"grundlag": "kort_samme"}, "person_id": 7},
+    {"art": "doedsgrundlag", "noegle": "rygrad:p-9", "vaerdi": {"valg": "afdoed", "grundlag_sha256": H("9")}},
+    {"art": "slaegt", "noegle": "rygrad:p-9", "vaerdi": {"struktur_noegle": "testslaegt-a"}},
+])
+def test_par_maa_kun_baere_foraeldre_par(raekke):
+    """Fund 2: `par` går uden om kortene og må derfor ikke kunne bære andre arter."""
+    gate, pakke = _pakke()
+    assert _kode(lambda: _disp(gate, pakke, par=[PAR, raekke])).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
+
+
 def _afg_uden(pakke, i):
     pakke = copy.deepcopy(pakke)
     del pakke["afgoerelser"][i]

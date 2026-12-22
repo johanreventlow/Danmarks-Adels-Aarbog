@@ -65,8 +65,8 @@
   "operationsklasse": "skelet",
   "provenance": {
     "generator": "byg_relationspersona_manifest.py:v1",
-    "database_preview_sha256": "00f499765a7cc59ec63e187f86a3eb3bf0e99d3d0c5f9d81ebd034e74952f659",
+    "database_preview_sha256": "cb48270e2e5eb106b010490f182d4ed9f35d5b5cec5753ef70bad13a31d5ebcd",
     "udtraek_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   },
-  "manifest_content_sha256": "76b04ff3fb78ebde1a1982effaf98cb5a5492d47bac57781ade17e6cfb7935e3"
+  "manifest_content_sha256": "90d7ba4f20dd10efd960fd782348e13252992052c726b343b3f4c3ad194590cb"
 }

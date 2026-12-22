@@ -872,7 +872,7 @@ def family_create_element_id(record_key: str, ordinal: int) -> str:
 
 _FAMILY_CREATE_FELTER = {"record_key", "ordinal", "foraelder_persona_key", "foraelder_bundet", "foraelder_egen", "aegtefaelle_persona_key",
                          "aegtefaelle_fremmed", "vielse_aegtefaelle", "vielse_noegle", "har_familie_valg", "aegteskaber", "born", "boerneklausul"}
-_FAMILY_BARN_FELTER = {"record_key", "persona_key", "bundet", "egen", "par_godkendt", "kun_navnepar", "par_klausuler"}
+_FAMILY_BARN_FELTER = {"record_key", "persona_key", "bundet", "egen", "par_godkendt", "kun_navnepar", "par_klausuler", "fra_egen_post"}
 _KLAUSUL_NOEGLER = {"occurrence_key", "char_from", "char_to"}
 
 
@@ -891,7 +891,8 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
     """Payload til public.red_apply_reimport_family_create (præcis otte nøgler; persona-nøgler, ingen person-id'er og ingen bogtekst,
     B37a og B37d). Grundlaget er `{record_key, ordinal, foraelder_persona_key, foraelder_bundet, foraelder_egen, aegtefaelle_persona_key,
     aegtefaelle_fremmed, vielse_aegtefaelle:{persona_key,bundet}|None, vielse_noegle, har_familie_valg, aegteskaber:[{ordinal,valg}],
-    born:[{record_key, persona_key, bundet, egen, par_godkendt, kun_navnepar, par_klausuler:[{occurrence_key,char_from,char_to}]}], boerneklausul}`;
+    born:[{record_key, persona_key, bundet, egen, par_godkendt, kun_navnepar, fra_egen_post,
+    par_klausuler:[{occurrence_key,char_from,char_to}]}], boerneklausul}`;
     flagene er kendsgerninger fra kæden (identitetsbinding, ejerskab, B14-parrets klausuler) og forlader aldrig byggeren. `born` er alle
     forælderens børn; byggeren vælger de børn, der hører til netop denne familie (B37l).
     Selektorkontrakten (Task 20, B37r/B37q), som SQL og Python kun er enige om, hvis selektoren holder den:
@@ -910,6 +911,8 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
       - en vielsesfamilie (ordinal>0) uden B2-rækken `{"valg":"familie"}` (FAMILY_CREATE_VIELSE_UDEN_FAMILIE): None;
       - en eneforælderfamilie (ordinal 0) uden et eneste barn, der kan komme med: None;
       - hovedpersonen, et barn eller ægtefællen er en prod-person (IMPORT_PERSON_FREMMED): kort `prod_person` (B37m);
+      - et barn, hvis person ikke er oprettet af barnets egen post (`fra_egen_post` falsk: et klyngemedlem bundet af identity_rule;
+        serveren kræver barnets egen person_from_persona-hændelse, FAMILY_CREATE_BARN_PERSONA): kort `klyngebarn` for hele familien;
       - et barn med kun et navnepar, eller børn der ikke deler den ene klausul og ref (FAMILY_CREATE_BARN_KLAUSUL): kort `navnepar` /
         `flere_klausuler` for hele familien, aldrig et delvist familieled (B37o).
     Børn der ikke hører til denne familie (B37l), uden identitetsbinding eller uden godkendt B14-par udelades. Børnene sorteres efter
@@ -939,8 +942,8 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
     for b in g["born"]:
         _noegle_felter_lukket(b, _FAMILY_BARN_FELTER, "barnet")
         _grundlag_krav(_tekst_ren(b["record_key"]) and _tekst_ren(b["persona_key"]), "barnets nøgler er tomme")
-        _grundlag_krav(all(isinstance(b[f], bool) for f in ("bundet", "egen", "par_godkendt", "kun_navnepar")),
-                       "bundet, egen, par_godkendt og kun_navnepar skal være sandhedsværdier")
+        _grundlag_krav(all(isinstance(b[f], bool) for f in ("bundet", "egen", "par_godkendt", "kun_navnepar", "fra_egen_post")),
+                       "bundet, egen, par_godkendt, kun_navnepar og fra_egen_post skal være sandhedsværdier")
         _grundlag_krav(isinstance(b["par_klausuler"], list), "par_klausuler skal være en liste")
         for k in b["par_klausuler"]:
             _noegle_felter_lukket(k, _KLAUSUL_NOEGLER | {"ref"}, "parrets klausul")
@@ -964,6 +967,8 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         return None
     if not g["foraelder_egen"] or any(not b["egen"] for b in born) or (g["ordinal"] > 0 and g["aegtefaelle_fremmed"]):
         return {"kort": "prod_person"}                                                                      # B37m
+    if any(not b["fra_egen_post"] for b in born):
+        return {"kort": "klyngebarn"}                  # serveren: FAMILY_CREATE_BARN_PERSONA (kun børn; forælder og ægtefælle må gerne)
     if born:
         _grundlag_krav(k is not None, "børn kræver en boerneklausul")
         if any(not b["par_klausuler"] for b in born):
@@ -1406,6 +1411,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     _grundlag_krav(rp._doedsgraense_ok(doedsgraense), "doedsgraense (fra profilen) er ugyldig", kode="MANIFEST_PROFIL_UGYLDIG")
     rk = list(_identitetsraekker(gate, pakke, oprettelsesposter or {}))
     aabne: list[dict] = []   # M2: alle åbne kort samles, så menneskets svar nævner dem alle (med den input_sha256, afgørelsen skal bære)
+    nej: set[str] = set()    # personaer, hvis dødskort er besvaret »nej«
     for d in doedsgrundlag:
         felt = "record_key" if "record_key" in d["noegle"] else "persona_key"
         _grundlag_krav(set(d) == {"noegle", "grundlag"} and set(d["noegle"]) == {felt, "klasse"} and d["noegle"]["klasse"] == "person_from_persona"
@@ -1420,6 +1426,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
                           "input_sha256": input_sha256(kg.KORT_ART, d["grundlag"])})
             continue
         if a["valg"] in spring_valg("person_from_persona"):
+            nej.add(d["grundlag"]["persona_key"])
             continue
         _grundlag_krav(a["valg"] == "afdoed", f"dødskortets valg {a['valg']!r}", kode="MANIFEST_VALG_UKENDT")
         rk.append({"art": "doedsgrundlag", "noegle": d["noegle"][felt],
@@ -1441,10 +1448,19 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         egne = [k for k in aabne if k["art"] == art]
         raise ManifestFejl("MANIFEST_KORT_AABENT", f"{art}: {len(egne)} åbne kort, første {egne[0]['grund'].split(': ', 1)[1]}",
                            art=art, aabne_kort=egne)
+    # Fund 3: en klynge eller et kort_samme binder personaen til en person, der oprettes (eller findes) som afdød; serveren ser ikke på
+    # medlemmets eget dødskort. Et »nej« for et bundet medlem stopper derfor, i stedet for blot at udelade dødsrækken.
+    bundet_nej = sorted(r["noegle"] for r in rk
+                        if r["art"] == "identitet" and r["vaerdi"]["grundlag"] != "ny_person" and r["noegle"] in nej)
+    if bundet_nej:
+        raise ManifestFejl("MANIFEST_IDENTITET_NEJ", f"{len(bundet_nej)} personaer med dødskortet »nej« er i en klynge eller kort_samme "
+                                                     f"og må ikke bindes, fx {', '.join(bundet_nej[:3])}")
     for e in elementer:
         _grundlag_krav(isinstance(e, dict) and e.get("dependency_class") == "disposition" and isinstance(e.get("grundlag"), dict),
                        "disposition-element er ugyldigt")
         rk.append((byg_klausul_disposition if "occurrence_key" in e["grundlag"] else byg_disposition)(e, None, {}))
+    # Fund 2: parrene har ingen kort og kontrolleres ikke mod pakken; andre arter må ikke kunne komme ind ad den vej.
+    _grundlag_krav(all(isinstance(p, dict) and p.get("art") == "foraeldre_par" for p in par), "par må kun bære foraeldre_par")
     rk.extend(copy.deepcopy(list(par)))
     for r in rk:
         _disposition_ren(r)

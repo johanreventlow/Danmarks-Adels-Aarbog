@@ -2,7 +2,8 @@
 -- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -v rygrad_profil=<profile_id> -f <fil>
 -- Output: ÉN JSON-linje i kontraktens form (rygrad_udvaelg.valider_udvaelg). Rækkefølgen er deterministisk.
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
--- Valgt: personaer, der har oprettet deres person i importen (person_from_persona) og endnu ikke har et membership_create-element.
+-- Valgt: personaer, der har oprettet deres person i importen (person_from_persona) og endnu ikke har et membership_create-element for
+-- netop den person (en fortrudt kørsels hændelser består, og kørsel 2 opretter en ny person for samme persona).
 -- Elementet bærer `database.source_record_placements` (postens gældende, accepterede record-placeringer; kontrakten tillader nøglen kun for
 -- denne klasse). Placeringens art: stamtavle, når posten har en placering, ellers uden_koordinat (med slægtskort fra godkendelsen).
 \set QUIET on
@@ -31,7 +32,8 @@ m AS (SELECT sp.id AS persona_id, sp.persona_key, r.id AS record_id, r.record_ke
                       WHERE e.operation = 'person_from_persona' AND e.canonical_person_id = pi.canonical_person_id
                         AND e.payload->>'source_persona_id' = sp.id::text)
          AND NOT EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch cb ON cb.batch_id = e.batch_id AND cb.import_id = i.id
-                          WHERE e.operation = 'membership_create' AND e.element_id = 'membership-create:' || sp.persona_key))
+                          WHERE e.operation = 'membership_create' AND e.element_id = 'membership-create:' || sp.persona_key
+                            AND e.canonical_person_id = pi.canonical_person_id))
 SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(jsonb_build_object('noegle', jsonb_build_object('persona_key', m.persona_key), 'dependency_class', 'membership_create',
     'database', jsonb_build_object('source_record_placements', to_jsonb(m.placeringer)),

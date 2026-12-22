@@ -777,8 +777,8 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
           stop_reimport("REIMPORT_WRITER_IMPORT_REVERSE_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "person_from_persona")) {
-        # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id.
-        person_id_map[[operation$source_record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
+        # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id. L1b-payloaden bærer `record_key`.
+        person_id_map[[operation$record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
       } else if (identical(operation$dependency_class, "person_create")) {
         person_id_map[[operation$source_record_key]] <- call("person_create", batch_id, operation$element_id, payload)
       } else {

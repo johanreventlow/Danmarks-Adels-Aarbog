@@ -51,6 +51,52 @@ for (klasse in l1b_klasser) {
   })
 }
 
+# Fake gateway til execute_reimport: kvitteringerne har serverens form pr. klasse; `log` samler writerkaldene (klasse, element, payload).
+l1b_gateway <- function(manifest, log) {
+  u <- "11111111-1111-4111-8111-111111111111"
+  kvittering <- list(fact_create = list(status = "skrevet"), koen_rule = list(status = "sat"),
+    spouse_name = list(status = "accepteret"), spouse_create = list(status = "oprettet"), family_create = list(status = "oprettet"),
+    family_marriage = list(status = "oprettet"), membership_create = list(status = "oprettet"),
+    import_godkendelse = list(status = "skrevet"), interpretation_accept = list(status = "accepteret"),
+    identity_rule = list(status = "bundet"), relation_persona = list(result_receipt_sha256 = strrep("b", 64L)))
+  person <- 4240L
+  list(call = function(name, ...) {
+    args <- list(...)
+    if (name %in% l1b_klasser) {
+      log$kald <- c(log$kald, list(list(klasse = name, element = args[[2L]], payload = args[[3L]])))
+      if (identical(name, "person_from_persona")) { person <<- person + 1L; return(person) }
+      return(kvittering[[name]])
+    }
+    switch(name,
+      authorize = args[[4L]],
+      preflight = list(database_identity = "x", actor_id = u, transaction_read_only = "off", source = manifest$source,
+                       locked_payload_count = length(manifest$operations)),
+      preflight_authorization = list(authorization_id = u, database_identity = "x", source = manifest$source,
+                                     manifest_sha256 = manifest$manifest_content_sha256, preview_sha256 = strrep("a", 64L)),
+      begin_import_batch = u,
+      batch_result = list(batch_id = u, status = "open", replayed = FALSE, person_id_map = list()),
+      finalize_import_batch = list(status = "finalized", skriveliste = list()),
+      NULL)
+  })
+}
+
+# Validering alene fangede ikke, at S5-grenen læste et felt, Python-payloaden ikke har: hver fixtur køres gennem hele writerforløbet.
+for (klasse in l1b_klasser) {
+  test_that(paste("execute_reimport kalder writeren for det Python-byggede L1b-manifest for", klasse), {
+    m <- l1b_fixtur(klasse)
+    log <- new.env()
+    res <- execute_reimport(m, strrep("a", 64L), "apply", l1b_gateway(m, log), list(id = "11111111-1111-4111-8111-111111111111"))
+    expect_identical(res$status, "finalized")
+    expect_identical(vapply(log$kald, `[[`, "", "klasse"), rep(klasse, length(m$operations)))
+    expect_identical(vapply(log$kald, `[[`, "", "element"), vapply(m$operations, `[[`, "", "element_id"))
+    if (identical(klasse, "person_from_persona")) {
+      # S5 returnerer personens id pr. post: kortet er nøglet på payloadens record_key.
+      expect_identical(names(res$person_id_map), vapply(m$operations, `[[`, "", "record_key"))
+      expect_identical(unname(unlist(res$person_id_map)), 4240L + seq_along(m$operations))
+    }
+  })
+}
+
 test_that("R genberegner relationspersonaens element_key fra interpretation_key (Codex #786, fund 7)", {
   m <- l1b_fixtur("relation_persona")
   # Rs nøgle er Pythons (deterministisk_noegle_tekst) for fixturens fortolkningsnøgle.
