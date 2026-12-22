@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-22 — Databasen afgør hurtigere, hvad en gæst må se (#622 trin 2)
+
+Databaseændring: tre funktioner (PR #831), i prod 2026-12-22 (`docs/database-current-state.md` §107). Gælder web og mobil.
+
+- Opslag i fakta, forhold, påstande og kilder er 2-3 gange hurtigere, målt på opdigtede data. Læseren mærker det kun lidt endnu; den
+  lange ventetid på personsiden løses i trin 3 og 4.
+- Ingen kan se mere eller mindre end før: en gæsts rækker er sammenlignet i prod før og efter.
+
 ## 2026-12-22 — Redaktionen gemmer med det samme, og det kan fortrydes (#552 etape 1, web)
 
 Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i #781.

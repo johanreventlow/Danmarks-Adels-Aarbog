@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: de tre synlighedsregler skrives i plpgsql (#622 trin 2, 2026-12-22)
+
+> Design og tal: [adgangsreglen](superpowers/specs/2026-12-22-adgangsregel-622-design.md).
+
+- `person_offentlig`, `family_offentlig` og `entitet_offentlig` er plpgsql, så databasen genbruger planen i stedet for at lægge en ny for
+  hver række. Betingelserne er de samme, og ingen kan se flere eller færre personer. Målt lokalt: 2-3 gange hurtigere.
+- **En gemt kolonne »offentlig« er fravalgt:** den ville være en ekstra kopi af reglen, og en glemt opdatering kunne vise en nulevende.
+- **Kopien i `db-migrations.sql`** (`$media_rls_migration$`) skal være den samme som i `db-rls.sql`; upgrade-testen fanger en afvigelse.
+
 ## BESLUTTET: fortryd og historik i redaktionen på web (#552 etape 1, 2026-12-22)
 
 > Plan: [etape 1, PR 3](superpowers/plans/2026-12-21-redaktion-etape1-pr3-web.md). Ingen databaseændring. Gælder web, når
