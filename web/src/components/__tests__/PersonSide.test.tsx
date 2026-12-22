@@ -593,7 +593,8 @@ describe('PersonSide', () => {
       try {
         const kunInstitution = { ...PORTRAET, titel: '', kunstner: '', datering: '', kildeInstitution: 'Frederiksborgmuseet' } as unknown as MediaItem;
         render(<PersonSide {...props({ detail: detalje({ media: [kunInstitution] }) })} />);
-        expect(screen.getByText(/Frederiksborgmuseet/)).toBeTruthy();
+        expect(screen.getAllByText(/Frederiksborgmuseet/)).toHaveLength(2); // kort ved miniaturen, hel ved kilderne
+        expect(screen.getByTestId('portraet-kreditering').textContent).toBe('Portræt: Frederiksborgmuseet');
       } finally { smal.v = false; }
     });
 

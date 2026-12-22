@@ -432,6 +432,9 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                 {s.ref && <span style={{ fontFamily: T.mono, fontSize: 12, color: T.inkMuted }}>{s.ref}</span>}
               </p>
             )) : henter ? <Henter /> : <Mangel>Ingen kildehenvisning registreret.</Mangel>}
+            {smal && portrait && billedtekst(portrait) && (
+              <p data-testid="portraet-kreditering" style={{ margin: 0, fontSize: 12, lineHeight: '16px', color: T.inkMuted, overflowWrap: 'anywhere' }}>Portræt: {billedtekst(portrait)}</p>
+            )}
           </footer>}
         </article>
 
@@ -482,7 +485,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
 
 const etiketStil = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '.16em', textTransform: 'uppercase' } as const;
 // To linjer, også mens billedet hentes: en museumstekst kan fylde 16 linjer på telefonen og skubbe siden ned (R38-21). Hele
-// teksten med kilde og licens står under det store billede, som miniaturen åbner.
+// teksten med kilde og licens står altid synligt nederst på siden (krav ved CC-licenser, jf. Lightbox) og ved det store billede.
 const miniatureTekst: CSSProperties = { margin: 0, minHeight: 32, fontSize: 12, lineHeight: '16px', color: T.inkMuted, overflowWrap: 'anywhere',
   display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' };
 const tekstKnap = { fontFamily: T.sans, fontSize: 14, lineHeight: '20px', fontWeight: 600, color: T.bordeaux, background: 'none', border: 0, padding: 0, cursor: 'pointer' } as const;
