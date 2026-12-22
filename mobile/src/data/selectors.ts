@@ -113,7 +113,8 @@ export function opstigning(model: Model, fid: string, sporLinje: SporLinje, valg
     debiter(tael);
     up.unshift(c.id);
     const valgt: string | undefined = valg?.[c.id];
-    const naeste: string | null | undefined = valgt && parentsOf(model, c.id).some((p) => p.id === valgt) ? valgt : standardForaelder(model, c.id, sporLinje);
+    const gyldigtValg: boolean = !!valgt && parentsOf(model, c.id).some((p) => p.id === valgt);
+    const naeste: string | null | undefined = gyldigtValg ? valgt : standardForaelder(model, c.id, sporLinje);
     c = naeste ? model.byId[naeste] : undefined;
     g++;
   }
@@ -121,9 +122,9 @@ export function opstigning(model: Model, fid: string, sporLinje: SporLinje, valg
 }
 
 // Hvilket barn »ned« lander på i Spor: barnet, der fører slægten videre (spec 2026-11-29-spor-linjen). Kun børn med egne
-// børn; sønner før døtre (kvindelinjen: døtre før sønner); længst efterkommerkæde; lighed → først i bogen. Fører intet barn videre: først i bogen. Intet
-// linjefilter, så sporet fortsætter ind i en ny linje. Én regel for buildSnapPath, storens moveSnapSib og vejviseren, så
-// stryg, badge og rød streg ikke divergerer.
+// børn; sønner før døtre (kvindelinjen: døtre før sønner); længst efterkommerkæde; lighed → først i bogen. Fører intet
+// barn videre: først i bogen. Intet linjefilter, så sporet fortsætter ind i en ny linje. Én regel for buildSnapPath,
+// storens moveSnapSib og vejviseren, så stryg, badge og rød streg ikke divergerer.
 // Nøglen er model.indexes (afhænger kun af childrenByUnion og hvilke id'er der findes), så memoet overlever withBios.
 const dybdeMemo = new WeakMap<object, Map<string, number>>();
 // Længste efterkommerkæde inkl. personen selv (1 = ingen børn). Cyklus-sikker; kun fuldstændige resultater gemmes.
@@ -157,6 +158,7 @@ export function nedBarn(model: Model, parentId: string, sporLinje: SporLinje, ta
   if (!kids.length) return null;
   const fortsaetter = kids.map((k) => ({ k, d: efterkommerDybde(model, k.id) })).filter((x) => x.d >= 2);
   if (!fortsaetter.length) return kids[0].id;
+  // SporLinje-værdierne er bevidst de samme ord som koen ('mand'/'kvinde'), så de kan sammenlignes direkte.
   const foretrukne = fortsaetter.filter((x) => x.k.koen === sporLinje);
   const pulje = foretrukne.length ? foretrukne : fortsaetter;
   let best = pulje[0];

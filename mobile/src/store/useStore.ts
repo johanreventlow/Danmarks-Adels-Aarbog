@@ -19,7 +19,7 @@ import { haandterFriskResultat, lavRedaktoerKopi, nySeq } from '../data/lokalKop
 import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
-import type { SporLinje } from '../data/sporLinje';
+import { parseSporLinje, type SporLinje } from '../data/sporLinje';
 import { SEED } from '../data/seed';
 import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, rydPreviewSammeSomCache, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
@@ -51,13 +51,20 @@ async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe
 // Stamtræets fokus (spec 2026-11-29-stamtrae-fokus): seneste fokus og »Senest set«, kun lokalt på enheden.
 const FOKUS_KEY = 'daa_trae_fokus';
 const SENEST_KEY = 'daa_senest_set';
-type FokusLager = { fokus: string | null; senest: string[] };
+// Mands- eller kvindelinje i Slægt, kun lokalt på enheden og uafhængigt af login.
+const SPOR_LINJE_KEY = 'daa_spor_linje';
+type FokusLager = { fokus: string | null; senest: string[]; sporLinje: SporLinje };
 async function laesFokusLager(): Promise<FokusLager> {
   try {
-    const [fokus, senest] = await Promise.all([AsyncStorage.getItem(FOKUS_KEY), AsyncStorage.getItem(SENEST_KEY)]);
-    return { fokus, senest: parseSenestSet(senest) };
+    const [fokus, senest, sporLinje] = await Promise.all([
+      AsyncStorage.getItem(FOKUS_KEY),
+      AsyncStorage.getItem(SENEST_KEY),
+      // Egen catch: en fejl på linjens nøgle må ikke koste fokus og »Senest set«.
+      AsyncStorage.getItem(SPOR_LINJE_KEY).then(parseSporLinje).catch((): SporLinje => 'mand'),
+    ]);
+    return { fokus, senest: parseSenestSet(senest), sporLinje };
   } catch {
-    return { fokus: null, senest: [] };
+    return { fokus: null, senest: [], sporLinje: 'mand' };
   }
 }
 
@@ -245,9 +252,11 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, 
     (id) => !!model.byId[id],
   ) ?? rootId;
   const { activeLinje } = s.aktivtTrae === 'dit' ? s : s.traeer.dit;
-  const dit = { ...traeMedStart(model, start, rootId, 'mand'), activeLinje, senestSet: lager.senest };
+  // Det gemte linjevalg bruges højst én gang pr. appstart; et valg, læseren nåede at træffe først, vinder.
+  const sporLinje = s.sporLinjeAfgjort ? traeSlot(s, 'dit').sporLinje : lager.sporLinje;
+  const dit = { ...traeMedStart(model, start, rootId, sporLinje), activeLinje, senestSet: lager.senest };
   const slaegt: TraeTilstand = { ...traeMedStart(model, stamfader, rootId, 'mand'), visning: 'slaegtled' };
-  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt } };
+  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt }, sporLinjeAfgjort: true };
 }
 
 // Overgangen kopi → frisk (Task 7b): hvert træ beholdes, hvis dets fokus, anker og spor (efter kanonisering gennem den friske
@@ -389,6 +398,9 @@ export type State = TraeTilstand & {
   relA: string | null;
   relB: string | null;
 
+  // Linjevalget er afgjort i denne appstart (læst fra enheden eller valgt af læseren); derefter gælder storens værdi.
+  sporLinjeAfgjort: boolean;
+
   // samme_som-collapse: ethvert medlems-id → kanonisk id (alias-resolution i ruter/fokus/mig).
   canonicalIdById: Record<string, string>;
 
@@ -444,6 +456,7 @@ export type State = TraeTilstand & {
   moveSnapGen: (delta: number) => void;
   moveSnapSib: (delta: number, opts?: { aktivt?: boolean }) => void;
   vaelgForaelder: (barn: string, foraelder: string) => void;
+  setSporLinje: (l: SporLinje) => void;
   udfoerHandling: (h: Handling) => boolean;
   noterSet: (id: string, trae?: TraeNoegle) => void;
   snapOpenId: () => string | null;
@@ -523,6 +536,7 @@ export const useStore = create<State>((set, get) => ({
   ditVistUdefra: false,
   relA: null,
   relB: null,
+  sporLinjeAfgjort: false,
   canonicalIdById: {},
   modelIdentitet: undefined,
   session: null,
@@ -1114,6 +1128,23 @@ export const useStore = create<State>((set, get) => ({
     const { focusId, snapPath, snapDepth } = get();
     if (barn !== focusId || barn !== snapPath[snapDepth]) return;
     get().udfoerHandling({ type: 'skift', barn, foraelder });
+  },
+
+  // Skift af linje i Dit stamtræ: fokus beholdes, swipes tømmes, og sporet bygges om. Den valgte linje igen gør intet,
+  // så egne swipes ikke går tabt.
+  setSporLinje: (l) => {
+    const state = get();
+    const dit = traeSlot(state, 'dit');
+    if (dit.sporLinje === l) return;
+    const { model, rootId, aktivtTrae, traeer } = state;
+    const skift: Partial<TraeTilstand> = { sporLinje: l, foraeldreValg: {} };
+    if (model && dit.focusId) {
+      const snap = buildSnapPath(model, dit.focusId, rootId, l);
+      Object.assign(skift, { snapPath: snap.path, snapDepth: snap.depth });
+    }
+    if (aktivtTrae === 'dit') set({ ...skift, sporLinjeAfgjort: true });
+    else set({ traeer: { ...traeer, dit: { ...traeer.dit, ...skift } }, sporLinjeAfgjort: true });
+    AsyncStorage.setItem(SPOR_LINJE_KEY, l).catch(() => undefined);
   },
 
   // Samme overgang som UI'et; false hvis den er umulig eller et no-op.
