@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Review 37 R37P11-2 (review-fund): personlisten hentes kun én gang, så knapperne »Levende« og »Privat« skal opdateres
 // efter en direkte ændring. Ellers viste knappen den gamle tilstand og tilbød samme retning igen (tomt ændringssæt).
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 
@@ -84,9 +84,17 @@ beforeEach(() => {
       : { dryRun: false, call: { fn: 'red_set_levende', args: {} }, direkte: true, result: null }));
 });
 
+// LevendeKnap nulstiller sin bekræftelse i en effekt efter første tegning. findByRole kan svare før den, og så lukkede
+// effekten dialogen igen lige efter klikket. En tom act kører effekterne til ende først.
+const findLevendeKnap = async () => {
+  await screen.findByRole('button', { name: 'Levende' });
+  await act(async () => {});
+  return screen.getByRole('button', { name: 'Levende' });
+};
+
 test('efter »Ja, sæt som afdød« i LIVE viser knappen afdød og tilbyder kun levende-retningen', async () => {
   render(<Redaktion />);
-  const knap = await screen.findByRole('button', { name: 'Levende' });
+  const knap = await findLevendeKnap();
   expect(knap.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(knap);
   fireEvent.click(screen.getByRole('button', { name: 'Ja, sæt som afdød' }));
@@ -102,7 +110,7 @@ test('efter »Ja, sæt som afdød« i LIVE viser knappen afdød og tilbyder kun 
 test('i dry-run ændres knappens tilstand ikke', async () => {
   render(<Redaktion />);
   await slaaOevetilstandTil();
-  fireEvent.click(await screen.findByRole('button', { name: 'Levende' }));
+  fireEvent.click(await findLevendeKnap());
   fireEvent.click(screen.getByRole('button', { name: 'Ja, sæt som afdød' }));
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
   expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });

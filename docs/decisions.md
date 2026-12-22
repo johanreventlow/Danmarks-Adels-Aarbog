@@ -15,6 +15,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   samme blok slutte med `private.koordinat_genopbyg()`. Glemmes det, regnes svaret forfra (langsomt, men rigtigt), og verify-enheden
   `slaegtled-gemt-622` bliver rød.
 
+## BESLUTTET: når udgaverne er uenige om moderen, svares der på det sikre slægtskab (#820 R38-11, 2026-12-22)
+
+- Er to udgaver enige om faren, men uenige om moderen, bærer faren slægtskabet i »Er vi i familie?«. De to mulige mødre tæller
+  ikke som hver sin forbindelse, så to brødre er »Brødre«, ikke »Dobbelt brødre« eller »Omstridt«. Det samme gælder omvendt.
+- Uenigheden står under svaret (`uenighedsTekst` i `@daa/core`, fælles for web og mobil) med det, hver udgave nævner. Om to er
+  hel- eller halvsøskende, bindes til moderen og ikke til udgaven, fordi udgaven måske intet siger om den anden søskende.
+- En vej, der kun går gennem en af de mulige mødre, er stadig »Omstridt«. Et ægte dobbelt slægtskab er stadig »Dobbelt«.
+- Fravalgt: at nyeste udgave bestemmer (ingen har afgjort, at den har ret), og »Omstridt« foran et slægtskab, der er sikkert
+  gennem faren.
+
 ## BESLUTTET: appen viser aldrig eksempelpersoner (#820 R38-15, #423 punkt 21, 2026-12-22)
 
 - Kan Aarbogen hverken hentes eller vises fra telefonens lokale kopi, siger appen »Aarbogen kunne ikke hentes« med »Prøv igen«.
