@@ -110,9 +110,18 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
   }
 }
 
+// Luft om stederne: fast på et stort kort, en andel af et lille. Uden mål (ikke lagt ud endnu) bruges det faste.
+function luft(ramme: HTMLElement | null) {
+  const h = ramme?.clientHeight ?? 0;
+  const b = ramme?.clientWidth ?? 0;
+  const hoejst = (px: number, andel: number, af: number) => (af ? Math.min(px, Math.round(af * andel)) : px);
+  const side = hoejst(60, 0.12, b);
+  return { top: hoejst(84, 0.35, h), bottom: hoejst(60, 0.1, h), left: side, right: side };
+}
+
 export function GeoMap({
   points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, height, pynt,
-  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom, onUdsnit, hjemomraadet = false,
+  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom, onUdsnit, hjemomraadet,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
@@ -146,7 +155,8 @@ export function GeoMap({
   tilpasMaxZoom?: number;
   /** Kaldes med [vest, syd, øst, nord], når kortet er flyttet (listen under slægtens kort). */
   onUdsnit?: (bbox: [number, number, number, number]) => void;
-  /** Tilpas udsnittet til stederne i Danmark, Holsten og Skåne, hvis der er nogen; ellers til alle. */
+  /** true: tilpas til stederne i Danmark, Holsten og Skåne, hvis der er nogen. false: til alle steder, også dem uden
+   *  årstal. Udeladt: til de daterede steder, og kun til dem uden årstal, når der ingen daterede er. */
   hjemomraadet?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -164,7 +174,7 @@ export function GeoMap({
   const stedMapRef = useRef<Map<string, KortStedSamlet>>(new Map());
   const anvendRef = useRef<(() => void) | null>(null);
   // Sidste udsnit, kortet blev tilpasset til: lagskift og tal-skift må ikke kaste læseren tilbage til hele udsnittet.
-  const tilpasRef = useRef<{ points: GeoPoint[]; periode: string; visUdenAar: boolean; hjemomraadet: boolean } | null>(null);
+  const tilpasRef = useRef<{ points: GeoPoint[]; periode: string; visUdenAar: boolean; hjemomraadet?: boolean } | null>(null);
   const tallene = mode !== 'mini' && visTal;
   const medFiltre = filtre != null;
   const samling: KortSamling = useMemo(
@@ -318,7 +328,7 @@ export function GeoMap({
           type: 'Feature', geometry: { type: 'Point', coordinates: [k.lon, k.lat] }, properties: {},
         })),
       });
-      const alle = samling.steder.length ? samling.steder : samling.graa;
+      const alle = hjemomraadet !== undefined ? [...samling.steder, ...samling.graa] : samling.steder.length ? samling.steder : samling.graa;
       const hjemme = hjemomraadet ? stederIHjemomraadet(alle) : [];
       const vist = hjemme.length ? hjemme : alle;
       const bounds = boundsOf(vist.flatMap((s) => s.punkter));
@@ -330,8 +340,8 @@ export function GeoMap({
         map.fitBounds(
           [[bounds.minLon, bounds.minLat], [bounds.maxLon, bounds.maxLat]],
           // Minikortet starter højst på landsdelsniveau (MINI_MAX_ZOOM, PE 20/12), så man ser, hvor i landet stedet ligger.
-          // Med filterknapper i toppen skal det nordligste segl stå under dem.
-          { padding: mode === 'mini' ? 36 : medFiltre ? { top: 84, right: 60, bottom: 60, left: 60 } : 60, maxZoom: tilpasMaxZoom ?? (mode === 'mini' ? MINI_MAX_ZOOM : 15), duration: 0 },
+          // Med filterknapper i toppen skal det nordligste segl stå under dem; på et lavt kort må luften ikke tage pladsen.
+          { padding: mode === 'mini' ? 36 : medFiltre ? luft(rammeRef.current) : 60, maxZoom: tilpasMaxZoom ?? (mode === 'mini' ? MINI_MAX_ZOOM : 15), duration: 0 },
         );
       }
     };

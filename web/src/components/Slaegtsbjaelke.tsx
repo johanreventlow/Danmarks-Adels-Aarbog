@@ -20,7 +20,7 @@ export function Slaegtsbjaelke({ slaegt, aktivMode, visPraesens, onGaaTil, onSki
   onSkiftSlaegt: (knap: HTMLElement) => void;
 }) {
   // Telefon: navn og »Skift slægt« på første linje, siderne på den anden (#820, lav 16).
-  const smal = useSmalSkaerm();
+  const smal = useSmalSkaerm('(max-width: 600px)'); // på en telefon på tværs er der bredde til én linje
   const skift = (
     <button type="button" onClick={(e) => onSkiftSlaegt(e.currentTarget)}
       style={{ fontFamily: T.sans, fontSize: 13.5, fontWeight: 600, color: T.bordeaux, background: 'transparent', border: 0, padding: '8px 4px', cursor: 'pointer', ...(smal ? { marginLeft: 'auto' } : null) }}>Skift slægt</button>
@@ -43,12 +43,12 @@ export function Slaegtsbjaelke({ slaegt, aktivMode, visPraesens, onGaaTil, onSki
           <span style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>{slaegt.navn}</span>
         </Link>
         {smal && skift}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: smal ? 0 : 2, flex: smal ? '1 0 100%' : '1 1 auto', ...(smal ? { marginLeft: -8 } : null) }}>
+        <div style={{ display: 'flex', gap: smal ? 0 : 2, ...(smal ? { flex: '1 0 100%', minWidth: 0, overflowX: 'auto', whiteSpace: 'nowrap' } as const : { flex: '1 1 auto', flexWrap: 'wrap' } as const) }}>
           {sider.map((s) => {
             const aktiv = s.aktivFor.includes(aktivMode);
             return (
               <Link key={s.mode} href={pathForMode(s.mode, slaegt.slug)} onNavigate={() => onGaaTil(s.mode)} aria-current={aktiv ? 'page' : undefined}
-                style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, lineHeight: '20px', textDecoration: 'none', padding: smal ? '8px' : '8px 12px', borderRadius: 9,
+                style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, lineHeight: '20px', textDecoration: 'none', flex: 'none', padding: smal ? '8px' : '8px 12px', borderRadius: 9,
                   color: aktiv ? T.bordeaux : T.inkSecondary, background: aktiv ? T.surfaceRaised : 'transparent' }}>{s.label}</Link>
             );
           })}

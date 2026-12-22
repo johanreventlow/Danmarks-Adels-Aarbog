@@ -59,3 +59,14 @@ test('hele kortet er på skærmen på en almindelig computer', async ({ page }) 
   const k = (await kort.boundingBox())!;
   expect(k.y + k.height).toBeLessThanOrEqual(800);
 });
+
+for (const [width, height, mindst] of [[320, 568, 255], [667, 375, 205], [844, 390, 205]] as const) {
+  test(`${width} × ${height}: kortet er stort nok til hjemområdet og åbner ikke på hele Europa`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(KORT);
+    await expect(page.getByRole('button', { name: 'Zoom ind' })).toBeVisible({ timeout: 20_000 });
+    expect((await page.locator('.kort-ramme').first().boundingBox())!.height).toBeGreaterThanOrEqual(mindst);
+    await expect(liste(page).getByText('Testrup')).toBeVisible();
+    await expect(liste(page).getByText('Fjernby')).toHaveCount(0);
+  });
+}
