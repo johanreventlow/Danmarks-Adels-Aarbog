@@ -240,7 +240,7 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
     await bekraeftUdenSammenligning();
     await waitFor(() => expect(onSvar).toHaveBeenCalledTimes(1));
     expect(orden.slice(0, 3)).toEqual(['begynd', 'submit', 'svar']);
-    expect(onSvar.mock.calls[0]).toMatchObject([{ art: 'sammeSom' }, { dryRun: false, direkte: true }]);
+    expect(onSvar.mock.calls[0]).toMatchObject([{ art: 'sammeSom' }, { dryRun: false, direkte: true }, { sted: undefined }]);
   });
 
   // #552 I1: valget af personer til publicering ryddes kun, når publiceringen er lykkedes.

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(), currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(), fetchVaabenEjere: vi.fn(), fetchMediaBibliotek: vi.fn(),
   fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentKortredaktoerListe: vi.fn(), fetchHaendelserForPerson: vi.fn(),
+  fetchNarrativer: vi.fn(),
   authCb: null as null | ((event: string, userId: string | null) => void), loggetUd: [] as string[],
 }));
 
@@ -31,7 +32,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
   fetchRedaktionPersoner: mocks.fetchRedaktionPersoner, fetchSources: mocks.fetchSources,
   fetchPersonEvidence: vi.fn(async () => ({ felter: {}, koen: null })), fetchHaendelserForPerson: mocks.fetchHaendelserForPerson,
-  fetchStoriesForPerson: vi.fn(async () => []), fetchNarrativer: vi.fn(async () => []),
+  fetchStoriesForPerson: vi.fn(async () => []), fetchNarrativer: mocks.fetchNarrativer,
   fetchPersonFamilie: vi.fn(async () => ({ somPartner: [], somBarn: [] })), fetchPersonRelationer: vi.fn(async () => []),
   fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: vi.fn(async () => []), fetchRedObjectMedia: vi.fn(async () => []),
   fetchForaeldreUkendtMarkering: vi.fn(async () => null), fetchForaeldreSlot: vi.fn(async () => null),
@@ -69,6 +70,7 @@ vi.mock('../data/handling', async (importOriginal) => {
 });
 
 import Redaktion from '../Redaktion';
+import { navigate } from '../router';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
 const pers = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
@@ -139,6 +141,7 @@ beforeEach(() => {
   mocks.fetchSources.mockResolvedValue([{ id: 7, titel: 'Opdigtet bog', udgave: 'Eksempeludgaven', slags: 'DAA-udgave', aar: 1901 }]);
   mocks.fetchPersonNarrativeRecords.mockResolvedValue({ records: [], legacyPublications: [] });
   mocks.fetchHaendelserForPerson.mockResolvedValue([]);
+  mocks.fetchNarrativer.mockResolvedValue([]);
   mocks.fetchEntityRecords.mockResolvedValue([]);
   mocks.fetchLineages.mockResolvedValue([]);
   mocks.fetchVaabenEjere.mockResolvedValue({ slaegter: [], linjer: [], koblinger: [] });
@@ -405,4 +408,114 @@ describe('handlinger med flere skrivekald', () => {
     expect(kald('red_min_handling')).toHaveLength(0);
     expect(fortrydKnap()).toBeNull();
   });
+});
+
+// »Fortryd« rører kun den viste post, når det fortrudte hører til den (#552).
+describe('»Fortryd« på en post, mens en anden står fremme', () => {
+  const udgave = (id: number, sourceId: number, navn: string, tekst: string) => ({ id, sourceId, udgave: navn, sourceTitel: null, tekst, privat: false, side: null });
+  const gaa = async (sti: string) => { await act(async () => { navigate(sti); }); await ro(); };
+  const tekstfelt = () => document.querySelector('textarea') as HTMLTextAreaElement;
+  const fortrydFraKvitteringen = async () => {
+    fireEvent.click(fortrydKnap()!);
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    await ro();
+  };
+  beforeEach(() => {
+    mocks.fetchLineages.mockResolvedValue([{ id: -3, kode: 'I', navn: 'Eksempellinje' }]);
+    mocks.fetchNarrativer.mockResolvedValue([udgave(1, 7, 'Udgave A', 'Første tekst'), udgave(2, 8, 'Udgave B', 'Anden tekst')]);
+  });
+  const aabnLinjensUdgaveB = async () => {
+    await gaa('/redaktion/slaegt/-3');
+    fireEvent.click(await screen.findByText('Udgave B'));
+    expect(tekstfelt().value).toBe('Anden tekst');
+  };
+
+  test('linje_med_ugemt_tekst: intet spørgsmål, tekst og valgt udgave urørt', async () => {
+    await gemLive();
+    await ro();
+    await aabnLinjensUdgaveB();
+    fireEvent.change(tekstfelt(), { target: { value: 'Ugemt tekst' } });
+    await fortrydFraKvitteringen();
+    expect(screen.queryByRole('button', { name: 'Bliv' })).toBeNull();
+    expect(tekstfelt().value).toBe('Ugemt tekst');
+  });
+
+  test('linje_uden_ugemt_tekst: den valgte udgave bliver stående', async () => {
+    await gemLive();
+    await ro();
+    await aabnLinjensUdgaveB();
+    await fortrydFraKvitteringen();
+    expect(tekstfelt().value).toBe('Anden tekst');
+  });
+
+  test('linjens egen ændring fra kvitteringen genindlæser teksten', async () => {
+    window.history.pushState(null, '', '/redaktion/slaegt/-3');
+    render(<Redaktion />);
+    await live();
+    await screen.findByText('Udgave B');
+    fireEvent.change(tekstfelt(), { target: { value: 'Rettet tekst' } });
+    fireEvent.click(screen.getByText('Gem narrativ'));
+    await waitFor(() => expect(fortrydKnap()).not.toBeNull());
+    await ro();
+    mocks.fetchNarrativer.mockClear();
+    await fortrydFraKvitteringen();
+    expect(mocks.fetchNarrativer).toHaveBeenCalledWith('lineage', -3);
+  });
+
+  test('linjens egen ændring fra panelet genindlæser teksten', async () => {
+    historik = [privatSaet({ poster: [], antal_poster: 0 })];
+    window.history.pushState(null, '', '/redaktion/slaegt/-3');
+    render(<Redaktion />);
+    await live();
+    await screen.findByText('Udgave B');
+    const raekke = (await screen.findAllByTestId('historik-raekke'))[0];
+    mocks.fetchNarrativer.mockClear();
+    fireEvent.click(within(raekke).getByRole('button', { name: 'Fortryd' }));
+    await waitFor(() => expect(mocks.fetchNarrativer).toHaveBeenCalledWith('lineage', -3));
+  });
+
+  const vaaben = () => {
+    mocks.fetchEntityRecords.mockImplementation(async (e: string) => (e === 'arms' ? [{ id: '900007', label: 'Eksempelvåben', sub: '' }] : []));
+  };
+
+  test('vaabenside: en persons ændring henter ikke våbnets ejere forfra', async () => {
+    vaaben();
+    await gemLive();
+    await ro();
+    await gaa('/redaktion/arms/900007');
+    await waitFor(() => expect(mocks.fetchVaabenEjere).toHaveBeenCalledTimes(1));
+    await ro();
+    await fortrydFraKvitteringen();
+    expect(mocks.fetchVaabenEjere).toHaveBeenCalledTimes(1);
+  });
+
+  test('vaabenets egen ændring henter ejerne igen', async () => {
+    vaaben();
+    historik = [privatSaet({ poster: [], antal_poster: 0 })];
+    window.history.pushState(null, '', '/redaktion/arms/900007');
+    render(<Redaktion />);
+    await live();
+    await waitFor(() => expect(mocks.fetchVaabenEjere).toHaveBeenCalledTimes(1));
+    const raekke = (await screen.findAllByTestId('historik-raekke'))[0];
+    fireEvent.click(within(raekke).getByRole('button', { name: 'Fortryd' }));
+    await waitFor(() => expect(mocks.fetchVaabenEjere).toHaveBeenCalledTimes(2));
+  });
+
+});
+
+test('sen_kvittering_beholder_sin_post: A svarer efter en skrivning på B: »Se historik« åbner A', async () => {
+  historik = [privatSaet()];
+  const svar = udskudt<Svar>();
+  skriv.red_fortryd_change_set = () => svar.loefte;
+  render(<Redaktion />);
+  await live();
+  const raekke = (await screen.findAllByTestId('historik-raekke'))[0];
+  fireEvent.click(within(raekke).getByRole('button', { name: 'Fortryd' }));
+  await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+  await gaaTil(/Bent Eksempel/, '/redaktion/person/-2');
+  await skjul();
+  await waitFor(() => expect(screen.getByRole('status').textContent).not.toBe(''));
+  await svar.loes(ok());
+  fireEvent.click(kvittering().getByRole('button', { name: 'Se historik' }));
+  await waitFor(() => expect(window.location.pathname).toBe('/redaktion/person/-1'));
 });

@@ -445,3 +445,33 @@ describe('Redaktion — prøvekørsel er den globale dryRun-værdi (regression, 
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+// »Se historik« i kvitteringen må ikke lukke kildepanelet med en ugemt rettelse uden at spørge (#552).
+describe('Redaktion — »Se historik« og en ugemt OCR-rettelse', () => {
+  const gemOgSeHistorik = async (sti: string, ugemt?: string) => {
+    window.history.pushState(null, '', sti);
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Første' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet/));
+    if (ugemt) fireEvent.change(screen.getByLabelText('Ny værdi'), { target: { value: ugemt } });
+    fireEvent.click(screen.getByRole('button', { name: 'Se historik' }));
+  };
+
+  test.each([
+    ['kvitteringens person er valgt', '/redaktion/person/1'],
+    ['en anden person er valgt', '/redaktion/person/2'],
+  ])('%s: der spørges, og »Bliv« bevarer teksten', async (_n, sti) => {
+    await gemOgSeHistorik(sti, 'Ugemt rettelse');
+    fireEvent.click(await screen.findByRole('button', { name: 'Bliv' }));
+    expect((screen.getByLabelText('Ny værdi') as HTMLInputElement).value).toBe('Ugemt rettelse');
+  });
+
+  test('intet ugemt: intet spørgsmål, og listen åbnes', async () => {
+    await gemOgSeHistorik('/redaktion/person/1');
+    expect(screen.queryByRole('button', { name: 'Bliv' })).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText('Ny værdi')).toBeNull());
+  });
+});

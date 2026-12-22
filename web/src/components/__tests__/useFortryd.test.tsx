@@ -24,14 +24,14 @@ test('den viste post alene: udføres uden dialog', async () => {
   render(<Proeve />);
   await expect(spoerg(saet())).resolves.toBe('ok');
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(udfoer).toHaveBeenCalledWith(saet(), false);
+  expect(udfoer).toHaveBeenCalledWith(saet(), false, expect.anything());
 });
 
 test('tvang spørger ikke igen', async () => {
   render(<Proeve />);
   await expect(spoerg(flerePoster(2), true)).resolves.toBe('ok');
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(udfoer).toHaveBeenCalledWith(flerePoster(2), true);
+  expect(udfoer).toHaveBeenCalledWith(flerePoster(2), true, expect.anything());
 });
 
 test('bekræftet: udfaldet kommer fra udførelsen', async () => {

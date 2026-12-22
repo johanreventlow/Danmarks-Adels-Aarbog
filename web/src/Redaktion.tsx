@@ -142,6 +142,11 @@ function kvitteringsPost(change: Change, result: unknown, sted: KvitteringPost |
   const { subjektType: entity, subjektId: id } = change;
   return (entity === 'person' || entity === 'estate') && id ? { entity, id } : undefined;
 }
+
+// Historikpanelets type og id som kvitteringens post.
+const PANEL_ENTITY: Record<string, string> = { coat_of_arms: 'arms', lineage: 'slaegt' };
+const panelPost = ({ type, id }: { type: string; id: number }): KvitteringPost =>
+  ({ entity: PANEL_ENTITY[type] ?? type, id: type === 'slaegt' ? 'generelt' : String(id) });
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
 const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'mediaRettigheder', 'mediaFakta', 'fjernMedia', 'sletRelation', 'sletMediaRelationUdenEvidens', 'tilknytMedia', 'erstatMediaFil', 'udrensMedia', 'saetPortraet', 'saetVaabenmaerke']);
@@ -604,8 +609,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     return ++kvitteringNr.current;
   }, []);
   const [historikMaal, setHistorikMaal] = useState<KvitteringPost | null>(null); // »Se historik« på vej
-  // Den post, der var åben, da skrivningen begyndte (kun redaktionen har historik). Er billedvinduet åbent, er det billedet.
-  const stedVedStartRef = useRef<KvitteringPost | undefined>(undefined);
+  // Den post, der er åben (kun redaktionen har historik). Er billedvinduet åbent, er det billedet.
   const aabentSted = useCallback((): KvitteringPost | undefined => {
     if (session.role !== 'redaktion') return undefined;
     const billede = mediaDetaljeRef.current;
@@ -626,8 +630,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // En ny skrivning fjerner den forrige kvittering og fejl; en fejl fjerner kvitteringen (den hørte til en tidligere skrivning).
   const begyndSkrivning = useCallback(() => {
     saetKvittering(null); setFejlVindue(null); setHistorikMaal(null);
-    stedVedStartRef.current = aabentSted();
-    return stedVedStartRef.current;
+    return aabentSted(); // kalderen holder selv på den: en senere skrivning må ikke flytte denne kvitterings post
   }, [saetKvittering, aabentSted]);
   const visFejl = useCallback((titel: string, tekst: string, linjer: string[] = []) => {
     saetKvittering(null);
@@ -655,14 +658,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // `samlet`: handlingen har flere skrivekald, så ét fundet sæt ville ikke dække den; der slås ikke op.
   const visSvar = useCallback((change: Change,
     res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown; noegle?: string; svarTabt?: true },
-    opts?: { samlet?: boolean; linjer?: string[]; sted?: KvitteringPost }) => {
+    opts: { sted: KvitteringPost | undefined; samlet?: boolean; linjer?: string[] }) => {
     setFejlVindue(null);
     const gemtAfRedaktionen = !res.dryRun && res.direkte && session.role === 'redaktion';
-    const sted = opts && 'sted' in opts ? opts.sted : stedVedStartRef.current;
-    const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts?.linjer,
-      post: gemtAfRedaktionen ? kvitteringsPost(change, res.result, sted) : undefined });
+    const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts.linjer,
+      post: gemtAfRedaktionen ? kvitteringsPost(change, res.result, opts.sted) : undefined });
     // En fortrydelse kan ikke selv fortrydes.
-    if (gemtAfRedaktionen && !opts?.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering') {
+    if (gemtAfRedaktionen && !opts.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering') {
       slaaOp(nr, res.noegle);
     }
   }, [session.role, saetKvittering, slaaOp]);
@@ -1259,9 +1261,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     // svaret ikke sætte fane og udkast i den nu viste editor (review 37).
     const gen = narrativGenRef.current;
     try {
-      begyndSkrivning();
+      const sted = begyndSkrivning();
       const res = await submitChange(change, { dryRun, role });
-      visSvar(change, res);
+      visSvar(change, res, { sted });
       if (!res.dryRun && res.direkte && res.result != null) {
         const nyeSources = await fetchSources();
         setSources(nyeSources); // udgave-listen er global
@@ -1716,7 +1718,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // Henter det viste igen efter en fortrydelse (#552). Kortet, Sammenlign udgaver og kvalitetsarket lytter selv på
   // aendringsRevision. Kaldes gennem en ref, så den altid ser det, der er valgt, når svaret er kommet.
-  const genhentEfterFortryd = async (s: HistorikSaet) => {
+  const genhentEfterFortryd = async (s: HistorikSaet, fortrudtPaa: KvitteringPost | undefined) => {
     let personer: RedPerson[] | undefined;
     if (s.poster.some((p) => p.type === 'person')) {
       try {
@@ -1725,6 +1727,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     }
     const { entity: ent, recordId: id } = valgtRef.current;
+    // Posterne i sættet nævner ikke slægt, linje og våben. Dér afgør fortrydelsens eget sted, om den viste post er berørt.
+    const vedroererDetViste = fortrudtPaa?.entity === ent && fortrudtPaa?.id === id;
     const detalje = mediaDetaljeRef.current?.id;
     if (detalje) {
       void refetchMediaFakta();
@@ -1749,9 +1753,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     } else if (ent === 'media') {
       refreshMediaBibliotek();
     } else if (ent === 'arms') {
-      setVaabenRevision((v) => v + 1);
+      if (vedroererDetViste) setVaabenRevision((v) => v + 1); // nulstiller ejerlisten og dens valg
       refreshObjMedia();
-    } else if (ent === 'slaegt' && slaegtSubjekt) {
+    } else if (ent === 'slaegt' && slaegtSubjekt && vedroererDetViste) {
       const { type, id: subjektId } = slaegtSubjekt;
       // Teksten hentes kun oven i det viste, hvis intet er ugemt, eller redaktøren siger ja.
       forladSikkert(() => { if (erValgt(ent, id)) loadNarrativer(type, subjektId); }, 'narrativ');
@@ -1771,7 +1775,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // Selve fortrydelsen (issue #144, #552): samme submitChange-flow som run(). B9-konflikten (»nyere ændring rører samme
   // data«) går tilbage til kalderen som et eksplicit valg om tvang i stedet for at ende i fejlvinduet.
-  const udfoerFortrydelse = useCallback(async (s: HistorikSaet, force: boolean): Promise<FortrydUdfald> => {
+  const udfoerFortrydelse = useCallback(async (s: HistorikSaet, force: boolean, valgt: { type: string; id: number } | null): Promise<FortrydUdfald> => {
     const { entity: ent, recordId: id } = valgtRef.current;
     const subjekt = { subjektType: ent === 'majorat' ? 'estate' : ent, subjektId: id ?? '' };
     const meldFejl = (e: unknown) => {
@@ -1784,18 +1788,20 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const foer = kvitteringRef.current;
     const egen = foer?.saet?.id === s.id ? foer : null;
     const oprindelig = egen ? egen.oprindeligTekst ?? egen.tekst : '';
+    const fortrudtPaa = valgt ? panelPost(valgt) : egen?.post; // hvor det fortrudte hører til
     let nr = 0;
+    let sted: KvitteringPost | undefined;
     const udfoer = async (change: Change): Promise<FortrydUdfald> => {
       try {
         const res = await submitChange(change, { dryRun, role });
         if (egen && !res.dryRun) {
           setFejlVindue(null);
           saetKvittering({ slags: 'gemt', tekst: medTabtSvar(`Fortrudt: ${oprindelig}`, res.svarTabt), teknisk: tekniskKald(res.call), post: egen.post, fortrudt: true });
-        } else visSvar(change, res);
+        } else visSvar(change, res, { sted });
         if (!res.dryRun) {
           efterFortrydelse();
           if (change.art === 'fortrydNarrativPublicering') setPersonNarrativeRefresh((version) => version + 1);
-          void genhentEfterFortrydRef.current(s);
+          void genhentEfterFortrydRef.current(s, fortrudtPaa);
         }
         return 'ok';
       } catch (e) {
@@ -1810,7 +1816,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         return 'fejl';
       }
     };
-    begyndSkrivning();
+    sted = begyndSkrivning();
     nr = kvitteringNr.current;
     const valg = fortrydValg(s);
     if (valg.slags !== 'tekst') return udfoer({ art: 'fortryd', ...subjekt, payload: { changeSetId: String(s.id), force } });
@@ -1861,10 +1867,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [aendringsRevision]);
 
   const submitNarrativeRecordChange = useCallback(async (change: Change, title: string): Promise<boolean> => {
-    begyndSkrivning();
+    const sted = begyndSkrivning();
     try {
       const res = await submitChange(change, { dryRun, role });
-      visSvar(change, res);
+      visSvar(change, res, { sted });
       return !res.dryRun;
     } catch (e) {
       const raw = String((e as Error)?.message ?? e);
@@ -1964,14 +1970,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     void gemStoryNu(personId);
   };
 
-  // Gennem openRecord og dermed vagten for ugemt tekst; står posten allerede fremme, er der intet at forlade.
+  // Skiftet til listevisningen lukker kvalitetsarkets kildepanel, også når posten allerede er valgt: så spørges der om det.
   const seHistorik = (post: KvitteringPost) => {
     const gaa = () => {
       setHistorikMaal({ ...post });
       if (post.entity === 'person') setPersonVisning('liste');
       openRecord(post.entity, post.id);
     };
-    if (erValgt(post.entity, post.id)) gaa(); else forladSikkert(gaa);
+    forladSikkert(gaa, erValgt(post.entity, post.id) ? 'ocr' : undefined);
   };
 
   const doLogout = () => forladSikkert(() => { signOut().catch(() => {}); onLogout(); });

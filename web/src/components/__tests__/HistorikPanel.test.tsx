@@ -156,7 +156,7 @@ describe('»Fortryd«', () => {
     render(<Panel udfoer={udfoer} />);
     await klikFortryd();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(udfoer.mock.calls).toEqual([[saet(), false]]);
+    expect(udfoer.mock.calls).toEqual([[saet(), false, expect.anything()]]);
   });
 
   test('der fortrydes det sæt, der blev klikket på', async () => {
@@ -190,7 +190,7 @@ describe('»Fortryd«', () => {
     await klikFortryd();
     fireEvent.click(screen.getByRole('button', { name: 'Fortryd for 2 poster' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(udfoer.mock.calls).toEqual([[flerePoster(2), false]]);
+    expect(udfoer.mock.calls).toEqual([[flerePoster(2), false, expect.anything()]]);
   });
 
   test('en anden post end den viste spørger med knappen »Fortryd«', async () => {

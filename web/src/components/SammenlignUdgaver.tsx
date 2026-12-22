@@ -15,7 +15,7 @@ import {
 } from '../data/redaktionRead';
 import { oversaetFejl, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
 import { nyHandling } from '../data/handling';
-import { SkriveKvittering, kvitteringFraSvar, type Kvittering } from './SkriveKvittering';
+import { SkriveKvittering, kvitteringFraSvar, type Kvittering, type KvitteringPost } from './SkriveKvittering';
 import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './BekraeftDialog';
 import { HistorikPanel } from './HistorikPanel';
 import type { useFortryd } from './useFortryd';
@@ -90,9 +90,9 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   /** Arbejdsbordets skrivevej: den afviser efter logout eller brugerskift, så en samlet afvisning ikke fortsætter i en andens navn. */
   send?: typeof submitChange;
   /** En ny skrivning begynder (rydder en gammel kvittering). */
-  onBegynd?: () => void;
+  onBegynd?: () => KvitteringPost | undefined | void; // posten, skrivningen begyndte på: gives videre til onSvar
   /** Svaret på en skrivning (øvelse eller LIVE) vises som kvittering af ejeren; uden den viser komponenten selv én. */
-  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown; noegle?: string; svarTabt?: true }, opts?: { samlet?: boolean }) => void;
+  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown; noegle?: string; svarTabt?: true }, opts: { sted: KvitteringPost | undefined; samlet?: boolean }) => void;
   // Historikpanelet for udgavens publiceringer (#552); uden `fortryd` vises det ikke.
   revision?: number;
   /** Tæller op efter en fortrydelse: fanen henter sine data igen. */
@@ -381,10 +381,10 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     faelles?: string, // nøglen, når handlingen har flere skrivekald
   ): Promise<boolean> => {
     setBusy(key); setFejl(null); setEgenKvittering(null);
-    onBegynd?.();
+    const sted = onBegynd?.() || undefined;
     try {
       const result = await send(change, { dryRun, role, noegle: faelles });
-      if (onSvar) onSvar(change, result, ...(faelles === undefined ? [] : [{ samlet: true }]));
+      if (onSvar) onSvar(change, result, { sted, ...(faelles === undefined ? {} : { samlet: true }) });
       else setEgenKvittering(kvitteringFraSvar(change, result));
       if ('dryRun' in result && result.dryRun) return false; // øvetilstand: intet er gemt, så intet nulstilles
       await onSuccess?.(result);

@@ -40,7 +40,9 @@ function tillaeg(s: HistorikSaet): string {
   }
 }
 
-export function useFortryd(udfoer: (s: HistorikSaet, force: boolean) => Promise<FortrydUdfald>): {
+type Valgt = { type: string; id: number } | null; // posten, hvis historikpanel fortrydelsen kom fra; null: kvitteringen
+
+export function useFortryd(udfoer: (s: HistorikSaet, force: boolean, valgt: Valgt) => Promise<FortrydUdfald>): {
   fortryd: (s: HistorikSaet, valgt: { type: string; id: number } | null, force?: boolean) => Promise<FortrydUdfald>;
   dialog: ReactNode;
 } {
@@ -53,7 +55,7 @@ export function useFortryd(udfoer: (s: HistorikSaet, force: boolean) => Promise<
 
   const fortryd = useCallback((s: HistorikSaet, valgt: { type: string; id: number } | null, force = false) => {
     // Tvang vælges kun efter en konflikt, altså efter at der er sagt ja én gang.
-    if (force || !skalVisePoster(s, valgt)) return udfoerRef.current(s, force);
+    if (force || !skalVisePoster(s, valgt)) return udfoerRef.current(s, force, valgt);
     return new Promise<FortrydUdfald>((resolve, reject) => {
       spoergRef.current({
         titel: 'Fortryd ændringen?',
@@ -62,7 +64,7 @@ export function useFortryd(udfoer: (s: HistorikSaet, force: boolean) => Promise<
         fortrydelse: tillaeg(s),
         annuller: () => resolve('afbrudt'),
         // Dialogen lukker straks: fortrydelsen kan selv stille et spørgsmål (ugemt tekst), som ikke må ligge under den.
-        udfoer: async () => { udfoerRef.current(s, false).then(resolve, reject); },
+        udfoer: async () => { udfoerRef.current(s, false, valgt).then(resolve, reject); },
       });
     });
   }, []);

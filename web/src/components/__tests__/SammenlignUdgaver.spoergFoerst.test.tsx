@@ -238,6 +238,18 @@ describe('Afvis alle kandidater', () => {
     expect(onSvar.mock.calls.map((c) => c[2])).toEqual([{ samlet: true }, { samlet: true }]);
   });
 
+  test('posten fra handlingens start følger med svaret', async () => {
+    kandidater(2);
+    const onSvar = vi.fn();
+    const sted = { entity: 'source', id: '7' };
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} onSvar={onSvar} onBegynd={() => sted} />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Markér som ny person' }));
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Afvis kandidaterne' }));
+    await waitFor(() => expect(onSvar).toHaveBeenCalledTimes(2));
+    expect(onSvar.mock.calls.map((c) => c[2])).toEqual([{ sted, samlet: true }, { sted, samlet: true }]);
+  });
+
   // M1: en fejl midtvejs stopper rækken; fejlen står tilbage, og kvitteringen lover ikke, at alle er afvist.
   test('stopper ved første fejl, og fejlen bliver stående uden en kvittering om fuld succes', async () => {
     kandidater(2);
