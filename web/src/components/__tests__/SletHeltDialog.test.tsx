@@ -242,7 +242,7 @@ it('viser, hvor navnet stadig står i ændringsloggen, med uddrag, person og for
   expect(screen.getByText(/Påstande · 2 ændringer · senest 1\.12\.2026/)).toBeTruthy();
   expect(screen.getByText(/kun fornavn og efternavn/)).toBeTruthy();
   expect(screen.getByText(/Der er søgt efter: Rå profil, Rå Gammelnavn/)).toBeTruthy();
-  expect(screen.getByText(/finder ikke stavevarianter eller omskrivninger som »hans enke«/)).toBeTruthy();
+  expect(screen.getByText(/finder ikke fornavne uden slægtsnavn, stavevarianter eller omskrivninger som »hans enke«/)).toBeTruthy();
 });
 it('siger til, når kun de første fund vises', async () => {
   setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: true, navne: ['Rå profil'], antal: 250, fund: [fund()] }));
@@ -250,7 +250,7 @@ it('siger til, når kun de første fund vises', async () => {
 });
 it('ingen fund vises med samme forbehold', async () => {
   setup(); await screen.findByText('Navnet blev ikke fundet i ændringsloggens tekster om andre.');
-  expect(screen.getByText(/finder ikke stavevarianter/)).toBeTruthy();
+  expect(screen.getByText(/finder ikke fornavne uden slægtsnavn/)).toBeTruthy();
 });
 it('uden et søgbart navn siger dialogen, at der ikke er søgt', async () => {
   setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: false, navne: [], antal: 0, fund: [] }));
@@ -260,7 +260,16 @@ it('uden et søgbart navn siger dialogen, at der ikke er søgt', async () => {
 it('en fejlet logsøgning spærrer ikke for sletningen og ligner ikke »ingen fund«', async () => {
   const props = setup(preview(), undefined, vi.fn().mockRejectedValue({ code: '57014', message: 'canceling statement due to statement timeout' }));
   await screen.findByText(/Ændringsloggen kunne ikke gennemsøges/);
+  fireEvent.click(screen.getByRole('button', { name: 'Søg igen' }));
+  await waitFor(() => expect(props.loadNavnILog).toHaveBeenCalledTimes(2));
+  await screen.findByText(/Ændringsloggen kunne ikke gennemsøges/);
+  expect(props.loadPreview).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/blev ikke fundet/)).toBeNull();
   await typeId(); fireEvent.click(button());
   await waitFor(() => expect(props.execute).toHaveBeenCalledTimes(1));
+});
+it('siger, at brugernavnet bliver stående, når personen selv er bruger', async () => {
+  setup(); await screen.findByText(/Brugernavnet bliver stående ved de ændringer, personen har lavet/);
+  cleanup(); setup(preview({ levende_bruger: false }));
+  await screen.findByText(/blev ikke fundet/); expect(screen.queryByText(/Brugernavnet/)).toBeNull();
 });

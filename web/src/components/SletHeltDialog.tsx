@@ -72,11 +72,14 @@ function kontrolListe(poster: KontrolPost[]) {
 
 // #783 trin 1: hvor navnet bliver stående i ændringsloggen efter sletningen. Kun til orientering; intet rettes herfra.
 type NavnILogTilstand = { tilstand: 'soeger' } | { tilstand: 'fejl' } | { tilstand: 'svar'; svar: NavnILog };
-function NavnILogAfsnit({ t }: { t: NavnILogTilstand }) {
+function NavnILogAfsnit({ t, igen }: { t: NavnILogTilstand; igen: () => void }) {
   if (t.tilstand === 'soeger') return <p role="status">Søger efter navnet i ændringsloggen…</p>;
-  if (t.tilstand === 'fejl') return <p>Ændringsloggen kunne ikke gennemsøges, så navnet kan stadig stå i gamle tekster om andre. Hent en ny forhåndsvisning for at prøve igen. Du kan godt slette imens.</p>;
+  if (t.tilstand === 'fejl') return <>
+    <p>Ændringsloggen kunne ikke gennemsøges, så navnet kan stadig stå i gamle tekster om andre. Du kan slette alligevel, men så kan navnet ikke søges frem bagefter.</p>
+    <button type="button" onClick={igen}>Søg igen</button>
+  </>;
   const { soegt, navne, antal, fund } = t.svar;
-  if (!soegt) return <p>Der er ikke søgt i ændringsloggen, fordi profilen ikke har et navn på mindst to ord. Navnet kan stadig stå i gamle tekster om andre.</p>;
+  if (!soegt) return <p>Der er ikke søgt i ændringsloggen, fordi profilen ikke har både et fornavn og et slægtsnavn. Navnet kan stadig stå i gamle tekster om andre.</p>;
   return <>
     {antal === 0 ? <p>Navnet blev ikke fundet i ændringsloggens tekster om andre.</p>
       : <p><b>Navnet står stadig {antal} {antal === 1 ? 'sted' : 'steder'} i ændringsloggen, også efter sletningen.</b></p>}
@@ -90,7 +93,7 @@ function NavnILogAfsnit({ t }: { t: NavnILogTilstand }) {
         {f.match === 'kort' && ' · kun fornavn og efternavn, kan være en anden person'}
       </div>
     </li>)}</ul>}
-    <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti.</p>
+    <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke fornavne uden slægtsnavn, stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti.</p>
   </>;
 }
 
@@ -135,6 +138,7 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personId, loadPreview, revision, dryRun]);
   // Søgningen venter på forhåndsvisningen, så de to tunge kald ikke kører samtidig. Den påvirker aldrig canDelete.
+  const [soegning, setSoegning] = useState(0);
   const [navnILog, setNavnILog] = useState<NavnILogTilstand>({ tilstand: 'soeger' });
   useEffect(() => {
     if (!preview) return;
@@ -143,7 +147,7 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
     loadNavnILog(personId).then((svar) => { if (active) setNavnILog({ tilstand: 'svar', svar }); })
       .catch(() => { if (active) setNavnILog({ tilstand: 'fejl' }); });
     return () => { active = false; };
-  }, [preview, personId, loadNavnILog]);
+  }, [preview, personId, loadNavnILog, soegning]);
   const done = result?.kind === 'completed';
   const canDelete = !!preview && !loading && !busy && !done && !error
     && typedId === personId && preview.blokeringer.length === 0;
@@ -224,7 +228,8 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
           </details>;
         })()}
         <h3>Navnet i ændringsloggen</h3>
-        <NavnILogAfsnit t={navnILog} />
+        <NavnILogAfsnit t={navnILog} igen={() => setSoegning((n) => n + 1)} />
+        {preview.levende_bruger && <p>Personen er selv bruger. Brugernavnet bliver stående ved de ændringer, personen har lavet, og er ikke med i søgningen.</p>}
         <label>Skriv personens id for at bekræfte
           <input aria-label="Personens id" value={typedId} onChange={(e) => setTypedId(e.target.value)} disabled={busy || done} autoComplete="off" />
         </label>
