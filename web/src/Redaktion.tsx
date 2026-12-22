@@ -21,7 +21,7 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange as sendAendring, describeCall, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
@@ -30,6 +30,7 @@ import { tekniskKald } from './data/aendringTekst';
 import { Dialog } from './components/kortredaktoer/Dialog';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel } from './components/HistorikPanel';
+import { kildeAf } from './data/kildeAf';
 import { useFortryd, type FortrydUdfald } from './components/useFortryd';
 import { GodsRedigering } from './components/GodsRedigering';
 import { VaabenEjere } from './components/VaabenEjere';
@@ -104,12 +105,12 @@ const TOM_MEDIAFORM = { slags: MEDIA_SLAGS_STANDARD as string, titel: '', kunstn
 type MediaDedupState = {
   existing: MediaDedupHit; built: BuiltVariants; target: MediaDedupTarget; alreadyLinked: boolean;
 };
+// Det, der står på en række i Embeder & godser i stedet for krydset.
+type Beskyttet = { chip: string; tekst?: string; handling?: React.ReactNode };
 // Forklaringen ved en række, der er læst ud af bogen (hverv/godser): ingen fjern-handling, kun rettelse.
 const BOGENS_UDSAGN = { chip: 'Fra bogen', tekst: 'Bogens udsagn slettes ikke. Er det læst forkert, rettes det.' };
 // Kunne bogens påstande ikke slås op, kan rækken hverken påstås fra bogen eller fjernes (sikker standard).
 const KILDE_UKENDT = { chip: 'Kilden kunne ikke kontrolleres', tekst: 'Rækken kan ikke fjernes, før kilden er kontrolleret.' };
-// Fortrydelsesløfter i bekræftelserne (#552): kun det, der faktisk kan fortrydes, må siges at kunne det.
-const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
 const OPRETTELSE_FORTRUDT = 'Posten findes ikke længere: oprettelsen er fortrudt.';
 const feltEtiket = (felt: string) => [...FELT_DEFS, ...EKSTRA_FELT_DEFS].find(([k]) => k === felt)?.[1] ?? felt;
 // Nøgler i registret over ugemte formularer (data/ugemt.ts).
@@ -124,7 +125,14 @@ const NY_UDGAVE_NOEGLE = 'narrativ:ny-udgave';
 // Et fieldset uden eget udseende: låser alle felter i én formular, mens den gemmes.
 const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
 const foraeldetBjaelke: React.CSSProperties = { position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', gap: 12, padding: '9px 18px', background: T.surfaceGround, borderBottom: `1px solid ${T.danger}`, color: T.danger, fontSize: 13 };
-const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
+const FEJLAGTIG_KOPI = 'Er det en fejlagtig kopi, kan oprettelsen fortrydes i godsets historik.';
+// Forklaringen ved en række i Embeder & godser. Kun 'ingen' har et kryds; et gods, redaktionen selv har tilføjet, får
+// desuden kilden og »Træk tilbage« (godsRaekke).
+const beskyttelse = (r: PersonRelation): Beskyttet | undefined => {
+  if (r.oprindelse === 'ingen') return undefined;
+  if (r.oprindelse === 'redaktion') return { chip: 'Tilføjet af redaktionen' };
+  return r.oprindelse === 'bog' ? BOGENS_UDSAGN : KILDE_UKENDT;
+};
 // Siderne, der har et historikpanel (historikAfsnit); »Se historik« i kvitteringen går kun dertil.
 const HISTORIK_SIDER = new Set(['person', 'estate', 'majorat', 'family', 'slaegt', 'arms', 'media']);
 /**
@@ -193,26 +201,9 @@ const ENTITY_DB: Record<string, { type: string; felt: string }> = {
   majorat: { type: 'majorat', felt: 'navn' },
   media: { type: 'media', felt: 'titel' },
 };
-const konklusionAf = (f: FeltEvidens): Oplysning | undefined => f.oplysninger.find((o) => o.erKonklusion) ?? f.oplysninger[0];// Eksporteret for testbarhed. Redaktionelt tilføjede oplysninger (opretFakta/tilfoejOplysning/
-// redigerOplysning) har ALDRIG en linket source (source_id er hardkodet NULL i red_*_fakta —
-// "PoC: kilde er fritekst", schema.sql) — deres eneste kilde-spor er citat_tekst (fritekst-feltet
-// redaktøren selv udfylder). At kun vise sourceTitel/side betød derfor at ALLE redaktionelt
-// tilføjede oplysninger fremstod som "ingen kilde", selvom redaktøren rent faktisk havde
-// indtastet en kildeangivelse (brugerfund 2026-07-23).
-export const kildeAf = (o: Oplysning): string => {
-  const k = o.kilder[0];
-  if (!k) return 'ingen kilde';
-  // #389: samme regel som databasens udgavens_ord — en citation er kun »vurdering«, når den er sekundær, påstanden
-  // er redaktørens egen (uforanderlig === false; mangler feltet, regnes den som importeret) og kilden er en DAA-udgave.
-  const vurdering = k.kvalitet === 'sekundær' && o.uforanderlig === false && k.sourceSlags === 'DAA-udgave';
-  // #388: citation.side er PDF-siden; vis kun bogens trykte side (side_trykt), ellers kun værket — som læserfladen.
-  const kilde = [k.sourceUdgave ?? k.sourceTitel, k.sideTrykt ? `s. ${k.sideTrykt}` : null].filter(Boolean).join(', ');
-  // Noten (citat_tekst) vises kun på redaktørens egen påstand (uforanderlig === false) med en citation, der har kvalitet,
-  // dvs. bundet gennem kildevælgeren. En importeret citations citat_tekst er bogens ordlyd, og #388's 22 scriptbundne
-  // rettelser (kvalitet NULL) har en citat_tekst, der gentager hele kildeangivelsen — den ville stå dobbelt (valg A 1/12).
-  const note = o.uforanderlig === false && k.kvalitet != null && k.citatTekst ? ` · ${k.citatTekst}` : '';
-  return (kilde ? `${kilde}${note}${vurdering ? ' (vurdering)' : ''}` : '') || k.citatTekst || 'ingen kilde';
-};
+const konklusionAf = (f: FeltEvidens): Oplysning | undefined => f.oplysninger.find((o) => o.erKonklusion) ?? f.oplysninger[0];
+// Eksporteret for testbarhed.
+export { kildeAf };
 
 // #389: databasens kildefejl (ERRCODE 22023) har formen »KILDE_<KODE>: <dansk tekst>«. Teksten (uden koden) vises ved
 // kildefeltet; null = ikke en kildefejl (den går som før til det fælles panel).
@@ -671,6 +662,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [session.role, saetKvittering, slaaOp]);
 
   const role = session?.role;
+  const rolleRef = useRef(role);
+  rolleRef.current = role;
   // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
   // har afgjort en konflikt. En fejl viser intet tal (aldrig »0«, som ville ligne en tom kø).
   const [konfliktAntal, setKonfliktAntal] = useState<number | null>(null);
@@ -1137,7 +1130,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     familieModelRef.current = modelRef.current;
     fetchPersonFamilie(id, modelRef.current).then((v) => { if (aktuel()) setFamilie(v); })
       .catch((e) => { if (aktuel()) setFamilie((cur) => cur ?? { somPartner: [], somBarn: [] }); meld(e); });
-    fetchPersonRelationer(id).then((v) => { if (aktuel()) setRelationer(v); })
+    fetchPersonRelationer(id, { redaktion: rolleRef.current === 'redaktion' }).then((v) => { if (aktuel()) setRelationer(v); })
       .catch((e) => { if (aktuel()) setRelationer((cur) => cur ?? []); meld(e); });
     fetchSammeSomLinks(id).then((v) => { if (aktuel()) setSammeSom(v); }).catch(meld);
     if (!opts?.skipMedia) {
@@ -1573,7 +1566,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         <div style={{ marginTop: 6 }}>{andreAnvendelser(m.id, relationId)}</div>
         {bekraeftUgemt(ugemt)}
       </>,
-      knap: 'Fjern billedet', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      knap: 'Fjern billedet', fortrydelse: kanFortrydesTekst('red_slet_relation'), farlig: true,
       udfoer: async () => {
         // Teksten bliver stående, til billedet er fjernet: ved øvelse og fejl er intet tabt.
         if (ugemt.length) bekraeftetVaekRef.current = m.id;
@@ -3092,7 +3085,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             titel: 'Fjern oplysningen fra siden?',
             tekst: <>{bekraeftLinje('Oplysning', faktatype ? (MEDIA_FAKTA_ETIKET[faktatype] ?? faktatype) : 'billedoplysning')}
               {bekraeftLinje('Nuværende værdi', vist?.vaerdi || '—')}</>,
-            knap: 'Fjern oplysningen', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+            knap: 'Fjern oplysningen', fortrydelse: kanFortrydesTekst('red_tilbagetraek_fakta'), farlig: true,
             udfoer: async () => {
               // mediaId fortæller kvitteringen, at det er en billedoplysning (subjektType er personen, når vinduet er åbnet derfra).
               // Det indgår ikke i RPC-kaldet.
@@ -3392,7 +3385,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                     spoerg({
                       titel: 'Slet oplysningen?',
                       tekst: <>{bekraeftLinje('Felt', felt)}{bekraeftLinje('Værdi', vist)}{bekraeftLinje('Kilde', kilde)}</>,
-                      knap: 'Slet oplysning', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+                      knap: 'Slet oplysning', fortrydelse: kanFortrydesTekst('red_slet_oplysning'), farlig: true,
                       udfoer: () => run({ art: 'sletOplysning', subjektType: 'person', subjektId: pid, assertionId }, 'Slet oplysning'),
                     });
                   }}
@@ -3452,9 +3445,43 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       spoerg({
         titel,
         tekst: <>{bekraeftLinje('Navn', r.navn)}{r.rolle ? bekraeftLinje('Rolle', r.rolle) : null}{r.periode ? bekraeftLinje('Periode', r.periode) : null}</>,
-        knap, fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+        knap, fortrydelse: kanFortrydesTekst('red_slet_relation'), farlig: true,
         udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId }, label),
       });
+    };
+    // Redaktionens eget ejerforhold (oprindelse 'redaktion'): hele udsagnet trækkes tilbage i ét fortrydeligt sæt.
+    const spoergTraekTilbage = (r: PersonRelation, subjektId: string) => {
+      const relationId = String(r.relationId);
+      spoerg({
+        titel: 'Træk ejerforholdet tilbage?',
+        tekst: <>{bekraeftLinje('Gods', r.navn)}{r.rolle ? bekraeftLinje('Rolle', r.rolle) : null}{r.periode ? bekraeftLinje('Periode', r.periode) : null}{r.kildeTekst ? bekraeftLinje('Kilde', r.kildeTekst) : null}</>,
+        knap: 'Træk tilbage', fortrydelse: kanFortrydesTekst('red_slet_relation'), farlig: true,
+        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId }, 'Træk ejerforholdet tilbage'),
+      });
+    };
+    const godsRaekke = (r: PersonRelation) => {
+      const meta = [r.rolle, r.periode].filter(Boolean).join(' · ');
+      const fjern = () => spoergFjernRelation('Fjern godset?', 'Fjern godset', r, pid, 'Fjern gods');
+      let beskyttet = beskyttelse(r);
+      if (r.oprindelse === 'redaktion') {
+        beskyttet = {
+          chip: ['Tilføjet af redaktionen', r.kildeTekst].filter(Boolean).join(' · '),
+          handling: (
+            <button type="button" onClick={() => spoergTraekTilbage(r, pid)} aria-label={`Træk tilbage ${r.navn}${meta ? ` · ${meta}` : ''}`}
+              style={{ background: 'none', border: 0, padding: 0, marginTop: 3, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>Træk tilbage</button>
+          ),
+        };
+      } else if (r.oprindelse === 'bog' && role === 'redaktion') {
+        // Historikken er redaktionens. seHistorik spørger først, hvis noget er ugemt.
+        beskyttet = {
+          chip: BOGENS_UDSAGN.chip, tekst: `${BOGENS_UDSAGN.tekst} ${FEJLAGTIG_KOPI}`,
+          handling: (
+            <Link href={redaktionPath('estate', r.objektId)} onNavigate={() => seHistorik({ entity: 'estate', id: r.objektId })}
+              style={{ display: 'inline-block', marginTop: 3, fontSize: 12, fontWeight: 600, color: T.bordeaux }}>Se historik på godset</Link>
+          ),
+        };
+      }
+      return linkRow(r.navn, meta, fjern, undefined, undefined, beskyttet);
     };
     // aabn (valgfri): gør navnet til et ægte link til den person (kun for person-rækker, ikke
     // hverv/godser). Sti og handler ligger i ÉT objekt, så et kaldested ikke kan give det ene
@@ -3464,7 +3491,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     // kontrolleres). Er den sat, står chippen i stedet for krydset, og forklaringen er synlig tekst (ikke kun en title),
     // så den kan læses uden mus. Krydset er en ægte knap med navn (»Fjern <navn> · <rolle/periode>«), så det kan nås og
     // læses op med tastatur og skærmlæser, og to rækker med samme navn kan skelnes.
-    const linkRow = (navn: string, meta: string, onRemove: () => void, extra?: React.ReactNode, aabn?: { href: string; onNavigate: () => void }, beskyttet?: { chip: string; tekst: string }) => (
+    const linkRow = (navn: string, meta: string, onRemove: () => void, extra?: React.ReactNode, aabn?: { href: string; onNavigate: () => void }, beskyttet?: Beskyttet) => (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 10, padding: '8px 11px', marginBottom: 6 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           {aabn ? (
@@ -3476,11 +3503,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, lineHeight: 1.05, cursor: 'default', display: 'inline-flex', alignItems: 'center', gap: 5 }}>{navn}</div>
           )}
           {meta && <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{meta}</div>}
-          {beskyttet && <div style={{ fontSize: 11.5, color: T.inkMuted, marginTop: 2 }}>{beskyttet.tekst}</div>}
+          {beskyttet?.tekst && <div style={{ fontSize: 11.5, color: T.inkMuted, marginTop: 2 }}>{beskyttet.tekst}</div>}
+          {beskyttet?.handling}
         </div>
         {extra}
         {beskyttet ? (
-          <span style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk, flex: 'none' }}>{beskyttet.chip}</span>
+          <span style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk, maxWidth: '45%', textAlign: 'right' }}>{beskyttet.chip}</span>
         ) : (
           <button type="button" onClick={onRemove} aria-label={`Fjern ${navn}${meta ? ` · ${meta}` : ''}`} title="Fjern"
             style={{ background: 'none', border: 'none', padding: '2px 4px', color: '#bcae93', fontSize: 14, cursor: 'pointer', flex: 'none' }}>✕</button>
@@ -3578,7 +3606,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern embedet?', 'Fjern embedet', r, pid, 'Fjern hverv'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
               {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods (med kilde)', 10,
                 'Vælg gods — kilden udfyldes på godsets side', role === 'redaktion')}
-              {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern godset?', 'Fjern godset', r, pid, 'Fjern gods'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
+              {godser.length ? godser.map(godsRaekke) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
               {subHeader('Samme person', () => setPicker({ kind: 'sammeSom' }), '+ Marker som samme person', 10)}
               {sammeSom.length ? sammeSom.map((l) => {
                 const modpart = persons.find((p) => p.id === l.modpartId);
@@ -3597,7 +3625,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                     spoerg({
                       titel: 'Er det ikke samme person?',
                       tekst: <>{bekraeftLinje('Person', denne)}{bekraeftLinje('Markeret som samme som', modNavnMedAar)}<div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
-                      knap: 'Fjern linket', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+                      knap: 'Fjern linket', fortrydelse: kanFortrydesTekst('red_fjern_samme_som'), farlig: true,
                       udfoer: () => run({ art: 'fjernSammeSom', subjektType: 'person', subjektId: pid, relationId }, 'Fjern samme-person-link'),
                     });
                   },
@@ -4261,7 +4289,7 @@ function ForaeldreUkendtControl({ personId, run, spoerg, sources, kildelisteFejl
     spoerg({
       titel: 'Fjern oplysningen fra siden?',
       tekst: <>{bekraeftLinje('Oplysning', 'Forældre ukendt')}{bekraeftLinje('Nuværende værdi', gradeLabel(mk.grade))}{markeretKilde ? bekraeftLinje('Kilde', markeretKilde) : null}</>,
-      knap: 'Fjern oplysningen', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      knap: 'Fjern oplysningen', fortrydelse: kanFortrydesTekst('red_tilbagetraek_fakta'), farlig: true,
       udfoer: async () => {
         const res = await run({ art: 'tilbagetraekFakta', subjektType: 'person', subjektId: personId, factId }, 'Fjern forældre-ukendt');
         if (res && !res.dryRun) genindlaes();

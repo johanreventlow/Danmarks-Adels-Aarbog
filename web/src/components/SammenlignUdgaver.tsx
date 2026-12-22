@@ -6,7 +6,7 @@ import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } fro
 import {
   buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
   udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver,
-  type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild,
+  type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild, kanFortrydesTekst,
 } from '@daa/core';
 import {
   fetchSources, fetchMatchPersoner, fetchIkkeSammeSomPar, fetchSammeSomPar, fetchFamilyGraph,
@@ -80,7 +80,6 @@ function foldAdvice(grund: string): string | null {
   return null;
 }
 
-const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
 const antalPersoner = (n: number) => `${n} ${n === 1 ? 'person' : 'personer'}`;
 // Det, redaktøren skal vide, før noget publiceres (samme ordlyd ved »valgte« og »hele udgaven«).
 const PUBLICERING_FORBEHOLD: ReactNode = 'Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.';
@@ -449,7 +448,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
       tekst: <>{bekraeftLinje('Person', visning(byId.get(aId)))}
         {par ? bekraeftLinje('Markeret som samme som', visning(byId.get(par.aId === aId ? par.bId : par.aId))) : null}
         <div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
-      knap: 'Fjern linket', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      knap: 'Fjern linket', fortrydelse: kanFortrydesTekst('red_fjern_samme_som'), farlig: true,
       udfoer: () => fortrydSammeSom(relationId, aId),
     });
   };
@@ -506,7 +505,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     spoerg({
       titel: `Publicér ${antalPersoner(ids.length)}?`,
       tekst: <div>{PUBLICERING_FORBEHOLD}</div>,
-      knap: `Publicér ${antalPersoner(ids.length)}`, fortrydelse: KAN_IKKE_FORTRYDES,
+      knap: `Publicér ${antalPersoner(ids.length)}`, fortrydelse: kanFortrydesTekst('red_publicer_personer'),
       udfoer: async () => {
         const lykkedes = await run({ art: 'publicerPersoner', subjektType: 'person', subjektId: ids[0],
           payload: { personIds: ids } }, 'publicer', () => setRefresh((r) => r + 1));
@@ -532,7 +531,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
       tekst: <>{bekraeftLinje('Udgave', kildeNavn)}
         <div style={{ marginTop: 6 }}>{PUBLICERING_FORBEHOLD}</div>
         <div style={{ marginTop: 6 }}>Alle endnu skjulte personer fra udgaven publiceres på én gang, også dem der ikke er bekræftet eller afvist endnu. Brug kun, når gennemgangen af hele udgaven er færdig.</div></>,
-      knap: `Publicér mindst ${antalPersoner(antalStaged)}`, fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      knap: `Publicér mindst ${antalPersoner(antalStaged)}`, fortrydelse: kanFortrydesTekst('red_publicer_udgave'), farlig: true,
       udfoer: () => run(
         { art: 'publicerUdgave', subjektType: 'source', subjektId: String(kildeId) },
         'publicer-udgave',

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { erRelativOrdlyd } from '@daa/core';
+import { erRelativOrdlyd, kanFortrydesTekst } from '@daa/core';
 import type { Change } from '../data/redaktionWrite';
 import { hentFaktaDetaljer, hentNavneformer, hentStedRegister, type Navneform, type RegisterSted } from '../data/kortredaktoer';
 import { T } from '../theme';
@@ -104,7 +104,7 @@ export function SkiftStedDialog({ factId, stedId, stedNavn, label, send, onLuk }
     <Dialog titel="Skift sted" onLuk={luk}>
       <fieldset disabled={skriver} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, fontSize: 13 }}>
         <p style={{ margin: '6px 0 0' }}>
-          {label}: {stedNavn ? `nu ${stedNavn}` : 'intet sted nu'}. Ingen kilde kræves; ændringen kan fortrydes i det nye steds historik.
+          {label}: {stedNavn ? `nu ${stedNavn}` : 'intet sted nu'}. Ingen kilde kræves. {kanFortrydesTekst('sted_flyt_fakta')}
         </p>
         {nu === undefined ? <p role="status">Henter præciseringen…</p> : null}
         {nu === 'fejl' ? <p role="alert" style={{ color: T.danger }}>Præciseringen kunne ikke læses. Luk og prøv igen.</p> : null}

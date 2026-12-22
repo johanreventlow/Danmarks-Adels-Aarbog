@@ -238,7 +238,7 @@ test('slet påstand spørger først: felt, værdi og kilde vises, Annullér send
   const d = await screen.findByRole('dialog');
   expect(within(d).getByRole('heading', { name: 'Slet oplysningen?' })).toBeTruthy();
   for (const t of ['Vielse', '1802', 'Udgave B']) expect(d.textContent).toContain(t);
-  expect(d.textContent).toContain('Kan endnu ikke fortrydes herfra.');
+  expect(d.textContent).toContain('Kan fortrydes i kvitteringen og under Historik.');
   expect(mocks.submitChange).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(within(d).getByRole('button', { name: 'Annullér' }));
   fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));

@@ -8,6 +8,7 @@
 // Stedet kan endnu ikke rettes her: det står på selve faktummet, og ingen skrivefunktion sætter det.
 // Komponenten skriver aldrig selv; alle kald går gennem `run` (dry-run/LIVE, skrivedialog).
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { kanFortrydesTekst } from '@daa/core';
 import { T } from '../theme';
 import { datoGraenserFor, type Change } from '../data/redaktionWrite';
 import { nudgeOrdinal, type SourceRow } from '../data/redaktionRead';
@@ -100,7 +101,7 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
       tekst: <>{bekraeftLinje('Felt', BEGIVENHED_TEKST[b.faktatype])}{bekraeftLinje('Værdi', p.dateRaw || 'uden dato')}
         {bekraeftLinje('Kilde', p.sourceIds.length ? p.sourceIds.map(kildeNavn).join(' · ') : 'Kilde ikke registreret')}
         {egen && bekraeftUgemt(ugemteLinjer(`${praefiks}:${formularNoegle(egen)}`))}</>,
-      knap: 'Slet oplysning', fortrydelse: 'Kan endnu ikke fortrydes herfra.', farlig: true,
+      knap: 'Slet oplysning', fortrydelse: kanFortrydesTekst('red_slet_oplysning'), farlig: true,
       udfoer: async () => {
         const slettet = await skriv({ art: 'sletOplysning', subjektType: 'family', subjektId: familyId, assertionId }, 'Slet påstand');
         if (slettet && egen) luk(egen); // teksten er nævnt ovenfor

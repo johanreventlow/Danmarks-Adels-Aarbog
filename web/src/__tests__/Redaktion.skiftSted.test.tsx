@@ -136,6 +136,13 @@ describe('Redaktion — Skift sted (#775)', () => {
     expect(screen.getByRole('button', { name: 'Skift sted' })).toBeTruthy();
   });
 
+  test('dialogen lover kun det, databasen kan: fortryd i kvitteringen og under Historik', async () => {
+    await aabnKort('1 oplysning');
+    fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Ingen kilde kræves. Kan fortrydes i kvitteringen og under Historik.');
+  });
+
   test('faktum uden sted viser »Sted: intet«', async () => {
     mocks.fetchPersonEvidence.mockResolvedValue(evidens(fakta({})));
     await aabnKort('1 oplysning');

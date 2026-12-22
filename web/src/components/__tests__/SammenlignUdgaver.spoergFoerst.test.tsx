@@ -69,7 +69,7 @@ describe('Publicér valgte', () => {
     const d = await dialog();
     expect(within(d).getByRole('heading', { name: 'Publicér 2 personer?' })).toBeTruthy();
     expect(d.textContent).toContain('Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.');
-    expect(d.textContent).toContain('Kan endnu ikke fortrydes herfra.');
+    expect(d.textContent).toContain('Kan fortrydes i kvitteringen og under Historik.');
     expect(document.activeElement).toBe(within(d).getByRole('button', { name: 'Annullér' }));
     expect(mocks.submitChange).not.toHaveBeenCalled();
     fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
@@ -159,7 +159,7 @@ describe('Publicér hele udgaven', () => {
     expect(d.textContent).toContain('2018-20');
     expect(d.textContent).toContain('Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.');
     expect(d.textContent).toContain('ikke er bekræftet eller afvist'); // hele udgaven tager også de uafklarede med
-    expect(d.textContent).toContain('Kan endnu ikke fortrydes herfra.');
+    expect(d.textContent).toContain('Kan fortrydes i kvitteringen og under Historik.');
     fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
     expect(mocks.submitChange).not.toHaveBeenCalled();
     klik('Publicér hele udgaven');
@@ -318,7 +318,7 @@ describe('Fortryd samme person', () => {
     }]);
   };
 
-  test('spørger med begge navne, og lover ikke, at det kan fortrydes', async () => {
+  test('spørger med begge navne, og siger, at det normalt kan fortrydes', async () => {
     opsaet();
     render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
     fireEvent.click(await screen.findByRole('button', { name: /Historik/ }));
@@ -327,8 +327,7 @@ describe('Fortryd samme person', () => {
     expect(within(d).getByRole('heading', { name: 'Er det ikke samme person?' })).toBeTruthy();
     expect(d.textContent).toContain('Alfa Eksempel');
     expect(d.textContent).toContain('Gamma Eksempel');
-    expect(d.textContent).toContain('Kan endnu ikke fortrydes herfra.');
-    expect(d.textContent).not.toContain('historik');
+    expect(d.textContent).toContain('Kan normalt fortrydes under Historik.');
     expect(mocks.submitChange).not.toHaveBeenCalled();
     fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
     expect(mocks.submitChange).not.toHaveBeenCalled();
