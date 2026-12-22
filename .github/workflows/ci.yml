@@ -936,17 +936,18 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694 og steder-slet er pensioneret (tests/ikke-i-ci.txt): deres blokke står ikke længere
-      # sidst. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen upgrade-test.
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet og fortryd-kaskade er pensioneret (tests/ikke-i-ci.txt): deres blokke
+      # er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og
+      # har ingen egen upgrade-test.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
         # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
-      - name: Opgradering fra prods skema (fortryd-kaskade · blok, katalogparitet og fuld verify)
+      - name: Opgradering fra prods skema (adgangsregel-622 · samme synlighed, katalogparitet og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 6e7736e2 = main efter PR #777 (prods SQL efter 22/12 §104: steder-slet).
-        run: bash tests/sql/test-fortryd-kaskade-upgrade.sh ci_fortryd_kaskade_upgrade 6e7736e2c5fc7fb691827f4e92aae759d4fcdd69
+        # af705c35 = main efter PR #823 (prods SQL efter 22/12: fortryd-kaskade).
+        run: bash tests/sql/test-adgangsregel-622-upgrade.sh ci_adgangsregel_622 af705c35a885e044088137704b49351e0b9ff896
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
