@@ -5,10 +5,11 @@ runnerens egen gateway. Relationspersonaerne laves af det rigtige udtræk (relat
 
 Brug (fra repo-roden; kun en lokal PostgreSQL, PG*-miljø som test-import-ende-til-ende.sh):
   python3 tests/sql/test-import-tillaeg.py <skabelonbase> <præfiks> [<navn på ét forløb> ...]
-Skabelonbasen er en frisk base med evidence-promotion-bootstrap.sql, schema.sql og db-rls.sql, og dens schema.sql skal have tillægget med arten
-`aegteskab` (PR #787). Scriptet læser den kun (createdb -T) og sletter kun de baser, det selv har oprettet (<præfiks>_...).
-Kræver Rscript (DBI, RPostgres, jsonlite, digest), npm med repoets node_modules og Python-pakkerne i ci.yml.
-IKKE i CI endnu: #786's egen schema.sql har ikke tillægget. Bind den, når #787 er merget (delplan 7b-l1b/task20 §8)."""
+Skabelonbasen er en frisk base med evidence-promotion-bootstrap.sql, schema.sql og db-rls.sql. Scriptet læser den kun (createdb -T) og sletter kun de
+baser, det selv har oprettet (<præfiks>_...).
+Vagterne for den første import i prod (run_import_chain.py) åbnes som på en rigtig kopi: over en unix-socket (PGHOST tom eller en mappe) kører kæden med
+`lokal_kopi=True`, og konstanterne røres ikke. CI's server svarer over TCP, hvor flaget med vilje ikke virker; dér slår testen selv konstanterne til.
+Kræver Rscript (DBI, RPostgres, jsonlite, digest) og npm med workspacet identity-candidates; Python-delen er kun stdlib."""
 import hashlib
 import json
 import os
@@ -37,7 +38,7 @@ RYGRAD_ID, RELATION_ID = "tillaeg-rygrad-v1", "tillaeg-relation-persona-v1"
 #: Ægtefællernes fødselsår. Udtrækkets v3-profil læser ikke årstal (birth_raw er altid null), men writeren tager imod dem; de sættes her for at
 #: få både dem, dødsreglen dækker, og dem, der kræver et dødskort.
 FOEDT = {"va": "1702", "rb": "1704", "dc": "1706", "ed": "1850", "il": "1712", "al": "1718"}
-rc.TILLAEG_UNDERSTOETTET = rc.GATE_REGISTRERING_UNDERSTOETTET = True   # produktionskodens vagter er slået fra; testen slår dem til
+LOKAL = False   #: kør gennem --lokal-kopi (sættes af miljoe())
 
 
 def krav(ok, hvad):
@@ -54,6 +55,16 @@ def miljoe():
     for v in ("PGOPTIONS", "PGDATABASE", "DATABASE_URL"):
         os.environ.pop(v, None)
     os.environ["DAA_REIMPORT_ACTOR_ID"] = ACTOR
+    global LOKAL
+    if host == "":
+        host = next((m for m in ("/tmp", "/var/run/postgresql") if Path(m, f".s.PGSQL.{os.environ.get('PGPORT') or '5432'}").exists()), "")
+        if host:
+            os.environ["PGHOST"] = host
+    LOKAL = host.startswith("/")
+    krav(not rc.TILLAEG_UNDERSTOETTET and not rc.GATE_REGISTRERING_UNDERSTOETTET, "vagterne for prod skal stå False i koden")
+    if not LOKAL:
+        rc.TILLAEG_UNDERSTOETTET = rc.GATE_REGISTRERING_UNDERSTOETTET = True
+    print("vagterne åbnes af", "--lokal-kopi" if LOKAL else "testen selv (TCP)", flush=True)
 
 
 def sh(*argv, db=None, **kw):
@@ -179,7 +190,7 @@ class Kaede:
         try:
             return rc.koer_rygrad(self.mappe / "kaede.json", modus=modus, runner=self.runner, psql=rc.standard_psql, gate=rc.standard_gate,
                                   s3_pakke_sha=self.s3_pakke, afgoerelser=afg, afgoerelser_sha=afg_sha, s3_manifester=[self.mappe / "s3.json"],
-                                  godkendelse_input=inp, godkendelse_input_sha=inp_sha,
+                                  godkendelse_input=inp, godkendelse_input_sha=inp_sha, lokal_kopi=LOKAL,
                                   **({} if self.relation is None else {"relationspersona_manifest": self.relation[0],
                                                                        "relationspersona_manifest_sha": self.relation[1]}))
         finally:

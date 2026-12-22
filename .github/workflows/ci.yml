@@ -382,7 +382,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 30 (fra 20): importkædens ende-til-ende-test ligger i jobbet.
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17
@@ -415,6 +416,25 @@ jobs:
       - name: Katalogrækkefølge schema-migrations-rls
         if: ${{ !cancelled() }}
         run: bash tests/ci/interpretation-proposal-db.sh schema-migrations-rls
+      # 7b L1b Task 20: tillægstrinnet og hele rygradskæden til `skrevet` med den rigtige driver, gate (node), runner (R) og writer. Ligger i dette
+      # job, fordi det har både R og Python og var det korteste (ca. 2 min); kun gatens workspace installeres. Egne baser tillaeg_*.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: ${{ !cancelled() }}
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Importkæden · flaget --lokal-kopi mod en egen server
+        if: ${{ !cancelled() }}
+        run: python3 tests/sql/test-lokal-kopi.py
+      - name: Importkæden · tillægget og hele kæden til skrevet
+        if: ${{ !cancelled() }}
+        run: |
+          npm ci -w @daa/identity-candidates --ignore-scripts
+          createdb tillaeg_skabelon
+          for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
+            psql -X -q -v ON_ERROR_STOP=1 -d tillaeg_skabelon -f "$f" >/dev/null; done
+          python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg
       # Scriptet skriver hvert trins fulde output til ci-out/<rækkefølge>/; kun
       # syntetiske fixtures, ingen dumps. Uploades kun ved fejl (lager er også budget).
       - name: Upload logs ved fejl
