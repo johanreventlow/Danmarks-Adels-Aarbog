@@ -1,7 +1,7 @@
 // ---- Er vi i familie? (webredesign fase 6a, tegningen »Er vi i familie? (web)«) ----
 // De to valgte personer ligger i adressen (/slaegtskab?a=&b=), så resultatet kan deles og åbnes direkte.
 // Hver plads har sin egen personvælger (combobox); vejen er en liste af links til personsiderne.
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { computeRelationship, type RelationLine } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
@@ -12,9 +12,9 @@ import { PersonVaelger } from './PersonVaelger';
 import type { Model } from '../data/types';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { delLink, type DelUdfald } from '../data/delLink';
+import { kunSkaermlaeser, useMeldOp } from './skaermlaeser';
 
 const etiket: CSSProperties = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '0.16em', textTransform: 'uppercase' };
-const kunSkaermlaeser: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap', border: 0 };
 const knap: CSSProperties = { fontFamily: T.sans, fontSize: 14, lineHeight: '20px', fontWeight: 600, padding: '10px 16px', borderRadius: 11, cursor: 'pointer', textDecoration: 'none' };
 
 export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: {
@@ -84,7 +84,7 @@ function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal, onSva
   const svar = vist
     ? `${forbehold}${vist.label}. ${aNavn} og ${bNavn}.${lines.length > 1 ? ` Vej ${vej + 1} af ${lines.length}.` : ''}`
     : ingen ? `${ingen.overskrift}. ${ingen.tekst}` : '';
-  useEffect(() => { onSvar(svar); return () => onSvar(''); }, [svar, onSvar]);
+  useMeldOp(svar, onSvar);
   if (!found && ingen) {
     return (
       <section aria-label="Resultat" style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 22, padding: smal ? 22 : 32, maxWidth: 720 }}>
