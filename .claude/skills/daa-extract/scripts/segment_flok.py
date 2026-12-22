@@ -15,6 +15,9 @@ ligner begyndelsen på en ny post (et nummer eller en navnemarkering), kan regle
 `mulige_poststarter` og giver exit 1, til linjerne er læst igennem og låst i `--facit`.  Kendt grænse: ren prosa
 efter den sidste post (fx en kildeliste uden overskrift) ligner postens egen tekst og opdages ikke.
 
+Et dødskors kan høre til en anden, der nævnes i teksten.  Hvor korset er det eneste, der gør personen død (intet
+fødselsår, eller et årstal efter grænsen), står posten i `kun_doedskors`; også den liste skal låses i `--facit`.
+
 Stdout er kun antal, linjenumre og adresser, aldrig bogtekst; `--ud` skrives privat (0600).  Personer fra listen kan leve
 i dag (invariant 8).
 """
@@ -45,10 +48,13 @@ _NAVN_FOERST = re.compile(r"^\{spk?:")
 _HENVISNING = re.compile(
     r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):(?:\s*(\w+) Slægtled\b(?:\s+([IVX]+)\b)?)?")
 #: Herfra kan oplysningerne være en andens: vielse (også »g.m.«, »gift«, »viet«) eller en forældreparentes.
-_ANDRE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|g\.(?=\s|m\.|\d))|\((?:F\.|Forældre)\s*:")
-#: Fødselsåret står før første komma; »f. i Testby, 1704 Fændrik« har intet fødselsår.
-_FOEDT = re.compile(r"(?<!\w)f\.[^†;,]*?\b(1\d{3})\b")
-_LIGNER_POST = re.compile(r"^(?:\d{1,3}\s*(?:[.,—–-]|$)|\{(?:spk?|k):)")
+_ANDRE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|[Gg]\.(?=\s|m\.|\d))|\((?:F\.|Forældre)\s*:")
+#: Fødselsåret står før første komma; »f. i Testby, 1704 Fændrik« har intet fødselsår, og »f. efter 1900« er ikke et år.
+FOEDT = re.compile(r"(?<!\w)f\.(?!\s*(?:efter|ca\b|omkr))[^†;,]*?\b(1\d{3})\b")
+#: Personens dødskors; »—†« er slutningen på et embede.
+DOED = re.compile(r"(?<![—–-])†(?:[^;,†]*?\b(1\d{3})\b)?")
+AAR = re.compile(r"\b(1\d{3})\b")
+_LIGNER_POST = re.compile(r"^\s*(?:\d{1,3}\s*(?:[.,)—–-]|\{|$)|\{(?:spk?|k):)")
 _KRYDSHENVISNING = re.compile(r"\b[Ss]e (?:videre )?S\. ?\d")
 
 
@@ -71,19 +77,34 @@ def saml(linjer: list[str]) -> str:
     return ud
 
 
+def uden_parenteser(tekst: str) -> tuple[str, bool]:
+    """Teksten med parentesers indhold som mellemrum (samme længde), og om en parentes mangler sin slutning."""
+    ud, dybde = [], 0
+    for tegn in tekst:
+        if tegn == "(":
+            dybde += 1
+        ud.append(" " if dybde else tegn)
+        if tegn == ")" and dybde:
+            dybde -= 1
+    return "".join(ud), dybde > 0
+
+
 def livsstatus(tekst: str) -> dict:
-    """Hvad bogen siger om personens eget liv.  Kun teksten før vielse og forældre er sikkert personens egen."""
+    """Hvad bogen siger om personens eget liv, læst uden parenteser og kun før vielse og forældre."""
     m = _ANDRE.search(tekst)
     egen, resten = (tekst[:m.start()], tekst[m.start():]) if m else (tekst, "")
-    f = _FOEDT.search(egen)
+    egen = uden_parenteser(egen)[0]
+    f = FOEDT.search(egen)
     foedt = int(f.group(1)) if f else None
-    if "†" in egen or re.search(r"\bdødfødt\b", egen):
+    if DOED.search(egen) or re.search(r"\bdødfødt\b", egen):
         status = "doed_i_bogen"
     elif foedt is None:
         status = "uden_eget_aarstal"
     else:
         status = "foedt_senest_graense" if foedt <= FOEDT_GRAENSE else "mulig_nulevende"
-    return {"status": status, "foedt": foedt, "kors_efter_vielse": "†" in resten,
+    seneste = foedt if foedt is not None else max(map(int, AAR.findall(egen)), default=FOEDT_GRAENSE + 1)
+    return {"status": status, "foedt": foedt, "kun_doedskors": status == "doed_i_bogen" and seneste > FOEDT_GRAENSE,
+            "kors_efter_vielse": "†" in resten,
             "bolig_i_bogen": bool(re.search(r"\[[^\]]+\]", tekst))}
 
 
@@ -215,6 +236,7 @@ def segmenter(tekst: str) -> dict:
         floks=len({_flok(p) for p in poster}), indledningslinjer=indledning, kontekstlinjer=kontekst,
         ulaeste_linjer=len(ulaeste), mulige_poststarter=mulige, krydshenvisninger=kryds,
         planchesider=[s for s, trykt in sider.items() if trykt is None],
+        kun_doedskors=[p["adresse"] for p in poster if p["liv"]["kun_doedskors"]],
         dubletter=[p["adresse"].rsplit("/", 1)[0] for p in poster if p["adresse"].endswith("/2")],
         livsstatus=dict(sorted(Counter(p["liv"]["status"] for p in poster).items())),
         kilde_sha256=hashlib.sha256(tekst.encode("utf-8")).hexdigest())
@@ -273,9 +295,10 @@ def main(argv: list[str] | None = None) -> int:
         fejl += 1
     if fejl:
         print(f"STRUKTUR_ULAEST linjer={r['ulaeste']}", file=sys.stderr)
-    if r["rapport"]["mulige_poststarter"] and not a.facit:
-        print(f"MULIGE_POSTSTARTER linjer={r['rapport']['mulige_poststarter']}", file=sys.stderr)
-        fejl += 1
+    for felt in ("mulige_poststarter", "kun_doedskors"):
+        if r["rapport"][felt] and not a.facit:          # skal læses igennem og låses
+            print(f"{felt.upper()} {r['rapport'][felt]}", file=sys.stderr)
+            fejl += 1
     if a.facit:
         facit = json.loads(a.facit.read_text(encoding="utf-8"))
         afviger = sorted(k for k in facit.keys() | r["rapport"].keys() if facit.get(k) != r["rapport"].get(k))

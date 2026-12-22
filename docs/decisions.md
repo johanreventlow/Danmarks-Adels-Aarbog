@@ -14,7 +14,11 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   samtykke eller en kendt død. En post udelades aldrig stiltiende; kan den ikke oprettes, står den på en liste.
 - **Modellæsning:** beslutningen 2026-12-02 udvides fra OCR-øvelsen til forberedelsen af importen: segmentering,
   personliste og kontrol. Samme 27 sider, samme sha256, stadig kun Claude. Teksten må ikke sendes til andre leverandører,
-  heller ikke i reviews. Hvilken model der må udtrække fakta (7b bruger OpenAI-modeller), er ikke besluttet.
+  heller ikke i reviews. **Faktaudtrækket laves også af Claude** (projektejerens ja 22/12), så teksten ikke når flere
+  leverandører. 7b's kørsel bruger OpenAI-modeller og skal udvides. De 6, der kan leve i dag, går ikke gennem udtrækket;
+  deres oplysninger indtastes og kontrolleres i hånden.
+- **Ægtefæller (projektejerens ja 22/12):** en ægtefælle regnes for levende og er skjult, medmindre bogen har en død, eller
+  årstal viser, at personen er født senest 1906. Målt: ingen af de 53 kan leve i dag.
 - **Projektejerens svar på personlisten (22/12, arkets sha256 `d2f32489…ba4485`):**
   - De 6, der kan leve i dag: »ved ikke«. De oprettes som levende og er skjult for læsere, til en død er kendt.
   - Linje B's stamfader og `A.2.-.4` er **én person**, og vielsen med sønnens mor vises som sandsynlig.
