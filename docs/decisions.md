@@ -2,6 +2,51 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: fortryd og historik i redaktionen på web (#552 etape 1, 2026-12-22)
+
+> Plan: [etape 1, PR 3](superpowers/plans/2026-12-21-redaktion-etape1-pr3-web.md). Ingen databaseændring. Gælder web, når
+> PR'en er merget; mobilen følger i #781. Projektejeren kan ændre afgørelserne.
+
+**Hvornår redaktøren får »Fortryd«**
+
+- **Gamle samlede ændringer, der rører flere poster** (16 + 19 i prod), får »Fortryd«, hvis de har en kendt handling, men
+  altid med et spørgsmål, der nævner alle berørte poster og antallet. Ændringer uden kendt handling får aldrig knappen. En
+  ændring fortrydes altid helt, og der er intet loft over antallet: et loft ville også ramme en ny, lovlig flytning af mange
+  oplysninger.
+- **De syv bogforbindelser uden for spærringen** (`henviser_til` 4, `fejlpost_af` 2, `gren_af` 1) får ingen slette-knap
+  noget sted. Databasen ændres ikke.
+- **Kun handlinger, som en SQL-test har fortrudt, får knappen** (`tests/sql/test-tillid-historik.sql`; drifttesten holder
+  listen i `packages/core/src/fortrydelse.ts` i trit). Det gælder også »Slet sted« (`red_slet_sted`), som derfor kan
+  fortrydes fra kvitteringen.
+- **Løftet i spørgsmålet før en handling er forsigtigt.** En handling, der aldrig kan fortrydes, siger »Kan ikke
+  fortrydes.«, også når den ellers kunne siges at være »normalt« fortrydelig; en handling, koden ikke kender, siger »Kan
+  ikke fortrydes herfra.« To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
+  ikke står i en historik på den side, man er på. En slettet minihistorie med kilder kan fortrydes igen (#784), så der er
+  ikke længere nogen særtekst for den.
+
+**Hvad redaktøren ser efter en ændring**
+
+- »Fortryd« og »Se historik« vises sammen. Efter »Skift sted« går »Se historik« til den person, der var åben, ikke til det
+  nye sted.
+- Har ændringen ingen post at gå til (fx et slettet sted), er knappen i kvitteringen den eneste vej tilbage. Derfor prøves
+  opslaget én gang til, hvis det fejler, og derefter står der »Prøv igen«. En fortrydelse i øvetilstand erstatter heller
+  ikke den kvittering.
+- **Et svar, der ikke er kommet efter 30 sekunder,** behandles som tabt: der slås op, om ændringen blev gemt. Kaldet
+  afbrydes ikke.
+- **Ved logout midt i en handling** står der kun »Ændringen er ikke gemt«, når intet skrivekald er sendt; ellers »Se efter,
+  om ændringen er gemt«.
+- En publicering uden linjer hedder »Publicerede N personer«, og en tekst, der er taget ned, kaldes aldrig publiceret.
+- En fortrydelse udført et andet sted end i selve dialogen lukker altid »Læg sammen« (der spørges først, hvis noget er
+  udfyldt). Retningen regnes aldrig om i en åben dialog.
+- Kontakten i topbjælken hedder altid »Øvetilstand«; om den er slået til, ses på dens udseende og på båndet under bjælken.
+  Redaktøren starter med den slået fra.
+
+**For fremtidig kode**
+
+- Én brugerhandling har én nøgle (`x-daa-handling`), og delkald deler den. Et nyt forsøg efter et ukendt udfald får en
+  **ny** nøgle, ellers kan et sent landet første kald få det nye til at ligne gemt.
+- Web bruger ikke længere `hist_for_subjekt`. `hist_for_subjekter` bliver: oversigten over matchbeslutninger bruger den.
+
 ## BESLUTTET: læsernes hastighed måles uden at sende, hvem de ser på (#622, 2026-12-22)
 
 > Design: [hastighed, trin 1 og 2](superpowers/specs/2026-12-22-hastighed-trin-1-2-design.md).

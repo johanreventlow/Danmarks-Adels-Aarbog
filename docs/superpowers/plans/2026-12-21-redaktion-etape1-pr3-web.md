@@ -18,6 +18,9 @@
 4. **Et svar, der ikke er kommet efter 30 sekunder**, behandles som et tabt svar: der slås op, om ændringen blev gemt. Kaldet afbrydes ikke.
 5. **Fletrækkefølge:** #785 (skift sted) flettes ind, før Task 3 begynder, hvis den er merget; ellers løses konflikten, når den bliver det. #777 (slet sted) giver en ny operation, som databasen ikke kender en `handling` for, så den får ingen knap; det skrives på #777.
 
+   > **Afløst 2026-12-22:** #777 blev merget, og databasen kender handlingen `red_slet_sted`, så den får »Fortryd«. Der
+   > skrives intet på #777 (`docs/decisions.md` 2026-12-22).
+
 ## Global Constraints
 
 - Ingen ændringer i `schema.sql`, `db-*.sql` eller `mobile/`. Task 1 ændrer kun en testfil i `tests/sql/`.
@@ -79,6 +82,9 @@ export function kanFortrydesTekst(handling: string, o?: { historieMedKilder?: bo
 ```
 
 `kanFortrydesTekst`: en sletning, der kan ramme en historie (`red_slet_relation`, `red_slet_medierelation_uden_evidens`, `red_fjern_samme_som`, `red_fjern_ikke_samme_som`, `red_saet_vaaben`, `red_slet_story`) → »Kan normalt fortrydes under Historik.«; `red_slet_story` med `historieMedKilder: true` og alt i `HANDLINGER_UDEN_FORTRYD` → »Kan ikke fortrydes.«; øvrige → »Kan fortrydes i kvitteringen og under Historik.« (#784 er grunden til »normalt«).
+
+> **Afløst 2026-12-22:** #784 er rettet, og parameteren `historieMedKilder` er fjernet. En slettet historie med kilder kan
+> fortrydes.
 
 - [ ] **Step 1: SQL-bevis.** Udvid `th_h`: efter `th_lig` og INSERT i `th_proeve` prøves fortrydelsen i en undertransaktion, der altid rulles tilbage (`BEGIN … RAISE EXCEPTION 'TH_RUL_TILBAGE' … EXCEPTION WHEN …`): først `SET CONSTRAINTS ALL IMMEDIATE` (en fejl her er en fejl i testens egne data og standser testen med `RAISE`), så `SET CONSTRAINTS ALL DEFERRED`, `red_fortryd_change_set(r.cs, false)` som redaktør og `SET CONSTRAINTS ALL IMMEDIATE` igen. For hver række i sættet (første hændelses `foer` pr. `tabel`, `row_pk`) skal `_version_current_row(tabel, row_pk)` være lig `foer` (begge null, når rækken blev oprettet i sættet). Resultatet (`ok` eller fejlteksten) gemmes uden for undertransaktionen i en ny kolonne `th_proeve.fortrydelse`. I opgørelsen: hver handling, hvor alle grene er `ok`, udskrives som `FORTRYDELSE_OK <handling>`; testen har to faste lister: `v_filer` (de fire mediehandlinger, hvor databasen kan genskabe rækken, men ikke filen) og `v_kan`, og kræver, at `v_kan` er præcis de målte `ok` minus `v_filer`. Beviset gælder de grene, testen prøver.
 - [ ] **Step 2: Kør** testfilens gruppe `handling` på en frisk lokal testbase (opskriften i PR 2-planens Global Constraints, nyt navn `e1p3_t1`). Forventet: udskriften giver den målte liste. Skriv den i `v_kan` og kør igen → `OK test-tillid-historik`. Forventningen er 63. Fejler en handling, udelades den af `v_kan` og føjes til `HANDLINGER_UDEN_FORTRYD`, og fejlteksten skrives i rapporten.
@@ -244,6 +250,9 @@ Regler:
 - `'bog'` og gods: linket »Se historik på godset« (`openRecord('estate', objektId)` + panelet). Under forklaringen for et gods tilføjes: »Er det en fejlagtig kopi, kan oprettelsen fortrydes i godsets historik.«
 - `'ingen'`: som i dag. Ingen anden relation får en sletteknap; `henviser_til`, `fejlpost_af` og `gren_af` vises ikke her og må ikke.
 - Alle »Kan endnu ikke fortrydes herfra.« erstattes af `kanFortrydesTekst(<handling>)`; konstanterne slettes. For `tilbagetraekFakta` er handlingen `red_tilbagetraek_fakta`, for billede `red_slet_relation` eller `red_slet_medierelation_uden_evidens`. Sletning af en historie giver `historieMedKilder`, når den har kilder.
+
+> **Afløst 2026-12-22:** #784 er rettet, og parameteren `historieMedKilder` er fjernet. En slettet historie med kilder kan
+> fortrydes.
 - `red_relation_oprindelse: web('mobilen følger i #781')` tilføjes i `paritet.test.ts`.
 
 - [ ] **Step 1: Tests:** de fire oprindelser; 501 relationer → 2 kald; fejl i bid 2 → kun dens rækker `'ukendt'`; `traek_tilbage_spoerger` (Annullér → 0 kald; bekræft → `red_slet_relation` med id'et); databasens `RELATION_BOGENS_UDSAGN` vises på dansk, og rækken bliver; `rg "endnu ikke fortrydes" web/src` giver intet.

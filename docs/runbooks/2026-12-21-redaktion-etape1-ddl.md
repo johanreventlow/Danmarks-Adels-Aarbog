@@ -207,8 +207,9 @@ ikke er.
 
 Brug den kun, hvis ændringen i sig selv giver fejl i prod. En langsom historik er ikke en grund.
 
-**Rækkefølgen er vigtig: web skal først være rullet tilbage til en version fra før PR 3.** Web fra PR 3 kalder funktioner, som
-tilbagerulningen fjerner, og så kan redaktøren ikke gemme godser og steder. Er PR 3 ikke merget endnu, er der intet at rulle tilbage på web.
+**Rækkefølgen er vigtig: fra web-delen af #552 (PR 3) er merget, skal web først være rullet tilbage til en version fra før den.**
+Web fra PR 3 kalder funktioner, som tilbagerulningen fjerner, og så kan redaktøren ikke gemme godser og steder. Forrige
+webudgave gendannes i Vercel; det rører ikke databasen. Før merget er der intet at rulle tilbage på web.
 
 Prøv uden forbindelse først. Den skal slutte med `OK toerloeb fortryd-ddl`.
 
