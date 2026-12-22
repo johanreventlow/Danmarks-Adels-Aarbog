@@ -12,7 +12,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   mærke står, regnes svaret forfra. En fejl i ombygningen vælter derfor hverken redaktørens rettelse eller svaret.
 - **`pg_cron` er fravalgt:** en baggrundskørsel giver et vindue med langsomme svar efter hver rettelse og endnu en ting at passe.
 - **Beregningen må ikke læse en 17. tabel uden trigger.** Ændres en af de syv funktioner, `private.koordinat_version()` nævner, skal
-  samme blok slutte med `private.koordinat_genopbyg()`; ellers bliver verify-enheden `slaegtled-gemt-622` rød.
+  samme blok slutte med `private.koordinat_genopbyg()`. Glemmes det, regnes svaret forfra (langsomt, men rigtigt), og verify-enheden
+  `slaegtled-gemt-622` bliver rød.
 
 ## BESLUTTET: de tre synlighedsregler skrives i plpgsql (#622 trin 2, 2026-12-22)
 

@@ -45,14 +45,15 @@ Skal skrive `OK foer` og `OK backup_passer`. Står der `BEMÆRK SLG_NYE_DATA`, s
 zsh tools/slaegtled-622-ddl/koer-blok.zsh --jeg-mener-det
 ```
 
-Skal slutte med `OK udrulning`. Scriptet sammenligner gæstens svar før og efter. Er der den mindste forskel, eller går noget andet galt,
-er intet ændret.
+Skal slutte med `OK udrulning` og vise `ANTAL maerke_sat 1`. Scriptet sammenligner gæstens svar før og efter. Er der den mindste forskel, eller går noget andet galt,
+er intet ændret. Til sidst laver det en prøvegemning, som ikke ændrer noget, men viser, at redaktionen stadig kan gemme.
 
 ```sh
 zsh tools/slaegtled-622-ddl/koer-blok.zsh --efter
 ```
 
-Skal slutte med `OK efter`. Send linjerne til Claude, som opdaterer `docs/database-current-state.md`. Derefter kan PR'en merges.
+Skal slutte med `OK efter`. Gem derefter en lille rettelse i redaktionen, og tjek, at den bliver gemt. Kan den ikke gemmes, så kør
+`fortryd-ddl` nederst. Send linjerne til Claude, som opdaterer `docs/database-current-state.md`. Derefter kan PR'en merges.
 
 ## 5. Hvis noget går galt
 
@@ -66,6 +67,13 @@ Skal slutte med `OK efter`. Send linjerne til Claude, som opdaterer `docs/databa
 | `SLG_FOER_BLOK_FINDES` | Ændringen ligger der allerede | Kør `--efter` |
 | En anden `SLG_FOER_…` | Prod står ikke, som ændringen forventer. Intet er ændret | Stop, og vis linjerne |
 | `SLG_UDFALD_UKENDT` | Forbindelsen røg undervejs | Kør `--foer`: `OK foer` = den nåede ikke frem; `SLG_FOER_BLOK_FINDES` = den nåede frem, kør `--efter` |
+| `KOORDINAT_MAERKE_STAAR` eller `KOORDINAT_OPTAGET` ved `--efter` | Nogen gemte samtidig. Læserne får rigtige svar imens | Gem en rettelse af et bognummer, eller kør `SELECT private.koordinat_genopbyg();`, og kør `--efter` igen |
+| `BEMÆRK KOORDINAT_GENOPBYG_FEJL …` | Ændringen er på, og svarene er rigtige, men ombygningen virker ikke, så der er ingen gevinst | Vis linjerne |
+| `SLG_OK_MANGLER` | Ændringen er på, men en kontrol skrev ikke sin linje | Kør `--efter`, og vis linjerne |
+| `SLG_GAEST_TOM` | En gæst får ingen numre, heller ikke før ændringen. Intet er ændret | Stop, og vis linjerne |
+| `SLG_BACKUP` | Der er ingen brugbar backup | Stop, og vis linjerne |
+| `SLG_GP_ROLLER` | Din egen database mangler Supabases roller. Prod er ikke rørt | Vis linjerne |
+| En anden `SLG_GP_…`, `SLG_LAASE`, `SLG_BLOK_LANGSOM` | Generalprøven fejlede. Prod er ikke rørt | Udrul ikke. Vis linjerne |
 | `SLG_SHA`, `SLG_CHECKOUT`, `SLG_UDTRAEK` | Forkert mappe eller commit. Intet er kørt | Stop |
 
 **Fortryd ændringen:** denne kommando lægger de forrige funktioner tilbage og fjerner de tre nye tabeller. De rummer kun afledte tal, som
@@ -79,7 +87,10 @@ zsh tools/slaegtled-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det
 
 - Tabellen bygges om af sig selv, hver gang redaktionen gemmer noget, der ændrer et bognummer eller slægtled. Går det galt, gemmes
   rettelsen stadig, databasen regner svaret ud som før, og næste rettelse bygger tabellen om.
-- **Efter en genindlæsning af en backup, eller hvis en af de syv funktioner bag beregningen ændres,** skal tabellen bygges én gang:
+- **Kontrol:** `SELECT count(*) FROM private.koordinat_foraeldet;` skal være 0, når ingen gemmer. Bliver tallet stående, er siderne lige så
+  langsomme som før ændringen, men svarene er rigtige.
+- **Efter en genindlæsning af en backup, eller hvis en af de syv funktioner bag beregningen ændres,** skal tabellen bygges én gang. Glemmes
+  det, regnes svaret forfra, til nogen gemmer:
 
 ```sql
 SELECT private.koordinat_genopbyg();  -- skal svare »bygget«

@@ -29,11 +29,11 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=18b2c6aedac5e2136500a72bc4b6315cdc83b12217c3dd58acda44d41eaa3255
+SHA_BLOK=66a64ed453b45cb06c0722bcf448b98445eb363c8a9261d8087fa8e86296b6d0
 SHA_FOER=2b35fd9932e99f14230cc1af3433a8e72579525367457db2b42041f73bf6a793
 SHA_FORTRYD=c7d9b66af811b815324d5b0518295be90a30f85d4705f85dd5956f3d28026d90
 SHA_GAEST=e611c19976457b74daa3ff7e87c1ca5ede70997f0f68bf1be30f84c1ab37b9e4
-SHA_ENHED=f0169aa0203c4e7ed7b5a5c14cfb61bf0d316d4991223c77b2dc004800f94e35
+SHA_ENHED=b3bf2c5e05e37e59938f7333e043a086d924ea8d91a3aef4cd32db3cc0195abc
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den. Så længe kan redaktionen ikke gemme; læserne mærker intet
 FRI_MB=2048          # mindste fri plads til generalprøven
 
@@ -154,7 +154,7 @@ fi
 # Kun kendte linjeformer når terminalen: tal, OK-linjer, egne koder og SQLSTATE.
 tal() { grep -E '^((MAAL|ANTAL) [A-Za-z0-9_.]+ -?[0-9]+([.][0-9]+)?( ms)?|OK .*)$' "$1" || true; }
 koder() {
-  grep -oE '(SLG_(FOER|GAEST)_[A-Z0-9_]+|VERIFY_FAILED: slaegtled-gemt-622)' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
+  grep -oE '(SLG_(FOER|GAEST)_[A-Z0-9_]+|KOORDINAT_(MAERKE_STAAR|OPTAGET|GENOPBYG_FEJL [0-9A-Z]{5}|IKKE_BYGGET)|VERIFY_FAILED: slaegtled-gemt-622)' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
     || sed -nE 's/^.*(ERROR|FATAL|PANIC): +([0-9A-Z]{5})(:.*)?$/FEJL SQLSTATE \2/p' "$1" | sort -u >&2
 }
 tabt() { (( $1 == 2 || $1 > 128 )) || grep -qE 'FATAL|connection to server|server closed the connection|could not receive data|SSL SYSCALL|SSL connection' "$2"; }
@@ -201,11 +201,14 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   fi
   grep -qx 'slg sidste linje' $ud.txt || stop SLG_UDFALD_UKENDT "$navn nåede ikke sin sidste linje. $UKENDT"
   tal $ud.txt
+  ! grep -oE 'KOORDINAT_GENOPBYG_FEJL [0-9A-Z]{5}' $ud.fejl.txt | sort -u | sed 's/^/BEMÆRK /'
   print "MAAL ${navn//-/_}_hele_turen $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms"
 }
-laeg_paa() {  # <navn>: foer.sql, gæstekontrol, blokken, verify-enheden og gæstekontrol i én transaktion
+laeg_paa() {  # <navn>: foer.sql, gæstekontrol, blokken, verify-enheden, gæstekontrol og en prøvegemning i én transaktion.
+  # Prøvegemningen ændrer ingen rækker, men udløser mærket og ombygningen ved COMMIT i den rigtige base. --efter kræver, at mærket er væk
   slut_tid blok
-  transaktion $1 -f $T/foer.sql -f $T/gaest.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql
+  transaktion $1 -f $T/foer.sql -f $T/gaest.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql \
+    -c "DELETE FROM public.person_external_id WHERE false" -c "SELECT 'ANTAL maerke_sat ' || count(*) FROM private.koordinat_foraeldet"
   grep -qF 'OK gaest: ' $UD/$1-$STEMPEL.txt || stop SLG_OK_MANGLER "gæstekontrollens OK-linje mangler i $1. $SE_EFTER"
   grep -qF 'OK: slaegtled-gemt-622 — ' $UD/$1-$STEMPEL.fejl.txt || stop SLG_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }

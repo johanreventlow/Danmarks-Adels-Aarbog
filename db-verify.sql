@@ -16670,6 +16670,12 @@ BEGIN
                     AND tgfoid='private.koordinat_maerk()'::regprocedure AND tgtype=17 AND tgqual IS NOT NULL AND tgattr='') THEN
       RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % sætter ikke mærket',v_t;
     END IF;
+    -- Hver kolonne, beregningen læser, skal stå i betingelsen.
+    FOREACH v_f IN ARRAY CASE v_t WHEN 'public.source' THEN ARRAY['id','sidekort'] ELSE ARRAY['id','subjekt_type','subjekt_id','source_id','privat'] END LOOP
+      IF (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk_ret') !~ ('old\.'||v_f||'\M') THEN
+        RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % sætter ikke mærket, når % ændres',v_t,v_f;
+      END IF;
+    END LOOP;
   END LOOP;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='private.koordinat_foraeldet'::regclass AND tgname='koordinat_ved_commit'
                   AND tgenabled='O' AND tgdeferrable AND tginitdeferred AND tgfoid='private.koordinat_ved_commit()'::regprocedure) THEN
@@ -16694,6 +16700,7 @@ BEGIN
   -- 3. Læsefunktionen er STABLE og har redaktør-gren og gæste-gate i begge grene.
   v_def:=pg_get_functiondef('public.public_person_source_coordinates()'::regprocedure);
   IF (SELECT provolatile FROM pg_proc WHERE oid='public.public_person_source_coordinates()'::regprocedure)<>'s'
+     OR strpos(v_def,'IS DISTINCT FROM private.koordinat_version()')=0
      OR regexp_count(v_def,'\(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\)')<>2
      OR regexp_count(v_def,'RETURN QUERY')<>2 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — læsefunktionen skal være STABLE med gaten i begge grene';
@@ -16703,8 +16710,13 @@ BEGIN
     RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — tabellen er bygget med en anden beregning; kør private.koordinat_genopbyg()';
   END IF;
   -- 5. Gemt = beregnet, for alle personer.
-  IF EXISTS (SELECT 1 FROM private.koordinat_foraeldet) AND private.koordinat_genopbyg()<>'bygget' THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — genopbygningen kunne ikke køre';
+  IF EXISTS (SELECT 1 FROM private.koordinat_foraeldet) THEN
+    IF current_setting('transaction_read_only')='on' THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — KOORDINAT_MAERKE_STAAR: kør private.koordinat_genopbyg(), og prøv igen';
+    END IF;
+    v_t:=private.koordinat_genopbyg();
+    IF v_t='optaget' THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — KOORDINAT_OPTAGET: nogen gemte samtidig; prøv igen';
+    ELSIF v_t<>'bygget' THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — genopbygningen kunne ikke køre (%)',v_t; END IF;
   END IF;
   SELECT count(*) INTO v_n FROM (
     (SELECT * FROM private.person_kilde_koordinat EXCEPT ALL SELECT * FROM private.person_kilde_koordinat_beregn())

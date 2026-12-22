@@ -77531,7 +77531,7 @@ $purge_execute$;
 -- person_kilde_koordinat  svaret fra private.person_kilde_koordinat_beregn() for ALLE personer. Ingen klientadgang. Ingen
 --                         fremmednøgle til person: den gav deadlock med personsletning og spærrede for fortrydelse af importer.
 -- koordinat_foraeldet     ét mærke pr. transaktion, der har rørt en tabel, beregningen læser. Findes der et, regnes forfra.
--- koordinat_tilstand      én række, når tabellen er bygget; version = md5 af de kroppe, den er bygget med (db-verify sammenligner).
+-- koordinat_tilstand      én række, når tabellen er bygget; version = md5 af de kroppe, den er bygget med; passer den ikke, regnes svaret forfra.
 -- ===================================================================================
 CREATE TABLE IF NOT EXISTS private.person_kilde_koordinat (
   person_id bigint NOT NULL,
@@ -77713,7 +77713,9 @@ DECLARE
   -- POC 2026-11-13 (decisions): redaktionen ser også levende, private og staged personer. Én gang pr. kald.
   v_red boolean:=public.current_rolle()='redaktion';
 BEGIN
-  IF EXISTS (SELECT 1 FROM private.koordinat_foraeldet) OR NOT EXISTS (SELECT 1 FROM private.koordinat_tilstand) THEN
+  -- #622 trin 3: tvivl betyder »regn forfra«: et mærke, en tabel, der aldrig er bygget, eller en, der er bygget med en anden beregning.
+  IF EXISTS (SELECT 1 FROM private.koordinat_foraeldet)
+     OR (SELECT t.version FROM private.koordinat_tilstand t) IS DISTINCT FROM private.koordinat_version() THEN
     RETURN QUERY SELECT k.* FROM private.person_kilde_koordinat_beregn() k
       WHERE (v_red OR public.entitet_offentlig('person',k.person_id)) ORDER BY 1,2;
   ELSE
