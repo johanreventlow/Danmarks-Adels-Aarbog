@@ -68,5 +68,22 @@ for (const [width, height, mindst] of [[320, 568, 255], [667, 375, 205], [844, 3
     expect((await page.locator('.kort-ramme').first().boundingBox())!.height).toBeGreaterThanOrEqual(mindst);
     await expect(liste(page).getByText('Testrup')).toBeVisible();
     await expect(liste(page).getByText('Fjernby')).toHaveCount(0);
+    // Filterknapperne på én række; ellers dækker den anden række det nordligste segl.
+    const y = async (navn: string) => (await page.getByRole('button', { name: navn }).first().boundingBox())!.y;
+    expect(await y('Lag')).toBe(await y('Hele slægten'));
   });
 }
+
+test('felternes kant og brødkrummens links kan ses, og siden har luft til telefonen', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto('/slaegtskab');
+  const felt = page.getByRole('combobox').first();
+  await expect(felt).toBeVisible({ timeout: 15_000 });
+  await expect(felt).toHaveCSS('border-top-color', 'rgb(131, 122, 105)'); // #837a69: 3,7:1 mod papiret
+  await page.goto('/person/1');
+  await expect(page.getByRole('navigation', { name: 'Brødkrumme' }).getByRole('link').first()).toHaveCSS('text-decoration-line', 'underline', { timeout: 15_000 });
+  await page.goto('/slaegt/reventlow/besiddelser?visning=kort');
+  const kort = page.locator('.kort-ramme').first();
+  await expect(kort).toBeVisible({ timeout: 20_000 });
+  expect((await kort.boundingBox())!.width).toBeGreaterThan(335);
+});
