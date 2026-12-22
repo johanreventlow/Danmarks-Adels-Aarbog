@@ -117,11 +117,19 @@ export function sammenlignVisninger(foer: Visning, efter: Visning, valg: {
   }
 
   // ✓ og noter
+  // Et nyt ✓ er kun forklaret, når udgaven før »skrev« noget andet på samme faktum, og hvert af de udsagn er samme dato
+  // og tekst som linjens værdi nu — ellers er ✓ falsk. Tjekket er det uafhængige, i begge retninger.
+  const afloestAfEnig = (k: string) => {
+    const linje = b.linje.get(faktum(k)), gamle = a.skriver.get(k) ?? [];
+    return b.enig.has(k) && !!linje && gamle.length > 0 && gamle.every((v) =>
+      !tjekVist(v, linje.vaerdi).length && !tjekVist(linje.vaerdi, v).length && !tekstAendret(v, linje.vaerdi));
+  };
+  const afloest = (k: string) => (afloestAfEnig(k) ? '»skriver« afløst af ✓' : undefined);
   for (const k of a.enig) if (!b.enig.has(k)) {
     meld(b.stednote.has(k) ? '✓ blevet til stednote' : '✓ mistet', k, relativ([faktum(k)]),
       { ...paa(a, faktum(k)), efter: b.linje.get(faktum(k))?.vaerdi });
   }
-  for (const k of b.enig) if (!a.enig.has(k)) meld('✓ nyt', k, relativ([faktum(k)]) ?? 'tilføjelse', paa(b, faktum(k)));
+  for (const k of b.enig) if (!a.enig.has(k)) meld('✓ nyt', k, relativ([faktum(k)]) ?? afloest(k), paa(b, faktum(k)));
   for (const [k, v] of b.skriver) {
     const g = a.skriver.get(k);
     if (!g) meld('»skriver« ny', k, relativ([faktum(k)]), { efter: v });
@@ -130,7 +138,7 @@ export function sammenlignVisninger(foer: Visning, efter: Visning, valg: {
     if (mistede(a.skriverSted.get(k) ?? [], b.skriverSted.get(k) ?? []).length) meld('»skriver« mistet sted', k);
   }
   for (const [k, v] of a.skriver) if (!b.skriver.has(k)) {
-    meld('»skriver« væk', k, relativ([faktum(k)]) ?? (b.enig.has(k) ? '»skriver« afløst af ✓' : undefined), { foer: v });
+    meld('»skriver« væk', k, relativ([faktum(k)]) ?? afloest(k), { foer: v });
   }
   for (const [k, v] of b.kunI) if (v.length > (a.kunI.get(k)?.length ?? 0)) meld('»Kun i« ny', k, undefined, { efter: v });
   for (const [k, v] of a.kunI) {
