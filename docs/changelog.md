@@ -1,5 +1,45 @@
 # Changelog
 
+## 2026-12-22 — Læseren får besked, når oplysninger ikke kunne hentes (#444 §3)
+
+Ingen databaseændring. Vises, når en af opstartens hentninger fejler to gange, og kun ved fejl, der kan gå over.
+
+- **Web, i prod (PR #818):** en linje under sidehovedet siger, at der kan mangle noget. »Prøv igen« henter igen, mens siden bliver
+  stående. Kontrolleret i prod ved at afvise hentningen af kilder i browseren.
+- **Mobil (PR #819):** et banner siger det samme og beder læseren lukke appen helt og åbne den igen. Der er ingen »Prøv igen«, fordi
+  en ny indlæsning i værste fald kan erstatte de rigtige data med eksempeldata. Ikke prøvet på telefon.
+- **Rettet på mobil (PR #819):** en mangelfuld indlæsning blev gemt som en fuldstændig lokal kopi og kunne erstatte en god kopi.
+- Kendt rest: hjælpehentninger uden for opstartens samlede kald (fx livsdatoer og adelsnavne) udløser ikke beskeden.
+
+## 2026-12-22 — Kortet: en vielse er én række, livsrejsen kan klikkes, og seglet tæller rækker (PR #798, #801, web i prod)
+
+Ingen databaseændring.
+
+- **Web og mobil:** i stedets boks og mobilens kortark står en vielse som én række (»X / og Y«, hvert navn et link) og ikke som
+  to løse personrækker. Samme par gift to gange på samme sted bliver én række. Er ægtefællen privat, står der kun »Viet« + år.
+- **Web:** livsrejsen i fuld skærm kan klikkes. Boksen viser personens egne begivenheder (»Født 1748–1750«, »Døbt«, »Viet med
+  X«) med ægtefællen som link. Første Escape lukker boksen, anden kortet. Godssidens minikort er uændret.
+- **Web og mobil (PR #801):** seglets tal tæller rækkerne i boksen (en vielse = 1). Hover og mobil skriver fx »3 personer ·
+  1 vielse · 2 godser«. Filterpanelets persontal er uændret.
+- Web og mobil bygger rækkerne med samme kernefunktion (`kortStedRaekker`), holdt ens af en delt testfixture.
+- Kendt rest: i fokusvisning kan boksen have flere rækker end seglets tal (personens egne begivenheder vises hver for sig).
+  Mobilen er ikke prøvet på telefon.
+
+## 2026-12-22 — Kortredaktøren kan slette et ubrugt sted (#746, web i prod)
+
+Databaseændring: blokken `steder-slet` (PR #777), i prod 2026-12-22 (`docs/database-current-state.md` §104).
+
+- **Web, i prod:** »Slet sted…« i kortredaktøren fjerner et sted, som intet bruger, sammen med dets navneformer. Før kunne det kun
+  blive stående eller lægges sammen med et andet sted, og så blev et forkert navn gemt som skrivemåde.
+- Bruges stedet stadig, afviser databasen og fortæller på dansk, hvad der bruger det. Skal navnet bevares, henviser dialogen til
+  »Læg sammen…«.
+- Sletningen er én ændring og kan fortrydes fra kvitteringen; stedet og navneformerne kommer da tilbage.
+- Kun redaktionen kan slette (EXECUTE til `authenticated`, ingen anon-grant).
+- Kendte rester: kvitteringen forsvinder ved genindlæsning og faneskift, og der er ingen liste over slettede steder. Mobil
+  følger i #664.
+- **Data, i prod:** de 63 steder, som intet brugte, er slettet (987 → 924). De fleste var rester fra den gamle indlæsning, fx
+  »73 Aar gl.« og »Kiel, 86 Aar«. Ingen oplysninger er ændret. Ét ændringssæt (9902), som kan fortrydes samlet.
+
 ## 2026-12-22 — Ugyldige id'er henter ingen data, og mobilen prøver igen ved opstart
 
 Ingen databaseændring.

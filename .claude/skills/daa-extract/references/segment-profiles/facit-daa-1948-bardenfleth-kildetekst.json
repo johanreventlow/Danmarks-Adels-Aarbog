@@ -1,0 +1,18 @@
+{
+ "kilde_sha256": "e4b05c50759ea60b39c44d28258890daed672f776bc863ec11b9c2f4817f1ee6",
+ "kildetekst_sha256": "4ffbdf4f3bb376935b9d2e33adca52f599f29c5d4997f52e0f1a60c466fbe933",
+ "tegn": 40959,
+ "sider": 27,
+ "poster": 95,
+ "ekstra_poster": 7,
+ "plancher": [
+  516,
+  529,
+  530,
+  531,
+  532,
+  533,
+  534
+ ],
+ "udeladte_linjer": 28
+}

@@ -322,6 +322,13 @@ test('slægtssidens hoved viser det koblede våbens farve', async () => {
   expect(view.queryByText('R')).toBeNull();
 });
 
+test.each(['/slaegt/reventlow', '/dit-stamtrae', '/slaegt/reventlow/stamtrae'])(
+  '%s viser beskeden om ufuldstændige data én gang (#444)', async (adresse) => {
+    useStore.setState({ ufuldstaendig: true });
+    const view = await vis(adresse);
+    expect(view.getAllByText(/^Nogle oplysninger kunne ikke hentes/)).toHaveLength(1);
+  });
+
 test('slægtssiden viser monogrammet, når der findes våben uden en slægtskobling', async () => {
   useStore.setState({ aux: vaabenAux(false) });
   const view = await vis('/slaegt/reventlow');

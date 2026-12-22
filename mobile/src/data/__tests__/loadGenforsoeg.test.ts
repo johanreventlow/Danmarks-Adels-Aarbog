@@ -2,7 +2,11 @@
 // modelGenforsoeg.test.ts. Falske timere: loadFromSupabase får ingen test-kun-indgang, og ventetiden kan måles.
 
 // Seks forskellige opslag går mod »relation«, så de tælles hver for sig (kendes på filtrene).
-const mockStat = { hentet: {} as Record<string, number>, fejl: {} as Record<string, { gange: number; code?: string }> };
+const mockStat = {
+  hentet: {} as Record<string, number>, fejl: {} as Record<string, { gange: number; code?: string }>,
+  // Koordinaterne (samlet-RPC'en) tælles for sig, så tabeltællingen ovenfor ikke ændres.
+  koord: { hentet: 0, gange: 0, code: undefined as string | undefined },
+};
 
 jest.mock('../../lib/supabase', () => {
   const TABELLER: Record<string, unknown[]> = {
@@ -66,11 +70,18 @@ jest.mock('../../lib/supabase', () => {
     supabase: {
       from: lav,
       auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
-      rpc: async (fn: string) => ({
-        data: fn === 'public_person_source_coordinates_samlet' ? [KOORD]
-          : fn === 'public_haendelse_feed' ? { rows: [], narrativer: [], sources: [], naeste: null } : [],
-        error: null,
-      }),
+      rpc: async (fn: string) => {
+        if (fn === 'public_person_source_coordinates_samlet') {
+          const k = mockStat.koord;
+          k.hentet++;
+          if (k.gange > 0) {
+            k.gange--;
+            return { data: null, error: { ...(k.code ? { code: k.code } : {}), message: 'opdigtet fejl' } };
+          }
+          return { data: [KOORD], error: null };
+        }
+        return { data: fn === 'public_haendelse_feed' ? { rows: [], narrativer: [], sources: [], naeste: null } : [], error: null };
+      },
     },
     sessionsloesKlient: () => null,
   };
@@ -108,6 +119,7 @@ const faldAdvarsler = (fald: string) => advarsler().filter((t) => t.startsWith(`
 beforeEach(() => {
   mockStat.hentet = {};
   mockStat.fejl = {};
+  mockStat.koord = { hentet: 0, gange: 0, code: undefined };
   jest.useFakeTimers();
   warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -172,4 +184,37 @@ it('venter 500 ms før genforsøget, og kaldene venter parallelt', async () => {
   await jest.advanceTimersByTimeAsync(1);
   for (const { navn } of KALD) expect([navn, mockStat.hentet[navn]]).toEqual([navn, 2]);
   await p;
+});
+
+// #444 §3: LoadResult.ufuldstaendig fortæller appen, at et tolerant kald endte i tilbagefaldet af en fejl, der kan gå over.
+const FLAG_KALD = ['koordinater', ...KALD.map((k) => k.navn)];
+function fejl(navn: string, gange: number, code: string) {
+  if (navn === 'koordinater') mockStat.koord = { hentet: 0, gange, code };
+  else mockStat.fejl[navn] = { gange, code };
+}
+const forsoeg = (navn: string) => (navn === 'koordinater' ? mockStat.koord.hentet : mockStat.hentet[navn]);
+
+describe('ufuldstændig indlæsning', () => {
+  it('alt lykkes → ikke sat', async () => {
+    expect((await indlaes()).ufuldstaendig).toBe(false);
+  });
+
+  it.each(FLAG_KALD)('%s: to forbigående fejl → sat', async (navn) => {
+    fejl(navn, 2, '57014');
+    const r = await indlaes();
+    expect(forsoeg(navn)).toBe(2);
+    expect(r.ufuldstaendig).toBe(true);
+  });
+
+  it.each(FLAG_KALD)('%s: varig fejl (42P01) → ikke sat', async (navn) => {
+    fejl(navn, 2, '42P01');
+    expect((await indlaes()).ufuldstaendig).toBe(false);
+  });
+
+  it.each(FLAG_KALD)('%s: én fejl og derefter succes → ikke sat', async (navn) => {
+    fejl(navn, 1, '57014');
+    const r = await indlaes();
+    expect(forsoeg(navn)).toBe(2);
+    expect(r.ufuldstaendig).toBe(false);
+  });
 });
