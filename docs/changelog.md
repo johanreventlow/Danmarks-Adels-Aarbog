@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-22 — Stamtræet viser, når udgaverne er uenige om et barns forælder (#794, web i prod)
+
+PR #797. Ingen databaseændring.
+
+- **Web og mobil:** står et barn under to ægteskaber, fordi udgaverne er uenige om moderen eller faderen, har barnets kort i
+  stamtræet mærket »Udgaverne er uenige«. På web står udgavernes udsagn, når musen holdes over mærket; på mobil læses de op.
+  Mobilens personskærm viser mærke og udsagn som tekst, ligesom webs personside. Kontrolleret i prod på web; ikke prøvet på telefon.
+- **Rettet på webs personside:** mærket skjulte også »formodet« ved den forælder, udgaverne er enige om.
+- **Målt (#424):** 273 par står i flere familier. Hverken Fokus eller Kolonner viser samme ægtefælle to gange (507 personer).
+- **Test (#799, PR #800):** `Redaktion.mediaFakta` klikkede, før siden var klar, og gjorde CI rød tilfældigt. Den venter nu på Reacts
+  effekter. Kendt rest: under stærk overbelastning kan den og andre `Redaktion.*`-tests stadig få tidsfejl.
+- Kendt rest: mærket vises også, når kun én udgave nævner den anden forælder (0 tilfælde i gæsternes data 22/12).
+
 ## 2026-12-22 — Fortryd af store ændringer er hurtigere (#694, i prod)
 
 Databaseændring: blokken `fortryd-d9-694` (PR #778), `docs/database-current-state.md` §103.
