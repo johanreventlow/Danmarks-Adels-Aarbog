@@ -112,7 +112,7 @@ tryCatch({
     ex("INSERT INTO assertion (id, target_type, target_id, vaerdi_tekst) VALUES ($1,'relation',$2,'samme_som')", list(aid, rid))
     ex("INSERT INTO citation (id, assertion_id, source_id, kvalitet, citat_tekst)
         VALUES ($1,$2,$3,'primær',$4)", list(nid("citation"), aid, src,
-        sprintf("Grundlægger af ny linje; optræder i DAA både i oprindelses-linjen (%s-%s) og som rod (%s-%s). Bekræftet via TNG.", a_linje, a_nr, b_linje, b_nr)))
+        sprintf("Grundlægger af ny linje; optræder i DAA både i oprindelses-linjen (%s-%s) og som rod (%s-%s).", a_linje, a_nr, b_linje, b_nr)))
     ex("INSERT INTO conclusion (id, target_type, target_id, valgt_assertion_id, status, blaastemplet_af)
         VALUES ($1,'relation',$2,$3,'afklaret','redaktionel identitetssammenkædning')", list(nid("conclusion"), rid, aid))
     message(sprintf("  %s: linket id%s (%s-%s) <-> id%s (%s-%s)", hvem, a, a_linje, a_nr, b, b_linje, b_nr))

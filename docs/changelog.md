@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-22 — Ukendte adresser, »Er vi i familie?« på mobil og test af »Fortryd«
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #793):** en adresse, der ikke findes, viser »Siden findes ikke« uden at hente slægtens data, så en
+  robot, der opdigter adresser, ikke bruger datakvoten. Kontrolleret i prod: 0 datakald på `/x/y/z` og på en ukendt slægt.
+  `/person`, `/besiddelse`, `/slaegt`, `/estate` og `/gods` uden id viste før forsiden og viser nu også »Siden findes ikke«.
+- **Mobil (#444 §2, PR #791):** »Er vi i familie?« bruger samme tekster som web, når to personer ingen fælles ane har:
+  »Ægtefæller«, de to linjer, som bogen ikke forbinder, eller »Aarbogen viser ingen forbindelse«. Ikke prøvet på telefon.
+- **Test (#397, PR #790):** testen af OCR-rettelser kræver nu, at en fortrydelse genskaber alle fem datokolonner, også
+  `date_certainty`. Den fandt ingen fejl.
+- Kendt rest: ekstra led efter en kendt side (fx `/soeg/a/b`) og et ukendt person-id henter stadig modellen (#462).
+
+## 2026-12-21 — Redaktion: skift en oplysnings sted fra personsiden (#775, web i prod)
+
+PR #785. Ingen databaseændring: bruger den eksisterende `red_flyt_fakta_sted`.
+
+- **Ny knap:** på personsiden i redaktionen (web og mobil) viser oplysninger som fødsel, dåb, død og begravelse »Sted: …« og
+  »Skift sted«. En oplysning uden sted kan få et. Ingen kilde kræves (som i Steder-redaktionen), og hvert skift kan fortrydes.
+- **Præcisering:** har oplysningen en stedpræcisering (fx »i slotskapellet«), henvises redaktøren til Steder-redaktionen, så
+  præciseringen følger med.
+- Mobilens stedsøgning viser overordnet sted og #id, så enslydende steder kan skelnes.
+- Kendte rester: mobilen er ikke prøvet på telefon; mobilen advarer ikke, når målstedet har samme navneform med en præcisering.
+
 ## 2026-12-21 — Redaktionen kan oprette en forældrefamilie med kun én kendt forælder
 
 Databaseændring: blokken `red-opret-foraeldrefamilie`, i prod 2026-12-21 (`docs/database-current-state.md` §102). Spec:
