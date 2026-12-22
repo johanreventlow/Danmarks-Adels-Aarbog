@@ -13,8 +13,9 @@ gamle, og intet menupunkt fjernes uden projektejerens ja.
 **Redaktøren må fjerne embeder, redaktøren selv har tilføjet.** Det udvider reglen fra 20/12, som kun gjaldt ejerforhold.
 Oprindelsen læses af loggen på samme måde, og bogens embeder er stadig spærret.
 
-**En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle påstand slettes i samme ændringssæt, står i
-historikken og kan fortrydes. Ellers ser læseren den gamle under »Andre udsagn«, mens den gældende er skjult. Bogens ord slettes
+**En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle påstand slettes i samme ændringssæt og kan
+hentes tilbage med »Fortryd«. Historikken viser rettelsen; en gammel dato kan læses dér, men ikke en gammel tekst, fordi historikken kun
+viser tekst, der stadig findes (21/12). Ellers ser læseren den gamle under »Andre udsagn«, mens den gældende er skjult. Bogens ord slettes
 aldrig på den måde, heller ikke når redaktøren har skrevet dem af fra en bog (`citation.kvalitet = 'primær'`).
 
 **Mobilens »+ Tilføj hverv« lukkes til etape 4,** fordi den gemmer uden kilde. Imens tilføjes hverv på web.

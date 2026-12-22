@@ -220,7 +220,8 @@ i etape 2. Men den må ikke være skjult for redaktøren:
   ord« (`citation.kvalitet = 'primær'`; ikke `udgavens_ord`, som også er sand for ældre rettelser med fritekstkilde). Er den
   mærket sådan, gemmes rettelsen uden at fjerne noget, for så er den en anden bogs ord. Fjernelsen vælges med en ny parameter,
   der er slået fra som standard, så den gamle webskærm og mobilen er uændrede. Funktionen tager da samme lås som
-  `red_slet_oplysning`. Den gamle værdi står i historikken og kommer igen ved »Fortryd«. Til PR 2 er i prod, retter PR 1 kun
+  `red_slet_oplysning`. Historikken viser, at oplysningen er rettet, og den gamle værdi kommer igen ved »Fortryd«. En gammel dato
+  kan læses i historikken; en gammel tekst kan ikke, fordi historikken kun viser tekster, der stadig findes. Til PR 2 er i prod, retter PR 1 kun
   bogens oplysninger og linker til den gamle skærm for redaktørens egne.
 - **Hvilken person?** Står linjen i begge udgaver, eller er det fødsel eller død, lægges den på den nyeste udgaves person; har
   den ingen sådan oplysning, tilføjes den dér. Ellers når den aldrig leveårene ved navnet. Andre oplysninger »Kun i« den ældre bog
@@ -243,8 +244,8 @@ mandens dødsdato hos hustruen), ville den genåbne den gamle, og læseren ville
 
 **Leveårene ved navnet** kommer samlet fra én udgave (24/11). Det giver to kanter i etape 2:
 
-- Har kun den ældre udgave et årstal, og får den nyeste det andet, forsvinder den ældres årstal fra navnet. Formularen siger
-  det, før der gemmes. Det kan ske for 9 personer (målt 22/12 på visningsfelterne; hos alle 9 har den ældre kun det ene årstal).
+- Har kun den ældre udgave et årstal, og får den nyeste sin første dato, forsvinder den ældres årstal fra navnet. Det gælder det
+  andet årstal, men også fx en dateret begravelse eller dåb. Formularen siger det, før der gemmes. Det kan ske for 9 personer (målt 22/12 på visningsfelterne; hos alle 9 har den ældre kun det ene årstal).
 - Kvitteringen siger, om leveårene ændrede sig.
 - Etape 3's design afgør, om reglen skal ændres; 5.2 dækker kun valg mellem udgaver, der begge har en dato.
 
@@ -326,8 +327,8 @@ køres i prod efter grøn CI og før merge.
 **Én tidligere afgørelse udvides:** redaktøren må fjerne embeder, redaktøren selv har tilføjet. Beslutningen 20/12 gælder kun
 ejerforhold. Bygges i PR 2.
 
-**En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle forsvinder fra siden, men står i historikken og kan
-hentes tilbage med »Fortryd«. Bøgernes ord slettes aldrig på den måde.
+**En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle forsvinder fra siden, men kan hentes
+tilbage med »Fortryd«. Historikken viser rettelsen, men en gammel tekst (ikke en dato) kan ikke læses dér. Bøgernes ord slettes aldrig på den måde.
 
 **Én begrænsning består til etape 3:** retter redaktøren en oplysning ud fra en bedre kilde, ser læserne det som hovedregel kun i navn og leveår. Det er
 sådan i dag. Formularen siger det tydeligt, men viser det ikke for læserne.
