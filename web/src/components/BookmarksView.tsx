@@ -22,17 +22,17 @@ export function BookmarksView({ model, ids, sort, setSort, onPick, onRemove, log
   const total = groups.reduce((n, g) => n + g.people.length, 0);
 
   return (
-    <div style={{ padding: '30px 40px 50px', maxWidth: 640 }}>
+    <div style={{ padding: '30px clamp(16px, 4vw, 40px) 50px', maxWidth: 640 }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 18 }}>
         <div>
           <ViewHeader title="Mine bogmærker" />
           <div style={{ fontFamily: T.mono, fontSize: 11.5, color: T.inkMuted, marginTop: -4 }}>{total} {total === 1 ? 'bogmærke' : 'bogmærker'}</div>
         </div>
-        <div style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 10, padding: 3, gap: 3, flex: 'none' }}>
+        <div role="group" aria-label="Sortering" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 10, padding: 3, gap: 3, flex: 'none' }}>
           {([['linje', 'Linje'], ['navn', 'A–Å']] as const).map(([key, label]) => {
             const active = sort === key;
             return (
-              <div key={key} onClick={() => setSort(key)} style={{ padding: '7px 16px', borderRadius: 7, fontFamily: T.sans, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', color: active ? T.bordeaux : '#8a8170' }}>{label}</div>
+              <button key={key} type="button" aria-pressed={active} onClick={() => setSort(key)} style={{ border: 0, padding: '7px 16px', borderRadius: 7, fontFamily: T.sans, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', color: active ? T.bordeaux : T.inkMuted }}>{label}</button>
             );
           })}
         </div>
@@ -53,7 +53,7 @@ export function BookmarksView({ model, ids, sort, setSort, onPick, onRemove, log
           ) : (
             <>
               Log ind for at samle dine bogmærker på tværs af dine enheder.
-              <div onClick={onRequireLogin} style={{ marginTop: 10, display: 'inline-block', fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>Log ind ›</div>
+              <br /><button type="button" onClick={onRequireLogin} style={{ font: 'inherit', background: 'none', border: 0, padding: 4, marginTop: 6, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>Log ind ›</button>
             </>
           )}
         </div>

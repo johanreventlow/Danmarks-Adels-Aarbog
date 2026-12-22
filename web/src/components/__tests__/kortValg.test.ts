@@ -27,3 +27,7 @@ it('vælger stil: standard har Protomaps-POI-laget, kobberstik (standard) har sk
   expect(daa).toContain('skov_traer');
   expect(daa).not.toContain('pois');
 });
+
+it('kortets knapper er på dansk (#820, lav 14)', () => {
+  expect(kortValg('explorer', 'n', 'https://a').locale).toMatchObject({ 'Map.Title': 'Kort', 'NavigationControl.ZoomIn': 'Zoom ind' });
+});

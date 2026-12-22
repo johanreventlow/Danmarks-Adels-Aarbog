@@ -153,3 +153,17 @@ describe('opretPerson (#553)', () => {
       .rejects.toThrow(/Oprettelse af person kræver redaktør-rettigheder/);
   });
 });
+
+// #552: versionsvagten i red_saet_estate.
+describe('saetEstate: forventning', () => {
+  const args = (forventet: { navn: string; slags: string | null }) =>
+    buildRpcCall(ch({ art: 'saetEstate', subjektId: '12', payload: { navn: 'Prøvegård', slags: 'gård', forventet } }))!.args;
+  const grund = { p_estate_id: 12, p_navn: 'Prøvegård', p_slags: 'gård' };
+
+  it('sender altid både navn og art; tom eller null art er »forventet uden art«', () => {
+    expect(args({ navn: 'Eksempelgård', slags: 'stamhus' }))
+      .toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: 'stamhus' });
+    expect(args({ navn: 'Eksempelgård', slags: '' })).toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: null });
+    expect(args({ navn: 'Eksempelgård', slags: null })).toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: null });
+  });
+});

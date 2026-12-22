@@ -529,6 +529,35 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 107. Adgangsreglen genbruger sin plan (#622 trin 2): tre DO-blokke fra `db-rls.sql` — LIVE i prod (2026-12-22)
+
+PR #831. Erstatter kun kroppen af tre funktioner; ingen nye tabeller, kolonner, funktioner eller rettigheder, og ingen data er ændret.
+
+- **`person_offentlig(bigint)`** (md5 `cc2eeeac…`, før `af950ed1…`), **`family_offentlig(bigint)`** (`1470daf9…`, før `d61e8121…`) og
+  **`entitet_offentlig(text,bigint)`** (`bf081285…`, før `3e77f9ef…`): plpgsql i stedet for sql, med de samme betingelser.
+- **Udrulning:** backup `~/.private/adgangsregel-622/daa-prod-20261222194959-foer-adgangsregel-622.dump`, generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, gæstekontrol, blokke, verify og gæstekontrol igen i én
+  transaktion. 6769 ændringssæt og 26416 hændelser.
+- **Synlighed:** en gæst ser præcis de samme rækker før og efter. 1726 personer, 2166 familiemedlemmer, 7290 fakta, 2757 forhold, 1100
+  biografier, 984 noter, 3931 hændelser og 187 medier.
+- **Kontrol efter:** verify-enheden `adgangsregel-622` er grøn i prod.
+- **Tilbagerulning:** `zsh tools/adgangsregel-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`.
+
+## 106. Navnet i ændringsloggen før en fuld sletning (#783 trin 1): blokken `person-navn-i-log` — LIVE i prod (2026-12-22)
+
+PR #837. Tilføjer én læsefunktion; ingen tabeller, kolonner eller data er ændret.
+
+- **`public.red_person_navn_i_log(bigint) RETURNS jsonb`** (md5 `c13721f4…`): STABLE, SECURITY DEFINER, `jit=off`. EXECUTE kun til
+  `authenticated`, og funktionen kræver rollen `redaktion`. Viser, hvor personens navn bliver stående i loggens tekster om andre.
+- **Udrulning:** backup `~/.private/person-navn-i-log/daa-prod-20261222162612-foer-person-navn-i-log.dump`, generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, blok og verify i én transaktion. 6768 ændringssæt og
+  26415 hændelser før og efter.
+- **Svartid på kopien:** højst 1,0 s for de ti personer med flest ændringssæt. Ikke målt i selve prod.
+- **Kontrol efter:** verify-enhederne `fortryd-d9-694`, `redaktion-etape1`, `steder-slet`, `fortryd-kaskade` og `person-navn-i-log` er
+  grønne i prod.
+- **Tilbagerulning:** `DROP FUNCTION public.red_person_navn_i_log(bigint)`. Dialogen »Slet helt« viser da en søgefejl; sletningen virker.
+- **Åbne PR'er med egen sidste blok (#831, #787):** flet `main` ind, og tilpas opgraderingstestens base, før de køres i prod.
+
 ## 105. Fortryd af sletninger, der også rørte en minihistorie (#784): blokken `fortryd-kaskade` — LIVE i prod (2026-12-22)
 
 PR #823. Erstatter kun kroppen af to funktioner; ingen nye tabeller, kolonner, funktioner eller rettigheder.
@@ -626,12 +655,14 @@ grøn CI og en generalprøve, efter `docs/runbooks/2026-12-21-redaktion-etape1-d
   backuppen.
 - **Advisors (security):** de tre nye funktioner står i `authenticated_security_definer_function_executable` som ventet; ingen af
   blokkens funktioner står i anon-listen (13 kendte).
-- **Afgøres før PR 3:** `handling_flere_poster` 16 (gamle sæt, der ligner én handling, men rører mere end fem poster) og
-  `handling_faa_poster_sted_flyt_fakta` 19 (to til fem poster) må ikke uden videre få en »Fortryd«-knap. `bogens_uden_for_spaerring` er 7
-  som ventet (`docs/decisions.md` 2026-12-20).
+- **Afgjort 2026-12-22 (web-delen af #552):** `handling_flere_poster` 16 (gamle sæt, der ligner én handling, men rører mere end
+  fem poster) og `handling_faa_poster_sted_flyt_fakta` 19 (to til fem poster) får »Fortryd«, men altid med et spørgsmål, der
+  nævner de berørte personer, godser, steder, organisationer og billeder og antallet af dem (andre posttyper nævnes ikke). De syv i `bogens_uden_for_spaerring` får ingen slette-knap (`docs/decisions.md`
+  2026-12-22).
 - **Efter blokken** må `tools/7b-l1b-ddl/koer-blok.zsh` og dens `fortryd-ddl` ikke køres mere: de kender ikke de ændrede
   `red_publicer_udgave` og `person_purge_undtagelser`.
-- **Fortryd:** `koer-blok.zsh fortryd-ddl --jeg-mener-det`, og først når web er rullet tilbage til før PR 3.
+- **Fortryd:** `koer-blok.zsh fortryd-ddl --jeg-mener-det`. Fra den dag, web-delen af #552 (PR 3) er merget, må den kun køres,
+  når web først er rullet tilbage til en version fra før den.
 
 ## 100. Import af nye slægter, L1b: blokkene `import-rygrad-l1b` og `import-fortryd-l1b` — LIVE i prod (2026-12-20)
 

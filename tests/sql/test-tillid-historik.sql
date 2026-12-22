@@ -1313,17 +1313,43 @@ $lukket_liste$;
 \if :g_handling
 
 -- Fixturer til gruppen handling (uden ændringssæt).
-CREATE TEMP TABLE th_proeve(nr int GENERATED ALWAYS AS IDENTITY, handling text NOT NULL, gren text NOT NULL, cs bigint UNIQUE NOT NULL);
+CREATE TEMP TABLE th_proeve(nr int GENERATED ALWAYS AS IDENTITY, handling text NOT NULL, gren text NOT NULL, cs bigint UNIQUE NOT NULL, fortrydelse text);
 
 -- Kald den rigtige skriver som redaktør, kræv præcis p_handling af dens ændringssæt, og gem beviset; returnér skriverens svar.
 CREATE FUNCTION pg_temp.th_h(p_handling text, p_gren text, p_expr text) RETURNS text LANGUAGE plpgsql AS $f$
-DECLARE r record;
+DECLARE r record; e record; v_fase text; v_res text;
 BEGIN
   SELECT * INTO r FROM pg_temp.th_kald(p_expr);
   IF r.cs IS NULL THEN RAISE EXCEPTION 'TILLID_HISTORIK alle_handlinger % (%): skriveren åbnede intet ændringssæt', p_handling, p_gren; END IF;
   PERFORM pg_temp.th_lig(private.historik_handling(r.cs), p_handling, format('alle_handlinger %s (%s), tabeller %s', p_handling, p_gren,
     (SELECT string_agg(DISTINCT ce.tabel || ':' || ce.op, ' ') FROM public.change_event ce WHERE ce.change_set_id = r.cs)));
-  INSERT INTO th_proeve(handling, gren, cs) VALUES (p_handling, p_gren, r.cs);
+  -- Beviset for fortrydelsen: prøv red_fortryd_change_set(cs, false) som redaktør i en undertransaktion, der altid rulles tilbage.
+  -- Hver række i sættet skal bagefter være, som den var før sættets første hændelse (begge NULL, når sættet oprettede den).
+  -- Resultatet (ok eller fejlteksten) gemmes uden for undertransaktionen. Beviset gælder kun de grene, testen prøver.
+  BEGIN
+    v_fase := 'data';
+    SET CONSTRAINTS ALL IMMEDIATE;
+    v_fase := 'fortryd';
+    SET CONSTRAINTS ALL DEFERRED;
+    PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s, false)', r.cs));
+    SET CONSTRAINTS ALL IMMEDIATE;
+    v_fase := 'maalt';
+    FOR e IN SELECT DISTINCT ON (ce.tabel, ce.row_pk::text) ce.tabel, ce.row_pk, ce.foer FROM public.change_event ce
+              WHERE ce.change_set_id = r.cs ORDER BY ce.tabel, ce.row_pk::text, ce.seq LOOP
+      IF public._version_current_row(e.tabel, e.row_pk) IS DISTINCT FROM e.foer THEN
+        RAISE EXCEPTION 'rækken % % er ikke som før sættet', e.tabel, e.row_pk;
+      END IF;
+    END LOOP;
+    v_res := 'ok';
+    RAISE EXCEPTION 'TH_RUL_TILBAGE';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'TH_RUL_TILBAGE' THEN NULL;
+    ELSIF v_fase = 'data' THEN
+      RAISE EXCEPTION 'TILLID_HISTORIK alle_handlinger % (%): testens egne data bryder en udskudt begrænsning: %', p_handling, p_gren, SQLERRM;
+    ELSE v_res := v_fase || ': ' || SQLSTATE || ' ' || SQLERRM;
+    END IF;
+  END;
+  INSERT INTO th_proeve(handling, gren, cs, fortrydelse) VALUES (p_handling, p_gren, r.cs, v_res);
   RETURN r.svar;
 END
 $f$;
@@ -1720,6 +1746,24 @@ $publicering$;
 -- ---------- alle_handlinger, opgørelsen: 68 handlinger, og hver regels tabeller er præcis de ramte ----------
 DO $opgoerelse$
 DECLARE r record; v_cs bigint; v_n int;
+  -- Fire mediehandlinger, hvor databasen kan genskabe rækken, men ikke filen i Storage: klienten tilbyder ikke »Fortryd«.
+  v_filer text[] := ARRAY['red_bekraeft_media_upload','red_erstat_media_fil','red_udrens_media','red_upload_media'];
+  -- Handlinger, hvor alle prøvede grene bestod fortrydelsesbeviset (ekskl. v_filer). Læses af packages/core (drifttest).
+  v_kan text[] := ARRAY[
+    'kort_placer_gods', 'kort_placer_sted', 'red_edit_oplysning', 'red_fjern_feed_pin', 'red_fjern_ikke_samme_som',
+    'red_fjern_media', 'red_fjern_samme_som', 'red_flyt_barn', 'red_genopret_media', 'red_hoerer_under', 'red_ikke_samme_som',
+    'red_kopier_ejerforhold', 'red_opdater_media', 'red_opret_estate', 'red_opret_fakta', 'red_opret_kilde',
+    'red_opret_person', 'red_opret_story', 'red_opret_union', 'red_publicer_personer', 'red_publicer_udgave',
+    'red_rediger_story', 'red_relation', 'red_ret_ejerforhold', 'red_ret_ocr_felt', 'red_ret_ocr_paastand',
+    'red_saet_estate', 'red_saet_portraet', 'red_saet_vaaben', 'red_saet_vaabenmaerke', 'red_samme_som', 'red_sammenlaeg_estate',
+    'red_set_familie_konfidens', 'red_set_familie_ordinal', 'red_set_feed_pin', 'red_set_haendelse_status',
+    'red_set_koen', 'red_set_konklusion', 'red_set_levende', 'red_set_media_rettigheder', 'red_set_privat',
+    'red_set_story_kilder', 'red_set_story_status', 'red_slet_familie_link', 'red_slet_medierelation_uden_evidens',
+    'red_slet_oplysning', 'red_slet_relation', 'red_slet_sted', 'red_slet_story', 'red_tilbagetraek_fakta', 'red_tilfoej_barn',
+    'red_tilfoej_ejerforhold', 'red_tilfoej_foraeldre_paastand', 'red_tilfoej_oplysning', 'red_tilfoej_partner',
+    'red_tilfoej_relation', 'red_upsert_fakta', 'red_upsert_narrativ', 'red_vaelg_foraeldre', 'sted_flyt_fakta',
+    'sted_navneform_detalje', 'sted_opret', 'sted_ret', 'sted_sammenlaeg'];
+  v_maalt text[];
 BEGIN
   SELECT count(DISTINCT h.handling) INTO v_n FROM private.historik_handling_regel() h;
   PERFORM pg_temp.th_lig(v_n::text, '68', 'alle_handlinger (reglens handlinger)');
@@ -1740,6 +1784,17 @@ BEGIN
      OR (SELECT count(*) FROM private.historik_side_json((SELECT array_agg(p.cs) FROM th_proeve p), 'person', -55601)) <> (SELECT count(*) FROM th_proeve) THEN
     RAISE EXCEPTION 'TILLID_HISTORIK alle_handlinger: siden og opslaget pr. sæt er uenige';
   END IF;
+  -- Fortrydelsesbeviset: hver handling, hvor alle prøvede grene er ok, udskrives; fejlene med deres tekst.
+  FOR r IN SELECT p.handling, p.gren, p.fortrydelse FROM th_proeve p WHERE p.fortrydelse <> 'ok' ORDER BY p.handling, p.nr LOOP
+    RAISE NOTICE 'FORTRYDELSE_FEJL % (%): %', r.handling, r.gren, r.fortrydelse;
+  END LOOP;
+  FOR r IN SELECT p.handling FROM th_proeve p GROUP BY p.handling HAVING bool_and(p.fortrydelse = 'ok') ORDER BY p.handling COLLATE "C" LOOP
+    RAISE NOTICE 'FORTRYDELSE_OK %', r.handling;
+  END LOOP;
+  SELECT coalesce(array_agg(t.handling ORDER BY t.handling COLLATE "C"), ARRAY[]::text[]) INTO v_maalt
+    FROM (SELECT p.handling FROM th_proeve p GROUP BY p.handling HAVING bool_and(p.fortrydelse = 'ok')) t WHERE NOT t.handling = ANY (v_filer);
+  PERFORM pg_temp.th_lig((SELECT string_agg(x, ' ' ORDER BY x COLLATE "C") FROM unnest(v_kan) x),
+    (SELECT string_agg(x, ' ' ORDER BY x COLLATE "C") FROM unnest(v_maalt) x), 'alle_handlinger (fortrydelsesbeviset: v_kan er de målte ok minus v_filer)');
   -- Én hændelse i en tabel uden for reglen gør hvert af sættene til ingen handling.
   FOR v_cs IN SELECT p.cs FROM th_proeve p LOOP
     INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter)

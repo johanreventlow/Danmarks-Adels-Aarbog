@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { saet } from '../../../test/historikFixtur';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,9 +8,9 @@ import {
   type KortSted, type Navneform, type StedBrug as StedBrugData,
 } from '../../../data/kortredaktoer';
 import { submitChange } from '../../../data/redaktionWrite';
-import type { FortrydUdfald } from '../../HistorikPanel';
+import type { FortrydUdfald } from '../../useFortryd';
 import { FlytDialog } from '../FlytDialog';
-import { StedPlacering } from '../StedPlacering';
+import { StedSide } from '../../../test/stedHarness';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../../supabase', () => ({ supabase: { rpc, auth: { onAuthStateChange: vi.fn() } } }));
@@ -53,10 +54,8 @@ const FORM: Navneform = {
   id: '9', navneform: 'TESTRUP  Kirke', detalje: 'kor', oprindelse: 'flytning',
   opslag: true, antal_fakta: 3, detalje_redaktion: false,
 };
-const FOER = { id: 8, actor_navn: 'Testredaktør', created_at: '2026-01-01T09:00:00Z', operation: 'kortredaktoer', summary: 'Placerede teststed', reverterer_id: null };
-const EFTER = { ...FOER, id: 9, created_at: '2026-01-02T09:00:00Z', operation: 'steder', summary: 'Flyttede testbegivenheder' };
 const RESULTAT = { flyttet: 2, navneform_id: 9, slettet_relativt: [] };
-const SVAR = { direkte: true, dryRun: false, call: { fn: 'red_flyt_fakta_sted', args: {} }, result: RESULTAT } as const;
+const SVAR = { noegle: 'n', direkte: true, dryRun: false, call: { fn: 'red_flyt_fakta_sted', args: {} }, result: RESULTAT } as const;
 const SAMME_DETALJE = new Map([['11', 'kor'], ['12', 'kor']]);
 const dialog = () => within(screen.getByRole('dialog'));
 const navneform = () => dialog().getByLabelText<HTMLInputElement>('Navneform (bogens ordlyd)');
@@ -73,8 +72,9 @@ function brugSteder(steder: KortSted[]) {
 
 function monterSide(dryRun = false) {
   const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
-  render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} />);
-  return { fortryd };
+  const side = (aendringsRevision: number) => <StedSide role="redaktion" dryRun={dryRun} fortryd={fortryd} aendringsRevision={aendringsRevision} />;
+  const { rerender } = render(side(0));
+  return { fortryd, fortrudtUdefra: () => rerender(side(1)) };
 }
 
 async function aabnFlyt(kilde = KILDE) {
@@ -103,11 +103,7 @@ beforeEach(() => {
   vi.mocked(hentFaktaDetaljer).mockReset().mockResolvedValue(SAMME_DETALJE);
   vi.mocked(hentNavneformer).mockReset().mockImplementation(async (id) => id === '4' ? [FORM] : []);
   vi.mocked(submitChange).mockReset().mockResolvedValue(SVAR);
-  let opslag = 0;
-  rpc.mockReset().mockImplementation(async (fn: string, args: { p_id: number }) => ({
-    data: fn === 'hist_for_subjekt' && args.p_id === 4 ? (++opslag === 1 ? [FOER] : [EFTER, FOER]) : [],
-    error: null,
-  }));
+  rpc.mockReset().mockResolvedValue({ data: [], error: null });
 });
 afterEach(() => cleanup());
 
@@ -248,6 +244,9 @@ it('sender de valgte id’er og viser de genlæste præciseringer samt målet i 
   }, { role: 'redaktion', dryRun: false });
   expect(await screen.findByText('2 begivenheder har nu præciseringen ›kor‹, 0 har ingen')).toBeTruthy();
   expect(hentFaktaDetaljer).toHaveBeenNthCalledWith(2, ['11', '12']);
+  expect(screen.getByTestId('kvittering-tekst').textContent).toBe('Oplysninger flyttet til et andet sted');
+  expect(screen.getByText('Ændring i ›Testrup Kirke‹')).toBeTruthy();
+  expect(rpc).not.toHaveBeenCalledWith('hist_for_subjekt', expect.anything());
   await userEvent.click(screen.getByRole('button', { name: 'Vis ›Testrup Kirke‹' }));
   expect(await brugAf().findByText('Testvielse')).toBeTruthy();
 });
@@ -316,18 +315,22 @@ it('vælger målet og bekræfter skrivningen, når flyttesvaret er uden for kont
   expect(await brugAf().findByText('Testvielse')).toBeTruthy();
 });
 
-it('rydder en ny afkrydsning ved et vellykket fortryd på samme sted', async () => {
-  const { fortryd } = monterSide();
+it.each([
+  ['står faktummet der stadig, beholdes afkrydsningen', ['13'], true],
+  ['er faktummet væk, ryddes den', ['14'], false],
+])('en ny afkrydsning ved fortryd udefra: %s', async (_navn, efter, beholdt) => {
+  const { fortrudtUdefra } = monterSide();
   await klarMedForventning();
   vi.mocked(hentStedBrug).mockImplementation(async (id) => brug(id, ['13']));
   await userEvent.click(flyt());
   await userEvent.click(await brugAf().findByRole('checkbox'));
   expect(afkrydsninger()[0].checked).toBe(true);
-  await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
-  expect(await screen.findByText('Fortrudt.')).toBeTruthy();
-  expect(fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '9' }), false);
-  expect((await brugAf().findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
-  expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
+  vi.mocked(hentStedBrug).mockImplementation(async (id) => brug(id, efter));
+  fortrudtUdefra();
+  await brugAf().findByText(`Familie ${efter[0]}`);
+  await waitFor(() => expect(brugAf().getByRole<HTMLInputElement>('checkbox').disabled).toBe(false));
+  expect(brugAf().getByRole<HTMLInputElement>('checkbox').checked).toBe(beholdt);
+  expect(screen.queryByRole('button', { name: 'Flyt valgte til…' }) !== null).toBe(beholdt);
 });
 
 it.each([
@@ -357,7 +360,7 @@ it.each([
 it('bevarer dialog og afkrydsning i dry-run uden at genlæse detaljer', async () => {
   monterSide(true);
   await klarMedForventning();
-  vi.mocked(submitChange).mockResolvedValue({ direkte: false, dryRun: true, call: SVAR.call });
+  vi.mocked(submitChange).mockResolvedValue({ noegle: 'n', direkte: false, dryRun: true, call: SVAR.call });
   await userEvent.click(flyt());
   expect(await dialog().findByText('Øvetilstand · dette ville blive sendt')).toBeTruthy();
   expect(afkrydsninger().map((række) => række.checked)).toEqual([true, true]);
@@ -376,4 +379,53 @@ it('venter på den aktuelle forhåndslæsning før afsendelse og bruger id’ern
   await userEvent.click(flyt());
   await screen.findByRole('button', { name: 'Vis ›Testrup Kirke‹' });
   expect(hentFaktaDetaljer).toHaveBeenNthCalledWith(2, ['11', '12']);
+});
+
+it('en fortrydelse udefra under en fejlende flytning prøver valget efter, når flytningen er slut', async () => {
+  let afvis!: (e: Error) => void;
+  vi.mocked(submitChange).mockReturnValue(new Promise((_, r) => { afvis = r; }));
+  const { fortrudtUdefra } = monterSide();
+  await klarMedForventning();
+  await userEvent.click(flyt());
+  await waitFor(() => expect(submitChange).toHaveBeenCalled());
+  vi.mocked(hentStedBrug).mockImplementation(async (id) => brug(id, id === '3' ? ['11'] : ['21']));
+  fortrudtUdefra();
+  await act(async () => { afvis(new Error('Eksempelfejl')); });
+  expect(await screen.findByText(/1 valgt begivenhed står ikke længere på stedet/)).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('en åben Flyt henter målets navneformer igen efter en fortrydelse udefra', async () => {
+  const { fortrudtUdefra } = monterSide();
+  await klarMedForventning();
+  expect(dialog().getByText('Målet har allerede navneformen med detaljen ›kor‹ (forventet)')).toBeTruthy();
+  vi.mocked(hentNavneformer).mockImplementation(async (id) => id === '4' ? [{ ...FORM, detalje: 'tårn' }] : []);
+  fortrudtUdefra();
+  expect(await dialog().findByText('Målet har allerede navneformen med detaljen ›tårn‹ (forventet)')).toBeTruthy();
+});
+
+// Browserens rækkefølge: revisionen når frem, efter panelets fortrydelse selv er begyndt at hente.
+it.each([
+  ['henter listen én gang', false],
+  ['giver det nyvalgte sted ingen fremmed besked', true],
+])('panelets »Fortryd« med sen revision %s', async (_navn, skift) => {
+  const s = saet({ id: 7, handling: 'sted_ret', poster: [{ type: 'place', id: 3, navn: null }] });
+  rpc.mockImplementation(async (fn: string) => ({ data: fn === 'red_historik' ? { saet: [s], naeste_foer_id: null } : [], error: null }));
+  const { fortryd, fortrudtUdefra } = monterSide();
+  await userEvent.click(await screen.findByRole('button', { name: (n) => n.startsWith(KILDE.navn!) }));
+  await userEvent.click(await brugAf().findByRole('button', { name: 'Vælg alle viste (højst 200)' }));
+  await userEvent.click(screen.getByText('Historik', { selector: 'summary' }));
+  let slip!: () => void;
+  const venter = new Promise<void>((r) => { slip = r; });
+  const foer = vi.mocked(hentKortredaktoerListe).mock.calls.length;
+  vi.mocked(hentKortredaktoerListe).mockImplementationOnce(async () => { await venter; return { steder: STEDER, godser: [] }; });
+  await userEvent.click(within(await screen.findByTestId('historik-raekke')).getByRole('button', { name: 'Fortryd' }));
+  await waitFor(() => expect(hentKortredaktoerListe).toHaveBeenCalledTimes(foer + 1));
+  expect(fortryd).toHaveBeenCalled();
+  fortrudtUdefra();
+  if (skift) await userEvent.click(screen.getByRole('button', { name: (n) => n.startsWith(MAAL.navn!) }));
+  await act(async () => { slip(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  expect(screen.queryByText(/står ikke længere på stedet/)).toBeNull();
+  expect(hentKortredaktoerListe).toHaveBeenCalledTimes(foer + 1);
 });

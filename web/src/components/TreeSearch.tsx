@@ -34,7 +34,7 @@ export function TreeSearch(s: TreeSearchBundle) {
   return (
     <div style={{ marginBottom: 16 }}>
       {/* Søgefelt */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 12, padding: '13px 17px', boxShadow: '0 2px 8px rgba(20,17,13,.04)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: T.surfaceRaised, border: '1px solid #837a69' /* som base.css' felter */, borderRadius: 12, padding: '13px 17px', boxShadow: '0 2px 8px rgba(20,17,13,.04)' }}>
         <SearchIcon size={19} />
         <input ref={inputRef} type="search" aria-label="Søg person" value={s.query} onChange={(e) => s.setQuery(e.target.value)} placeholder="Søg i slægten…" style={{ flex: 1, minWidth: 0, fontFamily: T.sans, fontSize: 16, color: T.ink, background: 'transparent', border: 'none', outline: 'none' }} />
         {s.showResults && (

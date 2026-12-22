@@ -20,7 +20,7 @@ export function MinSide({ model, meId, onSaetMig }: {
   onSaetMig: (id: string | null) => void;
 }) {
   const smal = useSmalSkaerm();
-  if (!model) return <div style={{ padding: 40, color: T.inkMuted }}>Henter …</div>;
+  if (!model) return <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter …</div>;
   const me = meId ? model.byId[meId] ?? null : null;
   return (
     <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '40px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 20 : 28, fontFamily: T.sans, color: T.ink }}>

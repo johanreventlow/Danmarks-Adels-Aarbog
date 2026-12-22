@@ -249,3 +249,18 @@ it('kortets steder står som liste under kortet og følger udsnit og filtre (#82
   act(() => kort.onUdsnit([0, 0, 1, 1]));
   expect(within(liste).getByText('Ingen steder her. Flyt kortet, eller zoom ud.')).toBeTruthy();
 });
+
+it('kortet åbner på hjemområdet, siger, hvor mange steder der ligger udenfor, og kan vise alle (#820, R38-19)', () => {
+  const hjemme = punkt('1', 1700), ude = { ...punkt('2', 1750), lat: 38.7, lon: -9.1, placeId: 'l', navn: 'Fjernby' };
+  const model = (points: GeoPoint[]) => ({ geo: { ...EMPTY_GEO, points } }) as unknown as Model;
+  const el = (m: Model) => <OverviewMapView model={m} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />;
+  const { rerender } = render(el(model([hjemme, ude])));
+  expect(geoMap.mock.lastCall?.[0]).toMatchObject({ hjemomraadet: true });
+  expect(screen.getByText(/1 ligger uden for Danmark, Holsten og Skåne/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Vis alle steder' }));
+  expect(geoMap.mock.lastCall?.[0]).toMatchObject({ hjemomraadet: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Tilbage til hjemområdet' }));
+  expect(geoMap.mock.lastCall?.[0]).toMatchObject({ hjemomraadet: true });
+  rerender(el(model([hjemme])));
+  expect(screen.queryByRole('button', { name: 'Vis alle steder' })).toBeNull();
+});

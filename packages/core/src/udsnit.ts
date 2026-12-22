@@ -10,3 +10,10 @@ export function stederIUdsnit<T extends { lat: number; lon: number; antal: numbe
   iUdsnit.sort((a, b) => b.antal - a.antal);
   return { steder: iUdsnit.slice(0, max), flere: iUdsnit.length > max };
 }
+
+// Slægtens hjemområde: Danmark, Holsten og Skåne. Få, fjerne steder (Portugal, Rusland) skal ikke strække kortet, så
+// resten bliver til en klump (#820, R38-19).
+const HJEM = { vest: 7.8, syd: 53.3, oest: 15.3, nord: 57.9 };
+export function stederIHjemomraadet<T extends { lat: number; lon: number }>(steder: readonly T[]): T[] {
+  return steder.filter((s) => s.lon >= HJEM.vest && s.lon <= HJEM.oest && s.lat >= HJEM.syd && s.lat <= HJEM.nord);
+}

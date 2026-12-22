@@ -445,6 +445,24 @@ describe('GeoMap (kort spor 4)', () => {
     expect(stor.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 60, maxZoom: 8 }));
   });
 
+  it('hjemområdet holder fjerne steder ude; »alle« tager også et fjernt sted uden årstal med (#820, R38-19)', async () => {
+    const hjemme = { ...SIKKER, lat: 55.5, lon: 11.5 };
+    const fjern = { ...SIKKER, placeId: 'fjern', navn: 'Fjernby', lat: 38.7, lon: -9.1, aar: [] } as GeoPoint;
+    const valg = { periode: { fra: 1000, til: 2100 }, visUdenAar: true };
+    const { gengiv, fitBounds } = await monter([hjemme, fjern], { ...valg, ekstra: { hjemomraadet: true } });
+    const vest = () => (fitBounds.mock.lastCall![0] as [[number, number], [number, number]])[0][0];
+    expect(vest()).toBeCloseTo(11.5);
+    gengiv([hjemme, fjern], { ...valg, ekstra: { hjemomraadet: false } });
+    expect(vest()).toBeCloseTo(-9.1);
+  });
+
+  it('på et lavt kort med filterknapper tager luften højst en andel af pladsen (#820, R38-19)', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(288);
+    const { fitBounds } = await monter([SIKKER], { ekstra: { filtre: <span /> } });
+    expect(fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: { top: 70, bottom: 20, left: 35, right: 35 } }));
+  });
+
   it('minikortet starter højst på landsdelsniveau (projektejeren 20/12)', async () => {
     expect(MINI_MAX_ZOOM).toBe(7);
     const mini = await monter(LIVSREJSE_KANTTILFAELDE.etSted.points, { mode: 'mini' });

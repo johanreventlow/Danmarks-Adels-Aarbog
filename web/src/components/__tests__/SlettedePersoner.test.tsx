@@ -54,6 +54,13 @@ it('en fejl oversættes og rækken bliver stående', async () => {
   expect(p.fortryd).toHaveBeenCalledTimes(1);
 });
 
+it('en fejl fra databasen får samme danske tekst som andre fortrydelser (23503)', async () => {
+  setup({ fortryd: () => Promise.reject(Object.assign(new Error('violates foreign key constraint "x"'), { code: '23503' })) });
+  await screen.findByText('Christian Reventlow');
+  fireEvent.click(knap('Christian Reventlow'));
+  expect((await screen.findByRole('alert')).textContent).toBe('Ændringen kan ikke fortrydes herfra, fordi andet bygger på den.');
+});
+
 it('dry-run fortryder intet og beholder rækken', async () => {
   setup({ dryRun: true, fortryd: () => Promise.resolve({ dryRun: true }) });
   await screen.findByText('Christian Reventlow');

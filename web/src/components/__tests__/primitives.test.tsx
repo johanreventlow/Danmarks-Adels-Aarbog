@@ -2,7 +2,7 @@
 // MediaThumb sætter alt-attributten ét sted (MM-05, medie-metadata Task 6) — dækker alle
 // MediaItem-gallerier (DetailPanel/ArmsView/EstatesView) uden at kalderne selv skal håndtere det.
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MediaThumb } from '../primitives';
+import { BookmarkFlag, MediaThumb } from '../primitives';
 import type { MediaItem } from '../../data/media';
 
 const base: MediaItem = {
@@ -42,4 +42,11 @@ describe('MediaThumb — tastatur (review 37 W8)', () => {
     fireEvent.click(knap);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+});
+
+it('bogmærkets trykflade er mindst 24 × 24 px (#820, lav 11)', () => {
+  render(<BookmarkFlag active onClick={vi.fn()} />);
+  const { width, height } = screen.getByRole('button').style;
+  expect(parseInt(width)).toBeGreaterThanOrEqual(24);
+  expect(parseInt(height)).toBeGreaterThanOrEqual(24);
 });

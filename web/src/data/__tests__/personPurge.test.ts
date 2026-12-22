@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { executePurgeOprydning, executeSletHelt, purgeFejl, purgeStorage, type PurgeFil, type PurgeStorageDeps } from '../personPurge';
+import { executePurgeOprydning, executeSletHelt, fetchNavnILog, purgeFejl, purgeStorage, type PurgeFil, type PurgeStorageDeps } from '../personPurge';
 import { buildRpcCall, planCall, submitChange } from '../redaktionWrite';
 import { supabase } from '../../supabase';
 
+import { rpcSvar } from '../../test/rpcSvar';
 vi.mock('../../supabase', () => ({ supabase: { rpc: vi.fn(), storage: { from: vi.fn() }, auth: { onAuthStateChange: vi.fn() } } }));
 const opts = { personId: '1791', previewSha256: 'a'.repeat(64), dryRun: false, role: 'redaktion' };
 function deps(files: PurgeFil[] = [{ bucket: 'media', sti: 'a' }]) {
@@ -41,7 +42,7 @@ describe('executeSletHelt — DB først og dryRun-threading (PR #72)', () => {
       payload: { bucket: 'media', sti: 'a' } }, 'medlem')).toThrow(/rettigheder/);
   });
   it('bevarer SQLSTATE gennem submitChange, også når beskeden ikke indeholder koden', async () => {
-    vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: { code: '40P01', message: 'deadlock detected' } } as never);
+    vi.mocked(supabase.rpc).mockReturnValueOnce(rpcSvar({ data: null, error: { code: '40P01', message: 'deadlock detected' } }) as never);
     await expect(executeSletHelt(opts, { ...deps(), submit: submitChange })).rejects.toMatchObject({ code: '40P01' });
   });
   it('DB-fejl stopper før Storage og listen', async () => {
@@ -154,4 +155,8 @@ describe('purgeFejl — oversættelse af afbrudte kald', () => {
     expect(purgeFejl({ message: 'PURGE_BLOKERET: x' }).kind).toBe('blocked');
     expect(purgeFejl({ code: '42501', message: 'Kun redaktion' }).kind).toBe('raw');
   });
+});
+it('et tomt svar på logsøgningen er en fejl, ikke »ingen fund« (#783)', async () => {
+  vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: null } as never);
+  await expect(fetchNavnILog('1')).rejects.toThrow();
 });

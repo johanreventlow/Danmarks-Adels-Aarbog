@@ -3,6 +3,7 @@
 // Review 37 Y1: arket hentes i keyset-vinduer over red_person_grid_udsnit (ikke .range() på hele gitteret).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersonKvalitetsarkRow } from '@daa/core';
+import { rpcSvar } from '../../test/rpcSvar';
 
 type RpcCall = { fn: string; args: unknown };
 const rpcCalls: RpcCall[] = [];
@@ -22,6 +23,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
+const { GemtUdenSvarFejl, UafklaretFejl } = await import('../handling');
 const { fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl } = await import(
   '../personKvalitetsark'
 );
@@ -270,7 +272,7 @@ describe('retOcrFelt', () => {
   it('sender nøjagtig red_ret_ocr_felt-payload og erstatter rækken med svaret', async () => {
     rpcImpl = (fn) => {
       if (fn !== 'red_ret_ocr_felt') throw new Error(`uventet rpc: ${fn}`);
-      return Promise.resolve({ data: rawRow(), error: null });
+      return rpcSvar({ data: rawRow(), error: null });
     };
     const result = await retOcrFelt({
       personId: '42',
@@ -299,7 +301,7 @@ describe('retOcrFelt', () => {
   });
 
   it('udelader actorNavn → sender p_actor_navn: null', async () => {
-    rpcImpl = () => Promise.resolve({ data: rawRow(), error: null });
+    rpcImpl = () => rpcSvar({ data: rawRow(), error: null });
     await retOcrFelt({
       personId: '42', importKey: 'daa-2018-reventlow', recordKey: 'p-042', felt: 'koen',
       inputFingerprint: 'fp-koen', korrigeret: null, status: 'godkendt',
@@ -308,11 +310,42 @@ describe('retOcrFelt', () => {
   });
 
   it('videresender RPC-fejlen ved afvist rettelse (staleness/ambiguity o.l.)', async () => {
-    rpcImpl = () => Promise.resolve({ data: null, error: { message: 'OCR_FINGERPRINT_STALE' } });
+    rpcImpl = () => rpcSvar({ data: null, error: { message: 'OCR_FINGERPRINT_STALE' } });
     await expect(retOcrFelt({
       personId: '42', importKey: 'daa-2018-reventlow', recordKey: 'p-042', felt: 'navn',
       inputFingerprint: 'fp-navn', korrigeret: { value: 'X' }, status: 'rettet',
     })).rejects.toBeTruthy();
+  });
+  it('sender handlingens nøgle som header (givet eller lavet selv)', async () => {
+    const svar: ReturnType<typeof rpcSvar>[] = [];
+    rpcImpl = () => { const s = rpcSvar({ data: rawRow(), error: null }); svar.push(s); return s; };
+    const input = { personId: '42', importKey: 'daa-2018-reventlow', recordKey: 'p-042', felt: 'koen' as const,
+      inputFingerprint: 'fp-koen', korrigeret: null, status: 'godkendt' as const };
+    await retOcrFelt(input, 'min-noegle');
+    await retOcrFelt(input);
+    expect(svar[0].headere).toEqual({ 'x-daa-handling': 'min-noegle' });
+    expect(svar[1].headere['x-daa-handling']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('retOcrFelt: svaret går tabt', () => {
+  const TABT = { data: null, error: { message: 'Failed to fetch', code: '' }, status: 0 };
+  const input = { personId: '42', importKey: 'eksempel', recordKey: 'p-042', felt: 'navn' as const,
+    inputFingerprint: 'fp', korrigeret: { value: 'X' }, status: 'rettet' as const };
+  const kald = async (antal: number) => {
+    let n = 0;
+    rpcImpl = () => rpcSvar(n++ === 0 ? TABT : { data: { saet: [], antal }, error: null });
+    return retOcrFelt(input).catch((e: Error) => e) as Promise<Error>;
+  };
+  it('fundet i databasen: gemt uden svar', async () => {
+    const e = await kald(1);
+    expect(e).toBeInstanceOf(GemtUdenSvarFejl);
+    expect(oversaetOcrFejl(e)).toMatch(/^Ændringen er gemt, men svaret gik tabt/);
+  });
+  it('ikke fundet: uafklaret, ikke »Ukendt fejl«', async () => {
+    const e = await kald(0);
+    expect(e).toBeInstanceOf(UafklaretFejl);
+    expect(oversaetOcrFejl(e)).toMatch(/^Vi fik intet svar, så vi ved ikke/);
   });
 });
 

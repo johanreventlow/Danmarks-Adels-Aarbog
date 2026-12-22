@@ -32,7 +32,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
 vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: vi.fn().mockResolvedValue([]),
+  hentHistorik: vi.fn().mockResolvedValue({ saet: [], naeste_foer_id: null }),
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
@@ -57,6 +57,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
@@ -87,12 +88,9 @@ beforeEach(() => {
     : { dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: c.art === 'opretPerson' ? 77 : null }));
 });
 
-const live = () => fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
-
 test('opret fra listen: navnet fra søgefeltet, personen åbnes efter LIVE', async () => {
   render(<Redaktion />);
   await screen.findByRole('button', { name: '+ Opret person' });
-  live();
   fireEvent.change(screen.getByPlaceholderText('Søg…'), { target: { value: 'Ny Prøveperson' } });
   fireEvent.click(screen.getByRole('button', { name: '+ Opret person »Ny Prøveperson«' }));
   const dialog = await screen.findByRole('dialog', { name: 'Opret person' });
@@ -110,7 +108,6 @@ test('opret fra listen: navnet fra søgefeltet, personen åbnes efter LIVE', asy
 test('opret fra »Vælg partner« kobler den nye person som partner', async () => {
   render(<Redaktion />);
   const nyt = await screen.findByText('+ Nyt partnerskab');
-  live();
   fireEvent.click(nyt);
   const pickerInput = screen.getAllByPlaceholderText('Søg…').at(-1)!;
   fireEvent.change(pickerInput, { target: { value: 'Prøvepartner' } });
@@ -120,10 +117,15 @@ test('opret fra »Vælg partner« kobler den nye person som partner', async () =
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
   expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'opretPerson', payload: { navn: 'Prøvepartner' } });
   expect(mocks.submitChange.mock.calls[1][0]).toMatchObject({ art: 'opretUnion', subjektId: '1', payload: { partnerA: '1', partnerB: '77' } });
+  // Oprettelse og kobling er én handling: samme nøgle (#552).
+  const [foerste, anden] = mocks.submitChange.mock.calls.map((c) => c[1].noegle);
+  expect(foerste).toMatch(/^[0-9a-f-]{36}$/);
+  expect(anden).toBe(foerste);
 });
 
 test('i dry-run oprettes og kobles intet', async () => {
   render(<Redaktion />);
+  await slaaOevetilstandTil();
   fireEvent.click(await screen.findByText('+ Nyt partnerskab'));
   fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Prøvepartner' } });
   fireEvent.click(screen.getByRole('button', { name: '+ Findes ikke? Opret »Prøvepartner«' }));

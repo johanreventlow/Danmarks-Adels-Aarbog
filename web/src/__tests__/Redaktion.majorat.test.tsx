@@ -37,7 +37,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
-  fetchHistorik: vi.fn().mockResolvedValue([]),
+  hentHistorik: vi.fn().mockResolvedValue({ saet: [], naeste_foer_id: null }),
 }));
 
 import Redaktion from '../Redaktion';
