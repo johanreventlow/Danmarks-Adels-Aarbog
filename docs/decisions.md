@@ -2,6 +2,13 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: appen viser aldrig eksempelpersoner (#820 R38-15, #423 punkt 21, 2026-12-22)
+
+- Kan Aarbogen hverken hentes eller vises fra telefonens lokale kopi, siger appen »Aarbogen kunne ikke hentes« med »Prøv igen«.
+  Før viste den fem indbyggede eksempelpersoner, som kunne forveksles med Aarbogen.
+- En lokal kopi går stadig forud for beskeden. Læserens gemte valg (»mig«, fokus og links) røres ikke af en fejl.
+- Et byg uden `mobile/.env` siger, at filen mangler, og har ingen »Prøv igen«, fordi det aldrig kan lykkes.
+
 ## BESLUTTET: de tre synlighedsregler skrives i plpgsql (#622 trin 2, 2026-12-22)
 
 > Design og tal: [adgangsreglen](superpowers/specs/2026-12-22-adgangsregel-622-design.md).
@@ -108,7 +115,7 @@ Den 22/12 nåede vi Vercels byggegrænse: 82 udgivelser på en dag, hvoraf 54 va
 > Rapport: [review 38](reviews/38-helhedsreview-web-mobil-2026-12-22.md). Fundene følges i #820.
 
 Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 12 er et forslag, ikke en beslutning. To valg venter
-på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net, og om gæsternes grundmodel må ligge i en færdig fil.
+på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net (afgjort 22/12: nej, se øverst), og om gæsternes grundmodel må ligge i en færdig fil.
 
 **#622 er ikke længere parkeret:** projektejeren er villig til at arbejde med hastighedsissuet nu (22/12). Det ændrer pausen fra 3/12. Forslag til trin og et
 åbent designspørgsmål står i rapportens afsnit 13; selve ombygningen kræver design og plan først.

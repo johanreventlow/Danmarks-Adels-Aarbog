@@ -1,6 +1,6 @@
 // #444 §3: opstartens tolerante kald kan ende i en tom liste. Så mangler der linjer, embeder, våben m.m., og læseren
 // skal vide det. Ingen »Prøv igen«: et load() fra live-data viser indlæsningsskærmen og kan i værste fald erstatte de
-// rigtige data med eksempeldata.
+// rigtige data med en fejlbesked.
 import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
 import { useStore } from '../store/useStore';
 import { Colors, Space } from '../theme/tokens';

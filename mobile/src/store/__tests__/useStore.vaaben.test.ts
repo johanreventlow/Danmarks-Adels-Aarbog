@@ -40,8 +40,8 @@ test('genhentVaaben beholder de hidtidige våben, når hentningen fejler', async
   expect(useStore.getState().aux).toBe(aux);
 });
 
-test('genhentVaaben henter intet på offline-seedet', async () => {
-  useStore.setState({ source: 'seed' });
+test('genhentVaaben henter intet uden indlæste data', async () => {
+  useStore.setState({ status: 'error', source: null });
   await useStore.getState().genhentVaaben({ tving: true });
   expect(mockHent).not.toHaveBeenCalled();
 });
