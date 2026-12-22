@@ -34,6 +34,8 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
   const [konfliktId, setKonfliktId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [henterAeldre, setHenterAeldre] = useState(false);
+  // Mens listen hentes igen, er »Vis ældre« spærret: dens markør hører til den gamle liste.
+  const [genhenter, setGenhenter] = useState(false);
   // Kun svar til den nyeste hentning for den viste post må sætte state: ellers kunne en forrige posts historik (og dens
   // »Fortryd«) lande her (review 37 W2).
   const gen = useRef(0);
@@ -46,6 +48,7 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
   useEffect(() => {
     const min = ++gen.current;
     setHenterAeldre(false);
+    setGenhenter(true);
     (async () => {
       let saet: HistorikSaet[] = [];
       let naeste: number | null = null;
@@ -59,8 +62,9 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
       }
       setListe({ noegle, saet, naeste });
       setFejl(null);
-      setKonfliktId(null);
-    })().catch((e) => { if (min === gen.current) setFejl({ noegle, tekst: fejlTekst(e) }); });
+      // Et åbent konfliktvalg bliver stående: det forsvinder selv, hvis sættet ikke længere kan fortrydes.
+    })().catch((e) => { if (min === gen.current) setFejl({ noegle, tekst: fejlTekst(e) }); })
+      .finally(() => { if (min === gen.current) setGenhenter(false); });
     return () => { gen.current++; };
   }, [noegle, revision]);
 
@@ -69,7 +73,7 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
   const optaget = travl || busyId !== null;
 
   async function visAeldre() {
-    if (!vist || vist.naeste === null || henterAeldre) return;
+    if (!vist || vist.naeste === null || henterAeldre || genhenter) return;
     const min = gen.current;
     setHenterAeldre(true);
     try {
@@ -143,7 +147,7 @@ export function HistorikPanel({ type, id, revision, travl = false, fortryd }: {
         );
       })}
       {vist && vist.naeste !== null ? (
-        <button type="button" disabled={henterAeldre} onClick={() => void visAeldre()} style={{ ...linkKnap, color: T.bordeaux, marginTop: 8 }}>
+        <button type="button" disabled={henterAeldre || genhenter} onClick={() => void visAeldre()} style={{ ...linkKnap, color: T.bordeaux, marginTop: 8 }}>
           {henterAeldre ? 'Henter…' : 'Vis ældre'}
         </button>
       ) : null}

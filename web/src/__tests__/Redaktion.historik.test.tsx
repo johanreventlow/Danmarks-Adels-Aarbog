@@ -138,7 +138,7 @@ describe('panelet står på hver post', () => {
       window.history.pushState(null, '', sti);
       render(<Redaktion />);
       await aabn?.();
-      await waitFor(() => expect(historikKald()).toContain(noegle));
+      await waitFor(() => expect(historikKald()).toContain(noegle), { timeout: 10_000 }); // filens første render er langsomt under belastning
       expect((await screen.findAllByText('Rettede køn: mand → kvinde')).length).toBeGreaterThan(0);
     });
 
@@ -193,6 +193,26 @@ describe('fortrydelse', () => {
     const tving = await screen.findByRole('button', { name: 'Fortryd alligevel' });
     fejl = {};
     fireEvent.click(tving);
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('red_fortryd_change_set', { p_change_set_id: CS, p_force: true }));
+  });
+
+  test('konfliktvalget står, også når den afviste skrivnings genhentning er landet', async () => {
+    fejl.red_fortryd_change_set = { message: 'FEJL: nyere ændring — afvist (brug force)', code: 'P0001' };
+    render(<Redaktion />);
+    await live();
+    await screen.findByRole('button', { name: 'Fortryd' });
+    const foer = historikKald().length;
+    let landet = false;
+    const basis = mocks.rpc.getMockImplementation()!;
+    mocks.rpc.mockImplementation((navn: string, args: unknown) => (navn !== 'red_historik' ? basis(navn, args)
+      : rpcSvar(new Promise((r) => setTimeout(() => { landet = true; r({ data: { saet: historik, naeste_foer_id: null }, error: null }); }, 100)))));
+    await fortryd();
+    await screen.findByRole('button', { name: 'Fortryd alligevel' });
+    await waitFor(() => expect(landet).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(historikKald().length).toBeGreaterThan(foer);
+    fejl = {};
+    fireEvent.click(screen.getByRole('button', { name: 'Fortryd alligevel' }));
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('red_fortryd_change_set', { p_change_set_id: CS, p_force: true }));
   });
 

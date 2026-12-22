@@ -85,6 +85,27 @@ describe('listen', () => {
     expect(screen.getAllByTestId('historik-raekke')).toHaveLength(3);
   });
 
+  test('»Vis ældre« under en genhentning taber ikke den nyeste række', async () => {
+    const gammel = saet({ id: -3, linjer: [linje({ efter: 'gammel' })] });
+    const nyeste = saet({ id: -4, linjer: [linje({ efter: 'nyeste' })] });
+    const aeldste = saet({ id: -1, linjer: [linje({ efter: 'ældste' })] });
+    hent.mockResolvedValue(side([gammel], -3));
+    const { rerender } = render(<Panel />);
+    await screen.findByText('Rettede køn: mand → gammel');
+    const genhentning = udsat<ReturnType<typeof side>>();
+    const aeldre = udsat<ReturnType<typeof side>>();
+    hent.mockImplementation((_t, _i, foer) => (foer == null ? genhentning.loefte : aeldre.loefte));
+    rerender(<Panel revision={1} />);
+    fireEvent.click(knap('Vis ældre'));
+    await act(async () => genhentning.loes(side([nyeste, gammel], -3)));
+    await act(async () => aeldre.loes(side([aeldste])));
+    expect(screen.getByText('Rettede køn: mand → nyeste')).toBeTruthy();
+    // Bagefter virker knappen på den nye liste.
+    fireEvent.click(knap('Vis ældre'));
+    await screen.findByText('Rettede køn: mand → ældste');
+    expect(screen.getAllByTestId('historik-raekke')).toHaveLength(3);
+  });
+
   test('sent_svar_for_forrige_post: hverken første side eller »Vis ældre« lander på den nye post', async () => {
     const forste = udsat<ReturnType<typeof side>>();
     const gammel = saet({ id: -5, linjer: [linje({ efter: 'gammel post' })] });
@@ -209,9 +230,15 @@ describe('»Fortryd«', () => {
 
   test('konflikt_kraever_valg: tvang sendes kun efter »Fortryd alligevel«; Annullér sender intet', async () => {
     const udfoer = vi.fn<Udfoer>().mockResolvedValue('konflikt');
-    render(<Panel udfoer={udfoer} />);
+    const { rerender } = render(<Panel udfoer={udfoer} />);
     await klikFortryd();
     await screen.findByText(/Nyere ændring rører samme data/);
+    // En genhentning (den afviste skrivning tæller også revision op) må ikke tage valget væk.
+    rerender(<Panel udfoer={udfoer} revision={1} />);
+    await waitFor(() => expect(hent).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getByText(/Nyere ændring rører samme data/)).toBeTruthy();
+    expect(udfoer).toHaveBeenCalledTimes(1);
     fireEvent.click(knap('Annullér'));
     expect(screen.queryByText(/Nyere ændring rører samme data/)).toBeNull();
     expect(udfoer.mock.calls.map((c) => c[1])).toEqual([false]);
@@ -220,6 +247,17 @@ describe('»Fortryd«', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Fortryd alligevel' }));
     await waitFor(() => expect(screen.queryByText(/Nyere ændring rører samme data/)).toBeNull());
     expect(udfoer.mock.calls.map((c) => c[1])).toEqual([false, false, true]);
+  });
+
+  test('er sættet fortrudt i den nye liste, forsvinder konfliktvalget', async () => {
+    const udfoer = vi.fn<Udfoer>().mockResolvedValue('konflikt');
+    const { rerender } = render(<Panel udfoer={udfoer} />);
+    await klikFortryd();
+    await screen.findByRole('button', { name: 'Fortryd alligevel' });
+    hent.mockResolvedValue(side([saet({ reverteret_af: -950 })]));
+    rerender(<Panel udfoer={udfoer} revision={1} />);
+    await screen.findByText('Fortrudt');
+    expect(screen.queryByRole('button', { name: 'Fortryd alligevel' })).toBeNull();
   });
 
   test('fælles travlhed spærrer Fortryd og et åbent konfliktvalg', async () => {

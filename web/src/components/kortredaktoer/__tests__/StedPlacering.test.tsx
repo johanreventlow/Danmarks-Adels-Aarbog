@@ -132,6 +132,30 @@ describe('StedPlacering', () => {
     await waitFor(() => expect(screen.getByTestId('historik').textContent).toBe('place:77'));
   });
 
+  it('fortrudt stedoprettelse: rækken er væk, og det forklares; beskeden ryddes ved næste valg', async () => {
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    mocks.liste.mockResolvedValue({ ...LISTE, steder: LISTE.steder.filter((s) => s.id !== '3') });
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    expect(await screen.findByText('Posten findes ikke længere: oprettelsen er fortrudt.')).toBeTruthy();
+    await userEvent.click(screen.getByText('Delt sted'));
+    expect(screen.queryByText('Posten findes ikke længere: oprettelsen er fortrudt.')).toBeNull();
+  });
+
+  it('fortrudt godssted: godset står der endnu, så det vælges uden besked', async () => {
+    mocks.submit.mockResolvedValue({ ...GEMT, result: 77 });
+    mocks.liste.mockResolvedValueOnce(LISTE).mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, sted('77', 'Testgård', { type: 'gods', lat: 55.1, lon: 10.2, godssted_for: ['9'] })], godser: [] });
+    monter();
+    await userEvent.click(await screen.findByText('Testgård'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(screen.getByTestId('historik').textContent).toBe('place:77'));
+    mocks.liste.mockResolvedValue(LISTE);
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    await waitFor(() => expect(screen.getByTestId('historik').textContent).toBe('estate:9'));
+    expect(screen.queryByText('Posten findes ikke længere: oprettelsen er fortrudt.')).toBeNull();
+  });
+
   it('historikken hører til det valgte sted alene (red_historik dækker selv stedets godser)', async () => {
     mocks.liste.mockResolvedValue({
       steder: [sted('1', 'Testsogn', { type: 'sogn', lat: 55, lon: 10 }), sted('77', 'Testgård', { type: 'gods', parent_id: '1', lat: 55.1, lon: 10.2, godssted_for: ['9'] })],

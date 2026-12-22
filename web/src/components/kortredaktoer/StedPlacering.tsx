@@ -82,6 +82,8 @@ const somSaet = (post: HistPost): HistorikSaet => ({
   reverteret_af: null, reverterer_id: null, antal_poster: 0, poster: [], linjer: [], antal_linjer: 0, tekstpublicering: [],
 });
 
+const OPRETTELSE_FORTRUDT = 'Posten findes ikke længere: oprettelsen er fortrudt.';
+
 const fejlTekst = (e: unknown) => fjernKode(String((e as Error)?.message ?? e));
 
 export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, spaerre: deltSpaerre, renderDialog, send = submitChange, onBegynd }: {
@@ -108,7 +110,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const [kunMistaenkelige, setKunMistaenkelige] = useState(false);
   const [valgt, setValgtState] = useState<string | null>(null);
   const valgtNu = useRef<string | null>(null); // det valgte lige nu, til svar, der først kommer senere
-  const setValgt = (noegle: string) => { valgtNu.current = noegle; setValgtState(noegle); };
+  const setValgt = (noegle: string | null) => { valgtNu.current = noegle; setValgtState(noegle); };
   const [skriver, setTravl] = useState(false);
   // Listen kunne ikke hentes igen efter en ændring: intet kan skrives på de gamle data, før den er hentet.
   const [foraeldet, setForaeldet] = useState(false);
@@ -131,6 +133,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const spaerre = deltSpaerre ?? internSpaerre;
   const laeseRev = useRef(0);
 
+  const senesteListe = useRef<KortListe | null>(null); // til fortrydelsen, der må se den netop hentede liste
   // efterAendring: der er netop skrevet, så fejler listen, er det viste forældet.
   const genindlaes = useCallback(async (efterAendring = false) => {
     const laesning = ++laeseRev.current;
@@ -143,6 +146,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
           const { linjer } = ugemtPaa(valgt);
           if (linjer.length) setTabt(linjer);
         }
+        senesteListe.current = liste;
         setListe(liste);
         setIndlaesFejl('');
         setForaeldet(false);
@@ -336,13 +340,30 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     const operation = tagSpaerren(async () => {
       const udfald = await fortryd(s, valgtPost, force);
       if (udfald === 'ok' && !dryRun) {
+        const foer = senesteListe.current;
         await genindlaesEfterAendring();
+        forklarForsvundet(foer);
         setKvittering((k) => k?.fortrydPost && Number(k.fortrydPost.id) === s.id ? { ...k, fortrydPost: null, fortrudt: true } : k);
       }
       return udfald;
     });
     return operation ?? 'fejl';
   }
+  // Fjernede fortrydelsen det valgte, var det en oprettelse. Et godssted, der forsvinder fra et gods, som stadig står
+  // der, er ingen forsvunden post: så vælges godset.
+  function forklarForsvundet(foer: KortListe | null) {
+    const valgtFoer = valgtNu.current;
+    const efter = senesteListe.current;
+    if (valgtFoer === null || !efter || efter === foer) return; // intet valgt, eller listen kunne ikke hentes
+    const raekkerEfter = new Set(byggRaekker(efter).map((r) => r.noegle));
+    if (raekkerEfter.has(valgtFoer)) return;
+    const gods = foer?.steder.find((s) => `sted:${s.id}` === valgtFoer)?.godssted_for
+      .find((id) => raekkerEfter.has(`gods:${id}`));
+    if (gods !== undefined) { setValgt(`gods:${gods}`); return; }
+    setValgt(null);
+    setBesked(OPRETTELSE_FORTRUDT);
+  }
+
   const fortrydKvittering = (post: HistPost, force: boolean) => fortrydSted(somSaet(post), null, force);
 
   // En fortrydelse udført andetsteds: hent igen. Udføres den herfra, holdes spærren, og fortrydSted henter selv.
