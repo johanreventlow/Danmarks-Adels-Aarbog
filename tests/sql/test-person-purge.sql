@@ -5512,6 +5512,24 @@ BEGIN
     'C''s fødenavn kun sammen med fornavnet');
   PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Anna Birthe von Eksempelgren')=1,'C med fødenavn');
   PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Peter')=0,'en anden med samme fødenavn er ikke et fund');
+  -- Codex-review: et navn inde i andre navne er ikke et fund; ejefald er. Navnet findes også længere fremme i teksten.
+  PERFORM public.red_opret_story('person',v_a,'Mødte MaConrad Prøveslægtsen og Conrad Prøveslægtsen.',p_titel=>'E');
+  PERFORM public.red_opret_story('person',v_a,'Mødte MaConrad Prøveslægtsen hos Conrad Prøveslægts søster.',p_titel=>'F');
+  -- Et tidligere navn, der kun står i loggen.
+  PERFORM purge_test.hist_event(purge_test.saet(),900002,'fact','DELETE',jsonb_build_object('id',990000783,'subjekt_type','person','subjekt_id',v_b,'faktatype','navn'),NULL);
+  PERFORM purge_test.hist_event(purge_test.saet(),900003,'assertion','DELETE',jsonb_build_object('id',990000784,'target_type','fact','target_id',990000783,'vaerdi_tekst','Kasper Logsen'),NULL);
+  PERFORM public.red_opret_story('person',v_a,'Kendte Kasper Logsen.',p_titel=>'G');
+  -- Samme felt: fuldt navn i et ældre sæt, kun kort form i et nyere. Fundet er fuldt, men dateret efter den seneste.
+  INSERT INTO public.change_set(operation,created_at) VALUES ('nl_test','2030-01-01 12:00+00') RETURNING id INTO v_c;
+  PERFORM purge_test.hist_event(v_c,1,'place','UPDATE','{"id":990000785,"note":"Conrad Ditmar Testus Prøveslægt"}','{"id":990000785,"note":"x"}');
+  INSERT INTO public.change_set(operation,created_at) VALUES ('nl_test','2031-02-03 12:00+00') RETURNING id INTO v_c;
+  PERFORM purge_test.hist_event(v_c,1,'place','UPDATE','{"id":990000785,"note":"Conrad Prøveslægt"}','{"id":990000785,"note":"Conrad Prøveslægt!"}');
+  v:=public.red_person_navn_i_log(v_b);
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Prøveslægtsen og Conrad')=0,'et navn inde i andre navne');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Conrad Prøveslægts søster')=1,'ejefald, efter en forekomst inde i et andet navn');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Kasper Logsen')=1,'et tidligere navn, der kun står i loggen');
+  PERFORM pg_temp.nl_assert((SELECT f->>'match'='fuldt' AND (f->>'seneste')::timestamptz='2031-02-03 12:00+00' AND f->>'antal'='2'
+    FROM jsonb_array_elements(v->'fund') f WHERE f->'pk'->>'id'='990000785'),'fuldt fund med den seneste dato');
   -- Ét fornavn og et slægtsnavn: der søges.
   SELECT a.id INTO STRICT v_b_navn FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
    WHERE f.subjekt_type='person' AND f.subjekt_id=v_b AND f.faktatype='navn';

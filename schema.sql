@@ -29665,8 +29665,8 @@ GRANT EXECUTE ON FUNCTION public.red_slet_person_helt_preview(bigint) TO authent
 -- bindes af en sha256, og den kan alene bruge det meste af redaktørens 8 s. En langsom eller fejlet søgning må ikke spærre
 -- for sletningen, og en ny logpost om en anden må ikke afvise den.
 -- Navnene: personens navn nu og tidligere (også fra loggen) med linjens slægtsnavn (visning_efternavn), når bogens navn ikke selv
--- har det, og fornavnene med fødenavnet, som kun er et slægtsnavn og aldrig søges alene. Dertil første fornavn + slægtsnavn, som kan
--- være en anden person (match=kort). Fornavne uden slægtsnavn søges ikke: i en slægt med samme fornavne gennem generationer
+-- har det, og fornavnene med fødenavnet, som kun er et slægtsnavn og aldrig søges alene. Dertil første fornavn + slægtsnavn, og tidligere navne, som de
+-- står; de kan være en anden person (match=kort). Fornavne uden slægtsnavn søges ikke: i en slægt med samme fornavne gennem generationer
 -- ville de skjule de rigtige fund. Er der intet navn at søge på, er soegt=false, som ikke betyder »ingen fund«.
 -- Store og små bogstaver og linjeskift er uden betydning. Stavevarianter og omskrivninger (»hans enke«) findes heller ikke.
 -- Et fund er (tabel, række, felt) med antal logposter, seneste tidspunkt, hvem teksten handler om, og et kort uddrag. Højst 200
@@ -29714,6 +29714,9 @@ BEGIN
   ), kort AS (
     SELECT split_part(fornavne, ' ', 1) || ' ' || efternavn AS navn FROM alle
     UNION SELECT split_part(fornavne, ' ', 1) || ' ' || split_part(efternavn, ' ', -1) FROM alle
+    -- Et tidligere navn kan have et andet slægtsnavn end linjens; det søges, som det står.
+    UNION SELECT n.navn FROM rene n WHERE n.slags = 'navn' AND n.navn LIKE '% %' AND NOT EXISTS (
+      SELECT 1 FROM public.person p WHERE p.id = p_person_id AND btrim(regexp_replace(p.visning_navn, '\s+', ' ', 'g')) = n.navn)
   ), fuld AS (SELECT DISTINCT fornavne || ' ' || efternavn AS navn FROM alle)
   SELECT ARRAY(SELECT navn FROM fuld ORDER BY navn COLLATE "C"),
          ARRAY(SELECT navn FROM kort EXCEPT SELECT navn FROM fuld ORDER BY 1) INTO v_fulde, v_korte;
@@ -29747,11 +29750,16 @@ BEGIN
      WHERE cs.summary IS NOT NULL AND cs.id NOT IN (SELECT s.id FROM slettes s WHERE s.tabel = 'change_set')
   ), traef AS (
     -- Det første navn i listen, der findes i teksten: fulde navne før korte.
-    SELECT f.*, n.ord, n.pos, length(n.navn) AS laengde FROM felter f CROSS JOIN LATERAL (
-      SELECT u.navn, u.ord, strpos(lower(f.tekst), lower(u.navn)) AS pos FROM unnest(v_navne) WITH ORDINALITY u(navn, ord)
-       WHERE strpos(lower(f.tekst), lower(u.navn)) > 0 ORDER BY u.ord LIMIT 1) n
+    SELECT f.*, cs.created_at, n.ord, n.pos, length(n.navn) AS laengde FROM felter f JOIN public.change_set cs ON cs.id = f.change_set_id CROSS JOIN LATERAL (
+      SELECT u.navn, u.ord, p.pos FROM unnest(v_navne) WITH ORDINALITY u(navn, ord) CROSS JOIN LATERAL (
+        -- Et selvstændigt navn: intet bogstav foran og højst ét bagefter (ejefald). »Anna Lund« er ikke et fund i »Johanna Lundberg«.
+        SELECT regexp_instr(f.tekst, '(?<![[:alpha:]])' || regexp_replace(u.navn, '([^[:alnum:] ])', '\\\1', 'g') || '(?![[:alpha:]]{2})', 1, 1, 0, 'i') AS pos
+         WHERE strpos(lower(f.tekst), lower(u.navn)) > 0) p
+       WHERE p.pos > 0 ORDER BY u.ord LIMIT 1) n
   ), steder AS (
+    -- Uddrag og person er fra det nyeste fulde fund; seneste er den seneste ændring med et hvilket som helst fund.
     SELECT t.tabel, t.row_pk, t.felt, count(DISTINCT t.id) AS poster, bool_or(t.ord <= cardinality(v_fulde)) AS fuldt,
+           max(t.created_at) AS seneste,
            (array_agg(t.change_set_id ORDER BY t.ord > cardinality(v_fulde), t.change_set_id DESC, t.id DESC))[1] AS saet,
            (array_agg(t.j ORDER BY t.ord > cardinality(v_fulde), t.change_set_id DESC, t.id DESC))[1] AS j,
            (array_agg(CASE WHEN t.pos > 61 THEN '…' ELSE '' END || substr(t.tekst, greatest(t.pos - 60, 1), least(t.pos - 1, 60) + t.laengde + 60)
@@ -29759,17 +29767,17 @@ BEGIN
                       ORDER BY t.ord > cardinality(v_fulde), t.change_set_id DESC, t.id DESC))[1] AS uddrag
       FROM traef t GROUP BY t.tabel, t.row_pk, t.felt
   ), udvalg AS (
-    SELECT s.*, cs.created_at, cs.subjekt_type AS cs_type, cs.subjekt_id AS cs_id
+    SELECT s.*, cs.subjekt_type AS cs_type, cs.subjekt_id AS cs_id
       FROM steder s JOIN public.change_set cs ON cs.id = s.saet
-     ORDER BY s.fuldt DESC, cs.created_at DESC, s.tabel COLLATE "C", s.row_pk::text COLLATE "C", s.felt COLLATE "C" LIMIT 200
+     ORDER BY s.fuldt DESC, s.seneste DESC, s.tabel COLLATE "C", s.row_pk::text COLLATE "C", s.felt COLLATE "C" LIMIT 200
   )
   SELECT (SELECT count(*) FROM steder),
          coalesce(jsonb_agg(jsonb_build_object('tabel', u.tabel, 'pk', u.row_pk, 'felt', u.felt,
-             'match', CASE WHEN u.fuldt THEN 'fuldt' ELSE 'kort' END, 'antal', greatest(u.poster, 1), 'seneste', u.created_at,
+             'match', CASE WHEN u.fuldt THEN 'fuldt' ELSE 'kort' END, 'antal', greatest(u.poster, 1), 'seneste', u.seneste,
              'change_set_id', u.saet, 'subjekt_type', e.type, 'subjekt_id', e.id,
              'subjekt_navn', (SELECT coalesce(p.visning_fuldt_navn, p.visning_navn) FROM public.person p WHERE e.type = 'person' AND p.id = e.id),
              'uddrag', u.uddrag)
-           ORDER BY u.fuldt DESC, u.created_at DESC, u.tabel COLLATE "C", u.row_pk::text COLLATE "C", u.felt COLLATE "C"), '[]'::jsonb)
+           ORDER BY u.fuldt DESC, u.seneste DESC, u.tabel COLLATE "C", u.row_pk::text COLLATE "C", u.felt COLLATE "C"), '[]'::jsonb)
     INTO v_antal, v_fund
     FROM udvalg u
     -- Hvem teksten handler om: rækkens eget subjekt, ellers påstandens faktum (levende eller i loggen), ellers sættets.
