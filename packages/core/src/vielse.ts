@@ -2,11 +2,10 @@
 // når Aarbogen skriver »ca.«, ellers intet. Ind kommer vielsesfaktummets valgte påstand som ISO-interval
 // (date_min, date_max) plus kvalifikator og rå tekst. Strengen læses direkte (ingen Date), så en tidszone aldrig kan
 // flytte dagen. I prod er kvalifikatoren tom for alle vielser, så »ca.« findes kun i den rå tekst (»Gift ca. 1688«).
+import { MAANED_KORT } from './factEquality';
 import { sorterUdgaver, type StedForFakta, type StedForFaktum, type Udgave } from './editionFacts';
 import { udgaveNoteTekst } from './faktaVisning';
 import { stederForenelige } from './stedForenelighed';
-
-const MAANEDER = ['jan.', 'feb.', 'marts', 'april', 'maj', 'juni', 'juli', 'aug.', 'sept.', 'okt.', 'nov.', 'dec.'];
 
 const ISO = /^(\d{3,4})-(\d{2})-(\d{2})/;
 const CA = /(^|[\s(])(ca\.|omkring|omkr\.)(\s|$)/i;
@@ -15,7 +14,7 @@ const CA = /(^|[\s(])(ca\.|omkring|omkr\.)(\s|$)/i;
 // Bruges også af forsidens dato-kort (»På denne dag«/»I denne måned«).
 export function fmtDagDato(iso: string): string {
   const m = ISO.exec(iso);
-  const maaned = m ? MAANEDER[Number(m[2]) - 1] : undefined;
+  const maaned = m ? MAANED_KORT[Number(m[2]) - 1] : undefined;
   return m && maaned ? `${Number(m[3])}. ${maaned} ${Number(m[1])}` : '';
 }
 
