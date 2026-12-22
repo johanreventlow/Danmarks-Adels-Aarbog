@@ -25,7 +25,7 @@ const mockModel = buildModel({
 
 function props(overrides: Partial<ComponentProps<typeof SammenlignArk>> = {}): ComponentProps<typeof SammenlignArk> {
   return {
-    visible: true, fraId: 'birk', tilId: 'asger', startEtiket: 'Dig', offlineTilMangler: false,
+    visible: true, fraId: 'birk', tilId: 'asger', startEtiket: 'Dig',
     fraForslag: [{ id: 'birk', etiket: '★ Mig' }],
     onVaelgFra: jest.fn(), onVaelgTil: jest.fn(), onTrin: jest.fn(),
     onVisTil: jest.fn(), onLuk: jest.fn(), ...overrides,
@@ -156,14 +156,6 @@ test('Luk og onRequestClose kalder onLuk', async () => {
   fireEvent(modal(), 'requestClose');
   expect(p.onLuk).toHaveBeenCalledTimes(2);
   expect(modal().props).toMatchObject({ presentationStyle: 'pageSheet', allowSwipeDismissal: true });
-});
-
-test('offlineforklaring ved manglende Til', async () => {
-  const p = props({ tilId: null, offlineTilMangler: true });
-  await render(<SammenlignArk {...p} />);
-  expect(screen.getByText(/eksempeldata/i)).toBeOnTheScreen();
-  skift('Ryd valget');
-  expect(p.onVaelgTil).toHaveBeenCalledWith(null);
 });
 
 test('fokus går til titlen ved visning', async () => {

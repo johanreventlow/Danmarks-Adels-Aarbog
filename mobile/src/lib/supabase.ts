@@ -11,9 +11,9 @@ const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
 if (!url || !anonKey) {
-  // Kaster ikke — loaderen falder tilbage til offline-seed hvis klienten mangler.
+  // Kaster ikke — loaderen viser en fejlbesked, hvis klienten mangler.
   console.warn(
-    '[supabase] EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY mangler — kører på offline-seed.',
+    '[supabase] EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY mangler — ingen data kan hentes.',
   );
 }
 

@@ -4,6 +4,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { HENTFEJL_TITEL, ProevIgen } from '@/components/HentFejl';
 import { InitialBadge } from '@/components/InitialBadge';
 import { MigValg } from '@/components/MigValg';
 import { TopBar } from '@/components/TopBar';
@@ -20,6 +21,7 @@ export default function Konto() {
   const rolleFejl = useStore((s) => s.rolleFejl);
   const hydrateAuth = useStore((s) => s.hydrateAuth);
   const doSignOut = useStore((s) => s.doSignOut);
+  const hentFejlet = useStore((s) => s.status === 'error');
   const harModel = useStore((s) => s.model !== null);
   const mig = useStore(selectMeBeskrivelse);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -62,6 +64,12 @@ export default function Konto() {
             <Serif size={Type.name.fontSize}>Hvem er du i Aarbogen?</Serif>
             {mig && <Body>{mig}</Body>}
             <MigValg />
+          </View>
+        ) : hentFejlet ? (
+          <View style={[styles.card, styles.mig]}>
+            <Serif size={Type.name.fontSize}>Hvem er du i Aarbogen?</Serif>
+            <Body>{HENTFEJL_TITEL}. Dit valg kan ses og ændres, når den er hentet.</Body>
+            <ProevIgen />
           </View>
         ) : null}
 

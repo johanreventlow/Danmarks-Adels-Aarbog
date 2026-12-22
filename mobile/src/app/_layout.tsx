@@ -77,6 +77,8 @@ export default function RootLayout() {
               screenOptions={{
                 headerShown: false,
                 contentStyle: { backgroundColor: Colors.surfaceGround },
+                // iOS spørger skærmene, ikke <StatusBar> nedenfor; uden værdi følger skriften telefonens mørke tilstand.
+                statusBarStyle: 'dark',
               }}>
               <Stack.Screen name="(tabs)" />
               <Stack.Screen name="person/[id]" options={{ presentation: 'card' }} />

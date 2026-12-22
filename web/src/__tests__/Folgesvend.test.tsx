@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
@@ -77,8 +77,10 @@ vi.mock('../components/DetailPanel', () => ({
 }));
 
 import Folgesvend from '../Folgesvend';
+import { hentAlleSider } from '../test/hentSider';
 import { navigate } from '../router';
 
+beforeAll(hentAlleSider);
 beforeEach(() => {
   vi.clearAllMocks();
   // Panelet i stamtræet (personsiden har egne tests nedenfor).

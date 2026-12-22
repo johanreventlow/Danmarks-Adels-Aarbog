@@ -1,4 +1,4 @@
-// load(): ét genforsøg, før appen falder tilbage til offline-seed (prod 25/11: en enkelt 57014 efterlod læseren på
+// load(): ét genforsøg, før appen viser en fejlbesked (prod 25/11: en enkelt 57014 efterlod læseren på
 // 5 eksempelpersoner, til appen blev genstartet). Biografierne stemples ind bagefter (loadBios).
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
@@ -53,11 +53,11 @@ test('læsermodellen beder om private personer, også i genforsøget', async () 
   expect(mockLoad).toHaveBeenNthCalledWith(2, expect.objectContaining({ includePrivat: true }));
 });
 
-test('to fejl → offline-seed med læsbar fejltekst (ikke [object Object])', async () => {
+test('to fejl → fejltilstand uden model og med læsbar fejltekst (ikke [object Object])', async () => {
   mockLoad.mockRejectedValue({ code: '57014', message: 'canceling statement due to statement timeout' });
   await useStore.getState().load();
   expect(mockLoad).toHaveBeenCalledTimes(2);
-  expect(useStore.getState().source).toBe('seed');
+  expect(useStore.getState()).toMatchObject({ status: 'error', source: null, model: null });
   expect(useStore.getState().error).toBe('57014 canceling statement due to statement timeout');
 });
 
@@ -82,21 +82,21 @@ test('bio-fejl → biosStatus fejl, modellen bliver live', async () => {
   expect(useStore.getState().biosStatus).toBe('fejl');
 });
 
-test('loadEpoch tælles op ved hver indlæsning (live og seed), men ikke når biografierne stemples ind', async () => {
+test('loadEpoch tælles op ved hver indlæsning med data, men ikke ved fejl eller når biografierne stemples ind', async () => {
   const start = useStore.getState().loadEpoch;
   mockLoad.mockRejectedValue({ code: '57014', message: 'timeout' });
   await useStore.getState().load();
-  expect(useStore.getState().source).toBe('seed');
-  expect(useStore.getState().loadEpoch).toBe(start + 1);
+  expect(useStore.getState().status).toBe('error');
+  expect(useStore.getState().loadEpoch).toBe(start);
   mockLoad.mockReset();
   let loes!: (v: LoadedBios) => void;
   mockLoad.mockResolvedValueOnce(svar(new Promise((r) => { loes = r; })));
   await useStore.getState().load();
-  expect(useStore.getState().loadEpoch).toBe(start + 2);
+  expect(useStore.getState().loadEpoch).toBe(start + 1);
   loes({ bioBy: { '1': 'Tekst' }, komplet: true, hentede: ['1'] });
   await flush();
   expect(useStore.getState().biosStatus).toBe('komplet');
-  expect(useStore.getState().loadEpoch).toBe(start + 2);
+  expect(useStore.getState().loadEpoch).toBe(start + 1);
 });
 
 test('en hængende bio-hentning slipper forsiden efter fristen; lander den senere, stemples den alligevel', async () => {

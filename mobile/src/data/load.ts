@@ -79,7 +79,7 @@ export type LoadResult = {
   geo: Geo;
   loadGeo: () => Promise<Geo>;
   // Biografier hentes IKKE ved cold-start (personerne har bio:'' i db): alle id'er i ét kald ramte gæsternes
-  // 3 s-loft i prod (1.725 id'er → 57014), og så faldt hele appen tilbage til offline-seed. loadBios() henter dem
+  // 3 s-loft i prod (1.725 id'er → 57014), og så viste hele appen kun eksempeldata. loadBios() henter dem
   // i bidder og nøgler dem på kanonisk person-id; storen stempler dem ind bagefter. Spejler web/src/data/feedBios.ts.
   loadBios: () => Promise<LoadedBios>;
   // Generations-koordinater pr. kanonisk person-id (slægtled_lokal/gennem + kuld pr. linje).
@@ -275,7 +275,7 @@ const getAllMedGenforsoeg = <T,>(hvad: string, makeQuery: Parameters<typeof getA
   medGenforsoeg(hvad, 500, () => getAll<T>(makeQuery), kanGaaOver);
 
 // Henter alt fra Supabase og bygger mellem-formen. Kaster ved fejl — kalderen falder tilbage
-// til offline-seed.
+// til en fejlbesked.
 // Let genhentning af våbenlaget (data/vaabenGenhent.ts): samme tabeller og samme opbygning som opstarten nedenfor.
 export type Klient = NonNullable<typeof supabase>;
 
@@ -422,7 +422,7 @@ export async function loadFromSupabase(opts?: {
           .order('id'),
       ).catch((e) => {
         // Tabellen er tung under RLS (web målte 630-815 ms pr. side) og kan ramme gæsternes 3 s-loft (57014). Uden
-        // .catch faldt hele appen til offline-seedet; nu mister vi kun embeder, godsejerskab og person→medie-relationer.
+        // .catch mistede hele appen sine data; nu mister vi kun embeder, godsejerskab og person→medie-relationer.
         noterFald(e);
         console.warn('[loadFromSupabase] person-relationer utilgængelige — embeder/godsejerskab degraderet:', e);
         return [] as RawRelation[];

@@ -1,7 +1,6 @@
 // Storen husker forældrevalg pr. træ (#715, Task 4). Opdigtede personer.
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
-jest.mock('../../data/seed', () => ({ get SEED() { return mockSeed(); } }));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false, sessionsloesKlient: () => null }));
 
@@ -45,9 +44,6 @@ const svar = (udgaveLag: Record<string, unknown> = {}) => ({
     bioBy: {}, komplet: true, hentede: ['olav', 'karl', 'else', 'ida', 'jens', 'per', 'tove', 'tina', 'tor', 'tage'],
   }),
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
-});
-const mockSeed = () => ({
-  db: db(), udgaveLag: {}, aux: {}, geo: { points: [] }, rootId: 'olav', focusId: 'ida', relAId: 'olav', relBId: 'ida',
 });
 
 const s = () => useStore.getState();
@@ -164,11 +160,13 @@ describe('indlæsning', () => {
     expect(s().traeer.dit.foraeldreValg).toEqual({});
     expect(s().traeer.slaegt.foraeldreValg).toEqual({});
   });
-  test('seed starter tomt', async () => {
-    mockLoad.mockRejectedValue(new Error('offline'));
+  test('live efter en fejlet indlæsning starter tomt', async () => {
+    mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
     useStore.setState({ foraeldreValg: { ida: 'else' } });
     await s().load();
-    expect(s().source).toBe('seed');
+    expect(s().status).toBe('error');
+    mockLoad.mockResolvedValueOnce(svar());
+    await s().load();
     expect(s().foraeldreValg).toEqual({});
   });
   test('diagnoselinjen tæller børn med visningskant', async () => {

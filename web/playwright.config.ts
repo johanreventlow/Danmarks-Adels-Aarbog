@@ -17,6 +17,7 @@ const baseURL = `http://localhost:${port}`;
 // database. Bruger det præinstallerede Chromium i sandboxede miljøer (se README/miljønoter).
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: '**/byg/**', // mod den byggede udgave: playwright.byg.config.ts
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',
@@ -29,6 +30,11 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
+    // Attrapper, så prøverne kører uden .env.local; alle kald mockes. Vite lader dem gå forud for .env-filerne.
+    env: {
+      VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL ?? 'https://e2e.invalid',
+      VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY ?? 'e2e-attrap',
+    },
   },
   projects: [
     {

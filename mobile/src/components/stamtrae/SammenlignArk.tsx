@@ -19,7 +19,6 @@ type Props = {
   fraId: string | null;
   tilId: string | null;
   startEtiket: StartEtiket;
-  offlineTilMangler: boolean;
   fokusTrinId?: string | null;
   startScrollY?: number;
   fraForslag?: GaaTilForslag[];
@@ -76,7 +75,7 @@ export function SammenlignArk(props: Props) {
 type Felt = 'Fra' | 'Til';
 
 function ArkIndhold({
-  fraId, tilId, startEtiket, offlineTilMangler, fokusTrinId, startScrollY, fraForslag,
+  fraId, tilId, startEtiket, fokusTrinId, startScrollY, fraForslag,
   onVaelgFra, onVaelgTil, onTrin, onVisTil, onLuk, onGenoptaget, titel,
 }: Props & { titel: RefObject<ViewInstance | null> }) {
   const model = useStore((s) => s.model);
@@ -173,8 +172,7 @@ function ArkIndhold({
           <View style={styles.felter}>
             <Personfelt felt="Fra" navn={fra?.name} knap={fraKnap} onSkift={() => aabnSoegning('Fra')} />
             <Personfelt felt="Til" navn={til?.name} knap={tilKnap} onSkift={() => aabnSoegning('Til')}
-              onRyd={til || offlineTilMangler ? () => onVaelgTil(null) : undefined} />
-            {offlineTilMangler && !til && <Body>Personen findes ikke i eksempeldata. Målet bruges, når de rigtige data er klar.</Body>}
+              onRyd={til ? () => onVaelgTil(null) : undefined} />
           </View>
           <DitSlaegtsSvar svar={svar} trin={trin} visLed={resultat.art === 'blod'} liveRegion={Platform.OS === 'android'} />
           {trin.length > 0 && (
