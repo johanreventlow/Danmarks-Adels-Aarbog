@@ -41,6 +41,7 @@ export function labelOfMode(mode: Mode): string {
 // `omdiriger`; Folgesvend erstatter dem med replace, så eksisterende links virker.
 //
 // Antallet af led skal passe præcist: ekstra led (/person/1/x) findes ikke (#462).
+// <id> i stien er et positivt heltal (bigint); andet (/person/abc) findes heller ikke (#462).
 
 export type Slaegt = { slug: string; navn: string };
 export const SLAEGTER: readonly Slaegt[] = [{ slug: 'reventlow', navn: 'Reventlow' }];
@@ -89,6 +90,9 @@ function slaaOp(tabel: Record<string, Mode>, noegle: string): Mode | undefined {
   return Object.prototype.hasOwnProperty.call(tabel, noegle) ? tabel[noegle] : undefined;
 }
 
+// Et database-id som tekst: cifrene 0-9, højst 19 tegn, ikke kun nuller. Aldrig Number(): bigint går over 2^53.
+const GYLDIGT_ID = /^(?!0+$)[0-9]{1,19}$/;
+
 export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   const qs = new URLSearchParams(search);
   const ud = (mode: Mode, x: Partial<ParsedPath> = {}): ParsedPath =>
@@ -104,8 +108,8 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   if (seg.length === 0 || (seg.length === 1 && seg[0] === 'index.html')) return ud('home');
   const [s0, s1, s2] = seg;
   const led = seg.length;
-  if (s0 === 'person' && led === 2) return ud('person', { personId: s1 });
-  if (s0 === 'besiddelse' && led === 2) return ud('estates', { estateId: s1 });
+  if (s0 === 'person' && led === 2) return GYLDIGT_ID.test(s1) ? ud('person', { personId: s1 }) : ud('ukendtSide');
+  if (s0 === 'besiddelse' && led === 2) return GYLDIGT_ID.test(s1) ? ud('estates', { estateId: s1 }) : ud('ukendtSide');
   if (s0 === 'slaegtskab' && led === 1) return ud('relate', { relA: qs.get('a') || null, relB: qs.get('b') || null });
   if (s0 === 'soeg' && led === 1) return ud('soeg', { q: qs.get('q') ?? '' });
   if (s0 === 'min-side' && s1 === 'bogmaerker' && led === 2) return ud('bookmarks');
@@ -119,7 +123,9 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
     return ud(mode, { slaegt: s1, fokusId: mode === 'tree' ? qs.get('fokus') || null : null, omdiriger });
   }
   // Gamle stier.
-  if ((s0 === 'estate' || s0 === 'gods') && led === 2) return ud('estates', { estateId: s1, omdiriger: estatePath(s1) });
+  if ((s0 === 'estate' || s0 === 'gods') && led === 2) {
+    return GYLDIGT_ID.test(s1) ? ud('estates', { estateId: s1, omdiriger: estatePath(s1) }) : ud('ukendtSide');
+  }
   const gammel = slaaOp(GAMMEL_MODE, s0);
   if (gammel && led === 1) {
     const ny = pathForMode(gammel);
