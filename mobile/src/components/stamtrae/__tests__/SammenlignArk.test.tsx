@@ -45,9 +45,9 @@ afterEach(() => {
 
 test('arket viser titel uden indledning, Fra og Til med Skift', async () => {
   await render(<SammenlignArk {...props()} />);
-  expect(screen.getByRole('header', { name: 'Find familieforbindelse' })).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Er vi i familie?' })).toBeOnTheScreen();
   const indhold = within(screen.UNSAFE_getByType(ScrollView));
-  expect(indhold.queryByRole('header', { name: 'Find familieforbindelse' })).toBeNull();
+  expect(indhold.queryByRole('header', { name: 'Er vi i familie?' })).toBeNull();
   expect(indhold.queryByRole('button', { name: 'Luk' })).toBeNull();
   expect(indhold.queryByText('Er vi i familie?')).toBeNull();
   expect(within(screen.getByRole('button', { name: fra })).getByText('FRA')).toBeOnTheScreen();
@@ -134,7 +134,7 @@ test('Fra-søgningen viser ★ Mig, og Luk er synlig under søgning', async () =
   await render(<SammenlignArk {...props()} />);
   await act(async () => { skift(fra); });
   expect(screen.getByRole('button', { name: '★ Mig' })).toBeOnTheScreen();
-  expect(screen.getByRole('header', { name: 'Find familieforbindelse' })).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Er vi i familie?' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Luk' })).toBeOnTheScreen();
 });
 
