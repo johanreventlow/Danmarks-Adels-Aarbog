@@ -1,81 +1,88 @@
 # Rensning af et navn i ændringsloggen før en fuld sletning (#783 trin 2)
 
-Status: udkast til projektejeren, 2026-12-22. Bygger på trin 1 (`red_person_navn_i_log`, §106).
-Eksempelnavne er opdigtede.
+Status: udkast 2 til projektejeren, 2026-12-22, efter spec-review (Opus: NO-GO på udkast 1; fundene er indarbejdet her). Bygger på trin 1
+(`red_person_navn_i_log`, §106). Eksempelnavne er opdigtede.
 
 ## 1. Hvad redaktøren får
 
-I »Slet helt« viser trin 1, hvor navnet bliver stående i gamle tekster om andre. Trin 2 tilføjer:
+To adskilte trin i »Slet helt«:
 
-1. Et flueben ved hvert fund. Ingen er sat på forhånd. »Vælg alle sikre fund« vælger kun dem med det fulde, nuværende navn.
-2. En advarsel, så snart et flueben er sat: *»Navnet fjernes for altid fra de valgte tekster i loggen. De ændringer, teksterne hører til, kan ikke
-   fortrydes bagefter.«* og antallet af ændringer, det gælder.
-3. Knappen skifter fra »Slet helt« til »Fjern navnet N steder, og slet helt«. Uden flueben virker dialogen som i dag.
+1. **»Fjern teksten N steder«.** Hvert fund får et flueben; ingen er sat på forhånd, og der er ingen »Vælg alle«. Dialogen spørger først: *»Teksten fjernes for
+   altid fra loggen. De ændringer, den hører til, kan ikke fortrydes bagefter.«* Er en af dem sletningen af en anden person, siger den det særskilt.
+2. Derefter henter dialogen en ny forhåndsvisning og en ny søgning, og **»Slet helt«** virker som i dag.
 
-»enke efter Anders Eksempel, sognepræst« bliver til »enke efter [navn fjernet], sognepræst« i loggen.
+Trinene er adskilt, fordi rensningen kan ændre forhåndsvisningen og dermed dens sha256. Redaktøren skal godkende den, han kan se.
 
-## 2. Rækkefølge: først rensning, så sletning
+Der renses før sletningen, for bagefter kender databasen ikke navnet.
 
-Efter sletningen kender databasen ikke navnet. Derfor renses der **før** sletningen, i et selvstændigt kald. Lykkes rensningen, og fejler
-sletningen, findes personen stadig, og sletningen kan prøves igen. Prisen er, at de rensede ændringer har mistet deres fortrydelse uden en
-sletning.
+## 2. Hele teksten eller kun navnet (projektejerens valg)
 
-Fravalgt:
+**Anbefaling: hele det valgte felt** erstattes med »[tekst fjernet]« i logposten. I et ændringssæts overskrift (`summary`) fjernes kun navnet.
 
-- **Rensning inde i sletningen:** forhåndsvisningen har taget 7,2 s af de 8 s; mere arbejde under de samme låse kan spærre for store profiler.
-- **Rensning bagefter med navnet fra browseren:** lukkes fanen imellem, er navnet tabt, og databasen kan ikke kontrollere, hvad der fjernes.
+- Historikken viser i forvejen kun »tekst ændret« for en gammel tekst, der ikke længere står levende, og fortrydelsen er alligevel væk. Resten af teksten har derfor
+  næsten ingen værdi for nogen.
+- Sammenhængen kan ikke afsløre personen (»enke efter [navn fjernet], sognepræst i Eksempelby«).
+- En anden med samme eller næsten samme navn i teksten bliver ikke slettet halvt.
+- Prisen: hele den gamle tekst er væk, også det, der handlede om den anden person. Den nuværende tekst røres ikke.
+
+Vælges »kun navnet« i stedet, skal erstatningen ramme navne over linjeskift og i indlejret JSON, kun fjerne det navn, fundet viser, og efterprøve sig selv
+med samme søgning før commit.
 
 ## 3. Databasen
 
 **`public.red_rens_navn_i_log(p_person_id bigint, p_steder jsonb) RETURNS jsonb`**, kun `redaktion`.
 
-- `p_steder` er en liste af `{tabel, pk, felt}` fra søgningen, 1–200 stk.; ellers `22023`.
-- Funktionen finder selv navnene ud fra personen; browseren sender dem ikke. Navnebygningen flyttes til en fælles, lukket hjælpefunktion, som
-  søgningen også bruger, så de to ikke kan komme til at mene noget forskelligt.
-- Hvert sted skal stadig være et fund. Er ét ikke det, afvises hele kaldet (`RENS_STED_AENDRET`), og dialogen søger igen.
-- På et valgt sted erstattes **alle** forekomster af personens navne, i `foer` og `efter`, i **alle** logposter om samme række og felt. Ellers
-  blev navnet stående i naboposten.
-- **Levende tekst først:** står navnet stadig i feltet i den levende række, afvises stedet (`RENS_STAAR_I_TEKSTEN`). Ellers ville næste
-  rettelse skrive navnet i loggen igen. Dialogen viser det på forhånd uden flueben: »Ret teksten først«.
-- Kun tekst ændres; `row_pk`, id'er, typer og datoer røres aldrig.
-- Handlingen skriver ét ændringssæt, `operation='rens_navn'`, med teksten »Fjernede et navn N steder i ændringsloggen«. Det nævner hverken navn eller
-  person og har ingen logposter.
+- `p_steder`: 1–200 stk. `{tabel, pk, felt}` fra søgningen; ellers `22023`. Et åbent ændringssæt afvises, som i sletningen.
+- Funktionen søger selv igen under låsen med samme navnebygning som trin 1 (en fælles, lukket hjælpefunktion). Er et sted ikke længere et fund, afvises hele
+  kaldet (`RENS_STED_AENDRET`).
+- Feltet erstattes i `foer` og `efter` i alle logposter om samme række, hvor feltet rummer navnet. `row_pk`, id'er, typer og datoer røres aldrig.
+- **`fts`:** i prod har `narrative` en genereret ordliste, som følger med i hver logpost (alle 2263 narrativposter, 22/12). Den rummer navnets ord. Nøglen
+  fjernes fra alle poster om en renset narrativ. Den føjes desuden til de kolonner, loggen springer over, så nye poster ikke får den.
+- Slutkontrol før commit: samme søgning på de valgte steder skal give 0 fund, ellers rulles alt tilbage.
+- Handlingen får sit eget sæt, `operation='rens_navn'`, uden subjekt og uden navn: »Fjernede tekst N steder i ændringsloggen«.
 
-**Ingen vej tilbage.** `change_set` får kolonnen `renset_at timestamptz`, som sættes på hvert sæt, hvis logposter er renset.
-`red_fortryd_change_set` afviser et sådant sæt med `FORTRYD_RENSET`, også med `p_force`; det samme gælder `rens_navn`-sættet selv. Historikken viser
-»Kan ikke fortrydes: et navn er fjernet« i stedet for knappen, på web og mobil. Rammer rensningen kun sættets overskrift (`summary`), kan sættet stadig
-fortrydes, for overskriften genskabes ikke.
+**Steder, der ikke kan renses.** Søgningen returnerer en grund pr. fund, og dialogen viser den i stedet for et flueben:
 
-**Låse.** Fortryd/slet-låsen tages eksklusivt, som fortrydelsen gør, og derefter sættene i id-orden. En fortrydelse og en rensning kan dermed
-ikke løbe samtidig. `lock_timeout` 5 s.
+| Grund | Hvornår | Hvad dialogen siger |
+|---|---|---|
+| `ret_teksten` | navnet står i den levende række, og den kan rettes (minihistorie, note) | »Ret teksten først« |
+| `slet_oplysningen` | redaktionens egen påstand rummer det stadig | »Slet den gamle oplysning først« |
+| `bogens_tekst` | en importeret påstand rummer det | »Står i bogens tekst og bliver stående« |
+| `publiceringshistorik` | en tekstpublicering af samme narrativ har gemt navnet | »Kan ikke fjernes: den gamle tekst er gemt i publiceringens historik« |
 
-## 4. Hvad trin 2 ikke fjerner
+Den sidste er nødvendig: `private.narrative_publication_event.before_state` gemmer hele den gamle biografi, og publiceringens egen »Fortryd« skriver den tilbage. Tabellen er bundet af
+sha256-værdier og renses ikke i trin 2.
+
+**Ingen vej tilbage.** `change_set` får kolonnen `renset_at timestamptz`, som sættes på hvert sæt med rensede logposter og på `rens_navn`-sættet. `red_fortryd_change_set` afviser dem med
+`FORTRYD_RENSET`, også med `p_force`. Rammes kun overskriften, kan sættet stadig fortrydes. Rensede sæt udelades af `red_slettede_personer`.
+Historikken viser »Kan ikke fortrydes: en tekst er fjernet« på web; mobil skjuler knappen og oversætter fejlen.
+
+**Låse.** Fortryd/slet-låsen eksklusivt, derefter sættene i id-orden; `lock_timeout` 5 s. Levende rækker skrives ikke.
+
+## 4. Rettelse til trin 1
+
+854 personer i prod deler fuldt navn med mindst én anden post (288 navne, 22/12; en del er samme person i flere udgaver). Trin 1 viser et fund på det fulde navn uden
+forbehold. Deler personen navn med andre, skal fundet også mærkes »kan være en anden person«.
+
+## 5. Hvad trin 2 ikke fjerner
 
 - Det, søgningen ikke finder: fornavne alene, stavevarianter og omskrivninger (»hans enke«).
-- Levende tekster om andre. De står på dialogens kontrolliste og rettes i hånden.
-- Tekster uden for ændringsloggen, fx OCR-rettelsernes originaler (`import_korrektion`, `paastand_korrektion`) og importens egen log
-  (`creation_import_write`). Planen skal måle, om de kan rumme et slettet navn i en tekst om en anden, og om kontrollisten dækker dem.
-- Bogens trykte tekst.
+- Levende tekster om andre (kontrollisten i dialogen) og bogens tekst.
+- Tekster uden for loggen: publiceringshistorikken, OCR-rettelsernes originaler (`import_korrektion`, `paastand_korrektion`) og
+  `private.creation_import_fortrydelse_raekke`. Dialogen siger det, og planen måler omfanget.
 - Sikkerhedskopier. De slettes efter højst 90 dage.
 
-## 5. Prøver (skrives først)
+## 6. Prøver (skrives først)
 
-- Navnet er væk i `foer`, `efter` og `summary` for de valgte steder, også ved flere poster om samme felt og i indlejret JSON.
-- Et sted uden flueben er uændret. En anden persons navn i samme tekst er uændret.
-- `FORTRYD_RENSET` med og uden `p_force`; et sæt, der ikke er renset, kan stadig fortrydes.
-- Rensning og derefter sletning: en søgning i hele loggen giver 0 forekomster, også i rensningens eget sæt.
-- Levende tekst, et ændret sted, over 200 steder, forkert rolle og ukendt person afvises, og intet er ændret.
-- Fejler sletningen efter rensningen, siger dialogen, at navnet er fjernet, og at personen ikke er slettet.
-- 200 steder på under 8 s i prods størrelse. Samtidig fortrydelse og rensning uden deadlock.
-- Opgradering fra prods nuværende kode, to gange. Historikken på web og mobil.
+- Efter rensning og sletning findes navnet ikke i `foer`, `efter` eller `summary` for de valgte steder. Der søges på **hvert ord**, og testbasen får `fts` som i prod.
+- Et sted uden flueben er uændret. Slutkontrollen ruller tilbage ved et resttræf.
+- `FORTRYD_RENSET` med og uden `p_force`; andre sæt kan stadig fortrydes. »Slettede personer« tilbyder ikke et renset sæt.
+- De fire grunde, et ændret sted, over 200 steder, et åbent sæt, forkert rolle og ukendt person afvises uden ændringer.
+- Et fund i publiceringshistorikken kan ikke renses, og publiceringens fortrydelse virker som før.
+- Efter rensning kræver sletningen en ny forhåndsvisning. Et delt fuldt navn mærkes.
+- 200 steder på under 8 s i prods størrelse. Fortrydelse og rensning samtidig uden deadlock. Opgradering fra prods kode, to gange.
 
-## 6. Prod
+## 7. Prod
 
-Én ny kolonne, én ny funktion, en lukket hjælpefunktion og nye kroppe i søgningen, fortrydelsen og historikken. Ingen data ændres ved udrulningen. Kolonnen
-tilføjes uden standardværdi, så `change_set` kun låses et øjeblik. Backup, øvelse på en lokal kopi og særskilt ja som ved trin 1.
-
-## 7. Valg til projektejeren
-
-**Fjern kun navnet, eller hele teksten?** Anbefaling: kun navnet. Resten af teksten er historik om en anden person, og redaktøren kan se uddraget og vurdere det.
-Ulempen er, at sammenhængen kan afsløre personen (»enke efter [navn fjernet], sognepræst i Eksempelby«). Skal det kunne lade sig gøre, kan »Fjern hele
-teksten« tilføjes som et valg pr. fund.
+Én ny kolonne uden standardværdi, én ny funktion, en lukket hjælpefunktion og nye kroppe i søgningen, fortrydelsen, historikken, `red_slettede_personer` og loggens
+kolonneliste. Ingen data ændres ved udrulningen. Backup, øvelse på en lokal kopi og særskilt ja som ved trin 1.
