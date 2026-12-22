@@ -20,6 +20,7 @@ import type { Model } from '../data/types';
 import { personPath, type Slaegt } from '../data/nav';
 import { useSlaegtsVaaben } from '../data/useSlaegtsVaaben';
 import { SignedImg } from './SignedImg';
+import { KortFejl } from './KortFejl';
 import { fetchFeedPins } from '../data/feedPins';
 import { redaktionensForslag } from '../data/home';
 import { synligeLinjer } from '../data/lineage';
@@ -44,10 +45,12 @@ export function indledningHarMere(tekst: string): boolean {
 
 type FeedProps = Omit<ComponentProps<typeof FeedStreamView>, 'model' | 'feedPins'>;
 
-export function AboutView({ slaegt, model, about, personCount, estateCount, onPick, feed }: {
+export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAboutIgen, personCount, estateCount, onPick, feed }: {
   slaegt: Slaegt;
   model: Model | null;
   about: AboutSection[] | null;
+  aboutFejl?: boolean;
+  onProevAboutIgen?: () => void;
   personCount: number;
   estateCount: number | null;
   onPick: (id: string) => void;
@@ -79,7 +82,7 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
     [model, feedPins],
   );
   // Afsnittene under indledningen vises først, når alt over dem er hentet, så siden ikke hopper (R38-21).
-  const resten = useKlarEllerVent(!!model && !!about && !!feedPins, model ? 'model' : 'ingen') && !!model;
+  const resten = useKlarEllerVent(!!model && (!!about || aboutFejl) && !!feedPins, model ? 'model' : 'ingen') && !!model;
   const kanFoldes = useMemo(() => !!generelt && indledningHarMere(generelt.tekst), [generelt]);
 
   return (
@@ -104,7 +107,9 @@ export function AboutView({ slaegt, model, about, personCount, estateCount, onPi
             {model && [`${personCount.toLocaleString('da')} personer`, estateCount != null ? `${estateCount.toLocaleString('da')} besiddelser` : null,
                 linjer.length ? `${linjer.length} linjer` : null].filter(Boolean).join(' · ')}
           </p>
-          {!about ? (
+          {aboutFejl ? (
+            <KortFejl tekst="Indledningen kunne ikke hentes." onProevIgen={onProevAboutIgen} />
+          ) : !about ? (
             <p role="status" style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter indledningen …</p>
           ) : generelt ? (
             <>

@@ -10,6 +10,7 @@ import {
   buildSlaegt,
   buildVaaben,
   firstQuotableSentence,
+  kortBio,
 } from '../pool';
 import { stableHash } from '../prng';
 import type { FeedAux, FeedCard, HaendelseItem, HaendelserBy, Model } from '../types';
@@ -312,4 +313,17 @@ describe('tom model', () => {
     expect(buildForbundet(m)).toHaveLength(0);
     expect(buildSlaegt(m, null, null)).toHaveLength(0);
   });
+});
+
+describe('kortBio (#820, R38-05)', () => {
+  it('en kort tekst er uændret', () => { expect(kortBio(LONG_BIO)).toBe(LONG_BIO); });
+  it('en lang tekst afkortes ved en ordgrænse', () => {
+    const lang = 'prøvetekst '.repeat(500).trim();
+    const kort = kortBio(lang);
+    expect(kort.length).toBeLessThanOrEqual(602);
+    expect(kort.length).toBeGreaterThan(550);
+    expect(kort).toMatch(/prøvetekst …$/);
+    expect(lang.startsWith(kort.slice(0, -2))).toBe(true);
+  });
+  it('en tekst uden mellemrum afkortes også', () => { expect(kortBio('a'.repeat(900))).toBe(`${'a'.repeat(600)} …`); });
 });

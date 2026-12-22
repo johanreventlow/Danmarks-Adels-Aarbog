@@ -28,6 +28,7 @@ export * from './stedForenelighed';
 export * from './aarSpaend';
 export * from './geoSelectors';
 export * from './kortSteder';
+export * from './udsnit';
 export * from './buildModel';
 export * from './tree';
 export * from './slaegtledVisning';

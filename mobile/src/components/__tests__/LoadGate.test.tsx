@@ -75,3 +75,18 @@ test.each([['ios', 1], ['android', 0]] as const)(
     if (antal) expect(laes).toHaveBeenCalledWith(UFULDSTAENDIG, { queue: true });
     jest.restoreAllMocks();
   });
+
+test('trækker indlæsningen ud, kommer der besked og »Prøv igen« på alle skærme, og den siges én gang (#820, R38-14)', () => {
+  const sig = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+  sig.mockClear();
+  const proevIgen = jest.fn();
+  useStore.setState({ status: 'loading', langsomt: false, proevIgen });
+  render(<><LoadGate><Text>A</Text></LoadGate><LoadGate><Text>B</Text></LoadGate></>);
+  expect(screen.queryByText('Det tager længere end normalt.')).toBeNull();
+  act(() => useStore.setState({ langsomt: true }));
+  expect(screen.getAllByText('Det tager længere end normalt.')).toHaveLength(2);
+  expect(sig).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getAllByRole('button', { name: 'Prøv igen' })[0]);
+  expect(proevIgen).toHaveBeenCalledTimes(1);
+  sig.mockRestore();
+});

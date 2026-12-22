@@ -529,6 +529,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 105. Fortryd af sletninger, der også rørte en minihistorie (#784): blokken `fortryd-kaskade` — LIVE i prod (2026-12-22)
+
+PR #823. Erstatter kun kroppen af to funktioner; ingen nye tabeller, kolonner, funktioner eller rettigheder.
+
+- **`public.red_fortryd_change_set`** (md5 `5b047aee…`, før `15b08f7d…`): det, databasen selv ændrede via `ON DELETE CASCADE`/
+  `SET NULL`, genskabes lige efter sin forælder. Før stoppede fortrydelsen med 23503.
+- **`private.historik_handling_regel`** (md5 `3c2515a2…`, før `2741581d…`): seks sletninger, der også rører en minihistorie, regnes
+  som én handling.
+- **Udrulning:** backup `~/.private/fortryd-kaskade/daa-prod-20261222103015-foer-fortryd-kaskade.dump`, generalprøve på en lokal kopi
+  (blok, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, blok og verify i én transaktion. 6768 ændringssæt og
+  26415 hændelser før og efter backuppen; ingen data ændret.
+- **Kontrol efter:** verify-enhederne `fortryd-d9-694`, `redaktion-etape1`, `steder-slet` og `fortryd-kaskade` er grønne i prod.
+- **Tilbagerulning:** de to funktioner fra `git show 6e7736e2:schema.sql`. Runbooks for §101 og §103 afviser nu at køre, fordi
+  funktionernes md5 er ændret; det er tilsigtet.
+
 ## 104. Slet et ubrugt sted: blokken `steder-slet` — LIVE i prod (2026-12-22)
 
 Kørt med `psql -X -1` over session pooleren efter grøn CI på `0c2744f9` (PR #777, #746), en lokal generalprøve og projektejerens ja.

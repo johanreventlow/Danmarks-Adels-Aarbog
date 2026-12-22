@@ -38,12 +38,12 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
   // Stabil reference: et nyt array pr. gengivelse ville få kortet til at bygge samlingen igen, lukke boksen og zoome ud.
   const points = useMemo(() => (geo ? estatePoints(geo) : []), [geo]);
   if (estateId) {
-    if (estatesFejl) return <HentFejl onRetry={onRetryEstates} />;
+    if (estatesFejl) return <HentFejl helSide onRetry={onRetryEstates} />;
     if (!estates) return <p style={{ padding: 40, margin: 0, fontFamily: T.sans, color: T.inkMuted }}>Henter besiddelsen …</p>;
     if (!estate) {
       return (
         <div style={{ padding: 40 }}>
-          <Tilstand etiket="Findes ikke" titel="Besiddelsen findes ikke i Aarbogen"
+          <Tilstand helSide etiket="Findes ikke" titel="Besiddelsen findes ikke i Aarbogen"
             handlinger={<Link href={besiddelserHref} onNavigate={onBesiddelser} style={{ ...tilstandSekundaer }}>Alle slægtens besiddelser</Link>}>
             Linket peger på en besiddelse, Aarbogen ikke har, eller som er fjernet.
           </Tilstand>
@@ -54,8 +54,8 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
       onPickOwner={onPickOwner} besiddelserHref={besiddelserHref} onBesiddelser={onBesiddelser} slaegtensKortHref={slaegtensKortHref} onSlaegtensKort={onSlaegtensKort} />;
   }
   return (
-    <div style={{ padding: '30px 40px 50px', height: viewMode === 'kort' ? 'calc(100vh - 60px)' : undefined, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+    <div style={{ padding: '30px clamp(16px, 4vw, 40px) 50px', height: viewMode === 'kort' ? 'calc(100vh - 60px)' : undefined, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
         <ViewHeader title="Besiddelser" />
         <div role="group" aria-label="Visning" style={{ display: 'flex', gap: 2, background: T.surfaceSunken, borderRadius: 8, padding: 2, flex: 'none' }}>
           {(['liste', 'kort'] as const).map((m) => (
@@ -96,10 +96,10 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
   );
 }
 
-function HentFejl({ onRetry }: { onRetry: () => void }) {
+function HentFejl({ onRetry, helSide = false }: { onRetry: () => void; helSide?: boolean }) {
   return (
     <div style={{ padding: 40 }}>
-      <Tilstand fejl etiket="Fejl" titel="Besiddelserne kunne ikke hentes"
+      <Tilstand fejl helSide={helSide} etiket="Fejl" titel="Besiddelserne kunne ikke hentes"
         handlinger={<button type="button" onClick={onRetry} style={tilstandSekundaer}>Prøv igen</button>}>
         Forbindelsen til arkivet svigtede et øjeblik. Prøv igen om lidt.
       </Tilstand>
@@ -121,7 +121,7 @@ function BesiddelseSide({ estate, estates, hoererUnder, onOpen, info, ejere, onR
   const harSidefelt = billeder.length > 0 || geoLoading || !!point;
   const kortLink = slaegtensKortHref && <Link href={slaegtensKortHref} onNavigate={onSlaegtensKort} style={{ fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Alle slægtens besiddelser på kortet</Link>;
   return (
-    <main style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '20px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: 28, fontFamily: T.sans, color: T.ink }}>
+    <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '20px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: 28, fontFamily: T.sans, color: T.ink }}>
       <nav aria-label="Brødkrumme" style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>
         <Link href="/" style={{ color: T.bordeaux }}>Aarbogen</Link> / <Link href={slaegtPath(slaegt.slug)} style={{ color: T.bordeaux }}>{slaegt.navn}</Link> / <Link href={besiddelserHref} onNavigate={onBesiddelser} style={{ color: T.bordeaux }}>Besiddelser</Link> / <span aria-current="page">{estate.navn}</span>
       </nav>
@@ -186,7 +186,7 @@ function BesiddelseSide({ estate, estates, hoererUnder, onOpen, info, ejere, onR
         )}
       </div>
       {lightbox != null && <Lightbox items={billeder} index={lightbox} onClose={() => setLightbox(null)} onNavigate={setLightbox} />}
-    </main>
+    </div>
   );
 }
 

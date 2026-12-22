@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { FeedCard } from '@daa/feed';
 import { StyleSheet, View } from 'react-native';
 import { FeedCardView } from '../FeedCardView';
@@ -37,7 +37,9 @@ describe('PersonFeedCardView', () => {
   test('viser modelidentitet, indhold og to billedkontroller', () => {
     renderPersonCard();
 
-    expect(screen.getByText('A')).toBeTruthy();
+    // Forbogstavet i cirklen vises, men læses ikke op.
+    expect(screen.queryByText('A')).toBeNull();
+    expect(screen.getByText('A', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText('Anna Reventlow')).toBeTruthy();
     expect(screen.getByText('1732–1794')).toBeTruthy();
     expect(screen.getByText('Portræt')).toBeTruthy();
@@ -49,7 +51,7 @@ describe('PersonFeedCardView', () => {
   test('åbner profilen fra den store profilkontrol', () => {
     const { onOpen } = renderPersonCard();
 
-    fireEvent.press(screen.getByRole('button', { name: 'Åbn profil for Anna Reventlow' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Anna Reventlow' }));
 
     expect(onOpen).toHaveBeenCalledWith(portrait);
   });
@@ -82,6 +84,13 @@ describe('PersonFeedCardView', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  test('knappen har ingen etiket, der erstatter kortets tekst for en skærmlæser (#820, R38-05)', () => {
+    renderPersonCard();
+    const knap = screen.getByRole('button', { name: 'Anna Reventlow' });
+    expect(knap.props.accessibilityLabel).toBeUndefined();
+    expect(within(knap).getByText('En kort biografi.')).toBeTruthy();
+  });
+
   test('udelader billedstriben, når signering ikke gav nogen medier', () => {
     mockUseMobileFeedMedia.mockReturnValue([]);
     renderPersonCard();
@@ -103,7 +112,7 @@ describe('PersonFeedCardView', () => {
     };
     render(<FeedCardView card={arkiv} person={person} rawMedia={[]} onOpen={jest.fn()} onSave={jest.fn()} bookmarked={false} />);
 
-    expect(screen.getByRole('button', { name: 'Åbn profil for Anna Reventlow' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Anna Reventlow' })).toBeTruthy();
     expect(screen.getByText('Arkivfund')).toBeTruthy();
     expect(screen.getByText('Arvede godset i 1764.')).toBeTruthy();
     expect(screen.getByText('1764')).toBeTruthy();
@@ -118,7 +127,6 @@ describe('PersonFeedCardView', () => {
     render(<FeedCardView card={gods} onOpen={jest.fn()} onSave={jest.fn()} bookmarked={false} />);
 
     expect(screen.getByText('Pederstrup')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Åbn profil for/ })).toBeNull();
   });
 
   test('viser Fra bogen på en lys flade med kursivt citat og monokilde', () => {
