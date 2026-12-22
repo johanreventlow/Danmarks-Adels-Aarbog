@@ -114,11 +114,14 @@ test.each([false, true])('tryk viser alle stedets begivenheder, også fra et and
 });
 
 test.each([
-  [3, 1, 'Sted · 3 personer · 1 gods'],
-  [0, 2, 'Sted · 2 godser'],
-  [1, 0, 'Sted · 1 person'],
-])('rækken viser personer %i og godser %i som %s', (personer, godser, tekst) => {
-  const sted = { noegle: 'k', navn: 'Prøveby', lat: 55, lon: 10, slags: 'sted', personer, godser } as KortSted;
+  [3, 0, 1, 'Sted · 3 personer · 1 gods'],
+  [0, 0, 2, 'Sted · 2 godser'],
+  [1, 0, 0, 'Sted · 1 person'],
+  [3, 1, 2, 'Sted · 3 personer · 1 vielse · 2 godser'],
+  [0, 1, 0, 'Sted · 1 vielse'],
+  [1, 2, 1, 'Sted · 1 person · 2 vielser · 1 gods'],
+])('rækken viser personer %i, vielser %i og godser %i som %s', (personer, vielser, godser, tekst) => {
+  const sted = { noegle: 'k', navn: 'Prøveby', lat: 55, lon: 10, slags: 'sted', personer, vielser, godser } as KortSted;
   render(<StedRaekke sted={sted} onTryk={() => {}} />);
   expect(screen.getByText(tekst)).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: `Prøveby, ${tekst}` })).toBeOnTheScreen();

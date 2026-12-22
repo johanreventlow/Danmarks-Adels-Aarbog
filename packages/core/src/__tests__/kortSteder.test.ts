@@ -66,7 +66,7 @@ describe('samlKortSteder', () => {
       punkt({ kind: 'vielse', personId: null, unionId: 'f2', partnere: ['a', 'b'] }),
     ]);
     expect(r.lagtal.vielse).toBe(1);
-    expect(r.steder[0].antal).toBe(2);
+    expect(r.steder[0].antal).toBe(1);
   });
 
   it('vielse med én synlig partner tæller 1', () => {
@@ -280,7 +280,7 @@ describe('fletDubletter', () => {
 
 describe('kortStedEgenskaber', () => {
   const sted = (over: Partial<KortStedSamlet> = {}): KortStedSamlet => ({
-    noegle: '55.10000,11.20000', lat: 55.1, lon: 11.2, navn: 'Testby', ogsaa: [], lag: ['foedsel'], antal: 3,
+    noegle: '55.10000,11.20000', lat: 55.1, lon: 11.2, navn: 'Testby', ogsaa: [], lag: ['foedsel'], antal: 3, antalPr: { personer: 3, vielser: 0, godser: 0 },
     omtrentlig: 'ingen', punkter: [], originaler: [], ...over,
   });
 

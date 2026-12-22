@@ -41,7 +41,10 @@ export type KortStedSamlet = {
   navn: string;
   ogsaa: string[];
   lag: KortLag[];
+  /** Seglets tal = antal rækker i stedets boks (en vielse 1, en person med flere begivenheder 1, et gods 1). */
   antal: number;
+  /** Rækkerne fordelt på art; summerer til `antal`. */
+  antalPr: { personer: number; vielser: number; godser: number };
   omtrentlig: 'alle' | 'nogle' | 'ingen';
   skyggeM?: number | null; // største skyggeradius (meter) blandt stedets punkter; null = ingen skygge (#627)
   punkter: GeoPoint[];
@@ -136,29 +139,33 @@ function byggSted(
   const begivenheder = visBegivenhed && originaler.some((p) => p.kind !== 'estate' && p.detalje?.trim())
     ? originaler.filter((p) => p.kind !== 'estate' && visBegivenhed(p))
     : undefined;
-  const personer = new Set<string>();
-  const godser = new Set<string>();
-  for (const p of punkter) {
-    if (p.personId) personer.add(p.personId);
-    for (const id of p.partnere ?? []) personer.add(id);
-    if (p.estateId) godser.add(p.estateId);
-  }
   const lag = new Set(punkter.map((p) => lagFor(p.kind)));
   const usikre = punkter.filter((p) => p.omtrentlig).length;
-  return {
+  const sted: KortStedSamlet = {
     noegle,
     lat: punkter[0].lat,
     lon: punkter[0].lon,
     navn,
     ogsaa,
     lag: KORT_LAG.filter((l) => lag.has(l)),
-    antal: personer.size + godser.size,
+    antal: 0,
+    antalPr: { personer: 0, vielser: 0, godser: 0 },
     omtrentlig: usikre === 0 ? 'ingen' : usikre === punkter.length ? 'alle' : 'nogle',
     skyggeM: punkter.reduce<number | null>((m, p) => (p.skyggeM != null ? Math.max(m ?? 0, p.skyggeM) : m), null),
     punkter,
     originaler: originaler.filter(visOriginal),
     ...(begivenheder ? { begivenheder } : {}),
   };
+  // Samme rækker som boksen (uden fokus); navnene påvirker ikke optællingen.
+  const antalPr = { personer: 0, vielser: 0, godser: 0 };
+  for (const r of kortStedRaekker(sted, { navn: () => '' })) {
+    if (r.art === 'person') antalPr.personer++;
+    else if (r.art === 'vielse') antalPr.vielser++;
+    else if (r.art === 'gods') antalPr.godser++;
+  }
+  sted.antalPr = antalPr;
+  sted.antal = antalPr.personer + antalPr.vielser + antalPr.godser;
+  return sted;
 }
 
 export function samlKortSteder(
@@ -211,7 +218,8 @@ export function samlKortSteder(
       opts?.medBegivenheder && periode ? (p) => periodeStatus(p, periode) === 'uden-aar' : undefined))
     .sort(sorter);
   // Samme steder som de grå, men uafhængigt af visUdenAar; tæller personer/godser (entitetsnøglen fra fletningen) én gang.
-  // Samme optælling som stedets `antal` (personId + partnere + estateId), så en vielse tæller begge partnere.
+  // Personoptælling til filterpanelet (personId + partnere + estateId): en vielse tæller begge partnere. Bevidst
+  // IKKE seglets `antal`, der tæller rækker i boksen (22/12).
   const udenAarIder = new Set<string>();
   for (const p of udaterede) {
     if (viste.has(stedsnoegle(p))) continue;
@@ -301,6 +309,15 @@ const praeciseringer = (ps: GeoPoint[]) => [...new Set(ps.filter((p) => p.detalj
  * egne begivenheder som tekstrækker. Bygges af stedets uflettede originaler (`sted.originaler`), så fødsel og dåb
  * ikke smelter sammen. Ægtefæller tages kun fra punktets synlige `partnere`.
  */
+/** Stedets tal som tekst, kun de ikke-tomme dele: »3 personer · 1 vielse · 2 godser« (ental: person, vielse, gods). */
+export function kortStedTalTekst(antalPr: KortStedSamlet['antalPr']): string {
+  return [
+    antalPr.personer ? `${antalPr.personer} ${antalPr.personer === 1 ? 'person' : 'personer'}` : '',
+    antalPr.vielser ? `${antalPr.vielser} ${antalPr.vielser === 1 ? 'vielse' : 'vielser'}` : '',
+    antalPr.godser ? `${antalPr.godser} ${antalPr.godser === 1 ? 'gods' : 'godser'}` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 export function kortStedRaekker(
   sted: KortStedSamlet,
   opts: { fokusPersonId?: string; navn: (personId: string) => string },

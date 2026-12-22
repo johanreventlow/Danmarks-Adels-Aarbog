@@ -81,7 +81,7 @@ R7. **To implementeringer** (kernens `kortStedRaekker` til web; mobilens `kort.t
 R8. **Tilgængelighed:** web: vielsesrækken er `<div role="group" aria-label="Vielse 1783: X og Y">` med to `<button>`.
     Mobil: ingen `accessible` på forælder-`View`; hver `Pressable` får sin egen etiket (»Vielse 1783: X, gift med Y«).
 R9. **`kortStedDeltagere`** erstattes af `kortStedRaekker` i boks og genvej og slettes, hvis den bliver død; ret dens
-    tests. Seglet viser fortsat 2 for et ægtepar, boksen én række — accepteret.
+    tests. ~~Seglet viser fortsat 2 for et ægtepar, boksen én række — accepteret.~~ (Erstattet af R19.)
 R10. Beslutningen »ren betragter« findes kun som kommentar (`MapLightbox.tsx:5-6`, `GeoMap.tsx:223`): ny linje i
     `docs/decisions.md` og ret begge kommentarer.
 R11. **Fokus:** livsrejsen (`geo.byPerson[focusId]`) indeholder kun personens egne begivenheder og vielser med
@@ -103,6 +103,11 @@ R18. **Mobil har ingen egen vielseslogik** (runde 2, G1): arkets `StedIndhold.vi
     for det samlede sted (`samlKortSteder` med kortets periode og »uden årstal«), så web og mobil har samme nøgler, årsspænd
     og præciseringer. Det afgøres af den delte fixture `packages/core/src/__tests__/kortVielseFixtures.ts`, som web-, kerne- og
     mobiltests kører. `BegivenhedLinje`/`begivenhedLinjer`/`livsrejseBegivenheder` er uændrede (livsrejse-Alerten).
+R19. **Seglets tal = rækkerne i boksen** (runde 4, projektejeren 22/12): en vielse tæller 1 (ikke antal partnere), en person
+    med flere begivenheder på stedet 1, et gods 1. `KortStedSamlet.antal` er antallet af `kortStedRaekker(sted)` uden fokus;
+    `antalPr {personer, vielser, godser}` fordeler dem. Klyngerne summerer `antal` som før. Hover og mobilens `stedTal` viser
+    de ikke-tomme dele (`kortStedTalTekst`): »3 personer · 1 vielse · 2 godser«. Filterpanelets samlede personantal (»uden
+    årstal«) er fortsat en personoptælling og er uændret. Mobilens `KortSted` får `vielser`; sorteringen følger `antal`.
 
 ## Krav
 
