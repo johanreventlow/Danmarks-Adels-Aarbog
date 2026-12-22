@@ -2,7 +2,8 @@
 // Kort spor 4: boksen ved klik på et samlet sted — personer og godser som knapper, navne som ren tekst.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { KortStedSamlet } from '@daa/core';
+import { samlKortSteder, type KortStedSamlet } from '@daa/core';
+import { VIELSE_NAVNE, VIELSE_TILFAELDE } from '../../../../packages/core/src/__tests__/kortVielseFixtures';
 import type { GeoPoint } from '../../data/types';
 import { KortStedBoks } from '../KortStedBoks';
 
@@ -83,6 +84,18 @@ describe('KortStedBoks', () => {
     render(<KortStedBoks sted={s} personNavn={personNavn} onLuk={() => {}} />);
     expect(screen.getAllByRole('button', { name: /Anna Test/ })).toHaveLength(2);
     expect(screen.getAllByRole('group')).toHaveLength(1);
+  });
+
+  it.each(VIELSE_TILFAELDE)('delt fixture, boksen viser samme rækker som mobilens ark: $navn', (t) => {
+    const samling = samlKortSteder(t.punkter, { periode: t.periode ?? null, visUdenAar: t.visUdenAar });
+    const s = t.graa ? samling.graa[0] : samling.steder[0];
+    const { container } = render(
+      <KortStedBoks sted={s} personNavn={(id) => VIELSE_NAVNE[id] ?? null} fokusPersonId={t.fokusPersonId} onLuk={() => {}} />,
+    );
+    // Hver vielsesrække er enten en gruppe (med synlige ægtefæller) eller en almindelig række med »Viet«.
+    const antalRaekker = screen.queryAllByRole('group').length + screen.queryAllByText('Viet').length;
+    expect(antalRaekker).toBe(t.forventet.length);
+    for (const f of t.forventet) for (const sted of f.steder) expect(container.textContent).toContain(sted);
   });
 
   it('F4: en vielse uden synlige partnere viser »Viet« også uden fokus', () => {
