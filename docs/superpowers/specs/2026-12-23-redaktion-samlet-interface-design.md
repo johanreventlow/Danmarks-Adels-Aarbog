@@ -14,8 +14,8 @@ Dokumentet er en paraply. Etape 2 kan planlægges herfra. Etape 3-7 får hver et
 
 Projektejerens ord 22/12: »mest en fornemmelse af, at redaktionen ikke passer til indholdet«; det kan være »ret kryptisk
 hvordan man skal forstå hvad der sker«; »men mest at der er ting fra web/mobil som jeg ikke kan rette i redaktion - den føles
-ikke som et godt og tilpasset værktøj«. Han vil ikke miste funktioner eller »den overskuelighed, som et samlet
-redaktionsinterface kan give«.
+ikke som et godt og tilpasset værktøj«. Projektejeren vil heller ikke
+»mangle funktionalitet og overskueligheden som et samlet redaktionsinterface kan give os«.
 
 Gennemgangen 22/12 (kode og optællinger i prod, ikke klikket igennem) viste disse huller mellem det, læserne ser, og det, der kan rettes:
 
@@ -204,7 +204,7 @@ Bliver **ikke** et fast værktøj; beslutningen fra 15/11 om midlertidig afvikli
 | Roadmapmål | Intet nyt trin; omprioriterer ikke 7b |
 | Led i værdikæden | »Menneskelig afgørelse« og offentlig læsning med kildehenvisning |
 | Slags leverance | Generel; ingen udgavenavne i overflader |
-| Værdi | Redaktøren retter det, hun ser, uden ark; læseren ser redaktionens oplysning med kilde |
+| Værdi | Redaktøren kan rette det, siden viser, uden ark; læseren ser redaktionens oplysning med kilde |
 | Færdigbevis | Afsnit 10 |
 | Erstatter | De gamle indholdsskærme én ad gangen (afsnit 5); ark-vejen for organisationer, våben og kilder i etape 5 |
 
