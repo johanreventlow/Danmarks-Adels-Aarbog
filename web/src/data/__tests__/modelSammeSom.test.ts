@@ -19,7 +19,8 @@ function kaede(t: string) {
     ? { data: null, error: { message: 'relation utilgængelig' } }
     : { data: TABELLER[t] ?? [], error: null });
   const q: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'in', 'or', 'order', 'not', 'is']) q[m] = () => q;
+  for (const m of ['select', 'in', 'or', 'order', 'not', 'is']) q[m] = () => q;
+  q.eq = (_k: string, v: unknown) => { if (v === 'samme_som') hentet.push('samme_som'); return q; };
   q.range = async (a: number, b: number) => {
     const s = svar();
     return s.error ? s : { data: (s.data as unknown[]).slice(a, b + 1), error: null };
@@ -35,10 +36,10 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
-vi.mock('../sammeSomKanter', async (orig) => {
-  const m = await orig<typeof import('../sammeSomKanter')>();
-  // Genforsøget uden ventetid i testen.
-  return { ...m, hentSammeSomKanter: (sb: Parameters<typeof m.hentSammeSomKanter>[0]) => m.hentSammeSomKanter(sb, 0) };
+vi.mock('../genforsoeg', async (orig) => {
+  const m = await orig<typeof import('../genforsoeg')>();
+  // Genforsøget uden ventetid i testen, så intet genforsøg hænger over i næste test.
+  return { ...m, medGenforsoeg: <T,>(hvad: string, _ventMs: number, kald: () => Promise<T>, proevIgen?: (e: unknown) => boolean) => m.medGenforsoeg(hvad, 0, kald, proevIgen) };
 });
 
 const { loadModel } = await import('../model');
@@ -63,9 +64,9 @@ describe('loadModel samme_som (review 37 Y2)', () => {
     relationFejler = true; // ville afvise, hvis den blev hentet
     const model = await loadModel({ collapse: false });
     expect(model.persons.map((p) => p.id).sort()).toEqual(['1', '2']);
-    // #541: ét tolerant relation-opslag til postmarkeringerne er tilladt (ingen afvisning); collapse-kanterne
+    // #541: relation hentes tolerant til postmarkeringerne (med genforsøg, #444 §3); collapse-kanterne
     // (samme_som: relation + conclusion) hentes ikke.
-    expect(hentet.filter((t) => t === 'relation').length).toBeLessThanOrEqual(1);
+    expect(hentet).not.toContain('samme_som');
     expect(hentet).not.toContain('conclusion');
   });
 
