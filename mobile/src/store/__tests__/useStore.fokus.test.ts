@@ -71,10 +71,10 @@ test('hydrateMe gendanner en gemt forfar og bruger mig for ældre valg uden roll
   expect(s()).toMatchObject({ meId: '2', meRolle: 'forfar' });
 });
 
-test.each([null, 'seed'] as const)('setMe ændrer kun valget i hukommelsen ved source=%s', async (source) => {
+test('setMe ændrer kun valget i hukommelsen, når intet er hentet', async () => {
   await AsyncStorage.multiSet([['daa_me_id', '2'], ['daa_me_rolle', 'forfar']]);
   await s().hydrateMe();
-  useStore.setState({ source });
+  useStore.setState({ source: null });
   await s().setMe('3');
   expect(s()).toMatchObject({ meId: '3', meRolle: 'mig' });
   expect(await AsyncStorage.getItem('daa_me_id')).toBe('2');

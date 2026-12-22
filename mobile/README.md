@@ -30,7 +30,7 @@ Alt med `EXPO_PUBLIC_` kan læses i den færdige app. Brug kun anon-nøglen, ald
 | Hvad | Kommando fra `mobile/` |
 |---|---|
 | Tests | `npm test` |
-| Typetjek | `npx tsc --noEmit` |
+| Typetjek | `npx tsc --noEmit` og for tests `npx tsc --noEmit -p tsconfig.test.json` |
 | Lint | `npm run lint` (har kendte fejl) |
 
 Testene bruger attrapper. Skærmlæser, kort og bevægelser skal prøves på en telefon.
