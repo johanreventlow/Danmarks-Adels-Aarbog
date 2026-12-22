@@ -253,7 +253,7 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
         </>
       )}
 
-      <div style={{ fontSize: 12, color: T.inkMuted, marginTop: 18 }}>Ændringer af børnene står i historikken på den person, ændringen gjaldt. Ændringer af vielse og skilsmisse har endnu ingen historik her.</div>
+      <div style={{ fontSize: 12, color: T.inkMuted, marginTop: 18 }}>Ændringer af børnene står i historikken på den person, ændringen gjaldt.</div>
 
       {historik}
     </div>

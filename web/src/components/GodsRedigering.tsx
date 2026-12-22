@@ -3,7 +3,7 @@
 // periode og kilde (red_hoerer_under). Komponenten skriver aldrig selv: alle kald går gennem `run` (Redaktion's
 // submitChange-flow med dry-run/LIVE, skrivedialog og fejloversættelse).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { EJERFORHOLD_ROLLER, ejerforholdKanGemmes } from '@daa/core';
+import { EJERFORHOLD_ROLLER, ejerforholdKanGemmes, UDEN_NAVN } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { useFletning } from '../data/fletning';
@@ -34,13 +34,15 @@ type RunResultat = { dryRun: boolean } | undefined;
 // onKonflikt: en versionskonflikt vises af formularen selv. Falsk = formularen er væk, og siden viser fejlen.
 type Koer = (change: Change, titel: string, options?: { onKonflikt?: (tekst: string) => boolean }) => Promise<RunResultat>;
 // Listens navn for et gods uden navn i databasen. Det kan ikke forventes, så dér sendes ingen forventning.
-const UDEN_NAVN = '(uden navn)';
+// navn er databasens eget: null, når godset intet navn har. Pladsholderen er kun til visning.
+type Gods = { id: string; navn: string | null; slags: string | null };
+const visNavn = (gods: Gods) => gods.navn || UDEN_NAVN;
 export type GodsPerson = { id: string; navn: string; aar: string; levende?: boolean; privat?: boolean };
 // Skelnen mellem navnlige personer: id og et mærke for nulevende/private, så redaktøren ikke vælger forkert.
 const personMaerke = (p: GodsPerson): string => [p.levende ? 'nulevende' : '', p.privat ? 'privat' : ''].filter(Boolean).join(', ');
 
 export function GodsRedigering({ gods, side, godser, sources, personer, forvalgtPersonId, revision = 0, run, onAendret, onSammenlagt, onOpenPerson, onEjerTilfoejet, foraeldet = false }: {
-  gods: { id: string; navn: string; slags: string | null };
+  gods: Gods;
   side: 'estate' | 'majorat';
   godser: EntityRecord[] | undefined;      // alle ikke-sammenlagte godser (inkl. majorater); undefined = henter
   sources: SourceRow[];
@@ -84,13 +86,13 @@ const hjaelp: React.CSSProperties = { fontSize: 12.5, color: T.inkMuted, lineHei
 
 const ensTekst = (a: string, b: string) => a.trim() === b.trim();
 
-function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: { id: string; navn: string; slags: string | null }; foraeldet: boolean;
+function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: Gods; foraeldet: boolean;
   run: Koer; onAendret: (rettet?: Rettet) => void }) {
   const [gemmer, setGemmer] = useState(false);
   const [konflikt, setKonflikt] = useState('');
   const monteret = useRef(true);
   useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
-  const data = useMemo<Rettet>(() => ({ navn: gods.navn, slags: gods.slags ?? '' }), [gods.navn, gods.slags]);
+  const data = useMemo<Rettet>(() => ({ navn: gods.navn ?? '', slags: gods.slags ?? '' }), [gods.navn, gods.slags]);
   const fletning = useFletning(data, ensTekst, gemmer);
   const { v: { navn, slags }, start } = fletning;
   const aendret = fletning.aendret('navn') || fletning.aendret('slags');
@@ -103,7 +105,8 @@ function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: { id: string; na
     setGemmer(true);
     setKonflikt('');
     // Det, formularen sidst flettede med: listens data, eller det netop gemte.
-    const forventet = start.navn === UDEN_NAVN ? undefined : { navn: start.navn, slags: start.slags || null };
+    // Er navnet NULL i databasen, afviser den enhver forventning (den kan ikke sammenligne med NULL), så dér er der ingen vagt.
+    const forventet = gods.navn === null && start.navn === '' ? undefined : { navn: start.navn, slags: start.slags || null };
     try {
       const res = await run({ art: 'saetEstate', subjektType: 'estate', subjektId: gods.id, payload: { navn, slags, ...(forventet && { forventet }) } },
         'Ret gods', { onKonflikt: (tekst) => { if (monteret.current) setKonflikt(tekst); return monteret.current; } });
@@ -119,7 +122,8 @@ function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: { id: string; na
       <fieldset disabled={gemmer} style={{ ...FELTGRUPPE, ...boks }}>
         <label htmlFor={`gods-navn-${gods.id}`} style={lbl}>Navn</label>
         <input id={`gods-navn-${gods.id}`} value={navn} onChange={(e) => fletning.saet({ navn: e.target.value })} style={felt} />
-        {fletning.konflikt('navn') && <AendretImens nu={`»${start.navn}«`} onBehold={() => fletning.behold('navn')} onBrugNy={() => fletning.brugNy('navn')} />}
+        {start.navn.trim() === '' && <div style={hjaelp}>Godset har intet navn. Databasen kræver et navn, før noget kan gemmes her, også når kun arten rettes.</div>}
+        {fletning.konflikt('navn') && <AendretImens nu={`»${start.navn || UDEN_NAVN}«`} onBehold={() => fletning.behold('navn')} onBrugNy={() => fletning.brugNy('navn')} />}
         <label htmlFor={`gods-art-${gods.id}`} style={{ ...lbl, marginTop: 10 }}>Art</label>
         <select id={`gods-art-${gods.id}`} value={slags} onChange={(e) => fletning.saet({ slags: e.target.value })} style={felt}>
           {GODS_ARTER.map((a) => <option key={a.kode} value={a.kode}>{a.label}</option>)}
@@ -170,7 +174,7 @@ function useFormular<V extends Record<string, string>>(noegle: string, navn: str
 }
 
 function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
-  gods: { id: string; navn: string; slags: string | null }; side: 'estate' | 'majorat';
+  gods: Gods; side: 'estate' | 'majorat';
   godser: EntityRecord[] | undefined; sources: SourceRow[];
   run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void;
 }) {
@@ -269,7 +273,7 @@ function EjerListe({ gods, personer, revision, onOpenPerson }: {
 
 // Tilføj et ejerforhold (person → gods) med rolle, periode, kilde og bogens ordlyd (red_tilfoej_ejerforhold).
 function TilfoejEjerForm({ gods, sources, personer, forvalgtPersonId, run, onAendret, onEjerTilfoejet }: {
-  gods: { id: string; navn: string; slags: string | null }; sources: SourceRow[]; personer: GodsPerson[]; forvalgtPersonId?: string;
+  gods: Gods; sources: SourceRow[]; personer: GodsPerson[]; forvalgtPersonId?: string;
   run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void; onEjerTilfoejet?: () => void;
 }) {
   const [soeg, setSoeg] = useState(''); // søgeteksten er ikke en ændring; den valgte person er
@@ -338,7 +342,7 @@ function TilfoejEjerForm({ gods, sources, personer, forvalgtPersonId, run, onAen
 }
 
 function Sammenlaeg({ gods, godser, run, onAendret, onSammenlagt, gemmer, onGemmer }: {
-  gods: { id: string; navn: string; slags: string | null }; godser: EntityRecord[] | undefined;
+  gods: Gods; godser: EntityRecord[] | undefined;
   run: (c: Change, t: string) => Promise<RunResultat>; onSammenlagt: (tilId: string) => void;
   onAendret: () => void; gemmer: boolean; onGemmer: (igang: boolean) => void;
 }) {
@@ -376,7 +380,7 @@ function Sammenlaeg({ gods, godser, run, onAendret, onSammenlagt, gemmer, onGemm
       {sektion('Læg sammen med et andet gods')}
       <fieldset disabled={gemmer} style={{ ...FELTGRUPPE, ...boks }}>
         <div style={{ ...hjaelp, marginTop: 0, marginBottom: 8 }}>Brug det, når to poster er samme gods (fx to stavemåder).</div>
-        <label htmlFor={`sl-soeg-${gods.id}`} style={lbl}>Find det gods, »{gods.navn}« skal lægges ind i</label>
+        <label htmlFor={`sl-soeg-${gods.id}`} style={lbl}>Find det gods, »{visNavn(gods)}« skal lægges ind i</label>
         <input id={`sl-soeg-${gods.id}`} value={soeg} onChange={(e) => { setSoeg(e.target.value); setTilId(null); }} placeholder="Skriv mindst to bogstaver" style={felt} />
         {!til && kandidater.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
@@ -390,8 +394,8 @@ function Sammenlaeg({ gods, godser, run, onAendret, onSammenlagt, gemmer, onGemm
         )}
         {til && (
           <div role="alert" style={{ marginTop: 10, border: '1px solid rgba(136,26,51,.35)', background: T.bordeauxTint, borderRadius: 9, padding: '11px 13px', fontSize: 13.5, lineHeight: 1.5 }}>
-            <b>»{gods.navn}«</b> lægges ind i <b>»{til.label}«</b>. Ejere, billeder og »hører under«-koblinger flyttes til
-            »{til.label}«, og »{gods.navn}« forsvinder fra listen. Har »{gods.navn}« andre koblinger (fx en tekst), afviser
+            <b>»{visNavn(gods)}«</b> lægges ind i <b>»{til.label}«</b>. Ejere, billeder og »hører under«-koblinger flyttes til
+            »{til.label}«, og »{visNavn(gods)}« forsvinder fra listen. Har »{visNavn(gods)}« andre koblinger (fx en tekst), afviser
             databasen sammenlægningen og siger hvorfor. Ændringen kan fortrydes i historikken på »{til.label}«.
             {bekraeftUgemt(gaarTabt.linjer)}
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>

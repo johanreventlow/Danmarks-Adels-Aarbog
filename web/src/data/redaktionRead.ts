@@ -3,7 +3,7 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
-import { GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview } from '@daa/core';
+import { GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview, UDEN_NAVN } from '@daa/core';
 import type { SletAarsag } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
@@ -32,7 +32,7 @@ type RawRedPerson = {
 export function mapRedPerson(r: RawRedPerson): RedPerson {
   return {
     id: String(r.id),
-    navn: r.visning_navn ?? '(uden navn)',
+    navn: r.visning_navn ?? UDEN_NAVN,
     aar: fmtYears(r.visning_foedt, r.visning_doed),
     born: parseYear(r.visning_foedt), // DIREKTE fra fødselsfeltet — aldrig dødsår
     levende: Boolean(r.levende),
@@ -771,7 +771,8 @@ export async function fetchLineages(): Promise<LineageRow[]> {
 // --- Generiske entitets-lister (simple tabeller) til midter-panelet ---
 
 // slags: kun for godser/majorater (vocab 'estate_slags'); bruges af godsredigeringen (#555).
-export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null };
+/** `label` er til visning (evt. »(uden navn)«); `navn` er godsets rå navn i databasen. */
+export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null; navn?: string | null };
 
 // Trivielt læsbare entiteter (én tabel). Family/majorat/hverv/medie har ikke en simpel
 // liste-kilde og returnerer tom (UI viser "kommer"-tilstand) — dedikerede reads er follow-up.
@@ -858,7 +859,7 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
       fetchSammenlagteGodser(),
     ]);
     return rows.filter((r) => !sammenlagt.has(String(r.id)))
-      .map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'gods', badge: '⌂', slags: r.slags }));
+      .map((r) => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? 'gods', badge: '⌂', slags: r.slags }));
   }
   if (entity === 'source') {
     const rows = await sel<{ id: number; titel: string | null; slags: string | null }>('source', 'id,titel,slags');
@@ -866,7 +867,7 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
   }
   if (entity === 'org') {
     const rows = await sel<{ id: number; navn: string | null; slags: string | null }>('organisation', 'id,navn,slags');
-    return rows.map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'organisation', badge: '◈' }));
+    return rows.map((r) => ({ id: String(r.id), label: r.navn ?? UDEN_NAVN, sub: r.slags ?? 'organisation', badge: '◈' }));
   }
   if (entity === 'arms') {
     const rows = await sel<{ id: number; blasonering: string | null }>('coat_of_arms', 'id,blasonering');
@@ -879,7 +880,7 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
       supabase.from('estate').select('id,navn,slags').in('slags', [...MAJORAT_SLAGS]).order('navn') as never);
     const sammenlagt = await fetchSammenlagteGodser();
     return rows.filter((r) => !sammenlagt.has(String(r.id)))
-      .map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'majorat', badge: '⚜', slags: r.slags }));
+      .map((r) => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? 'majorat', badge: '⚜', slags: r.slags }));
   }
   if (entity === 'narrative') {
     const rows = await sel<{ id: number; subjekt_type: string | null; tekst: string | null; privat: boolean | null }>(

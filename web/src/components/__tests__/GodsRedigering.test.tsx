@@ -33,7 +33,7 @@ const personer = [
   { id: '71', navn: 'Annelise Testesen', aar: '' },
   { id: '72', navn: 'Bo Eksempel', aar: '1760-1820' },
 ];
-const setup = (gods = { id: '1', navn: 'Prøvegård', slags: 'gård' as string | null }, side: 'estate' | 'majorat' = 'estate') =>
+const setup = (gods: { id: string; navn: string | null; slags: string | null } = { id: '1', navn: 'Prøvegård', slags: 'gård' }, side: 'estate' | 'majorat' = 'estate') =>
   render(<GodsRedigering gods={gods} side={side} godser={godser} sources={sources} personer={personer} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
 
 beforeEach(() => { vi.clearAllMocks(); run.mockResolvedValue({ dryRun: false }); hentEjere.mockResolvedValue([]); });
@@ -166,8 +166,26 @@ describe('Navn og art', () => {
     expect(sendt(2)).toEqual({ navn: 'Prøvegaard', slags: null });
   });
 
-  it('et gods uden navn i databasen får ingen forventning', async () => {
-    setup({ id: '5', navn: '(uden navn)', slags: null });
+  it.each([null, ''])('et gods uden navn (%j): feltet er tomt, pladsholderen sendes aldrig, og arten kræver et navn', async (navn) => {
+    setup({ id: '5', navn, slags: null });
+    expect((screen.getByLabelText('Navn') as HTMLInputElement).value).toBe('');
+    expect(screen.getByText(/Godset har intet navn. Databasen kræver et navn/)).toBeTruthy();
+    skrivArt('gård');
+    expect((gemKnap() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(gemKnap());
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('et tomt navn i databasen kan sammenlignes: vagten er slået til', async () => {
+    setup({ id: '5', navn: '', slags: null });
+    skrivNavn('Eksempelgård');
+    fireEvent.click(gemKnap());
+    await faerdig(1);
+    expect(sendt(0)).toEqual({ navn: '', slags: null });
+  });
+
+  it('er navnet NULL i databasen, sendes ingen forventning: den kan ikke sammenlignes', async () => {
+    setup({ id: '5', navn: null, slags: null });
     skrivNavn('Eksempelgård');
     fireEvent.click(gemKnap());
     await faerdig(1);

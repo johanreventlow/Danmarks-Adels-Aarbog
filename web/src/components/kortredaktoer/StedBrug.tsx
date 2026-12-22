@@ -1,5 +1,6 @@
 // Steder (redaktion): »Brugt af« — hvilke fakta, godser og børnesteder der bruger det valgte sted, og bogens ordlyd.
 // Indlæses ved skift af sted og efter ændringer. Valg af fakta styres af den kaldende rude.
+import { UDEN_NAVN } from '@daa/core';
 import { useEffect, useRef, useState } from 'react';
 import { T } from '../../theme';
 import { hentStedBrug, type StedBrug as StedBrugData, type StedBrugFaktum } from '../../data/kortredaktoer';
@@ -203,7 +204,7 @@ export function StedBrug({ stedId, revision = 0, markeret, valgte, onValgte, tra
               <>
                 <div style={overskrift}>Underordnede steder ({data.antal.boern})</div>
                 <div style={{ fontSize: 13, color: T.ink }}>
-                  {data.boern.map((b) => (b.type ? `${b.navn ?? '(uden navn)'} (${b.type})` : (b.navn ?? '(uden navn)'))).join(', ')}
+                  {data.boern.map((b) => (b.type ? `${b.navn ?? UDEN_NAVN} (${b.type})` : (b.navn ?? UDEN_NAVN))).join(', ')}
                 </div>
               </>
             ) : null}

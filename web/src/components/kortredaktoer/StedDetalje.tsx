@@ -1,7 +1,7 @@
 // Kortredaktøren (#602): højre rude — koordinatfelt, sikkerhed, nål på kortet, advarsler og Gem/Fjern.
 // Komponenten skriver aldrig selv; Gem/Fjern leveres af siden (StedPlacering), som ejer submitChange.
 import { Suspense, useMemo, useState } from 'react';
-import { formatKoordinat, muligvisByttet, parseKoordinat } from '@daa/core';
+import { formatKoordinat, muligvisByttet, parseKoordinat, UDEN_NAVN } from '@daa/core';
 import { useFletning } from '../../data/fletning';
 import type { Change } from '../../data/redaktionWrite';
 import { ugemteLinjer, useMeldGemt, useUgemt } from '../../data/ugemt';
@@ -165,7 +165,7 @@ export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, godss
         ) : null}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', alignItems: 'start', marginTop: 8 }}>
-          <StedSoeg startTekst={raekke.navn === '(uden navn)' ? '' : raekke.navn} naer={raekke.center} onVaelg={(h) => setFokus({ lat: h.lat, lon: h.lon })} />
+          <StedSoeg startTekst={raekke.navn === UDEN_NAVN ? '' : raekke.navn} naer={raekke.center} onVaelg={(h) => setFokus({ lat: h.lat, lon: h.lon })} />
           <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 }} htmlFor="kort-koordinat">Koordinat (bredde, længde)</label>
             <input id="kort-koordinat" style={felt} value={tekst} disabled={laast} placeholder="fx 55.123457, 10.876543"

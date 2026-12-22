@@ -2,6 +2,7 @@
 // personer slettet med den fortrydelige sletning (red_slettede_personer), med »Fortryd sletning« pr. sletning
 // (red_fortryd_change_set). En person slettet helt (GDPR) står ikke her: den sletning tager historikken med.
 import { useEffect, useRef, useState } from 'react';
+import { UDEN_NAVN } from '@daa/core';
 import { fetchSlettedePersoner, type SlettetPerson } from '../data/redaktionRead';
 import { erFortrydKonflikt, fortrydFejlTekst, oversaetFejl } from '../data/redaktionWrite';
 import { T } from '../theme';
@@ -87,7 +88,7 @@ export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, f
         <th style={{ padding: '6px 8px' }}>Slettet</th><th style={{ padding: '6px 8px' }}>Af</th><th style={{ padding: '6px 8px' }} />
       </tr></thead>
       <tbody>{rows.map((r) => <tr key={r.changeSetId} style={{ borderTop: `1px solid ${T.line}` }}>
-        <td style={{ padding: '8px' }}>{r.navn ?? '(uden navn)'}</td>
+        <td style={{ padding: '8px' }}>{r.navn ?? UDEN_NAVN}</td>
         <td style={{ padding: '8px', fontFamily: T.mono, fontSize: 12 }}>{r.personId}</td>
         <td style={{ padding: '8px' }}>{naar(r.slettetNaar)}</td>
         <td style={{ padding: '8px' }}>{r.actorNavn ?? 'ukendt'}</td>
