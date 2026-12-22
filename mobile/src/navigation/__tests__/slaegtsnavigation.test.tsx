@@ -30,7 +30,7 @@ jest.mock('../../lib/supabase', () => ({
       },
     } : null;
   },
-  supabaseEnabled: false,
+  supabaseEnabled: true,
 }));
 jest.mock('../../theme/fonts', () => ({ useAppFonts: () => true }));
 jest.mock('react-native-reanimated/mock', () => {
@@ -1515,18 +1515,41 @@ test('første gang åbner »Spring over« Slægterne over Dit stamtræ', async (
   expect(useStore.getState().meId).toBeNull();
 });
 
-test('Dit stamtræ viser offline-visningen ved et gemt valg uden for eksempeldata', async () => {
-  await AsyncStorage.multiSet([['daa_me_id', 'uden-for-eksempeldata'], ['daa_me_rolle', 'forfar']]);
-  useStore.setState({ source: 'seed', hydrateMe: useStore.getInitialState().hydrateMe });
-  const view = await vis('/dit-stamtrae');
-  expect(useStore.getState().meId).toBe('uden-for-eksempeldata');
+test.each([['/dit-stamtrae'], ['/slaegt/reventlow'], ['/soeg']])('fejlet indlæsning på %s: besked og »Prøv igen«, ingen personer', async (sti) => {
+  const load = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({ status: 'error', source: null, model: null, aux: null, load, ditSammenlignAaben: true });
+  const view = await vis(sti);
+  expect(view.getByRole('header', { name: 'Aarbogen kunne ikke hentes' })).toBeOnTheScreen();
   expect(view.queryByText('Hvem er du i Aarbogen?')).toBeNull();
-  expect(view.getByRole('tab', { name: SLAEGT })).toBeOnTheScreen();
+  expect(view.queryByRole('button', { name: 'Fra: vælg person' })).toBeNull();
+  load.mockClear(); // rodens egen indlæsning ved opstart
+  fireEvent.press(view.getByRole('button', { name: 'Prøv igen' }));
+  expect(load).toHaveBeenCalledTimes(1);
+});
 
-  await act(async () => useStore.getState().setMe(null));
-  expect(view.queryByText('Hvem er du i Aarbogen?')).toBeNull();
-  fireEvent.press(view.getByRole('button', { name: 'Gå til person. Viser Alma Prøvesen' }));
-  expect(view.getByRole('button', { name: '★ Til dig – du findes ikke i eksemplet', disabled: true })).toBeOnTheScreen();
+test('fejlet indlæsning: slægtslisten viser ikke »0 personer«, og Min side forklarer og kan prøve igen', async () => {
+  const load = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({ status: 'error', source: null, model: null, aux: null, load });
+  const liste = await vis('/slaegter');
+  expect(liste.getByRole('button', { name: 'Reventlow' })).toBeOnTheScreen();
+  expect(liste.queryByText(/0 personer/)).toBeNull();
+  liste.unmount();
+
+  const minSide = await vis('/min-side');
+  expect(minSide.getByText(/Aarbogen kunne ikke hentes/)).toBeOnTheScreen();
+  load.mockClear();
+  fireEvent.press(minSide.getByRole('button', { name: 'Prøv igen' }));
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+test('»?til=« åbnet under en fejl venter og bruges, når Aarbogen er hentet', async () => {
+  const { model, aux } = useStore.getState();
+  useStore.setState({ status: 'error', source: null, model: null, aux: null, load: jest.fn().mockResolvedValue(undefined) });
+  const view = await vis('/dit-stamtrae?til=202');
+  expect(useStore.getState().ditTilLink).toBeNull();
+  await act(async () => useStore.setState({ status: 'ready', source: 'live', model, aux }));
+  expect(useStore.getState().ditTilId).toBe('202');
+  expect(view.getByRole('button', { name: 'Til: Bertel Eksempelsen. Skift' })).toBeOnTheScreen();
 });
 
 test('Min side kan skifte person og rolle, som menuen viser', async () => {
@@ -1706,8 +1729,8 @@ test.each([
   }
 });
 
-test('offline med gemt identitet, der mangler i modellen: Fra er tomt', async () => {
-  useStore.setState({ source: 'seed', harGemtMe: true, meId: 'uden-for-eksempeldata' });
+test('gemt identitet, der mangler i modellen: Fra er tomt', async () => {
+  useStore.setState({ meId: 'uden-for-modellen' });
   const view = await vis('/dit-stamtrae?til=202');
   expect(view.getByRole('button', { name: 'Fra: vælg person' })).toBeOnTheScreen();
   expect(view.getByRole('button', { name: 'Til: Bertel Eksempelsen. Skift' })).toBeOnTheScreen();
@@ -2550,7 +2573,7 @@ test('Task 9: Dit stamtræ i kopi-venteposition viser ventetekst og prøv igen v
   const genhentFrisk = jest.fn().mockResolvedValue(undefined);
   useStore.setState({
     source: 'cache', ditVenter: true, friskFejl: false, kopiSkrevet: new Date(2091, 2, 3, 10).getTime(),
-    meId: '101', harGemtMe: true, genhentFrisk,
+    meId: '101', genhentFrisk,
   });
   const view = await vis('/dit-stamtrae');
   expect(view.getByText('Henter dit træ …')).toBeTruthy();

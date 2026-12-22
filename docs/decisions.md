@@ -2,6 +2,22 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: appen viser aldrig eksempelpersoner (#820 R38-15, #423 punkt 21, 2026-12-22)
+
+- Kan Aarbogen hverken hentes eller vises fra telefonens lokale kopi, siger appen »Aarbogen kunne ikke hentes« med »Prøv igen«.
+  Før viste den fem indbyggede eksempelpersoner, som kunne forveksles med Aarbogen.
+- En lokal kopi går stadig forud for beskeden. Læserens gemte valg (»mig«, fokus og links) røres ikke af en fejl.
+- Et byg uden `mobile/.env` siger, at filen mangler, og har ingen »Prøv igen«, fordi det aldrig kan lykkes.
+
+## BESLUTTET: de tre synlighedsregler skrives i plpgsql (#622 trin 2, 2026-12-22)
+
+> Design og tal: [adgangsreglen](superpowers/specs/2026-12-22-adgangsregel-622-design.md).
+
+- `person_offentlig`, `family_offentlig` og `entitet_offentlig` er plpgsql, så databasen genbruger planen i stedet for at lægge en ny for
+  hver række. Betingelserne er de samme, og ingen kan se flere eller færre personer. Målt lokalt: 2-3 gange hurtigere.
+- **En gemt kolonne »offentlig« er fravalgt:** den ville være en ekstra kopi af reglen, og en glemt opdatering kunne vise en nulevende.
+- **Kopien i `db-migrations.sql`** (`$media_rls_migration$`) skal være den samme som i `db-rls.sql`; upgrade-testen fanger en afvigelse.
+
 ## BESLUTTET: fortryd og historik i redaktionen på web (#552 etape 1, 2026-12-22)
 
 > Plan: [etape 1, PR 3](superpowers/plans/2026-12-21-redaktion-etape1-pr3-web.md). Ingen databaseændring. Gælder web, når
@@ -21,8 +37,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   listen i `packages/core/src/fortrydelse.ts` i trit). Det gælder også »Slet sted« (`red_slet_sted`), som derfor kan
   fortrydes fra kvitteringen. Tekstpublicering har sin egen fortrydelse og står uden for listen (se ovenfor).
 - **Løftet i spørgsmålet før en handling er forsigtigt.** En handling, der aldrig kan fortrydes, siger »Kan ikke
-  fortrydes.«, også når den ellers kunne siges at være »normalt« fortrydelig; en handling, koden ikke kender, siger »Kan
-  ikke fortrydes herfra.« To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
+  fortrydes.«; en handling, koden ikke kender, siger »Kan ikke fortrydes herfra.« De seks slags sletninger, hvor der før
+  stod »Kan normalt fortrydes«, siger nu »Kan fortrydes« (projektejeren 22/12; forbeholdet gjaldt #784, som er rettet). To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
   ikke står i en historik på den side, man er på. En slettet minihistorie med kilder kan fortrydes igen (#784), så der er
   ikke længere nogen særtekst for den.
 
@@ -99,7 +115,7 @@ Den 22/12 nåede vi Vercels byggegrænse: 82 udgivelser på en dag, hvoraf 54 va
 > Rapport: [review 38](reviews/38-helhedsreview-web-mobil-2026-12-22.md). Fundene følges i #820.
 
 Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 12 er et forslag, ikke en beslutning. To valg venter
-på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net, og om gæsternes grundmodel må ligge i en færdig fil.
+på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net (afgjort 22/12: nej, se øverst), og om gæsternes grundmodel må ligge i en færdig fil.
 
 **#622 er ikke længere parkeret:** projektejeren er villig til at arbejde med hastighedsissuet nu (22/12). Det ændrer pausen fra 3/12. Forslag til trin og et
 åbent designspørgsmål står i rapportens afsnit 13; selve ombygningen kræver design og plan først.

@@ -2,7 +2,7 @@
 // Review 37 W5: ved logout ryddes modellen (med redaktørens levende personer) straks, og et sent
 // svar fra en tidligere hentning overskriver ikke den nyeste model.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
@@ -51,6 +51,7 @@ vi.mock('../components/TreeView', () => ({
 vi.mock('../components/DetailPanel', () => ({ DetailPanel: () => <aside>panel</aside> }));
 
 import Folgesvend from '../Folgesvend';
+import { hentAlleSider } from '../test/hentSider';
 
 const model = (navn: string) => ({
   ...buildModel({
@@ -66,6 +67,7 @@ function udsat<T>() {
   return { promise, resolve };
 }
 
+beforeAll(hentAlleSider);
 beforeEach(() => {
   vi.clearAllMocks();
   locCache.v = null;

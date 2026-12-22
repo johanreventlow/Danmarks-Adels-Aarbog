@@ -27,7 +27,7 @@ export type BesiddelseInfo = { narrativ: string; sted: string };
 // Gods-detaljens historie (første offentlige narrativ) og beliggenhed (place.navn) — samme forespørgsler som web's
 // fetchEstateInfo, men hentet pr. skærm og KASTENDE: en fejlet hentning skal vises som fejl, ikke som »ingen historie«.
 // sted_id kommer fra opstartens estate-rækker (aux.estateById), så estate-tabellen ikke læses igen. Billederne slås op
-// i aux.mediaByObjekt (allerede hentet). Uden klient (offline-seed): intet at vise.
+// i aux.mediaByObjekt (allerede hentet). Uden klient: intet at vise.
 export async function hentBesiddelseInfo(
   sb: NonNullable<typeof supabase> | null,
   estateId: string,

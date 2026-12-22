@@ -1,7 +1,6 @@
 // Storen ejer, skifter og husker valget mellem mands- og kvindelinje i Slægt. Opdigtede personer og datoer.
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
-jest.mock('../../data/seed', () => ({ get SEED() { return mockSeed(); } }));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false, sessionsloesKlient: () => null }));
 
@@ -38,9 +37,6 @@ const svar = () => ({
   geo: { points: [] }, loadGeo: async () => ({ points: [] }),
   loadBios: () => Promise.resolve({ bioBy: {}, komplet: true, hentede: ['olav', 'karl', 'else', 'ida', 'jens', 'per'] }),
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
-});
-const mockSeed = () => ({
-  db: db(), udgaveLag: {}, aux: {}, geo: { points: [] }, rootId: 'olav', focusId: 'ida', relAId: 'olav', relBId: 'ida',
 });
 
 const s = () => useStore.getState();
@@ -103,7 +99,7 @@ describe('setSporLinje', () => {
     expect(s().snapPath[0]).toBe('olav');
   });
   test('gemmes straks uanset datakilde', async () => {
-    for (const source of ['live', 'cache', 'seed'] as const) {
+    for (const source of ['live', 'cache', null] as const) {
       await AsyncStorage.clear();
       useStore.setState({ sporLinje: 'mand', source });
       s().setSporLinje('kvinde');
@@ -190,11 +186,14 @@ describe('det gemte valg ved indlæsning', () => {
     expect(s().traeer.dit.sporLinje).toBe('kvinde');
     expect(s().traeer.slaegt.sporLinje).toBe('mand');
   });
-  test('eksempeldata bruger også det gemte valg', async () => {
+  test('det gemte valg bruges også, når den første indlæsning fejlede', async () => {
     await gemt('kvinde');
-    mockLoad.mockRejectedValue(new Error('offline'));
+    mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
     await s().load();
-    expect(s()).toMatchObject({ source: 'seed', sporLinje: 'kvinde' });
+    expect(s().status).toBe('error');
+    mockLoad.mockResolvedValueOnce(svar());
+    await s().load();
+    expect(s()).toMatchObject({ source: 'live', sporLinje: 'kvinde' });
   });
   test.each([['ukendt værdi', 'x'], ['manglende værdi', null]])('%s giver mandslinje', async (_navn, vaerdi) => {
     if (vaerdi) await gemt(vaerdi);
@@ -225,7 +224,7 @@ describe('det gemte valg ved indlæsning', () => {
     expect(s()).toMatchObject({ source: 'live', sporLinje: 'kvinde' });
     expect(s().snapPath).toEqual(['else', 'ida', 'per']);
   });
-  test.each([['live', false], ['eksempeldata', true]])('ny load() efter et valg beholder det (første indlæsning: %s)', async (_navn, offline) => {
+  test.each([['live', false], ['fejlet', true]])('ny load() efter et valg beholder det (første indlæsning: %s)', async (_navn, offline) => {
     if (offline) mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
     else mockLoad.mockResolvedValueOnce(svar());
     await s().load();

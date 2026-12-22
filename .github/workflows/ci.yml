@@ -135,6 +135,10 @@ jobs:
       - name: web · build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build -w web
+      # #622 trin 4: startfilen er lille, appen højst 185 kB i højst 3 filer, og sidefilerne findes.
+      - name: web · bygtest (node:test)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test web/scripts/byg.test.mjs
       # Review 37 C5: lint. Fejl stopper altid; advarsler har et loft (målt 27/11: 10, alle
       # react-hooks/exhaustive-deps — de rettes kun med test, fordi en ændret afhængighedsliste ændrer
       # adfærd). Sænk loftet, når én rettes; hæv det aldrig uden en begrundelse her.
@@ -944,9 +948,9 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade og person-navn-i-log er pensioneret (tests/ikke-i-ci.txt):
-      # deres blokke står ikke længere sidst. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. L1b-resternes test nedenfor bygger på prods SQL efter PR #837 (person-navn-i-log).
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log og adgangsregel-622 er pensioneret
+      # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
+      # upgrade-test. L1b-resternes test nedenfor bygger på prods SQL efter PR #831 (adgangsregel-622).
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -954,8 +958,8 @@ jobs:
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
       - name: Opgradering fra prods skema (7b L1b · rester)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 8da9bdbb = main efter PR #837 (prods SQL efter 22/12 §106; db-migrations.sql slutter med person-navn-i-log).
-        run: bash tests/sql/test-import-l1b-rester-upgrade.sh ci_l1b_rester_upgrade 8da9bdbbace2cba9d2b745d4d4bca4aed9594e56
+        # 19b2254f = main efter PR #831 (prods SQL efter 22/12 §107; db-migrations.sql slutter med person-navn-i-log).
+        run: bash tests/sql/test-import-l1b-rester-upgrade.sh ci_l1b_rester_upgrade 19b2254fc52e494ba482f30f6c40f36eebfa1b40
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

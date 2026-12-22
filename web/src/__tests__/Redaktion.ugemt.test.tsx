@@ -75,7 +75,7 @@ const medie = (id: string, titel: string) => ({
   antalAfbildet: 0, antalMentions: 0, koeer: [],
 });
 
-// Som main.tsx: under /redaktion vises arbejdsbordet, ellers websiden.
+// Som app.tsx: under /redaktion vises arbejdsbordet, ellers websiden.
 function App() {
   return usePath().startsWith('/redaktion') ? <Redaktion /> : <div>Websiden</div>;
 }
@@ -572,12 +572,16 @@ describe('upload undervejs', () => {
     expect(ugemtDialog()).toBeNull();
   });
 
+  // Formularerne nulstilles i en effekt, der først kører lidt efter, at B er tegnet. Vælges filen før den, ryger filen med, og
+  // testen fejler på en travl maskine (R38-35).
+  const paaB = async () => { await screen.findByText('id -2'); await iRo(); };
+
   // Upload på A, »Forlad« til B og en ny fil dér: A's sene svar hører ikke til B.
   async function skiftTilB() {
     fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
     await findUgemtDialog();
     klik('Forlad uden at gemme');
-    await screen.findByText('id -2');
+    await paaB();
     vaelgFil('anden.jpg');
     expect((await screen.findByPlaceholderText('Titel') as HTMLInputElement).value).toBe('anden');
   }
@@ -625,7 +629,7 @@ describe('upload undervejs', () => {
     await findUgemtDialog();
     await iRo();
     klik('Forlad uden at gemme');
-    await screen.findByText('id -2');
+    await paaB();
     vaelgFil('anden.jpg');
     mocks.fetchRedPersonMedia.mockResolvedValue([{ ...medie('-72', 'Annas foto'), relationId: 'r1' }]);
     await act(async () => { gem.resolve(svar(false)); });

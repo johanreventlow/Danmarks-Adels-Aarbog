@@ -10,7 +10,7 @@ export interface BookmarkRepository {
   remove(personId: string): Promise<void>;
 }
 
-// Null-klient (dual-review N4): mobil `supabase` er null uden env (offline-seed). Tom liste,
+// Null-klient (dual-review N4): mobil `supabase` er null uden env. Tom liste,
 // no-op writes — ingen crash.
 export function createRemoteBookmarkRepository(): BookmarkRepository {
   return {

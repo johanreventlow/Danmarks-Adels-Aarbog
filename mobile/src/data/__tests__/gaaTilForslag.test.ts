@@ -57,7 +57,7 @@ test('en liste uden hjem har intet forslag med stjerne', () => {
 });
 
 const grundlag = {
-  model, rootId: '1', meId: '2', meRolle: 'forfar', source: 'live', harGemtMe: true, canonicalIdById: {},
+  model, rootId: '1', meId: '2', meRolle: 'forfar', canonicalIdById: {},
 } as const;
 
 test('hjemforslaget bruger rollen og forklarer, når fokus allerede er på hjemmålet', () => {
@@ -69,12 +69,9 @@ test('hjemforslaget bruger rollen og forklarer, når fokus allerede er på hjemm
   });
 });
 
-test('hjemforslaget forklarer en gemt identitet, der mangler i eksempeltræet', () => {
-  const offline = { ...grundlag, source: 'seed' } as const;
-  const forslag = { etiket: '★ Til dig – du findes ikke i eksemplet', deaktiveret: true };
-  expect(hjemForslag({ ...offline, meId: 'mangler' }, 'dit', '1')).toEqual(forslag);
-  expect(hjemForslag({ ...offline, meId: null }, 'dit', '1')).toEqual(forslag);
-  expect(hjemForslag({ ...grundlag, meId: null, harGemtMe: false }, 'dit', '1')).toBeNull();
+test('uden kendt identitet er der intet hjemforslag', () => {
+  expect(hjemForslag({ ...grundlag, meId: 'mangler' }, 'dit', '1')).toBeNull();
+  expect(hjemForslag({ ...grundlag, meId: null }, 'dit', '1')).toBeNull();
 });
 
 test('Slægtens stamtræ foreslår sin stamfader uafhængigt af identiteten', () => {

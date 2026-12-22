@@ -2,7 +2,7 @@
 // #444 §3: er opstartens hentning kun delvist lykkedes, siger siden det og lader læseren prøve igen, uden at den viste
 // side skiftes ud. Kun opdigtede data.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel, EMPTY_GEO } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +44,7 @@ vi.mock('../components/OverviewMapView', () => ({
 }));
 
 import Folgesvend from '../Folgesvend';
+import { hentAlleSider } from '../test/hentSider';
 
 const TEKST = 'Nogle oplysninger kunne ikke hentes, så der kan mangle noget på siden.';
 const geo = (antal: number) => ({ ...EMPTY_GEO, points: Array.from({ length: antal }, (_, i) => ({ id: i })) });
@@ -60,6 +61,7 @@ function udskudt<T>() {
 }
 const knap = () => screen.getByRole('button', { name: 'Prøv igen' }) as HTMLButtonElement;
 
+beforeAll(hentAlleSider);
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.session = null;

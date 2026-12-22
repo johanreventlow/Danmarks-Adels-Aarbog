@@ -180,7 +180,7 @@ export default function HomeScreen() {
     });
     if (!feed) return;
     const { stream: built } = feed;
-    // loadEpoch i nøglen: en ny indlæsning (fx live efter offline-seed) starter forfra, så eksempelpersonernes kort
+    // loadEpoch i nøglen: en ny indlæsning (fx efter log-ud) starter forfra, så den gamle models kort
     // ikke bliver hængende i det levende feed (review fund 1). Biografierne skifter ikke epoken og genoptager blot.
     const noegle = `${seed}|${bookmarkedSnapshot.ownerId ?? ''}|${loadEpoch}`;
     if (streamRef.current === null || streamNoegleRef.current !== noegle) {
