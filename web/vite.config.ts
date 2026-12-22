@@ -38,8 +38,10 @@ function sidefiler(): Plugin {
         for (const fil of app) if (fil !== start) tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: base + fil }, injectTo: 'head' });
 
         // Sidernes navne og moduler læses af sider.ts, så listen kun står ét sted.
-        const sider = [...readFileSync(resolve(src, 'sider.ts'), 'utf8').matchAll(/^\s*(\w+): \(\) => import\('\.\/([^']+)'\)/gm)];
-        if (!sider.length) throw new Error('daa-sidefiler: fandt ingen sider i sider.ts');
+        const kilde = readFileSync(resolve(src, 'sider.ts'), 'utf8');
+        const sider = [...kilde.matchAll(/^\s*(\w+): \(\) => import\('\.\/([^']+)'\)/gm)];
+        // En linje med en anden form ville ellers lydløst miste sin forhåndshentning.
+        if (!sider.length || sider.length !== kilde.match(/\bimport\(/g)?.length) throw new Error('daa-sidefiler: kunne ikke læse alle sider i sider.ts');
         const filer = Object.fromEntries(sider.map(([, navn, modul]) => [navn,
           [...medImports(filFor(modul))].filter((fil) => fil !== start && !app.has(fil)).map((fil) => base + fil)]));
         tags.push({ tag: 'meta', attrs: { name: 'daa-sidefiler', content: JSON.stringify(filer) }, injectTo: 'head' });
