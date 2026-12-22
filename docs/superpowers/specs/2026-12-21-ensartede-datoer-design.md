@@ -1,6 +1,6 @@
 # Ensartede datoer i faktafelterne
 
-**Status:** rettet efter spec-review (Opus), afventer projektejerens godkendelse · **Størrelse:** lille ændring · **Dato:** 2026-12-21
+**Status:** godkendt af projektejeren 2026-12-21, inkl. de fem valg · **Størrelse:** lille ændring · **Dato:** 2026-12-21
 
 ## Hvorfor
 
