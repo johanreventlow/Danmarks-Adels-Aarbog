@@ -72,7 +72,7 @@ def laes(sti):
 
 def hoved(k):  # compareLineHead + person_id
     g, n = k['generation_local'], k['printed_number']
-    return (g is None, g or 0, n is not None, n or 0, k['printed_number_label'] or ('' if n is None else str(n)), k['person_id'])
+    return (g is None, g or 0, n is not None, n or 0, k['printed_number_label'] if k['printed_number_label'] is not None else '' if n is None else str(n), k['person_id'])
 
 def stiftere(koord):
     bedst = {}
@@ -216,7 +216,7 @@ BEGIN; SELECT setseed(0.622) \g /dev/null
 UPDATE private.person_kilde_koordinat SET legacy_line_code=(ARRAY['I','II','III','IV',NULL,''])[1+floor(random()*6)::int],
   generation_local=(ARRAY[NULL,1,1,2])[1+floor(random()*4)::int],printed_number=(ARRAY[NULL,NULL,9,15,15,16])[1+floor(random()*6)::int];
 UPDATE private.person_kilde_koordinat SET printed_number_label=CASE WHEN random()<0.3 THEN NULL WHEN printed_number IS NULL THEN (ARRAY['b','a',''])[1+floor(random()*3)::int]
-  ELSE printed_number||(ARRAY['','a','b','B'])[1+floor(random()*4)::int] END;
+  WHEN random()<0.2 THEN '' ELSE printed_number||(ARRAY['','a','b','B'])[1+floor(random()*4)::int] END;
 SELECT set_config('request.jwt.claim.sub','',true) \g /dev/null
 SET LOCAL ROLE anon;
 SELECT 'fuld|'||jsonb_build_object('koordinater',(SELECT jsonb_agg(to_jsonb(k)) FROM (SELECT * FROM public.public_person_source_coordinates()) k))::text;
