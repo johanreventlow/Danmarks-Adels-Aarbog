@@ -36,6 +36,13 @@ describe('SoegView', () => {
     expect(screen.queryByText('Henter Aarbogen …')).toBeNull();
   });
 
+  it('»Personer« venter ikke på besiddelserne, men viser ingen tal, før de er landet', () => {
+    vis({ type: 'personer' }, { estates: null });
+    expect(screen.queryByText('Henter Aarbogen …')).toBeNull();
+    expect(screen.getByText(/^\d+ personer/)).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: /\(\d+\)/ })).toBeNull();
+  });
+
   it('floruit vises som Nævnes; uden år står kun titlen', () => {
     const m = buildModel({
       persons: [{ ...P('7', 'Niels Brahe'), years: 'Nævnes 1349–1391', title: 'ridder' }, { ...P('8', 'Anna Brahe'), title: 'frue' }],
