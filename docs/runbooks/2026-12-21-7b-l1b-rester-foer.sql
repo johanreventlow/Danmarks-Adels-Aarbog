@@ -1,23 +1,29 @@
--- 7b L1b-rester: LÆSENDE FØR-KONTROL før blokken `import-l1b-rester` (db-migrations.sql). Rører ingenting: kører i en READ ONLY-transaktion og
--- ruller tilbage. Blokken overskriver 19 eksisterende funktioner uden selv at kontrollere deres krop; denne fil kræver, at de har præcis basens krop
--- (prod efter PR #777, 6e7736e2, §104; kroppene er uændrede siden PR #732, a76db943; samme md5'er som slutkontrollen i 2026-12-20-7b-l1b-rester-ddl-fortryd.sql), at ingen af de fire indeks og ingen af de
--- tre nye funktioner findes, og at kæden ikke har registreret gatekørsler (generator_version LIKE 'import-gate-%').
+-- 7b L1b-rester: LÆSENDE FØR-KONTROL før blokken `import-l1b-rester` (db-migrations.sql). Blokken overskriver 21 eksisterende funktioner uden selv at
+-- kontrollere deres krop; denne fil kræver, at de har præcis basens krop (prod efter PR #777, 6e7736e2, §104; kroppene er uændrede siden PR #732,
+-- a76db943; samme md5'er som slutkontrollen i 2026-12-20-7b-l1b-rester-ddl-fortryd.sql), at ingen af de fire indeks og ingen af de tre nye funktioner
+-- findes, og at kæden ikke har registreret gatekørsler (generator_version LIKE 'import-gate-%').
 --
--- Kørsel (generalprøve og prod, lige før blokken): psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql
--- Grøn: sidste linje er L1B_RESTER_FOER_OK. Rød: psql stopper med en af koderne (ERRCODE 55000) og et exit-kode forskellig fra 0:
---   L1B_RESTER_FOER_TRANSAKTION  filen kører ikke i en READ ONLY-transaktion (pooleren ignorerer PGOPTIONS; filen åbner selv BEGIN READ ONLY)
---   L1B_RESTER_FOER_KROP         en af de 19 funktioner har ikke basens krop (prods krop er ændret, eller blokken ligger allerede i basen)
---   L1B_RESTER_FOER_FINDES       et indeks eller en af de tre nye funktioner findes allerede (blokken er (delvist) kørt)
+-- Køres af tools/7b-l1b-rester-ddl/koer-blok.zsh: alene i en READ ONLY-transaktion (--foer), lige før blokken i samme transaktion (--jeg-mener-det) og
+-- efter tilbagerulningen, hvor den skal være grøn igen (fortryd-ddl). Filen åbner derfor ikke selv en transaktion; den læser kun.
+-- Grøn: sidste linje er L1B_RESTER_FOER_OK. Rød: psql stopper med en af koderne (ERRCODE 55000):
+--   L1B_RESTER_FOER_FINDES       et indeks eller en af de tre nye funktioner findes allerede (blokken er (delvist) kørt); prøves først
+--   L1B_RESTER_FOER_KROP         en af de 21 funktioner har ikke basens krop (prods krop er ændret)
 --   L1B_RESTER_FOER_GATE         der findes gatekørsler; uden blokken ville de være kildens nyeste kandidatkørsel
-BEGIN READ ONLY;
-SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '30s';
-
+\set ON_ERROR_STOP on
 DO $l1b_rester_foer$
 DECLARE v_fejl text;
 BEGIN
-  IF current_setting('transaction_read_only') IS DISTINCT FROM 'on' THEN
-    RAISE EXCEPTION 'L1B_RESTER_FOER_TRANSAKTION: filen skal køre i en READ ONLY-transaktion' USING ERRCODE = '55000';
+  SELECT string_agg(x, ', ') INTO v_fejl FROM (
+    SELECT 'indeks private.creation_import_source_id_idx' AS x WHERE to_regclass('private.creation_import_source_id_idx') IS NOT NULL
+    UNION ALL SELECT 'indeks private.creation_import_fortrydelse_batch_idx' WHERE to_regclass('private.creation_import_fortrydelse_batch_idx') IS NOT NULL
+    UNION ALL SELECT 'indeks private.creation_import_udskudt_interpretation_id_idx' WHERE to_regclass('private.creation_import_udskudt_interpretation_id_idx') IS NOT NULL
+    UNION ALL SELECT 'indeks public.ix_change_event_vindue' WHERE to_regclass('public.ix_change_event_vindue') IS NOT NULL
+    UNION ALL SELECT 'funktion private.gaeldende_kandidatkoersel(bigint)' WHERE to_regprocedure('private.gaeldende_kandidatkoersel(bigint)') IS NOT NULL
+    UNION ALL SELECT 'funktion private.import_godkendelse_tillaeg(...)' WHERE to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)') IS NOT NULL
+    UNION ALL SELECT 'funktion private.import_vielser_er_familie(uuid,uuid)' WHERE to_regprocedure('private.import_vielser_er_familie(uuid,uuid)') IS NOT NULL
+  ) y;
+  IF v_fejl IS NOT NULL THEN
+    RAISE EXCEPTION 'L1B_RESTER_FOER_FINDES: findes allerede: %', v_fejl USING ERRCODE = '55000';
   END IF;
   SELECT string_agg(x.sig, ', ' ORDER BY x.sig) INTO v_fejl
     FROM (VALUES
@@ -29,6 +35,8 @@ BEGIN
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','31d01673e2964cb38e58a919f221a888'),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','9ff650fc9d2b31cf6d180996794f34c9'),
     ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','f6690f47538cf201d092b351b7c96db9'),
+    ('private.person_from_persona_grundlag(text,integer[],boolean,integer)','77a50df63336cd3682d0b6635513d814'),
+    ('private.persona_aar_og_faktum(uuid)','714c6ba5dfb82bf62689aefc96163130'),
     ('private.write_relation_persona(uuid,text,jsonb)','d3c529b877e599a14a2d8ca25d5dfd7c'),
     ('public.red_source_persona_queue(text,bigint,uuid,integer,text)','873f2e1a5068ed3bc5f99906ce177ef3'),
     ('public.red_source_persona_detail(uuid)','55393647d81f0b00401ce14f44cb1f6e'),
@@ -45,22 +53,11 @@ BEGIN
   IF v_fejl IS NOT NULL THEN
     RAISE EXCEPTION 'L1B_RESTER_FOER_KROP: har ikke basens krop (eller mangler): %', v_fejl USING ERRCODE = '55000';
   END IF;
-  SELECT string_agg(x, ', ') INTO v_fejl FROM (
-    SELECT 'indeks private.creation_import_source_id_idx' AS x WHERE to_regclass('private.creation_import_source_id_idx') IS NOT NULL
-    UNION ALL SELECT 'indeks private.creation_import_fortrydelse_batch_idx' WHERE to_regclass('private.creation_import_fortrydelse_batch_idx') IS NOT NULL
-    UNION ALL SELECT 'indeks private.creation_import_udskudt_interpretation_id_idx' WHERE to_regclass('private.creation_import_udskudt_interpretation_id_idx') IS NOT NULL
-    UNION ALL SELECT 'indeks public.ix_change_event_vindue' WHERE to_regclass('public.ix_change_event_vindue') IS NOT NULL
-    UNION ALL SELECT 'funktion private.gaeldende_kandidatkoersel(bigint)' WHERE to_regprocedure('private.gaeldende_kandidatkoersel(bigint)') IS NOT NULL
-    UNION ALL SELECT 'funktion private.import_godkendelse_tillaeg(...)' WHERE to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)') IS NOT NULL
-    UNION ALL SELECT 'funktion private.import_vielser_er_familie(uuid,uuid)' WHERE to_regprocedure('private.import_vielser_er_familie(uuid,uuid)') IS NOT NULL
-  ) y;
-  IF v_fejl IS NOT NULL THEN
-    RAISE EXCEPTION 'L1B_RESTER_FOER_FINDES: findes allerede: %', v_fejl USING ERRCODE = '55000';
-  END IF;
   IF EXISTS (SELECT 1 FROM private.source_persona_identity_candidate_run WHERE generator_version LIKE 'import-gate-%') THEN
     RAISE EXCEPTION 'L1B_RESTER_FOER_GATE: der findes gatekørsler (generator_version import-gate-%%)' USING ERRCODE = '55000';
   END IF;
 END
 $l1b_rester_foer$;
+SELECT 'ANTAL change_set ' || count(*) FROM public.change_set;
+SELECT 'ANTAL change_event ' || count(*) FROM public.change_event;
 SELECT 'L1B_RESTER_FOER_OK' AS resultat;
-ROLLBACK;

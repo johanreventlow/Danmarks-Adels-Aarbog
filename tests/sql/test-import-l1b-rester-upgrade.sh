@@ -58,7 +58,7 @@ groen() {
 
 # Den læsende før-kontrol (docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql): kører den mod en base og skriver sit resultat eller sin fejlkode.
 foer=docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql
-foer_kode() { q "$1" -f "$foer" 2>&1 || true; }
+foer_kode() { q "$1" -1 -c "SET TRANSACTION READ ONLY" -f "$foer" 2>&1 || true; }
 foer_forvent() { # <db> <kode> <hvad>
   local out; out=$(foer_kode "$1")
   grep -q "$2" <<<"$out" || { echo "$out" >&2; fail "før-kontrollen skulle give $2 ($3)"; }
@@ -84,7 +84,7 @@ grep -qF 'import-l1b-rester — private.write_relation_persona(uuid,text,jsonb) 
 foer_forvent "$dbp" L1B_RESTER_FOER_OK "blokken rullede tilbage med verify"
 q "$dbp" -c 'REVOKE EXECUTE ON FUNCTION private.write_relation_persona(uuid,text,jsonb) FROM authenticated'
 q "$dbp" -1 -f "$tmp/deploy.sql" -f "$tmp/unit.sql"
-foer_forvent "$dbp" L1B_RESTER_FOER_KROP "efter blokken er de 19 kroppe ikke basens"
+foer_forvent "$dbp" L1B_RESTER_FOER_FINDES "efter blokken findes dens objekter"
 groen "$dbp"
 katalog "$dbp" "$tmp/foerste"
 q "$dbp" -1 -f "$tmp/deploy.sql"
@@ -134,6 +134,12 @@ foer_forvent "$dbb" L1B_RESTER_FOER_OK "basen er grøn"
 q "$dbb" -c "CREATE FUNCTION private.gaeldende_kandidatkoersel(bigint) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'"
 foer_forvent "$dbb" L1B_RESTER_FOER_FINDES "funktionen findes"
 q "$dbb" -c "DROP FUNCTION private.gaeldende_kandidatkoersel(bigint)"
+# KROP: en af de overskrevne funktioner har ikke basens krop.
+q "$dbb" -c "CREATE TEMP TABLE krop AS SELECT pg_get_functiondef('private.control_run_status(uuid)'::regprocedure) AS d" \
+  -c "DO \$k\$ BEGIN EXECUTE regexp_replace((SELECT d FROM krop),'\mBEGIN\M',E'-- aendret\nBEGIN'); END \$k\$" > /dev/null
+foer_forvent "$dbb" L1B_RESTER_FOER_KROP "en krop er ændret"
+q "$dbb" -c "DO \$k\$ BEGIN EXECUTE replace(pg_get_functiondef('private.control_run_status(uuid)'::regprocedure),E'-- aendret\n',''); END \$k\$"
+foer_forvent "$dbb" L1B_RESTER_FOER_OK "kroppen er basens igen"
 # GATE / DATA: en opdigtet gatekørsel (kilde -987655999; tabellen er append-only, så den fjernes igen med triggerne slået fra). Før-kontrollen og DDL-fortrydelsen afviser begge.
 gate() { q "$dbb" -c "INSERT INTO public.source(id,titel,import_key) VALUES (-987655999,'gate A','verify:gate:a');
   INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,persona_count,candidate_count,created_by,created_by_name)
@@ -170,13 +176,13 @@ grep -q 'L1B_RESTER_FORTRYD_DATA' <<<"$out" || { echo "$out" >&2; fail "forkert 
 uk2
 # Codex-fund 5: rækker fra en rigtig hovedgodkendelse i en åben kørsel, som basens writere ville behandle forkert. Hvert scenarie bygges med importfixturerne i én
 # transaktion, DDL-fortrydelsen køres i samme transaktion, og alt rulles tilbage. Scenariets øvrige dispositioner tages ud, så kun den prøvede ægtefælle afgør svaret.
-aaben() { # <navn> <gate/disp-json for ægtefællen> <status> <forventet fejl eller OK>
+aaben() { # <navn> <gate/disp-json for ægtefællen> <status> <forventet fejl eller OK> [<,"status" på hovedpostens årstal>]
   local out sql="$tmp/aaben-$1.sql"
   cat > "$sql" <<SQL
 BEGIN;
 \\i $PWD/$D/fortryd-alt.sql
 CREATE TEMP TABLE aaben_ctx AS SELECT pg_temp.pf_scenarie(88,0,true,jsonb_build_array('{"key":"dd-a","text":"Ane Alm, f. 1700. g. m. Tea Te, f. 1703.",
-  "klausuler":["Ane Alm, f. 1700.","g. m. Tea Te, f. 1703."],"interps":[["person.birth","f. 1700"]],"gate":"ny_person"}'::jsonb
+  "klausuler":["Ane Alm, f. 1700.","g. m. Tea Te, f. 1703."],"interps":[["person.birth","f. 1700"${5:-}]],"gate":"ny_person"}'::jsonb
   ||jsonb_build_object('aeg',jsonb_build_array('{"klausul":1,"raw":"g. m. Tea Te, f. 1703.","navn":"Tea Te","aar":"f. 1703"}'::jsonb||'$2'::jsonb)))) AS s;
 SET CONSTRAINTS ALL IMMEDIATE;
 SET LOCAL session_replication_role=replica;
@@ -198,6 +204,8 @@ aaben kort-samme-nej "{\"gate\":\"kort_samme\",$nej}" 'delvist skrevet' 'L1B_RES
 aaben kort-samme-ja "{\"gate\":\"kort_samme\",$ja}" 'delvist skrevet' 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet persona'
 aaben ny-person-ja "{\"gate\":\"ny_person\",$ja}" 'delvist skrevet' FORTRYD_GENNEMFOERT
 aaben nej-uden-identitet "{$nej}" 'delvist skrevet' FORTRYD_GENNEMFOERT
+# Hovedpostens eneste årstal er uafklaret: basens regel ville regne det for dødsbevis.
+aaben kun-uafklaret-aar "{$nej}" 'delvist skrevet' 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet persona, hvis eneste årstal er uafklarede' ',"unresolved"'
 aaben fortrudt-kort-samme "{\"gate\":\"kort_samme\",$nej}" fortrudt FORTRYD_GENNEMFOERT
 # aegteskab-rækkerne selv (»ja« med ny_person, »nej« uden identitet) spærrer ikke for DDL-fortrydelsen: basens writere læser dem som før. Opdigtede
 # rækker (import -987655997) ligger i basen under den vellykkede fortrydelse nedenfor og fjernes bagefter.
