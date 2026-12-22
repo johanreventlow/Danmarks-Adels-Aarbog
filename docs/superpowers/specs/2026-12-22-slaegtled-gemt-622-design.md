@@ -41,7 +41,9 @@ Prod kan ikke bruges som målestok i millisekunder: samme læsning tog 4,5 til 3
    læser ville se en tom tabel. Kun én ad gangen (`pg_try_advisory_xact_lock`), kun under READ COMMITTED.
 8. **Kan genopbygningen ikke køre** (optaget, anden isolation eller fejl), gemmes redaktørens rettelse alligevel, og mærket bliver stående. Svaret er
    stadig rigtigt, bare så langsomt som i dag, indtil næste skrivning bygger om.
-   Tidsgrænsen (`query_canceled`) fanges ved navn: `WHEN OTHERS` tager den ikke med, og så ville en langsom server vælte rettelsen.
+   Prøvet med en fejl i genopbygningen: rettelsen blev gemt, mærket stod, og læseren fik den nye værdi, mens tabellen havde den gamle.
+   PostgreSQL's `statement_timeout` gælder ikke ved selve commit (prøvet), så genopbygningen bliver ikke afbrudt dér. Udløses den i en sætning
+   (`SET CONSTRAINTS … IMMEDIATE`), kan den, og derfor fanges `query_canceled` ved navn; `WHEN OTHERS` tager den ikke med.
 
 Funktionernes navne, felter, sortering og adgang er uændrede, så web og mobil ikke skal ændres.
 
