@@ -3,6 +3,7 @@ import { executePurgeOprydning, executeSletHelt, fetchNavnILog, purgeFejl, purge
 import { buildRpcCall, planCall, submitChange } from '../redaktionWrite';
 import { supabase } from '../../supabase';
 
+import { rpcSvar } from '../../test/rpcSvar';
 vi.mock('../../supabase', () => ({ supabase: { rpc: vi.fn(), storage: { from: vi.fn() }, auth: { onAuthStateChange: vi.fn() } } }));
 const opts = { personId: '1791', previewSha256: 'a'.repeat(64), dryRun: false, role: 'redaktion' };
 function deps(files: PurgeFil[] = [{ bucket: 'media', sti: 'a' }]) {
@@ -41,7 +42,7 @@ describe('executeSletHelt — DB først og dryRun-threading (PR #72)', () => {
       payload: { bucket: 'media', sti: 'a' } }, 'medlem')).toThrow(/rettigheder/);
   });
   it('bevarer SQLSTATE gennem submitChange, også når beskeden ikke indeholder koden', async () => {
-    vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: null, error: { code: '40P01', message: 'deadlock detected' } } as never);
+    vi.mocked(supabase.rpc).mockReturnValueOnce(rpcSvar({ data: null, error: { code: '40P01', message: 'deadlock detected' } }) as never);
     await expect(executeSletHelt(opts, { ...deps(), submit: submitChange })).rejects.toMatchObject({ code: '40P01' });
   });
   it('DB-fejl stopper før Storage og listen', async () => {

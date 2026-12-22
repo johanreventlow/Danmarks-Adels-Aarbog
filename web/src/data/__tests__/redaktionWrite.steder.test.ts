@@ -6,6 +6,7 @@ import {
 import type { Change, RpcCall } from '../redaktionWrite';
 import { supabase } from '../../supabase';
 
+import { rpcSvar } from '../../test/rpcSvar';
 vi.mock('../../supabase', () => ({
   supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } },
 }));
@@ -44,21 +45,21 @@ const kald: { change: Change; call: RpcCall; svar: unknown }[] = [
 ];
 
 beforeEach(() => {
-  vi.mocked(supabase.rpc).mockReset().mockResolvedValue({ data: null, error: null } as never);
+  vi.mocked(supabase.rpc).mockReset().mockReturnValue(rpcSvar({ data: null, error: null }) as never);
 });
 
 describe.each(kald)('$call.fn', ({ change, call, svar }) => {
   it('bygger de præcise argumenter og viser kaldet i dry-run uden at skrive', async () => {
     expect(buildRpcCall(change)).toEqual(call);
     await expect(submitChange(change, { dryRun: true, role: 'redaktion' }))
-      .resolves.toEqual({ dryRun: true, call, direkte: true });
+      .resolves.toEqual({ dryRun: true, call, direkte: true, noegle: expect.any(String) });
     expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
   it('udfører kaldet én gang og returnerer writerens svar', async () => {
-    vi.mocked(supabase.rpc).mockResolvedValue({ data: svar, error: null } as never);
+    vi.mocked(supabase.rpc).mockReturnValue(rpcSvar({ data: svar, error: null }) as never);
     await expect(submitChange(change, { dryRun: false, role: 'redaktion' }))
-      .resolves.toEqual({ dryRun: false, call, direkte: true, result: svar });
+      .resolves.toEqual({ dryRun: false, call, direkte: true, noegle: expect.any(String), result: svar });
     expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith(call.fn, call.args);
   });
 
@@ -91,7 +92,7 @@ it('bevarer store bigint-id’er uden afrunding', () => {
 
 it('bevarer SQLSTATE, DETAIL og HINT på den kastede fejl', async () => {
   const error = { message: 'PLACE_DUBLET: sted findes', code: '23505', details: 'place_id=42', hint: null };
-  vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error } as never);
+  vi.mocked(supabase.rpc).mockReturnValue(rpcSvar({ data: null, error }) as never);
   const fejl = await submitChange(opret, { dryRun: false, role: 'redaktion' }).catch((e: unknown) => e);
   expect(fejl).toBeInstanceOf(Error);
   expect(fejl).toMatchObject(error);
@@ -145,5 +146,34 @@ describe('Svar fra stedredigering', () => {
     expect(() => laesOpretStedSvar(null)).toThrow('Ugyldigt svar fra stedredigering.');
     expect(() => laesSammenlaegSvar({})).toThrow('Ugyldigt svar fra stedredigering.');
     expect(() => laesFlytSvar({ flyttet: 1, navneform_id: null })).toThrow('Ugyldigt svar fra stedredigering.');
+  });
+});
+
+// #552: versionsvagten i red_placer_sted — web sender, hvad redaktøren så.
+describe('placerSted: forventning', () => {
+  const placer = (forventet?: Change['forventet']) => buildRpcCall({
+    art: 'placerSted', subjektType: 'place', subjektId: '3', placeId: '3', lat: 55.5, lon: 10.5, sikkerhed: 'sikker', forventet,
+  })!.args;
+  const grund = { p_place_id: 3, p_lat: 55.5, p_lon: 10.5, p_sikkerhed: 'sikker', p_fjern_qid: false };
+
+  it('tomt sted: kun p_forventet_tom', () => {
+    expect(placer({ lat: null, lon: null, sikkerhed: null, qid: null })).toStrictEqual({ ...grund, p_forventet_tom: true });
+  });
+
+  it('delvist sted: alle fire, uden p_forventet_tom', () => {
+    expect(placer({ lat: null, lon: null, sikkerhed: null, qid: 'Q123' })).toStrictEqual({
+      ...grund, p_forventet_lat: null, p_forventet_lon: null, p_forventet_sikkerhed: null, p_forventet_qid: 'Q123',
+    });
+  });
+
+  it('fuldt sted, også på koordinaten 0', () => {
+    expect(placer({ lat: 0, lon: 0, sikkerhed: 'omtrentlig', qid: 'Q123' })).toStrictEqual({
+      ...grund, p_forventet_lat: 0, p_forventet_lon: 0, p_forventet_sikkerhed: 'omtrentlig', p_forventet_qid: 'Q123',
+    });
+    expect(placer({ lat: 0, lon: 0, sikkerhed: null, qid: null })).toMatchObject({ p_forventet_lat: 0, p_forventet_lon: 0 });
+  });
+
+  it('uden forventning sendes ingen', () => {
+    expect(placer()).toStrictEqual(grund);
   });
 });

@@ -6,16 +6,19 @@ import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } fro
 import {
   buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
   udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver,
-  type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild,
+  type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild, kanFortrydesTekst,
 } from '@daa/core';
 import {
   fetchSources, fetchMatchPersoner, fetchIkkeSammeSomPar, fetchSammeSomPar, fetchFamilyGraph,
   fetchKandidatDetalje, fetchMatchAudit,
   type KandidatDetalje, type MatchAuditPost, type MatchRelationPar, type SourceRow,
 } from '../data/redaktionRead';
-import { oversaetFejl, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
-import { SkriveKvittering, kvitteringFraSvar, type Kvittering } from './SkriveKvittering';
+import { oversaetFejl, planCall, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
+import { GemtUdenSvarFejl, nyHandling, skriveFejlTitel } from '../data/handling';
+import { SkriveKvittering, kvitteringFraSvar, type Kvittering, type KvitteringPost } from './SkriveKvittering';
 import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './BekraeftDialog';
+import { HistorikPanel } from './HistorikPanel';
+import type { useFortryd } from './useFortryd';
 import {
   beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, sammeSomRetning, scorePersonPar,
   type ArbejdslistePerson, type Kandidat,
@@ -77,19 +80,23 @@ function foldAdvice(grund: string): string | null {
   return null;
 }
 
-const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
 const antalPersoner = (n: number) => `${n} ${n === 1 ? 'person' : 'personer'}`;
 // Det, redaktøren skal vide, før noget publiceres (samme ordlyd ved »valgte« og »hele udgaven«).
 const PUBLICERING_FORBEHOLD: ReactNode = 'Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.';
 
-export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, onBegynd, onSvar }: {
+export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, onBegynd, onSvar, revision = 0, aendringsRevision = 0, fortryd }: {
   role?: string; dryRun?: boolean;
   /** Arbejdsbordets skrivevej: den afviser efter logout eller brugerskift, så en samlet afvisning ikke fortsætter i en andens navn. */
   send?: typeof submitChange;
   /** En ny skrivning begynder (rydder en gammel kvittering). */
-  onBegynd?: () => void;
+  onBegynd?: () => KvitteringPost | undefined | void; // posten, skrivningen begyndte på: gives videre til onSvar
   /** Svaret på en skrivning (øvelse eller LIVE) vises som kvittering af ejeren; uden den viser komponenten selv én. */
-  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown }) => void;
+  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown; noegle?: string; svarTabt?: true }, opts: { sted: KvitteringPost | undefined; samlet?: boolean }) => void;
+  // Historikpanelet for udgavens publiceringer (#552); uden `fortryd` vises det ikke.
+  revision?: number;
+  /** Tæller op efter en fortrydelse: fanen henter sine data igen. */
+  aendringsRevision?: number;
+  fortryd?: ReturnType<typeof useFortryd>['fortryd'];
 }) {
   // Cachen rummer levende og skjulte personer og overlever et brugerskift i samme fane: kun redaktøren må se den.
   const cache = role === 'redaktion' ? senesteDatasaet : null;
@@ -104,6 +111,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   const [nyKildeId, setNyKildeId] = useState<number | null>(() => senesteKildeId(cache?.sources ?? []));
   const [loading, setLoading] = useState(true);
   const [fejl, setFejl] = useState<string | null>(null);
+  const [fejlTitel, setFejlTitel] = useState('Fejl');
   const [egenKvittering, setEgenKvittering] = useState<Kvittering | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -132,10 +140,18 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   const spoerg = (valg: BekraeftValg) => spoergKunForRedaktionen(role, spoergRedaktion,
     (titel, tekst) => setFejl(`${titel}: ${tekst}`))(valg);
 
+  const setAendring = useRef(aendringsRevision);
+  useEffect(() => {
+    if (setAendring.current === aendringsRevision) return;
+    setAendring.current = aendringsRevision;
+    rydSammenlignCache();
+    setRefresh((r) => r + 1);
+  }, [aendringsRevision]);
+
   useEffect(() => {
     let alive = true;
     const epoke = cacheEpoke;
-    setLoading(true); setFejl(null);
+    setLoading(true); setFejl(null); setFejlTitel('Fejl');
     Promise.all([
       fetchSources(), fetchMatchPersoner(), fetchIkkeSammeSomPar(), fetchSammeSomPar(),
       fetchFamilyGraph(),
@@ -362,18 +378,25 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     change: Change,
     key: string,
     onSuccess?: (result: Awaited<ReturnType<typeof submitChange>>) => void | Promise<void>,
+    faelles?: string, // nøglen, når handlingen har flere skrivekald
   ): Promise<boolean> => {
-    setBusy(key); setFejl(null); setEgenKvittering(null);
-    onBegynd?.();
+    setBusy(key); setFejl(null); setFejlTitel('Fejl'); setEgenKvittering(null);
+    const sted = onBegynd?.() || undefined;
     try {
-      const result = await send(change, { dryRun, role });
-      if (onSvar) onSvar(change, result);
+      const result = await send(change, { dryRun, role, noegle: faelles }).catch((e) => {
+        if (!(e instanceof GemtUdenSvarFejl)) throw e;
+        // Afgørelsen er gemt; kun linkets id mangler. Listerne hentes igen, så den kan fortrydes her.
+        rydSammenlignCache(); setRefresh((r) => r + 1);
+        return { dryRun: false as const, direkte: true, call: planCall(change, role), noegle: e.noegle, result: undefined, svarTabt: true as const };
+      });
+      if (onSvar) onSvar(change, result, { sted, ...(faelles === undefined ? {} : { samlet: true }) });
       else setEgenKvittering(kvitteringFraSvar(change, result));
       if ('dryRun' in result && result.dryRun) return false; // øvetilstand: intet er gemt, så intet nulstilles
       await onSuccess?.(result);
       return true;
     } catch (e) {
       setEgenKvittering(null);
+      setFejlTitel(skriveFejlTitel(e, 'Fejl'));
       setFejl(oversaetFejl(String((e as { message?: string })?.message ?? e)));
       return false;
     } finally { setBusy(null); }
@@ -398,7 +421,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     );
   };
 
-  const afvis = (aId: string, bId: string) => run(
+  const afvis = (aId: string, bId: string, faelles?: string) => run(
     { art: 'ikkeSammeSom', subjektType: 'person', subjektId: aId, payload: { aId, bId } },
     `a:${aId}:${bId}`,
     async (result) => {
@@ -412,6 +435,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
         setMatchAudit((prev) => [...prev.filter((p) => p.relationId !== relationId), ...audit]);
       } catch { /* audit display is not critical */ }
     },
+    faelles,
   );
 
   const fortrydSammeSom = (relationId: string, aId: string) => run(
@@ -431,7 +455,8 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
       tekst: <>{bekraeftLinje('Person', visning(byId.get(aId)))}
         {par ? bekraeftLinje('Markeret som samme som', visning(byId.get(par.aId === aId ? par.bId : par.aId))) : null}
         <div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
-      knap: 'Fjern linket', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      // Sættet har intet subjekt og står derfor ikke på fanen »Historik« her, kun i personernes egen historik.
+      knap: 'Fjern linket', fortrydelse: kanFortrydesTekst('red_fjern_samme_som', { historikSted: 'i historikken på personens side' }), farlig: true,
       udfoer: () => fortrydSammeSom(relationId, aId),
     });
   };
@@ -453,9 +478,10 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     // Stopper ved første fejl: ellers rydder næste afvisning fejlen, og kvitteringen lover mere, end der er sket. I øvetilstand
     // gemmes intet (run melder false), så der fortsættes og hver kandidat får sin øvelseskvittering.
     const afvisAlle = async () => {
+      const faelles = targets.length > 1 ? nyHandling() : undefined; // én pr. klik
       let antal = 0;
       for (const k of targets) {
-        const lykkedes = await afvis(String(k.aId), String(k.bId));
+        const lykkedes = await afvis(String(k.aId), String(k.bId), faelles);
         if (lykkedes) antal += 1;
         else if (!dryRun) {
           if (targets.length > 1) setFejl((f) => `${antal} af ${targets.length} kandidater blev afvist. ${f ?? ''}`.trim());
@@ -487,7 +513,8 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     spoerg({
       titel: `Publicér ${antalPersoner(ids.length)}?`,
       tekst: <div>{PUBLICERING_FORBEHOLD}</div>,
-      knap: `Publicér ${antalPersoner(ids.length)}`, fortrydelse: KAN_IKKE_FORTRYDES,
+      knap: `Publicér ${antalPersoner(ids.length)}`,
+      fortrydelse: kanFortrydesTekst('red_publicer_personer', { historikSted: 'i historikken på personernes sider' }),
       udfoer: async () => {
         const lykkedes = await run({ art: 'publicerPersoner', subjektType: 'person', subjektId: ids[0],
           payload: { personIds: ids } }, 'publicer', () => setRefresh((r) => r + 1));
@@ -513,7 +540,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
       tekst: <>{bekraeftLinje('Udgave', kildeNavn)}
         <div style={{ marginTop: 6 }}>{PUBLICERING_FORBEHOLD}</div>
         <div style={{ marginTop: 6 }}>Alle endnu skjulte personer fra udgaven publiceres på én gang, også dem der ikke er bekræftet eller afvist endnu. Brug kun, når gennemgangen af hele udgaven er færdig.</div></>,
-      knap: `Publicér mindst ${antalPersoner(antalStaged)}`, fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      knap: `Publicér mindst ${antalPersoner(antalStaged)}`, fortrydelse: kanFortrydesTekst('red_publicer_udgave'), farlig: true,
       udfoer: () => run(
         { art: 'publicerUdgave', subjektType: 'source', subjektId: String(kildeId) },
         'publicer-udgave',
@@ -726,7 +753,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
 
       {fejl && (
         <p role="alert" style={{ color: T.bordeaux }}>
-          Fejl: {fejl} <button type="button" onClick={() => setFejl(null)}>Luk</button>
+          {fejlTitel}: {fejl} <button type="button" onClick={() => setFejl(null)}>Luk</button>
         </p>
       )}
 
@@ -939,6 +966,13 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
                 </ul>
               </>
             )}
+        </section>
+      )}
+
+      {aktivFane === 'historik' && role === 'redaktion' && fortryd && nyKildeId != null && (
+        <section style={{ marginTop: '.75rem' }}>
+          <h3>Udgavens publiceringer</h3>
+          <HistorikPanel key={nyKildeId} type="source" id={String(nyKildeId)} revision={revision} fortryd={fortryd} />
         </section>
       )}
 

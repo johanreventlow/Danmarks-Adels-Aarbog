@@ -36,6 +36,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
@@ -94,10 +95,12 @@ describe('Redaktion — vælg eksisterende billede til materialet', () => {
   ])('vælgeren bliver åben ved %s', async (_navn, saet) => {
     saet();
     render(<Redaktion />);
+    if (_navn === 'øvetilstand') await slaaOevetilstandTil();
     fireEvent.click(await screen.findByText('Vælg eksisterende billede'));
     const dialog = await screen.findByRole('dialog', { name: 'Vælg eksisterende billede' });
     fireEvent.click(await within(dialog).findByText('Skjold i farver'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: _navn === 'øvetilstand' });
     // Svaret kommer som kvittering (øvelse) eller fejlvindue (fejl); vælgeren står stadig under det.
     await waitFor(() => expect(screen.getByRole('status').textContent || screen.queryAllByRole('dialog').find((d) => d !== dialog)).toBeTruthy());
     expect(screen.getByRole('dialog', { name: 'Vælg eksisterende billede' })).toBeTruthy();

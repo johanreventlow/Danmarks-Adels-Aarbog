@@ -8,8 +8,9 @@
 // JS's number kan ikke sikkert rumme store bigint-værdier, og Postgres/PostgREST leverer
 // bigint uden garanteret tekst-cast fra red_person_grid()/red_ret_ocr_felt().
 import { supabase } from '../supabase';
+import { GemtUdenSvarFejl, UafklaretFejl, nyHandling } from './handling';
 import type { OcrFelt, OcrReviewStatus, PersonKvalitetsarkRow } from '@daa/core';
-import { oversaetFejl } from './redaktionWrite';
+import { etSkrivekald, oversaetFejl } from './redaktionWrite';
 
 const OCR_FELTER: readonly OcrFelt[] = ['navn', 'foedsel', 'doed', 'koen'];
 
@@ -250,8 +251,8 @@ export async function retOcrFelt(input: {
   korrigeret: Record<string, unknown> | null;
   status: 'rettet' | 'godkendt' | 'udskudt';
   actorNavn?: string;
-}): Promise<PersonKvalitetsarkRow> {
-  const { data, error } = await supabase.rpc('red_ret_ocr_felt', {
+}, noegle: string = nyHandling()): Promise<PersonKvalitetsarkRow> {
+  const { data, error } = await etSkrivekald(() => supabase.rpc('red_ret_ocr_felt', {
     p_person_id: Number(input.personId),
     p_import_key: input.importKey,
     p_record_key: input.recordKey,
@@ -260,7 +261,7 @@ export async function retOcrFelt(input: {
     p_korrigeret: input.korrigeret,
     p_status: input.status,
     p_actor_navn: input.actorNavn ?? null,
-  });
+  }), noegle);
   if (error) throw error;
   return mapPersonKvalitetsarkRow(data as RawPersonGridRow);
 }
@@ -296,6 +297,7 @@ function udtraekFejlbesked(error: unknown): string {
 }
 
 export function oversaetOcrFejl(error: unknown): string {
+  if (error instanceof GemtUdenSvarFejl || error instanceof UafklaretFejl) return error.message; // siger selv, hvad der er sket
   const message = udtraekFejlbesked(error);
   const kodeMatch = OCR_KODE_RE.exec(message);
   const kode = kodeMatch?.[0];

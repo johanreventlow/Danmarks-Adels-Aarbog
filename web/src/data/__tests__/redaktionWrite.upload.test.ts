@@ -2,11 +2,12 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ events: [] as string[] }));
 
+import { rpcSvar } from '../../test/rpcSvar';
 vi.mock('../../supabase', () => ({
   supabase: {
-    rpc: vi.fn(async (fn: string) => {
+    rpc: vi.fn((fn: string) => {
       state.events.push(`rpc:${fn}`);
-      return { data: fn === 'red_upload_media' ? 91 : null, error: null };
+      return rpcSvar({ data: fn === 'red_upload_media' ? 91 : null, error: null });
     }),
     // redaktionWrite.ts importerer nu media.ts (mediaFakta-arten, Task 3), som kalder
     // supabase.auth.onAuthStateChange ved modul-load (TTL-cache-invalidering) — mocket skal

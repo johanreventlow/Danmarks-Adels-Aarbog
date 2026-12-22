@@ -11,13 +11,16 @@ const FORAELDER_UDELAD_TYPER = new Set(['relativ_henvisning']);
 
 export const NYT_STED_NOEGLE = 'kort:nyt-sted';
 
-export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = false, onFaerdig, onLuk }: {
+export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = false, spaerret = false, onFaerdig, onLuk }: {
   register: Map<string, RegisterSted>;
   typer: StedDialogProps['typer'];
   korSted: StedDialogProps['korSted'];
   dryRunTekst?: DryRunTekst | null;
   advar?: boolean;
-  onFaerdig: (id: string, besked: string) => void;
+  /** Siden er optaget eller viser gamle data: der kan skrives i felterne, men hverken gemmes eller gås videre på dem. */
+  spaerret?: boolean;
+  /** id er null, når stedet er gemt, men svaret gik tabt. */
+  onFaerdig: (id: string | null, besked: string) => void;
   onLuk: () => void;
 }) {
   const feltId = useId();
@@ -26,7 +29,13 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = f
   const [parentId, setParentId] = useState<string | null>(null);
   const [fejl, setFejl] = useState<StrukturFejl | null>(null);
   const [travl, setTravl] = useState(false);
-  const kanGemme = !!navn.trim() && !travl;
+  // En fortrydelse udefra kan have fjernet det valgte sted. Der er ingen fremmednøgle, der ville stoppe et gem.
+  const [foraelderVaek, setForaelderVaek] = useState(false);
+  if (parentId !== null && register.size > 0 && !register.has(parentId)) {
+    setParentId(null);
+    setForaelderVaek(true);
+  }
+  const kanGemme = !!navn.trim() && !travl && !spaerret;
   const luk = () => { if (!travl) onLuk(); };
   useUgemt({
     noegle: NYT_STED_NOEGLE, navn: 'Nyt sted', tekst: navn, aendret: advar && (!!navn.trim() || type !== null || parentId !== null),
@@ -42,7 +51,9 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = f
         art: 'opretSted', subjektType: 'place', subjektId: '', payload: { navn: navn.trim(), type, parentId },
       });
       if (svar.ok === false) setFejl(svar.fejl);
-      if (svar.ok === true) {
+      if (svar.ok === true && svar.result === undefined) {
+        onFaerdig(null, 'Stedet er gemt, men svaret gik tabt. Søg det frem på navnet; opret det ikke igen.');
+      } else if (svar.ok === true) {
         const { id, ny } = laesOpretStedSvar(svar.result);
         const udenForListe = type === 'land' || type === 'region';
         const gemt = udenForListe ? `Gemt (#${id}).` : 'Gemt.';
@@ -70,7 +81,9 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = f
           <option key={code} value={code}>{label}</option>
         ))}
       </select>
-      <StedVaelger label="Forælder" register={register} udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId} onVaelg={setParentId} />
+      <StedVaelger label="Forælder" register={register} udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId}
+        onVaelg={(id) => { setForaelderVaek(false); setParentId(id); }} />
+      {foraelderVaek ? <p role="status" style={{ fontSize: 13 }}>Den valgte forælder findes ikke længere og er fjernet.</p> : null}
       </fieldset>
       {fejl ? <FejlVisning fejl={fejl} /> : null}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
