@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, render, screen, fireEvent, within, createEvent } from '@testing-library/react';
 import { MapLightbox, ExpandableMiniMap } from '../MapLightbox';
+import type { ReactNode } from 'react';
 import type { GeoPoint } from '../../data/types';
 import { MINI_MAX_ZOOM } from '@daa/map-style';
 
-const geoMap = vi.fn((_props: { tilpasMaxZoom?: number; visTal?: boolean; fuldSkaerm?: boolean; mode?: string; onVaelgPerson?: unknown; onVaelgGods?: unknown; personNavn?: unknown; fokusPersonId?: unknown }) => null);
+const geoMap = vi.fn((_props: { tilpasMaxZoom?: number; visTal?: boolean; fuldSkaerm?: boolean; mode?: string; onVaelgPerson?: unknown; onVaelgGods?: unknown; personNavn?: unknown; fokusPersonId?: unknown }): ReactNode => null);
 vi.mock('../GeoMap', () => ({ GeoMap: (props: Parameters<typeof geoMap>[0]) => geoMap(props) }));
 
 const POINTS: GeoPoint[] = [
