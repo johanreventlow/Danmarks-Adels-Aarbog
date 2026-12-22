@@ -64,6 +64,15 @@ export const VIELSE_TILFAELDE: VielseTilfaelde[] = [
     forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: null, til: null, steder: ['Testby (i kapellet)'] }],
   },
   {
+    // (d) Samme par, én vielse med kun slutår (til 1770) og én med kun startår (fra 1790) = spændet 1770–1790.
+    navn: 'kun til 1770 og kun fra 1790',
+    punkter: [
+      vielse({ unionId: 'f1', aar: aar(null, 1770) }),
+      vielse({ unionId: 'f2', aar: aar(1790, null) }),
+    ],
+    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: 1770, til: 1790, steder: [] }],
+  },
+  {
     // (c) Samme synlige person, samme skjulte ægtefælle, to unionId, samme år og præcisering = to rækker.
     navn: 'samme skjulte ægtefælle, to unionId',
     punkter: [
