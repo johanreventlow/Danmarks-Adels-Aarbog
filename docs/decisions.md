@@ -138,6 +138,8 @@ commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos proj
 
 Ikke bygget endnu; afgørelserne er rammen for trin 2.
 
+- **Hele den gamle tekst fjernes** på de steder, redaktøren vælger, ikke kun navnet: sammenhængen kan ellers afsløre personen, og historikken viser
+  alligevel ikke gamle tekster. I et ændringssæts overskrift fjernes kun navnet. Den nuværende tekst røres ikke.
 - **En renset tekst mister sin fortrydelse.** Det gælder kun de tekster, redaktøren renser. Ellers kan »Fortryd« hente navnet tilbage.
 - **Sikkerhedskopier gemmes i højst 90 dage.** Et slettet navn er dermed også væk fra kopierne senest 90 dage efter sletningen. Eksisterende
   kopier slettes først, når projektejeren har set en målt liste og sagt ja.

@@ -1,6 +1,6 @@
 # Rensning af et navn i ændringsloggen før en fuld sletning (#783 trin 2)
 
-Status: udkast 2 til projektejeren, 2026-12-22, efter spec-review (Opus: NO-GO på udkast 1; fundene er indarbejdet her). Bygger på trin 1
+Status: udkast 2, 2026-12-22; projektejeren har valgt »hele teksten« (afsnit 2). Skrevet efter spec-review (Opus: NO-GO på udkast 1; fundene er indarbejdet her). Bygger på trin 1
 (`red_person_navn_i_log`, §106). Eksempelnavne er opdigtede.
 
 ## 1. Hvad redaktøren får
@@ -15,9 +15,9 @@ Trinene er adskilt, fordi rensningen kan ændre forhåndsvisningen og dermed den
 
 Der renses før sletningen, for bagefter kender databasen ikke navnet.
 
-## 2. Hele teksten eller kun navnet (projektejerens valg)
+## 2. Hele teksten fjernes (projektejerens valg, 2026-12-22)
 
-**Anbefaling: hele det valgte felt** erstattes med »[tekst fjernet]« i logposten. I et ændringssæts overskrift (`summary`) fjernes kun navnet.
+**Hele det valgte felt** erstattes med »[tekst fjernet]« i logposten. I et ændringssæts overskrift (`summary`) fjernes kun navnet.
 
 - Historikken viser i forvejen kun »tekst ændret« for en gammel tekst, der ikke længere står levende, og fortrydelsen er alligevel væk. Resten af teksten har derfor
   næsten ingen værdi for nogen.
@@ -25,8 +25,7 @@ Der renses før sletningen, for bagefter kender databasen ikke navnet.
 - En anden med samme eller næsten samme navn i teksten bliver ikke slettet halvt.
 - Prisen: hele den gamle tekst er væk, også det, der handlede om den anden person. Den nuværende tekst røres ikke.
 
-Vælges »kun navnet« i stedet, skal erstatningen ramme navne over linjeskift og i indlejret JSON, kun fjerne det navn, fundet viser, og efterprøve sig selv
-med samme søgning før commit.
+Fravalgt: kun at fjerne navnet fra de valgte felter.
 
 ## 3. Databasen
 
