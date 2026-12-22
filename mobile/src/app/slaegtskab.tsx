@@ -9,7 +9,7 @@ import { LoadGate } from '@/components/LoadGate';
 import { PersonPicker } from '@/components/PersonPicker';
 import { TopBar } from '@/components/TopBar';
 import { Body, Kicker, Mono, Serif } from '@/components/Typography';
-import { BEGYND_MED_AFDOED, computeRelationship, ingenForbindelseTekst, trinLed, type RelationLine, type RelationResult } from '@daa/core';
+import { BEGYND_MED_AFDOED, computeRelationship, ingenForbindelseTekst, trinLed, uenighedsTekst, type RelationLine, type RelationResult } from '@daa/core';
 import type { Konfidens } from '@/data/types';
 import { chooseMeSlot } from '@/lib/relateSlot';
 import { selectMeId, useStore } from '@/store/useStore';
@@ -70,7 +70,8 @@ export default function RelateScreen() {
   // Trinene skifter længere nede på skærmen, så skærmlæseren får valget sagt.
   const vaelgVej = (l: RelationLine | null) => {
     setValgtVej(l ? { par, lcaId: l.lcaId } : null);
-    AccessibilityInfo.announceForAccessibilityWithOptions(l ? `Trinene viser nu: ${l.label} via ${l.aner[0]}.` : 'Trinene viser nu den nærmeste vej.', { queue: true });
+    const forklaring = model && l ? uenighedsTekst(model, l) : null;
+    AccessibilityInfo.announceForAccessibilityWithOptions(l ? `Trinene viser nu: ${l.label} via ${l.aner[0]}.${forklaring ? ` ${forklaring}` : ''}` : 'Trinene viser nu den nærmeste vej.', { queue: true });
   };
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
   const ingen = model && rel && !rel.found && a && b ? ingenForbindelseTekst(model, a.id, b.id) : null;
@@ -79,7 +80,9 @@ export default function RelateScreen() {
   // det samme igen ved et genbesøg, og kun når skærmen er fremme.
   const linje = rel?.found ? rel.lines[0] : null;
   const forbehold = !linje?.usikker ? '' : linje.weakestKonfidens === 'omstridt' ? 'Omstridt: ' : 'Sandsynligvis ';
-  const svar = !a || !b || !rel ? '' : ingen ? `${ingen.overskrift}. ${ingen.tekst}` : `${forbehold}${rel.label}. ${a.name} og ${b.name}.`;
+  const uenighed = model && linje ? uenighedsTekst(model, linje) : null;
+  const vejUenighed = model && vej ? uenighedsTekst(model, vej) : null;
+  const svar = !a || !b || !rel ? '' : ingen ? `${ingen.overskrift}. ${ingen.tekst}` : `${forbehold}${rel.label}. ${a.name} og ${b.name}.${uenighed ? ` ${uenighed}` : ''}`;
   const sagt = useRef('');
   useFocusEffect(useCallback(() => {
     // Et link sætter sit par i storen i samme omgang: så hører svaret her til det forrige par og må ikke siges.
@@ -130,6 +133,9 @@ export default function RelateScreen() {
                 ⚠ Forbindelsen går gennem et {konfTekst(rel.lines[0].weakestKonfidens)} led
               </Body>
             ) : null}
+            {uenighed ? (
+              <Body size={12.5} color={Colors.goldOnInverse} style={{ marginTop: 8, textAlign: 'center' }}>{uenighed}</Body>
+            ) : null}
             {korrob ? (
               <Body size={11.5} color="#a9c2a0" style={{ marginTop: 7, textAlign: 'center' }}>
                 ✓ {korrob}
@@ -166,6 +172,7 @@ export default function RelateScreen() {
                 <Body size={12.5} color={Colors.bordeaux}>{vej.label} via {vej.aner[0]}. Vis den nærmeste vej igen</Body>
               </Pressable>
             ) : null}
+            {vejUenighed ? <Body size={12.5} color={Colors.inkSecondary} style={{ marginBottom: 8 }}>{vejUenighed}</Body> : null}
             {trin.map((s, i) => {
               const linkKonf = i < trin.length - 1 ? konfTekst(trin[i + 1]?.edgeKonfidens) : '';
               return (

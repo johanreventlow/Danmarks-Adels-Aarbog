@@ -6,8 +6,9 @@ import type { SammenlignTrin } from '@/data/ditStamtrae';
 import { Colors, DitTraeSize, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
 import { Body, Kicker, Mono, Serif } from './Typography';
 
-export function DitSlaegtsSvar({ svar, trin, visLed = true, liveRegion = true }: {
+export function DitSlaegtsSvar({ svar, trin, uenighed, visLed = true, liveRegion = true }: {
   svar: string;
+  uenighed?: string;
   trin: readonly SammenlignTrin[];
   visLed?: boolean;
   liveRegion?: boolean;
@@ -22,6 +23,7 @@ export function DitSlaegtsSvar({ svar, trin, visLed = true, liveRegion = true }:
       {visLed && trin.length > 1 && <Kicker color={Colors.bordeaux}>JA · {trin.length - 1} LED</Kicker>}
       <Serif size={Type.title.fontSize}>{svar}</Serif>
       {tvivlslinje && <Body size={Type.bodySm.fontSize}>{tvivlslinje}</Body>}
+      {uenighed && <Body size={Type.bodySm.fontSize}>{uenighed}</Body>}
     </View>
   );
 }
