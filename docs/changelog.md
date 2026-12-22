@@ -19,6 +19,17 @@ Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i 
 - **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på en
   prøveudgave (`preview/`-gren) før merge.
 
+## 2026-12-22 — »Slet helt« viser, hvor navnet bliver stående i ændringsloggen (#783 trin 1)
+
+Databaseændring: blokken `person-navn-i-log` (PR #837), i prod 2026-12-22 (`docs/database-current-state.md` §106). Kun web; fuld
+sletning findes ikke i mobilappen.
+
+- Før en fuld sletning ser redaktøren, hvor personens navn stadig står i gamle tekster om andre, med et kort uddrag og et link til den
+  person, teksten handler om. Søgningen kan ikke spærre for sletningen, hvis den fejler.
+- Dialogen siger selv, hvad der ikke findes: fornavne uden slægtsnavn, stavevarianter og omskrivninger som »hans enke«.
+- Kendt rest: afsluttes en import, mens der søges, kan en samtidig sletning blive afvist. Intet er da ændret, og den kan prøves igen.
+- Selve rensningen af teksterne er trin 2 og ikke bygget endnu.
+
 ## 2026-12-22 — Sletninger, der også rørte en minihistorie, kan fortrydes (#784)
 
 Databaseændring: blokken `fortryd-kaskade` (PR #823), i prod 2026-12-22 (`docs/database-current-state.md` §105).
