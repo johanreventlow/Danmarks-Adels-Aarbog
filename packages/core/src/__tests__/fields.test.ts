@@ -135,7 +135,7 @@ describe('kortLivsdato — årstal med bogens forbehold', () => {
   });
   test('kortLivsdato beholder engelske forbehold', () => {
     expect(kortLivsdato('ABT 1767')).toBe('ca. 1767');
-    expect(kortLivsdato('AFT 17 JAN 1670')).toBe('efter 1670');
+    expect(kortLivsdato('AFT 19 JAN 1671')).toBe('efter 1671');
     expect(kortLivsdato('BEF 1606')).toBe('før 1606');
     expect(kortLivsdato('omkring 1767')).toBe('ca. 1767');
     expect(kortLivsdato('1712 (25. marts)')).toBe('1712');
