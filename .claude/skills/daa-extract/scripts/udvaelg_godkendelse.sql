@@ -15,6 +15,9 @@
 -- markørregel (private.aegteskab_markoerer): alle importens egne poster (også slægtsteksterne) uden hovedpost-persona (`uden_person`) eller uden
 -- klausuler (`uden_klausuler`), og pr. forekomst de `frie` ægteskabsmarkører, dvs. dem uden et ikke-afvist forslag på klausulen. `klausuler` er
 -- bogens tekst (kun til private filer).
+-- `noegler` er de nøgler, redaktørens dispositioner kan pege på (kun nøgler og antal, ingen tekst): importens poster, deres forekomster med antallet
+-- af frie markører (også 0) og de ikke-afviste vielser med den nøgle, tillægget og dækningen slår op (import_vielse_noegle). Vielserne findes ad
+-- støtteobservationens forekomst: ægtefællepersonaerne kommer først efter hovedgodkendelsen i kørsel 1, så `aegtefaeller` er tom der.
 -- Resten er ikke i databasen og leveres af driveren fra en pinnet fil: `disposition` (redaktørens afgørelser) og `par`
 -- (krydstjek_placering); `oprettelsesposter` afledes af driveren af gatens klynge_id og `stamtavle_personas`. De er tomme her.
 \set QUIET on
@@ -84,7 +87,19 @@ hul AS (SELECT rec.record_key,
                EXISTS (SELECT 1 FROM ank WHERE ank.id = rec.id) AND NOT EXISTS (SELECT 1 FROM kl WHERE kl.id = rec.id) AS uden_klausuler,
                coalesce((SELECT jsonb_agg(jsonb_build_object('occurrence_key', fri.occurrence_key, 'frie', fri.frie, 'klausuler', fri.klausuler)
                                           ORDER BY fri.occurrence_key COLLATE "C") FROM fri WHERE fri.id = rec.id), '[]'::jsonb) AS forekomster
-          FROM rec)
+          FROM rec),
+fo AS (SELECT x.occurrence_key, max(x.frie) AS frie
+         FROM (SELECT ank.id, ank.occurrence_key, coalesce(sum(greatest(kl.m - kl.n, 0)), 0) AS frie
+                 FROM ank LEFT JOIN kl ON kl.id = ank.id AND kl.occurrence_key = ank.occurrence_key GROUP BY ank.id, ank.occurrence_key) x
+        GROUP BY x.occurrence_key),
+vi AS (SELECT private.import_vielse_noegle(ic.id) AS noegle, array_agg(DISTINCT ank.occurrence_key) AS forekomster, array_agg(DISTINCT rec.record_key) AS poster,
+              ARRAY(SELECT sp.persona_key FROM private.interpretation_party_current pa JOIN private.source_persona sp ON sp.id = pa.source_persona_id
+                     WHERE pa.interpretation_key = ic.interpretation_key AND pa.party_role = 'spouse' ORDER BY sp.persona_key COLLATE "C") AS aegtefaeller
+         FROM private.interpretation_current ic
+         JOIN private.interpretation_observation io ON io.interpretation_id = ic.id AND io.evidence_role = 'supporting' AND io.ordinal = 1
+         JOIN private.source_observation o ON o.id = io.observation_id JOIN ank ON ank.occurrence_id = o.occurrence_id JOIN rec ON rec.id = ank.id
+        WHERE ic.source_id = (SELECT source_id FROM i) AND ic.predicate = 'relation.marriage' AND ic.status <> 'rejected'
+        GROUP BY ic.id, ic.interpretation_key)
 SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'doedsgrundlag', coalesce((SELECT jsonb_agg(jsonb_build_object('noegle', jsonb_build_object(d.felt, d.noegle, 'klasse', 'person_from_persona'), 'grundlag', d.grund,
                                                'tekster', CASE WHEN (d.grund->>'regel_opfyldt')::boolean THEN '[]'::jsonb ELSE coalesce(d.tekster, '[]'::jsonb) END)
@@ -95,6 +110,10 @@ SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci
   's3_manifester', coalesce((SELECT jsonb_agg(jsonb_build_object('batch_id', s3.batch_id, 'manifest_text_sha256', s3.manifest_text_sha256)
                                                ORDER BY s3.batch_id) FROM s3), '[]'::jsonb),
   'stamtavle_personas', coalesce((SELECT jsonb_agg(pl.persona_key ORDER BY pl.persona_key COLLATE "C") FROM pl), '[]'::jsonb),
+  'noegler', jsonb_build_object(
+      'poster', coalesce((SELECT jsonb_agg(rec.record_key ORDER BY rec.record_key COLLATE "C") FROM rec), '[]'::jsonb),
+      'forekomster', coalesce((SELECT jsonb_object_agg(fo.occurrence_key, fo.frie) FROM fo), '{}'::jsonb),
+      'vielser', coalesce((SELECT jsonb_agg(to_jsonb(vi) ORDER BY vi.noegle COLLATE "C") FROM vi), '[]'::jsonb)),
   'huller', coalesce((SELECT jsonb_agg(to_jsonb(hul) ORDER BY hul.record_key COLLATE "C") FROM hul
                        WHERE hul.uden_person OR hul.uden_klausuler OR hul.forekomster <> '[]'::jsonb), '[]'::jsonb))::text;
 ROLLBACK;

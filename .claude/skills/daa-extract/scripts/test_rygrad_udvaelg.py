@@ -126,7 +126,8 @@ def test_dublet_afvises_og_flere_klasser_tillades_i_samme_trin():
 def test_manifestform_og_godkendelsesform():
     assert ru.valider_udvaelg("relation_persona", _ramme(manifest={"operations": []}), form="manifest") == []
     _fejl("relation_persona", _ramme(manifest=[]), form="manifest")
-    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[], stamtavle_personas=[], huller=[])
+    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[], stamtavle_personas=[], huller=[],
+                 noegler={"poster": ["a"], "forekomster": {"o": 0}, "vielser": []})
     assert ru.valider_udvaelg("import_godkendelse", god, form="godkendelse") == []
     for felt, v in (("par", {}), ("oprettelsesposter", []), ("s3_manifester", None)):
         _fejl("import_godkendelse", {**god, felt: v}, form="godkendelse")
@@ -137,6 +138,12 @@ def test_manifestform_og_godkendelsesform():
     for ond in ({**h, "uden_person": None}, {**h, "record_key": ""}, {k: v for k, v in h.items() if k != "forekomster"}, {**h, "forekomster": [{**f, "frie": 0}]},
                 {**h, "forekomster": [{**f, "klausuler": []}]}, {**h, "forekomster": [{**f, "klausuler": ["opdigtet", " "]}]}):
         assert "opdigtet" not in _fejl("import_godkendelse", {**god, "huller": [ond]}, form="godkendelse")
+    v = {"noegle": "11111111-1111-4111-8111-111111111111#" + "7" * 64, "forekomster": ["o"], "poster": ["a"], "aegtefaeller": []}
+    n = {**god["noegler"], "vielser": [v]}
+    assert ru.valider_udvaelg("import_godkendelse", {**god, "noegler": n}, form="godkendelse") == []
+    for ond in (None, {**n, "poster": [""]}, {**n, "forekomster": {"o": -1}}, {**n, "forekomster": ["o"]}, {**n, "vielser": [{**v, "noegle": "k#a"}]},
+                {**n, "vielser": [{**v, "poster": []}]}, {**n, "vielser": [{**v, "raw": "opdigtet"}]}):
+        assert "opdigtet" not in _fejl("import_godkendelse", {**god, "noegler": ond}, form="godkendelse")
     d = {"noegle": {"record_key": "a", "klasse": "person_from_persona"}, "grundlag": {}, "tekster": ["opdigtet"]}
     assert ru.valider_udvaelg("import_godkendelse", {**god, "doedsgrundlag": [d]}, form="godkendelse") == []
     for ond in ({k: v for k, v in d.items() if k != "tekster"}, {**d, "tekster": "opdigtet"}, {**d, "tekster": [None]}):
@@ -255,8 +262,8 @@ def test_b35f_none_med_grund_bliver_et_koen_kort(monkeypatch):
 def _koen_miljoe(tmp_path, monkeypatch, afg=()):
     monkeypatch.setitem(bim.KORT_BYGGERE, "koen_rule", bim.koen_kort_grund)   # den rigtige regel i stedet for fixturens trivielle
     m = Miljoe(tmp_path, afg)
-    uenig = _koen_element([_kilde("titelord", K1, "greve"), _kilde("titelord", K2, "fru")], persona_key="rygrad:k-1")
-    svar = {**Psql(IMPORT_ID).svar("udvaelg_koen_rule.sql"), "elementer": [uenig], "antal_kilder": {"rygrad:k-1": 2}}
+    uenig = _koen_element([_kilde("titelord", K1, "greve"), _kilde("titelord", K2, "fru")], persona_key="rygrad:p-1")
+    svar = {**Psql(IMPORT_ID).svar("udvaelg_koen_rule.sql"), "elementer": [uenig], "antal_kilder": {"rygrad:p-1": 2}}
     return m, uenig, Psql(IMPORT_ID, **{"udvaelg_koen_rule.sql": svar})
 
 
@@ -266,13 +273,26 @@ def test_b35f_driveren_stopper_ved_koen_kortet_og_lukkes_kun_af_lad_staa_tom(tmp
     assert res["status"] == "venter_paa_koen" and res["stoppet_ved"] == "koen" and rc.EXIT[res["status"]] == 8
     sha = ru.koen_kort([uenig])[0]["input_sha256"]
     # M2: kortet bærer den input_sha256, afgørelsen skal binde
-    assert res["aabne_kort"] == [{"art": "koen", "noegle": {"persona_key": "rygrad:k-1", "klasse": "koen_rule"}, "grund": "uenig",
+    assert res["aabne_kort"] == [{"art": "koen", "noegle": {"persona_key": "rygrad:p-1", "klasse": "koen_rule"}, "grund": "uenig",
                                   "input_sha256": sha}]
-    noegle = {"persona_key": "rygrad:k-1", "klasse": "koen_rule"}
+    noegle = {"persona_key": "rygrad:p-1", "klasse": "koen_rule"}
     for valg, sha_, status in (("ja", sha, "venter_paa_koen"), ("lad_staa_tom", H("6"), "venter_paa_koen"),
                                ("lad_staa_tom", sha, "venter_paa_tillaeg")):
         m.pakke([m.kort_afg(noegle, sha_, valg)], f"{valg}-{sha_[:2]}.json")
         assert m.koer("dry-run", Runner(), psql)["status"] == status, (valg, sha_[:2])
+
+
+def test_lad_staa_tom_overtrumfes_ikke_af_en_regel_der_siden_er_blevet_entydig(tmp_path, monkeypatch):
+    """Er titlerne ændret, siden kortet blev besvaret, stilles det ikke, og kønnet blev skrevet trods svaret (review af 80200407)."""
+    m, uenig, psql = _koen_miljoe(tmp_path, monkeypatch)
+    svar = m.kort_afg({"persona_key": "rygrad:p-1", "klasse": "koen_rule"}, ru.koen_kort([uenig])[0]["input_sha256"], "lad_staa_tom")
+    m.pakke([svar])
+    enig = _koen_element([_kilde("titelord", K1, "greve")], persona_key="rygrad:p-1")
+    psql.over["udvaelg_koen_rule.sql"] = {**psql.over["udvaelg_koen_rule.sql"], "elementer": [enig], "antal_kilder": {"rygrad:p-1": 1}}
+    res = m.koer("dry-run", Runner(), psql)
+    assert res["stoppet_ved"] == "koen" and res["fejl"].startswith("KAEDE_SVAR_MODSIGES") and "rygrad:p-1" in res["fejl"], res
+    m.pakke([])
+    assert m.koer("dry-run", Runner(), psql)["status"] == "venter_paa_tillaeg"
 
 
 # --- B34i: klyngemedlemmer får intet fact_create-element ---------------------------------------------------------------------

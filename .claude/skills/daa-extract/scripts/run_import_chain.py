@@ -997,7 +997,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
                 # Et »hold_tilbage« uden en aktuel afvigelse ville lade S4 placere posten alligevel.
                 gamle = krydstjek["forældede_afgoerelser"]
                 _krav(not gamle, "KAEDE_KRYDSTJEK_SVAR_FORAELDET", f"{len(gamle)} svar i krydstjekkets afgørelsesfil passer ikke til en aktuel afvigelse og ville "
-                      f"ikke få virkning, fx {', '.join(gamle[:3])}; fjern dem, eller svar igen på den aktuelle afvigelse")
+                      f"ikke få virkning, fx {', '.join(map(vis_noegle, gamle[:3]))}; fjern dem, eller svar igen på den aktuelle afvigelse")
                 _bind_krydstjek(basis, krydstjek_afgoerelser_sha)
                 s4_placering = _forbered_placeringstrin(
                     basis, kaede, placeringstrin, krydstjek["hold_tilbage"], profiler, pakke_sha, pakke,
@@ -1090,6 +1090,30 @@ def disposition_element(praedikat: str, noegle: str, valg: str) -> dict:
     except bim.ManifestFejl as fejl:
         raise ValueError(str(fejl)) from None
     return element
+
+
+#: De svar, kæden læser i L1b-pakken: (klasse, nøglens felter) -> hvad svaret er. Et svar af en anden art eller klasse har ingen læser.
+SVAR = {(kg.GATE_KLASSE, ("klasse", "persona_key")): "identitet", ("person_from_persona", ("klasse", "record_key")): "doedskort",
+        ("person_from_persona", ("klasse", "persona_key")): "doedskort_aegtefaelle", ("disposition", ("klasse", "record_key")): "slaegt",
+        ("koen_rule", ("klasse", "persona_key")): "koen", **{("disposition", ("klasse", "praedikat", "record_key"), p): p for p in PRAEDIKATER}}
+
+
+def svar_i_pakken(pakke: dict) -> list:
+    """[(hvad, nøgle, valg)] for pakkens svar. Et svar, intet trin læser, stopper: det ville ellers blive overset."""
+    ud = []
+    for a in pakke["afgoerelser"]:
+        n = a["noegle"]
+        form = (n.get("klasse"), tuple(sorted(n)), *([n["praedikat"]] if "praedikat" in n else []))
+        noegle = n.get("record_key", n.get("persona_key"))
+        _krav(a["art"] == DISP_KORT and form in SVAR, "KAEDE_SVAR_UDEN_LAESER", f"intet trin i L1b læser svaret for {vis_noegle(noegle)} "
+              "(arten eller nøglens klasse er ikke et af kædens kort); fjern det, eller læg det i den rigtige afgørelsesfil")
+        ud.append((SVAR[form], noegle, a["valg"]))
+    return ud
+
+
+def vis_noegle(noegle: Any) -> str:
+    """En nøgle til en fejlbesked. Pakken er skrevet i hånden, så et felt kan rumme en passage fra bogen: den gengives ikke."""
+    return noegle if isinstance(noegle, str) and re.fullmatch(r"\S{1,200}", noegle) else "(en nøgle med mellemrum eller forkert form)"
 
 
 def dispositioner_fra_afgoerelser(pakke: dict, kp: dict, eksport: "dict | None") -> list:
@@ -1313,6 +1337,7 @@ class _Rygrad:
         self.til_tillaeg = 0   #: antal `familie`-vielser, hovedgodkendelsen har overladt til tillægget (vises i rapporten)
         self.sprunget: dict = {}   #: trinnets navn -> {klasse: {grund: antal}}: elementer, byggeren (ikke udvælgeren) sprang over
         self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
+        self.ubrugte: dict = {}   #: trinnets navn -> svar i pakken, som et andet svar gør overflødige (de skrives ikke)
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
         # Et manifest bygges altid i prøvemappen; først efter en prøve (finalized/already_applied) fryses det i `frossen` (kun
         # --apply). En tør kørsel fryser aldrig (et trin bygget uden de forrige anvendt må ikke genbruges), men læser det frosne.
@@ -1553,6 +1578,8 @@ class _Rygrad:
             self.udeladt[trin["navn"]] = data["udeladt"]
         if trin["form"] == "elementer":
             kort = [*kort, *ru.koen_kort(data["elementer"])]   # B35f: byggerens None med kortgrund bliver et kort af arten koen
+        if "koen_rule" in trin["klasser"]:
+            self.tjek_koen_svar(trin["navn"], data["elementer"])
         self.tjek_kort(kort)   # godkendelsens kort (dødsgrundlag, slægt) opstår i bim.dispositioner_fra_pakke som ManifestFejl.aabne_kort
         if trin["form"] == "manifest":
             raise KaedeFejl("KAEDE_UDVAELG_UGYLDIG", f"{trin['navn']}: manifestformen kommer fra en fil, ikke en udvælger")
@@ -1574,6 +1601,18 @@ class _Rygrad:
         if not m["operations"]:
             return None
         return bim.artifact_tekst(m).encode("utf-8"), m
+
+    def tjek_koen_svar(self, navn: str, elementer: list) -> None:
+        """Et køn-kort har kun svaret »lad_staa_tom«. Giver reglen nu et køn (kilderne er ændret, siden kortet blev besvaret), stilles kortet ikke,
+        og kønnet ville blive skrevet trods svaret: kæden stopper. Et svar for en person, reglen ikke ser på, vises som ubrugt."""
+        svar = {n for hvad, n, _ in svar_i_pakken(self.pakke) if hvad == "koen"}
+        ved = {e["noegle"]["persona_key"]: e for e in elementer}
+        skrives = sorted(n for n in svar if n in ved and bim.koen_rule_udfald(ved[n])[0] is not None)
+        _krav(not skrives, "KAEDE_SVAR_MODSIGES", f"koen {', '.join(skrives[:3])} er besvaret »lad_staa_tom«, men titlerne giver nu et entydigt køn, som ville blive "
+              "skrevet; fjern svaret, hvis kønnet er rigtigt, eller ret titlen i kilden")
+        if self.modus == "apply":   # en tør kørsel har ikke oprettet personerne endnu
+            self.ubrugte[navn] = [{"art": "koen", "noegle": {"persona_key": n, "klasse": "koen_rule"}, "grund": "personen har ingen titel at afgøre køn af, eller kønnet er sat"}
+                                  for n in sorted(svar - set(ved))]
 
     def _godkendelse_input_bytes(self) -> bytes:
         sti, sha = self.filer["godkendelse_input"]
@@ -1732,16 +1771,66 @@ class _Rygrad:
 
     def _godkendelse_raekker(self, data: dict, disposition: list, par: list) -> "tuple[list, int]":
         """Hovedgodkendelsens rækker af gate A, pakken, udvælgerens data og inputfilens dispositioner og par, og antallet af vielser, der
-        overlades til tillægget. Bruges både, når manifestet bygges, og når det frosne efterprøves."""
+        overlades til tillægget. Bruges både, når manifestet bygges, og når det frosne efterprøves. Ethvert svar i pakken skal have et modstykke
+        i importen og må ikke modsige et andet: godkendelsen kan ikke ændres, så det afgøres her."""
+        self.tjek_svarnoegler(data)
         dispositioner = bim.dispositioner_fra_pakke(
             self.pakke_a, gate=self.gates["A"], doedsgraense=self.kp["doedsgraense"],
             oprettelsesposter={**self.oprettelsesposter(data["stamtavle_personas"]), **data["oprettelsesposter"]},
             doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"], elementer=[*data["disposition"], *disposition], par=[*data["par"], *par])
+        self.tjek_modsigelser(data, dispositioner)
+        self.ubrugte["godkendelse"] = bim.ubrugte_svar(self.pakke_a, dispositioner, gate=self.gates["A"], doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"])
         # »Ja« til en vielse kræver ægtefællens identitet, og den afgøres først i led B: rækken `familie` skrives derfor af tillægget. Redaktørens
         # disposition af en vielse (nn, uden_navn, ...) og klausuldispositionerne bliver her. Dækningen har et hul, til tillægget har svaret:
         # en vielse, tillægget ikke når (fx uden ægtefællepersona), standser derfor kæden før S8 i stedet for at forsvinde.
         beholdt = [d for d in dispositioner if not (d["art"] == "aegteskab" and d["vaerdi"] == bim.VIELSE_JA)]
         return beholdt, len(dispositioner) - len(beholdt)
+
+    def tjek_svarnoegler(self, data: dict) -> None:
+        """Et svar, hvis nøgle ikke findes i importen (en forældet vielsesnøgle, en forkert kopi), ville blive gemt og aldrig læst; et klausulsvar,
+        der dækker flere markører, end forekomsten har frie, ville blive afkortet. Begge dele stopper her med nøglen. En ægtefælles persona
+        findes først efter hovedgodkendelsen: her kontrolleres kun, at posten før `#` er importens; tillægget kontrollerer resten."""
+        kendt = data.get("noegler")
+        if kendt is None:   # et grundlag, der er frosset, før udvælgeren gav nøglerne
+            return
+        poster, vielser = set(kendt["poster"]), {v["noegle"] for v in kendt["vielser"]}
+        personer = {m for m, _ in kg.alle_personer(self.gates["A"])}
+        aegtefaelle = lambda n: "#" in n and n.split("#", 1)[0] in poster  # noqa: E731
+        findes = {"identitet": lambda n: n in personer or aegtefaelle(n), "koen": lambda n: n in personer or aegtefaelle(n), "doedskort_aegtefaelle": aegtefaelle,
+                  "doedskort": {d["noegle"].get("record_key") for d in data["doedsgrundlag"]}.__contains__, "slaegt": {x["record_key"] for x in data["slaegt"]}.__contains__,
+                  "hovedpost": poster.__contains__, "klausul": kendt["forekomster"].__contains__, "aegteskab": vielser.__contains__}
+        svar = svar_i_pakken(self.pakke_a)
+        stillet = {k["noegle"].get("record_key", k["noegle"].get("persona_key")) for k in data["kort"]}   # et kort, udvælgeren selv har stillet
+        ukendte = []
+        for hvad, n, _ in svar:
+            if n not in stillet and not findes[hvad](n):
+                nu = sorted(v for v in vielser if hvad == "aegteskab" and v.split("#")[0] == n.split("#")[0])
+                ukendte.append(f"{hvad} {vis_noegle(n)}" + (f" (vielsen har nu nøglen {nu[0]})" if nu else ""))
+        _krav(not ukendte, "KAEDE_SVAR_UKENDT_NOEGLE", f"{len(ukendte)} svar i afgørelsespakken har ingen modpart i importen og ville ikke få virkning: "
+              f"{'; '.join(ukendte[:3])}; ret nøglen, eller fjern svaret")
+        for hvad, n, valg in svar:
+            m = KLAUSUL_VALG_RE.fullmatch(valg) if hvad == "klausul" else None
+            if m is not None and int(m.group(2)) > kendt["forekomster"][n]:
+                egne = sorted(v["noegle"] for v in kendt["vielser"] if n in v["forekomster"])
+                raise KaedeFejl("KAEDE_SVAR_FOR_MANGE_MARKOERER", f"klausul {vis_noegle(n)}: svaret dækker {m.group(2)} ægteskabsmarkører, men forekomsten har kun "
+                                f"{kendt['forekomster'][n]} uden forslag; sæt tallet ned, eller fjern svaret"
+                                + (f". Et forslag afgøres med en disposition på vielsen (aegteskab): {', '.join(egne[:3])}" if egne else ""))
+
+    def tjek_modsigelser(self, data: dict, raekker: list) -> None:
+        """To svar om samme ægteskab, som ikke kan gælde begge: `familie`, eller en person valgt til ægtefællen, når vielsen er disponeret eller posten
+        ikke oprettes. Tillægget når ikke ægtefællen, så det ene svar ville blive overset. (Ægtefællens nøgle er først kendt i kørsel 2.)"""
+        ikke_oprettet = {d["noegle"] for d in raekker if d["art"] == "hovedpost" and d["vaerdi"] == {"grund": "ikke_oprettet"}}
+        disponeret = {d["noegle"] for d in raekker if d["art"] == "aegteskab" and d["vaerdi"].get("valg") == "disposition"}
+        svar = svar_i_pakken(self.pakke_a)
+        ja = {n for hvad, n, valg in svar if hvad == "aegteskab" and valg == "familie"}
+        valgt = {n for hvad, n, valg in svar if hvad == "identitet" and valg != kg.OPRET_IKKE}
+        for v in data.get("noegler", {}).get("vielser", []):
+            post = next((x for x in v["poster"] if x in ikke_oprettet), None)
+            hvorfor = f"posten {post} er ikke_oprettet" if post is not None else "vielsen er disponeret"
+            _krav(post is None or v["noegle"] not in ja, "KAEDE_SVAR_MODSIGES", f"aegteskab {v['noegle']} er besvaret »familie«, men {hvorfor}; ret det ene svar")
+            ramt = [a for a in v["aegtefaeller"] if a in valgt] if post is not None or v["noegle"] in disponeret else []
+            _krav(not ramt, "KAEDE_SVAR_MODSIGES", f"identitet {', '.join(ramt)}: ægtefællen er besvaret med en person, men {hvorfor} "
+                  f"(aegteskab {v['noegle']}); vælg opret_ikke, fjern svaret, eller ret dispositionen")
 
     @staticmethod
     def _uden_udfald(data: dict, raekker: list) -> list:
@@ -1763,7 +1852,7 @@ class _Rygrad:
     def tjek_huller(self, data: dict, raekker: list) -> None:
         """De dækningshuller, kun hovedgodkendelsen kan lukke, vises, før den fryses: gaten kommer først efter S5-S7, og godkendelsen kan ikke
         ændres, så et hul dér koster fortryd og kørsel 2. Reglerne er import_daeknings: en hovedpostdisposition lukker hovedposten, `ikke_oprettet`
-        også postens ægteskaber og klausuler, og en klausuldisposition højst forekomstens frie markører. Vielserne med forslag afgøres i pakken
+        også postens ægteskaber og klausuler, og en klausuldisposition forekomstens frie markører (tjek_svarnoegler afviser flere). Vielserne med forslag afgøres i pakken
         eller tillægget og er ikke med. Uddata har kun nøgler; klausulerne står i en privat fil."""
         hovedpost = {d["noegle"]: d["vaerdi"]["grund"] for d in raekker if d["art"] == "hovedpost"}
         klausul = {d["noegle"]: d["vaerdi"]["daekker"] for d in raekker if d["art"] == "aegteskab" and d["noegle"].startswith("klausul:")}
@@ -1779,7 +1868,7 @@ class _Rygrad:
                 aabne.append({"record_key": rk, "art": "hovedpost", "hul": 1, "svar": svar(rk)})
             if h["uden_klausuler"]:
                 aabne.append({"record_key": rk, "art": "klausuler", "hul": 1, "svar": svar(rk)})
-            frie = [(f, f["frie"] - min(f["frie"], klausul.get("klausul:" + f["occurrence_key"], 0))) for f in h["forekomster"]]
+            frie = [(f, f["frie"] - klausul.get("klausul:" + f["occurrence_key"], 0)) for f in h["forekomster"]]
             frie = [(f, n) for f, n in frie if n > 0]
             if frie:
                 aabne.append({"record_key": rk, "art": "aegteskab", "hul": sum(n for _, n in frie), "fil": str((self.proeve / GODKENDELSE_HULLER).relative_to(self.basis)),
@@ -1817,22 +1906,47 @@ class _Rygrad:
               "svar på kortet, eller ret personen i redaktionen")
 
     # -- tillægget (led B) -------------------------------------------------------------------------------------------
+    def tjek_tillaeg_svar(self, data: dict, raekker: "list | None" = None) -> None:
+        """Hvert svar om en ægtefælle skal høre til en, tillægget afgør, og et `familie` skal give et ægteskab. Uden `raekker` kun det første
+        (før kortene stilles). Tillægget er ikke skrevet endnu, så et svar uden virkning kan stadig rettes."""
+        afgoeres = {a["persona_key"] for a in data["aegtefaeller"]}
+        hovedposter = {m for m, _ in kg.alle_personer(self.gates["A"])}
+        svar = svar_i_pakken(self.pakke)
+        ukendte = sorted({n for hvad, n, _ in svar if n not in afgoeres and (hvad == "doedskort_aegtefaelle" or (hvad == "identitet" and n not in hovedposter))})
+        _krav(not ukendte, "KAEDE_SVAR_UKENDT_NOEGLE", f"{len(ukendte)} ægtefæller i afgørelsespakken afgøres ikke af tillægget (ukendte, eller deres vielse "
+              f"eller post er disponeret), så svarene ville ikke få virkning: {', '.join(map(vis_noegle, ukendte[:3]))}; ret nøglen, eller fjern svarene")
+        if raekker is None:
+            return
+        ved = {d["noegle"]: d["vaerdi"] for d in raekker if d["art"] == "aegteskab"}
+        uden = sorted(n for hvad, n, valg in svar if hvad == "aegteskab" and valg == "familie" and ved.get(n) != bim.VIELSE_JA)
+        _krav(not uden, "KAEDE_SVAR_MODSIGES", f"aegteskab {', '.join(map(vis_noegle, uden[:3]))} er besvaret »familie«, men tillægget giver ikke ægteskabet: "
+              "ægtefællen er ikke oprettet eller bundet (opret_ikke eller »nej« på dødskortet) eller står ikke i tillægget; ret det ene svar")
+        personer = {d["noegle"] for d in raekker if d["art"] == "identitet"}
+        self.ubrugte["tillaeg"] = [{"art": "doedsgrundlag", "noegle": a["noegle"], "grund": "ægtefællen er taget ud og bliver ikke oprettet"}
+                                   for a in self.pakke["afgoerelser"] if a["noegle"].get("klasse") == "person_from_persona" and a["valg"] == "afdoed"
+                                   and a["noegle"].get("persona_key") in afgoeres - personer]
+
     def _tillaeg_raekker(self, data: dict) -> list:
         """Tillæggets rækker af gate B, pakken og udvælgerens data."""
+        self.tjek_tillaeg_svar(data)
         try:
-            return bim.tillaeg_dispositioner(self.pakke, gate=self.gates["B"], doedsgraense=self.kp["doedsgraense"],
+            raekker = bim.tillaeg_dispositioner(self.pakke, gate=self.gates["B"], doedsgraense=self.kp["doedsgraense"],
                                              aegtefaeller=data["aegtefaeller"], hovedposter=data["hovedposter"])
         except bim.ManifestFejl as fejl:
             ved = {a["persona_key"]: a for a in data["aegtefaeller"]}
             self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {"navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
                 v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]})
             raise
+        self.tjek_tillaeg_svar(data, raekker)
+        return raekker
 
     def tillaeg_element(self, data: dict) -> "dict | None":
         """Tillægsgodkendelsen som ét element, eller None, når ingen ægtefælle er uafgjort (trinnet er så tomt, uden serverkald)."""
-        if not data["aegtefaeller"] and not self.gates["B"]["klynger"]:
-            return None
         base = data["base"]
+        if not data["aegtefaeller"] and not self.gates["B"]["klynger"]:
+            if base is not None:   # også et tomt tillæg: et svar om en ægtefælle ville ellers blive overset
+                self.tjek_tillaeg_svar(data, [])
+            return None
         if base is None and self.modus == "dry-run":   # intet er anvendt endnu (fx kørsel 2, hvor ægtefællerne står i skelettet)
             return None
         _krav(base is not None and base["s3_pakke_sha256"] == self.s3_pakke_sha, "KAEDE_TILLAEG_GRUNDLAG_AFVIGER",
@@ -1874,6 +1988,7 @@ class _Rygrad:
         _krav(not aendret, "KAEDE_TILLAEG_AENDRET",
               f"afgørelsespakken giver andre rækker end det frosne tillæg for {len(aendret)} nøgler, fx {', '.join(aendret[:3])}; sæt valgene "
               f"tilbage, eller slet {self._tillaeg_filer()}, hvis tillægget ikke er anvendt (et anvendt tillæg kan ikke ændres; fortryd importen)")
+        self.tjek_tillaeg_svar(grundlag, frosne)   # et svar uden række (en ukendt ægtefælle, et `familie`) er ikke set af sammenligningen
 
     def _tillaeg_filer(self) -> str:
         nr = next(i for i, t in enumerate(RYGRAD_TRIN) if t.get("tillaeg"))
@@ -1967,9 +2082,11 @@ class _Rygrad:
 
     def _udeladelser(self, navn: str, filnavn: str) -> dict:
         """Rapportens felter for det, trinnet ikke skriver, så et menneske ser det før frysningen: `udeladt` (udvælgerens antal) og `sprunget_over`
-        ({klasse: {grund: antal}}; for et frosset trin tallene fra frysningen). Kun faste ord og tal, aldrig navne eller nøgler."""
+        ({klasse: {grund: antal}}; for et frosset trin tallene fra frysningen), kun faste ord og tal. `ubrugte_svar` er de svar, et andet svar gør
+        overflødige, med kortets nøgle ({art, noegle, grund}); aldrig navne."""
         sprunget = self.sprunget.get(navn) or self.indeks.get(filnavn, {}).get("sprunget_over")
-        return {**({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {}), **({"sprunget_over": sprunget} if sprunget else {})}
+        return {**({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {}), **({"sprunget_over": sprunget} if sprunget else {}),
+                **({"ubrugte_svar": self.ubrugte[navn]} if self.ubrugte.get(navn) else {})}
 
     def runner_trin(self, nr: int, trin: dict) -> None:
         navn = trin["navn"]

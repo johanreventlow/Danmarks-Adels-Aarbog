@@ -95,9 +95,10 @@ def main() -> None:
             assert {tuple(s["struktur_noegler"]) for s in data["slaegt"]} == {(egen,)}, f"{fil}: slægtskortet tilbyder fremmede slægter"
             # Hullerne, der vises før godkendelsen, er dækningsgatens: samme poster, samme markørregel og samme antal frie markører. Regnes for alle
             # fixturens importer uafhængigt af udvælgeren: gatens ægteskabsantal pr. post er markørerne, og forslagene trækkes fra pr. klausul.
-            i_alt = 0
+            i_alt = vielser_i_alt = 0
             for n, imp in importer.items():
-                h = {x["record_key"]: x for x in json.loads(psql(str(SCRIPTS / fil), "-v", f"import_id={imp}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))["huller"]}
+                svar = json.loads(psql(str(SCRIPTS / fil), "-v", f"import_id={imp}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))
+                h, kendt = {x["record_key"]: x for x in svar["huller"]}, svar["noegler"]
                 gate = [x.split("|") for x in psql(f"SELECT record_key,art,antal FROM private.import_daekning('{imp}')").splitlines()]
                 antal = {rk: int(a) for rk, art, a in gate if art == "aegteskab"}
                 forslag = {x[0]: (int(x[1]), int(x[2])) for x in (l.split("|") for l in psql(
@@ -112,7 +113,17 @@ def main() -> None:
                 assert {rk for rk, x in h.items() if x["uden_klausuler"]} == {rk for rk, art, _ in gate if art == "klausuler"}, f"{n}: poster uden klausuler"
                 assert all(sum(bim.aegteskab_markoerer(k) for k in f["klausuler"]) >= f["frie"] for x in h.values() for f in x["forekomster"]), f"{n}: Pythons markørregel"
                 i_alt += sum(frie.values())
-            assert i_alt > 0, "fixturen har ingen frie markører"
+                # Nøglerne, redaktørens svar kontrolleres mod: gatens poster, de samme frie markører (også 0) og de vielser, dækningen tæller som forslag.
+                assert kendt["poster"] == sorted({rk for rk, art, _ in gate if art == "hovedpost"}), f"{n}: poster"
+                assert {o: a for o, a in kendt["forekomster"].items() if a} == {f["occurrence_key"]: f["frie"] for x in h.values() for f in x["forekomster"]}, f"{n}: forekomster"
+                egne = {x.split("|")[0]: x.split("|")[1] for x in psql(
+                    "SELECT private.import_vielse_noegle(ic.id),r.record_key FROM private.interpretation_current ic JOIN private.interpretation_observation io ON "
+                    "io.interpretation_id=ic.id AND io.ordinal=1 AND io.evidence_role='supporting' JOIN private.source_observation o ON o.id=io.observation_id JOIN "
+                    "private.source_record_anchor_current a ON a.occurrence_id=o.occurrence_id AND a.decision_status='accepted' JOIN private.source_record r ON "
+                    "r.id=a.source_record_id WHERE ic.source_id=%d AND ic.predicate='relation.marriage' AND ic.status<>'rejected'" % PROFIL["source_id"]).splitlines()}
+                assert {v["noegle"]: v["poster"] for v in kendt["vielser"]} == {k: [rk] for k, rk in egne.items() if rk in kendt["poster"]}, f"{n}: vielser"
+                vielser_i_alt += len(kendt["vielser"])
+            assert i_alt > 0 and vielser_i_alt > 0, "fixturen har ingen frie markører eller ingen vielser"
             print(f"OK huller (frie markører i alt: {i_alt})")
         print(f"OK {fil}: {len(data.get('elementer', data.get('doedsgrundlag')))}")
     # Task 20h: navneparrene. `-v navnepar` (driveren, fra godkendelsens inputfil) gør børn, hvis eneste par er et navnepar, til børn med

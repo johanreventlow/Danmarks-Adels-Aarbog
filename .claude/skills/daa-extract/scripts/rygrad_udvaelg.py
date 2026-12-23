@@ -30,7 +30,7 @@ RAMME = {"import_id", "koersel", "kort"}
 FORM_NOEGLER = {"elementer": {"elementer"}, "manifest": {"manifest"},
                 "tillaeg": {"base", "hovedposter", "aegtefaeller", "udeladt"},
                 "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester", "stamtavle_personas",
-                                "huller"}}
+                                "huller", "noegler"}}
 #: Nøgler ud over rammen, som kun hører til en klasse i elementformen.
 #: `udeladt` (person_from_persona, V4): antallet af poster uden gyldig placering eller dødsgrundlag, som udvælgeren ikke tager med (kun et antal).
 KLASSE_NOEGLER = {"fact_create": {"personer"}, "koen_rule": {"antal_kilder"}, "person_from_persona": {"udeladt"}}
@@ -170,6 +170,13 @@ def valider_udvaelg(klasse: "str | tuple[str, ...]", data: Any, *, form: str = "
                   and all(isinstance(f, dict) and set(f) == {"occurrence_key", "frie", "klausuler"} and _tekst(f["occurrence_key"])
                           and _heltal(f["frie"]) and f["frie"] >= 1 and isinstance(f["klausuler"], list) and f["klausuler"]
                           and all(_tekst(t) for t in f["klausuler"]) for f in h["forekomster"]), f"huller[{i}] er ugyldig")
+        n = data["noegler"]
+        _krav(isinstance(n, dict) and set(n) == {"poster", "forekomster", "vielser"} and isinstance(n["poster"], list) and all(map(_tekst, n["poster"]))
+              and isinstance(n["forekomster"], dict) and all(_heltal(x) and x >= 0 for x in n["forekomster"].values()) and isinstance(n["vielser"], list)
+              and all(isinstance(v, dict) and set(v) == {"noegle", "forekomster", "poster", "aegtefaeller"} and isinstance(v["noegle"], str)
+                      and bim.VIELSE_NOEGLE_RE.fullmatch(v["noegle"]) and v["poster"]
+                      and all(isinstance(v[f], list) and all(map(_tekst, v[f])) for f in ("forekomster", "poster", "aegtefaeller")) for v in n["vielser"]),
+              "noegler er ugyldig")
         # SQL giver S3-batchene som {batch_id, manifest_text_sha256} (teksten har serveren kun som sha); driveren parrer dem med filer.
         _krav(all(isinstance(b, dict) and set(b) == {"batch_id", "manifest_text_sha256"} and bim._uuid(b["batch_id"])
                   and bim._hex(b["manifest_text_sha256"]) for b in data["s3_manifester"]), "s3_manifester er ugyldig")
