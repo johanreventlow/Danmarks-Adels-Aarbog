@@ -158,7 +158,15 @@ def kilder_klynger():
     return k
 
 
-FIXTURER = {"enkle": kilder, "klynger": kilder_klynger}
+def kilder_familie():
+    """Som kilder_klynger(), men med familieled, som svarene kan gøre umulige: III-9 er barn af LOES (de kan være samme person), I-2 står som barn hos både
+    I-1 og I-3, og II-7 er forælder til III-13, som ægtefællerne Gyda og Hylleborg kan være samme person som."""
+    k = kilder_klynger()
+    k["par"] += [_par("III-9", LOES), _par("I-2", "I-3"), _par("III-13", "II-7")]
+    return k
+
+
+FIXTURER = {"enkle": kilder, "klynger": kilder_klynger, "familie": kilder_familie}
 
 
 def ark(k=None, **kw):
@@ -427,7 +435,7 @@ def test_fuldt_ark_giver_en_pakke_kaeden_tager_uden_aabne_kort():
     assert "måling" not in json.dumps(pakke, ensure_ascii=False)
 
 
-@pytest.mark.parametrize("fixtur", ["enkle", "klynger"])
+@pytest.mark.parametrize("fixtur", FIXTURER)
 def test_tilfaeldige_svar_giver_altid_en_pakke_kaeden_tager(fixtur):
     """Ethvert sæt svar, arket regner for færdigt, skal kunne bygges af kædens egne funktioner; ellers opdages fejlen først i importen. Er noget
     ubesvaret (»ved ikke« uden for personerne), står netop det tilbage i kæden."""
@@ -468,9 +476,9 @@ def _konflikter(a, **svar):
     return [g for g, _ in udled(a, **_valg(a, **svar))["konflikter"]]
 
 
-def _tving(k, a, **svar):
-    """Kædens svar på et sæt svar, arket selv ville afvise: hvert svar bliver til en afgørelse uden arkets regler."""
-    pakke, _ = _pakke(a, svarfil(a, alle_gyldige(a), GRP(a)), aktuelt=a)
+def _tving(k, a, grund=None, **svar):
+    """Kædens svar på et sæt svar, arket selv ville afvise: hvert svar bliver til en afgørelse uden arkets regler (`grund`: svar, arket godt må se)."""
+    pakke, _ = _pakke(a, svarfil(a, {**alle_gyldige(a), **_valg(a, **(grund or {}))}, GRP(a)), aktuelt=a)
     q = {q["id"]: q for q in spm(a)}
     for i, v in _valg(a, **svar).items():
         pakke["afgoerelser"] = [x for x in pakke["afgoerelser"] if x["noegle"] != q[i]["noegle"]]
@@ -541,6 +549,36 @@ def test_samme_aegteskab_i_begge_aegtefaellers_poster_er_en_modstrid():
     assert _konflikter(a, **{RIKKE: "ny_person", TOVE: "klynge"}) == []
     kort = _tving(k, a, **{RIKKE: f"klynge:{P}II-8", TOVE: "klynge", "d:" + TOVE: "afdoed"})
     assert {x["noegle"]["persona_key"] for x in kort} == {RIKKE, TOVE} and "samme par" in kort[0]["grund"]
+
+
+@pytest.mark.parametrize("svar, konflikt, kode", [
+    ({"I-4": "klynge", LOES: "klynge", "III-9": "klynge"}, None, None),   # to med plads: reglen om gruppen kommer først
+    ({"I-4": "opret_ikke", LOES: "klynge", "III-9": "klynge"}, "barn_er_foraelder", "KAEDE_FAMILIE_SAMME_PERSON"),
+    ({"I-4": "ny_person", LOES: "ny_person", "III-9": "ny_person", "I-1": "ny_person", "I-3": "ny_person", "d:I-3": "afdoed", "d:I-2": "afdoed"}, "barn_to_gange", "KAEDE_FAMILIE_TO_FORAELDRE"),
+    ({"I-1": "kort_samme:71", "I-3": "ny_person", "d:I-3": "afdoed", "d:I-2": "afdoed"}, None, None),   # kun det ene led bliver skrevet
+    ({"I-1": "ny_person", "I-3": "opret_ikke"}, None, None),
+    ({GYDA: f"klynge:{P}III-13", "I-3": "opret_ikke"}, "barn_som_aegtefaelle", "KAEDE_FAMILIE_SAMME_PERSON"),
+])
+def test_umulige_familier_er_en_modstrid_i_arket_og_et_stop_i_kaeden(svar, konflikt, kode):
+    """Serveren afviser dem først i S8 (FAMILY_CREATE_BARN_KONFLIKT, FAMILY_MARRIAGE_AFVIGER), når godkendelserne er låst."""
+    k = kilder_familie()
+    a = ark(k)
+    fundet = [g for g in _konflikter(a, **svar) if g.startswith("barn_")]
+    assert fundet == ([konflikt] if konflikt else [])
+    if kode:
+        with pytest.raises(rc.KaedeFejl, match=kode):
+            _tving(k, a, {"I-3": "opret_ikke"}, **svar)
+
+
+def test_umulig_familie_uden_kort_siges_naar_arket_bygges():
+    """Afgør programmet selv alle tre, kan intet svar løse det: parret skal rettes i krydstjekket."""
+    k = kilder_klynger()
+    k["par"] += [_par("III-13", "I-5"), _par("III-13", "I-6")]
+    for d in k["godkendelse"]["doedsgrundlag"]:
+        if d["noegle"]["record_key"] == "I-5":
+            d.update(grundlag=_dg(P + "I-5", (1440,)), tekster=[])
+    with pytest.raises(ka.ArkFejl, match="ARK_FAMILIE_UMULIG"):
+        ark(k)
 
 
 def test_en_post_der_ikke_oprettes_kan_ikke_vaere_aegtefaellen():
@@ -874,7 +912,7 @@ def _node(tmp_path, udtryk, a, saet, bekr):
     return json.loads(subprocess.run([node, str(js), str(tmp_path / "i.json")], capture_output=True, text=True, check=True).stdout)
 
 
-@pytest.mark.parametrize("fixtur", ["enkle", "klynger"])
+@pytest.mark.parametrize("fixtur", FIXTURER)
 def test_browserens_regler_er_de_samme_som_indlaesningens(tmp_path, fixtur):
     """Arkets JavaScript og indlæseren udleder det samme af de samme svar; ellers kunne arket melde færdigt, og indlæsningen afvise."""
     a, r = ark(FIXTURER[fixtur]()), random.Random(7)

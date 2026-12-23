@@ -73,7 +73,11 @@ SPAERRET = {"hovedperson_findes": "Kan ikke vælges: den person, bogen gifter ve
 KONFLIKTER = {"klynge_alene": "Du har svaret, at posten er samme person som andre i gruppen, men ingen af de andre er med. Mindst to skal have det svar; ellers ret dette.",
               "klynge_uden_post": "Gruppen kan kun blive til én person, når netop én af de poster, der er med, har en plads i stamtavlen. Ret svarene i gruppen.",
               "samme_par": "Med dine svar ville importen lave det samme ægteskab to gange mellem de samme to personer. Behold det ene kort, og vælg »Opret ikke personen« på det andet.",
-              "gift_med_sig_selv": "Med dine svar ville en person blive gift med sig selv. Ret det ene svar."}
+              "gift_med_sig_selv": "Med dine svar ville en person blive gift med sig selv. Ret det ene svar.",
+              "barn_er_foraelder": "Bogen siger, at den ene af de to er barn af den anden, men med dine svar bliver de samme person. Ret det ene svar.",
+              "barn_som_aegtefaelle": "Med dine svar ville en person blive gift med sit eget barn. Vælg et andet svar for ægtefællen.",
+              "barn_to_gange": "Bogen nævner barnet hos to forældre, der begge får deres egen side, og importen kan kun skrive barnet ét sted. Vælg »Opret ikke personen« på en af de tre; er alle "
+                               "tre rigtige, så sig det til den, der kører importen: så kan det ene led tages ud i stedet."}
 AAR_RE = re.compile(r"\b1[0-9]{3}\b|\b20[0-9]{2}\b")
 STILLES_IGEN = "Intet afgøres nu. Spørgsmålet stilles igen, og importen venter på svaret."
 
@@ -467,7 +471,8 @@ class _Bygger:
         vist = {k["persona_key"] for k in kort}
         personer = {m: {"led": g["led"], "gaten": self.gaten[m], "input_sha256": self.identitet(m)["input_sha256"], "post": self.postnoegle(m),
                         "hovedpersoner": self.hovedpersoner(m) if m in self.aegtefaeller else [], "egne": self.egne(m)} for m, (g, _) in self.gate.items()}
-        return kort, [g for g in grupper if vist & set(g["personer"])], personer, self.klynger
+        par = [[self.persona[b], self.persona[f]] for b, f in self.par]
+        return kort, [g for g in grupper if vist & set(g["personer"])], personer, self.klynger, par
 
     def hovedpersonens_aar(self, h: str) -> "str | None":
         aar = (self.dg.get(h) or {}).get("grundlag", {}).get("aarstal") or []
@@ -479,20 +484,24 @@ def byg_ark(kilder: dict, *, opdigtet: bool = False) -> dict:
     _krav("par" in kilder and "par" in kilder["godkendelse"], "ARK_KILDER_UGYLDIGE", "kilderne mangler forældreparrene; byg arket igen")
     _krav(not kilder["godkendelse"]["kort"] and not (kilder["tillaeg"] or {}).get("kort"), "ARK_KORT_UKENDT", "udvælgeren har stillet kort, arket ikke kan vise")
     try:
-        kort, grupper, personer, klynger = _Bygger(kilder).byg()
+        kort, grupper, personer, klynger, par = _Bygger(kilder).byg()
     except (kg.GateFejl, bim.ManifestFejl) as fejl:
         raise ArkFejl(fejl.kode, "kædens filer kan ikke læses som kort") from None
     antal = Counter(q["id"] for k in kort for q in k["spoergsmaal"])
     _krav(all(n == 1 for n in antal.values()), "ARK_DUBLET", "samme kort står to gange")
-    return {"skema": ARK_SKEMA, "opdigtet": opdigtet, "kilde": {k: kilder.get(k) for k in ("import_id", "koersel", "base", "profiler")}, "grunde": GRUNDE,
+    ark = {"skema": ARK_SKEMA, "opdigtet": opdigtet, "kilde": {k: kilder.get(k) for k in ("import_id", "koersel", "base", "profiler")}, "grunde": GRUNDE,
             "spaerretekster": SPAERRET, "konflikttekster": KONFLIKTER, "grupper": grupper, "klynger": klynger, "personer": personer, "kort": kort,
-            "tidligere": _forudfyld(kilder.get("tidligere"), kort, grupper)}
+            "par": par, "tidligere": _forudfyld(kilder.get("tidligere"), kort, grupper)}
+    umulige = [g for g, ramt in udled(ark, {}, [])["konflikter"] if not ramt]
+    _krav(not umulige, "ARK_FAMILIE_UMULIG", f"{len(umulige)} familieled kan ikke skrives, og intet kort kan løse det (KAEDE_FAMILIE_TO_FORAELDRE eller KAEDE_FAMILIE_SAMME_PERSON); "
+          "afgør parret som par_forkert i krydstjekket")
+    return ark
 
 
 # --- reglerne mellem kortene (samme regler i kort_ark.html; test_browserens_regler_er_de_samme_som_indlaesningens) -------------------
 
 def udled(ark: dict, svar: dict, bekraeftelser: list) -> dict:
-    """Det, svarene ({spørgsmål: valg}) betyder for hinanden, efter kædens regler (kandidatgate, _identitetsraekker, _oprettelsespost_led_b, _dobbeltpar_kort):
+    """Det, svarene ({spørgsmål: valg}) betyder for hinanden, efter kædens regler (kandidatgate, _identitetsraekker, _oprettelsespost_led_b, _dobbeltpar_kort, familie_fejl):
     {tilstand: {spørgsmål: [aaben|besvaret|overfloedig|umulig, grund]}, ude: personaer, svarene tager ud, afledt_ude: ægtefæller, importen så ikke kan
     oprette, spaerret: {spørgsmål: {valg: grund}} for de valg, et andet svar udelukker, konflikter: [[grund, [kort, ...]]], mangler_bekraeftelse: [gruppe]}."""
     personer, kort = ark["personer"], {k["persona_key"]: k for k in ark["kort"] if k["persona_key"]}
@@ -555,6 +564,19 @@ def udled(ark: dict, svar: dict, bekraeftelser: list) -> dict:
         elif m not in ude and (valgt[m] or "").startswith("kort_samme:"):
             grundlag[m] = "person " + valgt[m].split(":", 1)[1]
 
+    def kortene(ms) -> list:   # de af kortene, hvor et svar kan løse det
+        return sorted({kort[m]["id"] for m in ms if find(m, "identitet") or find(m, "doedsgrundlag")})
+
+    led, familier = set(), {}   # familieleddene efter svarene (run_import_chain.familie_fejl og tjek_tillaeg_familier)
+    for b, f in ark["par"]:
+        if b in grundlag and f in grundlag:
+            led.add(_kanonisk(sorted([grundlag[b], grundlag[f]])))
+            if grundlag[b] == grundlag[f]:
+                konflikter.append(["barn_er_foraelder", kortene([b, f])])
+            if grundlag[b] == "post " + b and grundlag[f].startswith("post "):
+                familier.setdefault(b, []).append(f)
+    konflikter += [["barn_to_gange", kortene([b, *f])] for b, f in sorted(familier.items()) if len(f) > 1]
+
     def oprettes(post: str) -> "bool | None":
         return False if post in ude else None if post not in grundlag else grundlag[post] == "post " + post
 
@@ -595,7 +617,10 @@ def udled(ark: dict, svar: dict, bekraeftelser: list) -> dict:
             grundlag[m] = "post " + post[0]
         for h in p["hovedpersoner"]:
             if h in grundlag:
-                par.setdefault(_kanonisk(sorted([grundlag[h], grundlag[m]])), []).append((m, grundlag[h] == grundlag[m]))
+                n = _kanonisk(sorted([grundlag[h], grundlag[m]]))
+                if n in led and grundlag[h] != grundlag[m]:
+                    konflikter.append(["barn_som_aegtefaelle", kortene([m])])
+                par.setdefault(n, []).append((m, grundlag[h] == grundlag[m]))
     for _, ms in sorted(par.items()):
         if len(ms) > 1 or ms[0][1]:
             konflikter.append(["gift_med_sig_selv" if ms[0][1] else "samme_par", sorted({kort[m]["id"] for m, _ in ms if m in kort})])

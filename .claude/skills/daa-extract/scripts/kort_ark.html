@@ -113,6 +113,14 @@ function udled(ark, svar, bekraeftelser) {
     if (valgt[m] === "ny_person") grundlag[m] = "post " + m;
     else if (tekst(valgt[m]).startsWith("kort_samme:")) grundlag[m] = "person " + valgt[m].slice(11);
   }
+  const kan = (ms) => [...new Set(ms.filter((m) => find(m, "identitet") || find(m, "doedsgrundlag")).map((m) => kort[m].id))].sort();
+  const familieled = new Set(), familier = {};
+  for (const [b, f] of ark.par) if (har(grundlag, b) && har(grundlag, f)) {
+    familieled.add(JSON.stringify([grundlag[b], grundlag[f]].sort()));
+    if (grundlag[b] === grundlag[f]) konflikter.push(["barn_er_foraelder", kan([b, f])]);
+    if (grundlag[b] === "post " + b && grundlag[f].startsWith("post ")) (familier[b] = familier[b] || []).push(f);
+  }
+  for (const b of Object.keys(familier).sort()) if (familier[b].length > 1) konflikter.push(["barn_to_gange", kan([b, ...familier[b]])]);
   const oprettes = (p) => ude.has(p) ? false : !har(grundlag, p) ? null : grundlag[p] === "post " + p;
   const muligPost = (l) => { const ja = l.filter((x) => oprettes(x) === true).length; return ja === 1 || (ja === 0 && l.some((x) => oprettes(x) === null)); };
   const par = {};
@@ -142,6 +150,7 @@ function udled(ark, svar, bekraeftelser) {
     }
     for (const h of p.hovedpersoner) if (har(grundlag, h)) {
       const n = JSON.stringify([grundlag[h], grundlag[m]].sort());
+      if (familieled.has(n) && grundlag[h] !== grundlag[m]) konflikter.push(["barn_som_aegtefaelle", kan([m])]);
       (par[n] = par[n] || []).push([m, grundlag[h] === grundlag[m]]);
     }
   }
