@@ -41,7 +41,8 @@ kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en s
 forskellen, parrets kilde og for en klausulafledt afvigelse klausulens forekomst, spænd og reference; afvigerens
 ``input_sha256`` i rapporten). Hver afvigelse står for sig (én pr. barn, forælder, forskel og klausul), og der må højst
 være én afgørelse pr. record. En afgørelse, der ikke passer til en aktuel afvigelse, står i
-``krydstjek.forældede_afgoerelser`` og stopper kæden før S4 (``KAEDE_KRYDSTJEK_SVAR_FORAELDET``). ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
+``krydstjek.forældede_afgoerelser`` og stopper kæden før S4 (``KAEDE_KRYDSTJEK_SVAR_FORAELDET``); er filen allerede bundet (S4 er
+passeret), stopper kun et forældet ``hold_tilbage``. ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
 netop den klausul); placeringen står i S4.
 ``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten). Vagt: nævner eksportens ``placerede`` (databasens tilstand lige før porten)
 en tilbageholdt record, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``); da eksporten er frisk, kan en
@@ -995,7 +996,10 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
                 if krydstjek["afviger"]:
                     return stop("venter_paa_krydstjek", s)
                 # Et »hold_tilbage« uden en aktuel afvigelse ville lade S4 placere posten alligevel.
+                # Er filen allerede bundet, er S4 passeret, og filen kan ikke rettes: et `par_forkert`, hvis afvigelse er væk, vises så kun i rapporten.
                 gamle = krydstjek["forældede_afgoerelser"]
+                if (basis / KRYDSTJEK_BUNDET).exists() and laes_krydstjek_bundet(basis) == krydstjek_afgoerelser_sha:
+                    gamle = krydstjek["forældede_hold_tilbage"]
                 _krav(not gamle, "KAEDE_KRYDSTJEK_SVAR_FORAELDET", f"{len(gamle)} svar i krydstjekkets afgørelsesfil passer ikke til en aktuel afvigelse og ville "
                       f"ikke få virkning, fx {', '.join(map(vis_noegle, gamle[:3]))}; fjern dem, eller svar igen på den aktuelle afvigelse")
                 _bind_krydstjek(basis, krydstjek_afgoerelser_sha)

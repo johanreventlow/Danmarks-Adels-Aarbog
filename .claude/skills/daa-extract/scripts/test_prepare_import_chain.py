@@ -1093,6 +1093,23 @@ def test_et_krydstjeksvar_bliver_ikke_foraeldet_af_at_s4_er_skrevet(inputs, tmp_
     assert res["status"] == "faerdig" and res["krydstjek"]["forældede_afgoerelser"] == [], res
 
 
+@pytest.mark.parametrize("valg", ["hold_tilbage", "par_forkert"])
+def test_et_foraeldet_krydstjeksvar_i_den_bundne_fil(inputs, tmp_path, valg):
+    """Filen er bundet, og afvigelsen er siden forsvundet: filen kan ikke rettes, så et forældet `par_forkert` vises kun. Et forældet `hold_tilbage` stopper stadig."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: valg})
+    assert _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)["status"] == "faerdig"
+    nu = {**json.loads(options["psql"].svar[1]), "klausuler": [], "placerede": []}
+    res = _koer(kopi, S3Runner(options["s3_manifester"]), **{**options, "psql": FakePsql(nu)}, **afg)
+    assert res["krydstjek"]["forældede_afgoerelser"] == [b_key]
+    if valg == "par_forkert":
+        assert res["status"] == "faerdig", res
+    else:
+        assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_SVAR_FORAELDET"), res
+
+
 def test_par_forkert_beholder_placering(inputs, tmp_path):
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
     options.update(_eksport(tmp_path, kopi, f_key))
