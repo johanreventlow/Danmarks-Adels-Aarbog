@@ -7,6 +7,7 @@ import {
 } from '@daa/core';
 import type { Sb } from './forside/kilder';
 import { hentKredsGeo } from './kredsGeo';
+import type { TidligtSvar } from './tidligKreds';
 import { bygModel, type ModelMedlemRaekke, type ModelPersonRaekke, type ModelRaekker } from './bygModel';
 import type { AppModel, FamilieModel, RawLineageContext, RawLineageScheme, RawLineageSchemeEntry, RawLineageSchemeEntryLineage, RawSource } from './types';
 
@@ -88,8 +89,9 @@ export function bygKreds(sb: Sb, svar: KredsRaekker): KredsModel | null {
 const grundFor = (fejl: unknown): KredsGrund =>
   erUkendtFunktion(fejl) ? 'ukendt-funktion' : (fejl as { code?: unknown } | null)?.code === '22023' ? 'over-loft' : 'fejl';
 
-// Kaster aldrig. findesIkke: ingen synlig person med det id (svaret siger ikke, om hun er skjult).
-export async function hentKreds(sb: Sb, id: string): Promise<KredsSvar> {
+// Kaster aldrig. findesIkke: ingen synlig person med det id (svaret siger ikke, om hun er skjult). tidlig: startfilens svar (tidligKreds.ts), hvis der er
+// et; det tolkes som databasens eget, og null betyder, at der spørges her.
+export async function hentKreds(sb: Sb, id: string, tidlig: Promise<TidligtSvar | null> | null = null): Promise<KredsSvar> {
   if (!/^\d+$/.test(id)) return { findesIkke: true };
   const fuld = (grund: KredsGrund, detalje?: unknown): KredsSvar => {
     console.warn(`[kreds] ${id}: bruger den fulde model (${grund})`, ...(detalje === undefined ? [] : [detalje]));
@@ -97,7 +99,7 @@ export async function hentKreds(sb: Sb, id: string): Promise<KredsSvar> {
   };
   try {
     // Id'et som tekst: et bigint over 2^53 må ikke gå gennem Number().
-    const { data, error } = await sb.rpc('public_person_kreds', { p_person_id: id });
+    const { data, error } = (tidlig ? await tidlig : null) ?? await sb.rpc('public_person_kreds', { p_person_id: id });
     if (error) return fuld(grundFor(error), error);
     if (data === null) return { findesIkke: true };
     const svar = data as KredsRaekker;

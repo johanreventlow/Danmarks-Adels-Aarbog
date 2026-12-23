@@ -288,7 +288,7 @@ export default function Folgesvend() {
   // Personsiden viser personens kreds, undtagen for redaktøren, ved tilbagefald, og når modellen allerede er hentet (#622; se useKreds).
   const kredsen = useKreds({
     id: parsed.mode === 'person' ? parsed.personId : null,
-    klar: sessionKlar && !sessionFejl && !skifterBruger, redaktoer: erRedaktoer, harModel: model !== null,
+    klar: sessionKlar && !sessionFejl && !skifterBruger, redaktoer: erRedaktoer, gaest: session === null, harModel: model !== null,
   });
   const { kreds, tilstand, ramme } = kredsen;
   // Det, siden viser: kredsen på en personside, ellers den fulde model. Kredsens person er adressens, uanset hvilken post der er linket til.

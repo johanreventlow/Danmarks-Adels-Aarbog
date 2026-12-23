@@ -48,6 +48,7 @@ import Folgesvend from '../Folgesvend';
 import { fuldModel } from '../test/fuldModel';
 import { hentAlleSider } from '../test/hentSider';
 import { navigate } from '../router';
+import { begynd } from '../data/tidligKreds';
 
 // 1 og 2 er gift og har barnet 3; 11 er en post for 1; 9 er uden for familien.
 const ALT = raekker({
@@ -767,5 +768,46 @@ describe('slægtskabslinjens plads (opgave 9)', () => {
     await model.afvis(new Error('net'));
     expect([navn(), plads(), screen.queryByText(FEJLSIDE), screen.queryByText(LANGSOMT)]).toEqual(['Far', null, null, null]);
     expect(screen.getByText('Biografi 1')).toBeTruthy();
+  });
+});
+
+describe('startfilens tidlige svar (#622 trin 4, opgave 11): kun til en gæst', () => {
+  const TIDLIG = raekker({ personer: [personRaekke({ id: '1', visning_navn: 'Tidlig far' })] });
+  // Som i browseren: startfilen spørger, før appen tegnes.
+  const medTidligt = async () => {
+    window.history.replaceState(null, '', '/person/1');
+    const svar = udsat<Response>();
+    vi.stubGlobal('fetch', vi.fn((url: string) => (url.endsWith('public_person_kreds') ? svar.p : Promise.resolve(new Response('2')))));
+    begynd();
+    return { land: () => svar.loes(new Response(JSON.stringify(kredsSvar(TIDLIG, '1')))) };
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  test('gæst: siden vises af det, og appen spørger ikke selv', async () => {
+    const t = await medTidligt();
+    await t.land();
+    await start('/person/1');
+    expect([navn(), grundlag(), kredsKald()]).toEqual(['Tidlig far', 'kreds', []]);
+    ingenTilbagefald();
+  });
+
+  test.each([['medlem', MEDLEM, 'kreds'], ['redaktør', REDAKTOER, 'fuld']] as const)('%s: det når aldrig siden', async (_n, session, ventet) => {
+    mocks.currentSession.mockResolvedValue(session);
+    const t = await medTidligt();
+    await t.land();
+    await start('/person/1');
+    expect([navn(), grundlag()]).toEqual(['Far', ventet]);
+    expect(kredsKald()).toEqual(ventet === 'kreds' ? ['1'] : []);
+  });
+
+  test('login, mens gæstens svar er på vej: det kasseres, og medlemmet får sit eget', async () => {
+    const t = await medTidligt();
+    await start('/person/1');
+    expect(kredsKald()).toEqual([]);
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    await haendelse('SIGNED_IN', MEDLEM.userId);
+    await t.land();
+    await ro();
+    expect([navn(), grundlag(), kredsKald()]).toEqual(['Far', 'kreds', ['1']]);
   });
 });

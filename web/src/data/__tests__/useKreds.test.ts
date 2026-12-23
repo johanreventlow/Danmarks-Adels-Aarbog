@@ -2,12 +2,17 @@
 // Hvornår personsiden bruger kredsen (#622 trin 4): én test pr. linje i planens tabel, så langt den kan afgøres uden siden selv. Resten står i
 // Folgesvend.kreds.test.tsx. Kun opdigtede data.
 import { act, renderHook } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { kredsSvar, personRaekke, raekker } from '../../test/kredsSvar';
 
 const mocks = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../supabase', () => ({ supabase: { rpc: mocks.rpc, auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } } }));
+// Startfilens tidlige svar; standard: der er intet. Selve hentningen prøves i tidligKreds.test.ts.
+const { tag, kasser } = vi.hoisted(() => ({ tag: vi.fn(), kasser: vi.fn() }));
+vi.mock('../tidligKreds', () => ({ tag, kasser, tagVersion: () => null }));
 
+import { LEVETID_MS } from '../personDetaljeCache';
 import { LANGSOMT_MS, useKreds } from '../useKreds';
 
 // 1 og 2 er gift og har barnet 3; 11 er en post for 1; 9 er uden for familien.
@@ -18,7 +23,7 @@ const ALT = raekker({
 });
 const svarFor = (id: string) => ({ data: kredsSvar(ALT, id), error: null });
 type Valg = Parameters<typeof useKreds>[0];
-const GAEST: Valg = { id: '1', klar: true, redaktoer: false, harModel: false };
+const GAEST: Valg = { id: '1', klar: true, redaktoer: false, gaest: true, harModel: false };
 const brug = (valg: Partial<Valg> = {}) => {
   const r = renderHook((v: Valg) => useKreds(v), { initialProps: { ...GAEST, ...valg } });
   return { ...r, nu: () => r.result.current, skift: (v: Partial<Valg>) => { r.rerender({ ...GAEST, ...v }); } };
@@ -34,6 +39,7 @@ let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rpc.mockImplementation(async (_fn: string, a: { p_person_id: string }) => svarFor(a.p_person_id));
+  tag.mockReturnValue(null);
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -355,5 +361,100 @@ describe('klik videre: rammen fra den viste kreds', () => {
     await land();
     skift({ id: '3', klar: false });
     expect([nu().tilstand, nu().ramme]).toEqual(['venter', null]);
+  });
+});
+
+describe('det tidlige svar fra startfilen (#622 trin 4, opgave 11)', () => {
+  let tidlig: ReturnType<typeof udskudt>;
+  beforeEach(() => { tidlig = udskudt(); tag.mockImplementation((id: string) => (id === '1' ? tidlig.p : null)); kasser.mockImplementation(() => { tag.mockReset().mockReturnValue(null); }); });
+  const omdoebt = () => ({ data: kredsSvar(raekker({ personer: [personRaekke({ id: '1', visning_navn: 'Tidlig' })] }), '1'), error: null });
+
+  test('en gæst får det, og databasen spørges ikke', async () => {
+    const { nu } = brug({ gaest: true });
+    await land();
+    expect([nu().tilstand, kald()]).toEqual(['henter', []]);
+    await tidlig.loes(omdoebt());
+    expect(nu().kreds!.byId['1'].name).toBe('Tidlig');
+    expect(kald()).toEqual([]);
+  });
+
+  test('intet tidligt svar: der spørges selv', async () => {
+    const { nu } = brug({ gaest: true });
+    await tidlig.loes(null);
+    await land();
+    expect([nu().tilstand, kald()]).toEqual(['kreds', ['1']]);
+  });
+
+  test('en bruger: det kasseres, og der spørges med brugerens eget login', async () => {
+    const { nu } = brug({ gaest: false });
+    await tidlig.loes(omdoebt());
+    await land();
+    expect(nu().kreds!.byId['1'].name).not.toBe('Tidlig');
+    expect(kald()).toEqual(['1']);
+    expect(kasser).toHaveBeenCalled();
+  });
+
+  test('rollen er ikke kendt: det tages ikke endnu, og siden viser intet af det', async () => {
+    const { nu, skift } = brug({ gaest: false, klar: false });
+    await tidlig.loes(omdoebt());
+    expect([nu().tilstand, tag.mock.calls]).toEqual(['venter', []]);
+    expect(kasser).not.toHaveBeenCalled();
+    skift({ gaest: true });
+    await land();
+    expect(nu().kreds!.byId['1'].name).toBe('Tidlig');
+  });
+
+  test('glem(), mens det er på vej: det kasseres, når det lander', async () => {
+    const { nu } = brug({ gaest: true });
+    await land();
+    act(() => nu().glem());
+    expect(kasser).toHaveBeenCalled();
+    await tidlig.loes(omdoebt());
+    await land();
+    expect(nu().kreds!.byId['1'].name).not.toBe('Tidlig');
+    expect(kald()).toEqual(['1']);
+  });
+
+  test('»Prøv igen« spørger databasen, og det tidlige svar bruges ikke anden gang', async () => {
+    const { nu, skift } = brug({ gaest: true });
+    await land();
+    await act(async () => { nu().proevIgen(); });
+    await land();
+    expect([nu().tilstand, kald()]).toEqual(['kreds', ['1']]);
+    skift({ gaest: true, id: '9' });
+    await land();
+    expect(kald()).toEqual(['1', '9']);
+  });
+
+  test('tilbage til samme person, efter den gemte kreds er for gammel: der spørges på ny, ikke det brugte svar', async () => {
+    const { nu, skift } = brug({ gaest: true });
+    await tidlig.loes(omdoebt());
+    skift({ gaest: true, id: null });
+    const om = Date.now() + LEVETID_MS + 1;
+    const ur = vi.spyOn(Date, 'now').mockReturnValue(om);
+    skift({ gaest: true });
+    await land();
+    ur.mockRestore();
+    expect(nu().kreds!.byId['1'].name).not.toBe('Tidlig');
+    expect(kald()).toEqual(['1']);
+  });
+
+  test('StrictMode (som i appen under udvikling): effekten kører to gange, men det tidlige svar bruges', async () => {
+    tag.mockReturnValueOnce(tidlig.p).mockReturnValue(null);
+    const r = renderHook((v: Valg) => useKreds(v), { initialProps: { ...GAEST, gaest: true }, wrapper: StrictMode });
+    await tidlig.loes(omdoebt());
+    expect(r.result.current.kreds!.byId['1'].name).toBe('Tidlig');
+    expect(kald()).toEqual([]);
+  });
+
+  test('et tidligt svar tolkes som ethvert andet: ukendt person og ukendt version', async () => {
+    const { nu } = brug({ gaest: true });
+    await tidlig.loes({ data: null, error: null });
+    expect(nu().tilstand).toBe('findesIkke');
+
+    tidlig = udskudt();
+    const b = brug({ gaest: true });
+    await tidlig.loes({ data: { version: 99 }, error: null });
+    expect([b.nu().tilstand, kald()]).toEqual(['fuld', []]);
   });
 });

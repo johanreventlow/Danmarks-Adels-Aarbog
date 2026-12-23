@@ -8,6 +8,7 @@ import { supabase } from '../supabase';
 import { hentKreds, navneramme, type KredsModel, type KredsSvar } from './kreds';
 import { LEVETID_MS, MAKS_POSTER } from './personDetaljeCache';
 import { personMemberIds } from './personMembers';
+import { kasser, tag } from './tidligKreds';
 
 export const LANGSOMT_MS = 10_000; // så længe venter læseren, før siden siger, at det trækker ud
 
@@ -34,10 +35,11 @@ function lavLager() {
   };
 }
 
-export function useKreds({ id, klar, redaktoer, harModel }: {
+export function useKreds({ id, klar, redaktoer, gaest, harModel }: {
   id: string | null; // personen i adressen; null uden for personsiden
   klar: boolean; // rollen er kendt, og intet login er i gang. Falsk: intet nyt hentes, og et svar på vej kasseres
   redaktoer: boolean;
+  gaest: boolean; // ingen bruger; kun da må startfilens tidlige svar (hentet uden login) bruges
   harModel: boolean; // den fulde model er landet
 }) {
   const [lager] = useState(lavLager);
@@ -59,33 +61,39 @@ export function useKreds({ id, klar, redaktoer, harModel }: {
     : harModel ? 'fuld' : klar ? 'henter' : 'venter';
 
   const spoergRef = useRef<(() => void) | null>(null);
+  // Startfilens svar, taget én gang og holdt, til det er brugt: effekten kan køre igen for samme person, mens det er på vej.
+  const tidligRef = useRef<{ id: string; svar: ReturnType<typeof tag> } | null>(null);
   const skalHente = tilstand === 'henter';
   useEffect(() => {
     if (!skalHente || id === null) return;
     const gen = generationRef.current;
     let aaben = true;
     let ur: ReturnType<typeof setTimeout> | undefined;
-    const spoerg = () => {
+    if (!gaest) { kasser(); tidligRef.current = null; } else if (tidligRef.current?.id !== id) tidligRef.current = { id, svar: tag(id) };
+    const spoerg = (tidlig: ReturnType<typeof tag>) => {
       setLangsomt(false);
       clearTimeout(ur);
       ur = setTimeout(() => setLangsomt(true), LANGSOMT_MS);
-      void hentKreds(supabase, id).then((svar) => {
+      void hentKreds(supabase, id, tidlig).then((svar) => {
         if (!aaben || gen !== generationRef.current) return;
         aaben = false; // første svar vinder
+        if (tidligRef.current) tidligRef.current.svar = null;
         clearTimeout(ur);
         setLangsomt(false);
         if ('kreds' in svar) lager.gem(svar.kreds);
         setSide((s) => ({ id, svar, forrige: s.forrige }));
       });
     };
-    spoergRef.current = spoerg;
-    spoerg();
+    spoergRef.current = () => spoerg(null);
+    spoerg(tidligRef.current?.svar ?? null);
     return () => { aaben = false; clearTimeout(ur); spoergRef.current = null; setLangsomt(false); };
-  }, [skalHente, id, generation, lager]);
+  }, [skalHente, id, gaest, generation, lager]);
 
   const glem = useCallback(() => {
     generationRef.current += 1;
     lager.ryd();
+    kasser();
+    tidligRef.current = null;
     setGeneration(generationRef.current);
     setSide((s) => ({ id: s.id, svar: null, forrige: null }));
   }, [lager]);

@@ -2,6 +2,7 @@
 // Fejlregel (review 36 K4): en hentning, hvis kalder viser en fejl med »Prøv igen« (besiddelser, ejerrække,
 // persondetalje), KASTER — en databasefejl må ikke ligne tomme data. Kun ren ekstra pynt uden fejl-UI går gennem
 // safe() nedenfor og giver en tom-tilstand (logget i konsollen).
+import { tagVersion } from './tidligKreds';
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
@@ -465,6 +466,9 @@ let kontraktVersion: Promise<number> | null = null;
 function hentKontraktVersion(rpc: (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>): Promise<number> {
   if (!kontraktVersion) {
     const loefte = (async () => {
+      // Startfilen har måske allerede spurgt (tidligKreds.ts).
+      const tidlig = await tagVersion();
+      if (Number.isInteger(tidlig?.data)) return tidlig!.data as number;
       let svar: { data: unknown; error: unknown };
       try {
         svar = await rpc('narrative_record_contract_version', {});
