@@ -153,4 +153,14 @@ SELECT 'nej',(s->>'import')::uuid,s FROM pg_temp.tl_scenarie(5,$j$[
   {"key":"up","plac":"ingen","text":"Ulla Vandborg, f. 1721.","klausuler":["Ulla Vandborg, f. 1721."],
    "interps":[["person.name","Ulla Vandborg"],["person.birth","f. 1721"]]}
 ]$j$::jsonb) s;
+-- Redaktørens svar, der modsiger hinanden eller peger forbi importen: bp findes i forvejen (990101) og disponeres `prod_person`; ju er uden
+-- stamtavleplacering og findes også i forvejen (990102 eller 990103), så intet slægtskort må stilles; pp's vielse disponeres `ikke_oprettet`.
+INSERT INTO public.tillaeg_test
+SELECT 'svar',(s->>'import')::uuid,s FROM pg_temp.tl_scenarie(6,$j$[
+  {"key":"bp","text":"Bo Betasen, f. 1704.","klausuler":["Bo Betasen, f. 1704."],"interps":[["person.name","Bo Betasen"],["person.birth","f. 1704"]]},
+  {"key":"ju","plac":"ingen","text":"Jens Julkilde, f. 1712.","klausuler":["Jens Julkilde, f. 1712."],
+   "interps":[["person.name","Jens Julkilde"],["person.birth","f. 1712"]]},
+  {"key":"pp","text":"Palle Pilehave, f. 1723. g. m. Sofie Strandlund, f. 1724.","klausuler":["Palle Pilehave, f. 1723.","g. m. Sofie Strandlund, f. 1724."],
+   "interps":[["person.name","Palle Pilehave"],["person.birth","f. 1723"]],"vielser":[{"klausul":1,"raw":"g. m. Sofie Strandlund, f. 1724."}]}
+]$j$::jsonb) s;
 COMMIT;

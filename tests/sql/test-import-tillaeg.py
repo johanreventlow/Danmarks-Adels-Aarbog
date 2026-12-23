@@ -37,7 +37,7 @@ KILDE = "1"   #: fixturernes -990061 skrives om til et positivt kilde-id (reimpo
 RYGRAD_ID, RELATION_ID = "tillaeg-rygrad-v1", "tillaeg-relation-persona-v1"
 #: Ægtefællernes fødselsår. Udtrækkets v3-profil læser ikke årstal (birth_raw er altid null), men writeren tager imod dem; de sættes her for at
 #: få både dem, dødsreglen dækker, og dem, der kræver et dødskort.
-FOEDT = {"va": "1702", "rb": "1704", "dc": "1706", "ed": "1850", "il": "1712", "al": "1718", "nb": "1720"}
+FOEDT = {"va": "1702", "rb": "1704", "dc": "1706", "ed": "1850", "il": "1712", "al": "1718", "nb": "1720", "pp": "1724"}
 LOKAL = False   #: kør gennem --lokal-kopi (sættes af miljoe())
 
 
@@ -180,6 +180,9 @@ class Kaede:
         self.afg = [a for a in self.afg if a["noegle"] != noegle]
         self.afg.append({"noegle": noegle, "art": "kort", "valg": valg, "input_sha256": kort["input_sha256"], "profile_id": RYGRAD_ID,
                          "begrundelse": "opdigtet"})
+
+    def fjern(self, praedikat):
+        self.afg = [a for a in self.afg if a["noegle"].get("praedikat") != praedikat]
 
     def disponer(self, praedikat, noegle, valg):
         self.afg.append({"noegle": {"record_key": noegle, "praedikat": praedikat, "klasse": "disposition"}, "art": "kort", "valg": valg,
@@ -647,6 +650,48 @@ def forloeb_nej(b, t0, tmp):
     ok("»nej« på en hovedpost uden klynge: afgjort før frysningen, dækningen er fuld i kørsel 1, og hverken hun eller ægtefællen er oprettet")
 
 
+def forloeb_svar(b, t0, tmp):
+    """Review af 80200407, fund A-E: et svar, et senere trin ikke læser, stopper, før hovedgodkendelsen fryses. Før blev personen oprettet en gang til
+    (`prod_person` med ny_person) og ægtefællen oprettet (`ikke_oprettet` med en forældet vielsesnøgle), og dækningen var grøn begge gange."""
+    print("svar, der modsiger hinanden eller peger forbi importen", flush=True)
+    k = Kaede(b.kopi(t0, "svar"), tmp / "svar", "svar")
+    foer, rigtig = tal(k.db, "SELECT count(*) FROM person"), k.poster["pp"]["vielse"]
+    ikke_frosset = lambda: krav(dispositioner(k, "hovedpost") == {} and not list((k.mappe / "rygrad" / "k1").glob("*godkendelse*")), "hovedgodkendelsen er frosset")  # noqa: E731
+    c = kort(koer(k, "venter_paa_identitet", "klynge-a"), "bp", "ju")
+    k.svar(c["bp"], "ny_person")
+    k.svar(c["ju"], "kort_samme:990102")
+    k.disponer("hovedpost", k.poster["bp"]["key"], "prod_person")
+    foraeldet = rigtig.split("#")[0] + "#" + "0" * 64
+    k.disponer("aegteskab", foraeldet, "ikke_oprettet")
+    r = koer(k, "stoppet", "godkendelse")
+    krav(r["fejl"].startswith("KAEDE_SVAR_UKENDT_NOEGLE") and foraeldet in r["fejl"] and rigtig in r["fejl"], r["fejl"])
+    ikke_frosset()
+    k.fjern("aegteskab")
+    k.disponer("klausul", k.poster["pp"]["occurrence_key"], "ikke_aegteskab-1")   # vielsen har et forslag, så forekomsten har ingen fri markør
+    r = koer(k, "stoppet", "godkendelse")
+    krav(r["fejl"].startswith("KAEDE_SVAR_FOR_MANGE_MARKOERER") and rigtig in r["fejl"], r["fejl"])
+    ikke_frosset()
+    k.fjern("klausul")
+    k.disponer("aegteskab", rigtig, "ikke_oprettet")
+    ok("en forældet vielsesnøgle og et klausulsvar uden fri markør stopper med nøglen, før hovedgodkendelsen fryses")
+    c = kort(koer(k, "venter_paa_identitet", "godkendelse"), "bp")["bp"]
+    krav(c["valg"] == ["kort_samme", "opret_ikke"], f"kortet for prod_person: {c}")
+    ikke_frosset()
+    ude = k.kopi(b.kopi(k.db, "svar_ude"), tmp / "svar_ude")   # begge kortets svar fører til en skrevet import
+    for x, valg in ((k, "kort_samme"), (ude, "opret_ikke")):
+        x.svar(c, valg)
+        koer(x, "stoppet", "relationspersona")   # intet slægtskort for ju: posten bindes til en person, der findes i forvejen
+        krav(dispositioner(x, "slaegt") == {} and dispositioner(x, "hovedpost") == {x.poster["bp"]["key"]: {"grund": "prod_person"}}, "hovedgodkendelsens rækker")
+        x.udtraek()
+        koer(x, "faerdig")
+        krav(tal(x.db, f"SELECT count(*) FROM private.import_daekning('{x.import_id}') WHERE hul>0") == 0
+             and psql(x.db, f"SELECT status FROM private.creation_import WHERE id='{x.import_id}'") == "skrevet", "dækningen eller status")
+        krav(person(x, "bp") == (990101 if valg == "kort_samme" else None) and person(x, "ju") == 990102, "posterne er ikke bundet til de personer, der findes i forvejen")
+        krav(person(x, "pp") is not None and person(x, "pp", True) is None and tal(x.db, "SELECT count(*) FROM person") == foer + 1,
+             "der er oprettet andre end Palle: en dublet eller hans ægtefælle")
+    ok("»prod_person« kræver kort_samme eller opret_ikke: ingen dublet, og ægtefællen i den disponerede vielse er ikke oprettet")
+
+
 def tilstand_er_bundet(k, b):
     """Kædemappen må ikke bruges mod en anden base (heller ikke en nøjagtig kopi i samme klynge) eller i en anden kørselsform."""
     global LOKAL
@@ -712,7 +757,7 @@ def forloeb_tom(b, t0, tmp):
 def main():
     krav(len(sys.argv) >= 3, "brug: test-import-tillaeg.py <skabelonbase> <præfiks> [forløb ...]")
     miljoe()
-    alle = {"tom": forloeb_tom, "nej": forloeb_nej, "huller": forloeb_huller, "fuld": forloeb_fuld}
+    alle = {"tom": forloeb_tom, "nej": forloeb_nej, "huller": forloeb_huller, "svar": forloeb_svar, "fuld": forloeb_fuld}
     b = Baser(sys.argv[2])
     tmp = Path(tempfile.mkdtemp(prefix="tillaeg-"))
     try:
@@ -721,7 +766,7 @@ def main():
         for navn in sys.argv[3:] or alle:
             alle[navn](b, t0, tmp)
         svar = json.dumps(UDDATA, ensure_ascii=False)
-        krav(not re.search(r"Fyrreskov|Pilegaard|Birkemose|Havnegaard|Alfadal|Kornblomst|Malurth|Nøddebo|Lindeskov|opdigtet frue|Gift med|† 1850|g\. m\.", svar), "bogens tekst står i driverens uddata")
+        krav(not re.search(r"Fyrreskov|Pilegaard|Birkemose|Havnegaard|Alfadal|Kornblomst|Malurth|Nøddebo|Lindeskov|Betasen|Julkilde|Pilehave|Strandlund|opdigtet frue|Gift med|† 1850|g\. m\.", svar), "bogens tekst står i driverens uddata")
         ok("bogens tekst står ikke i driverens uddata")
     finally:
         if os.environ.get("TILLAEG_BEHOLD"):
