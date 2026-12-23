@@ -34,7 +34,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: vi.fn(async () => []), fetchRedObjectMedia: vi.fn(async () => []),
   fetchForaeldreUkendtMarkering: vi.fn(async () => null), fetchForaeldreSlot: vi.fn(async () => null),
   fetchBarnFamilie: vi.fn(async () => null), fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
-  fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: vi.fn(async () => []),
+  fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: async () => ({ bySource: new Map(), byNarrative: new Map() }),
   fetchEntityRecords: mocks.fetchEntityRecords, fetchLineages: mocks.fetchLineages, fetchVaabenEjere: mocks.fetchVaabenEjere,
   fetchHoererUnder: vi.fn(async () => []), fetchMediaBibliotek: mocks.fetchMediaBibliotek,
   fetchMediaAnvendelse: vi.fn(async () => ({ afbildet: [], mentions: [] })), fetchSammeSomPar: vi.fn(async () => []),
@@ -94,7 +94,8 @@ beforeEach(() => {
   mocks.fetchPersonNarrativeRecords.mockResolvedValue({ records: [], legacyPublications: [] });
   mocks.fetchEntityRecords.mockImplementation(async (entity: string) => (entity === 'estate'
     ? [{ id: '-5', label: 'Eksempelgård', sub: 'gods', slags: 'gård' }]
-    : entity === 'arms' ? [{ id: '-6', label: 'Eksempelvåben', sub: '' }] : []));
+    : entity === 'majorat' ? [{ id: '-7', label: 'Eksempelgrevskabet', sub: 'grevskab', slags: 'grevskab' }]
+      : entity === 'arms' ? [{ id: '-6', label: 'Eksempelvåben', sub: '' }] : []));
   mocks.fetchLineages.mockResolvedValue([{ id: -3, kode: 'I', navn: 'Eksempellinje' }]);
   mocks.fetchVaabenEjere.mockResolvedValue({ slaegter: [], linjer: [], koblinger: [] });
   mocks.fetchMediaBibliotek.mockResolvedValue([medie]);
@@ -115,6 +116,8 @@ const fejlvinduet = () => screen.findByRole('dialog', { name: 'Fortryd fejlede' 
 const STEDER: Array<[string, string, string, (() => Promise<void>)?]> = [
   ['person', '/redaktion/person/-1', 'person:-1'],
   ['gods', '/redaktion/estate/-5', 'estate:-5'],
+  // Et majorat er et gods i databasen: historikken slås op som 'estate'.
+  ['majorat', '/redaktion/majorat/-7', 'estate:-7'],
   ['sted', '/redaktion/steder', 'place:-30', async () => { fireEvent.click(await screen.findByText('Eksempelsted')); }],
   ['familie', '/redaktion/family/5', 'family:5'],
   ['linje', '/redaktion/slaegt/-3', 'lineage:-3'],
@@ -127,7 +130,7 @@ const STEDER: Array<[string, string, string, (() => Promise<void>)?]> = [
 
 // Det, et medlem ser på siden (familiesiden har intet ark for et medlem, kun forklaringen).
 const MEDLEM_SER: Record<string, RegExp> = {
-  person: /Anna Eksempel/, gods: /Eksempelgård/, sted: /Eksempelsted/, familie: /Familier redigeres indtil videre/,
+  person: /Anna Eksempel/, gods: /Eksempelgård/, majorat: /Eksempelgrevskabet/, sted: /Eksempelsted/, familie: /Familier redigeres indtil videre/,
   linje: /Eksempellinje/, '»Generelt«': /hele slægten/, 'våben': /Eksempelvåben/, billede: /Eksempelfoto/,
   'kildens publiceringer': /Trufne beslutninger/,
 };
@@ -239,6 +242,20 @@ describe('fortrydelse', () => {
     expect(window.location.pathname).toBe('/redaktion/estate');
   });
 
+  test('fortrudt oprettelse af en familie: listen vælges med samme besked', async () => {
+    window.history.pushState(null, '', '/redaktion/family/5');
+    historik = [saet({ id: CS, handling: 'red_opret_union', poster: [post(-1, 'Anna Eksempel')] })];
+    render(<Redaktion />);
+    await klar();
+    await screen.findByRole('button', { name: 'Fortryd' });
+    mocks.fetchFamilieArk.mockResolvedValue([{ familyId: '6', type: 'vielse', partnere: [], boern: [], begivenheder: [], sourceIds: [7] }]);
+    await fortryd();
+    // Sættet rører mere, end familiens side viser: der spørges først.
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Fortryd ændringen?' })).getByRole('button', { name: 'Fortryd' }));
+    expect(await screen.findByText('Posten findes ikke længere: oprettelsen er fortrudt.')).toBeTruthy();
+    expect(window.location.pathname).toBe('/redaktion/family');
+  });
+
   test('panel_genhentes_efter_gem: en direkte skrivning henter historikken igen uden at fjerne den', async () => {
     render(<Redaktion />);
     await klar();
@@ -265,6 +282,31 @@ describe('fortrydelse', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fortryd hele ændringen' }));
     await waitFor(() => expect(mocks.fetchMatchPersoner.mock.calls.length).toBe(foer + 1));
     expect(rpcNavne()).toContain('red_fortryd_change_set');
+  });
+
+  test('en fortrydelse fra »Sammenlign udgaver« holder Steder låst, til udfaldet er kendt', async () => {
+    window.history.pushState(null, '', '/redaktion/sammenlign');
+    historik = [saet({ id: CS, handling: 'red_publicer_udgave', linjer: [], antal_linjer: 0, antal_poster: 2,
+      poster: [post(-1, 'Anna Eksempel'), post(-2, 'Bent Eksempel')] })];
+    let loes!: (v: unknown) => void;
+    const basis = mocks.rpc.getMockImplementation()!;
+    mocks.rpc.mockImplementation((navn: string, args: unknown) => (navn === 'red_fortryd_change_set'
+      ? rpcSvar(new Promise((r) => { loes = r; })) : basis(navn, args)));
+    render(<Redaktion />);
+    await klar();
+    fireEvent.click(await screen.findByRole('button', { name: /^Historik \(/ }));
+    await fortryd();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortryd hele ændringen' }));
+    await waitFor(() => expect(rpcNavne()).toContain('red_fortryd_change_set'));
+    fireEvent.click(screen.getByText('Steder'));
+    await screen.findByText('Eksempelsted');
+    const nytSted = () => screen.getByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' });
+    expect(nytSted().disabled).toBe(true);
+    const hentet = mocks.hentKortredaktoerListe.mock.calls.length;
+    await act(async () => { loes({ data: null, error: null }); });
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+    // Ruden har hentet igen, før den blev låst op.
+    expect(mocks.hentKortredaktoerListe.mock.calls.length).toBeGreaterThan(hentet);
   });
 
   test('forladt_side_udfoerer_tekstfortrydelsen: kildeposten lander, efter at siden er lukket', async () => {
