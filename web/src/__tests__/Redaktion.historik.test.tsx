@@ -284,6 +284,31 @@ describe('fortrydelse', () => {
     expect(rpcNavne()).toContain('red_fortryd_change_set');
   });
 
+  test('en fortrydelse fra »Sammenlign udgaver« holder Steder låst, til udfaldet er kendt', async () => {
+    window.history.pushState(null, '', '/redaktion/sammenlign');
+    historik = [saet({ id: CS, handling: 'red_publicer_udgave', linjer: [], antal_linjer: 0, antal_poster: 2,
+      poster: [post(-1, 'Anna Eksempel'), post(-2, 'Bent Eksempel')] })];
+    let loes!: (v: unknown) => void;
+    const basis = mocks.rpc.getMockImplementation()!;
+    mocks.rpc.mockImplementation((navn: string, args: unknown) => (navn === 'red_fortryd_change_set'
+      ? rpcSvar(new Promise((r) => { loes = r; })) : basis(navn, args)));
+    render(<Redaktion />);
+    await klar();
+    fireEvent.click(await screen.findByRole('button', { name: /^Historik \(/ }));
+    await fortryd();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortryd hele ændringen' }));
+    await waitFor(() => expect(rpcNavne()).toContain('red_fortryd_change_set'));
+    fireEvent.click(screen.getByText('Steder'));
+    await screen.findByText('Eksempelsted');
+    const nytSted = () => screen.getByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' });
+    expect(nytSted().disabled).toBe(true);
+    const hentet = mocks.hentKortredaktoerListe.mock.calls.length;
+    await act(async () => { loes({ data: null, error: null }); });
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+    // Ruden har hentet igen, før den blev låst op.
+    expect(mocks.hentKortredaktoerListe.mock.calls.length).toBeGreaterThan(hentet);
+  });
+
   test('forladt_side_udfoerer_tekstfortrydelsen: kildeposten lander, efter at siden er lukket', async () => {
     mocks.fetchRedaktionPersoner.mockResolvedValue([pers('900001', 'Anna Eksempel')]);
     window.history.pushState(null, '', '/redaktion/person/900001');
