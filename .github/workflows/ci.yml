@@ -17,8 +17,9 @@ name: CI
 #
 # Minutter: repoet er offentligt, og standardmaskiner er da gratis (R39-35).
 # Gøres det privat, gælder 2000 min/md., og hvert job rundes op til helt minut:
-# genbesøg da kørslen på main først. Rene docs-ændringer springes over, små jobs
-# er slået sammen, og `[skip ci]` i commit-beskeden springer et push over.
+# genbesøg da kørslen på main først. Rene docs-ændringer springes over, og små
+# jobs er slået sammen. Brug ikke `[skip ci]` i commits: mærket følger med PR'en ind
+# på main og kan springe main's kørsel over uden varsel.
 
 on:
   pull_request:

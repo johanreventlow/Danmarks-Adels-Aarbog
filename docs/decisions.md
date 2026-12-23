@@ -7,6 +7,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Hvorfor:** 79 af 240 merges kom på en main, der havde ændret sig efter PR'ens sidste kørsel. #863 og #866 var grønne hver for sig, men bragte
   tilsammen startpakken over loftet, og det blev først set lokalt i en tredje PR.
 - **Altid alle jobs**, uden filteret for rene app-ændringer. En kørsel på main afbrydes ikke af den næste merge; kun den nyeste venter.
+- **Ikke længere `[skip ci]` i commits:** mærket følger med PR'en ind på main og kan springe kørslen dér over uden varsel. GitHubs dokumentation er
+  uklar om, hvilke commits i et push der tæller.
 - **Kun et varsel:** en rød main stopper hverken Vercel eller en merge. Påkrævede checks er stadig udskudt (#397 C4).
 - **Prisen:** gratis, så længe repoet er offentligt. Gøres det privat, skal denne kørsel genbesøges først. Kravet fra september om at spare minutter
   er dermed ikke længere grunden til PR-reglerne (R39-35).
