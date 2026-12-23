@@ -807,6 +807,11 @@ def _navn_har_titel(navn: str) -> bool:
     return any(w and r3.is_title(w) for w in re.split(r"[^0-9a-zà-öø-ÿ]+", navn.lower()))
 
 
+def uden_opretteligt_navn(navn: "str | None") -> "str | None":
+    """Hvorfor importen ikke kan oprette en ægtefælle med det navn (SPOUSE_CREATE_NAVN_MANGLER, SPOUSE_CREATE_NAME_TITLE), ellers None."""
+    return "personen er uden navn i bogen" if not (navn or "").strip() else "navnet har en titel" if _navn_har_titel(navn) else None
+
+
 #: Minor 4 (S6-rækkefølgen): ægtefællens person oprettes FØR navnet (så navnehændelsen bærer personen i canonical_person_id og
 #: slettes med den); spouse_name uden person er dog lovligt (hændelsen får da NULL, bevidst). Tages i brug, når kæden bygges (Task 20).
 S6_RAEKKEFOELGE = ("spouse_create", "spouse_name")
@@ -833,8 +838,9 @@ def byg_spouse_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
     g = element["grundlag"]
     _ingen_database(element)
     _noegle_felter_lukket(g, _SPOUSE_CREATE_FELTER, "grundlaget")
-    for felt in ("persona_key", "principal_persona_key", "navn"):
+    for felt in ("persona_key", "principal_persona_key"):
         _grundlag_krav(_tekst_ren(g[felt]), f"{felt} er tom")
+    _grundlag_krav(_tekst(g["navn"]) and g["navn"].strip(), "navn er tom")   # som serveren: et mellemrum i enden er ikke en fejl, når tillægget er låst
     if "persona_key" in element["noegle"]:
         _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
     _grundlag_krav(isinstance(g["har_identitet"], bool) and isinstance(g["hovedperson_egen"], bool),
@@ -882,7 +888,7 @@ def byg_spouse_name(element: dict, afgoerelse: dict | None, profil: dict) -> dic
         _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
     _grundlag_krav(_uuid(g["observation_id"]), "observation_id er ikke et uuid")
     _grundlag_krav(_tal(g["name_from"]) and _tal(g["name_to"]) and g["name_from"] < g["name_to"], "name_from/name_to er ugyldige")
-    _grundlag_krav(_tekst_ren(g["navn"]), "navn er tomt")
+    _grundlag_krav(_tekst(g["navn"]) and g["navn"].strip(), "navn er tomt")
     _grundlag_krav(g["disposition_grund"] is None or isinstance(g["disposition_grund"], str), "disposition_grund skal være tekst eller None")
     if _navn_har_titel(g["navn"]):
         return _spring("titel_i_navnet")
@@ -1736,8 +1742,8 @@ def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefa
             raise ManifestFejl("MANIFEST_TILLAEG_VIELSE_MANGLER", f"{m}: {a['antal_vielser']} vielser er ikke afvist, men tillægget kan kun afgøre "
                                                                   f"{len(set(noegler))}; en uafklaret vielse skal foreslås eller afvises først")
         doed: "list[dict] | None" = []
-        if v == "ny_person" and (not a["hovedperson_egen"] or _navn_har_titel(a["navn"])):
-            grund = "navnet har en titel og kan ikke oprettes" if a["hovedperson_egen"] else "hovedpersonen er ikke importens egen, så ægtefællen kan ikke oprettes"
+        if v == "ny_person" and (not a["hovedperson_egen"] or uden_opretteligt_navn(a["navn"])):
+            grund = f"{uden_opretteligt_navn(a['navn'])} og kan ikke oprettes" if a["hovedperson_egen"] else "hovedpersonen er ikke importens egen, så ægtefællen kan ikke oprettes"
             kan_ikke.append(_udtagningskort(gate, m, k, grund, [x for x in kg.gyldige_valg(k, "B") if x != "ny_person"]))
             continue
         if v == "ny_person":

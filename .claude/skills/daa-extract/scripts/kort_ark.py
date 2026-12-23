@@ -243,6 +243,12 @@ class _Bygger:
         h, e = parter(m)
         return any((e & h2 and h & e2) or (h & h2 and e & e2) for h2, e2 in (parter(n) for n in self.aegtefaeller if n != m))
 
+    def kan_ikke_oprettes(self, m: str) -> "str | None":
+        """Hvorfor importen ikke kan oprette ægtefællen (kædens regel: bim.uden_opretteligt_navn), ellers None."""
+        navn = self.aegtefaeller[m]["navn"]
+        return None if not bim.uden_opretteligt_navn(navn) else "Navnet har en titel i sig, og importen opretter ingen med en titel som navn." if (navn or "").strip() else \
+            "Personen står uden navn i bogen, og importen opretter ingen uden navn."
+
     def programmets_valg(self, persona: str, tekster: list) -> "dict | None":
         """Et spørgsmål om noget, programmet selv har afgjort, men som et andet svar kan gøre umuligt: gruppens andre poster, når posten med pladsen tages
         ud; et ægteskab, der står hos begge parter; en ægtefælle med en titel i navnet, som importen ikke kan oprette. Kæden tager svaret i samme form."""
@@ -254,8 +260,8 @@ class _Bygger:
             overskrift, hjaelp = "Hvad skal der ske med posten?", ["Programmet har samlet posten med andre: " + "; ".join(self.navn(x) or "uden navn" for x in g["medlemmer"] if x != m)
                                                                  + ". Den post, siden skulle laves af, kommer ikke med. Kun én af de andre kan blive til en side."]
             ja = _valg("klynge", "Lav siden ud fra denne post", "Posten bliver til personens side. Vælg »Opret ikke personen« på gruppens andre poster.")
-        elif m in self.aegtefaeller and self.gaten[m] == "ny_person" and bim._navn_har_titel(self.aegtefaeller[m]["navn"] or ""):
-            overskrift, hjaelp = "Personen kan ikke oprettes automatisk", ["Navnet har en titel i sig, og importen opretter ingen med en titel som navn. Opret personen i Redaktionen bagefter."]
+        elif m in self.aegtefaeller and self.gaten[m] == "ny_person" and self.kan_ikke_oprettes(m):
+            overskrift, hjaelp = "Personen kan ikke oprettes automatisk", [self.kan_ikke_oprettes(m) + " Opret personen i Redaktionen bagefter."]
         elif m in self.aegtefaeller and self.gaten[m] == "klynge" and self.maaske_samme_aegteskab(m):
             post = self.egne(m)[0][0]
             overskrift, hjaelp = "Skal ægteskabet laves herfra?", [f"Programmet har afgjort, at ægtefællen er bogens post {_rk_vis(self.rk.get(post, post))}. Ægteskabet kan også stå på et "
@@ -295,12 +301,12 @@ class _Bygger:
         hovedperson = self.aegtefaeller[persona]["vielser"][0]["hovedperson"] if led == "B" else None
         gift = self.navn(hovedperson) or "hovedpersonen" if hovedperson else ""
         udelades, forbindelser = self.forbindelser(persona) if led == "A" and kand else (None, [])
-        titel = led == "B" and bim._navn_har_titel(self.navn(persona) or "")
+        uden = self.kan_ikke_oprettes(persona) if led == "B" else None
         i_gruppe = led == "A" and "klynge" in kort["valg"]
         valg = [_valg("ny_person", "Nej, det er en anden person: opret en ny" if kand or egne else "Nej, opret posten som sin egen person" if i_gruppe else "Opret personen",
                       "Personen får sin egen side ud fra bogen" + (f", og ægteskabet med {gift} bliver lavet." if led == "B" else ".") + (" Er det alligevel den samme, får databasen to sider om samme person, som skal slås sammen bagefter."
                                                                     if kand or egne or "graensepar" in kort["aarsag"] else ""),
-                      **({"spaerret": "Kan ikke vælges: navnet har en titel i sig, og importen opretter ingen med en titel som navn. Opret personen i Redaktionen."} if titel else {}))]
+                      **({"spaerret": "Kan ikke vælges: " + uden[0].lower() + uden[1:] + " Opret personen i Redaktionen."} if uden else {}))]
         for c in kand:
             valg.append(_valg(f"kort_samme:{c['person_id']}", f"Ja, det er samme person som nr. {c['person_id']}" + (f", {c['navn']}" if c["vises"] else ""),
                               "Der oprettes ingen ny side. Bogens post knyttes til den person, der findes, men der føjes intet til siden: nye oplysninger skrives i Redaktionen. "

@@ -610,6 +610,21 @@ def test_aegtefaelle_med_titel_kan_ikke_oprettes_men_faar_sit_spoergsmaal():
     assert ka.proev(k, pakke) == []
 
 
+@pytest.mark.parametrize("navn", ["", "  ", "\u00a0"])
+def test_aegtefaelle_uden_navn_kan_ikke_oprettes(navn):
+    """S6 kan ikke oprette en person uden navn (SPOUSE_CREATE_NAVN_MANGLER); da var tillægget låst."""
+    k = kilder()
+    next(x for x in k["tillaeg"]["aegtefaeller"] if x["persona_key"] == GYDA)["navn"] = navn
+    a = ark(k)
+    q, = spm(a, "identitet", persona_key=GYDA)
+    assert [v["valg"] for v in q["valg"]] == [kg.OPRET_IKKE, ka.VED_IKKE] and "uden navn" in q["hjaelp"][0]
+    pakke, _ = _pakke(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+    assert ka.proev(k, pakke) == []
+    next(x for x in k["tillaeg"]["aegtefaeller"] if x["persona_key"] == MARINE)["navn"] = navn   # hendes kort har en kandidat: kun »opret« er spærret
+    q, = spm(ark(k), "identitet", persona_key=MARINE)
+    assert "uden navn" in {v["valg"]: v.get("spaerret") or "" for v in q["valg"]}["ny_person"] and not next(v for v in q["valg"] if v["valg"] == "kort_samme:73").get("spaerret")
+
+
 def test_aegtefaelle_uden_kort_udelades_naar_hovedpersonen_findes_i_forvejen():
     """Er hun afgjort af programmet og af dødsreglen, har hun intet kort; hovedpostens svar tager hende med ud, ellers stod kæden med et åbent kort."""
     k = kilder()
