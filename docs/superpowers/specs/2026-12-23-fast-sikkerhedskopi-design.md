@@ -1,6 +1,6 @@
 # Fast sikkerhedskopi af database og billeder
 
-Fund R39-38 (#860), #423 punkt 26, #622 trin 4. Status: design til godkendelse; intet er bygget.
+Fund R39-38 (#860), #423 punkt 26, #622 trin 4. Status: rettet efter uafhængigt review, til godkendelse; intet er bygget.
 
 ## Hvorfor
 
@@ -15,7 +15,7 @@ De nyere prod-scripts har heller ikke trinet med en kopi uden for maskinen, som 
 1. Der findes altid en kontrolleret kopi af database **og** billeder, som højst er 8 dage gammel, på maskinen og uden for den.
 2. Projektejeren får besked, når det ikke er tilfældet, også hvis scriptet slet ikke er startet.
 3. En kopi kan blive til en fungerende side igen ved at følge en skrevet vejledning, som er øvet mindst én gang.
-4. Ingen kopi, scriptet har lavet, bliver ældre end et halvt år (183 dage).
+4. Ingen kopi, scriptet har lavet, bliver ældre end et halvt år (183 dage), så længe der kommer nye. Den nyeste gode kopi slettes aldrig.
 
 **Ikke mål:** kopi for hvert minut, betalt Supabase-plan (kan komme oveni), oprydning i de dumps, der allerede ligger i `~/.private`, og backup af
 kode (git) eller af de private arbejdsmapper.
@@ -42,52 +42,79 @@ slettes, før en nyere er kontrolleret; scriptet skriver i prod.
 
 ### En kopi, trin for trin
 
-1. **Klar?** Mindst 2 GB fri disk, nøglen passer til den offentlige nøgle, serveren svarer, og målet er det rigtige projekt. Ellers stop, før noget hentes.
-   En lås sikrer, at kun én kørsel er i gang.
+1. **Klar?** Scriptets egne rester fra en afbrudt kørsel ryddes. Mindst 2 GB fri disk, nøglen passer til den offentlige nøgle, serveren svarer, og både database og
+   `SUPABASE_URL` er det rigtige projekt. Er nettet ikke klar efter vågeblus, prøves der igen i nogle minutter. En lås sikrer, at kun én kørsel er i gang.
 2. **Database:** `pg_dump -Fc` gennem Session pooler på port 5432 med `sslmode=require`. Dumpet er ét samlet øjebliksbillede og kan tages, mens siden er i brug.
 3. **Billeder:** alle filer i alle bøtter hentes med læsekald til Storage.
-4. **Passer de sammen?** Hver fil, som `media` og `media_variant` i dumpet peger på, skal være hentet. Har `media` en kontrolsum, skal den passe. En fil, der er
-   uploadet eller slettet undervejs, giver ét nyt forsøg; mangler den stadig, er kopien ikke godkendt. Filer uden medie tælles kun.
-5. **Pak og kryptér:** dump, billeder og en indholdsliste (kontrolsummer, antal, størrelse, commit på main) samles i én fil og krypteres med `age` til projektejerens
+4. **Passer de sammen?** Medier med status `klar` og deres små udgaver skal have en fil, og en kontrolsum i `media` skal passe.
+   - *Kunne ikke hentes*, eller forkert kontrolsum: ét nyt forsøg, derefter er kopien ikke godkendt.
+   - *Findes heller ikke i Storage:* kopien godkendes med en advarsel og et antal. Ellers ville én ødelagt post stoppe alle kopier.
+   - Ufærdige uploads (`kladde`, `fejlet`) og filer uden medie tælles kun.
+5. **Er den rimelig?** Hele dumpet læses igennem (`pg_restore -f /dev/null`). Antal personer, fakta, medier og filer sammenlignes med forrige kopi. Er et af dem faldet
+   mere end 10 %, beholdes kopien, der gives besked, og intet slettes, før projektejeren har set på det.
+6. **Pak og kryptér:** dump, billeder og en indholdsliste (kontrolsummer, antal, størrelse, commit på main) samles i én fil og krypteres med `age` til projektejerens
    offentlige nøgle.
-6. **Send** til SFTP-serveren under et midlertidigt navn, som først ændres til det rigtige, når filen er hel.
-7. **Hent tilbage**, sammenlign byte for byte, lås op, og kontrollér listen og `pg_restore --list`. Først nu er kopien **kontrolleret**.
-8. **Kvittering** i den lokale log: dato, størrelse, antal filer og kontrolsum. Ingen navne, stier eller id'er.
-9. **Ryd op:** ukrypterede mellemfiler slettes altid, også efter en fejl. Derefter gamle kopier efter reglen nedenfor.
+7. **Send** til SFTP-serveren under et midlertidigt navn.
+8. **Hent tilbage**, sammenlign byte for byte, lås op, og kontrollér listen. Først nu får filen sit rigtige navn og er **kontrolleret**.
+9. **Kvittering** ved siden af filen på serveren og i den lokale log: dato, størrelse, antal og kontrolsum. Ingen navne, stier eller id'er. Så kan man se, hvilke kopier der er
+   gode, også når Mac'en er væk.
+10. **Ryd op:** ukrypterede mellemfiler slettes altid, også efter en fejl. Derefter gamle kopier efter reglen nedenfor.
 
-Kopien ligger krypteret to steder: på serveren og i `~/.private/sikkerhedskopi/`. Mapper har rettigheden 700 og filer 600.
+Kopien ligger krypteret to steder: på serveren og i `~/.private/sikkerhedskopi/`. Mapper har rettigheden 700 og filer 600. Mellemfilerne ligger i en mappe, der er undtaget fra
+Time Machine, så de ikke forlader maskinen ukrypteret efter et strømsvigt.
 
 ### Hvor længe gemmes kopier
 
-- De 8 nyeste ugentlige og den første i hver af de seneste 6 måneder. Intet ældre end 183 dage.
-- Der ryddes kun op efter en kontrolleret ny kopi, kun i filer med scriptets eget navnemønster **og** en linje i loggen, og aldrig i den nyeste.
+- Den nyeste kontrollerede kopi i hver af de seneste 8 kalenderuger og den første i hver af de seneste 6 måneder. Intet ældre end 183 dage. Tages der flere kopier i samme uge,
+  tæller de som én, så en travl uge ikke skubber de andre ud.
+- Der ryddes kun op efter en kontrolleret og rimelig ny kopi, kun i filer med scriptets eget navnemønster **og** en kvittering, og aldrig i den nyeste. Scriptets egne
+  midlertidige filer på serveren ryddes efter 2 dage.
 - Lykkes ingen kopier i lang tid, slettes de gamle altså ikke. Det daglige tjek siger til, når en kopi er over 183 dage.
 
 Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendelsen af den. Den rører aldrig andre filer.
 
 ### Rytme og besked
 
-- To `launchd`-opgaver: `kopi` hver søndag og et lille `status`-tjek hver dag. Var Mac'en på vågeblus, kører opgaven, når den vågner; var den slukket, tager det
-  daglige tjek over og starter en kopi, når den nyeste er over 7 dage.
-- En besked på Mac'en, når en kopi fejler, eller den nyeste er over 8 dage. Tjekket er en selvstændig opgave, så det også opdager, at den ugentlige aldrig er startet.
+- To `launchd`-opgaver: `kopi` hver søndag og et lille `status`-tjek flere gange om dagen og ved login. Var Mac'en i vågeblus, køres opgaven ved opvågning; var den
+  slukket, springes tidspunktet over ([Apple](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)).
+  Derfor de mange tjek, og derfor starter tjekket selv en kopi, når den nyeste er over 7 dage. Finder det låsen optaget, er det ikke en fejl.
+- En besked på Mac'en, når en kopi fejler. Er den nyeste over 8 dage, kommer der en dialog, som bliver stående, for en almindelig besked kan være skjult af Fokus. Tjekket
+  er en selvstændig opgave, så det også opdager, at den ugentlige aldrig er startet.
+- `installer` kører hele klar-tjekket og en prøvebesked **gennem `launchd`**, som hverken har terminalens stier eller en åben SSH-nøgle. Virker det ikke dér, er installationen ikke
+  færdig. Programmer kaldes med fuld sti. Opgaverne kræver, at projektejeren er logget ind på Mac'en.
 - `installer` lægger en fast kopi af scriptet uden for repoet. Ellers ville den ugentlige kørsel bruge den gren, hovedmappen tilfældigt står på. `status` siger til, når
   den installerede udgave ikke er den på main.
 
 ### Før ændringer i prod og efter »Slet helt«
 
-- Prod-scripts tager fortsat deres eget dump og kræver derudover en kontrolleret kopi, der er højst 12 timer gammel. Det gælder nye scripts; de seks gamle ændres ikke.
-- Lige efter »Slet helt« køres `kopi`. Så rummer den nyeste kopi ikke den slettede. Tilføjes i `docs/runbooks/personsletning-prod.md`.
+- **B1 opfyldes af `kopi` selv.** Nye prod-scripts bruger en kontrolleret kopi som restorepunkt, taget lige før. De stopper, hvis der er gemt noget siden (samme sammenligning af
+  ændringssæt som i dag). Så findes hvert restorepunkt to steder. De gamle scripts ændres ikke.
+- **»Slet helt« er først færdig, når en kontrolleret kopi er taget bagefter,** og først når billedfilerne er slettet (udbakken er tom), ellers kommer de med i den nye kopi.
+  Tilføjes i `docs/runbooks/personsletning-prod.md`.
 
 ## Gendannelse
 
-`docs/runbooks/gendan-fra-sikkerhedskopi.md` med to forløb:
+`docs/runbooks/gendan-fra-sikkerhedskopi.md` med to forløb.
 
-- **Én ting er gået galt** (noget er slettet eller ødelagt): kopien gendannes i en lokal base, og det tabte hentes derfra. Prod erstattes ikke.
-- **Alt er tabt:** nyt Supabase-projekt i EU → database → billeder → login og roller → `db-verify.sql` og kontrol som gæst (0 nulevende synlige) → nye nøgler i Vercel og
-  appen → adressen åbnes. Siden åbnes ikke, før gæstekontrollen er grøn.
+**Én ting er gået galt** (noget er slettet eller ødelagt): kopien gendannes i en lokal base, og det tabte hentes derfra. Prod erstattes ikke.
 
-**Slettede personer må ikke komme tilbage.** Databasen husker med vilje ikke, hvem der er slettet helt. Bruges en ældre kopi end den nyeste, sammenlignes personernes
-id'er med den nyeste kopi; de, der mangler dér, gennemgås og slettes igen, før siden åbnes.
+**Alt er tabt:** et nyt Supabase-projekt i EU, i denne rækkefølge:
+
+1. Luk projektets Data API, før der kommer data i det. Et nyt projekt giver ellers gæster adgang til nye tabeller.
+2. Udvidelser og roller, derefter login-data (`auth`), derefter vores egne skemaer og data. `profiles` og andre tabeller peger på login-data. `auth` og `storage` findes i forvejen i
+   et nyt projekt, så de gendannes særskilt ([Supabase](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)). Kommandoerne findes i øvelsen.
+3. `db-rls.sql` og politikkerne på `storage`. Derefter sammenlignes rettigheder og politikker med indholdslisten.
+4. Bøtten `media` oprettes som privat, og filerne lægges op.
+5. Auth-indstillinger (adresser, mail, captcha) sættes efter en liste i vejledningen; de er ikke med i en databasekopi.
+6. Synligheden afstemmes (nedenfor), og adgangen prøves som gæst med læsekald: 0 nulevende. `db-verify.sql` lægger testrækker ind og køres derfor kun på en lokal kopi.
+7. Data API åbnes, nye nøgler i Vercel og appen, og siden er tilbage.
+
+**Det, der er skjult eller slettet, må ikke komme tilbage.** Databasen husker med vilje ikke, hvem der er slettet helt, og en ældre kopi ruller også valg som »privat« tilbage.
+
+- Den nyeste kontrollerede kopi bruges, når den er hel.
+- Bruges en ældre, sammenlignes den med den nyeste, der kan læses: personer, konti og medier, der mangler dér, fjernes igen, og for felterne levende, privat, staged og »må
+  publiceres« vinder det mest lukkede.
+- Kan det ikke sammenlignes, eller er der ingen kopi efter den sidste »Slet helt«, åbnes siden ikke, før projektejeren har gennemgået det.
 
 **Øvelsen:** én fuld gendannelse i et tomt, lukket projekt i EU med en rigtig kopi. Vejledningen rettes undervejs, og tiden noteres. Projektet slettes samme dag.
 Øvelsen lægger data om nulevende i et nyt projekt, så den kræver projektejerens særskilte ja på dagen.
@@ -103,12 +130,13 @@ id'er med den nyeste kopi; de, der mangler dér, gennemgås og slettes igen, fø
 
 - Projekt-id, fejlkoder og oprydning ved afbrydelse følger formen i `tools/person-kreds-622-ddl/koer-blok.zsh`; krypteringen og rundturen følger `docs/runbooks/review-trin-b-prod.md`.
 - Hemmeligheder læses som i de scripts. De må ikke stå i `launchd`-filerne, i kommandolinjen eller i loggen.
-- Billederne hentes kun med læsekald. Findes der en smallere adgang end `SUPABASE_SERVICE_ROLE`, bruges den.
+- Billederne hentes med `SUPABASE_SERVICE_ROLE` og kun med læsekald. S3-nøgler er ikke smallere ([Supabase](https://supabase.com/docs/guides/storage/s3/authentication)).
+- Mac'en holdes vågen under en kopi (`caffeinate`).
 
 ## Bevis
 
-- **Tests uden prod** (opdigtede data, lokal Postgres, falsk Storage og lokal mappe som server): en hel kopi; en fil, der mangler; en forkert kontrolsum; afbrudt upload; forkert nøgle;
-  for lidt disk; to samtidige kørsler. Efter hver fejl: ingen ukrypterede rester og ingen slettede kopier.
+- **Tests uden prod** (opdigtede data, lokal Postgres, falsk Storage og lokal mappe som server): en hel kopi; en fil, der ikke findes; en fil, der ikke kan hentes; en ufærdig upload; en forkert kontrolsum; en halvtom base; afbrudt upload; forkert nøgle;
+  for lidt disk; to samtidige kørsler; `kill -9` midt i en kørsel. Efter hver fejl: ingen ukrypterede rester og ingen slettede kopier.
 - **Oprydningen** prøves med et års opdigtede datoer og fremmede filer i mappen, som ikke må røres.
 - **Første rigtige kopi** køres af projektejeren. Den gendannes lokalt, og antal personer, fakta og medier sammenlignes med prod.
 - **Færdig**, når to ugentlige kørsler er lykkedes af sig selv, en fremkaldt fejl har givet besked, og øvelsen er gennemført.
