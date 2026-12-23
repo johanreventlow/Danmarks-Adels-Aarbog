@@ -32,7 +32,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS
 $$;
 
 CREATE OR REPLACE FUNCTION public.public_slaegt_familier()
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
 DECLARE
   v_art text; v_fakta jsonb; v_konklusioner jsonb; v_fakta_ids bigint[]; v_paastand_ids bigint[]; v_evidens jsonb:='{}';
 BEGIN
@@ -74,20 +74,27 @@ REVOKE ALL ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_fami
 GRANT EXECUTE ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_familier() TO anon,authenticated;
 ```
 
-`side_trykt` slås op i `schema.sql` først: navn, argumenttype og hvem der må kalde den.
+Blokken slutter med `NOTIFY pgrst, 'reload schema';` som forbilledet.
+
+`force_generic_plan`: ellers skriver plpgsql id-listen ind i planen ved de første kald på en forbindelse, og databasen gennemgår hele `fact` med
+synlighedsreglen på hver række. Målt i planreviewet ved 20.000 personer og 9.000 fødenavne: 6,6 s første gang mod 2,0 s med indstillingen.
 
 ### 2. Indholdstesten, i `tests/sql/test-person-kreds-622.sh`
 
 - Udvid `pk.fuld()` med `foraeldre_ukendt` (tabelvejen: fakta → konklusioner → påstande → henvisninger med `source`).
 - Udvid testdata (`tests/sql/fixtures/person-kreds-622-data.sql`) med: »forældre ukendt« på en synlig, en levende og en privat person, én uden
-  afklaret konklusion, og én hvis kilde gæsten ikke kan se, hvis en kilde kan skjules.
+  afklaret konklusion, og én henvisning uden `source_id`. Mindst ét sæt fakta, konklusioner og påstande indsættes i omvendt id-orden, ellers prøves
+  rækkefølgen ikke.
 - For gæst, medlem og redaktør, i begge baser: svarene fra de to funktioner er **lig** `pk.fuld()` for deres felter, også i rækkefølge.
-- For gæst og medlem: intet id fra listen over skjulte personer findes noget sted i svarene.
-- Mutationsprøve i hånden, noteret i PR'en: fjern ét filter ad gangen (`status='afklaret'`, `objekt_type='person'`), og se testen blive rød.
+- For gæst og medlem: ingen skjult person i personfelterne (`personer.id`, `familiemedlemmer.person_id`, `samme_som`, `postmarkeringer`, og
+  `subjekt_id` i `foedenavne.fakta` og `foraeldre_ukendt.fakta`). Ikke »noget sted i svaret«: familier og fakta har egne nummerserier med de samme tal.
+- `tests/fixtures/person-kreds-622.json` skrives på ny med `--skriv` i samme commit, fordi `pk.fuld()` udvides.
+- Mutationsprøve i hånden, noteret i PR'en: fjern ét filter og ét `ORDER BY` ad gangen, og se testen blive rød.
 
 ### 3. Verify-enheden `slaegt-samlet-622` i `db-verify.sql`
 
-Begge findes, er `STABLE`, `SECURITY INVOKER`, `search_path=pg_catalog`, kan kaldes af `anon` og `authenticated` og ingen andre, og kroppene nævner hverken
+Begge findes, er `STABLE`, `SECURITY INVOKER`, `search_path=pg_catalog` (og `public_slaegt_familier` også
+`plan_cache_mode=force_generic_plan`), kan kaldes af `anon` og `authenticated` og ingen andre, og kroppene nævner hverken
 `private.`, `_offentlig`, `current_rolle` eller `narrative`. Som gæst: antal personer og familierækker er lig tabellernes, og `version` er 1.
 Listen `c1` (S9) får de to navne. Kredsens regel mod `citation` røres ikke.
 
@@ -99,7 +106,8 @@ med to funktioner, to gange ændrer intet, hele `db-migrations.sql` + `db-rls.sq
 ### 5. Prod-script og runbook
 
 `tools/slaegt-samlet-622-ddl/` og `docs/runbooks/2026-12-23-slaegt-samlet-622-ddl.md`, bygget over `tools/person-kreds-622-ddl/`: backup, generalprøve på
-lokal kopi, blok, kontrol, fortryd. `gaest.sql` måler hver funktions tid som gæst; **over 1,5 s er en fejl**.
+lokal kopi, blok, kontrol, fortryd. Hver funktions **første kald i en ny session** måles som gæst, både i generalprøven og efter udrulningen; **over 1,5 s
+er en fejl**. Målingen må ikke ligge i samme session som verify-enheden, der allerede har kaldt funktionerne.
 
 ### 6. Beslutning
 
@@ -107,21 +115,29 @@ lokal kopi, blok, kontrol, fortryd. `gaest.sql` måler hver funktions tid som g�
 udsnit; lukkes sammen med tabellerne, når web og app kommer bag betaling.
 
 **Porte:** `run-tests.R` (opgørelsen over funktioner med faste id'er kan kræve en linje), de fire PostgreSQL-jobs lokalt, Opus-review af PR'en. Prod kræver
-projektejerens ja, manuel backup og grøn CI, og kommer før merge. SQL til main venter, til #864 er merget.
+projektejerens ja, manuel backup og grøn CI, og kommer før merge. SQL til main venter, til #864 er merget. Dens
+`test-import-maaling-upgrade.sh` og `test-person-kreds-622-upgrade.sh` kører fuld verify på ældre baser og kan blive røde, når `c1` kræver de nye funktioner.
+Prøv begge; den, der kun beviser en ændring, som allerede er i prod, pensioneres i `tests/ikke-i-ci.txt`, som sidst.
 
 ## PR 2: webben (gren `feat/622-slaegt-samlet-web`, oven på PR 1)
 
-1. **Flyt tabelvejen** fra `loadModel` til `web/src/data/slaegtTabeller.ts` uden at ændre den: `hentSlaegtFraTabeller(): Promise<{ raekker, ufuldstaendig }>`.
-   De små tabeller og koordinaterne bliver i `loadModel`. `kredsKolonner.test.ts` peges på filen. Ingen adfærd ændres; alle tests er grønne.
+1. **Flyt tabelvejen** fra `loadModel` til `web/src/data/slaegtTabeller.ts` uden at ændre den: `hentSlaegtFraTabeller({ collapse }): Promise<{ raekker, ufuldstaendig }>`
+   (`collapse: false` henter stadig ikke `samme_som`).
+   De små tabeller og koordinaterne bliver i `loadModel`. `kredsKolonner.test.ts` prøver begge filer og får fire opslag mere (»forældre
+   ukendt«: fakta, konklusioner, påstande, henvisninger). Ingen adfærd ændres; alle tests er grønne.
 2. **`web/src/data/slaegtSamlet.ts`**: `hentSlaegtSamlet(sb)` kalder de to funktioner samtidig. Udfald:
    - begge svar har `version` 1 → rækkerne;
    - `PGRST202`/`42883` eller ukendt version (også `[]` og `null`) på én af dem → `null` straks, og `loadModel` henter tabelfilen med `import()`;
    - anden fejl → ét genforsøg efter 500 ms af det kald, der fejlede, og derefter afvises `loadModel`.
    Test hvert udfald, også at tabelfilen ikke hentes ved 57014.
-3. **`loadModel`** bruger 2 og ellers 1. `modelRaekker` deles med kredsen. `collapse: false` giver `sammeSom: []`.
-   Test: `bygModel` på de to veje giver samme model på `tests/fixtures/person-kreds-622.json`.
+3. **`loadModel`** bruger 2 og ellers 1. `collapse: false` giver `sammeSom: []`. `modelRaekker` deles med kredsen, men ikke uændret: `boern` udelades
+   (det nye svar har ikke `er_barn`; `bygModel` regner det ud af familierne), og `foraeldre_ukendt` oversættes til `facts/conclusions/assertions/citations`.
+   Test: `bygModel` på de to veje giver samme model på `tests/fixtures/person-kreds-622.json`, også »Unavngivet barn« og ringene for ukendte forældre.
 4. **Tests omkring:** `RPCER` i `paritet.test.ts` (`web('mobilen følger i egen PR (#622)')`), `web/e2e/fixtures.ts` svarer på de to kald ud fra de samme
-   testdata, og `personvaelger.spec.ts` og `estates.spec.ts` bruger dem. Ny browsertest: ny vej, »funktionen mangler«, og 500 → fejlskærm og »Prøv igen«.
+   testdata, og `mockRedaktion` ud af `mock.tabeller`. Alle browsertests, der henter hele modellen, skal bruge den nye vej; svarer en test `[]`, går den tavst
+   gennem tilbagefaldet. Gennemgå `laeseflade`, `laeserens-veje`, `person-facts`, `router-historik`, `tilgaengelighed`, `web-rest`, `feed`, `kort-fejler`,
+   `steder-detalje`, `personvaelger`, `estates`. Også `attrapBase.ts`, `facitKreds.ts` og `modelGenforsoeg.test.ts` skal kende kaldene. Funktionsnavnene står
+   som tekst i `.rpc('…')`, ellers ser paritetstesten dem ikke. Ny browsertest: ny vej, »funktionen mangler«, og 500 → fejlskærm og »Prøv igen«.
 5. **Mål** med `klar.cjs` og på en prøveudgave (`preview/`), når funktionerne er i prod. Tallene i PR'en.
 
 **Porte:** web-, core- og feed-tests, `tsc`, lint, byggetesten på et **frisk** byg (højst 185 kB), e2e lokalt, uafhængigt review af hele grenen.
