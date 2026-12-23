@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-23 — »Bekræft samme« på telefonen kobler den rigtige vej (#860 R39-03)
+
+- Telefonens »Sammenlign udgaver« lagde altid den valgte udgaves person ind under den anden. Nu lægges den ældre udgaves person ind under den
+  nyeste, uanset hvad der er valgt, som på hjemmesiden. Reglen ligger ét sted, i `@daa/core`. Virker først efter et nyt telefonbyg.
+- Hjemmesidens »Sammenlign« viste den omvendte retning af den, der blev gemt. Nu passer teksten.
+- Kendes årstallet ikke for begge personer, lægges den valgte udgaves person stadig ind, begge steder.
+- Startpakken er igen under loftet på 185 kB (182,8): redaktionens tekster hentes kun af redaktionen.
+
 ## 2026-12-23 — Personsiden henter kun personen og familien (#622 trin 4, del B, web)
 
 Personsiden hentede før hele slægten, før den kunne vise én person. Nu henter den personens kreds i ét kald. Målt lokalt med 2.000 opdigtede
