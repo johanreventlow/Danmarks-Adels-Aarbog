@@ -206,7 +206,7 @@ Mønstret er `tools/redaktion-etape1-ddl/` og `test-redaktion-etape1-upgrade.sh`
 
 - [ ] **Step 1:** E2e `tilfoej_ret_fjern_embede` i `web/e2e/redaktion-samlet.spec.ts`. Hele e2e-suiten og `python3 tools/ci-lokalt/ci_lokalt.py`. Expected: grønne.
 - [ ] **Step 2:** Uafhængigt slutreview af grenen og et særskilt review af databaseblokken. Fund rettes i egne commits.
-- [ ] **Step 3:** Push, og opret draft-PR med titlen `[MERGE IKKE – prod-DDL først] …`. »mobil:«-linjen: »hverv tilføjes kun på web indtil etape 4 (issue #<nummeret fra PR 1>)«.
+- [ ] **Step 3:** Push, og opret draft-PR med titlen `[MERGE IKKE – prod-DDL først] …`. »mobil:«-linjen: »hverv tilføjes kun på web indtil etape 2e (issue #552); resten følger i etape 7 (issue #<nummeret fra PR 1>)«.
 - [ ] **Step 4:** Når CI er grøn: `git fetch`, og kontrollér, at origin/main ikke har fået nye DB-blokke siden `PROD_SQL`. Er der kommet nogen, gentages Task 0 og Task 5.
 - [ ] **Step 5: Stop, og spørg projektejeren om prod-kørslen.** Efter ja kører projektejeren `koer-blok.zsh` i egen shell. Bagefter: verify-enheden er grøn, `get_advisors` giver intet nyt, og de gamle klienter virker.
 - [ ] **Step 6:** Skriv kørslen i `docs/database-current-state.md` og `docs/changelog.md`, ret titlen til `[MÅ MERGES]`, og merge efter projektejerens ja.

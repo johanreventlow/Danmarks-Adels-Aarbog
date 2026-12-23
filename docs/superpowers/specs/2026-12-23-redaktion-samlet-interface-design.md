@@ -1,11 +1,11 @@
 # Redaktionen som ét samlet interface — design for etape 2-7
 
-Dato: 2026-12-23 · Status: **udkast, afventer projektejerens godkendelse** · Samle-issue: #552 (rører #132, #555, #556, #557, #781, #842, #843, #844)
+Dato: 2026-12-23 · Status: **godkendt af projektejeren 2026-12-23** · Samle-issue: #552 (rører #132, #555, #556, #557, #781, #842, #843, #844)
 
 Bygger videre på [redaktionen efter arbejdet](2026-12-22-redaktion-arbejdsgange-design.md) (»22/12-designet«).
 **Gælder stadig derfra:** afsnit 7 (etape 2) og de to godkendte planer. Deres opgaver er uændrede, men etapenumrene er nye (tabellen nedenfor),
-og de tre steder i planerne (PR 1 Task 0 Step 4; PR 2 Task 8 og 9) rettes ved godkendelsen, før de udføres. Afsnit 6 her lægger tre leverancer til bagefter.
-**Afløses ved godkendelse:** rækkefølgen i afsnit 4 og forslagene 5.2 og 5.3. Forslag 5.1 (hvordan et valg mellem udgaver gemmes)
+og planerne er rettet (PR 1 Task 0 Step 4 og PR 2 Task 9). Afsnit 6 her lægger tre leverancer til bagefter.
+**Afløst:** rækkefølgen i afsnit 4 og forslagene 5.2 og 5.3. Forslag 5.1 (hvordan et valg mellem udgaver gemmes)
 er fortsat åbent og hører til etape 6.
 
 | I 22/12-designet og planerne | Her |
@@ -332,7 +332,7 @@ i computer- og telefonbredde:
 
 Desuden i hver etape: læsernes nuværende tests er grønne; et tjek af, at en gæst ikke får »Ret«; »mobil:«-linje i PR'en; ingen nye rettigheder til gæster.
 
-Ved godkendelsen skrives i `docs/decisions.md`: den nye rækkefølge (afløser 22/12), 6.1 (ændrer 12/11, og 1/12 for
+Skrevet i `docs/decisions.md` 23/12: den nye rækkefølge (afløser 22/12), 6.1 (ændrer 12/11, og 1/12 for
 andre kilder end DAA), at »+ Tilføj hverv« åbnes igen i 2e, og at 15/11 om »Sammenlign udgaver« står.
 
 ## 11. Overladt til byggeren
@@ -340,7 +340,7 @@ andre kilder end DAA), at »+ Tilføj hverv« åbnes igen i 2e, og at 15/11 om �
 Komponentopdeling og navne; hvordan den fælles liste i afsnit 7 skrives; hvordan de gamle skærme lægges ind i den nye menu; ordlyd af knapper og fejl i almindeligt dansk; hvordan filtre skrives
 i adressen; hvordan den gamle skærms dele genbruges uden at ændre dens adfærd.
 
-## 12. Mine valg, som projektejeren ikke har taget stilling til
+## 12. Valg truffet i designet, godkendt med det 23/12
 
 - »Ret« slås til med »Ret denne side« og er ikke altid synlig for redaktøren.
 - Redaktionens oplysning vises, uanset hvilken udgave læseren har valgt. Navne, fødenavne og tilnavne er undtaget.
