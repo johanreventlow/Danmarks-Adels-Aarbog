@@ -168,9 +168,8 @@ def test_laas_slipper_ved_kill_9():          # underproces tager låsen, SIGKILL
 - Consumes: alt fra Task 1 og 2.
 - Produces: `fjernlager.Fjernlager(m)` med `.klar()`, `.send(lokal, navn)`, `.hent(navn, lokal)`, `.omdoeb(fra, til)`, `.liste() -> dict[str,int]`, `.slet(navn)`; `kopi.koer(m, nu: datetime) -> dict` (kvitteringen); `kopi.lokale(m) -> list[dict]` og `kopi.fjerne(m) -> list[dict]` (kvitteringer; oversættes til `Kopi` med `regler.fra_kvittering`); `kopi.PROGRAMMER: dict[str, list[str]]` med fulde stier til alle programmer (`pg_dump`, `pg_restore`, `psql`, `age`, `age-keygen`, `sftp`, `caffeinate`, `tmutil`, `launchctl`, `osascript`), som tests kan erstatte
 
-- [ ] **Step 0 (Projektejeren):** Vis kun variablernes **navne** i serverfilen, og svar på, om nøglen har en adgangskode:
-  `sed -nE 's/^(export +)?([A-Za-z_]+)=.*/\2/p' ~/.private/sftp-dump.env`
-  Navnene bruges i `miljoe.Sftp`. Kræver nøglen en adgangskode, laves en særskilt nøgle uden, som kun må bruge SFTP-mappen; det sker, før opgave 6 begynder.
+- [ ] **Step 0:** `miljoe.Sftp` læser `SFTP_HOST`, `SFTP_USER`, `SFTP_PORT`, `SFTP_DIR` og `SFTP_KEY` fra `~/.private/sftp-dump.env` (navnene er oplyst af projektejeren 23/12; værdierne kendes ikke her). Linjer kan begynde med `export`, og `~` i `SFTP_KEY` foldes ud. Mangler et navn: `Fejl("SFTP_OPSAETNING", …)` med navnet, aldrig en værdi.
+  **Projektejeren** afklarer, om nøglen har en adgangskode. Har den det, laves en særskilt nøgle uden, som kun må bruge SFTP-mappen; det sker, før opgave 6 begynder.
 - [ ] **Step 1: Skriv testene.** Programmerne i `PROGRAMMER` erstattes af små Python-programmer i en midlertidig mappe, så testene kører ens i CI. Hver test, der ender i en `Fejl`, slutter med den fælles kontrol `intet_tabt()`: ingen filer i `arbejde/`, og alle tidligere kopier ligger der stadig, begge steder.
 
 ```python
