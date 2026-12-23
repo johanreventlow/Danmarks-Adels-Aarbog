@@ -430,6 +430,11 @@ describe('mapHistRow', () => {
     expect(mapHistRow(r)).toMatchObject({ hvem: 'ukendt', resume: '(uden beskrivelse)' });
   });
   // Review 37 R37C2-1 (spejler web): en fortrydelse har ingen events og kan ikke selv fortrydes; skærmen skjuler knappen.
+  it('renset_at → renset=true; mangler kolonnen, er sættet ikke renset (#783)', () => {
+    const base = { actor_navn: 'Johan', created_at: '2026-06-30T10:00:00Z', summary: 'x' };
+    expect(mapHistRow({ ...base, id: 14, operation: 'red_set_fakta', reverterer_id: null, renset_at: '2026-01-01T00:00:00Z' } as any).renset).toBe(true);
+    expect(mapHistRow({ ...base, id: 15, operation: 'red_set_fakta', reverterer_id: null } as any).renset).toBe(false);
+  });
   it('operation=fortryd → erFortryd=true; almindelig ændring → false', () => {
     const base = { actor_navn: 'Johan', created_at: '2026-06-30T10:00:00Z', summary: 'x' };
     expect(mapHistRow({ ...base, id: 13, operation: 'fortryd', reverterer_id: 12 } as any).erFortryd).toBe(true);

@@ -44,6 +44,14 @@ describe('fortrydValg', () => {
   it('allerede fortrudt', () => expect(fortrydValg(saet({ reverteret_af: -2 }))).toEqual({ slags: 'ingen', tekst: 'Fortrudt' }));
   it('en fortrydelse', () => expect(fortrydValg(saet({ reverterer_id: -3, handling: null }))).toEqual({ slags: 'ingen', tekst: null }));
   it('intet ændret', () => expect(fortrydValg(saet({ antal_linjer: 0 }))).toEqual({ slags: 'ingen', tekst: null }));
+  it('en renset tekst (#783) spærrer, også uden linjer og ved en tekstpublicering', () => {
+    const ingen = { slags: 'ingen', tekst: 'Kan ikke fortrydes: en tekst er fjernet.' };
+    expect(fortrydValg(saet({ renset: true }))).toEqual(ingen);
+    expect(fortrydValg(saet({ renset: true, antal_linjer: 0, handling: null }))).toEqual(ingen);
+    expect(fortrydValg(saet({ renset: true, handling: null, tekstpublicering: [pub(true, null)] }))).toEqual(ingen);
+    expect(fortrydValg(saet({ renset: true, reverteret_af: -2 }))).toEqual({ slags: 'ingen', tekst: 'Fortrudt' });
+    expect(fortrydValg(saet({ renset: false }))).toEqual({ slags: 'fortryd' });
+  });
   it('samlet ændring', () =>
     expect(fortrydValg(saet({ handling: null, antal_poster: 12 }))).toEqual({
       slags: 'ingen',

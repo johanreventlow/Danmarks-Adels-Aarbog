@@ -12719,7 +12719,7 @@ INSERT INTO version_pk_registry (tabel, pk_cols, skip_cols) VALUES
   ('assertion',          ARRAY['id'], '{}'),
   ('conclusion',         ARRAY['id'], '{}'),
   ('citation',           ARRAY['id'], '{}'),
-  ('narrative',          ARRAY['id'], '{}'),
+  ('narrative',          ARRAY['id'], ARRAY['fts']),  -- fts (kun i prod) er en ordliste, databasen selv danner af teksten (#783)
   ('haendelse',          ARRAY['id'], ARRAY['subjekt_type','subjekt_id','narrative_id','noegle','span_start','span_laengde','klausul','kategori','date_min','date_max','date_qualifier','date_raw','fact_id','relation_id','pass_version']),
   ('story',              ARRAY['id'], '{}'),
   ('story_kilde',        ARRAY['id'], '{}'),  -- red_set_story_kilder kører DELETE+INSERT her (#127)
@@ -12760,7 +12760,8 @@ CREATE TABLE IF NOT EXISTS change_set (
   subjekt_id        BIGINT,
   subjekt_synlighed TEXT,                       -- frosset: 'offentlig'|'levende'|'privat' (C1-sti)
   reverterer_id     BIGINT REFERENCES change_set(id),  -- dette saet fortroed hvilket (reversal-kaede; M3)
-  handling_noegle   UUID                        -- klientens nøgle pr. handling (header x-daa-handling); NULL uden header (#552)
+  handling_noegle   UUID,                       -- klientens nøgle pr. handling (header x-daa-handling); NULL uden header (#552)
+  renset_at         TIMESTAMPTZ                 -- en tekst i sættets logposter er fjernet; sættet kan ikke fortrydes (#783)
 );
 
 -- ---------- DAA 1939 v50 C3: generic reimport case ledger ----------
@@ -13137,6 +13138,12 @@ BEGIN
   -- event. ACCESS SHARE remains compatible with ordinary legacy writers and
   -- preserves their identity-advisory -> change_set ordering.
   LOCK TABLE public.change_set IN ACCESS SHARE MODE;
+  -- #783: en renset tekst kan ikke genskabes, heller ikke med p_force. Rensningen tager samme fortryd/slet-lås eksklusivt, så
+  -- mærket kan læses før rækkelåsen, og før den særlige vej for tekstpubliceringer.
+  IF EXISTS (SELECT 1 FROM public.change_set WHERE id = p_change_set_id AND renset_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'FORTRYD_RENSET'
+      USING DETAIL = format('En tekst i change_set %s er fjernet fra ændringsloggen.', p_change_set_id);
+  END IF;
   IF EXISTS (
     SELECT 1
     FROM private.narrative_publication_event
@@ -14599,7 +14606,7 @@ BEGIN
   )
   SELECT cs.id, jsonb_build_object(
            'id', cs.id, 'tidspunkt', cs.created_at, 'aktoer', cs.actor_navn, 'operation', cs.operation, 'handling', handling.handling,
-           'reverteret_af', fortrudt.af, 'reverterer_id', cs.reverterer_id,
+           'reverteret_af', fortrudt.af, 'reverterer_id', cs.reverterer_id, 'renset', cs.renset_at IS NOT NULL,
            'antal_poster', coalesce(samlet.antal, 0), 'poster', coalesce(samlet.poster, '[]'::jsonb),
            'linjer', coalesce(linje.linjer, '[]'::jsonb), 'antal_linjer', coalesce(linje.antal_linjer, 0),
            'tekstpublicering', coalesce(tekst.publiceringer, '[]'::jsonb))
@@ -29711,13 +29718,9 @@ GRANT EXECUTE ON FUNCTION public.red_slet_person_helt_preview(bigint) TO authent
 -- Store og små bogstaver og linjeskift er uden betydning. Stavevarianter og omskrivninger (»hans enke«) findes heller ikke.
 -- Et fund er (tabel, række, felt) med antal logposter, seneste tidspunkt, hvem teksten handler om, og et kort uddrag. Højst 200
 -- fund returneres (fulde navne først, så de nyeste); antal er alle. Det, sletningen selv fjerner, er ikke med.
-CREATE OR REPLACE FUNCTION public.red_person_navn_i_log(p_person_id bigint)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private SET jit = off AS $navn_i_log$
-DECLARE v_fulde text[]; v_korte text[]; v_navne text[]; v_moenster text; v_fund jsonb; v_antal bigint;
-BEGIN
-  IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
-  IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
-
+-- Navnene, der søges på (se ovenfor): fulde (sikre) og korte (kan være en anden person).
+CREATE OR REPLACE FUNCTION private.navn_i_log_navne(p_person_id bigint)
+RETURNS TABLE(fulde text[], korte text[], renset boolean) LANGUAGE sql STABLE SET search_path = pg_catalog, public, private SET jit = off AS $navn_i_log$
   WITH navnefakta AS (
     SELECT f.id::text AS id, f.faktatype FROM public.fact f
      WHERE f.subjekt_type = 'person' AND f.subjekt_id = p_person_id AND f.faktatype IN ('navn', 'fødenavn')
@@ -29734,7 +29737,8 @@ BEGIN
       JOIN navnefakta n ON v.j->>'target_type' = 'fact' AND v.j->>'target_id' = n.id
      WHERE ce.tabel = 'assertion'
   ), rene AS (
-    SELECT DISTINCT slags, btrim(regexp_replace(navn, '\s+', ' ', 'g')) AS navn FROM raa WHERE navn ~ '\S'
+    -- En renset tekst (#783 trin 2) er ikke et navn.
+    SELECT DISTINCT slags, btrim(regexp_replace(navn, '\s+', ' ', 'g')) AS navn FROM raa WHERE navn ~ '\S' AND strpos(navn, '[tekst fjernet]') = 0
   ), linje AS (
     SELECT btrim(regexp_replace(p.visning_efternavn, '\s+', ' ', 'g')) AS navn FROM public.person p
      WHERE p.id = p_person_id AND p.visning_efternavn ~ '\S'
@@ -29775,11 +29779,67 @@ BEGIN
     INTERSECT SELECT fornavne || ' ' || efternavn FROM alle
     EXCEPT SELECT navn FROM som_staar)
   SELECT ARRAY(SELECT navn FROM fuld ORDER BY navn COLLATE "C"),
-         ARRAY(SELECT navn FROM kort EXCEPT SELECT navn FROM fuld ORDER BY 1) INTO v_fulde, v_korte;
-  v_navne := v_fulde || v_korte;
-  IF cardinality(v_navne) = 0 THEN
-    RETURN jsonb_build_object('soegt', false, 'navne', '[]'::jsonb, 'antal', 0, 'fund', '[]'::jsonb);
+         ARRAY(SELECT navn FROM kort EXCEPT SELECT navn FROM fuld ORDER BY 1),
+         EXISTS (SELECT 1 FROM raa WHERE strpos(navn, '[tekst fjernet]') > 0);
+$navn_i_log$;
+
+-- En logværdi som almindelig tekst. Et indlejret objekt læses som JSON-tekst: et skrevet linjeskift og et escapet anførselstegn
+-- gøres til almindelig tekst.
+CREATE OR REPLACE FUNCTION private.navn_i_log_tekst(p_v jsonb)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT regexp_replace(CASE WHEN jsonb_typeof(p_v) IN ('object', 'array')
+    THEN replace(regexp_replace(p_v::text, '\\[nrtf]', ' ', 'g'), '\"', '"') ELSE p_v #>> '{}' END, '\s+', ' ', 'g')
+$$;
+
+-- Det første navn i listen, der findes i teksten (ingen række: intet fund). Et selvstændigt navn: intet bogstav foran og højst et
+-- ejefalds-s bagefter. »Anna Lund« er ikke et fund i »Johanna Lundberg«.
+CREATE OR REPLACE FUNCTION private.navn_i_log_traef(p_tekst text, p_navne text[])
+RETURNS TABLE(ord bigint, pos integer, laengde integer) LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT u.ord, p.pos, length(u.navn) FROM unnest(p_navne) WITH ORDINALITY u(navn, ord) CROSS JOIN LATERAL (
+    SELECT regexp_instr(p_tekst, '(?<![[:alpha:]])' || regexp_replace(u.navn, '([^[:alnum:] ])', '\\\1', 'g') || '(?=s?(?:[^[:alpha:]]|$))', 1, 1, 0, 'i') AS pos
+     WHERE strpos(lower(p_tekst), lower(u.navn)) > 0) p
+   WHERE p.pos > 0 ORDER BY u.ord LIMIT 1
+$$;
+
+-- Hvorfor et sted ikke kan renses (null: det kan). Den levende tekst eller udgivelsens egen historik ville skrive navnet tilbage. Den
+-- første grund, der passer, gælder. Et objekt eller en liste og en nøglekolonne erstattes aldrig af en tekst.
+CREATE OR REPLACE FUNCTION private.navn_i_log_grund(p_tabel text, p_pk jsonb, p_felt text, p_navne text[], p_objekt boolean)
+RETURNS text LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, private AS $$
+DECLARE v_levende jsonb;
+BEGIN
+  IF p_tabel = 'change_set' THEN RETURN NULL; END IF;
+  IF p_tabel = 'narrative' AND EXISTS (
+    SELECT 1 FROM (SELECT ev.before_state AS j FROM private.narrative_publication_event ev WHERE ev.narrative_id = (p_pk->>'id')::bigint
+                   UNION ALL SELECT ev.after_state FROM private.narrative_publication_event ev WHERE ev.narrative_id = (p_pk->>'id')::bigint
+                   UNION ALL SELECT l.baseline_state FROM private.narrative_legacy_publication l WHERE l.narrative_id = (p_pk->>'id')::bigint) s
+     CROSS JOIN LATERAL private.navn_i_log_traef(private.navn_i_log_tekst(s.j), p_navne)) THEN
+    RETURN 'publiceringshistorik';
   END IF;
+  -- Den fulde sletning finder andres poster med kort_noegle og record_key.
+  IF p_objekt OR p_pk ? p_felt OR (p_tabel, p_felt) IN (('feed_pin', 'kort_noegle'), ('person_external_id', 'record_key'), ('import_korrektion', 'record_key'))
+     OR NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = p_tabel AND p_pk ?& r.pk_cols) THEN
+    RETURN 'staar_i_databasen';
+  END IF;
+  v_levende := public._version_current_row(p_tabel, p_pk);
+  IF v_levende IS NULL OR NOT EXISTS (SELECT 1 FROM private.navn_i_log_traef(private.navn_i_log_tekst(v_levende->p_felt), p_navne)) THEN
+    RETURN NULL;
+  END IF;
+  RETURN CASE
+    WHEN p_tabel = 'assertion' AND v_levende->'uforanderlig' = 'false'::jsonb THEN 'slet_oplysningen'
+    WHEN p_tabel IN ('assertion', 'narrative') THEN 'bogens_tekst'
+    WHEN p_tabel IN ('story', 'media', 'place', 'place_navneform', 'estate') OR (p_tabel = 'relation' AND p_felt = 'periode_raw') THEN 'ret_teksten'
+    ELSE 'staar_i_databasen' END;
+END $$;
+
+-- Alle fund uden loft, ét pr. (tabel, række, felt). sted er stedets nøgle i red_rens_navn_i_log. Den rummer den seneste logpost med navnet,
+-- så et valg ikke gælder ændringer, redaktøren ikke har set. sletning: et af sættene er en anden persons sletning, der ikke er fortrudt.
+CREATE OR REPLACE FUNCTION private.navn_i_log_steder(p_person_id bigint, p_fulde text[], p_korte text[])
+RETURNS TABLE(sted text, tabel text, row_pk jsonb, felt text, poster bigint, fuldt boolean, seneste timestamptz, saet bigint, j jsonb,
+              uddrag text, sletning boolean, grund text)
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, private SET jit = off AS $navn_i_log$
+#variable_conflict use_column
+DECLARE v_navne text[] := p_fulde || p_korte; v_moenster text;
+BEGIN
   -- Grovsortering på jsonb-teksten: ordene, som JSON skriver dem, med mellemrum eller et skrevet linjeskift (\n) imellem. Så
   -- behandles kun hændelser med et fund felt for felt.
   SELECT string_agg((SELECT string_agg(regexp_replace(substr(q.t, 2, length(q.t) - 2), '([^[:alnum:]])', '\\\1', 'g'),
@@ -29787,6 +29847,7 @@ BEGIN
                        FROM unnest(string_to_array(n, ' ')) WITH ORDINALITY o(ord, nr) CROSS JOIN LATERAL (SELECT to_jsonb(o.ord)::text AS t) q), '|')
     INTO v_moenster FROM unnest(v_navne) n;
 
+  RETURN QUERY
   WITH slettes AS MATERIALIZED (
     SELECT h.tabel, (h.pk->>'id')::bigint AS id FROM private.person_purge_historik(p_person_id) h
   ), poster AS MATERIALIZED (
@@ -29795,46 +29856,69 @@ BEGIN
        AND ce.id NOT IN (SELECT s.id FROM slettes s WHERE s.tabel = 'change_event')
   ), felter AS (
     SELECT p.id, p.change_set_id, p.tabel, p.row_pk, k.key AS felt, v.j,
-           -- Et indlejret objekt læses som JSON-tekst: et skrevet linjeskift og et escapet anførselstegn gøres til almindelig tekst.
-           regexp_replace(CASE WHEN jsonb_typeof(k.value) IN ('object', 'array')
-             THEN replace(regexp_replace(k.value::text, '\\[nrtf]', ' ', 'g'), '\"', '"') ELSE k.value #>> '{}' END, '\s+', ' ', 'g') AS tekst
+           jsonb_typeof(k.value) IN ('object', 'array') AS objekt, private.navn_i_log_tekst(k.value) AS tekst
       FROM poster p CROSS JOIN LATERAL (VALUES (p.foer), (p.efter)) v(j) CROSS JOIN LATERAL jsonb_each(v.j) k
      WHERE v.j IS NOT NULL AND k.value <> 'null'::jsonb
     UNION ALL
-    SELECT NULL, cs.id, 'change_set', jsonb_build_object('id', cs.id), 'summary', NULL, regexp_replace(cs.summary, '\s+', ' ', 'g')
+    SELECT NULL, cs.id, 'change_set', jsonb_build_object('id', cs.id), 'summary', NULL, false, regexp_replace(cs.summary, '\s+', ' ', 'g')
       FROM public.change_set cs
      WHERE cs.summary IS NOT NULL AND cs.id NOT IN (SELECT s.id FROM slettes s WHERE s.tabel = 'change_set')
   ), traef AS (
-    -- Det første navn i listen, der findes i teksten: fulde navne før korte.
-    SELECT f.*, cs.created_at, n.ord, n.pos, length(n.navn) AS laengde FROM felter f JOIN public.change_set cs ON cs.id = f.change_set_id CROSS JOIN LATERAL (
-      SELECT u.navn, u.ord, p.pos FROM unnest(v_navne) WITH ORDINALITY u(navn, ord) CROSS JOIN LATERAL (
-        -- Et selvstændigt navn: intet bogstav foran og højst et ejefalds-s bagefter. »Anna Lund« er ikke et fund i »Johanna Lundberg«.
-        SELECT regexp_instr(f.tekst, '(?<![[:alpha:]])' || regexp_replace(u.navn, '([^[:alnum:] ])', '\\\1', 'g') || '(?=s?(?:[^[:alpha:]]|$))', 1, 1, 0, 'i') AS pos
-         WHERE strpos(lower(f.tekst), lower(u.navn)) > 0) p
-       WHERE p.pos > 0 ORDER BY u.ord LIMIT 1) n
+    SELECT f.*, cs.created_at, cs.operation, n.ord, n.pos, n.laengde FROM felter f JOIN public.change_set cs ON cs.id = f.change_set_id
+      CROSS JOIN LATERAL private.navn_i_log_traef(f.tekst, v_navne) n
   ), steder AS (
     -- Uddrag og person er fra det nyeste fulde fund; seneste er den seneste ændring med et hvilket som helst fund.
-    SELECT t.tabel, t.row_pk, t.felt, count(DISTINCT t.id) AS poster, bool_or(t.ord <= cardinality(v_fulde)) AS fuldt,
+    SELECT t.tabel, t.row_pk, t.felt, count(DISTINCT t.id) AS poster, bool_or(t.ord <= cardinality(p_fulde)) AS fuldt,
            max(t.created_at) AS seneste,
-           (array_agg(t.change_set_id ORDER BY t.ord > cardinality(v_fulde), t.change_set_id DESC, t.id DESC))[1] AS saet,
-           (array_agg(t.j ORDER BY t.ord > cardinality(v_fulde), t.change_set_id DESC, t.id DESC))[1] AS j,
+           (array_agg(t.change_set_id ORDER BY t.ord > cardinality(p_fulde), t.change_set_id DESC, t.id DESC))[1] AS saet,
+           (array_agg(t.j ORDER BY t.ord > cardinality(p_fulde), t.change_set_id DESC, t.id DESC))[1] AS j,
            (array_agg(CASE WHEN t.pos > 61 THEN '…' ELSE '' END || substr(t.tekst, greatest(t.pos - 60, 1), least(t.pos - 1, 60) + t.laengde + 60)
                       || CASE WHEN length(t.tekst) >= t.pos + t.laengde + 60 THEN '…' ELSE '' END
-                      ORDER BY t.ord > cardinality(v_fulde), t.change_set_id DESC, t.id DESC))[1] AS uddrag
+                      ORDER BY t.ord > cardinality(p_fulde), t.change_set_id DESC, t.id DESC))[1] AS uddrag,
+           bool_or(t.operation = 'red_slet_person' AND NOT EXISTS (SELECT 1 FROM public.change_set r WHERE r.reverterer_id = t.change_set_id)) AS sletning,
+           max(t.id) AS sidste, bool_or(t.objekt) AS objekt
       FROM traef t GROUP BY t.tabel, t.row_pk, t.felt
+  )
+  SELECT jsonb_build_array(s.tabel, s.row_pk, s.felt, s.sidste)::text, s.tabel, s.row_pk, s.felt, s.poster, s.fuldt, s.seneste, s.saet, s.j, s.uddrag, s.sletning,
+         private.navn_i_log_grund(s.tabel, s.row_pk, s.felt, v_navne, s.objekt)
+    FROM steder s;
+END
+$navn_i_log$;
+REVOKE ALL ON FUNCTION private.navn_i_log_navne(bigint), private.navn_i_log_tekst(jsonb), private.navn_i_log_traef(text,text[]),
+  private.navn_i_log_grund(text,jsonb,text,text[],boolean), private.navn_i_log_steder(bigint,text[],text[]) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.red_person_navn_i_log(p_person_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private SET jit = off AS $navn_i_log$
+DECLARE v_fulde text[]; v_korte text[]; v_fund jsonb; v_antal bigint; v_rensbare bigint; v_delt boolean; v_renset boolean;
+BEGIN
+  IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
+  SELECT n.fulde, n.korte, n.renset INTO v_fulde, v_korte, v_renset FROM private.navn_i_log_navne(p_person_id) n;
+  IF cardinality(v_fulde || v_korte) = 0 THEN
+    RETURN jsonb_build_object('soegt', false, 'navne', '[]'::jsonb, 'antal', 0, 'rensbare', 0, 'delt_navn', false, 'navn_renset', v_renset, 'fund', '[]'::jsonb);
+  END IF;
+  -- Hedder en anden person det samme, er et fuldt fund heller ikke sikkert. Samme person i en anden udgave (samme_som) tæller ikke.
+  -- Et længere navn, som navnet indgår i (»… Lund-Eksempel«), er heller ikke sikkert.
+  v_delt := EXISTS (SELECT 1 FROM public.person p
+      CROSS JOIN LATERAL private.navn_i_log_traef(regexp_replace(coalesce(p.visning_fuldt_navn, p.visning_navn), '\s+', ' ', 'g'), v_fulde)
+     WHERE p.id <> p_person_id AND p.id NOT IN (SELECT g.pid FROM public._samme_som_gruppe(p_person_id) g(pid)));
+
+  WITH steder AS MATERIALIZED (
+    SELECT * FROM private.navn_i_log_steder(p_person_id, v_fulde, v_korte)
   ), udvalg AS (
+    -- De, der kan renses, først, så loftet ikke skjuler dem.
     SELECT s.*, cs.subjekt_type AS cs_type, cs.subjekt_id AS cs_id
       FROM steder s JOIN public.change_set cs ON cs.id = s.saet
-     ORDER BY s.fuldt DESC, s.seneste DESC, s.tabel COLLATE "C", s.row_pk::text COLLATE "C", s.felt COLLATE "C" LIMIT 200
+     ORDER BY s.grund IS NOT NULL, s.fuldt DESC, s.seneste DESC, s.sted COLLATE "C" LIMIT 200
   )
-  SELECT (SELECT count(*) FROM steder),
-         coalesce(jsonb_agg(jsonb_build_object('tabel', u.tabel, 'pk', u.row_pk, 'felt', u.felt,
+  SELECT (SELECT count(*) FROM steder), (SELECT count(*) FROM steder s WHERE s.grund IS NULL),
+         coalesce(jsonb_agg(jsonb_build_object('sted', u.sted, 'grund', u.grund, 'sletning_af_person', u.sletning, 'tabel', u.tabel, 'pk', u.row_pk, 'felt', u.felt,
              'match', CASE WHEN u.fuldt THEN 'fuldt' ELSE 'kort' END, 'antal', greatest(u.poster, 1), 'seneste', u.seneste,
              'change_set_id', u.saet, 'subjekt_type', e.type, 'subjekt_id', e.id,
              'subjekt_navn', (SELECT coalesce(p.visning_fuldt_navn, p.visning_navn) FROM public.person p WHERE e.type = 'person' AND p.id = e.id),
              'uddrag', u.uddrag)
-           ORDER BY u.fuldt DESC, u.seneste DESC, u.tabel COLLATE "C", u.row_pk::text COLLATE "C", u.felt COLLATE "C"), '[]'::jsonb)
-    INTO v_antal, v_fund
+           ORDER BY u.grund IS NOT NULL, u.fuldt DESC, u.seneste DESC, u.sted COLLATE "C"), '[]'::jsonb)
+    INTO v_antal, v_rensbare, v_fund
     FROM udvalg u
     -- Hvem teksten handler om: rækkens eget subjekt, ellers påstandens faktum (levende eller i loggen), ellers sættets.
     LEFT JOIN LATERAL (
@@ -29847,11 +29931,89 @@ BEGIN
           ORDER BY d.id DESC LIMIT 1)
         UNION ALL SELECT 4, u.cs_type, u.cs_id) x
        WHERE x.type IS NOT NULL AND x.id IS NOT NULL ORDER BY x.nr LIMIT 1) e ON true;
-  RETURN jsonb_build_object('soegt', true, 'navne', to_jsonb(v_navne), 'antal', v_antal, 'fund', v_fund);
+  RETURN jsonb_build_object('soegt', true, 'navne', to_jsonb(v_fulde || v_korte), 'antal', v_antal, 'rensbare', v_rensbare,
+    'delt_navn', v_delt, 'navn_renset', v_renset, 'fund', v_fund);
 END
 $navn_i_log$;
 REVOKE ALL ON FUNCTION public.red_person_navn_i_log(bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_person_navn_i_log(bigint) TO authenticated;
+
+-- #783 trin 2: fjern hele den gamle tekst på de valgte steder, før personen slettes helt; bagefter kendes navnet ikke. p_steder er
+-- nøglerne sted fra søgningen. Et sted renses i alle logposter om feltet, hvor navnet står; i en overskrift fjernes kun navnet. Sæt med en
+-- fjernet tekst kan ikke fortrydes (renset_at). Rensningen får sit eget sæt uden navn, person og logposter. Levende rækker røres ikke.
+CREATE OR REPLACE FUNCTION public.red_rens_navn_i_log(p_person_id bigint, p_steder text[])
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private SET jit = off SET lock_timeout = '5s' AS $navn_rens$
+DECLARE v_steder text[]; v_navne text[]; v_fulde text[]; v_korte text[]; v_valgt jsonb; v_grund text; v_saet bigint[]; v_overskrifter bigint[];
+  v_navn text; v_cs bigint;
+BEGIN
+  IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF p_steder IS NULL OR cardinality(p_steder) NOT BETWEEN 1 AND 200 OR array_position(p_steder, NULL) IS NOT NULL THEN
+    RAISE EXCEPTION 'p_steder skal være 1-200 steder fra søgningen' USING ERRCODE = '22023';
+  END IF;
+  IF btrim(coalesce(current_setting('app.change_set_id', true), '')) <> '' THEN RAISE EXCEPTION 'RENS_FREMMED_CHANGE_SET'; END IF;
+  -- Samme lås som red_fortryd_change_set, eksklusivt: en fortrydelse og en rensning kører aldrig samtidig.
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet', 0));
+  IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
+  SELECT n.fulde, n.korte INTO v_fulde, v_korte FROM private.navn_i_log_navne(p_person_id) n;
+  v_navne := v_fulde || v_korte;
+  v_steder := ARRAY(SELECT DISTINCT s FROM unnest(p_steder) s);
+  IF cardinality(v_navne) > 0 THEN
+    SELECT jsonb_agg(jsonb_build_object('tabel', s.tabel, 'pk', s.row_pk, 'felt', s.felt)), min(s.grund)
+      INTO v_valgt, v_grund FROM private.navn_i_log_steder(p_person_id, v_fulde, v_korte) s WHERE s.sted = ANY (v_steder);
+  END IF;
+  IF coalesce(jsonb_array_length(v_valgt), 0) <> cardinality(v_steder) THEN RAISE EXCEPTION 'RENS_STED_AENDRET'; END IF;
+  IF v_grund IS NOT NULL THEN RAISE EXCEPTION 'RENS_KAN_IKKE: %', v_grund; END IF;
+
+  v_overskrifter := ARRAY(SELECT (v->'pk'->>'id')::bigint FROM jsonb_array_elements(v_valgt) v WHERE v->>'tabel' = 'change_set');
+  PERFORM 1 FROM public.change_set cs
+    WHERE cs.id = ANY (v_overskrifter) OR cs.id IN (SELECT ce.change_set_id FROM public.change_event ce
+      JOIN jsonb_array_elements(v_valgt) v ON ce.tabel = v->>'tabel' AND ce.row_pk = v->'pk')
+    ORDER BY cs.id FOR UPDATE;
+
+  WITH valgt AS (
+    SELECT v->>'tabel' AS tabel, v->'pk' AS pk, array_agg(v->>'felt') AS felter FROM jsonb_array_elements(v_valgt) v
+     WHERE v->>'tabel' <> 'change_set' GROUP BY 1, 2
+  ), ny AS (
+    SELECT ce.id, r.foer, r.efter FROM public.change_event ce JOIN valgt ON ce.tabel = valgt.tabel AND ce.row_pk = valgt.pk
+     CROSS JOIN LATERAL (
+       SELECT max(x.j::text) FILTER (WHERE x.side = 1)::jsonb AS foer, max(x.j::text) FILTER (WHERE x.side = 2)::jsonb AS efter
+         FROM (SELECT s.side, jsonb_object_agg(k.key, CASE WHEN k.key = ANY (valgt.felter)
+                   AND EXISTS (SELECT 1 FROM private.navn_i_log_traef(private.navn_i_log_tekst(k.value), v_navne)) THEN '"[tekst fjernet]"'::jsonb ELSE k.value END) AS j
+                 FROM (VALUES (1, ce.foer), (2, ce.efter)) s(side, j) CROSS JOIN LATERAL jsonb_each(s.j) k GROUP BY s.side) x) r
+     WHERE (r.foer, r.efter) IS DISTINCT FROM (ce.foer, ce.efter)
+  ), rettet AS (
+    UPDATE public.change_event ce SET foer = ny.foer, efter = ny.efter FROM ny WHERE ce.id = ny.id RETURNING ce.change_set_id
+  )
+  SELECT array_agg(DISTINCT rettet.change_set_id) INTO v_saet FROM rettet;
+  -- Den genererede ordliste i ældre narrativposter rummer navnets ord, også i poster, hvor teksten ikke gør.
+  UPDATE public.change_event ce SET foer = ce.foer - 'fts', efter = ce.efter - 'fts'
+   WHERE ce.tabel = 'narrative' AND (ce.foer ? 'fts' OR ce.efter ? 'fts')
+     AND ce.row_pk IN (SELECT v->'pk' FROM jsonb_array_elements(v_valgt) v WHERE v->>'tabel' = 'narrative');
+  -- Overskriften: længste navn først, med søgningens ordgrænser; et ejefalds-s følger med.
+  FOR v_navn IN SELECT n FROM unnest(v_navne) n ORDER BY length(n) DESC, n COLLATE "C" LOOP
+    UPDATE public.change_set cs SET summary = regexp_replace(cs.summary, '(?<![[:alpha:]])'
+        || (SELECT string_agg(regexp_replace(o.ord, '([^[:alnum:]])', '\\\1', 'g'), '\s+' ORDER BY o.nr) FROM unnest(string_to_array(v_navn, ' ')) WITH ORDINALITY o(ord, nr))
+        || 's?(?![[:alpha:]])', '[navn fjernet]', 'gi')
+     WHERE cs.id = ANY (v_overskrifter);
+  END LOOP;
+  UPDATE public.change_set SET renset_at = now() WHERE id = ANY (v_saet);
+
+  -- Slutkontrol i alle versioner af de valgte felter, også dem, sletningen selv fjerner.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_valgt) v JOIN public.change_event ce ON ce.tabel = v->>'tabel' AND ce.row_pk = v->'pk'
+               CROSS JOIN LATERAL (VALUES (ce.foer), (ce.efter)) s(j) CROSS JOIN LATERAL private.navn_i_log_traef(private.navn_i_log_tekst(s.j->(v->>'felt')), v_navne))
+     OR EXISTS (SELECT 1 FROM public.change_set cs CROSS JOIN LATERAL private.navn_i_log_traef(regexp_replace(cs.summary, '\s+', ' ', 'g'), v_navne)
+                 WHERE cs.id = ANY (v_overskrifter)) THEN
+    RAISE EXCEPTION 'RENS_REST';
+  END IF;
+
+  v_cs := public.begin_change_set('rens_navn', format('Fjernede tekst %s %s i ændringsloggen', cardinality(v_steder),
+    CASE cardinality(v_steder) WHEN 1 THEN 'sted' ELSE 'steder' END), NULL, NULL);
+  UPDATE public.change_set SET renset_at = now() WHERE id = v_cs;
+  RETURN jsonb_build_object('steder', cardinality(v_steder), 'saet', coalesce(cardinality(v_saet), 0), 'change_set_id', v_cs);
+END
+$navn_rens$;
+REVOKE ALL ON FUNCTION public.red_rens_navn_i_log(bigint,text[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_rens_navn_i_log(bigint,text[]) TO authenticated;
 -- ===== slut: person-navn-i-log =====
 
 

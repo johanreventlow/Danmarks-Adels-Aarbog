@@ -112,7 +112,7 @@ type StedKald = { subjektType: 'place' } & (
 
 export type Change = ({
   art: 'fakta' | 'narrativ' | 'relation' | 'gods' | 'hverv'
-     | 'redigerOplysning' | 'retLaesefejl' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'setLevende' | 'sletPerson' | 'sletPersonHelt' | 'kvitterPersonPurgeFil'
+     | 'redigerOplysning' | 'retLaesefejl' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'setLevende' | 'sletPerson' | 'sletPersonHelt' | 'rensNavnILog' | 'kvitterPersonPurgeFil'
      | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'sletMediaRelationUdenEvidens' | 'tilfoejRelation'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
      | 'setFamilieOrdinal' | 'flytBarn'
@@ -513,6 +513,12 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const sha = c.payload?.previewSha256;
     if (id == null || typeof sha !== 'string' || !/^[a-f0-9]{64}$/.test(sha)) return null;
     return { fn: 'red_slet_person_helt', args: { p_person_id: id, p_preview_sha256: sha } };
+  }
+  if (c.art === 'rensNavnILog') {
+    const id = parsePostgresBigintId(c.subjektId);
+    const steder = c.payload?.steder;
+    if (id == null || !Array.isArray(steder) || steder.length < 1 || steder.length > 200 || !steder.every((s) => typeof s === 'string' && s)) return null;
+    return { fn: 'red_rens_navn_i_log', args: { p_person_id: id, p_steder: steder } };
   }
   if (c.art === 'kvitterPersonPurgeFil') {
     const { bucket, sti } = c.payload ?? {};
@@ -1042,7 +1048,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // Arter hvor et ufuldstændigt Change ALDRIG må degradere til red_suggest: de beskriver en
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
-const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
+const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'rensNavnILog', 'kvitterPersonPurgeFil', 'setLevende',
   'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje', 'sletSted',
   // #552: en sletning uden gyldigt mål må hverken sendes eller blive til et forslag.
@@ -1054,7 +1060,7 @@ export function planCall(c: Change, role: string | undefined): RpcCall {
   if (KRAEVER_GYLDIGT_KALD.has(c.art) && !bygget) {
     throw new Error(c.art === 'tilknytMedia' ? 'Ugyldig medietilknytning.' : 'Ufuldstændig ændring — handlingen blev ikke sendt.');
   }
-  if ((c.art === 'sletPersonHelt' || c.art === 'kvitterPersonPurgeFil') && role !== 'redaktion') {
+  if ((c.art === 'sletPersonHelt' || c.art === 'rensNavnILog' || c.art === 'kvitterPersonPurgeFil') && role !== 'redaktion') {
     throw new Error('Fuld personsletning kræver redaktør-rettigheder — kan ikke sendes som forslag.');
   }
   if ((c.art === 'narrativRecord' || c.art === 'fortrydNarrativPublicering') && role !== 'redaktion') {
@@ -1180,6 +1186,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     uploadMedia: 'Medieupload',
     erstatMediaFil: 'Medieupload', // bærer fil-bytes, samme fælde som uploadMedia
     sletPersonHelt: 'Fuld personsletning',
+    rensNavnILog: 'Fjernelse af tekst fra ændringsloggen',
     kvitterPersonPurgeFil: 'Kvittering af filsletning',
     udrensMedia: 'Udrensning', // destruktiv + afhænger af de RETURNEREDE stier (spec §6)
     fortryd: 'Fortryd', // et "fortryd-forslag" er en tom kø-post der kvitteres, mens intet fortrydes
@@ -1398,6 +1405,8 @@ export function oversaetFejl(message: string): string {
   }
   // Review 37 R37C2-1: red_fortryd_change_set afviser et sæt, der selv er en fortrydelse (HistorikPanel skjuler knappen).
   if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
+  // #783: en tekst i sættet er fjernet fra ændringsloggen før en fuld sletning.
+  if (message.includes('FORTRYD_RENSET')) return 'Kan ikke fortrydes: en tekst i ændringen er fjernet fra loggen.';
   // #746: fortryd af fx en flytning til et sted, der siden er slettet; sletningen skal fortrydes først.
   if (message.includes('FORTRYD_DOED_LINK')) return 'Ændringen kan ikke fortrydes, fordi noget, den peger på, er slettet siden. Fortryd først sletningen.';
   if (message.includes('LEVENDE_UGYLDIG')) return 'Vælg om personen er levende eller afdød.';

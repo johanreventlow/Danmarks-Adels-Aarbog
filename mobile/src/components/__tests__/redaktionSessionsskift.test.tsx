@@ -33,7 +33,7 @@ import Dashboard from '../../app/redaktion/(red-tabs)/index';
 import { useStore } from '../../store/useStore';
 
 const sess = (id: string) => ({ user: { id, email: `${id}@example.dk` } }) as never;
-const post = { id: '5', resume: 'Skjult ændring', hvem: 'Prøve', hvornaar: '1. januar', reverteret: false, erFortryd: false };
+const post = { id: '5', resume: 'Skjult ændring', hvem: 'Prøve', hvornaar: '1. januar', reverteret: false, erFortryd: false, renset: false };
 
 beforeEach(() => {
   mockHistorik.mockReset().mockResolvedValue([post]);
@@ -46,6 +46,14 @@ beforeEach(() => {
       unions: [], parentChild: [],
     }) as never, redaktionStatus: 'ready',
   });
+});
+
+test('historik: en renset ændring (#783) har ingen fortryd-knap', async () => {
+  mockHistorik.mockResolvedValue([post, { ...post, id: '6', resume: 'Renset ændring', renset: true }]);
+  await render(<HistorikSkaerm />);
+  await screen.findByText('Renset ændring');
+  expect(screen.getByText('Kan ikke fortrydes: en tekst er fjernet')).toBeTruthy();
+  expect(screen.getAllByText('Fortryd')).toHaveLength(1);
 });
 
 test('historik: logout fjerner posterne straks', async () => {
