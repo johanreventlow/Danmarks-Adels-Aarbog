@@ -5,7 +5,7 @@ redaktionen er ikke med; den får sit eget review (40), når etape 2 er bygget. 
 
 ## 1. Kort fortalt
 
-Koden er i god stand til det, den bruges til i dag: én slægt, én redaktør og gratis læsning. Alle node-, R- og Python-tests består, fejl og
+Koden er i god stand til det, den bruges til i dag: én slægt, én redaktør og gratis læsning. Alle tests består, fejl og
 tomme svar holdes for det meste adskilt, og databasen har stærke vagter. Der er ikke fundet noget kritisk, men ét sikkerhedsfunds alvor afventer en optælling i prod. Svaghederne viser sig, når der
 kommer **flere redaktører**, **flere slægter** eller **dårligt net på telefonen**, og når nogen skal **ændre databasen**.
 
@@ -52,7 +52,7 @@ en konkret fejl, som ingen har set, eller data, der endnu ikke er talt.
 |---|---|
 | Tests lokalt: node (web, mobil, pakker; tests, typetjek, lint, byg) | Grøn, 15,1 min. Web vitest 418 s, mobil jest 182 s |
 | Tests lokalt: R og Python | Grønne, 27,7 og 7,1 min |
-| Tests lokalt: de fire databasejobs | Ikke færdige endnu; de står i kø bag en anden kørsel på samme maskine og tilføjes |
+| Tests lokalt: de fire databasejobs | Grønne: 7,0, 26,8, 26,1 og 1,3 min |
 | Tests lokalt: e2e i browser (web) | Grøn, 87 af 87 på 2,7 min |
 | Største filer, og hvor tit de er ændret siden 19/11 | `Redaktion.tsx` 4.631 linjer, 107 gange · `redaktionRead.ts` (web) 1.959, 26 · `redaktionWrite.ts` (web) 1.468, 44 · `useStore.ts` 1.353, 54 · `TraeSkaerm.tsx` 1.236, 69 |
 | SQL | `schema.sql` 37.564 linjer · `db-migrations.sql` 81.412 (19.568 den 1/10) · `db-verify.sql` 16.915 · `db-rls.sql` 2.204 |
