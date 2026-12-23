@@ -692,6 +692,7 @@ def forloeb_svar(b, t0, tmp):
              "der er oprettet andre end Palle: en dublet eller hans ægtefælle")
     ok("»prod_person« kræver kort_samme eller opret_ikke: ingen dublet, og ægtefællen i den disponerede vielse er ikke oprettet")
     findes_i_forvejen(b, t0, tmp)
+    to_poster_til_samme_person(b, t0, tmp)
     aegtefaellen_findes_i_forvejen(b, t0, tmp)
 
 
@@ -769,6 +770,28 @@ def findes_i_forvejen(b, t0, tmp):
     skrevet_med_opgaver(k, opgaver, "forælder og barn")
     ok("en skjult person på en hovedpost stopper, før hovedgodkendelsen fryses; skjules hun senere, går kæden videre, når hun er synlig igen")
     ok("»samme person« på en forælder og et barn: importen bliver skrevet, søskende står i familien, og leddene er opgaver, før godkendelsen låses")
+
+
+def to_poster_til_samme_person(b, t0, tmp):
+    """Klik-arket lader projektejeren bekræfte, at to af bogens poster er den samme person i databasen: serveren skal så også tage imod dem begge."""
+    print("to poster bundet til den samme person, der findes i forvejen", flush=True)
+    k = Kaede(b.kopi(t0, "to"), tmp / "to")
+    prod_person(k.db, 990115, "Kai Kornblomst", 1708)
+    for x in k.poster.values():
+        if x.get("vielse"):
+            k.disponer("aegteskab", x["vielse"], "ikke_oprettet")
+    c = kort(koer(k, "venter_paa_identitet", "klynge-a"), "kk1", "kk2")
+    k.svar(c["kk1"], "kort_samme:990115")
+    k.svar(c["kk2"], "kort_samme:990115")
+    k.svar(kort(koer(k, "venter_paa_doedsgrundlag", "godkendelse"), "kk2")["kk2"], "afdoed")
+    foer = staar_paa(k.db, 990115)
+    koer(k, "stoppet", "relationspersona")
+    k.udtraek()
+    koer(k, "faerdig")
+    krav(person(k, "kk1") == person(k, "kk2") == 990115 and staar_paa(k.db, 990115) == foer, "begge poster skal være bundet til personen, og intet må stå nyt på hende")
+    krav(psql(k.db, f"SELECT status FROM private.creation_import WHERE id='{k.import_id}'") == "skrevet"
+         and tal(k.db, f"SELECT count(*) FROM private.import_daekning('{k.import_id}') WHERE hul>0") == 0, "importen er ikke skrevet med fuld dækning")
+    ok("to poster bundet til den samme person: begge bindinger står, og importen bliver skrevet")
 
 
 def aegtefaellen_findes_i_forvejen(b, t0, tmp):
