@@ -70,6 +70,18 @@ describe('hvem siden viser', () => {
     await screen.findByText('Ikke publiceret: DAA 1939');
     expect(screen.queryByText(/Gæster ser den ikke/)).toBeNull();
   });
+  test.each([
+    ['almindeligt: den nyeste række, uden note', {}, NY, null],
+    ['kun den ældre er ikke publiceret: stadig den nyeste', { [GAMMEL]: { upubliceret: true } }, NY, null],
+    ['kun den nyeste er ikke publiceret: den ældre, med note', { [NY]: { upubliceret: true } }, GAMMEL, 'Gæster ser personen uden DAA 2018-20, som ikke er publiceret.'],
+    ['helt skjult person: den nyeste, uden note', { [NY]: { levende: true } }, NY, null],
+  ] as [string, Record<string, object>, string, string | null][])('»Vis som læser«, %s', async (_navn, over, maal, note) => {
+    mocks.hentPersonStatus.mockResolvedValue(status().map((s) => ({ ...s, ...over[s.id] })));
+    vis();
+    await screen.findByRole('region', { name: 'Liv' });
+    expect(screen.getByRole('link', { name: /Vis som læser/ }).getAttribute('href')).toBe(`/person/${maal}`);
+    expect(screen.queryByText(/^Gæster ser personen uden/)?.textContent ?? null).toBe(note);
+  });
   test('navn og leveår følger det sidst hentede', async () => {
     mocks.hentPersonStatus.mockResolvedValue(status({ navn: 'Henrik Nyeksempel' }));
     mocks.hentSamlet.mockResolvedValue(samlet([], { livsraekker: [{ id: NY, foedt: '1702', doed: '1747', floruit: null }, { id: GAMMEL, foedt: null, doed: null, floruit: null }] }));

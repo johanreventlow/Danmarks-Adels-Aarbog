@@ -116,7 +116,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   if (!hentet) {
     return (
       <div style={SIDE}>
-        <Hoved navn={navn} aar="" id={id} nyeste={nyeste} onGammel={onGammel} />
+        <Hoved navn={navn} aar="" id={id} laeserId={nyeste} onGammel={onGammel} />
         {fejl ? <Besked tekst={`Personen kunne ikke hentes. ${fejl}`} onIgen={igen} henter={henter} /> : <Henter />}
       </div>
     );
@@ -137,10 +137,14 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const udgaveNavn = (personId: string) => (flere ? udgaveFor(personId)?.label ?? null : null);
   const ord = (detail.bioVersions as (typeof detail.bioVersions[number] & Partial<BioSourceVersionV2>)[])
     .filter((v) => v.narrativeText.trim() !== '' && (valgt === null || (v.sourceId != null ? String(v.sourceId) === valgt : v.sourceLabel === valgbare.find((u) => u.sourceId === valgt)?.label)));
+  const laeserId = synligeRaekker(status)[0] ?? nyeste;
+  // Er den nyeste række ikke publiceret, ser gæster personen med de andre.
+  const udenFor = status.filter((s) => s.upubliceret).map((s) => udgaveFor(s.id)?.label ?? 'en post uden udgave');
+  const laeserNote = laeserId === nyeste ? null : `Gæster ser personen uden ${udenFor.join(' og ')}, som ikke er publiceret.`;
 
   return (
     <div style={SIDE}>
-      <Hoved navn={navn} aar={leveaarForGruppe(samlet.livsraekker).aar} id={id} nyeste={nyeste} onGammel={onGammel}>
+      <Hoved navn={navn} aar={leveaarForGruppe(samlet.livsraekker).aar} id={id} laeserId={laeserId} laeserNote={laeserNote} onGammel={onGammel}>
         {flere && (
           <div role="group" aria-label="Udgave" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[{ sourceId: null, label: 'Samlet' }, ...valgbare].map((u) => (
@@ -189,7 +193,8 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   );
 }
 
-function Hoved({ navn, aar, id, nyeste, onGammel, children }: { navn: string; aar: string; id: string; nyeste: string; onGammel: (id: string) => void; children?: ReactNode }) {
+// `laeserId`: rækken, »Vis som læser« åbner; gæster skal kunne se den.
+function Hoved({ navn, aar, id, laeserId, laeserNote, onGammel, children }: { navn: string; aar: string; id: string; laeserId: string; laeserNote?: string | null; onGammel: (id: string) => void; children?: ReactNode }) {
   return (
     <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 26px' }}>
       <div style={{ flex: '1 1 280px', minWidth: 0 }}>
@@ -197,7 +202,10 @@ function Hoved({ navn, aar, id, nyeste, onGammel, children }: { navn: string; aa
         {aar && <div style={{ marginTop: 5, fontSize: 14, color: T.inkMuted }}>{aar}</div>}
       </div>
       {children}
-      <Link href={personPath(nyeste)} style={LINK}>Vis som læser ↗</Link>
+      <div>
+        <Link href={personPath(laeserId)} style={LINK}>Vis som læser ↗</Link>
+        {laeserNote && <div style={{ ...NOTE, maxWidth: 260 }}>{laeserNote}</div>}
+      </div>
       <GammelLink id={id} onGammel={onGammel} />
     </header>
   );
