@@ -242,6 +242,45 @@ describe('A: om den ses på siden, regnes ud', () => {
   });
 });
 
+describe('sesPaaSiden spørger, om det er den NYE oplysning, læserne ser', () => {
+  const bogOgKirkebog = [
+    raekke('1', 10, 100, 'død', { ...dag('1741'), chosen: false }),
+    redaktoer('1', 10, 101, 'død', dag('1743')),
+  ];
+  const ret = (a: string, o: Partial<NyPaastand> = {}) => nyPaastand({ slags: 'ret', factId: '10', dato: dato(a), ...o });
+  const vis = (rows: PublicPersonFactRow[]) => byggUdgaveFakta(inputAf(rows), NY.sourceId);
+
+  it('kun den gamle værdi dukker op som andet udsagn: falsk', () => {
+    const efter = vis(medNyPaastand(inputAf(bogOgKirkebog), ret('1747')).rows);
+    expect(vis(bogOgKirkebog).linjer[0].andre).toEqual([]);
+    expect(efter.linjer[0].andre.map((x) => x.value)).toEqual(['1743']);
+    expect(sesPaaSiden(inputAf(bogOgKirkebog), ret('1747'), NY.sourceId)).toBe(false);
+    expect(laeserVirkning({ ny: ret('1747'), input: inputAf(bogOgKirkebog), valgt: NY.sourceId, nyesteId: '1',
+      nyesteHarTitel: false, raekker: [R('1', { doed: '1743' })] }).virkning).toBe('leveaar');
+  });
+  it('samme værdi, bedre kilde: falsk', () => {
+    const bog = [raekke('1', 10, 100, 'død', dag('1741'))];
+    expect(sesPaaSiden(inputAf(bog), ret('1741'), NY.sourceId)).toBe(false);
+    expect(sesPaaSiden(inputAf(bogOgKirkebog), ret('1743'), NY.sourceId)).toBe(false);
+  });
+  const paa1939 = { sourceId: -56102, sideTrykt: '', bogensOrd: true, note: '' };
+  it('den nye ses kun under »Kun i«: sand', () => {
+    const rows = [raekke('2', 20, 200, 'navn', { vaerdi_tekst: 'Eksempel', source_id: -56102, source_label: 'DAA 1939' })];
+    const ny = nyPaastand({ personId: '2', dato: dato('1747'), kilde: paa1939 });
+    const efter = vis(medNyPaastand(inputAf(rows), ny).rows);
+    expect([efter.linjer.filter((l) => l.faktatype === 'død'), efter.kunI.map((k) => k.vaerdier)]).toEqual([[], [['Eksempel'], ['1747']]]);
+    expect(sesPaaSiden(inputAf(rows), ny, NY.sourceId)).toBe(true);
+  });
+  it('den nye ses kun i »skriver«: sand', () => {
+    const rows = [raekke('1', 10, 100, 'død', dag('1741'))];
+    const ny = nyPaastand({ personId: '2', dato: dato('1747'), kilde: paa1939 });
+    const efter = vis(medNyPaastand(inputAf(rows), ny).rows);
+    expect(efter.linjer.map((l) => l.vaerdi)).toEqual(['1741']);
+    expect(efter.linjer[0].noter).toMatchObject([{ art: 'skriver', vaerdier: ['1747'] }]);
+    expect(sesPaaSiden(inputAf(rows), ny, NY.sourceId)).toBe(true);
+  });
+});
+
 describe('B: det viste faktum, navn, titel og udaterede værdier', () => {
   const bogDoed = raekke('1', 10, 100, 'død', dag('1741'));
   const toDoede = [bogDoed, redaktoer('1', 11, 110, 'død', dag('1743'))];

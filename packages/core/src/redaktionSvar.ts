@@ -127,11 +127,19 @@ export function medNyPaastand(input: UdgaveFaktaInput, ny: NyPaastand): UdgaveFa
   };
 }
 
-// Ændrer svaret noget på siden, når den åbner på udgaven `valgt`? Interne id'er tæller ikke.
+// Ses den NYE oplysning på siden, når den åbner på udgaven `valgt`? Visningen skal både være ændret og afhænge af den
+// nye værdi: at den gamle værdi nu står som andet udsagn, er ikke nok. Det sidste prøves ved at bytte den nye værdi
+// ud med en opdigtet (datogrænserne beholdes, så rækkefølgen er uændret). Interne id'er tæller ikke.
 export function sesPaaSiden(input: UdgaveFaktaInput, ny: NyPaastand, valgt: string | null): boolean {
   const vist = (i: UdgaveFaktaInput) =>
     JSON.stringify(byggUdgaveFakta(i, valgt), (k: string, v: unknown) => (k === 'noegle' || k === 'assertionId' ? undefined : v));
-  return vist(input) !== vist(medNyPaastand(input, ny));
+  const efter = medNyPaastand(input, ny);
+  const opdigtet = (vaerdi: string | null, erstatning: string) => (vaerdi == null ? null : erstatning);
+  const byttet = efter.rows.map((r) => (r.assertion_id === NY_ID
+    ? { ...r, vaerdi_tekst: opdigtet(r.vaerdi_tekst, 'Ωopdigtet tekst'), date_raw: opdigtet(r.date_raw, 'Ωopdigtet dato') }
+    : r));
+  const efterVist = vist(efter);
+  return vist(input) !== efterVist && vist({ ...efter, rows: byttet }) !== efterVist;
 }
 
 // private.person_visnings_fakt: faktummet, rækkens navn, titel, fødsel eller død tages fra.
