@@ -2,13 +2,6 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
-## BESLUTTET: appen viser aldrig eksempelpersoner (#820 R38-15, #423 punkt 21, 2026-12-22)
-
-- Kan Aarbogen hverken hentes eller vises fra telefonens lokale kopi, siger appen »Aarbogen kunne ikke hentes« med »Prøv igen«.
-  Før viste den fem indbyggede eksempelpersoner, som kunne forveksles med Aarbogen.
-- En lokal kopi går stadig forud for beskeden. Læserens gemte valg (»mig«, fokus og links) røres ikke af en fejl.
-- Et byg uden `mobile/.env` siger, at filen mangler, og har ingen »Prøv igen«, fordi det aldrig kan lykkes.
-
 ## BESLUTTET: gæster kan hente én persons kreds i ét kald (#622 trin 4, 2026-12-23)
 
 > Design: [personsiden henter kun sine egne data](superpowers/specs/2026-12-22-egne-data-622-design.md), felter og regler:
