@@ -16,6 +16,7 @@ binding. Ægtefællernes kort findes først efter hovedgodkendelsen; byg og indl
 
 »Ved ikke« om en person betyder, at personen ikke oprettes; om alt andet, at kortet stilles igen. Hver afgørelse bærer arkets hash i `begrundelse`.
 Kandidater, der ikke er registreret som afdøde, vises kun med nummer (maskeret i SQL og igen her) og kan ikke vælges. Rapporten har kun antal og koder.
+Kønskort er ikke med (målekørslen gav ingen): de opstår først efter S5, og kæden stiller dem selv.
 Exit 0 = skrevet, 2 = stoppet med en kode (stderr).
 """
 from __future__ import annotations
@@ -176,7 +177,8 @@ class _Bygger:
         imod += [t for s, t in (("birth", "Fødselsåret kan ikke sammenlignes: det mangler i bogen eller i databasen."),
                                 ("death", "Dødsåret kan ikke sammenlignes: det mangler i bogen eller i databasen.")) if s not in sig]
         return {"person_id": pid, "vises": True, "privat": bool(p.get("privat")), **{f: p.get(f) for f in ("navn", "foedt", "doed")},
-                "aegtefaeller": p.get("aegtefaeller") or [], "foraeldre": p.get("foraeldre") or [], "for": for_, "imod": imod}
+                **{f: sorted(p.get(f) or []) for f in ("aegtefaeller", "foraeldre")},   # sorteret her: prods og kopiens sortering er ikke ens
+                 "for": for_, "imod": imod}
 
     def minder_om(self, persona: str) -> list:
         """Grænsepar: gaten siger kun, at posten minder om en anden, ikke hvem. De andre grænsekort i samme led, der deler et ord i navnet."""
@@ -359,7 +361,8 @@ class _Bygger:
 
 
 def byg_ark(kilder: dict, *, opdigtet: bool = False) -> dict:
-    """Arket (ren data, deterministisk) af kædens kort og visningen. Kun kendte kortarter: et kort, arket ikke kan stille, stopper."""
+    """Arket (ren data, deterministisk) af kædens kort og visningen. Kun kendte kortarter: har udvælgeren selv stillet et kort, arket ikke kan vise, stopper det."""
+    _krav(not kilder["godkendelse"]["kort"] and not (kilder["tillaeg"] or {}).get("kort"), "ARK_KORT_UKENDT", "udvælgeren har stillet kort, arket ikke kan vise")
     try:
         kort, grupper = _Bygger(kilder).byg()
     except (kg.GateFejl, bim.ManifestFejl) as fejl:
@@ -486,30 +489,30 @@ def pakke_af_svar(ark: dict, svarfil: dict, *, aktuelt: dict, delvist: bool = Fa
     def tilfoej(noegle: dict, valg: str, sha: str, begrundelse: str = grund) -> None:
         afg.append({"noegle": noegle, "art": kg.KORT_ART, "valg": valg, "input_sha256": sha, "profile_id": profil, "begrundelse": begrundelse})
 
-    genbrugt_identitet: dict = {}
+    # Kun de svar, der genbruges, må virke videre på andre kort: et »nej« på et dødskort, der stilles igen, tager ikke personen ud.
+    brugt = {}
+    for q in (q for k in ark["kort"] for q in k["spoergsmaal"] if u["tilstand"][q["id"]][0] == "besvaret"):
+        if q["art"] not in PERSON_ARTER and svar[q["id"]] == VED_IKKE:
+            igen["ved_ikke"] += 1
+        elif genbruges(q):
+            brugt[q["id"]] = svar[q["id"]]
+    ude = udled(ark, brugt, svarfil["bekraeftelser"])
     for k in ark["kort"]:
-        m, tag_ud = k["persona_key"], False
+        m, tag_ud, har_identitet = k["persona_key"], k["persona_key"] in ude["afledt_ude"], False   # afledt: kæden har kun »opret ikke« til ægtefællen
         for q in k["spoergsmaal"]:
-            if u["tilstand"][q["id"]][0] != "besvaret":
+            if q["id"] not in brugt:
                 continue
-            v = svar[q["id"]]
-            if q["art"] not in PERSON_ARTER and v == VED_IKKE:
-                igen["ved_ikke"] += 1
-                continue
-            if not genbruges(q):
-                continue
+            v = brugt[q["id"]]
             if q["art"] == "identitet":
-                genbrugt_identitet[m] = True
-                tilfoej(q["noegle"], kg.OPRET_IKKE if m in u["ude"] else v, q["input_sha256"])
+                har_identitet = True
+                tilfoej(q["noegle"], kg.OPRET_IKKE if m in ude["ude"] else v, q["input_sha256"])
             elif q["art"] == "doedsgrundlag":
                 tag_ud = v in NEJ
                 if v != kg.OPRET_IKKE:   # identiteten tager personen ud; dødskortet er da ikke besvaret
                     tilfoej(q["noegle"], "nej" if tag_ud else v, q["input_sha256"])
             else:
                 tilfoej(q["noegle"], v, q["input_sha256"])
-        if m in u["afledt_ude"]:   # hovedpersonen er bundet til en eksisterende person: kæden har kun »opret ikke« til ægtefællen
-            tag_ud = genbrugt_identitet.get(k["hovedperson"], False)
-        if tag_ud and not genbrugt_identitet.get(m) and m in personer_nu:
+        if tag_ud and not har_identitet and m in personer_nu:
             tilfoej(personer_nu[m]["noegle"], kg.OPRET_IKKE, personer_nu[m]["input_sha256"], grund + "; følger af et andet svar")
             afledt += 1
     pakke = {"schema_version": SCHEMA_VERSION, "import_key": import_key, "runner_output": [], "profiles": sorted(ark["kilde"]["profiler"], key=lambda p: p["profile_id"]),

@@ -233,6 +233,13 @@ def test_kort_uden_bogens_tekst_stilles_ikke():
         ark(k)
 
 
+def test_et_kort_arket_ikke_kender_stopper():
+    k = kilder()
+    k["godkendelse"]["kort"] = [{"art": "ny_art", "noegle": {"record_key": "I-1", "klasse": "ny"}}]
+    with pytest.raises(ka.ArkFejl, match="ARK_KORT_UKENDT"):
+        ark(k)
+
+
 # --- afhængigheder --------------------------------------------------------------------------------------------------------
 
 def udled(a, **svar):
@@ -434,6 +441,54 @@ def test_kort_der_ikke_findes_i_importen_endnu_holdes_ude_af_pakken():
     pakke, o = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=b)
     assert o["stilles_igen"] == {"findes_ikke_i_importen": 4} and "#" not in json.dumps([x["noegle"] for x in pakke["afgoerelser"] if "persona_key" in x["noegle"]])
     assert ka.proev(k, pakke) == []
+
+
+def _andre_baser():
+    """Den samme import i en base, hvor noget er anderledes: en ny kandidat, en rettet tekst, en opfyldt dødsregel, og før ægtefællerne findes."""
+    kandidat, tekst, regel, foer = (kilder() for _ in range(4))
+    kl = next(x for x in kandidat["gate_a"]["klynger"] if x["medlemmer"] == [P + "I-1"])
+    kl.update(prod_kandidater=[*kl["prod_kandidater"], {"person_id": 74, "score": 0.6}], kort_hash=H("ny kandidat"))
+    i3 = lambda k: next(d for d in k["godkendelse"]["doedsgrundlag"] if d["noegle"]["record_key"] == "I-3")  # noqa: E731
+    i3(tekst)["tekster"] = ["3. En datter, en rettet opdigtet tekst."]
+    i3(regel).update(grundlag=_dg(P + "I-3", (1390,)), tekster=[])
+    foer.update(gate_b=None, tillaeg=None)
+    return {"kandidat": kandidat, "tekst": tekst, "regel": regel, "foer": foer}
+
+
+@pytest.mark.parametrize("base", ["tekst", "regel"])
+def test_et_svar_der_ikke_genbruges_virker_heller_ikke_gennem_et_andet(base):
+    """»Nej« på et dødskort, der er ændret eller ikke stilles i prod, må ikke tage personen ud: kun de svar, der genbruges, tæller."""
+    a, k = ark(), _andre_baser()[base]
+    i, d = _id(a, "identitet", persona_key=P + "I-3"), _id(a, "doedsgrundlag", record_key="I-3")
+    pakke, _ = ka.pakke_af_svar(a, svarfil(a, {**alle(a), i: "ny_person", d: "nej"}, GRP(a)), aktuelt=ark(k))
+    assert [x["valg"] for x in pakke["afgoerelser"] if x["noegle"].get("persona_key") == P + "I-3"] == ["ny_person"]
+    assert not [x for x in pakke["afgoerelser"] if x["noegle"].get("record_key") == "I-3"]
+
+
+@pytest.mark.parametrize("base", ["kandidat", "tekst", "regel", "foer"])
+def test_tilfaeldige_svar_i_en_anden_base_stiller_kun_de_manglende_kort(base):
+    a, k = ark(), _andre_baser()[base]
+    b, proevet = ark(k), 0
+    for seed in range(150):
+        r = random.Random(seed)
+        valg = {q["id"]: r.choice([v["valg"] for v in q["valg"] if not v.get("spaerret")]) for q in spm(a)}
+        try:
+            pakke, _ = ka.pakke_af_svar(a, svarfil(a, valg, GRP(a)), aktuelt=b)
+        except ka.ArkFejl as fejl:
+            assert fejl.kode == "ARK_SVAR_MODSIGES"
+            continue
+        givet = [x["noegle"] for x in pakke["afgoerelser"]]
+        assert not [c for c in ka.proev(k, pakke) if c.get("noegle") in givet], seed
+        proevet += 1
+    assert proevet > 100
+
+
+def test_navnenes_raekkefoelge_i_databasen_stiller_ikke_kortet_igen():
+    k = kilder()
+    k["visning"]["personer"]["71"]["aegtefaeller"] = ["Åse Opdigtet", "Marine Eksempelsdatter", "Ase Opdigtet"]
+    b = copy.deepcopy(k)
+    b["visning"]["personer"]["71"]["aegtefaeller"].reverse()   # prod sorterer med ICU, en lokal kopi med libc
+    assert ka.ark_sha256(ark(k)) == ka.ark_sha256(ark(b))
 
 
 def test_forkert_profil_afvises():
