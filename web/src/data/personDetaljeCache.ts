@@ -22,7 +22,7 @@ export const LEVETID_MS = 5 * 60_000;
 // straks, men siden henter en frisk i baggrunden og skifter den ud (skalFornyes + hent(…, { forny: true })). Kort nok til
 // at dække en rettelse; langt nok til, at forhåndshentningen (3c) genbruges, når modellen lander.
 export const REDAKTOER_FRISK_MS = 10_000;
-const MAKS_POSTER = 30;
+export const MAKS_POSTER = 30;
 
 type Hent = typeof fetchPersonDetail;
 type HentKilder = typeof hentPersonKilder;

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { PERSONS, SOURCES, TABLE_FIXTURES } from './fixtures';
+import { personKreds, PERSONS, SOURCES, stedfakta, TABLE_FIXTURES } from './fixtures';
 
 // Steder fase 3 (#602): bogens detalje (»koret«) ved begivenheden i livsrejsen. Opdigtede data; én hermetisk
 // catch-all for alle PostgREST-kald, så intet når nettet. Person 1 har en fødsel med detalje og en dåb uden
@@ -34,9 +34,10 @@ async function mockSupabase(page: Page, detaljer: { fact_id: number; detalje: st
       const ids = ((route.request().postDataJSON()?.p_person_ids ?? []) as unknown[]).map(String);
       return svar(ids.includes('1') ? PERSON_FAKTA : []);
     }
+    if (sti === 'rpc/public_person_kreds') return svar(personKreds(route));
     if (sti.startsWith('rpc/')) return svar([]);
     if (sti === 'place') return svar([STED]);
-    if (sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null') return svar(FAKTA_MED_BEGRAVELSE);
+    if (sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null') return svar(stedfakta(url, FAKTA_MED_BEGRAVELSE));
     if (sti === 'fact_steddetalje') {
       const ids = url.searchParams.get('fact_id')?.match(/^in\.\((.*)\)$/)?.[1].split(',') ?? [];
       return svar(detaljer.filter(({ fact_id }) => ids.includes(String(fact_id))));
@@ -97,21 +98,24 @@ async function mockUenighed(page: Page): Promise<void> {
     person_id, source_id, legacy_line_code: 'II', printed_number: nr, printed_number_label: String(nr),
     generation_local: 3, generation_global: 7, kuld_label: null, provenance_kind: 'placement',
   });
+  const koordinater = [koord(4, 1, 4), koord(9, 3, 9)];
+  const kilder = [...SOURCES, { id: 3, slags: 'DAA-udgave', titel: 'Danmarks Adels Aarbog', udgave: 'DAA 1939', aar: 1939, ekstern: null }];
   await page.route('**/rest/v1/**', async (route) => {
     const url = new URL(route.request().url());
     const sti = (url.pathname.split('/rest/v1/')[1] ?? '').split('?')[0];
     const svar = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     const ids = () => ((route.request().postDataJSON()?.p_person_ids ?? []) as unknown[]).map(String);
     if (sti === 'rpc/narrative_record_contract_version') return svar(2);
-    if (sti === 'rpc/public_person_source_coordinates_samlet' || sti === 'rpc/public_person_source_coordinates') return svar([koord(4, 1, 4), koord(9, 3, 9)]);
+    if (sti === 'rpc/public_person_source_coordinates_samlet' || sti === 'rpc/public_person_source_coordinates') return svar(koordinater);
+    if (sti === 'rpc/public_person_kreds') return svar(personKreds(route, { person: [...PERSONS, person9], sammeSom: [sammeSom], koordinater, source: kilder }));
     if (sti === 'rpc/public_person_facts') return svar(UENIGE_FAKTA.filter((r) => ids().includes(String(r.person_id))));
     if (sti.startsWith('rpc/')) return svar([]);
     if (sti === 'person') return svar([...PERSONS, person9]);
     if (sti === 'relation' && url.searchParams.get('rolle') === 'eq.samme_som') return svar([sammeSom]);
     if (sti === 'conclusion' && url.searchParams.get('target_type') === 'eq.relation' && url.searchParams.get('status') === 'eq.afklaret') return svar([{ target_id: sammeSom.id }]);
-    if (sti === 'source') return svar([...SOURCES, { id: 3, slags: 'DAA-udgave', titel: 'Danmarks Adels Aarbog', udgave: 'DAA 1939', aar: 1939, ekstern: null }]);
+    if (sti === 'source') return svar(kilder);
     if (sti === 'place') return svar([KIRKE, SLOT]);
-    if (sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null') return svar(GEO_FAKTA);
+    if (sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null') return svar(stedfakta(url, GEO_FAKTA));
     if (sti === 'fact_steddetalje') return svar([{ fact_id: 41, detalje: 'koret' }]);
     return svar(TABLE_FIXTURES[sti] ?? []);
   });

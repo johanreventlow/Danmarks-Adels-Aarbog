@@ -1,0 +1,297 @@
+// @vitest-environment jsdom
+// Hvornår personsiden bruger kredsen (#622 trin 4): én test pr. linje i planens tabel, så langt den kan afgøres uden siden selv. Resten står i
+// Folgesvend.kreds.test.tsx. Kun opdigtede data.
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { kredsSvar, personRaekke, raekker } from '../../test/kredsSvar';
+
+const mocks = vi.hoisted(() => ({ rpc: vi.fn() }));
+vi.mock('../../supabase', () => ({ supabase: { rpc: mocks.rpc, auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } } }));
+
+import { LANGSOMT_MS, useKreds } from '../useKreds';
+
+// 1 og 2 er gift og har barnet 3; 11 er en post for 1; 9 er uden for familien.
+const ALT = raekker({
+  personer: ['1', '2', '3', '9', '11'].map((id) => personRaekke({ id })),
+  familiemedlemmer: [['1', 'partner'], ['2', 'partner'], ['3', 'barn']].map(([person_id, rolle]) => ({ family_id: '50', person_id, rolle, ordinal: 1, konfidens: 'sikker' })),
+  samme_som: [{ alias: '11', canonical: '1' }],
+});
+const svarFor = (id: string) => ({ data: kredsSvar(ALT, id), error: null });
+type Valg = Parameters<typeof useKreds>[0];
+const GAEST: Valg = { id: '1', klar: true, redaktoer: false, harModel: false };
+const brug = (valg: Partial<Valg> = {}) => {
+  const r = renderHook((v: Valg) => useKreds(v), { initialProps: { ...GAEST, ...valg } });
+  return { ...r, nu: () => r.result.current, skift: (v: Partial<Valg>) => { r.rerender({ ...GAEST, ...v }); } };
+};
+const land = () => act(async () => { await Promise.resolve(); });
+function udskudt() {
+  let loes!: (v: unknown) => void;
+  return { p: new Promise((r) => { loes = r; }), loes: (v: unknown) => act(async () => { loes(v); }) };
+}
+const kald = () => mocks.rpc.mock.calls.map(([, a]) => (a as { p_person_id: string }).p_person_id);
+
+let warn: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.rpc.mockImplementation(async (_fn: string, a: { p_person_id: string }) => svarFor(a.p_person_id));
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+describe('hvem får kredsen', () => {
+  test('gæst eller medlem: kredsen', async () => {
+    const { nu } = brug();
+    expect(nu().tilstand).toBe('henter');
+    await land();
+    expect(nu().tilstand).toBe('kreds');
+    expect(nu().kreds!.fokusId).toBe('1');
+    expect(Object.keys(nu().kreds!.byId).sort()).toEqual(['1', '2', '3']);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test('en gemt session: intet kald, før rollen er kendt; så ét', async () => {
+    const { nu, skift } = brug({ klar: false });
+    await land();
+    expect(nu().tilstand).toBe('venter');
+    expect(kald()).toEqual([]);
+    skift({ klar: true });
+    await land();
+    expect(nu().tilstand).toBe('kreds');
+    expect(kald()).toEqual(['1']);
+  });
+
+  test('redaktør: fuld model, og kredsen spørges aldrig', async () => {
+    const { nu, skift } = brug({ klar: false });
+    skift({ klar: true, redaktoer: true });
+    await land();
+    skift({ id: '3', redaktoer: true });
+    await land();
+    expect(nu().tilstand).toBe('fuld');
+    expect(kald()).toEqual([]);
+  });
+
+  test('uden for personsiden: fuld model, intet kald', async () => {
+    const { nu } = brug({ id: null });
+    await land();
+    expect(nu().tilstand).toBe('fuld');
+    expect(kald()).toEqual([]);
+  });
+});
+
+describe('svaret', () => {
+  test('null: personen findes ikke, og den fulde model bruges ikke', async () => {
+    const { nu } = brug({ id: '404' });
+    await land();
+    expect(nu().tilstand).toBe('findesIkke');
+  });
+
+  test.each([
+    ['ukendt funktion', { data: null, error: { code: 'PGRST202', message: 'findes ikke' } }],
+    ['ukendt version', { data: { ...kredsSvar(ALT, '1')!, version: 2 }, error: null }],
+    ['over et loft', { data: null, error: { code: '22023', message: 'PERSON_KREDS_STOR' } }],
+    ['anden fejl', { data: null, error: { message: 'net' } }],
+    // 1 og 3 er forælder og barn og kan derfor ikke være samme person.
+    ['afvist gruppe', { data: { ...kredsSvar(ALT, '1')!, samme_som: [{ alias: '3', canonical: '1' }] }, error: null }],
+  ])('%s: fuld model, og ingen kreds vises', async (_navn, svar) => {
+    mocks.rpc.mockResolvedValue(svar);
+    const { nu } = brug();
+    await land();
+    expect(nu().tilstand).toBe('fuld');
+    expect(nu().kreds).toBeNull();
+    expect(kald()).toEqual(['1']);
+  });
+
+  test('langsom: siges efter LANGSOMT_MS; »Prøv igen« spørger om kredsen igen, og første svar vinder', async () => {
+    vi.useFakeTimers();
+    try {
+      const foerste = udskudt(), andet = udskudt();
+      mocks.rpc.mockReturnValueOnce(foerste.p).mockReturnValueOnce(andet.p);
+      const { nu } = brug();
+      act(() => { vi.advanceTimersByTime(LANGSOMT_MS - 1); });
+      expect(nu().langsomt).toBe(false);
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(nu().langsomt).toBe(true);
+      act(() => nu().proevIgen());
+      expect(kald()).toEqual(['1', '1']);
+      expect(nu().langsomt).toBe(false);
+      await foerste.loes(svarFor('1'));
+      const vist = nu().kreds;
+      expect(vist).not.toBeNull();
+      await andet.loes({ data: null, error: { message: 'net' } });
+      expect(nu().kreds).toBe(vist);
+      act(() => { vi.advanceTimersByTime(3 * LANGSOMT_MS); });
+      expect(nu().langsomt).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('skift af person', () => {
+  test('hurtigt videre: det sene svar for den forrige vises aldrig', async () => {
+    const a = udskudt(), b = udskudt();
+    mocks.rpc.mockReturnValueOnce(a.p).mockReturnValueOnce(b.p);
+    const { nu, skift } = brug();
+    skift({ id: '9' });
+    await a.loes(svarFor('1'));
+    expect(nu().tilstand).toBe('henter');
+    await b.loes(svarFor('9'));
+    expect(nu().kreds!.fokusId).toBe('9');
+  });
+
+  test('uden for den viste kreds: »henter«, aldrig »findes ikke« på den forrige persons svar', async () => {
+    const { nu, skift } = brug();
+    await land();
+    skift({ id: '9' });
+    expect(nu().tilstand).toBe('henter');
+    await land();
+    expect(nu().tilstand).toBe('kreds');
+  });
+
+  test('tilbage: den gemte kreds vises i samme render, uden kald', async () => {
+    const { nu, skift } = brug();
+    await land();
+    const foerste = nu().kreds;
+    skift({ id: '9' });
+    await land();
+    skift({ id: '1' });
+    expect(nu().kreds).toBe(foerste);
+    await land();
+    expect(kald()).toEqual(['1', '9']);
+  });
+
+  test('en gemt kreds er højst 5 minutter gammel', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { skift } = brug();
+      await land();
+      skift({ id: '9' });
+      await land();
+      vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
+      skift({ id: '1' });
+      await land();
+      expect(kald()).toEqual(['1', '9', '1']);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test('højst 30 kredse er gemt: den ældste glemmes', async () => {
+    const mange = raekker({ personer: Array.from({ length: 31 }, (_, i) => personRaekke({ id: String(100 + i) })) });
+    mocks.rpc.mockImplementation(async (_fn: string, a: { p_person_id: string }) => ({ data: kredsSvar(mange, a.p_person_id), error: null }));
+    const { skift } = brug({ id: '100' });
+    await land();
+    for (let i = 1; i < 31; i++) { skift({ id: String(100 + i) }); await land(); }
+    skift({ id: '101' });
+    await land();
+    expect(kald()).toHaveLength(31);
+    skift({ id: '100' });
+    await land();
+    expect(kald()).toHaveLength(32);
+  });
+
+  test('et delt link til en kopi: ét kald, også når adressen rettes, og senere for begge poster', async () => {
+    const { nu, skift } = brug({ id: '11' });
+    await land();
+    expect(nu().kreds!.fokusId).toBe('1');
+    const vist = nu().kreds;
+    skift({ id: '1' });
+    expect(nu().kreds).toBe(vist);
+    skift({ id: null });
+    skift({ id: '11' });
+    expect(nu().kreds).toBe(vist);
+    await land();
+    expect(kald()).toEqual(['11']);
+  });
+});
+
+describe('den fulde model', () => {
+  test('er landet først: intet kald', async () => {
+    const { nu } = brug({ harModel: true });
+    await land();
+    expect(nu().tilstand).toBe('fuld');
+    expect(kald()).toEqual([]);
+  });
+
+  test('lander, mens kredsen er på vej: kredsens svar kasseres', async () => {
+    const a = udskudt();
+    mocks.rpc.mockReturnValueOnce(a.p);
+    const { nu, skift } = brug();
+    skift({ harModel: true });
+    expect(nu().tilstand).toBe('fuld');
+    await a.loes(svarFor('1'));
+    expect(nu().tilstand).toBe('fuld');
+  });
+
+  test('lander, mens en kreds vises: kredsen bliver, til læseren går videre; så den fulde model, også tilbage', async () => {
+    const { nu, skift } = brug();
+    await land();
+    skift({ harModel: true });
+    expect(nu().tilstand).toBe('kreds');
+    skift({ harModel: true, id: '3' });
+    expect(nu().tilstand).toBe('fuld');
+    skift({ harModel: true, id: '1' });
+    expect(nu().tilstand).toBe('fuld');
+    expect(kald()).toEqual(['1']);
+  });
+});
+
+describe('glem', () => {
+  test('den viste, de gemte og det, der er på vej, glemmes; siden spørger igen', async () => {
+    const { nu, skift } = brug();
+    await land();
+    skift({ id: '9' });
+    await land();
+    const nyt = udskudt();
+    mocks.rpc.mockReturnValueOnce(nyt.p);
+    act(() => nu().glem());
+    expect(nu().tilstand).toBe('henter');
+    expect(nu().kreds).toBeNull();
+    await nyt.loes(svarFor('9'));
+    expect(nu().tilstand).toBe('kreds');
+    skift({ id: '1' });
+    await land();
+    expect(kald()).toEqual(['1', '9', '9', '1']); // heller ikke den gemte for 1
+  });
+
+  test('et svar fra før glem() vises ikke og gemmes ikke, selv om det lander sidst', async () => {
+    const gammelt = udskudt(), nyt = udskudt();
+    mocks.rpc.mockReturnValueOnce(gammelt.p).mockReturnValueOnce(nyt.p);
+    const { nu } = brug();
+    act(() => nu().glem());
+    expect(kald()).toEqual(['1', '1']);
+    await gammelt.loes(svarFor('1'));
+    expect(nu().tilstand).toBe('henter');
+    await nyt.loes({ data: null, error: null });
+    expect(nu().tilstand).toBe('findesIkke');
+  });
+
+  test('spærret (login i gang): den viste kreds bliver stående, men intet nyt hentes, og et svar på vej kasseres', async () => {
+    const { nu, skift } = brug();
+    await land();
+    skift({ klar: false });
+    expect(nu().tilstand).toBe('kreds');
+    skift({ klar: false, id: '9' });
+    expect(nu().tilstand).toBe('venter');
+    await land();
+    expect(kald()).toEqual(['1']);
+    const b = udskudt();
+    mocks.rpc.mockReturnValueOnce(b.p);
+    skift({ id: '9' });
+    skift({ klar: false, id: '9' });
+    await b.loes(svarFor('9'));
+    expect(nu().tilstand).toBe('venter');
+  });
+});
+
+describe('kortets steder', () => {
+  test('gemmes på netop den kreds, de blev hentet for, også når læseren er gået videre', async () => {
+    const { nu, skift } = brug();
+    await land();
+    const { loadGeo } = nu().kreds!;
+    skift({ id: '9' });
+    await land();
+    const geo = { ...nu().kreds!.geo!, points: [{ id: 'p' }] } as never;
+    act(() => nu().saetGeo(loadGeo, geo));
+    expect(nu().kreds!.geo).not.toBe(geo);
+    skift({ id: '1' });
+    expect(nu().kreds!.geo).toBe(geo);
+    act(() => nu().saetGeo(loadGeo, { ...(geo as object) } as never));
+    expect(nu().kreds!.geo).not.toBe(geo);
+  });
+});

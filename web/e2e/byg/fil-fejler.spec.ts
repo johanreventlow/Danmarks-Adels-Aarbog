@@ -1,14 +1,14 @@
 // En fil, der ikke kan hentes (nettet, eller en ny udgave har fjernet den), giver besked i stedet for en hvid side (#622).
 // Opdigtede data; ingen kald når nettet.
 import { expect, test, type Page } from '@playwright/test';
-import { TABLE_FIXTURES } from '../fixtures';
+import { personKreds, TABLE_FIXTURES } from '../fixtures';
 
 const OVERSKRIFT = 'Person 1 af Testslægten';
 
 async function mock(page: Page) {
   await page.route('**/rest/v1/**', (route) => {
     const sti = new URL(route.request().url()).pathname.split('/rest/v1/')[1] ?? '';
-    const body = sti === 'rpc/narrative_record_contract_version' ? 2 : TABLE_FIXTURES[sti] ?? [];
+    const body = sti === 'rpc/narrative_record_contract_version' ? 2 : sti === 'rpc/public_person_kreds' ? personKreds(route) : TABLE_FIXTURES[sti] ?? [];
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }

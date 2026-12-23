@@ -45,10 +45,11 @@ import { SignedImg } from './SignedImg';
 const FOERSTE_EMBEDER = 7;
 const FOERSTE_GODSER = 6;
 
-export function PersonSide({ model, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
+export function PersonSide({ model, slaegtModel = null, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
   loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, geoFejl = false, onBehovGeo, onProevGeoIgen, onVisPraesens, redaktionHref, meId = null }: {
-  // En FamilieModel er personens kreds (#622): alt på siden undtagen »Det er mig«-linjen, som kræver begge personers aner.
-  model: Model | FamilieModel; focusId: string; detail: PersonDetailData | null; detailError: string | null; onRetry: () => void;
+  // En FamilieModel er personens kreds (#622): alt på siden undtagen »Det er mig«-linjen, som kræver begge personers aner og derfor regnes
+  // af hele slægtens model (slaegtModel, null til den er hentet).
+  model: Model | FamilieModel; slaegtModel?: Model | null; focusId: string; detail: PersonDetailData | null; detailError: string | null; onRetry: () => void;
   onVisPerson: (id: string) => void; // familie og biografiens personlinks (→ /person/<id>)
   onFindSlaegtskab: () => void;
   onSlaegt: (slug: string) => void;
@@ -68,7 +69,8 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   const smal = useSmalSkaerm(); // telefonen: »Del« med telefonens delemenu (fase 9)
   const livsrejse = useMemo(() => (!geoLoading && model.geo ? lifeJourney(model.geo, focusId) : []), [geoLoading, model.geo, focusId]);
   // Før det tidlige return: hooks skal kaldes i samme rækkefølge ved hver render.
-  const kontekst = useMemo(() => 'persons' in model ? slaegtskabsKontekst(model, meId, focusId) : { art: 'skjult' as const }, [model, meId, focusId]);
+  const tilSlaegtskab = slaegtModel ?? ('persons' in model ? model : null);
+  const kontekst = useMemo(() => (tilSlaegtskab ? slaegtskabsKontekst(tilSlaegtskab, meId, focusId) : { art: 'skjult' as const }), [tilSlaegtskab, meId, focusId]);
   // Børn pr. ægteskab i Aarbogens rækkefølge: samme gruppering som stamtræet (fokusTrae), så de to aldrig er uenige.
   const fam = useMemo(() => byggFokusRaekker(model, focusId), [model, focusId]);
   // Vielsesdato pr. ægteskab (»⚭ 21. juli 1667«), nøglet på ægtefællens person-id. Hentes for sig, så siden ikke

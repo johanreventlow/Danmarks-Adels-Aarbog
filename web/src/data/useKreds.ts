@@ -1,0 +1,99 @@
+// Hvornår personsiden bruger personens kreds, og hvilken (#622 trin 4, del B). Tabellen »Hvornår bruger klienten kredsen?« i
+// docs/superpowers/plans/2026-12-22-egne-data-622-del-b.md bor her; Folgesvend spørger kun om tilstanden.
+//
+// En kreds hører til den person, den er hentet for: kun fokusId kan vises, og den gemmes under alle personens poster. glem() rydder den viste
+// kreds, de gemte og alt, der er på vej. Den kaldes ved hvert sessionsskift, før noget nyt hentes, så en kreds aldrig når en anden læser.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { supabase } from '../supabase';
+import { hentKreds, type KredsModel, type KredsSvar } from './kreds';
+import { LEVETID_MS, MAKS_POSTER } from './personDetaljeCache';
+import { personMemberIds } from './personMembers';
+
+export const LANGSOMT_MS = 10_000; // så længe venter læseren, før siden siger, at det trækker ud
+
+// fuld: siden bruger den fulde model (altid uden for personsiden). venter: læserens rolle er ikke kendt, eller et login er i gang.
+export type KredsTilstand = 'fuld' | 'venter' | 'henter' | 'kreds' | 'findesIkke';
+
+type Geo = KredsModel['geo'];
+type LoadGeo = KredsModel['loadGeo'];
+type Side = { id: string | null; svar: KredsSvar | null };
+
+const hoererTil = (k: KredsModel, id: string) => personMemberIds(k.fokusId, k.byId[k.fokusId]).includes(id);
+const kredsI = (svar: KredsSvar | null): KredsModel | null => (svar && 'kreds' in svar ? svar.kreds : null);
+const medGeo = (k: KredsModel, loadGeo: LoadGeo, geo: Geo): KredsModel => (k.loadGeo === loadGeo ? { ...k, geo } : k);
+
+function lavLager() {
+  let gemte: { kreds: KredsModel; tid: number }[] = []; // ældste først
+  const friske = () => gemte.filter((g) => Date.now() - g.tid <= LEVETID_MS);
+  return {
+    slaaOp: (id: string): KredsModel | null => friske().find((g) => hoererTil(g.kreds, id))?.kreds ?? null,
+    gem: (kreds: KredsModel) => { gemte = [...friske().filter((g) => g.kreds.fokusId !== kreds.fokusId), { kreds, tid: Date.now() }].slice(-MAKS_POSTER); },
+    saetGeo: (loadGeo: LoadGeo, geo: Geo) => { gemte = gemte.map((g) => ({ ...g, kreds: medGeo(g.kreds, loadGeo, geo) })); },
+    ryd: () => { gemte = []; },
+  };
+}
+
+export function useKreds({ id, klar, redaktoer, harModel }: {
+  id: string | null; // personen i adressen; null uden for personsiden
+  klar: boolean; // rollen er kendt, og intet login er i gang. Falsk: intet nyt hentes, og et svar på vej kasseres
+  redaktoer: boolean;
+  harModel: boolean; // den fulde model er landet
+}) {
+  const [lager] = useState(lavLager);
+  const [side, setSide] = useState<Side>({ id: null, svar: null });
+  const [generation, setGeneration] = useState(0);
+  const generationRef = useRef(0); // tælles op straks i glem(), så et svar mellem glem() og næste render kasseres
+  const [langsomt, setLangsomt] = useState(false);
+
+  // Ny adresse: afgøres under render, så den gemte kreds vises uden ét »Henter …«. Rettes adressen til personens rigtige id, er det samme side.
+  const vist = kredsI(side.svar);
+  if (side.id !== id && !(id && vist && hoererTil(vist, id))) {
+    const gemt = id && klar && !redaktoer && !harModel ? lager.slaaOp(id) : null;
+    setSide({ id, svar: gemt && { kreds: gemt } });
+  }
+
+  // Et svar står, til læseren går videre: lander den fulde model bagefter, skifter siden ikke grundlag.
+  const tilstand: KredsTilstand = id === null || (klar && redaktoer) ? 'fuld'
+    : side.svar ? ('kreds' in side.svar ? 'kreds' : 'findesIkke' in side.svar ? 'findesIkke' : 'fuld')
+    : harModel ? 'fuld' : klar ? 'henter' : 'venter';
+
+  const spoergRef = useRef<(() => void) | null>(null);
+  const skalHente = tilstand === 'henter';
+  useEffect(() => {
+    if (!skalHente || id === null) return;
+    const gen = generationRef.current;
+    let aaben = true;
+    let ur: ReturnType<typeof setTimeout> | undefined;
+    const spoerg = () => {
+      setLangsomt(false);
+      clearTimeout(ur);
+      ur = setTimeout(() => setLangsomt(true), LANGSOMT_MS);
+      void hentKreds(supabase, id).then((svar) => {
+        if (!aaben || gen !== generationRef.current) return;
+        aaben = false; // første svar vinder
+        clearTimeout(ur);
+        setLangsomt(false);
+        if ('kreds' in svar) lager.gem(svar.kreds);
+        setSide({ id, svar });
+      });
+    };
+    spoergRef.current = spoerg;
+    spoerg();
+    return () => { aaben = false; clearTimeout(ur); spoergRef.current = null; setLangsomt(false); };
+  }, [skalHente, id, generation, lager]);
+
+  const glem = useCallback(() => {
+    generationRef.current += 1;
+    lager.ryd();
+    setGeneration(generationRef.current);
+    setSide((s) => ({ id: s.id, svar: null }));
+  }, [lager]);
+  const proevIgen = useCallback(() => spoergRef.current?.(), []);
+  // Svaret på loadGeo skrives til netop den kreds, det blev hentet for, også når læseren er gået videre.
+  const saetGeo = useCallback((loadGeo: LoadGeo, geo: Geo) => {
+    lager.saetGeo(loadGeo, geo);
+    setSide((s) => { const k = kredsI(s.svar); return k && k.loadGeo === loadGeo ? { ...s, svar: { kreds: medGeo(k, loadGeo, geo) } } : s; });
+  }, [lager]);
+
+  return { tilstand, kreds: tilstand === 'kreds' ? vist : null, langsomt, proevIgen, glem, saetGeo };
+}

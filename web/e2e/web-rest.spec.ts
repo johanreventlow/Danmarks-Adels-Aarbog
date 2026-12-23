@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { TABLE_FIXTURES } from './fixtures';
+import { personKreds, stedfakta, TABLE_FIXTURES } from './fixtures';
 
 // #820: Tilbage lander dér, hvor læseren var (R38-16), rulning med tastatur, overskrifter (R38-29), Besiddelser på små skærme
 // (R38-18) og stedlisten under kortet (R38-28). Opdigtede data; ingen kald når nettet.
@@ -17,8 +17,8 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (route) => {
     const url = new URL(route.request().url());
     const sti = url.pathname.split('/rest/v1/')[1] ?? '';
-    const body = sti === 'rpc/narrative_record_contract_version' ? 2 : sti === 'person' ? PERSONER : sti === 'place' ? STEDER
-      : sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null' ? FAKTA : TABLE_FIXTURES[sti] ?? [];
+    const body = sti === 'rpc/narrative_record_contract_version' ? 2 : sti === 'rpc/public_person_kreds' ? personKreds(route, { person: PERSONER }) : sti === 'person' ? PERSONER : sti === 'place' ? STEDER
+      : sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null' ? stedfakta(url, FAKTA) : TABLE_FIXTURES[sti] ?? [];
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 });

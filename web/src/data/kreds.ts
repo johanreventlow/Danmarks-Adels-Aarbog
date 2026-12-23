@@ -7,7 +7,7 @@ import {
 } from '@daa/core';
 import type { Sb } from './forside/kilder';
 import { hentKredsGeo } from './kredsGeo';
-import { bygModel, type ModelMedlemRaekke, type ModelPersonRaekke } from './bygModel';
+import { bygModel, type ModelMedlemRaekke, type ModelPersonRaekke, type ModelRaekker } from './bygModel';
 import type { AppModel, FamilieModel, RawLineageContext, RawLineageScheme, RawLineageSchemeEntry, RawLineageSchemeEntryLineage, RawSource } from './types';
 
 type Id = number | string;
@@ -45,25 +45,28 @@ export type KredsModel = FamilieModel & { fokusId: string } & Pick<AppModel, 'lo
 export type KredsGrund = 'ukendt-funktion' | 'ukendt-version' | 'over-loft' | 'afvist-gruppe' | 'fejl';
 export type KredsSvar = { kreds: KredsModel } | { findesIkke: true } | { brugFuld: true; grund: KredsGrund };
 
+// Svarets rækker i den form, modellens bygger tager; samme felter som loadModel giver den.
+export const modelRaekker = (svar: Omit<KredsRaekker, 'version' | 'person_id'>): ModelRaekker => ({
+  persons: svar.personer,
+  members: svar.familiemedlemmer,
+  boern: new Set(svar.personer.filter((p) => p.er_barn).map((p) => String(p.id))),
+  extIds: svar.koordinater.map(coordinateRowToExtId),
+  lineageRows: svar.linjer,
+  schemes: svar.skemaer,
+  schemeEntries: svar.skemaindgange,
+  schemeMappings: svar.skemalinjer,
+  sources: svar.kilder,
+  sammeSom: svar.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })),
+  postRows: svar.postmarkeringer,
+  adelsnavne: byggLinjeAdelsnavne(svar.adelsnavne.fakta, svar.adelsnavne.konklusioner, svar.adelsnavne.paastande),
+  skilsmisser: byggSkilsmisser(svar.skilsmisser.fakta, svar.skilsmisser.konklusioner, svar.skilsmisser.paastande),
+  foedenavne: byggFoedenavne(svar.foedenavne.fakta, svar.foedenavne.konklusioner, svar.foedenavne.paastande),
+  foraeldreUkendt: null, // kun stamtræet bruger den
+});
+
 // null: kontrollen afviste en sammenlagt person i kredsen. Om resten af kredsen så foldes rigtigt, ved kun den fulde model.
 export function bygKreds(sb: Sb, svar: KredsRaekker): KredsModel | null {
-  const bygget = bygModel({
-    persons: svar.personer,
-    members: svar.familiemedlemmer,
-    boern: new Set(svar.personer.filter((p) => p.er_barn).map((p) => String(p.id))),
-    extIds: svar.koordinater.map(coordinateRowToExtId),
-    lineageRows: svar.linjer,
-    schemes: svar.skemaer,
-    schemeEntries: svar.skemaindgange,
-    schemeMappings: svar.skemalinjer,
-    sources: svar.kilder,
-    sammeSom: svar.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })),
-    postRows: svar.postmarkeringer,
-    adelsnavne: byggLinjeAdelsnavne(svar.adelsnavne.fakta, svar.adelsnavne.konklusioner, svar.adelsnavne.paastande),
-    skilsmisser: byggSkilsmisser(svar.skilsmisser.fakta, svar.skilsmisser.konklusioner, svar.skilsmisser.paastande),
-    foedenavne: byggFoedenavne(svar.foedenavne.fakta, svar.foedenavne.konklusioner, svar.foedenavne.paastande),
-    foraeldreUkendt: null, // kun stamtræet bruger den
-  }, { collapse: true });
+  const bygget = bygModel(modelRaekker(svar), { collapse: true });
   if (bygget.karantaene.length) return null;
   const { persons: _alle, ...familie } = bygget.model;
   const id = String(svar.person_id);

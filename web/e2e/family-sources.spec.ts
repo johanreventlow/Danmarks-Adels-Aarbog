@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { COORDINATE_ROWS, TABLE_FIXTURES } from './fixtures';
+import { COORDINATE_ROWS, personKreds, TABLE_FIXTURES } from './fixtures';
 
 // Ægteskabet på personsiden. Trin 5b 2a (spec §5.2) viste en kildelinje »Kilde: ‹udgave› · ‹post›« ved ægteskabet;
 // projektejeren fjernede kildelinjerne i Familie 21/11 (9c1577a0 »Gift med«, c82dc67d forældre og børn) — kilden står
@@ -17,6 +17,7 @@ async function mockSupabase(page: Page, familieKald: unknown[]): Promise<void> {
     const sti = url.pathname.split('/rest/v1/')[1] ?? '';
     const svar = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     if (sti === 'rpc/narrative_record_contract_version') return svar(2);
+    if (sti === 'rpc/public_person_kreds') return svar(personKreds(route, { koordinater: COORDINATE_ROWS }));
     // Bogens nummer giver »Kilde i Aarbogen« nederst — dér står kilden nu, ikke ved ægteskabet.
     if (sti === 'rpc/public_person_source_coordinates_samlet' || sti === 'rpc/public_person_source_coordinates') {
       return svar(COORDINATE_ROWS);
