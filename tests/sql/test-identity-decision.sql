@@ -30,7 +30,7 @@ DECLARE
                        '88000000-0000-0000-0000-000000005a33','88000000-0000-0000-0000-000000005a34',
                        '88000000-0000-0000-0000-000000005a35','88000000-0000-0000-0000-000000005a36',
                        '88000000-0000-0000-0000-000000005a37']::uuid[];
-  v_old_run uuid; v_new_run uuid; v_cand uuid; v_cand5 uuid; v_ev jsonb; v_i int; v_new bigint; v_state text; v_err text;
+  v_old_run uuid; v_new_run uuid; v_gate uuid; v_cand_rank uuid; v_cand_gate uuid; v_cand uuid; v_cand5 uuid; v_ev jsonb; v_i int; v_new bigint; v_state text; v_err text;
 BEGIN
   BEGIN
     INSERT INTO auth.users(id,email) VALUES (v_actor,'5a-decide@test.invalid');
@@ -111,6 +111,33 @@ BEGIN
       RAISE EXCEPTION 'IDENTITY_DECISION_TEST_FAILED: forældet kørsel accepteret';
     EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'EVIDENCE_IDENTITY_CANDIDATE_RUN_STALE' THEN RAISE; END IF; END;
     RESET ROLE;
+
+    -- import-l1b-rester (e): en importgate-kørsel (import-gate-*) efter rank-kørslen v_new_run gør hverken den forældet eller sig selv gældende. Kontekst fra
+    -- rank-kørslen godtages stadig; kontekst fra gatekørslen er forældet. Alt rulles tilbage.
+    BEGIN
+      INSERT INTO private.source_persona_identity_candidate(run_id,source_persona_id,candidate_person_id,rank,score,tier,basis)
+        VALUES (v_new_run,v_ps[5],-987655032,1,0.7,'review','{"signals":["name"]}') RETURNING id INTO v_cand_rank;
+      INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,
+        input_sha256,candidates_sha256,persona_count,candidate_count,created_by,created_by_name)
+        VALUES (-987655031,'import-gate-2','{"kandidat":0.6,"sikker":0.9,"led":"A"}',repeat('7',64),'{"mode":"list"}',repeat('6',64),repeat('5',64),1,1,v_actor,'gate')
+        RETURNING id INTO v_gate;
+      INSERT INTO private.source_persona_identity_candidate(run_id,source_persona_id,candidate_person_id,rank,score,tier,basis)
+        VALUES (v_gate,v_ps[5],-987655032,1,0.99,'review','{"signals":["name"]}') RETURNING id INTO v_cand_gate;
+      SET LOCAL ROLE authenticated;
+      BEGIN
+        PERFORM red_afgoer_source_persona(v_ps[5],0,'same',-987655032,'efter gatekørsel',jsonb_build_object('candidate_id',v_cand_rank,'run_id',v_new_run));
+        RAISE EXCEPTION 'GATE_RULLET_TILBAGE';
+      EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'GATE_RULLET_TILBAGE' THEN RAISE; END IF; END;
+      BEGIN
+        PERFORM red_afgoer_source_persona(v_ps[5],0,'same',-987655032,'gatekandidat',jsonb_build_object('candidate_id',v_cand_gate,'run_id',v_gate));
+        RAISE EXCEPTION 'IDENTITY_DECISION_TEST_FAILED: kontekst fra gatekørslen accepteret';
+      EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'EVIDENCE_IDENTITY_CANDIDATE_RUN_STALE' THEN RAISE; END IF; END;
+      RESET ROLE;
+      RAISE EXCEPTION 'GATE_BLOK_RULLET_TILBAGE';
+    EXCEPTION WHEN OTHERS THEN
+      RESET ROLE;
+      IF SQLERRM<>'GATE_BLOK_RULLET_TILBAGE' THEN RAISE; END IF;
+    END;
 
     -- kernen direkte (superbruger = serverfunktionernes rettighed): hver oprindelse og dens krav
     -- fast 1:1-kobling til person -987655032 for postnøglen 5a-R1 i kilden (til legacy_match)

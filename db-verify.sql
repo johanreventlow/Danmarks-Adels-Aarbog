@@ -13135,15 +13135,14 @@ END $verify_6c3a$;
 -- Redaktøren ser levende (decisions 2026-11-13, blokken redaktoer-ser-levende): de tre læse-RPC'er bag personsiden har
 -- en redaktør-gren og beholder gæsternes gate; »offentlig«-hjælperne afhænger ikke af kalderen (de bærer gæsternes
 -- policies); haendelse har det additive redaktion_read-lag.
--- Trin 6e-2: koordinat-RPC'en samler legacy- og placement-rækker i én FULL JOIN, så gæste-gaten står over
--- coalesce(x.person_id,pl.person_id); redaktør-grenen er den samme.
+-- #622 trin 3: koordinat-RPC'en læser den gemte tabel eller regner forfra; gaten står i begge grene (enheden slaegtled-gemt-622).
 DO $verify_redaktoer_ser_levende$
 DECLARE f regprocedure; v_def text; v_gate text;
 BEGIN
   FOR f,v_gate IN SELECT to_regprocedure(x.sig),x.gate FROM (VALUES
       ('public.public_person_facts(bigint[])','public.entitet_offentlig(''person'',fa.subjekt_id)'),
       ('public.public_family_sources(bigint[])','public.family_offentlig(b.fam)'),
-      ('public.public_person_source_coordinates()','public.entitet_offentlig(''person'',coalesce(x.person_id,pl.person_id))')) x(sig,gate) LOOP
+      ('public.public_person_source_coordinates()','public.entitet_offentlig(''person'',k.person_id)')) x(sig,gate) LOOP
     IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktoer-ser-levende: en læse-RPC mangler'; END IF;
     v_def:=pg_get_functiondef(f);
     IF NOT (SELECT prosecdef FROM pg_proc WHERE oid=f)
@@ -13611,22 +13610,24 @@ BEGIN
     (1,$re$PERFORM pg_advisory_xact_lock_shared\(hashtextextended\('daa-narrative-record-contract',0\)\);$re$),
     -- Steder fase 3: strukturlåsen lige efter kontraktlåsen, før planen beregnes.
     (2,$re$PERFORM private.steder_struktur_laas\(\);$re$),
-    (3,$re$v_laas\s*:=\s*private.person_purge_laasemaengder\(p_person_id\);$re$),
-    (4,$re$PERFORM private.lock_reimport_writer\(v_prof.source_id,v_prof.profile_id\);$re$),
-    (5,$re$PERFORM pg_advisory_xact_lock\(hashtextextended\('daa-identity-candidates:'\|\|v_source::text,0\)\);$re$),
-    (6,$re$PERFORM 1 FROM private.source_record WHERE[^;]*ORDER BY id FOR UPDATE;$re$),
-    (7,$re$PERFORM 1 FROM private.source_persona WHERE[^;]*ORDER BY id FOR UPDATE;$re$),
-    (8,$re$PERFORM 1 FROM private.source_persona_identity WHERE[^;]*ORDER BY source_persona_id FOR UPDATE;$re$),
-    (9,$re$PERFORM 1 FROM public.change_set WHERE id=ANY\(v_saet\) ORDER BY id FOR UPDATE;$re$),
-    (10,$re$PERFORM pg_advisory_xact_lock\(hashtext\('samme_som_mutation'\)\);$re$),
-    (11,$re$PERFORM private.guard_identity_mutation_snapshot\(\);$re$),
-    (12,$re$LOCK TABLE public.change_set IN ROW EXCLUSIVE MODE;$re$),
-    (13,$re$PERFORM 1 FROM public.source s JOIN public.person_external_id pei[^;]*FOR UPDATE OF s,pei;$re$),
-    (14,$re$PERFORM private.lock_identity_people\(v_people\);$re$),
-    (15,$re$PERFORM private.lock_family_rows\(ARRAY\[p_person_id\]\);$re$),
-    (16,$re$PERFORM 1 FROM public.media WHERE id=ANY\(v_medier\) ORDER BY id FOR UPDATE;$re$),
-    (17,$re$v_nu\s*:=\s*private.person_purge_laasemaengder\(p_person_id\);$re$),
-    (18,$re$v_preview\s*:=\s*private.person_purge_preview_fra_plan\(p_person_id,v_plan\);$re$)
+    -- #622 trin 3: koordinaternes genopbygningslås før alle rækkelåse.
+    (3,$re$PERFORM pg_advisory_xact_lock\(hashtextextended\('daa-koordinat-genopbyg',0\)\);$re$),
+    (4,$re$v_laas\s*:=\s*private.person_purge_laasemaengder\(p_person_id\);$re$),
+    (5,$re$PERFORM private.lock_reimport_writer\(v_prof.source_id,v_prof.profile_id\);$re$),
+    (6,$re$PERFORM pg_advisory_xact_lock\(hashtextextended\('daa-identity-candidates:'\|\|v_source::text,0\)\);$re$),
+    (7,$re$PERFORM 1 FROM private.source_record WHERE[^;]*ORDER BY id FOR UPDATE;$re$),
+    (8,$re$PERFORM 1 FROM private.source_persona WHERE[^;]*ORDER BY id FOR UPDATE;$re$),
+    (9,$re$PERFORM 1 FROM private.source_persona_identity WHERE[^;]*ORDER BY source_persona_id FOR UPDATE;$re$),
+    (10,$re$PERFORM 1 FROM public.change_set WHERE id=ANY\(v_saet\) ORDER BY id FOR UPDATE;$re$),
+    (11,$re$PERFORM pg_advisory_xact_lock\(hashtext\('samme_som_mutation'\)\);$re$),
+    (12,$re$PERFORM private.guard_identity_mutation_snapshot\(\);$re$),
+    (13,$re$LOCK TABLE public.change_set IN ROW EXCLUSIVE MODE;$re$),
+    (14,$re$PERFORM 1 FROM public.source s JOIN public.person_external_id pei[^;]*FOR UPDATE OF s,pei;$re$),
+    (15,$re$PERFORM private.lock_identity_people\(v_people\);$re$),
+    (16,$re$PERFORM private.lock_family_rows\(ARRAY\[p_person_id\]\);$re$),
+    (17,$re$PERFORM 1 FROM public.media WHERE id=ANY\(v_medier\) ORDER BY id FOR UPDATE;$re$),
+    (18,$re$v_nu\s*:=\s*private.person_purge_laasemaengder\(p_person_id\);$re$),
+    (19,$re$v_preview\s*:=\s*private.person_purge_preview_fra_plan\(p_person_id,v_plan\);$re$)
   ) x(n,pattern) ORDER BY n LOOP
     v_position:=regexp_instr(v_body,r.pattern,1,1,0,'i');
     IF v_position IS NULL OR v_position<=v_previous OR regexp_count(v_body,r.pattern,1,'i')<>1 THEN
@@ -16016,10 +16017,10 @@ BEGIN
     ('private.kraev_egen_persona(uuid,uuid)','da1686b1b44e9d32c7367f2941559159','search_path=pg_catalog, private',NULL),
     ('private.validate_import_authorization_metadata(jsonb)','86abab180f1dee365b525c804c2ef9dd','search_path=pg_catalog',NULL),
     ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','2c03076d8acaf75aa258ec8d72696a8f','search_path=pg_catalog, private','service_role'),
-    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','fd22d042f0f36024fda1ed997eb9e263','search_path=pg_catalog, private','authenticated'),
+    -- red_apply_reimport_import_godkendelse (tillægsgrenen) pinnes i enheden import-l1b-rester.
     -- red_begin_import_batch er flyttet til enheden import-fortryd-l1b (Task 15a), som erstatter dens krop.
     -- creation_import_tabelklasse og person_purge_inventar pinnes i enheden import-fortryd-l1b (Task 16a føjede slettetilladelsen).
-    ('private.creation_import_projektion()','355e9c07faf73674302df70e40e1bb17','search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_projektion()','b18a9ca1de67249270f67f99ca193972','search_path=pg_catalog, public, private',NULL),
     -- person_purge_undtagelser pinnes i enheden import-fortryd-l1b (Task 15a føjede creation_import_batch.koersel).
     -- person_purge_plan_fra_historik pinnes i enheden import-fortryd-l1b (Task 16b føjede disposition, køpost og fortrydelsesrækker).
     ('private.udskyd_partner(bigint,bigint,integer,text,uuid)','01c3e872b7157faaa4956a8c5328cf6b','search_path=pg_catalog, public, private',NULL),
@@ -16028,23 +16029,21 @@ BEGIN
     ('public.red_decide_interpretation(uuid,integer,text,jsonb)','a2f3b5ad9fa647b5d0c320a6f83955c8','search_path=pg_catalog, public, private','authenticated'),
     ('private.import_vielse_noegle(uuid)','36d37045b898101b016aa6bea6dd5a83','search_path=pg_catalog, private',NULL),
     ('public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)','6b05deeba0252945f950a9503c638d3b','search_path=pg_catalog, private','authenticated'),
-    ('private.person_from_persona_grundlag(text,integer[],boolean,integer)','77a50df63336cd3682d0b6635513d814','search_path=pg_catalog, private',NULL),
+    -- person_from_persona_grundlag og persona_aar_og_faktum pinnes i enheden import-l1b-rester (uafklarede årstal beviser intet).
     ('private.person_from_persona_graense(jsonb)','19c829db05a7fdedace2b39f933b2263','search_path=pg_catalog',NULL),
     ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','e4e405b0deb57a8f21a3e8ff03ae1e22','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','a89fec956ab3b5435245bfcbfdf6d4f0','search_path=pg_catalog, public, private',NULL),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','31d01673e2964cb38e58a919f221a888','search_path=pg_catalog, public, private',NULL),
-    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','9ff650fc9d2b31cf6d180996794f34c9','search_path=pg_catalog, public, private, extensions','authenticated'),
+    -- check_import_regel og red_apply_reimport_identity_rule (K2) pinnes i enheden import-l1b-rester.
     ('private.fact_create_har_sted(text)','53a2dd21c5696d1ce65ade188b342c58','search_path=pg_catalog',NULL),
     ('public.red_apply_reimport_fact_create(uuid,text,jsonb)','50a2d2cf4371f70efa5a1ed843b33b4e','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.koen_titelord(text)','8b9255035b6451b193779649f2ecd339','search_path=pg_catalog',NULL),
     ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)','6297dc21adb7e456bf8b2c0363108612','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('public.red_set_koen(bigint,text)','580ef2582b4ff78394130236dd20e24d','search_path=public','authenticated'),
     ('private.aegteskab_markoerer(text)','6b500b650a8d0692fcf5735efce6e20f','search_path=pg_catalog',NULL),
-    ('private.persona_aar_og_faktum(uuid)','714c6ba5dfb82bf62689aefc96163130','search_path=pg_catalog, public, private',NULL),
     ('private.import_daekning(uuid)','7514b82217c79678dad288b9d39697d9','search_path=pg_catalog, public, private',NULL),
     ('public.red_import_daekning(uuid)','ca6688ebcee6614e3bbddb9c3b149a14','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','9d3f00a98c7953820bd5d60608a2cf11','search_path=pg_catalog, public, private, extensions','authenticated'),
-    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','f6690f47538cf201d092b351b7c96db9','search_path=pg_catalog, public, private, extensions','authenticated'),
+    -- red_apply_reimport_spouse_create pinnes i enheden import-l1b-rester, der har overskrevet kroppen (vagten mod disponerede vielser).
     ('private.foraeldre_par_vaerdi_ok(jsonb)','da787e01d95bb92451eac72c35e4de96','search_path=pg_catalog',NULL),
     ('private.boerneklausul_binding_state(uuid)','71b33884187f6b0fd6c7ecea3f91563a','search_path=pg_catalog, public, private',NULL),
     ('private.relation_binding_state(uuid)','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private',NULL),
@@ -16128,9 +16127,9 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
     ('private.begin_reimport_kerne(uuid,text,text)','e279ace80215ef1d06ae3668707e04a9','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_undtagelser()','a7373f543fb6ec53d40b3d14e24ee1cb','search_path=pg_catalog, public, private',NULL),  -- redaktion-etape1: handling_noegle
+    ('private.person_purge_undtagelser()','8b0809b74d42b95131e7eb3c66cb21dc','search_path=pg_catalog, public, private',NULL),  -- redaktion-etape1: handling_noegle
     ('public.red_begin_reimport(uuid,text,text)','c12d08e0001606ce74d5cb763b937d4c','search_path=pg_catalog, public, private','authenticated'),
-    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','88d5f5d958d73e7f55be593841df1a52','search_path=pg_catalog, public, private',NULL),
+    -- begin_import_kerne erstattes i blokken import-l1b-rester (kørselsvagten IMPORT_BATCH_KOERSEL_AFVIGER) og pinnes i den enhed.
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_begin_import_overgang(uuid,uuid,text,text)','71146b4b2ad1cb05da4286d174ffb3f8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_import_skrevet(uuid)','5f56ed1b3e3adc1879b9e398f29a8d9a','search_path=pg_catalog, public, private','authenticated'),
@@ -16141,7 +16140,7 @@ BEGIN
     ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
-    ('private.creation_import_tabelklasse()','31500bebd07601f58dd71ef5cb1ef44f','search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_tabelklasse()','a216bf13ab6125ee1c4c9fcbf82bb0bb','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_inventar()','1012451163fc54d89550794c5f989089','search_path=pg_catalog, public, private',NULL),
     ('private.reject_evidence_mutation()','63000f2070fecc2f5dfa183c75528dba','search_path=pg_catalog, public, private',NULL),
     ('private.reject_narrative_publication_event_mutation()','68ff5e900a5e7be33e0d7865b8a66122','search_path=pg_catalog, public, private',NULL),
@@ -16156,28 +16155,28 @@ BEGIN
     ('private.import_overgang_laas(uuid,text)','abd36926173077d19eb9831d7e711a5b','search_path=pg_catalog, public, private',NULL),
     -- Task 16b (B50-B53): fortrydelsen af en hel import. Kernen, preview-RPC'en og hjælperne (indgående referencer, sæt, rækkefølge).
     ('public.red_fortryd_import_preview(uuid)','c28ec817b895b23fb4b6a781b480420d','search_path=pg_catalog, public, private','authenticated'),
-    ('private.import_fortryd_saet(uuid)','4e30a201709dad162a007fb873b7cf84','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
+    -- import_fortryd_saet erstattes i blokken import-l1b-rester (v1 af børneklausulen) og pinnes i den enhed.
     ('private.import_fortryd_beregn(uuid)','2b8c5a3392ef383bf4fe6b93d4afe855','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     -- Task 17 (B60, B41): fortrydelsesvinduet og genåbning af en fortrudt import.
-    ('private.import_vindue_vurder(uuid,boolean)','13fe4e1d598e592dca449d5984b803b2','search_path=pg_catalog, public, private, TimeZone=UTC',NULL),
+    -- import_vindue_vurder erstattes i blokken import-l1b-rester (kandidatopslag via indekset) og pinnes i den enhed.
     ('private.import_vindue_persontabeller()','b8a1c453b5aeea9ef0a85230cad25194','search_path=pg_catalog',NULL),
     ('public.red_luk_import_vindue(uuid)','9b2d0d3f97d13d47345276f8207d227c','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_genaabn_import(uuid)','d1adf875a0013e129e11e8522ff8e0e1','search_path=pg_catalog, public, private','authenticated'),
     ('private.creation_import_raekke(text,jsonb)','3ee5f4f925d554b62cac9b520ed591e3','search_path=pg_catalog, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     ('private.import_fortryd_entitet(text,bigint,integer)','f540ca03590a0c2072a0fb9c4ed0cf15','search_path=pg_catalog, public, private',NULL),
-    ('private.import_fortryd_personer(text,jsonb)','9833e8e220c35725cb8f9fd720a7b0be','search_path=pg_catalog, public, private',NULL),
+    -- import_fortryd_personer erstattes i blokken import-l1b-rester (kopier af fortolkninger med familiekobling får familiens medlemmer) og pinnes i den enhed.
     ('private.import_fortryd_raekkefoelge()','d831c9895a0a34b1d3f12e40e04a74f8','search_path=pg_catalog',NULL),
     ('private.import_fortryd_slet_tabel(text)','74458b6079fa5be92c4ad74ab6e5f46f','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_plan_fra_historik(bigint,jsonb)','0da1de9fb7588ce78fa4ec6ea021787c','search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 1 (B63, B52b, I1): personsletningens gate og preview, personsletningens krop og fortrydelsen af et change_set pinnes (B52 krævede det).
-    ('private.person_purge_preview_fra_plan(bigint,jsonb)','05a106617f8f97eff44b2c08f5d8bd00','search_path=pg_catalog, public, private',NULL),
+    -- person_purge_preview_fra_plan erstattes i blokken import-l1b-rester (gældende kandidatkørsel via hjælperen) og pinnes i den enhed.
     ('private.person_purge_historik(bigint)','e3697e3f09915541a2674c564674047a','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_spoegelsesfamilier(bigint)','302ecee8caf6aca2eef621cd6f46ceed','search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 4 (N3): manifestvagten undtager DELETE på uforanderlige evidenstabeller og ændres i prod (B55a, B55b); pinnes som de øvrige.
     ('private.person_purge_tilladt(text,jsonb)','d841a95a6117faadad29d571553ad8aa','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
     ('public.red_slet_person_helt_preview(bigint)','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_slet_person_helt(bigint,text)','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_slet_person_helt(bigint,text)','198e879ab9d2de5f5e3bb578de95d0d5','search_path=pg_catalog, public, private','authenticated'),
     -- red_fortryd_change_set pinnes i enheden fortryd-d9-694 (#694), som erstatter dens krop.
     -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
     ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','authenticated'),  -- redaktion-etape1: kilden som subjekt
@@ -16473,7 +16472,7 @@ BEGIN
     ('private.historik_saet_for_post(text,bigint)','3ba1221c079db203de3e9e4b793c5a0f','search_path=pg_catalog, public, private, enable_nestloop=off, enable_mergejoin=off, enable_memoize=off, jit=off','s',NULL),
     ('private.historik_saet_json(bigint,text,bigint)','fa69a35b5b5ee77a0694d6134e1b728f','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_side_json(bigint[],text,bigint)','2c76741af3c98e8a4f4eeeab597ae174','search_path=pg_catalog, public, private','s',NULL),
-    ('private.person_purge_undtagelser()','a7373f543fb6ec53d40b3d14e24ee1cb','search_path=pg_catalog, public, private','i',NULL),
+    ('private.person_purge_undtagelser()','8b0809b74d42b95131e7eb3c66cb21dc','search_path=pg_catalog, public, private','i',NULL),
     ('private.relation_oprindelse(bigint)','1a2c0ccb4011a196837ccb07b4d7caf7','search_path=pg_catalog, public, private','s',NULL),
     ('private.relationers_oprindelse(bigint[])','c7b824ebea9a0b4c2089b6560a6e5260','search_path=pg_catalog, public, private','s',NULL),
     ('public.begin_change_set(text,text,text,bigint)','b8f80fbd23bbc7baa8f0138873a157f4','search_path=public','v',NULL),
@@ -16674,3 +16673,202 @@ BEGIN
   RAISE NOTICE 'OK: person-navn-i-log — søgningen er skrivebeskyttet, kun for redaktionen og lukket for anon';
 END $verify_person_navn_i_log$;
 -- END-VERIFY person-navn-i-log
+
+-- BEGIN-VERIFY import-l1b-rester
+-- 7b L1b-rester: (a) de tre fremmednøgleindeks, (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med, (d) tillægsgodkendelsen
+-- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg, K2 i check_import_regel og identity_rule og fællesreglen import_vielser_er_familie i check_import_regel og spouse_create), (b) vinduets kandidatindeks og hurtigere vurdering og
+-- (e) private.gaeldende_kandidatkoersel (gatekørsler er aldrig gældende) med de ti funktioner, der bruger den, og (f) en afdød målperson og personaens eget dødsgrundlag i
+-- check_import_regel og importens egen hovedpersona i write_relation_persona.
+DO $verify_import_l1b_rester$
+DECLARE r record; v_proc oid; v_acl text[];
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.creation_import_source_id_idx','private.creation_import','source_id'),
+    ('private.creation_import_fortrydelse_batch_idx','private.creation_import_fortrydelse','batch_id'),
+    ('private.creation_import_udskudt_interpretation_id_idx','private.creation_import_udskudt','interpretation_id')
+  ) AS x(idx,tabel,kol) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
+                    WHERE i.indexrelid=to_regclass(r.idx) AND i.indrelid=to_regclass(r.tabel) AND i.indnatts=1
+                      AND NOT i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL AND a.attname=r.kol) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — indekset % på %(%) mangler eller afviger',r.idx,r.tabel,r.kol;
+    END IF;
+  END LOOP;
+  v_proc:=to_regprocedure('private.import_fortryd_saet(uuid)');
+  IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) mangler'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='d3997b291117550b44d1aeb9a6eaa4c4'
+                 AND array_to_string(proconfig,', ')='search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) har afvigende krop, SECURITY eller search_path';
+  END IF;
+  SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+                WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+  IF cardinality(v_acl)>0
+     OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                 WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) har afvigende EXECUTE';
+  END IF;
+  -- (b) Vinduets kandidatindeks (GIN, fastupdate=off, udtrykket pinnet) og funktionerne, der hører til (d) tillægget (med K2 og spouse_create) og (b) vinduet.
+  -- Koblingen (designrisiko 2.7.1): indekset og import_vindue_vurder er kun en overmængde-sikker genvej, hvis kandidaterne dækker alle de hændelser, som
+  -- betingelsen kan ramme, og den dækning hviler på, at import_fortryd_personer og import_fortryd_entitet slår op via de nøgler, indeksudtrykket
+  -- indeholder. import_fortryd_entitet pinnes i enheden import-fortryd-l1b, import_fortryd_personer her (kun grenen private.interpretation er ændret; den
+  -- tabel har ingen change_event, så vinduet er uberørt); ændres en af dem, skal indeksudtrykket og import_vindue_vurder gennemgås med.
+  -- Udtrykket sammenlignes med et midlertidigt indeks med samme udtryk (deparset af den kørende server), så pinnen ikke afhænger af PostgreSQL-versionens tekstform.
+  DROP TABLE IF EXISTS pg_temp.verify_vindue_ref;
+  CREATE TEMP TABLE verify_vindue_ref (LIKE public.change_event);
+  CREATE INDEX verify_vindue_ref_idx ON pg_temp.verify_vindue_ref USING gin ((
+    array_remove(ARRAY['t|'||tabel,tabel||'|'||(coalesce(efter,foer)->>'id'),
+    'person|'||(coalesce(efter,foer)->>'person_id'),'fact|'||(coalesce(efter,foer)->>'fact_id'),
+    'assertion|'||(coalesce(efter,foer)->>'assertion_id'),
+    lower(coalesce(efter,foer)->>'subjekt_type')||'|'||(coalesce(efter,foer)->>'subjekt_id'),
+    lower(coalesce(efter,foer)->>'objekt_type')||'|'||(coalesce(efter,foer)->>'objekt_id'),
+    lower(coalesce(efter,foer)->>'target_type')||'|'||(coalesce(efter,foer)->>'target_id'),
+    lower(coalesce(efter,foer)->>'kilde_type')||'|'||(coalesce(efter,foer)->>'kilde_id'),
+    lower(coalesce(efter,foer)->>'maal_type')||'|'||(coalesce(efter,foer)->>'maal_id')],NULL))) WITH (fastupdate = off);
+  IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam
+                  WHERE i.indexrelid=to_regclass('public.ix_change_event_vindue') AND i.indrelid=to_regclass('public.change_event')
+                    AND i.indnatts=1 AND NOT i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NOT NULL
+                    AND am.amname='gin' AND c.reloptions=ARRAY['fastupdate=off']
+                    AND pg_get_expr(i.indexprs,i.indrelid)=(SELECT pg_get_expr(t.indexprs,t.indrelid) FROM pg_index t WHERE t.indexrelid=to_regclass('pg_temp.verify_vindue_ref_idx'))) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — indekset public.ix_change_event_vindue mangler eller afviger';
+  END IF;
+  DROP TABLE pg_temp.verify_vindue_ref;
+  FOR r IN SELECT * FROM (VALUES
+    ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
+    ('private.import_fortryd_personer(text,jsonb)','6b9b1c4d6934e74a7f4b3c4732cbd9d3','search_path=pg_catalog, public, private',false),
+    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','5d0986960f51d34c9e0e5877220b99a5','search_path=pg_catalog, public, private',false),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','7a60cecd69af9ad5307990051126f5fc','search_path=pg_catalog, public, private',false),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
+    ('private.import_vielser_er_familie(uuid,uuid)','1a8816bc249cfda3efede2c9b19ee458','search_path=pg_catalog, private',false),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','fe181d22617cf67c9cc5521dfeec1573','search_path=pg_catalog, public, private',false),
+    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','b6adb3424dc0e4ed922c4a39c2d21d86','search_path=pg_catalog, public, private, extensions',true),
+    -- (g) dødsgrundlagets to hjælpere: et årstal, der kun står i uafklarede fortolkninger, blokerer, men beviser intet, og det indgår i grundlagets sha.
+    ('private.person_from_persona_grundlag(text,integer[],boolean,integer)','114cfd2894b9036adc5201444cbefd78','search_path=pg_catalog, private',false),
+    ('private.persona_aar_og_faktum(uuid)','4c59df5a65a4918718d6cc41818a2e03','search_path=pg_catalog, public, private',false),
+    -- (f) relationspersona-skriveren: under en importbatch kun på importens egen hovedpersona (dødsgrundlaget pinnes med check_import_regel ovenfor).
+    ('private.write_relation_persona(uuid,text,jsonb)','82afd3f0a72ac255bf85c5132bd9cb01','search_path=pg_catalog, public, private, extensions',false),
+      -- (e) hjælperen og de ti funktioner, der bruger den i stedet for ORDER BY run_seq DESC LIMIT 1.
+    ('private.gaeldende_kandidatkoersel(bigint)','62ee4e173b710aa08d3b63109bdca2bf','search_path=pg_catalog, public, private',false),
+    ('public.red_source_persona_queue(text,bigint,uuid,integer,text)','61d7f9e2119ad7fda519696798825b43','search_path=pg_catalog, public, private',true),
+    ('public.red_source_persona_detail(uuid)','1411bb81debcf55acb25a058811c3d43','search_path=pg_catalog, public, private',true),
+    ('public.red_afgoer_source_persona(uuid,integer,text,bigint,text,jsonb)','3c5d8240505e5e142b820f3010a2e26f','search_path=pg_catalog, public, private',true),
+    ('private.write_publication_identity(uuid,text,jsonb)','568cae5e23eb835553a84fb33ac14a52','search_path=pg_catalog, public, private, extensions',false),
+    ('private.verify_publication_identity_input(uuid)','4323be347e7b6270cf614991f457ff32','search_path=pg_catalog, public, private',false),
+    ('private.control_run_status(uuid)','2aa78dd21ef8f440b7645b61dd2f140e','search_path=pg_catalog, public, private',false),
+    ('public.red_register_identity_control_run(uuid,text)','6b2f9913e3c426133f960064cdb47732','search_path=pg_catalog, public, private, extensions',true),
+    ('private.check_family_corroboration(uuid,bigint,integer,text,jsonb)','98638c51794c5bc2a82b18bead81ea3b','search_path=pg_catalog, public, private',false),
+    ('private.spouse_exception_projection(bigint)','b4c88e7fc2511c661e32bf63fd1122eb','search_path=pg_catalog, public, private',false),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)','431c2db46d46f77c40b4f8362768feae','search_path=pg_catalog, public, private',false)
+  ) AS x(sig,md5,cfg,klient) LOOP
+    v_proc:=to_regprocedure(r.sig);
+    IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % mangler',r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)=r.md5 AND array_to_string(proconfig,', ')=r.cfg) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % har afvigende krop, SECURITY eller search_path',r.sig;
+    END IF;
+    SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+                  WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+    IF v_acl IS DISTINCT FROM (CASE WHEN r.klient THEN ARRAY['authenticated'] ELSE ARRAY[]::text[] END)
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % har afvigende EXECUTE',r.sig;
+    END IF;
+  END LOOP;
+  -- Katalogvagt: kun hjælperen vælger kildens »seneste« kandidatkørsel (højeste run_seq). En anden funktion eller et view, der gør det, ville gøre en importgate-kørsel gældende.
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname IN ('public','private') AND p.prokind='f' AND p.oid<>to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
+                AND p.prosrc ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))')
+     OR EXISTS (SELECT 1 FROM pg_views v WHERE v.schemaname IN ('public','private') AND v.definition ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — en funktion eller et view vælger seneste kandidatkørsel uden om private.gaeldende_kandidatkoersel: %',
+      (SELECT string_agg(x,', ') FROM (
+        SELECT p.oid::regprocedure::text AS x FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+         WHERE n.nspname IN ('public','private') AND p.prokind='f' AND p.oid<>to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
+           AND p.prosrc ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))'
+        UNION ALL
+        SELECT v.schemaname||'.'||v.viewname FROM pg_views v WHERE v.schemaname IN ('public','private')
+           AND v.definition ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))') y);
+  END IF;
+  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks, gældende kandidatkørsel, dødsgrundlag, egen hovedpersona og »ja« til alle ægtefællens vielser';
+END $verify_import_l1b_rester$;
+-- END-VERIFY import-l1b-rester
+
+-- BEGIN-VERIFY slaegtled-gemt-622
+-- ===== Gemte slægtled og bognumre (#622 trin 3, R38-25) =====
+-- Enheden bygger først, så den aldrig springer sammenligningen over. Uden for en transaktion, der rulles tilbage, er bygningen harmløs.
+DO $verify_slaegtled_gemt_622$
+DECLARE v_t text; v_f text; v_n bigint; v_def text;
+BEGIN
+  -- 1. Mærket sættes ved hver slags skrivning på hver tabel, beregningen læser. tgtype: 4 INSERT, 8 DELETE, 16 UPDATE, 32 TRUNCATE.
+  -- tgenabled 'A': også når sessionen springer almindelige triggere over (session_replication_role=replica).
+  FOREACH v_t IN ARRAY ARRAY['public.person_external_id','public.person_lineage_membership','public.person_slaegt_membership',
+      'public.lineage_scheme_entry','public.lineage_scheme_entry_lineage','private.source_persona_placement',
+      'private.source_persona_placement_decision','private.source_record_placement','private.source_record_placement_decision',
+      'private.source_persona_identity','private.source_record','private.source_record_occurrence',
+      'private.source_record_anchor_event','private.narrative_record_publication'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk' AND tgenabled='A'
+                    AND tgfoid='private.koordinat_maerk()'::regprocedure AND tgtype=60 AND tgqual IS NULL) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % sætter ikke mærket ved hver skrivning',v_t;
+    END IF;
+  END LOOP;
+  FOREACH v_t IN ARRAY ARRAY['public.narrative','public.source'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk' AND tgenabled='A'
+                    AND tgfoid='private.koordinat_maerk()'::regprocedure AND tgtype=44 AND tgqual IS NULL)
+       OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk_ret' AND tgenabled='A'
+                    AND tgfoid='private.koordinat_maerk()'::regprocedure AND tgtype=17 AND tgqual IS NOT NULL AND tgattr='') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % sætter ikke mærket',v_t;
+    END IF;
+    -- Hver kolonne, beregningen læser, skal stå i betingelsen.
+    FOREACH v_f IN ARRAY CASE v_t WHEN 'public.source' THEN ARRAY['id','sidekort'] ELSE ARRAY['id','subjekt_type','subjekt_id','source_id','privat'] END LOOP
+      SELECT pg_get_triggerdef(oid) INTO v_def FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk_ret';
+      IF v_def !~ ('old\.'||v_f||'\M') OR v_def !~ ('new\.'||v_f||'\M') THEN
+        RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % sætter ikke mærket, når % ændres',v_t,v_f;
+      END IF;
+    END LOOP;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='private.koordinat_foraeldet'::regclass AND tgname='koordinat_ved_commit'
+                  AND tgenabled='A' AND tgdeferrable AND tginitdeferred AND tgfoid='private.koordinat_ved_commit()'::regprocedure) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — genopbygningen ved commit mangler';
+  END IF;
+  -- 2. Lukket for klienter; ingen fremmednøgle til eller fra tabellerne.
+  FOREACH v_t IN ARRAY ARRAY['private.person_kilde_koordinat','private.koordinat_foraeldet','private.koordinat_tilstand'] LOOP
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=v_t::regclass)
+       OR EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r
+                   WHERE has_table_privilege(r,v_t,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))
+       OR EXISTS (SELECT 1 FROM pg_constraint WHERE contype='f' AND v_t::regclass IN (conrelid,confrelid)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % er åben eller har en fremmednøgle',v_t;
+    END IF;
+  END LOOP;
+  FOREACH v_f IN ARRAY ARRAY['private.person_kilde_koordinat_beregn()','private.koordinat_version()','private.koordinat_genopbyg()',
+      'private.koordinat_maerk()','private.koordinat_ved_commit()'] LOOP
+    IF NOT (SELECT prosecdef AND proconfig=ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid=v_f::regprocedure)
+       OR EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,v_f,'EXECUTE')) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — %: SECURITY DEFINER, search_path eller adgang',v_f;
+    END IF;
+  END LOOP;
+  -- 3. Læsefunktionen er STABLE og har redaktør-gren og gæste-gate i begge grene.
+  v_def:=pg_get_functiondef('public.public_person_source_coordinates()'::regprocedure);
+  IF (SELECT provolatile FROM pg_proc WHERE oid='public.public_person_source_coordinates()'::regprocedure)<>'s'
+     OR strpos(v_def,'t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE')=0
+     OR regexp_count(v_def,'\(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\)')<>2
+     OR regexp_count(v_def,'RETURN QUERY')<>2 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — læsefunktionen skal være STABLE med gaten i begge grene';
+  END IF;
+  -- 4. Tabellen er bygget med de nuværende kroppe. Fejler den, er en krop ændret uden private.koordinat_genopbyg() bagefter.
+  IF (SELECT version=private.koordinat_version() FROM private.koordinat_tilstand) IS NOT TRUE THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — tabellen er bygget med en anden beregning; kør private.koordinat_genopbyg()';
+  END IF;
+  -- 5. Gemt = beregnet, for alle personer.
+  IF EXISTS (SELECT 1 FROM private.koordinat_foraeldet) THEN
+    IF current_setting('transaction_read_only')='on' THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — KOORDINAT_MAERKE_STAAR: kør private.koordinat_genopbyg(), og prøv igen';
+    END IF;
+    v_t:=private.koordinat_genopbyg();
+    IF v_t='optaget' THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — KOORDINAT_OPTAGET: nogen gemte samtidig; prøv igen';
+    ELSIF v_t<>'bygget' THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — genopbygningen kunne ikke køre (%)',v_t; END IF;
+  END IF;
+  SELECT count(*) INTO v_n FROM (
+    (SELECT * FROM private.person_kilde_koordinat EXCEPT ALL SELECT * FROM private.person_kilde_koordinat_beregn())
+    UNION ALL (SELECT * FROM private.person_kilde_koordinat_beregn() EXCEPT ALL SELECT * FROM private.person_kilde_koordinat)) d;
+  IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — gemt afviger fra beregnet (% rækker)',v_n; END IF;
+  RAISE NOTICE 'OK: slaegtled-gemt-622 — mærket sættes på alle 16 tabeller, tabellen er lukket, og gemt = beregnet';
+END
+$verify_slaegtled_gemt_622$;
+-- END-VERIFY slaegtled-gemt-622

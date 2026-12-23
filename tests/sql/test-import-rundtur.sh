@@ -22,9 +22,10 @@
 #      tilstand_aendring_aendrer_tilstand, tilstand_tilbagefoersel_stiller_tilstand_tilbage   modbevis for tilstand.sql
 # 2. Dette script kører så skelet.sql, audit.sql og uberoert.sql på de gemte snapshots og viser, at hver kontrol kan blive rød
 #    (en bevidst ændring af ÉN række i en kopi af et snapshot skal vende sammenligningen):
-#      skelet_s1_lig_s4_minus_accept          S1 mod S4: kun importens accept-versioner (B50/B50a) er væk (4 rækker)
-#      skelet_s5_lig_s6_minus_accept          S5 mod S6 (anden runde, streng): præcis kørsel 2's 4 accept-rækker er væk, ingen ny
+#      skelet_s1_lig_s4_minus_accept          S1 mod S4: kun importens accept-versioner og børneklausulens v1 (B50/B50a, import-l1b-rester c) er væk (7 rækker)
+#      skelet_s5_lig_s6_minus_accept          S5 mod S6 (anden runde, streng): præcis kørsel 2's 7 accept-rækker er væk, ingen ny
 #      skelet_glemt_accept_version_opdages    en accept-version, den anden fortrydelse har glemt, er IMPORT_SKELET_NY, også med nyt=1
+#      skelet_glemt_v1_opdages                en børneklausul-v1, den anden fortrydelse har glemt, er IMPORT_SKELET_NY, også med nyt=1
 #      skelet_s4_lig_s6_bortset_fra_genkoersel S4 mod S6 (nyt=1): kun genkørslens egne INSERT'er på skrivelisten er nye
 #      skelet_s1_lig_s6                       S1 mod S6 (nyt=1)
 #      skelet_slaegt_status_undtaget          S1 mod S2: kun slaegt.status er ændret
@@ -125,20 +126,21 @@ kopi() {
 
 # --- skelet.sql ---
 rc=$(tool "$tmp/sk1.log" skelet.sql -v foer=S1 -v efter=S4 -v import_id="$IMP" -v nyt=0)
-# Præcise tal (fix-runde 1, F1): kørslens egne accept-versioner er to fortolkninger og deres to observationer (ingen part).
-ACC=' accept_slettet=4 nye=0 fund=0$'
-groen skelet_s1_lig_s4_minus_accept "$rc" "$tmp/sk1.log" SKELET_OK "$ACC" '^SKELET\|ACCEPT_SLETTET\|private.interpretation\|2$' \
-  '^SKELET\|ACCEPT_SLETTET\|private.interpretation_observation\|2$'
+# Præcise tal (fix-runde 1, F1; import-l1b-rester c): kørslens egne rækker er tre fortolkninger (familie-accept v2, børneklausulens v2 og dens
+# foreslåede v1), deres tre observationer og v1's part.
+ACC=' accept_slettet=7 nye=0 fund=0$'
+groen skelet_s1_lig_s4_minus_accept "$rc" "$tmp/sk1.log" SKELET_OK "$ACC" '^SKELET\|ACCEPT_SLETTET\|private.interpretation\|3$' \
+  '^SKELET\|ACCEPT_SLETTET\|private.interpretation_observation\|3$' '^SKELET\|ACCEPT_SLETTET\|private.interpretation_party\|1$'
 # Den anden runde, streng form: S5 (genkørslen skrevet) mod S6 (fortrudt igen) = præcis kørsel 2's accept-versioner, ingen ny række.
 rc=$(tool "$tmp/sk1b.log" skelet.sql -v foer=S5 -v efter=S6 -v import_id="$IMP" -v nyt=0)
-groen skelet_s5_lig_s6_minus_accept "$rc" "$tmp/sk1b.log" SKELET_OK "$ACC" '^SKELET\|ACCEPT_SLETTET\|private.interpretation\|2$' \
-  '^SKELET\|ACCEPT_SLETTET\|private.interpretation_observation\|2$'
+groen skelet_s5_lig_s6_minus_accept "$rc" "$tmp/sk1b.log" SKELET_OK "$ACC" '^SKELET\|ACCEPT_SLETTET\|private.interpretation\|3$' \
+  '^SKELET\|ACCEPT_SLETTET\|private.interpretation_observation\|3$' '^SKELET\|ACCEPT_SLETTET\|private.interpretation_party\|1$'
+# Kørsel 2's tillæg (rundtur.sql) lægger én dispositionsrække til de 99 (nye 100 -> 101).
 rc=$(tool "$tmp/sk2.log" skelet.sql -v foer=S4 -v efter=S6 -v import_id="$IMP" -v nyt=1)
-groen skelet_s4_lig_s6_bortset_fra_genkoersel "$rc" "$tmp/sk2.log" SKELET_OK ' fund=0$' ' nye=103 ' 'uaendret=[1-9]' \
-  '^SKELET\|NY\|private.creation_import_disposition\|99$' '^SKELET\|NY\|private.creation_import_godkendelse\|1$' \
-  '^SKELET\|NY\|private.interpretation\|1$' '^SKELET\|NY\|private.interpretation_observation\|1$' '^SKELET\|NY\|private.interpretation_party\|1$'
+groen skelet_s4_lig_s6_bortset_fra_genkoersel "$rc" "$tmp/sk2.log" SKELET_OK ' fund=0$' ' nye=101 ' 'uaendret=[1-9]' \
+  '^SKELET\|NY\|private.creation_import_disposition\|100$' '^SKELET\|NY\|private.creation_import_godkendelse\|1$'
 rc=$(tool "$tmp/sk3.log" skelet.sql -v foer=S1 -v efter=S6 -v import_id="$IMP" -v nyt=1)
-groen skelet_s1_lig_s6 "$rc" "$tmp/sk3.log" SKELET_OK ' accept_slettet=4 nye=103 fund=0$'
+groen skelet_s1_lig_s6 "$rc" "$tmp/sk3.log" SKELET_OK ' accept_slettet=7 nye=101 fund=0$'
 rc=$(tool "$tmp/sk4.log" skelet.sql -v foer=S1 -v efter=S2 -v import_id="$IMP" -v nyt=0)
 groen skelet_slaegt_status_undtaget "$rc" "$tmp/sk4.log" SKELET_OK '^SKELET\|STATUS\|slaegt\|1$' ' status=1 ' ' fund=0$'
 rc=$(tool "$tmp/sk5.log" skelet.sql -v foer=S4 -v efter=S6 -v import_id="$IMP" -v nyt=0)
@@ -153,7 +155,7 @@ rc=$(tool "$tmp/sk6.log" skelet.sql -v foer=S1 -v efter=S4a -v import_id="$IMP" 
 roed skelet_aendring_opdages "$rc" "$tmp/sk6.log" IMPORT_SKELET_AENDRET 1
 q -c "DELETE FROM import_kontrol.snapshot WHERE navn='S4d' AND (tabel,pk)=(SELECT tabel,pk FROM import_kontrol.snapshot WHERE navn='S4d' AND tabel='private.source_record' ORDER BY pk::text LIMIT 1)" || fail "mutation S4d"
 rc=$(tool "$tmp/sk7.log" skelet.sql -v foer=S1 -v efter=S4d -v import_id="$IMP" -v nyt=0)
-# Den slettede skeletrække er ikke en accept-version: SLETTET (præcis ét fund uden for de fire accept-rækker, der står på fortrydelsens liste).
+# Den slettede skeletrække er ikke en accept-version: SLETTET (præcis ét fund uden for de syv accept-rækker, der står på fortrydelsens liste).
 roed skelet_slettet_raekke_opdages "$rc" "$tmp/sk7.log" IMPORT_SKELET_SLETTET 1
 q -c "INSERT INTO import_kontrol.snapshot(navn,tabel,pk,sha,kolonner) VALUES ('S4n','private.source_record','{\"id\": \"00000000-0000-0000-0000-000000000001\"}','1111111111111111111111111111111111111111111111111111111111111111','{}')" || fail "mutation S4n"
 rc=$(tool "$tmp/sk8.log" skelet.sql -v foer=S1 -v efter=S4n -v import_id="$IMP" -v nyt=0)
@@ -188,6 +190,23 @@ roed skelet_glemt_accept_version_opdages "$rc" "$tmp/sk10.log" IMPORT_SKELET_NY 
 grep -q "^IMPORT_SKELET_NY: private.interpretation .*accept-version" "$tmp/sk10.log" \
   || rod skelet_glemt_accept_version_opdages "fundet skulle nævne accept-versionen" "$tmp/sk10.log"
 q -c "SET session_replication_role=replica; DELETE FROM private.interpretation WHERE id='$glemt'" || fail "oprydning efter den gengivne accept-version"
+# import-l1b-rester (c): samme modbevis for børneklausulens v1, som en fortrydelse har glemt (S6v = kopi af S6 med v1 lagt tilbage).
+kopi S6 S6v
+glemt_v1=$(a "SELECT r.pk->>'id' FROM private.creation_import_fortrydelse_raekke r JOIN private.creation_import_fortrydelse f ON f.id=r.fortrydelse_id
+  JOIN private.creation_import_write w ON w.import_id=f.import_id AND w.tabel=r.tabel AND w.pk=r.pk AND w.op='INSERT'
+  WHERE f.import_id='$IMP' AND r.tabel='private.interpretation' AND r.raekke->>'method'='boerneklausul-v1' AND (r.raekke->>'version')::int=1
+    AND w.id>(SELECT max_write_id FROM import_kontrol.snapshot_graense WHERE navn='S4')
+  ORDER BY r.pk->>'id' LIMIT 1")
+[ -n "$glemt_v1" ] || fail "skelet_glemt_v1: kørsel 2's børneklausul-v1 fandtes ikke på fortrydelsens liste med en INSERT efter S4"
+q -c "SET session_replication_role=replica;
+  INSERT INTO private.interpretation SELECT (jsonb_populate_record(NULL::private.interpretation, r.raekke)).*
+    FROM private.creation_import_fortrydelse_raekke r WHERE r.tabel='private.interpretation' AND r.pk->>'id'='$glemt_v1';
+  INSERT INTO import_kontrol.snapshot(navn,tabel,pk,sha,kolonner) VALUES
+    ('S6v','private.interpretation',jsonb_build_object('id','$glemt_v1'),'8888888888888888888888888888888888888888888888888888888888888888','{}')" \
+  || fail "gengivelse af den glemte børneklausul-v1"
+rc=$(tool "$tmp/sk11.log" skelet.sql -v foer=S4 -v efter=S6v -v import_id="$IMP" -v nyt=1)
+roed skelet_glemt_v1_opdages "$rc" "$tmp/sk11.log" IMPORT_SKELET_NY 1
+q -c "SET session_replication_role=replica; DELETE FROM private.interpretation WHERE id='$glemt_v1'" || fail "oprydning efter den gengivne v1"
 
 # --- audit.sql ---
 rc=$(tool "$tmp/au1.log" audit.sql -v foer=S0 -v efter=S6)

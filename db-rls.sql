@@ -2184,3 +2184,20 @@ REVOKE ALL ON FUNCTION private.kraev_egen_person(uuid,bigint),private.kraev_egen
   private.person_from_persona_grundlag(text,integer[],boolean,integer),private.person_from_persona_graense(jsonb),
   private.check_import_regel(uuid,bigint,integer,text,jsonb),private.fact_create_har_sted(text),private.koen_titelord(text),private.aegteskab_markoerer(text),private.persona_aar_og_faktum(uuid),private.import_daekning(uuid),private.foraeldre_par_vaerdi_ok(jsonb),private.boerneklausul_binding_state(uuid),private.family_create_payload_ok(text,jsonb,bigint),private.family_barn_ordinal(jsonb),private.family_marriage_payload_ok(text,jsonb,bigint)
   FROM PUBLIC,anon,authenticated,service_role;
+
+-- #622 trin 3: de gemte koordinater er lukkede for alle klientroller; læsefunktionen public_person_source_coordinates() er åben.
+DO $rls_slaegtled_gemt_622$
+BEGIN
+  IF to_regclass('private.person_kilde_koordinat') IS NOT NULL THEN
+    IF NOT (SELECT bool_and(relrowsecurity) FROM pg_class WHERE oid IN ('private.person_kilde_koordinat'::regclass,
+         'private.koordinat_foraeldet'::regclass,'private.koordinat_tilstand'::regclass)) THEN
+      ALTER TABLE private.person_kilde_koordinat ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE private.koordinat_foraeldet ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE private.koordinat_tilstand ENABLE ROW LEVEL SECURITY;
+    END IF;
+    REVOKE ALL ON private.person_kilde_koordinat,private.koordinat_foraeldet,private.koordinat_tilstand
+      FROM PUBLIC,anon,authenticated,service_role;
+    REVOKE ALL ON FUNCTION private.person_kilde_koordinat_beregn(),private.koordinat_version(),private.koordinat_genopbyg(),
+      private.koordinat_maerk(),private.koordinat_ved_commit() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $rls_slaegtled_gemt_622$;

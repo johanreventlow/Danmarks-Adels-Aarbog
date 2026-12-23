@@ -4,7 +4,7 @@ SET default_transaction_read_only=on;
 SET TimeZone='UTC';
 SET search_path=pg_catalog,public,private,extensions;
 WITH latest AS (
-  SELECT id FROM private.source_persona_identity_candidate_run WHERE source_id=:source_id
+  SELECT id FROM private.source_persona_identity_candidate_run WHERE source_id=:source_id AND generator_version NOT LIKE 'import-gate-%'
    ORDER BY run_seq DESC LIMIT 1
 ), personas AS (
   SELECT p.id, p.source_id, p.persona_key, coalesce(i.version,0) AS version
