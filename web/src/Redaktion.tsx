@@ -1981,16 +1981,24 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     };
     const udfoer = (change: Change) => (fraStedersPanel ? send(change) : medStederLaast(() => send(change)));
     // Henter fortrydelsen slægtsmodellen forfra, forsvinder den samlede sides formular med sin tekst: så spørges der først.
-    const medSamletVagt = (koer: () => Promise<FortrydUdfald>): Promise<FortrydUdfald> => {
-      if (!(visSamlet && !dryRun && monteretRef.current && fortrydelseAendrerSamletModel(s.handling))) return koer();
+    // Udsættes fortrydelsen af et spørgsmål, har kalderen allerede fået 'afbrudt': en konflikt uden kvittering siges her.
+    const spoergFoerst = (koer: () => Promise<FortrydUdfald>, praefiks: string): Promise<FortrydUdfald> => {
       let svar: Promise<FortrydUdfald> | undefined;
-      forladSikkert(() => { svar = koer(); }, 'samlet');
+      let udsat = false;
+      forladSikkert(() => {
+        svar = koer();
+        if (udsat && !egen) void svar.then((udfald) => {
+          if (udfald === 'konflikt') visFejl('Fortryd fejlede', 'Noget nyere rører det samme. Tryk »Fortryd« i historikken igen for at vælge.');
+        });
+      }, praefiks);
+      udsat = true;
       return svar ?? Promise.resolve('afbrudt');
     };
+    const medSamletVagt = (koer: () => Promise<FortrydUdfald>): Promise<FortrydUdfald> => (
+      visSamlet && !dryRun && monteretRef.current && fortrydelseAendrerSamletModel(s.handling) ? spoergFoerst(koer, 'samlet') : koer());
     const begynd = () => { sted = begyndSkrivning(); nr = kvitteringNr.current; };
     const valg = fortrydValg(s);
     if (valg.slags !== 'tekst') return medSamletVagt(() => { begynd(); return udfoer({ art: 'fortryd', ...subjekt, payload: { changeSetId: String(s.id), force } }); });
-    begynd();
     const { publicering } = valg;
     const personId = ent === 'person' && id ? id : String(s.poster.find((p) => p.type === 'person')?.id ?? '');
     let kildepost: { noegle: string; expectedStateSha256: string };
@@ -2010,12 +2018,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       eventId: publicering.event_id, expectedStateSha256: kildepost.expectedStateSha256,
     } };
     // Er siden forladt, mens kildeposten blev hentet, er der ingen formular at spørge om: fortrydelsen udføres.
-    if (!monteretRef.current) return udfoer(change);
+    if (!monteretRef.current) { begynd(); return udfoer(change); }
     // Fortrydelsen ændrer kildeposten: har netop den en ugemt rettelse, spørges der først. Panelet får straks sin knap igen, og
     // historikken hentes på ny, når den udsatte fortrydelse er lykkedes.
-    let svar: Promise<FortrydUdfald> | undefined;
-    forladSikkert(() => { svar = medSamletVagt(() => udfoer(change)); }, kildepost.noegle);
-    return svar ?? 'afbrudt';
+    // Kvitteringen ryddes først, når fortrydelsen sendes: efter »Bliv« står den stadig.
+    return spoergFoerst(() => medSamletVagt(() => { begynd(); return udfoer(change); }), kildepost.noegle);
   }, [visSamlet, dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse, saetKvittering, medStederLaast]);
   const { fortryd, dialog: fortrydDialog } = useFortryd(udfoerFortrydelse);
 

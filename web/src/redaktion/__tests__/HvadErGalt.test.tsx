@@ -20,6 +20,7 @@ vi.mock('../../data/redaktionRead', async (o) => ({
   ...(await o<typeof import('../../data/redaktionRead')>()),
   fetchRedaktionPersoner: vi.fn(async () => ['900001', '900002'].map((id) => ({ id, navn: 'Henrik Eksempel', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false }))),
   fetchSources: vi.fn(async () => []), fetchPersonEvidence: mocks.fetchPersonEvidence,
+  fetchPersonNarrativeRecords: vi.fn(async () => ({ records: [], legacyPublications: [{ legacyPublicationRef: 'eksempel-overgang', stateSha256: 'sha' }] })),
 }));
 vi.mock('../../data/model', async (o) => ({ ...(await o<typeof import('../../data/model')>()), loadModel: mocks.loadModel }));
 vi.mock('../samletData', async (o) => ({
@@ -423,6 +424,52 @@ describe('fortrydelse, mens der er skrevet noget', () => {
     skrivFelt('lensbaron');
     const boks = () => within(screen.getByTestId('kvittering-tekst').closest<HTMLElement>('[data-kvittering]')!);
     await blivSaaForlad(() => fireEvent.click(boks().getByRole('button', { name: 'Fortryd' })));
+  });
+});
+
+describe('en udskudt fortrydelse', () => {
+  const sag = (over: Parameters<typeof saet>[0]) => saet({ id: 900801, poster: [post(Number(NY), 'Henrik Eksempel')], ...over });
+  const tekstsag = () => sag({ handling: 'red_publicer_record', operation: 'red_publicer_record', tekstpublicering: [{
+    event_id: 'h-1', event_type: 'publish', kan_fortrydes: true, blokering: null, source_record_ref: null,
+    legacy_publication_ref: 'eksempel-overgang' } as never] });
+  const skrevetMedKvittering = async () => {
+    mocks.hentSamlet.mockResolvedValue(data([TITEL]));
+    await laestForkert('Titel', 'lensgreve');
+    skrivFelt('lensbaron');
+    await act(async () => { fireEvent.click(gem()); });
+    await waitFor(() => expect(lukket()).toBe(true));
+    fireEvent.click(liv().getByRole('button', { name: 'Ret Titel' }));
+    await act(async () => { fireEvent.click(panel().getByRole('radio', { name: 'Vi har læst bogen forkert' })); });
+    await waitFor(() => expect(felt().value).toBe('lensgreve'));
+    skrivFelt('lensbaron');
+    // Kvitteringen har ingen »Fortryd« for en tekstpublicering; den fortrydes i historikken, mens kvitteringen står.
+    const knap = (await screen.findAllByRole('button', { name: 'Fortryd' }))[0];
+    return async () => { await act(async () => { fireEvent.click(knap.isConnected ? knap : screen.getAllByRole('button', { name: 'Fortryd' })[0]); }); };
+  };
+
+  test('konflikt efter »Forlad uden at gemme«: redaktøren får det at vide', async () => {
+    historik = [sag({ handling: 'red_tilfoej_barn', operation: 'red_tilfoej_barn' })];
+    mocks.hentSamlet.mockResolvedValue(data([TITEL]));
+    skriv = (navn) => (navn === 'red_fortryd_change_set' ? fejl('Fortrydelsen er afvist (brug force)') : ok);
+    await laestForkert('Titel', 'lensgreve');
+    skrivFelt('lensbaron');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Fortryd' }))[0]);
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' })); });
+    expect(await screen.findByText('Noget nyere rører det samme. Tryk »Fortryd« i historikken igen for at vælge.')).toBeTruthy();
+    expect(kald('red_fortryd_change_set')).toHaveLength(1);
+  });
+  test('tekstpublicering, mens kvitteringen står: »Bliv« beholder kvitteringen, »Forlad« fortryder', async () => {
+    historik = [tekstsag()];
+    const fortryd = await skrevetMedKvittering();
+    const tekst = screen.getByTestId('kvittering-tekst').textContent;
+    await fortryd();
+    fireEvent.click(await screen.findByRole('button', { name: 'Bliv' }));
+    expect(screen.getByTestId('kvittering-tekst').textContent).toBe(tekst);
+    expect(felt().value).toBe('lensbaron');
+    expect(kald('red_fortryd_person_narrative_publication_event')).toHaveLength(0);
+    await fortryd();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' })); });
+    await waitFor(() => expect(kald('red_fortryd_person_narrative_publication_event')).toHaveLength(1));
   });
 });
 
