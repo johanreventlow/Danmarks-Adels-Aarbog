@@ -1,0 +1,445 @@
+"""Tests for cli.py: kommandoerne kaldt i processen med samme erstatninger som test_kopi."""
+import io
+import json
+import os
+import stat
+import tarfile
+from datetime import timedelta
+
+import pytest
+
+import attrap
+import cli
+import kopi
+import programmer
+from test_kopi import ANTAL, FILER, MODTAGER, NAVN, NU, navn_for, sha, v  # noqa: F401  (v er en fixture)
+
+
+@pytest.fixture
+def koer(v, capfd):
+    def _koer(*arg, nu=NU):
+        v.skriv()
+        capfd.readouterr()
+        rc = cli.main(list(arg), v.environ, nu)
+        ud = capfd.readouterr()
+        assert attrap.STDERR not in ud.out + ud.err and "Traceback" not in ud.err
+        return rc, ud.out.splitlines(), ud.err.splitlines()
+    return _koer
+
+
+def stoppet(svar, kode):
+    rc, _, err = svar
+    assert rc == 1 and len(err) == 1 and err[0].startswith(f"STOP {kode}: "), svar
+    return err[0]
+
+
+def dage(n):
+    return NU - timedelta(days=n)
+
+
+def filer_i(mappe):
+    return {p.relative_to(mappe).as_posix(): p.read_bytes() for p in mappe.rglob("*") if p.is_file()}
+
+
+# --- brug og fejl ------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("arg", [[], ["andet"], ["kopi", "x"], ["godkend"], ["udpak", "x"], ["status", "x"],
+                                 ["kraev-frisk", "x"]])
+def test_ukendt_argument(v, koer, arg):
+    v.environ = {}  # forkert brug opdages, før noget læses
+    rc, ud, err = koer(*arg)
+    assert rc == 2 and ud == [] and err and v.kald() == [] and not v.rod.exists()
+
+
+def test_fejl_i_miljoet_er_et_stop(v, koer):
+    v.environ["SIKKERHEDSKOPI_TEST"] = "0"
+    stoppet(koer("status"), "TESTFLAG")
+
+
+@pytest.mark.parametrize("fejl, linje", [(RuntimeError("Opdigtet Titel"), "STOP UVENTET: RuntimeError"),
+                                         (programmer.Afbrudt(), "STOP AFBRUDT: kørslen blev stoppet"),
+                                         (KeyboardInterrupt(), "STOP AFBRUDT: kørslen blev stoppet")])
+def test_uventet_fejl_viser_kun_typen(koer, monkeypatch, fejl, linje):
+    def lokale(m):
+        raise fejl
+    monkeypatch.setattr(kopi, "lokale", lokale)
+    assert koer("status") == (1, [], [linje])
+
+
+# --- kopi --------------------------------------------------------------------------------------------------------------
+def test_kopi(v, koer):
+    rc, ud, err = koer("kopi")
+    pakke = (v.kopier / NAVN).read_bytes()
+    assert rc == 0 and err == [] and kvit(v.kopier, NAVN)["antal"] == ANTAL
+    assert ud == [f"OK kopi: {NAVN} kontrolleret begge steder", *(f"ANTAL {n} {t}" for n, t in kvit(v.kopier, NAVN)["antal"].items()),
+                  f"ANTAL bytes {len(pakke)}", f"OK sha256: {sha(pakke)}"]
+
+
+def test_kopi_uden_grundlag_er_ikke_ok(v, koer):
+    v.gammel(dage(7), antal={"person": 10})
+    svar = koer("kopi")
+    assert f"godkend {NAVN}" in stoppet(svar, "IKKE_RIMELIG")
+    assert not any(x.startswith("OK") for x in svar[1])
+
+
+def test_kopi_med_fald(v, koer):
+    v.gammel(dage(7))
+    v.personer = 1
+    assert f"godkend {NAVN}" in stoppet(koer("kopi"), "FALD")
+
+
+# --- status ------------------------------------------------------------------------------------------------------------
+def test_status_linjer(v, koer):
+    for n in (16, 9, 2):
+        v.gammel(dage(n))
+    assert koer("status") == (0, [f"OK nyeste: {navn_for(dage(2))} (2 dage gammel)", "ANTAL lokalt 3",
+                                  "ANTAL server 3"], [])
+
+
+def test_status_laeser_kun(v, koer):
+    v.gammel(dage(2))
+    foer = filer_i(v.tmp / "server"), filer_i(v.rod)
+    koer("status")
+    assert (filer_i(v.tmp / "server"), filer_i(v.rod)) == foer
+    assert [k["navn"] for k in v.kald()] == ["sftp"] * len(v.kald()) and not (v.rod / "laas").exists()
+
+
+def test_status_uden_kopi(v, koer):
+    v.server.mkdir(parents=True)
+    stoppet(koer("status"), "INGEN_KOPI")
+
+
+def test_status_uden_god_kopi_naevner_den_ikke_godkendte(v, koer):
+    navn = v.gammel(dage(1), rimelig=False)
+    svar = koer("status")
+    stoppet(svar, "INGEN_KOPI")
+    assert f"BEMÆRK IKKE_GODKENDT: {navn}" in svar[1]
+
+
+@pytest.mark.parametrize("sted, tal", [("l", (2, 1)), ("s", (1, 2))])
+def test_status_naar_en_kopi_kun_findes_ét_sted(v, koer, sted, tal):
+    v.gammel(dage(9))
+    v.gammel(dage(2), steder=sted)
+    rc, ud, _ = koer("status")
+    assert rc == 0
+    assert ud == [f"OK nyeste: {navn_for(dage(9))} (9 dage gammel)", f"ANTAL lokalt {tal[0]}",
+                  f"ANTAL server {tal[1]}", "BEMÆRK KUN_ET_STED: 1", "BEMÆRK KOPI_GAMMEL: 9 dage"]
+
+
+def test_status_uden_kopi_begge_steder(v, koer):
+    v.gammel(dage(2), steder="l")
+    v.server.mkdir(parents=True)
+    svar = koer("status")
+    stoppet(svar, "KUN_ET_STED")
+    assert "BEMÆRK KUN_ET_STED: 1" in svar[1]
+
+
+def test_status_nyere_kopi_ikke_godkendt_og_mangler(v, koer):
+    v.gammel(dage(8), mangler_i_storage=2)
+    navn = v.gammel(dage(1), rimelig=False)
+    rc, ud, _ = koer("status")
+    assert rc == 0 and ud[1:] == ["ANTAL lokalt 1", "ANTAL server 1", f"BEMÆRK IKKE_GODKENDT: {navn}",
+                                  "BEMÆRK MANGLER_I_STORAGE: 2"]  # 8 dage er ikke »over 8 dage«
+
+
+def test_status_uden_server(v, koer):
+    v.gammel(dage(2))
+    v.t["sftp_nede"] = True
+    rc, ud, err = koer("status")
+    assert rc == 1 and ud == ["ANTAL lokalt 1", "BEMÆRK SERVER: SFTP"] and err == []
+
+
+# --- godkend -----------------------------------------------------------------------------------------------------------
+def kvit(mappe, navn):
+    return json.loads((mappe / (navn + ".json")).read_text())
+
+
+def test_godkend_skriver_begge_steder(v, koer):
+    forrige = v.gammel(dage(8))
+    navn = v.gammel(dage(1), rimelig=False, antal={**ANTAL, "person": 5})
+    rc, ud, err = koer("godkend", navn)
+    assert rc == 0 and err == []
+    assert "ANTAL person 5" in ud and "ANTAL forrige_person 10" in ud and f"BEMÆRK FORRIGE: {forrige}" in ud
+    assert ud[-1] == f"OK godkend: {navn} er godkendt begge steder"
+    assert kvit(v.server, navn) == kvit(v.kopier, navn) and kvit(v.kopier, navn)["godkendt"] is True
+    assert "bytes_fundet" not in kvit(v.kopier, navn) and not kvit(v.kopier, navn)["rimelig"]
+    assert stat.S_IMODE((v.kopier / (navn + ".json")).stat().st_mode) == 0o600
+    assert v.navne(v.kopier) == v.navne(v.server) == sorted([forrige, forrige + ".json", navn, navn + ".json"])
+    assert (v.rod / "laas").exists()
+
+    foer = filer_i(v.tmp / "server"), filer_i(v.rod), len(v.kald())
+    rc, ud, _ = koer("godkend", navn)
+    assert rc == 0 and ud[-1] == f"OK godkend: {navn} var allerede god; intet er ændret"
+    assert (filer_i(v.tmp / "server"), filer_i(v.rod)) == foer[:2]
+
+
+def test_godkend_serveren_foerst(v, koer):
+    navn = v.gammel(dage(1), rimelig=False)
+    v.t["sftp_fejl"] = [["rename", navn + ".json"]]
+    stoppet(koer("godkend", navn), "SFTP")
+    assert not kvit(v.kopier, navn)["godkendt"] and not kvit(v.server, navn)["godkendt"]
+    assert not [n for n in v.navne(v.kopier) if n.startswith(".")]
+
+
+@pytest.mark.parametrize("sted", ["kopier", "server"])
+def test_godkend_goer_det_andet_sted_faerdigt(v, koer, sted):
+    navn = v.gammel(dage(1), rimelig=False)
+    mappe = getattr(v, sted)
+    (mappe / (navn + ".json")).write_text(json.dumps({**kvit(mappe, navn), "godkendt": True}))
+    rc, ud, _ = koer("godkend", navn)
+    assert rc == 0 and ud[-1] == f"OK godkend: {navn} er godkendt begge steder"
+    assert kvit(v.server, navn) == kvit(v.kopier, navn) and kvit(v.kopier, navn)["godkendt"]
+
+
+@pytest.mark.parametrize("navn", ["andet", navn_for(dage(1)), NAVN + ".json", "../" + NAVN])
+def test_godkend_ukendt_navn_afvises(v, koer, navn):
+    v.server.mkdir(parents=True)
+    stoppet(koer("godkend", navn), "UKENDT_KOPI")
+
+
+@pytest.mark.parametrize("skade, kode", [("uden_server", "KVITTERING"), ("ugyldig", "KVITTERING"),
+                                         ("stoerrelse", "STOERRELSE"), ("afviger", "KVITTERING_AFVIGER")])
+def test_godkend_afvises(v, koer, skade, kode):
+    navn = v.gammel(dage(1), steder="l" if skade == "uden_server" else "ls", rimelig=False)
+    v.server.mkdir(parents=True, exist_ok=True)
+    if skade == "ugyldig":
+        (v.server / (navn + ".json")).write_text("{}")
+    if skade == "stoerrelse":
+        (v.server / navn).write_bytes(b"kort")
+    if skade == "afviger":
+        (v.server / (navn + ".json")).write_text(json.dumps({**kvit(v.server, navn), "sha256": "0" * 64}))
+    foer = filer_i(v.tmp / "server"), filer_i(v.kopier)
+    stoppet(koer("godkend", navn), kode)
+    assert (filer_i(v.tmp / "server"), filer_i(v.kopier)) == foer
+
+
+def test_godkend_tager_laasen(v, koer):
+    navn = v.gammel(dage(1), rimelig=False)
+    with cli.miljoe.laas(v.m()):
+        stoppet(koer("godkend", navn), "LAAST")
+    assert not kvit(v.server, navn)["godkendt"]
+
+
+# --- udpak -------------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def ud_mappe(v):
+    return v.tmp / "ud pakket"
+
+
+def test_udpak(v, koer, ud_mappe, monkeypatch):
+    v.koer()
+    raekke = []
+    for modul, navn in ((programmer, "start"), (kopi, "sha_fil")):
+        rigtig = getattr(modul, navn)
+        monkeypatch.setattr(modul, navn, lambda *a, _r=rigtig, **k: raekke.append(a[1] if len(a) > 1 else "sha")
+                            or _r(*a, **k))
+    rc, ud, err = koer("udpak", NAVN, str(ud_mappe))
+    assert rc == 0 and err == []
+    assert ud == [f"OK udpak: {NAVN} er pakket ud i {ud_mappe}",
+                  f"BEMÆRK UKRYPTERET: slet mappen bagefter med: rm -rf '{ud_mappe}'"]
+    filer = filer_i(ud_mappe)
+    indhold = json.loads(filer.pop("indhold.json"))
+    assert filer.pop("db.dump") == json.loads((v.tmp / "tilstand.json").read_text())["dump"].encode()
+    assert {f["sti"]: filer[f"filer/{f['boette']}/{nr}"] for nr, f in indhold["filer"].items()} == FILER
+    assert len(filer) == 3
+    for p in [ud_mappe, *ud_mappe.rglob("*")]:
+        assert stat.S_IMODE(p.stat().st_mode) == (0o700 if p.is_dir() else 0o600)
+    assert raekke == ["tmutil", "tmutil", "sha", "age"]
+    assert ["addexclusion", str(ud_mappe)] in [k["arg"] for k in v.kald("tmutil")]
+
+
+def test_udpak_henter_fra_serveren(v, koer, ud_mappe):
+    v.koer()
+    (v.kopier / NAVN).unlink()
+    (v.kopier / (NAVN + ".json")).unlink()
+    ud_mappe.mkdir()
+    rc, _, _ = koer("udpak", NAVN, str(ud_mappe))
+    assert rc == 0 and sorted(p.name for p in ud_mappe.iterdir()) == ["db.dump", "filer", "indhold.json"]
+    assert stat.S_IMODE(ud_mappe.stat().st_mode) == 0o700 and not (v.kopier / NAVN).exists()
+
+
+@pytest.mark.parametrize("indhold", [b"aendret", None])
+def test_udpak_kontrollerer_sha_foer_oplaasning(v, koer, ud_mappe, indhold):
+    v.koer()
+    pakke = (v.kopier / NAVN).read_bytes()
+    (v.kopier / NAVN).write_bytes(indhold or pakke[:-1] + bytes([pakke[-1] ^ 1]))
+    antal = len(v.kald("age"))
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "KOPI_AENDRET")
+    assert len(v.kald("age")) == antal and not ud_mappe.exists()
+
+
+@pytest.mark.parametrize("git_er_fil", [False, True])
+@pytest.mark.parametrize("under", ["ud", "a/b/ud", ""])
+def test_udpak_i_git_repo_afvises(v, koer, git_er_fil, under):
+    repo = v.tmp / "repo"
+    repo.mkdir()
+    (repo / ".git").write_text("gitdir: x") if git_er_fil else (repo / ".git").mkdir()
+    stoppet(koer("udpak", NAVN, str(repo / under)), "MAPPE_I_REPO")
+    assert [p.name for p in repo.iterdir()] == [".git"] and v.kald() == []
+
+
+def test_udpak_genvej_ind_i_repo_afvises(v, koer):
+    (v.tmp / "repo" / ".git").mkdir(parents=True)
+    (v.tmp / "genvej").symlink_to(v.tmp / "repo")
+    stoppet(koer("udpak", NAVN, str(v.tmp / "genvej" / "ud")), "MAPPE_I_REPO")
+
+
+def test_udpak_i_vaerktoejets_rod_afvises(v, koer):
+    stoppet(koer("udpak", NAVN, str(v.rod / "ud")), "MAPPE_I_ROD")
+    assert not (v.rod / "ud").exists()
+
+
+def test_udpak_i_ikke_tom_mappe_afvises(v, koer, ud_mappe):
+    ud_mappe.mkdir()
+    (ud_mappe / "min fil").write_text("x")
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "MAPPE_IKKE_TOM")
+    stoppet(koer("udpak", NAVN, str(ud_mappe / "min fil")), "MAPPE_IKKE_TOM")
+    assert filer_i(ud_mappe) == {"min fil": b"x"}
+
+
+def test_udpak_uden_time_machine_undtagelse(v, koer, ud_mappe):
+    v.koer()
+    v.t["tm_med"] = True
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "TIME_MACHINE")
+    assert not ud_mappe.exists()
+
+
+def test_udpak_ukendt_navn(v, koer, ud_mappe):
+    v.server.mkdir(parents=True)
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "UKENDT_KOPI")
+    stoppet(koer("udpak", "andet", str(ud_mappe)), "UKENDT_KOPI")
+    assert not ud_mappe.exists()
+
+
+def pakke(*poster, liste=True):
+    """En krypteret pakke med de givne (navn, indhold) eller TarInfo; indholdslisten passer til db.dump."""
+    ud = io.BytesIO()
+    indhold = json.dumps({"db": {"sha256": sha(b"d"), "bytes": 1}, "filer": {}}).encode()
+    with tarfile.open(fileobj=ud, mode="w") as tar:
+        for post in [*poster, *([("indhold.json", indhold)] if liste else [])]:
+            if isinstance(post, tarfile.TarInfo):
+                tar.addfile(post)
+            else:
+                info = tarfile.TarInfo(post[0])
+                info.size = len(post[1])
+                tar.addfile(info, io.BytesIO(post[1]))
+    return attrap.krypter(MODTAGER, ud.getvalue())
+
+
+def genvej(navn, maal):
+    post = tarfile.TarInfo(navn)
+    post.type, post.linkname = tarfile.SYMTYPE, maal
+    return post
+
+
+DB = ("db.dump", b"d")
+
+
+@pytest.mark.parametrize("indhold", [
+    pakke(DB, ("../ude", b"x")), pakke(DB, ("/tmp/ude", b"x")), pakke(DB, ("filer/../ude", b"x")),
+    pakke(DB, ("filer/m/../../../ude", b"x")), pakke(DB, ("filer/m/navn", b"x")), pakke(DB, ("andet", b"x")),
+    pakke(DB, genvej("filer/m/1", "/etc/hosts")), pakke(DB, DB), pakke(("db.dump", b"e")),
+    pakke(DB, ("filer/m/1", b"x")), pakke(), pakke(DB, liste=False), pakke(DB, ("indhold.json", b"ikke json"),
+                                                                          liste=False),
+    b"ikke en pakke"],
+    ids=["op", "absolut", "op-i-filer", "op-dybt", "ikke-nummer", "fremmed", "genvej", "dobbelt", "forkert-sum",
+         "ekstra-fil", "mangler", "uden-liste", "daarlig-liste", "vroevl"])
+def test_udpak_usikker_sti_i_pakken(v, koer, ud_mappe, indhold):
+    navn = v.gammel(dage(1), indhold=indhold)
+    stoppet(koer("udpak", navn, str(ud_mappe)), "PAKKE")
+    assert not ud_mappe.exists() and not (v.tmp / "ude").exists()
+
+
+def test_udpak_fejl_efterlader_en_tom_mappe(v, koer, ud_mappe):
+    navn = v.gammel(dage(1), steder="s", indhold=pakke(DB, ("filer/m/1", b"x")))
+    ud_mappe.mkdir()
+    stoppet(koer("udpak", navn, str(ud_mappe)), "PAKKE")
+    assert list(ud_mappe.iterdir()) == []
+
+
+def test_udpak_afbrudt_rydder_op(v, koer, ud_mappe, monkeypatch):
+    v.koer()
+
+    def laes_fra(*a, **k):
+        (ud_mappe / "db.dump").write_bytes(b"halv")
+        raise programmer.Afbrudt
+    monkeypatch.setattr(programmer, "laes_fra", laes_fra)
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "AFBRUDT")
+    assert not ud_mappe.exists()
+
+
+def test_udpak_der_ikke_kan_rydde_siger_det(v, koer, ud_mappe, monkeypatch):
+    def fjern(mappe, oprettet):
+        raise OSError
+    monkeypatch.setattr(cli, "_fjern_udpakket", fjern)
+    navn = v.gammel(dage(1), indhold=b"ikke en pakke")
+    assert str(ud_mappe) in stoppet(koer("udpak", navn, str(ud_mappe)), "RESTER")
+
+
+def test_udpak_uden_lokal_kvittering_bruger_serverens(v, koer, ud_mappe):
+    v.koer()
+    (v.kopier / (NAVN + ".json")).unlink()
+    assert koer("udpak", NAVN, str(ud_mappe))[0] == 0
+
+
+# --- kraev-frisk -------------------------------------------------------------------------------------------------------
+def test_kraev_frisk(v, koer):
+    v.koer()
+    fil = v.kopier / NAVN
+    foer = len(v.kald("psql"))
+    assert koer("kraev-frisk", nu=NU + timedelta(hours=12)) == (
+        0, [f"OK kopi_frisk: {fil}", f"OK kopi_sha256: {sha(fil.read_bytes())}"], [])
+    (k,) = v.kald("psql")[foer:]
+    sql = k["arg"][k["arg"].index("-c") + 1]
+    assert {"-X", "-w", "-q"} <= set(k["arg"]) and sql.startswith("BEGIN TRANSACTION READ ONLY;")
+    assert k["env"]["PGPASSWORD"] == "opdigtet-kode"
+    stoppet(koer("kraev-frisk", nu=NU + timedelta(hours=13)), "KOPI_GAMMEL")
+
+
+@pytest.mark.parametrize("t, kode", [({"antal_nu": "3|4"}, "KOPI_NYE_DATA"), ({"antal_nu": "2|5"}, "KOPI_NYE_DATA"),
+                                     ({"antal_nu": "2"}, "DATABASE"), ({"antal_nu": "2|4\n2|4"}, "DATABASE"),
+                                     ({"psql_fejl": True}, "DATABASE"), ({"sftp_nede": True}, "SFTP")])
+def test_kraev_frisk_prod_og_server(v, koer, t, kode):
+    v.koer()
+    v.t = t
+    svar = koer("kraev-frisk")
+    stoppet(svar, kode)
+    assert svar[1] == []
+
+
+@pytest.mark.parametrize("steder", ["l", "s"])
+def test_kraev_frisk_kun_et_sted(v, koer, steder):
+    v.gammel(dage(1))
+    v.gammel(NU - timedelta(hours=1), steder=steder)  # den nyeste tæller, ikke den gamle gode
+    v.server.mkdir(parents=True, exist_ok=True)
+    stoppet(koer("kraev-frisk"), "KUN_ET_STED")
+
+
+def test_kraev_frisk_uden_god_kopi(v, koer):
+    v.server.mkdir(parents=True)
+    stoppet(koer("kraev-frisk"), "INGEN_KOPI")
+    v.gammel(NU - timedelta(hours=2))
+    navn = v.gammel(NU - timedelta(hours=1), rimelig=False)
+    assert navn in stoppet(koer("kraev-frisk"), "INGEN_KOPI")
+
+
+@pytest.mark.parametrize("skade", ["indhold", "kvittering", "stoerrelse"])
+def test_kraev_frisk_aendret_kopi(v, koer, skade):
+    v.koer()
+    if skade == "indhold":
+        (v.kopier / NAVN).write_bytes(b"\0" * (v.kopier / NAVN).stat().st_size)
+    if skade == "kvittering":
+        (v.server / (NAVN + ".json")).write_text(json.dumps({**kvit(v.server, NAVN), "sha256": "0" * 64}))
+    if skade == "stoerrelse":
+        for mappe in (v.kopier, v.server):
+            (mappe / NAVN).write_bytes(b"kort")
+    stoppet(koer("kraev-frisk"), "KOPI_AENDRET")
+
+
+def test_umask_gendannes(v, koer):
+    v.server.mkdir(parents=True)
+    maske = os.umask(0o022)
+    try:
+        koer("status")
+        assert os.umask(0o022) == 0o022
+    finally:
+        os.umask(maske)

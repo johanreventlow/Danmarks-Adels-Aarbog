@@ -34,6 +34,7 @@ NET_PAUSE, NET_TID = 30, 300  # sekunder mellem forsøg, og hvor længe der begy
 MAKS_KVITTERING = 65536
 MAKS_FEJL = 10  # så mange filer må fejle, før et forsøg opgives
 STYK = 1 << 20
+BOETTE = r"[A-Za-z0-9_][A-Za-z0-9_. -]*"  # bøttens navn bliver en mappe i pakken
 TABELLER = {
     "public.person": "person", "public.fact": "fact", "public.media": "media", "auth.users": "konti",
     "public.change_set": "change_set", "public.change_event": "change_event", "public.media_variant": None}
@@ -52,7 +53,7 @@ class _Bem:
         self.koder.append(kode)
 
 
-class _Sum:
+class Sum:
     """Regner sha256 af det, der løber igennem."""
 
     def __init__(self, fil: BinaryIO):
@@ -80,7 +81,7 @@ def _sha(fil: BinaryIO) -> tuple[str, int]:
     return sha.hexdigest(), antal
 
 
-def _sha_fil(sti: Path) -> tuple[str, int]:
+def sha_fil(sti: Path) -> tuple[str, int]:
     with sti.open("rb") as f:
         return _sha(f)
 
@@ -143,6 +144,11 @@ def fjerne(m: Miljoe) -> list[dict]:
     return _fjerne(Fjernlager(m))[0]
 
 
+def kvittering_tekst(k: dict) -> bytes:
+    """Kvitteringen, som den skrives begge steder."""
+    return (json.dumps(k, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+
+
 def _kopier(kvitteringer: list[dict]) -> list[regler.Kopi]:
     return [regler.fra_kvittering(k, k["bytes_fundet"]) for k in kvitteringer]
 
@@ -173,11 +179,16 @@ def _ny_arbejdsmappe(m: Miljoe, nu: datetime) -> Path:
     a = m.rod / "arbejde" / f"{nu:%Y%m%dT%H%M%SZ}-{os.getpid()}"
     a.parent.mkdir(mode=0o700, exist_ok=True)
     a.mkdir(mode=0o700)
-    programmer.kald("TIME_MACHINE", "tmutil", "addexclusion", str(a), env=m.arv, tid=180)
-    _, svar = programmer.kald("TIME_MACHINE", "tmutil", "isexcluded", str(a), env=m.arv, tid=180)
-    if not svar.startswith("[Excluded]"):
-        raise Fejl("TIME_MACHINE", "arbejdsmappen er ikke undtaget fra Time Machine")
+    undtag_fra_time_machine(m, a)
     return a
+
+
+def undtag_fra_time_machine(m: Miljoe, mappe: Path) -> None:
+    """Skal kaldes, før der skrives ukrypterede data i mappen."""
+    programmer.kald("TIME_MACHINE", "tmutil", "addexclusion", str(mappe), env=m.arv, tid=180)
+    _, svar = programmer.kald("TIME_MACHINE", "tmutil", "isexcluded", str(mappe), env=m.arv, tid=180)
+    if not svar.startswith("[Excluded]"):
+        raise Fejl("TIME_MACHINE", "mappen med ukrypterede data er ikke undtaget fra Time Machine")
 
 
 def _passer(m: Miljoe, modtager: str) -> bool:
@@ -210,6 +221,18 @@ def _database_klar(m: Miljoe, a: Path) -> None:
 
 
 # --- database ----------------------------------------------------------------------------------------------------------
+def antal_nu(m: Miljoe) -> dict[str, int]:
+    """Antallet af change_set og change_event i databasen lige nu."""
+    # READ ONLY står i selve SQL'en: pooleren ignorerer PGOPTIONS.
+    sql = ("BEGIN TRANSACTION READ ONLY; SELECT (SELECT count(*) FROM public.change_set), "
+           "(SELECT count(*) FROM public.change_event); COMMIT;")
+    _, svar = programmer.kald("DATABASE", "psql", "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", sql,
+                              "-d", PG_FORBINDELSE, env=m.barnemiljoe(), tid=60)
+    if not (tal := re.fullmatch(r"([0-9]+)\|([0-9]+)\n?", svar)):
+        raise Fejl("DATABASE", "antallet af ændringer kan ikke læses")
+    return {"change_set": int(tal[1]), "change_event": int(tal[2])}
+
+
 def _dump(m: Miljoe, a: Path) -> Path:
     fil = a / "db.dump"
     programmer.kald("DUMP", "pg_dump", "-Fc", "--no-password", "--lock-wait-timeout=60s", "-f", str(fil),
@@ -275,7 +298,7 @@ def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict, set]:
     fejl = 0
     mappe.mkdir()
     for boette in storage.boetter(m):
-        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]*", boette):
+        if not re.fullmatch(BOETTE, boette):
             raise Fejl("FILER", "en bøtte har et navn, der ikke kan bruges som mappe")
         (mappe / boette).mkdir(exist_ok=True)
         listet |= {(boette, sti) for sti in storage.list_filer(m, boette)}
@@ -329,7 +352,7 @@ def _pak(m: Miljoe, a: Path, modtager: str, filer: dict[str, Path], indhold: byt
     ud = a / "pakke.age"
 
     def skriv(ind: BinaryIO) -> str:
-        stroem = _Sum(ind)
+        stroem = Sum(ind)
         with tarfile.open(fileobj=stroem, mode="w|") as tar:
             def tilfoej(navn: str, fil: BinaryIO, stoerrelse: int) -> None:
                 post = tarfile.TarInfo(navn)
@@ -355,10 +378,16 @@ def _ens(a: Path, b: Path) -> bool:
                 return True
 
 
+def ventede_filer(indhold: dict) -> dict[str, tuple[str, int] | None]:
+    """Pakkens filer efter dens egen indholdsliste: navn og (sha256, bytes). Listen selv har ingen."""
+    ventet = {f"filer/{f['boette']}/{nr}": (f["sha256"], f["bytes"]) for nr, f in indhold["filer"].items()}
+    return ventet | {"db.dump": (indhold["db"]["sha256"], indhold["db"]["bytes"]), "indhold.json": None}
+
+
 def _kontroller_pakke(m: Miljoe, a: Path, krypteret: Path, sha_pakke: str, indhold: bytes) -> None:
     """Låser den hentede fil op og holder hver fil op mod pakkens egen indholdsliste."""
     def laes(ud: BinaryIO) -> tuple[str, dict, bytes]:
-        stroem, fundet, liste = _Sum(ud), {}, b""
+        stroem, fundet, liste = Sum(ud), {}, b""
         with tarfile.open(fileobj=stroem, mode="r|") as tar:
             for post in tar:
                 fil = tar.extractfile(post) if post.isreg() else None
@@ -376,9 +405,7 @@ def _kontroller_pakke(m: Miljoe, a: Path, krypteret: Path, sha_pakke: str, indho
     try:
         sha, fundet, liste = programmer.laes_fra("RUNDTUR", "age", "-d", "-i", str(m.age_noeglefil), str(krypteret),
                                                  env=m.arv, mappe=a, laeser=laes)
-        i = json.loads(liste)
-        ventet = {f"filer/{f['boette']}/{nr}": (f["sha256"], f["bytes"]) for nr, f in i["filer"].items()}
-        ventet |= {"db.dump": (i["db"]["sha256"], i["db"]["bytes"]), "indhold.json": None}
+        ventet = ventede_filer(json.loads(liste))
     except (ValueError, KeyError, TypeError, AttributeError, tarfile.TarError, EOFError):
         raise Fejl("RUNDTUR", "pakken fra serveren kan ikke læses") from None
     if sha != sha_pakke or liste != indhold or fundet != ventet:
@@ -397,7 +424,7 @@ def _commit(m: Miljoe) -> str:
 
 
 # --- færdiggørelse -----------------------------------------------------------------------------------------------------
-def _paa_disken(sti: Path) -> None:
+def paa_disken(sti: Path) -> None:
     """Først når data ligger fast på disken, må noget andet slettes."""
     fd = os.open(sti, os.O_RDONLY)
     try:
@@ -413,7 +440,7 @@ def _send_og_kontroller(m: Miljoe, a: Path, fjern: Fjernlager, navn: str, pakke:
     """Giver først filerne deres rigtige navne, når rundturen er kontrolleret. Kvitteringen altid før kopien."""
     kvit = navn + ".json"
     kvit_fil = a / "kvittering.json"
-    kvit_fil.write_text(json.dumps(kvittering, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    kvit_fil.write_bytes(kvittering_tekst(kvittering))
     retur = a / "retur.age"
     try:
         fjern.send(pakke, midlertidigt(navn))
@@ -434,9 +461,9 @@ def _send_og_kontroller(m: Miljoe, a: Path, fjern: Fjernlager, navn: str, pakke:
     kopier = m.rod / "kopier"
     for fra, til in ((kvit_fil, kvit), (pakke, navn)):
         fra.chmod(0o600)
-        _paa_disken(fra)
+        paa_disken(fra)
         os.replace(fra, kopier / til)
-        _paa_disken(kopier)
+        paa_disken(kopier)
 
 
 def _rimelig(bem: _Bem, antal: dict[str, int], kopier: list[tuple[regler.Kopi, dict]], nu: datetime,
@@ -532,7 +559,7 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
         if forrige and mangler > (foer if type(foer) is int else 0):
             bem("MANGLER_STEGET", mangler)
 
-    sha_dump, bytes_dump = _sha_fil(dump)
+    sha_dump, bytes_dump = sha_fil(dump)
     commit = _commit(m)
     indhold = json.dumps({
         "format": 1, "navn": navn, "tid": nu.isoformat(), "commit": commit, "antal": antal,
@@ -544,7 +571,7 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     }, ensure_ascii=False).encode()
     filer = {"db.dump": dump, **{pakkenavn: a / pakkenavn for pakkenavn, _, _ in hentet.values()}}
     pakke, sha_pakke = _pak(m, a, modtager, filer, indhold, nu)
-    sha, stoerrelse = _sha_fil(pakke)
+    sha, stoerrelse = sha_fil(pakke)
     kvittering = {
         "navn": navn, "tid": nu.isoformat(), "bytes": stoerrelse, "sha256": sha, "antal": antal,
         "mangler_i_storage": mangler, "rimelig": rimelig,

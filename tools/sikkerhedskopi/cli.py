@@ -1,0 +1,316 @@
+"""Kommandoerne: kopi, status, godkend <navn>, udpak <navn> <mappe> og kraev-frisk.
+
+Slutkode 0 = i orden, 1 = stoppet (STOP KODE: …), 2 = forkert brug. Udskriften rummer kun navne på kopier, tal, hashes,
+koder og de mapper, brugeren selv har nævnt.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+import tarfile
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import BinaryIO, Mapping
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I lægger ikke selv mappen i stien
+import kopi  # noqa: E402
+import miljoe  # noqa: E402
+import programmer  # noqa: E402
+import regler  # noqa: E402
+from fjernlager import Fjernlager, midlertidigt, tolk  # noqa: E402
+from miljoe import Fejl, Miljoe  # noqa: E402
+
+KOPI_GAMMEL = timedelta(days=8)  # status
+FRISK = timedelta(hours=12)  # kraev-frisk
+BRUG = "brug: sikkerhedskopi.zsh kopi | status | godkend <navn> | udpak <navn> <mappe> | kraev-frisk"
+
+
+def _kontroller_navn(navn: str) -> None:
+    t = tolk(navn)
+    if not t or t[1] != "kopi":
+        raise Fejl("UKENDT_KOPI", "navnet er ikke navnet på en kopi")
+
+
+def _efter_navn(kvitteringer: list[dict]) -> dict[str, dict]:
+    return {k["navn"]: k for k in kvitteringer}
+
+
+def _god(k: dict) -> bool:
+    return regler.fra_kvittering(k, k["bytes_fundet"]).god
+
+
+def _gode(kvitteringer: dict[str, dict]) -> set[str]:
+    return {navn for navn, k in kvitteringer.items() if _god(k)}
+
+
+def _tid(navn: str) -> datetime:
+    return tolk(navn)[2]
+
+
+def _antal(k: dict, forstavelse: str = "") -> None:
+    antal = k.get("antal")
+    for navn, tal in antal.items() if isinstance(antal, dict) else ():
+        if type(tal) is int:
+            print(f"ANTAL {forstavelse}{navn} {tal}")
+
+
+# --- kopi --------------------------------------------------------------------------------------------------------------
+def _kopi(m: Miljoe, nu: datetime) -> None:
+    navn = kopi.kopi_navn(nu)
+    vejledning = f"er tallene rigtige, så kør: sikkerhedskopi.zsh godkend {navn}"
+    try:
+        k = kopi.koer(m, nu)
+    except Fejl as e:
+        if e.kode == "FALD":
+            raise Fejl(e.kode, f"{e.tekst}; {vejledning}") from None
+        raise
+    if not k["rimelig"]:
+        raise Fejl("IKKE_RIMELIG", f"{navn} er gemt, men tallene kan ikke sammenlignes; {vejledning}")
+    print(f"OK kopi: {navn} kontrolleret begge steder")
+    _antal(k)
+    print(f"ANTAL bytes {k['bytes']}")
+    print(f"OK sha256: {k['sha256']}")
+
+
+# --- status ------------------------------------------------------------------------------------------------------------
+def _status(m: Miljoe, nu: datetime) -> int:
+    lokalt = _efter_navn(kopi.lokale(m))
+    try:
+        server = _efter_navn(kopi.fjerne(m))
+    except Fejl as e:
+        print(f"ANTAL lokalt {len(_gode(lokalt))}")
+        print(f"BEMÆRK SERVER: {e.kode}")
+        return 1
+    her, der = _gode(lokalt), _gode(server)
+    begge = her & der
+    nyeste = max(begge, key=_tid, default=None)
+    efter = [n for n in her | der if not nyeste or _tid(n) > _tid(nyeste)]  # gode, men kun ét sted
+    # Ikke godkendt læses af kvitteringen: en forkert størrelse gør også en kopi ikke-god.
+    alle = {**server, **lokalt}
+    afventer = sorted(n for n, k in alle.items()
+                      if not (k["rimelig"] or k["godkendt"]) and (not nyeste or _tid(n) > _tid(nyeste)))
+    if nyeste:
+        print(f"OK nyeste: {nyeste} ({(nu - _tid(nyeste)).days} dage gammel)")
+    if her or der:
+        print(f"ANTAL lokalt {len(her)}")
+        print(f"ANTAL server {len(der)}")
+    if efter:
+        print(f"BEMÆRK KUN_ET_STED: {len(efter)}")
+    for navn in afventer:
+        print(f"BEMÆRK IKKE_GODKENDT: {navn}")
+    if not nyeste:
+        if efter:
+            raise Fejl("KUN_ET_STED", "ingen god kopi findes begge steder")
+        raise Fejl("INGEN_KOPI", "der er ingen god kopi")
+    if nu - _tid(nyeste) > KOPI_GAMMEL:
+        print(f"BEMÆRK KOPI_GAMMEL: {(nu - _tid(nyeste)).days} dage")
+    mangler = lokalt[nyeste].get("mangler_i_storage")
+    if type(mangler) is int and mangler > 0:
+        print(f"BEMÆRK MANGLER_I_STORAGE: {mangler}")
+    return 0
+
+
+# --- godkend -----------------------------------------------------------------------------------------------------------
+def _uden(k: dict, *felter: str) -> dict:
+    return {n: x for n, x in k.items() if n not in ("bytes_fundet", *felter)}
+
+
+def _godkend(m: Miljoe, nu: datetime, navn: str) -> None:
+    _kontroller_navn(navn)
+    kvit = navn + ".json"
+    with miljoe.laas(m), programmer.afbrydelser():
+        fjern = Fjernlager(m)
+        lokalt, server = _efter_navn(kopi.lokale(m)), _efter_navn(kopi.fjerne(m))
+        if navn not in lokalt and navn not in server:
+            raise Fejl("UKENDT_KOPI", "der er ingen kopi med det navn")
+        if navn not in lokalt or navn not in server:
+            raise Fejl("KVITTERING", "kvitteringen mangler eller er ugyldig det ene sted")
+        her, der = lokalt[navn], server[navn]
+        if any(k["bytes_fundet"] != k["bytes"] for k in (her, der)):
+            raise Fejl("STOERRELSE", "kopien mangler eller har en forkert størrelse")
+        if _uden(her, "godkendt") != _uden(der, "godkendt"):
+            raise Fejl("KVITTERING_AFVIGER", "de to kvitteringer er ikke ens")
+        if _god(her) and _god(der):
+            print(f"OK godkend: {navn} var allerede god; intet er ændret")
+            return
+
+        _antal(her)
+        gode = {n: k for samling in (lokalt, server) for n, k in samling.items() if _god(k) and _tid(n) < _tid(navn)}
+        if gode:
+            forrige = max(gode, key=_tid)
+            print(f"BEMÆRK FORRIGE: {forrige}")
+            _antal(gode[forrige], "forrige_")
+
+        mappe = m.rod / "kopier"
+        mappe.mkdir(mode=0o700, exist_ok=True)
+        fd, midlertidig = tempfile.mkstemp(prefix=".godkend-", dir=mappe)
+        fil = Path(midlertidig)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(kopi.kvittering_tekst({**_uden(her), "godkendt": True}))
+            kopi.paa_disken(fil)
+            if not _god(der):  # serveren først
+                fjern.send(fil, midlertidigt(kvit))
+                fjern.omdoeb(midlertidigt(kvit), kvit)
+            if not _god(her):
+                os.replace(fil, mappe / kvit)
+                kopi.paa_disken(mappe)
+        finally:
+            fil.unlink(missing_ok=True)
+    print(f"OK godkend: {navn} er godkendt begge steder")
+
+
+# --- udpak -------------------------------------------------------------------------------------------------------------
+_PAKKENAVN = re.compile(rf"db\.dump|indhold\.json|filer/{kopi.BOETTE}/[0-9]+")
+
+
+def _ny_mappe(m: Miljoe, angivet: str) -> Path:
+    """Den opløste mappe, når den må bruges til ukrypterede data."""
+    mappe = Path(angivet).resolve()
+    if any(os.path.lexists(p / ".git") for p in (mappe, *mappe.parents)):  # .git er en fil i et worktree
+        raise Fejl("MAPPE_I_REPO", "mappen ligger i et git-repo")
+    rod = [d.casefold() for d in m.rod.resolve().parts]  # macOS skelner ikke store og små
+    if [d.casefold() for d in mappe.parts][:len(rod)] == rod:
+        raise Fejl("MAPPE_I_ROD", "mappen ligger i sikkerhedskopiens egen mappe")
+    if mappe.exists() and (not mappe.is_dir() or any(mappe.iterdir())):
+        raise Fejl("MAPPE_IKKE_TOM", "mappen skal være tom eller ikke findes")
+    return mappe
+
+
+def _pak_ud(ud: BinaryIO, mappe: Path) -> None:
+    """Skriver pakkens filer i mappen og holder dem op mod pakkens indholdsliste."""
+    fundet: dict[str, tuple[str, int] | None] = {}
+    try:
+        with tarfile.open(fileobj=ud, mode="r|") as tar:
+            for post in tar:
+                if not post.isreg() or post.name in fundet or not _PAKKENAVN.fullmatch(post.name):
+                    raise ValueError
+                maal = mappe / post.name
+                maal.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                fd = os.open(maal, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    ind, stroem = tar.extractfile(post), kopi.Sum(f)
+                    while b := ind.read(kopi.STYK):
+                        stroem.write(b)
+                    fundet[post.name] = (stroem.hex(), post.size)
+        while ud.read(kopi.STYK):  # programmet skal nå at slutte, før slutkoden kontrolleres
+            pass
+        ventet = kopi.ventede_filer(json.loads((mappe / "indhold.json").read_bytes()))
+        fundet["indhold.json"] = None  # listen har ingen sum af sig selv; mangler den, fejler læsningen ovenfor
+        if fundet != ventet:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, FileNotFoundError, FileExistsError,
+            NotADirectoryError, tarfile.TarError, EOFError):  # teksten kan rumme data og gives ikke videre
+        raise Fejl("PAKKE", "pakken rummer ikke det, den skal") from None
+
+
+def _fjern_udpakket(mappe: Path, oprettet: bool) -> None:
+    """Mappen var tom, så alt i den er vores."""
+    for sti in [mappe] if oprettet else list(mappe.iterdir()):
+        if sti.is_dir() and not sti.is_symlink():
+            shutil.rmtree(sti)
+        else:
+            sti.unlink()
+
+
+def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
+    _kontroller_navn(navn)
+    mappe = _ny_mappe(m, angivet)
+    lokal = m.rod / "kopier" / navn
+    paa_serveren = not lokal.is_file()
+    with programmer.afbrydelser():
+        k = None if paa_serveren else _efter_navn(kopi.lokale(m)).get(navn)
+        k = k or _efter_navn(kopi.fjerne(m)).get(navn)
+        if k is None:
+            raise Fejl("UKENDT_KOPI", "der er ingen gyldig kvittering til en kopi med det navn")
+        oprettet = not mappe.exists()
+        mappe.mkdir(mode=0o700, exist_ok=True)
+        try:
+            mappe.chmod(0o700)
+            kopi.undtag_fra_time_machine(m, mappe)
+            if paa_serveren:
+                lokal = mappe / midlertidigt(navn)
+                Fjernlager(m).hent(navn, lokal)
+            if kopi.sha_fil(lokal) != (k.get("sha256"), k["bytes"]):
+                raise Fejl("KOPI_AENDRET", "kopiens størrelse eller sha256 passer ikke med kvitteringen")
+            with tempfile.TemporaryDirectory() as fejlmappe:  # til age's stderr, uden for den udpakkede mappe
+                programmer.laes_fra("OPLAASNING", "age", "-d", "-i", str(m.age_noeglefil), str(lokal), env=m.arv,
+                                    mappe=Path(fejlmappe), laeser=lambda ud: _pak_ud(ud, mappe))
+            if paa_serveren:
+                lokal.unlink()
+        except BaseException:
+            programmer.afslut()  # fra nu af må et signal ikke afbryde oprydningen
+            try:
+                _fjern_udpakket(mappe, oprettet)
+            except OSError:
+                raise Fejl("RESTER", f"ukrypterede filer kan ligge i {mappe}; slet den") from None
+            raise
+    print(f"OK udpak: {navn} er pakket ud i {mappe}")
+    print(f"BEMÆRK UKRYPTERET: slet mappen bagefter med: rm -rf {shlex.quote(str(mappe))}")
+
+
+# --- kraev-frisk -------------------------------------------------------------------------------------------------------
+def _kraev_frisk(m: Miljoe, nu: datetime) -> None:
+    lokalt, server = _efter_navn(kopi.lokale(m)), _efter_navn(kopi.fjerne(m))
+    if not lokalt and not server:
+        raise Fejl("INGEN_KOPI", "der er ingen kopi")
+    navn = max([*lokalt, *server], key=_tid)  # den nyeste, god eller ej
+    her, der = lokalt.get(navn), server.get(navn)
+    kvitteringer = [k for k in (her, der) if k]
+    if not any(k["rimelig"] or k["godkendt"] for k in kvitteringer):
+        raise Fejl("INGEN_KOPI", f"den nyeste kopi {navn} er ikke godkendt; tag en ny, eller se på den og godkend den")
+    gode = [_god(k) for k in kvitteringer]
+    if not any(gode):
+        raise Fejl("KOPI_AENDRET", "den nyeste kopi mangler eller har en forkert størrelse")
+    if gode != [True, True]:
+        raise Fejl("KUN_ET_STED", "den nyeste kopi er ikke god begge steder")
+    if her.get("sha256") != der.get("sha256"):
+        raise Fejl("KOPI_AENDRET", "de to kvitteringer har hver sin sha256")
+    if nu - _tid(navn) > FRISK:
+        raise Fejl("KOPI_GAMMEL", "den nyeste kopi er over 12 timer gammel; tag en ny")
+    antal = her.get("antal")
+    if not isinstance(antal, dict) or any(antal.get(n) != x for n, x in kopi.antal_nu(m).items()):
+        raise Fejl("KOPI_NYE_DATA", "der er gemt ændringer siden kopien; tag en ny")
+    sti = m.rod / "kopier" / navn
+    sha = kopi.sha_fil(sti)[0]
+    if sha != her.get("sha256"):
+        raise Fejl("KOPI_AENDRET", "den lokale kopi har en anden sha256 end kvitteringen")
+    print(f"OK kopi_frisk: {sti}")
+    print(f"OK kopi_sha256: {sha}")
+
+
+# --- indgang -----------------------------------------------------------------------------------------------------------
+KOMMANDOER = {"kopi": (_kopi, 0), "status": (_status, 0), "godkend": (_godkend, 1), "udpak": (_udpak, 2),
+              "kraev-frisk": (_kraev_frisk, 0)}
+
+
+def main(argv: list[str], environ: Mapping[str, str], nu: datetime) -> int:
+    funktion, antal = KOMMANDOER.get(argv[0] if argv else "", (None, 0))
+    if funktion is None or len(argv) - 1 != antal:  # før noget læses
+        print(BRUG, file=sys.stderr)
+        return 2
+    umask = os.umask(0o077)
+    try:
+        return funktion(miljoe.laes(environ), nu, *argv[1:]) or 0
+    except Fejl as e:
+        kode, tekst = e.kode, e.tekst
+    except (programmer.Afbrudt, KeyboardInterrupt):
+        kode, tekst = "AFBRUDT", "kørslen blev stoppet"
+    except OSError as e:
+        kode, tekst = "DISK", os.strerror(e.errno) if e.errno else type(e).__name__
+    except Exception as e:  # teksten kan rumme data
+        kode, tekst = "UVENTET", type(e).__name__
+    finally:
+        os.umask(umask)
+    sys.stdout.flush()
+    print(f"STOP {kode}: {tekst}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:], os.environ, datetime.now(timezone.utc)))

@@ -51,7 +51,7 @@ def pg_restore(arg, t):
 
 
 def psql(arg, t):
-    print("1")
+    print(t.get("antal_nu", "2|4") if any("change_event" in a for a in arg) else "1")
     return 2 if t.get("psql_fejl") else 0
 
 
