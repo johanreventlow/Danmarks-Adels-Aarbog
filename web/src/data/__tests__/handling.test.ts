@@ -57,6 +57,86 @@ const upload = (): Change => ({ art: 'uploadMedia', subjektType: 'person', subje
   varianter: [variant('thumb'), variant('medium')],
 } });
 
+// Alle arter, der skrives i ét kald, delt efter om kalderen kan undvære svaret. Listerne skrives ud her (og udledes ikke af
+// koden), så en art, der flyttes mellem grupperne, gør netop dens række rød. Flertrinsarter og personsletningen har egne tests.
+type Raekke = [art: Change['art'], rpcNavn: string, felter: Record<string, unknown>];
+const M = '900001';
+const LINK = { familyId: M, personId: M, rolle: 'barn' };
+const sted = (felter: Record<string, unknown>) => ({ subjektType: 'place', ...felter });
+const KLARER_SIG_UDEN_SVAR: Raekke[] = [
+  ['redigerOplysning', 'red_edit_oplysning', { assertionId: M, vaerdi: 'Eksempel' }],
+  ['retLaesefejl', 'red_ret_ocr_paastand', { assertionId: M, payload: { forventet: {}, ny: {} } }],
+  ['sletOplysning', 'red_slet_oplysning', { assertionId: M }],
+  ['setKonklusion', 'red_set_konklusion', { assertionId: M }],
+  ['setPrivat', 'red_set_privat', { payload: { privat: true } }],
+  ['setLevende', 'red_set_levende', { payload: { levende: true } }],
+  ['sletRelation', 'red_slet_relation', { relationId: M }],
+  ['relation', 'red_relation', { payload: { objektType: 'family', objektId: 900001, rolle: 'eksempel' } }],
+  ['setFamilieKonfidens', 'red_set_familie_konfidens', { ...LINK, konfidens: 'sikker' }],
+  ['setFamilieOrdinal', 'red_set_familie_ordinal', { ...LINK, ordinal: 1 }],
+  ['sletFamilieLink', 'red_slet_familie_link', LINK],
+  ['redigerStory', 'red_rediger_story', { storyId: 900001, payload: { tekst: 'Eksempel' } }],
+  ['setStoryStatus', 'red_set_story_status', { storyId: 900001, storyStatus: 'klar' }],
+  ['setStoryKilder', 'red_set_story_kilder', { storyId: 900001, kilder: [] }],
+  ['sletStory', 'red_slet_story', { storyId: 900001 }],
+  ['saetEstate', 'red_saet_estate', { subjektType: 'estate', payload: { navn: 'Eksempelgård', slags: 'gård' } }],
+  ['placerSted', 'red_placer_sted', sted({ placeId: M, lat: 55.5, lon: 10.5, sikkerhed: 'sikker' })],
+  ['retSted', 'red_ret_sted', sted({ placeId: M, payload: { navn: 'Eksempelby', type: null, parentId: null } })],
+  ['sletSted', 'red_slet_sted', sted({ placeId: M })],
+  ['fjernSammeSom', 'red_fjern_samme_som', { relationId: M }],
+  ['fjernIkkeSammeSom', 'red_fjern_ikke_samme_som', { relationId: M }],
+  ['tilbagetraekFakta', 'red_tilbagetraek_fakta', { factId: M }],
+  ['fortryd', 'red_fortryd_change_set', { payload: { changeSetId: M } }],
+];
+const SKAL_BRUGE_SVARET: Raekke[] = [
+  ['opretPerson', 'red_opret_person', { payload: { navn: 'Eksempel' } }],
+  ['opretKilde', 'red_opret_kilde', { subjektType: 'source', payload: { titel: 'Opdigtet bog' } }],
+  ['opretEstate', 'red_opret_estate', { subjektType: 'estate', payload: { navn: 'Eksempelgård' } }],
+  ['opretSted', 'red_opret_sted', sted({ payload: { navn: 'Eksempelby', type: null, parentId: null } })],
+  ['opretStory', 'red_opret_story', { payload: { tekst: 'Eksempel' } }],
+  ['opretUnion', 'red_opret_union', { payload: { partnerA: 900001, partnerB: 900002, type: 'aegteskab' } }],
+  ['tilfoejBarn', 'red_tilfoej_barn', { payload: { familyId: 900001, barnId: 900002 } }],
+  ['tilfoejPartner', 'red_tilfoej_partner', { payload: { familyId: 900001, personId: 900002 } }],
+  ['flytBarn', 'red_flyt_barn', { ...LINK, tilFamilyId: '900002' }],
+  ['tilfoejOplysning', 'red_tilfoej_oplysning', { factId: M, vaerdi: 'Eksempel' }],
+  ['opretFakta', 'red_opret_fakta', { felt: 'titel', vaerdi: 'Eksempel' }],
+  ['fakta', 'red_set_koen', { felt: 'koen', vaerdi: 'mand' }],
+  ['markerForaeldreUkendt', 'red_upsert_fakta', { vaerdi: 'forælder ukendt' }],
+  ['narrativ', 'red_upsert_narrativ', { vaerdi: 'Eksempel' }],
+  ['hverv', 'red_relation', { payload: { objektType: 'family', objektId: 900001, rolle: 'eksempel' } }],
+  ['gods', 'red_relation', { payload: { objektType: 'family', objektId: 900001, rolle: 'eksempel' } }],
+  ['tilfoejRelation', 'red_tilfoej_relation', { payload: { objektType: 'family', objektId: 900001, rolle: 'eksempel' } }],
+  ['sletMediaRelationUdenEvidens', 'red_slet_medierelation_uden_evidens', { relationId: M }],
+  ['sletPerson', 'red_slet_person', {}],
+  ['sammeSom', 'red_samme_som', { payload: { aliasId: 900001, objektId: 900002 } }],
+  ['ikkeSammeSom', 'red_ikke_samme_som', { payload: { aId: 900001, bId: 900002 } }],
+  ['publicerPersoner', 'red_publicer_personer', { payload: { personIds: [900001] } }],
+  ['publicerUdgave', 'red_publicer_udgave', { subjektType: 'source' }],
+  ['foraeldrePaastand', 'red_tilfoej_foraeldre_paastand', { payload: { barnId: 900001, familyId: 900002 } }],
+  ['vaelgForaeldre', 'red_vaelg_foraeldre', { payload: { assertionId: 900001 } }],
+  ['sammenlaegEstate', 'red_sammenlaeg_estate', { subjektType: 'estate', payload: { tilId: 899999 } }],
+  ['hoererUnder', 'red_hoerer_under', { subjektType: 'estate', payload: { gaardId: 900001, majoratId: 900002, sourceId: 7, citat: 'opdigtet' } }],
+  ['tilfoejEjerforhold', 'red_tilfoej_ejerforhold', { subjektType: 'estate', payload: { personId: 900001, sourceId: 7, rolle: 'ejer', citat: 'opdigtet' } }],
+  ['sammenlaegSted', 'red_sammenlaeg_sted', sted({ payload: { fraId: '900001', tilId: '900002', detalje: null, opslag: false } })],
+  ['flytFaktaSted', 'red_flyt_fakta_sted', sted({ payload: { factIds: [M], tilId: '900002', navneform: null, detalje: null } })],
+  ['retNavneformDetalje', 'red_ret_navneform_detalje', sted({ payload: { navneformId: M, detalje: null } })],
+  ['placerGods', 'red_placer_gods', { subjektType: 'estate', estateId: M, lat: 55.5, lon: 10.5, sikkerhed: 'sikker' }],
+  ['haendelseStatus', 'red_set_haendelse_status', { haendelseId: 900001, status: 'skjult' }],
+  ['setFeedPin', 'red_set_feed_pin', { kortNoegle: 'eksempel:1', handling: 'pin' }],
+  ['fjernFeedPin', 'red_fjern_feed_pin', { kortNoegle: 'eksempel:1' }],
+  ['opdaterMedia', 'red_opdater_media', { mediaId: M, payload: { titel: 'Eksempel' } }],
+  ['genopretMedia', 'red_genopret_media', { mediaId: M }],
+  ['mediaRettigheder', 'red_set_media_rettigheder', { mediaId: M, payload: { status: 'ukendt' } }],
+  ['mediaFakta', 'red_upsert_fakta', { mediaId: M, payload: { faktatype: 'datering', vaerdi: '1701' } }],
+  ['tilknytMedia', 'red_relation', { mediaId: M, payload: { maalType: 'person', maalId: M } }],
+  ['fjernMedia', 'red_fjern_media', { mediaId: M }],
+  ['saetPortraet', 'red_saet_portraet', { personId: M, mediaId: M }],
+  ['saetVaaben', 'red_saet_vaaben', { ejerType: 'lineage', ejerId: M, vaabenId: M }],
+  ['saetVaabenmaerke', 'red_saet_vaabenmaerke', { vaabenId: M, mediaId: M }],
+];
+const aendring = (art: Change['art'], felter: Record<string, unknown>) =>
+  ({ art, subjektType: 'person', subjektId: String(nr++), ...felter }) as Change;
+
 beforeEach(() => { vi.resetAllMocks(); });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -144,6 +224,20 @@ describe('tabt svar', () => {
     await expect(submitChange({ art: 'flytFaktaSted', subjektType: 'place', subjektId: String(nr++),
       payload: { factIds: ['900001'], tilId: '900002', navneform: null, detalje: null } } as Change, R))
       .rejects.toBeInstanceOf(GemtUdenSvarFejl);
+  });
+
+  it.each(KLARER_SIG_UDEN_SVAR)('%s (%s): fundet i databasen er handlingen gemt, selv uden svar', async (art, rpcNavn, felter) => {
+    baner([TABT], [opslag(1)]);
+    await expect(submitChange(aendring(art, felter), R)).resolves.toMatchObject({ dryRun: false, direkte: true, svarTabt: true, result: undefined });
+    expect(kald()).toEqual([rpcNavn, 'red_min_handling']);
+  });
+
+  it.each(SKAL_BRUGE_SVARET)('%s (%s): fundet i databasen meldes som gemt uden svar, for kalderen mangler svaret', async (art, rpcNavn, felter) => {
+    baner([TABT], [opslag(1)]);
+    const loefte = submitChange(aendring(art, felter), R);
+    await expect(loefte).rejects.toBeInstanceOf(GemtUdenSvarFejl);
+    await expect(loefte).rejects.toThrow(GEMT);
+    expect(kald()).toEqual([rpcNavn, 'red_min_handling']);
   });
 
   it('opslag_haenger', async () => {
