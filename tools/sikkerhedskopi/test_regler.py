@@ -211,3 +211,23 @@ def test_fald_ser_kun_paa_de_fire_tal():
     foer = {"person": 10, "fact": 10, "media": 0, "filer": 10, "change_event": 100}
     nu = {"person": 5, "fact": 12, "media": 0, "filer": 5, "change_event": 1}
     assert for_stort_fald(foer, nu) == ["person", "filer"]
+
+
+def test_fremtidig_kopi_fortraenger_ikke_de_rigtige():
+    # Skævt ur: en kopi dateret efter nu tæller ikke som god og slettes aldrig.
+    kopier = [Kopi("i-gaar", NU - timedelta(days=1), True), Kopi("nu", NU, True),
+              Kopi("om-to-dage", NU + timedelta(days=2), True)]
+    assert vaelg_sletning(kopier, NU) == set()
+
+
+def test_fremtidig_kopi_et_aar_frem_goer_ikke_de_gamle_overfloedige():
+    kopier = [Kopi("gammel", NU - timedelta(days=300), True), Kopi("frem", NU + timedelta(days=365), True),
+              Kopi("frem-ikke-god", NU + timedelta(days=365), False)]
+    assert vaelg_sletning(kopier, NU) == set()
+
+
+def test_nu_i_dansk_tid_ved_maanedsskifte_regnes_i_utc():
+    # 1/12 00.30 dansk tid er 30/11 i UTC: juni er stadig den sjette måned, så 3/6 beholdes.
+    nu = datetime(2026, 12, 1, 0, 30, tzinfo=timezone(timedelta(hours=1)))
+    kopier = [kopi("2026-06-03"), kopi("2026-06-10"), kopi("2026-11-25")]
+    assert vaelg_sletning(kopier, nu) == {"2026-06-10"}

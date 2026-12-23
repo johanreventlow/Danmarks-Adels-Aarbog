@@ -73,8 +73,9 @@ def vaelg_sletning(kopier: list[Kopi], nu: datetime) -> set[str]:
     Beholdes: den nyeste gode, den nyeste gode i hver af de 8 seneste uger og den første gode i hver af de
     6 seneste måneder (den igangværende tæller med). Intet over 183 dage beholdes ud over den nyeste gode.
     Kopier, der ikke er gode, røres først efter 183 dage. Uden en god kopi under 183 dage slettes intet.
+    Kopier dateret efter `nu` (skævt ur) tæller ikke med og slettes aldrig.
     """
-    gode = sorted((k for k in kopier if k.god), key=lambda k: k.tid)
+    gode = sorted((k for k in kopier if k.god and k.tid <= nu), key=lambda k: k.tid)
     unge = [k for k in gode if nu - k.tid <= MAKS_ALDER]
     if not unge:
         return set()
@@ -89,7 +90,10 @@ def vaelg_sletning(kopier: list[Kopi], nu: datetime) -> set[str]:
             pr_maaned.setdefault(_maaned(k.tid), k.navn)  # den første vinder
     behold = {gode[-1].navn, *pr_uge.values(), *pr_maaned.values()}
 
-    return {k.navn for k in kopier if k.navn not in behold and (k.god or nu - k.tid > MAKS_ALDER)}
+    return {
+        k.navn for k in kopier
+        if k.tid <= nu and k.navn not in behold and (k.god or nu - k.tid > MAKS_ALDER)
+    }
 
 
 def afstem(
