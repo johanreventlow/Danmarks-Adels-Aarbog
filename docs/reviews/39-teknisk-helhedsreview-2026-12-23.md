@@ -6,7 +6,7 @@ redaktionen er ikke med; den får sit eget review (40), når etape 2 er bygget. 
 ## 1. Kort fortalt
 
 Koden er i god stand til det, den bruges til i dag: én slægt, én redaktør og gratis læsning. Alle node-, R- og Python-tests består, fejl og
-tomme svar holdes for det meste adskilt, og databasen har stærke vagter. Der er ikke fundet noget kritisk. Svaghederne viser sig, når der
+tomme svar holdes for det meste adskilt, og databasen har stærke vagter. Der er ikke fundet noget kritisk, men ét sikkerhedsfunds alvor afventer en optælling i prod. Svaghederne viser sig, når der
 kommer **flere redaktører**, **flere slægter** eller **dårligt net på telefonen**, og når nogen skal **ændre databasen**.
 
 **1. Kan en ny udvikler eller Claude-session ændre koden uden at ødelægge noget?** Ja, i apperne. Ja, men dyrt, i databasen: en
@@ -43,7 +43,8 @@ kommer **flere redaktører**, **flere slægter** eller **dårligt net på telefo
 **Efterprøvning.** Alle høje fund er efterprøvet af hovedsessionen: tre er genskabt i en lokal database, og ét (R39-02) er bekræftet i koden.
 En uafhængig modpart (Codex) forsøgte at modbevise middel-fundene uden at kende begrundelserne. Af 42 påstande i
 to runder holdt 23, 16 blev strammet, og 3 kunne den ikke afgøre; de tre er efterprøvet af hovedsessionen. Ingen faldt. Enkelte målte eller genskabte
-fund har ikke været forbi den.
+fund har ikke været forbi den. Modparten ville sætte R39-05, 07, 11, 13, 38 og 39 til høj. De er holdt lavere, fordi de kræver sjældent sammenfald,
+en konkret fejl, som ingen har set, eller data, der endnu ikke er talt.
 
 ## 2. Målinger
 
@@ -214,7 +215,7 @@ R39-01, 02 og 04 står i afsnit 3. Desuden:
 
 ### 5.6 Sikkerhed og persondata
 
-Repoet er offentligt, så detaljerne er kun givet til projektejeren. **Intet kritisk fundet.** Der er ikke fundet nogen vej, hvor en gæst eller et medlem
+Repoet er offentligt, så detaljerne er kun givet til projektejeren. **Intet kritisk fundet; alvoren af ét højt fund afventer en optælling i prod.** Der er ikke fundet nogen vej, hvor en gæst eller et medlem
 selv kan hente en person, der er markeret nulevende, eller give sig selv redaktørens rettigheder.
 
 | Alvor | Nye | Kendte, stadig åbne |
@@ -255,7 +256,7 @@ uden at have kørt. Hullet er forbindelsen mellem app og database (R39-22).
 
 ### 5.9 Drift og vedligehold
 
-- **R39-38 · Der er ingen fast sikkerhedskopi og ingen samlet vejledning til et totalt tab** · middel, høj når medlemmer betaler ✔ · DELVIST #622 trin 4 · S-M · [kode]
+- **R39-38 · Der er ingen fast sikkerhedskopi og ingen samlet vejledning til et totalt tab** · middel, høj når medlemmer betaler · DELVIST #622 trin 4 · S-M · [kode]
   - Kopier er kun beskrevet som et trin før en ændring, og gendannelse i et nyt projekt er kun skitseret i en ældre runbook. Der er ingen beskrevet kopi af billedfilerne, og de nyere prod-scripts har ikke trinet med en kopi uden for maskinen, som
     beslutningen fra 27/10 kræver. Supabase kopierer [ikke filerne i Storage](https://supabase.com/docs/guides/platform/backups). Lav ét ugentligt
     script, og øv gendannelse i et tomt projekt én gang. Om kopier er taget uden at være noteret, kan koden ikke vise.
@@ -345,7 +346,7 @@ uden at have kørt. Hullet er forbindelsen mellem app og database (R39-22).
 
 ## 10. Rækkefølge i bølger
 
-Et forslag, ikke en beslutning. Sikkerhedsfundenes plads er aftalt særskilt med projektejeren.
+Et forslag, ikke en beslutning. Sikkerhedsfundenes plads står i det materiale, projektejeren får særskilt.
 
 **Nu (små, uafhængige):** R39-03, R39-08, R39-34, R39-35, R39-37 og R39-28's README.
 **Før næste slægt:** R39-09, 17, 18, 20, 23, 27, 29, 31, 33.
@@ -375,4 +376,4 @@ Et forslag, ikke en beslutning. Sikkerhedsfundenes plads er aftalt særskilt med
 - **Importen:** kæden er ikke kørt, og de gamle SQL-ceremonier er ikke efterprøvet enkeltvis.
 - **Testdækning i procent** er ikke målt, og tests er ikke prøvet ved at ødelægge kode med vilje.
 - **Vercels og Supabases indstillinger**, og om der findes kopier uden for maskinen, kan ikke ses fra koden.
-- **Optællinger i prod:** venter på to slægtsimporter, så der ikke læses, mens der skrives. De tilføjes her og ændrer højst alvoren af R39-03, 07, 09, 39 og 56.
+- **Optællinger i prod:** venter på to slægtsimporter, så der ikke læses, mens der skrives. De tilføjes her og ændrer højst alvoren af R39-03, 07, 09, 39 og 56 og af ét sikkerhedsfund.
