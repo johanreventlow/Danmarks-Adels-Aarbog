@@ -158,7 +158,7 @@ export function SammenlaegDialog({
     nulstil: () => { skiftPar(startPar); setOpslag(true); },
   });
   useUgemt({
-    noegle: detaljeNoegle, navn: 'Detalje ved sammenlægningen', tekst: detalje, aendret: advar && detaljeRettet,
+    noegle: detaljeNoegle, navn: 'Detalje ved sammenlægningen', tekst: detalje, aendret: advar && !!fra && detaljeRettet, // uden kilden er der intet forslag at sammenligne med
     nulstil: () => setDetalje(forslagDetalje),
   });
   const gaarTabt = til ? ugemtPaaStedet?.(par.fra) : undefined;

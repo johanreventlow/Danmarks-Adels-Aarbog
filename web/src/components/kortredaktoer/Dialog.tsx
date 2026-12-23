@@ -35,7 +35,11 @@ export function ForaeldetListe({ onHentIgen }: { onHentIgen?: () => void }) {
   return (
     <div role="alert" style={{ fontSize: 13, color: T.danger, marginTop: 10 }}>
       Listen over steder kunne ikke hentes igen, så intet kan gemmes, før den er hentet.{' '}
-      <button type="button" onClick={onHentIgen}>Hent igen</button>
+      <button type="button" onClick={(e) => {
+        // Knappen forsvinder, når listen er hentet; fokus skal blive i dialogen.
+        e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
+        onHentIgen();
+      }}>Hent igen</button>
     </div>
   );
 }
@@ -65,8 +69,8 @@ export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, b
       }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(34,27,22,.55)', display: 'flex',
         alignItems: 'center', justifyContent: 'center', zIndex: oeverst ? 200 : 97, padding: 24 }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titelId} aria-describedby={beskrevetAf}
-        style={{ width: bred ? 720 : 440, maxWidth: '100%', maxHeight: '86vh', overflowY: 'auto',
+      <div ref={ref} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby={titelId} aria-describedby={beskrevetAf}
+        style={{ outline: 'none', width: bred ? 720 : 440, maxWidth: '100%', maxHeight: '86vh', overflowY: 'auto',
           background: T.surfaceRaised, borderRadius: 16, border: `1px solid ${T.line}`,
           boxShadow: '0 24px 60px rgba(0,0,0,.3)', padding: '18px 22px' }}>
         <h2 id={titelId} style={{ margin: 0, fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>{titel}</h2>

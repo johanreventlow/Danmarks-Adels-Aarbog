@@ -159,10 +159,15 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
 
   const senesteListe = useRef<KortListe | null>(null); // til fortrydelsen, der må se den netop hentede liste
   const senesteRegister = useRef<Map<string, RegisterSted>>(new Map());
+  // En skrivnings udfald er ukendt, og listen er ikke hentet siden. Husker det til »Hent igen«.
+  const uvistUdfald = useRef(false);
   // efterAendring: der er netop skrevet, så fejler listen, er det viste forældet.
   // uvist: skrivningens udfald er ukendt, så tekst, der forsvinder med stedet, må ikke kaldes »ikke gemt«.
   const genindlaes = useCallback(async (efterAendring = false, uvist = false) => {
     const laesning = ++laeseRev.current;
+    if (uvist) uvistUdfald.current = true;
+    // Læses før hentningen: kommer registret før listen, kender dialogerne ikke længere stedets navn.
+    const dialogLinjer = ['kort:sammenlaeg:', 'kort:ret-navn'].flatMap(ugemteLinjer);
     await Promise.all([
       hentKortredaktoerListe().then((liste) => {
         if (laesning !== laeseRev.current) return;
@@ -170,10 +175,11 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         // den tegnes ikke uden stedet, men ville ellers åbne sig selv på det næste, der vælges.
         const { current: valgt } = valgtNu;
         if (valgt !== null && !byggRaekker(liste).some((r) => r.noegle === valgt)) {
-          const linjer = [...ugemtPaa(valgt).linjer, ...['kort:sammenlaeg:', 'kort:ret-navn'].flatMap(ugemteLinjer)];
-          if (linjer.length) setTabt(medTabt(linjer, uvist ? 'uvist' : 'stedetVaek'));
+          const linjer = [...ugemtPaa(valgt).linjer, ...dialogLinjer];
+          if (linjer.length) setTabt(medTabt(linjer, uvistUdfald.current ? 'uvist' : 'stedetVaek'));
           setAabenDialog((dialog) => (dialog?.art === 'sammenlaeg' || dialog?.art === 'retNavn' ? null : dialog));
         }
+        uvistUdfald.current = false;
         senesteListe.current = liste;
         setListe(liste);
         setIndlaesFejl('');
@@ -253,8 +259,9 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const hentIgen = () => {
     const hent = async () => {
       const noegle = valgtNu.current;
+      const uvist = uvistUdfald.current;
       await genindlaes();
-      await proevValgEfter(noegle);
+      await proevValgEfter(noegle, uvist);
       setRevision((n) => n + 1);
     };
     if (!tagSpaerren(hent)) void hent();
@@ -267,6 +274,11 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     const flyt = aabenDialog?.art === 'flyt' ? aabenDialog : null;
     const ids = [...new Set([...valgteFakta, ...(flyt?.factIds ?? [])])];
     if (!noegle?.startsWith('sted:') || valgtNu.current !== noegle || ids.length === 0) return;
+    // Er stedet selv væk, er det dét, der forklares, og ikke valget.
+    if (!flyt && senesteListe.current && !byggRaekker(senesteListe.current).some((r) => r.noegle === noegle)) {
+      rydFaktavalg();
+      return;
+    }
     let tilbage: Set<string> | null = null;
     try {
       tilbage = new Set((await hentStedBrug(noegle.slice(5))).fakta.map((f) => f.fact_id));
@@ -357,8 +369,10 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
       setValgBesked('');
       setDryRunVisning(null);
       const placering = change.art === 'placerSted' || change.art === 'placerGods';
-      const fjernerValget = change.art === 'flytFaktaSted' || change.art === 'sammenlaegSted' || change.art === 'sletSted';
-      const proevEfter = fjernerValget ? null : valgtNu.current;
+      const valgtFoer = valgtNu.current;
+      const fjernerValget = change.art === 'flytFaktaSted' || change.art === 'sletSted'
+        || (change.art === 'sammenlaegSted' && valgtFoer === `sted:${change.payload.fraId}`);
+      const proevEfter = fjernerValget ? null : valgtFoer;
       // Fanges, før noget sendes: et andet sted kan være valgt, når svaret kommer. Et gods' og et nyt steds id kendes først dér.
       const kendtId = k?.maalId
         ?? (change.art === 'placerSted' || change.art === 'retSted' ? change.placeId
