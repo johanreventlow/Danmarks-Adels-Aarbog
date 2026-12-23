@@ -9,12 +9,11 @@ import type { AppModel, RawEstate, RawExtId, RawFact, RawLineageContext, RawLine
 import { fetchLinjeAdelsnavne } from './adelsnavn';
 import { fetchSkilsmisser } from './skilsmisser';
 import { fetchFoedenavne } from './foedenavne';
-import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from './geoDatoer';
+import { hentGeoEjerskaber, hentGeoTider } from './geoDatoer';
 
 // getAll til opstartens tolerante kald: ét genforsøg efter 500 ms, hvis fejlen kan gå over (#444 §3).
 const getAllMedGenforsoeg = <T,>(hvad: string, makeQuery: Parameters<typeof getAll<T>>[0]) =>
   medGenforsoeg(hvad, 500, () => getAll<T>(makeQuery), kanGaaOver);
-const DATERBARE_PERSONFAKTA = new Set(['dåb', 'begravelse', 'bisættelse']);
 
 // childrenOf/parentsOf er flyttet til @daa/core (mobil-paritet, batch 6); re-eksport så web-imports er uændrede.
 export { childrenOf, parentsOf } from '@daa/core';
@@ -105,32 +104,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
         hentGeoEjerskaber(supabase),
       ]);
       const { persons, unions } = collapsed.db;
-      const synligePersoner = new Set(persons.map((p) => p.id));
-      const synligeFamilier = new Set(unions
-        .filter((u) => synligePersoner.has(u.p1) || (u.p2 != null && synligePersoner.has(u.p2)))
-        .map((u) => u.id.replace(/^f/, '')));
-      const datoFactIds: (number | string)[] = [];
-      const detaljeFactIds: (number | string)[] = [];
-      for (const f of facts) {
-        if (f.id == null) continue;
-        const type = f.faktatype?.toLowerCase() ?? '';
-        const subjekt = String(f.subjekt_id);
-        if (f.subjekt_type === 'person' && synligePersoner.has(collapsed.canonicalIdById[subjekt] ?? subjekt)) {
-          if (DATERBARE_PERSONFAKTA.has(type)) {
-            datoFactIds.push(f.id);
-            detaljeFactIds.push(f.id);
-          } else if (type === 'fødsel' || type === 'død') {
-            detaljeFactIds.push(f.id);
-          }
-        } else if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) {
-          datoFactIds.push(f.id);
-          detaljeFactIds.push(f.id);
-        }
-      }
-      const [datoer, detaljer] = await Promise.all([
-        hentGeoDatoer(supabase, datoFactIds),
-        hentGeoDetaljer(supabase, detaljeFactIds),
-      ]);
+      const { datoer, detaljer } = await hentGeoTider(supabase, facts, collapsed);
       const sammenlagt = new Map((godsRelationer ?? []).map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
       // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som mobile.
       const geo = buildGeo(

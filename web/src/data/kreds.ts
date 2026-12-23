@@ -2,10 +2,11 @@
 // bygget med samme trin som hele slægtens model (bygModel.ts). Kredsen er alt eller intet: kan den ikke bruges, siger svaret »brug den fulde
 // model«, og en halv familie når aldrig siden. Aftalen om felterne: docs/superpowers/plans/2026-12-22-egne-data-622-del-b.md.
 import {
-  byggFoedenavne, byggLinjeAdelsnavne, byggSkilsmisser, coordinateRowToExtId, EMPTY_GEO, erUkendtFunktion,
+  byggFoedenavne, byggLinjeAdelsnavne, byggSkilsmisser, coordinateRowToExtId, erUkendtFunktion,
   type PublicCoordinateRow, type RawPostMarkering,
 } from '@daa/core';
 import type { Sb } from './forside/kilder';
+import { hentKredsGeo } from './kredsGeo';
 import { bygModel, type ModelMedlemRaekke, type ModelPersonRaekke } from './bygModel';
 import type { AppModel, FamilieModel, RawLineageContext, RawLineageScheme, RawLineageSchemeEntry, RawLineageSchemeEntryLineage, RawSource } from './types';
 
@@ -45,8 +46,8 @@ export type KredsGrund = 'ukendt-funktion' | 'ukendt-version' | 'over-loft' | 'a
 export type KredsSvar = { kreds: KredsModel } | { findesIkke: true } | { brugFuld: true; grund: KredsGrund };
 
 // null: kontrollen afviste en sammenlagt person i kredsen. Om resten af kredsen så foldes rigtigt, ved kun den fulde model.
-export function bygKreds(svar: KredsRaekker): KredsModel | null {
-  const { model, karantaene } = bygModel({
+export function bygKreds(sb: Sb, svar: KredsRaekker): KredsModel | null {
+  const bygget = bygModel({
     persons: svar.personer,
     members: svar.familiemedlemmer,
     boern: new Set(svar.personer.filter((p) => p.er_barn).map((p) => String(p.id))),
@@ -63,15 +64,11 @@ export function bygKreds(svar: KredsRaekker): KredsModel | null {
     foedenavne: byggFoedenavne(svar.foedenavne.fakta, svar.foedenavne.konklusioner, svar.foedenavne.paastande),
     foraeldreUkendt: null, // kun stamtræet bruger den
   }, { collapse: true });
-  if (karantaene.length) return null;
-  const { persons: _alle, ...familie } = model;
+  if (bygget.karantaene.length) return null;
+  const { persons: _alle, ...familie } = bygget.model;
   const id = String(svar.person_id);
-  return {
-    ...familie,
-    fokusId: model.canonicalIdById?.[id] ?? id,
-    // Stederne hentes i opgave 10. Indtil da siger kortet, at de ikke kunne hentes, og aldrig, at personen ingen har.
-    loadGeo: async () => ({ geo: EMPTY_GEO, fejl: true }),
-  };
+  const fokusId = familie.canonicalIdById?.[id] ?? id;
+  return { ...familie, fokusId, loadGeo: () => hentKredsGeo(sb, bygget, fokusId) };
 }
 
 const grundFor = (fejl: unknown): KredsGrund =>
@@ -91,7 +88,7 @@ export async function hentKreds(sb: Sb, id: string): Promise<KredsSvar> {
     if (data === null) return { findesIkke: true };
     const svar = data as KredsRaekker;
     if (svar.version !== VERSION) return fuld('ukendt-version', (svar as { version?: unknown }).version);
-    const kreds = bygKreds(svar);
+    const kreds = bygKreds(sb, svar);
     return kreds ? { kreds } : fuld('afvist-gruppe');
   } catch (e) {
     return fuld('fejl', e);

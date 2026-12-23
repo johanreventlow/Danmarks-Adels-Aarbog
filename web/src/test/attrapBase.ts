@@ -20,6 +20,7 @@ function opslag(t: string, alle: Raekke[], fejl: unknown) {
     select: (s: string) => { kolonner = (s.match(/[^,(]+(\([^)]*\))?/g) ?? []).map((k) => k.split(':')[0]); return q; },
     eq: (k: string, v: unknown) => { raekker = raekker.filter((r) => String(kolonne(t, r, k)) === String(v)); return q; },
     in: (k: string, v: readonly unknown[]) => { const m = new Set(v.map(String)); raekker = raekker.filter((r) => m.has(String(kolonne(t, r, k)))); return q; },
+    not: (k: string, _operator: string, v: null) => { raekker = raekker.filter((r) => kolonne(t, r, k) !== v); return q; },
     order: () => q,
     range: svar,
     then: (ja: (s: Svar) => unknown, nej?: (e: unknown) => unknown) => svar().then(ja, nej),

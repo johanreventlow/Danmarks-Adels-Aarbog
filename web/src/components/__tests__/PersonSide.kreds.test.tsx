@@ -3,7 +3,7 @@
 // (tests/fixtures/person-kreds-622.json; gæst og medlem får samme svar, se facitKreds.ts), mens detaljen hentes, når den er landet, og i hver
 // udgave. Uden »Det er mig«: slægtskabslinjen kræver begge personers aner og får kun den fulde model.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { EMPTY_GEO, type BioSourceVersionV2, type ParKilder, type PublicPersonFactRow, type VielsesSted } from '@daa/core';
+import { type BioSourceVersionV2, type ParKilder, type PublicPersonFactRow, type VielsesSted } from '@daa/core';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Raekke } from '../../test/attrapBase';
 import { facitBase, laesFacit, medFoldetStifter } from '../../data/__tests__/facitKreds';
@@ -17,7 +17,7 @@ const base = vi.hoisted(() => ({ nu: null as unknown as ReturnType<typeof import
 vi.mock('../../supabase', () => ({ supabase: { auth: { onAuthStateChange: () => {} }, from: (t: string) => base.nu.from(t), rpc: (f: string, a: Raekke) => base.nu.rpc(f, a) } }));
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
 vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => false }));
-// Kortet hører til opgave 10 og indlæses ellers dovent midt i sammenligningen.
+// Kortet indlæses ellers dovent midt i sammenligningen; det prøves i kredsGeo.test.ts.
 vi.mock('../lazyMaps', () => ({ ExpandableMiniMap: () => null, MapFallback: () => null }));
 // Våbenet hentes for sig; her vises kun, hvilke linjer siden beder om det for.
 vi.mock('../SlaegtsMaerke', () => ({ SlaegtsMaerke: ({ linjeIder }: { linjeIder?: readonly string[] }) => <span>mærke for {linjeIder?.join(',')}</span> }));
@@ -149,10 +149,5 @@ describe('personsiden er den samme med kredsen som med hele slægtens model', ()
     expect(side(fuld)).toContain('Din søn');
     cleanup();
     expect(side(svar.kreds)).not.toContain('Din søn');
-  });
-
-  it('kredsen har endnu ingen steder: kortet siger, at de ikke kunne hentes', async () => {
-    const svar = await hentKreds(facitBase(facit) as unknown as Sb, '1');
-    expect('kreds' in svar && (await svar.kreds.loadGeo())).toEqual({ geo: EMPTY_GEO, fejl: true });
   });
 });

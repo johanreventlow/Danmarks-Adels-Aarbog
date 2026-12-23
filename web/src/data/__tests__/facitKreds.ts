@@ -27,22 +27,26 @@ export function medFoldetStifter(f: Facit): Facit {
   return { fuld: uden(f.fuld), kredse: Object.fromEntries(Object.entries(f.kredse).map(([id, k]) => [id, k && uden(k)])) };
 }
 
-export function facitBase({ fuld, kredse }: Facit) {
+// ekstra: rækker, facitfilen ikke har (kortets steder); de lægges til tabellerne.
+export function facitBase({ fuld, kredse }: Facit, ekstra: Record<string, Raekke[]> = {}) {
   const evidens = [['skilsmisser', 'family', 'skilsmisse'], ['foedenavne', 'person', 'fødenavn'], ['adelsnavne', 'lineage', 'adelsnavn']] as const;
   const relationer: Raekke[] = [
     ...fuld.samme_som.map((k, i) => ({ id: 1000 + i, subjekt_id: k.alias, objekt_id: k.canonical, rolle: 'samme_som' })),
     ...fuld.postmarkeringer.map((r, i) => ({ id: 2000 + i, ...r })),
   ].map((r) => ({ ...r, subjekt_type: 'person', objekt_type: 'person' }));
-  return attrapBase({
+  const tabeller: Record<string, Raekke[]> = {
     person: fuld.personer, family_member: fuld.familiemedlemmer, lineage: fuld.linjer, lineage_scheme: fuld.skemaer, lineage_scheme_entry: fuld.skemaindgange,
     lineage_scheme_entry_lineage: fuld.skemalinjer, source: fuld.kilder, estate: [], relation: relationer,
-    fact: evidens.flatMap(([felt, subjekt_type, faktatype]) => fuld[felt].fakta.map((f) => ({ ...f, subjekt_type, faktatype }))),
+    fact: evidens.flatMap(([felt, subjekt_type, faktatype]) => fuld[felt].fakta.map((f) => ({ ...f, subjekt_type, faktatype, sted_id: null }))),
     conclusion: [
       ...evidens.flatMap(([felt]) => fuld[felt].konklusioner.map((k) => ({ ...k, target_type: 'fact', status: 'afklaret' }))),
       ...relationer.filter((r) => r.rolle === 'samme_som').map((r) => ({ target_type: 'relation', target_id: r.id, status: 'afklaret' })),
     ],
     assertion: evidens.flatMap(([felt]) => fuld[felt].paastande.map((p) => ({ ...p }))),
-  }, {
+    place: [], fact_steddetalje: [],
+  };
+  for (const [t, r] of Object.entries(ekstra)) tabeller[t] = [...tabeller[t], ...r];
+  return attrapBase(tabeller, {
     public_person_source_coordinates_samlet: () => ({ data: fuld.koordinater, error: null }),
     public_person_kreds: ({ p_person_id }) => {
       if (!(String(p_person_id) in kredse)) throw new Error(`facitfilen har ingen kreds for ${String(p_person_id)}`);
