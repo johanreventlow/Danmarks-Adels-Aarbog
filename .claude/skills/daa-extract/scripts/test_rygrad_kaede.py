@@ -2470,6 +2470,54 @@ def test_familie_udfald_uens_klausuler_forudses():
     assert rc.familie_udfald([_ident("r:f", "kort_samme", person_id=7), b, c, *uens], dg)["uens_klausuler"] == []   # familien skrives slet ikke
 
 
+@pytest.mark.parametrize("raekker, par, ventet", [
+    # barnet og forælderen er samme person: i samme gruppe, eller bundet til den samme person i databasen
+    ([_ident("r:f", "klynge", post="r:b"), _ident("r:b", "klynge", post="r:b")], [_par("b", "f")], {"samme_person": [["b", "f"]], "to_foraeldre": []}),
+    ([_ident("r:f", "kort_samme", person_id=7), _ident("r:b", "kort_samme", person_id=7)], [_par("b", "f")], {"samme_person": [["b", "f"]], "to_foraeldre": []}),
+    # barnet ville blive skrevet i to familier: to forældre med hver sin post, også når de to er samme person
+    ([_ident("r:f"), _ident("r:g"), _ident("r:b")], [_par("b", "f"), _par("b", "g")], {"samme_person": [], "to_foraeldre": [["b", "f", "g"]]}),
+    ([_ident("r:f", "klynge", post="r:g"), _ident("r:g", "klynge", post="r:g"), _ident("r:b")], [_par("b", "f"), _par("b", "g")],
+     {"samme_person": [], "to_foraeldre": [["b", "f", "g"]]}),
+    # kun det ene led bliver skrevet: den anden forælder findes i forvejen eller er taget ud
+    ([_ident("r:f"), _ident("r:g", "kort_samme", person_id=7), _ident("r:b")], [_par("b", "f"), _par("b", "g")], {"samme_person": [], "to_foraeldre": []}),
+    ([_ident("r:f"), _ident("r:b")], [_par("b", "f"), _par("b", "g")], {"samme_person": [], "to_foraeldre": []}),
+])
+def test_familiens_umulige_svar(raekker, par, ventet):
+    """Serveren afviser begge dele med FAMILY_CREATE_BARN_KONFLIKT, men først i S8, når hovedgodkendelsen er låst."""
+    assert rc.familie_fejl(rc.familie_led([*raekker, *par], _dg_poster("b", "f", "g"))) == ventet
+
+
+def test_barn_med_to_foraeldre_stopper_foer_godkendelsen_fryses(tmp_path):
+    m, gate, psql = _findes_miljoe(tmp_path, _par("h-1", "b/1"), _par("h-1", "c/1", klausul=80))
+    m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gate.gd, gate.gd["klynger"][0]), "ny_person")])
+    dg = json.loads(json.dumps(psql().over["udvaelg_godkendelse.sql"]))
+    dg["doedsgrundlag"].append({"noegle": {"record_key": "c/1", "klasse": "person_from_persona"},
+                                "grundlag": bim.doedsgrundlag("rygrad:p-3", [1700], False, KP["doedsgraense"]), "tekster": []})
+    dg["stamtavle_personas"].append("rygrad:p-3")
+    gate.gd["klynger"].append(_klynge(["rygrad:p-3"], "ny_person", klynge_id=H("4")))
+    res = m.koer("apply", Runner(), psql(**{"udvaelg_godkendelse.sql": dg}), gate)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_FAMILIE_TO_FORAELDRE") and "h-1" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+
+
+@pytest.mark.parametrize("person_id", [101, 303])
+def test_aegtefaelle_som_er_hovedpersonens_barn_stopper_foer_tillaegget_fryses(tmp_path, med_tillaeg, person_id):
+    """h-1 er barn af b/1, og ægtefællen til b/1 er besvaret »samme person« som h-1's person: FAMILY_CREATE_BARN_KONFLIKT eller FAMILY_MARRIAGE_AFVIGER i S8."""
+    m, gate, psql = _findes_miljoe(tmp_path, _par("h-1", "b/1"))
+    a = tillaeg_data()["aegtefaeller"][0]
+    a = {**a, "vielser": [{**v, "hovedperson": "rygrad:p-2"} for v in a["vielser"]]}
+    b = gate_dict("B", (a["persona_key"],), "kort", [(101, 0.6), (303, 0.6)])
+    m.pakke([*read(m.afg)["afgoerelser"], m.kort_afg(kg.persona_noegle(a["persona_key"]), kg.persona_input_sha256(b, b["klynger"][0]), f"kort_samme:{person_id}")])
+    ps = psql(**{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(a, hovedposter={
+        "rygrad:p-1": {"grundlag": "kort_samme", "person_id": 101}, "rygrad:p-2": {"grundlag": "ny_person"}})}})
+    res = m.koer_alle(Runner(), ps, lambda eksport, led, t: b if led == "B" else gate.gd)
+    if person_id == 303:
+        assert res["status"] == "faerdig", res
+        return
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_FAMILIE_SAMME_PERSON") and "h-1" in res["fejl"], res
+    assert not list(_frossen(tmp_path).glob("*-tillaeg.json"))
+
+
 def test_aegteskab_opgaver_for_en_hovedperson_der_findes_i_forvejen():
     v = lambda n, h: {"noegle": n, "hovedperson": h, "klausul": "opdigtet"}  # noqa: E731
     data = {"hovedposter": {"r:f": {"grundlag": "kort_samme", "person_id": 7}, "r:b": {"grundlag": "ny_person"}},

@@ -1373,6 +1373,39 @@ def _opdel_par(noegle: str, poster: set) -> "tuple[str, str] | None":
     return next(((noegle[:i], noegle[i + 1:]) for i, c in enumerate(noegle) if c == ":" and noegle[:i] in poster and noegle[i + 1:] in poster), None)
 
 
+def _person_af(noegle: str, vaerdi: dict, person_id: "int | None" = None) -> "int | str":
+    """Personen, en identitetsrække giver: id'et på den, der findes i forvejen, eller nøglen på den post, importen opretter hende af."""
+    return person_id if person_id is not None else vaerdi.get("oprettelsespost", noegle)
+
+
+def familie_led(raekker: list, doedsgrundlag: list) -> list:
+    """Hovedgodkendelsens forældrepar med klausuler, hvor både barn og forælder er med: [{barn, foraelder, personer: (barnets, forælderens), egen_post:
+    barnets person er oprettet af barnets egen post, findes: [de af de to, der findes i databasen i forvejen]}], sorteret på parrets nøgle."""
+    persona = {d["noegle"]["record_key"]: d["grundlag"]["persona_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
+    ident = {r["noegle"]: r for r in raekker if r["art"] == "identitet"}
+    ud = []
+    for r in sorted((r for r in raekker if r["art"] == "foraeldre_par" and r["vaerdi"]["klausuler"]), key=lambda r: r["noegle"]):
+        delt = _opdel_par(r["noegle"], set(persona))
+        if delt is None or any(persona[x] not in ident for x in delt):
+            continue
+        b, f = (ident[persona[x]] for x in delt)
+        personer = tuple(_person_af(x["noegle"], x["vaerdi"], x.get("person_id")) for x in (b, f))
+        ud.append({"barn": delt[0], "foraelder": delt[1], "personer": personer, "egen_post": personer[0] == persona[delt[0]],
+                   "findes": [x for x in delt if ident[persona[x]]["vaerdi"]["grundlag"] == "kort_samme"]})
+    return ud
+
+
+def familie_fejl(led: list) -> dict:
+    """De svar, S8 ville standse på (FAMILY_CREATE_BARN_KONFLIKT), når godkendelsen er låst: {samme_person: [[barn, forælder]], hvor de to er blevet én
+    person; to_foraeldre: [[barn, forælder, forælder ...]], hvor barnet ville blive skrevet i mere end én familie (én pr. forælderpost)}."""
+    skrives: dict = {}
+    for x in led:
+        if x["egen_post"] and x["foraelder"] not in x["findes"]:
+            skrives.setdefault(x["barn"], []).append(x["foraelder"])
+    return {"samme_person": [[x["barn"], x["foraelder"]] for x in led if x["personer"][0] == x["personer"][1]],
+            "to_foraeldre": [[b, *f] for b, f in sorted(skrives.items()) if len(f) > 1]}
+
+
 def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     """Hvad S8 gør med hovedgodkendelsens forældrepar, regnet af rækkerne alene, før godkendelsen låses: {opgaver, uens_klausuler}.
 
@@ -1381,27 +1414,18 @@ def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     findes: [de af de to poster, der er bundet til en eksisterende person]}, kun record_keys. Et par med en udtaget part giver ingen opgave, og flere
     poster om samme barn og forælder er ét led. `uens_klausuler` er de forældre, hvis børn, der skrives, ikke deler klausul og ref (byggerens stop
     `flere_klausuler`; klausulen er det første barns blandt alle parrene, som i udvaelg_familie.sql)."""
-    persona = {d["noegle"]["record_key"]: d["grundlag"]["persona_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
-    ident = {r["noegle"]: r for r in raekker if r["art"] == "identitet"}
-    findes = lambda rk: ident[persona[rk]]["vaerdi"]["grundlag"] == "kort_samme"  # noqa: E731
-    person = lambda rk: ident[persona[rk]].get("person_id") or ident[persona[rk]]["vaerdi"].get("oprettelsespost", persona[rk])  # noqa: E731
+    poster = {d["noegle"]["record_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
     skrives: dict = {}
     klausul: dict = {}
     mangler: dict = {}
     for r in sorted((r for r in raekker if r["art"] == "foraeldre_par" and r["vaerdi"]["klausuler"]), key=lambda r: r["noegle"]):
-        delt = _opdel_par(r["noegle"], set(persona))
-        if delt is None:
-            continue
-        barn, foraelder = delt
-        klausul.setdefault(foraelder, []).append((barn, r["vaerdi"]["klausuler"]))
-        if persona[barn] not in ident or persona[foraelder] not in ident:
-            continue
-        led = (person(barn), person(foraelder))
-        egen_post = person(barn) == persona[barn]
-        if egen_post and not findes(foraelder):
-            skrives.setdefault(foraelder, {})[barn] = led
-        elif led not in mangler or egen_post:
-            mangler[led] = {"art": "foraelder_mangler", "barn": barn, "foraelder": foraelder, "findes": [x for x in (barn, foraelder) if findes(x)]}
+        if delt := _opdel_par(r["noegle"], poster):
+            klausul.setdefault(delt[1], []).append((delt[0], r["vaerdi"]["klausuler"]))
+    for x in familie_led(raekker, doedsgrundlag):
+        if x["egen_post"] and x["foraelder"] not in x["findes"]:
+            skrives.setdefault(x["foraelder"], {})[x["barn"]] = x["personer"]
+        elif x["personer"] not in mangler or x["egen_post"]:
+            mangler[x["personer"]] = {"art": "foraelder_mangler", "barn": x["barn"], "foraelder": x["foraelder"], "findes": x["findes"]}
     faerdige = {led for b in skrives.values() for led in b.values()}
     uens = []
     for foraelder, boern in skrives.items():
@@ -1442,6 +1466,7 @@ class _Rygrad:
         self.sprunget: dict = {}   #: trinnets navn -> {klasse: {grund: antal}}: elementer, byggeren (ikke udvælgeren) sprang over
         self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
         self.familie_opgaver: list = []    #: forældreled til en person, der findes i forvejen (familie_udfald), regnet, før godkendelsen fryses
+        self.familie_led: list = []        #: hovedgodkendelsens forældreled (familie_led); tillægget må ikke gifte barn og forælder
         self.aegteskab_opgaver: list = []  #: og ægteskaberne i tillægget (aegteskab_opgaver)
         self.hoveddata: list = []          #: godkendelsens dødsgrundlag: hvilken persona hver hovedpost har
         self.navnepar_svar: list = []   #: [{barn, foraelder, input_sha256}]: de navnepar, redaktøren har besvaret »uden forælder«; de når ikke S8
@@ -1886,6 +1911,13 @@ class _Rygrad:
 
     def tjek_familier(self, raekker: list, doedsgrundlag: list) -> None:
         """S8's udfald regnes her, mens svarene kan ændres: de led, importen udelader, bliver til opgaver, og det, S8 ville standse på, standser nu."""
+        self.familie_led = familie_led(raekker, doedsgrundlag)
+        umulig = familie_fejl(self.familie_led)
+        vis = lambda x: "; ".join(f"{b} (barn) og {' og '.join(f)}" for b, *f in x[:3])  # noqa: E731
+        _krav(not umulig["samme_person"], "KAEDE_FAMILIE_SAMME_PERSON", f"et barn og barnets forælder er efter svarene samme person: {vis(umulig['samme_person'])}; ret svaret "
+              "på den ene")
+        _krav(not umulig["to_foraeldre"], "KAEDE_FAMILIE_TO_FORAELDRE", f"barnet står hos flere poster, der hver får en familie: {vis(umulig['to_foraeldre'])}; S8 kan kun skrive "
+              "barnet ét sted. Afgør det ene par som par_forkert i krydstjekket, eller tag en af dem ud med opret_ikke")
         ud = familie_udfald(raekker, doedsgrundlag)
         self.familie_opgaver, self.hoveddata = ud["opgaver"], doedsgrundlag
         _krav(not ud["uens_klausuler"], "KAEDE_FAMILIE_UENS_KLAUSULER", f"børnene hos {', '.join(ud['uens_klausuler'][:3])} står i forskellige steder i bogens tekst, og S8 "
@@ -2107,7 +2139,23 @@ class _Rygrad:
                 v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]})
             raise
         self.tjek_tillaeg_svar(data, raekker)
+        self.tjek_tillaeg_familier(data, raekker)
         return raekker
+
+    def tjek_tillaeg_familier(self, data: dict, raekker: list) -> None:
+        """En ægtefælle, der efter svaret er hovedpersonens eget barn eller egen forælder, ville standse S8 (FAMILY_CREATE_BARN_KONFLIKT,
+        FAMILY_MARRIAGE_AFVIGER), når tillægget ikke kan ændres. Ægtefæller, der er hinanden eller sig selv: bim._dobbeltpar_kort."""
+        led = {frozenset(x["personer"]): x for x in self.familie_led}
+        ident = {r["noegle"]: _person_af(r["noegle"], r["vaerdi"], r.get("person_id")) for r in raekker if r["art"] == "identitet"}
+        ramt = []
+        for a in data["aegtefaeller"]:
+            for v in a["vielser"]:
+                h = data["hovedposter"].get(v["hovedperson"])
+                if a["persona_key"] in ident and h is not None:
+                    x = led.get(frozenset((ident[a["persona_key"]], _person_af(v["hovedperson"], h, h.get("person_id")))))
+                    ramt += [(a["persona_key"], x)] if x else []
+        _krav(not ramt, "KAEDE_FAMILIE_SAMME_PERSON", "ægtefællen er efter svarene samme person som hovedpersonens eget barn eller egen forælder: "
+              + "; ".join(f"{m} ({x['barn']} er barn af {x['foraelder']})" for m, x in ramt[:3]) + "; vælg et andet svar for ægtefællen")
 
     def tillaeg_element(self, data: dict) -> "dict | None":
         """Tillægsgodkendelsen som ét element, eller None, når ingen ægtefælle er uafgjort (trinnet er så tomt, uden serverkald)."""
@@ -2245,6 +2293,7 @@ class _Rygrad:
               f"{', '.join(vaek[:3])}; sæt svarene tilbage, eller slet {self.frossen.relative_to(self.basis)}/{self._godkendelse_fil()}, hvis godkendelsen ikke er anvendt")
         self.hoveddata = grundlag["udvaelg"]["doedsgrundlag"]
         self.familie_opgaver = familie_udfald(frosne, self.hoveddata)["opgaver"]
+        self.familie_led = familie_led(frosne, self.hoveddata)
         hvorfor = ""
         try:
             nu, _ = self._godkendelse_raekker(grundlag["udvaelg"], dispositioner_fra_afgoerelser(self.pakke_a, self.kp, None), par, navnepar)
