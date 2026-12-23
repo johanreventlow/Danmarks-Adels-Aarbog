@@ -25,7 +25,7 @@
 --                  uafhængig af collation), forbundet med linjeskift. Før og efter sammenlignes listerne nøglet i runneren.
 -- Gyldigheden er private.assertion_binding_current's FROM...WHERE skrevet mængdebaseret (ét join for alle bindinger i stedet
 -- for ét kald pr. binding: kaldet koster ca. 130 ms i prod). Låst mod drift i test_maal_dato_bindinger.py: (a) funktionens
--- FROM...WHERE (uden 'p.id=p_promotion_id AND', whitespace normaliseret) i schema.sql og i den seneste definition i
+-- FROM...WHERE (uden 'p.id=p_promotion_id AND' og genvejen på fortolkningsnøglen, whitespace normaliseret) i schema.sql og i den seneste definition i
 -- db-migrations.sql skal stå ordret i CTE'en m_b her; (b) en fixture med én binding pr. ugyldighedsgren giver samme antal og
 -- hash som et kald til funktionen pr. promotion.
 -- -v liste=1: efter DATO_MAAL-linjen skrives de sorterede '<assertion_id>:<interpretation_key>'-linjer (kun id'er), fra

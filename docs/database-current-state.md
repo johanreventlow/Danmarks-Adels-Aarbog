@@ -529,6 +529,26 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 112. Importen finder bogens børn og godkender »2 børn« (7b): blokken `import-maaling` — LIVE i prod (2026-12-23)
+
+PR #864. Tre funktioner er erstattet, og én hjælpefunktion er ny. Ingen data er ændret, og læsere og redaktører mærker intet. Der er stadig 0
+importer i prod.
+
+- **`private.foraeldre_par_vaerdi_ok(jsonb)`** (md5 `3f13d57d…`): et ukendt køn i en børnehenvisning er gyldigt.
+- **`public.red_apply_reimport_family_create(uuid,text,jsonb)`** (`01d36253…`): finder den ene klausul, der omslutter henvisningen, og stopper
+  ellers med `FAMILY_CREATE_KLAUSUL_UKENDT`, `_FLERTYDIG` eller `_TEKST`.
+- **`private.boerneklausul_observation(uuid,integer,integer)`** (`d112a263…`, ny): opslaget, målt i postens tekst. Lukket for alle klienter.
+- **`private.assertion_binding_current(uuid)`** (`460d531c…`): samme svar som før, men uden at gennemløbe hele fortolkningstabellen.
+- **Udrulning:** backup `~/.private/7b-maaling/daa-prod-20261223182227-foer-import-maaling.dump` (sha256 `9e8a5528…`), generalprøve på en lokal
+  kopi (blok 6 ms, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, blok (1,6 s) og verify i én transaktion. Hele turen tog
+  3,2 s. 6775 ændringssæt og 32598 hændelser før udrulningen.
+- **Bevis på kopien:** 102 af 102 børnehenvisninger i poster med klausuler fik præcis én klausul (det gamle opslag: 0). To af dem har fået rettet
+  teksten siden, så importen ville stoppe dér. 68 henvisninger er uden køn, og ingen form blev afvist. 21 af de 123 fundne henvisninger kunne
+  ikke læses og er ikke prøvet mod klausulerne.
+- **Kontrol efter:** verify-enheden `import-maaling` er grøn, både i udrulningen og ved det særskilte trin `--efter`. De fire funktioners md5 og
+  adgang er desuden læst i prod og passer med `db-verify.sql`. Supabases sikkerhedsråd har ingen ERROR.
+- **Tilbagerulning:** `zsh tools/7b-maaling-ddl/koer-blok.zsh prod fortryd-ddl --jeg-mener-det`, så længe ingen import er halvt skrevet.
+
 ## 111. Personens kreds i ét kald (#622 trin 4): blokken `person-kreds-622` — LIVE i prod (2026-12-23)
 
 PR #858. To nye læsefunktioner og ét indeks; ingen data og ingen eksisterende funktion er ændret. Hjemmesiden bruger dem først fra den

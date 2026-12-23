@@ -3,7 +3,7 @@
 -- spec par (se person-fixture.sql) giver B14-dispositionerne. Børneposterne står først i listen (parrenes nøgle kræver barnets record_key).
 --
 -- Poster (nøgle: formål). Alle personer er ny_person (S5 opretter dem med fk_personer), medmindre andet er sagt:
---   fm-c1..fm-c9, fm-c12, fm-c14..fm-c16 børn (ingen klausuler)
+--   fm-c1..fm-c9, fm-c12, fm-c14..fm-c20 børn (ingen klausuler)
 --   fm-a   ét ægteskab (familie-valg), to børn: c1 sikker, c2 sandsynlig (usikker klausul)
 --   fm-b   to ægteskaber (begge familie-valg), ét barn c3 uden kuld: eneforælderfamilie
 --   fm-c   ingen ægteskaber, ét barn c4: eneforælderfamilie
@@ -17,6 +17,9 @@
 --   fm-w   g. 1° m. Una (status unresolved, ingen disposition), g. 2° m. Vera (familie); barnet c17: eneforælderfamilien (ikke-afvist tæller, B37r)
 --   fm-p   ét ægteskab (familie-valg); ægtefællen bindes i testen til en offentlig prod-person (12b: udskyd_partner)
 --   fm-g   eneforælder med to børn c14, c15 (genkørsel med anden børnemængde, B37n)
+--   fm-l   som bogen: ét langt afsnit med tre kulds henvisninger i samme klausul; c18, c19 hører til kuld II (»2 børn«: sex er null, section er »II«)
+--   fm-s   »Søn:« står først i sin klausul, så spændet begynder med mellemrummet mellem klausulerne (eksportens mønster); barnet c20
+--   Par-spændet er i alle poster et ægte udsnit af klausulen, målt i forekomstens tekst (pf_spaend, person-fixture.sql).
 --   fm-b har desuden barnet c9 med kuld II; fm-a's c2 har kuld III (B37l: kuld bruges ikke til at vælge familie)
 CREATE FUNCTION pg_temp.fm_extra() RETURNS jsonb LANGUAGE sql AS $$
   SELECT to_jsonb(ARRAY[
@@ -34,12 +37,24 @@ CREATE FUNCTION pg_temp.fm_extra() RETURNS jsonb LANGUAGE sql AS $$
     '{"key":"fm-c15","interps":[["person.birth","f. 1741"]],"gate":"ny_person"}',
     '{"key":"fm-c16","interps":[["person.birth","f. 1742"]],"gate":"ny_person"}',
     '{"key":"fm-c17","interps":[["person.birth","f. 1743"]],"gate":"ny_person"}',
+    '{"key":"fm-c18","interps":[["person.birth","f. 1744"]],"gate":"ny_person"}',
+    '{"key":"fm-c19","interps":[["person.birth","f. 1745"]],"gate":"ny_person"}',
+    '{"key":"fm-c20","interps":[["person.birth","f. 1746"]],"gate":"ny_person"}',
+    '{"key":"fm-l","text":"Lo Timmerdug, f. 1700. Boede i Nordby og siden i Vesterby. Af 1. kuld: 3 døtre: femte slægtled, I, nr. 1–3. Af 2. kuld: 2 børn: femte (tolvte) slægtled, II, nr. 4–5. Af 3. kuld: Søn: femte slægtled, III, nr. 6. Boet blev delt i Nordby.",
+      "klausuler":["Lo Timmerdug, f. 1700.","Boede i Nordby og siden i Vesterby. Af 1. kuld: 3 døtre: femte slægtled, I, nr. 1–3. Af 2. kuld: 2 børn: femte (tolvte) slægtled, II, nr. 4–5. Af 3. kuld: Søn: femte slægtled, III, nr. 6.","Boet blev delt i Nordby."],
+      "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
+      "par":[{"barn":"fm-c18","klausul":1,"udsnit":"2 børn: femte (tolvte) slægtled, II, nr. 4–5","kuld":"II"},
+             {"barn":"fm-c19","klausul":1,"udsnit":"2 børn: femte (tolvte) slægtled, II, nr. 4–5","kuld":"II"}]}',
+    '{"key":"fm-s","text":"Siv Malurthøj, f. 1700. Søn: femte slægtled, nr. 7. Boede i Sønderby.",
+      "klausuler":["Siv Malurthøj, f. 1700.","Søn: femte slægtled, nr. 7. Boede i Sønderby."],
+      "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
+      "par":[{"barn":"fm-c20","klausul":1,"udsnit":" Søn: femte slægtled, nr. 7"}]}',
     '{"key":"fm-a","text":"Spire Malurthøj, f. 1700. g. m. Anna Alfa, f. 1702. Børn: to børn.",
       "klausuler":["Spire Malurthøj, f. 1700.","g. m. Anna Alfa, f. 1702.","Børn: to børn."],
       "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
       "aeg":[{"klausul":1,"raw":"g. m. Anna Alfa, f. 1702.","navn":"Anna Alfa","aar":"f. 1702","gate":"ny_person","disp":{"valg":"familie"}}],
-      "par":[{"barn":"fm-c1","klausul":2,"ref":"to børn","konfidens":"sikker"},
-             {"barn":"fm-c2","klausul":2,"ref":"to børn","konfidens":"sandsynlig","kuld":"III"}]}',
+      "par":[{"barn":"fm-c1","klausul":2,"ref":"2 børn","konfidens":"sikker"},
+             {"barn":"fm-c2","klausul":2,"ref":"2 børn","konfidens":"sandsynlig","kuld":"III"}]}',
     '{"key":"fm-b","text":"Revle Timmerdug, f. 1700. g. 1° m. Bo Beta, f. 1704. g. 2° m. Cai Cee, f. 1706. Søn: Ole.",
       "klausuler":["Revle Timmerdug, f. 1700.","g. 1° m. Bo Beta, f. 1704.","g. 2° m. Cai Cee, f. 1706.","Søn: Ole."],
       "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
@@ -53,7 +68,7 @@ CREATE FUNCTION pg_temp.fm_extra() RETURNS jsonb LANGUAGE sql AS $$
       "klausuler":["Dan Timmerdug, f. 1700.","g. m. Ida Iris, f. 1701.","Børn: to børn."],
       "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
       "aeg":[{"klausul":1,"raw":"g. m. Ida Iris, f. 1701.","navn":"Ida Iris","aar":"f. 1701","gate":"ny_person","disp":{"valg":"familie"}}],
-      "par":[{"barn":"fm-c5","klausul":2,"ref":"to børn"}]}',
+      "par":[{"barn":"fm-c5","klausul":2,"ref":"2 børn"}]}',
     '{"key":"fm-f","text":"Vind Timmerdug, f. 1700. Søn: Ole igen.","klausuler":["Vind Timmerdug, f. 1700.","Søn: Ole igen."],
       "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
       "par":[{"barn":"fm-c1","klausul":1,"ref":"Søn"}]}',
@@ -70,7 +85,7 @@ CREATE FUNCTION pg_temp.fm_extra() RETURNS jsonb LANGUAGE sql AS $$
       "aeg":[{"klausul":1,"raw":"g. m. Rut Rho, f. 1701.","navn":"Rut Rho","aar":"f. 1701","gate":"ny_person","disp":{"valg":"familie"}}]}',
     '{"key":"fm-g","text":"Gro Malurthøj, f. 1700. Børn: to børn.","klausuler":["Gro Malurthøj, f. 1700.","Børn: to børn."],
       "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
-      "par":[{"barn":"fm-c14","klausul":1,"ref":"to børn"},{"barn":"fm-c15","klausul":1,"ref":"to børn"}]}',
+      "par":[{"barn":"fm-c14","klausul":1,"ref":"2 børn"},{"barn":"fm-c15","klausul":1,"ref":"2 børn"}]}',
     '{"key":"fm-m","text":"Mia Timmerdug, f. 1700. g. 1° m. N.N. g. 2° m. Anna Mu, f. 1702. Søn: Mik.",
       "klausuler":["Mia Timmerdug, f. 1700.","g. 1° m. N.N.","g. 2° m. Anna Mu, f. 1702.","Søn: Mik."],
       "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
@@ -98,9 +113,9 @@ CREATE FUNCTION pg_temp.fm_element(p_payload jsonb) RETURNS text LANGUAGE sql IM
 $$;
 
 -- Payloaden til family_create (B37a, B37d): persona-nøgler, ingen person-id'er og ingen bogtekst. p_born er postnøgler; p_spouse er
--- ægtefælle-pseudoposten ('fm-a#1') eller NULL; boerneklausulen er forælderens klausul med indeks p_klausul (nul-baseret).
+-- ægtefælle-pseudoposten ('fm-a#1') eller NULL; boerneklausulen er et udsnit af forælderens klausul med indeks p_klausul (nul-baseret), jf. pf_spaend.
 CREATE FUNCTION pg_temp.fm_payload(p_s jsonb,p_forelder text,p_ordinal integer,p_born text[] DEFAULT '{}',p_klausul integer DEFAULT NULL,
-  p_spouse text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
+  p_spouse text DEFAULT NULL,p_udsnit text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_obs uuid;
 BEGIN
   IF cardinality(p_born)>0 THEN
@@ -113,7 +128,7 @@ BEGIN
     'born',coalesce((SELECT jsonb_agg(jsonb_build_object('record_key',p_s#>>ARRAY['records',b,'key'],
                        'persona_key',p_s#>>ARRAY['records',b,'persona_key']) ORDER BY p_s#>>ARRAY['records',b,'key']) FROM unnest(p_born) b),'[]'::jsonb),
     'boerneklausul',CASE WHEN v_obs IS NULL THEN NULL ELSE
-       (SELECT jsonb_build_object('occurrence_key',oc.occurrence_key,'char_from',o.char_from,'char_to',o.char_to)
+       (SELECT jsonb_build_object('occurrence_key',oc.occurrence_key)||pg_temp.pf_spaend(v_obs,p_udsnit)
           FROM private.source_observation o JOIN private.source_record_occurrence oc ON oc.id=o.occurrence_id WHERE o.id=v_obs) END);
 END $$;
 

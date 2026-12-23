@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-23 — Importen af nye slægter finder bogens børn (7b)
+
+Databaseændring (PR #864): blokken `import-maaling`, i prod 2026-12-23 (`docs/database-current-state.md` §112). Læsere og redaktører mærker intet.
+
+- Skriver bogen »2 børn« uden at nævne køn, bliver forældreparret ikke længere afvist.
+- Importen finder nu det sted i bogteksten, hvor børnene nævnes, og stopper, hvis stedet ikke er entydigt.
+- En kontrol, der kunne få importens tilladelse til at udløbe, er blevet meget hurtigere og giver samme svar.
+
+## 2026-12-23 — »Bekræft samme« på telefonen kobler den rigtige vej (#860 R39-03)
+
+- Telefonens »Sammenlign udgaver« lagde altid den valgte udgaves person ind under den anden. Nu lægges den ældre udgaves person ind under den
+  nyeste, uanset hvad der er valgt, som på hjemmesiden. Reglen ligger ét sted, i `@daa/core`. Virker først efter et nyt telefonbyg.
+- Hjemmesidens »Sammenlign« viste den omvendte retning af den, der blev gemt. Nu passer teksten.
+- Kendes årstallet ikke for begge personer, lægges den valgte udgaves person stadig ind, begge steder.
+
 ## 2026-12-23 — Redaktionen kan se og rette en person på én samlet side (#552 etape 2a, web)
 
 Kun web og kun redaktionen. Ingen databaseændring. Den gamle visning er stadig den, der åbner, og læserne ser siderne som før.
