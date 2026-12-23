@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Personen samlet på én side (#552): hvad redaktøren ser. Opdigtede data.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AppModel } from '../../data/types';
 
 const mocks = vi.hoisted(() => ({ hentSamlet: vi.fn(), hentPersonStatus: vi.fn(), historik: [] as string[] }));
@@ -14,7 +14,7 @@ import { GAMMEL, GRUPPE, NY, U1939, detalje, model, raekke, redaktoerens, relati
 
 const status = (over: Record<string, unknown> = {}) => GRUPPE.ids.map((id) => ({ id, navn: null, levende: false, privat: false, upubliceret: false, ...over }));
 const kontrakt = (over: Partial<SamletKontrakt> = {}): SamletKontrakt => ({
-  dryRun: false, sources: [], kildelisteFejl: false, revision: 0, gem: vi.fn(), gemOcrFelt: vi.fn(), suppler: vi.fn(),
+  dryRun: false, sources: [], kildelisteFejl: false, revision: 0, gem: vi.fn(), gemOcrFelt: vi.fn(),
   forladSikkert: (v) => v(), fortryd: vi.fn(), ...over,
 });
 const vis = (o: { id?: string; m?: AppModel | null; k?: SamletKontrakt; fejl?: string | null; igen?: () => void } = {}) => {
@@ -113,12 +113,72 @@ describe('liv', () => {
     expect(linje('Død').getByText('I faktalisten ser læserne: 1747')).toBeTruthy();
     expect(linje('Død').queryByText('Vises ikke for læserne')).toBeNull();
   });
-  test('redaktionens oplysning, som ingen linje hos læseren viser, er mærket »Vises ikke for læserne«', async () => {
-    const egen = raekke(GAMMEL, 'død', '1748', redaktoerens);
-    mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'fødsel', '1702'), raekke(GAMMEL, 'fødsel', '1702'), egen], { egne: new Set([String(egen.assertion_id)]) }));
+  // Redaktørens død på en række, hvis bog ingen død har. `doed` er leveårene, som databasen viser dem.
+  const egenDoed = (personId: string, doed: Record<string, string>, over: Parameters<typeof raekke>[3] = {}) => {
+    const egen = raekke(personId, 'død', '1748', { ...redaktoerens, date_raw: '1748', ...over });
+    mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'navn', 'Henrik'), raekke(GAMMEL, 'navn', 'Henrik'), egen], { egne: new Set([String(egen.assertion_id)]),
+      livsraekker: GRUPPE.ids.map((id) => ({ id, foedt: null, doed: doed[id] ?? null, floruit: null })) }));
+  };
+  const linjenavne = () => sektion('Liv').getAllByRole('listitem').map((li) => li.textContent!);
+  test('A: redaktionens oplysning på den nyeste række står ikke under en anden udgave og er ikke mærket skjult', async () => {
+    egenDoed(NY, { [NY]: '1748' });
     vis();
-    await waitFor(() => expect(linje('Død').getByText('Vises ikke for læserne')).toBeTruthy());
-    expect(linje('Død').getByText('Redaktionens oplysning')).toBeTruthy();
+    await waitFor(() => expect(linje('Død').getByText('Redaktionens oplysning')).toBeTruthy());
+    expect(screen.queryByText('Vises ikke for læserne')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
+    expect(linjenavne().some((t) => t.startsWith('Navn'))).toBe(true);
+    expect(linjenavne().some((t) => t.startsWith('Død'))).toBe(false);
+  });
+  test('B: står oplysningen kun på den ældre række, siger siden, hvor læserne ser den', async () => {
+    egenDoed(GAMMEL, { [GAMMEL]: '1748' });
+    vis();
+    await waitFor(() => expect(linje('Død').getByText('Læserne ser den i leveårene')).toBeTruthy());
+    expect(linje('Død').getByText('Læserne ser den kun, når de vælger DAA 1939')).toBeTruthy();
+    expect(screen.queryByText('Vises ikke for læserne')).toBeNull();
+  });
+  test('viser leveårene en anden rækkes død, siger siden kun, at den ses under udgaven', async () => {
+    egenDoed(GAMMEL, { [NY]: '1747', [GAMMEL]: '1748' });
+    vis();
+    await waitFor(() => expect(linje('Død').getByText('Læserne ser den kun, når de vælger DAA 1939')).toBeTruthy());
+    expect(linje('Død').queryByText('Læserne ser den i leveårene')).toBeNull();
+  });
+  test('en titel på den ældre række ses ved navnet øverst, når den nyeste ingen har', async () => {
+    const egen = raekke(GAMMEL, 'titel', 'amtmand', redaktoerens);
+    const visMed = (rows: ReturnType<typeof raekke>[]) => mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'navn', 'Henrik'), raekke(GAMMEL, 'navn', 'Henrik'), egen, ...rows],
+      { egne: new Set([String(egen.assertion_id)]) }));
+    visMed([]);
+    const { unmount } = vis();
+    await waitFor(() => expect(linje('Titel').getByText(/^Læserne ser den ved navnet øverst/)).toBeTruthy());
+    unmount();
+    visMed([raekke(NY, 'titel', 'kammerherre')]);
+    vis();
+    await waitFor(() => expect(sektion('Liv').getByText('kammerherre')).toBeTruthy());
+    expect(sektion('Liv').queryByText(/ved navnet øverst/)).toBeNull();
+  });
+  test('årene »Nævnes …« kan bygge på en anden dateret oplysning', async () => {
+    const egen = raekke(GAMMEL, 'begravelse', '1748', { ...redaktoerens, date_raw: '1748', date_min: '1748-01-01', date_max: '1748-12-31' });
+    mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'navn', 'Henrik'), raekke(GAMMEL, 'navn', 'Henrik'), egen], { egne: new Set([String(egen.assertion_id)]),
+      livsraekker: [{ id: NY, foedt: null, doed: null, floruit: null }, { id: GAMMEL, foedt: null, doed: null, floruit: '1748' }] }));
+    vis();
+    await waitFor(() => expect(linje('Begravet').getByText('Læserne kan se den i årene ved navnet')).toBeTruthy());
+  });
+  test('en oplysning, læserne ikke ser noget sted, er mærket »Vises ikke for læserne«', async () => {
+    const egen = raekke(GAMMEL, 'fødenavn', 'Henrik Prøve', redaktoerens);
+    mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'navn', 'Henrik'), raekke(GAMMEL, 'navn', 'Henrik'), egen], { egne: new Set([String(egen.assertion_id)]) }));
+    // født i slægten: læsernes faktaliste har intet fødenavn i nogen udgave
+    vis({ m: model({ lineage: { byPerson: { [NY]: ['eksempel'] } } as never }) });
+    await waitFor(() => expect(sektion('Liv').getByText('Vises ikke for læserne')).toBeTruthy());
+    expect(sektion('Liv').getByText('Redaktionens oplysning')).toBeTruthy();
+    expect(screen.queryByText(/Læserne ser den/)).toBeNull();
+  });
+  test('på en »Kun i«-linje står bogens ord, læserne ser, når redaktionen har valgt noget andet', async () => {
+    const f = raekke(GAMMEL, 'død', '1741');
+    const egen = raekke(GAMMEL, 'død', '1742', { fact_id: f.fact_id, ...redaktoerens });
+    mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'navn', 'Henrik'), { ...f, chosen: false }, egen], { egne: new Set([String(egen.assertion_id)]) }));
+    vis();
+    await waitFor(() => expect(linje('Død').getByText('Kun i DAA 1939')).toBeTruthy());
+    expect(linje('Død').getByText('1742')).toBeTruthy();
+    expect(linje('Død').getByText('I faktalisten ser læserne: 1741')).toBeTruthy();
   });
   test('redaktionens oplysning på en anden udgaves række står ved den udgave', async () => {
     const f = raekke(GAMMEL, 'død', '1741');
@@ -234,6 +294,22 @@ describe('genhentning', () => {
     await waitFor(() => expect(linje('Død').getByText('1748')).toBeTruthy());
     expect(screen.queryByText(/kan være forældet/)).toBeNull();
   });
+  test('»Hent igen« beholder advarslen og siger, at den henter, til svaret er lykkedes', async () => {
+    const svar = udskudt();
+    mocks.hentSamlet.mockResolvedValueOnce(samlet([raekke(NY, 'død', '1747')])).mockRejectedValueOnce(new Error('afbrudt'))
+      .mockReturnValueOnce(svar.loefte);
+    const k = kontrakt();
+    const { nyKontrakt } = vis({ k });
+    await waitFor(() => expect(linje('Død').getByText('1747')).toBeTruthy());
+    nyKontrakt({ ...k, revision: 1 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Hent igen' }));
+    expect(screen.getByText(/kan være forældet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Henter…' })); // et klik mere sender intet
+    expect(mocks.hentSamlet).toHaveBeenCalledTimes(3);
+    await act(async () => { svar.loes(samlet([raekke(NY, 'død', '1748')])); });
+    expect(screen.queryByText(/kan være forældet/)).toBeNull();
+    expect(linje('Død').getByText('1748')).toBeTruthy();
+  });
   test('fejler den første hentning, er der en besked og »Prøv igen«', async () => {
     mocks.hentSamlet.mockRejectedValueOnce(new Error('afbrudt'));
     vis();
@@ -254,4 +330,17 @@ test('en dæmpet linje står med læserens ord for en omtale, bogen nok har fork
   }) });
   await waitFor(() => expect(linje('Titel').getByText(/II-14.*kammerjunker/)).toBeTruthy());
   expect(linje('Titel').queryByText('kammerjunker')).toBeNull();
+});
+
+describe('layout', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const spalter = async (bredde: number) => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: bredde <= Number(/max-width: (\d+)px/.exec(q)![1]), addEventListener() {}, removeEventListener() {} }));
+    vis();
+    const ord = await screen.findByRole('region', { name: 'Bøgernes egne ord' });
+    expect(screen.getByRole('region', { name: 'Liv' }).compareDocumentPosition(ord) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    return ord.parentElement!.style.gridTemplateColumns.split(') ').length;
+  };
+  test('under 768 px ligger bøgernes ord under linjerne', async () => { expect(await spalter(767)).toBe(1); });
+  test('fra 768 px ligger de ved siden af', async () => { expect(await spalter(768)).toBe(2); });
 });

@@ -77,7 +77,7 @@ import { FELT_DEFS, EKSTRA_FELT_DEFS, FAKTATYPER_MED_STED } from './data/redakti
 import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
-import { SamletPerson, type SamletKontrakt } from './redaktion/SamletPerson';
+import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
 import { aendrerSamletModel, fortrydelseAendrerSamletModel, useSamletModel } from './redaktion/useSamletModel';
 
@@ -430,7 +430,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       .finally(() => {
         if (opts.dryRun) return;
         setSkriveRevision((n) => n + 1);
-        if (aendrerSamletModel(change.art)) setSamletRevision((n) => n + 1);
+        if (aendrerSamletModel(change)) setSamletRevision((n) => n + 1);
       })
     : Promise.reject(new LoggetUdFejl(harSendt(opts.noegle)))), []);
   const [fortrudtBesked, setFortrudtBesked] = useState('');
@@ -698,6 +698,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const gemtAfRedaktionen = slags === 'gemt' && session.role === 'redaktion';
     const nr = saetKvittering({ ...byggKvittering(slags, { udfoert, villeGoere }, teknisk), post: gemtAfRedaktionen ? valg?.post : undefined });
     if (gemtAfRedaktionen && valg?.noegle) void slaaOp(nr, valg.noegle, !valg.post);
+    return nr;
   }, [session.role, saetKvittering, slaaOp]);
   // Svar fra submitChange: dansk tekst ud fra ændringen; RPC-navn og JSON ligger under »Teknisk«.
   // `samlet`: handlingen har flere skrivekald, så ét fundet sæt ville ikke dække den; der slås ikke op.
@@ -712,6 +713,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (gemtAfRedaktionen && !opts.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering') {
       void slaaOp(nr, res.noegle, !post);
     }
+    return nr;
   }, [session.role, saetKvittering, slaaOp]);
 
   const role = session?.role;
@@ -1519,7 +1521,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // --- Skrivning ---
   const run = useCallback(async (change: Change, titel: string,
-    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKonflikt?: (tekst: string) => boolean }) => {
+    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (nr: number) => void; onKonflikt?: (tekst: string) => boolean }) => {
     // post: den række, der skrives til, når den ikke er den åbne (den samlede side, #552).
     // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
     const medKvittering = options?.kvittering !== false;
@@ -1535,7 +1537,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         visFejl(skriveFejlTitel(e, ''), e.message);
         return { dryRun: false as const, direkte: true, call: planCall(change, role), noegle: e.noegle, result: undefined, svarTabt: true as const };
       });
-      if (medKvittering && !svarTabt) visSvar(change, res, { sted, samlet: options?.samlet });
+      if (medKvittering && !svarTabt) {
+        const nr = visSvar(change, res, { sted, samlet: options?.samlet });
+        options?.onKvittering?.(nr);
+      }
       // Review 37 R37P11-2 (review-fund): personlisten hentes kun én gang, så privat/levende opdateres her efter en
       // direkte ændring. Ellers viser knapperne den gamle tilstand og tilbyder samme retning igen.
       if (!dryRun && res.direkte && (change.art === 'setPrivat' || change.art === 'setLevende')) {
@@ -2189,14 +2194,17 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // rydde personVisning-state (så et tilbageskift til person+redaktion respekterer valget igen).
   const visKvalitetsark = entity === 'person' && personVisning === 'kvalitetsark' && role === 'redaktion' && !visSamlet;
 
-  // Den samlede side (#552, etape 2) skriver kun herigennem. samletKvitteringRef: løbenummeret på dens seneste egen kvittering.
-  const samletKvitteringRef = useRef(-1);
+  // Den samlede side (#552, etape 2) skriver kun herigennem. `nr` = skrivningens egen kvittering; -1 = den fik ingen.
+  const gemtMed = (nr: number): Gemt => ({
+    dryRun,
+    suppler: (tekst) => { if (kvitteringNr.current === nr) setKvittering((k) => k && { ...k, linjer: [...(k.linjer ?? []), tekst] }); },
+  });
   const samletKontrakt: SamletKontrakt = {
     dryRun, sources, kildelisteFejl, revision: skriveRevision, forladSikkert, fortryd,
     gem: async (change, titel) => {
-      const res = await run(change, titel, { refresh: false, kastKildeFejl: true, post: { entity: 'person', id: change.subjektId } });
-      samletKvitteringRef.current = res ? kvitteringNr.current : -1;
-      return res;
+      let nr = -1;
+      const res = await run(change, titel, { refresh: false, kastKildeFejl: true, post: { entity: 'person', id: change.subjektId }, onKvittering: (n) => { nr = n; } });
+      return res && gemtMed(nr);
     },
     // Uden om submitChange, som kvalitetsarkets handleKvSave: funktionen er ikke en Change. Fejl går til formularen.
     gemOcrFelt: async (input, tekst) => {
@@ -2213,15 +2221,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           svarTabt = true; // gemt; siden henter selv personen igen
         } finally {
           setSkriveRevision((n) => n + 1);
+          kvGridFetchedRef.current = false; // kvalitetsarket viser samme felter
         }
         if (!erAktuelRef.current() || !monteretRef.current) throw new LoggetUdFejl(true);
       }
-      visKvittering(dryRun ? 'oevelse' : 'gemt', medTabtSvar(tekst.udfoert, svarTabt), tekst.villeGoere, teknisk, { noegle, post: { entity: 'person', id: input.personId } });
-      samletKvitteringRef.current = kvitteringNr.current;
-      return !dryRun;
-    },
-    suppler: (tekst) => {
-      if (samletKvitteringRef.current === kvitteringNr.current) setKvittering((k) => k && { ...k, linjer: [...(k.linjer ?? []), tekst] });
+      return gemtMed(visKvittering(dryRun ? 'oevelse' : 'gemt', medTabtSvar(tekst.udfoert, svarTabt), tekst.villeGoere, teknisk, { noegle, post: { entity: 'person', id: input.personId } }));
     },
   };
   // Kvalitetsarket kan være valgt på listen: linket lover personens egen skærm.

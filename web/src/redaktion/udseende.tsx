@@ -1,6 +1,5 @@
 // Fælles småting for den samlede side: mærker, tekster og sektioner.
 import type { CSSProperties, ReactNode } from 'react';
-import { useId } from 'react';
 import { T } from '../theme';
 
 export const NOTE: CSSProperties = { fontFamily: T.sans, fontSize: 12.5, lineHeight: 1.4, color: T.inkMuted };
@@ -16,11 +15,11 @@ export function Maerke({ children, staerk = false }: { children: ReactNode; stae
   );
 }
 
-export function Sektion({ titel, children }: { titel: string; children: ReactNode }) {
-  const id = useId();
+// `anker`: overskriften er målet for »Se historik« og får fokus.
+export function Sektion({ titel, anker = false, children }: { titel: string; anker?: boolean; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} style={{ marginTop: 26 }}>
-      <h2 id={id} style={{ margin: '0 0 8px', fontFamily: T.mono, fontSize: 11, fontWeight: 600, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk }}>{titel}</h2>
+    <section aria-label={titel} style={{ marginTop: 26 }}>
+      <h2 {...(anker ? { id: 'historik' } : {})} tabIndex={-1} style={{ margin: '0 0 8px', fontFamily: T.mono, fontSize: 11, fontWeight: 600, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk }}>{titel}</h2>
       {children}
     </section>
   );

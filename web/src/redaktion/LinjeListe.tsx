@@ -4,6 +4,7 @@ import { byggRedaktionsLinjer, byggUdgaveFakta, faktaLinjeVaerdi, faktaTypeNavn,
 import { Link } from '../Link';
 import { redaktionPersonPath } from '../data/nav';
 import { T } from '../theme';
+import { hvorLaeserneSer, type LaeserGrundlag } from './laeserneSer';
 import { feltForFaktatype } from './samletData';
 import { LINK, LISTE, Maerke, NOTE, RAEKKE } from './udseende';
 
@@ -17,10 +18,16 @@ function bogensOrdTekst(l: RedaktionsLinje, valgt: string | null): string[] {
 }
 
 // Redaktionens valg er linjens værdi her, men faktalisten hos læserne viser bogens ord (docs/decisions.md 2026-11-12).
-function laesernesTekst(l: RedaktionsLinje, laeser: LaeserLinje | undefined, foedtISlaegten: boolean): string | null {
-  if (!l.redaktionens || !l.visesForLaesere || !laeser) return null;
-  const vaerdi = faktaLinjeVaerdi(foedtISlaegten ? { ...laeser, fornavne: undefined } : laeser);
-  return vaerdi && vaerdi !== l.vaerdi ? `I faktalisten ser læserne: ${vaerdi}` : null;
+const laesernesTekst = (l: RedaktionsLinje, vaerdi: string | undefined): string | null =>
+  (l.redaktionens && vaerdi && vaerdi !== l.vaerdi ? `I faktalisten ser læserne: ${vaerdi}` : null);
+
+// Linjernes værdier, som læserne ser dem. »Kun i …« har ingen nøgle hos læseren, men står i samme orden som redaktionens.
+function laesernesVaerdier(linjer: RedaktionsLinje[], v: UdgaveFaktaVisning, foedtISlaegten: boolean): Map<string, string> {
+  const kunI = v.kunI.flatMap((k) => k.vaerdier);
+  return new Map([
+    ...v.linjer.map((l): [string, string] => [l.noegle, faktaLinjeVaerdi(foedtISlaegten ? { ...l, fornavne: undefined } : l)]),
+    ...linjer.filter((l) => l.kunI).map((l, i): [string, string] => [l.noegle, kunI[i]]),
+  ]);
 }
 
 // Redaktionens oplysninger på linjens øvrige fakta (typisk en anden udgaves række); den, linjen selv viser, står der allerede.
@@ -32,14 +39,16 @@ function andreEgne(l: RedaktionsLinje): string[] {
 const spaerredeAndre = (l: RedaktionsLinje): string[] =>
   (l.spaerret ? [] : [...new Set(l.maal.filter((m) => m.spaerret).map((m) => `${SPAERRET[m.spaerret!]}${m.udgave ? ` i ${m.udgave.label}` : ''}`))]);
 
-function Linje({ l, laeser, input, valgt, flereUdgaver, toUdgaver, gammelId, onGammel }: {
-  l: RedaktionsLinje; laeser: LaeserLinje | undefined; input: UdgaveFaktaInput; valgt: string | null; flereUdgaver: boolean; toUdgaver: boolean;
+function Linje({ l, laeser, laesernesVaerdi, grundlag, input, valgt, flereUdgaver, toUdgaver, gammelId, onGammel }: {
+  l: RedaktionsLinje; laeser: LaeserLinje | undefined; laesernesVaerdi: string | undefined; grundlag: LaeserGrundlag; input: UdgaveFaktaInput; valgt: string | null; flereUdgaver: boolean; toUdgaver: boolean;
   gammelId: string; onGammel: (id: string) => void;
 }) {
   const foedtISlaegten = input.foedtISlaegten === true;
   const navn = faktaTypeNavn(l.faktatype, { foedtISlaegten, fornavne: laeser?.fornavne != null, medSlaegtsnavn: laeser?.valgtNavn?.medSlaegtsnavn === true });
-  // Læserne ser ingen fødenavn-række for en person, der er født i slægten (visningForFoedtISlaegten).
+  // Ikke i faktalisten, når siden åbner; læserne kan stadig se oplysningen et andet sted. En person, der er født i slægten,
+  // har ingen fødenavn-række hos læserne (visningForFoedtISlaegten).
   const skjult = !l.visesForLaesere || (foedtISlaegten && l.faktatype === 'fødenavn');
+  const sesHer = skjult ? hvorLaeserneSer(l, grundlag) : [];
   const stedNavn = l.kunI ? l.stedMaal[0]?.stedNavn : laeser?.sted;
   const sted = stedNavn && !l.vaerdi.toLowerCase().includes(stedNavn.toLowerCase()) ? stedNavn : null;
   const vaerdi = laeser?.daempet ? ogsaaSomTekst(laeser.daempet, input.koen) : l.vaerdi;
@@ -61,13 +70,13 @@ function Linje({ l, laeser, input, valgt, flereUdgaver, toUdgaver, gammelId, onG
           {vaerdi && <span style={laeser?.daempet ? NOTE : { fontSize: 15, color: T.ink, lineHeight: 1.35 }}>{vaerdi}</span>}
           {sted && <span style={NOTE}>{sted}</span>}
           {l.redaktionens && <Maerke staerk>Redaktionens oplysning</Maerke>}
-          {skjult && <Maerke>Vises ikke for læserne</Maerke>}
+          {skjult && sesHer.length === 0 && <Maerke>Vises ikke for læserne</Maerke>}
           {l.spaerret && <Maerke staerk>{SPAERRET[l.spaerret]}</Maerke>}
           {andre.map((t) => <Maerke key={t} staerk>{t}</Maerke>)}
           {flereUdgaver && l.kunI && <Maerke>{`Kun i ${l.kunI.label}`}</Maerke>}
           {flereUdgaver && enige && <span style={NOTE}>{enige}</span>}
         </div>
-        {[laesernesTekst(l, laeser, foedtISlaegten), ...noter, ...andreEgne(l)].filter((t) => t !== null).map((t, i) => <div key={`${i}:${t}`} style={NOTE}>{t}</div>)}
+        {[...sesHer, skjult ? null : laesernesTekst(l, laesernesVaerdi), ...noter, ...andreEgne(l)].filter((t) => t !== null).map((t, i) => <div key={`${i}:${t}`} style={NOTE}>{t}</div>)}
         {kanIkkeRettesHer && (
           <div><Link href={redaktionPersonPath(spaerretMaal?.personId ?? gammelId)} onNavigate={() => onGammel(spaerretMaal?.personId ?? gammelId)} style={LINK}>Se den i den gamle visning</Link></div>
         )}
@@ -77,17 +86,23 @@ function Linje({ l, laeser, input, valgt, flereUdgaver, toUdgaver, gammelId, onG
 }
 
 /** `valgt`: udgaven, linjerne står i (null = alt som én). `kunDenne`: kun den udgave, uden det, de andre har for sig selv. */
-export function LinjeListe({ input, egne, valgt, kunDenne, antalUdgaver, gammelId, onGammel }: {
-  input: UdgaveFaktaInput; egne: ReadonlySet<string>; valgt: string | null; kunDenne: boolean; antalUdgaver: number;
+export function LinjeListe({ grundlag, valgt, kunDenne, antalUdgaver, gammelId, onGammel }: {
+  grundlag: LaeserGrundlag; valgt: string | null; kunDenne: boolean; antalUdgaver: number;
   gammelId: string; onGammel: (id: string) => void;
 }) {
-  const linjer = byggRedaktionsLinjer(input, valgt, egne).filter((l) => !kunDenne || l.kunI === null);
-  const laeserens = new Map(byggUdgaveFakta(input, valgt).linjer.map((l) => [l.noegle, l]));
+  const { input, egne } = grundlag;
+  const alle = byggRedaktionsLinjer(input, valgt, egne);
+  // Den enkelte udgave viser kun sit eget: hverken »Kun i …« eller redaktionens oplysning på en anden udgaves række.
+  const linjer = kunDenne ? alle.filter((l) => l.kunI === null && l.visesForLaesere) : alle;
+  const visning = byggUdgaveFakta(input, valgt);
+  const laeserens = new Map(visning.linjer.map((l) => [l.noegle, l]));
+  const vaerdier = laesernesVaerdier(alle, visning, input.foedtISlaegten === true);
   if (!linjer.length) return <p style={{ ...NOTE, margin: 0 }}>Ingen oplysninger.</p>;
   return (
     <ul style={LISTE}>
       {linjer.map((l) => (
-        <Linje key={l.noegle} l={l} laeser={l.visesForLaesere ? laeserens.get(l.noegle) : undefined} input={input} valgt={valgt}
+        <Linje key={l.noegle} l={l} laeser={l.visesForLaesere ? laeserens.get(l.noegle) : undefined} laesernesVaerdi={vaerdier.get(l.noegle)}
+          grundlag={grundlag} input={input} valgt={valgt}
           flereUdgaver={antalUdgaver > 1} toUdgaver={antalUdgaver === 2} gammelId={gammelId} onGammel={onGammel} />
       ))}
     </ul>

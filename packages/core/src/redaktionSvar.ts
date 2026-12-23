@@ -143,7 +143,7 @@ export function sesPaaSiden(input: UdgaveFaktaInput, ny: NyPaastand, valgt: stri
 }
 
 // private.person_visnings_fakt: faktummet, rækkens navn, titel, fødsel eller død tages fra.
-function visningsFaktum(rows: PublicPersonFactRow[], personId: string, faktatype: string): string | undefined {
+export function visningsFaktum(rows: PublicPersonFactRow[], personId: string, faktatype: string): string | undefined {
   const rang = new Map<string, number[]>();
   for (const r of rows) {
     if (String(r.person_id) !== personId || r.faktatype !== faktatype) continue;

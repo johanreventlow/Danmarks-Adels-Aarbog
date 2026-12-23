@@ -14,7 +14,7 @@ import { konfTekst } from '../data/format';
 import { childrenOf, parentsOf } from '../data/model';
 import { personPath, redaktionPersonPath, redaktionSamletPath } from '../data/nav';
 import type { SourceRow } from '../data/redaktionRead';
-import { oversaetFejl, type Change, type SubmitSvar } from '../data/redaktionWrite';
+import { oversaetFejl, type Change } from '../data/redaktionWrite';
 import type { AppModel } from '../data/types';
 import { T } from '../theme';
 import { useSmalSkaerm } from '../useSmalSkaerm';
@@ -23,16 +23,21 @@ import { LinjeListe } from './LinjeListe';
 import { findGruppe, hentPersonStatus, hentSamlet, type Gruppe, type PersonStatus, type Samlet } from './samletData';
 import { KNAP, LINK, LISTE, Maerke, NOTE, Sektion } from './udseende';
 
+/** En skrivning, der er gennemført. `dryRun` sand = øvetilstand, intet er sendt. */
+export type Gemt = {
+  dryRun: boolean;
+  /** Ekstra linje på netop denne skrivnings kvittering; gør intet, når den er lukket eller afløst af en nyere. */
+  suppler: (tekst: string) => void;
+};
+
 /** Det, siden låner af arbejdsbordet: skrivning med kvittering, vagten over ugemt tekst og fortrydelse. */
 export type SamletKontrakt = {
   dryRun: boolean; sources: SourceRow[]; kildelisteFejl: boolean;
   /** Tæller op efter hver skrivning (også en fortrydelse): siden henter personen igen. */
   revision: number;
-  gem: (c: Change, titel: string) => Promise<SubmitSvar | undefined>;
-  /** false = øvetilstand, intet sendt. Fejl kastes til formularen. */
-  gemOcrFelt: (i: RetOcrFeltInput, tekst: AendringTekst) => Promise<boolean>;
-  /** Ekstra linje på kvitteringen fra sidens seneste skrivning, hvis den stadig står der. */
-  suppler: (tekst: string) => void;
+  gem: (c: Change, titel: string) => Promise<Gemt | undefined>;
+  /** Fejl kastes til formularen. */
+  gemOcrFelt: (i: RetOcrFeltInput, tekst: AendringTekst) => Promise<Gemt>;
   forladSikkert: (videre: () => void) => void;
   fortryd: ReturnType<typeof useFortryd>['fortryd'];
 };
@@ -52,11 +57,12 @@ function GammelLink({ id, onGammel, children = 'Åbn den gamle visning' }: { id:
   return <Link href={redaktionPersonPath(id)} onNavigate={() => onGammel(id)} style={LINK}>{children}</Link>;
 }
 
-function Besked({ tekst, onIgen, knap = 'Prøv igen', children }: { tekst: string; onIgen?: () => void; knap?: string; children?: ReactNode }) {
+// Mens der hentes, bliver beskeden stående. Knappen slås ikke fra: så ville den miste fokus.
+function Besked({ tekst, onIgen, knap = 'Prøv igen', henter = false, children }: { tekst: string; onIgen?: () => void; knap?: string; henter?: boolean; children?: ReactNode }) {
   return (
     <div role="alert" style={ADVARSEL}>
       <span style={{ flex: '1 1 260px' }}>{tekst}</span>
-      {onIgen && <button type="button" onClick={onIgen} style={KNAP}>{knap}</button>}
+      {onIgen && <button type="button" aria-disabled={henter} onClick={() => { if (!henter) onIgen(); }} style={KNAP}>{henter ? 'Henter…' : knap}</button>}
       {children}
     </div>
   );
@@ -77,7 +83,8 @@ export function SamletPerson(p: Props) {
 type Hentet = { samlet: Samlet; status: PersonStatus[] };
 
 // Alt skiftes på én gang: fakta, evidens, leveår og synlighed fra to hentninger må aldrig stå sammen.
-function useHentet(model: AppModel, gruppe: Gruppe, revision: number): { hentet: Hentet | null; fejl: string | null; igen: () => void } {
+function useHentet(model: AppModel, gruppe: Gruppe, revision: number): { hentet: Hentet | null; fejl: string | null; henter: boolean; igen: () => void } {
+  const [henter, setHenter] = useState(true);
   const [hentet, setHentet] = useState<Hentet | null>(null);
   const [fejl, setFejl] = useState<string | null>(null);
   const [forsoeg, setForsoeg] = useState(0);
@@ -86,18 +93,19 @@ function useHentet(model: AppModel, gruppe: Gruppe, revision: number): { hentet:
   useEffect(() => {
     let alive = true;
     const g = gruppeRef.current;
+    setHenter(true);
     Promise.all([hentSamlet(model, g), hentPersonStatus(g.ids)]).then(
-      ([samlet, status]) => { if (alive) { setHentet({ samlet, status }); setFejl(null); } },
-      (e) => { if (alive) setFejl(oversaetFejl(String((e as Error)?.message ?? e))); },
+      ([samlet, status]) => { if (alive) { setHentet({ samlet, status }); setFejl(null); setHenter(false); } },
+      (e) => { if (alive) { setFejl(oversaetFejl(String((e as Error)?.message ?? e))); setHenter(false); } },
     );
     return () => { alive = false; };
   }, [model, revision, forsoeg]); // gruppen følger af modellen og personen, og en ny person er en ny komponent
-  return { hentet, fejl, igen: () => { setFejl(null); setForsoeg((n) => n + 1); } };
+  return { hentet, fejl, henter, igen: () => setForsoeg((n) => n + 1) };
 }
 
 function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProevIgen }: Props & { model: AppModel; gruppe: Gruppe }) {
   const smal = useSmalSkaerm('(max-width: 767px)');
-  const { hentet, fejl, igen } = useHentet(model, gruppe, kontrakt.revision);
+  const { hentet, fejl, henter, igen } = useHentet(model, gruppe, kontrakt.revision);
   const [valg, setValg] = useState<string | null>(null); // null = Samlet
   const nyeste = gruppe.nyesteId;
   const navn = hentet?.status.find((s) => s.id === nyeste)?.navn ?? model.byId[nyeste].name;
@@ -108,7 +116,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     return (
       <div style={SIDE}>
         <Hoved navn={navn} aar="" id={id} nyeste={nyeste} onGammel={onGammel} />
-        {fejl ? <Besked tekst={`Personen kunne ikke hentes. ${fejl}`} onIgen={igen} /> : <Henter />}
+        {fejl ? <Besked tekst={`Personen kunne ikke hentes. ${fejl}`} onIgen={igen} henter={henter} /> : <Henter />}
       </div>
     );
   }
@@ -122,6 +130,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const valgbare = [...kendte.map(({ sourceId, label }) => ({ sourceId, label })),
     ...gruppe.ids.map(udgaveFor).filter((u) => u !== null && !kendte.some((c) => c.sourceId === u.sourceId)).map((u) => ({ sourceId: u!.sourceId, label: u!.label }))]
     .filter((u, i, alle) => alle.findIndex((x) => x.sourceId === u.sourceId) === i);
+  const laesernes = udgaver.filter((u) => kendte.some((c) => c.sourceId === u.sourceId));
   const standard = kendte.find((c) => c === vaelger.chips[vaelger.standard])?.sourceId ?? null;
   const valgt = valgbare.some((u) => u.sourceId === valg) ? valg : null;
   const flere = kendte.length > 1 || valgbare.length > 1;
@@ -150,13 +159,13 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           Personen er koblet til andre poster, men de kan ikke samles, før koblingen er rettet. Her vises kun denne post. Koblingen rettes i den gamle visning.
         </p>
       )}
-      {fejl && <Besked tekst={`Personen kunne ikke hentes igen, så det, du ser, kan være forældet. ${fejl}`} onIgen={igen} knap="Hent igen" />}
+      {fejl && <Besked tekst={`Personen kunne ikke hentes igen, så det, du ser, kan være forældet. ${fejl}`} onIgen={igen} henter={henter} knap="Hent igen" />}
       {model.ufuldstaendig && <Besked tekst="Nogle af slægtens data kunne ikke hentes, så udgaver kan mangle på siden." onIgen={onProevIgen} />}
-      {samlet.evidens === null && <Besked tekst="Redaktionens egne oplysninger kunne ikke hentes. De er ikke mærket på siden, og intet kan rettes her." onIgen={igen} />}
+      {samlet.evidens === null && <Besked tekst="Redaktionens egne oplysninger kunne ikke hentes. De er ikke mærket på siden, og intet kan rettes her." onIgen={igen} henter={henter} />}
       <div style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 3fr) minmax(0, 2fr)', gap: smal ? 0 : 34, alignItems: 'start' }}>
         <div>
           <Sektion titel="Liv">
-            {input ? <LinjeListe input={input} egne={samlet.egne} valgt={valgt ?? standard} kunDenne={valgt !== null} antalUdgaver={flere ? valgbare.length : 1} gammelId={nyeste} onGammel={onGammel} />
+            {input ? <LinjeListe grundlag={{ input, egne: samlet.egne, udgaver: laesernes, raekker: samlet.livsraekker }} valgt={valgt ?? standard} kunDenne={valgt !== null} antalUdgaver={flere ? valgbare.length : 1} gammelId={nyeste} onGammel={onGammel} />
               : <p style={{ ...NOTE, margin: 0, color: T.danger }}>Fakta kunne ikke hentes.</p>}
             {input && detail.stederUkendt && <p style={{ ...NOTE, color: T.danger }}>Stederne kunne ikke hentes, så de mangler på linjerne.</p>}
           </Sektion>
@@ -244,13 +253,12 @@ function Familie({ model, id }: { model: AppModel; id: string }) {
 }
 
 function Historik({ gruppe, kontrakt, raekke, udgaveNavn }: { gruppe: Gruppe; kontrakt: SamletKontrakt; raekke: string | null; udgaveNavn: (id: string) => string }) {
-  const anker = (id: string) => (raekke === id ? { id: 'historik' } : {});
   const flere = gruppe.ids.length > 1;
   return (
-    <Sektion titel="Historik">
+    <Sektion titel="Historik" anker={!flere && raekke === gruppe.ids[0]}>
       {gruppe.ids.map((id) => (
-        <div key={id} {...(flere ? {} : { ...anker(id), tabIndex: -1 })} style={{ marginBottom: 18 }}>
-          {flere && <h3 {...anker(id)} tabIndex={-1} style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 600, color: T.inkSecondary }}>{udgaveNavn(id)}</h3>}
+        <div key={id} style={{ marginBottom: 18 }}>
+          {flere && <h3 {...(raekke === id ? { id: 'historik' } : {})} tabIndex={-1} style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 600, color: T.inkSecondary }}>{udgaveNavn(id)}</h3>}
           <HistorikPanel type="person" id={id} revision={kontrakt.revision} fortryd={kontrakt.fortryd} />
         </div>
       ))}

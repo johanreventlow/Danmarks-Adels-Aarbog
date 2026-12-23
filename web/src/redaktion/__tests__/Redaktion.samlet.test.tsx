@@ -47,6 +47,7 @@ vi.mock('../SamletPerson', async (o) => {
 });
 
 import Redaktion from '../../Redaktion';
+import type { Gemt } from '../SamletPerson';
 import { navigate } from '../../router';
 import { slaaOevetilstandTil } from '../../test/oevetilstand';
 import { GAMMEL, NY, model, raekke, samlet, udskudt } from './fixtur';
@@ -137,36 +138,48 @@ describe('kontrakten', () => {
 
   test('gem skriver, og kun siden henter igen; suppler lægger en linje på netop den kvittering', async () => {
     await aaben();
-    let svar: unknown;
+    let svar: Gemt | undefined;
     await act(async () => { svar = await mocks.kontrakt!.gem(slet, 'Slet oplysning'); });
-    expect(svar).toMatchObject({ dryRun: false });
+    expect(svar!.dryRun).toBe(false);
     await waitFor(() => expect(mocks.hentSamlet).toHaveBeenCalledTimes(2));
     expect(mocks.fetchPersonEvidence).not.toHaveBeenCalled();
     expect(foldede()).toBe(1);
-    act(() => mocks.kontrakt!.suppler('Læserne ser den i leveårene'));
+    act(() => svar!.suppler('Læserne ser den i leveårene'));
     expect(screen.getByRole('status').textContent).toContain('Læserne ser den i leveårene');
   });
-  test('suppler rører ikke en nyere kvittering eller en lukket', async () => {
+  test('suppler rører ikke en nyere kvittering: den første skrivning supplerer sent', async () => {
     await aaben();
-    await act(async () => { await mocks.kontrakt!.gem(slet, 'Slet oplysning'); });
+    ocrSvar = () => ({ data: raekkeSvar, error: null });
+    let foerste: Gemt | undefined; let anden: Gemt | undefined;
+    await act(async () => { foerste = await mocks.kontrakt!.gem(slet, 'Slet oplysning'); });
+    await act(async () => { anden = await mocks.kontrakt!.gemOcrFelt(ocr, tekst); });
+    act(() => foerste!.suppler('Hører til den første'));
+    expect(screen.queryByText(/Hører til den første/)).toBeNull();
+    act(() => anden!.suppler('Hører til den anden'));
+    expect(screen.getByRole('status').textContent).toContain('Hører til den anden');
+  });
+  test('suppler gør intet, når kvitteringen er lukket', async () => {
+    await aaben();
+    let svar: Gemt | undefined;
+    await act(async () => { svar = await mocks.kontrakt!.gem(slet, 'Slet oplysning'); });
     fireEvent.click(screen.getByRole('button', { name: 'Luk' }));
-    act(() => mocks.kontrakt!.suppler('Ekstra'));
-    expect(screen.queryByText('Ekstra')).toBeNull();
+    act(() => svar!.suppler('Ekstra'));
+    expect(screen.queryByText(/Ekstra/)).toBeNull();
   });
   test('gem_ocr_oevetilstand: intet sendes, og kvitteringen siger det', async () => {
     await aaben();
     await slaaOevetilstandTil();
-    let svar: unknown;
+    let svar: Gemt | undefined;
     await act(async () => { svar = await mocks.kontrakt!.gemOcrFelt(ocr, tekst); });
-    expect([svar, kald('red_ret_ocr_felt').length]).toEqual([false, 0]);
+    expect([svar!.dryRun, kald('red_ret_ocr_felt').length]).toEqual([true, 0]);
     expect(kvittering()).toContain('Øvetilstand: ville rette læsningen');
   });
   test('gemOcrFelt gemmer på en nøgle, så »Fortryd« findes, og siden henter igen', async () => {
     await aaben();
     ocrSvar = () => ({ data: raekkeSvar, error: null });
-    let svar: unknown;
+    let svar: Gemt | undefined;
     await act(async () => { svar = await mocks.kontrakt!.gemOcrFelt(ocr, tekst); });
-    expect([svar, kvittering()]).toEqual([true, 'Læsningen er rettet']);
+    expect([svar!.dryRun, kvittering()]).toEqual([false, 'Læsningen er rettet']);
     const noegle = (mocks.rpc.mock.results[mocks.rpc.mock.calls.findIndex((c) => c[0] === 'red_ret_ocr_felt')].value as ReturnType<typeof rpcSvar>).headere['x-daa-handling'];
     await waitFor(() => expect(kald('red_min_handling')[0][1]).toEqual({ p_noegle: noegle }));
     expect(await within(screen.getByRole('status')).findByRole('button', { name: 'Fortryd' })).toBeTruthy();
@@ -197,6 +210,34 @@ describe('kontrakten', () => {
 });
 
 describe('modellen og historikken', () => {
+  test('kvalitetsarkets rækker hentes igen, når siden har rettet et af arkets felter', async () => {
+    window.localStorage.setItem('redaktion.personVisning', 'kvalitetsark');
+    window.history.pushState(null, '', '/redaktion/person');
+    render(<Redaktion />);
+    await waitFor(() => expect(kald('red_person_grid_udsnit')).toHaveLength(1));
+    act(() => navigate(`/redaktion/person/${NY}/samlet`));
+    await paaSiden();
+    ocrSvar = () => ({ data: raekkeSvar, error: null });
+    await act(async () => { await mocks.kontrakt!.gemOcrFelt(ocr, tekst); });
+    act(() => navigate('/redaktion/person'));
+    await waitFor(() => expect(kald('red_person_grid_udsnit')).toHaveLength(2));
+  });
+  test('et nyt køn henter den foldede model igen', async () => {
+    render(<Redaktion />);
+    await paaSiden();
+    await act(async () => { await mocks.kontrakt!.gem({ art: 'fakta', subjektType: 'person', subjektId: NY, felt: 'koen', vaerdi: 'kvinde' }, 'Køn'); });
+    await waitFor(() => expect(foldede()).toBe(2));
+  });
+  test('historikankeret er en overskrift, også når personen kun står i én udgave', async () => {
+    const ene = '900003';
+    window.history.pushState(null, '', `/redaktion/person/${ene}/samlet`);
+    render(<Redaktion />);
+    await paaSiden();
+    await act(async () => { await mocks.kontrakt!.gem({ art: 'sletOplysning', subjektType: 'person', subjektId: ene, assertionId: '900301' }, 'Slet oplysning'); });
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Se historik' }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'));
+    expect(document.activeElement!.textContent).toBe('Historik');
+  });
   test('model_kasseres_efter_samme_som: gruppen hentes på ny, når to personer er koblet andetsteds', async () => {
     render(<Redaktion />);
     await paaSiden();
