@@ -256,8 +256,8 @@ function led(noegle: string, op: string, arg: string): ((r: Raekke) => boolean) 
   return null;
 }
 // De PostgREST-filtre, redaktionens læsninger bruger: eq, neq, in, is, not og or=(kol.eq.x,kol.eq.y). Alt andet (and, filtre på
-// indlejrede kolonner, andre operatorer) afviser læsningen i stedet for at svare for bredt.
-function filtrer(rows: Raekke[], params: URLSearchParams): Raekke[] | null {
+// indlejrede kolonner uden for `indlejret`, andre operatorer) afviser læsningen i stedet for at svare for bredt.
+function filtrer(rows: Raekke[], params: URLSearchParams, indlejret: ReadonlySet<string> = new Set()): Raekke[] | null {
   let ud = rows;
   for (const [noegle, vaerdi] of params) {
     if (UBEROERTE_PARAMETRE.has(noegle)) continue;
@@ -267,7 +267,7 @@ function filtrer(rows: Raekke[], params: URLSearchParams): Raekke[] | null {
       ud = ud.filter((r) => dele.some((d) => d!(r)));
       continue;
     }
-    if (noegle === 'and' || noegle.includes('.')) return null;
+    if (noegle === 'and' || (noegle.includes('.') && !indlejret.has(noegle))) return null;
     const [op = '', ...rest] = vaerdi.split('.');
     const f = led(noegle, op, rest.join('.'));
     if (!f) return null;
@@ -405,7 +405,11 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
     }
     if (req.method() !== 'GET' && req.method() !== 'HEAD') return afvis(route, mock.skrivekald, `${req.method()} ${sti}`);
     const raekker = mock.tabeller[sti];
-    const udvalgt = raekker ? filtrer(raekker, url.searchParams) : null;
+    // Stedernes detaljer hentes med et filter på det faktum, de hører til (fact!inner, #622 trin 4).
+    const udvalgt = sti === 'fact_steddetalje' && raekker
+      ? filtrer(raekker.flatMap((r) => mock.tabeller.fact.filter((f) => f.id === r.fact_id).map((f) => ({ ...r, 'fact.subjekt_type': f.subjekt_type, 'fact.subjekt_id': f.subjekt_id }))),
+        url.searchParams, new Set(['fact.subjekt_type', 'fact.subjekt_id']))
+      : raekker ? filtrer(raekker, url.searchParams) : null;
     if (!udvalgt) return afvis(route, mock.ukendte, `læsning ${sti}?${url.searchParams.toString()}`);
     return svar(route, udvalgt);
   });
