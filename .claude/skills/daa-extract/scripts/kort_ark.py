@@ -717,13 +717,16 @@ def tidligere_svar(runder: list) -> list:
 
 def _forudfyld(runder: list, kort: list, grupper: list) -> "dict | None":
     """Det nye arks `tidligere`: projektejerens egne svar, der stadig passer, og de kort, han har svaret på, men må svare på igen. »Ved ikke« på et kort,
-    importen venter på, tages ikke med: det bad netop om at blive spurgt igen."""
+    importen venter på, tages ikke med: det bad netop om at blive spurgt igen. `fjernet` er gravstenene: de svar og bekræftelser, han har slettet, og de
+    »ved ikke«, der stilles igen (ét trin nyere end svaret selv), så en gammel svarfil ikke giver dem tilbage."""
     if not runder:
         return None
     svar, bekr, igen = _saml(runder, kort, grupper)
     arter = {q["id"]: q["art"] for k in kort for q in k["spoergsmaal"]}
     ved_ikke = sorted(i for i, x in svar.items() if x["valg"] == VED_IKKE and arter[i] not in PERSON_ARTER)
-    return {"svar": {i: x for i, x in svar.items() if x["valg"] is not None and i not in ved_ikke}, "bekraeftelser": {i: x for i, x in bekr.items() if x["valg"]},
+    fjernet = {i: {**x, "valg": None, "tid": x["tid"] + (i in ved_ikke)} for i, x in svar.items() if x["valg"] is None or i in ved_ikke}
+    return {"svar": {i: x for i, x in svar.items() if i not in fjernet}, "bekraeftelser": {i: x for i, x in bekr.items() if x["valg"]},
+            "fjernet": fjernet, "fjernede_bekraeftelser": {i: x for i, x in bekr.items() if not x["valg"]},
             "aendret": sorted(i for i, g in igen.items() if g == "aendret"), "ved_ikke": ved_ikke, "findes_ikke": sum(g != "aendret" for g in igen.values())}
 
 

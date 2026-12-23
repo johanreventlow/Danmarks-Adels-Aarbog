@@ -180,6 +180,8 @@ function flet(x, y) {
   for (const i of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) ud[i] = !har(x, i) ? y[i] : !har(y, i) ? x[i] : foer(x[i], y[i]) ? y[i] : x[i];
   return ud;
 }
+// Det, arket åbnes med: svarene fra de tidligere ark og gravstenene efter dem, han har slettet.
+const start = (t) => t ? { svar: { ...t.svar, ...t.fjernet }, bekraeftelser: { ...t.bekraeftelser, ...t.fjernede_bekraeftelser }, samlet: {} } : { svar: {}, bekraeftelser: {}, samlet: {} };
 /*SLUT*/
 const { ark: ARK, sha: SHA, svar_skema: SKEMA } = JSON.parse(document.getElementById("data").textContent);
 const LAGER = "kort-ark:" + SHA;
@@ -207,7 +209,7 @@ function gem() {
 const valgAf = (id) => S.svar[id] ? S.svar[id].valg : null;
 const nyt = (gammel, valg, binding) => ({ valg, tid: Math.max(Date.now(), (gammel ? gammel.tid : 0) + 1), binding });
 function saet(id, valg) { S = { ...S, svar: { ...S.svar, [id]: nyt(S.svar[id], valg, SPM[id].binding_sha256) } }; }
-S = samle(lagret(), { ...TOM, svar: TIDL ? TIDL.svar : {}, bekraeftelser: TIDL ? TIDL.bekraeftelser : {} });
+S = samle(lagret(), start(TIDL));
 
 function el(tag, klasse, tekst, ...boern) {
   const e = document.createElement(tag);

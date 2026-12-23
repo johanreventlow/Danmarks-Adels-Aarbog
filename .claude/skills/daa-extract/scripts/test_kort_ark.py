@@ -930,6 +930,28 @@ def test_forudfyldt_ark_viser_de_gamle_svar_og_siger_hvad_der_ikke_kom_med():
     assert ka.proev(k, pakke) == []
 
 
+def test_et_fjernet_svar_kommer_ikke_igen_fra_en_gammel_fil(tmp_path):
+    """Projektejeren svarer, fortryder svaret, får et nyt ark og læser så sin gamle svarfil ind: kortet skal stadig være ubesvaret. Det samme gælder et
+    »ved ikke«, som det nye ark stiller igen, og en bekræftelse, han har taget væk."""
+    k, a = kilder(), ark()
+    i1, klausul = _id(a, "identitet", persona_key=P + "I-1"), _id(a, "klausul", record_key="source-evidence:I-5")
+    gammel = svarfil(a, {**alle(a), klausul: next(v["valg"] for v in spm(a, "klausul", record_key="source-evidence:I-5")[0]["valg"])}, GRP(a))
+    ny = copy.deepcopy(gammel)
+    ny["svar"][i1].update(valg=None, tid=2000)
+    ny["svar"][klausul].update(valg=ka.VED_IKKE, tid=2000)
+    ny["bekraeftelser"][GRP(a)[0]].update(valg=None, tid=2000)
+    k["tidligere"] = ka.tidligere_svar([(a, gammel), (a, ny)])
+    b = ark(k)
+    assert not {i1, klausul} & set(b["tidligere"]["svar"]) and set(b["tidligere"]["fjernet"]) == {i1, klausul} and b["tidligere"]["ved_ikke"] == [klausul]
+    for fil in (gammel, ny):
+        ud, = _node(tmp_path, "S.map((f)=>{const s=start(A.tidligere);return {svar:flet(s.svar,f.svar),bekraeftelser:flet(s.bekraeftelser,f.bekraeftelser)}})", b, [fil], [])
+        assert [ud["svar"][i]["valg"] for i in (i1, klausul)] == [None, None] and ud["bekraeftelser"][GRP(b)[0]]["valg"] is None
+        assert sum(x["valg"] is not None for x in ud["svar"].values()) == len(b["tidligere"]["svar"])
+    hentet = {**svarfil(b, {}), **ud}   # filen fra det nye ark, samlet med de gamle ved indlæsningen
+    with pytest.raises(ka.ArkFejl, match="ARK_SVAR_MANGLER: 2 kort"):
+        ka.pakke_af_svar([(a, gammel), (b, {**hentet, "bekraeftelser": svarfil(b, {}, GRP(b), tid=3000)["bekraeftelser"]})], aktuelt=b)
+
+
 def test_bekraeftelsen_gaelder_kun_den_tekst_der_blev_laest():
     k = kilder()
     for m in (GYDA, HYLLE):
