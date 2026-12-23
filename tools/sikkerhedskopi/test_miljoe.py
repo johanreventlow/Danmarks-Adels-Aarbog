@@ -1,4 +1,5 @@
 """Tests for miljoe.py. Alle tests giver deres eget environ og en opdigtet HOME; intet netværk."""
+import json
 import os
 import signal
 import stat
@@ -234,10 +235,10 @@ def test_laas_opretter_rod_og_fil(tmp_path):
 
 
 BARN = """
-import sys, time
+import json, sys, time
 sys.path.insert(0, sys.argv[1])
 import miljoe
-with miljoe.laas(miljoe.laes(dict(__import__("os").environ))):
+with miljoe.laas(miljoe.laes(json.loads(sys.argv[2]))):
     print("taget", flush=True)
     time.sleep(60)
 """
@@ -246,7 +247,7 @@ with miljoe.laas(miljoe.laes(dict(__import__("os").environ))):
 def test_laas_slipper_ved_kill_9(tmp_path):
     e = miljoe_i_test(tmp_path)
     m = laes(e)
-    barn = subprocess.Popen([sys.executable, "-c", BARN, str(MAPPE)], env=e, stdout=subprocess.PIPE, text=True)
+    barn = subprocess.Popen([sys.executable, "-c", BARN, str(MAPPE), json.dumps(e)], stdout=subprocess.PIPE, text=True)
     try:
         assert barn.stdout.readline().strip() == "taget"
         with pytest.raises(Fejl) as fanget:
