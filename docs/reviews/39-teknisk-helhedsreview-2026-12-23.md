@@ -105,7 +105,8 @@ Delt kode, mobil · **høj** · NY · S · [genskabt] · etape
   og årstal forrest på web og mobil. Projektejerens regel fra 15/11 er den modsatte.
 - **Belæg:** `mobile/src/app/redaktion/sammenlign.tsx:112-113` sender altid den valgte (nyeste) udgave som den, der lægges ind. Web fik
   `sammeSomRetning` (`web/src/data/sammenlign.ts:22-29`), mobilen gjorde ikke. Databasen gemte retningen, som den blev sendt.
-- **Rettelse:** Flyt `sammeSomRetning` til `@daa/core`, og brug den begge steder. Om der allerede ligger forkert vendte koblinger i prod, er ikke talt endnu. En forkert kobling kan fjernes igen.
+- **Rettelse:** Flyt `sammeSomRetning` til `@daa/core`, og brug den begge steder. I prod er ingen af de 532 koblinger, hvor begge udgavers år
+  kendes, vendt forkert; for 286 mangler året på mindst én side, så de kan ikke afgøres sådan. En forkert kobling kan fjernes igen.
 
 ### R39-04 · Fortryd og almindelige rettelser kan stadig låse hinanden ✔
 Database · **høj** før redaktør nummer to · DELVIST #397 R37B-6 · M · [genskabt]
@@ -182,7 +183,7 @@ Database · **høj** før redaktør nummer to · DELVIST #397 R37B-6 · M · [ge
 
 - **R39-07 · Intet forhindrer to »forældre«-rubrikker på samme person** · middel · NY · S · [genskabt] ✔
   - Registrerer to redaktører hver sin kildes forældre samtidig, opstår to rubrikker, og senere valg rammer en tilfældig. Koden finder eller opretter uden
-    lås (`schema.sql:11841-11851`). Tilføj et unikt indeks efter en optælling. Selve stamtræet er beskyttet af en anden regel.
+    lås (`schema.sql:11841-11851`). Der er ingen dubletter i prod i dag, så et unikt indeks kan tilføjes uden oprydning. Selve stamtræet er beskyttet af en anden regel.
 - **R39-05 · Personens viste navn eller år kan falde tilbage til en gammel værdi** · middel · NY · S · [genskabt] ✔
   - To næsten samtidige rettelser af samme person lykkes begge, men lister og søgning viser det gamle. Den gemte konklusion er rigtig.
     `regen_person_visning` (`schema.sql:9431-9494`) låser ikke personen, før den regner
@@ -206,7 +207,7 @@ R39-01, 02 og 04 står i afsnit 3. Desuden:
     sammenligningen. At et gentaget kald ikke laver dubletter, er et bevidst valg og skal blive.
 - **R39-56 · »Slet (kan fortrydes)« kan ende i en rå databasefejl** · middel · NY · S-M · [genskabt] ✔ · etape
   - Er personen nogensinde foreslået som match til en bogpost, siger forhåndsvisningen, at sletningen kan lade sig gøre, men databasen afviser den på engelsk.
-    Intet ødelægges, men eneste vej videre er »Slet helt«, som ikke kan fortrydes. `red_slet_person` (`schema.sql:10318`) kender ikke
+    Det gælder op til 170 synlige personer i dag. Intet ødelægges, men eneste vej videre er »Slet helt«, som ikke kan fortrydes. `red_slet_person` (`schema.sql:10318`) kender ikke
     `source_persona_identity_candidate` (1785). Lad forhåndsvisningen sige det på dansk; slet ikke forslagene, for de er en del af sporet.
 - **R39-15 · »Flyt barn op/ned« flytter forkert og ændrer intet for læseren** · middel · NY · S · [målt] · etape
   - Uden tal på søskende hopper barnet øverst, og læserens stamtræ følger bogens numre. Anbefalet: fjern pilene på web og mobil.
@@ -232,7 +233,7 @@ Fire af de nye er efterprøvet lokalt med opdigtede data.
   - Over 1.000 rækker kan en ejer mangle eller stå to gange. Der er 795 ejerforhold, så næste slægt passerer sandsynligvis grænsen.
     `packages/core/src/getAll.ts:5-9` kræver `.order`, som mangler i `web/src/data/public.ts:117-120, 149`. Under en times arbejde med en test, der fanger det.
 - **R39-09 · Familiearket kan tavst mangle kilder over 1.000** · middel · NY · S · [kode] ✔ · etape
-  - `web/src/data/familieArk.ts:152-155` henter alle kildehenvisninger til vielser i ét kald uden sider. Antallet i prod er ikke talt endnu; er det nær 1.000, er fundet højt.
+  - `web/src/data/familieArk.ts:152-155` henter alle kildehenvisninger til vielser i ét kald uden sider. Der er 560 i prod, så intet mangler i dag; næste slægter kan nå grænsen.
 - **R39-17 · Præsenslisten fryser ved flere personer** · middel · NY · S · [målt] · etape
   - 0,5 s ved 2.000 personer, 9 s ved 8.000. `parSkilsmisse` (`packages/core/src/skilsmisse.ts:40-55`) løber alle ægteskaber igennem for hver ægtefælle. Byg ét
     opslag pr. model. Kun redaktører ser siden.
@@ -279,7 +280,7 @@ uden at have kørt. Hullet er forbindelsen mellem app og database (R39-22).
 
 | Id | Fund | Mærke |
 |---|---|---|
-| R39-39 | Rettes en historie, nulstilles koblinger til faktum, relation og historisk begivenhed (`schema.sql:10178`; web og mobil sender dem ikke). Findes der historier med koblinger i prod, er fundet højt; det er ikke talt endnu | NY, etape |
+| R39-39 | Rettes en historie, nulstilles koblinger til faktum, relation og historisk begivenhed (`schema.sql:10178`; web og mobil sender dem ikke). Der er ingen historier i prod endnu, så intet er tabt | NY, etape |
 | R39-40 | Et langsomt svar kan lægge en netop slettet person tilbage på redaktionens liste (`Redaktion.tsx:971, 1818-1819`) | NY, etape |
 | R39-41 | Sessionslogikken findes to gange på web (`Folgesvend.tsx:110-224`, `Redaktion.tsx:277-360`) | NY |
 | R39-42 | Fejler billedopslaget, mangler billeder i teksten uden besked (`NarrativRenderer.tsx:64`) | NY |
@@ -376,4 +377,5 @@ Et forslag, ikke en beslutning. Sikkerhedsfundenes plads står i det materiale, 
 - **Importen:** kæden er ikke kørt, og de gamle SQL-ceremonier er ikke efterprøvet enkeltvis.
 - **Testdækning i procent** er ikke målt, og tests er ikke prøvet ved at ødelægge kode med vilje.
 - **Vercels og Supabases indstillinger**, og om der findes kopier uden for maskinen, kan ikke ses fra koden.
-- **Optællinger i prod:** venter på to slægtsimporter, så der ikke læses, mens der skrives. De tilføjes her og ændrer højst alvoren af R39-03, 07, 09, 39 og 56 og af ét sikkerhedsfund.
+- **Optællinger i prod:** kørt 23/12 (kun antal, læsende) mellem to små slægtsimporter, så tallene kan stige lidt. Én optælling mangler; den kan ændre
+  alvoren af ét sikkerhedsfund.
