@@ -668,6 +668,30 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 - **Dødskortets svar vinder over dødsreglen (22/12).** Er reglen opfyldt, men er kortet på et hvilket som helst grundlag besvaret med andet end »afdoed«, stopper kæden med
   `MANIFEST_DOEDSREGEL_MODSIGER_SVAR` (led A og tillægget). Vejen ud er `opret_ikke` eller at fjerne svaret bevidst.
 - **Slægtsteksterne (22/12).** De tre indledende tekster beskriver slægten, ikke en person, og får hovedpostdispositionen `ikke_oprettet`. Ingen undtagelse i `import_daekning`.
+- **Ethvert svar har virkning, eller kæden stopper (review af 80200407, 23/12).** Et svar uden læser, uden modpart eller i strid med et andet stopper med nøglen, før hovedgodkendelsen fryses
+  (svar om ægtefæller: før tillægget fryses). Undtagelsen er et svar, et andet svar gør overflødigt: det vises som `ubrugte_svar` på trinnets rapportpost (`art`, `noegle`, `grund`).
+
+  | Svar (`klasse`; nøgle) | Læses af | Ved modsigelse eller ukendt nøgle |
+  |---|---|---|
+  | Identitet, hovedpost (`identity_rule`; persona) | gate A, godkendelsen, S5, identitetsreglen | `ny_person` eller `klynge` sammen med `prod_person` eller `ikke_oprettet`, eller en person sammen med »nej«: kort med de svar, der passer (`kort_samme`, `opret_ikke`) |
+  | Identitet, ægtefælle (`identity_rule`; `<post>#rel-…`) | gate B, tillægget, `identitetsregel-aegtefaelle` | Vielsen disponeret eller posten `ikke_oprettet`: `KAEDE_SVAR_MODSIGES`. Ikke i tillægget (også et tomt): `KAEDE_SVAR_UKENDT_NOEGLE` |
+  | Dødskort, hovedpost (`person_from_persona`; record) | godkendelsen, S5 | »nej« kræver `opret_ikke` (kort, ellers `MANIFEST_IDENTITET_NEJ`); mod dødsreglen `MANIFEST_DOEDSREGEL_MODSIGER_SVAR`; »afdoed« på en post, der tages ud: ubrugt |
+  | Dødskort, ægtefælle (`person_from_persona`; persona) | tillægget | Som ovenfor; »nej« giver `aegteskab: ikke_oprettet`. Ikke i tillægget: `KAEDE_SVAR_UKENDT_NOEGLE` |
+  | Slægt (`disposition`; record) | S5, medlemskaber | Stilles kun for poster, der oprettes selv; et svar for en post, der bindes til en anden person eller tages ud: ubrugt |
+  | `hovedpost` (`disposition`; record) | godkendelsen, `daekning` | Se identitet. `prod_person` + `opret_ikke` beholder grunden `prod_person` |
+  | `aegteskab: <grund>` (`disposition`; vielsesnøgle) | godkendelsen; relationsudvælgerne, tillægget og `daekning` udelader vielsen | Forældet nøgle: `KAEDE_SVAR_UKENDT_NOEGLE` med den nuværende |
+  | `aegteskab: familie` | tillægget (skriver selv rækken) | Posten `ikke_oprettet`, eller ægtefællen `opret_ikke`/»nej«: `KAEDE_SVAR_MODSIGES` |
+  | `klausul: <grund>-<n>` (`disposition`; forekomst) | godkendelsen, `daekning` | Større end de frie markører: `KAEDE_SVAR_FOR_MANGE_MARKOERER`, som viser vielsen, når klausulen har et forslag; mindre: `venter_paa_daekning` |
+  | Køn: `lad_staa_tom` (`koen_rule`; persona) | trinnet `koen` | Giver titlerne nu et entydigt køn: `KAEDE_SVAR_MODSIGES` ved `koen` (rettes i pakken; kønnet er ikke skrevet). Ingen titel eller køn sat: ubrugt |
+  | Krydstjek: `hold_tilbage`, `par_forkert` (egen fil; record) | porten før S4, `byg_godkendelse_input.py` | Uden aktuel afvigelse: `KAEDE_KRYDSTJEK_SVAR_FORAELDET` før S4 (før blev posten placeret alligevel) |
+  | L1a-afgørelser (previewets nøgler) | manifestbyggerne | `MANIFEST_FORAELDEDE_AFGOERELSER` |
+  | Alt andet i L1b-pakken | ingen | `KAEDE_SVAR_UDEN_LAESER` |
+
+  - Kontrollen bruger det nye felt `noegler` i `udvaelg_godkendelse.sql` (kun nøgler og tal). Et grundlag, der er frosset uden feltet, springer nøglekontrollen over; svarene er så skrevet efter den gamle regel.
+  - **Frosne godkendelser:** `prod_person` + `opret_ikke` giver nu en anden række, og slægtssvar for bundne poster skrives ikke. En hovedgodkendelse, der er frosset før ændringen med sådanne svar, stopper med
+    `KAEDE_GODKENDELSE_AENDRET`; er den ikke skrevet, slettes de frosne filer, og den bygges igen.
+  - Tages en post med `prod_person` ud af en klynge, oprettes klyngens øvrige medlemmer stadig. Er de samme person som den i databasen, skal de også have `kort_samme`.
+  - **Test:** forløbet `svar` i `test-import-tillaeg.py`: ingen dublet og ingen ægtefælle, og begge udgange af kortet fører til en skrevet import.
 
 ## 9. Målekørslen på en kopi (køreplan, ikke kørt)
 
