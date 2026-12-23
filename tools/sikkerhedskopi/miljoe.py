@@ -55,6 +55,7 @@ class Miljoe:
     sftp: Sftp
     age_noeglefil: Path
     arv: dict[str, str] = field(default_factory=dict)  # det arvede miljø uden forbindelsesværdier
+    age_modtager: str | None = None  # kun i testtilstand: den offentlige nøgle, der skal bruges
 
     def __repr__(self) -> str:
         return f"Miljoe(test={self.test})"
@@ -167,6 +168,8 @@ def _test(e: Mapping[str, str], arv: dict[str, str]) -> Miljoe:
         raise Fejl("IKKE_LOKAL", "SUPABASE_URL skal være http://127.0.0.1")
     if not e.get("SIKKERHEDSKOPI_AGE_NOEGLE"):
         raise Fejl("AGE_OPSAETNING", "SIKKERHEDSKOPI_AGE_NOEGLE mangler")
+    if not e.get("SIKKERHEDSKOPI_AGE_MODTAGER"):
+        raise Fejl("AGE_OPSAETNING", "SIKKERHEDSKOPI_AGE_MODTAGER mangler")
     sftp = _sftp(e, e["HOME"])
     if sftp.host != "127.0.0.1":
         raise Fejl("IKKE_LOKAL", "SFTP_HOST skal være 127.0.0.1")
@@ -176,7 +179,7 @@ def _test(e: Mapping[str, str], arv: dict[str, str]) -> Miljoe:
     return Miljoe(
         rod=rod, test=True, pg={n: e[n] for n in PG_NAVNE if e.get(n)},
         storage_url=url.rstrip("/"), storage_noegle=_noegle(e.get("SUPABASE_SERVICE_ROLE")),
-        sftp=sftp, age_noeglefil=age, arv=arv,
+        sftp=sftp, age_noeglefil=age, arv=arv, age_modtager=e["SIKKERHEDSKOPI_AGE_MODTAGER"],
     )
 
 

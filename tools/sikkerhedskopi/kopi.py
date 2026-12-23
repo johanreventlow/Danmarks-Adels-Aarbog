@@ -1,0 +1,562 @@
+"""Tager én komplet kopi: dump, billeder, kryptering, server, kontrol, kvittering og oprydning.
+
+Rækkefølgen er vigtig. Intet får sit rigtige navn, før pakken er hentet tilbage fra serveren og kontrolleret, og intet
+gammelt slettes, før den nye kopi er god begge steder. Udskriften rummer kun koder og antal.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import tarfile
+import tempfile
+import time
+import traceback
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import BinaryIO, Callable, TypeVar
+
+import dumplaeser
+import programmer
+import regler
+import storage
+from fjernlager import Fjernlager, kopi_navn, midlertidigt, tolk
+from miljoe import Fejl, Miljoe, laas
+from programmer import PROGRAMMER  # noqa: F401  (testene erstatter programmerne her)
+
+T = TypeVar("T")
+MIN_LEDIG = 2 * 10**9
+NET_PAUSE, NET_FORSOEG = 30, 10  # sekunder og antal nye forsøg: 5 minutter
+MAKS_KVITTERING = 65536
+MAKS_FEJL = 10  # så mange filer må fejle, før et forsøg opgives
+STYK = 1 << 20
+TABELLER = {
+    "public.person": "person", "public.fact": "fact", "public.media": "media", "auth.users": "konti",
+    "public.change_set": "change_set", "public.change_event": "change_event", "public.media_variant": None}
+# Et dødt net opdages på et par minutter. Adgangskoden og resten af forbindelsen kommer fra miljøet.
+PG_FORBINDELSE = "keepalives_idle=30 keepalives_interval=10 keepalives_count=6"
+
+
+class _Bem:
+    """BEMÆRK-linjer: koden og et antal, aldrig andet."""
+
+    def __init__(self):
+        self.koder: list[str] = []
+
+    def __call__(self, kode: str, antal: int = 1) -> None:
+        print(f"BEMÆRK {kode}: {antal}", flush=True)
+        self.koder.append(kode)
+
+
+class _Sum:
+    """Regner sha256 af det, der løber igennem."""
+
+    def __init__(self, fil: BinaryIO):
+        self._fil, self._sha = fil, hashlib.sha256()
+
+    def write(self, b) -> int:
+        self._sha.update(b)
+        self._fil.write(b)
+        return len(b)
+
+    def read(self, n: int = -1) -> bytes:
+        b = self._fil.read(n)
+        self._sha.update(b)
+        return b
+
+    def hex(self) -> str:
+        return self._sha.hexdigest()
+
+
+def _sha(fil: BinaryIO) -> tuple[str, int]:
+    sha, antal = hashlib.sha256(), 0
+    while b := fil.read(STYK):
+        sha.update(b)
+        antal += len(b)
+    return sha.hexdigest(), antal
+
+
+def _sha_fil(sti: Path) -> tuple[str, int]:
+    with sti.open("rb") as f:
+        return _sha(f)
+
+
+# --- kvitteringer ------------------------------------------------------------------------------------------------------
+def _kvittering(raa: bytes, navn: str, tid: datetime) -> dict | None:
+    """Kvitteringen til kopien `navn`, eller None, hvis den er ugyldig eller hører til en anden kopi."""
+    try:
+        k = json.loads(raa)
+        kopi = regler.fra_kvittering(k, None)
+    except (ValueError, RecursionError):
+        return None
+    return k if kopi.navn == navn and kopi.tid == tid else None
+
+
+def _lokale(m: Miljoe) -> tuple[list[dict], int]:
+    """Gyldige kvitteringer og antallet af ugyldige."""
+    gyldige, ugyldige = [], 0
+    mappe = m.rod / "kopier"
+    for fil in sorted(mappe.iterdir()) if mappe.is_dir() else []:
+        t = tolk(fil.name)
+        if not t or t[1] != "kvittering" or fil.is_symlink() or not fil.is_file():
+            continue
+        k = _kvittering(fil.read_bytes(), t[0], t[2]) if fil.stat().st_size <= MAKS_KVITTERING else None
+        if k is None:
+            ugyldige += 1
+            continue
+        kopien = mappe / t[0]
+        fundet = kopien.stat().st_size if kopien.is_file() and not kopien.is_symlink() else None
+        gyldige.append({**k, "bytes_fundet": fundet})
+    return gyldige, ugyldige
+
+
+def _fjerne(fjern: Fjernlager) -> tuple[list[dict], int]:
+    gyldige, ugyldige = [], 0
+    liste = fjern.liste()
+    with tempfile.TemporaryDirectory() as mappe:
+        for navn, stoerrelse in sorted(liste.items()):
+            kopien, art, tid = tolk(navn)
+            if art != "kvittering":
+                continue
+            k = None
+            if stoerrelse <= MAKS_KVITTERING:
+                fjern.hent(navn, Path(mappe) / "k")  # kan den ikke hentes, stoppes der: det er ikke en ugyldig kvittering
+                k = _kvittering((Path(mappe) / "k").read_bytes(), kopien, tid)
+            if k is None:
+                ugyldige += 1
+            else:
+                gyldige.append({**k, "bytes_fundet": liste.get(kopien)})
+    return gyldige, ugyldige
+
+
+def lokale(m: Miljoe) -> list[dict]:
+    """Kvitteringerne på maskinen. `bytes_fundet` (None, hvis kopien mangler) gives til regler.fra_kvittering."""
+    return _lokale(m)[0]
+
+
+def fjerne(m: Miljoe) -> list[dict]:
+    """Som lokale(), men på serveren."""
+    return _fjerne(Fjernlager(m))[0]
+
+
+def _kopier(kvitteringer: list[dict]) -> list[regler.Kopi]:
+    return [regler.fra_kvittering(k, k["bytes_fundet"]) for k in kvitteringer]
+
+
+# --- klar-tjek ---------------------------------------------------------------------------------------------------------
+def _ryd_arbejde(m: Miljoe) -> None:
+    """Fjerner alle kørslers mapper i arbejde/. Kaldes kun med låsen holdt."""
+    arbejde = m.rod / "arbejde"
+    if arbejde.is_symlink():
+        raise Fejl("RESTER", "arbejde/ er en genvej")
+    if not arbejde.exists():
+        return
+    for _ in range(3):  # et program fra en dræbt kørsel kan stadig skrive
+        rester = [p for p in arbejde.iterdir() if p.is_dir() and not p.is_symlink()]
+        for p in rester:
+            shutil.rmtree(p, ignore_errors=True)
+        if not any(p.exists() for p in rester):
+            return
+        time.sleep(0.2)
+    raise Fejl("RESTER", "ukrypterede filer i arbejde/ kunne ikke slettes")
+
+
+def _ny_arbejdsmappe(m: Miljoe, nu: datetime) -> Path:
+    """Kørslens egen mappe, undtaget fra Time Machine, før der skrives noget i den.
+
+    tmutil kan være mange sekunder om det (målt 23/12: 11 s).
+    """
+    a = m.rod / "arbejde" / f"{nu:%Y%m%dT%H%M%SZ}-{os.getpid()}"
+    a.parent.mkdir(mode=0o700, exist_ok=True)
+    a.mkdir(mode=0o700)
+    programmer.kald("TIME_MACHINE", "tmutil", "addexclusion", str(a), env=m.arv, tid=180)
+    _, svar = programmer.kald("TIME_MACHINE", "tmutil", "isexcluded", str(a), env=m.arv, tid=180)
+    if not svar.startswith("[Excluded]"):
+        raise Fejl("TIME_MACHINE", "arbejdsmappen er ikke undtaget fra Time Machine")
+    return a
+
+
+def _passer(m: Miljoe, modtager: str) -> bool:
+    if m.test:
+        return bool(modtager) and modtager == m.age_modtager
+    return re.fullmatch(r"age17f59[0-9a-z]{50}q0e7", modtager) is not None
+
+
+def _modtager(m: Miljoe, a: Path) -> str:
+    _, svar = programmer.kald("NOEGLE", "age-keygen", "-y", str(m.age_noeglefil), env=m.arv, mappe=a, tid=60)
+    if not _passer(m, svar.strip()):
+        raise Fejl("NOEGLE", "nøglefilen hører ikke til den aftalte offentlige nøgle")
+    return svar.strip()
+
+
+def _med_net(handling: Callable[[], T]) -> T:
+    """Nettet kan mangle lidt efter vågeblus."""
+    for _ in range(NET_FORSOEG):
+        try:
+            return handling()
+        except Fejl:
+            time.sleep(NET_PAUSE)
+    return handling()
+
+
+def _database_klar(m: Miljoe, a: Path) -> None:
+    programmer.kald("DATABASE", "psql", "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", "SELECT 1",
+                    "-d", PG_FORBINDELSE, env=m.barnemiljoe(), mappe=a, tid=60)
+
+
+# --- database ----------------------------------------------------------------------------------------------------------
+def _dump(m: Miljoe, a: Path) -> Path:
+    fil = a / "db.dump"
+    programmer.kald("DUMP", "pg_dump", "-Fc", "--no-password", "--lock-wait-timeout=60s", "-f", str(fil),
+                    "-d", PG_FORBINDELSE, env=m.barnemiljoe(), mappe=a)
+    return fil
+
+
+def _laes_dump(m: Miljoe, a: Path, dump: Path) -> tuple[dict[str, int], list[dict], list[dict]]:
+    """Antal rækker samt de felter, afstemningen bruger, fra media og media_variant."""
+    # En tom tabel giver ingen rækker, så om tabellen er med, læses af indholdsfortegnelsen.
+    _, toc = programmer.kald("DUMP", "pg_restore", "-l", str(dump), env=m.arv, mappe=a)
+    med = {f"{s}.{t}" for s, t in re.findall(r"^[0-9]+; [0-9]+ [0-9]+ TABLE DATA (\S+) (\S+) ", toc, re.M)}
+    if mangler := TABELLER.keys() - med:
+        raise Fejl("DUMP", f"{len(mangler)} af de nødvendige tabeller er ikke med i dumpet")
+
+    antal = {n: 0 for n in TABELLER.values() if n}
+    medier: list[dict] = []
+    varianter: list[dict] = []
+
+    def laes(ud: BinaryIO) -> None:
+        # newline="\n": U+2028 og \r i teksten må ikke dele en linje.
+        for tabel, r in dumplaeser.raekker(io.TextIOWrapper(ud, encoding="utf-8", newline="\n")):
+            if navn := TABELLER.get(tabel):
+                antal[navn] += 1
+            if tabel == "public.media":
+                medier.append({n: r[n] for n in ("id", "bucket", "storage_path", "byte_size", "sha256", "upload_status")})
+            elif tabel == "public.media_variant":
+                varianter.append({n: r[n] for n in ("media_id", "storage_path", "byte_size")})
+
+    try:
+        programmer.laes_fra("DUMP", "pg_restore", "-a", "-f", "-", str(dump), env=m.arv, mappe=a, laeser=laes)
+    except (ValueError, KeyError):  # også ugyldig UTF-8; teksten kan rumme data og gives ikke videre
+        raise Fejl("DUMP", "dumpets rækker kan ikke læses") from None
+    programmer.kald("DUMP", "pg_restore", "-f", "/dev/null", str(dump), env=m.arv, mappe=a)
+    return antal, medier, varianter
+
+
+def _krav(medier: list[dict], varianter: list[dict]) -> tuple[list[tuple[str, str, str | None]], dict, int]:
+    """De filer, klare medier skal have, deres byte_size, og antallet af klare medier helt uden sti."""
+    klare = {r["id"]: r for r in medier if r["upload_status"] == "klar"}
+    krav, stoerrelser = [], {}
+    for r in klare.values():
+        if r["storage_path"]:
+            krav.append((r["bucket"], r["storage_path"], r["sha256"]))
+            stoerrelser[r["bucket"], r["storage_path"]] = r["byte_size"]
+    for r in varianter:
+        if r["media_id"] in klare:  # en variant ligger i sit medies bøtte
+            noegle = (klare[r["media_id"]]["bucket"], r["storage_path"])
+            krav.append((*noegle, None))
+            stoerrelser[noegle] = r["byte_size"]
+    return krav, stoerrelser, sum(not r["storage_path"] for r in klare.values())
+
+
+# --- billeder ----------------------------------------------------------------------------------------------------------
+def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict]:
+    """Alle filer i alle bøtter til filer/<bøtte>/<løbenummer>. Giver listen og {(bøtte, sti): (navn, sha256, bytes)}."""
+    listet: set[tuple[str, str]] = set()
+    hentet: dict[tuple[str, str], tuple[str, str, int]] = {}
+    mappe.mkdir()
+    for boette in storage.boetter(m):
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]*", boette):
+            raise Fejl("FILER", "en bøtte har et navn, der ikke kan bruges som mappe")
+        (mappe / boette).mkdir(exist_ok=True)
+        listet |= {(boette, sti) for sti in storage.list_filer(m, boette)}
+    for nr, (boette, sti) in enumerate(sorted(listet), 1):
+        maal = mappe / boette / str(nr)
+        try:
+            sha = storage.hent(m, boette, sti, maal)
+        except (Fejl, storage.FindesIkke):
+            if nr - len(hentet) >= MAKS_FEJL:
+                break
+            continue
+        hentet[boette, sti] = (f"filer/{boette}/{nr}", sha, maal.stat().st_size)
+    return listet, hentet
+
+
+def _filer(m: Miljoe, a: Path, krav: list) -> tuple[dict, regler.Afstemning]:
+    """Ét nyt forsøg med en ny liste: en fil kan være kommet til eller slettet undervejs."""
+    mappe = a / "filer"
+    for sidste in (False, True):
+        if mappe.exists():
+            shutil.rmtree(mappe)
+        try:
+            listet, hentet = _hent_alle(m, mappe)
+        except Fejl:
+            if sidste:
+                raise
+            continue
+        afst = regler.afstem(krav, listet, {n: sha for n, (_, sha, _) in hentet.items()})
+        tom = bool(krav) and not listet
+        if afst.godkendt and not tom:
+            return hentet, afst
+    if tom:
+        raise Fejl("FILER", "Storage er tom, men databasen har klare medier")
+    raise Fejl("FILER", f"ikke hentet: {afst.ikke_hentet}, forkert kontrolsum: {afst.forkert_sum}")
+
+
+# --- pakken ------------------------------------------------------------------------------------------------------------
+def _pak(m: Miljoe, a: Path, modtager: str, filer: dict[str, Path], indhold: bytes, nu: datetime) -> tuple[Path, str]:
+    """Samler og krypterer uden at skrive pakken ukrypteret. Giver filen og sha256 af den ukrypterede pakke."""
+    ud = a / "pakke.age"
+
+    def skriv(ind: BinaryIO) -> str:
+        stroem = _Sum(ind)
+        with tarfile.open(fileobj=stroem, mode="w|") as tar:
+            def tilfoej(navn: str, fil: BinaryIO, stoerrelse: int) -> None:
+                post = tarfile.TarInfo(navn)
+                post.size, post.mode, post.mtime = stoerrelse, 0o600, int(nu.timestamp())
+                tar.addfile(post, fil)
+            for navn, sti in filer.items():
+                with sti.open("rb") as f:
+                    tilfoej(navn, f, os.fstat(f.fileno()).st_size)
+            tilfoej("indhold.json", io.BytesIO(indhold), len(indhold))
+        return stroem.hex()
+
+    sha = programmer.skriv_til("KRYPTERING", "age", "-r", modtager, "-o", str(ud), env=m.arv, mappe=a, skriver=skriv)
+    return ud, sha
+
+
+def _ens(a: Path, b: Path) -> bool:
+    with a.open("rb") as fa, b.open("rb") as fb:
+        while True:
+            x, y = fa.read(STYK), fb.read(STYK)
+            if x != y:
+                return False
+            if not x:
+                return True
+
+
+def _kontroller_pakke(m: Miljoe, a: Path, krypteret: Path, sha_pakke: str, indhold: bytes) -> None:
+    """Låser den hentede fil op og holder hver fil op mod pakkens egen indholdsliste."""
+    def laes(ud: BinaryIO) -> tuple[str, dict, bytes]:
+        stroem, fundet, liste = _Sum(ud), {}, b""
+        with tarfile.open(fileobj=stroem, mode="r|") as tar:
+            for post in tar:
+                fil = tar.extractfile(post) if post.isreg() else None
+                if fil is None or post.name in fundet:
+                    raise ValueError
+                if post.name == "indhold.json":
+                    liste = fil.read()
+                    fundet[post.name] = None
+                else:
+                    fundet[post.name] = _sha(fil)
+        while stroem.read(STYK):
+            pass
+        return stroem.hex(), fundet, liste
+
+    try:
+        sha, fundet, liste = programmer.laes_fra("RUNDTUR", "age", "-d", "-i", str(m.age_noeglefil), str(krypteret),
+                                                 env=m.arv, mappe=a, laeser=laes)
+        i = json.loads(liste)
+        ventet = {f"filer/{f['boette']}/{nr}": (f["sha256"], f["bytes"]) for nr, f in i["filer"].items()}
+        ventet |= {"db.dump": (i["db"]["sha256"], i["db"]["bytes"]), "indhold.json": None}
+    except (ValueError, KeyError, TypeError, AttributeError, tarfile.TarError, EOFError):
+        raise Fejl("RUNDTUR", "pakken fra serveren kan ikke læses") from None
+    if sha != sha_pakke or liste != indhold or fundet != ventet:
+        raise Fejl("RUNDTUR", "pakken fra serveren rummer ikke det, der blev lagt i den")
+
+
+def _commit(m: Miljoe) -> str:
+    """main, som repoet kender den. Uden repo er det "ukendt"; det stopper aldrig en kopi."""
+    env = {k: x for k, x in m.arv.items() if not k.startswith("GIT_")}
+    try:
+        _, svar = programmer.kald("GIT", "git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "origin/main",
+                                  env=env, tid=20)
+    except Fejl:
+        return "ukendt"
+    return svar.strip() if re.fullmatch(r"[0-9a-f]{40}", svar.strip()) else "ukendt"
+
+
+# --- færdiggørelse -----------------------------------------------------------------------------------------------------
+def _paa_disken(sti: Path) -> None:
+    """Først når data ligger fast på disken, må noget andet slettes."""
+    fd = os.open(sti, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+        if hasattr(fcntl, "F_FULLFSYNC") and sti.is_file():
+            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+    finally:
+        os.close(fd)
+
+
+def _send_og_kontroller(m: Miljoe, a: Path, fjern: Fjernlager, navn: str, pakke: Path, sha_pakke: str,
+                        indhold: bytes, kvittering: dict) -> None:
+    """Giver først filerne deres rigtige navne, når rundturen er kontrolleret. Kvitteringen altid før kopien."""
+    kvit = navn + ".json"
+    kvit_fil = a / "kvittering.json"
+    kvit_fil.write_text(json.dumps(kvittering, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    retur = a / "retur.age"
+    try:
+        fjern.send(pakke, midlertidigt(navn))
+        fjern.hent(midlertidigt(navn), retur)
+        if not _ens(pakke, retur):
+            raise Fejl("RUNDTUR", "filen på serveren er ikke den, der blev sendt")
+        _kontroller_pakke(m, a, retur, sha_pakke, indhold)
+        fjern.send(kvit_fil, midlertidigt(kvit))
+        fjern.omdoeb(midlertidigt(kvit), kvit)
+        fjern.omdoeb(midlertidigt(navn), navn)
+    except Fejl:
+        for rest in (navn, kvit):  # en halv fil må ikke fylde på serveren; lykkes det ikke, ryddes den efter 2 dage
+            try:
+                fjern.slet(midlertidigt(rest))
+            except Fejl:
+                pass
+        raise
+    kopier = m.rod / "kopier"
+    for fra, til in ((kvit_fil, kvit), (pakke, navn)):
+        fra.chmod(0o600)
+        _paa_disken(fra)
+        os.replace(fra, kopier / til)
+        _paa_disken(kopier)
+
+
+def _rimelig(bem: _Bem, antal: dict[str, int], kopier: list[tuple[regler.Kopi, dict]], nu: datetime
+             ) -> tuple[bool, list[str], dict | None]:
+    """(rimelig, det, der er faldet for meget, forrige gode kvittering)."""
+    if not any(k.god for k, _ in kopier):
+        if kopier:
+            bem("INGEN_GOD_FORRIGE", len({k.navn for k, _ in kopier}))
+        return True, [], None  # første kopi; projektejeren sammenligner selv tallene
+    gode = [(k, r) for k, r in kopier if k.god and k.tid <= nu]
+    forrige = max(gode, key=lambda x: x[0].tid)[1] if gode else None
+    foer = forrige.get("antal") if forrige else None
+    if not isinstance(foer, dict) or not all(type(foer.get(n)) is int and foer[n] >= 0 for n in regler.TALLES_FALD):
+        bem("GRUNDLAG_MANGLER")
+        return False, [], forrige
+    faldet = regler.for_stort_fald(foer, antal)
+    return not faldet, faldet, forrige
+
+
+def _ryd_op(m: Miljoe, bem: _Bem, fjern: Fjernlager, navn: str, nu: datetime) -> None:
+    """Genfinder den nye kopi begge steder og sletter derefter de gamle, hvert sted for sig."""
+    steder = {"lokalt": _kopier(_lokale(m)[0]), "server": _kopier(_fjerne(fjern)[0])}
+    if not all(any(k.navn == navn and k.god for k in kopier) for kopier in steder.values()):
+        raise Fejl("RUNDTUR", "den nye kopi kan ikke genfindes begge steder; intet er slettet")
+    mappe = m.rod / "kopier"
+    for sted, kopier in steder.items():
+        slettet = 0
+        try:
+            paa_serveren = fjern.liste() if sted == "server" else {}
+            for gammel in sorted(regler.vaelg_sletning(kopier, nu)):
+                for fil in (gammel, gammel + ".json"):  # kopien før kvitteringen
+                    if sted == "lokalt":
+                        (mappe / fil).unlink(missing_ok=True)
+                    elif fil in paa_serveren:
+                        fjern.slet(fil)
+                slettet += 1
+        except (Fejl, OSError):
+            bem("OPRYDNING")  # den nye kopi er god; resten slettes næste gang
+        if slettet:
+            print(f"SLETTET {sted}: {slettet}", flush=True)
+
+
+# --- hele forløbet -----------------------------------------------------------------------------------------------------
+def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
+    programmer.start("CAFFEINATE", "caffeinate", "-i", "-w", str(os.getpid()), env=m.arv)
+    _ryd_arbejde(m)
+    if shutil.disk_usage(m.rod).free < MIN_LEDIG:
+        raise Fejl("PLADS", "der er mindre end 2 GB fri disk")
+    (m.rod / "kopier").mkdir(mode=0o700, exist_ok=True)
+    a = _ny_arbejdsmappe(m, nu)
+    modtager = _modtager(m, a)
+    fjern = Fjernlager(m, a)
+    _med_net(lambda: _database_klar(m, a))
+    _med_net(lambda: storage.boetter(m))
+    _med_net(fjern.klar)
+
+    navn = kopi_navn(nu)
+    paa_serveren = fjern.liste()
+    for rest in paa_serveren:
+        _, art, tid = tolk(rest)
+        if art == "del" and nu - tid > timedelta(days=2):
+            fjern.slet(rest)
+    egne = {navn, navn + ".json"}
+    if egne & paa_serveren.keys() or any((m.rod / "kopier" / n).exists() for n in egne):
+        raise Fejl("NAVN", "der findes allerede en kopi med dette tidspunkt")
+    her, ugyldige_her = _lokale(m)
+    der, ugyldige_der = _fjerne(fjern)
+    if ugyldige_her + ugyldige_der:
+        bem("KVITTERING_UGYLDIG", ugyldige_her + ugyldige_der)
+    tidligere = list(zip(_kopier(her + der), her + der))
+
+    dump = _dump(m, a)
+    antal, medier, varianter = _laes_dump(m, a, dump)
+    krav, stoerrelser, uden_sti = _krav(medier, varianter)
+    hentet, afst = _filer(m, a, krav)
+    antal["filer"] = len(hentet)
+    afviger = sum(b is not None and n in hentet and b != str(hentet[n][2]) for n, b in stoerrelser.items())
+    if afviger:
+        bem("BYTE_SIZE", afviger)
+    rimelig, faldet, forrige = _rimelig(bem, antal, tidligere, nu)
+    mangler = afst.mangler_i_storage + uden_sti
+    if mangler:
+        bem("MANGLER_I_STORAGE", mangler)
+        foer = forrige.get("mangler_i_storage") if forrige else None
+        if forrige and mangler > (foer if type(foer) is int else 0):
+            bem("MANGLER_STEGET", mangler)
+
+    sha_dump, bytes_dump = _sha_fil(dump)
+    commit = _commit(m)
+    indhold = json.dumps({
+        "format": 1, "navn": navn, "tid": nu.isoformat(), "commit": commit, "antal": antal,
+        "mangler_i_storage": mangler, "uden_medie": afst.uden_medie,
+        "ufaerdige": sum(r["upload_status"] != "klar" for r in medier),
+        "db": {"sha256": sha_dump, "bytes": bytes_dump},
+        "filer": {pakkenavn.rsplit("/", 1)[1]: {"boette": boette, "sti": sti, "sha256": sha, "bytes": stoerrelse}
+                  for (boette, sti), (pakkenavn, sha, stoerrelse) in hentet.items()},
+    }, ensure_ascii=False).encode()
+    filer = {"db.dump": dump, **{pakkenavn: a / pakkenavn for pakkenavn, _, _ in hentet.values()}}
+    pakke, sha_pakke = _pak(m, a, modtager, filer, indhold, nu)
+    sha, stoerrelse = _sha_fil(pakke)
+    kvittering = {
+        "navn": navn, "tid": nu.isoformat(), "bytes": stoerrelse, "sha256": sha, "antal": antal,
+        "mangler_i_storage": mangler, "rimelig": rimelig,
+        "godkendt": False,  # kun projektejeren kan godkende en kopi, der ikke er rimelig
+        "commit": commit, "format": 1}
+    _send_og_kontroller(m, a, fjern, navn, pakke, sha_pakke, indhold, kvittering)
+    if faldet:
+        raise Fejl("FALD", f"{', '.join(faldet)} er faldet mere end 10 %; {navn} er gemt, og intet er slettet")
+    if rimelig:
+        _ryd_op(m, bem, fjern, navn, nu)
+    return {**kvittering, "advarsler": bem.koder}
+
+
+def koer(m: Miljoe, nu: datetime) -> dict:
+    """Tager én kopi. Giver kvitteringen med advarslernes koder i `advarsler`, eller en Fejl uden persondata.
+
+    `rimelig` er False uden Fejl, når den forrige kopis tal ikke kan bruges (GRUNDLAG_MANGLER).
+    """
+    if nu.utcoffset() is None:
+        raise ValueError("nu skal have en tidszone")
+    nu = nu.astimezone(timezone.utc).replace(microsecond=0)
+    umask = os.umask(0o077)
+    try:
+        with laas(m), programmer.afbrydelser():
+            try:
+                return _koer(m, nu, _Bem())
+            finally:
+                programmer.afslut()
+                _ryd_arbejde(m)
+    except programmer.Afbrudt:
+        raise Fejl("AFBRUDT", "kørslen blev stoppet") from None
+    except Fejl:
+        raise
+    except OSError as e:
+        raise Fejl("DISK", os.strerror(e.errno) if e.errno else type(e).__name__) from None
+    except Exception as e:  # teksten kan rumme data; typen og stedet er nok til at finde fejlen
+        sted = traceback.extract_tb(e.__traceback__)[-1]
+        raise Fejl("UVENTET", f"{type(e).__name__} i {Path(sted.filename).name} linje {sted.lineno}") from None
+    finally:
+        os.umask(umask)

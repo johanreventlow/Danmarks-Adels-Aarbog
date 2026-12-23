@@ -33,7 +33,7 @@ def miljoe_i_test(tmp_path, **aendringer):
         "PGPASSWORD": "opdigtet-kode", "SUPABASE_URL": "http://127.0.0.1:54999",
         "SUPABASE_SERVICE_ROLE": "opdigtet-noegle", "SFTP_HOST": "127.0.0.1",
         "SFTP_USER": "opdigtet-sftpbruger", "SFTP_DIR": "backup", "SFTP_KEY": str(tmp_path / "ssh-noegle"),
-        "SIKKERHEDSKOPI_AGE_NOEGLE": str(tmp_path / "age.key"),
+        "SIKKERHEDSKOPI_AGE_NOEGLE": str(tmp_path / "age.key"), "SIKKERHEDSKOPI_AGE_MODTAGER": "age1opdigtet",
     }
     e.update(aendringer)
     return {k: v for k, v in e.items() if v is not None}
@@ -101,6 +101,15 @@ def test_prod_id_afvises_i_test(tmp_path, navn):
 ])
 def test_kun_lokalt_i_test(tmp_path, aendring):
     assert kode(miljoe_i_test(tmp_path, **aendring)) == "IKKE_LOKAL"
+
+
+def test_age_modtager_kraeves_kun_i_test(tmp_path):
+    assert laes(miljoe_i_test(tmp_path)).age_modtager == "age1opdigtet"
+    for tom in (None, ""):
+        assert kode(miljoe_i_test(tmp_path, SIKKERHEDSKOPI_AGE_MODTAGER=tom)) == "AGE_OPSAETNING"
+    prod = prod_hjem(tmp_path)
+    prod["SIKKERHEDSKOPI_AGE_MODTAGER"] = "age1enanden"  # må aldrig styre modtageren i prod
+    assert laes(prod).age_modtager is None
 
 
 def test_tom_pghost_er_standardsocket(tmp_path):
