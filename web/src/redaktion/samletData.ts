@@ -43,11 +43,22 @@ export function rettemaalMedEvidens(linje: RedaktionsLinje, evidens: Samlet['evi
   });
 }
 
-/** Er påstanden stadig den valgte på faktummet? Læsefejl tjekkes af databasen selv. */
-export async function gentjekValg(maal: { personId: string; factId: string; valgtAssertionId: string }): Promise<'uaendret' | 'aendret'> {
-  const { felter, ukendte } = await fetchPersonEvidence(maal.personId);
+/** Er påstanden stadig den valgte på faktummet? Med `vist` (rækken, siden viser) også med samme status, tekst og dato.
+ *  Læsefejl tjekkes af databasen selv. */
+export async function gentjekValg(maal: { personId: string; factId: string; valgtAssertionId: string }, vist?: PublicPersonFactRow): Promise<'uaendret' | 'aendret'> {
+  const [{ felter, ukendte }, fakta] = await Promise.all([fetchPersonEvidence(maal.personId), vist ? hentFakta([maal.personId]) : []]);
   const faktum = [...Object.values(felter).flat(), ...(ukendte ?? [])].find((f) => String(f.factId) === maal.factId);
-  return String(faktum?.konklusionAssertionId) === maal.valgtAssertionId ? 'uaendret' : 'aendret';
+  if (String(faktum?.konklusionAssertionId) !== maal.valgtAssertionId) return 'aendret';
+  if (!vist) return 'uaendret';
+  const nu = fakta.filter((r) => String(r.fact_id) === maal.factId && String(r.assertion_id) === maal.valgtAssertionId);
+  return faktaAftryk(nu, vist.faktatype) === faktaAftryk([vist], vist.faktatype) ? 'uaendret' : 'aendret';
+}
+
+async function hentFakta(ids: string[]): Promise<PublicPersonFactRow[]> {
+  const { data, error } = await supabase.rpc('public_person_facts', { p_person_ids: ids.map(Number) });
+  if (error) throw error;
+  if (!Array.isArray(data)) throw new Error('Personens oplysninger kunne ikke læses.');
+  return data as PublicPersonFactRow[];
 }
 
 // Personens fakta af én slags, som de står: hvilke fakta der findes, og hvad der er valgt.
@@ -56,10 +67,7 @@ export const faktaAftryk = (rows: PublicPersonFactRow[], faktatype: string): str
 
 /** Står personens fakta af denne slags, som siden viser dem? Til nye oplysninger: databasen ser ikke selv, at der er kommet en. */
 export async function gentjekFakta(ids: string[], faktatype: string, viste: PublicPersonFactRow[]): Promise<'uaendret' | 'aendret'> {
-  const { data, error } = await supabase.rpc('public_person_facts', { p_person_ids: ids.map(Number) });
-  if (error) throw error;
-  if (!Array.isArray(data)) throw new Error('Personens oplysninger kunne ikke læses.');
-  return faktaAftryk(data as PublicPersonFactRow[], faktatype) === faktaAftryk(viste, faktatype) ? 'uaendret' : 'aendret';
+  return faktaAftryk(await hentFakta(ids), faktatype) === faktaAftryk(viste, faktatype) ? 'uaendret' : 'aendret';
 }
 
 async function personRaekker<T extends { id: number | string }>(ids: string[], kolonner: string): Promise<Map<string, T>> {

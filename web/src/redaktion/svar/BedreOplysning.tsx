@@ -1,7 +1,7 @@
 // »Jeg har en bedre oplysning« (#552): en ny påstand med kilde. Bogens ord bliver stående. Rammer den valgte påstand, eller, for
 // fødsel og død, som kun den ældre bog har, et nyt faktum på den nyeste udgaves person.
 import { useEffect, useState, type ReactNode } from 'react';
-import { erLaesefejl, maalForBedreOplysning, type BedreMaal, type Rettemaal } from '@daa/core';
+import { erLaesefejl, maalForBedreOplysning, type BedreMaal, type PublicPersonFactRow, type Rettemaal } from '@daa/core';
 import type { KildeValg } from '../../components/KildeFelt';
 import { Link } from '../../Link';
 import { redaktionPersonPath } from '../../data/nav';
@@ -9,8 +9,9 @@ import { DATE_FELT } from '../../data/redaktionWrite';
 import { harEgetDatofelt } from '../../components/DatoHint';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
 import { faktaAftryk, feltForFaktatype, gentjekFakta, gentjekValg } from '../samletData';
-import { NOTE } from '../udseende';
+import { LINKKNAP, NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
+import { bogensEgne, modsigerBogen, tekstAf } from './bogensEgne';
 import { faktumLukket } from './LaestForkert';
 import { erSkilt, OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
@@ -27,7 +28,12 @@ function GammelVej({ tekst, link, personId, onGammel }: { tekst: string; link: s
 
 function lukketGrund(m: BedreMaal, p: SvarProps, factId?: string): ReactNode {
   if (p.samlet.evidens === null) return UDEN_EVIDENS; // uden den kan redaktionens egne ikke kendes fra bogens
-  if (m.slags !== 'lukket') return null;
+  if (m.slags !== 'lukket') {
+    // Intet er spærret, men der er heller intet at skrive på: sig det frem for at vise en formular uden felter.
+    if (m.slags === 'vaelg' ? feltForFaktatype(p.linje.faktatype) : skrivemaal(m, p, p.linje.faktatype)) return null;
+    const id = m.slags === 'vaelg' ? p.linje.maal[0]?.personId ?? p.samlet.gruppe.nyesteId : m.personId;
+    return <GammelVej tekst="Oplysningen kan ikke rettes her." link="Ret den i den gamle visning." personId={id} onGammel={p.onGammel} />;
+  }
   const personId = m.grund === 'findes-paa-nyeste' ? p.samlet.gruppe.nyesteId
     : (p.linje.maal.find((x) => (factId ? x.factId === factId : m.grund === 'egen' ? x.egen : x.spaerret === m.grund)) ?? p.linje.maal[0])?.personId ?? p.samlet.gruppe.nyesteId;
   const [tekst, link] = LUKKET[m.grund];
@@ -69,29 +75,42 @@ export function BedreOplysning(p: SvarFormularProps) {
   const navne = kandidater.map((m) => `${m.udgave?.label ?? 'Uden udgave'}: ${m.valgtVaerdi ?? 'ingen værdi'}`);
   const maalNavn = (i: number) => (navne.filter((n) => n === navne[i]).length > 1 ? `${navne[i]} (nr. ${navne.slice(0, i + 1).filter((n) => n === navne[i]).length})` : navne[i]);
 
-  // Bogens egen oplysning, når kilden er den bog selv og »bogens ord«: så er den gamle læsning forkert.
-  const laesefejlFor = (k: KildeValg): string | null => {
-    if (bedre.slags === 'ret') return erLaesefejl(k, bedre.udgave) ? bedre.factId : null;
-    return bedre.slags === 'opret' ? linje.maal.find((m: Rettemaal) => erLaesefejl(k, m.udgave))?.factId ?? null : null;
+  // Står målet ikke på den viste linje, siges det, hvilken bogs oplysning der rettes.
+  const paaLinjen = bedre.slags === 'ret' && linje.maal.some((m) => m.factId === bedre.factId && (m.rolle === 'linje' || m.rolle === 'kun-i'));
+  const retter = bedre.slags === 'ret' && maal?.gammel && (!paaLinjen || (p.vistUdgave !== null && bedre.udgave?.sourceId !== p.vistUdgave))
+    ? `Retter oplysningen i ${bedre.udgave?.label ?? 'en post uden udgave'} (${tekstAf(maal.gammel)}).` : null;
+
+  // »Bogens ord« fra en bog på linjen, men med en anden værdi, end bogen står med: så er DEN bog læst forkert.
+  // Viser siden kun én udgave, har linjen kun dens mål: de øvrige findes på den samme linje i Samlet.
+  const kendt = (m: Rettemaal) => linje.maal.some((x) => x.factId === m.factId) || (bedre.slags === 'ret' && m.factId === bedre.factId);
+  const bogMaal = [...new Map([...linje.maal, ...alt.linjer.filter((l) => l.maal.some(kendt)).flatMap((l) => l.maal)].map((m) => [m.factId, m])).values()];
+  const laesefejlFor = (k: KildeValg, skrevet: Skrevet): { maal: Rettemaal; bogens: PublicPersonFactRow | null } | null => {
+    if (skrevet.vaerdi.trim() === '') return null;
+    const iBogen = bogMaal.filter((m) => erLaesefejl(k, m.udgave));
+    const egne = iBogen.flatMap((m) => bogensEgne(k, alt.rows.filter((r) => String(r.fact_id) === m.factId)));
+    if (!iBogen.length || (egne.length && !modsigerBogen(egne, skrevet))) return null;
+    const ramt = iBogen.find((m) => bedre.slags === 'ret' && m.factId === bedre.factId) ?? iBogen[0];
+    return { maal: ramt, bogens: egne.find((r) => String(r.fact_id) === ramt.factId) ?? null };
   };
   const vedKilde = (k: KildeValg, skrevet: Skrevet): boolean => {
-    const factId = laesefejlFor(k);
-    if (!factId || !maal || faktumLukket(p, factId) !== null) return false;
+    const fejl = laesefejlFor(k, skrevet);
+    if (!fejl || !maal || faktumLukket(p, fejl.maal.factId) !== null) return false;
     const toFelter = harEgetDatofelt(maal.felt, erSkilt(maal));
-    const start = maal.gammel;
-    const nyVaerdi = skrevet.vaerdi !== (start?.vaerdi_tekst ?? start?.date_raw ?? '');
+    const start = fejl.bogens ?? maal.gammel;
+    const nyVaerdi = skrevet.vaerdi !== (start ? tekstAf(start) : '');
     const nyDato = toFelter && skrevet.dato !== (start?.date_raw ?? '');
-    // Kun det ændrede: resten er bogens nuværende tekst, som den anden formular selv henter.
+    // Kun det, der er anderledes end i bogen: resten henter den anden formular selv.
     const tekst = nyVaerdi ? skrevet.vaerdi : '';
-    p.onLaesefejl({ factId, tekst, dato: toFelter ? (nyDato ? skrevet.dato : '') : DATE_FELT.has(maal.felt) ? tekst : null, form: nyDato ? 'dato' : toFelter && nyVaerdi ? 'tekst' : null });
+    p.onLaesefejl({ factId: fejl.maal.factId, tekst, dato: toFelter ? (nyDato ? skrevet.dato : '') : DATE_FELT.has(maal.felt) ? tekst : null, form: nyDato ? 'dato' : toFelter && nyVaerdi ? 'tekst' : null });
     return true;
   };
-  const spaerretKilde = (k: KildeValg): ReactNode => {
-    const factId = laesefejlFor(k);
-    if (!factId) return null;
-    const grund = faktumLukket(p, factId);
-    return grund === null ? 'Det er bogens egne ord, så det er en læsefejl. Vælg »Vi har læst bogen forkert«.'
-      : <GammelVej tekst={`Det er bogens egne ord, så det er en læsefejl. ${grund}.`} link="Ret den i den gamle visning." personId={maal?.personId ?? nyesteId} onGammel={p.onGammel} />;
+  const spaerretKilde = (k: KildeValg, skrevet: Skrevet): ReactNode => {
+    const fejl = laesefejlFor(k, skrevet);
+    if (!fejl) return null;
+    const grund = faktumLukket(p, fejl.maal.factId);
+    return grund === null
+      ? <>Det er bogens egne ord, så det er en læsefejl. <button type="button" onClick={() => vedKilde(k, skrevet)} style={LINKKNAP}>Ret læsefejlen</button></>
+      : <GammelVej tekst={`Det er bogens egne ord, så det er en læsefejl. ${grund}.`} link="Ret den i den gamle visning." personId={fejl.maal.personId} onGammel={p.onGammel} />;
   };
 
   return (
@@ -112,8 +131,9 @@ export function BedreOplysning(p: SvarFormularProps) {
       {maal && bedre.slags === 'opret' && (
         <div style={{ ...NOTE, marginTop: 6 }}>Den lægges på personen i {p.udgaveNavn(nyesteId) ?? 'den nyeste udgave'}, som ikke har den i dag.</div>
       )}
+      {retter && <div style={{ ...NOTE, marginTop: 6 }}>{retter}</div>}
       <OplysningForm {...p} maal={maal} valgNr={valgNr} titel="Bedre oplysning" ugemt={{ noegle, navn: `Bedre oplysning om ${p.navn.toLocaleLowerCase('da-DK')}` }}
-        tjek={(m) => (m.gammel ? gentjekValg({ personId: m.personId, factId: String(m.gammel.fact_id), valgtAssertionId: String(m.gammel.assertion_id) })
+        tjek={(m) => (m.gammel ? gentjekValg({ personId: m.personId, factId: String(m.gammel.fact_id), valgtAssertionId: String(m.gammel.assertion_id) }, m.gammel)
           : gentjekFakta(ids, m.faktatype, alt.rows))}
         vedKilde={vedKilde} spaerretKilde={spaerretKilde} />
     </div>

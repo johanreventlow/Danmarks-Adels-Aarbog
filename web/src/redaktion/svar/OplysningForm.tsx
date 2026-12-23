@@ -12,16 +12,16 @@ import { svarTekst } from '../laeserneSer';
 import type { Samlet } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
 import { aendretImens } from './beskeder';
+import { tekstAf } from './bogensEgne';
 
 /** Faktummet, der skrives på. `gammel`: rækken med den valgte påstand (ved `ret`). `aftryk` skifter, når det viste er ændret. */
 export type Skrivemaal = { noegle: string; aftryk: string; personId: string; felt: string; faktatype: string; gammel: PublicPersonFactRow | null };
 export type Skrevet = { vaerdi: string; dato: string };
 type Kladde = Skrevet & { kilde: KildeValg; start: Skrevet; noegle: string; aftryk: string; valgNr: number };
 
-const vaerdiAf = (r: PublicPersonFactRow): string => r.vaerdi_tekst ?? r.date_raw ?? '';
 // Som den gamle formular: er værdien mere end datoen, har datoen sit eget felt.
-export const erSkilt = (m: Skrivemaal): boolean => m.gammel !== null && vaerdiAf(m.gammel) !== (m.gammel.date_raw ?? '');
-const startFor = (m: Skrivemaal): Skrevet => (m.gammel ? { vaerdi: vaerdiAf(m.gammel), dato: m.gammel.date_raw ?? '' } : { vaerdi: '', dato: '' });
+export const erSkilt = (m: Skrivemaal): boolean => m.gammel !== null && tekstAf(m.gammel) !== (m.gammel.date_raw ?? '');
+const startFor = (m: Skrivemaal): Skrevet => (m.gammel ? { vaerdi: tekstAf(m.gammel), dato: m.gammel.date_raw ?? '' } : { vaerdi: '', dato: '' });
 const erAendret = (k: Kladde): boolean => k.vaerdi !== k.start.vaerdi || k.dato !== k.start.dato || !sammeKilde(k.kilde, TOM_KILDE);
 
 function byg(m: Skrivemaal, vaerdi: string, dato: string, kilde: KildeValg): Change {
@@ -52,7 +52,7 @@ export function OplysningForm(p: SideProps & {
   valgNr: number; // tæller op, når redaktøren selv vælger et andet mål; ellers er målet ændret udefra
   ugemt: { noegle: string; navn: string }; titel: string;
   tjek: (m: Skrivemaal) => Promise<'uaendret' | 'aendret'>;
-  spaerretKilde?: (k: KildeValg) => ReactNode; // grunden, når kilden ikke kan bruges her; ellers null
+  spaerretKilde?: (k: KildeValg, skrevet: Skrevet) => ReactNode; // grunden, når det skrevne ikke kan gemmes med kilden; ellers null
   vedKilde?: (k: KildeValg, skrevet: Skrevet) => boolean; // sand: et andet svar har overtaget
 }) {
   const { maal, samlet, kontrakt, grundlag, udgaveNavn, ugemt } = p;
@@ -86,7 +86,7 @@ export function OplysningForm(p: SideProps & {
   useUgemt({ noegle: ugemt.noegle, navn: ugemt.navn, tekst: skrevetTekst, aendret: kladde !== null && erAendret(kladde),
     nulstil: () => setKladde((k) => k && { ...k, ...k.start, kilde: TOM_KILDE }) });
 
-  const spaerret = aktuel ? p.spaerretKilde?.(aktuel.kilde) ?? null : null;
+  const spaerret = aktuel ? p.spaerretKilde?.(aktuel.kilde, { vaerdi: aktuel.vaerdi, dato: egetDatofelt ? aktuel.dato : '' }) ?? null : null;
   const klar = aktuel !== null && aktuel.vaerdi.trim() !== '' && kildeErUdfyldt(aktuel.kilde, kontrakt.sources) && spaerret === null;
   const { vaerdi, dato, kilde } = aktuel ?? { vaerdi: '', dato: '', kilde: TOM_KILDE };
   const aftryk = maal?.aftryk;
@@ -150,7 +150,7 @@ export function OplysningForm(p: SideProps & {
             <DatoHint felt={maal.felt} vaerdi={vaerdi} dato={dato} skilt={skilt}
               gammel={maal.gammel ? { dateRaw: maal.gammel.date_raw, min: maal.gammel.date_min, max: maal.gammel.date_max } : undefined} />
             <KildeFelt sources={kontrakt.sources} kildelisteFejl={kontrakt.kildelisteFejl} vaerdi={kilde} fejl={kildeFejl} dryRun={kontrakt.dryRun}
-              onChange={(k) => { setKildeFejl(null); if (!p.vedKilde?.(k, { vaerdi, dato })) saet({ kilde: k }); }} />
+              onChange={(k) => { setKildeFejl(null); if (!p.vedKilde?.(k, { vaerdi, dato: egetDatofelt ? dato : '' })) saet({ kilde: k }); }} />
           </fieldset>
           {spaerret && <div role="alert" style={{ marginTop: 10, color: T.danger }}>{spaerret}</div>}
           <div aria-live="polite" data-testid="laeserne-ser" style={{ marginTop: 12, padding: '8px 11px', background: T.surfaceSunken, borderRadius: 7 }}>

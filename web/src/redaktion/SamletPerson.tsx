@@ -21,7 +21,7 @@ import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Embeder, Godser } from './Forhold';
 import { HvadErGalt, type SideProps } from './HvadErGalt';
 import { laeserensUdgaver, laeserGrundlag, synligeRaekker } from './laeserneSer';
-import { LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
+import { linjeNavn, LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
 import { ugemteLinjer } from '../data/ugemt';
 import { findGruppe, hentPersonStatus, hentSamlet, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
 import { Tilfoej, tilfoejbareFelter } from './svar/Tilfoej';
@@ -176,6 +176,11 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     if (aabent?.slags === 'tilfoej') return;
     kontrakt.forladSikkert(() => { udloeser.current = knap; setLukketMed(null); setAabent({ slags: 'tilfoej', nr: ++retNr.current }); });
   };
+  // Fra »Tilføj« til den linje, bogen allerede står på. Den kan ligge uden for den viste udgave, så der skiftes til Samlet.
+  const retFraTilfoej = (l: RedaktionsLinje, navn: string) => kontrakt.forladSikkert(() => {
+    setValg(null);
+    setAabent({ slags: 'ret', nr: ++retNr.current, noegle: l.noegle, factIds: rettemaalMedEvidens(l, samlet.evidens).map((m) => m.maal.factId), navn });
+  });
   // Svarene regner på hele personen, også når kun én udgave vises.
   const alt = { linjer: input ? (valgt === null ? linjer : redaktionsLinjer(input, samlet.egne, standard, false)) : [], rows: input?.rows ?? [] };
   const felter = input && samlet.evidens ? tilfoejbareFelter(alt, nyeste, grundlag, input.foedtISlaegten === true) : null;
@@ -183,7 +188,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const panelAabent = retLinje !== null || tilfoejer;
   const panelVedSiden = panelAabent && !smal;
   const sideProps: SideProps = {
-    samlet, kontrakt, alt, grundlag, udgaveNavn: (pid) => udgaveFor(pid)?.label ?? null, genhentFejl: fejl !== null, genhent: igen, onGammel,
+    samlet, kontrakt, alt, grundlag, udgaveNavn: (pid) => udgaveFor(pid)?.label ?? null, vistUdgave: valgt, genhentFejl: fejl !== null, genhent: igen, onGammel,
     maalLeveaar: (suppler) => setMaaling({ foer: grundlag ? leveaarForGruppe(grundlag.raekker).aar : '', suppler }),
     onGemt: async () => setAabent(null), onLuk: () => setAabent(null),
   };
@@ -258,7 +263,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
         {panelAabent ? (
           <div style={panelVedSiden ? { position: 'sticky', top: 0, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto' } : undefined}>
             {ret && retLinje && <HvadErGalt key={ret.nr} {...sideProps} navn={ret.navn} linje={retLinje} />}
-            {tilfoejer && <Tilfoej key={aabent.nr} {...sideProps} felter={felter} />}
+            {tilfoejer && <Tilfoej key={aabent.nr} {...sideProps} felter={felter} onRetLinje={retFraTilfoej} navnPaa={(l) => linjeNavn(l, input?.foedtISlaegten === true)} />}
             {boegernesOrd}
           </div>
         ) : boegernesOrd}

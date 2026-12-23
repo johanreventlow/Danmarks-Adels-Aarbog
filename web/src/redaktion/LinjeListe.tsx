@@ -34,7 +34,7 @@ export function redaktionsLinjer(input: UdgaveFaktaInput, egne: ReadonlySet<stri
 }
 export const tilRettelse = (l: RedaktionsLinje, valgt: string | null, kunDenne: boolean): RedaktionsLinje =>
   (kunDenne ? { ...l, maal: l.maal.filter((m) => !m.udgave || m.udgave.sourceId === valgt) } : l);
-const linjeNavn = (l: RedaktionsLinje, foedtISlaegten: boolean, laeser?: LaeserLinje): string =>
+export const linjeNavn = (l: RedaktionsLinje, foedtISlaegten: boolean, laeser?: LaeserLinje): string =>
   faktaTypeNavn(l.faktatype, { foedtISlaegten, fornavne: laeser?.fornavne != null, medSlaegtsnavn: laeser?.valgtNavn?.medSlaegtsnavn === true });
 
 function Linje({ l, onRet, deltNavn, laeser, grundlag, input, valgt, kunDenne, flereUdgaver, toUdgaver, gammelId, onGammel }: {

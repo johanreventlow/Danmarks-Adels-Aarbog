@@ -22,6 +22,7 @@ export type SideProps = {
   alt: { linjer: RedaktionsLinje[]; rows: PublicPersonFactRow[] };
   grundlag: LaeserGrundlag | null; // personen, som gæster får den; null = de kan ikke se den
   udgaveNavn: (personId: string) => string | null;
+  vistUdgave: string | null; // den ene udgave, siden viser; null = Samlet
   genhentFejl: boolean; // siden kunne ikke hentes igen: det viste kan være forældet
   genhent: () => void;
   /** Skriver på kvitteringen, om leveårene ændrede sig, når personen er hentet igen. */

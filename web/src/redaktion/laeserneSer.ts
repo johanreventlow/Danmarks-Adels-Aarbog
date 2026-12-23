@@ -122,6 +122,25 @@ export function laeserTekster(l: RedaktionsLinje, g: LaeserGrundlag | null, foed
   return { raaMaerke: tekst === null, tekster: tekst ? [tekst] : [] };
 }
 
+// Ser læserne i dag den valgte påstands værdi? Prøves som sesPaaSiden: byttes værdien ud, skal visningen ændre sig.
+function sesIDag(egen: Egen, faktatype: string, g: LaeserGrundlag): boolean {
+  if (iLeveaarene([egen], faktatype, g) === 'ja' || oeverst([egen], faktatype, g) !== null) return true;
+  if (g.input.foedtISlaegten === true && faktatype === 'fødenavn') return false;
+  const byttet = { ...g.input, rows: g.input.rows.map((r) => (String(r.assertion_id) !== egen.assertionId ? r
+    : { ...r, vaerdi_tekst: r.vaerdi_tekst && 'Ωopdigtet tekst', date_raw: r.date_raw && 'Ωopdigtet dato' })) };
+  const vist = (i: UdgaveFaktaInput, udgave: string | null) => JSON.stringify(byggUdgaveFakta(i, udgave));
+  return [g.standard, ...g.udgaver.map((u) => u.sourceId)].some((u) => vist(g.input, u) !== vist(byttet, u));
+}
+
+const SAMME = 'Læserne ser den samme oplysning som før.';
+// Ny kilde, men samme tekst og dato som den valgte påstand, og læserne ser den i dag?
+function uaendretForLaeserne(ny: NyPaastand, g: LaeserGrundlag): boolean {
+  const valgt = ny.slags === 'ret' ? g.input.rows.find((r) => String(r.fact_id) === ny.factId && r.chosen) : undefined;
+  if (!valgt || (ny.vaerdiTekst ?? '').trim() !== (valgt.vaerdi_tekst ?? valgt.date_raw ?? '').trim()) return false;
+  if (ny.dato && ny.dato.raw.trim() !== (valgt.date_raw ?? '').trim()) return false; // uden dato arves den gamle (#564)
+  return sesIDag({ personId: ny.personId, factId: String(valgt.fact_id), assertionId: String(valgt.assertion_id) }, ny.faktatype, g);
+}
+
 const MISTET = { foedsel: 'fødselsår', doed: 'dødsår' } as const;
 
 /** Hvad et nyt svar vil betyde for læserne, før det gemmes. `kanSes` falsk = gæster kan ikke se personen eller netop den række. */
@@ -147,7 +166,7 @@ export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: 
   const egne = leveaarForGruppe(g.raekker).kildeId === ny.personId;
   return {
     kanSes: true,
-    tekst: andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : LAESER_TEKST[virkning],
+    tekst: uaendretForLaeserne(ny, g) ? SAMME : andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : LAESER_TEKST[virkning],
     mistet: svar.mistet.map((m) => (m === 'floruit' ? 'Årene ved navnet afløses af den nye dato.'
       : egne ? `Personens ${MISTET[m]} forsvinder fra navnet øverst.`
         : `Den ældre bogs ${MISTET[m]} forsvinder fra navnet øverst, fordi leveårene kommer samlet fra én udgave.`)),
