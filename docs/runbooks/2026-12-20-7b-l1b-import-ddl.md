@@ -486,8 +486,9 @@ importen kan stadig fortrydes; det er kun databaseændringen, der er låst fast.
    | Hvornår | Hvem gør det |
    |---|---|
    | Lige efter en kopi er gendannet, før kæden startes på den | Dig: `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh lokal:<kopiens navn> analyze --jeg-mener-det`. Også før målinger |
-   | Når S7 er skrevet, lige før trinnet `daekning` | Kæden selv, hver gang den når trinnet med `--apply` (`rygrad_analyse.sql`, de 14 tabeller bag dækningen). Stopper den med `KAEDE_ANALYSE_FEJL`, er intet målt |
-   | Når dækningen kaldes uden om kæden eller i en tør kørsel, og når skrivetrinnet køres for sig senere | Dig: samme kommando som øverst; i prod med målet `prod` |
+   | Når ægtefællerne og fakta er skrevet (S6 og S7), lige før trinnet `daekning` | Kæden selv, hver gang den når trinnet med `--apply` (`rygrad_analyse.sql`, de 14 tabeller bag dækningen). Stopper den med `KAEDE_ANALYSE_FEJL`, er intet målt |
+   | Sidste trin, `skrevet`, regner dækningen igen efter familier og medlemskaber (S8). Kæden kører ikke `ANALYZE` en gang til | Normalt ingen: tallene fra trinnet `daekning` er gode nok. Stopper trinnet på tidsgrænsen, så dig: samme kommando som øverst (i prod med målet `prod`), og start kæden igen |
+   | Før dækningen kaldes uden om kæden eller i en tør kørsel | Dig: samme kommando |
 
    Målt på den opdigtede testimport (`tests/sql/import-kontrol/udvaelg-opsaet.sql`, 23/12, prods tidsgrænse på 120 sekunder; tid for den største af testens importer):
 
