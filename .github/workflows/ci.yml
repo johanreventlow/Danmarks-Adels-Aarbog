@@ -1,7 +1,7 @@
 name: CI
 
 # Håndhæver core- (vitest), web- (vitest+build) og mobil- (jest+tsc) testsuiterne
-# på PR'er. Tidligere gate var kun Vercels tsc+build → 565 tests kørte, men
+# på PR'er og på main efter hver merge. Tidligere gate var kun Vercels tsc+build → 565 tests kørte, men
 # blokerede intet (review 27, T1). Testene er hermetiske: web mocker supabase
 # (dummy-env er nok til modul-load-guarden), mobil degraderer til offline-seed
 # uden env.
@@ -10,14 +10,15 @@ name: CI
 # package-lock.json — der findes ikke per-app lockfiles, så install + cache
 # sker fra roden, og hver suite køres via `npm run ... -w <workspace>`.
 #
-# Actions-minutter (privat repo, gratis-plan: 2000 min/md., hvert job rundes op
-# til helt minut): 41 af 100 kørsler var push til main, som gentog PR'ens
-# allerede grønne kørsel mod merge-ref'en. Derfor kun pull_request + manuel
-# workflow_dispatch; rene docs-PR'er springes over; små jobs er slået sammen,
-# så hver kørsel betaler færre afrundinger og færre setup-trin. `[skip ci]` i
-# commit-beskeden springer mellemliggende push over.
-# Restrisiko: rykker main mellem PR'ens sidste kørsel og merge, er merge-
-# resultatet utestet — kør da workflowet manuelt på main.
+# Main testes efter hver merge (#860 R39-34): to PR'er kan være grønne hver for
+# sig og røde tilsammen, når main rykker efter PR'ens sidste kørsel (23/12: #863
+# og #866 bragte tilsammen startpakken over loftet). Altid alle jobs, som ved
+# manuel start. En rød kørsel stopper ikke Vercels udrulning.
+#
+# Minutter: repoet er offentligt, og standardmaskiner er da gratis (R39-35).
+# Gøres det privat, gælder 2000 min/md., og hvert job rundes op til helt minut:
+# genbesøg da kørslen på main først. Rene docs-ændringer springes over, små jobs
+# er slået sammen, og `[skip ci]` i commit-beskeden springer et push over.
 
 on:
   pull_request:
@@ -26,12 +27,19 @@ on:
     paths-ignore:
       - 'docs/**'
       - '*.md'
+  push:
+    branches: [main]
+    # Samme liste som for pull_request.
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
   workflow_dispatch:
 
-# Nyeste push på en ref annullerer igangværende kørsler på samme ref.
+# Nyeste push på en PR annullerer dens igangværende kørsel. På main får kørslen lov at
+# blive færdig, ellers ville tætte merges afbryde den hver gang; imens venter kun den nyeste.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -44,7 +52,7 @@ jobs:
   # ~30 min) kun springes over, når PR'en udelukkende rører web/, mobile/, appernes pakker og package*.json (deres
   # tests nævner app-stier kun som data). packages/identity-candidates er ikke med: tests/sql/test-import-tillaeg.py kører
   # import-gaten mod en database. En ny pakke starter jobbene, indtil den står på listen.
-  # Manuel start kører alt. Hellere et job for meget end for lidt.
+  # Main og manuel start kører alt. Hellere et job for meget end for lidt.
   changes:
     name: hvilke jobs
     runs-on: ubuntu-latest

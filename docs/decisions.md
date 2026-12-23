@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: CI kører på main efter hver merge (#860 R39-34, 2026-12-23)
+
+- **Hvorfor:** 79 af 240 merges kom på en main, der havde ændret sig efter PR'ens sidste kørsel. #863 og #866 var grønne hver for sig, men bragte
+  tilsammen startpakken over loftet, og det blev først set lokalt i en tredje PR.
+- **Altid alle jobs**, uden filteret for rene app-ændringer. En kørsel på main afbrydes ikke af den næste merge; kun den nyeste venter.
+- **Kun et varsel:** en rød main stopper hverken Vercel eller en merge. Påkrævede checks er stadig udskudt (#397 C4).
+- **Prisen:** gratis, så længe repoet er offentligt. Gøres det privat, skal denne kørsel genbesøges først. Kravet fra september om at spare minutter
+  er dermed ikke længere grunden til PR-reglerne (R39-35).
+
 ## REVIEW 39: teknisk helhedsreview af kode, database og drift (2026-12-23)
 
 > Rapport: [review 39](reviews/39-teknisk-helhedsreview-2026-12-23.md). Fundene følges i #860.
