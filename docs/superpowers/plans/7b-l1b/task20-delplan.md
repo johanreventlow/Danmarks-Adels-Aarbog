@@ -705,6 +705,42 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     `KAEDE_GODKENDELSE_AENDRET`; er den ikke skrevet, slettes de frosne filer, og den bygges igen.
   - Tages en post med `prod_person` ud af en klynge, oprettes klyngens øvrige medlemmer stadig. Er de samme person som den i databasen, skal de også have `kort_samme`.
   - **Test:** forløbet `svar` i `test-import-tillaeg.py`: ingen dublet og ingen ægtefælle, og begge udgange af kortet fører til en skrevet import.
+- **Serverens krav til et svar, ét for ét (23/12).** Tre gange kunne et svar stoppe importen, efter en godkendelse var låst. Derfor er alle afvisninger i de skrivere, der læser svarene, gennemgået.
+  Reglen er: kravet kontrolleres, før manifestet fryses, eller valget kan ikke træffes i klik-arket.
+  - **Grundvagten:** driveren kører serverens rigtige skriver i en prøve, før et manifest fryses (`test_manifest_fryses_foerst_efter_en_proeve`). Alle koder fra `import_godkendelse` og
+    `import_godkendelse_tillaeg` ses derfor altid før låsen, også en skjult målperson. Et hul kan kun ligge i det, de senere skrivere kræver: tabellen.
+  - **Lås:** H = hovedgodkendelsen, T = tillægget. Tests uden filnavn står i `test_rygrad_kaede.py`; »ark« = `test_kort_ark.py`, »gm« = `test_godkendelse_manifest.py`, »sm« = `test_spouse_manifest.py`,
+    »DB« = `tests/sql/test-import-tillaeg.py`, »udvælg« = `tests/sql/test-import-udvaelg.py`.
+
+  | Serverkode | Lås | Fanges før låsen af | Test |
+  |---|---|---|---|
+  | `IMPORT_REGEL_ORIGIN_INVALID`: målpersonen er skjult | H, T | `KAEDE_MAALPERSON_SKJULT`; valget er spærret i arket i begge led **(nyt for H)** | `test_samme_person_som_en_skjult_person_stopper_foer_*`; DB `findes_i_forvejen`, `aegtefaellen_findes_i_forvejen` |
+  | `IMPORT_REGEL_ORIGIN_INVALID`: klyngens oprettelsespost er ikke oprettet; `IDENTITY_RULE_OPRETTELSESPOST*` | H, T | `MANIFEST_OPRETTELSESPOST_MANGLER`; ark `klynge_alene`, `klynge_uden_post`, `post_optaget` | `test_oprettelsespost_er_klyngens_medlem_med_stamtavleplacering`; ark |
+  | `IMPORT_REGEL_MAALPERSON_IKKE_AFDOED` | H, T | `KAEDE_MAALPERSON_IKKE_AFDOED` | `test_kort_samme_til_en_person_der_ikke_er_afdoed_stopper_foer_godkendelsen` |
+  | `IMPORT_REGEL_DOEDSGRUNDLAG`, `*_DOEDSGRUNDLAG`, `*_KORT_MANGLER`, `*_KORT_FORAELDET` (S5, S6) | H, T | `venter_paa_doedsgrundlag`; kortets sha binder grundlag og bogens tekst; grundlaget læses igen før skrivning | `test_nej_paa_hovedpostens_doedskort_afgoeres_foer_godkendelsen_fryses`; DB »forældet dødskort« |
+  | `IMPORT_VIELSE_IKKE_FAMILIE` | T | tillægget skriver selv `familie` på alle hendes vielser; `MANIFEST_TILLAEG_VIELSE_MANGLER` | `test_familie_paa_en_aegtefaelle_der_ikke_oprettes_stopper_tillaegget` |
+  | `IDENTITY_RULE_DISPOSITION`, `_IDENTITET_*`, `PERSON_FROM_PERSONA_IDENTITET_DRIFT`, `SPOUSE_CREATE_IDENTITET_DRIFT` | H, T | rækken bygges af den låste godkendelse; et ændret svar stopper med `KAEDE_IDENTITET_AENDRET` eller `KAEDE_TILLAEG_AENDRET` | `test_codex1_*`, `test_frosset_tillaeg_foelger_databasen_*` |
+  | `PERSON_FROM_PERSONA_PERSON_FINDES` | H | `KAEDE_POST_HAR_PERSON` **(nyt)** | `test_post_der_har_en_person_i_forvejen_stopper_foer_godkendelsen_fryses`; udvælg |
+  | `PERSON_FROM_PERSONA_PLACERING` | H | udvælgeren stiller kun slægtskort efter S5's eget krav **(skærpet)**; en post, S5 ikke kan oprette, giver `venter_paa_daekning` | `test_en_hovedpost_s5_ikke_kan_oprette_vises_foer_godkendelsen_fryses`; udvælg |
+  | `PERSON_FROM_PERSONA_SLAEGTSKORT_MANGLER`, `_SLAEGT_*`; `MEMBERSHIP_CREATE_SLAEGT*` | H | slægtskortet er en del af hovedgodkendelsen; kun importens egne slægter kan vælges | `test_aabent_doedsgrundlag_og_slaegtkort_fra_godkendelsen_venter` |
+  | `SPOUSE_CREATE_HOVEDPERSON_*`, `SPOUSE_CREATE_NAME_TITLE` | T | »opret ny« er spærret (`kan_ikke`) | sm; ark `test_aegtefaelle_med_titel_*` |
+  | `SPOUSE_CREATE_NAVN_MANGLER` | T | »opret ny« er spærret uden navn **(nyt)** | ark `test_aegtefaelle_uden_navn_kan_ikke_oprettes` |
+  | `FAMILY_CREATE_BARN_KONFLIKT`, `_AFVIGER`: barn og forælder er blevet én person | H, T | `KAEDE_FAMILIE_SAMME_PERSON`; ark `barn_er_foraelder`, `barn_som_aegtefaelle` **(nyt)** | `test_familiens_umulige_svar`, `test_aegtefaelle_som_er_hovedpersonens_barn_*`; ark |
+  | `FAMILY_CREATE_BARN_KONFLIKT`: barnet i to familier | H | `KAEDE_FAMILIE_TO_FORAELDRE`; ark `barn_to_gange` **(nyt)** | `test_barn_med_to_foraeldre_stopper_foer_godkendelsen_fryses`; ark |
+  | `FAMILY_CREATE_BARN_KLAUSUL`, `_PAR_MANGLER`, `INTERPRETATION_ACCEPT_FAMILIE*` (tekstdel) | H | `KAEDE_FAMILIE_UENS_KLAUSULER`; navneparrene besvares før låsen | `test_uens_boerneklausuler_*`, `test_navnepar_stilles_som_kort_foer_hovedgodkendelsen_fryses` |
+  | `IMPORT_PERSON_FREMMED` (S7, S8: posten er bundet til en person, der findes i forvejen) | H, T | leddet udelades og vises som opgave før låsen | DB `findes_i_forvejen`, `aegtefaellen_findes_i_forvejen` |
+  | `FAMILY_MARRIAGE_PROMOTION_UGYLDIG`, `_IKKE_AEGTEFAELLE`, `_AFVIGER`: samme par to gange, eller gift med sig selv | T | kortet »samme par« (`_dobbeltpar_kort`); ark `samme_par`, `gift_med_sig_selv` | gm `test_samme_par_*`; ark; DB `fuld` |
+  | `FAMILY_CREATE_VIELSE_UDEN_FAMILIE`, `FAMILY_MARRIAGE_VIELSE_UDEN_FAMILIE` | H, T | udvælgeren tager kun vielser med rækken `familie` | DB `fuld`, `svar` |
+  | `FACT_CREATE_`, `KOEN_RULE_`, `MEMBERSHIP_CREATE_IKKE_OPRETTELSESPERSONA` | H | udvælgerne tager kun de poster, importen opretter en person af | udvælg; DB `fuld` |
+  | `IMPORT_SKREVET_DAEKNING_MANGLER` | H, T | `venter_paa_daekning` (hullerne vises før låsen) | `test_daekningshuller_*`; DB `huller` |
+
+  - **Koder uden for tabellen kan intet svar udløse.** `*_IMPORT_KRAEVET`, `_ISOLATION`, `_PAYLOAD_UGYLDIG`, `_PROFIL_UGYLDIG`, `_UKENDT`, `_FREMMED` og `_DRIFT` er form, opsætning og ændret database: byggerne laver
+    formen, og trinnets egen prøve afviser resten. Kønskortet kan besvares, efter godkendelsen er låst, uden at ændre den.
+  - **Det, kun serveren kan sige:** ændres databasen efter låsen (en person skjules, sættes til levende eller får en person fra anden side), stopper trinnet hos serveren. Skjules en person, går kæden videre, når
+    hun er synlig igen (DB `findes_i_forvejen`).
+  - **To kendte rester, som ikke kan opstå med de nuværende skrivere:** (1) gate A og dødsgrundlagene læser hver sin population; de er ens, fordi en identitet aldrig skrives som `proposed` (målt på kopien: 101 og 101).
+    (2) En ægtefælle-persona i to vielser, hvor den ene er disponeret i hovedgodkendelsen, ville mangle i tillægget; `relation_persona` laver én persona pr. vielse.
+  - **Arkets bekræftelse** af, at to poster er samme person i databasen, håndhæves kun ved indlæsning af klik-arket. Kæden kender den ikke, for serveren tillader det; forælder og barn stopper begge steder.
 
 ## 9. Målekørslen på en kopi (køreplan)
 
