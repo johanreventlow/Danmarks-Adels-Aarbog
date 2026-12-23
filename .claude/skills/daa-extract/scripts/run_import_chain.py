@@ -1535,6 +1535,9 @@ class _Rygrad:
             self.pakke_a = ny
         self.rapport.append({"navn": trin["navn"], "led": led, "status": "gate_klar" if gate.get("klynger") else "trin_tomt"})
         aabne = kg.aabne_kort(gate, ny)
+        if aabne and led == "B":   # også her: to ægtefæller i samme klausul kan være bogens »eller«
+            self.delte = delte_klausuler(self.udvaelg_igen(next(t for t in RYGRAD_TRIN if t.get("tillaeg")))["aegtefaeller"])
+            self.vis_delte(aabne)
         if aabne:
             raise _Venter("venter_paa_identitet", aabne_kort=aabne)
 
@@ -1829,7 +1832,7 @@ class _Rygrad:
         """Et kort pr. navnepar, før hovedgodkendelsen fryses: S8 kan ikke skrive barnet under den forælder (`kort: navnepar`), og dér kan intet svar lukke
         det. Er barnet eller forælderen taget ud (hovedpost `ikke_oprettet`), stilles kortet ikke. Uddata har kun nøgler; teksterne står i en privat
         fil. Giver de besvarede par med kortets sha."""
-        ude = {d["noegle"] for d in raekker if d["art"] == "hovedpost"}
+        ude = {d["noegle"] for d in raekker if d["art"] == "hovedpost" and d["vaerdi"] == {"grund": "ikke_oprettet"}}   # `prod_person` kan være bundet
         svar = [a for a in self.pakke_a["afgoerelser"] if a["noegle"].get("praedikat") == NAVNEPAR_KORT]
         uaktuelle = {f"{n['barn']}:{n['foraelder']}" for n in navnepar if ude & set(n.values())}
         self.ubrugte["godkendelse"] = [*self.ubrugte.get("godkendelse", []), *(
@@ -2008,6 +2011,13 @@ class _Rygrad:
                                    for a in self.pakke["afgoerelser"] if a["noegle"].get("klasse") == "person_from_persona" and a["valg"] == "afdoed"
                                    and a["noegle"].get("persona_key") in afgoeres - personer]
 
+    def vis_delte(self, kort: list) -> None:
+        """`deler_klausul_med` på ægtefællernes åbne kort (identitet og dødsgrundlag); uden for kortets sha."""
+        for k in kort:
+            m = k["persona_key"] if "persona_key" in k else k["noegle"].get("persona_key")   # gatens identitetskort har nøglen direkte
+            if andre := sorted({x for g in self.delte if m in g for x in g} - {m}):
+                k["deler_klausul_med"] = andre
+
     def _tillaeg_raekker(self, data: dict) -> list:
         """Tillæggets rækker af gate B, pakken og udvælgerens data."""
         self.tjek_tillaeg_svar(data)
@@ -2017,10 +2027,7 @@ class _Rygrad:
                                              aegtefaeller=data["aegtefaeller"], hovedposter=data["hovedposter"])
         except bim.ManifestFejl as fejl:
             ved = {a["persona_key"]: a for a in data["aegtefaeller"]}
-            for k in (fejl.aabne_kort or []) if fejl.kode == "MANIFEST_KORT_AABENT" else []:
-                m = k["noegle"].get("persona_key")
-                if andre := sorted({x for g in self.delte if m in g for x in g} - {m}):
-                    k["deler_klausul_med"] = andre
+            self.vis_delte((fejl.aabne_kort or []) if fejl.kode == "MANIFEST_KORT_AABENT" else [])
             self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {**({"deler_klausul_med": k["deler_klausul_med"]} if "deler_klausul_med" in k else {}), "navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
                 v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]})
             raise

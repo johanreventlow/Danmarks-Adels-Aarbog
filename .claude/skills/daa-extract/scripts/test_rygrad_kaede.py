@@ -1389,6 +1389,18 @@ def test_navnepar_svar_uden_modpart_og_udtaget_par(tmp_path):
     assert [(u["art"], u["noegle"]["record_key"]) for u in post["ubrugte_svar"]] == [("navnepar", "h-1:a/1")] and "opgaver" not in res, res
 
 
+def test_navnepar_kortet_stilles_ogsaa_for_en_post_disponeret_prod_person(tmp_path):
+    """En `prod_person`-post kan være bundet af kort_samme; S8 ville så stoppe på navneparret. Kun `ikke_oprettet` tager den ud."""
+    m = Miljoe(tmp_path)
+    r = rc._Rygrad.__new__(rc._Rygrad)
+    r.pakke_a, r.ubrugte, r.psql, r.import_id, r.actor, r.proeve, r.basis = {"afgoerelser": []}, {}, Psql(IMPORT_ID), IMPORT_ID, "x", m.mappe / "proeve", m.mappe
+    par = [{"barn": "h-1", "foraelder": "a/1"}]
+    assert r.tjek_navnepar(par, [{"art": "hovedpost", "noegle": "h-1", "vaerdi": {"grund": "ikke_oprettet"}}]) == []
+    with pytest.raises(rc._Venter) as v:
+        r.tjek_navnepar(par, [{"art": "hovedpost", "noegle": "h-1", "vaerdi": {"grund": "prod_person"}}])
+    assert v.value.status == "venter_paa_navnepar"
+
+
 def test_navnepar_uden_bogens_tekst_stopper_og_ny_tekst_forælder_det_frosne(tmp_path):
     m = _navnepar_miljoe(tmp_path, ("b/1", "a/1"), par=(("b/1", "a/1"),))
     for tekster in ({"b/1": ["opdigtet"]}, {"b/1": ["opdigtet"], "a/1": [" "]}):
@@ -2159,9 +2171,13 @@ def test_to_aegtefaeller_i_samme_klausul_vises_paa_kortene_og_i_rapporten(tmp_pa
     ens = [aegtefaelle(p, aar=(aar,), klausul="opdigtet, gift med A eller B", vielse=v) for p, v in (("rygrad:p-9#rel", VIELSE), ("rygrad:p-9#rel2", VIELSE[:-1] + "0"))]
     alene = aegtefaelle("rygrad:p-9#rel3", aar=(aar,), klausul="en anden klausul", vielse=VIELSE[:-1] + "1")
     alle = [a["persona_key"] for a in (*ens, alene)]
-    gb = {**gate_dict("B"), "klynger": [_klynge([p], "ny_person", klynge_id=H(str(i + 4))) for i, p in enumerate(alle)]}
+    gb = {**gate_dict("B"), "klynger": [_klynge([p], "kort", klynge_id=H(str(i + 4))) for i, p in enumerate(alle)]}
     gate = lambda e, led, t: gb if led == "B" else Gate()(e, led, t)  # noqa: E731
     m, runner = Miljoe(tmp_path), Runner()
+    ubesvaret = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(*ens, alene)}})
+    res = _til_tillaeg(m, runner, ubesvaret, gate)   # identitetskortene i led B viser det også
+    assert res["stoppet_ved"] == "klynge-b" and res["status"] == "venter_paa_identitet", res
+    assert {k["persona_key"]: k.get("deler_klausul_med") for k in res["aabne_kort"]} == {alle[0]: [alle[1]], alle[1]: [alle[0]], alle[2]: None}
     m.pakke([m.kort_afg(kg.persona_noegle(k["medlemmer"][0]), kg.persona_input_sha256(gb, k), "ny_person") for k in gb["klynger"]])
     psql = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(*ens, alene)}})
     res = _til_tillaeg(m, runner, psql, gate)
