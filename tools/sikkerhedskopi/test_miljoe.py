@@ -116,15 +116,37 @@ def test_laeser_prodfilerne(tmp_path):
     assert not m.test and m.rod == hjem / ".private" / "sikkerhedskopi"
     assert m.age_noeglefil == hjem / ".private" / "age" / "daa-dump.key"
     assert m.pg == {"PGHOST": f"db.{PROD_ID}.supabase.co", "PGPORT": "5432", "PGUSER": "postgres",
-                    "PGPASSWORD": "opdigtet-prodkode", "PGDATABASE": "postgres", "PGSSLMODE": "require"}
+                    "PGPASSWORD": "opdigtet-prodkode", "PGDATABASE": "postgres", "PGSSLMODE": "verify-full",
+                    "PGSSLROOTCERT": str(MAPPE / "supabase-ca.crt")}
     assert m.storage_url == f"https://{PROD_ID}.supabase.co" and m.storage_noegle == "opdigtet-prodnoegle"
     assert m.sftp == miljoe.Sftp("server.example", "kopibruger", 22, "kopier", hjem / ".ssh" / "opdigtet")
 
 
-def test_sslmode_kan_ikke_svaekkes(tmp_path):
-    e = prod_hjem(tmp_path)  # filen siger disable
-    e.update(PGSSLMODE="disable", SUPABASE_SSLMODE="disable")
-    assert laes(e).pg["PGSSLMODE"] == "require"
+@pytest.mark.parametrize("sslmode", ["disable", "require", "verify-ca"])
+def test_verify_full_kan_ikke_svaekkes(tmp_path, sslmode):
+    e = prod_hjem(tmp_path, renviron(SSLMODE=sslmode))
+    e.update(PGSSLMODE=sslmode, SUPABASE_SSLMODE=sslmode)
+    assert laes(e).barnemiljoe()["PGSSLMODE"] == "verify-full"
+
+
+def test_arvet_rodcertifikat_ignoreres(tmp_path):
+    e = prod_hjem(tmp_path, renviron(SSLROOTCERT="/tmp/andet.crt"))
+    e.update(PGSSLROOTCERT="/tmp/andet.crt", PGSSLCERT="/x", PGSSLKEY="/x")
+    barn = laes(e).barnemiljoe()
+    assert barn["PGSSLROOTCERT"] == str(MAPPE / "supabase-ca.crt")
+    assert "PGSSLCERT" not in barn and "PGSSLKEY" not in barn
+
+
+@pytest.mark.parametrize("indhold", [None, b"", b"et andet certifikat"])
+def test_manglende_eller_aendret_certifikat_stopper(tmp_path, monkeypatch, indhold):
+    fil = tmp_path / "supabase-ca.crt"
+    if indhold is not None:
+        fil.write_bytes(indhold)
+    monkeypatch.setattr(miljoe, "CA_FIL", fil)
+    with pytest.raises(Fejl) as fanget:
+        laes(prod_hjem(tmp_path))
+    assert fanget.value.kode == "CERTIFIKAT" and str(tmp_path) not in str(fanget.value)
+    assert laes(miljoe_i_test(tmp_path)).test  # testtilstand bruger en lokal socket og intet certifikat
 
 
 def test_arvede_pg_variabler_ryddes(tmp_path):

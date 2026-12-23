@@ -6,6 +6,7 @@ I prod læses ~/.Renviron og ~/.private/sftp-dump.env som tekst (køres aldrig).
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import os
 import re
 from contextlib import contextmanager
@@ -16,6 +17,9 @@ from urllib.parse import urlsplit
 
 PROD_ID = "xjnvdhajfyrcytatnzos"  # samme som i tools/person-kreds-622-ddl/koer-blok.zsh
 PROD_URL = f"https://{PROD_ID}.supabase.co"
+# Supabases offentlige rodcertifikat (prod-ca-2021, udløber 26/4 2031); ingen hemmelighed.
+CA_FIL = Path(__file__).resolve().parent / "supabase-ca.crt"
+CA_SHA256 = "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7"
 PG_NAVNE = ("PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE")
 
 
@@ -102,6 +106,16 @@ def _noegle(vaerdi: str | None) -> str:
     return vaerdi
 
 
+def _certifikat() -> str:
+    try:
+        indhold = CA_FIL.read_bytes()
+    except OSError:
+        raise Fejl("CERTIFIKAT", "rodcertifikatet kan ikke læses") from None
+    if hashlib.sha256(indhold).hexdigest() != CA_SHA256:
+        raise Fejl("CERTIFIKAT", "rodcertifikatet har en uventet sha256")
+    return str(CA_FIL)
+
+
 def _lokal_url(url: str) -> bool:
     try:
         u = urlsplit(url)
@@ -151,7 +165,8 @@ def _prod(hjem: str, arv: dict[str, str]) -> Miljoe:
     pg = {
         "PGHOST": r["SUPABASE_HOST"], "PGPORT": "5432", "PGUSER": r["SUPABASE_USER"],
         "PGPASSWORD": r["SUPABASE_PASSWORD"], "PGDATABASE": r.get("SUPABASE_DB") or "postgres",
-        "PGSSLMODE": "require",  # uanset SUPABASE_SSLMODE
+        # Uanset SUPABASE_SSLMODE: serverens certifikat og navn kontrolleres (jobbet kører uden opsyn).
+        "PGSSLMODE": "verify-full", "PGSSLROOTCERT": _certifikat(),
     }
     privat = Path(hjem) / ".private"
     sftp = _linjer(privat / "sftp-dump.env", "sftp-dump.env",
