@@ -3,7 +3,7 @@
 // majoratsiden tager ikke ugemt tekst med sig. Opdigtede data, negative id'er.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { EntityRecord } from '../data/redaktionRead';
 import { navigate, usePath } from '../router';
 import { ugemteFormularer, useUgemt } from '../data/ugemt';
@@ -63,6 +63,7 @@ beforeEach(() => {
   mocks.submitChange.mockReset().mockImplementation(uventet);
   mocks.fetchGodsEjerforhold.mockReset().mockResolvedValue([]);
 });
+afterEach(iRo);
 
 test('skift til et andet gods spørger ved ugemt tekst; »Bliv« bevarer den, »Forlad« skifter', async () => {
   render(<App />);
