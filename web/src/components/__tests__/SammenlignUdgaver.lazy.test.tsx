@@ -82,6 +82,13 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
     expect(mocks.fetchKandidatDetalje).toHaveBeenCalledTimes(2);
   });
 
+  test('sammenligningen viser den retning, der bliver gemt (R39-03)', async () => {
+    render(<SammenlignUdgaver role="redaktor" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sammenlign' }));
+    expect(await screen.findByRole('columnheader', { name: /1939.*foldes ind/ })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: /2018.*forbliver synlig/ })).toBeTruthy();
+  });
+
   test('bekræfter lokalt uden at genhente de globale datasæt', async () => {
     mocks.submitChange.mockResolvedValue({
       dryRun: false,
