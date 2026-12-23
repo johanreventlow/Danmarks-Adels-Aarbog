@@ -401,7 +401,11 @@ test('PT409 på et gods: konflikten forklares ved formularen, »Hent igen« vise
   const mock = await mockRedaktion(page);
   // En anden redaktør omdøber godset, efter vi åbnede det. Prøvens egen rute går forud for mockens faste godsliste.
   let navn = 'Eksempelgård';
-  await page.route('**/rest/v1/estate?**', (route) => route.fulfill({ json: [{ id: 900031, navn, slags: 'gods' }] }));
+  // Kun den ufiltrerede liste besvares her; alle filtrerede opslag går videre til mocken.
+  await page.route('**/rest/v1/estate?**', (route) => (
+    [...new URL(route.request().url()).searchParams.keys()].every((k) => ['select', 'order', 'offset', 'limit'].includes(k))
+      ? route.fulfill({ json: [{ id: 900031, navn, slags: 'gods' }] })
+      : route.fallback()));
   mock.tillad.red_saet_estate = () => {
     navn = 'Eksempel-herregården';
     return { status: 409, body: { code: 'PT409', details: null, hint: null, message: 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det' } };
