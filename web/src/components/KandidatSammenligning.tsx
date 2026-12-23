@@ -12,7 +12,7 @@ export type KandidatSammenligningProps = {
   detaljeB: KandidatDetalje;
   kildeA: string;
   kildeB: string;
-  /** Retning ved bekræftelse (§5.4: eksisterende base = kanonisk, ny udgaves person = alias).
+  /** Retning ved bekræftelse, så den svarer til det, der gemmes (`sammeSomRetning` i @daa/core).
    *  Udelades (ingen rolle vist) når parret ikke er et samme_som-forhold, fx en ikke_samme_som-afvisning. */
   rolleA?: 'alias' | 'kanonisk';
   rolleB?: 'alias' | 'kanonisk';
