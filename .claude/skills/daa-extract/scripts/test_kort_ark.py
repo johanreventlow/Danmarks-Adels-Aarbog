@@ -1,0 +1,544 @@
+"""Projektejerens klik-ark (7b L1b): kort -> ark -> svar -> afgørelsespakke. Alle navne, tekster og årstal er opdigtede."""
+import copy
+import hashlib
+import json
+import os
+import random
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HER = Path(__file__).resolve().parent
+sys.path[:0] = [str(HER), str(HER.parents[3] / "tools" / "afgoerelsespakke")]
+import afgoerelsespakke as ap  # noqa: E402
+import build_import_manifest as bim  # noqa: E402
+import kandidatgate as kg  # noqa: E402
+import kort_ark as ka  # noqa: E402
+import run_import_chain as rc  # noqa: E402
+from reimport_profile import load_profile  # noqa: E402
+
+REF = HER.parent / "references" / "reimport-profiles"
+PROFILER = [load_profile(REF / f"daa-2018-20-r2-{n}-v1.json") for n in ("rygrad", "relation-persona")]
+KP = bim.kaedeprofil(PROFILER[0])
+G = KP["doedsgraense"]
+P = "r2:"
+LOES = "record-00000000-0000-5000-8000-000000000001"   # en post uden nummer
+H = lambda x: hashlib.sha256(x.encode()).hexdigest()  # noqa: E731
+
+TEKSTER = {
+    "I-1": "1. Asger Prøvesen, til Tænkestrup og Opdigtegaard, nævnes 1391 og 1404, hvor han sad i retten; pantsatte 1407 Tænkestrup til sin broder og "
+           "levede endnu 1412. Gift med Marine Eksempelsdatter, som var enke 1419 og da solgte sin part af gaarden.",
+    "I-2": "2. Bodil Prøvesdatter, nonne i et opdigtet kloster.",
+    "I-3": "3. En datter, nævnt uden navn i broderens skifte.",
+    "I-4": "4. Claus Prøvesen, var 1433 vidne paa et opdigtet ting.",
+    "I-5": "5. Ditlev Prøvesen, faldt i striden ved Tænkestrup. Gift med NN.",
+    "I-6": "6. Esge Prøvesen, skrev sig 1440 til Opdigtegaard. Gift med NN, som overlevede ham.",
+    "II-7": "7. Folmer Prøvesen. Gift 1. gang med Gyda Fiktivsdatter eller Hylleborg Fiktivsdatter, om hvem intet videre vides.",
+    "II-8": "8. Ingeborg Prøvesdatter, antages at være datter af Esge.",
+    LOES: "Klaus Prøvesen nævnes 1433 som væbner; hans plads i slægten er ukendt.",
+    "slaegt-tekst:proevesen": "Slægten Prøvesen førte i vaabnet en opdigtet stjerne. Slægtens første mand skal have været gift ind i slægten Fiktiv.",
+}
+
+
+def _dg(noegle, aar=(), faktum=False):
+    return bim.doedsgrundlag(noegle, list(aar), faktum, G)
+
+
+def _kl(medlemmer, udfald, prod=(), egne=(), aarsag=()):
+    return {"klynge_id": H("k" + "".join(medlemmer)), "medlemmer": list(medlemmer), "klynge_udfald": "sikker", "uden_navn": "uden_navn" in aarsag, "aarsag": list(aarsag),
+            "udfald": udfald, "prod_kandidater": [{"person_id": p, "score": s} for p, s in prod],
+            "egne_kandidater": [{"person_id": 900 + i, "persona_keys": [k], "score": 0.7} for i, k in enumerate(egne)], "kort_hash": H("h" + "".join(medlemmer) + str(prod) + str(egne))}
+
+
+def _gate(led, klynger, registrering=()):
+    return {"gate_version": "import-gate-2", "led": led, "cfg": {"kandidat": 0.5, "sikker": 0.7}, "klynger": klynger, "registrering": list(registrering)}
+
+
+def _reg(persona_id, person, signaler):
+    return {"source_persona_id": persona_id, "candidate_person_id": person, "rank": 1, "score": 0.8, "tier": "review", "basis": {"signals": signaler}}
+
+
+MARINE, GYDA, HYLLE = "I-1#rel-marriage-120-24", "II-7#rel-marriage-30-20", "II-7#rel-marriage-55-24"   # ægtefællens nøgle har ikke hovedpostens præfiks
+
+
+def _vielse(n):
+    return f"0000000{n}-0000-5000-8000-000000000000#{H('v%d' % n)}"
+
+
+def _hustru(persona, navn, hovedpost, n):
+    tekst = TEKSTER[hovedpost]
+    return {"persona_key": persona, "navn": navn, "hovedperson_egen": True, "antal_vielser": 1, "doedsgrundlag": _dg(persona),
+            "vielser": [{"noegle": _vielse(n), "hovedperson": P + hovedpost, "klausul": tekst[tekst.index("Gift"):]}]}
+
+
+def kilder():
+    """Alle kortarter med opdigtede poster: samme form som kædens frosne filer og kort_ark_visning.sql."""
+    poster = [r for r in TEKSTER if not r.startswith("slaegt-tekst")]
+    aar = {"I-1": (1391, 1404, 1407, 1412), "I-4": (1433,), "I-6": (1440,), LOES: (1433,)}
+    regel = lambda r: r in aar  # noqa: E731
+    a = {P + "I-1": _kl([P + "I-1"], "kort", prod=((71, 0.9), (72, 0.8)), aarsag=["prod_kandidat"]),
+         P + "I-3": _kl([P + "I-3"], "kort", aarsag=["uden_navn"]),
+         P + "I-4": _kl([P + "I-4"], "kort", aarsag=["graensepar", "usikker_klynge"]),
+         P + LOES: _kl([P + LOES], "kort", aarsag=["graensepar", "usikker_klynge"])}
+    gate_a = _gate("A", [a.get(P + r) or _kl([P + r], "ny_person") for r in poster], [_reg("id-I-1", 71, ["name", "death"]), _reg("id-I-1", 72, ["name"])])
+    gate_b = _gate("B", [_kl([MARINE], "kort", prod=((73, 0.7),), aarsag=["prod_kandidat"]), _kl([GYDA], "ny_person"), _kl([HYLLE], "ny_person")],
+                   [_reg("id-marine", 73, ["name"])])
+    tekst = lambda r: [TEKSTER[r]]  # noqa: E731
+    hul = lambda r, uden, frie: {"record_key": r, "uden_person": uden, "uden_klausuler": False, "forekomster": [  # noqa: E731
+        {"occurrence_key": "source-evidence:" + r, "frie": frie, "klausuler": [TEKSTER[r][TEKSTER[r].lower().index("gift"):]]}]}
+    udvaelg = {"import_id": "00000000-0000-4000-8000-000000000001", "koersel": 1, "kort": [], "disposition": [], "par": [], "oprettelsesposter": {}, "s3_manifester": [],
+               "doedsgrundlag": [{"noegle": {"record_key": r, "klasse": "person_from_persona"}, "grundlag": _dg(P + r, aar.get(r, ())), "tekster": [] if regel(r) else tekst(r)}
+                                 for r in poster],
+               "slaegt": [{"record_key": LOES, "struktur_noegler": ["fiktiv", "proevesen"]}],
+               "stamtavle_personas": [P + r for r in poster if r != LOES],
+               "huller": [hul("I-5", False, 1), hul("I-6", False, 1), hul("slaegt-tekst:proevesen", True, 1)],
+               "noegler": {"poster": list(TEKSTER), "forekomster": {"source-evidence:" + r: int(r in ("I-5", "I-6", "slaegt-tekst:proevesen")) for r in TEKSTER},
+                           "vielser": [{"noegle": _vielse(n), "forekomster": ["source-evidence:" + r], "poster": [r], "aegtefaeller": []}
+                                       for n, r in ((1, "I-1"), (2, "II-7"), (3, "II-7"))]}}
+    tillaeg = {"import_id": udvaelg["import_id"], "koersel": 1, "kort": [], "udeladt": 0, "base": {"afgoerelse_sha256": H("b"), "s3_pakke_sha256": H("s")},
+               "hovedposter": {P + r: {"grundlag": "ny_person"} for r in poster},
+               "aegtefaeller": [_hustru(MARINE, "Marine Eksempelsdatter", "I-1", 1), _hustru(GYDA, "Gyda Fiktivsdatter", "II-7", 2), _hustru(HYLLE, "Hylleborg Fiktivsdatter", "II-7", 3)]}
+    navne = {"I-1": "Asger Prøvesen", "I-2": "Bodil Prøvesdatter", "I-3": None, "I-4": "Claus Prøvesen", "I-5": "Ditlev Prøvesen", "I-6": "Esge Prøvesen", "II-7": "Folmer Prøvesen",
+             "II-8": "Ingeborg Prøvesdatter", LOES: "Klaus Prøvesen"}
+    visning = {"slaegter": {"proevesen": "Prøvesen", "fiktiv": "Fiktiv"},
+               "poster": {r: {"side_fra": 11 if r.startswith("I-") else 12, "side_til": 12, "slaegt": None if r == LOES or r.startswith("slaegt") else "proevesen", "tekster": tekst(r)}
+                          for r in TEKSTER},
+               "personaer": {**{P + r: {"id": "id-" + r, "navn": n, "foedt": None, "doed": None} for r, n in navne.items()},
+                             MARINE: {"id": "id-marine", "navn": "Marine Eksempelsdatter", "foedt": None, "doed": None},
+                             GYDA: {"id": "id-gyda", "navn": "Gyda Fiktivsdatter", "foedt": None, "doed": None},
+                             HYLLE: {"id": "id-hylle", "navn": "Hylleborg Fiktivsdatter", "foedt": None, "doed": None}},
+               "personer": {"71": {"vises": True, "privat": False, "navn": "Asker Prøvesen", "foedt": "ca. 1360", "doed": "efter 1412", "aegtefaeller": ["Marine Eksempelsdatter"],
+                                   "foraeldre": ["Troels Prøvesen"]},
+                            "72": {"vises": False}, "73": {"vises": True, "privat": True, "navn": "Marine Eksempelsdatter", "foedt": None, "doed": None, "aegtefaeller": [], "foraeldre": []}}}
+    return {"import_id": udvaelg["import_id"], "koersel": 1, "gate_a": gate_a, "gate_b": gate_b, "godkendelse": udvaelg, "tillaeg": tillaeg,
+            "navnepar": [{"barn": "II-8", "foraelder": "I-6"}], "visning": visning, "doedsgraense": G,
+            "profiler": [{"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in PROFILER]}
+
+
+def ark(k=None, **kw):
+    return ka.byg_ark(k or kilder(), **{"opdigtet": False, **kw})
+
+
+def spm(a, art=None, **noegle):
+    ud = [q for k in a["kort"] for q in k["spoergsmaal"] if art in (None, q["art"]) and noegle.items() <= q["noegle"].items()]
+    return ud
+
+
+def svarfil(a, valg, bekraeft=()):
+    """Som arkets »Hent svar«: kun id, valg og arkets hash."""
+    return {"skema": ka.SVAR_SKEMA, "ark_sha256": ka.ark_sha256(a), "svar": dict(valg), "bekraeftelser": sorted(bekraeft)}
+
+
+def alle(a, **over):
+    """Første svar på hvert spørgsmål, som ikke er spærret (over: {spørgsmålets id: valg})."""
+    return {q["id"]: over.get(q["id"]) or next(v["valg"] for v in q["valg"] if not v.get("spaerret")) for q in spm(a)}
+
+
+GRP = lambda a: [g["id"] for g in a["grupper"]]  # noqa: E731
+
+
+def test_arket_har_praecis_kaedens_kort_med_kaedens_sha():
+    k, a = kilder(), ark()
+    tom = {"schema_version": ap.SCHEMA_VERSION, "import_key": "x", "profiles": k["profiler"], "runner_output": [], "afgoerelser": []}
+    for led in ("a", "b"):
+        for c in kg.aabne_kort(k["gate_" + led], kg.gate_til_pakke(k["gate_" + led], tom)):
+            q, = spm(a, "identitet", persona_key=c["persona_key"])
+            assert q["input_sha256"] == c["input_sha256"]
+    assert {art: len(spm(a, art)) for art in ka.ARTER} == {"identitet": 5, "doedsgrundlag": 8, "slaegt": 1, "klausul": 3, "hovedpost": 1, "navnepar": 1}
+    assert len({q["id"] for q in spm(a)}) == len(spm(a))
+
+
+def test_flere_spoergsmaal_om_samme_person_staar_paa_eet_kort():
+    a = ark()
+    k, = [k for k in a["kort"] if k["persona_key"] == P + "I-3"]
+    assert [q["art"] for q in k["spoergsmaal"]] == ["identitet", "doedsgrundlag"]
+    k, = [k for k in a["kort"] if k["persona_key"] == P + LOES]
+    assert [q["art"] for q in k["spoergsmaal"]] == ["identitet", "slaegt"]
+    k, = [k for k in a["kort"] if k["persona_key"] == P + "II-8"]
+    assert [q["art"] for q in k["spoergsmaal"]] == ["doedsgrundlag", "navnepar"]
+
+
+def test_poster_der_minder_om_hinanden_vises_sammen():
+    q, = spm(ark(), "identitet", persona_key=P + "I-4")
+    assert ["".join(s[0] for s in t["dele"]) for t in q["ekstra_tekster"]] == [TEKSTER[LOES]] and "Klaus Prøvesen" in q["hjaelp"][0]
+
+
+def test_raekkefoelge_hovedposter_foer_aegtefaeller():
+    typer = [k["type"] for k in ark()["kort"]]
+    assert typer == sorted(typer, key=["post", "slaegtstekst", "samlet", "aegtefaelle"].index)
+    assert [k["persona_key"] for k in ark()["kort"]][:1] == [P + "I-1"]   # identitetskortene er de første
+
+
+def test_kortene_viser_bogens_fulde_tekst_med_passagen_fremhaevet():
+    a = ark()
+    for k in a["kort"]:
+        for t in k["tekster"]:
+            assert "".join(s[0] for s in t["dele"]).strip(), k["id"]
+    k, = [k for k in a["kort"] if k["persona_key"] == GYDA]
+    assert "".join(s[0] for s in k["tekster"][0]["dele"]) == TEKSTER["II-7"]
+    assert "".join(s[0] for s in k["tekster"][0]["dele"] if "passage" in s[1]).startswith("Gift 1. gang")
+    assert "Gyda Fiktivsdatter" in [s[0] for s in k["tekster"][0]["dele"] if "navn" in s[1]]
+
+
+def test_intet_svar_er_forvalgt_og_ved_ikke_er_altid_muligt():
+    a = ark()
+    for q in spm(a):
+        assert q["valg"][-1]["valg"] == ka.VED_IKKE
+        assert all(v["konsekvens"].endswith(".") for v in q["valg"])
+        assert "forvalgt" not in json.dumps(q) and "svar" not in q
+    assert "checked = true" not in ka.ark_html(a)
+
+
+def test_kandidat_der_ikke_er_registreret_som_afdoed_vises_kun_med_nummer():
+    k = kilder()
+    k["visning"]["personer"]["72"] = {"vises": False, "navn": "Må Ikke Vises", "foedt": "1999"}   # også hvis udtrækket skulle give mere
+    a = ark(k)
+    q, = spm(a, "identitet", persona_key=P + "I-1")
+    c = next(c for c in q["kandidater"] if c["person_id"] == 72)
+    assert set(c) == {"person_id", "vises", "tekst"} and c["tekst"] == ka.KAN_VAERE_NULEVENDE
+    tekst = ka.ark_html(a)
+    assert "Må Ikke Vises" not in tekst and "1999" not in tekst
+    v = next(v for v in q["valg"] if v["valg"] == "kort_samme:72")
+    assert v["spaerret"]   # kæden ville stoppe med KAEDE_MAALPERSON_IKKE_AFDOED
+
+
+def test_visningen_laeser_kun_og_maskerer_selv():
+    sql = re.sub(r"--.*", "", ka.VISNING_SQL.read_text(encoding="utf-8"))
+    assert "BEGIN READ ONLY;" in sql and sql.rstrip().endswith("ROLLBACK;")
+    # hver læsning af person går gennem den ene maskerede mængde
+    assert re.findall(r"public\.person\b[^)]*", sql) == ["public.person p WHERE p.levende = false"]
+
+
+def test_ukendt_person_maskeres():
+    k = kilder()
+    del k["visning"]["personer"]["71"]
+    q, = spm(ark(k), "identitet", persona_key=P + "I-1")
+    assert not any(c["vises"] for c in q["kandidater"])
+
+
+def test_doedskort_forklarer_at_afdoed_goer_synlig():
+    q, = spm(ark(), "doedsgrundlag", record_key="I-2")
+    assert "synlig for alle" in q["valg"][0]["konsekvens"] and q["valg"][0]["valg"] == "afdoed"
+
+
+def test_kort_uden_bogens_tekst_stilles_ikke():
+    k = kilder()
+    k["tillaeg"]["aegtefaeller"][1]["vielser"][0]["klausul"] = None
+    with pytest.raises(ka.ArkFejl, match="MANIFEST_KLAUSULTEKST_MANGLER|ARK_TEKST_MANGLER"):
+        ark(k)
+
+
+# --- afhængigheder --------------------------------------------------------------------------------------------------------
+
+def udled(a, **svar):
+    return ka.udled(a, svar, [])
+
+
+def _id(a, art, **n):
+    return spm(a, art, **n)[0]["id"]
+
+
+def test_opret_ikke_goer_de_afhaengige_kort_overfloedige():
+    a = ark()
+    u = udled(a, **{_id(a, "identitet", persona_key=P + "I-1"): "opret_ikke"})
+    for q in (*spm(a, "identitet", persona_key=MARINE), *spm(a, "doedsgrundlag", persona_key=MARINE)):
+        assert u["tilstand"][q["id"]][0] == "overfloedig"
+    u = udled(a, **{_id(a, "identitet", persona_key=P + "I-3"): ka.VED_IKKE})
+    assert u["tilstand"][_id(a, "doedsgrundlag", record_key="I-3")][0] == "overfloedig"
+
+
+def test_nej_paa_doedskort_tager_personen_ud():
+    a = ark()
+    u = udled(a, **{_id(a, "doedsgrundlag", record_key="II-7"): "nej"})
+    assert u["tilstand"][_id(a, "doedsgrundlag", persona_key=GYDA)][0] == "overfloedig"
+    assert P + "II-7" in u["ude"]
+    u = udled(a, **{_id(a, "doedsgrundlag", record_key="II-8"): "nej"})
+    assert u["tilstand"][_id(a, "navnepar", record_key="II-8:I-6")][0] == "overfloedig"
+
+
+def test_samme_person_paa_hovedposten_spaerrer_ny_aegtefaelle():
+    a = ark()
+    marine = _id(a, "identitet", persona_key=MARINE)
+    svar = {_id(a, "identitet", persona_key=P + "I-1"): "kort_samme:71", marine: "ny_person"}
+    assert udled(a, **svar)["tilstand"][marine][0] == "umulig"
+    assert udled(a, **{**svar, marine: "kort_samme:73"})["tilstand"][marine][0] == "besvaret"
+
+
+def test_slaegtstekst_uden_person_goer_dens_aegteskabsmarkoer_overfloedig():
+    a = ark()
+    u = udled(a, **{_id(a, "hovedpost", record_key="slaegt-tekst:proevesen"): "ikke_oprettet"})
+    assert u["tilstand"][_id(a, "klausul", record_key="source-evidence:slaegt-tekst:proevesen")][0] == "overfloedig"
+
+
+def test_delt_tekst_kraever_bekraeftelse_ved_ja_til_begge():
+    a = ark()
+    g, = a["grupper"]
+    assert sorted(g["personer"]) == sorted([GYDA, HYLLE])
+    ja = {_id(a, "doedsgrundlag", persona_key=p): "afdoed" for p in (GYDA, HYLLE)}
+    assert ka.udled(a, ja, [])["mangler_bekraeftelse"] == [g["id"]]
+    assert ka.udled(a, ja, [g["id"]])["mangler_bekraeftelse"] == []
+    assert ka.udled(a, {**ja, _id(a, "doedsgrundlag", persona_key=HYLLE): "nej"}, [])["mangler_bekraeftelse"] == []
+
+
+def test_bogens_eller_kan_besvares_uden_at_sige_at_personen_lever():
+    a = ark()
+    d = {p: spm(a, "doedsgrundlag", persona_key=p)[0] for p in (GYDA, HYLLE, MARINE)}
+    assert [kg.OPRET_IKKE in [v["valg"] for v in d[p]["valg"]] for p in (GYDA, HYLLE, MARINE)] == [True, True, False]
+    valg = {**alle(a), d[HYLLE]["id"]: kg.OPRET_IKKE}
+    pakke, _ = ka.pakke_af_svar(a, svarfil(a, valg), aktuelt=a)   # ingen bekræftelse: kun den ene oprettes
+    assert [(x["noegle"]["klasse"], x["valg"]) for x in pakke["afgoerelser"] if x["noegle"].get("persona_key") == HYLLE] == [("identity_rule", kg.OPRET_IKKE)]
+    assert ka.proev(kilder(), pakke) == []
+
+
+# --- svar -> pakke ----------------------------------------------------------------------------------------------------------
+
+def test_fuldt_ark_giver_en_pakke_kaeden_tager_uden_aabne_kort():
+    k, a = kilder(), ark()
+    pakke, o = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+    ap.validate_package(pakke)
+    assert ka.proev(k, pakke) == []
+    assert o["genbrugt"] == len(pakke["afgoerelser"]) - o["afledt"] and o["stilles_igen"] == {}
+    assert all(x["begrundelse"].startswith("projektejerens svar") and ka.ark_sha256(a) in x["begrundelse"] for x in pakke["afgoerelser"])
+    assert "måling" not in json.dumps(pakke, ensure_ascii=False)
+
+
+def test_tilfaeldige_svar_giver_altid_en_pakke_kaeden_tager():
+    """Ethvert sæt svar, arket regner for færdigt, skal kunne bygges af kædens egne funktioner; ellers opdages fejlen først i importen. Er noget
+    ubesvaret (»ved ikke« uden for personerne), står netop det tilbage i kæden."""
+    k, a = kilder(), ark()
+    hele = {"faerdig": 0, "ved_ikke": 0, "modsiges": 0}
+    for seed in range(400):
+        r = random.Random(seed)
+        valg = {q["id"]: r.choice([v["valg"] for v in q["valg"] if not v.get("spaerret")]) for q in spm(a)}
+        u = ka.udled(a, valg, GRP(a))
+        if u["konflikter"] or any(t == "umulig" for t, _ in u["tilstand"].values()):
+            with pytest.raises(ka.ArkFejl, match="ARK_SVAR_MODSIGES"):
+                ka.pakke_af_svar(a, svarfil(a, valg, GRP(a)), aktuelt=a)
+            hele["modsiges"] += 1
+            continue
+        pakke, o = ka.pakke_af_svar(a, svarfil(a, valg, GRP(a)), aktuelt=a)
+        aabne = ka.proev(k, pakke)
+        assert bool(aabne) == bool(o["stilles_igen"].get("ved_ikke")), (seed, aabne, o)
+        hele["ved_ikke" if aabne else "faerdig"] += 1
+    assert min(hele.values()) >= 20, hele
+
+
+def test_to_aegtefaeller_kan_ikke_vaere_samme_person():
+    k = kilder()
+    for m in (GYDA, HYLLE):
+        kl = next(x for x in k["gate_b"]["klynger"] if x["medlemmer"] == [m])
+        kl.update(udfald="kort", aarsag=["prod_kandidat"], prod_kandidater=[{"person_id": 73, "score": 0.6}])
+    a = ark(k)
+    valg = {**alle(a), **{_id(a, "identitet", persona_key=m): "kort_samme:73" for m in (GYDA, HYLLE)}}
+    assert len(ka.udled(a, valg, GRP(a))["konflikter"]) == 1
+    with pytest.raises(ka.ArkFejl, match="ARK_SVAR_MODSIGES"):
+        ka.pakke_af_svar(a, svarfil(a, valg, GRP(a)), aktuelt=a)
+
+
+def test_spaerret_valg_afvises():
+    a = ark()
+    q = _id(a, "identitet", persona_key=P + "I-1")
+    with pytest.raises(ka.ArkFejl, match="ARK_SVAR_UGYLDIGT"):
+        ka.pakke_af_svar(a, svarfil(a, {**alle(a), q: "kort_samme:72"}, GRP(a)), aktuelt=a)
+
+
+@pytest.mark.parametrize("aendring, kode", [
+    (lambda s: s.update(ark_sha256=H("et andet ark")), "ARK_HASH_AFVIGER"),
+    (lambda s: s.update(ekstra=1), "ARK_SVAR_UGYLDIGT"),
+    (lambda s: s["svar"].update(findes_ikke="afdoed"), "ARK_SVAR_UGYLDIGT"),
+    (lambda s: s["svar"].update({next(iter(s["svar"])): "sludder"}), "ARK_SVAR_UGYLDIGT"),
+    (lambda s: s["svar"].pop(next(iter(s["svar"]))), "ARK_SVAR_MANGLER"),
+    (lambda s: s.update(bekraeftelser=[]), "ARK_BEKRAEFTELSE_MANGLER"),
+    (lambda s: s.update(bekraeftelser=["findes-ikke"]), "ARK_SVAR_UGYLDIGT"),
+])
+def test_indlaesningen_afviser(aendring, kode):
+    a = ark()
+    s = svarfil(a, alle(a), GRP(a))
+    aendring(s)
+    with pytest.raises(ka.ArkFejl, match=kode):
+        ka.pakke_af_svar(a, s, aktuelt=a)
+
+
+def test_delvist_ark_kan_kun_indlaeses_udtrykkeligt():
+    a = ark()
+    s = svarfil(a, {})
+    with pytest.raises(ka.ArkFejl, match="ARK_SVAR_MANGLER"):
+        ka.pakke_af_svar(a, s, aktuelt=a)
+    pakke, o = ka.pakke_af_svar(a, s, aktuelt=a, delvist=True)
+    assert pakke["afgoerelser"] == [] and o["ubesvarede"] == len(spm(a))
+
+
+def test_opdigtet_ark_bliver_aldrig_til_en_pakke():
+    a = ark(opdigtet=True)
+    assert a["opdigtet"] and "Opdigtede eksempler" in ka.ark_html(a)
+    with pytest.raises(ka.ArkFejl, match="ARK_OPDIGTET"):
+        ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+
+
+# --- genbrug fra kopi til prod ------------------------------------------------------------------------------------------------
+
+def test_sha_er_uafhaengig_af_import_koersel_og_databaseid():
+    """Punkt 1: samme bog, S3-pakke og profil i en anden database giver de samme kort."""
+    k = kilder()
+    for d in (k, k["godkendelse"], k["tillaeg"]):
+        d.update(import_id="99999999-0000-4000-8000-000000000009", koersel=3)
+    for p in k["visning"]["personaer"].values():   # personaernes id'er bruges kun til at slå gatens signaler op
+        p["id"] += "-prod"
+    for g in (k["gate_a"], k["gate_b"]):
+        for r in g["registrering"]:
+            r["source_persona_id"] += "-prod"
+        for kl in g["klynger"]:
+            for e in kl["egne_kandidater"]:
+                e["person_id"] += 5000
+    k["godkendelse"]["s3_manifester"] = [{"batch_id": "x", "manifest_text_sha256": H("x")}]
+    k["tillaeg"]["base"]["afgoerelse_sha256"] = H("anden godkendelse")
+    a, b = ark(), ark(k)
+    assert {(q["id"], q["input_sha256"], q["binding_sha256"]) for q in spm(a)} == {(q["id"], q["input_sha256"], q["binding_sha256"]) for q in spm(b)}
+    pakke, o = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=b)
+    assert o["stilles_igen"] == {} and ka.proev(k, pakke) == []
+
+
+def test_aendret_kandidat_stiller_kun_det_kort_igen():
+    k = kilder()
+    kl = next(x for x in k["gate_a"]["klynger"] if x["medlemmer"] == [P + "I-1"])
+    kl["prod_kandidater"].append({"person_id": 74, "score": 0.6})
+    kl["kort_hash"] = H("ny kandidat")
+    a, b = ark(), ark(k)
+    pakke, o = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=b)
+    assert o["stilles_igen"] == {"aendret": 1} and P + "I-1" not in json.dumps([x["noegle"] for x in pakke["afgoerelser"] if x["noegle"]["klasse"] == "identity_rule"])
+
+
+@pytest.mark.parametrize("art, noegle, post", [("klausul", {"record_key": "source-evidence:I-5"}, "I-5"), ("slaegt", {"record_key": LOES}, LOES),
+                                               ("hovedpost", {"record_key": "slaegt-tekst:proevesen"}, "slaegt-tekst:proevesen")])
+def test_aendret_bogtekst_stiller_ogsaa_de_kort_igen_hvis_sha_ikke_binder_teksten(art, noegle, post):
+    """Kædens sha for dækning og slægt binder kun nøglen (og slægterne): arkets egen binding fanger, at teksten er en anden end den, der blev vist."""
+    k = kilder()
+    k["visning"]["poster"][post]["tekster"] = ["En helt anden opdigtet tekst. Gift med NN."]
+    a, b = ark(), ark(k)
+    qa, qb = spm(a, art, **noegle)[0], spm(b, art, **noegle)[0]
+    assert qa["input_sha256"] == qb["input_sha256"] and qa["binding_sha256"] != qb["binding_sha256"]
+    _, o = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=b)
+    assert o["stilles_igen"]["aendret"] >= 1
+
+
+def test_kort_der_ikke_findes_i_importen_endnu_holdes_ude_af_pakken():
+    """I prod kommer ægtefællernes kort først efter hovedgodkendelsen: deres svar venter i arket, til kortene findes."""
+    k = kilder()
+    k.update(gate_b=None, tillaeg=None)
+    a, b = ark(), ark(k)
+    pakke, o = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=b)
+    assert o["stilles_igen"] == {"findes_ikke_i_importen": 4} and "#" not in json.dumps([x["noegle"] for x in pakke["afgoerelser"] if "persona_key" in x["noegle"]])
+    assert ka.proev(k, pakke) == []
+
+
+def test_forkert_profil_afvises():
+    k = kilder()
+    k["profiler"][0]["profile_sha256"] = H("en anden profil")
+    a = ark()
+    with pytest.raises(ka.ArkFejl, match="ARK_PROFIL_AFVIGER"):
+        ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=ark(k))
+
+
+# --- HTML'en --------------------------------------------------------------------------------------------------------------
+
+def test_arket_kalder_intet_eksternt():
+    html = ka.ark_html(ark())
+    assert "default-src 'none'" in html
+    assert not re.search(r"https?://|src\s*=|@import|url\(|fetch\(|XMLHttp|sendBeacon|WebSocket", html)
+    assert "innerHTML" not in html and "insertAdjacentHTML" not in html
+
+
+def test_tekst_fra_bogen_kan_ikke_blive_til_markup():
+    k = kilder()
+    k["visning"]["poster"]["I-1"]["tekster"] = ["</script><script>alert(1)</script> Gift <!--"]
+    html = ka.ark_html(ark(k))
+    assert "</script><script>alert" not in html and "<!--" not in html.split("<body", 1)[1]
+
+
+def test_browserens_regler_er_de_samme_som_indlaesningens(tmp_path):
+    """Arkets JavaScript og indlæseren udleder det samme af de samme svar; ellers kunne arket melde færdigt, og indlæsningen afvise."""
+    node = shutil.which("node")
+    if node is None and not os.environ.get("CI"):
+        pytest.skip("node findes ikke på maskinen")
+    a, r = ark(), random.Random(7)
+    saet = [{q["id"]: r.choice([v["valg"] for v in q["valg"]]) for q in spm(a) if r.random() < 0.8} for _ in range(300)]
+    bekr = [GRP(a) if r.random() < 0.5 else [] for _ in saet]
+    logik = re.search(r"/\*LOGIK\*/(.*?)/\*SLUT\*/", ka.ark_html(a), re.S)[1]
+    js = tmp_path / "t.js"
+    js.write_text(logik + "\nconst [A,S,B]=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));console.log(JSON.stringify(S.map((s,i)=>udled(A,s,B[i]))));", encoding="utf-8")
+    (tmp_path / "i.json").write_text(json.dumps([a, saet, bekr]), encoding="utf-8")
+    ud = json.loads(subprocess.run([node, str(js), str(tmp_path / "i.json")], capture_output=True, text=True, check=True).stdout)
+    for s, b, u in zip(saet, bekr, ud):
+        assert u == json.loads(json.dumps(ka.udled(a, s, b)))
+
+
+# --- filer og kommandolinje -------------------------------------------------------------------------------------------------
+
+def _mappe(tmp_path, k=None):
+    k = k or kilder()
+    basis = tmp_path / "fase2"
+    kn = basis / "rygrad" / "k1"
+    for p in (tmp_path, basis, basis / "rygrad", kn, basis / "profiler"):
+        p.mkdir(mode=0o700, exist_ok=True)
+        p.chmod(0o700)
+    w = lambda p, d: p.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")  # noqa: E731
+    w(basis / "kaede.json", {"import_id": k["import_id"]})
+    for n, f in (("rygrad", "rygrad"), ("relationspersona", "relation-persona")):
+        (basis / "profiler" / f"{n}.json").write_bytes((REF / f"daa-2018-20-r2-{f}-v1.json").read_bytes())
+    w(kn / "gate-A.json", k["gate_a"])
+    w(kn / "gate-B.json", k["gate_b"])
+    w(kn / "godkendelse-grundlag.json", {"udvaelg": k["godkendelse"], "par": []})
+    w(kn / "tillaeg-grundlag.json", k["tillaeg"])
+    w(tmp_path / "input.json", {"disposition": [], "par": [], "navnepar": k["navnepar"], "grundlag": {"import_id": k["import_id"], "krydstjek_afgoerelser_sha256": None}})
+    return basis / "kaede.json", tmp_path / "input.json"
+
+
+def _psql(k):
+    def kald(fil, variabler):
+        assert Path(fil).name in ("rygrad_tilstand.sql", "kort_ark_visning.sql")
+        if Path(fil).name == "rygrad_tilstand.sql":
+            return 0, json.dumps({"import_id": k["import_id"], "koersel": 1, "status": "skrevet", "maal": {"base": "opdigtet", "base_oid": "1", "system_identifier": "2"}}), ""
+        assert sorted(json.loads(variabler["personer"])) == [71, 72, 73]
+        return 0, json.dumps(k["visning"]), ""
+    return kald
+
+
+def test_byg_og_indlaes_fra_kommandolinjen(tmp_path, capsys):
+    k = kilder()
+    kaede, inp = _mappe(tmp_path, k)
+    ud = tmp_path / "ark"
+    assert ka.main(["byg", "--kaede", str(kaede), "--godkendelse-input", str(inp), "--ud", str(ud)], psql=_psql(k)) == 0
+    rapport = json.loads(capsys.readouterr().out)
+    assert stat.S_IMODE(ud.stat().st_mode) == 0o700
+    assert {p.name for p in ud.iterdir()} == {"ark.html", "ark.json", "ark-kilder.json"} and {stat.S_IMODE(p.stat().st_mode) for p in ud.iterdir()} == {0o600}
+    a = json.loads((ud / "ark.json").read_text(encoding="utf-8"))
+    assert rapport["ark_sha256"] == ka.ark_sha256(a) and rapport["maskerede_kandidater"] == 1
+    assert "Prøvesen" not in json.dumps(rapport, ensure_ascii=False) and "I-1" not in json.dumps(rapport)
+    (tmp_path / "svar.json").write_text(json.dumps(svarfil(a, alle(a), GRP(a))), encoding="utf-8")
+    argv = ["indlaes", "--ark", str(ud), "--ark-sha256", ka.ark_sha256(a), "--svar", str(tmp_path / "svar.json"), "--ud", str(tmp_path / "pakke.json")]
+    assert ka.main(argv) == 2 and "ARK_AKTUELT_MANGLER" in capsys.readouterr().err   # genbrugsmålet skal nævnes
+    assert ka.main([*argv, "--aktuelt", str(ud)]) == 0
+    o = json.loads(capsys.readouterr().out)
+    pakke = json.loads((tmp_path / "pakke.json").read_text(encoding="utf-8"))
+    assert o["pakke_sha256"] == hashlib.sha256((tmp_path / "pakke.json").read_bytes()).hexdigest() and o["afgoerelser"] == len(pakke["afgoerelser"])
+    assert stat.S_IMODE((tmp_path / "pakke.json").stat().st_mode) == 0o600 and "Prøvesen" not in json.dumps(o, ensure_ascii=False)
+    argv[4] = H("et andet ark")
+    assert ka.main([*argv, "--aktuelt", str(ud)]) == 2 and "ARK_HASH_AFVIGER" in capsys.readouterr().err
+
+
+def test_kaeden_tager_pakken_gennem_driverens_egne_kontroller():
+    """tjek_svarnoegler, tjek_modsigelser og tjek_huller er kædens; en pakke, de ville afvise, må arket ikke skrive."""
+    k, a = kilder(), ark()
+    pakke, _ = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+    forkert = copy.deepcopy(pakke)
+    forkert["afgoerelser"] = [x for x in forkert["afgoerelser"] if x["noegle"].get("praedikat") != "klausul"]
+    assert [x["art"] for x in ka.proev(k, forkert)] == ["aegteskab", "aegteskab"]
+    forkert = copy.deepcopy(pakke)
+    forkert["afgoerelser"][0]["noegle"] = {"record_key": "findes-ikke", "klasse": "person_from_persona"}
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_SVAR_UKENDT_NOEGLE"):
+        ka.proev(k, forkert)

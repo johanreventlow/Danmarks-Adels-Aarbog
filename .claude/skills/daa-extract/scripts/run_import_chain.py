@@ -1352,6 +1352,11 @@ def _navnepar_noegle(par: dict) -> dict:
     return {"record_key": f"{par['barn']}:{par['foraelder']}", "praedikat": NAVNEPAR_KORT, "klasse": "disposition"}
 
 
+def navnepar_sha(par: dict, tekster: dict) -> str:
+    """Navnepar-kortets sha: nøglen og begge posters tekst ({record_key: [tekst, ...]}). Også klik-arkets (kort_ark.py)."""
+    return input_sha256(DISP_KORT, {"art": NAVNEPAR_KORT, "noegle": _navnepar_noegle(par)["record_key"], "tekster": {k: tekster[par[k]] for k in ("barn", "foraelder")}})
+
+
 def delte_klausuler(aegtefaeller: list) -> list:
     """[[persona_key, ...]]: de ægtefæller i tillægget, hvis vielser har samme hovedperson og præcis samme klausultekst. Bogen kan have nævnt dem som to
     ægteskaber eller som alternativer (»eller«); det kan teksten ikke afgøre sikkert, så redaktøren får det vist på kortene og i rapporten."""
@@ -1825,8 +1830,7 @@ class _Rygrad:
               "navnepar-tekster: uddata har forkert form")
         uden = sorted({k for n in navnepar for k in n.values() if not any(x.strip() for x in tekster.get(k, []))})
         _krav(not uden, "KAEDE_NAVNEPAR_TEKST_MANGLER", f"bogens tekst mangler for {len(uden)} poster i navnepar, fx {', '.join(uden[:3])}; kortet kan ikke stilles")
-        return {(n["barn"], n["foraelder"]): input_sha256(DISP_KORT, {"art": NAVNEPAR_KORT, "noegle": _navnepar_noegle(n)["record_key"], "tekster": {
-            k: tekster[n[k]] for k in ("barn", "foraelder")}}) for n in navnepar}, tekster
+        return {(n["barn"], n["foraelder"]): navnepar_sha(n, tekster) for n in navnepar}, tekster
 
     def tjek_navnepar(self, navnepar: list, raekker: list) -> list:
         """Et kort pr. navnepar, før hovedgodkendelsen fryses: S8 kan ikke skrive barnet under den forælder (`kort: navnepar`), og dér kan intet svar lukke
