@@ -58,6 +58,8 @@ prøve på. Det finder børnehenvisningerne med importens eget mønster og viser
 | `bevis_klausul_ingen`, `_flere`, `_anden_tekst` | henvisninger, hvor `family_create` ville stoppe. Ingen fejl i blokken, men vis tallene |
 | `bevis_gaeldende_bindinger` | gældende bindinger, regnet enkeltvis med den nye funktion. Skal være det samme som den samlede beregning, ellers stopper beviset |
 
+Blokken ændrer ikke dækningskontrollen. Hvornår `ANALYZE` skal køres i selve importkæden, står i [L1b-runbooken §8.4, punkt 3](2026-12-20-7b-l1b-import-ddl.md).
+
 ## 3. Hvis noget går galt
 
 | Kode | Hvad er sket | Hvad gør du |
