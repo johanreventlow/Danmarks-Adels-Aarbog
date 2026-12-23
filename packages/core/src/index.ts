@@ -104,6 +104,9 @@ export { byggFoedenavne, kanoniskeFoedenavne } from './foedenavn';
 export * from './sletVej';
 export * from './mediaVisning';
 export * from './embedeEtiket';
+// Ikke `export *`: søgningen har allerede en GodsRaekke (soeg.ts), så redaktionens eksporteres under eget navn.
+export { embedeLabel, godsLinjer, samlEmbeder } from './embeder';
+export type { EmbedeRaekke, GodsRaekke as RedaktionsGodsRaekke } from './embeder';
 // 6e-projektionen (linjer, udgaver, kilder) — flyttet fra web/src/data (mobil-paritet, batch 3).
 export * from './lineage';
 export * from './linjeRaekker';
