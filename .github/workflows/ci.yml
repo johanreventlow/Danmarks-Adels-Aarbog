@@ -948,18 +948,21 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log og adgangsregel-622 er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622 og import-l1b-rester er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. L1b-resternes test nedenfor bygger på prods SQL efter PR #831 (adgangsregel-622).
+      # upgrade-test. Testen af slaegtled-gemt-622 nedenfor bygger på prods SQL efter PR #787 (import-l1b-rester).
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
         # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
-      - name: Opgradering fra prods skema (7b L1b · rester)
+      - name: Opgradering fra prods skema (slaegtled-gemt-622 · samme svar, katalogdelta og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 19b2254f = main efter PR #831 (prods SQL efter 22/12 §107; db-migrations.sql slutter med person-navn-i-log).
-        run: bash tests/sql/test-import-l1b-rester-upgrade.sh ci_l1b_rester_upgrade 19b2254fc52e494ba482f30f6c40f36eebfa1b40
+        # 53b2f22a = main efter PR #787: prods SQL efter 22/12 §108.
+        run: bash tests/sql/test-slaegtled-gemt-622-upgrade.sh ci_slaegtled_622 53b2f22ab183a6786b70d660bfb6d327adccb1fe
+      - name: Gemte slægtled og bognumre · rigtige commits, fejl, afbrydelse og samtidighed (#622 trin 3)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-koordinat-gemt.sh ci_koordinat
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

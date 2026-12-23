@@ -3300,15 +3300,14 @@ GRANT EXECUTE ON FUNCTION public.red_reverse_placement_membership(bigint,bigint,
 -- PDF-side blandt postens accepterede ankre), kun for poster uden bogtrykt nøgle (private.record_key_uden_bognoegle);
 -- ellers NULL. Placement-rækken bruger placementens post; legacy-rækken posterne bag de publicerede bindinger på
 -- personens offentlige narrativer i kilden (mindste side over dem); uden binding NULL.
-CREATE OR REPLACE FUNCTION public.public_person_source_coordinates()
+-- #622 trin 3 (R38-25): beregningen gælder ALLE personer, også skjulte, og er derfor lukket for klienter. Svaret gemmes i
+-- private.person_kilde_koordinat (sidst i filen); rolle og synlighed afgøres af læsefunktionen nedenfor.
+CREATE OR REPLACE FUNCTION private.person_kilde_koordinat_beregn()
 RETURNS TABLE(person_id bigint, source_id bigint, legacy_line_code text, printed_number integer,
   printed_number_label text, generation_local integer, generation_global integer, kuld_label text,
   provenance_kind text, printed_page text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_column
-DECLARE
-  -- POC 2026-11-13 (decisions): redaktionen ser også levende, private og staged personer. Én gang pr. kald.
-  v_red boolean:=public.current_rolle()='redaktion';
 BEGIN
   RETURN QUERY
   WITH m AS (
@@ -3378,8 +3377,31 @@ BEGIN
     FULL JOIN pl ON pl.person_id=x.person_id AND pl.source_id=x.source_id
     LEFT JOIN side ps ON ps.source_record_id=pl.source_record_id
     LEFT JOIN lside ls ON ls.person_id=x.person_id AND ls.source_id=x.source_id
-   WHERE (v_red OR public.entitet_offentlig('person',coalesce(x.person_id,pl.person_id)))
    ORDER BY 1,2;
+END $$;
+REVOKE ALL ON FUNCTION private.person_kilde_koordinat_beregn() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Læsefunktionen: samme felter, sortering og adgang som før #622 trin 3. Står der et mærke, eller er tabellen aldrig bygget,
+-- regnes svaret forfra. STABLE er et krav: mærke, tilstand og tabel skal ses i samme øjebliksbillede. Synligheden gemmes aldrig.
+CREATE OR REPLACE FUNCTION public.public_person_source_coordinates()
+RETURNS TABLE(person_id bigint, source_id bigint, legacy_line_code text, printed_number integer,
+  printed_number_label text, generation_local integer, generation_global integer, kuld_label text,
+  provenance_kind text, printed_page text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+#variable_conflict use_column
+DECLARE
+  -- POC 2026-11-13 (decisions): redaktionen ser også levende, private og staged personer. Én gang pr. kald.
+  v_red boolean:=public.current_rolle()='redaktion';
+BEGIN
+  -- #622 trin 3: tvivl betyder »regn forfra«: et mærke, en tabel, der aldrig er bygget, eller en, der er bygget med en anden beregning.
+  IF EXISTS (SELECT 1 FROM private.koordinat_foraeldet)
+     OR (SELECT t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE THEN
+    RETURN QUERY SELECT k.* FROM private.person_kilde_koordinat_beregn() k
+      WHERE (v_red OR public.entitet_offentlig('person',k.person_id)) ORDER BY 1,2;
+  ELSE
+    RETURN QUERY SELECT k.* FROM private.person_kilde_koordinat k
+      WHERE (v_red OR public.entitet_offentlig('person',k.person_id)) ORDER BY 1,2;
+  END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.public_person_source_coordinates() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_person_source_coordinates() TO anon,authenticated;
@@ -27791,6 +27813,11 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('repository', ARRAY['id'], 'egen nøgle'),
     ('repository', ARRAY['navn','adresse'], 'opslag: arkiv; ingen P-sti'),
     ('slaegtsnavn_karantaene', ARRAY['n_distinct'], 'tælling'),
+    ('private.person_kilde_koordinat', ARRAY['person_id','source_id','legacy_line_code','printed_number','printed_number_label','generation_local',
+      'generation_global','kuld_label','provenance_kind','printed_page'],
+      'afledt kopi af bogens data; red_slet_person_helt sletter rækkerne under genopbygningens lås'),
+    ('private.koordinat_foraeldet', ARRAY['xid'], 'mål/teknik'),
+    ('private.koordinat_tilstand', ARRAY['version'], 'hash/tælling'),
     ('story', ARRAY['id'], 'egen nøgle'),
     ('story', ARRAY['historical_event_id'], 'reference til opslag (historical_event)'),
     ('story', ARRAY['date_qualifier','status','oprindelse'], 'kontrolleret værdi'),
@@ -30049,6 +30076,9 @@ BEGIN
   -- L1b (steder fase 3): stedstrukturens lås efter fortryd/slet-låsen og før planen beregnes, så ingen flytning,
   -- sammenlægning eller fortrydelse ændrer P's koblinger (fact_stedform) mellem preview-hash og sletning.
   PERFORM private.steder_struktur_laas();
+  -- L1c (#622 trin 3): genopbygningens lås før alle rækkelåse. Tages den sent, kan en rettelse, der holder den under sit
+  -- commit og venter på en række her, give deadlock.
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-koordinat-genopbyg',0));
   -- B63: gaten efter låsene; en person, en fortrydelse har slettet, findes stadig gennem kopierne af sine rækker.
   IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
   -- L2: rolle og fremmed sæt er allerede kontrolleret uden person-opslag før gaten.
@@ -30217,6 +30247,8 @@ BEGIN
   DELETE FROM public.person_slaegt_membership t WHERE (t.person_id,t.slaegt_id) IN (SELECT (p->>'person_id')::bigint,(p->>'slaegt_id')::bigint FROM jsonb_array_elements(v_delete->'person_slaegt_membership') p);
   DELETE FROM public.person_lineage_membership t WHERE (t.person_id,t.lineage_id) IN (SELECT (p->>'person_id')::bigint,(p->>'lineage_id')::bigint FROM jsonb_array_elements(v_delete->'person_lineage_membership') p);
   DELETE FROM public.slaegtsnavn_karantaene t WHERE t.person_id IN (SELECT (p->>'person_id')::bigint FROM jsonb_array_elements(v_delete->'slaegtsnavn_karantaene') p);
+  -- De gemte koordinater er uden for planen og dens hash: en genopbygning efter forhåndsvisningen må ikke spærre for sletningen.
+  DELETE FROM private.person_kilde_koordinat t WHERE t.person_id=p_person_id;
   -- Fase 11-13: person og dernæst historik. Ét DELETE af sæt håndterer self-FK ved statement-slut.
   DELETE FROM private.person_create_receipt t WHERE t.person_id IN (SELECT (p->>'person_id')::bigint FROM jsonb_array_elements(v_delete->'private.person_create_receipt') p);
   DELETE FROM public.person t WHERE t.id IN (SELECT (p->>'id')::bigint FROM jsonb_array_elements(v_delete->'person') p);
@@ -30704,6 +30736,8 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('estate', 'slettes', 'nye godser, importen opretter'),
     ('organisation', 'slettes', 'nye organisationer, importen opretter'),
     ('text_mention', 'slettes', 'afledt linkindeks: narrativ-triggeren indsætter i den, når et importnarrativ har et link (Codex fund 10)'),
+    ('private.person_kilde_koordinat', 'slettes', 'afledt cache-tabel (invariant 4), som genopbygningen skriver uden om skrivelisten (#622)'),
+    ('private.koordinat_tilstand', 'aldrig', 'skrives kun af genopbygningen, uden om skrivelisten (#622)'),
     ('slaegtsnavn_karantaene', 'slettes', 'afledt cache-tabel (invariant 4), som regen_person_visning vedligeholder, ligesom text_mention; aldrig ville afvise hver importperson med mere end ét efternavn'),
     ('private.source_persona_identity', 'slettes', 'identitetens aktuelle række for importens personas (hele strømmen slettes)'),
     ('private.source_persona_identity_event', 'slettes', 'identitetens events for importens personas (hele strømmen slettes)'),
@@ -30754,6 +30788,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.creation_import_fortrydelse', 'audit', 'fortrydelsens kvittering (hash før og efter, antal); bevares (Task 16b)'),
     ('private.creation_import_fortrydelse_raekke', 'audit', 'fuld kopi af hver række, fortrydelsen slettede; slettes af personsletningen (Task 16b)'),
     -- midlertidig: indsat og slettet i samme transaktion.
+    ('private.koordinat_foraeldet', 'midlertidig', 'mærket slettes af genopbygningen ved commit; skrives uden om skrivelisten (#622)'),
     ('private.person_create_receipt', 'midlertidig', 'personoprettelseskvitteringen slettes igen i samme transaktion'),
     ('private.creation_import_slettetilladelse', 'midlertidig', 'slettetilladelse til en DELETE på append-only-evidens (B48); skrives og slettes i samme transaktion'),
     -- aldrig: en importwriter må ikke røre tabellen (redaktionelt indhold, formidling, konfiguration, andre writeres spor).
@@ -30844,6 +30879,15 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     -- noteret_at), også for fremmede personer.
     ('slaegtsnavn_karantaene', 'n_distinct', 'cache'),
     ('slaegtsnavn_karantaene', 'noteret_at', 'cache'),
+    -- cache: de gemte koordinater (#622 trin 3); genopbygningen skriver dem, også for fremmede personer.
+    ('private.person_kilde_koordinat', 'legacy_line_code', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_number', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_number_label', 'cache'),
+    ('private.person_kilde_koordinat', 'generation_local', 'cache'),
+    ('private.person_kilde_koordinat', 'generation_global', 'cache'),
+    ('private.person_kilde_koordinat', 'kuld_label', 'cache'),
+    ('private.person_kilde_koordinat', 'provenance_kind', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_page', 'cache'),
     -- cache: ejerperioden (kort spor 3, invariant 4) = version_pk_registry.skip_cols for relation; trg_relation_periode
     -- skriver dem ved hver skrivning af relationen, også på fremmede rækker.
     ('relation', 'ejerperiode_start_min', 'cache'),
@@ -37164,3 +37208,195 @@ REVOKE ALL ON FUNCTION private.import_vindue_persontabeller(),private.import_vin
   FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.red_luk_import_vindue(uuid),public.red_genaabn_import(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_luk_import_vindue(uuid),public.red_genaabn_import(uuid) TO authenticated;
+
+-- ===================================================================================
+-- #622 (R38-25): gemte slægtled og bognumre
+-- Design: docs/superpowers/specs/2026-12-22-slaegtled-gemt-622-design.md
+-- person_kilde_koordinat  svaret fra private.person_kilde_koordinat_beregn() for ALLE personer. Ingen klientadgang. Ingen
+--                         fremmednøgle til person: den gav deadlock med personsletning og spærrede for fortrydelse af importer.
+-- koordinat_foraeldet     ét mærke pr. transaktion, der har rørt en tabel, beregningen læser. Findes der et, regnes forfra.
+-- koordinat_tilstand      én række, når tabellen er bygget; version = md5 af de kroppe, den er bygget med; passer den ikke, regnes svaret forfra.
+-- ===================================================================================
+CREATE TABLE IF NOT EXISTS private.person_kilde_koordinat (
+  person_id bigint NOT NULL,
+  source_id bigint NOT NULL,
+  legacy_line_code text,
+  printed_number integer,
+  printed_number_label text,
+  generation_local integer,
+  generation_global integer,
+  kuld_label text,
+  provenance_kind text,
+  printed_page text,
+  CONSTRAINT person_kilde_koordinat_pkey PRIMARY KEY (person_id,source_id)
+);
+CREATE TABLE IF NOT EXISTS private.koordinat_foraeldet (
+  xid xid8 NOT NULL DEFAULT pg_current_xact_id() CONSTRAINT koordinat_foraeldet_pkey PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS private.koordinat_tilstand (
+  id boolean NOT NULL DEFAULT true CONSTRAINT koordinat_tilstand_pkey PRIMARY KEY CONSTRAINT koordinat_tilstand_en CHECK (id),
+  version text NOT NULL
+);
+-- Kun det, der mangler: ALTER TABLE spærrer for læserne og fejler, når samme transaktion har ventende triggere på tabellen.
+DO $koordinat_tabeller$
+DECLARE r regclass;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['private.person_kilde_koordinat','private.koordinat_foraeldet','private.koordinat_tilstand']::regclass[] LOOP
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=r) THEN
+      EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY',r);
+      EXECUTE format('REVOKE ALL ON TABLE %s FROM PUBLIC,anon,authenticated,service_role',r);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_capture()',r);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import_truncate') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_truncate_afvis()',r);
+    END IF;
+  END LOOP;
+END $koordinat_tabeller$;
+
+-- NULL, når en af de syv funktioner mangler: så regnes svaret altid forfra, i stedet for at læserne får en fejl.
+CREATE OR REPLACE FUNCTION private.koordinat_version()
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT CASE WHEN count(p.oid)=7 THEN md5(string_agg(p.prosrc,'|' ORDER BY v.nr)) END FROM (VALUES
+      (1,'private.person_kilde_koordinat_beregn()'),(2,'private.membership_current_set()'),
+      (3,'private.lineage_of_entry(bigint)'),(4,'private.reimport_canonical_json_sha256(jsonb)'),
+      (5,'private.reimport_canonical_json_text(jsonb)'),(6,'private.record_key_uden_bognoegle(text)'),
+      (7,'public.source_trykt_side(bigint,text)')) v(nr,sig)
+    LEFT JOIN pg_proc p ON p.oid=to_regprocedure(v.sig)
+$$;
+
+-- Rækkefølgen er afgørende: først slettes de mærker, der kan ses, derefter beregnes der i et nyt øjebliksbillede. En rettelse, der
+-- gemmes undervejs, har sit eget mærke, som bliver stående. Aldrig TRUNCATE: en samtidig læser ville se en tom tabel.
+-- app.creation_import_batch tømmes imens, så afledte rækker ikke kommer på importens skriveliste. Det kan ikke stå som SET på
+-- funktionen: det kræver superbruger for en egen indstilling.
+CREATE OR REPLACE FUNCTION private.koordinat_genopbyg()
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_batch text:=coalesce(current_setting('app.creation_import_batch',true),''); v_version text;
+BEGIN
+  IF current_setting('transaction_isolation')<>'read committed' THEN RETURN 'isolation'; END IF;
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('daa-koordinat-genopbyg',0)) THEN RETURN 'optaget'; END IF;
+  IF v_batch<>'' THEN PERFORM set_config('app.creation_import_batch','',true); END IF;
+  DELETE FROM private.koordinat_foraeldet;
+  MERGE INTO private.person_kilde_koordinat k
+  USING (SELECT * FROM private.person_kilde_koordinat_beregn()) n ON k.person_id=n.person_id AND k.source_id=n.source_id
+  WHEN MATCHED AND (k.legacy_line_code,k.printed_number,k.printed_number_label,k.generation_local,
+                   k.generation_global,k.kuld_label,k.provenance_kind,k.printed_page)
+               IS DISTINCT FROM
+                   (n.legacy_line_code,n.printed_number,n.printed_number_label,n.generation_local,
+                   n.generation_global,n.kuld_label,n.provenance_kind,n.printed_page) THEN
+    UPDATE SET legacy_line_code=n.legacy_line_code,printed_number=n.printed_number,
+               printed_number_label=n.printed_number_label,generation_local=n.generation_local,
+               generation_global=n.generation_global,kuld_label=n.kuld_label,
+               provenance_kind=n.provenance_kind,printed_page=n.printed_page
+  WHEN NOT MATCHED BY TARGET THEN
+    INSERT (person_id,source_id,legacy_line_code,printed_number,printed_number_label,generation_local,
+            generation_global,kuld_label,provenance_kind,printed_page)
+    VALUES (n.person_id,n.source_id,n.legacy_line_code,n.printed_number,n.printed_number_label,n.generation_local,
+            n.generation_global,n.kuld_label,n.provenance_kind,n.printed_page)
+  WHEN NOT MATCHED BY SOURCE THEN DELETE;
+  v_version:=private.koordinat_version();
+  INSERT INTO private.koordinat_tilstand(version) VALUES (v_version)
+    ON CONFLICT (id) DO UPDATE SET version=EXCLUDED.version WHERE koordinat_tilstand.version<>EXCLUDED.version;
+  IF v_batch<>'' THEN PERFORM set_config('app.creation_import_batch',v_batch,true); END IF;
+  RETURN 'bygget';
+END $$;
+
+CREATE OR REPLACE FUNCTION private.koordinat_maerk()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_batch text:=coalesce(current_setting('app.creation_import_batch',true),'');
+BEGIN
+  IF v_batch<>'' THEN PERFORM set_config('app.creation_import_batch','',true); END IF;
+  INSERT INTO private.koordinat_foraeldet DEFAULT VALUES ON CONFLICT DO NOTHING;
+  IF v_batch<>'' THEN PERFORM set_config('app.creation_import_batch',v_batch,true); END IF;
+  RETURN NULL;
+END $$;
+
+-- Ved commit, én gang pr. transaktion. En fejl må aldrig vælte redaktørens rettelse: mærket bliver stående, svaret regnes forfra, og
+-- næste rettelse bygger om. query_canceled skal nævnes; OTHERS tager den ikke med. Advarslen rummer kun koden.
+CREATE OR REPLACE FUNCTION private.koordinat_ved_commit()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  BEGIN
+    PERFORM private.koordinat_genopbyg();
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    RAISE WARNING 'KOORDINAT_GENOPBYG_FEJL %',SQLSTATE;
+  END;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION private.koordinat_version(),private.koordinat_genopbyg(),private.koordinat_maerk(),
+  private.koordinat_ved_commit() FROM PUBLIC,anon,authenticated,service_role;
+
+DO $koordinat_ved_commit$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='private.koordinat_foraeldet'::regclass AND tgname='koordinat_ved_commit') THEN
+    CREATE CONSTRAINT TRIGGER koordinat_ved_commit AFTER INSERT ON private.koordinat_foraeldet
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.koordinat_ved_commit();
+  END IF;
+END $koordinat_ved_commit$;
+
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_external_id
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_lineage_membership
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_slaegt_membership
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.lineage_scheme_entry
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.lineage_scheme_entry_lineage
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_placement
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_placement_decision
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_placement
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_placement_decision
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_identity
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_occurrence
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_anchor_event
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.narrative_record_publication
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+-- narrative og source: kun de felter, beregningen læser. UPDATE OF duer ikke, for red_upsert_narrativ skriver altid privat.
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR DELETE OR TRUNCATE ON public.narrative
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk_ret AFTER UPDATE ON public.narrative FOR EACH ROW
+  WHEN ((OLD.id,OLD.subjekt_type,OLD.subjekt_id,OLD.source_id,OLD.privat) IS DISTINCT FROM
+        (NEW.id,NEW.subjekt_type,NEW.subjekt_id,NEW.source_id,NEW.privat))
+  EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR DELETE OR TRUNCATE ON public.source
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk_ret AFTER UPDATE ON public.source FOR EACH ROW
+  WHEN ((OLD.id,OLD.sidekort) IS DISTINCT FROM
+        (NEW.id,NEW.sidekort))
+  EXECUTE FUNCTION private.koordinat_maerk();
+
+-- Mærket sættes også i en session med session_replication_role=replica, som springer almindelige triggere over. Ellers blev tabellen
+-- forældet uden mærke, og læserne fik gamle tal. CREATE OR REPLACE TRIGGER nulstiller valget, så løkken køres hver gang.
+-- koordinat_ved_commit oprettes kun én gang og springes derfor over, når den står rigtigt: ALTER TABLE afvises, når tabellen har en
+-- udskudt trigger i vente i samme transaktion.
+DO $koordinat_altid$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT tgrelid::regclass AS tabel,tgname FROM pg_trigger WHERE NOT tgisinternal AND tgenabled<>'A'
+      AND tgfoid IN ('private.koordinat_maerk()'::regprocedure,'private.koordinat_ved_commit()'::regprocedure) ORDER BY 1,2 LOOP
+    EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER %I',t.tabel,t.tgname);
+  END LOOP;
+END $koordinat_altid$;
+
+-- Første bygning, efter triggerne: en rettelse, der gemmes imens, sætter så altid sit mærke.
+DO $koordinat_foerste_bygning$
+DECLARE v text:=private.koordinat_genopbyg();
+BEGIN
+  IF v<>'bygget' THEN RAISE EXCEPTION 'KOORDINAT_IKKE_BYGGET: %',v; END IF;
+END $koordinat_foerste_bygning$;

@@ -63,7 +63,7 @@ ALLOWLIST = {
     # Fuld personsletning (decisions 2026-11-14; spec Q7): P's personas afvises som not_a_person, version n+1,
     # med oprindelsen person_purge. Eneste kalder er red_slet_person_helt (Task 8b).
     ("schema.sql", "red_slet_person_helt", "person_purge"): 1,
-    ("db-migrations.sql", "red_slet_person_helt", "person_purge"): 5,   # review 37 P1+P2: kopi i blokken review37-p1p2; ceremoni 2: kopi i blokken review37-c2; steder fase 3 (#602): kopi i blokken steder-navneform; 7b L1b (16b): kopi i blokken import-fortryd-l1b
+    ("db-migrations.sql", "red_slet_person_helt", "person_purge"): 6,   # review 37 P1+P2: kopi i blokken review37-p1p2; ceremoni 2: kopi i blokken review37-c2; steder fase 3 (#602): kopi i blokken steder-navneform; 7b L1b (16b): kopi i blokken import-fortryd-l1b; #622 trin 3: kopi i blokken slaegtled-gemt-622
 }
 
 
