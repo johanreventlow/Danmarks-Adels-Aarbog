@@ -1438,15 +1438,20 @@ def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     return {"opgaver": sorted((o for led, o in mangler.items() if led not in faerdige), key=lambda o: (o["barn"], o["foraelder"])), "uens_klausuler": sorted(uens)}
 
 
-def aegteskab_opgaver(tillaeg: dict, doedsgrundlag: list) -> list:
+def aegteskab_opgaver(tillaeg: dict, doedsgrundlag: list, gate: "dict | None" = None) -> list:
     """De ægteskaber i tillægget, hvis hovedperson findes i databasen i forvejen: importen kan ikke skrive familien, uanset svaret om ægtefællen. Kun
-    antallet pr. post ({art: aegteskab_mangler, post, antal}); et ægteskab, der allerede står i databasen, skal redaktøren blot springe over."""
+    antallet pr. post ({art: aegteskab_mangler, post, antal}); et ægteskab, der allerede står i databasen, skal redaktøren blot springe over.
+    Med gate B også dem, hvor gaten selv har afgjort, at ægtefællen er en hovedpost, og den post er bundet til en person, der findes i forvejen: ægtefællen
+    kan så kun tages ud (MANIFEST_OPRETTELSESPOST_MANGLER). Det sker i klik-arket, hvor gate B er ældre end svarene; kæden eksporterer gate B bagefter."""
     rk = {d["grundlag"]["persona_key"]: d["noegle"]["record_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
+    egne = {m: [p for c in k["egne_kandidater"] for p in c["persona_keys"]] for k in (gate or {}).get("klynger", []) if kg.gatens_valg(k, "B") == "klynge" for m in k["medlemmer"]}
     antal: dict = {}
     for a in tillaeg["aegtefaeller"]:
         for v in a["vielser"]:
             if (tillaeg["hovedposter"].get(v["hovedperson"]) or {}).get("grundlag") == "kort_samme":
                 antal.setdefault(rk.get(v["hovedperson"], v["hovedperson"]), set()).add(v["noegle"])
+            elif bundet := next((p for p in egne.get(a["persona_key"], []) if (tillaeg["hovedposter"].get(p) or {}).get("grundlag") == "kort_samme"), None):
+                antal.setdefault(rk.get(bundet, bundet), set()).add(v["noegle"])
     return [{"art": "aegteskab_mangler", "post": p, "antal": len(n)} for p, n in sorted(antal.items())]
 
 

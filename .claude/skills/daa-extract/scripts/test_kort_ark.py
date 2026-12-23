@@ -302,6 +302,30 @@ def test_proeven_forudser_de_forbindelser_importen_udelader():
     assert opgaver == [{"art": "foraelder_mangler", "barn": "I-2", "foraelder": "I-1", "findes": ["I-1"]}, {"art": "aegteskab_mangler", "post": "I-1", "antal": 1}]
 
 
+def test_aegteskab_med_en_post_der_findes_i_forvejen_staar_paa_kortet_og_som_opgave():
+    """Programmet har afgjort, at II-8's ægtefælle Tove er posten I-5. Er I-5 »samme person« som en i databasen, laver importen ikke det ægteskab: det skal
+    stå på I-5's kort og som en opgave, ikke kun forsvinde."""
+    k = kilder_klynger()
+    gl, = [x for x in k["gate_a"]["klynger"] if x["medlemmer"] == [P + "I-5"]]
+    k["gate_a"]["klynger"][k["gate_a"]["klynger"].index(gl)] = _kl([P + "I-5"], "kort", prod=((71, 0.8),), aarsag=["prod_kandidat"])
+    a = ark(k)
+    q, = spm(a, "identitet", persona_key=P + "I-5")
+    assert "Ægteskab med Ingeborg Prøvesdatter (post II-8)" in q["forbindelser"] and any("Rikke" in x for x in q["forbindelser"])
+    valg = {**alle_gyldige(a), **_valg(a, **{"I-5": "kort_samme:71", TOVE: "klynge", RIKKE: "opret_ikke"})}
+    assert ka.udled(a, valg, GRP(a))["tilstand"][_id(a, "identitet", persona_key=TOVE)] == ["overfloedig", "post_optaget"]
+    opgaver = []
+    pakke, _ = _pakke(a, svarfil(a, valg, GRP(a)), aktuelt=a)
+    assert ka.proev(k, pakke, opgaver) == []
+    assert [x for x in opgaver if x["art"] == "aegteskab_mangler"] == [{"art": "aegteskab_mangler", "post": "I-5", "antal": 2}]
+    # er hovedpersonen II-8 selv taget ud, er ægteskabet ikke en opgave; er ægtefællens post oprettet af importen, bliver det lavet
+    for svar, antal in (({"I-5": "kort_samme:71", RIKKE: "opret_ikke", "d:II-8": "nej"}, 1), ({"I-5": "ny_person", RIKKE: "opret_ikke"}, 0)):
+        valg = {**alle_gyldige(a), **_valg(a, **svar)}
+        opgaver = []
+        pakke, _ = _pakke(a, svarfil(a, valg, GRP(a)), aktuelt=a)
+        ka.proev(k, pakke, opgaver)
+        assert sum(x["antal"] for x in opgaver if x["art"] == "aegteskab_mangler") == antal, svar
+
+
 def test_boern_fra_forskellige_steder_i_teksten_opdages_af_proeven():
     k = kilder()
     andet = _par("I-3", "I-1")

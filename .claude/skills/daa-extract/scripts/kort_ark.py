@@ -289,7 +289,10 @@ class _Bygger:
         post = lambda x: f"{self.navn(self.persona[x]) or 'uden navn'} (post {_rk_vis(x)})"  # noqa: E731
         linjer = [*(f"Barn: {post(x)}" for x in boern), *(f"Forælder: {post(x)}" for x in foraeldre)]
         linjer += [f"Ægteskab med {n}" for n in gift] or ([f"{len(vielser)} ægteskab" + ("er" if len(vielser) > 1 else "")] if vielser else [])
-        return {"boern": boern, "foraeldre": foraeldre, "aegteskaber": len(vielser)}, linjer
+        # de ægteskaber, der står hos den anden part, og hvor programmet har afgjort, at ægtefællen er denne post
+        hos = sorted({h for m in self.aegtefaeller if self.gaten[m] == "klynge" and any(persona in e for e in self.egne(m)) for h in self.hovedpersoner(m)} - {persona})
+        linjer += [f"Ægteskab med {post(self.rk[h])}" for h in hos if h in self.rk]
+        return {"boern": boern, "foraeldre": foraeldre, "aegteskaber": len(vielser), **({"aegteskaber_hos": hos} if hos else {})}, linjer
 
     def identitetskort(self, persona: str, tekster: list) -> "dict | None":
         kort = self.aabne.get(persona)
@@ -799,7 +802,7 @@ def proev(kilder: dict, pakke: dict, opgaver: "list | None" = None) -> list:
                 r.pakke = kg.gate_til_pakke(r.gates["B"], r.pakke_a)
                 tillaeg = {**kilder["tillaeg"], "aegtefaeller": tilbage, "hovedposter": hovedposter}
                 r._tillaeg_raekker(tillaeg)
-                opgaver += ric.aegteskab_opgaver(tillaeg, data["doedsgrundlag"])
+                opgaver += ric.aegteskab_opgaver(tillaeg, data["doedsgrundlag"], r.gates["B"])
         except ric._Venter as v:
             return v.ekstra["aabne_kort"]
         except bim.ManifestFejl as fejl:
