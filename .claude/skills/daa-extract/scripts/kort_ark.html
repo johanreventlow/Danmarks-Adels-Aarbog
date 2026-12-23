@@ -61,7 +61,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 <h1>Spørgsmål før importen</h1>
 <p>Programmet har læst slægterne i bogen og kan selv afgøre det meste. Her er det, kun du kan afgøre: om to personer er den samme, om en person er død, og hvad en uklar tekst betyder.
 Svar ved at klikke; dine svar gemmes i denne browser undervejs. Når du er færdig, klikker du på <b>Hent svar</b> og sender filen videre. Intet bliver ændret i databasen, før filen er læst ind.</p>
-<p>Intet svar er valgt på forhånd. Hvor teksten peger i en bestemt retning, står det som et forslag. Den gule tekst er stedet, spørgsmålet handler om. De spørgsmål, andre afhænger af, står først;
+<p><span id="tomt">Intet svar er valgt på forhånd. </span>Hvor teksten peger i en bestemt retning, står det som et forslag. Den gule tekst er stedet, spørgsmålet handler om. De spørgsmål, andre afhænger af, står først;
 gør et svar et senere spørgsmål unødvendigt, står det på kortet.</p>
 <p class="under"><label>Læs en svarfil ind, også fra et tidligere ark (dine nyeste svar beholdes): <input type="file" id="fil" accept="application/json,.json"></label> <span id="besked" role="status"></span></p>
 <div class="delt" id="sidst" hidden></div>
@@ -392,6 +392,7 @@ if (TIDL) {
   const n = Object.keys(TIDL.svar).length, l = [`${n} af svarene er dine egne fra sidst. De er mærket »Dit tidligere svar«, og du kan ændre dem.`,
     TIDL.aendret.length && `${TIDL.aendret.length} spørgsmål har du svaret på før, men kortet er ændret siden; svar igen.`, TIDL.ved_ikke.length && `${TIDL.ved_ikke.length} besvarede du med »Ved ikke«; de stilles igen.`,
     TIDL.findes_ikke && `${TIDL.findes_ikke} af dine tidligere svar hører til spørgsmål, der ikke er her.`, "Sæt hak i »Kun ubesvarede« for kun at se resten."];
+  document.getElementById("tomt").hidden = true;
   const d = document.getElementById("sidst"); d.hidden = false; d.append(...l.filter(Boolean).map((x) => el("div", null, x)));
 }
 // Svar fra et andet faneblad kommer med det samme; i Safari kan hændelsen mangle for en lokal fil, og så hentes de, når fanebladet vises igen.
