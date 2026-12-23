@@ -916,12 +916,16 @@ describe('slægtskabslinjens plads (opgave 9)', () => {
     expect([navn(), plads(), mocks.loadModel.mock.calls.length]).toEqual(['Far', null, 2]);
   });
 
-  test('baggrundshentningen fejlede, og den næste person henter igen: pladsen holdes, og linjen følger', async () => {
+  test('baggrundshentningen fejlede: hos den næste person holdes pladsen først, når der hentes igen, og så følger linjen', async () => {
     window.localStorage.setItem('daa_me_id', '3');
-    const model = udsat();
+    const model = udsat(), detalje = udsat();
     mocks.loadModel.mockRejectedValueOnce(new Error('net')).mockReturnValueOnce(model.p);
     await start('/person/1');
+    mocks.fetchPersonDetail.mockReturnValueOnce(detalje.p);
     await klik('til Mor');
+    expect([navn(), plads(), mocks.loadModel.mock.calls.length]).toEqual(['Mor', null, 1]);
+    await detalje.loes(DETALJE); // først nu hentes modellen
+    await ro();
     expect([navn(), plads() !== null]).toEqual(['Mor', true]);
     await model.loes(fuldModel(ALT));
     expect([navn(), plads(), screen.queryByRole('link', { name: 'Din plads i slægten' }) !== null]).toEqual(['Mor', null, true]);

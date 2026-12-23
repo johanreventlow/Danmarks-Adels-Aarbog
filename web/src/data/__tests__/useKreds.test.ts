@@ -172,6 +172,9 @@ describe('ventetiden på rollen', () => {
     skift({ klar: false, id: null });
     await gaa(2 * LANGSOMT_MS);
     expect(nu().langsomt).toBe(false);
+    skift({ id: '9', redaktoer: true });
+    await gaa(2 * LANGSOMT_MS);
+    expect([nu().tilstand, nu().langsomt]).toEqual(['fuld', false]);
   });
 });
 
