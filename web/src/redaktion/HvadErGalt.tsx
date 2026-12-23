@@ -1,5 +1,5 @@
-// »Hvad er galt?« (#552, etape 2): svarene, »Ret« åbner ved siden af linjerne. Hvert svar har sin egen formular i svar/; et svar
-// uden formular står som tekst, ikke som en knap, der intet gør.
+// »Hvad er galt?« (#552, etape 2): svarene, »Ret« åbner ved siden af linjerne. Hvert svar har sin egen formular i svar/; det, der
+// først kommer senere, kan ikke vælges.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PublicPersonFactRow, RedaktionsLinje } from '@daa/core';
 import { Link } from '../Link';
@@ -12,6 +12,7 @@ import type { SamletKontrakt } from './SamletPerson';
 import type { Samlet } from './samletData';
 import { BedreOplysning, bedreLukket } from './svar/BedreOplysning';
 import { LaestForkert, laesefejlLukket } from './svar/LaestForkert';
+import { StedForkert, stedLukket } from './svar/StedForkert';
 import { LINK, NOTE } from './udseende';
 
 /** Det, siden giver enhver formular. `onGemt` kaldes, når svaret er gemt (aldrig i øvetilstand); siden henter selv personen igen.
@@ -46,7 +47,7 @@ type Svar = {
 const SVAR: Svar[] = [
   { id: 'laest-forkert', titel: 'Vi har læst bogen forkert', Formular: LaestForkert, lukket: laesefejlLukket },
   { id: 'bedre-oplysning', titel: 'Jeg har en bedre oplysning', Formular: BedreOplysning, lukket: bedreLukket },
-  { id: 'forkert-sted', titel: 'Stedet er forkert' },
+  { id: 'forkert-sted', titel: 'Stedet er forkert', Formular: StedForkert, lukket: stedLukket },
   { id: 'uenige', titel: 'Udgaverne er uenige', senere: true },
 ];
 
@@ -58,13 +59,11 @@ export function HvadErGalt({ navn, ...p }: SvarProps & { navn: string }) {
   useEffect(() => { if (medbragt) valgtKnap.current?.focus(); }, [medbragt]);
   const Formular = SVAR.find((s) => s.id === valgt)?.Formular;
   const gammelId = p.linje.maal[0]?.personId ?? p.samlet.gruppe.nyesteId;
-  const ikkeBygget = SVAR.filter((s) => !s.Formular && !s.senere);
   return (
     <Panel titel={`Ret: ${navn}`} onLuk={() => p.kontrakt.forladSikkert(p.onLuk)}>
       <fieldset style={{ border: 0, margin: '10px 0 0', padding: 0 }}>
         <legend style={{ padding: 0, fontWeight: 600 }}>Hvad er galt?</legend>
         {SVAR.map((s) => {
-          if (!s.Formular && !s.senere) return null;
           const grund = s.lukket?.(p) ?? null;
           const lukket = s.senere || grund !== null;
           return (
@@ -82,10 +81,6 @@ export function HvadErGalt({ navn, ...p }: SvarProps & { navn: string }) {
       </fieldset>
       {Formular && <Formular {...p} navn={navn} medbragt={medbragt} onLaesefejl={(m) => { setMedbragt(m); setValgt('laest-forkert'); }} />}
       <div style={{ marginTop: 14, paddingTop: 10, borderTop: `1px solid ${T.line}` }}>
-        <div style={NOTE}>Rettes indtil videre i den gamle visning:</div>
-        <ul style={{ margin: '4px 0 0', paddingLeft: 18, ...NOTE }}>
-          {ikkeBygget.map((s) => <li key={s.id}>{s.titel}</li>)}
-        </ul>
         <Link href={redaktionPersonPath(gammelId)} onNavigate={() => p.onGammel(gammelId)} style={LINK}>Åbn den gamle visning</Link>
       </div>
     </Panel>

@@ -130,10 +130,12 @@ describe('»Ret« på linjen', () => {
     await ret();
     expect(panel().getByText('Hvad er galt?')).toBeTruthy();
     expect(Object.fromEntries(panel().getAllByRole('radio').map((r) => [r.closest('label')!.textContent, !(r as HTMLInputElement).disabled])))
-      .toEqual({ 'Vi har læst bogen forkert': true, 'Jeg har en bedre oplysning': true, 'Udgaverne er uenige': false });
+      .toEqual({ 'Vi har læst bogen forkert': true, 'Jeg har en bedre oplysning': true, 'Stedet er forkert': false, 'Udgaverne er uenige': false });
+    expect(panel().getByText('Der er intet sted på linjen')).toBeTruthy();
     expect(panel().getByText('Kommer senere')).toBeTruthy();
-    // Det eneste, der stadig kun er tekst: det rettes i den gamle visning.
-    expect(panel().getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Stedet er forkert']);
+    // Alle svar er bygget: ingen liste over det, der rettes i den gamle visning, men linket bliver.
+    expect(panel().queryByRole('list')).toBeNull();
+    expect(panel().queryByText(/Rettes indtil videre/)).toBeNull();
     expect(panel().getByRole('link', { name: 'Åbn den gamle visning' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Bøgernes egne ord' })).toBeTruthy();
     expect(kald('red_person_grid_udsnit')).toHaveLength(0); // arket hentes først, når »læst forkert« åbnes
