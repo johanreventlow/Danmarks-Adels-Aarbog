@@ -315,6 +315,9 @@ describe('kilden', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' }));
     expect(screen.getByRole('button', { name: 'Samlet' }).getAttribute('aria-pressed')).toBe('true');
     expect(svar('Vi har læst bogen forkert').disabled).toBe(false);
+    // Knappen, der åbnede, forsvandt med skiftet: fokus går til linjens knap i Samlet, ikke til toppen af siden.
+    fireEvent.keyDown(panel().getByRole('button', { name: 'Luk' }), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(sektion().getByRole('button', { name: 'Ret Død' })));
   });
   test('skrives værdien efter kilden, spærres »Gem«, og knappen tager det skrevne med til læsefejlen', async () => {
     vis([DOED_GL]);

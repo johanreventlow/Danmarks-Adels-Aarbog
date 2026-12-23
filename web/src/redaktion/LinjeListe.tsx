@@ -83,7 +83,7 @@ function Linje({ l, onRet, deltNavn, laeser, grundlag, input, valgt, kunDenne, f
           <div><Link href={redaktionPersonPath(spaerretMaal?.personId ?? gammelId)} onNavigate={() => onGammel(spaerretMaal?.personId ?? gammelId)} style={LINK}>Se den i den gamle visning</Link></div>
         )}
       </div>
-      {onRet && <button type="button" aria-label={`Ret ${retNavn}`} onClick={(e) => onRet(e.currentTarget, retNavn)} style={{ ...KNAP, alignSelf: 'flex-start' }}>Ret</button>}
+      {onRet && <button type="button" data-ret={l.noegle} aria-label={`Ret ${retNavn}`} onClick={(e) => onRet(e.currentTarget, retNavn)} style={{ ...KNAP, alignSelf: 'flex-start' }}>Ret</button>}
     </li>
   );
 }

@@ -121,10 +121,15 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const [aabent, setAabent] = useState<{ slags: 'ret'; nr: number; noegle: string; factIds: string[]; navn: string } | { slags: 'tilfoej'; nr: number } | null>(null);
   const ret = aabent?.slags === 'ret' ? aabent : null;
   const udloeser = useRef<HTMLElement | null>(null);
+  const side = useRef<HTMLDivElement>(null);
+  const senestRettet = useRef<string | null>(null); // nøglen på den linje, »Ret« sidst stod åben på
   const retNr = useRef(0);
   useEffect(() => { // lukket: fokus tilbage til den knap, der åbnede (efter dialogens egen tilbagegivelse)
     if (aabent) return;
-    if (udloeser.current?.isConnected) udloeser.current.focus();
+    // Er der skiftet til Samlet imens, er knappen tegnet på ny: så får linjens nye knap fokus.
+    const knap = udloeser.current?.isConnected ? udloeser.current
+      : udloeser.current && [...(side.current?.querySelectorAll<HTMLElement>('[data-ret]') ?? [])].find((k) => k.dataset.ret === senestRettet.current);
+    if (knap) knap.focus();
     udloeser.current = null;
   }, [aabent]);
   // Faktummet forsvandt under en åben formular: det skrevne vises, så det kan kopieres.
@@ -164,6 +169,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const linjer = input ? redaktionsLinjer(input, samlet.egne, valgt ?? standard, valgt !== null) : [];
   const fundet = ret && (linjer.find((l) => l.noegle === ret.noegle) ?? linjer.find((l) => l.maal.some((m) => ret.factIds.includes(m.factId))));
   const retLinje = fundet ? tilRettelse(fundet, valgt ?? standard, valgt !== null) : null;
+  if (retLinje) senestRettet.current = retLinje.noegle;
   if (ret && !retLinje) { // formularen er stadig monteret her, så registret kender dens tekst
     setLukketMed({ navn: ret.navn, grund: input ? 'oplysningen er ændret og ikke længere står på siden' : 'personens oplysninger ikke kunne hentes', tekst: ugemteLinjer('samlet') });
     setAabent(null);
@@ -175,7 +181,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   };
   const aabnTilfoej = (knap: HTMLElement) => {
     if (aabent?.slags === 'tilfoej') return;
-    kontrakt.forladSikkert(() => { udloeser.current = knap; setLukketMed(null); setAabent({ slags: 'tilfoej', nr: ++retNr.current }); });
+    kontrakt.forladSikkert(() => { udloeser.current = knap; senestRettet.current = null; setLukketMed(null); setAabent({ slags: 'tilfoej', nr: ++retNr.current }); });
   };
   // Fra en åben formular til den linje, bogen allerede står på. Den kan ligge uden for den viste udgave, så der skiftes til Samlet.
   const navnPaa = (l: RedaktionsLinje) => linjeNavn(l, input?.foedtISlaegten === true);
@@ -217,7 +223,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   );
 
   return (
-    <div style={panelAabent && smal ? { ...SIDE, paddingBottom: '62vh' } : SIDE}>
+    <div ref={side} style={panelAabent && smal ? { ...SIDE, paddingBottom: '62vh' } : SIDE}>
       <Hoved navn={navn} aar={leveaarForGruppe(samlet.livsraekker).aar} id={id} laeserId={laeserId} laeserNote={laeserNote} onGammel={onGammel}>
         {flere && (
           <div role="group" aria-label="Udgave" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
