@@ -8,7 +8,7 @@ import { laeserTekster, type LaeserGrundlag } from './laeserneSer';
 import { feltForFaktatype, rettemaalMedEvidens, type Samlet } from './samletData';
 import { KNAP, LINK, LISTE, Maerke, NOTE, RAEKKE } from './udseende';
 
-const SPAERRET = { omstridt: 'Omstridt', 'uden-valg': 'Uden valg' } as const;
+const SPAERRET = { omstridt: 'Omstridt', 'uden-valg': 'Ikke afgjort' } as const;
 type LaeserLinje = UdgaveFaktaVisning['linjer'][number];
 
 // Bøgernes ord, når de siger noget andet end linjen. Er det udgaverne indbyrdes, der er uenige, siges det.

@@ -110,14 +110,18 @@ export function laeserTekster(l: RedaktionsLinje, g: LaeserGrundlag | null, foed
   if (!g) return { raaMaerke: true, tekster: [] };
   const kanVaelges = udgave === undefined || g.udgaver.some((u) => u.sourceId === udgave);
   const vist = udenRaekke || !kanVaelges ? null : iFaktalisten(egne, g, udgave ?? g.standard);
-  if (vist) return { raaMaerke: false, tekster: vist.vaerdi && vist.vaerdi !== l.vaerdi ? [`I faktalisten ser læserne: ${vist.vaerdi}`] : [] };
+  if (vist) {
+    // Ser redaktøren på en anden udgave end den, siden åbner på, ser læserne kun værdien, når de vælger den.
+    const valgt = udgave !== undefined && udgave !== g.standard ? g.udgaver.find((u) => u.sourceId === udgave)?.label : undefined;
+    return { raaMaerke: false, tekster: vist.vaerdi && vist.vaerdi !== l.vaerdi ? [`Læserne ser på siden${valgt ? `, når de vælger ${valgt}` : ''}: ${vist.vaerdi}`] : [] };
+  }
 
   const aar = iLeveaarene(egne, l.faktatype, g);
   const top = aar === 'ja' ? 'i leveårene' : oeverst(egne, l.faktatype, g);
   const i = udenRaekke ? [] : g.udgaver.filter((u) => iFaktalisten(egne, g, u.sourceId)).map((u) => u.label);
   const vaelger = i.length ? `når de vælger ${i.join(' eller ')}` : null;
   const tekst = top ? `Læserne ser den ${top}${vaelger ? ` og på siden, ${vaelger}` : ''}`
-    : aar === 'maaske' ? `${LAESER_TEKST['leveaar-maaske']}${vaelger ? ` og på siden, ${vaelger}` : ''}`
+    : aar === 'maaske' ? (vaelger ? `Læserne ser den på siden, ${vaelger}, og måske i leveårene` : LAESER_TEKST['leveaar-maaske'])
       : vaelger ? `Læserne ser den kun, ${vaelger}` : null;
   return { raaMaerke: tekst === null, tekster: tekst ? [tekst] : [] };
 }
@@ -194,8 +198,8 @@ export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: 
   return {
     kanSes: true,
     tekst: uaendretForLaeserne(ny, g) ? SAMME : andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : LAESER_TEKST[virkning],
-    mistet: svar.mistet.map((m) => (m === 'floruit' ? 'Årene ved navnet afløses af den nye dato.'
-      : egne ? `Personens ${MISTET[m]} forsvinder fra navnet øverst.`
-        : `Den ældre bogs ${MISTET[m]} forsvinder fra navnet øverst, fordi leveårene kommer samlet fra én udgave.`)),
+    mistet: svar.mistet.map((m) => (m === 'floruit' ? 'Leveårene skifter til den nye dato.'
+      : egne ? `Personens ${MISTET[m]} står ikke længere i leveårene.`
+        : `Den ældre bogs ${MISTET[m]} står ikke længere i leveårene. De tages fra én udgave ad gangen.`)),
   };
 }

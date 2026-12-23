@@ -15,7 +15,7 @@ import { aendretImens } from './beskeder';
 /** Grunden, når linjen intet sted har at rette. */
 export function stedLukket({ linje, samlet }: SvarProps): string | null {
   if (linje.stedMaal.length) return null;
-  return samlet.detail.stederUkendt ? 'Stederne kunne ikke hentes' : 'Der er intet sted på linjen';
+  return samlet.detail.stederUkendt ? 'Stederne kunne ikke hentes.' : 'Der er intet sted på linjen.';
 }
 
 const udgaveNavn = (m: StedMaal) => m.udgave?.label ?? 'Uden udgave';
@@ -74,7 +74,8 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
   const fraOpslag = typeof valg?.praecisering === 'string' && valg.praecisering !== 'fejl';
   const praeciseret = fraOpslag || valgte.some((m) => m.harDetalje);
   const klar = !ukendt && valg !== null && valg.noegle === factIds.join(',') && valg.klar && !praeciseret;
-  const restKanFlyttes = praeciseret && valgte.some((m) => !harPraecisering(m)) && valgte.some(harPraecisering);
+  const antalPraeciserede = valgte.filter(harPraecisering).length;
+  const restKanFlyttes = praeciseret && antalPraeciserede > 0 && antalPraeciserede < valgte.length;
   const [aendret, setAendret] = useState<{ foer: Samlet } | null>(null); // fundet lige før »Gem«
   const [fejl, setFejl] = useState<string | null>(null);
 
@@ -128,7 +129,7 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
   });
   const hentIgen = ukendt && (
     <p role="alert" style={{ ...NOTE, margin: '10px 0 0', color: T.danger }}>
-      Stederne kunne ikke hentes <button type="button" aria-disabled={henter} onClick={() => { if (!henter) genhent(); }} style={KNAP}>{henter ? 'Henter…' : 'Hent igen'}</button>
+      Stederne kunne ikke hentes. <button type="button" aria-disabled={henter} onClick={() => { if (!henter) genhent(); }} style={KNAP}>{henter ? 'Henter…' : 'Prøv igen'}</button>
     </p>
   );
   const aendretBesked = (aendret || aendretMaal) && (
@@ -181,15 +182,18 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
         </fieldset>
         {andre.length > 0 && (
           <p style={{ ...NOTE, margin: '6px 0 0' }}>
-            Flyttes ikke herfra: {andre.map((m) => `${udgaveNavn(m)} står med ${m.stedNavn}`).join('; ')}.
-            {kanVaelgesOeverst && ' Det rettes ved at vælge den udgave øverst.'}
+            {andre.map((m) => `${udgaveNavn(m)} (${m.stedNavn})`).join(' og ')} flyttes ikke herfra.
+            {kanVaelgesOeverst && ' Vælg udgaven øverst på siden for at rette den.'}
           </p>
         )}
         {valgte.length === 0 && <p role="status" style={{ ...NOTE, margin: '6px 0 0', color: T.danger }}>Vælg mindst én oplysning.</p>}
         {/* Ingen forudfyldt navneform: det forkerte steds navn ville blive et opslagsnavn på det rigtige sted. */}
         <StedOgNavneform key={`${nulstillet}:${forkert.stedId}`} stedId={forkert.stedId} forudfyldt={null} factIds={factIds} onVaelg={setValg} />
         {praeciseret && !fraOpslag && <p role="status">En af de valgte oplysninger har en præcisering. Skift sted i Steder-redaktionen, så præciseringen følger med.</p>}
-        {restKanFlyttes && <p>Fjern fluebenet ved den, der har en præcisering, så kan resten flyttes.</p>}
+        {restKanFlyttes && (
+          <p>{antalPraeciserede > 1 ? 'Flere af dem har en præcisering og kan ikke flyttes her. Fjern fluebenet ved dem, så kan resten flyttes.'
+            : 'Én af dem har en præcisering og kan ikke flyttes her. Fjern fluebenet ved den, så kan resten flyttes.'}</p>
+        )}
       </fieldset>
       {fejl && <p role="alert" style={{ margin: '8px 0 0', color: T.danger }}>{fejl}</p>}
       <div style={knapper}>

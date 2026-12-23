@@ -64,11 +64,11 @@ function GammelLink({ id, onGammel, children = 'Åbn den gamle visning' }: { id:
 }
 
 // Mens der hentes, bliver beskeden stående. Knappen slås ikke fra: så ville den miste fokus.
-function Besked({ tekst, onIgen, knap = 'Prøv igen', henter = false, children }: { tekst: string; onIgen?: () => void; knap?: string; henter?: boolean; children?: ReactNode }) {
+function Besked({ tekst, onIgen, henter = false, children }: { tekst: string; onIgen?: () => void; henter?: boolean; children?: ReactNode }) {
   return (
     <div role="alert" style={ADVARSEL}>
       <span style={{ flex: '1 1 260px' }}>{tekst}</span>
-      {onIgen && <button type="button" aria-disabled={henter} onClick={() => { if (!henter) onIgen(); }} style={KNAP}>{henter ? 'Henter…' : knap}</button>}
+      {onIgen && <button type="button" aria-disabled={henter} onClick={() => { if (!henter) onIgen(); }} style={KNAP}>{henter ? 'Henter…' : 'Prøv igen'}</button>}
       {children}
     </div>
   );
@@ -128,7 +128,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     udloeser.current = null;
   }, [aabent]);
   // Faktummet forsvandt under en åben formular: det skrevne vises, så det kan kopieres.
-  const [lukketMed, setLukketMed] = useState<{ navn: string; tekst: string[] } | null>(null);
+  const [lukketMed, setLukketMed] = useState<{ navn: string; grund: string; tekst: string[] } | null>(null);
   // Et nyt svar er gemt: når personen er hentet igen, siger kvitteringen, om læsernes leveår ændrede sig.
   const [maaling, setMaaling] = useState<{ foer: string; suppler: (tekst: string) => void } | null>(null);
   useEffect(() => {
@@ -165,7 +165,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const fundet = ret && (linjer.find((l) => l.noegle === ret.noegle) ?? linjer.find((l) => l.maal.some((m) => ret.factIds.includes(m.factId))));
   const retLinje = fundet ? tilRettelse(fundet, valgt ?? standard, valgt !== null) : null;
   if (ret && !retLinje) { // formularen er stadig monteret her, så registret kender dens tekst
-    setLukketMed({ navn: ret.navn, tekst: ugemteLinjer('samlet') });
+    setLukketMed({ navn: ret.navn, grund: input ? 'oplysningen er ændret og ikke længere står på siden' : 'personens oplysninger ikke kunne hentes', tekst: ugemteLinjer('samlet') });
     setAabent(null);
   }
   const aabnRet = (l: RedaktionsLinje, knap: HTMLElement, navn: string) => {
@@ -236,11 +236,11 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           Personen er koblet til andre poster, men de kan ikke samles, før koblingen er rettet. Her vises kun denne post. Koblingen rettes i den gamle visning.
         </p>
       )}
-      {fejl && <Besked tekst={`Personen kunne ikke hentes igen, så det, du ser, kan være forældet. ${fejl}`} onIgen={igen} henter={henter} knap="Hent igen" />}
+      {fejl && <Besked tekst={`Personen kunne ikke hentes igen, så det, du ser, kan være forældet. ${fejl}`} onIgen={igen} henter={henter} />}
       {lukketMed && (
         <div role="alert" aria-label="Formularen er lukket" style={ADVARSEL}>
           <div style={{ flex: '1 1 260px' }}>
-            Formularen »Ret: {lukketMed.navn}« er lukket, fordi linjen ikke længere vises på siden.
+            »Ret: {lukketMed.navn}« blev lukket, fordi {lukketMed.grund}.
             {lukketMed.tekst.map((t, i) => <div key={i} style={{ marginTop: 4, color: T.ink, userSelect: 'text' }}>{t}</div>)}
           </div>
           <button type="button" onClick={() => setLukketMed(null)} style={KNAP}>Luk besked</button>

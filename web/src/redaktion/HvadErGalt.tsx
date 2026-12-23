@@ -74,7 +74,7 @@ export function HvadErGalt({ navn, ...p }: SvarProps & { navn: string }) {
                   onChange={() => p.kontrakt.forladSikkert(() => { setMedbragt(null); setValgt(s.id); })} />
                 {s.titel}
               </label>
-              {s.senere && <div style={{ ...NOTE, marginLeft: 24 }}>Kommer senere</div>}
+              {s.senere && <div style={{ ...NOTE, marginLeft: 24 }}>Kommer senere.</div>}
               {grund && valgt !== s.id && <div style={{ ...NOTE, marginLeft: 24 }}>{grund}</div>}
             </div>
           );

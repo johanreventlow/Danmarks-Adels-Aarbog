@@ -34,8 +34,8 @@ import { post, saet } from '../../test/historikFixtur';
 import { GAMMEL, NY, model, raekke, redaktoerens, relation, samlet, udskudt } from './fixtur';
 
 const DRIFT = 'Oplysningen er ændret imens. Siden er hentet igen, så se på den, før du retter.';
-const EGEN = 'Det er redaktionens egen oplysning, ikke bogens';
-const KILDE = 'Oplysningen har ikke præcis én bog som kilde';
+const EGEN = 'Det er redaktionens egen oplysning, ikke bogens.';
+const KILDE = 'Kan ikke rettes som læsefejl her, fordi oplysningen har flere kilder eller ingen bog som kilde.';
 const FELT: Record<string, string> = { navn: 'navn', 'fødenavn': 'foedenavn', 'fødsel': 'foedt', 'død': 'doed', titel: 'titel', begravelse: 'begravelse' };
 const DATO = new Set(['fødsel', 'død']);
 
@@ -133,8 +133,8 @@ describe('»Ret« på linjen', () => {
     expect(panel().getByText('Hvad er galt?')).toBeTruthy();
     expect(Object.fromEntries(panel().getAllByRole('radio').map((r) => [r.closest('label')!.textContent, !(r as HTMLInputElement).disabled])))
       .toEqual({ 'Vi har læst bogen forkert': true, 'Jeg har en bedre oplysning': true, 'Stedet er forkert': false, 'Udgaverne er uenige': false });
-    expect(panel().getByText('Der er intet sted på linjen')).toBeTruthy();
-    expect(panel().getByText('Kommer senere')).toBeTruthy();
+    expect(panel().getByText('Der er intet sted på linjen.')).toBeTruthy();
+    expect(panel().getByText('Kommer senere.')).toBeTruthy();
     // Alle svar er bygget: ingen liste over det, der rettes i den gamle visning, men linket bliver.
     expect(panel().queryByRole('list')).toBeNull();
     expect(panel().queryByText(/Rettes indtil videre/)).toBeNull();
@@ -209,6 +209,7 @@ describe('læsefejlen', () => {
     await laestForkert('Født', '1702');
     skrivFelt('ukendt tid');
     expect(gem().getAttribute('aria-disabled')).toBe('true');
+    expect(panel().getByText('Kan ikke læses som dato.')).toBeTruthy();
     fireEvent.click(panel().getByRole('checkbox', { name: 'Gem alligevel uden fortolket dato' }));
     expect(gem().getAttribute('aria-disabled')).toBe('false');
   });
@@ -224,6 +225,7 @@ describe('læsefejlen', () => {
   });
   test.each([
     ['redaktionens egen', { ...TITEL, egen: true }, EGEN],
+    ['hverken tekst eller dato', { ...TITEL, over: { vaerdiTekst: null, dateRaw: null }, raekke: { vaerdi_tekst: 'lensgreve' } }, 'Kan ikke rettes som læsefejl her, fordi oplysningen hverken har tekst eller dato.'],
     ['to bøger som kilde', { ...TITEL, over: { kilder: [{ sourceId: 7 }, { sourceId: 8 }] } }, KILDE],
   ] as [string, Paastand, string][])('lukket_grund, %s: svaret er gråt med grunden', async (_navn, p, grund) => {
     mocks.hentSamlet.mockResolvedValue(data([p]));
@@ -379,7 +381,7 @@ describe('læsefejlen', () => {
     await act(async () => { fireEvent.click(gem()); });
     await waitFor(() => expect(lukket()).toBe(true));
     const besked = await screen.findByRole('alert', { name: 'Formularen er lukket' });
-    expect(besked.textContent).toContain('ikke længere vises');
+    expect(besked.textContent).toContain('»Ret: Titel« blev lukket, fordi oplysningen er ændret og ikke længere står på siden.');
     expect(besked.textContent).toContain('lensbaron');
     fireEvent.click(within(besked).getByRole('button', { name: 'Luk besked' }));
     expect(screen.queryByRole('alert', { name: 'Formularen er lukket' })).toBeNull();
@@ -395,6 +397,7 @@ describe('læsefejlen og læserne', () => {
   test('ser læserne bogens tekst, siges det', async () => {
     mocks.hentSamlet.mockResolvedValue(data([TITEL]));
     await laestForkert('Titel', 'lensgreve');
+    expect(panel().getByText('Retter vores afskrift, så den svarer til den trykte bog. Den gamle afskrift gemmes.')).toBeTruthy();
     expect(omLaeserne()).toBe(SER);
   });
   test.each([
@@ -444,6 +447,7 @@ describe('læsefejlen og læserne', () => {
       ark = raekken;
       mocks.hentSamlet.mockResolvedValue(data([DOED], [], '1747'));
       await laestForkert('Død', '1747');
+      expect(omLaeserne()).toBe(SER);
       skrivFelt('1748');
       mocks.hentSamlet.mockResolvedValue(data([{ ...DOED, vaerdi: '1748' }], [], '1748'));
       await act(async () => { fireEvent.click(gem()); });
@@ -467,10 +471,22 @@ describe('læsefejlen og læserne', () => {
     const fra1939 = { over: { kilder: [{ sourceId: 7, sourceUdgave: 'DAA 1939' }] }, raekke: { source_id: 7, source_label: 'DAA 1939' } };
     mocks.hentSamlet.mockResolvedValue(data([TITEL, { id: 900305, fact: 900205, type: 'titel', vaerdi: 'lensgreve', ...fra1939 }]));
     await ret('Titel');
-    fireEvent.click(panel().getByRole('radio', { name: 'Vi har læst bogen forkert' }));
+    await act(async () => { fireEvent.click(panel().getByRole('radio', { name: 'Vi har læst bogen forkert' })); });
     const valg = within(panel().getByRole('group', { name: 'Hvilken bog?' })).getAllByRole('radio');
     expect(valg.map((r) => r.closest('label')!.textContent)).toEqual(['DAA 2018-20', 'DAA 1939']);
   });
+});
+
+test('kan fakta ikke hentes igen, siger beskeden det, og ikke at oplysningen er ændret', async () => {
+  const uden = data([TITEL]);
+  mocks.hentSamlet.mockResolvedValueOnce(data([TITEL])).mockResolvedValue({ ...uden, detail: { ...uden.detail, faktaInput: null } });
+  skriv = () => fejl('PAASTAND_DRIFT');
+  await laestForkert('Titel', 'lensgreve');
+  skrivFelt('lensbaron');
+  await act(async () => { fireEvent.click(gem()); });
+  const besked = await screen.findByRole('alert', { name: 'Formularen er lukket' });
+  expect(besked.textContent).toContain('»Ret: Titel« blev lukket, fordi personens oplysninger ikke kunne hentes.');
+  expect(besked.textContent).toContain('lensbaron');
 });
 
 describe('fortrydelse, mens der er skrevet noget', () => {
@@ -591,7 +607,7 @@ describe('arkets vej og bogens tekst', () => {
     mocks.hentSamlet.mockResolvedValue(data([{ ...MED_TEKST, over: { kilder: [{ sourceId: 7 }, { sourceId: 8 }] } }]));
     ark = gitter({ foedsel_assertion_id: 900399 });
     await laestForkert();
-    expect(await panel().findByText(`${KILDE}.`)).toBeTruthy();
+    expect(await panel().findByText(KILDE)).toBeTruthy();
     expect(panel().queryByRole('textbox')).toBeNull();
   });
 });

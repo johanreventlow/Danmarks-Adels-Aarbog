@@ -51,7 +51,7 @@ export const LAESER_TEKST: Record<LaeserVirkning, string> = {
   navn: 'Læserne ser den i navnet øverst',
   titel: 'Læserne ser den ved navnet øverst, hvis det er personens vigtigste titel',
   leveaar: 'Læserne ser den i leveårene',
-  'leveaar-maaske': 'Læserne kan se den i årene ved navnet',
+  'leveaar-maaske': 'Læserne ser den måske i leveårene',
   side: 'Læserne ser den på siden',
   'side-og-leveaar': 'Læserne ser den på siden og i leveårene',
   'ikke-endnu': 'Læserne ser den ikke endnu',

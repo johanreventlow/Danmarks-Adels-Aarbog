@@ -167,7 +167,7 @@ describe('»Stedet er forkert«', () => {
     mocks.hentSamlet.mockResolvedValue(data({}, { sted: ANDEN }));
     await forkertSted();
     expect(navne()).toEqual(['DAA 2018-20: 1702, Eksempelby Kirke']);
-    expect(panel().getByText('Flyttes ikke herfra: DAA 1939 står med Eksempelkloster. Det rettes ved at vælge den udgave øverst.')).toBeTruthy();
+    expect(panel().getByText('DAA 1939 (Eksempelkloster) flyttes ikke herfra. Vælg udgaven øverst på siden for at rette den.')).toBeTruthy();
     await vaelg();
     await gemNu();
     expect(flytninger()).toEqual([expect.objectContaining({ p_fact_ids: [NY_FAKTUM] })]);
@@ -234,7 +234,7 @@ describe('»Stedet er forkert«', () => {
     mocks.hentSamlet.mockResolvedValue(data(null, null));
     await ret();
     expect(svar().disabled).toBe(true);
-    expect(panel().getByText('Der er intet sted på linjen')).toBeTruthy();
+    expect(panel().getByText('Der er intet sted på linjen.')).toBeTruthy();
     expect(mocks.hentStedRegister).not.toHaveBeenCalled();
   });
 
@@ -242,7 +242,7 @@ describe('»Stedet er forkert«', () => {
     mocks.hentSamlet.mockResolvedValue(data(null, null, true));
     await ret();
     expect(svar().disabled).toBe(true);
-    expect(panel().getByText('Stederne kunne ikke hentes')).toBeTruthy();
+    expect(panel().getByText('Stederne kunne ikke hentes.')).toBeTruthy();
   });
 
   test('ingen_valgt_kan_ikke_gemmes', async () => {
@@ -353,20 +353,20 @@ describe('»Stedet er forkert«', () => {
     await gemNu();
     expect(flytninger()[1]).toEqual(expect.objectContaining({ p_fact_ids: [NY_FAKTUM] }));
   });
-  test('kan stederne ikke hentes igen, siges det, valget bliver, og »Hent igen« virker', async () => {
+  test('kan stederne ikke hentes igen, siges det, valget bliver, og »Prøv igen« virker', async () => {
     mocks.hentSamlet.mockResolvedValueOnce(data()).mockResolvedValueOnce(data(null, null, true)).mockResolvedValue(data());
     skriv = () => ({ data: null, error: { message: 'PLACE_7B_LAAST: eksempel' } });
     await forkertSted();
     await hold('DAA 1939');
     await vaelg();
     await gemNu();
-    expect(await panel().findByText('Stederne kunne ikke hentes')).toBeTruthy();
+    expect(await panel().findByText('Stederne kunne ikke hentes.')).toBeTruthy();
     expect(panel().queryByText(/står længere med/)).toBeNull();
     expect(boks('DAA 1939').checked).toBe(false);
     expect(panel().getByText(/Eksempelkapel/, { selector: 'span' })).toBeTruthy();
     expect(gem().getAttribute('aria-disabled')).toBe('true');
-    await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'Hent igen' })); });
-    await waitFor(() => expect(panel().queryByText('Stederne kunne ikke hentes')).toBeNull());
+    await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'Prøv igen' })); });
+    await waitFor(() => expect(panel().queryByText('Stederne kunne ikke hentes.')).toBeNull());
     expect(boks('DAA 1939').checked).toBe(false);
     skriv = () => ({ data: null, error: null });
     await gemNu();
@@ -380,7 +380,7 @@ describe('»Stedet er forkert«', () => {
     await forkertSted();
     await vaelg();
     await gemNu();
-    await act(async () => { fireEvent.click(await panel().findByRole('button', { name: 'Hent igen' })); });
+    await act(async () => { fireEvent.click(await panel().findByRole('button', { name: 'Prøv igen' })); });
     const knap = panel().getByRole('button', { name: 'Henter…' });
     expect(knap.getAttribute('aria-disabled')).toBe('true');
     await act(async () => { fireEvent.click(knap); });
@@ -429,10 +429,16 @@ describe('»Stedet er forkert«', () => {
     await forkertSted();
     expect(navne()).toEqual(['DAA 2018-20: 1702, Eksempelby Kirke', 'DAA 1939: 1702, Eksempelby Kirke, har en præcisering']);
     expect(panel().getByText(/Denne oplysning har præciseringen/).getAttribute('role')).toBe('status');
-    expect(panel().getByText('Fjern fluebenet ved den, der har en præcisering, så kan resten flyttes.')).toBeTruthy();
+    expect(panel().getByText('Én af dem har en præcisering og kan ikke flyttes her. Fjern fluebenet ved den, så kan resten flyttes.')).toBeTruthy();
     await hold('DAA 1939');
     expect(panel().queryByText(/Fjern fluebenet/)).toBeNull();
     expect(navne()[1]).toBe('DAA 1939: 1702, Eksempelby Kirke, har en præcisering'); // huskes, så den kan kendes igen
+  });
+
+  test('har flere en præcisering, står sætningen i flertal', async () => {
+    mocks.hentSamlet.mockResolvedValue(data({ detalje: 'i tårnet' }, { detalje: 'i koret' }, false, {}));
+    await forkertSted();
+    expect(await panel().findByText('Flere af dem har en præcisering og kan ikke flyttes her. Fjern fluebenet ved dem, så kan resten flyttes.')).toBeTruthy();
   });
 
   test('har linjens egne fakta to steder, vælger redaktøren det forkerte', async () => {
@@ -454,7 +460,7 @@ describe('»Stedet er forkert«', () => {
   test('et andet sted i en anden udgave kan rettes ved at vælge den udgave øverst', async () => {
     mocks.hentSamlet.mockResolvedValue(data({}, { sted: ANDEN }));
     await forkertSted();
-    expect(panel().getByText(/Det rettes ved at vælge den udgave øverst\./)).toBeTruthy();
+    expect(panel().getByText(/Vælg udgaven øverst på siden for at rette den\./)).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' })); });
     fireEvent.click(within(screen.getByRole('region', { name: 'Liv' })).getByRole('button', { name: 'Ret Født' }));
     await act(async () => { fireEvent.click(svar()); });

@@ -19,9 +19,10 @@ import { aendretImens, UDEN_EVIDENS } from './beskeder';
 import { feltForFaktatype, rettemaalMedEvidens, type RetMaal, type Samlet } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
 
-const EGEN = 'Det er redaktionens egen oplysning, ikke bogens';
-const KILDE = 'Oplysningen har ikke præcis én bog som kilde';
-const ARK_UDEN_DATO = 'Bogen har ingen dato her, og teksten kan ikke rettes for fødsel og død';
+export const EGEN = 'Det er redaktionens egen oplysning, ikke bogens.';
+const KILDE = 'Kan ikke rettes som læsefejl her, fordi oplysningen har flere kilder eller ingen bog som kilde.';
+const KUN_STED = 'Kan ikke rettes som læsefejl her, fordi oplysningen hverken har tekst eller dato.';
+const ARK_UDEN_DATO = 'Bogen har ingen dato her, og teksten kan ikke rettes for fødsel og død.';
 const VAEK = {
   omstridt: 'Oplysningen er nu omstridt og kan ikke rettes her.',
   'uden-valg': 'Der er ikke længere valgt en oplysning, så den kan ikke rettes her.',
@@ -50,7 +51,7 @@ export function vaelgLaesefejlVej(m: Rettemaal, f: FeltEvidens, o: Oplysning, ar
     return { vej: 'ark', raekke: ark, felt };
   }
   if (former(f, o).length) return { vej: 'paastand' };
-  return { vej: 'lukket', grund: o.uforanderlig === false ? EGEN : KILDE };
+  return { vej: 'lukket', grund: o.uforanderlig === false ? EGEN : o.vaerdiTekst == null && o.dateRaw == null ? KUN_STED : KILDE };
 }
 
 function maalLukket({ maal, faktum, oplysning }: RetMaal): string | null {
@@ -61,7 +62,7 @@ function maalLukket({ maal, faktum, oplysning }: RetMaal): string | null {
 /** Grunden, når netop dette faktum ikke kan rettes som læsefejl fra linjen. */
 export function faktumLukket({ linje, samlet }: SvarProps, factId: string): string | null {
   const m = rettemaalMedEvidens(linje, samlet.evidens).find((x) => x.maal.factId === factId);
-  return m ? maalLukket(m) : 'Oplysningen kan ikke rettes her';
+  return m ? maalLukket(m) : 'Oplysningen kan ikke rettes her.';
 }
 
 /** Grunden, når ingen af linjens mål kan rettes. Et mål, arket måske dækker, afgøres først i formularen. */
@@ -233,8 +234,8 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
 
   return (
     <div style={{ marginTop: 12 }}>
-      <div style={NOTE}>Retter bogens tekst, som den står trykt. Originalen gemmes.</div>
-      {fraAndetSvar && <p style={{ ...NOTE, margin: '6px 0 0' }}>Bogens egne ord er en læsefejl, så den rettes her.{fraAndetSvar.tekst || fraAndetSvar.dato ? ' Det, du skrev, er taget med.' : ''}</p>}
+      <div style={NOTE}>Retter vores afskrift, så den svarer til den trykte bog. Den gamle afskrift gemmes.</div>
+      {fraAndetSvar && <p style={{ ...NOTE, margin: '6px 0 0' }}>Her står bogens egne ord.{(kanRettes || afventerArk) && !vaek ? ' Er de afskrevet forkert, rettes afskriften her.' : ''}{fraAndetSvar.tekst || fraAndetSvar.dato ? ' Det, du skrev, er taget med.' : ''}</p>}
       {ogsaa && <p style={{ margin: '6px 0 0', userSelect: 'text' }}>Tekst og dato rettes én ad gangen. Du skrev også: {ogsaa}</p>}
       {vaek && <p role="alert" style={{ ...NOTE, color: T.danger }}>{vaek}</p>}
       {(maal.length > 1 || (maal.length === 1 && m === null)) && (
@@ -248,13 +249,13 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
           ))}
         </fieldset>
       )}
-      {afventerArk && !ark.fejl && <p role="status" style={NOTE}>Henter kvalitetsarket…</p>}
+      {afventerArk && !ark.fejl && <p role="status" style={NOTE}>Henter bogens afskrift…</p>}
       {afventerArk && ark.fejl && (
         <div role="alert" style={{ ...NOTE, marginTop: 10, color: T.danger }}>
           Kvalitetsarket kunne ikke hentes. {ark.fejl} <button type="button" onClick={ark.igen} style={KNAP}>Prøv igen</button>
         </div>
       )}
-      {vej?.vej === 'lukket' && <p style={NOTE}>{vej.grund}.</p>}
+      {vej?.vej === 'lukket' && <p style={NOTE}>{vej.grund}</p>}
       {valgbare.length > 1 && (
         <fieldset style={{ border: 0, margin: '10px 0 0', padding: 0 }}>
           <legend style={{ padding: 0, fontWeight: 600 }}>Hvad er læst forkert?</legend>
@@ -282,7 +283,7 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
             ? <div style={{ ...NOTE, marginTop: 6 }}>Forstået som {datoForstaaet(dato.min, dato.max)}</div>
             : (
               <div style={{ ...NOTE, marginTop: 6, color: T.danger }}>
-                Kan ikke fortolkes som dato.
+                Kan ikke læses som dato.
                 <label style={{ ...RAD, color: T.inkMuted }}>
                   <input type="checkbox" checked={aktuel.bekraeft} onChange={(e) => setKladde({ ...aktuel, bekraeft: e.target.checked })} />
                   Gem alligevel uden fortolket dato

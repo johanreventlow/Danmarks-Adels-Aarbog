@@ -13,7 +13,7 @@ import { LINKKNAP, NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
 import { kildebogensUdsagn, modsigerBogen, tekstAf } from './kildebogen';
 import { BogenStaarMed } from './BogenStaarMed';
-import { faktumLukket } from './LaestForkert';
+import { EGEN, faktumLukket } from './LaestForkert';
 import { erSkilt, OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
 const LUKKET = {
@@ -126,9 +126,9 @@ export function BedreOplysning(p: SvarFormularProps) {
     const grund = faktumLukket(p, fejl.maal.factId);
     const r = roert(skrevet);
     return grund === null
-      ? <>{r.vaerdi || r.dato ? 'Det er bogens egne ord, så det er en læsefejl.' : `${bog} står med ${tekstAf(fejl.bogens)}. Skriv det, bogen siger, eller ret læsefejlen, hvis vi har læst den forkert.`}{' '}
+      ? <>{r.vaerdi || r.dato ? 'Her står bogens egne ord. Er de afskrevet forkert, rettes afskriften her.' : `${bog} står med ${tekstAf(fejl.bogens)}. Skriv det, bogen siger, eller ret læsefejlen, hvis vi har læst den forkert.`}{' '}
           <button type="button" onClick={() => skiftTil(fejl, skrevet)} style={LINKKNAP}>Ret læsefejlen</button></>
-      : <GammelVej tekst={`Det er bogens egne ord, så det er en læsefejl. ${grund}.`} link="Ret den i den gamle visning." personId={fejl.maal.personId} onGammel={p.onGammel} />;
+      : <GammelVej tekst={grund === EGEN ? grund : `Her står bogens egne ord. ${grund}`} link="Ret den i den gamle visning." personId={fejl.maal.personId} onGammel={p.onGammel} />;
   };
 
   return (

@@ -233,6 +233,7 @@ describe('kilden', () => {
     expect(screen.queryByRole('button', { name: 'Forlad uden at gemme' })).toBeNull();
     expect(svar('Vi har læst bogen forkert').checked).toBe(true);
     expect(document.activeElement).toBe(svar('Vi har læst bogen forkert'));
+    expect(panel().getByText('Her står bogens egne ord. Er de afskrevet forkert, rettes afskriften her. Det, du skrev, er taget med.')).toBeTruthy();
     await waitFor(() => expect((panel().getByLabelText('Sådan står det i bogen') as HTMLInputElement).value).toBe('lensbaron'));
     await klikGem();
     expect(kald('red_ret_ocr_paastand')[0][1]).toMatchObject({ p_assertion_id: 900303, p_ny: { vaerdi_tekst: 'lensbaron' } });
@@ -321,6 +322,7 @@ describe('kilden', () => {
     bogensOrd('7');
     saet('Oplysning', '1742');
     expect(kanGemme()).toBe(false);
+    expect(panel().getByText(/^Her står bogens egne ord\. Er de afskrevet forkert, rettes afskriften her\./)).toBeTruthy();
     fireEvent.click(panel().getByRole('button', { name: 'Ret læsefejlen' }));
     await waitFor(() => expect(iBogen()).toBe('1742'));
   });
@@ -375,7 +377,7 @@ describe('kilden', () => {
     saet('Oplysning', 'lensbaron');
     fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '8' } });
     fireEvent.click(panel().getByRole('radio', { name: 'Bogen siger dette (rettet læsning)' }));
-    expect(panel().getByText(/så det er en læsefejl\. Oplysningen har ikke præcis én bog som kilde/)).toBeTruthy();
+    expect(panel().getByText(/^Her står bogens egne ord\. Kan ikke rettes som læsefejl her, fordi oplysningen har flere kilder eller ingen bog som kilde\./)).toBeTruthy();
     expect(panel().getByRole('link', { name: 'Ret den i den gamle visning.' }).getAttribute('href')).toBe(`/redaktion/person/${NY}`);
     expect(kanGemme()).toBe(false);
     expect(oplysning().value).toBe('lensbaron');
@@ -575,7 +577,7 @@ describe('hvad læserne ser', () => {
     expect(svarTekst(ny('død'), g([DOED_GL], liv(), status({ [NY]: { levende: true } })), navn)).toEqual({ kanSes: false, tekst: 'Gæster ser ikke siden', mistet: [] });
     expect(svarTekst(ny('død'), g([DOED_GL], liv(), status({ [NY]: { upubliceret: true } })), navn))
       .toEqual({ kanSes: false, tekst: 'Gæster ser den ikke, for personens post i DAA 2018-20 er ikke publiceret', mistet: [] });
-    expect(svarTekst(ny('død', { slags: 'ret', factId: '900999' }), g([DOED]), navn).kanSes).toBe(false); // ukendt faktum kaster ikke
+    expect(svarTekst(ny('død', { slags: 'ret', factId: '900999' }), g([DOED]), navn)).toEqual({ kanSes: false, tekst: 'Det kan ikke ses her, om gæster ser den', mistet: [] }); // ukendt faktum kaster ikke, og posten er publiceret
   });
   test('fødenavnet vises aldrig for en person født i slægten', () => {
     expect(svarTekst(ny('fødenavn'), g([DOED]), navn).tekst).toBe(LAESER_TEKST.side);
@@ -599,15 +601,15 @@ describe('hvad læserne ser', () => {
     await aabnTilfoej('foedt');
     saet('Oplysning', '1702');
     note();
-    await venterLaeserne('Den ældre bogs dødsår forsvinder fra navnet øverst, fordi leveårene kommer samlet fra én udgave.');
+    await venterLaeserne('Den ældre bogs dødsår står ikke længere i leveårene. De tages fra én udgave ad gangen.');
   });
   test('advarsel_ved_begravelse: også en dateret begravelse tager den ældres år; floruit afløses', async () => {
     vis([DOED_GL], liv([{}, { doed: '1741' }]));
     await aabnTilfoej('begravelse');
     saet('Oplysning', '1748');
     note();
-    await venterLaeserne('Den ældre bogs dødsår forsvinder');
-    expect(svarTekst(ny('død', { vaerdiTekst: '1748', dato: d1748 }), g([], liv([{ floruit: '1730' }])), navn).mistet).toEqual(['Årene ved navnet afløses af den nye dato.']);
+    await venterLaeserne('Den ældre bogs dødsår står ikke længere i leveårene.');
+    expect(svarTekst(ny('død', { vaerdiTekst: '1748', dato: d1748 }), g([], liv([{ floruit: '1730' }])), navn).mistet).toEqual(['Leveårene skifter til den nye dato.']);
   });
   test('gæster ser ikke siden: det står der, og kvitteringen taler ikke om leveår', async () => {
     mocks.hentPersonStatus.mockImplementation(async (ids: string[]) => ids.map((id) => ({ id, navn: null, levende: true, privat: false, upubliceret: false })));
