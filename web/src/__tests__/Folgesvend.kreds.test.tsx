@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { kredsSvar, personRaekke, raekker } from '../test/kredsSvar';
 
-type Udsat<T> = { p: Promise<T>; loes: (v: T) => Promise<void>; afvis: (e: unknown) => Promise<void> };
+type Udsat<T> = { p: Promise<T>; loesNu: (v: T) => void; loes: (v: T) => Promise<void>; afvis: (e: unknown) => Promise<void> };
 const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(), rpc: vi.fn(), from: vi.fn(), fetchPersonDetail: vi.fn(), kredsGeo: vi.fn(),
   currentSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn(),
@@ -66,7 +66,7 @@ const geo = (antal: number) => ({ geo: { points: Array.from({ length: antal }, (
 function udsat<T = unknown>(): Udsat<T> {
   let ja!: (v: T) => void, nej!: (e: unknown) => void;
   const p = new Promise<T>((r, a) => { ja = r; nej = a; });
-  return { p, loes: (v) => act(async () => { ja(v); }), afvis: (e) => act(async () => { nej(e); }) };
+  return { p, loesNu: ja, loes: (v) => act(async () => { ja(v); }), afvis: (e) => act(async () => { nej(e); }) };
 }
 const kredsKald = () => mocks.rpc.mock.calls.filter(([fn]) => fn === 'public_person_kreds').map(([, a]) => (a as { p_person_id: string }).p_person_id);
 const tabeller = () => mocks.from.mock.calls.map(([t]) => t as string);
@@ -371,6 +371,55 @@ describe('sessionsskift: intet fra en tidligere læser bliver stående', () => {
     await act(async () => { navigate('/person/1'); });
     await ro();
     altErGaestens();
+  });
+
+  test('redaktørens model er på vej ved logout: lander den bagefter, bruges den heller ikke på næste side', async () => {
+    const model = udsat();
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    mocks.loadModel.mockReturnValueOnce(model.p);
+    await start('/person/1');
+    expect(mocks.loadModel).toHaveBeenCalledTimes(1);
+    await haendelse('SIGNED_OUT', null);
+    await ro();
+    expect([navn(), grundlag()]).toEqual(['Far', 'kreds']);
+    await model.loes(fuldModel({ ...ALT, ...foerst }));
+    await klik('til Søn');
+    expect([navn(), grundlag()]).toEqual(['Søn', 'kreds']);
+  });
+
+  test('medlemmets biografi er på vej ved logout: lander den efter gæstens, er det stadig gæstens, der står', async () => {
+    const medlemmets = udsat();
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    mocks.fetchPersonDetail.mockReturnValueOnce(medlemmets.p).mockResolvedValue({ ...DETALJE, bio: 'Gæstens' });
+    await start('/person/1');
+    expect(screen.getByText('henter detalje')).toBeTruthy();
+    await haendelse('SIGNED_OUT', null);
+    await ro();
+    altErGaestens();
+    await medlemmets.loes({ ...DETALJE, bio: 'Medlemmets' });
+    await ro();
+    altErGaestens();
+    expect(mocks.detaljer.filter((d) => d.includes('Medlemmets'))).toEqual([]);
+  });
+
+  test('kredsens svar og logout i samme øjeblik, før React har tegnet: medlemmets kreds kommer aldrig frem', async () => {
+    const medlemmets = udsat();
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    mocks.rpc.mockReturnValueOnce(medlemmets.p);
+    await start('/person/1');
+    expect([side(), kredsKald()]).toEqual([null, ['1']]);
+    // Uden act: ellers tegner React mellem de to, og effektens egen oprydning kasserer svaret først.
+    const miljoe = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    miljoe.IS_REACT_ACT_ENVIRONMENT = false;
+    vi.stubGlobal('event', undefined); // et klik fra en tidligere test hænger ved i jsdom, og så tegner React straks
+    try {
+      medlemmets.loesNu(loginSvar('1'));
+      mocks.auth!('SIGNED_OUT', null);
+      await new Promise((r) => setTimeout(r, 30));
+    } finally { miljoe.IS_REACT_ACT_ENVIRONMENT = true; vi.unstubAllGlobals(); }
+    await ro();
+    expect([navn(), grundlag(), kredsKald()]).toEqual(['Far', 'kreds', ['1', '1']]);
+    expect(screen.queryByRole('button', { name: 'Log ud' })).toBeNull();
   });
 
   test('logout, mens rollen stadig slås op: ventetiden slutter, og siden hentes som gæst', async () => {
