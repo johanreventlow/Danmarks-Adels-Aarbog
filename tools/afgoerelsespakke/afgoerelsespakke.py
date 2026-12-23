@@ -22,7 +22,10 @@ IDENTIFICERENDE_FELTER = ("record_key", "persona_key", "indhold_sha256")
 #: Værdierne `klasse` kan have (rettelsesrunde 1, fund 6): de nye afgørelsesklasser. Klasserne uden afgørelse
 #: (designvalg 12) må aldrig stå i en afgørelse eller et runner-output; alt andet er ukendt. Samme to mængder som
 #: build_import_manifest.NOEGLEKONTRAKT (test_noeglekontrakten_og_pakkens_klasser_er_ens).
-KLASSER_MED_AFGOERELSE = ("clause_evidence", "record_persona_create", "record_placement")
+#: 7b L1b (Task 20b) føjer fire kortklasser til: de bærer kortets afgørelse (identitet, dødsgrundlag, køn, disposition
+#: inkl. slægtsvalget), men har ingen egen JSON-nøgle i manifestet; deres elementer har den deterministiske nøgleform.
+KLASSER_MED_AFGOERELSE = ("clause_evidence", "record_persona_create", "record_placement",
+                          "identity_rule", "person_from_persona", "koen_rule", "disposition")
 KLASSER_UDEN_AFGOERELSE = ("structure_create", "header_evidence")
 #: Krydstjekkets to valg på en record_placement (7b L1b): en post, der fejler krydstjekket, placeres ikke
 #: (`hold_tilbage`: elementet udelades fra S4-manifestet), eller parret afvises (`par_forkert`: placeringen skrives,
@@ -107,7 +110,7 @@ def _tjek_noegle(noegle, hvor: str) -> None:
     for felt, vaerdi in noegle.items():
         if not isinstance(felt, str) or felt.endswith("_id"):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: nøglefeltet {felt!r} er et id-felt")
-        _skema(felt in NOEGLE_FELTER, f"{hvor}: ukendt nøglefelt {felt!r}")
+        _skema(felt in NOEGLE_FELTER, f"{hvor}: ukendt nøglefelt (gyldige: {', '.join(sorted(NOEGLE_FELTER))})")
         if isinstance(vaerdi, bool) or not isinstance(vaerdi, (str, int)):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: {felt} har en ustabil værdi")
         if isinstance(vaerdi, int):
@@ -116,9 +119,9 @@ def _tjek_noegle(noegle, hvor: str) -> None:
         if felt == "klasse":
             if vaerdi in KLASSER_UDEN_AFGOERELSE:
                 raise PakkeFejl("PAKKE_AFGOERELSE_FOR_DETERMINISTISK",
-                                f"{hvor}: klassen {vaerdi!r} har ingen afgørelse (deterministisk nøgle)")
+                                f"{hvor}: klassen {vaerdi} har ingen afgørelse (deterministisk nøgle)")
             if vaerdi not in KLASSER_MED_AFGOERELSE:
-                raise PakkeFejl("PAKKE_KLASSE_UKENDT", f"{hvor}: ukendt klasse {vaerdi!r}")
+                raise PakkeFejl("PAKKE_KLASSE_UKENDT", f"{hvor}: ukendt klasse")
             continue
         if er_deterministisk_noegle(vaerdi):
             # En klasse med deterministisk nøgle har ingen afgørelse (designvalg 12); pakken må ikke pege på den.
@@ -169,7 +172,7 @@ def validate_package(pkg: dict) -> None:
         hvor = f"afgoerelser[{i}]"
         _felter(a, ("noegle", "art", "valg", "input_sha256", "profile_id", "begrundelse"), hvor)
         _tekst(a, ("art", "input_sha256", "profile_id", "begrundelse"), hvor)
-        _skema(a["art"] in ARTER, f"{hvor}: ukendt art {a['art']!r}")
+        _skema(a["art"] in ARTER, f"{hvor}: ukendt art (gyldige: {', '.join(sorted(ARTER))})")
         _skema(a["profile_id"] in profiler, f"{hvor}: profile_id findes ikke i profiles")
         _tjek_noegle(a["noegle"], hvor)
         _skema(a["valg"] not in KRYDSTJEK_VALG or a["noegle"].get("klasse") == "record_placement",

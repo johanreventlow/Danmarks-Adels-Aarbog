@@ -1,0 +1,45 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-koen_rule-v1",
+    "profile_sha256": "cdde1693e0e84212fd825cb50e6f088f0a0e509482b9bb7d2ce337db1c23ff31"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "koen_rule": 1
+  },
+  "operations": [
+    {
+      "element_id": "koen-rule:pk-1",
+      "dependency_class": "koen_rule",
+      "element_key": "koen_rule:d93a1bb26f2fc27a9b440e988d34046cb9d3d93a42e1e0f796dc1c4778493a09",
+      "persona_key": "pk-1",
+      "koen": "kvinde",
+      "rule": "koen-v1",
+      "kilder": [
+        {
+          "art": "titelord",
+          "noegle": "11111111-1111-4111-8111-111111111111"
+        }
+      ]
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "3c0c0195ca4f54b0e2c60589e2101adcda929f449bdc5f56297bf3e57bb11cc3"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "713dfb8d03a64d2e214d6a3f7f5c6139a0e6402796ffd9bd77737574cf55a219",
+    "database_preview_sha256": "1c29a15176823daf68bd056df00338b5ae8b67a7229292d92236b9fa77cf5273",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "6f849f27f936abecb96255343f12116e96c54f1bd70cf371e4b0cd538c205765"
+}

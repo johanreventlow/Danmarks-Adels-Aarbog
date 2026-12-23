@@ -80,8 +80,8 @@ def test_grundlagsfejl():
         bim.byg_family_marriage(e, None, PROFIL)
 
 
-def test_ikke_registreret_i_payload_byggere():
-    assert "family_marriage" not in bim.PAYLOAD_BYGGERE
+def test_registreret_i_payload_byggere():
+    assert "family_marriage" in bim.PAYLOAD_BYGGERE
 
 
 def test_springer_over_naar_element_et_ikke_gav_payload():

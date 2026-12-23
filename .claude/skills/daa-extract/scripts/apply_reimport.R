@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 args <- commandArgs(trailingOnly = TRUE)
 flags <- args[grepl("^--", args)]
-allowed <- c("--manifest", "--manifest-sha256", "--preview-sha256", "--dry-run", "--apply", "--authorization")
+allowed <- c("--manifest", "--manifest-sha256", "--preview-sha256", "--dry-run", "--apply", "--authorization", "--lokal-kopi", "--forventet-maal")
 if (any(!flags %in% allowed) || anyDuplicated(flags)) stop("REIMPORT_CLI_INVALID", call. = FALSE)
 value <- function(flag) {
   index <- match(flag, args)
@@ -20,6 +20,24 @@ if (is.na(size)) stop("REIMPORT_CLI_INVALID", call. = FALSE)
 raw <- readBin(manifest_path, "raw", n = size)
 if (!identical(digest::digest(raw, algo = "sha256", serialize = FALSE), value("--manifest-sha256"))) stop("REIMPORT_MANIFEST_HASH_INVALID", call. = FALSE)
 authorization <- if (identical(mode, "apply")) jsonlite::fromJSON(value("--authorization"), simplifyVector = FALSE) else NULL
-connection_factory <- function() DBI::dbConnect(RPostgres::Postgres(), dbname = Sys.getenv("PGDATABASE"), host = Sys.getenv("PGHOST"), port = Sys.getenv("PGPORT"), user = Sys.getenv("PGUSER"), password = Sys.getenv("PGPASSWORD"))
+# --lokal-kopi (run_import_chain.py): hver ny forbindelse skal selv svare, at den er en lokal kopi, før den bruges til noget.
+lokal_vagt <- if ("--lokal-kopi" %in% flags) paste(readLines(file.path(script_dir, "lokal_kopi_vagt.sql"), encoding = "UTF-8"), collapse = "\n") else NULL
+# --forventet-maal (run_import_chain.py): den database, driverens psql svarede fra. ~/.Renviron kan have peget denne proces et andet sted hen, så hver ny
+# forbindelse skal selv svare det samme, før den bruges til noget. Fejlen nævner kun felternes navne.
+maal_felter <- c("base", "base_oid", "system_identifier")
+forventet_maal <- if ("--forventet-maal" %in% flags) jsonlite::fromJSON(value("--forventet-maal"), simplifyVector = FALSE) else NULL
+if (!is.null(forventet_maal) && !(is.list(forventet_maal) && setequal(names(forventet_maal), maal_felter) && all(vapply(forventet_maal, is.character, TRUE)))) stop("REIMPORT_CLI_INVALID", call. = FALSE)
+maal_sql <- if (is.null(forventet_maal)) NULL else paste(readLines(file.path(script_dir, "maal.sql"), encoding = "UTF-8"), collapse = "\n")
+kraev_maal <- function(con) {
+  svar <- jsonlite::fromJSON(DBI::dbGetQuery(con, maal_sql, immediate = TRUE)[[1L]], simplifyVector = FALSE)
+  afviger <- maal_felter[!vapply(maal_felter, function(f) identical(svar[[f]], forventet_maal[[f]]), TRUE)]
+  if (length(afviger)) stop("KAEDE_MAAL_AFVIGER: runneren rammer en anden database end psql (", paste(afviger, collapse = ", "), " afviger); se ~/.Renviron", call. = FALSE)
+}
+connection_factory <- function() {
+  con <- DBI::dbConnect(RPostgres::Postgres(), dbname = Sys.getenv("PGDATABASE"), host = Sys.getenv("PGHOST"), port = Sys.getenv("PGPORT"), user = Sys.getenv("PGUSER"), password = Sys.getenv("PGPASSWORD"))
+  if (!is.null(lokal_vagt)) tryCatch(DBI::dbExecute(con, lokal_vagt, immediate = TRUE), error = function(e) { DBI::dbDisconnect(con); stop(e) })
+  if (!is.null(forventet_maal)) tryCatch(kraev_maal(con), error = function(e) { DBI::dbDisconnect(con); stop(e) })
+  con
+}
 result <- execute_reimport(reimport_manifest_from_json(rawToChar(raw)), value("--preview-sha256"), mode, new_reimport_dbi_gateway(connection_factory), authorization)
 cat(jsonlite::toJSON(result, auto_unbox = TRUE, pretty = TRUE), "\n")

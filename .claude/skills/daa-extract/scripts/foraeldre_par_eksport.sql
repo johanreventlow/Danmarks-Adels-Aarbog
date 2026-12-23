@@ -2,9 +2,10 @@
 -- 7b L1b: eksport af børneklausuler og S3-navne til foraeldre_par.py (udled_par). Kun læsning, ÉN forespørgsel
 -- (ingen CREATE, da BEGIN READ ONLY forbyder det).
 -- Brug: psql -q -X -A -t -v import_id=<uuid> -f foraeldre_par_eksport.sql > eksport.json
+-- Kædens port (run_import_chain) kører selv denne fil mod databasen lige før krydstjekket; ingen eksportfil gemmes.
 -- Output: ÉT JSON-dokument {"records": [...], "klausuler": [...], "s3_navne": [...]}. Placeringer kommer fra S4
 -- (kædens verificerede placeringsmanifester), ikke fra databasen. Teksten selv eksporteres ikke, kun tegnspænd.
---   records:   {record_key, occurrence_id} for HVER record, eksporten scannede (rec-sættet nedenfor). Kæden kræver, at
+--   records:   {record_key, occurrence_id, occurrence_key} for HVER record, eksporten scannede (rec-sættet nedenfor). Kæden kræver, at
 --              mængden af record_keys er lig previewets source_evidence-records (fuldstændighed: en afkortet eksport
 --              eller en eksport fra et andet snapshot afvises).
 --   klausuler: {record_key, occurrence_id, char_from, char_to, ref}   ref = private.relation_child_ref(fragment);
@@ -34,7 +35,7 @@
 \endif
 BEGIN READ ONLY;
 WITH RECURSIVE rec AS (
-  SELECT r.id AS record_id, r.record_key, oc.id AS occurrence_id, oc.verbatim_text AS t
+  SELECT r.id AS record_id, r.record_key, oc.id AS occurrence_id, oc.occurrence_key, oc.verbatim_text AS t
   FROM private.source_record r
   JOIN private.source_record_anchor_current a ON a.source_record_id = r.id AND a.decision_status = 'accepted'
   JOIN private.source_record_occurrence oc ON oc.id = a.occurrence_id
@@ -109,7 +110,8 @@ navneliste AS (
                      WHERE sp.source_persona_id = nv.persona_id AND sp.party_role IN ('spouse', 'child', 'parent'))
 )
 SELECT (jsonb_build_object(
-  'records', coalesce((SELECT jsonb_agg(jsonb_build_object('record_key', r.record_key, 'occurrence_id', r.occurrence_id)
+  'records', coalesce((SELECT jsonb_agg(jsonb_build_object('record_key', r.record_key, 'occurrence_id', r.occurrence_id,
+                                                      'occurrence_key', r.occurrence_key)
       ORDER BY r.record_key, r.occurrence_id) FROM rec r), '[]'::jsonb),
   'klausuler', coalesce((SELECT jsonb_agg(jsonb_build_object(
       'record_key', k.record_key, 'occurrence_id', k.occurrence_id,

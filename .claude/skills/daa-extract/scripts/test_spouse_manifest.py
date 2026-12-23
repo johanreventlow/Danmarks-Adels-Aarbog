@@ -37,7 +37,7 @@ def _name(**g):
 def test_create_lukket_noeglesaet_uden_lokale_id():
     p = bim.byg_spouse_create(_create(), None, PROFIL)
     assert set(p) == {"source_id", "source_persona_id", "principal_persona_key", "doedsgrundlag"}
-    assert p["source_persona_id"] == bim.source_persona_id(-990061, "rygrad:p-1#sp1")
+    assert p["source_persona_id"] == bim.import_persona_id(-990061, "rygrad:p-1#sp1")
     assert p["principal_persona_key"] == "rygrad:p-1" and p["doedsgrundlag"] == {"basis": "regel"}
     assert "principal_person_id" not in p and "grundlag" not in p and "identitet_version" not in p
 

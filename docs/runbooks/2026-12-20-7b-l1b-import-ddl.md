@@ -478,6 +478,8 @@ importen kan stadig fortrydes; det er kun databaseændringen, der er låst fast.
 1. Projektejeren skal **udtrykkeligt sige ja til netop dette**, før importen startes i prod første gang. Et ja til blokken (trin 6) er ikke et ja til importen.
 2. Kæden lader det være fra: `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET` i `run_import_chain.py` (PR #786) står på `False` og sættes først til `True` efter `OK efter`
    (trin 7) og ja'et i punkt 1.
+   På en lokal kopi åbner kædens flag `--lokal-kopi` dem uden at røre konstanterne. Kopiens kædemappe bruges aldrig i prod: den rigtige import starter i en ny mappe, og kæden afviser den gamle med
+   `KAEDE_FROSSEN_AFVIGER`.
 3. **`ANALYZE` før `import_daekning`:** kør `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh <maal> analyze --jeg-mener-det`, når kæden har indlæst kilden, og før dækningen beregnes første gang. Lige efter en
    indlæsning (eller en restore) mangler databasen tal om tabellerne, og dækningen kan da stå i mange minutter. Kommandoen ændrer ingen data og kan køres igen. Gælder også på kopien i importens generalprøve,
    hvor målet er `lokal:<kopiens navn>`.
