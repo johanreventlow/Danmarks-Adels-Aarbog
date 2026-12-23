@@ -17,6 +17,7 @@ const baseURL = `http://localhost:${port}`;
 // database. Bruger det præinstallerede Chromium i sandboxede miljøer (se README/miljønoter).
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: '**/byg/**', // mod den byggede udgave: playwright.byg.config.ts
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',

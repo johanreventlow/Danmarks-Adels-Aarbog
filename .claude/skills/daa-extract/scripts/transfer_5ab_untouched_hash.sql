@@ -52,6 +52,8 @@ DECLARE
   excl text[]; i int;
 BEGIN
   SELECT array_agg(chain[k][1]) INTO excl FROM generate_subscripts(chain, 1) k;
+  -- Afledt af de andre tabeller (#622): skridtenes REPEATABLE READ lader et mærke stå, til næste almindelige rettelse bygger om.
+  excl:=excl||ARRAY['private.person_kilde_koordinat','private.koordinat_foraeldet','private.koordinat_tilstand'];
   FOR r IN SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname IN ('private','public') AND c.relkind IN ('r','p') AND (n.nspname||'.'||c.relname) <> ALL (excl)
             ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C" LOOP

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rensning af navne i ændringsloggen (#783 trin 2): blokken navn-rens alene på prods SQL (to installationer af blokken, katalogparitet
 # mod frisk schema, loggens kolonneliste) og fuld verify på en base opgraderet med blokken alene. Adfærden prøves i test-person-purge.sh (navn_rens).
-# Brug: test-navn-rens-upgrade.sh <database-præfiks> b0f5d7f775a2e9be6c1d049587dc1689b1ca60c2
+# Brug: test-navn-rens-upgrade.sh <database-præfiks> b9d423a76b452e1831a0f824d828417692bb48f8
 # Brug --blokvagt til den statiske prøve alene. Kør fra repo-roden.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved fejl står de oprettede testbaser tilbage; en ny kørsel med samme
 # præfiks fjerner først netop de fire baser, scriptet selv opretter (<præfiks>_f/_b/_p/_v).
@@ -11,7 +11,7 @@ fail() { echo "NAVN_RENS_UPGRADE_FAIL: $1" >&2; exit 1; }
 BLOK=navn-rens
 ENHED=navn-rens
 FRA="-- BEGIN $BLOK"; TIL="-- END $BLOK"
-BASE_SIDSTE_BLOK='-- END person-navn-i-log'
+BASE_SIDSTE_BLOK='-- END slaegtled-gemt-622'
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -76,7 +76,7 @@ fi
 name=${1:?database-praefiks}
 base=${2:?base-commit}
 [[ "$name" =~ ^[a-z][a-z0-9_]*$ && ${#name} -le 61 ]] || fail "ugyldigt databasepræfiks: $name"
-[ "$base" = b0f5d7f775a2e9be6c1d049587dc1689b1ca60c2 ] || fail "basen skal være prods SQL b0f5d7f7 (main efter PR #831, §107)"
+[ "$base" = b9d423a76b452e1831a0f824d828417692bb48f8 ] || fail "basen skal være prods SQL b9d423a7 (main efter PR #839, §109)"
 dbf="${name}_f"; dbb="${name}_b"; dbp="${name}_p"; dbv="${name}_v"
 
 . tests/sql/import-kontrol/lokal-forbindelse.sh
@@ -87,7 +87,7 @@ for f in schema.sql db-rls.sql db-migrations.sql; do
   git show "$base:$f" > "$tmp/base-$f" || fail "$f findes ikke ved $base"
 done
 [ "$(tail -1 "$tmp/base-db-migrations.sql")" = "$BASE_SIDSTE_BLOK" ] \
-  || fail "basens db-migrations.sql slutter ikke med person-navn-i-log"
+  || fail "basens db-migrations.sql slutter ikke med slaegtled-gemt-622"
 
 fra="-- BEGIN-VERIFY $ENHED"; til="-- END-VERIFY $ENHED"
 awk -v fra="$fra" -v til="$til" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify.sql > "$tmp/v-unit.sql"

@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-12-23 — Gamle tekster med et navn kan fjernes fra ændringsloggen før en fuld sletning (#783 trin 2, web)
+
+Databaseændring: blokken `navn-rens` (ikke i prod, da dette blev skrevet; se `docs/database-current-state.md`). Mobilen viser kun, at
+en ændring ikke kan fortrydes; rensningen findes i redaktionen på web.
+
+- I »Slet helt« kan redaktøren vælge steder i ændringsloggen og fjerne hele den gamle tekst. Intet er valgt på forhånd, og hvert sted,
+  der ikke kan renses, siger hvorfor. Den nuværende tekst om andre ændres ikke.
+- De berørte ændringer kan ikke fortrydes bagefter. Historikken på web og mobil siger det.
+- Er et navn delt med en anden, eller indgår det i en andens længere navn, står der, at det kan være den anden person (rettelse af trin 1).
+- Bogens biografier kan i praksis ikke renses: teksten er også gemt i udgivelsernes historik. Dialogen siger det.
+- Kan en slettet person ikke genskabes, fordi en tekst er fjernet, kan den slettes helt fra »Slettede personer«.
+
+## 2026-12-23 — Slægtled og bognumre er regnet ud på forhånd (#622 trin 3)
+
+Databaseændring (PR #839), i prod 2026-12-23 (`docs/database-current-state.md` §109). Gælder web og mobil uden ændringer i dem.
+
+- Databasen gemmer nu bogens numre og slægtled i stedet for at regne dem ud ved hvert besøg. Når redaktionen gemmer noget, der rører dem,
+  bygges de om med det samme.
+- Ingen kan se mere eller mindre end før: hvem der må ses, afgøres stadig ved hver læsning, og en gæsts svar er ens før og efter.
+- Er de gemte tal ikke ajour, regnes svaret forfra som før.
+
+## 2026-12-22 — Importen af nye slægter er sikrere, før den tages i brug (7b L1b-rester)
+
+Databaseændring: blokken `import-l1b-rester` (PR #787), i prod 2026-12-22 (`docs/database-current-state.md` §108). Læsere og redaktører mærker
+ingen forskel; der er endnu ingen import i prod.
+
+- **Det er sværere ved en fejl at regne en mulig nulevende for død.** Et årstal, importen er i tvivl om, tæller ikke længere som bevis for, at en person
+  er død, og en post kan kun knyttes til en person, der er registreret som afdød. Er bogens oplysninger ikke nok, afgør et menneske det på et
+  kort.
+- **Et »nej« til at oprette en ægtefælle** kan gøres færdigt i samme import. Før skulle hele importen fortrydes og begyndes forfra.
+- **Fortrydelse af en import** efterlader ikke længere en løs oplysning om børnene, og kontrollen af, om der stadig kan fortrydes, bliver ikke
+  langsommere, når historikken vokser.
+- **Importens egne kontrolkørsler** forstyrrer ikke arbejdet med Reventlows personer.
+- Den første import kræver et særskilt ja fra projektejeren: når den er begyndt, kan databaseændringen ikke længere rulles tilbage. Selve
+  importen kan stadig fortrydes.
+
+## 2026-12-22 — Hjemmesiden henter mindre fra start (#622 trin 4, del A)
+
+Kun web. Ingen databaseændring, og siderne ser ud som før.
+
+- **Hver side ligger i sin egen fil.** Det, alle sider henter fra start, er faldet fra 247 til 177 kB; personsidens egen del er 23 kB. De
+  øvrige sider hentes i baggrunden, når den viste side er på plads.
+- **Besiddelserne** hentes kun på forsiden, slægtssiden, besiddelser og søgning, ikke længere på personsiden.
+- **Målt** på telefon med langsomt net, tid til det største indhold er vist: forside 2,1 → 1,7 s, »Er vi i familie?« 1,8 → 1,6 s, slægten
+  2,7 → 2,4 s. Personsiden 4,2 → 4,1 s: den venter stadig på hele slægten, og det løses i del B.
+- **Kan en sides fil ikke hentes,** siger siden det og tilbyder at genindlæse; resten af hjemmesiden virker imens.
+
 ## 2026-12-22 — Appen: følg mødrene i Slægt, og ur og batteri kan læses (PR #830, #834, mobil)
 
 Kun mobilappen; ingen databaseændring. Set af projektejeren på iPhone 16 Pro. Android er ikke prøvet.

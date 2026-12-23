@@ -96,7 +96,7 @@ forbehold. Deler personen navn med andre, skal fundet også mærkes »kan være 
 - De fem grunde og deres rækkefølge, et ændret sted, over 200 steder, et åbent sæt, forkert rolle og ukendt person afvises uden ændringer.
 - Et fund i publiceringshistorikken kan ikke renses, og publiceringens fortrydelse virker som før.
 - Efter rensning henter dialogen en ny forhåndsvisning; serveren afviser en gammel, hvis indholdet er ændret. Et delt fuldt navn mærkes, også når det indgår i en andens længere navn.
-- `feed_pin.kort_noegle` og `person_external_id.record_key` renses aldrig: den fulde sletning søger på dem.
+- `feed_pin.kort_noegle`, `person_external_id.record_key` og `import_korrektion.record_key` renses aldrig: den fulde sletning søger på dem.
 - `sted` rummer den seneste logpost med navnet. Er der kommet en ny siden søgningen, afvises valget (`RENS_STED_AENDRET`).
 - `navn_renset`: et af personens egne navne er fjernet fra loggen, så der ikke er søgt på det. Dialogen siger det.
 - En renset, fortrydelig sletning kan slettes helt fra »Slettede personer«.

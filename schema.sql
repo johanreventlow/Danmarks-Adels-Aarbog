@@ -1761,7 +1761,7 @@ CREATE TABLE private.source_persona_identity_event (
 -- source_persona_identity forbliver uden mål for 'proposed'; kandidaterne bor her.
 CREATE TABLE private.source_persona_identity_candidate_run (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- Gældende kørsel = højeste run_seq pr. kilde (tidsstempler kan være ens).
+  -- Gældende kørsel = højeste run_seq blandt kildens rank-kørsler, dvs. ikke import-gate-* (private.gaeldende_kandidatkoersel; tidsstempler kan være ens).
   run_seq            bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
   source_id          bigint NOT NULL REFERENCES public.source(id),
   generator_version  text NOT NULL CHECK (btrim(generator_version)<>''),
@@ -1808,6 +1808,16 @@ BEGIN
     EXECUTE format('REVOKE ALL ON TABLE private.%I FROM PUBLIC,anon,authenticated',v_table);
   END LOOP;
 END $$;
+
+-- import-l1b-rester (e): kildens gældende kandidatkørsel = den nyeste (højeste run_seq) kørsel, som ikke er en importgate-kørsel. Importkæden registrerer
+-- sine gatekørsler (generator_version import-gate-*, config {kandidat,sikker,led}) som evidens; de må aldrig blive »gældende« for kilden, for de dækker kun
+-- importens egne uafgjorte personaer og har ikke rank-kørslens config. Alle serverstier, der skal vælge den gældende kørsel, bruger denne funktion.
+CREATE OR REPLACE FUNCTION private.gaeldende_kandidatkoersel(p_source_id bigint)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+  SELECT r.id FROM private.source_persona_identity_candidate_run r
+   WHERE r.source_id=p_source_id AND r.generator_version NOT LIKE 'import-gate-%'
+   ORDER BY r.run_seq DESC LIMIT 1 $$;
+REVOKE ALL ON FUNCTION private.gaeldende_kandidatkoersel(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE VIEW private.interpretation_current
 WITH (security_invoker=true) AS
@@ -3290,15 +3300,14 @@ GRANT EXECUTE ON FUNCTION public.red_reverse_placement_membership(bigint,bigint,
 -- PDF-side blandt postens accepterede ankre), kun for poster uden bogtrykt nøgle (private.record_key_uden_bognoegle);
 -- ellers NULL. Placement-rækken bruger placementens post; legacy-rækken posterne bag de publicerede bindinger på
 -- personens offentlige narrativer i kilden (mindste side over dem); uden binding NULL.
-CREATE OR REPLACE FUNCTION public.public_person_source_coordinates()
+-- #622 trin 3 (R38-25): beregningen gælder ALLE personer, også skjulte, og er derfor lukket for klienter. Svaret gemmes i
+-- private.person_kilde_koordinat (sidst i filen); rolle og synlighed afgøres af læsefunktionen nedenfor.
+CREATE OR REPLACE FUNCTION private.person_kilde_koordinat_beregn()
 RETURNS TABLE(person_id bigint, source_id bigint, legacy_line_code text, printed_number integer,
   printed_number_label text, generation_local integer, generation_global integer, kuld_label text,
   provenance_kind text, printed_page text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_column
-DECLARE
-  -- POC 2026-11-13 (decisions): redaktionen ser også levende, private og staged personer. Én gang pr. kald.
-  v_red boolean:=public.current_rolle()='redaktion';
 BEGIN
   RETURN QUERY
   WITH m AS (
@@ -3368,8 +3377,31 @@ BEGIN
     FULL JOIN pl ON pl.person_id=x.person_id AND pl.source_id=x.source_id
     LEFT JOIN side ps ON ps.source_record_id=pl.source_record_id
     LEFT JOIN lside ls ON ls.person_id=x.person_id AND ls.source_id=x.source_id
-   WHERE (v_red OR public.entitet_offentlig('person',coalesce(x.person_id,pl.person_id)))
    ORDER BY 1,2;
+END $$;
+REVOKE ALL ON FUNCTION private.person_kilde_koordinat_beregn() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Læsefunktionen: samme felter, sortering og adgang som før #622 trin 3. Står der et mærke, eller er tabellen aldrig bygget,
+-- regnes svaret forfra. STABLE er et krav: mærke, tilstand og tabel skal ses i samme øjebliksbillede. Synligheden gemmes aldrig.
+CREATE OR REPLACE FUNCTION public.public_person_source_coordinates()
+RETURNS TABLE(person_id bigint, source_id bigint, legacy_line_code text, printed_number integer,
+  printed_number_label text, generation_local integer, generation_global integer, kuld_label text,
+  provenance_kind text, printed_page text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+#variable_conflict use_column
+DECLARE
+  -- POC 2026-11-13 (decisions): redaktionen ser også levende, private og staged personer. Én gang pr. kald.
+  v_red boolean:=public.current_rolle()='redaktion';
+BEGIN
+  -- #622 trin 3: tvivl betyder »regn forfra«: et mærke, en tabel, der aldrig er bygget, eller en, der er bygget med en anden beregning.
+  IF EXISTS (SELECT 1 FROM private.koordinat_foraeldet)
+     OR (SELECT t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE THEN
+    RETURN QUERY SELECT k.* FROM private.person_kilde_koordinat_beregn() k
+      WHERE (v_red OR public.entitet_offentlig('person',k.person_id)) ORDER BY 1,2;
+  ELSE
+    RETURN QUERY SELECT k.* FROM private.person_kilde_koordinat k
+      WHERE (v_red OR public.entitet_offentlig('person',k.person_id)) ORDER BY 1,2;
+  END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.public_person_source_coordinates() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.public_person_source_coordinates() TO anon,authenticated;
@@ -12856,6 +12888,17 @@ CREATE TABLE IF NOT EXISTS change_event (
 );
 
 CREATE INDEX IF NOT EXISTS ix_change_event_set  ON change_event(change_set_id, seq);
+-- import-l1b-rester (b): fortrydelsesvinduets kandidatopslag (private.import_vindue_vurder). Hver hændelse får nøglerne <type>|<id> for sin egen række og alt,
+-- dens billede peger på. fastupdate=off: med ventelisten kostede hvert opslag ca. 5 ms mod ca. 7 µs.
+CREATE INDEX IF NOT EXISTS ix_change_event_vindue ON change_event USING gin ((
+  array_remove(ARRAY['t|'||tabel,tabel||'|'||(coalesce(efter,foer)->>'id'),
+  'person|'||(coalesce(efter,foer)->>'person_id'),'fact|'||(coalesce(efter,foer)->>'fact_id'),
+  'assertion|'||(coalesce(efter,foer)->>'assertion_id'),
+  lower(coalesce(efter,foer)->>'subjekt_type')||'|'||(coalesce(efter,foer)->>'subjekt_id'),
+  lower(coalesce(efter,foer)->>'objekt_type')||'|'||(coalesce(efter,foer)->>'objekt_id'),
+  lower(coalesce(efter,foer)->>'target_type')||'|'||(coalesce(efter,foer)->>'target_id'),
+  lower(coalesce(efter,foer)->>'kilde_type')||'|'||(coalesce(efter,foer)->>'kilde_id'),
+  lower(coalesce(efter,foer)->>'maal_type')||'|'||(coalesce(efter,foer)->>'maal_id')],NULL))) WITH (fastupdate = off);
 CREATE INDEX IF NOT EXISTS ix_change_set_subjekt ON change_set(subjekt_type, subjekt_id);
 CREATE INDEX IF NOT EXISTS ix_change_set_revert  ON change_set(reverterer_id);
 -- Redaktion etape 1 (#552): red_min_handling slår klientens handlingsnøgle op; de fleste sæt har ingen.
@@ -16425,8 +16468,7 @@ BEGIN
          (SELECT count(*) FROM private.source_persona_mention pm WHERE pm.persona_id=persona.id),
          (SELECT c.tier FROM private.source_persona_identity_candidate c
            WHERE c.source_persona_id=persona.id AND c.rank=1
-             AND c.run_id=(SELECT r.id FROM private.source_persona_identity_candidate_run r
-                            WHERE r.source_id=persona.source_id ORDER BY r.run_seq DESC LIMIT 1)),
+             AND c.run_id=private.gaeldende_kandidatkoersel(persona.source_id)),
          coalesce(identity_state.evidence->>'reason',
                   CASE WHEN identity_state.evidence->>'duplicate_binding'='rank' THEN 'duplicate_unresolved' END),
          (SELECT spm.mention_role FROM private.source_persona_mention spm WHERE spm.persona_id=persona.id ORDER BY spm.ordinal LIMIT 1)
@@ -16509,8 +16551,7 @@ BEGIN
       FROM private.source_persona_identity_candidate c
       JOIN public.person p ON p.id=c.candidate_person_id
       WHERE c.source_persona_id=persona.id
-        AND c.run_id=(SELECT r.id FROM private.source_persona_identity_candidate_run r
-                       WHERE r.source_id=persona.source_id ORDER BY r.run_seq DESC LIMIT 1)),'[]'::jsonb),
+        AND c.run_id=private.gaeldende_kandidatkoersel(persona.source_id)),'[]'::jsonb),
     -- Trin 5b: hvor ægtefællen står (hovedpersonens post og ægteskabets nummer).
     'family_context',(SELECT jsonb_build_object('principal_record_key',
         (SELECT sr.record_key FROM private.source_persona_mention spm JOIN private.source_mention sm ON sm.id=spm.mention_id
@@ -16535,8 +16576,7 @@ BEGIN
       WHEN EXISTS (SELECT 1 FROM private.source_persona_identity_candidate c
                     CROSS JOIN LATERAL jsonb_array_elements(private.persona_family_context(persona.id)->'families') f
                     WHERE c.source_persona_id=persona.id AND c.rank=1
-                      AND c.run_id=(SELECT r.id FROM private.source_persona_identity_candidate_run r
-                                     WHERE r.source_id=persona.source_id ORDER BY r.run_seq DESC LIMIT 1)
+                      AND c.run_id=private.gaeldende_kandidatkoersel(persona.source_id)
                       AND f->'partners' @> to_jsonb(c.candidate_person_id)) THEN 'partner_is_candidate'
       ELSE 'partner_not_candidate' END,
     -- Synlig, ikke blokerende: målarkitekturen kræver, at kollisioner vises.
@@ -16546,8 +16586,7 @@ BEGIN
       WHERE other.decision_status='accepted' AND op.source_id=persona.source_id AND op.id<>persona.id
         AND other.canonical_person_id IN (SELECT c.candidate_person_id FROM private.source_persona_identity_candidate c
                                            WHERE c.source_persona_id=persona.id
-                                             AND c.run_id=(SELECT r.id FROM private.source_persona_identity_candidate_run r
-                                                            WHERE r.source_id=persona.source_id ORDER BY r.run_seq DESC LIMIT 1))),'[]'::jsonb)
+                                             AND c.run_id=private.gaeldende_kandidatkoersel(persona.source_id))),'[]'::jsonb)
   ) INTO v_result
   FROM private.source_persona persona
   LEFT JOIN private.source_persona_identity identity_state ON identity_state.source_persona_id=persona.id
@@ -16632,8 +16671,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.identity_control_sample s JOIN private.identity_control_run r ON r.id=s.control_run_id
               WHERE s.source_persona_id=p_source_persona_id
                 AND NOT EXISTS (SELECT 1 FROM private.identity_control_event e WHERE e.control_run_id=r.id)
-                AND r.candidate_run_id=(SELECT cr.id FROM private.source_persona_identity_candidate_run cr
-                                         WHERE cr.source_id=r.source_id ORDER BY cr.run_seq DESC LIMIT 1)) THEN
+                AND r.candidate_run_id=private.gaeldende_kandidatkoersel(r.source_id)) THEN
     RAISE EXCEPTION 'IDENTITY_CONTROL_SAMPLE_NOT_SEALED';
   END IF;
   -- En sag i en forseglet, aktiv kontrolkørsel afgøres kun fra arket.
@@ -16722,8 +16760,7 @@ BEGIN
        OR p_action<>'same' OR v_cand.candidate_person_id<>p_canonical_person_id THEN
       RAISE EXCEPTION 'EVIDENCE_IDENTITY_CANDIDATE_MISMATCH';
     END IF;
-    SELECT r.id INTO v_current_run FROM private.source_persona_identity_candidate_run r
-     WHERE r.source_id=v_source ORDER BY r.run_seq DESC LIMIT 1;
+    SELECT private.gaeldende_kandidatkoersel(v_source) INTO v_current_run;
     IF v_current_run IS DISTINCT FROM v_cand.run_id THEN RAISE EXCEPTION 'EVIDENCE_IDENTITY_CANDIDATE_RUN_STALE'; END IF;
     v_evidence:=v_evidence||jsonb_build_object('candidate_id',v_cand.id,'run_id',v_cand.run_id,'candidate_rank',v_cand.rank);
   END IF;
@@ -23648,6 +23685,9 @@ BEGIN
                                       WHERE source_persona_id=v_principal AND decision_status='accepted') THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_RELATION_PERSONA_PRINCIPAL_INVALID';
   END IF;
+  -- import-l1b-rester (dom #786, fund 7): under en importbatch skal hovedpersonaen være importens egen (INSERT på skrivelisten); ellers kunne et
+  -- manifest over hele kilden skrive ægtefællepersonaer på en anden imports poster. Uden importbatch (den gamle vej) er der ingen række og intet krav.
+  PERFORM private.kraev_egen_persona(cb.import_id,v_principal) FROM private.creation_import_batch cb WHERE cb.batch_id=p_batch_id;
   SELECT sr.record_key INTO v_record_key FROM private.source_record_anchor_current ac
     JOIN private.source_record sr ON sr.id=ac.source_record_id
    WHERE ac.occurrence_id=v_clause.occurrence_id AND ac.decision_status='accepted';
@@ -24167,8 +24207,7 @@ BEGIN
 
   -- (2) Kandidatkørslen er kildens seneste med de kandidater, arket blev bygget af; én kørsel pr. batch.
   SELECT * INTO v_run FROM private.source_persona_identity_candidate_run WHERE id=(p_payload->>'candidate_run_id')::uuid;
-  SELECT r.id INTO v_latest FROM private.source_persona_identity_candidate_run r
-   WHERE r.source_id=v_batch.source_id ORDER BY r.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(v_batch.source_id) INTO v_latest;
   IF v_run.id IS NULL OR v_run.source_id<>v_batch.source_id OR v_latest IS DISTINCT FROM v_run.id
      OR v_run.candidates_sha256<>p_payload->>'candidates_sha256'
      OR EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.batch_id=p_batch_id AND e.operation='publication_identity'
@@ -24299,8 +24338,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:'||v_source::text,0));
   IF cardinality(v_runs)<>1 THEN RAISE EXCEPTION 'PUBLICATION_IDENTITY_RUN_STALE'; END IF;
   SELECT * INTO v_run FROM private.source_persona_identity_candidate_run r WHERE r.id::text=v_runs[1];
-  SELECT r.id INTO v_latest FROM private.source_persona_identity_candidate_run r
-   WHERE r.source_id=v_source ORDER BY r.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(v_source) INTO v_latest;
   IF v_run.id IS NULL OR v_run.source_id<>v_source OR v_latest IS DISTINCT FROM v_run.id THEN
     RAISE EXCEPTION 'PUBLICATION_IDENTITY_RUN_STALE';
   END IF;
@@ -25294,8 +25332,7 @@ BEGIN
   IF v_last.status='failed' THEN RETURN QUERY SELECT 'failed'::text,v_last.reason; RETURN; END IF;
   SELECT * INTO v_seal FROM private.identity_control_event e WHERE e.control_run_id=r.id AND e.status='sealed';
   IF NOT FOUND THEN RETURN QUERY SELECT 'not_ready'::text,'ikke_forseglet'::text; RETURN; END IF;
-  SELECT cr.id INTO v_cur FROM private.source_persona_identity_candidate_run cr
-   WHERE cr.source_id=r.source_id ORDER BY cr.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(r.source_id) INTO v_cur;
   IF v_cur IS DISTINCT FROM r.candidate_run_id THEN RETURN QUERY SELECT 'failed'::text,'kandidatkoersel_foraeldet'::text; RETURN; END IF;
   IF private.control_input_list_sha256(r.candidate_run_id) IS DISTINCT FROM r.input_list_sha256 THEN
     RETURN QUERY SELECT 'failed'::text,'kandidatinput_aendret'::text; RETURN;
@@ -25349,7 +25386,7 @@ BEGIN
   SELECT source_id INTO v_source FROM private.source_persona_identity_candidate_run WHERE id=p_candidate_run_id;
   IF v_source IS NULL THEN RAISE EXCEPTION 'IDENTITY_CONTROL_RUN_INVALID'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:'||v_source::text,0));
-  SELECT id INTO v_cur FROM private.source_persona_identity_candidate_run WHERE source_id=v_source ORDER BY run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(v_source) INTO v_cur;
   IF v_cur IS DISTINCT FROM p_candidate_run_id THEN RAISE EXCEPTION 'IDENTITY_CANDIDATE_RUN_STALE'; END IF;
   -- Idempotent (UNIQUE candidate_run_id): et gentaget kald returnerer den eksisterende kørsel, uanset
   -- dens status. Senere inputdrift fanges af statussen (kandidatinput_aendret), ikke her.
@@ -25625,7 +25662,7 @@ BEGIN
   END IF;
   -- (c) kandidat i den gældende kørsel + uændret familiekontekst
   SELECT source_id INTO v_source FROM private.source_persona WHERE id=p_persona;
-  SELECT r.id INTO v_cur FROM private.source_persona_identity_candidate_run r WHERE r.source_id=v_source ORDER BY r.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(v_source) INTO v_cur;
   SELECT * INTO v_cand FROM private.source_persona_identity_candidate WHERE id=(p_evidence->>'candidate_id')::uuid;
   IF v_cand.id IS NULL OR v_cand.source_persona_id<>p_persona OR v_cand.rank<>1 OR v_cand.run_id IS DISTINCT FROM v_cur
      OR v_cand.candidate_person_id<>p_person OR p_evidence->>'run_id' IS DISTINCT FROM v_cur::text
@@ -26244,8 +26281,7 @@ BEGIN
   IF p_source_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.source WHERE id=p_source_id) THEN
     RAISE EXCEPTION 'SPOUSE_SHEET_INVALID';
   END IF;
-  SELECT r.id INTO v_run FROM private.source_persona_identity_candidate_run r
-   WHERE r.source_id=p_source_id ORDER BY r.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(p_source_id) INTO v_run;
   WITH sp AS (
     SELECT persona.id AS persona_id,coalesce(i.version,0) AS identity_version,private.persona_family_context(persona.id) AS fc
       FROM private.source_persona persona
@@ -27784,6 +27820,11 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('repository', ARRAY['id'], 'egen nøgle'),
     ('repository', ARRAY['navn','adresse'], 'opslag: arkiv; ingen P-sti'),
     ('slaegtsnavn_karantaene', ARRAY['n_distinct'], 'tælling'),
+    ('private.person_kilde_koordinat', ARRAY['person_id','source_id','legacy_line_code','printed_number','printed_number_label','generation_local',
+      'generation_global','kuld_label','provenance_kind','printed_page'],
+      'afledt kopi af bogens data; red_slet_person_helt sletter rækkerne under genopbygningens lås'),
+    ('private.koordinat_foraeldet', ARRAY['xid'], 'mål/teknik'),
+    ('private.koordinat_tilstand', ARRAY['version'], 'hash/tælling'),
     ('story', ARRAY['id'], 'egen nøgle'),
     ('story', ARRAY['historical_event_id'], 'reference til opslag (historical_event)'),
     ('story', ARRAY['date_qualifier','status','oprindelse'], 'kontrolleret værdi'),
@@ -29446,8 +29487,7 @@ BEGIN
   control AS MATERIALIZED (
     SELECT r.id,r.source_id,r.candidate_run_id,
       (SELECT e.status FROM private.identity_control_event e WHERE e.control_run_id=r.id ORDER BY e.seq DESC LIMIT 1) AS status,
-      r.candidate_run_id=(SELECT cr.id FROM private.source_persona_identity_candidate_run cr
-        WHERE cr.source_id=r.source_id ORDER BY cr.run_seq DESC LIMIT 1) AS gaeldende
+      r.candidate_run_id=private.gaeldende_kandidatkoersel(r.source_id) AS gaeldende
     FROM private.identity_control_run r WHERE r.id IN (SELECT id FROM affected_control)),
   sources AS MATERIALIZED (
     SELECT source_id AS id FROM public.person_external_id WHERE person_id=p_person_id
@@ -29776,7 +29816,7 @@ BEGIN
     RETURN 'publiceringshistorik';
   END IF;
   -- Den fulde sletning finder andres poster med kort_noegle og record_key.
-  IF p_objekt OR p_pk ? p_felt OR (p_tabel, p_felt) IN (('feed_pin', 'kort_noegle'), ('person_external_id', 'record_key'))
+  IF p_objekt OR p_pk ? p_felt OR (p_tabel, p_felt) IN (('feed_pin', 'kort_noegle'), ('person_external_id', 'record_key'), ('import_korrektion', 'record_key'))
      OR NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = p_tabel AND p_pk ?& r.pk_cols) THEN
     RETURN 'staar_i_databasen';
   END IF;
@@ -30198,6 +30238,9 @@ BEGIN
   -- L1b (steder fase 3): stedstrukturens lås efter fortryd/slet-låsen og før planen beregnes, så ingen flytning,
   -- sammenlægning eller fortrydelse ændrer P's koblinger (fact_stedform) mellem preview-hash og sletning.
   PERFORM private.steder_struktur_laas();
+  -- L1c (#622 trin 3): genopbygningens lås før alle rækkelåse. Tages den sent, kan en rettelse, der holder den under sit
+  -- commit og venter på en række her, give deadlock.
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-koordinat-genopbyg',0));
   -- B63: gaten efter låsene; en person, en fortrydelse har slettet, findes stadig gennem kopierne af sine rækker.
   IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
   -- L2: rolle og fremmed sæt er allerede kontrolleret uden person-opslag før gaten.
@@ -30366,6 +30409,8 @@ BEGIN
   DELETE FROM public.person_slaegt_membership t WHERE (t.person_id,t.slaegt_id) IN (SELECT (p->>'person_id')::bigint,(p->>'slaegt_id')::bigint FROM jsonb_array_elements(v_delete->'person_slaegt_membership') p);
   DELETE FROM public.person_lineage_membership t WHERE (t.person_id,t.lineage_id) IN (SELECT (p->>'person_id')::bigint,(p->>'lineage_id')::bigint FROM jsonb_array_elements(v_delete->'person_lineage_membership') p);
   DELETE FROM public.slaegtsnavn_karantaene t WHERE t.person_id IN (SELECT (p->>'person_id')::bigint FROM jsonb_array_elements(v_delete->'slaegtsnavn_karantaene') p);
+  -- De gemte koordinater er uden for planen og dens hash: en genopbygning efter forhåndsvisningen må ikke spærre for sletningen.
+  DELETE FROM private.person_kilde_koordinat t WHERE t.person_id=p_person_id;
   -- Fase 11-13: person og dernæst historik. Ét DELETE af sæt håndterer self-FK ved statement-slut.
   DELETE FROM private.person_create_receipt t WHERE t.person_id IN (SELECT (p->>'person_id')::bigint FROM jsonb_array_elements(v_delete->'private.person_create_receipt') p);
   DELETE FROM public.person t WHERE t.id IN (SELECT (p->>'id')::bigint FROM jsonb_array_elements(v_delete->'person') p);
@@ -30761,6 +30806,8 @@ CREATE TABLE IF NOT EXISTS private.creation_import (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT creation_import_vindue_check CHECK ((vindue_lukket_at IS NULL)=(vindue_lukket_grund IS NULL))
 );
+-- import-l1b-rester (a): indeks på fremmednøglen (source.id's sletning og opslag pr. kilde).
+CREATE INDEX IF NOT EXISTS creation_import_source_id_idx ON private.creation_import(source_id);
 
 CREATE TABLE IF NOT EXISTS private.creation_import_batch (
   batch_id uuid NOT NULL CONSTRAINT creation_import_batch_pkey PRIMARY KEY
@@ -30851,6 +30898,8 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('estate', 'slettes', 'nye godser, importen opretter'),
     ('organisation', 'slettes', 'nye organisationer, importen opretter'),
     ('text_mention', 'slettes', 'afledt linkindeks: narrativ-triggeren indsætter i den, når et importnarrativ har et link (Codex fund 10)'),
+    ('private.person_kilde_koordinat', 'slettes', 'afledt cache-tabel (invariant 4), som genopbygningen skriver uden om skrivelisten (#622)'),
+    ('private.koordinat_tilstand', 'aldrig', 'skrives kun af genopbygningen, uden om skrivelisten (#622)'),
     ('slaegtsnavn_karantaene', 'slettes', 'afledt cache-tabel (invariant 4), som regen_person_visning vedligeholder, ligesom text_mention; aldrig ville afvise hver importperson med mere end ét efternavn'),
     ('private.source_persona_identity', 'slettes', 'identitetens aktuelle række for importens personas (hele strømmen slettes)'),
     ('private.source_persona_identity_event', 'slettes', 'identitetens events for importens personas (hele strømmen slettes)'),
@@ -30901,6 +30950,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.creation_import_fortrydelse', 'audit', 'fortrydelsens kvittering (hash før og efter, antal); bevares (Task 16b)'),
     ('private.creation_import_fortrydelse_raekke', 'audit', 'fuld kopi af hver række, fortrydelsen slettede; slettes af personsletningen (Task 16b)'),
     -- midlertidig: indsat og slettet i samme transaktion.
+    ('private.koordinat_foraeldet', 'midlertidig', 'mærket slettes af genopbygningen ved commit; skrives uden om skrivelisten (#622)'),
     ('private.person_create_receipt', 'midlertidig', 'personoprettelseskvitteringen slettes igen i samme transaktion'),
     ('private.creation_import_slettetilladelse', 'midlertidig', 'slettetilladelse til en DELETE på append-only-evidens (B48); skrives og slettes i samme transaktion'),
     -- aldrig: en importwriter må ikke røre tabellen (redaktionelt indhold, formidling, konfiguration, andre writeres spor).
@@ -30991,6 +31041,15 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     -- noteret_at), også for fremmede personer.
     ('slaegtsnavn_karantaene', 'n_distinct', 'cache'),
     ('slaegtsnavn_karantaene', 'noteret_at', 'cache'),
+    -- cache: de gemte koordinater (#622 trin 3); genopbygningen skriver dem, også for fremmede personer.
+    ('private.person_kilde_koordinat', 'legacy_line_code', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_number', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_number_label', 'cache'),
+    ('private.person_kilde_koordinat', 'generation_local', 'cache'),
+    ('private.person_kilde_koordinat', 'generation_global', 'cache'),
+    ('private.person_kilde_koordinat', 'kuld_label', 'cache'),
+    ('private.person_kilde_koordinat', 'provenance_kind', 'cache'),
+    ('private.person_kilde_koordinat', 'printed_page', 'cache'),
     -- cache: ejerperioden (kort spor 3, invariant 4) = version_pk_registry.skip_cols for relation; trg_relation_periode
     -- skriver dem ved hver skrivning af relationen, også på fremmede rækker.
     ('relation', 'ejerperiode_start_min', 'cache'),
@@ -32811,6 +32870,223 @@ BEGIN
   RETURN v_id;
 END $$;
 
+-- import-l1b-rester (d): tillægsgodkendelse. Et tillæg udvider kørslens godkendelse (private.creation_import_godkendelse) med dispositioner, der
+-- først kan afgøres efter led A (S5) og gate B: identiteten og dødskortet for en ÆGTEFÆLLE-persona, som ingen hovedpost bærer. Det er en gren af
+-- red_apply_reimport_import_godkendelse (samme operation, samme elementpræfiks, samme tælling), valgt af payloadens nøgle tillaeg_til = den
+-- godkendte basis' afgoerelse_sha256. Ingen UPDATE og ingen ON CONFLICT: en række kan aldrig ændres eller overskrives, kun tilføjes; UNIQUE
+-- (import_id,koersel,art,noegle) er sidste instans. Kun art identitet (ny_person eller kort_samme med en offentlig person), doedsgrundlag og aegteskab, og kun
+-- for en ægtefælle-persona (spouse-mention, ingen primary-mention) i importens egen skriveliste, som endnu ikke er bundet. Grundlaget klynge åbnes for tillægget med K2 (F1b): writerne identity_rule og
+-- check_import_regel tager en ny_person-oprettelsespost for en ægtefælle-persona. Rækkerne får kørslens pakke-sha, så writerne ser dem uden ændring.
+-- Art aegteskab (projektejerens valg 22/12): hovedgodkendelsen udelader en vielse, hvis ægtefælle først afgøres i led B, og tillægget afgør den: »ja« = familie
+-- (sammen med ægtefællens identitetsrække), »nej« = disposition med grunden ikke_oprettet. For samme ægtefælle udelukker »nej« både en identitetsrække og et »ja«
+-- til en anden vielse, uanset om rækkerne står i samme tillæg, et tidligere tillæg eller hovedgodkendelsen, og uanset rækkefølgen.
+CREATE OR REPLACE FUNCTION private.import_godkendelse_tillaeg(p_batch_id uuid,p_element_id text,p_payload jsonb,p_import_id uuid,p_actor uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_godkendelse private.creation_import_godkendelse%ROWTYPE; v_d jsonb; v_vaerdi jsonb;
+  v_persona private.source_persona%ROWTYPE; v_person_id bigint; v_payload_sha text; v_findes integer; v_ens integer; v_antal integer;
+  v_status text:='tillaeg_oprettet'; v_receipt jsonb; v_event record; v_koersel text;
+  v_op_persona private.source_persona%ROWTYPE; v_op private.creation_import_disposition%ROWTYPE; v_aut_import text;
+  v_vielse private.interpretation_current%ROWTYPE; v_noegle text; v_personaer uuid[]:='{}'; v_tjek record;
+BEGIN
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
+  -- Formen er lukket: præcis fire nøgler, tre sha-værdier og mindst én disposition.
+  IF NOT p_payload ?& ARRAY['tillaeg_til','s3_pakke_sha256','afgoerelse_sha256','dispositioner']
+     OR p_payload-ARRAY['tillaeg_til','s3_pakke_sha256','afgoerelse_sha256','dispositioner']<>'{}'::jsonb
+     OR jsonb_typeof(p_payload->'tillaeg_til') IS DISTINCT FROM 'string' OR coalesce(p_payload->>'tillaeg_til','') !~ '^[0-9a-f]{64}$'
+     OR jsonb_typeof(p_payload->'s3_pakke_sha256') IS DISTINCT FROM 'string' OR coalesce(p_payload->>'s3_pakke_sha256','') !~ '^[0-9a-f]{64}$'
+     OR jsonb_typeof(p_payload->'afgoerelse_sha256') IS DISTINCT FROM 'string' OR coalesce(p_payload->>'afgoerelse_sha256','') !~ '^[0-9a-f]{64}$'
+     OR jsonb_typeof(p_payload->'dispositioner') IS DISTINCT FROM 'array'
+     OR (CASE WHEN jsonb_typeof(p_payload->'dispositioner')='array' THEN jsonb_array_length(p_payload->'dispositioner')<1 ELSE true END) THEN
+    RAISE EXCEPTION 'IMPORT_GODKENDELSE_PAYLOAD_UGYLDIG';
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'dispositioner') d GROUP BY d->>'art',d->>'noegle' HAVING count(*)>1) THEN
+    RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+  END IF;
+  -- Bundet til kørslens godkendelse: samme pakke og tillaeg_til = basens afgørelse. Autorisationen skal høre til netop denne kørsel, så et
+  -- uforbrugt tillæg fra en tidligere kørsel ikke kan anvendes i den næste.
+  SELECT * INTO v_godkendelse FROM private.creation_import_godkendelse WHERE import_id=p_import_id AND koersel=v_import.koersel;
+  IF NOT FOUND OR v_godkendelse.s3_pakke_sha256 IS DISTINCT FROM p_payload->>'s3_pakke_sha256'
+     OR v_godkendelse.afgoerelse_sha256 IS DISTINCT FROM p_payload->>'tillaeg_til' THEN
+    RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_GRUNDLAG';
+  END IF;
+  -- Autorisationens metadata skal nævne både kørslen og importen (import_id): begin_import_kerne tjekker kun import_id, når nøglen findes.
+  SELECT a.import_metadata->>'koersel',a.import_metadata->>'import_id' INTO v_koersel,v_aut_import
+    FROM private.reimport_batch b JOIN private.reimport_authorization a ON a.id=b.authorization_id
+   WHERE b.id=p_batch_id;
+  IF v_koersel IS DISTINCT FROM v_import.koersel::text OR v_aut_import IS DISTINCT FROM p_import_id::text THEN
+    RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_KOERSEL';
+  END IF;
+  v_payload_sha:=encode(sha256(convert_to(p_payload::text,'UTF8')),'hex');
+  -- Elementernes form og art, før genbrugsvejen: også en genkørsel med uændrede rækker skal have lukket form (kun identitet, doedsgrundlag og aegteskab).
+  FOR v_d IN SELECT value FROM jsonb_array_elements(p_payload->'dispositioner') LOOP
+    IF jsonb_typeof(v_d) IS DISTINCT FROM 'object' OR v_d-ARRAY['art','noegle','vaerdi','person_id']<>'{}'::jsonb
+       OR jsonb_typeof(v_d->'noegle') IS DISTINCT FROM 'string' OR jsonb_typeof(v_d->'vaerdi') IS DISTINCT FROM 'object' THEN
+      RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+    END IF;
+    IF coalesce(v_d->>'art','') NOT IN ('identitet','doedsgrundlag','aegteskab') THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_ART'; END IF;
+    -- aegteskab: præcis én vielse (nøglen fra import_vielse_noegle, aldrig klausul:), præcis to værdier (delmængde af hovedgodkendelsens form), intet person_id.
+    IF v_d->>'art'='aegteskab' AND (v_d ? 'person_id' OR v_d->>'noegle' !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{64}$'
+         OR v_d->'vaerdi' NOT IN ('{"valg":"familie"}'::jsonb,'{"valg":"disposition","grund":"ikke_oprettet"}'::jsonb)) THEN
+      RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+    END IF;
+  END LOOP;
+  -- Genkørsel eller drift, før persona- og værdikontrollerne (formen er tjekket ovenfor): ingen af rækkerne står der (skrivevejen), alle står der uændret (genbrug), eller det er drift.
+  SELECT count(x.id),count(x.id) FILTER (WHERE x.vaerdi=d->'vaerdi' AND x.person_id::text IS NOT DISTINCT FROM d->>'person_id'
+                                            AND x.pakke_sha256=v_godkendelse.s3_pakke_sha256),count(*)
+    INTO v_findes,v_ens,v_antal
+    FROM jsonb_array_elements(p_payload->'dispositioner') d
+    LEFT JOIN private.creation_import_disposition x ON x.import_id=p_import_id AND x.koersel=v_import.koersel
+                                                  AND x.art=d->>'art' AND x.noegle=d->>'noegle';
+  IF v_findes>0 THEN
+    IF v_ens<>v_antal THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_DRIFT'; END IF;
+    v_status:='tillaeg_genbruger';
+  ELSE
+    FOR v_d IN SELECT value FROM jsonb_array_elements(p_payload->'dispositioner') LOOP
+      v_noegle:=v_d->>'noegle';
+      IF v_d->>'art'='aegteskab' THEN
+        -- Vielsen: et gældende ægteskab i importens kilde, skrevet af importen selv, i en post på importens skriveliste, uden køpost og med præcis én
+        -- ægtefælle. Rækken gælder ægtefællens persona, som derefter kontrolleres som for de to andre arter (egen, uden hovedpost, ubundet).
+        SELECT ic.* INTO v_vielse FROM private.interpretation_current ic
+         WHERE ic.interpretation_key=split_part(v_noegle,'#',1)::uuid AND ic.source_id=v_import.source_id AND ic.predicate='relation.marriage'
+           AND ic.status IN ('proposed','accepted') AND private.import_vielse_noegle(ic.id)=v_noegle;
+        IF NOT FOUND
+           OR NOT EXISTS (SELECT 1 FROM private.interpretation i JOIN private.creation_import_write w ON w.import_id=p_import_id
+                            AND w.tabel='private.interpretation' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',i.id)
+                           WHERE i.interpretation_key=v_vielse.interpretation_key)
+           OR NOT EXISTS (SELECT 1 FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+                            JOIN private.source_record_anchor_current ac ON ac.occurrence_id=o.occurrence_id AND ac.decision_status='accepted'
+                            JOIN private.creation_import_write w ON w.import_id=p_import_id AND w.tabel='private.source_record' AND w.op='INSERT'
+                                                                AND w.pk=jsonb_build_object('id',ac.source_record_id)
+                           WHERE io.interpretation_id=v_vielse.id AND io.evidence_role='supporting' AND io.ordinal=1)
+           OR EXISTS (SELECT 1 FROM private.creation_import_udskudt u JOIN private.interpretation iu ON iu.id=u.interpretation_id
+                       WHERE u.import_id=p_import_id AND u.status<>'fjernet' AND iu.interpretation_key=v_vielse.interpretation_key)
+           OR (SELECT count(*) FROM private.interpretation_party_current sp
+                WHERE sp.interpretation_key=v_vielse.interpretation_key AND sp.party_role='spouse')<>1 THEN
+          RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_VIELSE';
+        END IF;
+        SELECT p.persona_key INTO v_noegle FROM private.interpretation_party_current sp JOIN private.source_persona p ON p.id=sp.source_persona_id
+         WHERE sp.interpretation_key=v_vielse.interpretation_key AND sp.party_role='spouse';
+        -- Er vielsen hovedpostens eneste, afgør valget børnenes familie (family_barn_ordinal): har importen allerede skrevet familien uden vielse for netop denne
+        -- hovedpost (family_create med ordinal 0, ikke fjernet igen), kommer »ja« for sent. En anden hovedpost om samme menneske tæller ikke.
+        IF v_d->'vaerdi'->>'valg'='familie' AND (SELECT count(*) FROM private.interpretation_party_current pr
+               JOIN private.interpretation_party_current an ON an.source_persona_id=pr.source_persona_id AND an.party_role='principal'
+               JOIN private.interpretation_current ia ON ia.interpretation_key=an.interpretation_key AND ia.predicate='relation.marriage' AND ia.status<>'rejected'
+              WHERE pr.interpretation_key=v_vielse.interpretation_key AND pr.party_role='principal')=1 AND EXISTS (
+             SELECT 1 FROM private.interpretation_party_current pr JOIN private.source_persona hp ON hp.id=pr.source_persona_id
+               JOIN private.reimport_event e ON e.operation='family_create' AND e.payload->>'foraelder_persona_key'=hp.persona_key AND e.payload->'ordinal'='0'::jsonb
+               JOIN private.creation_import_batch cb ON cb.batch_id=e.batch_id AND cb.import_id=p_import_id
+               JOIN private.creation_import_write w ON w.import_id=p_import_id AND w.tabel='family' AND w.op='INSERT' AND w.element_id=e.element_id
+                AND NOT EXISTS (SELECT 1 FROM private.creation_import_write x WHERE x.import_id=w.import_id AND x.tabel='family' AND x.pk=w.pk AND x.op='DELETE' AND x.id>w.id)
+              WHERE pr.interpretation_key=v_vielse.interpretation_key AND pr.party_role='principal') THEN
+          RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET';
+        END IF;
+      END IF;
+      -- Personaen: i importens kilde, importens egen, en ægtefælle (spouse-mention nr. 1, ingen primary) i et gældende ægteskabsforslag
+      -- (som spouse_create) og endnu uden identitet. En hovedpersona kan ikke få en række ad denne vej.
+      SELECT * INTO v_persona FROM private.source_persona WHERE source_id=v_import.source_id AND persona_key=v_noegle FOR SHARE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_PERSONA'; END IF;
+      PERFORM private.kraev_egen_persona(p_import_id,v_persona.id);
+      IF NOT EXISTS (SELECT 1 FROM private.source_persona_mention pm WHERE pm.persona_id=v_persona.id AND pm.mention_role='spouse' AND pm.ordinal=1)
+         OR EXISTS (SELECT 1 FROM private.source_persona_mention pm WHERE pm.persona_id=v_persona.id AND pm.mention_role='primary')
+         OR NOT EXISTS (SELECT 1 FROM private.interpretation_party_current sp JOIN private.interpretation_current ic
+                          ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status IN ('proposed','accepted')
+                         WHERE sp.source_persona_id=v_persona.id AND sp.party_role='spouse') THEN
+        RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_PERSONA';
+      END IF;
+      IF EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=v_persona.id)
+         OR EXISTS (SELECT 1 FROM private.source_persona_identity_event WHERE source_persona_id=v_persona.id) THEN
+        RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_PERSONA_BUNDET';
+      END IF;
+      IF v_d->>'art'<>'doedsgrundlag' THEN v_personaer:=v_personaer||v_persona.id; END IF;
+      v_vaerdi:=v_d->'vaerdi'; v_person_id:=NULL;
+      IF v_d->>'art'='identitet' THEN
+        IF v_vaerdi='{"grundlag":"ny_person"}'::jsonb AND NOT v_d ? 'person_id' THEN
+          NULL;
+        ELSIF v_vaerdi='{"grundlag":"kort_samme"}'::jsonb AND jsonb_typeof(v_d->'person_id')='number'
+              AND coalesce(v_d->>'person_id','') ~ '^-?[0-9]{1,19}$'
+              AND (v_d->>'person_id')::numeric BETWEEN -9223372036854775808 AND 9223372036854775807 THEN
+          v_person_id:=(v_d->>'person_id')::bigint;
+          -- Stabilisér den offentlige person mod samtidig purge; importens egen person er ikke en kort_samme-person (som i identity_rule).
+          PERFORM 1 FROM public.person WHERE id=v_person_id FOR SHARE;
+          IF NOT FOUND OR NOT public.person_offentlig(v_person_id)
+             OR EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='person' AND w.op='INSERT'
+                         AND w.pk=jsonb_build_object('id',v_person_id)) THEN
+            RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+          END IF;
+        ELSIF v_vaerdi->>'grundlag'='klynge' AND NOT v_d ? 'person_id' AND v_vaerdi ?& ARRAY['klynge','oprettelsespost']
+              AND v_vaerdi-ARRAY['grundlag','klynge','oprettelsespost']='{}'::jsonb
+              AND jsonb_typeof(v_vaerdi->'klynge')='string' AND coalesce(v_vaerdi->>'klynge','') ~ '^[0-9a-f]{64}$'
+              AND jsonb_typeof(v_vaerdi->'oprettelsespost')='string' AND btrim(v_vaerdi->>'oprettelsespost')<>''
+              AND v_vaerdi->>'oprettelsespost' IS DISTINCT FROM v_d->>'noegle' THEN
+          -- K2/F1b: klyngen for en ægtefælle med egen hovedpost. Oprettelsesposten er en hovedpost (primary-mention) i importens egen skriveliste,
+          -- står i kørslen som ny_person eller som klynge på sig selv med samme sha, og dens accepterede identitet er importens egen person.
+          SELECT * INTO v_op_persona FROM private.source_persona WHERE source_id=v_import.source_id AND persona_key=v_vaerdi->>'oprettelsespost' FOR SHARE;
+          IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG'; END IF;
+          PERFORM private.kraev_egen_persona(p_import_id,v_op_persona.id);
+          SELECT * INTO v_op FROM private.creation_import_disposition WHERE import_id=p_import_id AND koersel=v_import.koersel AND art='identitet'
+             AND noegle=v_op_persona.persona_key AND pakke_sha256=v_godkendelse.s3_pakke_sha256;
+          IF NOT FOUND OR v_op.person_id IS NOT NULL
+             OR NOT EXISTS (SELECT 1 FROM private.source_persona_mention pm WHERE pm.persona_id=v_op_persona.id AND pm.mention_role='primary')
+             OR ((v_op.vaerdi='{"grundlag":"ny_person"}'::jsonb
+                  OR (v_op.vaerdi->>'grundlag'='klynge' AND v_op.vaerdi->>'klynge' IS NOT DISTINCT FROM v_vaerdi->>'klynge'
+                      AND v_op.vaerdi->>'oprettelsespost' IS NOT DISTINCT FROM v_op.noegle))) IS NOT TRUE
+             OR NOT EXISTS (SELECT 1 FROM private.source_persona_identity oi JOIN private.creation_import_write w
+                              ON w.import_id=p_import_id AND w.tabel='person' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',oi.canonical_person_id)
+                             WHERE oi.source_persona_id=v_op_persona.id AND oi.decision_status='accepted'
+                               -- Samme oprindelsesbevis som check_import_regel: S5 oprettede netop denne person til netop oprettelsesposten.
+                               AND EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch cb
+                                             ON cb.batch_id=e.batch_id AND cb.import_id=p_import_id
+                                            WHERE e.operation='person_from_persona' AND e.canonical_person_id=oi.canonical_person_id
+                                              AND e.payload->>'source_persona_id'=v_op_persona.id::text)) THEN
+            RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+          END IF;
+        ELSE
+          RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+        END IF;
+      ELSIF v_d->>'art'='doedsgrundlag' AND (v_d ? 'person_id' OR v_vaerdi-ARRAY['valg','grundlag_sha256']<>'{}'::jsonb
+            OR NOT v_vaerdi ?& ARRAY['valg','grundlag_sha256'] OR v_vaerdi->'valg' IS DISTINCT FROM '"afdoed"'::jsonb
+            OR jsonb_typeof(v_vaerdi->'grundlag_sha256') IS DISTINCT FROM 'string' OR coalesce(v_vaerdi->>'grundlag_sha256','') !~ '^[0-9a-f]{64}$') THEN
+        -- Serveren genberegner ikke grundlaget her; spouse_create gør det og afviser et forældet kort (SPOUSE_CREATE_KORT_FORAELDET).
+        RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+      END IF;
+      INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+      VALUES (p_import_id,v_import.koersel,v_d->>'art',v_d->>'noegle',v_vaerdi,v_person_id,v_godkendelse.s3_pakke_sha256,p_actor);
+    END LOOP;
+    -- Sammenhængen pr. ægtefælle, målt på kørslens samlede rækker (hovedgodkendelsen, tidligere tillæg og dette), når alle er skrevet: »nej« til en vielse
+    -- kan ikke stå sammen med en identitetsrække eller et »ja« til en anden vielse, og et »ja« kræver en identitetsrække. Fejlen ruller hele tillægget tilbage.
+    FOR v_tjek IN
+      SELECT coalesce(v.nej,false) AS nej,coalesce(v.ja,false) AS ja,EXISTS (SELECT 1 FROM private.creation_import_disposition d
+               WHERE d.import_id=p_import_id AND d.koersel=v_import.koersel AND d.art='identitet' AND d.noegle=p.persona_key) AS identitet
+        FROM private.source_persona p CROSS JOIN LATERAL (
+          SELECT bool_or(d.vaerdi->>'valg'='disposition') AS nej,bool_or(d.vaerdi->>'valg'='familie') AS ja
+            FROM private.interpretation_party_current sp
+            JOIN private.interpretation_current ic ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
+            JOIN private.creation_import_disposition d ON d.import_id=p_import_id AND d.koersel=v_import.koersel AND d.art='aegteskab'
+                                                      AND d.noegle=private.import_vielse_noegle(ic.id)
+           WHERE sp.source_persona_id=p.id AND sp.party_role='spouse') v
+       WHERE p.id=ANY(v_personaer) LOOP
+      IF v_tjek.nej AND (v_tjek.ja OR v_tjek.identitet) THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_UDELUKKER'; END IF;
+      IF v_tjek.ja AND NOT v_tjek.identitet THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_FAMILIE_UDEN_IDENTITET'; END IF;
+    END LOOP;
+  END IF;
+
+  v_receipt:=jsonb_build_object('status',v_status,'import_id',p_import_id,'koersel',v_import.koersel,
+    's3_pakke_sha256',p_payload->>'s3_pakke_sha256','afgoerelse_sha256',p_payload->>'afgoerelse_sha256','antal',v_antal);
+  SELECT operation,payload INTO v_event FROM private.reimport_event WHERE batch_id=p_batch_id AND element_id=p_element_id;
+  IF FOUND THEN
+    IF v_event.operation IS DISTINCT FROM 'import_godkendelse' OR v_event.payload->>'authorized_payload_sha256' IS DISTINCT FROM v_payload_sha THEN
+      RAISE EXCEPTION 'IMPORT_GODKENDELSE_DRIFT';
+    END IF;
+    -- Replay af samme element i samme batch: den gemte kvittering (hændelsens after_sha256), ikke den genberegnede status.
+    RETURN v_event.payload->'result_receipt';
+  END IF;
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
+  VALUES (p_batch_id,p_element_id,'import_godkendelse',
+    jsonb_build_object('authorized_payload_sha256',v_payload_sha,'result_receipt',v_receipt),
+    private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
+END $$;
+
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_import_godkendelse(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
 DECLARE v_actor uuid; v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
@@ -32833,6 +33109,10 @@ BEGIN
   IF p_element_id IS NULL OR p_element_id !~ '^import-godkendelse:.+$' OR p_payload IS NULL
      OR v_auth.authorized_elements->p_element_id IS DISTINCT FROM p_payload THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
+  END IF;
+  -- import-l1b-rester (d): tillægsgodkendelsen (nøglen tillaeg_til) er sin egen vej; basens vej nedenfor er uændret.
+  IF jsonb_typeof(p_payload)='object' AND p_payload ? 'tillaeg_til' THEN
+    RETURN private.import_godkendelse_tillaeg(p_batch_id,p_element_id,p_payload,v_import.id,v_actor);
   END IF;
 
   IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
@@ -32977,6 +33257,7 @@ END $$;
 REVOKE ALL ON FUNCTION private.kraev_egen_person(uuid,bigint),private.kraev_egen_persona(uuid,uuid),
   private.validate_import_authorization_metadata(jsonb)
   FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.red_apply_reimport_import_godkendelse(uuid,text,jsonb),
   public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)
   FROM PUBLIC,anon,authenticated,service_role;
@@ -33012,6 +33293,8 @@ CREATE TABLE IF NOT EXISTS private.creation_import_udskudt (
 );
 CREATE INDEX IF NOT EXISTS creation_import_udskudt_person_id_idx ON private.creation_import_udskudt(person_id);
 CREATE INDEX IF NOT EXISTS creation_import_udskudt_family_id_idx ON private.creation_import_udskudt(family_id);
+-- import-l1b-rester (a): indeks på fremmednøglen til interpretation.
+CREATE INDEX IF NOT EXISTS creation_import_udskudt_interpretation_id_idx ON private.creation_import_udskudt(interpretation_id);
 ALTER TABLE private.creation_import_udskudt ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.creation_import_udskudt FROM PUBLIC,anon,authenticated,service_role;
 
@@ -33210,6 +33493,22 @@ CREATE OR REPLACE FUNCTION private.import_vielse_noegle(p_interpretation_id uuid
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
   SELECT i.interpretation_key::text||'#'||private.reimport_canonical_json_sha256(i.value)
     FROM private.interpretation i WHERE i.id=p_interpretation_id $$;
+
+-- import-l1b-rester (d): fællesreglen for ægtefællepersonaer (projektejerens valg 22/12). En ægtefælle uden egen hovedpost må først bindes til en person, når ALLE hendes
+-- gældende vielser i kilden har et udtrykkeligt »ja« ({"valg":"familie"}) i importens nuværende kørsel, fra hovedgodkendelsen eller et tillæg. Mangler en række, er en
+-- vielse disponeret, eller er personaen slet ikke ægtefælle i en gældende vielse, er svaret falsk. En køpost (creation_import_udskudt) erstatter ikke rækken: den skrives
+-- først, når ægtefællen er bundet. Bruges af check_import_regel (identity_rule) og spouse_create, så import_daekning ikke kan blive grøn på en binding uden afgørelse.
+CREATE OR REPLACE FUNCTION private.import_vielser_er_familie(p_import_id uuid,p_persona_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT coalesce(bool_and(EXISTS (
+           SELECT 1 FROM private.creation_import i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+             JOIN private.creation_import_disposition d ON d.import_id=i.id AND d.koersel=i.koersel AND d.art='aegteskab' AND d.pakke_sha256=g.s3_pakke_sha256
+                                                       AND d.noegle=private.import_vielse_noegle(ic.id) AND d.vaerdi='{"valg":"familie"}'::jsonb
+            WHERE i.id=p_import_id)),false)
+    FROM private.interpretation_party_current sp
+    JOIN private.interpretation_current ic ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
+   WHERE sp.source_persona_id=p_persona_id AND sp.party_role='spouse' $$;
+REVOKE ALL ON FUNCTION private.import_vielser_er_familie(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_interpretation_accept(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
@@ -33416,19 +33715,26 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_interpretation_accept(uuid,t
 -- vaerdi={"grundlag":"klynge","klynge":<sha256 af den sikre klynge>,"oprettelsespost":<samme persona_key>}, og kun
 -- skrives for en klynge, der er sikker efter kandidatgaten, og kun for en stamtavlepost (placering.art='stamtavle').
 
--- Grundlagets rene del: sorterede, distinkte årstal, dødsfaktum, grænse og sha af de fire grundfelter (samme kanoniske
--- JSON som build_import_manifest.doedsgrundlag; delt testvektor i test_person_from_persona.py og gruppen person).
+-- Grundlagets rene del: sorterede, distinkte årstal, dødsfaktum, grænse og sha af grundfelterne (samme kanoniske JSON som
+-- build_import_manifest.doedsgrundlag; delt testvektor i test_person_from_persona.py og gruppen person). aarstal er alle år, der kan blokere.
+-- Findes der år, som kun står i uafklarede (unresolved) fortolkninger, har grundlaget også feltet aarstal_uafklaret, og det indgår i sha'en: et dødskort
+-- gælder derfor ikke længere, når et årstal bliver uafklaret eller afklaret. Uden sådanne år findes feltet ikke, og sha'en er af de fire felter som før.
+-- Reglen kræver mindst ét årstal eller dødsfaktum fra en afklaret (proposed/accepted) fortolkning, og at intet årstal er over grænsen.
 CREATE OR REPLACE FUNCTION private.person_from_persona_grundlag(p_persona_key text,p_aarstal integer[],p_doedsfaktum boolean,
   p_graense integer)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
-DECLARE v_aar integer[]; v_grund jsonb;
+DECLARE v_aar integer[]; v_uafklaret integer[]; v_grund jsonb;
 BEGIN
-  SELECT coalesce(array_agg(DISTINCT y ORDER BY y),ARRAY[]::integer[]) INTO v_aar
+  -- Et negativt årstal er et år, som kun står i uafklarede fortolkninger (private.persona_aar_og_faktum). Det blokerer som de andre, men beviser intet.
+  SELECT coalesce(array_agg(DISTINCT abs(y) ORDER BY abs(y)),ARRAY[]::integer[]) INTO v_aar
     FROM unnest(coalesce(p_aarstal,ARRAY[]::integer[])) y;
+  SELECT coalesce(array_agg(DISTINCT -y ORDER BY -y),ARRAY[]::integer[]) INTO v_uafklaret
+    FROM unnest(coalesce(p_aarstal,ARRAY[]::integer[])) y WHERE y<0 AND NOT -y=ANY(p_aarstal);
   v_grund:=jsonb_build_object('persona_key',p_persona_key,'aarstal',to_jsonb(v_aar),
     'doedsfaktum',coalesce(p_doedsfaktum,false),'graense',p_graense);
+  IF cardinality(v_uafklaret)>0 THEN v_grund:=v_grund||jsonb_build_object('aarstal_uafklaret',to_jsonb(v_uafklaret)); END IF;
   RETURN v_grund||jsonb_build_object(
-    'regel_opfyldt',(cardinality(v_aar)>0 OR coalesce(p_doedsfaktum,false))
+    'regel_opfyldt',(cardinality(v_aar)>cardinality(v_uafklaret) OR coalesce(p_doedsfaktum,false))
                     AND NOT EXISTS (SELECT 1 FROM unnest(v_aar) y WHERE y>p_graense),
     'sha256',private.reimport_canonical_json_sha256(v_grund));
 END $$;
@@ -33724,7 +34030,7 @@ CREATE OR REPLACE FUNCTION private.check_import_regel(p_source_persona_id uuid,p
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_grundlag text; v_batch text; v_import private.creation_import%ROWTYPE; v_persona private.source_persona%ROWTYPE;
   v_pakke text; v_disp private.creation_import_disposition%ROWTYPE; v_op private.creation_import_disposition%ROWTYPE;
-  v_noegler text[];
+  v_noegler text[]; v_graense integer; v_praefiks text; v_g jsonb;
 BEGIN
   v_grundlag:=CASE WHEN jsonb_typeof(p_evidence->'grundlag')='string' THEN p_evidence->>'grundlag' END;
   v_batch:=CASE WHEN jsonb_typeof(p_evidence->'batch_id')='string' THEN p_evidence->>'batch_id' END;
@@ -33770,9 +34076,14 @@ BEGIN
     SELECT d.* INTO v_op FROM private.creation_import_disposition d
      WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='identitet' AND d.noegle=v_disp.vaerdi->>'oprettelsespost'
        AND d.pakke_sha256=v_pakke;
-    IF NOT FOUND OR v_op.person_id IS NOT NULL OR v_op.vaerdi->>'grundlag' IS DISTINCT FROM 'klynge'
-       OR v_op.vaerdi->>'klynge' IS DISTINCT FROM p_evidence->>'klynge'
-       OR v_op.vaerdi->>'oprettelsespost' IS DISTINCT FROM v_op.noegle THEN
+    -- import-l1b-rester (K2/F1b): oprettelsesposten står som klynge på sig selv; for et medlem, der er en relationspersona (ægtefælle: spouse-
+    -- mention nr. 1, ingen primary-mention), må den i stedet stå som ny_person (en hovedpost, der stod alene i led A). Alle andre medlemmer: uændret.
+    IF NOT FOUND OR v_op.person_id IS NOT NULL
+       OR ((v_op.vaerdi->>'grundlag'='klynge' AND v_op.vaerdi->>'klynge' IS NOT DISTINCT FROM p_evidence->>'klynge'
+            AND v_op.vaerdi->>'oprettelsespost' IS NOT DISTINCT FROM v_op.noegle)
+           OR (v_op.vaerdi='{"grundlag":"ny_person"}'::jsonb
+               AND EXISTS (SELECT 1 FROM private.source_persona_mention rm WHERE rm.persona_id=v_persona.id AND rm.mention_role='spouse' AND rm.ordinal=1)
+       AND NOT EXISTS (SELECT 1 FROM private.source_persona_mention rm WHERE rm.persona_id=v_persona.id AND rm.mention_role='primary'))) IS NOT TRUE THEN
       RAISE EXCEPTION 'IMPORT_REGEL_ORIGIN_INVALID';
     END IF;
     -- Personen er den, S5 oprettede til oprettelsesposten i denne import (en person_from_persona-hændelse for den persona, med
@@ -33799,6 +34110,28 @@ BEGIN
                      AND w.pk=jsonb_build_object('id',p_canonical_person_id)) THEN
       RAISE EXCEPTION 'IMPORT_REGEL_ORIGIN_INVALID';
     END IF;
+  END IF;
+  -- import-l1b-rester (dødsgrundlag): importen omfatter kun afdøde. Målpersonen skal selv være registreret som afdød (levende=false; levende og uafklaret afvises,
+  -- ellers ville bindingen bestå, hvis personen senere blev sat til afdød), og personaen skal have sit EGET dødsgrundlag: reglen (person_from_persona_grundlag
+  -- med batchprofilens dødsgrænse) er opfyldt, eller kørslens godkendelse har et dødskort på det aktuelle grundlag. Kortets nøgle er persona_key (ægtefælle,
+  -- som i spouse_create) eller record_key (hovedpost, som i S5). Ingen dødsgrænse = afvist.
+  IF (SELECT levende FROM public.person WHERE id=p_canonical_person_id) IS DISTINCT FROM false THEN RAISE EXCEPTION 'IMPORT_REGEL_MAALPERSON_IKKE_AFDOED'; END IF;
+  SELECT private.person_from_persona_graense(w.writer_config),w.writer_config->>'persona_key_prefix' INTO v_graense,v_praefiks
+    FROM private.reimport_batch b JOIN private.reimport_writer_profile w
+      ON w.source_id=b.source_id AND w.profile_id=b.profile_id AND w.profile_sha256=b.profile_sha256 WHERE b.id=v_batch::uuid;
+  SELECT private.person_from_persona_grundlag(v_persona.persona_key,af.aar,af.faktum,v_graense) INTO v_g
+    FROM private.persona_aar_og_faktum(v_persona.id) af;
+  IF v_graense IS NULL OR ((v_g->>'regel_opfyldt')::boolean OR EXISTS (
+       SELECT 1 FROM private.creation_import_disposition d
+        WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='doedsgrundlag' AND d.pakke_sha256=v_pakke
+          AND (d.noegle=v_persona.persona_key OR v_praefiks||d.noegle=v_persona.persona_key)
+          AND d.vaerdi=jsonb_build_object('valg','afdoed','grundlag_sha256',v_g->>'sha256'))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'IMPORT_REGEL_DOEDSGRUNDLAG';
+  END IF;
+  -- import-l1b-rester (d): en ægtefælle uden egen hovedpost bindes kun, når alle hendes vielser er afgjort med »ja«.
+  IF NOT EXISTS (SELECT 1 FROM private.source_persona_mention rm WHERE rm.persona_id=v_persona.id AND rm.mention_role='primary')
+     AND NOT private.import_vielser_er_familie(v_import.id,v_persona.id) THEN
+    RAISE EXCEPTION 'IMPORT_VIELSE_IKKE_FAMILIE';
   END IF;
 END $$;
 
@@ -33892,9 +34225,13 @@ BEGIN
     SELECT d.* INTO v_op FROM private.creation_import_disposition d
      WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='identitet' AND d.noegle=v_disp.vaerdi->>'oprettelsespost'
        AND d.pakke_sha256=v_godkendelse.s3_pakke_sha256;
-    IF NOT FOUND OR v_op.person_id IS NOT NULL OR v_op.vaerdi->>'grundlag' IS DISTINCT FROM 'klynge'
-       OR v_op.vaerdi->>'klynge' IS DISTINCT FROM p_payload->>'klynge'
-       OR v_op.vaerdi->>'oprettelsespost' IS DISTINCT FROM v_op.noegle THEN
+    -- import-l1b-rester (K2/F1b): som i private.check_import_regel; en ægtefælle-persona må have en oprettelsespost, der står som ny_person.
+    IF NOT FOUND OR v_op.person_id IS NOT NULL
+       OR ((v_op.vaerdi->>'grundlag'='klynge' AND v_op.vaerdi->>'klynge' IS NOT DISTINCT FROM p_payload->>'klynge'
+            AND v_op.vaerdi->>'oprettelsespost' IS NOT DISTINCT FROM v_op.noegle)
+           OR (v_op.vaerdi='{"grundlag":"ny_person"}'::jsonb
+               AND EXISTS (SELECT 1 FROM private.source_persona_mention rm WHERE rm.persona_id=v_persona.id AND rm.mention_role='spouse' AND rm.ordinal=1)
+       AND NOT EXISTS (SELECT 1 FROM private.source_persona_mention rm WHERE rm.persona_id=v_persona.id AND rm.mention_role='primary'))) IS NOT TRUE THEN
       RAISE EXCEPTION 'IDENTITY_RULE_OPRETTELSESPOST';
     END IF;
     -- Personen er den, S5 har oprettet til oprettelsesposten i denne import; S5 skal være kørt.
@@ -34433,16 +34770,24 @@ REVOKE ALL ON FUNCTION private.aegteskab_markoerer(text) FROM PUBLIC,anon,authen
 
 -- Minor 6: årstal og dødsfaktum for en persona, ÉN definition for S5 (person_from_persona) og S6 (spouse_create). Årstal 1000-2099 i
 -- personaens gældende person.*-fortolkningers tekst (S3 gemmer text/date_raw som JSON-streng, andre former som {"raw":...}); dødsfaktum =
--- person.death eller person.burial. Fail-closed for levende: også unresolved fortolkninger tæller med (et sent år, redaktøren har sat til
--- unresolved, må ikke gøre en levende afdød); rejected og superseded tæller ikke. Et dødsfaktum tæller kun fra proposed/accepted.
+-- person.death eller person.burial. Fail-closed for levende: årstal fra unresolved fortolkninger kommer med, men kan kun blokere (et sent år, redaktøren
+-- har sat til unresolved, må ikke gøre en levende afdød). Et år, der kun står i unresolved fortolkninger, returneres med minus (-1890), så
+-- person_from_persona_grundlag kan skelne; står det også i en proposed/accepted, er det positivt. rejected og superseded tæller ikke. Et dødsfaktum
+-- tæller kun fra proposed/accepted.
 CREATE OR REPLACE FUNCTION private.persona_aar_og_faktum(p_persona uuid)
 RETURNS TABLE(aar integer[], faktum boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
-  SELECT coalesce(array_agg(DISTINCT y.aar ORDER BY y.aar) FILTER (WHERE y.aar IS NOT NULL),ARRAY[]::integer[]),
-         coalesce(bool_or(ic.predicate IN ('person.death','person.burial')) FILTER (WHERE ic.status IN ('proposed','accepted')),false)
-    FROM private.interpretation_current ic
-    LEFT JOIN LATERAL (SELECT m[1]::integer AS aar
-                         FROM regexp_matches(coalesce(CASE jsonb_typeof(ic.value) WHEN 'string' THEN ic.value#>>'{}' ELSE ic.value->>'raw' END,''),'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m) y ON true
-   WHERE ic.source_persona_id=p_persona AND ic.predicate LIKE 'person.%' AND ic.status IN ('proposed','accepted','unresolved')
+  WITH ic AS (
+    SELECT i.predicate,i.status IN ('proposed','accepted') AS afklaret,
+           coalesce(CASE jsonb_typeof(i.value) WHEN 'string' THEN i.value#>>'{}' ELSE i.value->>'raw' END,'') AS tekst
+      FROM private.interpretation_current i
+     WHERE i.source_persona_id=p_persona AND i.predicate LIKE 'person.%' AND i.status IN ('proposed','accepted','unresolved')
+  ), y AS (
+    SELECT m[1]::integer AS aar,bool_or(ic.afklaret) AS afklaret
+      FROM ic CROSS JOIN LATERAL regexp_matches(ic.tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
+     GROUP BY 1
+  )
+  SELECT coalesce((SELECT array_agg(CASE WHEN y.afklaret THEN y.aar ELSE -y.aar END ORDER BY y.aar) FROM y),ARRAY[]::integer[]),
+         coalesce((SELECT bool_or(ic.predicate IN ('person.death','person.burial')) FROM ic WHERE ic.afklaret),false)
 $$;
 REVOKE ALL ON FUNCTION private.persona_aar_og_faktum(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -34795,6 +35140,9 @@ BEGIN
     IF NOT FOUND OR v_kort->>'valg' IS DISTINCT FROM 'afdoed' THEN RAISE EXCEPTION 'SPOUSE_CREATE_KORT_MANGLER'; END IF;
     IF v_kort->>'grundlag_sha256' IS DISTINCT FROM v_grund->>'sha256' THEN RAISE EXCEPTION 'SPOUSE_CREATE_KORT_FORAELDET'; END IF;
   END IF;
+
+  -- import-l1b-rester (d): kun når alle ægtefællens vielser er afgjort med »ja« i kørslen (fællesreglen, som identity_rule).
+  IF NOT private.import_vielser_er_familie(v_import.id,v_persona.id) THEN RAISE EXCEPTION 'IMPORT_VIELSE_IKKE_FAMILIE'; END IF;
 
   -- Skrivningerne: personen staged, afdød og ikke privat; identiteten via person_create-oprindelsen (kvitteringen forbruges).
   v_person:=private.insert_person_with_receipt(true,NULL);
@@ -35779,6 +36127,13 @@ BEGIN
   -- Et forældet elementmærke fra før begin må ikke mærke begins audit-rækker (Ruling 11).
   PERFORM set_config('app.creation_import_element','',true);
   IF v_status='open' THEN
+    -- import-l1b-rester (Codex-fund #786): en autorisation med kørsel (operationsklasse slettes) åbner kun en batch i netop den kørsel. Ellers kunne en
+    -- uforbrugt autorisation til kørsel 1 åbne en batch i kørsel 2 efter fortryd og genåbning og skrive dér. Fejlen ruller forbruget tilbage.
+    -- Skelet-autorisationer har ingen kørsel og rammes ikke; replay af en finaliseret batch afvises nedenfor (IMPORT_REPLAY_GAMMEL_KOERSEL).
+    IF coalesce((v_foer->'import_metadata') ? 'koersel',false)
+       AND v_foer#>>'{import_metadata,koersel}' IS DISTINCT FROM v_import.koersel::text THEN
+      RAISE EXCEPTION 'IMPORT_BATCH_KOERSEL_AFVIGER';
+    END IF;
     IF (v_foer->'expected_counts') ? 'interpretation_proposals' THEN
       IF current_setting('transaction_isolation')<>'read committed' THEN
         RAISE EXCEPTION 'IMPORT_GODKENDELSE_ISOLATION';
@@ -36438,6 +36793,8 @@ CREATE TABLE IF NOT EXISTS private.creation_import_fortrydelse (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS creation_import_fortrydelse_import_idx ON private.creation_import_fortrydelse(import_id);
+-- import-l1b-rester (a): indeks på fremmednøglen til reimport_batch.
+CREATE INDEX IF NOT EXISTS creation_import_fortrydelse_batch_idx ON private.creation_import_fortrydelse(batch_id);
 CREATE TABLE IF NOT EXISTS private.creation_import_fortrydelse_raekke (
   fortrydelse_id uuid NOT NULL REFERENCES private.creation_import_fortrydelse(id) DEFERRABLE INITIALLY DEFERRED,
   tabel text NOT NULL CHECK (btrim(tabel)<>''),
@@ -36512,17 +36869,28 @@ BEGIN
      WHERE i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1') AND i.decision_evidence->>'family_id' ~ '^[0-9]+$'
        AND (i.decision_evidence->>'family_id')::bigint IN (SELECT f.id FROM fam f)
        AND EXISTS (SELECT 1 FROM levende l WHERE l.t='private.interpretation' AND l.k=jsonb_build_object('id',i.id))
+  ), v1 AS (
+    -- import-l1b-rester (c): børneklausulens foreslåede version 1, som familiewriteren selv indsatte, før den accepterede den som v2. Kun
+    -- boerneklausul-v1 (familie-accept-v1's v1 er et S3-forslag og overlever); kun når importen selv indsatte den, og v2 af samme nøgle er i acc.
+    SELECT i.id, i.interpretation_key, i.version FROM private.interpretation i
+     WHERE i.version=1 AND i.method='boerneklausul-v1'
+       AND EXISTS (SELECT 1 FROM acc a WHERE a.interpretation_key=i.interpretation_key AND a.version>1)
+       AND EXISTS (SELECT 1 FROM levende l WHERE l.t='private.interpretation' AND l.k=jsonb_build_object('id',i.id))
+  ), slet_i AS (
+    SELECT a.id, a.interpretation_key, a.version FROM acc a
+    UNION ALL
+    SELECT v.id, v.interpretation_key, v.version FROM v1 v
   ), kandidat AS (
     SELECT l.t, l.k, 'netto'::text AS kilde FROM levende l WHERE l.klasse='slettes'
     UNION
-    SELECT 'private.interpretation', jsonb_build_object('id',a.id), 'accept' FROM acc a
+    SELECT 'private.interpretation', jsonb_build_object('id',a.id), 'accept' FROM slet_i a
     UNION
     SELECT 'private.interpretation_observation', l.k, 'accept' FROM levende l
-     WHERE l.t='private.interpretation_observation' AND (l.k->>'interpretation_id')::uuid IN (SELECT a.id FROM acc a)
+     WHERE l.t='private.interpretation_observation' AND (l.k->>'interpretation_id')::uuid IN (SELECT a.id FROM slet_i a)
     UNION
     SELECT 'private.interpretation_party', l.k, 'accept' FROM levende l
      WHERE l.t='private.interpretation_party'
-       AND EXISTS (SELECT 1 FROM acc a WHERE a.interpretation_key=(l.k->>'interpretation_key')::uuid AND a.version=(l.k->>'version')::integer)
+       AND EXISTS (SELECT 1 FROM slet_i a WHERE a.interpretation_key=(l.k->>'interpretation_key')::uuid AND a.version=(l.k->>'version')::integer)
   )
   SELECT k.t, k.k, private.creation_import_raekke(k.t,k.k), k.kilde FROM kandidat k ORDER BY k.t COLLATE "C", k.k::text COLLATE "C";
 END $$;
@@ -36606,7 +36974,15 @@ BEGIN
     WHEN 'private.interpretation_promotion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
     WHEN 'fact_stedform' THEN private.import_fortryd_entitet('fact',(p_row->>'fact_id')::bigint)
     WHEN 'estate' THEN '{}'::bigint[] WHEN 'organisation' THEN '{}'::bigint[] WHEN 'place' THEN '{}'::bigint[]
-    WHEN 'place_navneform' THEN '{}'::bigint[] WHEN 'private.interpretation' THEN '{}'::bigint[]
+    WHEN 'place_navneform' THEN '{}'::bigint[]
+    -- import-l1b-rester (Codex-fund 2): børneklausulens rækker (v1 og v2, samme nøgle) og vielsens accept bærer en afledt familiekobling (v1's
+    -- boern, v2's family_id). Kopien får familiens medlemmer, beregnet før familien og identiteterne slettes (kopierne indsættes før første DELETE),
+    -- så personsletningen af et medlem også fjerner dem. Andre fortolkninger er personfri.
+    WHEN 'private.interpretation' THEN coalesce((SELECT array_agg(y) FROM (SELECT unnest(private.import_fortryd_entitet('family',f.fid)) y
+      FROM (SELECT DISTINCT (i.decision_evidence->>'family_id')::bigint AS fid FROM private.interpretation i
+             WHERE i.interpretation_key=(p_row->>'interpretation_key')::uuid
+               AND i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1')
+               AND i.decision_evidence->>'family_id' ~ '^[0-9]+$') f) q),'{}')
     WHEN 'private.interpretation_observation' THEN '{}'::bigint[] WHEN 'private.interpretation_party' THEN '{}'::bigint[]
     WHEN 'assertion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
     WHEN 'conclusion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
@@ -36868,8 +37244,45 @@ BEGIN
   IF v_lav IS NOT NULL AND (v_frist IS NULL OR v_hoej IS NOT NULL) THEN
     -- En fremmed change_event på en række i sættet, eller på en række, der hører til en af importens personer (et faktum, en relation, et
     -- medlemskab ...). Importens egne sæt (INSERT på change_set på skrivelisten, også skjulets reversaler) tæller ikke.
+    -- import-l1b-rester (b): kandidaterne findes først med indekset ix_change_event_vindue (en overmængde af de hændelser, betingelsen kan
+    -- ramme), og den UÆNDREDE betingelse kører derefter kun på dem. r er alt, der fører til en af importens personer (samme opslag som
+    -- private.import_fortryd_entitet/personer, uden dybdegrænse); k er kandidatnøglerne <type>|<id> (r, narrativer, der omtaler r, og sættets egne
+    -- rækker); kand er hændelserne, hvis billede peger på en af dem. MATERIALIZED er hegnet: uden det kan den dyre betingelse skubbes ned
+    -- til en gennemgang af hele change_event. Indeksudtrykket skal stå tegn for tegn ens i indekset og her.
+    WITH RECURSIVE r(t,i) AS (
+      SELECT 'person'::text,p FROM unnest(v_personer) p
+      UNION SELECT 'family',m.family_id FROM public.family_member m WHERE m.person_id=ANY(v_personer)
+      UNION
+      SELECT x.t,x.i FROM r JOIN (
+        SELECT 'fact'::text AS t,f.id AS i,lower(f.subjekt_type) AS rt,f.subjekt_id AS ri FROM public.fact f
+        UNION ALL SELECT 'relation',q.id,lower(q.subjekt_type),q.subjekt_id FROM public.relation q
+        UNION ALL SELECT 'relation',q.id,lower(q.objekt_type),q.objekt_id FROM public.relation q
+        UNION ALL SELECT 'assertion',a.id,lower(a.target_type),a.target_id FROM public.assertion a
+        UNION ALL SELECT 'conclusion',c.id,lower(c.target_type),c.target_id FROM public.conclusion c
+        UNION ALL SELECT 'narrative',n.id,lower(n.subjekt_type),n.subjekt_id FROM public.narrative n
+        UNION ALL SELECT 'haendelse',h.id,lower(h.subjekt_type),h.subjekt_id FROM public.haendelse h
+        UNION ALL SELECT 'note',o.id,lower(o.target_type),o.target_id FROM public.note o) x ON x.rt=r.t AND x.ri=r.i),
+    k AS MATERIALIZED (
+      SELECT DISTINCT u.k FROM (
+        SELECT r.t||'|'||r.i AS k FROM r
+        UNION ALL SELECT 'narrative|'||tm.kilde_id FROM public.text_mention tm JOIN r ON r.t=lower(tm.maal_type) AND r.i=tm.maal_id
+                   WHERE tm.kilde_type='narrative'
+        UNION ALL SELECT coalesce(n.tab||'|'||(n.pk->>'id'),'person|'||(n.pk->>'person_id'),'fact|'||(n.pk->>'fact_id'),'t|'||n.tab)
+                    FROM (SELECT split_part(e,'|',1) AS tab,substr(e,strpos(e,'|')+1)::jsonb AS pk FROM unnest(v_noegler) e WHERE e IS NOT NULL) n) u
+       WHERE u.k IS NOT NULL),
+    kand AS MATERIALIZED (
+      SELECT DISTINCT ON (c.id) c.id,c.change_set_id,c.tabel,c.foer,c.efter
+        FROM k JOIN public.change_event c ON array_remove(ARRAY['t|'||c.tabel,c.tabel||'|'||(coalesce(c.efter,c.foer)->>'id'),
+             'person|'||(coalesce(c.efter,c.foer)->>'person_id'),'fact|'||(coalesce(c.efter,c.foer)->>'fact_id'),
+             'assertion|'||(coalesce(c.efter,c.foer)->>'assertion_id'),
+             lower(coalesce(c.efter,c.foer)->>'subjekt_type')||'|'||(coalesce(c.efter,c.foer)->>'subjekt_id'),
+             lower(coalesce(c.efter,c.foer)->>'objekt_type')||'|'||(coalesce(c.efter,c.foer)->>'objekt_id'),
+             lower(coalesce(c.efter,c.foer)->>'target_type')||'|'||(coalesce(c.efter,c.foer)->>'target_id'),
+             lower(coalesce(c.efter,c.foer)->>'kilde_type')||'|'||(coalesce(c.efter,c.foer)->>'kilde_id'),
+             lower(coalesce(c.efter,c.foer)->>'maal_type')||'|'||(coalesce(c.efter,c.foer)->>'maal_id')],NULL) @> ARRAY[k.k]
+       WHERE c.change_set_id>=v_lav AND (v_hoej IS NULL OR c.change_set_id<=v_hoej))
     SELECT cs.created_at AS t,ce.change_set_id AS cs_id,ce.tabel AS tabel INTO v_hit
-      FROM public.change_event ce JOIN public.change_set cs ON cs.id=ce.change_set_id
+      FROM kand ce JOIN public.change_set cs ON cs.id=ce.change_set_id
      WHERE ce.change_set_id>=v_lav AND (v_hoej IS NULL OR ce.change_set_id<=v_hoej) AND (v_frist IS NULL OR cs.created_at<v_frist)
        AND ce.tabel=ANY(v_tabeller||private.import_vindue_persontabeller())
        AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='change_set' AND w.op='INSERT'
@@ -36957,3 +37370,195 @@ REVOKE ALL ON FUNCTION private.import_vindue_persontabeller(),private.import_vin
   FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.red_luk_import_vindue(uuid),public.red_genaabn_import(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_luk_import_vindue(uuid),public.red_genaabn_import(uuid) TO authenticated;
+
+-- ===================================================================================
+-- #622 (R38-25): gemte slægtled og bognumre
+-- Design: docs/superpowers/specs/2026-12-22-slaegtled-gemt-622-design.md
+-- person_kilde_koordinat  svaret fra private.person_kilde_koordinat_beregn() for ALLE personer. Ingen klientadgang. Ingen
+--                         fremmednøgle til person: den gav deadlock med personsletning og spærrede for fortrydelse af importer.
+-- koordinat_foraeldet     ét mærke pr. transaktion, der har rørt en tabel, beregningen læser. Findes der et, regnes forfra.
+-- koordinat_tilstand      én række, når tabellen er bygget; version = md5 af de kroppe, den er bygget med; passer den ikke, regnes svaret forfra.
+-- ===================================================================================
+CREATE TABLE IF NOT EXISTS private.person_kilde_koordinat (
+  person_id bigint NOT NULL,
+  source_id bigint NOT NULL,
+  legacy_line_code text,
+  printed_number integer,
+  printed_number_label text,
+  generation_local integer,
+  generation_global integer,
+  kuld_label text,
+  provenance_kind text,
+  printed_page text,
+  CONSTRAINT person_kilde_koordinat_pkey PRIMARY KEY (person_id,source_id)
+);
+CREATE TABLE IF NOT EXISTS private.koordinat_foraeldet (
+  xid xid8 NOT NULL DEFAULT pg_current_xact_id() CONSTRAINT koordinat_foraeldet_pkey PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS private.koordinat_tilstand (
+  id boolean NOT NULL DEFAULT true CONSTRAINT koordinat_tilstand_pkey PRIMARY KEY CONSTRAINT koordinat_tilstand_en CHECK (id),
+  version text NOT NULL
+);
+-- Kun det, der mangler: ALTER TABLE spærrer for læserne og fejler, når samme transaktion har ventende triggere på tabellen.
+DO $koordinat_tabeller$
+DECLARE r regclass;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['private.person_kilde_koordinat','private.koordinat_foraeldet','private.koordinat_tilstand']::regclass[] LOOP
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=r) THEN
+      EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY',r);
+      EXECUTE format('REVOKE ALL ON TABLE %s FROM PUBLIC,anon,authenticated,service_role',r);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_capture()',r);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import_truncate') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_truncate_afvis()',r);
+    END IF;
+  END LOOP;
+END $koordinat_tabeller$;
+
+-- NULL, når en af de syv funktioner mangler: så regnes svaret altid forfra, i stedet for at læserne får en fejl.
+CREATE OR REPLACE FUNCTION private.koordinat_version()
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT CASE WHEN count(p.oid)=7 THEN md5(string_agg(p.prosrc,'|' ORDER BY v.nr)) END FROM (VALUES
+      (1,'private.person_kilde_koordinat_beregn()'),(2,'private.membership_current_set()'),
+      (3,'private.lineage_of_entry(bigint)'),(4,'private.reimport_canonical_json_sha256(jsonb)'),
+      (5,'private.reimport_canonical_json_text(jsonb)'),(6,'private.record_key_uden_bognoegle(text)'),
+      (7,'public.source_trykt_side(bigint,text)')) v(nr,sig)
+    LEFT JOIN pg_proc p ON p.oid=to_regprocedure(v.sig)
+$$;
+
+-- Rækkefølgen er afgørende: først slettes de mærker, der kan ses, derefter beregnes der i et nyt øjebliksbillede. En rettelse, der
+-- gemmes undervejs, har sit eget mærke, som bliver stående. Aldrig TRUNCATE: en samtidig læser ville se en tom tabel.
+-- app.creation_import_batch tømmes imens, så afledte rækker ikke kommer på importens skriveliste. Det kan ikke stå som SET på
+-- funktionen: det kræver superbruger for en egen indstilling.
+CREATE OR REPLACE FUNCTION private.koordinat_genopbyg()
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_batch text:=coalesce(current_setting('app.creation_import_batch',true),''); v_version text;
+BEGIN
+  IF current_setting('transaction_isolation')<>'read committed' THEN RETURN 'isolation'; END IF;
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('daa-koordinat-genopbyg',0)) THEN RETURN 'optaget'; END IF;
+  IF v_batch<>'' THEN PERFORM set_config('app.creation_import_batch','',true); END IF;
+  DELETE FROM private.koordinat_foraeldet;
+  MERGE INTO private.person_kilde_koordinat k
+  USING (SELECT * FROM private.person_kilde_koordinat_beregn()) n ON k.person_id=n.person_id AND k.source_id=n.source_id
+  WHEN MATCHED AND (k.legacy_line_code,k.printed_number,k.printed_number_label,k.generation_local,
+                   k.generation_global,k.kuld_label,k.provenance_kind,k.printed_page)
+               IS DISTINCT FROM
+                   (n.legacy_line_code,n.printed_number,n.printed_number_label,n.generation_local,
+                   n.generation_global,n.kuld_label,n.provenance_kind,n.printed_page) THEN
+    UPDATE SET legacy_line_code=n.legacy_line_code,printed_number=n.printed_number,
+               printed_number_label=n.printed_number_label,generation_local=n.generation_local,
+               generation_global=n.generation_global,kuld_label=n.kuld_label,
+               provenance_kind=n.provenance_kind,printed_page=n.printed_page
+  WHEN NOT MATCHED BY TARGET THEN
+    INSERT (person_id,source_id,legacy_line_code,printed_number,printed_number_label,generation_local,
+            generation_global,kuld_label,provenance_kind,printed_page)
+    VALUES (n.person_id,n.source_id,n.legacy_line_code,n.printed_number,n.printed_number_label,n.generation_local,
+            n.generation_global,n.kuld_label,n.provenance_kind,n.printed_page)
+  WHEN NOT MATCHED BY SOURCE THEN DELETE;
+  v_version:=private.koordinat_version();
+  INSERT INTO private.koordinat_tilstand(version) VALUES (v_version)
+    ON CONFLICT (id) DO UPDATE SET version=EXCLUDED.version WHERE koordinat_tilstand.version<>EXCLUDED.version;
+  IF v_batch<>'' THEN PERFORM set_config('app.creation_import_batch',v_batch,true); END IF;
+  RETURN 'bygget';
+END $$;
+
+CREATE OR REPLACE FUNCTION private.koordinat_maerk()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_batch text:=coalesce(current_setting('app.creation_import_batch',true),'');
+BEGIN
+  IF v_batch<>'' THEN PERFORM set_config('app.creation_import_batch','',true); END IF;
+  INSERT INTO private.koordinat_foraeldet DEFAULT VALUES ON CONFLICT DO NOTHING;
+  IF v_batch<>'' THEN PERFORM set_config('app.creation_import_batch',v_batch,true); END IF;
+  RETURN NULL;
+END $$;
+
+-- Ved commit, én gang pr. transaktion. En fejl må aldrig vælte redaktørens rettelse: mærket bliver stående, svaret regnes forfra, og
+-- næste rettelse bygger om. query_canceled skal nævnes; OTHERS tager den ikke med. Advarslen rummer kun koden.
+CREATE OR REPLACE FUNCTION private.koordinat_ved_commit()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  BEGIN
+    PERFORM private.koordinat_genopbyg();
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    RAISE WARNING 'KOORDINAT_GENOPBYG_FEJL %',SQLSTATE;
+  END;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION private.koordinat_version(),private.koordinat_genopbyg(),private.koordinat_maerk(),
+  private.koordinat_ved_commit() FROM PUBLIC,anon,authenticated,service_role;
+
+DO $koordinat_ved_commit$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='private.koordinat_foraeldet'::regclass AND tgname='koordinat_ved_commit') THEN
+    CREATE CONSTRAINT TRIGGER koordinat_ved_commit AFTER INSERT ON private.koordinat_foraeldet
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.koordinat_ved_commit();
+  END IF;
+END $koordinat_ved_commit$;
+
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_external_id
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_lineage_membership
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.person_slaegt_membership
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.lineage_scheme_entry
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.lineage_scheme_entry_lineage
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_placement
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_placement_decision
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_placement
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_placement_decision
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_persona_identity
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_occurrence
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.source_record_anchor_event
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON private.narrative_record_publication
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+-- narrative og source: kun de felter, beregningen læser. UPDATE OF duer ikke, for red_upsert_narrativ skriver altid privat.
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR DELETE OR TRUNCATE ON public.narrative
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk_ret AFTER UPDATE ON public.narrative FOR EACH ROW
+  WHEN ((OLD.id,OLD.subjekt_type,OLD.subjekt_id,OLD.source_id,OLD.privat) IS DISTINCT FROM
+        (NEW.id,NEW.subjekt_type,NEW.subjekt_id,NEW.source_id,NEW.privat))
+  EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk AFTER INSERT OR DELETE OR TRUNCATE ON public.source
+  FOR EACH STATEMENT EXECUTE FUNCTION private.koordinat_maerk();
+CREATE OR REPLACE TRIGGER koordinat_maerk_ret AFTER UPDATE ON public.source FOR EACH ROW
+  WHEN ((OLD.id,OLD.sidekort) IS DISTINCT FROM
+        (NEW.id,NEW.sidekort))
+  EXECUTE FUNCTION private.koordinat_maerk();
+
+-- Mærket sættes også i en session med session_replication_role=replica, som springer almindelige triggere over. Ellers blev tabellen
+-- forældet uden mærke, og læserne fik gamle tal. CREATE OR REPLACE TRIGGER nulstiller valget, så løkken køres hver gang.
+-- koordinat_ved_commit oprettes kun én gang og springes derfor over, når den står rigtigt: ALTER TABLE afvises, når tabellen har en
+-- udskudt trigger i vente i samme transaktion.
+DO $koordinat_altid$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT tgrelid::regclass AS tabel,tgname FROM pg_trigger WHERE NOT tgisinternal AND tgenabled<>'A'
+      AND tgfoid IN ('private.koordinat_maerk()'::regprocedure,'private.koordinat_ved_commit()'::regprocedure) ORDER BY 1,2 LOOP
+    EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER %I',t.tabel,t.tgname);
+  END LOOP;
+END $koordinat_altid$;
+
+-- Første bygning, efter triggerne: en rettelse, der gemmes imens, sætter så altid sit mærke.
+DO $koordinat_foerste_bygning$
+DECLARE v text:=private.koordinat_genopbyg();
+BEGIN
+  IF v<>'bygget' THEN RAISE EXCEPTION 'KOORDINAT_IKKE_BYGGET: %',v; END IF;
+END $koordinat_foerste_bygning$;

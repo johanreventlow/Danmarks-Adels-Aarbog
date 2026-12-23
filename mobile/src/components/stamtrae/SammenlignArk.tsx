@@ -97,6 +97,8 @@ function ArkIndhold({
   }, [fraForslag, forslagsgrundlag, model]);
   const resultat = useMemo(() => sammenlignSvar(model, fraId, tilId, startEtiket), [model, fraId, tilId, startEtiket]);
   const svar = resultat.art === 'foer-valg' ? 'Vælg Fra og Til for at se slægtskabet.' : resultat.svar;
+  const uenighed = resultat.art === 'blod' ? resultat.uenighed : undefined;
+  const sagt = uenighed ? `${svar}. ${uenighed}` : svar;
   const trin = resultat.art === 'blod' || resultat.art === 'aegteskab' ? resultat.trin : [];
   const fra = fraId ? model?.byId[fraId] : undefined;
   const til = model && tilId ? model.byId[model.canonicalIdById?.[tilId] ?? tilId] : undefined;
@@ -133,15 +135,15 @@ function ArkIndhold({
     return () => cancelAnimationFrame(frame);
   }, [feltTilFokus, soegefelt]);
 
-  const forrigeSvar = useRef({ art: resultat.art, svar });
+  const forrigeSvar = useRef({ art: resultat.art, svar: sagt });
   useEffect(() => {
     if (soegefelt) return;
     const forrige = forrigeSvar.current;
-    forrigeSvar.current = { art: resultat.art, svar };
-    if (Platform.OS === 'ios' && (forrige.art !== resultat.art || forrige.svar !== svar)) {
-      AccessibilityInfo.announceForAccessibility(svar);
+    forrigeSvar.current = { art: resultat.art, svar: sagt };
+    if (Platform.OS === 'ios' && (forrige.art !== resultat.art || forrige.svar !== sagt)) {
+      AccessibilityInfo.announceForAccessibility(sagt);
     }
-  }, [resultat.art, soegefelt, svar]);
+  }, [resultat.art, soegefelt, sagt]);
 
   function aabnSoegning(felt: Felt) {
     setFeltTilFokus(null);
@@ -174,7 +176,7 @@ function ArkIndhold({
             <Personfelt felt="Til" navn={til?.name} knap={tilKnap} onSkift={() => aabnSoegning('Til')}
               onRyd={til ? () => onVaelgTil(null) : undefined} />
           </View>
-          <DitSlaegtsSvar svar={svar} trin={trin} visLed={resultat.art === 'blod'} liveRegion={Platform.OS === 'android'} />
+          <DitSlaegtsSvar svar={svar} uenighed={uenighed} trin={trin} visLed={resultat.art === 'blod'} liveRegion={Platform.OS === 'android'} />
           {trin.length > 0 && (
             <DitSlaegtsvej
               trin={trin}

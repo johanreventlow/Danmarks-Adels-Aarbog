@@ -38,6 +38,12 @@ FROM public.media_variant v JOIN public.media m ON m.id=v.media_id WHERE m.id=pu
 -- Tabellen rummer ingen persondata. Kun singleton-rækken må ændres; generation +1 og
 -- de navngivne metadata guard_transaction_id/guard_backend_pid efterprøves særskilt.
 INSERT INTO purge_facit VALUES('private.identity_mutation_generation','{"singleton":true}');
+-- #622 trin 3: P's gemte slægtled og bognumre er afledte og står derfor hverken i planen eller i purge_test.forventet, men de
+-- skal væk sammen med P (purge_koordinater_vaek). Alle andres rækker skal stå uændret (purge_andre_uaendrede).
+INSERT INTO purge_facit SELECT 'private.person_kilde_koordinat',jsonb_build_object('person_id',person_id,'source_id',source_id)
+FROM private.person_kilde_koordinat WHERE person_id=purge_test.id('P');
+CREATE TEMP TABLE purge_koordinater AS SELECT count(*) FILTER (WHERE person_id=purge_test.id('P')) p,
+  count(*) FILTER (WHERE person_id<>purge_test.id('P')) andre FROM private.person_kilde_koordinat;
 CREATE TEMP TABLE purge_generation_before AS SELECT * FROM private.identity_mutation_generation;
 CREATE FUNCTION pg_temp.purge_hash() RETURNS TABLE(tabel text,sha256 text) LANGUAGE plpgsql AS $$
 DECLARE r record; v_sql text; v_strip text;
@@ -161,6 +167,9 @@ BEGIN
       'purge_count_nul_nulstil_loesn');
   END LOOP;
   PERFORM pg_temp.purge_assert(NOT EXISTS(SELECT 1 FROM private.person_purge_manifest),'purge_manifest_tomt');
+  PERFORM pg_temp.purge_assert((SELECT p>0 AND andre>0 FROM purge_koordinater),'purge_koordinater_fixture');
+  PERFORM pg_temp.purge_assert(NOT EXISTS(SELECT 1 FROM private.person_kilde_koordinat WHERE person_id=purge_test.id('P'))
+    AND NOT EXISTS(SELECT 1 FROM private.koordinat_foraeldet),'purge_koordinater_vaek');
   PERFORM pg_temp.purge_assert((SELECT count(*) FROM private.identity_mutation_generation)=1
     AND (SELECT g.generation=b.generation+1 AND g.guard_transaction_id IS NOT NULL AND g.guard_backend_pid=pg_backend_pid()
       AND to_jsonb(g)-ARRAY['generation','guard_transaction_id','guard_backend_pid']=to_jsonb(b)-ARRAY['generation','guard_transaction_id','guard_backend_pid']
@@ -206,6 +215,7 @@ BEGIN
 END $t$;
 \echo OK purge_count_nul_facit
 \echo OK purge_manifest_tomt
+\echo OK purge_koordinater_vaek
 \echo OK purge_andre_uaendrede
 \echo OK purge_ingen_ny_historik
 \echo OK purge_andres_identitetsevent

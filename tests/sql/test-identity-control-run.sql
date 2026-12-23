@@ -756,4 +756,57 @@ BEGIN
   RAISE NOTICE 'OK: kontrolkørsel, stikprøve og forældrekort med id af indholdet; trækning og visning efter indhold (-v2)';
 END $det_control$;
 
+-- import-l1b-rester (e): en importgate-kørsel (generator_version import-gate-*) efter rank-kørslen er aldrig kildens gældende kandidatkørsel. Den gør ikke
+-- en forseglet kontrolkørsel failed (control_run_status), kan ikke selv få en kontrolkørsel, og stikprøvevagten (IDENTITY_CONTROL_SAMPLE_NOT_SEALED)
+-- gælder stadig for rank-kørslens ikke-forseglede kontrolkørsel.
+DO $identity_control_gate$
+DECLARE
+  v_actor uuid:='11000000-0000-0000-0000-00000005b6a1';
+  w jsonb; v_ctl uuid; v_gate uuid; v_stat text; v_w2 jsonb; v_ctl2 uuid; v_smp jsonb; v_p uuid; v_gate2 uuid;
+BEGIN
+  PERFORM pg_temp.f5b_actor(v_actor);
+  -- Forseglet kontrolkørsel: status før og efter gatekørslen er den samme (og ikke failed).
+  w:=pg_temp.f5b_control_world(-5691,v_actor);
+  PERFORM set_config('request.jwt.claim.sub',v_actor::text,true);
+  SET LOCAL ROLE authenticated;
+  v_ctl:=red_register_identity_control_run((w->>'run')::uuid);
+  PERFORM red_seal_identity_control_run(v_ctl,repeat('e',64),repeat('f',64));
+  v_stat:=red_evaluate_identity_control_run(v_ctl);
+  RESET ROLE;
+  INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,
+    persona_count,candidate_count,created_by,created_by_name)
+    VALUES (-5691,'import-gate-2','{"kandidat":0.6,"sikker":0.9,"led":"A"}',repeat('7',64),'{"mode":"list"}',repeat('6',64),repeat('5',64),0,0,v_actor,'gate')
+    RETURNING id INTO v_gate;
+  SET LOCAL ROLE authenticated;
+  IF v_stat='failed' OR red_evaluate_identity_control_run(v_ctl) IS DISTINCT FROM v_stat THEN
+    RAISE EXCEPTION 'CONTROL_TEST_FAILED: gatekørslen ændrede kontrolkørslens status (% -> %)',v_stat,red_evaluate_identity_control_run(v_ctl);
+  END IF;
+  -- Gatekørslen er ikke gældende: den kan ikke få en kontrolkørsel; rank-kørslens registrering er stadig idempotent.
+  BEGIN
+    PERFORM red_register_identity_control_run(v_gate);
+    RAISE EXCEPTION 'CONTROL_TEST_FAILED: kontrolkørsel for en gatekørsel';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE 'IDENTITY_CANDIDATE_RUN_STALE%' THEN RAISE; END IF; END;
+  IF red_register_identity_control_run((w->>'run')::uuid)<>v_ctl THEN RAISE EXCEPTION 'CONTROL_TEST_FAILED: registrering efter gatekørsel ikke idempotent'; END IF;
+  RESET ROLE;
+  -- Stikprøvevagten: en ikke-forseglet kontrolkørsel afviser stadig en stikprøveafgørelse, også med en gatekørsel som kildens nyeste kørsel.
+  v_w2:=pg_temp.f5b_control_world(-5692,v_actor);
+  PERFORM set_config('request.jwt.claim.sub',v_actor::text,true);
+  SET LOCAL ROLE authenticated;
+  v_ctl2:=red_register_identity_control_run((v_w2->>'run')::uuid);
+  v_smp:=red_identity_control_sample(v_ctl2);
+  v_p:=(v_smp->'samples'->0->>'source_persona_id')::uuid;
+  RESET ROLE;
+  INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,
+    persona_count,candidate_count,created_by,created_by_name)
+    VALUES (-5692,'import-gate-2','{"kandidat":0.6,"sikker":0.9,"led":"A"}',repeat('7',64),'{"mode":"list"}',repeat('6',64),repeat('5',64),0,0,v_actor,'gate')
+    RETURNING id INTO v_gate2;
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    PERFORM red_afgoer_source_persona(v_p,0,'unresolved',NULL,'web før forsegling','{}'::jsonb);
+    RAISE EXCEPTION 'CONTROL_TEST_FAILED: afgjort før forsegling efter gatekørsel';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE 'IDENTITY_CONTROL_SAMPLE_NOT_SEALED%' THEN RAISE; END IF; END;
+  RESET ROLE;
+  RAISE NOTICE 'OK: gatekørsel er aldrig gældende — kontrolstatus uændret, ingen kontrolkørsel for den, stikprøvevagten holder';
+END $identity_control_gate$;
+
 ROLLBACK;

@@ -529,6 +529,46 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 109. Slægtled og bognumre gemmes færdigberegnet (#622 trin 3): blokken `slaegtled-gemt-622` — LIVE i prod (2026-12-23)
+
+PR #839. Tre afledte tabeller, fem hjælpefunktioner og triggere på 16 tabeller; ingen eksisterende data er ændret.
+
+- **`private.person_kilde_koordinat`** (afledt, 1162 rækker), `private.koordinat_foraeldet` (mærke) og `private.koordinat_tilstand` (hvilken
+  beregning tabellen er bygget med). Lukket for alle klienter. Skriv dem aldrig direkte; genopbyg med `SELECT private.koordinat_genopbyg();`.
+- **`public.public_person_source_coordinates()`** (md5 `89e7b5e4…`) læser tabellen og afgør stadig synligheden ved hver læsning. Beregningen bor
+  nu i `private.person_kilde_koordinat_beregn()` (`78ea5918…`).
+- **Skrivninger** i de 16 tabeller sætter et mærke, og samme transaktion bygger tabellen om lige før commit. Gælder også importer.
+- **Udrulning:** backup `~/.private/slaegtled-622/daa-prod-20261222230020-foer-slaegtled-622.dump`, generalprøve på en lokal kopi (blok,
+  tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, gæstekontrol, blok (4,9 s), verify, gæstekontrol igen og en prøvegemning
+  i én transaktion. 6773 ændringssæt og 32549 hændelser.
+- **Synlighed:** en gæst får præcis de samme 1109 rækker før og efter.
+- **Kontrol efter:** verify-enheden `slaegtled-gemt-622` er grøn i prod, og prøvegemningens mærke er væk igen. Supabases sikkerhedsråd nævner de
+  tre nye tabeller som »RLS uden politik«, hvilket er meningen: ingen klient må læse dem.
+- **Tilbagerulning:** `zsh tools/slaegtled-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`.
+
+## 108. Import af nye slægter, L1b-rester: blokken `import-l1b-rester` — LIVE i prod (2026-12-22)
+
+PR #787. Ændrer 21 funktioner, tilføjer tre private funktioner og fire indeks; ingen nye tabeller, kolonner eller klientrettigheder, og
+ingen data er ændret. Runbook: `docs/runbooks/2026-12-20-7b-l1b-import-ddl.md` §8; afgørelser: `docs/decisions.md` (L1b-rester, (a)-(g)).
+
+- **Nye funktioner, uden klientadgang:** `private.gaeldende_kandidatkoersel`, `private.import_godkendelse_tillaeg` og
+  `private.import_vielser_er_familie`.
+- **Indeks:** GIN-indekset `ix_change_event_vindue` på `change_event` (gyldigt i prod) og indeks på de tre fremmednøgler, som §100 nævnte
+  som rest (`creation_import.source_id`, `creation_import_fortrydelse.batch_id`, `creation_import_udskudt.interpretation_id`).
+- **Blok (SHA-256):** `dca10dcb…72ea`; før-kontrol `efdf2408…`, DDL-fortryd `39e55aa5…`, verify-enhed `979bef28…`.
+- **Generalprøve** 22/12 på en lokal kopi af dump `20261222204720`: grøn; blokken tog 8,9 og 9,2 s. Kopien havde allerede funktionerne fra
+  §106 og §107.
+- **Backup lige før:** `~/.private/7b-l1b-rester/daa-prod-20261222230105-foer-import-l1b-rester.dump` (22.784.504 byte, sha256 `5d303c16…`).
+- **Udrulning:** før-kontrollen var grøn; derefter før-kontrol, blok og verify i én transaktion. Blokken tog 5,9 s og hele turen 15,8 s.
+  6.773 ændringssæt og 32.549 hændelser.
+- **Afvigelse fra runbooken:** §8.1's tjek mod main skulle svare med ingenting, men viste #831 (§107). Det blev bevidst accepteret, fordi
+  generalprøven kørte på en kopi, der allerede havde §107's funktioner.
+- **Kontrol efter:** verify-enheden `import-l1b-rester` og efterkontrollen (`--efter`) er grønne i prod.
+- **For brugerne nu:** ingen forskel. Der er 0 importer i prod, så importens funktioner står stille.
+- **Tilbagerulning:** `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod fortryd-ddl --jeg-mener-det`, men kun indtil den første
+  kandidatkørsel er registreret. Derfor kræver importstart projektejerens særskilte ja (runbookens §8.4); et ja til blokken er ikke et ja til
+  importen.
+
 ## 107. Adgangsreglen genbruger sin plan (#622 trin 2): tre DO-blokke fra `db-rls.sql` — LIVE i prod (2026-12-22)
 
 PR #831. Erstatter kun kroppen af tre funktioner; ingen nye tabeller, kolonner, funktioner eller rettigheder, og ingen data er ændret.

@@ -24,7 +24,8 @@ t5_build_ab() {
   t5_build_db "$A"; t5_build_db "$B"
   q "$A" -c 'BEGIN' "${T5_F[@]}" "${dump[@]}" -c 'COMMIT'
   tables=$(qa "$A" -c "SELECT format('%I.%I',n.nspname,c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE c.relkind='r' AND n.nspname IN ('public','private','auth') ORDER BY 1")
+    WHERE c.relkind='r' AND n.nspname IN ('public','private','auth')
+      AND c.relname NOT IN ('person_kilde_koordinat','koordinat_foraeldet','koordinat_tilstand') ORDER BY 1")  # bygges af B selv (#622)
   q "$B" -c "SET session_replication_role=replica" -c "TRUNCATE $(echo $tables | tr ' ' ',') CASCADE"
   for t in $tables; do
     env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$A" -c "\copy $t TO STDOUT" | \

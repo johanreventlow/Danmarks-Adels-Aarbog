@@ -25,7 +25,23 @@ BEGIN
   v_start:=clock_timestamp();
   PERFORM private.import_vindue_vurder(v_imp,false);
   RAISE NOTICE 'import_vindue_vurder (worst case, intervallet dækker alle sæt): % ms',round(extract(epoch FROM clock_timestamp()-v_start)*1000);
-  -- Planen for change_event-opslaget (samme som i funktionen, med importens grænse).
+  -- Planen for change_event-opslaget. Funktionen finder (import-l1b-rester b) først kandidater med GIN-indekset ix_change_event_vindue; den
+  -- gamle betingelse (PLAN nedenfor, den uændrede gennemgang) kører kun på dem. PLAN0 er kandidatopslaget (én nøgle) med samme interval.
+  SELECT min(w.created_at) INTO v_t FROM private.creation_import_write w WHERE w.import_id=v_imp;
+  SELECT min(cs.id) INTO v_lav FROM public.change_set cs WHERE cs.created_at>=v_t-interval '1 hour';
+  FOR v_plan IN EXECUTE format($q$EXPLAIN (ANALYZE,BUFFERS,COSTS OFF,TIMING OFF) SELECT DISTINCT ON (c.id) c.id FROM public.change_event c
+     WHERE (array_remove(ARRAY['t|'||c.tabel,c.tabel||'|'||(coalesce(c.efter,c.foer)->>'id'),
+       'person|'||(coalesce(c.efter,c.foer)->>'person_id'),'fact|'||(coalesce(c.efter,c.foer)->>'fact_id'),
+       'assertion|'||(coalesce(c.efter,c.foer)->>'assertion_id'),
+       lower(coalesce(c.efter,c.foer)->>'subjekt_type')||'|'||(coalesce(c.efter,c.foer)->>'subjekt_id'),
+       lower(coalesce(c.efter,c.foer)->>'objekt_type')||'|'||(coalesce(c.efter,c.foer)->>'objekt_id'),
+       lower(coalesce(c.efter,c.foer)->>'target_type')||'|'||(coalesce(c.efter,c.foer)->>'target_id'),
+       lower(coalesce(c.efter,c.foer)->>'kilde_type')||'|'||(coalesce(c.efter,c.foer)->>'kilde_id'),
+       lower(coalesce(c.efter,c.foer)->>'maal_type')||'|'||(coalesce(c.efter,c.foer)->>'maal_id')],NULL)) @> ARRAY['person|1']
+       AND c.change_set_id>=%s$q$,v_lav) LOOP
+    RAISE NOTICE 'PLAN0: %',v_plan;
+  END LOOP;
+  -- Planen for den gamle betingelse (samme som i funktionen, med importens grænse).
   SELECT min(w.created_at) INTO v_t FROM private.creation_import_write w WHERE w.import_id=v_imp;
   SELECT min(cs.id) INTO v_lav FROM public.change_set cs WHERE cs.created_at>=v_t-interval '1 hour';
   RAISE NOTICE 'nedre grænse (change_set.id) = %, øvre = %',v_lav,(SELECT max(id) FROM public.change_set);

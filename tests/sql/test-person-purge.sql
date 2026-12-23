@@ -2146,6 +2146,11 @@ BEGIN
             'input_sha256',encode(extensions.digest(v_cr::text,'sha256'),'hex')));
         PERFORM pg_temp.preview_clone('private.identity_control_run',format('id=%L',purge_test.u('kontrolkoersel')),
           jsonb_build_object('id',v_run,'candidate_run_id',v_cr));
+        -- import-l1b-rester (e): en importgate-kørsel (import-gate-*) efter rank-kørslen er aldrig kildens gældende kørsel, så kontrolkørslen står stadig som
+        -- gældende (advarslen kontrolkoersel_failer for passed nedenfor hviler på det).
+        PERFORM pg_temp.preview_clone('private.source_persona_identity_candidate_run',format('id=%L',purge_test.u('kandidatkoersel')),
+          jsonb_build_object('id',gen_random_uuid(),'run_seq',(SELECT max(run_seq)+1 FROM private.source_persona_identity_candidate_run),
+            'generator_version','import-gate-2','input_sha256',encode(extensions.digest(v_cr::text||'gate','sha256'),'hex')));
         IF v_path=1 THEN
           PERFORM pg_temp.preview_clone('private.identity_control_sample',format('id=%L',purge_test.u('stikproeve_X1')),
             jsonb_build_object('id',gen_random_uuid(),'control_run_id',v_run,'mapping','{"1":"S"}'::jsonb,'expected','S'));
@@ -5671,7 +5676,7 @@ BEGIN
   INSERT INTO public.note(target_type,target_id,indhold) VALUES ('person',v_a,'Talte med Rasmus Viggo Rensesen') RETURNING id INTO v_id;
   PERFORM purge_test.gem('nr_note',v_id);
   -- Et objekt renses aldrig, heller ikke når rækken er væk.
-  PERFORM purge_test.hist_event(purge_test.saet(),900001,'import_korrektion','INSERT',NULL,'{"id":990000805,"importeret":{"value":"Rasmus Viggo Rensesen"}}');
+  PERFORM purge_test.hist_event(purge_test.saet(),900001,'import_korrektion','INSERT',NULL,'{"id":990000805,"record_key":"Rasmus Viggo Rensesen 1","importeret":{"value":"Rasmus Viggo Rensesen"}}');
   -- En feed-nøgle rummer en andens id og renses aldrig.
   PERFORM purge_test.hist_event(purge_test.saet(),900002,'feed_pin','DELETE','{"id":990000809,"kort_noegle":"embede:990000802:enke efter Rasmus Viggo Rensesen:1700"}',NULL);
   PERFORM purge_test.hist_event(purge_test.saet(),900003,'person_external_id','DELETE','{"person_id":990000802,"source_id":990000810,"record_key":"Rasmus Viggo Rensesen 1700"}',NULL);
@@ -5708,7 +5713,7 @@ BEGIN
       ('assertion',purge_test.id('nr_fader'),'vaerdi_tekst','bogens_tekst'), ('note',purge_test.id('nr_note'),'indhold','staar_i_databasen'),
       ('import_korrektion',990000805,'importeret','staar_i_databasen'), ('narrative',990000806,'tekst','publiceringshistorik'),
       ('narrative',990000807,'tekst','publiceringshistorik'), ('narrative',990000808,'tekst','publiceringshistorik'),
-      ('feed_pin',990000809,'kort_noegle','staar_i_databasen')) x(tabel,id,felt,grund) LOOP
+      ('import_korrektion',990000805,'record_key','staar_i_databasen'), ('feed_pin',990000809,'kort_noegle','staar_i_databasen')) x(tabel,id,felt,grund) LOOP
     PERFORM pg_temp.nr_assert(pg_temp.nr_fund(v_r,r.tabel,r.id,r.felt) IS NOT NULL,'fundet mangler: '||r.tabel||' '||r.id);
     PERFORM pg_temp.nr_assert(pg_temp.nr_fund(v_r,r.tabel,r.id,r.felt)->>'grund' IS NOT DISTINCT FROM r.grund,
       'grunden for '||r.tabel||' '||r.id||' er '||coalesce(pg_temp.nr_fund(v_r,r.tabel,r.id,r.felt)->>'grund','null'));
