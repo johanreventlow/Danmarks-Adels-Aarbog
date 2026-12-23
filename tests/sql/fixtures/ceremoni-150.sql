@@ -102,6 +102,7 @@ END $$;
 
 DO $c150$
 DECLARE f jsonb:=pg_temp.f150_source(-1550); g jsonb;
+  v_i3 boolean:=coalesce(current_setting('c150.publicer_i3',true),'')='1';
 BEGIN
   PERFORM pg_temp.c150_post(f,'I-1',-155001,1,1,1000);
   PERFORM pg_temp.c150_post(f,'I-2',-155002,2,2,2000);
@@ -109,7 +110,8 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',f->>'actor',true);
   PERFORM pg_temp.c150_narrativ(-155001,-1550,'I-1',true);
   PERFORM pg_temp.c150_narrativ(-155002,-1550,'I-2',true);
-  PERFORM pg_temp.c150_narrativ(-155003,-1550,'I-3',false);
+  -- I-3 er kladde; test-423-placering.sh sætter c150.publicer_i3=1 (publiceret og uafklaret, som prods V-82..V-92).
+  PERFORM pg_temp.c150_narrativ(-155003,-1550,'I-3',v_i3);
   -- Fjern de midlertidige placements (kun syntetiske fixture-data) og revalidér de nu forældede publiceringer.
   SET CONSTRAINTS ALL IMMEDIATE;   -- udskudte placement-tjek kører nu, så ALTER TABLE ikke møder ventende hændelser
   SET CONSTRAINTS ALL DEFERRED;
@@ -131,6 +133,7 @@ BEGIN
   ALTER TABLE private.source_record_placement ENABLE TRIGGER USER;
   PERFORM pg_temp.c150_revalider(-155001,-1550,'I-1');
   PERFORM pg_temp.c150_revalider(-155002,-1550,'I-2');
+  IF v_i3 THEN PERFORM pg_temp.c150_revalider(-155003,-1550,'I-3'); END IF;
   -- I-4: en post uden hovedperson-persona (som prods 4 sidste poster pr. linje): forekomst, anker og helpost, men
   -- ingen mention/persona. Den får record-placement, men hverken persona-placement eller membership.
   PERFORM pg_temp.c150_uden_persona(f,'I-4',-155004,4,2,4000);
