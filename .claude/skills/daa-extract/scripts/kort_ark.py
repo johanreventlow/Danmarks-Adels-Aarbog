@@ -58,6 +58,8 @@ GRUNDE = {"hovedperson_ude": "Ikke nødvendigt: den person, bogen gifter vedkomm
           "bundet": "Ikke nødvendigt: personen findes allerede i databasen og har sin slægt dér.",
           "navnepar_ude": "Ikke nødvendigt: barnet eller forælderen oprettes ikke.",
           "slaegtstekst": "Ikke nødvendigt: teksten er en beskrivelse af slægten og bliver ikke til en person."}
+#: Indgår i hvert korts binding. Hæv den, når et svar kommer til at betyde noget andet; så stilles kortene igen. En ren sproglig rettelse hæver den ikke.
+BETYDNING = 2
 AAR_RE = re.compile(r"\b1[0-9]{3}\b|\b20[0-9]{2}\b")
 STILLES_IGEN = "Intet afgøres nu. Spørgsmålet stilles igen, og importen venter på svaret."
 
@@ -121,10 +123,13 @@ def _valg(valg: str, tekst: str, konsekvens: str, noegleord: "str | None" = None
     return {"valg": valg, "tekst": tekst, "konsekvens": konsekvens, "noegleord": noegleord or valg, **ekstra}
 
 
-def _spm(art: str, noegle: dict, sha: str, overskrift: str, valg: list, tekster: list, *, hjaelp=(), forslag=None, kandidater=(), poster=(), **ekstra) -> dict:
-    """Ét spørgsmål = ét af kædens kort. `binding_sha256` er arkets egen: det, projektejeren så, da han svarede."""
+def _spm(art: str, noegle: dict, sha: str, overskrift: str, valg: list, tekster: list, *, hjaelp=(), forslag=None, kandidater=(), poster=(), foelger=None, **ekstra) -> dict:
+    """Ét spørgsmål = ét af kædens kort. `binding_sha256` er arkets egen: det, projektejeren så, da han svarede, og det, svaret betyder. `foelger` er
+    betydningen som data (nøgler og antal, aldrig navne): hvad et svar udelader eller rammer. Teksterne indgår ikke, så en sproglig rettelse ikke
+    stiller alle kort igen; ændres et svars betydning, hæves BETYDNING."""
     _krav(tekster and all(isinstance(t, str) and t.strip() for t in tekster), "ARK_TEKST_MANGLER", f"{art}: bogens tekst mangler, så kortet kan ikke stilles")
-    binding = {"art": art, "noegle": noegle, "input_sha256": sha, "tekster": tekster, "kandidater": list(kandidater), "valg": [[v["valg"], bool(v.get("spaerret"))] for v in valg]}
+    binding = {"art": art, "noegle": noegle, "input_sha256": sha, "tekster": tekster, "kandidater": list(kandidater), "valg": [[v["valg"], bool(v.get("spaerret"))] for v in valg],
+               "foelger": foelger, "betydning": BETYDNING}
     return {"id": _sha([art, noegle])[:16], "art": art, "noegle": noegle, "input_sha256": sha, "binding_sha256": _sha(binding), "overskrift": overskrift,
             "hjaelp": [h for h in hjaelp if h], "forslag": forslag, "valg": valg, "kandidater": list(kandidater), "poster": list(poster), **ekstra}
 
@@ -146,6 +151,9 @@ class _Bygger:
                 self.aabne.update({c["persona_key"]: c for c in kg.aabne_kort(g, kg.gate_til_pakke(g, tom))})
         self.signaler = {(r["source_persona_id"], r["candidate_person_id"]): r["basis"]["signals"] for g in (k["gate_a"], k["gate_b"]) if g for r in g.get("registrering", [])}
         self.aegtefaeller = {a["persona_key"]: a for a in (k["tillaeg"] or {}).get("aegtefaeller", [])}
+        self.persona = {rk: m for m, rk in self.rk.items()}
+        delt = [ric._opdel_par(p["noegle"], set(self.persona)) for p in [*self.u["par"], *k["par"]] if p["vaerdi"]["klausuler"]]
+        self.par = sorted({p for p in delt if p})   # (barn, forælder): dem, S8 skriver
 
     def navn(self, persona: str) -> "str | None":
         return (self.v["personaer"].get(persona) or {}).get("navn") or (self.aegtefaeller.get(persona) or {}).get("navn")
@@ -176,7 +184,7 @@ class _Bygger:
         imod = [] if _ens(navn, p.get("navn")) else ["Navnet er ikke skrevet ens."]
         imod += [t for s, t in (("birth", "Fødselsåret kan ikke sammenlignes: det mangler i bogen eller i databasen."),
                                 ("death", "Dødsåret kan ikke sammenlignes: det mangler i bogen eller i databasen.")) if s not in sig]
-        return {"person_id": pid, "vises": True, "privat": bool(p.get("privat")), **{f: p.get(f) for f in ("navn", "foedt", "doed")},
+        return {"person_id": pid, "vises": True, "skjult": bool(p.get("skjult")), **{f: p.get(f) for f in ("navn", "foedt", "doed")},
                 **{f: sorted(p.get(f) or []) for f in ("aegtefaeller", "foraeldre")},   # sorteret her: prods og kopiens sortering er ikke ens
                  "for": for_, "imod": imod}
 
@@ -191,6 +199,17 @@ class _Bygger:
         """Posten, personen står i: hovedpostens egen, eller for en ægtefælle hovedpersonens (nøglen er <post>#<sted i teksten>)."""
         return self.rk.get(persona) or persona.split("#")[0]
 
+    def forbindelser(self, persona: str) -> tuple:
+        """Det, importen udelader, når hovedposten er en person, der findes i forvejen (ric.familie_udfald og aegteskab_opgaver): (nøgler, linjer til kortet)."""
+        rk = self.rk[persona]
+        boern, foraeldre = [b for b, f in self.par if f == rk], [f for b, f in self.par if b == rk]
+        vielser = {v["noegle"] for v in self.u["noegler"]["vielser"] if rk in v["poster"]}
+        gift = sorted({a["navn"] or "en ægtefælle uden læseligt navn" for a in self.aegtefaeller.values() if any(v["hovedperson"] == persona for v in a["vielser"])})
+        post = lambda x: f"{self.navn(self.persona[x]) or 'uden navn'} (post {_rk_vis(x)})"  # noqa: E731
+        linjer = [*(f"Barn: {post(x)}" for x in boern), *(f"Forælder: {post(x)}" for x in foraeldre)]
+        linjer += [f"Ægteskab med {n}" for n in gift] or ([f"{len(vielser)} ægteskab" + ("er" if len(vielser) > 1 else "")] if vielser else [])
+        return {"boern": boern, "foraeldre": foraeldre, "aegteskaber": len(vielser)}, linjer
+
     def identitetskort(self, persona: str, tekster: list) -> "dict | None":
         kort = self.aabne.get(persona)
         if kort is None:
@@ -200,21 +219,26 @@ class _Bygger:
         egne = kort.get("egne_kandidater", [])
         hovedperson = self.aegtefaeller[persona]["vielser"][0]["hovedperson"] if led == "B" else None
         ny = {"kraever_ny": [hovedperson]} if hovedperson else {}
+        gift = self.navn(hovedperson) or "hovedpersonen" if hovedperson else ""
+        foelger, forbindelser = self.forbindelser(persona) if led == "A" and kand else ({"hovedpersoner": sorted({v["hovedperson"] for v in self.aegtefaeller[persona]["vielser"]})}
+                                                                                      if led == "B" else None, [])
         valg = [_valg("ny_person", "Nej, det er en anden person: opret en ny" if kand or egne else "Opret personen",
-                      "Personen får sin egen side ud fra bogen." + (" Er det alligevel den samme, får databasen to sider om samme person, som skal slås sammen bagefter."
+                      "Personen får sin egen side ud fra bogen" + (f", og ægteskabet med {gift} bliver lavet." if led == "B" else ".") + (" Er det alligevel den samme, får databasen to sider om samme person, som skal slås sammen bagefter."
                                                                     if kand or egne or "graensepar" in kort["aarsag"] else ""), **ny)]
         for c in kand:
             valg.append(_valg(f"kort_samme:{c['person_id']}", f"Ja, det er samme person som nr. {c['person_id']}" + (f", {c['navn']}" if c["vises"] else ""),
-                              "Bogens oplysninger lægges på den person, der allerede findes, og der oprettes ingen ny side."
-                              + (" Ægtefæller, bogen nævner hos personen, kan importen så ikke oprette; de skal tilføjes i Redaktionen." if led == "A" else ""),
-                              **({} if c["vises"] else {"spaerret": "Kan ikke vælges, før personen er registreret som afdød i Redaktionen. Er det samme person, så vælg »Opret ikke personen«."})))
+                              "Der oprettes ingen ny side. Bogens post knyttes til den person, der findes, men der føjes intet til siden: nye oplysninger skrives i Redaktionen. "
+                              + ("Importen laver heller ikke personens børn, forældre og ægteskaber fra bogen; også de laves i Redaktionen." if led == "A" else
+                                 f"Ægteskabet med {gift} kommer på, når importen udgives, hvis importen selv opretter {gift}. Ellers laves det i Redaktionen."), **self.spaerret(c, led)))
         for c in egne:
             post = c["persona_keys"][0]
             valg.append(_valg(f"klynge:{post}", f"Ja, det er samme person som bogens post {_rk_vis(self.rk.get(post, post))}, {self.navn(post) or 'uden navn'}",
-                              "Ægtefællen og posten bliver én person.", kraever_ny=[post]))
+                              f"De bliver én person, og ægteskabet med {gift} bliver lavet. Siden laves ud fra den post; det, bogen skriver her om ægtefællen, føjes ikke til.", kraever_ny=[post]))
         if led == "A" and "klynge" in kort["valg"]:
-            valg.append(_valg("klynge", "Ja, posterne i gruppen er samme person", "Bogens poster i gruppen bliver én person."))
-        ude = "Bogens tekst bliver liggende som kilde, men der kommer ingen side om personen, og familieforbindelser gennem personen udelades."
+            valg.append(_valg("klynge", "Ja, posterne i gruppen er samme person", "De bliver én person. Siden laves ud fra den post, der har en plads i stamtavlen; det, de andre poster fortæller, "
+                              "og forbindelser, som kun står dér, føjes ikke til. Det gøres i Redaktionen."))
+        ude = "Bogens tekst bliver liggende som kilde, men der kommer ingen side om personen. " + ("Forbindelser til børn, forældre og ægtefæller gennem personen udelades." if led == "A" else
+                                                                                                   f"Ægteskabet med {gift} oprettes heller ikke.")
         valg += [_valg(kg.OPRET_IKKE, "Opret ikke personen", ude),
                  _valg(VED_IKKE, "Ved ikke", "Som »Opret ikke personen«: der kommer ingen side nu. Du kan tilføje personen senere i Redaktionen.")]
         hjaelp, naer = [], self.minder_om(persona) if "graensepar" in kort["aarsag"] else []
@@ -228,9 +252,19 @@ class _Bygger:
         if andre:
             hjaelp.append("Gruppen er: " + "; ".join([self.navn(persona) or "uden navn", *andre]) + ".")
         return _spm("identitet", kg.persona_noegle(persona), kort["input_sha256"], "Er det samme person?" if kand or egne else "Skal personen oprettes?", valg,
-                    [*tekster, *(t for m in naer for t in self.tekster(self.postnoegle(m)))], hjaelp=hjaelp, kandidater=kand,
+                    [*tekster, *(t for m in naer for t in self.tekster(self.postnoegle(m)))], hjaelp=hjaelp, kandidater=kand, foelger=foelger, forbindelser=forbindelser,
                     ekstra_tekster=[_tekst(f"Bogens tekst om {self.navn(m) or 'personen uden navn'}, post {_rk_vis(self.postnoegle(m))}", t, navne=[self.navn(m)])
                                     for m in naer for t in self.tekster(self.postnoegle(m))])
+
+    @staticmethod
+    def spaerret(c: dict, led: str) -> dict:
+        """Det, serveren og kæden afviser (KAEDE_MAALPERSON_IKKE_AFDOED, og for en ægtefælle KAEDE_MAALPERSON_SKJULT), kan ikke vælges."""
+        if not c["vises"]:
+            return {"spaerret": "Kan ikke vælges, før personen er registreret som afdød i Redaktionen. Er det samme person, så vælg »Opret ikke personen«."}
+        if led == "B" and c["skjult"]:
+            return {"spaerret": "Kan ikke vælges, så længe personen er skjult for læserne: importen må ikke lave et ægteskab for en skjult person. Er det samme person, så gør personen "
+                                "synlig i Redaktionen og bed om et nyt ark, eller vælg »Opret ikke personen«, og lav ægteskabet i Redaktionen."}
+        return {}
 
     def doedskort(self, noegle: dict, grundlag: dict, tekster: list, naboer: "str | None" = None, *, delt: bool = False) -> "dict | None":
         """`delt`: teksten nævner flere ægtefæller, og ingen spørger om identiteten: så kan bogens »eller« betyde, at det var den anden."""
@@ -240,9 +274,9 @@ class _Bygger:
         over = [a for a in grundlag["aarstal"] if a > grundlag["graense"]]
         hvorfor = f"Der spørges, fordi bogen nævner {over[-1]}, som er efter {grundlag['graense']}." if over else "Der spørges, fordi bogen ikke giver personen et årstal, vi kan bruge som bevis."
         forslag = f"Død. Det seneste årstal i teksten er {aar[-1]}, langt før {grundlag['graense']}." if aar and aar[-1] < grundlag["graense"] - 100 and not over else None
-        ude = "Personen oprettes ikke. Bogens tekst bliver liggende som kilde."
+        ude = "Personen oprettes ikke. Bogens tekst bliver liggende som kilde, men forbindelser gennem personen (børn, forældre og ægtefæller) udelades."
         return _spm("doedsgrundlag", noegle, bim.doedskort_sha(grundlag, tekster), "Er personen død?",
-                    [_valg("afdoed", "Ja, personen er død", "Personen oprettes som afdød og bliver synlig for alle, også dem uden login, når importen er udgivet."),
+                    [_valg("afdoed", "Ja, personen er død", "Personen regnes for afdød. Opretter importen en side om personen, bliver den synlig for læserne, når importen er udgivet, i dag også uden login."),
                      _valg("nej", "Nej, personen kan være i live", ude),
                      *([_valg(kg.OPRET_IKKE, "Opret ikke: bogen mener en anden", "Brug det, når teksten siger »eller«, og det er den anden, der skal oprettes. " + ude)] if delt else []),
                      _valg(VED_IKKE, "Ved ikke", ude + " Du kan tilføje personen senere i Redaktionen.")],
@@ -266,14 +300,13 @@ class _Bygger:
 
     def navneparkort(self, n: dict) -> dict:
         t = {f: self.tekster(n[f]) for f in ("barn", "foraelder")}
-        prafiks = {rk: m for m, rk in self.rk.items()}
-        foraelder = self.navn(prafiks.get(n["foraelder"], "")) or "uden navn"
-        return _spm("navnepar", ric._navnepar_noegle(n), ric.navnepar_sha(n, {n[f]: t[f] for f in t}), "Må barnet oprettes uden forælder?",
-                    [_valg(ric.NAVNEPAR_VALG, "Ja, opret barnet uden forælder", "Barnet får sin egen side, men uden forbindelsen. Forælderen kan tilføjes i Redaktionen bagefter."),
+        foraelder = self.navn(self.persona.get(n["foraelder"], "")) or "uden navn"
+        return _spm("navnepar", ric._navnepar_noegle(n), ric.navnepar_sha(n, {n[f]: t[f] for f in t}), "Må importen udelade forbindelsen til forælderen?",
+                    [_valg(ric.NAVNEPAR_VALG, "Ja, importer uden forbindelsen", "Importen laver ikke forbindelsen mellem barnet og den mulige forælder. Den kan laves i Redaktionen bagefter."),
                      _valg(VED_IKKE, "Ved ikke", STILLES_IGEN)],
                     [*t["barn"], *t["foraelder"]], hjaelp=[f"Et navn i teksten tyder på, at forælderen er {foraelder} (post {_rk_vis(n['foraelder'])}), men bogen skriver det ikke "
                                                            "direkte. Importen må derfor ikke selv lave forbindelsen."], poster=[n["barn"], n["foraelder"]],
-                    ekstra_tekster=[_tekst(f"Den mulige forælder: post {_rk_vis(n['foraelder'])}", x, navne=[self.navn(prafiks.get(n["barn"], ""))]) for x in t["foraelder"]])
+                    ekstra_tekster=[_tekst(f"Den mulige forælder: post {_rk_vis(n['foraelder'])}", x, navne=[self.navn(self.persona.get(n["barn"], ""))]) for x in t["foraelder"]])
 
     def klausulkort(self, rk: str, f: dict) -> dict:
         noegle, n = f["occurrence_key"], f["frie"]
@@ -362,6 +395,7 @@ class _Bygger:
 
 def byg_ark(kilder: dict, *, opdigtet: bool = False) -> dict:
     """Arket (ren data, deterministisk) af kædens kort og visningen. Kun kendte kortarter: har udvælgeren selv stillet et kort, arket ikke kan vise, stopper det."""
+    _krav("par" in kilder and "par" in kilder["godkendelse"], "ARK_KILDER_UGYLDIGE", "kilderne mangler forældreparrene; byg arket igen")
     _krav(not kilder["godkendelse"]["kort"] and not (kilder["tillaeg"] or {}).get("kort"), "ARK_KORT_UKENDT", "udvælgeren har stillet kort, arket ikke kan vise")
     try:
         kort, grupper = _Bygger(kilder).byg()
@@ -524,9 +558,11 @@ def pakke_af_svar(ark: dict, svarfil: dict, *, aktuelt: dict, delvist: bool = Fa
                    "afgoerelser": len(afg), "genbrugt": len(afg) - afledt, "afledt": afledt, "stilles_igen": dict(sorted(igen.items())), "nye_kort_uden_svar": len(set(nu) - mulige)}
 
 
-def proev(kilder: dict, pakke: dict) -> list:
+def proev(kilder: dict, pakke: dict, opgaver: "list | None" = None) -> list:
     """De kort, der stadig er åbne, når kædens egne funktioner bygger godkendelsen og tillægget af pakken (uden database). En pakke, kæden ville afvise,
-    stopper her med kædens egen kode. Ægtefællerne er dem, der er tilbage efter svarene om hovedposterne."""
+    stopper her med kædens egen kode. Ægtefællerne er dem, der er tilbage efter svarene om hovedposterne. `opgaver` fyldes med de forbindelser, importen
+    udelader, fordi en af personerne findes i forvejen (kædens egen liste; kun postnumre)."""
+    opgaver = [] if opgaver is None else opgaver
     kp = {**kilder["profiler"][0], "doedsgraense": kilder["doedsgraense"]}
     r = object.__new__(ric._Rygrad)
     r.kp, r.ubrugte, r.delte, r.pakke = kp, {}, [], pakke
@@ -539,9 +575,11 @@ def proev(kilder: dict, pakke: dict) -> list:
         r.proeve = r.basis / "proeve"
         try:
             data, disposition = kilder["godkendelse"], ric.dispositioner_fra_afgoerelser(pakke, kp, None)
-            raekker, _ = r._godkendelse_raekker(data, disposition, [], kilder["navnepar"])
+            raekker, _ = r._godkendelse_raekker(data, disposition, kilder["par"], kilder["navnepar"])
+            r.tjek_familier(raekker, data["doedsgrundlag"])
             r.tjek_huller(data, raekker)
             r.tjek_navnepar(kilder["navnepar"], raekker)
+            opgaver += r.familie_opgaver
             if not kilder["gate_b"] or not kilder["tillaeg"]:
                 return []
             hovedposter = {d["noegle"]: {**d["vaerdi"], **({"person_id": d["person_id"]} if "person_id" in d else {})} for d in raekker if d["art"] == "identitet"}
@@ -551,7 +589,9 @@ def proev(kilder: dict, pakke: dict) -> list:
             r.gates["B"] = {**kilder["gate_b"], "klynger": [k for k in kilder["gate_b"]["klynger"] if set(k["medlemmer"]) <= navne]}
             if tilbage:
                 r.pakke = kg.gate_til_pakke(r.gates["B"], r.pakke_a)
-                r._tillaeg_raekker({**kilder["tillaeg"], "aegtefaeller": tilbage, "hovedposter": hovedposter})
+                tillaeg = {**kilder["tillaeg"], "aegtefaeller": tilbage, "hovedposter": hovedposter}
+                r._tillaeg_raekker(tillaeg)
+                opgaver += ric.aegteskab_opgaver(tillaeg, data["doedsgrundlag"])
         except ric._Venter as v:
             return v.ekstra["aabne_kort"]
         except bim.ManifestFejl as fejl:
@@ -599,7 +639,7 @@ def laes_kilder(kaede: Path, godkendelse_input: Path, psql) -> dict:
     personer = sorted({c["person_id"] for x in gate.values() if x for k in x["klynger"] for c in k["prod_kandidater"]})
     visning = ric._psql_json(psql, VISNING_SQL, {"import_id": import_id, "personer": json.dumps(personer)}, "ARK_VISNING_FEJL", "visning")
     return {"import_id": import_id, "koersel": tilstand["koersel"], "base": tilstand["maal"]["base"], "gate_a": gate["A"], "gate_b": gate["B"], "tillaeg": tillaeg,
-            "godkendelse": g.get("udvaelg", g), "navnepar": inp["navnepar"], "visning": visning, "doedsgraense": kp["doedsgraense"],
+            "godkendelse": g.get("udvaelg", g), "par": inp["par"], "navnepar": inp["navnepar"], "visning": visning, "doedsgraense": kp["doedsgraense"],
             "profiler": [{"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in profiler]}
 
 
@@ -652,13 +692,14 @@ def main(argv: "list[str] | None" = None, psql=None) -> int:
             kilder = _laes(a.aktuelt / "ark-kilder.json", "ARK_KILDER_UGYLDIGE")
             _krav(ark_sha256(byg_ark(kilder, opdigtet=aktuelt["opdigtet"])) == ark_sha256(aktuelt), "ARK_KILDER_AFVIGER", "det aktuelle ark er ikke bygget af sine kilder")
             pakke, oversigt = pakke_af_svar(ark, _laes(a.svar, "ARK_SVAR_UGYLDIGT"), aktuelt=aktuelt, delvist=a.delvist, import_key=a.import_key)
-            aabne = proev(kilder, pakke)
+            opgaver: list = []
+            aabne = proev(kilder, pakke, opgaver)
             givet = {_kanonisk(x["noegle"]) for x in pakke["afgoerelser"]}
             afvist = [k for k in aabne if "noegle" in k and _kanonisk(k["noegle"]) in givet]
             _krav(not afvist, "ARK_KAEDE_AFVISER", f"kæden ville stille {len(afvist)} besvarede kort igen")
             raa = (_kanonisk(pakke) + "\n").encode("utf-8")
             write_private_replace(a.ud, raa)
-            rapport = {"status": "skrevet", "pakke_sha256": hashlib.sha256(raa).hexdigest(), **oversigt, "aabne_i_foerste_stop": len(aabne)}
+            rapport = {"status": "skrevet", "pakke_sha256": hashlib.sha256(raa).hexdigest(), **oversigt, "aabne_i_foerste_stop": len(aabne), "opgaver": opgaver}
     except (ArkFejl, ric.KaedeFejl, bim.ManifestFejl, kg.GateFejl, PakkeFejl, ProfileError, PrivateIOError, OSError) as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return 2

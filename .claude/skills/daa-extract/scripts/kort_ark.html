@@ -156,7 +156,7 @@ function kandidater(k, q) {
     if (!c.vises) d.append(el("div", "ikke", c.tekst));
     else {
       d.append(el("strong", null, c.navn || "Uden navn"), ...[c.foedt && "Født: " + c.foedt, c.doed && "Død: " + c.doed, c.aegtefaeller.length && "Gift med " + c.aegtefaeller.join("; "),
-        c.foraeldre.length && "Forældre: " + c.foraeldre.join("; "), c.privat && "Skjult for læsere"].filter(Boolean).map((x) => el("div", null, x)));
+        c.foraeldre.length && "Forældre: " + c.foraeldre.join("; "), c.skjult && "Skjult for læserne"].filter(Boolean).map((x) => el("div", null, x)));
       for (const [navn, l] of [["Taler for", c.for], ["Taler imod eller er usikkert", c.imod]]) if (l.length) d.append(el("div", "taler", navn), el("ul", null, null, ...l.map((x) => el("li", null, x))));
     }
     g.append(d);
@@ -177,6 +177,8 @@ function spoergsmaal(k, q) {
   for (const t of q.ekstra_tekster || []) s.append(...bog(t));
   const kd = kandidater(k, q);
   if (kd) s.append(kd);
+  if (q.forbindelser && q.forbindelser.length) s.append(el("div", "delt", null, el("b", null, "Svarer du »samme person«, laver importen ikke disse forbindelser. Lav dem i Redaktionen, hvis de ikke står der i forvejen:"),
+    el("ul", null, null, ...q.forbindelser.map((f) => el("li", null, f)))));
   if (q.forslag) s.append(el("div", "forslag", "Forslag: " + q.forslag));
   const st = el("div", "status"); st.setAttribute("role", "status");
   const v = el("div", "valg", null, ...q.valg.map((x) => radio(q.id, x, S.svar[q.id] === x.valg, () => saet(q.id, x.valg))));

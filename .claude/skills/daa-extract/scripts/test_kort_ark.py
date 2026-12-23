@@ -70,6 +70,12 @@ def _vielse(n):
     return f"0000000{n}-0000-5000-8000-000000000000#{H('v%d' % n)}"
 
 
+def _par(barn, foraelder):
+    """Et godkendt forældrepar fra krydstjekket (godkendelse-input.json)."""
+    klausul = {"occurrence_key": "source-evidence:" + foraelder, "char_from": 0, "char_to": 9, "ref": {"sex": "ukendt"}}
+    return {"art": "foraeldre_par", "noegle": f"{barn}:{foraelder}", "vaerdi": {"input_sha256": H(barn + foraelder), "konfidens": "sikker", "kuld": None, "klausuler": [klausul]}}
+
+
 def _hustru(persona, navn, hovedpost, n):
     tekst = TEKSTER[hovedpost]
     return {"persona_key": persona, "navn": navn, "hovedperson_egen": True, "antal_vielser": 1, "doedsgrundlag": _dg(persona),
@@ -112,11 +118,11 @@ def kilder():
                              MARINE: {"id": "id-marine", "navn": "Marine Eksempelsdatter", "foedt": None, "doed": None},
                              GYDA: {"id": "id-gyda", "navn": "Gyda Fiktivsdatter", "foedt": None, "doed": None},
                              HYLLE: {"id": "id-hylle", "navn": "Hylleborg Fiktivsdatter", "foedt": None, "doed": None}},
-               "personer": {"71": {"vises": True, "privat": False, "navn": "Asker Prøvesen", "foedt": "ca. 1360", "doed": "efter 1412", "aegtefaeller": ["Marine Eksempelsdatter"],
+               "personer": {"71": {"vises": True, "skjult": False, "navn": "Asker Prøvesen", "foedt": "ca. 1360", "doed": "efter 1412", "aegtefaeller": ["Marine Eksempelsdatter"],
                                    "foraeldre": ["Troels Prøvesen"]},
-                            "72": {"vises": False}, "73": {"vises": True, "privat": True, "navn": "Marine Eksempelsdatter", "foedt": None, "doed": None, "aegtefaeller": [], "foraeldre": []}}}
+                            "72": {"vises": False}, "73": {"vises": True, "skjult": False, "navn": "Marine Eksempelsdatter", "foedt": None, "doed": None, "aegtefaeller": [], "foraeldre": []}}}
     return {"import_id": udvaelg["import_id"], "koersel": 1, "gate_a": gate_a, "gate_b": gate_b, "godkendelse": udvaelg, "tillaeg": tillaeg,
-            "navnepar": [{"barn": "II-8", "foraelder": "I-6"}], "visning": visning, "doedsgraense": G,
+            "par": [_par("I-2", "I-1"), _par("II-7", "I-4")], "navnepar": [{"barn": "II-8", "foraelder": "I-6"}], "visning": visning, "doedsgraense": G,
             "profiler": [{"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in PROFILER]}
 
 
@@ -207,6 +213,66 @@ def test_kandidat_der_ikke_er_registreret_som_afdoed_vises_kun_med_nummer():
     assert v["spaerret"]   # kæden ville stoppe med KAEDE_MAALPERSON_IKKE_AFDOED
 
 
+def test_skjult_kandidat_kan_ikke_vaelges_for_en_aegtefaelle_men_for_en_hovedpost():
+    """Importen må ikke røre en skjult persons familie (KAEDE_MAALPERSON_SKJULT); en hovedpost får kun at vide, hvem den handler om."""
+    k = kilder()
+    k["visning"]["personer"]["73"]["skjult"] = k["visning"]["personer"]["71"]["skjult"] = True
+    a = ark(k)
+    v = {x["valg"]: x for q in spm(a, "identitet") for x in q["valg"] if x["valg"].startswith("kort_samme")}
+    assert "skjult for læserne" in v["kort_samme:73"]["spaerret"] and "Opret ikke personen" in v["kort_samme:73"]["spaerret"]
+    assert not v["kort_samme:71"].get("spaerret")
+    q, = spm(a, "identitet", persona_key=MARINE)
+    assert q["binding_sha256"] != spm(ark(), "identitet", persona_key=MARINE)[0]["binding_sha256"]
+
+
+def test_kortet_siger_hvilke_forbindelser_der_skal_laves_i_redaktionen():
+    """Reviewets fund 1: samme person på en hovedpost udelader familien; kortet nævner børn, forældre og ægteskaber ved navn og post."""
+    q, = spm(ark(), "identitet", persona_key=P + "I-1")
+    assert q["forbindelser"] == ["Barn: Bodil Prøvesdatter (post I-2)", "Ægteskab med Marine Eksempelsdatter"]
+    k = kilder()
+    k["par"].append(_par("I-1", "II-7"))
+    q2, = spm(ark(k), "identitet", persona_key=P + "I-1")
+    assert "Forælder: Folmer Prøvesen (post II-7)" in q2["forbindelser"] and q2["binding_sha256"] != q["binding_sha256"]
+    foer = kilder()   # i prod findes ægtefællernes navne først efter hovedgodkendelsen: antallet vises, og svaret kan stadig genbruges
+    foer.update(gate_b=None, tillaeg=None)
+    q3, = spm(ark(foer), "identitet", persona_key=P + "I-1")
+    assert "1 ægteskab" in q3["forbindelser"] and q3["binding_sha256"] == q["binding_sha256"]
+    assert spm(ark(), "identitet", persona_key=P + "I-3")[0]["forbindelser"] == []   # ingen kandidat: intet at vælge
+
+
+def test_proeven_forudser_de_forbindelser_importen_udelader():
+    k, a = kilder(), ark()
+    opgaver = []
+    pakke, _ = ka.pakke_af_svar(a, svarfil(a, {**alle(a), _id(a, "identitet", persona_key=P + "I-1"): "kort_samme:71", _id(a, "identitet", persona_key=MARINE): "kort_samme:73"},
+                                           GRP(a)), aktuelt=a)
+    assert ka.proev(k, pakke, opgaver) == []
+    assert opgaver == [{"art": "foraelder_mangler", "barn": "I-2", "foraelder": "I-1", "findes": ["I-1"]}, {"art": "aegteskab_mangler", "post": "I-1", "antal": 1}]
+
+
+def test_boern_fra_forskellige_steder_i_teksten_opdages_af_proeven():
+    k = kilder()
+    andet = _par("I-3", "I-1")
+    andet["vaerdi"]["klausuler"][0]["char_from"] = 5
+    k["par"].append(andet)
+    a = ark(k)
+    pakke, _ = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_FAMILIE_UENS_KLAUSULER"):
+        ka.proev(k, pakke)
+
+
+def test_kilder_uden_par_afvises():
+    k = kilder()
+    del k["par"]
+    with pytest.raises(ka.ArkFejl, match="ARK_KILDER_UGYLDIGE"):
+        ark(k)
+
+
+def test_svarenes_tekst_lover_ikke_mere_end_importen_goer():
+    """Reviewets fund 3: importen skriver intet på en person, der findes i forvejen, og kun oprettelsespostens oplysninger kommer på siden."""
+    tekst = json.dumps([[v["tekst"], v["konsekvens"]] for q in spm(ark()) for v in q["valg"]], ensure_ascii=False)
+    assert "lægges på" not in tekst and "føjes intet til siden" in tekst
+
+
 def test_visningen_laeser_kun_og_maskerer_selv():
     sql = re.sub(r"--.*", "", ka.VISNING_SQL.read_text(encoding="utf-8"))
     assert "BEGIN READ ONLY;" in sql and sql.rstrip().endswith("ROLLBACK;")
@@ -223,7 +289,8 @@ def test_ukendt_person_maskeres():
 
 def test_doedskort_forklarer_at_afdoed_goer_synlig():
     q, = spm(ark(), "doedsgrundlag", record_key="I-2")
-    assert "synlig for alle" in q["valg"][0]["konsekvens"] and q["valg"][0]["valg"] == "afdoed"
+    # »også uden login« gælder i dag; formuleringen følger person_offentlig og er ikke et løfte om fremtidens adgang (beslutning 22/12)
+    assert "synlig for læserne" in q["valg"][0]["konsekvens"] and "uden login" in q["valg"][0]["konsekvens"] and q["valg"][0]["valg"] == "afdoed"
 
 
 def test_kort_uden_bogens_tekst_stilles_ikke():
@@ -549,7 +616,7 @@ def _mappe(tmp_path, k=None):
     w(kn / "gate-B.json", k["gate_b"])
     w(kn / "godkendelse-grundlag.json", {"udvaelg": k["godkendelse"], "par": []})
     w(kn / "tillaeg-grundlag.json", k["tillaeg"])
-    w(tmp_path / "input.json", {"disposition": [], "par": [], "navnepar": k["navnepar"], "grundlag": {"import_id": k["import_id"], "krydstjek_afgoerelser_sha256": None}})
+    w(tmp_path / "input.json", {"disposition": [], "par": k["par"], "navnepar": k["navnepar"], "grundlag": {"import_id": k["import_id"], "krydstjek_afgoerelser_sha256": None}})
     return basis / "kaede.json", tmp_path / "input.json"
 
 

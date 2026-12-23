@@ -6,9 +6,10 @@
 --   * personaer  {persona_key: {id, navn, foedt, doed}} for importens egne personaer; samme valg af navn og årstal som gatens input
 --                (private.identity_candidate_input)
 --   * slaegter   {slug: navn} for de slægter, importen selv har indsat
---   * personer   {person_id: {vises: false} | {vises: true, privat, navn, foedt, doed, aegtefaeller, foraeldre}}. Maskeringen sker HER: kun en person, der
+--   * personer   {person_id: {vises: false} | {vises: true, skjult, navn, foedt, doed, aegtefaeller, foraeldre}}. Maskeringen sker HER: kun en person, der
 --                er registreret som afdød (levende = false), har andet end `vises`; NULL og ukendte id'er tæller som »kan være nulevende«, og en ægtefælle
---                eller forælder, der ikke selv er registreret som afdød, er udeladt. `privat` er en afdød, redaktionen har skjult for læserne.
+--                eller forælder, der ikke selv er registreret som afdød, er udeladt. `skjult` er en afdød, læserne ikke kan se
+--                (public.person_offentlig, samme regel som maalperson_kontrol.sql).
 \set QUIET on
 BEGIN READ ONLY;
 WITH i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid),
@@ -39,7 +40,7 @@ pa AS (SELECT ps.id, ps.persona_key,
               (SELECT fo.v FROM fo WHERE fo.id = ps.id AND fo.predicate = 'person.death') AS doed
          FROM ps),
 oe AS (SELECT DISTINCT v::bigint AS id FROM jsonb_array_elements_text(:'personer'::jsonb) v),
-maa AS (SELECT p.id, p.privat, p.visning_navn, p.visning_foedt, p.visning_doed FROM public.person p WHERE p.levende = false),
+maa AS (SELECT p.id, NOT public.person_offentlig(p.id) AS skjult, p.visning_navn, p.visning_foedt, p.visning_doed FROM public.person p WHERE p.levende = false),
 sl AS (SELECT s.slug, s.navn FROM public.slaegt s
         WHERE EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'slaegt' AND w.op = 'INSERT'
                          AND w.pk = jsonb_build_object('id', s.id)))
@@ -48,7 +49,7 @@ SELECT jsonb_build_object(
   'personaer', coalesce((SELECT jsonb_object_agg(pa.persona_key, jsonb_build_object('id', pa.id, 'navn', pa.navn, 'foedt', pa.foedt, 'doed', pa.doed)) FROM pa), '{}'::jsonb),
   'slaegter', coalesce((SELECT jsonb_object_agg(sl.slug, sl.navn) FROM sl), '{}'::jsonb),
   'personer', coalesce((SELECT jsonb_object_agg(oe.id::text, CASE WHEN maa.id IS NULL THEN jsonb_build_object('vises', false) ELSE jsonb_build_object(
-      'vises', true, 'privat', coalesce(maa.privat, false), 'navn', maa.visning_navn, 'foedt', maa.visning_foedt, 'doed', maa.visning_doed,
+      'vises', true, 'skjult', maa.skjult, 'navn', maa.visning_navn, 'foedt', maa.visning_foedt, 'doed', maa.visning_doed,
       'aegtefaeller', coalesce((SELECT jsonb_agg(DISTINCT m2.visning_navn) FROM public.family_member a JOIN public.family_member b ON b.family_id = a.family_id
                                  AND b.rolle = 'partner' AND b.person_id <> a.person_id JOIN maa m2 ON m2.id = b.person_id
                                 WHERE a.person_id = maa.id AND a.rolle = 'partner' AND m2.visning_navn IS NOT NULL), '[]'::jsonb),
