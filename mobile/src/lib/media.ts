@@ -50,36 +50,58 @@ export function useMediaAuthEpoch(): number {
   );
 }
 
-// Signér en batch stier i ét kald; path→url. Tolerant (fejl → udeladt). Bruger cache.
+// Igangværende signeringer pr. epoke og sti: flere kort med samme våben, der tegnes samtidig, deler ét kald og én URL.
+const igang = new Map<string, Promise<Map<string, string>>>();
+
+// Signér en batch stier i ét kald; path→url. Tolerant (fejl → udeladt). Bruger cache. Deler igangværende kald.
 export async function signPaths(paths: string[], epoch = authEpoch): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const now = Date.now();
   const need: string[] = [];
+  const vent = new Map<string, Promise<Map<string, string>>>();
   for (const p of new Set(paths.filter(Boolean))) {
     const cacheKey = `${epoch}\u0000${p}`;
     const c = cache.get(cacheKey);
+    const faelles = igang.get(cacheKey);
     if (c && c.exp > now) {
       out.set(p, c.url);
       urlTilSti.set(c.url, { sti: p, epoch });
     }
+    else if (faelles) vent.set(p, faelles);
     else need.push(p);
   }
   if (need.length && supabase) {
-    try {
-      const { data, error } = await supabase.storage.from('media').createSignedUrls(need, SIGN_TTL);
-      if (error) console.warn('[media] signering fejlede:', error);
-      else
-        for (const row of data ?? []) {
-          if (row.signedUrl && row.path) {
-            out.set(row.path, row.signedUrl);
-            const cacheKey = `${epoch}\u0000${row.path}`;
-            cache.set(cacheKey, { url: row.signedUrl, exp: now + CACHE_TTL * 1000 });
-            urlTilSti.set(row.signedUrl, { sti: row.path, epoch });
-          }
-        }
-    } catch (e) {
-      console.warn('[media] signering kastede:', e);
+    const kald = hentSignaturer(need, epoch, now);
+    for (const p of need) {
+      igang.set(`${epoch}\u0000${p}`, kald);
+      vent.set(p, kald);
     }
+    void kald.finally(() => { for (const p of need) igang.delete(`${epoch}\u0000${p}`); });
+  }
+  for (const [p, kald] of vent) {
+    const url = (await kald).get(p);
+    if (url) out.set(p, url);
+  }
+  return out;
+}
+
+// Selve kaldet; kaster aldrig (fejl → tomt svar).
+async function hentSignaturer(need: string[], epoch: number, now: number): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!supabase) return out;
+  try {
+    const { data, error } = await supabase.storage.from('media').createSignedUrls(need, SIGN_TTL);
+    if (error) console.warn('[media] signering fejlede:', error);
+    else
+      for (const row of data ?? []) {
+        if (row.signedUrl && row.path) {
+          out.set(row.path, row.signedUrl);
+          cache.set(`${epoch}\u0000${row.path}`, { url: row.signedUrl, exp: now + CACHE_TTL * 1000 });
+          urlTilSti.set(row.signedUrl, { sti: row.path, epoch });
+        }
+      }
+  } catch (e) {
+    console.warn('[media] signering kastede:', e);
   }
   return out;
 }
