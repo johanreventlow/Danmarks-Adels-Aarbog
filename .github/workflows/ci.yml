@@ -994,6 +994,10 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # ba76542d = main efter PR #853: prods SQL efter 23/12 §110.
         run: bash tests/sql/test-person-kreds-622-upgrade.sh ci_person_kreds_622 ba76542d22228f34937307524064fe74b906392e
+      - name: Opgradering fra prods skema (redaktion-etape2 · tilbagerulning og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har.
+        run: bash tests/sql/test-redaktion-etape2-upgrade.sh ci_redaktion_etape2
       - name: Personens kreds · samme rækker som den fulde model, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
