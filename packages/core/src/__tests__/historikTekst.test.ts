@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HISTORIK_FELTNAVN, HISTORIK_TEKSTHAENDELSER, historikLinje, historikTekst } from '../historikTekst';
-import { fortrydValg, type HistorikLinje, type HistorikSaet } from '../fortrydelse';
+import { HISTORIK_FELTNAVN, HISTORIK_HANDLINGER, HISTORIK_TEKSTHAENDELSER, historikLinje, historikTekst } from '../historikTekst';
+import { fortrydValg, HANDLINGER_MED_FORTRYD, HANDLINGER_UDEN_FORTRYD, type HistorikLinje, type HistorikSaet } from '../fortrydelse';
 
 const ROD = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -79,8 +79,29 @@ const DB_FORMER: Array<[HistorikLinje, string]> = [
   [l('relation', 'UPDATE', 'ejer', 'Eva Eksempel', 'ejer', 'Eva Eksempel', 'Eva Eksempel'), 'Rettede kilden til forbindelse (Eva Eksempel, ejer)'],
 ];
 
+// #842: koder, første placering og ens værdier.
+const ORDLYD: Array<[HistorikLinje, string]> = [
+  [l('relation', 'INSERT', 'hører_under', 'Eksempelholm', 'hører_under', null, 'Eksempelholm'), 'Tilføjede forbindelse: Eksempelholm, hører under'],
+  [l('relation', 'DELETE', 'samme_som', 'Anna Eksempel', 'samme_som', 'Anna Eksempel', null), 'Slettede forbindelse: Anna Eksempel, samme person'],
+  [l('relation', 'INSERT', 'ikke_samme_som', 'Anna Eksempel', 'ikke_samme_som', null, null), 'Tilføjede forbindelse: Anna Eksempel, ikke samme person'],
+  [l('relation', 'UPDATE', 'sammenlagt_i', 'Eksempelgård', 'tekst', null, null), 'Rettede forbindelse (Eksempelgård, sammenlagt): tekst ændret'],
+  [l('relation', 'UPDATE', 'hører_under', 'Eksempelholm', 'hører_under', 'Eksempelgård', 'Eksempelholm'), 'Rettede forbindelse (hører under): Eksempelgård → Eksempelholm'],
+  [l('relation', 'UPDATE', 'gren_af', null, 'rolle', 'gren_af', 'ejer'), 'Rettede forbindelse (gren af), rolle: gren af → ejer'],
+  [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'erhvervelsesmaade', null, 'knyttet_til_ejendom'), 'Rettede forbindelse (Eksempelgård, ejer), erhvervelsesmåde: nu knyttet til ejendom'],
+  [l('familie', 'INSERT', 'adopteret_barn', 'Bent Eksempel', 'adopteret_barn', null, null), 'Tilføjede familieforbindelse: Bent Eksempel, adopteret barn'],
+  // En rolle uden for listen (bogens embeder) vises, som den står; også ord, som ethvert objekt kender.
+  [l('relation', 'INSERT', 'constructor', 'Eksempelgård', 'constructor', null, null), 'Tilføjede forbindelse: Eksempelgård, constructor'],
+  // Et navn er ikke en kode, heller ikke når det ligner en.
+  [l('gods', 'INSERT', null, null, 'navn', null, 'gren_af'), 'Tilføjede gods: gren_af'],
+  [l('sted', 'UPDATE', null, null, 'lat', null, '55.1'), 'Satte punktet på kortet'],
+  [l('sted', 'UPDATE', null, null, 'lon', null, '10.2'), 'Satte punktet på kortet'],
+  [l('sted', 'UPDATE', null, null, 'lat', '55.1', null), 'Fjernede punktet på kortet'],
+  [l('gods', 'UPDATE', null, null, 'sted_id', 'Eksempelby', 'Eksempelby'), 'Rettede gods, sted: Eksempelby (vises ens før og efter)'],
+  [l('gods', 'UPDATE', null, null, 'navn', 'Eksempelgård', 'Eksempelgård'), 'Rettede gods, navn: Eksempelgård (vises ens før og efter)'],
+];
+
 describe('historikLinje', () => {
-  for (const [linje, tekst] of [...TABEL, ...RETTELSER, ...DB_FORMER]) {
+  for (const [linje, tekst] of [...TABEL, ...RETTELSER, ...DB_FORMER, ...ORDLYD]) {
     it(`${linje.slags} ${linje.op} ${linje.felt}: ${tekst}`, () => expect(historikLinje(linje)).toBe(tekst));
   }
 
@@ -111,6 +132,10 @@ describe('historikTekst', () => {
   it('lat og lon i samme sæt giver én linje', () => {
     const ls = [l('sted', 'UPDATE', null, null, 'lat', '1', '2'), l('sted', 'UPDATE', null, null, 'lon', '3', '4')];
     expect(historikTekst(saet({ linjer: ls, antal_linjer: 2 }))).toEqual({ overskrift: 'Flyttede punktet på kortet', linjer: [], flere: 0 });
+  });
+  it('en første placering giver også kun én linje', () => {
+    const ls = [l('sted', 'UPDATE', null, null, 'lat', null, '2'), l('sted', 'UPDATE', null, null, 'lon', null, '4')];
+    expect(historikTekst(saet({ linjer: ls, antal_linjer: 2 }))).toEqual({ overskrift: 'Satte punktet på kortet', linjer: [], flere: 0 });
   });
   it('flere = antal_linjer minus de viste', () => {
     const ls = Array.from({ length: 10 }, () => l('tekst', 'UPDATE', null, null, 'tekst', null, null));
@@ -193,8 +218,16 @@ describe('publicering uden linjer i kildens historik', () => {
     expect(historikTekst(saet({ handling: 'red_publicer_udgave', linjer: [], antal_linjer: 0, poster: [] })).overskrift)
       .toBe('Publicerede personer');
   });
-  it('andre handlinger uden linjer hedder fortsat »Ændring«', () => {
-    expect(historikTekst(saet({ handling: 'red_set_koen', linjer: [], antal_linjer: 0, poster: [post(-1)] })).overskrift).toBe('Ændring');
+  it('andre handlinger uden linjer siger, hvad der blev gjort (#842)', () => {
+    const uden = (handling: string) => historikTekst(saet({ handling, linjer: [], antal_linjer: 0, poster: [post(-1)] })).overskrift;
+    expect(uden('red_set_koen')).toBe('Rettede en persons køn');
+    expect(uden('red_set_story_kilder')).toBe('Rettede kilderne til en historie');
+    expect(uden('red_saet_portraet')).toBe('Ændrede valget af portræt');
+    expect(uden('red_ny_ting')).toBe('Ændring');
+  });
+  it('en fortrydelse og en teksthændelse går forud for handlingen', () => {
+    expect(historikTekst(saet({ handling: 'red_set_koen', reverterer_id: -2 })).overskrift).toBe('Fortrydelse af en tidligere ændring');
+    expect(historikTekst(saet({ handling: 'red_upsert_narrativ', tekstpublicering: [pub('published')] })).overskrift).toBe('Tekst publiceret');
   });
 });
 
@@ -213,6 +246,21 @@ describe('drift mod databasen', () => {
     const typer = [...(check?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
     expect(typer).toHaveLength(11);
     expect(Object.keys(HISTORIK_TEKSTHAENDELSER).sort()).toEqual(typer.sort());
+  });
+  it('hver handling har sin egen sætning uden koder', () => {
+    const egne = [...HANDLINGER_MED_FORTRYD, ...HANDLINGER_UDEN_FORTRYD].filter((h) => !h.startsWith('red_publicer_'));
+    expect(Object.keys(HISTORIK_HANDLINGER).sort()).toEqual(egne.sort());
+    for (const [h, tekst] of Object.entries(HISTORIK_HANDLINGER)) expect(tekst, h).toMatch(/^[A-ZÆØÅ][^_]+$/);
+  });
+  it('hver rolle med understreg, som historikken må vise, er oversat', () => {
+    const ord = schema.slice(schema.indexOf('), kendt_ord AS MATERIALIZED (', start), schema.indexOf('), bekraeftet AS MATERIALIZED (', start));
+    const koder = [...ord.matchAll(/\('(rolle|erhvervelsesmaade)', '([^']+_[^']+)'\)/g)];
+    const vokabular = [...schema.matchAll(/\('(rolle)',\s*'([^' ]+_[^' ]+)',/g)];
+    expect(koder.length).toBeGreaterThan(5); // hører_under er med, selv om \w ikke kender ø
+    for (const [, felt, kode] of [...koder, ...vokabular]) {
+      const tekst = historikLinje(l('relation', 'UPDATE', null, null, felt, kode, null));
+      expect(tekst, kode).not.toContain('_');
+    }
   });
   it('hvert felt har et dansk navn', () => {
     for (const f of [...felter, 'dato', 'periode', 'tekst']) expect(HISTORIK_FELTNAVN[f], f).toBeTruthy();
