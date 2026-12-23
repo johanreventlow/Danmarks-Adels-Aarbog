@@ -1,0 +1,304 @@
+#!/usr/bin/env bash
+# Hele sikkerhedskopien fra ende til anden med rigtige programmer (pg_dump, pg_restore, psql, age, sftp) på LOKALE, opdigtede data.
+# Aldrig mod prod, en server ude på nettet eller brugerens nøgler og mapper. Fra repo-roden:
+#   bash tools/sikkerhedskopi/proev-lokalt.sh
+# Kræver macOS, age, PostgreSQL 17 og en lokal superbruger over unix-socket. Kører ikke i CI.
+# Alt ligger i en ny mktemp-mappe. To baser, sk_test_<tilfældigt>_a og _b, oprettes og fjernes igen; andre baser røres ikke.
+set -euo pipefail
+umask 077
+
+stop() { echo "STOP PROEV: $1" >&2; exit 1; }
+
+# Kun den lokale socket: intet fra miljøet må pege et andet sted hen.
+for v in $(compgen -e | grep '^PG' || true); do unset "$v"; done
+
+B=/opt/homebrew/bin
+for p in $B/python3 $B/psql $B/createdb $B/dropdb $B/pg_dump $B/pg_restore $B/age $B/age-keygen /usr/bin/sftp \
+         /usr/libexec/sftp-server /usr/bin/tmutil /usr/bin/caffeinate /bin/zsh; do
+  [ -x "$p" ] || stop "$p mangler"
+done
+$B/python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' || stop "$B/python3 er ældre end 3.11"
+
+REPO=$(cd "$(dirname "$0")/../.." && pwd -P)
+SK=$REPO/tools/sikkerhedskopi/sikkerhedskopi.zsh
+[ -f "$SK" ] && [ -f "$REPO/schema.sql" ] || stop "scriptet ligger ikke i et checkout af repoet"
+
+T=''; BASE_A=''; BASE_B=''; SERVER_PID=''; KOPI_PID=''
+ryd() {
+  local rest=0 base
+  trap '' INT TERM HUP
+  [ -z "$KOPI_PID" ] || kill -9 "$KOPI_PID" 2>/dev/null || true
+  [ -z "$SERVER_PID" ] || { kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; }
+  for base in $BASE_A $BASE_B; do  # kun navne, denne kørsel selv har oprettet
+    $B/dropdb --force "$base" || { echo "HUSK: basen $base ligger stadig; fjern den med: dropdb $base" >&2; rest=1; }
+  done
+  [ -z "$T" ] || rm -rf "$T" || rest=1
+  KOPI_PID=''; SERVER_PID=''; BASE_A=''; BASE_B=''; T=''
+  return $rest
+}
+trap 'ryd || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/sk-proev.XXXXXX")
+T=$(cd "$T" && pwd -P)
+mkdir "$T/hjem" "$T/server" "$T/storage"
+export HOME=$T/hjem  # psql og zsh må ikke læse brugerens egne filer
+
+q() { $B/psql -X -q -w -At -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
+[ "$(q postgres -c 'SELECT inet_server_addr() IS NULL')" = t ] || stop "forbindelsen er ikke en lokal socket"
+[ "$(q postgres -c 'SELECT rolsuper FROM pg_roles WHERE rolname = current_user')" = t ] || stop "der kræves en lokal superbruger"
+
+# ---------- Baser ----------
+tilfaeldig=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+a=sk_test_${tilfaeldig}_a
+b=sk_test_${tilfaeldig}_b
+[ "$(q postgres -c "SELECT count(*) FROM pg_database WHERE datname IN ('$a', '$b')")" = 0 ] || stop "$a eller $b findes allerede"
+$B/createdb "$a"; BASE_A=$a
+for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql; do
+  q "$a" -f "$REPO/$f" > "$T/skema.txt" 2>&1 || { tail -5 "$T/skema.txt" >&2; stop "$f kunne ikke indlæses"; }
+done
+
+# ---------- Opdigtede data og Storage-attrap ----------
+# To bøtter, der kun adskiller sig ved store og små bogstaver; ét klart medie mangler sin fil; én fil har intet medie.
+cat > "$T/data.py" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+mappe = Path(sys.argv[1])
+filer = [("media", "portraet et.jpg"), ("media", "æøå/portraet to.jpg"), ("media", "thumb/et.jpg"),
+         ("Media", "portraet tre.jpg"), ("Media", "uden medie.jpg")]
+manifest = []
+for nr, (boette, sti) in enumerate(filer):
+    indhold = f"opdigtet billede {nr}\n".encode() * (1000 + nr)
+    (mappe / "storage" / str(nr)).write_bytes(indhold)
+    manifest.append({"boette": boette, "sti": sti, "fil": str(nr)})
+(mappe / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False))
+
+
+def medie(nr, boette, sti, status="klar"):
+    fil = mappe / "storage" / str(nr)
+    stoerrelse = fil.stat().st_size if status == "klar" else "NULL"
+    sha = f"'{hashlib.sha256(fil.read_bytes()).hexdigest()}'" if status == "klar" and fil.exists() else "NULL"
+    return (f"INSERT INTO media(id, slags, titel, bucket, storage_path, byte_size, sha256, upload_status) "
+            f"VALUES ({nr + 1}, 'portræt', 'Opdigtet billede', '{boette}', '{sti}', {stoerrelse}, {sha}, '{status}');")
+
+
+sql = ["INSERT INTO auth.users(id, email) VALUES ('00000000-0000-0000-0000-000000000001', 'opdigtet@example.invalid');",
+       "INSERT INTO person(visning_navn) SELECT 'Opdigtet Person ' || g FROM generate_series(1, 40) g;",
+       "INSERT INTO fact(subjekt_type, subjekt_id, faktatype) SELECT 'person', id, f FROM person, unnest(ARRAY['navn', 'fødsel']) f;",
+       medie(0, *filer[0]), medie(1, *filer[1]), medie(3, *filer[3]),
+       "INSERT INTO media(id, slags, bucket, storage_path, byte_size, upload_status) VALUES (20, 'portræt', 'media', 'mangler.jpg', 1, 'klar'), "
+       "(21, 'portræt', 'media', 'kladde.jpg', NULL, 'kladde');",
+       f"INSERT INTO media_variant(media_id, tier, storage_path, byte_size) VALUES (1, 'thumb', 'thumb/et.jpg', "
+       f"{(mappe / 'storage' / '2').stat().st_size});",
+       "INSERT INTO change_set(operation) SELECT 'opdigtet' FROM generate_series(1, 3);",
+       "INSERT INTO change_event(change_set_id, seq, tabel, row_pk, op) "
+       "SELECT id, 1, 'person', jsonb_build_object('id', id), 'UPDATE' FROM change_set;"]
+(mappe / "data.sql").write_text("\n".join(sql) + "\n")
+PY
+$B/python3 -I "$T/data.py" "$T"
+q "$a" -1 -f "$T/data.sql" > "$T/data.txt" 2>&1 || { tail -5 "$T/data.txt" >&2; stop "de opdigtede data kunne ikke indlæses"; }
+
+# Kun de tre kald, sikkerhedskopien bruger. Findes filen »langsom«, venter en filhentning, og »venter« viser det.
+cat > "$T/attrap_storage.py" <<'PY'
+import json
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote
+
+mappe = Path(sys.argv[1])
+manifest = json.loads((mappe / "manifest.json").read_text())
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def svar(self, status, krop):
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(krop)))
+        self.end_headers()
+        self.wfile.write(krop)
+
+    def do_GET(self):
+        if self.path == "/storage/v1/bucket":
+            return self.svar(200, json.dumps([{"id": b} for b in sorted({f["boette"] for f in manifest})]).encode())
+        boette, sti = unquote(self.path).removeprefix("/storage/v1/object/").split("/", 1)
+        while (mappe / "langsom").exists():
+            (mappe / "venter").touch()
+            time.sleep(0.1)
+        for f in manifest:
+            if (f["boette"], f["sti"]) == (boette, sti):
+                return self.svar(200, (mappe / "storage" / f["fil"]).read_bytes())
+        self.svar(404, b"{}")
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        boette = unquote(self.path).rsplit("/", 1)[1]
+        navne = [{"name": f["sti"]} for f in manifest if f["boette"] == boette]
+        self.svar(200, json.dumps({"objects": navne, "hasNext": False}).encode())
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+server.handle_error = lambda *a: None  # den dræbte kopi lukker forbindelsen
+(mappe / "port.ny").write_text(str(server.server_port))
+(mappe / "port.ny").rename(mappe / "port")
+server.serve_forever()
+PY
+$B/python3 -I "$T/attrap_storage.py" "$T" 2> "$T/storage.fejl" &
+SERVER_PID=$!
+for _ in $(seq 600); do [ -f "$T/port" ] && break; sleep 0.1; done
+[ -f "$T/port" ] || { cat "$T/storage.fejl" >&2; stop "Storage-attrappen startede ikke"; }
+
+$B/age-keygen -o "$T/age.key" 2> /dev/null
+MILJOE=(HOME="$T/hjem" PATH=/usr/bin:/bin SIKKERHEDSKOPI_TEST=1 SIKKERHEDSKOPI_ROD="$T/rod" PGDATABASE="$a"
+        SUPABASE_URL="http://127.0.0.1:$(cat "$T/port")" SUPABASE_SERVICE_ROLE=opdigtet-noegle
+        SFTP_HOST=127.0.0.1 SFTP_USER=proeve SFTP_DIR="$T/server" SFTP_KEY="$T/ingen-ssh-noegle"
+        SIKKERHEDSKOPI_AGE_NOEGLE="$T/age.key" SIKKERHEDSKOPI_AGE_MODTAGER="$($B/age-keygen -y "$T/age.key")")
+LOKAL=$T/rod/kopier
+FJERN=$T/server/sikkerhedskopi
+
+# <forventet exit> <forventet tekst> <kommando …>. Hver linje skal have en kendt form og må ikke rumme data.
+n=0; UD=''
+sk() {
+  local kode=$1 tekst=$2 rc=0
+  shift 2
+  n=$((n + 1)); UD=$T/ud-$n.txt
+  env -i "${MILJOE[@]}" /bin/zsh "$SK" "$@" > "$UD" 2>&1 || rc=$?
+  sed "s|$T|<mappe>|g; s/^/    /" "$UD"
+  [ "$rc" = "$kode" ] || stop "»$1« gav exit $rc, forventede $kode"
+  grep -qF -- "$tekst" "$UD" || stop "»$1« skrev ikke »$tekst«"
+  ! grep -qvE '^(OK|ANTAL|BEMÆRK|STOP|SLETTET)[ :]' "$UD" || stop "»$1« skrev en linje med en ukendt form"
+  ! grep -qE 'Opdigtet|portraet|opdigtet-noegle|\.jpg' "$UD" || stop "»$1« skrev data eller en hemmelighed"
+}
+ok() { echo "OK $1"; }
+navn_i() { grep -oE 'daa-kopi-[0-9]{8}T[0-9]{6}Z\.tar\.age' "$UD" | head -1; }
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+hel() {  # <navn> <sha256>: kopien og kvitteringen er der begge steder, og indholdet er uændret
+  [ "$(sha "$LOKAL/$1")" = "$2" ] && [ "$(sha "$FJERN/$1")" = "$2" ] || stop "kopien $1 er væk eller ændret"
+  cmp -s "$LOKAL/$1.json" "$FJERN/$1.json" || stop "kvitteringerne til $1 er ikke ens"
+}
+ingen_klartekst() { [ -z "$(find "$T/rod/arbejde" -mindepth 1 2>/dev/null)" ] || stop "der ligger rester i arbejde/"; }
+taelling() {  # <base>: antal rækker i hver tabel i public og private
+  q "$1" <<'SQL'
+SELECT format('SELECT %L || '' '' || count(*) FROM %I.%I', n.nspname || '.' || c.relname, n.nspname, c.relname)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname IN ('public', 'private') AND c.relkind IN ('r', 'p') ORDER BY n.nspname, c.relname \gexec
+SQL
+}
+
+# ---------- To kopier, status og kraev-frisk ----------
+sk 1 'STOP INGEN_KOPI' status
+sk 0 'BEMÆRK MANGLER_I_STORAGE: 1' kopi
+k1=$(navn_i); s1=$(sha "$LOKAL/$k1")
+hel "$k1" "$s1"; ingen_klartekst
+sleep 1
+sk 0 'OK kopi: daa-kopi-' kopi
+k2=$(navn_i); s2=$(sha "$LOKAL/$k2")
+[ "$k1" != "$k2" ] || stop "de to kopier har samme navn"
+hel "$k1" "$s1"; hel "$k2" "$s2"; ingen_klartekst
+sk 0 "OK nyeste: $k2" status
+grep -qx 'ANTAL lokalt 2' "$UD" && grep -qx 'ANTAL server 2' "$UD" || stop "status tæller ikke to kopier begge steder"
+sk 0 'OK kopi_frisk: ' kraev-frisk
+ok "to kopier, status og kraev-frisk"
+
+# ---------- Udpakning og gendannelse ----------
+sk 0 "OK udpak: $k2" udpak "$k2" "$T/udpak"
+cat > "$T/tjek_udpak.py" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+mappe, udpak = Path(sys.argv[1]), Path(sys.argv[2])
+manifest = {(f["boette"], f["sti"]): (mappe / "storage" / f["fil"]).read_bytes()
+            for f in json.loads((mappe / "manifest.json").read_text())}
+pakket = {(f["boette"], f["sti"]): (udpak / "filer" / f["boette"] / nr).read_bytes()
+          for nr, f in json.loads((udpak / "indhold.json").read_text())["filer"].items()}
+sys.exit(pakket != manifest)
+PY
+$B/python3 -I "$T/tjek_udpak.py" "$T" "$T/udpak" || stop "de udpakkede filer er ikke dem, der ligger i Storage"
+# Som i runbooken: logningen slås fra på den nye base, før der kommer data i den.
+$B/createdb "$b"; BASE_B=$b
+for g in log_min_messages=panic log_min_error_statement=panic log_statement=none log_min_duration_statement=-1 \
+         log_min_duration_sample=-1 log_duration=off log_transaction_sample_rate=0 log_parameter_max_length_on_error=0; do
+  q "$b" -c "ALTER DATABASE $b SET ${g%%=*} = '${g#*=}'"
+done
+[ "$(q "$b" -c "SELECT current_setting('log_min_messages') || current_setting('log_min_error_statement') || current_setting('log_statement')")" = panicpanicnone ] \
+  || stop "logningen kunne ikke slås fra"
+rc=0
+LC_ALL=C $B/pg_restore --no-owner -d "$b" "$T/udpak/db.dump" > /dev/null 2> "$T/restore.fejl" || rc=$?
+(( rc == 0 )) || { (( rc == 1 )) && grep -q '^pg_restore: warning: errors ignored on restore: ' "$T/restore.fejl"; } \
+  || stop "pg_restore nåede ikke til ende, exit $rc"
+! grep -qE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' "$T/restore.fejl" || stop "gendannelsen ramte fejl i public eller private"
+echo "ANTAL restore_fejl $(grep -c '^pg_restore: error:' "$T/restore.fejl" || true)"
+taelling "$a" > "$T/antal_a"
+taelling "$b" > "$T/antal_b"
+diff "$T/antal_a" "$T/antal_b" || stop "antallet af rækker er ikke det samme efter gendannelsen"
+[ "$(wc -l < "$T/antal_a")" -gt 50 ] && grep -qx 'public.person 40' "$T/antal_a" && grep -qx 'public.fact 80' "$T/antal_a" \
+  || stop "tællingen dækker ikke de forventede tabeller"
+[ "$(q "$b" -c 'SELECT count(*) FROM auth.users')" = 1 ] || stop "kontoen kom ikke med"
+ok "gendannet: $(wc -l < "$T/antal_b" | tr -d ' ') tabeller i public og private har samme antal rækker"
+rm -rf "$T/udpak"
+
+q "$a" -c "INSERT INTO change_set(operation) VALUES ('opdigtet')"
+sk 1 'STOP KOPI_NYE_DATA' kraev-frisk
+ok "kraev-frisk ser nye ændringer"
+
+# ---------- kill -9 midt i en kopi ----------
+sleep 1
+touch "$T/langsom"
+env -i "${MILJOE[@]}" /bin/zsh "$SK" kopi > "$T/ud-draebt.txt" 2>&1 &
+KOPI_PID=$!
+for _ in $(seq 600); do
+  [ -f "$T/venter" ] && break
+  kill -0 "$KOPI_PID" 2>/dev/null || stop "kopien sluttede, før den kunne dræbes"
+  sleep 0.2
+done
+[ -f "$T/venter" ] || stop "kopien nåede ikke til billederne"
+kill -9 "$KOPI_PID"
+wait "$KOPI_PID" 2>/dev/null || true
+KOPI_PID=''
+rm "$T/langsom"
+[ -n "$(find "$T/rod/arbejde" -name db.dump)" ] || stop "der lå ingen klartekst efter kill -9, så prøven viser intet"
+hel "$k1" "$s1"; hel "$k2" "$s2"
+ok "efter kill -9 ligger der klartekst, og begge kopier er hele"
+sk 0 'SLETTET server: 1' kopi
+k3=$(navn_i); s3=$(sha "$LOKAL/$k3")
+ingen_klartekst
+# Sletteregel: ugens nyeste og månedens første beholdes, så den midterste af tre kopier fra samme dag fjernes.
+grep -qx 'SLETTET lokalt: 1' "$UD" || stop "den lokale oprydning skete ikke"
+hel "$k1" "$s1"; hel "$k3" "$s3"
+[ ! -e "$LOKAL/$k2" ] && [ ! -e "$FJERN/$k2" ] || stop "den midterste kopi ligger der stadig"
+diff <(ls -A "$LOKAL") <(ls -A "$FJERN") || stop "der ligger forskellige filer de to steder"
+ok "næste kørsel ryddede klarteksten væk og beholdt de kopier, reglen siger"
+
+# ---------- Fald og godkend (serverens rename skal overskrive kvitteringen) ----------
+q "$a" -c "DELETE FROM fact WHERE faktatype = 'fødsel'"
+sleep 1
+sk 1 'STOP FALD: fact' kopi
+k4=$(navn_i); s4=$(sha "$LOKAL/$k4")
+hel "$k4" "$s4"; hel "$k1" "$s1"; hel "$k3" "$s3"; ingen_klartekst
+sk 0 "BEMÆRK IKKE_GODKENDT: $k4" status
+sk 0 "OK godkend: $k4 er godkendt begge steder" godkend "$k4"
+hel "$k4" "$s4"
+grep -q '"godkendt": true' "$FJERN/$k4.json" || stop "serverens kvittering blev ikke overskrevet"
+sk 0 "OK nyeste: $k4" status
+ok "godkend har overskrevet kvitteringen begge steder"
+
+# ---------- Ny Mac: kopien findes kun på serveren ----------
+rm "$LOKAL/$k4" "$LOKAL/$k4.json"
+sk 0 'BEMÆRK KUN_SERVERENS_KVITTERING: 1' udpak "$k4" "$T/udpak-ny"
+[ "$(sha "$FJERN/$k4")" = "$s4" ] || stop "serverens kopi er ændret"
+$B/pg_restore -f /dev/null "$T/udpak-ny/db.dump" || stop "dumpet fra serveren kan ikke læses"
+ingen_klartekst
+ok "udpakning alene fra serveren"
+
+ryd || stop "oprydningen blev ikke færdig"
+trap - EXIT
+echo "OK proev-lokalt"
