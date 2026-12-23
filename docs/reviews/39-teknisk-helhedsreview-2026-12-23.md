@@ -6,7 +6,7 @@ redaktionen er ikke med; den får sit eget review (40), når etape 2 er bygget. 
 ## 1. Kort fortalt
 
 Koden er i god stand til det, den bruges til i dag: én slægt, én redaktør og gratis læsning. Alle tests består, fejl og
-tomme svar holdes for det meste adskilt, og databasen har stærke vagter. Der er ikke fundet noget kritisk, men ét sikkerhedsfunds alvor afventer en optælling i prod. Svaghederne viser sig, når der
+tomme svar holdes for det meste adskilt, og databasen har stærke vagter. Der er ikke fundet noget kritisk. Svaghederne viser sig, når der
 kommer **flere redaktører**, **flere slægter** eller **dårligt net på telefonen**, og når nogen skal **ændre databasen**.
 
 **1. Kan en ny udvikler eller Claude-session ændre koden uden at ødelægge noget?** Ja, i apperne. Ja, men dyrt, i databasen: en
@@ -216,7 +216,7 @@ R39-01, 02 og 04 står i afsnit 3. Desuden:
 
 ### 5.6 Sikkerhed og persondata
 
-Repoet er offentligt, så detaljerne er kun givet til projektejeren. **Intet kritisk fundet; alvoren af ét højt fund afventer en optælling i prod.** Der er ikke fundet nogen vej, hvor en gæst eller et medlem
+Repoet er offentligt, så detaljerne er kun givet til projektejeren. **Intet kritisk fundet.** Der er ikke fundet nogen vej, hvor en gæst eller et medlem
 selv kan hente en person, der er markeret nulevende, eller give sig selv redaktørens rettigheder.
 
 | Alvor | Nye | Kendte, stadig åbne |
@@ -377,5 +377,4 @@ Et forslag, ikke en beslutning. Sikkerhedsfundenes plads står i det materiale, 
 - **Importen:** kæden er ikke kørt, og de gamle SQL-ceremonier er ikke efterprøvet enkeltvis.
 - **Testdækning i procent** er ikke målt, og tests er ikke prøvet ved at ødelægge kode med vilje.
 - **Vercels og Supabases indstillinger**, og om der findes kopier uden for maskinen, kan ikke ses fra koden.
-- **Optællinger i prod:** kørt 23/12 (kun antal, læsende) mellem to små slægtsimporter, så tallene kan stige lidt. Én optælling mangler; den kan ændre
-  alvoren af ét sikkerhedsfund.
+- **Optællinger i prod** er kørt 23/12, kun som antal og med læseadgang. Antallet af filer uden medie og konti med totrinslogin er ikke talt.
