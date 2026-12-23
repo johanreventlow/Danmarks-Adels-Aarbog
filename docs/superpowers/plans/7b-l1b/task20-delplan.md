@@ -757,10 +757,26 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    ```
 
    Stopper kæden på et hårdt stop, så notér antallet, og afslut. Ret ikke data for at komme videre.
-8. **Hvor de rigtige kort besvares.** Ikke her og ikke i chatten. I Task 21 får projektejeren ét interaktivt HTML-ark pr. kortsæt (radioknapper, filter, gem/eksport), bygget lokalt af driverens kort og
-   de private filer `rygrad/k<n>-proeve/godkendelse-kort.json`, `godkendelse-huller.json`, `navnepar-kort.json` og `tillaeg-kort.json`. Arket findes ikke endnu; målingens tal afgør, hvor meget det skal kunne. Eksporten
-   bliver til kortafgørelser i L1b-pakken (nøgle og `input_sha256` fra kortet, rygradsprofilens `profile_id`), og pakkens sha godkendes, før kæden kører. Rækkefølgen er kædens: identitet A,
-   dødsgrundlag, slægt, dækningshuller, navnepar; efter S5 køn; efter udtrækket identitet B og ægtefællernes dødskort.
+8. **Hvor de rigtige kort besvares.** Ikke her og ikke i chatten: projektejeren får ét klikbart HTML-ark (`kort_ark.py`; ingen eksterne kald, 0600, intet forvalgt) med alle kort, samlet pr. person.
+   `byg` laver det af kædens frosne filer og en læse-kun visning (`kort_ark_visning.sql`, som selv maskerer enhver, der ikke er registreret som afdød); `indlaes` kontrollerer svarene og skriver
+   L1b-pakken. Pakken prøves mod kædens egne funktioner, før den skrives, og bærer arkets hash i hver `begrundelse`. Pakkens sha godkendes som før.
+
+   *Kan svar fra kopien bruges i prod?* Ja, for alle arter, når bogens tekst, S3-pakken og profilerne er de samme. Ingen sha rummer import-id, kørsel, batch-id eller id'er på importens egne personer.
+
+   | Kort | Sha'en binder | Stilles igen i prod, når |
+   |---|---|---|
+   | Dødskort | årstal, dødsfaktum, grænse, bogens tekst | en af dem er ændret |
+   | Slægt | postens nøgle og slægterne, **ikke teksten** | arkets egen binding afviger |
+   | Dækning (hovedpost, klausul) | **kun nøglen** | arkets egen binding afviger |
+   | Navnepar | nøglen og begge posters tekst | en af dem er ændret |
+   | Identitet A og B | navn, årstal, score og person-id for kandidaterne i basen | en kandidat er kommet til, ændret eller fjernet (kopiens person-id'er er prods) |
+
+   Kædens sha er altså ikke nok for slægt og dækning. Den mindste sikre ændring er arkets `binding_sha256` (nøgle, sha, bogens tekst, svarmuligheder, kandidater); kæden og databasen er uændrede.
+   I prod bygges arket igen, og `indlaes --ark <projektejerens> --aktuelt <prods>` tager kun de svar, hvor alt er ens. Resten tælles og stilles igen. En pakke fra kopien må ikke lægges direkte ind i prod.
+   Det sker to gange: når kæden stopper ved de første kort, og når den stopper ved ægtefællerne (deres kort findes først dér, og de afhænger af svarene om hovedposterne).
+
+   »Ved ikke« om en person bliver til `opret_ikke`; om alt andet bliver kortet stående åbent. »Samme person« på en hovedpost betyder, at importen ikke kan oprette hendes eller hans ægtefæller
+   (`hovedperson_egen`): arket siger det på svaret, og ægteskabet skal tilføjes i Redaktionen. Målesvarene læses aldrig: arket bygges med en tom pakke.
 9. **Renset tekst og fortrydelse (#783, §110), på endnu en kopi** (`createdb -T l1bm_<dato> l1bm_<dato>_rens`, når importen er skrevet). Prøven viser, at en tekst, der er fjernet fra ændringsloggen, ikke
    kommer igen, når importen fortrydes bagefter. Kør den i psql; notér kun tal.
    1. *Kan den rigtige rensning ramme importen?* `red_rens_navn_i_log` på et sted i en af importens tekster (fra `red_person_navn_i_log`) skal give `RENS_KAN_IKKE: publiceringshistorik`.
