@@ -731,16 +731,29 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   | `IMPORT_PERSON_FREMMED` (S7, S8: posten er bundet til en person, der findes i forvejen) | H, T | leddet udelades og vises som opgave før låsen | DB `findes_i_forvejen`, `aegtefaellen_findes_i_forvejen` |
   | `FAMILY_MARRIAGE_PROMOTION_UGYLDIG`, `_IKKE_AEGTEFAELLE`, `_AFVIGER`: samme par to gange, eller gift med sig selv | T | kortet »samme par« (`_dobbeltpar_kort`); ark `samme_par`, `gift_med_sig_selv` | gm `test_samme_par_*`; ark; DB `fuld` |
   | `FAMILY_CREATE_VIELSE_UDEN_FAMILIE`, `FAMILY_MARRIAGE_VIELSE_UDEN_FAMILIE` | H, T | udvælgeren tager kun vielser med rækken `familie` | DB `fuld`, `svar` |
-  | `FACT_CREATE_`, `KOEN_RULE_`, `MEMBERSHIP_CREATE_IKKE_OPRETTELSESPERSONA` | H | udvælgerne tager kun de poster, importen opretter en person af | udvælg; DB `fuld` |
+  | `FACT_CREATE_IKKE_OPRETTELSESPERSONA`, `KOEN_RULE_IKKE_OPRETTELSESPERSONA`, `MEMBERSHIP_CREATE_IKKE_OPRETTELSESPERSONA` | H | udvælgerne tager kun de poster, importen opretter en person af | udvælg; DB `fuld` |
   | `IMPORT_SKREVET_DAEKNING_MANGLER` | H, T | `venter_paa_daekning` (hullerne vises før låsen) | `test_daekningshuller_*`; DB `huller` |
 
-  - **Koder uden for tabellen kan intet svar udløse.** `*_IMPORT_KRAEVET`, `_ISOLATION`, `_PAYLOAD_UGYLDIG`, `_PROFIL_UGYLDIG`, `_UKENDT`, `_FREMMED` og `_DRIFT` er form, opsætning og ændret database: byggerne laver
-    formen, og trinnets egen prøve afviser resten. Kønskortet kan besvares, efter godkendelsen er låst, uden at ændre den.
+  - **De øvrige koder udløses ikke af et svar.** Listen er regnet af `schema.sql`: alle afvisninger i de 15 funktioner (skrivere og hjælpere) minus tabellen.
+    - Form, opsætning og ændret database: alt på `_IMPORT_KRAEVET`, `_ISOLATION`, `_PAYLOAD_UGYLDIG`, `_PROFIL_UGYLDIG`, `_UKENDT`, `_FREMMED`, `_DRIFT` og `_GODKENDELSE_MANGLER`, samt
+      `REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED`, `EVIDENCE_ACTOR_REQUIRED`, `KOEN_RULE_FOREIGN_CHANGE_SET`, `IMPORT_STATUS_UGYLDIG`, `IMPORT_SKREVET_BATCH_AABEN`. Trinnets egen prøve afviser dem.
+    - Udvælgeren eller byggeren laver elementet efter samme krav, så rækken aldrig sendes: `PERSON_FROM_PERSONA_OPRETTELSESGATE`, `_RECORD_MANGLER`; `SPOUSE_CREATE_OPRETTELSESGATE`, `_IKKE_AEGTEFAELLE`;
+      `SPOUSE_NAME_IKKE_AEGTEFAELLE`, `_TITLE`, `_KLAUSUL_FORAELDET`, `_DISPOSITION` (en vielse disponeret `nn` eller `uden_navn` springes over), `_ANDEN_AFGOERELSE`;
+      `FAMILY_CREATE_PERSONA_UBUNDET`, `_ORDINAL`, `_AEGTEFAELLE_MANGLER`, `_IKKE_AEGTEFAELLE`, `_BARN_FAMILIE`, `_BARN_PERSONA`, `_BINDING_UGYLDIG`;
+      `FAMILY_MARRIAGE_PERSONA_UBUNDET`, `_FAMILIE_MANGLER`, `_FAMILIE_HOVEDPERSON`, `_IKKE_ACCEPTERET`, `_ANDEN_FAMILIE`, `_ORDINAL`;
+      `INTERPRETATION_ACCEPT_PAKKE`, `_PRAEDIKAT`, `_VAERDI`, `_OPRINDELSE`, `_VIELSESNUMMER_MANGLER`, `_REDAKTOER_AFGOERELSE`, `_ANDEN_AFGOERELSE`;
+      `MEMBERSHIP_CREATE_IDENTITET_MANGLER`, `_PLACERING`, `_KONFLIKT`; `FACT_CREATE_RECORD_MANGLER`, `_IKKE_ACCEPTERET`, `_REGEL`, `_IDENTITET_MANGLER`, `_VAERDI_FORM`, `_VAERDI`, `_DATO_RAW`, `_HAR_STED`,
+      `_DATO_UGYLDIG`, `_SIDE`, `_PROMOTION`, `_CACHE_INVALID`; `IMPORT_UDSKUDT_UGYLDIG`, `UDSKUDT_FORTOLKNING_IKKE_GAELDENDE`, `UDSKUDT_FORTOLKNING_FORKERT_FAMILIE`, `IMPORT_SKREVET_UDSKUDT_IKKE_FORBEREDT`.
+    - Køn: `KOEN_RULE_IDENTITET_MANGLER`, `_KILDE_ART_IKKE_VERIFICERBAR`, `_KILDE_FREMMED_PERSONA`, `_KILDE_PRAEDIKAT`, `_KILDE_STATUS`, `_KILDE_VAERDI_FORM`, `_KILDE_UDEN_KOEN`, `_KILDE_UENIG`, `_SKRIV_INVALID`. Kortets
+      eneste svar er at lade kønnet stå tomt, og det sender ingen række; det kan gives efter låsen.
+    - Bogens data, ikke svaret, og ikke kontrolleret før låsen: en post med to navne, to fødsler eller to dødsfald (`FACT_CREATE_FAKTUM_FINDES`), en post uden brødtekst
+      (`PERSON_FROM_PERSONA_NARRATIV_UGYLDIG`) og en fremmed stamtavleplads på personaen (`PERSON_FROM_PERSONA_PLACERING_KONFLIKT`). Målekørslen gik igennem uden dem.
   - **Det, kun serveren kan sige:** ændres databasen efter låsen (en person skjules, sættes til levende eller får en person fra anden side), stopper trinnet hos serveren. Skjules en person, går kæden videre, når
     hun er synlig igen (DB `findes_i_forvejen`).
   - **To kendte rester, som ikke kan opstå med de nuværende skrivere:** (1) gate A og dødsgrundlagene læser hver sin population; de er ens, fordi en identitet aldrig skrives som `proposed` (målt på kopien: 101 og 101).
     (2) En ægtefælle-persona i to vielser, hvor den ene er disponeret i hovedgodkendelsen, ville mangle i tillægget; `relation_persona` laver én persona pr. vielse.
-  - **Arkets bekræftelse** af, at to poster er samme person i databasen, håndhæves kun ved indlæsning af klik-arket. Kæden kender den ikke, for serveren tillader det; forælder og barn stopper begge steder.
+  - **Arkets bekræftelse** af, at to poster er samme person i databasen, håndhæves kun ved indlæsning af klik-arket. Kæden kender den ikke, for serveren tager imod begge bindinger (DB `to_poster_til_samme_person`, til
+    skrevet import); forælder og barn stopper begge steder.
 
 ## 9. Målekørslen på en kopi (køreplan)
 
