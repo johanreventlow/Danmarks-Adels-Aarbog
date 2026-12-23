@@ -3162,6 +3162,7 @@ DECLARE
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
     'public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)'::regprocedure,
     'public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)'::regprocedure,
+    'public.red_ret_embede(bigint,text,text,boolean,jsonb)'::regprocedure,
     'public.red_nulstil_erhvervelsesmaade(bigint[])'::regprocedure,
     'public.red_marker_post(bigint,bigint,text,bigint,text)'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
@@ -16477,7 +16478,7 @@ BEGIN
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','1ad3c65093030c0bb557da90802a4878','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','2b7f41af6078f380b5cf5de40baab4bd','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer_for(bigint[],text,bigint)','cd2880b6068f408c771e648326332b4d','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
@@ -17044,15 +17045,16 @@ $verify_person_kreds_622$;
 -- BEGIN-VERIFY redaktion-etape2
 -- Redaktion etape 2 (#552, blok redaktion-etape2). Kun katalog; ingen data læses eller skrives. red_edit_oplysning findes i præcis
 -- én form (11 argumenter, p_erstat_egen sidst med standardværdien falsk, så kald med de ti gamle argumenter virker), med den
--- endelige krop og kun for authenticated; det samme gælder red_tilfoej_embede. Historikkens to kroppe og relationers_oprindelse
--- pinnes i enheden redaktion-etape1.
+-- endelige krop og kun for authenticated; det samme gælder red_tilfoej_embede og red_ret_embede. Historikkens to kroppe og
+-- relationers_oprindelse pinnes i enheden redaktion-etape1.
 -- Prod før blokken: rød med »… red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean) mangler«.
 DO $verify_redaktion_etape2$
 DECLARE v_r record; v_oid oid;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
     ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','b288d5946b1a0c1142f3d4302dc28907','search_path=public','v','authenticated'),
-    ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','9117d885724a09a8814cfecbaa53d39e','search_path=public','v','authenticated')
+    ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','9117d885724a09a8814cfecbaa53d39e','search_path=public','v','authenticated'),
+    ('public.red_ret_embede(bigint,text,text,boolean,jsonb)','233d97c29c034ce4dd208b21a9161030','search_path=public','v','authenticated')
   ) AS p(sig,body_sha,config,volatil,klient)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
@@ -17075,7 +17077,7 @@ BEGIN
        AND p.proargnames[11]='p_erstat_egen' AND p.pronargdefaults=9 AND pg_get_expr(p.proargdefaults,0) LIKE '%, false') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — p_erstat_egen er ikke sidst eller har ikke standardværdien falsk';
   END IF;
-  RAISE NOTICE 'OK: redaktion-etape2 — red_edit_oplysning findes kun med p_erstat_egen (standard falsk); red_tilfoej_embede har den endelige krop; begge kun for authenticated';
+  RAISE NOTICE 'OK: redaktion-etape2 — red_edit_oplysning findes kun med p_erstat_egen (standard falsk); red_tilfoej_embede og red_ret_embede har de endelige kroppe; alle kun for authenticated';
 END
 $verify_redaktion_etape2$;
 -- END-VERIFY redaktion-etape2

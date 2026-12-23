@@ -18912,6 +18912,7 @@ DECLARE
     to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)'),  -- #471 godser-fase2, defineres sidst
     to_regprocedure('public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)'),  -- byejendom-ejerforhold, defineres sidst
     to_regprocedure('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)'),  -- redaktion-etape2, defineres sidst
+    to_regprocedure('public.red_ret_embede(bigint,text,text,boolean,jsonb)'),  -- redaktion-etape2, defineres sidst
     to_regprocedure('public.red_nulstil_erhvervelsesmaade(bigint[])'),  -- #471 godser-fase2, defineres sidst
     to_regprocedure('public.red_marker_post(bigint,bigint,text,bigint,text)'),  -- #541 henvisningsposter, defineres sidst
     to_regprocedure('public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'),
@@ -82133,6 +82134,7 @@ BEGIN
     ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
     ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_tilfoej_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_ret_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
@@ -82255,6 +82257,90 @@ END
 $tilfoej_embede$;
 REVOKE ALL ON FUNCTION public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION red_ret_embede(p_relation_id bigint, p_rolle text, p_periode_raw text, p_naevnt_som boolean, p_forventet jsonb)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $ret_embede$
+DECLARE v_rolle text := nullif(btrim(p_rolle), ''); v_per text := nullif(btrim(p_periode_raw), ''); v_type text; v_samme_per boolean;
+        v_r relation; v_org bigint; v_k conclusion; v_a assertion; v_n int; v_c citation; v_ny bigint;
+        v_reserveret constant text[] := ARRAY['afbildet','samme_som','ikke_samme_som','hører_under','sammenlagt_i','gren_af',
+                                              'henviser_til','fejlpost_af'];
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF p_forventet IS NULL OR jsonb_typeof(p_forventet) <> 'object'
+     OR NOT p_forventet ?& ARRAY['rolle','periode_raw','period_type','valgt_assertion_id'] THEN
+    RAISE EXCEPTION 'EMBEDE_FORVENTNING_MANGLER: rolle, periode_raw, period_type og valgt_assertion_id skal alle være med' USING ERRCODE = '22023';
+  END IF;
+  IF v_rolle IS NULL THEN
+    RAISE EXCEPTION 'EMBEDE_ROLLE: et embede skal have en rolle' USING ERRCODE = '22023';
+  END IF;
+  IF lower(v_rolle) = ANY (v_reserveret) THEN
+    RAISE EXCEPTION 'EMBEDE_ROLLE: »%« er et af systemets egne ord og kan ikke være en rolle', v_rolle USING ERRCODE = '22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.laes_periode(v_per) l WHERE l.status = 'omvendt') THEN
+    RAISE EXCEPTION 'EMBEDE_PERIODE: perioden »%« slutter før den starter', v_per USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RELATION_FINDES_IKKE: relation % findes ikke', p_relation_id USING ERRCODE = 'P0002';
+  END IF;
+  IF v_r.subjekt_type IS DISTINCT FROM 'person' OR v_r.objekt_type IS DISTINCT FROM 'organisation' THEN
+    RAISE EXCEPTION 'EMBEDE_FORKERT_SLAGS: relation % er % → % og ikke et embede (person → organisation)',
+      p_relation_id, v_r.subjekt_type, v_r.objekt_type USING ERRCODE = '23514';
+  END IF;
+  v_org := v_r.objekt_id;
+  -- Organisationen først, så relationen, som læses igen efter låsen, og til sidst konklusionen.
+  PERFORM 1 FROM organisation o WHERE o.id = v_org FOR SHARE;
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RELATION_FINDES_IKKE: relation % findes ikke', p_relation_id USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_k FROM conclusion k WHERE k.target_type = 'relation' AND k.target_id = p_relation_id FOR UPDATE;
+  IF v_r.subjekt_type IS DISTINCT FROM 'person' OR v_r.objekt_type IS DISTINCT FROM 'organisation' OR v_r.objekt_id IS DISTINCT FROM v_org
+     OR nullif(btrim(v_r.rolle), '') IS DISTINCT FROM nullif(btrim(p_forventet->>'rolle'), '')
+     OR nullif(btrim(v_r.periode_raw), '') IS DISTINCT FROM nullif(btrim(p_forventet->>'periode_raw'), '')
+     OR nullif(btrim(v_r.period_type), '') IS DISTINCT FROM nullif(btrim(p_forventet->>'period_type'), '')
+     OR v_k.valgt_assertion_id::text IS DISTINCT FROM nullif(btrim(p_forventet->>'valgt_assertion_id'), '') THEN
+    RAISE EXCEPTION 'EMBEDE_AENDRET_IMENS: embedet er ændret af en anden, siden du åbnede det' USING ERRCODE = 'PT409';
+  END IF;
+  -- Kun »nævnt som« sættes og fjernes her; andre periodetyper bevares.
+  v_type := CASE WHEN p_naevnt_som THEN 'floruit' WHEN v_r.period_type = 'floruit' THEN NULL ELSE nullif(btrim(v_r.period_type), '') END;
+  v_samme_per := v_per IS NOT DISTINCT FROM nullif(btrim(v_r.periode_raw), '');
+  IF v_rolle = btrim(v_r.rolle) AND v_samme_per AND v_type IS NOT DISTINCT FROM nullif(btrim(v_r.period_type), '') THEN
+    RAISE EXCEPTION 'EMBEDE_UAENDRET: embede % har allerede denne rolle, periode og »nævnt som«', p_relation_id USING ERRCODE = '22023';
+  END IF;
+  -- Kilden som i red_ret_ejerforhold: den afklarede konklusions valgte påstand, embedets egen, med præcis én citation.
+  SELECT * INTO v_a FROM assertion a WHERE a.id = v_k.valgt_assertion_id AND a.target_type = 'relation' AND a.target_id = p_relation_id;
+  IF NOT FOUND OR v_k.status IS DISTINCT FROM 'afklaret' THEN
+    RAISE EXCEPTION 'EMBEDE_KILDE_UKLAR: embede % har ingen afklaret konklusion, der vælger en af dets egne påstande', p_relation_id
+      USING ERRCODE = '23514';
+  END IF;
+  SELECT count(*) INTO v_n FROM citation c WHERE c.assertion_id = v_a.id;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'EMBEDE_KILDE_UKLAR: den valgte påstand for embede % har % citationer; præcis én kræves', p_relation_id, v_n
+      USING ERRCODE = '23514';
+  END IF;
+  SELECT c.* INTO v_c FROM citation c WHERE c.assertion_id = v_a.id;
+
+  PERFORM begin_change_set('red_ret_embede', format('Rettede embede %s', p_relation_id), 'person', v_r.subjekt_id);
+  -- Læsningen af datoen (grænser, kvalifikator, læsesikkerhed, kalender) gælder kun den tekst, den er læst af.
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, date_min, date_max, date_qualifier, date_certainty, calendar, uforanderlig)
+    VALUES ('relation', p_relation_id, v_rolle, v_per,
+            CASE WHEN v_samme_per THEN v_a.date_min END, CASE WHEN v_samme_per THEN v_a.date_max END,
+            CASE WHEN p_naevnt_som THEN 'floruit' WHEN v_samme_per AND v_r.period_type IS DISTINCT FROM 'floruit' THEN nullif(v_a.date_qualifier, 'floruit') END,
+            CASE WHEN v_samme_per THEN v_a.date_certainty END, CASE WHEN v_samme_per THEN v_a.calendar ELSE 'gregoriansk' END, false)
+    RETURNING id INTO v_ny;
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, citat_dato, kvalitet)
+    VALUES (v_ny, v_c.source_id, v_c.side, v_c.citat_tekst, v_c.citat_dato, v_c.kvalitet);
+  UPDATE conclusion SET valgt_assertion_id = v_ny, status = 'afklaret',
+         blaastemplet_af = 'Redaktør (embede rettet)', blaastemplet_naar = current_date
+   WHERE target_type = 'relation' AND target_id = p_relation_id;
+  UPDATE relation SET rolle = v_rolle, periode_raw = v_per, period_type = v_type WHERE id = p_relation_id;
+  RETURN v_ny;
+END
+$ret_embede$;
+REVOKE ALL ON FUNCTION public.red_ret_embede(bigint,text,text,boolean,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_ret_embede(bigint,text,text,boolean,jsonb) TO authenticated;
 
 CREATE OR REPLACE FUNCTION private.relationers_oprindelse(p_relation_ids bigint[])
 RETURNS TABLE(relation_id bigint, oprindelse text)

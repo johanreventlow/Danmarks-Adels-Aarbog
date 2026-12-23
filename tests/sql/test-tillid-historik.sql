@@ -1376,7 +1376,7 @@ INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55603
 INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) VALUES ('fact', -55601, -55601, 'afklaret'),
   ('fact', -55602, -55602, 'afklaret'), ('fact', -55603, -55603, 'afklaret'), ('fact', -55604, -55604, 'afklaret');
 
--- ---------- alle_handlinger: hver af de 69 handlinger fra et rigtigt kald af skriveren (ingen er syntetiske) ----------
+-- ---------- alle_handlinger: hver af de 70 handlinger fra et rigtigt kald af skriveren (ingen er syntetiske) ----------
 -- Skriverne til medier rører kun rækker, ikke filerne i Storage, så også de kaldes rigtigt. Grenene dækker de skrivninger,
 -- der kun sker af og til: til sidst skal tabellerne i historik_handling_regel() være præcis dem, kaldene faktisk ramte.
 DO $oplysninger$
@@ -1475,6 +1475,9 @@ BEGIN
   PERFORM pg_temp.th_h('red_slet_relation', 'med note', format('public.red_slet_relation(%s)', v_r));
   v_r := pg_temp.th_h('red_tilfoej_relation', 'ny', format('public.red_tilfoej_relation(-55615, %L, -55601, %L)', 'organisation', 'medlem'));
   v_r := pg_temp.th_h('red_tilfoej_embede', 'nævnt som', format('public.red_tilfoej_embede(-55615, -55601, %L, %L, true, -55441, NULL, %L)', 'præses', '1700', 'nævnt som præses 1700'));
+  PERFORM pg_temp.th_h('red_ret_embede', 'rolle og nævnt som', (SELECT format('public.red_ret_embede(%s, %L, %L, false, %L)', r.id, 'medlem', '1700',
+    jsonb_build_object('rolle', r.rolle, 'periode_raw', r.periode_raw, 'period_type', r.period_type, 'valgt_assertion_id', k.valgt_assertion_id))
+    FROM public.relation r JOIN public.conclusion k ON k.target_type = 'relation' AND k.target_id = r.id WHERE r.id = v_r::bigint));
   PERFORM pg_temp.th_h('red_slet_relation', 'eget embede', format('public.red_slet_relation(%s)', v_r));
 
   -- Samme person og forskellige personer; markeringen får noter og kilder, før den fjernes.
@@ -1748,7 +1751,7 @@ BEGIN
 END
 $publicering$;
 
--- ---------- alle_handlinger, opgørelsen: 69 handlinger, og hver regels tabeller er præcis de ramte ----------
+-- ---------- alle_handlinger, opgørelsen: 70 handlinger, og hver regels tabeller er præcis de ramte ----------
 DO $opgoerelse$
 DECLARE r record; v_cs bigint; v_n int;
   -- Fire mediehandlinger, hvor databasen kan genskabe rækken, men ikke filen i Storage: klienten tilbyder ikke »Fortryd«.
@@ -1759,7 +1762,7 @@ DECLARE r record; v_cs bigint; v_n int;
     'red_fjern_media', 'red_fjern_samme_som', 'red_flyt_barn', 'red_genopret_media', 'red_hoerer_under', 'red_ikke_samme_som',
     'red_kopier_ejerforhold', 'red_opdater_media', 'red_opret_estate', 'red_opret_fakta', 'red_opret_kilde',
     'red_opret_person', 'red_opret_story', 'red_opret_union', 'red_publicer_personer', 'red_publicer_udgave',
-    'red_rediger_story', 'red_relation', 'red_ret_ejerforhold', 'red_ret_ocr_felt', 'red_ret_ocr_paastand',
+    'red_rediger_story', 'red_relation', 'red_ret_ejerforhold', 'red_ret_embede', 'red_ret_ocr_felt', 'red_ret_ocr_paastand',
     'red_saet_estate', 'red_saet_portraet', 'red_saet_vaaben', 'red_saet_vaabenmaerke', 'red_samme_som', 'red_sammenlaeg_estate',
     'red_set_familie_konfidens', 'red_set_familie_ordinal', 'red_set_feed_pin', 'red_set_haendelse_status',
     'red_set_koen', 'red_set_konklusion', 'red_set_levende', 'red_set_media_rettigheder', 'red_set_privat',
@@ -1771,7 +1774,7 @@ DECLARE r record; v_cs bigint; v_n int;
   v_maalt text[];
 BEGIN
   SELECT count(DISTINCT h.handling) INTO v_n FROM private.historik_handling_regel() h;
-  PERFORM pg_temp.th_lig(v_n::text, '69', 'alle_handlinger (reglens handlinger)');
+  PERFORM pg_temp.th_lig(v_n::text, '70', 'alle_handlinger (reglens handlinger)');
   PERFORM pg_temp.th_lig(
     (SELECT string_agg(DISTINCT p.handling, ' ' ORDER BY p.handling) FROM th_proeve p),
     (SELECT string_agg(DISTINCT h.handling, ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h), 'alle_handlinger (prøvede og regel)');
@@ -1897,6 +1900,11 @@ INSERT INTO th_loft_proeve(handling, gren, opsaet, kald1, kald2) VALUES
   ('red_slet_relation', 'to relationer', NULL, 'red_slet_relation(-55803)', 'red_slet_relation(-55804)'),
   ('red_tilfoej_ejerforhold', 'to personer', NULL, $q$red_tilfoej_ejerforhold(-55803, -55801, 'ejer', '1720', -55441, NULL, 'til Eksempelå')$q$, $q$red_tilfoej_ejerforhold(-55804, -55802, 'ejer', '1720', -55441, NULL, 'til Eksempelås')$q$),
   ('red_tilfoej_embede', 'to personer', NULL, $q$red_tilfoej_embede(-55803, -55601, 'medlem', '1720', false, -55441, NULL, 'medlem 1720')$q$, $q$red_tilfoej_embede(-55804, -55601, 'medlem', '1720', false, -55441, NULL, 'medlem 1720')$q$),
+  ('red_ret_embede', 'to embeder', $q$INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst) VALUES (-55823, 'relation', -55803, 'medlem'), (-55824, 'relation', -55804, 'medlem');
+      INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55823, -55441, 'medlem'), (-55824, -55441, 'medlem');
+      INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) VALUES ('relation', -55803, -55823, 'afklaret'), ('relation', -55804, -55824, 'afklaret')$q$,
+    $q$red_ret_embede(-55803, 'præses', NULL, false, '{"rolle": "medlem", "periode_raw": null, "period_type": null, "valgt_assertion_id": -55823}')$q$,
+    $q$red_ret_embede(-55804, 'præses', NULL, false, '{"rolle": "medlem", "periode_raw": null, "period_type": null, "valgt_assertion_id": -55824}')$q$),
   ('red_kopier_ejerforhold', 'to ejerforhold', NULL, $q$red_kopier_ejerforhold(-55801, -55803, 'med Eksempelbjerg')$q$, $q$red_kopier_ejerforhold(-55802, -55803, 'med Eksempelbjerg')$q$),
   ('red_ret_ejerforhold', 'to ejerforhold', NULL, $q$red_ret_ejerforhold(-55801, 'medejer', '1700')$q$, $q$red_ret_ejerforhold(-55802, 'medejer', '1710')$q$),
   ('red_hoerer_under', 'to gårde', NULL, $q$red_hoerer_under(-55801, -55805, NULL, -55441, 'under Eksempelbaroniet')$q$, $q$red_hoerer_under(-55802, -55805, NULL, -55441, 'under Eksempelbaroniet')$q$),
