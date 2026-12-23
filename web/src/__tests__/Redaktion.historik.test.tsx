@@ -94,7 +94,8 @@ beforeEach(() => {
   mocks.fetchPersonNarrativeRecords.mockResolvedValue({ records: [], legacyPublications: [] });
   mocks.fetchEntityRecords.mockImplementation(async (entity: string) => (entity === 'estate'
     ? [{ id: '-5', label: 'Eksempelgård', sub: 'gods', slags: 'gård' }]
-    : entity === 'arms' ? [{ id: '-6', label: 'Eksempelvåben', sub: '' }] : []));
+    : entity === 'majorat' ? [{ id: '-7', label: 'Eksempelgrevskabet', sub: 'grevskab', slags: 'grevskab' }]
+      : entity === 'arms' ? [{ id: '-6', label: 'Eksempelvåben', sub: '' }] : []));
   mocks.fetchLineages.mockResolvedValue([{ id: -3, kode: 'I', navn: 'Eksempellinje' }]);
   mocks.fetchVaabenEjere.mockResolvedValue({ slaegter: [], linjer: [], koblinger: [] });
   mocks.fetchMediaBibliotek.mockResolvedValue([medie]);
@@ -115,6 +116,8 @@ const fejlvinduet = () => screen.findByRole('dialog', { name: 'Fortryd fejlede' 
 const STEDER: Array<[string, string, string, (() => Promise<void>)?]> = [
   ['person', '/redaktion/person/-1', 'person:-1'],
   ['gods', '/redaktion/estate/-5', 'estate:-5'],
+  // Et majorat er et gods i databasen: historikken slås op som 'estate'.
+  ['majorat', '/redaktion/majorat/-7', 'estate:-7'],
   ['sted', '/redaktion/steder', 'place:-30', async () => { fireEvent.click(await screen.findByText('Eksempelsted')); }],
   ['familie', '/redaktion/family/5', 'family:5'],
   ['linje', '/redaktion/slaegt/-3', 'lineage:-3'],
@@ -127,7 +130,7 @@ const STEDER: Array<[string, string, string, (() => Promise<void>)?]> = [
 
 // Det, et medlem ser på siden (familiesiden har intet ark for et medlem, kun forklaringen).
 const MEDLEM_SER: Record<string, RegExp> = {
-  person: /Anna Eksempel/, gods: /Eksempelgård/, sted: /Eksempelsted/, familie: /Familier redigeres indtil videre/,
+  person: /Anna Eksempel/, gods: /Eksempelgård/, majorat: /Eksempelgrevskabet/, sted: /Eksempelsted/, familie: /Familier redigeres indtil videre/,
   linje: /Eksempellinje/, '»Generelt«': /hele slægten/, 'våben': /Eksempelvåben/, billede: /Eksempelfoto/,
   'kildens publiceringer': /Trufne beslutninger/,
 };
@@ -237,6 +240,20 @@ describe('fortrydelse', () => {
     await fortryd();
     expect(await screen.findByText('Posten findes ikke længere: oprettelsen er fortrudt.')).toBeTruthy();
     expect(window.location.pathname).toBe('/redaktion/estate');
+  });
+
+  test('fortrudt oprettelse af en familie: listen vælges med samme besked', async () => {
+    window.history.pushState(null, '', '/redaktion/family/5');
+    historik = [saet({ id: CS, handling: 'red_opret_union', poster: [post(-1, 'Anna Eksempel')] })];
+    render(<Redaktion />);
+    await klar();
+    await screen.findByRole('button', { name: 'Fortryd' });
+    mocks.fetchFamilieArk.mockResolvedValue([{ familyId: '6', type: 'vielse', partnere: [], boern: [], begivenheder: [], sourceIds: [7] }]);
+    await fortryd();
+    // Sættet rører mere, end familiens side viser: der spørges først.
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Fortryd ændringen?' })).getByRole('button', { name: 'Fortryd' }));
+    expect(await screen.findByText('Posten findes ikke længere: oprettelsen er fortrudt.')).toBeTruthy();
+    expect(window.location.pathname).toBe('/redaktion/family');
   });
 
   test('panel_genhentes_efter_gem: en direkte skrivning henter historikken igen uden at fjerne den', async () => {
