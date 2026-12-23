@@ -103,7 +103,7 @@ læses; se »Synlighed« nedenfor.
 
 Bogens ene klausul er blevet til to vielser og to personaer med samme klausultekst (761 tegn); de er ikke parkeret som `dublet`. Ja til begge giver 2 ægteskaber og en familie uden ægtefælle med barnet; ja til
 én giver 1 ægteskab og samme børnefamilie; nej til begge giver kun børnefamilien. Dækningen er 0 i alle tre. VI-30 har også to vielser i samme klausul; dér er begge ægteskaber rigtige. Teksten
-kan altså ikke bruges til at afgøre det, og kæden viser i stedet, at klausulen deles: `deler_klausul_med` på kortet og `delte_klausuler` i tillæggets rapport (2 grupper: VI-30 og VII-3).
+kan altså ikke bruges til at afgøre det, og kæden viser i stedet, at klausulen deles: `deler_klausul_med` på identitets- og dødskortet og `delte_klausuler` i tillæggets rapport (2 grupper: VI-30 og VII-3).
 
 ## Tid
 
@@ -143,7 +143,9 @@ at fortryde importen** (`IMPORT_FORTRYD_AFVIGELSE`, `INDGAAENDE_FK` på `family_
 Ingen læserflade viser de tre slægter, de syv linjer eller de 50 familier uden medlemmer:
 
 - `slaegt` læses kun som opslag fra slug til id for våbenskjoldet (`web/src/data/public.ts:187`, `mobile/src/data/load.ts:307` og `:477`); appen spørger kun på Reventlow.
-- `lineage` vises kun, når en synlig person, et våben eller et offentligt linjeafsnit peger på den.
+- `lineage` hentes af både web og mobil, men linjelisterne bygges af de synlige personers linjer (`packages/core/src/lineage.ts`, `medlemmer`), våbnene af deres kobling, præsenslisten af `presens_kode` (null for de nye) og
+  »Om slægten« af et offentligt linjeafsnit. Koden VI findes nu hos to slægter, men Reventlows VI hører til 1939-udgaven, og linjernes `slaegtsnavn` er tomt, så hverken nøgler eller navne ændres for Reventlow. En ny linje
+  med samme kode i samme udgave ville derimod kollidere: opslaget er på (kilde, kode).
 - `family` læses ikke af læserfladerne; de bruger `family_member`, som er lukket for importens personer. Der var i forvejen 159 familier uden synlige medlemmer (levende).
 
 Redaktionen viser dem: familielisten (`web/src/data/familieArk.ts:138`) får de 50 familier, og linjevælgerne får de nye linjer, web's våbenejere kun de 4 med kode. Slægtsvælgeren viser kun `status='active'`.
