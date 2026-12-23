@@ -4,7 +4,7 @@ Dato: 2026-12-23 · Status: **udkast, afventer projektejerens godkendelse** · S
 
 Bygger videre på [redaktionen efter arbejdet](2026-12-22-redaktion-arbejdsgange-design.md) (»22/12-designet«).
 **Gælder stadig derfra:** afsnit 7 (etape 2) og de to godkendte planer. Deres opgaver er uændrede, men etapenumrene er nye (tabellen nedenfor),
-og planernes Task 0 retter dem. Afsnit 6 her lægger tre leverancer til bagefter.
+og de tre steder i planerne (PR 1 Task 0 Step 4; PR 2 Task 8 og 9) rettes ved godkendelsen, før de udføres. Afsnit 6 her lægger tre leverancer til bagefter.
 **Afløses ved godkendelse:** rækkefølgen i afsnit 4 og forslagene 5.2 og 5.3. Forslag 5.1 (hvordan et valg mellem udgaver gemmes)
 er fortsat åbent og hører til etape 6.
 
@@ -16,7 +16,8 @@ er fortsat åbent og hører til etape 6.
 
 Etape 1 ([design](2026-12-20-redaktion-etape1-tillid-design.md)) er færdig og live.
 
-Review 23/12: byggertjek (Fable), helhedsreview (Fable) og teknisk review af 2c og 2d (Opus). Fundene er rettet i denne udgave.
+Review 23/12: byggertjek (Fable), helhedsreview (Fable) og teknisk review af 2c og 2d (Opus), de to sidste med kontrolrunde.
+Fundene er rettet i denne udgave.
 
 Dokumentet er en paraply. 2a og 2b har planer; 2c, 2d og 2e kan planlægges herfra. Etape 3-7 får hver et kort eget design, før de planlægges.
 
@@ -103,17 +104,19 @@ Listen er funktioner, ikke kun menupunkter. »Bliver« betyder den nuværende sk
 |---|---|---|
 | Personens fakta, embeder, godser | Arbejdsbordet; den gamle skærm er standard, til projektejeren skifter | 2 |
 | Forældre, ægtefæller, børn; opret person og familie | Arbejdsbordet | 4 |
-| Levende, privat, ikke-publiceret | Vises i arbejdsbordet fra 2a; rettes i den gamle skærm til | 4 |
+| Køn, levende, privat, ikke-publiceret | Vises i arbejdsbordet fra 2a; rettes i den gamle skærm til | 4 |
 | Biografi, minihistorier, hændelser og deres plads i feedet | Afsnit i arbejdsbordet; til da link til den gamle skærm | 5 |
 | Billeder på posten, portræt | Afsnit i arbejdsbordet; til da link | 5 |
 | Kildeposter på personen; kobling til samme person i en anden udgave | Afsnit i arbejdsbordet; til da link | 6 |
-| Slet person (også helt), GDPR-udbakke, Slettede personer | Bliver; nås fra posten og Mere | uændret |
+| Slet person (også helt), Slettede personer | Bliver; nås fra posten og Mere | uændret |
+| GDPR-udbakken (afventende personsletninger) | Overblik og »Slettede personer« | 3 |
 | Historik og fortryd | Arbejdsbordet fra 2a; på tværs i Overblik | 2 og 3 |
 | Kvalitetsark (OCR) | Bliver som visning under Personer | uændret |
 | Godser, Majorater: navn, art, ejere, majorat, sammenlæg | Arbejdsbordet | 4 |
 | Steder: kortredaktøren | Bliver | uændret |
 | Medier: rettigheder, løse, strandede, papirkurv, dubletter, upload | Bliver, med alle køer | uændret |
-| Slægten, Våben, Organisationer, Kilder | Arbejdsbordet | 5 |
+| Slægten, Våben (også mærke og tilknytning), Organisationer, Kilder (også opret kilde og ny udgave) | Arbejdsbordet | 5 |
+| Oprydning i embedernes roller (invariant 9; findes ikke i dag) | Med organisationerne | 5 |
 | Forældre-konflikter, Kildepersonaer | Bliver; antal ventende i Overblik | 3, samles i 6 |
 | Sammenlign udgaver: kobling | Bliver, til resten er afklaret | 6 |
 | Sammenlign udgaver: publicering af valgte personer | Får sin egen liste under Personer, før siden kan lukkes | 6 |
@@ -198,7 +201,7 @@ Det kræver en ændring af datamodellen (#424). Formularen siger det.
   ændring af `public_person_facts`, og intet opslag for personer uden sådanne påstande.
 - En note på en registreret kilde vises ikke for læserne; den hører til redaktionen (valg 1A, 1/12).
 - Fejler opslaget, vises linjen som i dag uden mærke, med »Kilden kunne ikke hentes«. Bogens og redaktionens må aldrig bytte plads ved en fejl.
-- **Gennemsyn (invariant 8):** Alle eksisterende kildetekster på personers oplysninger gennemses af projektejeren før 2c, uanset om personen kan ses i
+- **Gennemsyn (invariant 8):** Alle eksisterende kildetekster på personers oplysninger gennemses af projektejeren snarest og senest før 2c, uanset om personen kan ses i
   dag, og om oplysningen er valgt. Listen laves af et script, som projektejeren selv kører; en model læser den ikke. Der er få forskellige
   tekster (højst 15, talt 23/12). Alle formularer med fri kildetekst, også de gamle og appens, siger »Kilden kan ses af læserne«.
 
@@ -257,7 +260,7 @@ Det kræver en ændring af datamodellen (#424). Formularen siger det.
 
 Tre ting, læserne ser, som kan rettes uden databaseændring. De bygges i de nuværende skærme og flytter med i etape 4 og 7:
 
-- **Sted for vielse og skilsmisse** på familiens side, med den nuværende »Skift sted« (`red_flyt_fakta_sted`). Har stedet
+- **Sted for vielse og skilsmisse** på familiens side, når der allerede er et sted (292); at tilføje et manglende sted kommer i etape 4, med den nuværende »Skift sted« (`red_flyt_fakta_sted`). Har stedet
   en præcisering, henviser den til Steder som i dag.
 - **Ejerens rolle og periode fra godsets side**, med formularen fra 2b (`red_ret_ejerforhold`). Den retter kun læsefejl og afviser ejerforhold uden
   kilde eller afklaret valg og »ikke et gods«; det siges i formularen.
