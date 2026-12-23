@@ -435,6 +435,7 @@ def resume(previous, mentions, fase1_sha):
 
 def write_outputs(output, files):
     require(not output.exists() and not output.is_symlink(), "FORBEREDELSE_UD_FINDES")
+    ric._tjek_privat_mappe(output)
     # Hele leverancen flyttes først på plads, efter at alle filer er skrevet.
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         staging = Path(temp) / "artefakter"

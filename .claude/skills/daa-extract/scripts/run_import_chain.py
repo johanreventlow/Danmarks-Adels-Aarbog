@@ -270,6 +270,23 @@ def _godkendt_kaede(sti: Path, fase1_sha: str | None, fase2_sha: str | None) -> 
     return kaede, filer
 
 
+def _tjek_privat_mappe(mappe: Path) -> None:
+    """Kædemappen rummer bogens tekst, eksporter og godkendelser og må ikke kunne committes: ligger den i et git-repo, skal git ignorere den
+    (som private_io.check_private_path, der afviser alt i et repo, også repoets egne ignorerede arbejdsmapper)."""
+    mappe = Path(mappe).resolve()
+    miljoe = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    for rod in (mappe, *mappe.parents):
+        if not (rod / ".git").exists():
+            continue
+        try:
+            # filen, ikke mappen: et mønster som `work_*/` rammer kun en mappe, der findes, og prepare_import_chain spørger, før den er lavet
+            ignoreret = subprocess.run(["git", "check-ignore", "-q", str(mappe / "kaede.json")], cwd=rod, env=miljoe, capture_output=True).returncode == 0
+        except OSError:
+            ignoreret = False
+        _krav(ignoreret, "KAEDE_MAPPE_I_GIT", "kædemappen ligger i et git-repo, der ikke ignorerer den; flyt den ud af repoet (fx til den private mappe)")
+        return
+
+
 def laes_kaede(sti: Path) -> dict:
     """Indlæs og valider kædefilens form (profiler, pakke og manifester læses af koer_kaede)."""
     return _valider_kaede(_laes_json(Path(sti), "KAEDE_ULAESELIG"))
@@ -2013,6 +2030,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     ({disposition, par}) og `relationspersona_manifest` (skelet-manifestet fra udtrækket), de to sidste sha-pinnet.
     `lokal_kopi` åbner vagterne for prod og erstatter `psql` og `runner` med dem, der er bundet til den kontrollerede lokale kopi: en kalder
     kan ikke få det ene uden det andet."""
+    _tjek_privat_mappe(Path(sti).parent)
     if lokal_kopi:
         psql, runner = lokal_kopi_kald()
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
@@ -2108,6 +2126,7 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
         parser.error("--rygrad og --stop-foer-s4 udelukker hinanden (L1b kører først, når S4 er kørt)")
     modus = "apply" if args.apply else "dry-run"
     try:
+        _tjek_privat_mappe(Path(args.kaede).parent)
         if args.lokal_kopi:   # også L1a-delen, så hele kørslen kun kan ramme kopien
             psql, runner = lokal_kopi_kald()
         if args.rygrad and _er_skrevet(Path(args.kaede), psql, args.lokal_kopi):

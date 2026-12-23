@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -1844,3 +1845,49 @@ def test_hovedgodkendelsen_udelader_familie_og_viser_antallet(tmp_path):
     assert post["vielser_til_tillaeg"] == 1, res
     man = read(tmp_path / "rygrad" / "k1-proeve" / "01-godkendelse.json")
     assert [d["art"] for d in man["operations"][0]["dispositioner"]] == ["identitet"]
+
+
+# --- kædemappen er privat (uafhængigt review af e83fb713, fund 6) ----------------------------------------------------------
+
+from test_run_import_chain import _basis_sha  # noqa: E402
+
+
+def _repo(mappe, ignorer=""):
+    mappe.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(mappe)], check=True)
+    (mappe / ".gitignore").write_text(ignorer, encoding="utf-8")
+    return mappe
+
+
+@pytest.mark.parametrize("under, ignorer, ok", [("kaede", "", False), (".", "", False), ("work_x/kaede", "work_*/\n", True), ("work_x", "/work_x/\n", True)])
+def test_kaedemappen_maa_ikke_ligge_i_git_uden_for_ignorerede_mapper(tmp_path, under, ignorer, ok, capsys):
+    """Mappen rummer bogens tekst og godkendelser; ligger den i et repo, skal git selv ignorere den. Intet kald og ingen fil før kontrollen."""
+    m = Miljoe(_repo(tmp_path / "repo", ignorer) / under)
+    runner, psql = Runner(), Psql(IMPORT_ID)
+    foer = sorted(m.mappe.rglob("*"))
+    argv = ["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--dry-run"]
+    if ok:
+        assert rc.main(argv, runner=runner, psql=psql) == 0
+        return
+    assert rc.main(argv, runner=runner, psql=psql) == rc.EXIT["stoppet"]
+    assert "KAEDE_MAPPE_I_GIT" in capsys.readouterr().err
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_MAPPE_I_GIT"):
+        m.koer("dry-run", runner, psql)
+    assert runner.kald == [] and psql.kald == [] and sorted(m.mappe.rglob("*")) == foer
+
+
+def test_forberedelsen_laver_ikke_en_kaedemappe_i_git(tmp_path):
+    import prepare_import_chain as pic
+    repo = _repo(tmp_path / "repo", "work_*/\n")
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_MAPPE_I_GIT"):
+        pic.write_outputs(repo / "kaede", {"a.json": b"{}"})
+    assert not (repo / "kaede").exists()
+    pic.write_outputs(repo / "work_x", {"a.json": b"{}"})
+    assert (repo / "work_x" / "a.json").exists()
+
+
+def test_kaedemappen_foelger_et_symlink_til_dens_rigtige_plads(tmp_path):
+    m = Miljoe(_repo(tmp_path / "repo") / "kaede")
+    (tmp_path / "udenfor").symlink_to(m.mappe)
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_MAPPE_I_GIT"):
+        rc._tjek_privat_mappe(tmp_path / "udenfor")
