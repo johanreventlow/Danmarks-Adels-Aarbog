@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fmtVisningsAar } from '../fields';
 import { leveaarForGruppe, leveaarVirkning } from '../leveaar';
 import type { LivsRaekke, NyDato } from '../leveaar';
 import sager from './fixtures/laeservirkning.json';
@@ -41,9 +42,30 @@ describe('leveaarVirkning', () => {
       { id: '2', felt: 'anden-dato', slags: 'ret', min: '1748-01-01', max: '1748-12-31' }).aendret).toBe(false));
   it('død på den nyeste erstatter den ældres uden tab', () =>
     expect(leveaarVirkning(aeldreKunDoed, { id: '1', felt: 'doed', vaerdi: '1747' })).toMatchObject({ aendret: true, mistet: [] }));
-  it('kun dagen ændres: leveårene er de samme', () =>
-    expect(leveaarVirkning([R('1', { foedt: '1702', doed: '1747' })], { id: '1', felt: 'doed', vaerdi: '3. maj 1747' }).aendret)
-      .toBe(false));
+  it('to rækker, kun dagen ændres: leveårene er de samme', () =>
+    expect(leveaarVirkning([R('1', { foedt: '1702', doed: '1747' }), R('2')], { id: '1', felt: 'doed', vaerdi: '3. maj 1747' }))
+      .toEqual({ foer: '* 1702 † 1747', efter: '* 1702 † 1747', aendret: false, mistet: [] }));
+  it('én række, kun dagen ændres: læserne ser hele datoen', () =>
+    expect(leveaarVirkning([R('1', { foedt: '2. marts 1702', doed: '1. maj 1747' })], { id: '1', felt: 'doed', vaerdi: '3. maj 1747' }))
+      .toEqual({
+        foer: '* 2. marts 1702 † 1. maj 1747', efter: '* 2. marts 1702 † 3. maj 1747', aendret: true, mistet: [],
+      }));
+  it('to rækker: fødsel fjerner floruit', () =>
+    expect(leveaarVirkning([R('1', { floruit: '1747' }), R('2')], { id: '1', felt: 'foedsel', vaerdi: '2. marts 1702' }))
+      .toEqual({ foer: 'Nævnes 1747', efter: '* 1702', aendret: true, mistet: ['floruit'] }));
+});
+
+describe('én række vises som i loaderen', () => {
+  it.each([
+    ['fødsel', { foedt: '2 Marts 1702' }, '* 2. marts 1702'],
+    ['død', { doed: '† efter 3. maj 1747' }, '† efter 3. maj 1747'],
+    ['begge', { foedt: '2. marts 1702', doed: '3. maj 1747' }, '* 2. marts 1702 † 3. maj 1747'],
+    ['floruit', { floruit: '1730–1747' }, 'Nævnes 1730–1747'],
+  ])('%s', (_navn, felter, aar) => {
+    const r = R('1', felter);
+    expect(leveaarForGruppe([r])).toEqual({ aar, kildeId: '1' });
+    expect(aar).toBe(fmtVisningsAar(r.foedt, r.doed, r.floruit));
+  });
 });
 
 // De målte sager fra databasen: forudsigelsen før skrivningen skal ramme det, læserne faktisk ser bagefter.

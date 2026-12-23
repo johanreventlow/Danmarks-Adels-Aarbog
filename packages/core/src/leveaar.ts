@@ -32,18 +32,38 @@ export const visningsAarFor = (p: Datoer): string => fmtVisningsAar(vistFoedt(p)
 
 export type LivsRaekke = { id: string; foedt: string | null; doed: string | null; floruit: string | null }; // visning_*
 
-// Den kanoniske først, derefter de øvrige sorteret på id som tekst (samme orden som collapseSameAs).
-function gruppensKilde(raekker: LivsRaekke[]) {
+// Hvad læserne ser for gruppen: årene, rækken de tages fra, og hvilke slags oplysninger de viser.
+// To former, fordi læserne ser to: en person i én udgave får loaderens formatering med HELE datoen (web/src/data/model.ts
+// og mobile/src/data/load.ts), mens collapseSameAs giver en sammenfoldet person den korte form (årstal med forbehold).
+function gruppensUdsagn(raekker: LivsRaekke[]): { aar: string; kildeId: string; vist: Mistet[] } {
   const [kanonisk, ...oevrige] = raekker;
-  oevrige.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return vaelgDatoKilde(
+  if (oevrige.length === 0) {
+    const { id, foedt, doed, floruit } = kanonisk;
+    return {
+      aar: fmtVisningsAar(foedt, doed, floruit),
+      kildeId: id,
+      vist: vist(fmtVisningsAar(foedt, null, null), fmtVisningsAar(null, doed, null), floruit),
+    };
+  }
+  // Den kanoniske først, derefter de øvrige sorteret på id som tekst (samme orden som collapseSameAs).
+  oevrige.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  const kilde = vaelgDatoKilde(
     [kanonisk, ...oevrige].map((r) => ({ id: r.id, floruit: r.floruit, ...livsdatoFelter(r.foedt, r.doed) })),
   );
+  return { aar: visningsAarFor(kilde), kildeId: kilde.id, vist: vist(vistFoedt(kilde), vistDoed(kilde), kilde.floruit) };
+}
+
+// Floruit vises kun, når hverken fødsel eller død gør.
+function vist(foedt: string | null, doed: string | null, floruit: string | null | undefined): Mistet[] {
+  const liv: Mistet[] = [];
+  if (foedt) liv.push('foedsel');
+  if (doed) liv.push('doed');
+  return liv.length === 0 && floruit ? ['floruit'] : liv;
 }
 
 export function leveaarForGruppe(raekker: LivsRaekke[]): { aar: string; kildeId: string } {
-  const kilde = gruppensKilde(raekker);
-  return { aar: visningsAarFor(kilde), kildeId: kilde.id };
+  const { aar, kildeId } = gruppensUdsagn(raekker);
+  return { aar, kildeId };
 }
 
 export type NyDato =
@@ -72,32 +92,20 @@ function medNyDato(r: LivsRaekke, ny: NyDato): LivsRaekke {
   return harLivsdato(rettet) ? { ...rettet, floruit: null } : rettet;
 }
 
-// Hvilke slags oplysninger leveårene viser. Floruit vises kun, når hverken fødsel eller død gør.
-function vist(p: Datoer): Mistet[] {
-  const liv: Mistet[] = [];
-  if (vistFoedt(p)) liv.push('foedsel');
-  if (vistDoed(p)) liv.push('doed');
-  return liv.length === 0 && p.floruit ? ['floruit'] : liv;
-}
-
 export function leveaarVirkning(
   raekker: LivsRaekke[],
   ny: NyDato,
 ): { foer: string; efter: string | null; aendret: boolean | 'maaske'; mistet: Mistet[] } {
-  const foer = gruppensKilde(raekker);
-  const foerAar = visningsAarFor(foer);
-
+  const foer = gruppensUdsagn(raekker);
   // Rettes en dato bag et floruit, kendes rækkens øvrige datoer ikke her: det nye spænd må måles bagefter. På en
   // række, årene ikke tages fra, kan det ikke flytte noget.
   const raekke = raekker.find((r) => r.id === ny.id);
   if (ny.felt === 'anden-dato' && ny.slags === 'ret' && raekke && raekke.floruit && !harLivsdato(raekke)) {
-    return foer.id === ny.id
-      ? { foer: foerAar, efter: null, aendret: 'maaske', mistet: [] }
-      : { foer: foerAar, efter: foerAar, aendret: false, mistet: [] };
+    return foer.kildeId === ny.id
+      ? { foer: foer.aar, efter: null, aendret: 'maaske', mistet: [] }
+      : { foer: foer.aar, efter: foer.aar, aendret: false, mistet: [] };
   }
 
-  const efter = gruppensKilde(raekker.map((r) => (r.id === ny.id ? medNyDato(r, ny) : r)));
-  const efterAar = visningsAarFor(efter);
-  const tilbage = vist(efter);
-  return { foer: foerAar, efter: efterAar, aendret: foerAar !== efterAar, mistet: vist(foer).filter((m) => !tilbage.includes(m)) };
+  const efter = gruppensUdsagn(raekker.map((r) => (r.id === ny.id ? medNyDato(r, ny) : r)));
+  return { foer: foer.aar, efter: efter.aar, aendret: foer.aar !== efter.aar, mistet: foer.vist.filter((m) => !efter.vist.includes(m)) };
 }
