@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Udkast 2026-12-23, planen er reviewet og kontrolleret; afventer projektejerens godkendelse. Task 1 kan udføres straks; resten venter på, at 2a og 2b er merget.
+**Status:** planen er godkendt af projektejeren 2026-12-23; bygges med underagenter (subagent-driven). Task 1 kan udføres straks; resten venter på, at 2a og 2b er merget.
 
 **Goal:** Læserne ser redaktionens oplysning med kilde under bogens ord, uanset hvilken udgave de har valgt.
 
