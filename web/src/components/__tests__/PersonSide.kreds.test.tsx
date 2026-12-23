@@ -4,7 +4,7 @@
 // udgave. Uden »Det er mig«: slægtskabslinjen kræver begge personers aner og får kun den fulde model.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { type BioSourceVersionV2, type ParKilder, type PublicPersonFactRow, type VielsesSted } from '@daa/core';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Raekke } from '../../test/attrapBase';
 import { facitBase, laesFacit, medFoldetStifter } from '../../data/__tests__/facitKreds';
 import { personMemberIds } from '../../data/personMembers';
@@ -109,18 +109,18 @@ describe('personsiden er den samme med kredsen som med hele slægtens model', ()
   });
 
   // Kun her har kredsen en stifter med hans rå id (8), hvor den fulde model har den kanoniske (5); se kreds.test.ts. Det kan ikke ses på siden.
-  it('samme side, når en linjes stifter står uden for kredsen og er en foldet post', async () => {
+  describe('samme side, når en linjes stifter står uden for kredsen og er en foldet post', () => {
     const f = medFoldetStifter(facit);
-    base.nu = facitBase(f);
-    const hele = await loadModel();
-    const raa: string[] = [];
-    for (const id of Object.keys(f.kredse)) {
+    let hele: AppModel;
+    beforeAll(async () => { base.nu = facitBase(f); hele = await loadModel(); });
+    afterAll(() => { base.nu = facitBase(facit); });
+    it.each(Object.keys(f.kredse))('person %s', async (id) => {
       const svar = await hentKreds(facitBase(f) as unknown as Sb, id);
-      if (!('kreds' in svar)) continue;
-      if (svar.kreds.lineage!.list[0].headId !== hele.lineage!.list[0].headId) raa.push(id);
-      expect(await tegn(svar.kreds, svar.kreds.fokusId), id).toEqual(await tegn(hele, svar.kreds.fokusId));
-    }
-    expect(raa).toContain('60');
+      if (id === '60') expect(svar).toHaveProperty('kreds');
+      if (!('kreds' in svar)) return;
+      if (id === '60') expect(svar.kreds.lineage!.list[0].headId).not.toBe(hele.lineage!.list[0].headId); // her er forskellen
+      expect(await tegn(svar.kreds, svar.kreds.fokusId)).toEqual(await tegn(hele, svar.kreds.fokusId));
+    });
   });
 
   it('testen ser det, den skal: en familie med det hele, tegnet af kredsen', async () => {
@@ -154,17 +154,19 @@ describe('personsiden er den samme med kredsen som med hele slægtens model', ()
 
 describe('rammen, mens den næste persons kreds er på vej', () => {
   // Fra enhver kreds til enhver anden person i den: alt, rammen viser, er det samme, som når personens egen kreds er landet, så intet flytter sig.
-  it('navn, årstal, etiket og højre spalte er som på den færdige side, og familien siger kun »Henter …«', async () => {
-    const viste: Record<string, KredsModel> = {};
+  const viste: Record<string, KredsModel> = {};
+  const naeste = (fra: KredsModel) => Object.keys(fra.byId).filter((til) => til !== fra.fokusId && viste[til]);
+  beforeAll(async () => {
     for (const id of Object.keys(facit.kredse)) {
       const svar = await hentKreds(facitBase(facit) as unknown as Sb, id);
       if ('kreds' in svar) viste[svar.kreds.fokusId] = svar.kreds;
     }
-    let antal = 0;
-    for (const fra of Object.values(viste)) {
-      for (const til of Object.keys(fra.byId)) {
-        if (til === fra.fokusId || !viste[til]) continue;
-        antal += 1;
+  });
+  it('der er mange par at prøve', () => { expect(Object.values(viste).flatMap(naeste).length).toBeGreaterThan(20); });
+  it.each(Object.keys(facit.kredse))('navn, årstal, etiket og højre spalte er som på den færdige side, og familien siger kun »Henter …« (fra %s)', async (id) => {
+    const fra = viste[id];
+    if (fra) { // ellers findes hun ikke, er afvist eller er en post for en anden
+      for (const til of naeste(fra)) {
         const side = (model: FamilieModel, ramme: boolean) => (
           <PersonSide model={model} ramme={ramme} focusId={til} detail={null} detailError={null} onRetry={intet} onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet}
             loggetInd onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} />);
@@ -187,7 +189,6 @@ describe('rammen, mens den næste persons kreds er på vej', () => {
         cleanup();
       }
     }
-    expect(antal).toBeGreaterThan(20);
   });
 });
 
