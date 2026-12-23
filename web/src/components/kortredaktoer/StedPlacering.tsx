@@ -576,9 +576,9 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   }
 
   const vaelg = (noegle: string) => {
-    if (noegle !== valgt) rydFaktavalg();
+    // Samme sted igen, fx efter »Ret navn«: beskeden om et mistet valg gælder stadig.
+    if (noegle !== valgt) { rydFaktavalg(); setValgBesked(''); }
     setValgt(noegle);
-    setValgBesked('');
     setFejl('');
     setBesked('');
     setDryRunVisning(null);

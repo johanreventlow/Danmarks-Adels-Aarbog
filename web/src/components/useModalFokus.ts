@@ -39,7 +39,7 @@ export function useModalFokus(ref: RefObject<HTMLElement | null>, opts?: { onEsc
       const foerste = liste[0];
       const sidste = liste[liste.length - 1];
       const aktiv = document.activeElement;
-      if (e.shiftKey && (aktiv === foerste || !container.contains(aktiv))) { e.preventDefault(); sidste.focus(); }
+      if (e.shiftKey && (aktiv === foerste || aktiv === container || !container.contains(aktiv))) { e.preventDefault(); sidste.focus(); }
       else if (!e.shiftKey && (aktiv === sidste || !container.contains(aktiv))) { e.preventDefault(); foerste.focus(); }
     };
     document.addEventListener('keydown', onKey);

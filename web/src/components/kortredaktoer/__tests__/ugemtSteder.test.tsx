@@ -829,7 +829,9 @@ describe('dialoger efter et uvist udfald', () => {
     test('»Hent igen« i dialogen låser op og bevarer det valgte mål', async () => {
       await strandet();
       saetSteder([A, B, C]);
-      fireEvent.click(dialog(titel).getByRole('button', { name: 'Hent igen' }));
+      const hentIgen = dialog(titel).getByRole('button', { name: 'Hent igen' });
+      hentIgen.focus(); // fireEvent.click flytter ikke selv fokus
+      fireEvent.click(hentIgen);
       await klarKnap(titel, knap);
       expect(dialog(titel).queryByText(/Listen over steder kunne ikke hentes igen/)).toBeNull();
       expect(screen.getByRole('dialog', { name: titel }).contains(document.activeElement)).toBe(true); // fokus bliver i dialogen
@@ -891,6 +893,26 @@ describe('dialoger efter et uvist udfald', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText(/Vi ved ikke, om dette er gemt/)).toBeTruthy();
     expect(screen.queryByText(/så dette er ikke gemt/)).toBeNull();
+  });
+
+  test('når listen er hentet, kaldes en senere, afvist ændring igen »ikke gemt«', async () => {
+    vis();
+    await aabnSammen();
+    uvist();
+    const send = await klarKnap(SAMMEN, 'Læg sammen');
+    mocks.liste.mockRejectedValue(new Error('Eksempelfejl'));
+    fireEvent.click(send);
+    await dialog(SAMMEN).findByText(/Listen over steder kunne ikke hentes igen/);
+    saetSteder([A, B, C]);
+    fireEvent.click(dialog(SAMMEN).getByRole('button', { name: 'Hent igen' }));
+    await klarKnap(SAMMEN, 'Læg sammen');
+    fireEvent.click(dialog(SAMMEN).getByRole('button', { name: 'Annullér' }));
+    mocks.submit.mockRejectedValue(new Error('Eksempelfejl'));
+    saetSteder([B, C]);
+    skriv(koord(), '55.1, 10.2');
+    fireEvent.click(gemKnap());
+    expect(await screen.findByText(/så dette er ikke gemt/)).toBeTruthy();
+    expect(screen.queryByText(/Vi ved ikke, om dette er gemt/)).toBeNull();
   });
 
   // Listen og registret hentes hver for sig, så begge kan svare først.
@@ -1000,6 +1022,20 @@ describe('afkrydsede begivenheder', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await iRo();
     expect((await kryds()).checked).toBe(true);
+  });
+
+  test('går de tabt under »Ret navn«, siges det stadig, når dialogen er lukket', async () => {
+    vis();
+    await vaelg();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ret navn…' }).disabled).toBe(false));
+    klik('Ret navn…');
+    skriv(dialog('Ret navn').getByLabelText('Navn'), 'Eksempelby Nord');
+    mocks.brug.mockImplementation(ingenBrug);
+    fireEvent.click(dialog('Ret navn').getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText(/1 valgt begivenhed står ikke længere på stedet/)).toBeTruthy();
+    await raekke('Andet Eksempel');
+    expect(screen.queryByText(/1 valgt begivenhed står ikke længere på stedet/)).toBeNull();
   });
 
   test('en egen flytning melder ikke, at begivenheden er taget ud af valget', async () => {
