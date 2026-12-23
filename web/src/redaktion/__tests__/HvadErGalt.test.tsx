@@ -126,13 +126,14 @@ describe('»Ret« på linjen', () => {
     await screen.findByText(/Redaktionens egne oplysninger kunne ikke hentes/);
     expect(screen.queryByRole('button', { name: /^Ret/ })).toBeNull();
   });
-  test('panelet lister alle svar; kun »læst forkert« kan vælges, og bøgernes ord står stadig', async () => {
+  test('panelet lister alle svar; »læst forkert« og »bedre oplysning« kan vælges, og bøgernes ord står stadig', async () => {
     await ret();
     expect(panel().getByText('Hvad er galt?')).toBeTruthy();
-    expect(panel().getAllByRole('radio').map((r) => (r as HTMLInputElement).disabled)).toEqual([false, true]);
+    expect(Object.fromEntries(panel().getAllByRole('radio').map((r) => [r.closest('label')!.textContent, !(r as HTMLInputElement).disabled])))
+      .toEqual({ 'Vi har læst bogen forkert': true, 'Jeg har en bedre oplysning': true, 'Udgaverne er uenige': false });
     expect(panel().getByText('Kommer senere')).toBeTruthy();
-    expect(panel().getByText('Jeg har en bedre oplysning')).toBeTruthy();
-    expect(panel().getByText('Stedet er forkert')).toBeTruthy();
+    // Det eneste, der stadig kun er tekst: det rettes i den gamle visning.
+    expect(panel().getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Stedet er forkert']);
     expect(panel().getByRole('link', { name: 'Åbn den gamle visning' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Bøgernes egne ord' })).toBeTruthy();
     expect(kald('red_person_grid_udsnit')).toHaveLength(0); // arket hentes først, når »læst forkert« åbnes

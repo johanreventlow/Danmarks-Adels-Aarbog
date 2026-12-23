@@ -1,8 +1,8 @@
 // Hvad læserne ser af redaktionens oplysninger (#552). Læserne har ingen samlet visning: de ser én udgave ad gangen, og
 // leveår, navn og titel øverst følger personens rækker og ikke den valgte udgave. Alt regnes på det grundlag, gæster har:
 // redaktøren får også fakta fra rækker, gæster ikke kan se.
-import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, faktaLinjeVaerdi, LAESER_TEKST, leveaarForGruppe, udgaverKunMedStedfakta, udgaverMedFakta,
-  visningsFaktum, type LivsRaekke, type RedaktionsLinje, type Rettemaal, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
+import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, faktaLinjeVaerdi, LAESER_TEKST, laeserVirkning, leveaarForGruppe, sesPaaSiden,
+  udgaverKunMedStedfakta, udgaverMedFakta, visningsFaktum, type LivsRaekke, type NyPaastand, type RedaktionsLinje, type Rettemaal, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
 import type { PersonDetailData } from '../data/public';
 import type { PersonStatus } from './samletData';
 
@@ -120,4 +120,36 @@ export function laeserTekster(l: RedaktionsLinje, g: LaeserGrundlag | null, foed
     : aar === 'maaske' ? `${LAESER_TEKST['leveaar-maaske']}${vaelger ? ` og på siden, ${vaelger}` : ''}`
       : vaelger ? `Læserne ser den kun, ${vaelger}` : null;
   return { raaMaerke: tekst === null, tekster: tekst ? [tekst] : [] };
+}
+
+const MISTET = { foedsel: 'fødselsår', doed: 'dødsår' } as const;
+
+/** Hvad et nyt svar vil betyde for læserne, før det gemmes. `kanSes` falsk = gæster kan ikke se personen eller netop den række. */
+export type SvarTekst = { kanSes: boolean; tekst: string; mistet: string[] };
+
+/** Regnes på gæsternes grundlag. Kaster aldrig ved en række eller et faktum, gæster (eller siden) ikke har. */
+export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: (personId: string) => string | null): SvarTekst {
+  if (!g) return { kanSes: false, tekst: 'Gæster ser ikke siden', mistet: [] };
+  const nyesteId = g.raekker[0].id;
+  const udgave = udgaveNavn(ny.personId);
+  if (!g.raekker.some((r) => r.id === ny.personId) || (ny.slags === 'ret' && !g.input.rows.some((r) => String(r.fact_id) === ny.factId))) {
+    return { kanSes: false, tekst: `Gæster ser den ikke, for personens post${udgave ? ` i ${udgave}` : ''} er ikke publiceret`, mistet: [] };
+  }
+  const svar = laeserVirkning({ ny, input: g.input, valgt: g.standard, nyesteId,
+    nyesteHarTitel: vistPaaRaekken(g, nyesteId, 'titel') !== null, raekker: g.raekker });
+  // Som visningForFoedtISlaegten: fødenavnet vises aldrig for en person født i slægten.
+  const udenRaekke = g.input.foedtISlaegten === true && ny.faktatype === 'fødenavn';
+  const virkning = udenRaekke ? 'ikke-endnu' : svar.virkning;
+  // Ses den i en anden udgave end den, siden åbner på, er »ikke endnu« forkert (samme sætning som på linjen bagefter).
+  const andre = virkning !== 'ikke-endnu' || udenRaekke ? []
+    : g.udgaver.filter((u) => u.sourceId !== g.standard && sesPaaSiden(g.input, ny, u.sourceId)).map((u) => u.label);
+  // Årene kan også komme fra rækken selv: så er det ikke en ældre bogs år, der forsvinder.
+  const egne = leveaarForGruppe(g.raekker).kildeId === ny.personId;
+  return {
+    kanSes: true,
+    tekst: andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : LAESER_TEKST[virkning],
+    mistet: svar.mistet.map((m) => (m === 'floruit' ? 'Årene ved navnet afløses af den nye dato.'
+      : egne ? `Personens ${MISTET[m]} forsvinder fra navnet øverst.`
+        : `Den ældre bogs ${MISTET[m]} forsvinder fra navnet øverst, fordi leveårene kommer samlet fra én udgave.`)),
+  };
 }

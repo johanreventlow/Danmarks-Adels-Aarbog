@@ -19,11 +19,12 @@ import type { AppModel } from '../data/types';
 import { T } from '../theme';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Embeder, Godser } from './Forhold';
-import { HvadErGalt } from './HvadErGalt';
+import { HvadErGalt, type SideProps } from './HvadErGalt';
 import { laeserensUdgaver, laeserGrundlag, synligeRaekker } from './laeserneSer';
 import { LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
 import { ugemteLinjer } from '../data/ugemt';
 import { findGruppe, hentPersonStatus, hentSamlet, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
+import { Tilfoej, tilfoejbareFelter } from './svar/Tilfoej';
 import { KNAP, LINK, LISTE, Maerke, NOTE, Sektion } from './udseende';
 
 /** En skrivning, der er gennemført. `dryRun` sand = øvetilstand, intet er sendt. */
@@ -84,7 +85,7 @@ export function SamletPerson(p: Props) {
   return <Person key={gruppe.nyesteId} {...p} model={p.model} gruppe={gruppe} />;
 }
 
-type Hentet = { samlet: Samlet; status: PersonStatus[] };
+type Hentet = { samlet: Samlet; status: PersonStatus[]; revision: number }; // hentet efter så mange skrivninger
 
 // Alt skiftes på én gang: fakta, evidens, leveår og synlighed fra to hentninger må aldrig stå sammen.
 function useHentet(model: AppModel, gruppe: Gruppe, revision: number): { hentet: Hentet | null; fejl: string | null; henter: boolean; igen: () => void } {
@@ -99,7 +100,7 @@ function useHentet(model: AppModel, gruppe: Gruppe, revision: number): { hentet:
     const g = gruppeRef.current;
     setHenter(true);
     Promise.all([hentSamlet(model, g), hentPersonStatus(g.ids)]).then(
-      ([samlet, status]) => { if (alive) { setHentet({ samlet, status }); setFejl(null); setHenter(false); } },
+      ([samlet, status]) => { if (alive) { setHentet({ samlet, status, revision }); setFejl(null); setHenter(false); } },
       (e) => { if (alive) { setFejl(oversaetFejl(String((e as Error)?.message ?? e))); setHenter(false); } },
     );
     return () => { alive = false; };
@@ -115,17 +116,29 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const navn = hentet?.status.find((s) => s.id === nyeste)?.navn ?? model.byId[nyeste].name;
   const udgaver = model.udgaver ?? [];
   const udgaveFor = (personId: string) => udgaver.find((u) => u.sourceId === model.udgaveForPersonRaekke?.[personId]) ?? null;
-  // Linjen, »Ret« er åben på. Den findes igen på nøglen eller et af faktaene, når siden er hentet på ny.
-  const [ret, setRet] = useState<{ nr: number; noegle: string; factIds: string[]; navn: string } | null>(null);
+  // Panelet: »Ret« på en linje eller »Tilføj«. Linjen findes igen på nøglen eller et af faktaene, når siden er hentet på ny.
+  const [aabent, setAabent] = useState<{ slags: 'ret'; nr: number; noegle: string; factIds: string[]; navn: string } | { slags: 'tilfoej'; nr: number } | null>(null);
+  const ret = aabent?.slags === 'ret' ? aabent : null;
   const udloeser = useRef<HTMLElement | null>(null);
   const retNr = useRef(0);
-  useEffect(() => { // lukket: fokus tilbage til den »Ret«, der åbnede (efter dialogens egen tilbagegivelse)
-    if (ret) return;
+  useEffect(() => { // lukket: fokus tilbage til den knap, der åbnede (efter dialogens egen tilbagegivelse)
+    if (aabent) return;
     if (udloeser.current?.isConnected) udloeser.current.focus();
     udloeser.current = null;
-  }, [ret]);
+  }, [aabent]);
   // Faktummet forsvandt under en åben formular: det skrevne vises, så det kan kopieres.
   const [lukketMed, setLukketMed] = useState<{ navn: string; tekst: string[] } | null>(null);
+  // Et nyt svar er gemt: når personen er hentet igen, siger kvitteringen, om læsernes leveår ændrede sig.
+  const [maaling, setMaaling] = useState<{ foer: string; suppler: (tekst: string) => void } | null>(null);
+  useEffect(() => {
+    if (!maaling || !hentet || hentet.revision !== kontrakt.revision) return; // hentet før skrivningen
+    setMaaling(null);
+    const synlige = synligeRaekker(hentet.status);
+    const raekker = hentet.samlet.livsraekker.filter((r) => synlige.includes(r.id));
+    if (!raekker.length) return;
+    const { aar } = leveaarForGruppe(raekker);
+    maaling.suppler(aar === maaling.foer ? 'Leveårene er uændrede' : `Leveårene ændrede sig fra ${maaling.foer || 'ingen'} til ${aar || 'ingen'}`);
+  }, [maaling, hentet, kontrakt.revision]);
 
   if (!hentet) {
     return (
@@ -152,14 +165,28 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const retLinje = fundet ? tilRettelse(fundet, valgt ?? standard, valgt !== null) : null;
   if (ret && !retLinje) { // formularen er stadig monteret her, så registret kender dens tekst
     setLukketMed({ navn: ret.navn, tekst: ugemteLinjer('samlet') });
-    setRet(null);
+    setAabent(null);
   }
   const aabnRet = (l: RedaktionsLinje, knap: HTMLElement, navn: string) => {
     const factIds = rettemaalMedEvidens(l, samlet.evidens).map((m) => m.maal.factId);
     if (ret?.noegle === l.noegle) return;
-    kontrakt.forladSikkert(() => { udloeser.current = knap; setLukketMed(null); setRet({ nr: ++retNr.current, noegle: l.noegle, factIds, navn }); });
+    kontrakt.forladSikkert(() => { udloeser.current = knap; setLukketMed(null); setAabent({ slags: 'ret', nr: ++retNr.current, noegle: l.noegle, factIds, navn }); });
   };
-  const panelVedSiden = retLinje !== null && !smal;
+  const aabnTilfoej = (knap: HTMLElement) => {
+    if (aabent?.slags === 'tilfoej') return;
+    kontrakt.forladSikkert(() => { udloeser.current = knap; setLukketMed(null); setAabent({ slags: 'tilfoej', nr: ++retNr.current }); });
+  };
+  // Svarene regner på hele personen, også når kun én udgave vises.
+  const alt = { linjer: input ? (valgt === null ? linjer : redaktionsLinjer(input, samlet.egne, standard, false)) : [], rows: input?.rows ?? [] };
+  const felter = input && samlet.evidens ? tilfoejbareFelter(alt, nyeste, grundlag, input.foedtISlaegten === true) : null;
+  const tilfoejer = aabent?.slags === 'tilfoej';
+  const panelAabent = retLinje !== null || tilfoejer;
+  const panelVedSiden = panelAabent && !smal;
+  const sideProps: SideProps = {
+    samlet, kontrakt, alt, grundlag, udgaveNavn: (pid) => udgaveFor(pid)?.label ?? null, genhentFejl: fejl !== null, genhent: igen, onGammel,
+    maalLeveaar: (suppler) => setMaaling({ foer: grundlag ? leveaarForGruppe(grundlag.raekker).aar : '', suppler }),
+    onGemt: async () => setAabent(null), onLuk: () => setAabent(null),
+  };
   const relationer = valgt === null ? samlet.relationer : samlet.relationer.filter((r) => { const u = udgaveFor(r.personId); return !u || u.sourceId === valgt; });
   const udgaveNavn = (personId: string) => (flere ? udgaveFor(personId)?.label ?? null : null);
   const ord = (detail.bioVersions as (typeof detail.bioVersions[number] & Partial<BioSourceVersionV2>)[])
@@ -183,12 +210,12 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   );
 
   return (
-    <div style={retLinje && smal ? { ...SIDE, paddingBottom: '62vh' } : SIDE}>
+    <div style={panelAabent && smal ? { ...SIDE, paddingBottom: '62vh' } : SIDE}>
       <Hoved navn={navn} aar={leveaarForGruppe(samlet.livsraekker).aar} id={id} laeserId={laeserId} laeserNote={laeserNote} onGammel={onGammel}>
         {flere && (
           <div role="group" aria-label="Udgave" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[{ sourceId: null, label: 'Samlet' }, ...valgbare].map((u) => (
-              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setLukketMed(null); setRet(null); setValg(u.sourceId); })}
+              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setLukketMed(null); setAabent(null); setValg(u.sourceId); })}
                 style={{ ...KNAP, borderColor: u.sourceId === valgt ? T.bordeaux : T.lineStrong, background: u.sourceId === valgt ? T.bordeaux : 'transparent', color: u.sourceId === valgt ? T.onBordeaux : T.inkSecondary }}>
                 {u.label}
               </button>
@@ -219,6 +246,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           <Sektion titel="Liv">
             {input ? <LinjeListe input={input} egne={samlet.egne} grundlag={grundlag} valgt={valgt ?? standard} kunDenne={valgt !== null} antalUdgaver={flere ? valgbare.length : 1} gammelId={nyeste} onGammel={onGammel} evidens={samlet.evidens} onRet={aabnRet} />
               : <p style={{ ...NOTE, margin: 0, color: T.danger }}>Fakta kunne ikke hentes.</p>}
+            {(felter?.length || tilfoejer) && <button type="button" onClick={(e) => aabnTilfoej(e.currentTarget)} style={{ ...KNAP, marginTop: 10 }}>Tilføj en oplysning</button>}
             {input && detail.stederUkendt && <p style={{ ...NOTE, color: T.danger }}>Stederne kunne ikke hentes, så de mangler på linjerne.</p>}
           </Sektion>
           <Sektion titel="Familie"><Familie model={model} id={nyeste} /><GammelLink id={nyeste} onGammel={onGammel}>Se og ret familien i den gamle visning</GammelLink></Sektion>
@@ -227,10 +255,10 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           <Sektion titel="Billeder, tidslinje og historier"><GammelLink id={nyeste} onGammel={onGammel}>Se dem i den gamle visning</GammelLink></Sektion>
         </div>
         {/* Mens der rettes, følger formularen og bogens ord med ned ad siden. Uden formular er ordene gitterets egen spalte. */}
-        {ret && retLinje ? (
+        {panelAabent ? (
           <div style={panelVedSiden ? { position: 'sticky', top: 0, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto' } : undefined}>
-            <HvadErGalt key={ret.nr} navn={ret.navn} genhentFejl={fejl !== null} linje={retLinje} samlet={samlet} kontrakt={kontrakt}
-              onGemt={async () => setRet(null)} onLuk={() => setRet(null)} onGammel={onGammel} />
+            {ret && retLinje && <HvadErGalt key={ret.nr} {...sideProps} navn={ret.navn} linje={retLinje} />}
+            {tilfoejer && <Tilfoej key={aabent.nr} {...sideProps} felter={felter} />}
             {boegernesOrd}
           </div>
         ) : boegernesOrd}

@@ -13,14 +13,12 @@ import { oversaetFejl, type Change } from '../../data/redaktionWrite';
 import { useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
+import { aendretImens, UDEN_EVIDENS } from './beskeder';
 import { feltForFaktatype, rettemaalMedEvidens, type RetMaal, type Samlet } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
 
 const EGEN = 'Det er redaktionens egen oplysning, ikke bogens';
 const KILDE = 'Oplysningen har ikke præcis én bog som kilde';
-const DRIFT = 'Oplysningen er ændret imens. Siden er hentet igen, så se på den, før du retter.';
-const DRIFT_HENTER = 'Oplysningen er ændret imens. Siden hentes igen…';
-const DRIFT_FEJL = 'Oplysningen er ændret imens, men siden kunne ikke hentes igen. Hent siden igen, før du retter.';
 const ARK_UDEN_DATO = 'Bogen har ingen dato her, og teksten kan ikke rettes for fødsel og død';
 const VAEK = {
   omstridt: 'Oplysningen er nu omstridt og kan ikke rettes her.',
@@ -53,12 +51,20 @@ export function vaelgLaesefejlVej(m: Rettemaal, f: FeltEvidens, o: Oplysning, ar
   return { vej: 'lukket', grund: o.uforanderlig === false ? EGEN : KILDE };
 }
 
+function maalLukket({ maal, faktum, oplysning }: RetMaal): string | null {
+  const v = vaelgLaesefejlVej(maal, faktum, oplysning, null);
+  return v.vej === 'lukket' && (oplysning.uforanderlig === false || !arkFelt(faktum)) ? v.grund : null;
+}
+
+/** Grunden, når netop dette faktum ikke kan rettes som læsefejl fra linjen. */
+export function faktumLukket({ linje, samlet }: SvarProps, factId: string): string | null {
+  const m = rettemaalMedEvidens(linje, samlet.evidens).find((x) => x.maal.factId === factId);
+  return m ? maalLukket(m) : 'Bogens oplysning har sin egen linje på siden';
+}
+
 /** Grunden, når ingen af linjens mål kan rettes. Et mål, arket måske dækker, afgøres først i formularen. */
 export function laesefejlLukket({ linje, samlet }: SvarProps): string | null {
-  const grunde = rettemaalMedEvidens(linje, samlet.evidens).map(({ maal, faktum, oplysning }) => {
-    const v = vaelgLaesefejlVej(maal, faktum, oplysning, null);
-    return v.vej === 'lukket' && (oplysning.uforanderlig === false || !arkFelt(faktum)) ? v.grund : null;
-  });
+  const grunde = rettemaalMedEvidens(linje, samlet.evidens).map(maalLukket);
   return grunde.length && grunde.every((g) => g !== null) ? grunde[0] : null;
 }
 
@@ -88,11 +94,15 @@ type Kladde = Grundlag & { tekst: string; bekraeft: boolean };
 
 const RAD = { display: 'flex', gap: 8, marginTop: 6 } as const;
 
-export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGemt, onLuk }: SvarFormularProps) {
+export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGemt, onLuk, medbragt: fraAndetSvar }: SvarFormularProps) {
   const maal = rettemaalMedEvidens(linje, samlet.evidens)
     .sort((a, b) => (b.maal.udgave?.aar ?? 0) - (a.maal.udgave?.aar ?? 0));
-  const [valgtMaal, setValgtMaal] = useState<string | null>(() => (maal.length === 1 ? noegleFor(maal[0]) : null));
-  const [valgtForm, setValgtForm] = useState<LaesefejlForm | null>(null);
+  const [valgtMaal, setValgtMaal] = useState<string | null>(() => {
+    const m = maal.find((x) => x.maal.factId === fraAndetSvar?.factId) ?? (maal.length === 1 ? maal[0] : null);
+    return m && noegleFor(m);
+  });
+  const [valgtForm, setValgtForm] = useState<LaesefejlForm | null>(fraAndetSvar?.form ?? null);
+  const [medbragt, setMedbragt] = useState(fraAndetSvar); // det skrevne fra »bedre oplysning«, til det er brugt eller kasseret
   const [kladde, setKladde] = useState<Kladde | null>(null);
   // Ændret imens. `foer` = det viste, da databasen sagde det; null = forskellen er set i det genhentede.
   const [aendret, setAendret] = useState<{ foer: Samlet | null } | null>(null);
@@ -123,7 +133,8 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
   useEffect(() => {
     if (!nu) return;
     if (!kladde || kladde.noegle !== nu.noegle) {
-      setKladde({ ...nu, tekst: nu.start, bekraeft: false });
+      const med = medbragt?.factId === m?.maal.factId ? (form === 'dato' ? medbragt?.dato : medbragt?.tekst)?.trim() : '';
+      setKladde({ ...nu, tekst: med || nu.start, bekraeft: false });
       return;
     }
     if (kladde.aftryk === nu.aftryk) return;
@@ -134,11 +145,12 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
   const aktuel = nu && kladde?.noegle === nu.noegle && kladde.aftryk === nu.aftryk ? kladde : null;
 
   const noegle = `samlet:${m?.maal.factId ?? linje.maal[0]?.factId}:laest-forkert`;
+  const medTekst = (medbragt?.dato || medbragt?.tekst || '').trim();
   const meldGemt = useMeldGemt();
   useUgemt({
-    noegle, navn: `Læsefejl i ${navn.toLocaleLowerCase('da-DK')}`, tekst: kladde?.tekst,
-    aendret: kladde !== null && kladde.tekst !== kladde.start,
-    nulstil: () => setKladde((k) => k && { ...k, tekst: k.start, bekraeft: false }),
+    noegle, navn: `Læsefejl i ${navn.toLocaleLowerCase('da-DK')}`, tekst: kladde?.tekst ?? medTekst,
+    aendret: kladde !== null ? kladde.tekst !== kladde.start : medTekst !== '',
+    nulstil: () => { setMedbragt(null); setKladde((k) => k && { ...k, tekst: k.start, bekraeft: false }); },
   });
 
   // Kaldet, »Gem« sender; null = intet at sende (tomt, uændret eller en dato, der hverken kan læses eller er bekræftet).
@@ -197,14 +209,19 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
   const spaerret = linje.spaerret ?? linje.maal.find((x) => `${x.personId}:${x.factId}` === valgtMaal)?.spaerret ?? null;
   const vaek = m !== null || (maal.length > 0 && valgtMaal === null) ? null
     : spaerret ? VAEK[spaerret]
-      : samlet.evidens === null ? 'Oplysningen kan ikke rettes, før redaktionens oplysninger er hentet igen.'
+      : samlet.evidens === null ? UDEN_EVIDENS
         : maal.length === 0 ? 'Oplysningen kan ikke længere rettes her.' : 'Den valgte bogs oplysning kan ikke længere rettes her.';
-  const skrevet = !aktuel && kladde && kladde.tekst !== kladde.start ? kladde.tekst : null;
+  // Tekst og dato rettes én ad gangen: den anden, redaktøren også skrev, må ikke forsvinde tavst.
+  const [her, rest] = form === 'dato' ? [medbragt?.dato, medbragt?.tekst] : [medbragt?.tekst, medbragt?.dato];
+  const ogsaa = aktuel && rest && rest !== her ? rest : null;
+  const skrevet = aktuel ? null : kladde ? (kladde.tekst !== kladde.start ? kladde.tekst : null) : afventerArk && !ark.fejl ? null : medTekst || null;
   const dato = aktuel && form === 'dato' && aktuel.tekst.trim() !== '' ? normaliserOcrDato(aktuel.tekst.trim()) : null;
 
   return (
     <div style={{ marginTop: 12 }}>
       <div style={NOTE}>Retter bogens tekst, som den står trykt. Originalen gemmes.</div>
+      {fraAndetSvar && <p style={{ ...NOTE, margin: '6px 0 0' }}>Bogens egne ord er en læsefejl, så den rettes her.{fraAndetSvar.tekst || fraAndetSvar.dato ? ' Det, du skrev, er taget med.' : ''}</p>}
+      {ogsaa && <p style={{ margin: '6px 0 0', userSelect: 'text' }}>Tekst og dato rettes én ad gangen. Du skrev også: {ogsaa}</p>}
       {vaek && <p role="alert" style={{ ...NOTE, color: T.danger }}>{vaek}</p>}
       {(maal.length > 1 || (maal.length === 1 && m === null)) && (
         <fieldset style={{ border: 0, margin: '10px 0 0', padding: 0 }}>
@@ -236,7 +253,7 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
         </fieldset>
       )}
       {aendret && (
-        <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{genhentFejl ? DRIFT_FEJL : aendret.foer === samlet ? DRIFT_HENTER : DRIFT}</p>
+        <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(genhentFejl, aendret.foer === samlet)}</p>
       )}
       {skrevet !== null && <p style={{ margin: '8px 0 0', userSelect: 'text' }}>Det, du skrev: {skrevet}</p>}
       {vej?.vej === 'ark' && vej.felt !== 'navn' && m?.oplysning.vaerdiTekst != null && <p style={{ ...NOTE, margin: '8px 0 0' }}>Kun datoen kan rettes her, ikke teksten.</p>}

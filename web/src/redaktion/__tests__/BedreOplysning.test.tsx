@@ -1,0 +1,571 @@
+// @vitest-environment jsdom
+// »Jeg har en bedre oplysning« og »Tilføj« på den samlede side (#552). Arbejdsbordet og skrivevejen er de rigtige; kun
+// `supabase.rpc` og læsningerne er mocket. Opdigtede data.
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { LAESER_TEKST, type LaeserVirkning, type LivsRaekke, type PublicPersonFactRow } from '@daa/core';
+import type { FeltEvidens } from '../../data/redaktionRead';
+import { rpcSvar } from '../../test/rpcSvar';
+
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), currentSession: vi.fn(), loadModel: vi.fn(), hentSamlet: vi.fn(), hentPersonStatus: vi.fn(), fetchPersonEvidence: vi.fn() }));
+vi.mock('../../supabase', () => {
+  const tom: unknown = new Proxy(function kaede() {}, {
+    get: (_t, p) => (p === 'then' ? (r: (v: unknown) => unknown) => r({ data: [], error: null }) : () => tom),
+  });
+  return { supabase: { rpc: mocks.rpc, from: () => tom, storage: { from: () => tom }, auth: { onAuthStateChange: vi.fn() } } };
+});
+vi.mock('../../data/personPurge', async (o) => ({ ...(await o<typeof import('../../data/personPurge')>()), fetchPurgeUdbakke: vi.fn().mockResolvedValue([]) }));
+vi.mock('../../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
+vi.mock('../../data/redaktionRead', async (o) => ({
+  ...(await o<typeof import('../../data/redaktionRead')>()),
+  fetchRedaktionPersoner: vi.fn(async () => ['900001', '900002'].map((id) => ({ id, navn: 'Henrik Eksempel', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false }))),
+  fetchSources: vi.fn(async () => [
+    { id: 8, slags: 'DAA-udgave', titel: null, udgave: 'DAA 2018-20', aar: 2018 }, { id: 7, slags: 'DAA-udgave', titel: null, udgave: 'DAA 1939', aar: 1939 },
+    { id: 900011, slags: 'kirkebog', titel: 'Eksempel Kirkebog', udgave: null, aar: null }]),
+  fetchPersonEvidence: mocks.fetchPersonEvidence,
+  fetchPersonNarrativeRecords: vi.fn(async () => ({ records: [], legacyPublications: [] })),
+}));
+vi.mock('../../data/model', async (o) => ({ ...(await o<typeof import('../../data/model')>()), loadModel: mocks.loadModel }));
+vi.mock('../samletData', async (o) => ({ ...(await o<typeof import('../samletData')>()), hentSamlet: mocks.hentSamlet, hentPersonStatus: mocks.hentPersonStatus }));
+
+import Redaktion from '../../Redaktion';
+import { feltForFaktatype } from '../samletData';
+import { laeserGrundlag, svarTekst } from '../laeserneSer';
+import { slaaOevetilstandTil } from '../../test/oevetilstand';
+import { GAMMEL, NY, U1939, U2018, model, raekke, redaktoerens, samlet, udskudt } from './fixtur';
+
+const DRIFT = 'Oplysningen er ændret imens. Siden er hentet igen, så se på den, før du retter.';
+type Valg = Partial<PublicPersonFactRow>;
+/** Fødsel og død som importen gemmer dem: datoen i date_raw med grænser. */
+const dato = (person: string, type: string, aar: string, fact: number, over: Valg = {}) =>
+  raekke(person, type, null as never, { fact_id: fact, assertion_id: fact + 100, date_raw: aar, date_min: `${aar}-01-01`, date_max: `${aar}-12-31`, ...over });
+const tekst = (person: string, type: string, v: string, fact: number, over: Valg = {}) => raekke(person, type, v, { fact_id: fact, assertion_id: fact + 100, ...over });
+const liv = (over: Partial<LivsRaekke>[] = []): LivsRaekke[] => [NY, GAMMEL].map((id, i) => ({ id, foedt: null, doed: null, floruit: null, ...over[i] }));
+
+/** Rækkerne som både læserens fakta og redaktionens evidens. Rækker uden kilde er redaktørens egne. */
+function data(rows: PublicPersonFactRow[], livsraekker = liv()) {
+  const evidens = new Map<string, FeltEvidens[]>([[NY, []], [GAMMEL, []]]);
+  const egne = new Set<string>();
+  for (const r of rows) {
+    if (r.source_id === null) egne.add(String(r.assertion_id));
+    const liste = evidens.get(String(r.person_id))!;
+    let f = liste.find((x) => x.factId === r.fact_id);
+    if (!f) liste.push(f = { felt: feltForFaktatype(r.faktatype)!, faktatype: r.faktatype, factId: Number(r.fact_id), konklusionAssertionId: null, oplysninger: [], uenig: false, stedId: null, stedNavn: null });
+    if (r.chosen) f.konklusionAssertionId = Number(r.assertion_id);
+    f.oplysninger.push({ assertionId: Number(r.assertion_id), vaerdi: r.vaerdi_tekst ?? r.date_raw ?? '', vaerdiTekst: r.vaerdi_tekst, dateRaw: r.date_raw,
+      kilder: r.source_id === null ? [] : [{ sourceId: Number(r.source_id) }], erKonklusion: r.chosen, uforanderlig: r.source_id !== null });
+  }
+  return samlet(rows, { evidens, egne, livsraekker });
+}
+
+let faktaSvar: () => unknown;
+let skriv: () => unknown;
+const ok = { data: null, error: null };
+/** Siden viser disse rækker, og genlæsningen før »Gem« ser de samme. */
+function vis(rows: PublicPersonFactRow[], livsraekker?: LivsRaekke[]) {
+  mocks.hentSamlet.mockImplementation(async () => data(rows, livsraekker));
+  faktaSvar = () => ({ data: rows, error: null });
+  mocks.fetchPersonEvidence.mockImplementation(async (id: string) => ({ felter: { alle: data(rows).evidens!.get(id)! }, koen: null }));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  skriv = () => ok;
+  mocks.rpc.mockImplementation((navn: string) => rpcSvar((navn === 'red_historik' ? { data: { saet: [], naeste_foer_id: null }, error: null }
+    : navn === 'red_min_handling' ? { data: { saet: [], antal: 0 }, error: null }
+      : navn === 'red_person_grid_udsnit' ? { data: [], error: null }
+        : navn === 'public_person_facts' ? faktaSvar() : skriv()) as never));
+  mocks.currentSession.mockResolvedValue({ email: 'red@example.dk', role: 'redaktion', userId: 'u1' });
+  mocks.loadModel.mockImplementation(async (o?: { collapse?: boolean }) => (o?.collapse === false ? null : model()));
+  mocks.hentPersonStatus.mockImplementation(async (ids: string[]) => ids.map((id) => ({ id, navn: null, levende: false, privat: false, upubliceret: false })));
+  window.history.pushState(null, '', `/redaktion/person/${NY}/samlet`);
+});
+afterEach(() => vi.restoreAllMocks());
+
+const kald = (navn: string) => mocks.rpc.mock.calls.filter((c) => c[0] === navn);
+const skrivninger = () => mocks.rpc.mock.calls.map((c) => String(c[0])).filter((n) => /^red_(edit|opret|upsert|ret)_/.test(n));
+const sektion = () => within(screen.getByRole('region', { name: 'Liv' }));
+const panel = () => within(screen.getByRole('dialog', { name: /^(Ret:|Tilføj)/ }));
+const lukket = () => screen.queryByRole('dialog', { name: /^(Ret:|Tilføj)/ }) === null;
+const gem = () => panel().getByRole('button', { name: 'Gem' });
+const kanGemme = () => gem().getAttribute('aria-disabled') === 'false';
+const saet = (label: string, v: string) => fireEvent.change(panel().getByLabelText(label), { target: { value: v } });
+const oplysning = () => panel().getByLabelText('Oplysning') as HTMLInputElement;
+const laeserne = () => screen.getByTestId('laeserne-ser').textContent;
+const venterLaeserne = (tekst: string) => waitFor(() => expect(laeserne()).toContain(tekst)); // regnes, når der har været stille lidt
+const klikGem = () => act(async () => { fireEvent.click(gem()); });
+const kvittering = () => screen.getByTestId('kvittering-tekst').closest<HTMLElement>('[data-kvittering]')!.textContent!;
+const svar = (navn: string) => panel().getByRole('radio', { name: navn }) as HTMLInputElement;
+
+async function aabn(linje: string) {
+  render(<Redaktion />);
+  await screen.findByRole('region', { name: 'Liv' });
+  fireEvent.click(sektion().getByRole('button', { name: `Ret ${linje}` }));
+}
+async function bedre(linje: string) {
+  await aabn(linje);
+  await act(async () => { fireEvent.click(svar('Jeg har en bedre oplysning')); });
+}
+async function aabnTilfoej(felt?: string) {
+  render(<Redaktion />);
+  await screen.findByRole('region', { name: 'Liv' });
+  fireEvent.click(sektion().getByRole('button', { name: 'Tilføj en oplysning' }));
+  if (felt) fireEvent.change(panel().getByLabelText('Hvad vil du tilføje?'), { target: { value: felt } });
+}
+const note = (v = 'Eksempelbrev 1') => saet('Note (offentlig — ingen interne bemærkninger)', v);
+
+const DOED = dato(NY, 'død', '1747', 900201);
+const DOED_GL = dato(GAMMEL, 'død', '1741', 900202);
+const TITEL = tekst(NY, 'titel', 'lensgreve', 900203);
+
+describe('hvad rettelsen rammer', () => {
+  test('kalder_den_valgte: red_edit_oplysning på den valgte påstand, med datogrænser og kilde', async () => {
+    vis([DOED, DOED_GL]);
+    await bedre('Død');
+    expect(oplysning().value).toBe('1747');
+    saet('Oplysning', '1748');
+    expect(panel().getByText('Forstået som år 1748')).toBeTruthy();
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '900011' } });
+    saet('Trykt side', '12');
+    await klikGem();
+    await waitFor(() => expect(lukket()).toBe(true));
+    expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900301, p_vaerdi: '1748', p_date_raw: '1748', p_date_min: '1748-01-01', p_date_max: '1748-12-31',
+      p_source_id: 900011, p_side_trykt: '12' });
+    expect(skrivninger()).toEqual(['red_edit_oplysning']);
+  });
+  test('to_fakta_samme_raekke_vaelges_foerst: ens værdier kan skelnes, og svaret gælder den valgte', async () => {
+    vis([TITEL, tekst(NY, 'titel', 'lensgreve', 900204)]);
+    await bedre('Titel');
+    expect(panel().queryByLabelText('Oplysning')).toBeNull();
+    fireEvent.click(panel().getByRole('radio', { name: 'DAA 2018-20: lensgreve (nr. 2)' }));
+    saet('Oplysning', 'greve');
+    note();
+    await klikGem();
+    expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900304, p_vaerdi: 'greve', p_kilde_fritekst: 'Eksempelbrev 1' });
+  });
+  test('det valgte faktum forsvinder: valget glemmes, og det skrevne bliver', async () => {
+    const [b, c] = [tekst(NY, 'titel', 'lensgreve', 900204), tekst(NY, 'titel', 'lensgreve', 900205)];
+    vis([TITEL, b, c]);
+    await bedre('Titel');
+    fireEvent.click(panel().getByRole('radio', { name: /nr\. 3/ }));
+    saet('Oplysning', 'greve');
+    note();
+    vis([TITEL, b]);
+    await klikGem();
+    expect(skrivninger()).toEqual([]);
+    expect(await panel().findByText('Det, du skrev: greve · Eksempelbrev 1')).toBeTruthy();
+    expect(panel().getAllByRole('radio', { name: /lensgreve/ }).some((r) => (r as HTMLInputElement).checked)).toBe(false);
+    fireEvent.click(panel().getByRole('radio', { name: /nr\. 1/ }));
+    expect(oplysning().value).toBe('greve');
+  });
+  test('valg_aendret_imens: intet sendes, siden hentes igen, og teksten bliver', async () => {
+    vis([DOED]);
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    const ny = [{ ...DOED, chosen: false }, dato(NY, 'død', '1749', 900201, { assertion_id: 900399 })];
+    vis(ny);
+    await klikGem();
+    expect(await panel().findByText(DRIFT)).toBeTruthy();
+    expect(skrivninger()).toEqual([]);
+    expect(mocks.hentSamlet).toHaveBeenCalledTimes(2);
+    expect(oplysning().value).toBe('1748');
+    await klikGem();
+    expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900399 });
+  });
+  test('kun_i_aeldre_doed_opretter_paa_nyeste', async () => {
+    vis([DOED_GL]);
+    await bedre('Død');
+    expect(oplysning().value).toBe('');
+    saet('Oplysning', '1742');
+    note();
+    await klikGem();
+    await waitFor(() => expect(lukket()).toBe(true));
+    expect(kald('red_opret_fakta')[0][1]).toMatchObject({ p_subjekt_type: 'person', p_subjekt_id: Number(NY), p_faktatype: 'død', p_vaerdi: '1742', p_date_raw: '1742', p_date_min: '1742-01-01' });
+    expect(skrivninger()).toEqual(['red_opret_fakta']);
+  });
+  test('opret fra »bedre oplysning«: har nyeste fået en død imens, sendes intet', async () => {
+    vis([DOED_GL]);
+    await bedre('Død');
+    saet('Oplysning', '1742');
+    note();
+    vis([DOED_GL, DOED]);
+    await klikGem();
+    expect(await panel().findByText(DRIFT)).toBeTruthy();
+    expect(skrivninger()).toEqual([]);
+    expect(oplysning().value).toBe('1742');
+  });
+  test('kun_i_aeldre_begravelse_retter_den_aeldre; værdi og dato har hver sit felt', async () => {
+    vis([DOED, tekst(GAMMEL, 'begravelse', 'Eksempel Kirke', 900206, { date_raw: '1741', date_min: '1741-01-01', date_max: '1741-12-31' })]);
+    await bedre('Begravet');
+    saet('Oplysning', 'Eksempel Klosterkirke');
+    expect((panel().getByLabelText('Dato') as HTMLInputElement).value).toBe('1741');
+    expect(panel().getByText(/Forstået som år 1741 \(uændret\)/)).toBeTruthy();
+    note();
+    await klikGem();
+    expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900306, p_vaerdi: 'Eksempel Klosterkirke', p_date_raw: '1741' });
+  });
+});
+
+describe('kilden', () => {
+  test('kilde_kraeves, og daa_uden_valg_om_bogens_ord_kan_ikke_gemmes', async () => {
+    vis([DOED]);
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    expect(kanGemme()).toBe(false);
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '7' } });
+    expect(kanGemme()).toBe(false);
+    fireEvent.click(gem());
+    fireEvent.click(panel().getByRole('radio', { name: 'Min vurdering, med henvisning til bogen' }));
+    expect(kanGemme()).toBe(true);
+    expect(skrivninger()).toEqual([]);
+  });
+  test('samme_udgave_bogens_ord_skifter: til læsefejl uden spørgsmål, med værdien', async () => {
+    vis([TITEL]);
+    await bedre('Titel');
+    saet('Oplysning', 'lensbaron');
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '8' } });
+    fireEvent.click(panel().getByRole('radio', { name: 'Bogen siger dette (rettet læsning)' }));
+    expect(screen.queryByRole('button', { name: 'Forlad uden at gemme' })).toBeNull();
+    expect(svar('Vi har læst bogen forkert').checked).toBe(true);
+    expect(document.activeElement).toBe(svar('Vi har læst bogen forkert'));
+    await waitFor(() => expect((panel().getByLabelText('Sådan står det i bogen') as HTMLInputElement).value).toBe('lensbaron'));
+    await klikGem();
+    expect(kald('red_ret_ocr_paastand')[0][1]).toMatchObject({ p_assertion_id: 900303, p_ny: { vaerdi_tekst: 'lensbaron' } });
+  });
+  const bogensOrd = (kilde: string) => {
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: kilde } });
+    fireEvent.click(panel().getByRole('radio', { name: 'Bogen siger dette (rettet læsning)' }));
+  };
+  const iBogen = () => (panel().getByLabelText('Sådan står det i bogen') as HTMLInputElement).value;
+  test('læsefejl i en dato: datoen følger med', async () => {
+    vis([DOED]);
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    bogensOrd('8');
+    await waitFor(() => expect(iBogen()).toBe('1748'));
+  });
+  test('læsefejl i den ældre bog, når oplysningen kun står dér: bogens egen påstand rettes, og intet oprettes', async () => {
+    vis([DOED_GL]);
+    await bedre('Død');
+    saet('Oplysning', '1742');
+    bogensOrd('7');
+    await waitFor(() => expect(iBogen()).toBe('1742'));
+    await klikGem();
+    expect(kald('red_ret_ocr_paastand')[0][1]).toMatchObject({ p_assertion_id: 900302, p_ny: { date_raw: '1742' } });
+    expect(skrivninger()).toEqual(['red_ret_ocr_paastand']);
+  });
+  test('læsefejl i både tekst og dato: én ad gangen, og resten kan læses', async () => {
+    vis([tekst(NY, 'begravelse', 'Eksempel Kirke', 900206, { date_raw: '1741' })]);
+    await bedre('Begravet');
+    saet('Oplysning', 'Eksempel Klosterkirke');
+    saet('Dato', '1742');
+    bogensOrd('8');
+    await waitFor(() => expect(iBogen()).toBe('1742'));
+    expect(panel().getByText('Tekst og dato rettes én ad gangen. Du skrev også: Eksempel Klosterkirke')).toBeTruthy();
+  });
+  test('dækker kvalitetsarket en død med både tekst og dato, vises den ændrede tekst, selv om kun datoen kan rettes', async () => {
+    vis([{ ...DOED, vaerdi_tekst: 'i Eksempelby' }]);
+    const foer = mocks.rpc.getMockImplementation()!;
+    mocks.rpc.mockImplementation((navn: string) => (navn === 'red_person_grid_udsnit' ? rpcSvar({ data: [{ person_id: Number(NY), import_key: 'imp', record_key: 'rec', qa_koder: [],
+      kan_rettes: { navn: true, foedsel: true, doed: true, koen: true }, doed_raw: '1747', doed_assertion_id: 900301, input_fingerprint: { doed: 'fp' } }], error: null } as never) : foer(navn)));
+    await bedre('Død');
+    saet('Oplysning', 'i Eksempelstad');
+    bogensOrd('8');
+    await waitFor(() => expect(iBogen()).toBe('1747'));
+    expect(panel().getByText(/Du skrev også: i Eksempelstad/)).toBeTruthy();
+  });
+  test('er læsefejlens vej lukket, står grunden med link, og intet kan gemmes', async () => {
+    const d = data([TITEL]);
+    d.evidens!.get(NY)![0].oplysninger[0].kilder = [{ sourceId: 7 }, { sourceId: 8 }];
+    vis([TITEL]);
+    mocks.hentSamlet.mockResolvedValue(d);
+    await bedre('Titel');
+    saet('Oplysning', 'lensbaron');
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '8' } });
+    fireEvent.click(panel().getByRole('radio', { name: 'Bogen siger dette (rettet læsning)' }));
+    expect(panel().getByText(/så det er en læsefejl\. Oplysningen har ikke præcis én bog som kilde/)).toBeTruthy();
+    expect(panel().getByRole('link', { name: 'Ret den i den gamle visning.' }).getAttribute('href')).toBe(`/redaktion/person/${NY}`);
+    expect(kanGemme()).toBe(false);
+    expect(oplysning().value).toBe('lensbaron');
+  });
+  test('kildefejl_ved_feltet: databasens afvisning står ved kilden, og teksten bliver', async () => {
+    vis([DOED]);
+    skriv = () => ({ data: null, error: { message: 'KILDE_SIDE_UKENDT: Siden findes ikke i bogen.' } });
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    await klikGem();
+    expect(panel().getByText('Siden findes ikke i bogen.')).toBeTruthy();
+    expect(oplysning().value).toBe('1748');
+  });
+});
+
+describe('når svaret er lukket', () => {
+  test('egen_linker_til_gammel', async () => {
+    vis([tekst(NY, 'titel', 'greve', 900203, redaktoerens)]);
+    await aabn('Titel');
+    expect(svar('Jeg har en bedre oplysning').disabled).toBe(true);
+    const link = panel().getByRole('link', { name: 'Ret den i den gamle visning.' });
+    expect(link.parentElement!.textContent).toBe('Det er redaktionens egen oplysning. Ret den i den gamle visning.');
+    expect(link.getAttribute('href')).toBe(`/redaktion/person/${NY}`);
+  });
+  test('findes-paa-nyeste: den nyeste har oplysningen, men den står på ingen linje', async () => {
+    // Nyestes død har ingen værdi, så den har ingen linje og intet at rette her.
+    vis([dato(NY, 'død', '1747', 900201, { date_raw: null, date_min: null, date_max: null }), DOED_GL]);
+    await aabn('Død');
+    expect(svar('Jeg har en bedre oplysning').disabled).toBe(true);
+    const link = panel().getByRole('link', { name: 'Se den i den gamle visning.' });
+    expect(link.parentElement!.textContent).toBe('Den nyeste udgave har allerede oplysningen. Se den i den gamle visning.');
+    expect(link.getAttribute('href')).toBe(`/redaktion/person/${NY}`);
+  });
+  test('evidensen mangler efter en genhentning: intet kan skrives, og det skrevne kan læses', async () => {
+    vis([DOED]);
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    mocks.fetchPersonEvidence.mockResolvedValue({ felter: {}, koen: null });
+    mocks.hentSamlet.mockResolvedValue({ ...data([DOED]), evidens: null });
+    await klikGem();
+    expect(await panel().findByText('Det, du skrev: 1748 · Eksempelbrev 1')).toBeTruthy();
+    expect(kanGemme()).toBe(false);
+  });
+});
+
+describe('hvad læserne ser', () => {
+  const g = (rows: PublicPersonFactRow[], raekker = liv(), status = [NY, GAMMEL].map((id) => ({ id, navn: null, levende: false as boolean | null, privat: false, upubliceret: false })), over = {}) => {
+    const d = data(rows, raekker);
+    return laeserGrundlag({ input: { ...d.detail.faktaInput!, ...over }, bioVersions: [], raekker, status, udgaver: [U2018, U1939], egne: d.egne });
+  };
+  const navn = (id: string) => (id === NY ? 'DAA 2018-20' : 'DAA 1939');
+  const ny = (type: string, over: Partial<Parameters<typeof svarTekst>[0]> = {}): Parameters<typeof svarTekst>[0] => ({ slags: 'opret', personId: NY, factId: null, faktatype: type, vaerdiTekst: 'greve', dato: null,
+    kilde: { sourceId: null, sideTrykt: '', bogensOrd: null, note: 'Eksempelbrev' }, erstatEgen: false, ...over });
+  const d1748 = { raw: '1748', min: '1748-01-01', max: '1748-12-31' };
+  const VURDERING = { sourceId: 8, sideTrykt: '', bogensOrd: false, note: '' };
+  const tilfaelde: [LaeserVirkning, PublicPersonFactRow[], LivsRaekke[], Parameters<typeof svarTekst>[0]][] = [
+    ['navn', [tekst(NY, 'navn', 'Henrik', 900210)], liv(), ny('navn', { slags: 'ret', factId: '900210', vaerdiTekst: 'Hans' })],
+    ['titel', [], liv(), ny('titel')],
+    ['leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', { slags: 'ret', factId: '900201', vaerdiTekst: '1748', dato: d1748, kilde: VURDERING })],
+    ['leveaar-maaske', [dato(NY, 'begravelse', '1747', 900211)], liv([{ floruit: '1747' }]), ny('begravelse', { slags: 'ret', factId: '900211', vaerdiTekst: '1748', dato: d1748, kilde: VURDERING })],
+    ['side', [DOED], liv([{ doed: '1747' }]), ny('tilnavn')],
+    ['side-og-leveaar', [], liv(), ny('død', { vaerdiTekst: '1748', dato: d1748 })],
+    ['ikke-endnu', [tekst(NY, 'tilnavn', 'den lange', 900212)], liv(), ny('tilnavn', { slags: 'ret', factId: '900212', kilde: VURDERING })],
+  ];
+  test.each(tilfaelde)('tekst_passer: %s', (virkning, rows, raekker, p) => {
+    expect(svarTekst(p, g(rows, raekker), navn)).toMatchObject({ kanSes: true, tekst: LAESER_TEKST[virkning] });
+  });
+  test('en skjult person eller række: ingen »læserne ser«-sætning', () => {
+    const status = (over: Record<string, object>) => [NY, GAMMEL].map((id) => ({ id, navn: null, levende: false, privat: false, upubliceret: false, ...over[id] }));
+    expect(svarTekst(ny('død'), g([DOED_GL], liv(), status({ [NY]: { levende: true } })), navn)).toEqual({ kanSes: false, tekst: 'Gæster ser ikke siden', mistet: [] });
+    expect(svarTekst(ny('død'), g([DOED_GL], liv(), status({ [NY]: { upubliceret: true } })), navn))
+      .toEqual({ kanSes: false, tekst: 'Gæster ser den ikke, for personens post i DAA 2018-20 er ikke publiceret', mistet: [] });
+    expect(svarTekst(ny('død', { slags: 'ret', factId: '900999' }), g([DOED]), navn).kanSes).toBe(false); // ukendt faktum kaster ikke
+  });
+  test('fødenavnet vises aldrig for en person født i slægten', () => {
+    expect(svarTekst(ny('fødenavn'), g([DOED]), navn).tekst).toBe(LAESER_TEKST.side);
+    expect(svarTekst(ny('fødenavn'), g([DOED], liv(), undefined, { foedtISlaegten: true }), navn).tekst).toBe(LAESER_TEKST['ikke-endnu']);
+  });
+  test('teksten følger det skrevne, før der gemmes, også om en dato uden årstal', async () => {
+    vis([DOED], liv([{ doed: '1747' }]));
+    await bedre('Død');
+    expect(laeserne()).toContain('Når oplysning og kilde er udfyldt');
+    saet('Oplysning', '1748');
+    note();
+    await venterLaeserne('i leveårene');
+    saet('Oplysning', '1747');
+    await waitFor(() => expect(laeserne()).not.toContain('i leveårene'));
+  });
+  test('advarsel_mistet_aar: den ældres dødsår forsvinder, når den nyeste får sin første dato', async () => {
+    vis([DOED_GL], liv([{}, { doed: '1741' }]));
+    await aabnTilfoej('foedt');
+    saet('Oplysning', '1702');
+    note();
+    await venterLaeserne('Den ældre bogs dødsår forsvinder fra navnet øverst, fordi leveårene kommer samlet fra én udgave.');
+  });
+  test('advarsel_ved_begravelse: også en dateret begravelse tager den ældres år; floruit afløses', async () => {
+    vis([DOED_GL], liv([{}, { doed: '1741' }]));
+    await aabnTilfoej('begravelse');
+    saet('Oplysning', '1748');
+    note();
+    await venterLaeserne('Den ældre bogs dødsår forsvinder');
+    expect(svarTekst(ny('død', { vaerdiTekst: '1748', dato: d1748 }), g([], liv([{ floruit: '1730' }])), navn).mistet).toEqual(['Årene ved navnet afløses af den nye dato.']);
+  });
+  test('gæster ser ikke siden: det står der, og kvitteringen taler ikke om leveår', async () => {
+    mocks.hentPersonStatus.mockImplementation(async (ids: string[]) => ids.map((id) => ({ id, navn: null, levende: true, privat: false, upubliceret: false })));
+    vis([DOED], liv([{ doed: '1747' }]));
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    await waitFor(() => expect(laeserne()).toBe('Gæster ser ikke siden'));
+    await klikGem();
+    await waitFor(() => expect(kvittering()).toContain('Gæster ser ikke siden'));
+    expect(kvittering()).not.toContain('Leveårene');
+  });
+});
+
+describe('efter »Gem«', () => {
+  async function gemDoed(efter: LivsRaekke[]) {
+    vis([DOED], liv([{ doed: '1747' }]));
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    mocks.hentSamlet.mockImplementation(async () => data([DOED], efter));
+    await klikGem();
+    await waitFor(() => expect(lukket()).toBe(true));
+  }
+  test('kvittering_leveaar: målt på de genhentede rækker', async () => {
+    await gemDoed(liv([{ doed: '1748' }]));
+    await waitFor(() => expect(kvittering()).toContain('Leveårene ændrede sig fra † 1747 til † 1748'));
+    expect(kvittering()).toContain('i leveårene');
+    expect(document.activeElement).toBe(sektion().getByRole('button', { name: 'Ret Død' }));
+  });
+  test('kvittering_leveaar: uændrede', async () => {
+    await gemDoed(liv([{ doed: '1747' }]));
+    await waitFor(() => expect(kvittering()).toContain('Leveårene er uændrede'));
+  });
+  test('kan personen ikke hentes igen, siges intet om leveårene', async () => {
+    vis([DOED], liv([{ doed: '1747' }]));
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    mocks.hentSamlet.mockRejectedValue(new Error('afbrudt'));
+    await klikGem();
+    expect(await screen.findByText(/Personen kunne ikke hentes igen/)).toBeTruthy();
+    expect(kvittering()).not.toContain('Leveårene');
+  });
+  test('øvetilstand: intet sendes, intet påstås gemt, og teksten bliver', async () => {
+    vis([DOED], liv([{ doed: '1747' }]));
+    render(<Redaktion />);
+    await screen.findByRole('region', { name: 'Liv' });
+    await slaaOevetilstandTil();
+    fireEvent.click(sektion().getByRole('button', { name: 'Ret Død' }));
+    fireEvent.click(svar('Jeg har en bedre oplysning'));
+    saet('Oplysning', '1748');
+    note();
+    await klikGem();
+    expect(skrivninger()).toEqual([]);
+    expect(oplysning().value).toBe('1748');
+    expect(kvittering()).not.toMatch(/Læserne ser|Leveårene/);
+  });
+  test('genlaesning_fejler: intet sendes, og grunden står i formularen', async () => {
+    vis([DOED_GL]);
+    faktaSvar = () => ({ data: null, error: { message: 'afbrudt' } });
+    await bedre('Død');
+    saet('Oplysning', '1742');
+    note();
+    await klikGem();
+    expect(panel().getByText(/så intet er sendt/)).toBeTruthy();
+    expect(skrivninger()).toEqual([]);
+    expect(oplysning().value).toBe('1742');
+  });
+  test('forladt, mens valget kontrolleres: intet sendes', async () => {
+    vis([DOED]);
+    const venter = udskudt<unknown>();
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    mocks.fetchPersonEvidence.mockReturnValue(venter.loefte);
+    fireEvent.click(gem());
+    fireEvent.click(gem());
+    fireEvent.click(panel().getByRole('button', { name: 'Annuller' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' }));
+    await act(async () => { venter.loes({ felter: { alle: data([DOED]).evidens!.get(NY)! }, koen: null }); });
+    expect(lukket()).toBe(true);
+    expect(skrivninger()).toEqual([]);
+  });
+  test('et spørgsmål om ugemt tekst, mens der gemmes: gemmet svarer, og den anden linjes panel bliver', async () => {
+    vis([DOED, TITEL]);
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    const venter = udskudt<unknown>();
+    skriv = () => venter.loefte;
+    await klikGem();
+    fireEvent.click(sektion().getByRole('button', { name: 'Ret Titel' }));
+    await screen.findByRole('button', { name: 'Forlad uden at gemme' });
+    await act(async () => { venter.loes(ok); });
+    expect(screen.queryByRole('button', { name: 'Forlad uden at gemme' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Ret: Titel' })).toBeTruthy();
+  });
+});
+
+describe('»Tilføj«', () => {
+  test('tilfoej_kalder_opret_fakta på den nyeste, aldrig red_upsert_fakta', async () => {
+    vis([DOED_GL]);
+    await aabnTilfoej('dekoration');
+    saet('Oplysning', 'Eksempelordenen');
+    saet('Dato', '1730');
+    note();
+    await klikGem();
+    await waitFor(() => expect(lukket()).toBe(true));
+    expect(kald('red_opret_fakta')[0][1]).toMatchObject({ p_subjekt_id: Number(NY), p_faktatype: 'dekoration', p_vaerdi: 'Eksempelordenen', p_date_raw: '1730', p_date_min: '1730-01-01' });
+    expect(skrivninger()).toEqual(['red_opret_fakta']);
+    expect(document.activeElement).toBe(sektion().getByRole('button', { name: 'Tilføj en oplysning' }));
+  });
+  const muligheder = () => [...(panel().getByLabelText('Hvad vil du tilføje?') as HTMLSelectElement).options].map((o) => o.value);
+  test('listen: ikke det, den nyeste har, eller det, en skjult linje har; ikke navn og køn', async () => {
+    // Redaktørens tilnavn på den ældre række er skjult for læserne, men står på siden.
+    vis([DOED, tekst(GAMMEL, 'begravelse', 'Eksempel Kirke', 900206), tekst(GAMMEL, 'tilnavn', 'den lange', 900207, redaktoerens)]);
+    await aabnTilfoej();
+    expect(muligheder()).toEqual(expect.arrayContaining(['foedt', 'begravelse', 'dekoration']));
+    for (const v of ['doed', 'tilnavn', 'navn', 'koen']) expect(muligheder()).not.toContain(v);
+  });
+  test('tilbagetrukket_type_kan_tilfoejes: evidensen har den, læserens fakta har ikke', async () => {
+    const d = data([DOED]);
+    d.detail.faktaInput!.rows = [];
+    vis([]);
+    mocks.hentSamlet.mockResolvedValue(d);
+    await aabnTilfoej('doed');
+    saet('Oplysning', '1748');
+    note();
+    await klikGem();
+    expect(skrivninger()).toEqual(['red_opret_fakta']);
+  });
+  test('tilfoej_type_findes_nu: intet sendes, siden hentes igen, og teksten kan stadig læses', async () => {
+    vis([]);
+    await aabnTilfoej('doed');
+    saet('Oplysning', '1748');
+    note();
+    vis([DOED]);
+    await klikGem();
+    expect(await panel().findByText(DRIFT)).toBeTruthy();
+    expect(skrivninger()).toEqual([]);
+    expect(panel().getByText('Det, du skrev: 1748 · Eksempelbrev 1')).toBeTruthy();
+    expect(kanGemme()).toBe(false);
+  });
+  test('skiftes typen, følger det skrevne med; »Annuller« og »Ret« spørger først', async () => {
+    vis([TITEL]);
+    await aabnTilfoej('foedt');
+    saet('Oplysning', '1702');
+    fireEvent.change(panel().getByLabelText('Hvad vil du tilføje?'), { target: { value: 'doed' } });
+    expect(oplysning().value).toBe('1702');
+    expect(panel().queryByText(DRIFT)).toBeNull();
+    fireEvent.click(sektion().getByRole('button', { name: 'Ret Titel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Bliv' }));
+    expect(oplysning().value).toBe('1702');
+    fireEvent.click(panel().getByRole('button', { name: 'Annuller' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' }));
+    expect(lukket()).toBe(true);
+  });
+  test('kan fakta ikke hentes igen, forsvinder det skrevne ikke', async () => {
+    vis([]);
+    await aabnTilfoej('doed');
+    saet('Oplysning', '1748');
+    note();
+    faktaSvar = () => ({ data: [DOED], error: null });
+    const d = data([]);
+    mocks.hentSamlet.mockResolvedValue({ ...d, detail: { ...d.detail, faktaInput: null } });
+    await klikGem();
+    expect(await panel().findByText('Det, du skrev: 1748 · Eksempelbrev 1')).toBeTruthy();
+    expect(kanGemme()).toBe(false);
+    expect(skrivninger()).toEqual([]);
+  });
+  test('uden evidens kan intet tilføjes', async () => {
+    vis([DOED]);
+    mocks.hentSamlet.mockResolvedValue({ ...data([DOED]), evidens: null });
+    render(<Redaktion />);
+    await screen.findByRole('region', { name: 'Liv' });
+    expect(sektion().queryByRole('button')).toBeNull();
+  });
+});

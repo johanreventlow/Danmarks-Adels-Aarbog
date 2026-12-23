@@ -1,6 +1,6 @@
 // Data til redaktionens samlede personside (#552): personens rækker (én pr. trykt udgave) og alt, siden viser om dem.
 // Hentes som ét svar, så fakta, evidens og leveår altid hører sammen.
-import { physicalPersonIds, type LivsRaekke, type RedaktionsLinje, type Rettemaal } from '@daa/core';
+import { physicalPersonIds, type LivsRaekke, type PublicPersonFactRow, type RedaktionsLinje, type Rettemaal } from '@daa/core';
 import { supabase } from '../supabase';
 import { fetchPersonDetail, type PersonDetailData } from '../data/public';
 import { FAKTATYPE_FELT, fetchPersonEvidence, fetchPersonRelationer, type FeltEvidens, type Oplysning, type PersonRelation } from '../data/redaktionRead';
@@ -48,6 +48,18 @@ export async function gentjekValg(maal: { personId: string; factId: string; valg
   const { felter, ukendte } = await fetchPersonEvidence(maal.personId);
   const faktum = [...Object.values(felter).flat(), ...(ukendte ?? [])].find((f) => String(f.factId) === maal.factId);
   return String(faktum?.konklusionAssertionId) === maal.valgtAssertionId ? 'uaendret' : 'aendret';
+}
+
+// Personens fakta af én slags, som de står: hvilke fakta der findes, og hvad der er valgt.
+export const faktaAftryk = (rows: PublicPersonFactRow[], faktatype: string): string => JSON.stringify(rows.filter((r) => r.faktatype === faktatype)
+  .map((r) => [r.person_id, r.fact_id, r.assertion_id, r.conclusion_status, r.chosen, r.vaerdi_tekst, r.date_raw].map(String)).sort());
+
+/** Står personens fakta af denne slags, som siden viser dem? Til nye oplysninger: databasen ser ikke selv, at der er kommet en. */
+export async function gentjekFakta(ids: string[], faktatype: string, viste: PublicPersonFactRow[]): Promise<'uaendret' | 'aendret'> {
+  const { data, error } = await supabase.rpc('public_person_facts', { p_person_ids: ids.map(Number) });
+  if (error) throw error;
+  if (!Array.isArray(data)) throw new Error('Personens oplysninger kunne ikke læses.');
+  return faktaAftryk(data as PublicPersonFactRow[], faktatype) === faktaAftryk(viste, faktatype) ? 'uaendret' : 'aendret';
 }
 
 async function personRaekker<T extends { id: number | string }>(ids: string[], kolonner: string): Promise<Map<string, T>> {

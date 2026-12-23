@@ -24,7 +24,7 @@ import {
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
+import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
 import { SkriveKvittering, byggKvittering, kvitteringFraSvar, medTabtSvar, type Kvittering, type KvitteringPost } from './components/SkriveKvittering';
 import { tekniskKald } from './data/aendringTekst';
 import { Dialog } from './components/kortredaktoer/Dialog';
@@ -72,6 +72,7 @@ import { MediaDetaljeOverlay, MEDIA_FAKTA_ETIKET } from './components/MediaDetal
 import { UgemtDialog } from './components/UgemtDialog';
 import { bekraeftLinje, bekraeftUgemt, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
+import { DatoHint, datoPayload as bygDatoPayload, harEgetDatofelt } from './components/DatoHint';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, sammeKilde, type KildeValg } from './components/KildeFelt';
 import { FELT_DEFS, EKSTRA_FELT_DEFS, FAKTATYPER_MED_STED } from './data/redaktionFelter';
 import { T } from './theme';
@@ -3435,11 +3436,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   function visVaerdi(felt: string, o: Oplysning | undefined) {
     return !o ? '' : (TEKST_DATO_FELT.has(felt) && o.dateRaw && o.vaerdiTekst ? `${o.vaerdi} · ${o.dateRaw}` : o.vaerdi);
   }
-  // skilt (#564): et rent datofelt (fødsel, død …), hvis viste værdi er mere end datoen (»21. nov. 1943 i Tegernsee«,
-  // »Altenhof«), får ved redigering et eget datofelt, så værdien ikke bliver til datoteksten.
-  function harEgetDatofelt(felt: string, skilt: boolean) {
-    return TEKST_DATO_FELT.has(felt) || (skilt && DATE_FELT.has(felt));
-  }
   function datoFelt(key: string, felt: string, fallback = '', skilt = false) {
     return harEgetDatofelt(felt, skilt) ? (
       <input value={sc(key, fallback)} onChange={(e) => setSc(key, e.target.value)}
@@ -3448,30 +3444,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     ) : null;
   }
   function datoPayload(key: string, felt: string, fallback = '', skilt = false) {
-    return harEgetDatofelt(felt, skilt) ? { payload: { dateRaw: sc(key, fallback) } } : {};
+    return bygDatoPayload(felt, skilt, sc(key, fallback));
   }
-  // »Forstået som …« under datoen i tilføj/ny/redigér: viser de grænser, der faktisk gemmes (samme datoGraenserFor som
-  // skrivningen). Datoteksten står i det separate datofelt, når formularen har et, ellers i værdifeltet.
-  // Ved redigering (gammel) beholder databasen de gamle grænser, når datoteksten er uændret og de findes (fx importens
-  // udledte grænser for »s.å.«), og et tomt datofelt beholder den gamle dato — så det vises i stedet for læserens bud.
   function datoHint(vKey: string, dKey: string, felt: string, opt: { vFallback?: string; dFallback?: string; skilt?: boolean; gammel?: Oplysning } = {}) {
-    if (!DATE_FELT.has(felt) && !TEKST_DATO_FELT.has(felt)) return null;
-    const egetFelt = harEgetDatofelt(felt, !!opt.skilt);
-    const sendt = egetFelt ? sc(dKey, opt.dFallback ?? '').trim() : sc(vKey, opt.vFallback ?? '');
-    const raw = sendt.trim();
     const g = opt.gammel;
-    const stil = { fontSize: 12.5, color: T.inkMuted, marginTop: 6 } as const;
-    if (!raw) {
-      return g?.dateRaw && egetFelt ? <div style={stil}>Tomt datofelt: den gamle dato ({g.dateRaw}) beholdes.</div> : null;
-    }
-    const gd = g?.dato;
-    if (g && gd && sendt === g.dateRaw && (gd.min || gd.max)) {
-      return <div style={stil}>Forstået som {datoForstaaet(gd.min, gd.max)} (uændret)</div>;
-    }
-    const nye = datoGraenserFor(raw, felt);
-    return nye
-      ? <div style={stil}>Forstået som {datoForstaaet(nye.min, nye.max)}</div>
-      : <div style={{ ...stil, color: T.danger }}>Kan ikke læses som dato. Den gemmes uden datogrænser og tæller derfor ikke med i fx »på denne dag«.</div>;
+    return <DatoHint felt={felt} vaerdi={sc(vKey, opt.vFallback ?? '')} dato={sc(dKey, opt.dFallback ?? '')} skilt={!!opt.skilt}
+      gammel={g && { dateRaw: g.dateRaw, min: g.dato?.min, max: g.dato?.max }} />;
   }
 
   // »Annullér« er låst under gemmet: ellers ser oplysningen kasseret ud, selv om den bliver gemt, og svaret rammer formularen,
