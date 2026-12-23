@@ -1027,6 +1027,25 @@ def test_afgoerelse_bindes_til_afvigelsen_i_kaeden(inputs, tmp_path):
     assert [a["record_key"] for a in res["krydstjek"]["afviger"]] == [b_key]
 
 
+@pytest.mark.parametrize("valg", ["hold_tilbage", "par_forkert"])
+def test_et_krydstjeksvar_uden_aktuel_afvigelse_stopper_foer_s4(inputs, tmp_path, valg):
+    """Review af 80200407: er den sidste afvigelse lukket, men et andet svar er forældet, gik S4 videre og placerede en post, redaktøren ville holde tilbage."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "par_forkert"})
+    fil = afg["krydstjek_afgoerelser"]
+    indhold = read(fil)
+    egen = indhold["afgoerelser"][0]
+    indhold["afgoerelser"].append({**egen, "valg": valg, "noegle": {**egen["noegle"], "record_key": f_key}})
+    write(fil, indhold)
+    afg["krydstjek_afgoerelser_sha"] = hashlib.sha256(fil.read_bytes()).hexdigest()
+    db = S3Runner(options["s3_manifester"])
+    res = _koer(kopi, db, **options, **afg)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_SVAR_FORAELDET") and f_key in res["fejl"], res
+    assert not any(p.endswith(_placeringstrin(kopi)["manifest"]) for p in db.stier()) and not (kopi / ric.KRYDSTJEK_BUNDET).exists()
+
+
 def test_par_forkert_beholder_placering(inputs, tmp_path):
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
     options.update(_eksport(tmp_path, kopi, f_key))

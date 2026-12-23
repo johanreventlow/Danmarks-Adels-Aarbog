@@ -41,7 +41,7 @@ kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en s
 forskellen, parrets kilde og for en klausulafledt afvigelse klausulens forekomst, spænd og reference; afvigerens
 ``input_sha256`` i rapporten). Hver afvigelse står for sig (én pr. barn, forælder, forskel og klausul), og der må højst
 være én afgørelse pr. record. En afgørelse, der ikke passer til en aktuel afvigelse, står i
-``krydstjek.forældede_afgoerelser``. ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
+``krydstjek.forældede_afgoerelser`` og stopper kæden før S4 (``KAEDE_KRYDSTJEK_SVAR_FORAELDET``). ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
 netop den klausul); placeringen står i S4.
 ``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten). Vagt: nævner eksportens ``placerede`` (databasens tilstand lige før porten)
 en tilbageholdt record, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``); da eksporten er frisk, kan en
@@ -994,6 +994,10 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
                                        krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
                 if krydstjek["afviger"]:
                     return stop("venter_paa_krydstjek", s)
+                # Et »hold_tilbage« uden en aktuel afvigelse ville lade S4 placere posten alligevel.
+                gamle = krydstjek["forældede_afgoerelser"]
+                _krav(not gamle, "KAEDE_KRYDSTJEK_SVAR_FORAELDET", f"{len(gamle)} svar i krydstjekkets afgørelsesfil passer ikke til en aktuel afvigelse og ville "
+                      f"ikke få virkning, fx {', '.join(gamle[:3])}; fjern dem, eller svar igen på den aktuelle afvigelse")
                 _bind_krydstjek(basis, krydstjek_afgoerelser_sha)
                 s4_placering = _forbered_placeringstrin(
                     basis, kaede, placeringstrin, krydstjek["hold_tilbage"], profiler, pakke_sha, pakke,
