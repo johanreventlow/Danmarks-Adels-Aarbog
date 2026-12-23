@@ -567,14 +567,16 @@ testthat::test_that("L1a writers carry no edition literal beyond the classified 
   # jsonb-array [person_id, rolle, ordinal, konfidens] — et arrayindeks, ikke et source_id. generic_invariant: private.sted_kerneord (blok
   # steder-kontekst, efter L1a i schema.sql) giver NULL for et kerneord under 3 tegn — en længdegrænse, ikke et source_id.
   # generic_invariant: private.import_fortryd_beregn (7b L1b Task 16b) bruger $3 tre gange som bindeparameter i dynamisk SQL
-  # (EXECUTE … USING) — en parameterplads, ikke et source_id.
+  # (EXECUTE … USING) — en parameterplads, ikke et source_id. generic_invariant: private.koordinat_version (#622) nummererer de
+  # funktioner, versionen regnes af — en rækkefølge, ikke et source_id.
   forventet <- list(
     "l1a-schema" = c("l1a-schema/private.record_placement_plan#1/integer_3/001",
                      "l1a-schema/private.sted_kerneord#1/integer_3/001",
                      "l1a-schema/private.boerneklausul_binding_state#1/integer_3/001",
                      "l1a-schema/private.import_fortryd_beregn#1/integer_3/001",
                      "l1a-schema/private.import_fortryd_beregn#1/integer_3/002",
-                     "l1a-schema/private.import_fortryd_beregn#1/integer_3/003"),
+                     "l1a-schema/private.import_fortryd_beregn#1/integer_3/003",
+                     "l1a-schema/private.koordinat_version#1/integer_3/001"),
     "l1a-migration" = c("l1a-migration/private.validate_reimport_authorization_payload#1/integer_3/001",
                         "l1a-migration/public.red_reimport_batch_result#1/integer_3/001",
                         "l1a-migration/private.record_placement_plan#1/integer_3/001"))

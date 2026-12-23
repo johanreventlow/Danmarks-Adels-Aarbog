@@ -547,4 +547,30 @@ for kind in flyt fortryd fortryd_sted; do
     report
   done
 done
+# #622 trin 3: personsletning mod en samtidig genopbygning af de gemte slægtled og bognumre, begge rækkefølger.
+koordinat_ok() {  # $1 = mærker; gemt = beregnet kræves kun uden mærke
+  [ "$(a "SELECT count(*) FROM private.koordinat_foraeldet")" = "$1" ]
+  [ "$1" != 0 ] || [ "$(a "SELECT count(*) FROM (SELECT * FROM private.person_kilde_koordinat EXCEPT ALL SELECT * FROM private.person_kilde_koordinat_beregn()) d")" = 0 ]
+  [ "$1" != 0 ] || [ "$(a "SELECT count(*) FROM private.person_kilde_koordinat WHERE person_id=purge_test.id('P')")" = 0 ]
+}
+koordinat_w="UPDATE person_external_id SET nr=9622 WHERE person_id=(SELECT min(person_id) FROM private.person_kilde_koordinat WHERE person_id<>purge_test.id('P'));"
+if ! skip koordinat_w; then
+# W har bygget om og holder låsen; sletningen venter på den, ikke omvendt.
+new koordinat_w; w="$koordinat_w SET CONSTRAINTS private.koordinat_ved_commit IMMEDIATE;"
+wf advisory
+expect W 00000 ''; expect S 00000 ''; ingen_doedlaas; koordinat_ok 0; retry_gone; report
+fi
+if ! skip koordinat_s; then
+# Sletningen holder låsen; W gemmer uden at vente, mærket står, og sletningens commit bygger om med W's rettelse.
+new koordinat_s; w="$koordinat_w"
+preflight; hold
+start S "BEGIN; $s SELECT pg_advisory_xact_lock(911011); COMMIT;"
+observe S H advisory
+start W "$w"; wait "${jobs[${#jobs[@]}-1]}"
+expect W 00000 ''; koordinat_ok 1
+release; finish
+expect S 00000 ''; ingen_doedlaas; koordinat_ok 0
+[ "$(a "SELECT count(*) FROM private.person_kilde_koordinat WHERE printed_number=9622")" -ge 1 ]
+retry_gone; report
+fi
 printf 'SAMTIDIG_OK\n'
