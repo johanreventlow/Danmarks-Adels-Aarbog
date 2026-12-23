@@ -192,10 +192,9 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
   Tiden følger nu antallet af linjer, ikke antallet af personer: hver linje koster ét opslag og én adgangskontrol. Indekset alene hjalp ikke;
   uden det nye opslag valgte databasen stadig at sortere. Ved omkring 2.000 linjer er kravet ikke opfyldt, og alle stiftere fylder i svaret. Næste
   skridt er da kun at sende stifterne for kredsens egne linjer.
-- **Afgør den tidlige biografi før DDL.** Målt på hjemmesiden 23/12 (telefon, langsomt net): navnet er største element på tre af fire sider, men på
-  en person med lang biografi uden billeder er det **biografien**. Prøv kredsvejen i et prøvebyg mod den lokale base: gæst, lang biografi uden billeder,
-  og en ægtefælle uden bognummer, begge med opgave 11a. Browserens forhåndsspørgsmål (CORS) før hvert nyt kald er med i tallet. Er biografien over 2,5 s,
-  hentes den også i den tidlige fil, og den ene linje på listen over biografilæsere føjes til **denne** blok, så der ikke skal en ændring mere i prod.
+- **Den tidlige biografi kræver ingen ændring i databasen** (rettet 23/12). Appen henter den med funktionen `public_person_bio_source_versions_v2`,
+  som gæster allerede kan kalde. Listen over biografilæsere gælder kun direkte læsning af tabellen `narrative`. DDL'en venter derfor ikke på målingen;
+  om startfilen skal hente biografien, afgøres i PR 2 af de målte tal: gæst, lang biografi uden billeder, og en ægtefælle uden bognummer.
 - Hele CI lokalt (`python3 tools/ci-lokalt/ci_lokalt.py`) og browsertesten, fordi opgave 1 rører `web/`; uafhængigt review af databasedelen.
   **mobil:** familiebyggeren følger med her; kredsen kræver mobilens eget issue (personskærmen er en del af den lokale kopi).
 
@@ -370,9 +369,8 @@ Hver liste udvides med den nye post. Ingen kontrol fjernes eller gøres løsere,
    allerede er i kredsen. Kontrollen af sammenfoldning ser på forældre og ægtefæller, ikke på søskende.
 2. **»Forældre ukendt« udelades.** Kun stamtræet bruger den.
 3. **Stifterens personrække udelades.** Kun id og nummer bruges.
-4. **Biografien hentes ikke i den tidlige fil.** Listen over filer, der må læse biografier, er en del af en funktion i databasen og kontrolleres mod
-   koden; en ny fil på den kræver en ændring i prod. Opgave 5 måler, om det alligevel er nødvendigt; i så fald kommer linjen med i
-   samme blok. Opgave 11a fjerner først den ventetid, der kan fjernes uden.
+4. **Biografien hentes ikke i den tidlige fil fra start.** Den kan komme med uden en ændring i databasen (opgave 5); målingen i PR 2 afgør det.
+   Opgave 11a fjerner først den ventetid, der kan fjernes uden.
 5. **Ingen opslag af navne til billedtekster.** Billedteksterne bruger ikke personnavne fra modellen, og kortets personer er i kredsen. Personlinks i
    biografien bærer selv deres tekst og id; peger linket på en kopi, finder den næste side det rigtige id, som ved et delt link.
 6. **Den kendte rest er bredere, end specen skriver.** Afvises en gruppe i yderste ring kun med hele slægten i hånden, foldes den i kredsen. Fordi en
