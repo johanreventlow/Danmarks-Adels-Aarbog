@@ -1581,7 +1581,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       // #389: en kildefejl vises ved kildefeltet af formularen selv; alle andre fejl går til panelet som før.
       if (options?.kastKildeFejl && kildeFejlTekst(String((e as Error)?.message ?? e)) != null) throw e;
       // #552: ændret af en anden. Formularen viser det selv, hvis den stadig står der.
-      if ((e as { code?: string })?.code === 'PT409' && options?.onKonflikt?.(oversaetFejl(String((e as Error)?.message ?? e)))) return undefined;
+      if (((e as { code?: string })?.code === 'PT409' || String((e as Error)?.message ?? e).includes('PAASTAND_DRIFT')) && options?.onKonflikt?.(oversaetFejl(String((e as Error)?.message ?? e)))) return undefined;
       visFejl(skriveFejlTitel(e, `${titel} fejlede`), oversaetFejl(String((e as Error)?.message ?? e)));
       // Databasen siger, at udsagnet er bogens: rækken viser noget forældet. Kun relationerne hentes igen.
       if (change.art === 'sletRelation' && String((e as Error)?.message ?? e).includes('RELATION_BOGENS_UDSAGN')
@@ -1980,10 +1980,17 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       }
     };
     const udfoer = (change: Change) => (fraStedersPanel ? send(change) : medStederLaast(() => send(change)));
-    sted = begyndSkrivning();
-    nr = kvitteringNr.current;
+    // Henter fortrydelsen slægtsmodellen forfra, forsvinder den samlede sides formular med sin tekst: så spørges der først.
+    const medSamletVagt = (koer: () => Promise<FortrydUdfald>): Promise<FortrydUdfald> => {
+      if (!(visSamlet && !dryRun && monteretRef.current && fortrydelseAendrerSamletModel(s.handling))) return koer();
+      let svar: Promise<FortrydUdfald> | undefined;
+      forladSikkert(() => { svar = koer(); }, 'samlet');
+      return svar ?? Promise.resolve('afbrudt');
+    };
+    const begynd = () => { sted = begyndSkrivning(); nr = kvitteringNr.current; };
     const valg = fortrydValg(s);
-    if (valg.slags !== 'tekst') return udfoer({ art: 'fortryd', ...subjekt, payload: { changeSetId: String(s.id), force } });
+    if (valg.slags !== 'tekst') return medSamletVagt(() => { begynd(); return udfoer({ art: 'fortryd', ...subjekt, payload: { changeSetId: String(s.id), force } }); });
+    begynd();
     const { publicering } = valg;
     const personId = ent === 'person' && id ? id : String(s.poster.find((p) => p.type === 'person')?.id ?? '');
     let kildepost: { noegle: string; expectedStateSha256: string };
@@ -2007,9 +2014,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     // Fortrydelsen ændrer kildeposten: har netop den en ugemt rettelse, spørges der først. Panelet får straks sin knap igen, og
     // historikken hentes på ny, når den udsatte fortrydelse er lykkedes.
     let svar: Promise<FortrydUdfald> | undefined;
-    forladSikkert(() => { svar = udfoer(change); }, kildepost.noegle);
+    forladSikkert(() => { svar = medSamletVagt(() => udfoer(change)); }, kildepost.noegle);
     return svar ?? 'afbrudt';
-  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse, saetKvittering, medStederLaast]);
+  }, [visSamlet, dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse, saetKvittering, medStederLaast]);
   const { fortryd, dialog: fortrydDialog } = useFortryd(udfoerFortrydelse);
 
   // Ændringshistorikken på en post. Redaktion-only: red_historik er rolle-gated i DB'en, og fortryd kan ikke degradere
@@ -2201,9 +2208,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   });
   const samletKontrakt: SamletKontrakt = {
     dryRun, sources, kildelisteFejl, revision: skriveRevision, forladSikkert, fortryd,
-    gem: async (change, titel) => {
+    gem: async (change, titel, valg) => {
       let nr = -1;
-      const res = await run(change, titel, { refresh: false, kastKildeFejl: true, post: { entity: 'person', id: change.subjektId }, onKvittering: (n) => { nr = n; } });
+      const res = await run(change, titel, { refresh: false, kastKildeFejl: true, onKonflikt: valg?.onKonflikt, post: { entity: 'person', id: change.subjektId }, onKvittering: (n) => { nr = n; } });
       return res && gemtMed(nr);
     },
     // Uden om submitChange, som kvalitetsarkets handleKvSave: funktionen er ikke en Change. Fejl går til formularen.

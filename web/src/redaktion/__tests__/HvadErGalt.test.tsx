@@ -30,6 +30,7 @@ vi.mock('../samletData', async (o) => ({
 import Redaktion from '../../Redaktion';
 import { gentjekValg } from '../samletData';
 import { slaaOevetilstandTil } from '../../test/oevetilstand';
+import { post, saet } from '../../test/historikFixtur';
 import { GAMMEL, NY, model, raekke, redaktoerens, relation, samlet, udskudt } from './fixtur';
 
 const DRIFT = 'Oplysningen er ændret imens. Siden er hentet igen, så se på den, før du retter.';
@@ -64,6 +65,7 @@ const gitter = (over: Record<string, unknown> = {}) => ({ person_id: Number(NY),
   kan_rettes: { navn: true, foedsel: true, doed: true, koen: true }, foedsel_raw: '1702', foedsel_assertion_id: 900301, input_fingerprint: { foedsel: 'fp1' }, ...over });
 let ark: Record<string, unknown>;
 let skriv: (navn: string) => unknown;
+let historik: ReturnType<typeof saet>[];
 const ok = { data: null, error: null };
 const fejl = (message: string) => ({ data: null, error: { message } });
 
@@ -71,9 +73,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   ark = gitter();
+  historik = [];
   skriv = (navn) => (navn === 'red_ret_ocr_felt' ? { data: ark, error: null } : ok);
-  mocks.rpc.mockImplementation((navn: string) => rpcSvar((navn === 'red_historik' ? { data: { saet: [], naeste_foer_id: null }, error: null }
-    : navn === 'red_min_handling' ? { data: { saet: [], antal: 0 }, error: null }
+  mocks.rpc.mockImplementation((navn: string) => rpcSvar((navn === 'red_historik' ? { data: { saet: historik, naeste_foer_id: null }, error: null }
+    : navn === 'red_min_handling' ? { data: { saet: historik, antal: historik.length }, error: null }
       : navn === 'red_person_grid_udsnit' ? { data: [ark], error: null } : skriv(navn)) as never));
   mocks.currentSession.mockResolvedValue({ email: 'red@example.dk', role: 'redaktion', userId: 'u1' });
   mocks.loadModel.mockImplementation(async (o?: { collapse?: boolean }) => (o?.collapse === false ? null : model()));
@@ -112,6 +115,7 @@ describe('»Ret« på linjen', () => {
     await screen.findByRole('region', { name: 'Liv' });
     expect(liv().getByRole('button', { name: 'Ret Født' })).toBeTruthy();
     // Embeder og godser har intet »Ret«, heller ikke når linjerne har.
+    expect(within(screen.getByRole('region', { name: 'Embeder' })).getByText(/Eksempelamt/)).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Embeder' })).queryByRole('button')).toBeNull();
     expect(within(screen.getByRole('region', { name: 'Godser' })).getByText('Eksempelgård')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Godser' })).queryByRole('button')).toBeNull();
@@ -267,9 +271,8 @@ describe('læsefejlen', () => {
     await ret('Titel');
     fireEvent.click(panel().getByRole('radio', { name: 'Vi har læst bogen forkert' }));
     expect(panel().queryByRole('textbox')).toBeNull();
-    const valg = panel().getAllByRole('radio', { name: 'DAA 2018-20: lensgreve' });
-    expect(valg).toHaveLength(2);
-    fireEvent.click(valg[1]);
+    expect(panel().getByRole('radio', { name: 'DAA 2018-20: lensgreve (nr. 1)' })).toBeTruthy();
+    fireEvent.click(panel().getByRole('radio', { name: 'DAA 2018-20: lensgreve (nr. 2)' }));
     await waitFor(() => expect(felt().value).toBe('lensgreve'));
     skrivFelt('lensbaron');
     fireEvent.click(gem());
@@ -350,6 +353,7 @@ describe('læsefejlen', () => {
   });
   test('aendret_imens, arket: rækken hentes igen, og formularen siger det', async () => {
     skriv = () => fejl('OCR_FINGERPRINT_STALE');
+    mocks.hentSamlet.mockImplementation(async () => data([FOEDT])); // som den rigtige: hver hentning er et nyt svar
     await laestForkert('Født', '1702');
     skrivFelt('1703');
     ark = gitter({ input_fingerprint: { foedsel: 'fp2' } });
@@ -368,6 +372,187 @@ describe('læsefejlen', () => {
     skrivFelt('lensbaron');
     await act(async () => { fireEvent.click(gem()); });
     await waitFor(() => expect(lukket()).toBe(true));
+    const besked = await screen.findByRole('alert', { name: 'Formularen er lukket' });
+    expect(besked.textContent).toContain('ikke længere vises');
+    expect(besked.textContent).toContain('lensbaron');
+    fireEvent.click(within(besked).getByRole('button', { name: 'Luk besked' }));
+    expect(screen.queryByRole('alert', { name: 'Formularen er lukket' })).toBeNull();
+  });
+});
+
+describe('fortrydelse, mens der er skrevet noget', () => {
+  // En handling, der ændrer slægtsmodellen: siden hentes forfra, og formularen forsvinder med den.
+  const barn = () => saet({ id: 900801, handling: 'red_tilfoej_barn', operation: 'red_tilfoej_barn', poster: [post(Number(NY), 'Henrik Eksempel')] });
+  const fortrudt = () => kald('red_fortryd_change_set');
+  async function spoergsmaalet(klik: () => void) {
+    klik();
+    const ja = screen.queryByRole('button', { name: /^Fortryd hele/ });
+    if (ja) fireEvent.click(ja);
+    await screen.findByRole('button', { name: 'Forlad uden at gemme' });
+  }
+  async function medSkrevetTekst() {
+    historik = [barn()];
+    mocks.hentSamlet.mockResolvedValue(data([TITEL]));
+    await laestForkert('Titel', 'lensgreve');
+    skrivFelt('lensbaron');
+  }
+  async function blivSaaForlad(klik: () => void) {
+    await spoergsmaalet(klik);
+    fireEvent.click(screen.getByRole('button', { name: 'Bliv' }));
+    expect(felt().value).toBe('lensbaron');
+    expect(fortrudt()).toHaveLength(0);
+    await spoergsmaalet(klik);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Forlad uden at gemme' })); });
+    await waitFor(() => expect(fortrudt()).toHaveLength(1));
+  }
+  test('fra Historik: der spørges først, og »Bliv« beholder teksten', async () => {
+    await medSkrevetTekst();
+    const knapper = await screen.findAllByRole('button', { name: 'Fortryd' });
+    await blivSaaForlad(() => fireEvent.click(knapper[0]));
+  });
+  test('fra kvitteringen: der spørges først, og »Bliv« beholder teksten', async () => {
+    historik = [barn()];
+    mocks.hentSamlet.mockResolvedValue(data([TITEL]));
+    await laestForkert('Titel', 'lensgreve');
+    skrivFelt('lensbaron');
+    await act(async () => { fireEvent.click(gem()); });
+    await waitFor(() => expect(lukket()).toBe(true));
+    fireEvent.click(liv().getByRole('button', { name: 'Ret Titel' }));
+    await act(async () => { fireEvent.click(panel().getByRole('radio', { name: 'Vi har læst bogen forkert' })); });
+    await waitFor(() => expect(felt().value).toBe('lensgreve'));
+    skrivFelt('lensbaron');
+    const boks = () => within(screen.getByTestId('kvittering-tekst').closest<HTMLElement>('[data-kvittering]')!);
+    await blivSaaForlad(() => fireEvent.click(boks().getByRole('button', { name: 'Fortryd' })));
+  });
+});
+
+describe('arkets vej og bogens tekst', () => {
+  const MED_TEKST = { id: 900301, fact: 900201, vaerdi: '1702' };
+  test('kun tekst, ingen dato: lukket med grunden, og intet kan gemmes', async () => {
+    mocks.hentSamlet.mockResolvedValue(data([{ ...MED_TEKST, vaerdi: 'i Eksempelby', over: { vaerdiTekst: 'i Eksempelby', dateRaw: null } }]));
+    ark = gitter({ foedsel_raw: null });
+    await laestForkert();
+    expect(await panel().findByText(/Bogen har ingen dato her, og teksten kan ikke rettes for fødsel og død/)).toBeTruthy();
+    expect(panel().queryByRole('textbox')).toBeNull();
+  });
+  test('både tekst og dato: det siges, at kun datoen kan rettes her', async () => {
+    mocks.hentSamlet.mockResolvedValue(data([{ ...MED_TEKST, vaerdi: 'i Eksempelby', over: { vaerdiTekst: 'i Eksempelby', dateRaw: '1702' } }]));
+    await laestForkert('Født', '1702');
+    expect(panel().getByText('Kun datoen kan rettes her, ikke teksten.')).toBeTruthy();
+  });
+  test('arket må ikke rette den rigtige påstand: påstandsvejen', async () => {
+    ark = gitter({ kan_rettes: { navn: true, foedsel: false, doed: true, koen: true } });
+    await laestForkert('Født', '1702');
+    skrivFelt('1703');
+    fireEvent.click(gem());
+    await waitFor(() => expect(kald('red_ret_ocr_paastand')).toHaveLength(1));
+    expect(kald('red_ret_ocr_felt')).toHaveLength(0);
+  });
+  test('en fødsel med to bøger som kilde, arket dækker ikke: grunden står i formularen', async () => {
+    mocks.hentSamlet.mockResolvedValue(data([{ ...MED_TEKST, over: { kilder: [{ sourceId: 7 }, { sourceId: 8 }] } }]));
+    ark = gitter({ foedsel_assertion_id: 900399 });
+    await laestForkert();
+    expect(await panel().findByText(`${KILDE}.`)).toBeTruthy();
+    expect(panel().queryByRole('textbox')).toBeNull();
+  });
+});
+
+describe('et svar, mens et spørgsmål står åbent', () => {
+  async function gemOgSpoerg(skift: () => void) {
+    const svar = udskudt<unknown>();
+    skriv = () => svar.loefte;
+    skrivFelt('lensbaron');
+    fireEvent.click(gem());
+    skift();
+    await screen.findByRole('button', { name: 'Forlad uden at gemme' });
+    await act(async () => { svar.loes(ok); });
+    expect(screen.queryByRole('button', { name: 'Forlad uden at gemme' })).toBeNull();
+  }
+  test('en anden linje: dens panel åbner og bliver stående', async () => {
+    mocks.hentSamlet.mockResolvedValue(data([FOEDT, TITEL]));
+    await laestForkert('Titel', 'lensgreve');
+    await gemOgSpoerg(() => fireEvent.click(liv().getByRole('button', { name: 'Ret Født' })));
+    expect(screen.getByRole('dialog', { name: 'Ret: Født' })).toBeTruthy();
+  });
+  test('en anden bog i samme panel: den vælges, og panelet bliver', async () => {
+    mocks.hentSamlet.mockResolvedValue(data([TITEL, { id: 900303, fact: 900203, type: 'titel', vaerdi: 'lensgreve', person: GAMMEL }]));
+    await ret('Titel');
+    fireEvent.click(panel().getByRole('radio', { name: 'Vi har læst bogen forkert' }));
+    fireEvent.click(panel().getByRole('radio', { name: 'DAA 2018-20' }));
+    await waitFor(() => expect(felt().value).toBe('lensgreve'));
+    await gemOgSpoerg(() => fireEvent.click(panel().getByRole('radio', { name: 'DAA 1939' })));
+    expect((panel().getByRole('radio', { name: 'DAA 1939' }) as HTMLInputElement).checked).toBe(true);
+    await waitFor(() => expect(felt().value).toBe('lensgreve'));
+  });
+});
+
+describe('når oplysningen ændrer sig under formularen', () => {
+  const skrivOgGem = async () => {
+    skrivFelt('lensbaron');
+    await act(async () => { fireEvent.click(gem()); });
+  };
+  test('påstandsvejen viser kun formularens sætning, ikke også arbejdsbordets fejl', async () => {
+    mocks.hentSamlet.mockResolvedValueOnce(data([TITEL])).mockResolvedValue(data([{ ...TITEL, vaerdi: 'greve' }]));
+    skriv = () => fejl('PAASTAND_DRIFT');
+    await laestForkert('Titel', 'lensgreve');
+    await skrivOgGem();
+    expect(await panel().findByText(DRIFT)).toBeTruthy();
+    expect(screen.queryByText(/Påstanden er ændret siden indlæsning/)).toBeNull();
+  });
+  test('kan siden ikke hentes igen, loves det ikke', async () => {
+    mocks.hentSamlet.mockResolvedValueOnce(data([TITEL])).mockRejectedValue(new Error('afbrudt'));
+    skriv = () => fejl('PAASTAND_DRIFT');
+    await laestForkert('Titel', 'lensgreve');
+    await skrivOgGem();
+    expect(await panel().findByText(/siden kunne ikke hentes igen/)).toBeTruthy();
+    expect(panel().queryByText(DRIFT)).toBeNull();
+    expect(felt().value).toBe('lensbaron');
+  });
+  test('linjen er blevet omstridt: den rigtige grund, og det skrevne kan stadig læses', async () => {
+    const efter = data([TITEL]);
+    efter.detail.faktaInput!.rows.forEach((r) => { r.conclusion_status = 'omstridt'; });
+    mocks.hentSamlet.mockResolvedValueOnce(data([TITEL])).mockResolvedValue(efter);
+    skriv = () => fejl('PAASTAND_DRIFT');
+    await laestForkert('Titel', 'lensgreve');
+    await skrivOgGem();
+    expect(await panel().findByText(/er nu omstridt/)).toBeTruthy();
+    expect(panel().queryByText(/før redaktionens oplysninger er hentet/)).toBeNull();
+    expect(panel().getByText(/lensbaron/)).toBeTruthy();
+  });
+  test('den valgte bogs oplysning forsvinder, og én er tilbage: teksten skjules ikke, og bogen kan vælges', async () => {
+    const gl = { id: 900303, fact: 900203, type: 'titel', vaerdi: 'lensgreve', person: GAMMEL };
+    mocks.hentSamlet.mockResolvedValueOnce(data([TITEL, gl])).mockResolvedValue(data([gl]));
+    skriv = () => fejl('PAASTAND_DRIFT');
+    await ret('Titel');
+    fireEvent.click(panel().getByRole('radio', { name: 'Vi har læst bogen forkert' }));
+    fireEvent.click(panel().getByRole('radio', { name: 'DAA 2018-20' }));
+    await waitFor(() => expect(felt().value).toBe('lensgreve'));
+    await skrivOgGem();
+    await waitFor(() => expect(panel().getByText(/lensbaron/)).toBeTruthy());
+    expect(panel().getByRole('radio', { name: 'DAA 1939' })).toBeTruthy();
+  });
+});
+
+describe('tilgængelighed', () => {
+  const TO = [TITEL, { id: 900307, fact: 900207, type: 'titel', vaerdi: 'kammerherre' }];
+  test('flere linjer med samme navn skelnes på værdien', async () => {
+    mocks.hentSamlet.mockResolvedValue(data(TO));
+    await ret('Titel: kammerherre');
+    expect(liv().getByRole('button', { name: 'Ret Titel: lensgreve' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Ret: Titel: kammerherre' })).toBeTruthy();
+  });
+  const bredde = (px: number) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: px <= Number(/max-width: (\d+)px/.exec(q)![1]), addEventListener() {}, removeEventListener() {} }));
+  test.each([['bred', 1100, false], ['smal', 500, true]] as [string, number, boolean][])('%s skærm: Tab holdes kun inde i arket', async (_n, px, holdes) => {
+    bredde(px);
+    await ret();
+    const d = screen.getByRole('dialog', { name: 'Ret: Født' });
+    expect(d.getAttribute('aria-modal')).toBe(holdes ? 'true' : null);
+    expect(d.contains(document.activeElement)).toBe(true);
+    screen.getByRole('button', { name: 'Samlet' }).focus(); // uden for panelet
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    act(() => { document.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(holdes);
+    vi.unstubAllGlobals();
   });
 });
 

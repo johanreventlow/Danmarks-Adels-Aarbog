@@ -13,12 +13,19 @@ import { oversaetFejl, type Change } from '../../data/redaktionWrite';
 import { useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
-import { feltForFaktatype, rettemaalMedEvidens, type RetMaal } from '../samletData';
+import { feltForFaktatype, rettemaalMedEvidens, type RetMaal, type Samlet } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
 
 const EGEN = 'Det er redaktionens egen oplysning, ikke bogens';
 const KILDE = 'Oplysningen har ikke præcis én bog som kilde';
 const DRIFT = 'Oplysningen er ændret imens. Siden er hentet igen, så se på den, før du retter.';
+const DRIFT_HENTER = 'Oplysningen er ændret imens. Siden hentes igen…';
+const DRIFT_FEJL = 'Oplysningen er ændret imens, men siden kunne ikke hentes igen. Hent siden igen, før du retter.';
+const ARK_UDEN_DATO = 'Bogen har ingen dato her, og teksten kan ikke rettes for fødsel og død';
+const VAEK = {
+  omstridt: 'Oplysningen er nu omstridt og kan ikke rettes her.',
+  'uden-valg': 'Der er ikke længere valgt en oplysning, så den kan ikke rettes her.',
+} as const;
 
 // De felter, kvalitetsarket kan rette (nøglen er feltForFaktatype's).
 const ARKFELT: Record<string, OcrFelt> = { navn: 'navn', foedt: 'foedsel', doed: 'doed' };
@@ -38,6 +45,8 @@ export function vaelgLaesefejlVej(m: Rettemaal, f: FeltEvidens, o: Oplysning, ar
   const aid = String(o.assertionId);
   if (ark && felt && m.vistAssertionId === aid && ark.kanRettes[felt]
     && { navn: ark.navnAssertionId, foedsel: ark.foedselAssertionId, doed: ark.doedAssertionId, koen: null }[felt] === aid) {
+    // Arket retter kun datoen for fødsel og død, og databasen retter ikke deres tekst ad den anden vej.
+    if (felt !== 'navn' && o.dateRaw == null) return { vej: 'lukket', grund: ARK_UDEN_DATO };
     return { vej: 'ark', raekke: ark, felt };
   }
   if (former(f, o).length) return { vej: 'paastand' };
@@ -79,13 +88,14 @@ type Kladde = Grundlag & { tekst: string; bekraeft: boolean };
 
 const RAD = { display: 'flex', gap: 8, marginTop: 6 } as const;
 
-export function LaestForkert({ linje, samlet, kontrakt, navn, onGemt, onLuk }: SvarFormularProps) {
+export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGemt, onLuk }: SvarFormularProps) {
   const maal = rettemaalMedEvidens(linje, samlet.evidens)
     .sort((a, b) => (b.maal.udgave?.aar ?? 0) - (a.maal.udgave?.aar ?? 0));
   const [valgtMaal, setValgtMaal] = useState<string | null>(() => (maal.length === 1 ? noegleFor(maal[0]) : null));
   const [valgtForm, setValgtForm] = useState<LaesefejlForm | null>(null);
   const [kladde, setKladde] = useState<Kladde | null>(null);
-  const [aendret, setAendret] = useState(false);
+  // Ændret imens. `foer` = det viste, da databasen sagde det; null = forskellen er set i det genhentede.
+  const [aendret, setAendret] = useState<{ foer: Samlet | null } | null>(null);
   const [fejl, setFejl] = useState<string | null>(null);
   const [gemmer, setGemmer] = useState(false);
   const gemmerRef = useRef(false);
@@ -119,7 +129,7 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, onGemt, onLuk }: S
     if (kladde.aftryk === nu.aftryk) return;
     // Hentet igen med noget andet: det skrevne bliver stående, et urørt felt følger med.
     setKladde({ ...nu, tekst: kladde.tekst === kladde.start ? nu.start : kladde.tekst, bekraeft: false });
-    setAendret(true);
+    setAendret((a) => a ?? { foer: null });
   });
   const aktuel = nu && kladde?.noegle === nu.noegle && kladde.aftryk === nu.aftryk ? kladde : null;
 
@@ -148,7 +158,9 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, onGemt, onLuk }: S
     const args = byggOcrPaastand(f, o, tekst, aktuel.bekraeft, form);
     if (!args) return null;
     return async () => {
-      const svar = await kontrakt.gem({ ...change, payload: { forventet: args.p_forventet, ny: args.p_ny } }, 'Ret læsefejl');
+      const svar = await kontrakt.gem({ ...change, payload: { forventet: args.p_forventet, ny: args.p_ny } }, 'Ret læsefejl', {
+        onKonflikt: () => { if (!monteret.current) return false; setAendret({ foer: samlet }); return true; },
+      });
       return svar !== undefined && !svar.dryRun; // undefined: fejlen er vist af arbejdsbordet
     };
   }
@@ -156,12 +168,13 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, onGemt, onLuk }: S
 
   async function gem() {
     if (!send || gemmerRef.current) return;
-    gemmerRef.current = true; setGemmer(true); setFejl(null); setAendret(false);
+    gemmerRef.current = true; setGemmer(true); setFejl(null); setAendret(null);
     try {
-      if (await send() && monteret.current) { meldGemt(noegle); await onGemt(); }
+      // Svarede gemmet et ventende spørgsmål, er redaktøren på vej et andet sted hen, og intet skal lukkes.
+      if (await send() && monteret.current && !meldGemt(noegle)) await onGemt();
     } catch (e) {
       const besked = String((e as Error)?.message ?? e);
-      if (besked.includes('OCR_FINGERPRINT_STALE')) { setAendret(true); ark.igen(); }
+      if (besked.includes('OCR_FINGERPRINT_STALE')) { setAendret({ foer: samlet }); ark.igen(); }
       else setFejl(e instanceof LoggetUdFejl ? e.message : vej?.vej === 'ark' ? oversaetOcrFejl(e) : oversaetFejl(besked));
     } finally {
       gemmerRef.current = false; setGemmer(false);
@@ -169,17 +182,31 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, onGemt, onLuk }: S
   }
 
   // Et andet mål eller en anden form forlader det skrevne.
-  const skift = (videre: () => void) => kontrakt.forladSikkert(() => { setKladde(null); setFejl(null); setAendret(false); videre(); });
+  const skift = (videre: () => void) => kontrakt.forladSikkert(() => { setKladde(null); setFejl(null); setAendret(null); videre(); });
   const udgaveNavn = (x: RetMaal) => x.maal.udgave?.label ?? 'Uden udgave';
-  const maalTekst = (x: RetMaal) => (maal.filter((y) => udgaveNavn(y) === udgaveNavn(x)).length > 1
-    ? `${udgaveNavn(x)}: ${x.oplysning.vaerdi}` : udgaveNavn(x));
+  const maalTekst = (x: RetMaal) => {
+    const samme = maal.filter((y) => udgaveNavn(y) === udgaveNavn(x));
+    if (samme.length === 1) return udgaveNavn(x);
+    const ens = samme.filter((y) => y.oplysning.vaerdi === x.oplysning.vaerdi);
+    const side = (y: RetMaal) => y.oplysning.kilder.find((k) => k.sideTrykt)?.sideTrykt;
+    const skel = ens.length === 1 ? ''
+      : new Set(ens.map(side)).size === ens.length && ens.every(side) ? `, s. ${side(x)}` : ` (nr. ${ens.indexOf(x) + 1})`;
+    return `${udgaveNavn(x)}: ${x.oplysning.vaerdi}${skel}`;
+  };
+  // Hvorfor der ikke er noget at rette: linjen (eller den valgte bogs oplysning) er blevet spærret, væk eller ikke hentet.
+  const spaerret = linje.spaerret ?? linje.maal.find((x) => `${x.personId}:${x.factId}` === valgtMaal)?.spaerret ?? null;
+  const vaek = m !== null || (maal.length > 0 && valgtMaal === null) ? null
+    : spaerret ? VAEK[spaerret]
+      : samlet.evidens === null ? 'Oplysningen kan ikke rettes, før redaktionens oplysninger er hentet igen.'
+        : maal.length === 0 ? 'Oplysningen kan ikke længere rettes her.' : 'Den valgte bogs oplysning kan ikke længere rettes her.';
+  const skrevet = !aktuel && kladde && kladde.tekst !== kladde.start ? kladde.tekst : null;
   const dato = aktuel && form === 'dato' && aktuel.tekst.trim() !== '' ? normaliserOcrDato(aktuel.tekst.trim()) : null;
 
   return (
     <div style={{ marginTop: 12 }}>
       <div style={NOTE}>Retter bogens tekst, som den står trykt. Originalen gemmes.</div>
-      {maal.length === 0 && <p role="alert" style={{ ...NOTE, color: T.danger }}>Oplysningen kan ikke rettes, før redaktionens oplysninger er hentet igen.</p>}
-      {maal.length > 1 && (
+      {vaek && <p role="alert" style={{ ...NOTE, color: T.danger }}>{vaek}</p>}
+      {(maal.length > 1 || (maal.length === 1 && m === null)) && (
         <fieldset style={{ border: 0, margin: '10px 0 0', padding: 0 }}>
           <legend style={{ padding: 0, fontWeight: 600 }}>Hvilken bog?</legend>
           {maal.map((x) => (
@@ -208,7 +235,11 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, onGemt, onLuk }: S
           ))}
         </fieldset>
       )}
-      {aendret && <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{DRIFT}</p>}
+      {aendret && (
+        <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{genhentFejl ? DRIFT_FEJL : aendret.foer === samlet ? DRIFT_HENTER : DRIFT}</p>
+      )}
+      {skrevet !== null && <p style={{ margin: '8px 0 0', userSelect: 'text' }}>Det, du skrev: {skrevet}</p>}
+      {vej?.vej === 'ark' && vej.felt !== 'navn' && m?.oplysning.vaerdiTekst != null && <p style={{ ...NOTE, margin: '8px 0 0' }}>Kun datoen kan rettes her, ikke teksten.</p>}
       {aktuel && (
         <>
           <label style={{ display: 'block', marginTop: 10, fontWeight: 600 }}>

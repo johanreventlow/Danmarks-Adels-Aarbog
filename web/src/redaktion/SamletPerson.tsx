@@ -22,6 +22,7 @@ import { Embeder, Godser } from './Forhold';
 import { HvadErGalt } from './HvadErGalt';
 import { laeserensUdgaver, laeserGrundlag, synligeRaekker } from './laeserneSer';
 import { LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
+import { ugemteLinjer } from '../data/ugemt';
 import { findGruppe, hentPersonStatus, hentSamlet, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
 import { KNAP, LINK, LISTE, Maerke, NOTE, Sektion } from './udseende';
 
@@ -37,7 +38,8 @@ export type SamletKontrakt = {
   dryRun: boolean; sources: SourceRow[]; kildelisteFejl: boolean;
   /** Tæller op efter hver skrivning (også en fortrydelse): siden henter personen igen. */
   revision: number;
-  gem: (c: Change, titel: string) => Promise<Gemt | undefined>;
+  /** `onKonflikt`: oplysningen er ændret imens. Svarer den sand, viser formularen det selv, og der kommer intet fejlvindue. */
+  gem: (c: Change, titel: string, valg?: { onKonflikt?: (tekst: string) => boolean }) => Promise<Gemt | undefined>;
   /** Fejl kastes til formularen. */
   gemOcrFelt: (i: RetOcrFeltInput, tekst: AendringTekst) => Promise<Gemt>;
   forladSikkert: (videre: () => void) => void;
@@ -122,8 +124,8 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     if (udloeser.current?.isConnected) udloeser.current.focus();
     udloeser.current = null;
   }, [ret]);
-  const forsvundet = useRef(false);
-  useEffect(() => { if (forsvundet.current) { forsvundet.current = false; setRet(null); } });
+  // Faktummet forsvandt under en åben formular: det skrevne vises, så det kan kopieres.
+  const [lukketMed, setLukketMed] = useState<{ navn: string; tekst: string[] } | null>(null);
 
   if (!hentet) {
     return (
@@ -148,11 +150,14 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const linjer = input ? redaktionsLinjer(input, samlet.egne, valgt ?? standard, valgt !== null) : [];
   const fundet = ret && (linjer.find((l) => l.noegle === ret.noegle) ?? linjer.find((l) => l.maal.some((m) => ret.factIds.includes(m.factId))));
   const retLinje = fundet ? tilRettelse(fundet, valgt ?? standard, valgt !== null) : null;
-  forsvundet.current = ret !== null && !retLinje; // faktummet er væk: panelet lukkes
+  if (ret && !retLinje) { // formularen er stadig monteret her, så registret kender dens tekst
+    setLukketMed({ navn: ret.navn, tekst: ugemteLinjer('samlet') });
+    setRet(null);
+  }
   const aabnRet = (l: RedaktionsLinje, knap: HTMLElement, navn: string) => {
     const factIds = rettemaalMedEvidens(l, samlet.evidens).map((m) => m.maal.factId);
     if (ret?.noegle === l.noegle) return;
-    kontrakt.forladSikkert(() => { udloeser.current = knap; setRet({ nr: ++retNr.current, noegle: l.noegle, factIds, navn }); });
+    kontrakt.forladSikkert(() => { udloeser.current = knap; setLukketMed(null); setRet({ nr: ++retNr.current, noegle: l.noegle, factIds, navn }); });
   };
   const panelVedSiden = retLinje !== null && !smal;
   const relationer = valgt === null ? samlet.relationer : samlet.relationer.filter((r) => { const u = udgaveFor(r.personId); return !u || u.sourceId === valgt; });
@@ -183,7 +188,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
         {flere && (
           <div role="group" aria-label="Udgave" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[{ sourceId: null, label: 'Samlet' }, ...valgbare].map((u) => (
-              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setRet(null); setValg(u.sourceId); })}
+              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setLukketMed(null); setRet(null); setValg(u.sourceId); })}
                 style={{ ...KNAP, borderColor: u.sourceId === valgt ? T.bordeaux : T.lineStrong, background: u.sourceId === valgt ? T.bordeaux : 'transparent', color: u.sourceId === valgt ? T.onBordeaux : T.inkSecondary }}>
                 {u.label}
               </button>
@@ -198,6 +203,15 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
         </p>
       )}
       {fejl && <Besked tekst={`Personen kunne ikke hentes igen, så det, du ser, kan være forældet. ${fejl}`} onIgen={igen} henter={henter} knap="Hent igen" />}
+      {lukketMed && (
+        <div role="alert" aria-label="Formularen er lukket" style={ADVARSEL}>
+          <div style={{ flex: '1 1 260px' }}>
+            Formularen »Ret: {lukketMed.navn}« er lukket, fordi linjen ikke længere vises på siden.
+            {lukketMed.tekst.map((t, i) => <div key={i} style={{ marginTop: 4, color: T.ink, userSelect: 'text' }}>{t}</div>)}
+          </div>
+          <button type="button" onClick={() => setLukketMed(null)} style={KNAP}>Luk besked</button>
+        </div>
+      )}
       {model.ufuldstaendig && <Besked tekst="Nogle af slægtens data kunne ikke hentes, så udgaver kan mangle på siden." onIgen={onProevIgen} />}
       {samlet.evidens === null && <Besked tekst="Redaktionens egne oplysninger kunne ikke hentes. De er ikke mærket på siden, og intet kan rettes her." onIgen={igen} henter={henter} />}
       <div style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 3fr) minmax(0, 2fr)', gap: smal ? 0 : 34, alignItems: 'start' }}>
@@ -215,7 +229,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
         {/* Mens der rettes, følger formularen og bogens ord med ned ad siden. Uden formular er ordene gitterets egen spalte. */}
         {ret && retLinje ? (
           <div style={panelVedSiden ? { position: 'sticky', top: 0, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto' } : undefined}>
-            <HvadErGalt key={ret.nr} navn={ret.navn} linje={retLinje} samlet={samlet} kontrakt={kontrakt}
+            <HvadErGalt key={ret.nr} navn={ret.navn} genhentFejl={fejl !== null} linje={retLinje} samlet={samlet} kontrakt={kontrakt}
               onGemt={async () => setRet(null)} onLuk={() => setRet(null)} onGammel={onGammel} />
             {boegernesOrd}
           </div>

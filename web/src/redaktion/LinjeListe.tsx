@@ -37,8 +37,9 @@ export const tilRettelse = (l: RedaktionsLinje, valgt: string | null, kunDenne: 
 const linjeNavn = (l: RedaktionsLinje, foedtISlaegten: boolean, laeser?: LaeserLinje): string =>
   faktaTypeNavn(l.faktatype, { foedtISlaegten, fornavne: laeser?.fornavne != null, medSlaegtsnavn: laeser?.valgtNavn?.medSlaegtsnavn === true });
 
-function Linje({ l, onRet, laeser, grundlag, input, valgt, kunDenne, flereUdgaver, toUdgaver, gammelId, onGammel }: {
+function Linje({ l, onRet, deltNavn, laeser, grundlag, input, valgt, kunDenne, flereUdgaver, toUdgaver, gammelId, onGammel }: {
   onRet: ((knap: HTMLElement, navn: string) => void) | null; // null = intet på linjen kan rettes her
+  deltNavn: boolean; // flere linjer hedder det samme: så står værdien med i knappens og panelets navn
   l: RedaktionsLinje; laeser: LaeserLinje | undefined; grundlag: LaeserGrundlag | null; input: UdgaveFaktaInput;
   valgt: string | null; kunDenne: boolean; flereUdgaver: boolean; toUdgaver: boolean;
   gammelId: string; onGammel: (id: string) => void;
@@ -48,6 +49,7 @@ function Linje({ l, onRet, laeser, grundlag, input, valgt, kunDenne, flereUdgave
   // Redaktionens valg er linjens værdi her, men faktalisten hos læserne viser bogens ord (docs/decisions.md 2026-11-12).
   const { raaMaerke, tekster } = laeserTekster(l, grundlag, foedtISlaegten, kunDenne ? valgt ?? undefined : undefined);
   const stedNavn = l.kunI ? l.stedMaal[0]?.stedNavn : laeser?.sted;
+  const retNavn = deltNavn ? `${navn}: ${l.vaerdi}${l.kunI ? ` (${l.kunI.label})` : ''}` : navn;
   const sted = stedNavn && !l.vaerdi.toLowerCase().includes(stedNavn.toLowerCase()) ? stedNavn : null;
   const vaerdi = laeser?.daempet ? ogsaaSomTekst(laeser.daempet, input.koen) : l.vaerdi;
   const andre = spaerredeAndre(l);
@@ -79,7 +81,7 @@ function Linje({ l, onRet, laeser, grundlag, input, valgt, kunDenne, flereUdgave
           <div><Link href={redaktionPersonPath(spaerretMaal?.personId ?? gammelId)} onNavigate={() => onGammel(spaerretMaal?.personId ?? gammelId)} style={LINK}>Se den i den gamle visning</Link></div>
         )}
       </div>
-      {onRet && <button type="button" aria-label={`Ret ${navn}`} onClick={(e) => onRet(e.currentTarget, navn)} style={{ ...KNAP, alignSelf: 'flex-start' }}>Ret</button>}
+      {onRet && <button type="button" aria-label={`Ret ${retNavn}`} onClick={(e) => onRet(e.currentTarget, retNavn)} style={{ ...KNAP, alignSelf: 'flex-start' }}>Ret</button>}
     </li>
   );
 }
@@ -93,11 +95,13 @@ export function LinjeListe({ input, egne, grundlag, valgt, kunDenne, antalUdgave
 }) {
   const linjer = redaktionsLinjer(input, egne, valgt, kunDenne);
   const laeserens = new Map(byggUdgaveFakta(input, valgt).linjer.map((l) => [l.noegle, l]));
+  const navnAf = (l: RedaktionsLinje) => linjeNavn(l, input.foedtISlaegten === true, l.visesForLaesere ? laeserens.get(l.noegle) : undefined);
+  const navne = linjer.map(navnAf);
   if (!linjer.length) return <p style={{ ...NOTE, margin: 0 }}>Ingen oplysninger.</p>;
   return (
     <ul style={LISTE}>
       {linjer.map((l) => (
-        <Linje key={l.noegle} l={l} onRet={rettemaalMedEvidens(tilRettelse(l, valgt, kunDenne), evidens).length ? (knap, navn) => onRet(l, knap, navn) : null} laeser={l.visesForLaesere ? laeserens.get(l.noegle) : undefined}
+        <Linje key={l.noegle} l={l} deltNavn={navne.filter((n) => n === navnAf(l)).length > 1} onRet={rettemaalMedEvidens(tilRettelse(l, valgt, kunDenne), evidens).length ? (knap, navn) => onRet(l, knap, navn) : null} laeser={l.visesForLaesere ? laeserens.get(l.noegle) : undefined}
           grundlag={grundlag} input={input} valgt={valgt} kunDenne={kunDenne}
           flereUdgaver={antalUdgaver > 1} toUdgaver={antalUdgaver === 2} gammelId={gammelId} onGammel={onGammel} />
       ))}

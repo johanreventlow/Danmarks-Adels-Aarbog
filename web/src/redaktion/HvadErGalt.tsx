@@ -15,7 +15,10 @@ import { KNAP, LINK, NOTE } from './udseende';
 /** `onGemt` kaldes, når svaret er gemt (aldrig i øvetilstand); siden henter selv personen igen. `onLuk` spørger ikke selv. */
 export type SvarProps = { linje: RedaktionsLinje; samlet: Samlet; kontrakt: SamletKontrakt; onGemt: () => Promise<void>; onLuk: () => void };
 /** `navn`: linjens navn, som det står ud for »Ret«. */
-export type SvarFormularProps = SvarProps & { navn: string };
+export type SvarFormularProps = SvarProps & {
+  navn: string;
+  genhentFejl: boolean; // siden kunne ikke hentes igen: det viste kan være forældet
+};
 
 type Svar = {
   id: string; titel: string;
@@ -35,13 +38,13 @@ export function HvadErGalt(p: SvarFormularProps & { onGammel: (id: string) => vo
   const [valgt, setValgt] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const luk = () => p.kontrakt.forladSikkert(p.onLuk);
-  useModalFokus(ref, { onEscape: luk });
+  useModalFokus(ref, { onEscape: luk, ikkeModal: !smal });
   const titel = `Ret: ${p.navn}`;
   const Formular = SVAR.find((s) => s.id === valgt)?.Formular;
   const gammelId = p.linje.maal[0]?.personId ?? p.samlet.gruppe.nyesteId;
   const ikkeBygget = SVAR.filter((s) => !s.Formular && !s.senere);
   return (
-    <div ref={ref} role="dialog" aria-label={titel}
+    <div ref={ref} role="dialog" aria-label={titel} aria-modal={smal || undefined}
       style={{ background: T.surfaceRaised, border: `1px solid ${T.lineStrong}`, padding: '14px 18px', fontSize: 14,
         ...(smal ? { position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 90, maxHeight: '60vh', overflowY: 'auto', borderRadius: '16px 16px 0 0', boxShadow: '0 -10px 30px rgba(0,0,0,.2)' }
           : { marginTop: 26, borderRadius: 12 }) }}>
@@ -68,7 +71,7 @@ export function HvadErGalt(p: SvarFormularProps & { onGammel: (id: string) => vo
           );
         })}
       </fieldset>
-      {Formular && <Formular navn={p.navn} linje={p.linje} samlet={p.samlet} kontrakt={p.kontrakt} onGemt={p.onGemt} onLuk={p.onLuk} />}
+      {Formular && <Formular navn={p.navn} genhentFejl={p.genhentFejl} linje={p.linje} samlet={p.samlet} kontrakt={p.kontrakt} onGemt={p.onGemt} onLuk={p.onLuk} />}
       <div style={{ marginTop: 14, paddingTop: 10, borderTop: `1px solid ${T.line}` }}>
         <div style={NOTE}>Rettes indtil videre i den gamle visning:</div>
         <ul style={{ margin: '4px 0 0', paddingLeft: 18, ...NOTE }}>
