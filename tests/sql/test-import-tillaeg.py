@@ -632,11 +632,12 @@ def forloeb_nej(b, t0, tmp):
     k = Kaede(b.kopi(t0, "nej1"), tmp / "nej1", "nej")
     foer = tal(k.db, "SELECT count(*) FROM person")
     k.svar(kort(koer(k, "venter_paa_doedsgrundlag", "godkendelse"), "nb")["nb"], "nej")
-    k.svar(kort(koer(k, "venter_paa_disposition", "godkendelse"), "up")["up"], "tillaeg-5")
     c = kort(koer(k, "venter_paa_identitet", "godkendelse"), "nb")["nb"]
     krav(c["valg"] == ["opret_ikke"] and dispositioner(k, "hovedpost") == {} and not list((k.mappe / "rygrad" / "k1").glob("*godkendelse*")),
          f"»nej« er ikke afgjort før frysningen: {c['valg']}")
     k.svar(c, "opret_ikke")
+    # Slægtskortet stilles efter identitetskortene (review af 80200407, fund E): kun for poster, der stadig oprettes selv.
+    k.svar(kort(koer(k, "venter_paa_disposition", "godkendelse"), "up")["up"], "tillaeg-5")
     koer(k, "stoppet", "relationspersona")
     krav(dispositioner(k, "hovedpost") == {k.poster["nb"]["key"]: {"grund": "ikke_oprettet"}} and dispositioner(k, "doedsgrundlag") == {}
          and set(dispositioner(k, "identitet")) == {k.persona("oa"), k.persona("up")}, "hovedgodkendelsens rækker")
