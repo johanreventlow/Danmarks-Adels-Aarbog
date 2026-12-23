@@ -101,6 +101,18 @@ def test_nyeste_gode_slettes_aldrig():
     assert vaelg_sletning([gammel_god, ny_ikke_god, aeldre_ikke_god], NU) == set()
 
 
+def test_nyeste_gode_beholdes_selv_om_hverken_uge_eller_maaned_raekker():
+    # 19/8 er uden for de 8 uger og ikke månedens første; kun reglen om den nyeste gode redder den.
+    kopier = [kopi("2026-08-05"), kopi("2026-08-12"), kopi("2026-08-19")]
+    assert vaelg_sletning(kopier, NU) == {"2026-08-12"}
+
+
+def test_183_dage_gaar_forud_for_maanedens_foerste():
+    # 1/7 er 183 dage og 1 time gammel den 31/12 kl. 23; så bliver 8/7 julis kopi.
+    kopier = [kopi("2026-07-01"), kopi("2026-07-08"), kopi("2026-12-30")]
+    assert vaelg_sletning(kopier, datetime(2026, 12, 31, 23, tzinfo=UTC)) == {"2026-07-01"}
+
+
 def test_ikke_god_kopi_taeller_ikke_som_ugens():
     kopier = [kopi("2026-12-01"), kopi("2026-12-08"), kopi("2026-12-10", god=False), kopi("2026-12-23")]
     assert vaelg_sletning(kopier, NU) == set()
