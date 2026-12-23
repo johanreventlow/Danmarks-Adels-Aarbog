@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fakt = { data: [] as unknown[], error: null as unknown };
 const detalje = { data: [] as unknown[], error: null as unknown };
 const place = { data: [] as unknown[], error: null as unknown, kald: [] as unknown[][], kast: false };
+// Detaljeopslagene: på personen (samtidig med stederne) eller på fakta (reserven). `venter` holder stederne tilbage, `paaPersonFejl` afviser det første.
+const detaljeKald: { filtre: unknown[][]; venter: Promise<void> | null; paaPersonFejl: boolean } = { filtre: [], venter: null, paaPersonFejl: false };
 const factKald: { select?: string; filtre: unknown[][] } = { filtre: [] };
 let udenNot = false;
 let kastVedFact = false;
@@ -12,15 +14,18 @@ let kastVedFact = false;
 function table(name: string) {
   const res = () => (name === 'fact' ? fakt : name === 'fact_steddetalje' ? detalje : name === 'place' ? place : { data: [], error: null });
   const q: Record<string, unknown> = {};
+  let paaPerson = false;
   const chain = () => q;
   for (const m of ['is', 'order', 'range', 'limit']) q[m] = chain;
   q.select = (s: string) => { if (name === 'fact') factKald.select = s; return q; };
   q.eq = (...a: unknown[]) => { if (name === 'fact') factKald.filtre.push(['eq', ...a]); return q; };
-  q.in = (...a: unknown[]) => { if (name === 'fact') factKald.filtre.push(['in', ...a]); if (name === 'place') place.kald.push(a); return q; };
+  q.in = (...a: unknown[]) => { if (name === 'fact') factKald.filtre.push(['in', ...a]); if (name === 'place') place.kald.push(a); if (name === 'fact_steddetalje') { detaljeKald.filtre.push(a); paaPerson = a[0] === 'fact.subjekt_id'; } return q; };
   if (!(name === 'fact' && udenNot)) q.not = (...a: unknown[]) => { if (name === 'fact') factKald.filtre.push(['not', ...a]); return q; };
   q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => {
     if (name === 'place' && place.kast) return Promise.reject(new Error('net')).then(ok, ko);
     if (name === 'fact' && kastVedFact) return Promise.reject(new Error('boom')).then(ok, ko);
+    if (paaPerson && detaljeKald.paaPersonFejl) return Promise.resolve({ data: null, error: { code: 'PGRST200', message: 'opdigtet' } }).then(ok, ko);
+    if (name === 'fact' && detaljeKald.venter) return detaljeKald.venter.then(res).then(ok, ko);
     return Promise.resolve(res()).then(ok, ko);
   };
   return q;
@@ -47,6 +52,7 @@ beforeEach(() => {
   place.data = []; place.error = null; place.kald = []; place.kast = false;
   factKald.select = undefined; factKald.filtre = [];
   udenNot = false; kastVedFact = false;
+  detaljeKald.filtre = []; detaljeKald.venter = null; detaljeKald.paaPersonFejl = false;
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -57,6 +63,22 @@ describe('fetchPersonDetail: stedForFakta (#687)', () => {
     expect(factKald.filtre).toEqual([['eq', 'subjekt_type', 'person'], ['in', 'subjekt_id', [1, 2]], ['not', 'sted_id', 'is', null]]);
     expect(d.faktaInput?.stedForFakta).toEqual({ '7': { stedId: 3, navn: 'Testrup Kirke', detalje: 'koret' } });
     expect(d.stederUkendt).toBe(false);
+  });
+  it('detaljerne spørges samtidig med stederne, på personen, og kun én gang (#622)', async () => {
+    let slip!: () => void;
+    detaljeKald.venter = new Promise((r) => { slip = r; });
+    const d = fetchPersonDetail('1', ['1', '2']);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(detaljeKald.filtre).toEqual([['fact.subjekt_id', [1, 2]]]); // stederne har ikke svaret endnu
+    slip();
+    expect((await d).faktaInput?.stedForFakta?.['7']?.detalje).toBe('koret');
+    expect(detaljeKald.filtre).toHaveLength(1);
+  });
+  it('kan detaljerne ikke spørges på personen, spørges de på hendes fakta', async () => {
+    detaljeKald.paaPersonFejl = true;
+    const d = await fetchPersonDetail('1');
+    expect(d.faktaInput?.stedForFakta?.['7']?.detalje).toBe('koret');
+    expect(detaljeKald.filtre).toEqual([['fact.subjekt_id', [1]], ['fact_id', ['7', '8']]]);
   });
   it('fejl i fact-opslaget → {} og personen afvises ikke', async () => {
     fakt.error = { message: 'timeout', code: '57014' };

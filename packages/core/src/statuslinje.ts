@@ -6,12 +6,12 @@ import { personensAdelsnavn } from './adelsnavn';
 import { erTekniskLinje } from './lineage';
 import { parSkilsmisse } from './skilsmisse';
 import { hofTitel } from './titelAlgoritme';
-import type { Model } from './types';
+import type { FamilieModel } from './types';
 
 const stort = (s: string): string => (s ? s[0].toLocaleUpperCase('da') + s.slice(1) : s);
 
 /** Ægtefæller med id (kanoniske opslag via model.byId). */
-function aegtefaelleIder(model: Model, id: string): string[] {
+function aegtefaelleIder(model: FamilieModel, id: string): string[] {
   return (model.indexes.spousesBy[id] ?? []).map((s) => s.id).filter((x): x is string => x != null);
 }
 
@@ -20,7 +20,7 @@ function aegtefaelleIder(model: Model, id: string): string[] {
  * faktarække »Fornavne«/»Navn« (faktaTypeNavn): for født i slægten er navne-faktummet rene fornavne; en ingift får
  * »Fornavne« kun, når fødenavnet er udskilt af navnet (#537 variant B, `UdgaveFaktaLinje.fornavne`), ellers »Navn«.
  */
-export function foedtISlaegten(model: Model, id: string): boolean {
+export function foedtISlaegten(model: FamilieModel, id: string): boolean {
   return (model.lineage?.byPerson[id] ?? []).some((key) => !erTekniskLinje(key));
 }
 
@@ -28,13 +28,13 @@ export function foedtISlaegten(model: Model, id: string): boolean {
  * Personens egen adelstitel (bogens stavning) — `title`, hvis den står på `ADELS_TITLER`. En kvindes titel er altid
  * hendes egen (også en ingift kvindes; spec 2026-11-28): ægteskabstitlen står kun i gift-delen.
  */
-export function egenAdelstitel(model: Model, id: string): string | null {
+export function egenAdelstitel(model: FamilieModel, id: string): string | null {
   const titel = model.byId[id]?.title?.trim() ?? '';
   return titel && erAdelsTitel(titel) ? titel : null;
 }
 
 /** Stamtræets ene titelord: den egne adelstitel med stort begyndelsesbogstav (titlen følger navnet). */
-export function traeTitel(model: Model, id: string): string | null {
+export function traeTitel(model: FamilieModel, id: string): string | null {
   const t = egenAdelstitel(model, id);
   return t ? stort(t) : null;
 }
@@ -43,7 +43,7 @@ export function traeTitel(model: Model, id: string): string | null {
  * Navnedelen: linjens adelsnavn → slægtsnavn (født i slægten) → fødenavn → null. `medSlaegtsnavn=false` (personens egen
  * del) springer slægtsnavn-leddet over: en person i en linje uden regel vises uden navn (»Friherre«), ikke med slægtsnavn.
  */
-function navnedel(model: Model, id: string, medSlaegtsnavn = true): string | null {
+function navnedel(model: FamilieModel, id: string, medSlaegtsnavn = true): string | null {
   const fraLinje = model.lineage ? personensAdelsnavn(id, model.lineage, model.adelsnavne ?? {}) : null;
   if (fraLinje) return fraLinje;
   const slaegt = model.slaegtsnavn?.trim();
@@ -56,7 +56,7 @@ function navnedel(model: Model, id: string, medSlaegtsnavn = true): string | nul
  * Gift-delen (»gift grevinde af Reventlow«): alle ikke-opløste ægteskaber med en titel. Flere vises med bogens
  * ordenstal, »gift 1° grevinde Friis, 2° grevinde Holstein« (projektejeren 29/11; afløser »højeste rang vinder«).
  */
-function giftDele(model: Model, id: string): string[] {
+function giftDele(model: FamilieModel, id: string): string[] {
   if (model.byId[id]?.koen !== 'kvinde') return [];
   const dele: { nr: number; tekst: string }[] = [];
   // Ordenstallet er pladsen i unionernes orden (family_id stigende, som loaderne bygger dem); også ægteskaber uden titel
@@ -87,7 +87,7 @@ function giftDele(model: Model, id: string): string[] {
  * Statuslinjen under H1. `hofKilder` = rå titel-fakta + embedsroller; `null` = detaljer ikke hentet (ingen hof-del).
  * `null`, når ingen del kan vises.
  */
-export function byggStatuslinje(model: Model, id: string, hofKilder: readonly string[] | null): string | null {
+export function byggStatuslinje(model: FamilieModel, id: string, hofKilder: readonly string[] | null): string | null {
   const person = model.byId[id];
   if (!person) return null;
   const dele: string[] = [];

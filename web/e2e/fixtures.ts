@@ -1,5 +1,6 @@
 import type { HistorikSaet } from '../../packages/core/src/fortrydelse';
 import type { Page, Route } from '@playwright/test';
+import { kredsSvar, personRaekke as kredsPerson, raekker, type Raekker } from '../src/test/kredsSvar';
 
 // Minimal, selvstændig testdatasæt til e2e-røgtesten (task 11). Stort nok til at
 // buildFeedOrder producerer et rigt sæt kort (portrætter, citater, gods, forbundet, våben)
@@ -66,6 +67,22 @@ export const TABLE_FIXTURES: Record<string, unknown[]> = {
   estate: ESTATES,
   coat_of_arms: ARMS,
 };
+
+// Personsidens kald (#622 trin 4). `data` er de rækker, prøven selv svarer med på tabellerne; resten er tabellernes standard.
+type KredsData = { person?: { id: number }[]; family_member?: unknown[]; source?: unknown[]; koordinater?: unknown[]; sammeSom?: { subjekt_id: number; objekt_id: number }[] };
+/** Svaret på `rpc/public_person_kreds`: null for en person, der ikke findes. */
+export const personKreds = (route: Route, data: KredsData = {}) => kredsSvar(raekker({
+  personer: (data.person ?? PERSONS).map(kredsPerson),
+  familiemedlemmer: (data.family_member ?? FAMILY_MEMBERS) as Raekker['familiemedlemmer'],
+  kilder: (data.source ?? SOURCES) as Raekker['kilder'],
+  koordinater: (data.koordinater ?? []) as Raekker['koordinater'],
+  samme_som: (data.sammeSom ?? []).map((r) => ({ alias: r.subjekt_id, canonical: r.objekt_id })),
+}), (route.request().postDataJSON() as { p_person_id: string }).p_person_id);
+/** Stedfakta: hele slægtens kort henter dem alle, personsiden kun personens egne og hendes ægteskabers. */
+export function stedfakta<T extends { subjekt_type: string; subjekt_id: number }>(url: URL, fakta: T[]): T[] {
+  const art = url.searchParams.get('subjekt_type'), ider = url.searchParams.get('subjekt_id');
+  return fakta.filter((f) => (!art || art === `eq.${f.subjekt_type}`) && (!ider || ider.slice(4, -1).split(',').includes(String(f.subjekt_id))));
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Redaktionen (#552, etape 1): opdigtet redaktørsession og opdigtede læsninger til personeditoren.

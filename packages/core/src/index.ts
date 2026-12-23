@@ -80,6 +80,7 @@ export type {
   ModelPerson,
   ModelIndexes,
   Model,
+  FamilieModel,
   Lineage,
   SourceRef,
   LinjeEntry,
