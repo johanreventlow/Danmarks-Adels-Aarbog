@@ -30,7 +30,7 @@ from programmer import PROGRAMMER  # noqa: F401  (testene erstatter programmerne
 
 T = TypeVar("T")
 MIN_LEDIG = 2 * 10**9
-NET_PAUSE, NET_FORSOEG = 30, 10  # sekunder og antal nye forsøg: 5 minutter
+NET_PAUSE, NET_TID = 30, 300  # sekunder mellem forsøg, og hvor længe der begyndes nye
 MAKS_KVITTERING = 65536
 MAKS_FEJL = 10  # så mange filer må fejle, før et forsøg opgives
 STYK = 1 << 20
@@ -193,14 +193,15 @@ def _modtager(m: Miljoe, a: Path) -> str:
     return svar.strip()
 
 
-def _med_net(handling: Callable[[], T]) -> T:
-    """Nettet kan mangle lidt efter vågeblus."""
-    for _ in range(NET_FORSOEG):
+def _med_net(slut: float, handling: Callable[[], T]) -> T:
+    """Nettet kan mangle lidt efter vågeblus. Efter `slut` begyndes der ikke et nyt forsøg."""
+    while True:
         try:
             return handling()
         except Fejl:
-            time.sleep(NET_PAUSE)
-    return handling()
+            if time.monotonic() + NET_PAUSE > slut:
+                raise
+        time.sleep(NET_PAUSE)
 
 
 def _database_klar(m: Miljoe, a: Path) -> None:
@@ -263,10 +264,15 @@ def _krav(medier: list[dict], varianter: list[dict]) -> tuple[list[tuple[str, st
 
 
 # --- billeder ----------------------------------------------------------------------------------------------------------
-def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict]:
-    """Alle filer i alle bøtter til filer/<bøtte>/<løbenummer>. Giver listen og {(bøtte, sti): (navn, sha256, bytes)}."""
+def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict, set]:
+    """Alle filer i alle bøtter til filer/<bøtte>/<løbenummer>.
+
+    Giver listen, {(bøtte, sti): (navn, sha256, bytes)} og de filer, der er listet, men ikke findes (404).
+    """
     listet: set[tuple[str, str]] = set()
     hentet: dict[tuple[str, str], tuple[str, str, int]] = {}
+    borte: set[tuple[str, str]] = set()
+    fejl = 0
     mappe.mkdir()
     for boette in storage.boetter(m):
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]*", boette):
@@ -277,33 +283,44 @@ def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict]:
         maal = mappe / boette / str(nr)
         try:
             sha = storage.hent(m, boette, sti, maal)
-        except (Fejl, storage.FindesIkke):
-            if nr - len(hentet) >= MAKS_FEJL:
+        except storage.FindesIkke:
+            borte.add((boette, sti))
+        except Fejl:
+            fejl += 1
+            if fejl >= MAKS_FEJL:
                 break
-            continue
-        hentet[boette, sti] = (f"filer/{boette}/{nr}", sha, maal.stat().st_size)
-    return listet, hentet
+        else:
+            hentet[boette, sti] = (f"filer/{boette}/{nr}", sha, maal.stat().st_size)
+    return listet, hentet, borte
 
 
-def _filer(m: Miljoe, a: Path, krav: list) -> tuple[dict, regler.Afstemning]:
-    """Ét nyt forsøg med en ny liste: en fil kan være kommet til eller slettet undervejs."""
+def _filer(m: Miljoe, a: Path, bem: _Bem, krav: list) -> tuple[dict, regler.Afstemning]:
+    """Ét nyt forsøg med en ny liste: en fil kan være kommet til eller slettet undervejs.
+
+    Er en fil stadig 404 i andet forsøg, findes den ikke i Storage, selv om den er listet. Ellers ville én ødelagt
+    post stoppe alle kopier.
+    """
     mappe = a / "filer"
     for sidste in (False, True):
         if mappe.exists():
             shutil.rmtree(mappe)
         try:
-            listet, hentet = _hent_alle(m, mappe)
+            listet, hentet, borte = _hent_alle(m, mappe)
         except Fejl:
             if sidste:
                 raise
             continue
+        if sidste:
+            listet -= borte
         afst = regler.afstem(krav, listet, {n: sha for n, (_, sha, _) in hentet.items()})
-        tom = bool(krav) and not listet
+        tom = bool(krav) and not hentet
         if afst.godkendt and not tom:
+            if uden_medie := borte - {(boette, sti) for boette, sti, _ in krav}:
+                bem("LISTET_UDEN_FIL", len(uden_medie))
             return hentet, afst
-    if tom:
-        raise Fejl("FILER", "Storage er tom, men databasen har klare medier")
-    raise Fejl("FILER", f"ikke hentet: {afst.ikke_hentet}, forkert kontrolsum: {afst.forkert_sum}")
+    if not afst.godkendt:
+        raise Fejl("FILER", f"ikke hentet: {afst.ikke_hentet}, forkert kontrolsum: {afst.forkert_sum}")
+    raise Fejl("FILER", "ingen filer i Storage, men databasen har klare medier")
 
 
 # --- pakken ------------------------------------------------------------------------------------------------------------
@@ -422,10 +439,13 @@ def _send_og_kontroller(m: Miljoe, a: Path, fjern: Fjernlager, navn: str, pakke:
         _paa_disken(kopier)
 
 
-def _rimelig(bem: _Bem, antal: dict[str, int], kopier: list[tuple[regler.Kopi, dict]], nu: datetime
-             ) -> tuple[bool, list[str], dict | None]:
+def _rimelig(bem: _Bem, antal: dict[str, int], kopier: list[tuple[regler.Kopi, dict]], nu: datetime,
+             ugyldige: int) -> tuple[bool, list[str], dict | None]:
     """(rimelig, det, der er faldet for meget, forrige gode kvittering)."""
     if not any(k.god for k, _ in kopier):
+        if ugyldige:  # der har været en kopi, men dens tal kan ikke læses
+            bem("GRUNDLAG_MANGLER")
+            return False, [], None
         if kopier:
             bem("INGEN_GOD_FORRIGE", len({k.navn for k, _ in kopier}))
         return True, [], None  # første kopi; projektejeren sammenligner selv tallene
@@ -441,7 +461,11 @@ def _rimelig(bem: _Bem, antal: dict[str, int], kopier: list[tuple[regler.Kopi, d
 
 def _ryd_op(m: Miljoe, bem: _Bem, fjern: Fjernlager, navn: str, nu: datetime) -> None:
     """Genfinder den nye kopi begge steder og sletter derefter de gamle, hvert sted for sig."""
-    steder = {"lokalt": _kopier(_lokale(m)[0]), "server": _kopier(_fjerne(fjern)[0])}
+    try:
+        steder = {"lokalt": _kopier(_lokale(m)[0]), "server": _kopier(_fjerne(fjern)[0])}
+    except (Fejl, OSError):  # kopien er på plads og kontrolleret; kun oprydningen må vente
+        bem("OPRYDNING")
+        return
     if not all(any(k.navn == navn and k.god for k in kopier) for kopier in steder.values()):
         raise Fejl("RUNDTUR", "den nye kopi kan ikke genfindes begge steder; intet er slettet")
     mappe = m.rod / "kopier"
@@ -472,9 +496,10 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     a = _ny_arbejdsmappe(m, nu)
     modtager = _modtager(m, a)
     fjern = Fjernlager(m, a)
-    _med_net(lambda: _database_klar(m, a))
-    _med_net(lambda: storage.boetter(m))
-    _med_net(fjern.klar)
+    slut = time.monotonic() + NET_TID  # samlet for alle tre
+    _med_net(slut, lambda: _database_klar(m, a))
+    _med_net(slut, lambda: storage.boetter(m))
+    _med_net(slut, fjern.klar)
 
     navn = kopi_navn(nu)
     paa_serveren = fjern.liste()
@@ -494,12 +519,12 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     dump = _dump(m, a)
     antal, medier, varianter = _laes_dump(m, a, dump)
     krav, stoerrelser, uden_sti = _krav(medier, varianter)
-    hentet, afst = _filer(m, a, krav)
+    hentet, afst = _filer(m, a, bem, krav)
     antal["filer"] = len(hentet)
     afviger = sum(b is not None and n in hentet and b != str(hentet[n][2]) for n, b in stoerrelser.items())
     if afviger:
         bem("BYTE_SIZE", afviger)
-    rimelig, faldet, forrige = _rimelig(bem, antal, tidligere, nu)
+    rimelig, faldet, forrige = _rimelig(bem, antal, tidligere, nu, ugyldige_her + ugyldige_der)
     mangler = afst.mangler_i_storage + uden_sti
     if mangler:
         bem("MANGLER_I_STORAGE", mangler)
@@ -533,6 +558,13 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     return {**kvittering, "advarsler": bem.koder}
 
 
+def _afslut(m: Miljoe) -> None:
+    try:
+        programmer.afslut()
+    finally:
+        _ryd_arbejde(m)
+
+
 def koer(m: Miljoe, nu: datetime) -> dict:
     """Tager én kopi. Giver kvitteringen med advarslernes koder i `advarsler`, eller en Fejl uden persondata.
 
@@ -545,10 +577,13 @@ def koer(m: Miljoe, nu: datetime) -> dict:
     try:
         with laas(m), programmer.afbrydelser():
             try:
-                return _koer(m, nu, _Bem())
-            finally:
-                programmer.afslut()
-                _ryd_arbejde(m)
+                try:
+                    return _koer(m, nu, _Bem())
+                finally:
+                    _afslut(m)
+            except BaseException:  # et signal kan ramme, lige før afslut() lukker for dem; det kan kun ske én gang
+                _afslut(m)
+                raise
     except programmer.Afbrudt:
         raise Fejl("AFBRUDT", "kørslen blev stoppet") from None
     except Fejl:

@@ -98,7 +98,10 @@ def start(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path |
 
 
 def _slut(kode: str, navn: str, p: subprocess.Popen, tilladt: tuple[int, ...] = (0,)) -> int:
-    rc = p.wait(LANG)
+    try:
+        rc = p.wait(LANG)
+    except subprocess.TimeoutExpired:
+        raise Fejl(kode, f"{navn} svarede ikke i tide") from None
     if rc not in tilladt:
         raise Fejl(kode, f"{navn} sluttede med kode {rc}")
     return rc

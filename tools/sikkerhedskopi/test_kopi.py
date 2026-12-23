@@ -169,7 +169,7 @@ class Verden:
 def v(tmp_path, monkeypatch):
     monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(tmp_path / "rigtigt-hjem")))
     monkeypatch.setattr(storage, "PAUSER", (0, 0))
-    monkeypatch.setattr(kopi, "NET_PAUSE", 0)
+    monkeypatch.setattr(kopi, "NET_TID", 0)  # ét forsøg
     monkeypatch.setattr(shutil, "disk_usage", lambda sti: SimpleNamespace(free=10 * 10**9))
     # -S -E: Python starter hurtigere
     for navn in kopi.PROGRAMMER:  # alle erstattes, så intet rigtigt program kan rammes
@@ -321,6 +321,34 @@ def test_listen_hentes_igen_ved_nyt_forsoeg(v, monkeypatch):
     assert v.koer()["antal"]["filer"] == 3 and v.lister == 2
 
 
+def test_listet_men_404_paa_klart_medie(v):
+    v.kun_i_listen = ["a b.jpg"]  # listet, men væk
+    del v.boetter["media"]["a b.jpg"]
+    v.gammel(NU - timedelta(days=7), antal={**ANTAL, "filer": 2})
+    k = v.koer()
+    assert k["mangler_i_storage"] == 1 and k["antal"]["filer"] == 2 and k["rimelig"] and v.lister == 2
+    assert k["advarsler"] == ["MANGLER_I_STORAGE", "MANGLER_STEGET"]
+
+
+def test_listet_men_404_uden_medie(v, capfd):
+    v.kun_i_listen = [f"borte-{i}.jpg" for i in range(kopi.MAKS_FEJL + 5)]  # 404 tæller ikke som en fejl
+    k = v.koer()
+    assert k["mangler_i_storage"] == 0 and k["antal"]["filer"] == 3 and v.lister == 2
+    assert k["advarsler"] == ["LISTET_UDEN_FIL"]
+    assert capfd.readouterr().out == f"BEMÆRK LISTET_UDEN_FIL: {kopi.MAKS_FEJL + 5}\n"
+
+
+def test_alle_listede_filer_er_404(v):
+    v.kun_i_listen, v.boetter = list(FILER), {"media": {}}
+    v.fejl("FILER")
+    assert v.lister == 2 and v.navne(v.kopier) == v.navne(v.server) == []
+
+
+def test_404_skjuler_ikke_en_rigtig_fejl(v):
+    v.kun_i_listen, v.fejler["æøå/2.jpg"] = ["borte.jpg"], 99
+    assert "ikke hentet: 1," in v.fejl("FILER").tekst
+
+
 def test_forkert_kontrolsum(v):
     v.boetter["media"]["a b.jpg"] = b"et andet!!"
     v.fejl("FILER")
@@ -380,14 +408,49 @@ def test_for_lidt_disk(v, monkeypatch):
     assert set_ == [v.rod]
 
 
+class Klokke:
+    """Et ur for kopi.py, hvor kun pauser og `tag` flytter tiden."""
+
+    def __init__(self, ved_pause=lambda: None):
+        self.nu, self.pauser, self._ved_pause = 0, [], ved_pause
+
+    def monotonic(self):
+        return self.nu
+
+    def sleep(self, sekunder):
+        self.nu += sekunder
+        self.pauser.append(sekunder)
+        self._ved_pause()
+
+
+@pytest.fixture
+def klokke(v, monkeypatch):
+    k = Klokke()
+    monkeypatch.setattr(kopi, "NET_TID", 300)
+    monkeypatch.setattr(kopi, "time", k)
+    return k
+
+
 @pytest.mark.parametrize("t, kode", [({"psql_fejl": True}, "DATABASE"), ({"sftp_nede": True}, "SFTP")])
-def test_nettet_proeves_i_fem_minutter(v, monkeypatch, t, kode):
-    pauser = []
-    monkeypatch.setattr(kopi, "NET_PAUSE", 30)
-    monkeypatch.setattr(kopi.time, "sleep", pauser.append)
+def test_nettet_proeves_i_fem_minutter(v, klokke, t, kode):
     v.t.update(t)
     stoppet_foer_dump(v, kode)
-    assert [p for p in pauser if p >= 1] == [30] * 10  # subprocess sover også selv lidt
+    assert klokke.pauser == [30] * 10
+
+
+def test_fem_minutter_er_samlet_tid(v, klokke, monkeypatch):
+    """Et kald, der selv er længe om at fejle, og de andre kontroller tæller med i de fem minutter."""
+    begyndt = []
+
+    def boetter(m):
+        begyndt.append(klokke.nu)
+        klokke.nu += 70
+        raise Fejl("STORAGE_LISTE", "x")
+    klokke._ved_pause = lambda: (v.t.pop("psql_fejl", None), v.skriv())
+    v.t["psql_fejl"] = True
+    monkeypatch.setattr(storage, "boetter", boetter)
+    stoppet_foer_dump(v, "STORAGE_LISTE")
+    assert begyndt == [30, 130, 230]
 
 
 def test_storage_svarer_ikke(v):
@@ -395,16 +458,10 @@ def test_storage_svarer_ikke(v):
     stoppet_foer_dump(v, "STORAGE_LISTE")
 
 
-def test_nettet_kommer_igen(v, monkeypatch):
+def test_nettet_kommer_igen(v, klokke):
     v.t["psql_fejl"] = True
-
-    def pause(sekunder):
-        if sekunder >= 1:  # subprocess sover også selv lidt
-            v.t.pop("psql_fejl")
-            v.skriv()
-    monkeypatch.setattr(kopi, "NET_PAUSE", 30)
-    monkeypatch.setattr(kopi.time, "sleep", pause)
-    assert v.koer()["rimelig"]
+    klokke._ved_pause = lambda: (v.t.pop("psql_fejl", None), v.skriv())
+    assert v.koer()["rimelig"] and klokke.pauser == [30]
 
 
 def test_samtidig_koersel(v):
@@ -570,6 +627,15 @@ def test_kun_en_kopi_fra_fremtiden_er_ikke_en_foerste_kopi(v):
     assert k["rimelig"] is False and k["advarsler"] == ["GRUNDLAG_MANGLER"]
 
 
+@pytest.mark.parametrize("sted", ["l", "s"])
+def test_ugyldig_kvittering_er_ikke_en_foerste_kopi(v, sted):
+    navn = v.gammel(NU - timedelta(days=7), steder=sted, antal={**ANTAL, "person": 1000})
+    v.laeg((v.kopier if sted == "l" else v.server) / (navn + ".json"), b"{")
+    k = v.koer()
+    v.intet_tabt()
+    assert k["rimelig"] is False and k["advarsler"] == ["KVITTERING_UGYLDIG", "GRUNDLAG_MANGLER"]
+
+
 def test_kun_daarlige_kopier_naevnes(v):
     v.gammel(NU - timedelta(days=7), rimelig=False)
     k = v.koer()
@@ -615,10 +681,14 @@ def test_oprydning_roerer_ikke_fremmede_filer(v, capfd):
                 elif k == "anden tid":
                     k = json.dumps(gyldig).encode()
                 v.laeg(mappe / (navn + ".json"), k)
+    v.gammel(NU - timedelta(days=7))
+    fremmede = dict(v.gamle)
+    v.gammel(NU - timedelta(days=200))
     k = v.koer()
+    v.gamle = fremmede  # kun kopien på 200 dage er væk
     v.intet_tabt()
     assert k["rimelig"] and k["advarsler"] == ["KVITTERING_UGYLDIG"]
-    assert capfd.readouterr().out == "BEMÆRK KVITTERING_UGYLDIG: 8\n"
+    assert capfd.readouterr().out == "BEMÆRK KVITTERING_UGYLDIG: 8\nSLETTET lokalt: 1\nSLETTET server: 1\n"
 
 
 def test_mislykket_oprydning_er_en_bemaerkning(v):
@@ -627,6 +697,33 @@ def test_mislykket_oprydning_er_en_bemaerkning(v):
     k = v.koer()
     assert k["rimelig"] and k["advarsler"] == ["OPRYDNING"]
     assert len(v.navne(v.server)) == 4 and len(v.navne(v.kopier)) == 2
+
+
+def test_nettet_forsvinder_efter_kopien_er_paa_plads(v, monkeypatch):
+    v.gammel(NU - timedelta(days=200))
+    rigtig = kopi._ryd_op
+
+    def ryd_op(*a):
+        v.t = {"sftp_nede": True}
+        v.skriv()
+        return rigtig(*a)
+    monkeypatch.setattr(kopi, "_ryd_op", ryd_op)
+    k = v.koer()
+    v.intet_tabt()
+    assert k["navn"] == NAVN and k["rimelig"] and k["advarsler"] == ["OPRYDNING"]
+    assert {NAVN, NAVN + ".json"} <= set(v.navne(v.kopier)) & set(v.navne(v.server))
+
+
+@pytest.mark.parametrize("sted", ["kopier", "server"])
+def test_ny_kopi_der_ikke_kan_genfindes(v, monkeypatch, sted):
+    v.gammel(NU - timedelta(days=200))
+    rigtig = kopi._ryd_op
+
+    def ryd_op(*a):
+        (getattr(v, sted) / NAVN).unlink()
+        return rigtig(*a)
+    monkeypatch.setattr(kopi, "_ryd_op", ryd_op)
+    v.fejl("RUNDTUR")
 
 
 def test_en_kvittering_uden_kopi_ryddes_med_tiden(v):
@@ -771,6 +868,47 @@ def test_afbrydelse_rydder_op(v, signalet):
         assert not any(lever(k["pid"]) for k in v.kald("pg_dump") + v.kald("caffeinate"))
     finally:
         ryd_barn(v, barn)
+
+
+@pytest.mark.parametrize("fejler", [False, True])
+@pytest.mark.parametrize("hvor", ["foer", "i"])
+def test_signal_lige_foer_oprydningen(v, monkeypatch, fejler, hvor):
+    """Signalet rammer, efter kopien er slut, men før signalerne ignoreres."""
+    rigtig, sendt = programmer.afslut, []
+
+    def afslut():
+        if not sendt:
+            sendt.append(1)
+            assert v.arbejde()
+            os.kill(os.getpid(), signal.SIGTERM)
+        rigtig()
+    if hvor == "i":  # ét skridt senere: et program, der skriver, lever stadig under den første rydning
+        ryd, kald = kopi._ryd_arbejde, []
+
+        def ryd_arbejde(m):
+            kald.append(1)
+            if len(kald) == 2:
+                raise Fejl("RESTER", "x")
+            ryd(m)
+        monkeypatch.setattr(kopi, "_ryd_arbejde", ryd_arbejde)
+    monkeypatch.setattr(programmer, "afslut", afslut)
+    if fejler:
+        v.t["pg_restore_fejl"] = "-a"
+    with pytest.raises(Fejl) as fanget:
+        v.koer()
+    assert fanget.value.kode == ("RESTER" if hvor == "i" else "AFBRUDT")
+    v.intet_tabt()
+
+
+def test_program_der_haenger_giver_kaldets_kode(v, monkeypatch):
+    monkeypatch.setattr(programmer, "LANG", 0.3)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [sys.executable, "-S", "-c",
+                                                       "import os, time; os.close(1); time.sleep(60)"])
+    for handling in (lambda: programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: f.read()),
+                     lambda: programmer.skriv_til("RUNDTUR", "age", env={}, mappe=v.tmp, skriver=lambda f: f.write(b"x"))):
+        with pytest.raises(Fejl) as fanget:
+            handling()
+        assert fanget.value.kode == "RUNDTUR" and not programmer._koerende
 
 
 def test_kill_9_og_naeste_koersel(v):
