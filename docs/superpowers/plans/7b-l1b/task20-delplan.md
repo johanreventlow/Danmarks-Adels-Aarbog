@@ -687,6 +687,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   | L1a-afgørelser (previewets nøgler) | manifestbyggerne | `MANIFEST_FORAELDEDE_AFGOERELSER` |
   | Alt andet i L1b-pakken | ingen | `KAEDE_SVAR_UDEN_LAESER` |
 
+  - L1b-pakken og L1a's pakke er altid to filer: L1a's profiler skal være præcis trinnenes (`KAEDE_UFULDSTAENDIG`), og L1b-pakken skal have rygradsprofilen. En L1a-afgørelse i L1b-pakken er derfor en
+    fejl; før blev den overset.
   - Kontrollen bruger det nye felt `noegler` i `udvaelg_godkendelse.sql` (kun nøgler og tal). Et grundlag, der er frosset uden feltet, springer nøglekontrollen over; svarene er så skrevet efter den gamle regel.
   - **Frosne godkendelser:** `prod_person` + `opret_ikke` giver nu en anden række, og slægtssvar for bundne poster skrives ikke. En hovedgodkendelse, der er frosset før ændringen med sådanne svar, stopper med
     `KAEDE_GODKENDELSE_AENDRET`; er den ikke skrevet, slettes de frosne filer, og den bygges igen.
