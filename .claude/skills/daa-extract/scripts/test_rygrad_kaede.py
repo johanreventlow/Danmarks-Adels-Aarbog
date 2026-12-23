@@ -2517,6 +2517,18 @@ def test_samme_person_paa_foraelderen_giver_opgaver_foer_frysningen_og_en_faerdi
     assert igen["allerede_skrevet"] is True and igen["opgaver"] == opgaver
 
 
+def test_foraelder_i_en_gruppe_beholder_sine_boern():
+    """udvaelg_familie.sql's `foraelder_egen` er sand for enhver post, hvis person importen har oprettet, også et gruppemedlem, der ikke er oprettelsesposten:
+    børnene skrives, så de må ikke stå som opgave. Kun barnets egen post kræves (FAMILY_CREATE_BARN_PERSONA)."""
+    dg = [{"noegle": {"record_key": x, "klasse": "person_from_persona"}, "grundlag": {"persona_key": "rygrad:" + x}} for x in ("f1", "f2", "b1", "b2")]
+    k = {"occurrence_key": "o", "char_from": 0, "char_to": 5, "ref": {"sex": "mand"}}
+    klynge = {"grundlag": "klynge", "klynge": "k" * 64, "oprettelsespost": "rygrad:f1"}
+    raekker = [{"art": "identitet", "noegle": "rygrad:f1", "vaerdi": klynge}, {"art": "identitet", "noegle": "rygrad:f2", "vaerdi": klynge},
+               {"art": "identitet", "noegle": "rygrad:b1", "vaerdi": {"grundlag": "ny_person"}}, {"art": "identitet", "noegle": "rygrad:b2", "vaerdi": {"grundlag": "ny_person"}},
+               *({"art": "foraeldre_par", "noegle": n, "vaerdi": {"klausuler": [k]}} for n in ("b1:f2", "f2:b2"))]
+    assert rc.familie_udfald(raekker, dg) == {"opgaver": [{"art": "foraelder_mangler", "barn": "f2", "foraelder": "b2", "findes": []}], "uens_klausuler": []}
+
+
 def test_uens_boerneklausuler_stopper_foer_godkendelsen_fryses(tmp_path):
     m, gate, psql = _findes_miljoe(tmp_path, _par("h-1", "b/1"), _par("c/1", "b/1", klausul=80))
     m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gate.gd, gate.gd["klynger"][0]), "ny_person")])
