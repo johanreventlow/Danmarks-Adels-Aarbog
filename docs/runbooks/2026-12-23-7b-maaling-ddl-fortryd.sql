@@ -1,6 +1,6 @@
--- 7b efter målekørslen: FORTRYD DDL-blokken `import-maaling` (db-migrations.sql). Bringer kataloget tilbage til prods stand efter PR #853 (§110):
+-- 7b efter målekørslen: FORTRYD DDL-blokken `import-maaling` (db-migrations.sql). Bringer kataloget tilbage til prods stand efter PR #858 (§111):
 -- private.assertion_binding_current(uuid), private.foraeldre_par_vaerdi_ok(jsonb) og public.red_apply_reimport_family_create(uuid,text,jsonb) får
--- basens kroppe (ordret fra 1e89eebe), og private.boerneklausul_observation droppes. CREATE OR REPLACE bevarer ejer og rettigheder.
+-- basens kroppe (ordret fra 754e3763), og private.boerneklausul_observation droppes. CREATE OR REPLACE bevarer ejer og rettigheder.
 --
 -- Rører ingen data. Færdige importer kan stå: ingen CHECK, trigger eller læser bruger de to importregler, og familiernes fortolkninger er gyldige
 -- med begge kroppe. En ÅBEN import kan ikke: dens godkendte par med sex null bliver ugyldige for basens krop (FAMILY_CREATE_PAR_MANGLER), og basens

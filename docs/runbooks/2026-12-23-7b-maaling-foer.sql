@@ -1,5 +1,5 @@
 -- 7b efter målekørslen: LÆSENDE FØR-KONTROL før blokken `import-maaling` (db-migrations.sql). Blokken overskriver tre funktioner uden selv at kontrollere
--- deres krop; denne fil kræver, at de har præcis basens krop (prod efter PR #853, §110; kroppene er fra import-l1b (§100) og ældre), og at den nye
+-- deres krop; denne fil kræver, at de har præcis basens krop (prod efter PR #858, §111; kroppene er fra import-l1b (§100) og ældre), og at den nye
 -- hjælpefunktion ikke findes.
 --
 -- Køres af tools/7b-maaling-ddl/koer-blok.zsh: alene i en READ ONLY-transaktion (--foer), lige før blokken i samme transaktion (--jeg-mener-det) og

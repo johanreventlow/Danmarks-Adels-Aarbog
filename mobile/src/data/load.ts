@@ -9,7 +9,7 @@ import { fetchFoedenavne } from './foedenavne';
 import { fetchSkilsmisser } from './skilsmisser';
 import { byggUdgaveLag, type UdgaveLag } from './udgaveLag';
 import {
-  boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, estateKanonisk, collapseSameAs, buildBioSourceVersions,
+  boernIder, byggFamilier, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, estateKanonisk, collapseSameAs, buildBioSourceVersions,
   mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
   byggLinjeAdelsnavne, byggPostMarkeringer, byggUdgaveModel, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
@@ -31,14 +31,13 @@ import { hentSammeSomKanter, type SammeSomKant } from './sammeSomKanter';
 import { fetchHaendelseRows } from './haendelser';
 import { fetchLivsdatoRows } from './livsdato';
 import { fetchStoryRows } from './story';
-import { normalizeKoen, normalizeKonfidens } from './types';
+import { normalizeKoen } from './types';
 import type {
   AppPerson,
   Aux,
   Db,
   Geo,
   Provenance,
-  ParentChild,
   RawArms,
   RawEstate,
   RawExtId,
@@ -51,11 +50,7 @@ import type {
   RawRelation,
   RawSource,
   RawTextMention,
-  Union,
 } from './types';
-
-const PR = ['partner']; // parentRoles — README §8
-const CR = ['barn']; //     childRoles (kun 'barn' er blodslægtskab)
 
 const DATERBARE_PERSONFAKTA = new Set(['dåb', 'begravelse', 'bisættelse']);
 
@@ -254,21 +249,8 @@ export async function hentBios(
   return { bioBy, komplet: fejlede.size === 0, hentede };
 }
 
-// Sorterer forældre (partner-rolle-medlemmer af en familie) så far kommer før mor —
-// DAA er patrilineær, linje/nr følger mandslinjen. `ordinal` er ægteskabs-nummer
-// (1./2. ægteskab for DEN person), ikke en far/mor-markør: to forældre har typisk
-// begge ordinal=1 for deres respektive første ægteskab, så en ren ordinal-sortering
-// er vilkårlig og kan lige så godt vise mor som far i stamtræets forælder-slot.
-// Kun tie-breaker for to forældre af samme/ukendt køn.
-export function compareParentOrder(
-  a: { person_id: number | string; ordinal: number | null },
-  b: { person_id: number | string; ordinal: number | null },
-  koenById: Record<string, string | null>,
-): number {
-  const rank = (k: string | null) => (k === 'mand' ? 0 : k === 'kvinde' ? 1 : 2);
-  const koenDiff = rank(koenById[String(a.person_id)] ?? null) - rank(koenById[String(b.person_id)] ?? null);
-  return koenDiff !== 0 ? koenDiff : (a.ordinal || 0) - (b.ordinal || 0);
-}
+// Forældreordenen bor sammen med familiebyggeren i @daa/core (#622); re-eksport, så imports herfra er uændrede.
+export { compareParentOrder } from '@daa/core';
 
 // getAll til opstartens tolerante kald: ét genforsøg efter 500 ms, hvis fejlen kan gå over (#444 §3). Som web.
 const getAllMedGenforsoeg = <T,>(hvad: string, makeQuery: Parameters<typeof getAll<T>>[0]) =>
@@ -504,44 +486,7 @@ export async function loadFromSupabase(opts?: {
   appPersons.forEach((p) => { koenById[p.id] = p.koen ?? null; });
 
   // Familie-nav → unions + parentChild (partner × barn).
-  const byFam: Record<string, RawMember[]> = {};
-  (members || []).forEach((m) => {
-    (byFam[String(m.family_id)] = byFam[String(m.family_id)] || []).push(m);
-  });
-  const unions: Union[] = [];
-  const parentChild: ParentChild[] = [];
-  Object.keys(byFam).forEach((fid) => {
-    const mem = byFam[fid];
-    const parents = mem
-      .filter((m) => PR.includes(String(m.rolle || '').toLowerCase()))
-      .sort((a, b) => compareParentOrder(a, b, koenById));
-    // Sortér børn efter ordinal — PostgREST har ingen garanteret rækkefølge, så uden dette
-    // ville søskende-rækkefølgen være udefineret (og kunne skifte mellem loads).
-    const children = mem
-      .filter((m) => CR.includes(String(m.rolle || '').toLowerCase()))
-      .sort((a, b) => (a.ordinal || 0) - (b.ordinal || 0));
-    if (parents.length) {
-      unions.push({
-        id: 'f' + fid,
-        p1: String(parents[0].person_id),
-        p2: parents[1] ? String(parents[1].person_id) : null,
-        p2_name: null,
-        year: null,
-      });
-    }
-    children.forEach((c) => {
-      // Konfidens sidder på BARNETS medlemskabslink (rolle='barn'), ikke forælderens.
-      const konfidens = normalizeKonfidens(c.konfidens);
-      parents.forEach((pa) => {
-        parentChild.push({
-          child: String(c.person_id),
-          parent: String(pa.person_id),
-          union: 'f' + fid,
-          konfidens,
-        });
-      });
-    });
-  });
+  const { unions, parentChild } = byggFamilier(members || [], koenById);
 
   const rawDb: Db = { persons: appPersons, unions, parentChild };
   if (!rawDb.persons.length) throw new Error('Ingen personer hentet');

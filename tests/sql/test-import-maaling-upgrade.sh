@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 7b efter målekørslen (blokken import-maaling: parrets form, børneklausulens opslag og den gældende binding). Brug fra repo-roden på en lokal,
 # disponibel PostgreSQL-server:
-#   bash tests/sql/test-import-maaling-upgrade.sh <database-præfiks> 1e89eebed5a4…  (prods SQL efter PR #853, §110)
-# Basen er prod: db-migrations.sql slutter med blokken navn-rens. Først vises adfærdstestene RØDE mod prods kroppe; så lægges blokken på to gange
+#   bash tests/sql/test-import-maaling-upgrade.sh <database-præfiks> 754e3763…  (prods SQL efter PR #858, §111)
+# Basen er prod: db-migrations.sql slutter med blokken person-kreds-622. Først vises adfærdstestene RØDE mod prods kroppe; så lægges blokken på to gange
 # (idempotens), kataloget sammenlignes med en frisk schema.sql+db-rls.sql, og testene og verify er grønne. Før-kontrollen og DDL-fortrydelsen
 # (docs/runbooks/2026-12-23-7b-maaling-*.sql) afprøves: fortrydelsen giver basens katalog, og blokken kan lægges på igen.
 # Eksempeldata er opdigtede. Scriptets egne fire baser (præfiks + _f/_p/_b/_x) droppes efter succes; ved fejl står de tilbage, og en ny kørsel med samme
@@ -28,7 +28,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 for fil in schema.sql db-migrations.sql db-rls.sql; do git show "$base:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $base"; done
-[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END navn-rens' ] || fail "basens db-migrations.sql slutter ikke med navn-rens (prods SQL efter §110)"
+[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END person-kreds-622' ] || fail "basens db-migrations.sql slutter ikke med person-kreds-622 (prods SQL efter §111)"
 udsnit() {
   awk -v fra="$2" -v til="$3" '$0==fra { n++; if (n==1) p=1 } p { print } $0==til && p { p=0; m++ } END { if (n!=1 || m!=1) exit 1 }' "$1"
 }

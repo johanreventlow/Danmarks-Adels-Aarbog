@@ -27,6 +27,24 @@ Fixturerne i importtestene bygger nu spændet som eksporten: i postens tekst og 
 **Kendt rest (ikke rettet her):** eksportens mønster er grådigt. Står der to henvisninger i samme post uden en lang tankestreg imellem (fx »Søn: … nr. 6 … 2 børn: … nr. 7«),
 bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. Intet bliver forkert, men der kan komme flere kort end nødvendigt.
 
+## BESLUTTET: gæster kan hente én persons kreds i ét kald (#622 trin 4, 2026-12-23)
+
+> Design: [personsiden henter kun sine egne data](superpowers/specs/2026-12-22-egne-data-622-design.md), felter og regler:
+> [planen for del B](superpowers/plans/2026-12-22-egne-data-622-del-b.md).
+
+- **To nye funktioner for `anon` og `authenticated`:** `public_person_kreds(bigint)` og `public_person_koordinater_for(bigint[])`. De erstatter
+  læsning, gæster allerede har gennem tabellerne og `public_person_source_coordinates()`, og viser ikke mere. Når web og app kommer bag
+  betaling, lukkes de sammen med tabellerne.
+- **Kredsen er `SECURITY INVOKER` og har ingen egen synlighedsregel:** tabellernes regler afgør hver række. Føj aldrig en kopi af reglen til den.
+  Hjælpefunktionen er `SECURITY DEFINER`, fordi de gemte slægtled ligger i `private`; den har samme gate som den fulde liste, også for
+  linjernes stiftere. Er stifteren skjult, sendes den næste synlige post i linjen.
+- **Aldrig et afkortet svar:** over 10 led `samme_som` eller 600 personer giver fejl `22023`, og klienten henter den fulde model.
+- **Stifternes orden står tre steder:** i indekset `ix_person_kilde_koordinat_stifter` og i opslagets to grene (gemt og regnet forfra). Ændres
+  den ét sted, skal den ændres alle tre; verify-enheden bliver ellers rød. Uden indekset sorteres hele tabellen i hvert kald.
+- Henter `loadModel` en ny kolonne eller et nyt filter, skal kredsen følge med. `web/src/data/__tests__/kredsKolonner.test.ts` bliver rød, når
+  kaldene ikke længere er dem, `tests/fixtures/person-kreds-622.json` er lavet med; `tests/sql/test-person-kreds-622.sh` kræver, at databasen
+  svarer som filen.
+
 ## BESLUTTET: forælder-barn-krydstjekket i 5c-1 godkender et barn, der passer med den ene af to forældre i linjen (2026-12-23)
 
 > Projektejeren 23/12 (#423 punkt 13), aftalt med 7b-sessionen.

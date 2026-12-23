@@ -1,6 +1,6 @@
 # Blokken `import-maaling`: tre funktioner, der stoppede importen på rigtige data
 
-**Status:** ikke kørt i prod. Skriv resultatet i `docs/database-current-state.md` §111, når den er.
+**Status:** ikke kørt i prod. Skriv resultatet i `docs/database-current-state.md` §112, når den er.
 
 Målekørslen af importen (7b) på en kopi af prod fandt tre fejl i databasens egne funktioner. Læsere og redaktører mærker intet til rettelsen; der er ingen import i prod
 endnu. Blokken skifter kun funktionskroppe: den låser ingen tabeller, rører ingen data og varer et øjeblik.
@@ -18,10 +18,10 @@ endnu. Blokken skifter kun funktionskroppe: den låser ingen tabeller, rører in
 
 - CI på PR'en er grøn, og du står i et rent checkout af netop det godkendte commit.
 - Ingen andre ændrer databasen imens (heller ikke en anden session), og importkæden står stille.
-- Prods SQL er main `1e89eebe` (§110, blokken `navn-rens`). Denne kommando skal svare med ingenting; skriver den noget, så stop:
+- Prods SQL er main `754e3763` (§111, blokken `person-kreds-622`). Denne kommando skal svare med ingenting; skriver den noget, så stop:
 
   ```sh
-  git fetch origin main && git log --oneline 1e89eebe332aac8a06199f4217db10b037b9f723..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
+  git fetch origin main && git log --oneline 754e37634a2be7fb5b18358a121fd5d84d266705..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
   ```
 
 Alt køres med ét script, både i generalprøven og i prod: `tools/7b-maaling-ddl/koer-blok.zsh`. Målet skal skrives hver gang (`prod` eller `lokal:<database>`); der er ingen
@@ -45,7 +45,7 @@ Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står d
 | 5. Før-kontrol i prod (læser kun) | `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --foer` | `OK foer` og `OK backup_passer`. Står der `BEMÆRK IMPM_NYE_DATA`, så gentag trin 2; trin 3 behøver ikke gentages |
 | 6. Blokken i prod | `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --jeg-mener-det` | `OK udrulning` |
 | 7. Efterkontrol i prod (ændrer intet) | `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --efter` | `OK efter` |
-| 8. Aflevér | Vis linjerne fra trin 2, 3, 6 og 7 | Current-state (§111) og changelog skrives, og først derefter merges PR'en |
+| 8. Aflevér | Vis linjerne fra trin 2, 3, 6 og 7 | Current-state (§112) og changelog skrives, og først derefter merges PR'en |
 
 **Trin 3** kører før-kontrol, blok, verify, bevis, tilbagerulning, blok og verify på kopien. **Beviset** læser de bøger, prod allerede har; der er ingen import i prod at
 prøve på. Det finder børnehenvisningerne med importens eget mønster og viser kun antal:
