@@ -160,8 +160,13 @@ def kilder_klynger():
 
 def kilder_familie():
     """Som kilder_klynger(), men med familieled, som svarene kan gøre umulige: III-9 er barn af LOES (de kan være samme person), I-2 står som barn hos både
-    I-1 og I-3, og II-7 er forælder til III-13, som ægtefællerne Gyda og Hylleborg kan være samme person som."""
+    I-1 og I-3, og II-7 er forælder til III-13, som ægtefællerne Gyda og Hylleborg kan være samme person som. Person 71 er kandidat for både I-1 og I-3, og
+    person 73 for II-7 og gruppen med hans far I-4."""
     k = kilder_klynger()
+    for kl in k["gate_a"]["klynger"]:
+        if (m := kl["medlemmer"][0]) in (P + "I-3", P + "I-4", P + "II-7"):
+            pid = 71 if m == P + "I-3" else 73
+            kl.update(udfald="kort", aarsag=[*kl["aarsag"], "prod_kandidat"], prod_kandidater=[{"person_id": pid, "score": 0.8}], kort_hash=H(f"d{m}{pid}"))
     k["par"] += [_par("III-9", LOES), _par("I-2", "I-3"), _par("III-13", "II-7")]
     return k
 
@@ -581,7 +586,7 @@ def test_samme_aegteskab_i_begge_aegtefaellers_poster_er_en_modstrid():
     ({"I-4": "ny_person", LOES: "ny_person", "III-9": "ny_person", "I-1": "ny_person", "I-3": "ny_person", "d:I-3": "afdoed", "d:I-2": "afdoed"}, "barn_to_gange", "KAEDE_FAMILIE_TO_FORAELDRE"),
     ({"I-1": "kort_samme:71", "I-3": "ny_person", "d:I-3": "afdoed", "d:I-2": "afdoed"}, None, None),   # kun det ene led bliver skrevet
     ({"I-1": "ny_person", "I-3": "opret_ikke"}, None, None),
-    ({GYDA: f"klynge:{P}III-13", "I-3": "opret_ikke"}, "barn_som_aegtefaelle", "KAEDE_FAMILIE_SAMME_PERSON"),
+    ({GYDA: f"klynge:{P}III-13", "I-3": "opret_ikke", "II-7": "ny_person"}, "barn_som_aegtefaelle", "KAEDE_FAMILIE_SAMME_PERSON"),
 ])
 def test_umulige_familier_er_en_modstrid_i_arket_og_et_stop_i_kaeden(svar, konflikt, kode):
     """Serveren afviser dem først i S8 (FAMILY_CREATE_BARN_KONFLIKT, FAMILY_MARRIAGE_AFVIGER), når godkendelserne er låst."""
@@ -592,6 +597,41 @@ def test_umulige_familier_er_en_modstrid_i_arket_og_et_stop_i_kaeden(svar, konfl
     if kode:
         with pytest.raises(rc.KaedeFejl, match=kode):
             _tving(k, a, {"I-3": "opret_ikke"}, **svar)
+
+
+def test_to_poster_bundet_til_samme_person_skal_bekraeftes():
+    """To af bogens poster kan godt være den samme person i databasen, men det skal være et valg: ellers er det en tastefejl, ingen opdager."""
+    a = ark(kilder_familie())
+    g, = [g for g in a["grupper"] if g["art"] == "samme_person" and set(g["personer"]) == {P + "I-1", P + "I-3"}]
+    assert g["person_id"] == 71 and g["navne"] == ["Asger Prøvesen (post I-1)", "uden navn (post I-3)"]
+    assert all(g["id"] in k["deler"] for k in a["kort"] if k["persona_key"] in g["personer"])
+    begge = _valg(a, **{"I-1": "kort_samme:71", "I-3": "kort_samme:71"})
+    assert ka.udled(a, begge, [])["mangler_bekraeftelse"] == [g["id"]] and ka.udled(a, begge, [g["id"]])["mangler_bekraeftelse"] == []
+    assert ka.udled(a, begge, [])["konflikter"] == []
+    for andet in ({"I-3": "ny_person"}, {"I-3": "kort_samme:71", "d:I-3": "nej"}):   # kun den ene bliver bundet
+        assert ka.udled(a, {**begge, **_valg(a, **andet)}, [])["mangler_bekraeftelse"] == []
+    valg = {**alle_gyldige(a), **begge, **_valg(a, **{MARINE: "kort_samme:73"})}
+    with pytest.raises(ka.ArkFejl, match="ARK_BEKRAEFTELSE_MANGLER"):
+        _pakke(a, svarfil(a, valg, [x["id"] for x in a["grupper"] if x is not g]), aktuelt=a)
+    assert _pakke(a, svarfil(a, valg, GRP(a)), aktuelt=a)
+
+
+def test_foraelder_og_barn_bundet_til_samme_person_er_en_modstrid():
+    """II-7 er barn af I-4, og person 73 er kandidat for dem begge: det kan ikke bekræftes, kun rettes."""
+    k = kilder_familie()
+    a = ark(k)
+    assert not [g for g in a["grupper"] if set(g["personer"]) == {P + "I-4", P + "II-7"}]
+    svar = {"I-4": "kort_samme:73", "II-7": "kort_samme:73", "I-3": "opret_ikke"}
+    assert _konflikter(a, **svar) == ["barn_er_foraelder"]
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_FAMILIE_SAMME_PERSON"):
+        _tving(k, a, {"I-3": "opret_ikke"}, **{x: svar[x] for x in ("I-4", "II-7")})
+
+
+def test_bekraeftelsen_af_to_poster_gaelder_kun_de_kort_der_blev_laest():
+    k = kilder_familie()
+    foer = {g["id"] for g in ark(k)["grupper"] if g["art"] == "samme_person"}
+    k["visning"]["personer"]["71"]["doed"] = "1415"
+    assert foer - {g["id"] for g in ark(k)["grupper"] if g["art"] == "samme_person"}
 
 
 def test_umulig_familie_uden_kort_siges_naar_arket_bygges():

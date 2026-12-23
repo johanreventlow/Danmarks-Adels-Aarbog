@@ -169,7 +169,8 @@ function udled(ark, svar, bekraeftelser) {
     else if (q.art === "klausul") grund = udePoster.has(q.poster[0]) ? "taget_ud" : slaegtstekst.has(q.poster[0]) ? "slaegtstekst" : null;
     t[q.id] = grund ? ["overfloedig", grund] : har(svar, q.id) ? ["besvaret", null] : ["aaben", null];
   }
-  const mangler = ark.grupper.filter((g) => !bekraeftelser.includes(g.id) && g.personer.filter((m) => faerdige.has(m) && !ude.has(m)).length > 1).map((g) => g.id);
+  const kraeves = (g) => g.art === "delt" ? g.personer.filter((m) => faerdige.has(m) && !ude.has(m)).length > 1 : g.personer.every((m) => har(grundlag, m) && grundlag[m] === "person " + g.person_id);
+  const mangler = ark.grupper.filter((g) => !bekraeftelser.includes(g.id) && kraeves(g)).map((g) => g.id);
   return { tilstand: t, ude: [...ude].sort(), afledt_ude: [...afledt].sort(), spaerret, konflikter, mangler_bekraeftelse: mangler };
 }
 // To sæt svar {id: {valg, tid, binding}} til ét: det nyeste pr. id. Et slettet svar er en gravsten (valg null).
@@ -292,16 +293,17 @@ function tegnKort(k) {
   a.append(el("h2", null, k.titel), el("div", "under", [k.hovedperson_navn && "Nævnt som gift med " + k.hovedperson_navn, k.post && "Post " + k.post, k.side, ...k.fakta].filter(Boolean).join(" · ")));
   if (k.type === "samlet") { a.append(samlet(k)); return a; }
   a.append(...k.tekster.flatMap(bog));
-  const g = ARK.grupper.find((x) => x.id === k.deler);
-  if (g) {
+  const grupper = k.deler.map((id) => GRUPPER[id]);
+  for (const g of grupper.filter((x) => x.art === "delt")) {
     a.append(el("div", "delt", null, el("b", null, "Samme sted i bogen nævner flere ægtefæller: " + g.navne.join(" og ") + "."),
       el("div", null, "Det kan være flere ægteskaber, eller bogen kan være i tvivl om, hvem det var (»eller«). Læs den gule tekst, før du svarer.")));
   }
   a.append(...k.spoergsmaal.map((q) => spoergsmaal(k, q)));
-  if (g) {
+  for (const g of grupper) {
     const c = el("input"); c.type = "checkbox"; c.dataset.gruppe = g.id;
     c.addEventListener("change", () => { S = { ...S, bekraeftelser: { ...S.bekraeftelser, [g.id]: nyt(S.bekraeftelser[g.id], c.checked ? "ja" : null, g.id) } }; gem(); opdater(); });
-    a.append(el("div", "delt bekraeft", null, el("label", null, null, c, document.createTextNode(" Jeg har læst teksten: " + g.navne.join(" og ") + " skal alle oprettes som ægtefæller, og der bliver et ægteskab med hver af dem."))));
+    a.append(el("div", "delt bekraeft", null, el("label", null, null, c, document.createTextNode(g.art === "delt" ? " Jeg har læst teksten: " + g.navne.join(" og ") + " skal alle oprettes som ægtefæller, og der bliver et ægteskab med hver af dem."
+      : " Du har svaret, at to af bogens poster er den samme person i databasen, nr. " + g.person_id + ": " + g.navne.join(" og ") + ". Ja, de er alle tre samme person."))));
   }
   return a;
 }
@@ -322,7 +324,7 @@ function opdater() {
   let vist = 0;
   for (const k of ARK.kort) {
     const a = document.getElementById("k-" + k.id);
-    const mangler = k.deler && u.mangler_bekraeftelse.includes(k.deler);
+    const mangler = k.deler.some((g) => u.mangler_bekraeftelse.includes(g));
     const uafgjort = k.spoergsmaal.some((q) => ["aaben", "umulig"].includes(u.tilstand[q.id][0])) || konflikt.has(k.id) || mangler;
     a.classList.toggle("faerdig", !uafgjort);
     a.hidden = (art && !k.spoergsmaal.some((q) => q.art === art)) || (kun && !uafgjort && !a.contains(document.activeElement));
@@ -349,8 +351,8 @@ function opdater() {
       i.checked = !!S.samlet.faelles && S.samlet.faelles.valg === i.value; i.parentElement.classList.toggle("valgt", i.checked);
     }
     for (const b of a.querySelectorAll(".bekraeft")) {
-      const c = b.querySelector("input"); c.checked = valg_bekraeftet(k.deler);
-      b.hidden = !mangler && !c.checked; b.classList.toggle("fejl", !!mangler);
+      const c = b.querySelector("input"), m = u.mangler_bekraeftelse.includes(c.dataset.gruppe); c.checked = valg_bekraeftet(c.dataset.gruppe);
+      b.hidden = !m && !c.checked; b.classList.toggle("fejl", m);
     }
   }
   document.getElementById("tom").hidden = vist > 0;
@@ -364,7 +366,7 @@ vaelger.append(new Option("Alle spørgsmål", ""), ...Object.keys(NAVN).filter((
 vaelger.addEventListener("change", opdater);
 document.getElementById("kun").addEventListener("change", opdater);
 document.getElementById("naeste").addEventListener("click", () => {
-  const k = ARK.kort.find((x) => x.spoergsmaal.some((q) => ["aaben", "umulig"].includes(u.tilstand[q.id][0])) || u.konflikter.some(([, kort]) => kort.includes(x.id)) || (x.deler && u.mangler_bekraeftelse.includes(x.deler)));
+  const k = ARK.kort.find((x) => x.spoergsmaal.some((q) => ["aaben", "umulig"].includes(u.tilstand[q.id][0])) || u.konflikter.some(([, kort]) => kort.includes(x.id)) || x.deler.some((g) => u.mangler_bekraeftelse.includes(g)));
   const b = document.getElementById("besked");
   if (!k) { b.textContent = "Alle spørgsmål er besvaret."; return; }
   vaelger.value = ""; opdater(); document.getElementById("k-" + k.id).scrollIntoView();

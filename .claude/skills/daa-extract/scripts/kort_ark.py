@@ -412,7 +412,7 @@ class _Bygger:
 
     def post(self, persona: "str | None", rk: str, type_: str, titel: str, spoergsmaal: list, tekster: list, **ekstra) -> dict:
         return {"id": _sha([type_, persona or rk])[:16], "type": type_, "persona_key": persona, "record_key": rk, "titel": titel, "post": _rk_vis(rk), "side": self.side(rk),
-                "tekster": tekster, "spoergsmaal": [q for q in spoergsmaal if q], "fakta": self.fakta(persona), "deler": None, **ekstra}
+                "tekster": tekster, "spoergsmaal": [q for q in spoergsmaal if q], "fakta": self.fakta(persona), "deler": [], **ekstra}
 
     def fakta(self, persona: "str | None") -> list:
         p = self.v["personaer"].get(persona) or {}
@@ -461,7 +461,7 @@ class _Bygger:
                          "post": "", "id": "samlet-klausul"})
         delt = ric.delte_klausuler(list(self.aegtefaeller.values()))
         kl_tekst = {m: [v["klausul"] for v in a["vielser"]] for m, a in self.aegtefaeller.items()}   # bekræftelsen gælder netop den tekst, der blev læst
-        grupper = [{"id": _sha(["delt", *([m, kl_tekst[m]] for m in g)])[:16], "personer": list(g), "navne": [self.navn(m) or "uden navn" for m in g]} for g in delt]
+        grupper = [{"art": "delt", "id": _sha(["delt", *([m, kl_tekst[m]] for m in g)])[:16], "personer": list(g), "navne": [self.navn(m) or "uden navn" for m in g]} for g in delt]
         hustruer = []
         for m, a in self.aegtefaeller.items():
             h, klausuler = a["vielser"][0]["hovedperson"], [v["klausul"] for v in a["vielser"]]
@@ -475,13 +475,26 @@ class _Bygger:
                 continue
             hele = [_tekst(f"Bogens tekst hos {self.navn(h) or 'hovedpersonen'}", x, passager=klausuler, navne=[a["navn"]]) for x in self.tekster(rk)]
             hustruer.append(((self.v["poster"].get(rk) or {}).get("side_fra") or 0, [str(x).zfill(6) for x in _naturlig(rk)], m,
-                             self.post(m, rk, "aegtefaelle", a["navn"] or "Ægtefælle uden læseligt navn", q, hele, hovedperson_navn=self.navn(h) or "uden navn", deler=next((g["id"] for g in grupper if m in g["personer"]), None))))
+                             self.post(m, rk, "aegtefaelle", a["navn"] or "Ægtefælle uden læseligt navn", q, hele, hovedperson_navn=self.navn(h) or "uden navn", deler=[g["id"] for g in grupper if m in g["personer"]])))
+        par = [[self.persona[b], self.persona[f]] for b, f in self.par]
+        for g in self.samme_person(poster, par):
+            grupper.append(g)
+            for x in poster:
+                x["deler"] += [g["id"]] if x["persona_key"] in g["personer"] else []
         kort += [x[-1] for x in sorted(hustruer, key=lambda x: x[:3])]
         vist = {k["persona_key"] for k in kort}
         personer = {m: {"led": g["led"], "gaten": self.gaten[m], "input_sha256": self.identitet(m)["input_sha256"], "post": self.postnoegle(m),
                         "hovedpersoner": self.hovedpersoner(m) if m in self.aegtefaeller else [], "egne": self.egne(m)} for m, (g, _) in self.gate.items()}
-        par = [[self.persona[b], self.persona[f]] for b, f in self.par]
         return kort, [g for g in grupper if vist & set(g["personer"])], personer, self.klynger, par
+
+    def samme_person(self, poster: list, par: list) -> list:
+        """Hvert par hovedposter, der har den samme kandidat i databasen: vælger projektejeren »samme person« på dem begge, skal han bekræfte det. Et barn og
+        barnets forælder kan ikke bekræftes (udled: barn_er_foraelder). Id'et binder begge kort, så en bekræftelse kun gælder dem, der blev læst."""
+        kort = {k["persona_key"]: q for k in poster for q in k["spoergsmaal"] if q["art"] == "identitet"}
+        ens = [(c["person_id"], a, b) for a in sorted(kort) for b in sorted(kort) if a < b and [a, b] not in par and [b, a] not in par
+               for c in kort[a]["kandidater"] if c["person_id"] in {d["person_id"] for d in kort[b]["kandidater"]}]
+        return [{"art": "samme_person", "id": _sha(["samme_person", pid, kort[a]["binding_sha256"], kort[b]["binding_sha256"]])[:16], "person_id": pid, "personer": [a, b],
+                 "navne": [f"{self.navn(m) or 'uden navn'} (post {_rk_vis(self.rk[m])})" for m in (a, b)]} for pid, a, b in ens]
 
     def hovedpersonens_aar(self, h: str) -> "str | None":
         aar = (self.dg.get(h) or {}).get("grundlag", {}).get("aarstal") or []
@@ -649,7 +662,10 @@ def udled(ark: dict, svar: dict, bekraeftelser: list) -> dict:
             elif q["art"] == "klausul":
                 grund = "taget_ud" if q["poster"][0] in ude_poster else "slaegtstekst" if q["poster"][0] in tekst else None
             t[q["id"]] = ["overfloedig", grund] if grund else ["besvaret", None] if q["id"] in svar else ["aaben", None]
-    mangler = [g["id"] for g in ark["grupper"] if g["id"] not in bekraeftelser and sum(m in faerdige and m not in ude for m in g["personer"]) > 1]
+    # delt: teksten nævner flere ægtefæller, og mere end én oprettes. samme_person: begge poster bliver bundet til den samme person i databasen.
+    kraeves = lambda g: (sum(m in faerdige and m not in ude for m in g["personer"]) > 1 if g["art"] == "delt" else  # noqa: E731
+                         all(grundlag.get(m) == f"person {g['person_id']}" for m in g["personer"]))
+    mangler = [g["id"] for g in ark["grupper"] if g["id"] not in bekraeftelser and kraeves(g)]
     return {"tilstand": t, "ude": sorted(ude), "afledt_ude": sorted(afledt), "spaerret": spaerret, "konflikter": konflikter, "mangler_bekraeftelse": mangler}
 
 
@@ -734,7 +750,8 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
     aabne = tilstande["aaben"] + len(usete)
     _krav(not tilstande["umulig"] and not u["konflikter"], "ARK_SVAR_MODSIGES", f"{tilstande['umulig'] + len(u['konflikter'])} svar kan ikke gælde samtidig med et andet svar; "
           "arket viser dem med rødt")
-    _krav(not u["mangler_bekraeftelse"], "ARK_BEKRAEFTELSE_MANGLER", f"{len(u['mangler_bekraeftelse'])} tekster deles af to ægteskaber, og ja til begge er ikke bekræftet")
+    _krav(not u["mangler_bekraeftelse"], "ARK_BEKRAEFTELSE_MANGLER", f"{len(u['mangler_bekraeftelse'])} steder mangler hakket: to ægteskaber af samme tekst, "
+          "eller to poster som samme person")
     _krav(delvist or not aabne, "ARK_SVAR_MANGLER", f"{aabne} kort er ikke besvaret, heraf {sum(v == 'aendret' for v in afvist.values())} fordi kortet er ændret siden svaret "
           "(byg et ark med --tidligere-svar til resten, eller brug --delvist, hvis det er meningen)")
     profil, afg = aktuelt["kilde"]["profiler"][0]["profile_id"], []
@@ -871,7 +888,8 @@ def skriv_ark(mappe: Path, kilder: dict, *, opdigtet: bool = False) -> dict:
     alle = [q for k in ark["kort"] for q in k["spoergsmaal"]]
     kand = [c for q in alle for c in q["kandidater"]]
     return {"status": "skrevet", "ark_sha256": ark_sha256(ark), "html_sha256": hashlib.sha256((html + "\n").encode("utf-8")).hexdigest(), "kort": dict(Counter(k["type"] for k in ark["kort"])),
-            "spoergsmaal": dict(Counter(q["art"] for q in alle)), "kandidater": len(kand), "maskerede_kandidater": sum(not c["vises"] for c in kand), "delte_tekster": len(ark["grupper"]),
+            "spoergsmaal": dict(Counter(q["art"] for q in alle)), "kandidater": len(kand), "maskerede_kandidater": sum(not c["vises"] for c in kand), "delte_tekster": sum(g["art"] == "delt" for g in ark["grupper"]),
+            "par_med_samme_kandidat": sum(g["art"] == "samme_person" for g in ark["grupper"]),
             "med_forslag": sum(q["forslag"] is not None for q in alle), "opdigtet": opdigtet,
             **({"tidligere": {f: len(v) if hasattr(v, "__len__") else v for f, v in ark["tidligere"].items()}} if ark["tidligere"] else {})}
 
