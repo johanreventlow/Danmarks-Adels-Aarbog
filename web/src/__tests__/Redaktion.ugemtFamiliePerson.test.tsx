@@ -2,7 +2,7 @@
 // Opgave 7B (#552): familiearkets formularer og »Opret person« melder ugemte ændringer, og en gemt værdi kan ikke genåbnes i sin
 // gamle form, mens listen hentes igen. Opdigtede data, negative id'er.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { FamilieArk, FamiliePaastand } from '../data/familieArk';
 import { navigate, usePath } from '../router';
 import { ugemteFormularer } from '../data/ugemt';
@@ -43,6 +43,14 @@ import Redaktion from '../Redaktion';
 
 const pers = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
 const svar = (dryRun: boolean, result?: unknown) => ({ dryRun, call: { fn: 'x', args: {} }, direkte: true, result });
+
+// Ingen skrivning er ventet, medmindre prøven selv siger, hvad den svarer: `live()` (gemt) eller `oeve()` (øvesvar).
+// Siden fanger selv en afvist skrivning, så navnet huskes og kræves tomt efter hver prøve. Kravet stilles i
+// onTestFinished: et kast i afterEach ville springe oprydningen over og fælde de næste prøver med.
+const uventede: string[] = [];
+const uventet = async (c: { art: string }) => { uventede.push(c.art); throw new Error(`Uventet skrivning: ${c.art}`); };
+const oeve = () => { mocks.submitChange.mockResolvedValue(svar(true)); };
+beforeEach(() => { onTestFinished(() => { expect(uventede.splice(0)).toEqual([]); }); });
 const paastand = (assertionId: string, dateRaw: string, over: Partial<FamiliePaastand> = {}): FamiliePaastand => ({
   assertionId, dateRaw, dateMin: `${dateRaw}-01-01`, dateMax: `${dateRaw}-12-31`, valgt: assertionId === '-81', sourceIds: [], sideTrykt: null, uforanderlig: false, ...over,
 });
@@ -79,7 +87,7 @@ beforeEach(() => {
   navigate('/redaktion/family/-5');
   mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-1', 'Anna Eksempel'), pers('-2', 'Bent Eksempel'), pers('-3', 'Carl Eksempel'), pers('-4', 'Dora Eksempel')]);
   mocks.fetchFamilieArk.mockReset().mockImplementation(async () => ALLE());
-  mocks.submitChange.mockReset().mockResolvedValue(svar(true));
+  mocks.submitChange.mockReset().mockImplementation(uventet);
 });
 afterEach(iRo);
 
@@ -96,6 +104,7 @@ describe('familiens formularer', () => {
     render(<App />);
     const felt = await aabn();
     await slaaOevetilstandTil();
+    oeve();
     const foer = felt.value;
     expect(noegler()).toEqual([]);
     skriv(felt, '1703');
@@ -314,6 +323,7 @@ describe('Opret person', () => {
   test('åbn med forudfyldt navn → ingen; skriv → ugemt; tilbage → ingen; øvelse og fejl → stadig', async () => {
     await aabn();
     await slaaOevetilstandTil();
+    oeve();
     expect(noegler()).toEqual([]);
     for (const [felt, v, foer] of [['Navn', 'Egon B. Eksempel', 'Egon Eksempel'], ['Titel/rang', 'Opdigtet titel', ''], ['Født (som kilden skriver det)', '1801', '']] as const) {
       skriv(screen.getByLabelText(felt), v);

@@ -2,7 +2,7 @@
 // Opgave 6 (#552): ugemt tekst i redaktionen. Hver vej væk fra en ændret formular spørger først; »Bliv« lader alt stå, og
 // »Forlad uden at gemme« gennemfører præcis den navigation, der blev bedt om. Opdigtede data, negative id'er.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import { navigate, usePath } from '../router';
 import { ugemteFormularer } from '../data/ugemt';
@@ -64,6 +64,14 @@ import Redaktion from '../Redaktion';
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
 const pers = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
 const svar = (dryRun: boolean) => ({ dryRun, call: { fn: 'x', args: {} }, direkte: true });
+
+// Ingen skrivning er ventet, medmindre prøven selv siger, hvad den svarer: `live()` (gemt) eller `oeve()` (øvesvar).
+// Siden fanger selv en afvist skrivning, så navnet huskes og kræves tomt efter hver prøve. Kravet stilles i
+// onTestFinished: et kast i afterEach ville springe oprydningen over og fælde de næste prøver med.
+const uventede: string[] = [];
+const uventet = async (c: { art: string }) => { uventede.push(c.art); throw new Error(`Uventet skrivning: ${c.art}`); };
+const oeve = () => { mocks.submitChange.mockResolvedValue(svar(true)); };
+beforeEach(() => { onTestFinished(() => { expect(uventede.splice(0)).toEqual([]); }); });
 const oplysning = {
   assertionId: -31, vaerdi: '1702 i Eksempelby', vaerdiTekst: null, dateRaw: '1702', erKonklusion: true, uforanderlig: false,
   kilder: [{ sourceId: null, citatTekst: 'Opdigtet kilde' }],
@@ -112,7 +120,7 @@ beforeEach(() => {
   mocks.fetchExistingMediaBySha.mockResolvedValue(null);
   mocks.loadModel.mockResolvedValue(null);
   mocks.hentHistorik.mockResolvedValue({ saet: [], naeste_foer_id: null });
-  mocks.submitChange.mockResolvedValue(svar(true));
+  mocks.submitChange.mockReset().mockImplementation(uventet);
 });
 afterEach(iRo);
 
@@ -235,6 +243,7 @@ describe('ugemt oplysning — hvornår er den ændret', () => {
   test('øvetilstand og fejl: stadig ugemt; gemt: ikke ugemt', async () => {
     await aabnOgSkriv();
     await slaaOevetilstandTil();
+    oeve();
     const gem = () => fireEvent.click(screen.getByText('Gem ændring'));
     gem();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));

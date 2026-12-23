@@ -3,7 +3,7 @@
 // majoratsiden tager ikke ugemt tekst med sig. Opdigtede data, negative id'er.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { EntityRecord } from '../data/redaktionRead';
 import { navigate, usePath } from '../router';
 import { ugemteFormularer, useUgemt } from '../data/ugemt';
@@ -37,6 +37,13 @@ import Redaktion from '../Redaktion';
 const gods = (id: string, label: string, slags = 'gård'): EntityRecord => ({ id, label, sub: slags, badge: '⌂', slags });
 const ESTATE = () => [gods('-1', 'Eksempelgård'), gods('-2', 'Andet Eksempel'), gods('-9', 'Grevskabet Eksempel', 'grevskab')];
 const svar = (dryRun: boolean) => ({ dryRun, call: { fn: 'x', args: {} }, direkte: true, result: null });
+
+// Ingen skrivning er ventet, medmindre prøven selv siger, hvad den svarer (`live()`).
+// Siden fanger selv en afvist skrivning, så navnet huskes og kræves tomt efter hver prøve. Kravet stilles i
+// onTestFinished: et kast i afterEach ville springe oprydningen over og fælde de næste prøver med.
+const uventede: string[] = [];
+const uventet = async (c: { art: string }) => { uventede.push(c.art); throw new Error(`Uventet skrivning: ${c.art}`); };
+beforeEach(() => { onTestFinished(() => { expect(uventede.splice(0)).toEqual([]); }); });
 function App() { return usePath().startsWith('/redaktion') ? <Redaktion /> : <div>Websiden</div>; }
 const felt = (id: string) => document.getElementById(id) as HTMLInputElement;
 const skriv = (id: string, v: string) => fireEvent.change(felt(id), { target: { value: v } });
@@ -52,7 +59,7 @@ beforeEach(() => {
   window.localStorage.clear();
   navigate('/redaktion/estate/-1');
   mocks.fetchEntityRecords.mockReset().mockImplementation(async (e: string) => (e === 'majorat' ? ESTATE().filter((g) => g.slags === 'grevskab') : ESTATE()));
-  mocks.submitChange.mockReset().mockResolvedValue(svar(true));
+  mocks.submitChange.mockReset().mockImplementation(uventet);
   mocks.fetchGodsEjerforhold.mockReset().mockResolvedValue([]);
 });
 
