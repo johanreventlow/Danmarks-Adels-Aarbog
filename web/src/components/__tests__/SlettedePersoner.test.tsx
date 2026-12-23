@@ -13,9 +13,9 @@ const raekker: SlettetPerson[] = [
 ];
 function setup(o: { role?: string; dryRun?: boolean;
   fortryd?: (r: SlettetPerson, opts?: { force?: boolean }) => Promise<{ dryRun: boolean }>;
-  load?: (limit: number) => Promise<SlettetPerson[]> } = {}) {
+  load?: (limit: number) => Promise<SlettetPerson[]>; sletHelt?: (r: SlettetPerson) => void } = {}) {
   const props = { role: o.role ?? 'redaktion', dryRun: o.dryRun ?? false,
-    load: vi.fn(o.load ?? (() => Promise.resolve(raekker))),
+    sletHelt: o.sletHelt, load: vi.fn(o.load ?? (() => Promise.resolve(raekker))),
     fortryd: vi.fn(o.fortryd ?? (() => Promise.resolve({ dryRun: false }))) };
   render(<SlettedePersoner {...props} />);
   return props;
@@ -52,6 +52,17 @@ it('en fejl oversættes og rækken bliver stående', async () => {
   expect(alert.textContent).toBe('Kræver redaktør-rettigheder.');
   expect(screen.getByText('Christian Reventlow')).toBeTruthy();
   expect(p.fortryd).toHaveBeenCalledTimes(1);
+});
+
+it('en renset sletning (#783) kan ikke genskabes, og der tilbydes intet tvangsvalg', async () => {
+  const sletHelt = vi.fn();
+  setup({ sletHelt, fortryd: () => Promise.reject(new Error('FORTRYD_RENSET')) });
+  await screen.findByText('Christian Reventlow');
+  fireEvent.click(knap('Christian Reventlow'));
+  expect((await screen.findByRole('alert')).textContent).toBe('Kan ikke genskabes: en tekst er fjernet fra loggen.');
+  expect(screen.queryByRole('button', { name: /Fortryd alligevel/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Slet helt: person 1791' }));
+  expect(sletHelt).toHaveBeenCalledWith(raekker[0]);
 });
 
 it('en fejl fra databasen får samme danske tekst som andre fortrydelser (23503)', async () => {

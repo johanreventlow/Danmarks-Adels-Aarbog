@@ -35,6 +35,8 @@ export type HistorikSaet = {
   linjer: HistorikLinje[];
   antal_linjer: number;
   tekstpublicering: Tekstpublicering[];
+  /** En tekst i sættet er fjernet fra ændringsloggen (#783). Mangler fra en database uden rensningen. */
+  renset?: boolean;
 };
 
 /** Handlinger, hvor databasen kan genskabe rækkerne (målt af SQL-beviset). */
@@ -125,6 +127,8 @@ const UDEN_EGNE_LINJER: ReadonlySet<string> = new Set(['red_publicer_personer', 
 export function fortrydValg(s: HistorikSaet): FortrydValg {
   if (s.reverterer_id !== null) return { slags: 'ingen', tekst: null };
   if (s.reverteret_af !== null) return { slags: 'ingen', tekst: 'Fortrudt' };
+  // Før antal_linjer: er begge sider af en ændring renset, har sættet ingen linjer.
+  if (s.renset) return { slags: 'ingen', tekst: 'Kan ikke fortrydes: en tekst er fjernet.' };
   const publicering = vistTekstpublicering(s); // samme hændelse som i overskriften
   if (publicering) return publicering.kan_fortrydes ? { slags: 'tekst', publicering } : { slags: 'ingen', tekst: publicering.blokering };
   const h = s.handling;

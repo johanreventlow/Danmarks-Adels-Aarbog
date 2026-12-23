@@ -966,6 +966,10 @@ jobs:
       - name: Personens kreds · samme rækker som den fulde model, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
+      - name: Opgradering fra prods skema (navn-rens · katalogparitet og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # b9d423a7 = main efter PR #839: prods SQL efter 23/12 §109 (slaegtled-gemt-622).
+        run: bash tests/sql/test-navn-rens-upgrade.sh ci_navn_rens_upgrade b9d423a76b452e1831a0f824d828417692bb48f8
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

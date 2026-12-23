@@ -3260,6 +3260,7 @@ DECLARE
     'public.red_slet_person_helt(bigint,text)'::regprocedure,
     'public.red_slet_person_helt_preview(bigint)'::regprocedure,
     to_regprocedure('public.red_person_navn_i_log(bigint)'),  -- person-navn-i-log (#783), defineres sidst
+    to_regprocedure('public.red_rens_navn_i_log(bigint,text[])'),  -- navn-rens (#783 trin 2), defineres sidst
     'public.red_slettede_personer(integer)'::regprocedure,
     'public.red_person_purge_udbakke()'::regprocedure,
     'public.red_person_purge_udbakke_kvitter(text,text)'::regprocedure,
@@ -16474,7 +16475,7 @@ BEGIN
     ('private.historik_post_findes(text,bigint)','a4102077d5c9fc0575b66def0a1ba8af','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_saet_for_post(text,bigint)','3ba1221c079db203de3e9e4b793c5a0f','search_path=pg_catalog, public, private, enable_nestloop=off, enable_mergejoin=off, enable_memoize=off, jit=off','s',NULL),
     ('private.historik_saet_json(bigint,text,bigint)','fa69a35b5b5ee77a0694d6134e1b728f','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_side_json(bigint[],text,bigint)','2c76741af3c98e8a4f4eeeab597ae174','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_side_json(bigint[],text,bigint)','2a5f95519704ce8d7e899cd774c49121','search_path=pg_catalog, public, private','s',NULL),
     ('private.person_purge_undtagelser()','8b0809b74d42b95131e7eb3c66cb21dc','search_path=pg_catalog, public, private','i',NULL),
     ('private.relation_oprindelse(bigint)','1a2c0ccb4011a196837ccb07b4d7caf7','search_path=pg_catalog, public, private','s',NULL),
     ('private.relationers_oprindelse(bigint[])','c7b824ebea9a0b4c2089b6560a6e5260','search_path=pg_catalog, public, private','s',NULL),
@@ -16518,7 +16519,7 @@ DO $verify_fortryd_d9_694$
 DECLARE v_proc oid := to_regprocedure('public.red_fortryd_change_set(bigint,boolean)'); v_acl text[];
 BEGIN
   IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — public.red_fortryd_change_set(bigint,boolean) mangler'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='5b047aeef6799cb0dc2f48113bc3c1b3'
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='08aa07a1871241c2675c5560f2b7ded8'
                  AND array_to_string(proconfig,', ')='search_path=public') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — red_fortryd_change_set har afvigende krop, SECURITY eller search_path';
   END IF;
@@ -16875,6 +16876,46 @@ BEGIN
 END
 $verify_slaegtled_gemt_622$;
 -- END-VERIFY slaegtled-gemt-622
+
+-- BEGIN-VERIFY navn-rens
+-- ===== Rensning af navne i ændringsloggen (#783 trin 2, blok navn-rens) =====
+-- Kroppene af red_fortryd_change_set og historik_side_json er pinnet i fortryd-d9-694 og redaktion-etape1; adfærden bevises i
+-- tests/sql/test-person-purge.sql, gruppen navn_rens. Læser kun.
+DO $verify_navn_rens$
+DECLARE f regprocedure := to_regprocedure('public.red_rens_navn_i_log(bigint,text[])'); v_krop text; v_fejl text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.change_set'::regclass AND a.attname = 'renset_at' AND NOT a.attisdropped
+                   AND a.atttypid = 'timestamptz'::regtype AND NOT a.attnotnull AND NOT a.atthasdef) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: navn-rens — change_set.renset_at mangler eller har forkert form';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = 'narrative' AND 'fts' = ANY (r.skip_cols)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: navn-rens — loggen skal springe narrative.fts over';
+  END IF;
+  IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: navn-rens — public.red_rens_navn_i_log(bigint,text[]) mangler'; END IF;
+  IF NOT (SELECT p.prosecdef AND p.provolatile = 'v' AND p.proconfig IS NOT DISTINCT FROM
+            ARRAY['search_path=pg_catalog, public, private', 'jit=off', 'lock_timeout=5s'] FROM pg_proc p WHERE p.oid = f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: navn-rens — funktionen skal være SECURITY DEFINER med fast search_path, jit=off og lock_timeout=5s';
+  END IF;
+  IF has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('service_role', f, 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', f, 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: navn-rens — funktionen skal kun kunne kaldes af authenticated';
+  END IF;
+  v_krop := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = f);
+  IF strpos(v_krop, 'IF public.current_rolle() IS DISTINCT FROM ''redaktion'' THEN RAISE EXCEPTION ''Kun redaktion''') = 0
+     OR strpos(v_krop, 'IF public.current_rolle()') > strpos(v_krop, 'IF p_steder IS NULL') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: navn-rens — rollen skal kontrolleres som det første';
+  END IF;
+  SELECT string_agg(x.sig, ', ') INTO v_fejl
+    FROM (VALUES ('private.navn_i_log_navne(bigint)'), ('private.navn_i_log_tekst(jsonb)'), ('private.navn_i_log_traef(text,text[])'),
+                 ('private.navn_i_log_grund(text,jsonb,text,text[],boolean)'), ('private.navn_i_log_steder(bigint,text[],text[])')) x(sig)
+   WHERE to_regprocedure(x.sig) IS NULL
+      OR EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol, to_regprocedure(x.sig), 'EXECUTE'));
+  IF v_fejl IS NOT NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: navn-rens — hjælpere mangler eller er åbne: %', v_fejl; END IF;
+  RAISE NOTICE 'OK: navn-rens — rensningen er kun for redaktionen, hjælperne er lukkede, og loggen springer ordlisten over';
+END $verify_navn_rens$;
+-- END-VERIFY navn-rens
 
 -- BEGIN-VERIFY person-kreds-622
 -- ===== Personens kreds i ét kald (#622 trin 4, del B) =====

@@ -107,6 +107,7 @@ const TEKSTER: Record<Art, Lav> = {
   opretPerson: fast('Person oprettet', 'oprette en person'),
   sletPerson: fast('Person slettet', 'slette personen'),
   sletPersonHelt: fast('Person slettet permanent', 'slette personen permanent'),
+  rensNavnILog: fast('Tekst fjernet fra ændringsloggen', 'fjerne teksten fra ændringsloggen'),
   kvitterPersonPurgeFil: fast('Filsletning kvitteret', 'kvittere for sletning af en fil'),
   setPrivat: (c) => {
     const privat = boolPayload(c, 'privat');
