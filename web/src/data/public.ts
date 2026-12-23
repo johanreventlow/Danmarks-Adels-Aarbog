@@ -2,14 +2,15 @@
 // Fejlregel (review 36 K4): en hentning, hvis kalder viser en fejl med »Prøv igen« (besiddelser, ejerrække,
 // persondetalje), KASTER — en databasefejl må ikke ligne tomme data. Kun ren ekstra pynt uden fejl-UI går gennem
 // safe() nedenfor og giver en tom-tilstand (logget i konsollen).
+import { tagVersion } from './tidligKreds';
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, samlEmbeder, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
-import { hentGeoDetaljer } from './geoDatoer';
+import { hentGeoDetaljer, hentPersonDetaljer } from './geoDatoer';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
 
 // Rå narrativ-række med source-join (PostgREST embedded resource).
@@ -261,6 +262,16 @@ export type PersonEstate = { id: string; navn: string; personId: string; period:
 export type BilledSvar = { media: MediaItem[]; mediaFejl: boolean };
 export type PersonDetailData = { bio: string; bioVersions: BioSourceVersion[]; offices: PersonOffice[]; estates: PersonEstate[]; media: MediaItem[] | null; mediaSenere?: Promise<BilledSvar>; mediaFejl?: boolean; sources: SourceRef[]; facts: PersonFactView[]; factsError: boolean; stederUkendt?: boolean; faktaInput: UdgaveFaktaInput | null };
 
+// Det, personsiden viser (#622 trin 4): teksten først; embedernes og godsernes navne og kilderne kan komme bagefter, som billederne.
+// null: ikke hentet endnu (navneSenere/kilderSenere, som aldrig afvises) eller ikke til at hente (navneFejl/kilderFejl), aldrig »ingen«.
+// forventet: hvad der er på vej, fra relationerne selv, så pladsen og titlen under navnet er rigtige fra start.
+export type NavneSvar = { offices: PersonOffice[] | null; estates: PersonEstate[] | null; navneFejl: boolean };
+export type KildeSvar = { sources: SourceRef[] | null; kilderFejl: boolean };
+export type SideDetalje = Omit<PersonDetailData, 'offices' | 'estates' | 'sources'> & Pick<NavneSvar, 'offices' | 'estates'> & Pick<KildeSvar, 'sources'> & {
+  forventet?: { offices: Omit<PersonOffice, 'label'>[]; estates: Omit<PersonEstate, 'navn'>[] };
+  navneSenere?: Promise<NavneSvar>; navneFejl?: boolean; kilderSenere?: Promise<KildeSvar>; kilderFejl?: boolean;
+};
+
 type RawPersonRel = {
   subjekt_id: number | string; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null;
   period_type?: string | null; // #530: 'floruit' = embedet er kun belagt på datoen (»nævnt som …«)
@@ -271,11 +282,13 @@ type RawPersonRel = {
 // select-streng som mobilens personFakta.ts (paritetstesten).
 async function fetchStedForFakta(numIds: number[]): Promise<StedForFakta | null> {
   try {
+    // Teksten venter på stederne: detaljerne hentes samtidig, ikke bagefter (#622). Før personens egne stedfakta, så et kast dér ikke efterlader dem.
+    const paaPersonen = hentPersonDetaljer(supabase, numIds);
     const res = await supabase.from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')
       .eq('subjekt_type', 'person').in('subjekt_id', numIds).not('sted_id', 'is', null);
     if (!res || res.error || !Array.isArray(res.data)) return null;
     const raekker = res.data as unknown as StedRaekke[];
-    const kort = stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
+    const kort = stedForFaktaFraRaekker(raekker, await paaPersonen ?? await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
     // #731: forælderkæden til uenighedsnoterne; fejl giver kaedeUkendt, aldrig {}
     return await medForfaedre(kort, async (ids) => {
       const r = await supabase.from('place').select('id,parent_id').in('id', ids);
@@ -312,12 +325,57 @@ async function fetchProveniens(numIds: number[]): Promise<SourceRef[]> {
   return perPerson[String(numIds[0])] ?? [];
 }
 
-// Embede-etiket: »rolle · organisation«, men organisationen udelades når den (uden forskel på store/små
-// bogstaver) blot gentager rollen.
-function embedeLabel(rolle: string | null, org: string | undefined): string {
-  const r = rolle ?? '';
-  const o = org && r && org.toLocaleLowerCase('da') === r.toLocaleLowerCase('da') ? '' : org;
-  return [r, o].filter(Boolean).join(' · ');
+// Samling, etiket og kronologi (#444) står i @daa/core (samlEmbeder), fælles med redaktionens side; læseren har ikke relationens id.
+function byggEmbeder(rels: RawPersonRel[], navn: (id: string) => string | null): PersonOffice[] {
+  return samlEmbeder(
+    rels.filter((r) => r.objekt_type === 'organisation').map((r) => ({
+      relationId: null,
+      personId: String(r.subjekt_id),
+      rolle: r.rolle ?? null,
+      organisation: navn(String(r.objekt_id)),
+      organisationId: String(r.objekt_id),
+      periode: r.periode_raw,
+      periodType: r.period_type ?? null,
+    })),
+  ).map((l) => ({ label: l.label, period: l.periode, rolle: l.rolle }));
+}
+
+// Kun besiddelser (ejer, medejer, panthaver); en forpagter eller lejer er ikke en besiddelse. Perioden bæres med, og
+// samme person + gods + periode er én række, men to perioder på samme gods bevares begge.
+function byggBesiddelser(rels: RawPersonRel[], navn: (id: string) => string, ikkeGods: Set<string>): PersonEstate[] {
+  return dedupBy(
+    rels.filter((r) => r.objekt_type === 'estate' && erBesiddelse(r.rolle) && !ikkeGods.has(String(r.objekt_id))).map((r) => ({
+      id: String(r.objekt_id), navn: navn(String(r.objekt_id)), personId: String(r.subjekt_id), period: periodeTekst(r.periode_raw ?? ''),
+    })),
+    (e) => `${e.personId}|${e.id}|${e.period}`,
+  );
+}
+
+type Embeder = { offices: PersonOffice[]; estates: PersonEstate[] };
+// Det, relationerne selv siger, før navnene er slået op.
+function forventedeEmbeder(rels: RawPersonRel[]): NonNullable<SideDetalje['forventet']> {
+  return {
+    offices: byggEmbeder(rels, (id) => id).map(({ period, rolle }) => ({ period, rolle })),
+    estates: byggBesiddelser(rels, () => '', new Set()).map(({ id, personId, period }) => ({ id, personId, period })),
+  };
+}
+async function hentEmbeder(rels: RawPersonRel[], forventet: NonNullable<SideDetalje['forventet']>): Promise<Embeder> {
+  if (!forventet.offices.length && !forventet.estates.length) return { offices: [], estates: [] };
+  const ider = (type: string) => rels.filter((r) => r.objekt_type === type).map((r) => r.objekt_id);
+  // Databasevagterne (ESTATE_SAMMENLAGT_HAR_KOBLINGER/ESTATE_ER_SAMMENLAGT) sikrer, at en besiddelse aldrig peger på et
+  // sammenlagt gods, så personsiden bruger id'erne direkte (ingen ekstra rundtur).
+  const { org, estate, estateIkkeGods } = await resolveOrgEstateNames(ider('organisation'), ider('estate'));
+  return {
+    offices: byggEmbeder(rels, (id) => org.get(id) ?? null),
+    estates: byggBesiddelser(rels, (id) => estate.get(id) || `#${id}`, estateIkkeGods),
+  };
+}
+
+// En del, der ikke må holde teksten tilbage. nu(): værdien, hvis den er landet; senere: afvises aldrig, og en fejl er ikke »ingen«.
+function efterTeksten<T>(loefte: Promise<T>, label: string): { nu: () => T | null; senere: Promise<T | null> } {
+  let landet: T | null = null;
+  const senere = loefte.then((v) => (landet = v), (e) => { console.warn(`[public] ${label} kunne ikke hentes:`, e); return null; });
+  return { nu: () => landet, senere };
 }
 
 // Redaktørens egen kildetekst (citation uden source_id) for valgte påstande uden kilde og uden bogpost.
@@ -401,6 +459,9 @@ let kontraktVersion: Promise<number> | null = null;
 function hentKontraktVersion(rpc: (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>): Promise<number> {
   if (!kontraktVersion) {
     const loefte = (async () => {
+      // Startfilen har måske allerede spurgt (tidligKreds.ts).
+      const tidlig = await tagVersion();
+      if (Number.isInteger(tidlig?.data)) return tidlig!.data as number;
       let svar: { data: unknown; error: unknown };
       try {
         svar = await rpc('narrative_record_contract_version', {});
@@ -428,7 +489,12 @@ export function nulstilKontraktVersion(): void { kontraktVersion = null; }
 // Kaster ved fejl (review 36 K4): begge kaldere (personpanelet/-siden og præsenslisten) viser fejlen og kan prøve igen,
 // så et fejlet relations-, navne- eller kildeopslag må ikke blive til en tom person. Bevidst tolerante delopslag:
 // fakta (factsError), redaktørens fritekstkilder og kladder, billeder (media.ts) og citationer (laesCitationer).
-export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder = false, udgaveKontekst?: { udgaver: Udgave[]; udgaveForPersonRaekke: Record<string, string> }, redaktoer = false): Promise<PersonDetailData> {
+// delt (personsiden, #622 trin 4): svaret kommer, når teksten er der; navne og kilder følger i SideDetalje's navneSenere og kilderSenere, og en
+// fejl dér står i svaret i stedet for at blive kastet.
+type DetaljeKontekst = { udgaver: Udgave[]; udgaveForPersonRaekke: Record<string, string> };
+export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder?: boolean, udgaveKontekst?: DetaljeKontekst, redaktoer?: boolean): Promise<PersonDetailData>;
+export function fetchPersonDetail(id: string, memberIds: string[], hentKilder: boolean, udgaveKontekst: DetaljeKontekst | undefined, redaktoer: boolean, delt: true): Promise<SideDetalje>;
+export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder = false, udgaveKontekst?: DetaljeKontekst, redaktoer = false, delt = false): Promise<SideDetalje> {
   const ids = memberIds && memberIds.length ? memberIds : [id];
   const numIds = ids.map(Number).filter((n) => !Number.isNaN(n));
   return (async () => {
@@ -453,7 +519,14 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
       (e) => { console.warn('[public] personens billeder kunne ikke hentes:', e); return { media: [], mediaFejl: true }; },
     );
     void mediaSenere.then((svar) => { billeder = svar; koblingerKendt(); });
-    const [narr, rels, , rpcVersions, factRows, kladder, stedSvar] = await Promise.all([
+    const relationer = getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
+      .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate']).order('id'));
+    // Navnene og kilderne begynder straks, men bølgen nedenfor venter ikke på dem (#622 trin 4).
+    const embeder = relationer.then((r) => hentEmbeder(r, forventedeEmbeder(r)));
+    const kilder = hentKilder ? fetchProveniens(numIds) : Promise.resolve([] as SourceRef[]);
+    const navne = efterTeksten(embeder, 'embeder og besiddelser');
+    const kildeDel = efterTeksten(kilder, 'kilderne');
+    const [narr, rels, , rpcVersions, fakta, kladder, stedSvar] = await Promise.all([
       // V1 keeps its existing fallback query.  At contract v2 this query is
       // never issued: event text is available only through the v2 RPC.
       usesV2
@@ -461,8 +534,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         : supabase.from('narrative').select('id,subjekt_id,tekst,source_id,source:source_id(slags,aar,udgave)')
           .eq('subjekt_type', 'person').in('subjekt_id', numIds)
           .eq('privat', false).order('id', { ascending: true }),
-      getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
-        .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate']).order('id')),
+      relationer,
       billederAfklaret,
       // The contract version, not an RPC error, selects the reader.  A v2
       // failure rejects the complete biography fetch and never reaches v1.
@@ -488,7 +560,12 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
       // B11: fakta med kilde for alle medlems-id'er; null = fejl (sektionen siger det, resten står).
       Promise.resolve()
         .then(() => rpcClient.rpc!('public_person_facts', { p_person_ids: numIds }))
-        .then((res) => (!res || res.error || !Array.isArray(res.data) ? null : (res.data as PublicPersonFactRow[])))
+        .then(async (res) => {
+          if (!res || res.error || !Array.isArray(res.data)) return null;
+          const rows = res.data as PublicPersonFactRow[];
+          // Med fakta, ikke bagefter: kildeteksten afgør, hvilken udgave et faktum hører til.
+          return { rows, fritekstKilde: await fetchFritekstKilde(rows) };
+        })
         // .catch, ikke then(_, fejl): også et kast i selve svarbehandlingen må kun ramme fakta-sektionen.
         .catch(() => null),
       usesV2 && redaktoer ? fetchRedaktionKladder(numIds) : Promise.resolve([] as BioSourceVersionV2[]),
@@ -524,56 +601,31 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
       ? (selectDefaultPublicBioSourceVersionV2((rpcVersions ?? []) as BioSourceVersionV2[])
         ?? selectDefaultPublicBioSourceVersionV2(kladder))?.narrativeText ?? ''
       : bioVersions[0]?.narrativeText ?? '';
-    const orgIds = rels.filter((r) => r.objekt_type === 'organisation').map((r) => r.objekt_id);
-    // Databasevagterne (ESTATE_SAMMENLAGT_HAR_KOBLINGER/ESTATE_ER_SAMMENLAGT) sikrer, at en besiddelse aldrig peger på et
-    // sammenlagt gods, så personsiden bruger id'erne direkte (ingen ekstra rundtur).
-    const estIds = rels.filter((r) => r.objekt_type === 'estate').map((r) => r.objekt_id);
-    // Navne og redaktørens kildetekster i samme bølge (ingen ekstra seriel rundtur for personsiden).
-    const [{ org: orgNavn, estate: estNavn, estateIkkeGods }, fritekstKilde] = await Promise.all([
-      resolveOrgEstateNames(orgIds, estIds),
-      factRows ? fetchFritekstKilde(factRows) : Promise.resolve({} as Record<string, string[]>),
-    ]);
-    // Dedup ved union over foldede medlemmer: samme embede/gods fra to medlems-poster → én.
-    // Kronologisk (#444): med to medlemsposter (1939 og 2018-20) kom rækkerne i blandet orden, så kammerherre 1774 stod
-    // før kammerjunker 1766. Sorteringsåret er periodens startår; »s.å. …« og tom periode arver fra embedet lige før i
-    // samme post (rels er i id-orden = bogens orden). Ukendt år til sidst; sorteringen er stabil. Samme regel som mobilen.
-    const UDEN_AAR = 99999;
-    const embedeAar = embedeAarTaeller();
-    const offices = dedupBy(
-      rels.filter((r) => r.objekt_type === 'organisation').map((r) => ({
-        aar: embedeAar(String(r.subjekt_id), r.periode_raw),
-        office: {
-          label: embedeEtiket(embedeLabel(r.rolle, orgNavn.get(String(r.objekt_id))), r.period_type) || `#${r.objekt_id}`,
-          period: r.periode_raw ?? '',
-          rolle: r.rolle ?? null,
-        },
-      })),
-      (x) => `${x.office.label}|${x.office.period}`,
-    ).sort((a, b) => (a.aar ?? UDEN_AAR) - (b.aar ?? UDEN_AAR)).map((x) => x.office);
-    const estates = dedupBy(
-      // Kun besiddelser (ejer, medejer, panthaver); en forpagter eller lejer er ikke en besiddelse. Perioden bæres med, og
-      // samme person + gods + periode er én række, men to perioder på samme gods bevares begge.
-      rels.filter((r) => r.objekt_type === 'estate' && erBesiddelse(r.rolle) && !estateIkkeGods.has(String(r.objekt_id))).map((r) => ({
-        id: String(r.objekt_id), navn: estNavn.get(String(r.objekt_id)) || `#${r.objekt_id}`, personId: String(r.subjekt_id), period: periodeTekst(r.periode_raw ?? ''),
-      })),
-      (e) => `${e.personId}|${e.id}|${e.period}`,
-    );
-    const sources = hentKilder ? await fetchProveniens(numIds) : [];
+    const factRows = fakta?.rows ?? null;
     const facts = factRows ? buildPersonFacts(factRows) : []; // forældet i web — brug faktaInput/byggUdgaveFakta
     const faktaInput: UdgaveFaktaInput | null = factRows
       ? {
         rows: factRows,
         udgaver: udgaveKontekst?.udgaver ?? [],
         udgaveForPersonRaekke: udgaveKontekst?.udgaveForPersonRaekke ?? {},
-        fritekstKilde,
+        fritekstKilde: fakta?.fritekstKilde ?? {},
         slukketEnighed: SLUKKET_ENIGHED,
         stedForFakta: stedSvar ?? {},
       }
       : null;
     const nu: BilledSvar | null = billeder ?? (antalBilleder > 0 ? null : { media: [], mediaFejl: false });
-    return {
-      bio, bioVersions, offices, estates, ...(nu ?? { media: null, mediaSenere }), sources, facts,
+    const tekst = {
+      bio, bioVersions, ...(nu ?? { media: null, mediaSenere }), facts,
       factsError: factRows === null, stederUkendt: stedSvar === null || !faktaInput, faktaInput,
+    };
+    if (!delt) return { ...tekst, ...await embeder, sources: await kilder };
+    const forventet = forventedeEmbeder(rels);
+    const embederNu = navne.nu() ?? (forventet.offices.length || forventet.estates.length ? null : { offices: [], estates: [] });
+    const kilderNu = kildeDel.nu();
+    return {
+      ...tekst,
+      ...(embederNu ?? { offices: null, estates: null, forventet, navneSenere: navne.senere.then((v): NavneSvar => ({ offices: v?.offices ?? null, estates: v?.estates ?? null, navneFejl: !v })) }),
+      ...(kilderNu ? { sources: kilderNu } : { sources: null, kilderSenere: kildeDel.senere.then((v): KildeSvar => ({ sources: v, kilderFejl: !v })) }),
     };
   })();
 }

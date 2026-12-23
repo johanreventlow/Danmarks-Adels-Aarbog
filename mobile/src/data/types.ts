@@ -6,8 +6,7 @@
 // typer (Aux, Raw-rækker loaderen alene bruger, media-typer, normaliserings-helpers)
 // defineres lokalt. Core's Model er et SUPERSET (valgfrie lag som lineage/geo); mobilen sætter 6e-lagene
 // (lineage, sourcesBy, udgaver, linjeRaekkerBy, bogNrBy) via data/udgaveLag.ts.
-import { KONFIDENS_VALUES } from '@daa/core';
-import type { Koen, Konfidens, SourceRef, VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
+import type { Koen, SourceRef, VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 
 export { KONFIDENS_VALUES, KONFIDENS_RANK } from '@daa/core';
 export type {
@@ -118,10 +117,9 @@ export type RawMedia = {
 };
 export type RawArms = { id: number | string; blasonering: string | null; note: string | null };
 
+// normalizeKonfidens bor sammen med familiebyggeren i @daa/core (#622).
+export { normalizeKonfidens } from '@daa/core';
 // Normalisér rå streng-værdier fra basen til de typede unioner (ukendt → null).
-export function normalizeKonfidens(k: string | null | undefined): Konfidens {
-  return k != null && (KONFIDENS_VALUES as readonly string[]).includes(k) ? (k as Konfidens) : null;
-}
 export function normalizeKoen(k: string | null | undefined): Koen {
   return k === 'mand' || k === 'kvinde' ? k : null;
 }

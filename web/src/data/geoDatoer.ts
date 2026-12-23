@@ -1,5 +1,5 @@
-import { BESIDDELSE_ROLLER, datoRaekkerTilGeoDatoer, getAll, type GeoDato, type GeoEjerskab } from '@daa/core';
-import type { supabase } from '../supabase';
+import { BESIDDELSE_ROLLER, datoRaekkerTilGeoDatoer, getAll, type CollapseResult, type GeoDato, type GeoEjerskab, type RawFact } from '@daa/core';
+import type { Sb } from './forside/kilder';
 
 type Id = string | number;
 type Konklusion = Parameters<typeof datoRaekkerTilGeoDatoer>[1][number];
@@ -12,7 +12,7 @@ type EjerskabsRaekke = Omit<GeoEjerskab, 'relationId' | 'personId' | 'estateId'>
 const BID = 200;
 const bidder = (liste: string[]) => Array.from({ length: Math.ceil(liste.length / BID) }, (_, i) => liste.slice(i * BID, (i + 1) * BID));
 
-export async function hentGeoDatoer(sb: typeof supabase, factIds: Id[]): Promise<Record<string, GeoDato>> {
+export async function hentGeoDatoer(sb: Sb, factIds: Id[]): Promise<Record<string, GeoDato>> {
   const ids = [...new Set(factIds.map(String))];
   try {
     // Bidderne pr. tabel hentes samtidig: hver forespørgsel er lille, og kortet venter ikke på ti runder i træk.
@@ -31,7 +31,7 @@ export async function hentGeoDatoer(sb: typeof supabase, factIds: Id[]): Promise
   }
 }
 
-export async function hentGeoDetaljer(sb: typeof supabase, factIds: Id[]): Promise<Record<string, string>> {
+export async function hentGeoDetaljer(sb: Sb, factIds: Id[]): Promise<Record<string, string>> {
   const ids = [...new Set(factIds.map(String))];
   try {
     const raekker = (await Promise.all(bidder(ids).map((bid) => getAll<{ fact_id: Id; detalje: string | null }>(() =>
@@ -44,7 +44,50 @@ export async function hentGeoDetaljer(sb: typeof supabase, factIds: Id[]): Promi
   }
 }
 
-export async function hentGeoEjerskaber(sb: typeof supabase): Promise<GeoEjerskab[]> {
+// Samme detaljer, spurgt på personerne, så de kan hentes samtidig med deres stedfakta i stedet for bagefter (#622). null: kunne ikke spørges.
+export async function hentPersonDetaljer(sb: Sb, personIds: number[]): Promise<Record<string, string> | null> {
+  try {
+    const { data, error } = await sb.from('fact_steddetalje').select('fact_id,detalje,fact!inner(subjekt_id)')
+      .eq('fact.subjekt_type', 'person').in('fact.subjekt_id', personIds);
+    if (error || !Array.isArray(data)) return null;
+    return Object.fromEntries((data as unknown as { fact_id: Id; detalje: string }[]).map((r) => [String(r.fact_id), r.detalje]));
+  } catch {
+    return null;
+  }
+}
+
+const DATERBARE_PERSONFAKTA = new Set(['dåb', 'begravelse', 'bisættelse']);
+
+// Datoer og detaljer til de stedfakta, der giver et punkt, for de personer og familier, læseren kan se. Fødsels- og dødsår kendes fra personen selv.
+export async function hentGeoTider(sb: Sb, facts: readonly RawFact[], { db, canonicalIdById }: Pick<CollapseResult, 'db' | 'canonicalIdById'>):
+Promise<{ datoer: Record<string, GeoDato>; detaljer: Record<string, string> }> {
+  const synligePersoner = new Set(db.persons.map((p) => p.id));
+  const synligeFamilier = new Set(db.unions
+    .filter((u) => synligePersoner.has(u.p1) || (u.p2 != null && synligePersoner.has(u.p2)))
+    .map((u) => u.id.replace(/^f/, '')));
+  const datoFactIds: Id[] = [];
+  const detaljeFactIds: Id[] = [];
+  for (const f of facts) {
+    if (f.id == null) continue;
+    const type = f.faktatype?.toLowerCase() ?? '';
+    const subjekt = String(f.subjekt_id);
+    if (f.subjekt_type === 'person' && synligePersoner.has(canonicalIdById[subjekt] ?? subjekt)) {
+      if (DATERBARE_PERSONFAKTA.has(type)) {
+        datoFactIds.push(f.id);
+        detaljeFactIds.push(f.id);
+      } else if (type === 'fødsel' || type === 'død') {
+        detaljeFactIds.push(f.id);
+      }
+    } else if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) {
+      datoFactIds.push(f.id);
+      detaljeFactIds.push(f.id);
+    }
+  }
+  const [datoer, detaljer] = await Promise.all([hentGeoDatoer(sb, datoFactIds), hentGeoDetaljer(sb, detaljeFactIds)]);
+  return { datoer, detaljer };
+}
+
+export async function hentGeoEjerskaber(sb: Sb): Promise<GeoEjerskab[]> {
   try {
     const rows = await getAll<EjerskabsRaekke>(() => sb.from('relation')
       .select('id,subjekt_id,objekt_id,ejerperiode_start_min,ejerperiode_start_max,ejerperiode_end_min,ejerperiode_end_max,ejerperiode_type')

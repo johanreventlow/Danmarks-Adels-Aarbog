@@ -9,11 +9,17 @@ export * from './pickPreferredBio';
 export * from './bioVersions';
 export * from './relationship';
 export * from './collapseSameAs';
+export { leveaarForGruppe } from './leveaar';
+export type { LivsRaekke } from './leveaar';
+export { erLaesefejl, LAESER_TEKST, laeserVirkning, maalForBedreOplysning, sesPaaSiden, visningsFaktum } from './redaktionSvar';
+export type { BedreMaal, LaeserVirkning, NyPaastand } from './redaktionSvar';
 export * from './placementCoordinates';
 export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
 export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, PersonFactView } from './personFacts';
 export { byggUdgaveFakta, ogsaaSomTekst, stedForFaktaFraRaekker, udgaveForRaekker, udgaverKunMedStedfakta, udgaverMedFakta } from './editionFacts';
 export type { KunIUdgave, OgsaaSom, StedForFakta, StedForFaktum, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+export { byggRedaktionsLinjer } from './redaktionsLinjer';
+export type { RedaktionsLinje, Rettemaal, StedMaal } from './redaktionsLinjer';
 export * from './editionSelector';
 export * from './factEquality';
 export { erRelativDato, oploesRelativDato } from './relativeDates';
@@ -21,6 +27,7 @@ export type { OploesValg } from './relativeDates';
 export { visDato } from './visDato';
 export * from './sammeSomPreflight';
 export * from './buildFamilyGraph';
+export * from './familier';
 export * from './buildGeo';
 export * from './stedEtiket';
 export * from './stedRelativ';
@@ -79,6 +86,7 @@ export type {
   ModelPerson,
   ModelIndexes,
   Model,
+  FamilieModel,
   Lineage,
   SourceRef,
   LinjeEntry,
@@ -102,6 +110,8 @@ export { byggFoedenavne, kanoniskeFoedenavne } from './foedenavn';
 export * from './sletVej';
 export * from './mediaVisning';
 export * from './embedeEtiket';
+// Ikke `export *`: søgningen har allerede en GodsRaekke (soeg.ts).
+export { godsLinjer, samlEmbeder } from './embeder';
 // 6e-projektionen (linjer, udgaver, kilder) — flyttet fra web/src/data (mobil-paritet, batch 3).
 export * from './lineage';
 export * from './linjeRaekker';
@@ -118,6 +128,7 @@ export * from './udgaveUenig';
 export * from './faktaVisning';
 // Slægtskab som kontekst over navnet og »Er vi i familie?«-teksterne — flyttet fra web/src/data (mobil-paritet, batch 7).
 export * from './slaegtskab';
+export * from './sammeSomRetning';
 export * from './estates';
 export * from './ejerforhold';
 export * from './omSlaegten';

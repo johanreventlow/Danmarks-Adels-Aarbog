@@ -2,6 +2,58 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: importen finder bogens børneklausul ved at se, hvilken klausul der omslutter henvisningen (7b, blokken `import-maaling`, 2026-12-23)
+
+Målekørslen på en prod-kopi viste, at importen ikke kunne oprette en eneste familie med børn, og at én kontrol var for langsom. Testene var grønne, fordi fixturen gav
+serveren præcis de tal og det køn, den selv ventede. Blokken `import-maaling` retter tre funktioner ([runbook](runbooks/2026-12-23-7b-maaling-ddl.md)); ingen ny grant.
+
+1. **Ukendt køn i en børnehenvisning er gyldigt.** »2 børn« siger ikke, om det er sønner eller døtre. `private.relation_child_ref` har altid svaret `null`, men parrets formkontrol
+   (`private.foraeldre_par_vaerdi_ok`) krævede tekst. Kun `sex` er lempet; tal, sandt/falsk og et manglende felt afvises stadig.
+2. **Klausulen er den ene, der omslutter henvisningen.** Importens spænd er kun selve henvisningen (»2 børn: femte slægtled, II, nr. 4–5«), målt i forekomstens tekst.
+   Databasens klausul er ofte hele afsnittet, og dens `char_from`/`char_to` tæller fra kildetekstens begyndelse. De to talsæt mødes kun ved et tilfælde. Opslaget bruger nu
+   klausulens `post_char_from`/`post_char_to`, som tæller i postens tekst, og kræver præcis én klausul: ingen er `FAMILY_CREATE_KLAUSUL_UKENDT`, flere er
+   `FAMILY_CREATE_KLAUSUL_FLERTYDIG`. At de to tekster er ens på stedet, kontrolleres hver gang (`FAMILY_CREATE_KLAUSUL_TEKST`); efter en rettet kildetekst kan de være
+   forskellige. Reglen står i den nye private hjælper `private.boerneklausul_observation`.
+   - Eksportens mønster tager et mellemrum med foran »Søn:«, når der intet antal står. Det mellemrum ligger mellem to klausuler, så hjælperen ser bort fra blanktegn først i
+     spændet. Alternativet, at rette mønsteret, ville ændre alle allerede beregnede spænd og godkendelser.
+   - Den fundne klausul bruges kun som fortolkningens kilde (den, læseren ser på familien). Hverken bindingens sha eller fortrydelsen afhænger af den.
+3. **Den gældende binding slås op i stedet for at blive ledt frem.** `private.assertion_binding_current` har fået én ekstra betingelse: fortolkningsnøglen skal være
+   promotionens egen. Den gjaldt i forvejen, men stod på en måde, hvor databasen sorterede hele fortolkningstabellen for hvert kald. Svaret er det samme i alle grene
+   (`tests/sql/test-binding-gaeldende.sql` holder den gamle krop op mod den nye). Funktionen bruges også af redaktionens forslag og af kildetekst-revisionen; de bliver
+   hurtigere og svarer som før.
+
+Fixturerne i importtestene bygger nu spændet som eksporten: i postens tekst og altid som et ægte udsnit af klausulen, og `ref` regnes med serverens egen funktion.
+
+**Kendt rest (ikke rettet her):** eksportens mønster er grådigt. Står der to henvisninger i samme post uden en lang tankestreg imellem (fx »Søn: … nr. 6 … 2 børn: … nr. 7«),
+bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. Intet bliver forkert, men der kan komme flere kort end nødvendigt.
+
+## REVIEW 39: teknisk helhedsreview af kode, database og drift (2026-12-23)
+
+> Rapport: [review 39](reviews/39-teknisk-helhedsreview-2026-12-23.md). Fundene følges i #860.
+
+Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 10 er et forslag, ikke en beslutning. Fund til redaktionens
+etape 3-7 står i afsnit 11 og bør læses, før de planer skrives. Valg, der venter på projektejeren, står i #423.
+
+**Redaktørens synsvinkel er bevidst udeladt** (projektejeren 23/12): den gennemgås i review 40, når redaktionens etape 2 er bygget (#552).
+
+## BESLUTTET: gæster kan hente én persons kreds i ét kald (#622 trin 4, 2026-12-23)
+
+> Design: [personsiden henter kun sine egne data](superpowers/specs/2026-12-22-egne-data-622-design.md), felter og regler:
+> [planen for del B](superpowers/plans/2026-12-22-egne-data-622-del-b.md).
+
+- **To nye funktioner for `anon` og `authenticated`:** `public_person_kreds(bigint)` og `public_person_koordinater_for(bigint[])`. De erstatter
+  læsning, gæster allerede har gennem tabellerne og `public_person_source_coordinates()`, og viser ikke mere. Når web og app kommer bag
+  betaling, lukkes de sammen med tabellerne.
+- **Kredsen er `SECURITY INVOKER` og har ingen egen synlighedsregel:** tabellernes regler afgør hver række. Føj aldrig en kopi af reglen til den.
+  Hjælpefunktionen er `SECURITY DEFINER`, fordi de gemte slægtled ligger i `private`; den har samme gate som den fulde liste, også for
+  linjernes stiftere. Er stifteren skjult, sendes den næste synlige post i linjen.
+- **Aldrig et afkortet svar:** over 10 led `samme_som` eller 600 personer giver fejl `22023`, og klienten henter den fulde model.
+- **Stifternes orden står tre steder:** i indekset `ix_person_kilde_koordinat_stifter` og i opslagets to grene (gemt og regnet forfra). Ændres
+  den ét sted, skal den ændres alle tre; verify-enheden bliver ellers rød. Uden indekset sorteres hele tabellen i hvert kald.
+- Henter `loadModel` en ny kolonne eller et nyt filter, skal kredsen følge med. `web/src/data/__tests__/kredsKolonner.test.ts` bliver rød, når
+  kaldene ikke længere er dem, `tests/fixtures/person-kreds-622.json` er lavet med; `tests/sql/test-person-kreds-622.sh` kræver, at databasen
+  svarer som filen.
+
 ## BESLUTTET: forælder-barn-krydstjekket i 5c-1 godkender et barn, der passer med den ene af to forældre i linjen (2026-12-23)
 
 > Projektejeren 23/12 (#423 punkt 13), aftalt med 7b-sessionen.
@@ -296,6 +348,28 @@ kun dækket af tests.
 (»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og 1 måned + år. Dertil 1 opløst relativ dato med en
 læsefejl i dagen. I 2 påstande står den ene dato i kort form og den anden ordret.
 
+## BESLUTTET: redaktionen som ét samlet interface — etape 2-7, og læserne ser redaktionens oplysninger (#552, 2026-12-23)
+
+> Projektejerens ja 23/12. Design: [ét samlet interface](superpowers/specs/2026-12-23-redaktion-samlet-interface-design.md).
+> Afløser rækkefølgen fra 22/12. Intet er bygget endnu; reglerne gælder først, når de er i prod.
+
+**Retningen.** Ét arbejdsbord til alle slags poster, et fælles overblik og »Ret« ved linjerne på læsersiden. Menuen er Overblik, Personer,
+Godser, Steder, Billeder og Mere, med søgning altid synlig. De gamle skærme lukkes én ad gangen efter særskilt ja.
+
+**Rækkefølgen.** 2: personen. 3: overblik og ny menu. 4: godser og familier. 5: organisationer, våben, linjer og kilder. 6: uenige udgaver og
+mulige dubletter. 7: mobilens redaktion. Etape 3-7 får hver sit eget design.
+
+**Læserne ser redaktionens oplysning under bogens ord, med kilde (2c).** Ændrer 12/11, hvor redaktionens valg kun sås i navnet øverst. Bogens
+ord er uændret og står øverst. Oplysningen vises, uanset hvilken udgave læseren har valgt. Navn, fødenavn og tilnavn er undtaget.
+Redaktørens frie kildetekst vises for læserne og gennemses af projektejeren først.
+
+**En registreret kilde, der ikke er en DAA-udgave, vises som »Kilde: …« uden ⓘ.** Ændrer 1/12 for de kilder; »jf. …« gælder fortsat for DAA.
+
+**Mobilens »+ Tilføj hverv«** åbnes igen i 2e med kilde og bogens ordlyd, ikke først med resten af mobilen (ændrer 22/12).
+
+**»Sammenlign udgaver« bliver ikke et fast værktøj.** 15/11 står. Siden lukkes, når koblingerne er afklaret og publiceringen har en ny plads,
+efter særskilt ja.
+
 ## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
 
 > Projektejerens ja 22/12. Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
@@ -399,7 +473,7 @@ grundlagets sha. `aarstal` er stadig alle år. Feltet findes kun, når der er s�
 eller afklaret siden kortet. Hvilke `person.*`-felter der giver årstal, er uændret. Signaturerne er de samme, så de tre kaldere (`red_apply_reimport_person_from_persona`,
 `red_apply_reimport_spouse_create`, `check_import_regel`) er ikke ændret. Python-spejlet (`build_import_manifest.doedsgrundlag`) følger med i PR #786.
 
-Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).
+Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) blev forældet her; den er rettet med blokken `import-maaling` (2026-12-23).
 
 ## BESLUTTET: bogens udsagn kan ikke slettes, men redaktionens egne ejerforhold kan trækkes tilbage (#552, 2026-12-20)
 

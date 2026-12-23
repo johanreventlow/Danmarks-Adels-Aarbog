@@ -3,7 +3,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { buildModel, type AppPerson } from '@daa/core';
 import { describe, expect, it, vi } from 'vitest';
-import type { PersonDetailData } from '../../data/public';
+import type { PersonDetailData, SideDetalje } from '../../data/public';
 import type { Model } from '../../data/types';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
@@ -68,6 +68,36 @@ describe('DetailPanel (genvej)', () => {
     vis({ model: { ...model, byId: { '60': { ...model.byId['60'], years: '', title: '' } } } as Model, detail: null });
     expect(screen.queryByText(/Livsdatoer ikke angivet/)).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('Henter …');
+  });
+});
+
+describe('besiddelsernes navne kommer efter teksten (#622)', () => {
+  const uden = (antal: number, o: Partial<SideDetalje> = {}): SideDetalje => ({ ...detail, offices: null, estates: null,
+    forventet: { offices: [], estates: detail.estates.slice(0, antal).map(({ id, personId, period }) => ({ id, personId, period })) }, ...o });
+
+  it('på vej: »Henter …«, én gang; så står de i resuméet', () => {
+    const { rerender } = vis({ detail: uden(5) });
+    expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual(['Henter …']);
+    expect(screen.getByText('Amtmand.')).toBeTruthy();
+    rerender(<DetailPanel model={model} focusId="60" detail={detail} backName={null} onBack={vi.fn()} onRelate={vi.fn()} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText(/Rixdorf, Schönweide/)).toBeTruthy();
+  });
+
+  it('kunne ikke hentes: det siges, og »Prøv igen« henter dem igen', () => {
+    const onRetry = vi.fn();
+    vis({ detail: uden(5, { navneFejl: true }), onRetry });
+    expect(screen.getByRole('alert').textContent).toBe('Besiddelserne kunne ikke hentes. Prøv igen');
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('en person uden besiddelser får hverken ventetid eller fejl, selv om embederne mangler', () => {
+    const { rerender } = vis({ detail: uden(0) });
+    expect(screen.queryByRole('status')).toBeNull();
+    rerender(<DetailPanel model={model} focusId="60" detail={uden(0, { navneFejl: true })} backName={null} onBack={vi.fn()} onRelate={vi.fn()} onRetry={vi.fn()} />);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

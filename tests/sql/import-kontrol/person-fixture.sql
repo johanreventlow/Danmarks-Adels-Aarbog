@@ -155,6 +155,20 @@ BEGIN
     'persona_placement',CASE WHEN coalesce((p_spec->>'pp')::boolean,false) THEN to_jsonb(v_pp) ELSE 'null'::jsonb END);
 END $$;
 
+-- Børneklausulens spænd, som importen måler det (foraeldre_par_eksport.sql): 0-baserede, halvåbne offsets i FOREKOMSTENS tekst, ikke klausulens
+-- char_from/char_to (offsets i renditionen; posterne her begynder ved 1000). p_udsnit er bogens henvisning, som den står præcis én gang i teksten
+-- (evt. med mellemrummet foran); uden p_udsnit er spændet klausulen uden sit sidste tegn, så det altid er et ægte udsnit af klausulen.
+CREATE FUNCTION pg_temp.pf_spaend(p_obs uuid,p_udsnit text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_o private.source_observation%ROWTYPE; v_t text; v_fra integer;
+BEGIN
+  SELECT * INTO STRICT v_o FROM private.source_observation WHERE id=p_obs;
+  IF p_udsnit IS NULL THEN RETURN jsonb_build_object('char_from',v_o.post_char_from,'char_to',v_o.post_char_to-1); END IF;
+  SELECT oc.verbatim_text INTO STRICT v_t FROM private.source_record_occurrence oc WHERE oc.id=v_o.occurrence_id;
+  v_fra:=strpos(v_t,p_udsnit)-1;
+  IF v_fra<0 OR strpos(substr(v_t,v_fra+2),p_udsnit)>0 THEN RAISE EXCEPTION 'PF_UDSNIT_IKKE_ENTYDIGT: %',p_udsnit; END IF;
+  RETURN jsonb_build_object('char_from',v_fra,'char_to',v_fra+char_length(p_udsnit));
+END $$;
+
 -- Posterne (nøgle: formål). aar/faktum er det, fortolkningerne giver (til dødskortets sha); gate: ny_person | klynge_eget |
 -- klynge_andet | ingen; card: eget | fremmed | ingen (kun uden koordinat); kort: ok | forkert | ingen.
 --   a  stamtavle, regel opfyldt                   b  som a med eksisterende accepteret persona-placering
@@ -265,18 +279,15 @@ BEGIN
       v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','hovedpost','noegle',v_post->>'key','vaerdi',v_spec->'hdisp'));
     END IF;
     -- Task 12 (B37j): B14-par. spec par: [{barn: <nøgle på barnets post, oprettet tidligere i listen>, klausul: <nul-baseret klausulindeks>,
-    -- ref, konfidens, kuld}]. Dispositionens nøgle er <barn record_key>:<forælder record_key>; værdien har ingen id-nøgler.
+    -- ref|udsnit, konfidens, kuld}]. ref er bogens ord, og værdien er serverens egen private.relation_child_ref af dem (som i eksporten); udsnit er
+    -- henvisningen ordret og giver også spændet (pf_spaend). Dispositionens nøgle er <barn record_key>:<forælder record_key>; værdien har ingen id-nøgler.
     IF v_spec ? 'par' THEN
       FOR v_aeg IN SELECT value FROM jsonb_array_elements(v_spec->'par') LOOP
         v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','foraeldre_par',
           'noegle',(v_res->(v_aeg->>'barn')->>'key')||':'||(v_post->>'key'),
           'vaerdi',jsonb_build_object('klausuler',jsonb_build_array(jsonb_build_object(
-              'occurrence_key',v_post->>'occurrence_key',
-              'char_from',(SELECT o.char_from FROM private.source_observation o WHERE o.id=(v_post->'clauses'->>((v_aeg->>'klausul')::integer))::uuid),
-              'char_to',(SELECT o.char_to FROM private.source_observation o WHERE o.id=(v_post->'clauses'->>((v_aeg->>'klausul')::integer))::uuid),
-              'ref',CASE WHEN jsonb_typeof(v_aeg->'ref')='object' THEN v_aeg->'ref'
-                    ELSE jsonb_build_object('count',2,'gen_local',NULL,'gen_through',NULL,'nr_from',NULL,'nr_to',NULL,'section',NULL,
-                                            'sex','mand','uncertain',false) END)),
+              'occurrence_key',v_post->>'occurrence_key','ref',private.relation_child_ref(coalesce(v_aeg->>'udsnit',v_aeg->>'ref')))
+              ||pg_temp.pf_spaend((v_post->'clauses'->>((v_aeg->>'klausul')::integer))::uuid,v_aeg->>'udsnit')),
             'input_sha256',pg_temp.rygrad_sha('par-'||(v_aeg->>'barn')||p_nr),'konfidens',coalesce(v_aeg->>'konfidens','sikker'),
             'kuld',coalesce(v_aeg->'kuld','null'::jsonb))));
       END LOOP;

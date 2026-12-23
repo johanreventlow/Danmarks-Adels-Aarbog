@@ -61,7 +61,7 @@
 - [ ] **Step 1:** `gh pr list --state merged --search "etape 1 in:title" --limit 5` viser PR 3 som merget. Er den ikke det, stoppes her.
 - [ ] **Step 2:** Lav worktree med EnterWorktree fra opdateret main og gren `feat/redaktion-etape2-samlet-web`. Kør `npm ci` og de tre pakkers tests; alle er grønne.
 - [ ] **Step 3:** Kontrollér, at disse navne findes i main med samme form. Afviger en, rettes planens Interfaces, før Task 1 begynder: `run(change, titel, {refresh, kastFejl, kastKildeFejl, noegle})`, `gemOplysning`, `visKvittering`, `begyndSkrivning`, `forladSikkert`, `skriveRevision`, `useUgemt`, `useMeldGemt`, `KildeFelt`/`kildeValgKlar`/`kildeTilAendring`, `byggOcrPaastand`/`kanRetteLaesefejl`, `retOcrFelt(input, noegle)`, `HistorikPanel({type,id,revision,dryRun,fortryd})`, `HANDLINGER_MED_FORTRYD`.
-- [ ] **Step 4:** Opret GitHub-issuet »Redaktion etape 4: Personen samlet på mobil« med link til spec afsnit 7. Nummeret bruges i PR'ens »mobil:«-linje.
+- [ ] **Step 4:** Opret GitHub-issuet »Redaktion etape 7: Personen samlet på mobil« med link til spec afsnit 7. Nummeret bruges i PR'ens »mobil:«-linje.
 
 ---
 

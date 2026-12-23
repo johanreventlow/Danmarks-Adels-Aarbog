@@ -194,6 +194,53 @@ describe('useBookmarks — hentefejl (review 37 W12)', () => {
   });
 });
 
+// #622 trin 4: på en personside lander den fulde model (og dens id-kort) i baggrunden. Siden må ikke kunne se det.
+describe('useBookmarks — id-kortet lander efter listen', () => {
+  const kort = { kopi: 'kanon' };
+  const start = async (gemt: string[]) => {
+    rows = gemt.map((person_id) => ({ user_id: 'u1', person_id }));
+    const r = renderHook(({ map, uid }: { map: Record<string, string>; uid: string }) => useBookmarks(uid, map), { initialProps: { map: IDENTITY_CANON, uid: 'u1' } });
+    await waitFor(() => expect(r.result.current.ready).toBe(true));
+    return r;
+  };
+
+  it('has() svarer det samme, mens listen hentes igen', async () => {
+    const { result, rerender } = await start(['kopi']);
+    expect(result.current.has('kopi')).toBe(true);
+    rerender({ map: kort, uid: 'u1' });
+    expect(result.current.ready).toBe(false);
+    expect(result.current.has('kopi')).toBe(true);
+    expect(result.current.has('kanon')).toBe(true);
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.has('kopi')).toBe(true);
+  });
+
+  it('en anden bruger arver ikke den forriges bogmærker i has()', async () => {
+    const { result, rerender } = await start(['kopi']);
+    rows = [];
+    rerender({ map: IDENTITY_CANON, uid: 'u2' });
+    expect(result.current.has('kopi')).toBe(false);
+  });
+
+  it('et tryk, mens listen hentes igen, fjerner bogmærket i stedet for at gemme det en gang til', async () => {
+    const { result, rerender } = await start(['kopi']);
+    rerender({ map: kort, uid: 'u1' });
+    act(() => result.current.toggle('kanon'));
+    expect(result.current.has('kanon')).toBe(false);
+    await waitFor(() => expect(rows).toEqual([]));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.has('kanon')).toBe(false);
+  });
+
+  it('det id, der er gemt, fjernes, også når det er en kopi', async () => {
+    const { result, rerender } = await start(['kopi']);
+    rerender({ map: kort, uid: 'u1' });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    act(() => result.current.toggle('kanon'));
+    await waitFor(() => expect(rows).toEqual([]));
+  });
+});
+
 describe('buildBookmarkList', () => {
   const reventlow = person('1', 'Anders Reventlow', 1700);
   const ahlefeldt = person('2', 'Bertha Ahlefeldt', 1650);

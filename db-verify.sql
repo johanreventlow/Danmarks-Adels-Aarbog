@@ -13133,17 +13133,19 @@ BEGIN
   RAISE NOTICE 'OK: trin 6c-3a — afstemningskvitteringen er tilføj-kun og lukket, writeren er privat';
 END $verify_6c3a$;
 
--- Redaktøren ser levende (decisions 2026-11-13, blokken redaktoer-ser-levende): de tre læse-RPC'er bag personsiden har
--- en redaktør-gren og beholder gæsternes gate; »offentlig«-hjælperne afhænger ikke af kalderen (de bærer gæsternes
+-- Redaktøren ser levende (decisions 2026-11-13, blokken redaktoer-ser-levende): de læse-RPC'er bag personsiden, der er
+-- SECURITY DEFINER, har en redaktør-gren og beholder gæsternes gate; »offentlig«-hjælperne afhænger ikke af kalderen (de bærer gæsternes
 -- policies); haendelse har det additive redaktion_read-lag.
 -- #622 trin 3: koordinat-RPC'en læser den gemte tabel eller regner forfra; gaten står i begge grene (enheden slaegtled-gemt-622).
+-- #622 trin 4: hjælpefunktionen public_person_koordinater_for har samme gate (enheden person-kreds-622).
 DO $verify_redaktoer_ser_levende$
 DECLARE f regprocedure; v_def text; v_gate text;
 BEGIN
   FOR f,v_gate IN SELECT to_regprocedure(x.sig),x.gate FROM (VALUES
       ('public.public_person_facts(bigint[])','public.entitet_offentlig(''person'',fa.subjekt_id)'),
       ('public.public_family_sources(bigint[])','public.family_offentlig(b.fam)'),
-      ('public.public_person_source_coordinates()','public.entitet_offentlig(''person'',k.person_id)')) x(sig,gate) LOOP
+      ('public.public_person_source_coordinates()','public.entitet_offentlig(''person'',k.person_id)'),
+      ('public.public_person_koordinater_for(bigint[])','public.entitet_offentlig(''person'',k.person_id)')) x(sig,gate) LOOP
     IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktoer-ser-levende: en læse-RPC mangler'; END IF;
     v_def:=pg_get_functiondef(f);
     IF NOT (SELECT prosecdef FROM pg_proc WHERE oid=f)
@@ -13778,7 +13780,8 @@ BEGIN
     ('narrative_record_contract_version()'), ('person_daa_narrative_publication_allowed(bigint)'),
     ('person_offentlig(bigint)'), ('public_family_sources(bigint[])'), ('public_haendelse_feed(text, integer, integer)'),
     ('public_person_bio_source_versions(bigint[])'), ('public_person_bio_source_versions_v2(bigint[])'),
-    ('public_person_facts(bigint[])'), ('public_person_source_coordinates()'),
+    ('public_person_facts(bigint[])'), ('public_person_koordinater_for(bigint[])'), ('public_person_kreds(bigint)'),
+    ('public_person_source_coordinates()'),
     ('public_person_source_coordinates_samlet()'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
     ('slaegtsnavn_suffiks_match(text, text)'), ('source_trykt_side(bigint, text)')),
   forventet(l) AS (
@@ -16045,7 +16048,7 @@ BEGIN
     ('public.red_import_daekning(uuid)','ca6688ebcee6614e3bbddb9c3b149a14','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','9d3f00a98c7953820bd5d60608a2cf11','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- red_apply_reimport_spouse_create pinnes i enheden import-l1b-rester, der har overskrevet kroppen (vagten mod disponerede vielser).
-    ('private.foraeldre_par_vaerdi_ok(jsonb)','da787e01d95bb92451eac72c35e4de96','search_path=pg_catalog',NULL),
+    -- foraeldre_par_vaerdi_ok pinnes i enheden import-maaling, der har overskrevet kroppen (ref.sex må være null).
     ('private.boerneklausul_binding_state(uuid)','71b33884187f6b0fd6c7ecea3f91563a','search_path=pg_catalog, public, private',NULL),
     ('private.relation_binding_state(uuid)','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private',NULL),
     ('private.family_create_payload_ok(text,jsonb,bigint)','e19816713488ae8e9b5053846b48eb8d','search_path=pg_catalog',NULL),
@@ -16137,7 +16140,7 @@ BEGIN
     ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','68cbe5549b42517b61b0e7582a76a5fe','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','9e9acab6df41c7cb6b0cc2539c29a5bd','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','7f17b9c97732164c1a82e59ea7fcea8b','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','c583cb7c93f7fd3633562b8ed9c9f3e3','search_path=pg_catalog, public, private, extensions','authenticated'),
+    -- red_apply_reimport_family_create pinnes i enheden import-maaling, der har overskrevet kroppen (klausulen, der omslutter spændet).
     ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
@@ -16913,3 +16916,159 @@ BEGIN
   RAISE NOTICE 'OK: navn-rens — rensningen er kun for redaktionen, hjælperne er lukkede, og loggen springer ordlisten over';
 END $verify_navn_rens$;
 -- END-VERIFY navn-rens
+
+-- BEGIN-VERIFY person-kreds-622
+-- ===== Personens kreds i ét kald (#622 trin 4, del B) =====
+-- Læser kun, bortset fra punkt 4, der rulles tilbage og springes over i en skrivebeskyttet transaktion. Indholdet bevises på opdigtede data i
+-- tests/sql/test-person-kreds-622.sh.
+DO $verify_person_kreds_622$
+DECLARE
+  v_kreds regprocedure:=to_regprocedure('public.public_person_kreds(bigint)');
+  v_hjaelp regprocedure:=to_regprocedure('public.public_person_koordinater_for(bigint[])');
+  v_f regprocedure; v_def text; v_sql text; v_ids bigint[]; v_nogle bigint[]; v_n bigint; v_id bigint; v_svar jsonb; v_skriv text:='';
+BEGIN
+  IF v_kreds IS NULL OR v_hjaelp IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — en af de to funktioner mangler'; END IF;
+  -- 1. Form og adgang.
+  FOREACH v_f IN ARRAY ARRAY[v_kreds,v_hjaelp] LOOP
+    IF NOT (SELECT p.provolatile='s' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog'] AND l.lanname='plpgsql'
+              FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid=v_f) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — % skal være plpgsql, STABLE og have search_path=pg_catalog',v_f;
+    END IF;
+    IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — % skal kunne kaldes af anon og authenticated og ingen andre',v_f;
+    END IF;
+  END LOOP;
+  -- Kredsen læser som kalderen og kun de tabeller, kalderen selv kan læse; den har ingen egen synlighedsregel.
+  IF (SELECT prosecdef FROM pg_proc WHERE oid=v_kreds)
+     OR (SELECT prosrc ~* 'private\.|_offentlig|current_rolle|narrative|citation' FROM pg_proc WHERE oid=v_kreds) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — public_person_kreds skal være SECURITY INVOKER uden egen synlighedsregel';
+  END IF;
+  -- Hjælpefunktionen læser private.*; samme adgangskontrol for id-listen og for stifterne, både fra den gemte tabel og fra det beregnede.
+  v_def:=pg_get_functiondef(v_hjaelp);
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid=v_hjaelp)
+     OR strpos(v_def,'t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE')=0
+     OR regexp_count(v_def,'\(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\)')<>3
+     OR regexp_count(v_def,'IF \(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\) THEN\s+v_stiftere:=')<>1
+     OR regexp_count(v_def,'>\(v_kilde,v_linje\)\s+AND \(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\)\s+ORDER BY')<>1
+     OR regexp_count(v_def,'EXIT WHEN NOT FOUND;\s+v_stiftere:=')<>1 OR regexp_count(v_def,'\mINTO k\M')<>1 OR regexp_count(v_def,'v_stiftere:=v_stiftere')<>2
+     OR strpos(v_def,'WHERE k.person_id=ANY(v_ids) AND (v_red OR public.entitet_offentlig(''person'',k.person_id))')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — public_person_koordinater_for skal være SECURITY DEFINER med gaten for både id-liste og stiftere';
+  END IF;
+  -- Indekset bag stifteropslaget: gyldigt og i præcis den orden, begge grene spørger i. Ellers sorteres hele tabellen for hver linje.
+  IF regexp_count(regexp_replace(v_def,'\mx\.','k.','g'),'ORDER BY k\.source_id,k\.legacy_line_code COLLATE "C",k\.generation_local NULLS LAST,\(k\.printed_number '
+       'IS NOT NULL\),k\.printed_number,\s+coalesce\(k\.printed_number_label,k\.printed_number::text,''''\) COLLATE "C",k\.person_id\M')<>2 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — stifterne skal findes i compareLineHead-orden i begge grene';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid=to_regclass('private.ix_person_kilde_koordinat_stifter') AND i.indisvalid AND i.indisready
+       AND NOT i.indisunique AND pg_get_indexdef(i.indexrelid)='CREATE INDEX ix_person_kilde_koordinat_stifter ON private.person_kilde_koordinat USING btree '
+         '(source_id, legacy_line_code COLLATE "C", generation_local, ((printed_number IS NOT NULL)), printed_number, '
+         'COALESCE(printed_number_label, (printed_number)::text, ''''::text) COLLATE "C", person_id) WHERE (legacy_line_code <> ''''::text)') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — indekset ix_person_kilde_koordinat_stifter mangler eller er et andet';
+  END IF;
+  -- 2. Lofter: id-listen prøves, de to i kredsen kræver data og prøves i testen.
+  BEGIN
+    PERFORM * FROM public.public_person_koordinater_for(array_fill(-1::bigint,ARRAY[601]));
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — 601 id''er blev ikke afvist';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    IF SQLERRM<>'PERSON_KREDS_STOR' THEN RAISE; END IF;
+  END;
+  PERFORM * FROM public.public_person_koordinater_for(array_fill(-1::bigint,ARRAY[600]));
+  v_def:=pg_get_functiondef(v_kreds);
+  IF strpos(v_def,'IF v_led>10 THEN RAISE EXCEPTION ''PERSON_KREDS_LED'' USING ERRCODE=''22023''; END IF;')=0
+     OR strpos(v_def,'IF cardinality(v_kreds)>600 THEN RAISE EXCEPTION ''PERSON_KREDS_STOR'' USING ERRCODE=''22023''; END IF;')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — kredsens lofter er ændret';
+  END IF;
+
+  -- 3. Som gæst, uden en redaktørs id fra sessionen: samme koordinater for id-listen som i det fulde svar, aldrig en række, det fulde svar ikke
+  -- har, og uden en liste præcis den første post i hver kildes linjer i det fulde svar (compareLineHead-orden). Talt med dubletter. Listen
+  -- rummer også personer, gæsten ikke kan se.
+  v_ids:=ARRAY(SELECT id FROM public.person ORDER BY id LIMIT 600);
+  v_nogle:=v_ids[1:20];
+  v_sql:=$q$WITH stifter AS MATERIALIZED (SELECT DISTINCT ON (f.source_id,f.legacy_line_code COLLATE "C") f.* FROM public.public_person_source_coordinates() f
+       WHERE f.legacy_line_code<>'' ORDER BY f.source_id,f.legacy_line_code COLLATE "C",f.generation_local NULLS LAST,(f.printed_number IS NOT NULL),
+         f.printed_number,coalesce(f.printed_number_label,f.printed_number::text,'') COLLATE "C",f.person_id)
+    SELECT count(*) FROM (
+      (SELECT * FROM public.public_person_koordinater_for($1) EXCEPT ALL SELECT * FROM public.public_person_source_coordinates())
+      UNION ALL (SELECT * FROM public.public_person_source_coordinates() f WHERE f.person_id=ANY($1) EXCEPT ALL SELECT * FROM public.public_person_koordinater_for($1))
+      UNION ALL (SELECT * FROM public.public_person_koordinater_for('{}') EXCEPT ALL SELECT * FROM stifter)
+      UNION ALL (SELECT * FROM stifter EXCEPT ALL SELECT * FROM public.public_person_koordinater_for('{}'))) d$q$;
+  SELECT id INTO v_id FROM public.person WHERE NOT public.entitet_offentlig('person',id) ORDER BY id LIMIT 1;
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  EXECUTE v_sql INTO v_n USING v_ids;
+  IF v_n=0 THEN EXECUTE v_sql INTO v_n USING v_nogle; END IF;
+  IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — koordinaterne afviger fra gæstens fulde svar (% rækker)',v_n; END IF;
+  -- Ukendt, tom og skjult person giver alle NULL.
+  IF public.public_person_kreds(NULL) IS NOT NULL OR public.public_person_kreds(-622622622) IS NOT NULL OR public.public_person_kreds(v_id) IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — en person, gæsten ikke kan se, giver et svar';
+  END IF;
+  SELECT id INTO v_id FROM public.person ORDER BY id LIMIT 1;
+  IF v_id IS NOT NULL THEN
+    v_svar:=public.public_person_kreds(v_id);
+    IF (v_svar->>'version')::int IS DISTINCT FROM 1 OR (v_svar->>'person_id')::bigint IS DISTINCT FROM v_id
+       OR NOT v_svar->'personer' @> jsonb_build_array(jsonb_build_object('id',v_id)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — kredsen mangler personen selv';
+    END IF;
+  END IF;
+  RESET ROLE;
+
+  -- 4. Det samme, mens tabellen venter på at blive bygget om.
+  IF current_setting('transaction_read_only')='on' THEN v_skriv:=' (ombygning ikke prøvet: skrivebeskyttet)';
+  ELSE
+    BEGIN
+      UPDATE private.koordinat_tilstand SET version='person-kreds-622';
+      SET LOCAL ROLE anon;
+      EXECUTE v_sql INTO v_n USING v_nogle;
+      RAISE EXCEPTION 'VERIFY_PERSON_KREDS_ROLLBACK';
+    EXCEPTION WHEN raise_exception THEN
+      RESET ROLE;
+      IF SQLERRM<>'VERIFY_PERSON_KREDS_ROLLBACK' THEN RAISE; END IF;
+    END;
+    IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — koordinaterne afviger under ombygning (% rækker)',v_n; END IF;
+  END IF;
+  RAISE NOTICE 'OK: person-kreds-622 — kredsen læser som kalderen, koordinaterne og stifterne er dem i gæstens fulde svar, og lofterne står%',v_skriv;
+END
+$verify_person_kreds_622$;
+-- END-VERIFY person-kreds-622
+
+-- BEGIN-VERIFY import-maaling
+-- 7b L1b efter målekørslen: de fire funktioner med krop, SECURITY, search_path og EXECUTE, og tre opslag uden data (sex null er tilladt, andet end
+-- tekst og null er ikke; et ukendt id er ikke en gældende binding). Adfærden bevises i tests/sql/test-import-rygrad.sql (gruppen familie) og
+-- tests/sql/test-binding-gaeldende.sql.
+DO $verify_import_maaling$
+DECLARE r record; v_proc oid; v_acl text[]; v_ref jsonb:=private.relation_child_ref('2 børn: femte slægtled, II, nr. 4-5');
+  v_par jsonb;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.assertion_binding_current(uuid)','460d531c390b9279ec1a227ca00a1858','search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('private.foraeldre_par_vaerdi_ok(jsonb)','3f13d57da839c8084258b837c4b4b3f5','search_path=pg_catalog',true,ARRAY[]::text[]),
+    ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','01d36253acc3f4f196f947643c7ab231','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
+  ) AS x(sig,md5,cfg,secdef,acl) LOOP
+    v_proc:=to_regprocedure(r.sig);
+    IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — % mangler',r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_proc AND p.prosecdef=r.secdef AND md5(p.prosrc)=r.md5
+                    AND array_to_string(p.proconfig,', ')=r.cfg) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — % har afvigende krop, SECURITY eller search_path',r.sig;
+    END IF;
+    SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+    IF v_acl IS DISTINCT FROM r.acl
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — % har afvigende EXECUTE',r.sig;
+    END IF;
+  END LOOP;
+  v_par:=jsonb_build_object('input_sha256',repeat('a',64),'konfidens','sikker','kuld',NULL,'klausuler',jsonb_build_array(jsonb_build_object(
+    'occurrence_key','verify','char_from',0,'char_to',10,'ref',v_ref)));
+  IF v_ref->'sex' IS DISTINCT FROM 'null'::jsonb OR private.foraeldre_par_vaerdi_ok(v_par) IS NOT TRUE
+     OR private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,sex}','1')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — parrets form passer ikke til relation_child_ref';
+  END IF;
+  IF private.assertion_binding_current('00000000-0000-0000-0000-000000000000') IS NOT FALSE
+     OR EXISTS (SELECT 1 FROM private.boerneklausul_observation('00000000-0000-0000-0000-000000000000',0,1)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — et ukendt id skal give intet';
+  END IF;
+  RAISE NOTICE 'OK: import-maaling — parrets form, børneklausulens opslag og den gældende binding er på plads og lukkede';
+END $verify_import_maaling$;
+-- END-VERIFY import-maaling

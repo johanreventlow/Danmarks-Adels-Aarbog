@@ -4,7 +4,7 @@
 import type { Udgave } from './editionFacts';
 import { udgaveNoteTekst } from './faktaVisning';
 import { datoTeksterUenige, fmtDagDato, udgaveForKilder, type ParKilder } from './vielse';
-import type { Model } from './types';
+import type { FamilieModel } from './types';
 
 export type Skilsmisse = { dateMin: string | null; dateMax: string | null };
 export type Skilsmisser = Record<string, Skilsmisse>;
@@ -37,7 +37,7 @@ export function byggSkilsmisser(
 
 // Parrets skilsmisse: den første skilte familie parret har (samme par kan stå i flere familier, fx samme_som-kopier).
 // Parret er uordnet. undefined = ukendt, null = ikke skilt.
-export function parSkilsmisse(model: Model, a: string, b: string): Skilsmisse | null | undefined {
+export function parSkilsmisse(model: FamilieModel, a: string, b: string): Skilsmisse | null | undefined {
   const s = model.skilsmisser;
   if (s == null) return undefined;
   // unionById bærer id'er før samme_som-foldning; sammenlign på kanoniske id'er.
@@ -58,7 +58,7 @@ export function parSkilsmisse(model: Model, a: string, b: string): Skilsmisse | 
 // Noter om andre udgavers uenige skilsmissedato for samme par (»DAA 1939 skriver: skilt 1883«), pr. ægtefælle. Den viste
 // dato er parSkilsmisses; kendes dens udgave ikke, skrives ingen note. aegteskaber er personens familier i alle udgaver.
 export function skilsmisseNoterPrAegtefaelle(
-  model: Model,
+  model: FamilieModel,
   personId: string,
   aegteskaber: readonly { spouseId: string | null; familyId: string }[],
   udgaver: readonly Udgave[],

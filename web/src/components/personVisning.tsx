@@ -5,16 +5,30 @@ import { useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import { pickPortrait, withUrl } from '../data/media';
-import type { PersonDetailData } from '../data/public';
-import type { Model } from '../data/types';
+import type { SideDetalje } from '../data/public';
+import type { FamilieModel } from '../data/types';
 import { erTekniskLinje } from '../data/lineage';
 import {
   byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
   udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
-  sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter,
+  sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter, type UdgaveFaktaInput,
 } from '@daa/core';
 
-export function usePersonVisning(model: Model, focusId: string, detail: PersonDetailData | null) {
+// Fakta-reglernes grundlag: detaljens rækker med det, modellen ved om personen. Delt med redaktionens samlede side (#552).
+export function byggFaktaInput(model: FamilieModel, focusId: string, detail: SideDetalje | null): UdgaveFaktaInput | null {
+  const faktaInput = detail?.faktaInput;
+  if (!faktaInput) return null;
+  return {
+    // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post)
+    ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
+    // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter)
+    postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: model.byId[focusId]?.koen ?? null,
+    // #543: født i slægten → redaktørens rensede navn på navnelinjen
+    foedtISlaegten: foedtISlaegten(model, focusId),
+  };
+}
+
+export function usePersonVisning(model: FamilieModel, focusId: string, detail: SideDetalje | null) {
   // Udgavevælger (6e-1, spec §5.5): ÉN chip-liste styrer både biografien og fakta-udgaven. Læserens valg er
   // bundet til personen og chippens identitet (art, udgave, post) — ikke til detalje-objektet, så en genhentning for
   // samme person (fx når geo ankommer) bevarer valget. Findes chippen ikke i de aktuelle data, gælder standarden,
@@ -38,17 +52,9 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   const aktivChip: UdgaveChip | null = vaelger.chips[valgtIdx] ?? null;
   // En chip fra en ukendt udgave (fx »label:…« uden udgaveoplysninger) filtrerer intet: alt vises som i dag.
   const valgtUdgave = aktivChip && udgaver.some((u) => u.sourceId === aktivChip.sourceId) ? aktivChip.sourceId : null;
-  // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post)
-  // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter)
   const p = model.byId[focusId] ?? null;
-  const faktaVisning = faktaInput
-    ? byggUdgaveFakta({
-      ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
-      postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: p?.koen ?? null,
-      // #543: født i slægten → redaktørens rensede navn på navnelinjen
-      foedtISlaegten: foedtISlaegten(model, focusId),
-    }, valgtUdgave)
-    : null;
+  const fuldtInput = byggFaktaInput(model, focusId, detail);
+  const faktaVisning = fuldtInput ? byggUdgaveFakta(fuldtInput, valgtUdgave) : null;
   const parents = p ? parentsOf(model, focusId) : [];
   const spouses = p ? (model.indexes.spousesBy[focusId] ?? []) : [];
   const children = p ? childrenOf(model, focusId) : [];
@@ -80,6 +86,9 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   // Godser (spec §5.8) i den valgte udgave — reglen bor i @daa/core (godserIUdgave), som mobilens personskærm også bruger.
   // Samme gods i flere rækker (flere perioder, flere udgaver) vises én gang med alle perioder (godserTilVisning).
   const godser = godserTilVisning(detail?.estates ?? [], faktaInput, udgaver, valgtUdgave);
+  // Besiddelser, hvis navne ikke er slået op (endnu): kun antallet må bruges.
+  const godserUdenNavn = detail && !detail.estates
+    ? godserTilVisning((detail.forventet?.estates ?? []).map((e) => ({ ...e, navn: '' })), faktaInput, udgaver, valgtUdgave).length : 0;
   // »Tidligere udgave« kun når den aktive chips udgave er ældre end standardens (årstal); ukendt år → ingen etiket.
   const standardChip = vaelger.chips[vaelger.standard] ?? null;
   const chipAar = (c: UdgaveChip): number | null => udgaver.find((u) => u.sourceId === c.sourceId)?.aar
@@ -93,7 +102,7 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
     : (detail?.bio ?? '');
   return {
     p, vaelger, valgtIdx, vaelgChip, aktivChip, valgtUdgave, faktaVisning, bioText, tidligereUdgave,
-    parents, spouses, children, linjer, hovedLinjer, hovedLinjeIder, linjeNoter, sources, portrait, gallery, lightboxItems, godser,
+    parents, spouses, children, linjer, hovedLinjer, hovedLinjeIder, linjeNoter, sources, portrait, gallery, lightboxItems, godser, godserUdenNavn,
   };
 }
 

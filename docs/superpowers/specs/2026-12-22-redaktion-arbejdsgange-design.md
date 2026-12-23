@@ -1,5 +1,8 @@
 # Redaktionen efter arbejdet, ikke menuen — design for etape 2-5
 
+> **23/12:** Rækkefølgen i afsnit 4 og forslagene 5.2 og 5.3 er afløst af
+> [ét samlet interface](2026-12-23-redaktion-samlet-interface-design.md), som også oversætter etapenumrene. Afsnit 7 gælder stadig.
+
 Dato: 2026-12-22 · Status: **godkendt af projektejeren 22/12 (etapernes rækkefølge og etape 2; ikke 5.1-5.3)** · Samle-issue: #552 (rører #555, #556, #557, #781)
 Afløser etape 2-5 fra 20/12. Etape 1 ([design](2026-12-20-redaktion-etape1-tillid-design.md)) er uændret.
 Review: byggertjek (Opus) og uafhængigt designreview i to runder (Fable; tre blokerende fund i alt, alle rettet). Derefter 1 plan-review pr. etape.

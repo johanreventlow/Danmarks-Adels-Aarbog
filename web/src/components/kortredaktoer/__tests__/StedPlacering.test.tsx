@@ -271,7 +271,7 @@ describe('StedPlacering', () => {
     expect(mocks.liste).toHaveBeenCalledTimes(2);
   });
 
-  it('en mislykket kortplacering går gennem den fælles genindlæsning af liste, register, Brugt af og afkrydsninger', async () => {
+  it('en mislykket kortplacering går gennem den fælles genindlæsning af liste, register og Brugt af og beholder afkrydsningen (#843)', async () => {
     mocks.brug.mockResolvedValue({
       sted: { id: '3', navn: 'Teststed', type: 'by', parent_id: null, parent_navn: null },
       fakta: [{
@@ -295,8 +295,8 @@ describe('StedPlacering', () => {
     await waitFor(() => expect(mocks.brug.mock.calls.length).toBeGreaterThan(brugKald));
     expect(mocks.liste.mock.calls.length).toBe(listeKald + 1);
     expect(mocks.register.mock.calls.length).toBe(registerKald + 1);
-    expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: /Vælg Testdåb/ })).checked).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
+    expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: /Vælg Testdåb/ })).checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Flyt valgte til…' })).toBeTruthy();
   });
 
   it('slettes stedet under gem, vises fejlen læsbart selv om rækken forsvinder ved genindlæsning', async () => {

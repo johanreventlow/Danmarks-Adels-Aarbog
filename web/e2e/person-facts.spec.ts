@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { PERSONS, SOURCES, TABLE_FIXTURES } from './fixtures';
+import { personKreds, PERSONS, SOURCES, TABLE_FIXTURES } from './fixtures';
 
 // 5c-2 + B11 (spec 2026-10-29 §4.3-4.4, §7): koordinater fra public_person_source_coordinates og fakta fra
 // public_person_facts. Én hermetisk catch-all for ALLE PostgREST-kald (som family-sources.spec.ts), så intet når
@@ -39,6 +39,12 @@ const TO_UDGAVER_BIO = [
 ];
 
 async function mockSupabase(page: Page, kald: { coords: number; legacy: number; facts: unknown[] }, opts: Opts = {}): Promise<void> {
+  const koord = (person_id: number, source_id: number, legacy_line_code: string, printed_number: number, printed_number_label: string) => ({
+    person_id, source_id, legacy_line_code, printed_number, printed_number_label,
+    generation_local: 3, generation_global: 7, kuld_label: null, provenance_kind: 'placement',
+  });
+  const koordinater = [koord(1, 1, 'I', 15, '15a'), ...(opts.toUdgaver ? [koord(4, 1, 'II', 4, '4'), koord(9, 3, 'II', 3, '3')] : [])];
+  const kilder = [...SOURCES, { id: 3, slags: 'DAA-udgave', titel: 'Danmarks Adels Aarbog', udgave: 'DAA 1939', aar: 1939, ekstern: null }];
   await page.route('**/rest/v1/**', async (route) => {
     const url = new URL(route.request().url());
     const sti = url.pathname.split('/rest/v1/')[1] ?? '';
@@ -48,11 +54,10 @@ async function mockSupabase(page: Page, kald: { coords: number; legacy: number; 
     // Kodereview 36 P2: klienten kalder den samlede funktion (ét jsonb-array); rækkefunktionen er kun fallback.
     if (sti === 'rpc/public_person_source_coordinates_samlet' || sti === 'rpc/public_person_source_coordinates') {
       kald.coords++;
-      const koord = (person_id: number, source_id: number, legacy_line_code: string, printed_number: number, printed_number_label: string) => ({
-        person_id, source_id, legacy_line_code, printed_number, printed_number_label,
-        generation_local: 3, generation_global: 7, kuld_label: null, provenance_kind: 'placement',
-      });
-      return svar([koord(1, 1, 'I', 15, '15a'), ...(opts.toUdgaver ? [koord(4, 1, 'II', 4, '4'), koord(9, 3, 'II', 3, '3')] : [])]);
+      return svar(koordinater);
+    }
+    if (sti === 'rpc/public_person_kreds') {
+      return svar(personKreds(route, { koordinater, ...(opts.toUdgaver ? { person: [...PERSONS, PERSON_9], sammeSom: [SAMME_SOM], source: kilder } : {}) }));
     }
     if (sti === 'rpc/public_person_facts') {
       if (opts.forsink) await opts.forsink;
@@ -89,9 +94,7 @@ async function mockSupabase(page: Page, kald: { coords: number; legacy: number; 
     if (opts.toUdgaver && sti === 'relation' && url.searchParams.get('rolle') === 'eq.samme_som') return svar([SAMME_SOM]);
     if (opts.toUdgaver && sti === 'conclusion' && url.searchParams.get('target_type') === 'eq.relation'
       && url.searchParams.get('status') === 'eq.afklaret') return svar([{ target_id: SAMME_SOM.id }]);
-    if (sti === 'source' && opts.toUdgaver) {
-      return svar([...SOURCES, { id: 3, slags: 'DAA-udgave', titel: 'Danmarks Adels Aarbog', udgave: 'DAA 1939', aar: 1939, ekstern: null }]);
-    }
+    if (sti === 'source' && opts.toUdgaver) return svar(kilder);
     return svar(TABLE_FIXTURES[sti.split('?')[0]] ?? []);
   });
 }

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   treeSearch: null as null | { linjeList: { linje: string; navn: string | null }[] },
   detailProps: null as null | { onVisPraesens?: () => void },
   signIn: vi.fn(),
+  rpc: vi.fn(),
   onMidte: undefined as undefined | ((id: string) => void),
 }));
 
@@ -32,6 +33,7 @@ vi.mock('../router', () => ({
   },
 }));
 const locCache = vi.hoisted(() => ({ v: null as { path: string; search: string } | null }));
+vi.mock('../supabase', async () => ({ supabase: (await import('../test/kredsSvar')).klientMed(mocks.rpc) }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
@@ -79,10 +81,15 @@ vi.mock('../components/DetailPanel', () => ({
 import Folgesvend from '../Folgesvend';
 import { hentAlleSider } from '../test/hentSider';
 import { navigate } from '../router';
+import { kredsRpc, personRaekke, raekker } from '../test/kredsSvar';
+import { vogtTilbagefald } from '../test/ingenTilbagefald';
 
 beforeAll(hentAlleSider);
+vogtTilbagefald();
 beforeEach(() => {
   vi.clearAllMocks();
+  // Gæstens personside bruger personens kreds (#622 trin 4), beregnet af de samme personer som modellen.
+  mocks.rpc.mockImplementation(kredsRpc(raekker({ personer: [personRaekke({ id: '1', visning_navn: 'Testperson', visning_doed: '1900' })] })));
   // Panelet i stamtræet (personsiden har egne tests nedenfor).
   window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=1');
   const base = buildModel({
@@ -339,7 +346,7 @@ test('fejler en ny hentning (fx efter login/logout), viser fanen kun værkets na
   fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'red@example.test' } });
   fireEvent.change(screen.getByLabelText('Adgangskode'), { target: { value: 'hemmeligt' } });
   fireEvent.submit(screen.getByRole('dialog'));
-  await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(1)); // gæstens personside hentede ikke modellen
   await waitFor(() => expect(document.title).toBe('Danmarks Adels Aarbog'));
 });
 
@@ -361,6 +368,11 @@ describe('stamtræets fokus', () => {
     window.localStorage.clear();
     mocks.fetchPersonDetail.mockResolvedValue({ bio: 'B', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
     mocks.loadModel.mockResolvedValue(fire());
+    mocks.rpc.mockImplementation(kredsRpc(raekker({
+      personer: ['1', '2', '3', '4'].map((id) => personRaekke({ id, visning_doed: '1900' })),
+      familiemedlemmer: [['1', '1', 'partner'], ['1', '2', 'barn'], ['2', '2', 'partner'], ['2', '3', 'barn'], ['2', '4', 'barn']]
+        .map(([family_id, person_id, rolle]) => ({ family_id, person_id, rolle, ordinal: 1, konfidens: 'sikker' })),
+    })));
   });
 
   test('personsiden flytter ikke stamtræets fokus', async () => {

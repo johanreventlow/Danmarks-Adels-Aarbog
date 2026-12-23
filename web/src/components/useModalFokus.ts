@@ -15,9 +15,11 @@ function fokuserbare(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>(FOKUSERBAR)].filter((el) => !el.hasAttribute('inert'));
 }
 
-export function useModalFokus(ref: RefObject<HTMLElement | null>, opts?: { onEscape?: () => void; startFokus?: RefObject<HTMLElement | null> }) {
+// `ikkeModal`: et panel ved siden af indholdet. Fokus flyttes ind, Esc og tilbagegivelsen virker, men Tab holdes ikke inde.
+export function useModalFokus(ref: RefObject<HTMLElement | null>, opts?: { onEscape?: () => void; startFokus?: RefObject<HTMLElement | null>; ikkeModal?: boolean }) {
   const onEscapeRef = useRef(opts?.onEscape);
-  useEffect(() => { onEscapeRef.current = opts?.onEscape; });
+  const ikkeModalRef = useRef(opts?.ikkeModal);
+  useEffect(() => { onEscapeRef.current = opts?.onEscape; ikkeModalRef.current = opts?.ikkeModal; });
   const startFokus = opts?.startFokus;
 
   useEffect(() => {
@@ -33,13 +35,13 @@ export function useModalFokus(ref: RefObject<HTMLElement | null>, opts?: { onEsc
     const onKey = (e: KeyboardEvent) => {
       if (lagStak[lagStak.length - 1] !== lag) return;
       if (e.key === 'Escape' && onEscapeRef.current) { e.preventDefault(); onEscapeRef.current(); return; }
-      if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab' || ikkeModalRef.current) return;
       const liste = fokuserbare(container);
       if (!liste.length) { e.preventDefault(); container.focus(); return; }
       const foerste = liste[0];
       const sidste = liste[liste.length - 1];
       const aktiv = document.activeElement;
-      if (e.shiftKey && (aktiv === foerste || !container.contains(aktiv))) { e.preventDefault(); sidste.focus(); }
+      if (e.shiftKey && (aktiv === foerste || aktiv === container || !container.contains(aktiv))) { e.preventDefault(); sidste.focus(); }
       else if (!e.shiftKey && (aktiv === sidste || !container.contains(aktiv))) { e.preventDefault(); foerste.focus(); }
     };
     document.addEventListener('keydown', onKey);
