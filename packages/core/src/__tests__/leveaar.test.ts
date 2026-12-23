@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { collapseSameAs } from '../collapseSameAs';
 import { fmtVisningsAar } from '../fields';
 import { leveaarForGruppe, leveaarVirkning } from '../leveaar';
 import type { LivsRaekke, NyDato } from '../leveaar';
-import sager from './fixtures/laeservirkning.json';
+import { livsdatoFelter } from '../livsdatoFelter';
+import type { AppPerson } from '../types';
+import maalt from './fixtures/laeservirkning.json';
 
 const R = (id: string, o: Partial<LivsRaekke> = {}): LivsRaekke => ({ id, foedt: null, doed: null, floruit: null, ...o });
 const aeldreKunDoed = [R('1'), R('2', { doed: '1741' })];
@@ -33,6 +36,13 @@ describe('leveaarVirkning', () => {
   it('en ny dato uden grænser ændrer intet', () =>
     expect(leveaarVirkning(aeldreKunDoed, { id: '1', felt: 'anden-dato', slags: 'opret', min: null, max: null }))
       .toMatchObject({ efter: '† 1741', aendret: false, mistet: [] }));
+  it.each([
+    ['uden min, oven på et floruit', '1730–1747', null, '1750-12-31', 'Nævnes 1730–1750'],
+    ['uden min, på en tom række', null, null, '1750-12-31', 'Nævnes 1750'],
+    ['ombyttede grænser', null, '1750-01-01', '1720-12-31', 'Nævnes 1720–1750'],
+    ['ombyttede grænser, oven på et floruit', '1730', '1750-01-01', '1720-12-31', 'Nævnes 1720–1750'],
+  ])('ny dato %s', (_navn, floruit, min, max, efter) =>
+    expect(leveaarVirkning([R('1', { floruit })], { id: '1', felt: 'anden-dato', slags: 'opret', min, max }).efter).toBe(efter));
   it('en rettet begravelse på en række med floruit kan ikke forudsiges', () =>
     expect(leveaarVirkning([R('1', { floruit: '1747' })],
       { id: '1', felt: 'anden-dato', slags: 'ret', min: '1748-01-01', max: '1748-12-31' }))
@@ -55,6 +65,21 @@ describe('leveaarVirkning', () => {
       .toEqual({ foer: 'Nævnes 1747', efter: '* 1702', aendret: true, mistet: ['floruit'] }));
 });
 
+describe('samme år som collapseSameAs', () => {
+  // Rækkerne gives i tallenes orden; som tekst kommer »10« før »9«, så det er 10's år, læserne ser.
+  it('gruppe med id 1, 9 og 10', () => {
+    const raekker = [R('1'), R('9', { foedt: '2. marts 1709' }), R('10', { doed: '3. maj 1770' })];
+    const persons: AppPerson[] = raekker.map((r) => ({
+      id: r.id, name: 'Eksempel ' + r.id, ...livsdatoFelter(r.foedt, r.doed), floruit: r.floruit,
+      years: fmtVisningsAar(r.foedt, r.doed, r.floruit), title: '', bio: '', privat: false,
+    }));
+    const kanter = [{ alias: '9', canonical: '1' }, { alias: '10', canonical: '1' }];
+    const { db } = collapseSameAs({ persons, unions: [], parentChild: [] }, kanter, new Map());
+    expect(db.persons.map((p) => [p.id, p.years])).toEqual([['1', '† 1770']]);
+    expect(leveaarForGruppe(raekker)).toEqual({ aar: '† 1770', kildeId: '10' });
+  });
+});
+
 describe('én række vises som i loaderen', () => {
   it.each([
     ['fødsel', { foedt: '2 Marts 1702' }, '* 2. marts 1702'],
@@ -69,9 +94,17 @@ describe('én række vises som i loaderen', () => {
 });
 
 // De målte sager fra databasen: forudsigelsen før skrivningen skal ramme det, læserne faktisk ser bagefter.
+type Tilstand = {
+  personer: { id: number; visning_foedt: string | null; visning_doed: string | null; visning_floruit: string | null }[];
+  facts: {
+    person_id: number; fact_id: number; assertion_id: number; faktatype: string; date_min: string | null; date_max: string | null;
+  }[];
+};
+type Sag = { sag: string; foer: Tilstand; efter: Tilstand };
+const sager: Sag[] = maalt;
+
 describe('leveaarVirkning mod de målte sager', () => {
-  type Sag = (typeof sager)[number];
-  const raekker = (personer: Sag['foer']['personer']): LivsRaekke[] =>
+  const raekker = (personer: Tilstand['personer']): LivsRaekke[] =>
     personer.map((p) => ({ id: String(p.id), foedt: p.visning_foedt, doed: p.visning_doed, floruit: p.visning_floruit }));
   const sag = (navn: string): Sag => {
     const s = sager.find((x) => x.sag === navn);
@@ -102,26 +135,34 @@ describe('leveaarVirkning mod de målte sager', () => {
     return { id: String(f.person_id), felt: 'anden-dato', slags, min: f.date_min, max: f.date_max };
   };
 
-  const tjek = (navn: string, ny: NyDato) =>
-    expect(leveaarVirkning(raekker(sag(navn).foer.personer), ny).efter)
-      .toBe(leveaarForGruppe(raekker(sag(navn).efter.personer)).aar);
+  // Leveårene står ordret, så en fejl i formateringen ikke kan ramme både forudsigelsen og facit.
+  const tjek = (navn: string, ny: NyDato, foer: string, efter: string) => {
+    expect(leveaarVirkning(raekker(sag(navn).foer.personer), ny)).toMatchObject({ foer, efter });
+    expect(leveaarForGruppe(raekker(sag(navn).efter.personer)).aar).toBe(efter);
+  };
+
+  const fuld = '* 2. marts 1801 † 3. maj 1870';
+  it.each([
+    ['laest_forkert_doed', fuld, '* 2. marts 1801 † 8. maj 1870'],
+    ['laest_forkert_begge', '† 1860', '† 1860'],
+    ['bedre_doed_begge', '† 1860', '† 1860'],
+    ['bedre_doed', fuld, '* 2. marts 1801 † 4. maj 1870'],
+    ['bedre_to_gange', fuld, '* 2. marts 1801 † 5. maj 1870'],
+    ['tilfoej_foedsel_fjerner_floruit', 'Nævnes 1701', '* 1. jan. 1650'],
+    ['tilfoej_doed_kun_i_aeldre', '† 1755', '† 1755'],
+    ['tilfoej_foedsel_aeldre_har_doed', '† 1755', '* 1690'],
+    ['tilfoej_efter_tilbagetrukket', '* 2. marts 1801', '* 2. marts 1801 † 6. maj 1870'],
+  ])('%s', (navn, foer, efter) => tjek(navn, nyLivsdato(sag(navn)), foer, efter));
 
   it.each([
-    'laest_forkert_doed',
-    'laest_forkert_begge',
-    'bedre_doed_begge',
-    'bedre_doed',
-    'bedre_to_gange',
-    'tilfoej_foedsel_fjerner_floruit',
-    'tilfoej_doed_kun_i_aeldre',
-    'tilfoej_foedsel_aeldre_har_doed',
-    'tilfoej_efter_tilbagetrukket',
-  ])('%s', (navn) => tjek(navn, nyLivsdato(sag(navn))));
-
-  it.each(['tilfoej_begravelse_aeldre_har_doed', 'bedre_begravelse'])('%s', (navn) => tjek(navn, nyAndenDato(sag(navn))));
+    ['tilfoej_begravelse_aeldre_har_doed', '† 1755', 'Nævnes 1755'],
+    ['bedre_begravelse', fuld, fuld],
+  ])('%s', (navn, foer, efter) => tjek(navn, nyAndenDato(sag(navn)), foer, efter));
 
   it('bedre_begravelse_floruit kan ikke forudsiges', () => {
     const s = sag('bedre_begravelse_floruit');
-    expect(leveaarVirkning(raekker(s.foer.personer), nyAndenDato(s)).aendret).toBe('maaske');
+    expect(leveaarVirkning(raekker(s.foer.personer), nyAndenDato(s)))
+      .toEqual({ foer: 'Nævnes 1701', efter: null, aendret: 'maaske', mistet: [] });
+    expect(leveaarForGruppe(raekker(s.efter.personer)).aar).toBe('Nævnes 1703');
   });
 });
