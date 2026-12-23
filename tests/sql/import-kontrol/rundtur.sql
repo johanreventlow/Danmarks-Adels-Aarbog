@@ -52,8 +52,17 @@ END $$;
 \echo RUNDTUR_HASH tilstand_S0 :t_s0
 
 -- ===== S1: skrevet (hele S8 gennem de rigtige writere, committet) =====
+\ir :ir/tillaeg-hjaelpere.sql
 BEGIN;
 SELECT pg_temp.ak_alt(1)::text AS s_json \gset
+-- import-l1b-rester (d): et tillæg i kørsel 1 (dødskort for en ubunden ægtefælle-persona), så skelet.sql har set det.
+-- Kæden kører tillægget FØR red_import_skrevet, mens importen er åben. Fixturen ak_alt sætter derimod status skrevet direkte (den har ikke
+-- dækningsgrundlaget til red_import_skrevet), så testen sætter statussen tilbage til delvist skrevet omkring tillægget og derefter frem igen:
+-- samme tilstand som kæden har ved tillægget, ikke en anden vej gennem writeren.
+UPDATE private.creation_import SET status='delvist skrevet' WHERE id=(:'s_json'::jsonb->>'import')::uuid;
+SELECT pg_temp.tx_tillaeg(:'s_json'::jsonb,'rt-t1',1,jsonb_build_array(jsonb_build_object('art','doedsgrundlag',
+  'noegle',(:'s_json'::jsonb)#>>'{records,fm-v#1,persona_key}','vaerdi',jsonb_build_object('valg','afdoed','grundlag_sha256',pg_temp.rygrad_sha('rt-kort'))))) IS NOT NULL AS tillaeg1 \gset
+UPDATE private.creation_import SET status='skrevet' WHERE id=(:'s_json'::jsonb->>'import')::uuid;
 SELECT (:'s_json'::jsonb)->>'import' AS imp, (:'s_json'::jsonb)->'personer' AS personer1, (:'s_json'::jsonb)->>'familie' AS familie1 \gset
 COMMIT;
 \echo import :imp
@@ -102,6 +111,9 @@ BEGIN;
 SELECT public.red_genaabn_import(:'imp'::uuid) IS NOT NULL AS genaabnet \gset
 SELECT pg_temp.rygrad_godkend(:'imp'::uuid,'rt-g2',(:'s_json'::jsonb)->'payload') IS NOT NULL AS godkendt2 \gset
 SELECT pg_temp.vi_alt_igen(:'s_json'::jsonb,'rt-2')::text AS s2_json \gset
+-- Og et i kørsel 2 (nyt=1 i skelet.sql: nye skeletrækker er tilladt, når skrivelisten har en INSERT i vinduet).
+SELECT pg_temp.tx_tillaeg(:'s_json'::jsonb,'rt-t2',2,jsonb_build_array(jsonb_build_object('art','doedsgrundlag',
+  'noegle',(:'s_json'::jsonb)#>>'{records,fm-v#1,persona_key}','vaerdi',jsonb_build_object('valg','afdoed','grundlag_sha256',pg_temp.rygrad_sha('rt-kort'))))) IS NOT NULL AS tillaeg2 \gset
 -- som ak_alt: fixturen har ikke dækningsgrundlaget til red_import_skrevet (egen test); statusgenvejen er den samme som i
 -- test-import-fortryd.sql (s8_genkoersel_efter_genaabn).
 UPDATE private.creation_import SET status='skrevet' WHERE id=:'imp'::uuid;

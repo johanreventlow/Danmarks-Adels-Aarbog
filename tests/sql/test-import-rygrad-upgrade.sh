@@ -78,6 +78,10 @@ udsnit db-migrations.sql "-- BEGIN import-fortryd-l1b" "-- END import-fortryd-l1
   fail "fortryd-blokken mangler eller er dubleret"
 q "$dbp" -1 -f "$tmp/deploy-fortryd.sql"
 q "$dbp" -1 -f "$tmp/deploy-fortryd.sql"
+# import-l1b-rester (indeks og fortrydelsessættet) ligger også i schema.sql og i den fulde verify; læg den oven på fortryd-basen.
+udsnit db-migrations.sql "-- BEGIN import-l1b-rester" "-- END import-l1b-rester" > "$tmp/deploy-rester.sql" ||
+  fail "rester-blokken mangler eller er dubleret"
+q "$dbp" -1 -f "$tmp/deploy-rester.sql"
 groen "$dbp"
 katalog "$dbp" "$tmp/tredje"
 bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/tredje"

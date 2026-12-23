@@ -2146,6 +2146,11 @@ BEGIN
             'input_sha256',encode(extensions.digest(v_cr::text,'sha256'),'hex')));
         PERFORM pg_temp.preview_clone('private.identity_control_run',format('id=%L',purge_test.u('kontrolkoersel')),
           jsonb_build_object('id',v_run,'candidate_run_id',v_cr));
+        -- import-l1b-rester (e): en importgate-kørsel (import-gate-*) efter rank-kørslen er aldrig kildens gældende kørsel, så kontrolkørslen står stadig som
+        -- gældende (advarslen kontrolkoersel_failer for passed nedenfor hviler på det).
+        PERFORM pg_temp.preview_clone('private.source_persona_identity_candidate_run',format('id=%L',purge_test.u('kandidatkoersel')),
+          jsonb_build_object('id',gen_random_uuid(),'run_seq',(SELECT max(run_seq)+1 FROM private.source_persona_identity_candidate_run),
+            'generator_version','import-gate-2','input_sha256',encode(extensions.digest(v_cr::text||'gate','sha256'),'hex')));
         IF v_path=1 THEN
           PERFORM pg_temp.preview_clone('private.identity_control_sample',format('id=%L',purge_test.u('stikproeve_X1')),
             jsonb_build_object('id',gen_random_uuid(),'control_run_id',v_run,'mapping','{"1":"S"}'::jsonb,'expected','S'));

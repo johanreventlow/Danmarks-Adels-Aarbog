@@ -357,3 +357,25 @@ describe('RelateView: svaret læses op (R38-30)', () => {
     expect(screen.getByTestId('slaegtskab-svar').textContent).toContain(screen.getByRole('heading', { level: 2 }).textContent);
   });
 });
+
+describe('udgaverne er uenige om moderen (R38-11)', () => {
+  const uenig = (b: string) => [
+    { child: b, parent: 'o', union: 'f1' }, { child: b, parent: 'a', union: 'f1', konfidens: 'omstridt' as const, udgaveUenig: { sourceIds: ['3'] } },
+    { child: b, parent: 'o', union: 'f2' }, { child: b, parent: 'b', union: 'f2', konfidens: 'omstridt' as const, udgaveUenig: { sourceIds: ['1'] } }];
+  const m = {
+    ...buildModel({
+      persons: [P('o', 'Otto Prøve', '', 'mand'), P('a', 'Anna Testrup', '', 'kvinde'), P('b', 'Birte Opdigt', '', 'kvinde'), P('x', 'Bent Prøve', '', 'mand'), P('y', 'Carl Prøve', '', 'mand')],
+      unions: [{ id: 'f1', p1: 'o', p2: 'a', p2_name: null, year: null }, { id: 'f2', p1: 'o', p2: 'b', p2_name: null, year: null }],
+      parentChild: [...uenig('x'), ...uenig('y')],
+    }),
+    udgaver: [{ sourceId: '1', aar: 2018, label: 'DAA 2018-20' }, { sourceId: '3', aar: 1939, label: 'DAA 1939' }],
+  } as unknown as Model;
+
+  it('svaret er »Brødre« uden »Dobbelt« og »Omstridt«, og forklaringen står under svaret og siges højt', () => {
+    vis({ model: m, relA: 'x', relB: 'y' });
+    const tekst = 'Udgaverne er uenige om moderen til Bent Prøve og Carl Prøve. DAA 1939: Anna Testrup · DAA 2018-20: Birte Opdigt.';
+    expect(screen.getByRole('heading', { name: 'Brødre' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Resultat' })).getByText(tekst)).toBeTruthy();
+    expect(screen.getByTestId('slaegtskab-svar').textContent).toBe(`Brødre. Bent Prøve og Carl Prøve. ${tekst}`);
+  });
+});

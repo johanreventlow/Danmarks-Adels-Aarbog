@@ -74,7 +74,13 @@ q "$dbp" -1 -f "$tmp/deploy.sql"
 groen "$dbp"
 katalog "$dbp" "$tmp/anden"
 cmp -s "$tmp/foerste" "$tmp/anden" || fail "anden kørsel ændrede kataloget"
-bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/anden"
+# import-l1b-rester (indeks og fortrydelsessættet) ligger også i schema.sql, db-verify.sql og testgrupperne nedenfor; læg den oven på
+# fortryd-basen, før kataloget sammenlignes med den friske base.
+udsnit db-migrations.sql "-- BEGIN import-l1b-rester" "-- END import-l1b-rester" > "$tmp/deploy-rester.sql" ||
+  fail "rester-blokken mangler eller er dubleret"
+q "$dbp" -1 -f "$tmp/deploy-rester.sql"
+katalog "$dbp" "$tmp/tredje"
+bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/tredje"
 
 for db in "$dbf" "$dbp"; do
   for gruppe in begin_uaendret overgang_startstatus overgang_kun_et_element replay_gammel_koersel_afvist \

@@ -1,4 +1,4 @@
-import { computeRelationship, slaegtskabsKontekst, vejTrin, type Model, type ModelPerson, type VejTrin } from '@daa/core';
+import { computeRelationship, slaegtskabsKontekst, uenighedsTekst, vejTrin, type Model, type ModelPerson, type VejTrin } from '@daa/core';
 import { selectMeId, type State } from '@/store/useStore';
 import { linjeTekst, slaegtskabsLinje } from './slaegtskabsLinje';
 
@@ -16,7 +16,7 @@ export type SammenlignTrin = VejTrin & { aegteskab?: true };
 export type SammenlignSvar =
   | { art: 'foer-valg' }
   | { art: 'samme'; til: ModelPerson; svar: string }
-  | { art: 'blod'; til: ModelPerson; svar: string; trin: SammenlignTrin[] }
+  | { art: 'blod'; til: ModelPerson; svar: string; trin: SammenlignTrin[]; uenighed?: string }
   | { art: 'aegteskab'; til: ModelPerson; svar: string; trin: SammenlignTrin[] }
   | { art: 'ingen'; til: ModelPerson; svar: 'Ingen blodsforbindelse i Aarbogen' };
 
@@ -41,7 +41,9 @@ export function sammenlignSvar(
 
   const rel = computeRelationship(model, fraId, til.id);
   if (rel.found) {
-    return { art: 'blod', til, svar: rel.label, trin: rel.lines[0] ? vejTrin(rel.lines[0]) : [] };
+    const linje = rel.lines[0];
+    const uenighed = linje ? uenighedsTekst(model, linje) : null;
+    return { art: 'blod', til, svar: rel.label, trin: linje ? vejTrin(linje) : [], ...(uenighed ? { uenighed } : {}) };
   }
 
   const kontekst = slaegtskabsKontekst(model, fraId, til.id);
