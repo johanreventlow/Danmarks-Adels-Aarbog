@@ -29,7 +29,7 @@ standardværdi. Scriptet viser kun tal, OK-linjer og koder. **Send aldrig filern
 nulevende.
 
 Blokkens udtræk (præcis ét par `-- BEGIN import-maaling` / `-- END import-maaling` i `db-migrations.sql`) har SHA-256
-  `0f572cd513da221021955c8537b090ea9b20c5c0821f46b2819729aefbdf7812`.
+  `9486688e0a4134fe9f5cb85ab01982296361289dcdb31b04adc325c206722ec2`.
 Scriptet kontrollerer den og de fire andre filers sum, før det opretter en forbindelse.
 
 ## 2. Udrulning, trin for trin

@@ -35314,7 +35314,7 @@ $$;
 REVOKE ALL ON FUNCTION private.family_barn_ordinal(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- import-maaling: børneklausulens observation. Importens spænd (foraeldre_par_eksport.sql) er offsets i forekomstens tekst og dækker kun bogens
--- henvisning (»3 børn: femte slægtled, II, nr. 4-6«); databasens klausul er ofte hele afsnittet. Klausulens char_from/char_to er offsets i
+-- henvisning (»2 børn: femte slægtled, II, nr. 4-6«); databasens klausul er ofte hele afsnittet. Klausulens char_from/char_to er offsets i
 -- renditionen og kan ikke bruges her; post_char_from/post_char_to er offsets i helpostens tekst, som er forekomstens. At de to tekster virkelig er
 -- ens på stedet (de er det ikke efter en kildetekst-revision), siger samme_tekst. Et mellemrum først i spændet må ligge mellem to klausuler:
 -- eksportens mønster tager det med, når der intet antal står foran ordet. Funktionen svarer med ALLE omsluttende klausuler; kalderen kræver én.
