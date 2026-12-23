@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { EJERFORHOLD_ROLLER, ejerforholdKanGemmes, godsFejlTekst } from '../ejerforhold';
 
@@ -43,5 +45,33 @@ describe('godsFejlTekst', () => {
   });
   it('null ved intet match', () => {
     expect(godsFejlTekst('noget andet')).toBeNull();
+  });
+});
+
+describe('godsFejlTekst: embeder (#552)', () => {
+  // Databasens egne beskeder; redaktøren må ikke se koder eller id'er.
+  const FEJL: Array<[string, string]> = [
+    ['EMBEDE_ROLLE: et embede skal have en rolle', 'Skriv en rolle. Ord, som systemet selv bruger, fx »afbildet«, kan ikke bruges.'],
+    ['EMBEDE_PERIODE: perioden »s.å.« indeholder intet årstal', 'Perioden mangler et årstal. Skriv et årstal, eller lad feltet stå tomt.'],
+    ['EMBEDE_PERIODE: perioden »1760-1750« slutter før den starter', 'Perioden slutter, før den starter. Ret årstallene, og gem igen.'],
+    ['EMBEDE_CITAT_TOMT: et embede skal have bogens formulering som citat', 'Skriv bogens ordlyd, før du gemmer.'],
+    ['KILDE_UKENDT: kilden 900001 findes ikke (side »12«)', 'Der mangler en gyldig kilde. Vælg en kilde, og gem igen.'],
+    ['ORGANISATION_FINDES_IKKE: organisation 900001 findes ikke', 'Organisationen findes ikke længere. Hent siden igen, og vælg en anden.'],
+    ['RELATION_FINDES_IKKE: relation 900001 findes ikke', 'Forbindelsen findes ikke længere. Hent siden igen.'],
+    ['EMBEDE_FORKERT_SLAGS: relation 900001 er person → estate og ikke et embede (person → organisation)', 'Det er ikke et embede og kan ikke rettes her.'],
+    ['EMBEDE_KILDE_UKLAR: den valgte påstand for embede 900001 har 2 citationer; præcis én kræves',
+      'Embedet har ikke én entydig kilde og kan ikke rettes. Er det dit eget, så fjern det, og tilføj det igen med kilde.'],
+    ['EMBEDE_AENDRET_IMENS: embedet er ændret af en anden, siden du åbnede det', 'Embedet er ændret, siden du åbnede det, så intet er gemt. Hent siden igen, og prøv på ny.'],
+    ['EMBEDE_FORVENTNING_MANGLER: rolle, periode_raw, period_type og valgt_assertion_id skal alle være med', 'Intet er gemt. Hent siden igen, og prøv på ny.'],
+    ['EMBEDE_UAENDRET: embede 900001 har allerede denne rolle, periode og »nævnt som«', 'Der er ikke ændret noget, så intet er gemt. Ret rollen, perioden eller »nævnt som«.'],
+  ];
+  for (const [besked, tekst] of FEJL) {
+    it(besked.split(':')[0], () => expect(godsFejlTekst(besked)).toBe(tekst));
+  }
+  it('hver embede- og organisationskode i databasen har sin egen sætning', () => {
+    const schema = readFileSync(fileURLToPath(new URL('../../../../schema.sql', import.meta.url)), 'utf-8');
+    const koder = new Set([...schema.matchAll(/RAISE EXCEPTION '((?:EMBEDE|ORGANISATION)_[A-Z_]+):/g)].map((m) => m[1]));
+    expect(koder.size).toBeGreaterThan(8);
+    for (const k of koder) expect(godsFejlTekst(`${k}: intern tekst 900001`), k).not.toContain('intern tekst');
   });
 });

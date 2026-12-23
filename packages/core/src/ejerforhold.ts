@@ -17,9 +17,30 @@ export function ejerforholdKanGemmes(f: {
   return !!f.personId && f.rolle !== '' && f.sourceId !== null && f.sourceId !== '' && f.citat.trim() !== '';
 }
 
+// Egne sætninger, hvor databasens forklaring nævner id'er og feltnavne (#552).
+const EGNE_FEJL: Readonly<Record<string, string>> = {
+  EMBEDE_ROLLE: 'Skriv en rolle. Ord, som systemet selv bruger, fx »afbildet«, kan ikke bruges.',
+  EMBEDE_PERIODE: 'Perioden mangler et årstal. Skriv et årstal, eller lad feltet stå tomt.',
+  EMBEDE_CITAT_TOMT: 'Skriv bogens ordlyd, før du gemmer.',
+  EMBEDE_FORKERT_SLAGS: 'Det er ikke et embede og kan ikke rettes her.',
+  EMBEDE_KILDE_UKLAR: 'Embedet har ikke én entydig kilde og kan ikke rettes. Er det dit eget, så fjern det, og tilføj det igen med kilde.',
+  EMBEDE_AENDRET_IMENS: 'Embedet er ændret, siden du åbnede det, så intet er gemt. Hent siden igen, og prøv på ny.',
+  EMBEDE_FORVENTNING_MANGLER: 'Intet er gemt. Hent siden igen, og prøv på ny.',
+  EMBEDE_UAENDRET: 'Der er ikke ændret noget, så intet er gemt. Ret rollen, perioden eller »nævnt som«.',
+  ORGANISATION_FINDES_IKKE: 'Organisationen findes ikke længere. Hent siden igen, og vælg en anden.',
+  RELATION_FINDES_IKKE: 'Forbindelsen findes ikke længere. Hent siden igen.',
+  KILDE_UKENDT: 'Der mangler en gyldig kilde. Vælg en kilde, og gem igen.',
+};
+
 // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — returnér forklaringen uden koden, ellers null.
 export function godsFejlTekst(message: string): string | null {
-  const m = /\b(?:ESTATE_[A-Z_]+|EJERFORHOLD_[A-Z_]+|KILDE_[A-Z_]+|PERSON_FINDES_IKKE|RELATION_BOGENS_UDSAGN|STED_AENDRET_IMENS|GODS_AENDRET_IMENS): ([^\n]+)/.exec(message);
+  const egen = /\b(EMBEDE_[A-Z_]+|ORGANISATION_[A-Z_]+|RELATION_FINDES_IKKE|KILDE_UKENDT): ([^\n]+)/.exec(message);
+  if (egen && EGNE_FEJL[egen[1]]) {
+    // EMBEDE_PERIODE har to årsager.
+    if (egen[1] === 'EMBEDE_PERIODE' && egen[2].includes('slutter før')) return 'Perioden slutter, før den starter. Ret årstallene, og gem igen.';
+    return EGNE_FEJL[egen[1]];
+  }
+  const m = /\b(?:EMBEDE_[A-Z_]+|ORGANISATION_[A-Z_]+|ESTATE_[A-Z_]+|EJERFORHOLD_[A-Z_]+|KILDE_[A-Z_]+|PERSON_FINDES_IKKE|RELATION_BOGENS_UDSAGN|STED_AENDRET_IMENS|GODS_AENDRET_IMENS): ([^\n]+)/.exec(message);
   if (!m) return null;
   return m[1].charAt(0).toUpperCase() + m[1].slice(1) + (/[.)]$/.test(m[1]) ? '' : '.');
 }
