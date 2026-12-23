@@ -246,12 +246,16 @@ def main() -> None:
     assert led_b() == fuld
     print(f"OK led B's prædikat (udeladt i forvejen: {fuld[2]})")
     # maalperson_kontrol.sql: levende, uafklarede og ukendte personer afvises, før en godkendelse med kort_samme fryses.
-    maal = subprocess.run(["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "personer=[990951,990952,990953,990954,990951]",
-                           "-c", "CREATE TEMP TABLE person(id bigint, levende boolean); INSERT INTO person VALUES (990951,false),(990952,true),(990953,NULL)",
-                           "-f", "-"], input=(SCRIPTS / "maalperson_kontrol.sql").read_text(encoding="utf-8").replace("public.person", "pg_temp.person"),
-                          capture_output=True, text=True)
-    assert maal.returncode == 0 and json.loads(maal.stdout) == {"ikke_afdoede": [990952, 990953, 990954]}, maal.stderr
-    assert json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[]")) == {"ikke_afdoede": []}
+    # `skjulte` (private eller staged afdøde) afvises kun for ægtefæller. Rigtige rækker, for person_offentlig læser public.person.
+    replica = "SET session_replication_role=replica; "
+    psql(replica + "INSERT INTO public.person(id,staged,levende,privat) VALUES (990951,false,false,false),(990952,false,true,false),(990953,false,NULL,false),"
+         "(990955,false,false,true),(990956,true,false,false)")
+    try:
+        maal = json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[990951,990952,990953,990954,990955,990956,990951]"))
+        assert maal == {"ikke_afdoede": [990952, 990953, 990954], "skjulte": [990955, 990956]}, maal
+    finally:
+        psql(replica + "DELETE FROM public.person WHERE id BETWEEN 990951 AND 990956")
+    assert json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[]")) == {"ikke_afdoede": [], "skjulte": []}
     print("OK maalperson_kontrol")
     # Statistikken før dækningen: listen er præcis basistabellerne bag private.import_daekning, og en rolle uden ejerskab stopper.
     analyse = SCRIPTS / "rygrad_analyse.sql"

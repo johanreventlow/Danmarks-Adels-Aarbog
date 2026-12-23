@@ -2050,18 +2050,21 @@ class _Rygrad:
         for k in fejl.aabne_kort:
             k["fil"] = str(sti.relative_to(self.basis))
 
-    def tjek_maalpersoner(self, raekker: list) -> None:
+    def tjek_maalpersoner(self, raekker: list, *, aegtefaeller: bool = False) -> None:
         """Serveren binder kun til en person, der er registreret som afdød; godkendelsen er uforanderlig, så et kort_samme til en levende eller
-        uafklaret person stopper, før den skrives. Fejlen nævner kun id'er."""
+        uafklaret person stopper, før den skrives. En ægtefælle skal desuden være synlig for læserne: importen må ikke røre en skjult persons familie
+        (IMPORT_PERSON_FREMMED), så S8 ville standse, efter at tillægget er låst. Fejlen nævner kun id'er."""
         personer = sorted({r["person_id"] for r in raekker if "person_id" in r})
         if not personer:
             return
         res = _psql_json(self.psql, HER / MAALPERSON_KONTROL, {"personer": json.dumps(personer)}, "KAEDE_UDVAELG_FEJL", "målperson-kontrol")
-        _krav(isinstance(res, dict) and set(res) == {"ikke_afdoede"} and isinstance(res["ikke_afdoede"], list)
-              and all(_heltal(x) for x in res["ikke_afdoede"]), "KAEDE_UDVAELG_FEJL", "målperson-kontrol: uddata har forkert form")
+        _krav(isinstance(res, dict) and set(res) == {"ikke_afdoede", "skjulte"} and all(isinstance(v, list) and all(_heltal(x) for x in v) for v in res.values()), "KAEDE_UDVAELG_FEJL", "målperson-kontrol: uddata har forkert form")
         _krav(not res["ikke_afdoede"], "KAEDE_MAALPERSON_IKKE_AFDOED",
               f"kort_samme peger på personer, der ikke er registreret som afdøde: {', '.join(map(str, res['ikke_afdoede'][:5]))}; vælg et andet "
               "svar på kortet, eller ret personen i redaktionen")
+        _krav(not (aegtefaeller and res["skjulte"]), "KAEDE_MAALPERSON_SKJULT",
+              f"en ægtefælle er besvaret som samme person som en, der er skjult for læserne: {', '.join(map(str, res['skjulte'][:5]))}; importen må ikke ændre en skjult persons "
+              "familie. Gør personen synlig i Redaktionen, eller vælg opret_ikke, og lav ægteskabet dér")
 
     # -- tillægget (led B) -------------------------------------------------------------------------------------------
     def tjek_tillaeg_svar(self, data: dict, raekker: "list | None" = None) -> None:
@@ -2126,7 +2129,7 @@ class _Rygrad:
               "hovedgodkendelsen er ikke anvendt i kørslen eller har en anden S3-pakke")
         self.aegteskab_opgaver = aegteskab_opgaver(data, self.hoveddata)
         raekker = self._tillaeg_raekker(data)
-        self.tjek_maalpersoner(raekker)
+        self.tjek_maalpersoner(raekker, aegtefaeller=True)
         self.grundlag[TILLAEG_GRUNDLAG] = data
         sha = package_sha256(self.pakke)
         return {"noegle": {"afgoerelse_sha256": sha}, "dependency_class": "import_godkendelse",
@@ -2381,7 +2384,7 @@ class _Rygrad:
             if not frisk:
                 self.tjek_tillaeg_grundlag(trin)
         if not frisk and "import_godkendelse" in trin["klasser"]:
-            self.tjek_maalpersoner(m["operations"][0]["dispositioner"])
+            self.tjek_maalpersoner(m["operations"][0]["dispositioner"], aegtefaeller=bool(trin.get("tillaeg")))
         if not autoriseret:
             post["status"] = None
             raise _Venter("venter_paa_autorisation")

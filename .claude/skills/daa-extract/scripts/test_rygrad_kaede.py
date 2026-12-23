@@ -153,7 +153,7 @@ class Psql:
         if navn == rc.ANVENDT_SQL:
             return {"batches": int((variabler["manifest_sha"], variabler["preview_sha"]) in self.runner.batches)}
         if navn == rc.MAALPERSON_KONTROL:
-            return {"ikke_afdoede": []}
+            return {"ikke_afdoede": [], "skjulte": []}
         if navn == rc.NAVNEPAR_TEKSTER:
             par = json.loads(variabler["navnepar"])
             return {"tekster": {k: [f"opdigtet tekst om {k}"] for x in par for k in x.values()}}
@@ -1547,7 +1547,7 @@ def test_kort_samme_til_en_person_der_ikke_er_afdoed_stopper_foer_godkendelsen(t
     gd, noegle, sha = _kort_gate(101, 202)
     m = Miljoe(tmp_path)
     m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")])
-    psql = Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [202]}})
+    psql = Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [202], "skjulte": []}})
     res = m.koer("apply", Runner(), psql, FastGate(gd))
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse", res
     assert "KAEDE_MAALPERSON_IKKE_AFDOED" in res["fejl"] and "202" in res["fejl"]
@@ -1767,7 +1767,7 @@ def test_maalpersonen_kontrolleres_igen_foer_en_frossen_godkendelse_skrives(tmp_
     m.pakke([m.kort_afg(noegle, sha, "kort_samme:101")])
     assert m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] == "venter_paa_autorisation"
     runner = Runner()
-    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [101]}}), FastGate(gd))
+    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [101], "skjulte": []}}), FastGate(gd))
     assert res["fejl"].startswith("KAEDE_MAALPERSON_IKKE_AFDOED") and runner.anvendte() == []
 
 
@@ -2528,3 +2528,26 @@ def test_uens_boerneklausuler_stopper_foer_godkendelsen_fryses(tmp_path):
     res = m.koer("apply", Runner(), psql(**{"udvaelg_godkendelse.sql": dg}), gate)
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_FAMILIE_UENS_KLAUSULER") and "b/1" in res["fejl"], res
     assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+
+
+def test_samme_person_som_en_skjult_person_stopper_foer_tillaegget_fryses(tmp_path, med_tillaeg):
+    """Klik-arkets review, fund 2: importen må ikke gifte sig ind i en person, der er skjult for læserne (IMPORT_PERSON_FREMMED); det sås først i S8, efter
+    at tillægget var låst. En hovedpost må gerne være en skjult person: dér skrives kun, hvem posten handler om."""
+    a = tillaeg_data()["aegtefaeller"][0]
+    b = gate_dict("B", (a["persona_key"],), "kort", [(303, 0.6)])
+    m = Miljoe(tmp_path)
+    m.pakke([m.kort_afg(kg.persona_noegle(a["persona_key"]), kg.persona_input_sha256(b, b["klynger"][0]), "kort_samme:303")])
+    gate = lambda eksport, led, t: b if led == "B" else gate_dict("A")  # noqa: E731
+    runner, skjult = Runner(), {rc.MAALPERSON_KONTROL: {"ikke_afdoede": [], "skjulte": [303]}}
+    res = m.koer_alle(runner, Psql(IMPORT_ID, **skjult), gate)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_MAALPERSON_SKJULT") and "303" in res["fejl"], res
+    assert not list(_frossen(tmp_path).glob("*-tillaeg.json"))
+    assert m.koer_alle(runner, Psql(IMPORT_ID), gate)["status"] == "faerdig"   # personen er gjort synlig i Redaktionen
+
+
+def test_skjult_person_paa_en_hovedpost_er_tilladt(tmp_path):
+    gd, noegle, sha = _kort_gate(101, 202)
+    m = Miljoe(tmp_path)
+    m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")])
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [], "skjulte": [202]}}), FastGate(gd))
+    assert res["status"] == "venter_paa_autorisation", res
