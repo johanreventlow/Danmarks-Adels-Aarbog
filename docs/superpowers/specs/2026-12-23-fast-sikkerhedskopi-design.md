@@ -75,7 +75,7 @@ Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendel
 
 ### Rytme og besked
 
-- To `launchd`-opgaver: `kopi` hver søndag og et lille `status`-tjek flere gange om dagen og ved login. Var Mac'en i vågeblus, køres opgaven ved opvågning; var den
+- To `launchd`-opgaver: `kopi` hver onsdag kl. 22 (projektejeren 23/12: en hverdagsaften er Mac'en oftest tændt) og et lille `status`-tjek flere gange om dagen og ved login. Var Mac'en i vågeblus, køres opgaven ved opvågning; var den
   slukket, springes tidspunktet over ([Apple](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)).
   Derfor de mange tjek, og derfor starter tjekket selv en kopi, når den nyeste er over 7 dage. Finder det låsen optaget, er det ikke en fejl.
 - En besked på Mac'en, når en kopi fejler. Er den nyeste over 8 dage, kommer der en dialog, som bliver stående, for en almindelig besked kan være skjult af Fokus. Tjekket
