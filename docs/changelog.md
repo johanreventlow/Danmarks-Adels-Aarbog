@@ -2,7 +2,7 @@
 
 ## 2026-12-23 — Databasen kan samle en person og familien i ét svar (#622 trin 4, del B)
 
-Databaseændring: blokken `person-kreds-622`, ikke i prod endnu. Læserne mærker ingen forskel, før hjemmesiden tager den i brug i den næste PR.
+Databaseændring (PR #858): blokken `person-kreds-622`, i prod 2026-12-23 (`docs/database-current-state.md` §111). Læserne mærker ingen forskel, før hjemmesiden tager den i brug i den næste PR.
 
 - To nye funktioner giver en personside alt om personen og den nærmeste familie i ét kald i stedet for hele slægten.
 - Gæster og medlemmer får præcis de rækker, de kan læse i dag, og en skjult person giver intet svar.
