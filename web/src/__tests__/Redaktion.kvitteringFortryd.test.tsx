@@ -175,6 +175,20 @@ describe('»Fortryd« i kvitteringen', () => {
     expect(fortrydKnap()).toBeNull();
   });
 
+  test('allerede fortrudt på en post med historik: kvitteringen siger det, og det viste hentes igen', async () => {
+    skriv.red_fortryd_change_set = () => ({ data: null, error: { message: `FEJL: change_set ${CS} er allerede fortrudt`, code: 'P0001' } });
+    await gemLive();
+    await waitFor(() => expect(fortrydKnap()).toBeTruthy());
+    const tekst = kvittering().getByTestId('kvittering-tekst').textContent!;
+    const hentet = mocks.fetchRedaktionPersoner.mock.calls.length;
+    fireEvent.click(fortrydKnap()!);
+    await waitFor(() => expect(kvittering().getByTestId('kvittering-tekst').textContent).toBe(`Ændringen er allerede fortrudt: ${tekst}`));
+    expect(fortrydKnap()).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Det, redaktøren bad om, er sket: det viste hentes igen som efter en fortrydelse.
+    await waitFor(() => expect(mocks.fetchRedaktionPersoner.mock.calls.length).toBe(hentet + 1));
+  });
+
   test('opslag_fejler_viser_se_historik (og ingen fejl)', async () => {
     opslag = [{ data: null, error: { message: 'opdigtet fejl', code: 'P0001' } }];
     await gemLive();
