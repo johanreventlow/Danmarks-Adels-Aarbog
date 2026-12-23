@@ -192,8 +192,8 @@ ens('barn, hvis rolle er skrevet med stort', [p['er_barn'] for p in kr[34]['pers
 ens('familierne for 1', sorted({m['family_id'] for m in kr[1]['familiemedlemmer']}), [1, 2, 3, 4, 5, 6, 8])
 ens('skilsmisserne for 1', [f['id'] for f in kr[1]['skilsmisser']['fakta']], [301, 302, 308])
 ens('uafklaret skilsmisse', (len(kr[31]['skilsmisser']['fakta']), kr[31]['skilsmisser']['konklusioner']), (1, []))
-ens('stifterne', [(x['person_id'], x['source_id']) for x in g['tom']], [(5, 2), (8, 1), (62, 3), (71, 2)])
-ens('redaktørens stifter i linje I og III', [(x['person_id'], x['source_id']) for x in d[k, 'redaktion', 'gemt']['tom']], [(8, 1), (47, 2), (62, 3), (70, 2), (71, 2)])
+ens('stifterne', [(x['person_id'], x['source_id']) for x in g['tom']], [(5, 2), (8, 1), (61, 5), (62, 3), (71, 2)])
+ens('redaktørens stifter i linje I og III', [(x['person_id'], x['source_id']) for x in d[k, 'redaktion', 'gemt']['tom']], [(8, 1), (47, 2), (61, 5), (62, 3), (70, 2), (71, 2)])
 ens('skjulte giver intet svar', [i for i in g['skjulte'] if kr[i] is not None], [])
 ens('de skjulte', sorted(g['skjulte']), [40, 41, 43, 44, 45, 47, 48, 70])
 # Facitfilen: gæst og medlem får det samme. De lister, der er ens for alle, står kun i fuld (HELE).
