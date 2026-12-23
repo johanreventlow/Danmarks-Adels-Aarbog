@@ -586,6 +586,9 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     const detaljeError = detaljeFejl.get(aId) ?? detaljeFejl.get(bId) ?? null;
     // Fold-preview kører hele collapseSameAs, så den beregnes kun for det åbne par.
     const hint = erAabent ? foldHint(aId, bId, linket) : null;
+    // Kolonnernes mærker: en gemt kobling som den er gemt, ellers den retning, »Bekræft« sender.
+    const aliasId = linkede.find((l) => pairKey(l.aId, l.bId) === pairKey(aId, bId))?.aId
+      ?? sammeSomRetning(aId, bId, udgaveAar).aliasId;
     const advice = hint?.grund ? foldAdvice(hint.grund) : null;
     const bDetaljer = [
       foraeldreNavne(bId, foraeldreEdgesFor(bId), byId),
@@ -634,8 +637,8 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
                   detaljeB={detaljeB}
                   kildeA={kildeLabel(a.sourceIds)}
                   kildeB={kildeLabel(b.sourceIds)}
-                  rolleA="alias"
-                  rolleB="kanonisk"
+                  rolleA={aliasId === aId ? 'alias' : 'kanonisk'}
+                  rolleB={aliasId === bId ? 'alias' : 'kanonisk'}
                   navnById={navnById}
                   foldHint={hint}
                   foldAdvice={advice}
