@@ -8,6 +8,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import pwd
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -84,12 +85,20 @@ def _sftp(v: Mapping[str, str], hjem: str) -> Sftp:
     for navn in ("SFTP_HOST", "SFTP_USER", "SFTP_DIR", "SFTP_KEY"):
         if not v.get(navn):
             raise Fejl("SFTP_OPSAETNING", f"{navn} mangler")
+    noegle, forstavelse = v["SFTP_KEY"], ""
+    for start in ("~/", "$HOME/", "${HOME}/"):
+        if noegle.startswith(start):
+            noegle, forstavelse = noegle[len(start):], f"{hjem}/"
+            break
+    # Filen køres ikke, så variabler og kommentarer ville blive en del af værdien.
+    for navn in ("SFTP_HOST", "SFTP_USER", "SFTP_PORT", "SFTP_DIR", "SFTP_KEY"):
+        vaerdi = v.get(navn, "")
+        if "$" in (noegle if navn == "SFTP_KEY" else vaerdi) or re.search(r"^#|\s#", vaerdi):
+            raise Fejl("SFTP_OPSAETNING", f"{navn} rummer en variabel eller en kommentar")
+    noegle = hjem if noegle == "~" else forstavelse + noegle
     port = v.get("SFTP_PORT") or "22"
     if not re.fullmatch(r"[0-9]{1,5}", port):
         raise Fejl("SFTP_OPSAETNING", "SFTP_PORT er ikke et portnummer")
-    noegle = v["SFTP_KEY"]
-    if noegle == "~" or noegle.startswith("~/"):
-        noegle = hjem + noegle[1:]
     return Sftp(v["SFTP_HOST"], v["SFTP_USER"], int(port), v["SFTP_DIR"], Path(noegle))
 
 
@@ -126,6 +135,18 @@ def _lokal_url(url: str) -> bool:
             and u.password is None and u.path in ("", "/") and not u.query and not u.fragment)
 
 
+def _uden_for_private(stier: dict[str, Path], hjem: str) -> None:
+    """Testtilstand må aldrig ramme den rigtige mappe, nøgle eller opsætning. Kun stier sammenlignes."""
+    def dele(sti: Path) -> tuple[str, ...]:
+        return tuple(d.casefold() for d in sti.resolve().parts)  # macOS skelner ikke store og små
+
+    # Brugerens rigtige hjem med, så en opdigtet HOME ikke omgår kontrollen.
+    forbudte = [dele(Path(h) / ".private") for h in (hjem, pwd.getpwuid(os.getuid()).pw_dir)]
+    for navn, sti in stier.items():
+        if any(dele(sti)[:len(f)] == f for f in forbudte):
+            raise Fejl("IKKE_LOKAL", f"{navn} ligger i .private")
+
+
 def _test(e: Mapping[str, str], arv: dict[str, str]) -> Miljoe:
     for navn, vaerdi in e.items():
         if PROD_ID in vaerdi:
@@ -143,10 +164,16 @@ def _test(e: Mapping[str, str], arv: dict[str, str]) -> Miljoe:
         raise Fejl("IKKE_LOKAL", "SUPABASE_URL skal være http://127.0.0.1")
     if not e.get("SIKKERHEDSKOPI_AGE_NOEGLE"):
         raise Fejl("AGE_OPSAETNING", "SIKKERHEDSKOPI_AGE_NOEGLE mangler")
+    sftp = _sftp(e, e["HOME"])
+    if sftp.host != "127.0.0.1":
+        raise Fejl("IKKE_LOKAL", "SFTP_HOST skal være 127.0.0.1")
+    rod, age = Path(e["SIKKERHEDSKOPI_ROD"]), Path(e["SIKKERHEDSKOPI_AGE_NOEGLE"])
+    _uden_for_private(
+        {"SIKKERHEDSKOPI_ROD": rod, "SIKKERHEDSKOPI_AGE_NOEGLE": age, "SFTP_KEY": sftp.noegle}, e["HOME"])
     return Miljoe(
-        rod=Path(e["SIKKERHEDSKOPI_ROD"]), test=True, pg={n: e[n] for n in PG_NAVNE if e.get(n)},
+        rod=rod, test=True, pg={n: e[n] for n in PG_NAVNE if e.get(n)},
         storage_url=url.rstrip("/"), storage_noegle=_noegle(e.get("SUPABASE_SERVICE_ROLE")),
-        sftp=_sftp(e, e["HOME"]), age_noeglefil=Path(e["SIKKERHEDSKOPI_AGE_NOEGLE"]), arv=arv,
+        sftp=sftp, age_noeglefil=age, arv=arv,
     )
 
 
@@ -167,6 +194,7 @@ def _prod(hjem: str, arv: dict[str, str]) -> Miljoe:
         "PGPASSWORD": r["SUPABASE_PASSWORD"], "PGDATABASE": r.get("SUPABASE_DB") or "postgres",
         # Uanset SUPABASE_SSLMODE: serverens certifikat og navn kontrolleres (jobbet kører uden opsyn).
         "PGSSLMODE": "verify-full", "PGSSLROOTCERT": _certifikat(),
+        "PGCONNECT_TIMEOUT": "20", "PGGSSENCMODE": "disable",
     }
     privat = Path(hjem) / ".private"
     sftp = _linjer(privat / "sftp-dump.env", "sftp-dump.env",
@@ -184,7 +212,7 @@ def laes(environ: Mapping[str, str]) -> Miljoe:
         raise Fejl("HOME", "HOME er ikke sat")
     arv = {k: v for k, v in environ.items() if not k.startswith(("PG", "SUPABASE_", "SFTP_"))}
     flag, rod = environ.get("SIKKERHEDSKOPI_TEST"), environ.get("SIKKERHEDSKOPI_ROD")
-    if flag or rod:
+    if flag is not None or rod is not None:  # et sat, men tomt flag må aldrig give prod
         if flag != "1" or not rod:
             raise Fejl("TESTFLAG", "testtilstand kræver både SIKKERHEDSKOPI_TEST=1 og SIKKERHEDSKOPI_ROD")
         return _test(environ, arv)

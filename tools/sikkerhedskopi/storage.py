@@ -48,7 +48,8 @@ def _findes_ikke(e: urllib.error.HTTPError) -> bool:
 
 def _kald(m: Miljoe, kode: str, ende: str, laes, body: dict | None = None):
     """Ét kald med op til tre forsøg. `laes` får svaret og læser det færdigt."""
-    hoveder = {"apikey": m.storage_noegle, "Authorization": f"Bearer {m.storage_noegle}"}
+    hoveder = {"apikey": m.storage_noegle, "Authorization": f"Bearer {m.storage_noegle}",
+               "User-Agent": "sikkerhedskopi/1"}
     data = None
     if body is not None:
         data = json.dumps(body).encode()

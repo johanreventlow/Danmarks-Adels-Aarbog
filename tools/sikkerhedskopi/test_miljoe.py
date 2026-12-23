@@ -1,11 +1,13 @@
 """Tests for miljoe.py. Alle tests giver deres eget environ og en opdigtet HOME; intet netværk."""
 import json
 import os
+import pwd
 import signal
 import stat
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,13 +17,21 @@ import miljoe  # noqa: E402
 from miljoe import PROD_ID, Fejl, laas, laes  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def rigtigt_hjem(tmp_path, monkeypatch):
+    """Et opdigtet »rigtigt hjem«, så testene aldrig rører brugerens."""
+    hjem = tmp_path / "rigtigt-hjem"
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(hjem)))
+    return hjem
+
+
 def miljoe_i_test(tmp_path, **aendringer):
     """Et fuldt testmiljø; en værdi på None fjerner navnet."""
     e = {
         "HOME": str(tmp_path / "hjem"), "SIKKERHEDSKOPI_TEST": "1", "SIKKERHEDSKOPI_ROD": str(tmp_path / "rod"),
         "PGHOST": str(tmp_path / "socket"), "PGDATABASE": "proevebase", "PGUSER": "proevebruger",
         "PGPASSWORD": "opdigtet-kode", "SUPABASE_URL": "http://127.0.0.1:54999",
-        "SUPABASE_SERVICE_ROLE": "opdigtet-noegle", "SFTP_HOST": "opdigtet.example",
+        "SUPABASE_SERVICE_ROLE": "opdigtet-noegle", "SFTP_HOST": "127.0.0.1",
         "SFTP_USER": "opdigtet-sftpbruger", "SFTP_DIR": "backup", "SFTP_KEY": str(tmp_path / "ssh-noegle"),
         "SIKKERHEDSKOPI_AGE_NOEGLE": str(tmp_path / "age.key"),
     }
@@ -64,7 +74,7 @@ def test_laeser_testmiljoet(tmp_path):
     assert m.test and m.rod == tmp_path / "rod"
     assert m.pg["PGHOST"] == str(tmp_path / "socket") and m.pg["PGDATABASE"] == "proevebase"
     assert m.storage_url == "http://127.0.0.1:54999" and m.storage_noegle == "opdigtet-noegle"
-    assert m.sftp == miljoe.Sftp("opdigtet.example", "opdigtet-sftpbruger", 2222, "backup",
+    assert m.sftp == miljoe.Sftp("127.0.0.1", "opdigtet-sftpbruger", 2222, "backup",
                                  tmp_path / "hjem" / "n")
     assert m.age_noeglefil == tmp_path / "age.key"
 
@@ -108,6 +118,77 @@ def test_uden_home_stoppes_der(tmp_path):
     assert kode({}) == "HOME"
 
 
+STIER = ["SIKKERHEDSKOPI_ROD", "SIKKERHEDSKOPI_AGE_NOEGLE", "SFTP_KEY"]
+
+
+@pytest.mark.parametrize("navn", STIER)
+@pytest.mark.parametrize("hjem", ["hjem", "rigtigt-hjem"])  # HOME og brugerens rigtige hjem
+def test_private_stier_afvises_i_test(tmp_path, navn, hjem):
+    for sti in (tmp_path / hjem / ".private", tmp_path / hjem / ".private" / "x",
+                tmp_path / hjem / "andet" / ".." / ".Private" / "x"):  # macOS skelner ikke store og små
+        assert kode(miljoe_i_test(tmp_path, **{navn: str(sti)})) == "IKKE_LOKAL"
+
+
+@pytest.mark.parametrize("navn", STIER)
+@pytest.mark.parametrize("hjem", ["hjem", "rigtigt-hjem"])
+def test_symlink_ind_i_private_afvises_i_test(tmp_path, navn, hjem):
+    (tmp_path / hjem / ".private").mkdir(parents=True)
+    (tmp_path / "genvej").symlink_to(tmp_path / hjem / ".private")
+    assert kode(miljoe_i_test(tmp_path, **{navn: str(tmp_path / "genvej" / "x")})) == "IKKE_LOKAL"
+
+
+def test_private_som_selv_er_et_symlink_afvises(tmp_path):
+    (tmp_path / "hjem").mkdir()
+    (tmp_path / "andetsteds").mkdir()
+    (tmp_path / "hjem" / ".private").symlink_to(tmp_path / "andetsteds")
+    assert kode(miljoe_i_test(tmp_path, SIKKERHEDSKOPI_ROD=str(tmp_path / "andetsteds" / "r"))) == "IKKE_LOKAL"
+
+
+@pytest.mark.parametrize("host", ["server.example", "localhost", "127.0.0.2", "127.0.0.1.example", "::1"])
+def test_kun_lokal_sftp_i_test(tmp_path, host):
+    assert kode(miljoe_i_test(tmp_path, SFTP_HOST=host)) == "IKKE_LOKAL"
+
+
+@pytest.mark.parametrize("flag, rod", [("", ""), ("", None), (None, ""), ("1", "")])
+def test_tomme_testflag_giver_aldrig_prod(tmp_path, flag, rod):
+    e = prod_hjem(tmp_path)
+    for navn, v in (("SIKKERHEDSKOPI_TEST", flag), ("SIKKERHEDSKOPI_ROD", rod)):
+        if v is not None:
+            e[navn] = v
+    assert kode(e) == "TESTFLAG"
+
+
+SFTPFELTER = {"SFTP_HOST": "server.example", "SFTP_USER": "kopibruger", "SFTP_PORT": "22",
+              "SFTP_DIR": "kopier", "SFTP_KEY": "/n"}
+
+
+def sftpfil(**v):
+    return "".join(f"{k}={x}\n" for k, x in {**SFTPFELTER, **v}.items())
+
+
+@pytest.mark.parametrize("start", ["~/", "$HOME/", "${HOME}/"])
+def test_sftp_noegle_foldes_ud(tmp_path, start):
+    e = prod_hjem(tmp_path, sftp=sftpfil(SFTP_KEY=f'"{start}.ssh/n"'))
+    assert laes(e).sftp.noegle == tmp_path / "hjem" / ".ssh" / "n"
+    t = miljoe_i_test(tmp_path, SFTP_KEY=f"{start}n")
+    assert laes(t).sftp.noegle == tmp_path / "hjem" / "n"
+
+
+@pytest.mark.parametrize("navn", list(SFTPFELTER))
+@pytest.mark.parametrize("vaerdi", ["$ANDET/hemmelig", "hemmelig # note", '"hemmelig" # note', "hemmelig\t#n",
+                                    " # hemmelig"])
+def test_sftp_variabler_og_kommentarer_afvises(tmp_path, navn, vaerdi):
+    with pytest.raises(Fejl) as fanget:
+        laes(prod_hjem(tmp_path, sftp=sftpfil(**{navn: vaerdi})))
+    assert fanget.value.kode == "SFTP_OPSAETNING" and navn in str(fanget.value)
+    assert "hemmelig" not in str(fanget.value)
+
+
+@pytest.mark.parametrize("vaerdi", ["$HOME", "~/$x", "/a/$HOME/n"])
+def test_sftp_dollar_andre_steder_afvises(tmp_path, vaerdi):
+    assert kode(miljoe_i_test(tmp_path, SFTP_KEY=vaerdi)) == "SFTP_OPSAETNING"
+
+
 # --- prod (kun opdigtede filer; laes forbinder aldrig) -----------------------------------------------------------------
 def test_laeser_prodfilerne(tmp_path):
     e = prod_hjem(tmp_path)
@@ -117,7 +198,8 @@ def test_laeser_prodfilerne(tmp_path):
     assert m.age_noeglefil == hjem / ".private" / "age" / "daa-dump.key"
     assert m.pg == {"PGHOST": f"db.{PROD_ID}.supabase.co", "PGPORT": "5432", "PGUSER": "postgres",
                     "PGPASSWORD": "opdigtet-prodkode", "PGDATABASE": "postgres", "PGSSLMODE": "verify-full",
-                    "PGSSLROOTCERT": str(MAPPE / "supabase-ca.crt")}
+                    "PGSSLROOTCERT": str(MAPPE / "supabase-ca.crt"),
+                    "PGCONNECT_TIMEOUT": "20", "PGGSSENCMODE": "disable"}
     assert m.storage_url == f"https://{PROD_ID}.supabase.co" and m.storage_noegle == "opdigtet-prodnoegle"
     assert m.sftp == miljoe.Sftp("server.example", "kopibruger", 22, "kopier", hjem / ".ssh" / "opdigtet")
 
@@ -215,9 +297,9 @@ def test_sftp_mangler_naevner_kun_navnet(tmp_path, navn):
 
 def test_sftpfilen_koeres_aldrig(tmp_path):
     spor = tmp_path / "koert"
-    m = laes(prod_hjem(tmp_path, sftp=f"touch {spor}\nSFTP_HOST=$(touch {spor})\nSFTP_USER=u\n"
+    m = laes(prod_hjem(tmp_path, sftp=f"touch {spor}\nSFTP_HOST=`touch {spor}`\nSFTP_USER=u\n"
                                       "SFTP_DIR=d\nSFTP_KEY=/n\n"))
-    assert m.sftp.host == f"$(touch {spor})" and not spor.exists()
+    assert m.sftp.host == f"`touch {spor}`" and not spor.exists()
 
 
 def test_sftp_port_skal_vaere_et_tal(tmp_path):
@@ -257,9 +339,10 @@ def test_laas_opretter_rod_og_fil(tmp_path):
 
 
 BARN = """
-import json, sys, time
+import json, pwd, sys, time, types
 sys.path.insert(0, sys.argv[1])
 import miljoe
+pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=sys.argv[3])
 with miljoe.laas(miljoe.laes(json.loads(sys.argv[2]))):
     print("taget", flush=True)
     time.sleep(60)
@@ -269,7 +352,7 @@ with miljoe.laas(miljoe.laes(json.loads(sys.argv[2]))):
 def test_laas_slipper_ved_kill_9(tmp_path):
     e = miljoe_i_test(tmp_path)
     m = laes(e)
-    barn = subprocess.Popen([sys.executable, "-c", BARN, str(MAPPE), json.dumps(e)], stdout=subprocess.PIPE, text=True)
+    barn = subprocess.Popen([sys.executable, "-c", BARN, str(MAPPE), json.dumps(e), str(tmp_path / "rigtigt-hjem")], stdout=subprocess.PIPE, text=True)
     try:
         assert barn.stdout.readline().strip() == "taget"
         with pytest.raises(Fejl) as fanget:

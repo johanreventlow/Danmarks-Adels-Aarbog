@@ -42,6 +42,7 @@ class Haandtering(BaseHTTPRequestHandler):
 
     def do_GET(self):
         s = self.server
+        s.agenter.add(self.headers.get("User-Agent"))
         s.log.append(("GET", self.path, self.headers.get("Authorization"), self.headers.get("apikey")))
         if self.path == "/storage/v1/bucket":
             return self.svar(200, json.dumps([{"id": "media", "name": "media"}, {"id": "andet"}]).encode())
@@ -55,6 +56,7 @@ class Haandtering(BaseHTTPRequestHandler):
     def do_POST(self):
         s = self.server
         krop = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        s.agenter.add(self.headers.get("User-Agent"))
         s.log.append(("POST", self.path, self.headers.get("Authorization"), self.headers.get("apikey")))
         s.kroppe.append(krop)
         if s.tilstand:
@@ -75,7 +77,7 @@ class Haandtering(BaseHTTPRequestHandler):
 
 def start():
     s = ThreadingHTTPServer(("127.0.0.1", 0), Haandtering)
-    s.log, s.kroppe, s.tilstand = [], [], None
+    s.log, s.kroppe, s.tilstand, s.agenter = [], [], None, set()
     s.filer = {n: INDHOLD for n in ALLE}
     threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     return s
@@ -259,3 +261,4 @@ def test_kun_laesekald(m, server, ud):
         storage.hent(m, "media", sti, ud / "p")
     assert {(metode, p.startswith("/storage/v1/object/list-v2/")) for metode, p, *_ in server.log} == {
         ("GET", False), ("POST", True)}
+    assert server.agenter == {"sikkerhedskopi/1"}
