@@ -42,18 +42,26 @@
 
 ---
 
+### Task 0: Start på det rigtige grundlag
+
+- [ ] **Step 1:** Kontrollér, at 2a, 2b og 2c er merget. Er de ikke det, stoppes her.
+- [ ] **Step 2:** Lav worktree med EnterWorktree fra opdateret main, kør `npm ci` og alle pakkers tests. Expected: grønne.
+- [ ] **Step 3:** Kontrollér, at navnene under »Consumes« og »Modify« findes i main med samme form, og ret planen, før næste opgave begynder.
+
+---
+
 ### Task 1: Id'er på læserens linjer
 
 **Files:**
-- Modify: `packages/core/src/editionFacts.ts`, `packages/core/src/embeder.ts`, `web/src/data/public.ts`, `web/src/components/personVisning.tsx`
+- Modify: `packages/core/src/editionFacts.ts`, `packages/core/src/embeder.ts`, `packages/core/src/godserIUdgave.ts`, `web/src/data/public.ts`, `web/src/components/personVisning.tsx`
 - Test: `packages/core/src/__tests__/editionFacts.test.ts`, `redaktionsLinjer.test.ts`, `embeder.test.ts`, `web/src/data/__tests__/personDetail.udgaver.test.ts`
 
 **Interfaces:**
-- Produces: `UdgaveFaktaLinje.factIds?: string[]` og `KunIUdgave.factIds?: string[]` (alle fakta i linjen eller posten, uden gentagelser); `offices[].relationIds?: string[]`; `estates[].relationIds?: string[]`; de samlede godslinjer i `personVisning` samler id'erne.
+- Produces: `UdgaveFaktaLinje.factIds?: string[]` og `KunIUdgave.factIds?: string[]` (alle fakta i linjen eller posten, uden gentagelser); samme felt på `OgsaaSom` og på 2c's `RedaktionensOplysning`; `offices[].relationIds?: string[]`; `estates[].relationIds?: string[]`; de samlede godslinjer i `personVisning` samler id'erne.
 - Relationsopslaget i `public.ts` får `id` med; det er samme opslag og samme rækker.
 - `laeserens_output_uden_id` ændres til `laeserens_output_kun_factIds`: `maal`, `stedMaal` og påstands-id'er uden for »Andre udsagn« og `redaktionens` findes stadig ikke.
 
-- [ ] **Step 1: Skriv testene:** `linje_samlet_af_to` (to id'er); `kun_i_har_id`; `skriver_har_ikke_den_andens` (den anden udgaves fakta er ikke linjens); `embede_fra_to_raekker` (to relations-id'er); `gods_to_perioder` (begge id'er).
+- [ ] **Step 1: Skriv testene:** `linje_samlet_af_to` (to id'er); `daempet_note_har_egne`; `redaktionens_har_sit_faktum` (også når det ligger på en anden udgaves række); `kun_i_har_id`; `skriver_har_ikke_den_andens` (den anden udgaves fakta er ikke linjens); `embede_fra_to_raekker` (to relations-id'er); `gods_to_perioder` (begge id'er).
 - [ ] **Step 2:** `npm run test -w @daa/core`. Expected: FAIL. **Step 3:** Implementér. **Step 4:** Kerne- og webtests. Expected: PASS; nuværende `toEqual`-tests får kun det nye felt tilføjet.
 - [ ] **Step 5: Commit** `feat(core): giv læserens linjer deres id'er (#552)`.
 
@@ -109,11 +117,11 @@ export default function RetKnap(p: { plads: RetPlads; personId: string; udgave: 
 - Kontakten står ved »Åbn i redaktionen« og er en knap med `aria-pressed`. Læses `?udgave=<sourceId>` i adressen, vælges den udgave, hvis den findes.
 - »Ret« er et link med navn til skærmlæsere, fx »Ret Født«. Mindst 44 px høj i telefonbredde.
 - Pladserne: hver faktalinje, hver »Kun i«-række, hvert embede, hver besiddelse, vielsens linje, biografien og billederne. Dæmpede noter bruger deres egne fakta.
-- **»Hvor kommer det fra?«** ved leveårene, statuslinjen og slægtskab. Leveårene viser links til de fødsels- og dødslinjer, de bygger på; er der ingen, men årene er »nævnt«, vises de daterede linjer og sætningen »Årene er de første og sidste, personen er nævnt i.« Statuslinje og slægtskab viser: »Beregnet ud fra familien nedenfor.«
+- **»Hvor kommer det fra?«** ved leveårene, statuslinjen og slægtskab. Leveårene viser links til de fødsels- og dødslinjer, de bygger på; er der ingen, men årene er »nævnt«, vises de daterede linjer og sætningen »Årene er de første og sidste, personen er nævnt i.« Statuslinje, slægtskab og antal viser: »Beregnet ud fra familien nedenfor.«
 - `vej: 'ikke-endnu'` viser teksten »Kan ikke rettes endnu« uden link. `vej: 'gammel'` viser i telefonbredde »Rettes på computer«.
 
 - [ ] **Step 1: Skriv testene:** `gaest_intet` (hverken kontakt, knap eller import af filen); `medlem_intet`; `slaaet_fra_uaendret` (samme DOM som før bortset fra kontakten); `hver_linje_har_ret`; `ingen_blindgyde` (hver plads i en fyldt side giver formular, gammel skærm eller teksten); `leveaar_viser_linjer`; `floruit_forklares`; `slaegtskab_forklares`; `telefon_gammel_skaerm`; `huskes_i_fanen`; `uden_lager`; `log_ud_slaar_fra`; `udgave_fra_adressen`.
-- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** `npm run test -w web` og `npm run build -w web`. Expected: PASS, og `RetLag` er sin egen fil i `dist/assets`, som `index.html` ikke henter.
+- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** `npm run test -w web` og `npm run build -w web`. Expected: PASS, og `RetLag` er sin egen fil. `web/scripts/byg.test.mjs` får et tjek af, at hverken `index.html` eller de filer, en gæsts personside henter, peger på den.
 - [ ] **Step 5: Commit** `feat(person): ret fra den side læserne ser (#552)`.
 
 ---
