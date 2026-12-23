@@ -5,12 +5,13 @@ import type { RawMedia } from '../../data/types';
 import { useMobileFeedMedia } from '../../lib/feedMedia';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space } from '../../theme/tokens';
 import { BookmarkIcon } from '../BookmarkIcon';
-import { InitialBadge } from '../InitialBadge';
 import { Body, Kicker, Mono, Serif } from '../Typography';
 import { FeedMediaStrip } from './FeedMediaStrip';
+import { PersonVaaben } from './PersonVaaben';
 
 export type PersonCard = Extract<FeedCard, { personId: string }>;
-export type PersonIdentity = { name: string; years: string };
+// linjeIder: vaabenLinjeIder i @daa/core; null/udeladt = intet våben (fx en indgift), så står navnet alene.
+export type PersonIdentity = { name: string; years: string; linjeIder?: readonly string[] | null };
 
 const cardBase = {
   backgroundColor: Colors.surfaceRaised,
@@ -37,9 +38,7 @@ export function PersonFeedCardView({ card, person, rawMedia, onOpen, onSave, boo
       {/* Ingen accessibilityLabel: den ville erstatte citatet, historien og kilden for en skærmlæser (#820, R38-05). */}
       <Pressable accessibilityRole="button" accessibilityHint="Åbner profilen" onPress={() => onOpen(card)} style={{ paddingRight: 28 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <InitialBadge name={person.name} size={42} bg={Colors.surfaceSunken} borderColor={Border.light} />
-          </View>
+          {person.linjeIder ? <PersonVaaben linjeIder={person.linjeIder} /> : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Serif size={22} style={{ lineHeight: 24 }}>{person.name}</Serif>
             {person.years ? <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 3 }}>{person.years}</Mono> : null}

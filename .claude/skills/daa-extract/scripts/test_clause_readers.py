@@ -23,6 +23,8 @@ ALLOWED = {
     ".claude/skills/daa-extract/scripts/export_43b_runner_input.R",
     ".claude/skills/daa-extract/scripts/export_clause_evidence_preview.R",
     ".claude/skills/daa-extract/scripts/interpretation_proposal_projection.sql",
+    # L1b's hovedgodkendelse: de frie ægteskabsmarkører i det aktuelle sæt, som serverens dækningsgate (import_daekning); clause_ordinal sorterer kun.
+    ".claude/skills/daa-extract/scripts/udvaelg_godkendelse.sql",
     # Læser via fortolkningslinks, som kun kan pege på det aktuelle sæt (trigger).
     ".claude/skills/daa-extract/scripts/interpretation_control_rows.sql",
     # 5b's kontrolark: helposten (parent_observation_id IS NULL) for egen post; klausuler kun via fortolkningslinks.

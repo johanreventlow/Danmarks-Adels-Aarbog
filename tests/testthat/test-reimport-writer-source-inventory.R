@@ -608,7 +608,8 @@ testthat::test_that("the four new wrappers and their private writers exist in sc
 testthat::test_that("the new r2 and structure profile seeds are generic data, classified as profiles, and not seeded by DDL", {
   profiler <- file.path(writer_root, ".claude", "skills", "daa-extract", "references", "reimport-profiles")
   r2 <- c("daa-2018-20-r2-clause-evidence-v1", "daa-2018-20-r2-slaegt-tekst-clause-evidence-v1", "daa-2018-20-r2-persona-v1",
-          "daa-2018-20-r2-header-v1", "daa-2018-20-r2-placement-v1")
+          "daa-2018-20-r2-header-v1", "daa-2018-20-r2-placement-v1",
+          "daa-2018-20-r2-rygrad-v1", "daa-2018-20-r2-relation-persona-v1")
   struktur <- sub("\\.json$", "", list.files(profiler, pattern = "^ny-slaegt-struktur-.*-v1\\.json$"))
   testthat::expect_gte(length(struktur), 2L)
   profil_ider <- c(r2, struktur)

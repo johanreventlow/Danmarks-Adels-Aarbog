@@ -135,6 +135,6 @@ def test_co_principal_oprettelsespersona_giver_kort_og_ingen_payload():
     assert bim.byg_membership_create(_element(placering_rolle="co_principal", er_oprettelsespersona=False), None, PROFIL) is None
 
 
-def test_ikke_registreret_i_payload_byggere():
-    # Task 20 registrerer byggerne; indtil da må ingen klasse kunne bygges af manifestbyggeren.
-    assert "membership_create" not in bim.PAYLOAD_BYGGERE
+def test_registreret_i_payload_byggere():
+    # Task 20b har registreret byggeren.
+    assert "membership_create" in bim.PAYLOAD_BYGGERE

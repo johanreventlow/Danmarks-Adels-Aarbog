@@ -161,6 +161,9 @@ reimport_element_key_valid <- function(key, klasse = NULL) {
     return(grepl("^family_marriage:[0-9a-f]{64}$", key))
   if (identical(klasse, "membership_create"))
     return(grepl("^membership_create:[0-9a-f]{64}$", key))
+  # 7b L1b Task 20g: relationspersonaer (skelet); elementets id er relation-persona:<interpretation_key>.
+  if (identical(klasse, "relation_persona"))
+    return(grepl("^relation_persona:[0-9a-f]{64}$", key))
   # 7b L1b Task 15a (K1): importens overgange (aktivér, skjul, fortryd).
   if (is.character(klasse) && length(klasse) == 1L && !is.na(klasse) &&
       klasse %in% c("import_activate", "import_hide", "import_reverse"))
@@ -192,6 +195,21 @@ reimport_element_key_valid <- function(key, klasse = NULL) {
     if (!ny && "klasse" %in% felter) return(FALSE)
   }
   identical(reimport_element_key_text(art, noegle), enc2utf8(key))
+}
+
+# Codex-review af #786, fund 7: en relationspersonas element_key er afledt af payloadens interpretation_key, som
+# byg_relationspersona_manifest.py gør det (deterministisk_noegle_tekst("relation_persona", {"interpretation_key": ...}):
+# "relation_persona:" + sha256 af den kanoniske JSON). Formen alene er ikke nok: runneren mærker skrivelisten med nøglen.
+reimport_relation_persona_key <- function(interpretation_key) {
+  paste0("relation_persona:", digest::digest(charToRaw(enc2utf8(reimport_python_canonical_json(
+    list(interpretation_key = interpretation_key)))), algo = "sha256", serialize = FALSE))
+}
+
+reimport_relation_persona_key_ok <- function(operation) {
+  if (!identical(operation[["dependency_class"]], "relation_persona")) return(TRUE)
+  ik <- operation[["interpretation_key"]]
+  is.character(ik) && length(ik) == 1L && !is.na(ik) && nzchar(ik) &&
+    identical(operation[["element_key"]], reimport_relation_persona_key(ik))
 }
 
 # Writerens payload og den autoriserede payload: operationen uden runnerens felter. Begge steder bruger DENNE funktion,
@@ -302,6 +320,8 @@ validate_reimport_manifest <- function(manifest) {
         identical(sort(count_names), sort(c(base_counts, "family_create", "interpretation_accept", "family_marriage"))) ||
         identical(sort(count_names), sort(c(base_counts, "interpretation_accept", "family_marriage"))) ||
         identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create", "family_marriage"))) ||
+        # 7b L1b Task 20g: relationspersonaerne (skelet) står alene i deres manifest; tællingen hedder som serverens.
+        identical(sort(count_names), sort(c(base_counts, "relation_personas"))) ||
         # 7b L1b Task 13 (B38): medlemskabselementet alene og sammen med resten af rygraden.
         identical(sort(count_names), sort(c(base_counts, "membership_create"))) ||
         # 7b L1b Task 15a (K1): en overgang (aktivér, skjul eller fortryd) er præcis ét element og står alene i sit manifest.
@@ -322,7 +342,8 @@ validate_reimport_manifest <- function(manifest) {
                                         "source_text_revision", "structure_create", "record_persona_create",
                                         "header_evidence", "record_placement", "import_godkendelse",
                                         "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
-                                        "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "import_activate", "import_hide", "import_reverse"),
+                                        "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "relation_persona",
+                                        "import_activate", "import_hide", "import_reverse"),
     logical(1))) || anyDuplicated(vapply(manifest$operations, `[[`, "", "element_id")))
     stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
   counts <- c(
@@ -401,6 +422,14 @@ validate_reimport_manifest <- function(manifest) {
       stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
     }
   }
+  # 7b L1b Task 20g: klassen hedder relation_persona, men tællingen relation_personas (serverens navn).
+  antal_relationspersonaer <- sum(vapply(manifest$operations, function(operation)
+    identical(operation$dependency_class, "relation_persona"), logical(1)))
+  if ("relation_personas" %in% count_names) {
+    counts[["relation_personas"]] <- antal_relationspersonaer
+  } else if (antal_relationspersonaer > 0L) {
+    stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
+  }
   if (!all(vapply(names(counts), function(name)
     identical(manifest$expected_counts[[name]], counts[[name]]), logical(1))))
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
@@ -415,6 +444,8 @@ validate_reimport_manifest <- function(manifest) {
     keys <- lapply(manifest$operations, `[[`, "element_key")
     if (!all(vapply(manifest$operations, function(op) reimport_element_key_valid(op[["element_key"]], op[["dependency_class"]]),
                     logical(1))) || anyDuplicated(unlist(keys)))
+      stop_reimport("REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+    if (!all(vapply(manifest$operations, reimport_relation_persona_key_ok, logical(1))))
       stop_reimport("REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
     # Det indre felt genberegnes (Codex HØJ1): autorisationen og batchen binder manifest_content_sha256, så et manifest,
     # hvor import.id, package_sha256, provenance eller en operation er ændret uden at feltet er fulgt med, må ikke
@@ -505,7 +536,8 @@ reimport_writer_expected_counts <- function(manifest) {
       "interpretation_proposals", "clause_revisions", "source_text_revision", "structure_create",
       "record_persona_create", "header_evidence", "record_placement", "import_godkendelse",
       "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
-      "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "import_activate", "import_hide", "import_reverse"),
+      "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "relation_personas",
+      "import_activate", "import_hide", "import_reverse"),
     names(manifest$expected_counts))]
 }
 
@@ -543,6 +575,13 @@ validate_reimport_authorization_binding <- function(binding, authorization, mani
 
 validate_reimport_batch_result <- function(result, batch_id) {
   required <- c("batch_id", "status", "replayed", "person_id_map")
+  # En finaliseret batch med relationspersonaer bærer også relation_results (private.relation_batch_results); uden den
+  # undtagelse kan en anvendt relationspersona-batch ikke afspilles, og importkæden går i stå ved trinnet.
+  if (is.list(result) && identical(result$status, "finalized") && !is.null(result$relation_results)) {
+    if (!is.list(result$relation_results) || !length(result$relation_results))
+      stop_reimport("REIMPORT_BATCH_RESULT_INVALID")
+    required <- c(required, "relation_results")
+  }
   if (!reimport_named(result, required) || !identical(result$batch_id, batch_id) ||
       !is.character(result$status) || length(result$status) != 1L || is.na(result$status) ||
       !result$status %in% c("open", "finalized") || !is.logical(result$replayed) ||
@@ -724,6 +763,11 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
             !receipt$status %in% c("oprettet", "genbrugt"))
           stop_reimport("REIMPORT_WRITER_MEMBERSHIP_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "relation_persona")) {
+        # 7b L1b Task 20g: relationspersona (skelet); kvitteringen bærer result_receipt_sha256 (writeren har ingen status).
+        receipt <- call("relation_persona", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !reimport_hash(receipt$result_receipt_sha256))
+          stop_reimport("REIMPORT_WRITER_RELATION_PERSONA_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "import_activate")) {
         # 7b L1b Task 15a (K1): aktivér importen; kvitteringen bærer status (writeren er en stub, til 15b udfylder den).
         receipt <- call("import_activate", batch_id, operation$element_id, payload)
@@ -740,8 +784,8 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
           stop_reimport("REIMPORT_WRITER_IMPORT_REVERSE_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "person_from_persona")) {
-        # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id.
-        person_id_map[[operation$source_record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
+        # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id. L1b-payloaden bærer `record_key`.
+        person_id_map[[operation$record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
       } else if (identical(operation$dependency_class, "person_create")) {
         person_id_map[[operation$source_record_key]] <- call("person_create", batch_id, operation$element_id, payload)
       } else {
@@ -900,6 +944,12 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       },
       membership_create = {
         result <- query("SELECT public.red_apply_reimport_membership_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      relation_persona = {
+        result <- query("SELECT public.red_apply_reimport_relation_persona($1,$2,$3::jsonb)::text AS value", list(
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
         query("SELECT set_config('app.change_set_id','',true)")
         jsonlite::fromJSON(result, simplifyVector = FALSE)

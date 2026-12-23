@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP on
-\set content `cat :cand_file`
+\set content `cat :'cand_file'`
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', :'actor', true);
 SET LOCAL ROLE authenticated;

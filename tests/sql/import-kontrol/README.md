@@ -27,6 +27,7 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `test-snapshot-statistik.sh` | `bash tests/sql/import-kontrol/test-snapshot-statistik.sh` bruger en lokal engangsbase og kræver, at planner-statistikken kender det nye snapshotnavn uden autoanalyze. Køres også i CI. |
 | `lokal-forbindelse.sh` | Den fælles fail-closed miljøvagt, som testscriptene sourcer før første forbindelse (se »Miljøet« nedenfor). |
 | `e2e-bootstrap.sql`, `e2e-fixture.sql`, `e2e_pakke.py`, `e2e_autoriser.R` | Ende-til-ende-beviset (Task 12, `tests/sql/test-import-ende-til-ende.sh`): bootstrap (kun friske baser), fixture med positiv kilde 990041 og `antal` personposter, opdigtet afgørelsespakke/profil/preview, og udstedelse af en autorisation med runnerens egen gateway. Se »Ende-til-ende« nedenfor. |
+| `tillaeg-opsaet.sql`, `tillaeg-genaabn.sql` | 7b L1b, tillægstrinnet (`tests/sql/test-import-tillaeg.py`, CI: jobbet interpretation-proposal-db): committet fixture med to opdigtede importer, som L1a efterlader dem, og fortryd + genåbn med de rigtige writere. |
 
 Testen: `bash tests/sql/test-import-sammenligning.sh <præfiks> [logmappe]` fra repo-roden (CI: writer-jobbet). Den
 opretter og dropper kun `<præfiks>_t`, `_a`, `_u`, `_c`, `_m`, `_r`, `_f`, `_e`, `_e1`, `_e2`, `_s`, `_ha`, `_hb`,

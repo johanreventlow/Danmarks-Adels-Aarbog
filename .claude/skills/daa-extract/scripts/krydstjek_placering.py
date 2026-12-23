@@ -61,11 +61,17 @@ def klausul_identitet(kilde: dict) -> "list | None":
     return sorted(idents, key=_kanon)
 
 
-def krydstjek(par: list[dict], placeringer: list[dict], uparret=(), *, alle: bool = False) -> dict:
+def krydstjek(par: list[dict], placeringer: list[dict], uparret=(), *, alle: bool = False,
+              en_passer: bool = False) -> dict:
     """``alle=False`` (5c-1): hvert barn står højst én gang i ``afviger`` (den første afvigelse). ``alle=True``
     (kædens port): hver afvigelse står for sig, én pr. (barn, forælder, forskel, klausul), så en afgørelse kan bindes
     til netop den ene; ``klausul`` er de klausuler, afvigelsen kommer fra (``klausul_identitet``), eller None for et
-    navnepar."""
+    navnepar.
+
+    ``en_passer=True`` (kun build_header_manifest, 5c-1's tjek): er begge forældre født i linjen, er det nok, at barnet
+    står ét slægtled under den ene. Bogen sætter børnene under den ene forælder, og den anden kan stå i et andet slægtled
+    (V-82..V-92: faren er gift med sin brordatter). Afviste klausuler er stadig afvigere. Importkædens port bruger det
+    ikke: dér kunne et forkert navnepar blive dækket af et rigtigt klausulpar."""
     # En placering uden record_key er ikke en record (5c-1's rækker kan mangle den): den ignoreres, som om den ikke fandtes.
     pl = {p["record_key"]: p for p in placeringer if p.get("record_key") is not None}
     afviger: list[dict] = []
@@ -84,13 +90,19 @@ def krydstjek(par: list[dict], placeringer: list[dict], uparret=(), *, alle: boo
                 a["klausul"] = klausul
             afviger.append(a)
 
+    testbare = []
     for p in par:
         barn, foraelder = pl.get(p["child"]), pl.get(p["parent"])
         if barn is None or foraelder is None or _linje(barn) != _linje(foraelder) \
                 or barn["generation_local"] is None or foraelder["generation_local"] is None:
             continue
+        testbare.append((p, barn, foraelder))
+    passer = {b["record_key"] for _, b, f in testbare if b["generation_local"] == f["generation_local"] + 1}
+    for p, barn, foraelder in testbare:
         testet.add(barn["record_key"])
-        if barn["generation_local"] != foraelder["generation_local"] + 1:
+        if en_passer and barn["record_key"] in passer:
+            testet_ok.add(barn["record_key"])
+        elif barn["generation_local"] != foraelder["generation_local"] + 1:
             afvig(barn["record_key"], foraelder["record_key"],
                   str(barn["generation_local"] - foraelder["generation_local"]), klausul_identitet(p))
         else:
@@ -260,6 +272,22 @@ def foraeldre_par_dispositioner(eksport: dict, placeringer_grundlag: list[dict],
         vaerdi["input_sha256"] = _kanonisk_sha({"child": b, "parent": f, **vaerdi})
         ud.append({"art": "foraeldre_par", "noegle": f"{b}:{f}", "vaerdi": {k: vaerdi[k] for k in ("klausuler", "input_sha256", "konfidens", "kuld")}})
     return sorted(ud, key=lambda r: r["noegle"])
+
+
+def foraeldre_navnepar(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, *, oevrige_grundlag=()) -> list[dict]:
+    """Navneparrene (B37r): de forældre-barn-par, der kun har et par af S3-navne (ingen børneklausul), som `[{barn, foraelder}]` (record_keys),
+    sorteret. Samme udelukkelser som `foraeldre_par_dispositioner`: et par med en tilbageholdt record (barn eller forælder), en åben afvigelse
+    eller afgjort `par_forkert` er ikke godkendt og kommer ikke med. De er ingen dispositionsrækker (serveren kender ingen navnepar):
+    kæden bruger dem kun til at give familiebyggeren `kun_navnepar` for børn, hvis eneste par er et navnepar (kortet `navnepar`)."""
+    res, udledt, holdt, forkert = _port(eksport, placeringer_grundlag, pakke, oevrige_grundlag)
+    forkerte_par = {(b, f, k) for b, f, forskel, k in forkert if forskel not in KLAUSUL_AFVIGERE}
+    aabne = {(a["record_key"], a["foraelder"]) for a in res["afviger"]}
+    med_klausul = {(p["child"], p["parent"]) for p in udledt["par"] if klausul_identitet(p)}
+    ud = {(p["child"], p["parent"]) for p in udledt["par"]
+          if not klausul_identitet(p) and (p["child"], p["parent"]) not in med_klausul
+          and p["child"] not in holdt and p["parent"] not in holdt and (p["child"], p["parent"]) not in aabne
+          and (p["child"], p["parent"], None) not in forkerte_par}
+    return [{"barn": b, "foraelder": f} for b, f in sorted(ud)]
 
 
 def _tael(uparret: list[dict]) -> dict:

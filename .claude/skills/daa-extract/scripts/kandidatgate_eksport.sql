@@ -4,23 +4,24 @@
 -- Output er ÉN JSON-linje og indeholder personnavne: skriv den til en 0600-fil, operatøren selv vælger, og læs den aldrig
 -- i en agent. Eksempel (aktøren er en redaktørs uuid, som i packages/identity-candidates/sql/export-input.sql):
 --
---   psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> [-v year_fallback=date_raw-v1] \
+--   psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v led=A|B [-v year_fallback=date_raw-v1] \
 --        -f kandidatgate_eksport.sql > <0600-fil>
+--
+-- Led A er importens hovedposter (personaer med en `primary`-mention), led B ægtefællerne (`spouse`-mention og ingen `primary`).
+-- Har leddet ingen uafgjorte personaer, er svaret {led, tom: true}, og serverens kandidatinput kaldes ikke (det afviser en tom liste).
 --
 -- Formen er {source_id, input_spec, input_sha256, gate_input_sha256, input:{personas, persons, write_list, egne_personer}}:
 --   * input_spec / input_sha256   serverens RENE kandidatinput (red_identity_candidate_input), uændret. Registreringen
 --                                 (red_record_identity_candidates) genberegner det og afviser ellers med INPUT_DRIFT.
 --   * gate_input_sha256           serverens kanoniske hash af det UDVIDEDE og beskårne input nedenfor (gatens eget input).
 --   * personas   kun importens EGNE personas (INSERT på private.source_persona under importen, som
---                private.kraev_egen_persona) med UAFGJORT identitet (ingen identitetsrække eller 'proposed'; som
---                'undecided'), mode 'list'; med persona_key, uden family_context. Led B (efter S5) får dermed kun de
---                endnu ubundne personas (ægtefæller), ikke hovedpersonaerne.
+--                private.kraev_egen_persona) på det valgte led med UAFGJORT identitet (ingen identitetsrække eller 'proposed';
+--                som 'undecided'), mode 'list'; med persona_key, uden family_context.
 --   * persons    kun det frames bruger: id, visning_navn, koen; fødsels- og dødsfakta med valgte påstandes datogrænser.
 --                Ingen same_as, faktatekst, titler eller bogreferencer (M4).
 --   * write_list person-id'er, importen har INDSAT (private.creation_import_write, tabel person, op INSERT); aldrig prod-kandidater.
 --   * egne_personer  [{person_id, persona_keys}] én række pr. egen person (INSERT under importen) med de af importens
 --                personas (alle, også de afgjorte), der har en accepteret identitet til den. Bruges kun i led B.
--- Persona-listen er tom for en import uden egne personas; så afviser serveren spec'en (IDENTITY_CANDIDATE_INPUT_SPEC_INVALID).
 \set ON_ERROR_STOP on
 \if :{?year_fallback}
 \else
@@ -36,18 +37,46 @@ WITH imp AS (
   SELECT DISTINCT w.pk->>'id' AS pid
     FROM imp JOIN private.creation_import_write w ON w.import_id = imp.id
    WHERE w.tabel = 'private.source_persona' AND w.op = 'INSERT'
+), uafgjort AS (
+  SELECT ps.source_persona_id AS persona_id
+    FROM imp JOIN private.interpretation_current c ON c.source_id = imp.source_id AND c.predicate = 'relation.marriage' AND c.status IN ('proposed', 'accepted')
+    JOIN private.creation_import ci ON ci.id = imp.id
+    JOIN private.interpretation_party_current ps ON ps.interpretation_key = c.interpretation_key AND ps.party_role = 'spouse'
+   GROUP BY ps.source_persona_id
+  HAVING NOT bool_or(
+           EXISTS (SELECT 1 FROM private.creation_import_disposition d WHERE d.import_id = imp.id AND d.koersel = ci.koersel AND d.art = 'aegteskab'
+                      AND d.vaerdi->>'valg' = 'disposition' AND d.noegle = private.import_vielse_noegle(c.id))
+           OR EXISTS (SELECT 1 FROM private.creation_import_udskudt u JOIN private.interpretation iu ON iu.id = u.interpretation_id
+                       WHERE u.import_id = imp.id AND u.status <> 'fjernet' AND iu.interpretation_key = c.interpretation_key)
+           OR EXISTS (SELECT 1 FROM private.interpretation_observation io JOIN private.source_observation ob ON ob.id = io.observation_id
+                        JOIN private.source_record_anchor_current ac ON ac.occurrence_id = ob.occurrence_id AND ac.decision_status = 'accepted'
+                        JOIN private.source_record r ON r.id = ac.source_record_id
+                        JOIN private.creation_import_disposition d ON d.import_id = imp.id AND d.koersel = ci.koersel AND d.art = 'hovedpost'
+                                                                  AND d.noegle = r.record_key AND d.vaerdi->>'grund' = 'ikke_oprettet'
+                       WHERE io.interpretation_id = c.id AND io.evidence_role = 'supporting' AND io.ordinal = 1))
 ), eje AS (
-  -- Kun importens personas med uafgjort identitet (ingen identitetsrække eller 'proposed'), som den gamle 'undecided':
-  -- led A ser alle, led B (efter S5) kun de endnu ubundne (ægtefæller), ikke hovedpersonaerne.
+  -- Led A: kun importens personas med uafgjort identitet (ingen identitetsrække eller 'proposed'), som den gamle 'undecided'.
+  -- I kørsel 2 overlever ægtefællepersonaerne i skelettet: de hører til led B, også da.
   SELECT e.pid FROM eje_alle e
    WHERE NOT EXISTS (SELECT 1 FROM private.source_persona_identity i
                       WHERE i.source_persona_id = e.pid::uuid AND i.decision_status <> 'proposed')
+     AND EXISTS (SELECT 1 FROM private.source_persona_mention pm WHERE pm.persona_id = e.pid::uuid
+                   AND pm.mention_role = CASE :'led' WHEN 'A' THEN 'primary' WHEN 'B' THEN 'spouse' END AND (:'led' = 'A' OR pm.ordinal = 1))
+     -- Led B er præcis de personaer, serverens tillægsgren tager imod: spouse-mention nr. 1, ingen primary og ingen identitetsrække eller
+     -- -hændelse overhovedet, heller ikke en 'proposed' (IMPORT_GODKENDELSE_TILLAEG_PERSONA og _PERSONA_BUNDET).
+     AND (:'led' = 'A' OR (NOT EXISTS (SELECT 1 FROM private.source_persona_mention pm WHERE pm.persona_id = e.pid::uuid AND pm.mention_role = 'primary')
+                           AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id = e.pid::uuid)
+                           AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event h WHERE h.source_persona_id = e.pid::uuid)))
+     -- Led B: kun de ægtefæller, tillægget kan afgøre (samme prædikat som udvaelg_tillaeg.sql): i en gældende vielse, og ingen af hendes vielser
+     -- er disponeret, udskudt eller hører til en hovedpost, der er disponeret »ikke_oprettet«.
+     AND (:'led' = 'A' OR EXISTS (SELECT 1 FROM uafgjort WHERE uafgjort.persona_id = e.pid::uuid))
 ), spec AS (
   SELECT jsonb_build_object('mode', 'list', 'persona_ids', (SELECT jsonb_agg(pid ORDER BY pid) FROM eje))
          || CASE WHEN :'year_fallback' = '' THEN '{}'::jsonb ELSE jsonb_build_object('year_fallback', :'year_fallback') END AS s
 ), srv AS (
   SELECT imp.id AS import_id, imp.source_id, red_identity_candidate_input(imp.source_id, spec.s) AS r
     FROM imp, spec
+   WHERE EXISTS (SELECT 1 FROM eje)   -- en tom liste afvises af serveren: intet kald, se det tomme svar nederst
 ), skriveliste AS (
   SELECT coalesce(jsonb_agg(DISTINCT (w.pk->>'id')::bigint ORDER BY (w.pk->>'id')::bigint), '[]'::jsonb) AS ids
     FROM srv JOIN private.creation_import_write w ON w.import_id = srv.import_id AND w.tabel = 'person' AND w.op = 'INSERT'
@@ -97,5 +126,7 @@ WITH imp AS (
 )
 SELECT jsonb_build_object('source_id', source_id, 'input_spec', r->'input_spec', 'input_sha256', r->'input_sha256',
                           'gate_input_sha256', private.reimport_canonical_json_sha256(v), 'input', v)
-  FROM inp;
+  FROM inp
+UNION ALL
+SELECT jsonb_build_object('led', :'led', 'tom', true) FROM imp WHERE NOT EXISTS (SELECT 1 FROM eje);
 ROLLBACK;

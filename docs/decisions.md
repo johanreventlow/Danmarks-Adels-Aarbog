@@ -20,6 +20,41 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   kaldene ikke længere er dem, `tests/fixtures/person-kreds-622.json` er lavet med; `tests/sql/test-person-kreds-622.sh` kræver, at databasen
   svarer som filen.
 
+## BESLUTTET: forælder-barn-krydstjekket i 5c-1 godkender et barn, der passer med den ene af to forældre i linjen (2026-12-23)
+
+> Projektejeren 23/12 (#423 punkt 13), aftalt med 7b-sessionen.
+
+- **V-82..V-92 var en falsk alarm.** De er søskende. Faren, nr. 56, står i 5. slægtled, og moren, nr. 70, er hans brordatter i 6.
+  Bogen sætter børnene under faren: »11 børn: Sjette (syttende) slægtled, IV, nr. 82‑92«. Der mangler ingen overskrift, og
+  forældrene er rigtige.
+- **Reglen:** er begge forældre født i linjen, er det nok, at barnet står ét slægtled under den ene (`krydstjek(…, en_passer=True)`).
+  Et barn uden en passende forælder i samme linje og afviste klausuler giver stadig alarm.
+- **Kun `build_header_manifest.py` slår reglen til** (2018-20 og 1939). Importkædens port er uændret: dér kunne et forkert
+  navnepar blive dækket af et rigtigt klausulpar. Skal den ændres, må kun et klausulpar frikende, og først efter 7b's første import.
+- **De 11 er ikke placeret endnu.** De står `unresolved`, til en særskilt godkendt prod-kørsel giver dem placering og medlemskab.
+
+## BESLUTTET: fire afgørelser fra #423 — adgang uden betaling, forsidens kort, mor nævnt i kun én udgave, linjernes navne (2026-12-23)
+
+> Projektejeren 23/12, efter en gennemgang af #423. Forsidens våben og linjenavnene er bygget (web og mobil); de to andre er ikke.
+
+- **Uden betaling ses kun en forside og en smagsprøve** med få udvalgte afdøde; resten kræver login (#423 punkt 17, 19 og 22).
+  Det bygges, når lanceringen nærmer sig. Følger: »Det er mig« er for brugere med login, og slægtsmodellen må ikke ligge som en
+  åben, færdigbygget fil. Om den hentes direkte eller beregnes i databasen, afgøres af målingerne i #622. Betaling ændrer ikke
+  reglerne for nulevende (invariant 8). *Åbent:* hvem der er i smagsprøven, og hvordan foreningens medlemmer får adgang.
+- **Forsidens personkort viser våben i stedet for en cirkel med forbogstaver** (punkt 20): linjens våben, ellers slægtens. Findes
+  ingen af dem, står navnet alene. Kortets billeder bliver nederst, uanset om der er et våben. Indgiftede får ikke ægtefællens
+  våben. Gælder web og mobil; våbnet vælges gennem `vaabenOversigt` (2026-12-07). *Hvorfor:* forbogstaverne gentager kun navnet.
+  *Fravalgt:* cirklen kun på kort uden billede, og portrættet i cirklen.
+- **Nævner den ene udgave kun faren og den anden begge forældre, afgør redaktøren hvert par** i en liste i Redaktionen (punkt 10,
+  lukker posten »Delmængde-forældre« 2026-07-29). *Hvorfor:* en automatisk regel kan slå to forskellige personer med samme navn og
+  far sammen. Indtil da vises de fortsat som to. De 38 fra juli måles igen, før listen bygges.
+- **En linje vises med sit navn uden romertal** (del af punkt 14): »Den grevelige linje af 1673«. *Afløser* pkt. 2 i posten om 6e-2's
+  kildeetiket (2026-11-13), »linjens navn vises altid med romertallet«.
+  - Romertallet kommer med, når to linjer i samme slægt ellers ville hedde det samme, og når linjen kun har et nummer.
+  - Kildehenvisninger beholder det (»DAA 1939, s. 49 · IV, nr. 3«), så posten kan findes i bogen.
+  - For nye slægter fastlægger redaktionen linjernes navne ved importen.
+  - *Hvorfor:* IV og V er byttet om mellem 1939 og 2018-20, så tallet kan vildlede, og Reventlow-linjerne har hver sit navn.
+
 ## BESLUTTET: slægtled og bognumre gemmes færdigberegnet og bygges om ved commit (#622 trin 3, 2026-12-22)
 
 > Design og tal: [gemte slægtled og bognumre](superpowers/specs/2026-12-22-slaegtled-gemt-622-design.md).
@@ -2973,7 +3008,7 @@ sammenfoldning ikke åbner hullet igen.
 > 1. **Hver bog beholder sin egen nøgle.** 2018-20's postetiket »V-1« er uændret. Bogen henviser selv sådan:
 >    »se III. Den mecklenburgske linje, nr. 58«. 1939 får »IV, nr. 3« med siden i kildeangivelsen
 >    (»DAA 1939, s. 49 · IV, nr. 3«), fordi 1939 kun henviser med sidetal (»se S. 75«).
-> 2. **Linjens navn vises altid med romertallet.** Romertallene betyder forskellige linjer i de to bøger: IV og V er
+> 2. *(Afløst 2026-12-23: kun navnet, undtagen i kildehenvisninger og ved forveksling.)* **Linjens navn vises altid med romertallet.** Romertallene betyder forskellige linjer i de to bøger: IV og V er
 >    byttet om.
 > 3. **Tvetydighed accepteres (valg A).** 87 grupper med 194 af 528 placements deler etiket. Side og navn identificerer
 >    personen, og poster holdes adskilt på id.
@@ -6391,6 +6426,8 @@ menneske). Alternativ forkastet: score-baseret matching uden margin/injektivitet
 reviewets hovedindvending mod første udkast).
 
 ## Delmængde-forældre: konflikt eller blot mindre detalje? ÅBEN (2026-07-29)
+
+> **Lukket 2026-12-23:** redaktøren afgør hvert par i en liste i Redaktionen (se posten med de fire afgørelser fra #423).
 
 `collapseSameAs` sætter to udgavers version af samme person i karantæne når deres forældresæt er
 "forskellige ikke-tomme sæt". Spørgsmålet: skal `{far}` mod `{far, mor}` tælle som **konflikt**

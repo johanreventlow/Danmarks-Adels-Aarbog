@@ -1,0 +1,50 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-fact_create-v1",
+    "profile_sha256": "8d09d81457124216e152dcba7df6b220052d303a02312e30aaef14f3dbe79a9f"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "fact_create": 1
+  },
+  "operations": [
+    {
+      "element_id": "fact-create:22222222-2222-4222-8222-222222222222",
+      "dependency_class": "fact_create",
+      "element_key": "fact_create:8bea378e327165c16851b754276e8500a729f0116f13d0cbf3ab7855dcd82c46",
+      "source_id": 77,
+      "record_key": "r-1",
+      "faktatype": "fødsel",
+      "interpretation_key": "22222222-2222-4222-8222-222222222222",
+      "rule_key": "person-birth-v1",
+      "rule_version": 1,
+      "date_raw": "f. 1700",
+      "date_min": "1700-01-01",
+      "date_max": "1700-12-31",
+      "date_qualifier": null,
+      "date_certainty": null,
+      "calendar": null,
+      "date_regel": "datolaesning-v1",
+      "vaerdi_sha256": "dd80b5bfe3860e457da92a71954a1218aeffe008f4df3c536597fea0631d2b1d"
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "4c44f49af812bbb886535ccbd27e18d3bea1ccf4b27759b3a6484b72c0ac1290"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "da494deba3519229ef98bbfb8df30980f843d76b4f6a81f0b8f114c07ca6e75e",
+    "database_preview_sha256": "ccb7ec73ccb957d4610d6116f299a9c99a98f3c9fb57786282a46c6137b2d92c",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "45333b994abaf2a077ac7ae115f02babcb6406ee7a532078cee3d7d27549158e"
+}

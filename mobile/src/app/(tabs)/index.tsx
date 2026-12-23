@@ -277,12 +277,12 @@ export default function HomeScreen() {
   const renderItem = useCallback<ListRenderItem<FeedCard>>(
     ({ item }) => {
       const pid = bookmarkPersonId(item);
-      const { person, rawMedia } = personTilKort(pid);
+      const { person, rawMedia, linjeIder } = personTilKort(pid);
       return (
         <View style={styles.row}>
           <FeedCardView
             card={item}
-            person={person ? { name: person.name, years: person.years } : undefined}
+            person={person ? { name: person.name, years: person.years, linjeIder } : undefined}
             rawMedia={rawMedia}
             bookmarked={pid ? has(pid) : false}
             onSave={saveOrPrompt}

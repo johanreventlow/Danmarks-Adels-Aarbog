@@ -37,7 +37,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: vi.fn(async () => []), fetchRedObjectMedia: mocks.fetchRedObjectMedia,
   fetchForaeldreUkendtMarkering: vi.fn(async () => null), fetchForaeldreSlot: vi.fn(async () => null),
   fetchBarnFamilie: vi.fn(async () => null), fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
-  fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: vi.fn(async () => []),
+  fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: async () => ({ bySource: new Map(), byNarrative: new Map() }),
   fetchEntityRecords: mocks.fetchEntityRecords, fetchLineages: mocks.fetchLineages, fetchVaabenEjere: mocks.fetchVaabenEjere,
   fetchHoererUnder: vi.fn(async () => []), fetchMediaBibliotek: mocks.fetchMediaBibliotek,
   fetchMediaAnvendelse: vi.fn(async () => ({ afbildet: [], mentions: [] })), fetchSammeSomPar: vi.fn(async () => []),
@@ -173,6 +173,20 @@ describe('»Fortryd« i kvitteringen', () => {
     await waitFor(() => expect(kald('red_fortryd_change_set')[0]?.[1]).toEqual({ p_change_set_id: CS, p_force: false }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain(`Fortrudt: ${tekst}`));
     expect(fortrydKnap()).toBeNull();
+  });
+
+  test('allerede fortrudt på en post med historik: kvitteringen siger det, og det viste hentes igen', async () => {
+    skriv.red_fortryd_change_set = () => ({ data: null, error: { message: `FEJL: change_set ${CS} er allerede fortrudt`, code: 'P0001' } });
+    await gemLive();
+    await waitFor(() => expect(fortrydKnap()).toBeTruthy());
+    const tekst = kvittering().getByTestId('kvittering-tekst').textContent!;
+    const hentet = mocks.fetchRedaktionPersoner.mock.calls.length;
+    fireEvent.click(fortrydKnap()!);
+    await waitFor(() => expect(kvittering().getByTestId('kvittering-tekst').textContent).toBe(`Ændringen er allerede fortrudt: ${tekst}`));
+    expect(fortrydKnap()).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Det, redaktøren bad om, er sket: det viste hentes igen som efter en fortrydelse.
+    await waitFor(() => expect(mocks.fetchRedaktionPersoner.mock.calls.length).toBe(hentet + 1));
   });
 
   test('opslag_fejler_viser_se_historik (og ingen fejl)', async () => {

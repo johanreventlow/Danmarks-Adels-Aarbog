@@ -1,0 +1,42 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-family_marriage-v1",
+    "profile_sha256": "d55212d059972d40aa31feefbb3d850c27d42da3c2ff3e299e66843fd26b75a8"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "family_marriage": 1
+  },
+  "operations": [
+    {
+      "element_id": "family_marriage:c0a228d65d58c00a90911a6bf9de8891adf1cdbd0f559bb19a0642e6d336b213",
+      "dependency_class": "family_marriage",
+      "element_key": "family_marriage:c85875e9dbe38cda962305ad19b97d181a3067d76b02179c2cf8718a63f68d4d",
+      "source_id": 77,
+      "record_key": "rygrad:p-1/1",
+      "ordinal": 1,
+      "foraelder_persona_key": "rygrad:p-1",
+      "aegtefaelle_persona_key": "rygrad:p-1#sp1",
+      "vielse_noegle": "11111111-1111-4111-8111-111111111111#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "aa75b0d3761f40da38ef6d8ccb81a7503c8b1f46870ec8400de0c2e8cc31bf61"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "37f50fa14d869ab1a870bf66b8a4661c44f8b492218caf13bcf55760e694975f",
+    "database_preview_sha256": "76c48289c34ea8a37772b33ed9f4e08606c8bbf57df229e20bad336fece726bd",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "a4a73703f8690782cb529e091d1f64e017a9cd197561c3f8093fcc3db9b23fc5"
+}

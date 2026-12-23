@@ -177,8 +177,14 @@ def _koer_kaede(sti, **kwargs):
     return rc.koer_kaede(sti, fase1_sha=_basis_sha(sti), **kwargs)
 
 
+def _maal_psql(fil, variabler):
+    """main spørger databasen, hvem den er, før L1a (maal.sql); intet andet i disse tests bruger psql."""
+    assert fil.name == rc.MAAL_SQL
+    return 0, json.dumps({"base": "opdigtet_a", "base_oid": "16400", "system_identifier": "7000000000000000001"}), ""
+
+
 def _main(sti, *argv, runner):
-    return rc.main(["--kaede", str(sti), "--fase1-sha256", _basis_sha(sti), *argv], runner=runner)
+    return rc.main(["--kaede", str(sti), "--fase1-sha256", _basis_sha(sti), *argv], runner=runner, psql=_maal_psql)
 
 
 def _kaede(sti):
@@ -327,7 +333,9 @@ def test_main_giver_exitkoder(tmp_path):
     assert _main(sti, "--apply", runner=FakeDB(fejl=("trin0", "dry"))) == 2
     assert _main(sti, "--apply", "--stop-foer-s4", runner=FakeDB()) == 0
     assert rc.EXIT == {"faerdig": 0, "klar_til_s3": 0, "stoppet": 2, "venter_paa_autorisation": 3,
-                       "venter_paa_manifest": 4, "venter_paa_krydstjek": 5}
+                       "venter_paa_manifest": 4, "venter_paa_krydstjek": 5, "venter_paa_identitet": 6,
+                       "venter_paa_doedsgrundlag": 7, "venter_paa_koen": 8, "venter_paa_disposition": 9,
+                       "venter_paa_daekning": 10, "venter_paa_tillaeg": 11, "venter_paa_ddl": 12}
 
 
 # --- afvisning før noget køres ------------------------------------------------------------------------------------------
