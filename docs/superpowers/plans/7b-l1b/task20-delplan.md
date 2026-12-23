@@ -677,7 +677,7 @@ uden for repoet (`KAEDE_MAPPE_I_GIT` stopper en kædemappe i et repo, der ikke i
 **Øvelsens kædemappe genbruges aldrig til prod.** Hele mappen (`rygrad/`, autorisationer, svar) hører til kopien. Den rigtige kørsel starter i en ny, tom mappe. Kæden afviser øvelsens mappe mod prod, også når
 kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de filer, kæden ikke kan kende igen: pakken med foreløbige svar og `rygrad-autorisationer.json`.
 
-1. **Kopi.** Restore det seneste dump fra efter §109 (`slaegtled-gemt-622`) til en ny base `l1bm_<dato>`. Sæt `PGHOST=/tmp`, `PGPORT=5432`, `PGDATABASE=l1bm_<dato>` og `DAA_REIMPORT_ACTOR_ID`, og intet andet `PG*`. Kør
+1. **Kopi.** Restore det seneste dump fra efter §110 (`navn-rens`) til en ny base `l1bm_<dato>`. Sæt `PGHOST=/tmp`, `PGPORT=5432`, `PGDATABASE=l1bm_<dato>` og `DAA_REIMPORT_ACTOR_ID`, og intet andet `PG*`. Kør
    `ANALYZE`; en frisk restore har ingen statistik. Alle kald af `run_import_chain.py` og `byg_godkendelse_input.py` nedenfor får `--lokal-kopi`.
 2. **Profiler.** `prepare_import_chain.py --kun-profiler` med L1a's 12 profiler plus `--rygrad-profil …/daa-2018-20-r2-rygrad-v1.json` og
    `--relationspersona-profil …/daa-2018-20-r2-relation-persona-v1.json`. Registrér alle 14 som i L1a (`2026-12-03-7b-l1a-evidens.md`, Task 13 trin 1a), kald `red_create_import` med hele listen, og
@@ -730,4 +730,16 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    de private filer `rygrad/k<n>-proeve/godkendelse-kort.json`, `godkendelse-huller.json` og `tillaeg-kort.json`. Arket findes ikke endnu; målingens tal afgør, hvor meget det skal kunne. Eksporten
    bliver til kortafgørelser i L1b-pakken (nøgle og `input_sha256` fra kortet, rygradsprofilens `profile_id`), og pakkens sha godkendes, før kæden kører. Rækkefølgen er kædens: identitet A,
    dødsgrundlag, slægt, dækningshuller; efter S5 køn; efter udtrækket identitet B og ægtefællernes dødskort.
-9. **Aflevér** tallene som `7b-l1b/maalekoersel.md` (kun tal og hashes), og spørg, før de to kopier og arbejdsmapperne slettes.
+9. **Renset tekst og fortrydelse (#783, §110), på endnu en kopi** (`createdb -T l1bm_<dato> l1bm_<dato>_rens`, når importen er skrevet). Prøven viser, at en tekst, der er fjernet fra ændringsloggen, ikke
+   kommer igen, når importen fortrydes bagefter. Kør den i psql; notér kun tal.
+   1. *Kan den rigtige rensning ramme importen?* `red_rens_navn_i_log` på et sted i en af importens tekster (fra `red_person_navn_i_log`) skal give `RENS_KAN_IKKE: publiceringshistorik`.
+   2. *Efterlign en rensning.* Sæt på kopien `efter.tekst` til `[tekst fjernet]` (uden `fts`) i importens `narrative`-poster i `change_event` og `renset_at` på deres sæt; `koersel2` i
+      `tests/sql/test-import-tillaeg.py` viser sætningerne. Tæl posterne.
+   3. `red_fortryd_change_set` på et af sættene skal give `FORTRYD_RENSET`, også med `p_force`.
+   4. *Fortryd importen* med de rigtige writere (`tests/sql/import-kontrol/tillaeg-genaabn.sql` viser rækkefølgen; aktøren er kopiens). Den skal lykkes. Antallet af rensede poster er uændret,
+      ingen `narrative`-post i `change_event` har fået en tekst tilbage eller er ny, og importens tekster er væk fra `narrative`.
+   5. *Bagefter* kan den rigtige funktion rense de gamle poster, fordi publiceringshistorikken er slettet med importen. Kørsel 2 skriver derimod bogens tekst igen, også navnet: skal et navn væk for altid,
+      er en rensning af loggen ikke nok.
+
+   Prøvet på opdigtede data 23/12: alle fem punkter holder. Importens fortrydelse sletter efter sin egen skriveliste; den læser ikke `change_event` og går ikke gennem `red_fortryd_change_set`.
+10. **Aflevér** tallene som `7b-l1b/maalekoersel.md` (kun tal og hashes), og spørg, før kopierne og arbejdsmapperne slettes.

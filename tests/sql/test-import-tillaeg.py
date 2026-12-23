@@ -540,14 +540,23 @@ def drift(k):
 def koersel2(k, koor_foer):
     """Kørsel 1 -> fortryd -> genåbn -> kørsel 2, med de samme svar."""
     antal = koordinater(k)[1]
+    # #783: en tekst i importens egne logposter er renset (sat direkte: red_rens_navn_i_log afviser en importeret tekst, så længe den har publiceringshistorik)
+    renset = ("SELECT count(*)||'/'||count(*) FILTER (WHERE ce.efter->>'tekst' = '[tekst fjernet]' AND ce.foer IS NULL AND cs.renset_at IS NOT NULL) "
+              "FROM change_event ce JOIN change_set cs ON cs.id = ce.change_set_id WHERE ce.tabel = 'narrative'")
+    poster = tal(k.db, "SELECT count(*) FROM change_event WHERE tabel = 'narrative'")
+    krav(poster > 0, "importen har ingen logførte tekster at rense")
+    psql(k.db, "BEGIN; ALTER TABLE change_event DISABLE TRIGGER USER; UPDATE change_event SET efter = jsonb_set(efter, '{tekst}', '\"[tekst fjernet]\"') - 'fts' "
+               "WHERE tabel = 'narrative'; ALTER TABLE change_event ENABLE TRIGGER USER; UPDATE change_set SET renset_at = now() WHERE id IN "
+               "(SELECT change_set_id FROM change_event WHERE tabel = 'narrative'); COMMIT")
     psql(k.db, KONTROL / "tillaeg-genaabn.sql", "-v", f"import_id={k.import_id}")
+    krav(psql(k.db, renset) == f"{poster}/{poster}", "fortrydelsen skrev en renset tekst tilbage i ændringsloggen")
     krav(k.koersel() == 2 and person(k, "ed", True) is None and person(k, "va") is None, "fortrydelsen eller genåbningen")
     krav(koordinater(k) == koor_foer, "de gemte koordinater er ikke som før importen efter fortrydelsen")
     koer(k, "faerdig")
     efterproev(k)
     krav(koordinater(k)[1] == antal > 0, "kørsel 2 giver ikke de samme gemte koordinater")
     krav(tal(k.db, f"SELECT count(DISTINCT koersel) FROM private.creation_import_disposition WHERE import_id='{k.import_id}'") == 2, "kørsel 2 har ikke egne rækker")
-    ok("kørsel 1, fortryd, genåbn og kørsel 2 giver det samme resultat")
+    ok("kørsel 1, fortryd, genåbn og kørsel 2 giver det samme resultat, og en renset tekst i importens log kommer ikke igen med fortrydelsen")
 
 
 def familier(k, post):
