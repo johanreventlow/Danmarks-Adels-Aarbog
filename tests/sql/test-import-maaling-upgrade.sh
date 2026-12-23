@@ -5,7 +5,7 @@
 # Basen er prod: db-migrations.sql slutter med blokken navn-rens. Først vises adfærdstestene RØDE mod prods kroppe; så lægges blokken på to gange
 # (idempotens), kataloget sammenlignes med en frisk schema.sql+db-rls.sql, og testene og verify er grønne. Før-kontrollen og DDL-fortrydelsen
 # (docs/runbooks/2026-12-23-7b-maaling-*.sql) afprøves: fortrydelsen giver basens katalog, og blokken kan lægges på igen.
-# Eksempeldata er opdigtede. Scriptets egne tre baser (præfiks + _f/_p/_b) droppes efter succes; ved fejl står de tilbage, og en ny kørsel med samme
+# Eksempeldata er opdigtede. Scriptets egne fire baser (præfiks + _f/_p/_b/_x) droppes efter succes; ved fejl står de tilbage, og en ny kørsel med samme
 # præfiks fjerner først netop dem.
 set -euo pipefail
 
@@ -23,7 +23,7 @@ lokal_server postgres
 enhed=import-maaling
 foer=docs/runbooks/2026-12-23-7b-maaling-foer.sql
 fortryd=docs/runbooks/2026-12-23-7b-maaling-ddl-fortryd.sql
-dbf="${name}_f"; dbp="${name}_p"; dbb="${name}_b"
+dbf="${name}_f"; dbp="${name}_p"; dbb="${name}_b"; dbx="${name}_x"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -60,7 +60,7 @@ adfaerd() { # de tre funktioners adfærd på base $1
   q "$1" -f tests/sql/test-binding-gaeldende.sql
 }
 
-for d in "$dbf" "$dbp" "$dbb"; do dropdb --if-exists "$d"; done
+for d in "$dbf" "$dbp" "$dbb" "$dbx"; do dropdb --if-exists "$d"; done
 bootstrap "$dbf"
 for fil in schema.sql db-rls.sql; do q "$dbf" -f "$fil" > /dev/null; done
 groen "$dbf"
@@ -83,10 +83,10 @@ t = Path(sys.argv[1]); b = (t / "deploy.sql").read_text(encoding="utf-8")
 i = b.index("-- family_create (B37a-j)."); j = b.index("SET LOCAL lock_timeout TO DEFAULT;")
 (t / "uden-family-create.sql").write_text(b[:i] + b[j:], encoding="utf-8")
 PY
-createdb --template="$dbp" "${dbp}_x"
-q "${dbp}_x" -1 -f "$tmp/uden-family-create.sql"
-roed "udsnittet af klausulen på prods family_create" 'FAMILY_CREATE_KLAUSUL_UKENDT' q "${dbp}_x" -v gruppe=familie -f tests/sql/test-import-rygrad.sql
-dropdb "${dbp}_x"
+createdb --template="$dbp" "$dbx"
+q "$dbx" -1 -f "$tmp/uden-family-create.sql"
+roed "udsnittet af klausulen på prods family_create" 'FAMILY_CREATE_KLAUSUL_UKENDT' q "$dbx" -v gruppe=familie -f tests/sql/test-import-rygrad.sql
+dropdb "$dbx"
 echo "OK 1 testene er røde mod prods kroppe"
 
 # 2) Før-kontrollen, blokken + verify i én transaktion, blokken igen, katalogparitet. Blokken retter selv en forkert EXECUTE (den har sin
@@ -155,7 +155,9 @@ q "$dbb" -f "$tmp/bindinger.sql" > "$tmp/opsaet.log" 2>&1 || { tail -5 "$tmp/ops
 koer_bevis "$dbb" > "$tmp/bevis.txt" || { cat "$tmp/bevis.txt" >&2; fail "beviset er rødt på en base med poster"; }
 grep -qx IMPORT_MAALING_BEVIS_OK "$tmp/bevis.txt" || fail "beviset nåede ikke sin OK-linje"
 grep -Eqx 'ANTAL bevis_henvisning_uden_koen [1-9][0-9]*' "$tmp/bevis.txt" || fail "beviset fandt ingen henvisning uden køn"
-grep -qx 'ANTAL bevis_klausul_gammelt_opslag 0' "$tmp/bevis.txt" || fail "det gamle opslag skulle ikke finde noget"
+for nul in klausul_gammelt_opslag klausul_ingen klausul_flere klausul_anden_tekst henvisning_ikke_laest; do
+  grep -qx "ANTAL bevis_$nul 0" "$tmp/bevis.txt" || fail "bevis_$nul skulle være 0 på fixturens poster"
+done
 grep -Evq '^(ANTAL [a-z_]+ [0-9]+|MAAL [a-z_]+ [0-9.]+ ms|IMPORT_MAALING_BEVIS_OK)$' "$tmp/bevis.txt" && fail "beviset viser andet end tal"
 cat "$tmp/bevis.txt"
 echo "OK 5 generalprøvens bevis"
