@@ -10,10 +10,11 @@ import { T } from '../../theme';
 import type { SideProps } from '../HvadErGalt';
 import { laeserTekster, type LaeserGrundlag } from '../laeserneSer';
 import { Panel } from '../Panel';
-import { gentjekFakta, rettemaalMedEvidens } from '../samletData';
-import { LINK, LINKKNAP, NOTE } from '../udseende';
+import { gentjekFakta } from '../samletData';
+import { NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
-import { bogensEgne, modsigerBogen, tekstAf } from './bogensEgne';
+import { bogensEgne, modsigerBogen } from './bogensEgne';
+import { BogenStaarMed } from './BogenStaarMed';
 import { OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
 /** Felterne, der kan tilføjes: dem, den gamle skærm kan oprette, og som hverken den nyeste række eller en skjult linje har. */
@@ -27,7 +28,7 @@ export function tilfoejbareFelter(a: { linjer: RedaktionsLinje[]; rows: PublicPe
 // En bog kan nævne flere titler og ordener; de modsiger ikke hinanden.
 const FLERE: ReadonlySet<string> = new Set(['titel', 'dekoration']);
 
-export function Tilfoej(p: SideProps & { felter: string[] | null; onRetLinje: (l: RedaktionsLinje, navn: string) => void; navnPaa: (l: RedaktionsLinje) => string }) {
+export function Tilfoej(p: SideProps & { felter: string[] | null }) {
   const { samlet, kontrakt, alt } = p;
   const { nyesteId, ids } = samlet.gruppe;
   const [felt, setFelt] = useState<string | null>(null);
@@ -44,16 +45,7 @@ export function Tilfoej(p: SideProps & { felter: string[] | null; onRetLinje: (l
     if (!faktatype || FLERE.has(faktatype)) return null;
     const egne = bogensEgne(k, alt.rows.filter((r) => r.faktatype === faktatype));
     if (!modsigerBogen(egne, skrevet)) return null;
-    const linje = alt.linjer.find((l) => l.maal.some((m) => m.factId === String(egne[0].fact_id)));
-    const kanRettes = linje !== undefined && rettemaalMedEvidens(linje, samlet.evidens).length > 0;
-    const personId = String(egne[0].person_id);
-    return (
-      <>
-        {egne[0].source_label ?? 'Bogen'} står allerede med {tekstAf(egne[0])}. Er det læst forkert, så ret det dér.{' '}
-        {kanRettes ? <button type="button" onClick={() => p.onRetLinje(linje, p.navnPaa(linje))} style={LINKKNAP}>Ret linjen »{p.navnPaa(linje)}«</button>
-          : <Link href={redaktionPersonPath(personId)} onNavigate={() => p.onGammel(personId)} style={LINK}>Åbn den gamle visning</Link>}
-      </>
-    );
+    return <BogenStaarMed p={p} bog={egne[0].source_label ?? 'Bogen'} raekke={egne[0]} />;
   };
   return (
     <Panel titel="Tilføj en oplysning" onLuk={() => kontrakt.forladSikkert(p.onLuk)}>

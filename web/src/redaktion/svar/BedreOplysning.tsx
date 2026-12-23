@@ -8,10 +8,11 @@ import { redaktionPersonPath } from '../../data/nav';
 import { DATE_FELT } from '../../data/redaktionWrite';
 import { harEgetDatofelt } from '../../components/DatoHint';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
-import { faktaAftryk, feltForFaktatype, gentjekFakta, gentjekValg } from '../samletData';
+import { faktaAftryk, feltForFaktatype, gentjekFakta, gentjekValg, rettemaalMedEvidens } from '../samletData';
 import { LINKKNAP, NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
 import { bogensEgne, modsigerBogen, tekstAf } from './bogensEgne';
+import { BogenStaarMed } from './BogenStaarMed';
 import { faktumLukket } from './LaestForkert';
 import { erSkilt, OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
@@ -84,32 +85,49 @@ export function BedreOplysning(p: SvarFormularProps) {
   // Viser siden kun én udgave, har linjen kun dens mål: de øvrige findes på den samme linje i Samlet.
   const kendt = (m: Rettemaal) => linje.maal.some((x) => x.factId === m.factId) || (bedre.slags === 'ret' && m.factId === bedre.factId);
   const bogMaal = [...new Map([...linje.maal, ...alt.linjer.filter((l) => l.maal.some(kendt)).flatMap((l) => l.maal)].map((m) => [m.factId, m])).values()];
-  const laesefejlFor = (k: KildeValg, skrevet: Skrevet): { maal: Rettemaal; bogens: PublicPersonFactRow | null } | null => {
-    if (skrevet.vaerdi.trim() === '') return null;
+  type Laesefejl = { maal: Rettemaal; bogens: PublicPersonFactRow };
+  const laesefejlFor = (k: KildeValg, skrevet: Skrevet): Laesefejl | null => {
     const iBogen = bogMaal.filter((m) => erLaesefejl(k, m.udgave));
-    const egne = iBogen.flatMap((m) => bogensEgne(k, alt.rows.filter((r) => String(r.fact_id) === m.factId)));
-    if (!iBogen.length || (egne.length && !modsigerBogen(egne, skrevet))) return null;
-    const ramt = iBogen.find((m) => bedre.slags === 'ret' && m.factId === bedre.factId) ?? iBogen[0];
-    return { maal: ramt, bogens: egne.find((r) => String(r.fact_id) === ramt.factId) ?? null };
+    const raekker = alt.rows.filter((r) => iBogen.some((m) => m.factId === String(r.fact_id)));
+    const henviste = bogensEgne(k, raekker);
+    // Mangler henvisningen til udgaven, er det importerede på bogens række det, bogen står med.
+    const egne = henviste.length ? henviste : raekker.filter((r) => !samlet.egne.has(String(r.assertion_id)));
+    if (!modsigerBogen(egne, skrevet)) return null;
+    const bogens = egne.find((r) => bedre.slags === 'ret' && String(r.fact_id) === bedre.factId) ?? egne[0];
+    return { maal: iBogen.find((m) => m.factId === String(bogens.fact_id))!, bogens };
   };
+  // Hvad redaktøren selv har skrevet. Et urørt felt viser målets værdi, ikke bogens, og må aldrig følge med til en anden bog.
+  const roert = (s: Skrevet) => ({ vaerdi: s.vaerdi !== (maal?.gammel ? tekstAf(maal.gammel) : ''),
+    dato: maal !== null && harEgetDatofelt(maal.felt, erSkilt(maal)) && s.dato !== (maal.gammel?.date_raw ?? '') });
+  const skiftTil = ({ maal: m, bogens }: Laesefejl, skrevet: Skrevet) => {
+    if (!maal) return;
+    const toFelter = harEgetDatofelt(maal.felt, erSkilt(maal));
+    const r = roert(skrevet);
+    // Kun det, der også er anderledes end i bogen: resten henter den anden formular selv.
+    const nyVaerdi = r.vaerdi && skrevet.vaerdi !== tekstAf(bogens);
+    const nyDato = r.dato && skrevet.dato !== (bogens.date_raw ?? '');
+    const tekst = nyVaerdi ? skrevet.vaerdi : '';
+    p.onLaesefejl({ factId: m.factId, tekst, dato: toFelter ? (nyDato ? skrevet.dato : '') : DATE_FELT.has(maal.felt) ? tekst : null, form: nyDato ? 'dato' : toFelter && nyVaerdi ? 'tekst' : null });
+  };
+  const kanRettesHer = (factId: string) => rettemaalMedEvidens(linje, samlet.evidens).some((m) => m.maal.factId === factId);
   const vedKilde = (k: KildeValg, skrevet: Skrevet): boolean => {
     const fejl = laesefejlFor(k, skrevet);
-    if (!fejl || !maal || faktumLukket(p, fejl.maal.factId) !== null) return false;
-    const toFelter = harEgetDatofelt(maal.felt, erSkilt(maal));
-    const start = fejl.bogens ?? maal.gammel;
-    const nyVaerdi = skrevet.vaerdi !== (start ? tekstAf(start) : '');
-    const nyDato = toFelter && skrevet.dato !== (start?.date_raw ?? '');
-    // Kun det, der er anderledes end i bogen: resten henter den anden formular selv.
-    const tekst = nyVaerdi ? skrevet.vaerdi : '';
-    p.onLaesefejl({ factId: fejl.maal.factId, tekst, dato: toFelter ? (nyDato ? skrevet.dato : '') : DATE_FELT.has(maal.felt) ? tekst : null, form: nyDato ? 'dato' : toFelter && nyVaerdi ? 'tekst' : null });
+    const r = roert(skrevet);
+    // Vælges kilden først, skrives værdien bagefter: så skiftes der ikke af sig selv.
+    if (!fejl || !(r.vaerdi || r.dato) || faktumLukket(p, fejl.maal.factId) !== null) return false;
+    skiftTil(fejl, skrevet);
     return true;
   };
   const spaerretKilde = (k: KildeValg, skrevet: Skrevet): ReactNode => {
     const fejl = laesefejlFor(k, skrevet);
     if (!fejl) return null;
+    const bog = fejl.maal.udgave?.label ?? 'Bogen';
+    if (!kanRettesHer(fejl.maal.factId)) return <BogenStaarMed p={p} bog={bog} raekke={fejl.bogens} />;
     const grund = faktumLukket(p, fejl.maal.factId);
+    const r = roert(skrevet);
     return grund === null
-      ? <>Det er bogens egne ord, så det er en læsefejl. <button type="button" onClick={() => vedKilde(k, skrevet)} style={LINKKNAP}>Ret læsefejlen</button></>
+      ? <>{r.vaerdi || r.dato ? 'Det er bogens egne ord, så det er en læsefejl.' : `${bog} står med ${tekstAf(fejl.bogens)}. Skriv det, bogen siger, eller ret læsefejlen, hvis vi har læst den forkert.`}{' '}
+          <button type="button" onClick={() => skiftTil(fejl, skrevet)} style={LINKKNAP}>Ret læsefejlen</button></>
       : <GammelVej tekst={`Det er bogens egne ord, så det er en læsefejl. ${grund}.`} link="Ret den i den gamle visning." personId={fejl.maal.personId} onGammel={p.onGammel} />;
   };
 

@@ -59,7 +59,7 @@ function maalLukket({ maal, faktum, oplysning }: RetMaal): string | null {
 /** Grunden, når netop dette faktum ikke kan rettes som læsefejl fra linjen. */
 export function faktumLukket({ linje, samlet }: SvarProps, factId: string): string | null {
   const m = rettemaalMedEvidens(linje, samlet.evidens).find((x) => x.maal.factId === factId);
-  return m ? maalLukket(m) : 'Bogens oplysning har sin egen linje på siden';
+  return m ? maalLukket(m) : 'Oplysningen kan ikke rettes her';
 }
 
 /** Grunden, når ingen af linjens mål kan rettes. Et mål, arket måske dækker, afgøres først i formularen. */

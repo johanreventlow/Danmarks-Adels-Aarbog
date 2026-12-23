@@ -260,13 +260,45 @@ describe('kilden', () => {
       expect(skrivninger()).toEqual([rpc]);
       expect(kald(rpc)[0][1]).toMatchObject({ p_source_id: 7, p_bogens_ord: true });
     });
-  test('en urørt værdi, som den anden bog ikke har, følger med til læsefejlen', async () => {
+  test('vælges kilden først, skiftes der ikke: skrives bogens værdi derefter, kan der gemmes', async () => {
     vis([DOED, DOED_GL]);
     await bedre('Død');
     bogensOrd('7');
-    await waitFor(() => expect(iBogen()).toBe('1747'));
+    expect(svar('Jeg har en bedre oplysning').checked).toBe(true);
+    expect(kanGemme()).toBe(false);
+    expect(panel().getByRole('button', { name: 'Ret læsefejlen' })).toBeTruthy();
+    saet('Oplysning', '1741');
+    expect(svar('Jeg har en bedre oplysning').checked).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Forlad uden at gemme' })).toBeNull();
+    expect(kanGemme()).toBe(true);
+    await klikGem();
+    expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_source_id: 7, p_bogens_ord: true });
   });
-  test('fra visningen DAA 1939 med DAA 2018-20 som bogens ord: spærret, med vej til den gamle visning', async () => {
+  test('er værdien urørt, tager »Ret læsefejlen« intet med: formularen åbner med den bogs egen værdi', async () => {
+    vis([DOED, DOED_GL]);
+    await bedre('Død');
+    bogensOrd('7');
+    fireEvent.click(panel().getByRole('button', { name: 'Ret læsefejlen' }));
+    await waitFor(() => expect(iBogen()).toBe('1741'));
+    expect(screen.queryByText(/Du skrev også/)).toBeNull();
+    expect(kanGemme()).toBe(false);
+  });
+  test('er kun datoen rørt, følger den anden bogs urørte tekst ikke med', async () => {
+    vis([tekst(NY, 'begravelse', 'Eksempel Kirke', 900206, { date_raw: '1747' }), tekst(GAMMEL, 'begravelse', 'Eksempel Kapel', 900207, { date_raw: '1741' })]);
+    await bedre('Begravet');
+    saet('Dato', '1742');
+    bogensOrd('7');
+    await waitFor(() => expect(iBogen()).toBe('1742'));
+    expect(screen.queryByText(/Du skrev også/)).toBeNull();
+  });
+  test('har rækken en udgave, men ingen henvisning til den, er bogens egen værdi ingen læsefejl', async () => {
+    vis([{ ...DOED, source_id: 900011, source_label: 'Eksempel Kirkebog' }]);
+    await bedre('Død');
+    bogensOrd('8');
+    expect(svar('Jeg har en bedre oplysning').checked).toBe(true);
+    expect(kanGemme()).toBe(true);
+  });
+  test('fra visningen DAA 1939 med DAA 2018-20 som bogens ord: spærret, med vej til linjen i Samlet', async () => {
     vis([DOED, DOED_GL]);
     render(<Redaktion />);
     await screen.findByRole('region', { name: 'Liv' });
@@ -276,7 +308,12 @@ describe('kilden', () => {
     saet('Oplysning', '1749');
     bogensOrd('8');
     expect(kanGemme()).toBe(false);
-    expect(panel().getByRole('link', { name: 'Ret den i den gamle visning.' }).getAttribute('href')).toBe(`/redaktion/person/${NY}`);
+    expect(panel().queryByText(/har sin egen linje/)).toBeNull();
+    expect(panel().getByText(/DAA 2018-20 står allerede med 1747\. Er det læst forkert, så ret det dér\./)).toBeTruthy();
+    fireEvent.click(panel().getByRole('button', { name: 'Ret linjen »Død«' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' }));
+    expect(screen.getByRole('button', { name: 'Samlet' }).getAttribute('aria-pressed')).toBe('true');
+    expect(svar('Vi har læst bogen forkert').disabled).toBe(false);
   });
   test('skrives værdien efter kilden, spærres »Gem«, og knappen tager det skrevne med til læsefejlen', async () => {
     vis([DOED_GL]);
@@ -435,6 +472,27 @@ describe('gentjek af den valgte', () => {
     note();
     faktaSvar = () => ({ data: [], error: null });
     await klikGem();
+    expect(await panel().findByText(DRIFT)).toBeTruthy();
+    expect(skrivninger()).toEqual([]);
+  });
+  // public_person_facts giver én række pr. kildehenvisning.
+  const TO_KILDER = [DOED, { ...DOED, source_id: 900011, source_label: 'Eksempel Kirkebog' }];
+  test('to kildehenvisninger, uændret: »Gem« sender', async () => {
+    vis(TO_KILDER);
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    await klikGem();
+    expect(skrivninger()).toEqual(['red_edit_oplysning']);
+  });
+  test('to kildehenvisninger, ændret: intet sendes', async () => {
+    vis(TO_KILDER);
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    note();
+    faktaSvar = () => ({ data: TO_KILDER.map((x) => ({ ...x, date_raw: '1746' })), error: null });
+    await klikGem();
+    expect(await panel().findByText(DRIFT)).toBeTruthy();
     expect(skrivninger()).toEqual([]);
   });
   test('et andet faktum af samme slags er ændret: det stopper ikke', async () => {
@@ -481,6 +539,19 @@ describe('hvad læserne ser', () => {
       liv(), ny('tilnavn', { slags: 'ret', factId: '900212', vaerdiTekst: 'den korte' }), LAESER_TEKST['ikke-endnu']],
   ] as [string, PublicPersonFactRow[], LivsRaekke[], Parameters<typeof svarTekst>[0], string][])('uændret værdi, %s', (_n, rows, raekker, p, forventet) => {
     expect(svarTekst(p, g(rows, raekker), navn)).toEqual({ kanSes: true, tekst: forventet, mistet: [] });
+  });
+  test('uændret værdi, som læserne kun ser i en ældre udgave: samme sætning', () => {
+    // Den nyeste har selv en død, så den ældres egen ses kun, når DAA 1939 vælges.
+    const rows = [DOED, dato(GAMMEL, 'død', '1741', 900202, redaktoerens)];
+    const p = (raw: string) => ny('død', { slags: 'ret', personId: GAMMEL, factId: '900202', vaerdiTekst: raw, dato: { raw, min: `${raw}-01-01`, max: `${raw}-12-31` } });
+    const paa = g(rows, liv([{ doed: '1747' }]));
+    expect(svarTekst(p('1742'), paa, navn).tekst).toBe('Læserne ser den kun, når de vælger DAA 1939');
+    expect(svarTekst(p('1741'), paa, navn).tekst).toBe(SAMME);
+  });
+  test('uændret værdi på en skjult række: den samme oplysning loves ikke', () => {
+    const status = [NY, GAMMEL].map((id) => ({ id, navn: null, levende: false, privat: false, upubliceret: id === GAMMEL }));
+    expect(svarTekst(ny('død', { slags: 'ret', personId: GAMMEL, factId: '900202', vaerdiTekst: '1741' }), g([DOED, DOED_GL], liv(), status), navn))
+      .toEqual({ kanSes: false, tekst: 'Gæster ser den ikke, for personens post i DAA 1939 er ikke publiceret', mistet: [] });
   });
   test('uændret værdi med ny kilde: samme sætning før »Gem« og på kvitteringen', async () => {
     vis([DOED], liv([{ doed: '1747' }]));

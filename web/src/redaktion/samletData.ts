@@ -62,8 +62,9 @@ async function hentFakta(ids: string[]): Promise<PublicPersonFactRow[]> {
 }
 
 // Personens fakta af én slags, som de står: hvilke fakta der findes, og hvad der er valgt.
-export const faktaAftryk = (rows: PublicPersonFactRow[], faktatype: string): string => JSON.stringify(rows.filter((r) => r.faktatype === faktatype)
-  .map((r) => [r.person_id, r.fact_id, r.assertion_id, r.conclusion_status, r.chosen, r.vaerdi_tekst, r.date_raw].map(String)).sort());
+// Databasen giver én række pr. kildehenvisning, så en påstand med to kilder tæller én gang.
+export const faktaAftryk = (rows: PublicPersonFactRow[], faktatype: string): string => JSON.stringify([...new Set(rows.filter((r) => r.faktatype === faktatype)
+  .map((r) => JSON.stringify([r.person_id, r.fact_id, r.assertion_id, r.conclusion_status, r.chosen, r.vaerdi_tekst, r.date_raw].map(String))))].sort());
 
 /** Står personens fakta af denne slags, som siden viser dem? Til nye oplysninger: databasen ser ikke selv, at der er kommet en. */
 export async function gentjekFakta(ids: string[], faktatype: string, viste: PublicPersonFactRow[]): Promise<'uaendret' | 'aendret'> {

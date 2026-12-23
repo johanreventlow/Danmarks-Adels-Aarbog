@@ -28,6 +28,8 @@ export type SideProps = {
   /** Skriver på kvitteringen, om leveårene ændrede sig, når personen er hentet igen. */
   maalLeveaar: (suppler: (tekst: string) => void) => void;
   onGammel: (id: string) => void;
+  onRetLinje: (l: RedaktionsLinje) => void; // åbner »Ret« på linjen i Samlet; spørger selv om det ugemte
+  navnPaa: (l: RedaktionsLinje) => string;
 };
 export type SvarProps = SideProps & { linje: RedaktionsLinje };
 /** Det ændrede, når »bedre oplysning« viser sig at være en læsefejl. */
