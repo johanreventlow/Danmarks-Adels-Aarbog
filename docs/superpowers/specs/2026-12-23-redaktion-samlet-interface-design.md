@@ -170,9 +170,11 @@ udgaves række den er gemt på.
 | Udgaverne er enige, eller »DAA 1939 skriver: …« | Samme; redaktionens oplysning står sidst |
 | »Kun i DAA 1939« | Samme, under den linje |
 | Ingen bog har en værdi | Redaktionens oplysning er selve linjen, med mærket |
-| Værdien er den samme som bogens | Ingen ekstra linje |
+| Værdien er den samme som den, linjen selv viser | Ingen ekstra linje |
 
-- **Fødsel, dåb, død, begravelse og bisættelse** har én linje pr. person; dér hører oplysningen til. **Andre typer** (titler, dekorationer m.fl.) kan
+- Der sammenlignes kun med **linjens egen værdi**, ikke med alle bøger. Skriver 2018-20 »1741« og 1939 »1747«, og vælger redaktionen 1747 ud fra en
+  kirkebog, står oplysningen under 1741 i 2018-20-visningen, og 1939-visningen får ingen ekstra linje.
+- **Fødsel, dåb, død, begravelse og bisættelse:** oplysningen står på linjen med samme faktum, ellers på den første linje af typen. **Andre typer** (titler, dekorationer m.fl.) kan
   have flere: oplysningen følger det faktum, den er gemt på, og de linjer, kernen allerede samler det med. Ellers er den sin egen linje.
 - To forskellige redaktionelle oplysninger vises begge, hver med sin kilde. Ens vises én gang.
 - Er bogens ord og redaktionens oplysning samlet i én linje, mærkes kun redaktionens del. Var linjen kun et sted, er stedet stadig bogens.
@@ -194,6 +196,7 @@ Det kræver en ændring af datamodellen (#424). Formularen siger det.
   egne påstande. Navne er undtaget, så navnelinjerne ikke skifter.
 - Web og app henter allerede kildeteksten for valgte påstande. Opslaget udvides med `uforanderlig` og bruges også til »Andre udsagn«. Ingen
   ændring af `public_person_facts`, og intet opslag for personer uden sådanne påstande.
+- En note på en registreret kilde vises ikke for læserne; den hører til redaktionen (valg 1A, 1/12).
 - Fejler opslaget, vises linjen som i dag uden mærke, med »Kilden kunne ikke hentes«. Bogens og redaktionens må aldrig bytte plads ved en fejl.
 - **Gennemsyn (invariant 8):** Alle eksisterende kildetekster på personers oplysninger gennemses af projektejeren før 2c, uanset om personen kan ses i
   dag, og om oplysningen er valgt. Listen laves af et script, som projektejeren selv kører; en model læser den ikke. Der er få forskellige
@@ -204,7 +207,8 @@ Det kræver en ændring af datamodellen (#424). Formularen siger det.
 - Hvor bogen har en anden værdi: **1 linje** (en dåb).
 - Hvor redaktionens oplysning er valgt hos personer, gæster kan se: **116** (103 titler, 11 dødsfald, 1 dåb, 1 overhoved). Det er loftet over nye
   mærker. Hos personer, gæster ikke kan se, er der ca. 640, næsten alle vurderinger fra præsenslisterne; dem ser kun redaktionen.
-- Før merge laver bygget listen med kernens færdige regel, og projektejeren ser den. Er mærket på titlerne støj, kan det slås fra pr. type.
+- Før merge laver bygget listen med kernens færdige regel, og projektejeren ser den. Listen viser både nye mærker og **linjer, der bytter plads**,
+  fordi en rettelse med en kildetekst, der nævner udgaven, ikke længere tæller som bogens ord. Var rettelsen en læsefejl, rettes den som læsefejl først. Er mærket på titlerne støj, kan det slås fra pr. type.
 
 **Teknik**
 
@@ -253,10 +257,12 @@ Det kræver en ændring af datamodellen (#424). Formularen siger det.
 
 Tre ting, læserne ser, som kan rettes uden databaseændring. De bygges i de nuværende skærme og flytter med i etape 4 og 7:
 
-- **Sted for vielse og skilsmisse** på familiens side, med den nuværende »Skift sted« (`red_flyt_fakta_sted`).
+- **Sted for vielse og skilsmisse** på familiens side, med den nuværende »Skift sted« (`red_flyt_fakta_sted`). Har stedet
+  en præcisering, henviser den til Steder som i dag.
 - **Ejerens rolle og periode fra godsets side**, med formularen fra 2b (`red_ret_ejerforhold`). Den retter kun læsefejl og afviser ejerforhold uden
-  kilde eller afklaret valg; det siges i formularen.
-- **Mobilens »+ Tilføj hverv«**, som 2b lukker, fordi den gemmer uden kilde, åbnes igen med kildefelt og 2b's databasefunktion. Ellers ville
+  kilde eller afklaret valg og »ikke et gods«; det siges i formularen.
+- **Mobilens »+ Tilføj hverv«**, som 2b lukker, fordi den gemmer uden kilde, åbnes igen med kilde og bogens ordlyd, som 2b's
+  databasefunktion kræver. Ellers ville
   den være lukket helt til etape 7.
 
 ## 7. Plads til nye slags indhold
