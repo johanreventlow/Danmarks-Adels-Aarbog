@@ -433,6 +433,7 @@ const FORVENTET: Record<string, LaeserVirkning> = {
   bedre_begravelse: 'ikke-endnu',
   bedre_titel: 'titel',
   bedre_to_gange: 'leveaar',
+  bedre_to_gange_erstat: 'leveaar',
   bedre_begravelse_floruit: 'leveaar-maaske',
   tilfoej_foedsel_fjerner_floruit: 'side-og-leveaar',
   tilfoej_doed_kun_i_aeldre: 'side',
@@ -441,7 +442,8 @@ const FORVENTET: Record<string, LaeserVirkning> = {
   tilfoej_efter_tilbagetrukket: 'side-og-leveaar',
 };
 
-// bedre_to_gange (dagens adfærd, som PR 2 ændrer): efter andet kald står redaktørens FØRSTE svar som »andet udsagn«.
+// bedre_to_gange (uden p_erstat_egen): efter andet kald står redaktørens FØRSTE svar som »andet udsagn«. Med p_erstat_egen
+// (bedre_to_gange_erstat) er det væk.
 // Det nye svar står der ikke. maalForBedreOplysning lukker den vej (»egen«).
 const udenTidligereSvar = (v: UdgaveFaktaVisning): UdgaveFaktaVisning =>
   ({ ...v, linjer: v.linjer.map((l) => ({ ...l, andre: l.andre.filter((a) => a.assertionId !== '900001') })) });

@@ -762,7 +762,7 @@ BEGIN
     'public.red_decide_relation_interpretations(bigint,text)',
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)',
     'public.red_decide_source_record_placement(uuid,integer,text,jsonb)',
-    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
+    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)',
     'public.red_erstat_media_fil(bigint,text,text,bigint,integer,integer,text,text,jsonb)',
     'public.red_evaluate_identity_control_run(uuid)',
     'public.red_fjern_feed_pin(text)',

@@ -1380,11 +1380,14 @@ INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status
 -- Skriverne til medier rører kun rækker, ikke filerne i Storage, så også de kaldes rigtigt. Grenene dækker de skrivninger,
 -- der kun sker af og til: til sidst skal tabellerne i historik_handling_regel() være præcis dem, kaldene faktisk ramte.
 DO $oplysninger$
-DECLARE v_a text; v_f text; v_ctx text := 'Eksempelcitat'; v_key text := 'eksempel:55641';
+DECLARE v_a text; v_ny text; v_f text; v_ctx text := 'Eksempelcitat'; v_key text := 'eksempel:55641';
 BEGIN
   v_a := pg_temp.th_h('red_tilfoej_oplysning', 'ny', format('public.red_tilfoej_oplysning(-55601, %L)->>%L', 'anden eksempeltitel', 'assertion_id'));
   PERFORM pg_temp.th_h('red_set_konklusion', 'skift', format('public.red_set_konklusion(%s)', v_a));
-  PERFORM pg_temp.th_h('red_edit_oplysning', 'valgt', format('public.red_edit_oplysning(%s, %L)', v_a, 'rettet eksempeltitel'));
+  v_ny := pg_temp.th_h('red_edit_oplysning', 'valgt', format('public.red_edit_oplysning(%s, %L)->>%L', v_a, 'rettet eksempeltitel', 'ny_assertion_id'));
+  -- En erstatning rører to påstande, men er stadig én handling (loftet tæller kun den nye).
+  PERFORM pg_temp.th_lig(pg_temp.th_h('red_edit_oplysning', 'erstatter',
+    format('public.red_edit_oplysning(%s, %L, p_erstat_egen => true)->>%L', v_ny, 'erstattet eksempeltitel', 'erstattet')), 'true', 'alle_handlinger (erstatter)');
   PERFORM pg_temp.th_h('red_slet_oplysning', 'ikke valgt', format('public.red_slet_oplysning(%s)', v_a));
   PERFORM pg_temp.th_h('red_slet_oplysning', 'valgt og alene', 'public.red_slet_oplysning(-55602)');
   v_f := pg_temp.th_h('red_opret_fakta', 'ny', format('public.red_opret_fakta(%L, -55604, %L, %L)->>%L', 'person', 'erhverv', 'eksempelerhverv', 'fact_id'));
@@ -1867,6 +1870,7 @@ INSERT INTO public.place_navneform(id, place_id, navneform, detalje, oprindelse,
 CREATE TEMP TABLE th_loft_proeve(nr int GENERATED ALWAYS AS IDENTITY, handling text, gren text, opsaet text, kald1 text, kald2 text);
 INSERT INTO th_loft_proeve(handling, gren, opsaet, kald1, kald2) VALUES
   ('red_edit_oplysning', 'to fakta', NULL, $q$red_edit_oplysning(-55801, 'rettet')$q$, $q$red_edit_oplysning(-55802, 'rettet')$q$),
+  ('red_edit_oplysning', 'to fakta, erstatter', NULL, $q$red_edit_oplysning(-55801, 'rettet', p_erstat_egen => true)$q$, $q$red_edit_oplysning(-55802, 'rettet', p_erstat_egen => true)$q$),
   ('red_tilfoej_oplysning', 'to fakta', NULL, $q$red_tilfoej_oplysning(-55801, 'tredje')$q$, $q$red_tilfoej_oplysning(-55802, 'tredje')$q$),
   ('red_set_konklusion', 'to fakta', NULL, 'red_set_konklusion(-55811)', 'red_set_konklusion(-55812)'),
   ('red_slet_oplysning', 'to fakta', NULL, 'red_slet_oplysning(-55811)', 'red_slet_oplysning(-55812)'),

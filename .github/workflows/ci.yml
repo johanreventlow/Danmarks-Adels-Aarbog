@@ -374,6 +374,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -d ci_k36_laase -f tests/sql/test-portraet-primaer.sql
           psql -v ON_ERROR_STOP=1 -d ci_k36_laase -f tests/sql/test-fortryd-raekkelaas.sql
           psql -v ON_ERROR_STOP=1 -d ci_k36_laase -f tests/sql/test-review37-d9-laaseorden.sql
+          psql -v ON_ERROR_STOP=1 -d ci_k36_laase -f tests/sql/test-redaktion-erstat-samtidig.sql
           sed -n '/^-- BEGIN 5a-cutover/,/^-- END 5a-cutover/p' db-migrations.sql > /tmp/cutover-5a.sql
           psql -v ON_ERROR_STOP=1 -v cutover=/tmp/cutover-5a.sql -f tests/sql/test-identity-cutover.sql
           python3 .claude/skills/daa-extract/scripts/check_interpretation_predicates.py
@@ -1226,6 +1227,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-redaktion-laeservirkning.sql)
           grep -qx 'OK test-redaktion-laeservirkning' <<<"$out"
+      - name: "Redaktion: erstat redaktørens egen oplysning"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-redaktion-erstat-egen.sql)
+          grep -qx 'OK test-redaktion-erstat-egen' <<<"$out"
       - name: Datolæsning af 1939 (#409)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)

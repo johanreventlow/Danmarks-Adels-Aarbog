@@ -9915,15 +9915,25 @@ END $$;
 --   3. Ellers beholdes de gamle grænser og kvalifikator. Det beskytter importens grænser, der er udledt af konteksten
 --      (fx »22. febr. s.å.«), og som web ikke kan genskabe af teksten alene.
 -- De medsendte grænser valideres altid før ændringssættet (private.kraev_gyldig_datering, som søskendefunktionerne).
+-- Erstatning (#552): med p_erstat_egen fjernes den gamle påstand og dens citationer, når den nye er valgt, så læseren ikke
+-- ser redaktørens eget, afløste svar som et andet udsagn. Kun når den gamle er redaktørens egen (uforanderlig = false; NULL
+-- er importens), hører til et faktum (et forholds påstand er dets evidens), ikke bærer bogens ord (kvalitet 'primær') og var
+-- den valgte. Ellers gemmes rettelsen som før, og svaret siger erstattet: false. Begge dele ligger i samme ændringssæt.
 CREATE OR REPLACE FUNCTION red_edit_oplysning(
   p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL,
   p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL,
-  p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL, p_date_qualifier text DEFAULT NULL)
+  p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL, p_date_qualifier text DEFAULT NULL,
+  p_erstat_egen boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_old assertion; v_new bigint; v_cit bigint; v_k record;
   v_datotekst_aendret boolean; v_graenser_fra_kald boolean;
+  v_erstat boolean := false;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  -- Kun en erstatning sletter; den tager fortryd/slet-låsen (delt) før første rækkelås (review 37 D9; se red_fortryd_change_set).
+  IF p_erstat_egen THEN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  END IF;
   IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Forældrefamilie-slottets påstande redigeres ikke (uforanderlige) — brug red_tilfoej_foraeldre_paastand';
   END IF;
@@ -9963,6 +9973,13 @@ BEGIN
     VALUES (v_new, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet)
     RETURNING id INTO v_cit;
 
+  -- Konklusionen låses, så en anden fane ikke kan vælge om mellem læsningen og sletningen.
+  IF p_erstat_egen AND v_old.target_type = 'fact' AND v_old.uforanderlig IS FALSE THEN
+    PERFORM 1 FROM conclusion c
+      WHERE c.target_type = v_old.target_type AND c.target_id = v_old.target_id AND c.valgt_assertion_id = p_assertion_id FOR UPDATE;
+    v_erstat := FOUND AND NOT EXISTS (SELECT 1 FROM citation x WHERE x.assertion_id = p_assertion_id AND x.kvalitet = 'primær');
+  END IF;
+
   -- intern re-peg (ikke RPC): kun hvis den gamle påstand var den valgte
   UPDATE conclusion SET valgt_assertion_id=v_new, blaastemplet_naar=current_date
     WHERE target_type=v_old.target_type AND target_id=v_old.target_id
@@ -9975,7 +9992,13 @@ BEGIN
     ON CONFLICT (target_type, target_id) DO NOTHING;
   END IF;
 
-  RETURN jsonb_build_object('ny_assertion_id', v_new, 'citation_id', v_cit);
+  -- Først nu: conclusion.valgt_assertion_id må ikke pege på den slettede.
+  IF v_erstat THEN
+    DELETE FROM citation  WHERE assertion_id = p_assertion_id;
+    DELETE FROM assertion WHERE id = p_assertion_id;
+  END IF;
+
+  RETURN jsonb_build_object('ny_assertion_id', v_new, 'citation_id', v_cit, 'erstattet', v_erstat);
 END $$;
 
 -- PoC blød sletning: DELETE assertion; var den valgt → re-peg konklusion til første
@@ -14066,10 +14089,16 @@ BEGIN
   ), samme_evidens AS (
     SELECT DISTINCT h.cs, h.mi AS id, h.op FROM h WHERE h.tab IN ('assertion','conclusion') AND h.mt = 'fact' AND h.op <> 'UPDATE'
   ), valgt AS (
-    -- Påstande, sættet selv vælger (INSERT) eller sletter sammen med konklusionen (DELETE).
+    -- Påstande, sættet selv vælger (INSERT) eller sletter sammen med konklusionen (DELETE). Den tredje del er en erstatning: den
+    -- slettede var valgt, og sættet flytter valget til en påstand, det selv indsætter; konklusionens linje siger det hele. Flyttes
+    -- valget til en påstand, der fandtes i forvejen, er det en sletning med sin egen linje.
     SELECT DISTINCT h.cs, (h.e->>'valgt_assertion_id')::bigint AS id, 'INSERT' AS op FROM h WHERE h.tab = 'conclusion' AND h.op <> 'DELETE'
     UNION
     SELECT h.cs, (h.f->>'valgt_assertion_id')::bigint, 'DELETE' FROM h WHERE h.tab = 'conclusion' AND h.op = 'DELETE'
+    UNION
+    SELECT h.cs, (h.f->>'valgt_assertion_id')::bigint, 'DELETE'
+      FROM h JOIN h ny ON ny.cs = h.cs AND ny.tab = 'assertion' AND ny.op = 'INSERT' AND ny.id = (h.e->>'valgt_assertion_id')::bigint
+     WHERE h.tab = 'conclusion' AND h.op = 'UPDATE' AND h.f->>'valgt_assertion_id' IS DISTINCT FROM h.e->>'valgt_assertion_id'
   ), ender AS (
     SELECT h.cs, h.seq, h.ev, h.op, h.r->>'rolle' AS rolle,
            lower(h.f->>'subjekt_type') AS fst, (h.f->>'subjekt_id')::bigint AS fsi, lower(h.f->>'objekt_type') AS fot, (h.f->>'objekt_id')::bigint AS foi,
@@ -14407,7 +14436,8 @@ BEGIN
   -- Resten har hver sin operation, og handlingen hedder det samme.
   SELECT 1, v.o, v.o, v.t, NULL, v.ht, v.m FROM (VALUES
     -- oplysninger
-    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
+    -- Loftet tæller den nye påstand: en erstatning sletter også den gamle.
+    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion:INSERT', 1),
     ('red_tilfoej_oplysning', ARRAY['assertion','citation'], 'assertion', 1),
     ('red_set_konklusion', ARRAY['conclusion'], 'conclusion', 1),
     ('red_slet_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
