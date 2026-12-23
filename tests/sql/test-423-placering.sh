@@ -181,12 +181,33 @@ if zsh $T/koer.zsh fortryd >/dev/null 2>&1; then fail "fortryd uden flag godtage
 if PLC423_POSTER="$tmp/god.json" zsh $T/koer.zsh --efter >/dev/null 2>&1; then fail "testvariabel uden testflag godtaget"; fi
 if K --jeg-mener-det > "$tmp/k.out" 2>&1; then fail "kørsel uden backup godtaget"; fi
 grep -q PLC_BACKUP "$tmp/k.out" || fail "ventede PLC_BACKUP: $(tail -1 "$tmp/k.out")"
+# En halv backup (.del) tæller ikke.
+touch "$tmp/privat/placering-423/daa-test-1-foer-423.dump.del"
+if K --jeg-mener-det > "$tmp/k.out" 2>&1; then fail "kørsel med halv backup godtaget"; fi
+grep -q PLC_BACKUP "$tmp/k.out" || fail "halv backup: $(tail -1 "$tmp/k.out")"
 K --backup > "$tmp/k.out" 2>&1 || fail "backup: $(tail -2 "$tmp/k.out")"
 dump=$(sed -n 's/^OK backup: //p' "$tmp/k.out")
 K --generalproeve "$dump" > "$tmp/k.out" 2>&1 || { cat "$tmp/k.out" >&2; fail "generalprøve"; }
 dropdb "$(sed -n 's/^dropdb -h .* //p' "$tmp/k.out")"
+# En låst række: SQLSTATE vises, og intet er ændret. En dræbt psql: udfaldet er ukendt, aldrig »intet er ændret«.
+psql -X -q -d "$db" -c "BEGIN; SELECT 1 FROM public.person_external_id WHERE person_id=-155003 FOR UPDATE; SELECT pg_sleep(25)" >/dev/null 2>&1 & laas=$!
+sleep 1
+if K --jeg-mener-det > "$tmp/k.out" 2>&1; then fail "kørsel trods lås godtaget"; fi
+grep -q 'FEJL SQLSTATE 55P03' "$tmp/k.out" && grep -q PLC_RULLET_TILBAGE "$tmp/k.out" || fail "lås: $(tail -2 "$tmp/k.out")"
+K --jeg-mener-det > "$tmp/k.out" 2>&1 & k=$!
+for _ in $(seq 60); do p=$(pgrep -f "psql.*skriv.sql" || true); [ -z "$p" ] || break; sleep 0.1; done
+[ -n "$p" ] || fail "fandt ikke psql"
+kill -9 $p; if wait $k; then fail "dræbt psql godtaget"; fi
+grep -q PLC_UDFALD_UKENDT "$tmp/k.out" && ! grep -q 'intet er ændret' "$tmp/k.out" || fail "dræbt psql: $(tail -2 "$tmp/k.out")"
+wait $laas || true
 K --jeg-mener-det > "$tmp/k.out" 2>&1 || fail "prod-scriptets kørsel: $(tail -2 "$tmp/k.out")"
 grep -q '^OK placering' "$tmp/k.out" || fail "prod-scriptets kvittering"
 if K --jeg-mener-det > "$tmp/k.out" 2>&1; then fail "prod-scriptets genkørsel godtaget"; fi
+# Scriptet afbrydes under transaktionen: udfaldet er ukendt, og det siges.
+PLC423_TEST=1 PLC423_PRIVAT_ROD="$tmp/privat" PLC423_POSTER="$tmp/god.json" PGDATABASE="$db" zsh $T/koer.zsh fortryd --jeg-mener-det > "$tmp/k.out" 2>&1 & k=$!
+for _ in $(seq 60); do p=$(pgrep -f "psql.*fortryd.sql" || true); [ -z "$p" ] || break; sleep 0.1; done
+[ -n "$p" ] || fail "fandt ikke psql (fortryd)"
+kill -TERM $k; kill -9 $p; if wait $k; then fail "afbrudt script gav exit 0"; fi
+grep -q 'PLC_UDFALD_UKENDT: afbrudt' "$tmp/k.out" || fail "afbrudt script: $(tail -2 "$tmp/k.out")"
 K fortryd --jeg-mener-det > "$tmp/k.out" 2>&1 || fail "prod-scriptets fortrydelse: $(tail -2 "$tmp/k.out")"
 echo PLACERING423_SCRIPT_OK

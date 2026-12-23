@@ -46,7 +46,7 @@ ANALYZE fix423_post;
 
 -- Antal og sha256 over de placeringer i kilden, der ikke hører til filens poster (samme tekst som byg.py). Afgørelsernes
 -- status og version er med i den anden hash, så også en ændret afgørelse opdages mellem før og efter.
-CREATE FUNCTION pg_temp.fix423_oevrige(OUT antal bigint, OUT sha text, OUT afgoerelser text) LANGUAGE sql AS $f$
+CREATE OR REPLACE FUNCTION pg_temp.fix423_oevrige(OUT antal bigint, OUT sha text, OUT afgoerelser text) LANGUAGE sql AS $f$
   SELECT count(*), encode(extensions.digest(coalesce(string_agg(x.t, E'\n' ORDER BY x.t COLLATE "C"),''),'sha256'),'hex'),
          md5(string_agg(x.d, E'\n' ORDER BY x.d COLLATE "C"))
     FROM (SELECT concat_ws('|', r.record_key, e.code, coalesce(rp.printed_number,''), coalesce(rp.generation_local::text,''),
@@ -64,7 +64,7 @@ $f$;
 -- Læsernes svar som hash pr. læser: 5c-1's fem læsere plus koordinaterne. Personerne er kildens egne og alle, der er
 -- koblet »samme som« med en af posterne. Koordinaternes oprindelse er taget ud for posterne: den er den ventede ændring.
 CREATE TEMP TABLE fix423_laeser (fase text, laeser text, hash text, PRIMARY KEY (fase, laeser)) ON COMMIT DROP;
-CREATE FUNCTION pg_temp.fix423_laesere(p_fase text) RETURNS void LANGUAGE plpgsql AS $f$
+CREATE OR REPLACE FUNCTION pg_temp.fix423_laesere(p_fase text) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE v_src bigint:=(current_setting('fix423.m')::jsonb->>'source_id')::bigint; v_p bigint[]; h text[]; t text;
 BEGIN
   WITH RECURSIVE k AS (
@@ -100,13 +100,13 @@ BEGIN
          WITH ORDINALITY u(n,o);
 END $f$;
 
-CREATE FUNCTION pg_temp.fix423_uens(p_a text, p_b text) RETURNS text LANGUAGE sql AS $f$
+CREATE OR REPLACE FUNCTION pg_temp.fix423_uens(p_a text, p_b text) RETURNS text LANGUAGE sql AS $f$
   SELECT string_agg(a.laeser, ',' ORDER BY a.laeser) FROM pg_temp.fix423_laeser a
     JOIN pg_temp.fix423_laeser b USING (laeser) WHERE a.fase=p_a AND b.fase=p_b AND a.hash<>b.hash
 $f$;
 
 -- Publiceringstilstanden for alle kildens poster.
-CREATE FUNCTION pg_temp.fix423_publicering() RETURNS TABLE(record_key text, person_id bigint, status text, eligibility text,
+CREATE OR REPLACE FUNCTION pg_temp.fix423_publicering() RETURNS TABLE(record_key text, person_id bigint, status text, eligibility text,
   blokeret boolean, sha text) LANGUAGE sql AS $f$
   SELECT pe.record_key, pe.person_id, s->>'publication_status', s->>'eligibility_status',
          (s->>'blocking_reason') IS NOT NULL, s->>'state_sha256'

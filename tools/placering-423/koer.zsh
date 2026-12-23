@@ -20,7 +20,7 @@ umask 077
 PROD_ID=xjnvdhajfyrcytatnzos
 typeset -A SHA=(
   poster.json  63eee4a8b2ed881c7db029214fe18dc1d6c77edf4025ed791bac328a9acde92c
-  indlaes.sql  16b75c880016a8fd8d7ede83aae88bc2d0720c0fb6d4916abcf7a9c8b6da2142
+  indlaes.sql  5abad65cb6aca522252929bab5760a197f16d4aea185b6ef9deade7a92f404fd
   skriv.sql    4bc0e04dd7cf0db9d37ca028fdf44faf43738321884b667d8463e8174ad3a30c
   fortryd.sql  b5aed75e5f91a9179d00420d9805943fcbaf16aa9a4fd220c39be13419d46fff
   efter.sql    674b1750cd666a78f38b4c6fd8bdb4acc04a632020897341b513c9e358dd0e71
@@ -28,6 +28,7 @@ typeset -A SHA=(
 FRI_MB=2048
 KALD="zsh tools/placering-423/koer.zsh"
 GPDB=''; GP_OK=0; HALV=''
+UKENDT='Vent et minut, og kør --efter to gange, før noget køres igen (runbookens afsnit »Hvis noget går galt«)'
 stop() { print -u2 -- "STOP $1: $2"; exit 1; }
 brug() { print -u2 "Brug: $KALD [--backup | --generalproeve <dumpfil> | --efter | --jeg-mener-det | fortryd --jeg-mener-det]"; exit 2; }
 
@@ -66,7 +67,8 @@ ryd_op() {
 dropdb -h /tmp $GPDB"
 }
 trap ryd_op EXIT
-trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+faelder() { trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP; }
+faelder
 sha() { if command -v shasum > /dev/null; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
 for f in ${(k)SHA}; do
   cp "$HER/$f" "$T/$f" || stop PLC_CHECKOUT "$f mangler i checkoutet"
@@ -115,23 +117,27 @@ print "OK forbindelse: $MILJOE, PostgreSQL ${srv#*|}"
 # <navn> <COMMIT|ROLLBACK> <sql-filer…>: én transaktion. En fejl før COMMIT ruller alt tilbage.
 transaktion() {
   local navn=$1 slut=$2 ud=$UD/$1-$STEMPEL rc=0 a=() x; shift 2
+  # En afbrydelse kan ramme COMMIT, så den må aldrig se ud, som om intet er sket.
+  trap "print -u2 'STOP PLC_UDFALD_UKENDT: afbrudt under $navn. $UKENDT'; exit 1" INT TERM HUP
   for x in "$@"; do a+=(-f "$T/$x.sql"); done
   "${P[@]}" -f "$T/indlaes.sql" "${a[@]}" -c "$slut" -c "SELECT 'plc sidste linje'" > "$ud.txt" 2> "$ud.fejl.txt" || rc=$?
-  grep -E '^FIX423_(SKREVET|FORTRUDT) ' "$ud.txt" || true
+  faelder
   if (( rc )); then
-    grep -oE 'FIX423_[A-Z_]+( [a-z_,]+)?|KOORDINAT_GENOPBYG_FEJL [0-9A-Z]{5}' "$ud.fejl.txt" | sort -u | sed 's/^/FEJL /' >&2 || true
-    if (( rc == 2 )) || grep -qE 'FATAL|server closed the connection|SSL SYSCALL|could not receive data' "$ud.fejl.txt"; then
-      stop PLC_UDFALD_UKENDT "forbindelsen gik tabt under $navn. Kør --efter, før noget køres igen"
+    grep -oE 'FIX423_[A-Z_]+( [a-z_,]+)?|KOORDINAT_GENOPBYG_FEJL [0-9A-Z]{5}' "$ud.fejl.txt" | sort -u | sed 's/^/FEJL /' >&2 \
+      || sed -nE 's/^.*(ERROR|FATAL|PANIC): +([0-9A-Z]{5})(:.*)?$/FEJL SQLSTATE \2/p' "$ud.fejl.txt" | sort -u >&2
+    if (( rc == 2 || rc > 128 )) || grep -qE 'FATAL|connection to server|server closed the connection|SSL SYSCALL|SSL connection|could not receive data' "$ud.fejl.txt"; then
+      stop PLC_UDFALD_UKENDT "psql eller forbindelsen døde under $navn. $UKENDT"
     fi
     stop PLC_RULLET_TILBAGE "$navn er ikke gennemført, og intet er ændret (udskrift $ud.fejl.txt)"
   fi
-  grep -qx 'plc sidste linje' "$ud.txt" || stop PLC_UDFALD_UKENDT "$navn nåede ikke sin sidste linje. Kør --efter"
+  grep -qx 'plc sidste linje' "$ud.txt" || stop PLC_UDFALD_UKENDT "$navn nåede ikke sin sidste linje. $UKENDT"
+  grep -E '^FIX423_(SKREVET|FORTRUDT) ' "$ud.txt" | sed "s/\$/ ($slut)/"
 }
-tilstand() {  # <ventet>: læsende kontrol; tom = vis kun
-  local ud=$UD/efter-$STEMPEL
-  "${P[@]}" -f "$T/efter.sql" > "$ud.txt" 2> "$ud.fejl.txt" || stop PLC_EFTER "kontrollen kunne ikke køre (udskrift $ud.fejl.txt)"
+tilstand() {  # <ventet> [<hvad der allerede er gemt>]: læsende kontrol; tom = vis kun
+  local ud=$UD/efter-$STEMPEL gemt=${2:-}
+  "${P[@]}" -f "$T/efter.sql" > "$ud.txt" 2> "$ud.fejl.txt" || stop PLC_EFTER "${gemt}kontrollen kunne ikke køre (udskrift $ud.fejl.txt)"
   grep -E '^(ANTAL|FIX423_EFTER) ' "$ud.txt"
-  [[ -z $1 ]] || grep -qx "FIX423_EFTER tilstand=$1" "$ud.txt" || stop PLC_EFTER "tilstanden er ikke »$1« — se runbookens afsnit »Hvis noget går galt«"
+  [[ -z $1 ]] || grep -qx "FIX423_EFTER tilstand=$1" "$ud.txt" || stop PLC_EFTER "${gemt}tilstanden er ikke »$1« — se runbookens afsnit »Hvis noget går galt«"
 }
 
 # --- 4. tilstandene -------------------------------------------------------------------------------------------------------
@@ -143,22 +149,22 @@ case $TILSTAND in
     (( $#d )) || stop PLC_BACKUP "der er ingen backup fra --backup inden for 12 timer; intet kørt"
     tilstand uplaceret
     transaktion placering COMMIT skriv
-    tilstand placeret
+    tilstand placeret 'placeringen ER gemt; kør den ikke igen, kør --efter. '
     print "OK placering: posterne er placeret i $MILJOE" ;;
 
   fortryd)
     tilstand placeret
     transaktion fortryd COMMIT fortryd
-    tilstand uplaceret
+    tilstand uplaceret 'fortrydelsen ER gemt; kør den ikke igen, kør --efter. '
     print "OK fortryd: posterne står uafklarede igen i $MILJOE. Kørslen kan ikke gentages med samme fil" ;;
 
   backup)
     maj=$(pg_dump --version | awk '{split($3, v, "."); print v[1]}')
     (( maj >= ${srv#*|} )) || stop PLC_BACKUP "pg_dump er version $maj, serveren ${srv#*|}"
-    f=$UD/daa-$([[ $MILJOE == prod ]] && print prod || print test)-$STEMPEL-foer-423.dump; HALV=$f
-    pg_dump -Fc -f "$f" 2> "$UD/backup-$STEMPEL.fejl.txt" || stop PLC_BACKUP "pg_dump fejlede (udskrift $UD/backup-$STEMPEL.fejl.txt)"
-    pg_restore -l "$f" > /dev/null 2>> "$UD/backup-$STEMPEL.fejl.txt" || stop PLC_BACKUP "dumpet kan ikke læses igen; brug det ikke"
-    HALV=''; chmod 600 "$f"
+    f=$UD/daa-$([[ $MILJOE == prod ]] && print prod || print test)-$STEMPEL-foer-423.dump; HALV=$f.del
+    pg_dump -Fc -f "$HALV" 2> "$UD/backup-$STEMPEL.fejl.txt" || stop PLC_BACKUP "pg_dump fejlede (udskrift $UD/backup-$STEMPEL.fejl.txt)"
+    pg_restore -l "$HALV" > /dev/null 2>> "$UD/backup-$STEMPEL.fejl.txt" || stop PLC_BACKUP "dumpet kan ikke læses igen; brug det ikke"
+    chmod 600 "$HALV"; mv "$HALV" "$f"; HALV=''
     print "OK backup: $f"; print "ANTAL backup_byte $(wc -c < "$f" | tr -d ' ')"; print "OK backup_sha256: $(sha "$f")"
     print -r -- "Næste:
 $KALD --generalproeve ${(q)f}" ;;
