@@ -510,6 +510,11 @@ test('oversaetFejl: mediededup bruger web-kontraktens præcise tekster før gene
     .toBe('Mediet er allerede tilknyttet dette subjekt.');
 });
 
+test('oversaetFejl: en renset ændring (#783)', () => {
+  expect(oversaetFejl('FORTRYD_RENSET')).toBe('Kan ikke fortrydes: en tekst i ændringen er fjernet fra loggen.');
+  expect(erFortrydKonflikt('FORTRYD_RENSET')).toBe(false);
+});
+
 test('erFortrydKonflikt: matcher en statisk kopi af DB-RAISE-teksten (red_fortryd_change_set B9)', () => {
   // Fastlåser regex-adfærden mod et hardkodet eksempel — IKKE en levende kobling til
   // schema.sql/db-migrations.sql. Drifter den faktiske RAISE-tekst, fanger denne test det ikke;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { fetchNavnILog, fetchPurgePreview, purgeFejl, type NavnILog, type PurgePreview, type PurgeResult } from '../data/personPurge';
+import { fetchNavnILog, fetchPurgePreview, purgeFejl, rensFejl, type NavnILog, type NavnILogFund, type PurgePreview, type PurgeResult, type RensGrund, type RensOpts } from '../data/personPurge';
 import { T } from '../theme';
 
 const purgeLabels: Record<string, string> = {
@@ -44,6 +44,8 @@ type Props = {
   loadPreview?: (id: string) => Promise<PurgePreview>;
   loadNavnILog?: (id: string) => Promise<NavnILog>;
   execute: (opts: { personId: string; previewSha256: string; dryRun: boolean }) => Promise<PurgeResult>;
+  // #783 trin 2: fjern hele den gamle tekst på de valgte steder i ændringsloggen. Uden den vises kun fundene.
+  rens?: (opts: RensOpts) => Promise<{ dryRun: boolean }>;
   // Review 37 P5: filoprydningen alene. Køres, når profilen allerede er væk (svaret på sletningen gik tabt).
   oprydning?: () => Promise<PurgeResult>;
   onDeleted: () => void; onClose: () => void;
@@ -70,34 +72,72 @@ function kontrolListe(poster: KontrolPost[]) {
   </>;
 }
 
-// #783 trin 1: hvor navnet bliver stående i ændringsloggen efter sletningen. Kun til orientering; intet rettes herfra.
+const RENS_GRUND: Record<RensGrund, string> = {
+  publiceringshistorik: 'Kan ikke fjernes: teksten er gemt i publiceringens historik',
+  bogens_tekst: 'Står i bogens tekst eller en kildes ord og bliver stående',
+  slet_oplysningen: 'Kan ikke fjernes endnu: ret oplysningen, og slet så den gamle',
+  ret_teksten: 'Kan ikke fjernes endnu: navnet eller et lignende navn står i den nuværende tekst. Ret teksten først',
+  staar_i_databasen: 'Står i databasen eller i en nøgle og kan ikke fjernes herfra',
+};
+const steder = (n: number) => `${n} ${n === 1 ? 'sted' : 'steder'}`;
+type Rens = { valgte: ReadonlySet<string>; vaelg: (sted: string, til: boolean) => void; laast: boolean; udfoer: () => void };
+
+// #783: hvor navnet bliver stående i ændringsloggen efter sletningen, og valget af steder, hvor teksten skal fjernes.
 type NavnILogTilstand = { tilstand: 'soeger' } | { tilstand: 'fejl' } | { tilstand: 'svar'; svar: NavnILog };
-function NavnILogAfsnit({ t, igen }: { t: NavnILogTilstand; igen: () => void }) {
+function NavnILogAfsnit({ t, igen, rens }: { t: NavnILogTilstand; igen: () => void; rens: Rens | null }) {
+  const [bekraeft, setBekraeft] = useState(false);
+  const antalValgte = rens?.valgte.size ?? 0;
+  useEffect(() => { setBekraeft(false); }, [antalValgte, t]);
   if (t.tilstand === 'soeger') return <p role="status">Søger efter navnet i ændringsloggen…</p>;
   if (t.tilstand === 'fejl') return <>
     <p>Ændringsloggen kunne ikke gennemsøges, så navnet kan stadig stå i gamle tekster om andre. Du kan slette alligevel, men så kan navnet ikke søges frem bagefter.</p>
     <button type="button" onClick={igen}>Søg igen</button>
   </>;
-  const { soegt, navne, antal, fund } = t.svar;
-  if (!soegt) return <p>Der er ikke søgt i ændringsloggen, fordi profilen ikke har både et fornavn og et slægtsnavn. Navnet kan stadig stå i gamle tekster om andre.</p>;
+  const { soegt, navne, antal, fund, delt_navn: deltNavn, navn_renset: navnRenset } = t.svar;
+  const rensetNavn = navnRenset && <p>Et af personens egne navne er tidligere fjernet fra loggen, så der er ikke søgt på det. Det kan stadig stå i gamle tekster om andre.</p>;
+  const kanRenses = (f: NavnILogFund): f is NavnILogFund & { sted: string } => rens !== null && f.sted !== undefined && f.grund === null;
+  const valgteFund = fund.filter((f) => f.sted !== undefined && rens?.valgte.has(f.sted));
+  const overskrifter = valgteFund.filter((f) => f.tabel === 'change_set').length;
+  const tekster = valgteFund.length - overskrifter;
+  const andresSletning = valgteFund.some((f) => f.sletning_af_person && f.tabel !== 'change_set');
+  if (!soegt) return navnRenset ? <><p>Der er ikke søgt i ændringsloggen.</p>{rensetNavn}</> : <p>Der er ikke søgt i ændringsloggen, fordi profilen ikke har både et fornavn og et slægtsnavn. Navnet kan stadig stå i gamle tekster om andre.</p>;
   return <>
     {antal === 0 ? <p>Navnet blev ikke fundet i ændringsloggens tekster om andre.</p>
       : <p><b>Navnet står stadig {antal} {antal === 1 ? 'sted' : 'steder'} i ændringsloggen, også efter sletningen.</b></p>}
+    {rensetNavn}
     {fund.length < antal && <p>Her vises de første {fund.length} af {antal}.</p>}
-    {fund.length > 0 && <ul>{fund.map((f) => <li key={`${f.tabel}-${JSON.stringify(f.pk)}-${f.felt}`} style={{ marginBottom: 8 }}>
-      <q>{f.uddrag}</q>
+    {fund.length > 0 && <ul>{fund.map((f) => <li key={f.sted ?? `${f.tabel}-${JSON.stringify(f.pk)}-${f.felt}`} style={{ marginBottom: 8 }}>
+      {kanRenses(f)
+        ? <label><input type="checkbox" checked={rens!.valgte.has(f.sted)} disabled={rens!.laast}
+            onChange={(e) => rens!.vaelg(f.sted, e.target.checked)} /> <q>{f.uddrag}</q></label>
+        : <q>{f.uddrag}</q>}
       <div style={{ fontSize: 12.5, color: T.inkSecondary }}>
         {f.subjekt_type === 'person' && f.subjekt_id != null && <>Om{' '}
           <a href={`/redaktion/person/${encodeURIComponent(String(f.subjekt_id))}`} target="_blank" rel="noreferrer">{f.subjekt_navn ?? `person ${f.subjekt_id}`}</a>{' · '}</>}
         {`${tabelNavn(f.tabel)}, felt ${f.felt} · ${f.antal} ${f.antal === 1 ? 'ændring' : 'ændringer'} · senest ${new Date(f.seneste).toLocaleDateString('da-DK')} · ${f.pk.id != null ? `id ${f.pk.id}` : JSON.stringify(f.pk)} · ændringssæt ${f.change_set_id}`}
         {f.match === 'kort' && ' · kun en del af navnet eller et tidligere navn, kan være en anden person'}
+        {f.match === 'fuldt' && deltNavn && ' · en anden person har samme navn eller et længere navn med det i, så det kan være den'}
+        {f.grund && ` · ${RENS_GRUND[f.grund] ?? RENS_GRUND.staar_i_databasen}`}
       </div>
     </li>)}</ul>}
-    <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti.</p>
+    {rens && fund.some(kanRenses) && <>
+      <p>Vælg de steder, der handler om personen. Den nuværende tekst om andre ændres ikke.</p>
+      {!bekraeft && <button type="button" disabled={rens.laast || antalValgte === 0} onClick={() => setBekraeft(true)}>
+        {antalValgte === 0 ? 'Fjern teksten på de valgte steder' : `Fjern teksten ${steder(antalValgte)}`}</button>}
+      {bekraeft && <div role="group" aria-label="Bekræft fjernelsen" style={{ border: `1px solid ${T.line}`, padding: 12 }}>
+        {tekster > 0 && <p><b>Teksten fjernes for altid fra loggen {steder(tekster)}.</b> De ændringer, den hører til, kan ikke fortrydes bagefter. Ældre udgaver af samme tekst fjernes også, hvis et af de navne, der er søgt efter, står i dem. Kun ét uddrag vises her.</p>}
+        {overskrifter > 0 && <p><b>Navnet fjernes for altid fra {overskrifter} {overskrifter === 1 ? 'overskrift' : 'overskrifter'}.</b> Resten af overskriften bliver stående. Det hindrer ikke i sig selv, at ændringen fortrydes.</p>}
+        {andresSletning && <p>Et af stederne hører til sletningen af en anden person. Den person kan så ikke genskabes.</p>}
+        <button type="button" disabled={rens.laast} onClick={() => setBekraeft(false)}>Annullér</button>{' '}
+        <button type="button" disabled={rens.laast} onClick={rens.udfoer}>Ja, fjern teksten</button>
+      </div>}
+      <p style={{ fontSize: 12.5 }}>Kun ændringsloggen renses. Navnet kan også stå i biografiernes udgivelseshistorik, i originalen til rettede læsefejl, i kopier fra en fortrudt import og i sikkerhedskopier i op til 90 dage.</p>
+    </>}
+    <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, forbogstaver, stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti. En tidligere eller slettet person kan have haft samme navn, uden at det er nævnt ved fundet.</p>
   </>;
 }
 
-export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurgePreview, loadNavnILog = fetchNavnILog, execute, oprydning, onDeleted, onClose,
+export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurgePreview, loadNavnILog = fetchNavnILog, execute, rens, oprydning, onDeleted, onClose,
   overskrift = 'Slet helt', intro }: Props) {
   const [preview, setPreview] = useState<PurgePreview | null>(null);
   const [typedId, setTypedId] = useState('');
@@ -150,8 +190,28 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
       .catch(() => { if (active) setNavnILog({ tilstand: 'fejl' }); }).finally(() => clearTimeout(frist));
     return () => { active = false; clearTimeout(frist); };
   }, [preview, personId, loadNavnILog, soegning]);
+  // Valgene hører til netop den viste liste: en ny forhåndsvisning eller søgning begynder forfra uden flueben.
+  const [valgte, setValgte] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => { setValgte(new Set()); }, [navnILog]);
+  const [rensBesked, setRensBesked] = useState<{ fejl: boolean; tekst: string } | null>(null);
+  useEffect(() => { setRensBesked(null); }, [personId]);
+  const udfoerRens = async () => {
+    if (!rens || valgte.size === 0 || writing.current) return;
+    writing.current = true; setBusy(true); setRensBesked(null);
+    const antal = valgte.size;
+    try {
+      const res = await rens({ personId, steder: [...valgte], dryRun });
+      if (res.dryRun) { setRensBesked({ fejl: false, tekst: 'Øvetilstand: ingen tekst er fjernet.' }); return; }
+      setRensBesked({ fejl: false, tekst: `Teksten er fjernet ${steder(antal)} i ændringsloggen. Personen er ikke slettet endnu.` });
+      setRevision((n) => n + 1);
+    } catch (e) {
+      // Også ved et tabt svar: den gamle forhåndsvisning og de gamle valg gælder ikke længere.
+      setRensBesked({ fejl: true, tekst: rensFejl(e) });
+      setRevision((n) => n + 1);
+    } finally { writing.current = false; setBusy(false); }
+  };
   const done = result?.kind === 'completed';
-  const canDelete = !!preview && !loading && !busy && !done && !error
+  const canDelete = !!preview && !loading && !busy && !done && !error && valgte.size === 0
     && typedId === personId && preview.blokeringer.length === 0;
   const perform = async () => {
     if (!canDelete || !preview || writing.current) return;
@@ -230,12 +290,16 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
           </details>;
         })()}
         <h3>Navnet i ændringsloggen</h3>
-        <NavnILogAfsnit t={navnILog} igen={() => setSoegning((n) => n + 1)} />
+        <NavnILogAfsnit t={navnILog} igen={() => setSoegning((n) => n + 1)}
+          rens={rens ? { valgte, laast: busy || done, udfoer: udfoerRens,
+            vaelg: (sted, til) => setValgte((v) => { const n = new Set(v); if (til) n.add(sted); else n.delete(sted); return n; }) } : null} />
+        {valgte.size > 0 && <p>Du har valgt {steder(valgte.size)}. Fjern teksten, eller fjern fluebenene, før du sletter.</p>}
         {preview.levende_bruger && <p>Personen er selv bruger. Brugernavnet bliver stående ved de ændringer, personen har lavet, og er ikke med i søgningen.</p>}
         <label>Skriv personens id for at bekræfte
           <input aria-label="Personens id" value={typedId} onChange={(e) => setTypedId(e.target.value)} disabled={busy || done} autoComplete="off" />
         </label>
       </>}
+      {rensBesked && <p role={rensBesked.fejl ? 'alert' : 'status'}>{rensBesked.tekst}</p>}
       {error && <div role="alert"><p>{error.tekst}</p></div>}
       {error && !done && <button type="button" disabled={busy || loading} onClick={() => setRevision((n) => n + 1)}>Hent ny forhåndsvisning</button>}
       {result?.kind === 'dry-run' && <p role="status">Øvetilstand: ingen data eller filer er slettet.</p>}

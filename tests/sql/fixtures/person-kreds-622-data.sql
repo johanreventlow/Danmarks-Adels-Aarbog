@@ -8,7 +8,8 @@ SET LOCAL session_replication_role=replica;
 ALTER TABLE family_member DROP CONSTRAINT family_member_rolle_chk;
 INSERT INTO source(id,slags,titel,udgave,aar) VALUES
  (1,'DAA-udgave','Prøveaarbog, første udgave','Prøve 1901',1901),(2,'DAA-udgave','Prøveaarbog, anden udgave','Prøve 2001',2001),
- (3,'DAA-udgave','Prøveaarbog, den anden slægt','Prøve 1950',1950),(4,'bog','Prøvebog uden linjer',NULL,NULL);
+ (3,'DAA-udgave','Prøveaarbog, den anden slægt','Prøve 1950',1950),(4,'bog','Prøvebog uden linjer',NULL,NULL),
+ (5,'DAA-udgave','Prøveaarbog, kun linje I','Prøve 1960',1960);
 INSERT INTO slaegt(id,navn,sorteringsnavn,slug) VALUES (1,'Vintermåne','Vintermåne','vintermaane'),(2,'Tågehorn','Tågehorn','taagehorn');
 INSERT INTO lineage(id,source_id,kode,navn,slaegtsnavn,parent_lineage_id,slaegt_id,canonical_label) VALUES
  (10,NULL,NULL,'Vintermåne','Vintermåne',NULL,1,NULL),(11,2,'I','Den første linje',NULL,10,1,'I. Den første linje'),
@@ -132,7 +133,26 @@ INSERT INTO person_external_id(person_id,source_id,linje,nr,slaegtled_lokal,slae
  (70,2,'I',1,1,5,NULL),(5,2,'I',2,1,5,NULL),(1,2,'I',3,2,6,'I'),(11,2,'I',4,3,7,NULL),(14,2,'I',5,3,7,'II'),(40,2,'I',6,3,7,'II'),(27,2,'I',9,NULL,NULL,NULL),
  (7,2,'II',1,1,6,NULL),(71,2,'II',NULL,1,6,NULL),(42,2,'II',2,2,7,NULL),(47,2,'III',1,1,1,NULL),(48,2,'III',2,1,1,NULL),
  (8,1,'II',1,1,NULL,NULL),(2,1,'II',2,2,NULL,NULL),(3,1,'II',2,2,NULL,NULL),(16,1,'II',3,3,NULL,NULL),
- (60,3,'I',15,1,1,NULL),(62,3,'I',15,1,1,NULL),(61,4,NULL,NULL,NULL,NULL,NULL),(10,4,'',7,NULL,NULL,NULL);
+ (60,3,'I',15,1,1,NULL),(62,3,'I',15,1,1,NULL),(61,4,NULL,NULL,NULL,NULL,NULL),(10,4,'',7,NULL,NULL,NULL),
+ -- Kilde 3 og den næste kilde med linjer har begge kun linje I: hver skal have sin egen stifter.
+ (61,5,'I',1,1,NULL,NULL);
+
+-- Samme id på tværs af typer: hver række her må aldrig komme med i en kreds, men gør det, hvis ét typefilter i public_person_kreds mangler.
+-- Typerne er dem, en gæst kan se, så adgangsreglen skjuler ikke fejlen.
+INSERT INTO fact(id,subjekt_type,subjekt_id,faktatype) VALUES
+ (331,'person',3,'skilsmisse'),(332,'family',10,'fødenavn'),(333,'person',11,'adelsnavn'),  -- familie 3, person 10 og linje 11 har de rigtige
+ (116,'person',11,'titel');
+INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES
+ (301,'person',1,'person',11,'gudfar'),(311,'person',1,'person',11,'gudfar'),(321,'person',1,'person',11,'gudfar'),  -- samme id som et faktum
+ (116,'person',14,'person',11,'samme_som'),                                                  -- uafklaret; kun faktum 116 er afklaret
+ -- Personerne 14 og 60 (og 60 og 7) er i hver sin kreds; familierne 14 og 7 har intet med dem at gøre.
+ (131,'family',14,'person',60,'samme_som'),(132,'person',60,'family',7,'samme_som'),
+ (133,'family',14,'person',60,'henviser_til'),(134,'person',60,'family',7,'henviser_til'),
+ -- Personerne 1 og 3 er i samme kreds, og det samme er familie 3's nummer.
+ (135,'family',3,'person',1,'samme_som'),(136,'person',1,'family',3,'samme_som'),
+ (137,'family',3,'person',1,'henviser_til'),(138,'person',1,'family',3,'henviser_til');
+INSERT INTO conclusion(id,target_type,target_id,status) SELECT 500+id,'relation',id,'afklaret' FROM relation WHERE id IN (301,311,321,131,132,135,136);
+INSERT INTO conclusion(id,target_type,target_id,status) VALUES (616,'fact',116,'afklaret');
 COMMIT;
 -- Numre med bogstav (15a før 15b) kommer kun fra bogplaceringer, som er for omfattende her. De skrives derfor direkte i den afledte tabel, efter
 -- at den er bygget. 62 har 15a og er stifter, selv om 60 har det laveste id.

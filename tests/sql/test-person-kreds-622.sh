@@ -66,7 +66,7 @@ def laes(sti):
     for linje in open(sti, encoding='utf-8'):
         noegle, _, v = linje.rstrip('\n').partition('|')
         v = json.loads(v) if v else None
-        if noegle in ('fuld', 'skjulte', 'tom', 'liste'): d[noegle] = v
+        if noegle in ('fuld', 'skjulte', 'tom', 'forfra', 'liste'): d[noegle] = v
         else: d['kredse'][int(noegle)] = v
     return d
 
@@ -192,8 +192,8 @@ ens('barn, hvis rolle er skrevet med stort', [p['er_barn'] for p in kr[34]['pers
 ens('familierne for 1', sorted({m['family_id'] for m in kr[1]['familiemedlemmer']}), [1, 2, 3, 4, 5, 6, 8])
 ens('skilsmisserne for 1', [f['id'] for f in kr[1]['skilsmisser']['fakta']], [301, 302, 308])
 ens('uafklaret skilsmisse', (len(kr[31]['skilsmisser']['fakta']), kr[31]['skilsmisser']['konklusioner']), (1, []))
-ens('stifterne', [(x['person_id'], x['source_id']) for x in g['tom']], [(5, 2), (8, 1), (62, 3), (71, 2)])
-ens('redaktørens stifter i linje I og III', [(x['person_id'], x['source_id']) for x in d[k, 'redaktion', 'gemt']['tom']], [(8, 1), (47, 2), (62, 3), (70, 2), (71, 2)])
+ens('stifterne', [(x['person_id'], x['source_id']) for x in g['tom']], [(5, 2), (8, 1), (61, 5), (62, 3), (71, 2)])
+ens('redaktørens stifter i linje I og III', [(x['person_id'], x['source_id']) for x in d[k, 'redaktion', 'gemt']['tom']], [(8, 1), (47, 2), (61, 5), (62, 3), (70, 2), (71, 2)])
 ens('skjulte giver intet svar', [i for i in g['skjulte'] if kr[i] is not None], [])
 ens('de skjulte', sorted(g['skjulte']), [40, 41, 43, 44, 45, 47, 48, 70])
 # Facitfilen: gæst og medlem får det samme. De lister, der er ens for alle, står kun i fuld (HELE).
@@ -210,25 +210,37 @@ if [ "$skriv" = --skriv ]; then cp "$tmp/facit.json" "$facit"; echo "SKREVET $fa
 cmp -s "$tmp/facit.json" "$facit" || { diff "$tmp/facit.json" "$facit" | cut -c1-300 | head -6 >&2 || true; fail "databasen svarer ikke som $facit; er ændringen tilsigtet, så kør med --skriv"; }
 echo "OK svaret er det i $facit"
 
-# Stifterordenen på 400 tilfældige sæt numre: samme valg som compareLineHead, med skjulte forrest i flere linjer.
-p "$dba" -At > "$tmp/orden" <<'SQL'
-BEGIN; SELECT setseed(0.622) \g /dev/null
+# Stifterordenen på 12 tilfældige sæt numre til 400 poster: samme valg som compareLineHead, med skjulte forrest i flere linjer.
+# Først fra den gemte tabel, så når der regnes forfra: beregningen byttes ud med én, der giver de samme rækker, og den gemte tabel, der nu er
+# fra en anden version, gøres forkert.
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do p "$dba" -At -v n=$n > "$tmp/orden$n" <<'SQL'; done
+BEGIN; SELECT setseed(:n/100.0) \g /dev/null
 UPDATE private.person_kilde_koordinat SET legacy_line_code=(ARRAY['I','II','III','IV',NULL,''])[1+floor(random()*6)::int],
   generation_local=(ARRAY[NULL,1,1,2])[1+floor(random()*4)::int],printed_number=(ARRAY[NULL,NULL,9,15,15,16])[1+floor(random()*6)::int];
-UPDATE private.person_kilde_koordinat SET printed_number_label=CASE WHEN random()<0.3 THEN NULL WHEN printed_number IS NULL THEN (ARRAY['b','a',''])[1+floor(random()*3)::int]
+UPDATE private.person_kilde_koordinat SET printed_number_label=CASE WHEN random()<0.3 THEN NULL WHEN printed_number IS NULL THEN (ARRAY['b','a','B',''])[1+floor(random()*4)::int]
   WHEN random()<0.2 THEN '' ELSE printed_number||(ARRAY['','a','b','B'])[1+floor(random()*4)::int] END;
 SELECT set_config('request.jwt.claim.sub','',true) \g /dev/null
 SET LOCAL ROLE anon;
 SELECT 'fuld|'||jsonb_build_object('koordinater',(SELECT jsonb_agg(to_jsonb(k)) FROM (SELECT * FROM public.public_person_source_coordinates()) k))::text;
 SELECT 'tom|'||(SELECT jsonb_agg(to_jsonb(k)) FROM (SELECT * FROM public.public_person_koordinater_for('{}')) k)::text;
+RESET ROLE;
+CREATE TABLE pk.orden AS TABLE private.person_kilde_koordinat;
+CREATE OR REPLACE FUNCTION private.person_kilde_koordinat_beregn() RETURNS TABLE(person_id bigint,source_id bigint,legacy_line_code text,printed_number integer,
+  printed_number_label text,generation_local integer,generation_global integer,kuld_label text,provenance_kind text,printed_page text)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS 'SELECT * FROM pk.orden';
+UPDATE private.person_kilde_koordinat SET printed_number=777777,generation_local=NULL;
+SET LOCAL ROLE anon;
+SELECT 'forfra|'||(SELECT jsonb_agg(to_jsonb(k)) FROM (SELECT * FROM public.public_person_koordinater_for('{}')) k)::text;
 ROLLBACK;
 SQL
 ( cd "$tmp"; PYTHONDONTWRITEBYTECODE=1 python3 -c "
 import sys; sys.path.insert(0,'.')
 from facit import *
-d=laes('orden'); assert len(d['tom'])>=30, len(d['tom'])
-assert d['tom']==koordinater(d['fuld'],set())" ) || fail "stifterordenen"
-echo "OK stifterordenen"
+for n in range(1,13):
+    d=laes(f'orden{n}'); assert len(d['tom'])>=30, len(d['tom'])
+    assert d['tom']==koordinater(d['fuld'],set()), f'gemt, sæt {n}'
+    assert d['forfra']==d['tom'], f'regnet forfra, sæt {n}'" ) || fail "stifterordenen"
+echo "OK stifterordenen, gemt og regnet forfra"
 
 # Lofterne, på begge sider af grænsen. Ruller tilbage.
 p "$dba" > /dev/null <<'SQL'

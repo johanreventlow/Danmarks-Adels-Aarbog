@@ -10,7 +10,7 @@
 #   zsh tools/person-kreds-622-ddl/koer-blok.zsh --jeg-mener-det                blokken i prod
 #   zsh tools/person-kreds-622-ddl/koer-blok.zsh --efter                        læsende efterkontrol mod prod (verify-enheden)
 #   zsh tools/person-kreds-622-ddl/koer-blok.zsh fortryd-ddl                    TØRLØB for tilbagerulningen
-#   zsh tools/person-kreds-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (de to funktioner fjernes)
+#   zsh tools/person-kreds-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (de to funktioner og indekset fjernes)
 #
 # --jeg-mener-det kører foer.sql, gaest.sql, blokken, verify-enheden og gaest.sql igen i ÉN transaktion (psql -X -1). Stopper en
 # af dem, eller ser en gæst ikke det samme, er intet ændret. fortryd-ddl kører tilbagerulningen på samme måde.
@@ -29,12 +29,13 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=3a23988e9d5853d000f29ef4f1b4ad5a31250e311ca5f57c51cd288f606ac25a
-SHA_FOER=a5f12077c63e00ae83d7b91ea967119ce5b33c49cc39d50696696db74e6ab310
-SHA_FORTRYD=a74dec131a66632e7937a25507f02f5cd77955314d8ca4b4280e7cf3c6bc598f
+SHA_BLOK=d79bac1a250da0666c7bd50b5b7905ba55377975f3bc5d5bff022b03906e3e2e
+SHA_FOER=302765a876747afb85bc27844e8970787153169c3dba6a05aabef6fe341bb5b2
+SHA_FORTRYD=ee87e9f7ff811c9af5e106ca7caaef7a3b0569972025a3b13de0e5e44a8d1e23
 SHA_GAEST=85804a3cffbd4c2a23a636db509aec5d0be2eac8fdd17628117c3eec55c63daa
-SHA_ENHED=b5cae9d032d964c30df1972cdc5f9c3c3578fe7c2472d672a5bb4173d8302a54
+SHA_ENHED=2867afc82575015996c15d1b396dfb474da79c7c54ec6d34eb56586f44d1c84c
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
+TILLADT_LAAS=laas_ShareLock_person_kilde_koordinat  # indekset spærrer for skrivning i den afledte tabel til COMMIT; alt andet stopper generalprøven
 FRI_MB=2048          # mindste fri plads til generalprøven
 
 KALD="zsh tools/person-kreds-622-ddl/koer-blok.zsh"
@@ -110,7 +111,7 @@ if [[ $TILSTAND == toerloeb ]]; then
   print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det kører i ÉN transaktion foer.sql, gæstekontrol, blokken ($(wc -l < $T/blok.sql | tr -d ' ') linjer), verify-enheden og gæstekontrol igen"
   exit 0
 elif [[ $TILSTAND == fortryd-toerloeb ]]; then
-  print "OK toerloeb fortryd-ddl: ingen forbindelse oprettet. fortryd-ddl --jeg-mener-det fjerner de to funktioner"
+  print "OK toerloeb fortryd-ddl: ingen forbindelse oprettet. fortryd-ddl --jeg-mener-det fjerner de to funktioner og indekset"
   exit 0
 fi
 
@@ -169,7 +170,7 @@ print "OK forbindelse: $MILJOE, rolle ${srv##*|}, PostgreSQL $SRV_MAJOR"
 # --- 3. byggestenene -----------------------------------------------------------------------------------------------------
 GRAENSER=(-c "SET LOCAL lock_timeout = '2s'" -c "SET LOCAL statement_timeout = '30s'")
 START_TID=(-c "SELECT set_config('pkrddl.start', clock_timestamp()::text, true)")
-slut_tid() {  # <navn>: tiden siden START_TID og låse på eksisterende tabeller ud over almindelig læsning og skrivning; blokken skal ingen tage
+slut_tid() {  # <navn>: tiden siden START_TID og låse på eksisterende tabeller ud over almindelig læsning og skrivning; blokken må kun tage TILLADT_LAAS
   SLUT_TID=(-c "SELECT 'MAAL $1 ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('pkrddl.start')::timestamptz), 1) || ' ms'"
     -c "SELECT 'ANTAL laas_' || l.mode || '_' || c.relname || ' 1' FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
          WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.granted AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
@@ -239,7 +240,7 @@ case $TILSTAND in
 
   fortryd)
     rul_tilbage fortryd-ddl
-    print "OK fortryd-ddl: de to funktioner er fjernet i $MILJOE; foer.sql er grøn igen"
+    print "OK fortryd-ddl: de to funktioner og indekset er fjernet i $MILJOE; foer.sql er grøn igen"
     ;;
 
   backup)
@@ -303,16 +304,16 @@ case $TILSTAND in
     laeg_paa gp-blok
     enhed -gp1 || stop PKR_GP "verify-enheden er ikke grøn på kopien"
     rul_tilbage gp-fortryd
-    print "OK tilbagerulning: funktionerne er fjernet fra kopien igen"
+    print "OK tilbagerulning: funktionerne og indekset er fjernet fra kopien igen"
     laeg_paa gp-blok-igen
     enhed -gp2 || stop PKR_GP "verify-enheden er ikke grøn efter blok, tilbagerulning og blok"
     gp=($UD/gp-(blok|fortryd|blok-igen)-$STEMPEL.txt)
-    laase=$(cat $UD/gp-(blok|blok-igen)-$STEMPEL.txt | grep '^ANTAL laas_' | sort -u | awk '{printf "%s  ", $2}' || true)
+    laase=$(cat $UD/gp-(blok|blok-igen)-$STEMPEL.txt | awk -v ok=$TILLADT_LAAS '$1=="ANTAL" && $2 ~ /^laas_/ && $2!=ok && !set[$2]++ {printf "%s  ", $2}')
     blok=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_BLOK '$1=="MAAL" && $2=="blok" && $3+0 > g {printf "%s ms  ", $3}')
     [[ -z $laase ]] || print -u2 "STOP PKR_LAASE: tabeller er låst til COMMIT: $laase"
     [[ -z $blok ]] || print -u2 "STOP PKR_BLOK_LANGSOM: blokken tog over $GRAENSE_BLOK ms på kopien: $blok"
     [[ -z $laase$blok ]] || exit 1
     GP_OK=1
-    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms og låser ingen tabeller"
+    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms og spærrer kun for skrivning i private.person_kilde_koordinat"
     ;;
 esac

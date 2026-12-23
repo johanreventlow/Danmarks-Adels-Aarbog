@@ -80,6 +80,8 @@ function HistorikVisning({ id }: { id: string | undefined }) {
               </Mono>
               {post.reverteret ? (
                 <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 8 }}>Fortrudt</Mono>
+              ) : post.renset ? (
+                <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 8 }}>Kan ikke fortrydes: en tekst er fjernet</Mono>
               ) : post.erFortryd ? null : ( // en fortrydelse har ingen events at spille baglæns (R37C2-1)
                 <Pressable style={styles.fortrydKnap} onPress={() => startFortryd(post, false)}>
                   <BtnLabel color={Colors.danger}>Fortryd</BtnLabel>

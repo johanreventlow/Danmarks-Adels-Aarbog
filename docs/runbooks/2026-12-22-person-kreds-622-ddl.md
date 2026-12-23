@@ -1,10 +1,14 @@
 # Prod-runbook: personens kreds i ét kald (#622 trin 4, del B)
 
 Databasen får to nye funktioner, så en personside senere kan hente personen og familien i ét kald i stedet for hele slægten. **Intet ændrer
-sig for læserne nu:** hjemmesiden bruger først funktionerne, når den næste PR er lagt ud. Ingen tabel, politik eller eksisterende funktion
-røres, og der gemmes ingen nye data.
+sig for læserne nu:** hjemmesiden bruger først funktionerne, når den næste PR er lagt ud. Ingen politik eller eksisterende
+funktion røres, og der gemmes ingen nye data. Den eneste tabel, der røres, er den private med de færdigberegnede slægtled
+(`private.person_kilde_koordinat`): den får et indeks, så linjernes stiftere kan slås op uden at sortere hele tabellen.
 
-Redaktionen kan arbejde som normalt, men der må ikke være en import i gang.
+Redaktionen kan arbejde som normalt, men der må ikke være en import i gang. Mens indekset lægges på, kan ingen skrive i den tabel. Den bygges
+om, når redaktionen gemmer en rettelse i slægtled, bognumre eller placeringer. Gemmes der netop imens, venter det, til udrulningen er færdig, højst nogle
+sekunder. Er en sådan rettelse selv ved at blive gemt, venter udrulningen højst 2 sekunder og stopper så uden at have ændret noget. Læserne
+mærker intet.
 
 Kommandoerne køres i Terminal fra mappen `.worktrees/feat-622-kreds`, én ad gangen. Scriptet viser kun tal, OK-linjer og koder, og dem må
 du gerne dele. **Del aldrig filerne i `~/.private/person-kreds-622/`;** de kan rumme oplysninger om nulevende.
@@ -13,7 +17,8 @@ du gerne dele. **Del aldrig filerne i `~/.private/person-kreds-622/`;** de kan r
 
 1. **Varsl alle sessioner, der arbejder på maskinen eller med databasen, og vent på svar.** Ingen må ændre databasen imens, og
    generalprøven kræver en rolig maskine: hvert trin har en tidsgrænse på 30 sekunder.
-2. **Trin 3 skal være i prod.** Scriptet stopper selv med `PKR_FOER_TRIN3`, hvis den mangler.
+2. **Trin 3 (§109) og navnerensningen (§110) skal være i prod.** Ændringen er prøvet på prods SQL efter §110, `main`
+   `ba76542d22228f34937307524064fe74b906392e`. Scriptet stopper selv med `PKR_FOER_TRIN3`, hvis trin 3 mangler.
 3. **`main` skal være uændret for databasen.** Denne kommando skal svare med ingenting. Skriver den noget, så stop.
 
 ```sh
@@ -70,7 +75,7 @@ Skal slutte med `OK efter`.
 1. Kør Supabases `get_advisors` (Claude kan gøre det). Den nævner, at gæster kan kalde en `SECURITY DEFINER`-funktion,
    `public_person_koordinater_for`. Det er ventet: funktionen prøver hver række med samme adgangskontrol som det nuværende koordinatkald.
 2. Merge PR'en.
-3. Send linjerne til Claude, som opdaterer `docs/database-current-state.md`.
+3. Send linjerne til Claude, som skriver afsnit §111 i `docs/database-current-state.md`.
 
 ## 6. Hvis noget går galt
 
@@ -81,6 +86,7 @@ Skal slutte med `OK efter`.
 | `SQLSTATE 57014` | Et trin tog over 30 sekunder. Intet er ændret | Sørg for ro på maskinen, og kør igen. Sker det igen, så stop og vis linjerne |
 | `PKR_FOER_TRIN3` | Trin 3 er ikke i prod | Kør trin 3 først |
 | `PKR_FOER_BLOK_FINDES` | Funktionerne findes allerede | Kør `--efter` |
+| `PKR_FOER_INDEKS_FINDES` | Indekset findes, men funktionerne gør ikke. Intet er ændret | Stop, og vis linjerne |
 | `PKR_FOER_MD5` | Koordinatfunktionen er en anden, end ændringen er skrevet til. Intet er ændret | Stop, og vis linjerne |
 | `PKR_FOER_IMPORT` | En import er åben | Vent, til den er afsluttet |
 | `PKR_GAEST_TOM` | En gæst får ingen numre, heller ikke før ændringen. Intet er ændret | Stop, og vis linjerne |
@@ -102,8 +108,10 @@ Skal slutte med `OK efter`.
 
 ## 7. Fortryd
 
-Denne kommando fjerner de to funktioner og beder PostgREST genindlæse. Det er sikkert: klienten, der bruger dem, falder tilbage til den
+Denne kommando fjerner de to funktioner og indekset og beder PostgREST genindlæse. Det er sikkert: klienten, der bruger dem, falder tilbage til den
 fulde model, når funktionen mangler. Der går ingen data tabt.
+Indekset fjernes til sidst i transaktionen, for det spærrer kortvarigt også for læsning af de gemte slægtled: en side, der åbnes netop da,
+venter, til tilbagerulningen er færdig, og kan i værste fald mangle slægtled og numre, til den hentes igen.
 
 ```sh
 zsh tools/person-kreds-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det

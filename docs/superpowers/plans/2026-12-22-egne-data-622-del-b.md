@@ -118,18 +118,20 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
 `db-verify.sql`, `docs/decisions.md`.
 
 - Funktionerne som i aftalen. `samme_som` følges ét led ad gangen med en liste over allerede fundne id'er, så en ring ikke giver en endeløs løkke.
-- Blokken er kun `CREATE OR REPLACE FUNCTION`, rettigheder og `NOTIFY pgrst, 'reload schema'`. Den rører ingen tabel, politik eller eksisterende funktion.
-- **Intet nyt indeks fra start.** Kun hvis opgave 5 måler stifterne til over 10 ms ved 20.000 personer, tilføjes
-  `private.person_kilde_koordinat(source_id, legacy_line_code, generation_local)`. Tabellen genopbygges uden at blive slettet, så indekset består.
-  Stifterne findes i ét gennemløb af tabellen i stifterens orden (det hurtigste uden indeks, også mens der regnes forfra). Indekset hjælper derfor
-  først, når opslaget på den gemte tabel også skrives om til ét opslag pr. linje.
+- Blokken er kun de to funktioner, deres rettigheder, ét indeks og `NOTIFY pgrst, 'reload schema'`. Den rører ingen politik eller eksisterende
+  funktion og ingen data.
+- **Indekset `private.ix_person_kilde_koordinat_stifter`** på `private.person_kilde_koordinat` har posterne i stifterens orden (de samme udtryk
+  som i `ORDER BY`, kun poster med linje). Stifteropslaget går fra linje til linje: ét opslag i indekset finder den næste synlige post efter den
+  linje, der sidst fik sin stifter. Tabellen genopbygges uden at blive slettet, så indekset består. Mens der regnes forfra, er der intet indeks at
+  bruge; da findes stifterne i ét gennemløb af det beregnede. De to grene har samme orden, og verify-enheden og testen kræver det.
 - `db-verify.sql`:
   - begge funktioner på listen `begge(fn)` i enheden `c1`
   - hjælpefunktionen på listen i `$verify_redaktoer_ser_levende$`; samme gate-tekst, så den eksisterende kontrol passer uændret
   - ny enhed `person-kreds-622` sidst: INVOKER/DEFINER, `search_path`, STABLE, kalderet, lofter, `null` for et ukendt id, og at en gæst får præcis de
     koordinater for en id-liste, som `public_person_source_coordinates()` giver for de samme id'er
-  - hele svaret, også stifterne, er en delmængde af `public_person_source_coordinates()` for en gæst, talt med dubletter (`EXCEPT ALL`), også ved
-    tom liste og under ombygning. Gate-tekstens forekomst alene beviser ikke, at stiftergrenen er spærret; kræv den i begge grene
+  - stifterne er præcis de første poster i hver kildes linjer i gæstens fulde svar, og hele svaret er en delmængde af
+    `public_person_source_coordinates()`, talt med dubletter (`EXCEPT ALL`), også ved tom liste
+    og under ombygning. Gate-tekstens forekomst alene beviser ikke, at stiftergrenen er spærret; kræv den i begge grene
 - `docs/decisions.md`: hvorfor gæster må kalde de to (de erstatter læsning, gæster allerede har), og at de lukkes sammen med tabellerne bag betaling.
 
 **Test først:** verify-enheden, rød uden funktionerne.
@@ -154,11 +156,11 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
   webtesten i opgave 7 bygger begge modeller af samme fil. `--skriv` skriver den på ny.
 - **Aldrig mere end i dag:** for gæst, medlem og redaktør skal hver række i hver kreds findes i det, rollen selv kan læse, også når trin 3's tabel
   venter på ombygning (`private.koordinat_foraeldet`). Kør alle personer i `adgangsregel-622-data.sql` igennem, ikke kun de 60.
-- **Upgrade-testen** følger `test-slaegtled-gemt-622-upgrade.sh`: prods SQL (`b9d423a7`, main efter #839)
-  + blokken giver samme kroppe og rettigheder som et frisk skema, kataloget ændres kun med de to funktioner, blokken to gange ændrer intet.
+- **Upgrade-testen** følger `test-slaegtled-gemt-622-upgrade.sh`: prods SQL (`ba76542d22228f34937307524064fe74b906392e`, main efter #853, §110)
+  + blokken giver samme kroppe og rettigheder som et frisk skema, kataloget ændres kun med de to funktioner og indekset, blokken to gange ændrer intet.
 - Trin 3's upgrade-test flyttes til `tests/ikke-i-ci.txt` med »afløst af …«, når #839 er i prod, og kommentarlisten i `ci.yml` følger med.
 
-**Færdig:** `bash tests/sql/test-person-kreds-622.sh daa_622_kreds_t` og `bash tests/sql/test-person-kreds-622-upgrade.sh daa_622_kreds_u b9d423a7`
+**Færdig:** `bash tests/sql/test-person-kreds-622.sh daa_622_kreds_t` og `bash tests/sql/test-person-kreds-622-upgrade.sh daa_622_kreds_u ba76542d22228f34937307524064fe74b906392e`
 
 ## Opgave 4: prod-script og runbook
 
@@ -168,7 +170,7 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
   på fem filer og kun antal i udskriften.
 - `foer.sql` stopper, hvis trin 3's tabel mangler, hvis `public_person_source_coordinates()` har en ukendt krop, eller hvis blokken allerede er lagt på.
 - `gaest.sql`: koordinatsvaret er ens før og efter, og i et udsnit af kredse findes hver person og hvert nummer i det, en gæst selv kan læse.
-- `fortryd.sql` fjerner de to funktioner. Kør den aldrig, uden at læseren har en klient med tilbagefald; det har PR 2 fra første dag.
+- `fortryd.sql` fjerner de to funktioner og indekset. Kør den aldrig, uden at læseren har en klient med tilbagefald; det har PR 2 fra første dag.
 - Runbooken: rækkefølge (#839 i prod → PR 1's CI grøn → backup → generalprøve → blok → efterkontrol → Supabases `get_advisors` → merge →
   `database-current-state.md`). `get_advisors` vil nævne hjælpefunktionen som DEFINER, gæster kan kalde; det er ventet.
 
@@ -177,9 +179,19 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
 ## Opgave 5: mål databasen, review og PR 1
 
 - Tal i PR'en, som gæst, ved 2.000 og 20.000 personer: kreds (typisk, største, skjult), hjælpefunktionen, stifterne alene, og alt igen mens tabellen
-  venter på ombygning. **Krav:** 95 % af kredse under 50 ms i databasen ved 2.000 personer og
-  under 75 ms ved 20.000. Stifterne findes ved ét gennemløb af de gemte slægtled, så tiden vokser lidt med antallet af personer. Det er valgt frem for
-  et indeks og udgavernes linjekobling i SQL, fordi kaldet løber samtidig med sidens kode. Vokser Aarbogen ud over 20.000, er indekset næste skridt.
+  venter på ombygning. **Krav:** 95 % af kredse under 50 ms i databasen ved 2.000 personer og under 75 ms ved 20.000.
+- **Målt 23/12** på en lokal base med opdigtede data, uden og med indekset skiftevis (typisk / 95 %, ms;
+  medianen af fem runder). Kredsen kaldt som gæst for 200 personer. Uden indeks blev hele tabellen sorteret i hvert kald, og kravet ved 20.000 var ikke opfyldt:
+
+  | Personer, kildelinjer | Stifterne før | Stifterne nu | Kredsen før | Kredsen nu |
+  |---|---|---|---|---|
+  | 2.000, 100 | 7 / 7 | 3 / 3 | 19 / 24 | 16 / 22 |
+  | 20.000, 100 | 73 / 81 | 3 / 3 | 86 / 100 | 16 / 26 |
+  | 20.000, 2.000 | 78 / 103 | 58 / 61 | 104 / 127 | 85 / 99 |
+
+  Tiden følger nu antallet af linjer, ikke antallet af personer: hver linje koster ét opslag og én adgangskontrol. Indekset alene hjalp ikke;
+  uden det nye opslag valgte databasen stadig at sortere. Ved omkring 2.000 linjer er kravet ikke opfyldt, og alle stiftere fylder i svaret. Næste
+  skridt er da kun at sende stifterne for kredsens egne linjer.
 - **Afgør den tidlige biografi før DDL.** Målt på hjemmesiden 23/12 (telefon, langsomt net): navnet er største element på tre af fire sider, men på
   en person med lang biografi uden billeder er det **biografien**. Prøv kredsvejen i et prøvebyg mod den lokale base: gæst, lang biografi uden billeder,
   og en ægtefælle uden bognummer, begge med opgave 11a. Browserens forhåndsspørgsmål (CORS) før hvert nyt kald er med i tallet. Er biografien over 2,5 s,

@@ -2,13 +2,6 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
-## BESLUTTET: appen viser aldrig eksempelpersoner (#820 R38-15, #423 punkt 21, 2026-12-22)
-
-- Kan Aarbogen hverken hentes eller vises fra telefonens lokale kopi, siger appen »Aarbogen kunne ikke hentes« med »Prøv igen«.
-  Før viste den fem indbyggede eksempelpersoner, som kunne forveksles med Aarbogen.
-- En lokal kopi går stadig forud for beskeden. Læserens gemte valg (»mig«, fokus og links) røres ikke af en fejl.
-- Et byg uden `mobile/.env` siger, at filen mangler, og har ingen »Prøv igen«, fordi det aldrig kan lykkes.
-
 ## BESLUTTET: gæster kan hente én persons kreds i ét kald (#622 trin 4, 2026-12-23)
 
 > Design: [personsiden henter kun sine egne data](superpowers/specs/2026-12-22-egne-data-622-design.md), felter og regler:
@@ -21,7 +14,11 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   Hjælpefunktionen er `SECURITY DEFINER`, fordi de gemte slægtled ligger i `private`; den har samme gate som den fulde liste, også for
   linjernes stiftere. Er stifteren skjult, sendes den næste synlige post i linjen.
 - **Aldrig et afkortet svar:** over 10 led `samme_som` eller 600 personer giver fejl `22023`, og klienten henter den fulde model.
-- Henter `loadModel` en ny kolonne eller et nyt filter, skal kredsen følge med; `tests/sql/test-person-kreds-622.sh` sammenligner de to.
+- **Stifternes orden står tre steder:** i indekset `ix_person_kilde_koordinat_stifter` og i opslagets to grene (gemt og regnet forfra). Ændres
+  den ét sted, skal den ændres alle tre; verify-enheden bliver ellers rød. Uden indekset sorteres hele tabellen i hvert kald.
+- Henter `loadModel` en ny kolonne eller et nyt filter, skal kredsen følge med. `web/src/data/__tests__/kredsKolonner.test.ts` bliver rød, når
+  kaldene ikke længere er dem, `tests/fixtures/person-kreds-622.json` er lavet med; `tests/sql/test-person-kreds-622.sh` kræver, at databasen
+  svarer som filen.
 
 ## BESLUTTET: slægtled og bognumre gemmes færdigberegnet og bygges om ved commit (#622 trin 3, 2026-12-22)
 
@@ -198,6 +195,8 @@ commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos proj
 
 Ikke bygget endnu; afgørelserne er rammen for trin 2.
 
+- **Hele den gamle tekst fjernes** på de steder, redaktøren vælger, ikke kun navnet: sammenhængen kan ellers afsløre personen, og historikken viser
+  alligevel ikke gamle tekster. I et ændringssæts overskrift fjernes kun navnet. Den nuværende tekst røres ikke.
 - **En renset tekst mister sin fortrydelse.** Det gælder kun de tekster, redaktøren renser. Ellers kan »Fortryd« hente navnet tilbage.
 - **Sikkerhedskopier gemmes i højst 90 dage.** Et slettet navn er dermed også væk fra kopierne senest 90 dage efter sletningen. Eksisterende
   kopier slettes først, når projektejeren har set en målt liste og sagt ja.
