@@ -154,6 +154,9 @@ class Psql:
             return {"batches": int((variabler["manifest_sha"], variabler["preview_sha"]) in self.runner.batches)}
         if navn == rc.MAALPERSON_KONTROL:
             return {"ikke_afdoede": []}
+        if navn == rc.NAVNEPAR_TEKSTER:
+            par = json.loads(variabler["navnepar"])
+            return {"tekster": {k: [f"opdigtet tekst om {k}"] for x in par for k in x.values()}}
         if navn == rc.NAVNEPAR_KONTROL:
             return {"ukendte": []}
         base = {"import_id": self.import_id, "koersel": self.koersel, "kort": []}
@@ -262,6 +265,20 @@ def _disp_afg(m, record_key, valg, praedikat="hovedpost"):
     """L1b-pakkens disposition-kort, som byg_godkendelse_input.py læser det (nøgle {record_key, praedikat, klasse})."""
     return m.kort_afg({"record_key": record_key, "praedikat": praedikat, "klasse": "disposition"},
                       ap.input_sha256("kort", {"art": praedikat, "noegle": record_key}), valg)
+
+
+def _navnepar_sha(barn, foraelder, tekst="opdigtet tekst om {}"):
+    return ap.input_sha256("kort", {"art": "navnepar", "noegle": f"{barn}:{foraelder}", "tekster": {"barn": [tekst.format(barn)], "foraelder": [tekst.format(foraelder)]}})
+
+
+def _navnepar_afg(m, barn, foraelder, valg="uden_foraelder_i_importen", sha=None):
+    return m.kort_afg({"record_key": f"{barn}:{foraelder}", "praedikat": "navnepar", "klasse": "disposition"}, sha or _navnepar_sha(barn, foraelder), valg)
+
+
+def _udtaget_navnepar(m, navn, foraelder="a/1"):
+    """Et navnepar, hvis barn er taget ud: det stilles ikke som kort og er det eneste, der når S8 (et besvaret par gør ikke)."""
+    m.pakke([_disp_afg(m, "h-1", "ikke_oprettet")])
+    m.godkendelse_input = m.inp(navn, {"disposition": [_hoved_element("h-1")], "par": [], "navnepar": [{"foraelder": foraelder, "barn": "h-1"}]})
 
 
 def forventet_forloeb(til=None, *, tillaeg=True, skrevet=True):
@@ -1044,7 +1061,7 @@ def test_uden_statistik_maales_daekningen_ikke(tmp_path, monkeypatch):
 
 
 def test_laesende_sql_er_laese_kun():
-    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql", rc.MAALPERSON_KONTROL, rc.NAVNEPAR_KONTROL):
+    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql", rc.MAALPERSON_KONTROL, rc.NAVNEPAR_KONTROL, rc.NAVNEPAR_TEKSTER, rc.ANVENDT_SQL):
         assert "BEGIN READ ONLY;" in (HER / fil).read_text(encoding="utf-8"), fil
 
 
@@ -1173,6 +1190,8 @@ def test_va_aendret_godkendelse_input_afvises_og_kan_bygges_igen(tmp_path):
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_INPUT_AENDRET")
     assert "slet rygrad/k1/01-godkendelse.json" in res["fejl"]
     (_frossen(tmp_path) / "01-godkendelse.json").unlink()
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_navnepar"      # det nye par skal besvares før frysningen (målekørslen 23/12)
+    m.pakke([_navnepar_afg(m, "b-1", "a-1")])
     assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
     assert read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["input_sha256"]["godkendelse_input"] != foer["godkendelse_input"]
 
@@ -1261,11 +1280,11 @@ def _familie_svar(elementer):
 def test_20h_navneparrene_fra_inputfilen_gives_kun_s8_som_psql_variabel(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
     m = Miljoe(tmp_path)
-    m.godkendelse_input = m.inp("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/1"}]})
+    _udtaget_navnepar(m, "g-np.json")   # et par uden udtagne poster stilles nu som kort før godkendelsen og når ikke hertil
     log: list = []
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, log=log))["status"] == "faerdig"
     ved_fil = {n: v for n, v in log if n.endswith(".sql") and n.startswith("udvaelg_")}
-    assert ved_fil["udvaelg_familie.sql"]["navnepar"] == '[{"barn":"b/1","foraelder":"a/1"}]'      # kanonisk, deterministisk
+    assert ved_fil["udvaelg_familie.sql"]["navnepar"] == '[{"barn":"h-1","foraelder":"a/1"}]'      # kanonisk, deterministisk
     assert not any("navnepar" in v for n, v in log if n not in ("udvaelg_familie.sql", rc.NAVNEPAR_KONTROL))
     navne = [n for n, _ in log]
     assert navne.index(rc.NAVNEPAR_KONTROL) < navne.index("udvaelg_familie.sql")      # MINDRE 6: kontrollen før udvælgeren
@@ -1282,7 +1301,7 @@ def _kald_uden_navnepar(tmp_path):
 def test_mindre6_navnepar_med_ukendt_record_stopper_foer_udvaelgeren(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
     m = Miljoe(tmp_path)
-    m.godkendelse_input = m.inp("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/findes-ikke"}]})
+    _udtaget_navnepar(m, "g-np.json", foraelder="b/findes-ikke")
     log: list = []
     res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, log=log, **{rc.NAVNEPAR_KONTROL: {"ukendte": ["b/findes-ikke"]}}))
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "s8-familie", res
@@ -1290,7 +1309,7 @@ def test_mindre6_navnepar_med_ukendt_record_stopper_foer_udvaelgeren(tmp_path, m
     assert "udvaelg_familie.sql" not in [n for n, _ in log]
     # en kontrol med forkert form er en udvælgerfejl, ikke en stille accept
     n = Miljoe(tmp_path / "x")
-    n.godkendelse_input = n.inp("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/1"}]})
+    _udtaget_navnepar(n, "g-np.json")
     res = n.koer("dry-run", Runner(), Psql(IMPORT_ID, **{rc.NAVNEPAR_KONTROL: {"andet": []}}))
     assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_UDVAELG_FEJL")
 
@@ -1314,6 +1333,71 @@ def test_20h_barn_med_kun_et_navnepar_giver_kortet_navnepar_i_stedet_for_at_bliv
     # uden navneparret (som før 20h) blev barnet udeladt og familien skrevet uden det: der var intet kort
     res = Miljoe(tmp_path / "uden").koer("dry-run", Runner(), Psql(IMPORT_ID, **_familie_svar([_familie_element(born=[_barn()])])))
     assert res["status"] == "faerdig", res
+
+
+def _navnepar_miljoe(tmp_path, *afg_par, par=(("b/1", "a/1"), ("b/2", "a/1"))):
+    m = Miljoe(tmp_path)
+    m.pakke([_navnepar_afg(m, b, f) for b, f in afg_par])
+    m.godkendelse_input = m.inp("g-np.json", {"disposition": [], "par": [], "navnepar": [{"barn": b, "foraelder": f} for b, f in par]})
+    return m
+
+
+def test_navnepar_stilles_som_kort_foer_hovedgodkendelsen_fryses(tmp_path):
+    """Målekørslen 23/12: to børn med kun et navnepar stoppede S8 (MANIFEST_ELEMENT_KORT), efter at godkendelsen var anvendt, og intet svar kunne lukke
+    det. Nu afgør redaktøren det, mens godkendelsen kan bygges om."""
+    m, runner = _navnepar_miljoe(tmp_path, ("b/2", "a/1")), Runner()
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["status"] == "venter_paa_navnepar" and res["stoppet_ved"] == "godkendelse" and rc.EXIT[res["status"]] == 13, res
+    fil = "rygrad/k1-proeve/navnepar-kort.json"
+    assert res["aabne_kort"] == [{"art": "navnepar", "noegle": {"record_key": "b/1:a/1", "praedikat": "navnepar", "klasse": "disposition"},
+                                  "input_sha256": _navnepar_sha("b/1", "a/1"), "valg": ["uden_foraelder_i_importen"], "fil": fil}]
+    assert "opdigtet tekst" not in json.dumps(res) and runner.kald == [] and not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+    kort = read(tmp_path / fil)
+    assert (tmp_path / fil).stat().st_mode & 0o777 == 0o600 and len(kort) == 1
+    assert kort[0]["barn"] == {"record_key": "b/1", "tekster": ["opdigtet tekst om b/1"]} and kort[0]["foraelder"]["record_key"] == "a/1"
+    # et svar på en ældre tekst eller med et andet valg lukker ikke kortet
+    for ugyldig in (_navnepar_afg(m, "b/1", "a/1", sha=_navnepar_sha("b/1", "a/1", "ældre tekst om {}")), _navnepar_afg(m, "b/1", "a/1", valg="ja")):
+        m.pakke([_navnepar_afg(m, "b/2", "a/1"), ugyldig])
+        assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "venter_paa_navnepar"
+
+
+def test_besvarede_navnepar_naar_ikke_s8_og_staar_som_opgaver(tmp_path, med_tillaeg):
+    m, runner, log = _navnepar_miljoe(tmp_path, ("b/1", "a/1"), ("b/2", "a/1")), Runner(), []
+    res = m.koer_alle(runner, Psql(IMPORT_ID, log=log))
+    opgaver = [{"art": "foraelder_mangler", "barn": b, "foraelder": "a/1"} for b in ("b/1", "b/2")]
+    assert res["status"] == "faerdig" and res["opgaver"] == opgaver, res
+    assert {v["navnepar"] for n, v in log if n == "udvaelg_familie.sql"} == {"[]"}
+    # også når importen er skrevet, og kæden ikke kører noget
+    igen = m.koer("apply", runner, Psql(IMPORT_ID, status="skrevet"))
+    assert igen["allerede_skrevet"] is True and igen["opgaver"] == opgaver
+    # og et svar, der fjernes, efter at godkendelsen er frosset, bliver ikke overset
+    m.pakke([_navnepar_afg(m, "b/1", "a/1")])
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_GODKENDELSE_AENDRET") and "b/2:a/1" in res["fejl"], res
+
+
+def test_navnepar_svar_uden_modpart_og_udtaget_par(tmp_path):
+    m = _navnepar_miljoe(tmp_path, ("b/9", "a/1"), par=())
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_SVAR_UKENDT_NOEGLE") and "b/9:a/1" in res["fejl"], res
+    # er barnet taget ud, stilles kortet ikke, og et svar vises som ubrugt
+    m = Miljoe(tmp_path / "ude")
+    _udtaget_navnepar(m, "g-np.json")
+    m.pakke([_disp_afg(m, "h-1", "ikke_oprettet"), _navnepar_afg(m, "h-1", "a/1")])
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    post = next(p for p in res["trin"] if p["navn"] == "godkendelse")
+    assert [(u["art"], u["noegle"]["record_key"]) for u in post["ubrugte_svar"]] == [("navnepar", "h-1:a/1")] and "opgaver" not in res, res
+
+
+def test_navnepar_uden_bogens_tekst_stopper_og_ny_tekst_forælder_det_frosne(tmp_path):
+    m = _navnepar_miljoe(tmp_path, ("b/1", "a/1"), par=(("b/1", "a/1"),))
+    for tekster in ({"b/1": ["opdigtet"]}, {"b/1": ["opdigtet"], "a/1": [" "]}):
+        res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{rc.NAVNEPAR_TEKSTER: {"tekster": tekster}}))
+        assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_NAVNEPAR_TEKST_MANGLER") and "opdigtet" not in res["fejl"], res
+    runner = Runner()
+    m.autoriser(m.koer("apply", runner, Psql(IMPORT_ID)))
+    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.NAVNEPAR_TEKSTER: {"tekster": {"b/1": ["rettet"], "a/1": ["opdigtet tekst om a/1"]}}}))
+    assert res["fejl"].startswith("KAEDE_GODKENDELSE_GRUNDLAG_AENDRET") and runner.anvendte() == [], res
 
 
 def test_20h_familie_element_og_accept_foelger_family_create_byggerens_udfald(monkeypatch):
