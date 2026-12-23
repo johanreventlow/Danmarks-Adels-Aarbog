@@ -178,7 +178,8 @@ export function laeserVirkning(a: {
   const raekke = efter.find((r) => r.assertion_id === NY_ID)!;
   const side = sesPaaSiden(a.input, ny, a.valgt);
   const vises = !VISNINGSTYPER.has(t) || visningsFaktum(efter, ny.personId, t) === String(raekke.fact_id);
-  // et navn, en fødsel eller en død, rækken ikke viser øverst, flytter hverken navn eller år
+  // et navn, en fødsel eller en død, rækken ikke viser øverst, ændrer intet ved navnet eller livsdatoerne. Et dateret navn
+  // kan dog flytte floruit (regen_person_floruit tæller alle fakta undtagen fødsel og død); det forudsiges ikke her
   if (!vises && t !== 'titel') return { virkning: side ? 'side' : 'ikke-endnu', mistet: [] };
 
   const felt = t === 'fødsel' ? 'foedsel' : t === 'død' ? 'doed' : null;

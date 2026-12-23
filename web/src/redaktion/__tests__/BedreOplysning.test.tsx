@@ -685,7 +685,7 @@ describe('efter »Gem«', () => {
     note();
     mocks.fetchPersonEvidence.mockReturnValue(venter.loefte);
     fireEvent.click(gem());
-    fireEvent.click(panel().getByRole('button', { name: 'Annuller' }));
+    fireEvent.click(panel().getByRole('button', { name: 'Annullér' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' }));
     await act(async () => { venter.loes({ felter: { alle: data([DOED]).evidens!.get(NY)! }, koen: null }); });
     expect(lukket()).toBe(true);
@@ -830,6 +830,19 @@ describe('»Tilføj«', () => {
     expect(link.parentElement!.textContent).toBe(ORDEN);
     expect(link.getAttribute('href')).toBe(`/redaktion/person/${NY}`);
   });
+  const NY_TITEL = 'Endnu en titel kan ikke tilføjes endnu.';
+  test('har den nyeste en titel, står der, hvorfor »titel« mangler på listen', async () => {
+    vis([TITEL]);
+    await aabnTilfoej();
+    expect(muligheder()).not.toContain('titel');
+    expect(panel().getByText(NY_TITEL)).toBeTruthy();
+  });
+  test('har kun den ældre en titel, kan den tilføjes, og linjen står der ikke', async () => {
+    vis([DOED, tekst(GAMMEL, 'titel', 'lensgreve', 900232)]);
+    await aabnTilfoej();
+    expect(muligheder()).toContain('titel');
+    expect(panel().queryByText(NY_TITEL)).toBeNull();
+  });
   test('uden orden står linjen ikke', async () => {
     vis([DOED]);
     await aabnTilfoej();
@@ -858,7 +871,7 @@ describe('»Tilføj«', () => {
     expect(panel().getByText('Det, du skrev: 1748 · Eksempelbrev 1')).toBeTruthy();
     expect(kanGemme()).toBe(false);
   });
-  test('skiftes typen, følger det skrevne med; »Annuller« og »Ret« spørger først', async () => {
+  test('skiftes typen, følger det skrevne med; »Annullér« og »Ret« spørger først', async () => {
     vis([TITEL]);
     await aabnTilfoej('foedt');
     saet('Oplysning', '1702');
@@ -868,7 +881,7 @@ describe('»Tilføj«', () => {
     fireEvent.click(sektion().getByRole('button', { name: 'Ret Titel' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Bliv' }));
     expect(oplysning().value).toBe('1702');
-    fireEvent.click(panel().getByRole('button', { name: 'Annuller' }));
+    fireEvent.click(panel().getByRole('button', { name: 'Annullér' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' }));
     expect(lukket()).toBe(true);
   });

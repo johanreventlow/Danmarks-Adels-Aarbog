@@ -13,7 +13,7 @@ import { Panel } from '../Panel';
 import { gentjekFakta } from '../samletData';
 import { NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
-import { bogensEgne, modsigerBogen } from './bogensEgne';
+import { kildebogensUdsagn, modsigerBogen } from './kildebogen';
 import { BogenStaarMed } from './BogenStaarMed';
 import { OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
@@ -40,10 +40,10 @@ export function Tilfoej(p: SideProps & { felter: string[] | null }) {
     ? { noegle: `opret:${felt}`, aftryk: felt, personId: nyesteId, felt, faktatype, gammel: null } : null;
   // Er den valgte kommet til imens, står den der stadig, så feltet ikke skifter af sig selv.
   const valgmuligheder = felt && !felter.includes(felt) ? [felt, ...felter] : felter;
-  const harOrden = alt.rows.some((r) => String(r.person_id) === nyesteId && r.faktatype === 'dekoration');
+  const nyesteHar = (type: string) => alt.rows.some((r) => String(r.person_id) === nyesteId && r.faktatype === type);
   const spaerretKilde = (k: KildeValg, skrevet: Skrevet): ReactNode => {
     if (!faktatype || FLERE.has(faktatype)) return null;
-    const egne = bogensEgne(k, alt.rows.filter((r) => r.faktatype === faktatype));
+    const egne = kildebogensUdsagn(k, alt.rows.filter((r) => r.faktatype === faktatype));
     if (!modsigerBogen(egne, skrevet)) return null;
     return <BogenStaarMed p={p} bog={egne[0].source_label ?? 'Bogen'} raekke={egne[0]} />;
   };
@@ -57,11 +57,13 @@ export function Tilfoej(p: SideProps & { felter: string[] | null }) {
           {valgmuligheder.map((f) => <option key={f} value={f}>{feltEtiket(f)}</option>)}
         </select>
       </label>
-      {harOrden && (
+      {nyesteHar('dekoration') && (
         <div style={{ ...NOTE, marginTop: 6 }}>
           Endnu en orden tilføjes i <Link href={redaktionPersonPath(nyesteId)} onNavigate={() => p.onGammel(nyesteId)} style={{ color: 'inherit', fontWeight: 600 }}>den gamle visning</Link>.
         </div>
       )}
+      {/* Den gamle visning kan heller ikke: dér får den titel, der er, kun en oplysning mere. */}
+      {nyesteHar('titel') && <div style={{ ...NOTE, marginTop: 6 }}>Endnu en titel kan ikke tilføjes endnu.</div>}
       <div style={{ ...NOTE, marginTop: 6 }}>Den lægges på personen i {p.udgaveNavn(nyesteId) ?? 'den nyeste udgave'}.</div>
       {!kan && <p role="alert" style={{ ...NOTE, color: T.danger }}>{UDEN_EVIDENS}</p>}
       {kan && felt && !maal && <p role="alert" style={{ ...NOTE, color: T.danger }}>Personen har nu denne oplysning. Ret den fra dens linje.</p>}

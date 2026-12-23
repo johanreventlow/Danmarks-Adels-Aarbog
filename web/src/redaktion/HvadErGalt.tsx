@@ -25,6 +25,7 @@ export type SideProps = {
   udgaveNavn: (personId: string) => string | null;
   vistUdgave: string | null; // den ene udgave, siden viser; null = Samlet
   genhentFejl: boolean; // siden kunne ikke hentes igen: det viste kan være forældet
+  henter: boolean; // siden er ved at blive hentet igen
   genhent: () => void;
   /** Skriver på kvitteringen, om leveårene ændrede sig, når personen er hentet igen. */
   maalLeveaar: (suppler: (tekst: string) => void) => void;

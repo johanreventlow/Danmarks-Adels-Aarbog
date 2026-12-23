@@ -118,10 +118,32 @@ describe('»Stedet er forkert«', () => {
     expect(flueben().map((c) => c.checked)).toEqual([true, true]);
     await vaelg();
     await gemNu();
-    expect(flytninger()).toEqual([{ p_fact_ids: [NY_FAKTUM, GL_FAKTUM], p_til: Number(KAPEL), p_navneform: 'Eksempelby Kirke', p_detalje: null }]);
+    expect(flytninger()).toEqual([{ p_fact_ids: [NY_FAKTUM, GL_FAKTUM], p_til: Number(KAPEL), p_navneform: null, p_detalje: null }]);
     await waitFor(() => expect(lukket()).toBe(true));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ret Født' })));
     expect(mocks.hentSamlet).toHaveBeenCalledTimes(2);
+  });
+
+  test('navneformen er tom fra start, for det forkerte steds navn hører ikke til det rigtige; det skrevne sendes', async () => {
+    await forkertSted();
+    const form = () => panel().getByLabelText(/Navneform/) as HTMLInputElement;
+    expect(form().value).toBe('');
+    await vaelg();
+    fireEvent.change(form(), { target: { value: 'Kapellet' } });
+    await gemNu();
+    expect(flytninger()).toEqual([expect.objectContaining({ p_til: Number(KAPEL), p_navneform: 'Kapellet' })]);
+  });
+
+  test('kaster skrivningen en fejl, står den i formularen, og valget bliver', async () => {
+    skriv = () => ({ data: null, error: { message: 'KILDE_SIDE_UKENDT: Siden findes ikke i bogen.' } });
+    await forkertSted();
+    await hold('DAA 1939');
+    await vaelg();
+    await gemNu();
+    expect((await panel().findByText(/Siden findes ikke i bogen/)).getAttribute('role')).toBe('alert');
+    expect(boks('DAA 1939').checked).toBe(false);
+    expect(panel().getByText(/Eksempelkapel/, { selector: 'span' })).toBeTruthy();
+    expect(gem().getAttribute('aria-disabled')).toBe('false');
   });
 
   test('»Se historik« bliver på den samlede side', async () => {
@@ -266,7 +288,7 @@ describe('»Stedet er forkert«', () => {
     await forkertSted();
     await vaelg();
     await gemNu();
-    await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'Annuller' })); });
+    await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'Annullér' })); });
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' })); });
     await act(async () => { fireEvent.click(within(screen.getByRole('region', { name: 'Liv' })).getByRole('button', { name: 'Ret Født' })); });
     await act(async () => { svaret.loes({ data: null, error: null }); });
@@ -349,6 +371,22 @@ describe('»Stedet er forkert«', () => {
     skriv = () => ({ data: null, error: null });
     await gemNu();
     expect(flytninger()[1]).toEqual(expect.objectContaining({ p_fact_ids: [NY_FAKTUM], p_til: Number(KAPEL) }));
+  });
+
+  test('mens stederne hentes igen, siger knappen det, og et klik mere henter ikke', async () => {
+    const svaret = udskudt<ReturnType<typeof data>>();
+    mocks.hentSamlet.mockResolvedValueOnce(data()).mockResolvedValueOnce(data(null, null, true)).mockReturnValue(svaret.loefte);
+    skriv = () => ({ data: null, error: { message: 'PLACE_7B_LAAST: eksempel' } });
+    await forkertSted();
+    await vaelg();
+    await gemNu();
+    await act(async () => { fireEvent.click(await panel().findByRole('button', { name: 'Hent igen' })); });
+    const knap = panel().getByRole('button', { name: 'Henter…' });
+    expect(knap.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { fireEvent.click(knap); });
+    expect(mocks.hentSamlet).toHaveBeenCalledTimes(3);
+    await act(async () => { svaret.loes(data()); });
+    expect(panel().queryByRole('button', { name: 'Henter…' })).toBeNull();
   });
 
   test.each([

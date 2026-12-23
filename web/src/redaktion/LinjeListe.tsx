@@ -61,7 +61,9 @@ function Linje({ l, onRet, deltNavn, laeser, grundlag, input, valgt, kunDenne, f
     ...(laeser?.noter ?? []).filter((n) => n.art === 'sted').map((n) => udgaveNoteTekst(n)),
     ...(laeser?.ogsaaSom ?? []).map((o) => ogsaaSomTekst(o, input.koen)),
   ];
-  const enige = l.enige.length === 0 ? null : toUdgaver ? 'Begge udgaver' : `Også i ${l.enige.map((u) => u.label).join(', ')}`;
+  // `enige` er de andre bøger. Skriver den viste udgaves egen bog noget andet end redaktionens valg, er det ikke begge.
+  const hjemmeUenig = l.bogensOrd.some((b) => b.udgave.sourceId === valgt);
+  const enige = l.enige.length === 0 ? null : toUdgaver && !hjemmeUenig ? 'Begge udgaver' : `Også i ${l.enige.map((u) => u.label).join(', ')}`;
   return (
     <li style={RAEKKE}>
       <span style={{ flex: 'none', width: 104, fontSize: 13, color: T.inkMuted, paddingTop: 1 }}>{navn}</span>

@@ -21,7 +21,7 @@ export function embedeLabel(rolle: string | null, organisation: string | null | 
 // Kronologisk (#444): med to medlemsposter (1939 og 2018-20) kom rækkerne i blandet orden, så kammerherre 1774 stod
 // før kammerjunker 1766. Sorteringsåret er periodens startår; »s.å. …« og tom periode arver fra embedet lige før i
 // samme post (rækkerne skal komme i relationernes id-orden = bogens orden). Linjens første række bestemmer år og rolle.
-// Ukendt år til sidst; sorteringen er stabil. Samme regel som mobilen.
+// Ukendt år til sidst; sorteringen er stabil. Samme sorteringsregel som mobilen.
 export function samlEmbeder(raekker: EmbedeRaekke[]): { label: string; periode: string; rolle: string | null; raekker: EmbedeRaekke[] }[] {
   const UDEN_AAR = 99999;
   const embedeAar = embedeAarTaeller();

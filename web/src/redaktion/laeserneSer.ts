@@ -146,14 +146,41 @@ const MISTET = { foedsel: 'fødselsår', doed: 'dødsår' } as const;
 /** Hvad et nyt svar vil betyde for læserne, før det gemmes. `kanSes` falsk = gæster kan ikke se personen eller netop den række. */
 export type SvarTekst = { kanSes: boolean; tekst: string; mistet: string[] };
 
+// Hvorfor gæster ikke ser personens række; null = de kan se den. Er personen levende, uoplyst eller privat, er alt skjult (`g` er
+// null), så er kun én række skjult, er den ikke publiceret.
+function skjultForGaester(personId: string, g: LaeserGrundlag | null, udgave: string | null): string | null {
+  if (!g) return 'Gæster ser ikke siden';
+  return g.raekker.some((r) => r.id === personId) ? null : `Gæster ser den ikke, for personens post${udgave ? ` i ${udgave}` : ''} er ikke publiceret`;
+}
+
+/** Den påstand, en læsefejl retter, og om det er dens tekst eller dato. */
+export type RettetPaastand = Egen & { faktatype: string; form: 'tekst' | 'dato' };
+
+/** Hvad formularen siger om læserne, når bogens afskrift rettes; null = de ser ikke netop den påstand (eller det, der rettes af den).
+ *  Prøves ved at bytte det rettede ud med en opdigtet værdi: ser læserne den, ser de også rettelsen. */
+export function laesefejlTekst(p: RettetPaastand, g: LaeserGrundlag | null, udgaveNavn: (personId: string) => string | null): { kanSes: boolean; tekst: string | null } {
+  const skjult = skjultForGaester(p.personId, g, udgaveNavn(p.personId));
+  if (!g || skjult) return { kanSes: false, tekst: skjult };
+  const OPDIGTET = 'Ωopdigtet';
+  const byttet = { ...g.input, rows: g.input.rows.map((r) => (String(r.assertion_id) !== p.assertionId ? r
+    : p.form === 'dato' ? { ...r, date_raw: r.date_raw && OPDIGTET } : { ...r, vaerdi_tekst: r.vaerdi_tekst && OPDIGTET })) };
+  const paaSiden = !(g.input.foedtISlaegten === true && p.faktatype === 'fødenavn')
+    && [g.standard, ...g.udgaver.map((u) => u.sourceId)].some((u) => JSON.stringify(byggUdgaveFakta(byttet, u)).includes(OPDIGTET));
+  // Navn, titel og leveår øverst følger den valgte påstand; bogens kan være en anden.
+  const valgt = g.input.rows.some((r) => String(r.assertion_id) === p.assertionId && r.chosen);
+  const oeverstPaaSiden = valgt && (p.form === 'dato' ? iLeveaarene([p], p.faktatype, g) === 'ja' : oeverst([p], p.faktatype, g) !== null);
+  return { kanSes: true, tekst: paaSiden || oeverstPaaSiden ? 'Læserne ser den rettede tekst.' : null };
+}
+
 /** Regnes på gæsternes grundlag. Kaster aldrig ved en række eller et faktum, gæster (eller siden) ikke har. */
 export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: (personId: string) => string | null): SvarTekst {
-  if (!g) return { kanSes: false, tekst: 'Gæster ser ikke siden', mistet: [] };
-  const nyesteId = g.raekker[0].id;
-  const udgave = udgaveNavn(ny.personId);
-  if (!g.raekker.some((r) => r.id === ny.personId) || (ny.slags === 'ret' && !g.input.rows.some((r) => String(r.fact_id) === ny.factId))) {
-    return { kanSes: false, tekst: `Gæster ser den ikke, for personens post${udgave ? ` i ${udgave}` : ''} er ikke publiceret`, mistet: [] };
+  const skjult = skjultForGaester(ny.personId, g, udgaveNavn(ny.personId));
+  if (!g || skjult) return { kanSes: false, tekst: skjult ?? '', mistet: [] };
+  // Rækken er synlig, men faktummet kendes ikke (siden er forældet).
+  if (ny.slags === 'ret' && !g.input.rows.some((r) => String(r.fact_id) === ny.factId)) {
+    return { kanSes: false, tekst: 'Det kan ikke ses her, om gæster ser den', mistet: [] };
   }
+  const nyesteId = g.raekker[0].id;
   const svar = laeserVirkning({ ny, input: g.input, valgt: g.standard, nyesteId,
     nyesteHarTitel: vistPaaRaekken(g, nyesteId, 'titel') !== null, raekker: g.raekker });
   // Som visningForFoedtISlaegten: fødenavnet vises aldrig for en person født i slægten.

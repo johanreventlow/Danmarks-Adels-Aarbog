@@ -125,6 +125,16 @@ describe('liv', () => {
     expect(linje('Død').getByText('I faktalisten ser læserne: 1747')).toBeTruthy();
     expect(linje('Død').queryByText('Vises ikke for læserne')).toBeNull();
   });
+  // Redaktionens 1748 på den nyeste række; `hjemme` = den nyeste bogs egen død (null = den har ingen), DAA 1939 skriver 1748.
+  test.each([['skriver noget andet', '1747', 'Også i DAA 1939'], ['har ingen', null, null], ['skriver det samme', '1748', 'Begge udgaver']] as [string, string | null, string | null][])(
+    '»Begge udgaver« kun, når begge bøger siger det samme som linjen: den nyeste bog %s', async (_navn, hjemme, forventet) => {
+      const egen = raekke(NY, 'død', '1748', { fact_id: 900501, ...redaktoerens });
+      const bogens = hjemme === null ? [] : [raekke(NY, 'død', hjemme, { fact_id: 900501, chosen: false })];
+      mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'navn', 'Henrik'), ...bogens, egen, raekke(GAMMEL, 'død', '1748')], { egne: new Set([String(egen.assertion_id)]) }));
+      vis();
+      await waitFor(() => expect(linje('Død').getByText('1748')).toBeTruthy());
+      expect(linje('Død').queryByText(/^(Begge udgaver|Også i .*)$/)?.textContent ?? null).toBe(forventet);
+    });
   // Redaktørens død på en række, hvis bog ingen død har. `doed` er leveårene, som databasen viser dem.
   const egenDoed = (personId: string, doed: Record<string, string>, over: Parameters<typeof raekke>[3] = {}) => {
     const egen = raekke(personId, 'død', '1748', { ...redaktoerens, date_raw: '1748', ...over });

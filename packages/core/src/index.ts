@@ -9,15 +9,15 @@ export * from './pickPreferredBio';
 export * from './bioVersions';
 export * from './relationship';
 export * from './collapseSameAs';
-export { leveaarForGruppe, leveaarVirkning } from './leveaar';
-export type { LivsRaekke, Mistet, NyDato } from './leveaar';
-export { erLaesefejl, LAESER_TEKST, laeserVirkning, maalForBedreOplysning, medNyPaastand, sesPaaSiden, visningsFaktum } from './redaktionSvar';
+export { leveaarForGruppe } from './leveaar';
+export type { LivsRaekke } from './leveaar';
+export { erLaesefejl, LAESER_TEKST, laeserVirkning, maalForBedreOplysning, sesPaaSiden, visningsFaktum } from './redaktionSvar';
 export type { BedreMaal, LaeserVirkning, NyPaastand } from './redaktionSvar';
 export * from './placementCoordinates';
 export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
 export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, PersonFactView } from './personFacts';
 export { byggRedaktionsLinjer, byggUdgaveFakta, ogsaaSomTekst, stedForFaktaFraRaekker, udgaveForRaekker, udgaverKunMedStedfakta, udgaverMedFakta } from './editionFacts';
-export type { KunIUdgave, OgsaaSom, RedaktionsLinje, Rettemaal, RettemaalRolle, StedForFakta, StedForFaktum, StedMaal, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+export type { KunIUdgave, OgsaaSom, RedaktionsLinje, Rettemaal, StedForFakta, StedForFaktum, StedMaal, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
 export * from './editionSelector';
 export * from './factEquality';
 export { erRelativDato, oploesRelativDato } from './relativeDates';
@@ -106,9 +106,8 @@ export { byggFoedenavne, kanoniskeFoedenavne } from './foedenavn';
 export * from './sletVej';
 export * from './mediaVisning';
 export * from './embedeEtiket';
-// Ikke `export *`: søgningen har allerede en GodsRaekke (soeg.ts), så redaktionens eksporteres under eget navn.
-export { embedeLabel, godsLinjer, samlEmbeder } from './embeder';
-export type { EmbedeRaekke, GodsRaekke as RedaktionsGodsRaekke } from './embeder';
+// Ikke `export *`: søgningen har allerede en GodsRaekke (soeg.ts).
+export { godsLinjer, samlEmbeder } from './embeder';
 // 6e-projektionen (linjer, udgaver, kilder) — flyttet fra web/src/data (mobil-paritet, batch 3).
 export * from './lineage';
 export * from './linjeRaekker';

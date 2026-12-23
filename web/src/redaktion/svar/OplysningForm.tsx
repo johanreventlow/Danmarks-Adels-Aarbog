@@ -12,7 +12,7 @@ import { svarTekst } from '../laeserneSer';
 import type { Samlet } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
 import { aendretImens } from './beskeder';
-import { tekstAf } from './bogensEgne';
+import { tekstAf } from './kildebogen';
 
 /** Faktummet, der skrives på. `gammel`: rækken med den valgte påstand (ved `ret`). `aftryk` skifter, når det viste er ændret. */
 export type Skrivemaal = { noegle: string; aftryk: string; personId: string; felt: string; faktatype: string; gammel: PublicPersonFactRow | null };
@@ -169,7 +169,7 @@ export function OplysningForm(p: SideProps & {
         {/* aria-disabled: en slået fra knap ville miste fokus, mens der gemmes. */}
         <button type="button" aria-disabled={!svar || gemmer} onClick={() => { void gem(); }}
           style={{ ...KNAP, background: T.bordeaux, color: T.onBordeaux, opacity: svar && !gemmer ? 1 : 0.45, cursor: svar && !gemmer ? 'pointer' : 'not-allowed' }}>Gem</button>
-        <button type="button" onClick={() => kontrakt.forladSikkert(p.onLuk)} style={KNAP}>Annuller</button>
+        <button type="button" onClick={() => kontrakt.forladSikkert(p.onLuk)} style={KNAP}>Annullér</button>
       </div>
     </div>
   );

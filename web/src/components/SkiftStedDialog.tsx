@@ -28,9 +28,9 @@ export type StedValg = {
  * Registeret, præciseringstjekket, stedvælgeren og navneformen, fælles for »Skift sted« og »Stedet er forkert«. Har et af
  * faktaene en præcisering, står kun beskeden om det; linket til Steder og knapperne er kalderens.
  */
-export function StedOgNavneform({ stedId, stedNavn, factIds, onVaelg }: {
+export function StedOgNavneform({ stedId, forudfyldt, factIds, onVaelg }: {
   stedId: number | null;
-  stedNavn: string | null;
+  forudfyldt: string | null; // navneformen fra start; null = tom
   factIds: string[];
   onVaelg: (valg: StedValg) => void;
 }) {
@@ -38,7 +38,7 @@ export function StedOgNavneform({ stedId, stedNavn, factIds, onVaelg }: {
   const [register, setRegister] = useState<Map<string, RegisterSted> | null>(null);
   const [laesFejl, setLaesFejl] = useState(false);
   const [tilId, setTilId] = useState<string | null>(null);
-  const [start] = useState(() => (stedNavn && !erRelativOrdlyd(stedNavn) ? stedNavn : ''));
+  const [start] = useState(() => (forudfyldt && !erRelativOrdlyd(forudfyldt) ? forudfyldt : ''));
   const [navneform, setNavneform] = useState(start);
   const noegle = factIds.join(',');
   const [tjek, setTjek] = useState<{ noegle: string; svar: string | null; ids: string[] } | null>(null);
@@ -162,7 +162,7 @@ export function SkiftStedDialog({ factId, stedId, stedNavn, label, send, onLuk }
             {label}: {stedNavn ? `nu ${stedNavn}` : 'intet sted nu'}. Ingen kilde kræves. {kanFortrydesTekst('sted_flyt_fakta')}
           </p>
         )}
-        <StedOgNavneform stedId={stedId} stedNavn={stedNavn} factIds={[String(factId)]} onVaelg={setValg} />
+        <StedOgNavneform stedId={stedId} forudfyldt={stedNavn} factIds={[String(factId)]} onVaelg={setValg} />
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           {praeciseret ? (
             <>

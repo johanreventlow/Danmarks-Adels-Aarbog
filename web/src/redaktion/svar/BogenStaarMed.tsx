@@ -5,7 +5,7 @@ import { Link } from '../../Link';
 import type { SideProps } from '../HvadErGalt';
 import { rettemaalMedEvidens } from '../samletData';
 import { LINK, LINKKNAP } from '../udseende';
-import { tekstAf } from './bogensEgne';
+import { tekstAf } from './kildebogen';
 
 export function BogenStaarMed({ p, bog, raekke }: { p: SideProps; bog: string; raekke: PublicPersonFactRow }) {
   const factId = String(raekke.fact_id);

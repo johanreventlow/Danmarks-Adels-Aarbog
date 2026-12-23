@@ -1,6 +1,6 @@
 // »Vi har læst bogen forkert« (#552): retter afskriften af bogens ord på stedet; originalen gemmes af databasen. Dækker
 // kvalitetsarket netop påstanden, bruges arkets rettelse (red_ret_ocr_felt), ellers red_ret_ocr_paastand.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { normaliserOcrDato, type OcrFelt, type PersonKvalitetsarkRow, type Rettemaal } from '@daa/core';
 import { datoForstaaet } from '../../components/KildeFelt';
 import { ocrKorrigeret } from '../../components/OcrKildepanel';
@@ -13,6 +13,8 @@ import { oversaetFejl, type Change } from '../../data/redaktionWrite';
 import { useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
+import { laesefejlTekst } from '../laeserneSer';
+import type { Gemt } from '../SamletPerson';
 import { aendretImens, UDEN_EVIDENS } from './beskeder';
 import { feltForFaktatype, rettemaalMedEvidens, type RetMaal, type Samlet } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
@@ -94,7 +96,7 @@ type Kladde = Grundlag & { tekst: string; bekraeft: boolean };
 
 const RAD = { display: 'flex', gap: 8, marginTop: 6 } as const;
 
-export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGemt, onLuk, medbragt: fraAndetSvar }: SvarFormularProps) {
+export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNavn: raekkensUdgave, maalLeveaar, genhentFejl, onGemt, onLuk, medbragt: fraAndetSvar }: SvarFormularProps) {
   const maal = rettemaalMedEvidens(linje, samlet.evidens)
     .sort((a, b) => (b.maal.udgave?.aar ?? 0) - (a.maal.udgave?.aar ?? 0));
   const [valgtMaal, setValgtMaal] = useState<string | null>(() => {
@@ -144,6 +146,13 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
   });
   const aktuel = nu && kladde?.noegle === nu.noegle && kladde.aftryk === nu.aftryk ? kladde : null;
 
+  const [personId, factId, assertionId, faktatype] = m ? [m.maal.personId, m.maal.factId, String(m.oplysning.assertionId), m.faktum.faktatype] : [];
+  const kanRettes = vej !== null && vej.vej !== 'lukket';
+  const laeserne = useMemo(() => (kanRettes && form && personId && factId && assertionId && faktatype
+    ? laesefejlTekst({ personId, factId, assertionId, faktatype, form }, grundlag, raekkensUdgave) : null),
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- udgavens navn følger af rækken
+  [kanRettes, form, personId, factId, assertionId, faktatype, grundlag]);
+
   const noegle = `samlet:${m?.maal.factId ?? linje.maal[0]?.factId}:laest-forkert`;
   const medTekst = (medbragt?.dato || medbragt?.tekst || '').trim();
   const meldGemt = useMeldGemt();
@@ -154,7 +163,7 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
   });
 
   // Kaldet, »Gem« sender; null = intet at sende (tomt, uændret eller en dato, der hverken kan læses eller er bekræftet).
-  function byg(): (() => Promise<boolean>) | null {
+  function byg(): (() => Promise<Gemt | undefined>) | null {
     if (!m || !vej || !form || !aktuel) return null;
     const { faktum: f, oplysning: o } = m;
     const tekst = aktuel.tekst.trim();
@@ -162,19 +171,16 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
     if (vej.vej === 'ark') {
       const { raekke, felt } = vej;
       if (tekst === '' || tekst === aktuel.start.trim() || (felt !== 'navn' && !normaliserOcrDato(tekst).understood && !aktuel.bekraeft)) return null;
-      return async () => !(await kontrakt.gemOcrFelt({
+      return () => kontrakt.gemOcrFelt({
         personId: raekke.personId, importKey: raekke.importKey as string, recordKey: raekke.recordKey as string, felt,
         inputFingerprint: raekke.inputFingerprint[felt] as string, korrigeret: ocrKorrigeret(felt, tekst), status: 'rettet',
-      }, aendringTekst(change))).dryRun;
+      }, aendringTekst(change));
     }
     const args = byggOcrPaastand(f, o, tekst, aktuel.bekraeft, form);
     if (!args) return null;
-    return async () => {
-      const svar = await kontrakt.gem({ ...change, payload: { forventet: args.p_forventet, ny: args.p_ny } }, 'Ret læsefejl', {
-        onKonflikt: () => { if (!monteret.current) return false; setAendret({ foer: samlet }); return true; },
-      });
-      return svar !== undefined && !svar.dryRun; // undefined: fejlen er vist af arbejdsbordet
-    };
+    return () => kontrakt.gem({ ...change, payload: { forventet: args.p_forventet, ny: args.p_ny } }, 'Ret læsefejl', {
+      onKonflikt: () => { if (!monteret.current) return false; setAendret({ foer: samlet }); return true; },
+    });
   }
   const send = byg();
 
@@ -182,8 +188,11 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
     if (!send || gemmerRef.current) return;
     gemmerRef.current = true; setGemmer(true); setFejl(null); setAendret(null);
     try {
+      const gemt = await send();
+      if (!gemt || gemt.dryRun) return; // fejlen er vist af arbejdsbordet; i øvetilstand er intet gemt
+      if (laeserne?.kanSes) maalLeveaar(gemt.suppler); // også en begravelse eller en dateret titel kan flytte årene
       // Svarede gemmet et ventende spørgsmål, er redaktøren på vej et andet sted hen, og intet skal lukkes.
-      if (await send() && monteret.current && !meldGemt(noegle)) await onGemt();
+      if (monteret.current && !meldGemt(noegle)) await onGemt();
     } catch (e) {
       const besked = String((e as Error)?.message ?? e);
       if (besked.includes('OCR_FINGERPRINT_STALE')) { setAendret({ foer: samlet }); ark.igen(); }
@@ -195,7 +204,12 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
 
   // Et andet mål eller en anden form forlader det skrevne.
   const skift = (videre: () => void) => kontrakt.forladSikkert(() => { setKladde(null); setFejl(null); setAendret(null); videre(); });
-  const udgaveNavn = (x: RetMaal) => x.maal.udgave?.label ?? 'Uden udgave';
+  // Bogen, teksten er fra: den ene kilde, påstanden har. Den kan være en anden end rækkens egen udgave.
+  const udgaveNavn = ({ maal: { udgave }, oplysning: { kilder } }: RetMaal) => {
+    const [kilde, ...flere] = new Map(kilder.map((k) => [k.sourceId, k])).values();
+    const fraAnden = kilde?.sourceId != null && !flere.length && String(kilde.sourceId) !== udgave?.sourceId;
+    return (fraAnden && (kilde.sourceUdgave || kilde.sourceTitel)) || (udgave?.label ?? 'Uden udgave');
+  };
   const maalTekst = (x: RetMaal) => {
     const samme = maal.filter((y) => udgaveNavn(y) === udgaveNavn(x));
     if (samme.length === 1) return udgaveNavn(x);
@@ -277,12 +291,13 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, genhentFejl, onGem
             ))}
         </>
       )}
+      {laeserne?.tekst && <p style={{ ...NOTE, margin: '10px 0 0' }}>{laeserne.tekst}</p>}
       {fejl && <p role="alert" style={{ margin: '8px 0 0', color: T.danger }}>{fejl}</p>}
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         {/* aria-disabled: en slået fra knap ville miste fokus, mens der gemmes. */}
         <button type="button" aria-disabled={!send || gemmer} onClick={() => { void gem(); }}
           style={{ ...KNAP, background: T.bordeaux, color: T.onBordeaux, opacity: send && !gemmer ? 1 : 0.45, cursor: send && !gemmer ? 'pointer' : 'not-allowed' }}>Gem</button>
-        <button type="button" onClick={() => kontrakt.forladSikkert(onLuk)} style={KNAP}>Annuller</button>
+        <button type="button" onClick={() => kontrakt.forladSikkert(onLuk)} style={KNAP}>Annullér</button>
       </div>
     </div>
   );

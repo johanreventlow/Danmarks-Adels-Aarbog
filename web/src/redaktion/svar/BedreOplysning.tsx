@@ -11,7 +11,7 @@ import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
 import { faktaAftryk, feltForFaktatype, gentjekFakta, gentjekValg, rettemaalMedEvidens } from '../samletData';
 import { LINKKNAP, NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
-import { bogensEgne, modsigerBogen, tekstAf } from './bogensEgne';
+import { kildebogensUdsagn, modsigerBogen, tekstAf } from './kildebogen';
 import { BogenStaarMed } from './BogenStaarMed';
 import { faktumLukket } from './LaestForkert';
 import { erSkilt, OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
@@ -89,7 +89,7 @@ export function BedreOplysning(p: SvarFormularProps) {
   const laesefejlFor = (k: KildeValg, skrevet: Skrevet): Laesefejl | null => {
     const iBogen = bogMaal.filter((m) => erLaesefejl(k, m.udgave));
     const raekker = alt.rows.filter((r) => iBogen.some((m) => m.factId === String(r.fact_id)));
-    const henviste = bogensEgne(k, raekker);
+    const henviste = kildebogensUdsagn(k, raekker);
     // Mangler henvisningen til udgaven, er det importerede på bogens række det, bogen står med.
     const egne = henviste.length ? henviste : raekker.filter((r) => !samlet.egne.has(String(r.assertion_id)));
     if (!modsigerBogen(egne, skrevet)) return null;

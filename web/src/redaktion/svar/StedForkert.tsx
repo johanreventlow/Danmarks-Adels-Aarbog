@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { kanFortrydesTekst, type StedMaal } from '@daa/core';
 import { STEDER_HREF, StedOgNavneform, type StedValg } from '../../components/SkiftStedDialog';
 import { useMeldGemt, useUgemt } from '../../data/ugemt';
+import { LoggetUdFejl } from '../../data/handling';
 import { oversaetFejl } from '../../data/redaktionWrite';
 import { T } from '../../theme';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
@@ -19,7 +20,7 @@ export function stedLukket({ linje, samlet }: SvarProps): string | null {
 
 const udgaveNavn = (m: StedMaal) => m.udgave?.label ?? 'Uden udgave';
 
-export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, genhentFejl, genhent, onGemt, onLuk }: SvarFormularProps) {
+export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, genhentFejl, henter, genhent, onGemt, onLuk }: SvarFormularProps) {
   // Kunne stederne ikke hentes igen, vises de senest hentede, så valget ikke går tabt. Der kan ikke gemmes imens.
   const ukendt = samlet.detail.stederUkendt === true;
   const senest = useRef(linje.stedMaal);
@@ -77,8 +78,7 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
   const [aendret, setAendret] = useState<{ foer: Samlet } | null>(null); // fundet lige før »Gem«
   const [fejl, setFejl] = useState<string | null>(null);
 
-  // Den udfyldte navneform er det forkerte steds navn: kun en anden er redaktørens egen.
-  const skrevet = [valg?.til?.navn, valg && valg.navneform !== forkert?.stedNavn ? valg.navneform : null].filter(Boolean).join(' · ');
+  const skrevet = [valg?.til?.navn, valg?.navneform].filter(Boolean).join(' · ');
   const [noegle] = useState(() => `samlet:${linje.stedMaal[0]?.factId}:forkert-sted`);
   const meldGemt = useMeldGemt();
   useUgemt({
@@ -112,12 +112,14 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
       if (!gemt || gemt.dryRun) return; // fejlen er vist af arbejdsbordet; i øvetilstand er intet gemt
       // Svarede gemmet et ventende spørgsmål, er redaktøren på vej et andet sted hen, og intet skal lukkes.
       if (monteret.current && !meldGemt(noegle)) await onGemt();
+    } catch (e) {
+      setFejl(e instanceof LoggetUdFejl ? e.message : oversaetFejl(String((e as Error)?.message ?? e)));
     } finally {
       gemmerRef.current = false; setGemmer(false);
     }
   }
 
-  const annuller = <button type="button" onClick={() => kontrakt.forladSikkert(onLuk)} style={KNAP}>Annuller</button>;
+  const annuller = <button type="button" onClick={() => kontrakt.forladSikkert(onLuk)} style={KNAP}>Annullér</button>;
   const knapper = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 12 } as const;
 
   // Et andet forkert sted forlader det valgte.
@@ -126,7 +128,7 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
   });
   const hentIgen = ukendt && (
     <p role="alert" style={{ ...NOTE, margin: '10px 0 0', color: T.danger }}>
-      Stederne kunne ikke hentes <button type="button" onClick={genhent} style={KNAP}>Hent igen</button>
+      Stederne kunne ikke hentes <button type="button" aria-disabled={henter} onClick={() => { if (!henter) genhent(); }} style={KNAP}>{henter ? 'Henter…' : 'Hent igen'}</button>
     </p>
   );
   const aendretBesked = (aendret || aendretMaal) && (
@@ -184,7 +186,8 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
           </p>
         )}
         {valgte.length === 0 && <p role="status" style={{ ...NOTE, margin: '6px 0 0', color: T.danger }}>Vælg mindst én oplysning.</p>}
-        <StedOgNavneform key={`${nulstillet}:${forkert.stedId}`} stedId={forkert.stedId} stedNavn={forkert.stedNavn} factIds={factIds} onVaelg={setValg} />
+        {/* Ingen forudfyldt navneform: det forkerte steds navn ville blive et opslagsnavn på det rigtige sted. */}
+        <StedOgNavneform key={`${nulstillet}:${forkert.stedId}`} stedId={forkert.stedId} forudfyldt={null} factIds={factIds} onVaelg={setValg} />
         {praeciseret && !fraOpslag && <p role="status">En af de valgte oplysninger har en præcisering. Skift sted i Steder-redaktionen, så præciseringen følger med.</p>}
         {restKanFlyttes && <p>Fjern fluebenet ved den, der har en præcisering, så kan resten flyttes.</p>}
       </fieldset>

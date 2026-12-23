@@ -7,7 +7,7 @@ import type { Skrevet } from './OplysningForm';
 export const tekstAf = (r: PublicPersonFactRow): string => r.vaerdi_tekst ?? r.date_raw ?? '';
 
 /** Bogens egne udsagn blandt rækkerne, når kilden er den bog og »bogens ord«. */
-export const bogensEgne = (k: KildeValg, rows: PublicPersonFactRow[]): PublicPersonFactRow[] =>
+export const kildebogensUdsagn = (k: KildeValg, rows: PublicPersonFactRow[]): PublicPersonFactRow[] =>
   (k.bogensOrd !== true || k.sourceId === null ? [] : rows.filter((r) => String(r.source_id) === String(k.sourceId) && r.udgavens_ord !== false));
 
 /** Er det skrevne det, bogen står med? Kun skrivemåden må være en anden. */
