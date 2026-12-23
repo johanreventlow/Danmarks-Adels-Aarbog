@@ -2152,6 +2152,30 @@ def test_en_toer_koersel_kender_ikke_aegtefaellerne_foer_relationspersonaerne_er
     assert res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_SVAR_MODSIGES" if noegle is None else "KAEDE_SVAR_UKENDT_NOEGLE"), res
 
 
+@pytest.mark.parametrize("aar", [1700, 1950])
+def test_to_aegtefaeller_i_samme_klausul_vises_paa_kortene_og_i_rapporten(tmp_path, med_tillaeg, aar):
+    """Målekørslen 23/12: bogen nævnte to mulige ægtefæller i én klausul, og et ja til begge gav to ægteskaber. Om det er »eller«, kan teksten ikke
+    afgøre sikkert, så kæden viser altid, at klausulen deles."""
+    ens = [aegtefaelle(p, aar=(aar,), klausul="opdigtet, gift med A eller B", vielse=v) for p, v in (("rygrad:p-9#rel", VIELSE), ("rygrad:p-9#rel2", VIELSE[:-1] + "0"))]
+    alene = aegtefaelle("rygrad:p-9#rel3", aar=(aar,), klausul="en anden klausul", vielse=VIELSE[:-1] + "1")
+    alle = [a["persona_key"] for a in (*ens, alene)]
+    gb = {**gate_dict("B"), "klynger": [_klynge([p], "ny_person", klynge_id=H(str(i + 4))) for i, p in enumerate(alle)]}
+    gate = lambda e, led, t: gb if led == "B" else Gate()(e, led, t)  # noqa: E731
+    m, runner = Miljoe(tmp_path), Runner()
+    m.pakke([m.kort_afg(kg.persona_noegle(k["medlemmer"][0]), kg.persona_input_sha256(gb, k), "ny_person") for k in gb["klynger"]])
+    psql = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(*ens, alene)}})
+    res = _til_tillaeg(m, runner, psql, gate)
+    if aar == 1700:   # dødsreglen er opfyldt: intet kort, men rapporten viser det, også fra det frosne tillæg
+        for _ in range(2):
+            assert res["status"] == "venter_paa_autorisation" and res["trin"][-1]["delte_klausuler"] == [alle[:2]], res
+            res = _til_tillaeg(m, runner, psql, gate)
+    else:
+        assert res["status"] == "venter_paa_doedsgrundlag", res
+        assert {k["noegle"]["persona_key"]: k.get("deler_klausul_med") for k in res["aabne_kort"]} == {alle[0]: [alle[1]], alle[1]: [alle[0]], alle[2]: None}
+        fil = read(tmp_path / res["aabne_kort"][0]["fil"])
+        assert [k.get("deler_klausul_med") for k in fil] == [[alle[1]], [alle[0]], None] and "gift med" not in json.dumps(res)
+
+
 def test_tillaegget_kraever_den_anvendte_hovedgodkendelse(tmp_path, med_tillaeg):
     for base in (None, {"afgoerelse_sha256": H("9"), "s3_pakke_sha256": H("7")}):
         mappe = tmp_path / ("a" if base is None else "b")

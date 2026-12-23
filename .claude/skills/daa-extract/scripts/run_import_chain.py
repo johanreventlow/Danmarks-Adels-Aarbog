@@ -1352,6 +1352,17 @@ def _navnepar_noegle(par: dict) -> dict:
     return {"record_key": f"{par['barn']}:{par['foraelder']}", "praedikat": NAVNEPAR_KORT, "klasse": "disposition"}
 
 
+def delte_klausuler(aegtefaeller: list) -> list:
+    """[[persona_key, ...]]: de ægtefæller i tillægget, hvis vielser har samme hovedperson og præcis samme klausultekst. Bogen kan have nævnt dem som to
+    ægteskaber eller som alternativer (»eller«); det kan teksten ikke afgøre sikkert, så redaktøren får det vist på kortene og i rapporten."""
+    grupper: dict = {}
+    for a in aegtefaeller:
+        for v in a["vielser"]:
+            if v["klausul"] is not None and v["hovedperson"] is not None:
+                grupper.setdefault((v["hovedperson"], v["klausul"]), set()).add(a["persona_key"])
+    return sorted({tuple(sorted(g)) for g in grupper.values() if len(g) > 1})
+
+
 class _Rygrad:
     def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, maal, filer=None, lokal_kopi=False):
         self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
@@ -1368,6 +1379,7 @@ class _Rygrad:
         self.sprunget: dict = {}   #: trinnets navn -> {klasse: {grund: antal}}: elementer, byggeren (ikke udvælgeren) sprang over
         self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
         self.navnepar_svar: list = []   #: [{barn, foraelder, input_sha256}]: de navnepar, redaktøren har besvaret »uden forælder«; de når ikke S8
+        self.delte: list = []     #: delte_klausuler for tillæggets ægtefæller (rapporten og kortene)
         self.ukontrolleret = 0    #: tør kørsel: svar om ægtefæller, der ikke er skrevet endnu
         self.ubrugte: dict = {}   #: trinnets navn -> svar i pakken, som et andet svar gør overflødige (de skrives ikke)
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
@@ -1999,12 +2011,17 @@ class _Rygrad:
     def _tillaeg_raekker(self, data: dict) -> list:
         """Tillæggets rækker af gate B, pakken og udvælgerens data."""
         self.tjek_tillaeg_svar(data)
+        self.delte = delte_klausuler(data["aegtefaeller"])
         try:
             raekker = bim.tillaeg_dispositioner(self.pakke, gate=self.gates["B"], doedsgraense=self.kp["doedsgraense"],
                                              aegtefaeller=data["aegtefaeller"], hovedposter=data["hovedposter"])
         except bim.ManifestFejl as fejl:
             ved = {a["persona_key"]: a for a in data["aegtefaeller"]}
-            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {"navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
+            for k in (fejl.aabne_kort or []) if fejl.kode == "MANIFEST_KORT_AABENT" else []:
+                m = k["noegle"].get("persona_key")
+                if andre := sorted({x for g in self.delte if m in g for x in g} - {m}):
+                    k["deler_klausul_med"] = andre
+            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {**({"deler_klausul_med": k["deler_klausul_med"]} if "deler_klausul_med" in k else {}), "navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
                 v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]})
             raise
         self.tjek_tillaeg_svar(data, raekker)
@@ -2051,6 +2068,7 @@ class _Rygrad:
         """Som tjek_identitet_uaendret, for tillægget: den nuværende pakke skal med den frosne gate B og det frosne grundlag give præcis det
         frosne tillægs rækker. Et rettet valg eller et ændret dødskort efter anvendelsen ville ellers blive ignoreret stille."""
         grundlag = self._frosset_grundlag(TILLAEG_GRUNDLAG)
+        self.delte = delte_klausuler(grundlag["aegtefaeller"])
         try:
             frosne = m["operations"][0]["dispositioner"]
         except (KeyError, IndexError, TypeError):
@@ -2170,10 +2188,11 @@ class _Rygrad:
         """Rapportens felter for det, trinnet ikke skriver, så et menneske ser det før frysningen: `udeladt` (udvælgerens antal) og `sprunget_over`
         ({klasse: {grund: antal}}; for et frosset trin tallene fra frysningen), kun faste ord og tal. `ubrugte_svar` er de svar, et andet svar gør
         overflødige, med kortets nøgle ({art, noegle, grund}); aldrig navne. `svar_ikke_kontrolleret` (tør kørsel) er antallet af svar om ægtefæller,
-        der ikke er skrevet endnu."""
+        der ikke er skrevet endnu, og `delte_klausuler` de ægtefæller, som står i samme klausul hos samme hovedperson (måske »eller«)."""
         sprunget = self.sprunget.get(navn) or self.indeks.get(filnavn, {}).get("sprunget_over")
         return {**({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {}), **({"sprunget_over": sprunget} if sprunget else {}),
                 **({"ubrugte_svar": self.ubrugte[navn]} if self.ubrugte.get(navn) else {}),
+                **({"delte_klausuler": [list(g) for g in self.delte]} if navn == "tillaeg" and self.delte else {}),
                 **({"svar_ikke_kontrolleret": self.ukontrolleret} if navn == "tillaeg" and self.ukontrolleret else {})}
 
     def manifest_skrevet(self, manifest: dict) -> bool:
