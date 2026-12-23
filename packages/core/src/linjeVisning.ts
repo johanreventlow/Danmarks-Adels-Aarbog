@@ -17,6 +17,17 @@ export function linjeKodeOgNavn(e: LinjeSkemaIndgang): { kode: string; navn: str
   return { kode, navn: rest === '' ? kode : rest };
 }
 
+// Linjens navn til læseren: uden bogens romertal (decisions 2026-12-23; IV og V er byttet om mellem udgaverne). Tallet kommer
+// kun med, når en anden linje i samme skema ellers ville hedde det samme (1939's »A.« og »I. Den holstenske Linje«), og når
+// linjen intet navn har. Kildehenvisninger bruger fortsat linjeTitel.
+export function linjeVisningsnavn(e: LinjeSkemaIndgang, skema: readonly LinjeSkemaIndgang[] = []): string {
+  const { kode, navn } = linjeKodeOgNavn(e);
+  if (navn === kode) return `Linje ${kode}`;
+  const ens = skema.some((x) => x.code !== e.code && linjeKodeOgNavn(x).navn.toLowerCase() === navn.toLowerCase());
+  return ens ? linjeTitel(e) : navn;
+}
+
+// Navn og romertal, som kildehenvisningerne skriver det: »V. Den grevelige linje af 1673«.
 export function linjeTitel(e: LinjeSkemaIndgang): string {
   const { kode, navn } = linjeKodeOgNavn(e);
   return `${kode}. ${navn}`;

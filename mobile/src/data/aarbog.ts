@@ -2,6 +2,7 @@ import {
   buildFeedOrder, TEMP_DISABLED_KINDS,
   type FeedAux, type FeedCard, type FeedInputs, type FeedStream, type Model,
 } from '@daa/feed';
+import { vaabenLinjeIder } from '@daa/core';
 import { useCallback, useMemo } from 'react';
 import { useStore } from '../store/useStore';
 import { personerMedBillede } from './personerMedBillede';
@@ -33,6 +34,7 @@ export function useAarbogFeedgrundlag() {
   const personTilKort = useCallback((id: string | null) => ({
     person: id ? model?.byId[id] : undefined,
     rawMedia: (id ? aux?.mediaBy[id] : undefined) ?? INGEN_MEDIER,
+    linjeIder: id && model ? vaabenLinjeIder(model, id) : null,
   }), [model, aux]);
 
   return { harModel: model !== null, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort };

@@ -76,9 +76,9 @@ describe('byggUdgaveLag — person foldet på tværs af 1939 »IV« og 2018-20 �
 
   test('linjerækker pr. udgave + B6-note', () => {
     const r = lag.linjeRaekkerBy['446'];
-    expect(linjerForUdgave(r, '2')).toEqual(['V. Den grevelige Linje af 1673']);
-    expect(linjerForUdgave(r, '1')).toEqual(['IV. Den grevelige Linje af 1673']);
-    expect(b6Noter(r, '2')).toEqual(['✓ også i DAA 1939 (IV. Den grevelige Linje af 1673)']);
+    expect(linjerForUdgave(r, '2')).toEqual(['Den grevelige Linje af 1673']);
+    expect(linjerForUdgave(r, '1')).toEqual(['Den grevelige Linje af 1673']);
+    expect(b6Noter(r, '2')).toEqual(['✓ også i DAA 1939 (Den grevelige Linje af 1673)']);
   });
 
   test('bogens kilder: linjens navn + trykt side + nr., samlet på den kanoniske person', () => {
