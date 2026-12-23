@@ -72,56 +72,93 @@ gør et svar et senere spørgsmål unødvendigt, står det på kortet.</p>
 // Samme regler som kort_ark.udled (Python); testen sammenligner de to.
 const VED_IKKE = "ved_ikke", UDE = ["opret_ikke", VED_IKKE], NEJ = ["nej", VED_IKKE, "opret_ikke"], PERSON = ["identitet", "doedsgrundlag"];
 function udled(ark, svar, bekraeftelser) {
-  const t = {}, ude = new Set(), udePoster = new Set(), bundet = {}, afledt = new Set(), konflikter = [], klar = new Set();
-  const har = (id) => Object.prototype.hasOwnProperty.call(svar, id);
-  const person = (k) => {
-    const i = k.spoergsmaal.find((q) => q.art === "identitet"), d = k.spoergsmaal.find((q) => q.art === "doedsgrundlag");
-    let iv = null;
-    const dv = d && har(d.id) ? svar[d.id] : null;
-    if (i) {
-      const v = i.valg.find((x) => x.valg === svar[i.id]);
-      const umulig = !!v && (!!v.spaerret || (v.kraever_ny || []).some((p) => ude.has(p) || p in bundet));
-      if (v && !umulig) iv = v.valg;
+  const P = ark.personer, kort = Object.fromEntries(ark.kort.filter((k) => k.persona_key).map((k) => [k.persona_key, k]));
+  const t = {}, spaerret = {}, valgt = {}, grundlag = {}, ude = new Set(), afledt = new Set(), faerdige = new Set(), konflikter = [];
+  const har = (o, n) => Object.prototype.hasOwnProperty.call(o, n), tekst = (x) => x || "";
+  const find = (m, art) => har(kort, m) ? kort[m].spoergsmaal.find((q) => q.art === art) : undefined;
+  const kortene = (ms) => ms.filter((m) => har(kort, m)).map((m) => kort[m].id);
+  function person(m, hindring = () => null) {
+    const i = find(m, "identitet"), d = find(m, "doedsgrundlag"), dv = d && har(svar, d.id) ? svar[d.id] : null;
+    let iv = P[m].gaten;
+    if (i && i.kun_hvis && !ude.has(i.kun_hvis)) t[i.id] = ["overfloedig", "gruppen_holder"];
+    else if (i) {
+      const nej = Object.fromEntries(i.valg.map((v) => [v.valg, hindring(v.valg)]).filter((x) => x[1]));
+      if (Object.keys(nej).length) spaerret[i.id] = nej;
+      const v = i.valg.find((x) => x.valg === svar[i.id]), umulig = !!v && (!!v.spaerret || har(nej, v.valg));
+      iv = v && !umulig ? v.valg : null;
       t[i.id] = umulig ? ["umulig", null] : v ? ["besvaret", null] : NEJ.includes(dv) ? ["overfloedig", "doedskort_nej"] : ["aaben", null];
     }
     if (d) t[d.id] = UDE.includes(iv) ? ["overfloedig", "taget_ud"] : dv !== null ? ["besvaret", null] : ["aaben", null];
-    if (UDE.includes(iv) || NEJ.includes(dv)) ude.add(k.persona_key);
-    else if (iv !== null && iv.startsWith("kort_samme:")) bundet[k.persona_key] = iv;
-    if (k.spoergsmaal.every((q) => !PERSON.includes(q.art) || ["besvaret", "overfloedig"].includes(t[q.id][0]))) klar.add(k.persona_key);
-  };
-  for (const k of ark.kort) if (k.type === "post") { person(k); if (ude.has(k.persona_key)) udePoster.add(k.record_key); }
-  const tekst = new Set();
-  for (const k of ark.kort) for (const q of k.spoergsmaal) if (q.art === "hovedpost" && svar[q.id] === "ikke_oprettet") q.poster.forEach((p) => tekst.add(p));
+    valgt[m] = iv;
+    if (UDE.includes(iv) || NEJ.includes(dv)) ude.add(m);
+    if ([i, d].every((q) => !q || ["besvaret", "overfloedig"].includes(t[q.id][0]))) faerdige.add(m);
+  }
+  const led = (l) => Object.keys(P).filter((m) => P[m].led === l).sort(), kunHvis = (m) => !!(find(m, "identitet") || {}).kun_hvis;
+  for (const m of led("A")) if (!kunHvis(m)) person(m);
+  for (const m of led("A")) if (kunHvis(m)) person(m);
+  for (const g of ark.klynger) {
+    const inde = g.medlemmer.filter((m) => !ude.has(m)), ja = inde.filter((m) => valgt[m] === "klynge");
+    if (!ja.length || inde.some((m) => valgt[m] === null)) continue;
+    if (g.af_programmet && inde.length === 1) { valgt[ja[0]] = "ny_person"; continue; }
+    const placeret = inde.filter((m) => g.placerede.includes(m));
+    if (ja.length === 1) konflikter.push(["klynge_alene", kortene(ja)]);
+    else if (placeret.length !== 1 || valgt[placeret[0]] !== "klynge") konflikter.push(["klynge_uden_post", kortene(ja)]);
+    else for (const m of ja) grundlag[m] = "post " + placeret[0];
+  }
+  for (const m of led("A")) {
+    if (ude.has(m)) continue;
+    if (valgt[m] === "ny_person") grundlag[m] = "post " + m;
+    else if (tekst(valgt[m]).startsWith("kort_samme:")) grundlag[m] = "person " + valgt[m].slice(11);
+  }
+  const oprettes = (p) => ude.has(p) ? false : !har(grundlag, p) ? null : grundlag[p] === "post " + p;
+  const muligPost = (l) => { const ja = l.filter((x) => oprettes(x) === true).length; return ja === 1 || (ja === 0 && l.some((x) => oprettes(x) === null)); };
+  const par = {};
+  for (const m of led("B")) {
+    const p = P[m], findes = p.hovedpersoner.some((h) => tekst(grundlag[h]).startsWith("person "));
+    const poster = (valg) => p.egne.filter((e) => valg === "klynge" || e.includes(valg.slice(7)));
+    const hindring = (valg) => {
+      if (valg === "ny_person") return findes ? "hovedperson_findes" : null;
+      if (valg === "klynge" || valg.startsWith("klynge:")) { const l = poster(valg); return l.length === 1 && muligPost(l[0]) ? null : "post_optaget"; }
+      return null;
+    };
+    const grund = p.hovedpersoner.some((h) => ude.has(h)) ? "hovedperson_ude" : p.gaten ? hindring(p.gaten) : null;
+    if (grund) {
+      if (har(kort, m)) for (const q of kort[m].spoergsmaal) t[q.id] = ["overfloedig", grund];
+      if (grund !== "hovedperson_ude") afledt.add(m);
+      continue;
+    }
+    person(m, hindring);
+    const v = valgt[m];
+    if (ude.has(m) || v === null) continue;
+    if (v === "ny_person") grundlag[m] = "post " + m;
+    else if (v.startsWith("kort_samme:")) grundlag[m] = "person " + v.slice(11);
+    else {
+      const post = poster(v).flat().filter((x) => oprettes(x));
+      if (post.length !== 1) continue;
+      grundlag[m] = "post " + post[0];
+    }
+    for (const h of p.hovedpersoner) if (har(grundlag, h)) {
+      const n = JSON.stringify([grundlag[h], grundlag[m]].sort());
+      (par[n] = par[n] || []).push([m, grundlag[h] === grundlag[m]]);
+    }
+  }
+  for (const n of Object.keys(par).sort()) {
+    const ms = par[n];
+    if (ms.length > 1 || ms[0][1]) konflikter.push([ms[0][1] ? "gift_med_sig_selv" : "samme_par", [...new Set(kortene(ms.map((x) => x[0])))].sort()]);
+  }
+  const udePoster = new Set([...ude].filter((m) => P[m].led === "A").map((m) => P[m].post)), slaegtstekst = new Set();
+  for (const k of ark.kort) for (const q of k.spoergsmaal) if (q.art === "hovedpost" && svar[q.id] === "ikke_oprettet") q.poster.forEach((p) => slaegtstekst.add(p));
   for (const k of ark.kort) for (const q of k.spoergsmaal) {
     if (PERSON.includes(q.art)) continue;
     let grund = null;
-    if (q.art === "slaegt") grund = ude.has(k.persona_key) ? "taget_ud" : k.persona_key in bundet ? "bundet" : null;
+    const m = k.persona_key;
+    if (q.art === "slaegt") grund = ude.has(m) ? "taget_ud" : tekst(valgt[m]).startsWith("kort_samme:") ? "bundet" : valgt[m] === "klynge" ? "i_gruppen" : null;
     else if (q.art === "navnepar" && q.poster.some((p) => udePoster.has(p))) grund = "navnepar_ude";
-    else if (q.art === "klausul") grund = udePoster.has(q.poster[0]) ? "taget_ud" : tekst.has(q.poster[0]) ? "slaegtstekst" : null;
-    t[q.id] = grund ? ["overfloedig", grund] : har(q.id) ? ["besvaret", null] : ["aaben", null];
+    else if (q.art === "klausul") grund = udePoster.has(q.poster[0]) ? "taget_ud" : slaegtstekst.has(q.poster[0]) ? "slaegtstekst" : null;
+    t[q.id] = grund ? ["overfloedig", grund] : har(svar, q.id) ? ["besvaret", null] : ["aaben", null];
   }
-  const par = new Map();
-  for (const k of ark.kort) {
-    if (k.type !== "aegtefaelle") continue;
-    const h = k.hovedperson, m = k.persona_key;
-    const findes = k.spoergsmaal.every((q) => q.art !== "identitet") && k.egen_kraever.some((p) => ude.has(p) || p in bundet);
-    if (ude.has(h) || findes) {
-      for (const q of k.spoergsmaal) t[q.id] = ["overfloedig", ude.has(h) ? "hovedperson_ude" : "hovedperson_findes"];
-      if (!ude.has(h)) afledt.add(m);
-      continue;
-    }
-    person(k);
-    if (m in bundet) {
-      if (bundet[h] === bundet[m]) konflikter.push([k.id]);
-      const n = JSON.stringify([h, bundet[m]]);
-      par.set(n, [...(par.get(n) || []), k.id]);
-    }
-  }
-  for (const x of par.values()) if (x.length > 1) konflikter.push(x);
-  const mangler = ark.grupper.filter((g) => !bekraeftelser.includes(g.id) && g.personer.filter((m) => klar.has(m) && !ude.has(m)).length > 1).map((g) => g.id);
-  // `optaget` bruges kun til at vise, hvorfor et valg er spærret
-  udled.optaget = (p) => ude.has(p) ? "oprettes ikke" : p in bundet ? "findes allerede i databasen" : null;
-  return { tilstand: t, ude: [...ude].sort(), afledt_ude: [...afledt].sort(), konflikter, mangler_bekraeftelse: mangler };
+  const mangler = ark.grupper.filter((g) => !bekraeftelser.includes(g.id) && g.personer.filter((m) => faerdige.has(m) && !ude.has(m)).length > 1).map((g) => g.id);
+  return { tilstand: t, ude: [...ude].sort(), afledt_ude: [...afledt].sort(), spaerret, konflikter, mangler_bekraeftelse: mangler };
 }
 /*SLUT*/
 const { ark: ARK, sha: SHA, svar_skema: SKEMA } = JSON.parse(document.getElementById("data").textContent);
@@ -238,7 +275,7 @@ function tegn() {
 function opdater() {
   u = udled(ARK, S.svar, S.bekraeftelser);
   const n = (s) => Object.values(u.tilstand).filter((x) => x[0] === s).length;
-  const konflikt = new Set(u.konflikter.flat()), aabne = n("aaben") + n("umulig");
+  const konflikt = new Map(u.konflikter.flatMap(([grund, kort]) => kort.map((k) => [k, ARK.konflikttekster[grund]]))), aabne = n("aaben") + n("umulig");
   const art = document.getElementById("art").value, kun = document.getElementById("kun").checked;
   let vist = 0;
   for (const k of ARK.kort) {
@@ -252,14 +289,15 @@ function opdater() {
       const s = a.querySelector(`[data-q="${q.id}"]`), [t, grund] = u.tilstand[q.id], st = s.querySelector(".status");
       s.classList.toggle("overfl", t === "overfloedig");
       st.className = "status " + (t === "overfloedig" ? "ikke" : t === "umulig" || konflikt.has(k.id) ? "fejl" : "");
-      st.textContent = t === "overfloedig" ? ARK.grunde[grund] : t === "umulig" ? "Svaret passer ikke med dit svar om en anden person: hun eller han kan ikke oprettes af importen, når den anden allerede findes eller ikke oprettes. Vælg et andet svar."
-        : konflikt.has(k.id) && q.art === "identitet" ? "To ægtefæller til samme person kan ikke være den samme person i databasen. Ret det ene svar." : "";
+      const spaerret = u.spaerret[q.id] || {}, foerste = q === (k.spoergsmaal.find((x) => x.art === "identitet") || k.spoergsmaal[0]);
+      st.textContent = t === "overfloedig" ? ARK.grunde[grund] : t === "umulig" ? "Svaret passer ikke med dit svar på et andet kort. " + (ARK.spaerretekster[spaerret[S.svar[q.id]]] || "") + " Vælg et andet svar."
+        : konflikt.has(k.id) && foerste ? konflikt.get(k.id) : "";
       for (const l of s.querySelectorAll("label.svar")) {
-        const v = q.valg.find((x) => x.valg === l.firstChild.value), hvorfor = (v && v.kraever_ny || []).map(udled.optaget).find(Boolean);
+        const v = q.valg.find((x) => x.valg === l.firstChild.value), hvorfor = v && ARK.spaerretekster[spaerret[v.valg]];
         l.classList.toggle("valgt", l.firstChild.checked);
-        if (!v || !v.kraever_ny) continue;
+        if (!v || v.spaerret) continue;
         l.classList.toggle("spaerret", !!hvorfor); l.firstChild.disabled = !!hvorfor;
-        l.querySelector("span").textContent = hvorfor ? "Kan ikke vælges: den anden person " + hvorfor + ", og så kan importen ikke oprette ægtefællen. Tilføj ægteskabet i Redaktionen." : v.konsekvens;
+        l.querySelector("span").textContent = hvorfor || v.konsekvens;
       }
       const v = s.querySelector("select"); if (v) { v.hidden = t === "overfloedig"; v.value = S.svar[q.id] || ""; }
     }
@@ -279,7 +317,7 @@ vaelger.append(new Option("Alle spørgsmål", ""), ...Object.keys(NAVN).filter((
 vaelger.addEventListener("change", opdater);
 document.getElementById("kun").addEventListener("change", opdater);
 document.getElementById("naeste").addEventListener("click", () => {
-  const k = ARK.kort.find((x) => x.spoergsmaal.some((q) => ["aaben", "umulig"].includes(u.tilstand[q.id][0])) || u.konflikter.flat().includes(x.id) || (x.deler && u.mangler_bekraeftelse.includes(x.deler)));
+  const k = ARK.kort.find((x) => x.spoergsmaal.some((q) => ["aaben", "umulig"].includes(u.tilstand[q.id][0])) || u.konflikter.some(([, kort]) => kort.includes(x.id)) || (x.deler && u.mangler_bekraeftelse.includes(x.deler)));
   const b = document.getElementById("besked");
   if (!k) { b.textContent = "Alle spørgsmål er besvaret."; return; }
   vaelger.value = ""; opdater(); document.getElementById("k-" + k.id).scrollIntoView();

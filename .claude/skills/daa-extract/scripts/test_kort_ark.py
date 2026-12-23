@@ -126,6 +126,41 @@ def kilder():
             "profiler": [{"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in PROFILER]}
 
 
+TOVE, RIKKE = "II-8#rel-marriage-20-10", "I-5#rel-marriage-40-10"
+
+
+def kilder_klynger():
+    """Som kilder(), men med grupper: én, projektejeren selv skal svare på (I-4, LOES, III-9), én, programmet har dannet (III-10, III-11, III-12), og
+    ægtefæller, der kan være samme person som en post i importen: Gyda og Hylleborg (III-13), Rikke (I-5's, måske II-8) og Tove (II-8's, afgjort som I-5)."""
+    k = kilder()
+    poster = {"III-9": ("9. Klaus Prøvesen, nævnt som væbner.", "Klaus Prøvesen", True, (1435,)), "III-10": ("10. Mogens Prøvesen, uden aar.", "Mogens Prøvesen", True, ()),
+              "III-11": ("Mogens Prøvesen nævnes i et opdigtet brev.", "Mogens Prøvesen", False, ()), "III-12": ("Mogens Prøvesen nævnes igen.", "Mogens Prøvesen", False, ()),
+              "III-13": ("13. Gyda Prøvesdatter, nævnt 1450.", "Gyda Prøvesdatter", True, (1450,))}
+    u, v = k["godkendelse"], k["visning"]
+    for rk, (tekst, navn, placeret, aar) in poster.items():
+        u["doedsgrundlag"].append({"noegle": {"record_key": rk, "klasse": "person_from_persona"}, "grundlag": _dg(P + rk, aar), "tekster": [] if aar else [tekst]})
+        u["stamtavle_personas"] += [P + rk] if placeret else []
+        u["slaegt"] += [] if placeret else [{"record_key": rk, "struktur_noegler": ["fiktiv", "proevesen"]}]
+        u["noegler"]["poster"].append(rk)
+        u["noegler"]["forekomster"]["source-evidence:" + rk] = 0
+        v["poster"][rk] = {"side_fra": 13, "side_til": 13, "slaegt": "proevesen" if placeret else None, "tekster": [tekst]}
+        v["personaer"][P + rk] = {"id": "id-" + rk, "navn": navn, "foedt": None, "doed": None}
+    k["gate_a"]["klynger"] = [x for x in k["gate_a"]["klynger"] if x["medlemmer"][0] not in (P + "I-4", P + LOES)] + [
+        _kl([P + "I-4", P + LOES, P + "III-9"], "kort", aarsag=["usikker_klynge"]), _kl([P + "III-10", P + "III-11", P + "III-12"], "ny_person"), _kl([P + "III-13"], "ny_person")]
+    b = {x["medlemmer"][0]: x for x in k["gate_b"]["klynger"]}
+    k["gate_b"]["klynger"] = [b[MARINE], *(_kl([m], "kort", egne=(P + "III-13",), aarsag=["egen_kandidat"]) for m in (GYDA, HYLLE)),
+                              _kl([RIKKE], "kort", egne=(P + "II-8",), aarsag=["egen_kandidat"]), _kl([TOVE], "samme_klynge", egne=(P + "I-5",))]
+    for m, navn, post, n in ((RIKKE, "Rikke Prøvesdatter", "I-5", 4), (TOVE, "Tove Opdigtet", "II-8", 5)):
+        k["tillaeg"]["aegtefaeller"].append({"persona_key": m, "navn": navn, "hovedperson_egen": True, "antal_vielser": 1, "doedsgrundlag": _dg(m),
+                                             "vielser": [{"noegle": _vielse(n), "hovedperson": P + post, "klausul": f"Gift med {navn}."}]})
+        v["personaer"][m] = {"id": "id-" + m, "navn": navn, "foedt": None, "doed": None}
+        u["noegler"]["vielser"].append({"noegle": _vielse(n), "forekomster": ["source-evidence:" + post], "poster": [post], "aegtefaeller": []})
+    return k
+
+
+FIXTURER = {"enkle": kilder, "klynger": kilder_klynger}
+
+
 def ark(k=None, **kw):
     return ka.byg_ark(k or kilder(), **{"opdigtet": False, **kw})
 
@@ -340,6 +375,7 @@ def test_samme_person_paa_hovedposten_spaerrer_ny_aegtefaelle():
     marine = _id(a, "identitet", persona_key=MARINE)
     svar = {_id(a, "identitet", persona_key=P + "I-1"): "kort_samme:71", marine: "ny_person"}
     assert udled(a, **svar)["tilstand"][marine][0] == "umulig"
+    assert udled(a, **svar)["spaerret"][marine] == {"ny_person": "hovedperson_findes"}
     assert udled(a, **{**svar, marine: "kort_samme:73"})["tilstand"][marine][0] == "besvaret"
 
 
@@ -381,14 +417,18 @@ def test_fuldt_ark_giver_en_pakke_kaeden_tager_uden_aabne_kort():
     assert "måling" not in json.dumps(pakke, ensure_ascii=False)
 
 
-def test_tilfaeldige_svar_giver_altid_en_pakke_kaeden_tager():
+@pytest.mark.parametrize("fixtur", ["enkle", "klynger"])
+def test_tilfaeldige_svar_giver_altid_en_pakke_kaeden_tager(fixtur):
     """Ethvert sæt svar, arket regner for færdigt, skal kunne bygges af kædens egne funktioner; ellers opdages fejlen først i importen. Er noget
     ubesvaret (»ved ikke« uden for personerne), står netop det tilbage i kæden."""
-    k, a = kilder(), ark()
+    k = FIXTURER[fixtur]()
+    a = ark(k)
     hele = {"faerdig": 0, "ved_ikke": 0, "modsiges": 0}
-    for seed in range(400):
+    for seed in range(1500):
         r = random.Random(seed)
-        valg = {q["id"]: r.choice([v["valg"] for v in q["valg"] if not v.get("spaerret")]) for q in spm(a)}
+        # klynge-svar vejer tungere: med lige vægt er næsten alle tilfældige sæt modstridende, og reglerne ville ikke blive prøvet
+        valg = {q["id"]: r.choice([x for v in q["valg"] if not v.get("spaerret") for x in [v["valg"]] * (4 if v["valg"].startswith("klynge") else 2 if v["valg"] == "afdoed" else 1)])
+                for q in spm(a)}
         u = ka.udled(a, valg, GRP(a))
         if u["konflikter"] or any(t == "umulig" for t, _ in u["tilstand"].values()):
             with pytest.raises(ka.ArkFejl, match="ARK_SVAR_MODSIGES"):
@@ -402,16 +442,136 @@ def test_tilfaeldige_svar_giver_altid_en_pakke_kaeden_tager():
     assert min(hele.values()) >= 20, hele
 
 
-def test_to_aegtefaeller_kan_ikke_vaere_samme_person():
-    k = kilder()
-    for m in (GYDA, HYLLE):
-        kl = next(x for x in k["gate_b"]["klynger"] if x["medlemmer"] == [m])
-        kl.update(udfald="kort", aarsag=["prod_kandidat"], prod_kandidater=[{"person_id": 73, "score": 0.6}])
+def _valg(a, **svar):
+    """{persona eller post: valg} -> {id: valg}; identitet slås op på persona, dødskort på `d:<post eller persona>`."""
+    ud = {}
+    for n, v in svar.items():
+        if n.startswith("d:"):
+            m = n[2:]
+            ud[(spm(a, "doedsgrundlag", record_key=m) or spm(a, "doedsgrundlag", persona_key=m))[0]["id"]] = v
+        else:
+            ud[_id(a, "identitet", persona_key=n if "#" in n else P + n)] = v
+    return ud
+
+
+def _konflikter(a, **svar):
+    return [g for g, _ in udled(a, **_valg(a, **svar))["konflikter"]]
+
+
+def _tving(k, a, **svar):
+    """Kædens svar på et sæt svar, arket selv ville afvise: hvert svar bliver til en afgørelse uden arkets regler."""
+    pakke, _ = ka.pakke_af_svar(a, svarfil(a, alle_gyldige(a), GRP(a)), aktuelt=a)
+    q = {q["id"]: q for q in spm(a)}
+    for i, v in _valg(a, **svar).items():
+        pakke["afgoerelser"] = [x for x in pakke["afgoerelser"] if x["noegle"] != q[i]["noegle"]]
+        pakke["afgoerelser"].append({"noegle": q[i]["noegle"], "art": kg.KORT_ART, "valg": v, "input_sha256": q[i]["input_sha256"], "profile_id": PROFILER[0]["profile_id"],
+                                     "begrundelse": "prøve"})
+    return ka.proev(k, pakke)
+
+
+def alle_gyldige(a):
+    """Et fuldt sæt svar uden modstrid: ingen er den samme, og alle er døde."""
+    def valg(q):
+        mulige = [v["valg"] for v in q["valg"] if not v.get("spaerret")]
+        return next(x for x in ("ny_person", "klynge", "afdoed", *mulige) if x in mulige)
+    return {q["id"]: valg(q) for q in spm(a)}
+
+
+def test_blandede_svar_i_en_gruppe_er_en_modstrid():
+    """Reviewets fund 8. Gruppen: I-4 (plads i stamtavlen), LOES (uden nummer), III-9 (plads i stamtavlen)."""
+    k = kilder_klynger()
     a = ark(k)
-    valg = {**alle(a), **{_id(a, "identitet", persona_key=m): "kort_samme:73" for m in (GYDA, HYLLE)}}
-    assert len(ka.udled(a, valg, GRP(a))["konflikter"]) == 1
-    with pytest.raises(ka.ArkFejl, match="ARK_SVAR_MODSIGES"):
-        ka.pakke_af_svar(a, svarfil(a, valg, GRP(a)), aktuelt=a)
+    assert _konflikter(a, **{"I-4": "klynge", LOES: "ny_person", "III-9": "ny_person"}) == ["klynge_alene"]
+    assert _konflikter(a, **{"I-4": "klynge", LOES: "klynge", "III-9": "opret_ikke"}) == []
+    assert _konflikter(a, **{"I-4": "ny_person", LOES: "klynge", "III-9": "klynge"}) == ["klynge_uden_post"]   # to med plads er stadig med
+    assert _konflikter(a, **{"I-4": "opret_ikke", LOES: "klynge", "III-9": "klynge"}) == []
+    assert _konflikter(a, **{"I-4": "klynge"}) == []   # de andre er ikke besvaret endnu
+    for svar in ({"I-4": "ny_person", LOES: "klynge", "III-9": "klynge"}, {"I-4": "opret_ikke", LOES: "klynge", "III-9": "opret_ikke"}):
+        with pytest.raises(bim.ManifestFejl, match="MANIFEST_OPRETTELSESPOST_MANGLER"):
+            _tving(k, a, **svar)
+
+
+def test_nej_paa_doedskortet_tager_posten_ud_af_gruppen():
+    k = kilder_klynger()
+    a = ark(k)
+    # gruppen, redaktøren har svaret på: LOES er kun med, så længe I-4 er det
+    assert _konflikter(a, **{"I-4": "opret_ikke", LOES: "klynge", "III-9": "opret_ikke"}) == ["klynge_alene"]
+    # gruppen, programmet selv har dannet (III-10 har pladsen, III-11 og III-12 ikke)
+    for svar, ventet in (({"d:III-10": "nej", "d:III-11": "afdoed", "d:III-12": "afdoed", "III-11": "klynge", "III-12": "klynge"}, ["klynge_uden_post"]),
+                         ({"d:III-10": "nej", "d:III-11": "afdoed", "d:III-12": "afdoed", "III-11": "klynge", "III-12": "opret_ikke"}, []),
+                         ({"d:III-10": "nej", "d:III-11": "nej", "d:III-12": "afdoed", "III-12": "klynge"}, []),
+                         ({"d:III-10": "afdoed", "d:III-11": "nej", "d:III-12": "afdoed"}, [])):
+        assert _konflikter(a, **svar) == ventet, svar
+    u = udled(a, **_valg(a, **{"d:III-10": "afdoed"}))
+    assert u["tilstand"][_id(a, "identitet", persona_key=P + "III-11")] == ["overfloedig", "gruppen_holder"]
+
+
+def test_slaegtskort_til_en_post_i_gruppen_er_overfloedigt():
+    a = ark(kilder_klynger())
+    u = udled(a, **_valg(a, **{"I-4": "klynge", LOES: "klynge", "III-9": "opret_ikke"}))
+    assert u["tilstand"][_id(a, "slaegt", record_key=LOES)] == ["overfloedig", "i_gruppen"]
+
+
+def test_to_aegtefaeller_som_samme_post_er_en_modstrid():
+    """Gyda og Hylleborg er begge nævnt som gift med II-7; de kan ikke begge være posten III-13."""
+    k = kilder_klynger()
+    a = ark(k)
+    begge = {GYDA: f"klynge:{P}III-13", HYLLE: f"klynge:{P}III-13"}
+    assert _konflikter(a, **begge) == ["samme_par"]
+    assert _konflikter(a, **{**begge, HYLLE: "ny_person"}) == []
+    assert _tving(k, a, **begge)[0]["art"] == "identitet"
+
+
+def test_samme_aegteskab_i_begge_aegtefaellers_poster_er_en_modstrid():
+    """I-5 er gift med II-8 (Rikke er II-8), og II-8's egen post nævner I-5 (Tove er I-5, afgjort af programmet): det er ét ægteskab."""
+    k = kilder_klynger()
+    a = ark(k)
+    assert _konflikter(a, **{RIKKE: f"klynge:{P}II-8", TOVE: "klynge"}) == ["samme_par"]
+    assert _konflikter(a, **{RIKKE: f"klynge:{P}II-8", TOVE: "opret_ikke"}) == []
+    assert _konflikter(a, **{RIKKE: "ny_person", TOVE: "klynge"}) == []
+    kort = _tving(k, a, **{RIKKE: f"klynge:{P}II-8", TOVE: "klynge", "d:" + TOVE: "afdoed"})
+    assert {x["noegle"]["persona_key"] for x in kort} == {RIKKE, TOVE} and "samme par" in kort[0]["grund"]
+
+
+def test_en_post_der_ikke_oprettes_kan_ikke_vaere_aegtefaellen():
+    a = ark(kilder_klynger())
+    rikke = _id(a, "identitet", persona_key=RIKKE)
+    u = udled(a, **_valg(a, **{RIKKE: f"klynge:{P}II-8", "d:II-8": "nej"}))
+    assert u["tilstand"][rikke][0] == "umulig" and u["spaerret"][rikke] == {f"klynge:{P}II-8": "post_optaget"}
+
+
+def test_gruppe_uden_en_post_med_plads_kan_ikke_samles():
+    k = kilder_klynger()
+    k["godkendelse"]["stamtavle_personas"] = [m for m in k["godkendelse"]["stamtavle_personas"] if m not in (P + "I-4", P + "III-9")]
+    v, = [v for v in spm(ark(k), "identitet", persona_key=P + "I-4")[0]["valg"] if v["valg"] == "klynge"]
+    assert "plads i stamtavlen" in v["spaerret"]
+    k = kilder_klynger()
+    k["godkendelse"]["stamtavle_personas"].remove(P + "III-10")   # programmets egen gruppe: intet kort kan løse det
+    with pytest.raises(ka.ArkFejl, match="ARK_KLYNGE_UDEN_OPRETTELSESPOST"):
+        ark(k)
+
+
+def test_aegtefaelle_med_titel_kan_ikke_oprettes_men_faar_sit_spoergsmaal():
+    """Kæden opretter ingen ægtefælle med en titel i navnet; ellers kom kortet først efter hovedgodkendelsen, uden at arket havde vist det."""
+    k = kilder()
+    next(x for x in k["tillaeg"]["aegtefaeller"] if x["persona_key"] == GYDA)["navn"] = "Grevinde Gyda Fiktivsdatter"
+    a = ark(k)
+    q, = spm(a, "identitet", persona_key=GYDA)
+    assert [v["valg"] for v in q["valg"]] == [kg.OPRET_IKKE, ka.VED_IKKE] and "titel" in q["hjaelp"][0]
+    pakke, _ = ka.pakke_af_svar(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+    assert ka.proev(k, pakke) == []
+
+
+def test_aegtefaelle_uden_kort_udelades_naar_hovedpersonen_findes_i_forvejen():
+    """Er hun afgjort af programmet og af dødsreglen, har hun intet kort; hovedpostens svar tager hende med ud, ellers stod kæden med et åbent kort."""
+    k = kilder()
+    next(x for x in k["tillaeg"]["aegtefaeller"] if x["persona_key"] == MARINE)["doedsgrundlag"] = _dg(MARINE, (1391,))
+    k["gate_b"]["klynger"][0] = _kl([MARINE], "ny_person")
+    a = ark(k)
+    assert not [x for x in a["kort"] if x["persona_key"] == MARINE]
+    valg = {**alle(a), _id(a, "identitet", persona_key=P + "I-1"): "kort_samme:71"}
+    pakke, o = ka.pakke_af_svar(a, svarfil(a, valg, GRP(a)), aktuelt=a)
+    assert ka.proev(k, pakke) == [] and o["afledt"] == 1
 
 
 def test_spaerret_valg_afvises():
@@ -582,20 +742,25 @@ def test_tekst_fra_bogen_kan_ikke_blive_til_markup():
     assert "</script><script>alert" not in html and "<!--" not in html.split("<body", 1)[1]
 
 
-def test_browserens_regler_er_de_samme_som_indlaesningens(tmp_path):
-    """Arkets JavaScript og indlæseren udleder det samme af de samme svar; ellers kunne arket melde færdigt, og indlæsningen afvise."""
+def _i_browseren(tmp_path, a, saet, bekr):
+    """Arkets eget JavaScript på de samme svar; None, når node mangler på maskinen (CI har den)."""
     node = shutil.which("node")
     if node is None and not os.environ.get("CI"):
         pytest.skip("node findes ikke på maskinen")
-    a, r = ark(), random.Random(7)
-    saet = [{q["id"]: r.choice([v["valg"] for v in q["valg"]]) for q in spm(a) if r.random() < 0.8} for _ in range(300)]
-    bekr = [GRP(a) if r.random() < 0.5 else [] for _ in saet]
     logik = re.search(r"/\*LOGIK\*/(.*?)/\*SLUT\*/", ka.ark_html(a), re.S)[1]
     js = tmp_path / "t.js"
     js.write_text(logik + "\nconst [A,S,B]=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));console.log(JSON.stringify(S.map((s,i)=>udled(A,s,B[i]))));", encoding="utf-8")
     (tmp_path / "i.json").write_text(json.dumps([a, saet, bekr]), encoding="utf-8")
-    ud = json.loads(subprocess.run([node, str(js), str(tmp_path / "i.json")], capture_output=True, text=True, check=True).stdout)
-    for s, b, u in zip(saet, bekr, ud):
+    return json.loads(subprocess.run([node, str(js), str(tmp_path / "i.json")], capture_output=True, text=True, check=True).stdout)
+
+
+@pytest.mark.parametrize("fixtur", ["enkle", "klynger"])
+def test_browserens_regler_er_de_samme_som_indlaesningens(tmp_path, fixtur):
+    """Arkets JavaScript og indlæseren udleder det samme af de samme svar; ellers kunne arket melde færdigt, og indlæsningen afvise."""
+    a, r = ark(FIXTURER[fixtur]()), random.Random(7)
+    saet = [{q["id"]: r.choice([v["valg"] for v in q["valg"]]) for q in spm(a) if r.random() < 0.8} for _ in range(600)]
+    bekr = [GRP(a) if r.random() < 0.5 else [] for _ in saet]
+    for s, b, u in zip(saet, bekr, _i_browseren(tmp_path, a, saet, bekr)):
         assert u == json.loads(json.dumps(ka.udled(a, s, b)))
 
 
