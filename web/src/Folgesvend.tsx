@@ -529,6 +529,13 @@ export default function Folgesvend() {
     );
     return () => { aktiv = false; };
   }, [modelSynlig, focusId, modelKlar, sessionKlar, erRedaktoer, detaljeCache]);
+  // Klik videre inden for kredsen: den viste kreds kender allerede den næstes poster, så detaljen hentes samtidig med hendes kreds. Har den flere
+  // poster, passer nøglen ikke, og effekten nedenfor henter igen. Rammen findes kun, når rollen er kendt, og intet login er i gang; redaktøren har ingen.
+  useEffect(() => {
+    if (!ramme) return;
+    const id = ramme.fokusId;
+    detaljeCache.forhaandsHent(id, personMemberIds(id, ramme.byId[id]), false, !ramme.sourcesBy?.[id]?.length);
+  }, [ramme, detaljeCache]);
   useEffect(() => {
     if (!sideFokus) { setDetailFor(null); setDetailError(null); return; }
     if (skifterBruger) return; // det viste bliver stående, og intet nyt hentes

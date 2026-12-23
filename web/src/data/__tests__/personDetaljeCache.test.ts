@@ -54,6 +54,33 @@ describe('personDetaljeCache (#607 pkt 3c, 3d)', () => {
     expect(cache.slaaOp('7', ['7'], true, false, K)?.sources).toBe(KILDE);
   });
 
+  it.each(['mens den er på vej', 'når den er landet'])('forhåndshentet med kilderne: ingen dobbelt hentning af dem %s', async (hvornaar) => {
+    const { cache, hent, hentKilder } = opsaet();
+    hent.mockResolvedValueOnce(detalje({ sources: KILDE }));
+    cache.forhaandsHent('7', ['7'], false, true);
+    if (hvornaar === 'når den er landet') await new Promise((r) => setTimeout(r, 0));
+    const d = await cache.hent('7', ['7'], true, K, false);
+    expect(d.sources).toBe(KILDE);
+    expect([hent.mock.calls.length, hent.mock.calls[0][2], hentKilder.mock.calls.length]).toEqual([1, true, 0]);
+  });
+
+  it('forhåndshentet med kilderne, som kommer senere eller fejler: det siges, og næste besøg henter kun dem', async () => {
+    const { cache, hent, hentKilder } = opsaet();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let loes!: (v: KildeSvar) => void;
+    hent.mockResolvedValueOnce({ ...detalje(), sources: null, kilderSenere: new Promise<KildeSvar>((r) => { loes = r; }) } as never);
+    cache.forhaandsHent('7', ['7'], false, true);
+    const d: SideDetalje = await cache.hent('7', ['7'], true, K, false);
+    expect(d.sources).toBeNull();
+    loes({ sources: null, kilderFejl: true });
+    expect(await d.kilderSenere).toEqual({ sources: null, kilderFejl: true });
+    expect(hentKilder).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 0));
+    const igen: SideDetalje = await cache.hent('7', ['7'], true, K, false);
+    expect(igen.sources ?? (await igen.kilderSenere)?.sources).toBe(KILDE);
+    expect([hent, hentKilder].map((f) => f.mock.calls.length)).toEqual([1, 1]);
+  });
+
   it('uden forhåndshentning: ét kald med kilderne med, som før cachen', async () => {
     const { cache, hent, hentKilder } = opsaet();
     hent.mockResolvedValueOnce(detalje({ sources: KILDE }));

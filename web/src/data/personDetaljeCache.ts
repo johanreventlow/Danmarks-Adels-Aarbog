@@ -1,7 +1,7 @@
 // Personsidens detaljer (biografi, fakta, embeder, godser, billeder), gemt kort tid (#607 pkt 3c og 3d):
 // - 3d: går læseren tilbage til en person, vises detaljen straks i stedet for at blive hentet forfra.
-// - 3c: siden kan begynde på detaljen, før modellen er hentet (forhåndsHent), og modellens egen hentning genbruger den,
-//   når medlemslisten er den samme.
+// - 3c: siden kan begynde på detaljen, før modellen eller personens kreds er hentet (forhåndsHent), og den egentlige hentning
+//   genbruger den, når medlemslisten er den samme.
 // Nøglen er personen, dens medlems-id'er (samme_som-foldning) og om kalderen er redaktør. Udgave-konteksten indgår ikke:
 // den bruges kun til faktaInput, som sættes ind ved hvert opslag. Kilderne (»Kilde i Aarbogen« for personer uden
 // bogens nummer) hentes for sig og lægges til, så en forhåndshentning ikke er spildt, fordi modellen kræver dem.
@@ -89,7 +89,7 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
     while (m.size > MAKS_POSTER) m.delete(m.keys().next().value as string);
   };
 
-  // ogKilder: en NY hentning tager kilderne med i samme kald (som før cachen); en forhåndshentning gør ikke.
+  // ogKilder: en NY hentning tager kilderne med i samme kald (som før cachen); en forhåndshentning kun, når den, der gætter, ved, at de skal bruges.
   // forny: spring en gemt detalje over (en igangværende hentning deles stadig).
   const grund = (id: string, medlemmer: string[], redaktoer: boolean, ogKilder = false, forny = false): Promise<SideDetalje> => {
     const n = noegle(id, medlemmer, redaktoer);
@@ -115,6 +115,18 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
       return d;
     }).finally(() => { if (igang.get(n) === loefte) igang.delete(n); });
     igang.set(n, loefte);
+    // Beder siden om kilderne imens, venter den på dem, der allerede er på vej.
+    if (ogKilder) {
+      kilderPaaVej(n, loefte.then((d) => d.sources ?? (d.kilderSenere ?? Promise.resolve(null)).then((s) => {
+        if (!s?.sources) throw new Error('kilderne fulgte ikke med');
+        return s.sources;
+      }))).catch(() => {});
+    }
+    return loefte;
+  };
+  const kilderPaaVej = (n: string, k: Promise<Kilder>): Promise<Kilder> => {
+    const loefte = k.finally(() => { if (kilderIgang.get(n) === loefte) kilderIgang.delete(n); });
+    kilderIgang.set(n, loefte);
     return loefte;
   };
   const kilder = (id: string, medlemmer: string[], redaktoer: boolean): Promise<Kilder> => {
@@ -124,12 +136,10 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
     const loebende = kilderIgang.get(n);
     if (loebende) return loebende;
     const gen = generation;
-    const loefte = hentKilderFn(medlemmer).then((s) => {
+    return kilderPaaVej(n, hentKilderFn(medlemmer).then((s) => {
       if (gen === generation) gem(kildeFaerdige, n, { kilder: s, tid: nu() });
       return s;
-    }).finally(() => { if (kilderIgang.get(n) === loefte) kilderIgang.delete(n); });
-    kilderIgang.set(n, loefte);
-    return loefte;
+    }));
   };
 
   return {
@@ -157,14 +167,17 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
         (e): KildeSvar => { console.warn('[personDetalje] kilderne kunne ikke hentes:', e); return { sources: null, kilderFejl: true }; },
       ) : null;
       const d = await grund(id, medlemmer, redaktoer, enKald, o.forny);
-      if (senere) await null; // kilder, der lander sammen med teksten, vises sammen med den
+      if (senere) { // kilder, der lander sammen med teksten, vises sammen med den
+        await null;
+        kilderNu ??= frisk(kildeFaerdige, n)?.kilder ?? null;
+      }
       const p = frisk(faerdige, n);
       const base = p && p.data === d ? vis(p, k, kilderNu ?? (enKald ? d.sources : null)) : medKontekst(kilderNu ? medKilder(d, kilderNu) : d, k);
       return senere && !kilderNu ? { ...base, sources: null, kilderFejl: false, kilderSenere: senere } : base;
     },
     // 3c: begynd på detaljen for et gæt på medlemslisten; fejl sluges (siden henter selv, når modellen er klar).
-    forhaandsHent(id: string, medlemmer: string[], redaktoer: boolean): void {
-      grund(id, medlemmer, redaktoer).catch(() => {});
+    forhaandsHent(id: string, medlemmer: string[], redaktoer: boolean, ogKilder = false): void {
+      grund(id, medlemmer, redaktoer, ogKilder).catch(() => {});
     },
     ryd(): void {
       generation += 1;

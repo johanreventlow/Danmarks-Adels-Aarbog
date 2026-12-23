@@ -803,6 +803,80 @@ describe('klik videre, mens den næste kreds er på vej (opgave 9)', () => {
     expect(mocks.loadModel).not.toHaveBeenCalled();
   });
 
+  const detaljeKald = () => mocks.fetchPersonDetail.mock.calls.map((k) => k[1]);
+
+  test.each(['detaljen', 'kredsen'])('detaljen hentes samtidig med kredsen, én gang; %s lander først', async (foerst) => {
+    await start('/person/1');
+    const b = ventPaa(), detalje = udsat();
+    mocks.fetchPersonDetail.mockReturnValueOnce(detalje.p);
+    await klik('til Søn');
+    expect([kredsKald(), detaljeKald()]).toEqual([['1', '3'], [['1', '11'], ['3']]]); // begge er på vej
+    const land = [() => detalje.loes({ ...DETALJE, bio: 'Sønnens' }), () => b.loes(svarFor('3'))];
+    if (foerst === 'kredsen') land.reverse();
+    await land[0]();
+    expect(screen.getByText('henter detalje')).toBeTruthy(); // rammen viser aldrig en detalje
+    await land[1]();
+    expect(screen.getByText('Sønnens')).toBeTruthy();
+    await ro();
+    expect(detaljeKald()).toHaveLength(2);
+  });
+
+  test('en person med flere poster: alle kommer med fra start, og kilderne, når bogens nummer mangler', async () => {
+    await start('/person/3');
+    const b = ventPaa();
+    await klik('til Far');
+    expect(mocks.fetchPersonDetail.mock.calls.map((k) => k.slice(0, 3))).toEqual([['3', ['3'], true], ['1', ['1', '11'], true]]);
+    await b.loes(svarFor('1'));
+    await ro();
+    expect(screen.getByText('Biografi 1')).toBeTruthy();
+    expect(detaljeKald()).toHaveLength(2);
+  });
+
+  test.each(['før', 'efter'])('forkert gæt: kredsen har en post mere. Teksten lander %s kredsen, vises aldrig og hentes igen med alle poster', async (hvornaar) => {
+    await start('/person/1');
+    const b = ventPaa(), detalje = udsat();
+    mocks.fetchPersonDetail.mockReturnValueOnce(detalje.p);
+    await klik('til Søn');
+    const ufuldstaendig = () => detalje.loes({ ...DETALJE, bio: 'Ufuldstændig' });
+    if (hvornaar === 'før') await ufuldstaendig();
+    const MED_KOPI = raekker({ ...ALT, personer: [...ALT.personer, personRaekke({ id: '33', visning_navn: 'Søn (kopi)' })], samme_som: [{ alias: '33', canonical: '3' }] });
+    await b.loes({ data: kredsSvar(MED_KOPI, '3'), error: null });
+    if (hvornaar === 'efter') await ufuldstaendig();
+    await ro();
+    expect(detaljeKald()).toEqual([['1', '11'], ['3'], ['3', '33']]);
+    expect(screen.getByText('Biografi 3')).toBeTruthy();
+    expect(mocks.detaljer.filter((d) => d.includes('Ufuldstændig'))).toEqual([]);
+  });
+
+  test('logout, mens kredsen og detaljen er på vej: begge kasseres, og gæsten får sin egen', async () => {
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    await start('/person/1');
+    ventPaa();
+    const medlemmets = udsat();
+    mocks.fetchPersonDetail.mockReturnValueOnce(medlemmets.p);
+    await klik('til Søn');
+    expect(detaljeKald()).toHaveLength(2);
+    mocks.fetchPersonDetail.mockImplementation(async () => ({ ...DETALJE, bio: 'Gæstens' }));
+    await haendelse('SIGNED_OUT', null);
+    await medlemmets.loes({ ...DETALJE, bio: 'Medlemmets' });
+    await ro();
+    expect([navn(), detaljeKald().length]).toEqual(['Søn', 3]);
+    expect(screen.getByText('Gæstens')).toBeTruthy();
+    await klik('til Far');
+    await klik('til Søn');
+    expect(screen.getByText('Gæstens')).toBeTruthy();
+    expect(mocks.detaljer.filter((d) => d.includes('Medlemmets'))).toEqual([]);
+  });
+
+  test('eget logout er i gang: hverken kreds eller detalje hentes for den næste', async () => {
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    await start('/person/1');
+    mocks.signOut.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Log ud' }));
+    await klik('til Søn');
+    expect([kredsKald().length, detaljeKald().length]).toEqual([1, 1]);
+  });
+
   test('hurtigt A → B → A: A straks igen, og B\'s sene svar rører den ikke', async () => {
     await start('/person/1');
     const b = ventPaa();
