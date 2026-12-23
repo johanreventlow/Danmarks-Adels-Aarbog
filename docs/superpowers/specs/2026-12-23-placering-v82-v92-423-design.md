@@ -1,6 +1,6 @@
 # Placering af V-82..V-92 (#423 punkt 13): tillæg til trin 5c-1
 
-**Dato:** 2026-12-23 · **Status:** design til review; intet er kørt i prod
+**Dato:** 2026-12-23 · **Status:** reviewet af Opus 23/12 (0 kritiske, 4 vigtige fund, alle indarbejdet); intet er kørt i prod
 
 ## Hvorfor
 
@@ -34,17 +34,18 @@ En lille tillægskørsel for netop de navngivne poster i `tools/placering-423/`:
 
 | Fil | Indhold |
 |---|---|
-| `poster.json` | De 11 poster: nøgle, linje, nummer, slægtled, kuld og overskrifternes tegnpositioner, samt kilde, renditionens sha og det forventede antal eksisterende placeringer (580). Ingen navne |
+| `poster.json` | De 11 poster: nøgle, linje, nummer, slægtled (tal og trykt betegnelse), kuld, afsnitssti og overskrifternes tegnpositioner, samt kilde, renditionens sha og antal og fingeraftryk af de 580 eksisterende placeringer. Ingen navne. Bygges af `byg.py` ud fra bogens tekst |
 | `indlaes.sql` | Starter transaktionen, læser filen, finder record, persona, helpost, person og linje |
 | `skriv.sql` | Forhåndstjek, skrivning, eftertjek |
 | `fortryd.sql` | Fortryder de samme poster i runbook 150's rækkefølge |
 | `efter.sql` | Læsende kontrol efter COMMIT |
 | `koer.zsh` | Prod-script for projektejeren (sha-bundet, `--jeg-mener-det`) |
 
-**Forhåndstjek (`FIX423_PRE_*`):** redaktørrolle; intet åbent ændringssæt; renditionens sha; præcis det forventede antal
-placeringer; posterne er præcis kildens gældende `unresolved` i ledgeren; ingen af dem har nogensinde haft en placering
+**Forhåndstjek (`FIX423_PRE_*`):** redaktørrolle; intet åbent ændringssæt; renditionens sha; de 580 placeringer har
+præcis det fingeraftryk, bogens tekst giver; posterne er præcis kildens gældende `unresolved` i ledgeren; ingen af dem har nogensinde haft en placering
 (genkørsel stopper her); én record, ét anker, én helpost og én hovedperson pr. post; identiteten er accepteret og lig
-personen; ingen medlemskaber; hver overskrift findes med den rigtige type; ingen forældede publiceringer i kilden.
+personen; ingen medlemskaber; hver overskrift findes med den rigtige type, og afsnitssti og trykt
+betegnelse svarer til dem; ingen forældede publiceringer i kilden; `read committed`, så de gemte koordinater bygges om.
 
 **Skrivning:** record- og persona-placering, ledger-version 2 `mapped`, medlemskab gennem redaktørens
 preview/promote (præcis de 11 må være egnede, resten `already_current`/`not_accepted` som før), revalidering af de
@@ -52,11 +53,19 @@ publicerede tekster blandt de 11. Overskrifterne findes allerede og skrives ikke
 
 **Eftertjek (`FIX423_POST_*`):** alle poster placeret og publiceret som før; 0 forældede publiceringer i hele kilden; 0
 `unresolved`; 0 brud på nærmeste-overskrift-reglen; 0 ikke-gældende medlemskaber; de eksisterende placeringer er uændrede
-(hash før = efter); læsernes svar er ens (samme fem læsere som 5c-1, også for de `samme_som`-koblede personer);
+(hash før = efter); læsernes svar er ens (samme fem læsere som 5c-1, for kildens personer og
+hele kæden af `samme_som`-koblede personer); identitetskomponenter uden en af de 11 er uændrede, og ingen får en ny
+linjekonflikt;
 koordinaterne er ens for alle personer i alle kilder, bortset fra oprindelsen på de 11.
 
 **Efter COMMIT:** de gemte koordinater (#622) bygges om ved COMMIT, og en fejl dér vælter ikke kørslen. `--efter` kræver
 derfor, at intet mærke står tilbage, og at de 11 har oprindelsen `placement`.
+
+**Evidens:** placeringerne får samme regelversion som de 580 (`header-2018-20-v1`, grundlag `machine`), sha256 af
+`poster.json` og `decided_by_name` »#423 punkt 13«.
+
+**Skrivepause:** den første revalidering låser ændringsloggen til COMMIT, så redaktører venter imens. Ingen må redigere
+under kørslen. `lock_timeout` 10 s og `statement_timeout` 15 min gælder kun i transaktionen.
 
 ## Valg
 
@@ -72,9 +81,11 @@ derfor, at intet mærke står tilbage, og at de 11 har oprindelsen `placement`.
 `tools/krydstjek_reventlow.sh` er bygget på, at afvigerne er præcis de uplacerede. Når de 11 er placeret, viser den 591
 placerede og 11 afvigere blandt dem, fordi importens port med vilje beholder den strenge regel til efter 7b's første
 import. Derfor køres tillægget først, når 7b-sessionen har sagt ja, og scriptets forventning rettes i samme omgang.
+`krydstjek_placerede_eksport.sql` tæller desuden alle placeringer, også fortrudte; den skal da kun tælle gældende.
 
 ## Prøver
 
-Syntetisk ceremonitest i CI (`tests/sql/test-423-placering.sh`): 150-ceremonien køres først med en publiceret, uafklaret
+Syntetisk ceremonitest i CI (`tests/sql/test-423-placering.sh`; prod-scriptet prøves med `tools/placering-423/proev-lokalt.sh`, som
+kræver en lokal socket): 150-ceremonien køres først med en publiceret, uafklaret
 post, derefter tillægget. Negativer: genkørsel, forkert overskrift, for få poster, afvigende identitet, forkert antal
 eksisterende. Fortrydelse og kørsel efter fortrydelse. Bagefter generalprøve på en frisk kopi af prod (projektejeren).
