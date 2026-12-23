@@ -7,6 +7,7 @@ import {
   type FeedCard, type FeedPinInput, type FeedStream, type HaendelserBy, type LivsdatoBy,
   type NaevntGrundlag, type StorieBy,
 } from '@daa/feed';
+import { vaabenLinjeIder } from '@daa/core';
 import { radius } from '@daa/theme';
 import { buildFeedBioSubjectIds, buildWebFeedAux, withFeedBios } from '../../data/feedAux';
 import { hentFeedBios } from '../../data/feedBios';
@@ -473,6 +474,7 @@ export function FeedStreamView({
                 person={'personId' in card ? {
                   name: modelPerson?.name ?? fallbackName,
                   years: modelPerson?.years ?? fallbackYears,
+                  linjeIder: vaabenLinjeIder(model, model.canonicalIdById?.[card.personId] ?? card.personId),
                 } : undefined}
                 media={mediaByCard[card.id] ?? []}
                 bookmarked={pid ? hasBookmark(pid) : false}

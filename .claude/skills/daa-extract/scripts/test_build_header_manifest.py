@@ -160,6 +160,13 @@ class TestHeaderManifest(unittest.TestCase):
             self.assertEqual(placement(m, key)['status'], 'machine_ok', key)
         self.assertEqual(placement(build(), 'I-3')['status'], 'machine_ok')   # uden par: uændret
 
+    def test_foraelder_generation_en_passende_foraelder_er_nok(self):
+        # Begge forældre er født i linjen, moren ét slægtled under faren: bogen sætter børnene under faren.
+        parents = [{'child': 'I-3', 'parent': 'I-2'}, {'child': 'I-3', 'parent': 'I-1'}]
+        m = bhm.build_manifest(rendition(*BASIS), {'entry_codes': ENTRIES}, LEGACY, parents)
+        self.assertEqual(placement(m, 'I-3')['status'], 'machine_ok')
+        self.assertNotIn('foraelder_generation', [d['field'] for d in m['disagreements']])
+
     def test_nr_hul_daekket_af_trykt_interval(self):
         # Bogen samler numre i ét kollektivt opslag (»95.-97. Ord.«); kun et hul, som et
         # interval dækker præcist, er tilladt. Andre huller bryder stadig invarianten.
@@ -543,6 +550,8 @@ class Test1939(unittest.TestCase):
     def test_foraelder_generation_og_legacy(self):
         m = build39(parents=[{'child': 'D', 'parent': 'B'}])         # samme slægtled → brud
         self.assertIn('uenig:foraelder_generation', placement(m, 'D')['reasons'])
+        m = build39(parents=[{'child': 'D', 'parent': 'B'}, {'child': 'D', 'parent': 'A'}])   # A passer: intet brud
+        self.assertNotIn('uenig:foraelder_generation', placement(m, 'D')['reasons'])
         rend = calamari(GUIDE)
         recs = records_for(rend)
         recs[1]['legacy'] = {'linje': 'II', 'nr': 7}

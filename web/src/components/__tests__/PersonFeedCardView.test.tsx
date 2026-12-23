@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedCard } from '@daa/feed';
 import { FeedCardView } from '../feed/FeedCardView';
 import { PersonFeedCardView } from '../feed/PersonFeedCardView';
 import type { WebFeedMediaItem } from '../../data/feedMedia';
+
+const brugSlaegtsVaaben = vi.hoisted(() => vi.fn());
+vi.mock('../../data/useSlaegtsVaaben', () => ({ useSlaegtsVaaben: brugSlaegtsVaaben }));
+beforeEach(() => { brugSlaegtsVaaben.mockReset(); });
 
 const portrait: Extract<FeedCard, { kind: 'portrait' }> = {
   kind: 'portrait', id: 'portrait:42', personId: '42', name: 'Kortets gamle navn',
@@ -28,7 +32,7 @@ describe('PersonFeedCardView', () => {
   it('viser den modelafledte identitet, kortets indhold og alle medier', () => {
     renderPersonCard();
 
-    expect(screen.getByText('AR')).toBeTruthy();
+    expect(screen.queryByText('AR')).toBeNull(); // ingen cirkel med forbogstaver (projektejeren 23/12)
     expect(screen.getByText('Anna Reventlow')).toBeTruthy();
     expect(screen.getByText('1732–1794')).toBeTruthy();
     expect(screen.getByText('Portræt')).toBeTruthy();
@@ -62,7 +66,40 @@ describe('PersonFeedCardView', () => {
     render(<PersonFeedCardView card={citat} person={person} media={[]} onOpen={vi.fn()} onSave={vi.fn()} bookmarked={false} />);
     const navn = screen.getByRole('link', { name: /Anna Reventlow.*Et opdigtet citat\..*DAA 1939/ });
     expect(navn.getAttribute('aria-label')).toBeNull();
-    expect(screen.queryByRole('link', { name: /^AR/ })).toBeNull(); // forbogstaverne i cirklen læses ikke op
+  });
+
+  describe('våbnet foran navnet', () => {
+    const vaaben = (id: string) => ({ vaaben: { id }, maerke: { url: `https://img.invalid/${id}.png` } });
+    const oversigt = { slaegt: vaaben('slaegt'), linjer: [{ linje: { id: '5', navn: 'Linje' }, vaaben: vaaben('linje') }] };
+    const vaabenSrc = () => screen.queryByRole('presentation', { hidden: true })?.getAttribute('src') ?? null;
+
+    it.each([
+      ['linjens eget', ['5'], 'https://img.invalid/linje.png'],
+      ['slægtens, når linjen intet har', ['4'], 'https://img.invalid/slaegt.png'],
+      ['slægtens uden kendt linje', [], 'https://img.invalid/slaegt.png'],
+    ])('%s', (_navn, linjeIder, src) => {
+      brugSlaegtsVaaben.mockReturnValue(oversigt);
+      renderPersonCard({ person: { ...person, linjeIder } });
+      expect(vaabenSrc()).toBe(src);
+      expect(screen.getByRole('img', { name: 'Slægtsbillede' })).toBeTruthy(); // kortets billeder bliver
+    });
+
+    it('en indgift får intet våben', () => {
+      brugSlaegtsVaaben.mockReturnValue(oversigt);
+      renderPersonCard({ person: { ...person, linjeIder: null } });
+      expect(vaabenSrc()).toBeNull();
+    });
+
+    it('pladsen holdes kun, mens våbnene hentes', () => {
+      brugSlaegtsVaaben.mockReturnValue(null);
+      renderPersonCard({ person: { ...person, linjeIder: [] } });
+      expect(screen.getByTestId('vaaben-pladsholder')).toBeTruthy();
+      cleanup();
+      brugSlaegtsVaaben.mockReturnValue({ slaegt: null, linjer: [] });
+      renderPersonCard({ person: { ...person, linjeIder: [] } });
+      expect(screen.queryByTestId('vaaben-pladsholder')).toBeNull();
+      expect(vaabenSrc()).toBeNull();
+    });
   });
 
   it('åbner lightboxen fra et billede uden at navigere til personen', () => {

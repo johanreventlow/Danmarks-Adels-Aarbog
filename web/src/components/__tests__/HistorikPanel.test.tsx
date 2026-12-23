@@ -106,6 +106,25 @@ describe('listen', () => {
     expect(screen.getAllByTestId('historik-raekke')).toHaveLength(3);
   });
 
+  test('»Vis ældre« efter en fejlet genhentning henter fra den viste liste og fjerner fejlen', async () => {
+    const gammel = saet({ id: -3, linjer: [linje({ efter: 'gammel' })] });
+    const aeldste = saet({ id: -1, linjer: [linje({ efter: 'ældste' })] });
+    hent.mockResolvedValue(side([gammel], -3));
+    const { rerender } = render(<Panel />);
+    await screen.findByText('Rettede køn: mand → gammel');
+    hent.mockRejectedValueOnce(new Error('Kun redaktion'));
+    rerender(<Panel revision={1} />);
+    await screen.findByRole('alert');
+    expect(screen.getByText('Rettede køn: mand → gammel')).toBeTruthy();
+    expect(knap('Vis ældre').disabled).toBe(false);
+    hent.mockResolvedValue(side([aeldste]));
+    fireEvent.click(knap('Vis ældre'));
+    await screen.findByText('Rettede køn: mand → ældste');
+    expect(hent).toHaveBeenLastCalledWith('person', '-7', -3);
+    expect(screen.getAllByTestId('historik-raekke')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   test('sent_svar_for_forrige_post: hverken første side eller »Vis ældre« lander på den nye post', async () => {
     const forste = udsat<ReturnType<typeof side>>();
     const gammel = saet({ id: -5, linjer: [linje({ efter: 'gammel post' })] });

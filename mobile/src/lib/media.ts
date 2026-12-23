@@ -50,36 +50,58 @@ export function useMediaAuthEpoch(): number {
   );
 }
 
-// Signér en batch stier i ét kald; path→url. Tolerant (fejl → udeladt). Bruger cache.
+// Igangværende signeringer pr. epoke og sti: flere kort med samme våben, der tegnes samtidig, deler ét kald og én URL.
+const igang = new Map<string, Promise<Map<string, string>>>();
+
+// Signér en batch stier i ét kald; path→url. Tolerant (fejl → udeladt). Bruger cache. Deler igangværende kald.
 export async function signPaths(paths: string[], epoch = authEpoch): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const now = Date.now();
   const need: string[] = [];
+  const vent = new Map<string, Promise<Map<string, string>>>();
   for (const p of new Set(paths.filter(Boolean))) {
     const cacheKey = `${epoch}\u0000${p}`;
     const c = cache.get(cacheKey);
+    const faelles = igang.get(cacheKey);
     if (c && c.exp > now) {
       out.set(p, c.url);
       urlTilSti.set(c.url, { sti: p, epoch });
     }
+    else if (faelles) vent.set(p, faelles);
     else need.push(p);
   }
   if (need.length && supabase) {
-    try {
-      const { data, error } = await supabase.storage.from('media').createSignedUrls(need, SIGN_TTL);
-      if (error) console.warn('[media] signering fejlede:', error);
-      else
-        for (const row of data ?? []) {
-          if (row.signedUrl && row.path) {
-            out.set(row.path, row.signedUrl);
-            const cacheKey = `${epoch}\u0000${row.path}`;
-            cache.set(cacheKey, { url: row.signedUrl, exp: now + CACHE_TTL * 1000 });
-            urlTilSti.set(row.signedUrl, { sti: row.path, epoch });
-          }
-        }
-    } catch (e) {
-      console.warn('[media] signering kastede:', e);
+    const kald = hentSignaturer(need, epoch, now);
+    for (const p of need) {
+      igang.set(`${epoch}\u0000${p}`, kald);
+      vent.set(p, kald);
     }
+    void kald.finally(() => { for (const p of need) igang.delete(`${epoch}\u0000${p}`); });
+  }
+  for (const [p, kald] of vent) {
+    const url = (await kald).get(p);
+    if (url) out.set(p, url);
+  }
+  return out;
+}
+
+// Selve kaldet; kaster aldrig (fejl → tomt svar).
+async function hentSignaturer(need: string[], epoch: number, now: number): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!supabase) return out;
+  try {
+    const { data, error } = await supabase.storage.from('media').createSignedUrls(need, SIGN_TTL);
+    if (error) console.warn('[media] signering fejlede:', error);
+    else
+      for (const row of data ?? []) {
+        if (row.signedUrl && row.path) {
+          out.set(row.path, row.signedUrl);
+          cache.set(`${epoch}\u0000${row.path}`, { url: row.signedUrl, exp: now + CACHE_TTL * 1000 });
+          urlTilSti.set(row.signedUrl, { sti: row.path, epoch });
+        }
+      }
+  } catch (e) {
+    console.warn('[media] signering kastede:', e);
   }
   return out;
 }
@@ -112,8 +134,8 @@ export function fornyUrl(url: string): Promise<string | null> {
 export function useMediaAndThumbUris(
   media: RawMedia[],
   thumbPathOf: (m: RawMedia) => string | null | undefined = () => null,
-): { uris: Record<string, string>; thumbUris: Record<string, string> } {
-  const [state, setState] = useState<{ uris: Record<string, string>; thumbUris: Record<string, string> }>({ uris: {}, thumbUris: {} });
+): { uris: Record<string, string>; thumbUris: Record<string, string>; klar: boolean } {
+  const [state, setState] = useState<{ uris: Record<string, string>; thumbUris: Record<string, string>; klar: boolean }>({ uris: {}, thumbUris: {}, klar: false });
   const fullPaths = media.map((m) => m.storage_path ?? '').filter(Boolean);
   const thumbPaths = media.map((m) => thumbPathOf(m) ?? '').filter(Boolean);
   const key = [...fullPaths, ...thumbPaths].sort().join('|');
@@ -130,7 +152,7 @@ export function useMediaAndThumbUris(
         const thumb = tp ? signed.get(tp) : undefined;
         if (thumb) thumbUris[String(m.id)] = thumb;
       }
-      setState({ uris, thumbUris });
+      setState({ uris, thumbUris, klar: true }); // klar også når signeringen fejlede
     });
     return () => {
       cancelled = true;
@@ -209,13 +231,14 @@ export function usePersonMedia(media: RawMedia[]): {
 export function useObjektMedia(media: RawMedia[]): {
   items: { media: RawMedia; uri: string; thumbUri: string }[];
   lightboxItems: PersonMediaItem[];
+  klar: boolean;
 } {
-  const { uris, thumbUris } = useMediaAndThumbUris(media, (m) => m.thumb_storage_path);
+  const { uris, thumbUris, klar } = useMediaAndThumbUris(media, (m) => m.thumb_storage_path);
   const items = media
     .filter((m) => uris[String(m.id)])
     .map((m) => {
       const uri = uris[String(m.id)];
       return { media: m, uri, thumbUri: thumbUris[String(m.id)] ?? uri };
     });
-  return { items, lightboxItems: items.map((g) => toLightboxItem(g.media, g.uri)) };
+  return { items, lightboxItems: items.map((g) => toLightboxItem(g.media, g.uri)), klar };
 }
