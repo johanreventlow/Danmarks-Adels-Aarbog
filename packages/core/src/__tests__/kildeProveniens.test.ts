@@ -135,6 +135,11 @@ describe('flettKilder', () => {
 });
 
 describe('bogensNummer og optraederSom (6e-2)', () => {
+  it('fuld form: linjens navn uden romertal foran bogens nummer', () => {
+    const refs = { p: [{ work: 'W', ref: 'V. Den sydlige linje, s. 12, nr. 1', kort: 'V, s. 12, nr. 1', linjeNavn: 'Den sydlige linje' }] };
+    expect(bogensNummer(refs, 'p', 'fuld')).toBe('Den sydlige linje · V, s. 12, nr. 1');
+    expect(bogensNummer(refs, 'p')).toBe('V, s. 12, nr. 1');
+  });
   const conrad: Record<string, SourceRef[]> = {
     c: [
       { work: 'DAA 2018-20', ref: 'III. Linjen Gallentin, nr. 58', kort: 'III, nr. 58', personId: '255', sourceId: '1', aar: 2018, slaegtled: 12 },

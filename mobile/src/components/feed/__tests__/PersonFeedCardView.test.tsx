@@ -3,12 +3,17 @@ import type { FeedCard } from '@daa/feed';
 import { StyleSheet, View } from 'react-native';
 import { FeedCardView } from '../FeedCardView';
 import { PersonFeedCardView } from '../PersonFeedCardView';
+import { usePersonVaaben } from '../../../data/vaaben';
 import { useMobileFeedMedia, type MobileFeedMediaItem } from '../../../lib/feedMedia';
 import { Colors, Fonts } from '../../../theme/tokens';
 
 jest.mock('../../../lib/feedMedia', () => ({
   useMobileFeedMedia: jest.fn(),
 }));
+
+jest.mock('../../../store/useStore', () => ({ useStore: () => null }));
+jest.mock('../../../data/vaaben', () => ({ usePersonVaaben: jest.fn() }));
+const mockVaaben = jest.mocked(usePersonVaaben);
 
 const portrait: Extract<FeedCard, { kind: 'portrait' }> = {
   kind: 'portrait', id: 'portrait:42', personId: '42', name: 'Kortets gamle navn',
@@ -37,15 +42,35 @@ describe('PersonFeedCardView', () => {
   test('viser modelidentitet, indhold og to billedkontroller', () => {
     renderPersonCard();
 
-    // Forbogstavet i cirklen vises, men læses ikke op.
-    expect(screen.queryByText('A')).toBeNull();
-    expect(screen.getByText('A', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByText('A', { includeHiddenElements: true })).toBeNull(); // ingen cirkel (projektejeren 23/12)
     expect(screen.getByText('Anna Reventlow')).toBeTruthy();
     expect(screen.getByText('1732–1794')).toBeTruthy();
     expect(screen.getByText('Portræt')).toBeTruthy();
     expect(screen.getByText('En kort biografi.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Åbn billede: Portræt fra arkivet' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Åbn billede: Slægtsbillede' })).toBeTruthy();
+  });
+
+  test('våbnet vises foran navnet, og pladsen holdes kun under hentning', () => {
+    const maerke = { uri: 'https://img.invalid/v.jpg', thumbUri: 'https://img.invalid/v-t.jpg' };
+    mockVaaben.mockReturnValue({ maerke, henter: false } as never);
+    renderPersonCard({ person: { ...person, linjeIder: ['5'] } });
+    expect(mockVaaben).toHaveBeenCalledWith(null, 'reventlow', ['5']);
+    expect(JSON.stringify(screen.toJSON())).toContain(maerke.thumbUri);
+
+    mockVaaben.mockReturnValue({ maerke: null, henter: true });
+    renderPersonCard({ person: { ...person, linjeIder: [] } });
+    expect(screen.getByTestId('vaaben-pladsholder')).toBeTruthy();
+
+    mockVaaben.mockReturnValue({ maerke: null, henter: false });
+    renderPersonCard({ person: { ...person, linjeIder: [] } });
+    expect(screen.queryByTestId('vaaben-pladsholder')).toBeNull();
+  });
+
+  test('en indgift får intet våben', () => {
+    mockVaaben.mockClear();
+    renderPersonCard({ person: { ...person, linjeIder: null } });
+    expect(mockVaaben).not.toHaveBeenCalled();
   });
 
   test('åbner profilen fra den store profilkontrol', () => {

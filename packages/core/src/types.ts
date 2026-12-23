@@ -340,6 +340,8 @@ export type SourceRef = {
   udgave?: string;
   // 6e-2 (valgfri, så ældre producenter er uændrede): kort form til bogens nummer + sorteringsnøgler.
   kort?: string;
+  // Linjens navn uden romertal, til personsidens etiket (bogensNummer 'fuld').
+  linjeNavn?: string;
   personId?: string;
   sourceId?: string;
   aar?: number | null;

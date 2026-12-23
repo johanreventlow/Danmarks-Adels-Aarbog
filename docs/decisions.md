@@ -4,7 +4,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## BESLUTTET: fire afgørelser fra #423 — adgang uden betaling, forsidens kort, mor nævnt i kun én udgave, linjernes navne (2026-12-23)
 
-> Projektejeren 23/12, efter en gennemgang af #423. Intet af det er bygget endnu.
+> Projektejeren 23/12, efter en gennemgang af #423. Forsidens våben og linjenavnene er bygget (web og mobil); de to andre er ikke.
 
 - **Uden betaling ses kun en forside og en smagsprøve** med få udvalgte afdøde; resten kræver login (#423 punkt 17, 19 og 22).
   Det bygges, når lanceringen nærmer sig. Følger: »Det er mig« er for brugere med login, og slægtsmodellen må ikke ligge som en
