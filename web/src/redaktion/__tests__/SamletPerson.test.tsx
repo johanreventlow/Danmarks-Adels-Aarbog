@@ -132,15 +132,14 @@ describe('liv', () => {
   test('B: står oplysningen kun på den ældre række, siger siden, hvor læserne ser den', async () => {
     egenDoed(GAMMEL, { [GAMMEL]: '1748' });
     vis();
-    await waitFor(() => expect(linje('Død').getByText('Læserne ser den i leveårene')).toBeTruthy());
-    expect(linje('Død').getByText('Læserne ser den kun, når de vælger DAA 1939')).toBeTruthy();
+    await waitFor(() => expect(linje('Død').getByText('Læserne ser den i leveårene og på siden, når de vælger DAA 1939')).toBeTruthy());
     expect(screen.queryByText('Vises ikke for læserne')).toBeNull();
   });
   test('viser leveårene en anden rækkes død, siger siden kun, at den ses under udgaven', async () => {
     egenDoed(GAMMEL, { [NY]: '1747', [GAMMEL]: '1748' });
     vis();
     await waitFor(() => expect(linje('Død').getByText('Læserne ser den kun, når de vælger DAA 1939')).toBeTruthy());
-    expect(linje('Død').queryByText('Læserne ser den i leveårene')).toBeNull();
+    expect(linje('Død').queryByText(/i leveårene/)).toBeNull();
   });
   test('en titel på den ældre række ses ved navnet øverst, når den nyeste ingen har', async () => {
     const egen = raekke(GAMMEL, 'titel', 'amtmand', redaktoerens);
@@ -160,7 +159,92 @@ describe('liv', () => {
     mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'navn', 'Henrik'), raekke(GAMMEL, 'navn', 'Henrik'), egen], { egne: new Set([String(egen.assertion_id)]),
       livsraekker: [{ id: NY, foedt: null, doed: null, floruit: null }, { id: GAMMEL, foedt: null, doed: null, floruit: '1748' }] }));
     vis();
-    await waitFor(() => expect(linje('Begravet').getByText('Læserne kan se den i årene ved navnet')).toBeTruthy());
+    await waitFor(() => expect(linje('Begravet').getByText('Læserne kan se den i årene ved navnet og på siden, når de vælger DAA 1939')).toBeTruthy());
+  });
+  const upubliceret = (...ids: string[]) => mocks.hentPersonStatus.mockResolvedValue(status().map((s) => ({ ...s, upubliceret: ids.includes(s.id) })));
+  test('står oplysningen på en række, gæster ikke ser, siger siden ikke, at læserne ser den', async () => {
+    upubliceret(GAMMEL);
+    egenDoed(GAMMEL, { [GAMMEL]: '1748' });
+    vis();
+    await waitFor(() => expect(linje('Død').getByText('Vises ikke for læserne')).toBeTruthy());
+    expect(screen.queryByText(/[Ll]æserne ser/)).toBeNull();
+  });
+  test.each([['levende', { levende: true }], ['privat', { privat: true }], ['ikke publiceret', { upubliceret: true }], ['uoplyst, om den lever', { levende: null }]])(
+    'er hele personen skjult for gæster (%s), står kun det rå mærke', async (_navn, over) => {
+      mocks.hentPersonStatus.mockResolvedValue(status(over));
+      const f = raekke(NY, 'død', '1747');
+      const egen = raekke(NY, 'død', '1748', { fact_id: f.fact_id, ...redaktoerens });
+      mocks.hentSamlet.mockResolvedValue(samlet([{ ...f, chosen: false }, egen], { egne: new Set([String(egen.assertion_id)]) }));
+      vis();
+      await waitFor(() => expect(linje('Død').getByText('Vises ikke for læserne')).toBeTruthy());
+      expect(screen.queryByText(/læserne ser/i)).toBeNull();
+      expect(linje('Død').getByText('DAA 2018-20 skriver: 1747')).toBeTruthy();
+    });
+  test('»I faktalisten ser læserne« regnes uden de rækker, gæster ikke ser', async () => {
+    const f = raekke(GAMMEL, 'død', '1741');
+    const egen = raekke(GAMMEL, 'død', '1742', { fact_id: f.fact_id, ...redaktoerens });
+    mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'navn', 'Henrik'), { ...f, chosen: false }, egen], { egne: new Set([String(egen.assertion_id)]) }));
+    upubliceret(GAMMEL);
+    const { unmount } = vis();
+    await waitFor(() => expect(linje('Død').getByText('Vises ikke for læserne')).toBeTruthy());
+    expect(screen.queryByText(/I faktalisten/)).toBeNull();
+    unmount();
+    upubliceret(NY); // så er 1939 den udgave, læserne åbner på
+    vis();
+    await waitFor(() => expect(linje('Død').getByText('I faktalisten ser læserne: 1741')).toBeTruthy());
+    expect(screen.queryByText(/Gæster ser den ikke/)).toBeNull();
+  });
+  // Tre udgaver: 900005 er den ældste.
+  const AELDST = '900005', U1910 = { sourceId: '6', label: 'DAA 1910', aar: 1910 };
+  const treUdgaver = (faktatype: string, vaerdi: string, over: Parameters<typeof raekke>[3] = {}, ekstra: ReturnType<typeof raekke>[] = []) => {
+    const egne = [GAMMEL, AELDST].map((id) => raekke(id, faktatype, vaerdi, { ...redaktoerens, ...over }));
+    const rows = [raekke(NY, 'navn', 'Henrik'), raekke(GAMMEL, 'navn', 'Henrik'), raekke(AELDST, 'navn', 'Henrik', { source_id: 6, source_label: 'DAA 1910' }), ...egne, ...ekstra];
+    const ids = [NY, GAMMEL, AELDST];
+    const forRaekke = { [NY]: '8', [GAMMEL]: '7', [AELDST]: '6' };
+    const m = model({ canonicalIdById: { [NY]: NY, [GAMMEL]: NY, [AELDST]: NY }, udgaver: [...model().udgaver!, U1910], udgaveForPersonRaekke: forRaekke });
+    m.byId[NY].mergedFrom = ids.map((personId) => ({ personId, linje: null, nr: null, nr_label: null }));
+    const d = detalje(rows);
+    mocks.hentPersonStatus.mockResolvedValue(ids.map((id) => ({ id, navn: null, levende: false, privat: false, upubliceret: false })));
+    mocks.hentSamlet.mockResolvedValue(samlet([], { gruppe: { ids, nyesteId: NY, uafklaret: false }, egne: new Set(egne.map((e) => String(e.assertion_id))),
+      detail: { ...d, faktaInput: { ...d.faktaInput!, udgaver: m.udgaver!, udgaveForPersonRaekke: forRaekke } },
+      livsraekker: ids.map((id) => ({ id, foedt: null, doed: faktatype === 'død' && id !== NY ? vaerdi : null, floruit: null })) }));
+    vis({ m });
+  };
+  test('har flere ældre udgaver samme oplysning, nævnes de alle', async () => {
+    treUdgaver('død', '1748', { date_raw: '1748' });
+    await waitFor(() => expect(linje('Død').getByText('Læserne ser den i leveårene og på siden, når de vælger DAA 1939 eller DAA 1910')).toBeTruthy());
+  });
+  test('kun den titel, der faktisk bruges, står ved navnet øverst', async () => {
+    treUdgaver('titel', 'amtmand');
+    await waitFor(() => expect(linje('Titel').getByText('Læserne ser den ved navnet øverst og på siden, når de vælger DAA 1939 eller DAA 1910')).toBeTruthy());
+  });
+  test('en titel på den ældste række bruges ikke, når den næstældste har en', async () => {
+    const f = raekke(GAMMEL, 'titel', 'kammerherre');
+    const egen = raekke(AELDST, 'titel', 'amtmand', redaktoerens);
+    treUdgaver('dekoration', 'Eksempelorden', {}, [f, egen]);
+    const samletSvar = await mocks.hentSamlet.mock.results[0].value;
+    samletSvar.egne.add(String(egen.assertion_id));
+    await waitFor(() => expect(sektion('Liv').getByText('amtmand')).toBeTruthy());
+    expect(sektion('Liv').queryByText(/ved navnet øverst/)).toBeNull();
+  });
+  // Den nyeste række har redaktionens navn; biografien findes kun i 1939, så læsernes side åbner på den.
+  const navnPaaNyeste = (over: Parameters<typeof raekke>[3] = {}) => {
+    const egen = raekke(NY, 'navn', 'Henrik Prøve', { ...redaktoerens, ...over });
+    const rows = [raekke(GAMMEL, 'navn', 'Hendrich'), egen];
+    const bio = { sourceId: 7, sourceLabel: 'DAA 1939', narrativeText: 'Tekst.', recordRef: 'e:7', recordLabel: '', citationLabel: '', provenanceKind: 'source_record' };
+    mocks.hentSamlet.mockResolvedValue(samlet([], { egne: new Set([String(egen.assertion_id)]), detail: detalje(rows, { bioVersions: [bio] as never }) }));
+  };
+  test('redaktionens navn på den nyeste række ses i navnet øverst, også når siden åbner på en ældre udgave', async () => {
+    navnPaaNyeste();
+    vis();
+    await waitFor(() => expect(sektion('Liv').getByText('Henrik Prøve')).toBeTruthy());
+    expect(sektion('Liv').getByText(/^Læserne ser den i navnet øverst/)).toBeTruthy();
+  });
+  test('et omstridt navn står ikke øverst', async () => {
+    navnPaaNyeste({ conclusion_status: 'omstridt' });
+    vis();
+    await screen.findByRole('region', { name: 'Liv' });
+    expect(sektion('Liv').queryByText(/i navnet øverst/)).toBeNull();
   });
   test('en oplysning, læserne ikke ser noget sted, er mærket »Vises ikke for læserne«', async () => {
     const egen = raekke(GAMMEL, 'fødenavn', 'Henrik Prøve', redaktoerens);

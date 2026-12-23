@@ -1,7 +1,7 @@
 // Personen samlet på én side for redaktionen (#552, etape 2): alle trykte udgaver af samme person i læserens rækkefølge, med
 // bøgernes egne ord ved siden af. Siden viser; rettelserne sker gennem kontrakten med arbejdsbordet (Redaktion.tsx).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { byggUdgaveVaelger, leveaarForGruppe, udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2 } from '@daa/core';
+import { leveaarForGruppe, type BioSourceVersionV2 } from '@daa/core';
 import { Link } from '../Link';
 import { navigate } from '../router';
 import { HistorikPanel } from '../components/HistorikPanel';
@@ -19,6 +19,7 @@ import type { AppModel } from '../data/types';
 import { T } from '../theme';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Embeder, Godser } from './Forhold';
+import { laeserensUdgaver, laeserGrundlag, synligeRaekker } from './laeserneSer';
 import { LinjeListe } from './LinjeListe';
 import { findGruppe, hentPersonStatus, hentSamlet, type Gruppe, type PersonStatus, type Samlet } from './samletData';
 import { KNAP, LINK, LISTE, Maerke, NOTE, Sektion } from './udseende';
@@ -124,14 +125,12 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const { detail } = samlet;
   const input = byggFaktaInput(model, nyeste, detail);
   // Samme udgaver og samme standard som læserens vælger.
-  const vaelger = byggUdgaveVaelger(detail.bioVersions, udgaver, input ? udgaverMedFakta(input) : [], input ? udgaverKunMedStedfakta(input) : []);
-  const kendte = vaelger.chips.filter((c) => udgaver.some((u) => u.sourceId === c.sourceId));
+  const { chips: kendte, standard } = laeserensUdgaver(input, detail.bioVersions, udgaver);
   // En række uden fakta og biografi har ingen chip, men dens embeder og godser skal også kunne vælges.
-  const valgbare = [...kendte.map(({ sourceId, label }) => ({ sourceId, label })),
+  const valgbare = [...kendte,
     ...gruppe.ids.map(udgaveFor).filter((u) => u !== null && !kendte.some((c) => c.sourceId === u.sourceId)).map((u) => ({ sourceId: u!.sourceId, label: u!.label }))]
     .filter((u, i, alle) => alle.findIndex((x) => x.sourceId === u.sourceId) === i);
-  const laesernes = udgaver.filter((u) => kendte.some((c) => c.sourceId === u.sourceId));
-  const standard = kendte.find((c) => c === vaelger.chips[vaelger.standard])?.sourceId ?? null;
+  const grundlag = input && laeserGrundlag({ input, bioVersions: detail.bioVersions, raekker: samlet.livsraekker, status, udgaver, egne: samlet.egne });
   const valgt = valgbare.some((u) => u.sourceId === valg) ? valg : null;
   const flere = kendte.length > 1 || valgbare.length > 1;
   const relationer = valgt === null ? samlet.relationer : samlet.relationer.filter((r) => { const u = udgaveFor(r.personId); return !u || u.sourceId === valgt; });
@@ -153,7 +152,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           </div>
         )}
       </Hoved>
-      <Synlighed status={status} nyeste={nyeste} udgaveNavn={(pid) => udgaveFor(pid)?.label ?? null} />
+      <Synlighed status={status} udgaveNavn={(pid) => udgaveFor(pid)?.label ?? null} />
       {gruppe.uafklaret && (
         <p role="note" aria-label="Uafklaret sammenkædning" style={{ ...NOTE, marginBottom: 0, color: T.bordeaux }}>
           Personen er koblet til andre poster, men de kan ikke samles, før koblingen er rettet. Her vises kun denne post. Koblingen rettes i den gamle visning.
@@ -165,7 +164,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
       <div style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 3fr) minmax(0, 2fr)', gap: smal ? 0 : 34, alignItems: 'start' }}>
         <div>
           <Sektion titel="Liv">
-            {input ? <LinjeListe grundlag={{ input, egne: samlet.egne, udgaver: laesernes, raekker: samlet.livsraekker }} valgt={valgt ?? standard} kunDenne={valgt !== null} antalUdgaver={flere ? valgbare.length : 1} gammelId={nyeste} onGammel={onGammel} />
+            {input ? <LinjeListe input={input} egne={samlet.egne} grundlag={grundlag} valgt={valgt ?? standard} kunDenne={valgt !== null} antalUdgaver={flere ? valgbare.length : 1} gammelId={nyeste} onGammel={onGammel} />
               : <p style={{ ...NOTE, margin: 0, color: T.danger }}>Fakta kunne ikke hentes.</p>}
             {input && detail.stederUkendt && <p style={{ ...NOTE, color: T.danger }}>Stederne kunne ikke hentes, så de mangler på linjerne.</p>}
           </Sektion>
@@ -204,13 +203,13 @@ function Hoved({ navn, aar, id, nyeste, onGammel, children }: { navn: string; aa
   );
 }
 
-function Synlighed({ status, nyeste, udgaveNavn }: { status: PersonStatus[]; nyeste: string; udgaveNavn: (id: string) => string | null }) {
+function Synlighed({ status, udgaveNavn }: { status: PersonStatus[]; udgaveNavn: (id: string) => string | null }) {
   const upubliceret = status.filter((s) => s.upubliceret);
   const levende = status.some((s) => s.levende === true);
   const uvis = !levende && status.some((s) => s.levende === null);
   const privat = status.some((s) => s.privat);
-  // Læserens side er den nyeste rækkes; en ældre række, der ikke er publiceret, skjuler den ikke.
-  const skjult = levende || uvis || privat || upubliceret.some((s) => s.id === nyeste);
+  // Er kun nogle af rækkerne skjult, ser gæster personen med de andre.
+  const skjult = synligeRaekker(status).length === 0;
   if (!skjult && !upubliceret.length) return null;
   return (
     <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>

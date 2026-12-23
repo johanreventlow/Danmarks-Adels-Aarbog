@@ -1,47 +1,123 @@
-// Hvor læserne ser en oplysning, som faktalisten ikke viser, når siden åbner (#552). Læserne har ingen samlet visning: de
-// ser én udgave ad gangen, og leveår, navn og titel øverst følger personens rækker og ikke den valgte udgave.
-import { byggRedaktionsLinjer, LAESER_TEKST, leveaarForGruppe, visningsFaktum, type LivsRaekke, type RedaktionsLinje, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+// Hvad læserne ser af redaktionens oplysninger (#552). Læserne har ingen samlet visning: de ser én udgave ad gangen, og
+// leveår, navn og titel øverst følger personens rækker og ikke den valgte udgave. Alt regnes på det grundlag, gæster har:
+// redaktøren får også fakta fra rækker, gæster ikke kan se.
+import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, faktaLinjeVaerdi, LAESER_TEKST, leveaarForGruppe, udgaverKunMedStedfakta, udgaverMedFakta,
+  visningsFaktum, type LivsRaekke, type RedaktionsLinje, type Rettemaal, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
+import type { PersonDetailData } from '../data/public';
+import type { PersonStatus } from './samletData';
+
+type BioVersioner = PersonDetailData['bioVersions'];
+
+/** Udgaverne i læserens vælger, og den, siden åbner på (null = ingen kendt udgave: alt vises som én). */
+export function laeserensUdgaver(input: UdgaveFaktaInput | null, bioVersions: BioVersioner, udgaver: Udgave[]): { chips: { sourceId: string; label: string }[]; standard: string | null } {
+  const v = byggUdgaveVaelger(bioVersions, udgaver, input ? udgaverMedFakta(input) : [], input ? udgaverKunMedStedfakta(input) : []);
+  const kendt = (id: string | undefined) => udgaver.some((u) => u.sourceId === id);
+  const standard = v.chips[v.standard]?.sourceId;
+  return { chips: v.chips.filter((c) => kendt(c.sourceId)).map(({ sourceId, label }) => ({ sourceId, label })), standard: kendt(standard) ? standard : null };
+}
+
+/** Rækkerne, gæster kan se. Som databasens person_offentlig: er én af personens rækker levende, uoplyst eller privat, er de
+ *  alle skjult; »ikke publiceret« skjuler kun sin egen række. */
+export function synligeRaekker(status: PersonStatus[]): string[] {
+  if (status.some((s) => s.levende !== false || s.privat)) return [];
+  return status.filter((s) => !s.upubliceret).map((s) => s.id);
+}
 
 export type LaeserGrundlag = {
   input: UdgaveFaktaInput; egne: ReadonlySet<string>;
+  raekker: LivsRaekke[]; // den nyeste synlige først
   udgaver: Udgave[]; // dem, læserne kan vælge
-  raekker: LivsRaekke[]; // den nyeste først
+  standard: string | null; // den, siden åbner på
 };
-type Oplysning = NonNullable<RedaktionsLinje['redaktionens']>;
 
-// Rækken, årene tages fra: står netop denne slags dato i dem?
-function iLeveaarene(o: Oplysning, faktatype: string, { input, raekker }: LaeserGrundlag): string | null {
-  const { aar, kildeId } = leveaarForGruppe(raekker);
-  if (!aar || kildeId !== o.personId) return null;
-  const kun = (felt: 'foedt' | 'doed' | 'floruit') => leveaarForGruppe(raekker.map((r) =>
+/** Personen, som gæster får den; null = de kan ikke se personen. Også grundlaget for, hvad et nyt svar vil betyde for læserne. */
+export function laeserGrundlag(a: { input: UdgaveFaktaInput; bioVersions: BioVersioner; raekker: LivsRaekke[]; status: PersonStatus[];
+  udgaver: Udgave[]; egne: ReadonlySet<string> }): LaeserGrundlag | null {
+  const synlige = new Set(synligeRaekker(a.status));
+  const raekker = a.raekker.filter((r) => synlige.has(r.id));
+  if (!raekker.length) return null;
+  const input = { ...a.input, rows: a.input.rows.filter((r) => synlige.has(String(r.person_id))) };
+  const { chips, standard } = laeserensUdgaver(input, a.bioVersions.filter((v) => !v.kunRedaktion), a.udgaver);
+  return { input, egne: a.egne, raekker, standard, udgaver: a.udgaver.filter((u) => chips.some((c) => c.sourceId === u.sourceId)) };
+}
+
+/** Linjernes værdier, som læserne ser dem. »Kun i …« har ingen nøgle hos læseren, men står i samme orden som redaktionens. */
+function laesernesVaerdier(linjer: RedaktionsLinje[], v: UdgaveFaktaVisning, foedtISlaegten: boolean): Map<string, string> {
+  const kunI = v.kunI.flatMap((k) => k.vaerdier);
+  return new Map([
+    ...v.linjer.map((l): [string, string] => [l.noegle, faktaLinjeVaerdi(foedtISlaegten ? { ...l, fornavne: undefined } : l)]),
+    ...linjer.filter((l) => l.kunI).map((l, i): [string, string] => [l.noegle, kunI[i]]),
+  ]);
+}
+
+const paaLinjen = (m: Rettemaal) => m.rolle === 'linje' || m.rolle === 'kun-i';
+type Egen = { personId: string; factId: string; assertionId: string };
+// Samme oplysning kan stå på flere rækker (én pr. udgave): alle tæller med.
+const egneBag = (l: RedaktionsLinje): Egen[] => l.maal.filter((m) => m.egen && paaLinjen(m) && m.valgtAssertionId !== null)
+  .map((m) => ({ personId: m.personId, factId: m.factId, assertionId: m.valgtAssertionId! }));
+
+// Faktalisten i én udgave: står oplysningens faktum der, og med hvilken værdi (null = kun som note ved en anden udgaves linje)?
+function iFaktalisten(egne: Egen[], g: LaeserGrundlag, udgave: string | null): { vaerdi: string | null } | null {
+  const linjer = byggRedaktionsLinjer(g.input, udgave, g.egne);
+  const rammer = (l: RedaktionsLinje, test: (m: Rettemaal, e: Egen) => boolean) =>
+    l.visesForLaesere && l.maal.some((m) => egne.some((e) => e.factId === m.factId && test(m, e)));
+  const linje = linjer.find((l) => rammer(l, paaLinjen));
+  if (linje) return { vaerdi: laesernesVaerdier(linjer, byggUdgaveFakta(g.input, udgave), g.input.foedtISlaegten === true).get(linje.noegle) ?? null };
+  return linjer.some((l) => rammer(l, (m, e) => m.vistAssertionId === e.assertionId)) ? { vaerdi: null } : null;
+}
+
+// Rækkens viste navn, titel, fødsel eller død. Databasen viser kun en afklaret konklusion.
+function vistPaaRaekken(g: LaeserGrundlag, personId: string, faktatype: string): string | null {
+  const id = visningsFaktum(g.input.rows, personId, faktatype);
+  const dato = faktatype === 'fødsel' || faktatype === 'død';
+  const valgt = g.input.rows.find((r) => String(r.fact_id) === id && r.chosen && r.conclusion_status === 'afklaret');
+  return id !== undefined && (dato ? valgt?.date_raw : valgt?.vaerdi_tekst) ? id : null;
+}
+
+// Står en af oplysningerne i årene? Årene tages fra én række.
+function iLeveaarene(egne: Egen[], faktatype: string, g: LaeserGrundlag): 'ja' | 'maaske' | null {
+  const { aar, kildeId } = leveaarForGruppe(g.raekker);
+  const her = egne.filter((e) => e.personId === kildeId);
+  if (!aar || !her.length) return null;
+  const kun = (felt: 'foedt' | 'doed' | 'floruit') => leveaarForGruppe(g.raekker.map((r) =>
     ({ id: r.id, foedt: null, doed: null, floruit: null, ...(r.id === kildeId ? { [felt]: r[felt] } : {}) }))).aar;
   if (faktatype === 'fødsel' || faktatype === 'død') {
-    const vist = visningsFaktum(input.rows, o.personId, faktatype) === o.factId && kun(faktatype === 'død' ? 'doed' : 'foedt') !== '';
-    return vist ? LAESER_TEKST.leveaar : null;
+    const vist = vistPaaRaekken(g, kildeId, faktatype);
+    return her.some((e) => e.factId === vist) && kun(faktatype === 'død' ? 'doed' : 'foedt') !== '' ? 'ja' : null;
   }
   // »Nævnes …« er spændet over rækkens øvrige daterede oplysninger; om netop denne flytter det, kan ikke ses her
-  const dateret = input.rows.some((r) => String(r.assertion_id) === o.assertionId && (r.date_min || r.date_max));
-  return dateret && kun('floruit') === aar ? LAESER_TEKST['leveaar-maaske'] : null;
+  const dateret = g.input.rows.some((r) => her.some((e) => e.assertionId === String(r.assertion_id)) && r.conclusion_status === 'afklaret' && (r.date_min || r.date_max));
+  return dateret && kun('floruit') === aar ? 'maaske' : null;
 }
 
-function vedNavnet(o: Oplysning, faktatype: string, { input, raekker }: LaeserGrundlag): string | null {
+// Navnet øverst er den nyeste rækkes; titlen er den første rækkes, der har en (den nyeste, derefter efter id, som collapseSameAs).
+function oeverst(egne: Egen[], faktatype: string, g: LaeserGrundlag): string | null {
   if (faktatype !== 'navn' && faktatype !== 'titel') return null;
-  if (visningsFaktum(input.rows, o.personId, faktatype) !== o.factId) return null;
-  const nyeste = raekker[0].id;
-  if (faktatype === 'navn') return o.personId === nyeste ? LAESER_TEKST.navn : null;
-  const nyesteTitel = visningsFaktum(input.rows, nyeste, 'titel');
-  const nyesteHarTitel = input.rows.some((r) => String(r.fact_id) === nyesteTitel && r.chosen && r.conclusion_status === 'afklaret' && r.vaerdi_tekst);
-  return o.personId === nyeste || !nyesteHarTitel ? LAESER_TEKST.titel : null;
+  const [nyeste, ...andre] = g.raekker.map((r) => r.id);
+  const ider = faktatype === 'navn' ? [nyeste] : [nyeste, ...andre.sort()];
+  const brugt = ider.map((id) => vistPaaRaekken(g, id, faktatype)).find((id) => id !== null);
+  if (!egne.some((e) => e.factId === brugt)) return null;
+  return faktatype === 'navn' ? 'i navnet øverst' : 'ved navnet øverst';
 }
 
-/** Stederne som sætninger; tom = læserne ser oplysningen ingen steder. */
-export function hvorLaeserneSer(l: RedaktionsLinje, g: LaeserGrundlag): string[] {
-  const o = l.redaktionens;
-  if (!o) return [];
+/** Hvad siden kan sige om læserne og linjen. `raaMaerke` = »Vises ikke for læserne«. `udgave`: den ene udgave, redaktøren ser på;
+ *  undefined = den, læsernes side åbner på. */
+export function laeserTekster(l: RedaktionsLinje, g: LaeserGrundlag | null, foedtISlaegten: boolean, udgave?: string): { raaMaerke: boolean; tekster: string[] } {
   // Som visningForFoedtISlaegten: for en person født i slægten viser ingen udgave fødenavnet.
-  const iUdgaver = g.input.foedtISlaegten && l.faktatype === 'fødenavn' ? [] : g.udgaver.filter((u) =>
-    byggRedaktionsLinjer(g.input, u.sourceId, g.egne).some((x) => x.visesForLaesere
-      && x.maal.some((m) => m.factId === o.factId && m.vistAssertionId === o.assertionId)));
-  return [iLeveaarene(o, l.faktatype, g), vedNavnet(o, l.faktatype, g),
-    iUdgaver.length ? `Læserne ser den kun, når de vælger ${iUdgaver.map((u) => u.label).join(' eller ')}` : null].filter((t) => t !== null);
+  const udenRaekke = foedtISlaegten && l.faktatype === 'fødenavn';
+  const egne = egneBag(l);
+  if (!egne.length) return { raaMaerke: udenRaekke, tekster: [] };
+  if (!g) return { raaMaerke: true, tekster: [] };
+  const kanVaelges = udgave === undefined || g.udgaver.some((u) => u.sourceId === udgave);
+  const vist = udenRaekke || !kanVaelges ? null : iFaktalisten(egne, g, udgave ?? g.standard);
+  if (vist) return { raaMaerke: false, tekster: vist.vaerdi && vist.vaerdi !== l.vaerdi ? [`I faktalisten ser læserne: ${vist.vaerdi}`] : [] };
+
+  const aar = iLeveaarene(egne, l.faktatype, g);
+  const top = aar === 'ja' ? 'i leveårene' : oeverst(egne, l.faktatype, g);
+  const i = udenRaekke ? [] : g.udgaver.filter((u) => iFaktalisten(egne, g, u.sourceId)).map((u) => u.label);
+  const vaelger = i.length ? `når de vælger ${i.join(' eller ')}` : null;
+  const tekst = top ? `Læserne ser den ${top}${vaelger ? ` og på siden, ${vaelger}` : ''}`
+    : aar === 'maaske' ? `${LAESER_TEKST['leveaar-maaske']}${vaelger ? ` og på siden, ${vaelger}` : ''}`
+      : vaelger ? `Læserne ser den kun, ${vaelger}` : null;
+  return { raaMaerke: tekst === null, tekster: tekst ? [tekst] : [] };
 }
