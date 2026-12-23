@@ -3,7 +3,7 @@ import { personaFrames, personFrames, udenAarstal, type MatchPayload, type Perso
 import { rankCandidates, runConfig, parseControlMargin, GENERATOR_VERSION } from './rank';
 import { clusterMap } from './family';
 import { calibrate } from './calibrate';
-import { koerGate, type GateInput } from './klynge';
+import { koerGate, registreringRun, type GateInput } from './klynge';
 
 function arg(name: string, required = true): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -30,7 +30,7 @@ if (cmd === 'import-gate') {
   let res;
   try { res = koerGate(exp.input, led, cfg); } catch (e) { console.error((e as Error).message); process.exit(2); }
   const ud = JSON.stringify({ ...res, gate_input_sha256: exp.gate_input_sha256 ?? null,
-    registrering_run: { source_id: exp.source_id ?? null, input_spec: exp.input_spec ?? null, input_sha256: exp.input_sha256 ?? null } });
+    registrering_run: registreringRun(exp, led, cfg) });
   const out = arg('out', false);
   if (out) { writeFileSync(out, ud, 'utf8'); chmodSync(out, 0o600); } else console.log(ud);
   const tael = res.klynger.reduce<Record<string, number>>((m, k) => ({ ...m, [k.udfald]: (m[k.udfald] ?? 0) + 1 }), {});

@@ -1,0 +1,47 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-person_from_persona-v1",
+    "profile_sha256": "a56bd9bb301fdfc14fb3209c166b4062fbe1a5552737bb2079c77c6c7dcb91a4"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "person_from_persona": 1
+  },
+  "operations": [
+    {
+      "element_id": "person-from-persona:r-1",
+      "dependency_class": "person_from_persona",
+      "element_key": "person_from_persona:ec6bd0837cdcad71667d86da9f46a74ff9257f083a526a57576c62cfc5eddd80",
+      "source_id": 77,
+      "record_key": "r-1",
+      "source_persona_id": "2244c2d4-4213-564d-a2b4-ad1f49221b7d",
+      "identitet_version": 0,
+      "placering": {
+        "art": "stamtavle",
+        "source_record_placement_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "doedsgrundlag": {
+        "basis": "regel"
+      }
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "991afc1bbbf41000a645438a914220feac9a07ffcc0f579a727cf404eac6b006"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "faca9f2a766adcd05d9794d0afca4f328e8fe413d6cdf2712865767ba1e711fb",
+    "database_preview_sha256": "bc938d43350a8690442cb2dc1e08824ecc88ddc8137a5a0c30105e3a1285945f",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "23521a3574faa499d1fee9797ed0595f746607a620411140bd4cf744e87f6730"
+}

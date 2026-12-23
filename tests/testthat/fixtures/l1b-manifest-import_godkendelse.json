@@ -1,0 +1,150 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-import_godkendelse-v1",
+    "profile_sha256": "993445860befcffecba202019b19850faf17d2ba91ccf7c44201e2834c05ac37"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "import_godkendelse": 1
+  },
+  "operations": [
+    {
+      "element_id": "import-godkendelse:2222222222222222222222222222222222222222222222222222222222222222",
+      "dependency_class": "import_godkendelse",
+      "element_key": "import_godkendelse:338ad233afadb14ca61e35da2b2001952adf0e8990aaa18302d17015710d04c2",
+      "s3_pakke_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "afgoerelse_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "s3_manifester": [
+        {
+          "batch_id": "33333333-3333-4333-8333-333333333333",
+          "manifest_text": "{}"
+        }
+      ],
+      "dispositioner": [
+        {
+          "art": "aegteskab",
+          "noegle": "k#a",
+          "vaerdi": {
+            "valg": "familie"
+          }
+        },
+        {
+          "art": "aegteskab",
+          "noegle": "klausul:occ-1",
+          "vaerdi": {
+            "valg": "klausul",
+            "grund": "overset_godkendt",
+            "daekker": 2
+          }
+        },
+        {
+          "art": "doedsgrundlag",
+          "noegle": "rygrad:r-1",
+          "vaerdi": {
+            "valg": "afdoed",
+            "grundlag_sha256": "c58eddeb1c69c1a752a8110cb7b74ce79e0bff789e154e06f1d6343d786cb95e"
+          }
+        },
+        {
+          "art": "foraeldre_par",
+          "noegle": "rygrad:b-1:rygrad:f-1",
+          "vaerdi": {
+            "klausuler": [
+              {
+                "occurrence_key": "occ-1",
+                "char_from": 1,
+                "char_to": 9,
+                "ref": {
+                  "count": 1,
+                  "gen_local": 1,
+                  "gen_through": null,
+                  "nr_from": 1,
+                  "nr_to": null,
+                  "section": null,
+                  "sex": "m",
+                  "uncertain": false
+                }
+              }
+            ],
+            "input_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "konfidens": "sikker",
+            "kuld": null
+          }
+        },
+        {
+          "art": "hovedpost",
+          "noegle": "rygrad:r-2",
+          "vaerdi": {
+            "grund": "ikke_oprettet"
+          }
+        },
+        {
+          "art": "identitet",
+          "noegle": "rygrad:p-1",
+          "vaerdi": {
+            "grundlag": "ny_person"
+          }
+        },
+        {
+          "art": "identitet",
+          "noegle": "rygrad:p-2",
+          "vaerdi": {
+            "grundlag": "klynge",
+            "klynge": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "oprettelsespost": "rygrad:p-2"
+          }
+        },
+        {
+          "art": "identitet",
+          "noegle": "rygrad:p-3",
+          "vaerdi": {
+            "grundlag": "klynge",
+            "klynge": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "oprettelsespost": "rygrad:p-2"
+          }
+        },
+        {
+          "art": "identitet",
+          "noegle": "rygrad:p-4",
+          "vaerdi": {
+            "grundlag": "kort_samme"
+          },
+          "person_id": 7
+        },
+        {
+          "art": "identitet",
+          "noegle": "rygrad:p-5",
+          "vaerdi": {
+            "grundlag": "ny_person"
+          }
+        },
+        {
+          "art": "slaegt",
+          "noegle": "rygrad:r-9",
+          "vaerdi": {
+            "struktur_noegle": "testslaegt-b"
+          }
+        }
+      ]
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "2babc3bfadf2b2ead8899ae7da9fd109993ac30fcb8b1fe1434400125fd62118"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "437f303c710c593e03a30a3ee588baee13ca6e5bba077e0a7153cc6000c85699",
+    "database_preview_sha256": "59490171314e11a5c8f02a2fc258f4ec0e0437671a44599aac0c0ac9a696454a",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "00e58cf0d73f283a8678f92deb80c99b96cf6e58c641b24c27407d84cf4c09b0"
+}

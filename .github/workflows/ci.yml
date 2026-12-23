@@ -41,8 +41,9 @@ jobs:
   # node-tests læser schema.sql, db-migrations.sql, tests/fixtures/ og .claude/skills/; R-testen
   # test-narrative-record-source-inventory.R scanner web/ og mobile/, og python's test_clause_readers.py læser
   # app-filer. Derfor kører node, R og python ved enhver ikke-docs-ændring, mens de fire PostgreSQL-jobs (~20 af
-  # ~30 min) kun springes over, når PR'en udelukkende rører web/, mobile/, packages/ og package*.json (deres
-  # tests nævner app-stier kun som data).
+  # ~30 min) kun springes over, når PR'en udelukkende rører web/, mobile/, appernes pakker og package*.json (deres
+  # tests nævner app-stier kun som data). packages/identity-candidates er ikke med: tests/sql/test-import-tillaeg.py kører
+  # import-gaten mod en database. En ny pakke starter jobbene, indtil den står på listen.
   # Manuel start kører alt. Hellere et job for meget end for lidt.
   changes:
     name: hvilke jobs
@@ -68,7 +69,7 @@ jobs:
           antal=$(wc -l < filer.txt)
           echo "ændrede filer: $antal"
           if [ "$antal" -ge 3000 ]; then echo db=true >>"$GITHUB_OUTPUT"; exit 0; fi
-          app_re='^(web/|mobile/|packages/|package\.json$|package-lock\.json$)'
+          app_re='^(web/|mobile/|packages/(core|feed|map-style|theme)/|package\.json$|package-lock\.json$)'
           neutral_re='^(docs/|[^/]+\.md$)'
           # Uden `grep -q` i en pipe: med pipefail kan et tidligt -q-exit give SIGPIPE og et falsk »nej«.
           andre=$(grep -Ev "$app_re" filer.txt | grep -Ev "$neutral_re" || true)
@@ -382,7 +383,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 45 (fra 20): importkædens ende-til-ende-test ligger i jobbet (lokalt ca. 13 min på en belastet maskine).
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
@@ -415,6 +417,29 @@ jobs:
       - name: Katalogrækkefølge schema-migrations-rls
         if: ${{ !cancelled() }}
         run: bash tests/ci/interpretation-proposal-db.sh schema-migrations-rls
+      # 7b L1b Task 20: tillægstrinnet og hele rygradskæden til `skrevet` med den rigtige driver, gate (node), runner (R) og writer. Ligger i dette
+      # job, fordi det har både R og Python og var det korteste (ca. 2 min); kun gatens workspace installeres. Egne baser tillaeg_*.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: ${{ !cancelled() }}
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Importkæden · flaget --lokal-kopi mod en egen server
+        if: ${{ !cancelled() }}
+        run: python3 tests/sql/test-lokal-kopi.py
+      - name: Importkæden · tillægget og hele kæden til skrevet
+        if: ${{ !cancelled() }}
+        run: |
+          npm ci -w @daa/identity-candidates --ignore-scripts
+          createdb tillaeg_skabelon
+          for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
+            psql -X -q -v ON_ERROR_STOP=1 -d tillaeg_skabelon -f "$f" >/dev/null; done
+          # To samtidige processer med hver sine baser: forløbene er uafhængige, og i rækkefølge tager de dobbelt så lang tid.
+          python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_a fuld > tillaeg-fuld.log 2>&1 & fuld=$!
+          kode=0; python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_b tom nej huller svar || kode=1
+          wait "$fuld" || kode=1
+          cat tillaeg-fuld.log; exit "$kode"
       # Scriptet skriver hvert trins fulde output til ci-out/<rækkefølge>/; kun
       # syntetiske fixtures, ingen dumps. Uploades kun ved fejl (lager er også budget).
       - name: Upload logs ved fejl
@@ -541,6 +566,10 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=medlemskab -f tests/sql/test-import-rygrad.sql
           # 7b L1b-rester: tillægsgodkendelsen (d) og K2 (ægtefælle med egen hovedpost i led A).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
+          # 7b L1b Task 20g: SQL-udvælgerne mod en committet fixture (kopi af databasen; udvælgerne kører i egne forbindelser).
+          createdb -h localhost -U postgres -T reimport_legacy_empty_153 udvaelg_20g
+          psql -h localhost -U postgres -d udvaelg_20g -v ON_ERROR_STOP=1 -f tests/sql/import-kontrol/udvaelg-opsaet.sql
+          PGHOST=localhost PGUSER=postgres PGDATABASE=udvaelg_20g python3 tests/sql/test-import-udvaelg.py
           # 7b L1b PR 3 Task 15a: grundlaget for importens overgange (start, skrevet-port, kørselsvagt, låseorden).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=begin_uaendret -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_startstatus -f tests/sql/test-import-fortryd.sql
