@@ -412,6 +412,18 @@ def til_tillaeg(k):
     krav((k.frossen("tillaeg").parent / rc.TILLAEG_GRUNDLAG).stat().st_mode & 0o777 == 0o600, "tillæggets grundlag er ikke privat")
 
 
+def koordinater(k):
+    """De gemte slægtled og bognumre (#622) er bygget om ved importens commits: intet mærke står tilbage, rækkerne er præcis dem, beregningen giver, og
+    ingen af dem er på importens skriveliste. Giver (rækkernes sha, antal rækker for personer, importen har oprettet)."""
+    krav(psql(k.db, "SELECT (SELECT count(*) FROM private.koordinat_foraeldet)||'/'||(SELECT count(*) FROM private.koordinat_tilstand WHERE version=private.koordinat_version())||'/'||"
+                    "(SELECT count(*) FROM (SELECT * FROM private.person_kilde_koordinat EXCEPT SELECT * FROM private.person_kilde_koordinat_beregn()) x)||'/'||"
+                    "(SELECT count(*) FROM (SELECT * FROM private.person_kilde_koordinat_beregn() EXCEPT SELECT * FROM private.person_kilde_koordinat) x)||'/'||"
+                    "(SELECT count(*) FROM private.creation_import_write WHERE tabel LIKE '%koordinat%')") == "0/1/0/0/0", "de gemte koordinater følger ikke importen")
+    return (psql(k.db, "SELECT coalesce(md5(string_agg(x::text,'|' ORDER BY x.person_id,x.source_id)),'tom') FROM private.person_kilde_koordinat x"),
+            tal(k.db, "SELECT count(*) FROM private.person_kilde_koordinat x JOIN private.creation_import_write w ON w.tabel='person' AND w.op='INSERT' "
+                      f"AND w.pk=jsonb_build_object('id',x.person_id) WHERE w.import_id='{k.import_id}'"))
+
+
 def efterproev(k):
     """Resultatet af hele kæden: hvem der er oprettet, bundet og disponeret, og at dækningen er fuld."""
     krav(psql(k.db, f"SELECT status FROM private.creation_import WHERE id='{k.import_id}'") == "skrevet", "importen er ikke skrevet")
@@ -440,6 +452,7 @@ def forloeb_fuld(b, t0, tmp):
     print("fuld kæde", flush=True)
     hovedgodkendelsen(Kaede(b.kopi(t0, "hg"), tmp / "hg"))
     k = Kaede(b.kopi(t0, "a"), tmp / "a")
+    koor_foer = koordinater(k)
     til_tillaeg(k)
     foraeldet(k.kopi(b.kopi(k.db, "for"), tmp / "for"))
     forkert(k.kopi(b.kopi(k.db, "fk"), tmp / "fk"))
@@ -457,7 +470,7 @@ def forloeb_fuld(b, t0, tmp):
     krav(all(t["status"] in ("already_applied", "allerede_skrevet", "trin_tomt", "gate_klar", "daekket", None) for t in r["trin"] if "status" in t), f"genkørslen: {r['trin']}")
     krav(psql(k.db, AUDIT) == foer, "genkørslen skrev noget")
     ok("genkørslen skriver intet")
-    koersel2(k.kopi(b.kopi(k.db, "k2"), tmp / "k2"))
+    koersel2(k.kopi(b.kopi(k.db, "k2"), tmp / "k2"), koor_foer)
 
 
 def fortolkning(k, post, raw, aegtefaelle=True, uafklaret=False):
@@ -517,12 +530,15 @@ def drift(k):
     ok("en ændret række i et anvendt tillæg afvises (IMPORT_GODKENDELSE_DRIFT)")
 
 
-def koersel2(k):
+def koersel2(k, koor_foer):
     """Kørsel 1 -> fortryd -> genåbn -> kørsel 2, med de samme svar."""
+    antal = koordinater(k)[1]
     psql(k.db, KONTROL / "tillaeg-genaabn.sql", "-v", f"import_id={k.import_id}")
     krav(k.koersel() == 2 and person(k, "ed", True) is None and person(k, "va") is None, "fortrydelsen eller genåbningen")
+    krav(koordinater(k) == koor_foer, "de gemte koordinater er ikke som før importen efter fortrydelsen")
     koer(k, "faerdig")
     efterproev(k)
+    krav(koordinater(k)[1] == antal > 0, "kørsel 2 giver ikke de samme gemte koordinater")
     krav(tal(k.db, f"SELECT count(DISTINCT koersel) FROM private.creation_import_disposition WHERE import_id='{k.import_id}'") == 2, "kørsel 2 har ikke egne rækker")
     ok("kørsel 1, fortryd, genåbn og kørsel 2 giver det samme resultat")
 

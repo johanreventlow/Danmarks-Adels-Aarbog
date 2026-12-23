@@ -560,6 +560,9 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   bruge øvelsens svar i prod. `rygrad/k<n>/maal.json` rummer nu base, basens oid, serverens `system_identifier` og om `--lokal-kopi` var givet; det kontrolleres, før noget læses eller skrives (også før
   L1a), og igen før hver autorisation. Afvigelse eller manglende binding: `KAEDE_FROSSEN_AFVIGER`, ingen opgradering. Vagten ved gaten ser desuden ikke længere på `index.json`: uden flag og uden ja går
   `--apply` aldrig forbi led A, heller ikke med en gate uden kandidater. Gendannes prod fra en backup, kan oid eller `system_identifier` skifte, og så stopper kæden også; det er tilsigtet.
+- **Gemte slægtled og bognumre (#622 trin 3, §109) ændrer ikke kædens forudsætninger.** De tre nye tabeller er klassificeret i `creation_import_tabelklasse()`, skrives uden om importens skriveliste og
+  har ingen fremmednøgle til `person`, så de hverken spærrer for fortrydelse eller tæller som en fremmed ændring. Hver importbatch bygger dem om ved commit (målt til 55-148 ms i #622's design). Efterprøvet i
+  `test-import-tillaeg.py`: efter kæden er de præcis det, beregningen giver; efter fortrydelsen er de som før importen; kørsel 2 giver samme antal.
 - **Før Task 21 (tilstand 23/12).** Koden er klar; det, der mangler, er data og svar. Målekørslen (§9) giver tallene.
   1. **Dækningshullerne skal høstes på en engangskopi først.** Hovedgodkendelsen kan ikke ændres bagefter (`IMPORT_GODKENDELSE_DRIFT`), og et hul, der først ses ved `daekning`, koster fortryd,
      genåbning og kørsel 2. Kæden viser nu de huller, kun hovedgodkendelsen kan lukke, før den fryses; parkerede vielser og `udeladt` ses stadig først senere.
@@ -665,7 +668,7 @@ uden for repoet, og bogens tekst må hverken i chat, commits eller issues. **Rø
 **Øvelsens kædemappe genbruges aldrig til prod.** Hele mappen (`rygrad/`, autorisationer, svar) hører til kopien. Den rigtige kørsel starter i en ny, tom mappe. Kæden afviser øvelsens frosne mappe mod prod
 (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de filer, kæden ikke kan kende igen: pakken med foreløbige svar og `rygrad-autorisationer.json`.
 
-1. **Kopi.** Restore det seneste dump fra efter §108 til en ny base `l1bm_<dato>`. Sæt `PGHOST=/tmp`, `PGPORT=5432`, `PGDATABASE=l1bm_<dato>` og `DAA_REIMPORT_ACTOR_ID`, og intet andet `PG*`. Kør
+1. **Kopi.** Restore det seneste dump fra efter §109 (`slaegtled-gemt-622`) til en ny base `l1bm_<dato>`. Sæt `PGHOST=/tmp`, `PGPORT=5432`, `PGDATABASE=l1bm_<dato>` og `DAA_REIMPORT_ACTOR_ID`, og intet andet `PG*`. Kør
    `ANALYZE`; en frisk restore har ingen statistik. Alle kald af `run_import_chain.py` og `byg_godkendelse_input.py` nedenfor får `--lokal-kopi`.
 2. **Profiler.** `prepare_import_chain.py --kun-profiler` med L1a's 12 profiler plus `--rygrad-profil …/daa-2018-20-r2-rygrad-v1.json` og
    `--relationspersona-profil …/daa-2018-20-r2-relation-persona-v1.json`. Registrér alle 14 som i L1a (`2026-12-03-7b-l1a-evidens.md`, Task 13 trin 1a), kald `red_create_import` med hele listen, og
