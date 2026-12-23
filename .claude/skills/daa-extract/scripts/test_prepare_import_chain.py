@@ -1046,6 +1046,20 @@ def test_et_krydstjeksvar_uden_aktuel_afvigelse_stopper_foer_s4(inputs, tmp_path
     assert not any(p.endswith(_placeringstrin(kopi)["manifest"]) for p in db.stier()) and not (kopi / ric.KRYDSTJEK_BUNDET).exists()
 
 
+@pytest.mark.parametrize("valg", ["hold_tilbage", "par_forkert"])
+def test_et_krydstjeksvar_bliver_ikke_foraeldet_af_at_s4_er_skrevet(inputs, tmp_path, valg):
+    """Afgørelsesfilen er bundet, når porten er passeret, og må ikke ændres: en genkørsel med S4's placeringer i databasen skal stadig nå igennem."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: valg})
+    assert _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)["status"] == "faerdig"
+    assert (kopi / ric.KRYDSTJEK_BUNDET).exists()
+    nu = {**json.loads(options["psql"].svar[1]), "placerede": [f_key] if valg == "hold_tilbage" else [f_key, b_key]}
+    res = _koer(kopi, S3Runner(options["s3_manifester"]), **{**options, "psql": FakePsql(nu)}, **afg)
+    assert res["status"] == "faerdig" and res["krydstjek"]["forældede_afgoerelser"] == [], res
+
+
 def test_par_forkert_beholder_placering(inputs, tmp_path):
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
     options.update(_eksport(tmp_path, kopi, f_key))
