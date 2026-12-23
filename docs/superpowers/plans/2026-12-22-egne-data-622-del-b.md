@@ -156,11 +156,11 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
   webtesten i opgave 7 bygger begge modeller af samme fil. `--skriv` skriver den på ny.
 - **Aldrig mere end i dag:** for gæst, medlem og redaktør skal hver række i hver kreds findes i det, rollen selv kan læse, også når trin 3's tabel
   venter på ombygning (`private.koordinat_foraeldet`). Kør alle personer i `adgangsregel-622-data.sql` igennem, ikke kun de 60.
-- **Upgrade-testen** følger `test-slaegtled-gemt-622-upgrade.sh`: prods SQL (`b9d423a7`, main efter #839)
+- **Upgrade-testen** følger `test-slaegtled-gemt-622-upgrade.sh`: prods SQL (`ba76542d22228f34937307524064fe74b906392e`, main efter #853, §110)
   + blokken giver samme kroppe og rettigheder som et frisk skema, kataloget ændres kun med de to funktioner og indekset, blokken to gange ændrer intet.
 - Trin 3's upgrade-test flyttes til `tests/ikke-i-ci.txt` med »afløst af …«, når #839 er i prod, og kommentarlisten i `ci.yml` følger med.
 
-**Færdig:** `bash tests/sql/test-person-kreds-622.sh daa_622_kreds_t` og `bash tests/sql/test-person-kreds-622-upgrade.sh daa_622_kreds_u b9d423a7`
+**Færdig:** `bash tests/sql/test-person-kreds-622.sh daa_622_kreds_t` og `bash tests/sql/test-person-kreds-622-upgrade.sh daa_622_kreds_u ba76542d22228f34937307524064fe74b906392e`
 
 ## Opgave 4: prod-script og runbook
 

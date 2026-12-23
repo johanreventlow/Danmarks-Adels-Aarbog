@@ -17,7 +17,8 @@ du gerne dele. **Del aldrig filerne i `~/.private/person-kreds-622/`;** de kan r
 
 1. **Varsl alle sessioner, der arbejder på maskinen eller med databasen, og vent på svar.** Ingen må ændre databasen imens, og
    generalprøven kræver en rolig maskine: hvert trin har en tidsgrænse på 30 sekunder.
-2. **Trin 3 skal være i prod.** Scriptet stopper selv med `PKR_FOER_TRIN3`, hvis den mangler.
+2. **Trin 3 (§109) og navnerensningen (§110) skal være i prod.** Ændringen er prøvet på prods SQL efter §110, `main`
+   `ba76542d22228f34937307524064fe74b906392e`. Scriptet stopper selv med `PKR_FOER_TRIN3`, hvis trin 3 mangler.
 3. **`main` skal være uændret for databasen.** Denne kommando skal svare med ingenting. Skriver den noget, så stop.
 
 ```sh
@@ -74,7 +75,7 @@ Skal slutte med `OK efter`.
 1. Kør Supabases `get_advisors` (Claude kan gøre det). Den nævner, at gæster kan kalde en `SECURITY DEFINER`-funktion,
    `public_person_koordinater_for`. Det er ventet: funktionen prøver hver række med samme adgangskontrol som det nuværende koordinatkald.
 2. Merge PR'en.
-3. Send linjerne til Claude, som opdaterer `docs/database-current-state.md`.
+3. Send linjerne til Claude, som skriver afsnit §111 i `docs/database-current-state.md`.
 
 ## 6. Hvis noget går galt
 

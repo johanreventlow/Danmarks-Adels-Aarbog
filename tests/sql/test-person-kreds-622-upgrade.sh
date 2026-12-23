@@ -2,7 +2,7 @@
 # #622 trin 4, del B: personens kreds. Prods deploy-form: KUN blokken person-kreds-622 fra db-migrations.sql og verify-enheden i én
 # psql-transaktion (-1).
 # 1) Frisk reference (schema.sql + db-rls.sql).
-# 2) Prod-formet base (2. arg = prods SQL-commit, efter trin 3) med opdigtede data; verify-enheden er rød før blokken.
+# 2) Prod-formet base (2. arg = prods SQL-commit: ba76542d22228f34937307524064fe74b906392e, main efter PR #853, §110) med opdigtede data; verify-enheden er rød før blokken.
 # 3) Deploy-transaktionen: kroppe og adgang = frisk, kataloget ændres kun med de to funktioner og indekset, og gæst og medlem får en kreds for netop de
 #    personer, de kan se. En gang til ændrer intet. Selve svaret bevises i tests/sql/test-person-kreds-622.sh.
 # 4) Hele db-migrations.sql og db-rls.sql oveni ændrer hverken kroppe eller adgang, og fuld db-verify er grøn, på en ens opgraderet base.
