@@ -132,7 +132,7 @@ class Psql:
         self.kald: list = [] if log is None else log
         self.klasser = {t["udvaelger"]: t["klasser"] for t in rc.RYGRAD_TRIN if t.get("udvaelger")}
 
-    def svar(self, navn):
+    def svar(self, navn, variabler=None):
         if navn in self.over:
             v = self.over[navn]
             return v() if callable(v) else v
@@ -150,6 +150,8 @@ class Psql:
             return {"eksport": 1}
         if navn == "write-candidates.sql":
             return 1
+        if navn == rc.ANVENDT_SQL:
+            return {"batches": int((variabler["manifest_sha"], variabler["preview_sha"]) in self.runner.batches)}
         if navn == rc.MAALPERSON_KONTROL:
             return {"ikke_afdoede": []}
         if navn == rc.NAVNEPAR_KONTROL:
@@ -166,7 +168,7 @@ class Psql:
 
     def __call__(self, fil, variabler):
         self.kald.append((fil.name, dict(variabler)))
-        return 0, json.dumps(self.svar(fil.name)), ""
+        return 0, json.dumps(self.svar(fil.name, variabler)), ""
 
 
 class Runner:
@@ -174,7 +176,7 @@ class Runner:
     IMPORT_REPLAY_GAMMEL_KOERSEL på prøven."""
 
     def __init__(self, gammel=lambda m: False, log=None):
-        self.anvendt, self.kald, self.gammel = set(), [] if log is None else log, gammel
+        self.anvendt, self.batches, self.kald, self.gammel = set(), set(), [] if log is None else log, gammel
 
     def __call__(self, argv):
         sti = Path(argv[argv.index("--manifest") + 1])
@@ -187,6 +189,7 @@ class Runner:
             return 0, json.dumps({"status": "already_applied"}), ""
         if not dry:
             self.anvendt.add(sha)
+            self.batches.add((json.loads(sti.read_text(encoding="utf-8")).get("manifest_content_sha256"), argv[argv.index("--preview-sha256") + 1]))
         return 0, json.dumps({"status": "finalized"}), ""
 
     def anvendte(self):
@@ -229,6 +232,8 @@ class Miljoe:
                 "begrundelse": "opdigtet"}
 
     def koer(self, modus, runner, psql, gate=None, **kw):
+        if isinstance(psql, Psql):
+            psql.runner = runner   # samme »database«: anvendte manifester
         filer = {"s3_manifester": self.s3, "godkendelse_input": self.godkendelse_input[0], "godkendelse_input_sha": self.godkendelse_input[1],
                  "relationspersona_manifest": self.relationspersona[0], "relationspersona_manifest_sha": self.relationspersona[1]}
         return rc.koer_rygrad(self.kaede, modus=modus, runner=runner, psql=psql, afgoerelser=self.afg,
@@ -284,6 +289,56 @@ def norm(log):
 
 
 # --- rækkefølgen -------------------------------------------------------------------------------------------------------
+
+def test_proeven_gentages_ikke_naar_det_frosne_trin_er_autoriseret(tmp_path):
+    """Målekørslen 23/12: prøven af 163 fakta tog længere end autorisationens 10 minutter, og `--apply` fejlede. Manifestet er prøvet, da det blev
+    frosset; er det autoriseret og ikke skrevet, går kæden lige til `--apply` (én transaktion, der rulles tilbage ved en fejl)."""
+    m, runner, psql = Miljoe(tmp_path), Runner(), Psql(IMPORT_ID)
+    res = m.koer("apply", runner, psql)
+    assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "godkendelse"
+    post = res["trin"][-1]
+    write(m.mappe / rc.RYGRAD_AUTORISATIONER, {"godkendelse": {"manifest_sha256": post["manifest_sha256"], "authorization": {"id": str(uuid.uuid4())}}})
+    runner.kald.clear()
+    res = m.koer("apply", runner, psql)
+    assert [k for k in runner.kald if k[1] == "01-godkendelse"] == [("runner", "01-godkendelse", "apply")]
+    skrevet = next(p for p in res["trin"] if p["navn"] == "godkendelse")
+    assert skrevet["proeve"] == rc.PROEVET_VED_FRYSNING and skrevet["status"] == "finalized", res
+    # er trinnet skrevet, afgør prøven igen, at det er færdigt; den brugte autorisation sendes ikke
+    runner.kald.clear()
+    m.koer("apply", runner, psql)
+    assert [k for k in runner.kald if k[1] == "01-godkendelse"] == [("runner", "01-godkendelse", "dry")]
+
+
+@pytest.mark.parametrize("aendret", ["pakke", "grundlag"])
+def test_kontrollerne_koeres_ogsaa_naar_proeven_springes_over(tmp_path, aendret):
+    m, runner, psql = Miljoe(tmp_path), Runner(), Psql(IMPORT_ID)
+    res = m.koer("apply", runner, psql)
+    m.autoriser(res)
+    if aendret == "pakke":
+        m.pakke([m.kort_afg({"persona_key": "rygrad:p-1", "klasse": "koen_rule"}, H("5"), "mand")])
+    else:
+        psql.over["udvaelg_godkendelse.sql"] = lambda: {**Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql"), "stamtavle_personas": ["rygrad:p-7"]}
+    runner.kald.clear()
+    res = m.koer("apply", runner, psql)
+    assert res["status"] == "stoppet" and res["fejl"].startswith({"pakke": "KAEDE_PAKKE_AENDRET", "grundlag": "KAEDE_GODKENDELSE_GRUNDLAG_AENDRET"}[aendret]), res
+    assert runner.kald == []
+
+
+def test_en_ugyldig_autorisation_siger_det_naeste_skridt(tmp_path):
+    m, psql = Miljoe(tmp_path), Psql(IMPORT_ID)
+
+    class Udloebet(Runner):
+        def __call__(self, argv):
+            if "--apply" in argv:
+                return 1, "", "REIMPORT_WRITER_AUTHORIZATION_INVALID\n"
+            return super().__call__(argv)
+
+    runner = Udloebet()
+    m.autoriser(m.koer("apply", runner, psql))
+    res = m.koer("apply", runner, psql)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("RUNNER_FEJL") and "REIMPORT_WRITER_AUTHORIZATION_INVALID" in res["fejl"]
+    assert "udsted en ny" in res["fejl"] and "10 minutter" in res["fejl"], res
+
 
 def test_kaede_raekkefoelge(tmp_path):
     m = Miljoe(tmp_path)

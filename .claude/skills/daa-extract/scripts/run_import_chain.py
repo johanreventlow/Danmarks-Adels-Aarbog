@@ -537,8 +537,14 @@ def _fejlkoder(stderr: str) -> str:
     return f"{hale}; hele teksten står i {FEJLFIL} (privat)"
 
 
+#: Serverens kode for en autorisation, der er udløbet, brugt eller udstedt til et andet manifest.
+AUTORISATION_UGYLDIG = "REIMPORT_WRITER_AUTHORIZATION_INVALID"
+
+
 def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
-    return f"RUNNER_FEJL: exit {kode}, status {status}{_fejlkoder(stderr)}"
+    naeste = ("; autorisationen er udløbet (den gælder i 10 minutter), brugt eller udstedt til et andet manifest. Intet er skrevet: udsted en ny til "
+              "samme manifest, og kør igen med det samme") if AUTORISATION_UGYLDIG in stderr else ""
+    return f"RUNNER_FEJL: exit {kode}, status {status}{_fejlkoder(stderr)}{naeste}"
 
 
 #: Serverens kode, når et skelet-manifest (L1a, S3, relationspersonaer) allerede er finaliseret i en tidligere kørsel.
@@ -1155,6 +1161,7 @@ def dispositioner_fra_afgoerelser(pakke: dict, kp: dict, eksport: "dict | None")
 # --- 7b L1b Task 20e: rygradsdriveren -----------------------------------------------------------------------------------
 # Kører L1b-trinnene efter L1a-kæden (kaldes efter koer_kaede). Hvert runner-trin: udvælger (psql) -> åbne kort -> manifest
 # (bim.build_manifest, ét pr. trin med trinnets klasser) -> prøve -> autorisation -> apply. Se delplanen §3 20e.
+# Udsted autorisationen til det frosne manifest (`venter_paa_autorisation` viser dets sha), og kør igen inden for 10 minutter: prøven gentages ikke.
 
 RYGRAD_PROFIL = "profiler/rygrad.json"             #: rygradsprofilen, relativt til kædefilen; dens sha står i afgørelsespakken
 RYGRAD_AUTORISATIONER = "rygrad-autorisationer.json"   #: {"<trinnavn>": {"manifest_sha256": hex64, "authorization": {"id": uuid}}}
@@ -1167,6 +1174,8 @@ KORT_ARTER = ru.KORT_ARTER
 KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
              "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
 NAVNEPAR_KONTROL = "navnepar_kontrol.sql"   #: læse-kun: navneparrenes record_keys, som ikke er records i importen
+ANVENDT_SQL = "rygrad_anvendt.sql"   #: læse-kun: er et frosset manifest allerede skrevet
+PROEVET_VED_FRYSNING = "ved_frysningen"   #: rapportens `proeve`, når det frosne, autoriserede manifest ikke prøves igen
 MAALPERSON_KONTROL = "maalperson_kontrol.sql"   #: læse-kun: kort_samme-personer, som ikke er registreret som afdøde
 NAVNEPAR_MAKS = 100_000   #: bytes: navneparrene gives udvælgeren som ét `psql -v` (en enkelt argv-streng har et loft på 128 KiB)
 INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sha256, pakke_sha256?, registreret?, input_sha256?}} for de frosne filer
@@ -2101,6 +2110,13 @@ class _Rygrad:
                 **({"ubrugte_svar": self.ubrugte[navn]} if self.ubrugte.get(navn) else {}),
                 **({"svar_ikke_kontrolleret": self.ukontrolleret} if navn == "tillaeg" and self.ukontrolleret else {})}
 
+    def manifest_skrevet(self, manifest: dict) -> bool:
+        """Står der en batch for det frosne manifest, som ikke er fortrudt? Så afgør prøven som før, om trinnet er færdigt."""
+        r = _psql_json(self.psql, HER / ANVENDT_SQL, {"manifest_sha": manifest["manifest_content_sha256"],
+                                                      "preview_sha": manifest["provenance"]["database_preview_sha256"]}, "KAEDE_UDVAELG_FEJL", "anvendt-kontrol")
+        _krav(isinstance(r, dict) and _heltal(r.get("batches")), "KAEDE_UDVAELG_FEJL", "anvendt-kontrollens uddata har forkert form")
+        return r["batches"] > 0
+
     def runner_trin(self, nr: int, trin: dict) -> None:
         navn = trin["navn"]
         if trin.get("tillaeg") and not (TILLAEG_UNDERSTOETTET or self.lokal_kopi):
@@ -2139,9 +2155,14 @@ class _Rygrad:
         pakke_sha = package_sha256(self.pakke)
         filsha = hashlib.sha256(raa).hexdigest()
         argv = ["--manifest", str(sti), "--manifest-sha256", filsha, "--preview-sha256", m["provenance"]["database_preview_sha256"]]
-        kode, stdout, stderr = self.runner([*argv, "--dry-run"])
-        proeve = _runner_status(stdout)
-        post = {"navn": navn, "manifest_sha256": filsha, "proeve": proeve, "exit": kode, "status": proeve,
+        a = self.autor.get(navn)
+        autoriseret = a is not None and a["manifest_sha256"] == filsha
+        # Et frosset manifest er prøvet, da det blev frosset. Er det autoriseret og ikke skrevet, gentages prøven ikke: den ville bruge af
+        # autorisationens 10 minutter. `--apply` er én transaktion, der rulles tilbage ved en fejl, og kontrollerne nedenfor kører stadig.
+        spring = self.modus == "apply" and not frisk and autoriseret and not self.manifest_skrevet(m)
+        kode, stdout, stderr = (0, "", "") if spring else self.runner([*argv, "--dry-run"])
+        proeve = "finalized" if spring else _runner_status(stdout)
+        post = {"navn": navn, "manifest_sha256": filsha, "proeve": PROEVET_VED_FRYSNING if spring else proeve, "exit": kode, "status": proeve,
                 **self._udeladelser(navn, filnavn),
                 **({"vielser_til_tillaeg": self.til_tillaeg} if navn == "godkendelse" and self.til_tillaeg else {})}
         self.rapport.append(post)
@@ -2192,8 +2213,7 @@ class _Rygrad:
                 self.tjek_tillaeg_grundlag(trin)
         if not frisk and "import_godkendelse" in trin["klasser"]:
             self.tjek_maalpersoner(m["operations"][0]["dispositioner"])
-        a = self.autor.get(navn)
-        if a is None or a["manifest_sha256"] != filsha:
+        if not autoriseret:
             post["status"] = None
             raise _Venter("venter_paa_autorisation")
         self.tjek_tilstand_uaendret(navn)
