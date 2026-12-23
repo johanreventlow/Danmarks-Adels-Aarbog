@@ -356,6 +356,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-ocr-paastand.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-kildevaelger.sql
           bash tests/sql/test-150-ceremoni.sh ci150_ceremoni
+          bash tests/sql/test-423-placering.sh ci423_placering
           bash tests/sql/test-placement-ceremoni.sh ci6d1_ceremoni
           bash tests/sql/test-identitet-ceremoni.sh ci6d2a_ceremoni
           bash tests/sql/test-samme-som-kort-ceremoni.sh ci6d3_ceremoni
