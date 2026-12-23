@@ -978,9 +978,9 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622 og navn-rens er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens og person-kreds-622 er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. Testen af person-kreds-622 nedenfor bygger på prods SQL efter PR #853 (navn-rens).
+      # upgrade-test. Testen af slaegt-samlet-622 nedenfor bygger på prods SQL efter PR #864 (import-maaling).
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -989,11 +989,11 @@ jobs:
       - name: Gemte slægtled og bognumre · rigtige commits, fejl, afbrydelse og samtidighed (#622 trin 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-koordinat-gemt.sh ci_koordinat
-      - name: Opgradering fra prods skema (person-kreds-622 · katalogdelta og fuld verify)
+      - name: Opgradering fra prods skema (slaegt-samlet-622 · katalogdelta, tilbagerulning og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # ba76542d = main efter PR #853: prods SQL efter 23/12 §110.
-        run: bash tests/sql/test-person-kreds-622-upgrade.sh ci_person_kreds_622 ba76542d22228f34937307524064fe74b906392e
-      - name: Personens kreds · samme rækker som den fulde model, facitfil og lofter (#622 trin 4)
+        # BASE_SAETTES_EFTER_864 = main efter PR #864: prods SQL efter 23/12 §112.
+        run: bash tests/sql/test-slaegt-samlet-622-upgrade.sh ci_slaegt_samlet_622 BASE_SAETTES_EFTER_864
+      - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
