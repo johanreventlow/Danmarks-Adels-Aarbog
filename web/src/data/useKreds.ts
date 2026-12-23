@@ -89,6 +89,13 @@ export function useKreds({ id, klar, redaktoer, gaest, harModel }: {
     return () => { aaben = false; clearTimeout(ur); spoergRef.current = null; setLangsomt(false); };
   }, [skalHente, id, gaest, generation, lager]);
 
+  // Også ventetiden på rollen siges, når den trækker ud; »Prøv igen« er da Folgesvends sag. Hver ny ventetid får sit eget ur.
+  useEffect(() => {
+    if (tilstand !== 'venter') return;
+    const ur = setTimeout(() => setLangsomt(true), LANGSOMT_MS);
+    return () => { clearTimeout(ur); setLangsomt(false); };
+  }, [tilstand, id, generation]);
+
   const glem = useCallback(() => {
     generationRef.current += 1;
     lager.ryd();

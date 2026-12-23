@@ -291,6 +291,8 @@ export default function Folgesvend() {
     klar: sessionKlar && !sessionFejl && !skifterBruger, redaktoer: erRedaktoer, gaest: session === null, harModel: model !== null,
   });
   const { kreds, tilstand, ramme } = kredsen;
+  // »Prøv igen« under en lang ventetid. Et eget login eller logout, der hænger, kan ikke afbrydes, og så længe spærrer det: siden genindlæses.
+  const proevKredsIgen = tilstand !== 'venter' ? kredsen.proevIgen : skifterBruger ? () => window.location.reload() : proevSessionIgen;
   // Det, siden viser: kredsen på en personside, ellers den fulde model. Kredsens person er adressens, uanset hvilken post der er linket til.
   const sideModel = tilstand === 'fuld' ? model : kreds;
   const sideFokus = kreds ? kreds.fokusId : focusId;
@@ -974,7 +976,7 @@ export default function Folgesvend() {
       />
 
       {langsomt && !model && modelSynlig && <LangsomBesked onProevIgen={proevModelIgen} />}
-      {kredsen.langsomt && <LangsomBesked onProevIgen={kredsen.proevIgen} />}
+      {kredsen.langsomt && <LangsomBesked onProevIgen={proevKredsIgen} />}
       {model?.ufuldstaendig && modelSynlig && <UfuldstaendigBesked henter={henterIgen} onProevIgen={hentIgen} />}
 
       {findSlaegt(parsed.slaegt) && !erUkendt(mode) && (

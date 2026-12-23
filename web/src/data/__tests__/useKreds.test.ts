@@ -3,7 +3,7 @@
 // Folgesvend.kreds.test.tsx. Kun opdigtede data.
 import { act, renderHook } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { kredsSvar, personRaekke, raekker } from '../../test/kredsSvar';
 
 const mocks = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -127,6 +127,51 @@ describe('svaret', () => {
       act(() => { vi.advanceTimersByTime(3 * LANGSOMT_MS); });
       expect(nu().langsomt).toBe(false);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('ventetiden på rollen', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const gaa = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  test('uret løber også, før rollen er kendt, og begynder forfra ved ny person og ved glem()', async () => {
+    const { nu, skift } = brug({ klar: false });
+    await gaa(LANGSOMT_MS - 1);
+    expect(nu().langsomt).toBe(false);
+    skift({ klar: false, id: '9' });
+    await gaa(LANGSOMT_MS - 1);
+    expect(nu().langsomt).toBe(false);
+    await gaa(1);
+    expect(nu().langsomt).toBe(true);
+    act(() => nu().glem());
+    expect(nu().langsomt).toBe(false);
+    await gaa(LANGSOMT_MS);
+    expect(nu().langsomt).toBe(true);
+    expect(kald()).toEqual([]);
+  });
+
+  test('rollen kommer: kredsens hentning får sin egen ventetid', async () => {
+    const { nu, skift } = brug({ klar: false });
+    await gaa(LANGSOMT_MS);
+    mocks.rpc.mockReturnValueOnce(new Promise(() => {}));
+    skift({ klar: true });
+    expect(nu().langsomt).toBe(false);
+    await gaa(LANGSOMT_MS - 1);
+    expect(nu().langsomt).toBe(false);
+    await gaa(1);
+    expect(nu().langsomt).toBe(true);
+  });
+
+  test('en vist kreds, redaktøren og sider uden kreds har intet ur', async () => {
+    const { nu, skift } = brug();
+    await land();
+    skift({ klar: false }); // eget logout er i gang; kredsen bliver stående
+    await gaa(2 * LANGSOMT_MS);
+    expect([nu().tilstand, nu().langsomt]).toEqual(['kreds', false]);
+    skift({ klar: false, id: null });
+    await gaa(2 * LANGSOMT_MS);
+    expect(nu().langsomt).toBe(false);
   });
 });
 

@@ -561,6 +561,82 @@ describe('sessionsskift: intet fra en tidligere læser bliver stående', () => {
   });
 });
 
+describe('ventetiden på rollen: »Henter …« står aldrig uden en udvej', () => {
+  const gaa = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const aabn = async () => { window.history.replaceState(null, '', '/person/1'); render(<Folgesvend />); await gaa(50); };
+  const videre = async (sti: string) => { await act(async () => { navigate(sti); }); await gaa(50); };
+  const proev = async () => { fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' })); await gaa(50); };
+  // jsdom kan ikke genindlæse; resten af adressen er den rigtige.
+  const genindlaes = () => {
+    const reload = vi.fn(), rigtig = window.location;
+    vi.stubGlobal('location', new Proxy({}, { get: (_t, k) => (k === 'reload' ? reload : Reflect.get(rigtig, k)) }));
+    return reload;
+  };
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  test('rolleopslaget svarer aldrig: beskeden efter 10 s, og »Prøv igen« slår rollen op igen', async () => {
+    mocks.currentSession.mockReturnValueOnce(new Promise(() => {}));
+    await aabn();
+    await gaa(9_900);
+    expect(screen.queryByText(LANGSOMT)).toBeNull();
+    await gaa(100);
+    expect(screen.getAllByText(LANGSOMT)).toHaveLength(1);
+    expect([kredsKald(), mocks.loadModel.mock.calls.length, mocks.fetchPersonDetail.mock.calls.length]).toEqual([[], 0, 0]);
+    const rolle = udsat();
+    mocks.currentSession.mockReturnValueOnce(rolle.p);
+    await proev();
+    expect([screen.queryByText(LANGSOMT), kredsKald()]).toEqual([null, []]); // der ventes stadig på rollen
+    await gaa(10_000);
+    expect(screen.getByText(LANGSOMT)).toBeTruthy();
+    await rolle.loes(MEDLEM);
+    await gaa(50);
+    expect([navn(), grundlag(), kredsKald(), screen.queryByText(LANGSOMT)]).toEqual(['Far', 'kreds', ['1'], null]);
+  });
+
+  test('en ny læser i en anden fane, hvis rolle ikke kan slås op: beskeden, og intet hentes, før rollen er kendt', async () => {
+    await aabn();
+    mocks.currentSession.mockReturnValueOnce(new Promise(() => {}));
+    await haendelse('SIGNED_IN', 'u2');
+    await gaa(10_050);
+    expect(screen.getByText(LANGSOMT)).toBeTruthy();
+    expect([side(), kredsKald(), mocks.loadModel.mock.calls.length]).toEqual([null, ['1'], 0]);
+    mocks.currentSession.mockResolvedValue(REDAKTOER);
+    await proev();
+    expect([grundlag(), kredsKald(), screen.queryByText(LANGSOMT)]).toEqual(['fuld', ['1'], null]);
+  });
+
+  test('eget logout hænger: klik videre giver beskeden, og »Prøv igen« genindlæser siden', async () => {
+    const reload = genindlaes();
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    await aabn();
+    mocks.signOut.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Log ud' }));
+    await gaa(20_000);
+    expect([navn(), screen.queryByText(LANGSOMT)]).toEqual(['Far', null]); // det viste bliver stående
+    await videre('/person/9');
+    await gaa(10_000);
+    expect(screen.getByText(LANGSOMT)).toBeTruthy();
+    expect(kredsKald()).toEqual(['1']);
+    const opslag = mocks.currentSession.mock.calls.length;
+    await proev();
+    expect([reload.mock.calls.length, mocks.currentSession.mock.calls.length, kredsKald()]).toEqual([1, opslag, ['1']]);
+  });
+
+  test('eget login hænger, og dialogen er lukket: klik videre giver beskeden, og »Prøv igen« genindlæser siden', async () => {
+    const reload = genindlaes();
+    await aabn();
+    mocks.signIn.mockReturnValue(new Promise(() => {}));
+    udfyldLogin();
+    fireEvent.click(screen.getByRole('button', { name: 'Annullér' }));
+    await videre('/person/9');
+    await gaa(10_000);
+    expect(screen.getByText(LANGSOMT)).toBeTruthy();
+    await proev();
+    expect([reload.mock.calls.length, kredsKald()]).toEqual([1, ['1']]);
+  });
+});
+
 describe('kortet på kredsen', () => {
   test.each([['uden', null], ['med', '3']])('%s »mig«: stederne hentes til kredsens egen person, først når kortet nærmer sig', async (_n, mig) => {
     if (mig) window.localStorage.setItem('daa_me_id', mig);
