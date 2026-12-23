@@ -1,9 +1,9 @@
 // Data til redaktionens samlede personside (#552): personens rækker (én pr. trykt udgave) og alt, siden viser om dem.
 // Hentes som ét svar, så fakta, evidens og leveår altid hører sammen.
-import { physicalPersonIds, type LivsRaekke } from '@daa/core';
+import { physicalPersonIds, type LivsRaekke, type RedaktionsLinje, type Rettemaal } from '@daa/core';
 import { supabase } from '../supabase';
 import { fetchPersonDetail, type PersonDetailData } from '../data/public';
-import { FAKTATYPE_FELT, fetchPersonEvidence, fetchPersonRelationer, type FeltEvidens, type PersonRelation } from '../data/redaktionRead';
+import { FAKTATYPE_FELT, fetchPersonEvidence, fetchPersonRelationer, type FeltEvidens, type Oplysning, type PersonRelation } from '../data/redaktionRead';
 import type { AppModel } from '../data/types';
 
 export type Gruppe = { ids: string[]; nyesteId: string; uafklaret: boolean }; // ids[0] = nyesteId
@@ -27,6 +27,27 @@ export function findGruppe(model: AppModel, id: string): Gruppe | null {
 /** Skrivelagets nøgle for databasens faktatype (»død« → `doed`); null = typen kan ikke rettes på siden. Oversættes kun her. */
 export function feltForFaktatype(faktatype: string): string | null {
   return har(FAKTATYPE_FELT, faktatype) ? FAKTATYPE_FELT[faktatype] : null;
+}
+
+/** Et mål, der kan rettes: faktummet og det udsagn, det viser. */
+export type RetMaal = { maal: Rettemaal; faktum: FeltEvidens; oplysning: Oplysning };
+
+/** Linjens mål med evidens. Uden evidens, ved omstridte og uvalgte og ved fakta uden et vist udsagn rettes intet. */
+export function rettemaalMedEvidens(linje: RedaktionsLinje, evidens: Samlet['evidens']): RetMaal[] {
+  if (linje.spaerret) return [];
+  return linje.maal.flatMap((maal) => {
+    if (maal.spaerret || maal.vistAssertionId === null) return [];
+    const faktum = evidens?.get(maal.personId)?.find((f) => String(f.factId) === maal.factId);
+    const oplysning = faktum?.oplysninger.find((o) => String(o.assertionId) === maal.vistAssertionId);
+    return faktum && oplysning && feltForFaktatype(faktum.faktatype) ? [{ maal, faktum, oplysning }] : [];
+  });
+}
+
+/** Er påstanden stadig den valgte på faktummet? Læsefejl tjekkes af databasen selv. */
+export async function gentjekValg(maal: { personId: string; factId: string; valgtAssertionId: string }): Promise<'uaendret' | 'aendret'> {
+  const { felter, ukendte } = await fetchPersonEvidence(maal.personId);
+  const faktum = [...Object.values(felter).flat(), ...(ukendte ?? [])].find((f) => String(f.factId) === maal.factId);
+  return String(faktum?.konklusionAssertionId) === maal.valgtAssertionId ? 'uaendret' : 'aendret';
 }
 
 async function personRaekker<T extends { id: number | string }>(ids: string[], kolonner: string): Promise<Map<string, T>> {

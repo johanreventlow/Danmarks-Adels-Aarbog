@@ -5,8 +5,8 @@ import { Link } from '../Link';
 import { redaktionPersonPath } from '../data/nav';
 import { T } from '../theme';
 import { laeserTekster, type LaeserGrundlag } from './laeserneSer';
-import { feltForFaktatype } from './samletData';
-import { LINK, LISTE, Maerke, NOTE, RAEKKE } from './udseende';
+import { feltForFaktatype, rettemaalMedEvidens, type Samlet } from './samletData';
+import { KNAP, LINK, LISTE, Maerke, NOTE, RAEKKE } from './udseende';
 
 const SPAERRET = { omstridt: 'Omstridt', 'uden-valg': 'Uden valg' } as const;
 type LaeserLinje = UdgaveFaktaVisning['linjer'][number];
@@ -26,13 +26,25 @@ function andreEgne(l: RedaktionsLinje): string[] {
 const spaerredeAndre = (l: RedaktionsLinje): string[] =>
   (l.spaerret ? [] : [...new Set(l.maal.filter((m) => m.spaerret).map((m) => `${SPAERRET[m.spaerret!]}${m.udgave ? ` i ${m.udgave.label}` : ''}`))]);
 
-function Linje({ l, laeser, grundlag, input, valgt, kunDenne, flereUdgaver, toUdgaver, gammelId, onGammel }: {
+/** Linjerne, siden viser. Den enkelte udgave viser kun sit eget, og kun dens fakta kan rettes. */
+export function redaktionsLinjer(input: UdgaveFaktaInput, egne: ReadonlySet<string>, valgt: string | null, kunDenne: boolean): RedaktionsLinje[] {
+  const alle = byggRedaktionsLinjer(input, valgt, egne);
+  // Hverken »Kun i …« eller redaktionens oplysning på en anden udgaves række.
+  return kunDenne ? alle.filter((l) => l.kunI === null && l.visesForLaesere) : alle;
+}
+export const tilRettelse = (l: RedaktionsLinje, valgt: string | null, kunDenne: boolean): RedaktionsLinje =>
+  (kunDenne ? { ...l, maal: l.maal.filter((m) => !m.udgave || m.udgave.sourceId === valgt) } : l);
+const linjeNavn = (l: RedaktionsLinje, foedtISlaegten: boolean, laeser?: LaeserLinje): string =>
+  faktaTypeNavn(l.faktatype, { foedtISlaegten, fornavne: laeser?.fornavne != null, medSlaegtsnavn: laeser?.valgtNavn?.medSlaegtsnavn === true });
+
+function Linje({ l, onRet, laeser, grundlag, input, valgt, kunDenne, flereUdgaver, toUdgaver, gammelId, onGammel }: {
+  onRet: ((knap: HTMLElement, navn: string) => void) | null; // null = intet på linjen kan rettes her
   l: RedaktionsLinje; laeser: LaeserLinje | undefined; grundlag: LaeserGrundlag | null; input: UdgaveFaktaInput;
   valgt: string | null; kunDenne: boolean; flereUdgaver: boolean; toUdgaver: boolean;
   gammelId: string; onGammel: (id: string) => void;
 }) {
   const foedtISlaegten = input.foedtISlaegten === true;
-  const navn = faktaTypeNavn(l.faktatype, { foedtISlaegten, fornavne: laeser?.fornavne != null, medSlaegtsnavn: laeser?.valgtNavn?.medSlaegtsnavn === true });
+  const navn = linjeNavn(l, foedtISlaegten, laeser);
   // Redaktionens valg er linjens værdi her, men faktalisten hos læserne viser bogens ord (docs/decisions.md 2026-11-12).
   const { raaMaerke, tekster } = laeserTekster(l, grundlag, foedtISlaegten, kunDenne ? valgt ?? undefined : undefined);
   const stedNavn = l.kunI ? l.stedMaal[0]?.stedNavn : laeser?.sted;
@@ -67,25 +79,25 @@ function Linje({ l, laeser, grundlag, input, valgt, kunDenne, flereUdgaver, toUd
           <div><Link href={redaktionPersonPath(spaerretMaal?.personId ?? gammelId)} onNavigate={() => onGammel(spaerretMaal?.personId ?? gammelId)} style={LINK}>Se den i den gamle visning</Link></div>
         )}
       </div>
+      {onRet && <button type="button" aria-label={`Ret ${navn}`} onClick={(e) => onRet(e.currentTarget, navn)} style={{ ...KNAP, alignSelf: 'flex-start' }}>Ret</button>}
     </li>
   );
 }
 
 /** `valgt`: udgaven, linjerne står i (null = alt som én). `kunDenne`: kun den udgave, uden det, de andre har for sig selv. */
-export function LinjeListe({ input, egne, grundlag, valgt, kunDenne, antalUdgaver, gammelId, onGammel }: {
+export function LinjeListe({ input, egne, grundlag, valgt, kunDenne, antalUdgaver, gammelId, onGammel, evidens, onRet }: {
+  evidens: Samlet['evidens']; onRet: (l: RedaktionsLinje, knap: HTMLElement, navn: string) => void;
   input: UdgaveFaktaInput; egne: ReadonlySet<string>; valgt: string | null; kunDenne: boolean; antalUdgaver: number;
   gammelId: string; onGammel: (id: string) => void;
   grundlag: LaeserGrundlag | null; // gæsternes udgave af personen; null = de kan ikke se personen
 }) {
-  const alle = byggRedaktionsLinjer(input, valgt, egne);
-  // Den enkelte udgave viser kun sit eget: hverken »Kun i …« eller redaktionens oplysning på en anden udgaves række.
-  const linjer = kunDenne ? alle.filter((l) => l.kunI === null && l.visesForLaesere) : alle;
+  const linjer = redaktionsLinjer(input, egne, valgt, kunDenne);
   const laeserens = new Map(byggUdgaveFakta(input, valgt).linjer.map((l) => [l.noegle, l]));
   if (!linjer.length) return <p style={{ ...NOTE, margin: 0 }}>Ingen oplysninger.</p>;
   return (
     <ul style={LISTE}>
       {linjer.map((l) => (
-        <Linje key={l.noegle} l={l} laeser={l.visesForLaesere ? laeserens.get(l.noegle) : undefined}
+        <Linje key={l.noegle} l={l} onRet={rettemaalMedEvidens(tilRettelse(l, valgt, kunDenne), evidens).length ? (knap, navn) => onRet(l, knap, navn) : null} laeser={l.visesForLaesere ? laeserens.get(l.noegle) : undefined}
           grundlag={grundlag} input={input} valgt={valgt} kunDenne={kunDenne}
           flereUdgaver={antalUdgaver > 1} toUdgaver={antalUdgaver === 2} gammelId={gammelId} onGammel={onGammel} />
       ))}

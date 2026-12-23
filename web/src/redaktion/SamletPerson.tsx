@@ -1,7 +1,7 @@
 // Personen samlet på én side for redaktionen (#552, etape 2): alle trykte udgaver af samme person i læserens rækkefølge, med
 // bøgernes egne ord ved siden af. Siden viser; rettelserne sker gennem kontrakten med arbejdsbordet (Redaktion.tsx).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { leveaarForGruppe, type BioSourceVersionV2 } from '@daa/core';
+import { leveaarForGruppe, type BioSourceVersionV2, type RedaktionsLinje } from '@daa/core';
 import { Link } from '../Link';
 import { navigate } from '../router';
 import { HistorikPanel } from '../components/HistorikPanel';
@@ -19,9 +19,10 @@ import type { AppModel } from '../data/types';
 import { T } from '../theme';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Embeder, Godser } from './Forhold';
+import { HvadErGalt } from './HvadErGalt';
 import { laeserensUdgaver, laeserGrundlag, synligeRaekker } from './laeserneSer';
-import { LinjeListe } from './LinjeListe';
-import { findGruppe, hentPersonStatus, hentSamlet, type Gruppe, type PersonStatus, type Samlet } from './samletData';
+import { LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
+import { findGruppe, hentPersonStatus, hentSamlet, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
 import { KNAP, LINK, LISTE, Maerke, NOTE, Sektion } from './udseende';
 
 /** En skrivning, der er gennemført. `dryRun` sand = øvetilstand, intet er sendt. */
@@ -112,6 +113,17 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const navn = hentet?.status.find((s) => s.id === nyeste)?.navn ?? model.byId[nyeste].name;
   const udgaver = model.udgaver ?? [];
   const udgaveFor = (personId: string) => udgaver.find((u) => u.sourceId === model.udgaveForPersonRaekke?.[personId]) ?? null;
+  // Linjen, »Ret« er åben på. Den findes igen på nøglen eller et af faktaene, når siden er hentet på ny.
+  const [ret, setRet] = useState<{ nr: number; noegle: string; factIds: string[]; navn: string } | null>(null);
+  const udloeser = useRef<HTMLElement | null>(null);
+  const retNr = useRef(0);
+  useEffect(() => { // lukket: fokus tilbage til den »Ret«, der åbnede (efter dialogens egen tilbagegivelse)
+    if (ret) return;
+    if (udloeser.current?.isConnected) udloeser.current.focus();
+    udloeser.current = null;
+  }, [ret]);
+  const forsvundet = useRef(false);
+  useEffect(() => { if (forsvundet.current) { forsvundet.current = false; setRet(null); } });
 
   if (!hentet) {
     return (
@@ -133,6 +145,16 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const grundlag = input && laeserGrundlag({ input, bioVersions: detail.bioVersions, raekker: samlet.livsraekker, status, udgaver, egne: samlet.egne });
   const valgt = valgbare.some((u) => u.sourceId === valg) ? valg : null;
   const flere = kendte.length > 1 || valgbare.length > 1;
+  const linjer = input ? redaktionsLinjer(input, samlet.egne, valgt ?? standard, valgt !== null) : [];
+  const fundet = ret && (linjer.find((l) => l.noegle === ret.noegle) ?? linjer.find((l) => l.maal.some((m) => ret.factIds.includes(m.factId))));
+  const retLinje = fundet ? tilRettelse(fundet, valgt ?? standard, valgt !== null) : null;
+  forsvundet.current = ret !== null && !retLinje; // faktummet er væk: panelet lukkes
+  const aabnRet = (l: RedaktionsLinje, knap: HTMLElement, navn: string) => {
+    const factIds = rettemaalMedEvidens(l, samlet.evidens).map((m) => m.maal.factId);
+    if (ret?.noegle === l.noegle) return;
+    kontrakt.forladSikkert(() => { udloeser.current = knap; setRet({ nr: ++retNr.current, noegle: l.noegle, factIds, navn }); });
+  };
+  const panelVedSiden = retLinje !== null && !smal;
   const relationer = valgt === null ? samlet.relationer : samlet.relationer.filter((r) => { const u = udgaveFor(r.personId); return !u || u.sourceId === valgt; });
   const udgaveNavn = (personId: string) => (flere ? udgaveFor(personId)?.label ?? null : null);
   const ord = (detail.bioVersions as (typeof detail.bioVersions[number] & Partial<BioSourceVersionV2>)[])
@@ -142,13 +164,26 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const udenFor = status.filter((s) => s.upubliceret).map((s) => udgaveFor(s.id)?.label ?? 'en post uden udgave');
   const laeserNote = laeserId === nyeste ? null : `Gæster ser personen uden ${udenFor.join(' og ')}, som ikke er publiceret.`;
 
+  const boegernesOrd = (
+      <Sektion titel="Bøgernes egne ord">
+        {ord.length === 0 && <p style={{ ...NOTE, margin: 0 }}>Ingen biografi.</p>}
+        {ord.map((v, i) => (
+          <article key={v.recordRef ?? `${v.sourceLabel}:${i}`} style={{ marginBottom: 20, fontFamily: T.serif, fontSize: 16.5, lineHeight: 1.5, color: T.ink }}>
+            <h3 style={{ margin: '0 0 5px', fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{v.citationLabel || v.sourceLabel}</h3>
+            {v.kunRedaktion && <p style={{ ...NOTE, margin: '0 0 6px', color: T.bordeaux }}>Ikke udgivet — kun synlig for redaktionen.</p>}
+            <NarrativRenderer tekst={v.narrativeText} onPickPerson={(pid) => navigate(redaktionSamletPath(pid))} hrefFor={redaktionSamletPath} linkColor={T.bordeaux} inactiveColor={T.inkMuted} />
+          </article>
+        ))}
+      </Sektion>
+  );
+
   return (
-    <div style={SIDE}>
+    <div style={retLinje && smal ? { ...SIDE, paddingBottom: '62vh' } : SIDE}>
       <Hoved navn={navn} aar={leveaarForGruppe(samlet.livsraekker).aar} id={id} laeserId={laeserId} laeserNote={laeserNote} onGammel={onGammel}>
         {flere && (
           <div role="group" aria-label="Udgave" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[{ sourceId: null, label: 'Samlet' }, ...valgbare].map((u) => (
-              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => setValg(u.sourceId))}
+              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setRet(null); setValg(u.sourceId); })}
                 style={{ ...KNAP, borderColor: u.sourceId === valgt ? T.bordeaux : T.lineStrong, background: u.sourceId === valgt ? T.bordeaux : 'transparent', color: u.sourceId === valgt ? T.onBordeaux : T.inkSecondary }}>
                 {u.label}
               </button>
@@ -168,7 +203,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
       <div style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 3fr) minmax(0, 2fr)', gap: smal ? 0 : 34, alignItems: 'start' }}>
         <div>
           <Sektion titel="Liv">
-            {input ? <LinjeListe input={input} egne={samlet.egne} grundlag={grundlag} valgt={valgt ?? standard} kunDenne={valgt !== null} antalUdgaver={flere ? valgbare.length : 1} gammelId={nyeste} onGammel={onGammel} />
+            {input ? <LinjeListe input={input} egne={samlet.egne} grundlag={grundlag} valgt={valgt ?? standard} kunDenne={valgt !== null} antalUdgaver={flere ? valgbare.length : 1} gammelId={nyeste} onGammel={onGammel} evidens={samlet.evidens} onRet={aabnRet} />
               : <p style={{ ...NOTE, margin: 0, color: T.danger }}>Fakta kunne ikke hentes.</p>}
             {input && detail.stederUkendt && <p style={{ ...NOTE, color: T.danger }}>Stederne kunne ikke hentes, så de mangler på linjerne.</p>}
           </Sektion>
@@ -177,16 +212,14 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           <Sektion titel="Godser"><Godser relationer={relationer} udgaveNavn={udgaveNavn} /><GammelLink id={nyeste} onGammel={onGammel}>Tilføj eller ret godser i den gamle visning</GammelLink></Sektion>
           <Sektion titel="Billeder, tidslinje og historier"><GammelLink id={nyeste} onGammel={onGammel}>Se dem i den gamle visning</GammelLink></Sektion>
         </div>
-        <Sektion titel="Bøgernes egne ord">
-          {ord.length === 0 && <p style={{ ...NOTE, margin: 0 }}>Ingen biografi.</p>}
-          {ord.map((v, i) => (
-            <article key={v.recordRef ?? `${v.sourceLabel}:${i}`} style={{ marginBottom: 20, fontFamily: T.serif, fontSize: 16.5, lineHeight: 1.5, color: T.ink }}>
-              <h3 style={{ margin: '0 0 5px', fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{v.citationLabel || v.sourceLabel}</h3>
-              {v.kunRedaktion && <p style={{ ...NOTE, margin: '0 0 6px', color: T.bordeaux }}>Ikke udgivet — kun synlig for redaktionen.</p>}
-              <NarrativRenderer tekst={v.narrativeText} onPickPerson={(pid) => navigate(redaktionSamletPath(pid))} hrefFor={redaktionSamletPath} linkColor={T.bordeaux} inactiveColor={T.inkMuted} />
-            </article>
-          ))}
-        </Sektion>
+        {/* Mens der rettes, følger formularen og bogens ord med ned ad siden. Uden formular er ordene gitterets egen spalte. */}
+        {ret && retLinje ? (
+          <div style={panelVedSiden ? { position: 'sticky', top: 0, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto' } : undefined}>
+            <HvadErGalt key={ret.nr} navn={ret.navn} linje={retLinje} samlet={samlet} kontrakt={kontrakt}
+              onGemt={async () => setRet(null)} onLuk={() => setRet(null)} onGammel={onGammel} />
+            {boegernesOrd}
+          </div>
+        ) : boegernesOrd}
       </div>
       <Historik gruppe={gruppe} kontrakt={kontrakt} raekke={historikRaekke} udgaveNavn={(pid) => udgaveFor(pid)?.label ?? 'Uden udgave'} />
     </div>

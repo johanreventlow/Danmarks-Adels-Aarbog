@@ -92,6 +92,21 @@ function importeretVaerdi(row: PersonKvalitetsarkRow, felt: OcrFelt): string | n
   return (raw as ImporteretValue).value ?? null;
 }
 
+/** `p_korrigeret` til red_ret_ocr_felt: navn og køn som værdi; en dato som tekst med de grænser, den kan læses til. */
+export function ocrKorrigeret(felt: OcrFelt, udkast: string): Record<string, unknown> {
+  if (felt === 'navn') return { value: udkast.trim() };
+  if (felt === 'koen') return { value: udkast };
+  const info = normaliserOcrDato(udkast);
+  return {
+    raw: udkast.trim(),
+    min: info.understood ? info.min : null,
+    max: info.understood ? info.max : null,
+    qualifier: info.understood ? info.qualifier : null,
+    calendar: 'gregoriansk',
+    certainty: info.understood ? info.certainty : null,
+  };
+}
+
 function displayEllerStreg(v: string | null | undefined): string {
   return v ?? '—';
 }
@@ -184,20 +199,6 @@ export function OcrKildepanel({
     }
   }
 
-  function korrigeretPayload(): Record<string, unknown> {
-    if (felt === 'navn') return { value: udkast.trim() };
-    if (felt === 'koen') return { value: udkast };
-    const info = datoInfo!;
-    return {
-      raw: udkast.trim(),
-      min: info.understood ? info.min : null,
-      max: info.understood ? info.max : null,
-      qualifier: info.understood ? info.qualifier : null,
-      calendar: 'gregoriansk',
-      certainty: info.understood ? info.certainty : null,
-    };
-  }
-
   function kanGemmeRettelse(): boolean {
     if (proevekoersel || busy || !kanRettes) return false;
     if (udkast.trim() === '') return false;
@@ -219,7 +220,7 @@ export function OcrKildepanel({
         recordKey: activeRow.recordKey as string,
         felt,
         inputFingerprint: inputFingerprint as string,
-        korrigeret: status === 'rettet' ? korrigeretPayload() : null,
+        korrigeret: status === 'rettet' ? ocrKorrigeret(felt, udkast) : null,
         status,
       });
       setRefreshedRow(null); // kalderen har nu erstattet rækken med den gemte; den tidligere opfriskede er forældet

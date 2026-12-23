@@ -18,37 +18,40 @@ function kildeIds(o: Oplysning): { ids: number[]; fritekst: boolean } {
 
 // Formen følger feltet (DATE_FELT → date_raw, ellers vaerdi_tekst), ikke hvad påstanden tilfældigvis bærer: en titel
 // kan have både tekst og dato (183 i prod, målt 2026-11-20), og den skal rettes som tekst.
-function formensVaerdi(f: FeltEvidens, o: Oplysning): string | null | undefined {
-  return DATE_FELT.has(f.felt) ? o.dateRaw : o.vaerdiTekst;
+export type LaesefejlForm = 'tekst' | 'dato';
+// Feltets egen form; en kalder, der lader redaktøren vælge mellem tekst og dato, giver formen med.
+export const feltetsForm = (f: FeltEvidens): LaesefejlForm => (DATE_FELT.has(f.felt) ? 'dato' : 'tekst');
+function formensVaerdi(f: FeltEvidens, o: Oplysning, form = feltetsForm(f)): string | null | undefined {
+  return form === 'dato' ? o.dateRaw : o.vaerdiTekst;
 }
 
 // Importeret kildepåstand med præcis én kilde og ingen fritekst-citation (samme regel som RPC'en), og formens
 // kolonne findes på påstanden.
-export function kanRetteLaesefejl(f: FeltEvidens, o: Oplysning): boolean {
+export function kanRetteLaesefejl(f: FeltEvidens, o: Oplysning, form?: LaesefejlForm): boolean {
   if (o.uforanderlig === false || o.vaerdiTekst === undefined || o.dateRaw === undefined) return false;
-  if (formensVaerdi(f, o) == null) return false;
+  if (formensVaerdi(f, o, form) == null) return false;
   const { ids, fritekst } = kildeIds(o);
   return ids.length === 1 && !fritekst;
 }
 
 // Formularens startværdi: den kolonne, rettelsen skriver.
-export function laesefejlStartvaerdi(f: FeltEvidens, o: Oplysning): string {
-  return formensVaerdi(f, o) ?? '';
+export function laesefejlStartvaerdi(f: FeltEvidens, o: Oplysning, form?: LaesefejlForm): string {
+  return formensVaerdi(f, o, form) ?? '';
 }
 
 // null = intet at sende: kan ikke rettes, mangler rå kolonner, tom/uændret værdi, eller dato der ikke kan fortolkes
 // og ikke er bekræftet.
 export function byggOcrPaastand(
-  f: FeltEvidens, o: Oplysning, ny: string, bekraeftUfortolkelig: boolean,
+  f: FeltEvidens, o: Oplysning, ny: string, bekraeftUfortolkelig: boolean, form = feltetsForm(f),
 ): OcrPaastandArgs | null {
-  if (!kanRetteLaesefejl(f, o)) return null;
+  if (!kanRetteLaesefejl(f, o, form)) return null;
   const vaerdi = ny.trim();
   if (vaerdi === '') return null;
   const p_forventet = {
     fact_id: f.factId, faktatype: f.faktatype, vaerdi_tekst: o.vaerdiTekst, date_raw: o.dateRaw,
     valgt_assertion_id: f.konklusionAssertionId, citation_sources: kildeIds(o).ids,
   };
-  if (DATE_FELT.has(f.felt)) {
+  if (form === 'dato') {
     if (o.dateRaw == null || vaerdi === o.dateRaw) return null;
     const info = normaliserOcrDato(vaerdi);
     if (!info.understood && !bekraeftUfortolkelig) return null;
