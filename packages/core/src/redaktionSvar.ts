@@ -1,28 +1,41 @@
 // Redaktionens svar »jeg har en bedre oplysning« og »tilføj« (#552): hvilken række rammes, og hvad ser læserne bagefter?
 // Faktatyper er databasens stavemåde (»død«, »fødsel«, »navn«, »titel«); siden omsætter selv til feltnøgler.
-import type { RedaktionsLinje, Rettemaal, Udgave } from './editionFacts';
+import { erAdelsTitel } from './adelsTitler';
+import { byggUdgaveFakta } from './editionFacts';
+import type { RedaktionsLinje, Rettemaal, Udgave, UdgaveFaktaInput } from './editionFacts';
 import { leveaarVirkning } from './leveaar';
 import type { LivsRaekke, Mistet } from './leveaar';
+import type { PublicPersonFactRow } from './personFacts';
 
 export type BedreMaal =
   | { slags: 'ret'; personId: string; factId: string; assertionId: string; udgave: Udgave | null }
   | { slags: 'opret'; personId: string; faktatype: string }
   | { slags: 'vaelg'; maal: Rettemaal[] } // flere mulige mål: redaktøren vælger og kalder igen med valgtFactId
-  | { slags: 'lukket'; grund: 'egen' | 'omstridt' | 'uden-valg' };
+  | { slags: 'lukket'; grund: 'egen' | 'omstridt' | 'uden-valg' | 'findes-paa-nyeste' };
 
-export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string, valgtFactId?: string): BedreMaal {
+// `alt` = alle personens linjer og rækker: en fødsel eller død, den nyeste række allerede har, må aldrig oprettes igen.
+export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string,
+  alt: { linjer: RedaktionsLinje[]; rows: PublicPersonFactRow[] }, valgtFactId?: string): BedreMaal {
   if (l.spaerret) return { slags: 'lukket', grund: l.spaerret };
-  let kandidater: Rettemaal[];
+  let kandidater = l.maal.filter((m) => m.personId === nyesteId);
+  // fødsel/død uden mål på den nyeste, som alligevel har faktummet: målene findes i typens andre linjer
+  const andetSted = !kandidater.length && (l.faktatype === 'fødsel' || l.faktatype === 'død')
+    && alt.rows.some((r) => String(r.person_id) === nyesteId && r.faktatype === l.faktatype);
+  if (andetSted) {
+    const paaNyeste = [l, ...alt.linjer.filter((x) => x.faktatype === l.faktatype)].flatMap((x) => x.maal)
+      .filter((m) => m.personId === nyesteId);
+    // ét mål pr. faktum, selv om det står på flere linjer
+    kandidater = [...new Map(paaNyeste.map((m) => [m.factId, m])).values()];
+  }
   if (valgtFactId !== undefined) {
-    const valgt = l.maal.find((m) => m.factId === valgtFactId);
+    const valgt = [...l.maal, ...(andetSted ? kandidater : [])].find((m) => m.factId === valgtFactId);
     if (!valgt) throw new Error(`Faktum ${valgtFactId} står ikke på linjen ${l.noegle}`);
     kandidater = [valgt];
-  } else {
-    kandidater = l.maal.filter((m) => m.personId === nyesteId);
-    if (!kandidater.length) {
-      if (l.faktatype === 'fødsel' || l.faktatype === 'død') return { slags: 'opret', personId: nyesteId, faktatype: l.faktatype };
-      kandidater = l.maal;
-    }
+  } else if (andetSted) {
+    if (!kandidater.length) return { slags: 'lukket', grund: 'findes-paa-nyeste' };
+  } else if (!kandidater.length) {
+    if (l.faktatype === 'fødsel' || l.faktatype === 'død') return { slags: 'opret', personId: nyesteId, faktatype: l.faktatype };
+    kandidater = l.maal;
   }
   if (kandidater.length !== 1) return { slags: 'vaelg', maal: kandidater };
   const [m] = kandidater;
@@ -44,33 +57,144 @@ export const LAESER_TEKST: Record<LaeserVirkning, string> = {
   'ikke-endnu': 'Læserne ser den ikke endnu',
 };
 
-// Hvor læserne ser det NYE svar, og hvilke slags oplysninger årene ved navnet holder op med at vise. `raekker` er
-// personens rækker før svaret, i vilkårlig orden. En rettet oplysning kommer ikke på siden, hvor linjen viser bogens
-// egne ord; en ny gør, men kun på den nyeste række (en ældres vises først under den udgave).
-// Kendt grænse: bygger den hidtidige oplysning ikke på en udgave (fx kun en kirkebog), ser læserne også den rettede på
-// siden. Det kan inputtet ikke afgøre, så svaret nævner kun årene.
+// Redaktørens svar, før det gemmes. `factId` er null ved `opret`. Fødsel og død vises ved navnet med `dato.raw`
+// (visning_foedt og visning_doed læser kun date_raw), ikke med `vaerdiTekst` eller grænserne. `erstatEgen`: den hidtil
+// valgte påstand er redaktørens egen og forsvinder.
+export type NyPaastand = {
+  slags: 'ret' | 'opret'; personId: string; factId: string | null; faktatype: string;
+  vaerdiTekst: string | null; dato: { raw: string; min: string | null; max: string | null } | null;
+  kilde: { sourceId: number | null; sideTrykt: string; bogensOrd: boolean | null; note: string }; erstatEgen: boolean;
+};
+
+const NY_ID = 'ny';
+// faktum-id'et for et nyt faktum: efter alle kendte, som databasens løbenummer
+const NYT_FAKTUM = String(Number.MAX_SAFE_INTEGER);
+
+// Trykt side, som red_kildecitation gemmer og public_person_facts viser den: uden mellemrum og foranstillede nuller.
+function tryktSide(side: string): string | null {
+  const s = side.replace(/\s/gu, '').replace('–', '-');
+  if (!s) return null;
+  const [a, b] = s.split('-').map((x) => x.replace(/^0+/, ''));
+  return b == null || a === b ? a : `${a}-${b}`;
+}
+
+// Rækken, `public_person_facts` giver efter red_opret_fakta / red_edit_oplysning. Kildens navn kendes kun for udgaver
+// og kilder, der allerede står på personen.
+function nyRaekke(input: UdgaveFaktaInput, ny: NyPaastand): PublicPersonFactRow {
+  let gammel: PublicPersonFactRow | undefined;
+  if (ny.slags === 'ret') {
+    const faktum = input.rows.filter((r) => String(r.fact_id) === ny.factId);
+    if (!faktum.length) throw new Error(`Faktum ${ny.factId} findes ikke blandt personens oplysninger`);
+    gammel = faktum.find((r) => r.chosen) ?? faktum[0];
+  }
+  const { sourceId, bogensOrd, sideTrykt } = ny.kilde;
+  const udgave = input.udgaver.find((u) => u.sourceId === String(sourceId));
+  // #564: uden ny datotekst arver den rettede påstand datoen; grænserne skiftes kun med teksten eller når de manglede
+  const nyTekst = ny.dato != null && ny.dato.raw !== gammel?.date_raw;
+  const nyeGraenser = nyTekst || (gammel?.date_min == null && gammel?.date_max == null && ny.dato != null);
+  return {
+    person_id: ny.personId, fact_id: gammel?.fact_id ?? NYT_FAKTUM, faktatype: ny.faktatype,
+    conclusion_status: gammel?.conclusion_status ?? 'afklaret', assertion_id: NY_ID, chosen: true,
+    vaerdi_tekst: ny.vaerdiTekst,
+    date_raw: ny.dato?.raw ?? gammel?.date_raw ?? null,
+    date_min: (nyeGraenser ? ny.dato?.min : gammel?.date_min) ?? null,
+    date_max: (nyeGraenser ? ny.dato?.max : gammel?.date_max) ?? null,
+    date_qualifier: nyeGraenser ? null : gammel?.date_qualifier ?? null,
+    date_certainty: nyTekst ? null : gammel?.date_certainty ?? null,
+    source_id: sourceId,
+    source_label: sourceId == null ? null
+      : udgave?.label ?? input.rows.find((r) => String(r.source_id) === String(sourceId))?.source_label ?? 'Ny kilde',
+    side: sourceId == null ? null : tryktSide(sideTrykt),
+    record_ref: null, record_label: null, citation_label: null,
+    // #389: uden kilde er der ingen »vurdering«; ellers er det kun udgaven med bogens ord
+    udgavens_ord: sourceId == null || (udgave != null && bogensOrd === true),
+  };
+}
+
+// Inputtet, som det ser ud, når svaret er gemt.
+export function medNyPaastand(input: UdgaveFaktaInput, ny: NyPaastand): UdgaveFaktaInput {
+  const raekke = nyRaekke(input, ny);
+  const paaFaktum = (r: PublicPersonFactRow) => String(r.fact_id) === String(raekke.fact_id);
+  const gammelId = ny.erstatEgen ? input.rows.find((r) => paaFaktum(r) && r.chosen)?.assertion_id : undefined;
+  const rows = input.rows
+    .filter((r) => !(paaFaktum(r) && gammelId !== undefined && r.assertion_id === gammelId))
+    .map((r) => (paaFaktum(r) ? { ...r, chosen: false } : r));
+  // en påstand uden kilde kendes på sin note (web's fetchFritekstKilde)
+  const note = ny.kilde.sourceId == null ? ny.kilde.note.trim() && ny.kilde.note : '';
+  return {
+    ...input, rows: [...rows, raekke],
+    fritekstKilde: note ? { ...input.fritekstKilde, [NY_ID]: [note] } : input.fritekstKilde,
+  };
+}
+
+// Ændrer svaret noget på siden, når den åbner på udgaven `valgt`? Interne id'er tæller ikke.
+export function sesPaaSiden(input: UdgaveFaktaInput, ny: NyPaastand, valgt: string | null): boolean {
+  const vist = (i: UdgaveFaktaInput) =>
+    JSON.stringify(byggUdgaveFakta(i, valgt), (k: string, v: unknown) => (k === 'noegle' || k === 'assertionId' ? undefined : v));
+  return vist(input) !== vist(medNyPaastand(input, ny));
+}
+
+// private.person_visnings_fakt: faktummet, rækkens navn, titel, fødsel eller død tages fra.
+function visningsFaktum(rows: PublicPersonFactRow[], personId: string, faktatype: string): string | undefined {
+  const rang = new Map<string, number[]>();
+  for (const r of rows) {
+    if (String(r.person_id) !== personId || r.faktatype !== faktatype) continue;
+    const id = String(r.fact_id);
+    const k = rang.get(id) ?? [0, 0, 0, Number(r.fact_id)];
+    if (r.chosen) {
+      const afklaret = r.conclusion_status === 'afklaret';
+      const vaerdi = faktatype === 'fødsel' || faktatype === 'død' ? r.date_raw : r.vaerdi_tekst;
+      k[0] = Number(afklaret && vaerdi != null);
+      k[1] = Number(afklaret);
+      k[2] = Number(faktatype === 'titel' && erAdelsTitel(r.vaerdi_tekst ?? ''));
+    }
+    rang.set(id, k);
+  }
+  return [...rang].sort(([, a], [, b]) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2] || a[3] - b[3])[0]?.[0];
+}
+
+const VISNINGSTYPER: ReadonlySet<string> = new Set(['navn', 'titel', 'fødsel', 'død']);
+
+// Hvor læserne ser det NYE svar, og hvilke slags oplysninger årene ved navnet holder op med at vise. `input` og
+// `raekker` er personen før svaret (rækkerne i vilkårlig orden); `valgt` er den udgave, siden åbner på.
 export function laeserVirkning(a: {
-  slags: 'ret' | 'opret'; faktatype: string; personId: string; nyesteId: string; nyesteHarTitel: boolean;
-  vaerdi: string; dato: { min: string | null; max: string | null } | null; raekker: LivsRaekke[];
+  ny: NyPaastand; input: UdgaveFaktaInput; valgt: string | null; nyesteId: string; nyesteHarTitel: boolean;
+  raekker: LivsRaekke[];
 }): { virkning: LaeserVirkning; mistet: Mistet[] } {
-  for (const id of [a.personId, a.nyesteId]) {
+  const { ny, nyesteId } = a;
+  for (const id of [ny.personId, nyesteId]) {
     if (!a.raekker.some((r) => r.id === id)) throw new Error(`Række ${id} er ikke blandt personens rækker`);
   }
-  // leveårene regnes med den kanoniske (nyeste) række først
-  const raekker = [...a.raekker].sort((x, y) => Number(y.id === a.nyesteId) - Number(x.id === a.nyesteId));
-  const felt = a.faktatype === 'fødsel' ? 'foedsel' : a.faktatype === 'død' ? 'doed' : null;
-  // alle andre daterede oplysninger kan flytte floruit (regen_person_floruit), også en navne- eller titeldato
-  const { aendret, mistet } = leveaarVirkning(raekker, felt
-    ? { id: a.personId, felt, vaerdi: a.vaerdi }
-    : { id: a.personId, felt: 'anden-dato', slags: a.slags, min: a.dato?.min ?? null, max: a.dato?.max ?? null });
-  const paaNyeste = a.personId === a.nyesteId;
+  const t = ny.faktatype;
+  const efter = medNyPaastand(a.input, ny).rows;
+  const raekke = efter.find((r) => r.assertion_id === NY_ID)!;
+  const side = sesPaaSiden(a.input, ny, a.valgt);
+  const vises = !VISNINGSTYPER.has(t) || visningsFaktum(efter, ny.personId, t) === String(raekke.fact_id);
+  // et navn, en fødsel eller en død, rækken ikke viser øverst, flytter hverken navn eller år
+  if (!vises && t !== 'titel') return { virkning: side ? 'side' : 'ikke-endnu', mistet: [] };
 
+  const felt = t === 'fødsel' ? 'foedsel' : t === 'død' ? 'doed' : null;
+  // en rettelse med samme grænser som før flytter ikke floruit
+  const gammel = ny.slags === 'ret' ? a.input.rows.find((r) => String(r.fact_id) === ny.factId && r.chosen) : undefined;
+  const sammeGraenser = !!gammel && gammel.date_min === raekke.date_min && gammel.date_max === raekke.date_max;
+  const dateret = felt ? Boolean(ny.dato?.raw.trim()) : Boolean(ny.dato?.min || ny.dato?.max) && !sammeGraenser;
+  // leveårene regnes med den kanoniske (nyeste) række først
+  const raekker = [...a.raekker].sort((x, y) => Number(y.id === nyesteId) - Number(x.id === nyesteId));
+  // alle andre daterede oplysninger kan flytte floruit (regen_person_floruit), også en navne- eller titeldato
+  const { aendret, mistet }: { aendret: boolean | 'maaske'; mistet: Mistet[] } = !dateret
+    ? { aendret: false, mistet: [] }
+    : leveaarVirkning(raekker, felt
+      ? { id: ny.personId, felt, vaerdi: ny.dato!.raw }
+      : { id: ny.personId, felt: 'anden-dato', slags: ny.slags, min: raekke.date_min, max: raekke.date_max });
+
+  const paaNyeste = ny.personId === nyesteId;
+  const harTekst = Boolean(ny.vaerdiTekst?.trim());
   let virkning: LaeserVirkning;
-  if (a.faktatype === 'navn') virkning = paaNyeste ? 'navn' : 'ikke-endnu';
-  else if (a.faktatype === 'titel') virkning = paaNyeste || !a.nyesteHarTitel ? 'titel' : 'ikke-endnu';
+  if (t === 'navn' && harTekst && paaNyeste) virkning = 'navn';
+  else if (t === 'titel' && harTekst && vises && (paaNyeste || !a.nyesteHarTitel)) virkning = 'titel';
   else if (aendret === 'maaske') virkning = 'leveaar-maaske';
-  else if (a.slags === 'opret' && paaNyeste) virkning = aendret ? 'side-og-leveaar' : 'side';
-  else virkning = aendret ? 'leveaar' : 'ikke-endnu';
+  else if (aendret) virkning = side ? 'side-og-leveaar' : 'leveaar';
+  else virkning = side ? 'side' : 'ikke-endnu';
   return { virkning, mistet };
 }
 
