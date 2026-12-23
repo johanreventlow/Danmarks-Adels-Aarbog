@@ -147,6 +147,7 @@ def test_main_giver_flaget_videre_og_l1a_koerer_ogsaa_mod_kopien(tmp_path, monke
     _vagter_fra(monkeypatch)
     m = Miljoe(tmp_path)
     monkeypatch.setattr(rc, "standard_gate", Gate())
+    write(tmp_path / rc.L1A_MAAL, {**MAAL, "lokal_kopi": bool(flag)})   # mappen hører til den samme kørselsform
     kalderens, lokale = (Psql(IMPORT_ID), Runner()), (Psql(IMPORT_ID), Runner())
     monkeypatch.setattr(rc, "lokal_kopi_kald", lambda: lokale)
     kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--dry-run", "--rygrad", "--afgoerelser", str(m.afg),
@@ -170,8 +171,8 @@ def _oevelse(tmp_path, monkeypatch):
 
 
 def _kun_tilstand(p, r, g):
-    """Kun tilstanden er læst: ingen udvælger, registrering, runner eller gate."""
-    return [k[0] for k in p.kald] == ["rygrad_tilstand.sql"] and r.kald == [] and g.kald == []
+    """Kun tilstanden (og i main databasens identitet) er læst: ingen udvælger, registrering, runner eller gate."""
+    return [k[0] for k in p.kald if k[0] != rc.MAAL_SQL] == ["rygrad_tilstand.sql"] and r.kald == [] and g.kald == []
 
 
 @pytest.mark.parametrize("vagter", [False, True])   # også efter projektejerens ja må øvelsens tilstand ikke bruges

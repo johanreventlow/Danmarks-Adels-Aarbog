@@ -560,6 +560,10 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   bruge øvelsens svar i prod. `rygrad/k<n>/maal.json` rummer nu base, basens oid, serverens `system_identifier` og om `--lokal-kopi` var givet; det kontrolleres, før noget læses eller skrives (også før
   L1a), og igen før hver autorisation. Afvigelse eller manglende binding: `KAEDE_FROSSEN_AFVIGER`, ingen opgradering. Vagten ved gaten ser desuden ikke længere på `index.json`: uden flag og uden ja går
   `--apply` aldrig forbi led A, heller ikke med en gate uden kandidater. Gendannes prod fra en backup, kan oid eller `system_identifier` skifte, og så stopper kæden også; det er tilsigtet.
+- **Alle forbindelser rammer samme database (review af e83fb713, 23/12).** `main` spørger databasen, hvem den er (`maal.sql`), før L1a, og hvert runnerkald bærer svaret
+  (`--forventet-maal`); `apply_reimport.R` sammenligner på hver ny forbindelse, også i prøven, og stopper med `KAEDE_MAAL_AFVIGER`. Uden `--lokal-kopi` læser Rscript `~/.Renviron`: den må gerne
+  give runneren adgangskoden, men ikke en anden base. Gaten (node) får ingen forbindelse. L1a's første `--apply` binder også selve kædemappen (`l1a-maal.json`), med eller uden `--rygrad`; en tør
+  kørsel binder ikke, og en brugt mappe uden filen afvises (`KAEDE_FROSSEN_AFVIGER`).
 - **Gemte slægtled og bognumre (#622 trin 3, §109) ændrer ikke kædens forudsætninger.** De tre nye tabeller er klassificeret i `creation_import_tabelklasse()`, skrives uden om importens skriveliste og
   har ingen fremmednøgle til `person`, så de hverken spærrer for fortrydelse eller tæller som en fremmed ændring. Hver importbatch bygger dem om ved commit (målt til 55-148 ms i #622's design). Efterprøvet i
   `test-import-tillaeg.py`: efter kæden er de præcis det, beregningen giver; efter fortrydelsen er de som før importen; kørsel 2 giver samme antal.
@@ -668,8 +672,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 Formålet er **kun tal**: hvor mange kort projektejeren får, og hvad der ville standse den rigtige kørsel. Intet svar herfra genbruges. Controlleren kører den fra repo-roden; mapper og logge er 0700/0600
 uden for repoet (`KAEDE_MAPPE_I_GIT` stopper en kædemappe i et repo, der ikke ignorerer den), og bogens tekst må hverken i chat, commits eller issues. **Rør ikke prod**, `ie_l1a_*` eller andres baser.
 
-**Øvelsens kædemappe genbruges aldrig til prod.** Hele mappen (`rygrad/`, autorisationer, svar) hører til kopien. Den rigtige kørsel starter i en ny, tom mappe. Kæden afviser øvelsens frosne mappe mod prod
-(`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de filer, kæden ikke kan kende igen: pakken med foreløbige svar og `rygrad-autorisationer.json`.
+**Øvelsens kædemappe genbruges aldrig til prod.** Hele mappen (`rygrad/`, autorisationer, svar) hører til kopien. Den rigtige kørsel starter i en ny, tom mappe. Kæden afviser øvelsens mappe mod prod, også når
+kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de filer, kæden ikke kan kende igen: pakken med foreløbige svar og `rygrad-autorisationer.json`.
 
 1. **Kopi.** Restore det seneste dump fra efter §109 (`slaegtled-gemt-622`) til en ny base `l1bm_<dato>`. Sæt `PGHOST=/tmp`, `PGPORT=5432`, `PGDATABASE=l1bm_<dato>` og `DAA_REIMPORT_ACTOR_ID`, og intet andet `PG*`. Kør
    `ANALYZE`; en frisk restore har ingen statistik. Alle kald af `run_import_chain.py` og `byg_godkendelse_input.py` nedenfor får `--lokal-kopi`.

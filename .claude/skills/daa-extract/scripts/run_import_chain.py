@@ -449,6 +449,46 @@ def lokal_kopi_kald() -> "tuple[PsqlKalder, Runner]":
     return partial(standard_psql, lokal=miljoe), partial(standard_runner, lokal=miljoe)
 
 
+MAAL_SQL = "maal.sql"
+MAAL_FELTER = {"base", "base_oid", "system_identifier"}
+L1A_MAAL = "l1a-maal.json"   #: ved kædefilen: den database og kørselsform, L1a's første --apply i mappen ramte
+
+
+def _maal_gyldigt(maal: Any) -> bool:
+    return isinstance(maal, dict) and set(maal) == MAAL_FELTER and all(isinstance(v, str) and v for v in maal.values())
+
+
+def _laes_maal(psql: PsqlKalder) -> dict:
+    """Den database, psql svarer fra: {base, base_oid, system_identifier}."""
+    maal = _psql_json(psql, HER / MAAL_SQL, {}, "KAEDE_TILSTAND_UGYLDIG", "databasens identitet")
+    _krav(_maal_gyldigt(maal), "KAEDE_TILSTAND_UGYLDIG", "databasens identitet")
+    return maal
+
+
+def _bundet_runner(runner: Runner, maal: dict) -> Runner:
+    """Hvert runnerkald, også prøven, bærer den database, psql svarede fra. Runneren sammenligner selv på hver ny forbindelse, før den bruges
+    (KAEDE_MAAL_AFVIGER): ~/.Renviron overskriver miljøet for Rscript, men ikke et argument."""
+    flag = ["--forventet-maal", json.dumps({k: maal[k] for k in sorted(MAAL_FELTER)}, separators=(",", ":"))]
+    return lambda argv: runner([*argv, *flag])
+
+
+def _bind_l1a(basis: Path, maal: dict, skriv: bool) -> None:
+    """Kædemappen hører til den database og kørselsform, L1a's første --apply ramte (som maal.json for L1b's frosne trin). En mappe, hvor S4 kan
+    være anvendt, men uden binding, opgraderes ikke. Fejlen nævner kun felternes navne."""
+    sti = basis / L1A_MAAL
+    if sti.exists():
+        gemt = _laes_json(sti, "KAEDE_FROSSEN_AFVIGER")
+        _krav(isinstance(gemt, dict) and set(gemt) == set(maal), "KAEDE_FROSSEN_AFVIGER", f"{L1A_MAAL} er ugyldig")
+        afviger = sorted(k for k in maal if gemt[k] != maal[k])
+        _krav(not afviger, "KAEDE_FROSSEN_AFVIGER", f"kædemappen er brugt mod en anden database eller i en anden kørselsform ({', '.join(afviger)} afviger); "
+              "brug en ny kædemappe til dette mål")
+        return
+    _krav(not (basis / KRYDSTJEK_BUNDET).exists(), "KAEDE_FROSSEN_AFVIGER", f"kædemappen er brugt før, men har ingen {L1A_MAAL} og kan ikke bindes til en database; "
+          "brug en ny kædemappe")
+    if skriv:
+        _skriv_afledt(sti, json.dumps(maal, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+
+
 def _runner_resultat(stdout: str) -> dict:
     """Runnerens JSON-uddata (hele stdout eller det sidste JSON-objekt)."""
     try:
@@ -1203,8 +1243,7 @@ def _laes_tilstand(psql: PsqlKalder, import_id: str) -> dict:
     """Importens kørsel og status og den database, der svarer: {import_id, koersel, status, maal}."""
     t = _psql_json(psql, HER / "rygrad_tilstand.sql", {"import_id": import_id}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
     _krav(isinstance(t, dict) and set(t) == {"import_id", "koersel", "status", "maal"} and t["import_id"] == import_id
-          and _heltal(t["koersel"]) and t["koersel"] > 0 and isinstance(t["status"], str) and isinstance(t["maal"], dict)
-          and set(t["maal"]) == {"base", "base_oid", "system_identifier"} and all(isinstance(v, str) and v for v in t["maal"].values()),
+          and _heltal(t["koersel"]) and t["koersel"] > 0 and isinstance(t["status"], str) and _maal_gyldigt(t["maal"]),
           "KAEDE_TILSTAND_UGYLDIG")
     return t
 
@@ -2077,7 +2116,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     if tilstand["status"] == "skrevet":   # en genkørsel efter red_import_skrevet: intet at gøre
         return {"status": "faerdig", "trin": [], "allerede_skrevet": True}
     _krav(tilstand["status"] in IMPORT_STATUS_TILLADT, "KAEDE_IMPORT_STATUS", f"importens status er {tilstand['status']!r}")
-    r = _Rygrad(basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"], tilstand["maal"], filer={
+    r = _Rygrad(basis, kaede, modus, _bundet_runner(runner, tilstand["maal"]), psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"], tilstand["maal"], filer={
         "s3_manifester": [Path(x) for x in s3_manifester], "godkendelse_input": (godkendelse_input, godkendelse_input_sha),
         "relationspersona": (relationspersona_manifest, relationspersona_manifest_sha)}, lokal_kopi=lokal_kopi)
     for nr, trin in enumerate(RYGRAD_TRIN):
@@ -2147,10 +2186,12 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
         _tjek_privat_mappe(Path(args.kaede).parent)
         if args.lokal_kopi:   # også L1a-delen, så hele kørslen kun kan ramme kopien
             psql, runner = lokal_kopi_kald()
+        maal = {**_laes_maal(psql), "lokal_kopi": args.lokal_kopi}
+        _bind_l1a(Path(args.kaede).parent, maal, skriv=args.apply)
         if args.rygrad and _er_skrevet(Path(args.kaede), psql, args.lokal_kopi):
             print(json.dumps({"status": "faerdig", "trin": [], "allerede_skrevet": True}, ensure_ascii=False, indent=2))
             return EXIT["faerdig"]
-        resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner, psql=psql,
+        resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=_bundet_runner(runner, maal), psql=psql,
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
                               s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256,
                               krydstjek_afgoerelser=args.krydstjek_afgoerelser,

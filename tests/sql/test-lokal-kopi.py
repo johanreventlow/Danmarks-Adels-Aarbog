@@ -133,6 +133,25 @@ def main():
         krav(veje == {"socket"} and baser == {"opdigtet_kopi"}, f"~/.Renviron flyttede runneren: {veje} {baser} {fejl[-300:]}")
         ok("~/.Renviron og ~/.Rprofile kan ikke flytte runnerens forbindelse (de gør det uden flaget)")
 
+        # 2b. uden flaget (vejen til prod) bærer hvert runnerkald den database, psql svarede for: ~/.Renviron må gerne give runneren sin forbindelse,
+        # men ikke til en anden base. R_ENVIRON_USER står for ~/.Renviron, så ingen rigtig fil læses.
+        (tmp / "hjem" / ".Rprofile").unlink()   # ellers bestemmer den stadig basen
+        renviron = tmp / "renviron"
+        os.environ["R_ENVIRON_USER"] = str(renviron)
+        maal = rc._laes_maal(rc.standard_psql)
+        bundet = rc._bundet_runner(rc.standard_runner, maal)
+        renviron.write_text("PGDATABASE=opdigtet_kopi\n", encoding="utf-8")
+        kode, _, fejl = bundet(argv)
+        krav(kode != 0 and "KAEDE_MAAL_AFVIGER" not in fejl and "does not exist" in fejl, f"den samme base blev afvist: {kode} {fejl[-300:]}")
+        koer("createdb", "-T", "opdigtet_kopi", "lokke")
+        renviron.write_text(f"PGHOST=127.0.0.1\nPGDATABASE=lokke\nPGPORT={port}\n", encoding="utf-8")
+        for modus in (argv, [*argv[:-1], "--apply", "--authorization", json.dumps({"id": "11000000-0000-4000-8000-00000000ca03"})]):
+            kode, _, fejl = bundet(modus)
+            krav(kode != 0 and "KAEDE_MAAL_AFVIGER" in fejl and "base_oid" in fejl and "does not exist" not in fejl and "lokke" not in fejl,
+                 f"~/.Renviron flyttede runneren til en anden base: {kode} {fejl[-300:]}")
+        del os.environ["R_ENVIRON_USER"]
+        ok("uden flaget: runneren stopper før prøve og skrivning, når ~/.Renviron peger på en anden base end psql (KAEDE_MAAL_AFVIGER)")
+
         # 3. serveren selv siger nej: psql-vejen gennem lokal_kopi_kald, og runneren for sig med et miljø, der er sluppet forbi miljøreglerne
         tunnel(tmp / "t", port)
         godt = dict(rc.lk.lokalt_miljoe(os.environ))

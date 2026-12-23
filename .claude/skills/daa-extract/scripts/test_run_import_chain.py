@@ -177,8 +177,14 @@ def _koer_kaede(sti, **kwargs):
     return rc.koer_kaede(sti, fase1_sha=_basis_sha(sti), **kwargs)
 
 
+def _maal_psql(fil, variabler):
+    """main spørger databasen, hvem den er, før L1a (maal.sql); intet andet i disse tests bruger psql."""
+    assert fil.name == rc.MAAL_SQL
+    return 0, json.dumps({"base": "opdigtet_a", "base_oid": "16400", "system_identifier": "7000000000000000001"}), ""
+
+
 def _main(sti, *argv, runner):
-    return rc.main(["--kaede", str(sti), "--fase1-sha256", _basis_sha(sti), *argv], runner=runner)
+    return rc.main(["--kaede", str(sti), "--fase1-sha256", _basis_sha(sti), *argv], runner=runner, psql=_maal_psql)
 
 
 def _kaede(sti):

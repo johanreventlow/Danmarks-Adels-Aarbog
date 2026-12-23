@@ -132,6 +132,8 @@ class Psql:
             return v() if callable(v) else v
         if navn == "rygrad_tilstand.sql":
             return {"import_id": self.import_id, "koersel": self.koersel, "status": self.status, "maal": MAAL}
+        if navn == rc.MAAL_SQL:
+            return MAAL
         if navn == "rygrad_daekning.sql":
             return {"hul": 0, "raekker": []}
         if navn == "rygrad_analyse.sql":
@@ -195,6 +197,7 @@ class Miljoe:
         (tmp_path / "profiler" / "relationspersona.json").write_bytes(RELATION_FIL.read_bytes())
         self.pakke(afg)
         self.s3 = []
+        write(self.mappe / rc.L1A_MAAL, {**MAAL, "lokal_kopi": False})   # som L1a's --apply bandt mappen
         rc._bind_krydstjek(self.kaede.parent, None)   # L1a's port før S4 er passeret uden krydstjekkets afgørelsesfil
         self.godkendelse_input = self.inp("godkendelse-input.json", {"disposition": [], "par": [], "navnepar": []})     # eksplicit »ingen«
         self.relationspersona = self.fil("relationspersona.json", skelet_manifest(IMPORT_ID))
@@ -895,7 +898,7 @@ def test_fund10_genkoersel_efter_skrevet_stopper_foer_l1a(tmp_path, monkeypatch,
                     "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)], runner=r, psql=p)
     ud = json.loads(capsys.readouterr().out)
     assert kode == 0 and ud == {"status": "faerdig", "trin": [], "allerede_skrevet": True}, ud
-    assert r.kald == [] and [k[0] for k in p.kald] == ["rygrad_tilstand.sql"]
+    assert r.kald == [] and [k[0] for k in p.kald] == [rc.MAAL_SQL, "rygrad_tilstand.sql"]
 
 
 def test_nye1_relationspersona_manifestet_kraeves_foerst_ved_trinnet(tmp_path, monkeypatch, capsys):
@@ -1946,3 +1949,63 @@ def test_hver_bygger_navngiver_grunden_til_at_springe_over():
     uden = [f"{fn.name}:{n.lineno}" for fn in trae.body if isinstance(fn, ast.FunctionDef) and fn.name in navne
             for n in ast.walk(fn) if isinstance(n, ast.Return) and (n.value is None or (isinstance(n.value, ast.Constant) and n.value.value is None))]
     assert uden == []
+
+
+# --- runneren og L1a er bundet til den samme database (uafhængigt review af e83fb713, fund 2 og 5) ------------------------
+
+def _main_argv(m, *argv):
+    return ["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), *argv]
+
+
+def _rygrad_argv(m):
+    return ["--rygrad", "--afgoerelser", str(m.afg), "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)]
+
+
+def test_hvert_runnerkald_baerer_den_database_psql_har_svaret_for(tmp_path, monkeypatch):
+    """~/.Renviron kan flytte runnerens forbindelse, men ikke et argument: runneren sammenligner selv, også i prøven og i L1a."""
+    monkeypatch.setattr(rc, "standard_gate", Gate())
+    m, kald, indre = Miljoe(tmp_path), [], Runner()
+
+    def runner(argv):
+        kald.append(list(argv))
+        return indre(argv)
+    rc.main(_main_argv(m, "--dry-run", *_rygrad_argv(m)), runner=runner, psql=Psql(IMPORT_ID))
+    assert len(kald) > len(rc.KAEDE_KLASSER)                                         # både L1a og rygraden
+    for argv in kald:
+        assert argv.count("--forventet-maal") == 1 and json.loads(argv[argv.index("--forventet-maal") + 1]) == MAAL
+
+
+def test_l1as_mappe_er_bundet_til_databasen(tmp_path, capsys):
+    m, runner = Miljoe(tmp_path), Runner()
+    (tmp_path / rc.L1A_MAAL).unlink()
+    (tmp_path / rc.KRYDSTJEK_BUNDET).unlink()                                        # en ny mappe
+    argv = _main_argv(m, "--dry-run")
+    assert rc.main(argv, runner=runner, psql=Psql(IMPORT_ID)) == 0 and not (tmp_path / rc.L1A_MAAL).exists()   # en tør kørsel binder ikke
+    apply = _main_argv(m, "--apply", "--stop-foer-s4")
+    rc.main(apply, runner=runner, psql=Psql(IMPORT_ID))
+    fil = tmp_path / rc.L1A_MAAL
+    assert read(fil) == {**MAAL, "lokal_kopi": False} and fil.stat().st_mode & 0o777 == 0o600
+    raa = fil.read_bytes()
+    for felt in MAAL:
+        for a in (argv, apply, _main_argv(m, "--apply", *_rygrad_argv(m))):
+            kald = len(runner.kald)
+            capsys.readouterr()
+            andet = Psql(IMPORT_ID, **{rc.MAAL_SQL: {**MAAL, felt: "andet"}})
+            assert rc.main(a, runner=runner, psql=andet) == rc.EXIT["stoppet"]
+            fejl = capsys.readouterr().err
+            assert "KAEDE_FROSSEN_AFVIGER" in fejl and felt in fejl and "andet\"" not in fejl
+            assert len(runner.kald) == kald and [k[0] for k in andet.kald] == [rc.MAAL_SQL] and fil.read_bytes() == raa
+
+
+def test_en_l1a_mappe_med_tilstand_men_uden_binding_opgraderes_ikke(tmp_path, capsys):
+    m, runner = Miljoe(tmp_path), Runner()                                           # krydstjek-bundet.json: S4 kan være anvendt
+    (tmp_path / rc.L1A_MAAL).unlink()
+    assert rc.main(_main_argv(m, "--apply", "--stop-foer-s4"), runner=runner, psql=Psql(IMPORT_ID)) == rc.EXIT["stoppet"]
+    assert "KAEDE_FROSSEN_AFVIGER" in capsys.readouterr().err and runner.kald == []
+
+
+def test_et_ugyldigt_maal_stopper_foer_noget_koeres(tmp_path, capsys):
+    m, runner = Miljoe(tmp_path), Runner()
+    for v in (None, {}, {**MAAL, "base": ""}, {**MAAL, "mere": "x"}):
+        assert rc.main(_main_argv(m, "--dry-run"), runner=runner, psql=Psql(IMPORT_ID, **{rc.MAAL_SQL: v})) == rc.EXIT["stoppet"]
+        assert "KAEDE_TILSTAND_UGYLDIG" in capsys.readouterr().err and runner.kald == []

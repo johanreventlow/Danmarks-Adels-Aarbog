@@ -148,6 +148,7 @@ class Kaede:
         self.afg: list = []
         self.par: list = []
         self.relation = None
+        self.renviron = None
 
     def kopi(self, db, mappe):
         """Samme kæde i en kopi af basen og af mappen (autorisationerne gælder kun den base, de er udstedt i). Kæden afviser den kopierede mappe
@@ -202,6 +203,12 @@ class Kaede:
 
     def runner(self, argv):
         """Som rc.standard_runner, men uden ~/.Renviron (som kan pege på prod)."""
+        if self.renviron:   # en opdigtet fil i stedet for ~/.Renviron, som rc.standard_runner ellers læser
+            os.environ["R_ENVIRON_USER"] = str(self.renviron)
+            try:
+                return rc.standard_runner(argv)
+            finally:
+                del os.environ["R_ENVIRON_USER"]
         r = sh("Rscript", "--no-environ", rc.RUNNER, *argv, db=self.db)
         return r.returncode, r.stdout, r.stderr
 
@@ -658,8 +665,30 @@ def tilstand_er_bundet(k, b):
     ok("den frosne tilstand kan kun bruges mod den base og i den kørselsform, den er lavet med")
 
 
+def runneren_kan_ikke_flyttes(b, t0, tmp):
+    """Uafhængigt review af e83fb713, fund 2: uden --lokal-kopi læser Rscript ~/.Renviron. Peger den på en anden base med den samme import, ville
+    prøven og skrivningen gå derhen, mens psql og gaten læste den rigtige."""
+    global LOKAL
+    lokal, vagter = LOKAL, (rc.TILLAEG_UNDERSTOETTET, rc.GATE_REGISTRERING_UNDERSTOETTET)
+    k, lokke = Kaede(b.kopi(t0, "tom_ret"), tmp / "ret", "tom"), b.kopi(t0, "tom_lokke")
+    k.renviron = k.mappe / "renviron"
+    foer = psql(lokke, AUDIT)
+    try:
+        LOKAL, rc.TILLAEG_UNDERSTOETTET, rc.GATE_REGISTRERING_UNDERSTOETTET = False, True, True
+        k.renviron.write_text(f"PGDATABASE={lokke}\n", encoding="utf-8")
+        r = koer(k, "stoppet", "godkendelse")
+        krav("KAEDE_MAAL_AFVIGER" in r["fejl"] and lokke not in r["fejl"], r["fejl"])
+        krav(psql(lokke, AUDIT) == psql(k.db, AUDIT) == foer, "runneren skrev i en af baserne")
+        k.renviron.write_text(f"PGDATABASE={k.db}\n", encoding="utf-8")   # den samme base: ~/.Renviron må gerne give forbindelsen
+        koer(k, "venter_paa_autorisation", "godkendelse", stop_foer="godkendelse")
+    finally:
+        LOKAL, (rc.TILLAEG_UNDERSTOETTET, rc.GATE_REGISTRERING_UNDERSTOETTET) = lokal, vagter
+    ok("runneren stopper, når ~/.Renviron peger på en anden base end psql, også en base med den samme import")
+
+
 def forloeb_tom(b, t0, tmp):
     print("tomt tillæg", flush=True)
+    runneren_kan_ikke_flyttes(b, t0, tmp)
     k = Kaede(b.kopi(t0, "tom"), tmp / "tom", "tom")
     koer(k, "stoppet", "relationspersona")
     tilstand_er_bundet(k, b)
