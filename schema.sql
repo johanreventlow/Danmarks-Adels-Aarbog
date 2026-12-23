@@ -37407,6 +37407,10 @@ END $koordinat_foerste_bygning$;
 -- Gemte slægtled og bognumre for en liste af personer og for hver kildes linjer deres stifter: den første post, kalderen kan se, i
 -- compareLineHead-orden (packages/core/src/placementCoordinates.ts). Samme kolonner, adgangskontrol og »tvivl betyder regn forfra«
 -- som public_person_source_coordinates(). Hver række kommer højst én gang, også når en stifter selv er på listen.
+-- Indekset har posterne i stifterens orden, så stifteren slås op uden at sortere tabellen. Udtrykkene skal være dem i ORDER BY nedenfor.
+CREATE INDEX IF NOT EXISTS ix_person_kilde_koordinat_stifter ON private.person_kilde_koordinat
+  (source_id,legacy_line_code COLLATE "C",generation_local,(printed_number IS NOT NULL),printed_number,
+   (coalesce(printed_number_label,printed_number::text,'')) COLLATE "C",person_id) WHERE legacy_line_code<>'';
 CREATE OR REPLACE FUNCTION public.public_person_koordinater_for(p_person_ids bigint[])
 RETURNS TABLE(person_id bigint, source_id bigint, legacy_line_code text, printed_number integer,
   printed_number_label text, generation_local integer, generation_global integer, kuld_label text,
@@ -37426,19 +37430,33 @@ BEGIN
   IF v_tvivl THEN
     v_beregnet:=ARRAY(SELECT ROW(b.*)::private.person_kilde_koordinat FROM private.person_kilde_koordinat_beregn() b);
   END IF;
-  -- Stifterne i ét gennemløb: posterne prøves én ad gangen i stifterens orden, og når en linje har fundet sin, springes resten af den over.
-  FOR k IN
-    SELECT x.*
-      FROM (SELECT * FROM private.person_kilde_koordinat WHERE NOT v_tvivl UNION ALL SELECT * FROM unnest(v_beregnet)) x
-     WHERE x.legacy_line_code<>''
-     ORDER BY x.source_id,x.legacy_line_code COLLATE "C",x.generation_local NULLS LAST,(x.printed_number IS NOT NULL),x.printed_number,
-              coalesce(x.printed_number_label,x.printed_number::text,'') COLLATE "C",x.person_id
-  LOOP
-    CONTINUE WHEN k.source_id=v_kilde AND k.legacy_line_code=v_linje;
-    IF (v_red OR public.entitet_offentlig('person',k.person_id)) THEN
+  -- Stifterne: i stifterens orden den første post, kalderen kan se, i hver kildes linjer. Begge grene skal have samme orden.
+  IF v_tvivl THEN
+    -- Ét gennemløb af det beregnede: når en linje har fundet sin stifter, springes resten af den over.
+    FOR k IN
+      SELECT x.* FROM unnest(v_beregnet) x WHERE x.legacy_line_code<>''
+       ORDER BY x.source_id,x.legacy_line_code COLLATE "C",x.generation_local NULLS LAST,(x.printed_number IS NOT NULL),x.printed_number,
+                coalesce(x.printed_number_label,x.printed_number::text,'') COLLATE "C",x.person_id
+    LOOP
+      CONTINUE WHEN k.source_id=v_kilde AND k.legacy_line_code=v_linje;
+      IF (v_red OR public.entitet_offentlig('person',k.person_id)) THEN
+        v_stiftere:=v_stiftere||k; v_kilde:=k.source_id; v_linje:=k.legacy_line_code;
+      END IF;
+    END LOOP;
+  ELSE
+    -- Ét opslag i indekset pr. linje: den næste synlige post efter den linje, der sidst fik sin stifter. Først er det sidste mindre end alt.
+    v_kilde:=(-9223372036854775808)::bigint; v_linje:='';
+    LOOP
+      SELECT k.* INTO k FROM private.person_kilde_koordinat k
+       WHERE k.legacy_line_code<>'' AND (k.source_id,k.legacy_line_code COLLATE "C")>(v_kilde,v_linje)
+         AND (v_red OR public.entitet_offentlig('person',k.person_id))
+       ORDER BY k.source_id,k.legacy_line_code COLLATE "C",k.generation_local NULLS LAST,(k.printed_number IS NOT NULL),k.printed_number,
+                coalesce(k.printed_number_label,k.printed_number::text,'') COLLATE "C",k.person_id
+       LIMIT 1;
+      EXIT WHEN NOT FOUND;
       v_stiftere:=v_stiftere||k; v_kilde:=k.source_id; v_linje:=k.legacy_line_code;
-    END IF;
-  END LOOP;
+    END LOOP;
+  END IF;
   RETURN QUERY
     SELECT k.*
       FROM (SELECT * FROM private.person_kilde_koordinat WHERE NOT v_tvivl UNION ALL SELECT * FROM unnest(v_beregnet)) k

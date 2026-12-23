@@ -3,7 +3,7 @@
 # psql-transaktion (-1).
 # 1) Frisk reference (schema.sql + db-rls.sql).
 # 2) Prod-formet base (2. arg = prods SQL-commit, efter trin 3) med opdigtede data; verify-enheden er rød før blokken.
-# 3) Deploy-transaktionen: kroppe og adgang = frisk, kataloget ændres kun med de to funktioner, og gæst og medlem får en kreds for netop de
+# 3) Deploy-transaktionen: kroppe og adgang = frisk, kataloget ændres kun med de to funktioner og indekset, og gæst og medlem får en kreds for netop de
 #    personer, de kan se. En gang til ændrer intet. Selve svaret bevises i tests/sql/test-person-kreds-622.sh.
 # 4) Hele db-migrations.sql og db-rls.sql oveni ændrer hverken kroppe eller adgang, og fuld db-verify er grøn, på en ens opgraderet base.
 # Kun lokalt/CI. Ved succes droppes de tre baser, scriptet selv oprettede (<db>_f, _p, _v); ved fejl står de tilbage, og
@@ -22,12 +22,14 @@ awk '$0=="-- BEGIN person-kreds-622" {p=1} p{print} $0=="-- END person-kreds-622
 awk '$0=="-- BEGIN-VERIFY person-kreds-622" {p=1} p{print} $0=="-- END-VERIFY person-kreds-622" {p=0}' db-verify.sql > "$tmp/v.sql"
 [ "$(tail -1 "$tmp/blok.sql")" = "-- END person-kreds-622" ] || fail "blokken mangler i db-migrations.sql"
 [ "$(tail -1 "$tmp/v.sql")" = "-- END-VERIFY person-kreds-622" ] || fail "verify-enheden mangler i db-verify.sql"
-# Funktionerne står ens, byte for byte, i schema.sql og blokken, og blokken gør ikke andet end at oprette dem og give adgang.
+# Indekset og funktionerne står ens, byte for byte, i schema.sql og blokken, og blokken gør ikke andet end at oprette dem og give adgang.
 udsnit() { awk '/^-- Personens kreds i ét kald/ && /Design:/ {p=1} p{print} /^GRANT EXECUTE ON FUNCTION public\.public_person_kreds/ {p=0}' "$1"; }
 udsnit schema.sql > "$tmp/s.txt"; udsnit "$tmp/blok.sql" > "$tmp/b.txt"
 [ -s "$tmp/s.txt" ] && cmp "$tmp/s.txt" "$tmp/b.txt" >&2 || fail "schema.sql og blokken er ikke ens"
-[ "$(sed -E '/^CREATE OR REPLACE FUNCTION /,/^END \$\$;$/d' "$tmp/blok.sql" | grep -vE '^(--.*)?$' | awk '{print $1}' | sort | uniq -c | tr -s ' ' | tr '\n' ',')" = " 2 GRANT, 1 NOTIFY, 2 REVOKE," ] \
-  || fail "blokken gør andet end at oprette de to funktioner"
+indeks='CREATE INDEX IF NOT EXISTS ix_person_kilde_koordinat_stifter ON private.person_kilde_koordinat'
+[ "$(grep -cxF "$indeks" "$tmp/blok.sql")" = 1 ] || fail "indekset mangler i blokken"
+[ "$(sed -E -e '/^CREATE OR REPLACE FUNCTION /,/^END \$\$;$/d' -e "/^$indeks\$/,/;\$/d" "$tmp/blok.sql" | grep -vE '^(--.*)?$' | awk '{print $1}' | sort | uniq -c | tr -s ' ' | tr '\n' ',')" = " 2 GRANT, 1 NOTIFY, 2 REVOKE," ] \
+  || fail "blokken gør andet end at oprette de to funktioner og indekset"
 deploy() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/blok.sql" -f "$tmp/v.sql" 2>&1; }
 sha() { a "$1" "SELECT oid::regprocedure::text||'|'||md5(pg_get_functiondef(oid))||'|'||coalesce(array_to_string(ARRAY(SELECT unnest(proacl)::text ORDER BY 1),','),'NULL')
   FROM pg_proc WHERE proname IN ('public_person_kreds','public_person_koordinater_for','public_person_source_coordinates') ORDER BY 1"; }
@@ -58,7 +60,8 @@ for r in anon authenticated; do [ "$(svar "$dbp" $r)" = t ] || fail "kredsen som
 kat "$dbp" "$tmp/kat-efter.txt"
 LC_ALL=C comm -3 <(LC_ALL=C sort "$tmp/kat-foer.txt") <(LC_ALL=C sort "$tmp/kat-efter.txt") | sed 's/^\t//' > "$tmp/delta.txt"
 [ -s "$tmp/delta.txt" ] || fail "katalog-delta er tomt"
-if grep -vE '^fn\|(public\.)?public_person_(kreds|koordinater_for)\(' "$tmp/delta.txt" >&2; then fail "katalog-delta rummer andet end de to funktioner"; fi
+if grep -vE '^(fn\|(public\.)?public_person_(kreds|koordinater_for)\(|idx\|private\.ix_person_kilde_koordinat_stifter\|)' "$tmp/delta.txt" >&2; then fail "katalog-delta rummer andet end de to funktioner og indekset"; fi
+[ "$(cut -d'|' -f1 "$tmp/delta.txt" | sort | uniq -c | tr -s ' ' | tr '\n' ',')" = " 2 fn, 1 idx," ] || fail "katalog-delta er ikke to funktioner og ét indeks"
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
 kat "$dbp" "$tmp/kat-efter2.txt"; cmp -s "$tmp/kat-efter.txt" "$tmp/kat-efter2.txt" || fail "blokken to gange ændrer kataloget"
 
