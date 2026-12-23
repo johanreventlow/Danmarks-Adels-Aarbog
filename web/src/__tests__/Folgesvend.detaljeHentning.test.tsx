@@ -67,13 +67,18 @@ const personSideRenders = vi.hoisted(() => [] as { focusId: string; bio: string 
 // Knappen »rul« svarer til, at livsrejsen nærmer sig skærmen.
 vi.mock('../components/PersonSide', () => ({
   PersonSide: (props: {
-    focusId: string; model: { geo?: { maerke?: string } }; detail: { bio: string; media: { id: string }[] | null; mediaFejl?: boolean } | null;
+    focusId: string; model: { geo?: { maerke?: string } }; detail: { bio: string; media: { id: string }[] | null; mediaFejl?: boolean; offices: { label: string }[] | null; navneFejl?: boolean; sources: { work: string }[] | null; kilderFejl?: boolean } | null;
+    detailError?: string | null; onRetry?: () => void;
     geoFejl?: boolean; geoLoading?: boolean; onBehovGeo?: () => void; onProevGeoIgen?: () => void;
   }) => (
     personSideRenders.push({ focusId: props.focusId, bio: props.detail?.bio ?? null }),
     <main>
       Personside {props.focusId}: {props.detail ? props.detail.bio : 'henter'} · {props.model.geo?.maerke === GEO_MAERKE ? 'geo landet' : 'uden geo'}
       <p data-testid="billeder">{props.detail?.mediaFejl ? 'fejl' : props.detail?.media === null ? 'på vej' : props.detail?.media.map((m) => m.id).join(',') ?? '-'}</p>
+      <p data-testid="embeder">{props.detail?.navneFejl ? 'fejl' : props.detail?.offices === null ? 'på vej' : props.detail?.offices.map((o) => o.label).join(',') ?? '-'}</p>
+      <p data-testid="kilder">{props.detail?.kilderFejl ? 'fejl' : props.detail?.sources === null ? 'på vej' : props.detail?.sources.map((s) => s.work).join(',') ?? '-'}</p>
+      {props.detailError && <p>siden fejlede</p>}
+      <button type="button" onClick={props.onRetry}>prøv detaljen igen</button>
       {props.geoFejl && <p>kortfejl</p>}
       {props.geoLoading && <p>kortet henter</p>}
       <button type="button" onClick={props.onBehovGeo}>rul</button>
@@ -456,6 +461,85 @@ describe('billederne kommer efter teksten (R38-23)', () => {
     await screen.findByText(/Personside 1: Hentet/);
     await act(async () => senere.resolve(billede('kladdebillede')));
     expect(screen.getByTestId('billeder').textContent).toBe('');
+  });
+});
+
+describe('embeder, besiddelser og kilder kommer efter teksten (#622 trin 4)', () => {
+  type Navne = { offices: { label: string; period: string; rolle: null }[] | null; estates: never[] | null; navneFejl: boolean };
+  type Kilder = { sources: { work: string }[] | null; kilderFejl: boolean };
+  const navneSvar = (label: string): Navne => ({ offices: [{ label, period: '', rolle: null }], estates: [], navneFejl: false });
+  const senere = () => { const navne = udskudt<Navne>(); const kilder = udskudt<Kilder>(); return { navne, kilder,
+    d: { ...DETALJE, offices: null, estates: null, navneSenere: navne.promise, sources: null, kilderSenere: kilder.promise } }; };
+  const tekst = (id: string) => screen.getByTestId(id).textContent;
+  beforeEach(() => { window.history.replaceState({}, '', '/person/1'); });
+
+  test('teksten vises straks, og hver del sættes ind, når den lander', async () => {
+    const x = senere();
+    mocks.fetchPersonDetail.mockResolvedValue(x.d);
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Hentet/);
+    expect([tekst('embeder'), tekst('kilder')]).toEqual(['på vej', 'på vej']);
+    await act(async () => x.kilder.resolve({ sources: [{ work: 'Prøvebog' }], kilderFejl: false }));
+    expect([tekst('embeder'), tekst('kilder')]).toEqual(['på vej', 'Prøvebog']);
+    await act(async () => x.navne.resolve(navneSvar('Kammerherre')));
+    expect([tekst('embeder'), tekst('kilder')]).toEqual(['Kammerherre', 'Prøvebog']);
+    expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(1);
+  });
+
+  test('fejl i det senere: teksten bliver stående, også mens »Prøv igen« henter, og hvis det fejler igen', async () => {
+    const x = senere();
+    mocks.fetchPersonDetail.mockResolvedValueOnce(x.d);
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Hentet/);
+    await act(async () => { x.navne.resolve({ offices: null, estates: null, navneFejl: true }); x.kilder.resolve({ sources: null, kilderFejl: true }); });
+    expect([tekst('embeder'), tekst('kilder')]).toEqual(['fejl', 'fejl']);
+    expect(screen.getByText(/Personside 1: Hentet/)).toBeTruthy();
+
+    let afvis!: (e: Error) => void;
+    mocks.fetchPersonDetail.mockReturnValueOnce(new Promise((_, r) => { afvis = r; }));
+    fireEvent.click(screen.getByRole('button', { name: 'prøv detaljen igen' }));
+    expect(screen.getByText(/Personside 1: Hentet/)).toBeTruthy();
+    expect([tekst('embeder'), tekst('kilder')]).toEqual(['på vej', 'på vej']);
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    await act(async () => afvis(new Error('opdigtet')));
+    expect(screen.getByText(/Personside 1: Hentet/)).toBeTruthy();
+    expect(screen.queryByText('siden fejlede')).toBeNull();
+    expect([tekst('embeder'), tekst('kilder')]).toEqual(['fejl', 'fejl']);
+
+    mocks.fetchPersonDetail.mockResolvedValueOnce({ ...DETALJE, offices: navneSvar('Kammerherre').offices });
+    fireEvent.click(screen.getByRole('button', { name: 'prøv detaljen igen' }));
+    await waitFor(() => expect(tekst('embeder')).toBe('Kammerherre'));
+    expect(tekst('kilder')).toBe('');
+  });
+
+  test('klik videre, før det senere er landet: det når aldrig den næste person, men er der, når læseren går tilbage', async () => {
+    const x = senere();
+    mocks.fetchPersonDetail.mockImplementation(async (id: string) => (id === '1' ? x.d : { ...DETALJE, bio: 'Toeren' }));
+    const { rerender } = render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Hentet/);
+    window.history.replaceState({}, '', '/person/2');
+    rerender(<Folgesvend />);
+    await screen.findByText(/Personside 2: Toeren/);
+    await act(async () => { x.navne.resolve(navneSvar('Kammerherre')); x.kilder.resolve({ sources: [], kilderFejl: false }); });
+    expect(screen.getByText(/Personside 2: Toeren/)).toBeTruthy();
+    expect(tekst('embeder')).toBe('');
+    window.history.replaceState({}, '', '/person/1');
+    rerender(<Folgesvend />);
+    expect(screen.getByText(/Personside 1: Hentet/)).toBeTruthy();
+    expect(tekst('embeder')).toBe('Kammerherre');
+  });
+
+  test('log ud, mens redaktørens embeder er på vej: de når aldrig gæstens side', async () => {
+    const x = senere();
+    mocks.currentSession.mockResolvedValue({ email: 'r@example.test', role: 'redaktion', userId: 'u1' });
+    mocks.loadModel.mockImplementation(async () => ({ ...lavModel(), loadGeo: () => new Promise(() => {}) }));
+    mocks.fetchPersonDetail.mockResolvedValueOnce({ ...x.d, bio: 'Kladde' });
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 1: Kladde/);
+    await act(async () => { mocks.authLytter!('SIGNED_OUT', null); });
+    await screen.findByText(/Personside 1: Hentet/);
+    await act(async () => x.navne.resolve(navneSvar('Hemmelig')));
+    expect(tekst('embeder')).toBe('');
   });
 });
 

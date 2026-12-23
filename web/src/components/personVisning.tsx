@@ -5,7 +5,7 @@ import { useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import { pickPortrait, withUrl } from '../data/media';
-import type { PersonDetailData } from '../data/public';
+import type { SideDetalje } from '../data/public';
 import type { FamilieModel } from '../data/types';
 import { erTekniskLinje } from '../data/lineage';
 import {
@@ -14,7 +14,7 @@ import {
   sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter,
 } from '@daa/core';
 
-export function usePersonVisning(model: FamilieModel, focusId: string, detail: PersonDetailData | null) {
+export function usePersonVisning(model: FamilieModel, focusId: string, detail: SideDetalje | null) {
   // Udgavevælger (6e-1, spec §5.5): ÉN chip-liste styrer både biografien og fakta-udgaven. Læserens valg er
   // bundet til personen og chippens identitet (art, udgave, post) — ikke til detalje-objektet, så en genhentning for
   // samme person (fx når geo ankommer) bevarer valget. Findes chippen ikke i de aktuelle data, gælder standarden,
@@ -80,6 +80,9 @@ export function usePersonVisning(model: FamilieModel, focusId: string, detail: P
   // Godser (spec §5.8) i den valgte udgave — reglen bor i @daa/core (godserIUdgave), som mobilens personskærm også bruger.
   // Samme gods i flere rækker (flere perioder, flere udgaver) vises én gang med alle perioder (godserTilVisning).
   const godser = godserTilVisning(detail?.estates ?? [], faktaInput, udgaver, valgtUdgave);
+  // Besiddelser, hvis navne ikke er slået op (endnu): kun antallet må bruges.
+  const godserUdenNavn = detail && !detail.estates
+    ? godserTilVisning((detail.forventet?.estates ?? []).map((e) => ({ ...e, navn: '' })), faktaInput, udgaver, valgtUdgave).length : 0;
   // »Tidligere udgave« kun når den aktive chips udgave er ældre end standardens (årstal); ukendt år → ingen etiket.
   const standardChip = vaelger.chips[vaelger.standard] ?? null;
   const chipAar = (c: UdgaveChip): number | null => udgaver.find((u) => u.sourceId === c.sourceId)?.aar
@@ -93,7 +96,7 @@ export function usePersonVisning(model: FamilieModel, focusId: string, detail: P
     : (detail?.bio ?? '');
   return {
     p, vaelger, valgtIdx, vaelgChip, aktivChip, valgtUdgave, faktaVisning, bioText, tidligereUdgave,
-    parents, spouses, children, linjer, hovedLinjer, hovedLinjeIder, linjeNoter, sources, portrait, gallery, lightboxItems, godser,
+    parents, spouses, children, linjer, hovedLinjer, hovedLinjeIder, linjeNoter, sources, portrait, gallery, lightboxItems, godser, godserUdenNavn,
   };
 }
 

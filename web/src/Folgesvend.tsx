@@ -15,12 +15,12 @@ import { useModalFokus } from './components/useModalFokus';
 import { initials } from './data/format';
 import type { MediaItem } from './data/media';
 import { estateKanonisk } from '@daa/core';
-import { fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type PersonDetailData, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
+import { fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type SideDetalje, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
 import { useVaabenData } from './data/useSlaegtsVaaben';
 import { antalEjere, byggEjerraekke, type EjerRelation } from './data/ejerraekke';
 import type { EjereTilstand } from './components/EstatesView';
 import { personMemberIds } from './data/personMembers';
-import { lavPersonDetaljeCache } from './data/personDetaljeCache';
+import { beholdViste, lavPersonDetaljeCache, naarSenere } from './data/personDetaljeCache';
 import { LANGSOMT_MS, useKreds } from './data/useKreds';
 import { hentSammeSomNaboer } from './data/sammeSomKanter';
 import { supabase } from './supabase';
@@ -275,9 +275,12 @@ export default function Folgesvend() {
   const [estateInfo, setEstateInfo] = useState<EstateInfo | null>(null);
   // Detaljen bærer id'et, den er hentet for: ved et personskift ville den forrige persons detalje ellers nå den nye
   // persons side i én render (effekten nulstiller først efter renderen) — fx hof-titler i statuslinjen.
-  const [detailFor, setDetailFor] = useState<{ personId: string; data: PersonDetailData } | null>(null);
+  const [detailFor, setDetailFor] = useState<{ personId: string; data: SideDetalje } | null>(null);
+  const visteRef = useRef(detailFor);
+  visteRef.current = detailFor;
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailForsoeg, setDetailForsoeg] = useState(0); // »Prøv igen« i personpanelets fejl
+  const sidsteForsoeg = useRef(detailForsoeg);
   // Personens detaljer gemmes kort (#607 pkt 3c/3d): tilbage til en person viser dem straks, og en forhåndshentning
   // mens modellen hentes, genbruges. Én cache pr. visning; den glemmer alt, når modellen hentes forfra (log ind/ud).
   const [detaljeCache] = useState(() => lavPersonDetaljeCache());
@@ -533,25 +536,21 @@ export default function Folgesvend() {
     // Redaktøren kan have rettet personen i en anden fane: en gemt detalje over 10 s vises, mens en frisk hentes.
     const forny = !!gemt && detaljeCache.skalFornyes(sideFokus, fokusMedlemmer, erRedaktoer);
     let current = true;
-    // Teksten vises straks; billederne sættes ind, når de lander (R38-23). En fornyelse beholder de viste billeder imens.
-    // Kunne de nye ikke hentes, bliver de viste også stående. Et svar fra en ældre hentning end den viste bruges ikke.
-    let viste: PersonDetailData | null = null;
-    const vis = (data: PersonDetailData) => {
+    // Teksten vises straks; billeder, embeder, besiddelser og kilder sættes ind, når de lander (R38-23, #622 trin 4). En fornyelse beholder de
+    // viste imens. Kunne de nye ikke hentes, bliver de viste også stående. Et svar fra en ældre hentning end den viste bruges ikke.
+    let viste: SideDetalje | null = null;
+    // Retter kun det, der stadig vises for personen: er det glemt imens (log ud), kommer det ikke igen.
+    const ret = (lav: (nu: SideDetalje) => SideDetalje) => setDetailFor((nu) => (nu?.personId === sideFokus ? { personId: sideFokus, data: lav(nu.data) } : nu));
+    const vis = (data: SideDetalje) => {
       viste = data;
-      const gamle = (d: { personId: string; data: PersonDetailData } | null) => (d?.personId === sideFokus && d.data.media?.length ? d.data.media : null);
-      setDetailFor((foer) => {
-        const beholdt = data.media === null || data.mediaFejl ? gamle(foer) : null;
-        return { personId: sideFokus, data: beholdt ? { ...data, media: beholdt, mediaFejl: false } : data };
-      });
-      void data.mediaSenere?.then((svar) => {
-        if (!current || viste !== data) return;
-        setDetailFor((nu) => {
-          if (nu?.personId !== sideFokus || (svar.mediaFejl && gamle(nu))) return nu;
-          return { personId: sideFokus, data: { ...nu.data, ...svar, mediaSenere: undefined } };
-        });
-      });
+      setDetailFor((nu) => ({ personId: sideFokus, data: beholdViste(data, nu?.personId === sideFokus ? nu.data : null) }));
+      naarSenere(data, (del) => { if (current && viste === data) ret((nu) => beholdViste({ ...nu, ...del }, nu)); });
     };
-    if (gemt) vis(gemt); else setDetailFor(null);
+    // »Prøv igen« ved en enkelt del (fx kilderne): teksten bliver stående, mens der hentes, og hvis det fejler igen.
+    const igen = sidsteForsoeg.current !== detailForsoeg && visteRef.current?.personId === sideFokus;
+    sidsteForsoeg.current = detailForsoeg;
+    const fejl = (ja: boolean) => ret((nu) => ({ ...nu, navneFejl: ja && !nu.offices, kilderFejl: ja && !nu.sources }));
+    if (gemt) vis(gemt); else if (igen) fejl(false); else setDetailFor(null);
     if (gemt && !forny) return () => { current = false; };
     // Redaktøren får også kladder for medlemmer, gæster ikke kan se (decisions 2026-11-13); et rolleskift henter igen.
     detaljeCache.hent(sideFokus, fokusMedlemmer, manglerBogNummer, udgaveKontekst, erRedaktoer, { forny }).then(
@@ -560,7 +559,7 @@ export default function Folgesvend() {
         if (!current) return;
         console.warn('[Folgesvend] persondetalje fejlede:', e);
         // Fejler fornyelsen, står den gemte detalje; kun uden en vist detalje er det en fejl for læseren.
-        if (!forny) setDetailError(String((e as Error)?.message ?? e));
+        if (igen) fejl(true); else if (!forny) setDetailError(String((e as Error)?.message ?? e));
       },
     );
     return () => { current = false; };

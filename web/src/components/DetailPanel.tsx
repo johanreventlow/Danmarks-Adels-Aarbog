@@ -9,7 +9,7 @@ import { radius } from '@daa/theme';
 import { bogensNummer } from '@daa/core';
 import { Link } from '../Link';
 import { personPath, slaegtskabPath, findSlaegt, STANDARD_SLAEGT } from '../data/nav';
-import type { PersonDetailData } from '../data/public';
+import type { SideDetalje } from '../data/public';
 import type { Model } from '../data/types';
 import { usePersonVisning } from './personVisning';
 import { SignedImg } from './SignedImg';
@@ -28,7 +28,7 @@ export function godsResume(navne: string[], n = GODSER_I_RESUME): string {
 }
 
 export function DetailPanel({ model, focusId, detail, backName, onBack, onClose, onRelate }: {
-  model: Model; focusId: string; detail: PersonDetailData | null;
+  model: Model; focusId: string; detail: SideDetalje | null;
   backName: string | null; onBack: () => void; onClose?: () => void;
   onRelate: () => void;
 }) {
