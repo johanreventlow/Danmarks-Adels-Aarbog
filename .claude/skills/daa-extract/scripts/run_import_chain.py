@@ -1900,6 +1900,7 @@ class _Rygrad:
             raise fil_fejl
         self.tjek_maalpersoner(dispositioner)
         self.tjek_familier(dispositioner, data["doedsgrundlag"])
+        self.tjek_poster_findes(data, dispositioner)
         self.tjek_huller(data, dispositioner)
         self.navnepar_svar = self.tjek_navnepar(inp["navnepar"], dispositioner)
         self.grundlag[GODKENDELSE_GRUNDLAG] = {"udvaelg": data, "par": inp["par"], "navnepar_svar": self.navnepar_svar}
@@ -2038,6 +2039,15 @@ class _Rygrad:
             if ("hovedpost", rk) not in ved and not bindes and not oprettes:
                 ud.append(rk)
         return ud
+
+    @staticmethod
+    def tjek_poster_findes(data: dict, raekker: list) -> None:
+        """S5 opretter ingen person for en post, der har en person eller et narrativ i forvejen (PERSON_FROM_PERSONA_PERSON_FINDES)."""
+        findes = set(data.get("findes", []))   # mangler i et grundlag, der er frosset, før udvælgeren gav listen
+        opretter = {r["noegle"] for r in raekker if r["art"] == "identitet" and (r["vaerdi"]["grundlag"] == "ny_person" or r["vaerdi"].get("oprettelsespost") == r["noegle"])}
+        ramt = sorted(d["noegle"]["record_key"] for d in data["doedsgrundlag"] if d["grundlag"]["persona_key"] in opretter and d["noegle"].get("record_key") in findes)
+        _krav(not ramt, "KAEDE_POST_HAR_PERSON", f"{len(ramt)} poster har allerede en person eller en tekst i Redaktionen med samme kilde og postnøgle, så S5 kan ikke oprette dem: "
+              f"{', '.join(ramt[:3])}; bind posten til personen (kort_samme), tag den ud (opret_ikke), eller ryd op i Redaktionen")
 
     def tjek_huller(self, data: dict, raekker: list) -> None:
         """De dækningshuller, kun hovedgodkendelsen kan lukke, vises, før den fryses: gaten kommer først efter S5-S7, og godkendelsen kan ikke

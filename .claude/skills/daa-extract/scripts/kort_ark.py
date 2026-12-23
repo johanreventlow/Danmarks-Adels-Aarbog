@@ -778,6 +778,7 @@ def proev(kilder: dict, pakke: dict, opgaver: "list | None" = None) -> list:
             data, disposition = kilder["godkendelse"], ric.dispositioner_fra_afgoerelser(pakke, kp, None)
             raekker, _ = r._godkendelse_raekker(data, disposition, kilder["par"], kilder["navnepar"])
             r.tjek_familier(raekker, data["doedsgrundlag"])
+            r.tjek_poster_findes(data, raekker)
             r.tjek_huller(data, raekker)
             r.tjek_navnepar(kilder["navnepar"], raekker)
             opgaver += r.familie_opgaver

@@ -162,7 +162,7 @@ class Psql:
         base = {"import_id": self.import_id, "koersel": self.koersel, "kort": []}
         if navn == "udvaelg_godkendelse.sql":
             return {**base, "doedsgrundlag": [], "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},
-                    "s3_manifester": [], "stamtavle_personas": [], "huller": [], "noegler": noegler()}
+                    "s3_manifester": [], "stamtavle_personas": [], "huller": [], "findes": [], "noegler": noegler()}
         if navn == "udvaelg_tillaeg.sql":
             return {**base, **tillaeg_data()}
         klasser = self.klasser[navn]
@@ -2538,7 +2538,7 @@ def _findes_miljoe(tmp_path, *par):
           for rk, pk in (("h-1", "rygrad:p-1"), ("b/1", "rygrad:p-2"))]
     base = {"import_id": IMPORT_ID, "koersel": 1, "kort": []}
     psql = lambda **o: Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": dg, "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},  # noqa: E731
-                                          "s3_manifester": [], "stamtavle_personas": ["rygrad:p-1", "rygrad:p-2"], "huller": [], "noegler": noegler(poster=["h-1", "b/1", "rygrad:p-9"])},
+                                          "s3_manifester": [], "stamtavle_personas": ["rygrad:p-1", "rygrad:p-2"], "huller": [], "findes": [], "noegler": noegler(poster=["h-1", "b/1", "rygrad:p-9"])},
                                           "udvaelg_tillaeg.sql": {**base, **tillaeg_data(hovedposter={"rygrad:p-1": {"grundlag": "kort_samme", "person_id": 101}})}, **o})
     return m, FastGate(gd), psql
 
@@ -2575,6 +2575,20 @@ def test_foraelder_i_en_gruppe_beholder_sine_boern():
                {"art": "identitet", "noegle": "rygrad:b1", "vaerdi": {"grundlag": "ny_person"}}, {"art": "identitet", "noegle": "rygrad:b2", "vaerdi": {"grundlag": "ny_person"}},
                *({"art": "foraeldre_par", "noegle": n, "vaerdi": {"klausuler": [k]}} for n in ("b1:f2", "f2:b2"))]
     assert rc.familie_udfald(raekker, dg) == {"opgaver": [{"art": "foraelder_mangler", "barn": "f2", "foraelder": "b2", "findes": []}], "uens_klausuler": []}
+
+
+@pytest.mark.parametrize("svar, stopper", [("ny_person", True), ("kort_samme:101", False)])
+def test_post_der_har_en_person_i_forvejen_stopper_foer_godkendelsen_fryses(tmp_path, svar, stopper):
+    """S5 opretter ingen person for en post, der har en i forvejen (PERSON_FROM_PERSONA_PERSON_FINDES); da var godkendelsen låst."""
+    m, gate, psql = _findes_miljoe(tmp_path)
+    m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gate.gd, gate.gd["klynger"][0]), svar)])
+    data = {**psql().over["udvaelg_godkendelse.sql"], "findes": ["h-1"]}
+    res = m.koer("apply", Runner(), psql(**{"udvaelg_godkendelse.sql": data}), gate)
+    if not stopper:
+        assert res["status"] == "venter_paa_autorisation", res
+        return
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_POST_HAR_PERSON") and "h-1" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
 
 
 def test_uens_boerneklausuler_stopper_foer_godkendelsen_fryses(tmp_path):

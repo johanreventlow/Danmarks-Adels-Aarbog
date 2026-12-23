@@ -191,6 +191,31 @@ def main() -> None:
         data = json.loads(psql(str(SCRIPTS / "udvaelg_godkendelse.sql"), "-v", f"import_id={importer[navn]}", "-v", f"actor={ACTOR}",
                                "-v", "koersel=1"))
         assert all("record_key" in d["noegle"] for d in data["doedsgrundlag"]), f"{navn}: ægtefæller i hovedgodkendelsen"
+    # S5's to krav til en post uden plads i stamtavlen og til enhver ny post, set før godkendelsen låses: en placering overhovedet, også en, der ikke er
+    # accepteret, spærrer slægtskortet (PERSON_FROM_PERSONA_PLACERING), og en post med en person eller et narrativ i forvejen oprettes ikke (_PERSON_FINDES).
+    # Randtilfældene sættes direkte (replica-rollen) og fjernes igen.
+    def hoved():
+        d = json.loads(psql(str(SCRIPTS / "udvaelg_godkendelse.sql"), "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))
+        return [x["record_key"] for x in d["slaegt"]], d["findes"]
+    foer = hoved()
+    rk = foer[0][0]
+    rec = psql(f"SELECT id FROM private.source_record WHERE source_id={PROFIL['source_id']} AND record_key='{rk}'").strip()
+    assert foer[1] == [], foer
+    for hvad, saet, tilbage, ventet in (
+            ("afvist placering", f"INSERT INTO private.source_record_placement(source_record_id,scheme_entry_id,header_observation_id) VALUES ('{rec}',-990999,gen_random_uuid())",
+             f"DELETE FROM private.source_record_placement WHERE source_record_id='{rec}'", (foer[0][1:], [])),
+            ("person i forvejen", f"INSERT INTO public.person_external_id(person_id,source_id,record_key) VALUES (-990998,{PROFIL['source_id']},'{rk}')",
+             "DELETE FROM public.person_external_id WHERE person_id=-990998", (foer[0], [rk])),
+            ("narrativ-kladde", f"INSERT INTO private.narrative_record_publication(narrative_id,source_record_id,record_label,citation_label) VALUES (-990997,'{rec}','','opdigtet')",
+             "DELETE FROM private.narrative_record_publication WHERE narrative_id=-990997", (foer[0], [rk]))):
+        psql("SET session_replication_role=replica; " + saet)
+        try:
+            nu = hoved()
+        finally:
+            psql("SET session_replication_role=replica; " + tilbage)
+        assert nu == ventet, f"{hvad}: {nu}"
+    assert hoved() == foer
+    print("OK hovedgodkendelsens krav til posten")
     eksport = str(SCRIPTS / "kandidatgate_eksport.sql")
     keys = {}
     for led in ("A", "B"):
