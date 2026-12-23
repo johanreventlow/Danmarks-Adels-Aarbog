@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { TABLE_FIXTURES } from './fixtures';
+import { personKreds, stedfakta, TABLE_FIXTURES } from './fixtures';
 
 // Et kort, der ikke kan starte eller hentes, må ikke fjerne siden omkring det (#820, R38-01). Opdigtede data; ingen kald når nettet.
 const STED = { id: 10, navn: 'Testrup Kirke', lat: 55.5, lon: 11.5, parent_id: null, type: 'bygning', koord_sikkerhed: null };
@@ -9,8 +9,8 @@ async function mock(page: Page) {
   await page.route('**/rest/v1/**', (route) => {
     const url = new URL(route.request().url());
     const sti = url.pathname.split('/rest/v1/')[1] ?? '';
-    const body = sti === 'rpc/narrative_record_contract_version' ? 2 : sti === 'place' ? [STED]
-      : sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null' ? FAKTA : TABLE_FIXTURES[sti] ?? [];
+    const body = sti === 'rpc/narrative_record_contract_version' ? 2 : sti === 'rpc/public_person_kreds' ? personKreds(route) : sti === 'place' ? [STED]
+      : sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null' ? stedfakta(url, FAKTA) : TABLE_FIXTURES[sti] ?? [];
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }

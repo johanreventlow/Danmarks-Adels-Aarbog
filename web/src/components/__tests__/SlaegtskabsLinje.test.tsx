@@ -24,6 +24,15 @@ describe('SlaegtskabsLinje', () => {
     expect(screen.queryByTestId('slaegtskab-kontekst')).toBeNull();
   });
 
+  it('venter på hele slægtens model: linjens plads, som ikke læses op, men kun når »mig« er valgt', () => {
+    const side = (meId: string | null) => render(<SlaegtskabsLinje venter kontekst={{ art: 'skjult' }} meId={meId} focusId="fokus" onVisPerson={vi.fn()} />);
+    const { unmount } = side('mig');
+    expect(screen.getByTestId('slaegtskab-plads').getAttribute('aria-hidden')).toBe('true');
+    unmount();
+    side(null);
+    expect(screen.queryByTestId('slaegtskab-plads')).toBeNull();
+  });
+
   it('dig, min ægtefælle og ingen fælles ane', () => {
     const { unmount } = vis({ art: 'dig' });
     expect(linje().textContent).toMatch(/^Det er dig$/);

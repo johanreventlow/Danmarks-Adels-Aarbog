@@ -20,8 +20,8 @@ import { personPath, estatePath, slaegtPath, stamtraePath, slaegtskabPath, findS
 import { konfTekst } from '../data/format';
 import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
-import type { PersonDetailData } from '../data/public';
-import type { Model } from '../data/types';
+import type { PersonOffice, SideDetalje } from '../data/public';
+import type { FamilieModel, Model } from '../data/types';
 import { EMPTY_GEO, erLivsrejseFaktum, fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, uenigOmForaelder, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
 import { hentParKilder, hentVielsesDatoer, hentVielsesSteder } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
@@ -45,9 +45,13 @@ import { SignedImg } from './SignedImg';
 const FOERSTE_EMBEDER = 7;
 const FOERSTE_GODSER = 6;
 
-export function PersonSide({ model, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
+export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false, ramme = false, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
   loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, geoFejl = false, onBehovGeo, onProevGeoIgen, onVisPraesens, redaktionHref, meId = null }: {
-  model: Model; focusId: string; detail: PersonDetailData | null; detailError: string | null; onRetry: () => void;
+  // En FamilieModel er personens kreds (#622): alt på siden undtagen »Det er mig«-linjen, som kræver begge personers aner og derfor regnes
+  // af hele slægtens model (slaegtModel, null til den er hentet).
+  model: Model | FamilieModel; slaegtModel?: Model | null; slaegtskabVenter?: boolean; // slaegtModel er på vej
+  ramme?: boolean; // personens egen kreds er på vej: model er en navneramme, og kun navn, årstal og bogens nummer vises
+  focusId: string; detail: SideDetalje | null; detailError: string | null; onRetry: () => void;
   onVisPerson: (id: string) => void; // familie og biografiens personlinks (→ /person/<id>)
   onFindSlaegtskab: () => void;
   onSlaegt: (slug: string) => void;
@@ -67,7 +71,8 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   const smal = useSmalSkaerm(); // telefonen: »Del« med telefonens delemenu (fase 9)
   const livsrejse = useMemo(() => (!geoLoading && model.geo ? lifeJourney(model.geo, focusId) : []), [geoLoading, model.geo, focusId]);
   // Før det tidlige return: hooks skal kaldes i samme rækkefølge ved hver render.
-  const kontekst = useMemo(() => slaegtskabsKontekst(model, meId, focusId), [model, meId, focusId]);
+  const tilSlaegtskab = slaegtModel ?? ('persons' in model ? model : null);
+  const kontekst = useMemo(() => (tilSlaegtskab ? slaegtskabsKontekst(tilSlaegtskab, meId, focusId) : { art: 'skjult' as const }), [tilSlaegtskab, meId, focusId]);
   // Børn pr. ægteskab i Aarbogens rækkefølge: samme gruppering som stamtræet (fokusTrae), så de to aldrig er uenige.
   const fam = useMemo(() => byggFokusRaekker(model, focusId), [model, focusId]);
   // Vielsesdato pr. ægteskab (»⚭ 21. juli 1667«), nøglet på ægtefællens person-id. Hentes for sig, så siden ikke
@@ -106,7 +111,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   const hofKilder = useMemo(() => detail
     ? [
         ...(detail.faktaInput?.rows ?? []).filter((r) => r.faktatype === 'titel' && r.chosen && r.conclusion_status === 'afklaret').map((r) => r.vaerdi_tekst),
-        ...detail.offices.map((o) => o.rolle),
+        ...(detail.offices ?? detail.forventet?.offices ?? []).map((o) => o.rolle), // rollerne kendes før embedernes navne
       ].filter((x): x is string => !!x)
     : null, [detail]);
   // Kommer der et kort? Stederne hentes først, når læseren er på vej ned til det, så svaret må læses af det, siden allerede
@@ -121,7 +126,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   const resten = useKlarEllerVent(!!detail || !!detailError || !smal, focusId); // telefonen: Familie m.m. venter på teksten (R38-21)
   const p = v.p;
   if (!p) return null;
-  const kunI = kunIAeldreTekst(model, focusId);
+  const kunI = ramme ? null : kunIAeldreTekst(model, focusId);
   // Udgaverne er uenige om en af forældrene (fx moderen): begge nævnes, hver med sin udgave, og mærket står én gang.
   const foraeldreUenighed = udgaveUenighed(model, focusId);
   // Et barn, der kun står i en anden udgave, er et link, når den udgave er valgt i udgavevælgeren (projektejeren
@@ -141,13 +146,15 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   // Fuldt linjenavn i etiketten uden romertal foran navnet (»Den grevelige linje af 1673 · V, nr. 1«, decisions 2026-12-23).
   const nr = bogensNummer(model.sourcesBy, focusId, 'fuld');
   const etiket = [slaegt?.navn, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
-  const statuslinje = byggStatuslinje(model, focusId, hofKilder);
+  const statuslinje = ramme ? null : byggStatuslinje(model, focusId, hofKilder);
   const harVaelger = v.vaelger.form === 'chips' || v.vaelger.form === 'skift';
   const skiltTekst = (spId: string) => { const sk = parSkilsmisse(model, focusId, spId); return sk ? fmtSkilt(sk, 'dag') : undefined; };
   const henter = detail === null && !detailError;
   const konfOrd = (barn: string, foraelder: string) => konfTekst(model.indexes.konfByEdge?.[`${barn}|${foraelder}`]);
-  const offices = detail?.offices ?? [];
-  const visteEmbeder = visAlleEmbeder ? offices : offices.slice(0, FOERSTE_EMBEDER);
+  // Navnene på embeder og besiddelser og kilderne kan komme efter teksten (#622 trin 4): rækkernes plads holdes, og en fejl står for sig.
+  const embeder: (Omit<PersonOffice, 'label'> & { label?: string })[] = detail?.offices ?? detail?.forventet?.offices ?? [];
+  const visteEmbeder = visAlleEmbeder ? embeder : embeder.slice(0, FOERSTE_EMBEDER);
+  const antalGodser = v.godser.length || v.godserUdenNavn;
   const visteGodser = visAlleGodser ? v.godser : v.godser.slice(0, FOERSTE_GODSER);
   const portrait = v.portrait?.url ? v.portrait : null; // kun et portræt, der kan vises, får billedtekst
   const billedFejl = !!detail?.mediaFejl && !portrait;
@@ -213,7 +220,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
               {harVaelger ? <Udgavevaelger chips={v.vaelger.chips} valgt={v.valgtIdx} onVaelg={v.vaelgChip} />
                 : henter && nokFlereUdgaver(model, focusId) && <span data-testid="udgave-pladsholder" aria-hidden="true" style={{ width: 190, height: 36 }} />}
             </div>
-            <SlaegtskabsLinje kontekst={kontekst} meId={meId} focusId={focusId} onVisPerson={onVisPerson} />
+            <SlaegtskabsLinje kontekst={kontekst} meId={meId} focusId={focusId} onVisPerson={onVisPerson} venter={slaegtskabVenter} />
             {/* Miniaturens plads holdes, fra det vides, at personen har et billede, så siden ikke hopper, når det lander
                 (R38-21). Personer uden billede (de fleste) får ingen ramme. */}
             {smal && (portrait?.url || billederPaaVej || billedFejl) ? (
@@ -241,14 +248,14 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                 </p>
               )
               : <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>{kunI.linje}</p>)}
-            {fejlpostSpejl(model, focusId).map((s) => (
+            {!ramme && fejlpostSpejl(model, focusId).map((s) => (
               <p key={s.fejlId} style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>
                 {s.tekst}{' '}
                 <Link href={personPath(s.fejlId)} onNavigate={() => onVisPerson(s.fejlId)} style={{ color: T.inkMuted, textDecoration: 'underline' }}>{model.byId[s.fejlId]?.name ?? 'Se fejlposten'}</Link>
               </p>
             ))}
             {v.tidligereUdgave && <p style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>Du ser en tidligere udgave.</p>}
-            {v.linjeNoter.map((n) => <p key={n} style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>{n}</p>)}
+            {!ramme && v.linjeNoter.map((n) => <p key={n} style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>{n}</p>)}
           </header>
           {smal && handlinger}
 
@@ -286,7 +293,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
           )}
 
           <Sektion titel="Familie" vis={resten}>
-            <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 140px) minmax(0, 1fr)', gap: smal ? '4px 0' : '10px 20px', fontSize: 15, lineHeight: '22px' }}>
+            {ramme ? <Henter /> : <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 140px) minmax(0, 1fr)', gap: smal ? '4px 0' : '10px 20px', fontSize: 15, lineHeight: '22px' }}>
               <dt style={dtStil}>Forældre</dt>
               <dd style={{ margin: 0 }}>
                 {v.parents.length ? v.parents.map((pa) => {
@@ -350,7 +357,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                 ) : <Mangel>Ingen børn angivet i Aarbogen.</Mangel>}
               </dd>
               </>)}
-            </dl>
+            </dl>}
           </Sektion>
 
           {!detailError && (
@@ -358,25 +365,27 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
               {/* Embeder, besiddelser og billeder vises kun med indhold (projektejeren 19/11): kun ~8 % har embeder som
                   oplysning, resten står i biografien, så »Ingen … angivet i Aarbogen« var usandt eller bare støj. Skjult
                   under hentning, så en tom boks ikke flimrer ind og ud (samme regel som livsrejsen). */}
-              <Sektion titel="Embeder og hverv" vis={!henter && offices.length > 0}>
+              <Sektion titel="Embeder og hverv" vis={!henter && embeder.length > 0}>
+                {detail?.navneFejl ? <DelFejl onRetry={onRetry}>Embederne kunne ikke hentes.</DelFejl> :
                   <ol style={{ listStyle: 'none', margin: 0, padding: 0, fontSize: 15, lineHeight: '22px' }}>
                     {visteEmbeder.map((o, i) => (
                       <li key={i} style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 20px', padding: '9px 0', borderTop: `1px solid ${T.line}` }}>
                         <span style={{ flex: 'none', width: smal ? 92 : 140, fontFamily: T.mono, fontSize: 12, lineHeight: '22px', color: T.inkMuted }}>{o.period || '—'}</span>
-                        <span style={{ flex: '1 1 240px', minWidth: 0, color: T.ink }}>{o.label}</span>
+                        <span style={{ flex: '1 1 240px', minWidth: 0, color: T.ink }}>{o.label ?? <PaaVej foerste={i === 0} />}</span>
                       </li>
                     ))}
-                    {offices.length > FOERSTE_EMBEDER && (
+                    {embeder.length > FOERSTE_EMBEDER && (
                       <li style={{ padding: '9px 0', borderTop: `1px solid ${T.line}`, borderBottom: `1px solid ${T.line}` }}>
                         <button type="button" aria-expanded={visAlleEmbeder} onClick={() => setVisAlleEmbeder((x) => !x)} style={tekstKnap}>
-                          {visAlleEmbeder ? 'Vis færre' : `Vis alle ${offices.length} embeder og hverv`}
+                          {visAlleEmbeder ? 'Vis færre' : `Vis alle ${embeder.length} embeder og hverv`}
                         </button>
                       </li>
                     )}
-                  </ol>
+                  </ol>}
               </Sektion>
 
-              <Sektion titel="Besiddelser" vis={!henter && v.godser.length > 0}>
+              <Sektion titel="Besiddelser" vis={!henter && antalGodser > 0}>
+                {detail?.navneFejl ? <DelFejl onRetry={onRetry}>Besiddelserne kunne ikke hentes.</DelFejl> :
                   <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: '0 24px', fontSize: 15, lineHeight: '22px' }}>
                     {visteGodser.map((e) => (
                       <li key={e.id} style={{ padding: '9px 0', borderTop: `1px solid ${T.line}` }}>
@@ -384,14 +393,17 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                         {e.perioder && <span style={{ color: T.inkMuted }}>{' '}{e.perioder}</span>}
                       </li>
                     ))}
-                    {v.godser.length > FOERSTE_GODSER && (
+                    {Array.from({ length: Math.min(v.godserUdenNavn, FOERSTE_GODSER) }, (_, i) => (
+                      <li key={`paa-vej-${i}`} style={{ padding: '9px 0', borderTop: `1px solid ${T.line}` }}><PaaVej foerste={i === 0} /></li>
+                    ))}
+                    {antalGodser > FOERSTE_GODSER && (
                       <li style={{ padding: '9px 0', borderTop: `1px solid ${T.line}` }}>
                         <button type="button" aria-expanded={visAlleGodser} onClick={() => setVisAlleGodser((x) => !x)} style={tekstKnap}>
-                          {visAlleGodser ? 'Vis færre' : `Vis alle ${v.godser.length} besiddelser`}
+                          {visAlleGodser ? 'Vis færre' : `Vis alle ${antalGodser} besiddelser`}
                         </button>
                       </li>
                     )}
-                  </ul>
+                  </ul>}
               </Sektion>
 
               {/* Livsrejsen vises kun, når personen har steder; de fleste har ingen. Kortets plads holdes fra start, men
@@ -433,7 +445,8 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                 <span style={{ fontSize: 14, fontWeight: 600, color: T.ink }}>{s.work}</span>
                 {s.ref && <span style={{ fontFamily: T.mono, fontSize: 12, color: T.inkMuted }}>{s.ref}</span>}
               </p>
-            )) : henter ? <Henter /> : <Mangel>Ingen kildehenvisning registreret.</Mangel>}
+            )) : detail?.kilderFejl ? <DelFejl onRetry={onRetry}>Kilderne kunne ikke hentes.</DelFejl>
+              : henter || detail?.sources === null ? <Henter /> : <Mangel>Ingen kildehenvisning registreret.</Mangel>}
             {smal && portrait && billedtekst(portrait) && (
               <p data-testid="portraet-kreditering" style={{ margin: 0, fontSize: 12, lineHeight: '16px', color: T.inkMuted, overflowWrap: 'anywhere' }}>Portræt: {billedtekst(portrait)}</p>
             )}
@@ -495,7 +508,7 @@ const knap = { display: 'flex', justifyContent: 'center', fontFamily: T.sans, fo
 
 // Kommer der en udgavevælger, når detaljen lander? Modellen ved, hvilke udgaver personens rækker står i; en foldet række
 // uden kendt udgave (typisk en ægtefælle) regnes for en ny. Bruges kun til at holde vælgerens plads (R38-21).
-function nokFlereUdgaver(model: Model, id: string): boolean {
+function nokFlereUdgaver(model: FamilieModel, id: string): boolean {
   const raekker = model.byId[id]?.mergedFrom?.map((m) => m.personId) ?? [id];
   const udgaver = raekker.map((r) => model.udgaveForPersonRaekke?.[r]);
   return new Set(udgaver.filter(Boolean)).size > 1 || (raekker.length > 1 && udgaver.some((u) => !u));
@@ -525,6 +538,16 @@ function Mangel({ children }: { children: ReactNode }) {
 
 function Henter() {
   return <p role="status" style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter …</p>;
+}
+
+// En række, hvis navn er på vej: pladsen holdes, og kun den første siger det.
+function PaaVej({ foerste }: { foerste: boolean }) {
+  return foerste ? <span role="status" style={{ color: T.inkMuted }}>Henter …</span> : <span aria-hidden="true">{'\u00a0'}</span>;
+}
+
+// En del af siden kunne ikke hentes; resten står.
+function DelFejl({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {
+  return <p role="alert" style={{ margin: 0, fontSize: 15, lineHeight: '22px', color: T.inkMuted }}>{children}{' '}<button type="button" onClick={onRetry} style={tekstKnap}>Prøv igen</button></p>;
 }
 
 // Mærke i samme stil som konf/kunI i PersonLink (fx »Udgaverne er uenige«); titlen forklarer.
