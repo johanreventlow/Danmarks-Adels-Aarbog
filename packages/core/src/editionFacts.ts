@@ -725,7 +725,9 @@ function oploser(ref: Referencer, valg: OploesValg, kaedebrud?: Set<string>): Va
 // #731: `kunSted` = linjen er et sted alene, mens en anden række har en værdi af typen (`udenforSammenligning`).
 // `kildeVaerdier`: kildeformen af ALLE linjens sammenlagte fakta (ikke de markerede) — en anden udgave kan ligne hvilken som helst.
 type Linje = UdgaveFaktaLinje & { egen: boolean; norm: string | null; kildeVaerdier: string[]; egneIder: string[]; egenIder: string[]; stedSomVaerdi?: true; kunSted?: true;
-  fakta: FaktumVisning[] }; // #552: de fakta, linjen er bygget af (en markeret post kun, når den selv er linjen)
+  // #552: de fakta, linjen er bygget af. En markeret post er kun med, når den selv er linjen (`daempet`) — heller ikke når
+  // dens værdi er lig hovedlinjens og kun dens kilde er lagt til: en rettelse af linjen må ikke ramme henvisningen.
+  fakta: FaktumVisning[] };
 
 function linjerFor(fs: FaktumVisning[]): Linje[] {
   const linjer: Linje[] = [];
@@ -973,6 +975,7 @@ type Opbygning = {
   kunI: { udgave: Udgave; faktatype: string; poster: KunIPost[] }[];
   andre: ReadonlyMap<Linje, AndenUdgave[]>;
   linjeSted: ReadonlyMap<Linje, LinjeSted>;
+  skjulte: FaktumVisning[]; // andre udgavers fakta uden bogens egne ord (redaktørfakta): læseren ser dem først i den udgave
   kunSted: FaktumVisning[]; // udgavernes egne fakta, der kun har et sted, mens typen har en værdi andetsteds (#731)
 };
 
@@ -981,7 +984,7 @@ function byggOp(input: UdgaveFaktaInput, valgt: string | null): Opbygning {
     const alle = linjerFor(fakta(input, true));
     const steder = medSted(input, alle, new Set());
     for (const l of alle) l.noter = [];
-    return { linjer: alle, kunI: [], andre: new Map(), linjeSted: steder, kunSted: [] };
+    return { linjer: alle, kunI: [], andre: new Map(), linjeSted: steder, skjulte: [], kunSted: [] };
   }
   const fs = fakta(input, false);
   // den valgte udgaves rækker + rækker uden entydig udgave (vises i alle, men sammenlignes aldrig)
@@ -1136,7 +1139,8 @@ function byggOp(input: UdgaveFaktaInput, valgt: string | null): Opbygning {
       return steder.length ? [{ ...n, steder }] : [];
     });
   }
-  return { linjer, kunI, andre, linjeSted, kunSted: egneKs };
+  const skjulte = fs.filter((f) => f.udgave != null && f.udgave !== valgt && f.art === 'som-i-dag');
+  return { linjer, kunI, andre, linjeSted, skjulte, kunSted: egneKs };
 }
 
 export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): UdgaveFaktaVisning {
@@ -1155,10 +1159,13 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
 // Hvad en rettelse af linjen kan ramme. `linje` = et faktum, linjen er bygget af; `enig`/`skriver` = en anden udgaves;
 // `kun-i` = linjen står kun i en anden udgave. `vistAssertionId` er null, når faktummet ikke viser ét bestemt udsagn.
 export type RettemaalRolle = 'linje' | 'enig' | 'skriver' | 'kun-i';
+type Spaerret = 'omstridt' | 'uden-valg' | null;
 export type Rettemaal = {
   rolle: RettemaalRolle; udgave: Udgave | null; personId: string; factId: string;
   vistAssertionId: string | null; valgtAssertionId: string | null;
   egen: boolean; // den valgte påstand er redaktørens
+  valgtVaerdi: string | null; // den valgte påstands værdi, som den ville blive vist (null = intet eller tomt valg)
+  spaerret: Spaerret; // målets eget faktum; linjens `spaerret` gælder kun linjens egne fakta
 };
 export type StedMaal = { udgave: Udgave | null; personId: string; factId: string; stedId: number; stedNavn: string; harDetalje: boolean };
 export type RedaktionsLinje = {
@@ -1169,10 +1176,17 @@ export type RedaktionsLinje = {
   bogensOrd: { udgave: Udgave; vaerdi: string }[]; // de bøger, der siger noget andet end `vaerdi`
   enige: Udgave[]; // andre udgaver, der siger det samme som `vaerdi` (aldrig ved et modsigende sted)
   kunI: Udgave | null;
-  spaerret: 'omstridt' | 'uden-valg' | null;
+  spaerret: Spaerret;
+  visesForLaesere: boolean; // falsk = redaktørens oplysning på en anden udgaves række, hvor bogen ingen værdi har
+  daempet: boolean; // linjen er alene en markeret posts dæmpede note
   maal: Rettemaal[];
   stedMaal: StedMaal[]; // også fra fakta uden for `maal`; det sted, linjen viser, står først
 };
+
+const harValg = (f: FaktumVisning) => f.valgtForm != null && !erTomFaktaVaerdi(f.valgtForm.vaerdi);
+const erEgetValg = (f: FaktumVisning, egne: ReadonlySet<string>) => f.valgtAssertionId != null && egne.has(f.valgtAssertionId);
+const spaerretFor = (f: FaktumVisning): Spaerret =>
+  (f.omstridt ? 'omstridt' : f.valgtAssertionId == null || f.vaerdi === '' ? 'uden-valg' : null);
 
 type Bag = { faktum: FaktumVisning; vistId: string | null };
 const bagPulje = (p: Pulje): Bag[] => p.map((x) => ({ faktum: x.faktum, vistId: x.assertionId }));
@@ -1187,7 +1201,8 @@ function rettemaal(rolle: RettemaalRolle, bag: Bag[], egne: ReadonlySet<string>)
       continue;
     }
     ud.set(f.factId, { rolle, udgave: f.hjemUdgave, personId: f.personId, factId: f.factId, vistAssertionId: vistId,
-      valgtAssertionId: f.valgtAssertionId, egen: f.valgtAssertionId != null && egne.has(f.valgtAssertionId) });
+      valgtAssertionId: f.valgtAssertionId, egen: erEgetValg(f, egne),
+      valgtVaerdi: harValg(f) ? f.valgtForm!.vaerdi : null, spaerret: spaerretFor(f) });
   }
   return [...ud.values()];
 }
@@ -1203,7 +1218,7 @@ function stedMaalFor(kort: StedForFakta | undefined, fakta: FaktumVisning[], vis
 
 // Redaktørens valgte, ikke-tomme oplysning på et af linjens egne fakta (den første), ellers null.
 function redaktionensValg(fakta: FaktumVisning[], egne: ReadonlySet<string>) {
-  const f = fakta.find((x) => x.valgtForm && !erTomFaktaVaerdi(x.valgtForm.vaerdi) && egne.has(x.valgtAssertionId!));
+  const f = fakta.find((x) => harValg(x) && erEgetValg(x, egne));
   if (!f) return null;
   return { form: f.valgtForm!, ud: { vaerdi: f.valgtForm!.vaerdi, assertionId: f.valgtAssertionId!, factId: f.factId, personId: f.personId } };
 }
@@ -1225,11 +1240,17 @@ const bogensEgne = (fakta: FaktumVisning[], egne: ReadonlySet<string>) =>
 
 // De samme linjer, som læseren ser (`byggUdgaveFakta`, »Kun i …« til sidst), med det, en rettelse kan ramme. Har redaktøren
 // valgt en oplysning, er den linjens værdi, og bøgerne holdes op mod den. En markeret posts dæmpede note (`ogsaaSom`) er
-// hverken linje eller mål. `egne` = påstande, redaktøren selv har skrevet (`uforanderlig` falsk).
+// hverken linje eller mål. Redaktørens oplysning på en anden udgaves række, hvor bogen ingen værdi har, ser læseren ikke i
+// denne visning; den er sin egen linje på typens plads med `visesForLaesere: false`. `egne` = påstande, redaktøren selv har skrevet (`uforanderlig` falsk).
 export function byggRedaktionsLinjer(input: UdgaveFaktaInput, valgt: string | null, egne: ReadonlySet<string>): RedaktionsLinje[] {
   const op = byggOp(input, valgt);
+  const linjer = op.linjer.map((l) => linjeMedMaal(l, op, input, egne));
+  for (const l of linjerFor(op.skjulte.filter((f) => harValg(f) && erEgetValg(f, egne)))) {
+    const efter = linjer.findIndex((m) => typeRank(m.faktatype) > typeRank(l.faktatype));
+    linjer.splice(efter === -1 ? linjer.length : efter, 0, { ...linjeMedMaal(l, op, input, egne), visesForLaesere: false });
+  }
   return [
-    ...op.linjer.map((l) => linjeMedMaal(l, op, input, egne)),
+    ...linjer,
     ...op.kunI.flatMap((k) => k.poster.map((p) => kunIMedMaal(k.udgave, k.faktatype, p, input, egne))),
   ];
 }
@@ -1270,6 +1291,7 @@ function linjeMedMaal(l: Linje, op: Opbygning, input: UdgaveFaktaInput, egne: Re
     enige: andre.filter((a) => a.rolle === 'enig' && !modsigendeSted(a.udgave)).map((a) => a.udgave),
     kunI: null,
     spaerret: l.omstridt ? 'omstridt' : l.vaerdi === '' ? 'uden-valg' : null,
+    visesForLaesere: true, daempet: l.daempet != null,
     maal: [...rettemaal('linje', l.fakta.map((f) => ({ faktum: f, vistId: f.vistAssertionId })), egne),
       ...andre.flatMap((a) => rettemaal(a.rolle, bagPulje(a.medlemmer), egne))],
     stedMaal: stedMaalFor(kort, [...l.fakta, ...andre.flatMap((a) => a.medlemmer.map((x) => x.faktum)), ...kunSted], vistSted),
@@ -1288,6 +1310,7 @@ function kunIMedMaal(udgave: Udgave, t: string, p: KunIPost, input: UdgaveFaktaI
     bogensOrd: valg ? andreOrd(t, { vaerdi: valg.form.vaerdi, kildeVaerdier: [valg.form.kildeVaerdi] }, bogensEgne(fakta, egne)) : [],
     enige: [], kunI: udgave,
     spaerret: fakta.some((f) => f.omstridt) ? 'omstridt' : p.medlemmer.some((x) => !x.sikker) ? 'uden-valg' : null,
+    visesForLaesere: true, daempet: false,
     maal: rettemaal('kun-i', bagPulje(p.medlemmer), egne),
     stedMaal: stedMaalFor(input.stedForFakta, fakta),
   };

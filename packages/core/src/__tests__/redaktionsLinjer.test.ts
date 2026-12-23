@@ -39,8 +39,8 @@ describe('byggRedaktionsLinjer', () => {
     const a = r18();
     expect(byg(input([a]))).toEqual([{
       noegle: `død:${id(a)}`, faktatype: 'død', vaerdi: '1741', redaktionens: null, bogensOrd: [], enige: [], kunI: null,
-      spaerret: null, stedMaal: [],
-      maal: [{ rolle: 'linje', udgave: D18, personId: '10', factId: id(a), vistAssertionId: paastand(a), valgtAssertionId: paastand(a), egen: false }],
+      spaerret: null, visesForLaesere: true, daempet: false, stedMaal: [],
+      maal: [{ rolle: 'linje', udgave: D18, personId: '10', factId: id(a), vistAssertionId: paastand(a), valgtAssertionId: paastand(a), egen: false, valgtVaerdi: '1741', spaerret: null }],
     }]);
   });
 
@@ -67,7 +67,7 @@ describe('byggRedaktionsLinjer', () => {
     const b = r39();
     const [l] = byg(input([r18(tekst('Eksempel', { faktatype: 'navn' })), b])).filter((x) => x.faktatype === 'død');
     expect(l).toMatchObject({ vaerdi: '1741', kunI: D39, enige: [], bogensOrd: [], spaerret: null });
-    expect(l.maal).toEqual([{ rolle: 'kun-i', udgave: D39, personId: '20', factId: id(b), vistAssertionId: paastand(b), valgtAssertionId: paastand(b), egen: false }]);
+    expect(l.maal).toEqual([{ rolle: 'kun-i', udgave: D39, personId: '20', factId: id(b), vistAssertionId: paastand(b), valgtAssertionId: paastand(b), egen: false, valgtVaerdi: '1741', spaerret: null }]);
   });
 
   it('kun_i_aeldre: to rækker med samme værdi er to mål, to værdier er to linjer med hver sin nøgle', () => {
@@ -86,7 +86,7 @@ describe('byggRedaktionsLinjer', () => {
       vaerdi: '1747', bogensOrd: [{ udgave: D18, vaerdi: '1741' }], enige: [],
       redaktionens: { vaerdi: '1747', assertionId: paastand(red), factId: id(bog), personId: '10' },
     });
-    expect(l.maal).toEqual([{ rolle: 'linje', udgave: D18, personId: '10', factId: id(bog), vistAssertionId: paastand(bog), valgtAssertionId: paastand(red), egen: true }]);
+    expect(l.maal).toEqual([{ rolle: 'linje', udgave: D18, personId: '10', factId: id(bog), vistAssertionId: paastand(bog), valgtAssertionId: paastand(red), egen: true, valgtVaerdi: '1747', spaerret: null }]);
     expect(byggUdgaveFakta(inp, '1').linjer[0].vaerdi).toBe('1741');
   });
 
@@ -129,11 +129,74 @@ describe('byggRedaktionsLinjer', () => {
   });
 
   it('rettet_laesefejl_er_ikke_egen', () => {
-    const bog = r18({ chosen: false }), rettet = redaktoer(bog, { date_raw: '1747' });
+    // den rettede påstand citerer udgaven selv med bogens ord
+    const bog = r18({ chosen: false }), rettet = row({ ...bog, assertion_id: next++, chosen: true, date_raw: '1747', udgavens_ord: true });
     const [l] = byg(input([bog, rettet]));
-    expect(l.redaktionens).toBeNull();
-    expect(l.vaerdi).toBe('1741'); // det, læseren ser
-    expect(l.maal).toMatchObject([{ egen: false, valgtAssertionId: paastand(rettet) }]);
+    expect(l).toMatchObject({ vaerdi: '1747', redaktionens: null });
+    expect(l.maal).toMatchObject([{ egen: false, vistAssertionId: paastand(rettet), valgtAssertionId: paastand(rettet) }]);
+  });
+
+  describe('målets egen spærring', () => {
+    const omstridt = (o: Partial<PublicPersonFactRow>) => {
+      const a = r39({ conclusion_status: 'omstridt', ...o });
+      return [a, row({ ...a, assertion_id: next++, chosen: false, date_raw: '1748' })];
+    };
+    const maal = (rows: PublicPersonFactRow[]) => {
+      const [l, ...resten] = byg(input([r18(), ...rows]));
+      expect(resten).toEqual([]);
+      expect(l.spaerret).toBeNull(); // linjens egen bog er afklaret
+      return l.maal.map((m) => [m.rolle, m.spaerret, m.valgtVaerdi]);
+    };
+    it('omstridt skriver', () =>
+      expect(maal(omstridt({ date_raw: '1747' }))).toEqual([['linje', null, '1741'], ['skriver', 'omstridt', '1747']]));
+    it('omstridt enig', () =>
+      expect(maal(omstridt({ date_raw: '1741' }))).toEqual([['linje', null, '1741'], ['enig', 'omstridt', '1741']]));
+    it('uden valgt påstand', () =>
+      expect(maal([r39({ chosen: false })])).toEqual([['linje', null, '1741'], ['skriver', 'uden-valg', null]]));
+    it('tomt valg med andre udsagn', () => {
+      const a = r39({ chosen: false });
+      expect(maal([a, row({ ...a, assertion_id: next++, chosen: true, date_raw: null })])).toEqual([['linje', null, '1741'], ['skriver', 'uden-valg', null]]);
+    });
+  });
+
+  it('redaktørens valg på en anden udgaves faktum ses på målet, også spejlvendt', () => {
+    const ny = r18(), gl = r39({ chosen: false }), red = redaktoer(gl, { date_raw: '1747' });
+    const [l] = byg(input([ny, gl, red]), [red]);
+    expect(l).toMatchObject({ vaerdi: '1741', redaktionens: null, enige: [D39] });
+    expect(l.maal.map((m) => [m.rolle, m.egen, m.valgtVaerdi])).toEqual([['linje', false, '1741'], ['enig', true, '1747']]);
+
+    const ny2 = r18({ chosen: false }), gl2 = r39(), red2 = redaktoer(ny2, { date_raw: '1747' });
+    const [s] = byg(input([ny2, gl2, red2]), [red2], '3');
+    expect(s).toMatchObject({ vaerdi: '1741', redaktionens: null, enige: [D18] });
+    expect(s.maal.map((m) => [m.rolle, m.udgave, m.egen, m.valgtVaerdi])).toEqual([['linje', D39, false, '1741'], ['enig', D18, true, '1747']]);
+  });
+
+  it('to fakta på linjen med hver sit redaktørvalg: begge værdier ses på målene', () => {
+    const a = r18({ chosen: false }), ra = redaktoer(a, { date_raw: '1747' });
+    const b = r18({ chosen: false }), rb = redaktoer(b, { date_raw: '1748' });
+    const [l, ...resten] = byg(input([a, ra, b, rb]), [ra, rb]);
+    expect(resten).toEqual([]);
+    expect(l.redaktionens?.vaerdi).toBe('1747');
+    expect(l.maal.map((m) => [m.factId, m.egen, m.valgtVaerdi])).toEqual([[id(a), true, '1747'], [id(b), true, '1748']]);
+  });
+
+  it('redaktørens oplysning på den ældre række uden bogværdi er sin egen linje, som læserne ikke ser', () => {
+    const navn = r18(tekst('Eksempel', { faktatype: 'navn' })), grav = r18({ faktatype: 'begravelse' });
+    const red = r39({ date_raw: '1747', source_id: 9, source_label: 'Eksempel Kirkebog', udgavens_ord: false });
+    const inp = input([navn, grav, red]);
+    const ny = byg(inp, [red]);
+    expect(ny.map((l) => [l.faktatype, l.vaerdi, l.visesForLaesere, l.kunI])).toEqual([
+      ['navn', 'Eksempel', true, null], ['død', '1747', false, null], ['begravelse', '1741', true, null],
+    ]);
+    expect(ny[1]).toMatchObject({ redaktionens: { vaerdi: '1747', assertionId: paastand(red) }, bogensOrd: [], maal: [{ rolle: 'linje', udgave: D39, personId: '20', egen: true }] });
+    const laeser = byggUdgaveFakta(inp, '1');
+    expect(laeser.linjer.map((l) => l.faktatype)).toEqual(['navn', 'begravelse']);
+    expect(laeser.kunI).toEqual([]);
+    // i den ældre udgaves egen visning ser læseren den
+    expect(byg(inp, [red], '3').filter((l) => l.faktatype === 'død')).toMatchObject([{ vaerdi: '1747', visesForLaesere: true }]);
+    expect(byggUdgaveFakta(inp, '3').linjer.map((l) => l.vaerdi)).toEqual(['1747']);
+    // uden for `egne` er den ikke redaktørens og får ingen linje
+    expect(byg(inp).some((l) => l.faktatype === 'død')).toBe(false);
   });
 
   it('egen_pr_faktum', () => {
@@ -164,6 +227,19 @@ describe('byggRedaktionsLinjer', () => {
     const a = r18(tekst('Eksempel', { faktatype: 'navn' })), m = r18({ person_id: 11 });
     const ls = byg(input([a, m], { postMarkeringer: [{ fra: '11', til: '10', rolle: 'henviser_til' }] }));
     expect(ls.map((l) => rolleOgFakta(l))).toEqual([[['linje', '1', id(a)]], [['linje', '1', id(m)]]]);
+    expect(ls.map((l) => l.daempet)).toEqual([false, true]);
+  });
+
+  it('markeret post med samme værdi som hovedlinjen: kilden er lagt til linjen, men posten er intet mål', () => {
+    const a = r18(), andet = row({ ...a, assertion_id: next++, chosen: false, date_raw: '1748' }); // andet udsagn → foldes ikke væk
+    const m = r18({ person_id: 11, side: '12' });
+    const inp = input([a, andet, m], { postMarkeringer: [{ fra: '11', til: '10', rolle: 'henviser_til' }] });
+    const [laeser, ...flere] = byggUdgaveFakta(inp, '1').linjer;
+    expect(flere).toEqual([]);
+    expect(laeser.kilder).toHaveLength(2);
+    const [l] = byg(inp);
+    expect(l.daempet).toBe(false);
+    expect(rolleOgFakta(l)).toEqual([['linje', '1', id(a)]]);
   });
 
   it('omstridt', () => {
