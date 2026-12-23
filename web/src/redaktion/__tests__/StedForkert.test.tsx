@@ -128,6 +128,8 @@ describe('»Stedet er forkert«', () => {
     await forkertSted();
     const form = () => panel().getByLabelText(/Navneform/) as HTMLInputElement;
     expect(form().value).toBe('');
+    const TOM = 'Lader du feltet stå tomt, følger bogens stavemåde af stedet ikke med.';
+    expect(panel().getByText(TOM)).toBeTruthy();
     await vaelg();
     fireEvent.change(form(), { target: { value: 'Kapellet' } });
     await gemNu();

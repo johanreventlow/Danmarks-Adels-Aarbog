@@ -252,7 +252,7 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
       {afventerArk && !ark.fejl && <p role="status" style={NOTE}>Henter bogens afskrift…</p>}
       {afventerArk && ark.fejl && (
         <div role="alert" style={{ ...NOTE, marginTop: 10, color: T.danger }}>
-          Kvalitetsarket kunne ikke hentes. {ark.fejl} <button type="button" onClick={ark.igen} style={KNAP}>Prøv igen</button>
+          Bogens afskrift kunne ikke hentes. {ark.fejl} <button type="button" onClick={ark.igen} style={KNAP}>Prøv igen</button>
         </div>
       )}
       {vej?.vej === 'lukket' && <p style={NOTE}>{vej.grund}</p>}

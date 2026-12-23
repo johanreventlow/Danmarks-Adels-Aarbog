@@ -188,7 +188,7 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
         )}
         {valgte.length === 0 && <p role="status" style={{ ...NOTE, margin: '6px 0 0', color: T.danger }}>Vælg mindst én oplysning.</p>}
         {/* Ingen forudfyldt navneform: det forkerte steds navn ville blive et opslagsnavn på det rigtige sted. */}
-        <StedOgNavneform key={`${nulstillet}:${forkert.stedId}`} stedId={forkert.stedId} forudfyldt={null} factIds={factIds} onVaelg={setValg} />
+        <StedOgNavneform key={`${nulstillet}:${forkert.stedId}`} stedId={forkert.stedId} forudfyldt={null} tomHjaelp="Lader du feltet stå tomt, følger bogens stavemåde af stedet ikke med." factIds={factIds} onVaelg={setValg} />
         {praeciseret && !fraOpslag && <p role="status">En af de valgte oplysninger har en præcisering. Skift sted i Steder-redaktionen, så præciseringen følger med.</p>}
         {restKanFlyttes && (
           <p>{antalPraeciserede > 1 ? 'Flere af dem har en præcisering og kan ikke flyttes her. Fjern fluebenet ved dem, så kan resten flyttes.'

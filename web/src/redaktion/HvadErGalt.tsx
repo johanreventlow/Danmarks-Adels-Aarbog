@@ -24,7 +24,7 @@ export type SideProps = {
   grundlag: LaeserGrundlag | null; // personen, som gæster får den; null = de kan ikke se den
   udgaveNavn: (personId: string) => string | null;
   vistUdgave: string | null; // den ene udgave, siden viser; null = Samlet
-  genhentFejl: boolean; // siden kunne ikke hentes igen: det viste kan være forældet
+  genhentFejl: boolean; // siden kunne ikke hentes igen, og »Prøv igen« står øverst: det viste kan være forældet
   henter: boolean; // siden er ved at blive hentet igen
   genhent: () => void;
   /** Skriver på kvitteringen, om leveårene ændrede sig, når personen er hentet igen. */

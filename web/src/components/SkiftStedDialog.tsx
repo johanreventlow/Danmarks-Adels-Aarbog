@@ -28,9 +28,10 @@ export type StedValg = {
  * Registeret, præciseringstjekket, stedvælgeren og navneformen, fælles for »Skift sted« og »Stedet er forkert«. Har et af
  * faktaene en præcisering, står kun beskeden om det; linket til Steder og knapperne er kalderens.
  */
-export function StedOgNavneform({ stedId, forudfyldt, factIds, onVaelg }: {
+export function StedOgNavneform({ stedId, forudfyldt, tomHjaelp, factIds, onVaelg }: {
   stedId: number | null;
   forudfyldt: string | null; // navneformen fra start; null = tom
+  tomHjaelp?: string; // står under feltet, mens det er tomt
   factIds: string[];
   onVaelg: (valg: StedValg) => void;
 }) {
@@ -108,8 +109,9 @@ export function StedOgNavneform({ stedId, forudfyldt, factIds, onVaelg }: {
           ? <p role="alert" style={{ color: T.danger }}>Stedlisten kunne ikke hentes. Luk og prøv igen.</p>
           : <p role="status">Henter stedlisten…</p>}
       <label htmlFor={`${feltId}-form`} style={dialogLabel}>Navneform (bogens ordlyd, valgfri)</label>
-      <input id={`${feltId}-form`} aria-describedby={`${feltId}-form-hjaelp`} style={dialogFelt} value={navneform}
+      <input id={`${feltId}-form`} aria-describedby={tomHjaelp && !feltNavneform ? `${feltId}-form-tom ${feltId}-form-hjaelp` : `${feltId}-form-hjaelp`} style={dialogFelt} value={navneform}
         onChange={(e) => setNavneform(e.target.value)} />
+      {tomHjaelp && !feltNavneform && <p id={`${feltId}-form-tom`} style={{ margin: '4px 0 0' }}>{tomHjaelp}</p>}
       <p id={`${feltId}-form-hjaelp`} style={{ marginTop: 4 }}>
         Navneformen bruges af importen til at genkende stedet. Den er stedtekst og kan blive vist offentligt — skriv aldrig noget om en person her.
       </p>

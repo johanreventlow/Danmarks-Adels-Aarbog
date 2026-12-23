@@ -168,12 +168,14 @@ export function laesefejlTekst(p: RettetPaastand, g: LaeserGrundlag | null, udga
   const OPDIGTET = 'Ωopdigtet';
   const byttet = { ...g.input, rows: g.input.rows.map((r) => (String(r.assertion_id) !== p.assertionId ? r
     : p.form === 'dato' ? { ...r, date_raw: r.date_raw && OPDIGTET } : { ...r, vaerdi_tekst: r.vaerdi_tekst && OPDIGTET })) };
-  const paaSiden = !(g.input.foedtISlaegten === true && p.faktatype === 'fødenavn')
-    && [g.standard, ...g.udgaver.map((u) => u.sourceId)].some((u) => JSON.stringify(byggUdgaveFakta(byttet, u)).includes(OPDIGTET));
+  const ses = (udgave: string | null) => !(g.input.foedtISlaegten === true && p.faktatype === 'fødenavn')
+    && JSON.stringify(byggUdgaveFakta(byttet, udgave)).includes(OPDIGTET);
   // Navn, titel og leveår øverst følger den valgte påstand; bogens kan være en anden.
   const valgt = g.input.rows.some((r) => String(r.assertion_id) === p.assertionId && r.chosen);
   const oeverstPaaSiden = valgt && (p.form === 'dato' ? iLeveaarene([p], p.faktatype, g) === 'ja' : oeverst([p], p.faktatype, g) !== null);
-  return { kanSes: true, tekst: paaSiden || oeverstPaaSiden ? 'Læserne ser den rettede tekst.' : null };
+  if (oeverstPaaSiden || ses(g.standard)) return { kanSes: true, tekst: 'Læserne ser rettelsen' };
+  const andre = g.udgaver.filter((u) => u.sourceId !== g.standard && ses(u.sourceId)).map((u) => u.label);
+  return { kanSes: true, tekst: andre.length ? `Læserne ser rettelsen, når de vælger ${andre.join(' eller ')}` : null };
 }
 
 /** Regnes på gæsternes grundlag. Kaster aldrig ved en række eller et faktum, gæster (eller siden) ikke har. */

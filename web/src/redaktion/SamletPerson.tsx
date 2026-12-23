@@ -190,7 +190,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const panelAabent = retLinje !== null || tilfoejer;
   const panelVedSiden = panelAabent && !smal;
   const sideProps: SideProps = {
-    samlet, kontrakt, alt, grundlag, udgaveNavn: (pid) => udgaveFor(pid)?.label ?? null, vistUdgave: valgt, genhentFejl: fejl !== null, henter, genhent: igen, onGammel, onRetLinje: retISamlet, navnPaa,
+    samlet, kontrakt, alt, grundlag, udgaveNavn: (pid) => udgaveFor(pid)?.label ?? null, vistUdgave: valgt, genhentFejl: fejl !== null && !henter, henter, genhent: igen, onGammel, onRetLinje: retISamlet, navnPaa,
     maalLeveaar: (suppler) => setMaaling({ foer: grundlag ? leveaarForGruppe(grundlag.raekker).aar : '', suppler }),
     onGemt: async () => setAabent(null), onLuk: () => setAabent(null),
   };

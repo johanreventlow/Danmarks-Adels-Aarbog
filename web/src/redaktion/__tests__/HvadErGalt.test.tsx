@@ -248,7 +248,7 @@ describe('læsefejlen', () => {
     const foer = mocks.rpc.getMockImplementation()!;
     mocks.rpc.mockImplementation((navn: string) => (navn === 'red_person_grid_udsnit' && fejler ? rpcSvar(fejl('afbrudt') as never) : foer(navn)));
     await laestForkert();
-    await panel().findByText(/Kvalitetsarket kunne ikke hentes/);
+    await panel().findByText(/Bogens afskrift kunne ikke hentes\./);
     expect(panel().queryByRole('textbox')).toBeNull();
     fejler = false;
     fireEvent.click(panel().getByRole('button', { name: 'Prøv igen' }));
@@ -389,7 +389,7 @@ describe('læsefejlen', () => {
 });
 
 describe('læsefejlen og læserne', () => {
-  const SER = 'Læserne ser den rettede tekst.';
+  const SER = 'Læserne ser rettelsen';
   const DOED: Paastand = { id: 900310, fact: 900210, type: 'død', vaerdi: '1747' };
   const status = (over: Record<string, object>) => mocks.hentPersonStatus.mockImplementation(async (ids: string[]) =>
     ids.map((id) => ({ id, navn: null, levende: false, privat: false, upubliceret: false, ...over[id] })));
@@ -399,6 +399,18 @@ describe('læsefejlen og læserne', () => {
     await laestForkert('Titel', 'lensgreve');
     expect(panel().getByText('Retter vores afskrift, så den svarer til den trykte bog. Den gamle afskrift gemmes.')).toBeTruthy();
     expect(omLaeserne()).toBe(SER);
+  });
+  test('ses bogens ord kun i den udgave, læserne selv skal vælge, siges det', async () => {
+    // 1939-posten har fødslen fra den anden bog: siden, læserne åbner på, viser den ikke.
+    const fra2018 = { over: { kilder: [{ sourceId: 8, sourceUdgave: 'DAA 2018-20' }] }, raekke: { source_id: 8, source_label: 'DAA 2018-20' } };
+    mocks.hentSamlet.mockResolvedValue(data([TITEL, { ...FOEDT, person: GAMMEL, ...fra2018 }]));
+    render(<Redaktion />);
+    await screen.findByRole('region', { name: 'Liv' });
+    fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
+    fireEvent.click(liv().getByRole('button', { name: 'Ret Født' }));
+    await act(async () => { fireEvent.click(panel().getByRole('radio', { name: 'Vi har læst bogen forkert' })); });
+    await waitFor(() => expect(felt().value).toBe('1702'));
+    expect(omLaeserne()).toBe('Læserne ser rettelsen, når de vælger DAA 1939');
   });
   test.each([
     ['personens post er ikke publiceret', { [NY]: { upubliceret: true } }, 'Gæster ser den ikke, for personens post i DAA 2018-20 er ikke publiceret'],
@@ -659,9 +671,17 @@ describe('når oplysningen ændrer sig under formularen', () => {
     skriv = () => fejl('PAASTAND_DRIFT');
     await laestForkert('Titel', 'lensgreve');
     await skrivOgGem();
-    expect(await panel().findByText(/siden kunne ikke hentes igen/)).toBeTruthy();
+    expect(await panel().findByText('Oplysningen er ændret imens, men siden kunne ikke hentes igen. Tryk på »Prøv igen«, før du retter.')).toBeTruthy();
     expect(panel().queryByText(DRIFT)).toBeNull();
     expect(felt().value).toBe('lensbaron');
+    // Mens der hentes, hedder knappen »Henter…«, så der henvises ikke til den.
+    const igen = udskudt<ReturnType<typeof data>>();
+    mocks.hentSamlet.mockReturnValue(igen.loefte);
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    expect(panel().queryByText(/»Prøv igen«/)).toBeNull();
+    expect(panel().getByText('Oplysningen er ændret imens. Siden hentes igen…')).toBeTruthy();
+    await act(async () => { igen.loes(data([{ ...TITEL, vaerdi: 'greve' }])); });
+    expect(panel().getByText(DRIFT)).toBeTruthy();
   });
   test('linjen er blevet omstridt: den rigtige grund, og det skrevne kan stadig læses', async () => {
     const efter = data([TITEL]);
