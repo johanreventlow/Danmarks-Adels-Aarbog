@@ -108,6 +108,7 @@ const SKAL_BRUGE_SVARET: Raekke[] = [
   ['tilfoejRelation', 'red_tilfoej_relation', { payload: { objektType: 'family', objektId: 900001, rolle: 'eksempel' } }],
   ['sletMediaRelationUdenEvidens', 'red_slet_medierelation_uden_evidens', { relationId: M }],
   ['sletPerson', 'red_slet_person', {}],
+  ['rensNavnILog', 'red_rens_navn_i_log', { payload: { steder: ['eksempel'] } }],
   ['sammeSom', 'red_samme_som', { payload: { aliasId: 900001, objektId: 900002 } }],
   ['ikkeSammeSom', 'red_ikke_samme_som', { payload: { aId: 900001, bId: 900002 } }],
   ['publicerPersoner', 'red_publicer_personer', { payload: { personIds: [900001] } }],
