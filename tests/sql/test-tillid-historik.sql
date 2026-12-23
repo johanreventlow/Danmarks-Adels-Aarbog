@@ -1784,15 +1784,13 @@ BEGIN
      OR (SELECT count(*) FROM private.historik_side_json((SELECT array_agg(p.cs) FROM th_proeve p), 'person', -55601)) <> (SELECT count(*) FROM th_proeve) THEN
     RAISE EXCEPTION 'TILLID_HISTORIK alle_handlinger: siden og opslaget pr. sæt er uenige';
   END IF;
-  -- Fortrydelsesbeviset: hver handling, hvor alle prøvede grene er ok, udskrives; fejlene med deres tekst.
+  -- Fortrydelsesbeviset: fejlene udskrives med deres tekst, de beståede kun som antal.
   FOR r IN SELECT p.handling, p.gren, p.fortrydelse FROM th_proeve p WHERE p.fortrydelse <> 'ok' ORDER BY p.handling, p.nr LOOP
     RAISE NOTICE 'FORTRYDELSE_FEJL % (%): %', r.handling, r.gren, r.fortrydelse;
   END LOOP;
-  FOR r IN SELECT p.handling FROM th_proeve p GROUP BY p.handling HAVING bool_and(p.fortrydelse = 'ok') ORDER BY p.handling COLLATE "C" LOOP
-    RAISE NOTICE 'FORTRYDELSE_OK %', r.handling;
-  END LOOP;
   SELECT coalesce(array_agg(t.handling ORDER BY t.handling COLLATE "C"), ARRAY[]::text[]) INTO v_maalt
     FROM (SELECT p.handling FROM th_proeve p GROUP BY p.handling HAVING bool_and(p.fortrydelse = 'ok')) t WHERE NOT t.handling = ANY (v_filer);
+  RAISE NOTICE 'FORTRYDELSE_OK % handlinger ud over dem med filer', cardinality(v_maalt);
   PERFORM pg_temp.th_lig((SELECT string_agg(x, ' ' ORDER BY x COLLATE "C") FROM unnest(v_kan) x),
     (SELECT string_agg(x, ' ' ORDER BY x COLLATE "C") FROM unnest(v_maalt) x), 'alle_handlinger (fortrydelsesbeviset: v_kan er de målte ok minus v_filer)');
   -- Én hændelse i en tabel uden for reglen gør hvert af sættene til ingen handling.
