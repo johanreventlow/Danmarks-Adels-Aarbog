@@ -1993,6 +1993,26 @@ def test_et_svar_om_en_aegtefaelle_uden_for_tillaegget_stopper(tmp_path, med_til
         assert res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_SVAR_UKENDT_NOEGLE"), res
 
 
+@pytest.mark.parametrize("noegle, valg", [(kg.persona_noegle("rygrad:r-1#rel"), "ny_person"), ({"persona_key": "rygrad:r-1#rel", **DOED_P}, "afdoed"),
+                                          (None, "familie")])
+def test_en_toer_koersel_kender_ikke_aegtefaellerne_foer_relationspersonaerne_er_skrevet(tmp_path, med_tillaeg, noegle, valg):
+    """Målekørslen 23/12: hovedgodkendelsen er anvendt, relationspersonaerne ikke. Svarene om ægtefællerne har endnu ingen modpart, og det er ingen fejl i dem."""
+    m, runner = Miljoe(tmp_path), Runner()
+    m.pakke([_vielse_afg(m, valg) if noegle is None else m.kort_afg(noegle, H("5"), valg)])
+    if noegle is None:
+        m.godkendelse_input = m.inp("gi.json", {"disposition": rc.dispositioner_fra_afgoerelser(read(m.afg), KP, None), "par": [], "navnepar": []})
+    tom_b = lambda e, led, t: {**Gate()(e, led, t), **({"klynger": [], "registrering": []} if led == "B" else {})}  # noqa: E731
+    psql = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(), "aegtefaeller": []}})
+    res = m.koer("dry-run", runner, psql, tom_b)
+    assert res["status"] == "faerdig", res
+    t = next(p for p in res["trin"] if p["navn"] == "tillaeg")
+    assert t["status"] == "trin_tomt" and t["svar_ikke_kontrolleret"] == 1   # vist, ikke overset
+    # når de tidligere trin er skrevet, stopper det samme svar, også i en tør kørsel
+    assert _til_tillaeg(m, runner, psql, tom_b)["status"] == "stoppet"
+    res = m.koer("dry-run", runner, psql, tom_b)
+    assert res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_SVAR_MODSIGES" if noegle is None else "KAEDE_SVAR_UKENDT_NOEGLE"), res
+
+
 def test_tillaegget_kraever_den_anvendte_hovedgodkendelse(tmp_path, med_tillaeg):
     for base in (None, {"afgoerelse_sha256": H("9"), "s3_pakke_sha256": H("7")}):
         mappe = tmp_path / ("a" if base is None else "b")

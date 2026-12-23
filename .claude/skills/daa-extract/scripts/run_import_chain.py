@@ -1337,6 +1337,7 @@ class _Rygrad:
         self.til_tillaeg = 0   #: antal `familie`-vielser, hovedgodkendelsen har overladt til tillægget (vises i rapporten)
         self.sprunget: dict = {}   #: trinnets navn -> {klasse: {grund: antal}}: elementer, byggeren (ikke udvælgeren) sprang over
         self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
+        self.ukontrolleret = 0    #: tør kørsel: svar om ægtefæller, der ikke er skrevet endnu
         self.ubrugte: dict = {}   #: trinnets navn -> svar i pakken, som et andet svar gør overflødige (de skrives ikke)
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
         # Et manifest bygges altid i prøvemappen; først efter en prøve (finalized/already_applied) fryses det i `frossen` (kun
@@ -1945,7 +1946,13 @@ class _Rygrad:
         base = data["base"]
         if not data["aegtefaeller"] and not self.gates["B"]["klynger"]:
             if base is not None:   # også et tomt tillæg: et svar om en ægtefælle ville ellers blive overset
-                self.tjek_tillaeg_svar(data, [])
+                if self.modus == "dry-run" and any(p.get("proeve") == "finalized" for p in self.rapport):
+                    # et tidligere trin er kun prøvet (rullet tilbage): ægtefællerne er måske ikke skrevet endnu, så svarene kan ikke kontrolleres
+                    hovedposter = {m for m, _ in kg.alle_personer(self.gates["A"])}
+                    self.ukontrolleret = sum(hvad == "doedskort_aegtefaelle" or (hvad == "aegteskab" and valg == "familie") or (hvad == "identitet" and n not in hovedposter)
+                                             for hvad, n, valg in svar_i_pakken(self.pakke))
+                else:
+                    self.tjek_tillaeg_svar(data, [])
             return None
         if base is None and self.modus == "dry-run":   # intet er anvendt endnu (fx kørsel 2, hvor ægtefællerne står i skelettet)
             return None
@@ -2083,10 +2090,12 @@ class _Rygrad:
     def _udeladelser(self, navn: str, filnavn: str) -> dict:
         """Rapportens felter for det, trinnet ikke skriver, så et menneske ser det før frysningen: `udeladt` (udvælgerens antal) og `sprunget_over`
         ({klasse: {grund: antal}}; for et frosset trin tallene fra frysningen), kun faste ord og tal. `ubrugte_svar` er de svar, et andet svar gør
-        overflødige, med kortets nøgle ({art, noegle, grund}); aldrig navne."""
+        overflødige, med kortets nøgle ({art, noegle, grund}); aldrig navne. `svar_ikke_kontrolleret` (tør kørsel) er antallet af svar om ægtefæller,
+        der ikke er skrevet endnu."""
         sprunget = self.sprunget.get(navn) or self.indeks.get(filnavn, {}).get("sprunget_over")
         return {**({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {}), **({"sprunget_over": sprunget} if sprunget else {}),
-                **({"ubrugte_svar": self.ubrugte[navn]} if self.ubrugte.get(navn) else {})}
+                **({"ubrugte_svar": self.ubrugte[navn]} if self.ubrugte.get(navn) else {}),
+                **({"svar_ikke_kontrolleret": self.ukontrolleret} if navn == "tillaeg" and self.ukontrolleret else {})}
 
     def runner_trin(self, nr: int, trin: dict) -> None:
         navn = trin["navn"]
