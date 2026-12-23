@@ -1,0 +1,99 @@
+// Personens kreds (#622 trin 4, del B): alt, personsiden viser om én person og familien, hentet i ét kald (public_person_kreds i schema.sql) og
+// bygget med samme trin som hele slægtens model (bygModel.ts). Kredsen er alt eller intet: kan den ikke bruges, siger svaret »brug den fulde
+// model«, og en halv familie når aldrig siden. Aftalen om felterne: docs/superpowers/plans/2026-12-22-egne-data-622-del-b.md.
+import {
+  byggFoedenavne, byggLinjeAdelsnavne, byggSkilsmisser, coordinateRowToExtId, EMPTY_GEO, erUkendtFunktion,
+  type PublicCoordinateRow, type RawPostMarkering,
+} from '@daa/core';
+import type { Sb } from './forside/kilder';
+import { bygModel, type ModelMedlemRaekke, type ModelPersonRaekke } from './bygModel';
+import type { AppModel, FamilieModel, RawLineageContext, RawLineageScheme, RawLineageSchemeEntry, RawLineageSchemeEntryLineage, RawSource } from './types';
+
+type Id = number | string;
+type Fakta = { id: Id; subjekt_id: Id };
+type Konklusion = { target_id: Id; valgt_assertion_id: Id | null; status?: string | null };
+type Evidens<P> = { fakta: Fakta[]; konklusioner: Konklusion[]; paastande: P[] };
+type Tekst = { id: Id; vaerdi_tekst: string | null };
+
+const VERSION = 1;
+
+// Svaret fra public_person_kreds: rækker med samme kolonner og i samme orden, som loadModel henter dem.
+export type KredsRaekker = {
+  version: typeof VERSION;
+  person_id: Id;
+  personer: (ModelPersonRaekke & { er_barn: boolean })[];
+  familiemedlemmer: ModelMedlemRaekke[];
+  samme_som: { alias: Id; canonical: Id }[];
+  koordinater: PublicCoordinateRow[];
+  postmarkeringer: RawPostMarkering[];
+  skilsmisser: Evidens<{ id: Id; date_min: string | null; date_max: string | null }>;
+  foedenavne: Evidens<Tekst>;
+  adelsnavne: Evidens<Tekst>;
+  linjer: RawLineageContext[];
+  skemaer: RawLineageScheme[];
+  skemaindgange: RawLineageSchemeEntry[];
+  skemalinjer: RawLineageSchemeEntryLineage[];
+  kilder: RawSource[];
+};
+
+// Kredsen har ingen `persons`, så en funktion, der kræver hele slægten, ikke kan få den. Kun fokusId kan vises som side: om de andre i kredsen
+// mangler der familie (fx søskende og børnebørn), og tallene i lineage.list gælder kun kredsen.
+export type KredsModel = FamilieModel & { fokusId: string } & Pick<AppModel, 'loadGeo'>;
+
+// Hvorfor den fulde model skal bruges i stedet.
+export type KredsGrund = 'ukendt-funktion' | 'ukendt-version' | 'over-loft' | 'afvist-gruppe' | 'fejl';
+export type KredsSvar = { kreds: KredsModel } | { findesIkke: true } | { brugFuld: true; grund: KredsGrund };
+
+// null: kontrollen afviste en sammenlagt person i kredsen. Om resten af kredsen så foldes rigtigt, ved kun den fulde model.
+export function bygKreds(svar: KredsRaekker): KredsModel | null {
+  const { model, karantaene } = bygModel({
+    persons: svar.personer,
+    members: svar.familiemedlemmer,
+    boern: new Set(svar.personer.filter((p) => p.er_barn).map((p) => String(p.id))),
+    extIds: svar.koordinater.map(coordinateRowToExtId),
+    lineageRows: svar.linjer,
+    schemes: svar.skemaer,
+    schemeEntries: svar.skemaindgange,
+    schemeMappings: svar.skemalinjer,
+    sources: svar.kilder,
+    sammeSom: svar.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })),
+    postRows: svar.postmarkeringer,
+    adelsnavne: byggLinjeAdelsnavne(svar.adelsnavne.fakta, svar.adelsnavne.konklusioner, svar.adelsnavne.paastande),
+    skilsmisser: byggSkilsmisser(svar.skilsmisser.fakta, svar.skilsmisser.konklusioner, svar.skilsmisser.paastande),
+    foedenavne: byggFoedenavne(svar.foedenavne.fakta, svar.foedenavne.konklusioner, svar.foedenavne.paastande),
+    foraeldreUkendt: null, // kun stamtræet bruger den
+  }, { collapse: true });
+  if (karantaene.length) return null;
+  const { persons: _alle, ...familie } = model;
+  const id = String(svar.person_id);
+  return {
+    ...familie,
+    fokusId: model.canonicalIdById?.[id] ?? id,
+    // Stederne hentes i opgave 10. Indtil da siger kortet, at de ikke kunne hentes, og aldrig, at personen ingen har.
+    loadGeo: async () => ({ geo: EMPTY_GEO, fejl: true }),
+  };
+}
+
+const grundFor = (fejl: unknown): KredsGrund =>
+  erUkendtFunktion(fejl) ? 'ukendt-funktion' : (fejl as { code?: unknown } | null)?.code === '22023' ? 'over-loft' : 'fejl';
+
+// Kaster aldrig. findesIkke: ingen synlig person med det id (svaret siger ikke, om hun er skjult).
+export async function hentKreds(sb: Sb, id: string): Promise<KredsSvar> {
+  if (!/^\d+$/.test(id)) return { findesIkke: true };
+  const fuld = (grund: KredsGrund, detalje?: unknown): KredsSvar => {
+    console.warn(`[kreds] ${id}: bruger den fulde model (${grund})`, ...(detalje === undefined ? [] : [detalje]));
+    return { brugFuld: true, grund };
+  };
+  try {
+    // Id'et som tekst: et bigint over 2^53 må ikke gå gennem Number().
+    const { data, error } = await sb.rpc('public_person_kreds', { p_person_id: id });
+    if (error) return fuld(grundFor(error), error);
+    if (data === null) return { findesIkke: true };
+    const svar = data as KredsRaekker;
+    if (svar.version !== VERSION) return fuld('ukendt-version', (svar as { version?: unknown }).version);
+    const kreds = bygKreds(svar);
+    return kreds ? { kreds } : fuld('afvist-gruppe');
+  } catch (e) {
+    return fuld('fejl', e);
+  }
+}

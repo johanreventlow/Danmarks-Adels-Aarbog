@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+// #622 trin 4, opgave 7: personsiden tegnet af personens kreds er den samme HTML som tegnet af hele slægtens model, for hver testperson i facitfilen
+// (tests/fixtures/person-kreds-622.json; gæst og medlem får samme svar, se facitKreds.ts), mens detaljen hentes, når den er landet, og i hver
+// udgave. Uden »Det er mig«: slægtskabslinjen kræver begge personers aner og får kun den fulde model.
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { EMPTY_GEO, type BioSourceVersionV2, type ParKilder, type PublicPersonFactRow, type VielsesSted } from '@daa/core';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Raekke } from '../../test/attrapBase';
+import { facitBase, laesFacit, medFoldetStifter } from '../../data/__tests__/facitKreds';
+import { personMemberIds } from '../../data/personMembers';
+import type { PersonDetailData } from '../../data/public';
+import type { KredsModel } from '../../data/kreds';
+import type { AppModel, FamilieModel } from '../../data/types';
+import type { Sb } from '../../data/forside/kilder';
+
+const base = vi.hoisted(() => ({ nu: null as unknown as ReturnType<typeof import('../../data/__tests__/facitKreds').facitBase> }));
+vi.mock('../../supabase', () => ({ supabase: { auth: { onAuthStateChange: () => {} }, from: (t: string) => base.nu.from(t), rpc: (f: string, a: Raekke) => base.nu.rpc(f, a) } }));
+vi.mock('../../router', () => ({ navigate: vi.fn() }));
+vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => false }));
+// Kortet hører til opgave 10 og indlæses ellers dovent midt i sammenligningen.
+vi.mock('../lazyMaps', () => ({ ExpandableMiniMap: () => null, MapFallback: () => null }));
+// Våbenet hentes for sig; her vises kun, hvilke linjer siden beder om det for.
+vi.mock('../SlaegtsMaerke', () => ({ SlaegtsMaerke: ({ linjeIder }: { linjeIder?: readonly string[] }) => <span>mærke for {linjeIder?.join(',')}</span> }));
+// Vielserne afhænger af familiens id, så en familie, der mangler i kredsen, kan ses. Ulige familier kommer fra 1901, lige fra 2001.
+vi.mock('../../data/vielser', () => ({
+  hentVielsesDatoer: async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, `${10 + Number(id)}. maj 1825`])),
+  hentVielsesSteder: async (ids: string[]): Promise<Record<string, VielsesSted>> => Object.fromEntries(ids.map((id) => [id,
+    { sted: { stedId: Number(id), navn: `Prøvekirke ${id}`, detalje: null, faktatype: 'vielse', parentId: null, forfaedre: [] }, kilder: [Number(id) % 2 ? '1' : '2'] }])),
+  hentParKilder: async (ids: string[]): Promise<Record<string, ParKilder>> => Object.fromEntries(ids.map((id) => {
+    const kilde = [Number(id) % 2 ? '1' : '2'];
+    return [id, { vielse: kilde, skilsmisse: kilde }];
+  })),
+}));
+
+const { loadModel } = await import('../../data/model');
+const { hentKreds } = await import('../../data/kreds');
+const { PersonSide } = await import('../PersonSide');
+
+const facit = laesFacit();
+const intet = () => {};
+let fuld: AppModel;
+beforeAll(async () => {
+  vi.spyOn(console, 'warn').mockImplementation(intet);
+  base.nu = facitBase(facit);
+  fuld = await loadModel();
+});
+afterEach(cleanup);
+
+// En opdigtet detalje, som Folgesvend ville give siden: tekst og fakta for personens egne poster, og modellens egen udgavekontekst. Biografien nævner
+// en person uden for kredsen (60), en kopi (2) og en skjult person (40).
+function lavDetalje(model: FamilieModel, id: string): PersonDetailData {
+  const poster = personMemberIds(id, model.byId[id]);
+  const kilde = (p: string) => facit.fuld.koordinater.find((k) => String(k.person_id) === p)?.source_id ?? null;
+  const raekke = (p: string, nr: number, o: Partial<PublicPersonFactRow>): PublicPersonFactRow => ({
+    person_id: Number(p), fact_id: Number(p) * 10 + nr, faktatype: 'død', conclusion_status: 'afklaret', assertion_id: Number(p) * 10 + nr, chosen: true, vaerdi_tekst: null,
+    date_raw: null, date_min: null, date_max: null, date_qualifier: null, date_certainty: null, source_id: kilde(p), source_label: kilde(p) == null ? null : `Kilde ${kilde(p)}`,
+    side: null, record_ref: `post-${p}`, record_label: null, citation_label: null, ...o,
+  });
+  const bio = (p: string): BioSourceVersionV2 => ({
+    personId: Number(p), sourceId: Number(kilde(p)), sourceYear: null, recordOrder: null, sourceRecordRef: `post-${p}`, recordRef: `post-${p}`, sourceLabel: `Kilde ${kilde(p)}`,
+    recordLabel: `Post ${p}`, citationLabel: '', provenanceKind: 'source_record',
+    narrativeText: `Post ${p}. Nævnes med [[person:60|Jens Tågehorn]], [[person:2|Alff Vintermåne]] og [[person:40|en slægtning]].`,
+  });
+  return {
+    bio: '', bioVersions: poster.filter((p) => kilde(p) != null).map(bio),
+    offices: [{ label: 'Kammerherre ved prøvehoffet', period: '1840', rolle: 'kammerherre' }],
+    estates: poster.map((p) => ({ id: `gods-${p}`, navn: `Prøvegods ${p}`, personId: p, period: '1850-60' })),
+    media: [], sources: [{ work: 'Prøvebog uden linjer', ref: 's. 4' }], facts: [], factsError: false,
+    faktaInput: {
+      rows: poster.flatMap((p) => [
+        raekke(p, 1, { faktatype: 'navn', vaerdi_tekst: `Prøvenavn ${p}` }), raekke(p, 2, { faktatype: 'fødsel', date_raw: `18${10 + (Number(p) % 80)}` }),
+        raekke(p, 3, { faktatype: 'titel', vaerdi_tekst: 'Greve' }),
+      ]),
+      udgaver: model.udgaver ?? [], udgaveForPersonRaekke: model.udgaveForPersonRaekke ?? {}, fritekstKilde: {}, slukketEnighed: new Set(),
+      stedForFakta: { [`${id}2`]: { stedId: 900, navn: 'Prøveby', detalje: null, faktatype: 'fødsel', parentId: null, forfaedre: [] } },
+    },
+  };
+}
+
+type Tegning = { henter: string; udgaver: Record<string, string> };
+async function tegn(model: AppModel | KredsModel, id: string): Promise<Tegning> {
+  const side = (detail: PersonDetailData | null) => (
+    <PersonSide model={model} focusId={id} detail={detail} detailError={null} onRetry={intet} onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet}
+      loggetInd={false} onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} />
+  );
+  const { container, rerender } = render(side(null));
+  await act(async () => {}); // vielserne lander
+  const henter = container.innerHTML;
+  rerender(side(lavDetalje(model, id)));
+  await act(async () => {});
+  const udgaver: Record<string, string> = { standard: container.innerHTML };
+  for (const knap of screen.queryByRole('group', { name: 'Udgave' })?.querySelectorAll('button') ?? []) {
+    fireEvent.click(knap);
+    udgaver[knap.textContent ?? ''] = container.innerHTML;
+  }
+  cleanup();
+  return { henter, udgaver };
+}
+
+const tekst = (html: string) => { const d = document.createElement('div'); d.innerHTML = html; return d.textContent ?? ''; };
+
+describe('personsiden er den samme med kredsen som med hele slægtens model', () => {
+  it.each(Object.keys(facit.kredse))('person %s', async (id) => {
+    const svar = await hentKreds(facitBase(facit) as unknown as Sb, id);
+    // Skjulte (findesIkke) og afviste grupper (brugFuld) tegnes ikke af en kreds; hvem det er, står i kreds.test.ts.
+    if (!('kreds' in svar)) { expect(svar).toEqual('findesIkke' in svar ? { findesIkke: true } : { brugFuld: true, grund: 'afvist-gruppe' }); return; }
+    const { kreds } = svar;
+    expect(await tegn(kreds, kreds.fokusId)).toEqual(await tegn(fuld, kreds.fokusId));
+  });
+
+  // Kun her har kredsen en stifter med hans rå id (8), hvor den fulde model har den kanoniske (5); se kreds.test.ts. Det kan ikke ses på siden.
+  it('samme side, når en linjes stifter står uden for kredsen og er en foldet post', async () => {
+    const f = medFoldetStifter(facit);
+    base.nu = facitBase(f);
+    const hele = await loadModel();
+    const raa: string[] = [];
+    for (const id of Object.keys(f.kredse)) {
+      const svar = await hentKreds(facitBase(f) as unknown as Sb, id);
+      if (!('kreds' in svar)) continue;
+      if (svar.kreds.lineage!.list[0].headId !== hele.lineage!.list[0].headId) raa.push(id);
+      expect(await tegn(svar.kreds, svar.kreds.fokusId), id).toEqual(await tegn(hele, svar.kreds.fokusId));
+    }
+    expect(raa).toContain('60');
+  });
+
+  it('testen ser det, den skal: en familie med det hele, tegnet af kredsen', async () => {
+    const svar = await hentKreds(facitBase(facit) as unknown as Sb, '3'); // et delt link til en post to led fra hovedposten
+    if (!('kreds' in svar)) throw new Error('ingen kreds');
+    const t = await tegn(svar.kreds, svar.kreds.fokusId);
+    expect(tekst(t.henter)).toContain('Alf Vintermåne');
+    const side = tekst(t.udgaver.standard);
+    for (const s of ['Birger Vintermåne', 'Cilla Sommerfugl', 'Ditte Regnbue', 'Udgaverne er uenige om moderen', 'Else Havgus', 'skilt 2. april 1835', 'Helga Morgenrøde',
+      'Finn Vintermåne', 'Ivar Vintermåne', 'omstridt', 'Alf den yngre Vintermåne', 'Jens Tågehorn', 'Alff Vintermåne', 'en slægtning', 'mærke for 11', 'Kammerherre, greve af Vintermåne']) {
+      expect(side).toContain(s);
+    }
+    expect(side).not.toContain('Skjult');
+    expect(Object.keys(t.udgaver).length).toBeGreaterThan(2);
+  });
+
+  it('»Det er mig« regnes aldrig ud af en kreds, men stadig af den fulde model', async () => {
+    const svar = await hentKreds(facitBase(facit) as unknown as Sb, '11');
+    if (!('kreds' in svar)) throw new Error('ingen kreds');
+    const side = (model: AppModel | KredsModel) => {
+      const { container } = render(
+        <PersonSide model={model} focusId="11" detail={null} detailError={null} onRetry={intet} onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet}
+          loggetInd={false} onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} meId="1" />);
+      return container.textContent;
+    };
+    expect(side(fuld)).toContain('Din søn');
+    cleanup();
+    expect(side(svar.kreds)).not.toContain('Din søn');
+  });
+
+  it('kredsen har endnu ingen steder: kortet siger, at de ikke kunne hentes', async () => {
+    const svar = await hentKreds(facitBase(facit) as unknown as Sb, '1');
+    expect('kreds' in svar && (await svar.kreds.loadGeo())).toEqual({ geo: EMPTY_GEO, fejl: true });
+  });
+});
