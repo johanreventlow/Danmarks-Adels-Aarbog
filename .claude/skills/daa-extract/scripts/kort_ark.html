@@ -301,7 +301,7 @@ function tidligereTekst(id) {
   const t = TIDL.svar[id], nu = S.svar[id];
   if (t && nu && nu.valg === t.valg && nu.tid === t.tid) return "Dit tidligere svar";
   if (valgAf(id) !== null) return "";
-  return TIDL.aendret.includes(id) ? "Du har svaret på dette før, men noget på kortet er ændret siden. Svar igen." : TIDL.ved_ikke.includes(id) ? "Du svarede »Ved ikke« sidst." : t ? "" : "Nyt spørgsmål";
+  return TIDL.aendret.includes(id) ? "Du har svaret på dette før, men noget på kortet er ændret siden. Svar igen." : TIDL.ved_ikke.includes(id) ? "Du svarede »Ved ikke« sidst." : t ? "" : "Ikke besvaret endnu";
 }
 const valg_bekraeftet = (g) => !!S.bekraeftelser[g] && S.bekraeftelser[g].valg === "ja";
 function opdater() {
@@ -346,7 +346,7 @@ function opdater() {
   }
   document.getElementById("tom").hidden = vist > 0;
   const total = ALLE.length - n("overfloedig"), svaret = total - aabne;
-  document.getElementById("tal").textContent = `${svaret} af ${total} spørgsmål besvaret` + (n("overfloedig") ? ` (${n("overfloedig")} er blevet unødvendige)` : "")
+  document.getElementById("tal").textContent = `${svaret} af ${total} spørgsmål besvaret` + (n("overfloedig") ? ` (${n("overfloedig")} er ikke nødvendige)` : "")
     + (u.mangler_bekraeftelse.length ? `, ${u.mangler_bekraeftelse.length} mangler en bekræftelse` : "") + (gemt ? "" : ". Browseren kan ikke gemme: hent svarene, før du lukker");
   const bar = document.getElementById("bar"); bar.max = total || 1; bar.value = svaret;
 }
@@ -382,7 +382,7 @@ document.getElementById("fil").addEventListener("change", async (e) => {
       const egen = foer[i] ? foer[i].valg : null, nu = valgAf(i);
       if (egen === null && nu !== null) nye++; else if (egen !== null && nu !== egen) erstattet++; else if (egen !== null && y.valg !== egen) beholdt++;
     }
-    b.textContent = `Filen er læst: ${nye} nye svar.` + (erstattet ? ` ${erstattet} af dine svar her er erstattet, fordi filens er nyere.` : "") + (beholdt ? ` ${beholdt} af dine svar her er nyere end filens og er beholdt.` : "")
+    b.textContent = `Filen er læst: ${nye} ${nye === 1 ? "nyt" : "nye"} svar.` + (erstattet ? ` ${erstattet} af dine svar her er erstattet, fordi filens er nyere.` : "") + (beholdt ? ` ${beholdt} af dine svar her er nyere end filens og er beholdt.` : "")
       + (ubrugt ? ` ${ubrugt} svar i filen kunne ikke bruges, fordi kortet er ændret eller ikke findes her.` : "");
   } catch { b.textContent = "Filen kan ikke læses, så intet er ændret."; }
   e.target.value = "";

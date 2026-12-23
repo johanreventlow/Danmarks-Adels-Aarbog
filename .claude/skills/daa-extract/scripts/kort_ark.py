@@ -259,7 +259,8 @@ class _Bygger:
             ja = _valg("klynge", "Ja, lav ægteskabet herfra", "De to poster bliver gift med hinanden. Står ægteskabet også på et andet kort, så vælg »Opret ikke personen« dér.")
         else:
             return None
-        ude = "Bogens tekst bliver liggende som kilde, men der laves ingen side" + (" og intet ægteskab ud fra dette sted." if m in self.aegtefaeller else " ud fra denne post.")
+        ude = "Bogens tekst bliver liggende som kilde, men " + ("der laves ingen side ud fra denne post." if m not in self.aegtefaeller else "der laves intet ægteskab ud fra dette sted. "
+                                                                 "Den anden post får stadig sin egen side." if ja else "der laves ingen side og intet ægteskab ud fra dette sted.")
         return _spm("identitet", kg.persona_noegle(m), self.identitet(m)["input_sha256"], overskrift,
                     [*([ja] if ja else []), _valg(kg.OPRET_IKKE, "Opret ikke personen" if m not in self.aegtefaeller or not ja else "Nej, udelad det her", ude),
                      _valg(VED_IKKE, "Ved ikke", "Det samme som at udelade det. Det kan tilføjes senere i Redaktionen.")],
@@ -291,7 +292,8 @@ class _Bygger:
         gift = self.navn(hovedperson) or "hovedpersonen" if hovedperson else ""
         udelades, forbindelser = self.forbindelser(persona) if led == "A" and kand else (None, [])
         titel = led == "B" and bim._navn_har_titel(self.navn(persona) or "")
-        valg = [_valg("ny_person", "Nej, det er en anden person: opret en ny" if kand or egne else "Opret personen",
+        i_gruppe = led == "A" and "klynge" in kort["valg"]
+        valg = [_valg("ny_person", "Nej, det er en anden person: opret en ny" if kand or egne else "Nej, opret posten som sin egen person" if i_gruppe else "Opret personen",
                       "Personen får sin egen side ud fra bogen" + (f", og ægteskabet med {gift} bliver lavet." if led == "B" else ".") + (" Er det alligevel den samme, får databasen to sider om samme person, som skal slås sammen bagefter."
                                                                     if kand or egne or "graensepar" in kort["aarsag"] else ""),
                       **({"spaerret": "Kan ikke vælges: navnet har en titel i sig, og importen opretter ingen med en titel som navn. Opret personen i Redaktionen."} if titel else {}))]
@@ -304,15 +306,15 @@ class _Bygger:
             post = c["persona_keys"][0]
             valg.append(_valg(f"klynge:{post}", f"Ja, det er samme person som bogens post {_rk_vis(self.rk.get(post, post))}, {self.navn(post) or 'uden navn'}",
                               f"De bliver én person, og ægteskabet med {gift} bliver lavet. Siden laves ud fra den post; det, bogen skriver her om ægtefællen, føjes ikke til."))
-        if led == "A" and "klynge" in kort["valg"]:
-            valg.append(_valg("klynge", "Ja, posterne i gruppen er samme person", "De bliver én person. Siden laves ud fra den post, der har en plads i stamtavlen; det, de andre poster fortæller, "
-                              "og forbindelser, som kun står dér, føjes ikke til. Det gøres i Redaktionen.",
+        if i_gruppe:
+            valg.append(_valg("klynge", "Ja, posterne i gruppen er samme person", "De bliver én person. Siden laves ud fra den post, der har en plads i stamtavlen; det, de andre poster fortæller om "
+                              "personen selv, føjes ikke til. Børn og ægteskaber fra alle posterne kommer med, men står forældrene kun i en af de andre, laves den forbindelse i Redaktionen.",
                               **({} if self.klynge[persona]["placerede"] else {"spaerret": "Kan ikke vælges: ingen af posterne har en plads i stamtavlen, så importen ved ikke, hvilken siden "
                                                                                           "skal laves af. Opret den ene, og vælg »Opret ikke personen« på de andre."})))
-        ude = "Bogens tekst bliver liggende som kilde, men der kommer ingen side om personen. " + ("Forbindelser til børn, forældre og ægtefæller gennem personen udelades." if led == "A" else
+        ude = "Bogens tekst bliver liggende som kilde, men der kommer ingen ny side om personen. " + ("Forbindelser til børn, forældre og ægtefæller gennem personen udelades." if led == "A" else
                                                                                                    f"Ægteskabet med {gift} oprettes heller ikke.")
         valg += [_valg(kg.OPRET_IKKE, "Opret ikke personen", ude),
-                 _valg(VED_IKKE, "Ved ikke", "Som »Opret ikke personen«: der kommer ingen side nu. Du kan tilføje personen senere i Redaktionen.")]
+                 _valg(VED_IKKE, "Ved ikke", "Som »Opret ikke personen«: der kommer ingen ny side. Du kan tilføje personen senere i Redaktionen.")]
         hjaelp, naer = [], self.minder_om(persona) if "graensepar" in kort["aarsag"] else []
         if "uden_navn" in kort["aarsag"]:
             hjaelp.append("Der spørges, fordi bogen ikke giver et navn, vi kan læse sikkert.")
@@ -326,7 +328,7 @@ class _Bygger:
             hjaelp.append("Gruppen er: " + "; ".join(f"{self.navn(m) or 'uden navn'} (post {_rk_vis(self.postnoegle(m))}" + (", plads i stamtavlen)" if m in med else ")")
                                                      for m in sorted(self.gate[persona][1]["medlemmer"])) + ". Svar på hver post for sig."
                           + (" Højst én af dem, der er med, må have en plads i stamtavlen." if len(med) > 1 else ""))
-        return _spm("identitet", kg.persona_noegle(persona), kort["input_sha256"], "Er det samme person?" if kand or egne else "Skal personen oprettes?", valg,
+        return _spm("identitet", kg.persona_noegle(persona), kort["input_sha256"], "Er det samme person?" if kand or egne or i_gruppe else "Skal personen oprettes?", valg,
                     [*tekster, *(t for m in naer for t in self.tekster(self.postnoegle(m)))], hjaelp=hjaelp, kandidater=kand, foelger=self.foelger(persona, udelades), forbindelser=forbindelser,
                     ekstra_tekster=[_tekst(f"Bogens tekst om {self.navn(m) or 'personen uden navn'}, post {_rk_vis(self.postnoegle(m))}", t, navne=[self.navn(m)])
                                     for m in naer for t in self.tekster(self.postnoegle(m))])
@@ -350,7 +352,8 @@ class _Bygger:
         over = [a for a in grundlag["aarstal"] if a > grundlag["graense"]]
         hvorfor = f"Der spørges, fordi bogen nævner {over[-1]}, som er efter {grundlag['graense']}." if over else "Der spørges, fordi bogen ikke giver personen et årstal, vi kan bruge som bevis."
         forslag = f"Død. Det seneste årstal i teksten er {aar[-1]}, langt før {grundlag['graense']}." if aar and aar[-1] < grundlag["graense"] - 100 and not over else None
-        ude = "Personen oprettes ikke. Bogens tekst bliver liggende som kilde, men forbindelser gennem personen (børn, forældre og ægtefæller) udelades."
+        ude = ("Personen oprettes ikke. Bogens tekst bliver liggende som kilde, men forbindelser gennem personen (børn, forældre og ægtefæller) udelades." if "record_key" in noegle else
+               "Personen oprettes ikke ud fra dette sted, og ægteskabet laves ikke. Bogens tekst bliver liggende som kilde.")
         return _spm("doedsgrundlag", noegle, bim.doedskort_sha(grundlag, tekster), "Er personen død?",
                     [_valg("afdoed", "Ja, personen er død", "Personen regnes for afdød. Opretter importen en side om personen, bliver den synlig for læserne, når importen er udgivet, i dag også uden login."),
                      _valg("nej", "Nej, personen kan være i live", ude),
