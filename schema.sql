@@ -9099,6 +9099,7 @@ RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $tilf
 DECLARE v_rolle text := nullif(btrim(p_rolle), ''); v_per text := nullif(btrim(p_periode_raw), '');
         v_side text := nullif(btrim(p_side_trykt), ''); v_citat text := nullif(btrim(p_citat), '');
         v_type text := CASE WHEN p_naevnt_som THEN 'floruit' END; v_status text; v_cit record; v_id bigint; v_ass bigint;
+        -- Samme liste som i red_ret_embede; ret begge.
         v_reserveret constant text[] := ARRAY['afbildet','samme_som','ikke_samme_som','hører_under','sammenlagt_i','gren_af',
                                               'henviser_til','fejlpost_af'];
 BEGIN
@@ -9173,8 +9174,9 @@ GRANT EXECUTE ON FUNCTION public.red_tilfoej_embede(bigint,bigint,text,text,bool
 -- RELATION_FINDES_IKKE (P0002), EMBEDE_AENDRET_IMENS (PT409, HTTP 409).
 CREATE OR REPLACE FUNCTION red_ret_embede(p_relation_id bigint, p_rolle text, p_periode_raw text, p_naevnt_som boolean, p_forventet jsonb)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $ret_embede$
-DECLARE v_rolle text := nullif(btrim(p_rolle), ''); v_per text := nullif(btrim(p_periode_raw), ''); v_type text; v_samme_per boolean;
+DECLARE v_rolle text := nullif(btrim(p_rolle), ''); v_per text := nullif(btrim(p_periode_raw), ''); v_type text; v_samme_per boolean; v_samme_laesning boolean;
         v_r relation; v_org bigint; v_k conclusion; v_a assertion; v_n int; v_c citation; v_ny bigint;
+        -- Samme liste som i red_tilfoej_embede; ret begge.
         v_reserveret constant text[] := ARRAY['afbildet','samme_som','ikke_samme_som','hører_under','sammenlagt_i','gren_af',
                                               'henviser_til','fejlpost_af'];
 BEGIN
@@ -9234,14 +9236,16 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
   SELECT c.* INTO v_c FROM citation c WHERE c.assertion_id = v_a.id;
+  -- Læsningen af datoen (grænser, kvalifikator, læsesikkerhed, kalender) gælder kun den tekst, den er læst af.
+  -- Den valgte påstand kan have en anden tekst end relationen, når redaktøren har valgt om (red_set_konklusion).
+  v_samme_laesning := v_samme_per AND v_per IS NOT DISTINCT FROM nullif(btrim(v_a.date_raw), '');
 
   PERFORM begin_change_set('red_ret_embede', format('Rettede embede %s', p_relation_id), 'person', v_r.subjekt_id);
-  -- Læsningen af datoen (grænser, kvalifikator, læsesikkerhed, kalender) gælder kun den tekst, den er læst af.
   INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, date_min, date_max, date_qualifier, date_certainty, calendar, uforanderlig)
     VALUES ('relation', p_relation_id, v_rolle, v_per,
-            CASE WHEN v_samme_per THEN v_a.date_min END, CASE WHEN v_samme_per THEN v_a.date_max END,
-            CASE WHEN p_naevnt_som THEN 'floruit' WHEN v_samme_per AND v_r.period_type IS DISTINCT FROM 'floruit' THEN nullif(v_a.date_qualifier, 'floruit') END,
-            CASE WHEN v_samme_per THEN v_a.date_certainty END, CASE WHEN v_samme_per THEN v_a.calendar ELSE 'gregoriansk' END, false)
+            CASE WHEN v_samme_laesning THEN v_a.date_min END, CASE WHEN v_samme_laesning THEN v_a.date_max END,
+            CASE WHEN p_naevnt_som THEN 'floruit' WHEN v_samme_laesning AND v_r.period_type IS DISTINCT FROM 'floruit' THEN nullif(v_a.date_qualifier, 'floruit') END,
+            CASE WHEN v_samme_laesning THEN v_a.date_certainty END, CASE WHEN v_samme_laesning THEN v_a.calendar ELSE 'gregoriansk' END, false)
     RETURNING id INTO v_ny;
   INSERT INTO citation(assertion_id, source_id, side, citat_tekst, citat_dato, kvalitet)
     VALUES (v_ny, v_c.source_id, v_c.side, v_c.citat_tekst, v_c.citat_dato, v_c.kvalitet);

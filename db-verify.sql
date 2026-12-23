@@ -17053,8 +17053,8 @@ DECLARE v_r record; v_oid oid;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
     ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','b288d5946b1a0c1142f3d4302dc28907','search_path=public','v','authenticated'),
-    ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','9117d885724a09a8814cfecbaa53d39e','search_path=public','v','authenticated'),
-    ('public.red_ret_embede(bigint,text,text,boolean,jsonb)','233d97c29c034ce4dd208b21a9161030','search_path=public','v','authenticated')
+    ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','62fe48149dd05996a44978218961c2a8','search_path=public','v','authenticated'),
+    ('public.red_ret_embede(bigint,text,text,boolean,jsonb)','5eb610c9e3daf165996bd43ee9628fc3','search_path=public','v','authenticated')
   ) AS p(sig,body_sha,config,volatil,klient)
   LOOP
     v_oid := to_regprocedure(v_r.sig);

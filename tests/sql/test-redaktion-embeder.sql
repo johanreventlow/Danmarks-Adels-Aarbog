@@ -379,11 +379,19 @@ BEGIN
   PERFORM pg_temp.em_lig(pg_temp.em_billede(v_rel), v_foer, 'fortryd_ret');
 
   -- En ny periode får ikke den gamle læsnings datoer.
-  PERFORM pg_temp.em_kald(pg_temp.em_ret(v_rel, 'Oberts', '1707'));
+  SELECT * INTO k FROM pg_temp.em_kald(pg_temp.em_ret(v_rel, 'Oberts', '1707'));
   PERFORM pg_temp.em_lig(pg_temp.em_valgt(v_rel), 'Oberts/1707/- | Oberts/1707/-/-/-/-/f', 'periode_rettet');
+  PERFORM pg_temp.em_lig((SELECT a.calendar FROM public.assertion a WHERE a.id = k.id), 'gregoriansk', 'periode_rettet (kalenderen)');
+  -- Vælges bogens påstand igen, siger relationen stadig 1707, og bogens læsning af 1705-06 hører ikke til den periode.
+  PERFORM pg_temp.em_som('redaktion', format('SELECT public.red_set_konklusion(%s)', v_gl));
+  PERFORM pg_temp.em_lig((SELECT concat_ws('/', rel.periode_raw, kon.valgt_assertion_id = v_gl) FROM public.relation rel JOIN public.conclusion kon ON kon.target_type = 'relation' AND kon.target_id = rel.id WHERE rel.id = v_rel),
+    '1707/t', 'rolle_rettet_efter_omvalg (forudsætning)');
+  PERFORM pg_temp.em_afvist('redaktion', pg_temp.em_ret(v_rel, 'Oberts', '1707'), '22023', 'EMBEDE_UAENDRET', 'rolle_rettet_efter_omvalg (uændret)');
+  SELECT * INTO k FROM pg_temp.em_kald(pg_temp.em_ret(v_rel, 'Oberst', '1707'));
+  PERFORM pg_temp.em_lig(pg_temp.em_valgt(v_rel) || ' ' || (SELECT a.calendar FROM public.assertion a WHERE a.id = k.id), 'Oberst/1707/- | Oberst/1707/-/-/-/-/f gregoriansk', 'rolle_rettet_efter_omvalg');
   -- En rettelse kan selv rettes, også til ingen periode.
   PERFORM pg_temp.em_kald(pg_temp.em_ret(v_rel, 'Oberst', '  '));
-  PERFORM pg_temp.em_lig(pg_temp.em_valgt(v_rel) || ' ' || pg_temp.em_evidens(v_rel), 'Oberst/-/- | Oberst/-/-/-/-/-/f 1/3/1/3', 'periode_rettet (fjernet)');
+  PERFORM pg_temp.em_lig(pg_temp.em_valgt(v_rel) || ' ' || pg_temp.em_evidens(v_rel), 'Oberst/-/- | Oberst/-/-/-/-/-/f 1/4/1/4', 'periode_rettet (fjernet)');
 END
 $ret$;
 
