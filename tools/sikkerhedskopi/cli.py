@@ -228,6 +228,16 @@ def _opret(sti: Path, skrevet: list[Path], opret):
         raise
 
 
+def _opret_mappe(sti: Path, skrevet: list[Path]) -> None:
+    """Som mkdir, men en mappe fra samme udpakning genbruges: på en Mac-disk er bøtterne Media og media samme mappe."""
+    try:
+        _opret(sti, skrevet, lambda s: s.mkdir(mode=0o700))
+    except FileExistsError:
+        fundet = os.lstat(sti)  # en genvej har sit eget nummer og passer derfor ikke
+        if not any(os.path.samestat(fundet, os.lstat(vores)) for vores in skrevet if os.path.lexists(vores)):
+            raise
+
+
 def _pak_ud(ud: BinaryIO, mappe: Path, navn: str, skrevet: list[Path]) -> None:
     """Skriver pakkens filer i mappen og holder dem op mod pakkens indholdsliste, der skal være kopien `navn`s."""
     fundet: dict[str, tuple[str, int] | None] = {}
@@ -239,7 +249,7 @@ def _pak_ud(ud: BinaryIO, mappe: Path, navn: str, skrevet: list[Path]) -> None:
                 maal = mappe / post.name
                 for del_ in reversed(maal.relative_to(mappe).parents[:-1]):
                     if mappe / del_ not in skrevet:
-                        _opret(mappe / del_, skrevet, lambda s: s.mkdir(mode=0o700))
+                        _opret_mappe(mappe / del_, skrevet)
                 flag = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
                 fd = _opret(maal, skrevet, lambda s: os.open(s, flag, 0o600))
                 with os.fdopen(fd, "wb") as f:
@@ -280,57 +290,74 @@ def _fjern_udpakket(mappe: Path, skrevet: list[Path], oprettet: bool) -> None:
         _fjern_hvis_tom(mappe)
 
 
+def _samme_mappe(mappe: Path, foer: os.stat_result) -> bool:
+    try:
+        return os.path.samestat(os.lstat(mappe), foer)
+    except OSError:
+        return False
+
+
 def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
     _kontroller_navn(navn)
     mappe = _ny_mappe(m, angivet)
     lokal = m.rod / "kopier" / navn
     paa_serveren = not lokal.is_file()
-    with programmer.afbrydelser():
-        k = _udpak_kvittering(m, navn, paa_serveren)
-        try:
-            mappe.mkdir(mode=0o700)
-            oprettet = True
-        except FileExistsError:
-            oprettet = False
-        if any(mappe.iterdir()):  # noget er kommet til siden første kontrol
-            raise Fejl("MAPPE_IKKE_TOM", "mappen skal være tom eller ikke findes")
-        skrevet: list[Path] = []
-        faerdig = False
-
-        def ryd() -> None:
-            programmer.afslut()  # fra nu af må et signal ikke afbryde oprydningen
+    faerdig = False
+    try:
+        with programmer.afbrydelser():
+            k = _udpak_kvittering(m, navn, paa_serveren)
             try:
-                _fjern_udpakket(mappe, skrevet, oprettet)
-            except OSError:
-                raise Fejl("RESTER", f"ukrypterede filer kan ligge i {mappe}; slet den") from None
+                mappe.mkdir(mode=0o700)
+                oprettet = True
+            except FileExistsError:
+                oprettet = False
+            if any(mappe.iterdir()):  # noget er kommet til siden første kontrol
+                raise Fejl("MAPPE_IKKE_TOM", "mappen skal være tom eller ikke findes")
+            vores = os.lstat(mappe)
+            skrevet: list[Path] = []
 
-        try:
+            def ryd() -> None:
+                programmer.afslut()  # fra nu af må et signal ikke afbryde oprydningen
+                try:
+                    if skrevet and not _samme_mappe(mappe, vores):  # det skrevne er et andet sted, og det her er ikke vores
+                        raise OSError
+                    _fjern_udpakket(mappe, skrevet, oprettet)
+                except OSError:
+                    raise Fejl("RESTER", f"ukrypterede filer kan ligge i {mappe}, eller hvor den er flyttet hen; slet dem") from None
+                skrevet.clear()  # ryd() kaldes to gange og må svare det samme
+
             try:
-                mappe.chmod(0o700)
-                kopi.undtag_fra_time_machine(m, mappe)
-                if paa_serveren:
-                    lokal = mappe / midlertidigt(navn)
-                    if os.path.lexists(lokal):
-                        raise Fejl("MAPPE_IKKE_TOM", "mappen skal være tom eller ikke findes")
-                    skrevet.append(lokal)
-                    Fjernlager(m).hent(navn, lokal)
-                if kopi.sha_fil(lokal) != (k.get("sha256"), k["bytes"]):
-                    raise Fejl("KOPI_AENDRET", "kopiens størrelse eller sha256 passer ikke med kvitteringen")
-                with tempfile.TemporaryDirectory() as fejlmappe:  # til age's stderr, uden for den udpakkede mappe
-                    programmer.laes_fra("OPLAASNING", "age", "-d", "-i", str(m.age_noeglefil), str(lokal), env=m.arv,
-                                        mappe=Path(fejlmappe), laeser=lambda ud: _pak_ud(ud, mappe, navn, skrevet))
-                if paa_serveren:
-                    lokal.unlink()
-                faerdig = True
-            finally:
+                try:
+                    mappe.chmod(0o700)
+                    kopi.undtag_fra_time_machine(m, mappe)
+                    if paa_serveren:
+                        lokal = mappe / midlertidigt(navn)
+                        if os.path.lexists(lokal):
+                            raise Fejl("MAPPE_IKKE_TOM", "mappen skal være tom eller ikke findes")
+                        skrevet.append(lokal)
+                        Fjernlager(m).hent(navn, lokal)
+                    if kopi.sha_fil(lokal) != (k.get("sha256"), k["bytes"]):
+                        raise Fejl("KOPI_AENDRET", "kopiens størrelse eller sha256 passer ikke med kvitteringen")
+                    with tempfile.TemporaryDirectory() as fejlmappe:  # til age's stderr, uden for den udpakkede mappe
+                        programmer.laes_fra("OPLAASNING", "age", "-d", "-i", str(m.age_noeglefil), str(lokal), env=m.arv,
+                                            mappe=Path(fejlmappe), laeser=lambda ud: _pak_ud(ud, mappe, navn, skrevet))
+                    if paa_serveren:
+                        lokal.unlink()
+                    faerdig = True
+                finally:
+                    if not faerdig:
+                        ryd()
+            except BaseException:  # et signal kan ramme, lige før afslut() lukker for dem; det kan kun ske én gang
                 if not faerdig:
                     ryd()
-        except BaseException:  # et signal kan ramme, lige før afslut() lukker for dem; det kan kun ske én gang
-            if not faerdig:
-                ryd()
+                raise
+            print(f"OK udpak: {navn} er pakket ud i {mappe}")
+            print(f"BEMÆRK UKRYPTERET: slet mappen bagefter med: rm -rf {shlex.quote(str(mappe))}")
+            sys.stdout.flush()
+    except (programmer.Afbrudt, KeyboardInterrupt):
+        if not faerdig:
             raise
-    print(f"OK udpak: {navn} er pakket ud i {mappe}")
-    print(f"BEMÆRK UKRYPTERET: slet mappen bagefter med: rm -rf {shlex.quote(str(mappe))}")
+        raise Fejl("RESTER", f"udpakningen blev afbrudt til sidst; ukrypterede filer ligger i {mappe}; slet den") from None
 
 
 # --- kraev-frisk -------------------------------------------------------------------------------------------------------

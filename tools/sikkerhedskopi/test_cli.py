@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -510,6 +511,68 @@ def test_udpak_der_ikke_kan_rydde_siger_det(v, koer, ud_mappe, monkeypatch):
     monkeypatch.setattr(cli, "_fjern_udpakket", fjern)
     navn = v.gammel(dage(1), indhold=b"ikke en pakke")
     assert str(ud_mappe) in stoppet(koer("udpak", navn, str(ud_mappe)), "RESTER")
+
+
+@pytest.mark.parametrize("hvad", ["flyttet", "vaek", "erstattet"])
+def test_udpak_mappen_forsvinder_efter_at_der_er_skrevet(v, koer, ud_mappe, monkeypatch, hvad):
+    v.koer()
+    flyttet = v.tmp / "flyttet"
+
+    def ventede_filer(indhold):
+        assert (ud_mappe / "db.dump").exists()
+        if hvad == "vaek":
+            shutil.rmtree(ud_mappe)
+        else:
+            ud_mappe.rename(flyttet)
+        if hvad == "erstattet":
+            ud_mappe.mkdir()
+            (ud_mappe / "db.dump").write_bytes(b"en andens")
+        raise ValueError
+    monkeypatch.setattr(kopi, "ventede_filer", ventede_filer)
+    assert str(ud_mappe) in stoppet(koer("udpak", NAVN, str(ud_mappe)), "RESTER")
+    if hvad == "erstattet":
+        assert filer_i(ud_mappe) == {"db.dump": b"en andens"}
+    if hvad != "vaek":
+        assert (flyttet / "db.dump").exists()
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+def test_udpak_signal_efter_udpakningen_naevner_mappen(v, koer, ud_mappe, monkeypatch, sig):
+    """Alt er pakket ud, men de sidste linjer er ikke skrevet: brugeren skal vide, at der ligger klartekst."""
+    v.koer()
+    rigtig = cli.shlex.quote
+
+    def quote(tekst):
+        os.kill(os.getpid(), sig)
+        return rigtig(tekst)
+    monkeypatch.setattr(cli.shlex, "quote", quote)
+    assert str(ud_mappe) in stoppet(koer("udpak", NAVN, str(ud_mappe)), "RESTER")
+    assert (ud_mappe / "db.dump").exists()
+
+
+def test_udpak_boetter_der_kun_adskiller_sig_ved_store_og_smaa(v, koer, ud_mappe):
+    """På en almindelig Mac-disk er filer/Media og filer/media samme mappe."""
+    liste = {nr: {"boette": b, "sha256": sha(x), "bytes": 1} for nr, b, x in (("1", "Media", b"x"), ("2", "media", b"y"))}
+    navn = v.gammel(dage(1), indhold=pakke(DB, ("filer/Media/1", b"x"), ("filer/media/2", b"y"), filer=liste))
+    rc, _, err = koer("udpak", navn, str(ud_mappe))
+    assert rc == 0 and err == []
+    assert (ud_mappe / "filer" / "Media" / "1").read_bytes() == b"x"
+    assert (ud_mappe / "filer" / "media" / "2").read_bytes() == b"y"
+
+
+def test_udpak_genbruger_ikke_en_andens_mappe(v, koer, ud_mappe, monkeypatch):
+    navn = v.gammel(dage(1), indhold=pakke(DB, ("filer/media/1", b"x"),
+                                           filer={"1": {"boette": "media", "sha256": sha(b"x"), "bytes": 1}}))
+    rigtig = cli._opret
+
+    def opret(sti, skrevet, lav):
+        if sti.name == "media":
+            (v.tmp / "en andens").mkdir()
+            sti.symlink_to(v.tmp / "en andens")
+        return rigtig(sti, skrevet, lav)
+    monkeypatch.setattr(cli, "_opret", opret)
+    stoppet(koer("udpak", navn, str(ud_mappe)), "PAKKE")
+    assert list((v.tmp / "en andens").iterdir()) == []
 
 
 def test_udpak_uden_lokal_kvittering_bruger_serverens(v, koer, ud_mappe):
