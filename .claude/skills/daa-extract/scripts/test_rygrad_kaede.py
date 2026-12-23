@@ -1640,6 +1640,12 @@ def test_en_hovedpost_s5_ikke_kan_oprette_vises_foer_godkendelsen_fryses(tmp_pat
             rc.disposition_element("hovedpost", "rygrad:r-1", "ikke_oprettet")]})
         g.svar("afdoed", "test-a", _disp_afg(g.m, "rygrad:r-1", "ikke_oprettet", "hovedpost"))
     res = g.koer()
+    if disponeret:   # dispositionen lukker hullet, men identiteten ny_person står endnu: posten skal også tages ud dér
+        kort, = res["aabne_kort"]
+        assert res["status"] == "venter_paa_identitet" and kort["valg"] == ["opret_ikke"], res
+        g.svar("afdoed", "test-b", _disp_afg(g.m, "rygrad:r-1", "ikke_oprettet", "hovedpost"),
+               g.m.kort_afg(kort["noegle"], kort["input_sha256"], "opret_ikke"))
+        res = g.koer()
     assert res["status"] == ("venter_paa_daekning" if aaben else "venter_paa_autorisation"), res
     if aaben:
         assert res["aabne_kort"] == [{"record_key": "rygrad:r-1", "art": "hovedpost", "hul": 1,

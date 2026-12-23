@@ -1593,6 +1593,17 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
                            art="identitet", aabne_kort=[_udtagningskort(gate, m, klynger[m]) for m in ud])
     if uden_post is not None:
         raise uden_post
+    # Redaktørens egen disposition »ikke_oprettet« lukker kun hullet i dækningen; S5 og identitetsreglen læser identitetsrækken. Uden »nej« på
+    # dødskortet ville posten derfor blive oprettet eller bundet alligevel. Kortet lader den tages ud, så det samme svar gælder begge steder.
+    ikke_oprettet = {r["noegle"] for r in egne_disp if r["art"] == "hovedpost" and r["vaerdi"] == {"grund": "ikke_oprettet"}}
+    med_identitet = {r["noegle"] for r in rk if r["art"] == "identitet"}
+    modsagt = sorted(d["grundlag"]["persona_key"] for d in doedsgrundlag
+                     if d["noegle"].get("record_key", d["noegle"].get("persona_key")) in ikke_oprettet
+                     and d["grundlag"]["persona_key"] in med_identitet and d["grundlag"]["persona_key"] not in nej)
+    if modsagt:
+        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(modsagt)} poster er disponeret »ikke_oprettet«, men har stadig en identitet, "
+                           f"første {modsagt[0]}", art="identitet",
+                           aabne_kort=[_udtagningskort(gate, m, klynger[m], "posten er disponeret »ikke_oprettet«") for m in modsagt])
     # Fund 3: en klynge eller et kort_samme, redaktøren selv har valgt, binder personaen til en person, der oprettes (eller findes) som afdød;
     # serveren ser ikke på medlemmets eget dødskort. Et »nej« stopper derfor, i stedet for blot at udelade dødsrækken.
     bundet_nej = sorted(r["noegle"] for r in rk

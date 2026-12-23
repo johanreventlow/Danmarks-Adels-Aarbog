@@ -303,6 +303,23 @@ def test_nej_paa_en_post_med_redaktoerens_egen_disposition_kraever_intet_kort(gr
     assert [r["vaerdi"] for r in d if r["art"] == "hovedpost"] == [{"grund": grund}] and not [r for r in d if r["art"] == "doedsgrundlag"]
 
 
+@pytest.mark.parametrize("persona", ["rygrad:p-1", "rygrad:p-2"])   # sin egen person og medlem af en klynge
+def test_ikke_oprettet_paa_en_post_der_opfylder_doedsreglen_opretter_den_ikke(persona):
+    """S5 læser identitetsrækken og ikke hovedpostdispositionen: uden kortet blev posten oprettet trods redaktørens »ikke_oprettet«."""
+    gate, pakke = _pakke()
+    noegle = {"record_key": "rygrad:r-ud", "klasse": "person_from_persona"}
+    post = [{"noegle": noegle, "grundlag": bim.doedsgrundlag(persona, [1800], False, 1906), "tekster": []}]
+    egen = _disp_element(art="hovedpost", noegle="rygrad:r-ud", valg=None, grund="ikke_oprettet")
+    e = _kode(lambda: _disp(gate, pakke, doedsgrundlag=post, elementer=[egen]))
+    kort, = e.aabne_kort
+    assert (e.kode, e.art, kort["valg"]) == ("MANIFEST_KORT_AABENT", "identitet", ["opret_ikke"])
+    assert kort["noegle"] == kg.persona_noegle(persona)
+    pakke["afgoerelser"] = [a for a in pakke["afgoerelser"] if a["noegle"] != kort["noegle"]]
+    pakke["afgoerelser"].append(_afg(kort["noegle"], kort["input_sha256"], "opret_ikke"))
+    d = _disp(gate, pakke, doedsgrundlag=post, elementer=[egen])
+    assert persona not in _ident(d) and [r["vaerdi"] for r in d if r["art"] == "hovedpost"] == [{"grund": "ikke_oprettet"}]
+
+
 def test_alle_nej_kort_vises_paa_en_gang():
     """Et »nej« i en gate-dannet klynge og et på en singleton står i den samme liste, også når klyngen mangler en gyldig oprettelsespost."""
     gate, pakke = _pakke()
