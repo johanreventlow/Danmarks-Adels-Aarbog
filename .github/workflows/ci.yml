@@ -41,8 +41,9 @@ jobs:
   # node-tests læser schema.sql, db-migrations.sql, tests/fixtures/ og .claude/skills/; R-testen
   # test-narrative-record-source-inventory.R scanner web/ og mobile/, og python's test_clause_readers.py læser
   # app-filer. Derfor kører node, R og python ved enhver ikke-docs-ændring, mens de fire PostgreSQL-jobs (~20 af
-  # ~30 min) kun springes over, når PR'en udelukkende rører web/, mobile/, packages/ og package*.json (deres
-  # tests nævner app-stier kun som data).
+  # ~30 min) kun springes over, når PR'en udelukkende rører web/, mobile/, appernes pakker og package*.json (deres
+  # tests nævner app-stier kun som data). packages/identity-candidates er ikke med: tests/sql/test-import-tillaeg.py kører
+  # import-gaten mod en database. En ny pakke starter jobbene, indtil den står på listen.
   # Manuel start kører alt. Hellere et job for meget end for lidt.
   changes:
     name: hvilke jobs
@@ -68,7 +69,7 @@ jobs:
           antal=$(wc -l < filer.txt)
           echo "ændrede filer: $antal"
           if [ "$antal" -ge 3000 ]; then echo db=true >>"$GITHUB_OUTPUT"; exit 0; fi
-          app_re='^(web/|mobile/|packages/|package\.json$|package-lock\.json$)'
+          app_re='^(web/|mobile/|packages/(core|feed|map-style|theme)/|package\.json$|package-lock\.json$)'
           neutral_re='^(docs/|[^/]+\.md$)'
           # Uden `grep -q` i en pipe: med pipefail kan et tidligt -q-exit give SIGPIPE og et falsk »nej«.
           andre=$(grep -Ev "$app_re" filer.txt | grep -Ev "$neutral_re" || true)
