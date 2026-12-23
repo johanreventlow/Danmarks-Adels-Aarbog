@@ -88,6 +88,22 @@ export function useLinjeMaerker(aux: VaabenAux | null, slug: string, linjeIder: 
   return linjeMaerker(aux, slug, linjeIder, items);
 }
 
+// Forsidens personkort: ét våben for personen (linjens eget, ellers slægtens), valgt som på web (personensVaaben).
+// henter = der er et våben at vise, men billedet er ikke signeret endnu.
+export function personVaabenMedier(aux: VaabenAux | null, slug: string, linjeIder: readonly string[]): RawMedia[] {
+  const { oversigt } = vaabenForSlug(aux, slug, new Map(), () => true);
+  const valgt = personensVaaben(oversigt, linjeIder);
+  return valgt ? aux?.mediaByObjekt[PREFIX + valgt.vaaben.id] ?? INGEN_MEDIER : INGEN_MEDIER;
+}
+
+export function usePersonVaaben(aux: VaabenAux | null, slug: string, linjeIder: readonly string[]) {
+  const medier = personVaabenMedier(aux, slug, linjeIder);
+  const { items, klar } = useObjektMedia(medier);
+  const { oversigt } = vaabenForSlug(aux, slug, new Map(items.map((m) => [String(m.media.id), m])));
+  const maerke = personensVaaben(oversigt, linjeIder)?.maerke ?? null;
+  return { maerke, henter: !maerke && medier.length > 0 && !klar };
+}
+
 export function variantTitel(v: { note: string; blasonering: string }): string {
   return v.note || v.blasonering.slice(0, 40) || 'variant';
 }

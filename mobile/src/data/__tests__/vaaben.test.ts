@@ -1,4 +1,4 @@
-import { linjeMaerkeMedier, linjeMaerker, vaabenSide, variantTitel } from '../vaaben';
+import { linjeMaerkeMedier, linjeMaerker, personVaabenMedier, vaabenSide, variantTitel } from '../vaaben';
 
 const m = (id: number, maerke = false) => ({ id, slags: 'våben', titel: `prøveskjold ${id}`, maerke });
 const linjeVaaben = m(11);
@@ -83,4 +83,11 @@ test('linjeMaerker: linjens eget mærke, ellers slægtens; kun de valgte våbens
 
 test('linjeMaerker: før signering er der intet mærke', () => {
   expect(linjeMaerker(grundlag, 'skovstjerne', ['4'], [])).toEqual([null]);
+});
+
+test('personVaabenMedier: linjens eget våben, ellers slægtens, ellers intet', () => {
+  expect(personVaabenMedier(grundlag, 'skovstjerne', ['4'])).toEqual([linjeVaaben]);
+  expect(personVaabenMedier(grundlag, 'skovstjerne', ['5'])).toEqual([usignerbar, slaegtsMaerke, slaegtsVaaben]);
+  expect(personVaabenMedier(grundlag, 'skovstjerne', [])).toEqual([usignerbar, slaegtsMaerke, slaegtsVaaben]);
+  expect(personVaabenMedier({ ...grundlag, vaabenKoblinger: [] }, 'skovstjerne', [])).toEqual([]);
 });

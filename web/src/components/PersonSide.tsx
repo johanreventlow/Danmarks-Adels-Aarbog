@@ -138,7 +138,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   const slaegt = v.linjer.length ? findSlaegt(STANDARD_SLAEGT) : null;
   const linjeNavne = v.hovedLinjer;
   // Bogens nummer (»V, nr. 1«) kun fra stamtavlens opslag — samme regel som feedets kilde-§ (bogensNummer).
-  // Fuldt linjenavn i etiketten (»V. Den grevelige Linje af 1673, nr. 1«, projektejeren 2026-11-19).
+  // Fuldt linjenavn i etiketten uden romertal foran navnet (»Den grevelige linje af 1673 · V, nr. 1«, decisions 2026-12-23).
   const nr = bogensNummer(model.sourcesBy, focusId, 'fuld');
   const etiket = [slaegt?.navn, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
   const statuslinje = byggStatuslinje(model, focusId, hofKilder);

@@ -9,7 +9,8 @@ import type { UdgaveLag } from '../udgaveLag';
 import type { LoadResult } from '../load';
 import { noegleReferencer } from './kortReferencer';
 
-export const KOPI_FORMAT_VERSION = 1;
+// 2: linjerækkerne fik `navn` (LinjeRaekke, 2026-12-23); en ældre kopi ville vise tomme linjenavne.
+export const KOPI_FORMAT_VERSION = 2;
 export const KOPI_MAKS_ALDER_MS = 30 * 24 * 60 * 60 * 1000;
 export const REDAKTOER_FORSOEG_INTERVAL_MS = 24 * 60 * 60 * 1000;
 

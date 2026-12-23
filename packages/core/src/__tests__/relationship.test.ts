@@ -599,6 +599,9 @@ describe('MRCA i én gennemgang = den gamle kvadratiske metode (review 37 M12)',
   };
 
   test('300 tilfældige grafer à 25 personer, mange par', () => {
+    // Afvigelserne samles, og der er ét expect: ca. 35.000 expect-kald ramte 5-sekunders-grænsen på en presset maskine.
+    const afvigelser: string[] = [];
+    let par = 0;
     for (let seed = 1; seed <= 300; seed++) {
       const r = rng(seed);
       const n = 25;
@@ -614,10 +617,15 @@ describe('MRCA i én gennemgang = den gamle kvadratiske metode (review 37 M12)',
       const mdl = buildModel({ persons: ids.map((id) => mk(id, id)), unions: [], parentChild });
       for (let i = 0; i < n; i += 3) {
         for (let j = 0; j < n; j += 2) {
-          expect(mrcaIdsForTest(mdl, ids[i], ids[j]).sort()).toEqual(gammelMrca(mdl, ids[i], ids[j]).sort());
+          par++;
+          const ny = mrcaIdsForTest(mdl, ids[i], ids[j]).sort().join(' ');
+          const gammel = gammelMrca(mdl, ids[i], ids[j]).sort().join(' ');
+          if (ny !== gammel) afvigelser.push(`graf ${seed}, ${ids[i]}/${ids[j]}: »${ny}« i stedet for »${gammel}«`);
         }
       }
     }
+    expect(par).toBe(300 * 9 * 13);
+    expect(afvigelser).toEqual([]);
   });
 });
 
