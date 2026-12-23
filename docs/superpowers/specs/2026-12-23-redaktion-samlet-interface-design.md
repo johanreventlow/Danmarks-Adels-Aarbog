@@ -3,14 +3,22 @@
 Dato: 2026-12-23 · Status: **udkast, afventer projektejerens godkendelse** · Samle-issue: #552 (rører #132, #555, #556, #557, #781, #842, #843, #844)
 
 Bygger videre på [redaktionen efter arbejdet](2026-12-22-redaktion-arbejdsgange-design.md) (»22/12-designet«).
-**Gælder stadig derfra:** afsnit 7 (etape 2) og de to godkendte planer, som udføres uændrede. Afsnit 6 her lægger to leverancer til bagefter.
+**Gælder stadig derfra:** afsnit 7 (etape 2) og de to godkendte planer. Deres opgaver er uændrede, men etapenumrene er nye (tabellen nedenfor),
+og planernes Task 0 retter dem. Afsnit 6 her lægger tre leverancer til bagefter.
 **Afløses ved godkendelse:** rækkefølgen i afsnit 4 og forslagene 5.2 og 5.3. Forslag 5.1 (hvordan et valg mellem udgaver gemmes)
 er fortsat åbent og hører til etape 6.
+
+| I 22/12-designet og planerne | Her |
+|---|---|
+| Etape 3 »Næste sag« | Etape 6. Dog: hvad læserne ser af redaktionens oplysninger, er nu 2c |
+| Etape 4 mobil (også issuet i PR 1, Task 0, og »mobil:«-linjerne) | Etape 7. Dog: »+ Tilføj hverv« med kilde er nu 2e |
+| Etape 5 resten | Etape 5, uden »Ret« fra siderne, som følger hver etape |
+
 Etape 1 ([design](2026-12-20-redaktion-etape1-tillid-design.md)) er færdig og live.
 
-Review: byggertjek og designreview 23/12 (Fable); fundene er rettet i denne udgave.
+Review 23/12: byggertjek (Fable), helhedsreview (Fable) og teknisk review af 2c og 2d (Opus). Fundene er rettet i denne udgave.
 
-Dokumentet er en paraply. Etape 2 kan planlægges herfra. Etape 3-7 får hver et kort eget design, før de planlægges.
+Dokumentet er en paraply. 2a og 2b har planer; 2c, 2d og 2e kan planlægges herfra. Etape 3-7 får hver et kort eget design, før de planlægges.
 
 ## 1. Hvorfor
 
@@ -82,39 +90,56 @@ Redaktionen   Overblik  Personer  Godser  Steder  Billeder  Mere ▾   [Søg]   
   telefonlayout; punkter, der fører til dem, siger »Bedst på computer«.
 - Menuen bygges i **etape 3** sammen med Overblik, så »Overblik« og »Søg« aldrig er tomme. Punkterne åbner de gamle skærme, til de nye findes.
   Familier, Majorater og Kvalitetsark får da en indgang under Personer og Godser. Til etape 3 bruges den nuværende menu.
+- **Øvetilstand** og dens bjælke står fast i toppen på alle sider, også de nye. GDPR-udbakken (afventende personsletninger) flytter fra
+  sidebjælken til Overblik og »Slettede personer«.
 - Den gamle sidebjælke ligger inde i `Redaktion.tsx`. Etape 3 må ændre filens ydre ramme, men ikke skærmenes adfærd.
 - Nuværende adresser under `/redaktion` virker fortsat.
 
 ## 5. Intet går tabt
 
-| I dag | Fremover | Hvornår |
-|---|---|---|
-| Personer | Arbejdsbordet; den gamle skærm er standard, til projektejeren skifter | 2 |
-| Kvalitetsark (OCR) | Bliver som visning under Personer; arbejdsbordet bruger dets rettevej for »læst forkert« | uændret |
-| Familier | Arbejdsbordet; åbnes fra personen og i søgningen | 4 |
-| Godser, Majorater | Arbejdsbordet: navn, art, ejere, majorat, sammenlæg | 4 |
-| Steder (kortredaktøren) | Bliver som specialværktøj | uændret |
-| Medier | Bliver som specialværktøj | uændret |
-| Slægten, Våben, Organisationer, Kilder | Arbejdsbordet | 5 |
-| Forældre-konflikter, Kildepersonaer | Bliver; nås fra Overblik med antal ventende | 3, samles i 6 |
-| Sammenlign udgaver | Bliver, til resten er afklaret; lukkes derefter med projektejerens ja (afsnit 8) | 6 |
-| Feed-styring, Slettede personer | Bliver, under Mere | uændret |
+Listen er funktioner, ikke kun menupunkter. »Bliver« betyder den nuværende skærm, nået fra den nye menu.
 
-Før en gammel skærm lukkes, får projektejeren en liste over alt, den kan, og hvor det nu findes. Lukningen er sin egen PR efter særskilt ja.
+| Funktion i dag | Fremover | Etape |
+|---|---|---|
+| Personens fakta, embeder, godser | Arbejdsbordet; den gamle skærm er standard, til projektejeren skifter | 2 |
+| Forældre, ægtefæller, børn; opret person og familie | Arbejdsbordet | 4 |
+| Levende, privat, ikke-publiceret | Vises i arbejdsbordet fra 2a; rettes i den gamle skærm til | 4 |
+| Biografi, minihistorier, hændelser og deres plads i feedet | Afsnit i arbejdsbordet; til da link til den gamle skærm | 5 |
+| Billeder på posten, portræt | Afsnit i arbejdsbordet; til da link | 5 |
+| Kildeposter på personen; kobling til samme person i en anden udgave | Afsnit i arbejdsbordet; til da link | 6 |
+| Slet person (også helt), GDPR-udbakke, Slettede personer | Bliver; nås fra posten og Mere | uændret |
+| Historik og fortryd | Arbejdsbordet fra 2a; på tværs i Overblik | 2 og 3 |
+| Kvalitetsark (OCR) | Bliver som visning under Personer | uændret |
+| Godser, Majorater: navn, art, ejere, majorat, sammenlæg | Arbejdsbordet | 4 |
+| Steder: kortredaktøren | Bliver | uændret |
+| Medier: rettigheder, løse, strandede, papirkurv, dubletter, upload | Bliver, med alle køer | uændret |
+| Slægten, Våben, Organisationer, Kilder | Arbejdsbordet | 5 |
+| Forældre-konflikter, Kildepersonaer | Bliver; antal ventende i Overblik | 3, samles i 6 |
+| Sammenlign udgaver: kobling | Bliver, til resten er afklaret | 6 |
+| Sammenlign udgaver: publicering af valgte personer | Får sin egen liste under Personer, før siden kan lukkes | 6 |
+| Feed-styring | Bliver, under Mere | uændret |
+| Direkte adresser, også skjulte som `/redaktion/narrative/<id>` | Virker fortsat | alle |
+| Mobilens redaktion (person, familie, slægt, medier, sammenlign, forældre-konflikter, historik) | Bliver, som den er, til etape 7 | 7 |
+
+- Etapens eget design begynder med at tælle funktionerne på de skærme, den erstatter, i koden. Listen her er udgangspunktet, ikke facit.
+- Den gamle personskærm kan først lukkes, når alle dens rækker har en plads, altså tidligst efter etape 6.
+- Før en gammel skærm lukkes, får projektejeren listen over alt, den kan, og hvor det nu findes. Lukningen er sin egen PR efter særskilt ja.
 
 ## 6. Etaperne
 
 | Etape | Indhold | Hvad rammer prod? |
 |---|---|---|
-| **2. Personen** | a) Den samlede personside (godkendt plan PR 1). b) Embeder, godser og erstatning af egen oplysning (godkendt plan PR 2). c) Læserne ser redaktionens oplysning (6.1). d) »Ret« ved hver linje på personsiden (6.2) | a, c, d: kun web og app. b: databaseblok, kræver særskilt ja |
+| **2. Personen** | a) Den samlede personside (godkendt plan PR 1). b) Embeder, godser og erstatning af egen oplysning (godkendt plan PR 2). c) Læserne ser redaktionens oplysning (6.1). d) »Ret« ved hver linje på personsiden (6.2). e) De hurtige huller (6.4) | a, c, d, e: kun web og app. b: databaseblok, kræver særskilt ja |
 | **3. Overblik** | Den nye menu (afsnit 4), forside, fælles søgning, lister med filtre, seneste ændringer | Formentlig én ny læsefunktion til »seneste ændringer« på tværs |
-| **4. Godser og familier** | Begge i arbejdsbordet; sted for vielse; ret ejer fra godset; »Ret« på godssiden | Ventes kun web; versionsvagt på sted (#843) kræver databaseændring |
+| **4. Godser og familier** | Begge i arbejdsbordet; personens status og familie; »Ret« på godssiden | Ventes kun web; versionsvagt på sted (#843) kræver databaseændring |
 | **5. Organisationer, våben, linjer, kilder** | Ret navn og beskrivelse; læg organisationer sammen; »Ret« på slægtens og våbnets side | Nye skrivefunktioner |
 | **6. Næste sag** | Uenige udgaver, mulige dubletter (personer, godser, organisationer), forældre; lukning af »Sammenlign udgaver« | Afgøres i etapens design (22/12-designet 5.1, 5.4, 5.5) |
 | **7. Mobil** | #781, »Ret« på appens sider, arbejdsbordet og hurtige afgørelser | Intet nyt forventet |
 
 - **Hvorfor den rækkefølge i etape 2:** b før c, fordi en ny rettelse af redaktørens egen oplysning først da erstatter den gamle. Ellers ville læserne
   se den gamle under »Andre udsagn«, netop når visningen bliver synlig. a og b viser til da »Læserne ser den ikke endnu«, som er sandt.
+- **Hvorfor Overblik før godserne:** projektejeren vil have ét samlet sted. For at etape 3 ikke skal udsætte det, der ikke kan rettes, tages de
+  huller, der ikke kræver databaseændring, allerede i 2e.
 - Dubletter blandt godser kan lægges sammen allerede nu og i etape 4; organisationer i etape 5. Etape 6 *foreslår* dem.
 - Etape 7 kommer sidst, men læservisningen i 6.1 bygges på web og app samtidig. Reglerne lægges i `@daa/core` i hver etape.
 
@@ -132,14 +157,29 @@ Død   1741
       Redaktionens oplysning: 1747. Kilde: kirkebogen for Vesterholt
 ```
 
-**Reglen**
+**Hvad er redaktionens?** En valgt påstand, som enten er en vurdering (`udgavens_ord` falsk), eller som hverken har kilde eller bogpost og er
+redaktørens egen (`assertion.uforanderlig = false`). Alt andet er bogens eller importens og får aldrig mærket, heller ikke når systemet
+ikke kan afgøre udgaven. En anden bogs egne ord er heller ikke redaktionens; det valg hører til etape 6.
 
-- Vises under bogens linje, når redaktionen har valgt en anden værdi end den, udgaven skriver. Bogens ord er uændret og står øverst.
-- Har udgaven ingen egen værdi, er redaktionens oplysning selve linjen, som i dag. Den får nu mærket »Redaktionens oplysning«.
-- Gælder også linjer, der kun står i en anden udgave (»Kun i DAA 1939«). Ellers ville en rettelse dér ikke kunne ses i den nyeste udgave.
-- En vurdering med henvisning til en bog (»jf. DAA 1939«) er redaktionens oplysning. En anden bogs egne ord er det ikke; det valg hører til etape 6.
-- Samler en linje flere fakta, vises redaktionens oplysning én gang pr. forskellig værdi.
-- **Navne er undtaget.** De ses allerede øverst, og 119 navnevalg i prod ville give en ekstra linje.
+**Reglen:** Redaktionens oplysning gælder personen, ikke én udgave. Den vises derfor, uanset hvilken udgave læseren har valgt, og uanset hvilken
+udgaves række den er gemt på.
+
+| Læserens linje i dag | Med en redaktionel oplysning |
+|---|---|
+| Udgaven har en værdi | Bogens ord øverst, redaktionens oplysning under |
+| Udgaverne er enige, eller »DAA 1939 skriver: …« | Samme; redaktionens oplysning står sidst |
+| »Kun i DAA 1939« | Samme, under den linje |
+| Ingen bog har en værdi | Redaktionens oplysning er selve linjen, med mærket |
+| Værdien er den samme som bogens | Ingen ekstra linje |
+
+- **Fødsel, dåb, død, begravelse og bisættelse** har én linje pr. person; dér hører oplysningen til. **Andre typer** (titler, dekorationer m.fl.) kan
+  have flere: oplysningen følger det faktum, den er gemt på, og de linjer, kernen allerede samler det med. Ellers er den sin egen linje.
+- To forskellige redaktionelle oplysninger vises begge, hver med sin kilde. Ens vises én gang.
+- Er bogens ord og redaktionens oplysning samlet i én linje, mærkes kun redaktionens del. Var linjen kun et sted, er stedet stadig bogens.
+- Et faktum med en redaktionel oplysning må ikke foldes væk som gentagelse eller dæmpet note uden at give oplysningen videre.
+- Relative datoer (»3. juni s.å.«) i redaktionens oplysning vises uopløst, og formularen beder om hele datoen.
+- Omstridt med valg viser både mærket »omstridt« og oplysningen. Tilbagetrukne fakta er skjult som i dag.
+- **Navn, fødenavn og tilnavn er undtaget** og viser det samme som i dag. De styres af navnereglerne, og 225 linjer mere ville være støj.
 
 **Steder er ikke med.** Stedet hører til selve begivenheden og ikke til den enkelte kildes udsagn, så »Stedet er forkert« flytter det for
 alle, uden kilde og uden at vise det gamle. Det kan altså rettes og ses straks, men et *andet* sted end bogens kan ikke stå ved siden af bogens.
@@ -147,34 +187,55 @@ Det kræver en ændring af datamodellen (#424). Formularen siger det.
 
 **Kilden**
 
-- Bog og side vises som i dag. Redaktørens egen kildetekst vises, som den er skrevet; i dag står der »Kilde ikke registreret«.
-- Teksterne er skrevet uden tanke på læserne og kan nævne nulevende (invariant 8). Derfor: de, der vil blive synlige den dag, det går live,
-  vises for projektejeren først, og alle formularer, der tager en fri kildetekst (også de gamle og appens), siger »Kilden kan ses af læserne«.
-- En kildetekst, der kun nævner den viste udgave, regnes i dag som bogens egne ord og får ikke linjen. Det ændres ikke.
+- En DAA-udgave vises som i dag, og en vurdering beholder »jf. …« med ⓘ. En anden registreret kilde, fx en kirkebog, vises som
+  »Kilde: …« uden ⓘ, fordi forklaringen »bogen siger ikke dette ordret« ikke passer. Det ændrer beslutningen fra 1/12 for de kilder.
+- Redaktørens egen kildetekst vises, som den er skrevet. Tom tekst og standardteksten »(kilde mangler)« vises som »Kilde ikke registreret«.
+- **Nævner kildeteksten en udgave**, tæller oplysningen i dag som den bogs egne ord og ville bytte plads med dem. Det må ikke gælde redaktørens
+  egne påstande. Navne er undtaget, så navnelinjerne ikke skifter.
+- Web og app henter allerede kildeteksten for valgte påstande. Opslaget udvides med `uforanderlig` og bruges også til »Andre udsagn«. Ingen
+  ændring af `public_person_facts`, og intet opslag for personer uden sådanne påstande.
+- Fejler opslaget, vises linjen som i dag uden mærke, med »Kilden kunne ikke hentes«. Bogens og redaktionens må aldrig bytte plads ved en fejl.
+- **Gennemsyn (invariant 8):** Alle eksisterende kildetekster på personers oplysninger gennemses af projektejeren før 2c, uanset om personen kan ses i
+  dag, og om oplysningen er valgt. Listen laves af et script, som projektejeren selv kører; en model læser den ikke. Der er få forskellige
+  tekster (højst 15, talt 23/12). Alle formularer med fri kildetekst, også de gamle og appens, siger »Kilden kan ses af læserne«.
 
-**Omfang**
+**Omfang, talt i prod 23/12 (kun antal, navne undtaget)**
 
-- En optælling i databasen 23/12 gav én linje (en dåb) uden navne. Den dækker kun linjer, hvor bogen har en anden værdi. Der tælles igen med
-  kernens færdige regel, også for de linjer, der kun får mærket, før det merges. Er tallet over 20, ser projektejeren listen først.
-- `@daa/core` kender værdien undervejs (`valgtVaerdi` i `editionFacts.ts`), men fjerner den, før læserens output dannes. Værdi og kilde skal føres
-  hele vejen, også gennem sammenlægning af linjer og »Kun i«. Det nye felt er valgfrit, så linjer uden redaktionelt valg er uændrede;
-  navnelogikken, der bruger `valgtVaerdi`, må ikke ændre adfærd.
-- Personens fakta på web og i appen, i samme PR. Samme PR skifter 2a's tekst »Læserne ser den ikke endnu« til »Læserne ser den på siden« og
-  retter de tests og det facit, der bygger på den.
+- Hvor bogen har en anden værdi: **1 linje** (en dåb).
+- Hvor redaktionens oplysning er valgt hos personer, gæster kan se: **116** (103 titler, 11 dødsfald, 1 dåb, 1 overhoved). Det er loftet over nye
+  mærker. Hos personer, gæster ikke kan se, er der ca. 640, næsten alle vurderinger fra præsenslisterne; dem ser kun redaktionen.
+- Før merge laver bygget listen med kernens færdige regel, og projektejeren ser den. Er mærket på titlerne støj, kan det slås fra pr. type.
+
+**Teknik**
+
+- `@daa/core` kender værdien undervejs (`valgtVaerdi` i `editionFacts.ts`), men kun når udgaven har en egen værdi, og fjerner den, før læserens output
+  dannes. Reglen kræver, at oplysningen føres med fra alle personens rækker, gennem sammenlægning, »enig«, »skriver« og »Kun i«. Det nye felt er
+  valgfrit, så linjer uden redaktionel oplysning er uændrede. Navnelogikken må ikke ændre adfærd.
+- **Teksten før »Gem«** (»Læserne ser den …«) beregnes ved at køre samme regel på linjerne før og efter rettelsen, med kilden. Den må ikke være en
+  fast tekst, for svaret afhænger af kilde og værdi. 2a's tekst og de tests og det facit, der bygger på den, rettes i samme PR.
+- Personens fakta på web og i appen, i samme PR.
 - **Embeder og ejerforhold er ikke med.** Læserne ser ingen kilde ved embeder. Læsefejl i dem kan rettes i 2b; en bedre oplysning
   venter til etape 4 (godser) og 5 (embeder), hvor visningen afgøres.
+- Testene dækker hver række i tabellen, i begge udgaver, og hvert punkt under den, med opdigtede personer.
 
 ### 6.2 »Ret« fra personsiden (etape 2d)
 
 - Kun redaktører ser »Ret«. Gæster og medlemmer får hverken knappen eller koden bag den i deres første indlæsning.
 - Knapperne slås til med **»Ret denne side«** øverst på siden, så redaktøren ellers ser siden som læserne. Valget gælder, til man slår det fra
   eller lukker fanen.
-- »Ret« åbner arbejdsbordet på samme person og udgave med linjens formular åben. Efter »Gem« står kvitteringen dér med
-  »Tilbage til siden«, og siden viser den nye værdi.
-- Linjer, der er beregnet (leveår, antal, slægtskab), får ikke »Ret«, men »Hvor kommer det fra?«, som åbner den linje, de bygger på.
+- »Ret« åbner altid arbejdsbordet, også mens den gamle personskærm er standard, på samme person og udgave med linjens formular åben. Efter
+  »Gem« står kvitteringen dér med »Tilbage til siden«, som fører til samme udgave og viser den nye værdi.
+- **Sådan findes linjen:** adressen bærer udgaven og faktummets id, fx `/redaktion/person/<id>/samlet?udgave=…&fakta=…`; embeder og ejerforhold
+  bruger relationens id. Læserlinjer, der mangler id i dag (»Kun i«, embeder, godser), får det som valgfrit felt. Samler en linje flere, bærer den
+  dem alle, og formularen spørger, hvilken det gælder. Findes id'et ikke mere, åbnes personen med »Linjen er ændret siden«. PR 1-planens test
+  `laeserens_output_uden_id` lempes tilsvarende i 2d, ikke før.
+- Linjer, der er beregnet (leveår, antal, slægtskab), får ikke »Ret«, men »Hvor kommer det fra?«. Det viser de linjer,
+  de bygger på, som links, eller en kort forklaring, når der ikke er nogen enkelt linje (slægtskab, antal).
 - Linjer, som arbejdsbordet endnu ikke dækker, linker til den gamle skærm. Dækker heller ikke den linjen, står der »Kan ikke rettes endnu«;
   knappen må aldrig føre til en blindgyde. I telefonbredde vises links til de gamle skærme som »Rettes på computer«.
 - Links til poster uden for personen (gods, organisation) følger med deres etape.
+- Koden til »Ret« hentes først, når en redaktør slår det til. Størrelsen af gæsternes første indlæsning måles før og efter 2c og 2d og skrives i PR'en.
+- 2d planlægges efter 2c, fordi begge ændrer læserlinjens felter.
 
 ### 6.3 Overblik (etape 3)
 
@@ -188,12 +249,22 @@ Det kræver en ændring af datamodellen (#424). Formularen siger det.
 - **Lister** har samme opbygning for alle slags poster: navn, nøgleoplysning, hvor den står eller bruges, og hvad der skal ses på.
 - Fejler ét opslag, siger den del det, og resten vises. Et tal, der ikke kunne hentes, vises aldrig som 0.
 
+### 6.4 De hurtige huller (etape 2e)
+
+Tre ting, læserne ser, som kan rettes uden databaseændring. De bygges i de nuværende skærme og flytter med i etape 4 og 7:
+
+- **Sted for vielse og skilsmisse** på familiens side, med den nuværende »Skift sted« (`red_flyt_fakta_sted`).
+- **Ejerens rolle og periode fra godsets side**, med formularen fra 2b (`red_ret_ejerforhold`). Den retter kun læsefejl og afviser ejerforhold uden
+  kilde eller afklaret valg; det siges i formularen.
+- **Mobilens »+ Tilføj hverv«**, som 2b lukker, fordi den gemmer uden kilde, åbnes igen med kildefelt og 2b's databasefunktion. Ellers ville
+  den være lukket helt til etape 7.
+
 ## 7. Plads til nye slags indhold
 
 Projektejeren 23/12: der kan senere blive brug for »artikler og andre tekster om en person eller et sted« (#557). Det bygges ikke nu, men
 rammen skal kunne bære det:
 
-- **Én beskrivelse pr. slags post.** Menu, søgning, lister og arbejdsbord læser alle fra én fælles liste, der for hver slags post siger: navn i
+- **Én beskrivelse pr. slags post** (menu, søgning og lister i etape 3; arbejdsbordets del først i etape 4, når der er mere end én slags). Menu, søgning, lister og arbejdsbord læser alle fra én fælles liste, der for hver slags post siger: navn i
   ental og flertal, plads i menuen, hvordan den hentes og søges, hvilke afsnit posten har, og hvilke handlinger der findes. En ny
   slags er en ny indgang i listen plus dens afsnit. Listen er almindelig kode, ikke en indstilling i databasen.
 - **Arbejdsbordet er afsnit.** En persons side består af Liv, Familie, Embeder osv. Et afsnit »Tekster« kan senere sættes på person, gods,
@@ -241,14 +312,19 @@ i computer- og telefonbredde:
 | Ret et dødsår, der er læst forkert, og se det på siden | 2 |
 | Tilføj en bedre begravelsesdato, og se den under bogens ord | 2 |
 | Ret et embedes periode | 2 |
+| Skift til den anden udgave, og se, at rettelsen stadig vises | 2 |
+| Tryk »Hvor kommer det fra?« ved leveårene, og find linjen | 2 |
+| Ret stedet for en vielse og en ejers periode fra godsets side | 2 |
+| Tilføj et hverv med kilde i appen | 2 |
 | Find seneste ændring fra Overblik, og fortryd den | 3 |
-| Ret en ejers periode fra godsets side og stedet for en vielse | 4 |
+| Ret et gods' navn og en families oplysninger uden at forlade arbejdsbordet | 4 |
 | Læg to stavemåder af samme organisation sammen | 5 |
 | Afgør et dødsår, hvor udgaverne er uenige | 6 |
 
 Desuden i hver etape: læsernes nuværende tests er grønne; et tjek af, at en gæst ikke får »Ret«; »mobil:«-linje i PR'en; ingen nye rettigheder til gæster.
 
-Ved godkendelsen skrives i `docs/decisions.md`: den nye rækkefølge (afløser 22/12), 6.1 (ændrer 12/11), og at 15/11 om »Sammenlign udgaver« står.
+Ved godkendelsen skrives i `docs/decisions.md`: den nye rækkefølge (afløser 22/12), 6.1 (ændrer 12/11, og 1/12 for
+andre kilder end DAA), at »+ Tilføj hverv« åbnes igen i 2e, og at 15/11 om »Sammenlign udgaver« står.
 
 ## 11. Overladt til byggeren
 
@@ -258,7 +334,9 @@ i adressen; hvordan den gamle skærms dele genbruges uden at ændre dens adfærd
 ## 12. Mine valg, som projektejeren ikke har taget stilling til
 
 - »Ret« slås til med »Ret denne side« og er ikke altid synlig for redaktøren.
-- Navne er undtaget fra »Redaktionens oplysning«-linjen.
+- Redaktionens oplysning vises, uanset hvilken udgave læseren har valgt. Navne, fødenavne og tilnavne er undtaget.
+- Også oplysninger, som ingen bog har, får mærket (højst 116 linjer i dag).
+- De hurtige huller tages i 2e, så Overblik ikke udsætter dem.
 - Den nye menu kommer med Overblik i etape 3, ikke i etape 2.
 - Redaktørens frie kildetekst vises for læserne; de eksisterende gennemses først.
 - Et sted med en bedre kilde end bogens kan ikke vises ved siden af bogens sted (#424).
