@@ -1,11 +1,11 @@
 // "Sammenlign udgaver" — redaktør-flade til tværudgave-identitet (Problem 3 §5).
 // Kildevalg → matcher-kørsel (memoiseret, @daa/core) → arbejdsliste → Bekræft/Afvis via
-// submitChange (samme dry-run/LIVE-flow som resten af redaktionen). Retning (§5.4):
-// eksisterende base = kanonisk (objekt/sink), ny udgaves person = alias (subjekt).
+// submitChange (samme dry-run/LIVE-flow som resten af redaktionen). Retning: den ældre
+// udgaves person lægges ind under den nyeste (`sammeSomRetning` i @daa/core).
 import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import {
   buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
-  udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver,
+  udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver, sammeSomRetning, udgaveAarOpslag,
   type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild, kanFortrydesTekst,
 } from '@daa/core';
 import {
@@ -20,7 +20,7 @@ import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg 
 import { HistorikPanel } from './HistorikPanel';
 import type { useFortryd } from './useFortryd';
 import {
-  beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, sammeSomRetning, scorePersonPar,
+  beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, scorePersonPar,
   type ArbejdslistePerson, type Kandidat,
 } from '../data/sammenlign';
 import { KandidatSammenligning } from './KandidatSammenligning';
@@ -271,15 +271,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   const matchCfg = useMemo(() => ({ ...defaultCfg(), evidensNormaliseret: true }), []);
   // Udgavens årstal pr. person (den nyeste, hvis personen står i flere) — afgør retningen af nye
   // links: den ældre udgaves person foldes ind, uanset hvilken udgave der er valgt.
-  const udgaveAar = useMemo(() => {
-    const aarByKilde = new Map(sources.map((s) => [s.id, s.aar ?? null]));
-    const m = new Map<string, number | null>();
-    for (const p of personerMedKilde) {
-      const aar = p.sourceIds.map((id) => aarByKilde.get(id)).filter((x): x is number => x != null);
-      m.set(String(p.id), aar.length ? Math.max(...aar) : null);
-    }
-    return (id: string) => m.get(id) ?? null;
-  }, [sources, personerMedKilde]);
+  const udgaveAar = useMemo(() => udgaveAarOpslag(personerMedKilde, sources), [sources, personerMedKilde]);
   const linkedeKeys = useMemo(() => new Set(linkede.map((x) => pairKey(x.aId, x.bId))), [linkede]);
   const { matchetMed, linketTil } = useMemo(() => {
     if (nyKildeId == null) return { matchetMed: new Map<string, string>(), linketTil: new Map<string, string>() };
