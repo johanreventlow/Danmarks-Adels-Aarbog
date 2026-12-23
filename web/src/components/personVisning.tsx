@@ -6,7 +6,7 @@ import { T } from '../theme';
 import { childrenOf, parentsOf } from '../data/model';
 import { pickPortrait, withUrl } from '../data/media';
 import type { PersonDetailData } from '../data/public';
-import type { Model } from '../data/types';
+import type { FamilieModel } from '../data/types';
 import { erTekniskLinje } from '../data/lineage';
 import {
   byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
@@ -14,7 +14,7 @@ import {
   sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter,
 } from '@daa/core';
 
-export function usePersonVisning(model: Model, focusId: string, detail: PersonDetailData | null) {
+export function usePersonVisning(model: FamilieModel, focusId: string, detail: PersonDetailData | null) {
   // Udgavevælger (6e-1, spec §5.5): ÉN chip-liste styrer både biografien og fakta-udgaven. Læserens valg er
   // bundet til personen og chippens identitet (art, udgave, post) — ikke til detalje-objektet, så en genhentning for
   // samme person (fx når geo ankommer) bevarer valget. Findes chippen ikke i de aktuelle data, gælder standarden,

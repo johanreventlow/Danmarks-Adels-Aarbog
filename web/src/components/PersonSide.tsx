@@ -21,7 +21,7 @@ import { konfTekst } from '../data/format';
 import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonDetailData } from '../data/public';
-import type { Model } from '../data/types';
+import type { FamilieModel, Model } from '../data/types';
 import { EMPTY_GEO, erLivsrejseFaktum, fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, uenigOmForaelder, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
 import { hentParKilder, hentVielsesDatoer, hentVielsesSteder } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
@@ -495,7 +495,7 @@ const knap = { display: 'flex', justifyContent: 'center', fontFamily: T.sans, fo
 
 // Kommer der en udgavevælger, når detaljen lander? Modellen ved, hvilke udgaver personens rækker står i; en foldet række
 // uden kendt udgave (typisk en ægtefælle) regnes for en ny. Bruges kun til at holde vælgerens plads (R38-21).
-function nokFlereUdgaver(model: Model, id: string): boolean {
+function nokFlereUdgaver(model: FamilieModel, id: string): boolean {
   const raekker = model.byId[id]?.mergedFrom?.map((m) => m.personId) ?? [id];
   const udgaver = raekker.map((r) => model.udgaveForPersonRaekke?.[r]);
   return new Set(udgaver.filter(Boolean)).size > 1 || (raekker.length > 1 && udgaver.some((u) => !u));

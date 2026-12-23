@@ -16,7 +16,7 @@
 //
 // Flyttet fra web/src/data/fokusTrae.ts (mobil-paritet, batch 6), så mobilens personskærm og fokus-stamtræ bruger
 // samme rækker; web re-eksporterer fra den gamle sti.
-import type { Model, ModelPerson } from './types';
+import type { FamilieModel, ModelPerson } from './types';
 import { childrenOf, parentsOf } from './modelTraversering';
 import { konfTekst } from './konfTekst';
 import { sorterBoernEfterBogen } from './bogensOrden';
@@ -47,7 +47,7 @@ const INGEN_UNION = '__none';
 // Den anden forælder i barnets fødselsfamilie under `foraelder` (kanonisk), eller null hvis ukendt. Står barnet i
 // flere familier med forskellige andre forældre (udgaverne er uenige om moderen), er den ukendt: ellers afgjorde
 // familiernes rækkefølge, hvem der blev kaldt halvsøskende.
-function andenForaelder(model: Model, barn: string, foraelder: string): string | null {
+function andenForaelder(model: FamilieModel, barn: string, foraelder: string): string | null {
   const canon = (id: string) => model.canonicalIdById?.[id] ?? id;
   const andre = new Set<string>();
   for (const [k, boern] of Object.entries(model.indexes.childrenByUnion[foraelder] ?? {})) {
@@ -62,13 +62,13 @@ function andenForaelder(model: Model, barn: string, foraelder: string): string |
 
 // Halvsøskende under den fælles forælder `foraelder` (kanoniske id'er): begge børns anden forælder er kendt og
 // forskellig. Flertydig eller ukendt anden forælder → falsk.
-export function erHalvSoeskende(model: Model, a: string, b: string, foraelder: string): boolean {
+export function erHalvSoeskende(model: FamilieModel, a: string, b: string, foraelder: string): boolean {
   const egen = andenForaelder(model, a, foraelder);
   const deres = andenForaelder(model, b, foraelder);
   return egen != null && deres != null && egen !== deres;
 }
 
-export function byggFokusRaekker(model: Model, focusId: string): FokusRaekker | null {
+export function byggFokusRaekker(model: FamilieModel, focusId: string): FokusRaekker | null {
   const f = model.byId[focusId];
   if (!f) return null;
   const canon = (id: string) => model.canonicalIdById?.[id] ?? id;

@@ -255,6 +255,11 @@ export type Model = {
   bogNrBy?: Record<string, import('./bogensOrden').BogNr[]>;
 };
 
+// En model uden listen over alle personer (#622 trin 4): det, personsidens funktioner kan nøjes med. De tager denne type, så siden også kan
+// tegnes af én persons kreds. En funktion, der skal bruge hele slægten (søgning, præsens, slægtskab, strømmen), tager fortsat Model, og
+// typetjekket afviser så en kreds. En Model passer overalt, hvor der står FamilieModel.
+export type FamilieModel = Omit<Model, 'persons'>;
+
 // --- Geo-lag (kort) ---------------------------------------------------------
 // Ét generisk kortpunkt. `kind` er "location-tag"-udvidelsespunktet: nye typer
 // (kirke, slagmark, …) tilføjes her uden at røre kort-fladerne. Se buildGeo.ts.
