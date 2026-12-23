@@ -36,7 +36,7 @@ To nye funktioner, `STABLE`, **`SECURITY INVOKER`**, uden parametre. Hver return
 - **`public_slaegt_familier()`**: `family_member` (én liste pr. kolonne, samme orden som i dag), afklarede `samme_som`-kanter, postmarkeringer, og rækkerne
   bag skilsmisser, fødenavne, adelsnavne og »forældre ukendt« (fakta, afklaret konklusion, valgt påstand, kildehenvisning).
 
-Rækkerne læses under de samme regler som i dag. Funktionerne kan derfor ikke vise mere, end den, der spørger, allerede kan læse i tabellerne.
+Fast `search_path`, ingen adgang for `PUBLIC`, og udtrykkelig adgang for `anon` og `authenticated`. Rækkerne læses under de samme regler som i dag. Funktionerne kan derfor ikke vise mere, end den, der spørger, allerede kan læse i tabellerne.
 De er delt i to, så hver har god afstand til gæstens grænse på 3 s, og så de kan hentes samtidig.
 
 Slægtled og bognumre hentes som nu (`public_person_source_coordinates_samlet`). De små tabeller (linjer, skemaer, kilder, ejendomme) hentes som nu.
@@ -93,6 +93,7 @@ forbedring, men ikke målet. Derfor to senere skridt, når der kommer flere slæ
 
 ## Færdigt, når
 
+- **En gæst får ingen levende, private eller staged personer** i nogen af listerne, heller ikke som id i familier, `samme_som` eller fødenavne.
 - Rækkerne fra de to kald er **ens med tabelvejens** for hele testdata, som gæst, medlem og redaktør. Testdata har levende, private og staged personer.
 - Modellen, søgningens resultater og slægtskabsberegningen er uændrede på testdata.
 - På målestanden er »Er vi i familie?« og søgningen klar på højst 3,1 s ved 2.000 personer og højst 8 s ved 20.000.
