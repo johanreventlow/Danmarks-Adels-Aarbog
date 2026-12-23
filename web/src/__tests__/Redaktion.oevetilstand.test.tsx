@@ -147,6 +147,20 @@ describe('Redaktion — øvetilstand (#552)', () => {
     erTil();
   });
 
+  test('brugerskift i en anden fane fra medlem til redaktør: øvetilstanden er fra, og gemmet sendes direkte', async () => {
+    mocks.currentSession.mockResolvedValue(session('medlem'));
+    await aabn();
+    erTil();
+    mocks.currentSession.mockResolvedValue(session('redaktion', 'u2'));
+    await act(async () => { mocks.authCb!('SIGNED_IN', 'u2'); });
+    await waitFor(() => expect(screen.queryByText(/medlem · forslag/)).toBeNull());
+    await screen.findByRole('button', { name: 'Øvetilstand', pressed: false });
+    erFra();
+    // Redaktøren spørges først og skriver selv: intet forslag i medlemmets rolle.
+    await skjul();
+    await waitFor(() => expect(skrivekald().map((c) => c[0])).toEqual(['red_set_privat']));
+  });
+
   test('redaktørens eget valg holder, når sessionen fornys for samme bruger', async () => {
     await aabn();
     await slaaOevetilstandTil();
