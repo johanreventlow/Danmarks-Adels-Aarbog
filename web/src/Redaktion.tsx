@@ -56,7 +56,7 @@ import {
 import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandidates, mediaMentionFingerprint, sortMediaForQueue } from './data/mediaMerge';
 import { executeUdrens } from './data/mediaUdrens';
 import { GemtUdenSvarFejl, LoggetUdFejl, UafklaretFejl, hentMinHandling, nyHandling, skriveFejlTitel, taalTabtSvar } from './data/handling';
-import { executePurgeOprydning, executeSletHelt, purgeStorage } from './data/personPurge';
+import { executePurgeOprydning, executeRensNavnILog, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
 import { SkiftStedDialog } from './components/SkiftStedDialog';
 import { SlettedePersoner } from './components/SlettedePersoner';
@@ -612,7 +612,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [scratch, setScratch] = useState<Record<string, string>>({});
 
   // Review 37 P11: én »Slet person…«-dialog; den vælger selv mellem den fortrydelige og den fulde sletning.
-  const [sletPerson, setSletPerson] = useState<{ id: string; navn: string } | null>(null);
+  const [sletPerson, setSletPerson] = useState<{ id: string; navn: string; direkteHelt?: boolean } | null>(null);
   const [purgeRevision, setPurgeRevision] = useState(0);
   // Kvittering nederst efter en skrivning (#552). Kun fejl bruger et vindue (fejlVindue); den afløser det gamle RPC-panel.
   // Hver kvittering (også ingen) har et løbenummer: et opslag, der svarer efter næste skrivning, »Luk« eller en fejl, kasseres.
@@ -2190,7 +2190,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               : entity === 'foraeldre-konflikter'
               ? <ForaeldreKonflikterListe revision={aendringsRevision} onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'
-              ? <SlettedePersoner role={role} dryRun={dryRun} revision={purgeRevision + aendringsRevision} fortryd={(r, opts) => medStederLaast(async () => {
+              ? <SlettedePersoner role={role} dryRun={dryRun} revision={purgeRevision + aendringsRevision}
+                  sletHelt={(r) => setSletPerson({ id: r.personId, navn: `person ${r.personId}`, direkteHelt: true })} fortryd={(r, opts) => medStederLaast(async () => {
                   const res = await run({ art: 'fortryd', subjektType: 'person', subjektId: r.personId,
                     payload: { changeSetId: r.changeSetId, force: opts?.force ?? false } }, 'Fortryd sletning', { refresh: false, kastFejl: true });
                   const kunDryRun = res?.dryRun ?? dryRun;
@@ -2239,10 +2240,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
         onLuk={() => setSkiftSted(null)} />}
       {sletPerson && <SletPersonDialog key={sletPerson.id}
-        personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role}
+        personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
         sletFortrydeligt={() => run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true })}
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
         executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
+        rensHelt={(opts) => { begyndSkrivning(); return executeRensNavnILog({ ...opts, role }, (c, o) => submitChange(c, { ...o, erAktuel: () => erAktuelRef.current() })); }}
         oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           setPersons((ps) => ps.filter((p) => p.id !== sletPerson.id));

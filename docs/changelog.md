@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-23 — Gamle tekster med et navn kan fjernes fra ændringsloggen før en fuld sletning (#783 trin 2, web)
+
+Databaseændring (PR #853): blokken `navn-rens`, i prod 2026-12-23 (`docs/database-current-state.md` §110). Mobilen viser kun, at
+en ændring ikke kan fortrydes; rensningen findes i redaktionen på web.
+
+- I »Slet helt« kan redaktøren vælge steder i ændringsloggen og fjerne hele den gamle tekst. Intet er valgt på forhånd, og hvert sted,
+  der ikke kan renses, siger hvorfor. Den nuværende tekst om andre ændres ikke.
+- De berørte ændringer kan ikke fortrydes bagefter. Historikken på web og mobil siger det.
+- Er et navn delt med en anden, eller indgår det i en andens længere navn, står der, at det kan være den anden person (rettelse af trin 1).
+- Bogens biografier kan i praksis ikke renses: teksten er også gemt i udgivelsernes historik. Dialogen siger det.
+- Kan en slettet person ikke genskabes, fordi en tekst er fjernet, kan den slettes helt fra »Slettede personer«.
+
 ## 2026-12-23 — Slægtled og bognumre er regnet ud på forhånd (#622 trin 3)
 
 Databaseændring (PR #839), i prod 2026-12-23 (`docs/database-current-state.md` §109). Gælder web og mobil uden ændringer i dem.

@@ -441,7 +441,7 @@ BEGIN
     'antal_poster (poster)');
   -- Kontraktens nøgler, præcis disse; resuméet er ikke med.
   PERFORM pg_temp.th_lig((SELECT string_agg(k, ',' ORDER BY k COLLATE "C") FROM jsonb_object_keys(v_saet) k),
-    'aktoer,antal_linjer,antal_poster,handling,id,linjer,operation,poster,reverterer_id,reverteret_af,tekstpublicering,tidspunkt', 'antal_poster (nøgler)');
+    'aktoer,antal_linjer,antal_poster,handling,id,linjer,operation,poster,renset,reverterer_id,reverteret_af,tekstpublicering,tidspunkt', 'antal_poster (nøgler)');
 END
 $antal_poster$;
 
