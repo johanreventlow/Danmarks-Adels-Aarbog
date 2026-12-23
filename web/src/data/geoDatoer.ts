@@ -44,6 +44,18 @@ export async function hentGeoDetaljer(sb: Sb, factIds: Id[]): Promise<Record<str
   }
 }
 
+// Samme detaljer, spurgt på personerne, så de kan hentes samtidig med deres stedfakta i stedet for bagefter (#622). null: kunne ikke spørges.
+export async function hentPersonDetaljer(sb: Sb, personIds: number[]): Promise<Record<string, string> | null> {
+  try {
+    const { data, error } = await sb.from('fact_steddetalje').select('fact_id,detalje,fact!inner(subjekt_id)')
+      .eq('fact.subjekt_type', 'person').in('fact.subjekt_id', personIds);
+    if (error || !Array.isArray(data)) return null;
+    return Object.fromEntries((data as unknown as { fact_id: Id; detalje: string }[]).map((r) => [String(r.fact_id), r.detalje]));
+  } catch {
+    return null;
+  }
+}
+
 const DATERBARE_PERSONFAKTA = new Set(['dåb', 'begravelse', 'bisættelse']);
 
 // Datoer og detaljer til de stedfakta, der giver et punkt, for de personer og familier, læseren kan se. Fødsels- og dødsår kendes fra personen selv.

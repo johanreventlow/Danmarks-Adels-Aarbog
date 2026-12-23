@@ -10,7 +10,7 @@ import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLi
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
-import { hentGeoDetaljer } from './geoDatoer';
+import { hentGeoDetaljer, hentPersonDetaljer } from './geoDatoer';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
 
 // Rå narrativ-række med source-join (PostgREST embedded resource).
@@ -282,11 +282,13 @@ type RawPersonRel = {
 // select-streng som mobilens personFakta.ts (paritetstesten).
 async function fetchStedForFakta(numIds: number[]): Promise<StedForFakta | null> {
   try {
+    // Teksten venter på stederne: detaljerne hentes samtidig, ikke bagefter (#622). Før personens egne stedfakta, så et kast dér ikke efterlader dem.
+    const paaPersonen = hentPersonDetaljer(supabase, numIds);
     const res = await supabase.from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')
       .eq('subjekt_type', 'person').in('subjekt_id', numIds).not('sted_id', 'is', null);
     if (!res || res.error || !Array.isArray(res.data)) return null;
     const raekker = res.data as unknown as StedRaekke[];
-    const kort = stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
+    const kort = stedForFaktaFraRaekker(raekker, await paaPersonen ?? await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
     // #731: forælderkæden til uenighedsnoterne; fejl giver kaedeUkendt, aldrig {}
     return await medForfaedre(kort, async (ids) => {
       const r = await supabase.from('place').select('id,parent_id').in('id', ids);

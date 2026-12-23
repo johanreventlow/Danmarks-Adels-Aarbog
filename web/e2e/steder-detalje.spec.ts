@@ -39,7 +39,9 @@ async function mockSupabase(page: Page, detaljer: { fact_id: number; detalje: st
     if (sti === 'place') return svar([STED]);
     if (sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null') return svar(stedfakta(url, FAKTA_MED_BEGRAVELSE));
     if (sti === 'fact_steddetalje') {
-      const ids = url.searchParams.get('fact_id')?.match(/^in\.\((.*)\)$/)?.[1].split(',') ?? [];
+      const liste = (navn: string) => url.searchParams.get(navn)?.match(/^in\.\((.*)\)$/)?.[1].split(',');
+      const personer = liste('fact.subjekt_id'); // personsiden spørger på personen (#622), livsrejsen på fakta
+      const ids = personer ? FAKTA_MED_BEGRAVELSE.filter((f) => personer.includes(String(f.subjekt_id))).map((f) => String(f.id)) : liste('fact_id') ?? [];
       return svar(detaljer.filter(({ fact_id }) => ids.includes(String(fact_id))));
     }
     return svar(TABLE_FIXTURES[sti] ?? []);
