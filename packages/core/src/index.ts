@@ -9,6 +9,8 @@ export * from './pickPreferredBio';
 export * from './bioVersions';
 export * from './relationship';
 export * from './collapseSameAs';
+export { leveaarForGruppe, leveaarVirkning } from './leveaar';
+export type { LivsRaekke, Mistet, NyDato } from './leveaar';
 export * from './placementCoordinates';
 export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
 export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, PersonFactView } from './personFacts';
