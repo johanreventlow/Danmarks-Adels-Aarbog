@@ -44,7 +44,8 @@ slettes, før en nyere er kontrolleret; scriptet skriver i prod.
 
 1. **Klar?** Scriptets egne rester fra en afbrudt kørsel ryddes. Mindst 2 GB fri disk, nøglen passer til den offentlige nøgle, serveren svarer, og både database og
    `SUPABASE_URL` er det rigtige projekt. Er nettet ikke klar efter vågeblus, prøves der igen i nogle minutter. En lås sikrer, at kun én kørsel er i gang.
-2. **Database:** `pg_dump -Fc` gennem Session pooler på port 5432 med `sslmode=require`. Dumpet er ét samlet øjebliksbillede og kan tages, mens siden er i brug.
+2. **Database:** `pg_dump -Fc` gennem Session pooler på port 5432 med `sslmode=verify-full`, så det også
+   kontrolleres, at det er Supabase i den anden ende ([Supabase](https://supabase.com/docs/guides/platform/ssl-enforcement)). Dumpet er ét samlet øjebliksbillede og kan tages, mens siden er i brug.
 3. **Billeder:** alle filer i alle bøtter hentes med læsekald til Storage.
 4. **Passer de sammen?** Medier med status `klar` og deres små udgaver skal have en fil, og en kontrolsum i `media` skal passe.
    - *Kunne ikke hentes*, eller forkert kontrolsum: ét nyt forsøg, derefter er kopien ikke godkendt.
