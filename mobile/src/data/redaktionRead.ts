@@ -2,8 +2,8 @@
 // fact via target_type/target_id UDEN rigtig FK), så vi henter N flade queries og joiner i
 // klienten. citation→source HAR FK og nestes (spec §3). Ren joinEvidence er testbar uden net.
 import { supabase } from '../lib/supabase';
-import { GODS_ROLLER, parseYear, fmtYears, getAll, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview } from '@daa/core';
-import type { SletAarsag } from '@daa/core';
+import { GODS_ROLLER, parseYear, fmtYears, getAll, buildFamilyGraph, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview } from '@daa/core';
+import type { ParentChild, RawFamilyMember, SletAarsag, Union } from '@daa/core';
 import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { MEDIA_AFBILDET_OBJEKT_TYPER, MEDIA_INTERNE_FELTER_BID } from './mediaKontrakt';
@@ -1492,6 +1492,14 @@ export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
     extIds: MatchExtIdRow[];
   };
   return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages, livsdatoer);
+}
+
+/** Alle familier, så en ægtefælle uden eget nummer kan få udgaven fra sin partner (som web). */
+export async function fetchFamilyGraph(): Promise<{ unions: Union[]; parentChild: ParentChild[] }> {
+  if (!supabase) return { unions: [], parentChild: [] };
+  const sb = supabase;
+  return buildFamilyGraph(await getAll<RawFamilyMember>(() =>
+    sb.from('family_member').select('family_id,person_id,rolle').order('family_id').order('person_id').order('rolle')));
 }
 
 /** Hent eksisterende ikke_samme_som-afvisninger (person→person). */
