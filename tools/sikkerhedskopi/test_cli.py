@@ -2,7 +2,10 @@
 import io
 import json
 import os
+import signal
 import stat
+import subprocess
+import sys
 import tarfile
 from datetime import timedelta
 
@@ -12,7 +15,7 @@ import attrap
 import cli
 import kopi
 import programmer
-from test_kopi import ANTAL, FILER, MODTAGER, NAVN, NU, navn_for, sha, v  # noqa: F401  (v er en fixture)
+from test_kopi import ANTAL, FILER, MAPPE, MODTAGER, NAVN, NU, navn_for, sha, v  # noqa: F401  (v er en fixture)
 
 
 @pytest.fixture
@@ -146,6 +149,92 @@ def test_status_uden_server(v, koer):
     v.t["sftp_nede"] = True
     rc, ud, err = koer("status")
     assert rc == 1 and ud == ["ANTAL lokalt 1", "BEMÆRK SERVER: SFTP"] and err == []
+
+
+def test_status_foer_allerfoerste_kopi(v, koer):
+    assert not v.server.exists()
+    stoppet(koer("status"), "INGEN_KOPI")
+    assert not v.server.exists()
+
+
+def test_status_uden_servermappe_men_med_lokal_kopi(v, koer):
+    v.gammel(dage(1), steder="l")
+    svar = koer("status")
+    stoppet(svar, "KUN_ET_STED")
+    assert "ANTAL server 0" in svar[1]
+
+
+def test_kopi_laeser_aldrig_en_fejlet_liste_som_tom(v, koer):
+    v.t["sftp_fejl"] = [["ls", "sikkerhedskopi"]]
+    stoppet(koer("kopi"), "SFTP")
+    assert not (v.kopier / NAVN).exists()
+
+
+FREMTID = NU + timedelta(days=30)
+
+
+def test_status_uden_fremtidige(v, koer):
+    v.gammel(dage(9))
+    v.gammel(FREMTID)
+    v.gammel(NU + timedelta(minutes=6), steder="l", rimelig=False)
+    assert koer("status") == (0, ["BEMÆRK KOPI_FREMTID: 2", f"OK nyeste: {navn_for(dage(9))} (9 dage gammel)",
+                                  "ANTAL lokalt 1", "ANTAL server 1", "BEMÆRK KOPI_GAMMEL: 9 dage"], [])
+
+
+def test_status_taaler_et_ur_der_er_lidt_foran(v, koer):
+    navn = v.gammel(NU + timedelta(minutes=5))
+    assert koer("status") == (0, [f"OK nyeste: {navn} (0 dage gammel)", "ANTAL lokalt 1", "ANTAL server 1"], [])
+
+
+def test_status_kun_fremtidige(v, koer):
+    v.gammel(FREMTID)
+    svar = koer("status")
+    stoppet(svar, "INGEN_KOPI")
+    assert svar[1] == ["BEMÆRK KOPI_FREMTID: 1"]
+
+
+def test_kraev_frisk_uden_fremtidige(v, koer):
+    v.koer()
+    v.gammel(FREMTID)
+    rc, ud, err = koer("kraev-frisk")
+    assert rc == 0 and err == []
+    assert ud[:2] == ["BEMÆRK KOPI_FREMTID: 1", f"OK kopi_frisk: {v.kopier / NAVN}"]
+
+
+@pytest.mark.parametrize("gammel, kode", [(True, "KOPI_GAMMEL"), (False, "INGEN_KOPI")])
+def test_kraev_frisk_fremtidig_kopi_er_aldrig_frisk(v, koer, gammel, kode):
+    if gammel:
+        v.gammel(dage(1))
+    v.gammel(FREMTID)
+    svar = koer("kraev-frisk")
+    stoppet(svar, kode)
+    assert svar[1] == ["BEMÆRK KOPI_FREMTID: 1"]
+
+
+@pytest.mark.parametrize("skade", ["vaek", "kort", "kun-kvittering-et-sted"])
+def test_status_oedelagt_nyere_kopi(v, koer, skade):
+    v.gammel(dage(8))
+    navn = v.gammel(dage(1), steder="l" if skade == "kun-kvittering-et-sted" else "ls")
+    for mappe in (v.kopier, v.server):
+        if (mappe / navn).exists():
+            (mappe / navn).write_bytes(b"x") if skade == "kort" else (mappe / navn).unlink()
+    rc, ud, _ = koer("status")
+    assert rc == 0 and ud[1:] == ["ANTAL lokalt 1", "ANTAL server 1", "BEMÆRK KOPI_OEDELAGT: 1"]
+
+
+def test_status_under_ascii_sprog(v):
+    v.gammel(dage(9))
+    v.skriv()
+    barn = ("import json, runpy, sys; sys.path.insert(0, sys.argv[1]); import programmer; "
+            "programmer.PROGRAMMER.update(json.loads(sys.argv[2])); sys.argv = ['cli.py', 'status']; "
+            "runpy.run_path(sys.path[0] + '/cli.py', run_name='__main__')")
+    env = {**v.environ, "PYTHONIOENCODING": "ascii"}
+    r = subprocess.run([sys.executable, "-c", barn, str(MAPPE), json.dumps(kopi.PROGRAMMER)], env=env,
+                       capture_output=True, timeout=60)
+    assert r.returncode == 0 and "BEMÆRK KOPI_GAMMEL" in r.stdout.decode("utf-8"), r
+    env = {**env, "PGDATABASE": ""}
+    r = subprocess.run([sys.executable, str(MAPPE / "cli.py"), "status"], env=env, capture_output=True, timeout=60)
+    assert r.returncode == 1 and "skal være" in r.stderr.decode("utf-8"), r
 
 
 # --- godkend -----------------------------------------------------------------------------------------------------------
@@ -360,16 +449,63 @@ def test_udpak_fejl_efterlader_en_tom_mappe(v, koer, ud_mappe):
 def test_udpak_afbrudt_rydder_op(v, koer, ud_mappe, monkeypatch):
     v.koer()
 
-    def laes_fra(*a, **k):
-        (ud_mappe / "db.dump").write_bytes(b"halv")
+    def ventede_filer(indhold):
+        assert (ud_mappe / "db.dump").exists()
         raise programmer.Afbrudt
-    monkeypatch.setattr(programmer, "laes_fra", laes_fra)
+    monkeypatch.setattr(kopi, "ventede_filer", ventede_filer)
     stoppet(koer("udpak", NAVN, str(ud_mappe)), "AFBRUDT")
     assert not ud_mappe.exists()
 
 
+@pytest.mark.parametrize("fandtes", [False, True])
+def test_udpak_mappen_faar_indhold_efter_foerste_kontrol(v, koer, ud_mappe, monkeypatch, fandtes):
+    v.koer()
+    if fandtes:
+        ud_mappe.mkdir()
+    rigtig = cli._udpak_kvittering
+
+    def kvittering(*a):
+        ud_mappe.mkdir(exist_ok=True)
+        (ud_mappe / "db.dump").write_bytes(b"en andens")
+        return rigtig(*a)
+    monkeypatch.setattr(cli, "_udpak_kvittering", kvittering)
+    antal = len(v.kald("age"))
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "MAPPE_IKKE_TOM")
+    assert filer_i(ud_mappe) == {"db.dump": b"en andens"} and len(v.kald("age")) == antal
+
+
+@pytest.mark.parametrize("fandtes", [False, True])
+def test_udpak_sletter_kun_det_den_selv_har_oprettet(v, koer, ud_mappe, monkeypatch, fandtes):
+    v.koer()
+    if fandtes:
+        ud_mappe.mkdir()
+
+    def ventede_filer(indhold):
+        (ud_mappe / "en andens").write_bytes(b"x")
+        (ud_mappe / "filer" / "media" / "ogsaa en andens").write_bytes(b"y")
+        raise ValueError
+    monkeypatch.setattr(kopi, "ventede_filer", ventede_filer)
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "PAKKE")
+    assert filer_i(ud_mappe) == {"en andens": b"x", "filer/media/ogsaa en andens": b"y"}
+
+
+def test_udpak_signal_lige_foer_oprydningen(v, koer, ud_mappe, monkeypatch):
+    navn = v.gammel(dage(1), indhold=pakke(DB, ("filer/m/1", b"x")))
+    rigtig, sendt = programmer.afslut, []
+
+    def afslut():
+        if not sendt:
+            sendt.append(1)
+            assert (ud_mappe / "db.dump").exists()
+            os.kill(os.getpid(), signal.SIGTERM)
+        rigtig()
+    monkeypatch.setattr(programmer, "afslut", afslut)
+    stoppet(koer("udpak", navn, str(ud_mappe)), "AFBRUDT")
+    assert sendt and not ud_mappe.exists()
+
+
 def test_udpak_der_ikke_kan_rydde_siger_det(v, koer, ud_mappe, monkeypatch):
-    def fjern(mappe, oprettet):
+    def fjern(mappe, skrevet, oprettet):
         raise OSError
     monkeypatch.setattr(cli, "_fjern_udpakket", fjern)
     navn = v.gammel(dage(1), indhold=b"ikke en pakke")

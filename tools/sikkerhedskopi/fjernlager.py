@@ -65,11 +65,15 @@ class Fjernlager:
             raise ValueError("ikke et af kopiens egne navne")
         return _citer(f"{self._mappe}/{navn}")
 
+    def findes(self) -> bool:
+        """Falsk, når serveren svarer, men mappen ikke kan listes. Ingen forbindelse er en Fejl."""
+        rc, _ = self._koer(f"ls -lan {_citer(self._mappe)}", tilladt=(0, 1))  # 1: kommandoen fejlede; 255: intet svar
+        return rc == 0
+
     def klar(self) -> None:
         """Serveren svarer, og mappen findes."""
         mappe = _citer(self._mappe)
-        rc, _ = self._koer(f"ls -lan {mappe}", tilladt=(0, 1))  # 1: en kommando fejlede; 255: ingen forbindelse
-        if rc:
+        if not self.findes():
             self._koer(f"mkdir {mappe}", f"chmod 700 {mappe}", f"ls -lan {mappe}")
 
     def send(self, lokal: Path, navn: str) -> None:

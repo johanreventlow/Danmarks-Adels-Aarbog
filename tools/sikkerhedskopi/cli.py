@@ -5,11 +5,11 @@ koder og de mapper, brugeren selv har nævnt.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
 import shlex
-import shutil
 import sys
 import tarfile
 import tempfile
@@ -27,6 +27,7 @@ from miljoe import Fejl, Miljoe  # noqa: E402
 
 KOPI_GAMMEL = timedelta(days=8)  # status
 FRISK = timedelta(hours=12)  # kraev-frisk
+SKAEVT_UR = timedelta(minutes=5)  # så meget må en kopis tidspunkt ligge foran uret
 BRUG = "brug: sikkerhedskopi.zsh kopi | status | godkend <navn> | udpak <navn> <mappe> | kraev-frisk"
 
 
@@ -59,6 +60,14 @@ def _antal(k: dict, forstavelse: str = "") -> None:
             print(f"ANTAL {forstavelse}{navn} {tal}")
 
 
+def _uden_fremtidige(nu: datetime, *samlinger: dict[str, dict]) -> list[dict[str, dict]]:
+    """En kopi dateret ude i fremtiden må hverken gælde som nyeste eller spærre for de andre."""
+    fremtidige = {n for s in samlinger for n in s if _tid(n) > nu + SKAEVT_UR}
+    if fremtidige:
+        print(f"BEMÆRK KOPI_FREMTID: {len(fremtidige)}")
+    return [{n: k for n, k in s.items() if n not in fremtidige} for s in samlinger]
+
+
 # --- kopi --------------------------------------------------------------------------------------------------------------
 def _kopi(m: Miljoe, nu: datetime) -> None:
     navn = kopi.kopi_navn(nu)
@@ -81,11 +90,14 @@ def _kopi(m: Miljoe, nu: datetime) -> None:
 def _status(m: Miljoe, nu: datetime) -> int:
     lokalt = _efter_navn(kopi.lokale(m))
     try:
-        server = _efter_navn(kopi.fjerne(m))
+        # Før første kopi findes mappen ikke; det er en tom server, ikke en server, der ikke svarer.
+        server = _efter_navn(kopi.fjerne(m) if Fjernlager(m).findes() else [])
     except Fejl as e:
+        lokalt, = _uden_fremtidige(nu, lokalt)
         print(f"ANTAL lokalt {len(_gode(lokalt))}")
         print(f"BEMÆRK SERVER: {e.kode}")
         return 1
+    lokalt, server = _uden_fremtidige(nu, lokalt, server)
     her, der = _gode(lokalt), _gode(server)
     begge = her & der
     nyeste = max(begge, key=_tid, default=None)
@@ -94,8 +106,11 @@ def _status(m: Miljoe, nu: datetime) -> int:
     alle = {**server, **lokalt}
     afventer = sorted(n for n, k in alle.items()
                       if not (k["rimelig"] or k["godkendt"]) and (not nyeste or _tid(n) > _tid(nyeste)))
+    # Godkendt ifølge en kvittering, men ikke god noget sted: kopien mangler eller har en forkert størrelse.
+    oedelagte = {n for s in (lokalt, server) for n, k in s.items()
+                 if (k["rimelig"] or k["godkendt"]) and n not in her | der and (not nyeste or _tid(n) > _tid(nyeste))}
     if nyeste:
-        print(f"OK nyeste: {nyeste} ({(nu - _tid(nyeste)).days} dage gammel)")
+        print(f"OK nyeste: {nyeste} ({max(0, (nu - _tid(nyeste)).days)} dage gammel)")
     if her or der:
         print(f"ANTAL lokalt {len(her)}")
         print(f"ANTAL server {len(der)}")
@@ -103,6 +118,8 @@ def _status(m: Miljoe, nu: datetime) -> int:
         print(f"BEMÆRK KUN_ET_STED: {len(efter)}")
     for navn in afventer:
         print(f"BEMÆRK IKKE_GODKENDT: {navn}")
+    if oedelagte:
+        print(f"BEMÆRK KOPI_OEDELAGT: {len(oedelagte)}")
     if not nyeste:
         if efter:
             raise Fejl("KUN_ET_STED", "ingen god kopi findes begge steder")
@@ -201,7 +218,17 @@ def _udpak_kvittering(m: Miljoe, navn: str, paa_serveren: bool) -> dict:
     return der
 
 
-def _pak_ud(ud: BinaryIO, mappe: Path, navn: str) -> None:
+def _opret(sti: Path, skrevet: list[Path], opret):
+    """Noterer stien, før den oprettes, så et signal ikke kan efterlade noget uset. Fandtes den, er den ikke vores."""
+    skrevet.append(sti)
+    try:
+        return opret(sti)
+    except OSError:
+        skrevet.pop()
+        raise
+
+
+def _pak_ud(ud: BinaryIO, mappe: Path, navn: str, skrevet: list[Path]) -> None:
     """Skriver pakkens filer i mappen og holder dem op mod pakkens indholdsliste, der skal være kopien `navn`s."""
     fundet: dict[str, tuple[str, int] | None] = {}
     try:
@@ -210,8 +237,11 @@ def _pak_ud(ud: BinaryIO, mappe: Path, navn: str) -> None:
                 if not post.isreg() or post.name in fundet or not _PAKKENAVN.fullmatch(post.name):
                     raise ValueError
                 maal = mappe / post.name
-                maal.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                fd = os.open(maal, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+                for del_ in reversed(maal.relative_to(mappe).parents[:-1]):
+                    if mappe / del_ not in skrevet:
+                        _opret(mappe / del_, skrevet, lambda s: s.mkdir(mode=0o700))
+                flag = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
+                fd = _opret(maal, skrevet, lambda s: os.open(s, flag, 0o600))
                 with os.fdopen(fd, "wb") as f:
                     ind, stroem = tar.extractfile(post), kopi.Sum(f)
                     while b := ind.read(kopi.STYK):
@@ -231,13 +261,23 @@ def _pak_ud(ud: BinaryIO, mappe: Path, navn: str) -> None:
         raise Fejl("PAKKE", "pakken rummer ikke det, den skal") from None
 
 
-def _fjern_udpakket(mappe: Path, oprettet: bool) -> None:
-    """Mappen var tom, så alt i den er vores."""
-    for sti in [mappe] if oprettet else list(mappe.iterdir()):
+def _fjern_hvis_tom(mappe: Path) -> None:
+    try:
+        mappe.rmdir()
+    except OSError as e:
+        if e.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
+            raise
+
+
+def _fjern_udpakket(mappe: Path, skrevet: list[Path], oprettet: bool) -> None:
+    """Fjerner kun det, udpak selv har oprettet; andres filer bliver liggende. Kan kaldes igen."""
+    for sti in reversed(skrevet):
         if sti.is_dir() and not sti.is_symlink():
-            shutil.rmtree(sti)
+            _fjern_hvis_tom(sti)
         else:
-            sti.unlink()
+            sti.unlink(missing_ok=True)
+    if oprettet:
+        _fjern_hvis_tom(mappe)
 
 
 def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
@@ -247,27 +287,47 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
     paa_serveren = not lokal.is_file()
     with programmer.afbrydelser():
         k = _udpak_kvittering(m, navn, paa_serveren)
-        oprettet = not mappe.exists()
-        mappe.mkdir(mode=0o700, exist_ok=True)
         try:
-            mappe.chmod(0o700)
-            kopi.undtag_fra_time_machine(m, mappe)
-            if paa_serveren:
-                lokal = mappe / midlertidigt(navn)
-                Fjernlager(m).hent(navn, lokal)
-            if kopi.sha_fil(lokal) != (k.get("sha256"), k["bytes"]):
-                raise Fejl("KOPI_AENDRET", "kopiens størrelse eller sha256 passer ikke med kvitteringen")
-            with tempfile.TemporaryDirectory() as fejlmappe:  # til age's stderr, uden for den udpakkede mappe
-                programmer.laes_fra("OPLAASNING", "age", "-d", "-i", str(m.age_noeglefil), str(lokal), env=m.arv,
-                                    mappe=Path(fejlmappe), laeser=lambda ud: _pak_ud(ud, mappe, navn))
-            if paa_serveren:
-                lokal.unlink()
-        except BaseException:
+            mappe.mkdir(mode=0o700)
+            oprettet = True
+        except FileExistsError:
+            oprettet = False
+        if any(mappe.iterdir()):  # noget er kommet til siden første kontrol
+            raise Fejl("MAPPE_IKKE_TOM", "mappen skal være tom eller ikke findes")
+        skrevet: list[Path] = []
+        faerdig = False
+
+        def ryd() -> None:
             programmer.afslut()  # fra nu af må et signal ikke afbryde oprydningen
             try:
-                _fjern_udpakket(mappe, oprettet)
+                _fjern_udpakket(mappe, skrevet, oprettet)
             except OSError:
                 raise Fejl("RESTER", f"ukrypterede filer kan ligge i {mappe}; slet den") from None
+
+        try:
+            try:
+                mappe.chmod(0o700)
+                kopi.undtag_fra_time_machine(m, mappe)
+                if paa_serveren:
+                    lokal = mappe / midlertidigt(navn)
+                    if os.path.lexists(lokal):
+                        raise Fejl("MAPPE_IKKE_TOM", "mappen skal være tom eller ikke findes")
+                    skrevet.append(lokal)
+                    Fjernlager(m).hent(navn, lokal)
+                if kopi.sha_fil(lokal) != (k.get("sha256"), k["bytes"]):
+                    raise Fejl("KOPI_AENDRET", "kopiens størrelse eller sha256 passer ikke med kvitteringen")
+                with tempfile.TemporaryDirectory() as fejlmappe:  # til age's stderr, uden for den udpakkede mappe
+                    programmer.laes_fra("OPLAASNING", "age", "-d", "-i", str(m.age_noeglefil), str(lokal), env=m.arv,
+                                        mappe=Path(fejlmappe), laeser=lambda ud: _pak_ud(ud, mappe, navn, skrevet))
+                if paa_serveren:
+                    lokal.unlink()
+                faerdig = True
+            finally:
+                if not faerdig:
+                    ryd()
+        except BaseException:  # et signal kan ramme, lige før afslut() lukker for dem; det kan kun ske én gang
+            if not faerdig:
+                ryd()
             raise
     print(f"OK udpak: {navn} er pakket ud i {mappe}")
     print(f"BEMÆRK UKRYPTERET: slet mappen bagefter med: rm -rf {shlex.quote(str(mappe))}")
@@ -275,7 +335,7 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
 
 # --- kraev-frisk -------------------------------------------------------------------------------------------------------
 def _kraev_frisk(m: Miljoe, nu: datetime) -> None:
-    lokalt, server = _efter_navn(kopi.lokale(m)), _efter_navn(kopi.fjerne(m))
+    lokalt, server = _uden_fremtidige(nu, _efter_navn(kopi.lokale(m)), _efter_navn(kopi.fjerne(m)))
     if not lokalt and not server:
         raise Fejl("INGEN_KOPI", "der er ingen kopi")
     navn = max([*lokalt, *server], key=_tid)  # den nyeste, god eller ej
@@ -332,4 +392,6 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime) -> int:
 
 
 if __name__ == "__main__":
+    for stroem in (sys.stdout, sys.stderr):  # et ASCII-sprogmiljø må ikke stoppe en kommando på et æ
+        stroem.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main(sys.argv[1:], os.environ, datetime.now(timezone.utc)))
