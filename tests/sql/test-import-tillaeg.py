@@ -691,6 +691,103 @@ def forloeb_svar(b, t0, tmp):
         krav(person(x, "pp") is not None and person(x, "pp", True) is None and tal(x.db, "SELECT count(*) FROM person") == foer + 1,
              "der er oprettet andre end Palle: en dublet eller hans ægtefælle")
     ok("»prod_person« kræver kort_samme eller opret_ikke: ingen dublet, og ægtefællen i den disponerede vielse er ikke oprettet")
+    findes_i_forvejen(b, t0, tmp)
+    aegtefaellen_findes_i_forvejen(b, t0, tmp)
+
+
+def prod_person(db, pid, navn, aar, privat=False):
+    """En opdigtet afdød, der står i databasen før importen, med navn og fødselsår som fixturens egne (tillaeg-opsaet.sql)."""
+    psql(db, f"SELECT set_config('request.jwt.claim.sub','{ACTOR}',false); INSERT INTO public.person(id,staged,levende,privat) VALUES ({pid},false,false,{str(privat).lower()}); "
+             f"SELECT public.red_upsert_fakta('person',{pid},'navn','{navn}',NULL,NULL,NULL,NULL,'Opdigtet'); "
+             f"SELECT public.red_upsert_fakta('person',{pid},'fødsel',NULL,'{aar}-01-01','{aar}-12-31',NULL,'{aar}','Opdigtet')")
+
+
+def staar_paa(db, *personer):
+    """Alt, der står på personerne: rækken selv, deres fakta og deres familieforbindelser."""
+    ids = ",".join(map(str, personer))
+    return psql(db, f"SELECT row(p.*)::text FROM public.person p WHERE id IN ({ids}) UNION ALL SELECT row(f.*)::text FROM public.fact f WHERE subjekt_type='person' AND "
+                    f"subjekt_id IN ({ids}) UNION ALL SELECT row(m.*)::text FROM public.family_member m WHERE person_id IN ({ids}) ORDER BY 1")
+
+
+def par(k, barn, foraelder, klausul=2):
+    """Et godkendt forældrepar af forælderens klausul »En datter.«, som krydstjekket ville give det."""
+    fra, til = psql(k.db, f"SELECT char_from||' '||char_to FROM private.source_observation WHERE id='{k.poster[foraelder]['clauses'][klausul]}'").split()
+    return {"art": "foraeldre_par", "noegle": f"{k.poster[barn]['key']}:{k.poster[foraelder]['key']}", "vaerdi": {
+        "input_sha256": "a" * 64, "konfidens": "sikker", "kuld": None, "klausuler": [{"occurrence_key": k.poster[foraelder]["occurrence_key"], "char_from": int(fra),
+            "char_to": int(til), "ref": {"count": 1, "gen_local": None, "gen_through": None, "nr_from": None, "nr_to": None, "section": None, "sex": "kvinde",
+                                         "uncertain": False}}]}}
+
+
+def skrevet_med_opgaver(k, opgaver, hvad):
+    krav(psql(k.db, f"SELECT status FROM private.creation_import WHERE id='{k.import_id}'") == "skrevet"
+         and tal(k.db, f"SELECT count(*) FROM private.import_daekning('{k.import_id}') WHERE hul>0") == 0, f"{hvad}: importen er ikke skrevet med fuld dækning")
+    igen = k.driver()
+    krav(igen["allerede_skrevet"] is True and igen["opgaver"] == opgaver, f"{hvad}: genkørslen viser {igen.get('opgaver')}, ventede {opgaver}")
+
+
+def findes_i_forvejen(b, t0, tmp):
+    """Klik-arkets review 23/12, fund 1: »samme person« på en forælder (gn) og på et barn (ab) i et godkendt par stoppede S8 (prod_person), efter at
+    hovedgodkendelsen var låst. Nu udelades leddene, søskende (gb under al) skrives, og leddene står som opgaver, før godkendelsen fryses."""
+    print("forælder og barn, der findes i databasen i forvejen", flush=True)
+    k = Kaede(b.kopi(t0, "findes"), tmp / "findes", "huller")
+    prod_person(k.db, 990111, "Gorm Nøddebo", 1714)
+    prod_person(k.db, 990112, "Aase Lindeskov", 1743)
+    k.par += [par(k, "gb", "gn"), par(k, "ab", "al"), par(k, "gb", "al")]
+    c = kort(koer(k, "venter_paa_identitet", "klynge-a"), "gn", "ab")
+    k.svar(c["gn"], "kort_samme:990111")
+    k.svar(c["ab"], "kort_samme:990112")
+    r = koer(k, "venter_paa_daekning", "godkendelse")
+    rk = {x: k.poster[x]["key"] for x in k.poster}
+    opgaver = [{"art": "foraelder_mangler", "barn": rk["ab"], "foraelder": rk["al"], "findes": [rk["ab"]]},
+               {"art": "foraelder_mangler", "barn": rk["gb"], "foraelder": rk["gn"], "findes": [rk["gn"]]}]
+    krav(r["opgaver"] == opgaver and dispositioner(k, "identitet") == {}, f"opgaverne før frysningen: {r.get('opgaver')}")
+    for x in r["aabne_kort"]:
+        s = x["svar"][0]
+        if not any(a["noegle"].get("record_key") == s["noegle"] and a["noegle"].get("praedikat") == s["praedikat"] for a in k.afg):
+            k.disponer(s["praedikat"], s["noegle"], s["valg"][0])
+    foer = staar_paa(k.db, 990111, 990112)
+    koer(k, "stoppet", "relationspersona")
+    k.udtraek()
+    r = koer(k, "faerdig")
+    krav(r["opgaver"] == opgaver, r.get("opgaver"))
+    krav(person(k, "gn") == 990111 and person(k, "ab") == 990112, "posterne er ikke bundet til de personer, der findes i forvejen")
+    krav(familier(k, "al") == [(1, 1), (2, 0), (2, 0)], f"familierne hos al: {familier(k, 'al')} (søskende skal skrives)")
+    krav(tal(k.db, f"SELECT count(*) FROM family_member WHERE person_id={person(k, 'gb')} AND rolle='barn'") == 1, "gb står ikke som barn i al's familie")
+    krav(staar_paa(k.db, 990111, 990112) == foer, "importen har skrevet på en person, der fandtes i forvejen")
+    skrevet_med_opgaver(k, opgaver, "forælder og barn")
+    ok("»samme person« på en forælder og et barn: importen bliver skrevet, søskende står i familien, og leddene er opgaver, før godkendelsen låses")
+
+
+def aegtefaellen_findes_i_forvejen(b, t0, tmp):
+    """Fund 1 og 2: hovedpersonen (pp) og ægtefællen findes begge i forvejen; og en skjult ægtefælle hos en hovedperson, importen selv opretter."""
+    print("ægtefællen findes i databasen i forvejen", flush=True)
+    for navn, pp_findes, skjult in (("beg", True, False), ("skj", False, True)):
+        k = Kaede(b.kopi(t0, "aegt_" + navn), tmp / ("aegt_" + navn), "svar")
+        prod_person(k.db, 990114, "Sofie Strandlund", 1724, privat=skjult)
+        if pp_findes:
+            prod_person(k.db, 990113, "Palle Pilehave", 1723)
+        c = kort(koer(k, "venter_paa_identitet", "klynge-a"), "bp", "ju", *(["pp"] if pp_findes else []))
+        k.svar(c["bp"], "kort_samme:990101")
+        k.svar(c["ju"], "kort_samme:990102")
+        if pp_findes:
+            k.svar(c["pp"], "kort_samme:990113")
+        koer(k, "stoppet", "relationspersona")
+        k.udtraek()
+        k.svar(kort(koer(k, "venter_paa_identitet", "klynge-b"), "pp")["pp"], "kort_samme:990114")
+        if skjult:
+            r = koer(k, "stoppet", "tillaeg")
+            krav(r["fejl"].startswith("KAEDE_MAALPERSON_SKJULT") and "990114" in r["fejl"] and not list((k.mappe / "rygrad" / "k1").glob("*-tillaeg.json")), r["fejl"])
+            psql(k.db, "UPDATE public.person SET privat=false WHERE id=990114")   # gjort synlig i Redaktionen
+        r = koer(k, "faerdig")
+        opgaver = [{"art": "aegteskab_mangler", "post": k.poster["pp"]["key"], "antal": 1}] if pp_findes else None
+        krav(r.get("opgaver") == opgaver, f"{navn}: {r.get('opgaver')}")
+        krav(person(k, "pp", True) == 990114 and tal(k.db, "SELECT count(*) FROM family_member WHERE person_id IN (990113,990114)") == 0, f"{navn}: bindingen eller familien")
+        krav(tal(k.db, f"SELECT count(*) FROM private.creation_import_udskudt WHERE import_id='{k.import_id}' AND person_id=990114 AND status='forberedt'") == int(not pp_findes),
+             f"{navn}: køen til aktiveringen")
+        if pp_findes:
+            skrevet_med_opgaver(k, opgaver, navn)
+    ok("hovedperson og ægtefælle findes begge i forvejen: importen bliver skrevet, og ægteskabet er en opgave")
+    ok("en skjult ægtefælle stopper, før tillægget fryses, og kommer med, når personen er gjort synlig")
 
 
 def tilstand_er_bundet(k, b):
