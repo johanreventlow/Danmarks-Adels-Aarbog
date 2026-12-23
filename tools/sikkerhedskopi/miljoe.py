@@ -1,0 +1,193 @@
+"""Miljøet for sikkerhedskopien: forbindelser, rod og lås.
+
+I prod læses ~/.Renviron og ~/.private/sftp-dump.env som tekst (køres aldrig). I testtilstand
+(SIKKERHEDSKOPI_TEST=1 og SIKKERHEDSKOPI_ROD) kommer alt fra det environ, laes får.
+"""
+from __future__ import annotations
+
+import fcntl
+import os
+import re
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterator, Mapping
+from urllib.parse import urlsplit
+
+PROD_ID = "xjnvdhajfyrcytatnzos"  # samme som i tools/person-kreds-622-ddl/koer-blok.zsh
+PROD_URL = f"https://{PROD_ID}.supabase.co"
+PG_NAVNE = ("PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE")
+
+
+class Fejl(Exception):
+    """Et stop med en kode. Teksten må aldrig rumme hemmeligheder, Storage-stier eller URL'er."""
+
+    def __init__(self, kode: str, tekst: str):
+        super().__init__(f"{kode}: {tekst}")
+        self.kode = kode
+        self.tekst = tekst
+
+
+@dataclass(frozen=True)
+class Sftp:
+    host: str
+    bruger: str
+    port: int
+    mappe: str
+    noegle: Path
+
+    def __repr__(self) -> str:
+        return "Sftp(skjult)"
+
+
+@dataclass(frozen=True)
+class Miljoe:
+    rod: Path
+    test: bool
+    pg: dict[str, str]
+    storage_url: str
+    storage_noegle: str
+    sftp: Sftp
+    age_noeglefil: Path
+    arv: dict[str, str] = field(default_factory=dict)  # det arvede miljø uden forbindelsesværdier
+
+    def __repr__(self) -> str:
+        return f"Miljoe(test={self.test})"
+
+    def barnemiljoe(self) -> dict[str, str]:
+        """Miljøet til underprocesser (pg_dump m.fl.): kun vores egne PG-værdier."""
+        return {**self.arv, **self.pg}
+
+
+def _linjer(fil: Path, navn: str, moenster: str) -> dict[str, str]:
+    """Navngivne NAVN=værdi-linjer fra en fil; den sidste vinder."""
+    try:
+        tekst = fil.read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError:
+        raise Fejl("OPSAETNING", f"kan ikke læse {navn}") from None
+    ud = {}
+    for linje in tekst.splitlines():
+        fundet = re.match(moenster, linje)
+        if fundet:
+            v = fundet.group(2).strip()
+            if len(v) > 1 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            ud[fundet.group(1)] = v
+    return ud
+
+
+def _sftp(v: Mapping[str, str], hjem: str) -> Sftp:
+    for navn in ("SFTP_HOST", "SFTP_USER", "SFTP_DIR", "SFTP_KEY"):
+        if not v.get(navn):
+            raise Fejl("SFTP_OPSAETNING", f"{navn} mangler")
+    port = v.get("SFTP_PORT") or "22"
+    if not re.fullmatch(r"[0-9]{1,5}", port):
+        raise Fejl("SFTP_OPSAETNING", "SFTP_PORT er ikke et portnummer")
+    noegle = v["SFTP_KEY"]
+    if noegle == "~" or noegle.startswith("~/"):
+        noegle = hjem + noegle[1:]
+    return Sftp(v["SFTP_HOST"], v["SFTP_USER"], int(port), v["SFTP_DIR"], Path(noegle))
+
+
+def _database(pg: dict[str, str]) -> dict[str, str]:
+    # En forbindelsesstreng som databasenavn kunne pege et andet sted hen.
+    if "=" in pg["PGDATABASE"] or "://" in pg["PGDATABASE"]:
+        raise Fejl("FORBINDELSE", "databasenavnet er en forbindelsesstreng")
+    return pg
+
+
+def _noegle(vaerdi: str | None) -> str:
+    if not vaerdi:
+        raise Fejl("STORAGE_OPSAETNING", "SUPABASE_SERVICE_ROLE mangler")
+    return vaerdi
+
+
+def _lokal_url(url: str) -> bool:
+    try:
+        u = urlsplit(url)
+        u.port  # ValueError ved en ugyldig port
+    except ValueError:
+        return False
+    return (u.scheme == "http" and u.hostname == "127.0.0.1" and u.username is None
+            and u.password is None and u.path in ("", "/") and not u.query and not u.fragment)
+
+
+def _test(e: Mapping[str, str], arv: dict[str, str]) -> Miljoe:
+    for navn, vaerdi in e.items():
+        if PROD_ID in vaerdi:
+            raise Fejl("IKKE_LOKAL", f"{navn} nævner prods projekt-id")
+    for navn in ("PGSERVICE", "PGSERVICEFILE", "PGHOSTADDR"):
+        if e.get(navn):
+            raise Fejl("IKKE_LOKAL", f"{navn} er sat; kun en lokal socket er tilladt")
+    host = e.get("PGHOST", "")
+    if host and (not host.startswith("/") or "," in host):
+        raise Fejl("IKKE_LOKAL", "PGHOST skal være tom eller en socket-mappe")
+    if not e.get("PGDATABASE") or "=" in e["PGDATABASE"] or "://" in e["PGDATABASE"]:
+        raise Fejl("IKKE_LOKAL", "PGDATABASE skal være et databasenavn")
+    url = e.get("SUPABASE_URL", "")
+    if not _lokal_url(url):
+        raise Fejl("IKKE_LOKAL", "SUPABASE_URL skal være http://127.0.0.1")
+    if not e.get("SIKKERHEDSKOPI_AGE_NOEGLE"):
+        raise Fejl("AGE_OPSAETNING", "SIKKERHEDSKOPI_AGE_NOEGLE mangler")
+    return Miljoe(
+        rod=Path(e["SIKKERHEDSKOPI_ROD"]), test=True, pg={n: e[n] for n in PG_NAVNE if e.get(n)},
+        storage_url=url.rstrip("/"), storage_noegle=_noegle(e.get("SUPABASE_SERVICE_ROLE")),
+        sftp=_sftp(e, e["HOME"]), age_noeglefil=Path(e["SIKKERHEDSKOPI_AGE_NOEGLE"]), arv=arv,
+    )
+
+
+def _prod(hjem: str, arv: dict[str, str]) -> Miljoe:
+    r = _linjer(Path(hjem) / ".Renviron", ".Renviron",
+                r"(SUPABASE_(?:HOST|PORT|USER|PASSWORD|DB|SSLMODE|URL|SERVICE_ROLE))=(.*)$")
+    for navn in ("SUPABASE_HOST", "SUPABASE_USER", "SUPABASE_PASSWORD"):
+        if not r.get(navn):
+            raise Fejl("FORBINDELSE", f"{navn} mangler i .Renviron")
+    if PROD_ID not in r["SUPABASE_USER"] and PROD_ID not in r["SUPABASE_HOST"]:
+        raise Fejl("FORKERT_PROJEKT", "forbindelsen nævner ikke prods projekt-id")
+    if (r.get("SUPABASE_PORT") or "5432") != "5432":
+        raise Fejl("PORT", "porten skal være 5432 (session-pooleren)")
+    if (r.get("SUPABASE_URL") or PROD_URL).rstrip("/") != PROD_URL:
+        raise Fejl("FORKERT_PROJEKT", "SUPABASE_URL er ikke prods adresse")
+    pg = {
+        "PGHOST": r["SUPABASE_HOST"], "PGPORT": "5432", "PGUSER": r["SUPABASE_USER"],
+        "PGPASSWORD": r["SUPABASE_PASSWORD"], "PGDATABASE": r.get("SUPABASE_DB") or "postgres",
+        "PGSSLMODE": "require",  # uanset SUPABASE_SSLMODE
+    }
+    privat = Path(hjem) / ".private"
+    sftp = _linjer(privat / "sftp-dump.env", "sftp-dump.env",
+                   r"\s*(?:export\s+)?(SFTP_(?:HOST|USER|PORT|DIR|KEY))=(.*)$")
+    return Miljoe(
+        rod=privat / "sikkerhedskopi", test=False, pg=_database(pg), storage_url=PROD_URL,
+        storage_noegle=_noegle(r.get("SUPABASE_SERVICE_ROLE")), sftp=_sftp(sftp, hjem),
+        age_noeglefil=privat / "age" / "daa-dump.key", arv=arv,
+    )
+
+
+def laes(environ: Mapping[str, str]) -> Miljoe:
+    hjem = environ.get("HOME")
+    if not hjem:
+        raise Fejl("HOME", "HOME er ikke sat")
+    arv = {k: v for k, v in environ.items() if not k.startswith(("PG", "SUPABASE_", "SFTP_"))}
+    flag, rod = environ.get("SIKKERHEDSKOPI_TEST"), environ.get("SIKKERHEDSKOPI_ROD")
+    if flag or rod:
+        if flag != "1" or not rod:
+            raise Fejl("TESTFLAG", "testtilstand kræver både SIKKERHEDSKOPI_TEST=1 og SIKKERHEDSKOPI_ROD")
+        return _test(environ, arv)
+    return _prod(hjem, arv)
+
+
+@contextmanager
+def laas(m: Miljoe) -> Iterator[None]:
+    """Én kørsel ad gangen. flock slipper af sig selv ved kill -9; filen slettes aldrig."""
+    m.rod.mkdir(mode=0o700, parents=True, exist_ok=True)
+    m.rod.chmod(0o700)
+    fd = os.open(m.rod / "laas", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Fejl("LAAST", "en anden kørsel er i gang") from None
+        yield
+    finally:
+        os.close(fd)
