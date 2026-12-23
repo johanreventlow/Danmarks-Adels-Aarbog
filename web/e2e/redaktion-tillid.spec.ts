@@ -397,6 +397,37 @@ test('PT409 på et sted: konflikten forklares, det indtastede står der endnu, o
   expect(mock.ukendte).toEqual([]);
 });
 
+test('PT409 på et gods: konflikten forklares ved formularen, »Hent igen« viser det nye navn, og intet kaldes gemt', async ({ page }) => {
+  const mock = await mockRedaktion(page);
+  // En anden redaktør omdøber godset, efter vi åbnede det. Prøvens egen rute går forud for mockens faste godsliste.
+  let navn = 'Eksempelgård';
+  // Kun den ufiltrerede liste besvares her; alle filtrerede opslag går videre til mocken.
+  await page.route('**/rest/v1/estate?**', (route) => (
+    [...new URL(route.request().url()).searchParams.keys()].every((k) => ['select', 'order', 'offset', 'limit'].includes(k))
+      ? route.fulfill({ json: [{ id: 900031, navn, slags: 'gods' }] })
+      : route.fallback()));
+  mock.tillad.red_saet_estate = () => {
+    navn = 'Eksempel-herregården';
+    return { status: 409, body: { code: 'PT409', details: null, hint: null, message: 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det' } };
+  };
+  await logIndSomRedaktoer(page, '/redaktion/estate/900031');
+  await skrivningErSlaaetTil(page);
+  const felt = page.getByRole('textbox', { name: 'Navn', exact: true });
+  await expect(felt).toHaveValue('Eksempelgård');
+  await felt.fill('Eksempelslottet');
+  await page.getByRole('button', { name: 'Gem navn og art' }).click();
+  const konflikt = page.getByRole('alert').filter({ hasText: 'Godset er ændret af en anden, siden du åbnede det.' });
+  await expect(konflikt).toBeVisible();
+  await konflikt.getByRole('button', { name: 'Hent igen' }).click();
+  await expect(page.getByText(/Ændret imens: nu »Eksempel-herregården«/)).toBeVisible();
+  await expect(felt).toHaveValue('Eksempelslottet');
+  await ingenKvittering(page);
+  expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_saet_estate']);
+  expect(mock.skrivninger[0].body).toMatchObject({ p_estate_id: 900031, p_navn: 'Eksempelslottet' });
+  noegler(mock);
+  expect(mock.ukendte).toEqual([]);
+});
+
 test('kontrol af mocken: en skrivning, der ikke er tilladt, registreres som skrivekald og afvises', async ({ page }) => {
   const mock = await aabnPerson(page);
   await skrivningErSlaaetTil(page);

@@ -410,6 +410,51 @@ describe('dedup-dialogen', () => {
   });
 });
 
+// Handlinger i flere trin har flere ændringssæt: ét opslag ville kun dække det ene, så kvitteringen tilbyder ikke »Fortryd«.
+describe('en gemt handling i flere trin slås ikke op', () => {
+  const udenOpslag = async (tekst: string) => {
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain(tekst));
+    // Opslaget ville være sendt, i samme øjeblik kvitteringen vises.
+    expect(kald('red_min_handling')).toEqual([]);
+    expect(fortrydKnap()).toBeNull();
+  };
+  const vaelgFil = async () => {
+    window.history.pushState(null, '', '/redaktion/person/900001');
+    mocks.fetchRedaktionPersoner.mockResolvedValue([pers('900001', 'Anna Eksempel')]);
+    const { container } = render(<Redaktion />);
+    await klar();
+    await screen.findByText('+ Vælg billede');
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'opdigtet.jpg', { type: 'image/jpeg' })] } });
+    fireEvent.change(await screen.findByPlaceholderText('Titel'), { target: { value: 'Opdigtet titel' } });
+    fireEvent.click(screen.getByText('Gem'));
+  };
+
+  test('upload af et nyt billede', async () => {
+    skriv.red_upload_media = () => ok(900071);
+    await vaelgFil();
+    await waitFor(() => expect(kald('red_bekraeft_media_upload')).toHaveLength(1));
+    await udenOpslag('Billede lagt op');
+  });
+
+  test('genoptagelse af en afbrudt upload', async () => {
+    mocks.fetchExistingMediaBySha.mockResolvedValue({ id: '900071', titel: 'Eksempelfoto', uploadStatus: 'kladde', storagePath: 'x.jpg', thumbUrl: null });
+    await vaelgFil();
+    fireEvent.click(await screen.findByText('Færdiggør afbrudt upload'));
+    await udenOpslag('Den afbrudte upload er gjort færdig');
+    expect(kald('red_bekraeft_media_upload')).toHaveLength(1);
+  });
+
+  test('fletning af to ens billeder', async () => {
+    mocks.fetchMediaBibliotek.mockResolvedValue([{ ...medie, id: '900071' }, { ...medie, id: '900072', titel: 'Eksempeloriginal' }]);
+    await vis('/redaktion/media/900071');
+    fireEvent.click(await screen.findByRole('button', { name: 'Flet ind i…' }));
+    fireEvent.change(screen.getByRole('combobox', { name: /original/i }), { target: { value: '900072' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kør blød flet' }));
+    await udenOpslag('Kopien er lagt sammen med originalen');
+    expect(kald('red_fjern_media')).toHaveLength(1);
+  });
+});
+
 describe('A5: »Forældre ukendt« efter »Fortryd«', () => {
   const markering = { factId: 900301, assertionId: 900302, grade: 'foraelder_ukendt', kilde: null, kildeSourceId: 7, kildeSideTrykt: '97' };
   const felt = () => screen.getByRole('group', { name: 'Forældre ukendt' });

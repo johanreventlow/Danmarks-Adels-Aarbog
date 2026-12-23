@@ -117,3 +117,15 @@ def test_guard_ignores_comments_and_follows_loops():
     loop = "run: |\n  for t in test-relation-child; do psql -f \"tests/sql/$t.sql\"; done\n"
     assert sql.resolve() in reached(loop)
     assert sql.resolve() not in reached("  # psql -f tests/sql/test-relation-child.sql\n")
+
+
+def test_import_gatens_pakke_udloeser_postgresql_jobbene():
+    """tests/sql/test-import-tillaeg.py kører import-gaten (packages/identity-candidates) mod en database, så en ændring i den pakke skal
+    også starte PostgreSQL-jobbene; appernes egne pakker skal ikke. En ny pakke udløser dem, indtil den er skrevet på listen."""
+    app = re.search(r"app_re='([^']+)'", CI.read_text(encoding="utf-8")).group(1)
+    kun_app = lambda f: re.search(app, f) is not None  # noqa: E731
+    assert not kun_app("packages/identity-candidates/src/cli.ts")
+    assert not kun_app("packages/en-ny-pakke/src/index.ts")
+    for f in ("web/src/App.tsx", "mobile/App.tsx", "packages/core/src/index.ts", "packages/feed/package.json", "packages/theme/tokens.json",
+              "packages/map-style/src/index.ts", "package.json", "package-lock.json"):
+        assert kun_app(f), f

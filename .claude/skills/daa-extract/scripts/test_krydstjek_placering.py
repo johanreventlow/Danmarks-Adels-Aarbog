@@ -520,3 +520,33 @@ def test_fra_5c1_nr_som_tekst():
     assert [p["printed_number"] for p in pl] == ["1", "2"]
     res = fp.udled_par({"klausuler": [_kl("v-1", 2)], "s3_navne": [], "placeringer": pl})
     assert [(p["child"], p["parent"]) for p in res["par"]] == [("v-2", "v-1")]
+
+
+# --- B37r: navneparrene (børn, hvis eneste par er et par af S3-navne) --------------------------------------------------------
+
+def _navn_eksport(klausuler=()):
+    return {"klausuler": list(klausuler), "s3_navne": [
+        {"predicate": "person.name", "interpretation_key": None, "record_key": "c", "fornavn": "anna"},
+        {"predicate": "relation.child", "interpretation_key": "i-1", "record_key": "a", "fornavn": "anna", "usikker": False}]}
+
+
+def test_navnepar_er_boern_med_kun_et_navnepar():
+    pre = _preview([_pl("a", 1, 1), _pl("c", 3, 2)])
+    assert kt.foraeldre_navnepar(_navn_eksport(), _grundlag(pre), INGEN) == [{"barn": "c", "foraelder": "a"}]
+    # navneparret er ingen dispositionsrække (serveren kender ingen navnepar)
+    assert kt.foraeldre_par_dispositioner(_navn_eksport(), _grundlag(pre), INGEN, occurrence_noegler={}) == []
+
+
+def test_navnepar_udelades_ved_klausulpar_tilbageholdt_record_og_afgjort_par_forkert():
+    pre = _preview([_pl("a", 1, 1), _pl("c", 3, 2)])
+    # samme par findes også som klausulpar: det er ikke et navnepar
+    assert kt.foraeldre_navnepar(_navn_eksport([_kl("a", 3)]), _grundlag(pre), INGEN) == []
+    # barnet i samme led som forælderen er en afvigelse; uafgjort er parret ikke godkendt, afgjort par_forkert er det heller ikke
+    bad = _preview([_pl("a", 1, 1), _pl("c", 3, 1)])
+    eks = _navn_eksport()
+    stoppet = kt.krydstjek_port(eks, _grundlag(bad), INGEN)
+    assert [a["record_key"] for a in stoppet["afviger"]] == ["c"]
+    assert kt.foraeldre_navnepar(eks, _grundlag(bad), INGEN) == []
+    for valg in ("par_forkert", "hold_tilbage"):
+        pakke = _afg(stoppet, {"c": valg})
+        assert kt.foraeldre_navnepar(eks, _grundlag(bad), pakke) == [], valg

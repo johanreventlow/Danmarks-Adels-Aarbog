@@ -1119,8 +1119,11 @@ async function fundetIDatabasen(noegle: string, erAktuel?: () => boolean): Promi
   return true;
 }
 
+/** Den post, en handling gælder: nøglen i uafklarede. */
+const maalFor = (c: Change) => `${c.art}:${c.subjektId}`;
+
 function uafklaret(c: Change, noegle: string): UafklaretFejl {
-  uafklarede.set(`${c.art}:${c.subjektId}`, noegle);
+  uafklarede.set(maalFor(c), noegle);
   return new UafklaretFejl(UAFKLARET);
 }
 
@@ -1148,7 +1151,7 @@ export async function etSkrivekald(byg: () => ReturnType<typeof supabase.rpc>, n
 
 // En konflikt efter et uafklaret forsøg kan skyldes vores egen ændring: slå den gamle nøgle op.
 async function kontrollerForrige(c: Change, besked: string, erAktuel?: () => boolean): Promise<void> {
-  const maal = `${c.art}:${c.subjektId}`;
+  const maal = maalFor(c);
   const gammel = uafklarede.get(maal);
   if (!gammel || !/_AENDRET_IMENS/.test(besked)) return;
   if (!await fundetIDatabasen(gammel, erAktuel).catch(() => false)) return;
@@ -1241,7 +1244,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
   sendt = true;
   if (svar.tabt) {
     await efterTabtSvar(c, noegle, erAktuel);
-    uafklarede.delete(`${c.art}:${c.subjektId}`);
+    uafklarede.delete(maalFor(c));
     return { dryRun: false, call, direkte, noegle, result: undefined, svarTabt: true };
   }
   if (svar.error) {
@@ -1271,7 +1274,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     }));
     await trin(() => supabase.rpc('red_bekraeft_media_upload', { p_media_id: data }));
   }
-  uafklarede.delete(`${c.art}:${c.subjektId}`);
+  uafklarede.delete(maalFor(c));
   return { dryRun: false, call, direkte, noegle, result: data };
 }
 

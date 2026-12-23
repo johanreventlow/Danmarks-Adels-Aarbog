@@ -433,6 +433,27 @@ describe('punktet på kortet', () => {
     expect(noegler()).toEqual(['kort:placering:sted:-2']);
   });
 
+  test('»ændret af en anden« efter et stedskift nævner det sted, svaret gælder, og rører ikke det viste', async () => {
+    vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    const svar = udsat<unknown>();
+    mocks.submit.mockReturnValueOnce(svar.loefte);
+    klik('Gem');
+    await raekke('Andet Eksempel');
+    await findUgemt();
+    klik('Forlad uden at gemme');
+    // En anden har flyttet det sted, der blev gemt på.
+    saetSteder([{ ...A, lat: 54.5, lon: 9.5, koord_sikkerhed: 'sikker' }, B, C]);
+    await act(async () => {
+      svar.afvis(Object.assign(new Error('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'), { code: 'PT409' }));
+    });
+    expect(await screen.findByText('Eksempelby: Stedet er ændret af en anden, siden du åbnede det.')).toBeTruthy();
+    expect(screen.getAllByText('Andet Eksempel')).toHaveLength(2); // rækken og ruden
+    expect(screen.queryByText(/Ændret imens/)).toBeNull();
+    expect(koord().value).toBe('');
+  });
+
   test('gemmes der, mens der spørges om at skifte sted, skiftes der uden svar', async () => {
     vis();
     await raekke('Eksempelby');

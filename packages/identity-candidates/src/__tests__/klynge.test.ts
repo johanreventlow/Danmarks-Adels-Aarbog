@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import type { MatchFrame } from '@daa/core';
-import { klyngPersonas, klyngeId, koerGate, type GateInput, type KlyngeCfg } from '../klynge';
+import { klyngPersonas, klyngeId, koerGate, registreringRun, REGISTRERING_RUN_NOEGLER, GATE_VERSION, type GateInput, type KlyngeCfg } from '../klynge';
 import { personFrames, type PersonaExportRow } from '../frames';
 
 // Alle navne og årstal er opdigtede.
@@ -361,5 +361,20 @@ describe('eksportens beskæring (M4)', () => {
       extIds: [],
     };
     expect(personFrames(beskaaret)).toEqual(personFrames(rig));
+  });
+});
+
+describe('registreringRun (K1)', () => {
+  test('har præcis serverens fem nøgler, gatens version og tærsklerne med led', () => {
+    const run = registreringRun({ source_id: 3, input_spec: { a: 1 }, input_sha256: 'a'.repeat(64) }, 'B', CFG);
+    expect(Object.keys(run).sort()).toEqual([...REGISTRERING_RUN_NOEGLER]);
+    expect(run.generator_version).toBe(GATE_VERSION);
+    expect(run.config).toEqual({ kandidat: 0.5, sikker: 0.7, led: 'B' });
+    expect(run.source_id).toBe(3);
+  });
+
+  // Kontrakt: serveren sorterer gatekørsler fra på præfikset `import-gate-` (generator_version); en ændret konstant må ikke miste det.
+  test('GATE_VERSION begynder med import-gate-', () => {
+    expect(GATE_VERSION.startsWith('import-gate-')).toBe(true);
   });
 });

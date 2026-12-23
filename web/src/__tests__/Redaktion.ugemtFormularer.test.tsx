@@ -2,7 +2,7 @@
 // Opgave 7A (#552): alle redaktionens egne formularer melder ugemte ændringer, en skrivning nulstiller aldrig en anden formular, og
 // skift uden navigation spørger. Opdigtede data, negative id'er.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import { navigate, usePath } from '../router';
 import { ugemteFormularer } from '../data/ugemt';
@@ -77,6 +77,14 @@ import { post as post_, saet } from '../test/historikFixtur';
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
 const pers = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
 const svar = (dryRun: boolean, result?: unknown) => ({ dryRun, call: { fn: 'x', args: {} }, direkte: true, result });
+
+// Ingen skrivning er ventet, medmindre prøven selv siger, hvad den svarer: `live()` (gemt) eller `oeve()` (øvesvar).
+// Siden fanger selv en afvist skrivning, så navnet huskes og kræves tomt efter hver prøve. Kravet stilles i
+// onTestFinished: et kast i afterEach ville springe oprydningen over og fælde de næste prøver med.
+const uventede: string[] = [];
+const uventet = async (c: { art: string }) => { uventede.push(c.art); throw new Error(`Uventet skrivning: ${c.art}`); };
+const oeve = () => { mocks.submitChange.mockResolvedValue(svar(true)); };
+beforeEach(() => { onTestFinished(() => { expect(uventede.splice(0)).toEqual([]); }); });
 const oplysning = (assertionId: number, dato: string, over: Record<string, unknown> = {}) => ({
   assertionId, vaerdi: dato, vaerdiTekst: null, dateRaw: dato, erKonklusion: assertionId === -31, uforanderlig: false,
   kilder: [{ sourceId: null, citatTekst: 'Opdigtet kilde' }], ...over,
@@ -196,7 +204,7 @@ beforeEach(() => {
   mocks.fetchPersonNarrativeRecords.mockReset().mockImplementation(async (id: number) => (id === -1 ? poster(post('A', 'A gammel'), post('B', 'B gammel')) : poster()));
   mocks.fetchOverviewMarks.mockResolvedValue({ bySource: new Map(), byNarrative: new Map() });
   mocks.fetchPersonKvalitetsark.mockResolvedValue([kvRaekke('-1', 'Anna Eksempel'), kvRaekke('-2', 'Bent Eksempel')]);
-  mocks.submitChange.mockReset().mockResolvedValue(svar(true));
+  mocks.submitChange.mockReset().mockImplementation(uventet);
 });
 afterEach(iRo);
 
@@ -256,6 +264,7 @@ describe.each(FORMULARER)('formular — $form', ({ sted, noegle, navn, aabn, ny,
     render(<App />);
     const felt = await aabn();
     await slaaOevetilstandTil();
+    oeve();
     const foer = val(felt);
     expect(ugemteFormularer()).toEqual([]);
     skriv(felt, ny);
@@ -498,6 +507,7 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
     render(<App />);
     await aabnHistorie();
     await slaaOevetilstandTil();
+    oeve();
     fireEvent.click(screen.getAllByRole('button', { name: 'publiceret' })[0]);
     klik('Vis historien');
     await ventSendt(1);
@@ -940,6 +950,7 @@ describe('billedvinduet på en person', () => {
     fireEvent.click(within(await spoerg()).getByRole('button', { name: 'Annullér' }));
     staar();
     await slaaOevetilstandTil();
+    oeve();
     await spoerg();
     klik('Fjern billedet'); // øvetilstand
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));

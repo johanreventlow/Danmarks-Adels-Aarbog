@@ -262,6 +262,22 @@ def foraeldre_par_dispositioner(eksport: dict, placeringer_grundlag: list[dict],
     return sorted(ud, key=lambda r: r["noegle"])
 
 
+def foraeldre_navnepar(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, *, oevrige_grundlag=()) -> list[dict]:
+    """Navneparrene (B37r): de forældre-barn-par, der kun har et par af S3-navne (ingen børneklausul), som `[{barn, foraelder}]` (record_keys),
+    sorteret. Samme udelukkelser som `foraeldre_par_dispositioner`: et par med en tilbageholdt record (barn eller forælder), en åben afvigelse
+    eller afgjort `par_forkert` er ikke godkendt og kommer ikke med. De er ingen dispositionsrækker (serveren kender ingen navnepar):
+    kæden bruger dem kun til at give familiebyggeren `kun_navnepar` for børn, hvis eneste par er et navnepar (kortet `navnepar`)."""
+    res, udledt, holdt, forkert = _port(eksport, placeringer_grundlag, pakke, oevrige_grundlag)
+    forkerte_par = {(b, f, k) for b, f, forskel, k in forkert if forskel not in KLAUSUL_AFVIGERE}
+    aabne = {(a["record_key"], a["foraelder"]) for a in res["afviger"]}
+    med_klausul = {(p["child"], p["parent"]) for p in udledt["par"] if klausul_identitet(p)}
+    ud = {(p["child"], p["parent"]) for p in udledt["par"]
+          if not klausul_identitet(p) and (p["child"], p["parent"]) not in med_klausul
+          and p["child"] not in holdt and p["parent"] not in holdt and (p["child"], p["parent"]) not in aabne
+          and (p["child"], p["parent"], None) not in forkerte_par}
+    return [{"barn": b, "foraelder": f} for b, f in sorted(ud)]
+
+
 def _tael(uparret: list[dict]) -> dict:
     ud: dict[str, int] = {}
     for u in uparret:

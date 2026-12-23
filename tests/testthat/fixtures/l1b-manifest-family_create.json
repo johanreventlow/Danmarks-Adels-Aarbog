@@ -1,0 +1,53 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-family_create-v1",
+    "profile_sha256": "953f1c8917666a96579251e3f28368cd3bca7aac7d732dec41ccb5e1aed7393c"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "family_create": 1
+  },
+  "operations": [
+    {
+      "element_id": "family_create:c0a228d65d58c00a90911a6bf9de8891adf1cdbd0f559bb19a0642e6d336b213",
+      "dependency_class": "family_create",
+      "element_key": "family_create:c85875e9dbe38cda962305ad19b97d181a3067d76b02179c2cf8718a63f68d4d",
+      "source_id": 77,
+      "record_key": "rygrad:p-1/1",
+      "ordinal": 1,
+      "foraelder_persona_key": "rygrad:p-1",
+      "aegtefaelle_persona_key": "rygrad:p-1#sp1",
+      "vielse_noegle": "11111111-1111-4111-8111-111111111111#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "born": [
+        {
+          "record_key": "rygrad:b-1/1",
+          "persona_key": "rygrad:b-1"
+        }
+      ],
+      "boerneklausul": {
+        "occurrence_key": "occ-a",
+        "char_from": 40,
+        "char_to": 60
+      }
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "ca0d3f59b0580fd512554b07b9379db8de52956d6555aa50eb8118ad3d9dbe90"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "ef351b0df8db593ceb9884f6f612ea8e287aa772fd70ed58ca9fa97cbc70872c",
+    "database_preview_sha256": "d57ca3ddc6f72419cd27bf1e7982d8a0a887df63b56eae147ee9631973756aa7",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "222e754b9c475c244796ac587be2dfdf6674638ca6113dcfde0887904d5c61de"
+}

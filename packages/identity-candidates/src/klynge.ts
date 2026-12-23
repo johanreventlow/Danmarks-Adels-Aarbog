@@ -145,6 +145,16 @@ export type GateResult = {
   registrering: Candidate[];
 };
 
+/** `red_record_identity_candidates`' `p_run`: serveren kræver præcis disse fem nøgler (schema.sql, IDENTITY_CANDIDATE_RUN_INVALID). */
+export const REGISTRERING_RUN_NOEGLER = ['config', 'generator_version', 'input_sha256', 'input_spec', 'source_id'] as const;
+
+/** Registreringens kørsel for en gate: serverens rene kandidatinput (`input_spec`/`input_sha256`/`source_id`, som registreringen
+ *  genberegner) plus gatens egen version og konfiguration. `config` bærer led og tærskler, så led A og B ikke deler kørsel. */
+export function registreringRun(exp: { source_id?: number; input_spec?: unknown; input_sha256?: string }, led: 'A' | 'B', cfg: KlyngeCfg) {
+  return { config: { kandidat: cfg.kandidat, sikker: cfg.sikker, led }, generator_version: GATE_VERSION,
+    input_sha256: exp.input_sha256 ?? null, input_spec: exp.input_spec ?? null, source_id: exp.source_id ?? null };
+}
+
 const frameJson = (f: MatchFrame) => ({ nameKey: f.nameKey, birthMin: f.birthMin, birthMax: f.birthMax, deathMin: f.deathMin,
   deathMax: f.deathMax, sex: f.sex });
 
