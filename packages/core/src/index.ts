@@ -11,6 +11,8 @@ export * from './relationship';
 export * from './collapseSameAs';
 export { leveaarForGruppe, leveaarVirkning } from './leveaar';
 export type { LivsRaekke, Mistet, NyDato } from './leveaar';
+export { erLaesefejl, LAESER_TEKST, laeserVirkning, maalForBedreOplysning } from './redaktionSvar';
+export type { BedreMaal, LaeserVirkning } from './redaktionSvar';
 export * from './placementCoordinates';
 export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
 export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, PersonFactView } from './personFacts';
