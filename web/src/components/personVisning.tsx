@@ -11,8 +11,22 @@ import { erTekniskLinje } from '../data/lineage';
 import {
   byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
   udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
-  sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter,
+  sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter, type UdgaveFaktaInput,
 } from '@daa/core';
+
+// Fakta-reglernes grundlag: detaljens rækker med det, modellen ved om personen. Delt med redaktionens samlede side (#552).
+export function byggFaktaInput(model: Model, focusId: string, detail: PersonDetailData | null): UdgaveFaktaInput | null {
+  const faktaInput = detail?.faktaInput;
+  if (!faktaInput) return null;
+  return {
+    // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post)
+    ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
+    // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter)
+    postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: model.byId[focusId]?.koen ?? null,
+    // #543: født i slægten → redaktørens rensede navn på navnelinjen
+    foedtISlaegten: foedtISlaegten(model, focusId),
+  };
+}
 
 export function usePersonVisning(model: Model, focusId: string, detail: PersonDetailData | null) {
   // Udgavevælger (6e-1, spec §5.5): ÉN chip-liste styrer både biografien og fakta-udgaven. Læserens valg er
@@ -38,17 +52,9 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   const aktivChip: UdgaveChip | null = vaelger.chips[valgtIdx] ?? null;
   // En chip fra en ukendt udgave (fx »label:…« uden udgaveoplysninger) filtrerer intet: alt vises som i dag.
   const valgtUdgave = aktivChip && udgaver.some((u) => u.sourceId === aktivChip.sourceId) ? aktivChip.sourceId : null;
-  // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post)
-  // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter)
   const p = model.byId[focusId] ?? null;
-  const faktaVisning = faktaInput
-    ? byggUdgaveFakta({
-      ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
-      postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: p?.koen ?? null,
-      // #543: født i slægten → redaktørens rensede navn på navnelinjen
-      foedtISlaegten: foedtISlaegten(model, focusId),
-    }, valgtUdgave)
-    : null;
+  const fuldtInput = byggFaktaInput(model, focusId, detail);
+  const faktaVisning = fuldtInput ? byggUdgaveFakta(fuldtInput, valgtUdgave) : null;
   const parents = p ? parentsOf(model, focusId) : [];
   const spouses = p ? (model.indexes.spousesBy[focusId] ?? []) : [];
   const children = p ? childrenOf(model, focusId) : [];

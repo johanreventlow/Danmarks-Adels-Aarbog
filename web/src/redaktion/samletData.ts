@@ -1,0 +1,79 @@
+// Data til redaktionens samlede personside (#552): personens rækker (én pr. trykt udgave) og alt, siden viser om dem.
+// Hentes som ét svar, så fakta, evidens og leveår altid hører sammen.
+import { physicalPersonIds, type LivsRaekke } from '@daa/core';
+import { supabase } from '../supabase';
+import { fetchPersonDetail, type PersonDetailData } from '../data/public';
+import { FAKTATYPE_FELT, fetchPersonEvidence, fetchPersonRelationer, type FeltEvidens, type PersonRelation } from '../data/redaktionRead';
+import type { AppModel } from '../data/types';
+
+export type Gruppe = { ids: string[]; nyesteId: string; uafklaret: boolean }; // ids[0] = nyesteId
+export type Samlet = {
+  gruppe: Gruppe; detail: PersonDetailData; livsraekker: LivsRaekke[]; relationer: PersonRelation[];
+  evidens: Map<string, FeltEvidens[]> | null; // null = evidensen kunne ikke hentes
+  egne: ReadonlySet<string>; // påstande, redaktionen selv har skrevet
+};
+
+// Kun egne nøgler: id'et kommer fra adressen, og /constructor er ingen person.
+const har = (tabel: object | undefined, noegle: string) => Object.prototype.hasOwnProperty.call(tabel ?? {}, noegle);
+
+/** Personens rækker ud fra et id fra enhver af udgaverne. null = ukendt id. En række, der ikke kunne foldes entydigt, står alene. */
+export function findGruppe(model: AppModel, id: string): Gruppe | null {
+  const kanonisk = har(model.canonicalIdById, id) ? model.canonicalIdById![id] : id;
+  if (!har(model.byId, kanonisk)) return null;
+  if (model.sammeSomKarantaene?.includes(id)) return { ids: [id], nyesteId: id, uafklaret: true };
+  return { ids: physicalPersonIds(kanonisk, model.byId[kanonisk].mergedFrom), nyesteId: kanonisk, uafklaret: false };
+}
+
+/** Skrivelagets nøgle for databasens faktatype (»død« → `doed`); null = typen kan ikke rettes på siden. Oversættes kun her. */
+export function feltForFaktatype(faktatype: string): string | null {
+  return har(FAKTATYPE_FELT, faktatype) ? FAKTATYPE_FELT[faktatype] : null;
+}
+
+async function personRaekker<T extends { id: number | string }>(ids: string[], kolonner: string): Promise<Map<string, T>> {
+  const { data, error } = await supabase.from('person').select(kolonner).in('id', ids.map(Number));
+  if (error) throw error;
+  return new Map(((data ?? []) as unknown as T[]).map((r) => [String(r.id), r]));
+}
+
+async function hentLivsraekker(ids: string[]): Promise<LivsRaekke[]> {
+  type Raa = { id: number; visning_foedt: string | null; visning_doed: string | null; visning_floruit: string | null };
+  const raekker = await personRaekker<Raa>(ids, 'id,visning_foedt,visning_doed,visning_floruit');
+  return ids.map((id) => {
+    const r = raekker.get(id);
+    return { id, foedt: r?.visning_foedt || null, doed: r?.visning_doed || null, floruit: r?.visning_floruit || null };
+  });
+}
+
+async function hentEvidens(ids: string[]): Promise<Samlet['evidens']> {
+  try {
+    const svar = await Promise.all(ids.map(fetchPersonEvidence));
+    return new Map(ids.map((id, i) => [id, [...Object.values(svar[i].felter).flat(), ...(svar[i].ukendte ?? [])]]));
+  } catch (e) {
+    console.warn('[samlet] evidensen kunne ikke hentes:', e);
+    return null;
+  }
+}
+
+export async function hentSamlet(model: AppModel, gruppe: Gruppe): Promise<Samlet> {
+  const { ids, nyesteId } = gruppe;
+  const [detail, evidens, relationer, livsraekker] = await Promise.all([
+    fetchPersonDetail(nyesteId, ids, false, { udgaver: model.udgaver ?? [], udgaveForPersonRaekke: model.udgaveForPersonRaekke ?? {} }, true),
+    hentEvidens(ids),
+    Promise.all(ids.map((id) => fetchPersonRelationer(id, { redaktion: true }))),
+    hentLivsraekker(ids),
+  ]);
+  const egne = new Set([...(evidens?.values() ?? [])].flat()
+    .flatMap((f) => f.oplysninger.filter((o) => o.uforanderlig === false).map((o) => String(o.assertionId))));
+  return { gruppe, detail, evidens, egne, livsraekker, relationer: relationer.flat().sort((a, b) => a.relationId - b.relationId) };
+}
+
+/** Rækkens navn og synlighed. `levende` null = det er ikke oplyst; gæster ser kun en række, der er mærket som død. */
+export type PersonStatus = { id: string; navn: string | null; levende: boolean | null; privat: boolean; upubliceret: boolean };
+export async function hentPersonStatus(ids: string[]): Promise<PersonStatus[]> {
+  type Raa = { id: number; visning_navn: string | null; visning_fuldt_navn: string | null; levende: boolean | null; privat: boolean | null; staged: boolean | null };
+  const raekker = await personRaekker<Raa>(ids, 'id,visning_navn,visning_fuldt_navn,levende,privat,staged');
+  return ids.map((id) => {
+    const r = raekker.get(id);
+    return { id, navn: r?.visning_fuldt_navn || r?.visning_navn || null, levende: r?.levende ?? null, privat: r?.privat === true, upubliceret: r?.staged === true };
+  });
+}

@@ -47,7 +47,8 @@ export type {
 // her, ikke i @daa/core.
 // `ufuldstaendig` (#444 §3): et af opstartens tolerante kald faldt tilbage til tomt, så siden siger det til læseren.
 // loadGeo's `fejl`: steder eller fakta kunne ikke hentes, så få eller ingen punkter ikke betyder »ingen steder« (R38-22).
-export type AppModel = Model & { loadGeo: () => Promise<{ geo: Geo; fejl: boolean }>; ufuldstaendig?: boolean };
+// `sammeSomKarantaene` (#552): person-rækker i en samme_som-gruppe, som ikke kunne foldes entydigt; de står hver for sig.
+export type AppModel = Model & { loadGeo: () => Promise<{ geo: Geo; fejl: boolean }>; ufuldstaendig?: boolean; sammeSomKarantaene?: string[] };
 
 // Rå rækker fra Supabase (kun de felter loaderen selecter) — web-specifikke.
 export type RawPerson = {

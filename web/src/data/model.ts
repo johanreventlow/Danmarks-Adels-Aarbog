@@ -178,6 +178,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     sourcesBy: buildSources(extIds, sources, collapsed.canonicalIdById, stamtavleSkemaOpslag({ schemes, entries: schemeEntries, mappings: schemeMappings })),
     linjeRaekkerBy: byggLinjeRaekker(extIds, sources, collapsed.canonicalIdById, { schemes, entries: schemeEntries, mappings: schemeMappings }),
     canonicalIdById: collapsed.canonicalIdById,
+    sammeSomKarantaene: collapsed.quarantined.flatMap((q) => q.members),
     // Review 37 M11: redaktionens fold-prognose skal se det rå grundlag (ægteskaber + alle forældrekanter).
     ...(opts?.collapse === false ? { grundlagDb: rawDb } : {}),
     ...udgaveModel,

@@ -1,0 +1,259 @@
+// Personen samlet på én side for redaktionen (#552, etape 2): alle trykte udgaver af samme person i læserens rækkefølge, med
+// bøgernes egne ord ved siden af. Siden viser; rettelserne sker gennem kontrakten med arbejdsbordet (Redaktion.tsx).
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { byggUdgaveVaelger, leveaarForGruppe, udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2 } from '@daa/core';
+import { Link } from '../Link';
+import { navigate } from '../router';
+import { HistorikPanel } from '../components/HistorikPanel';
+import { NarrativRenderer } from '../components/NarrativRenderer';
+import type { RetOcrFeltInput } from '../components/OcrKildepanel';
+import { byggFaktaInput } from '../components/personVisning';
+import type { useFortryd } from '../components/useFortryd';
+import type { AendringTekst } from '../data/aendringTekst';
+import { konfTekst } from '../data/format';
+import { childrenOf, parentsOf } from '../data/model';
+import { personPath, redaktionPersonPath, redaktionSamletPath } from '../data/nav';
+import type { SourceRow } from '../data/redaktionRead';
+import { oversaetFejl, type Change, type SubmitSvar } from '../data/redaktionWrite';
+import type { AppModel } from '../data/types';
+import { T } from '../theme';
+import { useSmalSkaerm } from '../useSmalSkaerm';
+import { Embeder, Godser } from './Forhold';
+import { LinjeListe } from './LinjeListe';
+import { findGruppe, hentPersonStatus, hentSamlet, type Gruppe, type PersonStatus, type Samlet } from './samletData';
+import { KNAP, LINK, LISTE, Maerke, NOTE, Sektion } from './udseende';
+
+/** Det, siden låner af arbejdsbordet: skrivning med kvittering, vagten over ugemt tekst og fortrydelse. */
+export type SamletKontrakt = {
+  dryRun: boolean; sources: SourceRow[]; kildelisteFejl: boolean;
+  /** Tæller op efter hver skrivning (også en fortrydelse): siden henter personen igen. */
+  revision: number;
+  gem: (c: Change, titel: string) => Promise<SubmitSvar | undefined>;
+  /** false = øvetilstand, intet sendt. Fejl kastes til formularen. */
+  gemOcrFelt: (i: RetOcrFeltInput, tekst: AendringTekst) => Promise<boolean>;
+  /** Ekstra linje på kvitteringen fra sidens seneste skrivning, hvis den stadig står der. */
+  suppler: (tekst: string) => void;
+  forladSikkert: (videre: () => void) => void;
+  fortryd: ReturnType<typeof useFortryd>['fortryd'];
+};
+
+type Props = {
+  id: string; // fra adressen: enhver af personens rækker
+  model: AppModel | null; modelFejl: string | null; onProevIgen: () => void;
+  kontrakt: SamletKontrakt;
+  historikRaekke: string | null; // rækken, »Se historik« er på vej til: dens panel får ankeret
+  onGammel: (id: string) => void;
+};
+
+const SIDE = { padding: '24px 30px 90px', maxWidth: 1240 } as const;
+const ADVARSEL = { margin: '14px 0 0', padding: '9px 13px', border: `1px solid ${T.danger}`, borderRadius: 9, color: T.danger, fontSize: 13.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 } as const;
+
+function GammelLink({ id, onGammel, children = 'Åbn den gamle visning' }: { id: string; onGammel: (id: string) => void; children?: ReactNode }) {
+  return <Link href={redaktionPersonPath(id)} onNavigate={() => onGammel(id)} style={LINK}>{children}</Link>;
+}
+
+function Besked({ tekst, onIgen, knap = 'Prøv igen', children }: { tekst: string; onIgen?: () => void; knap?: string; children?: ReactNode }) {
+  return (
+    <div role="alert" style={ADVARSEL}>
+      <span style={{ flex: '1 1 260px' }}>{tekst}</span>
+      {onIgen && <button type="button" onClick={onIgen} style={KNAP}>{knap}</button>}
+      {children}
+    </div>
+  );
+}
+
+const Henter = () => <div role="status" style={{ marginTop: 20, fontSize: 14, color: T.inkMuted }}>Henter personen…</div>;
+
+export function SamletPerson(p: Props) {
+  if (!p.model) {
+    return <div style={SIDE}>{p.modelFejl ? <Besked tekst={`Slægten kunne ikke hentes. ${p.modelFejl}`} onIgen={p.onProevIgen}><GammelLink id={p.id} onGammel={p.onGammel} /></Besked> : <Henter />}</div>;
+  }
+  const gruppe = findGruppe(p.model, p.id);
+  if (!gruppe) return <div style={SIDE}><Besked tekst="Personen findes ikke på den samlede side."><GammelLink id={p.id} onGammel={p.onGammel} /></Besked></div>;
+  // Ny person = ny side: intet fra den forrige kan blive stående.
+  return <Person key={gruppe.nyesteId} {...p} model={p.model} gruppe={gruppe} />;
+}
+
+type Hentet = { samlet: Samlet; status: PersonStatus[] };
+
+// Alt skiftes på én gang: fakta, evidens, leveår og synlighed fra to hentninger må aldrig stå sammen.
+function useHentet(model: AppModel, gruppe: Gruppe, revision: number): { hentet: Hentet | null; fejl: string | null; igen: () => void } {
+  const [hentet, setHentet] = useState<Hentet | null>(null);
+  const [fejl, setFejl] = useState<string | null>(null);
+  const [forsoeg, setForsoeg] = useState(0);
+  const gruppeRef = useRef(gruppe);
+  gruppeRef.current = gruppe;
+  useEffect(() => {
+    let alive = true;
+    const g = gruppeRef.current;
+    Promise.all([hentSamlet(model, g), hentPersonStatus(g.ids)]).then(
+      ([samlet, status]) => { if (alive) { setHentet({ samlet, status }); setFejl(null); } },
+      (e) => { if (alive) setFejl(oversaetFejl(String((e as Error)?.message ?? e))); },
+    );
+    return () => { alive = false; };
+  }, [model, revision, forsoeg]); // gruppen følger af modellen og personen, og en ny person er en ny komponent
+  return { hentet, fejl, igen: () => { setFejl(null); setForsoeg((n) => n + 1); } };
+}
+
+function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProevIgen }: Props & { model: AppModel; gruppe: Gruppe }) {
+  const smal = useSmalSkaerm('(max-width: 767px)');
+  const { hentet, fejl, igen } = useHentet(model, gruppe, kontrakt.revision);
+  const [valg, setValg] = useState<string | null>(null); // null = Samlet
+  const nyeste = gruppe.nyesteId;
+  const navn = hentet?.status.find((s) => s.id === nyeste)?.navn ?? model.byId[nyeste].name;
+  const udgaver = model.udgaver ?? [];
+  const udgaveFor = (personId: string) => udgaver.find((u) => u.sourceId === model.udgaveForPersonRaekke?.[personId]) ?? null;
+
+  if (!hentet) {
+    return (
+      <div style={SIDE}>
+        <Hoved navn={navn} aar="" id={id} nyeste={nyeste} onGammel={onGammel} />
+        {fejl ? <Besked tekst={`Personen kunne ikke hentes. ${fejl}`} onIgen={igen} /> : <Henter />}
+      </div>
+    );
+  }
+  const { samlet, status } = hentet;
+  const { detail } = samlet;
+  const input = byggFaktaInput(model, nyeste, detail);
+  // Samme udgaver og samme standard som læserens vælger.
+  const vaelger = byggUdgaveVaelger(detail.bioVersions, udgaver, input ? udgaverMedFakta(input) : [], input ? udgaverKunMedStedfakta(input) : []);
+  const kendte = vaelger.chips.filter((c) => udgaver.some((u) => u.sourceId === c.sourceId));
+  // En række uden fakta og biografi har ingen chip, men dens embeder og godser skal også kunne vælges.
+  const valgbare = [...kendte.map(({ sourceId, label }) => ({ sourceId, label })),
+    ...gruppe.ids.map(udgaveFor).filter((u) => u !== null && !kendte.some((c) => c.sourceId === u.sourceId)).map((u) => ({ sourceId: u!.sourceId, label: u!.label }))]
+    .filter((u, i, alle) => alle.findIndex((x) => x.sourceId === u.sourceId) === i);
+  const standard = kendte.find((c) => c === vaelger.chips[vaelger.standard])?.sourceId ?? null;
+  const valgt = valgbare.some((u) => u.sourceId === valg) ? valg : null;
+  const flere = kendte.length > 1 || valgbare.length > 1;
+  const relationer = valgt === null ? samlet.relationer : samlet.relationer.filter((r) => { const u = udgaveFor(r.personId); return !u || u.sourceId === valgt; });
+  const udgaveNavn = (personId: string) => (flere ? udgaveFor(personId)?.label ?? null : null);
+  const ord = (detail.bioVersions as (typeof detail.bioVersions[number] & Partial<BioSourceVersionV2>)[])
+    .filter((v) => v.narrativeText.trim() !== '' && (valgt === null || (v.sourceId != null ? String(v.sourceId) === valgt : v.sourceLabel === valgbare.find((u) => u.sourceId === valgt)?.label)));
+
+  return (
+    <div style={SIDE}>
+      <Hoved navn={navn} aar={leveaarForGruppe(samlet.livsraekker).aar} id={id} nyeste={nyeste} onGammel={onGammel}>
+        {flere && (
+          <div role="group" aria-label="Udgave" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {[{ sourceId: null, label: 'Samlet' }, ...valgbare].map((u) => (
+              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => setValg(u.sourceId))}
+                style={{ ...KNAP, borderColor: u.sourceId === valgt ? T.bordeaux : T.lineStrong, background: u.sourceId === valgt ? T.bordeaux : 'transparent', color: u.sourceId === valgt ? T.onBordeaux : T.inkSecondary }}>
+                {u.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </Hoved>
+      <Synlighed status={status} nyeste={nyeste} udgaveNavn={(pid) => udgaveFor(pid)?.label ?? null} />
+      {gruppe.uafklaret && (
+        <p role="note" aria-label="Uafklaret sammenkædning" style={{ ...NOTE, marginBottom: 0, color: T.bordeaux }}>
+          Personen er koblet til andre poster, men de kan ikke samles, før koblingen er rettet. Her vises kun denne post. Koblingen rettes i den gamle visning.
+        </p>
+      )}
+      {fejl && <Besked tekst={`Personen kunne ikke hentes igen, så det, du ser, kan være forældet. ${fejl}`} onIgen={igen} knap="Hent igen" />}
+      {model.ufuldstaendig && <Besked tekst="Nogle af slægtens data kunne ikke hentes, så udgaver kan mangle på siden." onIgen={onProevIgen} />}
+      {samlet.evidens === null && <Besked tekst="Redaktionens egne oplysninger kunne ikke hentes. De er ikke mærket på siden, og intet kan rettes her." onIgen={igen} />}
+      <div style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 3fr) minmax(0, 2fr)', gap: smal ? 0 : 34, alignItems: 'start' }}>
+        <div>
+          <Sektion titel="Liv">
+            {input ? <LinjeListe input={input} egne={samlet.egne} valgt={valgt ?? standard} kunDenne={valgt !== null} antalUdgaver={flere ? valgbare.length : 1} gammelId={nyeste} onGammel={onGammel} />
+              : <p style={{ ...NOTE, margin: 0, color: T.danger }}>Fakta kunne ikke hentes.</p>}
+            {input && detail.stederUkendt && <p style={{ ...NOTE, color: T.danger }}>Stederne kunne ikke hentes, så de mangler på linjerne.</p>}
+          </Sektion>
+          <Sektion titel="Familie"><Familie model={model} id={nyeste} /><GammelLink id={nyeste} onGammel={onGammel}>Se og ret familien i den gamle visning</GammelLink></Sektion>
+          <Sektion titel="Embeder"><Embeder relationer={relationer} udgaveNavn={udgaveNavn} /><GammelLink id={nyeste} onGammel={onGammel}>Tilføj eller ret embeder i den gamle visning</GammelLink></Sektion>
+          <Sektion titel="Godser"><Godser relationer={relationer} udgaveNavn={udgaveNavn} /><GammelLink id={nyeste} onGammel={onGammel}>Tilføj eller ret godser i den gamle visning</GammelLink></Sektion>
+          <Sektion titel="Billeder, tidslinje og historier"><GammelLink id={nyeste} onGammel={onGammel}>Se dem i den gamle visning</GammelLink></Sektion>
+        </div>
+        <Sektion titel="Bøgernes egne ord">
+          {ord.length === 0 && <p style={{ ...NOTE, margin: 0 }}>Ingen biografi.</p>}
+          {ord.map((v, i) => (
+            <article key={v.recordRef ?? `${v.sourceLabel}:${i}`} style={{ marginBottom: 20, fontFamily: T.serif, fontSize: 16.5, lineHeight: 1.5, color: T.ink }}>
+              <h3 style={{ margin: '0 0 5px', fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{v.citationLabel || v.sourceLabel}</h3>
+              {v.kunRedaktion && <p style={{ ...NOTE, margin: '0 0 6px', color: T.bordeaux }}>Ikke udgivet — kun synlig for redaktionen.</p>}
+              <NarrativRenderer tekst={v.narrativeText} onPickPerson={(pid) => navigate(redaktionSamletPath(pid))} hrefFor={redaktionSamletPath} linkColor={T.bordeaux} inactiveColor={T.inkMuted} />
+            </article>
+          ))}
+        </Sektion>
+      </div>
+      <Historik gruppe={gruppe} kontrakt={kontrakt} raekke={historikRaekke} udgaveNavn={(pid) => udgaveFor(pid)?.label ?? 'Uden udgave'} />
+    </div>
+  );
+}
+
+function Hoved({ navn, aar, id, nyeste, onGammel, children }: { navn: string; aar: string; id: string; nyeste: string; onGammel: (id: string) => void; children?: ReactNode }) {
+  return (
+    <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px 26px' }}>
+      <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+        <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 30, fontWeight: 600, lineHeight: 1.1, color: T.ink }}>{navn}</h1>
+        {aar && <div style={{ marginTop: 5, fontSize: 14, color: T.inkMuted }}>{aar}</div>}
+      </div>
+      {children}
+      <Link href={personPath(nyeste)} style={LINK}>Vis som læser ↗</Link>
+      <GammelLink id={id} onGammel={onGammel} />
+    </header>
+  );
+}
+
+function Synlighed({ status, nyeste, udgaveNavn }: { status: PersonStatus[]; nyeste: string; udgaveNavn: (id: string) => string | null }) {
+  const upubliceret = status.filter((s) => s.upubliceret);
+  const levende = status.some((s) => s.levende === true);
+  const uvis = !levende && status.some((s) => s.levende === null);
+  const privat = status.some((s) => s.privat);
+  // Læserens side er den nyeste rækkes; en ældre række, der ikke er publiceret, skjuler den ikke.
+  const skjult = levende || uvis || privat || upubliceret.some((s) => s.id === nyeste);
+  if (!skjult && !upubliceret.length) return null;
+  return (
+    <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      {levende && <Maerke staerk>Levende</Maerke>}
+      {uvis && <Maerke staerk>Ikke oplyst, om personen lever</Maerke>}
+      {privat && <Maerke staerk>Privat</Maerke>}
+      {upubliceret.length > 0 && (
+        <Maerke staerk>{upubliceret.length === status.length ? 'Ikke publiceret' : `Ikke publiceret: ${upubliceret.map((s) => udgaveNavn(s.id) ?? 'uden udgave').join(', ')}`}</Maerke>
+      )}
+      {skjult && <span style={NOTE}>Du ser siden som redaktør. Gæster ser den ikke.</span>}
+    </div>
+  );
+}
+
+function Familie({ model, id }: { model: AppModel; id: string }) {
+  const usikker = (barn: string, foraelder: string) => konfTekst(model.indexes.konfByEdge?.[`${barn}|${foraelder}`]);
+  const grupper: { titel: string; folk: { id?: string | null; navn: string; note: string | null | undefined }[] }[] = [
+    { titel: 'Forældre', folk: parentsOf(model, id).map((f) => ({ id: f.id, navn: f.name, note: usikker(id, f.id) })) },
+    { titel: 'Gift med', folk: (model.indexes.spousesBy[id] ?? []).map((s) => ({ id: s.id, navn: s.name, note: null })) },
+    { titel: 'Børn', folk: childrenOf(model, id).map((b) => ({ id: b.id, navn: b.name, note: usikker(b.id, id) })) },
+  ].filter((g) => g.folk.length > 0);
+  if (!grupper.length) return <p style={{ ...NOTE, margin: 0 }}>Ingen familie.</p>;
+  return (
+    <dl style={{ margin: '0 0 6px', display: 'grid', gridTemplateColumns: '104px minmax(0, 1fr)', gap: '6px 12px' }}>
+      {grupper.map((g) => [
+        <dt key={g.titel} style={{ fontSize: 13, color: T.inkMuted, paddingTop: 1 }}>{g.titel}</dt>,
+        <dd key={`${g.titel}:folk`} style={{ margin: 0 }}>
+          <ul style={LISTE}>
+            {g.folk.map((f, i) => (
+              <li key={f.id ?? `${f.navn}:${i}`} style={{ fontSize: 15 }}>
+                {f.id ? <Link href={redaktionSamletPath(f.id)} style={{ color: T.bordeaux }}>{f.navn}</Link> : f.navn}
+                {f.note && <span style={{ ...NOTE, marginLeft: 8 }}>{f.note}</span>}
+              </li>
+            ))}
+          </ul>
+        </dd>,
+      ])}
+    </dl>
+  );
+}
+
+function Historik({ gruppe, kontrakt, raekke, udgaveNavn }: { gruppe: Gruppe; kontrakt: SamletKontrakt; raekke: string | null; udgaveNavn: (id: string) => string }) {
+  const anker = (id: string) => (raekke === id ? { id: 'historik' } : {});
+  const flere = gruppe.ids.length > 1;
+  return (
+    <Sektion titel="Historik">
+      {gruppe.ids.map((id) => (
+        <div key={id} {...(flere ? {} : { ...anker(id), tabIndex: -1 })} style={{ marginBottom: 18 }}>
+          {flere && <h3 {...anker(id)} tabIndex={-1} style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 600, color: T.inkSecondary }}>{udgaveNavn(id)}</h3>}
+          <HistorikPanel type="person" id={id} revision={kontrakt.revision} fortryd={kontrakt.fortryd} />
+        </div>
+      ))}
+    </Sektion>
+  );
+}
