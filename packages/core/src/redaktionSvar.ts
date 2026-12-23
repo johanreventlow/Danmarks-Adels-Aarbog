@@ -2,7 +2,8 @@
 // Faktatyper er databasens stavemåde (»død«, »fødsel«, »navn«, »titel«); siden omsætter selv til feltnøgler.
 import { erAdelsTitel } from './adelsTitler';
 import { byggUdgaveFakta } from './editionFacts';
-import type { RedaktionsLinje, Rettemaal, Udgave, UdgaveFaktaInput } from './editionFacts';
+import type { Udgave, UdgaveFaktaInput } from './editionFacts';
+import type { RedaktionsLinje, Rettemaal } from './redaktionsLinjer';
 import { leveaarVirkning } from './leveaar';
 import type { LivsRaekke, Mistet } from './leveaar';
 import type { PublicPersonFactRow } from './personFacts';

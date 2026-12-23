@@ -1,8 +1,11 @@
-// Startfilen (#622 trin 4): stilark og skrifter (så de ligger som <link> i siden), adressens sidefiler og derefter appen.
+// Startfilen (#622 trin 4): stilark og skrifter (så de ligger som <link> i siden), personens kreds, adressens sidefiler og derefter appen.
 // import('./app') er dens eneste import(): hentes sider.ts herfra, deler Rollup det fælles i mange små filer.
 import './fonts';
 import './base.css';
 import { sidensFiler } from './data/sidefiler';
+import { begynd } from './data/tidligKreds';
+
+begynd();
 
 const data = document.querySelector<HTMLMetaElement>('meta[name="daa-sidefiler"]')?.content;
 for (const href of sidensFiler(window.location.pathname, window.location.search, data)) {

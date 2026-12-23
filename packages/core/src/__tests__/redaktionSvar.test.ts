@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { byggRedaktionsLinjer, byggUdgaveFakta } from '../editionFacts';
-import type { RedaktionsLinje, Rettemaal, Udgave, UdgaveFaktaInput, UdgaveFaktaVisning } from '../editionFacts';
+import { byggUdgaveFakta } from '../editionFacts';
+import { byggRedaktionsLinjer } from '../redaktionsLinjer';
+import type { RedaktionsLinje, Rettemaal } from '../redaktionsLinjer';
+import type { Udgave, UdgaveFaktaInput, UdgaveFaktaVisning } from '../editionFacts';
 import { leveaarForGruppe } from '../leveaar';
 import type { LivsRaekke, Mistet } from '../leveaar';
 import type { PublicPersonFactRow } from '../personFacts';

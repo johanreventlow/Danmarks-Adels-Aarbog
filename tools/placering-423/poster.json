@@ -1,0 +1,242 @@
+{
+ "source_id": 1,
+ "header_rule_version": "header-2018-20-v1",
+ "rendition_sha256": "2dd5cf8408943ccc50ac4d89dcbd08ac3b49a90fdabd1ddcbd7b22d218026563",
+ "eksisterende": {
+  "antal": 580,
+  "sha256": "fb28df0b4ec17edf8db1999fd2ef3a68165e6414aa95f67d3f2e79dc83fe3e74"
+ },
+ "poster": [
+  {
+   "record_key": "V-82",
+   "entry_code": "V",
+   "printed_number": "82",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-83",
+   "entry_code": "V",
+   "printed_number": "83",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-84",
+   "entry_code": "V",
+   "printed_number": "84",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-85",
+   "entry_code": "V",
+   "printed_number": "85",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-86",
+   "entry_code": "V",
+   "printed_number": "86",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-87",
+   "entry_code": "V",
+   "printed_number": "87",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-88",
+   "entry_code": "V",
+   "printed_number": "88",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-89",
+   "entry_code": "V",
+   "printed_number": "89",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-90",
+   "entry_code": "V",
+   "printed_number": "90",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-91",
+   "entry_code": "V",
+   "printed_number": "91",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  },
+  {
+   "record_key": "V-92",
+   "entry_code": "V",
+   "printed_number": "92",
+   "generation_local": 6,
+   "generation_label_raw": "Sjette",
+   "generation_global": 17,
+   "kuld_label": "IV",
+   "section_path": [
+    "header:354502",
+    "header:451565",
+    "header:465929",
+    "header:466038"
+   ],
+   "header_ids": {
+    "linje": "header:354502",
+    "slaegtled": "header:451565",
+    "kuld": "header:465929",
+    "aegteskab": "header:466038"
+   }
+  }
+ ]
+}

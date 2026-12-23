@@ -1,10 +1,8 @@
 // Redaktionens linjer med rettemål (#552). Alle navne, steder og datoer er opdigtede.
 import { describe, expect, it } from 'vitest';
 import type { PublicPersonFactRow } from '../personFacts';
-import {
-  byggRedaktionsLinjer, byggUdgaveFakta, udgaveForRaekker,
-  type RedaktionsLinje, type StedForFakta, type Udgave, type UdgaveFaktaInput,
-} from '../editionFacts';
+import { byggUdgaveFakta, udgaveForRaekker, type StedForFakta, type Udgave, type UdgaveFaktaInput } from '../editionFacts';
+import { byggRedaktionsLinjer, type RedaktionsLinje } from '../redaktionsLinjer';
 import sager from './fixtures/laeservirkning.json';
 
 let next = 1;

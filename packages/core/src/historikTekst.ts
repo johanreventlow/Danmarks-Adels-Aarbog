@@ -1,7 +1,7 @@
 // Historikken som almindeligt dansk — ren logik uden DOM/RN, delt af web og mobil. Én linje (`red_historik`s
 // `linjer`) bliver én sætning; et sæt bliver en overskrift, resten af linjerne og antallet af skjulte linjer.
 // Ingen værdi afkortes eller gættes. `null` i foer/efter kan betyde »skjult« (ikke »tom«), så der skrives aldrig
-// »fjernet« eller »tom« på det grundlag. Drifttesten holder HISTORIK_FELTNAVN i trit med `private.historik_linjer_for`.
+// »fjernet« eller »tom« på det grundlag; undtagen punktets bredde og længde, som databasen aldrig skjuler. Drifttesten holder HISTORIK_FELTNAVN i trit med `private.historik_linjer_for`.
 import { faktaTypeNavn } from './faktaVisning';
 import type { HistorikLinje, HistorikSaet, Tekstpublicering } from './fortrydelse';
 
@@ -55,6 +55,25 @@ const SLAGS_NAVN: Readonly<Record<string, string>> = {
   tekst: 'tekst',
 };
 
+/** Roller og erhvervelsesmåder, der er gemt som koder. Forbindelsen ses fra begge ender, og linjen
+ *  siger ikke hvilken, så ordet må ikke angive en retning (»tilhørsforhold«, ikke »hører under«). Alt andet (bogens embeder) vises, som det står. */
+const KODE_ORD: ReadonlyMap<string, string> = new Map([
+  ['samme_som', 'samme person'],
+  ['ikke_samme_som', 'ikke samme person'],
+  ['hører_under', 'tilhørsforhold'],
+  ['sammenlagt_i', 'sammenlagt'],
+  ['gren_af', 'gren'],
+  ['henviser_til', 'henvisning'],
+  ['fejlpost_af', 'fejlpost'],
+  ['emne_for', 'emne'],
+  ['skabt_af', 'ophav'],
+  ['vaaben', 'våben'],
+  ['adopteret_barn', 'adopteret barn'],
+  ['knyttet_til_ejendom', 'knyttet til ejendom'],
+]);
+const KODE_FELTER: ReadonlySet<string> = new Set(['rolle', 'erhvervelsesmaade']);
+const ord = (kode: string | null): string | null => (kode === null ? null : KODE_ORD.get(kode) ?? kode);
+
 const vaerdi = (v: string): string => (v === 'true' ? 'ja' : v === 'false' ? 'nej' : v);
 
 /** Det, linjen handler om: faktatypen (småt), eller slagsets ord. */
@@ -67,7 +86,8 @@ function emne(l: HistorikLinje): string | null {
 function ændring(l: HistorikLinje, bool: boolean): string {
   const f = l.foer === null ? null : bool ? vaerdi(l.foer) : l.foer;
   const e = l.efter === null ? null : bool ? vaerdi(l.efter) : l.efter;
-  if (f !== null && e !== null) return f === e ? '' : `${f} → ${e}`;
+  // Ens tekst er ikke »uændret«: kilden, en skjult tekst eller posten bag navnet kan være skiftet; linjen siger ikke hvilken.
+  if (f !== null && e !== null) return f === e ? `${f} (vises ens før og efter)` : `${f} → ${e}`;
   if (f !== null) return `var ${f}`;
   if (e !== null) return `nu ${e}`;
   return '';
@@ -79,12 +99,17 @@ const EGET_NAVN: ReadonlySet<string> = new Set(['navn', 'titel', 'navneform']);
 const verbum = (l: HistorikLinje): string => (l.op === 'INSERT' ? 'Tilføjede' : l.op === 'DELETE' ? 'Slettede' : 'Rettede');
 const erForbindelse = (l: HistorikLinje): boolean => l.slags === 'relation' || l.slags === 'familie';
 /** Forbindelsens modpart og rolle, så vidt de er kendt. */
-const hvem = (...dele: Array<string | null>): string => dele.filter((x) => x !== null).join(', ');
+const hvem = (modpart: string | null, rolle: string | null): string => [modpart, ord(rolle)].filter((x) => x !== null).join(', ');
+
+const PUNKT = { sat: 'Satte punktet på kortet', flyttet: 'Flyttede punktet på kortet', fjernet: 'Fjernede punktet på kortet' } as const;
+const PUNKT_TEKSTER: ReadonlySet<string> = new Set(Object.values(PUNKT));
 
 export function historikLinje(l: HistorikLinje): string {
   const noun = emne(l);
   if (noun === null) return 'Ændring';
-  if (l.slags === 'sted' && (l.felt === 'lat' || l.felt === 'lon') && l.op === 'UPDATE') return 'Flyttede punktet på kortet';
+  if (l.slags === 'sted' && (l.felt === 'lat' || l.felt === 'lon') && l.op === 'UPDATE') {
+    return l.foer === null && l.efter !== null ? PUNKT.sat : l.foer !== null && l.efter === null ? PUNKT.fjernet : PUNKT.flyttet;
+  }
   if (l.slags === 'person' && l.felt === 'staged' && l.op === 'UPDATE' && l.foer === 'true' && l.efter === 'false') return 'Publicerede personen';
   if (l.felt === 'tekst') return tekstLinje(l, noun);
   // Selve rækken (værdien, forbindelsen): felt er målets eget navn. Alt andet er en kolonne på den.
@@ -108,9 +133,8 @@ function oplysningRaekke(l: HistorikLinje, noun: string): string {
     const v = l.op === 'INSERT' ? l.efter : l.foer;
     return v !== null ? `${verbum(l)} ${noun}: ${v}` : `${verbum(l)} ${noun}`;
   }
-  if (l.foer !== null && l.foer === l.efter) return `Rettede kilden til ${noun}`;
-  if (l.foer !== null && l.efter !== null) return `Rettede ${noun}: ${l.foer} → ${l.efter}`;
   const d = ændring(l, false);
+  if (l.foer !== null && l.efter !== null) return `Rettede ${noun}: ${d}`;
   return d ? `Rettede ${noun} (${d})` : `Rettede ${noun}`;
 }
 
@@ -122,15 +146,15 @@ function forbindelseRaekke(l: HistorikLinje, noun: string): string {
     const tillæg = v !== null && v !== l.modpart ? ` (${v})` : '';
     return `${verbum(l)} ${noun}: ${navne}${tillæg}`;
   }
-  if (l.foer !== null && l.foer === l.efter) return `Rettede kilden til ${noun} (${navne})`;
   const d = ændring(l, false);
   if (!d) return `Rettede ${noun} (${navne})`;
   const gentaget = l.modpart === l.foer || l.modpart === l.efter;
-  return `Rettede ${noun} (${gentaget ? l.om : navne}): ${d}`;
+  return `Rettede ${noun} (${gentaget ? ord(l.om) : navne}): ${d}`;
 }
 
 /** En kolonne på et mål: en forbindelse nævnes med sin modpart og rolle, når de er kendt. */
-function kolonne(l: HistorikLinje, noun: string): string {
+function kolonne(raa: HistorikLinje, noun: string): string {
+  const l = KODE_FELTER.has(raa.felt) ? { ...raa, foer: ord(raa.foer), efter: ord(raa.efter) } : raa;
   const feltNavn = HISTORIK_FELTNAVN[l.felt];
   if (feltNavn === undefined) return `Ændring af ${noun}`;
   const navne = erForbindelse(l) ? hvem(l.modpart, l.om) : '';
@@ -158,6 +182,77 @@ export const HISTORIK_TEKSTHAENDELSER: Readonly<Record<string, string>> = {
   legacy_migrated: 'Ændring af tekst',
 };
 
+/** Sætningen for et sæt uden linjer, fx når kun en tabel uden for historikkens feltliste er ændret. Drifttesten kræver én
+ *  pr. handling; udgivelserne tæller personer (`publiceretSaetning`). Kan en handling både sætte og fjerne, står der »Ændrede«. */
+export const HISTORIK_HANDLINGER: Readonly<Record<string, string>> = {
+  kort_placer_gods: 'Satte et gods på kortet',
+  kort_placer_sted: 'Ændrede et steds placering på kortet',
+  red_bekraeft_media_upload: 'Færdiggjorde upload af et billede',
+  red_edit_oplysning: 'Rettede en oplysning',
+  red_erstat_media_fil: 'Erstattede en billedfil',
+  red_fjern_feed_pin: 'Fjernede en redaktionel markering i feedet',
+  red_fjern_ikke_samme_som: 'Fjernede markeringen »ikke samme person«',
+  red_fjern_media: 'Fjernede et billede',
+  red_fjern_samme_som: 'Fjernede markeringen »samme person«',
+  red_flyt_barn: 'Flyttede et barn til en anden familie',
+  red_genopret_media: 'Genoprettede et billede',
+  red_hoerer_under: 'Tilføjede, hvad et gods hører under',
+  red_ikke_samme_som: 'Markerede to personer som ikke samme person',
+  red_kopier_ejerforhold: 'Kopierede et ejerforhold',
+  red_opdater_media: 'Rettede oplysninger om et billede',
+  red_opret_estate: 'Oprettede et gods',
+  red_opret_fakta: 'Tilføjede en oplysning',
+  red_opret_kilde: 'Oprettede en kilde',
+  red_opret_person: 'Oprettede en person',
+  red_opret_story: 'Oprettede en historie',
+  red_opret_union: 'Oprettede en familie',
+  red_rediger_story: 'Rettede en historie',
+  red_relation: 'Tilføjede en forbindelse',
+  red_ret_ejerforhold: 'Rettede et ejerforhold',
+  red_ret_ocr_felt: 'Tog stilling til en mulig læsefejl fra bogen',
+  red_ret_ocr_paastand: 'Rettede en læsefejl fra bogen',
+  red_saet_estate: 'Rettede et gods',
+  red_saet_portraet: 'Ændrede valget af portræt',
+  red_saet_vaaben: 'Ændrede valget af våben',
+  red_saet_vaabenmaerke: 'Ændrede valget af våbenmærke',
+  red_samme_som: 'Markerede to personer som samme person',
+  red_sammenlaeg_estate: 'Lagde to godser sammen',
+  red_set_familie_konfidens: 'Ændrede sikkerheden på en familieforbindelse',
+  red_set_familie_ordinal: 'Ændrede rækkefølgen i en familie',
+  red_set_feed_pin: 'Ændrede en redaktionel markering i feedet',
+  red_set_haendelse_status: 'Ændrede en hændelses status',
+  red_set_koen: 'Rettede en persons køn',
+  red_set_konklusion: 'Bekræftede eller ændrede en konklusion',
+  red_set_levende: 'Ændrede, om en person er levende',
+  red_set_media_rettigheder: 'Ændrede rettigheder eller synlighed for et billede',
+  red_set_privat: 'Ændrede, om en person er privat',
+  red_set_story_kilder: 'Ændrede kilderne til en historie',
+  red_set_story_status: 'Ændrede en histories status',
+  red_slet_familie_link: 'Slettede en familieforbindelse',
+  red_slet_medierelation_uden_evidens: 'Fjernede et billedes tilknytning',
+  red_slet_oplysning: 'Slettede en oplysning',
+  red_slet_relation: 'Slettede en forbindelse',
+  red_slet_sted: 'Slettede et sted',
+  red_slet_story: 'Slettede en historie',
+  red_tilbagetraek_fakta: 'Trak en oplysning tilbage',
+  red_tilfoej_barn: 'Tilføjede et barn',
+  red_tilfoej_ejerforhold: 'Tilføjede et ejerforhold',
+  red_tilfoej_foraeldre_paastand: 'Tilføjede en oplysning om forældre',
+  red_tilfoej_oplysning: 'Tilføjede en oplysning',
+  red_tilfoej_partner: 'Tilføjede en partner',
+  red_tilfoej_relation: 'Tilføjede en forbindelse',
+  red_udrens_media: 'Slettede et billede endeligt',
+  red_upload_media: 'Uploadede et billede',
+  red_upsert_fakta: 'Ændrede en oplysning',
+  red_upsert_narrativ: 'Ændrede en tekst eller dens sidetal',
+  red_vaelg_foraeldre: 'Valgte, hvilke forældre der gælder',
+  sted_flyt_fakta: 'Knyttede oplysninger til et sted eller stednavn',
+  sted_navneform_detalje: 'Rettede detaljen til et stednavn',
+  sted_opret: 'Oprettede et sted',
+  sted_ret: 'Rettede et sted',
+  sted_sammenlaeg: 'Lagde to steder sammen',
+};
+
 const STILLE_TEKST = 'Ændring af tekst';
 
 /** Den teksthændelse, sættet vises og fortrydes som: den fortrydelige, ellers den, der siger mest om, hvad der skete. */
@@ -174,7 +269,7 @@ function saetSaetning(s: HistorikSaet): string {
   if (s.reverterer_id !== null) return 'Fortrydelse af en tidligere ændring';
   if (s.handling === null) return 'Samlet ændring';
   if (s.handling === 'red_publicer_personer' || s.handling === 'red_publicer_udgave') return publiceretSaetning(s);
-  return 'Ændring';
+  return HISTORIK_HANDLINGER[s.handling] ?? 'Ændring';
 }
 
 /** Kildens egen historik har ingen linjer ved publicering; antallet læses af sættets person-poster. */
@@ -196,8 +291,8 @@ export function historikTekst(s: HistorikSaet): { overskrift: string; linjer: st
   const tekster: string[] = [];
   for (const l of s.linjer) {
     const t = historikLinje(l);
-    // Bredde og længde i samme sæt er ét flyt af punktet.
-    if (t === 'Flyttede punktet på kortet' && tekster.includes(t)) continue;
+    // Bredde og længde i samme sæt er ét punkt.
+    if (PUNKT_TEKSTER.has(t) && tekster.includes(t)) continue;
     tekster.push(t);
   }
   const flere = Math.max(0, s.antal_linjer - s.linjer.length);

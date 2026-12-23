@@ -1,12 +1,12 @@
 import { kunIAeldreUdgave } from './kunIAeldreUdgave';
 import { postFrase, postSted } from './postMarkeringer';
-import type { Model } from './types';
+import type { FamilieModel } from './types';
 
 // kunISourceIds: de udgaver (source-id), barnet står i — personsiden gør navnet til et link, når en af dem er valgt.
 export type KunIAeldreTekst = { maerke: string; forklaring: string; linje: string; kunISourceIds: string[]; fejl?: boolean; rigtigId?: string };
 
 // En nulevende står også i den nyere udgave (projektejeren 2026-11-21): aldrig »kun i« for en levende.
-export function kunIAeldreTekst(model: Model, personId: string): KunIAeldreTekst | null {
+export function kunIAeldreTekst(model: FamilieModel, personId: string): KunIAeldreTekst | null {
   if (model.byId[personId]?.levende) return null;
   const fejl = fejlTekst(model, personId);
   if (fejl) return fejl;
@@ -28,11 +28,11 @@ export function kunIAeldreTekst(model: Model, personId: string): KunIAeldreTekst
 // #541: en fejlpost_af-markering mellem to rækker, der IKKE er samme person i modellen (X = fejlen, Y = den rigtige).
 type FejlPar = { label: string; sourceId: string; x: string; y: string; stedX: string; stedY: string; frasX: string };
 
-function kanon(model: Model, id: string): string {
+function kanon(model: FamilieModel, id: string): string {
   return model.canonicalIdById?.[id] ?? id;
 }
 
-function fejlPar(model: Model, fra: string, til: string): FejlPar | null {
+function fejlPar(model: FamilieModel, fra: string, til: string): FejlPar | null {
   const kx = model.koordinatForPersonRaekke?.[fra];
   const ky = model.koordinatForPersonRaekke?.[til];
   if (!kx || !ky || kx.sourceId !== ky.sourceId) return null;
@@ -44,14 +44,14 @@ function fejlPar(model: Model, fra: string, til: string): FejlPar | null {
   return { label, sourceId: kx.sourceId, x: kanon(model, fra), y: kanon(model, til), stedX, stedY, frasX };
 }
 
-function pronomen(model: Model, id: string): string {
+function pronomen(model: FamilieModel, id: string): string {
   const koen = model.byId[id]?.koen;
   return koen === 'mand' ? 'ham' : koen === 'kvinde' ? 'hende' : 'personen';
 }
 
-const foedt = (model: Model, id: string): number | null => model.byId[id]?.born ?? null;
+const foedt = (model: FamilieModel, id: string): number | null => model.byId[id]?.born ?? null;
 
-function fejlTekst(model: Model, personId: string): KunIAeldreTekst | null {
+function fejlTekst(model: FamilieModel, personId: string): KunIAeldreTekst | null {
   for (const m of model.postMarkeringer ?? []) {
     if (m.rolle !== 'fejlpost_af') continue;
     const p = fejlPar(model, m.fra, m.til);
@@ -65,7 +65,7 @@ function fejlTekst(model: Model, personId: string): KunIAeldreTekst | null {
   return null;
 }
 
-export function fejlpostSpejl(model: Model, personId: string): { tekst: string; fejlId: string }[] {
+export function fejlpostSpejl(model: FamilieModel, personId: string): { tekst: string; fejlId: string }[] {
   const ud: { tekst: string; fejlId: string }[] = [];
   const set = new Set<string>();  // én linje pr. fejlpost (to medlemsrækker gav ellers samme linje og React-nøgle to gange)
   for (const m of model.postMarkeringer ?? []) {

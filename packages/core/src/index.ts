@@ -16,8 +16,10 @@ export type { BedreMaal, LaeserVirkning, NyPaastand } from './redaktionSvar';
 export * from './placementCoordinates';
 export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
 export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, PersonFactView } from './personFacts';
-export { byggRedaktionsLinjer, byggUdgaveFakta, ogsaaSomTekst, stedForFaktaFraRaekker, udgaveForRaekker, udgaverKunMedStedfakta, udgaverMedFakta } from './editionFacts';
-export type { KunIUdgave, OgsaaSom, RedaktionsLinje, Rettemaal, StedForFakta, StedForFaktum, StedMaal, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+export { byggUdgaveFakta, ogsaaSomTekst, stedForFaktaFraRaekker, udgaveForRaekker, udgaverKunMedStedfakta, udgaverMedFakta } from './editionFacts';
+export type { KunIUdgave, OgsaaSom, StedForFakta, StedForFaktum, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+export { byggRedaktionsLinjer } from './redaktionsLinjer';
+export type { RedaktionsLinje, Rettemaal, StedMaal } from './redaktionsLinjer';
 export * from './editionSelector';
 export * from './factEquality';
 export { erRelativDato, oploesRelativDato } from './relativeDates';
@@ -84,6 +86,7 @@ export type {
   ModelPerson,
   ModelIndexes,
   Model,
+  FamilieModel,
   Lineage,
   SourceRef,
   LinjeEntry,
