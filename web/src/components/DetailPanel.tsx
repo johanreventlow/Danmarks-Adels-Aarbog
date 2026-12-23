@@ -27,10 +27,10 @@ export function godsResume(navne: string[], n = GODSER_I_RESUME): string {
   return `Besiddelser: ${viste.slice(0, -1).join(', ')} og ${viste[viste.length - 1]}.`;
 }
 
-export function DetailPanel({ model, focusId, detail, backName, onBack, onClose, onRelate }: {
+export function DetailPanel({ model, focusId, detail, backName, onBack, onClose, onRelate, onRetry }: {
   model: Model; focusId: string; detail: SideDetalje | null;
   backName: string | null; onBack: () => void; onClose?: () => void;
-  onRelate: () => void;
+  onRelate: () => void; onRetry?: () => void; // onRetry: hent personens oplysninger igen
 }) {
   const v = usePersonVisning(model, focusId, detail);
   const [billedFejl, setBilledFejl] = useState<string | null>(null);
@@ -43,6 +43,10 @@ export function DetailPanel({ model, focusId, detail, backName, onBack, onClose,
   const etiket = [slaegt?.navn, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
   const portraet = v.portrait?.url && billedFejl !== v.portrait.id ? v.portrait : null;
   const resume = [p.title ? `${p.title}.` : '', detail ? godsResume(v.godser.map((g) => g.navn)) : ''].filter(Boolean).join(' ');
+
+  // Besiddelsernes navne kan komme efter teksten (#622): så siges det, at de er på vej eller ikke kunne hentes.
+  const godserFejl = v.godserUdenNavn > 0 && !!detail?.navneFejl;
+  const henter = detail === null || (v.godserUdenNavn > 0 && !godserFejl);
 
   return (
     <aside aria-label={`Kort om ${p.name}`} data-scroll
@@ -72,7 +76,12 @@ export function DetailPanel({ model, focusId, detail, backName, onBack, onClose,
         <h2 style={{ margin: 0, fontFamily: T.serif, fontSize: 28, fontWeight: 600, lineHeight: 1.1, color: T.ink }}>{p.name}</h2>
         {p.years && <p style={{ margin: 0, fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{p.years}</p>}
         {resume && <p style={{ margin: 0, fontFamily: T.sans, fontSize: 14, lineHeight: '21px', color: T.inkSecondary }}>{resume}</p>}
-        {detail === null && <p role="status" style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>Henter …</p>}
+        {godserFejl && (
+          <p role="alert" style={{ margin: 0, fontFamily: T.sans, fontSize: 14, lineHeight: '21px', color: T.inkMuted }}>
+            Besiddelserne kunne ikke hentes.{onRetry && <>{' '}<button type="button" onClick={onRetry} style={tekstKnap}>Prøv igen</button></>}
+          </p>
+        )}
+        {henter && <p role="status" style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>Henter …</p>}
 
         <Link href={personPath(focusId)}
           style={{ display: 'flex', justifyContent: 'center', fontFamily: T.sans, fontSize: 14, lineHeight: '20px', fontWeight: 600, padding: '12px 18px', borderRadius: radius.field, background: T.bordeaux, color: T.onBordeaux, textDecoration: 'none' }}>

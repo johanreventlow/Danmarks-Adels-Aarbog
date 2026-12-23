@@ -1062,7 +1062,7 @@ export default function Folgesvend() {
           <DetailPanel
             model={model} focusId={focusId} detail={detail}
             backName={backName} onBack={() => window.history.back()} onClose={mode === 'tree' ? closeDetail : undefined}
-            onRelate={() => findSlaegtskab(focusId, null)}
+            onRelate={() => findSlaegtskab(focusId, null)} onRetry={() => setDetailForsoeg((n) => n + 1)}
           />
         ))}
       </div>

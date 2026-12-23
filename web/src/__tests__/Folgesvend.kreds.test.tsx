@@ -42,7 +42,9 @@ vi.mock('../components/PersonSide', () => ({
   )),
 }));
 vi.mock('../components/TreeView', () => ({ TreeView: ({ model }: { model: object | null }) => <div>{model ? 'Stamtræ med model' : 'Stamtræ henter'}</div> }));
-vi.mock('../components/DetailPanel', () => ({ DetailPanel: () => null }));
+vi.mock('../components/DetailPanel', () => ({
+  DetailPanel: (p: { detail: { navneFejl?: boolean } | null; onRetry?: () => void }) => (p.detail?.navneFejl ? <button type="button" onClick={p.onRetry}>prøv panelet igen</button> : null),
+}));
 
 import Folgesvend from '../Folgesvend';
 import { fuldModel } from '../test/fuldModel';
@@ -684,6 +686,14 @@ describe('ventetiden på rollen: »Henter …« står aldrig uden en udvej', () 
     await proev();
     expect([reload.mock.calls.length, kredsKald()]).toEqual([1, ['1']]);
   });
+});
+
+test('stamtræets panel: »Prøv igen« ved besiddelserne henter personens oplysninger igen', async () => {
+  mocks.fetchPersonDetail.mockResolvedValueOnce({ ...DETALJE, offices: null, estates: null, navneSenere: Promise.resolve({ offices: null, estates: null, navneFejl: true }) });
+  await start('/slaegt/reventlow/stamtrae?fokus=1');
+  await klik('prøv panelet igen');
+  expect(mocks.fetchPersonDetail).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button', { name: 'prøv panelet igen' })).toBeNull();
 });
 
 describe('kortet på kredsen', () => {
