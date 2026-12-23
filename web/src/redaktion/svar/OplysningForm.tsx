@@ -76,7 +76,7 @@ export function OplysningForm(p: SideProps & {
       vaerdi: skrevet && kladde.vaerdi !== kladde.start.vaerdi ? kladde.vaerdi : start.vaerdi,
       dato: skrevet && kladde.dato !== kladde.start.dato ? kladde.dato : start.dato });
     if (kladde && kladde.valgNr === p.valgNr) setAendret((a) => a ?? { foer: null });
-  });
+  }, [maal, kladde, p.valgNr]);
   const aktuel = maal && kladde?.noegle === maal.noegle && kladde.aftryk === maal.aftryk ? kladde : null;
 
   const skilt = maal !== null && erSkilt(maal);

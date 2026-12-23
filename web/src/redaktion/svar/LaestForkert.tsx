@@ -144,7 +144,7 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
     // Hentet igen med noget andet: det skrevne bliver stående, et urørt felt følger med.
     setKladde({ ...nu, tekst: kladde.tekst === kladde.start ? nu.start : kladde.tekst, bekraeft: false });
     setAendret((a) => a ?? { foer: null });
-  });
+  }, [nu, kladde, medbragt?.factId, medbragt?.dato, medbragt?.tekst, m?.maal.factId, form]);
   const aktuel = nu && kladde?.noegle === nu.noegle && kladde.aftryk === nu.aftryk ? kladde : null;
 
   const [personId, factId, assertionId, faktatype] = m ? [m.maal.personId, m.maal.factId, String(m.oplysning.assertionId), m.faktum.faktatype] : [];
