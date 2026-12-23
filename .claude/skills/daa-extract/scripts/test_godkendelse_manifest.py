@@ -264,12 +264,54 @@ def test_doedskort_nej_paa_et_bundet_medlem_stopper(persona):
     assert fejl.kode == "MANIFEST_IDENTITET_NEJ" and persona in str(fejl)
 
 
-def test_doedskort_nej_paa_en_ny_person_stopper_ikke():
+def _nej_alene(form):
+    """En hovedpost, der bliver sin egen person, med »nej« på dødskortet: gatens egen singleton, redaktørens »ny_person« på et kort og det sidste
+    medlem af en klynge, hvis andet medlem er taget ud."""
     gate, pakke = _pakke()
-    d = bim.doedsgrundlag("rygrad:p-1", [1950], False, 1906)
-    noegle = {"record_key": "rygrad:p-1", "klasse": "person_from_persona"}
-    pakke["afgoerelser"].append(_afg(noegle, bim.doedskort_sha(d, TEKST), "nej"))
-    assert not [r for r in _disp(gate, pakke, doedsgrundlag=[{"noegle": noegle, "grundlag": d, "tekster": TEKST}]) if r["art"] == "doedsgrundlag"]
+    persona = {"singleton": "rygrad:p-1", "kort": "rygrad:p-5", "rest": "rygrad:p-2"}[form]
+    doed, nej = _nej("rygrad:r-ud", persona)
+    mere = []
+    if form == "rest":
+        pakke["afgoerelser"].append(_kort_valg(gate, "rygrad:p-3", "opret_ikke"))
+        mere = [_nej("rygrad:r-3", "rygrad:p-3")[0]]
+    pakke["afgoerelser"].append(nej)
+    return gate, pakke, persona, [doed, *mere]
+
+
+@pytest.mark.parametrize("form", ["singleton", "kort", "rest"])
+def test_nej_paa_en_post_der_er_sin_egen_person_skal_afgoeres_foer_frysning(form):
+    """Uafhængigt review af e83fb713, fund 1: rækken ny_person uden dødsrække og hovedpostdisposition giver et hul, som først ses ved dækningen
+    efter S5-S7. Kortet åbnes i stedet nu, med det ene valg, der lukker hullet uden at gøre personen død."""
+    gate, pakke, persona, doed = _nej_alene(form)
+    e = _kode(lambda: _disp(gate, pakke, doedsgrundlag=doed))
+    assert (e.kode, e.art) == ("MANIFEST_KORT_AABENT", "identitet")
+    k = next(k for k in gate["klynger"] if persona in k["medlemmer"])
+    assert e.aabne_kort == [{"art": "identitet", "noegle": kg.persona_noegle(persona), "grund": f"identitet: {persona}: dødskortet er »nej«",
+                             "input_sha256": kg.persona_input_sha256(gate, k), "valg": ["opret_ikke"]}]
+    pakke["afgoerelser"] = [a for a in pakke["afgoerelser"] if a["noegle"] != e.aabne_kort[0]["noegle"]]
+    pakke["afgoerelser"].append(_afg(e.aabne_kort[0]["noegle"], e.aabne_kort[0]["input_sha256"], "opret_ikke"))
+    d = _disp(gate, pakke, doedsgrundlag=doed)
+    assert persona not in _ident(d) and not [r for r in d if r["art"] == "doedsgrundlag"]
+    assert {"art": "hovedpost", "noegle": "rygrad:r-ud", "vaerdi": {"grund": "ikke_oprettet"}} in d
+
+
+@pytest.mark.parametrize("grund", ["ikke_oprettet", "prod_person"])
+def test_nej_paa_en_post_med_redaktoerens_egen_disposition_kraever_intet_kort(grund):
+    gate, pakke, persona, doed = _nej_alene("singleton")
+    egen = _disp_element(art="hovedpost", noegle="rygrad:r-ud", valg=None, grund=grund)
+    d = _disp(gate, pakke, doedsgrundlag=doed, elementer=[egen])
+    assert [r["vaerdi"] for r in d if r["art"] == "hovedpost"] == [{"grund": grund}] and not [r for r in d if r["art"] == "doedsgrundlag"]
+
+
+def test_alle_nej_kort_vises_paa_en_gang():
+    """Et »nej« i en gate-dannet klynge og et på en singleton står i den samme liste, også når klyngen mangler en gyldig oprettelsespost."""
+    gate, pakke = _pakke()
+    a, nej_a = _nej("rygrad:r-ud", "rygrad:p-1")
+    b, nej_b = _nej("rygrad:r-3", "rygrad:p-3")
+    pakke["afgoerelser"] += [nej_a, nej_b]
+    for op in ({}, {KLYNGE_AB: "rygrad:p-2"}):
+        e = _kode(lambda: _disp(gate, pakke, doedsgrundlag=[a, b], oprettelsesposter=op))
+        assert [k["noegle"]["persona_key"] for k in e.aabne_kort] == ["rygrad:p-1", "rygrad:p-3"]
 
 
 @pytest.mark.parametrize("raekke", [

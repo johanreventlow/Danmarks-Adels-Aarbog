@@ -8,8 +8,9 @@
 -- kildens navn).
 -- `s3_manifester` er importens finaliserede S3-batches som [{batch_id, manifest_text_sha256}] (serverens egen S3-mængde, som
 -- import_godkendelse kræver; manifestteksten gemmes kun som sha, så driveren parrer batchene med de S3-manifester, den får som filer).
--- `stamtavle_personas` er importens egne hovedpost-personaer (persona_key uden '#') hvis record har en accepteret placering: driveren vælger
--- med dem klyngens oprettelsespost (B7: medlemmet med stamtavleplacering); gaten kender ikke placeringer.
+-- `stamtavle_personas` er importens egne hovedpost-personaer (persona_key uden '#') hvis record har præcis én accepteret placering: driveren
+-- vælger med dem klyngens oprettelsespost (B7: medlemmet med stamtavleplacering); gaten kender ikke placeringer. Med to placeringer opretter S5 ikke
+-- posten (udvaelg_person_from_persona.sql kræver én), så driveren viser den som et hul, før godkendelsen fryses.
 -- `huller` er det i dækningsgaten (private.import_daekning), som kun hovedgodkendelsens dispositioner kan lukke; samme mængde og samme
 -- markørregel (private.aegteskab_markoerer): alle importens egne poster (også slægtsteksterne) uden hovedpost-persona (`uden_person`) eller uden
 -- klausuler (`uden_klausuler`), og pr. forekomst de `frie` ægteskabsmarkører, dvs. dem uden et ikke-afvist forslag på klausulen. `klausuler` er
@@ -52,7 +53,7 @@ pl AS (SELECT sp.persona_key
         WHERE sp.source_id = (SELECT source_id FROM i) AND left(sp.persona_key, length(pr.praefiks)) = pr.praefiks AND position('#' IN sp.persona_key) = 0
           AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'private.source_persona'
                          AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', sp.id))
-          AND EXISTS (SELECT 1 FROM private.source_record_placement_current c WHERE c.source_record_id = r.id AND c.decision_status = 'accepted')),
+          AND (SELECT count(*) FROM private.source_record_placement_current c WHERE c.source_record_id = r.id AND c.decision_status = 'accepted') = 1),
 s AS (SELECT p.noegle AS record_key,
              (SELECT array_agg(DISTINCT sl.slug ORDER BY sl.slug) FROM public.lineage_scheme ls JOIN public.slaegt sl ON sl.id = ls.slaegt_id
                WHERE ls.source_id = (SELECT source_id FROM i)

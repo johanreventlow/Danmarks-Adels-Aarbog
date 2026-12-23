@@ -1626,7 +1626,7 @@ class _Rygrad:
         if fil_fejl is not None:
             raise fil_fejl
         self.tjek_maalpersoner(dispositioner)
-        self.tjek_huller(data["huller"], dispositioner)
+        self.tjek_huller(data, dispositioner)
         self.grundlag[GODKENDELSE_GRUNDLAG] = {"udvaelg": data, "par": inp["par"]}
         s3 = self.s3_manifester(data["s3_manifester"])
         sha = package_sha256(self.pakke_a)
@@ -1647,23 +1647,42 @@ class _Rygrad:
         beholdt = [d for d in dispositioner if not (d["art"] == "aegteskab" and d["vaerdi"] == bim.VIELSE_JA)]
         return beholdt, len(dispositioner) - len(beholdt)
 
-    def tjek_huller(self, huller: list, raekker: list) -> None:
+    @staticmethod
+    def _uden_udfald(data: dict, raekker: list) -> list:
+        """record_key for de hovedposter, der hverken bliver oprettet, bundet eller disponeret. Reglen er S5's (udvaelg_person_from_persona.sql):
+        posten oprettes kun med identiteten ny_person eller som klyngens oprettelsespost, med dødsreglen eller et dødskort og med præcis én
+        stamtavleplacering eller en slægtsrække. Et kort_samme og et klyngemedlem bindes af identitetsreglen."""
+        ved = {(d["art"], d["noegle"]): d["vaerdi"] for d in raekker}
+        ud = []
+        for d in data["doedsgrundlag"]:
+            persona, rk = d["grundlag"]["persona_key"], d["noegle"]["record_key"]
+            ident = ved.get(("identitet", persona), {})
+            bindes = ident.get("grundlag") == "kort_samme" or (ident.get("grundlag") == "klynge" and ident["oprettelsespost"] != persona)
+            oprettes = bool(ident) and (d["grundlag"]["regel_opfyldt"] or ("doedsgrundlag", rk) in ved) and (
+                persona in data["stamtavle_personas"] or ("slaegt", rk) in ved)
+            if ("hovedpost", rk) not in ved and not bindes and not oprettes:
+                ud.append(rk)
+        return ud
+
+    def tjek_huller(self, data: dict, raekker: list) -> None:
         """De dækningshuller, kun hovedgodkendelsen kan lukke, vises, før den fryses: gaten kommer først efter S5-S7, og godkendelsen kan ikke
         ændres, så et hul dér koster fortryd og kørsel 2. Reglerne er import_daeknings: en hovedpostdisposition lukker hovedposten, `ikke_oprettet`
         også postens ægteskaber og klausuler, og en klausuldisposition højst forekomstens frie markører. Vielserne med forslag afgøres i pakken
         eller tillægget og er ikke med. Uddata har kun nøgler; klausulerne står i en privat fil."""
         hovedpost = {d["noegle"]: d["vaerdi"]["grund"] for d in raekker if d["art"] == "hovedpost"}
         klausul = {d["noegle"]: d["vaerdi"]["daekker"] for d in raekker if d["art"] == "aegteskab" and d["noegle"].startswith("klausul:")}
-        aabne, tekster = [], []
+        svar = lambda rk: [{"praedikat": "hovedpost", "noegle": rk, "valg": ["ikke_oprettet"]}]  # noqa: E731
+        aabne, tekster, huller = [], [], data["huller"]
+        uden_person = {h["record_key"] for h in huller if h["uden_person"]}
+        aabne += [{"record_key": rk, "art": "hovedpost", "hul": 1, "svar": svar(rk)} for rk in self._uden_udfald(data, raekker) if rk not in uden_person]
         for h in huller:
             rk = h["record_key"]
             if hovedpost.get(rk) == "ikke_oprettet":
                 continue
-            opret_ikke = [{"praedikat": "hovedpost", "noegle": rk, "valg": ["ikke_oprettet"]}]
             if h["uden_person"] and rk not in hovedpost:
-                aabne.append({"record_key": rk, "art": "hovedpost", "hul": 1, "svar": opret_ikke})
+                aabne.append({"record_key": rk, "art": "hovedpost", "hul": 1, "svar": svar(rk)})
             if h["uden_klausuler"]:
-                aabne.append({"record_key": rk, "art": "klausuler", "hul": 1, "svar": opret_ikke})
+                aabne.append({"record_key": rk, "art": "klausuler", "hul": 1, "svar": svar(rk)})
             frie = [(f, f["frie"] - min(f["frie"], klausul.get("klausul:" + f["occurrence_key"], 0))) for f in h["forekomster"]]
             frie = [(f, n) for f, n in frie if n > 0]
             if frie:

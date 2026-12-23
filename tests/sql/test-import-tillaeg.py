@@ -37,7 +37,7 @@ KILDE = "1"   #: fixturernes -990061 skrives om til et positivt kilde-id (reimpo
 RYGRAD_ID, RELATION_ID = "tillaeg-rygrad-v1", "tillaeg-relation-persona-v1"
 #: Ægtefællernes fødselsår. Udtrækkets v3-profil læser ikke årstal (birth_raw er altid null), men writeren tager imod dem; de sættes her for at
 #: få både dem, dødsreglen dækker, og dem, der kræver et dødskort.
-FOEDT = {"va": "1702", "rb": "1704", "dc": "1706", "ed": "1850", "il": "1712", "al": "1718"}
+FOEDT = {"va": "1702", "rb": "1704", "dc": "1706", "ed": "1850", "il": "1712", "al": "1718", "nb": "1720"}
 LOKAL = False   #: kør gennem --lokal-kopi (sættes af miljoe())
 
 
@@ -606,6 +606,31 @@ def forloeb_huller(b, t0, tmp):
     ok("to forslag med samme citat parkeres af udtrækket: hullet ses først ved dækningen, og én disposition i hovedgodkendelsen lukker det")
 
 
+def forloeb_nej(b, t0, tmp):
+    """Uafhængigt review af e83fb713, fund 1: »nej« på dødskortet for en hovedpost, der er sin egen person, afgøres, før hovedgodkendelsen fryses, og
+    kæden når til en skrevet import i kørsel 1, uden at personen eller hendes ægtefælle bliver oprettet."""
+    print("»nej« på en hovedpost, der er sin egen person", flush=True)
+    k = Kaede(b.kopi(t0, "nej1"), tmp / "nej1", "nej")
+    foer = tal(k.db, "SELECT count(*) FROM person")
+    k.svar(kort(koer(k, "venter_paa_doedsgrundlag", "godkendelse"), "nb")["nb"], "nej")
+    k.svar(kort(koer(k, "venter_paa_disposition", "godkendelse"), "up")["up"], "tillaeg-5")
+    c = kort(koer(k, "venter_paa_identitet", "godkendelse"), "nb")["nb"]
+    krav(c["valg"] == ["opret_ikke"] and dispositioner(k, "hovedpost") == {} and not list((k.mappe / "rygrad" / "k1").glob("*godkendelse*")),
+         f"»nej« er ikke afgjort før frysningen: {c['valg']}")
+    k.svar(c, "opret_ikke")
+    koer(k, "stoppet", "relationspersona")
+    krav(dispositioner(k, "hovedpost") == {k.poster["nb"]["key"]: {"grund": "ikke_oprettet"}} and dispositioner(k, "doedsgrundlag") == {}
+         and set(dispositioner(k, "identitet")) == {k.persona("oa"), k.persona("up")}, "hovedgodkendelsens rækker")
+    k.udtraek()
+    r = koer(k, "faerdig")
+    krav(next(t for t in r["trin"] if t["navn"] == "tillaeg")["status"] == "trin_tomt", "den udtagne posts ægtefælle er nået til tillægget")
+    krav(k.koersel() == 1 and psql(k.db, f"SELECT status FROM private.creation_import WHERE id='{k.import_id}'") == "skrevet", "importen er ikke skrevet i kørsel 1")
+    krav(tal(k.db, f"SELECT count(*) FROM private.import_daekning('{k.import_id}') WHERE hul>0") == 0, "dækningen har huller")
+    krav(person(k, "nb") is None and person(k, "nb", True) is None and person(k, "oa") and person(k, "up")
+         and tal(k.db, "SELECT count(*) FROM person") == foer + 2, "der er oprettet andre end de to almindelige poster")
+    ok("»nej« på en hovedpost uden klynge: afgjort før frysningen, dækningen er fuld i kørsel 1, og hverken hun eller ægtefællen er oprettet")
+
+
 def tilstand_er_bundet(k, b):
     """Kædemappen må ikke bruges mod en anden base (heller ikke en nøjagtig kopi i samme klynge) eller i en anden kørselsform."""
     global LOKAL
@@ -649,7 +674,7 @@ def forloeb_tom(b, t0, tmp):
 def main():
     krav(len(sys.argv) >= 3, "brug: test-import-tillaeg.py <skabelonbase> <præfiks> [forløb ...]")
     miljoe()
-    alle = {"tom": forloeb_tom, "huller": forloeb_huller, "fuld": forloeb_fuld}
+    alle = {"tom": forloeb_tom, "nej": forloeb_nej, "huller": forloeb_huller, "fuld": forloeb_fuld}
     b = Baser(sys.argv[2])
     tmp = Path(tempfile.mkdtemp(prefix="tillaeg-"))
     try:
@@ -658,7 +683,7 @@ def main():
         for navn in sys.argv[3:] or alle:
             alle[navn](b, t0, tmp)
         svar = json.dumps(UDDATA, ensure_ascii=False)
-        krav(not re.search(r"Fyrreskov|Havnegaard|Alfadal|Kornblomst|Malurth|Nøddebo|Lindeskov|opdigtet frue|Gift med|† 1850|g\. m\.", svar), "bogens tekst står i driverens uddata")
+        krav(not re.search(r"Fyrreskov|Pilegaard|Birkemose|Havnegaard|Alfadal|Kornblomst|Malurth|Nøddebo|Lindeskov|opdigtet frue|Gift med|† 1850|g\. m\.", svar), "bogens tekst står i driverens uddata")
         ok("bogens tekst står ikke i driverens uddata")
     finally:
         if os.environ.get("TILLAEG_BEHOLD"):

@@ -1609,6 +1609,39 @@ def test_maalpersonen_kontrolleres_igen_foer_en_frossen_godkendelse_skrives(tmp_
     assert res["fejl"].startswith("KAEDE_MAALPERSON_IKKE_AFDOED") and runner.anvendte() == []
 
 
+def test_nej_paa_hovedpostens_doedskort_afgoeres_foer_godkendelsen_fryses(tmp_path):
+    """Uafhængigt review af e83fb713, fund 1: posten er sin egen person (ikke i en klynge)."""
+    g = Grundlag(tmp_path)
+    g.svar("nej")
+    res = g.koer()
+    assert res["status"] == "venter_paa_identitet" and res["stoppet_ved"] == "godkendelse", res
+    kort, = res["aabne_kort"]
+    assert kort["valg"] == ["opret_ikke"] and g.runner.kald == [] and not list(_frossen(tmp_path).glob("*godkendelse*"))
+    g.svar("nej", "test-a", g.m.kort_afg(kort["noegle"], kort["input_sha256"], "opret_ikke"))
+    assert g.koer()["status"] == "venter_paa_autorisation"
+    rk = read(_frossen(tmp_path) / "01-godkendelse.json")["operations"][0]["dispositioner"]
+    assert rk == [{"art": "hovedpost", "noegle": "rygrad:r-1", "vaerdi": {"grund": "ikke_oprettet"}}]
+
+
+@pytest.mark.parametrize("placeret, slaegt, disponeret, aaben", [
+    (True, False, False, False), (False, True, False, False), (False, False, True, False), (False, False, False, True)])
+def test_en_hovedpost_s5_ikke_kan_oprette_vises_foer_godkendelsen_fryses(tmp_path, placeret, slaegt, disponeret, aaben):
+    """S5 opretter kun en post med præcis én stamtavleplacering eller en slægtsrække; ellers udelades den (`udeladt`), og hullet ville først ses ved
+    dækningen. Uden en slægt i importen stilles der heller ikke et slægtskort."""
+    g = Grundlag(tmp_path)
+    g.over = {"stamtavle_personas": ["rygrad:p-1"] if placeret else [], **({} if slaegt else {"slaegt": []})}
+    if disponeret:
+        g.m.godkendelse_input = g.m.inp("g-disp.json", {"par": [], "navnepar": [], "disposition": [
+            rc.disposition_element("hovedpost", "rygrad:r-1", "ikke_oprettet")]})
+        g.svar("afdoed", "test-a", _disp_afg(g.m, "rygrad:r-1", "ikke_oprettet", "hovedpost"))
+    res = g.koer()
+    assert res["status"] == ("venter_paa_daekning" if aaben else "venter_paa_autorisation"), res
+    if aaben:
+        assert res["aabne_kort"] == [{"record_key": "rygrad:r-1", "art": "hovedpost", "hul": 1,
+                                      "svar": [{"praedikat": "hovedpost", "noegle": "rygrad:r-1", "valg": ["ikke_oprettet"]}]}]
+        assert g.runner.kald == [] and not list(_frossen(tmp_path).glob("*godkendelse*"))
+
+
 def _hul(rk="gn/1", uden_person=False, uden_klausuler=False, *forekomster):
     return {"record_key": rk, "uden_person": uden_person, "uden_klausuler": uden_klausuler,
             "forekomster": [{"occurrence_key": o, "frie": n, "klausuler": ["hemmelig: Gift med NN."]} for o, n in forekomster]}

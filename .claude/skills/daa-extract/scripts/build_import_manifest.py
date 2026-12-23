@@ -1486,8 +1486,9 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     er MANIFEST_DISPOSITION_DUBLET. Ingen række bygges af et åbent kort.
 
     En post, redaktøren har taget ud (`opret_ikke` på identitetskortet), får ingen identitets-, døds- eller slægtsrække, men dispositionen
-    hovedpost `ikke_oprettet`, så hullet i dækningen er lukket af samme valg. Et »nej« på dødskortet for et medlem af en klynge, gaten selv har
-    dannet, åbner identitetskortet med netop det valg."""
+    hovedpost `ikke_oprettet`, så hullet i dækningen er lukket af samme valg. Et »nej« på dødskortet åbner identitetskortet med netop det valg,
+    både for et medlem af en klynge, gaten selv har dannet, og for en post, der er sin egen person (medmindre redaktøren selv har disponeret
+    hovedposten): S5 opretter den ikke, så hullet ville ellers først ses ved dækningen, når godkendelsen ikke kan ændres."""
     validate_package(pakke)
     _grundlag_krav(rp._doedsgraense_ok(doedsgraense), "doedsgraense (fra profilen) er ugyldig", kode="MANIFEST_PROFIL_UGYLDIG")
     # En klynge uden gyldig oprettelsespost meldes først efter dødskortene: er et medlem »nej«, er vejen ud at tage det ud af klyngen.
@@ -1501,7 +1502,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     ude = udtagne_personaer(gate, pakke)
     ude_poster: dict[str, str] = {}   # persona_key -> record_key for de udtagne
     aabne: list[dict] = []   # M2: alle åbne kort samles, så menneskets svar nævner dem alle (med den input_sha256, afgørelsen skal bære)
-    nej: set[str] = set()    # personaer, hvis dødskort er besvaret »nej«
+    nej: dict[str, str] = {}   # persona_key -> record_key for dem, hvis dødskort er besvaret »nej«
     for d in doedsgrundlag:
         felt = "record_key" if "record_key" in d["noegle"] else "persona_key"
         _grundlag_krav(set(d) == {"noegle", "grundlag", "tekster"} and set(d["noegle"]) == {felt, "klasse"} and d["noegle"]["klasse"] == "person_from_persona"
@@ -1522,7 +1523,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
                           "input_sha256": kort_sha, "valg": ["afdoed", *sorted(spring_valg("person_from_persona"))]})
             continue
         if a["valg"] in spring_valg("person_from_persona"):
-            nej.add(d["grundlag"]["persona_key"])
+            nej[d["grundlag"]["persona_key"]] = d["noegle"][felt]
             continue
         # Fejlene nævner aldrig svaret selv: det er fri tekst, og kædens rapport skrives til stdout.
         _grundlag_krav(a["valg"] == "afdoed", f"dødskortet {d['noegle'][felt]}: svaret skal være et af "
@@ -1551,27 +1552,36 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         egne = [k for k in aabne if k["art"] == art]
         raise ManifestFejl("MANIFEST_KORT_AABENT", f"{art}: {len(egne)} åbne kort, første {egne[0]['grund'].split(': ', 1)[1]}",
                            art=art, aabne_kort=egne)
-    # Fund 3: en klynge eller et kort_samme binder personaen til en person, der oprettes (eller findes) som afdød; serveren ser ikke på
-    # medlemmets eget dødskort. Et »nej« for et bundet medlem stopper derfor, i stedet for blot at udelade dødsrækken.
-    bundet_nej = sorted(r["noegle"] for r in rk
-                        if r["art"] == "identitet" and r["vaerdi"]["grundlag"] != "ny_person" and r["noegle"] in nej)
-    klynger = dict(kg.alle_personer(gate))
-    dannet = [m for m in (bundet_nej if uden_post is None else sorted(nej)) if kg.gatens_valg(klynger[m], "A") == "klynge"
-              and len(set(klynger[m]["medlemmer"]) - ude) > 1]
-    if dannet:   # gaten har dannet klyngen, ikke redaktøren: kortet lader posten tages ud, uden at svaret skal ændres til »afdoed«
-        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(dannet)} medlemmer af en klynge har dødskortet »nej«, første {dannet[0]}",
-                           art="identitet", aabne_kort=[_udtagningskort(gate, m, klynger[m]) for m in dannet])
-    if uden_post is not None:
-        raise uden_post
-    if bundet_nej:
-        raise ManifestFejl("MANIFEST_IDENTITET_NEJ", f"{len(bundet_nej)} personaer med dødskortet »nej« er valgt til en klynge eller kort_samme "
-                                                     f"og må ikke bindes (vælg ny_person eller opret_ikke), fx {', '.join(bundet_nej[:3])}")
+    egne_disp = []   # redaktørens egne dispositioner
     for e in elementer:
         _grundlag_krav(isinstance(e, dict) and e.get("dependency_class") == "disposition" and isinstance(e.get("grundlag"), dict),
                        "disposition-element er ugyldigt")
-        raekke = (byg_klausul_disposition if "occurrence_key" in e["grundlag"] else byg_disposition)(e, None, {})
-        if raekke not in udtaget:   # redaktørens egen, ens disposition for en udtaget post er den samme række
-            rk.append(raekke)
+        egne_disp.append((byg_klausul_disposition if "occurrence_key" in e["grundlag"] else byg_disposition)(e, None, {}))
+    disponeret = {r["noegle"] for r in egne_disp if r["art"] == "hovedpost"}
+    klynger = dict(kg.alle_personer(gate))
+
+    def skal_ud(m: str) -> bool:
+        """En »nej«-post, der kun kan tages ud: gaten har sat den i en klynge med andre, eller den er sin egen person uden disposition."""
+        k = klynger[m]
+        gatens_klynge = kg.gatens_valg(k, "A") == "klynge"
+        if gatens_klynge and len(set(k["medlemmer"]) - ude) > 1:
+            return True
+        return (gatens_klynge or kg.afgjort_valg(gate, pakke, m, k) == "ny_person") and nej[m] not in disponeret
+
+    ud = [m for m in sorted(nej) if m in klynger and skal_ud(m)]
+    if ud:   # kortet lader posten tages ud, uden at svaret skal ændres til »afdoed«
+        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(ud)} poster har dødskortet »nej« og må ikke oprettes eller bindes, første {ud[0]}",
+                           art="identitet", aabne_kort=[_udtagningskort(gate, m, klynger[m]) for m in ud])
+    if uden_post is not None:
+        raise uden_post
+    # Fund 3: en klynge eller et kort_samme, redaktøren selv har valgt, binder personaen til en person, der oprettes (eller findes) som afdød;
+    # serveren ser ikke på medlemmets eget dødskort. Et »nej« stopper derfor, i stedet for blot at udelade dødsrækken.
+    bundet_nej = sorted(r["noegle"] for r in rk
+                        if r["art"] == "identitet" and r["vaerdi"]["grundlag"] != "ny_person" and r["noegle"] in nej)
+    if bundet_nej:
+        raise ManifestFejl("MANIFEST_IDENTITET_NEJ", f"{len(bundet_nej)} personaer med dødskortet »nej« er valgt til en klynge eller kort_samme "
+                                                     f"og må ikke bindes (vælg opret_ikke), fx {', '.join(bundet_nej[:3])}")
+    rk.extend(r for r in egne_disp if r not in udtaget)   # redaktørens egen, ens disposition for en udtaget post er den samme række
     rk.extend(udtaget)
     # Fund 2: parrene har ingen kort og kontrolleres ikke mod pakken; andre arter må ikke kunne komme ind ad den vej.
     _grundlag_krav(all(isinstance(p, dict) and p.get("art") == "foraeldre_par" for p in par), "par må kun bære foraeldre_par")

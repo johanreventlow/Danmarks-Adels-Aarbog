@@ -580,8 +580,11 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 - **Reviewfund i importkæden (22/12; numrene er dommens, ikke dem fra Codex' #786-runde).** Ingen DDL; serverdelen er i prod (§108).
   - **1:** R's S5-gren nøgler `person_id_map` på payloadens `record_key` (S5 rullede tilbage på første person). Alle tolv fixturer køres nu gennem `execute_reimport`.
   - **2:** `par` må kun bære `foraeldre_par` (`KAEDE_GODKENDELSE_INPUT_UGYLDIG` i driveren, `MANIFEST_GRUNDLAG_UGYLDIG` i byggeren).
-  - **3 (Python):** dødskortet »nej« for et medlem af en klynge eller `kort_samme` stopper med **`MANIFEST_IDENTITET_NEJ`**. Vejen ud er »afdoed«, eller for et
-    `kort_samme`-medlem identitetsvalget `ny_person`. En klynge, gaten har dannet selv, får kortvalget `opret_ikke` (tillægstrinnet nedenfor).
+  - **3 (Python):** dødskortet »nej« for et medlem af en klynge eller `kort_samme` stopper med **`MANIFEST_IDENTITET_NEJ`**. Vejen ud er »afdoed« eller
+    identitetsvalget `opret_ikke`. En klynge, gaten har dannet selv, får kortvalget `opret_ikke` (tillægstrinnet nedenfor), og det gør også en post, der er sin
+    egen person (review af e83fb713, fund 1), medmindre redaktøren selv har disponeret hovedposten: S5 opretter den ikke, så hullet sås ellers først ved
+    dækningen. Driveren kontrollerer desuden hver hovedpost før frysningen: oprettet, bundet eller disponeret, ellers `venter_paa_daekning` (fx en post uden
+    placering og uden slægt i importen, eller med to placeringer).
   - **5:** led A var dækket af `tjek_kandidatgrundlag` (nu med `-v led=A`). Led B får kontrollen sammen med tillægstrinnet.
   - **6:** `udvaelg_membership_create.sql` binder »har allerede medlemskab« til personen, så kørsel 2 får medlemskaberne.
   - **7:** `byg_relationspersona_manifest.py` medtager kun relationer på importens egne poster (`record_persona_create` i L1a-previewet). Ny, krævet

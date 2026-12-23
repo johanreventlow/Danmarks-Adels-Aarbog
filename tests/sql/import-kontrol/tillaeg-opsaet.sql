@@ -143,4 +143,14 @@ SELECT 'dublet',(s->>'import')::uuid,s FROM pg_temp.tl_scenarie(4,$j$[
    "interps":[["person.name","Tora Østermark"],["person.birth","f. 1718"]],
    "vielser":[{"klausul":1,"raw":"g. m. Uffe Vesterlund eller Rolf Sønderby"},{"klausul":1,"raw":"g. m. Uffe Vesterlund eller Rolf Sønderby"}]}
 ]$j$::jsonb) s;
+-- Hovedposter, der er deres egen person (ikke i en klynge), men ikke må oprettes: »nej« på dødskortet (nb, med en vielse, ingen må nå), og en post
+-- uden stamtavleplacering (up, som slægtskortet kan bære); oa er en almindelig post.
+INSERT INTO public.tillaeg_test
+SELECT 'nej',(s->>'import')::uuid,s FROM pg_temp.tl_scenarie(5,$j$[
+  {"key":"nb","text":"Nanna Birkemose, f. 1840. g. m. Poul Pilegaard, f. 1720.","klausuler":["Nanna Birkemose, f. 1840.","g. m. Poul Pilegaard, f. 1720."],
+   "interps":[["person.name","Nanna Birkemose"],["person.birth","f. 1840"]],"vielser":[{"klausul":1,"raw":"g. m. Poul Pilegaard, f. 1720."}]},
+  {"key":"oa","text":"Oda Agersted, f. 1719.","klausuler":["Oda Agersted, f. 1719."],"interps":[["person.name","Oda Agersted"],["person.birth","f. 1719"]]},
+  {"key":"up","plac":"ingen","text":"Ulla Vandborg, f. 1721.","klausuler":["Ulla Vandborg, f. 1721."],
+   "interps":[["person.name","Ulla Vandborg"],["person.birth","f. 1721"]]}
+]$j$::jsonb) s;
 COMMIT;

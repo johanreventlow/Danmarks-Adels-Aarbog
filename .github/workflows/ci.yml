@@ -437,7 +437,7 @@ jobs:
             psql -X -q -v ON_ERROR_STOP=1 -d tillaeg_skabelon -f "$f" >/dev/null; done
           # To samtidige processer med hver sine baser: forløbene er uafhængige, og i rækkefølge tager de dobbelt så lang tid.
           python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_a fuld > tillaeg-fuld.log 2>&1 & fuld=$!
-          kode=0; python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_b tom huller || kode=1
+          kode=0; python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_b tom nej huller || kode=1
           wait "$fuld" || kode=1
           cat tillaeg-fuld.log; exit "$kode"
       # Scriptet skriver hvert trins fulde output til ci-out/<rækkefølge>/; kun
