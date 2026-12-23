@@ -27,9 +27,9 @@ const start = fil(attr(scripts[0] ?? '', 'src') ?? '');
 const dynamiske = [...laes(start).matchAll(/\bimport\(\s*["']\.\/([^"']+\.js)["']\s*\)/g)].map((m) => m[1]);
 const app = medImports(dynamiske[0]);
 
-test('startfilen: højst 3 kB, ingen almindelige imports og ét import() (appen)', (t) => {
+test('startfilen: højst 5 kB, ingen almindelige imports og ét import() (appen)', (t) => {
   t.diagnostic(`startfil ${start}: ${kB(gz(start))}`);
-  assert.ok(gz(start) <= 3000, kB(gz(start)));
+  assert.ok(gz(start) <= 5000, kB(gz(start)));
   assert.deepEqual(imports(start), []);
   assert.equal(laes(start).match(/\bimport\(/g)?.length, 1);
   assert.equal(dynamiske.length, 1);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { TABLE_FIXTURES, logIndSomRedaktoer, mockRedaktion, type RedMock } from './fixtures';
+import { personKreds, TABLE_FIXTURES, logIndSomRedaktoer, mockRedaktion, type RedMock } from './fixtures';
 
 // Routerens navigationsvagt (#552, web/src/router.ts) i en rigtig browser. Enhedstests kan ikke vise, hvad browserens egen
 // historik gør: et tilbage-tryk kan ikke afvises, kun gøres om (history.go), og det er asynkront. Her trykkes der rigtigt.
@@ -204,6 +204,7 @@ async function mockLaeser(page: Page): Promise<string[]> {
       return svar({ message: 'e2e: skrivning i en læserprøve' }, 500);
     }
     if (sti === 'rpc/narrative_record_contract_version') return svar(2);
+    if (sti === 'rpc/public_person_kreds') return svar(personKreds(route));
     if (sti.startsWith('rpc/red_')) { skrivekald.push(`rpc ${sti.slice(4)}`); return svar({ message: 'e2e' }, 500); }
     if (sti.startsWith('rpc/')) return svar([]);
     return svar(TABLE_FIXTURES[sti] ?? []);

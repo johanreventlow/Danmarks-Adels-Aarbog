@@ -27,6 +27,15 @@ Fixturerne i importtestene bygger nu spændet som eksporten: i postens tekst og 
 **Kendt rest (ikke rettet her):** eksportens mønster er grådigt. Står der to henvisninger i samme post uden en lang tankestreg imellem (fx »Søn: … nr. 6 … 2 børn: … nr. 7«),
 bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. Intet bliver forkert, men der kan komme flere kort end nødvendigt.
 
+## REVIEW 39: teknisk helhedsreview af kode, database og drift (2026-12-23)
+
+> Rapport: [review 39](reviews/39-teknisk-helhedsreview-2026-12-23.md). Fundene følges i #860.
+
+Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 10 er et forslag, ikke en beslutning. Fund til redaktionens
+etape 3-7 står i afsnit 11 og bør læses, før de planer skrives. Valg, der venter på projektejeren, står i #423.
+
+**Redaktørens synsvinkel er bevidst udeladt** (projektejeren 23/12): den gennemgås i review 40, når redaktionens etape 2 er bygget (#552).
+
 ## BESLUTTET: gæster kan hente én persons kreds i ét kald (#622 trin 4, 2026-12-23)
 
 > Design: [personsiden henter kun sine egne data](superpowers/specs/2026-12-22-egne-data-622-design.md), felter og regler:

@@ -54,6 +54,9 @@ ALLOWED = {
     ".claude/skills/daa-extract/scripts/tekstrevision_tilbagetraek_kontekst.sql",
     # #150 placement-ceremonien: helposten som persona-placementens grundlag og identitetstjekket.
     ".claude/skills/daa-extract/scripts/fix_150_placement.sql",
+    # #423 tillægget til 5c-1 (V-82..V-92): kun helposten (parent_observation_id IS NULL, kind person_post) som
+    # persona-placementens grundlag, ikke klausuler.
+    "tools/placering-423/indlaes.sql",
     # 6d-1 placement-ceremonien (kildeparametriseret efterfølger): kun helposten (parent_observation_id IS NULL) som
     # persona-placementens grundlag og identitetstjekket, ikke klausuler.
     ".claude/skills/daa-extract/scripts/placement_ceremoni.sql",

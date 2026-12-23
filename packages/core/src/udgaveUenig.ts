@@ -2,7 +2,7 @@
 // men nævner hver en anden forælder ved siden af — fx samme far, men 1939 giver hende første hustru som mor og
 // 2018-20 anden hustru. collapseSameAs folder dem til én person og mærker de ikke-fælles forælderkanter; buildModel
 // samler mærkerne i indexes.udgaveUenigByEdge. Her bliver de til det, læseren ser: hvem hver udgave nævner.
-import type { Model } from './types';
+import type { FamilieModel } from './types';
 
 export type UdgaveUenigForaelder = {
   id: string;
@@ -26,7 +26,7 @@ export type UdgaveUenighed = {
 
 export const UDGAVERNE_ER_UENIGE = 'Udgaverne er uenige';
 
-export function udgaveUenighed(model: Model, childId: string): UdgaveUenighed | null {
+export function udgaveUenighed(model: FamilieModel, childId: string): UdgaveUenighed | null {
   const idx = model.indexes.udgaveUenigByEdge;
   if (!idx) return null;
   const aar = new Map((model.udgaver ?? []).map((u) => [u.sourceId, u.aar ?? Number.MAX_SAFE_INTEGER]));
