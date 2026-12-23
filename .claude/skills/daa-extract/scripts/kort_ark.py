@@ -301,7 +301,7 @@ class _Bygger:
             valg.append(_valg(f"kort_samme:{c['person_id']}", f"Ja, det er samme person som nr. {c['person_id']}" + (f", {c['navn']}" if c["vises"] else ""),
                               "Der oprettes ingen ny side. Bogens post knyttes til den person, der findes, men der føjes intet til siden: nye oplysninger skrives i Redaktionen. "
                               + ("Importen laver heller ikke personens børn, forældre og ægteskaber fra bogen; også de laves i Redaktionen." if led == "A" else
-                                 f"Ægteskabet med {gift} kommer på, når importen udgives, hvis importen selv opretter {gift}. Ellers laves det i Redaktionen."), **self.spaerret(c, led)))
+                                 f"Ægteskabet med {gift} kommer på, når importen udgives, hvis importen selv opretter {gift}. Ellers laves det i Redaktionen."), **self.spaerret(c)))
         for c in egne:
             post = c["persona_keys"][0]
             valg.append(_valg(f"klynge:{post}", f"Ja, det er samme person som bogens post {_rk_vis(self.rk.get(post, post))}, {self.navn(post) or 'uden navn'}",
@@ -334,13 +334,13 @@ class _Bygger:
                                     for m in naer for t in self.tekster(self.postnoegle(m))])
 
     @staticmethod
-    def spaerret(c: dict, led: str) -> dict:
-        """Det, serveren og kæden afviser (KAEDE_MAALPERSON_IKKE_AFDOED, og for en ægtefælle KAEDE_MAALPERSON_SKJULT), kan ikke vælges."""
+    def spaerret(c: dict) -> dict:
+        """Det, serveren og kæden afviser (KAEDE_MAALPERSON_IKKE_AFDOED og KAEDE_MAALPERSON_SKJULT), kan ikke vælges."""
         if not c["vises"]:
             return {"spaerret": "Kan ikke vælges, før personen er registreret som afdød i Redaktionen. Er det samme person, så vælg »Opret ikke personen«."}
-        if led == "B" and c["skjult"]:
-            return {"spaerret": "Kan ikke vælges, så længe personen er skjult for læserne: importen må ikke lave et ægteskab for en skjult person. Er det samme person, så gør personen "
-                                "synlig i Redaktionen og bed om et nyt ark, eller vælg »Opret ikke personen«, og lav ægteskabet i Redaktionen."}
+        if c["skjult"]:
+            return {"spaerret": "Kan ikke vælges, så længe personen er skjult for læserne: importen må ikke knytte noget til en skjult person. Er det samme person, så skal personen først gøres "
+                                "synlig i Redaktionen (og du skal have et nyt ark); ellers vælg »Opret ikke personen«, og skriv resten ind i Redaktionen."}
         return {}
 
     def doedskort(self, noegle: dict, grundlag: dict, tekster: list, naboer: "str | None" = None, *, delt: bool = False, ident: "dict | None" = None) -> "dict | None":

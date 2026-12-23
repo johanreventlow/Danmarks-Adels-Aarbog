@@ -255,16 +255,19 @@ def test_kandidat_der_ikke_er_registreret_som_afdoed_vises_kun_med_nummer():
     assert v["spaerret"]   # kæden ville stoppe med KAEDE_MAALPERSON_IKKE_AFDOED
 
 
-def test_skjult_kandidat_kan_ikke_vaelges_for_en_aegtefaelle_men_for_en_hovedpost():
-    """Importen må ikke røre en skjult persons familie (KAEDE_MAALPERSON_SKJULT); en hovedpost får kun at vide, hvem den handler om."""
+def test_skjult_kandidat_kan_ikke_vaelges():
+    """Serveren binder kun til en person, læserne kan se, i begge led (IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG, IMPORT_REGEL_ORIGIN_INVALID). Vendt 23/12: arket lod
+    før en hovedpost vælge en skjult person."""
     k = kilder()
     k["visning"]["personer"]["73"]["skjult"] = k["visning"]["personer"]["71"]["skjult"] = True
     a = ark(k)
     v = {x["valg"]: x for q in spm(a, "identitet") for x in q["valg"] if x["valg"].startswith("kort_samme")}
-    assert "skjult for læserne" in v["kort_samme:73"]["spaerret"] and "Opret ikke personen" in v["kort_samme:73"]["spaerret"]
-    assert not v["kort_samme:71"].get("spaerret")
-    q, = spm(a, "identitet", persona_key=MARINE)
-    assert q["binding_sha256"] != spm(ark(), "identitet", persona_key=MARINE)[0]["binding_sha256"]
+    for nr in ("71", "73"):
+        assert all(x in v["kort_samme:" + nr]["spaerret"] for x in ("skjult for læserne", "synlig i Redaktionen", "Opret ikke personen")), nr
+    for m in (MARINE, P + "I-1"):
+        assert spm(a, "identitet", persona_key=m)[0]["binding_sha256"] != spm(ark(), "identitet", persona_key=m)[0]["binding_sha256"]
+    with pytest.raises(ka.ArkFejl, match="ARK_SVAR_UGYLDIGT"):
+        _pakke(a, svarfil(a, {_id(a, "identitet", persona_key=P + "I-1"): "kort_samme:71"}), aktuelt=a, delvist=True)
 
 
 def test_kortet_siger_hvilke_forbindelser_der_skal_laves_i_redaktionen():

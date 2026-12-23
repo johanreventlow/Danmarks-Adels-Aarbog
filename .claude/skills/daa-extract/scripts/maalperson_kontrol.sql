@@ -4,8 +4,8 @@
 -- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v personer=<json-array af person-id'er> -f maalperson_kontrol.sql
 -- Output: ÉT JSON-objekt {"ikke_afdoede": [person_id, ...], "skjulte": [person_id, ...]}. Ingen navne.
 --   * ikke_afdoede: personer, der er levende, uafklarede eller ikke findes.
---   * skjulte: de afdøde, læserne ikke kan se (public.person_offentlig; samme regel som `aegtefaelle_fremmed` i udvaelg_familie.sql). En ægtefælle må
---     ikke bindes til dem: serveren afviser at ændre en skjult prod-persons familie (IMPORT_PERSON_FREMMED).
+--   * skjulte: de afdøde, læserne ikke kan se (public.person_offentlig). Serveren binder hverken en hovedpost eller en ægtefælle til dem
+--     (IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG og IMPORT_REGEL_ORIGIN_INVALID).
 \set QUIET on
 BEGIN READ ONLY;
 SELECT jsonb_build_object('ikke_afdoede', coalesce(jsonb_agg(q.id ORDER BY q.id) FILTER (WHERE NOT q.afdoed), '[]'::jsonb),

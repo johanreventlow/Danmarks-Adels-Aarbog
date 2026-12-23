@@ -246,7 +246,7 @@ def main() -> None:
     assert led_b() == fuld
     print(f"OK led B's prædikat (udeladt i forvejen: {fuld[2]})")
     # maalperson_kontrol.sql: levende, uafklarede og ukendte personer afvises, før en godkendelse med kort_samme fryses.
-    # `skjulte` (private eller staged afdøde) afvises kun for ægtefæller. Rigtige rækker, for person_offentlig læser public.person.
+    # `skjulte` (private eller staged afdøde) afvises i begge led. Rigtige rækker, for person_offentlig læser public.person.
     replica = "SET session_replication_role=replica; "
     psql(replica + "INSERT INTO public.person(id,staged,levende,privat) VALUES (990951,false,false,false),(990952,false,true,false),(990953,false,NULL,false),"
          "(990955,false,false,true),(990956,true,false,false)")

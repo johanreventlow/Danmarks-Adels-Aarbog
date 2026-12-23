@@ -2543,8 +2543,7 @@ def test_uens_boerneklausuler_stopper_foer_godkendelsen_fryses(tmp_path):
 
 
 def test_samme_person_som_en_skjult_person_stopper_foer_tillaegget_fryses(tmp_path, med_tillaeg):
-    """Klik-arkets review, fund 2: importen må ikke gifte sig ind i en person, der er skjult for læserne (IMPORT_PERSON_FREMMED); det sås først i S8, efter
-    at tillægget var låst. En hovedpost må gerne være en skjult person: dér skrives kun, hvem posten handler om."""
+    """Klik-arkets review, fund 2: importen må ikke gifte sig ind i en person, der er skjult for læserne; det stopper, før tillægget låses."""
     a = tillaeg_data()["aegtefaeller"][0]
     b = gate_dict("B", (a["persona_key"],), "kort", [(303, 0.6)])
     m = Miljoe(tmp_path)
@@ -2557,9 +2556,13 @@ def test_samme_person_som_en_skjult_person_stopper_foer_tillaegget_fryses(tmp_pa
     assert m.koer_alle(runner, Psql(IMPORT_ID), gate)["status"] == "faerdig"   # personen er gjort synlig i Redaktionen
 
 
-def test_skjult_person_paa_en_hovedpost_er_tilladt(tmp_path):
+def test_samme_person_som_en_skjult_person_stopper_foer_hovedgodkendelsen_fryses(tmp_path):
+    """Vendt 23/12: serveren kræver person_offentlig af enhver målperson, også en hovedposts. Kæden siger det selv, med personens nummer og en vej videre."""
     gd, noegle, sha = _kort_gate(101, 202)
     m = Miljoe(tmp_path)
     m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")])
-    res = m.koer("apply", Runner(), Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [], "skjulte": [202]}}), FastGate(gd))
-    assert res["status"] == "venter_paa_autorisation", res
+    runner = Runner()
+    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [], "skjulte": [202]}}), FastGate(gd))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_MAALPERSON_SKJULT") and "202" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists() and not runner.kald
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] == "venter_paa_autorisation"   # personen er gjort synlig

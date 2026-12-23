@@ -730,12 +730,18 @@ def findes_i_forvejen(b, t0, tmp):
     hovedgodkendelsen var låst. Nu udelades leddene, søskende (gb under al) skrives, og leddene står som opgaver, før godkendelsen fryses."""
     print("forælder og barn, der findes i databasen i forvejen", flush=True)
     k = Kaede(b.kopi(t0, "findes"), tmp / "findes", "huller")
-    prod_person(k.db, 990111, "Gorm Nøddebo", 1714)
+    prod_person(k.db, 990111, "Gorm Nøddebo", 1714, privat=True)
     prod_person(k.db, 990112, "Aase Lindeskov", 1743)
     k.par += [par(k, "gb", "gn"), par(k, "ab", "al"), par(k, "gb", "al")]
     c = kort(koer(k, "venter_paa_identitet", "klynge-a"), "gn", "ab")
     k.svar(c["gn"], "kort_samme:990111")
     k.svar(c["ab"], "kort_samme:990112")
+    # Serveren binder heller ikke en hovedpost til en person, der er skjult for læserne (person_offentlig)
+    synlig = lambda ja: psql(k.db, f"UPDATE public.person SET privat={'false' if ja else 'true'} WHERE id=990111")  # noqa: E731
+    r = koer(k, "stoppet", "godkendelse")
+    krav(r["fejl"].startswith("KAEDE_MAALPERSON_SKJULT") and "990111" in r["fejl"] and dispositioner(k, "identitet") == {}
+         and not list((k.mappe / "rygrad" / "k1").glob("*godkendelse*")), r["fejl"])
+    synlig(True)
     r = koer(k, "venter_paa_daekning", "godkendelse")
     rk = {x: k.poster[x]["key"] for x in k.poster}
     opgaver = [{"art": "foraelder_mangler", "barn": rk["ab"], "foraelder": rk["al"], "findes": [rk["ab"]]},
@@ -746,6 +752,12 @@ def findes_i_forvejen(b, t0, tmp):
         if not any(a["noegle"].get("record_key") == s["noegle"] and a["noegle"].get("praedikat") == s["praedikat"] for a in k.afg):
             k.disponer(s["praedikat"], s["noegle"], s["valg"][0])
     foer = staar_paa(k.db, 990111, 990112)
+    # Skjules hun, efter at hovedgodkendelsen er låst, kan kun serveren sige det; intet er tabt: kæden går videre, når hun er synlig igen
+    koer(k, "venter_paa_autorisation", "identitetsregel", stop_foer="identitetsregel")
+    synlig(False)
+    r = koer(k, "stoppet", "identitetsregel")
+    krav("IMPORT_REGEL_ORIGIN_INVALID" in r["fejl"] and person(k, "gn") is None, r["fejl"])
+    synlig(True)
     koer(k, "stoppet", "relationspersona")
     k.udtraek()
     r = koer(k, "faerdig")
@@ -755,6 +767,7 @@ def findes_i_forvejen(b, t0, tmp):
     krav(tal(k.db, f"SELECT count(*) FROM family_member WHERE person_id={person(k, 'gb')} AND rolle='barn'") == 1, "gb står ikke som barn i al's familie")
     krav(staar_paa(k.db, 990111, 990112) == foer, "importen har skrevet på en person, der fandtes i forvejen")
     skrevet_med_opgaver(k, opgaver, "forælder og barn")
+    ok("en skjult person på en hovedpost stopper, før hovedgodkendelsen fryses; skjules hun senere, går kæden videre, når hun er synlig igen")
     ok("»samme person« på en forælder og et barn: importen bliver skrevet, søskende står i familien, og leddene er opgaver, før godkendelsen låses")
 
 

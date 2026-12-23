@@ -579,9 +579,10 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
      hovedpost stopper ikke længere S8. Importen skriver intet på en person, der findes i forvejen, så familien hos en sådan hovedperson udelades, og et sådant barn (eller et
      klyngemedlem, der ikke er oprettelsesposten) udelades af familien; søskende og andre familier skrives. Leddene står i rapportens `opgaver`, også før godkendelsen fryses:
      `{art: foraelder_mangler, barn, foraelder, findes}` og `{art: aegteskab_mangler, post, antal}`. Serveren kræver ikke leddene: `red_import_skrevet` ser kun på dækningen
-     (hovedposter og ægteskaber), godkendelsen, batches og køen. `flere_klausuler` findes nu før frysningen (`KAEDE_FAMILIE_UENS_KLAUSULER`). En **ægtefælle**
-     bundet til en person, der er skjult for læserne, standser før tillægget fryses (`KAEDE_MAALPERSON_SKJULT`; `maalperson_kontrol.sql` giver `skjulte` efter
-     `public.person_offentlig`); en hovedpost må gerne være en skjult person. Bevist gennem driver, R og server i forløbet `svar` (`tests/sql/test-import-tillaeg.py`).
+     (hovedposter og ægteskaber), godkendelsen, batches og køen. `flere_klausuler` findes nu før frysningen (`KAEDE_FAMILIE_UENS_KLAUSULER`). En post, hovedpost eller
+     ægtefælle, bundet til en person, der er **skjult for læserne**, standser før frysningen i begge led (`KAEDE_MAALPERSON_SKJULT`; `maalperson_kontrol.sql` giver `skjulte`
+     efter `public.person_offentlig`, som serveren kræver af enhver målperson). Skjules personen, efter at godkendelsen er låst, stopper identitetsreglen
+     (`IMPORT_REGEL_ORIGIN_INVALID`), og kæden går videre, når personen er synlig igen. Bevist gennem driver, R og server i forløbet `svar` (`tests/sql/test-import-tillaeg.py`).
      Projektejerens klik-ark (`kort_ark.py`) spærrer valget og nævner på kortet de forbindelser, importen udelader.
   3. **Prod:** projektejerens særskilte ja, før vagterne slås til. Task 21 på en kopi kræver det ikke.
   4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og alle 14 profiler registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
