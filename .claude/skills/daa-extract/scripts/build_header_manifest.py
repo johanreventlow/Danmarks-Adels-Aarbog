@@ -307,7 +307,7 @@ def build_manifest(rendition_bytes: bytes, profile: dict[str, Any],
                    parents: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """parents: 5b-bundne forælder-barn-par som {child, parent} record_keys. Barn og forælder i samme linje
     skal stå præcis ét slægtled fra hinanden; ellers unresolved (et skift uden overskrift midt i et slægtled
-    ses ikke af legacy, der er samme læsning af teksten)."""
+    ses ikke af legacy, der er samme læsning af teksten). Er begge forældre født i linjen, er én passende nok."""
     grammar = profile.get('grammar', '2018-20')
     if grammar not in HEADER_RULE_VERSIONS:
         raise HeaderManifestError('HEADER_GRAMMAR_NEEDS_GUIDE')   # 1939: build_manifest_by_offset
@@ -373,8 +373,9 @@ def build_manifest(rendition_bytes: bytes, profile: dict[str, Any],
         })
 
     by_key = {p['record_key']: p for p in placements}
-    # Samme regel som importkædens krydstjek (krydstjek_placering): barnets slægtled = forælderens + 1.
-    for afviger in krydstjek_placering.krydstjek(parents or [], placements)['afviger']:
+    # Samme funktion som importkædens krydstjek (krydstjek_placering): barnets slægtled = forælderens + 1. Tilvalget
+    # en_passer bruges kun her: står begge forældre i linjen, er det nok, at barnet passer med den ene.
+    for afviger in krydstjek_placering.krydstjek(parents or [], placements, en_passer=True)['afviger']:
         child = by_key[afviger['record_key']]
         child['reasons'].append('uenig:foraelder_generation')
         child['status'] = 'unresolved'
@@ -1201,18 +1202,13 @@ def build_manifest_by_offset(rendition_bytes: bytes, guide_bytes: bytes, profile
             disagreements.append({'record_key': p['record_key'], 'field': 'naermeste_overskrift'})
 
     by_key = {p['record_key']: p for p in placements}
-    flagged: set[str] = set()
-    for pair in parents or []:
-        child, parent = by_key.get(pair['child']), by_key.get(pair['parent'])
-        if child is None or parent is None or child['entry_code'] is None \
-                or child['entry_code'] != parent['entry_code'] \
-                or child['generation_local'] is None or parent['generation_local'] is None:
-            continue
-        if child['generation_local'] != parent['generation_local'] + 1 and child['record_key'] not in flagged:
-            flagged.add(child['record_key'])
-            child['reasons'].append('uenig:foraelder_generation')
-            child['status'] = 'unresolved'
-            disagreements.append({'record_key': child['record_key'], 'field': 'foraelder_generation'})
+    # Samme regel som 2018-20 ovenfor; en post uden linje kan ikke sammenlignes.
+    i_linje = [p for p in placements if p['entry_code'] is not None]
+    for afviger in krydstjek_placering.krydstjek(parents or [], i_linje, en_passer=True)['afviger']:
+        child = by_key[afviger['record_key']]
+        child['reasons'].append('uenig:foraelder_generation')
+        child['status'] = 'unresolved'
+        disagreements.append({'record_key': child['record_key'], 'field': 'foraelder_generation'})
 
     # to forældrefamilier i én gruppe: sammenhængskomponenter over (barn, forælder)-par
     group_members: dict[str, list[dict[str, Any]]] = {}

@@ -49,6 +49,63 @@ def test_barn_flagges_kun_en_gang():
     assert [a["record_key"] for a in res["afviger"]] == ["c"]
 
 
+def _to_foraeldre():
+    """To forældre født i samme linje, ét slægtled fra hinanden (gift med sin brordatter); børnene står under faren."""
+    return [_par("b", "far"), _par("b", "mor")], [_pl("far", 1, 5), _pl("mor", 2, 6), _pl("b", 3, 6)]
+
+
+def test_en_passer_frikender_barnet_naar_en_foraelder_passer():
+    par, pl = _to_foraeldre()
+    for raekke in (par, par[::-1]):
+        res = kt.krydstjek(raekke, pl, en_passer=True)
+        assert res["afviger"] == [] and res["ok"] == 1
+
+
+def test_en_passer_er_et_tilvalg():
+    """Standarden (importkædens port) er uændret: hver forælder i linjen skal passe."""
+    par, pl = _to_foraeldre()
+    forventet = [{"record_key": "b", "foraelder": "mor", "forskel": "0"}]
+    assert kt.krydstjek(par, pl)["afviger"] == forventet
+    assert kt.krydstjek(par, pl, alle=True)["afviger"] == [{**forventet[0], "klausul": None}]
+
+
+def test_en_passer_kraever_en_passende_foraelder_i_samme_linje():
+    par = [_par("b", "far"), _par("b", "mor")]
+    # Ingen af de to passer.
+    res = kt.krydstjek(par, [_pl("far", 1, 6), _pl("mor", 2, 6), _pl("b", 3, 6)], en_passer=True)
+    assert res["afviger"] == [{"record_key": "b", "foraelder": "far", "forskel": "0"}] and res["ok"] == 0
+    # Den passende står i en anden linje eller i en anden slægt, eller har intet slægtled.
+    for far in (_pl("far", 1, 5, linje="II"), _pl("far", 1, 5, slaegt="testslaegt-b"), _pl("far", 1, None)):
+        res = kt.krydstjek(par, [far, _pl("mor", 2, 6), _pl("b", 3, 6)], en_passer=True)
+        assert res["afviger"] == [{"record_key": "b", "foraelder": "mor", "forskel": "0"}]
+    # En søskendes passende forælder frikender ikke barnet.
+    res = kt.krydstjek([_par("c", "far"), _par("b", "mor")],
+                       [_pl("far", 1, 5), _pl("mor", 2, 6), _pl("b", 3, 6), _pl("c", 4, 6)], en_passer=True)
+    assert [x["record_key"] for x in res["afviger"]] == ["b"]
+
+
+def test_en_passer_frikender_ikke_en_afvist_klausul():
+    par, pl = _to_foraeldre()
+    for grund in kt.KLAUSUL_AFVIGERE:
+        uparret = [{"noegle": {"record_key": "far", "boern": ["b"]}, "grund": grund}]
+        res = kt.krydstjek(par, pl, uparret, en_passer=True)
+        assert res["afviger"] == [{"record_key": "b", "foraelder": "far", "forskel": grund}]
+
+
+def test_porten_bruger_ikke_en_passer(monkeypatch):
+    """Porten og de to eksporter kalder krydstjek uden tilvalget (reglen dér er en særskilt beslutning)."""
+    kald, rigtig = [], kt.krydstjek
+
+    def spion(*a, **k):
+        kald.append(k)
+        return rigtig(*a, **k)
+    monkeypatch.setattr(kt, "krydstjek", spion)
+    udledt = {"par": [{**p, "kilde": "navn"} for p in _to_foraeldre()[0]], "uparret": []}
+    res = kt._udfald(udledt, _to_foraeldre()[1], set(), set())
+    assert kald == [{"alle": True}]
+    assert [x["foraelder"] for x in res["afviger"]] == ["mor"]
+
+
 def test_klausul_antal_afviger_kort():
     """Alle børn i en klausul, hvis antal afviger fra de fundne, er afvigere (de står kun i uparret, ikke i par)."""
     uparret = [{"noegle": {"record_key": "a", "occurrence_id": "o", "char_from": 1, "char_to": 9,

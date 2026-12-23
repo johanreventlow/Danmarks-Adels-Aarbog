@@ -2,9 +2,22 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: forælder-barn-krydstjekket i 5c-1 godkender et barn, der passer med den ene af to forældre i linjen (2026-12-23)
+
+> Projektejeren 23/12 (#423 punkt 13), aftalt med 7b-sessionen.
+
+- **V-82..V-92 var en falsk alarm.** De er søskende. Faren, nr. 56, står i 5. slægtled, og moren, nr. 70, er hans brordatter i 6.
+  Bogen sætter børnene under faren: »11 børn: Sjette (syttende) slægtled, IV, nr. 82‑92«. Der mangler ingen overskrift, og
+  forældrene er rigtige.
+- **Reglen:** er begge forældre født i linjen, er det nok, at barnet står ét slægtled under den ene (`krydstjek(…, en_passer=True)`).
+  Et barn uden en passende forælder i samme linje og afviste klausuler giver stadig alarm.
+- **Kun `build_header_manifest.py` slår reglen til** (2018-20 og 1939). Importkædens port er uændret: dér kunne et forkert
+  navnepar blive dækket af et rigtigt klausulpar. Skal den ændres, må kun et klausulpar frikende, og først efter 7b's første import.
+- **De 11 er ikke placeret endnu.** De står `unresolved`, til en særskilt godkendt prod-kørsel giver dem placering og medlemskab.
+
 ## BESLUTTET: fire afgørelser fra #423 — adgang uden betaling, forsidens kort, mor nævnt i kun én udgave, linjernes navne (2026-12-23)
 
-> Projektejeren 23/12, efter en gennemgang af #423. Intet af det er bygget endnu.
+> Projektejeren 23/12, efter en gennemgang af #423. Forsidens våben og linjenavnene er bygget (web og mobil); de to andre er ikke.
 
 - **Uden betaling ses kun en forside og en smagsprøve** med få udvalgte afdøde; resten kræver login (#423 punkt 17, 19 og 22).
   Det bygges, når lanceringen nærmer sig. Følger: »Det er mig« er for brugere med login, og slægtsmodellen må ikke ligge som en

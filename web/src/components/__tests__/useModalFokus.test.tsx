@@ -51,6 +51,17 @@ describe('useModalFokus (review 37 W8)', () => {
     expect(document.activeElement).toBe(sidste);
   });
 
+  it('Shift+Tab fra dialogens egen flade går til sidste og ikke ud bag dialogen', () => {
+    render(<Vaert />);
+    fireEvent.click(screen.getByRole('button', { name: 'Åbn' }));
+    const dialog = screen.getByRole('dialog');
+    dialog.tabIndex = -1;
+    dialog.focus();
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sidste' }));
+  });
+
   it('uden onEscape gør Esc intet (kalderen har sin egen håndtering)', () => {
     const ref = { current: null as HTMLDivElement | null };
     function UdenEsc() {

@@ -35,7 +35,7 @@ describe('byggLinjeRaekker', () => {
     expect(out['7'].map((x) => [x.sourceId, x.udgave, x.entry.code, x.lineageId])).toEqual([
       ['-2', 'DAA 2018-20', 'V', '100'], ['-2', 'DAA 2018-20', 'III', '101'], ['-3', 'DAA 1939', 'IV', '100'],
     ]);
-    expect(linjerForUdgave(out['7'], '-2')).toEqual(['V. Den grevelige linje af 1673', 'III. Den mecklenburgske linje']);
+    expect(linjerForUdgave(out['7'], '-2')).toEqual(['Den grevelige linje af 1673', 'Den mecklenburgske linje']);
     expect(linjerForUdgave(out['7'], '-1')).toEqual([]);
   });
 
@@ -44,7 +44,7 @@ describe('byggLinjeRaekker', () => {
       ext({ source_id: -1, provenance: 'legacy_external_id' }),
       ext({ source_id: -3, linje: '1939', provenance: 'legacy_external_id' }),
     ], sources, {}, schemeRows);
-    expect(linjerForUdgave(out['7'], '-1')).toEqual(['V. Den grevelige linje af 1673']);
+    expect(linjerForUdgave(out['7'], '-1')).toEqual(['Den grevelige linje af 1673']);
     expect(linjerForUdgave(out['7'], '-3')).toEqual([]);
   });
 
@@ -56,5 +56,16 @@ describe('byggLinjeRaekker', () => {
   it('samler under kanonisk person og dedupliker', () => {
     const out = byggLinjeRaekker([ext({ person_id: 8 }), ext({ person_id: 8, nr: 2 })], sources, { '8': '7' }, schemeRows);
     expect(out['7']).toHaveLength(1);
+  });
+
+  it('romertallet kommer kun med, når en anden linje i samme skema hedder det samme', () => {
+    const ens = { schemes: [{ id: 3, slaegt_id: 1, source_id: -3, kind: 'stamtavle' }], mappings: [], entries: [
+      { id: 1, scheme_id: 3, code: 'Stamme', label: 'A. Den nordlige Linje.' },
+      { id: 2, scheme_id: 3, code: 'I', label: 'I. Den nordlige linje' },
+      { id: 3, scheme_id: 3, code: 'II', label: 'II. Den sydlige Linje' },
+      { id: 4, scheme_id: 3, code: 'III', label: null },
+    ] } as never;
+    const out = byggLinjeRaekker(['Stamme', 'I', 'II', 'III'].map((linje) => ext({ source_id: -3, linje })), sources, {}, ens);
+    expect(linjerForUdgave(out['7'], '-3')).toEqual(['A. Den nordlige Linje', 'I. Den nordlige linje', 'Den sydlige Linje', 'Linje III']);
   });
 });

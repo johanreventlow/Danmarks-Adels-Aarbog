@@ -66,3 +66,20 @@ describe('fornyUrl', () => {
     expect(anden).not.toBe(foerste);
   });
 });
+
+describe('signPaths', () => {
+  it('samtidige kald for samme sti deler ét kald og én URL', async () => {
+    const [a, b] = await Promise.all([signPaths(['v/1.jpg']), signPaths(['v/1.jpg', 'v/2.jpg'])]);
+    expect(a.get('v/1.jpg')).toBe(b.get('v/1.jpg'));
+    expect(b.get('v/2.jpg')).toBeTruthy();
+    expect(mockCreateSignedUrls.mock.calls.map((k) => k[0])).toEqual([['v/1.jpg'], ['v/2.jpg']]);
+  });
+
+  it('et fejlet kald giver intet og spærrer ikke for næste forsøg', async () => {
+    const stille = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockCreateSignedUrls.mockRejectedValueOnce(new Error('net'));
+    expect((await signPaths(['v/3.jpg'])).size).toBe(0);
+    expect((await signPaths(['v/3.jpg'])).get('v/3.jpg')).toBeTruthy();
+    stille.mockRestore();
+  });
+});

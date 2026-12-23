@@ -2,6 +2,7 @@
 // udgave og B6-noten. Ren funktion; lineageId er entryens kanoniske lineage (relation_kind='canonical').
 import type { LinjeRaekke } from './b6Note';
 import { stamtavleEntries, type LineageSchemeRows } from './lineage';
+import { linjeVisningsnavn } from './linjeVisning';
 import type { RawExtId, RawSource } from './types';
 
 export function byggLinjeRaekker(
@@ -18,6 +19,8 @@ export function byggLinjeRaekker(
     canon.set(k, (canon.get(k) ?? new Set()).add(String(m.lineage_id)));
   });
   const srcById = new Map((sources ?? []).map((s) => [String(s.id), s]));
+  const prSkema = new Map<string, { code: string; label: string | null }[]>();
+  for (const e of entries.values()) prSkema.set(String(e.scheme_id), [...(prSkema.get(String(e.scheme_id)) ?? []), e]);
   const out: Record<string, LinjeRaekke[]> = {};
   (extIds ?? []).forEach((x) => {
     if (!x.linje) return;
@@ -28,6 +31,7 @@ export function byggLinjeRaekker(
     const src = srcById.get(sourceId);
     const rk: LinjeRaekke = {
       sourceId, udgave: src?.udgave ?? src?.titel ?? sourceId, entry: { code: e.code, label: e.label },
+      navn: linjeVisningsnavn(e, prSkema.get(String(e.scheme_id))),
       lineageId: ids?.size === 1 ? [...ids][0] : null,
       provenance: x.provenance ?? 'placement',
     };

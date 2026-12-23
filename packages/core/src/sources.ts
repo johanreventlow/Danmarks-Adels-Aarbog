@@ -36,10 +36,12 @@ export function buildSources(
       entry = { ...base, ref, kort: ref };
     } else if (e) {
       const hale = [side ? 's. ' + side : '', nrTekst != null ? 'nr. ' + nrTekst : ''].filter(Boolean);
+      const { kode, navn } = linjeKodeOgNavn(e);
       entry = {
         ...base,
         ref: [linjeTitel(e), ...hale].join(', '),
-        kort: [linjeKodeOgNavn(e).kode, ...hale].join(', '),
+        kort: [kode, ...hale].join(', '),
+        ...(navn !== kode ? { linjeNavn: navn } : {}),
       };
     } else {
       // MIDLERTIDIG (#604): legacy-kode (»1939«, ingen kode): hverken linje eller nr.

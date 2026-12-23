@@ -3,7 +3,7 @@ import { hentFaktaDetaljer, hentNavneformer, type Navneform, type RegisterSted }
 import { laesFlytSvar, strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
 import { forladSikkert, kasserUgemt, useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
-import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
+import { Dialog, dialogFelt, dialogLabel, ForaeldetListe, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import type { StedDialogProps } from './StedPlacering';
 import { StedVaelger } from './StedVaelger';
@@ -32,12 +32,17 @@ function kvitteringslinjer(factIds: string[], detaljer: Map<string, string>, for
 }
 
 export function FlytDialog({
-  fraSted, factIds, register, laastIds, travl = false, dryRunTekst, advar = false, ugemtPaaStedet,
+  fraSted, factIds, register, laastIds, travl = false, arbejder = false, onHentIgen, dryRunTekst, advar = false, ugemtPaaStedet,
   korMedKvittering, vaelgSted, onMarkeret, onLuk,
 }: Pick<StedDialogProps, 'register' | 'laastIds' | 'korMedKvittering' | 'vaelgSted'> & {
   fraSted: RegisterSted;
   factIds: string[];
+  /** Intet kan gemmes: siden er optaget, eller det viste er forældet. */
   travl?: boolean;
+  /** Siden skriver eller henter lige nu. Kun imens kan dialogen ikke lukkes. */
+  arbejder?: boolean;
+  /** Sat, når stedlisten ikke kunne hentes igen. */
+  onHentIgen?: () => void;
   dryRunTekst?: DryRunTekst | null;
   advar?: boolean;
   /** Det ugemte på siden, der hører til et sted, og som går tabt, hvis stedet forsvinder. */
@@ -78,6 +83,7 @@ export function FlytDialog({
   }, [tilId, forsoeg, factIds]); // en ny liste betyder, at noget er ændret udefra: målets navneformer læses også igen
 
   const optaget = travl || skriver;
+  const maaLukkes = !arbejder && !skriver;
   const til = tilId === null ? undefined : register.get(tilId);
   const tilNavn = til?.navn || 'Uden navn';
   const laast = laastIds.has(fraSted.id) || (tilId !== null && laastIds.has(tilId));
@@ -92,7 +98,7 @@ export function FlytDialog({
   const kanFlytte = !!til && til.id !== fraSted.id && !UDELAD_TYPER.has(til.type ?? '') &&
     factIds.length > 0 && nuvaerende?.ens === true && (!feltNavneform || former != null) && !laast && !optaget;
   const fejl = feedback === 'dryRun' ? null : feedback;
-  const luk = () => { if (!optaget) onLuk(); };
+  const luk = () => { if (maaLukkes) onLuk(); };
   const noegle = `kort:flyt:${fraSted.id}`;
   const meldGemt = useMeldGemt();
   const nyNavneform = navneform.trim() !== startNavneform.trim();
@@ -153,7 +159,7 @@ export function FlytDialog({
   }
 
   return (
-    <Dialog titel="Flyt valgte til…" onLuk={() => { if (!optaget) forladSikkert(onLuk, noegle); }} dryRunTekst={feedback === 'dryRun' ? dryRunTekst : undefined}>
+    <Dialog titel="Flyt valgte til…" onLuk={() => { if (maaLukkes) forladSikkert(onLuk, noegle); }} dryRunTekst={feedback === 'dryRun' ? dryRunTekst : undefined}>
       <fieldset disabled={optaget} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, fontSize: 13 }}>
         <StedVaelger label="Mål" register={register} udelad={new Set([fraSted.id])} udeladTyper={UDELAD_TYPER}
           valgt={tilId} onVaelg={vaelgMaal} />
@@ -200,11 +206,12 @@ export function FlytDialog({
         ) : null}
         {laast ? <p style={{ color: T.danger }}>Låst: ny import kan stadig fortrydes</p> : null}
         {fejl ? <FejlVisning fejl={fejl} /> : null}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-          <button type="button" onClick={luk}>Annullér</button>
-          <button type="button" disabled={!kanFlytte} onClick={() => void flyt()}>Flyt</button>
-        </div>
       </fieldset>
+      <ForaeldetListe onHentIgen={onHentIgen} />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14, fontSize: 13 }}>
+        <button type="button" disabled={!maaLukkes} onClick={luk}>Annullér</button>
+        <button type="button" disabled={!kanFlytte} onClick={() => void flyt()}>Flyt</button>
+      </div>
     </Dialog>
   );
 }
