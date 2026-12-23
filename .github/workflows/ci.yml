@@ -673,6 +673,7 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg_fortryd -f tests/sql/test-import-fortryd.sql
           # 7b L1b-rester (b): det hurtige vindue mod den gamle krop som reference, og tidsgrænsen på stor skala.
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-import-vindue-hurtig.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-binding-gaeldende.sql
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner-fortryd.sh ci_fortryd_sessioner
           # 7b L1b PR 3 Task 15b fix 1 (N4): to-sessionstest med rigtige redaktørwritere mod en committet aktivering og skjul (egne baser ci_to_sessioner_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner.sh ci_to_sessioner
@@ -977,7 +978,7 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622 og import-l1b-rester er pensioneret
+      # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester og navn-rens er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
       # upgrade-test. Testen af slaegtled-gemt-622 nedenfor bygger på prods SQL efter PR #787 (import-l1b-rester).
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
@@ -992,10 +993,10 @@ jobs:
       - name: Gemte slægtled og bognumre · rigtige commits, fejl, afbrydelse og samtidighed (#622 trin 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-koordinat-gemt.sh ci_koordinat
-      - name: Opgradering fra prods skema (navn-rens · katalogparitet og fuld verify)
+      - name: Opgradering fra prods skema (import-maaling · røde og grønne tests, før-kontrol, DDL-fortryd, bevis og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # b9d423a7 = main efter PR #839: prods SQL efter 23/12 §109 (slaegtled-gemt-622).
-        run: bash tests/sql/test-navn-rens-upgrade.sh ci_navn_rens_upgrade b9d423a76b452e1831a0f824d828417692bb48f8
+        # 1e89eebe = main efter PR #859: prods SQL efter 23/12 §110 (navn-rens). Kører også test-binding-gaeldende.sql.
+        run: bash tests/sql/test-import-maaling-upgrade.sh ci_maaling 1e89eebe332aac8a06199f4217db10b037b9f723
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
