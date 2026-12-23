@@ -154,11 +154,11 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
   webtesten i opgave 7 bygger begge modeller af samme fil. `--skriv` skriver den på ny.
 - **Aldrig mere end i dag:** for gæst, medlem og redaktør skal hver række i hver kreds findes i det, rollen selv kan læse, også når trin 3's tabel
   venter på ombygning (`private.koordinat_foraeldet`). Kør alle personer i `adgangsregel-622-data.sql` igennem, ikke kun de 60.
-- **Upgrade-testen** følger `test-slaegtled-gemt-622-upgrade.sh`: prods SQL (`e09376ce`, trin 3's sidste SQL-commit i dag; skift, hvis #839 får flere)
+- **Upgrade-testen** følger `test-slaegtled-gemt-622-upgrade.sh`: prods SQL (`b9d423a7`, main efter #839)
   + blokken giver samme kroppe og rettigheder som et frisk skema, kataloget ændres kun med de to funktioner, blokken to gange ændrer intet.
 - Trin 3's upgrade-test flyttes til `tests/ikke-i-ci.txt` med »afløst af …«, når #839 er i prod, og kommentarlisten i `ci.yml` følger med.
 
-**Færdig:** `bash tests/sql/test-person-kreds-622.sh daa_622_kreds_t` og `bash tests/sql/test-person-kreds-622-upgrade.sh daa_622_kreds_u e09376ce`
+**Færdig:** `bash tests/sql/test-person-kreds-622.sh daa_622_kreds_t` og `bash tests/sql/test-person-kreds-622-upgrade.sh daa_622_kreds_u b9d423a7`
 
 ## Opgave 4: prod-script og runbook
 
@@ -177,7 +177,9 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
 ## Opgave 5: mål databasen, review og PR 1
 
 - Tal i PR'en, som gæst, ved 2.000 og 20.000 personer: kreds (typisk, største, skjult), hjælpefunktionen, stifterne alene, og alt igen mens tabellen
-  venter på ombygning. **Krav:** 95 % af kredse under 50 ms i databasen, og højst 1,5 gange langsommere ved 20.000 end ved 2.000.
+  venter på ombygning. **Krav:** 95 % af kredse under 50 ms i databasen ved 2.000 personer og
+  under 75 ms ved 20.000. Stifterne findes ved ét gennemløb af de gemte slægtled, så tiden vokser lidt med antallet af personer. Det er valgt frem for
+  et indeks og udgavernes linjekobling i SQL, fordi kaldet løber samtidig med sidens kode. Vokser Aarbogen ud over 20.000, er indekset næste skridt.
 - **Afgør den tidlige biografi før DDL.** Målt på hjemmesiden 23/12 (telefon, langsomt net): navnet er største element på tre af fire sider, men på
   en person med lang biografi uden billeder er det **biografien**. Prøv kredsvejen i et prøvebyg mod den lokale base: gæst, lang biografi uden billeder,
   og en ægtefælle uden bognummer, begge med opgave 11a. Browserens forhåndsspørgsmål (CORS) før hvert nyt kald er med i tallet. Er biografien over 2,5 s,
