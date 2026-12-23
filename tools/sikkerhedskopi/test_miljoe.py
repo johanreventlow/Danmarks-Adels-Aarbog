@@ -330,6 +330,36 @@ def test_manglende_fil_giver_fejl_uden_sti(tmp_path, fil):
     assert str(tmp_path) not in str(fanget.value)
 
 
+# --- udpak (kun kopierne) ----------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("renviron", [None, "ANDET=1\n", "SUPABASE_HOST=db.andet.supabase.co\nSUPABASE_USER=x\n"],
+                         ids=["ingen-fil", "uden-supabase", "andet-projekt"])
+def test_kun_kopier_kraever_ikke_database_eller_storage(tmp_path, renviron):
+    e = prod_hjem(tmp_path, renviron=renviron or "")
+    if renviron is None:
+        (tmp_path / "hjem" / ".Renviron").unlink()
+    m = laes(e, kun_kopier=True)
+    assert not m.test and m.pg == {} and m.storage_noegle == ""
+    assert m.sftp.host == "server.example" and m.age_noeglefil == tmp_path / "hjem" / ".private" / "age" / "daa-dump.key"
+    assert kode(e) in ("OPSAETNING", "FORBINDELSE")  # alle andre kommandoer kræver stadig det hele
+
+
+def test_kun_kopier_kraever_stadig_sftp(tmp_path):
+    with pytest.raises(Fejl) as fanget:
+        laes(prod_hjem(tmp_path, sftp="SFTP_HOST=server.example\n"), kun_kopier=True)
+    assert fanget.value.kode == "SFTP_OPSAETNING"
+
+
+def test_kun_kopier_i_test(tmp_path):
+    uden = miljoe_i_test(tmp_path, SUPABASE_URL=None, SUPABASE_SERVICE_ROLE=None)
+    assert laes(uden, kun_kopier=True).storage_noegle == ""
+    assert kode(uden) == "IKKE_LOKAL"
+    for aendring in ({"SUPABASE_URL": "http://localhost:1"}, {"SUPABASE_URL": ""}, {"PGHOST": "localhost"},
+                     {"SFTP_HOST": "server.example"}, {"PGDATABASE": None}, {"SIKKERHEDSKOPI_ROD": f"/x/{PROD_ID}"}):
+        with pytest.raises(Fejl) as fanget:
+            laes(miljoe_i_test(tmp_path, **aendring), kun_kopier=True)
+        assert fanget.value.kode == "IKKE_LOKAL", aendring
+
+
 def test_repr_uden_hemmeligheder(tmp_path):
     m = laes(prod_hjem(tmp_path))
     tekst = repr(m) + str(m) + repr(m.sftp) + str(m.sftp)

@@ -402,7 +402,8 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime) -> int:
         return 2
     umask = os.umask(0o077)
     try:
-        return funktion(miljoe.laes(environ), nu, *argv[1:]) or 0
+        m = miljoe.laes(environ, kun_kopier=funktion is _udpak)
+        return funktion(m, nu, *argv[1:]) or 0
     except Fejl as e:
         kode, tekst = e.kode, e.tekst
     except (programmer.Afbrudt, KeyboardInterrupt):

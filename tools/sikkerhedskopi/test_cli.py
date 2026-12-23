@@ -337,6 +337,17 @@ def test_udpak(v, koer, ud_mappe, monkeypatch):
     assert ["addexclusion", str(ud_mappe)] in [k["arg"] for k in v.kald("tmutil")]
 
 
+def test_kun_udpak_virker_uden_supabase_indstillingerne(v, koer, ud_mappe):
+    """Er Mac'en tabt, skal kopien kunne låses op med nøglen og SFTP-indstillingerne alene."""
+    v.koer()
+    for navn in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE"):
+        del v.environ[navn]
+    for arg in (["kopi"], ["kraev-frisk"], ["status"], ["godkend", NAVN]):
+        stoppet(koer(*arg), "IKKE_LOKAL")
+    rc, _, err = koer("udpak", NAVN, str(ud_mappe))
+    assert rc == 0 and err == [] and (ud_mappe / "db.dump").exists()
+
+
 def test_udpak_henter_fra_serveren(v, koer, ud_mappe):
     v.koer()
     (v.kopier / NAVN).unlink()

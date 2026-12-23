@@ -151,7 +151,7 @@ def _uden_for_private(stier: dict[str, Path], hjem: str) -> None:
             raise Fejl("IKKE_LOKAL", f"{navn} ligger i .private")
 
 
-def _test(e: Mapping[str, str], arv: dict[str, str]) -> Miljoe:
+def _test(e: Mapping[str, str], arv: dict[str, str], kun_kopier: bool) -> Miljoe:
     for navn, vaerdi in e.items():
         if PROD_ID in vaerdi:
             raise Fejl("IKKE_LOKAL", f"{navn} nævner prods projekt-id")
@@ -164,7 +164,7 @@ def _test(e: Mapping[str, str], arv: dict[str, str]) -> Miljoe:
     if not e.get("PGDATABASE") or "=" in e["PGDATABASE"] or "://" in e["PGDATABASE"]:
         raise Fejl("IKKE_LOKAL", "PGDATABASE skal være et databasenavn")
     url = e.get("SUPABASE_URL", "")
-    if not _lokal_url(url):
+    if not _lokal_url(url) and not (kun_kopier and "SUPABASE_URL" not in e):
         raise Fejl("IKKE_LOKAL", "SUPABASE_URL skal være http://127.0.0.1")
     if not e.get("SIKKERHEDSKOPI_AGE_NOEGLE"):
         raise Fejl("AGE_OPSAETNING", "SIKKERHEDSKOPI_AGE_NOEGLE mangler")
@@ -178,12 +178,13 @@ def _test(e: Mapping[str, str], arv: dict[str, str]) -> Miljoe:
         {"SIKKERHEDSKOPI_ROD": rod, "SIKKERHEDSKOPI_AGE_NOEGLE": age, "SFTP_KEY": sftp.noegle}, e["HOME"])
     return Miljoe(
         rod=rod, test=True, pg={n: e[n] for n in PG_NAVNE if e.get(n)},
-        storage_url=url.rstrip("/"), storage_noegle=_noegle(e.get("SUPABASE_SERVICE_ROLE")),
+        storage_url=url.rstrip("/"), storage_noegle="" if kun_kopier else _noegle(e.get("SUPABASE_SERVICE_ROLE")),
         sftp=sftp, age_noeglefil=age, arv=arv, age_modtager=e["SIKKERHEDSKOPI_AGE_MODTAGER"],
     )
 
 
-def _prod(hjem: str, arv: dict[str, str]) -> Miljoe:
+def _database_og_storage(hjem: str) -> tuple[dict[str, str], str]:
+    """Forbindelsen til prods database og Storage-nøglen fra ~/.Renviron."""
     r = _linjer(Path(hjem) / ".Renviron", ".Renviron",
                 r"(SUPABASE_(?:HOST|PORT|USER|PASSWORD|DB|SSLMODE|URL|SERVICE_ROLE))=(.*)$")
     for navn in ("SUPABASE_HOST", "SUPABASE_USER", "SUPABASE_PASSWORD"):
@@ -202,17 +203,23 @@ def _prod(hjem: str, arv: dict[str, str]) -> Miljoe:
         "PGSSLMODE": "verify-full", "PGSSLROOTCERT": _certifikat(),
         "PGCONNECT_TIMEOUT": "20", "PGGSSENCMODE": "disable",
     }
+    return _database(pg), _noegle(r.get("SUPABASE_SERVICE_ROLE"))
+
+
+def _prod(hjem: str, arv: dict[str, str], kun_kopier: bool) -> Miljoe:
+    pg, noegle = ({}, "") if kun_kopier else _database_og_storage(hjem)
     privat = Path(hjem) / ".private"
     sftp = _linjer(privat / "sftp-dump.env", "sftp-dump.env",
                    r"\s*(?:export\s+)?(SFTP_(?:HOST|USER|PORT|DIR|KEY))=(.*)$")
     return Miljoe(
-        rod=privat / "sikkerhedskopi", test=False, pg=_database(pg), storage_url=PROD_URL,
-        storage_noegle=_noegle(r.get("SUPABASE_SERVICE_ROLE")), sftp=_sftp(sftp, hjem),
+        rod=privat / "sikkerhedskopi", test=False, pg=pg, storage_url=PROD_URL,
+        storage_noegle=noegle, sftp=_sftp(sftp, hjem),
         age_noeglefil=privat / "age" / "daa-dump.key", arv=arv,
     )
 
 
-def laes(environ: Mapping[str, str]) -> Miljoe:
+def laes(environ: Mapping[str, str], kun_kopier: bool = False) -> Miljoe:
+    """`kun_kopier` (udpak): kun nøglen og SFTP. Database og Storage læses ikke, så en ny Mac kan klare sig uden."""
     hjem = environ.get("HOME")
     if not hjem:
         raise Fejl("HOME", "HOME er ikke sat")
@@ -221,8 +228,8 @@ def laes(environ: Mapping[str, str]) -> Miljoe:
     if flag is not None or rod is not None:  # et sat, men tomt flag må aldrig give prod
         if flag != "1" or not rod:
             raise Fejl("TESTFLAG", "testtilstand kræver både SIKKERHEDSKOPI_TEST=1 og SIKKERHEDSKOPI_ROD")
-        return _test(environ, arv)
-    return _prod(hjem, arv)
+        return _test(environ, arv, kun_kopier)
+    return _prod(hjem, arv, kun_kopier)
 
 
 @contextmanager
