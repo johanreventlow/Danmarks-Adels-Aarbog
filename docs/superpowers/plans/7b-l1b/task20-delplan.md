@@ -574,8 +574,12 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 - **Før Task 21 (tilstand 23/12).** Koden er klar; det, der mangler, er data og svar. Målekørslen (§9) giver tallene.
   1. **Dækningshullerne skal høstes på en engangskopi først.** Hovedgodkendelsen kan ikke ændres bagefter (`IMPORT_GODKENDELSE_DRIFT`), og et hul, der først ses ved `daekning`, koster fortryd,
      genåbning og kørsel 2. Kæden viser nu de huller, kun hovedgodkendelsen kan lukke, før den fryses; parkerede vielser og `udeladt` ses stadig først senere.
-  2. **Fem hårde stop, som intet kort lukker, skal være 0** (eller posten skal have en disposition; målt 0, 23/12): `flere_klausuler`, `prod_person`, `co_principal` og
-     `klyngebarn` (alle `MANIFEST_ELEMENT_KORT`) og `MANIFEST_OPRETTELSESPOST_MANGLER` (en sikker klynge med nul eller flere stamtavleplacerede medlemmer).
+  2. **De hårde stop, som intet kort lukker, skal være 0** (eller posten skal have en disposition; målt 0, 23/12): `co_principal` (`MANIFEST_ELEMENT_KORT`) og
+     `MANIFEST_OPRETTELSESPOST_MANGLER` (en sikker klynge med nul eller flere stamtavleplacerede medlemmer). **Rettet 23/12 (klik-arkets review):** svaret »samme person« på en
+     hovedpost stopper ikke længere S8. Importen skriver intet på en person, der findes i forvejen, så familien hos en sådan hovedperson udelades, og et sådant barn (eller et
+     klyngemedlem, der ikke er oprettelsesposten) udelades af familien; søskende og andre familier skrives. Leddene står i rapportens `opgaver`, også før godkendelsen fryses:
+     `{art: foraelder_mangler, barn, foraelder, findes}` og `{art: aegteskab_mangler, post, antal}`. Serveren kræver ikke leddene: `red_import_skrevet` ser kun på dækningen
+     (hovedposter og ægteskaber), godkendelsen, batches og køen. `flere_klausuler` findes nu før frysningen (`KAEDE_FAMILIE_UENS_KLAUSULER`).
   3. **Prod:** projektejerens særskilte ja, før vagterne slås til. Task 21 på en kopi kræver det ikke.
   4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og alle 14 profiler registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
      Kopi 3's import har kun de 12 fra L1a og kan derfor ikke genbruges.
@@ -601,8 +605,9 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **9:** gate-eksporten får `-v led=` (A: `primary`, B: `spouse` uden `primary`). Tom mængde giver `{led, tom: true}` uden serverkald, og trinnet meldes
     `trin_tomt`. Ægtefæller står aldrig i hovedgodkendelsen; de hører til led B og tillægget, også i kørsel 2.
   - **10:** `main --rygrad` læser tilstanden før L1a og svarer `allerede_skrevet` på en skrevet import.
-  - **11:** et barn, hvis person ikke er oprettet af barnets egen post (klyngemedlem), giver familiekortet **`klyngebarn`** (`MANIFEST_ELEMENT_KORT`, hårdt
-    stop) i stedet for en payload, serveren afviser. At lade barnet komme med er en kendt rest (server-DDL). Er med i målingen af de hårde stop.
+  - **11:** et barn, hvis person ikke er oprettet af barnets egen post (klyngemedlem), gav familiekortet **`klyngebarn`** (`MANIFEST_ELEMENT_KORT`, hårdt
+    stop) i stedet for en payload, serveren afviser. Siden 23/12 udelades barnet og står i `opgaver`, medmindre personens oprettelsespost selv har forælderen. At lade barnet
+    komme med er en kendt rest (server-DDL).
   - **12:** kønsudvælgeren læser titler fra alle personaer på personen og prøver skrivelisten på alle versioner af `interpretation_key`.
   - **Ny fejl 1:** `--relationspersona-manifest` kræves først, når kæden når trinnet (udtrækket kan først laves efter S5).
 - **Tillægstrinnet (22/12).** Dækker også dommens fund 8 og klausulteksten på ægtefællens dødskort (fund 13).
@@ -651,7 +656,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **10:** serverens genafspilning af S5 giver et tomt `person_id_map`. Intet i kæden læser det (kun 1939-værktøjet `build_name_completion_manifest_1939_v50.py`,
     som ikke bruger S5); testen genkører efter S5 og når samme slutresultat.
   - **Målt på en lokal kopi 22/12:** 0 af importens 41 vielser er mellem de tre slægter, og 0 af 101 automatiske klynger har flere medlemmer. Samme par med egen post på
-    begge sider og `klyngebarn` rammer derfor ikke denne import, men skal løses, før en slægt med indbyrdes gifte slægtninge importeres.
+    begge sider og klyngemedlemmer som børn rammer derfor ikke denne import, men skal løses, før en slægt med indbyrdes gifte slægtninge importeres.
 - **Dækningshuller før hovedgodkendelsen (22/12).** `udvaelg_godkendelse.sql` leverer `huller`: det i dækningsgaten, som kun hovedgodkendelsens dispositioner kan lukke
   (samme poster og samme `private.aegteskab_markoerer` som `import_daekning`). Er noget åbent, stopper kæden, før godkendelsen fryses (også ved prøvekørsel), med
   `venter_paa_daekning` ved trinnet `godkendelse`: `record_key`, art, antal og de svar, der lukker hullet. Klausulteksten står kun i

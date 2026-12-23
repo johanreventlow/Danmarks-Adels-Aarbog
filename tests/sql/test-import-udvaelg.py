@@ -160,10 +160,12 @@ def main() -> None:
     assert all(k["occurrence_id"] in ved_id for k in eksport["klausuler"])
     print("OK navnepar og occurrence_key")
     # Fund 11: fm-k1 er bundet af identity_rule (klyngemedlem), ikke oprettet af sin egen post. Serveren afviser barnet
-    # (FAMILY_CREATE_BARN_PERSONA), så udvælgeren flager det, og byggeren giver et kort.
+    # (FAMILY_CREATE_BARN_PERSONA), så udvælgeren flager det, og byggeren udelader det.
     fk = next(e for e in uden["elementer"] if e["dependency_class"] == "family_create" and e["grundlag"]["record_key"] == noegle("fm-k"))
     assert [(b["record_key"], b["bundet"], b["egen"], b["fra_egen_post"]) for b in fk["grundlag"]["born"]] == [(noegle("fm-k1"), True, True, False)]
-    assert bim.byg_family_create(fk, None, PROFIL) == {"kort": "klyngebarn"}
+    # Klik-arkets review 23/12 (B37m rettet): barnet udelades (det står i kædens opgaver) i stedet for at stoppe S8 med kortet `klyngebarn`.
+    udfald = bim.byg_family_create(fk, None, PROFIL)
+    assert udfald is None if fk["grundlag"]["ordinal"] == 0 else udfald["born"] == [], udfald
     assert all(b["fra_egen_post"] for k, e in foer.items() if k[0] == noegle("fm-a") for b in e["grundlag"]["born"] if b["bundet"])
     print("OK klyngebarn")
     # Fund 12: titler fra ALLE personaer med accepteret identitet på personen (her kun klyngemedlemmet fm-k1), og skrivelisten
