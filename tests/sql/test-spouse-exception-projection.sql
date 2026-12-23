@@ -52,6 +52,11 @@ BEGIN
   END IF;
   -- deterministisk: to kald giver samme tekst
   IF private.spouse_exception_projection(-21301)::text<>v_proj::text THEN RAISE EXCEPTION 'SPOUSE_PROJECTION_TEST_FAILED: ikke deterministisk'; END IF;
+  -- import-l1b-rester (e): en importgate-kørsel (import-gate-*) efter rank-kørslen er aldrig kildens gældende kørsel; arket (rækker og hash) er uændret.
+  -- Gatekørslen står ved i resten af blokken, så også kontrolstikprøve-afvisningen nedenfor prøves med den til stede.
+  INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,persona_count,candidate_count,created_by,created_by_name)
+    VALUES (-21301,'import-gate-2','{"kandidat":0.6,"sikker":0.9,"led":"A"}',repeat('7',64),'{"mode":"list"}',repeat('6',64),repeat('5',64),0,0,v_actor,'gate');
+  IF private.spouse_exception_projection(-21301)::text<>v_proj::text THEN RAISE EXCEPTION 'SPOUSE_PROJECTION_TEST_FAILED: gatekørslen ændrede arket'; END IF;
 
   -- ordinal_beholdt godtages og fjerner rækken fra o_rows (gældende klassifikation er den seneste)
   SELECT id INTO v_oid FROM private.interpretation_current WHERE interpretation_key=(o->'claim'->>'key')::uuid;

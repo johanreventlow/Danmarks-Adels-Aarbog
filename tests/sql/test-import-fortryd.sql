@@ -54,7 +54,7 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'fremmed_change_set_lukker','aendring_og_tilbagefoering_lukker','vindue_foer_foerste_egne_change_set',
          'egne_change_sets_lukker_ikke','fjorten_dage_lukker','frist_efter_skjul_lukker','frist_afgraenser_opslaget','kortred_praedikat_foelger_kolonnen','kortred_aaben_lukker_efter_14_dage',
          'genaabn_kun_fra_fortrudt','ny_koersel_afspiller_ikke_gammel_batch','purge_change_set_lukker_vindue',
-         'narrativ_fortryd_lukker_vindue','s8_genkoersel_efter_genaabn','fjernet_koepost_og_genaabn') AS gruppe_kendt,
+         'narrativ_fortryd_lukker_vindue','s8_genkoersel_efter_genaabn','fjernet_koepost_og_genaabn','tillaeg_fortryd') AS gruppe_kendt,
        :'gruppe'='fremmed_change_set_lukker' AS g_v_fremmed, :'gruppe'='aendring_og_tilbagefoering_lukker' AS g_v_tilbage,
        :'gruppe'='vindue_foer_foerste_egne_change_set' AS g_v_foer, :'gruppe'='egne_change_sets_lukker_ikke' AS g_v_egne,
        :'gruppe'='fjorten_dage_lukker' AS g_v_frist, :'gruppe'='frist_efter_skjul_lukker' AS g_v_frist_skjul,
@@ -63,7 +63,7 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
        :'gruppe'='kortred_praedikat_foelger_kolonnen' AS g_v_kortred, :'gruppe'='genaabn_kun_fra_fortrudt' AS g_v_genaabn,
        :'gruppe'='ny_koersel_afspiller_ikke_gammel_batch' AS g_v_replay, :'gruppe'='purge_change_set_lukker_vindue' AS g_v_purge,
        :'gruppe'='narrativ_fortryd_lukker_vindue' AS g_v_narrativ, :'gruppe'='s8_genkoersel_efter_genaabn' AS g_v_s8,
-       :'gruppe'='fjernet_koepost_og_genaabn' AS g_v_fjernet,
+       :'gruppe'='fjernet_koepost_og_genaabn' AS g_v_fjernet, :'gruppe'='tillaeg_fortryd' AS g_v_tillaeg,
        :'gruppe'='purge_fremmed_familie_ikke_spoegelse' AS g_z_b63c,
        :'gruppe'='purge_redaktoer_slettet_familie' AS g_z_n1,
        :'gruppe'='purge_spoegelsesfamilie_alle_medlemmer' AS g_z_n2, :'gruppe'='purge_barnloes_importaegtefaelle' AS g_z_b55b,
@@ -1879,13 +1879,13 @@ BEGIN
   SELECT count(*) INTO v_acc FROM private.interpretation WHERE decision_evidence->>'rule'='familie-accept-v1';
   PERFORM pg_temp.ft_tjek('skelet_scenariet_har_familie_accept',v_acc>=1);
   v_foer:=jsonb_build_object('source_record',(SELECT count(*) FROM private.source_record),'persona',(SELECT count(*) FROM private.source_persona),
-    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1')),
+    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1') AND method IS DISTINCT FROM 'boerneklausul-v1'),
     'godkendelse',(SELECT count(*) FROM private.creation_import_godkendelse),'disposition',(SELECT count(*) FROM private.creation_import_disposition),
     'slaegt',(SELECT count(*) FROM public.slaegt),'lineage',(SELECT count(*) FROM public.lineage),'event',(SELECT count(*) FROM private.reimport_event),
     'change_set',(SELECT count(*) FROM public.change_set),'change_event',(SELECT count(*) FROM public.change_event));
   PERFORM pg_temp.fo_fortryd(v_imp,'fo-skelet');
   v_efter:=jsonb_build_object('source_record',(SELECT count(*) FROM private.source_record),'persona',(SELECT count(*) FROM private.source_persona),
-    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1')),
+    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1') AND method IS DISTINCT FROM 'boerneklausul-v1'),
     'godkendelse',(SELECT count(*) FROM private.creation_import_godkendelse),'disposition',(SELECT count(*) FROM private.creation_import_disposition),
     'slaegt',(SELECT count(*) FROM public.slaegt),'lineage',(SELECT count(*) FROM public.lineage),'event',(SELECT count(*) FROM private.reimport_event)-1,
     'change_set',(SELECT count(*) FROM public.change_set)-1,'change_event',(SELECT count(*) FROM public.change_event));
@@ -2537,19 +2537,48 @@ SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 \endif
 
--- skelet_boerneklausul_slettet (I2, B50a): ingen accepteret fortolkning med en slettet familie bliver stående.
+-- skelet_boerneklausul_slettet (I2, B50a; import-l1b-rester c): ingen accepteret fortolkning med en slettet familie og ingen børneklausul-v1 bliver stående.
 \if :g_x_boerne
 BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 DO $test$
-DECLARE s jsonb; v_imp uuid; v_fam bigint;
+DECLARE s jsonb; v_imp uuid; v_fam bigint; v_s3 uuid; v_bk uuid[]; v_pk integer; v_barn bigint; v_pv jsonb;
 BEGIN
   s:=pg_temp.ak_alt(94); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint;
   PERFORM pg_temp.ft_tjek('xb_boerneklausul_findes_foer',EXISTS (SELECT 1 FROM private.interpretation i
     WHERE i.decision_evidence->>'rule'='boerneklausul-v1' AND i.decision_evidence->>'family_id'=v_fam::text));
+  -- S3-forslaget (v1 under familie-accept-v2) og børneklausulens rækker og parter, som de står før fortrydelsen.
+  SELECT i.supersedes_id INTO v_s3 FROM private.interpretation i
+   WHERE i.decision_evidence->>'rule'='familie-accept-v1' AND i.decision_evidence->>'family_id'=v_fam::text;
+  PERFORM pg_temp.ft_tjek('xb_s3_forslag_fundet_foer',v_s3 IS NOT NULL AND EXISTS (SELECT 1 FROM private.interpretation i
+    WHERE i.id=v_s3 AND i.version=1 AND i.status='proposed' AND i.method IS DISTINCT FROM 'boerneklausul-v1'));
+  SELECT array_agg(i.id) INTO v_bk FROM private.interpretation i WHERE i.method='boerneklausul-v1';
+  SELECT count(*) INTO v_pk FROM private.interpretation_party p JOIN private.interpretation i ON i.interpretation_key=p.interpretation_key
+   WHERE i.id=ANY(v_bk) AND i.version=p.version;
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_part_findes_foer',v_pk>0 AND cardinality(v_bk)=2);
   PERFORM pg_temp.fo_fortryd(v_imp,'x-b');
   PERFORM pg_temp.ft_tjek('xb_ingen_fortolkning_peger_paa_slettet_familie',NOT EXISTS (SELECT 1 FROM private.interpretation i
     WHERE i.decision_evidence->>'family_id'=v_fam::text AND i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1')));
+  -- import-l1b-rester (c): begge børneklausulrækker (v1 og v2) er væk, og ingen part står tilbage uden sin fortolkning
+  -- (party har ingen FK til interpretation, så kun fortrydelsen kan have fjernet den).
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_v1_vaek',NOT EXISTS (SELECT 1 FROM private.interpretation i WHERE i.id=ANY(v_bk) OR i.method='boerneklausul-v1')
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_party p WHERE NOT EXISTS (SELECT 1 FROM private.interpretation i
+                      WHERE i.interpretation_key=p.interpretation_key AND i.version=p.version)));
+  -- familie-accept-v1's v1 er et S3-forslag og overlever: præcis den række, som v2 afløste.
+  PERFORM pg_temp.ft_tjek('xb_s3_forslag_overlever',EXISTS (SELECT 1 FROM private.interpretation i
+    WHERE i.id=v_s3 AND i.version=1 AND i.status='proposed'));
+  -- Codex-fund 2: kopierne af børneklausulens v1 og v2 bærer familiens medlemmer i person_ids (beregnet før familien slettes), så en fuld
+  -- sletning af et barn fjerner dem; ellers stod den afledte familiekobling (v1's boern, v2's family_id) tilbage i revisionskopien.
+  SELECT (m.raekke->>'person_id')::bigint INTO v_barn FROM private.creation_import_fortrydelse_raekke m
+   WHERE m.tabel='family_member' AND m.raekke->>'family_id'=v_fam::text AND m.raekke->>'rolle'='barn' ORDER BY 1 LIMIT 1;
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_kopier_findes_foer_purge',v_barn IS NOT NULL
+    AND (SELECT count(*) FROM private.creation_import_fortrydelse_raekke m WHERE m.tabel='private.interpretation' AND (m.raekke->>'id')::uuid=ANY(v_bk))=2);
+  v_pv:=public.red_slet_person_helt_preview(v_barn);
+  PERFORM public.red_slet_person_helt(v_barn,v_pv->>'sha256');
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_v1_kopi_vaek_efter_purge',NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke m
+    WHERE m.tabel='private.interpretation' AND ((m.raekke->>'id')::uuid=ANY(v_bk) OR m.raekke->>'method'='boerneklausul-v1')));
+  PERFORM pg_temp.ft_tjek('xb_barnets_kopier_vaek_efter_purge',NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke m
+    WHERE v_barn=ANY(m.person_ids)));
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
@@ -3390,8 +3419,14 @@ ROLLBACK;
 BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 DO $test$
-DECLARE v_imp uuid:=pg_temp.rygrad_import('vi-replay'); v_s jsonb; v_r jsonb; v_batch uuid;
+DECLARE v_imp uuid:=pg_temp.rygrad_import('vi-replay'); v_s jsonb; v_r jsonb; v_batch uuid; v_k1 uuid; v_k2 uuid;
 BEGIN
+  -- Codex-fund (#786): en uforbrugt slettes-autorisation til kørsel 1 må ikke åbne en batch i kørsel 2 efter fortryd og genåbning. Prøven ruller
+  -- tilbage, så samme autorisation kan bruges igen efter genåbningen.
+  v_k1:=pg_temp.rygrad_autoriser(pg_temp.rygrad_sha('vi-k1-m'),pg_temp.rygrad_sha('vi-k1-p'),'{"person_creates":0,"source_evidence":0,"import_godkendelse":1}',
+    jsonb_build_object('import-godkendelse:vi-k1','{}'::jsonb),v_imp,'{"operationsklasse":"slettes","koersel":1}');
+  PERFORM pg_temp.ft_tjek('koersel_1_autorisation_i_koersel_1',
+    pg_temp.ft_forsoeg_h(v_imp,v_k1,pg_temp.rygrad_sha('vi-k1-m'),pg_temp.rygrad_sha('vi-k1-p'),false)='OK');
   v_s:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3',pg_temp.rygrad_sha('vi-replay-pakke'));
   v_batch:=public.red_begin_import_batch(v_imp,(v_s->>'auth')::uuid,v_s->>'hash',v_s->>'preview');
   PERFORM public.red_finalize_import_batch(v_batch);
@@ -3403,6 +3438,16 @@ BEGIN
   v_r:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3',pg_temp.rygrad_sha('vi-replay-pakke'));
   PERFORM pg_temp.ft_tjek('ny_koersel_afspiller_ikke_gammel_batch',
     pg_temp.ft_forsoeg_h(v_imp,(v_r->>'auth')::uuid,v_r->>'hash',v_r->>'preview',false)='IMPORT_REPLAY_GAMMEL_KOERSEL');
+  PERFORM pg_temp.ft_tjek('koersel_1_autorisation_afvist_i_koersel_2',(SELECT koersel FROM private.creation_import WHERE id=v_imp)=2
+    AND pg_temp.ft_forsoeg_h(v_imp,v_k1,pg_temp.rygrad_sha('vi-k1-m'),pg_temp.rygrad_sha('vi-k1-p'),false)='IMPORT_BATCH_KOERSEL_AFVIGER');
+  -- Kørsel 2's egen slettes-autorisation og en skelet-autorisation (uden koersel) virker.
+  v_k2:=pg_temp.rygrad_autoriser(pg_temp.rygrad_sha('vi-k2-m'),pg_temp.rygrad_sha('vi-k2-p'),'{"person_creates":0,"source_evidence":0,"import_godkendelse":1}',
+    jsonb_build_object('import-godkendelse:vi-k2','{}'::jsonb),v_imp,'{"operationsklasse":"slettes","koersel":2}');
+  PERFORM pg_temp.ft_tjek('koersel_2_autorisation_i_koersel_2',
+    pg_temp.ft_forsoeg_h(v_imp,v_k2,pg_temp.rygrad_sha('vi-k2-m'),pg_temp.rygrad_sha('vi-k2-p'),false)='OK');
+  v_r:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3-k2',pg_temp.rygrad_sha('vi-replay-pakke-k2'));
+  PERFORM pg_temp.ft_tjek('skelet_autorisation_i_koersel_2',
+    pg_temp.ft_forsoeg_h(v_imp,(v_r->>'auth')::uuid,v_r->>'hash',v_r->>'preview',false)='OK');
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
@@ -3498,6 +3543,53 @@ BEGIN
   PERFORM pg_temp.fo_fortryd(v_imp,'vi-s8-r2');
   PERFORM pg_temp.ft_tjek('s8_anden_fortryd',(SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt'
     AND (SELECT count(*) FROM private.creation_import_fortrydelse WHERE import_id=v_imp)=2);
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== tillaeg_fortryd (import-l1b-rester a): tillægsgodkendelsens rækker overlever fortrydelsen, og en ny kørsel kræver sit eget tillæg =====
+-- Rækkerne er skelet (som basens): fortrydelsen lader dem stå, og writerne læser kun den nuværende kørsels rækker. Kørsel 2 kræver sin egen base
+-- og sit eget tillæg; kørsel 1's tillægsmanifest afvises som replay (IMPORT_REPLAY_GAMMEL_KOERSEL).
+\if :g_v_tillaeg
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/tillaeg-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_noegle text; v_res jsonb; v_rows jsonb; v_fejl text; v_auth uuid; v_batch uuid; v_pers jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(97,0,true,'[{"key":"tx-a","text":"Ane Alm, f. 1700. g. m. Tea Te, f. 1703.","klausuler":["Ane Alm, f. 1700.","g. m. Tea Te, f. 1703."],
+    "interps":[["person.birth","f. 1700"]],"gate":"ny_person","aeg":[{"klausul":1,"raw":"g. m. Tea Te, f. 1703.","navn":"Tea Te","aar":"f. 1703","disp":{"valg":"familie"}}]}]'::jsonb);
+  v_imp:=(s->>'import')::uuid; v_noegle:=s#>>'{records,tx-a#1,persona_key}';
+  v_pers:=pg_temp.fk_personer(s,'tx-s5-1',ARRAY['tx-a']);
+  v_res:=pg_temp.tx_tillaeg(s,'tx-1',1,pg_temp.tx_ny(v_noegle));
+  PERFORM pg_temp.ft_tjek('tillaeg_oprettet_foer_fortryd',v_res->>'status'='tillaeg_oprettet');
+  SELECT jsonb_agg(to_jsonb(d)-'afgjort_at' ORDER BY d.art,d.noegle) INTO v_rows FROM private.creation_import_disposition d WHERE d.import_id=v_imp;
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;   -- som ak_alt: fixturen har ikke dækningsgrundlaget til red_import_skrevet
+  PERFORM pg_temp.fo_fortryd(v_imp,'tx-r1');
+  PERFORM pg_temp.ft_tjek('tillaeg_overlever_fortrydelse',(SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt'
+    AND NOT EXISTS (SELECT 1 FROM public.person WHERE id=(v_pers->>'tx-a')::bigint)
+    AND (SELECT jsonb_agg(to_jsonb(d)-'afgjort_at' ORDER BY d.art,d.noegle) FROM private.creation_import_disposition d WHERE d.import_id=v_imp)=v_rows);
+  -- Genåbning: kørsel 2 har ingen rækker for ægtefællen, selv om kørsel 1's tillæg står. Ny base, S5 igen, og spouse_create afvises uden tillæg.
+  PERFORM public.red_genaabn_import(v_imp);
+  PERFORM pg_temp.rygrad_godkend(v_imp,'tx-godkend2',s->'payload');
+  v_pers:=pg_temp.fk_personer(s,'tx-s5-2',ARRAY['tx-a']);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','tx-opret-uden',jsonb_build_array(pg_temp.ag_create(s,'tx-a#1')),'SPOUSE_CREATE_OPRETTELSESGATE');
+  -- Kørsel 1's tillægsmanifest afspilles ikke i kørsel 2 (nyt udstedt, samme hash, preview og elementer).
+  BEGIN
+    v_auth:=pg_temp.rygrad_autoriser(v_res->>'manifest',v_res->>'preview',v_res->'counts',jsonb_build_object(v_res->>'element',v_res->'payload'),v_imp,v_res->'metadata');
+    v_batch:=public.red_begin_import_batch(v_imp,v_auth,v_res->>'manifest',v_res->>'preview');
+    v_fejl:='INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
+  PERFORM pg_temp.ft_tjek('tillaeg_gammel_koersel_afspilles_ikke',v_fejl='IMPORT_REPLAY_GAMMEL_KOERSEL');
+  -- Kørsel 2's eget tillæg (tillaeg_til er kørsel 2's afgørelse; kørselsnummeret i autorisationen er 2) åbner spouse_create igen.
+  v_res:=pg_temp.tx_tillaeg(s,'tx-2',2,pg_temp.tx_ny(v_noegle));
+  PERFORM pg_temp.ft_tjek('tillaeg_ny_koersel_kraever_nyt',v_res->>'status'='tillaeg_oprettet' AND (v_res->>'koersel')::integer=2
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND koersel=2 AND noegle=v_noegle)=1
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND koersel=1 AND noegle=v_noegle)=1);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','tx-opret-med',jsonb_build_array(pg_temp.ag_create(s,'tx-a#1')));
+  PERFORM pg_temp.ft_tjek('tillaeg_kørsel_2_aabner_spouse_create',EXISTS (SELECT 1 FROM private.source_persona_identity i
+    WHERE i.source_persona_id=(s#>>'{records,tx-a#1,persona}')::uuid AND i.decision_status='accepted'));
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
