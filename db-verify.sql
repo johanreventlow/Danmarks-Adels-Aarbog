@@ -3161,6 +3161,7 @@ DECLARE
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
     'public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)'::regprocedure,
+    'public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)'::regprocedure,
     'public.red_nulstil_erhvervelsesmaade(bigint[])'::regprocedure,
     'public.red_marker_post(bigint,bigint,text,bigint,text)'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
@@ -16360,7 +16361,7 @@ BEGIN
   -- for authenticated; red_sammenlaeg_estate peger ikke længere på at fjerne relationen.
   -- Reglen står ét sted (relationers_oprindelse); relation_oprindelse og læsefunktionen spørger den.
   FOR v_r IN SELECT * FROM (VALUES
-      ('private.relationers_oprindelse(bigint[])', ARRAY['red_tilfoej_ejerforhold','Redaktør (ejerforhold)']),
+      ('private.relationers_oprindelse(bigint[])', ARRAY[$m$WHEN 'red_tilfoej_ejerforhold' THEN 'Redaktør (ejerforhold)'$m$,$m$WHEN 'red_tilfoej_embede' THEN 'Redaktør (embede)'$m$]),
       ('private.relation_oprindelse(bigint)', ARRAY['private.relationers_oprindelse(ARRAY[p_relation_id])'])) AS t(f, tekster) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.f)
           AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
@@ -16470,13 +16471,13 @@ BEGIN
   -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
   -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
   -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
-  -- historik_handling_regel og historik_linjer_for pinner kroppene fra blokken redaktion-etape2 (#552).
+  -- historik_handling_regel, historik_linjer_for og relationers_oprindelse pinner kroppene fra blokken redaktion-etape2 (#552).
   FOR v_r IN SELECT * FROM (VALUES
     ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','1cd32b11e57e5078c7cff18213962acd','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','1ad3c65093030c0bb557da90802a4878','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer_for(bigint[],text,bigint)','cd2880b6068f408c771e648326332b4d','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
@@ -16486,7 +16487,7 @@ BEGIN
     ('private.historik_side_json(bigint[],text,bigint)','2a5f95519704ce8d7e899cd774c49121','search_path=pg_catalog, public, private','s',NULL),
     ('private.person_purge_undtagelser()','8b0809b74d42b95131e7eb3c66cb21dc','search_path=pg_catalog, public, private','i',NULL),
     ('private.relation_oprindelse(bigint)','1a2c0ccb4011a196837ccb07b4d7caf7','search_path=pg_catalog, public, private','s',NULL),
-    ('private.relationers_oprindelse(bigint[])','c7b824ebea9a0b4c2089b6560a6e5260','search_path=pg_catalog, public, private','s',NULL),
+    ('private.relationers_oprindelse(bigint[])','15f036f2a8c77aef2b7d65b0b2810e0a','search_path=pg_catalog, public, private','s',NULL),
     ('public.begin_change_set(text,text,text,bigint)','b8f80fbd23bbc7baa8f0138873a157f4','search_path=public','v',NULL),
     ('public.red_historik(text,bigint,bigint,integer)','e5bbe11eaea7952556832f8b1f1c4687','search_path=pg_catalog, public, private','s','authenticated'),
     ('public.red_min_handling(uuid)','f3e559f1eca9a67b84b963d9026b20ee','search_path=pg_catalog, public, private','s','authenticated'),
@@ -17043,13 +17044,15 @@ $verify_person_kreds_622$;
 -- BEGIN-VERIFY redaktion-etape2
 -- Redaktion etape 2 (#552, blok redaktion-etape2). Kun katalog; ingen data læses eller skrives. red_edit_oplysning findes i præcis
 -- én form (11 argumenter, p_erstat_egen sidst med standardværdien falsk, så kald med de ti gamle argumenter virker), med den
--- endelige krop og kun for authenticated. Historikkens to kroppe pinnes i enheden redaktion-etape1.
+-- endelige krop og kun for authenticated; det samme gælder red_tilfoej_embede. Historikkens to kroppe og relationers_oprindelse
+-- pinnes i enheden redaktion-etape1.
 -- Prod før blokken: rød med »… red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean) mangler«.
 DO $verify_redaktion_etape2$
 DECLARE v_r record; v_oid oid;
 BEGIN
   FOR v_r IN SELECT * FROM (VALUES
-    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','b288d5946b1a0c1142f3d4302dc28907','search_path=public','v','authenticated')
+    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','b288d5946b1a0c1142f3d4302dc28907','search_path=public','v','authenticated'),
+    ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','9117d885724a09a8814cfecbaa53d39e','search_path=public','v','authenticated')
   ) AS p(sig,body_sha,config,volatil,klient)
   LOOP
     v_oid := to_regprocedure(v_r.sig);
@@ -17072,7 +17075,7 @@ BEGIN
        AND p.proargnames[11]='p_erstat_egen' AND p.pronargdefaults=9 AND pg_get_expr(p.proargdefaults,0) LIKE '%, false') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — p_erstat_egen er ikke sidst eller har ikke standardværdien falsk';
   END IF;
-  RAISE NOTICE 'OK: redaktion-etape2 — red_edit_oplysning findes kun med p_erstat_egen (standard falsk) og kun for authenticated';
+  RAISE NOTICE 'OK: redaktion-etape2 — red_edit_oplysning findes kun med p_erstat_egen (standard falsk); red_tilfoej_embede har den endelige krop; begge kun for authenticated';
 END
 $verify_redaktion_etape2$;
 -- END-VERIFY redaktion-etape2

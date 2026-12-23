@@ -789,6 +789,7 @@ BEGIN
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
     'public.red_ret_ejerforhold(bigint,text,text)',
     'public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)',
+    'public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)',  -- redaktion-etape2 (#552)
     'public.red_nulstil_erhvervelsesmaade(bigint[])',
     'public.red_marker_post(bigint,bigint,text,bigint,text)',
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)',

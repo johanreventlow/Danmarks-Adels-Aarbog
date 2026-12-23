@@ -18911,6 +18911,7 @@ DECLARE
     to_regprocedure('public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'),
     to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)'),  -- #471 godser-fase2, defineres sidst
     to_regprocedure('public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)'),  -- byejendom-ejerforhold, defineres sidst
+    to_regprocedure('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)'),  -- redaktion-etape2, defineres sidst
     to_regprocedure('public.red_nulstil_erhvervelsesmaade(bigint[])'),  -- #471 godser-fase2, defineres sidst
     to_regprocedure('public.red_marker_post(bigint,bigint,text,bigint,text)'),  -- #541 henvisningsposter, defineres sidst
     to_regprocedure('public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'),
@@ -82131,6 +82132,7 @@ BEGIN
     ('red_tilfoej_relation', ARRAY['relation'], 'relation', 1),
     ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
     ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_tilfoej_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
@@ -82183,6 +82185,106 @@ BEGIN
   ) v(o, t, ht, m);
 END $$;
 REVOKE ALL ON FUNCTION private.historik_handling_regel() FROM PUBLIC, anon, authenticated, service_role;
+
+-- Redaktionens embeder (afsnit 7.4) og oprindelsen, der kender både ejerforhold og embeder på operationen og dens eget stempel.
+CREATE OR REPLACE FUNCTION red_tilfoej_embede(p_person_id bigint, p_organisation_id bigint, p_rolle text, p_periode_raw text,
+  p_naevnt_som boolean, p_source_id bigint, p_side_trykt text, p_citat text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $tilfoej_embede$
+DECLARE v_rolle text := nullif(btrim(p_rolle), ''); v_per text := nullif(btrim(p_periode_raw), '');
+        v_side text := nullif(btrim(p_side_trykt), ''); v_citat text := nullif(btrim(p_citat), '');
+        v_type text := CASE WHEN p_naevnt_som THEN 'floruit' END; v_status text; v_cit record; v_id bigint; v_ass bigint;
+        v_reserveret constant text[] := ARRAY['afbildet','samme_som','ikke_samme_som','hører_under','sammenlagt_i','gren_af',
+                                              'henviser_til','fejlpost_af'];
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF v_citat IS NULL THEN
+    RAISE EXCEPTION 'EMBEDE_CITAT_TOMT: et embede skal have bogens formulering som citat' USING ERRCODE = '22023';
+  END IF;
+  IF v_rolle IS NULL THEN
+    RAISE EXCEPTION 'EMBEDE_ROLLE: et embede skal have en rolle' USING ERRCODE = '22023';
+  END IF;
+  IF lower(v_rolle) = ANY (v_reserveret) THEN
+    RAISE EXCEPTION 'EMBEDE_ROLLE: »%« er et af systemets egne ord og kan ikke være en rolle', v_rolle USING ERRCODE = '22023';
+  END IF;
+  IF v_per IS NOT NULL THEN
+    SELECT l.status INTO v_status FROM private.laes_periode(v_per) l;
+    IF v_status = 'omvendt' THEN
+      RAISE EXCEPTION 'EMBEDE_PERIODE: perioden »%« slutter før den starter', v_per USING ERRCODE = '22023';
+    END IF;
+    IF v_status IS DISTINCT FROM 'laest' AND v_per !~ '\d{3,4}' THEN
+      RAISE EXCEPTION 'EMBEDE_PERIODE: perioden »%« indeholder intet årstal', v_per USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  IF p_source_id IS NULL THEN
+    RAISE EXCEPTION 'KILDE_UKENDT: et embede skal have en kilde' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_cit FROM private.red_kildecitation(p_source_id, v_side, true, v_citat);
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM pg_advisory_xact_lock(hashtextextended(format('daa-embede:%s:%s', p_person_id, p_organisation_id), 0));
+  PERFORM 1 FROM organisation o WHERE o.id = p_organisation_id FOR SHARE;
+  IF p_organisation_id IS NULL OR NOT FOUND THEN
+    RAISE EXCEPTION 'ORGANISATION_FINDES_IKKE: organisation % findes ikke', p_organisation_id USING ERRCODE = 'P0002';
+  END IF;
+  IF p_person_id IS NULL OR NOT EXISTS (SELECT 1 FROM person p WHERE p.id = p_person_id) THEN
+    RAISE EXCEPTION 'PERSON_FINDES_IKKE: person % findes ikke', p_person_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Idempotens som for ejerforhold; andre periodetyper end floruit er ikke »nævnt som«.
+  SELECT r.id INTO v_id FROM relation r
+   WHERE r.subjekt_type = 'person' AND r.subjekt_id = p_person_id AND r.objekt_type = 'organisation' AND r.objekt_id = p_organisation_id
+     AND r.rolle = v_rolle AND r.periode_raw IS NOT DISTINCT FROM v_per
+     AND (r.period_type IS NOT DISTINCT FROM 'floruit') = (v_type IS NOT NULL)
+     AND EXISTS (SELECT 1 FROM assertion a JOIN citation c ON c.assertion_id = a.id
+                  WHERE a.target_type = 'relation' AND a.target_id = r.id AND c.source_id = p_source_id)
+   ORDER BY r.id LIMIT 1;
+  IF v_id IS NOT NULL THEN RETURN v_id; END IF;  -- findes allerede: intet ændringssæt
+
+  PERFORM begin_change_set('red_tilfoej_embede',
+    format('Tilføjede embede: person %s → organisation %s', p_person_id, p_organisation_id), 'person', p_person_id);
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw, period_type)
+    VALUES ('person', p_person_id, 'organisation', p_organisation_id, v_rolle, v_per, v_type)
+    RETURNING id INTO v_id;
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, date_qualifier, uforanderlig)
+    VALUES ('relation', v_id, v_rolle, v_per, v_type, true)
+    RETURNING id INTO v_ass;
+  INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+    VALUES ('relation', v_id, v_ass, 'afklaret', 'Redaktør (embede)', current_date);
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_ass, v_cit.source_id, v_cit.side, v_cit.citat_tekst, v_cit.kvalitet);
+  RETURN v_id;
+END
+$tilfoej_embede$;
+REVOKE ALL ON FUNCTION public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.relationers_oprindelse(p_relation_ids bigint[])
+RETURNS TABLE(relation_id bigint, oprindelse text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN QUERY
+  WITH paastand AS MATERIALIZED (
+    SELECT a.target_id AS rel, a.id FROM public.assertion a
+     WHERE a.target_type = 'relation' AND a.target_id = ANY (p_relation_ids) AND a.uforanderlig IS NOT FALSE
+  ), oprettet AS MATERIALIZED (
+    SELECT ce.change_set_id AS cs, ce.tabel AS tab, (ce.row_pk->>'id')::bigint AS id,
+           CASE WHEN ce.tabel = 'conclusion' AND ce.efter->>'target_type' = 'relation' AND ce.efter->>'blaastemplet_af' =
+                     CASE cs.operation WHEN 'red_tilfoej_ejerforhold' THEN 'Redaktør (ejerforhold)' WHEN 'red_tilfoej_embede' THEN 'Redaktør (embede)' END
+                THEN (ce.efter->>'target_id')::bigint END AS maal
+      FROM public.change_set cs JOIN public.change_event ce ON ce.change_set_id = cs.id
+     WHERE cs.operation IN ('red_tilfoej_ejerforhold','red_tilfoej_embede') AND ce.op = 'INSERT' AND ce.tabel IN ('assertion','relation','conclusion')
+  ), egen AS MATERIALIZED (
+    SELECT DISTINCT r.id AS rel, a.id
+      FROM oprettet a
+      JOIN oprettet r ON r.cs = a.cs AND r.tab = 'relation'
+      JOIN oprettet k ON k.cs = a.cs AND k.tab = 'conclusion' AND k.maal = r.id
+     WHERE a.tab = 'assertion'
+  )
+  SELECT x.id, CASE WHEN count(p.id) = 0 THEN 'ingen' WHEN bool_and(e.id IS NOT NULL) THEN 'redaktion' ELSE 'bog' END
+    FROM (SELECT DISTINCT u.id FROM unnest(p_relation_ids) AS u(id)) x
+    LEFT JOIN paastand p ON p.rel = x.id
+    LEFT JOIN egen e ON e.rel = p.rel AND e.id = p.id
+   GROUP BY x.id;
+END $$;
+REVOKE ALL ON FUNCTION private.relationers_oprindelse(bigint[]) FROM PUBLIC, anon, authenticated, service_role;
 
 SET LOCAL search_path TO DEFAULT;
 SET LOCAL lock_timeout TO DEFAULT;
