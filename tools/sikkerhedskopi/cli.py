@@ -13,6 +13,7 @@ import shlex
 import sys
 import tarfile
 import tempfile
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, Mapping
@@ -354,10 +355,10 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
             print(f"OK udpak: {navn} er pakket ud i {mappe}")
             print(f"BEMÆRK UKRYPTERET: slet mappen bagefter med: rm -rf {shlex.quote(str(mappe))}")
             sys.stdout.flush()
-    except (programmer.Afbrudt, KeyboardInterrupt):
+    except (programmer.Afbrudt, KeyboardInterrupt, OSError):  # signal, eller de sidste linjer kan ikke skrives
         if not faerdig:
             raise
-        raise Fejl("RESTER", f"udpakningen blev afbrudt til sidst; ukrypterede filer ligger i {mappe}; slet den") from None
+        raise Fejl("RESTER", f"udpakningen sluttede ikke rigtigt; ukrypterede filer ligger i {mappe}; slet den") from None
 
 
 # --- kraev-frisk -------------------------------------------------------------------------------------------------------
@@ -414,7 +415,8 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime) -> int:
         kode, tekst = "UVENTET", type(e).__name__
     finally:
         os.umask(umask)
-    sys.stdout.flush()
+    with suppress(OSError):  # et lukket rør må ikke skjule STOP-linjen
+        sys.stdout.flush()
     print(f"STOP {kode}: {tekst}", file=sys.stderr)
     return 1
 
@@ -422,4 +424,9 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime) -> int:
 if __name__ == "__main__":
     for stroem in (sys.stdout, sys.stderr):  # et ASCII-sprogmiljø må ikke stoppe en kommando på et æ
         stroem.reconfigure(encoding="utf-8", errors="backslashreplace")
-    sys.exit(main(sys.argv[1:], os.environ, datetime.now(timezone.utc)))
+    rc = main(sys.argv[1:], os.environ, datetime.now(timezone.utc))
+    try:
+        sys.stdout.flush()
+    except OSError:  # ellers skriver Python en fejl mere og ændrer slutkoden, når den lukker
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    sys.exit(rc)

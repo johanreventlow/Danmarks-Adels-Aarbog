@@ -1,4 +1,5 @@
 """Tests for cli.py: kommandoerne kaldt i processen med samme erstatninger som test_kopi."""
+import errno
 import io
 import json
 import os
@@ -559,6 +560,35 @@ def test_udpak_signal_efter_udpakningen_naevner_mappen(v, koer, ud_mappe, monkey
     monkeypatch.setattr(cli.shlex, "quote", quote)
     assert str(ud_mappe) in stoppet(koer("udpak", NAVN, str(ud_mappe)), "RESTER")
     assert (ud_mappe / "db.dump").exists()
+
+
+def test_udpak_slutlinjerne_kan_ikke_skrives(v, koer, ud_mappe, monkeypatch):
+    v.koer()
+
+    def quote(tekst):
+        raise BrokenPipeError(errno.EPIPE, "lukket")
+    monkeypatch.setattr(cli.shlex, "quote", quote)
+    assert str(ud_mappe) in stoppet(koer("udpak", NAVN, str(ud_mappe)), "RESTER")
+    assert (ud_mappe / "db.dump").exists()
+
+
+def test_udpak_til_et_lukket_roer(v, ud_mappe):
+    """Et rigtigt lukket rør: fejlen kommer først, når udskriften sendes af sted."""
+    v.koer()
+    v.skriv()
+    barn = ("import json, runpy, sys; sys.path.insert(0, sys.argv[1]); import programmer; "
+            "programmer.PROGRAMMER.update(json.loads(sys.argv[2])); sys.argv = ['cli.py', *sys.argv[3:]]; "
+            "runpy.run_path(sys.path[0] + '/cli.py', run_name='__main__')")
+    laes, skriv = os.pipe()
+    os.close(laes)
+    try:
+        r = subprocess.run([sys.executable, "-c", barn, str(MAPPE), json.dumps(kopi.PROGRAMMER),
+                            "udpak", NAVN, str(ud_mappe)], env=v.environ, stdout=skriv, stderr=subprocess.PIPE, timeout=60)
+    finally:
+        os.close(skriv)
+    linjer = r.stderr.decode("utf-8").splitlines()
+    assert r.returncode == 1 and len(linjer) == 1 and linjer[0].startswith("STOP RESTER: "), r
+    assert str(ud_mappe) in linjer[0] and (ud_mappe / "db.dump").exists()
 
 
 def test_udpak_boetter_der_kun_adskiller_sig_ved_store_og_smaa(v, koer, ud_mappe):
