@@ -19,8 +19,22 @@ Design: [fast sikkerhedskopi](../superpowers/specs/2026-12-23-fast-sikkerhedskop
 
 ## Før den første kopi
 
-1. **age-nøglen skal også ligge et andet sted end på Mac'en**, fx i adgangskodemanageren. Uden den kan ingen kopi låses op, og går
-   Mac'en tabt med den eneste nøgle, er kopierne på serveren værdiløse. Nøglefilen hedder `~/.private/age/daa-dump.key`.
+### Gem dette uden for Mac'en
+
+Går Mac'en tabt, er det eneste, du har, det du har gemt et andet sted. Læg det i adgangskodemanageren:
+
+| Gem | Mangler det, så … |
+|---|---|
+| **age-nøglen** (indholdet af `~/.private/age/daa-dump.key`) | … kan **ingen kopi nogensinde låses op**. Kopierne på serveren er værdiløse. |
+| **SFTP-indstillingerne** (alle linjer i `~/.private/sftp-dump.env`) | … ved du ikke, hvor kopierne ligger. Du må finde oplysningerne hos serverens udbyder. |
+| **SSH-nøglen** (filen, `SFTP_KEY` peger på), eller login til serverens kontrolpanel | … kan du ikke hente kopierne. Med adgang til kontrolpanelet kan du lægge en ny nøgle ind; uden begge dele er kopierne utilgængelige. |
+| **`SUPABASE_`-linjerne** i `~/.Renviron` | … kan du stadig pakke ud og gendanne, men ikke tage nye kopier. Linjerne kan findes igen i Supabases kontrolpanel (adgangskoden kun ved at skifte den). |
+
+Notér gerne også serverens fingeraftryk, så du kan kontrollere det ved første login fra en ny Mac.
+
+### På den Mac, der tager kopierne
+
+1. `~/.private/age/daa-dump.key` findes.
 2. `~/.Renviron` har linjerne `SUPABASE_HOST`, `SUPABASE_USER`, `SUPABASE_PASSWORD` og `SUPABASE_SERVICE_ROLE`.
 3. `~/.private/sftp-dump.env` har `SFTP_HOST`, `SFTP_USER`, `SFTP_DIR` og `SFTP_KEY` (og `SFTP_PORT`, hvis porten ikke er 22).
    Værdierne skal stå direkte, uden variabler og kommentarer på linjen.
@@ -32,7 +46,8 @@ Design: [fast sikkerhedskopi](../superpowers/specs/2026-12-23-fast-sikkerhedskop
 
 ## De fem kommandoer
 
-Kør dem i Terminal fra roden af repoet. Tallene og navnene nedenfor er eksempler. Går noget galt, står der `STOP <KODE>: …`, se
+Kør dem i Terminal fra roden af repoet. Tallene og navnene nedenfor er eksempler: **erstat `<tid>`** med tidspunktet fra kopiens navn,
+og behold anførselstegnene (uden dem læser Terminal `<` og `>` som noget andet). Går noget galt, står der `STOP <KODE>: …`, se
 tabellen længere nede.
 
 ### kopi: tag en ny kopi
@@ -79,7 +94,7 @@ Stopper `kopi` med `FALD` eller `IKKE_RIMELIG`, er filen gemt begge steder, men 
 Er faldet tilsigtet (fx fordi du har ryddet op), så:
 
 ```bash
-zsh tools/sikkerhedskopi/sikkerhedskopi.zsh godkend daa-kopi-<tid>.tar.age
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh godkend "daa-kopi-<tid>.tar.age"   # erstat <tid>
 ```
 
 ```
@@ -96,7 +111,7 @@ Sammenlign de nye tal med `forrige_`-tallene. Er du i tvivl, så vent: kør ikke
 ### udpak: lås en kopi op
 
 ```bash
-zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak daa-kopi-<tid>.tar.age "$HOME/daa-udpak"
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOME/daa-udpak"   # erstat <tid>
 ```
 
 ```
@@ -207,16 +222,73 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 
 ## På en ny Mac
 
-Hent repoet, læg age-nøglen, `~/.Renviron`-linjerne og SFTP-indstillingerne på plads (»Før den første kopi«), og kør `udpak`.
-Står der `BEMÆRK KUN_SERVERENS_KVITTERING: 1`, er det serverens egen oplysning om filen, der er brugt. Har du noteret kopiens sha256
-(se nederst), så hent kvitteringen og sammenlign feltet `sha256`, før du bruger data:
+Hele vejen fra en tom Mac til læsbare data. Du skal bruge det, du gemte uden for Mac'en (»Før den første kopi«). Alt køres i ét
+Terminal-vindue. Vejledningen gælder en Mac med Apple-chip (scriptet bruger programmerne i `/opt/homebrew`).
+
+**1. Installér programmerne.** Homebrew først (se brew.sh), derefter:
+
+```bash
+brew install git postgresql@17 age python
+brew link postgresql@17
+brew services start postgresql@17
+ls /opt/homebrew/bin/python3 /opt/homebrew/bin/psql /opt/homebrew/bin/pg_restore /opt/homebrew/bin/age
+```
+
+Den sidste linje skal vise alle fire filer. Hent derefter repoet fra GitHub (`git clone` med adressen fra repoets side), og gå ind i
+mappen med `cd`.
+
+**2. Læg nøgler og indstillinger på plads.** Kun dig selv må kunne læse dem.
+
+```bash
+mkdir -p ~/.private/age ~/.ssh
+chmod 700 ~/.private ~/.private/age ~/.ssh
+nano ~/.private/age/daa-dump.key      # indsæt age-nøglen; gem med Ctrl-O og Enter, luk med Ctrl-X
+nano ~/.private/sftp-dump.env         # indsæt SFTP_-linjerne
+chmod 600 ~/.private/age/daa-dump.key ~/.private/sftp-dump.env
+```
+
+Læg så SSH-nøglen i den fil, `SFTP_KEY`-linjen nævner, og kør `chmod 600` på den. Er nøglen væk, så lav en ny med
+`ssh-keygen -t ed25519 -f ~/.ssh/daa_sftp`, læg indholdet af `~/.ssh/daa_sftp.pub` ind i serverens kontrolpanel, og ret
+`SFTP_KEY`-linjen. Har nøglen en adgangskode, så kør `ssh-add <stien til nøglen>`. `SUPABASE_`-linjerne skal du ikke bruge her.
+
+**3. Log ind på serveren første gang, så den bliver kendt.**
 
 ```bash
 set -a; source ~/.private/sftp-dump.env; set +a
+sftp -P "${SFTP_PORT:-22}" -i "$SFTP_KEY" "$SFTP_USER@$SFTP_HOST"
+```
+
+Du bliver spurgt, om du stoler på serveren. Sammenlign fingeraftrykket med det, du har noteret eller ser i kontrolpanelet, svar
+`yes`, og skriv `exit`.
+
+**4. Find den nyeste kopi.** Der er ingen liste på den nye Mac, så spørg serveren (samme vindue):
+
+```bash
+echo "ls -1 \"$SFTP_DIR/sikkerhedskopi\"" \
+  | sftp -b - -P "${SFTP_PORT:-22}" -i "$SFTP_KEY" "$SFTP_USER@$SFTP_HOST" | grep '\.tar\.age$' | tail -3
+```
+
+Den nederste linje er den nyeste; navnet er det sidste stykke, `daa-kopi-<tid>.tar.age`. Hent kvitteringen til den:
+
+```bash
 echo "get \"$SFTP_DIR/sikkerhedskopi/daa-kopi-<tid>.tar.age.json\" \"$HOME/kvittering.json\"" \
-  | sftp -b - -P "${SFTP_PORT:-22}" -i "$SFTP_KEY" "$SFTP_USER@$SFTP_HOST"
+  | sftp -b - -P "${SFTP_PORT:-22}" -i "$SFTP_KEY" "$SFTP_USER@$SFTP_HOST"   # erstat <tid>
 cat "$HOME/kvittering.json"
 ```
+
+Står der `"rimelig": false` **og** `"godkendt": false`, så har ingen sagt god for tallene: brug kopien før. Har du noteret kopiens
+sha256 (se nederst), så sammenlign med feltet `sha256`.
+
+**5. Pak ud.**
+
+```bash
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOME/daa-udpak"   # erstat <tid>
+```
+
+`BEMÆRK KUN_SERVERENS_KVITTERING: 1` er ventet på en ny Mac: det er serverens egen oplysning om filen, der er brugt, og derfor
+sha256-sammenligningen i trin 4.
+
+**6. Gendan** efter næste afsnit fra trin 2. På en ny Mac mangler de lokale roller; trin 2 opretter dem.
 
 ## Gendan i en lokal database
 
@@ -238,9 +310,37 @@ Der skal stå `t`. Står der andet, så stop her.
 psql -X -d postgres -Atc "SELECT count(*) FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','postgres')"
 ```
 
-Der skal stå `4`. Ellers mangler de lokale roller; bed Claude om hjælp, før du går videre.
+Der skal stå `4`. Står der mindre (fx på en ny Mac), så opret dem, der mangler, og tæl igen. Rollerne kan ikke logge ind, og
+roller, der findes i forvejen, ændres ikke:
 
-**3. Opret en tom database, og slå logningen fra på den, før der kommer data i.** Ellers kan en fejlbesked skrive persondata i
+```bash
+for r in anon authenticated service_role postgres; do
+  if [ -z "$(psql -X -d postgres -Atc "SELECT 1 FROM pg_roles WHERE rolname = '$r'")" ]; then
+    psql -X -d postgres -c "CREATE ROLE $r NOLOGIN"
+  fi
+done
+```
+
+**3. Slå den automatiske sikkerhedskopiering fra, før der oprettes noget.** Den gendannede database ligger ukrypteret i Postgres'
+egen mappe, og den mappe er **ikke** undtaget fra Time Machine. Se først, om den er slået til:
+
+```bash
+defaults read /Library/Preferences/com.apple.TimeMachine AutoBackup
+```
+
+`1` betyder til; `0` eller en fejl om, at værdien ikke findes, betyder fra (spring så videre, og slå den ikke til bagefter). Står der
+`1`, så giv først Terminal fuld diskadgang (Systemindstillinger > Anonymitet & sikkerhed > Fuld diskadgang, og åbn Terminal igen),
+og kør:
+
+```bash
+sudo tmutil disable
+defaults read /Library/Preferences/com.apple.TimeMachine AutoBackup
+```
+
+Der skal nu stå `0`. Bruger du andre programmer til sikkerhedskopi af hele Mac'en, så sæt dem også på pause. **Slet databasen samme
+dag** (trin 7), og slå først derefter til igen.
+
+**4. Opret en tom database, og slå logningen fra på den, før der kommer data i.** Ellers kan en fejlbesked skrive persondata i
 Postgres' log.
 
 ```bash
@@ -254,7 +354,7 @@ psql -X -d daa_gendan -Atc "SELECT current_setting('log_min_messages') || curren
 
 Der skal stå `panicpanicnone`. Ellers stop.
 
-**4. Læg data ind.**
+**5. Læg data ind.**
 
 ```bash
 LC_ALL=C pg_restore --no-owner -d daa_gendan "$HOME/daa-udpak/db.dump" 2> "$HOME/daa-udpak/restore.fejl.txt"; echo "slutkode $?"
@@ -265,7 +365,7 @@ En kopi fra Supabase giver normalt nogle fejl i Supabases egne dele. Det er i or
 `1` og sidste linje i fejlfilen begynder med `pg_restore: warning: errors ignored on restore:`; og det andet tal er `0`. Ellers er
 gendannelsen ikke hel. Fejlfilen kan rumme persondata: send den ikke til nogen, heller ikke til Claude.
 
-**5. Sammenlign antallene.**
+**6. Sammenlign antallene.**
 
 ```bash
 psql -X -d daa_gendan -At -F ' ' -c "SELECT 'person', count(*) FROM public.person UNION ALL SELECT 'fact', count(*) FROM public.fact
@@ -278,11 +378,30 @@ Tallene skal være de samme som `ANTAL`-linjerne fra `kopi` (det sidste tal er `
 samme `SELECT` i Supabases SQL Editor, og `SELECT count(*) FROM storage.objects` for filerne. Er der redigeret siden kopien, kan
 prod være lidt foran.
 
-**6. Ryd op.** Begge dele rummer data om nulevende.
+**Skal du finde et bestemt billede:** filerne ligger som `filer/<bøtte>/<nummer>` uden navne. `indhold.json` fortæller, hvilket
+nummer der er hvilken fil (`boette` og `sti`):
+
+```bash
+python3 -c 'import json, sys
+for nr, f in json.load(open(sys.argv[1], encoding="utf-8"))["filer"].items():
+    print("filer/" + f["boette"] + "/" + nr, f["sti"], sep="\t")' "$HOME/daa-udpak/indhold.json"
+```
+
+Listen kan rumme navne på personer; send den ikke videre.
+
+**7. Ryd op, samme dag.** Alt det her rummer data om nulevende.
 
 ```bash
 dropdb daa_gendan
 rm -rf "$HOME/daa-udpak"
+rm -f "$HOME/kvittering.json"
+```
+
+Stod der `1` i trin 3, så slå sikkerhedskopieringen til igen, og se, at der står `1`:
+
+```bash
+sudo tmutil enable
+defaults read /Library/Preferences/com.apple.TimeMachine AutoBackup
 ```
 
 ## Den første kopi

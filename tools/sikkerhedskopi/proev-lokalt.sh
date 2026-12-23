@@ -3,6 +3,7 @@
 # Aldrig mod prod, en server ude på nettet eller brugerens nøgler og mapper. Fra repo-roden:
 #   bash tools/sikkerhedskopi/proev-lokalt.sh
 # Kræver macOS, age, PostgreSQL 17 og en lokal superbruger over unix-socket. Kører ikke i CI.
+# Køres den hen over søndag midnat UTC (ugeskift), kan sletteregel-tjekket (SLETTET) stoppe den med en falsk fejl; kør den igen.
 # Alt ligger i en ny mktemp-mappe. To baser, sk_test_<tilfældigt>_a og _b, oprettes og fjernes igen; andre baser røres ikke.
 set -euo pipefail
 umask 077
@@ -291,13 +292,15 @@ grep -q '"godkendt": true' "$FJERN/$k4.json" || stop "serverens kvittering blev 
 sk 0 "OK nyeste: $k4" status
 ok "godkend har overskrevet kvitteringen begge steder"
 
-# ---------- Ny Mac: kopien findes kun på serveren ----------
-rm "$LOKAL/$k4" "$LOKAL/$k4.json"
+# ---------- Ny Mac: tom rod, ingen SUPABASE_-indstillinger, kopien findes kun på serveren ----------
+FULD=("${MILJOE[@]}"); MILJOE=()
+for v in "${FULD[@]}"; do [[ $v == SUPABASE_* ]] || MILJOE+=("$v"); done
+MILJOE+=(SIKKERHEDSKOPI_ROD="$T/ny-rod")  # den sidste værdi vinder
+sk 1 'STOP IKKE_LOKAL' kopi
 sk 0 'BEMÆRK KUN_SERVERENS_KVITTERING: 1' udpak "$k4" "$T/udpak-ny"
 [ "$(sha "$FJERN/$k4")" = "$s4" ] || stop "serverens kopi er ændret"
 $B/pg_restore -f /dev/null "$T/udpak-ny/db.dump" || stop "dumpet fra serveren kan ikke læses"
-ingen_klartekst
-ok "udpakning alene fra serveren"
+ok "udpakning alene fra serveren, uden SUPABASE_-indstillinger"
 
 ryd || stop "oprydningen blev ikke færdig"
 trap - EXIT
