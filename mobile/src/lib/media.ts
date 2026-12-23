@@ -112,8 +112,8 @@ export function fornyUrl(url: string): Promise<string | null> {
 export function useMediaAndThumbUris(
   media: RawMedia[],
   thumbPathOf: (m: RawMedia) => string | null | undefined = () => null,
-): { uris: Record<string, string>; thumbUris: Record<string, string> } {
-  const [state, setState] = useState<{ uris: Record<string, string>; thumbUris: Record<string, string> }>({ uris: {}, thumbUris: {} });
+): { uris: Record<string, string>; thumbUris: Record<string, string>; klar: boolean } {
+  const [state, setState] = useState<{ uris: Record<string, string>; thumbUris: Record<string, string>; klar: boolean }>({ uris: {}, thumbUris: {}, klar: false });
   const fullPaths = media.map((m) => m.storage_path ?? '').filter(Boolean);
   const thumbPaths = media.map((m) => thumbPathOf(m) ?? '').filter(Boolean);
   const key = [...fullPaths, ...thumbPaths].sort().join('|');
@@ -130,7 +130,7 @@ export function useMediaAndThumbUris(
         const thumb = tp ? signed.get(tp) : undefined;
         if (thumb) thumbUris[String(m.id)] = thumb;
       }
-      setState({ uris, thumbUris });
+      setState({ uris, thumbUris, klar: true }); // klar også når signeringen fejlede
     });
     return () => {
       cancelled = true;
@@ -209,13 +209,14 @@ export function usePersonMedia(media: RawMedia[]): {
 export function useObjektMedia(media: RawMedia[]): {
   items: { media: RawMedia; uri: string; thumbUri: string }[];
   lightboxItems: PersonMediaItem[];
+  klar: boolean;
 } {
-  const { uris, thumbUris } = useMediaAndThumbUris(media, (m) => m.thumb_storage_path);
+  const { uris, thumbUris, klar } = useMediaAndThumbUris(media, (m) => m.thumb_storage_path);
   const items = media
     .filter((m) => uris[String(m.id)])
     .map((m) => {
       const uri = uris[String(m.id)];
       return { media: m, uri, thumbUri: thumbUris[String(m.id)] ?? uri };
     });
-  return { items, lightboxItems: items.map((g) => toLightboxItem(g.media, g.uri)) };
+  return { items, lightboxItems: items.map((g) => toLightboxItem(g.media, g.uri)), klar };
 }

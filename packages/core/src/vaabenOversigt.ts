@@ -1,3 +1,6 @@
+import { foedtISlaegten } from './statuslinje';
+import type { Model } from './types';
+
 export type VaabenRaekke = { id: string; blasonering: string; note: string };
 export type VaabenKobling = { ejerType: 'slaegt' | 'lineage'; ejerId: string; vaabenId: string };
 export type VaabenLinje = { id: string; navn: string };
@@ -62,4 +65,14 @@ export function personensVaaben<M>(
     .filter((l) => linjeIder.includes(l.linje.id))
     .map((l) => [l.vaaben.vaaben.id, l.vaaben]));
   return egne.size === 1 ? [...egne.values()][0] : oversigt.slaegt;
+}
+
+// Forsidens personkort: linjerne, hvis våben personen kan føre (gives til personensVaaben), i den nyeste udgave, der
+// placerer personen, som personsidens standardvalg. null = ikke født i slægten: en indgift får aldrig ægtefællens våben.
+export function vaabenLinjeIder(model: Model, id: string): string[] | null {
+  if (!foedtISlaegten(model, id)) return null;
+  const raekker = model.linjeRaekkerBy?.[id] ?? [];
+  const aar = (sourceId: string) => model.udgaver?.find((u) => u.sourceId === sourceId)?.aar ?? Number.NEGATIVE_INFINITY;
+  const nyeste = raekker.reduce<string | null>((b, r) => (b == null || aar(r.sourceId) > aar(b) ? r.sourceId : b), null);
+  return [...new Set(raekker.flatMap((r) => (r.sourceId === nyeste && r.lineageId != null ? [r.lineageId] : [])))];
 }
