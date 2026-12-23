@@ -512,7 +512,7 @@ Kun før den første kandidatkørsel (8.4), og kun efter projektejerens ja. File
 | `L1B_RESTER_FORTRYD_DATA` | Der findes en kandidatkørsel (8.4), eller en åben import (`forberedt` eller `delvist skrevet`) har rækker, de gamle funktioner ville behandle forkert: en ubundet persona med identitet `klynge` (medlem) eller `kort_samme`, en ubundet ægtefælle med `ny_person`, hvis vielser ikke alle har »ja«, eller en ubundet persona, hvis eneste årstal er uafklarede. Bind dem, eller fortryd importen først. `aegteskab`-rækkerne selv spærrer ikke |
 | `55P03` | En registrering var i gang. Filen holder låsen på de to tabeller til commit, så intet kan komme imellem. Prøv igen |
 
-- **Rækkefølge:** skal også selve L1b rulles tilbage, køres denne fil FØRST. `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner de gamle `begin_import_kerne`, `import_fortryd_saet`, `import_fortryd_personer`,
+- **Rækkefølge:** er blokken `import-maaling` i basen, rulles den tilbage før denne ([runbook](2026-12-23-7b-maaling-ddl.md) afsnit 4). Skal også selve L1b rulles tilbage, køres denne fil dernæst, før L1b's. `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner de gamle `begin_import_kerne`, `import_fortryd_saet`, `import_fortryd_personer`,
   `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule`, `red_apply_reimport_spouse_create`, `person_from_persona_grundlag`, `persona_aar_og_faktum`
   og `person_purge_preview_fra_plan` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
 - En vielse, der er uafgjort i en åben kørsel, kan først afgøres, når blokken er i basen igen.
