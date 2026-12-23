@@ -4,6 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { KortGods, KortSted, Navneform } from '../../../data/kortredaktoer';
+import { UafklaretFejl } from '../../../data/handling';
 import { ugemteFormularer } from '../../../data/ugemt';
 import { UgemtDialog } from '../../UgemtDialog';
 import { StedSide } from '../../../test/stedHarness';
@@ -761,5 +762,142 @@ describe('dialogerne', () => {
     expect(ugemt()).toBeNull();
     expect(noegler()).toEqual([]);
     expect(koord().value).toBe('55.123457, 10.876543');
+  });
+});
+
+// #843: et uvist udfald (svaret gik tabt) og en liste, der ikke kan hentes igen, må hverken låse en dialog eller gemme den til senere.
+describe('dialoger efter et uvist udfald', () => {
+  const vaelgIDialog = async (titel: RegExp, soeg: string) => {
+    skriv(dialog(titel).getByLabelText('Mål'), soeg);
+    fireEvent.click(dialog(titel).getByRole('option', { name: new RegExp(`^${soeg}`) }));
+  };
+  const klarKnap = async (titel: RegExp, navn: string) => {
+    await waitFor(() => expect(dialog(titel).getByRole<HTMLButtonElement>('button', { name: navn }).disabled).toBe(false));
+    return dialog(titel).getByRole<HTMLButtonElement>('button', { name: navn });
+  };
+  const aabnFlyt = async () => {
+    await raekke('Eksempelby');
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^Vælg Eksempeldåb/ }));
+    klik('Flyt valgte til…');
+    await vaelgIDialog(FLYT, 'Andet Eksempel');
+  };
+  const aabnSammen = async () => {
+    await raekke('Eksempelby');
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }).disabled).toBe(false));
+    klik('Læg sammen…');
+    await vaelgIDialog(SAMMEN, 'Andet Eksempel');
+  };
+  const FLYT = /^Flyt valgte til/;
+  const SAMMEN = /^Læg ›/;
+  const uvist = () => mocks.submit.mockRejectedValue(new UafklaretFejl('Vi ved ikke, om det er gemt.'));
+
+  describe.each([
+    ['»Flyt«', aabnFlyt, FLYT, 'Flyt'],
+    ['»Læg sammen«', aabnSammen, SAMMEN, 'Læg sammen'],
+  ])('%s, når stedlisten ikke kan hentes igen', (_navn, aabn, titel, knap) => {
+    const strandet = async () => {
+      vis();
+      await aabn();
+      uvist();
+      const send = await klarKnap(titel, knap);
+      mocks.liste.mockRejectedValue(new Error('Eksempelfejl'));
+      fireEvent.click(send);
+      await dialog(titel).findByText(/Listen over steder kunne ikke hentes igen/);
+      expect(dialog(titel).getByRole<HTMLButtonElement>('button', { name: knap }).disabled).toBe(true);
+    };
+
+    test('»Annullér« lukker', async () => {
+      await strandet();
+      const annuller = dialog(titel).getByRole<HTMLButtonElement>('button', { name: 'Annullér' });
+      expect(annuller.matches(':disabled')).toBe(false);
+      fireEvent.click(annuller);
+      expect(screen.queryByRole('dialog', { name: titel })).toBeNull();
+    });
+
+    test('Escape spørger som ellers og lukker', async () => {
+      await strandet();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      fireEvent.click(within(await findUgemt()).getByRole('button', { name: /^Forlad/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: titel })).toBeNull());
+    });
+
+    test('»Hent igen« i dialogen låser op og bevarer det valgte mål', async () => {
+      await strandet();
+      saetSteder([A, B, C]);
+      fireEvent.click(dialog(titel).getByRole('button', { name: 'Hent igen' }));
+      await klarKnap(titel, knap);
+      expect(dialog(titel).queryByText(/Listen over steder kunne ikke hentes igen/)).toBeNull();
+      fireEvent.click(dialog(titel).getByRole('button', { name: 'Annullér' }));
+    });
+
+    test('mens der skrives, kan dialogen stadig ikke lukkes', async () => {
+      vis();
+      await aabn();
+      const svar = udsat<unknown>();
+      mocks.submit.mockReturnValue(svar.loefte);
+      fireEvent.click(await klarKnap(titel, knap));
+      await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+      expect(dialog(titel).getByRole('button', { name: 'Annullér' }).matches(':disabled')).toBe(true);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      expect(ugemt()).toBeNull();
+      expect(screen.getByRole('dialog', { name: titel })).toBeTruthy();
+      await act(async () => { svar.afvis(new Error('Eksempelfejl')); });
+      fireEvent.click(await klarKnap(titel, 'Annullér'));
+    });
+  });
+
+  test.each([
+    ['med det samme', false],
+    ['først ved »Hent igen«', true],
+  ])('forsvandt stedet ved sammenlægningen, og ses det %s, åbner »Læg sammen« ikke på det næste sted', async (_navn, senere) => {
+    vis();
+    await aabnSammen();
+    uvist();
+    const send = await klarKnap(SAMMEN, 'Læg sammen');
+    if (senere) mocks.liste.mockRejectedValue(new Error('Eksempelfejl')); else saetSteder([B, C]);
+    fireEvent.click(send);
+    if (senere) {
+      await dialog(SAMMEN).findByText(/Listen over steder kunne ikke hentes igen/);
+      saetSteder([B, C]);
+      fireEvent.click(dialog(SAMMEN).getByRole('button', { name: 'Hent igen' }));
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' }).disabled).toBe(false));
+    await raekke('Andet Eksempel');
+    await iRo();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('afkrydsede begivenheder', () => {
+  const kryds = () => screen.findByRole<HTMLInputElement>('checkbox', { name: /^Vælg Eksempeldåb/ });
+  const vaelg = async () => { await raekke('Eksempelby'); fireEvent.click(await kryds()); };
+  const begge: [string, () => Promise<void> | void][] = [
+    ['»Fortryd« i stedets historik', () => klik('Fortryd i historik')],
+    ['et gemt punkt', () => { skriv(koord(), '55.1, 10.2'); fireEvent.click(gemKnap()); }],
+  ];
+
+  test.each(begge)('%s lader dem stå, når de stadig hører til stedet', async (_navn, handling) => {
+    vis();
+    await vaelg();
+    const foer = mocks.liste.mock.calls.length;
+    await handling();
+    await waitFor(() => expect(mocks.liste.mock.calls.length).toBe(foer + 1));
+    await iRo();
+    expect((await kryds()).checked).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Flyt valgte til…' }).disabled).toBe(false);
+    expect(screen.queryByText(/begivenhed.*taget ud af valget/)).toBeNull();
+  });
+
+  test.each(begge)('%s siger til, når en af dem ikke længere hører til stedet', async (_navn, handling) => {
+    vis();
+    await vaelg();
+    mocks.brug.mockImplementation(async (id: string) => ({
+      sted: { id, navn: null, type: null, parent_id: null, parent_navn: null },
+      fakta: [], godser: [], boern: [], antal: { fakta: 0, godser: 0, boern: 0 }, afkortet: false,
+    }));
+    await handling();
+    expect(await screen.findByText('1 valgt begivenhed står ikke længere på stedet og er taget ud af valget.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
   });
 });

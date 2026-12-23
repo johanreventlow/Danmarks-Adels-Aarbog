@@ -6,7 +6,7 @@ import { laesSammenlaegSvar, strukturFejl, type StrukturFejl } from '../../data/
 import { forladSikkert, kasserUgemt, useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import { bekraeftUgemt } from '../BekraeftDialog';
-import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
+import { Dialog, dialogFelt, dialogLabel, ForaeldetListe, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import { StedBrug } from './StedBrug';
 import type { StedDialogProps } from './StedPlacering';
@@ -52,13 +52,18 @@ function etiketMedPunkt(sted: RegisterSted, register: Map<string, RegisterSted>)
 }
 
 export function SammenlaegDialog({
-  fraId, startMaalId, register, laastIds, revision = 0, travl = false, dryRunTekst, advar = false, ugemtPaaStedet,
+  fraId, startMaalId, register, laastIds, revision = 0, travl = false, arbejder = false, onHentIgen, dryRunTekst, advar = false, ugemtPaaStedet,
   korMedKvittering, vaelgSted, onLuk,
 }: Pick<StedDialogProps, 'register' | 'laastIds' | 'korMedKvittering' | 'vaelgSted'> & {
   fraId: string;
   startMaalId?: string | null;
   revision?: number;
+  /** Intet kan gemmes: siden er optaget, eller det viste er forældet. */
   travl?: boolean;
+  /** Siden skriver eller henter lige nu. Kun imens kan dialogen ikke lukkes. */
+  arbejder?: boolean;
+  /** Sat, når stedlisten ikke kunne hentes igen. */
+  onHentIgen?: () => void;
   dryRunTekst?: DryRunTekst | null;
   advar?: boolean;
   /** Det ugemte på siden, der hører til et sted, og som forsvinder med stedet. */
@@ -125,6 +130,7 @@ export function SammenlaegDialog({
   const spaerring = fra && til ? sammenlaegSpaerring(fra, til) : null;
   const afstand = fra && til ? afstandKm(fra, til) : null;
   const optaget = travl || skriver;
+  const maaLukkes = !arbejder && !skriver;
   const feltDetalje = fra?.navn?.trim() ? detalje.trim() || null : null;
   const norm = fra?.navn ? stedformNorm(fra.navn) : null;
   const parLaesning = laesning?.par === par && laesning.revision === revision && laesning.forsoeg === forsoeg
@@ -140,7 +146,7 @@ export function SammenlaegDialog({
   const fejl = feedback === 'dryRun' ? null : feedback;
   const kanSammenlaegge = !!fra && !!til && tilladtMaal(til) && !!parFormer && !relativ && !laast && !spaerring && !optaget
     && afventerAntal === null;
-  const luk = () => { if (!optaget) onLuk(); };
+  const luk = () => { if (maaLukkes) onLuk(); };
   const noegle = `kort:sammenlaeg:${fraId}`;
   const detaljeNoegle = `${noegle}:detalje`;
   const meldGemt = useMeldGemt();
@@ -231,7 +237,7 @@ export function SammenlaegDialog({
   }
 
   return (
-    <Dialog bred titel={fra ? `Læg ›${fraNavn}‹ sammen med …` : 'Læg sammen'} onLuk={() => { if (!optaget) forladSikkert(onLuk, noegle); }}
+    <Dialog bred titel={fra ? `Læg ›${fraNavn}‹ sammen med …` : 'Læg sammen'} onLuk={() => { if (maaLukkes) forladSikkert(onLuk, noegle); }}
       dryRunTekst={feedback === 'dryRun' ? dryRunTekst : undefined}>
       <fieldset disabled={optaget} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, fontSize: 13 }}>
         <StedVaelger label="Mål" register={register} udelad={new Set([fraId])} udeladTyper={UDELAD_TYPER}
@@ -281,11 +287,12 @@ export function SammenlaegDialog({
         {relativ ? <p style={{ color: T.danger }}>Afklares med ›Flyt valgte til…‹</p> : null}
         {spaerring ? <p style={{ color: T.danger }}>{spaerring}</p> : null}
         {fejl ? <FejlVisning fejl={fejl} /> : null}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-          <button type="button" onClick={luk}>Annullér</button>
-          {!relativ ? <button type="button" disabled={!kanSammenlaegge} onClick={() => void sammenlaeg()}>Læg sammen</button> : null}
-        </div>
       </fieldset>
+      <ForaeldetListe onHentIgen={onHentIgen} />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14, fontSize: 13 }}>
+        <button type="button" disabled={!maaLukkes} onClick={luk}>Annullér</button>
+        {!relativ ? <button type="button" disabled={!kanSammenlaegge} onClick={() => void sammenlaeg()}>Læg sammen</button> : null}
+      </div>
     </Dialog>
   );
 }

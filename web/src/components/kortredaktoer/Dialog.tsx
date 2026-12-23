@@ -29,6 +29,17 @@ export function TekniskFold({ tekst }: { tekst: string }) {
   );
 }
 
+/** Listen kunne ikke hentes igen efter en ændring. »Hent igen« på siden ligger bag dialogen, så den gentages her. */
+export function ForaeldetListe({ onHentIgen }: { onHentIgen?: () => void }) {
+  if (!onHentIgen) return null;
+  return (
+    <div role="alert" style={{ fontSize: 13, color: T.danger, marginTop: 10 }}>
+      Listen over steder kunne ikke hentes igen, så intet kan gemmes, før den er hentet.{' '}
+      <button type="button" onClick={onHentIgen}>Hent igen</button>
+    </div>
+  );
+}
+
 export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, beskrevetAf, children }: {
   titel: string;
   onLuk: () => void;
