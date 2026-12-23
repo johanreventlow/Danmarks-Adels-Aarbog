@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Udkast 2026-12-23, afventer review og projektejerens godkendelse. Bygges, når 2b er i prod og merget. Uafhængig af 2c og 2d.
+**Status:** Udkast 2026-12-23, planen er reviewet og kontrolleret; afventer projektejerens godkendelse. Bygges, når 2b er i prod og merget. Uafhængig af 2c og 2d.
 
 **Goal:** Stedet for en vielse, en ejers rolle og periode fra godsets side og et nyt hverv i appen kan rettes dér, hvor man står.
 

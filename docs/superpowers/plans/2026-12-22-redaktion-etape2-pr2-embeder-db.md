@@ -178,7 +178,7 @@ Mønstret er `tools/redaktion-etape1-ddl/` og `test-redaktion-etape1-upgrade.sh`
 
 **Files:**
 - Create: `web/src/redaktion/EjerforholdForm.tsx`, `web/src/redaktion/__tests__/EjerforholdForm.test.tsx`
-- Modify: `web/src/data/redaktionWrite.ts` (`art: 'retEjerforhold'` → `red_ret_ejerforhold`; `redigerOplysning` får `erstatEgen?: boolean`), `web/src/data/aendringTekst.ts`, `packages/core/src/redaktionSvar.ts`, `packages/core/src/__tests__/paritet.test.ts` (`red_ret_ejerforhold` kun på web, følger i etape 4), `web/src/redaktion/svar/BedreOplysning.tsx`, `web/src/redaktion/LinjeListe.tsx`
+- Modify: `web/src/data/redaktionWrite.ts` (`art: 'retEjerforhold'` → `red_ret_ejerforhold`; `redigerOplysning` får `erstatEgen?: boolean`), `web/src/data/aendringTekst.ts`, `packages/core/src/redaktionSvar.ts`, `packages/core/src/__tests__/paritet.test.ts` (`red_ret_ejerforhold` kun på web, følger i etape 7), `web/src/redaktion/svar/BedreOplysning.tsx`, `web/src/redaktion/LinjeListe.tsx`
 
 - Ejerforhold: »Ret« spørger, hvilket forhold det gælder, når der er flere. Funktionen kender ikke den forventede tilstand, så formularen genlæser forholdet lige før »Gem« og stopper, hvis det er ændret. Vælges forpagter eller lejer, står der før »Gem«: »Vises ikke for læserne«. »Tilføj« linker til godsets side. »Ikke et gods« har intet »Ret«.
 - Egen oplysning: `maalForBedreOplysning` giver nu `{ slags: 'ret', …, erstatEgen: true }` med redaktørens påstand i stedet for `lukket: 'egen'`. PR 1's test af linket til den gamle skærm ændres til den nye adfærd. Den gamle webskærm sender ikke parameteren.

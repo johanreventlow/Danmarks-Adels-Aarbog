@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Udkast 2026-12-23, afventer review og projektejerens godkendelse. Task 1 kan udføres straks; resten venter på, at 2a og 2b er merget.
+**Status:** Udkast 2026-12-23, planen er reviewet og kontrolleret; afventer projektejerens godkendelse. Task 1 kan udføres straks; resten venter på, at 2a og 2b er merget.
 
 **Goal:** Læserne ser redaktionens oplysning med kilde under bogens ord, uanset hvilken udgave de har valgt.
 
@@ -160,7 +160,7 @@ Uden valgt udgave (`valgt == null`) gælder kun 2a og 2g. `erRedaktionens` ændr
 | `begge_enige` | 18: 1741, R 1747; 39: 1741 | 1741, under: 1747 | 1741, under: 1747 |
 | `rettet_paa_aeldre_raekke` | 18: 1741; 39: 1741, R 1747 | 1741, under: 1747 | 1741, under: 1747 |
 | `foelger_den_ene_bog` | 18: 1741, R 1747; 39: 1747 | 1741, note 1939, under: 1747 | 1747, intet under |
-| `kun_i_aeldre` | 39: begravelse 1741, R 1747 | ifølge 2c/2d: »Kun i DAA 1939« med 1747 under | 1741, under: 1747 |
+| `kun_i_aeldre` | 39: begravelse 1741, R 1747 | ifølge 2e/2f: »Kun i DAA 1939« med 1747 under | 1741, under: 1747 |
 | `ingen_bog` | 18: kun R | 1747 med `erRedaktionens` | samme linje |
 | `kun_paa_aeldre_uden_bog` | 39: kun R | 1747 med `erRedaktionens` | samme linje |
 | `to_forskellige` | 18: 1741, R 1747; 39: 1741, R 1748 | under: 1747 og 1748 | samme |
@@ -170,7 +170,7 @@ Uden valgt udgave (`valgt == null`) gælder kun 2a og 2g. `erRedaktionens` ændr
 
   Uden for tabellen: `relativ_uoploest` (R »3. juni s.å.« vises ordret); `foldet_omtale_dato` og `foldet_omtale_titel` (R på en omtale, som `udenDaekkedeOmtaler` fjerner, står på den linje, der dækkede den, og giver ingen ny linje); `daempet_note` (R på en markeret post står på notens linje); `kun_i_to_vaerdier` (`ved` er den rigtige af de to titler); `samme_vaerdi_samme_faktum` (R 1741 med bedre kilde end bogens 1741 → hverken `redaktionens` eller `erRedaktionens`); `to_ens_to_kilder` (én oplysning, to kilder, kun den ene med ⓘ); `sted_er_bogens` (linjens `sted` er uændret, og R bærer intet sted); `omstridt_med_valg` (både `omstridt` og R); `blandet_linje` (én bogs og ét R-faktum med samme værdi → intet `erRedaktionens`); `anden_bogs_ord_intet`; `opslag_fejlet_intet_maerke`; `navn_uaendret`; `uden_redaktionelt_uaendret` (output er dybt lig med det fra før for alle inputs i `editionFacts.test.ts`, som ikke har en redaktionel påstand).
 - [ ] **Step 2:** `npm run test -w @daa/core -- editionFactsRedaktionens`. Expected: FAIL.
-- [ ] **Step 3: Implementér** som en egen funktion `haegtRedaktionensPaa`, så de nuværende trin ikke ændres. »Kun i«-posterne bærer internt `factId` fra puljen.
+- [ ] **Step 3: Implementér** som en egen funktion `haegtRedaktionensPaa`, så de nuværende trins output er uændret. »Kun i«-posterne bærer internt `factId` fra puljen.
 - [ ] **Step 4:** `npm run test -w @daa/core`. Expected: PASS; `editionFacts.test.ts` og `editionFactsSted.test.ts` er uændrede bortset fra tests af et tilsidesat redaktørvalg, som nu har det nye felt.
 - [ ] **Step 5: Commit** `feat(core): vis redaktionens oplysning på læserens linjer (#552)`.
 
