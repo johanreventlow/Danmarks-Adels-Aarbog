@@ -1224,6 +1224,12 @@ def _tjek_maal(frossen: Path, maal: dict) -> None:
           f"({', '.join(afviger)} afviger) og genbruges aldrig; brug en ny kædemappe til dette mål")
 
 
+def _sprunget_gyldig(v: Any) -> bool:
+    """{klasse: {grund: antal}} med faste ord (rapportens `sprunget_over`)."""
+    ord_ = lambda x: isinstance(x, str) and re.fullmatch(r"[a-z0-9_]+", x) is not None  # noqa: E731
+    return isinstance(v, dict) and all(ord_(k) and isinstance(g, dict) and all(ord_(n) and _heltal(a) and a > 0 for n, a in g.items()) for k, g in v.items())
+
+
 class _Rygrad:
     def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, maal, filer=None, lokal_kopi=False):
         self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
@@ -1237,6 +1243,7 @@ class _Rygrad:
         self.rapport: list = []
         self.grundlag: dict = {}   #: {filnavn: data} for godkendelsens og tillæggets grundlag, når trinnet er bygget i denne kørsel
         self.til_tillaeg = 0   #: antal `familie`-vielser, hovedgodkendelsen har overladt til tillægget (vises i rapporten)
+        self.sprunget: dict = {}   #: trinnets navn -> {klasse: {grund: antal}}: elementer, byggeren (ikke udvælgeren) sprang over
         self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
         # Et manifest bygges altid i prøvemappen; først efter en prøve (finalized/already_applied) fryses det i `frossen` (kun
@@ -1253,9 +1260,10 @@ class _Rygrad:
             return {}
         i = _laes_json(sti, "KAEDE_FROSSEN_AFVIGER")
         _krav(isinstance(i, dict) and all(
-            isinstance(v, dict) and set(v) <= {"fil_sha256", "pakke_sha256", "registreret", "input_sha256"} and "fil_sha256" in v
+            isinstance(v, dict) and set(v) <= {"fil_sha256", "pakke_sha256", "registreret", "input_sha256", "sprunget_over"} and "fil_sha256" in v
             and all(isinstance(v[k], str) and HEX64.fullmatch(v[k]) for k in ("fil_sha256", "pakke_sha256") if k in v)
-            and isinstance(v.get("registreret", True), bool) and _input_sha_gyldig(v.get("input_sha256", {})) for v in i.values()),
+            and isinstance(v.get("registreret", True), bool) and _input_sha_gyldig(v.get("input_sha256", {}))
+            and _sprunget_gyldig(v.get("sprunget_over", {})) for v in i.values()),
           "KAEDE_FROSSEN_AFVIGER", f"{INDEKS} er ugyldig")
         return i
 
@@ -1493,7 +1501,8 @@ class _Rygrad:
             slettes = any(bim.OPERATIONSKLASSE.get(k) == bim.SLETTES for k in trin["klasser"])
             preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
             m = bim.build_manifest(self.pakke, {**self.kp, "klasser": list(trin["klasser"])}, preview, import_id=self.import_id,
-                                   kun_elementer=True, koersel=self.koersel if slettes else None, inputfiler=self.input_shas(trin))
+                                   kun_elementer=True, koersel=self.koersel if slettes else None, inputfiler=self.input_shas(trin),
+                                   sprunget_ud=self.sprunget.setdefault(trin["navn"], {}))
         if not m["operations"]:
             return None
         return bim.artifact_tekst(m).encode("utf-8"), m
@@ -1523,6 +1532,8 @@ class _Rygrad:
             if e["dependency_class"] == "family_marriage":
                 e = {**e, "grundlag": {**g, "familie_element": skrives.get((g["record_key"], g["ordinal"]), False)}}
             elif e["dependency_class"] == "interpretation_accept" and g.get("regel") == "familie-accept-v1" and not ref.get(g.get("family_ref"), False):
+                pr_klasse = self.sprunget.setdefault("s8-familie", {}).setdefault("interpretation_accept", {})
+                pr_klasse["familien_skrives_ikke"] = pr_klasse.get("familien_skrives_ikke", 0) + 1
                 continue
             ud_elementer.append(e)
         return ud_elementer
@@ -1886,6 +1897,12 @@ class _Rygrad:
               "databasens grundlag for hovedgodkendelsen har ændret sig, siden den blev frosset; slet "
               f"{self.frossen.relative_to(self.basis)}/{self._godkendelse_fil()} og kør igen")
 
+    def _udeladelser(self, navn: str, filnavn: str) -> dict:
+        """Rapportens felter for det, trinnet ikke skriver, så et menneske ser det før frysningen: `udeladt` (udvælgerens antal) og `sprunget_over`
+        ({klasse: {grund: antal}}; for et frosset trin tallene fra frysningen). Kun faste ord og tal, aldrig navne eller nøgler."""
+        sprunget = self.sprunget.get(navn) or self.indeks.get(filnavn, {}).get("sprunget_over")
+        return {**({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {}), **({"sprunget_over": sprunget} if sprunget else {})}
+
     def runner_trin(self, nr: int, trin: dict) -> None:
         navn = trin["navn"]
         if trin.get("tillaeg") and not (TILLAEG_UNDERSTOETTET or self.lokal_kopi):
@@ -1915,7 +1932,7 @@ class _Rygrad:
                                                     and (self.frossen / k).exists() for k in self.indeks), "KAEDE_FROSSEN_MANGLER", f"{filnavn} mangler, men senere trin er frosset")
             bygget = self.bygg(trin)
             if bygget is None:
-                self.rapport.append({"navn": navn, "status": "trin_tomt", **({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {})})
+                self.rapport.append({"navn": navn, "status": "trin_tomt", **self._udeladelser(navn, filnavn)})
                 return
             raa, m = bygget
             _mappe(self.proeve)
@@ -1927,7 +1944,7 @@ class _Rygrad:
         kode, stdout, stderr = self.runner([*argv, "--dry-run"])
         proeve = _runner_status(stdout)
         post = {"navn": navn, "manifest_sha256": filsha, "proeve": proeve, "exit": kode, "status": proeve,
-                **({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {}),
+                **self._udeladelser(navn, filnavn),
                 **({"vielser_til_tillaeg": self.til_tillaeg} if navn == "godkendelse" and self.til_tillaeg else {})}
         self.rapport.append(post)
         if not slettes and _gammel_koersel(kode, stderr):   # Å6: kun skelet; på et slettes-trin er koden en fejl
@@ -1960,7 +1977,8 @@ class _Rygrad:
             grundlag = TILLAEG_GRUNDLAG if trin.get("tillaeg") else GODKENDELSE_GRUNDLAG if navn == "godkendelse" else None
             if grundlag is not None:   # grundlaget først: en frossen godkendelse uden det kan ikke efterprøves
                 self.frys(grundlag, json.dumps(self.grundlag[grundlag], ensure_ascii=False, sort_keys=True).encode("utf-8"), pakke_sha256=pakke_sha)
-            sti = self.frys(filnavn, raa, pakke_sha256=pakke_sha, **({"input_sha256": ins} if ins is not None else {}))
+            sti = self.frys(filnavn, raa, pakke_sha256=pakke_sha, **({"input_sha256": ins} if ins is not None else {}),
+                            **({"sprunget_over": self.sprunget[navn]} if self.sprunget.get(navn) else {}))
             argv[1] = str(sti)
         if proeve == "already_applied" or self.modus == "dry-run":
             return

@@ -618,6 +618,15 @@ def fact_create_dato_udsendbar(info: dict) -> bool:
             and info.get("certainty") in (None, "uncertain") and info.get("calendar") in (None, "gregoriansk", "juliansk"))
 
 
+#: Grundene fra det seneste byggerkald, der gav None. `build_manifest` læser den lige efter kaldet; alle andre kan se bort fra den.
+_SPRINGGRUNDE: list[str] = []
+
+
+def _spring(grund: str) -> None:
+    """En bygger springer elementet over: returnér None og navngiv grunden (et fast ord, aldrig data), så kædens rapport kan vise den."""
+    _SPRINGGRUNDE.append(grund)
+
+
 def byg_fact_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
     """Payload til public.red_apply_reimport_fact_create (præcis 14 nøgler, ingen bogtekst, ingen lokale id'er).
 
@@ -647,10 +656,10 @@ def byg_fact_create(element: dict, afgoerelse: dict | None, profil: dict) -> dic
         date_regel = None
     else:
         if fact_create_har_sted(g["vaerdi"]):
-            return None
+            return _spring("ikke_en_ren_dato")
         info = validate.derive_date_info(g["vaerdi"])
         if not fact_create_dato_udsendbar(info):
-            return None
+            return _spring("dato_kan_ikke_laeses")
         date_raw = g["vaerdi"]
         date_regel = FACT_CREATE_DATOREGEL
     return {
@@ -699,7 +708,8 @@ def byg_koen_rule(element: dict, afgoerelse: dict | None, profil: dict) -> dict 
     KOEN_RULE_MAKS_KILDER kilder udsendes, de første efter bytesortering på noegle (alle er enige, så udvalget er sikkert).
     Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
-    return koen_rule_udfald(element)[0]
+    payload, kort = koen_rule_udfald(element)
+    return payload if payload is not None else _spring(f"koen_{kort or 'kan_ikke_efterproeves'}")
 
 
 def koen_rule_udfald(element: dict) -> "tuple[dict | None, str | None]":
@@ -840,9 +850,12 @@ def byg_spouse_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         _grundlag_krav(d["noegle"] == g["persona_key"], "doedsgrundlag.noegle skal være persona_key")
         _grundlag_krav(d["valg"] == "afdoed", "doedsgrundlag.valg skal være afdoed")
         doeds = {"basis": "kort", "noegle": d["noegle"], "valg": "afdoed"}
-    if (_navn_har_titel(g["navn"]) or g["identitet_grundlag"] != "ny_person" or g["har_identitet"]
-            or not g["hovedperson_egen"]):
-        return None
+    if _navn_har_titel(g["navn"]):
+        return _spring("titel_i_navnet")
+    if g["identitet_grundlag"] != "ny_person" or g["har_identitet"]:
+        return _spring("bindes_eller_er_uafgjort")
+    if not g["hovedperson_egen"]:
+        return _spring("hovedperson_ikke_importens")
     return {
         "source_id": profil["source_id"],
         "source_persona_id": import_persona_id(profil["source_id"], g["persona_key"]),
@@ -871,8 +884,10 @@ def byg_spouse_name(element: dict, afgoerelse: dict | None, profil: dict) -> dic
     _grundlag_krav(_tal(g["name_from"]) and _tal(g["name_to"]) and g["name_from"] < g["name_to"], "name_from/name_to er ugyldige")
     _grundlag_krav(_tekst_ren(g["navn"]), "navn er tomt")
     _grundlag_krav(g["disposition_grund"] is None or isinstance(g["disposition_grund"], str), "disposition_grund skal være tekst eller None")
-    if _navn_har_titel(g["navn"]) or g["disposition_grund"] in ("nn", "uden_navn"):
-        return None
+    if _navn_har_titel(g["navn"]):
+        return _spring("titel_i_navnet")
+    if g["disposition_grund"] in ("nn", "uden_navn"):
+        return _spring("disponeret_uden_navn")
     return {"persona_key": g["persona_key"], "observation_id": g["observation_id"], "name_from": g["name_from"], "name_to": g["name_to"]}
 
 
@@ -968,16 +983,16 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
                                  and _tekst_ren(k["occurrence_key"]) and _tal(k["char_from"]) and _tal(k["char_to"])
                                  and k["char_from"] < k["char_to"]), "boerneklausul er ugyldig")
     if not g["foraelder_bundet"]:
-        return None
+        return _spring("foraelder_uden_person")
     if g["ordinal"] > 0 and not g["har_familie_valg"]:
-        return None
+        return _spring("vielsen_er_ikke_valgt_til_familie")
     # B37l: børnene hører kun til den familie, den delte regel peger på.
     hoerer_hertil = barn_familie_ordinal(g["aegteskaber"]) == g["ordinal"]
     if hoerer_hertil and any(b["kun_navnepar"] and b["bundet"] for b in g["born"]):
         return {"kort": "navnepar"}                                                                       # B37r: før filteret
     born = sorted((b for b in g["born"] if hoerer_hertil and b["bundet"] and b["par_godkendt"]), key=lambda b: b["record_key"])
     if g["ordinal"] == 0 and not born:
-        return None
+        return _spring("ingen_boern_uden_for_aegteskab")
     if not g["foraelder_egen"] or any(not b["egen"] for b in born) or (g["ordinal"] > 0 and g["aegtefaelle_fremmed"]):
         return {"kort": "prod_person"}                                                                      # B37m
     if any(not b["fra_egen_post"] for b in born):
@@ -995,7 +1010,7 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
             _grundlag_krav(va is not None and va["persona_key"] == g["aegtefaelle_persona_key"],
                            "aegtefaelle_persona_key er ikke vielsens ægtefælle-part")
             if not va["bundet"]:
-                return None   # C-I8 (B36e): en navngiven, ubunden ægtefælle afvises af serveren (FAMILY_CREATE_PERSONA_UBUNDET); intet sendes
+                return _spring("aegtefaelle_uden_person")   # C-I8 (B36e): en navngiven, ubunden ægtefælle afvises af serveren (FAMILY_CREATE_PERSONA_UBUNDET); intet sendes
         _grundlag_krav(not (va is not None and va["bundet"] and g["aegtefaelle_persona_key"] is None),
                        "vielsens bundne ægtefælle skal med (aegtefaelle_persona_key)")
     else:
@@ -1051,10 +1066,14 @@ def byg_family_marriage(element: dict, afgoerelse: dict | None, profil: dict) ->
     if "record_key" in element["noegle"]:
         _grundlag_krav(g["record_key"] == element["noegle"]["record_key"] and g["ordinal"] == element["noegle"].get("ordinal"),
                        "record_key/ordinal afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
-    if not g["familie_element"] or not g["foraelder_bundet"] or not g["har_familie_valg"]:
-        return None
+    if not g["foraelder_bundet"]:
+        return _spring("foraelder_uden_person")
+    if not g["har_familie_valg"]:
+        return _spring("vielsen_er_ikke_valgt_til_familie")
     if g["aegtefaelle_persona_key"] is None or not g["aegtefaelle_bundet"]:
-        return None
+        return _spring("aegtefaelle_uden_person")
+    if not g["familie_element"]:
+        return _spring("familien_skrives_ikke")
     if not g["foraelder_egen"] or g["aegtefaelle_fremmed"]:
         return {"kort": "prod_person"}                                                                      # B37m
     return {
@@ -1108,17 +1127,17 @@ def byg_membership_create(element: dict, afgoerelse: dict | None, profil: dict) 
         _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen",
                        kode="MANIFEST_NOEGLE_UGYLDIG")
     if not g["bundet"] or not g["egen"] or not g["er_oprettelsespersona"]:
-        return None
+        return _spring("person_ikke_oprettet_af_posten")
     if g["placering_rolle"] == "co_principal":
         return {"kort": "co_principal"}                                                                    # I3
     placeringer = db["source_record_placements"]
     if g["placering"] == "stamtavle":
         if len(placeringer) != 1:
-            return None
+            return _spring("ikke_praecis_en_placering")
         return {"persona_key": g["persona_key"],
                 "grundlag": {"art": "stamtavle", "source_record_placement_id": placeringer[0]}}
     if placeringer or not g["har_slaegtskort"]:
-        return None
+        return _spring("uden_slaegtskort")
     return {"persona_key": g["persona_key"], "grundlag": {"art": "uden_koordinat", "noegle": g["record_key"]}}
 
 
@@ -1345,11 +1364,11 @@ def byg_identity_rule(element: dict, afgoerelse: Any, profil: dict) -> dict | No
                    "persona_key er tom eller afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
     _grundlag_krav(_tal(g["identitet_version"]), "identitet_version er ugyldig")
     if art == "ny_person":
-        return None
+        return _spring("ny_person_oprettes_af_s5_s6")
     if art == "klynge":
         _grundlag_krav(_tekst_ren(g["oprettelsespost"]), "oprettelsespost er tom")
         if g["oprettelsespost"] == g["persona_key"]:
-            return None  # oprettelsesposten oprettes af S5; serveren afviser en klynge-regel for den (IDENTITY_RULE_OPRETTELSESPOST)
+            return _spring("oprettelsesposten")  # den oprettes af S5; serveren afviser en klynge-regel for den (IDENTITY_RULE_OPRETTELSESPOST)
     payload = {"grundlag": art, "identitet_version": g["identitet_version"], "rule": IDENTITET_REGEL,
                "source_id": profil["source_id"], "source_persona_id": import_persona_id(profil["source_id"], g["persona_key"])}
     if art == "klynge":
@@ -2044,9 +2063,11 @@ def _operationsmetadata(klasser: set, koersel: Any) -> dict:
 
 
 def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id: str,
-                   kun_elementer: bool = False, koersel: int | None = None, inputfiler: dict | None = None) -> dict:
+                   kun_elementer: bool = False, koersel: int | None = None, inputfiler: dict | None = None,
+                   sprunget_ud: dict | None = None) -> dict:
     """`inputfiler` ({navn: hex64 | [hex64]}) er sha'erne af de pinnede inputfiler, manifestet er bygget af; de står i `provenance`
-    (R sender den aldrig til serveren), så manifestets sha binder dem (kædedriverens V-a)."""
+    (R sender den aldrig til serveren), så manifestets sha binder dem (kædedriverens V-a). `sprunget_ud` fyldes med {klasse: {grund: antal}} for
+    de elementer, der ikke bliver til en operation (til kædens rapport; manifestet bærer kun det samlede tal)."""
     if not _uuid(import_id):
         raise ManifestFejl("MANIFEST_IMPORT_ID_UGYLDIG", "import_id skal være en uuid med små bogstaver")
     aktuelle_profiler = _valider_profil(profil)
@@ -2089,6 +2110,12 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
     afgoerelser = {afgoerelse_noegle_tekst(a["art"], a["noegle"]): a for a in afspilning.gyldige}
     operationer: list[dict] = []
     sprunget = 0
+
+    def tael_sprunget(klasse: str, grund: str) -> None:
+        if sprunget_ud is not None:
+            pr_klasse = sprunget_ud.setdefault(klasse, {})
+            pr_klasse[grund] = pr_klasse.get(grund, 0) + 1
+
     for e in elementer:
         element_key = _element_key(e)
         klasse = e["dependency_class"]
@@ -2098,15 +2125,18 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
                 raise ManifestFejl("MANIFEST_ELEMENT_UAFGJORT", f"ingen afgørelse for {element_key}")
             if a["valg"] in spring_valg(klasse):
                 sprunget += 1
+                tael_sprunget(klasse, f"svaret_{a['valg']}")
                 continue
             if a["valg"] not in skriv_valg(klasse):
                 raise ManifestFejl("MANIFEST_VALG_UKENDT", f"{element_key}: svaret skal være et af "
                                    f"{', '.join(sorted(skriv_valg(klasse) | spring_valg(klasse)))}")
         else:
             a = None  # deterministisk klasse: ingen afgørelse, bygges direkte af profil og preview
+        _SPRINGGRUNDE.clear()
         payload = PAYLOAD_BYGGERE[klasse](e, a, profil)
         if payload is None:   # byggeren springer elementet over (serveren ville afvise det); tælles som sprunget over
             sprunget += 1
+            tael_sprunget(klasse, _SPRINGGRUNDE[-1] if _SPRINGGRUNDE else "andet")
             continue
         if "kort" in payload:   # et kort er ikke en payload; kortene lukkes af udvælgeren/kæden (Task 20c/20e), aldrig her
             raise ManifestFejl("MANIFEST_ELEMENT_KORT", f"{element_key} giver kortet {payload['kort']!r}")

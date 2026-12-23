@@ -1255,7 +1255,7 @@ def test_20h_barn_med_kun_et_navnepar_giver_kortet_navnepar_i_stedet_for_at_bliv
 def test_20h_familie_element_og_accept_foelger_family_create_byggerens_udfald(monkeypatch):
     monkeypatch.setitem(bim.PAYLOAD_BYGGERE, "family_create", REEL_FAMILIE_BYGGER)
     r = rc._Rygrad.__new__(rc._Rygrad)
-    r.kp = {"source_id": -990061}
+    r.kp, r.sprunget = {"source_id": -990061}, {}
 
     def familie(rk, born):
         g = {"record_key": rk, "ordinal": 1}
@@ -1268,6 +1268,7 @@ def test_20h_familie_element_og_accept_foelger_family_create_byggerens_udfald(mo
     marriage = {e["grundlag"]["record_key"]: e["grundlag"]["familie_element"] for e in ud if e["dependency_class"] == "family_marriage"}
     assert marriage == {"rygrad:ok/1": True, "rygrad:ikke/1": False}          # SQL sagde det modsatte; byggeren afgør
     assert [e["noegle"]["interpretation_key"] for e in ud if e["dependency_class"] == "interpretation_accept"] == ["k-rygrad:ok/1"]
+    assert r.sprunget == {"s8-familie": {"interpretation_accept": {"familien_skrives_ikke": 1}}}   # den udeladte accept tælles
     # en familie, hvis family_create ikke findes (eller byggeren giver None), har heller ingen accept eller familie_element
     kun_rest = r.familie_efter_udfald(familie("rygrad:ok/1", [_barn()])[1:])
     assert [e["dependency_class"] for e in kun_rest] == ["family_marriage"] and kun_rest[0]["grundlag"]["familie_element"] is False
@@ -1891,3 +1892,57 @@ def test_kaedemappen_foelger_et_symlink_til_dens_rigtige_plads(tmp_path):
     (tmp_path / "udenfor").symlink_to(m.mappe)
     with pytest.raises(rc.KaedeFejl, match="KAEDE_MAPPE_I_GIT"):
         rc._tjek_privat_mappe(tmp_path / "udenfor")
+
+
+# --- det, byggeren springer over, ses i rapporten (uafhængigt review af e83fb713, fund 3) ----------------------------------
+
+def _fakta(*datoer):
+    """S7a's elementer: en dato med et sted og en ulæselig dato springes over af byggeren (fact_create)."""
+    ud = []
+    for i, d in enumerate(datoer, 1):
+        n = {"record_key": f"r-{i}", "interpretation_key": str(uuid.UUID(int=i))}
+        ud.append({"noegle": n, "dependency_class": "fact_create", "grundlag": {**n, "faktatype": "fødsel", "vaerdi": d}})
+    return ud
+
+
+def _fakta_svar(*datoer):
+    e = _fakta(*datoer)
+    return {**Psql(IMPORT_ID).svar("udvaelg_fact_create.sql"), "elementer": e, **klasse_ekstra("fact_create", e)}
+
+
+def _s7a(res):
+    return next(t for t in res["trin"] if t["navn"] == "s7a")
+
+
+def test_sprunget_over_staar_i_rapporten_pr_grund_ogsaa_naar_trinnet_er_frosset(tmp_path, monkeypatch, med_tillaeg):
+    trivial = bim.PAYLOAD_BYGGERE["fact_create"]   # ægtefællernes trin beholder den trivielle bygger
+    monkeypatch.setitem(bim.PAYLOAD_BYGGERE, "fact_create", lambda e, a, p: (bim.byg_fact_create if "vaerdi" in e["grundlag"] else trivial)(e, a, p))
+    svar = _fakta_svar("f. 1700", "f. i Opdigtet by 1701", "31. febr. 1700", "f. 0")
+    psql, m, runner = Psql(IMPORT_ID, **{"udvaelg_fact_create.sql": svar}), Miljoe(tmp_path), Runner()
+    grunde = _s7a(m.koer("dry-run", runner, psql))["sprunget_over"]                       # før noget er frosset
+    assert sum(grunde["fact_create"].values()) == 3 and set(grunde["fact_create"]) == {"ikke_en_ren_dato", "dato_kan_ikke_laeses"}, grunde
+    res = m.koer_alle(runner, psql)
+    assert res["status"] == "faerdig" and _s7a(res)["sprunget_over"] == grunde            # det frosne trin bygges ikke igen, men tallene følger med
+    assert not any("sprunget_over" in t for t in res["trin"] if t["navn"] == "s5")        # intet sprunget over: intet felt
+    manifest = read(next(_frossen(tmp_path).glob("*-s7a.json")))
+    assert manifest["provenance"]["afgoerelser"] == {"skrevet": 1, "sprunget_over": 3}    # manifestets form er uændret
+
+
+def test_et_trin_hvor_alt_springes_over_viser_hvorfor(tmp_path, monkeypatch):
+    trivial = bim.PAYLOAD_BYGGERE["fact_create"]   # ægtefællernes trin beholder den trivielle bygger
+    monkeypatch.setitem(bim.PAYLOAD_BYGGERE, "fact_create", lambda e, a, p: (bim.byg_fact_create if "vaerdi" in e["grundlag"] else trivial)(e, a, p))
+    svar = _fakta_svar("31. febr. 1700", "f. 0")
+    res = Miljoe(tmp_path).koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_fact_create.sql": svar}))
+    t = _s7a(res)
+    assert t["status"] == "trin_tomt" and t["sprunget_over"] == {"fact_create": {"dato_kan_ikke_laeses": 2}}
+
+
+def test_hver_bygger_navngiver_grunden_til_at_springe_over():
+    """En bygger må ikke returnere None uden en grund: `andet` ville skjule, hvad der mangler."""
+    import ast
+    import inspect
+    trae = ast.parse(inspect.getsource(bim))
+    navne = {f.__name__ for f in bim.PAYLOAD_BYGGERE.values()}
+    uden = [f"{fn.name}:{n.lineno}" for fn in trae.body if isinstance(fn, ast.FunctionDef) and fn.name in navne
+            for n in ast.walk(fn) if isinstance(n, ast.Return) and (n.value is None or (isinstance(n.value, ast.Constant) and n.value.value is None))]
+    assert uden == []

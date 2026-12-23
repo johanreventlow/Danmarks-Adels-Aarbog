@@ -680,6 +680,8 @@ uden for repoet (`KAEDE_MAPPE_I_GIT` stopper en kædemappe i et repo, der ikke i
    Resultatet skal være kopi 3's tal: 101 personaer, 104 poster, 93 placeringer. Krydstjekkets åbne afvigelser besvares i dets egen afgørelsesfil.
 4. **Første L1b-prøve, uden svar.** Skriv en L1b-pakke uden afgørelser, byg inputfilen med `byg_godkendelse_input.py`, og kør kæden med `--dry-run --rygrad`. Den skal stoppe ved `klynge-a` med
    identitetskortene. **Tæl:** identitetskort (ventet ca. 14, `gate-maaling.md`).
+   Hvert trin i svaret viser `udeladt` (udvælgerens antal) og `sprunget_over` (`{klasse: {grund: antal}}`: det, byggeren ikke sender). Notér begge for alle trin på kopien; et uventet
+   stort tal er en fejl i input eller regler, og det skal ses, før den rigtige kørsel fryser noget.
 5. **De næste kort uden at svare.** Kæden viser én kortart ad gangen. Kør derfor også `udvaelg_godkendelse.sql` direkte (kun læsning, til en 0600-fil) og tæl kun: poster i `doedsgrundlag` med
    `regel_opfyldt = false` (dødskort for hovedposter, ventet ca. 29), kort for slægter, og `huller`: poster uden person (ventet 3, slægtsteksterne) og frie markører (ventet 10, »Gift med NN«,
    plus Walstorps ene). **Her er hovedgodkendelsens kort talt. Vis projektejeren tallene, og stop.**
