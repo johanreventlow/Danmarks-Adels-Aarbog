@@ -167,11 +167,78 @@ export const RED_TABELLER: Record<string, Record<string, unknown>[]> = {
   person: RED_PERSONER, source: [RED_KILDE], estate: [{ id: 900031, navn: 'Eksempelgård' }, { id: 900032, navn: 'Eksempelholm' }], family_member: [], family: [], lineage: [], lineage_scheme: [],
   lineage_scheme_entry: [], lineage_scheme_entry_lineage: [], person_external_id: [], profiles: [{ id: REDAKTOER.uid, rolle: 'redaktion' }],
   fact: FAKTA, assertion: PAASTANDE, conclusion: KONKLUSIONER, citation: CITATIONER, relation: RELATIONER, media: MEDIER,
-  media_variant: [], haendelse: [], story: [], narrative: [], text_mention: [], organisation: [
+  media_variant: [], fact_steddetalje: [], haendelse: [], story: [], narrative: [], text_mention: [], organisation: [
     { id: -31, navn: 'Eksempel-kancelliet' }, { id: -32, navn: 'Eksempel-rådet' },
   ],
   red_foraeldre_konflikt: [], vocab: [], place: redSteder().map(({ id, navn, type, parent_id, lat, lon, wikidata_qid }) => ({ id, navn, type, parent_id, lat, lon, wikidata_qid })),
 };
+
+// ---- Den samlede personside (etape 2) ----
+// Én opdigtet person i to udgaver (900101 er den nyeste, 900102 den ældre). Lægges kun i en prøves egne tabeller med
+// `tilfoejSamletPerson(mock)`, så de øvrige prøver læser det samme som før. Læserens fakta (public_person_facts) regnes ud af
+// de samme rækker som redaktionens evidens, så de to aldrig kan modsige hinanden.
+export const SAMLET = { ny: 900101, gammel: 900102, doedFakta: 900120, doedPaastand: 900420, kildeNy: 900081, kildeGammel: 900082 };
+const KIRKEN = { navn: 'Eksempelby Kirke', type: 'kirke', parent_id: null };
+const SAMLET_FAKTA: { id: number; person: number; faktatype: string; tekst: string | null; dato: string | null; sted?: true }[] = [
+  { id: 900110, person: SAMLET.ny, faktatype: 'navn', tekst: 'Eksempel Holger', dato: null },
+  { id: 900111, person: SAMLET.ny, faktatype: 'fødsel', tekst: null, dato: '1710', sted: true },
+  { id: SAMLET.doedFakta, person: SAMLET.ny, faktatype: 'død', tekst: null, dato: '1780' },
+  { id: 900113, person: SAMLET.ny, faktatype: 'titel', tekst: 'eksempelamtmand', dato: null },
+  { id: 900114, person: SAMLET.gammel, faktatype: 'navn', tekst: 'Eksempel Holger', dato: null },
+  { id: 900115, person: SAMLET.gammel, faktatype: 'fødsel', tekst: null, dato: '1711', sted: true },
+  { id: 900116, person: SAMLET.gammel, faktatype: 'begravelse', tekst: 'Eksempelby Kirke', dato: null },
+];
+const kildeFor = (person: number) => (person === SAMLET.ny ? SAMLET.kildeNy : SAMLET.kildeGammel);
+const samletKilde = (id: number, udgave: string, aar: number) => ({ id, slags: 'DAA-udgave', titel: 'Eksempel-aarbogen', udgave, aar, ekstern: null });
+
+/** Lægger den samlede sides person i prøvens egne tabeller. Kaldes før siden åbnes. */
+export function tilfoejSamletPerson(mock: RedMock): void {
+  const kilder = [samletKilde(SAMLET.kildeNy, 'DAA Eksempel 1950', 1950), samletKilde(SAMLET.kildeGammel, 'DAA Eksempel 1920', 1920)];
+  const til = (tabel: string, raekker: Raekke[]) => { mock.tabeller[tabel] = [...(mock.tabeller[tabel] ?? []), ...raekker]; };
+  til('source', kilder);
+  til('person', [personRaekke(SAMLET.ny, 'Eksempel Holger', '1710', '1780'), personRaekke(SAMLET.gammel, 'Eksempel Holger', '1711', '')]
+    .map((p) => ({ ...p, visning_doed: p.visning_doed || null, staged: false })));
+  til('place', [{ id: 900063, ...KIRKEN, lat: null, lon: null, wikidata_qid: null }]);
+  til('fact', SAMLET_FAKTA.map((f) => ({ id: f.id, faktatype: f.faktatype, subjekt_type: 'person', subjekt_id: f.person, sted_id: f.sted ? 900063 : null, place: f.sted ? KIRKEN : null })));
+  til('assertion', SAMLET_FAKTA.map((f) => ({ id: f.id + 300, target_type: 'fact', target_id: f.id, vaerdi_tekst: f.tekst, date_raw: f.dato,
+    date_min: f.dato && `${f.dato}-01-01`, date_max: f.dato && `${f.dato}-12-31`, date_qualifier: null, uforanderlig: true })));
+  til('conclusion', [...SAMLET_FAKTA.map((f) => ({ target_type: 'fact', target_id: f.id, valgt_assertion_id: f.id + 300, status: 'afklaret' })),
+    { target_type: 'relation', target_id: 900150, valgt_assertion_id: 900250, status: 'afklaret' }]);
+  til('citation', SAMLET_FAKTA.map((f) => {
+    const k = kilder.find((x) => x.id === kildeFor(f.person))!;
+    return { assertion_id: f.id + 300, source_id: k.id, side: '12', side_trykt: '12', citat_tekst: null, citat_dato: null, kvalitet: 'primær', source: { titel: k.titel, udgave: k.udgave, slags: k.slags } };
+  }));
+  til('relation', [{ id: 900150, subjekt_type: 'person', subjekt_id: SAMLET.gammel, objekt_type: 'person', objekt_id: SAMLET.ny, rolle: 'samme_som', periode_raw: null, kvalifikator: null }]);
+  mock.koordinater = [SAMLET.ny, SAMLET.gammel].map((id) => ({
+    person_id: id, source_id: kildeFor(id), legacy_line_code: 'I', printed_number: 7, printed_number_label: '7',
+    generation_local: null, generation_global: null, kuld_label: null, provenance_kind: 'placement',
+  }));
+  mock.biografier = [SAMLET.ny, SAMLET.gammel].map((id) => {
+    const k = kilder.find((x) => x.id === kildeFor(id))!;
+    return { person_id: id, source_id: k.id, source_year: k.aar, record_order: 1, source_record_ref: `eksempel-${id}`, source_label: k.udgave, record_label: 'nr. 7',
+      citation_label: `${k.udgave}, s. 12`, provenance_kind: 'source_record',
+      narrative_text: `Eksempel Holger, * ${id === SAMLET.ny ? '1710' : '1711'} i Eksempelby, ${id === SAMLET.ny ? '† 1780, eksempelamtmand' : 'begr. i Eksempelby Kirke'}. Opdigtet tekst fra ${k.udgave}. ${LONG_BIO_1}` };
+  });
+}
+
+// Som databasens public_person_facts: én række pr. påstand og kildehenvisning, læst af prøvens egne tabeller.
+function offentligeFakta(t: RedMock['tabeller'], personer: number[]): Raekke[] {
+  return t.fact.filter((f) => f.subjekt_type === 'person' && personer.includes(Number(f.subjekt_id))).flatMap((f) => {
+    const k = t.conclusion.find((c) => c.target_type === 'fact' && c.target_id === f.id);
+    return t.assertion.filter((a) => a.target_type === 'fact' && a.target_id === f.id).flatMap((a) => {
+      const citationer = t.citation.filter((c) => c.assertion_id === a.id);
+      return (citationer.length ? citationer : [null]).map((c) => {
+        const label = (c?.source as { udgave?: string } | undefined)?.udgave ?? null;
+        return {
+          person_id: f.subjekt_id, fact_id: f.id, faktatype: f.faktatype, conclusion_status: k?.status ?? 'omstridt', assertion_id: a.id,
+          chosen: k?.valgt_assertion_id === a.id, vaerdi_tekst: a.vaerdi_tekst, date_raw: a.date_raw, date_min: a.date_min, date_max: a.date_max,
+          date_qualifier: a.date_qualifier, date_certainty: null, source_id: c?.source_id ?? null, source_label: label, side: c?.side ?? null,
+          record_ref: null, record_label: null, citation_label: label && `${label}, s. ${c!.side_trykt}`, udgavens_ord: a.uforanderlig !== false || c?.kvalitet === 'primær',
+        };
+      });
+    });
+  });
+}
 
 // Et PNG på 1 × 1 punkt: billedet, signerede adresser peger på.
 const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==', 'base64');
@@ -179,17 +246,18 @@ const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 // Parametre, der ikke indskrænker rækkerne (kolonnevalg, rækkefølge, sidestørrelse; rækkerne er få nok til én side).
 const UBEROERTE_PARAMETRE = new Set(['select', 'order', 'limit', 'offset']);
 type Raekke = Record<string, unknown>;
-// Ét led af et filter: eq, neq, in eller is. null = et led, mocken ikke forstår.
+// Ét led af et filter: eq, neq, in, is eller not foran ét af dem. null = et led, mocken ikke forstår.
 function led(noegle: string, op: string, arg: string): ((r: Raekke) => boolean) | null {
   if (op === 'eq') return (r) => String(r[noegle]) === arg;
   if (op === 'neq') return (r) => String(r[noegle]) !== arg;
   if (op === 'in') { const m = new Set(arg.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, ''))); return (r) => m.has(String(r[noegle])); }
+  if (op === 'not') { const [o = '', ...rest] = arg.split('.'); const f = led(noegle, o, rest.join('.')); return f && ((r) => !f(r)); }
   if (op === 'is') return (r) => (arg === 'null' ? r[noegle] == null : String(r[noegle]) === arg);
   return null;
 }
-// De PostgREST-filtre, redaktionens læsninger bruger: eq, neq, in, is og or=(kol.eq.x,kol.eq.y). Alt andet (and, filtre på
-// indlejrede kolonner, andre operatorer) afviser læsningen i stedet for at svare for bredt.
-function filtrer(rows: Raekke[], params: URLSearchParams): Raekke[] | null {
+// De PostgREST-filtre, redaktionens læsninger bruger: eq, neq, in, is, not og or=(kol.eq.x,kol.eq.y). Alt andet (and, filtre på
+// indlejrede kolonner uden for `indlejret`, andre operatorer) afviser læsningen i stedet for at svare for bredt.
+function filtrer(rows: Raekke[], params: URLSearchParams, indlejret: ReadonlySet<string> = new Set()): Raekke[] | null {
   let ud = rows;
   for (const [noegle, vaerdi] of params) {
     if (UBEROERTE_PARAMETRE.has(noegle)) continue;
@@ -199,7 +267,7 @@ function filtrer(rows: Raekke[], params: URLSearchParams): Raekke[] | null {
       ud = ud.filter((r) => dele.some((d) => d!(r)));
       continue;
     }
-    if (noegle === 'and' || noegle.includes('.')) return null;
+    if (noegle === 'and' || (noegle.includes('.') && !indlejret.has(noegle))) return null;
     const [op = '', ...rest] = vaerdi.split('.');
     const f = led(noegle, op, rest.join('.'));
     if (!f) return null;
@@ -218,6 +286,11 @@ export type RedMock = {
   /** Tom = enhver skrivning afvises. */
   tillad: Record<string, (body: Record<string, unknown>) => RedSvar>;
   steder: RedSted[];
+  /** Prøvens egne tabeller (fra start RED_TABELLER). En prøve, der ændrer dem, spiller databasen efter en skrivning; rækker skiftes ud, aldrig rettes. */
+  tabeller: Record<string, Raekke[]>;
+  koordinater: Raekke[]; biografier: Raekke[];
+  /** Kvalitetsarkets rækker (red_person_grid_udsnit). */
+  ark: Raekke[];
 };
 
 // Som private.relationers_oprindelse (schema.sql): kun uforanderlige påstande tæller. Ingen = 'ingen'; er de alle oprettet af
@@ -230,13 +303,16 @@ const oprindelse = (relationId: number): 'bog' | 'redaktion' | 'ingen' => {
 
 /** Mock for hele redaktionen: login, læsninger fra RED_TABELLER, signerede billedadresser. Se afsnittets forklaring. */
 export async function mockRedaktion(page: Page): Promise<RedMock> {
-  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder() };
+  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder(), tabeller: { ...RED_TABELLER }, koordinater: [], biografier: [], ark: [] };
   // De gemte ændringssæt, ældste først, med den handlingsnøgle skrivekaldet bar.
   const gemte: { noegle: string; saet: HistorikSaet }[] = [];
   const nyesteFoerst = (liste: typeof gemte) => liste.map((g) => g.saet).reverse();
   // Læse-rpc'er med et kendt svar. Alt andet, der hedder red_*, er en skrivning (de eneste læsninger er disse).
   const laesSvar: Record<string, (body: Record<string, unknown>) => unknown> = {
-    narrative_record_contract_version: () => 2, public_person_source_coordinates_samlet: () => [], hist_for_subjekter: () => [],
+    narrative_record_contract_version: () => 2, public_person_source_coordinates_samlet: () => mock.koordinater, hist_for_subjekter: () => [],
+    public_person_facts: (b) => offentligeFakta(mock.tabeller, (b.p_person_ids as number[]).map(Number)),
+    public_person_bio_source_versions_v2: (b) => mock.biografier.filter((r) => (b.p_person_ids as number[]).map(Number).includes(Number(r.person_id))),
+    red_person_grid_udsnit: (b) => mock.ark.filter((r) => String(r.person_id) === String(b.p_person_id)),
     red_overview_mentions: () => [], red_person_purge_udbakke: () => [], red_person_narrative_records: () => [],
     red_media_interne_felter: () => [
       { id: '-51', original_filnavn: 'eksempelportraet.png', sha256: null },
@@ -328,8 +404,12 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
       return svar(route, s.body, s.status ?? 200);
     }
     if (req.method() !== 'GET' && req.method() !== 'HEAD') return afvis(route, mock.skrivekald, `${req.method()} ${sti}`);
-    const raekker = RED_TABELLER[sti];
-    const udvalgt = raekker ? filtrer(raekker, url.searchParams) : null;
+    const raekker = mock.tabeller[sti];
+    // Stedernes detaljer hentes med et filter på det faktum, de hører til (fact!inner, #622 trin 4).
+    const udvalgt = sti === 'fact_steddetalje' && raekker
+      ? filtrer(raekker.flatMap((r) => mock.tabeller.fact.filter((f) => f.id === r.fact_id).map((f) => ({ ...r, 'fact.subjekt_type': f.subjekt_type, 'fact.subjekt_id': f.subjekt_id }))),
+        url.searchParams, new Set(['fact.subjekt_type', 'fact.subjekt_id']))
+      : raekker ? filtrer(raekker, url.searchParams) : null;
     if (!udvalgt) return afvis(route, mock.ukendte, `læsning ${sti}?${url.searchParams.toString()}`);
     return svar(route, udvalgt);
   });

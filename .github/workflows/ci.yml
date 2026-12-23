@@ -1227,6 +1227,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -v gruppe=handling -f tests/sql/test-tillid-historik.sql)
           grep -qx 'OK test-tillid-historik handling' <<<"$out"
+      - name: "Redaktion: hvad læserne ser efter hvert svar"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-redaktion-laeservirkning.sql)
+          grep -qx 'OK test-redaktion-laeservirkning' <<<"$out"
       - name: Datolæsning af 1939 (#409)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)
