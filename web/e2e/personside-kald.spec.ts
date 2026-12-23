@@ -41,3 +41,55 @@ test('en gæst på en personside: ét kald til kredsen og intet til hele slægte
   console.log(`[622] kald på en personside: ${foer.length - 1} før, ${nu.length} nu`);
   expect(nu.length).toBeLessThan(foer.length - 1);
 });
+
+// Far (1) med tolv børn, så siden kan rulles; Hans (3) er det første.
+const PERSONER = Array.from({ length: 14 }, (_, i) => ({
+  id: i + 1, visning_navn: `Eksempel ${i + 1}`, visning_fuldt_navn: `Eksempel ${i + 1} Prøvesen`, visning_foedt: String(i < 2 ? 1700 : 1730 + i),
+  visning_doed: String(i < 2 ? 1760 : 1790 + i), visning_titel: '', koen: 'mand', privat: false,
+}));
+const FAMILIE = PERSONER.map((p, i) => ({ family_id: 1, person_id: p.id, rolle: i < 2 ? 'partner' : 'barn', ordinal: i + 1, konfidens: 'sikker' }));
+
+test('klik fra far til søn: navnet straks, samme overskrift på samme sted, når familien lander, og Tilbage lander, hvor læseren var', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 500 });
+  let slip!: () => void;
+  const fri = new Promise<void>((r) => { slip = r; });
+  await page.route('**/rest/v1/**', async (route) => {
+    const sti = new URL(route.request().url()).pathname.split('/rest/v1/')[1] ?? '';
+    if (sti === 'rpc/public_person_kreds' && String(route.request().postDataJSON().p_person_id) === '3') await fri;
+    const body = sti === 'rpc/narrative_record_contract_version' ? 2 : sti === 'rpc/public_person_kreds' ? personKreds(route, { person: PERSONER, family_member: FAMILIE })
+      : sti === 'person' ? PERSONER : sti === 'family_member' ? FAMILIE : TABLE_FIXTURES[sti] ?? [];
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  const flade = page.locator('main[data-scroll]');
+  const top = () => flade.evaluate((el) => el.scrollTop);
+  const overskrift = page.getByRole('heading', { level: 1 });
+  const familie = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Familie' }) });
+  await page.goto('/person/1');
+  await expect(overskrift).toHaveText('Eksempel 1 Prøvesen', { timeout: 15_000 });
+  const soen = familie.getByRole('link', { name: /Eksempel 3 Prøvesen/ });
+  await soen.scrollIntoViewIfNeeded();
+  await flade.evaluate((el) => { el.scrollTop += 150; });
+  await page.waitForTimeout(100);
+  const foer = await top();
+  expect(foer).toBeGreaterThan(100);
+  await soen.click();
+
+  await expect(overskrift).toHaveText('Eksempel 3 Prøvesen');
+  await expect(page.locator('h1 + p').filter({ hasText: /1732.*1792/ })).toBeVisible();
+  await expect(familie).toHaveText(/^FamilieHenter …$/);
+  await expect(page.getByText(/Ingen børn|Ikke angivet/)).toHaveCount(0);
+  await expect.poll(top).toBe(0);
+  await expect(flade).toBeFocused();
+  await overskrift.evaluate((el) => { (window as unknown as { h: Element }).h = el; });
+  const plads = await overskrift.boundingBox();
+  slip();
+  await expect(familie.getByRole('link', { name: /Eksempel 1 Prøvesen/ })).toBeVisible();
+  expect(await overskrift.evaluate((el) => (window as unknown as { h: Element }).h === el)).toBe(true);
+  expect(await overskrift.boundingBox()).toEqual(plads);
+  await expect(flade).toBeFocused();
+  expect(await top()).toBe(0);
+
+  await page.goBack();
+  await expect(overskrift).toHaveText('Eksempel 1 Prøvesen');
+  await expect.poll(async () => Math.abs(await top() - foer)).toBeLessThanOrEqual(2);
+});

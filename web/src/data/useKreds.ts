@@ -3,9 +3,9 @@
 //
 // En kreds hører til den person, den er hentet for: kun fokusId kan vises, og den gemmes under alle personens poster. glem() rydder den viste
 // kreds, de gemte og alt, der er på vej. Den kaldes ved hvert sessionsskift, før noget nyt hentes, så en kreds aldrig når en anden læser.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../supabase';
-import { hentKreds, type KredsModel, type KredsSvar } from './kreds';
+import { hentKreds, navneramme, type KredsModel, type KredsSvar } from './kreds';
 import { LEVETID_MS, MAKS_POSTER } from './personDetaljeCache';
 import { personMemberIds } from './personMembers';
 
@@ -16,7 +16,8 @@ export type KredsTilstand = 'fuld' | 'venter' | 'henter' | 'kreds' | 'findesIkke
 
 type Geo = KredsModel['geo'];
 type LoadGeo = KredsModel['loadGeo'];
-type Side = { id: string | null; svar: KredsSvar | null };
+// forrige: den sidst viste kreds, så et klik videre straks kan vise navnet på den næste.
+type Side = { id: string | null; svar: KredsSvar | null; forrige: KredsModel | null };
 
 const hoererTil = (k: KredsModel, id: string) => personMemberIds(k.fokusId, k.byId[k.fokusId]).includes(id);
 const kredsI = (svar: KredsSvar | null): KredsModel | null => (svar && 'kreds' in svar ? svar.kreds : null);
@@ -40,7 +41,7 @@ export function useKreds({ id, klar, redaktoer, harModel }: {
   harModel: boolean; // den fulde model er landet
 }) {
   const [lager] = useState(lavLager);
-  const [side, setSide] = useState<Side>({ id: null, svar: null });
+  const [side, setSide] = useState<Side>({ id: null, svar: null, forrige: null });
   const [generation, setGeneration] = useState(0);
   const generationRef = useRef(0); // tælles op straks i glem(), så et svar mellem glem() og næste render kasseres
   const [langsomt, setLangsomt] = useState(false);
@@ -49,7 +50,7 @@ export function useKreds({ id, klar, redaktoer, harModel }: {
   const vist = kredsI(side.svar);
   if (side.id !== id && !(id && vist && hoererTil(vist, id))) {
     const gemt = id && klar && !redaktoer && !harModel ? lager.slaaOp(id) : null;
-    setSide({ id, svar: gemt && { kreds: gemt } });
+    setSide({ id, svar: gemt && { kreds: gemt }, forrige: id ? vist ?? side.forrige : null });
   }
 
   // Et svar står, til læseren går videre: lander den fulde model bagefter, skifter siden ikke grundlag.
@@ -74,7 +75,7 @@ export function useKreds({ id, klar, redaktoer, harModel }: {
         clearTimeout(ur);
         setLangsomt(false);
         if ('kreds' in svar) lager.gem(svar.kreds);
-        setSide({ id, svar });
+        setSide((s) => ({ id, svar, forrige: s.forrige }));
       });
     };
     spoergRef.current = spoerg;
@@ -86,7 +87,7 @@ export function useKreds({ id, klar, redaktoer, harModel }: {
     generationRef.current += 1;
     lager.ryd();
     setGeneration(generationRef.current);
-    setSide((s) => ({ id: s.id, svar: null }));
+    setSide((s) => ({ id: s.id, svar: null, forrige: null }));
   }, [lager]);
   const proevIgen = useCallback(() => spoergRef.current?.(), []);
   // Svaret på loadGeo skrives til netop den kreds, det blev hentet for, også når læseren er gået videre.
@@ -95,5 +96,8 @@ export function useKreds({ id, klar, redaktoer, harModel }: {
     setSide((s) => { const k = kredsI(s.svar); return k && k.loadGeo === loadGeo ? { ...s, svar: { kreds: medGeo(k, loadGeo, geo) } } : s; });
   }, [lager]);
 
-  return { tilstand, kreds: tilstand === 'kreds' ? vist : null, langsomt, proevIgen, glem, saetGeo };
+  const { forrige } = side;
+  const ramme = useMemo(() => (skalHente && id && forrige ? navneramme(forrige, id) : null), [skalHente, id, forrige]);
+
+  return { tilstand, kreds: tilstand === 'kreds' ? vist : null, ramme, langsomt, proevIgen, glem, saetGeo };
 }

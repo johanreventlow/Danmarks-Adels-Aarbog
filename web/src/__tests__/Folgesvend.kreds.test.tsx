@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn(),
   auth: null as null | ((event: string, userId: string | null) => void),
   bogmaerker: [] as string[], fjernet: [] as string[],
+  detaljer: [] as string[], // »person: biografi« for hver tegning med en detalje
 }));
 vi.mock('../supabase', () => ({ supabase: { rpc: mocks.rpc, from: mocks.from, auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } } }));
 vi.mock('../useSmalSkaerm', () => ({ useSmalSkaerm: () => false }));
@@ -25,10 +26,12 @@ vi.mock('../components/PersonSide', () => ({
   PersonSide: (p: {
     model: object & { byId: Record<string, { name: string }>; geo?: { points: unknown[] } }; focusId: string; detail: { bio: string } | null; detailError: string | null;
     onVisPerson: (id: string) => void; erBogmaerket: boolean; onToggleBogmaerke: () => void; loggetInd: boolean;
-    geoLoading: boolean; geoFejl: boolean; onBehovGeo: () => void; onProevGeoIgen: () => void;
-  }) => (
+    geoLoading: boolean; geoFejl: boolean; onBehovGeo: () => void; onProevGeoIgen: () => void; ramme?: boolean; slaegtskabVenter?: boolean;
+  }) => (mocks.detaljer.push(...(p.detail ? [`${p.focusId}: ${p.detail.bio}`] : [])), (
     <section data-testid="side" data-grundlag={'persons' in p.model ? 'fuld' : 'kreds'}>
       <h1>{p.model.byId[p.focusId].name}</h1>
+      {p.ramme && <p>familien hentes</p>}
+      {p.slaegtskabVenter && <p>plads til slægtskab</p>}
       <p>{p.detailError ? 'detaljefejl' : p.detail?.bio ?? 'henter detalje'}</p>
       <p>{p.geoLoading ? 'kort henter' : p.geoFejl ? 'kortfejl' : `kort ${p.model.geo?.points.length ?? 0}`}</p>
       {Object.entries(p.model.byId).filter(([id]) => id !== p.focusId).map(([id, x]) => <button key={id} type="button" onClick={() => p.onVisPerson(id)}>{`til ${x.name}`}</button>)}
@@ -36,7 +39,7 @@ vi.mock('../components/PersonSide', () => ({
       <button type="button" onClick={p.onBehovGeo}>rul til kort</button>
       <button type="button" onClick={p.onProevGeoIgen}>prøv kort igen</button>
     </section>
-  ),
+  )),
 }));
 vi.mock('../components/TreeView', () => ({ TreeView: ({ model }: { model: object | null }) => <div>{model ? 'Stamtræ med model' : 'Stamtræ henter'}</div> }));
 vi.mock('../components/DetailPanel', () => ({ DetailPanel: () => null }));
@@ -88,6 +91,7 @@ beforeEach(() => {
   window.localStorage.clear();
   mocks.bogmaerker = [];
   mocks.fjernet = [];
+  mocks.detaljer = [];
   mocks.currentSession.mockResolvedValue(null);
   mocks.signOut.mockResolvedValue(undefined);
   mocks.fetchPersonDetail.mockImplementation(async (id: string) => ({ ...DETALJE, bio: `Biografi ${id}` }));
@@ -638,5 +642,130 @@ describe('bogmærket på kredsen', () => {
     o.disconnect();
     expect(screen.getByRole('link', { name: 'Din plads i slægten' })).toBeTruthy();
     expect(new Set(set)).toEqual(new Set(['Gemt']));
+  });
+});
+
+describe('klik videre, mens den næste kreds er på vej (opgave 9)', () => {
+  const ventPaa = () => { const b = udsat(); mocks.rpc.mockReturnValueOnce(b.p); return b; };
+
+  test('far → søn: sønnens navn straks, familien hentes, og siden er den samme, når kredsen lander', async () => {
+    await start('/person/1');
+    const b = ventPaa();
+    await klik('til Søn');
+    expect([navn(), window.location.pathname]).toEqual(['Søn', '/person/3']);
+    expect(screen.getByText('familien hentes')).toBeTruthy();
+    expect(screen.getByText('henter detalje')).toBeTruthy(); // farens detalje når aldrig sønnens side
+    expect(screen.queryByRole('button', { name: /^til / })).toBeNull(); // ingen halv familie
+    expect(document.title).toBe('Søn · Danmarks Adels Aarbog');
+    const h1 = side()!.querySelector('h1');
+    await b.loes(svarFor('3'));
+    await ro();
+    expect(side()!.querySelector('h1')).toBe(h1);
+    expect(screen.queryByText('familien hentes')).toBeNull();
+    expect(screen.getByRole('button', { name: 'til Far' })).toBeTruthy();
+    expect(screen.getByText('Biografi 3')).toBeTruthy();
+    expect(mocks.loadModel).not.toHaveBeenCalled();
+  });
+
+  test('hurtigt A → B → A: A straks igen, og B\'s sene svar rører den ikke', async () => {
+    await start('/person/1');
+    const b = ventPaa();
+    await klik('til Søn');
+    await act(async () => { navigate('/person/1'); });
+    expect([navn(), screen.queryByText('familien hentes')]).toEqual(['Far', null]);
+    await b.loes(svarFor('3'));
+    await ro();
+    expect([navn(), window.location.pathname, kredsKald()]).toEqual(['Far', '/person/1', ['1', '3']]);
+    expect(screen.getByText('Biografi 1')).toBeTruthy();
+    expect(document.title).toBe('Far · Danmarks Adels Aarbog');
+  });
+
+  test('Tilbage og adresselinjen: ingen tegning har en anden persons detalje', async () => {
+    await start('/person/1');
+    const b = ventPaa();
+    await act(async () => { navigate('/person/3'); });
+    expect(navn()).toBe('Søn');
+    await b.loes(svarFor('3'));
+    await ro();
+    await act(async () => { navigate('/person/1'); });
+    await ro();
+    expect([...new Set(mocks.detaljer)]).toEqual(['1: Biografi 1', '3: Biografi 3']);
+  });
+
+  test('bogmærket på rammen er den nye persons, og et tryk gemmer hende', async () => {
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    mocks.bogmaerker = ['1'];
+    await start('/person/1');
+    expect(screen.getByRole('button', { name: 'Gemt' })).toBeTruthy();
+    const b = ventPaa();
+    await klik('til Søn');
+    await klik('Gem');
+    expect(mocks.bogmaerker).toEqual(['1', '3']);
+    await b.loes(svarFor('3'));
+    await ro();
+    expect(screen.getByRole('button', { name: 'Gemt' })).toBeTruthy();
+  });
+
+  test('den næste kreds kan ikke bruges: »Henter …«, så den fulde model', async () => {
+    const model = udsat();
+    mocks.loadModel.mockReturnValue(model.p);
+    await start('/person/1');
+    const b = ventPaa();
+    await klik('til Søn');
+    await b.loes({ data: null, error: { message: 'net' } });
+    expect(side()).toBeNull();
+    expect(screen.getByText('Henter …')).toBeTruthy();
+    await model.loes(fuldModel(ALT));
+    await ro();
+    expect([navn(), grundlag()]).toEqual(['Søn', 'fuld']);
+  });
+
+  test('logout, mens rammen står: den glemmes', async () => {
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    await start('/person/1');
+    ventPaa();
+    await klik('til Søn');
+    ventPaa();
+    await haendelse('SIGNED_OUT', null);
+    expect(side()).toBeNull();
+  });
+});
+
+describe('slægtskabslinjens plads (opgave 9)', () => {
+  const plads = () => screen.queryByText('plads til slægtskab');
+
+  test('uden »mig«: ingen plads', async () => {
+    await start('/person/1');
+    expect(plads()).toBeNull();
+  });
+
+  test('med »mig«: pladsen holdes fra første tegning, også på rammen, til modellen er landet', async () => {
+    window.localStorage.setItem('daa_me_id', '3');
+    const model = udsat(), detalje = udsat();
+    mocks.loadModel.mockReturnValue(model.p);
+    mocks.fetchPersonDetail.mockReturnValueOnce(detalje.p);
+    await start('/person/1');
+    expect(plads()).not.toBeNull();
+    expect(mocks.loadModel).not.toHaveBeenCalled();
+    await detalje.loes(DETALJE);
+    await ro();
+    expect(plads()).not.toBeNull();
+    mocks.rpc.mockReturnValueOnce(new Promise(() => {}));
+    await klik('til Mor');
+    expect(plads()).not.toBeNull();
+    await model.loes(fuldModel(ALT));
+    await ro();
+    expect([navn(), plads()]).toEqual(['Mor', null]);
+  });
+
+  test('baggrundshentningen fejler: kun pladsen forsvinder', async () => {
+    window.localStorage.setItem('daa_me_id', '3');
+    const model = udsat();
+    mocks.loadModel.mockReturnValue(model.p);
+    await start('/person/1');
+    expect(plads()).not.toBeNull();
+    await model.afvis(new Error('net'));
+    expect([navn(), plads(), screen.queryByText(FEJLSIDE), screen.queryByText(LANGSOMT)]).toEqual(['Far', null, null, null]);
+    expect(screen.getByText('Biografi 1')).toBeTruthy();
   });
 });

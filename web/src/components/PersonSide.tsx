@@ -45,11 +45,13 @@ import { SignedImg } from './SignedImg';
 const FOERSTE_EMBEDER = 7;
 const FOERSTE_GODSER = 6;
 
-export function PersonSide({ model, slaegtModel = null, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
+export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false, ramme = false, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
   loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, geoFejl = false, onBehovGeo, onProevGeoIgen, onVisPraesens, redaktionHref, meId = null }: {
   // En FamilieModel er personens kreds (#622): alt på siden undtagen »Det er mig«-linjen, som kræver begge personers aner og derfor regnes
   // af hele slægtens model (slaegtModel, null til den er hentet).
-  model: Model | FamilieModel; slaegtModel?: Model | null; focusId: string; detail: PersonDetailData | null; detailError: string | null; onRetry: () => void;
+  model: Model | FamilieModel; slaegtModel?: Model | null; slaegtskabVenter?: boolean; // slaegtModel er på vej
+  ramme?: boolean; // personens egen kreds er på vej: model er en navneramme, og kun navn, årstal og bogens nummer vises
+  focusId: string; detail: PersonDetailData | null; detailError: string | null; onRetry: () => void;
   onVisPerson: (id: string) => void; // familie og biografiens personlinks (→ /person/<id>)
   onFindSlaegtskab: () => void;
   onSlaegt: (slug: string) => void;
@@ -124,7 +126,7 @@ export function PersonSide({ model, slaegtModel = null, focusId, detail, detailE
   const resten = useKlarEllerVent(!!detail || !!detailError || !smal, focusId); // telefonen: Familie m.m. venter på teksten (R38-21)
   const p = v.p;
   if (!p) return null;
-  const kunI = kunIAeldreTekst(model, focusId);
+  const kunI = ramme ? null : kunIAeldreTekst(model, focusId);
   // Udgaverne er uenige om en af forældrene (fx moderen): begge nævnes, hver med sin udgave, og mærket står én gang.
   const foraeldreUenighed = udgaveUenighed(model, focusId);
   // Et barn, der kun står i en anden udgave, er et link, når den udgave er valgt i udgavevælgeren (projektejeren
@@ -144,7 +146,7 @@ export function PersonSide({ model, slaegtModel = null, focusId, detail, detailE
   // Fuldt linjenavn i etiketten (»V. Den grevelige Linje af 1673, nr. 1«, projektejeren 2026-11-19).
   const nr = bogensNummer(model.sourcesBy, focusId, 'fuld');
   const etiket = [slaegt?.navn, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
-  const statuslinje = byggStatuslinje(model, focusId, hofKilder);
+  const statuslinje = ramme ? null : byggStatuslinje(model, focusId, hofKilder);
   const harVaelger = v.vaelger.form === 'chips' || v.vaelger.form === 'skift';
   const skiltTekst = (spId: string) => { const sk = parSkilsmisse(model, focusId, spId); return sk ? fmtSkilt(sk, 'dag') : undefined; };
   const henter = detail === null && !detailError;
@@ -216,7 +218,7 @@ export function PersonSide({ model, slaegtModel = null, focusId, detail, detailE
               {harVaelger ? <Udgavevaelger chips={v.vaelger.chips} valgt={v.valgtIdx} onVaelg={v.vaelgChip} />
                 : henter && nokFlereUdgaver(model, focusId) && <span data-testid="udgave-pladsholder" aria-hidden="true" style={{ width: 190, height: 36 }} />}
             </div>
-            <SlaegtskabsLinje kontekst={kontekst} meId={meId} focusId={focusId} onVisPerson={onVisPerson} />
+            <SlaegtskabsLinje kontekst={kontekst} meId={meId} focusId={focusId} onVisPerson={onVisPerson} venter={slaegtskabVenter} />
             {/* Miniaturens plads holdes, fra det vides, at personen har et billede, så siden ikke hopper, når det lander
                 (R38-21). Personer uden billede (de fleste) får ingen ramme. */}
             {smal && (portrait?.url || billederPaaVej || billedFejl) ? (
@@ -244,14 +246,14 @@ export function PersonSide({ model, slaegtModel = null, focusId, detail, detailE
                 </p>
               )
               : <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>{kunI.linje}</p>)}
-            {fejlpostSpejl(model, focusId).map((s) => (
+            {!ramme && fejlpostSpejl(model, focusId).map((s) => (
               <p key={s.fejlId} style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>
                 {s.tekst}{' '}
                 <Link href={personPath(s.fejlId)} onNavigate={() => onVisPerson(s.fejlId)} style={{ color: T.inkMuted, textDecoration: 'underline' }}>{model.byId[s.fejlId]?.name ?? 'Se fejlposten'}</Link>
               </p>
             ))}
             {v.tidligereUdgave && <p style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>Du ser en tidligere udgave.</p>}
-            {v.linjeNoter.map((n) => <p key={n} style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>{n}</p>)}
+            {!ramme && v.linjeNoter.map((n) => <p key={n} style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>{n}</p>)}
           </header>
           {smal && handlinger}
 
@@ -289,7 +291,7 @@ export function PersonSide({ model, slaegtModel = null, focusId, detail, detailE
           )}
 
           <Sektion titel="Familie" vis={resten}>
-            <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 140px) minmax(0, 1fr)', gap: smal ? '4px 0' : '10px 20px', fontSize: 15, lineHeight: '22px' }}>
+            {ramme ? <Henter /> : <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 140px) minmax(0, 1fr)', gap: smal ? '4px 0' : '10px 20px', fontSize: 15, lineHeight: '22px' }}>
               <dt style={dtStil}>Forældre</dt>
               <dd style={{ margin: 0 }}>
                 {v.parents.length ? v.parents.map((pa) => {
@@ -353,7 +355,7 @@ export function PersonSide({ model, slaegtModel = null, focusId, detail, detailE
                 ) : <Mangel>Ingen børn angivet i Aarbogen.</Mangel>}
               </dd>
               </>)}
-            </dl>
+            </dl>}
           </Sektion>
 
           {!detailError && (

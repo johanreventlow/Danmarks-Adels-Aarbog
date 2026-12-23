@@ -33,7 +33,7 @@ vi.mock('../../data/vielser', () => ({
 }));
 
 const { loadModel } = await import('../../data/model');
-const { hentKreds } = await import('../../data/kreds');
+const { hentKreds, navneramme } = await import('../../data/kreds');
 const { PersonSide } = await import('../PersonSide');
 
 const facit = laesFacit();
@@ -149,5 +149,64 @@ describe('personsiden er den samme med kredsen som med hele slægtens model', ()
     expect(side(fuld)).toContain('Din søn');
     cleanup();
     expect(side(svar.kreds)).not.toContain('Din søn');
+  });
+});
+
+describe('rammen, mens den næste persons kreds er på vej', () => {
+  // Fra enhver kreds til enhver anden person i den: alt, rammen viser, er det samme, som når personens egen kreds er landet, så intet flytter sig.
+  it('navn, årstal, etiket og højre spalte er som på den færdige side, og familien siger kun »Henter …«', async () => {
+    const viste: Record<string, KredsModel> = {};
+    for (const id of Object.keys(facit.kredse)) {
+      const svar = await hentKreds(facitBase(facit) as unknown as Sb, id);
+      if ('kreds' in svar) viste[svar.kreds.fokusId] = svar.kreds;
+    }
+    let antal = 0;
+    for (const fra of Object.values(viste)) {
+      for (const til of Object.keys(fra.byId)) {
+        if (til === fra.fokusId || !viste[til]) continue;
+        antal += 1;
+        const side = (model: FamilieModel, ramme: boolean) => (
+          <PersonSide model={model} ramme={ramme} focusId={til} detail={null} detailError={null} onRetry={intet} onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet}
+            loggetInd onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} />);
+        const { container, rerender } = render(side(navneramme(fra, til)!, true));
+        const h1 = container.querySelector('h1')!;
+        const del = () => ({ sti: container.querySelector('nav')!.outerHTML, top: container.querySelector('header')!.children[0].outerHTML, navn: h1.outerHTML,
+          aar: (h1.nextElementSibling as HTMLElement | null)?.style.fontFamily.includes('Mono') ? h1.nextElementSibling!.outerHTML : null, side: container.querySelector('aside')?.outerHTML });
+        const familie = () => screen.getByRole('heading', { name: 'Familie' }).parentElement!;
+        const foer = del();
+        expect(foer.aar === null).toBe(!fuld.byId[til].years);
+        expect(familie().textContent, `${fra.fokusId} → ${til}`).toBe('FamilieHenter …');
+        expect(container.textContent).not.toMatch(/Ingen børn|Ikke angivet/);
+        const { textContent: hoved } = container.querySelector('header')!; // hverken statuslinje eller noter: de kan afhænge af familien
+        expect(hoved).toBe([container.querySelector('header')!.children[0], h1, ...(foer.aar ? [h1.nextElementSibling!] : [])].map((e) => e.textContent).join(''));
+        rerender(side(viste[til], false));
+        await act(async () => {});
+        expect(container.querySelector('h1')).toBe(h1); // samme overskrift, ikke en ny
+        expect(del(), `${fra.fokusId} → ${til}`).toEqual(foer);
+        expect(familie().textContent).not.toContain('Henter …');
+        cleanup();
+      }
+    }
+    expect(antal).toBeGreaterThan(20);
+  });
+});
+
+describe('»Det er mig« på kredsen', () => {
+  it('linjens plads holdes, til hele slægtens model er landet', async () => {
+    const svar = await hentKreds(facitBase(facit) as unknown as Sb, '11');
+    if (!('kreds' in svar)) throw new Error('ingen kreds');
+    const side = (slaegtModel: AppModel | null, venter: boolean) => (
+      <PersonSide model={svar.kreds} slaegtModel={slaegtModel} slaegtskabVenter={venter} focusId="11" detail={null} detailError={null} onRetry={intet} onVisPerson={intet}
+        onFindSlaegtskab={intet} onSlaegt={intet} loggetInd={false} onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} meId="1" />);
+    const { container, rerender } = render(side(null, true));
+    const uden = container.textContent;
+    expect(screen.getByTestId('slaegtskab-plads')).toBeTruthy();
+    rerender(side(fuld, false));
+    expect(screen.queryByTestId('slaegtskab-plads')).toBeNull();
+    expect(screen.getByTestId('slaegtskab-kontekst').textContent).toContain('Din søn');
+    rerender(side(null, false)); // baggrundshentningen fejlede
+    expect(screen.queryByTestId('slaegtskab-plads')).toBeNull();
+    expect(screen.queryByTestId('slaegtskab-kontekst')).toBeNull();
+    expect(container.textContent!.replace(/\s/g, '')).toBe(uden!.replace(/\s/g, ''));
   });
 });

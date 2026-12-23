@@ -287,7 +287,7 @@ export default function Folgesvend() {
     id: parsed.mode === 'person' ? parsed.personId : null,
     klar: sessionKlar && !sessionFejl && !skifterBruger, redaktoer: erRedaktoer, harModel: model !== null,
   });
-  const { kreds, tilstand } = kredsen;
+  const { kreds, tilstand, ramme } = kredsen;
   // Det, siden viser: kredsen på en personside, ellers den fulde model. Kredsens person er adressens, uanset hvilken post der er linket til.
   const sideModel = tilstand === 'fuld' ? model : kreds;
   const sideFokus = kreds ? kreds.fokusId : focusId;
@@ -303,6 +303,8 @@ export default function Folgesvend() {
   // Er der sat en hentning i gang (eller lykkedes den)? Falsk, når ingen side endnu har haft brug for modellen, eller den er glemt.
   const bestiltRef = useRef(false);
   const [modelGlemt, setModelGlemt] = useState(0); // tælles op, når modellen er glemt, så en side, der viser den, henter igen
+  // Slægtskabslinjens plads holdes fra første tegning, til modellen lander. Fejler den, forsvinder pladsen hos den person, der vises.
+  const [ingenLinjeFor, setIngenLinjeFor] = useState<string | null>(null);
   // »Prøv igen« på linjen om manglende oplysninger er i gang (#444 §3).
   const [henterIgen, setHenterIgen] = useState(false);
   // Er der sat geo i gang for den viste model? (se geo-effekten nedenfor)
@@ -356,6 +358,7 @@ export default function Folgesvend() {
     setLangsomt(false);
     setHenterIgen(false);
     setErr(null);
+    setIngenLinjeFor(null);
     setModel(null);
     setModelGlemt((n) => n + 1);
     glemKreds();
@@ -856,8 +859,9 @@ export default function Folgesvend() {
   useEffect(() => {
     if (!err || modelSynlig) return;
     setErr(null);
+    setIngenLinjeFor(sideFokus);
     bestiltRef.current = false;
-  }, [err, modelSynlig]);
+  }, [err, modelSynlig, sideFokus]);
   // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Efter de to effekter ovenfor,
   // så en glemt model kun hentes én gang.
   const modelIBaggrund = !!kreds && sidenVist && !!meId;
@@ -884,13 +888,17 @@ export default function Folgesvend() {
     }
   };
 
+  // Personen på siden: også i rammen, mens hendes egen kreds er på vej.
+  const visModel = sideModel ?? ramme;
+  const visFokus = ramme ? ramme.fokusId : sideFokus;
+  const visPersonen = visFokus ? visModel?.byId[visFokus] : undefined;
   // Et bogmærke kan være gemt på en af personens kopier; så er det dét id, knappen fjerner.
-  const gemtePoster = (fokusMedlemmer ?? []).filter(bookmarks.has);
+  const gemtePoster = (visFokus && visPersonen ? personMemberIds(visFokus, visPersonen) : []).filter(bookmarks.has);
 
   // Fanens titel (fase 9: delte links og bogmærker). Ved fejl beholdes den gamle model (fx efter logout), så titlen må
   // ikke bygges af den, mens fejlskærmen vises. Står før det tidlige return: hooks i samme rækkefølge.
   const titelSlaegt = findSlaegt(parsed.slaegt)?.navn ?? null;
-  const titelPerson = mode === 'person' ? fokusPerson?.name ?? null : null;
+  const titelPerson = mode === 'person' ? visPersonen?.name ?? null : null;
   const titelA = relA ? model?.byId[relA]?.name ?? null : null;
   const titelB = relB ? model?.byId[relB]?.name ?? null : null;
   const titelBesiddelse = estateId ? (estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId))?.navn ?? null : null;
@@ -986,16 +994,16 @@ export default function Folgesvend() {
               hasBookmark={bookmarks.has} onSaveBookmark={saveOrPrompt} onOpenArms={() => goToMode('arms')}
               onOpenSlaegt={(aId, bId) => findSlaegtskab(aId, bId)} />
             : mode === 'person' ? (
-              sideFokus && sideModel?.byId[sideFokus] ? (
-                <PersonSide key={sideFokus} model={sideModel} slaegtModel={model} focusId={sideFokus} detail={detail} detailError={detailError}
+              visFokus && visModel && visPersonen ? (
+                <PersonSide key={visFokus} model={visModel} ramme={!!ramme} slaegtModel={model} slaegtskabVenter={!!meId && !model && ingenLinjeFor !== visFokus} focusId={visFokus} detail={ramme ? null : detail} detailError={ramme ? null : detailError}
                   onRetry={() => setDetailForsoeg((n) => n + 1)} onVisPerson={visPerson}
-                  onFindSlaegtskab={() => findSlaegtskab(sideFokus, null)}
+                  onFindSlaegtskab={() => findSlaegtskab(visFokus, null)}
                   onSlaegt={(s) => goToMode('about', s)}
                   loggetInd={bookmarks.canSave} onLogin={() => setLoginOpen(true)}
-                  erBogmaerket={gemtePoster.length > 0} onToggleBogmaerke={() => (gemtePoster.length ? gemtePoster : [sideFokus]).forEach(saveOrPrompt)}
+                  erBogmaerket={gemtePoster.length > 0} onToggleBogmaerke={() => (gemtePoster.length ? gemtePoster : [visFokus]).forEach(saveOrPrompt)}
                   geoLoading={geoLoading && geoHoererTil} geoFejl={geoFejl && geoHoererTil} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} meId={meCanon}
-                  onVisPraesens={erRedaktoer ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: sideFokus } }) : undefined}
-                  redaktionHref={erRedaktoer ? `/redaktion/person/${sideFokus}` : undefined} />
+                  onVisPraesens={erRedaktoer ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: visFokus } }) : undefined}
+                  redaktionHref={erRedaktoer ? `/redaktion/person/${visFokus}` : undefined} />
               ) : !(tilstand === 'findesIkke' || (tilstand === 'fuld' && model)) ? <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter …</div> : (
                 <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
                   <Tilstand helSide etiket="Kan ikke vises" titel="Personen kan ikke vises"

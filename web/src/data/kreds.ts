@@ -2,7 +2,7 @@
 // bygget med samme trin som hele slægtens model (bygModel.ts). Kredsen er alt eller intet: kan den ikke bruges, siger svaret »brug den fulde
 // model«, og en halv familie når aldrig siden. Aftalen om felterne: docs/superpowers/plans/2026-12-22-egne-data-622-del-b.md.
 import {
-  byggFoedenavne, byggLinjeAdelsnavne, byggSkilsmisser, coordinateRowToExtId, erUkendtFunktion,
+  byggFoedenavne, byggLinjeAdelsnavne, byggSkilsmisser, coordinateRowToExtId, EMPTY_GEO, erUkendtFunktion,
   type PublicCoordinateRow, type RawPostMarkering,
 } from '@daa/core';
 import type { Sb } from './forside/kilder';
@@ -40,6 +40,17 @@ export type KredsRaekker = {
 // Kredsen har ingen `persons`, så en funktion, der kræver hele slægten, ikke kan få den. Kun fokusId kan vises som side: om de andre i kredsen
 // mangler der familie (fx søskende og børnebørn), og tallene i lineage.list gælder kun kredsen.
 export type KredsModel = FamilieModel & { fokusId: string } & Pick<AppModel, 'loadGeo'>;
+
+/** En anden person i kredsen, så siden kan vise navn og årstal, mens personens egen kreds hentes. Kredsen kender kun fokusId's familie, så her er
+ * ingen: en halv familie kan ikke tegnes af rammen. null: personen er ikke i kredsen. */
+export type Navneramme = FamilieModel & { fokusId: string };
+export function navneramme(kreds: KredsModel, id: string): Navneramme | null {
+  const fokusId = kreds.canonicalIdById?.[id] ?? id;
+  const person = kreds.byId[fokusId];
+  if (!person) return null;
+  return { ...kreds, fokusId, byId: { [fokusId]: person }, geo: EMPTY_GEO,
+    indexes: { spousesBy: {}, childIdx: {}, parentsByChild: {}, childrenByUnion: {}, unionById: {}, konfByEdge: {} } };
+}
 
 // Hvorfor den fulde model skal bruges i stedet.
 export type KredsGrund = 'ukendt-funktion' | 'ukendt-version' | 'over-loft' | 'afvist-gruppe' | 'fejl';

@@ -295,3 +295,65 @@ describe('kortets steder', () => {
     expect(nu().kreds!.geo).not.toBe(geo);
   });
 });
+
+describe('klik videre: rammen fra den viste kreds', () => {
+  test('navn og årstal straks, men ingen familie: kredsen kender kun sin egen persons', async () => {
+    const { nu, skift } = brug();
+    await land();
+    const viste = nu().kreds!;
+    expect(viste.indexes.parentsByChild['3']).toEqual(['1', '2']);
+    const b = udskudt();
+    mocks.rpc.mockReturnValueOnce(b.p);
+    skift({ id: '3' });
+    expect([nu().tilstand, nu().kreds, nu().ramme!.fokusId]).toEqual(['henter', null, '3']);
+    expect(nu().ramme!.byId).toEqual({ 3: viste.byId['3'] });
+    expect([nu().ramme!.indexes.parentsByChild, nu().ramme!.indexes.spousesBy, nu().ramme!.indexes.childIdx]).toEqual([{}, {}, {}]);
+    await b.loes(svarFor('3'));
+    expect([nu().tilstand, nu().ramme]).toEqual(['kreds', null]);
+  });
+
+  test('et link til en kopi af en i kredsen: rammen har personens rigtige id', async () => {
+    const { nu, skift } = brug({ id: '3' });
+    await land();
+    mocks.rpc.mockReturnValueOnce(new Promise(() => {}));
+    skift({ id: '11' });
+    expect(nu().ramme!.fokusId).toBe('1');
+  });
+
+  test('en person uden for kredsen, eller et første besøg: ingen ramme', async () => {
+    const { nu, skift } = brug();
+    expect(nu().ramme).toBeNull();
+    await land();
+    mocks.rpc.mockReturnValue(new Promise(() => {}));
+    skift({ id: '9' });
+    expect([nu().tilstand, nu().ramme]).toEqual(['henter', null]);
+    skift({ id: '2' }); // hurtigt videre: den sidst viste kreds gælder stadig
+    expect(nu().ramme!.fokusId).toBe('2');
+  });
+
+  test('rammen glemmes ved et sessionsskift, og når personsiden forlades', async () => {
+    const { nu, skift } = brug();
+    await land();
+    mocks.rpc.mockReturnValue(new Promise(() => {}));
+    skift({ id: '3' });
+    expect(nu().ramme).not.toBeNull();
+    act(() => { nu().glem(); });
+    expect(nu().ramme).toBeNull();
+  });
+
+  test('efter en anden side: ingen ramme', async () => {
+    const { nu, skift } = brug();
+    await land();
+    mocks.rpc.mockReturnValue(new Promise(() => {}));
+    skift({ id: null });
+    skift({ id: '3' });
+    expect([nu().tilstand, nu().ramme]).toEqual(['henter', null]);
+  });
+
+  test('mens et login er i gang, vises ingen ramme', async () => {
+    const { nu, skift } = brug();
+    await land();
+    skift({ id: '3', klar: false });
+    expect([nu().tilstand, nu().ramme]).toEqual(['venter', null]);
+  });
+});
