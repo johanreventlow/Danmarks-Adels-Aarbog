@@ -1,5 +1,6 @@
 // 6e-2 (spec §12.4): hovedet viser linjenavne pr. valgt udgave, og B6-noten sammenligner med de andre udgaver.
 
+// Ligger i appens lokale kopi: et nyt felt kræver en ny KOPI_FORMAT_VERSION (mobile/src/data/lokalKopi/format.ts).
 export type LinjeRaekke = {
   sourceId: string;
   udgave: string;

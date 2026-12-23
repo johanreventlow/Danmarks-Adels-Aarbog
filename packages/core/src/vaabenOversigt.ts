@@ -68,7 +68,8 @@ export function personensVaaben<M>(
 }
 
 // Forsidens personkort: linjerne, hvis våben personen kan føre (gives til personensVaaben), i den nyeste udgave, der
-// placerer personen, som personsidens standardvalg. null = ikke født i slægten: en indgift får aldrig ægtefællens våben.
+// placerer personen. Personsiden følger sin valgte udgave, så de to kan afvige, hvis udgaverne er uenige om linjen.
+// null = ingen linje i slægten: en indgift får aldrig ægtefællens våben.
 export function vaabenLinjeIder(model: Model, id: string): string[] | null {
   if (!foedtISlaegten(model, id)) return null;
   const raekker = model.linjeRaekkerBy?.[id] ?? [];
