@@ -140,6 +140,9 @@ def _uden_for_private(stier: dict[str, Path], hjem: str) -> None:
     def dele(sti: Path) -> tuple[str, ...]:
         return tuple(d.casefold() for d in sti.resolve().parts)  # macOS skelner ikke store og små
 
+    for navn, sti in stier.items():  # ssh folder selv ~bruger og %d ud, så kontrollen nedenfor så en anden sti
+        if not sti.is_absolute() or "%" in str(sti):
+            raise Fejl("IKKE_LOKAL", f"{navn} skal være en absolut sti uden %")
     # Brugerens rigtige hjem med, så en opdigtet HOME ikke omgår kontrollen.
     forbudte = [dele(Path(h) / ".private") for h in (hjem, pwd.getpwuid(os.getuid()).pw_dir)]
     for navn, sti in stier.items():

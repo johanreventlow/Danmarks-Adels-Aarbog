@@ -130,6 +130,12 @@ def test_private_stier_afvises_i_test(tmp_path, navn, hjem):
 
 
 @pytest.mark.parametrize("navn", STIER)
+@pytest.mark.parametrize("sti", ["relativ/sti", "~bruger/n", "%d/n", "/tmp/%d/n", "/tmp/100%"])
+def test_kun_absolutte_stier_uden_procent_i_test(tmp_path, navn, sti):
+    assert kode(miljoe_i_test(tmp_path, **{navn: sti})) == "IKKE_LOKAL"  # ssh folder selv ~bruger og %d ud
+
+
+@pytest.mark.parametrize("navn", STIER)
 @pytest.mark.parametrize("hjem", ["hjem", "rigtigt-hjem"])
 def test_symlink_ind_i_private_afvises_i_test(tmp_path, navn, hjem):
     (tmp_path / hjem / ".private").mkdir(parents=True)
