@@ -222,6 +222,7 @@ describe('embeder, besiddelser og kilder, der kommer efter teksten (#622 trin 4)
     expect(cache.slaaOp('7', ['7'], true, false, K)).toBeNull();
     const igen = await cache.hent('7', ['7'], true, K, false);
     expect(igen.offices).toBe(O);
+    expect(igen.kilderFejl).toBeFalsy(); // de hentes igen: den gamle fejl må ikke stå imens
     expect(igen.sources ?? (await igen.kilderSenere)?.sources).toBe(KILDE);
     expect([hent, hentKilder].map((f) => f.mock.calls.length)).toEqual([1, 1]);
 

@@ -160,7 +160,7 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
       if (senere) await null; // kilder, der lander sammen med teksten, vises sammen med den
       const p = frisk(faerdige, n);
       const base = p && p.data === d ? vis(p, k, kilderNu ?? (enKald ? d.sources : null)) : medKontekst(kilderNu ? medKilder(d, kilderNu) : d, k);
-      return senere && !kilderNu ? { ...base, sources: null, kilderSenere: senere } : base;
+      return senere && !kilderNu ? { ...base, sources: null, kilderFejl: false, kilderSenere: senere } : base;
     },
     // 3c: begynd på detaljen for et gæt på medlemslisten; fejl sluges (siden henter selv, når modellen er klar).
     forhaandsHent(id: string, medlemmer: string[], redaktoer: boolean): void {
