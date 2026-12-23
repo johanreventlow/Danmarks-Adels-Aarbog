@@ -728,6 +728,68 @@ def test_indlaesningen_afviser(aendring, kode):
         _pakke(a, s, aktuelt=a)
 
 
+def _forslag(a, godkendt=True, af="en prøveagent", **over):
+    """En svarfil, som en anden end projektejeren har skrevet; `godkendt` registrerer hans samlede godkendelse af netop de svar."""
+    s = {**svarfil(a, alle(a), GRP(a)), "afsender": {"foreslaaet_af": af, "godkendelse": None}}
+    if godkendt:
+        s["afsender"]["godkendelse"] = {"af": "projektejeren", "dato": "2031-02-03", "svar_sha256": ka.forslag_sha256(s), **over}
+    return s
+
+
+def test_et_godkendt_forslag_siger_hvem_der_foreslog_og_godkendte():
+    a = ark()
+    pakke, _ = _pakke(a, _forslag(a), aktuelt=a)
+    assert {x["begrundelse"].split("; ")[0] for x in pakke["afgoerelser"]} == {f"foreslået af en prøveagent, samlet godkendt af projektejeren 2031-02-03, i arket {ka.ark_sha256(a)}"}
+    uden, _ = _pakke(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+    uden_grund = lambda p: [{**x, "begrundelse": ""} for x in p["afgoerelser"]]  # noqa: E731
+    assert uden_grund(pakke) == uden_grund(uden)   # feltet ændrer kun begrundelsen
+
+
+def test_et_forslag_uden_godkendelse_afvises_undtagen_som_proeve():
+    a = ark()
+    s = _forslag(a, godkendt=False)
+    with pytest.raises(ka.ArkFejl, match=f"ARK_FORSLAG_IKKE_GODKENDT.*{ka.forslag_sha256(s)}"):
+        _pakke(a, s, aktuelt=a)
+    pakke, _ = _pakke(a, s, aktuelt=a, proeve=True)
+    assert pakke["afgoerelser"] and all(x["begrundelse"].startswith(ka.ric.PROEVE_MAERKE) and "ikke godkendt" in x["begrundelse"] for x in pakke["afgoerelser"])
+    assert not any("projektejerens svar" in x["begrundelse"] for x in pakke["afgoerelser"])
+
+
+def test_godkendelsen_gaelder_kun_de_svar_den_blev_givet_til():
+    a = ark()
+    s = _forslag(a)
+    s["svar"][next(i for i, x in s["svar"].items() if x["valg"] == "afdoed")]["valg"] = "nej"
+    for proeve in (False, True):
+        with pytest.raises(ka.ArkFejl, match="ARK_GODKENDELSE_FORAELDET"):
+            _pakke(a, s, aktuelt=a, proeve=proeve)
+
+
+@pytest.mark.parametrize("afsender", [None, "en prøveagent", {}, {"foreslaaet_af": "en prøveagent"}, {"foreslaaet_af": " ", "godkendelse": None}, {"foreslaaet_af": "a\nb", "godkendelse": None},
+                                      {"foreslaaet_af": "en prøveagent", "godkendelse": True}, {"foreslaaet_af": "en prøveagent", "godkendelse": {"af": "projektejeren", "dato": "2031-02-03"}},
+                                      {"foreslaaet_af": "en prøveagent", "godkendelse": {"af": "projektejeren", "dato": "i går", "svar_sha256": H("x")}}])
+def test_en_ugyldig_afsender_afvises(afsender):
+    a = ark()
+    for proeve in (False, True):
+        with pytest.raises(ka.ArkFejl, match="ARK_SVAR_UGYLDIGT"):
+            _pakke(a, {**_forslag(a), "afsender": afsender}, aktuelt=a, proeve=proeve)
+
+
+def test_hvert_svar_baerer_sin_egen_rundes_afsender():
+    """Han svarer selv på ét kort efter forslaget: dét er hans eget svar, resten er forslagets."""
+    a = ark()
+    d = _id(a, "doedsgrundlag", persona_key=GYDA)
+    pakke, _ = ka.pakke_af_svar([(a, _forslag(a)), (a, svarfil(a, {d: "afdoed"}, tid=9000))], aktuelt=a)
+    hans = [x["noegle"] for x in pakke["afgoerelser"] if x["begrundelse"].startswith("projektejerens svar i arket")]
+    assert hans == [next(q["noegle"] for q in spm(a) if q["id"] == d)]
+
+
+def test_et_forslag_bliver_ikke_til_hans_egne_svar_i_et_nyt_ark():
+    a = ark()
+    with pytest.raises(ka.ArkFejl, match="ARK_FORSLAG_IKKE_HANS"):
+        ka.tidligere_svar([(a, _forslag(a))])
+    assert "x.afsender" in ka.SKABELON.read_text(encoding="utf-8")   # og arket i browseren tager det heller ikke
+
+
 def test_delvist_ark_kan_kun_indlaeses_udtrykkeligt():
     a = ark()
     s = svarfil(a, {})
@@ -1073,6 +1135,10 @@ def test_byg_og_indlaes_fra_kommandolinjen(tmp_path, capsys):
     pakke = json.loads((tmp_path / "pakke.json").read_text(encoding="utf-8"))
     assert o["pakke_sha256"] == hashlib.sha256((tmp_path / "pakke.json").read_bytes()).hexdigest() and o["afgoerelser"] == len(pakke["afgoerelser"])
     assert stat.S_IMODE((tmp_path / "pakke.json").stat().st_mode) == 0o600 and "Prøvesen" not in json.dumps(o, ensure_ascii=False)
+    (tmp_path / "svar.json").write_text(json.dumps(_forslag(a, godkendt=False)), encoding="utf-8")
+    assert ka.main([*argv, "--aktuelt", str(ud)]) == 2 and "ARK_FORSLAG_IKKE_GODKENDT" in capsys.readouterr().err
+    assert ka.main([*argv, "--aktuelt", str(ud), "--proeve-uden-godkendelse"]) == 0
+    capsys.readouterr()
     argv[4] = H("et andet ark")
     assert ka.main([*argv, "--aktuelt", str(ud)]) == 2 and "ARK_HASH_AFVIGER" in capsys.readouterr().err
 

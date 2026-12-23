@@ -4,6 +4,7 @@
   kort_ark.py byg     --kaede <fase2/kaede.json> --godkendelse-input <fil> --ud <ny mappe> [--lokal-kopi]
                       [--tidligere-ark <mappe> --tidligere-ark-sha256 <sha> --tidligere-svar <fil>]...
   kort_ark.py indlaes (--ark <mappe> --ark-sha256 <sha> --svar <fil>)... --aktuelt <mappe> --ud <pakke.json> [--delvist] [--import-key <tekst>]
+                      [--proeve-uden-godkendelse]
 
 `byg` læser kædens frosne filer (gate-A/B, godkendelsens og tillæggets grundlag; mangler grundlaget endnu, spørger den udvælgerne, kun læsning)
 og kort_ark_visning.sql, og skriver tre private filer (0600): `ark.html` (det, projektejeren åbner; ingen eksterne kald), `ark.json` (de samme kort;
@@ -15,6 +16,10 @@ Genbrug fra kopi til prod: `--aktuelt` er et ark, bygget mod den base, pakken sk
 kommer kun med, når kortet findes dér med samme `binding_sha256` (arkets egen: nøglen, kædens `input_sha256`, bogens tekst, svarmulighederne, kandidaternes
 oplysninger og det, svarene betyder). Resten stilles igen og tælles. Flere svarrunder flettes, og det nyeste svar, der passer, vinder. Kædens sha for dækning binder kun nøglen, og slægtens kun nøgle og slægter: derfor arkets egen
 binding. Ægtefællernes kort findes først efter hovedgodkendelsen; byg og indlæs igen, når kæden stopper ved dem.
+
+Er svarene et forslag fra en anden, står det i svarfilens valgfrie `afsender` {foreslaaet_af, godkendelse: null | {af, dato, svar_sha256}}. Uden en registreret
+godkendelse af netop de svar (forslag_sha256; koden nævner den) afvises filen; --proeve-uden-godkendelse tager den alligevel, og kæden bruger kun pakken med
+--lokal-kopi. Uden feltet er svarene projektejerens egne.
 
 »Ved ikke« om en person betyder, at personen ikke oprettes; om alt andet, at kortet stilles igen. Hver afgørelse bærer arkets hash i `begrundelse`.
 Kandidater, der ikke er registreret som afdøde, vises kun med nummer (maskeret i SQL og igen her) og kan ikke vælges. Rapporten har kun antal og koder.
@@ -30,6 +35,7 @@ import re
 import sys
 import tempfile
 from collections import Counter
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -678,10 +684,52 @@ def flet(x: dict, y: dict) -> dict:
     return {i: max((s[i] for s in (x, y) if i in s), key=nyeste) for i in sorted({*x, *y})}
 
 
+def forslag_sha256(svar: dict) -> str:
+    """Det, en samlet godkendelse af et forslag gælder: svarene, bekræftelserne, arket og hvem der foreslog dem."""
+    return _sha({**{f: svar[f] for f in ("ark_sha256", "svar", "bekraeftelser")}, "foreslaaet_af": svar["afsender"]["foreslaaet_af"]})
+
+
+def _afsender_gyldig(a: Any) -> bool:
+    linje = lambda x: isinstance(x, str) and 0 < len(x.strip()) == len(x) <= 80 and x.isprintable()  # noqa: E731
+    if not isinstance(a, dict) or set(a) != {"foreslaaet_af", "godkendelse"} or not linje(a["foreslaaet_af"]):
+        return False
+    g = a["godkendelse"]
+    if g is None:
+        return True
+    if not isinstance(g, dict) or set(g) != {"af", "dato", "svar_sha256"} or not linje(g["af"]) or not isinstance(g["svar_sha256"], str):
+        return False
+    try:
+        return date.fromisoformat(g["dato"]).isoformat() == g["dato"]
+    except (TypeError, ValueError):
+        return False
+
+
+def _tjek_godkendt(svar: dict, proeve: bool) -> None:
+    """Et forslag bruges kun med projektejerens registrerede godkendelse af netop de svar, eller som prøve på en lokal kopi."""
+    if "afsender" not in svar:
+        return
+    g, sha = svar["afsender"]["godkendelse"], forslag_sha256(svar)
+    _krav(g is None or g["svar_sha256"] == sha, "ARK_GODKENDELSE_FORAELDET", f"forslaget er ændret, siden det blev godkendt (det har nu svar_sha256 {sha})")
+    _krav(g is not None or proeve, "ARK_FORSLAG_IKKE_GODKENDT", f"svarene er et forslag, som ingen har godkendt; registrér godkendelsen med svar_sha256 {sha}, "
+          "eller brug --proeve-uden-godkendelse på en lokal kopi")
+
+
+def _grund(svar: dict) -> str:
+    """Hvem der har svaret, til afgørelsernes begrundelse."""
+    ark = f"arket {svar['ark_sha256']}"
+    if "afsender" not in svar:
+        return f"projektejerens svar i {ark}"
+    a = svar["afsender"]
+    if g := a["godkendelse"]:
+        return f"foreslået af {a['foreslaaet_af']}, samlet godkendt af {g['af']} {g['dato']}, i {ark}"
+    return f"{ric.PROEVE_MAERKE}foreslået af {a['foreslaaet_af']}, ikke godkendt, i {ark}"
+
+
 def _tjek_svar(ark: dict, svar: Any) -> None:
     ugyldigt = lambda ok, besked: _krav(ok, "ARK_SVAR_UGYLDIGT", besked)  # noqa: E731
-    ugyldigt(isinstance(svar, dict) and set(svar) == {"skema", "ark_sha256", "opdigtet", "svar", "bekraeftelser"} and svar["skema"] == SVAR_SKEMA
+    ugyldigt(isinstance(svar, dict) and set(svar) - {"afsender"} == {"skema", "ark_sha256", "opdigtet", "svar", "bekraeftelser"} and svar["skema"] == SVAR_SKEMA
              and isinstance(svar["svar"], dict) and isinstance(svar["bekraeftelser"], dict), f"filen er ikke {SVAR_SKEMA}")
+    ugyldigt("afsender" not in svar or _afsender_gyldig(svar["afsender"]), "afsenderen har en anden form")
     _krav(svar["ark_sha256"] == ark_sha256(ark), "ARK_HASH_AFVIGER", "svarene er givet i et andet ark")
     ugyldigt(svar["opdigtet"] is ark["opdigtet"], "arket og svarene er ikke begge ægte eller begge opdigtede")
     ugyldigt(all(isinstance(x, dict) and set(x) == {"valg", "tid", "binding"} and type(x["tid"]) is int and x["tid"] >= 0
@@ -712,6 +760,7 @@ def tidligere_svar(runder: list) -> list:
     for ark, fil in runder:
         _tjek_svar(ark, fil)
         _krav(not ark["opdigtet"], "ARK_OPDIGTET", "svarene er givet i et ark med opdigtede eksempler")
+        _krav("afsender" not in fil, "ARK_FORSLAG_IKKE_HANS", "filen er et forslag; i et nyt ark ville svarene blive mærket som hans egne. Giv den til indlaes som sin egen runde")
     return [{"svar": fil["svar"], "bekraeftelser": fil["bekraeftelser"]} for _, fil in runder]
 
 
@@ -730,19 +779,20 @@ def _forudfyld(runder: list, kort: list, grupper: list) -> "dict | None":
             "aendret": sorted(i for i, g in igen.items() if g == "aendret"), "ved_ikke": ved_ikke, "findes_ikke": sum(g != "aendret" for g in igen.values())}
 
 
-def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_key: str = "7b-l1b") -> "tuple[dict, dict]":
+def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_key: str = "7b-l1b", proeve: bool = False) -> "tuple[dict, dict]":
     """(afgørelsespakke, oversigt i antal) af en eller flere svarrunder [(ark, svarfil)]. `aktuelt` er arket for den base, pakken skal bruges i. Kun svar,
     hvis kort findes dér med samme binding, bruges, og det nyeste vinder; reglerne mellem kortene regnes på det aktuelle ark, så et svar, der ikke kan
-    bruges, heller ikke virker gennem et andet."""
+    bruges, heller ikke virker gennem et andet. `proeve` tager også et forslag, ingen har godkendt."""
     _krav(runder and not aktuelt["opdigtet"] and not any(ark["opdigtet"] for ark, _ in runder), "ARK_OPDIGTET", "arket er lavet af opdigtede eksempler og kan ikke blive til afgørelser")
     profiler = lambda ark: sorted(map(_kanonisk, ark["kilde"]["profiler"]))  # noqa: E731
     for ark, fil in runder:
         _tjek_svar(ark, fil)
+        _tjek_godkendt(fil, proeve)
         _krav(profiler(ark) == profiler(aktuelt), "ARK_PROFIL_AFVIGER", "arkene er bygget med forskellige profiler")
     kort = {q["id"]: q for k in aktuelt["kort"] for q in k["spoergsmaal"]}
     samlet, bekr, afvist = _saml([fil for _, fil in runder], aktuelt["kort"], aktuelt["grupper"])
     svar, bekraeftet, igen = {i: x["valg"] for i, x in samlet.items() if x["valg"]}, [i for i, x in bekr.items() if x["valg"]], Counter(afvist.values())
-    fra = {i: next(fil["ark_sha256"] for _, fil in runder if fil["svar"].get(i) == samlet[i]) for i in svar}
+    fra = {i: next(_grund(fil) for _, fil in runder if fil["svar"].get(i) == samlet[i]) for i in svar}
     u = udled(aktuelt, svar, bekraeftet)
     # Kun opret_ikke kan følge af et andet svar, og kun når kortet om personen (hvis der er et) er vist: ellers svarede ingen på det.
     vist = {q["binding_sha256"] for ark, _ in runder for k in ark["kort"] for q in k["spoergsmaal"]}
@@ -766,7 +816,7 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
         for q in k["spoergsmaal"]:
             if u["tilstand"][q["id"]][0] != "besvaret":
                 continue
-            v, grund = svar[q["id"]], f"projektejerens svar i arket {fra[q['id']]}"
+            v, grund = svar[q["id"]], fra[q["id"]]
             if q["art"] not in PERSON_ARTER and v == VED_IKKE:
                 igen["ved_ikke"] += 1
             elif q["art"] == "identitet":
@@ -776,7 +826,7 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
             elif v != kg.OPRET_IKKE:   # »bogen mener en anden«: identiteten tager personen ud, og dødskortet er ikke besvaret
                 tilfoej(q["noegle"], "nej" if v in NEJ else v, q["input_sha256"], grund)
     egne = len(afg)
-    grund_afledt = f"projektejerens svar i arket {runder[-1][1]['ark_sha256']}; følger af et andet svar"
+    grund_afledt = "; ".join([*dict.fromkeys(_grund(fil) for _, fil in (runder if any("afsender" in f for _, f in runder) else runder[-1:])), "følger af et andet svar"])
     for m in foelger:   # et nej, eller en ægtefælle, importen ikke kan oprette: kæden har kun »opret ikke«
         if m not in usete:
             tilfoej(kg.persona_noegle(m), kg.OPRET_IKKE, aktuelt["personer"][m]["input_sha256"], grund_afledt)
@@ -929,6 +979,7 @@ def main(argv: "list[str] | None" = None, psql=None) -> int:
     i.add_argument("--ud", required=True, type=Path)
     i.add_argument("--import-key", default="7b-l1b")
     i.add_argument("--delvist", action="store_true", help="tag et ark med ubesvarede kort; de stilles igen")
+    i.add_argument("--proeve-uden-godkendelse", action="store_true", help="tag et forslag, ingen har godkendt; kæden bruger kun pakken med --lokal-kopi")
     a = p.parse_args(argv)
     try:
         if a.hvad == "byg":
@@ -941,7 +992,7 @@ def main(argv: "list[str] | None" = None, psql=None) -> int:
             runder, aktuelt = _laes_runder(a.ark, a.ark_sha256, a.svar), _laes_ark(a.aktuelt)
             kilder = _laes(a.aktuelt / "ark-kilder.json", "ARK_KILDER_UGYLDIGE")
             _krav(ark_sha256(byg_ark(kilder, opdigtet=aktuelt["opdigtet"])) == ark_sha256(aktuelt), "ARK_KILDER_AFVIGER", "det aktuelle ark er ikke bygget af sine kilder")
-            pakke, oversigt = pakke_af_svar(runder, aktuelt=aktuelt, delvist=a.delvist, import_key=a.import_key)
+            pakke, oversigt = pakke_af_svar(runder, aktuelt=aktuelt, delvist=a.delvist, import_key=a.import_key, proeve=a.proeve_uden_godkendelse)
             opgaver: list = []
             aabne = proev(kilder, pakke, opgaver)
             givet = {_kanonisk(x["noegle"]) for x in pakke["afgoerelser"]}

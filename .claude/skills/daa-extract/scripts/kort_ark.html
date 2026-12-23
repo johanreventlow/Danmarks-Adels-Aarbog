@@ -386,6 +386,7 @@ document.getElementById("fil").addEventListener("change", async (e) => {
   try {
     const x = JSON.parse(await e.target.files[0].text());
     if (x.skema !== SKEMA || x.opdigtet !== ARK.opdigtet) { b.textContent = "Filen er ikke en svarfil til den her slags ark, så intet er ændret."; return; }
+    if (x.afsender) { b.textContent = "Filen er et forslag fra en anden, så svarene bliver ikke lagt ind som dine egne. Intet er ændret."; return; }
     // Filen må gerne komme fra et andet ark: kun svar på kort, der er helt de samme, tages med. Intet nyere svar her bliver erstattet.
     const ind = { svar: ryd(x.svar, svarOk), bekraeftelser: ryd(x.bekraeftelser, bekrOk), samlet: {} }, foer = S.svar;
     const ubrugt = Object.entries(x.svar).filter(([i, y]) => y && y.valg !== null && !ind.svar[i]).length;

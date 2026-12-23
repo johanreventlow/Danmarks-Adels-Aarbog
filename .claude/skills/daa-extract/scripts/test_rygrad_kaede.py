@@ -1528,6 +1528,19 @@ def _kort_gate(*prod):
     return gd, kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gd, gd["klynger"][0])
 
 
+def test_et_forslag_uden_godkendelse_stopper_kaeden_uden_for_en_lokal_kopi(tmp_path, monkeypatch):
+    # En prøvepakke (kort_ark.py --proeve-uden-godkendelse) må aldrig nå prod, heller ikke som dry-run.
+    gd, noegle, sha = _kort_gate(101, 202)
+    m = Miljoe(tmp_path)
+    m.pakke([{**m.kort_afg(noegle, sha, "kort_samme:202"), "begrundelse": f"{rc.PROEVE_MAERKE}foreslået af en prøveagent"}], "rygrad.json")
+    p = Psql(IMPORT_ID)
+    with pytest.raises(rc.KaedeFejl) as e:
+        m.koer("dry-run", Runner(), p, FastGate(gd))
+    assert e.value.kode == "KAEDE_FORSLAG_IKKE_GODKENDT" and p.kald == []
+    monkeypatch.setattr(rc, "lokal_kopi_kald", lambda: (Psql(IMPORT_ID), Runner()))
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID), FastGate(gd), lokal_kopi=True)["status"] in ("faerdig", "venter_paa_tillaeg")
+
+
 def test_codex2_kortafgoerelse_under_en_anden_profil_stopper_kaeden(tmp_path):
     # Fund 2: et kort_samme med rigtig nøgle og sha, men under relationsprofilen, lukkede kortet (pakken kræver kun, at profilen er listet).
     gd, noegle, sha = _kort_gate(101, 202)

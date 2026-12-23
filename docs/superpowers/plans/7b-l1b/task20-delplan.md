@@ -818,6 +818,9 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
 8. **Hvor de rigtige kort besvares.** Ikke her og ikke i chatten: projektejeren får ét klikbart HTML-ark (`kort_ark.py`; ingen eksterne kald, 0600, intet forvalgt) med alle kort, samlet pr. person.
    `byg` laver det af kædens frosne filer og en læse-kun visning (`kort_ark_visning.sql`, som selv maskerer enhver, der ikke er registreret som afdød); `indlaes` kontrollerer svarene og skriver
    L1b-pakken. Pakken prøves mod kædens egne funktioner, før den skrives, og bærer arkets hash i hver `begrundelse`. Pakkens sha godkendes som før.
+   Er svarene et forslag fra en anden, står det i svarfilens valgfrie felt `afsender` {foreslaaet_af, godkendelse}. Godkendelsen {af, dato, svar_sha256} gælder netop de svar; ændres ét, er den
+   forældet (`ARK_GODKENDELSE_FORAELDET`). Uden godkendelse afvises filen (`ARK_FORSLAG_IKKE_GODKENDT`), undtagen med `--proeve-uden-godkendelse`, og den pakke tager kæden kun med
+   `--lokal-kopi` (`KAEDE_FORSLAG_IKKE_GODKENDT`). Et forslag kan ikke forudfylde et nyt ark (`ARK_FORSLAG_IKKE_HANS`).
 
    *Kan svar fra kopien bruges i prod?* Ja, for alle arter, når bogens tekst, S3-pakken og profilerne er de samme. Ingen sha rummer import-id, kørsel, batch-id eller id'er på importens egne personer.
 

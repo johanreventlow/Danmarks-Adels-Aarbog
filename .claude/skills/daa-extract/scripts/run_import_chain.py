@@ -1113,6 +1113,9 @@ SVAR = {(kg.GATE_KLASSE, ("klasse", "persona_key")): "identitet", ("person_from_
         ("koen_rule", ("klasse", "persona_key")): "koen", **{("disposition", ("klasse", "praedikat", "record_key"), p): p for p in (*PRAEDIKATER, NAVNEPAR_KORT)}}
 
 
+PROEVE_MAERKE = "PRØVE: "   #: først i begrundelsen på et svar, der er foreslået, men ikke godkendt (kort_ark.py --proeve-uden-godkendelse)
+
+
 def svar_i_pakken(pakke: dict) -> list:
     """[(hvad, nøgle, valg)] for pakkens svar. Et svar, intet trin læser, stopper: det ville ellers blive overset."""
     ud = []
@@ -2557,6 +2560,8 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
         validate_package(pakke)
     except PakkeFejl as fejl:
         raise KaedeFejl("KAEDE_AFGOERELSER_UGYLDIG", str(fejl)) from None
+    proever = sum(a["begrundelse"].startswith(PROEVE_MAERKE) for a in pakke["afgoerelser"])
+    _krav(lokal_kopi or not proever, "KAEDE_FORSLAG_IKKE_GODKENDT", f"{proever} afgørelser er et forslag, som ingen har godkendt; de kan kun bruges med --lokal-kopi")
     _krav({"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} in pakke["profiles"],
           "KAEDE_PROFIL_AFVIGER", "rygradsprofilen står ikke i afgørelsespakken med samme sha")
     # Codex-review af #786, fund 2: kortene (identitet, dødsgrundlag, køn, disposition) afgøres under rygradsprofilen. Opslagene i gaten og
