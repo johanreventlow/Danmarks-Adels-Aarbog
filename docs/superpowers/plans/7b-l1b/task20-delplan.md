@@ -564,6 +564,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   (`--forventet-maal`); `apply_reimport.R` sammenligner på hver ny forbindelse, også i prøven, og stopper med `KAEDE_MAAL_AFVIGER`. Uden `--lokal-kopi` læser Rscript `~/.Renviron`: den må gerne
   give runneren adgangskoden, men ikke en anden base. Gaten (node) får ingen forbindelse. L1a's første `--apply` binder også selve kædemappen (`l1a-maal.json`), med eller uden `--rygrad`; en tør
   kørsel binder ikke, og en brugt mappe uden filen afvises (`KAEDE_FROSSEN_AFVIGER`).
+- **Fejltekster (review af e83fb713, 23/12).** Fejler psql, runneren eller gaten, viser kæden kun exit-kode, programmets egne koder og SQLSTATE. Hele teksten, som kan citere en værdi fra bogen eller
+  basen, står i `sidste-fejl.txt` i kædemappen (0600, kun den seneste fejl).
 - **Gemte slægtled og bognumre (#622 trin 3, §109) ændrer ikke kædens forudsætninger.** De tre nye tabeller er klassificeret i `creation_import_tabelklasse()`, skrives uden om importens skriveliste og
   har ingen fremmednøgle til `person`, så de hverken spærrer for fortrydelse eller tæller som en fremmed ændring. Hver importbatch bygger dem om ved commit (målt til 55-148 ms i #622's design). Efterprøvet i
   `test-import-tillaeg.py`: efter kæden er de præcis det, beregningen giver; efter fortrydelsen er de som før importen; kørsel 2 giver samme antal.
@@ -670,7 +672,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 ## 9. Målekørslen på en kopi (køreplan, ikke kørt)
 
 Formålet er **kun tal**: hvor mange kort projektejeren får, og hvad der ville standse den rigtige kørsel. Intet svar herfra genbruges. Controlleren kører den fra repo-roden; mapper og logge er 0700/0600
-uden for repoet (`KAEDE_MAPPE_I_GIT` stopper en kædemappe i et repo, der ikke ignorerer den), og bogens tekst må hverken i chat, commits eller issues. **Rør ikke prod**, `ie_l1a_*` eller andres baser.
+uden for repoet (`KAEDE_MAPPE_I_GIT` stopper en kædemappe i et repo, der ikke ignorerer den; fejlteksterne står i kædemappens `sidste-fejl.txt`), og bogens tekst må hverken i chat, commits eller issues. **Rør ikke prod**, `ie_l1a_*` eller andres baser.
 
 **Øvelsens kædemappe genbruges aldrig til prod.** Hele mappen (`rygrad/`, autorisationer, svar) hører til kopien. Den rigtige kørsel starter i en ny, tom mappe. Kæden afviser øvelsens mappe mod prod, også når
 kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de filer, kæden ikke kan kende igen: pakken med foreløbige svar og `rygrad-autorisationer.json`.
@@ -689,8 +691,8 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
 5. **De næste kort uden at svare.** Kæden viser én kortart ad gangen. Kør derfor også `udvaelg_godkendelse.sql` direkte (kun læsning, til en 0600-fil) og tæl kun: poster i `doedsgrundlag` med
    `regel_opfyldt = false` (dødskort for hovedposter, ventet ca. 29), kort for slægter, og `huller`: poster uden person (ventet 3, slægtsteksterne) og frie markører (ventet 10, »Gift med NN«,
    plus Walstorps ene). **Her er hovedgodkendelsens kort talt. Vis projektejeren tallene, og stop.**
-6. **Resten kræver svar, så den køres på en kopi af kopien** (`createdb -T`, `l1bm_<dato>_b`, og en
-   kopi af kædemappen; den må ikke have `rygrad/k1` endnu, for den ville være bundet til den første kopi. Punkt 4 er en tør kørsel og laver den ikke). Giv foreløbige svar, mærket »måling« i begrundelsen: »afdoed« på dødskort,
+6. **Resten kræver svar og skriver i basen.** Fortsæt på den samme kopi i den samme kædemappe: L1a's `--apply` har bundet dem til hinanden, så kædemappen kan ikke flyttes til en anden base
+   (`KAEDE_FROSSEN_AFVIGER`). Tag først en urørt kopi til opslag (`createdb -T l1bm_<dato> l1bm_<dato>_foer`). Skal punktet køres om, er det en ny restore, en ny kædemappe og L1a igen. Giv foreløbige svar, mærket »måling« i begrundelsen: »afdoed« på dødskort,
    `ny_person` på identitet, `ikke_oprettet` på slægtsteksterne og `overset_godkendt-1` på »Gift med NN«. Autorisér trin for trin med `--apply`. Ved `relationspersona`: `relation_persona_input.sql`,
    `relation_v3_rows.sql`, `relation_persona_extract_v3.py`, `byg_relationspersona_manifest.py`.
 7. **Tæl undervejs:**

@@ -123,6 +123,8 @@ def main(argv: "list[str] | None" = None, psql=ric.standard_psql) -> int:
     p.add_argument("--lokal-kopi", action="store_true", help="læs kun fra en lokal kopi, som kædens flag (lokal_kopi.py)")
     a = p.parse_args(argv)
     try:
+        ric._tjek_privat_mappe(a.kaede.parent)
+        ric._brug_fejlmappe(a.kaede.parent)
         if a.lokal_kopi:
             psql, _ = ric.lokal_kopi_kald()
         data = byg_input(a.kaede, fase1_sha=a.fase1_sha256, fase2_sha=a.fase2_sha256, krydstjek_afgoerelser=a.krydstjek_afgoerelser,

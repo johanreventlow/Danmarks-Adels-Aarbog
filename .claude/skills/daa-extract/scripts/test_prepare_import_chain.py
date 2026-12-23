@@ -1191,13 +1191,14 @@ def test_krydstjek_eksport_frisk_ved_porten(inputs, tmp_path):
 
 
 def test_krydstjek_eksport_psql_fejl_stopper_foer_s4(inputs, tmp_path):
-    """psql med returkode 1: KAEDE_KRYDSTJEK_EKSPORT_FEJL med kun første stderr-linje; ingen runnerkald for S4."""
+    """psql med returkode 1: KAEDE_KRYDSTJEK_EKSPORT_FEJL uden stderr-teksten (den kan citere en værdi og står i den private fejlfil); ingen runnerkald for S4."""
     kopi, f_key, _, options = _gate(inputs, tmp_path)
     psql = FakePsql(kode=1, stdout="hemmeligt-fornavn", stderr="psql: forbindelsen afvist\nmere\n")
     db = S3Runner(options["s3_manifester"])
     res = _koer(kopi, db, **{**options, "psql": psql})
     assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_EKSPORT_FEJL"), res
-    assert "forbindelsen afvist" in res["fejl"] and "mere" not in res["fejl"] and "hemmeligt-fornavn" not in str(res)
+    assert "forbindelsen afvist" not in str(res) and "hemmeligt-fornavn" not in str(res) and ric.FEJLFIL in res["fejl"]
+    assert "forbindelsen afvist" in (kopi / ric.FEJLFIL).read_text(encoding="utf-8")
     assert len(psql.kald) == 1 and not any(p.endswith("/08.json") or p.endswith(_placeringstrin(kopi)["manifest"])
                                            for p in db.stier())
 
@@ -1222,7 +1223,8 @@ def test_standard_psql_argv(monkeypatch, tmp_path):
     monkeypatch.setattr(ric.subprocess, "run", fake_run)
     fil = tmp_path / "x.sql"
     assert ric.standard_psql(fil, {"b": "2", "a": "1"}) == (3, "ud", "fejl")
-    assert set_["argv"] == ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "a=1", "-v", "b=2",
+    assert set_["argv"] == ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
+                            "-v", "a=1", "-v", "b=2",
                             "-f", str(fil)]
     assert set_["kw"] == {"capture_output": True, "text": True, "encoding": "utf-8"}
 

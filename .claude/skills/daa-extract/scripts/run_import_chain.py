@@ -156,7 +156,7 @@ PsqlKalder = Callable[[Path, dict], "tuple[int, str, str]"]
 def standard_psql(fil: Path, variabler: dict, lokal: "dict | None" = None) -> "tuple[int, str, str]":
     # Forbindelsen kommer kun fra libpq-miljøet (PGHOST/PGDATABASE/… eller PGSERVICE/~/.pgpass), som runnerens.
     # `lokal` (--lokal-kopi) er det kontrollerede miljø; vagten kører da først i samme session.
-    argv = ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1"]
+    argv = ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]   # verbose: SQLSTATE i fejlen
     for navn, vaerdi in sorted(variabler.items()):
         argv += ["-v", f"{navn}={vaerdi}"]
     if lokal is not None:
@@ -507,10 +507,37 @@ def _runner_status(stdout: str) -> "str | None":
     return status if isinstance(status, str) else None
 
 
+FEJLFIL = "sidste-fejl.txt"   #: ved kædefilen (0600): hele fejlteksten fra det seneste psql-, runner- eller gatekald, der fejlede
+_fejlmappe: "Path | None" = None   #: sættes af koer_kaede, koer_rygrad og main, når kædemappen er kontrolleret
+_KODE_RE = re.compile(r"(?<![A-ZÆØÅa-zæøå0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![a-zæøåÆØÅ])")
+_SQLSTATE_RE = re.compile(r"(?:ERROR|FATAL|PANIC):\s+([0-9A-Z]{5}):")
+_FEJLTILLAEG_RE = re.compile(r"\s*(?:DETAIL|HINT|CONTEXT|QUERY|STATEMENT|LOCATION|LINE \d+)\s*:")
+
+
+def _brug_fejlmappe(mappe: Path) -> None:
+    global _fejlmappe
+    _fejlmappe = Path(mappe)
+
+
+def _fejlkoder(stderr: str) -> str:
+    """Halen til en fejlbesked om et fremmed program: dets egne koder (KODE_MED_UNDERSTREG) og SQLSTATE fra selve fejlen, aldrig teksten. Den kan
+    citere en værdi fra bogen eller basen, så den gemmes i en privat fil i kædemappen, og beskeden peger på den."""
+    if not stderr.strip():
+        return ""
+    fejl = re.sub(r'"[^"\n]*"|»[^«\n]*«', " ", "\n".join(l for l in stderr.splitlines() if not _FEJLTILLAEG_RE.match(l)))
+    koder = list(dict.fromkeys(_KODE_RE.findall(fejl)))[:3] + [f"SQLSTATE {x}" for x in dict.fromkeys(_SQLSTATE_RE.findall(fejl))][:1]
+    hale = "".join(f", {k}" for k in koder)
+    if _fejlmappe is None:
+        return hale
+    try:
+        write_private_replace(_fejlmappe / FEJLFIL, stderr)
+    except (OSError, PrivateIOError) as fejl:
+        return f"{hale}; hele teksten kunne ikke gemmes ({type(fejl).__name__})"
+    return f"{hale}; hele teksten står i {FEJLFIL} (privat)"
+
+
 def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
-    # Runnerens egen fejlkode (første linje af stderr) er den eneste detalje, der bringes videre.
-    linje = next((l for l in stderr.splitlines() if l.strip()), "")
-    return f"RUNNER_FEJL: exit {kode}, status {status}" + (f", {linje[:200]}" if linje else "")
+    return f"RUNNER_FEJL: exit {kode}, status {status}{_fejlkoder(stderr)}"
 
 
 #: Serverens kode, når et skelet-manifest (L1a, S3, relationspersonaer) allerede er finaliseret i en tidligere kørsel.
@@ -753,8 +780,8 @@ def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> tuple[list[dict]
 
 
 def _frisk_eksport(psql: PsqlKalder, kaede: dict) -> "tuple[dict, str]":
-    """Kør foraeldre_par_eksport.sql mod databasen for kædens import. Kun første stderr-linje bringes videre (højst 200
-    tegn); stdout rummer fornavne og kommer aldrig i en fejl. Returnerer eksporten og sha256 af stdout (UTF-8)."""
+    """Kør foraeldre_par_eksport.sql mod databasen for kædens import. Kun fejlkoder bringes videre
+    (_fejlkoder); stdout rummer fornavne og kommer aldrig i en fejl. Returnerer eksporten og sha256 af stdout (UTF-8)."""
     import_id = kaede["import_id"]
     _krav(isinstance(import_id, str) and UUID_RE.fullmatch(import_id) is not None, EKSPORT_FEJL, "import_id er ikke et uuid")
     try:
@@ -763,8 +790,7 @@ def _frisk_eksport(psql: PsqlKalder, kaede: dict) -> "tuple[dict, str]":
         # psql mangler, eller uddata er ikke UTF-8: et kædestop, ikke en traceback.
         raise KaedeFejl(EKSPORT_FEJL, type(fejl).__name__) from None
     if kode != 0:
-        linje = next((l for l in stderr.splitlines() if l.strip()), "")
-        raise KaedeFejl(EKSPORT_FEJL, f"psql exit {kode}" + (f", {linje[:200]}" if linje else ""))
+        raise KaedeFejl(EKSPORT_FEJL, f"psql exit {kode}{_fejlkoder(stderr)}")
     try:
         strict_json_loads(stdout)
         eksport = json.loads(stdout)
@@ -915,6 +941,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
     _krav(not stop_foer_s4 or modus == "apply", "KAEDE_MODUS_UGYLDIG", "--stop-foer-s4 kræver --apply")
     sti = Path(sti)
     basis = sti.parent
+    _brug_fejlmappe(basis)
     kaede, filer = _godkendt_kaede(sti, fase1_sha, fase2_sha)
     profiler = {s["navn"]: _profil_for_trin(basis, s) for s in kaede["steps"]}
     pakke = _pakke_for_kaeden(basis, kaede, profiler)
@@ -1187,20 +1214,18 @@ def standard_gate(eksport: dict, led: str, taerskler: dict) -> dict:
                             "--led", led, "--kandidat", taerskler["kandidat"], "--sikker", taerskler["sikker"], "--out", str(ud)],
                            capture_output=True, text=True, cwd=HER.parents[3], env=miljoe)
         if r.returncode != 0:
-            linje = next((l for l in r.stderr.splitlines() if l.strip()), "")
-            raise KaedeFejl("KAEDE_GATE_FEJL", f"led {led}: exit {r.returncode}, {linje[:200]}")
+            raise KaedeFejl("KAEDE_GATE_FEJL", f"led {led}: exit {r.returncode}{_fejlkoder(r.stderr)}")
         return _laes_json(ud, "KAEDE_GATE_FEJL")
 
 
 def _psql_json(psql: PsqlKalder, fil: Path, variabler: dict, kode: str, hvad: str) -> Any:
-    """psql-uddata som JSON; kun første stderr-linje (højst 200 tegn) bringes videre, stdout aldrig (kan rumme navne)."""
+    """psql-uddata som JSON; kun fejlkoder bringes videre (_fejlkoder), stdout aldrig (kan rumme navne)."""
     try:
         exitkode, stdout, stderr = psql(fil, variabler)
     except (OSError, UnicodeError) as fejl:
         raise KaedeFejl(kode, f"{hvad}: {type(fejl).__name__}") from None
     if exitkode != 0:
-        linje = next((l for l in stderr.splitlines() if l.strip()), "")
-        raise KaedeFejl(kode, f"{hvad}: psql exit {exitkode}" + (f", {linje[:200]}" if linje else ""))
+        raise KaedeFejl(kode, f"{hvad}: psql exit {exitkode}{_fejlkoder(stderr)}")
     try:
         strict_json_loads(stdout)
         return json.loads(stdout)
@@ -1399,8 +1424,8 @@ class _Rygrad:
             kode, _, stderr = self.psql(KANDIDAT_SKRIVER, {"cand_file": sti, "actor": self.actor})
         except (OSError, UnicodeError) as fejl:
             raise KaedeFejl("KAEDE_REGISTRERING_FEJL", f"led {led}: {type(fejl).__name__}") from None
-        linje = next((l for l in stderr.splitlines() if l.strip()), "")
-        _krav(kode == 0, "KAEDE_REGISTRERING_FEJL", f"led {led}: psql exit {kode}" + (f", {linje[:200]}" if linje else ""))
+        if kode != 0:
+            raise KaedeFejl("KAEDE_REGISTRERING_FEJL", f"led {led}: psql exit {kode}{_fejlkoder(stderr)}")
         self.indeks[filnavn] = {**self.indeks[filnavn], "registreret": True}
         _skriv_rygrad(self.frossen / INDEKS, json.dumps(self.indeks, sort_keys=True, ensure_ascii=False))
 
@@ -2088,6 +2113,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     `lokal_kopi` åbner vagterne for prod og erstatter `psql` og `runner` med dem, der er bundet til den kontrollerede lokale kopi: en kalder
     kan ikke få det ene uden det andet."""
     _tjek_privat_mappe(Path(sti).parent)
+    _brug_fejlmappe(Path(sti).parent)
     if lokal_kopi:
         psql, runner = lokal_kopi_kald()
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
@@ -2184,6 +2210,7 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
     modus = "apply" if args.apply else "dry-run"
     try:
         _tjek_privat_mappe(Path(args.kaede).parent)
+        _brug_fejlmappe(Path(args.kaede).parent)
         if args.lokal_kopi:   # også L1a-delen, så hele kørslen kun kan ramme kopien
             psql, runner = lokal_kopi_kald()
         maal = {**_laes_maal(psql), "lokal_kopi": args.lokal_kopi}

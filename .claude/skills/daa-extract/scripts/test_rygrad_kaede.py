@@ -2009,3 +2009,41 @@ def test_et_ugyldigt_maal_stopper_foer_noget_koeres(tmp_path, capsys):
     for v in (None, {}, {**MAAL, "base": ""}, {**MAAL, "mere": "x"}):
         assert rc.main(_main_argv(m, "--dry-run"), runner=runner, psql=Psql(IMPORT_ID, **{rc.MAAL_SQL: v})) == rc.EXIT["stoppet"]
         assert "KAEDE_TILSTAND_UGYLDIG" in capsys.readouterr().err and runner.kald == []
+
+
+# --- fejltekster (uafhængigt review af e83fb713, fund 7) ------------------------------------------------------------------
+
+HEMMELIG = "Opdigtet Hemmelig"
+
+
+@pytest.mark.parametrize("stderr, vist", [
+    (f'psql:x.sql:9: ERROR:  22P02: invalid input syntax for type integer: "{HEMMELIG}"\nLOCATION:  pg_strtoint32, numutils.c:1\n', "SQLSTATE 22P02"),
+    (f"ERROR:  P0001: IMPORT_GODKENDELSE_DRIFT: {HEMMELIG}\nDETAIL:  HEMMELIG_NOEGLE\nCONTEXT:  PL/pgSQL function x()\n", "IMPORT_GODKENDELSE_DRIFT, SQLSTATE P0001"),
+    (f"Fejl: Failed to fetch row : ERROR:  SPOUSE_CREATE_KORT_FORAELDET\nCONTEXT: {HEMMELIG}\nKørsel stoppet\n", "SPOUSE_CREATE_KORT_FORAELDET"),
+    (f'ERROR:  23505: duplicate key value\nDETAIL:  Key (navn)=({HEMMELIG}) "HEMMELIG_VAERDI"\n', "SQLSTATE 23505"),
+    (f"{HEMMELIG} STORE BOGSTAVER ERROR\n", None), ("", None)])
+@pytest.mark.parametrize("kilde", ["psql", "runner", "gate"])
+def test_fremmede_fejltekster_vises_kun_som_koder_og_resten_staar_i_en_privat_fil(tmp_path, monkeypatch, stderr, vist, kilde):
+    m = Miljoe(tmp_path)
+    if kilde == "psql":
+        res = m.koer("apply", Runner(), lambda f, v: (3, "", stderr) if f.name == "udvaelg_godkendelse.sql" else Psql(IMPORT_ID)(f, v))
+    elif kilde == "runner":
+        res = m.koer("apply", lambda argv: (1, f"uddata med {HEMMELIG}", stderr), Psql(IMPORT_ID))
+    else:
+        monkeypatch.setattr(rc.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 1, HEMMELIG, stderr))
+        res = m.koer("apply", Runner(), Psql(IMPORT_ID), rc.standard_gate)
+    ud = json.dumps(res, ensure_ascii=False)
+    assert res["status"] == "stoppet" and "emmelig" not in ud and "HEMMELIG" not in ud and "STORE" not in ud, res
+    fil = tmp_path / rc.FEJLFIL
+    if not stderr:
+        assert not fil.exists() and rc.FEJLFIL not in ud
+        return
+    assert (vist is None or f", {vist}; " in res["fejl"]) and rc.FEJLFIL in res["fejl"], res["fejl"]
+    assert fil.stat().st_mode & 0o777 == 0o600 and stderr in fil.read_text(encoding="utf-8")
+
+
+def test_psql_giver_sqlstate(monkeypatch):
+    kald = []
+    monkeypatch.setattr(rc.subprocess, "run", lambda argv, **kw: kald.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    rc.standard_psql(Path("x.sql"), {})
+    assert "VERBOSITY=verbose" in kald[0]
