@@ -2,6 +2,31 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: importen finder bogens børneklausul ved at se, hvilken klausul der omslutter henvisningen (7b, blokken `import-maaling`, 2026-12-23)
+
+Målekørslen på en prod-kopi viste, at importen ikke kunne oprette en eneste familie med børn, og at én kontrol var for langsom. Testene var grønne, fordi fixturen gav
+serveren præcis de tal og det køn, den selv ventede. Blokken `import-maaling` retter tre funktioner ([runbook](runbooks/2026-12-23-7b-maaling-ddl.md)); ingen ny grant.
+
+1. **Ukendt køn i en børnehenvisning er gyldigt.** »2 børn« siger ikke, om det er sønner eller døtre. `private.relation_child_ref` har altid svaret `null`, men parrets formkontrol
+   (`private.foraeldre_par_vaerdi_ok`) krævede tekst. Kun `sex` er lempet; tal, sandt/falsk og et manglende felt afvises stadig.
+2. **Klausulen er den ene, der omslutter henvisningen.** Importens spænd er kun selve henvisningen (»2 børn: femte slægtled, II, nr. 4–5«), målt i forekomstens tekst.
+   Databasens klausul er ofte hele afsnittet, og dens `char_from`/`char_to` tæller fra kildetekstens begyndelse. De to talsæt mødes kun ved et tilfælde. Opslaget bruger nu
+   klausulens `post_char_from`/`post_char_to`, som tæller i postens tekst, og kræver præcis én klausul: ingen er `FAMILY_CREATE_KLAUSUL_UKENDT`, flere er
+   `FAMILY_CREATE_KLAUSUL_FLERTYDIG`. At de to tekster er ens på stedet, kontrolleres hver gang (`FAMILY_CREATE_KLAUSUL_TEKST`); efter en rettet kildetekst kan de være
+   forskellige. Reglen står i den nye private hjælper `private.boerneklausul_observation`.
+   - Eksportens mønster tager et mellemrum med foran »Søn:«, når der intet antal står. Det mellemrum ligger mellem to klausuler, så hjælperen ser bort fra blanktegn først i
+     spændet. Alternativet, at rette mønsteret, ville ændre alle allerede beregnede spænd og godkendelser.
+   - Den fundne klausul bruges kun som fortolkningens kilde (den, læseren ser på familien). Hverken bindingens sha eller fortrydelsen afhænger af den.
+3. **Den gældende binding slås op i stedet for at blive ledt frem.** `private.assertion_binding_current` har fået én ekstra betingelse: fortolkningsnøglen skal være
+   promotionens egen. Den gjaldt i forvejen, men stod på en måde, hvor databasen sorterede hele fortolkningstabellen for hvert kald. Svaret er det samme i alle grene
+   (`tests/sql/test-binding-gaeldende.sql` holder den gamle krop op mod den nye). Funktionen bruges også af redaktionens forslag og af kildetekst-revisionen; de bliver
+   hurtigere og svarer som før.
+
+Fixturerne i importtestene bygger nu spændet som eksporten: i postens tekst og altid som et ægte udsnit af klausulen, og `ref` regnes med serverens egen funktion.
+
+**Kendt rest (ikke rettet her):** eksportens mønster er grådigt. Står der to henvisninger i samme post uden en lang tankestreg imellem (fx »Søn: … nr. 6 … 2 børn: … nr. 7«),
+bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. Intet bliver forkert, men der kan komme flere kort end nødvendigt.
+
 ## REVIEW 39: teknisk helhedsreview af kode, database og drift (2026-12-23)
 
 > Rapport: [review 39](reviews/39-teknisk-helhedsreview-2026-12-23.md). Fundene følges i #860.
@@ -464,7 +489,7 @@ grundlagets sha. `aarstal` er stadig alle år. Feltet findes kun, når der er s�
 eller afklaret siden kortet. Hvilke `person.*`-felter der giver årstal, er uændret. Signaturerne er de samme, så de tre kaldere (`red_apply_reimport_person_from_persona`,
 `red_apply_reimport_spouse_create`, `check_import_regel`) er ikke ændret. Python-spejlet (`build_import_manifest.doedsgrundlag`) følger med i PR #786.
 
-Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).
+Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) blev forældet her; den er rettet med blokken `import-maaling` (2026-12-23).
 
 ## BESLUTTET: bogens udsagn kan ikke slettes, men redaktionens egne ejerforhold kan trækkes tilbage (#552, 2026-12-20)
 

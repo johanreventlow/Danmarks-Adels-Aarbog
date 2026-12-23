@@ -260,13 +260,21 @@ def _norm(t: str) -> str:
     return " ".join(t.split())
 
 
+# import-maaling: genvejen slår promotionens ene fortolkningsnøgle op på forhånd. Den gentager kun betingelsen cur.interpretation_key=q.interpretation_key
+# for denne ene promotion, så den mængdebaserede udgave har den ikke. Den skal stå ordret og sidst; at svaret er det samme, viser tests/sql/test-binding-gaeldende.sql.
+GENVEJ = ("AND cur.interpretation_key=(SELECT q1.interpretation_key FROM private.interpretation_promotion p1 "
+          "JOIN private.interpretation q1 ON q1.id=p1.interpretation_id WHERE p1.id=p_promotion_id)")
+
+
 def _function_from_where(sql: str, last: bool) -> str:
     start_pat = "CREATE OR REPLACE FUNCTION private.assertion_binding_current("
     i = sql.rindex(start_pat) if last else sql.index(start_pat)
     j = sql.index("REVOKE ALL ON FUNCTION private.assertion_binding_current", i)
     m = re.search(r"SELECT 1\s+(FROM .*?)\s*\)\s*\$\$", sql[i:j], re.S)
     assert m, "assertion_binding_current har aendret form"
-    return _norm(m.group(1).replace("p.id=p_promotion_id AND", ""))
+    krop = _norm(re.sub(r"--[^\n]*", "", m.group(1)))
+    assert krop.endswith(GENVEJ), "assertion_binding_current mangler genvejen, eller den staar ikke sidst"
+    return _norm(krop.removesuffix(GENVEJ).replace("p.id=p_promotion_id AND", "", 1))
 
 
 @pytest.mark.parametrize("fil,last", [("schema.sql", False), ("db-migrations.sql", True)])

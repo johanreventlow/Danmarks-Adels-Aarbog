@@ -16048,7 +16048,7 @@ BEGIN
     ('public.red_import_daekning(uuid)','ca6688ebcee6614e3bbddb9c3b149a14','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','9d3f00a98c7953820bd5d60608a2cf11','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- red_apply_reimport_spouse_create pinnes i enheden import-l1b-rester, der har overskrevet kroppen (vagten mod disponerede vielser).
-    ('private.foraeldre_par_vaerdi_ok(jsonb)','da787e01d95bb92451eac72c35e4de96','search_path=pg_catalog',NULL),
+    -- foraeldre_par_vaerdi_ok pinnes i enheden import-maaling, der har overskrevet kroppen (ref.sex må være null).
     ('private.boerneklausul_binding_state(uuid)','71b33884187f6b0fd6c7ecea3f91563a','search_path=pg_catalog, public, private',NULL),
     ('private.relation_binding_state(uuid)','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private',NULL),
     ('private.family_create_payload_ok(text,jsonb,bigint)','e19816713488ae8e9b5053846b48eb8d','search_path=pg_catalog',NULL),
@@ -16140,7 +16140,7 @@ BEGIN
     ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','68cbe5549b42517b61b0e7582a76a5fe','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','9e9acab6df41c7cb6b0cc2539c29a5bd','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','7f17b9c97732164c1a82e59ea7fcea8b','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','c583cb7c93f7fd3633562b8ed9c9f3e3','search_path=pg_catalog, public, private, extensions','authenticated'),
+    -- red_apply_reimport_family_create pinnes i enheden import-maaling, der har overskrevet kroppen (klausulen, der omslutter spændet).
     ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
@@ -17031,6 +17031,47 @@ BEGIN
 END
 $verify_person_kreds_622$;
 -- END-VERIFY person-kreds-622
+
+-- BEGIN-VERIFY import-maaling
+-- 7b L1b efter målekørslen: de fire funktioner med krop, SECURITY, search_path og EXECUTE, og tre opslag uden data (sex null er tilladt, andet end
+-- tekst og null er ikke; et ukendt id er ikke en gældende binding). Adfærden bevises i tests/sql/test-import-rygrad.sql (gruppen familie) og
+-- tests/sql/test-binding-gaeldende.sql.
+DO $verify_import_maaling$
+DECLARE r record; v_proc oid; v_acl text[]; v_ref jsonb:=private.relation_child_ref('2 børn: femte slægtled, II, nr. 4-5');
+  v_par jsonb;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.assertion_binding_current(uuid)','460d531c390b9279ec1a227ca00a1858','search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('private.foraeldre_par_vaerdi_ok(jsonb)','3f13d57da839c8084258b837c4b4b3f5','search_path=pg_catalog',true,ARRAY[]::text[]),
+    ('private.boerneklausul_observation(uuid,integer,integer)','d112a2630780ace9f36b249e648799fb','search_path=pg_catalog',false,ARRAY[]::text[]),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','01d36253acc3f4f196f947643c7ab231','search_path=pg_catalog, public, private, extensions',true,ARRAY['authenticated'])
+  ) AS x(sig,md5,cfg,secdef,acl) LOOP
+    v_proc:=to_regprocedure(r.sig);
+    IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — % mangler',r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_proc AND p.prosecdef=r.secdef AND md5(p.prosrc)=r.md5
+                    AND array_to_string(p.proconfig,', ')=r.cfg) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — % har afvigende krop, SECURITY eller search_path',r.sig;
+    END IF;
+    SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+    IF v_acl IS DISTINCT FROM r.acl
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — % har afvigende EXECUTE',r.sig;
+    END IF;
+  END LOOP;
+  v_par:=jsonb_build_object('input_sha256',repeat('a',64),'konfidens','sikker','kuld',NULL,'klausuler',jsonb_build_array(jsonb_build_object(
+    'occurrence_key','verify','char_from',0,'char_to',10,'ref',v_ref)));
+  IF v_ref->'sex' IS DISTINCT FROM 'null'::jsonb OR private.foraeldre_par_vaerdi_ok(v_par) IS NOT TRUE
+     OR private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,sex}','1')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — parrets form passer ikke til relation_child_ref';
+  END IF;
+  IF private.assertion_binding_current('00000000-0000-0000-0000-000000000000') IS NOT FALSE
+     OR EXISTS (SELECT 1 FROM private.boerneklausul_observation('00000000-0000-0000-0000-000000000000',0,1)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-maaling — et ukendt id skal give intet';
+  END IF;
+  RAISE NOTICE 'OK: import-maaling — parrets form, børneklausulens opslag og den gældende binding er på plads og lukkede';
+END $verify_import_maaling$;
+-- END-VERIFY import-maaling
 
 -- BEGIN-VERIFY slaegt-samlet-622
 -- ===== Hele slægten i to kald (#622 trin 4, del C) =====
