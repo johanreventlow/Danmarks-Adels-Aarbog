@@ -1,6 +1,6 @@
 # Blokken `import-maaling`: tre funktioner, der stoppede importen på rigtige data
 
-**Status:** ikke kørt i prod. Skriv resultatet i `docs/database-current-state.md` §112, når den er.
+**Status:** i prod 2026-12-23. Resultatet står i `docs/database-current-state.md` §112. Kør ikke trin 6 igen.
 
 Målekørslen af importen (7b) på en kopi af prod fandt tre fejl i databasens egne funktioner. Læsere og redaktører mærker intet til rettelsen; der er ingen import i prod
 endnu. Blokken skifter kun funktionskroppe: den låser ingen tabeller, rører ingen data og varer et øjeblik.

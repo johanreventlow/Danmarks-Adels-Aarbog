@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-23 — Importen af nye slægter finder bogens børn (7b)
+
+Databaseændring (PR #864): blokken `import-maaling`, i prod 2026-12-23 (`docs/database-current-state.md` §112). Læsere og redaktører mærker intet.
+
+- Skriver bogen »2 børn« uden at nævne køn, bliver forældreparret ikke længere afvist.
+- Importen finder nu det sted i bogteksten, hvor børnene nævnes, og stopper, hvis stedet ikke er entydigt.
+- En kontrol, der kunne få importens tilladelse til at udløbe, er blevet meget hurtigere og giver samme svar.
+
 ## 2026-12-23 — Personsiden henter kun personen og familien (#622 trin 4, del B, web)
 
 Personsiden hentede før hele slægten, før den kunne vise én person. Nu henter den personens kreds i ét kald. Målt lokalt med 2.000 opdigtede
