@@ -295,12 +295,107 @@ def test_nej_paa_en_post_der_er_sin_egen_person_skal_afgoeres_foer_frysning(form
     assert {"art": "hovedpost", "noegle": "rygrad:r-ud", "vaerdi": {"grund": "ikke_oprettet"}} in d
 
 
+def _besvar(pakke, kort, valg):
+    """Redaktørens nye svar på et kort: det gamle svar på samme nøgle erstattes."""
+    assert valg in kort["valg"]
+    pakke["afgoerelser"] = [a for a in pakke["afgoerelser"] if a["noegle"] != kort["noegle"]]
+    pakke["afgoerelser"].append(_afg(kort["noegle"], kort["input_sha256"], valg))
+
+
+@pytest.mark.parametrize("form", ["singleton", "kort", "rest"])
 @pytest.mark.parametrize("grund", ["ikke_oprettet", "prod_person"])
-def test_nej_paa_en_post_med_redaktoerens_egen_disposition_kraever_intet_kort(grund):
-    gate, pakke, persona, doed = _nej_alene("singleton")
+def test_nej_paa_en_post_med_redaktoerens_egen_disposition_skal_stadig_tages_ud(grund, form):
+    """Review af 80200407, fund F (og B): dispositionen lukker kun hullet i dækningen, og rækken ny_person ville blive stående mellem
+    hovedgodkendelsen og S5. Før krævede den intet kort. Svaret på kortet er det samme som uden disposition, og redaktørens grund bliver stående."""
+    gate, pakke, persona, doed = _nej_alene(form)
     egen = _disp_element(art="hovedpost", noegle="rygrad:r-ud", valg=None, grund=grund)
+    e = _kode(lambda: _disp(gate, pakke, doedsgrundlag=doed, elementer=[egen]))
+    kort, = e.aabne_kort
+    assert (e.kode, e.art, kort["noegle"], kort["valg"]) == ("MANIFEST_KORT_AABENT", "identitet", kg.persona_noegle(persona), ["opret_ikke"])
+    _besvar(pakke, kort, "opret_ikke")
     d = _disp(gate, pakke, doedsgrundlag=doed, elementer=[egen])
-    assert [r["vaerdi"] for r in d if r["art"] == "hovedpost"] == [{"grund": grund}] and not [r for r in d if r["art"] == "doedsgrundlag"]
+    assert persona not in _ident(d) and not [r for r in d if r["art"] == "doedsgrundlag"]
+    assert [r["vaerdi"] for r in d if r["art"] == "hovedpost" and r["noegle"] == "rygrad:r-ud"] == [{"grund": grund}]
+
+
+def _prod_post(persona, valg=None, aar=1800):
+    """En post, redaktøren har disponeret `prod_person`: personen findes i databasen i forvejen."""
+    gate, pakke = _pakke()
+    if valg is not None:
+        pakke["afgoerelser"] = [a for a in pakke["afgoerelser"] if a["noegle"] != kg.persona_noegle(persona)]
+        pakke["afgoerelser"].append(_kort_valg(gate, persona, valg))
+    noegle = {"record_key": "rygrad:r-prod", "klasse": "person_from_persona"}
+    post = [{"noegle": noegle, "grundlag": bim.doedsgrundlag(persona, [aar], False, 1906), "tekster": TEKST if aar > 1906 else []}]
+    return gate, pakke, post, _disp_element(art="hovedpost", noegle="rygrad:r-prod", valg=None, grund="prod_person")
+
+
+@pytest.mark.parametrize("persona, valg, gyldige", [
+    ("rygrad:p-1", None, ["opret_ikke"]),                                        # gatens egen singleton: der er ingen kandidat at binde til
+    ("rygrad:p-2", None, ["opret_ikke"]),                                        # klyngens oprettelsespost
+    ("rygrad:p-3", None, ["opret_ikke"]),                                        # et almindeligt klyngemedlem ville blive bundet til den nye person
+    ("rygrad:p-4", "ny_person", ["kort_samme", "opret_ikke"]),
+    ("rygrad:p-5", "ny_person", ["kort_samme:8", "kort_samme:9", "opret_ikke"]),
+])
+def test_prod_person_kraever_en_identitet_der_passer(persona, valg, gyldige):
+    """Review af 80200407, fund A: S5 læser identiteten og ikke dispositionen, så »prod_person« med ny_person eller klynge gav en dublet af personen, og
+    dækningen var grøn. Fund B: hvert af kortets svar fører videre, uden to rækker for hovedposten."""
+    for svar in gyldige:
+        gate, pakke, post, egen = _prod_post(persona, valg)
+        e = _kode(lambda: _disp(gate, pakke, doedsgrundlag=post, elementer=[egen]))
+        kort, = e.aabne_kort
+        assert (e.kode, e.art, kort["noegle"], kort["valg"]) == ("MANIFEST_KORT_AABENT", "identitet", kg.persona_noegle(persona), gyldige)
+        assert "prod_person" in kort["grund"]
+        _besvar(pakke, kort, svar)
+        d = _disp(gate, pakke, doedsgrundlag=post, elementer=[egen], oprettelsesposter={KLYNGE_AB: "rygrad:p-2"})
+        assert _ident(d).get(persona, {"grundlag": None})["grundlag"] == (None if svar == "opret_ikke" else "kort_samme")
+        assert [r["vaerdi"] for r in d if r["art"] == "hovedpost"] == [{"grund": "prod_person"}]
+
+
+def test_prod_person_med_nej_paa_doedskortet_kan_kun_tages_ud():
+    """»nej« betyder, at personen ikke må bindes; kortet må derfor ikke tilbyde kort_samme."""
+    gate, pakke, post, egen = _prod_post("rygrad:p-4", "ny_person", aar=1950)
+    pakke["afgoerelser"].append(_afg(post[0]["noegle"], bim.doedskort_sha(post[0]["grundlag"], TEKST), "nej"))
+    kort, = _kode(lambda: _disp(gate, pakke, doedsgrundlag=post, elementer=[egen])).aabne_kort
+    assert kort["valg"] == ["opret_ikke"]
+
+
+@pytest.mark.parametrize("grund", ["ikke_oprettet", "prod_person"])
+def test_modsigelsen_meldes_foer_en_klynge_uden_oprettelsespost(grund):
+    """Er posten i en klynge uden gyldig oprettelsespost, er kortet vejen ud: at tage den ud af klyngen løser begge dele."""
+    gate, pakke, post, _ = _prod_post("rygrad:p-3")
+    egen = _disp_element(art="hovedpost", noegle="rygrad:r-prod", valg=None, grund=grund)
+    kort, = _kode(lambda: _disp(gate, pakke, doedsgrundlag=post, elementer=[egen], oprettelsesposter={})).aabne_kort
+    assert kort["noegle"] == kg.persona_noegle("rygrad:p-3") and kort["valg"] == ["opret_ikke"]
+
+
+@pytest.mark.parametrize("persona, bindes", [("rygrad:p-4", True), ("rygrad:p-3", True), ("rygrad:p-2", False), ("rygrad:p-1", False)])
+def test_slaegtskortet_stilles_kun_for_poster_der_oprettes_selv(persona, bindes):
+    """Review af 80200407, fund E: kun S5 og medlemskabet læser slægtsrækken, og kun for den post, personen oprettes af. For et kort_samme og et
+    almindeligt klyngemedlem stilles kortet ikke, og et svar, der allerede er givet, vises som ubrugt i stedet for at blive skrevet."""
+    gate, pakke = _pakke()
+    doed = [{"noegle": {"record_key": "rygrad:r-9", "klasse": "person_from_persona"}, "grundlag": bim.doedsgrundlag(persona, [1800], False, 1906), "tekster": []}]
+    d = _disp(gate, pakke, doedsgrundlag=doed)
+    ubrugte = bim.ubrugte_svar(pakke, d, gate=gate, doedsgrundlag=doed, slaegt=[SLAEGT])
+    assert bool([r for r in d if r["art"] == "slaegt"]) is not bindes
+    assert [(u["art"], u["noegle"]) for u in ubrugte] == ([("slaegt", SLAEGT_NOEGLE)] if bindes else [])
+    pakke["afgoerelser"] = [a for a in pakke["afgoerelser"] if a["noegle"] != SLAEGT_NOEGLE]
+    if bindes:
+        assert _disp(gate, pakke, doedsgrundlag=doed) == d
+    else:
+        assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=doed)).art == "disposition"
+
+
+def test_svar_om_en_udtaget_post_vises_som_ubrugte():
+    gate, pakke = _pakke()
+    d9 = bim.doedsgrundlag("rygrad:p-1", [1950], False, 1906)
+    doed = [{"noegle": {"record_key": "rygrad:r-9", "klasse": "person_from_persona"}, "grundlag": d9, "tekster": TEKST}]
+    pakke["afgoerelser"] += [_afg(doed[0]["noegle"], bim.doedskort_sha(d9, TEKST), "afdoed"), _kort_valg(gate, "rygrad:p-1", "opret_ikke")]
+    d = _disp(gate, pakke, doedsgrundlag=doed)
+    ubrugte = bim.ubrugte_svar(pakke, d, gate=gate, doedsgrundlag=doed, slaegt=[SLAEGT])
+    assert [(u["art"], u["noegle"]["record_key"]) for u in ubrugte] == [("doedsgrundlag", "rygrad:r-9"), ("slaegt", "rygrad:r-9")]
+    assert all("taget ud" in u["grund"] for u in ubrugte)
+    pakke["afgoerelser"][-2]["valg"] = "nej"   # siger det samme som opret_ikke
+    assert [u["art"] for u in bim.ubrugte_svar(pakke, d, gate=gate, doedsgrundlag=doed, slaegt=[SLAEGT])] == ["slaegt"]
 
 
 @pytest.mark.parametrize("persona", ["rygrad:p-1", "rygrad:p-2"])   # sin egen person og medlem af en klynge
@@ -677,10 +772,11 @@ def test_opret_ikke_lader_resten_af_en_stoerre_klynge_gaa_videre_uden_doeds_og_s
     ens = {"grundlag": "klynge", "klynge": KLYNGE_AB, "oprettelsespost": "rygrad:p-2"}
     assert _ident(d)["rygrad:p-2"] == ens == _ident(d)["rygrad:p-3"] and "rygrad:p-6" not in _ident(d)
     assert [r for r in d if r["art"] == "hovedpost"] == [{"art": "hovedpost", "noegle": "rygrad:r-6", "vaerdi": {"grund": "ikke_oprettet"}}]
-    # oprettelsesposten kan ikke være en post, der er taget ud; og en modstridende disposition for den udtagne post stopper
+    # oprettelsesposten kan ikke være en post, der er taget ud; og redaktørens egen grund for den udtagne post bliver stående (review af 80200407,
+    # fund B: før gav `prod_person` og `opret_ikke` MANIFEST_DISPOSITION_DUBLET, så der intet gyldigt svar var)
     assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=[doed], oprettelsesposter={KLYNGE_AB: "rygrad:p-6"})).kode == "MANIFEST_OPRETTELSESPOST_MANGLER"
     prod = _disp_element(art="hovedpost", noegle="rygrad:r-6", valg=None, grund="prod_person")
-    assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=[doed], elementer=[prod])).kode == "MANIFEST_DISPOSITION_DUBLET"
+    assert [r["vaerdi"] for r in _disp(gate, pakke, doedsgrundlag=[doed], elementer=[prod]) if r["art"] == "hovedpost"] == [{"grund": "prod_person"}]
     # uden hovedpost i udvælgerens dødsgrundlag kan hullet ikke lukkes: aldrig tavst
     assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=[])).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
 
