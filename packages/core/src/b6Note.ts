@@ -1,22 +1,22 @@
-// 6e-2 (spec §12.4): hovedet viser linjetitler pr. valgt udgave, og B6-noten sammenligner med de andre udgaver.
-import { linjeTitel } from './linjeVisning';
+// 6e-2 (spec §12.4): hovedet viser linjenavne pr. valgt udgave, og B6-noten sammenligner med de andre udgaver.
 
 export type LinjeRaekke = {
   sourceId: string;
   udgave: string;
   entry: { code: string; label: string | null };
+  // Linjens navn til læseren (linjeVisningsnavn): uden romertal, undtagen ved forveksling.
+  navn: string;
   lineageId: string | null;
   provenance: 'placement' | 'legacy_external_id';
 };
 
-// Den valgte udgaves linjetitler, unikke, i rækkefølgen af første forekomst. Rækker bygges kun, når koden findes
+// Den valgte udgaves linjenavne, unikke, i rækkefølgen af første forekomst. Rækker bygges kun, når koden findes
 // i kildens stamtavleskema (web/src/data/linjeRaekker.ts), så placement og legacy tæller ens her.
 export function linjerForUdgave(raekker: LinjeRaekke[], sourceId: string): string[] {
   const ud: string[] = [];
   for (const r of raekker) {
     if (r.sourceId !== sourceId) continue;
-    const t = linjeTitel(r.entry);
-    if (!ud.includes(t)) ud.push(t);
+    if (!ud.includes(r.navn)) ud.push(r.navn);
   }
   return ud;
 }
@@ -32,7 +32,7 @@ export function b6Noter(raekker: LinjeRaekke[], valgtSourceId: string): string[]
     const udgave = rs[0].udgave;
     const samme = rs.find((r) => r.lineageId != null && valgte.has(r.lineageId));
     return samme
-      ? `✓ også i ${udgave} (${linjeTitel(samme.entry)})`
-      : `${udgave} placerer i: ${[...new Set(rs.map((r) => linjeTitel(r.entry)))].join(', ')}`;
+      ? `✓ også i ${udgave} (${samme.navn})`
+      : `${udgave} placerer i: ${[...new Set(rs.map((r) => r.navn))].join(', ')}`;
   });
 }

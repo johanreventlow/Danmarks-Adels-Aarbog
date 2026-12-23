@@ -9,7 +9,7 @@
 // foldet person uden biografi i hver udgave ingen vælger, mens fakta hentes (eller offline), og hovedet viste
 // linjerne fra begge udgaver side om side.
 import {
-  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, foedtISlaegten, linjerForUdgave, linjeTitel, sorterKilder, udgaverKunMedStedfakta, udgaverMedFakta,
+  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, foedtISlaegten, linjerForUdgave, sorterKilder, udgaverKunMedStedfakta, udgaverMedFakta,
   unikkeKildelinjer,
   type BioSourceVersion, type BioSourceVersionV2, type SourceRef, type UdgaveChip, type UdgaveFaktaInput,
   type UdgaveFaktaVisning, type UdgaveVaelger,
@@ -86,7 +86,7 @@ export function byggPersonUdgave(
   const visteKilder = new Set(hovedKilde ? [hovedKilde] : raekkeKilder);
   const hovedLinjeIder = hovedLinjer.map((navn) => {
     const ider = new Set(linjeRaekker
-      .filter((r) => visteKilder.has(r.sourceId) && r.lineageId != null && linjeTitel(r.entry) === navn)
+      .filter((r) => visteKilder.has(r.sourceId) && r.lineageId != null && r.navn === navn)
       .map((r) => r.lineageId as string));
     return ider.size === 1 ? [...ider][0] : null;
   });
