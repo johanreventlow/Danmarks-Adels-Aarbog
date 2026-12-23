@@ -23,9 +23,11 @@ function vejLink(f: Forbindelse, a: string, b: string): ReactNode {
   return <> · <Link href={slaegtskabPath(a, b)} style={linkStil}>{f.veje > 1 ? `Se alle ${f.veje} veje` : 'Se vejen'}</Link></>;
 }
 
-export function SlaegtskabsLinje({ kontekst, meId, focusId, onVisPerson }: {
+export function SlaegtskabsLinje({ kontekst, meId, focusId, onVisPerson, venter = false }: {
   kontekst: SlaegtskabsKontekst; meId: string | null; focusId: string; onVisPerson: (id: string) => void;
+  venter?: boolean; // hele slægtens model er på vej: hold linjens plads, så navnet ikke flytter sig, når svaret kommer
 }) {
+  if (venter && meId) return <p data-testid="slaegtskab-plads" aria-hidden="true" style={stil}>{'\u00a0'}</p>;
   const k = kontekst;
   if (k.art === 'skjult' || !meId) return null;
   if (k.art === 'ingen') {

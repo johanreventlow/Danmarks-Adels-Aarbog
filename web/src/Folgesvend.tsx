@@ -15,12 +15,13 @@ import { useModalFokus } from './components/useModalFokus';
 import { initials } from './data/format';
 import type { MediaItem } from './data/media';
 import { estateKanonisk } from '@daa/core';
-import { fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type PersonDetailData, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
+import { fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type SideDetalje, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
 import { useVaabenData } from './data/useSlaegtsVaaben';
 import { antalEjere, byggEjerraekke, type EjerRelation } from './data/ejerraekke';
 import type { EjereTilstand } from './components/EstatesView';
 import { personMemberIds } from './data/personMembers';
-import { lavPersonDetaljeCache } from './data/personDetaljeCache';
+import { beholdViste, lavPersonDetaljeCache, naarSenere } from './data/personDetaljeCache';
+import { LANGSOMT_MS, useKreds } from './data/useKreds';
 import { hentSammeSomNaboer } from './data/sammeSomKanter';
 import { supabase } from './supabase';
 import type { AppModel, Model } from './data/types';
@@ -60,7 +61,7 @@ const SoegView = lavSide(SIDER.soeg, (m) => m.SoegView);
 const EMPTY_CANONICAL_IDS: Record<string, string> = {};
 // Mode og URL-grammatik bor i ./data/nav (ren + unit-testet).
 
-const LANGSOMT_MS = 10_000; // så længe venter læseren, før siden siger, at det trækker ud
+const brugerNoegle = (s: RedSession | null) => (s ? `${s.userId}:${s.role}` : null);
 
 export default function Folgesvend() {
   const loc = useLocation();
@@ -112,7 +113,11 @@ export default function Folgesvend() {
   const [session, setSession] = useState<RedSession | null>(null);
   // sessionKlar: er den gemte session tjekket? Præsenslisten må ikke vise »log ind« til en
   // redaktør, mens sessionen stadig genskabes.
+  // Falsk igen, mens en ny brugers rolle slås op; kun det nyeste opslag gør den sand.
   const [sessionKlar, setSessionKlar] = useState(false);
+  // Eget login eller logout er i gang: klienten kan allerede sende det nye login, før siden kender rollen, så intet nyt
+  // hentes til personsiden imens. Det viste bliver stående bag dialogen.
+  const [skifterBruger, setSkifterBruger] = useState(false);
   const erRedaktoer = session?.role === 'redaktion';
   const [loginOpen, setLoginOpen] = useState(false);
   const [login, setLogin] = useState<{ email: string; pw: string; err: string; busy: boolean }>(
@@ -121,7 +126,7 @@ export default function Folgesvend() {
   useEffect(() => {
     // review 22 N3: currentSession() kan i princippet afvises (netværksfejl) — sluges ikke
     // tavst, men sætter session til null (allerede default) og logger til konsol.
-    genskabSession().finally(() => setSessionKlar(true));
+    void genskabSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Fælles sessionsgeneration for opstart, »Prøv igen« og auth-events: kun det nyeste opslag må sætte
@@ -130,10 +135,19 @@ export default function Folgesvend() {
   const loginIgangRef = useRef(false);
   // Bruger-id fra auth-events, der kom, mens eget login var i gang (undefined = ingen).
   const loginEventBrugerRef = useRef<string | null | undefined>(undefined);
+  // Den bruger, de hentede data hører til (`bruger:rolle`, null = gæst); undefined = ingen kendt endnu.
+  const dataBrugerRef = useRef<string | null | undefined>(undefined);
   const genskabSession = (): Promise<void> => {
     const gen = ++sessGenRef.current;
     return currentSession().then(
-      (s) => { if (gen === sessGenRef.current) setSession(s); },
+      (s) => {
+        if (gen !== sessGenRef.current) return;
+        const bruger = brugerNoegle(s);
+        if (dataBrugerRef.current === undefined) dataBrugerRef.current = bruger;
+        else if (dataBrugerRef.current !== bruger) glemAlt(bruger);
+        setSession(s);
+        setSessionKlar(true);
+      },
       (e) => { if (gen === sessGenRef.current) sessionFejlet(e); },
     );
   };
@@ -144,34 +158,34 @@ export default function Folgesvend() {
   sessionRef.current = session;
   function sessionFejlet(e: unknown) {
     console.warn('[session] kunne ikke genskabes', e);
-    loadGenRef.current++;
-    setModel(null);
+    glemAlt(undefined);
     setSessionFejl(true);
+    setSessionKlar(true);
   }
   const proevSessionIgen = () => {
     setSessionFejl(false);
-    const gen = sessGenRef.current + 1;
-    void genskabSession().then(() => { if (gen === sessGenRef.current) loadData(); });
+    setSessionKlar(false);
+    glemAlt(undefined);
+    void genskabSession();
   };
+  // Efter eget logout. Har generationen flyttet sig imens, har auth-eventet gjort det samme, eller en anden bruger er logget ind.
+  const blevGaest = () => { glemAlt(null); setSessionFejl(false); setSession(null); setSessionKlar(true); };
   const logUdEfterFejl = async () => {
-    sessGenRef.current++;
+    const gen = ++sessGenRef.current;
     try { await signOut(); } catch { /* sessionen ryddes lokalt alligevel */ }
-    setSessionFejl(false); setSession(null); setModel(null);
-    loadData();
+    if (gen === sessGenRef.current) blevGaest();
   };
   // Sessionsskift uden for denne komponents egen login/logout (logout i en anden fane, udløb,
   // brugerskift): SIGNED_OUT rydder straks; andre skift genskaber sessionen, hvis brugeren er en anden
   // eller profilen er opdateret. INITIAL_SESSION ignoreres (den ovenstående effekt tager den).
   useEffect(() => onAuthChange((event, userId) => {
     if (event === 'INITIAL_SESSION') return;
-    // Gør tidligere sessions- og modelsvar forældede, ryd session og model og hent den offentlige model
-    // — også når session allerede er null (kold start midt i et rolleopslag). forrigeBrugerRef sættes,
-    // så bruger-effekten ikke henter en gang til.
-    const nulstil = () => {
+    // Gør tidligere sessions- og modelsvar forældede, ryd session, model, kreds og detaljer og hent igen som gæst — også når
+    // session allerede er null (kold start midt i et rolleopslag). venter: en ny brugers rolle slås op, så der hentes ingen kreds imens.
+    const nulstil = (venter = false) => {
       sessGenRef.current++;
-      forrigeBrugerRef.current = null;
-      setSessionFejl(false); setSession(null); setModel(null);
-      loadDataRef.current();
+      setSessionFejl(false); setSession(null); setSessionKlar(!venter);
+      glemAlt(null);
     };
     if (event === 'SIGNED_OUT') { nulstil(); return; }
     // Eget login (doLogin) håndterer selv sin session; dets SIGNED_IN må ikke give et dobbelt opslag. Brugeren
@@ -179,7 +193,7 @@ export default function Folgesvend() {
     if (loginIgangRef.current) { loginEventBrugerRef.current = userId; return; }
     if (userId !== (sessionRef.current?.userId ?? null)) {
       // Anden bruger: den gamle redaktørstatus og model må ikke stå, mens den nye brugers rolle slås op.
-      nulstil();
+      nulstil(true);
       setTimeout(() => { void genskabSession(); }, 0);
     } else if (event === 'USER_UPDATED') {
       setTimeout(() => { void genskabSession(); }, 0);
@@ -194,6 +208,8 @@ export default function Folgesvend() {
     const gen = ++sessGenRef.current;
     loginIgangRef.current = true;
     loginEventBrugerRef.current = undefined;
+    setSkifterBruger(true);
+    const kendteRollen = sessionKlar;
     // Blev svaret ikke taget i brug (forældet, afvist eller anden bruger), mens et auth-event kom undervejs,
     // genskabes den faktiske Supabase-session i finally — ellers går fx et brugerskift i en anden fane tabt.
     let taget = false;
@@ -206,22 +222,37 @@ export default function Folgesvend() {
       if (eventBruger !== undefined && eventBruger !== s.userId) {
         setLogin((l) => ({ ...l, busy: false }));
         setLoginOpen(false);
-        setSession(null); setModel(null);
+        setSession(null);
         return;
       }
       taget = true;
+      glemAlt(brugerNoegle(s));
       setSession(s);
+      setSessionKlar(true);
       setLoginOpen(false);
       setLogin({ email: '', pw: '', err: '', busy: false });
     } catch (e) {
       setLogin((l) => ({ ...l, busy: false, err: gen === sessGenRef.current ? loginFejlTekst(e) : '' }));
     } finally {
       loginIgangRef.current = false;
-      if (!taget && loginEventBrugerRef.current !== undefined) void genskabSession();
+      // Det samme gælder, når login'et afbrød opstartens eget opslag. Imens kan data være hentet med et andet login.
+      if (!taget && (loginEventBrugerRef.current !== undefined || (!kendteRollen && gen === sessGenRef.current))) {
+        setSessionKlar(false);
+        glemAlt(null);
+        void genskabSession();
+      }
       loginEventBrugerRef.current = undefined;
+      setSkifterBruger(false);
     }
   };
-  const doLogout = async () => { sessGenRef.current++; await signOut(); setSession(null); };
+  const doLogout = async () => {
+    const gen = ++sessGenRef.current;
+    setSkifterBruger(true);
+    try {
+      await signOut();
+      if (gen === sessGenRef.current) blevGaest();
+    } finally { setSkifterBruger(false); }
+  };
   const [estates, setEstates] = useState<EstateItem[] | null>(null);
   // Rækker markeret »ikke et gods«: skjult fra alle lister, men direkte link til /besiddelse/<id> viser dem (#471).
   const [ikkeGods, setIkkeGods] = useState<EstateItem[]>([]);
@@ -244,12 +275,29 @@ export default function Folgesvend() {
   const [estateInfo, setEstateInfo] = useState<EstateInfo | null>(null);
   // Detaljen bærer id'et, den er hentet for: ved et personskift ville den forrige persons detalje ellers nå den nye
   // persons side i én render (effekten nulstiller først efter renderen) — fx hof-titler i statuslinjen.
-  const [detailFor, setDetailFor] = useState<{ personId: string; data: PersonDetailData } | null>(null);
+  const [detailFor, setDetailFor] = useState<{ personId: string; data: SideDetalje } | null>(null);
+  const visteRef = useRef(detailFor);
+  visteRef.current = detailFor;
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailForsoeg, setDetailForsoeg] = useState(0); // »Prøv igen« i personpanelets fejl
+  const sidsteForsoeg = useRef(detailForsoeg);
   // Personens detaljer gemmes kort (#607 pkt 3c/3d): tilbage til en person viser dem straks, og en forhåndshentning
   // mens modellen hentes, genbruges. Én cache pr. visning; den glemmer alt, når modellen hentes forfra (log ind/ud).
   const [detaljeCache] = useState(() => lavPersonDetaljeCache());
+
+  // Personsiden viser personens kreds, undtagen for redaktøren, ved tilbagefald, og når modellen allerede er hentet (#622; se useKreds).
+  const kredsen = useKreds({
+    id: parsed.mode === 'person' ? parsed.personId : null,
+    klar: sessionKlar && !sessionFejl && !skifterBruger, redaktoer: erRedaktoer, gaest: session === null, harModel: model !== null,
+  });
+  const { kreds, tilstand, ramme } = kredsen;
+  // »Prøv igen« under en lang ventetid. Et eget login eller logout, der hænger, kan ikke afbrydes, og så længe spærrer det: siden genindlæses.
+  const proevKredsIgen = tilstand !== 'venter' ? kredsen.proevIgen : skifterBruger ? () => window.location.reload() : proevSessionIgen;
+  // Det, siden viser: kredsen på en personside, ellers den fulde model. Kredsens person er adressens, uanset hvilken post der er linket til.
+  const sideModel = tilstand === 'fuld' ? model : kreds;
+  const sideFokus = kreds ? kreds.fokusId : focusId;
+  // Viser siden den fulde model (eller venter på den)? Kun da vises modellens egne fejl og beskeder.
+  const modelSynlig = !ukendt && !sessionFejl && tilstand === 'fuld';
 
   // review 27 R2: udtrukket til en genkaldelig funktion, så fejlskærmens "Prøv igen"-knap
   // kan forsøge indlæsningen igen uden hard-reload (Supabase free-tier pauser efter 7 dages
@@ -257,11 +305,11 @@ export default function Folgesvend() {
   // Generationstæller (review 37 W5): et sent svar fra en tidligere hentning (fx den anonyme,
   // eller redaktørens) må ikke overskrive den nyeste models data ved login/logout-skift.
   const loadGenRef = useRef(0);
-  const loadDataRef = useRef<() => void>(() => {});
-  const ukendtRef = useRef(ukendt);
-  ukendtRef.current = ukendt;
-  // Er der sat en hentning i gang (eller lykkedes den)? Falsk, når den er udskudt på en ukendt adresse.
+  // Er der sat en hentning i gang (eller lykkedes den)? Falsk, når ingen side endnu har haft brug for modellen, eller den er glemt.
   const bestiltRef = useRef(false);
+  const [modelGlemt, setModelGlemt] = useState(0); // tælles op, når modellen er glemt, så en side, der viser den, henter igen
+  // Slægtskabslinjens plads holdes fra første tegning, til modellen lander. Fejlede hentningen i baggrunden, holdes ingen plads, før der hentes igen.
+  const [baggrundFejlede, setBaggrundFejlede] = useState(false);
   // »Prøv igen« på linjen om manglende oplysninger er i gang (#444 §3).
   const [henterIgen, setHenterIgen] = useState(false);
   // Er der sat geo i gang for den viste model? (se geo-effekten nedenfor)
@@ -298,15 +346,31 @@ export default function Folgesvend() {
   const loadData = useCallback(() => {
     const gen = ++loadGenRef.current;
     setErr(null);
+    setBaggrundFejlede(false);
     setHenterIgen(false); // et igangværende »Prøv igen« er nu forældet
-    // Efter generationstælleren: på en ukendt adresse skal et sent svar stadig være forældet (W5).
-    bestiltRef.current = !ukendtRef.current;
-    if (ukendtRef.current) return;
+    bestiltRef.current = true;
     // Den rå fejl (og udviklerens RLS-hint) går til konsollen; læseren får en forklaring i ord.
     forsoegRef.current = { gen, iGang: 0, landet: false };
     startForsoeg();
   }, [startForsoeg]);
-  loadDataRef.current = loadData;
+  // Alt, der er hentet for den tidligere læser, glemmes, før noget nyt hentes: model, kreds, gemte kredse, detaljer og svar på vej. Kaldes
+  // direkte ved hvert sessionsskift; en effekt ville komme en render for sent. Kun setters og refs, så auth-lytterens første udgave dur.
+  const glemKreds = kredsen.glem;
+  const glemAlt = useCallback((bruger: string | null | undefined) => {
+    dataBrugerRef.current = bruger;
+    loadGenRef.current++;
+    bestiltRef.current = false;
+    clearTimeout(langsomUr.current);
+    setLangsomt(false);
+    setHenterIgen(false);
+    setErr(null);
+    setBaggrundFejlede(false);
+    setModel(null);
+    setModelGlemt((n) => n + 1);
+    glemKreds();
+    detaljeCache.ryd();
+    setDetailFor(null);
+  }, [glemKreds, detaljeCache]);
   // Henter modellen igen, mens den viste side bliver stående (#444 §3). Kun en komplet model tages i brug; er den
   // stadig ufuldstændig, eller fejler hentningen, beholdes den viste. Generationstælleren kasserer svaret ved log ind/ud.
   const hentIgen = () => {
@@ -321,14 +385,13 @@ export default function Folgesvend() {
       .catch((e) => console.warn('[Folgesvend] ny model-hentning fejlede:', describeErr(e)))
       .finally(() => { if (gen === loadGenRef.current) setHenterIgen(false); });
   };
-  useEffect(() => { if (!ukendt && !bestiltRef.current) loadData(); }, [ukendt, loadData]);
-
   // Resolv et (evt. alias-)id til dets kanoniske (samme_som-collapse). canonicalIdById bor på
   // modellen; alle indgående id'er (fokus, rel, mig) resolves gennem det. Memoized på
   // canonicalIdById (ikke model) — /simplify-fund: en ustabil canon-reference hver render fik
   // useBookmarks' re-normaliserings-useEffect til at genkøre unødigt ved hvert tastetryk.
-  const canon = useCallback((id: string) => model?.canonicalIdById?.[id] ?? id, [model?.canonicalIdById]);
-  const meCanon = meId ? canon(meId) : null;
+  const canon = useCallback((id: string) => sideModel?.canonicalIdById?.[id] ?? id, [sideModel?.canonicalIdById]);
+  // »Mig« er sjældent i kredsen, og et gemt id kan være en kopi: altid den fulde models id.
+  const meCanon = meId ? model?.canonicalIdById?.[meId] ?? meId : null;
   // Startkæden: stamtræets seneste fokus → mig → slægtens stamfader; kanoniske id'er, kun personer i modellen.
   const traeStart = (m: Model): string | null => {
     const tf = traeFokusRef.current;
@@ -401,6 +464,7 @@ export default function Folgesvend() {
   // Review 36 P1: hentes først, når modellen er landet (ejerrækken bygges alligevel først med modellen), og afhænger
   // kun af canonicalIdById — geo-svaret laver et nyt model-objekt ({ ...m, geo }), men delfelterne er de samme.
   const modelKlar = model !== null;
+  const sideKlar = sideModel !== null;
   const canonicalIdById = model?.canonicalIdById;
   useEffect(() => {
     if (!estateId || !modelKlar) return;
@@ -427,18 +491,18 @@ export default function Folgesvend() {
   // medlems-id'erne og bog-nummeret (manglerBogNummer ville fejlagtigt være sand). Effekten afhænger af de delfelter,
   // den læser, ikke af hele modellen: geo-svaret laver et nyt model-objekt ({ ...m, geo }) med de samme delfelter, mens
   // en ny model efter log ind/ud har nye delfelter (RLS kan ændre medlemmerne) og derfor henter igen.
-  const fokusPerson = focusId ? model?.byId[focusId] : undefined;
-  const fokusKilder = focusId ? model?.sourcesBy?.[focusId] : undefined;
-  const modelUdgaver = model?.udgaver;
-  const modelUdgaveForPersonRaekke = model?.udgaveForPersonRaekke;
+  const fokusPerson = sideFokus ? sideModel?.byId[sideFokus] : undefined;
+  const fokusKilder = sideFokus ? sideModel?.sourcesBy?.[sideFokus] : undefined;
+  const modelUdgaver = sideModel?.udgaver;
+  const modelUdgaveForPersonRaekke = sideModel?.udgaveForPersonRaekke;
   // Foldet person: hent detalje for ALLE medlems-id'er (narrativ/relationer unioneres — spec §8).
-  const fokusMedlemmer = useMemo(() => (focusId && fokusPerson ? personMemberIds(focusId, fokusPerson) : null), [focusId, fokusPerson]);
+  const fokusMedlemmer = useMemo(() => (sideFokus && fokusPerson ? personMemberIds(sideFokus, fokusPerson) : null), [sideFokus, fokusPerson]);
   // Ingen bog-nummer (typisk en ægtefælle) → hent proveniens fra citationerne i stedet.
   const manglerBogNummer = !(fokusKilder?.length);
   const udgaveKontekst = useMemo(() => ({ udgaver: modelUdgaver ?? [], udgaveForPersonRaekke: modelUdgaveForPersonRaekke ?? {} }), [modelUdgaver, modelUdgaveForPersonRaekke]);
   // En gemt detalje vises allerede i første render efter personskiftet, ikke først efter effekten (ellers ét »Henter …«).
-  const detail = detailFor && detailFor.personId === focusId ? detailFor.data
-    : focusId && fokusMedlemmer && sessionKlar ? detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst) : null;
+  const detail = detailFor && detailFor.personId === sideFokus ? detailFor.data
+    : sideFokus && fokusMedlemmer && sessionKlar ? detaljeCache.slaaOp(sideFokus, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst) : null;
   // Modellen ryddet eller hentet forfra (log ind/ud: RLS kan ændre medlemmer og tekster) → glem de gemte detaljer. Ikke
   // ved den første model: forhåndshentningen fra før modellen skal bruges.
   const forrigePersoner = useRef(model?.persons);
@@ -455,57 +519,61 @@ export default function Folgesvend() {
     forrigeBruger.current = cacheBruger;
   }, [cacheBruger, detaljeCache]);
   // #607 pkt 3c: mens modellen hentes, begyndes der på personens detalje med et gæt på medlemmerne (personens egne
-  // samme_som-naboer). Modellens hentning nedenfor genbruger den, når medlemmerne passer.
+  // samme_som-naboer). Modellens hentning nedenfor genbruger den, når medlemmerne passer. Kredsen kender medlemmerne selv.
   useEffect(() => {
-    if (ukendt || !focusId || modelKlar || !sessionKlar) return;
+    if (!modelSynlig || !focusId || modelKlar || !sessionKlar) return;
     let aktiv = true;
     hentSammeSomNaboer(supabase, focusId).then(
       (naboer) => { if (aktiv) detaljeCache.forhaandsHent(focusId, [focusId, ...naboer], erRedaktoer); },
       () => {}, // kun et forsprang; modellens hentning prøver selv
     );
     return () => { aktiv = false; };
-  }, [ukendt, focusId, modelKlar, sessionKlar, erRedaktoer, detaljeCache]);
+  }, [modelSynlig, focusId, modelKlar, sessionKlar, erRedaktoer, detaljeCache]);
+  // Klik videre inden for kredsen: den viste kreds kender allerede den næstes poster, så detaljen hentes samtidig med hendes kreds. Har den flere
+  // poster, passer nøglen ikke, og effekten nedenfor henter igen. Rammen findes kun, når rollen er kendt, og intet login er i gang; redaktøren har ingen.
   useEffect(() => {
-    if (!focusId) { setDetailFor(null); setDetailError(null); return; }
+    if (!ramme) return;
+    const id = ramme.fokusId;
+    detaljeCache.forhaandsHent(id, personMemberIds(id, ramme.byId[id]), false, !ramme.sourcesBy?.[id]?.length);
+  }, [ramme, detaljeCache]);
+  useEffect(() => {
+    if (!sideFokus) { setDetailFor(null); setDetailError(null); return; }
+    if (skifterBruger) return; // det viste bliver stående, og intet nyt hentes
     setDetailError(null);
-    if (!modelKlar || !fokusMedlemmer || !sessionKlar) { setDetailFor(null); return; }
+    if (!sideKlar || !fokusMedlemmer || !sessionKlar) { setDetailFor(null); return; }
     if (ukendt) return; // fokus bliver stående fra den forrige side
-    const gemt = detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst);
+    const gemt = detaljeCache.slaaOp(sideFokus, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst);
     // Redaktøren kan have rettet personen i en anden fane: en gemt detalje over 10 s vises, mens en frisk hentes.
-    const forny = !!gemt && detaljeCache.skalFornyes(focusId, fokusMedlemmer, erRedaktoer);
+    const forny = !!gemt && detaljeCache.skalFornyes(sideFokus, fokusMedlemmer, erRedaktoer);
     let current = true;
-    // Teksten vises straks; billederne sættes ind, når de lander (R38-23). En fornyelse beholder de viste billeder imens.
-    // Kunne de nye ikke hentes, bliver de viste også stående. Et svar fra en ældre hentning end den viste bruges ikke.
-    let viste: PersonDetailData | null = null;
-    const vis = (data: PersonDetailData) => {
+    // Teksten vises straks; billeder, embeder, besiddelser og kilder sættes ind, når de lander (R38-23, #622 trin 4). En fornyelse beholder de
+    // viste imens. Kunne de nye ikke hentes, bliver de viste også stående. Et svar fra en ældre hentning end den viste bruges ikke.
+    let viste: SideDetalje | null = null;
+    // Retter kun det, der stadig vises for personen: er det glemt imens (log ud), kommer det ikke igen.
+    const ret = (lav: (nu: SideDetalje) => SideDetalje) => setDetailFor((nu) => (nu?.personId === sideFokus ? { personId: sideFokus, data: lav(nu.data) } : nu));
+    const vis = (data: SideDetalje) => {
       viste = data;
-      const gamle = (d: { personId: string; data: PersonDetailData } | null) => (d?.personId === focusId && d.data.media?.length ? d.data.media : null);
-      setDetailFor((foer) => {
-        const beholdt = data.media === null || data.mediaFejl ? gamle(foer) : null;
-        return { personId: focusId, data: beholdt ? { ...data, media: beholdt, mediaFejl: false } : data };
-      });
-      void data.mediaSenere?.then((svar) => {
-        if (!current || viste !== data) return;
-        setDetailFor((nu) => {
-          if (nu?.personId !== focusId || (svar.mediaFejl && gamle(nu))) return nu;
-          return { personId: focusId, data: { ...nu.data, ...svar, mediaSenere: undefined } };
-        });
-      });
+      setDetailFor((nu) => ({ personId: sideFokus, data: beholdViste(data, nu?.personId === sideFokus ? nu.data : null) }));
+      naarSenere(data, (del) => { if (current && viste === data) ret((nu) => beholdViste({ ...nu, ...del }, nu)); });
     };
-    if (gemt) vis(gemt); else setDetailFor(null);
+    // »Prøv igen« ved en enkelt del (fx kilderne): teksten bliver stående, mens der hentes, og hvis det fejler igen.
+    const igen = sidsteForsoeg.current !== detailForsoeg && visteRef.current?.personId === sideFokus;
+    sidsteForsoeg.current = detailForsoeg;
+    const fejl = (ja: boolean) => ret((nu) => ({ ...nu, navneFejl: ja && !nu.offices, kilderFejl: ja && !nu.sources }));
+    if (gemt) vis(gemt); else if (igen) fejl(false); else setDetailFor(null);
     if (gemt && !forny) return () => { current = false; };
     // Redaktøren får også kladder for medlemmer, gæster ikke kan se (decisions 2026-11-13); et rolleskift henter igen.
-    detaljeCache.hent(focusId, fokusMedlemmer, manglerBogNummer, udgaveKontekst, erRedaktoer, { forny }).then(
+    detaljeCache.hent(sideFokus, fokusMedlemmer, manglerBogNummer, udgaveKontekst, erRedaktoer, { forny }).then(
       (next) => { if (current) vis(next); },
       (e) => {
         if (!current) return;
         console.warn('[Folgesvend] persondetalje fejlede:', e);
         // Fejler fornyelsen, står den gemte detalje; kun uden en vist detalje er det en fejl for læseren.
-        if (!forny) setDetailError(String((e as Error)?.message ?? e));
+        if (igen) fejl(true); else if (!forny) setDetailError(String((e as Error)?.message ?? e));
       },
     );
     return () => { current = false; };
-  }, [ukendt, focusId, modelKlar, fokusMedlemmer, manglerBogNummer, udgaveKontekst, detailForsoeg, erRedaktoer, sessionKlar, detaljeCache]);
+  }, [ukendt, sideFokus, sideKlar, fokusMedlemmer, manglerBogNummer, udgaveKontekst, detailForsoeg, erRedaktoer, sessionKlar, skifterBruger, detaljeCache]);
 
   // Sidens fil hentes, så snart adressen kendes, ikke først når modellen er landet og siden tegnes. Fejl siges af siden.
   useEffect(() => {
@@ -513,7 +581,7 @@ export default function Folgesvend() {
   }, [mode]);
   // De øvrige sider hentes i baggrunden, når den viste side har sine data; på personsiden også biografien, så de ikke
   // deler linjen med den. Præsenslisten ikke for gæster.
-  const sidenVist = !!model && (mode !== 'person' || !!detail || !!detailError || !focusId || !model.byId[focusId]);
+  const sidenVist = tilstand === 'findesIkke' || (sideKlar && (mode !== 'person' || !!detail || !!detailError || !fokusPerson));
   const loggetInd = !!session;
   useEffect(() => {
     if (!sidenVist || !sessionKlar) return;
@@ -635,6 +703,7 @@ export default function Folgesvend() {
   };
   const backName = prevFocusId && model ? (model.byId[prevFocusId]?.name ?? null) : null;
 
+  const kredsFokus = kreds?.fokusId ?? null;
   // Synkroniserer mode/focusId/estateId/prevFocusId med den AKTUELLE URL (usePath() reagerer
   // BÅDE på egne navigate()-kald OG på browserens back/forward — /simplify-fund: erstatter en
   // hånd-rullet window.addEventListener('popstate', …) med den delte hook router.ts allerede
@@ -655,11 +724,22 @@ export default function Folgesvend() {
 
   useEffect(() => {
     const p = parsed;
+    const huskPrev = () => setPrevFocusId((window.history.state as { prevFocusId?: string | null } | null)?.prevFocusId ?? null);
     // Også før modellen: fra en ukendt adresse hentes den først nu, og siden skal følge adressen straks.
     setMode(p.mode);
     setEstateId(p.estateId);
+    if (kredsFokus) {
+      // Personsiden på kredsen: samme regler som nedenfor. Lander den fulde model bagefter, ændrer det intet her.
+      huskPrev();
+      setFocusId(kredsFokus);
+      noterSet(kredsFokus);
+      if (kredsFokus !== p.personId) navigate(personPath(kredsFokus), { replace: true, state: window.history.state });
+      return;
+    }
+    if (tilstand === 'findesIkke') { setFocusId(null); return; }
+    if (p.mode === 'person' && !(model && tilstand === 'fuld')) { setFocusId(p.personId); return; }
     if (!model) return;
-    setPrevFocusId((window.history.state as { prevFocusId?: string | null } | null)?.prevFocusId ?? null);
+    huskPrev();
     if (p.mode === 'person') {
       // Personsiden: kanonisk id (alias → replace). Findes personen ikke i modellen — forkert id eller en
       // person, læseren ikke må se — er fokus tomt, og siden siger det neutralt. Hentes modellen igen
@@ -698,7 +778,7 @@ export default function Folgesvend() {
       setFocusId(traeStartRef.current(model)); // nødløsning: gemmes ikke (#532, se ovenfor)
       navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT), { replace: true }); // ugyldigt/slettet id — forkast til træet uden fokus frem for at foregive et gæt
     }
-  }, [parsed, model, canon]);
+  }, [parsed, model, canon, kredsFokus, tilstand]);
 
   // Split-skærm (§5): detalje-panelet er åbent, når stamtræets URL bærer en person. closeDetail navigerer til /stamtrae (replace) — træets centrum
   // bevares (se path-sync ovenfor), kun detaljen viger. Escape lukker også.
@@ -731,28 +811,39 @@ export default function Folgesvend() {
   const geoHentRef = useRef(0); // nyeste geo-hentning; kun den afslutter ventetilstanden
   const [geoLoading, setGeoLoading] = useState(false);
   // Personsiden og besiddelseslisten beder selv om stederne, når kortet er på vej ind på skærmen eller valgt (R38-22).
-  const [geoOensket, setGeoOensket] = useState(false);
-  const bedOmGeo = useCallback(() => setGeoOensket(true), []);
+  // Ønsket gælder den model, det er sagt til: den fulde, eller netop den viste persons kreds.
+  const geoNoegle = kredsFokus ?? 'fuld';
+  const [geoOensketFor, setGeoOensketFor] = useState<string | null>(null);
+  const geoOensket = geoOensketFor === geoNoegle;
+  const bedOmGeo = useCallback(() => setGeoOensketFor(geoNoegle), [geoNoegle]);
   // Hentningen fejlede: siden siger det og tilbyder »Prøv igen« i stedet for at påstå, at stederne mangler.
   const [geoFejl, setGeoFejl] = useState(false);
   const geoFejletRef = useRef(false);
   const [geoForsoeg, setGeoForsoeg] = useState(0);
   const proevGeoIgen = useCallback(() => { geoHentetForRef.current = null; setGeoForsoeg((n) => n + 1); }, []);
+  // En gemt kreds, hvis steder er landet, henter dem ikke igen. Fejl og ventetid vises kun hos den kreds, de hører til.
+  const [geoLandet] = useState(() => new WeakSet<AppModel['loadGeo']>());
+  const [geoFor, setGeoFor] = useState<AppModel['loadGeo'] | null>(null);
+  const geoHoererTil = !kreds || geoFor === kreds.loadGeo;
+  const saetKredsGeo = kredsen.saetGeo;
   useEffect(() => {
     const needsGeo = mode === 'kort' || (mode === 'estates' && !!estateId) || (geoOensket && (mode === 'estates' || mode === 'person'));
-    if (!needsGeo || !model || geoHentetForRef.current === model.loadGeo) return;
-    geoHentetForRef.current = model.loadGeo;
+    if (!needsGeo || !sideModel || geoHentetForRef.current === sideModel.loadGeo || geoLandet.has(sideModel.loadGeo)) return;
+    const { loadGeo } = sideModel;
+    geoHentetForRef.current = loadGeo;
+    setGeoFor(() => loadGeo);
     setGeoFejl(false);
     const hent = ++geoHentRef.current;
     // Har modellen punkter med fra før »Prøv igen«, bliver kortet stående, mens de nye hentes. Fejlede sidste hentning, er
     // punkterne ufuldstændige, og så er svaret »henter« og ikke »ingen steder«.
-    setGeoLoading(geoFejletRef.current || !model.geo?.points.length);
-    const { loadGeo } = model;
+    setGeoLoading(geoFejletRef.current || !sideModel.geo?.points.length);
     // Svaret hører til den model, det blev hentet for (ikke til en nyere efter log ind/ud eller »Prøv igen«). Et
     // mislykket »Prøv igen« skifter ikke model, og så når svaret stadig frem.
-    model.loadGeo()
+    loadGeo()
       .then(({ geo, fejl }) => {
+        if (!fejl) geoLandet.add(loadGeo);
         setModel((m) => (m && m.loadGeo === loadGeo ? { ...m, geo } : m));
+        saetKredsGeo(loadGeo, geo);
         if (hent === geoHentRef.current) { setGeoFejl(fejl); geoFejletRef.current = fejl; }
       })
       .catch((e) => {
@@ -760,23 +851,30 @@ export default function Folgesvend() {
         if (hent === geoHentRef.current) { setGeoFejl(true); geoFejletRef.current = true; }
       })
       .finally(() => { if (hent === geoHentRef.current) setGeoLoading(false); });
-  }, [mode, model, estateId, geoOensket, geoForsoeg]);
+  }, [mode, sideModel, estateId, geoOensket, geoForsoeg, geoLandet, saetKredsGeo]);
 
   // Modellen hentes igen, når brugeren logger ind eller ud: RLS afgør, hvilke personer (levende)
   // den rummer, og ellers ville fx præsensmurens »Log ind« føre en redaktør til en liste uden
   // levende, indtil siden blev genindlæst. Første tjek af den gemte session udløser ikke en ny
   // hentning (den første hentning sker allerede med den gemte session).
-  const brugerId = session ? `${session.userId}:${session.role}` : null;
-  const forrigeBrugerRef = useRef<string | null | undefined>(undefined);
+  // Skiftet glemmes direkte dér, hvor det sker (glemAlt); denne effekt er kun sikkerhedsnettet.
+  const brugerId = brugerNoegle(session);
   useEffect(() => {
-    if (!sessionKlar) return;
-    if (forrigeBrugerRef.current === undefined) { forrigeBrugerRef.current = brugerId; return; }
-    if (forrigeBrugerRef.current === brugerId) return;
-    forrigeBrugerRef.current = brugerId;
-    // Ryd den gamle model med det samme: den kan rumme redaktørens levende personer (W5).
-    setModel(null);
-    loadData();
-  }, [brugerId, sessionKlar, loadData]);
+    if (!sessionKlar || dataBrugerRef.current === undefined || dataBrugerRef.current === brugerId) return;
+    glemAlt(brugerId);
+  }, [brugerId, sessionKlar, glemAlt]);
+
+  // En fejl i baggrunden (»mig« på en personside), eller en fejl læseren er gået fra, vises ikke; næste side, der kræver modellen, henter igen.
+  useEffect(() => {
+    if (!err || modelSynlig) return;
+    setErr(null);
+    setBaggrundFejlede(true);
+    bestiltRef.current = false;
+  }, [err, modelSynlig]);
+  // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Efter de to effekter ovenfor,
+  // så en glemt model kun hentes én gang.
+  const modelIBaggrund = !!kreds && sidenVist && !!meId;
+  useEffect(() => { if ((modelSynlig || modelIBaggrund) && !bestiltRef.current) loadData(); }, [modelSynlig, modelIBaggrund, modelGlemt, loadData]);
 
   // "Det er mig"-markering (localStorage), valgt på Min side. Gemmer kanonisk id (null = fjern markeringen).
   const saetMig = (id: string | null) => {
@@ -799,20 +897,27 @@ export default function Folgesvend() {
     }
   };
 
+  // Personen på siden: også i rammen, mens hendes egen kreds er på vej.
+  const visModel = sideModel ?? ramme;
+  const visFokus = ramme ? ramme.fokusId : sideFokus;
+  const visPersonen = visFokus ? visModel?.byId[visFokus] : undefined;
+  // Et bogmærke kan være gemt på en af personens kopier; så er det dét id, knappen fjerner.
+  const gemtePoster = (visFokus && visPersonen ? personMemberIds(visFokus, visPersonen) : []).filter(bookmarks.has);
+
   // Fanens titel (fase 9: delte links og bogmærker). Ved fejl beholdes den gamle model (fx efter logout), så titlen må
   // ikke bygges af den, mens fejlskærmen vises. Står før det tidlige return: hooks i samme rækkefølge.
   const titelSlaegt = findSlaegt(parsed.slaegt)?.navn ?? null;
-  const titelPerson = mode === 'person' && focusId ? model?.byId[focusId]?.name ?? null : null;
+  const titelPerson = mode === 'person' ? visPersonen?.name ?? null : null;
   const titelA = relA ? model?.byId[relA]?.name ?? null : null;
   const titelB = relB ? model?.byId[relB]?.name ?? null : null;
   const titelBesiddelse = estateId ? (estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId))?.navn ?? null : null;
   useEffect(() => {
-    document.title = err && !ukendt ? VAERK : sidetitel({ mode, slaegtNavn: titelSlaegt, personNavn: titelPerson, aNavn: titelA, bNavn: titelB,
+    document.title = err && modelSynlig ? VAERK : sidetitel({ mode, slaegtNavn: titelSlaegt, personNavn: titelPerson, aNavn: titelA, bNavn: titelB,
       q: soegFiltreNu.q, besiddelseNavn: titelBesiddelse });
     // Ryd op, når læsersiden forlades (fx til /redaktion, der ikke sætter sin egen titel), så fanen ikke beholder
     // læsersidens personnavn (#356). Ved et skift inden for siden sætter næste effekt straks den nye titel.
     return () => { document.title = VAERK; };
-  }, [err, ukendt, mode, titelSlaegt, titelPerson, titelA, titelB, soegFiltreNu.q, titelBesiddelse]);
+  }, [err, modelSynlig, mode, titelSlaegt, titelPerson, titelA, titelB, soegFiltreNu.q, titelBesiddelse]);
 
   if (sessionFejl) {
     return (
@@ -827,7 +932,7 @@ export default function Folgesvend() {
       </main>
     );
   }
-  if (err && !ukendt) {
+  if (err && modelSynlig) {
     return (
       <main style={{ minHeight: '100vh', background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         {/* Vi kender ikke årsagen her: dvale efter en uges stilstand er den hyppigste, men en
@@ -878,8 +983,9 @@ export default function Folgesvend() {
         ) : null}
       />
 
-      {langsomt && !model && !ukendt && <LangsomBesked onProevIgen={proevModelIgen} />}
-      {model?.ufuldstaendig && !ukendt && <UfuldstaendigBesked henter={henterIgen} onProevIgen={hentIgen} />}
+      {langsomt && !model && modelSynlig && <LangsomBesked onProevIgen={proevModelIgen} />}
+      {kredsen.langsomt && <LangsomBesked onProevIgen={proevKredsIgen} />}
+      {model?.ufuldstaendig && modelSynlig && <UfuldstaendigBesked henter={henterIgen} onProevIgen={hentIgen} />}
 
       {findSlaegt(parsed.slaegt) && !erUkendt(mode) && (
         <Slaegtsbjaelke slaegt={findSlaegt(parsed.slaegt)!} aktivMode={mode} visPraesens={session?.role === 'redaktion'}
@@ -897,17 +1003,17 @@ export default function Folgesvend() {
               hasBookmark={bookmarks.has} onSaveBookmark={saveOrPrompt} onOpenArms={() => goToMode('arms')}
               onOpenSlaegt={(aId, bId) => findSlaegtskab(aId, bId)} />
             : mode === 'person' ? (
-              focusId && model?.byId[focusId] ? (
-                <PersonSide key={focusId} model={model} focusId={focusId} detail={detail} detailError={detailError}
+              visFokus && visModel && visPersonen ? (
+                <PersonSide key={visFokus} model={visModel} ramme={!!ramme} slaegtModel={model} slaegtskabVenter={!!meId && !model && !baggrundFejlede} focusId={visFokus} detail={ramme ? null : detail} detailError={ramme ? null : detailError}
                   onRetry={() => setDetailForsoeg((n) => n + 1)} onVisPerson={visPerson}
-                  onFindSlaegtskab={() => findSlaegtskab(focusId, null)}
+                  onFindSlaegtskab={() => findSlaegtskab(visFokus, null)}
                   onSlaegt={(s) => goToMode('about', s)}
                   loggetInd={bookmarks.canSave} onLogin={() => setLoginOpen(true)}
-                  erBogmaerket={bookmarks.has(focusId)} onToggleBogmaerke={() => saveOrPrompt(focusId)}
-                  geoLoading={geoLoading} geoFejl={geoFejl} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} meId={meCanon}
-                  onVisPraesens={erRedaktoer ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: focusId } }) : undefined}
-                  redaktionHref={erRedaktoer ? `/redaktion/person/${focusId}` : undefined} />
-              ) : !model ? <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter …</div> : (
+                  erBogmaerket={gemtePoster.length > 0} onToggleBogmaerke={() => (gemtePoster.length ? gemtePoster : [visFokus]).forEach(saveOrPrompt)}
+                  geoLoading={geoLoading && geoHoererTil} geoFejl={geoFejl && geoHoererTil} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} meId={meCanon}
+                  onVisPraesens={erRedaktoer ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: visFokus } }) : undefined}
+                  redaktionHref={erRedaktoer ? `/redaktion/person/${visFokus}` : undefined} />
+              ) : !(tilstand === 'findesIkke' || (tilstand === 'fuld' && model)) ? <div style={{ padding: '40px clamp(16px, 4vw, 40px)', color: T.inkMuted }}>Henter …</div> : (
                 <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
                   <Tilstand helSide etiket="Kan ikke vises" titel="Personen kan ikke vises"
                     handlinger={<Link href={soegPath()} onNavigate={() => goToMode('soeg')} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Søg efter personen</Link>}>
@@ -964,7 +1070,7 @@ export default function Folgesvend() {
           <DetailPanel
             model={model} focusId={focusId} detail={detail}
             backName={backName} onBack={() => window.history.back()} onClose={mode === 'tree' ? closeDetail : undefined}
-            onRelate={() => findSlaegtskab(focusId, null)}
+            onRelate={() => findSlaegtskab(focusId, null)} onRetry={() => setDetailForsoeg((n) => n + 1)}
           />
         ))}
       </div>

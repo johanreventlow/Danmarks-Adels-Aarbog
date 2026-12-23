@@ -57,6 +57,8 @@ export function useBookmarks(
   const repoRef = useMemo(() => createRemoteBookmarkRepository(), []);
   const [idsList, setIdsList] = useState<string[]>([]);
   const pendingRef = useMemo(() => new Set<string>(), []); // id'er med in-flight write (H2-guard)
+  const raaRef = useRef<string[]>([]); // id'erne, som de er gemt: et bogmærke kan stå på en kopi (samme_som)
+  const skrevetRef = useRef(new Map<string, boolean>()); // gemt/fjernet, siden listen sidst blev bestilt: svaret kan være læst før
   const lastUserIdRef = useRef<string | null>(null); // seneste userId effekten faktisk fetchede for
   const [loadedFor, setLoadedFor] = useState<{
     userId: string;
@@ -94,10 +96,13 @@ export function useBookmarks(
     }
     lastUserIdRef.current = userId;
     let alive = true;
+    const skrevet = skrevetRef.current = new Map<string, boolean>();
     repoRef.list().then((raw) => {
       if (!alive) return;
       setFejl(false);
-      const norm = raw.map(canon);
+      const nye = [...skrevet].filter(([id, gemt]) => gemt && !raw.some((x) => canon(x) === id)).map(([id]) => id);
+      raaRef.current = [...nye, ...raw.filter((x) => skrevet.get(canon(x)) !== false)];
+      const norm = raaRef.current.map(canon);
       // Merge: behold optimistisk tilstand for id'er der har en in-flight write (H2).
       setIdsList((prev) => {
         const merged = norm.filter((id) => !pendingRef.has(id) || prev.includes(id));
@@ -124,28 +129,38 @@ export function useBookmarks(
     [userId, ready, idsList],
   );
 
+  // Det, has() og toggle() svarer ud fra: samme brugers liste bliver stående, mens den hentes igen med et nyt id-kort. På en personside lander
+  // den fulde model i baggrunden (#622), og »Gemt« må ikke kort blive til »Gem«. ids og ready følger fortsat den seneste hentning.
+  const erLaest = userId != null && loadedFor?.userId === userId;
+  const kendte = useMemo(() => (erLaest ? new Set(idsList.map(canon)) : new Set<string>()), [erLaest, idsList, canon]);
+
   const toggle = useCallback(
     (id: string) => {
       if (!userId) return; // no-op udlogget — kaldstedet skal gate FØR dette kaldes
       const cid = canon(id);
       if (pendingRef.has(cid)) return; // review 22 M1: ignorér gentaget tryk mens en skrivning er in-flight
-      const wasIn = ids.has(cid);
+      const wasIn = kendte.has(cid);
       pendingRef.add(cid);
-      setIdsList((prev) => (wasIn ? prev.filter((x) => x !== cid) : [cid, ...prev]));
-      const op = wasIn ? repoRef.remove(cid) : repoRef.add(cid);
+      skrevetRef.current.set(cid, !wasIn);
+      setIdsList((prev) => (wasIn ? prev.filter((x) => canon(x) !== cid) : [cid, ...prev]));
+      const gemt = raaRef.current.filter((x) => canon(x) === cid);
+      raaRef.current = wasIn ? raaRef.current.filter((x) => canon(x) !== cid) : [cid, ...raaRef.current];
+      const op = wasIn ? Promise.all((gemt.length ? gemt : [cid]).map((x) => repoRef.remove(x))) : repoRef.add(cid);
       op.then(
         () => pendingRef.delete(cid),
         () => {
           pendingRef.delete(cid);
+          skrevetRef.current.delete(cid);
+          raaRef.current = wasIn ? [...gemt, ...raaRef.current] : raaRef.current.filter((x) => x !== cid);
           setIdsList((prev) => (wasIn ? [cid, ...prev] : prev.filter((x) => x !== cid))); // rollback
         },
       );
     },
-    [userId, canon, ids, repoRef, pendingRef],
+    [userId, canon, kendte, repoRef, pendingRef],
   );
 
   return {
-    ids, has: (id) => ids.has(canon(id)), canSave: userId != null,
+    ids, has: (id) => kendte.has(canon(id)), canSave: userId != null,
     ready, hydrationVersion, fejl: userId != null && fejl, genindlaes, toggle,
   };
 }

@@ -1,8 +1,21 @@
 # Changelog
 
+## 2026-12-23 — Personsiden henter kun personen og familien (#622 trin 4, del B, web)
+
+Personsiden hentede før hele slægten, før den kunne vise én person. Nu henter den personens kreds i ét kald. Målt lokalt med 2.000 opdigtede
+personer på telefon med langsomt net: navnet vises efter ca. 1,8 s (før 3,5 s) og biografien efter 2,3-2,5 s (før 3,5-4,4 s).
+
+- Hele slægten hentes først, når læseren går til stamtræet, søgningen eller »Er vi i familie?«. Første klik dertil fra en personside tager
+  derfor ca. 2 s. Har læseren valgt »Det er mig«, hentes den i baggrunden.
+- Klik videre til en slægtning viser navn og familie, mens teksten hentes.
+- Kan databasen ikke give kredsen, hentes hele slægten som før.
+- Ved login og logout glemmes alt, der er hentet til den tidligere læser. Tager det mere end 10 sekunder at finde ud af, hvem der er logget
+  ind, kommer der en besked med »Prøv igen«.
+- Stamtræets sidepanel siger til, hvis besiddelserne ikke kunne hentes.
+
 ## 2026-12-23 — Databasen kan samle en person og familien i ét svar (#622 trin 4, del B)
 
-Databaseændring (PR #858): blokken `person-kreds-622`, i prod 2026-12-23 (`docs/database-current-state.md` §111). Læserne mærker ingen forskel, før hjemmesiden tager den i brug i den næste PR.
+Databaseændring (PR #858): blokken `person-kreds-622`, i prod 2026-12-23 (`docs/database-current-state.md` §111). Læserne mærker ingen forskel, før hjemmesiden tager den i brug (se ovenfor).
 
 - To nye funktioner giver en personside alt om personen og den nærmeste familie i ét kald i stedet for hele slægten.
 - Gæster og medlemmer får præcis de rækker, de kan læse i dag, og en skjult person giver intet svar.

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UdgaveFaktaInput } from '@daa/core';
-import { LEVETID_MS, REDAKTOER_FRISK_MS, lavPersonDetaljeCache, type UdgaveKontekst } from '../personDetaljeCache';
-import type { PersonDetailData } from '../public';
+import { beholdViste, LEVETID_MS, REDAKTOER_FRISK_MS, lavPersonDetaljeCache, type UdgaveKontekst } from '../personDetaljeCache';
+import type { BilledSvar, KildeSvar, NavneSvar, PersonDetailData, SideDetalje } from '../public';
 
 vi.mock('../public', () => ({ fetchPersonDetail: vi.fn(), hentPersonKilder: vi.fn() }));
 
@@ -52,6 +52,33 @@ describe('personDetaljeCache (#607 pkt 3c, 3d)', () => {
     expect(hent.mock.calls[0][2]).toBe(false);
     expect(hentKilder).toHaveBeenCalledTimes(1);
     expect(cache.slaaOp('7', ['7'], true, false, K)?.sources).toBe(KILDE);
+  });
+
+  it.each(['mens den er på vej', 'når den er landet'])('forhåndshentet med kilderne: ingen dobbelt hentning af dem %s', async (hvornaar) => {
+    const { cache, hent, hentKilder } = opsaet();
+    hent.mockResolvedValueOnce(detalje({ sources: KILDE }));
+    cache.forhaandsHent('7', ['7'], false, true);
+    if (hvornaar === 'når den er landet') await new Promise((r) => setTimeout(r, 0));
+    const d = await cache.hent('7', ['7'], true, K, false);
+    expect(d.sources).toBe(KILDE);
+    expect([hent.mock.calls.length, hent.mock.calls[0][2], hentKilder.mock.calls.length]).toEqual([1, true, 0]);
+  });
+
+  it('forhåndshentet med kilderne, som kommer senere eller fejler: det siges, og næste besøg henter kun dem', async () => {
+    const { cache, hent, hentKilder } = opsaet();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let loes!: (v: KildeSvar) => void;
+    hent.mockResolvedValueOnce({ ...detalje(), sources: null, kilderSenere: new Promise<KildeSvar>((r) => { loes = r; }) } as never);
+    cache.forhaandsHent('7', ['7'], false, true);
+    const d: SideDetalje = await cache.hent('7', ['7'], true, K, false);
+    expect(d.sources).toBeNull();
+    loes({ sources: null, kilderFejl: true });
+    expect(await d.kilderSenere).toEqual({ sources: null, kilderFejl: true });
+    expect(hentKilder).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 0));
+    const igen: SideDetalje = await cache.hent('7', ['7'], true, K, false);
+    expect(igen.sources ?? (await igen.kilderSenere)?.sources).toBe(KILDE);
+    expect([hent, hentKilder].map((f) => f.mock.calls.length)).toEqual([1, 1]);
   });
 
   it('uden forhåndshentning: ét kald med kilderne med, som før cachen', async () => {
@@ -171,5 +198,114 @@ describe('billeder, der kommer efter teksten (R38-23)', () => {
     hent.mockResolvedValueOnce(detalje(o));
     await cache.hent('7', ['7'], false, K, false);
     expect(cache.slaaOp('7', ['7'], false, false, K)).toBeNull();
+  });
+});
+
+describe('embeder, besiddelser og kilder, der kommer efter teksten (#622 trin 4)', () => {
+  const O = [{ label: 'Kammerherre', period: '1774', rolle: 'kammerherre' }];
+  const NAVNE: NavneSvar = { offices: O, estates: [], navneFejl: false };
+  const FORVENTET = { offices: [{ period: '1774', rolle: 'kammerherre' }], estates: [] };
+  const lover = <T,>() => { let loes!: (v: T) => void; const p = new Promise<T>((r) => { loes = r; }); return { p, loes }; };
+  const roe = () => new Promise((r) => setTimeout(r, 0));
+  function delt() {
+    const navne = lover<NavneSvar>(); const kilder = lover<KildeSvar>(); const billeder = lover<BilledSvar>();
+    const d: SideDetalje = { ...detalje(), offices: null, estates: null, forventet: FORVENTET, navneSenere: navne.p, sources: null, kilderSenere: kilder.p, media: null, mediaSenere: billeder.p };
+    return { d, navne, kilder, billeder };
+  }
+
+  it.each([['navne', 'kilder', 'billeder'], ['billeder', 'kilder', 'navne'], ['kilder', 'navne', 'billeder']] as const)('hele svaret gemmes, uanset ordenen: %s, %s, %s', async (...orden) => {
+    const { cache, hent } = opsaet();
+    const x = delt();
+    hent.mockResolvedValueOnce(x.d as never);
+    const foerst = await cache.hent('7', ['7'], true, K, false);
+    expect([foerst.bio, foerst.offices, foerst.sources]).toEqual(['Tekst', null, null]);
+    const land = { navne: () => x.navne.loes(NAVNE), kilder: () => x.kilder.loes({ sources: KILDE, kilderFejl: false }), billeder: () => x.billeder.loes({ media: [], mediaFejl: false }) };
+    for (const del of orden) { land[del](); await roe(); }
+    const d = cache.slaaOp('7', ['7'], true, false, K);
+    expect(d).toMatchObject({ bio: 'Tekst', offices: O, estates: [], sources: KILDE, media: [] });
+    expect([d?.navneSenere, d?.kilderSenere, d?.mediaSenere]).toEqual([undefined, undefined, undefined]);
+    await cache.hent('7', ['7'], true, K, false);
+    expect(hent).toHaveBeenCalledTimes(1);
+  });
+
+  it('tilbage til personen, før det senere er landet: teksten og det, der er på vej, ikke forfra', async () => {
+    const { cache, hent } = opsaet();
+    const x = delt();
+    hent.mockResolvedValueOnce(x.d as never);
+    await cache.hent('7', ['7'], true, K, false);
+    const d = cache.slaaOp('7', ['7'], true, false, K);
+    expect([d?.bio, d?.sources]).toEqual(['Tekst', null]);
+    x.kilder.loes({ sources: KILDE, kilderFejl: false });
+    expect((await d?.kilderSenere)?.sources).toBe(KILDE);
+  });
+
+  it('fejler navnene, glemmes detaljen; fejler kun kilderne, hentes kun de igen. En fejl gemmes aldrig som »ingen«', async () => {
+    const { cache, hent, hentKilder } = opsaet();
+    const x = delt();
+    hent.mockResolvedValueOnce(x.d as never);
+    await cache.hent('7', ['7'], true, K, false);
+    x.navne.loes(NAVNE); x.billeder.loes({ media: [], mediaFejl: false }); x.kilder.loes({ sources: null, kilderFejl: true });
+    await roe();
+    expect(cache.slaaOp('7', ['7'], true, false, K)).toBeNull();
+    const igen = await cache.hent('7', ['7'], true, K, false);
+    expect(igen.offices).toBe(O);
+    expect(igen.kilderFejl).toBeFalsy(); // de hentes igen: den gamle fejl må ikke stå imens
+    expect(igen.sources ?? (await igen.kilderSenere)?.sources).toBe(KILDE);
+    expect([hent, hentKilder].map((f) => f.mock.calls.length)).toEqual([1, 1]);
+
+    const y = delt();
+    hent.mockResolvedValueOnce(y.d as never);
+    await cache.hent('8', ['8'], true, K, false);
+    y.navne.loes({ offices: null, estates: null, navneFejl: true });
+    await roe();
+    expect(cache.slaaOp('8', ['8'], true, false, K)).toBeNull();
+    await cache.hent('8', ['8'], true, K, false);
+    expect(hent).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['forhåndshentet detalje', 'fornyelse'])('teksten venter heller ikke på kilder, der hentes for sig (%s)', async (vej) => {
+    const { cache, hent, hentKilder, frem } = opsaet();
+    const k = lover<typeof KILDE>();
+    if (vej === 'fornyelse') { await cache.hent('7', ['7'], false, K, true); frem(REDAKTOER_FRISK_MS + 1); }
+    else cache.forhaandsHent('7', ['7'], true);
+    hentKilder.mockReturnValueOnce(k.p);
+    const d = await cache.hent('7', ['7'], true, K, true, { forny: vej === 'fornyelse' });
+    expect([d.bio, d.sources]).toEqual(['Tekst', null]);
+    k.loes(KILDE);
+    expect(await d.kilderSenere).toEqual({ sources: KILDE, kilderFejl: false });
+    expect(cache.slaaOp('7', ['7'], true, true, K)?.sources).toBe(KILDE);
+    expect(hent).toHaveBeenCalledTimes(vej === 'fornyelse' ? 2 : 1);
+
+    cache.ryd();
+    hentKilder.mockRejectedValueOnce(new Error('opdigtet'));
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    cache.forhaandsHent('7', ['7'], true);
+    const e = await cache.hent('7', ['7'], true, K, true);
+    expect([e.bio, e.sources, await e.kilderSenere]).toEqual(['Tekst', null, { sources: null, kilderFejl: true }]);
+  });
+
+  it('lander de efter log ud, gemmes de ikke', async () => {
+    const { cache, hent } = opsaet();
+    const x = delt();
+    hent.mockResolvedValueOnce(x.d as never);
+    await cache.hent('7', ['7'], true, K, false);
+    cache.ryd();
+    x.navne.loes(NAVNE); x.kilder.loes({ sources: KILDE, kilderFejl: false });
+    await roe();
+    expect(cache.slaaOp('7', ['7'], true, false, K)).toBeNull();
+    // Heller ikke kilderne alene: den næste læsers hentning tager sine egne med.
+    expect((await cache.hent('7', ['7'], true, K, false)).sources).toEqual([]);
+    expect(hent.mock.calls[1][2]).toBe(true);
+  });
+});
+
+describe('beholdViste: en ny hentning af samme person fjerner ikke det viste, mens dens egne dele er på vej eller fejlede', () => {
+  const VIST = detalje({ offices: [{ label: 'A', period: '', rolle: null }], sources: KILDE, media: [{ id: '1' }] as never });
+  it('dele på vej og fejlede dele beholdes; landede dele vinder, også tomme', () => {
+    const paaVej: SideDetalje = { ...detalje({ bio: 'Ny' }), offices: null, estates: null, sources: null, media: null, navneFejl: true };
+    expect(beholdViste(paaVej, VIST)).toMatchObject({ bio: 'Ny', offices: VIST.offices, estates: [], sources: KILDE, media: VIST.media, navneFejl: false });
+    expect(beholdViste({ ...detalje(), media: [], mediaFejl: true }, VIST)).toMatchObject({ media: VIST.media, mediaFejl: false });
+    expect(beholdViste(detalje(), VIST)).toMatchObject({ offices: [], sources: [], media: [] });
+    expect(beholdViste(paaVej, null)).toBe(paaVej);
   });
 });
