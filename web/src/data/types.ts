@@ -4,8 +4,7 @@
 // De DELTE typer (Model/Db/Geo/collapse m.fl.) bor nu i @daa/core og re-eksporteres
 // herfra, så eksisterende imports fra './types' virker uændret. Kun web-specifikke
 // typer (Aux, Raw-rækker loaderen alene bruger, normaliserings-helpers) defineres lokalt.
-import { KONFIDENS_VALUES } from '@daa/core';
-import type { Geo, Koen, Konfidens, Model, SourceRef, LinjeEntry } from '@daa/core';
+import type { Geo, Koen, Model, SourceRef, LinjeEntry } from '@daa/core';
 
 export { KONFIDENS_VALUES, KONFIDENS_RANK } from '@daa/core';
 export type {
@@ -87,10 +86,9 @@ export type RawOrg = { id: number | string; navn: string | null; slags: string |
 export type RawMedia = { person_id?: number | string | null; [k: string]: unknown };
 export type RawArms = { id: number | string; blasonering: string | null; note: string | null };
 
+// normalizeKonfidens bor sammen med familiebyggeren i @daa/core (#622).
+export { normalizeKonfidens } from '@daa/core';
 // Normalisér rå streng-værdier fra basen til de typede unioner (ukendt → null).
-export function normalizeKonfidens(k: string | null | undefined): Konfidens {
-  return k != null && (KONFIDENS_VALUES as readonly string[]).includes(k) ? (k as Konfidens) : null;
-}
 export function normalizeKoen(k: string | null | undefined): Koen {
   return k === 'mand' || k === 'kvinde' ? k : null;
 }
