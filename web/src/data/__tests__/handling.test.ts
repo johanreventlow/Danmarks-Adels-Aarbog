@@ -275,6 +275,22 @@ describe('tabt svar', () => {
     expect(opslagAntal()).toBe(0);
   });
 
+  // De øvrige flertrinsarter (upload og udrensning står ovenfor). Opslaget ville finde ét sæt, hvis det blev sendt.
+  it.each<Raekke>([
+    ['erstatMediaFil', 'red_erstat_media_fil', { subjektType: 'media', mediaId: M, payload: {
+      file: new Blob(), storagePath: 'eksempel/ny.jpg', mimeType: 'image/jpeg', byteSize: 1, bredde: 1, hoejde: 1,
+      sha256: 'a'.repeat(64), originalFilnavn: 'ny.jpg', varianter: [variant('thumb')] } }],
+    ['narrativRecord', 'red_publicer_person_narrative_record', { payload: {
+      action: 'publish', sourceId: 1, recordKey: 'X-1', expectedStateSha256: 'a'.repeat(64) } }],
+    ['fortrydNarrativPublicering', 'red_fortryd_person_narrative_publication_event', { payload: {
+      eventId: '00000000-0000-4000-8000-000000000001', expectedStateSha256: 'a'.repeat(64) } }],
+  ])('%s (%s): et tabt svar er uafklaret, og handlingen slås ikke op', async (art, fn, felter) => {
+    baner([TABT], [opslag(1)]);
+    await expect(submitChange({ art, subjektType: 'person', subjektId: M, ...felter } as Change, R))
+      .rejects.toBeInstanceOf(UafklaretFejl);
+    expect(kald()).toEqual([fn]);
+  });
+
   it('personsletningen sender den rå fejl videre', async () => {
     baner([TABT, TABT]);
     await expect(submitChange({ art: 'sletPersonHelt', subjektType: 'person', subjektId: '900001',
