@@ -191,6 +191,7 @@ class Kaede:
     def driver(self, modus="apply"):
         pakke = {"schema_version": SCHEMA_VERSION, "import_key": "tillaeg", "runner_output": [], "afgoerelser": self.afg, "profiles": [
             {"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in (self.kp, self.rp)]}
+        pakke = rc.forsegl_svarpakke(pakke, proeve=False, svarfiler=[])   # uden for en lokal kopi (CI) tager kæden kun svar fra en forseglet pakke
         afg, afg_sha = self.skriv("l1b-pakke.json", pakke)
         inp, inp_sha = self.skriv("godkendelse-input.json", {"disposition": rc.dispositioner_fra_afgoerelser(pakke, self.kp, None), "par": self.par,
                                                              "navnepar": [], "grundlag": {"import_id": self.import_id, "krydstjek_afgoerelser_sha256": None}})

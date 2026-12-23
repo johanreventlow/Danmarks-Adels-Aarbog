@@ -751,7 +751,7 @@ def test_et_forslag_uden_godkendelse_afvises_undtagen_som_proeve():
     with pytest.raises(ka.ArkFejl, match=f"ARK_FORSLAG_IKKE_GODKENDT.*{ka.forslag_sha256(s)}"):
         _pakke(a, s, aktuelt=a)
     pakke, _ = _pakke(a, s, aktuelt=a, proeve=True)
-    assert pakke["afgoerelser"] and all(x["begrundelse"].startswith(ka.ric.PROEVE_MAERKE) and "ikke godkendt" in x["begrundelse"] for x in pakke["afgoerelser"])
+    assert pakke["afgoerelser"] and pakke["svarkilde"]["proeve"] is True and all("ikke godkendt" in x["begrundelse"] for x in pakke["afgoerelser"])
     assert not any("projektejerens svar" in x["begrundelse"] for x in pakke["afgoerelser"])
 
 
@@ -781,6 +781,75 @@ def test_hvert_svar_baerer_sin_egen_rundes_afsender():
     pakke, _ = ka.pakke_af_svar([(a, _forslag(a)), (a, svarfil(a, {d: "afdoed"}, tid=9000))], aktuelt=a)
     hans = [x["noegle"] for x in pakke["afgoerelser"] if x["begrundelse"].startswith("projektejerens svar i arket")]
     assert hans == [next(q["noegle"] for q in spm(a) if q["id"] == d)]
+
+
+def _runde(s, i=None, valg=None):
+    """Kun ét svar af runden (nyere end de andre), eller kun dens hak."""
+    return {**s, "svar": {i: {**s["svar"][i], "valg": valg, "tid": 9000}} if i else {}, "bekraeftelser": {} if i else s["bekraeftelser"]}
+
+
+def _stopper_kaeden(pakke):
+    """Kæden tager kun pakken på en lokal kopi, også når begrundelserne intet siger."""
+    stum = {**pakke, "afgoerelser": [{**x, "begrundelse": "projektejerens svar"} for x in pakke["afgoerelser"]]}
+    stum = rc.forsegl_svarpakke({k: v for k, v in stum.items() if k != rc.SVARKILDE}, proeve=pakke[rc.SVARKILDE]["proeve"], svarfiler=pakke[rc.SVARKILDE]["svarfiler"])
+    for p in (pakke, stum):
+        rc.tjek_svarpakke(p, True)
+        with pytest.raises(rc.KaedeFejl, match="KAEDE_FORSLAG_IKKE_GODKENDT"):
+            rc.tjek_svarpakke(p, False)
+
+
+@pytest.mark.parametrize("foerst", ["ejer", "forslag"])
+@pytest.mark.parametrize("hvad", ["ens_svar", "kun_hak", "nej_paa_doedskort"])
+def test_en_runde_uden_godkendelse_goer_hele_pakken_til_en_proeve(foerst, hvad):
+    """Sikkerhedstjek af 9c963890: ens svar fik den første rundes begrundelse, et hak satte intet spor, og en afledt afgørelse nævnte kun ejeren."""
+    a = ark()
+    d = _id(a, "doedsgrundlag", persona_key=HYLLE)
+    ejer, forslag = svarfil(a, alle(a), GRP(a)), _forslag(a, godkendt=False)
+    if hvad == "kun_hak":
+        ejer, forslag = {**ejer, "bekraeftelser": {}}, _runde(forslag)
+    elif hvad == "nej_paa_doedskort":
+        forslag = _runde(forslag, d, "nej")
+    runder = [(a, f) for f in ((ejer, forslag) if foerst == "ejer" else (forslag, ejer))]
+    with pytest.raises(ka.ArkFejl, match="ARK_FORSLAG_IKKE_GODKENDT"):
+        ka.pakke_af_svar(runder, aktuelt=a)
+    pakke, o = ka.pakke_af_svar(runder, aktuelt=a, proeve=True)
+    assert pakke["svarkilde"]["proeve"] is True and o["proeve"] is True and len(pakke["svarkilde"]["svarfiler"]) == 2
+    _stopper_kaeden(pakke)
+    if hvad == "ens_svar":
+        assert all("projektejerens svar" in x["begrundelse"] and "ikke godkendt" in x["begrundelse"] for x in pakke["afgoerelser"])
+    if hvad == "nej_paa_doedskort":
+        om_hende = [x for x in pakke["afgoerelser"] if x["noegle"].get("persona_key") == HYLLE]   # dødskortet og det afledte »opret ikke«
+        assert len(om_hende) == 2 and all("ikke godkendt" in x["begrundelse"] for x in om_hende)
+
+
+def test_en_identitet_aendret_af_et_foreslaaet_doedskort_siger_det():
+    """Han svarede »ny person«; forslagets »nej« på dødskortet gør det til »opret ikke«, og det må ikke stå som hans svar."""
+    a = ark()
+    pk = P + "I-3"
+    assert alle(a)[_id(a, "identitet", persona_key=pk)] == "ny_person"
+    runder = [(a, svarfil(a, alle(a), GRP(a))), (a, _runde(_forslag(a, godkendt=False), _id(a, "doedsgrundlag", record_key="I-3"), "nej"))]
+    pakke, _ = ka.pakke_af_svar(runder, aktuelt=a, proeve=True)
+    x = next(x for x in pakke["afgoerelser"] if x["noegle"] == kg.persona_noegle(pk))
+    assert x["valg"] == kg.OPRET_IKKE and "ikke godkendt" in x["begrundelse"] and x["begrundelse"].endswith("følger af et andet svar")
+
+
+def test_pakkens_felt_om_svarenes_kilde_kan_ikke_fjernes_eller_aendres():
+    a = ark()
+    ejer, _ = _pakke(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+    proeve, _ = _pakke(a, _forslag(a, godkendt=False), aktuelt=a, proeve=True)
+    godkendt, _ = _pakke(a, _forslag(a), aktuelt=a)
+    for p in (ejer, godkendt):
+        assert p["svarkilde"]["proeve"] is False
+        rc.tjek_svarpakke(p, False)
+    uden = {k: v for k, v in proeve.items() if k != "svarkilde"}
+    with pytest.raises(rc.KaedeFejl, match="KAEDE_SVARKILDE_MANGLER"):
+        rc.tjek_svarpakke(uden, False)
+    rc.tjek_svarpakke({**uden, "afgoerelser": []}, False)   # den tomme pakke, kæden startes med
+    for falsk in ({**proeve, "svarkilde": {**proeve["svarkilde"], "proeve": False}}, {**proeve, "svarkilde": ejer["svarkilde"]}, {**proeve, "svarkilde": None},
+                  {**ejer, "afgoerelser": ejer["afgoerelser"][1:]}, {**ejer, "svarkilde": {**ejer["svarkilde"], "ekstra": 1}}):
+        for lokal in (False, True):
+            with pytest.raises(rc.KaedeFejl, match="KAEDE_SVARKILDE_BRUDT"):
+                rc.tjek_svarpakke(falsk, lokal)
 
 
 def test_et_forslag_bliver_ikke_til_hans_egne_svar_i_et_nyt_ark():

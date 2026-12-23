@@ -18,8 +18,8 @@ oplysninger og det, svarene betyder). Resten stilles igen og tælles. Flere svar
 binding. Ægtefællernes kort findes først efter hovedgodkendelsen; byg og indlæs igen, når kæden stopper ved dem.
 
 Er svarene et forslag fra en anden, står det i svarfilens valgfrie `afsender` {foreslaaet_af, godkendelse: null | {af, dato, svar_sha256}}. Uden en registreret
-godkendelse af netop de svar (forslag_sha256; koden nævner den) afvises filen; --proeve-uden-godkendelse tager den alligevel, og kæden bruger kun pakken med
---lokal-kopi. Uden feltet er svarene projektejerens egne.
+godkendelse af netop de svar (forslag_sha256; koden nævner den) afvises filen; --proeve-uden-godkendelse tager den alligevel. Så er hele pakken en prøve, uanset
+hvor mange svarfiler den bygger på: det står i dens forseglede felt `svarkilde`, og kæden bruger den kun med --lokal-kopi. Uden `afsender` er svarene projektejerens egne.
 
 »Ved ikke« om en person betyder, at personen ikke oprettes; om alt andet, at kortet stilles igen. Hver afgørelse bærer arkets hash i `begrundelse`.
 Kandidater, der ikke er registreret som afdøde, vises kun med nummer (maskeret i SQL og igen her) og kan ikke vælges. Rapporten har kun antal og koder.
@@ -715,14 +715,14 @@ def _tjek_godkendt(svar: dict, proeve: bool) -> None:
 
 
 def _grund(svar: dict) -> str:
-    """Hvem der har svaret, til afgørelsernes begrundelse."""
+    """Hvem der har svaret, til afgørelsernes begrundelse: kun til at læse. Om pakken er en prøve, står i pakkens eget felt (ric.SVARKILDE)."""
     ark = f"arket {svar['ark_sha256']}"
     if "afsender" not in svar:
         return f"projektejerens svar i {ark}"
     a = svar["afsender"]
     if g := a["godkendelse"]:
         return f"foreslået af {a['foreslaaet_af']}, samlet godkendt af {g['af']} {g['dato']}, i {ark}"
-    return f"{ric.PROEVE_MAERKE}foreslået af {a['foreslaaet_af']}, ikke godkendt, i {ark}"
+    return f"foreslået af {a['foreslaaet_af']}, ikke godkendt, i {ark}"
 
 
 def _tjek_svar(ark: dict, svar: Any) -> None:
@@ -792,7 +792,13 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
     kort = {q["id"]: q for k in aktuelt["kort"] for q in k["spoergsmaal"]}
     samlet, bekr, afvist = _saml([fil for _, fil in runder], aktuelt["kort"], aktuelt["grupper"])
     svar, bekraeftet, igen = {i: x["valg"] for i, x in samlet.items() if x["valg"]}, [i for i, x in bekr.items() if x["valg"]], Counter(afvist.values())
-    fra = {i: next(_grund(fil) for _, fil in runder if fil["svar"].get(i) == samlet[i]) for i in svar}
+    forslag = any("afsender" in fil for _, fil in runder)
+
+    def grunde(filer: list) -> str:
+        """Alle, der står bag svaret, når et forslag er med; ellers som altid den første."""
+        return "; ".join(dict.fromkeys(map(_grund, filer if forslag else filer[:1])))
+    fra = {i: grunde([fil for _, fil in runder if fil["svar"].get(i) == samlet[i]]) for i in svar}
+    grund_afledt = f"{grunde([fil for _, fil in (runder if forslag else runder[-1:])])}; følger af et andet svar"
     u = udled(aktuelt, svar, bekraeftet)
     # Kun opret_ikke kan følge af et andet svar, og kun når kortet om personen (hvis der er et) er vist: ellers svarede ingen på det.
     vist = {q["binding_sha256"] for ark, _ in runder for k in ark["kort"] for q in k["spoergsmaal"]}
@@ -820,20 +826,21 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
             if q["art"] not in PERSON_ARTER and v == VED_IKKE:
                 igen["ved_ikke"] += 1
             elif q["art"] == "identitet":
-                tilfoej(q["noegle"], kg.OPRET_IKKE if k["persona_key"] in u["ude"] else v, q["input_sha256"], grund)
+                ude = k["persona_key"] in u["ude"]
+                tilfoej(q["noegle"], kg.OPRET_IKKE if ude else v, q["input_sha256"], grund_afledt if forslag and ude and v not in UDE else grund)
             elif q["art"] != "doedsgrundlag":
                 tilfoej(q["noegle"], v, q["input_sha256"], grund)
             elif v != kg.OPRET_IKKE:   # »bogen mener en anden«: identiteten tager personen ud, og dødskortet er ikke besvaret
                 tilfoej(q["noegle"], "nej" if v in NEJ else v, q["input_sha256"], grund)
     egne = len(afg)
-    grund_afledt = "; ".join([*dict.fromkeys(_grund(fil) for _, fil in (runder if any("afsender" in f for _, f in runder) else runder[-1:])), "følger af et andet svar"])
     for m in foelger:   # et nej, eller en ægtefælle, importen ikke kan oprette: kæden har kun »opret ikke«
         if m not in usete:
             tilfoej(kg.persona_noegle(m), kg.OPRET_IKKE, aktuelt["personer"][m]["input_sha256"], grund_afledt)
     pakke = {"schema_version": SCHEMA_VERSION, "import_key": import_key, "runner_output": [], "profiles": sorted(aktuelt["kilde"]["profiler"], key=lambda p: p["profile_id"]),
              "afgoerelser": sorted(afg, key=lambda a: _kanonisk(a["noegle"]))}
+    pakke = ric.forsegl_svarpakke(pakke, proeve=any("afsender" in fil and fil["afsender"]["godkendelse"] is None for _, fil in runder), svarfiler=[_sha(fil) for _, fil in runder])
     validate_package(pakke)
-    return pakke, {"runder": len(runder), "kort_i_arket": len(kort), "besvarede": tilstande["besvaret"], "overfloedige": tilstande["overfloedig"], "ubesvarede": aabne,
+    return pakke, {"proeve": pakke[ric.SVARKILDE]["proeve"], "runder": len(runder), "kort_i_arket": len(kort), "besvarede": tilstande["besvaret"], "overfloedige": tilstande["overfloedig"], "ubesvarede": aabne,
                    "svar_ved_ikke": sum(v == VED_IKKE and u["tilstand"][i][0] == "besvaret" for i, v in svar.items()), "personer_oprettes_ikke": len(u["ude"]) + len(u["afledt_ude"]),
                    "afgoerelser": len(afg), "genbrugt": egne, "afledt": len(afg) - egne, "stilles_igen": dict(sorted(igen.items()))}
 

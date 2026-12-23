@@ -1113,7 +1113,33 @@ SVAR = {(kg.GATE_KLASSE, ("klasse", "persona_key")): "identitet", ("person_from_
         ("koen_rule", ("klasse", "persona_key")): "koen", **{("disposition", ("klasse", "praedikat", "record_key"), p): p for p in (*PRAEDIKATER, NAVNEPAR_KORT)}}
 
 
-PROEVE_MAERKE = "PRØVE: "   #: først i begrundelsen på et svar, der er foreslået, men ikke godkendt (kort_ark.py --proeve-uden-godkendelse)
+#: Svarpakkens felt om, hvor svarene kommer fra: {proeve, svarfiler, segl_sha256}. `proeve` gælder hele pakken: mindst én svarfil er et forslag, som ingen har
+#: godkendt. Det afgøres her og aldrig af begrundelsernes tekst: et sådant forslag kan også virke gennem et hak eller et afledt svar.
+SVARKILDE = "svarkilde"
+
+
+def _svarsegl(pakke: dict) -> str:
+    """Binder feltet til resten af pakken, så det hverken kan ændres eller flyttes til andre svar, uden at det ses."""
+    return hashlib.sha256(_kanonisk({**pakke, SVARKILDE: {k: v for k, v in pakke[SVARKILDE].items() if k != "segl_sha256"}}).encode("utf-8")).hexdigest()
+
+
+def forsegl_svarpakke(pakke: dict, *, proeve: bool, svarfiler: "list[str]") -> dict:
+    """Pakken med feltet `svarkilde`; `svarfiler` er svarfilernes sha256 i den rækkefølge, de blev læst."""
+    ud = {**pakke, SVARKILDE: {"proeve": proeve, "svarfiler": list(svarfiler)}}
+    return {**ud, SVARKILDE: {**ud[SVARKILDE], "segl_sha256": _svarsegl(ud)}}
+
+
+def tjek_svarpakke(pakke: dict, lokal_kopi: bool) -> None:
+    """Uden for en lokal kopi tager kæden kun svar fra en forseglet pakke (kort_ark.py indlaes), og aldrig en prøve. En pakke uden svar må mangle feltet:
+    den bruges, til kæden stiller de første kort."""
+    if SVARKILDE not in pakke:
+        _krav(lokal_kopi or not pakke["afgoerelser"], "KAEDE_SVARKILDE_MANGLER", "pakken siger ikke, hvor svarene kommer fra; lav den med kort_ark.py indlaes")
+        return
+    k = pakke[SVARKILDE]
+    _krav(isinstance(k, dict) and set(k) == {"proeve", "svarfiler", "segl_sha256"} and type(k["proeve"]) is bool and isinstance(k["svarfiler"], list)
+          and all(isinstance(s, str) and HEX64.fullmatch(s) for s in k["svarfiler"]) and k["segl_sha256"] == _svarsegl(pakke),
+          "KAEDE_SVARKILDE_BRUDT", "pakken er ændret, siden kort_ark.py skrev den")
+    _krav(lokal_kopi or not k["proeve"], "KAEDE_FORSLAG_IKKE_GODKENDT", "pakken bygger på et forslag, som ingen har godkendt; den kan kun bruges med --lokal-kopi")
 
 
 def svar_i_pakken(pakke: dict) -> list:
@@ -2560,8 +2586,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
         validate_package(pakke)
     except PakkeFejl as fejl:
         raise KaedeFejl("KAEDE_AFGOERELSER_UGYLDIG", str(fejl)) from None
-    proever = sum(a["begrundelse"].startswith(PROEVE_MAERKE) for a in pakke["afgoerelser"])
-    _krav(lokal_kopi or not proever, "KAEDE_FORSLAG_IKKE_GODKENDT", f"{proever} afgørelser er et forslag, som ingen har godkendt; de kan kun bruges med --lokal-kopi")
+    tjek_svarpakke(pakke, lokal_kopi)
     _krav({"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} in pakke["profiles"],
           "KAEDE_PROFIL_AFVIGER", "rygradsprofilen står ikke i afgørelsespakken med samme sha")
     # Codex-review af #786, fund 2: kortene (identitet, dødsgrundlag, køn, disposition) afgøres under rygradsprofilen. Opslagene i gaten og

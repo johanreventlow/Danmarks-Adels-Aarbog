@@ -223,11 +223,12 @@ class Miljoe:
         """Godkendelsens inputfil, som byg_godkendelse_input.py skriver den: med grundlaget (importen og krydstjekkets afgørelsesfil)."""
         return self.fil(navn, {**data, "grundlag": {"import_id": IMPORT_ID, "krydstjek_afgoerelser_sha256": krydstjek}})
 
-    def pakke(self, afg=(), navn="l1b-pakke.json"):
+    def pakke(self, afg=(), navn="l1b-pakke.json", proeve=False, forseglet=True):
         pkg = {"schema_version": ap.SCHEMA_VERSION, "import_key": "test-l1b", "runner_output": [], "afgoerelser": list(afg),
                "profiles": [{"profile_id": KP["profile_id"], "profile_sha256": KP["profile_sha256"]},
                             {"profile_id": RELATION_PROFIL["profile_id"], "profile_sha256": RELATION_PROFIL["profile_sha256"]}]}
-        self.afg = write(self.mappe / navn, pkg)
+        # Uden for en lokal kopi tager kæden kun svar fra en forseglet pakke, som kort_ark.py indlaes skriver den.
+        self.afg = write(self.mappe / navn, rc.forsegl_svarpakke(pkg, proeve=proeve, svarfiler=[H("5")]) if forseglet else pkg)
         self.sha = hashlib.sha256(self.afg.read_bytes()).hexdigest()
 
     def kort_afg(self, noegle, sha, valg="ja"):
@@ -629,6 +630,7 @@ def test_relationspersona_manifestet_valideres_mod_form_profil_og_taelling(tmp_p
     m.pakke([], "uden-relationsprofil.json")
     pkg = read(m.afg)
     pkg["profiles"] = pkg["profiles"][:1]
+    del pkg[rc.SVARKILDE]   # ellers er seglet brudt; en pakke uden svar må mangle feltet
     m.afg = write(tmp_path / "uden.json", pkg)
     m.sha = hashlib.sha256(m.afg.read_bytes()).hexdigest()
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_PROFIL_AFVIGER")
@@ -1529,14 +1531,23 @@ def _kort_gate(*prod):
 
 
 def test_et_forslag_uden_godkendelse_stopper_kaeden_uden_for_en_lokal_kopi(tmp_path, monkeypatch):
-    # En prøvepakke (kort_ark.py --proeve-uden-godkendelse) må aldrig nå prod, heller ikke som dry-run.
+    # En prøvepakke (kort_ark.py --proeve-uden-godkendelse) må aldrig nå prod, heller ikke som dry-run. Begrundelsen siger intet; feltet afgør det.
     gd, noegle, sha = _kort_gate(101, 202)
     m = Miljoe(tmp_path)
-    m.pakke([{**m.kort_afg(noegle, sha, "kort_samme:202"), "begrundelse": f"{rc.PROEVE_MAERKE}foreslået af en prøveagent"}], "rygrad.json")
-    p = Psql(IMPORT_ID)
-    with pytest.raises(rc.KaedeFejl) as e:
-        m.koer("dry-run", Runner(), p, FastGate(gd))
-    assert e.value.kode == "KAEDE_FORSLAG_IKKE_GODKENDT" and p.kald == []
+    p, r = Psql(IMPORT_ID), Runner()
+    for kw, kode in (({"forseglet": False}, "KAEDE_SVARKILDE_MANGLER"), ({"proeve": True}, "KAEDE_FORSLAG_IKKE_GODKENDT")):
+        m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")], **kw)
+        for modus in ("dry-run", "apply"):
+            with pytest.raises(rc.KaedeFejl) as e:
+                m.koer(modus, r, p, FastGate(gd))
+            assert e.value.kode == kode and p.kald == [] and r.kald == []
+
+    def ikke_lokal():
+        raise rc.KaedeFejl(rc.lk.KODE, "serveren er ikke lokal")
+    monkeypatch.setattr(rc, "lokal_kopi_kald", ikke_lokal)   # flaget mod en fremmed server: vagten på forbindelsen stopper, før pakken læses
+    with pytest.raises(rc.KaedeFejl, match=rc.lk.KODE):
+        m.koer("apply", r, p, FastGate(gd), lokal_kopi=True)
+    assert p.kald == [] and r.kald == []
     monkeypatch.setattr(rc, "lokal_kopi_kald", lambda: (Psql(IMPORT_ID), Runner()))
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID), FastGate(gd), lokal_kopi=True)["status"] in ("faerdig", "venter_paa_tillaeg")
 

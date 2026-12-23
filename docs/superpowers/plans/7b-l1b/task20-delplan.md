@@ -819,8 +819,10 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    `byg` laver det af kædens frosne filer og en læse-kun visning (`kort_ark_visning.sql`, som selv maskerer enhver, der ikke er registreret som afdød); `indlaes` kontrollerer svarene og skriver
    L1b-pakken. Pakken prøves mod kædens egne funktioner, før den skrives, og bærer arkets hash i hver `begrundelse`. Pakkens sha godkendes som før.
    Er svarene et forslag fra en anden, står det i svarfilens valgfrie felt `afsender` {foreslaaet_af, godkendelse}. Godkendelsen {af, dato, svar_sha256} gælder netop de svar; ændres ét, er den
-   forældet (`ARK_GODKENDELSE_FORAELDET`). Uden godkendelse afvises filen (`ARK_FORSLAG_IKKE_GODKENDT`), undtagen med `--proeve-uden-godkendelse`, og den pakke tager kæden kun med
-   `--lokal-kopi` (`KAEDE_FORSLAG_IKKE_GODKENDT`). Et forslag kan ikke forudfylde et nyt ark (`ARK_FORSLAG_IKKE_HANS`).
+   forældet (`ARK_GODKENDELSE_FORAELDET`). Uden godkendelse afvises filen (`ARK_FORSLAG_IKKE_GODKENDT`), undtagen med `--proeve-uden-godkendelse`. Så er **hele** pakken en prøve, også når
+   andre svarfiler er projektejerens egne: det står i pakkens felt `svarkilde` {proeve, svarfiler, segl_sha256}, som seglet binder til resten af pakken. Uden for `--lokal-kopi` afviser kæden en
+   prøve (`KAEDE_FORSLAG_IKKE_GODKENDT`), en pakke med svar uden feltet (`KAEDE_SVARKILDE_MANGLER`) og en ændret pakke (`KAEDE_SVARKILDE_BRUDT`, også på en kopi). En pakke uden svar må mangle
+   feltet; den bruges til de første kort. Følge: svar på kønskort, som arket ikke har, kan ikke føjes til pakken i hånden. Et forslag kan ikke forudfylde et nyt ark (`ARK_FORSLAG_IKKE_HANS`).
 
    *Kan svar fra kopien bruges i prod?* Ja, for alle arter, når bogens tekst, S3-pakken og profilerne er de samme. Ingen sha rummer import-id, kørsel, batch-id eller id'er på importens egne personer.
 
