@@ -529,6 +529,25 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 111. Personens kreds i ét kald (#622 trin 4): blokken `person-kreds-622` — LIVE i prod (2026-12-23)
+
+PR #858. To nye læsefunktioner og ét indeks; ingen data og ingen eksisterende funktion er ændret. Hjemmesiden bruger dem først fra den
+næste PR.
+
+- **`public.public_person_kreds(bigint)`** (`SECURITY INVOKER`): personen og den nærmeste familie i ét svar. Tabellernes egne regler afgør
+  hver række; en skjult person giver `NULL`. Loft: 10 led `samme_som` og 600 personer, derover fejl `22023`.
+- **`public.public_person_koordinater_for(bigint[])`** (`SECURITY DEFINER`): slægtled og numre for en liste af personer, med samme
+  adgangskontrol pr. række som `public_person_source_coordinates()`. EXECUTE til `anon` og `authenticated` for begge.
+- **`private.ix_person_kilde_koordinat_stifter`:** indeks, så linjernes stiftere findes uden at sortere hele tabellen.
+- **Udrulning:** backup `~/.private/person-kreds-622/daa-prod-20261223133127-foer-person-kreds-622.dump`, generalprøve på en lokal kopi (blok,
+  tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, gæstekontrol, blok (1,0 s) og verify. Hele turen tog 6,7 s.
+  6775 ændringssæt og 32598 hændelser.
+- **Synlighed:** en gæst får præcis de samme 1109 slægtled og numre før og efter. 40 kredse (513 personer) rummede kun rækker, gæsten selv kan
+  læse, og 20 skjulte personer gav intet svar.
+- **Kontrol efter:** verify-enheden `person-kreds-622` er grøn i prod. Supabases sikkerhedsråd har ingen ERROR; det nævner
+  `public_person_koordinater_for` som en `SECURITY DEFINER`-funktion, gæster kan kalde, hvilket er meningen.
+- **Tilbagerulning:** `zsh tools/person-kreds-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`.
+
 ## 110. Gamle tekster med et navn kan fjernes fra ændringsloggen (#783 trin 2): blokken `navn-rens` — LIVE i prod (2026-12-23)
 
 PR #853. Én kolonne, seks nye funktioner og tre erstattede. Ingen redaktionelle data er ændret, og ingen tekst er renset ved udrulningen.

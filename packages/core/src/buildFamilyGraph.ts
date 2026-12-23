@@ -1,8 +1,8 @@
 // Ren aggregering: family_member-rækker (family_id, person_id, rolle) → unions + parentChild.
 // Delt byggesten for identitets-graf-validering (samme_som-preflight i redaktionen). IKKE brugt af
-// den offentlige visnings-sti — web/src/data/model.ts har sin egen inline udgave med
-// far-før-mor-ordinal-sortering til DISPLAY-rækkefølge, som denne bevidst ikke gengiver:
-// rækkefølgen af p1/p2 har ingen betydning for collapseSameAs' konkurrerende-forældre-tjek.
+// visningsstien: det er byggFamilier (familier.ts), som sorterer far før mor og bærer konfidens.
+// Det gør denne bevidst ikke: rækkefølgen af p1/p2 har ingen betydning for collapseSameAs'
+// konkurrerende-forældre-tjek.
 import type { Union, ParentChild } from './types';
 
 export type RawFamilyMember = {

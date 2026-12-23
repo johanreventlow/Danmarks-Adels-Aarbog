@@ -13133,17 +13133,19 @@ BEGIN
   RAISE NOTICE 'OK: trin 6c-3a — afstemningskvitteringen er tilføj-kun og lukket, writeren er privat';
 END $verify_6c3a$;
 
--- Redaktøren ser levende (decisions 2026-11-13, blokken redaktoer-ser-levende): de tre læse-RPC'er bag personsiden har
--- en redaktør-gren og beholder gæsternes gate; »offentlig«-hjælperne afhænger ikke af kalderen (de bærer gæsternes
+-- Redaktøren ser levende (decisions 2026-11-13, blokken redaktoer-ser-levende): de læse-RPC'er bag personsiden, der er
+-- SECURITY DEFINER, har en redaktør-gren og beholder gæsternes gate; »offentlig«-hjælperne afhænger ikke af kalderen (de bærer gæsternes
 -- policies); haendelse har det additive redaktion_read-lag.
 -- #622 trin 3: koordinat-RPC'en læser den gemte tabel eller regner forfra; gaten står i begge grene (enheden slaegtled-gemt-622).
+-- #622 trin 4: hjælpefunktionen public_person_koordinater_for har samme gate (enheden person-kreds-622).
 DO $verify_redaktoer_ser_levende$
 DECLARE f regprocedure; v_def text; v_gate text;
 BEGIN
   FOR f,v_gate IN SELECT to_regprocedure(x.sig),x.gate FROM (VALUES
       ('public.public_person_facts(bigint[])','public.entitet_offentlig(''person'',fa.subjekt_id)'),
       ('public.public_family_sources(bigint[])','public.family_offentlig(b.fam)'),
-      ('public.public_person_source_coordinates()','public.entitet_offentlig(''person'',k.person_id)')) x(sig,gate) LOOP
+      ('public.public_person_source_coordinates()','public.entitet_offentlig(''person'',k.person_id)'),
+      ('public.public_person_koordinater_for(bigint[])','public.entitet_offentlig(''person'',k.person_id)')) x(sig,gate) LOOP
     IF f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktoer-ser-levende: en læse-RPC mangler'; END IF;
     v_def:=pg_get_functiondef(f);
     IF NOT (SELECT prosecdef FROM pg_proc WHERE oid=f)
@@ -13778,7 +13780,8 @@ BEGIN
     ('narrative_record_contract_version()'), ('person_daa_narrative_publication_allowed(bigint)'),
     ('person_offentlig(bigint)'), ('public_family_sources(bigint[])'), ('public_haendelse_feed(text, integer, integer)'),
     ('public_person_bio_source_versions(bigint[])'), ('public_person_bio_source_versions_v2(bigint[])'),
-    ('public_person_facts(bigint[])'), ('public_person_source_coordinates()'),
+    ('public_person_facts(bigint[])'), ('public_person_koordinater_for(bigint[])'), ('public_person_kreds(bigint)'),
+    ('public_person_source_coordinates()'),
     ('public_person_source_coordinates_samlet()'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
     ('slaegtsnavn_suffiks_match(text, text)'), ('source_trykt_side(bigint, text)')),
   forventet(l) AS (
@@ -16913,3 +16916,118 @@ BEGIN
   RAISE NOTICE 'OK: navn-rens — rensningen er kun for redaktionen, hjælperne er lukkede, og loggen springer ordlisten over';
 END $verify_navn_rens$;
 -- END-VERIFY navn-rens
+
+-- BEGIN-VERIFY person-kreds-622
+-- ===== Personens kreds i ét kald (#622 trin 4, del B) =====
+-- Læser kun, bortset fra punkt 4, der rulles tilbage og springes over i en skrivebeskyttet transaktion. Indholdet bevises på opdigtede data i
+-- tests/sql/test-person-kreds-622.sh.
+DO $verify_person_kreds_622$
+DECLARE
+  v_kreds regprocedure:=to_regprocedure('public.public_person_kreds(bigint)');
+  v_hjaelp regprocedure:=to_regprocedure('public.public_person_koordinater_for(bigint[])');
+  v_f regprocedure; v_def text; v_sql text; v_ids bigint[]; v_nogle bigint[]; v_n bigint; v_id bigint; v_svar jsonb; v_skriv text:='';
+BEGIN
+  IF v_kreds IS NULL OR v_hjaelp IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — en af de to funktioner mangler'; END IF;
+  -- 1. Form og adgang.
+  FOREACH v_f IN ARRAY ARRAY[v_kreds,v_hjaelp] LOOP
+    IF NOT (SELECT p.provolatile='s' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=pg_catalog'] AND l.lanname='plpgsql'
+              FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid=v_f) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — % skal være plpgsql, STABLE og have search_path=pg_catalog',v_f;
+    END IF;
+    IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — % skal kunne kaldes af anon og authenticated og ingen andre',v_f;
+    END IF;
+  END LOOP;
+  -- Kredsen læser som kalderen og kun de tabeller, kalderen selv kan læse; den har ingen egen synlighedsregel.
+  IF (SELECT prosecdef FROM pg_proc WHERE oid=v_kreds)
+     OR (SELECT prosrc ~* 'private\.|_offentlig|current_rolle|narrative|citation' FROM pg_proc WHERE oid=v_kreds) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — public_person_kreds skal være SECURITY INVOKER uden egen synlighedsregel';
+  END IF;
+  -- Hjælpefunktionen læser private.*; samme adgangskontrol for id-listen og for stifterne, både fra den gemte tabel og fra det beregnede.
+  v_def:=pg_get_functiondef(v_hjaelp);
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid=v_hjaelp)
+     OR strpos(v_def,'t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE')=0
+     OR regexp_count(v_def,'\(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\)')<>3
+     OR regexp_count(v_def,'IF \(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\) THEN\s+v_stiftere:=')<>1
+     OR regexp_count(v_def,'>\(v_kilde,v_linje\)\s+AND \(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\)\s+ORDER BY')<>1
+     OR regexp_count(v_def,'EXIT WHEN NOT FOUND;\s+v_stiftere:=')<>1 OR regexp_count(v_def,'\mINTO k\M')<>1 OR regexp_count(v_def,'v_stiftere:=v_stiftere')<>2
+     OR strpos(v_def,'WHERE k.person_id=ANY(v_ids) AND (v_red OR public.entitet_offentlig(''person'',k.person_id))')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — public_person_koordinater_for skal være SECURITY DEFINER med gaten for både id-liste og stiftere';
+  END IF;
+  -- Indekset bag stifteropslaget: gyldigt og i præcis den orden, begge grene spørger i. Ellers sorteres hele tabellen for hver linje.
+  IF regexp_count(regexp_replace(v_def,'\mx\.','k.','g'),'ORDER BY k\.source_id,k\.legacy_line_code COLLATE "C",k\.generation_local NULLS LAST,\(k\.printed_number '
+       'IS NOT NULL\),k\.printed_number,\s+coalesce\(k\.printed_number_label,k\.printed_number::text,''''\) COLLATE "C",k\.person_id\M')<>2 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — stifterne skal findes i compareLineHead-orden i begge grene';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indexrelid=to_regclass('private.ix_person_kilde_koordinat_stifter') AND i.indisvalid AND i.indisready
+       AND NOT i.indisunique AND pg_get_indexdef(i.indexrelid)='CREATE INDEX ix_person_kilde_koordinat_stifter ON private.person_kilde_koordinat USING btree '
+         '(source_id, legacy_line_code COLLATE "C", generation_local, ((printed_number IS NOT NULL)), printed_number, '
+         'COALESCE(printed_number_label, (printed_number)::text, ''''::text) COLLATE "C", person_id) WHERE (legacy_line_code <> ''''::text)') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — indekset ix_person_kilde_koordinat_stifter mangler eller er et andet';
+  END IF;
+  -- 2. Lofter: id-listen prøves, de to i kredsen kræver data og prøves i testen.
+  BEGIN
+    PERFORM * FROM public.public_person_koordinater_for(array_fill(-1::bigint,ARRAY[601]));
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — 601 id''er blev ikke afvist';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    IF SQLERRM<>'PERSON_KREDS_STOR' THEN RAISE; END IF;
+  END;
+  PERFORM * FROM public.public_person_koordinater_for(array_fill(-1::bigint,ARRAY[600]));
+  v_def:=pg_get_functiondef(v_kreds);
+  IF strpos(v_def,'IF v_led>10 THEN RAISE EXCEPTION ''PERSON_KREDS_LED'' USING ERRCODE=''22023''; END IF;')=0
+     OR strpos(v_def,'IF cardinality(v_kreds)>600 THEN RAISE EXCEPTION ''PERSON_KREDS_STOR'' USING ERRCODE=''22023''; END IF;')=0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — kredsens lofter er ændret';
+  END IF;
+
+  -- 3. Som gæst, uden en redaktørs id fra sessionen: samme koordinater for id-listen som i det fulde svar, aldrig en række, det fulde svar ikke
+  -- har, og uden en liste præcis den første post i hver kildes linjer i det fulde svar (compareLineHead-orden). Talt med dubletter. Listen
+  -- rummer også personer, gæsten ikke kan se.
+  v_ids:=ARRAY(SELECT id FROM public.person ORDER BY id LIMIT 600);
+  v_nogle:=v_ids[1:20];
+  v_sql:=$q$WITH stifter AS MATERIALIZED (SELECT DISTINCT ON (f.source_id,f.legacy_line_code COLLATE "C") f.* FROM public.public_person_source_coordinates() f
+       WHERE f.legacy_line_code<>'' ORDER BY f.source_id,f.legacy_line_code COLLATE "C",f.generation_local NULLS LAST,(f.printed_number IS NOT NULL),
+         f.printed_number,coalesce(f.printed_number_label,f.printed_number::text,'') COLLATE "C",f.person_id)
+    SELECT count(*) FROM (
+      (SELECT * FROM public.public_person_koordinater_for($1) EXCEPT ALL SELECT * FROM public.public_person_source_coordinates())
+      UNION ALL (SELECT * FROM public.public_person_source_coordinates() f WHERE f.person_id=ANY($1) EXCEPT ALL SELECT * FROM public.public_person_koordinater_for($1))
+      UNION ALL (SELECT * FROM public.public_person_koordinater_for('{}') EXCEPT ALL SELECT * FROM stifter)
+      UNION ALL (SELECT * FROM stifter EXCEPT ALL SELECT * FROM public.public_person_koordinater_for('{}'))) d$q$;
+  SELECT id INTO v_id FROM public.person WHERE NOT public.entitet_offentlig('person',id) ORDER BY id LIMIT 1;
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  EXECUTE v_sql INTO v_n USING v_ids;
+  IF v_n=0 THEN EXECUTE v_sql INTO v_n USING v_nogle; END IF;
+  IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — koordinaterne afviger fra gæstens fulde svar (% rækker)',v_n; END IF;
+  -- Ukendt, tom og skjult person giver alle NULL.
+  IF public.public_person_kreds(NULL) IS NOT NULL OR public.public_person_kreds(-622622622) IS NOT NULL OR public.public_person_kreds(v_id) IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — en person, gæsten ikke kan se, giver et svar';
+  END IF;
+  SELECT id INTO v_id FROM public.person ORDER BY id LIMIT 1;
+  IF v_id IS NOT NULL THEN
+    v_svar:=public.public_person_kreds(v_id);
+    IF (v_svar->>'version')::int IS DISTINCT FROM 1 OR (v_svar->>'person_id')::bigint IS DISTINCT FROM v_id
+       OR NOT v_svar->'personer' @> jsonb_build_array(jsonb_build_object('id',v_id)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — kredsen mangler personen selv';
+    END IF;
+  END IF;
+  RESET ROLE;
+
+  -- 4. Det samme, mens tabellen venter på at blive bygget om.
+  IF current_setting('transaction_read_only')='on' THEN v_skriv:=' (ombygning ikke prøvet: skrivebeskyttet)';
+  ELSE
+    BEGIN
+      UPDATE private.koordinat_tilstand SET version='person-kreds-622';
+      SET LOCAL ROLE anon;
+      EXECUTE v_sql INTO v_n USING v_nogle;
+      RAISE EXCEPTION 'VERIFY_PERSON_KREDS_ROLLBACK';
+    EXCEPTION WHEN raise_exception THEN
+      RESET ROLE;
+      IF SQLERRM<>'VERIFY_PERSON_KREDS_ROLLBACK' THEN RAISE; END IF;
+    END;
+    IF v_n>0 THEN RAISE EXCEPTION 'VERIFY_FAILED: person-kreds-622 — koordinaterne afviger under ombygning (% rækker)',v_n; END IF;
+  END IF;
+  RAISE NOTICE 'OK: person-kreds-622 — kredsen læser som kalderen, koordinaterne og stifterne er dem i gæstens fulde svar, og lofterne står%',v_skriv;
+END
+$verify_person_kreds_622$;
+-- END-VERIFY person-kreds-622

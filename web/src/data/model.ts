@@ -2,7 +2,7 @@
 // → buildModel. Lean udgave af mobile/src/data/load.ts (kun det stamtræ + slægtskabsfinder
 // behøver — ikke Aux/godser/våben). Rolle-vokab: partner = forælder-par, barn = blodslægt.
 import { supabase } from '../supabase';
-import { byggPostMarkeringer, type RawPostMarkering, boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, getAll, livsdatoFelter, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet, estateKanonisk } from '@daa/core';
+import { byggPostMarkeringer, type RawPostMarkering, boernIder, byggFamilier, personVisningsnavn, buildGenCoords, buildParentsUnknown, byggBogNr, buildGeo, buildModel, collapseSameAs, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, fmtVisningsAar, getAll, livsdatoFelter, EMPTY_GEO, slaegtsrodensNavn, kanoniskeFoedenavne, godserPaaKortet, estateKanonisk } from '@daa/core';
 import { buildLineage, stamtavleSkemaOpslag } from './lineage';
 import { buildSources } from './sources';
 import { byggLinjeRaekker } from './linjeRaekker';
@@ -10,17 +10,11 @@ import { byggUdgaveModel } from './udgaver';
 import { byggErStamtavle } from './stamtavleKilder';
 import { hentSammeSomKanter, type SammeSomKant } from './sammeSomKanter';
 import { kanGaaOver, medGenforsoeg } from './genforsoeg';
-import { normalizeKoen, normalizeKonfidens, type AppModel, type AppPerson, type Db, type ParentChild, type RawEstate, type RawExtId, type RawFact, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage, type RawPlace, type RawSource, type Union } from './types';
+import { normalizeKoen, type AppModel, type AppPerson, type Db, type RawEstate, type RawExtId, type RawFact, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage, type RawPlace, type RawSource } from './types';
 import { fetchLinjeAdelsnavne } from './adelsnavn';
 import { fetchSkilsmisser } from './skilsmisser';
 import { fetchFoedenavne } from './foedenavne';
 import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from './geoDatoer';
-
-const PARTNER_ROLLER = ['partner'];
-// KUN blodslægt ('barn') bliver en forælder→barn-kant — matcher mobile/src/data/load.ts og
-// holder slægtskabsfinderen blod-baseret. adopteret_/pleje-/stedbarn (som redaktionen kan se)
-// indgår bevidst IKKE i stamtræet/finderen; de er ikke blodslægt.
-const BARN_ROLLE = 'barn';
 
 // getAll til opstartens tolerante kald: ét genforsøg efter 500 ms, hvis fejlen kan gå over (#444 §3).
 const getAllMedGenforsoeg = <T,>(hvad: string, makeQuery: Parameters<typeof getAll<T>>[0]) =>
@@ -29,28 +23,14 @@ const DATERBARE_PERSONFAKTA = new Set(['dåb', 'begravelse', 'bisættelse']);
 
 // childrenOf/parentsOf er flyttet til @daa/core (mobil-paritet, batch 6); re-eksport så web-imports er uændrede.
 export { childrenOf, parentsOf } from '@daa/core';
+// Forældreordenen bor sammen med familiebyggeren i @daa/core (#622); re-eksport af samme grund.
+export { compareParentOrder } from '@daa/core';
 
 type RawPerson = {
   id: number | string; visning_navn: string | null; visning_fuldt_navn: string | null; visning_foedt: string | null;
   visning_doed: string | null; visning_floruit?: string | null; visning_titel: string | null; koen: string | null; privat: boolean | null; levende?: boolean | null;
 };
 type RawMember = { family_id: number | string; person_id: number | string; rolle: string | null; ordinal: number | null; konfidens: string | null };
-
-// Sorterer forældre (partner-rolle-medlemmer af en familie) så far kommer før mor —
-// DAA er patrilineær, linje/nr følger mandslinjen. `ordinal` er ægteskabs-nummer
-// (1./2. ægteskab for DEN person), ikke en far/mor-markør: to forældre har typisk
-// begge ordinal=1 for deres respektive første ægteskab, så en ren ordinal-sortering
-// er vilkårlig og kan lige så godt vise mor som far i stamtræets forælder-slot.
-// Kun tie-breaker for to forældre af samme/ukendt køn. Matcher mobile/src/data/load.ts.
-export function compareParentOrder(
-  a: { person_id: number | string; ordinal: number | null },
-  b: { person_id: number | string; ordinal: number | null },
-  koenById: Record<string, string | null>,
-): number {
-  const rank = (k: string | null) => (k === 'mand' ? 0 : k === 'kvinde' ? 1 : 2);
-  const koenDiff = rank(koenById[String(a.person_id)] ?? null) - rank(koenById[String(b.person_id)] ?? null);
-  return koenDiff !== 0 ? koenDiff : (a.ordinal ?? 0) - (b.ordinal ?? 0);
-}
 
 // Returnerer Model med samme_som-alias-map (canonicalIdById) + proveniens (mergedFrom på
 // model.byId) stampet på. collapse: default true; redaktion slår FRA (collapse:false) for at slå
@@ -133,26 +113,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
   appPersons.forEach((p) => { koenById[p.id] = p.koen ?? null; });
 
   // Familie-medlemmer → unions (partner × partner) + parentChild (partner → barn).
-  const byFam: Record<string, RawMember[]> = {};
-  members.forEach((m) => { (byFam[String(m.family_id)] ??= []).push(m); });
-  const unions: Union[] = [];
-  const parentChild: ParentChild[] = [];
-  Object.keys(byFam).forEach((fid) => {
-    const mem = byFam[fid];
-    const parents = mem
-      .filter((m) => PARTNER_ROLLER.includes(String(m.rolle ?? '').toLowerCase()))
-      .sort((a, b) => compareParentOrder(a, b, koenById));
-    const children = mem
-      .filter((m) => String(m.rolle ?? '').toLowerCase() === BARN_ROLLE)
-      .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
-    if (parents.length) {
-      unions.push({ id: 'f' + fid, p1: String(parents[0].person_id), p2: parents[1] ? String(parents[1].person_id) : null, p2_name: null, year: null });
-    }
-    children.forEach((c) => {
-      const konfidens = normalizeKonfidens(c.konfidens);
-      parents.forEach((pa) => parentChild.push({ child: String(c.person_id), parent: String(pa.person_id), union: 'f' + fid, konfidens }));
-    });
-  });
+  const { unions, parentChild } = byggFamilier(members, koenById);
 
   const rawDb: Db = { persons: appPersons, unions, parentChild };
 
