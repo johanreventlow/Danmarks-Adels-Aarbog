@@ -46,6 +46,10 @@ export function kildeValgKlar(v: KildeValg, sources: SourceRow[]): boolean {
   return !(erDaaUdgave(sources, v.sourceId) && v.bogensOrd === null);
 }
 
+/** Er der angivet en kilde? Enten en bog (med »bogens ord / min vurdering« for en DAA-udgave) eller en note. */
+export const kildeErUdfyldt = (v: KildeValg, sources: SourceRow[]): boolean =>
+  kildeValgKlar(v, sources) && (v.sourceId != null || v.note.trim() !== '');
+
 const inp: CSSProperties = { fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' };
 const lbl: CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
 

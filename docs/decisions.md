@@ -323,6 +323,28 @@ kun dækket af tests.
 (»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og 1 måned + år. Dertil 1 opløst relativ dato med en
 læsefejl i dagen. I 2 påstande står den ene dato i kort form og den anden ordret.
 
+## BESLUTTET: redaktionen som ét samlet interface — etape 2-7, og læserne ser redaktionens oplysninger (#552, 2026-12-23)
+
+> Projektejerens ja 23/12. Design: [ét samlet interface](superpowers/specs/2026-12-23-redaktion-samlet-interface-design.md).
+> Afløser rækkefølgen fra 22/12. Intet er bygget endnu; reglerne gælder først, når de er i prod.
+
+**Retningen.** Ét arbejdsbord til alle slags poster, et fælles overblik og »Ret« ved linjerne på læsersiden. Menuen er Overblik, Personer,
+Godser, Steder, Billeder og Mere, med søgning altid synlig. De gamle skærme lukkes én ad gangen efter særskilt ja.
+
+**Rækkefølgen.** 2: personen. 3: overblik og ny menu. 4: godser og familier. 5: organisationer, våben, linjer og kilder. 6: uenige udgaver og
+mulige dubletter. 7: mobilens redaktion. Etape 3-7 får hver sit eget design.
+
+**Læserne ser redaktionens oplysning under bogens ord, med kilde (2c).** Ændrer 12/11, hvor redaktionens valg kun sås i navnet øverst. Bogens
+ord er uændret og står øverst. Oplysningen vises, uanset hvilken udgave læseren har valgt. Navn, fødenavn og tilnavn er undtaget.
+Redaktørens frie kildetekst vises for læserne og gennemses af projektejeren først.
+
+**En registreret kilde, der ikke er en DAA-udgave, vises som »Kilde: …« uden ⓘ.** Ændrer 1/12 for de kilder; »jf. …« gælder fortsat for DAA.
+
+**Mobilens »+ Tilføj hverv«** åbnes igen i 2e med kilde og bogens ordlyd, ikke først med resten af mobilen (ændrer 22/12).
+
+**»Sammenlign udgaver« bliver ikke et fast værktøj.** 15/11 står. Siden lukkes, når koblingerne er afklaret og publiceringen har en ny plads,
+efter særskilt ja.
+
 ## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
 
 > Projektejerens ja 22/12. Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).

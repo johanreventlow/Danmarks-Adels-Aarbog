@@ -50,7 +50,7 @@ export async function fetchRedaktionPersoner(): Promise<RedPerson[]> {
 // --- Evidens-læsning til person-editor ---
 
 // faktatype → UI-felt (omvendt af FELT_FAKTATYPE).
-const FAKTATYPE_FELT: Record<string, string> = Object.fromEntries(
+export const FAKTATYPE_FELT: Record<string, string> = Object.fromEntries(
   Object.entries(FELT_FAKTATYPE).map(([felt, ft]) => [ft, felt]),
 );
 
@@ -1085,8 +1085,9 @@ export async function fetchPersonFamilie(id: string, model: Model | null): Promi
 // Rollen redaktion spørger databasen (red_relation_oprindelse). Andre roller må ikke kalde den og afgør det som før af
 // påstandene: 'bog', når mindst én ikke er redaktørens egen (uforanderlig er ikke false), ellers 'ingen'.
 export type RelationOprindelse = 'bog' | 'redaktion' | 'ingen' | 'ukendt';
-export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string; oprindelse: RelationOprindelse; kildeTekst: string | null };
-type RawRelRow = { id: number; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null };
+export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string; oprindelse: RelationOprindelse; kildeTekst: string | null;
+  personId: string; periodType: string | null; ikkeGods: boolean };
+type RawRelRow = { id: number; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null; period_type?: string | null };
 
 const fejlBesked = (e: unknown) => (e instanceof Error ? e.message : (e as { message?: string } | null)?.message ?? e);
 
@@ -1174,13 +1175,13 @@ async function fetchEjerforholdKilder(relationIds: number[]): Promise<Map<number
 
 export async function fetchPersonRelationer(id: string, opts?: { redaktion?: boolean }): Promise<PersonRelation[]> {
   const rows = await getAll<RawRelRow>(() =>
-    supabase.from('relation').select('id,objekt_type,objekt_id,rolle,periode_raw')
+    supabase.from('relation').select('id,objekt_type,objekt_id,rolle,periode_raw,period_type')
       .eq('subjekt_type', 'person').eq('subjekt_id', Number(id))
       .in('objekt_type', ['organisation', 'estate', 'historical_event']).order('id'));
   const orgIds = rows.filter((r) => r.objekt_type === 'organisation').map((r) => r.objekt_id);
   const estIds = rows.filter((r) => r.objekt_type === 'estate').map((r) => r.objekt_id);
   const relationIds = rows.map((r) => r.id);
-  const [{ org: orgNavn, estate: estNavn }, { oprindelseAf, kilder }] = await Promise.all([
+  const [{ org: orgNavn, estate: estNavn, estateIkkeGods }, { oprindelseAf, kilder }] = await Promise.all([
     resolveOrgEstateNames(orgIds, estIds),
     (async () => {
       const oprindelseAf = await (opts?.redaktion ? oprindelseFraDatabasen(relationIds) : oprindelseAfPaastande(relationIds));
@@ -1194,7 +1195,8 @@ export async function fetchPersonRelationer(id: string, opts?: { redaktion?: boo
     let navn = `Begivenhed #${objektId}`;
     if (r.objekt_type === 'organisation') { art = 'hverv'; navn = orgNavn.get(objektId) || `#${objektId}`; }
     else if (r.objekt_type === 'estate') { art = 'gods'; navn = estNavn.get(objektId) || `#${objektId}`; }
-    return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '', oprindelse: oprindelseAf(r.id), kildeTekst: kilder.get(r.id) ?? null };
+    return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '', oprindelse: oprindelseAf(r.id), kildeTekst: kilder.get(r.id) ?? null,
+      personId: id, periodType: r.period_type ?? null, ikkeGods: art === 'gods' && estateIkkeGods.has(objektId) };
   });
 }
 
@@ -1205,7 +1207,7 @@ export type KandidatDetalje = {
   evidence: PersonEvidence;
   narrativer: PersonNarrativ[];
   familie: PersonFamilie;
-  relationer: PersonRelation[];
+  relationer: Omit<PersonRelation, 'personId' | 'periodType' | 'ikkeGods'>[]; // kandidaten er kendt; resten er til den samlede side
 };
 
 type KandidatDetaljeLoaders = {

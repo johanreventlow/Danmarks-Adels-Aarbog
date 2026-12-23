@@ -2,7 +2,7 @@
 // (linket via afklarede samme_som-relationer) til ÉN kanonisk post FØR buildModel, så
 // slægtskabs-motoren forbliver urørt. Reversibel (returnerer alias-map + proveniens) og
 // valideret (konflikter karantæneres, foldes ikke). Se spec 2026-07-02-samme-som-collapse-design.md.
-import { fmtVisningsAar, kortLivsdatoEllerAar } from './fields';
+import { vaelgDatoKilde, visningsAarFor } from './leveaar';
 import { KONFIDENS_RANK } from './types';
 import type {
   SameAsEdge,
@@ -289,19 +289,6 @@ export function validateGroups(
   return { accepted, quarantined };
 }
 
-// Leveårene ved navnet er ÉN udgaves udsagn (projektejeren 2026-11-24): den første post i coalesce-rækkefølgen
-// (kanonisk først), der siger noget om datoerne — fødsel, død eller floruit. Felterne flettes ikke enkeltvis; ellers
-// fik Siwert (id 97) »* 1500« fra én 1939-dublet og »† 1575« fra en anden, mens 2018-20 kun skriver »† efter 1575«.
-// Forudsætter, at den kanoniske post er den nyeste udgave (samme_som peger fra 1939 mod 2018-20; målt i prod 24/11:
-// ingen par peger mod en ældre udgave). Ældre udgavers datoer står fortsat på personsiden (»Kun i DAA 1939«).
-const harDatoUdsagn = (p: AppPerson): boolean =>
-  p.born != null || p.died != null || Boolean(p.foedtTekst) || Boolean(p.doedTekst) || Boolean(p.floruit);
-
-// Visningsår for den valgte post: årstal med bogens forbehold (kortLivsdato), via samme formatter som loaderen. Mangler
-// bogens tekst (ældre fixtures), bruges tallet; en side uden årstal beholder bogens tekst (»† lille«, »† ung«).
-const regenYears = (p: AppPerson): string =>
-  fmtVisningsAar(kortLivsdatoEllerAar(p.foedtTekst, p.born), kortLivsdatoEllerAar(p.doedTekst, p.died), p.floruit ?? null);
-
 // Gruppér (Task 1) → validér/karantænér (Task 2) UDEN projektion. Egen indgang fordi
 // previewSammeSom kun behøver karantænen — den fulde projektion (person-flet + kant-omskrivning)
 // er O(hele grafen) og ville være spildt arbejde pr. kandidatpar (tusindvis i SammenlignUdgaver).
@@ -343,7 +330,7 @@ export function collapseSameAs(
     // Deterministisk coalesce-rækkefølge (spec §7): kanonisk først, derefter alias'er sorteret på id
     // — så et 3+-medlems-flet giver samme resultat på tværs af loads uanset traversérings-rækkefølge.
     const others = ids.filter((id) => id !== canonId).sort().map((id) => personById.get(id)!).filter(Boolean);
-    const datoKilde = [primary, ...others].find(harDatoUdsagn) ?? primary;
+    const datoKilde = vaelgDatoKilde([primary, ...others]);
     mergedPersons.push({
       ...primary,
       born: datoKilde.born,
@@ -353,7 +340,7 @@ export function collapseSameAs(
       foedtTekst: datoKilde.foedtTekst ?? null,
       doedTekst: datoKilde.doedTekst ?? null,
       floruit: datoKilde.floruit ?? null,
-      years: regenYears(datoKilde),
+      years: visningsAarFor(datoKilde),
       title: primary.title || others.find((o) => o.title)?.title || '',
       koen: primary.koen ?? others.find((o) => o.koen)?.koen,
       privat: ids.some((id) => Boolean(personById.get(id)?.privat)), // OR

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-23 — Redaktionen kan se og rette en person på én samlet side (#552 etape 2a, web)
+
+Kun web og kun redaktionen. Ingen databaseændring. Den gamle visning er stadig den, der åbner, og læserne ser siderne som før.
+
+- »Åbn samlet« på en person viser alle udgavers oplysninger på samme linjer med bøgernes egne ord ved siden af. Er udgaverne uenige, står det
+  på linjen, og én udgave kan vises alene.
+- »Ret« på en linje spørger, hvad der er galt: vi har læst bogen forkert, redaktøren har en bedre oplysning, eller stedet er forkert.
+  »Tilføj en oplysning« lægger en ny linje til.
+- Formularen siger, hvor læserne ser rettelsen, før der gemmes. Kvitteringen kan fortryde den.
+- Familie, embeder, godser og billeder vises eller åbnes herfra, men rettes i den gamle visning. Det samme gælder, når udgaverne er uenige.
+
 ## 2026-12-23 — Personsiden henter kun personen og familien (#622 trin 4, del B, web)
 
 Personsiden hentede før hele slægten, før den kunne vise én person. Nu henter den personens kreds i ét kald. Målt lokalt med 2.000 opdigtede
