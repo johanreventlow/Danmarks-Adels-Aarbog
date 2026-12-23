@@ -39,6 +39,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .kand>div{border:1px solid var(--streg);border-radius:8px;padding:10px 14px;font-size:15px}
 .kand h4{margin:0 0 4px;font-size:13.5px;color:var(--daempet);font-weight:600}.kand strong{font:600 17px Georgia,serif}
 .kand ul{margin:6px 0 0;padding-left:18px}.kand .taler{margin-top:8px;font-weight:600;font-size:14px}
+.tidl{font-size:14px;font-weight:600;color:var(--groen)}.tidl:empty{display:none}
+.delt ul{margin:6px 0 0;padding-left:20px}
 .delt{background:var(--lys);border-radius:8px;padding:10px 14px;margin:12px 0}
 .undt{border-top:1px solid var(--streg);padding:10px 0}
 .undt .linje{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
@@ -61,7 +63,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 Svar ved at klikke; dine svar gemmes i denne browser undervejs. Når du er færdig, klikker du på <b>Hent svar</b> og sender filen videre. Intet bliver ændret i databasen, før filen er læst ind.</p>
 <p>Intet svar er valgt på forhånd. Hvor teksten peger i en bestemt retning, står det som et forslag. Den gule tekst er stedet, spørgsmålet handler om. De spørgsmål, andre afhænger af, står først;
 gør et svar et senere spørgsmål unødvendigt, står det på kortet.</p>
-<p class="under"><label>Fortsæt med en fil, du har hentet før: <input type="file" id="fil" accept="application/json,.json"></label> <span id="besked" role="status"></span></p>
+<p class="under"><label>Læs en svarfil ind, også fra et tidligere ark (dine nyeste svar beholdes): <input type="file" id="fil" accept="application/json,.json"></label> <span id="besked" role="status"></span></p>
+<div class="delt" id="sidst" hidden></div>
 <div id="liste"></div>
 <p id="tom" class="ikke" hidden>Der er ingen spørgsmål at vise med det filter, du har valgt.</p>
 </main>
@@ -160,14 +163,41 @@ function udled(ark, svar, bekraeftelser) {
   const mangler = ark.grupper.filter((g) => !bekraeftelser.includes(g.id) && g.personer.filter((m) => faerdige.has(m) && !ude.has(m)).length > 1).map((g) => g.id);
   return { tilstand: t, ude: [...ude].sort(), afledt_ude: [...afledt].sort(), spaerret, konflikter, mangler_bekraeftelse: mangler };
 }
+// To sæt svar {id: {valg, tid, binding}} til ét: det nyeste pr. id. Et slettet svar er en gravsten (valg null).
+function flet(x, y) {
+  const ud = {}, har = (o, n) => Object.prototype.hasOwnProperty.call(o, n);
+  const foer = (a, b) => a.tid !== b.tid ? a.tid < b.tid : (a.valg || "") !== (b.valg || "") ? (a.valg || "") < (b.valg || "") : a.binding < b.binding;
+  for (const i of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) ud[i] = !har(x, i) ? y[i] : !har(y, i) ? x[i] : foer(x[i], y[i]) ? y[i] : x[i];
+  return ud;
+}
 /*SLUT*/
 const { ark: ARK, sha: SHA, svar_skema: SKEMA } = JSON.parse(document.getElementById("data").textContent);
 const LAGER = "kort-ark:" + SHA;
 const ALLE = ARK.kort.flatMap((k) => k.spoergsmaal);
 const NAVN = { identitet: "Samme person / opret", doedsgrundlag: "Er personen død?", slaegt: "Slægt", navnepar: "Barn og forælder", hovedpost: "Tekst om slægten", klausul: "Ægteskab uden navn" };
-let S = { svar: {}, bekraeftelser: [], samlet: null }, gemt = true, u;
-try { const x = JSON.parse(localStorage.getItem(LAGER) || "null"); if (x && x.svar) S = { ...S, ...x }; } catch { gemt = false; }
-const gem = () => { try { localStorage.setItem(LAGER, JSON.stringify(S)); gemt = true; } catch { gemt = false; } };
+const SPM = Object.fromEntries(ALLE.map((q) => [q.id, q])), GRUPPER = Object.fromEntries(ARK.grupper.map((g) => [g.id, g])), TIDL = ARK.tidligere;
+const TOM = { svar: {}, bekraeftelser: {}, samlet: {} };
+let S = TOM, gemt = true, u;
+const ryd = (o, ok) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([i, x]) => x && typeof x === "object" && (x.valg === null || typeof x.valg === "string")
+  && Number.isSafeInteger(x.tid) && x.tid >= 0 && typeof x.binding === "string" && ok(i, x)).map(([i, x]) => [i, { valg: x.valg, tid: x.tid, binding: x.binding }]));
+const svarOk = (i, x) => !!SPM[i] && x.binding === SPM[i].binding_sha256 && (x.valg === null || SPM[i].valg.some((v) => v.valg === x.valg && !v.spaerret));
+const bekrOk = (i, x) => !!GRUPPER[i] && x.binding === i && (x.valg === null || x.valg === "ja");
+const samle = (a, b) => ({ svar: flet(a.svar, b.svar), bekraeftelser: flet(a.bekraeftelser, b.bekraeftelser), samlet: flet(a.samlet, b.samlet) });
+function lagret() {
+  try {
+    const x = JSON.parse(localStorage.getItem(LAGER) || "null") || TOM;
+    return { svar: ryd(x.svar, svarOk), bekraeftelser: ryd(x.bekraeftelser, bekrOk), samlet: ryd(x.samlet, () => true) };
+  } catch { return TOM; }
+}
+// Et andet faneblad kan have svaret siden sidst: dets svar læses og flettes ind, før der skrives, så ingen af de to kan slette den andens.
+function gem() {
+  S = samle(S, lagret());
+  try { localStorage.setItem(LAGER, JSON.stringify(S)); gemt = true; } catch { gemt = false; }
+}
+const valgAf = (id) => S.svar[id] ? S.svar[id].valg : null;
+const nyt = (gammel, valg, binding) => ({ valg, tid: Math.max(Date.now(), (gammel ? gammel.tid : 0) + 1), binding });
+function saet(id, valg) { S = { ...S, svar: { ...S.svar, [id]: nyt(S.svar[id], valg, SPM[id].binding_sha256) } }; }
+S = samle(lagret(), { ...TOM, svar: TIDL ? TIDL.svar : {}, bekraeftelser: TIDL ? TIDL.bekraeftelser : {} });
 
 function el(tag, klasse, tekst, ...boern) {
   const e = document.createElement(tag);
@@ -181,7 +211,6 @@ const bog = (t) => {
   for (const [s, m] of t.dele) p.append(m.length ? el("span", m.join(" "), s) : document.createTextNode(s));
   return [el("div", "etiket", t.overskrift), p];
 };
-function saet(id, valg) { S.svar[id] = valg; gem(); opdater(); }
 
 function kandidater(k, q) {
   if (!q.kandidater.length) return null;
@@ -218,9 +247,9 @@ function spoergsmaal(k, q) {
     el("ul", null, null, ...q.forbindelser.map((f) => el("li", null, f)))));
   if (q.forslag) s.append(el("div", "forslag", "Forslag: " + q.forslag));
   const st = el("div", "status"); st.setAttribute("role", "status");
-  const v = el("div", "valg", null, ...q.valg.map((x) => radio(q.id, x, S.svar[q.id] === x.valg, () => saet(q.id, x.valg))));
+  const v = el("div", "valg", null, ...q.valg.map((x) => radio(q.id, x, valgAf(q.id) === x.valg, () => { saet(q.id, x.valg); gem(); opdater(); })));
   v.setAttribute("role", "radiogroup"); v.setAttribute("aria-label", q.overskrift + " " + k.titel);
-  s.append(st, v);
+  s.append(el("div", "tidl"), st, v);
   return s;
 }
 function samlet(k) {
@@ -229,22 +258,22 @@ function samlet(k) {
   s.append(el("h3", null, "Dit svar for alle " + k.spoergsmaal.length + " steder"), el("div", "under", "Svaret gælder alle steder på listen. Er et sted anderledes, så vælg et andet svar ved netop det sted."));
   if (foerste.forslag) s.append(el("div", "forslag", "Forslag: " + foerste.forslag));
   const valg = el("div", "valg"); valg.setAttribute("role", "radiogroup"); valg.setAttribute("aria-label", "Fælles svar");
-  for (const v of foerste.valg) valg.append(radio("samlet", v, S.samlet === v.noegleord, () => {
-    const foer = S.samlet; S.samlet = v.noegleord;
+  for (const v of foerste.valg) valg.append(radio("samlet", { ...v, valg: v.noegleord }, false, () => {
+    const foer = S.samlet.faelles ? S.samlet.faelles.valg : null;
+    S = { ...S, samlet: { faelles: nyt(S.samlet.faelles, v.noegleord, "") } };
     for (const q of k.spoergsmaal) {
-      const nu = q.valg.find((x) => x.valg === S.svar[q.id]);
-      if (!nu || nu.noegleord === foer) S.svar[q.id] = q.valg.find((x) => x.noegleord === v.noegleord).valg;
+      const nu = q.valg.find((x) => x.valg === valgAf(q.id));
+      if (!nu || nu.noegleord === foer) saet(q.id, q.valg.find((x) => x.noegleord === v.noegleord).valg);
     }
-    gem(); tegn();
+    gem(); opdater();
   }));
   s.append(valg, el("h3", null, "Stederne"));
   for (const q of k.spoergsmaal) {
     const d = el("div", "undt"); d.dataset.q = q.id;
     const vaelg = el("select"); vaelg.setAttribute("aria-label", "Svar for " + q.titel);
     vaelg.append(new Option("Ikke besvaret", ""), ...q.valg.map((v) => new Option(v.tekst, v.valg)));
-    vaelg.value = S.svar[q.id] || "";
-    vaelg.addEventListener("change", () => { if (vaelg.value) S.svar[q.id] = vaelg.value; else delete S.svar[q.id]; gem(); opdater(); });
-    d.append(el("div", "linje", null, el("b", null, q.titel), el("span", "under", ["Post " + q.post, q.side].filter(Boolean).join(", ")), vaelg), el("div", "status"), ...q.tekster.flatMap(bog));
+    vaelg.addEventListener("change", () => { saet(q.id, vaelg.value || null); gem(); opdater(); });
+    d.append(el("div", "linje", null, el("b", null, q.titel), el("span", "under", ["Post " + q.post, q.side].filter(Boolean).join(", ")), vaelg), el("div", "tidl"), el("div", "status"), ...q.tekster.flatMap(bog));
     s.append(d);
   }
   return s;
@@ -262,18 +291,22 @@ function tegnKort(k) {
   a.append(...k.spoergsmaal.map((q) => spoergsmaal(k, q)));
   if (g) {
     const c = el("input"); c.type = "checkbox"; c.dataset.gruppe = g.id;
-    c.addEventListener("change", () => { S.bekraeftelser = c.checked ? [...new Set([...S.bekraeftelser, g.id])] : S.bekraeftelser.filter((x) => x !== g.id); gem(); opdater(); });
+    c.addEventListener("change", () => { S = { ...S, bekraeftelser: { ...S.bekraeftelser, [g.id]: nyt(S.bekraeftelser[g.id], c.checked ? "ja" : null, g.id) } }; gem(); opdater(); });
     a.append(el("div", "delt bekraeft", null, el("label", null, null, c, document.createTextNode(" Jeg har læst teksten: " + g.navne.join(" og ") + " skal alle oprettes som ægtefæller, og der bliver et ægteskab med hver af dem."))));
   }
   return a;
 }
-function tegn() {
-  const y = window.scrollY;
-  document.getElementById("liste").replaceChildren(...ARK.kort.map(tegnKort));
-  opdater(); window.scrollTo(0, y);
+function tidligereTekst(id) {
+  if (!TIDL) return "";
+  const t = TIDL.svar[id], nu = S.svar[id];
+  if (t && nu && nu.valg === t.valg && nu.tid === t.tid) return "Dit tidligere svar";
+  if (valgAf(id) !== null) return "";
+  return TIDL.aendret.includes(id) ? "Du har svaret på dette før, men noget på kortet er ændret siden. Svar igen." : TIDL.ved_ikke.includes(id) ? "Du svarede »Ved ikke« sidst." : t ? "" : "Nyt spørgsmål";
 }
+const valg_bekraeftet = (g) => !!S.bekraeftelser[g] && S.bekraeftelser[g].valg === "ja";
 function opdater() {
-  u = udled(ARK, S.svar, S.bekraeftelser);
+  const ja = (o) => Object.entries(o).filter(([, x]) => x.valg !== null), valg = Object.fromEntries(ja(S.svar).map(([i, x]) => [i, x.valg]));
+  u = udled(ARK, valg, ja(S.bekraeftelser).map(([i]) => i));
   const n = (s) => Object.values(u.tilstand).filter((x) => x[0] === s).length;
   const konflikt = new Map(u.konflikter.flatMap(([grund, kort]) => kort.map((k) => [k, ARK.konflikttekster[grund]]))), aabne = n("aaben") + n("umulig");
   const art = document.getElementById("art").value, kun = document.getElementById("kun").checked;
@@ -288,21 +321,26 @@ function opdater() {
     for (const q of k.spoergsmaal) {
       const s = a.querySelector(`[data-q="${q.id}"]`), [t, grund] = u.tilstand[q.id], st = s.querySelector(".status");
       s.classList.toggle("overfl", t === "overfloedig");
+      s.querySelector(".tidl").textContent = t === "overfloedig" ? "" : tidligereTekst(q.id);
       st.className = "status " + (t === "overfloedig" ? "ikke" : t === "umulig" || konflikt.has(k.id) ? "fejl" : "");
       const spaerret = u.spaerret[q.id] || {}, foerste = q === (k.spoergsmaal.find((x) => x.art === "identitet") || k.spoergsmaal[0]);
-      st.textContent = t === "overfloedig" ? ARK.grunde[grund] : t === "umulig" ? "Svaret passer ikke med dit svar på et andet kort. " + (ARK.spaerretekster[spaerret[S.svar[q.id]]] || "") + " Vælg et andet svar."
+      st.textContent = t === "overfloedig" ? ARK.grunde[grund] : t === "umulig" ? "Svaret passer ikke med dit svar på et andet kort. " + (ARK.spaerretekster[spaerret[valgAf(q.id)]] || "") + " Vælg et andet svar."
         : konflikt.has(k.id) && foerste ? konflikt.get(k.id) : "";
       for (const l of s.querySelectorAll("label.svar")) {
         const v = q.valg.find((x) => x.valg === l.firstChild.value), hvorfor = v && ARK.spaerretekster[spaerret[v.valg]];
+        l.firstChild.checked = l.firstChild.value === valgAf(q.id);
         l.classList.toggle("valgt", l.firstChild.checked);
         if (!v || v.spaerret) continue;
         l.classList.toggle("spaerret", !!hvorfor); l.firstChild.disabled = !!hvorfor;
         l.querySelector("span").textContent = hvorfor || v.konsekvens;
       }
-      const v = s.querySelector("select"); if (v) { v.hidden = t === "overfloedig"; v.value = S.svar[q.id] || ""; }
+      const v = s.querySelector("select"); if (v) { v.hidden = t === "overfloedig"; v.value = valgAf(q.id) || ""; }
+    }
+    if (k.type === "samlet") for (const i of a.querySelectorAll('input[name="samlet"]')) {
+      i.checked = !!S.samlet.faelles && S.samlet.faelles.valg === i.value; i.parentElement.classList.toggle("valgt", i.checked);
     }
     for (const b of a.querySelectorAll(".bekraeft")) {
-      const c = b.querySelector("input"); c.checked = S.bekraeftelser.includes(k.deler);
+      const c = b.querySelector("input"); c.checked = valg_bekraeftet(k.deler);
       b.hidden = !mangler && !c.checked; b.classList.toggle("fejl", !!mangler);
     }
   }
@@ -323,7 +361,8 @@ document.getElementById("naeste").addEventListener("click", () => {
   vaelger.value = ""; opdater(); document.getElementById("k-" + k.id).scrollIntoView();
 });
 document.getElementById("hent").addEventListener("click", () => {
-  const ud = { skema: SKEMA, ark_sha256: SHA, svar: S.svar, bekraeftelser: [...S.bekraeftelser].sort() };
+  gem(); opdater();
+  const ud = { skema: SKEMA, ark_sha256: SHA, opdigtet: ARK.opdigtet, svar: S.svar, bekraeftelser: S.bekraeftelser };
   const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(ud, null, 1)], { type: "application/json" }));
   a.download = "svar-" + SHA.slice(0, 8) + ".json"; a.click();
   const m = Object.values(u.tilstand).filter((x) => ["aaben", "umulig"].includes(x[0])).length + u.konflikter.length + u.mangler_bekraeftelse.length;
@@ -333,14 +372,35 @@ document.getElementById("fil").addEventListener("change", async (e) => {
   const b = document.getElementById("besked");
   try {
     const x = JSON.parse(await e.target.files[0].text());
-    if (x.skema !== SKEMA || x.ark_sha256 !== SHA) { b.textContent = "Filen hører til et andet ark og kan ikke bruges her."; return; }
-    const gyldig = Object.fromEntries(ALLE.map((q) => [q.id, q.valg.filter((v) => !v.spaerret).map((v) => v.valg)]));
-    S = { svar: Object.fromEntries(Object.entries(x.svar).filter(([i, v]) => gyldig[i] && gyldig[i].includes(v))), bekraeftelser: x.bekraeftelser, samlet: null };
-    gem(); tegn(); b.textContent = "Svarene er læst ind.";
-  } catch { b.textContent = "Filen kan ikke læses."; }
+    if (x.skema !== SKEMA || x.opdigtet !== ARK.opdigtet) { b.textContent = "Filen er ikke en svarfil til den her slags ark, så intet er ændret."; return; }
+    // Filen må gerne komme fra et andet ark: kun svar på kort, der er helt de samme, tages med. Intet nyere svar her bliver erstattet.
+    const ind = { svar: ryd(x.svar, svarOk), bekraeftelser: ryd(x.bekraeftelser, bekrOk), samlet: {} }, foer = S.svar;
+    const ubrugt = Object.entries(x.svar).filter(([i, y]) => y && y.valg !== null && !ind.svar[i]).length;
+    S = samle(S, ind); gem(); opdater();
+    let nye = 0, erstattet = 0, beholdt = 0;
+    for (const [i, y] of Object.entries(ind.svar)) {
+      const egen = foer[i] ? foer[i].valg : null, nu = valgAf(i);
+      if (egen === null && nu !== null) nye++; else if (egen !== null && nu !== egen) erstattet++; else if (egen !== null && y.valg !== egen) beholdt++;
+    }
+    b.textContent = `Filen er læst: ${nye} nye svar.` + (erstattet ? ` ${erstattet} af dine svar her er erstattet, fordi filens er nyere.` : "") + (beholdt ? ` ${beholdt} af dine svar her er nyere end filens og er beholdt.` : "")
+      + (ubrugt ? ` ${ubrugt} svar i filen kunne ikke bruges, fordi kortet er ændret eller ikke findes her.` : "");
+  } catch { b.textContent = "Filen kan ikke læses, så intet er ændret."; }
+  e.target.value = "";
 });
 document.getElementById("demo").hidden = !ARK.opdigtet;
-tegn();
+if (TIDL) {
+  const n = Object.keys(TIDL.svar).length, l = [`${n} af svarene er dine egne fra sidst. De er mærket »Dit tidligere svar«, og du kan ændre dem.`,
+    TIDL.aendret.length && `${TIDL.aendret.length} spørgsmål har du svaret på før, men kortet er ændret siden; svar igen.`, TIDL.ved_ikke.length && `${TIDL.ved_ikke.length} besvarede du med »Ved ikke«; de stilles igen.`,
+    TIDL.findes_ikke && `${TIDL.findes_ikke} af dine tidligere svar hører til spørgsmål, der ikke er her.`, "Sæt hak i »Kun ubesvarede« for kun at se resten."];
+  const d = document.getElementById("sidst"); d.hidden = false; d.append(...l.filter(Boolean).map((x) => el("div", null, x)));
+}
+// Svar fra et andet faneblad kommer med det samme; i Safari kan hændelsen mangle for en lokal fil, og så hentes de, når fanebladet vises igen.
+const hentLagret = () => { S = samle(S, lagret()); opdater(); };
+window.addEventListener("storage", (e) => { if (e.key === LAGER && e.newValue) hentLagret(); });
+window.addEventListener("focus", hentLagret);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) hentLagret(); });
+document.getElementById("liste").replaceChildren(...ARK.kort.map(tegnKort));
+opdater();
 </script>
 </body>
 </html>
