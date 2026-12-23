@@ -93,7 +93,7 @@ describe('beskeden om manglende oplysninger (#444 §3)', () => {
     await act(async () => { mocks.auth!('TOKEN_REFRESHED', null); });
     // Ny render med den nye adresse.
     fireEvent.click(screen.getByRole('button', { name: 'Log ind' }));
-    expect(screen.getByText('Siden findes ikke')).toBeTruthy();
+    expect(await screen.findByText('Siden findes ikke')).toBeTruthy(); // siden hentes i sin egen fil
     expect(screen.queryByText(TEKST)).toBeNull();
   });
 

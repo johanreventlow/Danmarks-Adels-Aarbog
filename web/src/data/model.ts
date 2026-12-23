@@ -85,6 +85,8 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
   return {
     ...model,
     ...(ufuldstaendig ? { ufuldstaendig } : {}),
+    // Kun her: kun hele slægten kan sige, hvilke grupper der ikke kunne foldes (kredsen kender kun poster omkring én person).
+    sammeSomKarantaene: karantaene.flatMap((q) => q.members),
     // Geo-laget er tomt (bygModel) — place+fact hentes ikke ved cold-start. loadGeo() henter dem + bygger den rigtige Geo, kaldt af
     // web-laget ved første kort-brug (Godser-kort, Slægtens kort, livsrejse-minikort).
     loadGeo: async () => {

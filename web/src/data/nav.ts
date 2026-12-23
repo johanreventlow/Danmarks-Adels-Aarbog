@@ -143,6 +143,10 @@ export function personPath(id: string): string {
 export function redaktionPersonPath(id: string): string {
   return `/redaktion/person/${encodeURIComponent(id)}`;
 }
+// Personen samlet på én side for redaktionen (#552).
+export function redaktionSamletPath(id: string): string {
+  return `${redaktionPersonPath(id)}/samlet`;
+}
 export function estatePath(id: string): string {
   return `/besiddelse/${encodeURIComponent(id)}`;
 }
