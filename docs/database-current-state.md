@@ -529,6 +529,25 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 110. Gamle tekster med et navn kan fjernes fra ændringsloggen (#783 trin 2): blokken `navn-rens` — LIVE i prod (2026-12-23)
+
+PR #853. Én kolonne, seks nye funktioner og tre erstattede. Ingen redaktionelle data er ændret, og ingen tekst er renset ved udrulningen.
+
+- **`public.red_rens_navn_i_log(bigint,text[])`** (md5 `03972d3c…`): EXECUTE kun til `authenticated`, og funktionen kræver rollen `redaktion`.
+  Fem hjælpere `private.navn_i_log_*` er lukket for alle klienter.
+- **`change_set.renset_at`**: sættet har fået fjernet tekst og kan ikke fortrydes (`FORTRYD_RENSET`). `fts` står nu på loggens udeladelsesliste
+  for `narrative`.
+- **Erstattet:** `red_fortryd_change_set` (`08aa07a1…`), `private.historik_side_json` (`2a5f9551…`) og `red_person_navn_i_log` (`7a53d365…`).
+- **Udrulning:** backup `~/.private/navn-rens/daa-prod-20261223070923-foer-navn-rens.dump`, generalprøve på en lokal kopi (blok,
+  tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, blok og verify i én transaktion på 4,3 s, hvor `change_set` var låst.
+  6773 ændringssæt og 32549 hændelser før udrulningen.
+- **Svartid på kopien** for de 25 personer med flest ændringssæt: søgning højst 1,4 s, rensning højst 1,5 s (op til 29 steder i ét kald;
+  rullet tilbage). Ikke målt i selve prod.
+- **Kontrol efter:** verify-enhederne `fortryd-d9-694`, `redaktion-etape1`, `steder-slet`, `fortryd-kaskade`, `person-navn-i-log`,
+  `creation-import-l0` og `navn-rens` er grønne i prod.
+- **Tilbagerulning:** `~/.private/navn-rens/fortryd-navn-rens.sql` i én transaktion (`psql -1`). Den afviser, når der først er renset tekst:
+  den gamle fortrydelse kender ikke `renset_at` og kunne skrive »[tekst fjernet]« ind i levende rækker.
+
 ## 109. Slægtled og bognumre gemmes færdigberegnet (#622 trin 3): blokken `slaegtled-gemt-622` — LIVE i prod (2026-12-23)
 
 PR #839. Tre afledte tabeller, fem hjælpefunktioner og triggere på 16 tabeller; ingen eksisterende data er ændret.

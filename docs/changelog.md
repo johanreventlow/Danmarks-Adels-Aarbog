@@ -2,7 +2,7 @@
 
 ## 2026-12-23 — Gamle tekster med et navn kan fjernes fra ændringsloggen før en fuld sletning (#783 trin 2, web)
 
-Databaseændring: blokken `navn-rens` (ikke i prod, da dette blev skrevet; se `docs/database-current-state.md`). Mobilen viser kun, at
+Databaseændring (PR #853): blokken `navn-rens`, i prod 2026-12-23 (`docs/database-current-state.md` §110). Mobilen viser kun, at
 en ændring ikke kan fortrydes; rensningen findes i redaktionen på web.
 
 - I »Slet helt« kan redaktøren vælge steder i ændringsloggen og fjerne hele den gamle tekst. Intet er valgt på forhånd, og hvert sted,
