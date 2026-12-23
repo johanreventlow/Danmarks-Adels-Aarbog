@@ -15,7 +15,7 @@ const TABEL: Array<[HistorikLinje, string]> = [
   [l('oplysning', 'UPDATE', 'død', null, 'død', '1760', '1761'), 'Rettede død: 1760 → 1761'],
   [l('oplysning', 'INSERT', 'titel', null, 'titel', null, 'kammerherre (1760)'), 'Tilføjede titel: kammerherre (1760)'],
   [l('oplysning', 'DELETE', 'død', null, 'død', '1760', null), 'Slettede død: 1760'],
-  [l('oplysning', 'UPDATE', 'død', null, 'død', '1760', '1760'), 'Rettede kilden til død'],
+  [l('oplysning', 'UPDATE', 'død', null, 'død', '1760', '1760'), 'Rettede død: 1760 (vises ens før og efter)'],
   [l('oplysning', 'UPDATE', 'død', null, 'død', '1760', null), 'Rettede død (var 1760)'],
   [l('oplysning', 'UPDATE', 'død', null, 'tekst', null, null), 'Rettede død: tekst ændret'],
   [l('oplysning', 'UPDATE', null, null, 'tekst', null, null), 'Rettede en oplysning: tekst ændret'],
@@ -48,7 +48,7 @@ const RETTELSER: Array<[HistorikLinje, string]> = [
   [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'tekst', null, null), 'Rettede forbindelse (Eksempelgård, ejer): tekst ændret'],
   // Selve forbindelsen rettet.
   [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'ejer', '1700', '1710'), 'Rettede forbindelse (Eksempelgård, ejer): 1700 → 1710'],
-  [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'ejer', '1700', '1700'), 'Rettede kilden til forbindelse (Eksempelgård, ejer)'],
+  [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'ejer', '1700', '1700'), 'Rettede forbindelse (Eksempelgård, ejer): 1700 (vises ens før og efter)'],
   [
     l('relation', 'UPDATE', 'ejer', 'Eksempelholm', 'ejer', 'Eksempelgård', 'Eksempelholm'),
     'Rettede forbindelse (ejer): Eksempelgård → Eksempelholm',
@@ -75,20 +75,25 @@ const DB_FORMER: Array<[HistorikLinje, string]> = [
   [l('relation', 'DELETE', 'ejer', 'en slettet post', 'ejer', 'en slettet post', null), 'Slettede forbindelse: en slettet post, ejer'],
   [l('relation', 'INSERT', null, 'Eksempelorden', 'tekst', null, null), 'Tilføjede forbindelse: Eksempelorden'],
   [l('oplysning', 'INSERT', null, null, 'tekst', null, null), 'Tilføjede en oplysning'],
-  // Kun kilden rettet: ingen værdi vises, så modparten bliver i parentesen.
-  [l('relation', 'UPDATE', 'ejer', 'Eva Eksempel', 'ejer', 'Eva Eksempel', 'Eva Eksempel'), 'Rettede kilden til forbindelse (Eva Eksempel, ejer)'],
+  // Linjen siger ikke, om det var kilden, teksten eller posten, der blev skiftet (#842).
+  [l('relation', 'UPDATE', 'ejer', 'Eva Eksempel', 'ejer', 'Eva Eksempel', 'Eva Eksempel'), 'Rettede forbindelse (ejer): Eva Eksempel (vises ens før og efter)'],
 ];
 
 // #842: koder, første placering og ens værdier.
 const ORDLYD: Array<[HistorikLinje, string]> = [
-  [l('relation', 'INSERT', 'hører_under', 'Eksempelholm', 'hører_under', null, 'Eksempelholm'), 'Tilføjede forbindelse: Eksempelholm, hører under'],
+  [l('relation', 'INSERT', 'hører_under', 'Eksempelholm', 'hører_under', null, 'Eksempelholm'), 'Tilføjede forbindelse: Eksempelholm, tilhørsforhold'],
   [l('relation', 'DELETE', 'samme_som', 'Anna Eksempel', 'samme_som', 'Anna Eksempel', null), 'Slettede forbindelse: Anna Eksempel, samme person'],
   [l('relation', 'INSERT', 'ikke_samme_som', 'Anna Eksempel', 'ikke_samme_som', null, null), 'Tilføjede forbindelse: Anna Eksempel, ikke samme person'],
   [l('relation', 'UPDATE', 'sammenlagt_i', 'Eksempelgård', 'tekst', null, null), 'Rettede forbindelse (Eksempelgård, sammenlagt): tekst ændret'],
-  [l('relation', 'UPDATE', 'hører_under', 'Eksempelholm', 'hører_under', 'Eksempelgård', 'Eksempelholm'), 'Rettede forbindelse (hører under): Eksempelgård → Eksempelholm'],
-  [l('relation', 'UPDATE', 'gren_af', null, 'rolle', 'gren_af', 'ejer'), 'Rettede forbindelse (gren af), rolle: gren af → ejer'],
+  [l('relation', 'UPDATE', 'hører_under', 'Eksempelholm', 'hører_under', 'Eksempelgård', 'Eksempelholm'), 'Rettede forbindelse (tilhørsforhold): Eksempelgård → Eksempelholm'],
+  [l('relation', 'UPDATE', 'gren_af', null, 'rolle', 'gren_af', 'ejer'), 'Rettede forbindelse (gren), rolle: gren → ejer'],
   [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'erhvervelsesmaade', null, 'knyttet_til_ejendom'), 'Rettede forbindelse (Eksempelgård, ejer), erhvervelsesmåde: nu knyttet til ejendom'],
   [l('familie', 'INSERT', 'adopteret_barn', 'Bent Eksempel', 'adopteret_barn', null, null), 'Tilføjede familieforbindelse: Bent Eksempel, adopteret barn'],
+  [l('relation', 'INSERT', 'henviser_til', 'Anna Eksempel', 'henviser_til', null, null), 'Tilføjede forbindelse: Anna Eksempel, henvisning'],
+  [l('relation', 'INSERT', 'fejlpost_af', 'Anna Eksempel', 'fejlpost_af', null, null), 'Tilføjede forbindelse: Anna Eksempel, fejlpost'],
+  [l('relation', 'INSERT', 'emne_for', 'Anna Eksempel', 'emne_for', null, null), 'Tilføjede forbindelse: Anna Eksempel, emne'],
+  [l('relation', 'INSERT', 'skabt_af', 'Anna Eksempel', 'skabt_af', null, null), 'Tilføjede forbindelse: Anna Eksempel, ophav'],
+  [l('relation', 'INSERT', 'vaaben', 'Eksempellinjen', 'vaaben', null, null), 'Tilføjede forbindelse: Eksempellinjen, våben'],
   // En rolle uden for listen (bogens embeder) vises, som den står; også ord, som ethvert objekt kender.
   [l('relation', 'INSERT', 'constructor', 'Eksempelgård', 'constructor', null, null), 'Tilføjede forbindelse: Eksempelgård, constructor'],
   // Et navn er ikke en kode, heller ikke når det ligner en.
@@ -221,7 +226,7 @@ describe('publicering uden linjer i kildens historik', () => {
   it('andre handlinger uden linjer siger, hvad der blev gjort (#842)', () => {
     const uden = (handling: string) => historikTekst(saet({ handling, linjer: [], antal_linjer: 0, poster: [post(-1)] })).overskrift;
     expect(uden('red_set_koen')).toBe('Rettede en persons køn');
-    expect(uden('red_set_story_kilder')).toBe('Rettede kilderne til en historie');
+    expect(uden('red_set_story_kilder')).toBe('Ændrede kilderne til en historie');
     expect(uden('red_saet_portraet')).toBe('Ændrede valget af portræt');
     expect(uden('red_ny_ting')).toBe('Ændring');
   });
@@ -250,7 +255,7 @@ describe('drift mod databasen', () => {
   it('hver handling har sin egen sætning uden koder', () => {
     const egne = [...HANDLINGER_MED_FORTRYD, ...HANDLINGER_UDEN_FORTRYD].filter((h) => !h.startsWith('red_publicer_'));
     expect(Object.keys(HISTORIK_HANDLINGER).sort()).toEqual(egne.sort());
-    for (const [h, tekst] of Object.entries(HISTORIK_HANDLINGER)) expect(tekst, h).toMatch(/^[A-ZÆØÅ][^_]+$/);
+    for (const [h, tekst] of Object.entries(HISTORIK_HANDLINGER)) expect(tekst, h).toMatch(/^[A-ZÆØÅ][^_ ]+ [^_]+$/);
   });
   it('hver rolle med understreg, som historikken må vise, er oversat', () => {
     const ord = schema.slice(schema.indexOf('), kendt_ord AS MATERIALIZED (', start), schema.indexOf('), bekraeftet AS MATERIALIZED (', start));

@@ -55,18 +55,18 @@ const SLAGS_NAVN: Readonly<Record<string, string>> = {
   tekst: 'tekst',
 };
 
-/** Roller og erhvervelsesmåder, der er gemt som koder. Forbindelsen ses fra begge ender, så ordet må ikke angive en retning,
- *  posten ikke har. Alt andet (bogens embeder) vises, som det står. */
+/** Roller og erhvervelsesmåder, der er gemt som koder. Forbindelsen ses fra begge ender, og linjen
+ *  siger ikke hvilken, så ordet må ikke angive en retning (»tilhørsforhold«, ikke »hører under«). Alt andet (bogens embeder) vises, som det står. */
 const KODE_ORD: ReadonlyMap<string, string> = new Map([
   ['samme_som', 'samme person'],
   ['ikke_samme_som', 'ikke samme person'],
-  ['hører_under', 'hører under'],
+  ['hører_under', 'tilhørsforhold'],
   ['sammenlagt_i', 'sammenlagt'],
-  ['gren_af', 'gren af'],
-  ['henviser_til', 'henviser til'],
-  ['fejlpost_af', 'fejlpost af'],
-  ['emne_for', 'emne for'],
-  ['skabt_af', 'skabt af'],
+  ['gren_af', 'gren'],
+  ['henviser_til', 'henvisning'],
+  ['fejlpost_af', 'fejlpost'],
+  ['emne_for', 'emne'],
+  ['skabt_af', 'ophav'],
   ['vaaben', 'våben'],
   ['adopteret_barn', 'adopteret barn'],
   ['knyttet_til_ejendom', 'knyttet til ejendom'],
@@ -86,7 +86,7 @@ function emne(l: HistorikLinje): string | null {
 function ændring(l: HistorikLinje, bool: boolean): string {
   const f = l.foer === null ? null : bool ? vaerdi(l.foer) : l.foer;
   const e = l.efter === null ? null : bool ? vaerdi(l.efter) : l.efter;
-  // Ens tekst er ikke »uændret«: det kan være to steder med samme navn.
+  // Ens tekst er ikke »uændret«: kilden, en skjult tekst eller posten bag navnet kan være skiftet; linjen siger ikke hvilken.
   if (f !== null && e !== null) return f === e ? `${f} (vises ens før og efter)` : `${f} → ${e}`;
   if (f !== null) return `var ${f}`;
   if (e !== null) return `nu ${e}`;
@@ -133,9 +133,8 @@ function oplysningRaekke(l: HistorikLinje, noun: string): string {
     const v = l.op === 'INSERT' ? l.efter : l.foer;
     return v !== null ? `${verbum(l)} ${noun}: ${v}` : `${verbum(l)} ${noun}`;
   }
-  if (l.foer !== null && l.foer === l.efter) return `Rettede kilden til ${noun}`;
-  if (l.foer !== null && l.efter !== null) return `Rettede ${noun}: ${l.foer} → ${l.efter}`;
   const d = ændring(l, false);
+  if (l.foer !== null && l.efter !== null) return `Rettede ${noun}: ${d}`;
   return d ? `Rettede ${noun} (${d})` : `Rettede ${noun}`;
 }
 
@@ -147,7 +146,6 @@ function forbindelseRaekke(l: HistorikLinje, noun: string): string {
     const tillæg = v !== null && v !== l.modpart ? ` (${v})` : '';
     return `${verbum(l)} ${noun}: ${navne}${tillæg}`;
   }
-  if (l.foer !== null && l.foer === l.efter) return `Rettede kilden til ${noun} (${navne})`;
   const d = ændring(l, false);
   if (!d) return `Rettede ${noun} (${navne})`;
   const gentaget = l.modpart === l.foer || l.modpart === l.efter;
@@ -211,7 +209,7 @@ export const HISTORIK_HANDLINGER: Readonly<Record<string, string>> = {
   red_rediger_story: 'Rettede en historie',
   red_relation: 'Tilføjede en forbindelse',
   red_ret_ejerforhold: 'Rettede et ejerforhold',
-  red_ret_ocr_felt: 'Behandlede en læsefejl fra bogen',
+  red_ret_ocr_felt: 'Tog stilling til en mulig læsefejl fra bogen',
   red_ret_ocr_paastand: 'Rettede en læsefejl fra bogen',
   red_saet_estate: 'Rettede et gods',
   red_saet_portraet: 'Ændrede valget af portræt',
@@ -224,11 +222,11 @@ export const HISTORIK_HANDLINGER: Readonly<Record<string, string>> = {
   red_set_feed_pin: 'Ændrede en redaktionel markering i feedet',
   red_set_haendelse_status: 'Ændrede en hændelses status',
   red_set_koen: 'Rettede en persons køn',
-  red_set_konklusion: 'Ændrede en konklusion',
+  red_set_konklusion: 'Bekræftede eller ændrede en konklusion',
   red_set_levende: 'Ændrede, om en person er levende',
-  red_set_media_rettigheder: 'Ændrede rettighederne til et billede',
+  red_set_media_rettigheder: 'Ændrede rettigheder eller synlighed for et billede',
   red_set_privat: 'Ændrede, om en person er privat',
-  red_set_story_kilder: 'Rettede kilderne til en historie',
+  red_set_story_kilder: 'Ændrede kilderne til en historie',
   red_set_story_status: 'Ændrede en histories status',
   red_slet_familie_link: 'Slettede en familieforbindelse',
   red_slet_medierelation_uden_evidens: 'Fjernede et billedes tilknytning',
@@ -246,9 +244,9 @@ export const HISTORIK_HANDLINGER: Readonly<Record<string, string>> = {
   red_udrens_media: 'Slettede et billede endeligt',
   red_upload_media: 'Uploadede et billede',
   red_upsert_fakta: 'Ændrede en oplysning',
-  red_upsert_narrativ: 'Ændrede en tekst',
+  red_upsert_narrativ: 'Ændrede en tekst eller dens sidetal',
   red_vaelg_foraeldre: 'Valgte, hvilke forældre der gælder',
-  sted_flyt_fakta: 'Flyttede begivenheder til et sted',
+  sted_flyt_fakta: 'Knyttede oplysninger til et sted eller stednavn',
   sted_navneform_detalje: 'Rettede detaljen til et stednavn',
   sted_opret: 'Oprettede et sted',
   sted_ret: 'Rettede et sted',
