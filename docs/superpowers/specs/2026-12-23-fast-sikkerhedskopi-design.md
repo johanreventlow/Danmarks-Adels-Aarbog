@@ -102,7 +102,7 @@ Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendel
 
 1. Luk projektets Data API, før der kommer data i det. Et nyt projekt giver ellers gæster adgang til nye tabeller.
 2. Udvidelser og roller, derefter login-data (`auth`), derefter vores egne skemaer og data. `profiles` og andre tabeller peger på login-data. `auth` og `storage` findes i forvejen i
-   et nyt projekt, så de gendannes særskilt ([Supabase](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)). Kommandoerne findes i øvelsen.
+   et nyt projekt, så de gendannes særskilt ([Supabase](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)). De præcise kommandoer fastlægges i øvelsen.
 3. `db-rls.sql` og politikkerne på `storage`. Derefter sammenlignes rettigheder og politikker med indholdslisten.
 4. Bøtten `media` oprettes som privat, og filerne lægges op.
 5. Auth-indstillinger (adresser, mail, captcha) sættes efter en liste i vejledningen; de er ikke med i en databasekopi.
