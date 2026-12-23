@@ -727,6 +727,39 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     assert not (tmp_path / "incomplete").exists()
 
 
+def test_s3_frysning_med_l1b_profiler_i_importen(inputs, tmp_path, capsys):
+    """Målekørslen 23/12: importens profilsæt er pakkens + S3's + de registrerede L1b-profiler. S3-pakken får ikke L1b-profilerne, og intet andet
+    end dem må stå der ud over."""
+    from prepare_import_chain import main
+    rendition, texts, files = inputs
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert main(["--rendition", str(rendition), "--slaegt-tekster", str(texts), "--stamtavle-sider", "2", "--import-id", IMPORT_ID,
+                 "--import-key", "test-import", *[a for slot, paths in files.items() for path in paths for a in (f"--{slot}-profil", str(path))],
+                 *l1b_profiler(tmp_path), "--ud-mappe", str(first)]) == 0
+    preview = read(first / "preview.json")
+    assert resume(first, write(tmp_path / "mentions.json", mention_export(preview)), second) == 0
+    rows = [{"noegle": {"record_key": e["noegle"]["record_key"]}, "model": "fixture", "input_sha256": "a" * 64, "forslag": [],
+             "antal_ukendte_praedikater": 0} for e in preview["elementer"] if e["dependency_class"] == "source_evidence"]
+    out = write(tmp_path / "svar.json", {"manifest_sha256": "b" * 64, "valgregel": "to-terra-sol", "runner_output": rows})
+
+    def frys(navn):
+        capsys.readouterr()
+        sha = basis_sha(second, ric.FASE2_GRUNDLAG)
+        kode = main(["--fase2-sha256", sha, "--fra", str(second), "--s3-output", str(out), "--ud-mappe", str(tmp_path / navn)])
+        return kode, capsys.readouterr().err.strip()
+
+    assert frys("frosset") == (0, "")
+    registreret = read(second / "import-profiler.json")
+    assert len(registreret) == 13
+    # S3-pakken har L1a's og S3's profiler: L1b's afgøres i deres egen pakke
+    assert read(tmp_path / "frosset" / "s3-pakke.json")["profiles"] == registreret[:11]
+    # en ekstra registrering, en manglende eller en byttet sha afvises
+    for i, forkert in enumerate(([*registreret, {"profile_id": "fremmed", "profile_sha256": "d" * 64}], registreret[:-1],
+                                 [*registreret[:-1], {**registreret[-1], "profile_sha256": "d" * 64}])):
+        write(second / "import-profiler.json", forkert)
+        assert frys(f"forkert-{i}") == (2, "FORBEREDELSE_S3_OUTPUT_UGYLDIG") and not (tmp_path / f"forkert-{i}").exists()
+
+
 @pytest.mark.parametrize("felt, vaerdi", [
     ("tilstand", "stop-frasorter-ukendt-praedikat"),
     ("praedikat_stavevarianter", {"mention.organizaton": "mention.organisation"}),
