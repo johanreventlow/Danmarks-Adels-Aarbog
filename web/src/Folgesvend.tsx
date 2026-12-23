@@ -308,8 +308,8 @@ export default function Folgesvend() {
   // Er der sat en hentning i gang (eller lykkedes den)? Falsk, når ingen side endnu har haft brug for modellen, eller den er glemt.
   const bestiltRef = useRef(false);
   const [modelGlemt, setModelGlemt] = useState(0); // tælles op, når modellen er glemt, så en side, der viser den, henter igen
-  // Slægtskabslinjens plads holdes fra første tegning, til modellen lander. Fejler den, forsvinder pladsen hos den person, der vises.
-  const [ingenLinjeFor, setIngenLinjeFor] = useState<string | null>(null);
+  // Slægtskabslinjens plads holdes fra første tegning, til modellen lander. Fejlede hentningen i baggrunden, holdes ingen plads, før der hentes igen.
+  const [baggrundFejlede, setBaggrundFejlede] = useState(false);
   // »Prøv igen« på linjen om manglende oplysninger er i gang (#444 §3).
   const [henterIgen, setHenterIgen] = useState(false);
   // Er der sat geo i gang for den viste model? (se geo-effekten nedenfor)
@@ -346,6 +346,7 @@ export default function Folgesvend() {
   const loadData = useCallback(() => {
     const gen = ++loadGenRef.current;
     setErr(null);
+    setBaggrundFejlede(false);
     setHenterIgen(false); // et igangværende »Prøv igen« er nu forældet
     bestiltRef.current = true;
     // Den rå fejl (og udviklerens RLS-hint) går til konsollen; læseren får en forklaring i ord.
@@ -363,7 +364,7 @@ export default function Folgesvend() {
     setLangsomt(false);
     setHenterIgen(false);
     setErr(null);
-    setIngenLinjeFor(null);
+    setBaggrundFejlede(false);
     setModel(null);
     setModelGlemt((n) => n + 1);
     glemKreds();
@@ -860,9 +861,9 @@ export default function Folgesvend() {
   useEffect(() => {
     if (!err || modelSynlig) return;
     setErr(null);
-    setIngenLinjeFor(sideFokus);
+    setBaggrundFejlede(true);
     bestiltRef.current = false;
-  }, [err, modelSynlig, sideFokus]);
+  }, [err, modelSynlig]);
   // Den fulde model hentes, når en side viser den, og i baggrunden til »Det er mig«, når kredsens side er vist. Efter de to effekter ovenfor,
   // så en glemt model kun hentes én gang.
   const modelIBaggrund = !!kreds && sidenVist && !!meId;
@@ -996,7 +997,7 @@ export default function Folgesvend() {
               onOpenSlaegt={(aId, bId) => findSlaegtskab(aId, bId)} />
             : mode === 'person' ? (
               visFokus && visModel && visPersonen ? (
-                <PersonSide key={visFokus} model={visModel} ramme={!!ramme} slaegtModel={model} slaegtskabVenter={!!meId && !model && ingenLinjeFor !== visFokus} focusId={visFokus} detail={ramme ? null : detail} detailError={ramme ? null : detailError}
+                <PersonSide key={visFokus} model={visModel} ramme={!!ramme} slaegtModel={model} slaegtskabVenter={!!meId && !model && !baggrundFejlede} focusId={visFokus} detail={ramme ? null : detail} detailError={ramme ? null : detailError}
                   onRetry={() => setDetailForsoeg((n) => n + 1)} onVisPerson={visPerson}
                   onFindSlaegtskab={() => findSlaegtskab(visFokus, null)}
                   onSlaegt={(s) => goToMode('about', s)}

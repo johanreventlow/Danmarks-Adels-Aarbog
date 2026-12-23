@@ -904,6 +904,40 @@ describe('slægtskabslinjens plads (opgave 9)', () => {
     expect([navn(), plads(), screen.queryByText(FEJLSIDE), screen.queryByText(LANGSOMT)]).toEqual(['Far', null, null, null]);
     expect(screen.getByText('Biografi 1')).toBeTruthy();
   });
+
+  test('baggrundshentningen fejler hos to personer: pladsen står heller ikke tom, når læseren går tilbage', async () => {
+    window.localStorage.setItem('daa_me_id', '3');
+    mocks.loadModel.mockRejectedValue(new Error('net'));
+    await start('/person/1');
+    expect(plads()).toBeNull();
+    await klik('til Mor');
+    expect([navn(), plads(), mocks.loadModel.mock.calls.length]).toEqual(['Mor', null, 2]);
+    await klik('til Far');
+    expect([navn(), plads(), mocks.loadModel.mock.calls.length]).toEqual(['Far', null, 2]);
+  });
+
+  test('baggrundshentningen fejlede, og den næste person henter igen: pladsen holdes, og linjen følger', async () => {
+    window.localStorage.setItem('daa_me_id', '3');
+    const model = udsat();
+    mocks.loadModel.mockRejectedValueOnce(new Error('net')).mockReturnValueOnce(model.p);
+    await start('/person/1');
+    await klik('til Mor');
+    expect([navn(), plads() !== null]).toEqual(['Mor', true]);
+    await model.loes(fuldModel(ALT));
+    expect([navn(), plads(), screen.queryByRole('link', { name: 'Din plads i slægten' }) !== null]).toEqual(['Mor', null, true]);
+  });
+
+  test('baggrundshentningen fejlede før logout: gæsten får pladsen fra første tegning', async () => {
+    window.localStorage.setItem('daa_me_id', '3');
+    mocks.currentSession.mockResolvedValue(MEDLEM);
+    mocks.loadModel.mockRejectedValueOnce(new Error('net'));
+    await start('/person/1');
+    expect(plads()).toBeNull();
+    mocks.fetchPersonDetail.mockReturnValue(new Promise(() => {})); // modellen bestilles først, når teksten er der
+    await haendelse('SIGNED_OUT', null);
+    await ro();
+    expect([navn(), plads() !== null, mocks.loadModel.mock.calls.length]).toEqual(['Far', true, 1]);
+  });
 });
 
 describe('startfilens tidlige svar (#622 trin 4, opgave 11): kun til en gæst', () => {
