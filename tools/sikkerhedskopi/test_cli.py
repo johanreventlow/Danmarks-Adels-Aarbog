@@ -243,7 +243,7 @@ def test_udpak(v, koer, ud_mappe, monkeypatch):
     assert len(filer) == 3
     for p in [ud_mappe, *ud_mappe.rglob("*")]:
         assert stat.S_IMODE(p.stat().st_mode) == (0o700 if p.is_dir() else 0o600)
-    assert raekke == ["tmutil", "tmutil", "sha", "age"]
+    assert [x for x in raekke if x != "sftp"] == ["tmutil", "tmutil", "sha", "age"]
     assert ["addexclusion", str(ud_mappe)] in [k["arg"] for k in v.kald("tmutil")]
 
 
@@ -252,8 +252,8 @@ def test_udpak_henter_fra_serveren(v, koer, ud_mappe):
     (v.kopier / NAVN).unlink()
     (v.kopier / (NAVN + ".json")).unlink()
     ud_mappe.mkdir()
-    rc, _, _ = koer("udpak", NAVN, str(ud_mappe))
-    assert rc == 0 and sorted(p.name for p in ud_mappe.iterdir()) == ["db.dump", "filer", "indhold.json"]
+    rc, ud, _ = koer("udpak", NAVN, str(ud_mappe))
+    assert rc == 0 and ud[0] == "BEMÆRK KUN_SERVERENS_KVITTERING: 1" and sorted(p.name for p in ud_mappe.iterdir()) == ["db.dump", "filer", "indhold.json"]
     assert stat.S_IMODE(ud_mappe.stat().st_mode) == 0o700 and not (v.kopier / NAVN).exists()
 
 
@@ -310,10 +310,11 @@ def test_udpak_ukendt_navn(v, koer, ud_mappe):
     assert not ud_mappe.exists()
 
 
-def pakke(*poster, liste=True):
-    """En krypteret pakke med de givne (navn, indhold) eller TarInfo; indholdslisten passer til db.dump."""
+def pakke(*poster, liste=True, **felter):
+    """En krypteret pakke med de givne (navn, indhold) eller TarInfo; indholdslisten passer til db.dump og dage(1)."""
     ud = io.BytesIO()
-    indhold = json.dumps({"db": {"sha256": sha(b"d"), "bytes": 1}, "filer": {}}).encode()
+    indhold = json.dumps({"navn": navn_for(dage(1)), "tid": dage(1).isoformat(),
+                          "db": {"sha256": sha(b"d"), "bytes": 1}, "filer": {}, **felter}).encode()
     with tarfile.open(fileobj=ud, mode="w") as tar:
         for post in [*poster, *([("indhold.json", indhold)] if liste else [])]:
             if isinstance(post, tarfile.TarInfo):
@@ -378,7 +379,59 @@ def test_udpak_der_ikke_kan_rydde_siger_det(v, koer, ud_mappe, monkeypatch):
 def test_udpak_uden_lokal_kvittering_bruger_serverens(v, koer, ud_mappe):
     v.koer()
     (v.kopier / (NAVN + ".json")).unlink()
-    assert koer("udpak", NAVN, str(ud_mappe))[0] == 0
+    rc, ud, _ = koer("udpak", NAVN, str(ud_mappe))
+    assert rc == 0 and ud[0] == "BEMÆRK KUN_SERVERENS_KVITTERING: 1"
+
+
+def test_udpak_hentet_fil_skal_passe_med_den_lokale_kvittering(v, koer, ud_mappe):
+    """Serveren har byttet både pakke og kvittering ud: den lokale kvittering afslører det."""
+    v.koer()
+    (v.kopier / NAVN).unlink()
+    falsk = pakke(DB, navn=NAVN)
+    (v.server / NAVN).write_bytes(falsk)
+    (v.server / (NAVN + ".json")).write_text(json.dumps(
+        {**kvit(v.server, NAVN), "sha256": sha(falsk), "bytes": len(falsk)}))
+    antal = len(v.kald("age"))
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "KVITTERING_UENIG")
+    assert len(v.kald("age")) == antal and not ud_mappe.exists()
+    (v.server / (NAVN + ".json")).unlink()  # uden serverens kvittering er det stadig den lokale, der gælder
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "KOPI_AENDRET")
+    assert len(v.kald("age")) == antal and not ud_mappe.exists()
+
+
+@pytest.mark.parametrize("felt", [{"sha256": "0" * 64}, {"bytes": 1}])
+@pytest.mark.parametrize("lokal_kopi", [True, False])
+def test_udpak_uenige_kvitteringer(v, koer, ud_mappe, felt, lokal_kopi):
+    v.koer()
+    if not lokal_kopi:
+        (v.kopier / NAVN).unlink()
+    (v.server / (NAVN + ".json")).write_text(json.dumps({**kvit(v.server, NAVN), **felt}))
+    antal = len(v.kald("age"))
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "KVITTERING_UENIG")
+    assert len(v.kald("age")) == antal and not ud_mappe.exists()
+
+
+def test_udpak_maa_gerne_afvige_i_godkendelsen(v, koer, ud_mappe):
+    v.koer()
+    (v.server / (NAVN + ".json")).write_text(json.dumps({**kvit(v.server, NAVN), "rimelig": False, "godkendt": True}))
+    rc, ud, _ = koer("udpak", NAVN, str(ud_mappe))
+    assert rc == 0 and not any(x.startswith("BEMÆRK KUN_") for x in ud)
+
+
+def test_udpak_uden_server_bruger_den_lokale_kopi(v, koer, ud_mappe):
+    v.koer()
+    v.t["sftp_nede"] = True
+    rc, ud, _ = koer("udpak", NAVN, str(ud_mappe))
+    assert rc == 0 and ud[0] == "BEMÆRK SERVER: SFTP" and (ud_mappe / "db.dump").exists()
+
+
+@pytest.mark.parametrize("felter", [{"navn": NAVN}, {"navn": None}, {"tid": dage(2).isoformat()},
+                                    {"tid": "ikke en tid"}, {"tid": None}],
+                         ids=["andet-navn", "uden-navn", "anden-tid", "vroevl", "uden-tid"])
+def test_udpak_pakken_skal_vaere_den_kopi_der_blev_bedt_om(v, koer, ud_mappe, felter):
+    navn = v.gammel(dage(1), indhold=pakke(DB, **felter))
+    stoppet(koer("udpak", navn, str(ud_mappe)), "PAKKE")
+    assert not ud_mappe.exists()
 
 
 # --- kraev-frisk -------------------------------------------------------------------------------------------------------

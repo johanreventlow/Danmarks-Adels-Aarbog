@@ -182,8 +182,27 @@ def _ny_mappe(m: Miljoe, angivet: str) -> Path:
     return mappe
 
 
-def _pak_ud(ud: BinaryIO, mappe: Path) -> None:
-    """Skriver pakkens filer i mappen og holder dem op mod pakkens indholdsliste."""
+def _udpak_kvittering(m: Miljoe, navn: str, paa_serveren: bool) -> dict:
+    """Den lokale kvittering gælder; serverens bruges kun, når der ingen gyldig lokal er (ny Mac)."""
+    her, der = _efter_navn(kopi.lokale(m)).get(navn), None
+    try:
+        der = _efter_navn(kopi.fjerne(m)).get(navn)
+    except Fejl as e:
+        if her is None or paa_serveren:
+            raise
+        print(f"BEMÆRK SERVER: {e.kode}")  # kopien og kvitteringen på maskinen er nok til at pakke ud
+    if her and der and (her.get("sha256"), her["bytes"]) != (der.get("sha256"), der["bytes"]):
+        raise Fejl("KVITTERING_UENIG", "de to kvitteringer har hver sin sha256 eller størrelse")
+    if her:
+        return her
+    if der is None:
+        raise Fejl("UKENDT_KOPI", "der er ingen gyldig kvittering til en kopi med det navn")
+    print("BEMÆRK KUN_SERVERENS_KVITTERING: 1")
+    return der
+
+
+def _pak_ud(ud: BinaryIO, mappe: Path, navn: str) -> None:
+    """Skriver pakkens filer i mappen og holder dem op mod pakkens indholdsliste, der skal være kopien `navn`s."""
     fundet: dict[str, tuple[str, int] | None] = {}
     try:
         with tarfile.open(fileobj=ud, mode="r|") as tar:
@@ -200,7 +219,10 @@ def _pak_ud(ud: BinaryIO, mappe: Path) -> None:
                     fundet[post.name] = (stroem.hex(), post.size)
         while ud.read(kopi.STYK):  # programmet skal nå at slutte, før slutkoden kontrolleres
             pass
-        ventet = kopi.ventede_filer(json.loads((mappe / "indhold.json").read_bytes()))
+        indhold = json.loads((mappe / "indhold.json").read_bytes())
+        if indhold["navn"] != navn or datetime.fromisoformat(indhold["tid"]) != _tid(navn):
+            raise ValueError  # en ægte pakke, men til en anden kopi
+        ventet = kopi.ventede_filer(indhold)
         fundet["indhold.json"] = None  # listen har ingen sum af sig selv; mangler den, fejler læsningen ovenfor
         if fundet != ventet:
             raise ValueError
@@ -224,10 +246,7 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
     lokal = m.rod / "kopier" / navn
     paa_serveren = not lokal.is_file()
     with programmer.afbrydelser():
-        k = None if paa_serveren else _efter_navn(kopi.lokale(m)).get(navn)
-        k = k or _efter_navn(kopi.fjerne(m)).get(navn)
-        if k is None:
-            raise Fejl("UKENDT_KOPI", "der er ingen gyldig kvittering til en kopi med det navn")
+        k = _udpak_kvittering(m, navn, paa_serveren)
         oprettet = not mappe.exists()
         mappe.mkdir(mode=0o700, exist_ok=True)
         try:
@@ -240,7 +259,7 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
                 raise Fejl("KOPI_AENDRET", "kopiens størrelse eller sha256 passer ikke med kvitteringen")
             with tempfile.TemporaryDirectory() as fejlmappe:  # til age's stderr, uden for den udpakkede mappe
                 programmer.laes_fra("OPLAASNING", "age", "-d", "-i", str(m.age_noeglefil), str(lokal), env=m.arv,
-                                    mappe=Path(fejlmappe), laeser=lambda ud: _pak_ud(ud, mappe))
+                                    mappe=Path(fejlmappe), laeser=lambda ud: _pak_ud(ud, mappe, navn))
             if paa_serveren:
                 lokal.unlink()
         except BaseException:
