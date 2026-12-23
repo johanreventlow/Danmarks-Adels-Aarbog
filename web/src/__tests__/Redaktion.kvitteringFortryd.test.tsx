@@ -37,7 +37,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: vi.fn(async () => []), fetchRedObjectMedia: mocks.fetchRedObjectMedia,
   fetchForaeldreUkendtMarkering: vi.fn(async () => null), fetchForaeldreSlot: vi.fn(async () => null),
   fetchBarnFamilie: vi.fn(async () => null), fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
-  fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: vi.fn(async () => []),
+  fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: async () => ({ bySource: new Map(), byNarrative: new Map() }),
   fetchEntityRecords: mocks.fetchEntityRecords, fetchLineages: mocks.fetchLineages, fetchVaabenEjere: mocks.fetchVaabenEjere,
   fetchHoererUnder: vi.fn(async () => []), fetchMediaBibliotek: mocks.fetchMediaBibliotek,
   fetchMediaAnvendelse: vi.fn(async () => ({ afbildet: [], mentions: [] })), fetchSammeSomPar: vi.fn(async () => []),

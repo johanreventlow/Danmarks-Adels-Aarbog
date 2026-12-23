@@ -34,7 +34,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchPersonFamilie: vi.fn(async () => ({ somPartner: [], somBarn: [] })), fetchPersonRelationer: vi.fn(async () => []),
   fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: vi.fn(async () => []),
   fetchForaeldreUkendtMarkering: vi.fn(async () => null), fetchForaeldreSlot: vi.fn(async () => null),
-  fetchBarnFamilie: vi.fn(async () => null), fetchPersonNarrativeRecords: vi.fn(async () => ({ records: [], legacyPublications: [] })), fetchOverviewMarks: vi.fn(async () => []),
+  fetchBarnFamilie: vi.fn(async () => null), fetchPersonNarrativeRecords: vi.fn(async () => ({ records: [], legacyPublications: [] })), fetchOverviewMarks: async () => ({ bySource: new Map(), byNarrative: new Map() }),
 }));
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
 

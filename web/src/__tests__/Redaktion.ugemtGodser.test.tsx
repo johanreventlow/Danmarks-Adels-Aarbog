@@ -17,6 +17,7 @@ vi.mock('../data/auth', () => ({
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
+  fetchOverviewMarks: async () => ({ bySource: new Map(), byNarrative: new Map() }),
   fetchPersonRelationer: vi.fn(async () => []),
   fetchRedaktionPersoner: vi.fn(async () => [{ id: '-70', navn: 'Anna Eksempel', aar: '1750-1810' }]), fetchForaeldreKonfliktAntal: vi.fn(async () => 0), fetchRedObjectMedia: vi.fn(async () => []),
   fetchSources: vi.fn(async () => [{ id: 3, titel: 'Opdigtet bog', udgave: 'Eksempeludgave', aar: 1901, slags: 'bog' }]),
