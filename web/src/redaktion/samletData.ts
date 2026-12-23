@@ -3,6 +3,7 @@
 import { physicalPersonIds, type LivsRaekke, type PublicPersonFactRow, type RedaktionsLinje, type Rettemaal } from '@daa/core';
 import { supabase } from '../supabase';
 import { fetchPersonDetail, type PersonDetailData } from '../data/public';
+import { hentFaktaDetaljer } from '../data/kortredaktoer';
 import { FAKTATYPE_FELT, fetchPersonEvidence, fetchPersonRelationer, type FeltEvidens, type Oplysning, type PersonRelation } from '../data/redaktionRead';
 import type { AppModel } from '../data/types';
 
@@ -52,6 +53,15 @@ export async function gentjekValg(maal: { personId: string; factId: string; valg
   if (!vist) return 'uaendret';
   const nu = fakta.filter((r) => String(r.fact_id) === maal.factId && String(r.assertion_id) === maal.valgtAssertionId);
   return faktaAftryk(nu, vist.faktatype) === faktaAftryk([vist], vist.faktatype) ? 'uaendret' : 'aendret';
+}
+
+/** Står faktaene stadig med det sted, og er de stadig uden præcisering? Til stedflytningen: databasen får ikke det gamle sted med. */
+export async function gentjekSted(maal: { personId: string; factId: string; stedId: number }[]): Promise<'uaendret' | 'aendret'> {
+  const ids = [...new Set(maal.map((m) => m.personId))];
+  const [evidens, detaljer] = await Promise.all([Promise.all(ids.map(fetchPersonEvidence)), hentFaktaDetaljer(maal.map((m) => m.factId))]);
+  const fakta = evidens.flatMap((e) => [...Object.values(e.felter).flat(), ...(e.ukendte ?? [])]);
+  return maal.every((m) => !detaljer.has(m.factId) && fakta.some((f) => String(f.factId) === m.factId && Number(f.stedId) === m.stedId))
+    ? 'uaendret' : 'aendret';
 }
 
 async function hentFakta(ids: string[]): Promise<PublicPersonFactRow[]> {

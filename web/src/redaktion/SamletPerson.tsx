@@ -40,7 +40,8 @@ export type SamletKontrakt = {
   /** Tæller op efter hver skrivning (også en fortrydelse): siden henter personen igen. */
   revision: number;
   /** `onKonflikt`: oplysningen er ændret imens. Svarer den sand, viser formularen det selv, og der kommer intet fejlvindue. */
-  gem: (c: Change, titel: string, valg?: { onKonflikt?: (tekst: string) => boolean }) => Promise<Gemt | undefined>;
+  /** `personId`: rækken, ændringen hører til, når emnet ikke er en person; kvitteringens »Se historik« går dertil. */
+  gem: (c: Change, titel: string, valg?: { onKonflikt?: (tekst: string) => boolean; personId?: string }) => Promise<Gemt | undefined>;
   /** Fejl kastes til formularen. */
   gemOcrFelt: (i: RetOcrFeltInput, tekst: AendringTekst) => Promise<Gemt>;
   forladSikkert: (videre: () => void) => void;

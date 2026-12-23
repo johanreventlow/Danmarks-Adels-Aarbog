@@ -10,12 +10,14 @@ import { forventetDetaljeVedFlyt } from './kortredaktoer/stedRedaktion';
 // Stedtyper, der ikke kan være et faktums sted (som i Steder-redaktionens flytning).
 const UDELAD_TYPER = new Set(['land', 'region', 'relativ_henvisning']);
 export const STEDER_HREF = '/redaktion/steder'; // Steder-redaktionen har ingen rute pr. sted
+const INGEN: string[] = [];
 
 /** Det, der er valgt i StedOgNavneform. `noegle` er de fakta, præciseringstjekket gælder: passer den ikke med valget, er det forældet. */
 export type StedValg = {
   noegle: string;
   /** undefined = læses, null = ingen, 'fejl' = kunne ikke læses, ellers den første præcisering blandt fakta. */
   praecisering: string | null | 'fejl' | undefined;
+  praeciseredeIds: string[]; // de fakta, opslaget fandt en præcisering på
   til: RegisterSted | null;
   navneform: string | null;
   klar: boolean; // et sted kan sendes
@@ -39,7 +41,7 @@ export function StedOgNavneform({ stedId, stedNavn, factIds, onVaelg }: {
   const [start] = useState(() => (stedNavn && !erRelativOrdlyd(stedNavn) ? stedNavn : ''));
   const [navneform, setNavneform] = useState(start);
   const noegle = factIds.join(',');
-  const [tjek, setTjek] = useState<{ noegle: string; svar: string | null } | null>(null);
+  const [tjek, setTjek] = useState<{ noegle: string; svar: string | null; ids: string[] } | null>(null);
   const [maal, setMaal] = useState<{ id: string; former: Navneform[] | null } | null>(null);
 
   useEffect(() => {
@@ -56,8 +58,11 @@ export function StedOgNavneform({ stedId, stedNavn, factIds, onVaelg }: {
     const ids = noegle ? noegle.split(',') : [];
     setTjek(null);
     hentFaktaDetaljer(ids).then(
-      (m) => { if (aktuel) setTjek({ noegle, svar: ids.map((id) => m.get(id)).find((d) => d != null) ?? null }); },
-      () => { if (aktuel) setTjek({ noegle, svar: 'fejl' }); },
+      (m) => {
+        const med = ids.filter((id) => m.get(id) != null);
+        if (aktuel) setTjek({ noegle, svar: med.length ? m.get(med[0])! : null, ids: med });
+      },
+      () => { if (aktuel) setTjek({ noegle, svar: 'fejl', ids: [] }); },
     );
     return () => { aktuel = false; };
   }, [noegle]);
@@ -74,6 +79,7 @@ export function StedOgNavneform({ stedId, stedNavn, factIds, onVaelg }: {
 
   // Et svar for et ældre valg af fakta gælder ikke.
   const nu = tjek?.noegle === noegle ? tjek.svar : undefined;
+  const praeciseredeIds = tjek?.noegle === noegle ? tjek.ids : INGEN;
   const udelad = useMemo(() => new Set(stedId != null ? [String(stedId)] : []), [stedId]);
   const til = tilId !== null ? register?.get(tilId) : undefined;
   const feltNavneform = navneform.trim() || null;
@@ -85,11 +91,11 @@ export function StedOgNavneform({ stedId, stedNavn, factIds, onVaelg }: {
   const aendret = tilId !== null || navneform !== start;
   // Før der tegnes: ellers står kalderens tekst og knapper et øjeblik ved siden af beskeden om præciseringen.
   useLayoutEffect(() => {
-    onVaelg({ noegle, praecisering: nu, til: til ?? null, navneform: feltNavneform, klar, aendret });
-  }, [onVaelg, noegle, nu, til, feltNavneform, klar, aendret]);
+    onVaelg({ noegle, praecisering: nu, praeciseredeIds, til: til ?? null, navneform: feltNavneform, klar, aendret });
+  }, [onVaelg, noegle, nu, praeciseredeIds, til, feltNavneform, klar, aendret]);
 
   if (typeof nu === 'string' && nu !== 'fejl') {
-    return <p>Denne oplysning har præciseringen ›{nu}‹. Skift sted i Steder-redaktionen, så præciseringen følger med.</p>;
+    return <p role="status">Denne oplysning har præciseringen ›{nu}‹. Skift sted i Steder-redaktionen, så præciseringen følger med.</p>;
   }
 
   return (

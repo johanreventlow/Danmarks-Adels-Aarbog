@@ -2219,8 +2219,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     gem: async (change, titel, valg) => {
       let nr = -1;
       const res = await run(change, titel, { refresh: false, kastKildeFejl: true, onKonflikt: valg?.onKonflikt,
-        // En ændring af et sted hører til den åbne person: uden `post` bruges den.
-        post: change.subjektType === 'person' ? { entity: 'person', id: change.subjektId } : undefined, onKvittering: (n) => { nr = n; } });
+        // Er emnet ikke en person (et sted), gælder formularens række, ellers den åbne person (uden `post`).
+        post: valg?.personId ? { entity: 'person', id: valg.personId } : change.subjektType === 'person' ? { entity: 'person', id: change.subjektId } : undefined, onKvittering: (n) => { nr = n; } });
       return res && gemtMed(nr);
     },
     // Uden om submitChange, som kvalitetsarkets handleKvSave: funktionen er ikke en Change. Fejl går til formularen.

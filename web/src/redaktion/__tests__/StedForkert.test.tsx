@@ -8,7 +8,7 @@ import type { FeltEvidens } from '../../data/redaktionRead';
 import { rpcSvar } from '../../test/rpcSvar';
 
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), currentSession: vi.fn(), loadModel: vi.fn(), hentSamlet: vi.fn(),
-  hentStedRegister: vi.fn(), hentFaktaDetaljer: vi.fn(), hentNavneformer: vi.fn() }));
+  hentStedRegister: vi.fn(), hentFaktaDetaljer: vi.fn(), hentNavneformer: vi.fn(), fetchPersonEvidence: vi.fn() }));
 vi.mock('../../supabase', () => {
   const tom: unknown = new Proxy(function kaede() {}, {
     get: (_t, p) => (p === 'then' ? (r: (v: unknown) => unknown) => r({ data: [], error: null }) : () => tom),
@@ -20,7 +20,7 @@ vi.mock('../../data/auth', () => ({ currentSession: mocks.currentSession, onAuth
 vi.mock('../../data/redaktionRead', async (o) => ({
   ...(await o<typeof import('../../data/redaktionRead')>()),
   fetchRedaktionPersoner: vi.fn(async () => ['900001', '900002'].map((id) => ({ id, navn: 'Henrik Eksempel', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false }))),
-  fetchSources: vi.fn(async () => []), fetchPersonEvidence: vi.fn(async () => ({ felter: {}, koen: null })),
+  fetchSources: vi.fn(async () => []), fetchPersonEvidence: mocks.fetchPersonEvidence,
   fetchPersonNarrativeRecords: vi.fn(async () => ({ records: [], legacyPublications: [{ legacyPublicationRef: 'eksempel-overgang', stateSha256: 'sha' }] })),
 }));
 vi.mock('../../data/kortredaktoer', async (o) => ({
@@ -39,36 +39,44 @@ import { GAMMEL, NY, detalje, model, raekke, samlet, udskudt } from './fixtur';
 
 const KIRKE = '900701', KAPEL = '900702', ANDEN = '900703';
 const NAVN: Record<string, string> = { [KIRKE]: 'Eksempelby Kirke', [KAPEL]: 'Eksempelkapel', [ANDEN]: 'Eksempelkloster' };
-const NY_FAKTUM = 900201, GL_FAKTUM = 900203;
+const NY_FAKTUM = 900201, GL_FAKTUM = 900203, EKSTRA_FAKTUM = 900205;
 
 type Sted = { sted?: string; detalje?: string | null };
-/** Fødslen i begge udgaver, hver med sit sted (null = intet sted). */
-function data(ny: Sted | null = {}, gammel: Sted | null = {}, stederUkendt = false) {
-  const par = [[NY, NY_FAKTUM, 900301, ny], [GAMMEL, GL_FAKTUM, 900303, gammel]] as const;
+/** Fødslen i begge udgaver, hver med sit sted (null = intet sted). `ekstra`: et faktum mere i den nyeste udgave. */
+function data(ny: Sted | null = {}, gammel: Sted | null = {}, stederUkendt = false, ekstra?: Sted) {
+  const par: [string, number, number, Sted | null][] = [[NY, NY_FAKTUM, 900301, ny], [GAMMEL, GL_FAKTUM, 900303, gammel]];
+  if (ekstra) par.push([NY, EKSTRA_FAKTUM, 900305, ekstra]);
   const rows = par.map(([person, fact, assertion]) => raekke(person, 'fødsel', '1702', { fact_id: fact, assertion_id: assertion }));
   const stedForFakta: StedForFakta = {};
   for (const [, fact, , s] of par) {
     if (s) stedForFakta[String(fact)] = { stedId: Number(s.sted ?? KIRKE), navn: NAVN[s.sted ?? KIRKE], detalje: s.detalje ?? null, faktatype: 'fødsel' };
   }
-  const evidens = new Map<string, FeltEvidens[]>(par.map(([person, fact, assertion]) => [person, [{
-    felt: 'foedt', faktatype: 'fødsel', factId: fact, konklusionAssertionId: assertion, uenig: false, stedId: null, stedNavn: null,
-    oplysninger: [{ assertionId: assertion, vaerdi: '1702', vaerdiTekst: null, dateRaw: '1702', kilder: [{ sourceId: 8 }], erKonklusion: true, uforanderlig: true }],
-  }]]));
+  const evidens = new Map<string, FeltEvidens[]>([[NY, []], [GAMMEL, []]]);
+  for (const [person, fact, assertion, s] of par) {
+    const sted = stedForFakta[String(fact)]?.stedId ?? (s ? Number(s.sted ?? KIRKE) : null);
+    evidens.get(person)!.push({ felt: 'foedt', faktatype: 'fødsel', factId: fact, konklusionAssertionId: assertion, uenig: false, stedId: sted, stedNavn: null,
+      oplysninger: [{ assertionId: assertion, vaerdi: '1702', vaerdiTekst: null, dateRaw: '1702', kilder: [{ sourceId: 8 }], erKonklusion: true, uforanderlig: true }] });
+  }
   const basis = detalje(rows);
   return samlet(rows, { evidens, detail: { ...basis, stederUkendt, faktaInput: { ...basis.faktaInput!, stedForFakta } } });
 }
 
 let skriv: (args: unknown) => unknown;
+let db: ReturnType<typeof data>; // det, kontrollen lige før »Gem« læser
+let fundne: number; // sæt, databasen finder for en handling, hvis svar er tabt
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   skriv = () => ({ data: null, error: null });
   mocks.rpc.mockImplementation((navn: string, args: unknown) => rpcSvar((navn === 'red_historik' ? { data: { saet: [], naeste_foer_id: null }, error: null }
-    : navn === 'red_min_handling' ? { data: { saet: [], antal: 0 }, error: null }
+    : navn === 'red_min_handling' ? { data: { saet: [], antal: fundne }, error: null }
       : navn === 'red_flyt_fakta_sted' ? skriv(args) : { data: null, error: null }) as never));
   mocks.currentSession.mockResolvedValue({ email: 'red@example.dk', role: 'redaktion', userId: 'u1' });
   mocks.loadModel.mockImplementation(async (o?: { collapse?: boolean }) => (o?.collapse === false ? null : model()));
   mocks.hentSamlet.mockResolvedValue(data());
+  db = data();
+  fundne = 0;
+  mocks.fetchPersonEvidence.mockImplementation(async (id: string) => ({ felter: { alle: db.evidens!.get(id) ?? [] }, koen: null }));
   mocks.hentStedRegister.mockResolvedValue([KIRKE, KAPEL, ANDEN].map((id) => ({ id, navn: NAVN[id], type: 'kirke', parent_id: null, lat: null, lon: null, wikidata_qid: null })));
   mocks.hentFaktaDetaljer.mockResolvedValue(new Map());
   mocks.hentNavneformer.mockResolvedValue([]);
@@ -130,14 +138,14 @@ describe('»Stedet er forkert«', () => {
     await vaelg();
     await gemNu();
     expect(flytninger()).toEqual([expect.objectContaining({ p_fact_ids: [NY_FAKTUM] })]);
-    expect(mocks.hentFaktaDetaljer.mock.calls.map((c) => c[0])).toEqual([[String(NY_FAKTUM), String(GL_FAKTUM)], [String(NY_FAKTUM)]]);
+    expect(mocks.hentFaktaDetaljer.mock.calls.map((c) => c[0])).toEqual([[String(NY_FAKTUM), String(GL_FAKTUM)], [String(NY_FAKTUM)], [String(NY_FAKTUM)]]); // valg, nyt valg, lige før »Gem«
   });
 
   test('andet_sted_ikke_med: kun mål med det forkerte sted vises, og det andet nævnes', async () => {
     mocks.hentSamlet.mockResolvedValue(data({}, { sted: ANDEN }));
     await forkertSted();
     expect(navne()).toEqual(['DAA 2018-20: 1702, Eksempelby Kirke']);
-    expect(panel().getByText('Flyttes ikke herfra: DAA 1939 står med Eksempelkloster.')).toBeTruthy();
+    expect(panel().getByText('Flyttes ikke herfra: DAA 1939 står med Eksempelkloster. Det rettes ved at vælge den udgave øverst.')).toBeTruthy();
     await vaelg();
     await gemNu();
     expect(flytninger()).toEqual([expect.objectContaining({ p_fact_ids: [NY_FAKTUM] })]);
@@ -323,4 +331,126 @@ describe('»Stedet er forkert«', () => {
     await gemNu();
     expect(flytninger()[1]).toEqual(expect.objectContaining({ p_fact_ids: [NY_FAKTUM] }));
   });
+  test('kan stederne ikke hentes igen, siges det, valget bliver, og »Hent igen« virker', async () => {
+    mocks.hentSamlet.mockResolvedValueOnce(data()).mockResolvedValueOnce(data(null, null, true)).mockResolvedValue(data());
+    skriv = () => ({ data: null, error: { message: 'PLACE_7B_LAAST: eksempel' } });
+    await forkertSted();
+    await hold('DAA 1939');
+    await vaelg();
+    await gemNu();
+    expect(await panel().findByText('Stederne kunne ikke hentes')).toBeTruthy();
+    expect(panel().queryByText(/står længere med/)).toBeNull();
+    expect(boks('DAA 1939').checked).toBe(false);
+    expect(panel().getByText(/Eksempelkapel/, { selector: 'span' })).toBeTruthy();
+    expect(gem().getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'Hent igen' })); });
+    await waitFor(() => expect(panel().queryByText('Stederne kunne ikke hentes')).toBeNull());
+    expect(boks('DAA 1939').checked).toBe(false);
+    skriv = () => ({ data: null, error: null });
+    await gemNu();
+    expect(flytninger()[1]).toEqual(expect.objectContaining({ p_fact_ids: [NY_FAKTUM], p_til: Number(KAPEL) }));
+  });
+
+  test.each([
+    ['stedet er flyttet', () => { db = data({ sted: ANDEN }); }],
+    ['der er kommet en præcisering', () => { mocks.hentFaktaDetaljer.mockResolvedValue(new Map([[String(GL_FAKTUM), 'i koret']])); }],
+  ])('tjek lige før »Gem«: %s, så intet sendes', async (_n, aendr) => {
+    await forkertSted();
+    await vaelg();
+    await klar();
+    aendr();
+    await act(async () => { fireEvent.click(gem()); });
+    expect(flytninger()).toEqual([]);
+    expect(await panel().findByText(/Oplysningen er ændret imens/)).toBeTruthy();
+    expect(mocks.hentSamlet).toHaveBeenCalledTimes(2);
+  });
+
+  test('tjek lige før »Gem«: kan det ikke læses, sendes intet, og det siges', async () => {
+    await forkertSted();
+    await vaelg();
+    mocks.fetchPersonEvidence.mockRejectedValue(new Error('netværk'));
+    await gemNu();
+    expect(panel().getByText(/kunne ikke kontrolleres, om oplysningen er ændret imens, så intet er sendt/)).toBeTruthy();
+    expect(flytninger()).toEqual([]);
+    expect(flueben().map((c) => c.checked)).toEqual([true, true]);
+  });
+
+  test('»Se historik« går til den række, der blev flyttet', async () => {
+    await forkertSted();
+    await hold('DAA 2018-20');
+    await vaelg();
+    await gemNu();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Se historik' })); });
+    // Rækkens overskrift får fokus (ankeret fjernes igen, når den har fået det).
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H3'));
+    expect(document.activeElement?.textContent).toBe('DAA 1939');
+  });
+
+  test('kender kun opslaget præciseringen, siges det, hvilken oplysning det er, og at den kan holdes ude', async () => {
+    mocks.hentFaktaDetaljer.mockImplementation(async (ids: string[]) => new Map(ids.includes(String(GL_FAKTUM)) ? [[String(GL_FAKTUM), 'i koret']] : []));
+    await forkertSted();
+    expect(navne()).toEqual(['DAA 2018-20: 1702, Eksempelby Kirke', 'DAA 1939: 1702, Eksempelby Kirke, har en præcisering']);
+    expect(panel().getByText(/Denne oplysning har præciseringen/).getAttribute('role')).toBe('status');
+    expect(panel().getByText('Fjern fluebenet ved den, der har en præcisering, så kan resten flyttes.')).toBeTruthy();
+    await hold('DAA 1939');
+    expect(panel().queryByText(/Fjern fluebenet/)).toBeNull();
+    expect(navne()[1]).toBe('DAA 1939: 1702, Eksempelby Kirke, har en præcisering'); // huskes, så den kan kendes igen
+  });
+
+  test('har linjens egne fakta to steder, vælger redaktøren det forkerte', async () => {
+    mocks.hentSamlet.mockResolvedValue(data({}, {}, false, { sted: ANDEN }));
+    db = data({}, {}, false, { sted: ANDEN });
+    await forkertSted();
+    expect(panel().queryByText(/Linjen står med Eksempel/)).toBeNull();
+    const valg = within(panel().getByRole('group', { name: 'Hvilket sted er forkert?' }));
+    expect(valg.getAllByRole('radio').map((r) => [r.closest('label')!.textContent, (r as HTMLInputElement).checked]))
+      .toEqual([['Eksempelby Kirke', false], ['Eksempelkloster', false]]);
+    expect(panel().queryByRole('button', { name: 'Gem' })).toBeNull();
+    await act(async () => { fireEvent.click(valg.getByRole('radio', { name: 'Eksempelkloster' })); });
+    expect(navne()).toEqual(['DAA 2018-20: 1702, Eksempelkloster']);
+    await vaelg();
+    await gemNu();
+    expect(flytninger()).toEqual([expect.objectContaining({ p_fact_ids: [EKSTRA_FAKTUM] })]);
+  });
+
+  test('et andet sted i en anden udgave kan rettes ved at vælge den udgave øverst', async () => {
+    mocks.hentSamlet.mockResolvedValue(data({}, { sted: ANDEN }));
+    await forkertSted();
+    expect(panel().getByText(/Det rettes ved at vælge den udgave øverst\./)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' })); });
+    fireEvent.click(within(screen.getByRole('region', { name: 'Liv' })).getByRole('button', { name: 'Ret Født' }));
+    await act(async () => { fireEvent.click(svar()); });
+    expect(panel().getByText(/Linjen står med Eksempelkloster/)).toBeTruthy();
+    expect(navne()).toEqual(['DAA 1939: 1702, Eksempelkloster']);
+  });
+
+  test('»Vælg mindst én oplysning« meldes til skærmlæseren', async () => {
+    await forkertSted();
+    await hold('DAA 1939');
+    await hold('DAA 2018-20');
+    expect(panel().getByText('Vælg mindst én oplysning.').getAttribute('role')).toBe('status');
+  });
+
+  test('svaret er tabt, men gemt: panelet lukker, så det ikke gemmes igen', async () => {
+    skriv = () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 });
+    fundne = 1;
+    await forkertSted();
+    await vaelg();
+    await gemNu();
+    await waitFor(() => expect(lukket()).toBe(true));
+    expect(flytninger()).toHaveLength(1);
+  });
+
+  test('svaret er tabt, og intet er fundet: valget bliver, og intet påstås gemt', async () => {
+    skriv = () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 });
+    await forkertSted();
+    await hold('DAA 1939');
+    await vaelg();
+    await gemNu();
+    expect(await screen.findByText('Vi ved ikke, om ændringen er gemt')).toBeTruthy();
+    expect(lukket()).toBe(false);
+    expect(boks('DAA 1939').checked).toBe(false);
+    expect(screen.queryByTestId('kvittering-tekst')).toBeNull();
+  });
+
 });
