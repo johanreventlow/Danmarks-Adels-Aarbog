@@ -480,9 +480,26 @@ importen kan stadig fortrydes; det er kun databaseændringen, der er låst fast.
    (trin 7) og ja'et i punkt 1.
    På en lokal kopi åbner kædens flag `--lokal-kopi` dem uden at røre konstanterne. Kopiens kædemappe bruges aldrig i prod: den rigtige import starter i en ny mappe, og kæden afviser den gamle med
    `KAEDE_FROSSEN_AFVIGER`.
-3. **`ANALYZE` før `import_daekning`:** kør `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh <maal> analyze --jeg-mener-det`, når kæden har indlæst kilden, og før dækningen beregnes første gang. Lige efter en
-   indlæsning (eller en restore) mangler databasen tal om tabellerne, og dækningen kan da stå i mange minutter. Kommandoen ændrer ingen data og kan køres igen. Gælder også på kopien i importens generalprøve,
-   hvor målet er `lokal:<kopiens navn>`.
+3. **`ANALYZE` før dækningen.** Databasen gemmer tal om, hvor store tabellerne er. Er de forkerte lige efter en stor indlæsning, kan dækningskontrollen (`red_import_daekning`,
+   som `red_import_skrevet` også kører) gå i stå og ramme prods grænse på 2 minutter. `ANALYZE` retter tallene og ændrer ingen data. Det skal ske her i kæden:
+
+   | Hvornår | Hvem gør det |
+   |---|---|
+   | Lige efter en kopi er gendannet, før kæden startes på den | Dig: `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh lokal:<kopiens navn> analyze --jeg-mener-det`. Også før målinger |
+   | Når ægtefællerne og fakta er skrevet (S6 og S7), lige før trinnet `daekning` | Kæden selv, hver gang den når trinnet med `--apply` (`rygrad_analyse.sql`, de 14 tabeller bag dækningen). Stopper den med `KAEDE_ANALYSE_FEJL`, er intet målt |
+   | Sidste trin, `skrevet`, regner dækningen igen efter familier og medlemskaber (S8). Kæden kører ikke `ANALYZE` en gang til | Normalt ingen: tallene fra trinnet `daekning` er gode nok. Stopper trinnet på tidsgrænsen, så dig: samme kommando som øverst (i prod med målet `prod`), og start kæden igen |
+   | Før dækningen kaldes uden om kæden eller i en tør kørsel | Dig: samme kommando |
+
+   Målt på den opdigtede testimport (`tests/sql/import-kontrol/udvaelg-opsaet.sql`, 23/12, prods tidsgrænse på 120 sekunder; tid for den største af testens importer):
+
+   | Databasens tal om tabellerne | Uden `ANALYZE` | Efter `ANALYZE` |
+   |---|---|---|
+   | Aldrig målt | 0,7 s | 0,3-0,5 s |
+   | Tømt med `VACUUM`, før importen blev lagt ind | 1,3 s | 0,5 s |
+   | Målt til nul rækker, mens en indlæsning blev rullet tilbage eller endnu ikke var færdig | afbrudt efter 120 s | 0,2 s |
+
+   Den sidste linje er den farlige, og den afhænger ikke af importens størrelse: også testens lille import med 46 linjer blev afbrudt (0,03 s efter `ANALYZE`). Bliver dækningen afbrudt af
+   tidsgrænsen, er intet ændret: kør `ANALYZE`, og prøv igen.
 
 Hvorfor den låses: uden blokken bliver en kandidatkørsel fra importen (`generator_version LIKE 'import-gate-%'`) kildens nyeste, så stikprøvevagten i `red_afgoer_source_persona` og
 undtagelsesarkets rækker er åbne igen. Kørslerne skulle fjernes først, men **hvordan det gøres på prod, er ikke afklaret:** tabellen er append-only, og en almindelig `DELETE` afvises med
@@ -512,7 +529,7 @@ Kun før den første kandidatkørsel (8.4), og kun efter projektejerens ja. File
 | `L1B_RESTER_FORTRYD_DATA` | Der findes en kandidatkørsel (8.4), eller en åben import (`forberedt` eller `delvist skrevet`) har rækker, de gamle funktioner ville behandle forkert: en ubundet persona med identitet `klynge` (medlem) eller `kort_samme`, en ubundet ægtefælle med `ny_person`, hvis vielser ikke alle har »ja«, eller en ubundet persona, hvis eneste årstal er uafklarede. Bind dem, eller fortryd importen først. `aegteskab`-rækkerne selv spærrer ikke |
 | `55P03` | En registrering var i gang. Filen holder låsen på de to tabeller til commit, så intet kan komme imellem. Prøv igen |
 
-- **Rækkefølge:** skal også selve L1b rulles tilbage, køres denne fil FØRST. `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner de gamle `begin_import_kerne`, `import_fortryd_saet`, `import_fortryd_personer`,
+- **Rækkefølge:** er blokken `import-maaling` i basen, rulles den tilbage før denne ([runbook](2026-12-23-7b-maaling-ddl.md) afsnit 4). Skal også selve L1b rulles tilbage, køres denne fil dernæst, før L1b's. `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner de gamle `begin_import_kerne`, `import_fortryd_saet`, `import_fortryd_personer`,
   `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule`, `red_apply_reimport_spouse_create`, `person_from_persona_grundlag`, `persona_aar_og_faktum`
   og `person_purge_preview_fra_plan` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
 - En vielse, der er uafgjort i en åben kørsel, kan først afgøres, når blokken er i basen igen.

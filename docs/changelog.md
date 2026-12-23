@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-23 — Importen af nye slægter finder bogens børn (7b)
+
+Databaseændring (PR #864): blokken `import-maaling`, i prod 2026-12-23 (`docs/database-current-state.md` §112). Læsere og redaktører mærker intet.
+
+- Skriver bogen »2 børn« uden at nævne køn, bliver forældreparret ikke længere afvist.
+- Importen finder nu det sted i bogteksten, hvor børnene nævnes, og stopper, hvis stedet ikke er entydigt.
+- En kontrol, der kunne få importens tilladelse til at udløbe, er blevet meget hurtigere og giver samme svar.
+
 ## 2026-12-23 — »Bekræft samme« på telefonen kobler den rigtige vej (#860 R39-03)
 
 - Telefonens »Sammenlign udgaver« lagde altid den valgte udgaves person ind under den anden. Nu lægges den ældre udgaves person ind under den

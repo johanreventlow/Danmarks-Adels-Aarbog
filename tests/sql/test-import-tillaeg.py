@@ -572,8 +572,8 @@ def forloeb_huller(b, t0, tmp):
     """»Gift med NN« uden forslag, en slægtstekst uden persona og to alternative ægtefæller på én markør."""
     print("dækningshuller før hovedgodkendelsen", flush=True)
     k = Kaede(b.kopi(t0, "hul"), tmp / "hul", "huller")
-    for barn, foraelder in (("gb", "gn"), ("ab", "al")):   # børnene af postens klausul »En datter.«
-        fra, til = psql(k.db, f"SELECT char_from||' '||char_to FROM private.source_observation WHERE id='{k.poster[foraelder]['clauses'][2]}'").split()
+    for barn, foraelder in (("gb", "gn"), ("ab", "al")):   # børnene af »En datter« i postens klausul »En datter.«; spændet er målt i postens tekst (som eksporten)
+        fra, til = psql(k.db, f"SELECT post_char_from||' '||post_char_to-1 FROM private.source_observation WHERE id='{k.poster[foraelder]['clauses'][2]}'").split()
         k.par.append({"art": "foraeldre_par", "noegle": f"{k.poster[barn]['key']}:{k.poster[foraelder]['key']}", "vaerdi": {
             "input_sha256": "a" * 64, "konfidens": "sikker", "kuld": None, "klausuler": [{"occurrence_key": k.poster[foraelder]["occurrence_key"], "char_from": int(fra),
                 "char_to": int(til), "ref": {"count": 1, "gen_local": None, "gen_through": None, "nr_from": None, "nr_to": None, "section": None, "sex": "kvinde",

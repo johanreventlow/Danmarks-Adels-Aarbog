@@ -4209,7 +4209,7 @@ DO $test$
 DECLARE s jsonb; v_pers jsonb;
 BEGIN
   s:=pg_temp.pf_scenarie(1,0,true,pg_temp.fm_extra());
-  v_pers:=pg_temp.fk_personer(s,'fm1-s5',ARRAY['fm-c1','fm-c2','fm-c3','fm-c4','fm-c5','fm-c6','fm-c7','fm-c9','fm-c12','fm-c16','fm-c17','fm-a','fm-b','fm-c','fm-d','fm-f','fm-v','fm-n','fm-m','fm-w','fm-p','fm-qq','fm-rr']);
+  v_pers:=pg_temp.fk_personer(s,'fm1-s5',ARRAY['fm-c1','fm-c2','fm-c3','fm-c4','fm-c5','fm-c6','fm-c7','fm-c9','fm-c12','fm-c16','fm-c17','fm-c18','fm-c19','fm-c20','fm-a','fm-b','fm-c','fm-d','fm-f','fm-v','fm-n','fm-m','fm-w','fm-p','fm-qq','fm-rr','fm-l','fm-s']);
   -- B37m: tre personaer bindes direkte til prod-personer uden for importens skriveliste (hovedperson, barn, ægtefælle).
   INSERT INTO private.source_persona_identity(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
   VALUES ((s#>>'{records,fm-pp,persona}')::uuid,-990061,'accepted',1,'{"fixture":"prod"}',gen_random_uuid(),'Test',now()),
@@ -4257,6 +4257,21 @@ BEGIN
   PERFORM pg_temp.rygrad_tjek('par_ref_objektform',private.foraeldre_par_vaerdi_ok(v_par)
     AND NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref}','"to børn"'))
     AND NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref}',(v_par#>'{klausuler,0,ref}')||'{"tekst":"Børn"}')));
+  -- import-maaling: ref er relation_child_ref's egen form. »2 børn« giver sex null; et afsnitstal som tekst. Andet end tekst og null afvises stadig, og
+  -- feltet skal være der.
+  PERFORM pg_temp.rygrad_tjek('par_ref_sex_null_som_eksporten',
+    private.relation_child_ref('2 børn: femte slægtled, II, nr. 4-5')->'sex'='null'::jsonb
+    AND private.relation_child_ref('2 børn: femte slægtled, II, nr. 4-5')->>'section'='II'
+    AND private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref}',private.relation_child_ref('2 børn: femte slægtled, II, nr. 4-5')))
+    AND private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref}',private.relation_child_ref('Datter: femte (tolvte) slægtled, nr. 4'))));
+  PERFORM pg_temp.rygrad_tjek('par_ref_sex_andet_afvist',
+    NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,sex}','1'))
+    AND NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,sex}','true'))
+    AND NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,sex}','{}'))
+    AND NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,sex}','["mand"]'))
+    AND NOT private.foraeldre_par_vaerdi_ok(v_par#-'{klausuler,0,ref,sex}')
+    AND NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,count}','null'))
+    AND NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,uncertain}','null')));
 END $test$;
 
 -- Afvisninger før noget skrives. persona_ubundet_afvist: hovedpersonen fm-u har ingen identitet. vielse_uden_familie_raekke_afvist:
@@ -4374,6 +4389,78 @@ BEGIN
     AND (SELECT count(*) FROM public.family_member WHERE family_id=v_fam AND rolle='partner')=1
     AND (SELECT ordinal FROM public.family_member WHERE family_id=v_fam AND rolle='partner') IS NULL
     AND (SELECT count(*) FROM public.family_member WHERE family_id=v_fam AND rolle='barn' AND person_id=((v_pers->>'fm-c4')::bigint))=1);
+END $test$;
+
+-- import-maaling: børneklausulen er et udsnit af databasens hele afsnit, målt i forekomstens tekst. fm-l's afsnit har tre kulds henvisninger, og
+-- posten har tre klausuler; spændet er kuld II's. fm-s's spænd begynder med mellemrummet mellem to klausuler, som eksportens mønster gør.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fm_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_pers jsonb:=(SELECT v FROM fm_ctx WHERE navn='pers');
+  c_udsnit constant text:='2 børn: femte (tolvte) slægtled, II, nr. 4–5'; c_mellemrum constant text:=' Søn: femte slægtled, nr. 7';
+  p jsonb:=pg_temp.fm_payload(s,'fm-l',0,ARRAY['fm-c18','fm-c19'],1,p_udsnit=>c_udsnit); p2 jsonb:=pg_temp.fm_payload(s,'fm-s',0,ARRAY['fm-c20'],1,p_udsnit=>c_mellemrum);
+  v_kl uuid:=(s#>>'{records,fm-l,clauses,1}')::uuid; v_kl2 uuid:=(s#>>'{records,fm-s,clauses,1}')::uuid; v_occ uuid; v_occ2 uuid; v_id uuid; v_navn text;
+  v_cf integer:=(p#>>'{boerneklausul,char_from}')::integer; v_ct integer:=(p#>>'{boerneklausul,char_to}')::integer; v_help uuid; v_run uuid;
+BEGIN
+  SELECT occurrence_id INTO v_occ FROM private.source_observation WHERE id=v_kl;
+  SELECT occurrence_id,parent_observation_id,extraction_run_id INTO v_occ2,v_help,v_run FROM private.source_observation WHERE id=v_kl2;
+  PERFORM pg_temp.rygrad_tjek('fixture_ligner_bogen',
+    (SELECT count(*) FROM private.clause_observation_current WHERE occurrence_id=v_occ)=3
+    AND (SELECT count(*) FROM private.source_observation o,regexp_matches(o.verbatim_text,'slægtled','g') WHERE o.id=v_kl)=3
+    AND (SELECT o.post_char_from<v_cf AND o.post_char_to>v_ct AND o.char_from=o.post_char_from+1000 FROM private.source_observation o WHERE o.id=v_kl)
+    AND (p2#>>'{boerneklausul,char_from}')::integer=(SELECT post_char_from-1 FROM private.source_observation WHERE id=v_kl2));
+  -- Hjælperen: den ene omsluttende klausul; et spænd hen over to klausuler, uden for teksten eller kun mellemrum giver ingen.
+  PERFORM pg_temp.rygrad_tjek('klausul_opslag',
+    (SELECT array_agg(k.observation_id) FROM private.boerneklausul_observation(v_occ,v_cf,v_ct) k WHERE k.samme_tekst)=ARRAY[v_kl]
+    AND (SELECT array_agg(k.observation_id) FROM private.boerneklausul_observation(v_occ2,(p2#>>'{boerneklausul,char_from}')::integer,
+           (p2#>>'{boerneklausul,char_to}')::integer) k WHERE k.samme_tekst)=ARRAY[v_kl2]
+    AND NOT EXISTS (SELECT 1 FROM private.boerneklausul_observation(v_occ,0,v_ct))
+    AND NOT EXISTS (SELECT 1 FROM private.boerneklausul_observation(v_occ,v_cf,100000))
+    AND NOT EXISTS (SELECT 1 FROM private.boerneklausul_observation(v_occ,v_ct,v_cf))
+    AND NOT EXISTS (SELECT 1 FROM private.boerneklausul_observation(v_occ,-1,v_ct))
+    AND NOT EXISTS (SELECT 1 FROM private.boerneklausul_observation(v_occ2,(p2#>>'{boerneklausul,char_from}')::integer,(p2#>>'{boerneklausul,char_from}')::integer+1)));
+  -- Ingen omsluttende klausul: et spænd hen over to klausuler, og renditionens offsets (det gamle opslags koordinater).
+  PERFORM pg_temp.fm_koer(v_imp,'k-hen-over-to-klausuler',jsonb_build_array(jsonb_set(p,'{boerneklausul,char_from}','0')),'FAMILY_CREATE_KLAUSUL_UKENDT');
+  PERFORM pg_temp.fm_koer(v_imp,'k-renditionens-offsets',jsonb_build_array(jsonb_set(jsonb_set(p,'{boerneklausul,char_from}',to_jsonb(v_cf+1000)),
+    '{boerneklausul,char_to}',to_jsonb(v_ct+1000))),'FAMILY_CREATE_KLAUSUL_UKENDT');
+  -- Flere omsluttende klausuler (en anden observation af samme forekomst med sit eget klausulsæt) og en anden tekst på stedet: elementet stopper.
+  -- Begge tilstande bygges i en undertransaktion, der rulles tilbage.
+  BEGIN
+    INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,extraction_run_id)
+      SELECT occurrence_id,'person_post',page_from,page_to,char_from,char_to,verbatim_text,quality_status,'fixture-anden',extraction_run_id
+        FROM private.source_observation WHERE id=v_help RETURNING id INTO v_id;
+    INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,
+        extraction_run_id,parent_observation_id,post_char_from,post_char_to,clause_ordinal,clause_classification,clause_flags,clause_set_seq)
+      SELECT occurrence_id,'clause',page_from,page_to,char_from,char_to,verbatim_text,quality_status,'clause_segment_v1',extraction_run_id,v_id,0,
+             char_length(verbatim_text),1,'record_text','[]'::jsonb,1 FROM private.source_observation WHERE id=v_help;
+    PERFORM pg_temp.fm_koer(v_imp,'k-to-klausuler',jsonb_build_array(p2),'FAMILY_CREATE_KLAUSUL_FLERTYDIG');
+    RAISE EXCEPTION 'rul tilbage';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'rul tilbage' THEN RAISE; END IF;
+  END;
+  BEGIN
+    SET LOCAL session_replication_role=replica;
+    UPDATE private.source_record_occurrence SET verbatim_text=overlay(verbatim_text placing 'Datt' FROM strpos(verbatim_text,'Søn:') FOR 4) WHERE id=v_occ2;
+    SET LOCAL session_replication_role=origin;
+    PERFORM pg_temp.fm_koer(v_imp,'k-anden-tekst',jsonb_build_array(p2),'FAMILY_CREATE_KLAUSUL_TEKST');
+    RAISE EXCEPTION 'rul tilbage';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'rul tilbage' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('klausul_afvisninger_skrev_intet',pg_temp.fm_familie(v_imp,pg_temp.fm_element(p)) IS NULL
+    AND pg_temp.fm_familie(v_imp,pg_temp.fm_element(p2)) IS NULL);
+  -- De to rigtige elementer: fortolkningen citerer netop den omsluttende klausul, ref er henvisningens, og bindingen er gyldig.
+  PERFORM pg_temp.fm_koer(v_imp,'k-udsnit',jsonb_build_array(p,p2));
+  FOREACH v_navn IN ARRAY ARRAY['fm-l','fm-s'] LOOP
+    PERFORM pg_temp.rygrad_tjek('udsnit_binder_den_omsluttende_klausul '||v_navn,(
+      SELECT count(*)=1 AND bool_and(ic.status='accepted' AND io.observation_id=CASE v_navn WHEN 'fm-l' THEN v_kl ELSE v_kl2 END
+               AND ic.value->'ref'=private.relation_child_ref(CASE v_navn WHEN 'fm-l' THEN c_udsnit ELSE c_mellemrum END)
+               AND private.relation_binding_state_sha256(ic.id)=pr.evidence->>'state_sha256')
+        FROM private.interpretation_current ic
+        JOIN private.interpretation_observation io ON io.interpretation_id=ic.id AND io.evidence_role='supporting'
+        JOIN private.interpretation_promotion pr ON pr.interpretation_id=ic.id
+       WHERE ic.predicate='relation.child'
+         AND (ic.decision_evidence->>'family_id')::bigint=pg_temp.fm_familie(v_imp,pg_temp.fm_element(CASE v_navn WHEN 'fm-l' THEN p ELSE p2 END))));
+  END LOOP;
+  PERFORM pg_temp.rygrad_tjek('udsnit_boern_i_familien',(SELECT array_agg(person_id ORDER BY person_id) FROM public.family_member
+      WHERE rolle='barn' AND family_id=pg_temp.fm_familie(v_imp,pg_temp.fm_element(p)))
+    =(SELECT array_agg((v_pers->>x)::bigint ORDER BY (v_pers->>x)::bigint) FROM unnest(ARRAY['fm-c18','fm-c19']) x));
 END $test$;
 
 -- flere_aegteskaber_uden_kuld_eneforaelder: fm-b har to ægteskaber, og barnets par har ingen kuld: barnet står i en eneforælderfamilie

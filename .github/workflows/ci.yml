@@ -674,6 +674,7 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg_fortryd -f tests/sql/test-import-fortryd.sql
           # 7b L1b-rester (b): det hurtige vindue mod den gamle krop som reference, og tidsgrænsen på stor skala.
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-import-vindue-hurtig.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-binding-gaeldende.sql
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner-fortryd.sh ci_fortryd_sessioner
           # 7b L1b PR 3 Task 15b fix 1 (N4): to-sessionstest med rigtige redaktørwritere mod en committet aktivering og skjul (egne baser ci_to_sessioner_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner.sh ci_to_sessioner
@@ -996,6 +997,10 @@ jobs:
       - name: Personens kreds · samme rækker som den fulde model, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
+      - name: Opgradering fra prods skema (import-maaling · røde og grønne tests, før-kontrol, DDL-fortryd, bevis og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # 754e3763 = main efter PR #858: prods SQL efter 23/12 §111 (person-kreds-622). Kører også test-binding-gaeldende.sql.
+        run: bash tests/sql/test-import-maaling-upgrade.sh ci_maaling 754e37634a2be7fb5b18358a121fd5d84d266705
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

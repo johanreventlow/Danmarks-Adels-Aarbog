@@ -26964,6 +26964,9 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog 
        AND (NOT r.requires_persona_identity
             OR (i.canonical_person_id IS NOT NULL AND f.subjekt_type='person' AND f.subjekt_id=i.canonical_person_id))
        AND private.binding_value_matches(r.value_kind,cur.value,a.vaerdi_tekst,a.date_raw)
+       -- import-maaling: samme betingelse som på cur ovenfor, men kendt på forhånd, så interpretation_current kun slår én nøgle op og ikke hele tabellen.
+       AND cur.interpretation_key=(SELECT q1.interpretation_key FROM private.interpretation_promotion p1
+                                     JOIN private.interpretation q1 ON q1.id=p1.interpretation_id WHERE p1.id=p_promotion_id)
   )
 $$;
 REVOKE ALL ON FUNCTION private.assertion_binding_current(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -35167,6 +35170,7 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_spouse_create(uuid,text,json
 -- element tre (family_marriage, 12b), fordi udskyd_partner og ægteskabets promotion kræver den accepterede vielse (B37h).
 
 -- B37j: formen af B14-parrets dispositionsværdi (som B36a for hovedpost og aegteskab). Ingen id-nøgler; kuld er tekst eller null.
+-- ref er private.relation_child_ref's form: sex er null, når bogen kun skriver »børn« (import-maaling).
 CREATE OR REPLACE FUNCTION private.foraeldre_par_vaerdi_ok(p_vaerdi jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT coalesce(
@@ -35187,7 +35191,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catal
           OR jsonb_typeof(k->'ref')<>'object'
           OR ARRAY(SELECT x FROM jsonb_object_keys(k->'ref') x ORDER BY x COLLATE "C")
              <>ARRAY['count','gen_local','gen_through','nr_from','nr_to','section','sex','uncertain']
-          OR jsonb_typeof(k#>'{ref,count}')<>'number' OR jsonb_typeof(k#>'{ref,sex}')<>'string' OR jsonb_typeof(k#>'{ref,uncertain}')<>'boolean'
+          OR jsonb_typeof(k#>'{ref,count}')<>'number' OR jsonb_typeof(k#>'{ref,sex}') NOT IN ('string','null') OR jsonb_typeof(k#>'{ref,uncertain}')<>'boolean'
           OR jsonb_typeof(k#>'{ref,gen_local}') NOT IN ('number','null') OR jsonb_typeof(k#>'{ref,gen_through}') NOT IN ('number','null')
           OR jsonb_typeof(k#>'{ref,section}') NOT IN ('string','null') OR jsonb_typeof(k#>'{ref,nr_from}') NOT IN ('number','null')
           OR jsonb_typeof(k#>'{ref,nr_to}') NOT IN ('number','null')),
@@ -35309,6 +35313,24 @@ RETURNS integer LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catal
 $$;
 REVOKE ALL ON FUNCTION private.family_barn_ordinal(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
+-- import-maaling: børneklausulens observation. Importens spænd (foraeldre_par_eksport.sql) er offsets i forekomstens tekst og dækker kun bogens
+-- henvisning (»2 børn: femte slægtled, II, nr. 4-6«); databasens klausul er ofte hele afsnittet. Klausulens char_from/char_to er offsets i
+-- renditionen og kan ikke bruges her; post_char_from/post_char_to er offsets i helpostens tekst, som er forekomstens. At de to tekster virkelig er
+-- ens på stedet (de er det ikke efter en kildetekst-revision), siger samme_tekst. Et mellemrum først i spændet må ligge mellem to klausuler:
+-- eksportens mønster tager det med, når der intet antal står foran ordet. Funktionen svarer med ALLE omsluttende klausuler; kalderen kræver én.
+CREATE OR REPLACE FUNCTION private.boerneklausul_observation(p_occurrence_id uuid,p_char_from integer,p_char_to integer)
+RETURNS TABLE(observation_id uuid, samme_tekst boolean) LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+  WITH s AS MATERIALIZED (
+    SELECT oc.verbatim_text AS t,p_char_to AS til,
+           p_char_from+char_length(substring(substr(oc.verbatim_text,p_char_from+1,p_char_to-p_char_from) FROM '^[[:space:]]*')) AS fra
+      FROM private.source_record_occurrence oc
+     WHERE oc.id=p_occurrence_id AND p_char_from>=0 AND p_char_from<p_char_to AND p_char_to<=char_length(oc.verbatim_text))
+  SELECT co.id,substr(co.verbatim_text,s.fra-co.post_char_from+1,s.til-s.fra)=substr(s.t,s.fra+1,s.til-s.fra)
+    FROM s JOIN private.clause_observation_current co ON co.occurrence_id=p_occurrence_id
+   WHERE s.fra<s.til AND co.post_char_from<=s.fra AND co.post_char_to>=s.til
+$$;
+REVOKE ALL ON FUNCTION private.boerneklausul_observation(uuid,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+
 -- family_create (B37a-j). Payload (otte nøgler, B37a-d): source_id, record_key, ordinal (0 = eneforælderfamilie), foraelder_persona_key,
 -- aegtefaelle_persona_key|null, vielse_noegle|null (B32's nøgle, præcis når ordinal>0), born [{record_key, persona_key}] sorteret efter record_key,
 -- boerneklausul {occurrence_key, char_from, char_to}|null (null præcis når born er tom). Elementet er family_create:<sha256-hex af
@@ -35316,15 +35338,17 @@ REVOKE ALL ON FUNCTION private.family_barn_ordinal(jsonb) FROM PUBLIC,anon,authe
 -- familien op dér). Autorisation: B2-rækken {"valg":"familie"} for vielsen (B37c); hvert barn kræver et godkendt B14-par. Serveren afleder personerne af
 -- personaernes identitet (B37a), beregner ordinalen med relation_marriage_ordinals og læser børnelisten af payloaden, ref af B14-parrets
 -- klausul (aldrig bogtekst, B37d). Hovedpersonen, børnene og en ikke-offentlig ægtefælle skal være importens egne personer; en offentlig ægtefælle
--- får sin række først i element tre (udskyd_partner). Genkørsel i samme batch: den lagrede kvittering (DRIFT ved ændret payload); i en ny kørsel
--- (samme element står på skrivelisten): status genbrugt uden nye rækker. Hændelsen er knyttet til forælderen (S41a).
+-- får sin række først i element tre (udskyd_partner). Børneklausulens fortolkning citerer den ene klausul, der omslutter spændet
+-- (private.boerneklausul_observation, import-maaling): ingen, flere eller en anden tekst på stedet stopper elementet. Genkørsel i samme batch: den
+-- lagrede kvittering (DRIFT ved ændret payload); i en ny kørsel (samme element står på skrivelisten): status genbrugt uden nye rækker. Hændelsen er
+-- knyttet til forælderen (S41a).
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_family_create(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
 DECLARE v_actor uuid; v_actor_name text; v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
   v_import private.creation_import%ROWTYPE; v_godkendelse private.creation_import_godkendelse%ROWTYPE; v_event record;
   v_forelder private.source_persona%ROWTYPE; v_forelder_person bigint; v_ordinal integer;
   v_aeg private.source_persona%ROWTYPE; v_aeg_person bigint; v_aeg_egen boolean:=false; v_vielse private.interpretation%ROWTYPE;
-  v_occ uuid; v_klausul private.source_observation%ROWTYPE; v_b jsonb; v_barn private.source_persona%ROWTYPE; v_barn_person bigint;
+  v_occ uuid; v_klausul uuid; v_klausul_n integer; v_klausul_tekst boolean; v_b jsonb; v_barn private.source_persona%ROWTYPE; v_barn_person bigint;
   v_par jsonb; v_klausul_par jsonb; v_ref jsonb; v_ref_ny jsonb; v_konfidens text; v_fam bigint; v_alle bigint[]:='{}'; v_boern jsonb:='[]'::jsonb;
   v_born_rows jsonb:='[]'::jsonb; v_key uuid; v_id uuid; v_ny uuid; v_sha text; v_rule_ver integer; v_receipt jsonb; v_status text:='oprettet';
   v_pakke text; v_gaeldende private.interpretation%ROWTYPE; v_aegtl jsonb; v_reuse bigint; v_barn_ids bigint[]:='{}';
@@ -35427,10 +35451,12 @@ BEGIN
       END IF;
       RAISE EXCEPTION 'FAMILY_CREATE_KLAUSUL_UKENDT';
     END IF;
-    SELECT co.* INTO v_klausul FROM private.clause_observation_current co
-     WHERE co.occurrence_id=v_occ AND co.char_from=(p_payload#>>'{boerneklausul,char_from}')::integer
-       AND co.char_to=(p_payload#>>'{boerneklausul,char_to}')::integer;
-    IF NOT FOUND THEN RAISE EXCEPTION 'FAMILY_CREATE_KLAUSUL_UKENDT'; END IF;
+    -- import-maaling: spændet er et udsnit af klausulen, målt i forekomstens tekst. Præcis én klausul skal omslutte det, med samme tekst på stedet.
+    SELECT count(*),min(k.observation_id::text)::uuid,bool_and(k.samme_tekst) INTO v_klausul_n,v_klausul,v_klausul_tekst
+      FROM private.boerneklausul_observation(v_occ,(p_payload#>>'{boerneklausul,char_from}')::integer,(p_payload#>>'{boerneklausul,char_to}')::integer) k;
+    IF v_klausul_n=0 THEN RAISE EXCEPTION 'FAMILY_CREATE_KLAUSUL_UKENDT'; END IF;
+    IF v_klausul_n>1 THEN RAISE EXCEPTION 'FAMILY_CREATE_KLAUSUL_FLERTYDIG'; END IF;
+    IF v_klausul_tekst IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAMILY_CREATE_KLAUSUL_TEKST'; END IF;
     -- B37l: forælderens ægteskaber i denne kørsel og deres B2-valg (den delte regel family_barn_ordinal).
     SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',mo.marriage_ordinal,'valg',d.vaerdi->>'valg') ORDER BY mo.marriage_ordinal),'[]'::jsonb)
       INTO v_aegtl
@@ -35531,8 +35557,8 @@ BEGIN
   END;
 
   IF jsonb_array_length(p_payload->'born')>0 THEN
-    -- Task 17: den foreslåede version 1 af en tidligere kørsel overlever fortrydelsen (kun den accepterede version slettes), så en genåbnet
-    -- kørsel må have sin egen nøgle; kørsel 1 beholder nøglen uændret.
+    -- Task 17: en genåbnet kørsel har sin egen nøgle; kørsel 1 beholder nøglen uændret. (Siden import-l1b-rester sletter fortrydelsen både den
+    -- foreslåede version 1 og den accepterede, så nøglen er ikke længere nødvendig for at undgå et sammenstød.)
     v_key:=private.deterministic_uuid((jsonb_build_object('kind','boerneklausul','import_id',v_import.id,'element',p_element_id)
       ||CASE WHEN v_import.koersel>1 THEN jsonb_build_object('koersel',v_import.koersel) ELSE '{}'::jsonb END)::text);
     v_id:=gen_random_uuid();
@@ -35540,7 +35566,7 @@ BEGIN
       schema_version,derivation_kind,confidence,status,method,extraction_run_id)
     VALUES (v_id,v_key,1,v_batch.source_id,NULL,'relation','relation.child',jsonb_build_object('ref',v_ref,'boern',v_boern),
             'boerneklausul-v1','deterministic',1,'proposed','boerneklausul-v1',v_forelder.created_run_id);
-    INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) VALUES (v_id,v_klausul.id,'supporting',1);
+    INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) VALUES (v_id,v_klausul,'supporting',1);
     INSERT INTO private.interpretation_party(interpretation_key,party_role,version,source_persona_id,post_offset,origin,origin_ref)
     VALUES (v_key,'principal',1,v_forelder.id,0,'relation_decision',p_batch_id);
     v_ny:=private.decide_interpretation_core(v_id,1,'accepted',
