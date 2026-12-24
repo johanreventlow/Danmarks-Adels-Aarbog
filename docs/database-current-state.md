@@ -529,6 +529,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 113. Hele slægten i to kald (#622 trin 4, del C): blokken `slaegt-samlet-622` — LIVE i prod (2026-12-24)
+
+PR #871. To nye funktioner; ingen eksisterende funktion, politik eller tabel er rørt, og ingen data er ændret. Ingen side bruger dem endnu.
+
+- **`public.public_slaegt_personer()`** (md5 `4ce3575b…`) og **`public.public_slaegt_familier()`** (`3ae6424d…`): de rækker, hjemmesiden
+  ellers henter side for side. `SECURITY INVOKER`; EXECUTE til `anon` og `authenticated`, og begge står på c1-listen i `db-verify.sql`.
+- **Udrulning:** backup `~/.private/slaegt-samlet-622/daa-prod-20261224011217-foer-slaegt-samlet-622.dump` (sha256 `c66497d4…`), generalprøve på en lokal
+  kopi (blok 4 ms, tilbagerulning, blok igen; kopien er slettet), derefter før-kontrol, blok (0,8 s), verify og gæstekontrol i én transaktion. Hele
+  turen tog 4,9 s. 6776 ændringssæt og 32641 hændelser før udrulningen.
+- **Gæstekontrol i prod:** alle lister er præcis gæstens egne rækker: 1.726 personer, 2.166 familierækker og 812 sammenkædede poster. Ingen af de 499
+  personer, en gæst ikke må se, er nævnt.
+- **Tid som gæst:** 0,12 s for personerne og 0,36 s for familierne i databasen; 0,3-0,5 s for hvert kald udefra. Grænsen er 1,5 s.
+- **Kontrol efter:** verify-enheden er grøn, også ved det særskilte trin `--efter`. Supabases sikkerhedsråd nævner ingen af de to funktioner.
+- **Tilbagerulning:** `zsh tools/slaegt-samlet-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; ingen data går tabt.
+
 ## 112. Importen finder bogens børn og godkender »2 børn« (7b): blokken `import-maaling` — LIVE i prod (2026-12-23)
 
 PR #864. Tre funktioner er erstattet, og én hjælpefunktion er ny. Ingen data er ændret, og læsere og redaktører mærker intet. Der er stadig 0

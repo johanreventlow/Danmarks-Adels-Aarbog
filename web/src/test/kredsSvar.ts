@@ -78,8 +78,10 @@ export function kredsSvar(alt: Raekker, personId: Id): KredsRaekker | null {
     const valgte = new Set(konklusioner.map((k) => tekst(k.valgt_assertion_id ?? '')));
     return { fakta, konklusioner, paastande: e.paastande.filter((p) => valgte.has(tekst(p.id))) };
   };
+  // »Forældre ukendt« hentes kun med hele slægten; kredsen har det ikke.
+  const { foraeldre_ukendt: _ukendt, ...felter } = alt as Raekker & { foraeldre_ukendt?: unknown };
   return {
-    ...alt, version: 1, person_id: personId,
+    ...felter, version: 1, person_id: personId,
     personer: alt.personer.filter((p) => alle.has(tekst(p.id)))
       .map((p) => ({ ...p, er_barn: p.er_barn || medlemmer.some((m) => tekst(m.person_id) === tekst(p.id) && BARN_ROLLER.has(rolleAf(m))) })),
     familiemedlemmer: medlemmer.filter((m) => familieIder.has(tekst(m.family_id)) && alle.has(tekst(m.person_id))),

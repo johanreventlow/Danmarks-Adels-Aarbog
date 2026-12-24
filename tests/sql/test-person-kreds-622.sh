@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# #622 trin 4, del B: personens kreds svarer præcis som de tabeller, kalderen selv kan læse, hverken mere eller mindre.
+# #622 trin 4: personens kreds og de to kald med hele slægten svarer præcis som de tabeller, kalderen selv kan læse, hverken mere eller mindre.
 #   bash tests/sql/test-person-kreds-622.sh <databasepræfiks> [--skriv]
 # Bygger <præfiks>_k (fixtures/person-kreds-622-data.sql) og <præfiks>_a (fixtures/adgangsregel-622-data.sql med bogplaceringer) og henter for gæst,
-# medlem og redaktør dels de rækker, loadModel (web/src/data/model.ts) henter i dag, dels kredsen for hver eneste person i basen. python3 regner
+# medlem og redaktør dels rækkerne fra tabellerne (loadModel, web/src/data/model.ts), dels hele slægten samlet, dels kredsen for hver person i basen. python3 regner
 # det ventede svar ud af loadModels rækker alene og sammenligner felt for felt, også rækkefølgen. Det samme gentages, mens tabellen med slægtled
 # venter på at blive bygget om. Svarene for gæst og medlem i <præfiks>_k skal desuden være dem i tests/fixtures/person-kreds-622.json, som
 # webtesten bygger begge modeller af; --skriv skriver filen på ny. Baserne slettes til sidst; scriptet nægter at køre, hvis en af dem findes i forvejen.
@@ -47,6 +47,10 @@ CREATE FUNCTION pk.fuld() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_b
  'postmarkeringer',(SELECT coalesce(jsonb_agg(to_jsonb(x)-'id'),'[]') FROM (SELECT id,subjekt_id,objekt_id,rolle FROM public.relation WHERE subjekt_type='person' AND objekt_type='person'
     AND rolle IN ('henviser_til','fejlpost_af') ORDER BY id) x),
  'skilsmisser',pk.evidens('family','skilsmisse',true,true),'foedenavne',pk.evidens('person','fødenavn',false,false),'adelsnavne',pk.evidens('lineage','adelsnavn',false,false),
+ 'foraeldre_ukendt',pk.evidens('person','forældre_ukendt',false,false)||jsonb_build_object('henvisninger',(SELECT coalesce(jsonb_agg(to_jsonb(x)-'id'),'[]') FROM (
+    SELECT t.id,t.assertion_id,t.citat_tekst,t.source_id,t.side_trykt,(SELECT to_jsonb(s) FROM (SELECT udgave,titel FROM public.source WHERE id=t.source_id) s) AS source
+      FROM public.citation t WHERE t.assertion_id IN (SELECT valgt_assertion_id FROM public.conclusion WHERE target_type='fact' AND status='afklaret'
+       AND target_id IN (SELECT id FROM public.fact WHERE subjekt_type='person' AND faktatype='forældre_ukendt')) ORDER BY t.id) x)),
  'linjer',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]') FROM (SELECT id,source_id,kode,navn,canonical_label,slaegt_id,slaegtsnavn,parent_lineage_id FROM public.lineage ORDER BY id) x),
  'skemaer',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]') FROM (SELECT id,slaegt_id,source_id,kind FROM public.lineage_scheme ORDER BY id) x),
  'skemaindgange',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]') FROM (SELECT id,scheme_id,code,label FROM public.lineage_scheme_entry ORDER BY id) x),
@@ -66,7 +70,7 @@ def laes(sti):
     for linje in open(sti, encoding='utf-8'):
         noegle, _, v = linje.rstrip('\n').partition('|')
         v = json.loads(v) if v else None
-        if noegle in ('fuld', 'skjulte', 'tom', 'forfra', 'liste'): d[noegle] = v
+        if noegle in ('fuld', 'slaegt', 'uindekseret', 'skjulte', 'tom', 'forfra', 'liste'): d[noegle] = v
         else: d['kredse'][int(noegle)] = v
     return d
 
@@ -119,7 +123,20 @@ def ventet(fuld, pid):
             'skilsmisser': evidens('skilsmisser', familier), 'foedenavne': evidens('foedenavne', alle),
             **{k: fuld[k] for k in HELE}}
 
+SLAEGT = ['familiemedlemmer', 'samme_som', 'postmarkeringer', 'skilsmisser', 'foedenavne', 'adelsnavne', 'foraeldre_ukendt']
+
+def hele_slaegten(navn, d):  # public_slaegt_personer og public_slaegt_familier er tabellernes rækker, også i orden
+    fuld, (personer, familier) = d['fuld'], d['slaegt']
+    if personer != {'version': 1, 'personer': fuld['personer']}: sys.exit(f'{navn}: hele slægtens personer afviger')
+    ventede = {'version': 1, **{k: fuld[k] for k in SLAEGT}}
+    if familier != ventede: sys.exit(f'{navn}: hele slægtens familier afviger i {sorted(k for k in {**ventede, **familier} if ventede.get(k) != familier.get(k))}')
+    if d['uindekseret'] != d['slaegt']: sys.exit(f'{navn}: hele slægtens orden afviger uden indeks')
+    nummer = {p['id'] for p in personer['personer']} | {m['person_id'] for m in familier['familiemedlemmer']} | {x for e in familier['samme_som'] for x in e.values()} \
+        | {r[k] for r in familier['postmarkeringer'] for k in ('subjekt_id', 'objekt_id')} | {f['subjekt_id'] for n in ('foedenavne', 'foraeldre_ukendt') for f in familier[n]['fakta']}
+    if nummer & set(d['skjulte']): sys.exit(f'{navn}: hele slægten nævner {sorted(nummer & set(d["skjulte"]))}')
+
 def kontrol(navn, d):
+    hele_slaegten(navn, d)
     fuld, skjulte, antal = d['fuld'], set(d['skjulte']), 0
     if d['tom'] != koordinater(fuld, set()): sys.exit(f'{navn}: stifterne afviger')
     if d['liste'] != koordinater(fuld, {p for p in d['kredse'] if p % 3 == 0}): sys.exit(f'{navn}: koordinaterne for en id-liste afviger')
@@ -150,6 +167,13 @@ SELECT 'skjulte|'||CASE WHEN '$2'='redaktion' THEN '[]' ELSE (SELECT coalesce(js
 SELECT set_config('request.jwt.claim.sub','$uid',true) \g /dev/null
 SET LOCAL ROLE $r;
 SELECT 'fuld|'||pk.fuld()::text;
+SELECT 'slaegt|'||jsonb_build_array(public.public_slaegt_personer(),public.public_slaegt_familier())::text;
+-- Uden indeks, så rækkernes orden ikke kommer af sig selv. De gemte planer fra kaldet ovenfor smides ud først.
+DISCARD PLANS;
+SET LOCAL enable_indexscan=off; SET LOCAL enable_indexonlyscan=off; SET LOCAL enable_bitmapscan=off;
+SELECT 'uindekseret|'||jsonb_build_array(public.public_slaegt_personer(),public.public_slaegt_familier())::text;
+SET LOCAL enable_indexscan=on; SET LOCAL enable_indexonlyscan=on; SET LOCAL enable_bitmapscan=on;
+DISCARD PLANS;
 SELECT 'tom|'||coalesce((SELECT jsonb_agg(to_jsonb(k)) FROM (SELECT * FROM public.public_person_koordinater_for('{}')) k)::text,'[]');
 SELECT 'liste|'||coalesce((SELECT jsonb_agg(to_jsonb(k)) FROM (SELECT * FROM public.public_person_koordinater_for(
   (SELECT array_agg(i)||array_agg(i)||NULL::bigint FROM unnest(ARRAY[:ids]::bigint[]) i WHERE i%3=0))) k)::text,'[]');
@@ -195,6 +219,12 @@ ens('uafklaret skilsmisse', (len(kr[31]['skilsmisser']['fakta']), kr[31]['skilsm
 ens('stifterne', [(x['person_id'], x['source_id']) for x in g['tom']], [(5, 2), (8, 1), (61, 5), (62, 3), (71, 2)])
 ens('redaktørens stifter i linje I og III', [(x['person_id'], x['source_id']) for x in d[k, 'redaktion', 'gemt']['tom']], [(8, 1), (47, 2), (61, 5), (62, 3), (70, 2), (71, 2)])
 ens('skjulte giver intet svar', [i for i in g['skjulte'] if kr[i] is not None], [])
+fu = lambda r: d[k, r, 'gemt']['slaegt'][1]['foraeldre_ukendt']
+ens('forældre ukendt', ([f['subjekt_id'] for f in fu('gaest')['fakta']], [c['target_id'] for c in fu('gaest')['konklusioner']], [p['id'] for p in fu('gaest')['paastande']]),
+    ([54, 35, 18, 50], [351, 352, 353], [451, 452, 453]))
+ens('henvisninger', [(h['assertion_id'], h['side_trykt'], h['source'] and h['source']['udgave']) for h in fu('gaest')['henvisninger']],
+    [(451, '11', 'Prøve 1901'), (451, '112', 'Prøve 2001'), (452, None, None)])
+ens('redaktørens forældre ukendt', [f['subjekt_id'] for f in fu('redaktion')['fakta']], [54, 35, 18, 40, 41, 50])
 ens('de skjulte', sorted(g['skjulte']), [40, 41, 43, 44, 45, 47, 48, 70])
 # Facitfilen: gæst og medlem får det samme. De lister, der er ens for alle, står kun i fuld (HELE).
 def facit(x): return {'fuld': x['fuld'], 'faelles': HELE, 'kredse': {str(i): s and {n: v for n, v in s.items() if n not in HELE} for i, s in sorted(x['kredse'].items())}}
@@ -286,4 +316,16 @@ DO $$ DECLARE v jsonb:=public.public_person_kreds(1); BEGIN
 END $$; ROLLBACK;
 SQL
 echo "OK synligheden afgøres ved hvert kald"
+
+# Uden en eneste række er hver liste tom, ikke null.
+p "$dbk" > /dev/null <<'SQL'
+BEGIN; SET LOCAL session_replication_role=replica;
+DELETE FROM person; DELETE FROM family_member; DELETE FROM relation; DELETE FROM fact;
+SELECT set_config('request.jwt.claim.sub','',true); SET LOCAL ROLE anon;
+DO $$ DECLARE t jsonb:='{"fakta":[],"konklusioner":[],"paastande":[]}'; BEGIN
+  IF public.public_slaegt_personer()<>'{"version":1,"personer":[]}' OR public.public_slaegt_familier()<>jsonb_build_object('version',1,'familiemedlemmer','[]'::jsonb,
+       'samme_som','[]'::jsonb,'postmarkeringer','[]'::jsonb,'skilsmisser',t,'foedenavne',t,'adelsnavne',t,'foraeldre_ukendt',t||'{"henvisninger":[]}') THEN
+    RAISE EXCEPTION 'TEST_FAILED: tom base'; END IF; END $$; ROLLBACK;
+SQL
+echo "OK tomme lister"
 echo PERSON_KREDS_OK

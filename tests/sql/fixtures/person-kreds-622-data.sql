@@ -153,6 +153,21 @@ INSERT INTO relation(id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VAL
  (137,'family',3,'person',1,'henviser_til'),(138,'person',1,'family',3,'henviser_til');
 INSERT INTO conclusion(id,target_type,target_id,status) SELECT 500+id,'relation',id,'afklaret' FROM relation WHERE id IN (301,311,321,131,132,135,136);
 INSERT INTO conclusion(id,target_type,target_id,status) VALUES (616,'fact',116,'afklaret');
+-- »Forældre ukendt« hentes kun med hele slægten (public_slaegt_familier). Indsat i omvendt orden, så svarets orden ikke kan komme af sig selv.
+-- Synlige: 54, 35 og 18. Skjulte: 40 (levende) og 41 (privat). 50's er uafklaret. Familie 3's hører ikke til en person.
+INSERT INTO fact(id,subjekt_type,subjekt_id,faktatype) SELECT i,t,p,'forældre_ukendt' FROM (VALUES (357,'family',3),(356,'person',50),(355,'person',41),
+ (354,'person',40),(353,'person',18),(352,'person',35),(351,'person',54)) v(i,t,p) ORDER BY i DESC;
+INSERT INTO assertion(id,target_type,target_id,vaerdi_tekst) SELECT 100+i,'fact',i,'Prøvetekst '||i FROM generate_series(357,351,-1) i;
+INSERT INTO conclusion(id,target_type,target_id,valgt_assertion_id,status) SELECT i,'fact',i,100+i,CASE i WHEN 356 THEN 'omstridt' ELSE 'afklaret' END
+  FROM generate_series(357,351,-1) i;
+-- 451 har to henvisninger, 452 en uden kilde, 453 ingen. Kilde 2 har et sidekort: side 12 i filen er trykt side 112.
+UPDATE source SET sidekort='[{"pdf_fra":1,"pdf_til":50,"trykt_fra":101}]' WHERE id=2;
+INSERT INTO citation(id,assertion_id,source_id,side,citat_tekst) VALUES (806,456,1,'9','Uafklaret'),(805,455,1,'8','Skjult, privat'),(804,454,2,'7','Skjult, levende'),
+ (803,452,NULL,NULL,'Uden kilde'),(802,451,2,'12','Anden udgave'),(801,451,1,'11','Første udgave');
+-- Relationerne lægges om, så de ikke ligger i id-orden: svarets orden må ikke kunne komme af sig selv.
+CREATE TEMP TABLE omvendt ON COMMIT DROP AS TABLE relation;
+DELETE FROM relation;
+INSERT INTO relation SELECT * FROM omvendt ORDER BY id DESC;
 COMMIT;
 -- Numre med bogstav (15a før 15b) kommer kun fra bogplaceringer, som er for omfattende her. De skrives derfor direkte i den afledte tabel, efter
 -- at den er bygget. 62 har 15a og er stifter, selv om 60 har det laveste id.

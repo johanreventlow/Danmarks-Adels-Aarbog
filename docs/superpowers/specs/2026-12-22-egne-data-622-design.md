@@ -129,6 +129,8 @@ Stamtræ, søgning, »Er vi i familie?«, forsidens strøm, præsens, kort og re
 
 ## Del C: søgning og slægtskab uden hele slægten
 
+**Afløst 23/12 af `2026-12-23-samlet-hentning-622-design.md`**, efter at del B var målt. Oprindelig tekst:
+
 Får sit eget design, når del B er målt. Retning: et slankt navneopslag til personvælger og søgning, og et opslag på to personers aner. Siderne
 overholder tidsmålet i dag; del C handler om væksten.
 
