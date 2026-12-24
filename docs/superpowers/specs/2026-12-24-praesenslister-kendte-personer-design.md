@@ -174,9 +174,10 @@ Læst i `schema.sql`, ikke kørt; det skal bevises i testbasen.
 
 | Led | Uden nye personer |
 |---|---|
-| Afslutning af en batch (`red_finalize_import_batch`) | Går. Den kræver ingen nye personer; den nye operation skal med i `red_finalize_reimport`s optælling |
+| Afslutning af en batch (`red_finalize_import_batch`) | Går. Den kræver ingen nye personer; de nye operationer skal registreres som de øvrige, bl.a. i `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result` |
 | Dækning af hovedposter (`import_daekning`) | Går. En post er dækket, når den har en accepteret binding til en person, ny eller kendt |
-| Dækning af vielser | **Utæt.** Tælleren (`aegteskab_markoerer`) genkender ikke alle listernes vielser: 168 af 187 i de seks lister, 26 af 31 i 2012-14. 15 af de 19 oversete er et andet ægteskab, hvor bogen kun skriver »2°« og ikke gentager »G.«; ved 3 mangler skilletegnet før »G.«, og 1 har ingen dato. En overset vielse giver intet hul og ingen fejl |
+| Dækning af klausuler | Går, når hver post er delt i klausuler som i 7b. Uden dem giver posten et hul, og importen kan ikke blive `skrevet` |
+| Dækning af vielser | **Utæt.** Tælleren (`aegteskab_markoerer`) genkender ikke alle listernes vielser: 168 af 187 i de seks lister, 26 af 31 i 2012-14. 15 af de 19 oversete er et andet ægteskab, hvor bogen kun skriver »2°« og ikke gentager »G.«; ved 3 mangler skilletegnet før »G.«, og 1 har hverken tal eller »m.« lige efter »G.«. Målt på hele poster; databasen tæller pr. klausul, så tallet kan blive lidt anderledes. En overset vielse giver intet hul og ingen fejl |
 | Status `skrevet` (`red_import_skrevet`) | Går. Den kræver en godkendelse og 0 huller, ikke nye personer |
 | Fristen (`import_vindue_vurder`) | De 14 dage løber aldrig, for `publiceret_at` er tom. Vinduet lukker kun ved ændring af tillæggets egne rækker. En redaktørs nye påstand på et faktum, tillægget oprettede, lukker det ikke, men fortrydelsen afviser den som en indgående henvisning |
 
