@@ -153,7 +153,8 @@ def _kilde(liste: dict, leverandoerer: dict, kilde: str, leverandoer: str) -> di
     if not liste_sha256(liste) == liste.get("liste_sha256") == k["liste_sha256"] \
             or (len(liste["tilladte"]), len(liste["udelukkede"])) != (k["antal_tilladte"], k["antal_udelukkede"]):
         raise TilladelseFejl("MODEL_LISTE_AFVIGER")
-    if any(t["grundlag"].startswith("alle_poster:") for t in liste["tilladte"]) and not alle_poster_tilladt(leverandoerer, kilde):
+    if any(t["grundlag"].startswith("alle_poster:") for t in liste["tilladte"]) \
+            and not (alle_poster_tilladt(leverandoerer, kilde) and liste["udelukkede"] == []):
         raise TilladelseFejl("MODEL_ALLE_POSTER_IKKE_GODKENDT")
     return k
 
@@ -217,7 +218,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--kilde", required=True)
     ap.add_argument("--indledning", type=Path)
     flok_s1.tilfoej_formvalg(ap)
-    ap.add_argument("--leverandoerer", type=Path, default=LEVERANDOERFIL)
     ap.add_argument("--saml-orddeling", type=Path, help="samme fil, som S1 blev kørt med (flok_s1.py)")
     ap.add_argument("--segment-facit", type=Path, help="opdelingens låste rapport (segment_flok.py --facit)")
     ap.add_argument("--afgoerelser", type=Path, required=True,
@@ -236,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         grunde = Counter(g for p in poster for g in p["andre"] if p["status"] != "mulig_nulevende")
         print(json.dumps({"andre_i_teksten": dict(sorted(grunde.items()))}), file=sys.stderr)
         liste = byg_liste(poster, {noegle[x]: v for x, v in afg.items()}, kilde=a.kilde,
-                          alle_poster=alle_poster_tilladt(json.loads(a.leverandoerer.read_text(encoding="utf-8")), a.kilde))
+                          alle_poster=alle_poster_tilladt(json.loads(LEVERANDOERFIL.read_text(encoding="utf-8")), a.kilde))
     except (TilladelseFejl, flok_s1.FlokS1Fejl) as fejl:
         print(str(fejl), file=sys.stderr)
         return 1
