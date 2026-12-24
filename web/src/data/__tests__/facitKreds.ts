@@ -3,7 +3,8 @@
 // database, så de to modeller herfra er de samme, som læseren ville få. Gæst og medlem får det samme (SQL-testen kræver det); derfor ét sæt.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { attrapBase, type Raekke } from '../../test/attrapBase';
+import { attrapBase, type Raekke } from '@daa/core/test/attrapBase';
+import { facitTabeller as tabellerAf } from '@daa/core/test/facitTabeller';
 import type { KredsRaekker } from '../kreds';
 import type { FamilierSvar } from '../slaegtSamlet';
 
@@ -28,27 +29,7 @@ export function medFoldetStifter(f: Facit): Facit {
   return { fuld: uden(f.fuld), kredse: Object.fromEntries(Object.entries(f.kredse).map(([id, k]) => [id, k && uden(k)])) };
 }
 
-// Facitfilens rækker lagt tilbage i de tabeller, de kommer fra.
-export function facitTabeller({ fuld }: Pick<Facit, 'fuld'>): Record<string, Raekke[]> {
-  const evidens = [['skilsmisser', 'family', 'skilsmisse'], ['foedenavne', 'person', 'fødenavn'], ['adelsnavne', 'lineage', 'adelsnavn'],
-    ['foraeldre_ukendt', 'person', 'forældre_ukendt']] as const;
-  const relationer: Raekke[] = [
-    ...fuld.samme_som.map((k, i) => ({ id: 1000 + i, subjekt_id: k.alias, objekt_id: k.canonical, rolle: 'samme_som' })),
-    ...fuld.postmarkeringer.map((r, i) => ({ id: 2000 + i, ...r })),
-  ].map((r) => ({ ...r, subjekt_type: 'person', objekt_type: 'person' }));
-  return {
-    person: fuld.personer, family_member: fuld.familiemedlemmer, lineage: fuld.linjer, lineage_scheme: fuld.skemaer, lineage_scheme_entry: fuld.skemaindgange,
-    lineage_scheme_entry_lineage: fuld.skemalinjer, source: fuld.kilder, estate: [], relation: relationer,
-    fact: evidens.flatMap(([felt, subjekt_type, faktatype]) => fuld[felt].fakta.map((f) => ({ ...f, subjekt_type, faktatype, sted_id: null }))),
-    conclusion: [
-      ...evidens.flatMap(([felt]) => fuld[felt].konklusioner.map((k) => ({ ...k, target_type: 'fact', status: 'afklaret' }))),
-      ...relationer.filter((r) => r.rolle === 'samme_som').map((r) => ({ target_type: 'relation', target_id: r.id, status: 'afklaret' })),
-    ],
-    assertion: evidens.flatMap(([felt]) => fuld[felt].paastande.map((p) => ({ ...p }))),
-    citation: fuld.foraeldre_ukendt.henvisninger.map((h) => ({ ...h })),
-    place: [], fact_steddetalje: [],
-  };
-}
+export const facitTabeller = ({ fuld }: Pick<Facit, 'fuld'>) => tabellerAf(fuld);
 
 // ekstra: rækker, facitfilen ikke har (kortets steder); de lægges til tabellerne.
 export function facitBase({ fuld, kredse }: Facit, ekstra: Record<string, Raekke[]> = {}) {

@@ -1,8 +1,8 @@
 // #622 trin 4, del C: hele slægten i to kald. Hvert udfald af kaldene, og hvornår tabelvejen (mange flere kald) må bruges.
 import { createClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Raekke } from '../../test/attrapBase';
-import { slaegtSvar } from '../../test/slaegtSvar';
+import type { Raekke } from '@daa/core/test/attrapBase';
+import { slaegtSvar } from '@daa/core/test/slaegtSvar';
 import { facitBase, facitTabeller, laesFacit } from './facitKreds';
 
 type Svar = { data: unknown; error: unknown };

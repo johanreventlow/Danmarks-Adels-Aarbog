@@ -40,6 +40,7 @@ jest.mock('../../lib/supabase', () => ({
   sessionsloesKlient: () => mockGaest,
 }));
 
+import { SlaegtKanIkkeBruges } from '@daa/core';
 import { BIOS_FRIST_MS, harRigtigeData, loadTiming, useStore } from '../useStore';
 
 const svar = () => ({
@@ -255,6 +256,48 @@ describe('kopien vises (Task 6b)', () => {
     expect(st().error).toBe('net');
     expect(st().model?.byId['1'].name).toBe('Kopi Et');
   });
+
+  // #622: uden de samlede kald kan kopien ikke længere kontrolleres, og en siden skjult person ville blive stående i den.
+  test('databasen kan ikke svare denne udgave → kopien slettes og vises ikke, heller ikke når den læses langsomt', async () => {
+    for (const langsom of [false, true]) {
+      mockSletKopi.mockClear();
+      const kopiD = deferred<unknown>();
+      mockLaesKopi.mockReturnValue(langsom ? kopiD.promise : Promise.resolve(kopi()));
+      mockLoad.mockRejectedValue(new SlaegtKanIkkeBruges('opdigtet', true));
+      useStore.setState({ modelIdentitet: null, status: 'idle', source: null, model: null });
+      await st().load();
+      kopiD.resolve(kopi());
+      await flush(); await flush();
+      expect(mockLoad).toHaveBeenCalled();
+      expect(mockSletKopi).toHaveBeenCalledTimes(1);
+      expect(st()).toMatchObject({ status: 'error', model: null, error: 'Appen skal opdateres.' });
+      expect(st().source).not.toBe('cache');
+    }
+  });
+
+  test('for gammel til databasen, mens kopien allerede vises → den fjernes fra skærmen; hænger sletningen, kommer beskeden stadig', async () => {
+    let afvis!: (e: unknown) => void;
+    mockLoad.mockReturnValueOnce(new Promise((_, nej) => { afvis = nej; })).mockRejectedValue(new SlaegtKanIkkeBruges('opdigtet', true));
+    mockLaesKopi.mockResolvedValue(kopi());
+    mockSletKopi.mockReturnValueOnce(new Promise(() => {}));
+    useStore.setState({ modelIdentitet: null });
+    const indlaest = st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    afvis(new SlaegtKanIkkeBruges('opdigtet', true));
+    await indlaest;
+    expect(st()).toMatchObject({ status: 'error', model: null, source: null, error: 'Appen skal opdateres.' });
+  });
+
+  test.each([['netudfald', new TypeError('Network request failed')], ['et tomt svar', new SlaegtKanIkkeBruges('opdigtet', false)], ['tidsudløb', { code: '57014', message: 'tidsudløb' }]])(
+    '%s sletter ikke kopien', async (_navn, fejl) => {
+      mockLaesKopi.mockResolvedValue(kopi());
+      mockLoad.mockRejectedValue(fejl);
+      useStore.setState({ modelIdentitet: null });
+      await st().load();
+      expect(st().source).toBe('cache');
+      expect(mockSletKopi).not.toHaveBeenCalled();
+    });
 
   test('frisk fejler hurtigt, kopi læses langsomt → kopi, ikke fejlbesked', async () => {
     const kopiD = deferred<unknown>();

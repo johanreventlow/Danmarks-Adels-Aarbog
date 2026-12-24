@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { type BioSourceVersionV2, type ParKilder, type PublicPersonFactRow, type VielsesSted } from '@daa/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Raekke } from '../../test/attrapBase';
+import type { Raekke } from '@daa/core/test/attrapBase';
 import { facitBase, laesFacit, medFoldetStifter } from '../../data/__tests__/facitKreds';
 import { personMemberIds } from '../../data/personMembers';
 import type { PersonDetailData } from '../../data/public';
