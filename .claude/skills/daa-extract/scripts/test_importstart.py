@@ -135,8 +135,10 @@ def test_kun_ordet_ja_ved_terminalen(foer, svar, kode):
             os._exit(5)
         os._exit(0)
     os.write(fd, foer.encode())
-    os.write(klar, b"x")
     ud = b""
+    while ud.count(b"ja") < foer.count("ja"):   # terminalens ekko: først nu ligger det tastede i dens buffer (på Linux lidt efter os.write)
+        ud += os.read(fd, 1024)
+    os.write(klar, b"x")
     while b"Skriv ja" not in ud:
         nyt = os.read(fd, 1024)
         assert nyt, "barnet sluttede uden at spørge"
