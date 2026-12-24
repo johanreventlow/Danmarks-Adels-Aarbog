@@ -1,3 +1,16 @@
+# Databasens historik — hver ændring i prod
+
+> **Historik, ikke nutid.** Hvordan databasen ser ud nu, og hvordan den ændres, står i
+> [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
+>
+> - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§113 står med den nyeste øverst; §1-§49 og §50 står,
+>   hvor de blev skrevet.
+> - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
+>   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
+
+---
+
 # Database — Current State (operatør-guide)
 
 > **Formål:** Ét sted der siger, hvad der faktisk er i prod nu, hvilke SQL-filer der
