@@ -20,6 +20,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -29,9 +30,13 @@ import build_creation_preview as s4
 import build_import_manifest as bim
 import build_source_evidence_manifest as sem
 import build_source_evidence_rendition as rend
+import claude_profil
 import clause_segment
 from compare_interpretation_proposal_projection import strict_json_loads
 import evidence_extract
+import flok_s1
+import flok_s4
+import kildetekst_af_ocr
 from private_io import write_private_new
 import reimport_profile as rp
 import run_import_chain as ric
@@ -47,6 +52,9 @@ SLOTS = {
     "header": ("header_evidence", 1),
     "placering": ("record_placement", 1),
 }
+#: Klausulreglerne til Claude-profilernes klassiske opstilling.
+KLASSISK_LAYOUT = "klassisk_stamtavle"
+KLASSISKE_KLAUSULREGLER = evidence_extract.REFERENCES / "klausulregler-klassisk.json"
 PERSON = sem.KATEGORI_PERSON_POST
 SLAEGT = sem.KATEGORI_SLAEGT_TEKST
 S3_PROFILER = ric.S3_PROFILER
@@ -240,7 +248,56 @@ def clause_elements(profile, operations, text, rules):
             for op in manifest["operations"]]
 
 
+def clause_rules(profile_id):
+    """Klausulreglerne: fra ekstraktionsprofilen, eller fra den klassiske regelfil, når profilen er en af Claude-profilerne."""
+    if profile_id not in json.loads(claude_profil.PROFILER.read_text(encoding="utf-8"))["profiles"]:
+        return evidence_extract.load_profile(profile_id).get("clause_rules")
+    require(claude_profil.load_profile(profile_id)["layout"] == KLASSISK_LAYOUT, "FORBEREDELSE_KLAUSULREGLER_MANGLER")
+    rules = read_json(KLASSISKE_KLAUSULREGLER, "FORBEREDELSE_KLAUSULREGLER_MANGLER").get("clause_rules")
+    evidence_extract.validate_clause_rules(rules)
+    return rules
+
+
+def _build_preview_flok(groups, args):
+    """Forhåndsvisningen for en flok-stamtavle: poster, nøgler og overskrifter læses af den korrekturlæste tekst, og kildeteksten, den
+    giver, skal være renditionen, byte for byte.  Slægtsteksten er teksten foran stamtavlen."""
+    data = args.rendition.read_bytes()
+    structure, = groups["structure_create"]
+    header, = groups["header_evidence"]
+    source = by_observation_kind(groups["source_evidence"])
+    clause = by_observation_kind(groups["clause_evidence"])
+    config = source[PERSON]["writer_config"]
+    non_structure = [p for cls, group in groups.items() if cls != "structure_create" for p in group]
+    require(not any("segment_profile" in p for p in non_structure), "FORBEREDELSE_SEGMENTPROFIL_AFVIGER")
+    require(all(p["raw_text_sha256"] == sha(data) for p in non_structure)
+            and all(p["writer_config"][key] == config[key] for p in non_structure
+                    for key in ("rendition_key", "rendition_kind", "rendition_metadata")), "FORBEREDELSE_RENDITION_AFVIGER")
+    raw = args.verificeret.read_bytes()
+    require(config["rendition_metadata"].get("kilde_sha256") == sha(raw), "FORBEREDELSE_KILDETEKST_AFVIGER")
+    verificeret = raw.decode("utf-8")
+    indledning = read_json(args.indledning, "FORBEREDELSE_INDLEDNING_UGYLDIG")["poster"] if args.indledning else []
+    behold = kildetekst_af_ocr.laes_orddeling(args.saml_orddeling)
+    kode = header["header_profile"]["slaegtskode"]
+    resultat = flok_s1.s1_poster(verificeret, indledning, slaegtskode=kode, behold_bindestreg=behold)
+    text = resultat["kildetekst"]
+    require(text.encode("utf-8") == data, "FORBEREDELSE_KILDETEKST_AFVIGER")
+    for profile in source.values():
+        rend.check_page_markers(data, rend.profile_pages(profile))
+    s1_person = sem.build_manifest(source[PERSON], data, resultat["poster"])
+    require(not flok_s1.sideafvigelser(s1_person, text), "SOURCE_EVIDENCE_PAGE_MISMATCH")
+    s1_slaegt = sem.build_manifest(source[SLAEGT], data, [], slaegt_tekster=[
+        flok_s1.slaegtstekst(text, structure["struktur"]["slaegt"]["slug"])])
+    preview_s4 = flok_s4.build_preview(verificeret=verificeret, indledning=indledning, slaegtskode=kode, behold_bindestreg=behold,
+                                       source_evidence_manifest=s1_person, header_profile=header, structure_profiles=[structure])
+    return _collect_elements(groups, clause, s1_person, s1_slaegt, text, preview_s4, args)
+
+
 def build_preview(groups, args):
+    header, = groups["header_evidence"]
+    flok = header["header_profile"]["grammar"] == rp.FLOK_FORM
+    require(flok == (args.verificeret is not None), "FORBEREDELSE_SEGMENTPROFIL_AFVIGER")
+    if flok:
+        return _build_preview_flok(groups, args)
     data = args.rendition.read_bytes()
     text = data.decode("utf-8")
     structures = groups["structure_create"]
@@ -249,7 +306,6 @@ def build_preview(groups, args):
     require(all(p["raw_text_sha256"] == rendition_sha for p in non_structure), "FORBEREDELSE_RENDITION_AFVIGER")
     source = by_observation_kind(groups["source_evidence"])
     clause = by_observation_kind(groups["clause_evidence"])
-    header, = groups["header_evidence"]
     grammar = source[PERSON].get("segment_profile")
     segment_profile = segment.UDGAVE_PROFILER.get(grammar, {})
     require(segment_profile.get("segmenter") is segment._segment_stamtavle_generel
@@ -274,9 +330,16 @@ def build_preview(groups, args):
     require(text_slugs == slugs, "SOURCE_EVIDENCE_COUNT_MISMATCH")
     s1_person = sem.build_manifest(source[PERSON], data, posts)
     s1_slaegt = sem.build_manifest(source[SLAEGT], data, [], slaegt_tekster=texts)
-    rules = evidence_extract.load_profile(args.fortolkningsprofil).get("clause_rules")
+    preview_s4 = s4.build_preview(rendition_bytes=data, segment_profile=segment_profile, posts=posts,
+                                  source_evidence_manifest=s1_person, header_profile=header, structure_profiles=structures)
+    return _collect_elements(groups, clause, s1_person, s1_slaegt, text, preview_s4, args)
+
+
+def _collect_elements(groups, clause, s1_person, s1_slaegt, text, preview_s4, args):
+    """Kædens elementer; ens for alle opdelinger."""
+    rules = clause_rules(args.fortolkningsprofil)
     require(rules, "FORBEREDELSE_KLAUSULREGLER_MANGLER")
-    elements = [bim.element_fra_strukturprofil(p, source_id=p["source_id"]) for p in structures]
+    elements = [bim.element_fra_strukturprofil(p, source_id=p["source_id"]) for p in groups["structure_create"]]
     for kind, manifest in ((PERSON, s1_person), (SLAEGT, s1_slaegt)):
         operations = manifest["operations"]
         elements.extend(review_element("source_evidence", {key: op[key] for key in (*bim.KILDE_FELTER, "category")})
@@ -285,8 +348,6 @@ def build_preview(groups, args):
     elements.extend(review_element("record_persona_create", {
         "source_record_key": op["source_record_key"], "mention_text_sha256": op["verbatim_sha256"],
     }) for op in s1_person["operations"])
-    preview_s4 = s4.build_preview(rendition_bytes=data, segment_profile=segment_profile, posts=posts,
-                                  source_evidence_manifest=s1_person, header_profile=header, structure_profiles=structures)
     elements.extend(preview_s4["elementer"])
     return {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": sorted(elements, key=bim._element_key)}
 
@@ -369,10 +430,17 @@ def build_files(preview, pkg, raw_profiles, profiles, import_id, *, bound):
     return files
 
 
+def flok_inputs(args):
+    return args.verificeret, args.indledning, args.saml_orddeling
+
+
 def prepare(args):
     paths = {slot: getattr(args, slot + "_profil") for slot in SLOTS}
-    initial = (args.rendition, args.slaegt_tekster, args.stamtavle_sider, args.import_key, args.import_id)
+    initial = (args.rendition, args.import_key, args.import_id)
     if args.fra is None:
+        texts = (args.slaegt_tekster, args.stamtavle_sider)
+        # Flokformen læser selv poster og slægtstekst af den korrekturlæste tekst.
+        require(all(texts) and not any(flok_inputs(args)) or args.verificeret and not any(texts), "FORBEREDELSE_ARGUMENT_UGYLDIG")
         require(all(initial) and args.import_key.strip() and args.mentions is None
                 and args.fase1_sha256 is None, "FORBEREDELSE_ARGUMENT_UGYLDIG")
         require(len(args.forslag_profil) == len(S3_PROFILER), "FORBEREDELSE_S3_PROFIL_AFVIGER")
@@ -384,7 +452,7 @@ def prepare(args):
         files.update(s3_profile_files(args.forslag_profil, package, groups["source_evidence"], l1b_paths(args)))
         files[ric.FASE1_GRUNDLAG] = ric.grundlag_bytes(files)
     else:
-        require(not any(initial) and not any(paths.values()) and not args.forslag_profil and l1b_paths(args) is None
+        require(not any((*initial, args.slaegt_tekster, args.stamtavle_sider, *flok_inputs(args))) and not any(paths.values()) and not args.forslag_profil and l1b_paths(args) is None
                 and args.mentions is not None,
                 "FORBEREDELSE_ARGUMENT_UGYLDIG")
         preview, files = resume(args.fra, args.mentions, args.fase1_sha256)
@@ -394,7 +462,7 @@ def prepare(args):
 def prepare_profile_set(args):
     """Profilsættet skal ligge klar, før import-id'et oprettes i databasen."""
     require(not any((args.fra, args.rendition, args.slaegt_tekster, args.stamtavle_sider,
-                    args.import_key, args.import_id, args.mentions, args.s3_output, args.fase1_sha256)),
+                    args.import_key, args.import_id, args.mentions, args.s3_output, args.fase1_sha256, *flok_inputs(args))),
             "FORBEREDELSE_ARGUMENT_UGYLDIG")
     groups, raw = load_profiles({slot: getattr(args, slot + "_profil") for slot in SLOTS})
     base = {"profiles": [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in raw]}
@@ -460,6 +528,9 @@ def main(argv=None):
     parser.add_argument("--rendition", type=Path)
     parser.add_argument("--stamtavle-sider", help="Absolutte PDF-sider, fx 2-4")
     parser.add_argument("--slaegt-tekster", type=Path)
+    parser.add_argument("--verificeret", type=Path, help="Flokformen: den korrekturlæste tekst (i stedet for sider og slægtstekster)")
+    parser.add_argument("--indledning", type=Path, help="Flokformen: poster fra indledningen")
+    parser.add_argument("--saml-orddeling", type=Path, help="Flokformen: orddelingsvalget, kildeteksten er lavet med")
     parser.add_argument("--fortolkningsprofil", default="daa-2018-20-r2-v1", help="Profil-id for klausulreglerne")
     parser.add_argument("--import-id")
     parser.add_argument("--import-key")
@@ -484,7 +555,7 @@ def main(argv=None):
             files, counts = prepare_profile_set(args), {}
         elif args.s3_output:
             require(args.fra is not None and not any((args.rendition, args.slaegt_tekster, args.stamtavle_sider,
-                    args.import_key, args.import_id, args.mentions, args.forslag_profil, args.fase1_sha256,
+                    args.import_key, args.import_id, args.mentions, args.forslag_profil, args.fase1_sha256, *flok_inputs(args),
                     *(getattr(args, slot + "_profil") for slot in (*SLOTS, *L1B_PROFILER)))), "FORBEREDELSE_ARGUMENT_UGYLDIG")
             package = freeze_s3(args.fra, args.s3_output, args.fase2_sha256)
             write_outputs(args.ud_mappe, {"s3-pakke.json": s4.preview_bytes(package)})
@@ -494,9 +565,10 @@ def main(argv=None):
             files, counts = prepare(args)
         write_outputs(args.ud_mappe, files)
     except (PreparationError, bim.ManifestFejl, PakkeFejl, rp.ProfileError, sem.ManifestError, cem.BuildError,
-            rend.RenditionError, s4.PreviewError, evidence_extract.ExtractionError, ric.KaedeFejl) as error:
+            rend.RenditionError, s4.PreviewError, flok_s1.FlokS1Fejl, flok_s4.FlokS4Fejl, kildetekst_af_ocr.OmformFejl,
+            claude_profil.ClaudeProfilFejl, evidence_extract.ExtractionError, ric.KaedeFejl) as error:
         # Payloadtekster og editionsnøgler hører kun til i artefakterne.
-        print(str(error).split(":", 1)[0], file=sys.stderr)
+        print(re.split(r"[ :]", str(error), maxsplit=1)[0], file=sys.stderr)
         return 2
     except (OSError, UnicodeError):
         print("FORBEREDELSE_IO_FEJL", file=sys.stderr)
