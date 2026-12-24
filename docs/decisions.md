@@ -6,13 +6,18 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 > Projektejeren vil have Ahlefeldt bragt så langt mod import, som det er fagligt muligt. Intet af det er i prod.
 
-- **Rækkefølge:** 7b's første import, så Bardenfleths databaseudkast, så Ahlefeldt. Ahlefeldt genbruger begges vej og bygger kun nyt, hvor 1929 er anderledes.
+- **Planlagt rækkefølge:** 7b's første import, så Bardenfleths databaseudkast, så Ahlefeldt. Ahlefeldt genbruger begges vej og bygger kun nyt, hvor 1929
+  er anderledes.
 - **Flere sider må læses:** PDF-side 879-892 (»Henvisninger« og »Tilføjelser og Rettelser«) i samme fil, kun for det, der handler om Ahlefeldt. Samme
-  regler som for 499-722: kun Claude, ingen bogtekst i repoet. Håndhæves af `MODEL_TILLADTE_SIDER`.
-- **Listerne afgøres af Claude** med bogens tekst som grundlag. Hver afgørelse gemmes med sin grund, så den kan rettes.
-- **Forhåndsgodkendt:** merge af egne PR'er uden database- eller appændring (grønne tests og et uafhængigt review), en backup og lokal prøvekopi af prod, når de to
-  første importer er på plads, og et nyt udtræk med Claude, hvis det nuværende ikke kan bindes til importens klausuler.
-- **Kræver stadig særskilt ja:** DDL, profil og kilderække i prod, og selve importen.
+  regler som for 499-722: kun Claude, ingen bogtekst i repoet. `MODEL_TILLADTE_SIDER` spærrer for andre sider; at kun Ahlefeldt læses på siderne, er
+  en arbejdsregel.
+- **Listerne gennemgås af Claude selv,** som ved Bardenfleth, med bogens tekst som grundlag. Hver afgørelse gemmes med sin grund, så den kan rettes.
+- **Forhåndsgodkendt, kun for Ahlefeldt i DAA 1929:**
+  - Merge af egne PR'er, der hverken ændrer databasen eller appen, når tests er grønne, og et uafhængigt review ikke har alvorlige fund.
+  - En backup og en lokal prøvekopi af prod, når 7b's og Bardenfleths databaseændringer er på plads. Kopien rummer nulevende; deres data læses ikke.
+    Egne kopier slettes bagefter, backupfilen gør ikke.
+  - Et nyt udtræk med Claude, hvis det nuværende ikke kan omsættes til importens form.
+- **Kræver stadig særskilt ja:** enhver ændring i prod, herunder DDL, profil og kilderække, og selve importen.
 
 ## BESLUTTET: Ahlefeldt-stamtavlen i DAA 1929 må læses af Claude og undersøges som mulig kommende slægt (2026-12-24)
 
