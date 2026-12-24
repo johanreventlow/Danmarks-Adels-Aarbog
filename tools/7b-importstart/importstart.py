@@ -14,7 +14,9 @@
   personer      hovedgodkendelsen, personerne, deres oplysninger og køn
   aegtefaeller  ægtefællerne og deres oplysninger
   familier      dækning, familier og medlemskaber; slutter med importens status `skrevet`
-Uden for rækkefølgen: --status (læser kun) og fortryd (fortryder hele importen).
+Så er importen skrevet, men skjult for læserne. Udgivelsen er en særskilt beslutning med sit eget ja:
+  udgiv         personerne, biografierne og slægterne bliver synlige for læserne
+Uden for rækkefølgen: --status (læser kun), skjul (tager en udgivet import tilbage) og fortryd (fortryder hele importen; en udgivet skal skjules først).
 
 Et tyndt lag: alt arbejde gøres af prepare_import_chain.py, run_import_chain.py, kort_ark.py, apply_reimport.R m.fl. Laget holder rækkefølgen,
 sammenligner antal med forventet.json (lavet af kopiprøven) før og efter hvert kædetrin og spørger operatøren før hver autorisation. Det
@@ -77,6 +79,8 @@ GRUPPER = {
     "familier": ("s8-familie", "s8-medlemskab"),
 }
 VAGTER = ("GATE_REGISTRERING_UNDERSTOETTET", "TILLAEG_UNDERSTOETTET")
+#: Udgivelsens to retninger: importens status før, status efter og runnerens klasse.
+OVERGANGE = {"udgiv": (("skrevet", "skjult igen"), "publiceret", "import_activate"), "skjul": (("publiceret",), "skjult igen", "import_hide")}
 KODER = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 
 
@@ -270,6 +274,13 @@ class Importstart:
         print(f"NÆSTE {trin}: {hvad}; manifest {sha(manifest)[:12]}")
         if self.prod:
             spoerg_ja(f"PROD: skriv {trin} ({hvad})?")
+        return self.udsted(trin, manifest, preview)
+
+    def apply_arg(self, manifest: Path, preview: str) -> list:
+        return [S / "apply_reimport.R", "--manifest", manifest, "--manifest-sha256", sha(manifest), "--preview-sha256", preview, *self.lokalflag,
+                "--forventet-maal", json.dumps({k: self.maal[k] for k in sorted(ric.MAAL_FELTER)}, separators=(",", ":"))]
+
+    def udsted(self, trin: str, manifest: Path, preview: str) -> dict:
         ud = self.log / f"autorisation-{trin}.json"
         self.r(f"autoriser-{trin}", HER / "autoriser.R", "--manifest", manifest, "--manifest-sha256", sha(manifest), "--preview-sha256", preview,
                "--forventet-maal", json.dumps(self.maal), "--ud", ud)
@@ -490,8 +501,7 @@ class Importstart:
 
     def anvend(self, trin: str, manifest: Path, preview: str) -> None:
         """Ét manifest uden for kæden: prøve, ja, autorisation, skrivning. Et manifest, der allerede er skrevet, røres ikke."""
-        basis = [S / "apply_reimport.R", "--manifest", manifest, "--manifest-sha256", sha(manifest), "--preview-sha256", preview, *self.lokalflag,
-                 "--forventet-maal", json.dumps({k: self.maal[k] for k in sorted(ric.MAAL_FELTER)}, separators=(",", ":"))]
+        basis = self.apply_arg(manifest, preview)
         if '"already_applied"' in self.r(f"{trin}-proeve", *basis, "--dry-run").stdout:
             print(f"OK {trin}: er allerede skrevet")
             return
@@ -612,36 +622,73 @@ class Importstart:
         print("ANTAL basen: " + ", ".join(f"{k} {v}" for k, v in t["basen"].items()))
         print("ANTAL importen: " + (", ".join(f"{k} {v}" for k, v in sorted(t["skriv"].items()) if not k.split()[1].startswith("private.")) or "intet"))
         print(f"ANTAL kandidatkørsler {t['kandidatkoersler']}, åbne skrivninger {t['aabne_batches']}, importens levende {t['importens_levende']}, "
-              f"synlige {t['importens_synlige']}, medlemskaber i andre slægter {t['importens_fremmede_medlemskaber']}")
-        if t["import"] and t["import"]["status"] in ("delvist skrevet", "skrevet"):
+              f"synlige {t['importens_synlige']}, udgivne biografier {t['importens_udgivne_biografier']}, medlemskaber i andre slægter {t['importens_fremmede_medlemskaber']}")
+        if t["import"] and t["import"]["status"] in ("delvist skrevet", "skrevet", "skjult igen"):
             p = self.preview()
             print(f"FORTRYD preview {p['preview_sha256']}, afvigelser {p['afvigelser']} {p['grunde'] or ''}")
 
     def fortryd(self) -> None:
         t = self.tilstand()
         st = t["import"] and t["import"]["status"]
-        krav(st in ("delvist skrevet", "skrevet"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; en publiceret import skal først skjules, og en fortrudt kan ikke fortrydes igen")
+        krav(st in ("delvist skrevet", "skrevet", "skjult igen"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; en publiceret import skal først skjules, og en fortrudt kan ikke fortrydes igen")
         self.analyser()
         p = self.preview()
         krav(p["afvigelser"] == 0, "IMPSTART_FORTRYD_AFVIGELSE", f"{p['afvigelser']} rækker er ændret eller brugt af andre siden importen ({p['grunde']}); intet er fortrudt")
-        profil, el = load_profile(str(self.k2 / "profiler/rygrad.json")), f"import-reverse:{NOEGLE}"
-        m = {"source": {k: profil[k] if k != "id" else profil["source_id"] for k in ("id", "profile_id", "profile_sha256")},
-             "expected_counts": {"person_creates": 0, "source_evidence": 0, "canonical_delta": 0, "import_reverse": 1},
-             "operations": [{"element_id": el, "dependency_class": "import_reverse", "element_key": "import_reverse:" + sha(el.encode()), **p["payload"]}],
-             "import": {"id": self.importid(), "package_sha256": laes(self.k2 / "pakke.json").get("package_sha256") or sha(self.k2 / "pakke.json")}, "operationsklasse": "skelet"}
-        m["manifest_content_sha256"] = bim._sha(m)
-        fil = self.rod / f"fortryd-{time.time_ns()}.json"
-        skriv_json(fil, m)
+        fil = self.overgangsmanifest("fortryd", "import_reverse", p["payload"])
         if self.prod:
             spoerg_ja(f"PROD: fortryd hele importen {NOEGLE} (preview {p['preview_sha256'][:12]})?")
-        ud = self.log / "autorisation-fortryd.json"
-        self.r("autoriser-fortryd", HER / "autoriser.R", "--manifest", fil, "--manifest-sha256", sha(fil), "--preview-sha256", p["preview_sha256"],
-               "--forventet-maal", json.dumps(self.maal), "--ud", ud)
-        self.r("fortryd", S / "apply_reimport.R", "--manifest", fil, "--manifest-sha256", sha(fil), "--preview-sha256", p["preview_sha256"], *self.lokalflag,
-               "--forventet-maal", json.dumps(self.maal), "--apply", "--authorization", json.dumps(laes(ud)))
+        self.r("fortryd", *self.apply_arg(fil, p["preview_sha256"]), "--apply", "--authorization", json.dumps(self.udsted("fortryd", fil, p["preview_sha256"])))
         t = self.tilstand()
         krav(t["import"]["status"] == "fortrudt", "IMPSTART_FORTRYD_STATUS", "importen er ikke fortrudt")
         print("OK fortryd: importen er fortrudt. Det, der bliver tilbage, står i runbookens §8.7")
+        self.vis_basen(t)
+
+    def overgangsmanifest(self, navn: str, klasse: str, payload: dict) -> Path:
+        profil, el = load_profile(str(self.k2 / "profiler/rygrad.json")), f"{klasse.replace('_', '-')}:{NOEGLE}"
+        m = {"source": {k: profil[k] if k != "id" else profil["source_id"] for k in ("id", "profile_id", "profile_sha256")},
+             "expected_counts": {"person_creates": 0, "source_evidence": 0, "canonical_delta": 0, klasse: 1},
+             "operations": [{"element_id": el, "dependency_class": klasse, "element_key": f"{klasse}:" + sha(el.encode()), **payload}],
+             "import": {"id": self.importid(), "package_sha256": laes(self.k2 / "pakke.json").get("package_sha256") or sha(self.k2 / "pakke.json")}, "operationsklasse": "skelet"}
+        m["manifest_content_sha256"] = bim._sha(m)
+        fil = self.rod / f"{navn}-{time.time_ns()}.json"
+        skriv_json(fil, m)
+        return fil
+
+    def tjek_synlighed(self, t: dict, synlig: bool) -> None:
+        """Alt i importen er synligt, eller intet er; aldrig noget imellem. Antallet er importens eget, som trinnene allerede har holdt mod kopiprøven."""
+        n = {k: t["skriv"].get(f"INSERT {k}", 0) * synlig for k in ("person", "narrative", "slaegt")}
+        faktisk = {"person": t["importens_synlige"], "narrative": t["importens_udgivne_biografier"], "slaegt": t["importens_aktive_slaegter"]}
+        krav(faktisk == n, "IMPSTART_SYNLIGHED", f"synlige er {faktisk}, skulle være {n}. Gå ikke videre; se {RUNBOOK}")
+        for felt in ("importens_levende", "importens_fremmede_medlemskaber"):
+            krav(t[felt] == 0, "IMPSTART_IMPORTEN_BRYDER_REGEL", f"{felt} er {t[felt]}, skal være 0. Gå ikke videre; se {RUNBOOK}")
+
+    def overgang(self, navn: str) -> None:
+        """udgiv eller skjul: prøves først (rulles tilbage), så ja, så skrivning og kontrol af, hvad læserne kan se."""
+        foer, efter, klasse = OVERGANGE[navn]
+        t = self.tilstand()
+        st = t["import"] and t["import"]["status"]
+        krav(st in foer, "IMPSTART_STATUS", f"importen har status {st}; {navn} kræver {' eller '.join(foer)}. Intet er ændret")
+        if navn == "udgiv":
+            krav(self.faerdige() == list(GRUPPER), "IMPSTART_RAEKKEFOELGE", "importens trin er ikke alle færdige; intet er udgivet")
+            if st == "skrevet":
+                t = self.tjek_antal("efter familier")
+            if b := self.backup(t):
+                print(f"{'STOP' if self.prod else 'BEMÆRK'} backup: {b}", file=sys.stderr)
+                krav(not self.prod, "IMPSTART_FOER", "der skal være en frisk backup før udgivelsen; intet er ændret")
+        self.tjek_synlighed(t, navn == "skjul")
+        self.analyser()
+        payload, n = {"status_foer": st, "overgang_nr": t["overgang_nr"]}, {k: t["skriv"].get(f"INSERT {k}", 0) for k in ("person", "narrative", "slaegt")}
+        fil, preview = self.overgangsmanifest(navn, klasse, payload), bim._sha({**payload, "antal": n})   # jaet bindes til de viste antal
+        self.r(f"{navn}-proeve", *self.apply_arg(fil, preview), "--dry-run")
+        hvad = f"{n['person']} personer, {n['narrative']} biografier, {n['slaegt']} slægter"
+        print(f"NÆSTE {navn}: {hvad}; prøven lykkedes og er rullet tilbage")
+        if self.prod:
+            spoerg_ja(f"PROD: {'gør' if navn == 'udgiv' else 'skjul'} {hvad}{' synlige for alle læsere' if navn == 'udgiv' else ' for læserne igen'}?")
+        self.r(f"{navn}-skriv", *self.apply_arg(fil, preview), "--apply", "--authorization", json.dumps(self.udsted(navn, fil, preview)))
+        t = self.tilstand()
+        krav(t["import"]["status"] == efter, "IMPSTART_STATUS", f"importen har status {t['import']['status']}, ventede {efter}")
+        self.tjek_synlighed(t, navn == "udgiv")
+        print(f"OK {navn}: importens status er {efter}; {hvad}")
         self.vis_basen(t)
 
     @staticmethod
@@ -675,13 +722,13 @@ class Importstart:
             if aendring or egen:
                 print(f"ANTAL {k}: {foer['basen'][k]} -> {v} (importen {egen})" + ("" if aendring == egen else "  BEMÆRK: en anden har også ændret basen"))
         naeste = next((g for g in GRUPPER if g not in self.faerdige()), None)
-        print(f"OK {trin} er færdigt ({time.time() - t0:.0f} s). Næste: {naeste or 'kontrollerne efter importen (runbooken)'}")
+        print(f"OK {trin} er færdigt ({time.time() - t0:.0f} s). Næste: {naeste or 'gennemsynet i Redaktionen; importen er skjult for læserne, til den udgives'}")
 
 
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("maal", help="prod eller lokal:<base>")
-    ap.add_argument("trin", nargs="?", choices=["klargoer", *GRUPPER, "fortryd"])
+    ap.add_argument("trin", nargs="?", choices=["klargoer", *GRUPPER, *OVERGANGE, "fortryd"])
     ap.add_argument("--foer", action="store_true", help="før-kontrol; læser kun")
     ap.add_argument("--status", action="store_true", help="hvor er vi; læser kun")
     ap.add_argument("--jeg-mener-det", action="store_true", help="kræves af hvert trin, der skriver i databasen")
@@ -694,7 +741,7 @@ def main(argv: "list[str] | None" = None) -> int:
         ap.error("skriv målet (prod eller lokal:<base>) og præcis ét trin")
     if a.trin == "klargoer" and not (a.rendition and a.slaegt_tekster and a.ark and a.s3 and a.svar):
         ap.error("klargoer kræver --rendition, --slaegt-tekster, --ark, --s3 og mindst ét --svar")
-    prod, skriver = a.maal == "prod", a.trin in (*GRUPPER, "fortryd")
+    prod, skriver = a.maal == "prod", a.trin in (*GRUPPER, *OVERGANGE, "fortryd")
     if skriver and not a.jeg_mener_det:
         print("STOP IMPSTART_FLAG_MANGLER: trinnet skriver i databasen og kræver --jeg-mener-det; intet er kørt", file=sys.stderr)
         return 2
@@ -710,7 +757,7 @@ def main(argv: "list[str] | None" = None) -> int:
         privat = Path(rod or Path.home() / ".private") / "7b-importstart"
         f = None if a.skriv_maaling else laes(HER / "forventet.json")
         i = Importstart(a.maal, f, privat, a.skriv_maaling)
-        if skriver and a.trin != "fortryd":
+        if skriver and a.trin not in ("skjul", "fortryd"):   # vejen tilbage er aldrig spærret
             i.tjek_vagter()
         if a.skriv_maaling and a.skriv_maaling.exists():
             i.maalt = laes(a.skriv_maaling)["trin"]
@@ -725,12 +772,12 @@ def main(argv: "list[str] | None" = None) -> int:
         elif a.trin in GRUPPER:
             i.udfoer(a.trin)
         else:
-            if a.trin == "fortryd" and prod:
+            if skriver and prod:
                 tjek_terminal()
-            if a.foer:
+            if a.foer or a.trin == "udgiv":
                 i.tjek_filer()
             i.forbind()
-            {"fortryd": i.fortryd, None: i.foer if a.foer else i.status}[a.trin]()
+            {"fortryd": i.fortryd, **{o: (lambda o=o: i.overgang(o)) for o in OVERGANGE}, None: i.foer if a.foer else i.status}[a.trin]()
         return 0
     except Stop as fejl:
         print(f"STOP {fejl}", file=sys.stderr)

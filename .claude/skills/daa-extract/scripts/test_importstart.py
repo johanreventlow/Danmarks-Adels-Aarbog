@@ -21,7 +21,7 @@ MAAL = {"base": "kopi", "base_oid": "1", "system_identifier": "7"}
 
 def tilstand(skriv=None, **over):
     return {"import": {"id": IMP, "status": "delvist skrevet", "koersel": 1}, "andre_aabne_importer": 0, "aabne_batches": 0, "kandidatkoersler": 0, "skriv": skriv or {},
-            "importens_levende": 0, "importens_synlige": 0, "importens_fremmede_medlemskaber": 0, "basen": {"person": 100, "change_set": 5, "change_event": 9},
+            "importens_levende": 0, "importens_synlige": 0, "importens_udgivne_biografier": 0, "importens_aktive_slaegter": 0, "overgang_nr": 0, "importens_fremmede_medlemskaber": 0, "basen": {"person": 100, "change_set": 5, "change_event": 9},
             "redaktoerer": [AKT], "mangler_rettighed": 0, **over}
 
 
@@ -72,7 +72,7 @@ def hjem(tmp_path, monkeypatch):
 
 
 # --- det, der afvises, før der er en forbindelse ---------------------------------------------------------------------------------
-@pytest.mark.parametrize("trin", [*ims.GRUPPER, "fortryd"])
+@pytest.mark.parametrize("trin", [*ims.GRUPPER, *ims.OVERGANGE, "fortryd"])
 @pytest.mark.parametrize("maal", ["prod", "lokal:kopi"])
 def test_uden_flaget_koeres_intet(hjem, capsys, maal, trin):
     assert ims.main([maal, trin]) == 2
@@ -306,6 +306,89 @@ def test_statistikken_er_frisk_foer_kaeden_arket_og_fortrydelsen(tmp_path):
     b = svar_attrap(tmp_path / "b", _pakke(True))
     stop("KAEDE_FORSLAG_IKKE_GODKENDT", b.indlaes_svar)
     assert b.kald[:2] == ["analyse", "ark-byg"]
+
+
+# --- udgivelsen -----------------------------------------------------------------------------------------------------------------------
+SKREVET = {"INSERT person": 137, "INSERT narrative": 92, "INSERT slaegt": 3}
+SYNLIG = {"importens_synlige": 137, "importens_udgivne_biografier": 92, "importens_aktive_slaegter": 3}
+
+
+def status(st, **over):
+    return tilstand(SKREVET, **{"import": {"id": IMP, "status": st, "koersel": 1}, **over})
+
+
+@pytest.fixture
+def udgivelse(tmp_path, monkeypatch):
+    def byg(st, efter, faerdige=tuple(ims.GRUPPER), maal="lokal:kopi", backup="", **over):
+        a = Attrap(tmp_path, {"trin": {"efter familier": {"foer": SKREVET}}}, maal=maal)
+        a.maal, a.t = MAAL, status(st, **over)
+        a.backup = lambda t: backup
+        a.overgangsmanifest = lambda navn, klasse, payload: (a.kald.append((klasse, payload)), tmp_path / "manifest.json")[1]
+        (tmp_path / "manifest.json").write_text("{}")
+        ims.skriv_json(a.rod / "faerdige-trin.json", list(faerdige))
+        r = a.r
+
+        def koer(navn, script, *arg, **kw):
+            r(navn, script, *arg, **kw)
+            if navn.endswith("-skriv"):
+                a.t = efter
+        a.r = koer
+        return a
+    return byg
+
+
+def test_udgiv_proeves_foerst_og_kontrollerer_hvad_laeserne_kan_se(udgivelse, capsys):
+    a = udgivelse("skrevet", status("publiceret", **SYNLIG))
+    a.overgang("udgiv")
+    assert a.kald == ["analyse", ("import_activate", {"status_foer": "skrevet", "overgang_nr": 0}), "udgiv-proeve", "autoriser-udgiv", "udgiv-skriv"]
+    assert "137 personer, 92 biografier, 3 slægter" in capsys.readouterr().out
+
+
+def test_skjul_tager_udgivelsen_tilbage(udgivelse):
+    a = udgivelse("publiceret", status("skjult igen"), overgang_nr=1, **SYNLIG)
+    a.overgang("skjul")
+    assert ("import_hide", {"status_foer": "publiceret", "overgang_nr": 1}) in a.kald and a.kald[-1] == "skjul-skriv"
+
+
+@pytest.mark.parametrize("navn,st", [("udgiv", "delvist skrevet"), ("udgiv", "publiceret"), ("udgiv", "fortrudt"), ("skjul", "skrevet"), ("skjul", "skjult igen")])
+def test_udgivelse_fra_forkert_status_afvises(udgivelse, navn, st):
+    a = udgivelse(st, None)
+    stop("IMPSTART_STATUS", a.overgang, navn)
+    assert a.kald == []
+
+
+def test_en_halvfaerdig_import_udgives_ikke(udgivelse):
+    a = udgivelse("skrevet", None, faerdige=list(ims.GRUPPER)[:-1])
+    stop("IMPSTART_RAEKKEFOELGE", a.overgang, "udgiv")
+    assert a.kald == []
+
+
+def test_udgiv_kraever_frisk_backup_i_prod_og_et_ja(udgivelse, monkeypatch):
+    a = udgivelse("skrevet", None, maal="prod", backup="der er gemt noget siden sidste backup")
+    stop("IMPSTART_FOER", a.overgang, "udgiv")
+    assert a.kald == []
+    a = udgivelse("skrevet", None, maal="prod")
+
+    def nej(tekst):
+        raise ims.Stop("IMPSTART_NEJ", "nej")
+    monkeypatch.setattr(ims, "spoerg_ja", nej)
+    stop("IMPSTART_NEJ", a.overgang, "udgiv")
+    assert a.kald[-1] == "udgiv-proeve"
+
+
+@pytest.mark.parametrize("fejl,kode", [({"importens_synlige": 136}, "IMPSTART_SYNLIGHED"), ({"importens_udgivne_biografier": 0}, "IMPSTART_SYNLIGHED"),
+                                       ({"importens_levende": 1}, "IMPSTART_IMPORTEN_BRYDER_REGEL")])
+def test_halv_udgivelse_opdages(udgivelse, fejl, kode):
+    a = udgivelse("skrevet", status("publiceret", **{**SYNLIG, **fejl}))
+    stop(kode, a.overgang, "udgiv")
+
+
+def test_vejen_tilbage_er_aldrig_spaerret_af_vagterne(hjem, capsys):
+    for trin in ("skjul", "fortryd"):
+        ims.main(["prod", trin, "--jeg-mener-det"])
+        assert "IMPSTART_VAGT_LUKKET" not in capsys.readouterr().err
+    ims.main(["prod", "udgiv", "--jeg-mener-det"])
+    assert "IMPSTART_VAGT_LUKKET" in capsys.readouterr().err
 
 
 def test_en_fortrudt_import_koeres_ikke_videre(koersel):

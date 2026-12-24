@@ -13,6 +13,11 @@ SELECT jsonb_build_object(
   'skriv', (SELECT coalesce(jsonb_object_agg(q.k, q.n), '{}'::jsonb) FROM (SELECT op || ' ' || tabel AS k, count(*) AS n FROM w GROUP BY 1) q),
   'importens_levende', (SELECT count(*) FROM public.person x JOIN p USING (id) WHERE x.levende IS DISTINCT FROM false),
   'importens_synlige', (SELECT count(*) FROM public.person x JOIN p USING (id) WHERE x.staged IS DISTINCT FROM true),
+  'importens_udgivne_biografier', (SELECT count(*) FROM private.narrative_record_publication b JOIN w ON w.tabel = 'narrative' AND w.op = 'INSERT' AND (w.pk->>'id')::bigint = b.narrative_id
+     WHERE b.status = 'published'),
+  'importens_aktive_slaegter', (SELECT count(*) FROM public.slaegt s JOIN w ON w.tabel = 'slaegt' AND w.op = 'INSERT' AND (w.pk->>'id')::bigint = s.id WHERE s.status = 'historical'),
+  'overgang_nr', (SELECT count(*) FROM private.creation_import_batch c JOIN i ON i.id = c.import_id JOIN private.reimport_batch b ON b.id = c.batch_id
+     JOIN private.reimport_authorization a ON a.id = b.authorization_id WHERE a.expected_counts ?| ARRAY['import_activate', 'import_hide', 'import_reverse']),
   -- medlemskab af en slægt, importen ikke selv har oprettet (Reventlow): skal være 0
   'importens_fremmede_medlemskaber', (SELECT count(*) FROM public.person_slaegt_membership m JOIN p ON p.id = m.person_id
      WHERE m.slaegt_id NOT IN (SELECT (pk->>'id')::bigint FROM w WHERE tabel = 'slaegt' AND op = 'INSERT')),
