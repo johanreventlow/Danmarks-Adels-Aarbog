@@ -233,6 +233,10 @@ class Importstart:
     def tilstand(self) -> dict:
         return json.loads(self.psql("tilstand", HER / "tilstand.sql", noegle=NOEGLE))
 
+    def analyser(self) -> None:
+        """Frisk statistik før kædens tunge opslag; ellers kan de ramme prods tidsgrænse. En stoppet kørsel retter sig derfor selv, når trinnet køres igen."""
+        self.psql("analyse", HER / "analyse.sql")
+
     def tjek_antal(self, trin: str) -> dict:
         """Importens egen skriveliste, som den skal se ud lige før `trin` (eller efter det sidste: `skrevet`)."""
         t = self.tilstand()
@@ -410,6 +414,7 @@ class Importstart:
             skriv(kaede, json.dumps(k, ensure_ascii=False, indent=2) + "\n")
 
     def kaede(self, navn: str, kaede: Path, *arg: Any) -> dict:
+        self.analyser()
         r = self.py(f"kaede-{navn}", "run_import_chain.py", "--kaede", kaede, *self.lokalflag, "--apply", *arg, ok=tuple(ric.EXIT.values()))
         krav(r.stdout.strip(), "IMPSTART_KAEDEN_STOPPET", "kæden afviste kørslen: " + " ".join(sorted(set(KODER.findall(r.stderr)))))
         return json.loads(r.stdout)
@@ -503,6 +508,7 @@ class Importstart:
 
     # L1b -----------------------------------------------------------------------------------------------------------------
     def godkendelse_input(self) -> None:
+        self.analyser()
         f1, f2 = self.fsha()
         self.py("godkendelse-input", "byg_godkendelse_input.py", "--kaede", self.k2 / "kaede-koersel.json", "--fase1-sha256", f1, "--fase2-sha256", f2, "--afgoerelser", self.pakke,
                 "--afgoerelser-sha256", sha(self.pakke), "--ud", self.rod / "godkendelse-input.json", *self.lokalflag)
@@ -514,6 +520,7 @@ class Importstart:
     def indlaes_svar(self) -> bool:
         """Byg arket for denne base, og bind de godkendte svar. False, når svarene ikke ændrede noget (kortene er stadig åbne)."""
         ud, ny = self.rod / f"ark-{time.time_ns()}", self.rod / "svarpakke.ny.json"
+        self.analyser()
         b = json.loads(self.py("ark-byg", "kort_ark.py", "byg", "--kaede", self.k2 / "kaede-koersel.json", "--godkendelse-input", self.rod / "godkendelse-input.json",
                                "--ud", ud, *self.lokalflag).stdout)
         a = [x for f in sorted((self.kilder / "svar").glob("*.json")) for x in ("--ark", self.kilder / "ark", "--ark-sha256", kort_ark.ark_sha256(laes(self.kilder / "ark/ark.json")), "--svar", f)]
@@ -614,6 +621,7 @@ class Importstart:
         t = self.tilstand()
         st = t["import"] and t["import"]["status"]
         krav(st in ("delvist skrevet", "skrevet"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; en publiceret import skal først skjules, og en fortrudt kan ikke fortrydes igen")
+        self.analyser()
         p = self.preview()
         krav(p["afvigelser"] == 0, "IMPSTART_FORTRYD_AFVIGELSE", f"{p['afvigelser']} rækker er ændret eller brugt af andre siden importen ({p['grunde']}); intet er fortrudt")
         profil, el = load_profile(str(self.k2 / "profiler/rygrad.json")), f"import-reverse:{NOEGLE}"

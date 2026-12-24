@@ -34,6 +34,9 @@ class Attrap(ims.Importstart):
         self.log.mkdir(parents=True, exist_ok=True)
 
     def psql(self, navn, fil, **var):
+        assert Path(fil).exists(), fil
+        if navn in ("analyse", "fortryd-preview"):
+            self.kald.append(navn)
         return json.dumps(MAAL if navn == "maal" else self.t)
 
     def kaede(self, navn, kaede, *arg):
@@ -288,6 +291,21 @@ def test_kaedens_fejl_vises_kun_som_koder(koersel):
     a = koersel({"status": "stoppet", "stoppet_ved": "09-header_evidence", "fejl": "KAEDE_NOGET_GALT: Opdigtet Navn fra bogen"})
     tekst = stop("IMPSTART_KAEDEN_STOPPET", a.udfoer, "placering")
     assert "KAEDE_NOGET_GALT" in tekst and "Opdigtet" not in tekst
+
+
+def test_statistikken_er_frisk_foer_kaeden_arket_og_fortrydelsen(tmp_path):
+    """Øvelsen: med gammel statistik ramte et opslag prods grænse på 2 minutter lige efter en stor indsættelse."""
+    a = Attrap(tmp_path)
+    a.py = lambda navn, *arg, **kw: (a.kald.append(navn), type("R", (), {"stdout": "{}", "stderr": ""}))[1]
+    ims.Importstart.kaede(a, "l1b", tmp_path / "k.json")
+    assert a.kald == ["analyse", "kaede-l1b"]
+    a.kald.clear()
+    a.preview = lambda: (a.kald.append("fortryd-preview"), {"afvigelser": 1, "grunde": {}})[1]
+    stop("IMPSTART_FORTRYD_AFVIGELSE", a.fortryd)
+    assert a.kald == ["analyse", "fortryd-preview"]
+    b = svar_attrap(tmp_path / "b", _pakke(True))
+    stop("KAEDE_FORSLAG_IKKE_GODKENDT", b.indlaes_svar)
+    assert b.kald[:2] == ["analyse", "ark-byg"]
 
 
 def test_en_fortrudt_import_koeres_ikke_videre(koersel):
