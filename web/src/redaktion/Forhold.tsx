@@ -1,17 +1,42 @@
-// Embeder, historiske begivenheder og godser på den samlede side (#552). Kun visning: de rettes i den gamle visning.
+// Embeder, historiske begivenheder og godser på den samlede side (#552). Kun embeder rettes her; resten i den gamle visning.
 import { godsLinjer, periodeTekst, samlEmbeder } from '@daa/core';
 import type { PersonRelation } from '../data/redaktionRead';
-import { LISTE, Maerke, NOTE, RAEKKE } from './udseende';
+import { embedeLukket, organisationsNavn } from './svar/EmbedeForm';
+import { KNAP, LISTE, Maerke, NOTE, RAEKKE } from './udseende';
 
 type UdgaveNavn = (personId: string) => string | null; // null = kun én udgave, eller rækkens udgave er ukendt
 
 const Udgaver = ({ ider, navn }: { ider: string[]; navn: UdgaveNavn }) =>
   <>{[...new Set(ider.map(navn))].filter((n) => n !== null).map((n) => <Maerke key={n}>{n}</Maerke>)}</>;
 const Periode = ({ raa }: { raa: string }) => (periodeTekst(raa) ? <span style={NOTE}>{periodeTekst(raa)}</span> : null);
-// Slog navneopslaget fejl, står der databasens id: det hører ikke til på siden.
-const navnEllerNull = (r: PersonRelation) => (r.navn === `#${r.objektId}` ? null : r.navn);
+const navnEllerNull = (r: PersonRelation) => organisationsNavn(r) || null;
 
-export function Embeder({ relationer, udgaveNavn }: { relationer: PersonRelation[]; udgaveNavn: UdgaveNavn }) {
+/** `navn`: embedet med periode, som linjen viser det. `raekker`: linjens rækker, én eller flere pr. udgave. */
+export type EmbedeHandlinger = {
+  onRet: (raekker: PersonRelation[], navn: string, knap: HTMLElement) => void;
+  onFjern: (r: PersonRelation, navn: string, raekker: PersonRelation[]) => void;
+};
+
+function Handlinger({ raekker, navn, udgaveNavn, onRet, onFjern }: EmbedeHandlinger & { raekker: PersonRelation[]; navn: string; udgaveNavn: UdgaveNavn }) {
+  const grunde = raekker.map(embedeLukket);
+  const kanRettes = grunde.some((g) => g === null);
+  // Bogens egne må ikke fjernes, og kan det ikke afgøres, hvor et embede kommer fra, behandles det som bogens.
+  const kanFjernes = raekker.filter((r) => r.oprindelse === 'ingen' || r.oprindelse === 'redaktion');
+  const hvilken = (r: PersonRelation) => {
+    if (raekker.length === 1) return '';
+    const ens = raekker.filter((x) => x.personId === r.personId);
+    return ` (${[udgaveNavn(r.personId), ens.length > 1 ? `nr. ${ens.indexOf(r) + 1}` : null].filter(Boolean).join(', ')})`;
+  };
+  return (
+    <>
+      {kanRettes && <button type="button" aria-label={`Ret ${navn}`} data-ret={`embede:${raekker[0].relationId}`} onClick={(e) => onRet(raekker, navn, e.currentTarget)} style={KNAP}>Ret</button>}
+      {kanFjernes.map((r) => <button key={r.relationId} type="button" aria-label={`Fjern ${navn}${hvilken(r)}`} onClick={() => onFjern(r, navn, raekker)} style={KNAP}>Fjern{hvilken(r)}</button>)}
+      {!kanRettes && [...new Set(grunde)].map((g) => <div key={g} style={{ ...NOTE, flexBasis: '100%' }}>{g}</div>)}
+    </>
+  );
+}
+
+export function Embeder({ relationer, udgaveNavn, handlinger }: { relationer: PersonRelation[]; udgaveNavn: UdgaveNavn; handlinger?: EmbedeHandlinger }) {
   const linjer = samlEmbeder(relationer.filter((r) => r.art === 'hverv').map((r) => ({
     relationId: String(r.relationId), personId: r.personId, rolle: r.rolle || null, organisation: navnEllerNull(r),
     organisationId: r.objektId, periode: r.periode || null, periodType: r.periodType,
@@ -20,13 +45,18 @@ export function Embeder({ relationer, udgaveNavn }: { relationer: PersonRelation
   if (!linjer.length && !begivenheder.length) return <p style={{ ...NOTE, margin: 0 }}>Ingen embeder.</p>;
   return (
     <ul style={LISTE}>
-      {linjer.map((l) => (
-        <li key={l.raekker[0].relationId} style={{ ...RAEKKE, alignItems: 'baseline' }}>
-          <span style={{ fontSize: 15 }}>{l.label.startsWith('#') ? '(uden navn)' : l.label}</span>
-          <Periode raa={l.periode} />
-          <Udgaver ider={l.raekker.map((r) => r.personId)} navn={udgaveNavn} />
-        </li>
-      ))}
+      {linjer.map((l) => {
+        const label = l.label.startsWith('#') ? '(uden navn)' : l.label;
+        const raekker = l.raekker.map((x) => relationer.find((r) => String(r.relationId) === x.relationId)!);
+        return (
+          <li key={l.raekker[0].relationId} style={{ ...RAEKKE, alignItems: 'baseline' }}>
+            <span style={{ fontSize: 15 }}>{label}</span>
+            <Periode raa={l.periode} />
+            <Udgaver ider={l.raekker.map((r) => r.personId)} navn={udgaveNavn} />
+            {handlinger && <Handlinger {...handlinger} raekker={raekker} navn={[label, periodeTekst(l.periode)].filter(Boolean).join(', ')} udgaveNavn={udgaveNavn} />}
+          </li>
+        );
+      })}
       {begivenheder.map((r) => (
         <li key={r.relationId} style={{ ...RAEKKE, alignItems: 'baseline' }}>
           <span style={{ fontSize: 15 }}>{['Historisk begivenhed', r.rolle].filter(Boolean).join(' · ')}</span>

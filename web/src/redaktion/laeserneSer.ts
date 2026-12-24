@@ -153,8 +153,17 @@ export type SvarTekst = { kanSes: boolean; tekst: string; mistet: string[] };
 // Hvorfor gæster ikke ser personens række; null = de kan se den. Er personen levende, uoplyst eller privat, er alt skjult (`g` er
 // null), så er kun én række skjult, er den ikke publiceret.
 function skjultForGaester(personId: string, g: LaeserGrundlag | null, udgave: string | null): string | null {
-  if (!g) return 'Gæster ser ikke siden';
-  return g.raekker.some((r) => r.id === personId) ? null : `Gæster ser den ikke, for personens post${udgave ? ` i ${udgave}` : ''} er ikke publiceret`;
+  return skjultRaekke(personId, g?.raekker.map((r) => r.id) ?? [], udgave, 'den');
+}
+const skjultRaekke = (personId: string, synlige: string[], udgave: string | null, hvad: 'den' | 'det'): string | null =>
+  (!synlige.length ? 'Gæster ser ikke siden' : synlige.includes(personId) ? null
+    : `Gæster ser ${hvad} ikke, for personens post${udgave ? ` i ${udgave}` : ''} er ikke publiceret`);
+
+/** Hvad et embede på rækken betyder for læserne; `synlige` er synligeRaekker. De ser hvert embede på de rækker, de kan se.
+ *  `ogsaaI`: synlige udgaver, der bliver stående med embedet, som det var. */
+export function embedeTekst(personId: string, synlige: string[], udgave: string | null, vist: string, ogsaaI: string[] = []): string {
+  return skjultRaekke(personId, synlige, udgave, 'det')
+    ?? `Læserne ser: ${vist}${ogsaaI.length ? `. De ser stadig også embedet, som det står i ${ogsaaI.join(' og ')}` : ''}`;
 }
 
 /** Den påstand, en læsefejl retter, og om det er dens tekst eller dato. */

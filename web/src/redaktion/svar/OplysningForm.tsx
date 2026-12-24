@@ -1,18 +1,18 @@
 // Formularen til en ny oplysning med kilde (#552): værdi, evt. dato, kilde og det, læserne vil se. Fælles for »Jeg har en bedre
 // oplysning« og »Tilføj«; de afgør selv, hvilket faktum den skriver på.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { NyPaastand, PublicPersonFactRow } from '@daa/core';
 import { DatoHint, datoPayload, harEgetDatofelt } from '../../components/DatoHint';
 import { KildeFelt, TOM_KILDE, kildeErUdfyldt, kildeFejlTekst, kildeTilAendring, sammeKilde, type KildeValg } from '../../components/KildeFelt';
 import { DATE_FELT, oversaetFejl, planCall, type Change } from '../../data/redaktionWrite';
-import { useMeldGemt, useUgemt } from '../../data/ugemt';
+import { useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import type { SideProps } from '../HvadErGalt';
 import { svarTekst } from '../laeserneSer';
-import type { Samlet } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
 import { aendretImens } from './beskeder';
 import { tekstAf } from './kildebogen';
+import { useGem } from './useGem';
 
 /** Faktummet, der skrives på. `gammel`: rækken med den valgte påstand (ved `ret`). `aftryk` skifter, når det viste er ændret. */
 export type Skrivemaal = { noegle: string; aftryk: string; personId: string; felt: string; faktatype: string; gammel: PublicPersonFactRow | null };
@@ -57,14 +57,9 @@ export function OplysningForm(p: SideProps & {
 }) {
   const { maal, samlet, kontrakt, grundlag, udgaveNavn, ugemt } = p;
   const [kladde, setKladde] = useState<Kladde | null>(null);
-  // Ændret imens. `foer` = det viste, da det blev opdaget; null = forskellen er set i det genhentede.
-  const [aendret, setAendret] = useState<{ foer: Samlet | null } | null>(null);
-  const [fejl, setFejl] = useState<string | null>(null);
+  const g = useGem(samlet);
+  const { fejl, setFejl, gemmer, monteret } = g;
   const [kildeFejl, setKildeFejl] = useState<string | null>(null);
-  const [gemmer, setGemmer] = useState(false);
-  const gemmerRef = useRef(false);
-  const monteret = useRef(true);
-  useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
 
   useEffect(() => {
     if (!maal) return;
@@ -75,14 +70,14 @@ export function OplysningForm(p: SideProps & {
     setKladde({ noegle: maal.noegle, aftryk: maal.aftryk, valgNr: p.valgNr, start, kilde: kladde?.kilde ?? TOM_KILDE,
       vaerdi: skrevet && kladde.vaerdi !== kladde.start.vaerdi ? kladde.vaerdi : start.vaerdi,
       dato: skrevet && kladde.dato !== kladde.start.dato ? kladde.dato : start.dato });
-    if (kladde && kladde.valgNr === p.valgNr) setAendret((a) => a ?? { foer: null });
+    if (kladde && kladde.valgNr === p.valgNr) g.genhentetMedAndet();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- kun setState i hooken
   }, [maal, kladde, p.valgNr]);
   const aktuel = maal && kladde?.noegle === maal.noegle && kladde.aftryk === maal.aftryk ? kladde : null;
 
   const skilt = maal !== null && erSkilt(maal);
   const egetDatofelt = maal !== null && harEgetDatofelt(maal.felt, skilt);
   const skrevetTekst = kladde ? [kladde.vaerdi, kladde.dato !== kladde.start.dato ? kladde.dato : '', kladde.kilde.sideTrykt, kladde.kilde.note].filter((t) => t.trim()).join(' · ') : '';
-  const meldGemt = useMeldGemt();
   useUgemt({ noegle: ugemt.noegle, navn: ugemt.navn, tekst: skrevetTekst, aendret: kladde !== null && erAendret(kladde),
     nulstil: () => setKladde((k) => k && { ...k, ...k.start, kilde: TOM_KILDE }) });
 
@@ -101,9 +96,9 @@ export function OplysningForm(p: SideProps & {
   const laeserne = useMemo(() => udsat && svarTekst(udsat.ny, udsat.grundlag, udgaveNavn), [udsat]);
 
   async function gem() {
-    if (!svar || !maal || gemmerRef.current) return;
-    gemmerRef.current = true; setGemmer(true); setFejl(null); setKildeFejl(null); setAendret(null);
-    try {
+    if (!svar || !maal) return;
+    await g.koer(async () => {
+      setKildeFejl(null);
       let status: 'uaendret' | 'aendret';
       try {
         status = await p.tjek(maal);
@@ -112,21 +107,18 @@ export function OplysningForm(p: SideProps & {
         return;
       }
       if (!monteret.current) return; // forladt imens: så skal intet gemmes
-      if (status === 'aendret') { setAendret({ foer: samlet }); p.genhent(); return; }
+      if (status === 'aendret') { g.erAendret(); p.genhent(); return; }
       const virkning = laeserne && udsat === svar ? laeserne : svarTekst(svar.ny, svar.grundlag, udgaveNavn);
-      const gemt = await kontrakt.gem(svar.change, p.titel, { onKonflikt: () => { if (!monteret.current) return false; setAendret({ foer: samlet }); return true; } });
+      const gemt = await kontrakt.gem(svar.change, p.titel, { onKonflikt: g.onKonflikt });
       if (!gemt || gemt.dryRun) return; // fejlen er vist af arbejdsbordet; i øvetilstand er intet gemt
       gemt.suppler(virkning.tekst);
       if (virkning.kanSes) p.maalLeveaar(gemt.suppler);
-      // Svarede gemmet et ventende spørgsmål, er redaktøren på vej et andet sted hen, og intet skal lukkes.
-      if (monteret.current && !meldGemt(ugemt.noegle)) await p.onGemt();
-    } catch (e) {
+      await g.luk(ugemt.noegle, p.onGemt);
+    }, (e) => {
       const besked = String((e as Error)?.message ?? e);
       const vedKilden = kildeFejlTekst(besked);
       if (vedKilden) setKildeFejl(vedKilden); else setFejl(oversaetFejl(besked));
-    } finally {
-      gemmerRef.current = false; setGemmer(false);
-    }
+    });
   }
 
   const saet = (del: Partial<Kladde>) => setKladde((k) => k && { ...k, ...del });
@@ -140,7 +132,7 @@ export function OplysningForm(p: SideProps & {
   const kunDato = maal !== null && DATE_FELT.has(maal.felt) && !egetDatofelt;
   return (
     <div style={{ marginTop: 10 }}>
-      {aendret && <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(p.genhentFejl, aendret.foer === samlet)}</p>}
+      {g.aendret && <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(p.genhentFejl, g.venter)}</p>}
       {!aktuel && kladde && erAendret(kladde) && <p style={{ margin: '8px 0 0', userSelect: 'text' }}>Det, du skrev: {skrevetTekst}</p>}
       {aktuel && maal && (
         <>

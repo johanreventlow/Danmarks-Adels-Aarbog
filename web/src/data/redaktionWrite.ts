@@ -128,6 +128,8 @@ export type Change = ({
      // Godsredigering (#555/#554 trin 2): funktionerne fra #471 (red_opret_estate, red_saet_estate,
      // red_sammenlaeg_estate, red_hoerer_under). Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
      | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder' | 'tilfoejEjerforhold'
+    // Person → organisation med kilde og bogens ord (#552). Kan aldrig blive forslag.
+    | 'tilfoejEmbede' | 'retEmbede'
      | 'opretPerson' // #553: red_opret_person (personen oprettes privat); samme form som mobilens opretPerson
      // Kortredaktøren (#602): red_placer_sted / red_placer_gods. Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
      | 'placerSted' | 'placerGods'
@@ -342,6 +344,8 @@ function recordMutationBase(c: Change): { personId: number; sourceId: number; re
 function recordText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
+
+const trimmet = (v: unknown): string => (typeof v === 'string' ? v.trim() : ''); // også linjeskift og hårde mellemrum
 
 export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   if (c.art === 'saetVaaben') {
@@ -721,6 +725,25 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_tilfoej_ejerforhold', args: { p_person_id: person, p_estate_id: gods, p_rolle: rolle,
       p_periode_raw: periode || null, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
   }
+  if (c.art === 'tilfoejEmbede') {
+    const p = c.payload || {};
+    const person = parsePostgresBigintId(c.subjektId);
+    const organisation = parsePostgresBigintId(p.organisationId);
+    const kilde = parsePostgresBigintId(p.sourceId);
+    const [rolle, periode, side, citat] = [p.rolle, p.periodeRaw, p.sideTrykt, p.citat].map(trimmet);
+    if (person == null || organisation == null || kilde == null || !rolle || !citat) return null;
+    return { fn: 'red_tilfoej_embede', args: { p_person_id: person, p_organisation_id: organisation, p_rolle: rolle, p_periode_raw: periode || null,
+      p_naevnt_som: p.naevntSom === true, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
+  }
+  if (c.art === 'retEmbede') {
+    // forventet: det, formularen blev åbnet med; databasen afviser, hvis embedet er ændret siden.
+    const p = c.payload || {};
+    const relation = parsePostgresBigintId(c.relationId);
+    const [rolle, periode] = [p.rolle, p.periodeRaw].map(trimmet);
+    if (relation == null || !rolle || typeof p.forventet !== 'object' || p.forventet === null) return null;
+    return { fn: 'red_ret_embede', args: { p_relation_id: relation, p_rolle: rolle, p_periode_raw: periode || null,
+      p_naevnt_som: p.naevntSom === true, p_forventet: p.forventet } };
+  }
   if (c.art === 'opretKilde') {
     const p = c.payload || {};
     if (!p.titel) return null;
@@ -1049,7 +1072,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'rensNavnILog', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'tilfoejEmbede', 'retEmbede', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje', 'sletSted',
   // #552: en sletning uden gyldigt mål må hverken sendes eller blive til et forslag.
   'sletOplysning', 'sletRelation', 'sletMediaRelationUdenEvidens', 'sletPerson', 'sletFamilieLink', 'sletStory', 'fjernMedia',
@@ -1078,6 +1101,7 @@ const KLARER_SIG_UDEN_SVAR = new Set<Change['art']>([
   'redigerOplysning', 'retLaesefejl', 'sletOplysning', 'setKonklusion', 'setPrivat', 'setLevende', 'sletRelation', 'relation',
   'setFamilieKonfidens', 'setFamilieOrdinal', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
   'saetEstate', 'placerSted', 'retSted', 'sletSted', 'fjernSammeSom', 'fjernIkkeSammeSom', 'tilbagetraekFakta', 'fortryd',
+  'tilfoejEmbede', 'retEmbede',
 ]);
 // Flere trin: ét fundet change_set siger ikke, at de øvrige trin nåede frem. Der slås ikke op.
 const FLERE_TRIN = new Set<Change['art']>(['uploadMedia', 'erstatMediaFil', 'udrensMedia', 'narrativRecord', 'fortrydNarrativPublicering']);
@@ -1198,6 +1222,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     retLaesefejl: 'Rettelse af læsefejl', // retter en kildepåstand på stedet; ikke et forslag
     // Godsredigering (#555): forslag er uden for POC (#128); en kø-post ville kvittere, mens intet ændres.
     opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering', tilfoejEjerforhold: 'Godsredigering',
+    tilfoejEmbede: 'Embederedigering', retEmbede: 'Embederedigering',
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
     flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering', sletSted: 'Stedredigering',

@@ -1,9 +1,10 @@
 // Personen samlet på én side for redaktionen (#552, etape 2): alle trykte udgaver af samme person i læserens rækkefølge, med
 // bøgernes egne ord ved siden af. Siden viser; rettelserne sker gennem kontrakten med arbejdsbordet (Redaktion.tsx).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { leveaarForGruppe, type BioSourceVersionV2, type RedaktionsLinje } from '@daa/core';
+import { kanFortrydesTekst, leveaarForGruppe, type BioSourceVersionV2, type RedaktionsLinje } from '@daa/core';
 import { Link } from '../Link';
 import { navigate } from '../router';
+import { bekraeftLinje, useBekraeft } from '../components/BekraeftDialog';
 import { HistorikPanel } from '../components/HistorikPanel';
 import { NarrativRenderer } from '../components/NarrativRenderer';
 import type { RetOcrFeltInput } from '../components/OcrKildepanel';
@@ -13,17 +14,18 @@ import type { AendringTekst } from '../data/aendringTekst';
 import { konfTekst } from '../data/format';
 import { childrenOf, parentsOf } from '../data/model';
 import { personPath, redaktionPersonPath, redaktionSamletPath } from '../data/nav';
-import type { SourceRow } from '../data/redaktionRead';
+import type { PersonRelation, SourceRow } from '../data/redaktionRead';
 import { oversaetFejl, type Change } from '../data/redaktionWrite';
 import type { AppModel } from '../data/types';
 import { T } from '../theme';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Embeder, Godser } from './Forhold';
 import { HvadErGalt, type SideProps } from './HvadErGalt';
-import { laeserensUdgaver, laeserGrundlag, synligeRaekker } from './laeserneSer';
+import { embedeTekst, laeserensUdgaver, laeserGrundlag, synligeRaekker } from './laeserneSer';
 import { linjeNavn, LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
 import { ugemteLinjer } from '../data/ugemt';
 import { findGruppe, hentPersonStatus, hentSamlet, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
+import { RetEmbede, TilfoejEmbede } from './svar/EmbedeForm';
 import { Tilfoej, tilfoejbareFelter } from './svar/Tilfoej';
 import { KNAP, LINK, LISTE, Maerke, NOTE, Sektion } from './udseende';
 
@@ -32,6 +34,7 @@ export type Gemt = {
   dryRun: boolean;
   /** Ekstra linje på netop denne skrivnings kvittering; gør intet, når den er lukket eller afløst af en nyere. */
   suppler: (tekst: string) => void;
+  svar?: unknown; // databasens svar, fx id'et på det nye
 };
 
 /** Det, siden låner af arbejdsbordet: skrivning med kvittering, vagten over ugemt tekst og fortrydelse. */
@@ -118,7 +121,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const udgaver = model.udgaver ?? [];
   const udgaveFor = (personId: string) => udgaver.find((u) => u.sourceId === model.udgaveForPersonRaekke?.[personId]) ?? null;
   // Panelet: »Ret« på en linje eller »Tilføj«. Linjen findes igen på nøglen eller et af faktaene, når siden er hentet på ny.
-  const [aabent, setAabent] = useState<{ slags: 'ret'; nr: number; noegle: string; factIds: string[]; navn: string } | { slags: 'tilfoej'; nr: number } | null>(null);
+  const [aabent, setAabent] = useState<{ slags: 'ret'; nr: number; noegle: string; factIds: string[]; navn: string } | { slags: 'tilfoej' | 'tilfoejEmbede'; nr: number } | { slags: 'retEmbede'; nr: number; relationIds: number[]; navn: string } | null>(null);
   const ret = aabent?.slags === 'ret' ? aabent : null;
   const udloeser = useRef<HTMLElement | null>(null);
   const side = useRef<HTMLDivElement>(null);
@@ -132,6 +135,14 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     if (knap) knap.focus();
     udloeser.current = null;
   }, [aabent]);
+  const { spoerg, dialog } = useBekraeft(nyeste);
+  const tilfoejEmbedeKnap = useRef<HTMLButtonElement>(null);
+  const embedeFjernet = useRef(false);
+  useEffect(() => { // den fjernede linjes knap er væk: fokus må ikke ende på ingenting
+    if (!embedeFjernet.current) return;
+    embedeFjernet.current = false;
+    if (!document.activeElement || document.activeElement === document.body) tilfoejEmbedeKnap.current?.focus();
+  }, [hentet]);
   // Faktummet forsvandt under en åben formular: det skrevne vises, så det kan kopieres.
   const [lukketMed, setLukketMed] = useState<{ navn: string; grund: string; tekst: string[] } | null>(null);
   // Et nyt svar er gemt: når personen er hentet igen, siger kvitteringen, om læsernes leveår ændrede sig.
@@ -174,6 +185,11 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     setLukketMed({ navn: ret.navn, grund: input ? 'oplysningen er ændret og ikke længere står på siden' : 'personens oplysninger ikke kunne hentes', tekst: ugemteLinjer('samlet') });
     setAabent(null);
   }
+  const embedeRaekker = aabent?.slags === 'retEmbede' ? samlet.relationer.filter((r) => aabent.relationIds.includes(r.relationId)) : null;
+  if (aabent?.slags === 'retEmbede' && !embedeRaekker!.length) {
+    setLukketMed({ navn: aabent.navn, grund: 'embedet ikke længere står på siden', tekst: ugemteLinjer('samlet') });
+    setAabent(null);
+  }
   const aabnRet = (l: RedaktionsLinje, knap: HTMLElement, navn: string) => {
     const factIds = rettemaalMedEvidens(l, samlet.evidens).map((m) => m.maal.factId);
     if (ret?.noegle === l.noegle) return;
@@ -182,6 +198,27 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const aabnTilfoej = (knap: HTMLElement) => {
     if (aabent?.slags === 'tilfoej') return;
     kontrakt.forladSikkert(() => { udloeser.current = knap; senestRettet.current = null; setLukketMed(null); setAabent({ slags: 'tilfoej', nr: ++retNr.current }); });
+  };
+  const aabnEmbede = (knap: HTMLElement, raekker: PersonRelation[] | null, navn: string) => {
+    if (raekker ? aabent?.slags === 'retEmbede' && aabent.relationIds.includes(raekker[0].relationId) : aabent?.slags === 'tilfoejEmbede') return;
+    kontrakt.forladSikkert(() => {
+      udloeser.current = knap; senestRettet.current = knap.dataset.ret ?? null; setLukketMed(null);
+      setAabent(raekker ? { slags: 'retEmbede', nr: ++retNr.current, relationIds: raekker.map((r) => r.relationId), navn } : { slags: 'tilfoejEmbede', nr: ++retNr.current });
+    });
+  };
+  const synlige = synligeRaekker(status);
+  const fjernEmbede = (r: PersonRelation, navn: string, raekker: PersonRelation[]) => {
+    const udgave = udgaveFor(r.personId)?.label;
+    const tilbage = [...new Set(raekker.filter((x) => x !== r && synlige.includes(x.personId)).map((x) => udgaveFor(x.personId)?.label ?? 'en anden post'))];
+    spoerg({
+      titel: 'Fjern embedet?', knap: 'Fjern embedet', fortrydelse: kanFortrydesTekst('red_slet_relation'), farlig: true,
+      tekst: <>{bekraeftLinje('Embede', navn)}{flere && udgave ? bekraeftLinje('Udgave', udgave) : null}{r.kildeTekst ? bekraeftLinje('Kilde', r.kildeTekst) : null}
+        <div style={{ marginTop: 6 }}>{tilbage.length ? `Læserne ser det stadig, som det står i ${tilbage.join(' og ')}.` : synlige.includes(r.personId) ? 'Læserne ser det ikke længere.' : 'Læserne ser det heller ikke i dag.'}</div></>,
+      udfoer: async () => {
+        const gemt = await kontrakt.gem({ art: 'sletRelation', subjektType: 'person', subjektId: r.personId, relationId: String(r.relationId) }, 'Fjern embede');
+        if (gemt && !gemt.dryRun) embedeFjernet.current = true;
+      },
+    });
   };
   // Fra en åben formular til den linje, bogen allerede står på. Den kan ligge uden for den viste udgave, så der skiftes til Samlet.
   const navnPaa = (l: RedaktionsLinje) => linjeNavn(l, input?.foedtISlaegten === true);
@@ -193,7 +230,8 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const alt = { linjer: input ? (valgt === null ? linjer : redaktionsLinjer(input, samlet.egne, standard, false)) : [], rows: input?.rows ?? [] };
   const felter = input && samlet.evidens ? tilfoejbareFelter(alt, nyeste, grundlag, input.foedtISlaegten === true) : null;
   const tilfoejer = aabent?.slags === 'tilfoej';
-  const panelAabent = retLinje !== null || tilfoejer;
+  const tilfoejerEmbede = aabent?.slags === 'tilfoejEmbede';
+  const panelAabent = retLinje !== null || tilfoejer || tilfoejerEmbede || (embedeRaekker?.length ?? 0) > 0;
   const panelVedSiden = panelAabent && !smal;
   const sideProps: SideProps = {
     samlet, kontrakt, alt, grundlag, udgaveNavn: (pid) => udgaveFor(pid)?.label ?? null, vistUdgave: valgt, genhentFejl: fejl !== null && !henter, henter, genhent: igen, onGammel, onRetLinje: retISamlet, navnPaa,
@@ -263,7 +301,12 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
             {input && detail.stederUkendt && <p style={{ ...NOTE, color: T.danger }}>Stederne kunne ikke hentes, så de mangler på linjerne.</p>}
           </Sektion>
           <Sektion titel="Familie"><Familie model={model} id={nyeste} /><GammelLink id={nyeste} onGammel={onGammel}>Se og ret familien i den gamle visning</GammelLink></Sektion>
-          <Sektion titel="Embeder"><Embeder relationer={relationer} udgaveNavn={udgaveNavn} /><GammelLink id={nyeste} onGammel={onGammel}>Tilføj eller ret embeder i den gamle visning</GammelLink></Sektion>
+          <Sektion titel="Embeder">
+            {/* Uden redaktionens oplysninger siger siden, at intet kan rettes her. En åben formular bliver stående. */}
+            <Embeder relationer={relationer} udgaveNavn={udgaveNavn} handlinger={samlet.evidens ? { onRet: (r, navn, knap) => aabnEmbede(knap, r, navn), onFjern: fjernEmbede } : undefined} />
+            {(samlet.evidens || tilfoejerEmbede) && <button ref={tilfoejEmbedeKnap} type="button" onClick={(e) => aabnEmbede(e.currentTarget, null, '')} style={{ ...KNAP, marginTop: 10, marginRight: 12 }}>Tilføj et embede</button>}
+            <GammelLink id={nyeste} onGammel={onGammel}>Se embederne i den gamle visning</GammelLink>
+          </Sektion>
           <Sektion titel="Godser"><Godser relationer={relationer} udgaveNavn={udgaveNavn} /><GammelLink id={nyeste} onGammel={onGammel}>Tilføj eller ret godser i den gamle visning</GammelLink></Sektion>
           <Sektion titel="Billeder, tidslinje og historier"><GammelLink id={nyeste} onGammel={onGammel}>Se dem i den gamle visning</GammelLink></Sektion>
         </div>
@@ -272,11 +315,18 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           <div style={panelVedSiden ? { position: 'sticky', top: 0, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto' } : undefined}>
             {ret && retLinje && <HvadErGalt key={ret.nr} {...sideProps} navn={ret.navn} linje={retLinje} />}
             {tilfoejer && <Tilfoej key={aabent.nr} {...sideProps} felter={felter} />}
+            {aabent?.slags === 'retEmbede' && embedeRaekker!.length > 0 && <RetEmbede key={aabent.nr} {...sideProps} raekker={embedeRaekker!} navn={aabent.navn} synlige={synlige} />}
+            {tilfoejerEmbede && (
+              <TilfoejEmbede key={aabent.nr} kontrakt={kontrakt} personId={nyeste} noegle="samlet:embede:nyt" udgave={flere ? udgaveFor(nyeste)?.label ?? null : null}
+                findes={samlet.relationer.filter((r) => r.art === 'hverv' && r.personId === nyeste)} laeserne={(vist) => embedeTekst(nyeste, synlige, udgaveFor(nyeste)?.label ?? null, vist)}
+                onGemt={sideProps.onGemt} onLuk={sideProps.onLuk} />
+            )}
             {boegernesOrd}
           </div>
         ) : boegernesOrd}
       </div>
       <Historik gruppe={gruppe} kontrakt={kontrakt} raekke={historikRaekke} udgaveNavn={(pid) => udgaveFor(pid)?.label ?? 'Uden udgave'} />
+      {dialog}
     </div>
   );
 }

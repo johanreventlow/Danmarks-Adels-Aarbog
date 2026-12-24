@@ -1086,7 +1086,11 @@ export async function fetchPersonFamilie(id: string, model: Model | null): Promi
 // påstandene: 'bog', når mindst én ikke er redaktørens egen (uforanderlig er ikke false), ellers 'ingen'.
 export type RelationOprindelse = 'bog' | 'redaktion' | 'ingen' | 'ukendt';
 export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string; oprindelse: RelationOprindelse; kildeTekst: string | null;
-  personId: string; periodType: string | null; ikkeGods: boolean };
+  personId: string; periodType: string | null; ikkeGods: boolean;
+  /** Som de står i databasen: det, en rettelse sammenlignes med. */
+  rolleRaa: string | null; periodeRaa: string | null;
+  /** Kun embeder, og kun for redaktionen. null = ingen er valgt; undefined = ikke hentet. */
+  valgtAssertionId: string | null | undefined };
 type RawRelRow = { id: number; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null; period_type?: string | null };
 
 const fejlBesked = (e: unknown) => (e instanceof Error ? e.message : (e as { message?: string } | null)?.message ?? e);
@@ -1173,6 +1177,27 @@ async function fetchEjerforholdKilder(relationIds: number[]): Promise<Map<number
   return tekster;
 }
 
+// Et fejlet opslag er ikke »ingen valgt«: så er svaret undefined, og embedet kan ikke rettes.
+async function fetchValgtePaastande(relationIds: number[]): Promise<(id: number) => string | null | undefined> {
+  if (!relationIds.length) return () => undefined;
+  try {
+    const rows = await fetchInChunks(relationIds, (idsChunk) => alleEllerFejl<{ target_id: number; valgt_assertion_id: number | null }>(
+      supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'relation').in('target_id', idsChunk), 'conclusion'));
+    const valgte = new Map(rows.map((r) => [Number(r.target_id), r.valgt_assertion_id == null ? null : String(r.valgt_assertion_id)]));
+    return (id) => valgte.get(id) ?? null;
+  } catch (e) {
+    console.warn('[fetchPersonRelationer] embedernes valgte påstande kunne ikke hentes:', fejlBesked(e));
+    return () => undefined;
+  }
+}
+
+/** Rollerne, der findes på embeder i dag: forslag i formularen. */
+export async function fetchEmbedeRoller(): Promise<string[]> {
+  const rows = await getAll<{ rolle: string | null }>(() =>
+    supabase.from('relation').select('id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'organisation').order('id'));
+  return [...new Set(rows.map((r) => r.rolle?.trim() ?? ''))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'da'));
+}
+
 export async function fetchPersonRelationer(id: string, opts?: { redaktion?: boolean }): Promise<PersonRelation[]> {
   const rows = await getAll<RawRelRow>(() =>
     supabase.from('relation').select('id,objekt_type,objekt_id,rolle,periode_raw,period_type')
@@ -1181,13 +1206,14 @@ export async function fetchPersonRelationer(id: string, opts?: { redaktion?: boo
   const orgIds = rows.filter((r) => r.objekt_type === 'organisation').map((r) => r.objekt_id);
   const estIds = rows.filter((r) => r.objekt_type === 'estate').map((r) => r.objekt_id);
   const relationIds = rows.map((r) => r.id);
-  const [{ org: orgNavn, estate: estNavn, estateIkkeGods }, { oprindelseAf, kilder }] = await Promise.all([
+  const [{ org: orgNavn, estate: estNavn, estateIkkeGods }, { oprindelseAf, kilder }, valgtAf] = await Promise.all([
     resolveOrgEstateNames(orgIds, estIds),
     (async () => {
       const oprindelseAf = await (opts?.redaktion ? oprindelseFraDatabasen(relationIds) : oprindelseAfPaastande(relationIds));
       const kilder = await fetchEjerforholdKilder(opts?.redaktion ? relationIds.filter((r) => oprindelseAf(r) === 'redaktion') : []);
       return { oprindelseAf, kilder };
     })(),
+    fetchValgtePaastande(opts?.redaktion ? rows.filter((r) => r.objekt_type === 'organisation').map((r) => r.id) : []),
   ]);
   return rows.map((r) => {
     const objektId = String(r.objekt_id);
@@ -1196,7 +1222,8 @@ export async function fetchPersonRelationer(id: string, opts?: { redaktion?: boo
     if (r.objekt_type === 'organisation') { art = 'hverv'; navn = orgNavn.get(objektId) || `#${objektId}`; }
     else if (r.objekt_type === 'estate') { art = 'gods'; navn = estNavn.get(objektId) || `#${objektId}`; }
     return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '', oprindelse: oprindelseAf(r.id), kildeTekst: kilder.get(r.id) ?? null,
-      personId: id, periodType: r.period_type ?? null, ikkeGods: art === 'gods' && estateIkkeGods.has(objektId) };
+      personId: id, periodType: r.period_type ?? null, ikkeGods: art === 'gods' && estateIkkeGods.has(objektId),
+      rolleRaa: r.rolle, periodeRaa: r.periode_raw, valgtAssertionId: art === 'hverv' ? valgtAf(r.id) : undefined };
   });
 }
 
@@ -1207,7 +1234,7 @@ export type KandidatDetalje = {
   evidence: PersonEvidence;
   narrativer: PersonNarrativ[];
   familie: PersonFamilie;
-  relationer: Omit<PersonRelation, 'personId' | 'periodType' | 'ikkeGods'>[]; // kandidaten er kendt; resten er til den samlede side
+  relationer: Omit<PersonRelation, 'personId' | 'periodType' | 'ikkeGods' | 'rolleRaa' | 'periodeRaa' | 'valgtAssertionId'>[]; // kandidaten er kendt; resten er til den samlede side
 };
 
 type KandidatDetaljeLoaders = {

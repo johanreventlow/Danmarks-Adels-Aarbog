@@ -153,6 +153,8 @@ const TEKSTER: Record<Art, Lav> = {
   sammenlaegEstate: fast('Godser lagt sammen', 'lægge to godser sammen'),
   hoererUnder: fast('Godsets tilhørsforhold rettet', 'rette, hvilket gods det hører under'),
   tilfoejEjerforhold: fast('Ejerforhold tilføjet', 'tilføje et ejerforhold'),
+  tilfoejEmbede: fast('Embede tilføjet', 'tilføje et embede'),
+  retEmbede: fast('Embede rettet', 'rette et embede'),
   placerSted: fast('Sted placeret på kortet', 'placere stedet på kortet'),
   placerGods: fast('Gods placeret på kortet', 'placere godset på kortet'),
   opretSted: fast('Sted oprettet', 'oprette et sted'),
