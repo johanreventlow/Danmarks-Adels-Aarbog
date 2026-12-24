@@ -681,6 +681,34 @@ def test_runbookens_kommando_aabner_netop_de_to_vagter():
     assert len(foer) == len(efter)
 
 
+GODT_SVAR = {"status": "forbindelse_ok", "tidsgraense": "15min", "maa_skrive": True}
+
+
+@pytest.mark.parametrize("svar, ok", [(GODT_SVAR, True), ({**GODT_SVAR, "tidsgraense": "2min"}, False), ({**GODT_SVAR, "maa_skrive": False}, False), (None, False)])
+def test_foer_proever_r_forbindelsen_med_en_ren_laesning(tmp_path, capsys, svar, ok):
+    """Skrivningerne går gennem R; ellers blev den forbindelse først brugt, efter at importen var oprettet."""
+    a = Attrap(tmp_path, maal="prod")
+    a.maal, a.t, a.checkout, a.backup, set_ = MAAL, tilstand(**{"import": None}), lambda: "", lambda t: "", []
+
+    def r(navn, script, *arg, **kw):
+        set_.append((script.name, arg))
+        if svar is None:
+            raise ims.Stop("IMPSTART_DELTRIN", "exit 1 KAEDE_MAAL_AFVIGER")
+        return ims.subprocess.CompletedProcess([], 0, json.dumps(svar), "")
+    a.r = r
+    a.foer() if ok else stop("IMPSTART_FOER", a.foer)
+    (script, arg), = set_
+    assert script == "apply_reimport.R" and arg[0] == "--proev-forbindelse" and "--apply" not in arg and arg[-2:] == ("--tidsgraense-min", "15")
+
+
+def test_hver_stopkode_staar_i_runbookens_tabel():
+    tekst = (REPO / ims.RUNBOOK.split(" ")[0]).read_text()
+    tabel = tekst[tekst.index("**Stop-regler.**"):tekst.index("**Når skjul bliver afvist.**")]
+    mappe = REPO / "tools/7b-importstart"
+    koder = {k for f in mappe.iterdir() if f.suffix in (".py", ".sql") for k in re.findall(r"\bIMPSTART_[A-Z0-9_]+", f.read_text())} - {"IMPSTART_PRIVAT_ROD"}
+    assert len(koder) > 30 and not {k for k in koder if f"`{k}`" not in tabel}
+
+
 # --- kode og kilder ------------------------------------------------------------------------------------------------------------------------------------------
 def test_kodesummen_taaler_kun_vagternes_to_linjer(tmp_path, monkeypatch):
     s = tmp_path / "scripts"

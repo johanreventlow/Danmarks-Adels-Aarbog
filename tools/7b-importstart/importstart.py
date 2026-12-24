@@ -343,7 +343,7 @@ class Importstart:
 
     def apply_arg(self, manifest: Path, preview: str, tilbage: bool = False) -> list:
         return [S / "apply_reimport.R", "--manifest", manifest, "--manifest-sha256", sha(manifest), "--preview-sha256", preview, *self.lokalflag,
-                "--forventet-maal", json.dumps({k: self.maal[k] for k in sorted(ric.MAAL_FELTER)}, separators=(",", ":")),
+                "--forventet-maal", self.maal_json(),
                 *(("--tidsgraense-min", TIDSGRAENSE_MIN) if tilbage else ())]
 
     def udsted(self, trin: str, manifest: Path, preview: str) -> dict:
@@ -402,6 +402,22 @@ class Importstart:
         nu = (REPO / kaede).read_text(encoding="utf-8")
         return "" if nu in (head, aaben) else "run_import_chain.py er ændret i andet end de to vagter, eller kun den ene er sat til True"
 
+    def r_forbindelse(self) -> str:
+        """Skrivningerne går gennem R, ikke psql: prøv runnerens egen forbindelse med en ren læsning, før noget er skrevet. Også at den lange
+        tidsgrænse til skjul og fortryd slår igennem dér."""
+        try:
+            r = self.r("proev-forbindelse", S / "apply_reimport.R", "--proev-forbindelse", *self.lokalflag, "--forventet-maal", self.maal_json(), "--tidsgraense-min", TIDSGRAENSE_MIN)
+            svar = json.loads(r.stdout)
+        except (Stop, ValueError) as fejl:
+            print(f"STOP R-forbindelsen virker ikke: {fejl if isinstance(fejl, Stop) else 'uventet svar'}", file=sys.stderr)
+            return "R-forbindelsen"
+        ok = svar == {"status": "forbindelse_ok", "tidsgraense": f"{TIDSGRAENSE_MIN}min", "maa_skrive": True}
+        print(f"{'OK' if ok else 'STOP'} R-forbindelsen: tidsgrænse {svar.get('tidsgraense')}, ret til at skrive {svar.get('maa_skrive')}")
+        return "" if ok else "R-forbindelsen"
+
+    def maal_json(self) -> str:
+        return json.dumps({k: self.maal[k] for k in sorted(ric.MAAL_FELTER)}, separators=(",", ":"))
+
     def foer(self) -> dict:
         t, fejl = self.tilstand(), []
         for ok, tekst in ((t["andre_aabne_importer"] == 0, f"{t['andre_aabne_importer']} andre åbne importer"),
@@ -417,6 +433,7 @@ class Importstart:
         c = self.checkout()
         print("OK checkout: arbejdsmappen er det commit, du står på, bortset fra højst de to vagter" if not c else f"{'STOP' if self.prod else 'BEMÆRK'} checkout: {c}")
         fejl += [x for x in (b, c) if x and self.prod]
+        fejl += [x for x in (self.r_forbindelse(),) if x]
         print("VAGTER " + ", ".join(f"{v}={getattr(ric, v)}" for v in VAGTER) + ("" if self.prod else " (lokal kopi: --lokal-kopi åbner dem)"))
         krav(not fejl, "IMPSTART_FOER", f"{len(fejl)} ting er ikke på plads; intet er ændret")
         print("OK før-kontrol: kode, kilder, svar, cache, importer og rettigheder")
