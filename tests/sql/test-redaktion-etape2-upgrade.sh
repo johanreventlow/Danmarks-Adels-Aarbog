@@ -309,7 +309,10 @@ efter=$(raekker)
 out=$(psql -X -q -d "$dbr" -f "$fortryd" 2>&1) && { echo "$out" >&2; fail "tilbagerulningen gik igennem uden en transaktion"; }
 grep -qF REDAKTION_ETAPE2_FORTRYD_TRANSAKTION <<<"$out" || { echo "$out" >&2; fail "tilbagerulningen uden transaktion fejlede uden sin kode"; }
 q "$dbr" -o /dev/null -c 'BEGIN' -c "SELECT pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet', 0))" -c 'SELECT pg_sleep(5)' -c 'ROLLBACK' & holder=$!
-sleep 1
+for _ in $(seq 40); do
+  [ "$(q "$dbr" -At -c "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")" = 0 ] || break
+  sleep 0.1
+done
 afvist "$dbr" 'canceling statement due to lock timeout'
 wait "$holder"
 q "$dbr" -c "ALTER FUNCTION public.red_ret_embede(bigint,text,text,boolean,jsonb) SET work_mem = '8MB'"

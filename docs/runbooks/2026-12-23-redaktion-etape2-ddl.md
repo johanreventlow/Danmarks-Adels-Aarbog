@@ -57,7 +57,8 @@ Den skal slutte med `OK foer_samlet`. Undervejs viser den:
 - **Tal** for ændringssæt, embeder og ejerforhold. `embeder_redaktion` og de tre `saet_…` skal være 0, før ændringen er lagt på.
 
 Hele `db-verify.sql` er også rød mod checkoutet indtil da. Den må ikke køres mod prod, fordi den skriver prøvedata. Scriptet kører derfor kun
-de seks dele, der handler om de ændrede funktioner. At hele filen går fra rød til grøn, er prøvet på en lokal, opdigtet base.
+de seks navngivne dele, der handler om de ændrede funktioner. Filens fælles rettighedskontrol af alle `red_*`-funktioner er ikke med; den
+nævner også de tre nye signaturer og kører kun lokalt. At hele filen går fra rød til grøn, er prøvet på en lokal, opdigtet base.
 
 ## 3. Udrulning
 
