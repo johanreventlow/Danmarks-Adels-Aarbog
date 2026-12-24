@@ -389,14 +389,19 @@ done
 ```bash
 LC_ALL=C "$B/pg_restore" -h "$U" -p $P -U postgres --no-owner -d daa_gendan "$U/db.dump" 2> "$U/restore.fejl.txt"; echo "slutkode $?"
 grep -cE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' "$U/restore.fejl.txt"
-grep -cE 'COPY failed|Command was: COPY' "$U/restore.fejl.txt"
+grep -oE 'COPY failed for table "[^"]*"|Command was: COPY [^ ]+' "$U/restore.fejl.txt"
 ```
 
-En kopi fra Supabase giver normalt nogle fejl i Supabases egne dele. Det er i orden, når alt dette gælder: slutkoden er `0`, eller den er
-`1` og sidste linje i fejlfilen begynder med `pg_restore: warning: errors ignored on restore:`; og de to tal er begge `0`. Det sidste
-tæller de gange, rækker ikke kunne lægges ind i en tabel, enten fordi indlæsningen fejlede, eller fordi tabellen aldrig blev oprettet.
-Det beviser ikke alene, at alt er med; derfor trin 5. Ellers er gendannelsen ikke hel. Er det sidste tal ikke `0`, viser
-`grep -oE 'COPY failed for table "[^"]*"|Command was: COPY [^ ]+' "$U/restore.fejl.txt"` kun tabellernes navne; dem må du give Claude. Fejlfilen kan rumme persondata: send den ikke til nogen, heller ikke til Claude.
+En kopi fra Supabase giver normalt nogle fejl i Supabases egne dele. Det er i orden, når alt dette gælder:
+
+- Slutkoden er `0`, eller den er `1` og sidste linje i fejlfilen begynder med `pg_restore: warning: errors ignored on restore:`.
+- Tallet er `0`: ingen fejl i vores egne dele (`public` og `private`).
+- Den sidste kommando skriver højst `Command was: COPY vault.secrets`. Den viser de tabeller, der ikke fik deres rækker. `vault.secrets`
+  er Supabases boks til hemmeligheder; den kræver en udvidelse, som ikke findes på Mac'en, og den var tom i prod 24/12 2026. Tages
+  boksen i brug, skal indholdet gemmes for sig.
+
+Ellers er gendannelsen ikke hel. Tabelnavnene må du give Claude. Det beviser ikke alene, at alt er med; derfor trin 5. Fejlfilen kan
+rumme persondata: send den ikke til nogen, heller ikke til Claude.
 
 **5. Sammenlign antallene.**
 
@@ -460,5 +465,6 @@ Udfyldes af projektejeren efter den første rigtige kopi.
 |---|---|
 | Dato | 24/12 2026 (`daa-kopi-20261224T080626Z.tar.age`) |
 | Størrelse (`ANTAL bytes`) | 61.721.496 (ca. 62 MB) |
-| Tid, kopien tog | |
+| Tid, kopien tog | ikke målt |
+| Gendannet lokalt | 24/12 2026: alle syv antal og login-identiteterne ens; 139 fejl i Supabases egne dele, ingen i `public`/`private`; én tabel uden rækker, efter alt at dømme den tomme `vault.secrets` |
 | sha256 (`OK sha256`) | `fa8e21637e30968eb31d7e84ecbbcb30acf75c56024bdee9a27a09e1e83d8e73` |
