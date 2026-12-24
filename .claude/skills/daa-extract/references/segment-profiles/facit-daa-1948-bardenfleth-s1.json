@@ -1,5 +1,5 @@
 {
- "kildetekst_sha256": "4ffbdf4f3bb376935b9d2e33adca52f599f29c5d4997f52e0f1a60c466fbe933",
+ "kildetekst_sha256": "27a8c9d1a00b300e556bb6a6465e707e4e0f091041cd9be871b09374dbe7c84e",
  "poster": 95,
  "noegler_entydige": true,
  "poster_pr_linje": {
@@ -11,5 +11,6 @@
  "dubletter": 2,
  "s1_operationer": 95,
  "sideafvigelser": 0,
- "sidespaend": 2
+ "sidespaend": 2,
+ "samlede_orddelinger": 186
 }
