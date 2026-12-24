@@ -1,0 +1,20 @@
+{
+ "foraeldre": {
+  "I.4.I": "I.3.-.1",
+  "I.4.II": "I.3.-.2",
+  "I.5.II": "I.4.I.7",
+  "I.5.III": "I.4.II.U",
+  "VI.7.II": "VI.6.-.8",
+  "X.7.III": "X.6.III.1",
+  "XI.3.-": "XI.2.-.1",
+  "XV.2.-": "XV.1.-.U",
+  "XV.9.III": "XV.8.I.3",
+  "XV.9.IV": "XV.8.I.4",
+  "XV.9.XII": "XV.8.XI.1",
+  "XV.9.XIII": "XV.8.XII.2",
+  "XV.9.XIV": "XV.8.XII.3"
+ },
+ "uden_flok": [
+  "XIII.9.XV.7"
+ ]
+}
