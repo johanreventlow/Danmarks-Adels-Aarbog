@@ -16,6 +16,8 @@ SELECT jsonb_build_object(
   'importens_udgivne_biografier', (SELECT count(*) FROM private.narrative_record_publication b JOIN w ON w.tabel = 'narrative' AND w.op = 'INSERT' AND (w.pk->>'id')::bigint = b.narrative_id
      WHERE b.status = 'published'),
   'importens_aktive_slaegter', (SELECT count(*) FROM public.slaegt s JOIN w ON w.tabel = 'slaegt' AND w.op = 'INSERT' AND (w.pk->>'id')::bigint = s.id WHERE s.status = 'historical'),
+  'rygrad_profil', (SELECT jsonb_build_object('id', i.source_id, 'profile_id', e->>'profile_id', 'profile_sha256', e->>'profile_sha256')
+     FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e WHERE e->>'profile_id' = 'daa-2018-20-r2-rygrad-v1'),
   'overgang_nr', (SELECT count(*) FROM private.creation_import_batch c JOIN i ON i.id = c.import_id JOIN private.reimport_batch b ON b.id = c.batch_id
      JOIN private.reimport_authorization a ON a.id = b.authorization_id WHERE a.expected_counts ?| ARRAY['import_activate', 'import_hide', 'import_reverse']),
   -- medlemskab af en slægt, importen ikke selv har oprettet (Reventlow): skal være 0

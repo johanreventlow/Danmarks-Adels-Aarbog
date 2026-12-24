@@ -21,7 +21,8 @@ MAAL = {"base": "kopi", "base_oid": "1", "system_identifier": "7"}
 
 def tilstand(skriv=None, **over):
     return {"import": {"id": IMP, "status": "delvist skrevet", "koersel": 1}, "andre_aabne_importer": 0, "aabne_batches": 0, "kandidatkoersler": 0, "skriv": skriv or {},
-            "importens_levende": 0, "importens_synlige": 0, "importens_udgivne_biografier": 0, "importens_aktive_slaegter": 0, "overgang_nr": 0, "importens_fremmede_medlemskaber": 0, "basen": {"person": 100, "change_set": 5, "change_event": 9},
+            "importens_levende": 0, "importens_synlige": 0, "importens_udgivne_biografier": 0, "importens_aktive_slaegter": 0, "overgang_nr": 0,
+            "rygrad_profil": {"id": 1, "profile_id": "rygrad", "profile_sha256": "c" * 64}, "importens_fremmede_medlemskaber": 0, "basen": {"person": 100, "change_set": 5, "change_event": 9},
             "redaktoerer": [AKT], "mangler_rettighed": 0, **over}
 
 
@@ -383,6 +384,70 @@ def test_halv_udgivelse_opdages(udgivelse, fejl, kode):
     stop(kode, a.overgang, "udgiv")
 
 
+# --- nødbremsen: skjul kræver kun rigtig base, rigtig import, flaget og operatørens ja -------------------------------------------------
+@pytest.mark.parametrize("over", [{"importens_levende": 1}, {"importens_fremmede_medlemskaber": 2}, {"importens_synlige": 40}, {"importens_udgivne_biografier": 0},
+                                  {"importens_aktive_slaegter": 1, "importens_levende": 3}])
+def test_skjul_koerer_netop_naar_noget_er_galt(udgivelse, capsys, over):
+    efter = {k: v for k, v in over.items() if k in ("importens_levende", "importens_fremmede_medlemskaber")}
+    a = udgivelse("publiceret", status("skjult igen", **efter), **{**SYNLIG, **over})
+    a.overgang("skjul")
+    ud = capsys.readouterr()
+    assert a.kald[-1] == "skjul-skriv" and "BEMÆRK IMPSTART_" in ud.err and "OK skjul" in ud.out
+
+
+def test_skjul_fejler_hvis_noget_stadig_er_synligt(udgivelse):
+    a = udgivelse("publiceret", status("skjult igen", importens_synlige=1), **SYNLIG)
+    stop("IMPSTART_SYNLIGHED", a.overgang, "skjul")
+
+
+@pytest.mark.parametrize("navn", ["skjul", "fortryd"])
+def test_vejen_tilbage_koerer_uden_den_private_mappe(hjem, monkeypatch, capsys, navn):
+    """Ingen kædemappe, ingen forventet.json, forkert kode, ingen backup, vagterne lukket, to redaktører og ingen frisk statistik."""
+    st = {"skjul": status("publiceret", **SYNLIG), "fortryd": status("skrevet")}[navn]
+    st["redaktoerer"], kald = [AKT, IMP], []
+    monkeypatch.setattr(ims, "HER", hjem / "tom")
+    monkeypatch.setattr(ims, "kode_sha", lambda: "0" * 64)
+    monkeypatch.setattr(ims.lk, "lokalt_miljoe", lambda env: dict(env))
+    monkeypatch.setattr(ims.Importstart, "udsted", lambda self, *a: {"id": IMP})
+
+    def psql(self, n, fil, **var):
+        if n == "analyse":
+            raise ims.Stop("IMPSTART_DELTRIN", "57014")
+        return json.dumps({"maal": MAAL, "fortryd-preview": {"afvigelser": 0, "grunde": {}, "preview_sha256": "b" * 64, "payload": {}}}.get(n, st))
+
+    def r(self, n, script, *arg, **kw):
+        kald.append(n)
+        m = ims.laes(arg[arg.index("--manifest") + 1])
+        assert m["import"]["id"] == IMP and m["source"] == st["rygrad_profil"]
+        if "--apply" in arg:
+            st.update(status({"skjul": "skjult igen", "fortryd": "fortrudt"}[navn]), redaktoerer=[AKT, IMP])
+    monkeypatch.setattr(ims.Importstart, "psql", psql), monkeypatch.setattr(ims.Importstart, "r", r)
+    assert ims.main(["lokal:kopi", navn, "--jeg-mener-det"]) == 0, capsys.readouterr().err
+    ud = capsys.readouterr()
+    assert kald[-1] in ("skjul-skriv", "fortryd") and "BEMÆRK statistikken" in ud.err and "BEMÆRK der er 2 redaktører" in ud.err
+
+
+def test_vejen_tilbage_i_forkert_privat_mappe_advarer_men_andre_trin_stopper(tmp_path, monkeypatch, capsys):
+    a = Attrap(tmp_path)
+    monkeypatch.setattr(ims.lk, "lokalt_miljoe", lambda env: dict(env))
+    ims.skriv_json(a.rod / "maal.json", {**MAAL, "system_identifier": "8"})
+    stop("IMPSTART_FORKERT_BASE", a.forbind)
+    a.forbind(tilbage=True)
+    assert "BEMÆRK den private mappe" in capsys.readouterr().err
+
+
+def test_en_roert_biografi_faar_en_vej_videre(udgivelse, capsys):
+    a = udgivelse("publiceret", None, **SYNLIG)
+    a.psql = lambda n, fil, **v: json.dumps([7, 9]) if n == "roerte-biografier" else json.dumps(a.t)
+
+    def r(navn, *arg, **kw):
+        raise ims.Stop("IMPSTART_DELTRIN", "skjul-proeve: exit 1 IMPORT_SKJUL_NARRATIV_AENDRET")
+    a.r = r
+    stop("IMPSTART_DELTRIN", a.overgang, "skjul")
+    assert (a.rod / "roerte-biografier.txt").read_text() == "/person/7\n/person/9\n"
+    assert "2 biografier" in capsys.readouterr().err
+
+
 def test_vejen_tilbage_er_aldrig_spaerret_af_vagterne(hjem, capsys):
     for trin in ("skjul", "fortryd"):
         ims.main(["prod", trin, "--jeg-mener-det"])
@@ -448,7 +513,13 @@ def test_kodesummen_taaler_kun_vagternes_to_linjer(tmp_path, monkeypatch):
     s.mkdir()
     f = s / "run_import_chain.py"
     monkeypatch.setattr(ims, "S", s), monkeypatch.setattr(ims, "REPO", tmp_path), monkeypatch.setattr(ims, "HER", tmp_path / "tools")
-    monkeypatch.setattr(ims, "PROFILER", tmp_path / "profiler")
+    monkeypatch.setattr(ims, "PROFILER", tmp_path / "ref/reimport-profiles")
+    monkeypatch.setattr(ims.ric, "KANDIDAT_SKRIVER", tmp_path / "docs/runbooks/export-import-mentions.sql")
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/importstart.py").write_text("import run_import_chain")
+    (tmp_path / "ref/header-profiles").mkdir(parents=True)
+    for n in ("interpretation-predicates.json", "evidence-claims-1.0.json", "header-profiles/header-2018-20-v1.json"):
+        (tmp_path / "ref" / n).write_text("{}")
     (tmp_path / "docs/runbooks").mkdir(parents=True)
     (tmp_path / "docs/runbooks/export-import-mentions.sql").write_text("")
     (tmp_path / "packages/core/src").mkdir(parents=True)
@@ -462,9 +533,18 @@ def test_kodesummen_taaler_kun_vagternes_to_linjer(tmp_path, monkeypatch):
     assert sum_af(lukket) == sum_af(lukket.replace("TET = False", "TET = True"))
     assert sum_af(lukket) != sum_af(lukket.replace("x = False", "x = True"))
     foer = sum_af(lukket)
+    (s / "anden_udgave.py").write_text("main må gerne ændre den: importen når den ikke")
+    assert ims.kode_sha() == foer
     (s / ".pytest_cache").mkdir()
     (s / ".pytest_cache/README.md").write_text("ligger der kun, når nogen har kørt testene")
     assert ims.kode_sha() == foer
+
+
+def test_kodesummen_rummer_det_importen_kalder():
+    navne = {f.name for f in ims.kodefiler()}
+    kaldt = set(re.findall(r'"([a-z_0-9]+\.(?:py|R|sql))"', (REPO / "tools/7b-importstart/importstart.py").read_text()))
+    assert kaldt - {"export-import-mentions.sql"} <= navne and {t["udvaelger"] for t in ims.ric.RYGRAD_TRIN if t.get("udvaelger")} <= navne
+    assert {"apply_reimport_helpers.R", "lokal_kopi_vagt.sql", "rygrad_skrevet.sql"} <= navne and "segment_flok.py" not in navne
 
 
 def test_vagterne_findes_paa_den_form_kodesummen_kender():

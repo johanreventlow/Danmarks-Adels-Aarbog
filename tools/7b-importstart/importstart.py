@@ -81,6 +81,9 @@ GRUPPER = {
 VAGTER = ("GATE_REGISTRERING_UNDERSTOETTET", "TILLAEG_UNDERSTOETTET")
 #: Udgivelsens to retninger: importens status før, status efter og runnerens klasse.
 OVERGANGE = {"udgiv": (("skrevet", "skjult igen"), "publiceret", "import_activate"), "skjul": (("publiceret",), "skjult igen", "import_hide")}
+#: Vejen tilbage. Den skal virke, netop når noget er galt, så den kræver kun rigtig base, rigtig import, flaget og operatørens ja. Alt andet
+#: (kodesum, vagter, backup, antal, synlighed, den private mappe, forventet.json) giver højst en advarsel. Serverens egne kontroller gælder.
+TILBAGE = ("skjul", "fortryd")
 KODER = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 
 
@@ -114,20 +117,35 @@ def skriv_json(sti: Path, data: Any) -> None:
     skriv(sti, json.dumps(data, ensure_ascii=False, sort_keys=True, indent=1) + "\n")
 
 
+def kodefiler() -> list:
+    """De filer, importen kan nå ved navn, begyndt her (modulnavn for .py, filnavn for resten). Resten af mappen er andre udgavers værktøj, som main
+    gerne må ændre uden en ny kopiprøve; øvelsen kørte uden de filer."""
+    alle = {f for m in (S, HER, REPO / "tools/afgoerelsespakke") for f in m.rglob("*")
+            if f.is_file() and f.suffix in (".py", ".R", ".sql", ".html", ".mjs", ".js", ".ts", ".md") and not f.name.startswith("test_")
+            and not any(d.startswith((".", "__")) for d in f.relative_to(m).parts[:-1])}   # .pytest_cache og __pycache__ hører ikke til koden
+    ud = ny = {HER / "importstart.py"}
+    while ny:
+        ord_ = {o for f in ny for o in re.findall(r"[\w.-]+", f.read_text(encoding="utf-8"))}
+        ny = {f for f in alle - ud if f.name in ord_ or (f.suffix == ".py" and f.stem in ord_)}
+        ud = ud | ny
+    return sorted(ud)
+
+
 def kode_sha() -> str:
     """Summen af al kode og alle profiler, importen bruger. De to vagtlinjer regnes som False: projektejerens ja (§8.4) ændrer dem og intet andet."""
-    filer = [f for m in (S, HER, REPO / "tools/afgoerelsespakke") for f in m.rglob("*")
-             if f.is_file() and f.suffix in (".py", ".R", ".sql", ".html", ".mjs", ".js", ".ts", ".md") and not f.name.startswith("test_")
-             and not any(d.startswith((".", "__")) for d in f.relative_to(m).parts[:-1])]   # .pytest_cache og __pycache__ hører ikke til koden
-    filer += [f for f in (REPO / "packages/identity-candidates/src").rglob("*.ts") if "__tests__" not in f.parts]   # kandidatgaten og dens scoring
+    filer = kodefiler()
+    # kandidatgaten og dens scoring; de 14 profiler (andre udgavers profiler må gerne komme til); de faste opslag, S3 og S4 læser
+    filer += [f for f in (REPO / "packages/identity-candidates/src").rglob("*.ts") if "__tests__" not in f.parts] + [ric.KANDIDAT_SKRIVER]
     filer += [REPO / f"packages/core/src/{n}.ts" for n in ("matchUdgaver", "navnevarianter", "fields")]
-    filer += [f for f in PROFILER.glob("*.json")] + [REPO / "docs/runbooks/export-import-mentions.sql"]
+    filer += [f for f in PROFILER.glob("*.json") if laes(f).get("profile_id") in {v for _, v in PROFIL_ARG}]
+    filer += [PROFILER.parent / f for f in ("interpretation-predicates.json", "evidence-claims-1.0.json", "header-profiles/header-2018-20-v1.json")]
+    filer += [REPO / "docs/runbooks/export-import-mentions.sql"]
     linjer = []
     for f in sorted(filer):
         data = f.read_bytes()
         if f.name == "run_import_chain.py":
             data = re.sub(rb"(?m)^(%s) = True$" % "|".join(VAGTER).encode(), rb"\1 = False", data)
-        linjer.append(f"{f.relative_to(REPO)} {sha(data)}")
+        linjer.append(f"{f.name} {sha(data)}")
     return sha("\n".join(linjer).encode())
 
 
@@ -211,7 +229,10 @@ class Importstart:
         return self.koer(navn, [*argv, "-f", fil]).stdout
 
     # --- forbindelse og tilstand ------------------------------------------------------------------------------------------
-    def forbind(self) -> None:
+    def advar(self, besked: str) -> None:
+        print(f"BEMÆRK {besked}", file=sys.stderr)
+
+    def forbind(self, tilbage: bool = False) -> None:
         ren = {k: v for k, v in os.environ.items() if not lk.FREMMEDE.match(k) and k != "DAA_REIMPORT_ACTOR_ID"}
         if self.prod:
             # R må ikke læse ~/.Renviron igen: miljøet her er det eneste, underprocesserne ser
@@ -226,20 +247,29 @@ class Importstart:
         self.maal = json.loads(self.psql("maal", S / ric.MAAL_SQL))
         gemt = self.rod / "maal.json"
         if gemt.exists():
-            krav(laes(gemt) == self.maal, "IMPSTART_FORKERT_BASE", "den private mappe hører til en anden database; intet er ændret")
+            if tilbage and laes(gemt) != self.maal:   # prod er allerede vist ved projekt-id'et; en gendannelse eller opgradering kan have givet nye tal
+                self.advar("den private mappe hører til en anden database, end du er forbundet til")
+            krav(tilbage or laes(gemt) == self.maal, "IMPSTART_FORKERT_BASE", "den private mappe hører til en anden database; intet er ændret")
         else:
             skriv_json(gemt, self.maal)
         t = self.tilstand()
-        krav(len(t["redaktoerer"]) == 1, "IMPSTART_REDAKTOER", f"der skal være præcis én redaktør; der er {len(t['redaktoerer'])}")
+        if tilbage and len(t["redaktoerer"]) > 1:
+            self.advar(f"der er {len(t['redaktoerer'])} redaktører; den første bruges")
+        krav(t["redaktoerer"] and (tilbage or len(t["redaktoerer"]) == 1), "IMPSTART_REDAKTOER", f"der skal være præcis én redaktør; der er {len(t['redaktoerer'])}")
         self.env["DAA_REIMPORT_ACTOR_ID"] = t["redaktoerer"][0]
         print(f"OK forbindelse: {'prod' if self.prod else 'lokal kopi ' + self.base}")
 
     def tilstand(self) -> dict:
         return json.loads(self.psql("tilstand", HER / "tilstand.sql", noegle=NOEGLE))
 
-    def analyser(self) -> None:
+    def analyser(self, tilbage: bool = False) -> None:
         """Frisk statistik før kædens tunge opslag; ellers kan de ramme prods tidsgrænse. En stoppet kørsel retter sig derfor selv, når trinnet køres igen."""
-        self.psql("analyse", HER / "analyse.sql")
+        try:
+            self.psql("analyse", HER / "analyse.sql")
+        except Stop as fejl:
+            if not tilbage:
+                raise
+            self.advar(f"statistikken blev ikke opdateret ({fejl.kode}); der fortsættes")
 
     def tjek_antal(self, trin: str) -> dict:
         """Importens egen skriveliste, som den skal se ud lige før `trin` (eller efter det sidste: `skrevet`)."""
@@ -613,7 +643,7 @@ class Importstart:
 
     # fortryd og status -------------------------------------------------------------------------------------------------------
     def preview(self) -> dict:
-        return json.loads(self.psql("fortryd-preview", HER / "fortryd_preview.sql", import_id=self.importid(), aktoer=self.env["DAA_REIMPORT_ACTOR_ID"]))
+        return json.loads(self.psql("fortryd-preview", HER / "fortryd_preview.sql", import_id=self.tilstand()["import"]["id"], aktoer=self.env["DAA_REIMPORT_ACTOR_ID"]))
 
     def status(self) -> None:
         t, f = self.tilstand(), self.faerdige()
@@ -631,7 +661,7 @@ class Importstart:
         t = self.tilstand()
         st = t["import"] and t["import"]["status"]
         krav(st in ("delvist skrevet", "skrevet", "skjult igen"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; en publiceret import skal først skjules, og en fortrudt kan ikke fortrydes igen")
-        self.analyser()
+        self.analyser(tilbage=True)
         p = self.preview()
         krav(p["afvigelser"] == 0, "IMPSTART_FORTRYD_AFVIGELSE", f"{p['afvigelser']} rækker er ændret eller brugt af andre siden importen ({p['grunde']}); intet er fortrudt")
         fil = self.overgangsmanifest("fortryd", "import_reverse", p["payload"])
@@ -644,52 +674,72 @@ class Importstart:
         self.vis_basen(t)
 
     def overgangsmanifest(self, navn: str, klasse: str, payload: dict) -> Path:
-        profil, el = load_profile(str(self.k2 / "profiler/rygrad.json")), f"{klasse.replace('_', '-')}:{NOEGLE}"
-        m = {"source": {k: profil[k] if k != "id" else profil["source_id"] for k in ("id", "profile_id", "profile_sha256")},
+        """Bygges af basens egne oplysninger om importen, ikke af den private mappe, som kan være væk, når importen skal tages tilbage."""
+        t, el = self.tilstand(), f"{klasse.replace('_', '-')}:{NOEGLE}"
+        m = {"source": t["rygrad_profil"],
              "expected_counts": {"person_creates": 0, "source_evidence": 0, "canonical_delta": 0, klasse: 1},
              "operations": [{"element_id": el, "dependency_class": klasse, "element_key": f"{klasse}:" + sha(el.encode()), **payload}],
-             "import": {"id": self.importid(), "package_sha256": laes(self.k2 / "pakke.json").get("package_sha256") or sha(self.k2 / "pakke.json")}, "operationsklasse": "skelet"}
+             "import": {"id": t["import"]["id"], "package_sha256": sha(el.encode())}, "operationsklasse": "skelet"}   # en overgang har ingen pakke
         m["manifest_content_sha256"] = bim._sha(m)
         fil = self.rod / f"{navn}-{time.time_ns()}.json"
         skriv_json(fil, m)
         return fil
 
-    def tjek_synlighed(self, t: dict, synlig: bool) -> None:
-        """Alt i importen er synligt, eller intet er; aldrig noget imellem. Antallet er importens eget, som trinnene allerede har holdt mod kopiprøven."""
-        n = {k: t["skriv"].get(f"INSERT {k}", 0) * synlig for k in ("person", "narrative", "slaegt")}
-        faktisk = {"person": t["importens_synlige"], "narrative": t["importens_udgivne_biografier"], "slaegt": t["importens_aktive_slaegter"]}
-        krav(faktisk == n, "IMPSTART_SYNLIGHED", f"synlige er {faktisk}, skulle være {n}. Gå ikke videre; se {RUNBOOK}")
-        for felt in ("importens_levende", "importens_fremmede_medlemskaber"):
-            krav(t[felt] == 0, "IMPSTART_IMPORTEN_BRYDER_REGEL", f"{felt} er {t[felt]}, skal være 0. Gå ikke videre; se {RUNBOOK}")
+    @staticmethod
+    def synlige(t: dict) -> dict:
+        return {"personer": t["importens_synlige"], "biografier": t["importens_udgivne_biografier"], "slægter": t["importens_aktive_slaegter"]}
+
+    def afvigelser(self, t: dict, ventet: dict) -> list:
+        """(kode, tekst) for hver ting, der ikke er, som den skal være: kun antal."""
+        ud = [("IMPSTART_SYNLIGHED", f"synlige er {self.synlige(t)}, skulle være {ventet}")] if self.synlige(t) != ventet else []
+        return ud + [("IMPSTART_IMPORTEN_BRYDER_REGEL", f"{f} er {t[f]}, skulle være 0") for f in ("importens_levende", "importens_fremmede_medlemskaber") if t[f]]
 
     def overgang(self, navn: str) -> None:
-        """udgiv eller skjul: prøves først (rulles tilbage), så ja, så skrivning og kontrol af, hvad læserne kan se."""
+        """udgiv eller skjul: prøves først (rulles tilbage), så ja, så skrivning og kontrol af, hvad læserne kan se. Kun udgiv har forudsætninger."""
         foer, efter, klasse = OVERGANGE[navn]
-        t = self.tilstand()
+        udgiv, t = navn == "udgiv", self.tilstand()
         st = t["import"] and t["import"]["status"]
         krav(st in foer, "IMPSTART_STATUS", f"importen har status {st}; {navn} kræver {' eller '.join(foer)}. Intet er ændret")
-        if navn == "udgiv":
+        n = {"personer": t["skriv"].get("INSERT person", 0), "biografier": t["skriv"].get("INSERT narrative", 0), "slægter": t["skriv"].get("INSERT slaegt", 0)}
+        intet = dict.fromkeys(n, 0)
+        if udgiv:
             krav(self.faerdige() == list(GRUPPER), "IMPSTART_RAEKKEFOELGE", "importens trin er ikke alle færdige; intet er udgivet")
             if st == "skrevet":
-                t = self.tjek_antal("efter familier")
+                self.tjek_antal("efter familier")
             if b := self.backup(t):
                 print(f"{'STOP' if self.prod else 'BEMÆRK'} backup: {b}", file=sys.stderr)
                 krav(not self.prod, "IMPSTART_FOER", "der skal være en frisk backup før udgivelsen; intet er ændret")
-        self.tjek_synlighed(t, navn == "skjul")
-        self.analyser()
-        payload, n = {"status_foer": st, "overgang_nr": t["overgang_nr"]}, {k: t["skriv"].get(f"INSERT {k}", 0) for k in ("person", "narrative", "slaegt")}
+        for kode, tekst in self.afvigelser(t, intet if udgiv else n):
+            krav(not udgiv, kode, f"{tekst}. Intet er ændret; se {RUNBOOK}")
+            self.advar(f"{kode}: {tekst}; der fortsættes, for skjul er netop vejen tilbage")
+        self.analyser(tilbage=not udgiv)
+        payload = {"status_foer": st, "overgang_nr": t["overgang_nr"]}
         fil, preview = self.overgangsmanifest(navn, klasse, payload), bim._sha({**payload, "antal": n})   # jaet bindes til de viste antal
-        self.r(f"{navn}-proeve", *self.apply_arg(fil, preview), "--dry-run")
-        hvad = f"{n['person']} personer, {n['narrative']} biografier, {n['slaegt']} slægter"
+        try:
+            self.r(f"{navn}-proeve", *self.apply_arg(fil, preview), "--dry-run")
+        except Stop as fejl:
+            if "IMPORT_SKJUL_NARRATIV_AENDRET" in str(fejl):
+                self.roerte_biografier()
+            raise
+        hvad = ", ".join(f"{v} {k}" for k, v in n.items())
         print(f"NÆSTE {navn}: {hvad}; prøven lykkedes og er rullet tilbage")
         if self.prod:
-            spoerg_ja(f"PROD: {'gør' if navn == 'udgiv' else 'skjul'} {hvad}{' synlige for alle læsere' if navn == 'udgiv' else ' for læserne igen'}?")
+            spoerg_ja(f"PROD: {'gør' if udgiv else 'skjul'} {hvad}{' synlige for alle læsere' if udgiv else ' for læserne igen'}?")
         self.r(f"{navn}-skriv", *self.apply_arg(fil, preview), "--apply", "--authorization", json.dumps(self.udsted(navn, fil, preview)))
         t = self.tilstand()
         krav(t["import"]["status"] == efter, "IMPSTART_STATUS", f"importen har status {t['import']['status']}, ventede {efter}")
-        self.tjek_synlighed(t, navn == "udgiv")
+        for kode, tekst in self.afvigelser(t, n if udgiv else intet):
+            krav(not udgiv and kode != "IMPSTART_SYNLIGHED", kode, f"{tekst}. {'Kør skjul' if udgiv else 'Noget er stadig synligt'}; se {RUNBOOK}")
+            self.advar(f"{kode}: {tekst}. Importen er skjult")
         print(f"OK {navn}: importens status er {efter}; {hvad}")
         self.vis_basen(t)
+
+    def roerte_biografier(self) -> None:
+        """Serveren skjuler ikke, når en redaktør har udgivet en af importens biografier på ny. Hvilke personer det er, skrives i den private mappe."""
+        ider = json.loads(self.psql("roerte-biografier", HER / "roerte_biografier.sql", noegle=NOEGLE))
+        fil = self.rod / "roerte-biografier.txt"
+        skriv(fil, "".join(f"/person/{i}\n" for i in ider))
+        print(f"STOP {len(ider)} biografier er udgivet på ny af en redaktør. Personerne står i {fil}. Gør, som der står i {RUNBOOK} under »Når skjul bliver afvist«", file=sys.stderr)
 
     @staticmethod
     def vis_basen(t: dict) -> None:
@@ -755,9 +805,9 @@ def main(argv: "list[str] | None" = None) -> int:
     i, laas = None, None
     try:
         privat = Path(rod or Path.home() / ".private") / "7b-importstart"
-        f = None if a.skriv_maaling else laes(HER / "forventet.json")
+        f = None if a.skriv_maaling or a.trin in TILBAGE else laes(HER / "forventet.json")
         i = Importstart(a.maal, f, privat, a.skriv_maaling)
-        if skriver and a.trin not in ("skjul", "fortryd"):   # vejen tilbage er aldrig spærret
+        if skriver and a.trin not in TILBAGE:
             i.tjek_vagter()
         if a.skriv_maaling and a.skriv_maaling.exists():
             i.maalt = laes(a.skriv_maaling)["trin"]
@@ -766,7 +816,8 @@ def main(argv: "list[str] | None" = None) -> int:
         try:
             fcntl.flock(laas, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise Stop("IMPSTART_KOERER_ALLEREDE", "et andet vindue kører importstart mod samme mål") from None
+            krav(a.trin == "skjul", "IMPSTART_KOERER_ALLEREDE", "et andet vindue kører importstart mod samme mål")
+            i.advar("et andet vindue kører importstart mod samme mål; der fortsættes, og databasens egne låse gælder")
         if a.trin == "klargoer":
             i.klargoer(a)
         elif a.trin in GRUPPER:
@@ -776,7 +827,7 @@ def main(argv: "list[str] | None" = None) -> int:
                 tjek_terminal()
             if a.foer or a.trin == "udgiv":
                 i.tjek_filer()
-            i.forbind()
+            i.forbind(a.trin in TILBAGE)
             {"fortryd": i.fortryd, **{o: (lambda o=o: i.overgang(o)) for o in OVERGANGE}, None: i.foer if a.foer else i.status}[a.trin]()
         return 0
     except Stop as fejl:
