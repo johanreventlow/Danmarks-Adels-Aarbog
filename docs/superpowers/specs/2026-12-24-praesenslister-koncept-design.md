@@ -71,7 +71,7 @@ kun over ældre lister.
 ## Rækkefølge
 
 1. **7b's første import** (aktivt mål, uændret).
-2. **Tillægget:** [listens påstande på personer, vi har](2026-12-24-praesenslister-kendte-personer-design.md). Dækker mangel 0, 2, 2a, 6 og 8 i
+2. **Tillægget:** [listens påstande på personer, vi har](2026-12-24-praesenslister-kendte-personer-design.md). Dækker mangel 0, 2, 2a, 6 og 8 og kræver mangel 9 løst først, se
    [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste) og har ikke brug for Bardenfleths ændringer.
 3. **Reventlow 2012-14** som første liste. Alle 89 personer i den findes i stamtavlen 2018-20, så importen skal ikke oprette nogen,
    men den kræver punkt 2. Derefter de fem ældre.
