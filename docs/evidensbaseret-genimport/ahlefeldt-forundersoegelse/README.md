@@ -2,7 +2,7 @@
 
 Målt 2026-12-24 mod `origin/main` bd9c03d3. Ingen databaseændring. Beslutning: `docs/decisions.md` 2026-12-24. Bogtekst og navne ligger kun
 lokalt i `work_1929_ahlefeldt/` i hovedcheckouten. **Status: hele stamtavlen er læst (projektejerens ja 2026-12-24), teksten er
-kontrolleret og delt op i poster, og mulige nulevende er fundet. Sammenligningen med DAA 1982-84 mangler, fordi filen mangler.**
+kontrolleret og delt op i poster, og alle personer er udtrukket. Udtrækket er ikke klar til import. DAA 1982-84 er fravalgt nu.**
 
 ## Resultat
 
@@ -60,6 +60,34 @@ numrene i flokkene er uden huller. Bogen kan have talt anderledes. Tre dublerede
 og skal bruges, når en senere import afgør, hvem der er skjult. De udtrækkes som alle andre (projektejerens beslutning 2026-12-24).
 
 De øvrige 209 poster uden eget fødsels- eller dødsår er alle født senest 1850 efter årstal i posten eller hos forældre og børn.
+
+## Udtræk af personerne
+
+Alle 1.380 poster er udtrukket, også mulige nulevende (projektejerens beslutning 2026-12-24). Resultatet ligger kun lokalt i
+`work_1929_ahlefeldt/udtraek/resultat/`: `personer.html` (søgbar oversigt med bogens tekst), `personer.csv`, `aegteskaber.csv` og `personer.json`.
+
+| | Antal |
+|---|---|
+| Poster / personer (14 stamfædre står to steder og er koblet) | 1.380 / 1.366 |
+| Mænd / kvinder (poster) | 741 / 639 |
+| Med fødsel / med død | 1.007 / 976 |
+| Ægteskaber / med navngiven ægtefælle / med ægtefællens forældre | 828 / 826 / 351 |
+| Godser / embeder på hovedpersonerne | 819 / 1.777 |
+| Poster med en note om tvivl i tolkningen | 233 |
+
+**Metode.** To Sonnet-læsere udtrak hver post uafhængigt med ordrette værdier. Et script kontrollerede, at hver værdi står i posten, og at årstal,
+kors og vielser går op. 169 poster, hvor læserne var uenige eller et mærke ikke var dækket, blev afgjort af Opus ud fra posten.
+
+**Kontrol.** Alt er lavet af Claude, intet af et menneske.
+
+- Ingen værdi, der ikke står i bogens tekst, og intet dødsfald hos en mulig nulevende.
+- 62 tilfældige poster er læst mod teksten: 0 fejl i navn, fødsel, død og vielser. Embeder og korte omtaler (»nævnes 1456«) kan mangle enkelte steder.
+- 22 ægtepar inden for slægten står i begge parters poster og kunne kobles automatisk. Fødsels- og dødsår stemmer hos dem alle.
+- 40 kontroludslag og 20 poster med udækkede mærker er tilbage. Alle er set efter mod posten: forlovelser, omtalte tredjepersoner, ægteskaber
+  uden ordet »gift« og bogens egne trykfejl.
+
+**Ikke klar til import.** Evidenskæden kræver kilde-id'er, manifester og en registreret profil, som først kan laves efter 7b. Ordrette datoer er ikke
+omsat til datogrænser. Steder, godser og ægtefæller er ikke afstemt med databasen.
 
 ## DAA 1982-84
 
@@ -147,7 +175,8 @@ Punkt 6 er det tungeste: en regel ud fra flokkens eller forældrenes år kan gø
 
 ## Spørgsmål, der kan ende hos projektejeren
 
-- **Mulige nulevende:** én samlet liste med 60 slægtsmedlemmer og 3 ægtefæller. Uden svar regnes de for levende.
+- **Mulige nulevende:** én samlet liste med 60 slægtsmedlemmer og 3 ægtefæller. De er udtrukket; spørgsmålet er kun, hvem der skal være skjult ved en
+  import. Uden svar er de skjult som levende.
 - **Poster uden eget årstal om fødsel eller død:** 210. Familiens årstal viser, at 209 er født senest 1850. En regel om det skal
   vurderes særskilt (mangel 6).
 - **Stamfædre, der står to steder (14):** én fælles regel, »én person efter bogens henvisning«.
@@ -157,4 +186,4 @@ Punkt 6 er det tungeste: en regel ud fra flokkens eller forældrenes år kan gø
 
 - PDF 879-884 (»Henvisninger«) og 885-892 (»Tilføjelser og Rettelser«) nævner slægten på 881, 882, 883 og 886. De kan rumme rettelser til stamtavlen og
   kræver en særskilt beslutning. Ikke læst.
-- DAA 1982-84 findes ikke i `Årbøger/` (mappen springer fra 1979-81 til 1985-87), så sammenligningen kan ikke laves, før filen er der.
+- DAA 1982-84 findes ikke i `Årbøger/` (mappen springer fra 1979-81 til 1985-87). Fravalgt af projektejeren nu.
