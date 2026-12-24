@@ -164,7 +164,7 @@ describe('kildefelt_siger_offentlig', () => {
     vis({ personkilde: true });
     expect(screen.getByLabelText(UDEN_KILDE)).toBeTruthy();
   });
-  it('med valgt kilde vises noten ikke på siden, men den er ikke fortrolig', () => {
+  it('med valgt kilde siger feltet, at noten ikke vises på siden', () => {
     vis({ personkilde: true, vaerdi: { ...TOM_KILDE, sourceId: 2 } });
     expect(screen.getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
     expect(screen.queryByText(/Kilden kan ses af læserne/)).toBeNull();

@@ -5,7 +5,7 @@
 - Har redaktionen en bedre kilde end bogen, vises oplysningen nu under bogens ord med mærket »Redaktionens oplysning« og sin kilde, på web og i appen.
   Bogens ord står stadig øverst og ændres ikke. Har bogen intet om sagen, står redaktionens oplysning som linjen selv. Navne er undtaget.
 - Redaktionen siger før »Gem« præcist, hvad læserne kommer til at se, og i hvilken udgave. Kan det ikke afgøres, siger den det.
-- Kildefelter uden valgt bog siger, at kilden kan ses af læserne. Noter på en valgt bog vises ikke på siden og hentes ikke længere til læsernes side.
+- Kildefelter uden valgt bog siger, at kilden kan ses af læserne. Noter på en valgt bog vises ikke på siden.
 - Databasen er ikke ændret.
 
 ## 2026-12-24 — Præsenslister kan læses, kobles og sammenlignes (#883)

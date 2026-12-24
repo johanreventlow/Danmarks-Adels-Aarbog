@@ -64,7 +64,7 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, k
   const uid = useId(); // unikke id'er og radionavn pr. forekomst (komponenten bruges i flere formularer)
   const harBog = vaerdi.sourceId != null;
   const daa = erDaaUdgave(sources, vaerdi.sourceId);
-  // Uden bog er noten selv kilden; med bog er det bogen, læserne ser; noten vises ikke på siden, men databasen skjuler den ikke.
+  // Uden bog er noten selv kilden; med bog er det bogen, læserne ser, og noten vises ikke på siden.
   const noteLabel = !personkilde ? 'Note (offentlig — ingen interne bemærkninger)'
     : harBog ? 'Note (vises ikke på siden — skriv intet fortroligt)' : `Note (${KILDE_OFFENTLIG} — ingen interne bemærkninger)`;
   // fetchSources leverer nyeste først; sorteringen her gør komponenten uafhængig af kaldeordenen (stabil sortering).
