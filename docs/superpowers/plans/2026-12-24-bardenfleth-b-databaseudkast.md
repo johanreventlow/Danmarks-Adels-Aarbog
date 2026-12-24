@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Ingen forbindelse til prod. Kun en engangsklynge, som prøvescriptet selv opretter på en lokal sokkel uden for port 5432. Alle `PG*`-variabler fjernes, før `psql` kaldes.
+- Ingen forbindelse til prod. Kun en engangsklynge, som prøvescriptet selv opretter på en ledig lokal port, aldrig 5432. Arvede `PG*`-variabler fjernes, før `psql` kaldes.
 - Intet flyttes til `schema.sql`, `db-migrations.sql`, `db-rls.sql` eller `db-verify.sql`. Det sker først efter 7b's import i prod og projektejerens særskilte ja.
 - Uden profilvalg eller ny disposition er enhver sha, kvittering og fejlkode uændret.
 - 7b's testfiler og fixturer ændres ikke. Eneste tilladte forskel efter udkastet er de md5-pins, opgave 9 navngiver.
@@ -66,11 +66,13 @@ Testfilen skrives på `tests/ikke-i-ci.txt` med grunden »kræver udkastet docs/
 
 **Interfaces:**
 - Produces:
-  - `proev_udkast.py [--gruppe NAVN …] [--fuld]`. Uden `--fuld`: byg basen (`tests/sql/evidence-promotion-bootstrap.sql` → `schema.sql` → `db-rls.sql` → `db-migrations.sql` ×2 → `db-rls.sql`), læg udkastet på, og kør de nye grupper. Med `--fuld`: kør desuden alle `psql`-linjer i `.github/workflows/ci.yml`, der peger på `tests/sql/test-import-*.sql`, og `db-verify.sql` både før og efter (linjerne læses af filen, så listen ikke kan blive forældet), og sammenlign linje for linje. Exit 1 ved enhver forskel, der ikke står i pinlisten.
+  - `proev_udkast.py [--gruppe NAVN …] [--fuld]`. Uden `--fuld`: byg basen (`tests/sql/evidence-promotion-bootstrap.sql` → `schema.sql` → `db-rls.sql` → `db-migrations.sql` ×2 → `db-rls.sql`), læg udkastet på, og kør de nye grupper. Med `--fuld`: kør desuden alle `psql`-linjer i `.github/workflows/ci.yml`, der peger på `tests/sql/test-import-*.sql`, og `db-verify.sql` både før og efter (linjerne læses af filen, så listen ikke kan blive forældet). Exit 1, hvis noget er rødt i en af kørslerne.
   - `private.validate_reimport_writer_config` godtager de fem nye nøgler med præcis de værdier, tabellen nævner; ellers `false`.
   - `opret-kilde.sql` med `-v import_key= -v titel= -v udgave= -v aar= -v sidekort_fil=`; skriver én række med `slags='DAA-udgave'`, `ekstern=false` og udskriver id'et. Findes nøglen med samme indhold, ændres intet; med andet indhold: `KILDE_FINDES_MED_ANDET_INDHOLD`.
 
-Klyngen genbruger opstarten i `tools/ci-lokalt/ci_lokalt.py`. Grupperne køres parallelt i hver sin kopi af basen (`CREATE DATABASE … TEMPLATE`), højst fire ad gangen.
+`--fuld` dækker alle linjer i `ci.yml`, der kører `tests/sql/test-import-*.sql`, `test-creation-import*.sql` eller en Python-test mod en base. I efterkørslen bruges midlertidige kopier af `db-verify.sql` og de testfiler, der pinner md5: pinlistens gamle værdier er erstattet af de nye, og den nye `red_*`-funktion er føjet til listerne. **Alt** skal være grønt i begge kørsler. En pin, der ikke står i pinlisten, gør kørslen rød; det gør en linje i pinlisten, der ikke blev brugt, også.
+
+Klyngen genbruger opstarten i `tools/ci-lokalt/ci_lokalt.py` (TCP på en ledig port). Scriptet sætter selv `PGHOST`, `PGPORT`, `PGUSER` og `PGPASSWORD` til klyngen, fjerner alle andre `PG*`-variabler og nægter at køre på port 5432. Grupperne køres parallelt i hver sin kopi af basen (`CREATE DATABASE … TEMPLATE`), højst fire ad gangen.
 
 - [ ] **Step 1: Skriv gruppen `profil`:** hver ny nøgle godtages med gyldig værdi og afvises med `false`, tekst, `null` og ukendt version; en gammel profil giver samme svar som før; `vielsesform` er `'moderne'` for alle eksisterende rækker. Skriv gruppen `kilde`: opret, genkør uden ændring, afvis andet indhold, afvis ugyldigt sidekort.
 - [ ] **Step 2: Kør `python3 tools/ny-udgave/proev_udkast.py --gruppe profil --gruppe kilde`; fejler, fordi nøglerne er ukendte**
@@ -87,7 +89,7 @@ Klyngen genbruger opstarten i `tools/ci-lokalt/ci_lokalt.py`. Grupperne køres p
 - `private.person_from_persona_grundlag_v2(p_persona_key text, p_aar integer[], p_foedselsaar integer[], p_faktum boolean, p_graense integer) RETURNS jsonb` med samme nøgler som version 1. Den kanoniske tekst, der hashes, er `{"aarstal","doedsfaktum","foedselsaar","graense","persona_key","regel":2}`, og uafklarede år står i `aarstal_uafklaret` og `foedselsaar_uafklaret`, når de findes.
 - `private.doedsgrundlag_for_persona(p_persona uuid, p_writer_config jsonb) RETURNS jsonb`: vælger version. Kaldes af `red_apply_reimport_person_from_persona`, `red_apply_reimport_spouse_create` og `check_import_regel`, så de aldrig kan bruge hver sin.
 - D2: kortets svar `{"valg":"kan_leve","grundlag_sha256":…}` og payloadens `{"basis":"kort","noegle":…,"valg":"kan_leve"}`. Personen skrives `levende=true, privat=true`. `red_apply_reimport_import_godkendelse` lukker formen for `doedsgrundlag` til `afdoed` eller, med profilvalget, `kan_leve`, når importens profil har mindst ét af de nye valg; ellers er kontrollen som i dag.
-- D4: en claim må have nøglen `uafklaret` (`true`), når profilen har `uafklarede_forslag`; den skrives med `status='unresolved'`. Med `forslag_ophav="menneske"` skrives `derivation_kind='human_judgement'` og `method='haandindtastning'` (kolonnen `method` er fri tekst).
+- D4: en claim må have nøglen `uafklaret` (`true`), når profilen har `uafklarede_forslag`; den skrives med `status='unresolved'`, `decided_by` = batchens redaktør med navn og tidspunkt og `decision_evidence={"regel":"livskrydstjek-v1"}`, som `interpretation_decision_audit_check` kræver. Med `forslag_ophav="menneske"` skrives `derivation_kind='human_judgement'` og `method='haandindtastning'` (kolonnen `method` er fri tekst).
 
 Dødsreglen, version 2: opfyldt, når (a) der er et afklaret dødsfaktum, eller (b) mindst ét afklaret fødselsår ≤ grænsen og intet fødselsår, heller ikke uafklaret, > grænsen, eller (c) version 1 er opfyldt.
 
@@ -105,7 +107,7 @@ Dødsreglen, version 2: opfyldt, når (a) der er et afklaret dødsfaktum, eller 
 
 Desuden: `v1_sha_uaendret` mod vektorerne i `test_person_from_persona.py`; `sha_skifter_med_version`; `kald_bruger_samme_version` (S5, S6 og `check_import_regel` giver samme sha for samme persona); `binding_kraever_registreret_doed`.
 
-Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `forkert_sha_afvises`; `kan_leve_paa_opfyldt_regel_afvises`; `anon_og_medlem_ser_intet` (personer, fakta, familier, biografier og koordinater: 0 rækker); `aegtefaelle_kan_ikke_faa_kan_leve`. Gruppen `ophav`: `menneske_maerkes`, `uafklaret_kraever_profilvalg`, `model_er_uaendret`.
+Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `forkert_sha_afvises`; `kan_leve_paa_opfyldt_regel_afvises`; `anon_og_medlem_ser_intet` (personer, fakta, familier, biografier og koordinater: 0 rækker); `aegtefaelle_kan_ikke_faa_kan_leve`. Gruppen `ophav`: `menneske_maerkes`, `uafklaret_kraever_profilvalg`, `uafklaret_har_afgoerelsesspor`, `model_er_uaendret`.
 
 - [ ] **Step 2: Kør; fejler**
 - [ ] **Step 3: Skriv D1, D2 og D4 i udkastet**
@@ -117,9 +119,9 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 
 **Files:** som opgave 2.
 
-**Interfaces:** `red_apply_reimport_import_activate` springer en kladde over, når personen har `levende=true AND privat=true`. Kvitteringen får `sprunget_over: <antal>`, kun når antallet er over 0.
+**Interfaces:** `red_apply_reimport_import_activate` springer en kladde over, når personen har `levende=true AND privat=true`, og en af importens profiler har `kan_leve`. Uden profilvalget ruller aktiveringen tilbage som i dag. Kvitteringen får `sprunget_over: <antal>`, kun når antallet er over 0.
 
-- [ ] **Step 1: Skriv gruppen `aktivering`:** `levende_springes_over` (kladden består uudgivet; de andre udgives); `kun_levende_stopper` og `kun_privat_stopper` (ruller helt tilbage som i dag); `kvittering_uaendret_uden_levende` (byte-ens); `levende_skjul_aktiver_igen`; `fortryd_efter_levende`; `anon_efter_aktivering` (0 rækker om den levende).
+- [ ] **Step 1: Skriv gruppen `aktivering`:** `levende_springes_over` (kladden består uudgivet; de andre udgives); `uden_profilvalg_ruller_tilbage`; `kun_levende_stopper` og `kun_privat_stopper` (ruller helt tilbage som i dag); `kvittering_uaendret_uden_levende` (byte-ens); `levende_skjul_aktiver_igen`; `fortryd_efter_levende`; `anon_efter_aktivering` (0 rækker om den levende).
 - [ ] **Step 2: Kør; fejler**
 - [ ] **Step 3: Skriv D3**
 - [ ] **Step 4: Kør; grønne**
@@ -184,9 +186,9 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 
 **Files:** som opgave 2.
 
-**Interfaces:** `samme_som` tilføjes i CHECK'en på `reimport_event.operation`, `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result`, efter samme mønster som `family_marriage`. `private.creation_import_tabelklasse()` giver `identity_mutation_generation` klassen `audit` med en begrundelse, der passer til den nye brug. `private.creation_import_kontroller` afviser en indsat `relation` med rollen `samme_som` eller `ikke_samme_som`, når batchen ikke har en `samme_som`-hændelse for den: `IMPORT_SAMME_SOM_UDEN_SKRIVER`. Det erstatter den spærring, klassen `aldrig` gav.
+**Interfaces:** `samme_som` tilføjes i CHECK'en på `reimport_event.operation`, `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result`, efter samme mønster som `family_marriage`. `identity_mutation_generation` beholder klassen `aldrig`. `private.creation_import_capture` lader kun en UPDATE af den tabel passere, når den transaktionslokale indstilling `app.import_samme_som` er lig batchens id; ændringen kommer ikke på skrivelisten. Skriveren (opgave 8) sætter indstillingen lige før sin ene INSERT og tømmer den lige efter. Enhver anden vej får `IMPORT_TABEL_FORBUDT` som i dag, også senere i samme transaktion. Begrundelsesteksten i `creation_import_tabelklasse()` rettes til den nye brug.
 
-- [ ] **Step 1: Skriv gruppen `samme_som_ramme`:** `antal_kontrolleres` (forventet 1, skrevet 0 → afvist); `gammelt_antalsobjekt_uaendret` (resultatet uden nøglen er byte-ens); `samme_som_uden_skriver_afvises` (direkte INSERT under en import); `skjul_og_fortryd_almindelig_import_uaendret` (kvitteringer og nettoeffekt før og efter udkastet).
+- [ ] **Step 1: Skriv gruppen `samme_som_ramme`:** `antal_kontrolleres` (forventet 1, skrevet 0 → afvist); `gammelt_antalsobjekt_uaendret` (resultatet uden nøglen er byte-ens); `samme_som_uden_skriver_afvises` og `ikke_samme_som_afvises` (direkte INSERT under en import: `IMPORT_TABEL_FORBUDT`, også når indstillingen har en anden batchs id); `skjul_og_fortryd_almindelig_import_uaendret` (kvitteringer og nettoeffekt før og efter udkastet).
 - [ ] **Step 2: Kør; fejler**
 - [ ] **Step 3: Skriv rammen**
 - [ ] **Step 4: Kør `--fuld`; grøn, bortset fra de pins, opgaven ændrer**
@@ -203,7 +205,7 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 - Fejlkoder: `SAMME_SOM_IMPORT_KRAEVET`, `SAMME_SOM_ISOLATION`, `SAMME_SOM_DISPOSITION_MANGLER`, `SAMME_SOM_PERSON_MANGLER`, `SAMME_SOM_IKKE_AFDOED`, `SAMME_SOM_PRIVAT`, `SAMME_SOM_MODSAGT` (parret er markeret `ikke_samme_som`).
 - Rækkefølgen i kæden: efter at begge personer er oprettet, og før aktivering.
 
-- [ ] **Step 1: Skriv gruppen `samme_som`:** `to_poster_i_samme_import`; `post_og_eksisterende_person`; `maal_er_alias_bruger_kanonisk`; `levende_afvises`; `privat_afvises`; `modsagt_afvises`; `genafspilning_samme_kvittering`; `ikke_synlig_foer_aktivering` (som anon); `synlig_efter_aktivering`; `fortryd_bevarer_eksisterende_person` (rækker for den gamle person og hendes familier byte-ens før import og efter fortrydelse; tælleren i `identity_mutation_generation` er undtaget); `vindue_lukkes_ikke_af_skriveren`; `samtidig_red_samme_som_venter` (to sessioner).
+- [ ] **Step 1: Skriv gruppen `samme_som`:** `direkte_insert_efter_skriveren_afvises` (samme transaktion, efter en gyldig hændelse); `to_poster_i_samme_import`; `post_og_eksisterende_person`; `maal_er_alias_bruger_kanonisk`; `levende_afvises`; `privat_afvises`; `modsagt_afvises`; `genafspilning_samme_kvittering`; `ikke_synlig_foer_aktivering` (som anon); `synlig_efter_aktivering`; `fortryd_bevarer_eksisterende_person` (rækker for den gamle person og hendes familier byte-ens før import og efter fortrydelse; tælleren i `identity_mutation_generation` er undtaget); `vindue_lukkes_ikke_af_skriveren`; `samtidig_red_samme_som_venter` (to sessioner).
 - [ ] **Step 2: Kør; fejler**
 - [ ] **Step 3: Skriv skriveren**
 - [ ] **Step 4: Kør; grønne**
@@ -216,8 +218,8 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 - [ ] **Step 1: Skriv gruppen `ende_til_ende`.** Én import med: en levende; en forælder med to ægteskaber og børn af begge; dubletten `4a`/`4b`; en post uden nummer; en ældre følge på to led med konfidens `sandsynlig`; én person på to poster; én post, der er samme person som en eksisterende; en vielse med konfidens. Krav: dækning uden huller → `red_import_skrevet` → aktivér → skjul → aktivér → fortryd. Efter fortrydelsen er basen som før (`nettoeffekt.sql`).
 - [ ] **Step 2: Kontrollér synligheden** for anon og medlem i hver tilstand: 0 rækker om den levende; slægtskabssøgningen finder vejen gennem den person, der står på to poster
 - [ ] **Step 3: Kør `--fuld`.** Skriv i README pinlisten: hver funktion med gammel md5, ny md5 og opgave. Scriptet kræver, at forskellen før/efter er præcis den liste
-- [ ] **Step 4: Skriv resten af README:** hvad der gælder alle importer (D3, formkontrollen i D6, D8's ramme); hvilke Python- og SQL-filer der skal følge med; de tre lister for den nye `red_*`-funktion; kravet fra 7b-sessionen om prøve på en frisk kopi, hvis DDL'en kommer inden for deres 14 dage; at blokken skal ind i `schema.sql` og `db-migrations.sql` med endelige kroppe
-- [ ] **Step 5: Kør lokal CI** (`python3 tools/ci-lokalt/ci_lokalt.py`); grøn
+- [ ] **Step 4: Skriv resten af README:** hvad der gælder alle importer (formkontrollen i D6, D8's ramme); hvilke Python- og SQL-filer der skal følge med; de tre lister for den nye `red_*`-funktion; kravet fra 7b-sessionen om prøve på en frisk kopi, hvis DDL'en kommer inden for deres 14 dage; at blokken skal ind i `schema.sql` og `db-migrations.sql` med endelige kroppe
+- [ ] **Step 5: Kør lokal CI** (`python3 tools/ci-lokalt/ci_lokalt.py`); grøn. Den kører uden udkastet og viser kun, at repoet er uskadt; beviset for udkastet er `--fuld`
 - [ ] **Step 6: Commit** `docs(genimport): overdragelse af databaseudkastet for ældre udgaver`
 
 ## Uden for planen

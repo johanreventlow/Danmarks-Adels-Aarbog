@@ -85,13 +85,15 @@ def test_konsol_viser_kun_tal(capsys):           # hverken navn, tekst eller adr
 
 **Interfaces:**
 - Consumes: `s1_poster(...)["poster"]`; `segment_flok`-postens `liv["status"]`; projektejerens svarfil (kun værdien pr. adresse).
+- Consumes også: `vielser_klassisk.opgoer(poster)["vielser"]` (`status` pr. ægtefælle).
 - Produces:
   - `class TilladelseFejl(ValueError)` med `kode: str`
-  - `byg_liste(poster: list[dict], livsstatus: dict[str, str], afgjort_doede: set[str], aeldre_led: set[str], slaegtstekst: tuple[str, str], *, kilde: str) -> dict`: `{"schema_version":"model-positivliste-1.0","kilde","tilladte":[{"record_key","tekst_sha256","grundlag"}],"udelukkede":[{"record_key","tekst_sha256"}],"liste_sha256"}`.
+  - `andre_i_teksten(post: dict, vielser: list[dict]) -> list[str]`: grunde til, at en **anden** person i teksten kan leve: `aegtefaelle_ikke_doed` (status `mulig_nulevende` eller `doedskors_skal_ses`), `foedt_efter_graensen` (fødselsår efter 1906 et sted i teksten), `vielse_efter_1920_i_parentes`
+  - `byg_liste(poster: list[dict], livsstatus: dict[str, str], andre: dict[str, list[str]], afgjort_doede: set[str], afgjorte_andre: set[str], aeldre_led: set[str], slaegtstekst: tuple[str, str], *, kilde: str) -> dict`: `{"schema_version":"model-positivliste-1.0","kilde","tilladte":[{"record_key","tekst_sha256","grundlag"}],"udelukkede":[{"record_key","tekst_sha256"}],"liste_sha256"}`.
   - `kontroller(liste: dict, leverandoerer: dict, *, kilde: str, leverandoer: str, record_key: str, tekst: str) -> None`
   - `kontroller_koersel(liste, leverandoerer, *, kilde, leverandoer) -> None`
 
-`grundlag` er ét af `doed_i_bogen`, `foedt_senest_graense`, `projektejer`, `aeldre_led`, `slaegtstekst`. `mulig_nulevende` udelukkes altid, også hvis svarfilen siger død. `uden_eget_aarstal` kræver projektejerens »død«.
+`grundlag` er ét af `doed_i_bogen`, `foedt_senest_graense`, `projektejer`, `aeldre_led`, `slaegtstekst`. `mulig_nulevende` udelukkes altid, også hvis svarfilen siger død. `uden_eget_aarstal` kræver projektejerens »død«. En post med grunde i `andre` kræver, at adressen står i `afgjorte_andre`; ellers stopper `byg_liste` med `MODEL_POST_SKAL_AFGOERES` og antallet. Ældre led og slægtsteksten går gennem samme kontrol.
 
 `references/model-leverandoerer.json`:
 
@@ -108,6 +110,10 @@ def test_konsol_viser_kun_tal(capsys):           # hverken navn, tekst eller adr
 ```python
 def test_mulig_nulevende_udelukkes_altid():      # også når adressen står i afgjort_doede
 def test_uden_aarstal_kraever_projektejeren():
+def test_aegtefaelle_der_kan_leve_stopper():     # opdigtet hovedperson † 1940, ægtefælle f. 1925
+def test_sent_foedselsaar_stopper():             # også i slægtsteksten og i et ældre led
+def test_sen_vielse_i_parentes_stopper():
+def test_afgjort_post_godtages():
 def test_ukendt_livsstatus_udelukkes():          # en ny status er ikke en tilladelse
 def test_post_uden_for_listen_afvises():         # MODEL_POST_IKKE_PAA_LISTEN
 def test_aendret_tekst_afvises():                # MODEL_TEKST_AENDRET
@@ -121,7 +127,7 @@ def test_repoets_fil_har_ingen_noegler():        # filen i references/ matcher i
 - [ ] **Step 2: Kør; fejler på manglende modul**
 - [ ] **Step 3: Implementér.** `liste_sha256` er sha256 af kanonisk JSON uden feltet selv, med begge lister sorteret efter nøgle.
 - [ ] **Step 4: Kør; alle grønne**
-- [ ] **Step 5: Byg den rigtige liste lokalt** til `work_1948_bardenfleth/positivliste.json` (0600). Slægtsteksten er kildeteksten fra første tegn til overskriften, der åbner stamrækken. Kravet er 90 tilladte og 6 udelukkede; andre tal stopper opgaven. Skriv sha og antal i `references/model-leverandoerer.json`.
+- [ ] **Step 5: Byg den rigtige liste lokalt** til `work_1948_bardenfleth/positivliste.json` (0600). Slægtsteksten er kildeteksten fra første tegn til overskriften, der åbner stamrækken. De to poster, kontrollen standser, er afklaret af bogen (et barn med egen dødsdato; et årstal, der er en årgangshenvisning) og står i den lokale fil `afgjorte-andre.json`. Kravet er 90 tilladte og 6 udelukkede; andre tal stopper opgaven. Skriv sha og antal i `references/model-leverandoerer.json`.
 - [ ] **Step 6: Commit** `feat(genimport): positivliste for hvad der må sendes til en model`
 
 ### Task 3: Claude som modelklient (`claude_runner.py`)
@@ -222,13 +228,14 @@ Prompten er 1.2.0 med et nyt afsnit. Alle eksempler er opdigtede:
   - `koer_post(rec, *, foer_kald, ident, cache_dir, kald, binding, rolle_map, tilstand, stavevarianter=None) -> dict`: samme returform som `koer_valgregel`
   - `main(argv=None, *, kald=None, cli_version=claude_cli_version) -> int`; output `{"valgregel","manifest_sha256","runner_output"}`
 
-`foer_kald()` kaldes umiddelbart før **hvert** modelkald og kontrollerer positivliste, tekst-sha, leverandør og CLI-version. Den kaldes ikke, når svaret kommer fra lageret, men posten kontrolleres stadig én gang, før lageret læses.
+`foer_kald()` kaldes umiddelbart før **hvert** modelkald og kontrollerer positivliste, tekst-sha, leverandør, CLI-version og `evidence_runner.check_clauses_within_post`, som `run_record` ikke selv kalder. Den kaldes ikke, når svaret kommer fra lageret, men posten kontrolleres stadig én gang, før lageret læses.
 
 - [ ] **Step 1: Skriv testene**
 
 ```python
 # build_claude_manifest
 def test_udelukket_post_er_ikke_i_input():           # hverken nøgle eller tekst findes i den skrevne fil
+def test_klausul_uden_for_posten_stopper():          # check_clauses_within_post, både i byg_input og i foer_kald
 def test_klausultekst_skaeres_af_s2():               # verbatim_sha256 == sha256(verbatim_text) for hver klausul
 def test_s2_med_anden_tekst_afvises():               # parent_verbatim_sha256 afviger -> CLAUDE_INPUT_TEKST_AFVIGER
 def test_tilladt_post_uden_klausuler_afvises():      # CLAUDE_INPUT_DAEKNING
@@ -263,9 +270,9 @@ def test_konsol_viser_kun_noegler_og_antal(capsys):
   - `haandark.py laes --svar <json> … --ud-input <json> --ud-manifest <json> --ud-output <json>`: samme tre filer som en modelkørsel
   - `byg_ark(records: dict) -> str`, `laes_svar(svar: dict, records: dict, …) -> dict`
 
-Arket er en selvstændig HTML-fil uden netværkskald (CSP `default-src 'none'`). Et ark i browseren vælges frem for indtastning i terminalen, fordi agenter kan læse terminalpanelet. Projektejeren vælger klausul og skriver navn, fødsel, køn og evt. vielse; arket gemmer en JSON-fil. Manifestet har `leverandoer: "menneske"` og modelnavnet `haandindtastning-v1` på alle tre pladser.
+Arket er en selvstændig HTML-fil uden netværkskald (CSP `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'`). Det rigtige ark åbnes i en browser uden agentadgang (Safari), ikke i appens browserpanel eller i Chrome med udvidelsen; arket siger det selv øverst. `laes` godtager kun en svarfil med rettighederne 0600 i en privat mappe (`HAAND_SVARFIL_IKKE_PRIVAT`) og skriver, hvilken kommando der flytter den fra Overførsler. Filen slettes ikke af scriptet. Projektejeren vælger klausul og skriver navn, fødsel, køn og evt. vielse; arket gemmer en JSON-fil. Manifestet har `leverandoer: "menneske"` og modelnavnet `haandindtastning-v1` på alle tre pladser.
 
-- [ ] **Step 1: Skriv testene:** `test_arket_har_kun_udelukkede_poster`, `test_arket_har_ingen_eksterne_kald`, `test_html_i_teksten_koeres_ikke` (`<script>` i en opdigtet post vises som tekst), `test_vaerdi_skal_staa_i_klausulen` (`HAAND_VAERDI_IKKE_I_KLAUSUL`), `test_navn_mangler_afvises`, `test_output_godtages_af_s3`, `test_konsol_viser_kun_noegler`, `test_filer_er_0600`.
+- [ ] **Step 1: Skriv testene:** `test_arket_har_kun_udelukkede_poster`, `test_arket_har_ingen_eksterne_kald`, `test_html_i_teksten_koeres_ikke` (`<script>` i en opdigtet post vises som tekst), `test_vaerdi_skal_staa_i_klausulen` (`HAAND_VAERDI_IKKE_I_KLAUSUL`), `test_navn_mangler_afvises`, `test_output_godtages_af_s3`, `test_konsol_viser_kun_noegler`, `test_filer_er_0600`, `test_svarfil_med_aabne_rettigheder_afvises`, `test_csp_tillader_kun_arkets_eget_script`.
 - [ ] **Step 2: Kør; fejler**
 - [ ] **Step 3: Implementér**
 - [ ] **Step 4: Kør; grønne.** Åbn arket for en opdigtet post i browserpanelet, udfyld det, og læs den gemte fil tilbage.
@@ -274,7 +281,7 @@ Arket er en selvstændig HTML-fil uden netværkskald (CSP `default-src 'none'`).
 ### Task 7: Klassisk navneregel (`relation_persona_klassisk.py`)
 
 **Files:**
-- Create: `scripts/relation_persona_klassisk.py`, `scripts/test_relation_persona_klassisk.py`
+- Create: `scripts/relation_persona_klassisk.py`, `scripts/test_relation_persona_klassisk.py`, `references/klassiske-titler.json`
 
 **Interfaces:**
 - Consumes: `relation_persona_extract_v3.{_name, propose, title_free}` (uændret); `vielser_klassisk.vielser(tekst)`.
@@ -284,7 +291,7 @@ Arket er en selvstændig HTML-fil uden netværkskald (CSP `default-src 'none'`).
   - `bogens_nummer(raw: str) -> int | None`: »2° …« og »Gift 2° …« giver 2; en vielse uden nummer giver `None`
   - `propose(row: dict, cutoff: int, name_override: str | None = None, text_form: str = "raw") -> dict`: samme returform som `relation_persona_extract_v3.propose`, med tegnspænd målt i den oprindelige `raw`
 
-Reglen finder kun, hvor navnet begynder; titler, partikler og navnets slutning afgøres af den nuværende regel på resten af teksten. Er `raw` kun et navn, bruges det uændret.
+Reglen finder selv navnets begyndelse og slutning. Titler springes over efter listen i `klassiske-titler.json` (hele ord, også sammensatte som »Kammerherre« og »Oberstløjtnant«), og et ord med stort, der ligner en titel, men ikke står på listen, giver parkering. Et enkelt stort bogstav med punktum er en initial og slutter ikke navnet. Navnet slutter ved komma, semikolon, parentes, `f.`, `†`, »til« eller et punktum efter et helt ord. Alt andet (rolle, dødsregel, form) kommer fra `relation_persona_extract_v3.propose` med `name_override`. Er `raw` kun et navn, bruges det uændret.
 
 - [ ] **Step 1: Skriv testene**
 
@@ -301,6 +308,7 @@ def test_navn(raw, forventet):
     fra, til = navn(raw); assert raw[fra:til] == forventet
 
 def test_maanedsnavn_er_aldrig_et_navn():     # alle 12 måneder og deres forkortelser foran »m.«
+def test_ukendt_titel_parkeres():              # "Gift 1860 m. Prøvemester Ole Prøve" -> None
 def test_vielse_uden_navn_parkeres():         # "Gift 4 Maj 1860." -> None
 def test_bogens_nummer():                     # "2° 1610 m. X"->2, "Gift 1° 1602 m. X"->1, "1602 g. m. X"->None
 def test_m_i_et_navn_er_ikke_bindeord():      # "Else M. Fiktiv" -> hele navnet
@@ -336,7 +344,7 @@ Reglen: `person.death`/`person.burial` på hovedpersonen kræver, at `liv.status
 - Create: `scripts/test_klassisk_ende_til_ende.py`
 - Modify: `docs/evidensbaseret-genimport/bardenfleth-forundersoegelse/README.md` (kommandoer og status for mangel 5, 6, 8, 9, 10 og 16)
 
-- [ ] **Step 1: Skriv testen.** En opdigtet stamtavle med dublet, post uden nummer, ældre led og en mulig nulevende går gennem `s1_poster` → `build_manifest` (S1) → klausuler → `byg_liste` → `byg_input` → `byg_manifest` → `run_evidence_claude.main` med falsk klient (enighed, uenighed og et afvist svar) → afgørelsespakke → `build_import_proposal_manifest.build_manifest`. Krav: hver tilladt post har én `interpretation_proposal`; den mulige nulevendes nøgle og tekst findes i ingen fil fra modelvejen; den nulevendes række kommer fra `haandark`; en forbyttet død findes af `livskrydstjek`.
+- [ ] **Step 1: Skriv testen.** En opdigtet stamtavle med dublet, post uden nummer, ældre led og en mulig nulevende går gennem `s1_poster` → `build_manifest` (S1) → klausuler → `byg_liste` → `byg_input` → `byg_manifest` → `run_evidence_claude.main` med falsk klient (enighed, uenighed og et afvist svar) → afgørelsespakke (bygget af testen, fordi `prepare_import_chain.py` er låst: `profile_id` og `runner_manifest_sha256` pr. række og to forslagsprofiler med afvisningsregel, én for modelsvar og én for håndsvar) → `build_import_proposal_manifest.build_manifest`, kaldt én gang pr. profil. Krav: hver tilladt post har én `interpretation_proposal`; den mulige nulevendes nøgle og tekst findes i ingen fil fra modelvejen; den nulevendes række kommer fra `haandark`; en forbyttet død findes af `livskrydstjek`.
 - [ ] **Step 2: Kør; ret det, sammenkoblingen afslører, i den opgave, der ejer koden**
 - [ ] **Step 3: Kør hele Python-jobbet lokalt** med `python3 tools/ci-lokalt/ci_lokalt.py --jobs python`; grønt, og antallet af spring er uændret
 - [ ] **Step 4: Commit** `test(genimport): opdigtet stamtavle fra bogtekst til S3-forslag`

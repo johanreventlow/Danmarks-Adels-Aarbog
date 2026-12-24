@@ -99,6 +99,8 @@ profilvalg, `record_key_of` læser en færdig nøgle, og en post uden nummer få
 
 - Listen ligger lokalt med postnøgle, tekstens sha og grundlag (dødskors, død i ord, født senest 1906 eller projektejerens
   afgørelse). Repoet har kun listens sha og antal: ventet 90 tilladte (82 poster, 7 ældre led og slægtsteksten) og 6 udelukkede.
+- Også andre i teksten skal være døde: en ægtefælle, som opdelingen ikke regner for død, et fødselsår efter 1906 eller en vielse efter 1920 i en
+  parentes kræver en afgørelse pr. post, ellers sendes posten ikke. Målt 2026-12-24: to poster rammes, og bogen afklarer begge. Tallene er uændrede.
 - Ændres en posts tekst, falder den ud. Kontrollen sker umiddelbart før hvert kald.
 - Udgaven føjes ikke til `POLICY_EDITION`, så Codex-kørslen ikke kan danne et gyldigt grundlag for den.
 - En JSON-fil i `references/` siger, hvilken leverandør en kilde må sendes til. Claude-kørslen læser den nu; Codex-kørslen efter 7b.
@@ -142,7 +144,7 @@ som enhver anden rettelse i Redaktionen. Når kladden er udgivet, kan importen h
 Er et barn levende, skjuler de gældende regler også forældrenes vielsesoplysninger. Det ændres ikke.
 
 **14. Aktivering (DDL, nyt fund).** Aktiveringen udgiver alle biografikladder og ruller helt tilbage, hvis én person er levende.
-Den skal springe en kladde over, når personen er **både** levende og privat. Alle andre spærringer stopper stadig. Antallet skrives kun i
+Når profilen tillader `kan_leve`, skal den springe en kladde over, hvis personen er **både** levende og privat. Alle andre spærringer stopper stadig. Antallet skrives kun i
 kvitteringen, når det er over 0, så 7b's kvittering er uændret. Skjul og ny aktivering skal springe de samme kladder over.
 
 **3. Ægtefæller.** Ingen ny skriver; dødsreglen gælder også dem. Skriveren for ægtefæller får ikke `kan_leve`: ingen i denne slægt
@@ -181,8 +183,9 @@ dag; læseren ser én person, og begge tekster bevares. To tilfælde:
 
 - **Importen skriver selv forbindelsen,** med en ny skriver på skrivelisten. En ændring i Redaktionen (`red_samme_som`,
   `red_set_familie_konfidens`) lukker nemlig importens fortrydelse for altid, også før aktiveringen og også hvis ændringen trækkes tilbage.
-- Identitetsvagten tæller hver ændring op i `private.identity_mutation_generation`, som en import ikke må røre i dag. Tabellen flyttes fra
-  klassen `aldrig` til `audit`. Så kører vagten uændret også under en import, og den beskytter fortsat andre samtidige skrivere. Triggeren ændres ikke.
+- Identitetsvagten tæller hver ændring op i `private.identity_mutation_generation`, som en import ikke må røre i dag. Forbuddet
+  består, men den nye skriver får lov, mens den skriver sin ene forbindelse. Så kører vagten uændret og beskytter fortsat andre samtidige skrivere,
+  og enhver anden vej afvises som i dag. Triggeren ændres ikke.
 - Skriveren kræver `READ COMMITTED`, og at begge personer er døde og ikke private. Ellers ville en levende person skjule den anden.
 - `B.1.-.U` er henvisningen og peger på `A.2.-.4`.
 - Forbindelsen skrives før aktiveringen. Læseren kan ikke se den, før begge personer er offentlige.
@@ -243,12 +246,12 @@ vielsen. Der er ingen kendte tilfælde i de undersøgte poster.
 | D5 | Mor pr. barn | nye søstre til `family_barn_ordinal` og `relation_book_ordinal`; `red_apply_reimport_family_create`, `write_relation_persona`, `import_godkendelse_tillaeg` | `book_ordinal` og fixturen `relation-book-ordinal.json`, `udvaelg_familie.sql`, `build_import_manifest.py`, fixturen `familie-barn-ordinal.json` |
 | D6 | Flok-form uden antal | `foraeldre_par_vaerdi_ok`; ny søster til `relation_child_ref` | `foraeldre_par_eksport.sql`, `foraeldre_par.py`, `_ref_gyldig` i `run_import_chain.py` |
 | D7 | Vielsesform pr. kilde | ny variant af `aegteskab_markoerer`; kolonne på `relation_persona_profile`; `import_daekning` | `udvaelg_godkendelse.sql`, `build_import_manifest.aegteskab_markoerer`; ændres samtidig med databasen |
-| D8 | `samme_som` skrevet af importen | ny skriver; ny art i `creation_import_disposition`, dens formkontrol og reglen for `person_id`; operationen i `reimport_event`, `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result`; klassen for `identity_mutation_generation` | manifestbygger, kort og driver |
+| D8 | `samme_som` skrevet af importen | ny skriver; ny art i `creation_import_disposition`, dens formkontrol og reglen for `person_id`; operationen i `reimport_event`, `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result`; undtagelsen i `creation_import_capture` | manifestbygger, kort og driver |
 | D9 | Konfidens på en vielse | ny art i `creation_import_disposition` og dens formkontrol; `red_apply_reimport_family_create`, `red_apply_reimport_family_marriage` og kaldet af `udskyd_partner` | manifestbygger |
 
 - Alle nye profilnøgler skal ind i den lukkede liste i `validate_reimport_writer_config` og i `reimport_profile.py` (låst fil).
-- D1, D2, D4, D5, D7, D8 og D9 virker kun med profilvalg eller ny disposition. D3, formkontrollen i D6 og D8's registrering
-  af operationen og tabelklassen gælder alle, men giver 7b samme resultat.
+- D1-D5 og D7-D9 virker kun med profilvalg eller ny disposition. Formkontrollen i D6 og D8's registrering
+  af operationen gælder alle, men giver 7b samme resultat.
 - Ingen nye tabeller og ingen nye anon-rettigheder. D8 er en ny `red_*`-funktion og skal på de tre lister (`db-rls.sql`,
   `db-verify.sql`, ACL-blokken i `db-migrations.sql`). Ændrede funktioner får nye pins.
 - Udkastet er en selvstændig SQL-fil, ikke en ændring i `schema.sql`.
