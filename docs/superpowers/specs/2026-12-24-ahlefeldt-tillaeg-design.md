@@ -51,9 +51,9 @@ Dækningskontrollen kan ikke se dem, for den tæller kun det, reglen finder. De 
 ikke henvisningen igen. Derfor er ingen databasekode nødvendig:
 
 - »Børn:« uden slægtled læser importværktøjerne som en henvisning til hele flokken.
-- **11 flokke har en henvisning, der er trykt forkert** (forkert slægtled eller flok, »Brøn«, »Børn.«). Børnene får et erklæret par med henvisningens eget
-  tegnspænd som belæg og rettelsen som begrundelse. `ref` har ingen værdier, for bogens egne er forkerte. Peger en trykfejl på en anden flok, får dens
-  børn også et erklæret par; ellers har de to forældre.
+- **8 flokke har en henvisning, der er trykt forkert** (forkert slægtled eller flok, »Brøn«, »Børn.«), 41 børn. Børnene får et erklæret par med
+  henvisningens eget tegnspænd som belæg og rettelsen som begrundelse. `ref` har ingen værdier, for bogens egne er forkerte.
+- **3 flokke har en rigtig henvisning, men en anden henvisnings trykfejl peger også på dem**, 7 børn. De får erklærede par; ellers har de to forældre.
 - **2 flokke har ingen henvisning** (VI.7.II og X.7.III, 10 børn). Forælderen følger kun af flokkenes rækkefølge. Importen må ikke anføre en klausul, der
   ikke siger noget om børn, så de 10 oprettes uden forældre og får dem i Redaktionen med konfidensen `sandsynlig`.
 - Facit: 319 af 321 flokke har opdelingens forælder, og de 2 ovenfor er de eneste uden. Enhver anden flok uden forælder er et åbent kort.
