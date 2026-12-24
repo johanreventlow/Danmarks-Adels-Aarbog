@@ -8,6 +8,9 @@
   er de samme.
 - Sidens første kald sendes, så snart appens fil er hentet, og slægtssidens indledning helt fra start.
 - Logoet fylder 8 kB mod 36.
+- Slægtssiden henter våbentegningen i den størrelse, den vises i (26 kB mod 130), så feedet under den begynder tidligere. Billeder i feedet, på våbensiden,
+  besiddelserne og personsiden hentes først, når læseren nærmer sig dem; våbensiden henter 1,0 MB mod 1,45, når den åbnes.
+- Besiddelsens tekst og billeder hentes igen, når læseren logger ind eller ud på siden. Før blev de stående fra den tidligere læser.
 
 ## 2026-12-24 — Præsenslister kan læses, kobles og sammenlignes (#883)
 
