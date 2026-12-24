@@ -93,6 +93,21 @@ describe('erRedaktionens og redaktionensKilde', () => {
     }
   });
 
+  it.each([['Kilde: brev, 1747'], ['kilde:brev, 1747'], ['  KILDE :  brev, 1747 '], ['Kilde: Kilde: brev, 1747']])('et ledende »Kilde:« gentages ikke: %s', (tekst) => {
+    const r = row(uden);
+    const med = (...t: string[]) => redaktionensKilde([r], input([r], { egneUdenKilde: egen(r), fritekstKilde: { [String(r.assertion_id)]: t } })).tekst;
+    expect(med(tekst)).toBe('Kilde: brev, 1747');
+    expect(med('gravsten', tekst)).toBe('Kilde: gravsten; brev, 1747');
+  });
+
+  it('»Kilde:« uden tekst er tom, og ordet inde i teksten bliver stående', () => {
+    const r = row(uden);
+    const med = (t: string) => redaktionensKilde([r], input([r], { egneUdenKilde: egen(r), fritekstKilde: { [String(r.assertion_id)]: [t] } })).tekst;
+    expect(med('Kilde:')).toBe('Kilde ikke registreret');
+    expect(med('Kilde: (kilde mangler)')).toBe('Kilde ikke registreret');
+    expect(med('Kildeskrift: side 2')).toBe('Kilde: Kildeskrift: side 2');
+  });
+
   it('opslag_fejlet', () => {
     const r = row(uden);
     const inp = input([r], { kildeopslagFejlet: true });

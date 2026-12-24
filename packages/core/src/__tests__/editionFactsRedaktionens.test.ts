@@ -448,4 +448,26 @@ describe('den rigtige linje, og alle kilder', () => {
         .toEqual(op.kunI.map((k) => ({ udgave: k.udgave, faktatype: k.faktatype, vaerdier: k.poster.map((x) => x.vaerdi) })));
     }
   });
+
+  it('uden noget, der kan være redaktionens, springes påhægtningen over med samme resultat', () => {
+    const rows = [r18('1700', { faktatype: 'fødsel' }), r18(), r39('1742'), r39('', titel('baron')), r18('', { ...titel('greve'), ...UDEN })];
+    const maal = (alle: PublicPersonFactRow[], egneUdenKilde?: ReadonlySet<string>) => {
+      let laest = 0;
+      const i = { ...input(alle, egneUdenKilde ? { egneUdenKilde } : {}) };
+      Object.defineProperty(i, 'rows', { get() { laest++; return alle; } });
+      return ['1', '3', null].map((valgt) => { laest = 0; const v = byggUdgaveFakta(i, valgt); return { v, laest }; });
+    };
+    // en påstand, personen ikke har: samme svar, men påhægtningen regnes ud
+    const fuld = maal(rows, new Set(['fremmed'])), mangler = maal(rows), tom = maal(rows, new Set());
+    fuld.forEach((f, n) => {
+      for (const kort of [mangler[n], tom[n]]) {
+        expect(kort.v).toEqual(f.v);
+        expect(kort.laest).toBeLessThan(f.laest);
+      }
+    });
+    // hver af de to slags oplysninger er nok til, at den ikke springes over
+    expect(harMaerke(maal(med(r18(), '1747'))[0].v)).toBe(true);
+    const egen = kunR(r18(), '1747', { ...UDEN, udgavens_ord: true });
+    expect(harMaerke(maal(egen, new Set([String(egen[0].assertion_id)]))[0].v)).toBe(true);
+  });
 });

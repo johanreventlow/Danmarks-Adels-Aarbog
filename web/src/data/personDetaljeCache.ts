@@ -54,6 +54,8 @@ export function beholdViste(ny: SideDetalje, vist: SideDetalje | null): SideDeta
     ...((ny.media === null || ny.mediaFejl) && vist.media?.length ? { media: vist.media, mediaFejl: false } : null),
     ...(!ny.offices && vist.offices ? { offices: vist.offices, estates: vist.estates, navneFejl: false } : null),
     ...(!ny.sources && vist.sources ? { sources: vist.sources, kilderFejl: false } : null),
+    // uden kildeopslaget kendes redaktionens oplysninger ikke, og mærkerne ville forsvinde (#552); næste besøg henter igen
+    ...(ny.faktaInput?.kildeopslagFejlet && vist.faktaInput && !vist.faktaInput.kildeopslagFejlet ? { faktaInput: vist.faktaInput, facts: vist.facts } : null),
   };
 }
 

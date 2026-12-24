@@ -664,8 +664,8 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
         }
       }
     }
-    // Andre udsagn = øvrige påstande, men ikke et tilsidesat redaktørvalg uden udgavens egen kilde: redaktionens
-    // valg ses kun i navnet øverst, uden markering (§5.2, projektejeren 2026-11-12).
+    // Andre udsagn = øvrige påstande, men ikke et tilsidesat redaktørvalg uden udgavens egen kilde: det vises
+    // som redaktionens oplysning under bogens ord (`haegtRedaktionensPaa`, #552), for navne kun i navnet øverst.
     const oevrige = alle.filter((p) => p !== vist && !(vist !== valgt && p === valgt));
     const andre = ikkeTomme(oevrige);
     if (erTomFaktaVaerdi(vist.vaerdi)) {
@@ -1206,6 +1206,8 @@ function haegtRedaktionensPaa(input: UdgaveFaktaInput, valgt: string | null, op:
   : { linjer: Linje[]; kunI: ReadonlyMap<KunIOpbygget, RedaktionensOplysning[]>; vist: ReadonlyMap<string, string> } {
   const kunI = new Map<KunIOpbygget, RedaktionensOplysning[]>();
   const vist = new Map<string, string>(); // redaktionens faktum → værdien, som læseren ser den; alle får en plads nedenfor
+  // de to slags i `erRedaktionens`; uden dem er der intet at hægte på (de fleste personer)
+  if (!input.egneUdenKilde?.size && !input.rows.some((r) => r.udgavens_ord === false)) return { linjer: op.linjer, kunI, vist };
   const raa = new Map(faktaRaa(input, valgt == null, raaVaerdi).map((f) => [f.factId, f]));
   const oplysninger = [...raa.values()].filter((f) => f.redaktionen).sort(efterPaastand);
   if (!oplysninger.length) return { linjer: op.linjer, kunI, vist };

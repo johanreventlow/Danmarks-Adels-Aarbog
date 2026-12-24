@@ -58,10 +58,12 @@ export function erRedaktionens(rows: PublicPersonFactRow[], input: UdgaveFaktaIn
   return medKilde.length > 0 && medKilde.every((r) => r.udgavens_ord === false);
 }
 
+const LEDENDE_KILDE = /^(?:\s*kilde\s*:)+/i; // visningen skriver selv »Kilde: « foran
+
 // Redaktørens egen kildetekst til påstanden, uden tomme og standardteksten; null = ingen.
 function kildetekst(rows: PublicPersonFactRow[], input: UdgaveFaktaInput): string | null {
   const tekster = (input.fritekstKilde[String(rows[0]?.assertion_id)] ?? [])
-    .map((t) => t.trim()).filter((t) => t !== '' && t !== STANDARDTEKST);
+    .map((t) => t.replace(LEDENDE_KILDE, '').trim()).filter((t) => t !== '' && t !== STANDARDTEKST);
   return tekster.length ? `Kilde: ${tekster.join('; ')}` : null;
 }
 
