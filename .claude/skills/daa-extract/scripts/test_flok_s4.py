@@ -8,7 +8,7 @@ import build_source_evidence_manifest as sem
 import flok_s1
 import flok_s4
 from evidence_runner import sha256_text
-from test_segment_flok import TEKST
+from test_segment_flok import RETTELSER_FORTL, TEKST, TEKST_FORTL
 
 AELDRE = TEKST.replace("Indledning om slægten.\n", "Indledning om slægten. En ældre Bog giver\nfølgende Række:\nAage (1301), Fader til\nBent (1340).\n")
 LED = [{"adresse": "I.1", "linjenumre": [5, 5], "pdfsider": [10]}, {"adresse": "I.2", "linjenumre": [6, 6], "pdfsider": [10]}]
@@ -16,18 +16,22 @@ LED = [{"adresse": "I.1", "linjenumre": [5, 5], "pdfsider": [10]}, {"adresse": "
 assert AELDRE.split("\n")[4].startswith("Aage") and AELDRE.split("\n")[5].startswith("Bent")
 
 
-def byg(tekst=TEKST, indledning=(), behold=None, **over):
-    r = flok_s1.s1_poster(tekst, list(indledning), slaegtskode="PX", behold_bindestreg=behold)
+FORTL = {"form": "fortloebende", "rettelser": RETTELSER_FORTL}
+
+
+def byg(tekst=TEKST, indledning=(), behold=None, formvalg=None, koder=("A", "B"), **over):
+    formvalg = formvalg or {}
+    r = flok_s1.s1_poster(tekst, list(indledning), slaegtskode="PX", behold_bindestreg=behold, **formvalg)
     s1 = sem.build_manifest({"raw_text_sha256": r["kildetekst_sha256"], "source_id": 7, "profile_id": "px", "profile_sha256": "0" * 64,
                              "segment_version": "px", "expected_counts": {"source_evidence": len(r["poster"]), "person_creates": 0},
                              "writer_config": {}}, r["kildetekst"].encode(), r["poster"])
-    koder = (["I"] if indledning else []) + ["A", "B"]
+    koder = (["I"] if indledning else []) + list(koder)
     d = {"verificeret": tekst, "indledning": list(indledning), "slaegtskode": "PX", "behold_bindestreg": behold,
          "source_evidence_manifest": s1,
          "header_profile": {"source_id": 7, "raw_text_sha256": r["kildetekst_sha256"],
                             "header_profile": {"grammar": "flok", "entry_codes": koder, "run_key": "px-overskrifter"}},
          "structure_profiles": [{"source_id": 7, "struktur": {"slaegt": {"slug": "px"}, "linjer": [{"kode": k} for k in koder]}}]}
-    return flok_s4.build_preview(**{**d, **over}), r["kildetekst"]
+    return flok_s4.build_preview(**{**d, **formvalg, **over}), r["kildetekst"]
 
 
 def dele(preview):
@@ -65,6 +69,21 @@ def test_aeldre_foelge_faar_sin_egen_linje():
     assert sti(h, p["PX-A.1.0-U"]) == ["A.", "Første Slægtled."]
 
 
+def test_fortloebende_linjer_med_romertal():
+    """Linje I er her en almindelig linje, og en flok med samme tal er ikke en linje."""
+    preview, tekst = byg(TEKST_FORTL, behold=[], formvalg=FORTL, koder=("I", "II"))
+    h, p = dele(preview)
+    assert len(p) == 12 and sti(h, p["PX-I.1.0-U"]) == ["I.", "Første Slægtled."]
+    assert sti(h, p["PX-I.3.I-1"]) == ["I.", "Tredje Slægtled", "I.", "af første Ægteskab med Else Fiktiv:"]
+    assert sti(h, p["PX-I.3.II-U"]) == ["I.", "Tredje Slægtled", "II."]
+    assert sti(h, p["PX-II.2.0-2"]) == ["II.", "Andet Slægtled."]
+    # Stamfaderen i linje II står uden »Første Slægtled.« over sig.
+    assert sti(h, p["PX-II.1.0-U"]) == ["II."]
+    assert (p["PX-II.1.0-U"]["generation_local"], p["PX-II.1.0-U"]["generation_label_raw"]) == (1, None)
+    for x in h.values():
+        assert " ".join(tekst[x["char_from"]:x["char_to"]].split()) == x["verbatim_text"]
+
+
 def test_med_samlede_ord():
     h, p = dele(byg(behold=[])[0])
     assert len(p) == 8 and sti(h, p["PX-A.2.0-2"]) == ["A.", "Andet Slægtled."]
@@ -77,7 +96,7 @@ def test_foelge_uden_indledende_saetning_stopper():
 
 def test_uenighed_med_opdeleren_stopper(monkeypatch):
     rigtig = flok_s4.overskrifter
-    monkeypatch.setattr(flok_s4, "overskrifter", lambda v, r: [x for x in rigtig(v, r) if x[0] != "aegteskab"])
+    monkeypatch.setattr(flok_s4, "overskrifter", lambda v, r, form: [x for x in rigtig(v, r, form) if x[0] != "aegteskab"])
     with pytest.raises(flok_s4.FlokS4Fejl, match="^FLOK_S4_OVERSKRIFT_UENIG PX-A.3.II-1$"):
         byg()
 

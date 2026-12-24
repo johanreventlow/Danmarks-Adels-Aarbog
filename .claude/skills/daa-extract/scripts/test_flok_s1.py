@@ -9,7 +9,7 @@ import pytest
 import build_source_evidence_manifest as sem
 import flok_s1
 from flok_s1 import FlokS1Fejl, noegler, s1_poster, sidekort_db
-from test_segment_flok import TEKST
+from test_segment_flok import RETTELSER_FORTL, TEKST, TEKST_FORTL
 
 INDLEDNING = [{"adresse": "I.1", "linjenumre": [3, 3], "pdfsider": [10], "sider": ["1"], "tekst": "Indledning om slægten."}]
 
@@ -68,6 +68,31 @@ def test_sidehenvisning_en_og_to_sider():
     sider = {p["adresse"]: p["sider"] for p in r["poster"]}
     assert sider["A.1.-.U"] == "11" and sider["A.2.-.2"] == "11-12"
     assert flok_s1.rapport(r)["sideafvigelser"] == 0
+
+
+def test_fortloebende_form():
+    r = s1_poster(TEKST_FORTL, [], slaegtskode="PX", behold_bindestreg=[], form="fortloebende", rettelser=RETTELSER_FORTL)
+    assert [sem.record_key_of(p) for p in r["poster"]][-3:] == ["PX-II.2.0-2", "PX-II.2.0-3", "PX-II.3.0-U"]
+    assert flok_s1.rapport(r)["sideafvigelser"] == 0
+    tekst = flok_s1.slaegtstekst(r["kildetekst"], "px", stamtavle_fra=r["stamtavle_fra"])["raw_text"]
+    assert tekst == "Prøveslægten. I. Ole til Testgaard, omtalt i indledningen."
+    with pytest.raises(FlokS1Fejl, match="^FLOK_STAMTAVLE_MANGLER$"):
+        flok_s1.slaegtstekst(r["kildetekst"], "px")
+    assert "stamtavle_fra" not in s1_poster(TEKST, [], slaegtskode="PX")
+
+
+def test_kildetekst_med_kontrolfejl_afvises(monkeypatch):
+    monkeypatch.setattr(flok_s1.kildetekst_af_ocr, "kontroller", lambda *a: ["RAEKKEFOELGE"])
+    with pytest.raises(FlokS1Fejl, match="^FLOK_KILDETEKST_KONTROL$"):
+        s1_poster(TEKST, [], slaegtskode="PX")
+
+
+def test_cli_med_form(tmp_path, capsys):
+    kilde, ret = tmp_path / "t.txt", tmp_path / "r.json"
+    kilde.write_text(TEKST_FORTL, encoding="utf-8")
+    ret.write_text(json.dumps(RETTELSER_FORTL), encoding="utf-8")
+    assert flok_s1.main([str(kilde), "--slaegtskode", "PX", "--form", "fortloebende", "--rettelser", str(ret)]) == 0
+    assert json.loads(capsys.readouterr().out)["poster"] == 12
 
 
 def test_sidekort_samles():

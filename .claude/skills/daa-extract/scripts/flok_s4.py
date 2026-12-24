@@ -19,10 +19,11 @@ import flok_s1
 import kildetekst_af_ocr as ko
 import segment_flok as sf
 from evidence_runner import sha256_text
-from ordinals import ordinal_to_int
 
 AELDRE_LINJE = "I"
 _KINDS = {"linje": "header_linje", "slaegtled": "header_slaegtled", "kuld": "header_kuld", "aegteskab": "header_aegteskab"}
+#: Opdelerens navne på de fire slags overskrifter.
+_NIVEAUER = {"linje": "linje", "led": "slaegtled", "flok": "kuld", "aegteskab": "aegteskab"}
 _SAETNING = re.compile(r"[.;!?]\s+(?=[A-ZÆØÅ])")
 
 
@@ -45,22 +46,17 @@ def _header(kind: str, tekst: str, fra: int, til: int, markoerer: list) -> dict:
             "verbatim_sha256": sha256_text(ordret)}
 
 
-def overskrifter(verificeret: str, resultat: dict) -> list[tuple[str, Any, dict]]:
+def overskrifter(verificeret: str, resultat: dict, form: str = "klassisk") -> list[tuple[str, Any, dict]]:
     """Stamtavlens overskrifter i bogens rækkefølge som (niveau, læst værdi, overskrift)."""
     ud, i_stamtavle, markoerer = [], False, sem._page_markers(resultat["tekst"])
-    for nr, linje in enumerate(verificeret.split("\n"), 1):
-        if nr not in resultat["linjespan"]:             # mærkelinjer og plancher
-            continue
-        if sf._START.match(linje):
-            i_stamtavle = True
-        if not i_stamtavle:
-            continue
-        for niveau, moenster in (("linje", sf._LINJE), ("slaegtled", sf._SLAEGTLED), ("kuld", sf._FLOK), ("aegteskab", sf._AEGTESKAB)):
-            if m := moenster.match(linje):
-                vaerdi = ordinal_to_int(m[1]) if niveau == "slaegtled" else m[1]
-                h = _header(_KINDS[niveau], resultat["tekst"], *resultat["linjespan"][nr], markoerer)
-                ud.append((niveau, vaerdi, h))
-                break
+    arter = sf.FORMER[form](verificeret.split("\n"))
+    trykte = [(nr, *arter[nr - 1]) for nr in sorted(resultat["linjespan"])]         # uden mærkelinjer og plancher
+    for (nr, art, vaerdi), (naeste, naeste_art, _) in zip(trykte, [*trykte[1:], (0, "", None)]):
+        i_stamtavle |= art == "start" or (form == "fortloebende" and art == "linje")
+        if i_stamtavle and art in _NIVEAUER:
+            spaend, niveau = resultat["linjespan"], _NIVEAUER[art]
+            til = spaend[naeste if naeste_art == "fortsat" else nr][1]              # en overskrift over to linjer
+            ud.append((niveau, vaerdi, _header(_KINDS[niveau], resultat["tekst"], spaend[nr][0], til, markoerer)))
     return ud
 
 
@@ -86,9 +82,10 @@ def aktive(alle: list[tuple[str, Any, dict]], position: int) -> dict[str, tuple[
 
 
 def build_preview(*, verificeret: str, indledning: list[dict], slaegtskode: str, behold_bindestreg: list[str] | None,
-                  source_evidence_manifest: dict, header_profile: dict, structure_profiles: list[dict]) -> dict:
+                  source_evidence_manifest: dict, header_profile: dict, structure_profiles: list[dict], form: str = "klassisk",
+                  rettelser: dict | None = None) -> dict:
     spec, source_id = header_profile["header_profile"], header_profile["source_id"]
-    delt = sf.segmenter(verificeret)
+    delt = sf.segmenter(verificeret, form, rettelser)
     _kraev(not delt["ulaeste"], "FLOK_S4_ULAESTE_LINJER")
     poster = sorted([*indledning, *delt["poster"]], key=lambda p: p["linjenumre"])
     resultat = ko.omform(verificeret, behold_bindestreg=behold_bindestreg, poster=poster)
@@ -103,8 +100,10 @@ def build_preview(*, verificeret: str, indledning: list[dict], slaegtskode: str,
     _kraev(s1.keys() == {sem.record_key_of(n) for n in noegler.values()}, "FLOK_S4_POSTER_AFVIGER")
 
     spaend = ko.postspaend(resultat, poster)
-    alle = overskrifter(verificeret, resultat)
-    aeldre = [s for s in spaend if noegler[s["adresse"]]["linjekode"] == AELDRE_LINJE]
+    alle = overskrifter(verificeret, resultat, form)
+    ledene = {p["adresse"] for p in indledning}         # en stamtavle kan selv have en linje I
+    _kraev(not ledene or not any(noegler[p["adresse"]]["linjekode"] == AELDRE_LINJE for p in delt["poster"]), "FLOK_S4_LINJER_AFVIGER")
+    aeldre = [s for s in spaend if s["adresse"] in ledene]
     if aeldre:
         alle.append((cp.LEVELS[0], AELDRE_LINJE, aeldre_overskrift(tekst, aeldre[0]["char_from"])))
         alle.sort(key=lambda x: x[2]["char_from"])
@@ -117,9 +116,11 @@ def build_preview(*, verificeret: str, indledning: list[dict], slaegtskode: str,
                "FLOK_S4_POST_AFVIGER", noegle)
         a = aktive(alle, s["char_from"])
         laest = {k: v for k, (v, _) in a.items()}
-        ventet = {"linje": n["linjekode"]} if n["linjekode"] == AELDRE_LINJE else {
+        ventet = {"linje": n["linjekode"]} if s["adresse"] in ledene else {
             k: v for k, v in (("linje", n["linjekode"]), ("slaegtled", n["slaegtled"]), ("kuld", n["flok"]),
                               ("aegteskab", post["aegteskab"])) if v is not None}
+        if form == "fortloebende" and n["slaegtled"] == 1 and "slaegtled" not in laest:
+            ventet.pop("slaegtled", None)               # en stamfader kan stå uden »Første Slægtled.« over sig
         _kraev(laest == ventet, "FLOK_S4_OVERSKRIFT_UENIG", noegle)
         led = a.get("slaegtled")
         placeringer.append({
