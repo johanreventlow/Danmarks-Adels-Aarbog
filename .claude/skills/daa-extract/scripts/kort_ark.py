@@ -982,6 +982,7 @@ def skriv_ark(mappe: Path, kilder: dict, *, opdigtet: bool = False) -> dict:
     """Skriver arket i mappen. Ligger der allerede et andet ark, stopper det: dets hash er den eneste vej fra en svarfil tilbage til de kort, der blev vist."""
     ark = byg_ark(kilder, opdigtet=opdigtet)
     privat = kilde_mappe(mappe, bool(kilder.get("udelukkede")))
+    _krav(privat == mappe or not (mappe / "ark-kilder.json").exists(), "ARK_MAPPE_HAR_KILDER", "arket skjuler poster, men mappen har en kildefil fra et andet ark; vælg en ny mappe")
     if any(f.exists() for f in (mappe / "ark.json", mappe / "ark.html", mappe / "ark-kilder.json", privat / "ark-kilder.json")):
         try:
             ens = ark_sha256(json.loads((mappe / "ark.json").read_text(encoding="utf-8"))) == ark_sha256(ark)
