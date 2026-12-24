@@ -212,7 +212,9 @@ def _samme_aegtefaelle(m: dict, n: dict) -> bool:
     vielse = _aarsafstand(m.get("viet"), n.get("viet"))
     if not m["navn"] or not n["navn"]:
         return vielse == 0
-    return _faelles_navn(m, n) and ((_aarsafstand(m["foedsel"], n["foedsel"]) or 0) <= 1 or vielse == 0)
+    foedt = _aarsafstand(m["foedsel"], n["foedsel"])
+    # er et fødselsår ukendt, må vielserne i hvert fald ikke sige hver sit
+    return _faelles_navn(m, n) and (vielse == 0 or (vielse is None if foedt is None else foedt <= 1))
 
 
 def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict[str, int], list[dict], list[dict]]:

@@ -300,3 +300,8 @@ def test_enkens_mand_maa_ogsaa_staa_som_far_i_samme_udgave():
     far = node("B", "2/f1", "Anton Emil", "1950-01-02", "foraelder")
     ident, *_ = koer(_gift("A", ("Clara Holm", "1951-03-03", "1975-05-05")), [*_enke("B"), far])
     assert ident["A#1"] == ident["B#1/v1"] == ident["B#2/f1"]
+
+
+def test_ny_hustru_uden_foedselsdato_er_ikke_den_gamle():
+    ident, *_ = koer(_gift("A", ("Clara Holm", "1951-03-03", "1975-05-05")), _gift("B", ("Clara Vang", None, "1990-06-06")))
+    assert ident["A#1/v1"] != ident["B#1/v1"]

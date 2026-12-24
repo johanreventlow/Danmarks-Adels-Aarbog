@@ -257,6 +257,10 @@ def _partnerstilling(t: str, stil: str) -> tuple[int, bool]:
     return m.start(), usikker
 
 
+#: »og Eva Prøve«, »og komtesse Eva«
+_OG_NAVN = rf"\sog\s+(?=(?:{TITEL})\s|[A-ZÆØÅ])"
+
+
 def _foraeldre(t: str, stil: str) -> list[dict]:
     """»søn af greve X, * …, † … og Y, * …, g. …« → op til to personer.  Kun overhovedets note har den form;
     ægtefællers »F.: læge A. B. og C. D.« har forkortede navne og bliver stående som tekst."""
@@ -267,7 +271,7 @@ def _foraeldre(t: str, stil: str) -> list[dict]:
     g = _del(t, r"(?<![\w.])g\.(?=\s*\d)")
     if g:
         t, stil = t[:g[0]], stil[:g[0]]
-    skel = next((i for i in _del(t, r"\sog\s+(?=[A-ZÆØÅ])") if "*" in t[:i] and "*" in t[i:]), None)
+    skel = next((i for i in _del(t, _OG_NAVN) if "*" in t[:i] and "*" in t[i:]), None)
     dele = [(t, stil)] if skel is None else [(t[:skel], stil[:skel]), (t[skel + 4:], stil[skel + 4:])]
     ud = []
     for a, b in dele:
@@ -279,8 +283,13 @@ def _foraeldre(t: str, stil: str) -> list[dict]:
 
 def _tabt_foraelder(note: str, laest: list[dict]) -> bool:
     """»… og Eva Prøve« står i noten, men kun én person blev læst: den andens data kan være landet på den første."""
+    if len(laest) != 1:
+        return False
+    uden_ordener = re.sub(r"\([^()]*\)", "", note)
+    if max(uden_ordener.count("*"), uden_ordener.count("†")) > 1:
+        return True
     # »til Prøvegård og Nygård« er to godser
-    return len(laest) == 1 and any(not re.search(r"\btil\s+[A-ZÆØÅ][\w-]*$", note[:i]) for i in _del(note, r"\sog\s+(?=[A-ZÆØÅ])"))
+    return any(not re.search(r"\btil\s+[A-ZÆØÅ][\w-]*$", note[:i]) for i in _del(note, _OG_NAVN))
 
 
 _ENKE = re.compile(r"(?:enkemand|enke)\b\s*(?:fra\s+)?(.*)")
@@ -301,6 +310,8 @@ def _enkenote_usikker(p: dict) -> bool:
     """En enkenote uden for vielserne, ved en navngiven eller skilt ægtefælle eller med en død før vielsen: et menneske afgør."""
     ved_vielse = [a for a in p["aegteskaber"] if a["enke_raa"]]
     if len([x for x in p["civil"] if _ENKE.match(x)]) != len(ved_vielse):
+        return True
+    if any(_ENKE.match(x) for a in p["aegteskaber"] if a["partner"] for x in a["partner"]["oevrigt"]):
         return True
     for a in ved_vielse:
         q = navnloes_aegtefaelle(p, a)

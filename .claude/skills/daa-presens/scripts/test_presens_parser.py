@@ -230,6 +230,7 @@ def test_to_godser_er_ikke_to_foraeldre():
     ("g. 1. maj 1950, enke 2. juni 1990.", "1990-06-02", False),
     ("enke 2. juni 1990, g. 1. maj 1950.", None, True),                                     # noten står ikke ved en vielse
     ("g. 1° 1. maj 1950, enke 2. juni 1960; 2° 3. juli 1970.", "1960-06-02", False),        # anden mand må ikke blive død
+    ("g. 1. maj 1950 m. {sp:Bo} Vang, * 3. marts 1925, enke 2. juni 1990.", None, True),    # navngiven mand
     ("g. 1° 1. maj 1950; 2° 3. juli 1970, enke 2. juni 1960.", "1960-06-02", True)])        # død før vielsen
 def test_enkenoten_gaelder_kun_den_vielse_den_staar_ved(vielse, doed, usikker):
     t = "**TESTSLÆGT**\n**I LINJE**\nGrevinde {sp:Clara}, * 1. jan. 1930 i Prøveby, " + vielse + "\n"
@@ -238,3 +239,11 @@ def test_enkenoten_gaelder_kun_den_vielse_den_staar_ved(vielse, doed, usikker):
     q = [x for a in p["aegteskaber"] if (x := pp.navnloes_aegtefaelle(p, a))]
     assert [x["doed"]["min"] for x in q] == ([doed] if doed else [])
     assert ("ENKENOTE_USIKKER" in {a["kode"] for a in res["afvigelser"]}) == usikker
+
+
+def test_moderen_med_titel_faar_sin_egen_doed():
+    note = "søn af greve Ole, * 2. juni 1920 og komtesse Eva, * 4. aug. 1922, † 3. juli 1990"
+    far, mor = pp._foraeldre(note, " " * len(note))
+    assert (far["navn"], far["afdoed"], mor["navn"], mor["afdoed"]) == ("Ole", False, "Eva", True)
+    for tvetydig in ("søn af Ole, * 2. juni 1920 og komtesse Eva, † 3. juli 1990", "søn af Ole til Prøvegård og Eva, † 3. juli 1990, † 4. juli 1991"):
+        assert pp._tabt_foraelder(tvetydig, pp._foraeldre(tvetydig, " " * len(tvetydig)))
