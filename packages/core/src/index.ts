@@ -16,6 +16,8 @@ export type { BedreMaal, LaeserVirkning, NyPaastand } from './redaktionSvar';
 export * from './placementCoordinates';
 export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
 export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, PersonFactView } from './personFacts';
+export { REDAKTION_UNDTAGET, erRedaktionens, redaktionensKilde } from './redaktionensOplysning';
+export type { RedaktionensKilde } from './redaktionensOplysning';
 export { byggUdgaveFakta, ogsaaSomTekst, stedForFaktaFraRaekker, udgaveForRaekker, udgaverKunMedStedfakta, udgaverMedFakta } from './editionFacts';
 export type { KunIUdgave, OgsaaSom, StedForFakta, StedForFaktum, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
 export { byggRedaktionsLinjer } from './redaktionsLinjer';
