@@ -15,7 +15,7 @@ De nyere prod-scripts har heller ikke trinet med en kopi uden for maskinen, som 
 1. Der findes altid en kontrolleret kopi af database **og** billeder, som højst er 8 dage gammel, på maskinen og uden for den.
 2. Projektejeren får besked, når det ikke er tilfældet, også hvis scriptet slet ikke er startet.
 3. En kopi kan blive til en fungerende side igen ved at følge en skrevet vejledning, som er øvet mindst én gang.
-4. Ingen kopi, scriptet har lavet, bliver ældre end et halvt år (183 dage), så længe der kommer nye. Den nyeste gode kopi slettes aldrig.
+4. Ingen kopi, scriptet har lavet, bliver ældre end 90 dage, så længe der kommer en ny hver uge (projektejeren 24/12, jf. #783; før et halvt år). Den nyeste gode kopi slettes aldrig.
 
 **Ikke mål:** kopi for hvert minut, betalt Supabase-plan (kan komme oveni), oprydning i de dumps, der allerede ligger i `~/.private`, og backup af
 kode (git) eller af de private arbejdsmapper.
@@ -72,11 +72,11 @@ Time Machine, så de ikke forlader maskinen ukrypteret efter et strømsvigt.
 ### Hvor længe gemmes kopier
 
 - Alle gode kopier i 30 dage (projektejeren 24/12), så kopien fra lige før en prod-ændring ikke fjernes af den næste i samme uge.
-- Derefter den nyeste kontrollerede kopi i hver af de seneste 8 kalenderuger og den første i hver af de seneste 6 måneder. Intet ældre end 183 dage. Tages der flere kopier i samme uge,
+- Derefter den nyeste kontrollerede kopi i hver af de seneste 8 kalenderuger og den første i hver måned. Ved hver ny kopi slettes alt over 83 dage, så intet når over 90. Tages der flere kopier i samme uge,
   tæller de som én, så en travl uge ikke skubber de andre ud.
 - Der ryddes kun op efter en kontrolleret og rimelig ny kopi, kun i filer med scriptets eget navnemønster **og** en kvittering, og aldrig i den nyeste. Scriptets egne
   midlertidige filer på serveren ryddes efter 2 dage. Ville reglen fjerne den nye kopi eller den sidste gode, stoppes der, og intet slettes.
-- Lykkes ingen kopier i lang tid, slettes de gamle altså ikke. Det daglige tjek siger til, når en kopi er over 183 dage.
+- Lykkes ingen kopier i lang tid, slettes de gamle altså ikke. Det daglige tjek siger til, når en kopi er over 90 dage.
 
 Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendelsen af den. Den rører aldrig andre filer.
 

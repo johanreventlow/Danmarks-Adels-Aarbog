@@ -54,11 +54,21 @@ def test_beholder_uger_og_maaneder():
     aar = ugentlige(53)
     tilbage = tilbage_efter(aar)
     assert len(uger(tilbage) & seneste_uger(NU, 8)) == 8
-    assert all(NU - k.tid <= timedelta(days=183) for k in aar if k.navn in tilbage)
-    assert foerste_i_hver_maaned(aar, NU, 6) <= tilbage
+    assert foerste_i_hver_maaned(aar, NU, 3) <= tilbage
     # og intet derudover
     ugens = {k.navn for k in aar if ugenummer(k.navn) in seneste_uger(NU, 8)}
-    assert tilbage == ugens | foerste_i_hver_maaned(aar, NU, 6)
+    assert tilbage == ugens | foerste_i_hver_maaned(aar, NU, 3)
+
+
+def test_ingen_kopi_bliver_over_90_dage_med_en_kopi_om_ugen():
+    # Løftet i #783: et slettet navn er væk fra kopierne efter 90 dage. Der slettes kun lige efter en ny kopi.
+    tilbage = []
+    for i in range(60):
+        nu = NU + timedelta(weeks=i)
+        assert all(nu - k.tid <= timedelta(days=90) for k in tilbage)  # lige før ugens sletning
+        tilbage.append(Kopi(f"uge{i:02d}", nu, True))
+        vaek = vaelg_sletning(tilbage, nu)
+        tilbage = [k for k in tilbage if k.navn not in vaek]
 
 
 def test_travl_uge_skubber_ikke_andre_uger_ud():
@@ -85,12 +95,6 @@ def test_alle_gode_beholdes_i_30_dage():
     assert vaelg_sletning([foerste, over, graense, nyere, *samme_dag], NU) == {"over"}
 
 
-def test_maaneder_taeller_den_igangvaerende_med():
-    # 6 måneder fra 23/12 er juli-december; juni ligger uden for, selv om den er under 183 dage gammel.
-    kopier = [kopi("2026-06-24"), kopi("2026-07-01"), kopi("2026-07-08"), kopi("2026-12-23")]
-    assert vaelg_sletning(kopier, datetime(2026, 12, 23, 23, tzinfo=UTC)) == {"2026-06-24", "2026-07-08"}
-
-
 def test_uger_taeller_den_igangvaerende_med():
     # Uge 45 (4/11) er den ottende; uge 44 (28/10) er ikke, og ingen af dem er månedens første.
     kopier = [kopi("2026-10-07"), kopi("2026-10-28"), kopi("2026-11-02"), kopi("2026-11-04"),
@@ -107,20 +111,20 @@ def test_nyeste_gode_slettes_aldrig():
     gammel_god = Kopi("gammel", NU - timedelta(days=300), True)
     ny_ikke_god = Kopi("ny", NU - timedelta(days=1), False)
     aeldre_ikke_god = Kopi("aeldre", NU - timedelta(days=400), False)
-    # Ingen god kopi under 183 dage: intet slettes, heller ikke de gamle.
+    # Ingen god kopi under 83 dage: intet slettes, heller ikke de gamle.
     assert vaelg_sletning([gammel_god, ny_ikke_god, aeldre_ikke_god], NU) == set()
 
 
 def test_nyeste_gode_beholdes_selv_om_hverken_uge_eller_maaned_raekker():
-    # 19/8 er uden for de 8 uger og ikke månedens første; kun reglen om den nyeste gode redder den.
-    kopier = [kopi("2026-08-05"), kopi("2026-08-12"), kopi("2026-08-19")]
-    assert vaelg_sletning(kopier, NU) == {"2026-08-12"}
+    # 19/10 er uden for de 8 uger og ikke månedens første; kun reglen om den nyeste gode redder den.
+    kopier = [kopi("2026-10-05"), kopi("2026-10-12"), kopi("2026-10-19")]
+    assert vaelg_sletning(kopier, NU) == {"2026-10-12"}
 
 
-def test_183_dage_gaar_forud_for_maanedens_foerste():
-    # 1/7 er 183 dage og 1 time gammel den 31/12 kl. 23; så bliver 8/7 julis kopi.
-    kopier = [kopi("2026-07-01"), kopi("2026-07-08"), kopi("2026-12-30")]
-    assert vaelg_sletning(kopier, datetime(2026, 12, 31, 23, tzinfo=UTC)) == {"2026-07-01"}
+def test_83_dage_gaar_forud_for_maanedens_foerste():
+    # 1/10 er 83 dage og 1 time gammel den 23/12 kl. 23; så bliver 8/10 oktobers kopi.
+    kopier = [kopi("2026-10-01"), kopi("2026-10-08"), kopi("2026-12-16")]
+    assert vaelg_sletning(kopier, datetime(2026, 12, 23, 23, tzinfo=UTC)) == {"2026-10-01"}
 
 
 def test_ikke_god_kopi_taeller_ikke_som_ugens():
@@ -128,9 +132,9 @@ def test_ikke_god_kopi_taeller_ikke_som_ugens():
     assert vaelg_sletning(kopier, NU) == set()
 
 
-def test_ikke_god_kopi_slettes_foerst_efter_183_dage():
-    graense = Kopi("paa-graensen", NU - timedelta(days=183), False)
-    over = Kopi("over", NU - timedelta(days=183, seconds=1), False)
+def test_ikke_god_kopi_slettes_foerst_efter_83_dage():
+    graense = Kopi("paa-graensen", NU - timedelta(days=83), False)
+    over = Kopi("over", NU - timedelta(days=83, seconds=1), False)
     god = kopi("2026-12-23")
     assert vaelg_sletning([graense, over, god], NU) == {"over"}
 
@@ -245,8 +249,7 @@ def test_fremtidig_kopi_et_aar_frem_goer_ikke_de_gamle_overfloedige():
     assert vaelg_sletning(kopier, NU) == set()
 
 
-def test_nu_i_dansk_tid_ved_maanedsskifte_regnes_i_utc():
-    # 1/12 00.30 dansk tid er 30/11 i UTC: juni er stadig den sjette måned, så 3/6 beholdes.
-    nu = datetime(2026, 12, 1, 0, 30, tzinfo=timezone(timedelta(hours=1)))
-    kopier = [kopi("2026-06-03"), kopi("2026-06-10"), kopi("2026-11-25")]
-    assert vaelg_sletning(kopier, nu) == {"2026-06-10"}
+def test_maaneden_regnes_i_utc():
+    # 1/11 00.30 dansk tid er 31/10 i UTC, så kopien er oktobers anden og ikke novembers første.
+    natten = Kopi("natten", datetime(2026, 11, 1, 0, 30, tzinfo=timezone(timedelta(hours=1))), True)
+    assert vaelg_sletning([kopi("2026-10-05"), natten, kopi("2026-12-23")], NU) == {"natten"}

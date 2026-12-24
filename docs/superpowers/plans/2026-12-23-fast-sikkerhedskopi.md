@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-23-fast-sikkerhedskopi-design.md`
 
+> **Ændret 24/12:** alle gode kopier gemmes i 30 dage, og den længste frist er 90 dage (83 i koden), ikke 183. Designet gælder, hvor planen siger andet.
+
 ## Global Constraints
 
 - **Prod læses kun.** Ingen DDL og ingen skrivning. Storage kaldes kun med `GET` og list-kaldet (`POST object/list-v2/…`).

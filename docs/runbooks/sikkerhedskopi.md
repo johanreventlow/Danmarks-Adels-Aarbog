@@ -15,7 +15,7 @@ Design: [fast sikkerhedskopi](../superpowers/specs/2026-12-23-fast-sikkerhedskop
   kvittering, passer det ikke, og værktøjet bruger ikke kopien. En kopi uden rigtigt segl kan ikke pakkes ud med værktøjet.
 - **To steder:** på din Mac i `~/.private/sikkerhedskopi/kopier/` og på serveren i undermappen `sikkerhedskopi/` i din SFTP-mappe.
 - **Hvor længe:** alle gode kopier i 30 dage, så kopien fra lige før en ændring stadig findes, hvis fejlen først opdages senere. Derefter
-  den nyeste i hver af de seneste 8 uger og den første i hver af de seneste 6 måneder, regnet fra i dag. Intet ældre end et halvt år (183 dage), men
+  den nyeste i hver af de seneste 8 uger (regnet fra i dag) og den første i hver måned. Ingen kopi bliver over 90 dage, når der tages én om ugen: der slettes ved hver ny kopi, og grænsen dér er 83 dage. Men
   **den nyeste gode kopi slettes aldrig**.
 - **Hvornår der slettes:** kun lige efter en ny, god kopi. Fejler kopierne, bliver de gamle liggende.
 
