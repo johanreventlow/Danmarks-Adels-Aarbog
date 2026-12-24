@@ -27,6 +27,9 @@ const EGNE_FEJL: Readonly<Record<string, string>> = {
   EMBEDE_AENDRET_IMENS: 'Embedet er ændret, siden du åbnede det, så intet er gemt. Hent siden igen, og prøv på ny.',
   EMBEDE_FORVENTNING_MANGLER: 'Intet er gemt. Hent siden igen, og prøv på ny.',
   EMBEDE_UAENDRET: 'Der er ikke ændret noget, så intet er gemt. Ret rollen, perioden eller »nævnt som«.',
+  EJERFORHOLD_UAENDRET: 'Der er ikke ændret noget, så intet er gemt. Ret rollen eller perioden.',
+  EJERFORHOLD_KILDE_UKLAR: 'Det er ikke afklaret, hvilken kilde ejerforholdet bygger på, så det kan ikke rettes her.',
+  ESTATE_FLYT_SAMTIDIG: 'Ejerforholdet blev ændret, mens du gemte, så intet er gemt. Hent siden igen, og prøv på ny.',
   ORGANISATION_FINDES_IKKE: 'Organisationen findes ikke længere. Hent siden igen, og vælg en anden.',
   RELATION_FINDES_IKKE: 'Forbindelsen findes ikke længere. Hent siden igen.',
   KILDE_UKENDT: 'Der mangler en gyldig kilde. Vælg en kilde, og gem igen.',
@@ -34,7 +37,7 @@ const EGNE_FEJL: Readonly<Record<string, string>> = {
 
 // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — returnér forklaringen uden koden, ellers null.
 export function godsFejlTekst(message: string): string | null {
-  const egen = /\b(EMBEDE_[A-Z_]+|ORGANISATION_[A-Z_]+|RELATION_FINDES_IKKE|KILDE_UKENDT): ([^\n]+)/.exec(message);
+  const egen = /\b(EMBEDE_[A-Z_]+|ORGANISATION_[A-Z_]+|EJERFORHOLD_[A-Z_]+|ESTATE_FLYT_SAMTIDIG|RELATION_FINDES_IKKE|KILDE_UKENDT): ([^\n]+)/.exec(message);
   if (egen && EGNE_FEJL[egen[1]]) {
     // EMBEDE_PERIODE har to årsager.
     if (egen[1] === 'EMBEDE_PERIODE' && egen[2].includes('slutter før')) return 'Perioden slutter, før den starter. Ret årstallene, og gem igen.';

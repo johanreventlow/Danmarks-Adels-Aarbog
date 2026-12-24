@@ -8,14 +8,17 @@ import { DATE_FELT, oversaetFejl, planCall, type Change } from '../../data/redak
 import { useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import type { SideProps } from '../HvadErGalt';
-import { svarTekst } from '../laeserneSer';
+import { slaaErstatningOp } from '../samletData';
+import type { Gemt } from '../SamletPerson';
+import { svarTekst, type SvarTekst } from '../laeserneSer';
 import { KNAP, NOTE } from '../udseende';
 import { aendretImens } from './beskeder';
 import { tekstAf } from './kildebogen';
 import { useGem } from './useGem';
 
-/** Faktummet, der skrives på. `gammel`: rækken med den valgte påstand (ved `ret`). `aftryk` skifter, når det viste er ændret. */
-export type Skrivemaal = { noegle: string; aftryk: string; personId: string; felt: string; faktatype: string; gammel: PublicPersonFactRow | null };
+/** Faktummet, der skrives på. `gammel`: rækken med den valgte påstand (ved `ret`). `aftryk` skifter, når det viste er ændret.
+ *  `egen`: den gamle er redaktørens egen. Den afløses, medmindre den er mærket som en bogs egne ord. */
+export type Skrivemaal = { noegle: string; aftryk: string; personId: string; felt: string; faktatype: string; gammel: PublicPersonFactRow | null; egen?: 'afloeses' | 'bogens-ord' };
 export type Skrevet = { vaerdi: string; dato: string };
 type Kladde = Skrevet & { kilde: KildeValg; start: Skrevet; noegle: string; aftryk: string; valgNr: number };
 
@@ -26,7 +29,7 @@ const erAendret = (k: Kladde): boolean => k.vaerdi !== k.start.vaerdi || k.dato 
 
 function byg(m: Skrivemaal, vaerdi: string, dato: string, kilde: KildeValg): Change {
   const faelles = { subjektType: 'person', subjektId: m.personId, felt: m.felt, vaerdi: vaerdi.trim(), ...kildeTilAendring(kilde), ...datoPayload(m.felt, erSkilt(m), dato) };
-  return m.gammel ? { art: 'redigerOplysning', ...faelles, assertionId: String(m.gammel.assertion_id) } : { art: 'opretFakta', ...faelles };
+  return m.gammel ? { art: 'redigerOplysning', ...faelles, assertionId: String(m.gammel.assertion_id), ...(m.egen ? { erstatEgen: true } : {}) } : { art: 'opretFakta', ...faelles };
 }
 
 // Bygges af selve kaldet, så det, der står om læserne, gælder præcis det, der sendes.
@@ -34,7 +37,25 @@ function nyPaastand(m: Skrivemaal, c: Change, kilde: KildeValg): NyPaastand {
   const a = planCall(c, 'redaktion').args as { p_vaerdi?: string | null; p_date_raw?: string; p_date_min?: string | null; p_date_max?: string | null };
   return { slags: m.gammel ? 'ret' : 'opret', personId: m.personId, factId: m.gammel ? String(m.gammel.fact_id) : null, faktatype: m.faktatype,
     vaerdiTekst: a.p_vaerdi ?? null, dato: a.p_date_raw ? { raw: a.p_date_raw, min: a.p_date_min ?? null, max: a.p_date_max ?? null } : null,
-    kilde, erstatEgen: false };
+    kilde, erstatEgen: m.egen === 'afloeses' };
+}
+
+const afloest = (svar: unknown): boolean | undefined => (svar as { erstattet?: boolean } | null | undefined)?.erstattet;
+
+// Den nye oplysning er gemt, men den gamle står måske stadig: kvitteringen må kun sige det, der er slået op.
+async function ikkeAfloest(gemt: Gemt, m: Skrivemaal, sigVirkning: (v: SvarTekst) => void, medDenGamle: () => SvarTekst, udenDenGamle: SvarTekst) {
+  const nyId = (gemt.svar as { ny_assertion_id?: number | string } | null | undefined)?.ny_assertion_id;
+  if (nyId == null || !m.gammel) { gemt.suppler('Det vides ikke, om den tidligere oplysning blev erstattet. Se på siden, hvad der gælder.'); return; }
+  gemt.erstat('Din oplysning er gemt, men den tidligere blev ikke erstattet.');
+  try {
+    const { nyErValgt, gammel } = await slaaErstatningOp({ personId: m.personId, gammelId: String(m.gammel.assertion_id), nyId: String(nyId) });
+    if (!nyErValgt) { gemt.erstat('Oplysningen var ændret i mellemtiden. Din nye oplysning er gemt, men den er ikke valgt.'); return; }
+    if (gammel === 'bogens-ord') gemt.suppler('Den tidligere oplysning står stadig, fordi den er en bogs egne ord.');
+    sigVirkning(gammel === 'vaek' ? udenDenGamle : medDenGamle());
+  } catch (e) {
+    console.warn('[samlet] den gemte oplysning kunne ikke slås op:', e);
+    gemt.suppler('Det kunne ikke kontrolleres, hvad læserne ser nu.');
+  }
 }
 
 // Værdien, når den har stået stille et øjeblik: beregningen kan tage 200 ms og må ikke ramme hvert tastetryk.
@@ -111,8 +132,13 @@ export function OplysningForm(p: SideProps & {
       const virkning = laeserne && udsat === svar ? laeserne : svarTekst(svar.ny, svar.grundlag, udgaveNavn);
       const gemt = await kontrakt.gem(svar.change, p.titel, { onKonflikt: g.onKonflikt });
       if (!gemt || gemt.dryRun) return; // fejlen er vist af arbejdsbordet; i øvetilstand er intet gemt
-      gemt.suppler(virkning.tekst);
-      if (virkning.kanSes) p.maalLeveaar(gemt.suppler);
+      const sigVirkning = (v: SvarTekst) => {
+        gemt.suppler(v.tekst);
+        if (v.kanSes) p.maalLeveaar(gemt.suppler);
+      };
+      if (!maal.egen || afloest(gemt.svar) === true) sigVirkning(virkning);
+      // Der ventes ikke på opslaget, før formularen lukker: siden er allerede ved at blive hentet igen.
+      else void ikkeAfloest(gemt, maal, sigVirkning, () => svarTekst({ ...svar.ny, erstatEgen: false }, svar.grundlag, udgaveNavn), virkning);
       await g.luk(ugemt.noegle, p.onGemt);
     }, (e) => {
       const besked = String((e as Error)?.message ?? e);

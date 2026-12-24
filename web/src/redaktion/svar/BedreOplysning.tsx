@@ -1,5 +1,6 @@
-// »Jeg har en bedre oplysning« (#552): en ny påstand med kilde. Bogens ord bliver stående. Rammer den valgte påstand, eller, for
-// fødsel og død, som kun den ældre bog har, et nyt faktum på den nyeste udgaves person.
+// »Jeg har en bedre oplysning« (#552): en ny påstand med kilde. Bogens ord bliver stående; redaktørens
+// eget svar afløses. Rammer den valgte påstand, eller, for fødsel og død, som kun den ældre bog har, et nyt faktum på den nyeste
+// udgaves person.
 import { useEffect, useState, type ReactNode } from 'react';
 import { erLaesefejl, maalForBedreOplysning, type BedreMaal, type PublicPersonFactRow, type Rettemaal } from '@daa/core';
 import type { KildeValg } from '../../components/KildeFelt';
@@ -8,7 +9,7 @@ import { redaktionPersonPath } from '../../data/nav';
 import { DATE_FELT } from '../../data/redaktionWrite';
 import { harEgetDatofelt } from '../../components/DatoHint';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
-import { faktaAftryk, feltForFaktatype, gentjekFakta, gentjekValg, rettemaalMedEvidens } from '../samletData';
+import { erBogensOrd, faktaAftryk, feltForFaktatype, gentjekFakta, gentjekValg, rettemaalMedEvidens } from '../samletData';
 import { LINKKNAP, NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
 import { kildebogensUdsagn, modsigerBogen, tekstAf } from './kildebogen';
@@ -17,7 +18,6 @@ import { EGEN, faktumLukket } from './LaestForkert';
 import { erSkilt, OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
 const LUKKET = {
-  egen: ['Det er redaktionens egen oplysning.', 'Ret den i den gamle visning.'],
   omstridt: ['Oplysningen er omstridt.', 'Ret den i den gamle visning.'],
   'uden-valg': ['Der er ikke valgt en oplysning.', 'Ret den i den gamle visning.'],
   'findes-paa-nyeste': ['Den nyeste udgave har allerede oplysningen.', 'Se den i den gamle visning.'],
@@ -36,14 +36,14 @@ function lukketGrund(m: BedreMaal, p: SvarProps, factId?: string): ReactNode {
     return <GammelVej tekst="Oplysningen kan ikke rettes her." link="Ret den i den gamle visning." personId={id} onGammel={p.onGammel} />;
   }
   const personId = m.grund === 'findes-paa-nyeste' ? p.samlet.gruppe.nyesteId
-    : (p.linje.maal.find((x) => (factId ? x.factId === factId : m.grund === 'egen' ? x.egen : x.spaerret === m.grund)) ?? p.linje.maal[0])?.personId ?? p.samlet.gruppe.nyesteId;
+    : (p.linje.maal.find((x) => (factId ? x.factId === factId : x.spaerret === m.grund)) ?? p.linje.maal[0])?.personId ?? p.samlet.gruppe.nyesteId;
   const [tekst, link] = LUKKET[m.grund];
   return <GammelVej tekst={tekst} link={link} personId={personId} onGammel={p.onGammel} />;
 }
 
 export const bedreLukket = (p: SvarProps): ReactNode => lukketGrund(maalForBedreOplysning(p.linje, p.samlet.gruppe.nyesteId, p.alt), p);
 
-function skrivemaal(m: BedreMaal, { alt }: SvarProps, faktatype: string): Skrivemaal | null {
+function skrivemaal(m: BedreMaal, { alt, samlet }: SvarProps, faktatype: string): Skrivemaal | null {
   const felt = feltForFaktatype(faktatype);
   if (!felt) return null;
   if (m.slags === 'opret') {
@@ -51,7 +51,11 @@ function skrivemaal(m: BedreMaal, { alt }: SvarProps, faktatype: string): Skrive
   }
   if (m.slags !== 'ret') return null;
   const gammel = alt.rows.find((r) => String(r.fact_id) === m.factId && String(r.assertion_id) === m.assertionId);
-  return gammel ? { noegle: `ret:${m.factId}`, aftryk: JSON.stringify([m.factId, m.assertionId, gammel.vaerdi_tekst, gammel.date_raw]), personId: m.personId, felt, faktatype, gammel } : null;
+  if (!gammel) return null;
+  // Bærer redaktørens egen påstand en bogs egne ord, bliver den stående: databasen sletter dem aldrig.
+  const bogensOrd = m.erstatEgen && samlet.evidens?.get(m.personId)?.some((f) => f.oplysninger.some((o) => String(o.assertionId) === m.assertionId && erBogensOrd(o)));
+  return { noegle: `ret:${m.factId}`, aftryk: JSON.stringify([m.factId, m.assertionId, gammel.vaerdi_tekst, gammel.date_raw, bogensOrd]), personId: m.personId, felt, faktatype, gammel,
+    ...(m.erstatEgen ? { egen: bogensOrd ? 'bogens-ord' as const : 'afloeses' as const } : {}) };
 }
 
 export function BedreOplysning(p: SvarFormularProps) {
@@ -133,7 +137,10 @@ export function BedreOplysning(p: SvarFormularProps) {
 
   return (
     <div style={{ marginTop: 12 }}>
-      <div style={NOTE}>Tilføjer din oplysning med kilde. Bogens ord bliver stående.</div>
+      <div style={NOTE}>
+        {maal?.egen === 'afloeses' ? 'Afløser redaktionens tidligere oplysning. Bogens ord bliver stående.'
+          : `Tilføjer din oplysning med kilde. ${maal?.egen ? 'Den tidligere oplysning bliver stående, fordi den er en bogs egne ord.' : 'Bogens ord bliver stående.'}`}
+      </div>
       {lukket && <p role="alert" style={NOTE}>{lukket}</p>}
       {kandidater.length > 0 && (
         <fieldset style={{ border: 0, margin: '10px 0 0', padding: 0 }}>

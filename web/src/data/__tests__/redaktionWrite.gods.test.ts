@@ -167,3 +167,27 @@ describe('saetEstate: forventning', () => {
     expect(args({ navn: 'Eksempelgård', slags: null })).toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: null });
   });
 });
+
+describe('retEjerforhold (#552)', () => {
+  const ret = (over: Partial<Omit<Change, 'art'>> = {}) => ch({ art: 'retEjerforhold', subjektType: 'person', subjektId: '7', relationId: '900401', payload: { rolle: 'medejer', periodeRaw: '\n 1750-1790\u00a0' }, ...over });
+  it('bygger red_ret_ejerforhold; blank tekst trimmes, og en tom periode er null', () => {
+    expect(buildRpcCall(ret())).toEqual({ fn: 'red_ret_ejerforhold', args: { p_relation_id: 900401, p_rolle: 'medejer', p_periode_raw: '1750-1790' } });
+    expect(buildRpcCall(ret({ payload: { rolle: 'ejer', periodeRaw: '\u00a0\n' } }))?.args).toMatchObject({ p_periode_raw: null });
+  });
+  it('uden id eller rolle sendes intet, og det bliver aldrig et forslag', async () => {
+    for (const c of [ret({ relationId: '' }), ret({ payload: { rolle: ' ', periodeRaw: '1750' } })]) {
+      expect(buildRpcCall(c)).toBeNull();
+      expect(() => planCall(c, 'redaktion')).toThrow();
+    }
+    await expect(submitChange(ret(), { dryRun: true, role: 'medlem' })).rejects.toThrow(/kræver redaktør-rettigheder/);
+  });
+});
+
+describe('redigerOplysning med erstatEgen (#552)', () => {
+  const ret = (over: Partial<Omit<Change, 'art'>> = {}) => ch({ art: 'redigerOplysning', subjektType: 'person', subjektId: '7', assertionId: '900301', felt: 'titel', vaerdi: 'greve', ...over });
+  it('sender kun parameteren, når den nye skal afløse den gamle', () => {
+    expect(buildRpcCall(ret({ erstatEgen: true }))?.args).toMatchObject({ p_erstat_egen: true });
+    expect(buildRpcCall(ret())?.args).not.toHaveProperty('p_erstat_egen');
+    expect(buildRpcCall(ret({ erstatEgen: false }))?.args).not.toHaveProperty('p_erstat_egen');
+  });
+});

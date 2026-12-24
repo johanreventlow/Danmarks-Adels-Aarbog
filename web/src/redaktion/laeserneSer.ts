@@ -1,9 +1,10 @@
 // Hvad læserne ser af redaktionens oplysninger (#552). Læserne har ingen samlet visning: de ser én udgave ad gangen, og
 // leveår, navn og titel øverst følger personens rækker og ikke den valgte udgave. Alt regnes på det grundlag, gæster har:
 // redaktøren får også fakta fra rækker, gæster ikke kan se.
-import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, faktaLinjeVaerdi, LAESER_TEKST, laeserVirkning, leveaarForGruppe, sesPaaSiden,
+import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, erBesiddelse, faktaLinjeVaerdi, godserTilVisning, periodeTekst, LAESER_TEKST, laeserVirkning, leveaarForGruppe, sesPaaSiden,
   udgaverKunMedStedfakta, udgaverMedFakta, visningsFaktum, type LivsRaekke, type NyPaastand, type RedaktionsLinje, type Rettemaal, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
 import type { PersonDetailData } from '../data/public';
+import type { PersonRelation } from '../data/redaktionRead';
 import type { PersonStatus } from './samletData';
 
 type BioVersioner = PersonDetailData['bioVersions'];
@@ -164,6 +165,26 @@ const skjultRaekke = (personId: string, synlige: string[], udgave: string | null
 export function embedeTekst(personId: string, synlige: string[], udgave: string | null, vist: string, ogsaaI: string[] = []): string {
   return skjultRaekke(personId, synlige, udgave, 'det')
     ?? `Læserne ser: ${vist}${ogsaaI.length ? `. De ser stadig også embedet, som det står i ${ogsaaI.join(' og ')}` : ''}`;
+}
+
+/** Hvad et rettet ejerforhold betyder for læserne. På personens side ser de kun godset og perioden, og kun for ejer, medejer og
+ *  panthaver i den valgte udgave. `relationer`: alle personens, som de står nu. */
+export function ejerforholdTekst(r: PersonRelation, ny: { rolle: string; periode: string }, navn: string, relationer: PersonRelation[],
+  synlige: string[], g: LaeserGrundlag | null, udgaveNavn: (personId: string) => string | null): string {
+  const besiddelse = erBesiddelse(ny.rolle);
+  const skjult = skjultRaekke(r.personId, synlige, udgaveNavn(r.personId), 'det');
+  if (besiddelse && skjult) return skjult;
+  if (!g) return besiddelse ? 'Det kan ikke ses her, hvad læserne ser' : 'Vises ikke for læserne';
+  const ref = (x: PersonRelation) => ({ id: x.objektId, navn, personId: x.personId, period: periodeTekst(x.periode) });
+  const rettet = ref({ ...r, periode: ny.periode });
+  const andre = relationer.filter((x) => x.art === 'gods' && x.objektId === r.objektId && x.relationId !== r.relationId
+    && !x.ikkeGods && erBesiddelse(x.rolle) && synlige.includes(x.personId)).map(ref);
+  const iUdgave = (estates: ReturnType<typeof ref>[], udgave: string | null) => godserTilVisning(estates, g.input, g.input.udgaver, udgave)[0];
+  const udgaver = [g.standard, ...g.udgaver.map((u) => u.sourceId)];
+  if (!besiddelse) return `Vises ikke for læserne${udgaver.some((u) => iUdgave(andre, u)) ? '. De ser stadig godset på grund af et andet ejerforhold' : ''}`;
+  if (iUdgave([rettet], g.standard)) return `Læserne ser: ${[navn, iUdgave([rettet, ...andre], g.standard).perioder].filter(Boolean).join(', ')}`;
+  const i = g.udgaver.filter((u) => iUdgave([rettet], u.sourceId)).map((u) => u.label);
+  return i.length ? `Læserne ser det på personens side, når de vælger ${i.join(' eller ')}` : 'Læserne ser det ikke på personens side';
 }
 
 /** Den påstand, en læsefejl retter, og om det er dens tekst eller dato. */

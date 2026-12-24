@@ -41,9 +41,9 @@ export function embedeLukket(r: PersonRelation): string | null {
   return r.valgtAssertionId === null ? oversaetFejl('EMBEDE_KILDE_UKLAR: ingen valgt påstand') : null; // databasens egen sætning
 }
 
-const INDTAST: CSSProperties = { display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 4, font: 'inherit', fontWeight: 400, padding: '6px 9px', border: `1px solid ${T.lineStrong}`, borderRadius: 7 };
-const ETIKET: CSSProperties = { display: 'block', marginTop: 10, fontWeight: 600 };
-const FELTER: CSSProperties = { border: 0, margin: 0, padding: 0, minWidth: 0 };
+export const INDTAST: CSSProperties = { display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 4, font: 'inherit', fontWeight: 400, padding: '6px 9px', border: `1px solid ${T.lineStrong}`, borderRadius: 7 };
+export const ETIKET: CSSProperties = { display: 'block', marginTop: 10, fontWeight: 600 };
+export const FELTER: CSSProperties = { border: 0, margin: 0, padding: 0, minWidth: 0 };
 
 function useRoller(): string[] {
   const [roller, setRoller] = useState<string[]>([]);
@@ -71,7 +71,7 @@ function EmbedeFelter({ v, saet }: { v: Embede; saet: (del: Partial<Embede>) => 
   );
 }
 
-function Knapper({ klar, gemmer, onGem, onAnnuller }: { klar: boolean; gemmer: boolean; onGem: () => void; onAnnuller: () => void }) {
+export function Knapper({ klar, gemmer, onGem, onAnnuller }: { klar: boolean; gemmer: boolean; onGem: () => void; onAnnuller: () => void }) {
   const kan = klar && !gemmer;
   return (
     <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
@@ -82,7 +82,7 @@ function Knapper({ klar, gemmer, onGem, onAnnuller }: { klar: boolean; gemmer: b
     </div>
   );
 }
-const LaeserneSer = ({ tekst }: { tekst: string }) => <div aria-live="polite" style={{ marginTop: 12, padding: '8px 11px', background: T.surfaceSunken, borderRadius: 7 }}>{tekst}</div>;
+export const LaeserneSer = ({ tekst }: { tekst: string }) => <div aria-live="polite" style={{ marginTop: 12, padding: '8px 11px', background: T.surfaceSunken, borderRadius: 7 }}>{tekst}</div>;
 
 export function TilfoejEmbede({ kontrakt, personId, noegle, udgave, findes, laeserne, onGemt, onLuk }: {
   kontrakt: Pick<SamletKontrakt, 'sources' | 'kildelisteFejl' | 'dryRun' | 'gem' | 'forladSikkert'>;

@@ -72,6 +72,7 @@ const RPCER: Record<string, Post> = {
 const SKRIVEKALD: Record<string, Post> = {
   red_tilfoej_embede: web('hverv tilføjes kun på web, med kilde og bogens ordlyd, indtil redaktionens etape 2e (#552)'),
   red_ret_embede: web('embeder rettes kun på web indtil redaktionens etape 7 (#552)'),
+  red_ret_ejerforhold: web('ejerforhold rettes kun på web indtil redaktionens etape 7 (#552)'),
 };
 
 // ---------- Kildelæsning ----------
@@ -168,7 +169,7 @@ describe('paritet: databasekald i web og mobil', () => {
     expect(fejl, '\n' + fejl.join('\n')).toEqual([]);
   });
 
-  it('embedernes skrivekald findes kun i den app, listen siger', () => {
+  it('skrivekald til embeder og ejerforhold findes kun i den app, listen siger', () => {
     const bygges = (app: App, navn: string) => kilde[app].some((k) => new RegExp(`\\bfn: '${navn}'`).test(k.tekst));
     for (const [navn, p] of Object.entries(SKRIVEKALD)) {
       const i = (['web', 'mobil'] as const).filter((app) => bygges(app, navn));

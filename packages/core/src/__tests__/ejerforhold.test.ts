@@ -78,3 +78,12 @@ describe('godsFejlTekst: embeder (#552)', () => {
     for (const k of koder) expect(godsFejlTekst(`${k}: intern tekst 900001`), k).not.toContain('intern tekst');
   });
 });
+
+describe('godsFejlTekst: ret et ejerforhold (#552)', () => {
+  it.each([
+    ['EJERFORHOLD_UAENDRET: relation 900001 har allerede rollen ejer og perioden »1730«', 'Der er ikke ændret noget, så intet er gemt. Ret rollen eller perioden.'],
+    ['EJERFORHOLD_KILDE_UKLAR: den valgte påstand for ejerforhold 900001 har 2 citationer; præcis én kræves',
+      'Det er ikke afklaret, hvilken kilde ejerforholdet bygger på, så det kan ikke rettes her.'],
+    ['ESTATE_FLYT_SAMTIDIG: relation 900001 blev ændret undervejs; prøv igen', 'Ejerforholdet blev ændret, mens du gemte, så intet er gemt. Hent siden igen, og prøv på ny.'],
+  ])('%s', (besked, tekst) => expect(godsFejlTekst(besked)).toBe(tekst));
+});

@@ -25,6 +25,7 @@ import { embedeTekst, laeserensUdgaver, laeserGrundlag, synligeRaekker } from '.
 import { linjeNavn, LinjeListe, redaktionsLinjer, tilRettelse } from './LinjeListe';
 import { ugemteLinjer } from '../data/ugemt';
 import { findGruppe, hentPersonStatus, hentSamlet, rettemaalMedEvidens, type Gruppe, type PersonStatus, type Samlet } from './samletData';
+import { RetEjerforhold } from './svar/EjerforholdForm';
 import { RetEmbede, TilfoejEmbede } from './svar/EmbedeForm';
 import { Tilfoej, tilfoejbareFelter } from './svar/Tilfoej';
 import { KNAP, LINK, LISTE, Maerke, NOTE, Sektion } from './udseende';
@@ -125,7 +126,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const udgaver = model.udgaver ?? [];
   const udgaveFor = (personId: string) => udgaver.find((u) => u.sourceId === model.udgaveForPersonRaekke?.[personId]) ?? null;
   // Panelet: »Ret« på en linje eller »Tilføj«. Linjen findes igen på nøglen eller et af faktaene, når siden er hentet på ny.
-  const [aabent, setAabent] = useState<{ slags: 'ret'; nr: number; noegle: string; factIds: string[]; navn: string } | { slags: 'tilfoej' | 'tilfoejEmbede'; nr: number } | { slags: 'retEmbede'; nr: number; relationIds: number[]; navn: string } | null>(null);
+  const [aabent, setAabent] = useState<{ slags: 'ret'; nr: number; noegle: string; factIds: string[]; navn: string } | { slags: 'tilfoej' | 'tilfoejEmbede'; nr: number } | { slags: 'retEmbede' | 'retEjerforhold'; nr: number; relationIds: number[]; navn: string } | null>(null);
   const ret = aabent?.slags === 'ret' ? aabent : null;
   const udloeser = useRef<HTMLElement | null>(null);
   const side = useRef<HTMLDivElement>(null);
@@ -189,9 +190,10 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     setLukketMed({ navn: ret.navn, grund: input ? 'oplysningen er ændret og ikke længere står på siden' : 'personens oplysninger ikke kunne hentes', tekst: ugemteLinjer('samlet') });
     setAabent(null);
   }
-  const embedeRaekker = aabent?.slags === 'retEmbede' ? samlet.relationer.filter((r) => aabent.relationIds.includes(r.relationId)) : null;
-  if (aabent?.slags === 'retEmbede' && !embedeRaekker!.length) {
-    setLukketMed({ navn: aabent.navn, grund: 'embedet ikke længere står på siden', tekst: ugemteLinjer('samlet') });
+  const retForhold = aabent?.slags === 'retEmbede' || aabent?.slags === 'retEjerforhold' ? aabent : null;
+  const forholdRaekker = retForhold ? samlet.relationer.filter((r) => retForhold.relationIds.includes(r.relationId)) : [];
+  if (retForhold && !forholdRaekker.length) {
+    setLukketMed({ navn: retForhold.navn, grund: `${retForhold.slags === 'retEmbede' ? 'embedet' : 'ejerforholdet'} ikke længere står på siden`, tekst: ugemteLinjer('samlet') });
     setAabent(null);
   }
   const aabnRet = (l: RedaktionsLinje, knap: HTMLElement, navn: string) => {
@@ -203,11 +205,15 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     if (aabent?.slags === 'tilfoej') return;
     kontrakt.forladSikkert(() => { udloeser.current = knap; senestRettet.current = null; setLukketMed(null); setAabent({ slags: 'tilfoej', nr: ++retNr.current }); });
   };
-  const aabnEmbede = (knap: HTMLElement, raekker: PersonRelation[] | null, navn: string) => {
-    if (raekker ? aabent?.slags === 'retEmbede' && aabent.relationIds.includes(raekker[0].relationId) : aabent?.slags === 'tilfoejEmbede') return;
+  const aabnTilfoejEmbede = (knap: HTMLElement) => {
+    if (aabent?.slags === 'tilfoejEmbede') return;
+    kontrakt.forladSikkert(() => { udloeser.current = knap; senestRettet.current = null; setLukketMed(null); setAabent({ slags: 'tilfoejEmbede', nr: ++retNr.current }); });
+  };
+  const aabnForhold = (slags: 'retEmbede' | 'retEjerforhold') => (raekker: PersonRelation[], navn: string, knap: HTMLElement) => {
+    if (retForhold?.relationIds.includes(raekker[0].relationId)) return;
     kontrakt.forladSikkert(() => {
       udloeser.current = knap; senestRettet.current = knap.dataset.ret ?? null; setLukketMed(null);
-      setAabent(raekker ? { slags: 'retEmbede', nr: ++retNr.current, relationIds: raekker.map((r) => r.relationId), navn } : { slags: 'tilfoejEmbede', nr: ++retNr.current });
+      setAabent({ slags, nr: ++retNr.current, relationIds: raekker.map((r) => r.relationId), navn });
     });
   };
   const synlige = synligeRaekker(status);
@@ -235,7 +241,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const felter = input && samlet.evidens ? tilfoejbareFelter(alt, nyeste, grundlag, input.foedtISlaegten === true) : null;
   const tilfoejer = aabent?.slags === 'tilfoej';
   const tilfoejerEmbede = aabent?.slags === 'tilfoejEmbede';
-  const panelAabent = retLinje !== null || tilfoejer || tilfoejerEmbede || (embedeRaekker?.length ?? 0) > 0;
+  const panelAabent = retLinje !== null || tilfoejer || tilfoejerEmbede || forholdRaekker.length > 0;
   const panelVedSiden = panelAabent && !smal;
   const sideProps: SideProps = {
     samlet, kontrakt, alt, grundlag, udgaveNavn: (pid) => udgaveFor(pid)?.label ?? null, vistUdgave: valgt, genhentFejl: fejl !== null && !henter, henter, genhent: igen, onGammel, onRetLinje: retISamlet, navnPaa,
@@ -307,11 +313,14 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           <Sektion titel="Familie"><Familie model={model} id={nyeste} /><GammelLink id={nyeste} onGammel={onGammel}>Se og ret familien i den gamle visning</GammelLink></Sektion>
           <Sektion titel="Embeder">
             {/* Uden redaktionens oplysninger siger siden, at intet kan rettes her. En åben formular bliver stående. */}
-            <Embeder relationer={relationer} udgaveNavn={udgaveNavn} handlinger={samlet.evidens ? { onRet: (r, navn, knap) => aabnEmbede(knap, r, navn), onFjern: fjernEmbede } : undefined} />
-            {(samlet.evidens || tilfoejerEmbede) && <button ref={tilfoejEmbedeKnap} type="button" onClick={(e) => aabnEmbede(e.currentTarget, null, '')} style={{ ...KNAP, marginTop: 10, marginRight: 12 }}>Tilføj et embede</button>}
+            <Embeder relationer={relationer} udgaveNavn={udgaveNavn} handlinger={samlet.evidens ? { onRet: aabnForhold('retEmbede'), onFjern: fjernEmbede } : undefined} />
+            {(samlet.evidens || tilfoejerEmbede) && <button ref={tilfoejEmbedeKnap} type="button" onClick={(e) => aabnTilfoejEmbede(e.currentTarget)} style={{ ...KNAP, marginTop: 10, marginRight: 12 }}>Tilføj et embede</button>}
             <GammelLink id={nyeste} onGammel={onGammel}>Se embederne i den gamle visning</GammelLink>
           </Sektion>
-          <Sektion titel="Godser"><Godser relationer={relationer} udgaveNavn={udgaveNavn} /><GammelLink id={nyeste} onGammel={onGammel}>Tilføj eller ret godser i den gamle visning</GammelLink></Sektion>
+          <Sektion titel="Godser">
+            <Godser relationer={relationer} udgaveNavn={udgaveNavn} onRet={samlet.evidens ? aabnForhold('retEjerforhold') : undefined} />
+            <GammelLink id={nyeste} onGammel={onGammel}>Tilføj et andet gods i den gamle visning</GammelLink>
+          </Sektion>
           <Sektion titel="Billeder, tidslinje og historier"><GammelLink id={nyeste} onGammel={onGammel}>Se dem i den gamle visning</GammelLink></Sektion>
         </div>
         {/* Mens der rettes, følger formularen og bogens ord med ned ad siden. Uden formular er ordene gitterets egen spalte. */}
@@ -319,7 +328,8 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           <div style={panelVedSiden ? { position: 'sticky', top: 0, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto' } : undefined}>
             {ret && retLinje && <HvadErGalt key={ret.nr} {...sideProps} navn={ret.navn} linje={retLinje} />}
             {tilfoejer && <Tilfoej key={aabent.nr} {...sideProps} felter={felter} />}
-            {aabent?.slags === 'retEmbede' && embedeRaekker!.length > 0 && <RetEmbede key={aabent.nr} {...sideProps} raekker={embedeRaekker!} navn={aabent.navn} synlige={synlige} />}
+            {retForhold?.slags === 'retEmbede' && forholdRaekker.length > 0 && <RetEmbede key={retForhold.nr} {...sideProps} raekker={forholdRaekker} navn={retForhold.navn} synlige={synlige} />}
+            {retForhold?.slags === 'retEjerforhold' && forholdRaekker.length > 0 && <RetEjerforhold key={retForhold.nr} {...sideProps} raekker={forholdRaekker} navn={retForhold.navn} synlige={synlige} />}
             {tilfoejerEmbede && (
               <TilfoejEmbede key={aabent.nr} kontrakt={kontrakt} personId={nyeste} noegle="samlet:embede:nyt" udgave={flere ? udgaveFor(nyeste)?.label ?? null : null}
                 findes={samlet.relationer.filter((r) => r.art === 'hverv' && r.personId === nyeste)} laeserne={(vist) => embedeTekst(nyeste, synlige, udgaveFor(nyeste)?.label ?? null, vist)}

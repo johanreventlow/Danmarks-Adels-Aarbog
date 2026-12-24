@@ -1,8 +1,10 @@
-// Embeder, historiske begivenheder og godser på den samlede side (#552). Kun embeder rettes her; resten i den gamle visning.
+// Embeder, historiske begivenheder og godser på den samlede side (#552). Begivenheder rettes i den gamle visning.
 import { godsLinjer, periodeTekst, samlEmbeder } from '@daa/core';
+import { Link } from '../Link';
 import type { PersonRelation } from '../data/redaktionRead';
+import { ejerforholdLukket } from './svar/EjerforholdForm';
 import { embedeLukket, organisationsNavn } from './svar/EmbedeForm';
-import { KNAP, LISTE, Maerke, NOTE, RAEKKE } from './udseende';
+import { KNAP, LINK, LISTE, Maerke, NOTE, RAEKKE } from './udseende';
 
 type UdgaveNavn = (personId: string) => string | null; // null = kun én udgave, eller rækkens udgave er ukendt
 
@@ -68,7 +70,21 @@ export function Embeder({ relationer, udgaveNavn, handlinger }: { relationer: Pe
   );
 }
 
-export function Godser({ relationer, udgaveNavn }: { relationer: PersonRelation[]; udgaveNavn: UdgaveNavn }) {
+// Et nyt ejerforhold får sin kilde på godsets egen side (#749). »Ikke et gods« kan hverken rettes eller få flere.
+function GodsHandlinger({ raekker, navn, onRet }: { raekker: PersonRelation[]; navn: string; onRet: EmbedeHandlinger['onRet'] }) {
+  if (raekker.every((r) => r.ikkeGods)) return null;
+  const grunde = raekker.map(ejerforholdLukket);
+  const kanRettes = grunde.some((g) => g === null);
+  return (
+    <>
+      {kanRettes && <button type="button" aria-label={`Ret ${navn}`} data-ret={`gods:${raekker[0].relationId}`} onClick={(e) => onRet(raekker, navn, e.currentTarget)} style={KNAP}>Ret</button>}
+      <Link href={`/redaktion/estate/${raekker[0].objektId}`} aria-label={`Tilføj et ejerforhold på siden for ${navn}`} style={LINK}>+ Tilføj ↗</Link>
+      {!kanRettes && [...new Set(grunde)].map((g) => <div key={g} style={{ ...NOTE, flexBasis: '100%' }}>{g}</div>)}
+    </>
+  );
+}
+
+export function Godser({ relationer, udgaveNavn, onRet }: { relationer: PersonRelation[]; udgaveNavn: UdgaveNavn; onRet?: EmbedeHandlinger['onRet'] }) {
   const linjer = godsLinjer(relationer.filter((r) => r.art === 'gods').map((r) => ({
     relationId: String(r.relationId), personId: r.personId, estateId: r.objektId, navn: navnEllerNull(r) ?? '(uden navn)',
     rolle: r.rolle || null, periode: r.periode || null, ikkeGods: r.ikkeGods,
@@ -89,6 +105,7 @@ export function Godser({ relationer, udgaveNavn }: { relationer: PersonRelation[
               </div>
             ))}
           </div>
+          {onRet && <GodsHandlinger raekker={l.forhold.map((f) => relationer.find((r) => String(r.relationId) === f.relationId)!)} navn={l.navn} onRet={onRet} />}
         </li>
       ))}
     </ul>
