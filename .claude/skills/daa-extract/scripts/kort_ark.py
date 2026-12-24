@@ -43,6 +43,7 @@ HER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HER))
 sys.path.insert(0, str(HER.parents[3] / "tools" / "afgoerelsespakke"))
 
+import bogtekst_vaern as bv  # noqa: E402
 import build_import_manifest as bim  # noqa: E402
 import kandidatgate as kg  # noqa: E402
 import run_import_chain as ric  # noqa: E402
@@ -165,6 +166,8 @@ def _ens(a: "str | None", b: "str | None") -> bool:
 class _Bygger:
     def __init__(self, k: dict):
         self.k, self.v, self.u = k, k["visning"], k["godkendelse"]
+        self.valg = k.get("valg") or {}                      # profilens valg af regler (bim.kaedeprofil)
+        self.skjulte = frozenset(k.get("udelukkede") or ())   # poster, hvis tekst, navn og årstal ikke vises (bogtekst_vaern)
         self.dg = {d["grundlag"]["persona_key"]: d for d in self.u["doedsgrundlag"]}
         self.rk = {m: d["noegle"]["record_key"] for m, d in self.dg.items()}
         self.gate = {m: (g, kl) for g in (k["gate_a"], k["gate_b"]) if g for m, kl in kg.alle_personer(g)}
@@ -183,7 +186,15 @@ class _Bygger:
         self.klynge = {m: x for x in self.klynger for m in x["medlemmer"]}
 
     def navn(self, persona: str) -> "str | None":
+        if self.er_skjult(persona):
+            return bv.NAVN
         return (self.v["personaer"].get(persona) or {}).get("navn") or (self.aegtefaeller.get(persona) or {}).get("navn")
+
+    def er_skjult(self, persona: str) -> bool:
+        if not self.skjulte:
+            return False
+        a, praefiks = self.aegtefaeller.get(persona), self.valg.get("persona_key_prefix", "")
+        return bv.post(persona, praefiks) in self.skjulte or a is not None and bv.aegtefaelle_skjult(a, self.skjulte, praefiks)
 
     def tekster(self, rk: str) -> list:
         t = (self.v["poster"].get(rk) or {}).get("tekster") or []
@@ -206,6 +217,9 @@ class _Bygger:
         egen = self.v["personaer"].get(persona) or {}
         sig = self.signaler.get((egen.get("id"), pid), [])
         navn = self.navn(persona)
+        if self.er_skjult(persona):
+            return {"person_id": pid, "vises": True, "skjult": bool(p.get("skjult")), "navn": bv.NAVN, "foedt": None, "doed": None, "aegtefaeller": [], "foraeldre": [],
+                    "for": ["Programmet har fundet en lighed. Slå personen op i databasen, og sammenlign selv med bogen."], "imod": []}
         for_ = ["Navnet er det samme." if _ens(navn, p.get("navn")) else "Navnet ligner."]
         for_ += [t for s, t in (("birth", "Fødselsåret passer."), ("death", "Dødsåret passer.")) if s in sig]
         imod = [] if _ens(navn, p.get("navn")) else ["Navnet er ikke skrevet ens."]
@@ -217,7 +231,7 @@ class _Bygger:
 
     def minder_om(self, persona: str) -> list:
         """Grænsepar: gaten siger kun, at posten minder om en anden, ikke hvem. De andre grænsekort i samme led, der deler et ord i navnet."""
-        ordene = lambda m: {o for o in re.findall(r"\w{3,}", (self.navn(m) or "").casefold())}  # noqa: E731
+        ordene = lambda m: {o for o in re.findall(r"\w{3,}", (self.navn(m) or "").casefold()) if not self.er_skjult(m)}  # noqa: E731
         led = self.gate[persona][0]["led"]
         andre = [m for m, c in self.aabne.items() if m != persona and "graensepar" in c["aarsag"] and self.gate[m][0]["led"] == led]
         return sorted([m for m in andre if ordene(m) & ordene(persona)] or andre)
@@ -291,7 +305,7 @@ class _Bygger:
         rk = self.rk[persona]
         boern, foraeldre = [b for b, f in self.par if f == rk], [f for b, f in self.par if b == rk]
         vielser = {v["noegle"] for v in self.u["noegler"]["vielser"] if rk in v["poster"]}
-        gift = sorted({a["navn"] or "en ægtefælle uden læseligt navn" for a in self.aegtefaeller.values() if any(v["hovedperson"] == persona for v in a["vielser"])})
+        gift = sorted({self.navn(e) or "en ægtefælle uden læseligt navn" for e, a in self.aegtefaeller.items() if any(v["hovedperson"] == persona for v in a["vielser"])})
         post = lambda x: f"{self.navn(self.persona[x]) or 'uden navn'} (post {_rk_vis(x)})"  # noqa: E731
         linjer = [*(f"Barn: {post(x)}" for x in boern), *(f"Forælder: {post(x)}" for x in foraeldre)]
         linjer += [f"Ægteskab med {n}" for n in gift] or ([f"{len(vielser)} ægteskab" + ("er" if len(vielser) > 1 else "")] if vielser else [])
@@ -368,14 +382,21 @@ class _Bygger:
         if grundlag["regel_opfyldt"]:
             return None
         aar = sorted({int(a) for t in tekster for a in AAR_RE.findall(t)})
-        over = [a for a in grundlag["aarstal"] if a > grundlag["graense"]]
-        hvorfor = f"Der spørges, fordi bogen nævner {over[-1]}, som er efter {grundlag['graense']}." if over else "Der spørges, fordi bogen ikke giver personen et årstal, vi kan bruge som bevis."
-        forslag = f"Død. Det seneste årstal i teksten er {aar[-1]}, langt før {grundlag['graense']}." if aar and aar[-1] < grundlag["graense"] - 100 and not over else None
-        ude = ("Personen oprettes ikke. Bogens tekst bliver liggende som kilde, men forbindelser gennem personen (børn, forældre og ægtefæller) udelades." if "record_key" in noegle else
+        hovedpost = "record_key" in noegle
+        skjult = self.er_skjult(grundlag["persona_key"])
+        regel2 = grundlag.get("regel") == 2
+        over = [a for a in grundlag["foedselsaar" if regel2 else "aarstal"] if a > grundlag["graense"]]
+        hvorfor = "Der spørges, fordi personen kan leve i dag. Slå posten op i bogen." if skjult else \
+            f"Der spørges, fordi bogen ikke giver et sikkert fødselsår senest {grundlag['graense']} eller en sikker død, eller fordi årstallene ikke passer sammen." if regel2 and not over else \
+            f"Der spørges, fordi personen efter bogen er født {over[-1]}, som er efter {grundlag['graense']}, og døden ikke er bekræftet." if regel2 else f"Der spørges, fordi bogen nævner {over[-1]}, som er efter {grundlag['graense']}." if over else "Der spørges, fordi bogen ikke giver personen et årstal, vi kan bruge som bevis."
+        forslag = f"Død. Det seneste årstal i teksten er {aar[-1]}, langt før {grundlag['graense']}." if aar and aar[-1] < grundlag["graense"] - 100 and not over and not skjult else None
+        ude = ("Personen oprettes ikke. Bogens tekst bliver liggende som kilde, men forbindelser gennem personen (børn, forældre og ægtefæller) udelades." if hovedpost else
                "Personen oprettes ikke ud fra dette sted, og ægteskabet laves ikke. Bogens tekst bliver liggende som kilde.")
         return _spm("doedsgrundlag", noegle, bim.doedskort_sha(grundlag, tekster), "Er personen død?",
                     [_valg("afdoed", "Ja, personen er død", "Personen regnes for afdød. Opretter importen en side om personen, bliver den synlig for læserne, når importen er udgivet, i dag også uden login."),
-                     _valg("nej", "Nej, personen kan være i live", ude),
+                     *([_valg(bim.KAN_LEVE, "Personen kan leve i dag", "Personen oprettes som levende og er skjult for læserne. Kan kun vælges, når personen oprettes som en ny person.")]
+                       if hovedpost and self.valg.get("kan_leve") is True else []),
+                     _valg("nej", "Nej, personen kan være i live" if not (hovedpost and self.valg.get("kan_leve") is True) else "Opret ikke personen", ude),
                      *([_valg(kg.OPRET_IKKE, "Opret ikke: bogen mener en anden", "Brug det, når teksten siger »eller«, og det er den anden, der skal oprettes. " + ude)] if delt else []),
                      _valg(VED_IKKE, "Ved ikke", ude + " Du kan tilføje personen senere i Redaktionen.")],
                     tekster, hjaelp=[hvorfor, naboer], forslag=forslag, foelger={"identitet": ident and ident["binding_sha256"]})
@@ -383,7 +404,7 @@ class _Bygger:
     def nabo_aar(self, rk: str) -> "str | None":
         """Årstal hos de andre poster på samme side: et holdepunkt, når posten selv ingen har."""
         p = self.v["poster"].get(rk) or {}
-        aar = [a for m, d in self.dg.items() if self.rk[m] != rk and (q := self.v["poster"].get(self.rk[m])) and p.get("side_fra") is not None
+        aar = [a for m, d in self.dg.items() if self.rk[m] != rk and self.rk[m] not in self.skjulte and (q := self.v["poster"].get(self.rk[m])) and p.get("side_fra") is not None
                and q["side_fra"] <= p["side_til"] and p["side_fra"] <= q["side_til"] for a in d["grundlag"]["aarstal"]]
         return f"De andre poster på samme side har årstal mellem {min(aar)} og {max(aar)}." if aar else None
 
@@ -479,9 +500,9 @@ class _Bygger:
                                                                    delt=ident is None and any(m in g["personer"] for g in grupper), ident=ident)]
             if not any(q):
                 continue
-            hele = [_tekst(f"Bogens tekst hos {self.navn(h) or 'hovedpersonen'}", x, passager=klausuler, navne=[a["navn"]]) for x in self.tekster(rk)]
+            hele = [_tekst(f"Bogens tekst hos {self.navn(h) or 'hovedpersonen'}", x, passager=klausuler, navne=[self.navn(m)]) for x in self.tekster(rk)]
             hustruer.append(((self.v["poster"].get(rk) or {}).get("side_fra") or 0, [str(x).zfill(6) for x in _naturlig(rk)], m,
-                             self.post(m, rk, "aegtefaelle", a["navn"] or "Ægtefælle uden læseligt navn", q, hele, hovedperson_navn=self.navn(h) or "uden navn", deler=[g["id"] for g in grupper if m in g["personer"]])))
+                             self.post(m, rk, "aegtefaelle", self.navn(m) or "Ægtefælle uden læseligt navn", q, hele, hovedperson_navn=self.navn(h) or "uden navn", deler=[g["id"] for g in grupper if m in g["personer"]])))
         par = [[self.persona[b], self.persona[f]] for b, f in self.par]
         for g in self.samme_person(poster, par):
             grupper.append(g)
@@ -504,7 +525,7 @@ class _Bygger:
 
     def hovedpersonens_aar(self, h: str) -> "str | None":
         aar = (self.dg.get(h) or {}).get("grundlag", {}).get("aarstal") or []
-        return f"Bogen nævner {self.navn(h) or 'hovedpersonen'} med årstal mellem {min(aar)} og {max(aar)}." if aar else None
+        return f"Bogen nævner {self.navn(h) or 'hovedpersonen'} med årstal mellem {min(aar)} og {max(aar)}." if aar and not self.er_skjult(h) else None
 
 
 def byg_ark(kilder: dict, *, opdigtet: bool = False) -> dict:
@@ -857,7 +878,8 @@ def proev(kilder: dict, pakke: dict, opgaver: "list | None" = None) -> list:
     opgaver = [] if opgaver is None else opgaver
     kp = {**kilder["profiler"][0], "doedsgraense": kilder["doedsgraense"]}
     r = object.__new__(ric._Rygrad)
-    r.kp, r.ubrugte, r.delte, r.pakke = kp, {}, [], pakke
+    r.kp, r.ubrugte, r.delte, r.pakke = {**kp, **({"valg": kilder["valg"]} if kilder.get("valg") else {})}, {}, [], pakke
+    r.udelukkede, r.praefiks = frozenset(kilder.get("udelukkede") or ()), (kilder.get("valg") or {}).get("persona_key_prefix", "")
     r.gates, r.pakke_a = {"A": kilder["gate_a"]}, kg.gate_til_pakke(kilder["gate_a"], pakke)
     r._navnepar_shaer = lambda par: ({(n["barn"], n["foraelder"]): ric.navnepar_sha(n, tekster) for n in par}, tekster)
     tekster = {rk: p["tekster"] for rk, p in kilder["visning"]["poster"].items()}
@@ -908,13 +930,18 @@ def _laes(sti: Path, kode: str) -> Any:
         raise ArkFejl(fejl.kode, str(sti.name)) from None
 
 
-def laes_kilder(kaede: Path, godkendelse_input: Path, psql) -> dict:
+def laes_kilder(kaede: Path, godkendelse_input: Path, psql, udelukkede: "Path | None" = None) -> dict:
     basis = Path(kaede).parent
     import_id = _laes(kaede, "ARK_KAEDE_UGYLDIG").get("import_id")
     tilstand = ric._laes_tilstand(psql, import_id)
     frossen = basis / ric.RYGRAD_MAPPE / f"k{tilstand['koersel']}"
     profiler = [load_profile(basis / p) for p in (ric.RYGRAD_PROFIL, ric.RELATIONSPERSONA_PROFIL)]
     kp = ric._rygrad_profil(basis)
+    valg = kp.get("valg") or {}
+    try:
+        skjulte = ric.laes_udelukkede(kp, udelukkede)
+    except ric.KaedeFejl as fejl:
+        raise ArkFejl(fejl.kode) from None
     gate = {led: _laes(sti, "ARK_GATE_UGYLDIG") if (sti := frossen / f"gate-{led}.json").exists() else None for led in "AB"}
     _krav(gate["A"], "ARK_GATE_MANGLER", "gate-A.json er ikke frosset; kør kæden med --apply, til den stopper ved kortene")
 
@@ -926,14 +953,23 @@ def laes_kilder(kaede: Path, godkendelse_input: Path, psql) -> dict:
         return ric._psql_json(psql, HER / udvaelger, {"import_id": import_id, "actor": aktoer, "koersel": str(tilstand["koersel"]), "rygrad_profil": kp["profile_id"]},
                               "KAEDE_UDVAELG_FEJL", udvaelger)
     g = grundlag(ric.GODKENDELSE_GRUNDLAG, "udvaelg_godkendelse.sql")
+    g = g.get("udvaelg", g)
     tillaeg = grundlag(ric.TILLAEG_GRUNDLAG, "udvaelg_tillaeg.sql") if gate["B"] and gate["B"]["klynger"] else None
     inp = _laes(godkendelse_input, "ARK_GODKENDELSE_INPUT_UGYLDIG")
     _krav((inp.get("grundlag") or {}).get("import_id") == import_id, "ARK_GODKENDELSE_INPUT_UGYLDIG", "filen er ikke skrevet for denne import")
     personer = sorted({c["person_id"] for x in gate.values() if x for k in x["klynger"] for c in k["prod_kandidater"]})
     visning = ric._psql_json(psql, VISNING_SQL, {"import_id": import_id, "personer": json.dumps(personer)}, "ARK_VISNING_FEJL", "visning")
+    if skjulte:
+        try:
+            g = bv.godkendelse(g, skjulte)
+            tillaeg = tillaeg and bv.tillaeg(tillaeg, skjulte, valg["persona_key_prefix"])
+            visning = bv.visning(visning, (tillaeg or {}).get("aegtefaeller", []), skjulte, valg["persona_key_prefix"])
+        except bv.VaernFejl as fejl:
+            raise ArkFejl("ARK_" + fejl.kode) from None
     return {"import_id": import_id, "koersel": tilstand["koersel"], "base": tilstand["maal"]["base"], "gate_a": gate["A"], "gate_b": gate["B"], "tillaeg": tillaeg,
-            "godkendelse": g.get("udvaelg", g), "par": inp["par"], "navnepar": inp["navnepar"], "visning": visning, "doedsgraense": kp["doedsgraense"],
-            "profiler": [{"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in profiler]}
+            "godkendelse": g, "par": inp["par"], "navnepar": inp["navnepar"], "visning": visning, "doedsgraense": kp["doedsgraense"],
+            "profiler": [{"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in profiler],
+            **({"valg": valg} if valg else {}), **({"udelukkede": sorted(skjulte)} if skjulte else {})}
 
 
 def skriv_ark(mappe: Path, kilder: dict, *, opdigtet: bool = False) -> dict:
@@ -980,6 +1016,7 @@ def main(argv: "list[str] | None" = None, psql=None) -> int:
     b.add_argument("--godkendelse-input", required=True, type=Path)
     b.add_argument("--ud", required=True, type=Path)
     b.add_argument("--lokal-kopi", action="store_true")
+    b.add_argument("--udelukkede", type=Path, help="kildens positivliste; kræves, når profilen har svaret kan_leve (run_import_chain.py)")
     b.add_argument("--tidligere-ark", type=Path, action="append", help="et ark, projektejeren har svaret i; kan gentages sammen med de to næste")
     b.add_argument("--tidligere-ark-sha256", action="append")
     b.add_argument("--tidligere-svar", type=Path, action="append", help="svarfilen til det ark: svar, der stadig passer, udfyldes og mærkes som hans egne")
@@ -998,7 +1035,7 @@ def main(argv: "list[str] | None" = None, psql=None) -> int:
             if psql is None:
                 psql = ric.lokal_kopi_kald()[0] if a.lokal_kopi else ric.standard_psql
             tidligere = tidligere_svar(_laes_runder(a.tidligere_ark, a.tidligere_ark_sha256, a.tidligere_svar))
-            rapport = skriv_ark(a.ud, {**laes_kilder(a.kaede, a.godkendelse_input, psql), "tidligere": tidligere})
+            rapport = skriv_ark(a.ud, {**laes_kilder(a.kaede, a.godkendelse_input, psql, a.udelukkede), "tidligere": tidligere})
         else:
             _krav(a.aktuelt, "ARK_AKTUELT_MANGLER", "angiv --aktuelt: arket for den base, pakken skal bruges i (samme mappe som --ark, hvis det er den samme)")
             runder, aktuelt = _laes_runder(a.ark, a.ark_sha256, a.svar), _laes_ark(a.aktuelt)

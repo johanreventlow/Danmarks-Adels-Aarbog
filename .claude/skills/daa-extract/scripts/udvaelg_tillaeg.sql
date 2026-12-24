@@ -15,10 +15,17 @@
 --     `antal_vielser` er alle hendes ikke-afviste vielser (også unresolved): et »ja« kræver, at hver af dem står i `vielser` (byggeren)
 --   * udeladt     antal ægtefæller uden person i en uafgjort vielse, som serveren ikke tager imod i et tillæg; de bliver huller i dækningen
 \set QUIET on
+-- Dødsgrundlaget efter profilens regelversion, som skriverne; uden databaseændringen til ældre udgaver findes kun regel 1.
+SELECT to_regprocedure('private.doedsgrundlag_for_persona(uuid,jsonb)') IS NOT NULL AS har_doedsregel \gset
+\if :har_doedsregel
+  \set doedsgrundlag 'private.doedsgrundlag_for_persona(a.persona_id, (SELECT konfig FROM pr))'
+\else
+  \set doedsgrundlag '(SELECT private.person_from_persona_grundlag(a.persona_key, af.aar, af.faktum, (SELECT graense FROM pr)) FROM private.persona_aar_og_faktum(a.persona_id) af)'
+\endif
 BEGIN READ ONLY;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
 WITH i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid),
-pr AS (SELECT (w.writer_config->>'doedsgraense')::integer AS graense
+pr AS (SELECT w.writer_config AS konfig, (w.writer_config->>'doedsgraense')::integer AS graense
          FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e
          JOIN private.reimport_writer_profile w ON w.source_id = i.source_id AND w.profile_id = e->>'profile_id'
           AND w.profile_sha256 = e->>'profile_sha256'
@@ -73,8 +80,7 @@ SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci
       'navn', (SELECT m.verbatim_text FROM private.source_persona_mention pm JOIN private.source_mention m ON m.id = pm.mention_id
                 WHERE pm.persona_id = a.persona_id AND pm.mention_role = 'spouse' AND pm.ordinal = 1),
       'hovedperson_egen', a.hovedperson_egen,
-      'doedsgrundlag', (SELECT private.person_from_persona_grundlag(a.persona_key, af.aar, af.faktum, (SELECT graense FROM pr))
-                          FROM private.persona_aar_og_faktum(a.persona_id) af),
+      'doedsgrundlag', :doedsgrundlag,
       'antal_vielser', (SELECT count(DISTINCT c.interpretation_key) FROM private.interpretation_party_current ps
                           JOIN private.interpretation_current c ON c.interpretation_key = ps.interpretation_key AND c.predicate = 'relation.marriage'
                                                                AND c.status <> 'rejected'

@@ -106,6 +106,7 @@ HER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HER))
 
 import build_import_manifest as bim  # noqa: E402
+import bogtekst_vaern as bv  # noqa: E402
 from afgoerelsespakke import (  # noqa: E402
     KRYDSTJEK_VALG, SCHEMA_VERSION as SCHEMA_VERSION_PAKKE, PakkeFejl, afgoerelse_noegle_tekst, input_sha256, package_sha256,
     validate_package)
@@ -1205,7 +1206,7 @@ KORT_ARTER = ru.KORT_ARTER
 #: Gyldige valg pr. kortart (som kandidatgate.aabne_kort kræver et gyldigt valg): et kort lukkes kun af et af dem.
 #: Identitetskortets valg er kg.VALG eller `kort_samme:<person_id>` (kg.valg_gyldigt, delplan §8).
 #: Å7: køn-kortet har ét valg. Slægtskortets valg er en struktur-slug (disposition, se tjek_kort). Dækning lukkes aldrig af et kort.
-KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
+KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", bim.KAN_LEVE, *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
              "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
 NAVNEPAR_KONTROL = "navnepar_kontrol.sql"   #: læse-kun: navneparrenes record_keys, som ikke er records i importen
 ANVENDT_SQL = "rygrad_anvendt.sql"   #: læse-kun: er et frosset manifest allerede skrevet
@@ -1485,6 +1486,9 @@ def aegteskab_opgaver(tillaeg: dict, doedsgrundlag: list, gate: "dict | None" = 
 
 
 class _Rygrad:
+    udelukkede: frozenset = frozenset()   #: de poster, hvis tekst aldrig skrives til et kort (bogtekst_vaern)
+    praefiks = ""                         #: profilens persona_key_prefix, når den har valgt en ældre udgaves regler
+
     def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, maal, filer=None, lokal_kopi=False):
         self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
         self.actor, self.kp, self.pakke, self.s3_pakke_sha, self.koersel = actor, kp, pakke, s3_pakke_sha, koersel
@@ -1688,6 +1692,15 @@ class _Rygrad:
               f"{trin['navn']}: import_id eller koersel er ikke kørslens")
         return kort
 
+    def uden_bogtekst(self, trin: dict, data: dict) -> dict:
+        """Grundlaget til kortene uden teksten i de poster, listen udelukker, før noget skrives til en fil."""
+        if not self.udelukkede or trin["form"] not in ("godkendelse", "tillaeg"):
+            return data
+        try:
+            return bv.godkendelse(data, self.udelukkede) if trin["form"] == "godkendelse" else bv.tillaeg(data, self.udelukkede, self.praefiks)
+        except bv.VaernFejl as fejl:
+            raise KaedeFejl("KAEDE_" + fejl.kode, trin["navn"]) from None
+
     def _relationspersona_bytes(self) -> bytes:
         """Manifestfilens bytes; sha'en er et krav (en sti uden sha er ikke pinnet), også når driveren kaldes som API."""
         sti, sha = self.filer["relationspersona"]
@@ -1746,6 +1759,7 @@ class _Rygrad:
                       f"{len(kontrol['ukendte'])} record_keys i navnepar er ikke records i importen, fx {', '.join(kontrol['ukendte'][:3])}")
         data = _psql_json(self.psql, HER / trin["udvaelger"], variabler, "KAEDE_UDVAELG_FEJL", trin["navn"])
         kort = self.valider_udvaelg(trin, data)
+        data = self.uden_bogtekst(trin, data)
         if "udeladt" in data and (data["udeladt"] or trin["form"] != "tillaeg"):   # tillægget: kun når der er nogen (et kommende dækningshul)
             self.udeladt[trin["navn"]] = data["udeladt"]
         if trin["form"] == "elementer":
@@ -1964,6 +1978,7 @@ class _Rygrad:
         tekster = svar.get("tekster") if isinstance(svar, dict) else None
         _krav(isinstance(tekster, dict) and all(isinstance(t, list) and all(isinstance(x, str) for x in t) for t in tekster.values()), "KAEDE_UDVAELG_FEJL",
               "navnepar-tekster: uddata har forkert form")
+        tekster = bv.tekster(tekster, self.udelukkede)
         uden = sorted({k for n in navnepar for k in n.values() if not any(x.strip() for x in tekster.get(k, []))})
         _krav(not uden, "KAEDE_NAVNEPAR_TEKST_MANGLER", f"bogens tekst mangler for {len(uden)} poster i navnepar, fx {', '.join(uden[:3])}; kortet kan ikke stilles")
         return {(n["barn"], n["foraelder"]): navnepar_sha(n, tekster) for n in navnepar}, tekster
@@ -2001,7 +2016,8 @@ class _Rygrad:
         dispositioner = bim.dispositioner_fra_pakke(
             self.pakke_a, gate=self.gates["A"], doedsgraense=self.kp["doedsgraense"],
             oprettelsesposter={**self.oprettelsesposter(data["stamtavle_personas"]), **data["oprettelsesposter"]},
-            doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"], elementer=[*data["disposition"], *disposition], par=[*data["par"], *par])
+            doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"], elementer=[*data["disposition"], *disposition], par=[*data["par"], *par],
+            valg=self.kp.get("valg"))
         self.tjek_modsigelser(data, dispositioner)
         self.ubrugte["godkendelse"] = bim.ubrugte_svar(self.pakke_a, dispositioner, gate=self.gates["A"], doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"])
         # »Ja« til en vielse kræver ægtefællens identitet, og den afgøres først i led B: rækken `familie` skrives derfor af tillægget. Redaktørens
@@ -2175,11 +2191,11 @@ class _Rygrad:
         self.delte = delte_klausuler(data["aegtefaeller"])
         try:
             raekker = bim.tillaeg_dispositioner(self.pakke, gate=self.gates["B"], doedsgraense=self.kp["doedsgraense"],
-                                             aegtefaeller=data["aegtefaeller"], hovedposter=data["hovedposter"])
+                                             aegtefaeller=data["aegtefaeller"], hovedposter=data["hovedposter"], profilvalg=self.kp.get("valg"))
         except bim.ManifestFejl as fejl:
             ved = {a["persona_key"]: a for a in data["aegtefaeller"]}
             self.vis_delte((fejl.aabne_kort or []) if fejl.kode == "MANIFEST_KORT_AABENT" else [])
-            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {**({"deler_klausul_med": k["deler_klausul_med"]} if "deler_klausul_med" in k else {}), "navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
+            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {**({"deler_klausul_med": k["deler_klausul_med"]} if "deler_klausul_med" in k else {}), "navn": bv.NAVN if bv.aegtefaelle_skjult(ved[k["noegle"]["persona_key"]], self.udelukkede, self.praefiks) else ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
                 v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]})
             raise
         self.tjek_tillaeg_svar(data, raekker)
@@ -2237,7 +2253,7 @@ class _Rygrad:
         data = _psql_json(self.psql, HER / trin["udvaelger"], self.vars(koersel=str(self.koersel), rygrad_profil=self.kp["profile_id"]),
                           "KAEDE_UDVAELG_FEJL", trin["navn"])
         self.valider_udvaelg(trin, data)
-        return data
+        return self.uden_bogtekst(trin, data)
 
     def tjek_tillaeg_uaendret(self, m: dict) -> None:
         """Som tjek_identitet_uaendret, for tillægget: den nuværende pakke skal med den frosne gate B og det frosne grundlag give præcis det
@@ -2251,7 +2267,7 @@ class _Rygrad:
             raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", "tillægget har ingen dispositioner") from None
         try:
             nu = bim.tillaeg_dispositioner(self.pakke, gate=self.gates["B"], doedsgraense=self.kp["doedsgraense"],
-                                           aegtefaeller=grundlag["aegtefaeller"], hovedposter=grundlag["hovedposter"])
+                                           aegtefaeller=grundlag["aegtefaeller"], hovedposter=grundlag["hovedposter"], profilvalg=self.kp.get("valg"))
         except bim.ManifestFejl:
             nu = []
         aendret = sorted({d["noegle"] for d in frosne if d not in nu} | {d["noegle"] for d in nu if d not in frosne})
@@ -2517,6 +2533,17 @@ def _rygrad_profil(basis: Path) -> dict:
     return kp
 
 
+def laes_udelukkede(kp: dict, sti: "Path | None") -> frozenset:
+    """De poster, hvis tekst ikke må stå på et kort. En profil med svaret »kan leve« kræver listen, så den ikke kan glemmes."""
+    kraeves = kp.get("valg", {}).get("kan_leve") is True
+    _krav(kraeves == (sti is not None), "KAEDE_UDELUKKEDE_MANGLER" if kraeves else "KAEDE_UDELUKKEDE_UVENTET",
+          "angiv --udelukkede (kildens positivliste): profilen har svaret kan_leve" if kraeves else "profilen har ikke svaret kan_leve")
+    try:
+        return bv.laes_udelukkede(sti) if kraeves else frozenset()
+    except bv.VaernFejl as fejl:
+        raise KaedeFejl("KAEDE_" + fejl.kode) from None
+
+
 def _opgaver(navnepar_svar: list, familie: list = (), aegteskaber: list = ()) -> dict:
     """Det, redaktøren skal gøre i Redaktionen efter importen: et forælderled, bogen ikke giver nok til, at importen kan skrive (navnepar), og de led og
     ægteskaber, der ville røre en person, som findes i forvejen (familie_udfald og aegteskab_opgaver). Kun record_keys og tal."""
@@ -2558,7 +2585,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
                 s3_pakke_sha: str, afgoerelser: Path, afgoerelser_sha: str,
                 gate: "Callable[[dict, str, dict], dict] | None" = None, s3_manifester=(), godkendelse_input: "Path | None" = None,
                 godkendelse_input_sha: "str | None" = None, relationspersona_manifest: "Path | None" = None,
-                relationspersona_manifest_sha: "str | None" = None, lokal_kopi: bool = False) -> dict:
+                relationspersona_manifest_sha: "str | None" = None, lokal_kopi: bool = False, udelukkede: "Path | None" = None) -> dict:
     """Kør L1b-trinnene (RYGRAD_TRIN) efter L1a-kæden (forudsætning: den er færdig; --rygrad i main sikrer det). Returnerer
     {"status": "faerdig"|"stoppet"|"venter_paa_<art>"|"venter_paa_autorisation"|"venter_paa_tillaeg"|"venter_paa_ddl", "trin", "stoppet_ved"?,
     "fejl"?, "aabne_kort"?, "opgaver"?}. `opgaver` er det, redaktøren skal gøre i Redaktionen efter importen (_opgaver: forældreled fra navnepar og til
@@ -2567,7 +2594,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     Filerne er de input, databasen ikke har: `s3_manifester` (de finaliserede S3-manifester, som L1a's replay), `godkendelse_input`
     ({disposition, par}) og `relationspersona_manifest` (skelet-manifestet fra udtrækket), de to sidste sha-pinnet.
     `lokal_kopi` åbner vagterne for prod og erstatter `psql` og `runner` med dem, der er bundet til den kontrollerede lokale kopi: en kalder
-    kan ikke få det ene uden det andet."""
+    kan ikke få det ene uden det andet. `udelukkede` er kildens positivliste (laes_udelukkede)."""
     _tjek_privat_mappe(Path(sti).parent)
     _brug_fejlmappe(Path(sti).parent)
     if lokal_kopi:
@@ -2602,6 +2629,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     r = _Rygrad(basis, kaede, modus, _bundet_runner(runner, tilstand["maal"]), psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"], tilstand["maal"], filer={
         "s3_manifester": [Path(x) for x in s3_manifester], "godkendelse_input": (godkendelse_input, godkendelse_input_sha),
         "relationspersona": (relationspersona_manifest, relationspersona_manifest_sha)}, lokal_kopi=lokal_kopi)
+    r.udelukkede, r.praefiks = laes_udelukkede(kp, udelukkede), kp.get("valg", {}).get("persona_key_prefix", "")
     res = _koer_trin(r)
     return {**res, **_opgaver(r.navnepar_svar, r.familie_opgaver, r.aegteskab_opgaver)}
 
@@ -2641,6 +2669,8 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                         help="relationspersonaernes skelet-manifest fra udtrækket (relationsprofilen, profiler/relationspersona.json); kræves først, "
                              "når kæden når trinnet relationspersona (udtrækket kan først laves efter S5)")
     parser.add_argument("--relationspersona-manifest-sha256", help="godkendt SHA-256 for --relationspersona-manifest")
+    parser.add_argument("--udelukkede", type=Path, help="kildens positivliste (model_tilladelse.py): teksten i de udelukkede poster står aldrig på et kort; "
+                                                         "kræves, når profilen har svaret kan_leve")
     parser.add_argument("--lokal-kopi", action="store_true",
                         help="kør mod en lokal kopi: åbner de trin, der i prod kræver projektejerens ja (runbook §8.4). Virker kun over en lokal "
                              "unix-socket (PGHOST=<socket-mappe>, PGDATABASE=<kopiens navn>) som superbruger; ellers " + lk.KODE)
@@ -2678,7 +2708,8 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                                       s3_manifester=args.s3_manifest, godkendelse_input=args.godkendelse_input,
                                       godkendelse_input_sha=args.godkendelse_input_sha256,
                                       relationspersona_manifest=args.relationspersona_manifest,
-                                      relationspersona_manifest_sha=args.relationspersona_manifest_sha256, lokal_kopi=args.lokal_kopi),
+                                      relationspersona_manifest_sha=args.relationspersona_manifest_sha256, lokal_kopi=args.lokal_kopi,
+                                      udelukkede=args.udelukkede),
                         "l1a": l1a}
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)

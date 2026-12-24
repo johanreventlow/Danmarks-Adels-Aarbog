@@ -162,6 +162,8 @@ GENERATOR = "build_import_manifest.py:v1"
 PREVIEW_SCHEMA_VERSION = "creation-import-database-preview-v1"
 SKRIV_VALG = frozenset({"ja", "ok"})
 SPRING_VALG = frozenset({"nej"})
+#: Dødskortets svar for en hovedpost, der kan leve i dag: hun oprettes som levende og er skjult. Kun med profilvalget kan_leve; ægtefæller får det aldrig.
+KAN_LEVE = "kan_leve"
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -559,8 +561,8 @@ def byg_person_from_persona(element: dict, afgoerelse: dict | None, profil: dict
         # Kortets sha står i godkendelsens disposition (art=doedsgrundlag); payloaden bærer kun nøglen og valget.
         _noegle_felter_lukket(d, {"basis", "noegle", "valg"}, "doedsgrundlag")
         _grundlag_krav(d["noegle"] == g["record_key"], "doedsgrundlag.noegle skal være record_key")
-        _grundlag_krav(d["valg"] == "afdoed", "doedsgrundlag.valg skal være afdoed")
-        doeds = {"basis": "kort", "noegle": d["noegle"], "valg": "afdoed"}
+        _grundlag_krav(d["valg"] in doedsvalg(profil.get("valg", {})), "doedsgrundlag.valg skal være afdoed (eller kan_leve, hvis profilen har valgt det)")
+        doeds = {"basis": "kort", "noegle": d["noegle"], "valg": d["valg"]}
     return {
         "source_id": profil["source_id"],
         "record_key": g["record_key"],
@@ -950,6 +952,9 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         identity_rule; serveren kræver barnets egen person_from_persona-hændelse, FAMILY_CREATE_BARN_PERSONA), udelades; søskende skrives.
         Kæden viser de udeladte led i rapportens `opgaver` (run_import_chain.familie_udfald), før godkendelsen fryses;
       - ægtefællen er en skjult prod-person: kort `prod_person` (fail-closed; kæden afviser svaret, før tillægget fryses);
+      - med profilvalget mor_af_overskrift bærer hvert barn `overskrift` ({observation_id, nummer, navn} eller None) og hvert ægteskab desuden
+        {bogens_nummer, navn}: hvert barn hører til den vielse, bogens overskrift peger på (klassiske_regler.barn_ordinal), og klausulen er
+        den første, denne families børn har fælles;
       - et barn med kun et navnepar, eller børn der ikke deler den ene klausul og ref (FAMILY_CREATE_BARN_KLAUSUL): kort `navnepar` /
         `flere_klausuler` for hele familien, aldrig et delvist familieled (B37o).
     Børn der ikke hører til denne familie (B37l), uden identitetsbinding eller uden godkendt B14-par udelades. Børnene sorteres efter
@@ -969,15 +974,22 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
     va = g["vielse_aegtefaelle"]
     _grundlag_krav(va is None or (isinstance(va, dict) and set(va) == {"persona_key", "bundet"} and _tekst_ren(va["persona_key"])
                                   and isinstance(va["bundet"], bool)), "vielse_aegtefaelle er ugyldig")
+    mor = any("overskrift" in b for b in g["born"] if isinstance(b, dict)) if isinstance(g["born"], list) else False
+    _grundlag_krav(mor == ("mor_af_overskrift" in profil.get("valg", {})) or not g["born"],
+                   "børnenes overskrift skal med, netop når profilen har valgt mor_af_overskrift")
+    aegteskab_felter = {"ordinal", "valg"} | ({"bogens_nummer", "navn"} if mor else set())
     _grundlag_krav(isinstance(g["aegteskaber"], list) and all(
-        isinstance(a, dict) and set(a) == {"ordinal", "valg"} and _tal(a["ordinal"]) and (a["valg"] is None or isinstance(a["valg"], str))
+        isinstance(a, dict) and (set(a) == aegteskab_felter or not g["born"]) and _tal(a["ordinal"]) and (a["valg"] is None or isinstance(a["valg"], str))
         for a in g["aegteskaber"]), "aegteskaber er ugyldig")
     if "record_key" in element["noegle"]:
         _grundlag_krav(g["record_key"] == element["noegle"]["record_key"] and g["ordinal"] == element["noegle"].get("ordinal"),
                        "record_key/ordinal afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
     _grundlag_krav(isinstance(g["born"], list), "born skal være en liste")
     for b in g["born"]:
-        _noegle_felter_lukket(b, _FAMILY_BARN_FELTER, "barnet")
+        _noegle_felter_lukket(b, _FAMILY_BARN_FELTER | ({"overskrift"} if mor else set()), "barnet")
+        o = b.get("overskrift")
+        _grundlag_krav(o is None or (isinstance(o, dict) and set(o) == {"observation_id", "nummer", "navn"} and _uuid(o["observation_id"])
+                                     and (o["nummer"] is None or _tal(o["nummer"], 1)) and _tekst_eller_null(o["navn"])), "barnets overskrift er ugyldig")
         _grundlag_krav(_tekst_ren(b["record_key"]) and _tekst_ren(b["persona_key"]), "barnets nøgler er tomme")
         _grundlag_krav(all(isinstance(b[f], bool) for f in ("bundet", "egen", "par_godkendt", "kun_navnepar", "fra_egen_post")),
                        "bundet, egen, par_godkendt, kun_navnepar og fra_egen_post skal være sandhedsværdier")
@@ -998,10 +1010,15 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
     if not g["foraelder_egen"]:
         return _spring("hovedpersonen_findes_allerede")                                                     # B37m
     # B37l: børnene hører kun til den familie, den delte regel peger på.
-    hoerer_hertil = barn_familie_ordinal(g["aegteskaber"]) == g["ordinal"]
-    if hoerer_hertil and any(b["kun_navnepar"] and b["bundet"] for b in g["born"]):
+    if mor:
+        import klassiske_regler   # sen import: modulet bruger dette
+        egne = [b for b in g["born"] if klassiske_regler.barn_ordinal(g["aegteskaber"], (b["overskrift"] or {}).get("nummer"),
+                                                                       (b["overskrift"] or {}).get("navn")) == g["ordinal"]]
+    else:
+        egne = g["born"] if barn_familie_ordinal(g["aegteskaber"]) == g["ordinal"] else []
+    if any(b["kun_navnepar"] and b["bundet"] for b in egne):
         return {"kort": "navnepar"}                                                                       # B37r: før filteret
-    born = sorted((b for b in g["born"] if hoerer_hertil and b["bundet"] and b["par_godkendt"] and b["egen"] and b["fra_egen_post"]), key=lambda b: b["record_key"])
+    born = sorted((b for b in egne if b["bundet"] and b["par_godkendt"] and b["egen"] and b["fra_egen_post"]), key=lambda b: b["record_key"])
     if g["ordinal"] == 0 and not born:
         return _spring("ingen_boern_uden_for_aegteskab")
     if g["ordinal"] > 0 and g["aegtefaelle_fremmed"]:
@@ -1010,6 +1027,11 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         _grundlag_krav(k is not None, "børn kræver en boerneklausul")
         if any(not b["par_klausuler"] for b in born):
             return {"kort": "navnepar"}                                                                       # B37o
+        if mor:   # klausulen er denne families, ikke alle forælderens børns
+            faelles = [x for x in born[0]["par_klausuler"] if all(x in b["par_klausuler"] for b in born)]
+            if not faelles:
+                return {"kort": "flere_klausuler"}
+            k = {f: faelles[0][f] for f in _KLAUSUL_NOEGLER}
         fundet = [[kl for kl in b["par_klausuler"] if {x: kl[x] for x in _KLAUSUL_NOEGLER} == k] for b in born]
         if any(not f for f in fundet) or len({json.dumps(f[0]["ref"], sort_keys=True) for f in fundet}) != 1:
             return {"kort": "flere_klausuler"}                                                                # B37o
@@ -1031,7 +1053,8 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         "foraelder_persona_key": g["foraelder_persona_key"],
         "aegtefaelle_persona_key": g["aegtefaelle_persona_key"],
         "vielse_noegle": g["vielse_noegle"],
-        "born": [{"record_key": b["record_key"], "persona_key": b["persona_key"]} for b in born],
+        "born": [{"record_key": b["record_key"], "persona_key": b["persona_key"],
+                  **({"overskrift": b["overskrift"] and {f: b["overskrift"][f] for f in ("observation_id", "nummer")}} if mor else {})} for b in born],
         "boerneklausul": k if born else None,
     }
 
@@ -1262,7 +1285,7 @@ def _disposition_ren(d: Any) -> dict:
              and v["konfidens"] in ("sikker", "sandsynlig", "formodet") and (v["kuld"] is None or isinstance(v["kuld"], str))
              and isinstance(k, list) and 1 <= len(k) <= 20, "forældreparrets form er ugyldig")
     elif art == "doedsgrundlag":
-        krav(set(v) == {"valg", "grundlag_sha256"} and v["valg"] == "afdoed" and _hex(v["grundlag_sha256"]), "dødskortets form er ugyldig")
+        krav(set(v) == {"valg", "grundlag_sha256"} and v["valg"] in ("afdoed", KAN_LEVE) and _hex(v["grundlag_sha256"]), "dødskortets form er ugyldig")
     elif art == "slaegt":
         krav(set(v) == {"struktur_noegle"} and isinstance(v["struktur_noegle"], str) and SLUG_RE.fullmatch(v["struktur_noegle"]),
              "slægtskortets form er ugyldig")
@@ -1316,6 +1339,7 @@ def byg_import_godkendelse_tillaeg(tillaeg_til: str, s3_pakke_sha256: str, afgoe
         _grundlag_krav(d["art"] in TILLAEG_ARTER, f"arten {d['art']!r} hører ikke til et tillæg", kode="MANIFEST_DISPOSITION_UGYLDIG")
         _grundlag_krav(d["art"] != "aegteskab" or (VIELSE_NOEGLE_RE.fullmatch(d["noegle"]) is not None and d["vaerdi"] in (VIELSE_JA, VIELSE_NEJ)),
                        "vielsens nøgle eller værdi er ugyldig i et tillæg", kode="MANIFEST_DISPOSITION_UGYLDIG")
+        _grundlag_krav(d["art"] != "doedsgrundlag" or d["vaerdi"]["valg"] == "afdoed", "en ægtefælle oprettes kun som afdød", kode="MANIFEST_DISPOSITION_UGYLDIG")
     return {"tillaeg_til": tillaeg_til, **p}
 
 
@@ -1397,6 +1421,16 @@ def _kortafgoerelse(pakke: dict, noegle: dict, grundlag_sha: str) -> dict | None
     return None
 
 
+def doedsvalg(valg: dict) -> tuple[str, ...]:
+    """Svarene på en hovedposts dødskort, der opretter personen, efter kædeprofilens `valg`."""
+    return ("afdoed", KAN_LEVE) if valg.get("kan_leve") is True else ("afdoed",)
+
+
+def _kraev_regelversion(grundlag: dict, valg: dict) -> None:
+    _grundlag_krav(grundlag.get("regel", 1) == valg.get("doedsregel_version", 1), "doedsgrundlagets regelversion er ikke profilens",
+                   kode="MANIFEST_DOEDSREGEL_AFVIGER")
+
+
 def _kraev_ingen_modsigelse(pakke: dict, noegle: dict) -> None:
     """Dødsreglen er opfyldt, så serveren opretter eller binder personen som afdød uden kort. Har redaktøren på et tidligere eller det aktuelle
     grundlag svaret andet end »afdoed«, vinder svaret: kæden stopper, og posten tages ud med opret_ikke, eller svaret fjernes bevidst."""
@@ -1473,8 +1507,13 @@ def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list
 
 
 def _doedsgrundlag_ens(g: Any) -> bool:
-    """Grundlaget er resultatet af `doedsgrundlag(...)` (sha'en passer til grundfelterne)."""
+    """Grundlaget er resultatet af `doedsgrundlag(...)` eller regel 2's `doedsgrundlag_v2(...)` (sha'en passer til grundfelterne)."""
     try:
+        if isinstance(g, dict) and "regel" in g:
+            import klassiske_regler   # sen import: modulet bruger dette
+            return g == klassiske_regler.doedsgrundlag_v2(
+                g["persona_key"], g["aarstal"], g["foedselsaar"], g["doedsfaktum"], g["graense"], aarstal_uafklaret=g.get("aarstal_uafklaret", []),
+                foedselsaar_uafklaret=g.get("foedselsaar_uafklaret", []))
         return isinstance(g, dict) and g == doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], g["graense"], g.get("aarstal_uafklaret", []))
     except (KeyError, ManifestFejl):
         return False
@@ -1520,7 +1559,7 @@ def ubrugte_svar(pakke: dict, raekker: list[dict], *, gate: dict, doedsgrundlag:
         n = a["noegle"]
         art = {("person_from_persona", 2): "doedsgrundlag", ("disposition", 2): "slaegt"}.get((n.get("klasse"), len(n)))
         post = n.get("record_key")
-        if a["art"] != kg.KORT_ART or art is None or post not in stillet[art] or (art, post) in skrevet or (art == "doedsgrundlag" and a["valg"] != "afdoed"):
+        if a["art"] != kg.KORT_ART or art is None or post not in stillet[art] or (art, post) in skrevet or (art == "doedsgrundlag" and a["valg"] not in ("afdoed", KAN_LEVE)):
             continue
         ud.append({"art": art, "noegle": n, "grund": "posten er taget ud og bliver ikke oprettet" if post in ude else
                    "posten bindes til en anden person og bliver ikke oprettet selv"})
@@ -1528,7 +1567,7 @@ def ubrugte_svar(pakke: dict, raekker: list[dict], *, gate: dict, doedsgrundlag:
 
 
 def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, oprettelsesposter: dict | None = None, doedsgrundlag: list[dict] = (),
-                            slaegt: list[dict] = (), elementer: list[dict] = (), par: list[dict] = ()) -> list[dict]:
+                            slaegt: list[dict] = (), elementer: list[dict] = (), par: list[dict] = (), valg: "dict | None" = None) -> list[dict]:
     """Én liste dispositionsrækker (art, noegle, vaerdi[, person_id]), sorteret på (art, noegle), til import_godkendelse.
 
     Input (alt kommer fra udvælgerne og er allerede id-frit; pakken er afgørelsespakken med gatens poster):
@@ -1541,6 +1580,8 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
       - `elementer`: previewelementer af klassen `disposition` (hovedpost, ægteskab, klausul) med deres grundlag (byg_disposition og
         byg_klausul_disposition; de er afgjort af udvælgeren);
       - `par`: rækkerne fra krydstjek_placering.foraeldre_par_dispositioner.
+    `valg` er kædeprofilens (kaedeprofil): dødsreglens version, og om dødskortet har svaret `kan_leve`. Det svar gælder kun en post, der bliver sin egen person: en klynge eller et
+    kort_samme binder til en afdød, så dér behandles svaret som et »nej«.
     Et kort uden afgørelse i pakken (identitet, doedsgrundlag, slaegt) er MANIFEST_KORT_AABENT med arten; dublet (art, noegle)
     er MANIFEST_DISPOSITION_DUBLET. Ingen række bygges af et åbent kort.
 
@@ -1554,6 +1595,8 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     beholder redaktørens egen grund. Slægtskortet stilles sidst og kun for poster, personen oprettes af (ubrugte_svar viser resten)."""
     validate_package(pakke)
     _grundlag_krav(rp._doedsgraense_ok(doedsgraense), "doedsgraense (fra profilen) er ugyldig", kode="MANIFEST_PROFIL_UGYLDIG")
+    valg = valg or {}
+    opretter = doedsvalg(valg)
     # En klynge uden gyldig oprettelsespost meldes først efter dødskortene: er et medlem »nej«, er vejen ud at tage det ud af klyngen.
     uden_post: "ManifestFejl | None" = None
     try:
@@ -1566,12 +1609,14 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     ude_poster: dict[str, str] = {}   # persona_key -> record_key for de udtagne
     aabne: list[dict] = []   # M2: alle åbne kort samles, så menneskets svar nævner dem alle (med den input_sha256, afgørelsen skal bære)
     nej: dict[str, str] = {}   # persona_key -> record_key for dem, hvis dødskort er besvaret »nej«
+    levende: dict[str, str] = {}   # og for dem, der er besvaret »kan leve«
     for d in doedsgrundlag:
         felt = "record_key" if "record_key" in d["noegle"] else "persona_key"
         _grundlag_krav(set(d) == {"noegle", "grundlag", "tekster"} and set(d["noegle"]) == {felt, "klasse"} and d["noegle"]["klasse"] == "person_from_persona"
                        and _doedsgrundlag_ens(d["grundlag"]), "doedsgrundlag-input er ugyldigt")
         _grundlag_krav(d["grundlag"]["graense"] == doedsgraense, "doedsgrundlagets graense er ikke profilens",
                        kode="MANIFEST_DOEDSGRAENSE_AFVIGER")
+        _kraev_regelversion(d["grundlag"], valg)
         if d["grundlag"]["persona_key"] in ude:
             ude_poster[d["grundlag"]["persona_key"]] = d["noegle"][felt]
             continue
@@ -1583,16 +1628,18 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         a = _kortafgoerelse(pakke, d["noegle"], kort_sha)
         if a is None:
             aabne.append({"art": "doedsgrundlag", "noegle": d["noegle"], "grund": f"doedsgrundlag: {d['noegle'][felt]}",
-                          "input_sha256": kort_sha, "valg": ["afdoed", *sorted(spring_valg("person_from_persona"))]})
+                          "input_sha256": kort_sha, "valg": [*opretter, *sorted(spring_valg("person_from_persona"))]})
             continue
         if a["valg"] in spring_valg("person_from_persona"):
             nej[d["grundlag"]["persona_key"]] = d["noegle"][felt]
             continue
         # Fejlene nævner aldrig svaret selv: det er fri tekst, og kædens rapport skrives til stdout.
-        _grundlag_krav(a["valg"] == "afdoed", f"dødskortet {d['noegle'][felt]}: svaret skal være et af "
-                       f"{', '.join(['afdoed', *sorted(spring_valg('person_from_persona'))])}", kode="MANIFEST_VALG_UKENDT")
+        _grundlag_krav(a["valg"] in opretter, f"dødskortet {d['noegle'][felt]}: svaret skal være et af "
+                       f"{', '.join([*opretter, *sorted(spring_valg('person_from_persona'))])}", kode="MANIFEST_VALG_UKENDT")
+        if a["valg"] == KAN_LEVE:
+            levende[d["grundlag"]["persona_key"]] = d["noegle"][felt]
         rk.append({"art": "doedsgrundlag", "noegle": d["noegle"][felt],
-                   "vaerdi": {"valg": "afdoed", "grundlag_sha256": d["grundlag"]["sha256"]}})
+                   "vaerdi": {"valg": a["valg"], "grundlag_sha256": d["grundlag"]["sha256"]}})
     _grundlag_krav(set(ude_poster) == ude, "en udtaget persona har ingen hovedpost i dødsgrundlaget, så hullet kan ikke disponeres")
     _aabne_kort_fejl(aabne, "doedsgrundlag")
     egne_disp = []   # redaktørens egne dispositioner
@@ -1602,6 +1649,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         egne_disp.append((byg_klausul_disposition if "occurrence_key" in e["grundlag"] else byg_disposition)(e, None, {}))
     egen_grund = {r["noegle"]: r["vaerdi"]["grund"] for r in egne_disp if r["art"] == "hovedpost"}
     valgte = _identitetsvalg(gate, pakke)
+    nej.update({m: post for m, post in levende.items() if m in valgte and valgte[m][0] not in ("ny_person", kg.OPRET_IKKE)})
     poster = {d["grundlag"]["persona_key"]: d["noegle"].get("record_key", d["noegle"].get("persona_key")) for d in doedsgrundlag}
     kort = []
     for m, (v, k) in sorted(valgte.items(), key=lambda x: x[0]):
@@ -1628,7 +1676,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     bundet_nej = sorted(r["noegle"] for r in rk
                         if r["art"] == "identitet" and r["vaerdi"]["grundlag"] != "ny_person" and r["noegle"] in nej)
     if bundet_nej:
-        raise ManifestFejl("MANIFEST_IDENTITET_NEJ", f"{len(bundet_nej)} personaer med dødskortet »nej« er valgt til en klynge eller kort_samme "
+        raise ManifestFejl("MANIFEST_IDENTITET_NEJ", f"{len(bundet_nej)} personaer med dødskortet »nej« eller »kan leve« er valgt til en klynge eller kort_samme "
                                                      f"og må ikke bindes (vælg opret_ikke), fx {', '.join(bundet_nej[:3])}")
     bundne = {poster.get(r["noegle"]) for r in rk if _bindes(r)}
     for s in slaegt:
@@ -1704,7 +1752,8 @@ def _dobbeltpar_kort(gate: dict, valg: dict, ved: dict, identitet: dict[str, dic
     return [_udtagningskort(gate, m, valg[m][1], "samme par i mere end én vielse; tag alle undtagen én ud") for m in ramt]
 
 
-def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefaeller: list[dict], hovedposter: dict[str, dict]) -> list[dict]:
+def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefaeller: list[dict], hovedposter: dict[str, dict],
+                          profilvalg: "dict | None" = None) -> list[dict]:
     """Tillægsgodkendelsens rækker for led B, sorteret på (art, noegle). Tom liste, når ingen ægtefælle er uafgjort.
 
     `aegtefaeller` er udvaelg_tillaeg.sql's personaer ({persona_key, navn, hovedperson_egen, doedsgrundlag, antal_vielser,
@@ -1736,6 +1785,7 @@ def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefa
         d, noegler = a["doedsgrundlag"], [x["noegle"] for x in a["vielser"]]
         _grundlag_krav(_doedsgrundlag_ens(d) and d["persona_key"] == m and bool(noegler), "ægtefællens dødsgrundlag eller vielser er ugyldige")
         _grundlag_krav(d["graense"] == doedsgraense, "doedsgrundlagets graense er ikke profilens", kode="MANIFEST_DOEDSGRAENSE_AFVIGER")
+        _kraev_regelversion(d, profilvalg or {})
         # Hver af hendes ikke-afviste vielser skal kunne afgøres nu, uanset svaret: et »ja« kræver `familie` på dem alle, og en vielse uden række
         # er et hul i dækningen, som et anvendt tillæg ikke kan lukke. Kontrollen står før kortene, så ingen svarer på et kort uden udvej.
         if len(set(noegler)) != a["antal_vielser"]:
@@ -2264,6 +2314,10 @@ PROFILSKEMA_KLASSE = {
 OBSERVATIONSART_KLASSER = ("source_evidence", "clause_evidence", "record_persona_create")
 
 
+#: Rygradsprofilens valg af regler, som byggerne og driveren skal kende (`valg` i kædeprofilen).
+RYGRAD_VALG = ("doedsregel_version", "kan_leve", "mor_af_overskrift")
+
+
 def kaedeprofil(profil: dict) -> dict:
     """Kædeprofilen for en indlæst profilfil (reimport_profile.load_profile): kilde, profil og sha, klassen af
     profilskemaet, tællingen af profilens expected_counts (strukturprofilen: én struktur) og fordelingen."""
@@ -2282,6 +2336,9 @@ def kaedeprofil(profil: dict) -> dict:
         ud["doedsgraense"] = profil["writer_config"]["doedsgraense"]   # dødsgrundlaget bindes til profilens grænse
         # Gatens tærskler og version (strenge, som profilen har dem): driveren sender dem til gate-CLI'en og kræver lighed.
         ud["gate"] = dict(profil["writer_config"]["rendition_metadata"]["rygrad"]["klynge"])
+        valg = {f: profil["writer_config"][f] for f in RYGRAD_VALG if f in profil["writer_config"]}
+        if valg:   # reglerne for en ældre udgave; uden dem er kædeprofilen som før
+            ud["valg"] = {**valg, "persona_key_prefix": profil["writer_config"]["persona_key_prefix"]}
     if klasse in OBSERVATIONSART_KLASSER:
         ud["fordeling"] = {"observation_kind": profil["writer_config"].get("helpost_observation_kind", STANDARD_HELPOST)}
     elif klasse == "header_evidence":
