@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 // revision) uden for Playwrights egen cache og uden internetadgang til `playwright install`.
 // Findes den kendte sti, bruges den eksplicit; findes den IKKE (normal CI/dev-maskine med
 // `npx playwright install` kørt), falder vi tilbage til Playwrights egen browser-resolution.
-const SANDBOX_CHROMIUM = '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
+const SANDBOX_CHROMIUM = '/opt/pw-browsers/chromium';
 const executablePath = existsSync(SANDBOX_CHROMIUM) ? SANDBOX_CHROMIUM : undefined;
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 5173);
 const baseURL = `http://localhost:${port}`;
