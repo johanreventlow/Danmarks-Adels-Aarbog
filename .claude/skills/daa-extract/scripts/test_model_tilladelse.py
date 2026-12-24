@@ -63,6 +63,15 @@ def test_mulig_nulevende_udelukkes_altid():
     assert "PX-A.1.0-4" in {u["record_key"] for u in lav(afg={**DOED, **ja("PX-A.1.0-4"), })["udelukkede"]}
 
 
+def test_ukendt_grundlag_afvises_selv_om_listen_er_laast():
+    for grundlag in ("mulig_nulevende", "uden_eget_aarstal", "", "Projektejer"):
+        liste = lav()
+        liste["tilladte"][0]["grundlag"] = grundlag
+        liste["liste_sha256"] = mt.liste_sha256(liste)
+        p = next(p for p in POSTER if p["record_key"] == liste["tilladte"][0]["record_key"])
+        assert kode(kontrol, liste, lev(liste), p["record_key"], p["tekst"]) == "MODEL_ALLE_POSTER_IKKE_GODKENDT"
+
+
 def test_alle_poster_kun_for_en_kilde_projektejeren_har_aabnet():
     liste = mt.byg_liste(POSTER, {}, kilde=KILDE, alle_poster=True)
     assert len(liste["tilladte"]) == len(POSTER) and liste["udelukkede"] == []
