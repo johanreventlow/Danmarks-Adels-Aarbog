@@ -220,6 +220,24 @@ grep -qx 'ANTAL lokalt 2' "$UD" && grep -qx 'ANTAL server 2' "$UD" || stop "stat
 sk 0 'OK kopi_frisk: ' kraev-frisk
 ok "to kopier, status og kraev-frisk"
 
+# ---------- Den faste rytme uden launchd (i testtilstand skrives beskeder og dialoger som BEMÆRK-linjer) ----------
+sk 0 'OK tjek' tjek
+! grep -qE 'BESKED|DIALOG' "$UD" || stop "tjek sagde til, selv om kopien er frisk"
+[ "$(ls -A "$LOKAL" | wc -l | tr -d ' ')" = 4 ] || stop "tjek tog en kopi, selv om den nyeste er frisk"
+mkdir -p "$T/rod/arbejde/draebt"; echo klartekst > "$T/rod/arbejde/draebt/db.dump"
+sk 0 'OK tjek' tjek
+ingen_klartekst
+sk 0 'OK proeve' proeve
+grep -q '^BEMÆRK BESKED: Prøve' "$UD" || stop "proeve viste ingen besked"
+[ -z "$(ls -A "$FJERN" | grep '\.del$')" ] || stop "proeve efterlod en fil på serveren"
+ingen_klartekst
+sed 's|^python=.*|python=/findes/ikke|' "$SK" > "$T/uden-python.zsh"
+START=(/bin/zsh "$T/uden-python.zsh")
+sk 1 'BEMÆRK DIALOG: Python mangler' tjek
+START=(/bin/zsh "$SK")
+hel "$k1" "$s1"; hel "$k2" "$s2"
+ok "tjek på en frisk kopi, tjek rydder rester, og proeve"
+
 # ---------- Udpakning og gendannelse ----------
 sk 0 "OK udpak: $k2" udpak "$k2" "$T/udpak"
 cat > "$T/tjek_udpak.py" <<'PY'
@@ -330,6 +348,8 @@ hel "$k4" "$s4"; hel "$k1" "$s1"; hel "$k3" "$s3"; ingen_klartekst
 grep -qx "BEMÆRK FORRIGE: $k3" "$UD" && grep -qx 'ANTAL fact 40' "$UD" && grep -qx 'ANTAL forrige_fact 80' "$UD" \
   || stop "tallene til sammenligning stod ikke før STOP"
 sk 0 "BEMÆRK IKKE_GODKENDT: $k4" status
+sk 0 "BEMÆRK DIALOG: Den nyeste kopi, $k4" tjek
+hel "$k4" "$s4"; [ "$(ls -A "$LOKAL" | wc -l | tr -d ' ')" = 8 ] || stop "tjek tog en ny kopi, mens en venter på et ja"
 sk 0 "OK godkend: $k4 er godkendt begge steder" godkend "$k4"
 hel "$k4" "$s4"
 grep -q '"godkendt": true' "$FJERN/$k4.json" || stop "serverens kvittering blev ikke overskrevet"
