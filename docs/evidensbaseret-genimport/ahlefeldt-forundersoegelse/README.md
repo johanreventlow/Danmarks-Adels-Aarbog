@@ -64,12 +64,30 @@ Anderledes, og kræver valgfrie regler i `segment_flok.py` (standarden og Barden
 - Overskriften over hver flok nævner forældrene og kan bruges som ekstra kontrol af forældreleddet.
 - Mange ægteskaber inden for slægten med `se S. n`; begge parter har så en post.
 
+## Mangelliste til importvejen
+
+Holdt op mod specen for ældre udgaver (Bardenfleth-sessionens udkast 2026-12-24, ikke godkendt endnu). Specen udvides ikke med dem nu. Tallene er
+grove og kommer fra det urettede tekstlag. »Afgørelse« kræver en ny regel og projektejerens svar; »form« er en sprogform eller et testtilfælde.
+
+| # | Forhold i 1929 | Omfang | Art |
+|---|---|---|---|
+| 1 | Ægtefæller, der kan leve i dag; specen kan kun oprette slægtsmedlemmer som levende | ca. 13 | Afgørelse |
+| 2 | En linjes stamfader står som kort henvisningspost i en ældre linje og med fuld post i sin egen; børnene hører til den fulde | op til 14 par | Afgørelse |
+| 3 | Ægteskaber inden for slægten; begge parter har en post med samme vielse | en del af ca. 78 sidehenvisninger | Afgørelse |
+| 4 | Vielser skrives `gift`, `gift 1° … 2° …`; ægtefællens andre ægteskaber kan stå uden for parentes | ca. 80 i parentes, mindst 2 udenfor | Form |
+| 5 | Dødskors uden komma, `† s. A.`, `† o.` og `(<år>—†)`, hvor korset slutter en ejerperiode og ikke er en dødsdato | ca. 12, 36 og 8 | Form |
+| 6 | Personer uden eget fødsels- eller dødsår; dødsreglens version 2 dækker dem ikke | ca. 315, heraf 74 uden noget årstal | Afgørelse |
+| 7 | Børnehenvisninger uden slægtled eller i løbende tekst | ca. 37 | Form |
+| 8 | Overskriften over hver flok nævner forældrene | ca. 62 nævner også ægteskabets nummer | Dækket af specens D5 |
+
+Punkt 6 er det tungeste: en regel ud fra flokkens eller forældrenes år kan gøre en levende person synlig, hvis den tager fejl, og skal vurderes særskilt.
+
 ## Spørgsmål, der kan ende hos projektejeren
 
 - **Mulige nulevende:** én samlet liste med ca. 50 slægtsmedlemmer og ca. 13 ægtefæller (6 født efter 1906, ca. 7 uden fødselsår i vielser
   efter 1900). Uden svar regnes de for levende.
-- **Poster uden eget årstal om fødsel eller død:** ca. 315, næsten alle ældre. 11 nævner et årstal efter 1906, og 74 har slet intet årstal. Forslag
-  til regel: dateres efter flok og forældre; kun resten bliver spørgsmål.
+- **Poster uden eget årstal om fødsel eller død:** ca. 315, næsten alle ældre. 11 nævner et årstal efter 1906, og 74 har slet intet årstal. En
+  mulig regel er at datere efter flok og forældre, men den skal vurderes særskilt (mangel 6).
 - **Stamfædre, der står to steder (op til 14):** én fælles regel, »én person efter bogens henvisning«.
 - **Stikprøve:** ca. 100 tilfældige linjer, den eneste menneskelige kontrol af teksten.
 
