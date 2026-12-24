@@ -1,7 +1,7 @@
 """Hele vejen med en rigtig Postgres 17: vejledningen gendanner den nyeste kopi i et nyt projekt, og gæsten ser det samme som før.
 
 Alle data er opdigtede. Kommandoerne trækkes ud af docs/runbooks/gendan-fra-sikkerhedskopi.md og køres i zsh, som de står, mod en
-efterlignet Supabase-base; filerne lægges op i en attrap. Den rigtige udpakning, oprydningen og trin 7 køres ikke.
+efterlignet Supabase-base; filerne lægges op i en attrap. Udpakning, net og sletning efterlignes.
 Kører kun lokalt (se tests/ikke-i-ci.txt):  python -m pytest tests/integration/test_gendannelse.py -q -p no:cacheprovider
 """
 import hashlib
@@ -21,7 +21,7 @@ ROD = Path(__file__).resolve().parents[2]
 VAERK = ROD / "tools/sikkerhedskopi"
 sys.path.insert(0, str(VAERK))
 import laeg_op  # noqa: E402
-from test_laeg_op import PRIVAT, Server  # noqa: E402
+from test_laeg_op import Server, klargoer  # noqa: E402
 B = Path("/opt/homebrew/opt/postgresql@17/bin")
 MILJOE = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "LANG": "C"}
 VEJLEDNING = (ROD / "docs/runbooks/gendan-fra-sikkerhedskopi.md").read_text()
@@ -51,7 +51,7 @@ INSERT INTO public.source(id,slags,titel,aar) VALUES (1,'andet','Opdigtet kilde'
 INSERT INTO public.person(id,visning_navn,levende) SELECT g,'Opdigtet Person '||g, g IN (18,19,20) FROM generate_series(1,20) g;
 INSERT INTO public.estate(id,navn) VALUES (1,'Opdigtet Gods');
 INSERT INTO public.family(id,type) VALUES (1,'vielse'),(2,'vielse');
-INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (1,1,'partner'),(1,2,'partner'),(1,3,'barn'),(2,4,'partner'),(2,5,'partner');
+INSERT INTO public.family_member(family_id,person_id,rolle) VALUES (1,1,'partner'),(1,2,'partner'),(1,3,'barn'),(2,4,'partner'),(2,5,'partner'),(2,19,'barn');
 INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) SELECT g,'person',g,'titel' FROM generate_series(1,20) g;
 INSERT INTO public.fact(id,subjekt_type,subjekt_id,faktatype) VALUES (21,'estate',1,'navn');
 INSERT INTO public.assertion(id,target_type,target_id,vaerdi_tekst) SELECT id,'fact',id,'opdigtet' FROM public.fact;
@@ -60,7 +60,8 @@ INSERT INTO public.citation(assertion_id,source_id) SELECT id,1 FROM public.asse
 INSERT INTO public.narrative(id,subjekt_type,subjekt_id,tekst) SELECT g,'person',g,'Opdigtet tekst '||g FROM generate_series(1,10) g;
 INSERT INTO public.media(id,slags,titel,storage_path,upload_status,maa_publiceres) SELECT g,'portræt','Opdigtet billede','portraet/'||g||'.jpg','klar',true FROM generate_series(1,6) g;
 INSERT INTO public.relation(id,subjekt_type,subjekt_id,rolle,objekt_type,objekt_id) SELECT g,'person',g,'afbildet','media',g FROM generate_series(1,6) g;
-INSERT INTO storage.objects(bucket_id,name) SELECT 'media', storage_path FROM public.media;
+INSERT INTO public.media(id,slags,titel,storage_path,upload_status,maa_publiceres) VALUES (7,'portræt','Opdigtet kladde','portraet/7.jpg','kladde',true);
+INSERT INTO storage.objects(bucket_id,name) SELECT 'media', storage_path FROM public.media WHERE id < 7;
 INSERT INTO public.haendelse(id,subjekt_type,subjekt_id,narrative_id,noegle,klausul,feed_status) SELECT g,'person',g+5,g+5,'n'||g,'Opdigtet','interessant' FROM generate_series(1,3) g;
 INSERT INTO public.relation(id,subjekt_type,subjekt_id,rolle,objekt_type,objekt_id) VALUES (7,'person',13,'samme_som','person',18);
 UPDATE public.person SET levende=NULL WHERE id=15; UPDATE public.person SET staged=true WHERE id=16; UPDATE public.person SET privat=true WHERE id=17;
@@ -68,7 +69,7 @@ UPDATE public.media SET maa_publiceres=false WHERE id=5; UPDATE public.narrative
 UPDATE public.haendelse SET feed_status='skjult' WHERE id=2;
 INSERT INTO public.note(target_type,target_id,indhold,privat) VALUES ('person',1,'Opdigtet note',false),('person',2,'Opdigtet note',true);
 INSERT INTO public.story(subjekt_type,subjekt_id,skabt_af,tekst,status) VALUES ('person',1,'00000000-0000-0000-0000-000000000001','Opdigtet','publiceret'),('person',2,'00000000-0000-0000-0000-000000000001','Opdigtet','kladde');
-INSERT INTO public.person_external_id(person_id,source_id,linje,nr) VALUES (9,2,'I','4');
+INSERT INTO public.person_external_id(person_id,source_id,linje,nr) VALUES (9,2,'I','4'),(17,2,'I','5');
 INSERT INTO public.citation(assertion_id,source_id,side) SELECT id,2,'5' FROM public.assertion;
 SET session_replication_role = replica;  -- navnet er ellers en projektion af fakta
 UPDATE public.person SET visning_navn='Opdigtet Person '||id;
@@ -124,11 +125,14 @@ def pg():
             server.wait(60)
 
 
+MAPPE = "daa-gendan-20260101-000000"  # som »gendan udpak« kalder den
+
+
 @pytest.fixture(scope="session")
 def hjem(pg, tmp_path_factory):
     """Hjemmemappen med kopien, som udpak efterlader den."""
     hjem = tmp_path_factory.mktemp("hjem")
-    u = hjem / "daa-udpak"
+    u = hjem / MAPPE
     (u / "filer/media").mkdir(parents=True)
     koer(B / "pg_dump", *pg.til, "-U", "supabase_admin", "-Fc", "-f", u / "db.dump", "prod")
     filer = {}
@@ -137,50 +141,57 @@ def hjem(pg, tmp_path_factory):
         filer[str(nr)] = {"boette": "media", "sti": sti, "sha256": hashlib.sha256(tekst.encode()).hexdigest(), "bytes": len(tekst)}
     antal = {n: int(pg.sql("prod", f"SELECT count(*) FROM {t}").stdout) for n, t in (
         ("person", "person"), ("fact", "fact"), ("media", "media"), ("konti", "auth.users"), ("change_set", "change_set"), ("change_event", "change_event"))}
-    (u / "indhold.json").write_text(json.dumps({"antal": antal | {"filer": len(filer)}, "filer": filer}))
+    (u / "indhold.json").write_text(json.dumps({"antal": antal | {"filer": len(filer)}, "filer": filer, "tid": "2999-01-01T03:00:00+00:00", "mangler_i_storage": 2}))
     return hjem
 
 
-def blokke(fra, til):
-    return re.findall(r"^```bash\n(.*?)^```$", VEJLEDNING[VEJLEDNING.index(fra):VEJLEDNING.index(til)], re.M | re.S)
+GENDAN = re.findall(r"gendan [^\n`]*", "\n".join(re.findall(r"^```bash\n(.*?)^```$", VEJLEDNING, re.M | re.S)))
+SKRIVER = ["gendan luk", "gendan data", "gendan koer-fil {fil}", "gendan regler lagt-paa", "gendan skjul person", "gendan skjul billede", "gendan aabn", "gendan billeder"]
 
 
-OPSAET, MAERK, LUK_FOERST = blokke("### Trin 1:", "### Trin 2:")
-FOER = [b for b in blokke("### Før du går i gang", "### Trin 4:") if "sikkerhedskopi.zsh" not in b]
-EFTER = [b for b in blokke("### Trin 4:", "### Trin 7:") if "laeg_op.py" not in b]
-FIND, SKJUL, FIND_BILLEDE, SKJUL_BILLEDE = [b for b in EFTER if "ILIKE" in b or "skjul " in b]
-
-
-def zsh(pg, hjem, base, *kommandoer, **env):
-    """I zsh, som ejeren gør, men med lokal socket i stedet for Supabase; det, der skal indtastes, kommer i env."""
-    tekst = re.sub(r"^read .*\n", "", "\n".join(kommandoer), flags=re.M).replace("export PGSSLMODE=verify-full ", "export ")
-    tekst = tekst.replace("-p 5432", "-p 54391").replace("-d postgres)", f"-d {base})")
-    p = subprocess.run(["/bin/zsh", "-f"], input=tekst, capture_output=True, text=True, cwd=ROD, timeout=300,
-                       env=MILJOE | {"HOME": str(hjem), "NY_ID": NY_ID, "NY_HOST": pg.mappe} | env)
+def zsh(pg, hjem, base, *kommandoer, ind="", forbind=True, vaerk=VAERK, **env):
+    """I zsh, som ejeren gør, men med lokal socket i stedet for Supabase. ind er det, der tastes."""
+    linjer = [f"source {vaerk}/gendan.zsh", f"GENDAN_U=$HOME/{MAPPE}"]
+    if forbind:
+        linjer += ["gendan forbind", f"export PGHOST={pg.mappe} PGPORT=54391 PGDATABASE={base}; unset PGSSLMODE PGSSLROOTCERT"]
+        ind = f"opdigtet.example\n{NY_ID}\nopdigtet-kode\n" + ind
+    with tempfile.NamedTemporaryFile("w", suffix=".zsh") as f:
+        f.write("\n".join([*linjer, *kommandoer, 'echo "KODE $?"']))
+        f.flush()
+        p = subprocess.run(["/bin/zsh", "-f", f.name], input=ind, capture_output=True, text=True, cwd=ROD, timeout=300, env=MILJOE | {"HOME": str(hjem)} | env)
     return p.stdout + p.stderr
 
 
 def ok(ud):
-    return re.findall(r"^OK ([^\s:]+)", ud, re.M)
+    return [x for x in re.findall(r"^OK ([^\s:]+)", ud, re.M) if x != "forbind"]
+
+
+def kode(ud):
+    return int(re.findall(r"^KODE (\d+)$", ud, re.M)[-1])
 
 
 @pytest.fixture(scope="session")
 def gendannet(pg, hjem):
-    """Vejledningen fra »vælg kopi« til gæstekontrollen, og det, den skrev."""
+    """Vejledningen fra »vælg kopi« til gæstekontrollen: det, den skrev, og hvad gæst og medlem kunne se efter hvert trin."""
     pg.projekt("ny")
-    ud = zsh(pg, hjem, "ny", *FOER)
+    ud, set_ = {}, {}
+    for trin in ("tael", "maerk", "luk", "udvidelser", "data", "regler", "sammenlign"):
+        assert f"gendan {trin}" in " ".join(GENDAN)
+        ud[trin] = zsh(pg, hjem, "ny", f"gendan {trin}")
+        set_[trin] = {rolle: ses(pg, "ny", rolle)[0] for rolle in ("anon", "authenticated")}
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
-    server.boetter, server.lagt, server.andre, server.fejl = PRIVAT, {}, [], None
+    klargoer(server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        laeg_op.laeg_op(hjem / "daa-udpak", f"http://127.0.0.1:{server.server_port}", "opdigtet-noegle")
+        laeg_op.laeg_op(hjem / MAPPE, f"http://127.0.0.1:{server.server_port}", "opdigtet-noegle")
     finally:
         server.shutdown()
         server.server_close()
     assert {n: k.decode() for n, (k, _) in server.lagt.items()} == FILER
     for navn in server.lagt:  # Storage skriver selv rækken, når en fil lægges op
         pg.sql("ny", f"INSERT INTO storage.objects(bucket_id,name) VALUES ('media','{navn}')")
-    return ud, zsh(pg, hjem, "ny", OPSAET, *(b for b in EFTER if b not in (FIND, SKJUL, FIND_BILLEDE, SKJUL_BILLEDE)))
+    ud["gaest"] = zsh(pg, hjem, "ny", "gendan gaest")
+    return ud, set_
 
 
 @pytest.fixture
@@ -190,6 +201,10 @@ def kopi(pg, gendannet, request):
     pg.opret(base, "ny")
     yield base
     pg.sql("postgres", f"DROP DATABASE {base} WITH (FORCE)")  # testens egen base i testens egen klynge
+
+
+def blokke(fra, til):
+    return re.findall(r"^```bash\n(.*?)^```$", VEJLEDNING[VEJLEDNING.index(fra):VEJLEDNING.index(til)], re.M | re.S)
 
 
 def ses(pg, base, rolle):
@@ -210,22 +225,49 @@ def ses(pg, base, rolle):
         navn, spoerg = linje.split("|", 1)
         sql += f"\\echo = {navn}\n{spoerg};\n"
     p = pg.sql(base, sql + "ROLLBACK;\n")
+    if "= " not in p.stdout:
+        return {}, []
     dele = [d.split("\n") for d in p.stdout.split("= ")[1:]]
     return {d[0]: Counter(x for x in d[1:] if x) for d in dele}, sorted(re.findall(r"ERROR: .*", p.stderr))
 
 
 # --- den nyeste kopi i et nyt projekt ------------------------------------------------------------------------------------
 def test_vejledningens_kommandoer_kan_koeres_som_de_staar(gendannet):
-    foer, efter = gendannet
-    assert "STOP" not in foer + efter and "Opdigtet" not in foer + efter and "example.invalid" not in foer + efter
-    assert ok(foer) == ["mærket", "standardrettigheder", "konti", "identiteter", "vores", "optælling", "regler", "læst"], foer
-    assert ok(efter) == ["gæstekontrol", "anon", "authenticated"], efter
-    tal = re.findall(r"^(\w+): +(\d+), da kopien blev taget: +(\d+)$", foer, re.M)
-    assert [n for n, _, _ in tal] == ["person", "fact", "media", "konti", "change_set", "change_event", "filer"] and all(a == b for _, a, b in tal)
-    assert "Linjer, der er forskellige: 4\n" in foer
+    ud, _ = gendannet
+    alt = "".join(ud.values())
+    assert "STOP" not in alt and "Opdigtet" not in alt and "example.invalid" not in alt, alt
+    assert {t: ok(x) for t, x in ud.items()} == {"tael": ["tael"], "maerk": ["mærket"], "luk": ["standardrettigheder"], "udvidelser": ["udvidelser"],
+        "data": ["data", "optælling", "antal"], "regler": ["regler"], "sammenlign": ["læst"], "gaest": ["gæstekontrol", "anon", "authenticated", "medlem"]}
+    assert "BEMÆRK MANGLER_I_STORAGE: 2 " in ud["tael"] and "kopien er fra 2999-01-01" in ud["tael"]
+    assert re.findall(r"^([a-z_]+) \d+$", ud["tael"], re.M) == ["person", "fact", "media", "konti", "change_set", "change_event", "filer"]
+    assert "person 20\n" in ud["data"] and "identiteter 4\n" in ud["data"]
     # De eneste forskelle i trin 3 er de to, vejledningen nævner: parenteser sat anderledes.
-    fra, til = (sorted(re.sub(r"[()\s]", "", x)[:120] for x in re.findall(rf"^{t} (.*)$", foer, re.M)) for t in "<>")
-    assert fra == til and len(fra) == 2, foer
+    assert "Linjer, der er forskellige: 4\n" in ud["sammenlign"]
+    fra, til = (sorted(re.sub(r"[()\s]", "", x)[:120] for x in re.findall(rf"^{t} (.*)$", ud["sammenlign"], re.M)) for t in "<>")
+    assert fra == til and len(fra) == 2, ud["sammenlign"]
+
+
+@pytest.mark.parametrize("rolle", ["anon", "authenticated"])
+def test_efter_hvert_trin_ses_intet_der_ikke_ogsaa_ses_i_prod(pg, gendannet, rolle):
+    prod = ses(pg, "prod", rolle)[0]
+    for trin, set_ in gendannet[1].items():
+        for navn, raekker in set_[rolle].items():
+            assert not raekker - prod.get(navn, Counter()), (trin, navn)
+    assert gendannet[1]["data"][rolle]["person"].total() == 13  # og der var noget at se
+
+
+def test_alle_konti_er_spaerret_og_kun_den_valgte_aabnes(pg, hjem, kopi):
+    aabne = "SELECT string_agg(left(email, 9), ',' ORDER BY email) FROM auth.users WHERE banned_until IS NULL OR banned_until < now()"
+    assert pg.sql(kopi, aabne).stdout.strip() == ""
+    assert "redaktion spærret opdigtet1@example.invalid" in zsh(pg, hjem, kopi, "gendan konti")
+    mail, ny = "opdigtet2@example.invalid\n", "en ny og lang kode\n"
+    for forkert in (mail + ny + "noget andet\n", mail + "kort\nkort\n", "findes-ikke@example.invalid\n" + ny + ny):
+        ud = zsh(pg, hjem, kopi, "gendan aabn", ind=forkert)
+        assert not ok(ud) and "STOP" in ud and kode(ud) and pg.sql(kopi, aabne).stdout.strip() == ""
+    ud = zsh(pg, hjem, kopi, "gendan aabn", ind=mail + ny + ny)
+    assert ok(ud) == ["åbnet"] and ny.strip() not in ud and pg.sql(kopi, aabne).stdout.strip() == "opdigtet2"
+    assert pg.sql(kopi, "SELECT email FROM auth.users WHERE encrypted_password LIKE '$2%' AND encrypted_password = extensions.crypt('en ny og lang kode', encrypted_password)").stdout == mail
+    assert "redaktion ÅBEN opdigtet2" in zsh(pg, hjem, kopi, "gendan konti")
 
 
 @pytest.mark.parametrize("rolle", ["anon", "authenticated"])
@@ -267,6 +309,14 @@ HULLER = {
     "uden_regler": ("ALTER TABLE public.person DISABLE ROW LEVEL SECURITY;", "1 tabeller uden læseregel"),
     "ny_tabel": ("CREATE TABLE public.hul(x int); GRANT SELECT ON public.hul TO anon;", "1 tabeller uden læseregel"),
     "ny_tabel_en_kolonne": ("CREATE TABLE public.hul(x int, y int); GRANT SELECT (x) ON public.hul TO authenticated;", "1 tabeller uden læseregel"),
+    "familiepladser": (regel("family_member"), "familiepladser"),
+    "steder_i_bogen": ("DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('public.public_person_source_coordinates()'::regprocedure), "
+                       "$a$public.current_rolle()='redaktion'$a$, 'true'); END $x$;", "steder i bogen"),
+    "billedkladder": (regel("media", hvad="upload_status <> 'klar'"), "anon kan se 1 af det skjulte: billeder"),
+    "privat_tekst_i_haendelse": (regel("haendelse", hvad="id = 3"), "anon kan se 1 af det skjulte: hændelser"),
+    "medlem_med_profil": (regel("person", "authenticated", "EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid())"), "medlem kan se 4 af det skjulte: nulevende"),
+    "kun_skriveregel": ("CREATE TABLE public.hul(x int); ALTER TABLE public.hul ENABLE ROW LEVEL SECURITY; GRANT SELECT ON public.hul TO anon;"
+                        "CREATE POLICY hul ON public.hul FOR INSERT TO anon WITH CHECK (true);", "1 tabeller uden læseregel"),
     "ingen_ses": ("UPDATE person SET privat = true;", "ser slet ingen personer"),
 }
 
@@ -275,85 +325,258 @@ HULLER = {
 def test_gaestekontrollen_stopper(pg, hjem, kopi, navn):
     hul, ventet = HULLER[navn]
     pg.sql(kopi, hul, bruger="postgres")
-    ud = zsh(pg, hjem, kopi, OPSAET, EFTER[-1])
-    assert "STOP gæstekontrol, kode 3: " in ud and ventet in ud and not ok(ud), ud
+    ud = zsh(pg, hjem, kopi, "gendan gaest")
+    assert kode(ud) and "STOP gæstekontrol, kode 3: " in ud and ventet in ud and not ok(ud), ud
+
+
+def test_gaestekontrollen_siger_til_naar_der_ikke_er_et_medlem(pg, hjem, kopi):
+    pg.sql(kopi, "UPDATE public.profiles SET rolle = 'redaktion'")
+    ud = zsh(pg, hjem, kopi, "gendan gaest")
+    assert ok(ud) == ["gæstekontrol", "anon", "authenticated"] and "BEMÆRK medlem: " in ud
 
 
 # --- det, der er sket siden kopien ----------------------------------------------------------------------------------------
 def test_en_person_og_et_billede_kan_skjules(pg, hjem, kopi):
-    assert "4|Opdigtet Person 4|f|" in zsh(pg, hjem, kopi, OPSAET, "NY+=(-At)", FIND, NAVN="person 4")
-    assert "6|Opdigtet billede|portraet/6.jpg" in zsh(pg, hjem, kopi, OPSAET, "NY+=(-At)", FIND_BILLEDE, TITEL="billede")
-    assert ok(zsh(pg, hjem, kopi, OPSAET, SKJUL, NR="4")) == ["skjult"]
-    assert ok(zsh(pg, hjem, kopi, OPSAET, SKJUL.split("\n")[0], SKJUL_BILLEDE, NR="6")) == ["skjult"]
-    foer, efter = ses(pg, "ny", "anon")[0], ses(pg, kopi, "anon")[0]
-    assert [foer[t].total() - efter[t].total() for t in ("person", "fact", "narrative", "media", "storage.objects")] == [1, 1, 1, 2, 2]
-    assert ok(zsh(pg, hjem, kopi, OPSAET, EFTER[-1])) == ["gæstekontrol", "anon", "authenticated"]
-    ud = zsh(pg, hjem, kopi, OPSAET, SKJUL, NR="999")
-    assert "STOP skjult" in ud and not ok(ud)
+    assert re.search(r"4 \| Opdigtet Person 4 +\| f", zsh(pg, hjem, kopi, "gendan find person", ind="person 4\n"))
+    assert re.search(r"6 \| Opdigtet billede +\| portraet/6.jpg", zsh(pg, hjem, kopi, "gendan find billede", ind="billede\n"))
+    assert ok(zsh(pg, hjem, kopi, "gendan skjul person", ind="4\n")) == ["skjult"]
+    assert ok(zsh(pg, hjem, kopi, "gendan skjul billede", ind="6\n")) == ["skjult"]
+    for rolle in ("anon", "authenticated"):
+        foer, efter = ses(pg, "ny", rolle)[0], ses(pg, kopi, rolle)[0]
+        assert [foer[t].total() - efter[t].total() for t in ("person", "fact", "narrative", "media", "storage.objects")] == [1, 1, 1, 2, 2]
+        assert not efter["person"] - foer["person"]
+    assert ok(zsh(pg, hjem, kopi, "gendan gaest")) == ["gæstekontrol", "anon", "authenticated", "medlem"]
+    for forkert in ("999", "4 OR true", ""):
+        ud = zsh(pg, hjem, kopi, "gendan skjul person", ind=forkert + "\n")
+        assert "STOP" in ud and not ok(ud) and kode(ud)
+    assert ses(pg, kopi, "anon")[0]["person"].total() == 12
+
+
+def test_en_tabt_kobling_skjules_ved_at_skjule_posten(pg, hjem, kopi):
+    """Efter kopien blev 4 gjort til samme person som den nulevende 19. Koblingen er væk, og 4 kan ses, til den skjules."""
+    set_ = lambda: pg.sql(kopi, "SET ROLE anon; SELECT count(*) FROM person WHERE id = 4").stdout.strip()  # noqa: E731
+    assert set_() == "1"
+    zsh(pg, hjem, kopi, "gendan skjul person", ind="4\n")
+    assert set_() == "0"
+    assert "samme person" in VEJLEDNING and "sat på et **billede**" in VEJLEDNING and "ind i en **familie**" in VEJLEDNING
+
+
+def test_manglende_billeder_kan_findes(pg, hjem, kopi):
+    pg.sql(kopi, "DELETE FROM storage.objects WHERE name = 'portraet/3.jpg'")
+    ud = zsh(pg, hjem, kopi, "gendan find manglende")
+    assert re.findall(r"portraet/\d", ud) == ["portraet/3"]
+
+
+# --- det rigtige projekt ----------------------------------------------------------------------------------------------------
+def indhold(pg, base):
+    # Den sidste linje med tilfældige \restrict-tegn og tidsstempler er ikke indhold.
+    return re.sub(r"(?m)^(--|\\(un)?restrict).*$", "", koer(B / "pg_dump", *pg.til, "-U", "supabase_admin", base).stdout)
+
+
+@pytest.mark.parametrize("fejl", ["umærket", "anden_kopi", "andet_id", "gammelt_id"])
+def test_efter_stop_aendrer_ingen_skrivende_kommando_noget(pg, hjem, kopi, tmp_path, fejl):
+    foerst = "true"
+    if fejl == "umærket":
+        pg.sql(kopi, "DROP SCHEMA gendannelse CASCADE")
+    elif fejl == "anden_kopi":
+        pg.sql(kopi, "UPDATE gendannelse.maerke SET kopi = repeat('a', 64)")
+    elif fejl == "andet_id":
+        pg.sql(kopi, "UPDATE gendannelse.maerke SET projekt = repeat('a', 20)")
+    else:
+        foerst = "NY_ID=xjnvdhajfyrcytatnzos"
+    fil = tmp_path / "aendring.sql"
+    fil.write_text("DELETE FROM public.note;")
+    foer = indhold(pg, kopi)
+    for kommando in ["gendan maerk", *SKRIVER]:
+        ud = zsh(pg, hjem, kopi, foerst, kommando.format(fil=fil), ind="1\nen lang ny kode\nen lang ny kode\n")
+        assert "STOP" in ud and kode(ud) and not ok(ud), (kommando, ud)
+    assert indhold(pg, kopi) == foer
+
+
+def test_vejledningen_skriver_kun_gennem_gendan():
+    """Alt, der rører projektet, går gennem mærket. Nye kommandoer skal med på listen ovenfor."""
+    rest = set(re.findall(r"gendan ([a-z-]+(?: (?:person|billede|manglende))?)", " ".join(GENDAN)))
+    assert rest == {"udpak", "tael", "forbind", "maerk", "luk", "udvidelser", "data", "koer-fil", "regler", "sammenlign", "roller", "find person", "find billede",
+                    "find manglende", "skjul person", "skjul billede", "billeder", "gaest", "konti", "aabn", "net", "ryd"}
+    kode_ = "\n".join(blokke("# Gendan siden", "| Projektet slettet, mapper slettet"))
+    assert not re.search(r"psql|pg_restore|laeg_op|curl|rm -", kode_)
+
+
+@pytest.mark.parametrize("vaert, projekt", [("opdigtet.example", "xjnvdhajfyrcytatnzos"), ("db.xjnvdhajfyrcytatnzos.supabase.co", NY_ID), ("opdigtet.example", "kort"), ("", NY_ID)])
+def test_det_gamle_projekt_afvises_foer_forbindelsen(pg, hjem, vaert, projekt):
+    ud = zsh(pg, hjem, "ny", "gendan forbind; a=$?", 'echo "[${PGHOST-}${PGPASSWORD-}${NY_ID-}${PGOPTIONS-}]"', "gendan maerk", "(( a )) && gendan luk",
+             forbind=False, ind=f"{vaert}\n{projekt}\nkode\n", PGOPTIONS="-c x=y", PGPASSWORD="gammel")
+    assert ud.count("STOP FORKERT_PROJEKT") == 3 and "[]" in ud and not ok(ud) and "OK" not in ud
+
+
+def test_gamle_pg_variabler_ryddes(pg, hjem):
+    ud = zsh(pg, hjem, "ny", 'echo "[${PGOPTIONS-}${PGSERVICE-}]"', PGOPTIONS="-c search_path=forkert", PGSERVICE="forkert")
+    assert "[]" in ud
 
 
 # --- mærket og fejl undervejs ---------------------------------------------------------------------------------------------
 def test_arbejdet_kan_genoptages_med_den_samme_kopi(pg, hjem, kopi):
-    (hjem / "daa-udpak/projekt.txt").unlink()
-    assert ok(zsh(pg, hjem, kopi, OPSAET, MAERK, LUK_FOERST)) == ["mærket", "standardrettigheder"]
-    assert (hjem / "daa-udpak/projekt.txt").read_text() == NY_ID + "\n"
-    pg.sql(kopi, "UPDATE gendannelse.maerke SET kopi = repeat('a', 64)", bruger="postgres")
-    ud = zsh(pg, hjem, kopi, OPSAET, MAERK)
-    assert "STOP MAERKE: projektet er mærket med en anden kopi" in ud and not ok(ud)
+    (hjem / MAPPE / "projekt.txt").unlink()
+    assert ok(zsh(pg, hjem, kopi, "gendan maerk && gendan luk")) == ["mærket", "standardrettigheder"]
+    assert (hjem / MAPPE / "projekt.txt").read_text() == NY_ID + "\n"
+    foer = indhold(pg, kopi)
+    assert ok(zsh(pg, hjem, kopi, "gendan data")) == ["antal"] and indhold(pg, kopi) == foer
+    pg.sql(kopi, "DELETE FROM public.note; DELETE FROM public.haendelse; DELETE FROM public.person_external_id; DELETE FROM public.media WHERE id = 7")
+    ud = zsh(pg, hjem, kopi, "gendan data")
+    assert "STOP ANTAL: media " in ud and not ok(ud) and kode(ud)
 
 
 @pytest.fixture
 def tomt(pg, hjem, tmp_path):
     """Et tomt projekt og en frisk mappe med den samme kopi."""
-    u = tmp_path / "daa-udpak"
+    u = tmp_path / MAPPE
     u.mkdir()
     for navn in ("db.dump", "indhold.json", "filer"):
-        (u / navn).symlink_to(hjem / "daa-udpak" / navn)
+        (u / navn).symlink_to(hjem / MAPPE / navn)
     pg.projekt("tomt")
     yield tmp_path
     pg.sql("postgres", "DROP DATABASE tomt WITH (FORCE)")
 
 
-@pytest.mark.parametrize("env, sql, ventet", [
-    ({"NY_ID": "xjnvdhajfyrcytatnzos"}, "", "STOP: det er det gamle projekt"),
-    ({}, "INSERT INTO auth.users(id) VALUES (gen_random_uuid())", "STOP MAERKE: projektet er ikke tomt"),
-    ({}, "INSERT INTO storage.objects(bucket_id,name) VALUES ('media','x')", "STOP MAERKE: projektet er ikke tomt"),
-    ({}, "CREATE TABLE public.person()", "STOP MAERKE: projektet er ikke tomt")])
-def test_kun_det_rigtige_og_tomme_projekt_maerkes(pg, tomt, env, sql, ventet):
+@pytest.mark.parametrize("sql, ventet", [
+    ("INSERT INTO auth.users(id) VALUES (gen_random_uuid())", "STOP MAERKE: projektet er ikke tomt"),
+    ("INSERT INTO storage.objects(bucket_id,name) VALUES ('media','x')", "STOP MAERKE: projektet er ikke tomt"),
+    ("CREATE TABLE public.person()", "STOP MAERKE: projektet er ikke tomt")])
+def test_kun_det_tomme_projekt_maerkes(pg, tomt, sql, ventet):
     pg.sql("tomt", sql)
-    ud = zsh(pg, tomt, "tomt", OPSAET, MAERK, **env)
-    assert ventet in ud and not ok(ud) and not (tomt / "daa-udpak/projekt.txt").exists()
+    ud = zsh(pg, tomt, "tomt", "gendan maerk && gendan luk")
+    assert ventet in ud and not ok(ud) and kode(ud) and not (tomt / MAPPE / "projekt.txt").exists()
 
 
 def test_maerket_kraever_den_rigtige_forbindelse(pg, tomt):
-    ud = zsh(pg, tomt, "tomt", OPSAET, MAERK.replace('-v projekt="$NY_ID"', "-v projekt=andet"))
-    assert "STOP MAERKE: forbindelsen går til et andet projekt" in ud and not (tomt / "daa-udpak/projekt.txt").exists()
+    p = pg.sql("tomt", None, "-v", "projekt=andet", "-v", f"kopi={'a' * 64}", "-f", VAERK / "maerke.sql", bruger=f"postgres.{NY_ID}", tilladt=(3,))
+    assert "STOP MAERKE: forbindelsen går til et andet projekt" in p.stdout
 
 
-def test_en_blok_stopper_ved_foerste_fejl(pg, tomt):
-    """Resten af blokken kører ikke, og intet siger OK for det, der gik galt."""
-    data = next(b for b in FOER if 'trin "konti"' in b)
-    ud = zsh(pg, tomt, "tomt", OPSAET, MAERK, LUK_FOERST, data.replace("-t identities", "-t findes_ikke -d findes_ikke"))
-    assert ok(ud) == ["mærket", "standardrettigheder", "konti"] and "STOP identiteter, kode 1" in ud
-    sammenlign = next(b for b in FOER if "opbygning()" in b)
-    ud = zsh(pg, tomt, "tomt", OPSAET, sammenlign.replace('opbygning "$U/db.dump"', 'opbygning "$U/findes-ikke"'))
-    assert "STOP opbygning" in ud and ok(ud) == ["læst"] and "forskellige" not in ud
+@pytest.mark.parametrize("sql, tabel", [
+    ("ALTER TABLE auth.users DROP banned_until, ADD banned_until text GENERATED ALWAYS AS (NULL) STORED", "users"),
+    ("ALTER TABLE auth.identities DROP user_id", "identities"),
+    ("CREATE FUNCTION public.hul() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.banned_until := NULL; RETURN NEW; END';"
+     "CREATE TRIGGER hul BEFORE UPDATE ON auth.users FOR EACH ROW EXECUTE FUNCTION public.hul()", "spærring")])
+def test_data_er_alt_eller_intet_og_uden_spaerring_kommer_intet_ind(pg, tomt, sql, tabel):
+    pg.sql("tomt", sql)
+    ud = zsh(pg, tomt, "tomt", "gendan maerk && gendan luk && gendan data")
+    assert ok(ud) == ["mærket", "standardrettigheder"] and "STOP data, kode " in ud and kode(ud)
+    assert "opdigtet" not in ud and "example.invalid" not in ud
+    assert pg.sql("tomt", "SELECT (SELECT count(*) FROM auth.users), to_regclass('public.person') IS NULL").stdout == "0|t\n"
 
 
+def test_databasens_egen_fejltekst_vises_ikke(pg, hjem, kopi, tmp_path):
+    fil = tmp_path / "fejl.sql"
+    fil.write_text("DO $$ BEGIN RAISE EXCEPTION 'hemmeligt navn' USING DETAIL = 'hemmelig detalje'; END $$;")
+    ud = zsh(pg, hjem, kopi, f"gendan koer-fil {fil}")
+    assert "STOP ændring, kode 3: ERROR:  P0001" in ud and "hemmelig" not in ud and kode(ud) == 3
+
+
+# --- databasen er ændret siden kopien ----------------------------------------------------------------------------------------
+def test_reglerne_venter_paa_aendringer_efter_kopien(pg, hjem, kopi, tmp_path):
+    (tmp_path / MAPPE).mkdir()
+    for navn in ("db.dump", "filer"):
+        (tmp_path / MAPPE / navn).symlink_to(hjem / MAPPE / navn)
+    indhold_ = json.loads((hjem / MAPPE / "indhold.json").read_text())
+    (tmp_path / MAPPE / "indhold.json").write_text(json.dumps(indhold_ | {"tid": "2026-12-23T03:00:00+00:00"}))
+    foer = indhold(pg, kopi)
+    ud = zsh(pg, tmp_path, kopi, "gendan regler")
+    assert "STOP AENDRINGER" in ud and kode(ud) and not ok(ud) and indhold(pg, kopi) == foer
+    assert "\n113. " in ud and "\n108. " not in ud and "\n112. " in ud  # samme dag tæller med
+    assert ok(zsh(pg, tmp_path, kopi, "gendan regler lagt-paa")) == ["regler"]
+
+
+def test_en_manglende_funktion_siges_hoejt(pg, hjem, kopi):
+    """Nogle mangler ses, når reglerne lægges på, andre først, når en gæst læser. Begge dele stopper."""
+    pg.sql(kopi, "ALTER FUNCTION public.person_gruppe_skjult RENAME TO vaek")
+    ud = zsh(pg, hjem, kopi, "gendan gaest")
+    assert "STOP gæstekontrol, kode 3\n" in ud and kode(ud) and not ok(ud)
+    pg.sql(kopi, "ALTER FUNCTION public.vaek RENAME TO person_gruppe_skjult; DROP FUNCTION public.red_set_feed_pin CASCADE")
+    foer = indhold(pg, kopi)
+    ud = zsh(pg, hjem, kopi, "gendan regler")
+    assert "STOP AELDRE_DATABASE" in ud and kode(ud) and not ok(ud) and indhold(pg, kopi) == foer
+
+
+# --- kopien, sammenligningen, nettet og oprydningen -----------------------------------------------------------------------------
 def test_en_oedelagt_kopi_kan_ikke_ligne_en_god(pg, tomt):
-    dump = tomt / "daa-udpak/db.dump"
-    raa = dump.read_bytes()
-    dump.unlink()
-    dump.write_bytes(raa[:-2000])
-    assert "da kopien blev taget" not in zsh(pg, tomt, "tomt", FOER[0])
-    dump.write_bytes(raa)
-    fejl = FOER[0].replace("tal fact public fact", "tal fact public fact --findes-ikke").replace('-t "$3"', '-t "$3" ${4-}')
-    ud = zsh(pg, tomt, "tomt", fejl)
-    assert "STOP fact" in ud
-    assert "person: " in ud and "media: " not in ud
+    u = tomt / MAPPE
+    raa = (u / "db.dump").read_bytes()
+    (u / "db.dump").unlink()
+    (u / "db.dump").write_bytes(raa[:-2000])
+    ud = zsh(pg, tomt, "tomt", "gendan tael", forbind=False)
+    assert "STOP KOPI" in ud and not ok(ud) and kode(ud)
+    (u / "db.dump").write_bytes(raa)
+    ud = zsh(pg, tomt, "tomt", "GENDAN_B=/findes/ikke", "gendan tael", forbind=False)
+    assert "STOP PROGRAM" in ud and not ok(ud) and kode(ud)
+    ud = zsh(pg, tomt, "tomt", "_g_raekker() { return 1 }", "gendan tael", forbind=False)
+    assert "STOP TAELLING: person kan ikke tælles" in ud and not ok(ud) and kode(ud)
+    data = json.loads((u / "indhold.json").read_text())
+    (u / "indhold.json").unlink()
+    for navn, ventet in (("fact", "STOP KOPI: fact var 999"), ("filer", "STOP KOPI: filer var 999")):
+        (u / "indhold.json").write_text(json.dumps(data | {"antal": data["antal"] | {navn: 999}}))
+        ud = zsh(pg, tomt, "tomt", "gendan tael", forbind=False)
+        assert ventet in ud and not ok(ud) and kode(ud)
+
+
+@pytest.mark.parametrize("fejl, ventet", [("diff() { return 2 }", "STOP DIFF"), ("awk() { return 1 }", "STOP DIFF"), ("_g_opbygning() { return 1 }", "STOP OPBYGNING")])
+def test_en_fejl_i_sammenligningen_ligner_ikke_nul(pg, hjem, kopi, fejl, ventet):
+    ud = zsh(pg, hjem, kopi, fejl, "gendan sammenlign")
+    assert ventet in ud and kode(ud) and "forskellige:" not in ud
+
+
+@pytest.mark.parametrize("skjulte, synlige, ventet", [("*/0", "0-0/13", "OK net: 0 skjulte, 13 afdøde"), ("0-0/2", "0-0/13", "skjulte: 2"), ("*/0", "*/0", "afdøde: 0"),
+                                                      ("", "0-0/13", "skjulte: intet svar"), ("*/0", "", "afdøde: "), ("*/*", "*/13", "skjulte: intet svar")])
+def test_netproeven(pg, hjem, skjulte, synlige, ventet):
+    curl = f"""curl() {{ local s="{synlige}"; [[ "$*" == *staged.is.true* ]] && s="{skjulte}"; [[ -z $s ]] && return 22; printf 'HTTP/2 200\\r\\ncontent-range: %s\\r\\n' "$s" }}"""
+    ud = zsh(pg, hjem, "ny", curl, "gendan net", ind="offentlig\n")
+    assert ventet in ud and (kode(ud) == 0) == ventet.startswith("OK") and ("SLÅ DATA API FRA" in ud) != ventet.startswith("OK")
+
+
+def test_billeder_faar_mappen_og_projektet_i_den_rigtige_orden(pg, hjem):
+    ud = zsh(pg, hjem, "ny", '_g_py() { echo "PY $@" }', "gendan billeder")
+    assert f"PY {VAERK}/laeg_op.py {hjem}/{MAPPE} {NY_ID}\n" in ud
+    assert "PY" not in zsh(pg, hjem, "ny", '_g_py() { echo "PY $@" }', "_g_rigtigt() { return 1 }", "gendan billeder")
+
+
+def test_udpak_laver_sin_egen_mappe_og_fjerner_den_igen_ved_fejl(pg, tmp_path):
+    ud = zsh(pg, tmp_path, "ny", '_g_sk() { echo "SK $1 $2"; touch "$3/db.dump" }', "gendan udpak daa-kopi-x.tar.age", 'echo "U $GENDAN_U"', forbind=False)
+    mappe, = tmp_path.glob("daa-gendan-*")
+    assert "SK udpak daa-kopi-x.tar.age" in ud and f"U {mappe}\n" in ud and mappe.stat().st_mode & 0o777 == 0o700
+    (mappe / "db.dump").unlink()
+    mappe.rmdir()
+    ud = zsh(pg, tmp_path, "ny", "_g_sk() { return 1 }", "gendan udpak x", forbind=False)
+    assert "STOP UDPAK" in ud and kode(ud) and not list(tmp_path.iterdir())
+
+
+def test_ryd_sletter_kun_egne_mapper_og_kun_naar_databasen_er_stoppet(pg, tmp_path):
+    """rm er en attrap, der flytter mappen, så prøven ikke sletter noget."""
+    egen, med_base = tmp_path / MAPPE, tmp_path / "daa-gendan-20260102-000000"
+    andre = [tmp_path / n for n in ("daa-udpak", "daa-gendan-noter", "daa-gendan-20260101-000000x", "vaek")]
+    for m in (egen, med_base / "klynge", *andre):
+        m.mkdir(parents=True)
+    (tmp_path / "daa-gendan-20260103-000000").symlink_to(andre[0])
+    rm = 'rm() { echo "RM $*"; mv "$3" "$HOME/vaek/" }'
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "pg_ctl").write_text('#!/bin/sh\ncase "$*" in *status) exit ${KOERER:-3};; esac\nexit 1\n')
+    (bin_ / "pg_ctl").chmod(0o755)
+    ud = zsh(pg, tmp_path, "ny", rm, f"GENDAN_B={bin_}", "gendan ryd", "k=$?", 'echo "[${PGPASSWORD-}${NY_ID-}${GENDAN_U-}]"', "(exit $k)", KOERER="0")
+    assert "STOP DATABASE" in ud and kode(ud) and "OK ryd" not in ud and "[]" in ud
+    assert med_base.exists() and not egen.exists() and ud.count("RM ") == 1
+    ud = zsh(pg, tmp_path, "ny", rm, f"GENDAN_B={bin_}", "gendan ryd")
+    assert ok(ud) == ["slettet", "ryd"] and not med_base.exists() and all(m.exists() for m in andre)
+    egen.mkdir()
+    ud = zsh(pg, tmp_path, "ny", "rm() { return 1 }", "gendan ryd")
+    assert "STOP RESTER" in ud and kode(ud) and "OK ryd" not in ud
+
+
+def test_ejerens_genveje_kommer_ikke_med(pg, hjem):
+    ud = zsh(pg, hjem, "ny", "alias rm='echo genvej'", f"source {VAERK}/gendan.zsh", "which _g_ryd", "[[ -o aliases ]] && echo til", forbind=False)
+    assert "rm -rf --" in ud and "genvej" not in ud and "\ntil\n" in ud
 
 
 def test_alle_kommandoer_i_vejledningen_er_gyldig_zsh():
     for blok in blokke("# Gendan siden", "| Projektet slettet, mapper slettet"):
         assert "#" not in blok  # et # er ikke en kommentar i et interaktivt vindue
-        assert subprocess.run(["/bin/zsh", "-f", "-n"], input=blok, text=True, capture_output=True).returncode == 0, blok
+        assert subprocess.run(["/bin/zsh", "-f", "-n"], input=blok.replace("<fil>", "fil"), text=True, capture_output=True).returncode == 0, blok
