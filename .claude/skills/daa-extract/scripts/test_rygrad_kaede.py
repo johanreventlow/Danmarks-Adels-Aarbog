@@ -2678,3 +2678,10 @@ def test_samme_person_som_en_skjult_person_stopper_foer_hovedgodkendelsen_fryses
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_MAALPERSON_SKJULT") and "202" in res["fejl"], res
     assert not (_frossen(tmp_path) / "01-godkendelse.json").exists() and not runner.kald
     assert m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] == "venter_paa_autorisation"   # personen er gjort synlig
+
+
+@pytest.mark.parametrize("fil,kald", [("rygrad_daekning.sql", "red_import_daekning("), ("rygrad_skrevet.sql", "red_import_skrevet(")])
+def test_daekningen_beregnes_uden_indlejrede_loekker(fil, kald):
+    """Øvelsen på en kopi af prod: med planlæggerens egen plan tog dækningen 27-95 s af prods 120 s. Indstillingen skal stå i transaktionen, før kaldet."""
+    sql = "\n".join(l for l in (rc.HER / fil).read_text(encoding="utf-8").splitlines() if not l.startswith("--"))
+    assert sql.index("BEGIN") < sql.index("SET LOCAL enable_nestloop = off;") < sql.index("FROM public." + kald if "daekning(" in kald else "SELECT public." + kald)
