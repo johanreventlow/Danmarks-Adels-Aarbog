@@ -36,8 +36,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import termios
 import time
+import traceback
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -202,13 +204,29 @@ class Importstart:
     def __init__(self, maal: str, forventet: "dict | None", privat: Path, maaling: "Path | None" = None):
         self.prod, self.base = maal == "prod", None if maal == "prod" else maal.split(":", 1)[1]
         self.f, self.maaling = forventet, maaling
-        self.rod = privat / ("prod" if self.prod else f"lokal-{self.base}")
-        self.kilder, self.log, self.k1, self.k2 = self.rod / "kilder", self.rod / "log", self.rod / "fase1", self.rod / "fase2"
+        self.brug_rod(privat / ("prod" if self.prod else f"lokal-{self.base}"))
         self.lokalflag = [] if self.prod else ["--lokal-kopi"]
         self.env: dict = {}
         self.maal: dict = {}
         self.ja: "tuple | None" = None   # et ja, der venter på en ny kontrol (skriv_trin)
         self.maalt: dict = {}
+
+    def brug_rod(self, rod: Path) -> None:
+        self.rod, self.kilder, self.log, self.k1, self.k2 = rod, rod / "kilder", rod / "log", rod / "fase1", rod / "fase2"
+
+    def aabn_rod(self, tilbage: bool) -> Any:
+        """Låsefilen i den private mappe. Kan mappen ikke skrives, kører vejen tilbage videre i en ny midlertidig mappe; alt andet stopper."""
+        for sidste in (False, True):
+            try:
+                self.log.mkdir(parents=True, exist_ok=True, mode=0o700)
+                for m in (self.rod, self.log):
+                    with tempfile.TemporaryFile(dir=m) as f:
+                        f.write(b"x")
+                return open(self.rod / "laas", "w")
+            except OSError as fejl:
+                krav(tilbage and not sidste, "IMPSTART_PRIVAT_MAPPE", f"den private mappe kan ikke skrives ({type(fejl).__name__}); intet er ændret")
+                self.brug_rod(Path(tempfile.mkdtemp(prefix="7b-importstart-")))
+                self.advar(f"den private mappe kan ikke skrives; der fortsættes, og logge og filer ligger i {self.rod}")
 
     # --- underprocesser -------------------------------------------------------------------------------------------------
     def koer(self, navn: str, argv: list, *, ok: tuple = (0,), env: "dict | None" = None) -> subprocess.CompletedProcess:
@@ -826,8 +844,7 @@ def main(argv: "list[str] | None" = None) -> int:
             i.tjek_vagter()
         if a.skriv_maaling and a.skriv_maaling.exists():
             i.maalt = laes(a.skriv_maaling)["trin"]
-        i.log.mkdir(parents=True, exist_ok=True, mode=0o700)
-        laas = open(i.rod / "laas", "w")
+        laas = i.aabn_rod(a.trin in TILBAGE)
         try:
             fcntl.flock(laas, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -850,6 +867,10 @@ def main(argv: "list[str] | None" = None) -> int:
         return 1
     except KeyboardInterrupt:
         print("STOP IMPSTART_AFBRUDT: kør --status og derefter samme trin igen; det, der er skrevet, skrives ikke to gange", file=sys.stderr)
+        return 1
+    except Exception as fejl:   # kun fejlens art og stedet i koden: beskeden kan rumme data
+        sted = next((f"{Path(r.filename).name}:{r.lineno}" for r in reversed(traceback.extract_tb(fejl.__traceback__)) if Path(r.filename).parent in (HER, S)), "ukendt sted")
+        print(f"STOP IMPSTART_UVENTET: {type(fejl).__name__} i {sted}. Kør --status, og derefter samme trin igen; sker det igen, så stop, og vis linjen", file=sys.stderr)
         return 1
     finally:
         if a.skriv_maaling and i is not None and i.kilder.is_dir():

@@ -511,6 +511,49 @@ def test_vejen_tilbage_koerer_uden_den_private_mappe(hjem, monkeypatch, capsys, 
     assert kald[-1] in ("skjul-skriv", "fortryd") and "BEMÆRK statistikken" in ud.err and "BEMÆRK der er 2 redaktører" in ud.err
 
 
+@pytest.mark.parametrize("skjult", ["rod", "log", "privat"])
+def test_skjul_falder_ikke_paa_en_privat_mappe_der_ikke_kan_skrives(hjem, monkeypatch, capsys, skjult):
+    """Alt undtagen underprogrammerne er ægte: låsefil, maal.json, logge, manifest og autorisation skal kunne lægges et andet sted."""
+    rod = hjem / "privat/7b-importstart/lokal-kopi"
+    (rod / "log").mkdir(parents=True)
+    laast = {"rod": rod, "log": rod / "log", "privat": hjem / "privat"}[skjult]
+    if skjult == "privat":
+        monkeypatch.setenv("IMPSTART_PRIVAT_ROD", str(hjem / "privat/findes-ikke"))
+    else:
+        monkeypatch.setenv("IMPSTART_PRIVAT_ROD", str(hjem / "privat"))
+    monkeypatch.setattr(ims.tempfile, "tempdir", str(hjem))
+    monkeypatch.setattr(ims.lk, "lokalt_miljoe", lambda env: dict(env))
+    st = status("publiceret", **SYNLIG)
+
+    def run(argv, **kw):
+        ud = "{}"
+        if "--ud" in argv:
+            Path(argv[argv.index("--ud") + 1]).write_text(json.dumps({"id": IMP}))
+        elif argv[0] == "psql":
+            ud = json.dumps(MAAL if argv[-1].endswith("maal.sql") else st)
+        elif "--apply" in argv:
+            st.update(status("skjult igen"))
+        return ims.subprocess.CompletedProcess(argv, 0, ud, "")
+    monkeypatch.setattr(ims.subprocess, "run", run)
+    laast.chmod(0o500)
+    try:
+        assert ims.main(["lokal:kopi", "--status"]) == 1   # alt andet end vejen tilbage stopper
+        assert "STOP IMPSTART_PRIVAT_MAPPE" in capsys.readouterr().err
+        assert ims.main(["lokal:kopi", "skjul", "--jeg-mener-det"]) == 0
+    finally:
+        laast.chmod(0o700)
+    ud = capsys.readouterr()
+    assert "OK skjul" in ud.out and "BEMÆRK den private mappe kan ikke skrives" in ud.err
+
+
+def test_en_uventet_fejl_giver_en_stoplinje_uden_data(hjem, monkeypatch, capsys):
+    monkeypatch.setenv("IMPSTART_PRIVAT_ROD", str(hjem))
+    monkeypatch.setattr(ims.Importstart, "forbind", lambda self, tilbage=False: {}["Opdigtet Navn"])
+    assert ims.main(["lokal:kopi", "--status"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("STOP IMPSTART_UVENTET: KeyError i ") and "Opdigtet" not in err and "Traceback" not in err
+
+
 def test_vejen_tilbage_i_forkert_privat_mappe_advarer_men_andre_trin_stopper(tmp_path, monkeypatch, capsys):
     a = Attrap(tmp_path)
     monkeypatch.setattr(ims.lk, "lokalt_miljoe", lambda env: dict(env))
