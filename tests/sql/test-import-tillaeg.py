@@ -712,8 +712,8 @@ def staar_paa(db, *personer):
 
 
 def par(k, barn, foraelder, klausul=2):
-    """Et godkendt forældrepar af forælderens klausul »En datter.«, som krydstjekket ville give det."""
-    fra, til = psql(k.db, f"SELECT char_from||' '||char_to FROM private.source_observation WHERE id='{k.poster[foraelder]['clauses'][klausul]}'").split()
+    """Et godkendt forældrepar af »En datter« i forælderens klausul »En datter.«, som krydstjekket ville give det; spændet er målt i postens tekst (#864)."""
+    fra, til = psql(k.db, f"SELECT post_char_from||' '||post_char_to-1 FROM private.source_observation WHERE id='{k.poster[foraelder]['clauses'][klausul]}'").split()
     return {"art": "foraeldre_par", "noegle": f"{k.poster[barn]['key']}:{k.poster[foraelder]['key']}", "vaerdi": {
         "input_sha256": "a" * 64, "konfidens": "sikker", "kuld": None, "klausuler": [{"occurrence_key": k.poster[foraelder]["occurrence_key"], "char_from": int(fra),
             "char_to": int(til), "ref": {"count": 1, "gen_local": None, "gen_through": None, "nr_from": None, "nr_to": None, "section": None, "sex": "kvinde",
