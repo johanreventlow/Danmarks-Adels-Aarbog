@@ -180,6 +180,7 @@ Går alt godt, hører du ingenting. Ellers:
 | »… bruger ikke samme udgave som main, eller den er skadet« | Som regel: værktøjet er ændret, siden du installerede det. Kopierne tages stadig, men med den gamle udgave. | Kør `installer` igen. |
 | »Den faste kørsel er ikke i orden: …« | Udgaven eller en af de to opgaver mangler. | Kør `installer` igen. |
 | Et vindue: »Sikkerhedskopien kan ikke starte« | Værktøjet kom slet ikke i gang, fx fordi Python eller den installerede udgave mangler. | Kør `installer` igen; mangler Python, siger den det. |
+| »… og advarslen kunne ikke vises« | En tidligere kørsel kunne ikke starte, og Mac'en ville heller ikke vise vinduet om det. | Kør `status`, og kør `installer` igen, hvis den nævner den faste kørsel. |
 | »En anden kørsel er i gang netop nu« | Den nyeste kopi er gammel, men en ny er måske på vej. | Intet, medmindre vinduet kommer igen ved næste tjek. Så hænger kørslen: genstart Mac'en. |
 
 **Mens en kopi venter på dit ja, tager den faste kørsel ingen nye**, heller ikke om onsdagen; i stedet kommer vinduet igen. Kører du selv
@@ -222,11 +223,12 @@ beskeder for scripts), og kør `installer` igen.
 emne, når du installerer. Se, hvilket navn opgaverne står under (det kan være et programnavn som `env` eller `sh`), og skriv det ned.
 **Slår du det fra dér, kommer der hverken kopi eller besked**, og værktøjet kan ikke selv opdage det.
 
-Lykkes prøven ikke, bliver intet ændret, og en tidligere installation kører videre. Det samme gælder, hvis du afbryder den undervejs:
-kør `installer` igen. Første tjek går i gang med det samme; er din
+Lykkes prøven ikke, bliver intet ændret, og en tidligere installation kører videre. Bliver `installer` afbrudt undervejs, så kør den
+igen; den gør resten færdig. Står der **`BEMÆRK STOPPET`**, er den faste kørsel gået i stå, også den gamle: genstart Mac'en, kør
+`installer` igen, og se efter med `status`. Første tjek går i gang med det samme; er din
 nyeste kopi over 7 dage, tager det en ny med det samme.
 
-`installer` lægger en fast udgave af værktøjet i `~/.private/sikkerhedskopi/udgaver`; `app` er en genvej til den, der er i brug. Så det er ligegyldigt, hvilken gren dit repo står
+`installer` lægger en fast udgave af værktøjet i `~/.private/sikkerhedskopi/udgaver`; `app` er en genvej til den, der er i brug, og den forrige bliver liggende til næste gang. Så det er ligegyldigt, hvilken gren dit repo står
 på bagefter. Kør samme kommandoer igen, når du får besked om en ny udgave.
 
 ### Se, om den kører
@@ -242,7 +244,9 @@ tallene også, når en kopi venter på `godkend`. Loggene rummer ingen persondat
 
 ### Fremkald én fejl, så du ved, at beskeden kommer
 
-Gør det én gang efter den første installation. Du skjuler serverens indstillinger et øjeblik, så tjekket ikke kan begynde:
+Gør det én gang efter den første installation. **Vent først, til det første tjek er færdigt:** den sidste linje i `tjek.log` (se ovenfor) skal
+være `OK tjek`. Ellers sker der ingenting, for Mac'en starter ikke et tjek til, mens det første kører. Tager det en kopi, kan det vare
+længe. Du skjuler serverens indstillinger et øjeblik, så tjekket ikke kan begynde:
 
 ```bash
 mv ~/.private/sftp-dump.env ~/.private/sftp-dump.env.skjult
@@ -278,6 +282,7 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | Kode | Hvad det betyder | Hvad du gør |
 |---|---|---|
 | `AFBRUDT` | Kørslen blev stoppet (Ctrl-C eller lukket vindue). | Kør igen. |
+| `APP` | (`installer`, `afinstaller`) Der ligger noget med navnet `app` i `~/.private/sikkerhedskopi`, som `installer` ikke selv har lavet. Det bliver ikke rørt. | Flyt det et andet sted hen, og kør kommandoen igen. |
 | `AGE_OPSAETNING` | En testindstilling for nøglen mangler. Sker kun i testtilstand. | Fjern `SIKKERHEDSKOPI_TEST` og `SIKKERHEDSKOPI_ROD` fra Terminalen (åbn et nyt vindue). |
 | `BESKED` | (`proeve`, en del af `installer`) Mac'en ville ikke vise en besked. | Kør `installer` igen. Bliver det ved, så giv Claude linjen. |
 | `CAFFEINATE` | Scriptet kunne ikke holde Mac'en vågen. | Prøv igen. |
@@ -305,7 +310,7 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `KVITTERING_FALSK` | (`udpak`) Kvitteringens segl passer ikke. Enten er kopien eller kvitteringen ændret på serveren, eller også er nøglefilen en anden end den, kopien blev taget med. Intet er hentet eller låst op. | Tjek, at `~/.private/age/daa-dump.key` er den rigtige. Er den det, så **brug ikke kopien**: vælg en anden, og giv Claude besked. |
 | `KVITTERING_UENIG` | Mac og server er uenige om kopiens indhold. Noget er ændret. | Brug ikke den kopi. Vælg en anden, og giv Claude besked. |
 | `LAAST` | En anden kørsel er i gang. | Vent, til den er færdig. |
-| `LAUNCHD` | (`installer`, `afinstaller`) Mac'en ville ikke tage imod eller slippe en opgave. Ved `installer` står der en `BEMÆRK`-linje før: `UAENDRET` (den tidligere kørsel er i brug igen) eller `FJERNET` (der er ingen fast kørsel). Står der ingen, er intet ændret. | Kør kommandoen igen. Hjælper det ikke, så genstart Mac'en først. Se efter med `status`. |
+| `LAUNCHD` | (`installer`, `afinstaller`) Mac'en ville ikke tage imod eller slippe en opgave. Ved `installer` står der en `BEMÆRK`-linje før: `UAENDRET` (den tidligere kørsel er i brug igen, og det er kontrolleret), `STOPPET` (den er helt eller delvist gået i stå) eller `FJERNET` (der er ingen fast kørsel). Står der ingen, er intet ændret. | Ved `STOPPET`: genstart Mac'en, og kør `installer` igen. Ellers: kør kommandoen igen, og genstart Mac'en først, hvis det ikke hjælper. Se efter med `status`. |
 | `MANGLER` | (loggen) Den installerede udgave kunne ikke startes. | Kør `installer` igen. |
 | `MAPPE_I_REPO` | Du ville pakke ud inde i et git-repo, hvor data kunne blive delt. | Vælg en mappe uden for repoet, fx `"$HOME/daa-udpak"`. |
 | `MAPPE_I_ROD` | Du ville pakke ud i sikkerhedskopiens egen mappe. | Vælg en anden mappe. |
@@ -325,7 +330,7 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `SFTP` | Serveren kan ikke nås eller afviser. Tallet efter `sluttede med kode` siger hvor: **`255`** er forbindelsen (net, login eller ukendt vært), **`1`** er selve filen eller mappen på serveren (mappen findes ikke, manglende rettighed eller ingen plads). | `255`: se »Årsagen sidst i linjen«, tjek nettet og punkt 4 under »Før den første kopi«. `1`: tjek `SFTP_DIR`, rettighederne og pladsen i serverens kontrolpanel. |
 | `SFTP_NOEGLE` | (`installer`) Serveren afviste login. Den faste kørsel kan ikke taste en adgangskode, så nøglen skal kunne bruges uden. | Lav en nøgle uden adgangskode, se »Sæt den op«. Har den ingen, så tjek `SFTP_USER`, `SFTP_KEY` og nøglen i serverens kontrolpanel. |
 | `SFTP_OPSAETNING` | En `SFTP_`-linje mangler eller er skrevet forkert. | Ret den linje, teksten nævner. |
-| `SKADET` | Værktøjets egne filer er skadet eller mangler. | Kør `installer` igen (fra et rent checkout af main). |
+| `SKADET` | Værktøjets egne filer er skadet, afkortet eller mangler. | Kør `installer` igen (fra et rent checkout af main). |
 | `SLETTEREGEL` | En sikring slog til: oprydningen ville have fjernet den nyeste kopi. Den nye kopi er gemt, og intet er slettet. | Giv Claude linjen, før du tager flere kopier. |
 | `STOERRELSE` | Kopien mangler eller har forkert størrelse, så den kan ikke godkendes. | Tag en ny kopi. |
 | `STORAGE_HENT` | Et billede kunne ikke hentes. | Kør igen. |
@@ -360,6 +365,7 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 |---|---|---|
 | `BESKED_FEJLEDE` | (loggen) En besked kunne ikke vises på skærmen. | Tjek notifikationer i Systemindstillinger. |
 | `BYTE_SIZE` | Så mange billeder har en anden størrelse end den, databasen har noteret. Kopien tages alligevel. | Giv Claude tallet. |
+| `DIALOG_FEJLEDE` | (`status`, loggen) Værktøjet kunne ikke starte, og Mac'en ville heller ikke vise vinduet om det. Næste tjek siger det på skærmen og fjerner linjen. | Se i loggen hvorfor, og kør `installer` igen. |
 | `FAST_KOERSEL` | (`status`) Den installerede udgave eller en af opgaverne mangler, eller Mac'en ville ikke svare på det. Der tages måske ingen faste kopier. | Kør `installer` igen. |
 | `FJERNET` | (`installer`) Den første opsætning gik galt til sidst, og opgaverne er fjernet igen. Der tages ingen faste kopier. | Se `STOP`-linjen, og kør `installer` igen. |
 | `FORRIGE` | (`kopi`, der stopper, og `godkend`) Den forrige gode kopi, hvis tal vises til sammenligning. | Sammenlign. |
@@ -379,9 +385,10 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `MANGLER_STEGET` | Der mangler flere billeder end sidst. | Undersøg straks: en ældre kopi kan stadig have filerne. |
 | `MAPPE_RETTIGHEDER` | Mappen på serveren er oprettet, men serveren ville ikke lukke den for andre brugere. Kopierne er stadig krypterede. | Sæt rettigheden til 700 i serverens kontrolpanel, hvis det kan lade sig gøre. |
 | `OPRYDNING` | (`kopi`) Den nye kopi er god, men gamle kunne ikke ryddes væk. (`installer`) Noget midlertidigt blev liggende. | Intet; næste kørsel prøver igen. |
-| `SERVER` | Serveren kan ikke nås; koden bagefter siger hvorfor. | Se `STOP`-tabellen. |
+| `SERVER` | Serveren kan ikke nås; koden bagefter siger hvorfor. **`SERVER: TID`** betyder, at den ikke svarede inden for 5 minutter; det handler ikke om en kopi, der blev stoppet. | Ved `TID`: intet, tjekket spørger igen næste gang. Står den der flere gange i træk, så tjek nettet og serverens kontrolpanel. Ellers: se `STOP`-tabellen. |
 | `START` | (loggen) Hvornår kørslen begyndte, i UTC. | Intet. |
-| `UAENDRET` | (`installer`) Mac'en ville ikke have de nye opgaver, og den forrige udgave er i brug igen. | Se `STOP`-linjen, og kør `installer` igen. |
+| `STOPPET` | (`installer`) Mac'en ville hverken have de nye opgaver eller tage de gamle tilbage, eller det kan ikke ses. **Der tages måske ingen faste kopier, og der kommer måske ingen besked.** | Genstart Mac'en, kør `installer` igen, og se efter med `status`. |
+| `UAENDRET` | (`installer`) Mac'en ville ikke have de nye opgaver. Den forrige udgave er i brug igen, og begge opgaver er kontrolleret. | Se `STOP`-linjen, og kør `installer` igen. |
 | `UKRYPTERET` | (`udpak`) Mappen rummer ukrypterede data. | Slet den bagefter. |
 | `VENTER_PAA_NETTET` | Databasen, billedlageret eller serveren svarer ikke endnu. Der prøves igen i højst 5 minutter. | Vent. |
 
