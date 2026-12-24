@@ -16,9 +16,14 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 - Arbejdet ligger på en egen gren oven på en kopi af PR #872 (projektejerens ja 2026-12-24). 7b-sessionens gren og import røres ikke, og intet
   merges uden et særskilt ja. Ændres #872, hentes den ind igen.
 - Koden nævner hverken slægt eller udgave. Formen hedder `flok`, sprogformen `klassisk`.
-- De filer, som faktaudtrækkets manifest binder (`build_claude_manifest.KODEFILER`), ændres først, når udtrækket er kørt. Derefter bygges
-  det endelige manifest om; svarene genbruges (`genbind_svar.py`).
+- Grenen lever i sin egen worktree og kommer ikke i main, før 7b er kørt: `reimport_profile.py` og `build_import_manifest.py` er med i 7b's
+  kode-hash, så en ændring på main får 7b's runner til at afvise sit eget manifest. Faktaudtrækket køres fra klargøringsgrenen og påvirkes ikke.
+- 7b's bytes: ingen ny standardværdi skrives ind i en profil, et manifest eller en eksport. En ny nøgle findes kun, når profilen har valgt den.
+  `KORT_VALG`, `OPERATIONSKLASSE` og trinlisten udvides kun gennem valget, og en gammel henvisning får aldrig `form`.
+- Trinnenes filnavne er nummererede (`f"{nr:02d}-{navn}.json"`). Et nyt trin får derfor et fast navn uden for rækken og må ikke flytte de andre.
 - Alle tests bruger opdigtede poster. De 6 poster, der kan handle om nulevende, vises kun som antal og postnøgle.
+- Kædemappen for en kilde med mulige nulevende rummer håndens tekst (`runner_output`, godkendelsens payload, `sidste-fejl.txt`, kortfiler). Den
+  ligger under `work_1948_bardenfleth/kaede/`, 0700, og læses aldrig af en model; status hentes kun gennem driverens tal.
 - 7b's tests skal være grønne uden ændret facit. Nye tal får egne tests.
 - Ingen kommando må kunne nå prod: baser oprettes i egne engangsklynger, og arvede `PG*` fjernes.
 
@@ -34,86 +39,108 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 
 ### Opgave 1: Gren, profiler og validator
 
-**Files:** Modify `scripts/reimport_profile.py`, `scripts/prepare_import_chain.py`; Test `test_reimport_profile.py`
+**Files:** Modify `scripts/reimport_profile.py` (287-296, 398, 455, 493, 522), `scripts/prepare_import_chain.py` (255-266); Test `test_reimport_profile.py`
 
-**Produces:** Profilen kan bære det, udkastets `validate_reimport_writer_config` tillader, med samme regler som serveren.
+**Produces:** Profilen kan bære det, udkastets `validate_reimport_writer_config` tillader, med samme regler som serveren. Opdelingens form vælges i
+`prepare_import_chain`; `segment.py` røres ikke, for den er med i udtrækkets kode-hash.
 
-- [ ] Flet kopien af #872 ind på `feat/klassisk-importvaerktoejer`, og kør begge siders tests.
+- [ ] Ny worktree, gren `feat/klassisk-importvaerktoejer`; flet klargøringsgrenen og #872 ind, og kør begge siders tests før første ændring.
 - [ ] `writer_config` får valgfri `doedsregel_version` (kun `2`, kræver `doedsgraense` og `uafklarede_forslag` eller `forslag_ophav`), `kan_leve`,
   `uafklarede_forslag`, `mor_af_overskrift` (kun `true`) og `forslag_ophav` (kun serverens værdi). Hver ugyldig kombination i SQL-testens gruppe
   `profil` har en Python-række med samme udfald.
 - [ ] `rendition_kind = "ocr_text"` kræver `kilde_sha256` for den korrekturlæste tekst og sider, og afviser PDF-felterne. `pdf_text_layer` er uændret.
-- [ ] Relationsprofilen får valgfri `vielsesform` (`klassisk`).
-- [ ] `--fortolkningsprofil` slår også op i `extraction-profiles-claude.json`, hvor 1948-formens klausulregler ligger.
+- [ ] `--fortolkningsprofil` slår op med `claude_profil.load_profile`, når id'et står i `extraction-profiles-claude.json`; klausulreglerne kommer fra
+  `klausulregler-klassisk.json`.
+- [ ] Facit for »uændret«: 7b's profiler og manifester bygget før og efter er byte-ens.
 
-### Opgave 2: S4 for flokformen
+### Opgave 2: Rækken i `relation_persona_profile`
 
-**Files:** Create `scripts/flok_s4.py`, `test_flok_s4.py`; Modify `segment.py` (registrering af formen), `prepare_import_chain.build_preview`
+**Files:** Create `tools/ny-udgave/opret-relationsprofil.sql`; Modify `udvaelg_familie.sql`, `build_import_manifest.py`; Test i gruppen `vielsesform`
 
-**Produces:** `flok_s4.build_preview(*, verificeret, indledning, resultat, source_evidence_manifest, header_profile, structure_profiles) -> dict`
-i samme form som `build_creation_preview.build_preview`.
+**Produces:** Kildens `vielsesform` findes ét sted, databasen. Udvælgerne giver den videre, og Python læser den derfra, aldrig fra en profilfil
+(den har ingen nøgle i serverens lukkede liste).
 
-- [ ] Overskrifter: linje, slægtled, flok (som `header_kuld`) og ægteskab, hver med positioner i kildeteksten. Overskrifterne findes på de
-  linjenumre, opdeleren selv har brugt; de læses ikke igen med en anden regel.
-- [ ] Placering: `entry_code` = bogens linjekode, `printed_number` = trykt nummer eller null (`4a`/`4b` ved dublet), `generation_local`, `kuld_label` = flok,
-  `section_path` med ægteskabsoverskriften, når den gælder barnet.
-- [ ] Ældre slægtsfølge: linjen `I` med den udpegede sætning som overskrift og ét slægtled pr. post.
-- [ ] Kontrol: hver placering skal være enig med opdelerens adresse, og hvert udsnit af kildeteksten skal være postens tekst.
+- [ ] Scriptet opretter rækken én gang, kan køres igen og afviser et andet indhold, som `opret-kilde.sql`.
+- [ ] Udvælgeren giver `vielsesform` og `overskrift` med, kun når formen er `klassisk`.
 
-### Opgave 3: Dødsregel 2 og »kan leve«
+### Opgave 3: Forhåndsvisningen for flokformen (S4)
 
-**Files:** Modify `build_import_manifest.py` (`doedsgrundlag`, `dispositioner_fra_pakke`), `udvaelg_godkendelse.sql`, `udvaelg_person_from_persona.sql`, `run_import_chain.KORT_VALG`, `kort_ark.py`/`.html`
+`flok_s4.py` er bygget (klargøringsgrenen). Her kobles den på.
 
-- [ ] `doedsgrundlag_v2(persona_key, aarstal, foedselsaar, bekraeftet_doed, graense)` giver samme JSON som `private.person_from_persona_grundlag_v2`;
-  de syv rækker i `tests/fixtures/doedsregel-v2.json` læses af begge.
+**Files:** Modify `prepare_import_chain.build_preview`, `krydstjek_placering.py`
+
+- [ ] Er opdelingens form `flok`, kaldes `flok_s4.build_preview`; ellers den nuværende. Placeringerne er enige med opdelerens adresse.
+
+### Opgave 4: Dødsregel 2, »kan leve« og kortet uden bogtekst
+
+**Files:** Modify `build_import_manifest.py` (`_doedsgrundlag_ens` 1475-1480, `tillaeg_dispositioner` 1737, kortet 1581, 562, 1210, 1242, 1265),
+`udvaelg_godkendelse.sql`, `udvaelg_person_from_persona.sql`, `udvaelg_spouse_create.sql` (31), `udvaelg_tillaeg.sql` (76), `run_import_chain.KORT_VALG`,
+`kandidatgate.py` (49), `kort_ark.py`/`.html`
+
+- [ ] `klassiske_regler.doedsgrundlag_v2` bruges, når profilen har valgt version 2, for hovedpersoner **og** ægtefæller, også i tillægget. Rækkerne i
+  `tests/fixtures/doedsregel-v2.json` læses allerede af begge sider.
+- [ ] Udvælgerne giver fødselsår og bekræftet dødsfaktum med fra `private.doedsgrundlag_for_persona`; Python regner ikke selv, hvem der er bekræftet.
 - [ ] Kortet får svaret `kan_leve` kun med profilvalget. »Nej« er stadig »opret ikke«. Uden valget er arket byte for byte det samme.
-- [ ] For de 6 viser kortet kun postnøglen.
+- [ ] Ny kortform for poster på listen over udelukkede: kun postnøgle og side, ingen tekst, og ingen fejl, fordi teksten mangler. Kæden får listen som
+  argument, og en post på den kan aldrig få et almindeligt kort. Test: en opdigtet posts navn, år og sted findes hverken i ark, kortfil, konsol eller log.
+- [ ] Et kort, hvis ægtefællestykke eller ægteskabsoverskrift nævner en mulig nulevende, følger samme form.
 
-### Opgave 4: Forslag med krydstjek og et menneskes læsning
+### Opgave 5: Forslag fra to profiler, krydstjek og et menneskes læsning
 
-**Files:** Modify `build_import_proposal_manifest.py`, `prepare_import_chain.freeze_s3`
+**Files:** Modify `build_import_proposal_manifest.py`, `prepare_import_chain.py` (`s3_profile_files` 112-118, `freeze_s3` 186 og 195-196),
+`run_import_chain.py` (`S3_PROFILER` 127, `_registrerede_s3_profiler` 562-594, `_s3_replay` 597-636)
 
 - [ ] Med `uafklarede_forslag` får hver fødsels-, døds- og begravelsesoplysning `uafklaret` true/false fra `livskrydstjek`; mangler svaret, stopper byggeren.
-- [ ] S3 kan have to forslagsprofiler for personposter: modellens og håndens. Hver post hører til præcis én; de udelukkede kun til håndens.
+- [ ] S3 kan have to forslagsprofiler for personposter: modellens og håndens. Alle fem steder ovenfor kender begge, og 7b's ene profil giver samme
+  bytes som før. Hver post hører til præcis én; de udelukkede kun til håndens.
+- [ ] Kravet `valgregel == "to-terra-sol"` gælder modellens profil; håndens har `forslag_ophav`.
 - [ ] Konsol og fejl viser aldrig håndens tekst.
 
-### Opgave 5: Vielser, mor pr. barn og konfidens
+### Opgave 6: Vielser, mor pr. barn og konfidens
 
-**Files:** Modify `build_import_manifest.py`, `relation_persona`-tilkoblingen, `udvaelg_familie.sql`, `udvaelg_godkendelse.sql`; fixturer for tvillingerne
+**Files:** Modify `build_import_manifest.py`, `udvaelg_familie.sql`, `udvaelg_godkendelse.sql`
 
-- [ ] `aegteskab_markoerer_klassisk` og `book_ordinal_klassisk` med samme facit som SQL-funktionerne; formen kommer fra relationsprofilen.
+- [ ] `klassiske_regler` (tvillingerne, med fælles eksempler) kaldes med sen import, når udvælgeren siger `klassisk`: tælling, bogens nummer, overskrift, mor.
 - [ ] Navnereglen `relation_persona_klassisk` vælges af samme felt; »ukendt« giver et kort, aldrig et gæt.
-- [ ] Barnets overskrift (observation og nummer) følger med eksporten, og `barn_ordinal_af_overskrift` har en tvilling i Python med fælles fixture.
+- [ ] Barnets overskrift følger med eksporten, kun ved valget.
 - [ ] Dispositionen for en vielses konfidens (`sandsynlig`/`formodet`) kan komme fra afgørelsespakken.
 
-### Opgave 6: Børnehenvisning til en flok og erklærede par
+### Opgave 7: Børnehenvisning til en flok og erklærede par
 
-**Files:** Modify `foraeldre_par_eksport.sql`, `foraeldre_par.py`, `run_import_chain._ref_gyldig`, `krydstjek_placering.py`
+**Files:** Modify `foraeldre_par_eksport.sql`, `foraeldre_par.py` (94, 139), `byg_godkendelse_input.py`
 
-- [ ] Med flokformen er børnene alle poster i den nævnte flok i næste slægtled i samme linje. Navnesporet er slået fra. `ref` er udkastets form med
-  `"form":"flok"` og `count: null`.
-- [ ] »?« giver `formodet`. En flok uden forælder, eller med to, er et kort.
-- [ ] Den ældre følge erklæres som par i profilen og får `sandsynlig`.
+- [ ] Med flokformen er børnene alle poster i den nævnte flok i næste slægtled i samme linje, også når henvisningen ingen numre har (linje 94 kasserer den
+  i dag). Navnesporet er slået fra. `ref` er udkastets form med `"form":"flok"` og `count: null`. `_ref_gyldig` tåler den allerede og røres ikke.
+- [ ] »?« giver `formodet` med flokformen (i dag `sandsynlig`). En flok uden forælder, eller med to, er et kort.
+- [ ] Et erklæret par i afgørelsespakken nævner barn, forælder, konfidens og 1-20 klausuler hos forælderen, som serveren kræver
+  (`schema.sql:35182`, `35489-35494`). Par på tværs af linjer er tilladt, når de er erklæret; reglen søger stadig kun i egen linje.
 - [ ] Facit: forældrene er de samme som `segment_flok`'s egne.
 
-### Opgave 7: Samme person
+### Opgave 8: Samme person
 
-**Files:** Modify `build_import_manifest.py`, `run_import_chain.py`, `kort_ark.py`; Create `udvaelg_samme_som.sql`
+**Files:** Modify `build_import_manifest.py` (1838-1936: `TILLADTE_TAELLINGER`, `OPERATIONSKLASSE`, `NOEGLEKONTRAKT`, `_element_id`), `run_import_chain.py`
+(1111, 1271), `kort_ark.py`, `apply_reimport_helpers.R` (134-170, 296-333, 340-346, 416, 532-541); Create `udvaelg_samme_som.sql`
 
-- [ ] Dispositionen `samme_person` fra afgørelsespakken (`post` eller `person`), kortsvaret »ny række, samme person«, og et trin i driveren lige efter
-  medlemskaberne og før dækningen, som kalder `red_apply_reimport_samme_som`.
-- [ ] R-skriveren kender operationen. Genkørsel er en genafspilning.
+- [ ] Trinnet ligger efter `s7a-aegtefaelle` og før `daekning`, for dækningen stopper ved et hul. Dets filer hedder `90-samme-som.*`, og trinnet findes kun,
+  når pakken har en disposition af arten.
+- [ ] Dispositionen `samme_person` kommer fra afgørelsespakken (`post` eller `person`) eller kortsvaret »ny række, samme person«. Byggeren afviser en kæde
+  med samme regel som serveren og siger, at begge skal pege på den sidste.
+- [ ] R-skriveren kender operationen. Genkørsel er en genafspilning, og `findes` (redaktionen har selv forbundet dem) er et gyldigt svar.
 - [ ] En godkendt forbindelse, der ikke er skrevet, stopper kæden (dækningen).
 
-### Opgave 8: Hele kæden med en opdigtet bog
+### Opgave 9: Hele kæden med en opdigtet bog
 
 **Files:** Create `tests/sql/test-ny-udgave-kaede.py`; Modify `tools/ny-udgave/proev_udkast.py`
 
 - [ ] En opdigtet flok-stamtavle med linje, ældre følge, dublet, to ægteskaber, en levende, delte ord og en person i to poster går fra korrekturlæst tekst
-  til `red_import_skrevet`, aktivering, skjul og fortryd gennem den rigtige driver på en base med udkastet.
+  til `red_import_skrevet` gennem den rigtige driver på en base med udkastet. Driveren har ingen aktivering, skjul eller fortryd; de prøves med
+  SQL-fixturerne (`ak_overgang`, `fo_fortryd`).
 - [ ] Facit er personer, familier, børn pr. mor, placeringer og forbindelser, skrevet i hånden.
-- [ ] 7b's egen kæde (`test-import-tillaeg.py`) er grøn på samme base, før og efter.
+- [ ] Specens to tjek i afsnit 7 er scripts, som prøven kører, og som falder på en bevidst fejl: navnetællingen af de udelukkede i alle tekster før
+  aktivering, og RLS set som gæst og som medlem efter aktivering.
+- [ ] 7b's egen kæde er grøn på samme base, før og efter (`proev_udkast.py --fuld`).
 
-### Opgave 9: Prøveimport af bogen på en lokal kopi
+### Opgave 10: Prøveimport af bogen på en lokal kopi
 
-Først når 7b er kørt i prod. Rækkefølge, vagter og stop følger 7b's prøvekopi. Kun antal og fejlkoder vises.
+Først når 7b er kørt i prod. Rækkefølge, vagter og stop følger 7b's prøvekopi. Kun antal og fejlkoder vises. De to tjek fra opgave 9 køres mod kopien.
+Udtrækkets svar bruges igen: manifestet bygges om med den endelige kode og det endelige kilde-id (`genbind_svar.py`), og kørslen skal give nul modelkald.
