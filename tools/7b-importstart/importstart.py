@@ -684,7 +684,8 @@ class Importstart:
             self.efterkontrol("fortryd", t, intet)
             print("OK fortryd: er allerede sket; importen er fortrudt, og der er ikke skrevet noget igen")
             return
-        krav(st in ("delvist skrevet", "skrevet", "skjult igen"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; en publiceret import skal først skjules")
+        krav(st in ("delvist skrevet", "skrevet", "skjult igen"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; "
+             + ("den er oprettet, men har ikke skrevet noget, så der er intet at fortryde" if st == "forberedt" else "en publiceret import skal først skjules") + ". Intet er ændret")
         self.analyser(tilbage=True)
         p = self.preview()
         krav(p["afvigelser"] == 0, "IMPSTART_FORTRYD_AFVIGELSE", f"{p['afvigelser']} rækker er ændret eller brugt af andre siden importen ({p['grunde']}); intet er fortrudt")

@@ -414,6 +414,15 @@ def test_samme_kommando_igen_efter_en_afbrydelse_kontrollerer_og_skriver_intet(u
         assert "BEMÆRK IMPSTART_IMPORTEN_BRYDER_REGEL" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("st, ord_", [("forberedt", "intet at fortryde"), ("publiceret", "først skjules"), (None, "")])
+def test_fortryd_foelger_serverens_startstatus(udgivelse, st, ord_):
+    """private.import_overgang_startstatus('import_reverse') i schema.sql: en import, der kun er oprettet, kan ikke fortrydes."""
+    a = udgivelse(st, None)
+    a.t["import"] = st and a.t["import"]
+    assert ord_ in stop("IMPSTART_FORTRYD_STATUS", a.fortryd)
+    assert a.kald == []
+
+
 def test_kun_vejen_tilbage_faar_en_laengere_tidsgraense(tmp_path):
     """Slutprøven: på en meget travl maskine ramte fortrydelsen basens grænse på 2 minutter pr. kald."""
     a = Attrap(tmp_path)

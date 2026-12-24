@@ -681,7 +681,8 @@ Er en person ændret på den måde, kan importen skjules, men ikke længere fort
 
 | Hvornår | Kan databaseændringen (blokken) rulles tilbage? | Kan importen fortrydes? |
 |---|---|---|
-| Til og med trin 8 | Ja (8.5), når importen er fortrudt | Ja |
+| Efter trin 5 (kun `opret`) | Ikke med det samme: blokken `import-maaling` skal rulles tilbage først, og den afviser, så længe en import er oprettet (`IMPORT_MAALING_FORTRYD_DATA`). Kør trin 6, fortryd importen, og rul så tilbage | Der er intet at fortryde: importen har kun sin egen række og 14 profiler, og databasen afviser `fortryd` (`IMPSTART_FORTRYD_STATUS`). Lad den stå, eller fortsæt senere |
+| Fra trin 6 til og med trin 8 | Ja (8.5), når importen er fortrudt | Ja |
 | Fra trin 9 | **Nej, aldrig mere.** Fejl i blokken rettes fremad | Ja |
 | Når nogen har ændret eller brugt en af importens personer (rettelse, bogmærke, note, forslag) | Nej | **Nej**, ikke før det, der peger på personen, er væk; en redaktionel ændring lukker for fortrydelsen for altid |
 | Importen er udgivet (trin 17) | Nej | Ja, i 14 dage fra første udgivelse, og kun efter `skjul`. Fristen kører videre, mens den er skjult |
