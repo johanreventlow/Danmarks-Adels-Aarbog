@@ -8,6 +8,7 @@
 - Et svar bruges kun til den bruger, det er hentet for, og redaktøren får stadig hele slægten.
 - »Log ud« virker nu også, når et udløbet login ikke kan fornys, fx uden net. Før blev brugeren logget ind igen, når nettet kom tilbage. Gælder
   også mobilappen.
+- Hjemmesidens startpakke er 168 kB mod 185: kode til live-opdateringer, som siden ikke bruger, er taget ud.
 - Kan loginet ikke fornys, siger siden det og tilbyder »Prøv igen« og »Log ud« i stedet for at vise gæstens side.
 
 ## 2026-12-24 — Mobilappen henter hele slægten i to kald (#622 trin 4, del C, mobil)
