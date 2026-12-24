@@ -833,6 +833,21 @@ def test_en_identitet_aendret_af_et_foreslaaet_doedskort_siger_det():
     assert x["valg"] == kg.OPRET_IKKE and "ikke godkendt" in x["begrundelse"] and x["begrundelse"].endswith("følger af et andet svar")
 
 
+def test_hans_eget_nej_i_sin_egen_runde_staar_som_hans_ogsaa_paa_den_afledte_afgoerelse():
+    """Forslaget lader dødskortet stå åbent, og han svarer selv på netop det: begge afgørelser om hende er hans, resten er forslaget, og pakken er en prøve."""
+    a = ark()
+    d = _id(a, "doedsgrundlag", persona_key=HYLLE)
+    forslag = _forslag(a, godkendt=False)
+    hans = _runde(svarfil(a, alle(a), GRP(a)), d, "opret_ikke")
+    del forslag["svar"][d]
+    for runder in ([(a, forslag), (a, hans)], [(a, hans), (a, forslag)]):
+        pakke, _ = ka.pakke_af_svar(runder, aktuelt=a, proeve=True)
+        om_hende = [x for x in pakke["afgoerelser"] if x["noegle"].get("persona_key") == HYLLE]
+        assert [(x["valg"], x["begrundelse"]) for x in om_hende] == [(kg.OPRET_IKKE, f"projektejerens svar i arket {hans['ark_sha256']}; følger af et andet svar")]
+        assert all("ikke godkendt" in x["begrundelse"] for x in pakke["afgoerelser"] if x not in om_hende)
+        _stopper_kaeden(pakke)
+
+
 def test_pakkens_felt_om_svarenes_kilde_kan_ikke_fjernes_eller_aendres():
     a = ark()
     ejer, _ = _pakke(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)

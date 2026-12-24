@@ -798,7 +798,12 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
         """Alle, der står bag svaret, når et forslag er med; ellers som altid den første."""
         return "; ".join(dict.fromkeys(map(_grund, filer if forslag else filer[:1])))
     fra = {i: grunde([fil for _, fil in runder if fil["svar"].get(i) == samlet[i]]) for i in svar}
-    grund_afledt = f"{grunde([fil for _, fil in (runder if forslag else runder[-1:])])}; følger af et andet svar"
+    nej = {k["persona_key"]: fra[q["id"]] for k in aktuelt["kort"] for q in k["spoergsmaal"] if q["art"] == "doedsgrundlag" and svar.get(q["id"]) in NEJ} if forslag else {}
+    alle_filer = grunde([fil for _, fil in (runder if forslag else runder[-1:])])
+
+    def grund_afledt(persona: str) -> str:
+        """Den, der svarede nej på personens eget dødskort; ellers alle, for så kan årsagen ligge hos en anden person."""
+        return f"{nej.get(persona, alle_filer)}; følger af et andet svar"
     u = udled(aktuelt, svar, bekraeftet)
     # Kun opret_ikke kan følge af et andet svar, og kun når kortet om personen (hvis der er et) er vist: ellers svarede ingen på det.
     vist = {q["binding_sha256"] for ark, _ in runder for k in ark["kort"] for q in k["spoergsmaal"]}
@@ -827,7 +832,7 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
                 igen["ved_ikke"] += 1
             elif q["art"] == "identitet":
                 ude = k["persona_key"] in u["ude"]
-                tilfoej(q["noegle"], kg.OPRET_IKKE if ude else v, q["input_sha256"], grund_afledt if forslag and ude and v not in UDE else grund)
+                tilfoej(q["noegle"], kg.OPRET_IKKE if ude else v, q["input_sha256"], grund_afledt(k["persona_key"]) if forslag and ude and v not in UDE else grund)
             elif q["art"] != "doedsgrundlag":
                 tilfoej(q["noegle"], v, q["input_sha256"], grund)
             elif v != kg.OPRET_IKKE:   # »bogen mener en anden«: identiteten tager personen ud, og dødskortet er ikke besvaret
@@ -835,7 +840,7 @@ def pakke_af_svar(runder: list, *, aktuelt: dict, delvist: bool = False, import_
     egne = len(afg)
     for m in foelger:   # et nej, eller en ægtefælle, importen ikke kan oprette: kæden har kun »opret ikke«
         if m not in usete:
-            tilfoej(kg.persona_noegle(m), kg.OPRET_IKKE, aktuelt["personer"][m]["input_sha256"], grund_afledt)
+            tilfoej(kg.persona_noegle(m), kg.OPRET_IKKE, aktuelt["personer"][m]["input_sha256"], grund_afledt(m))
     pakke = {"schema_version": SCHEMA_VERSION, "import_key": import_key, "runner_output": [], "profiles": sorted(aktuelt["kilde"]["profiler"], key=lambda p: p["profile_id"]),
              "afgoerelser": sorted(afg, key=lambda a: _kanonisk(a["noegle"]))}
     pakke = ric.forsegl_svarpakke(pakke, proeve=any("afsender" in fil and fil["afsender"]["godkendelse"] is None for _, fil in runder), svarfiler=[_sha(fil) for _, fil in runder])
