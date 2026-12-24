@@ -1,6 +1,6 @@
 # Ahlefeldt (DAA 1929) gennem importvejen: tillæg til specen for ældre udgaver
 
-Status: udkast, ikke reviewet. Tillæg til [specen for Bardenfleth](2026-12-24-ny-udgave-bardenfleth-design.md); her står kun det, der er anderledes i 1929.
+Status: rettet efter spec-review 24/12 (to blokerende og syv vigtige fund, alle afgjort her). Tillæg til [specen for Bardenfleth](2026-12-24-ny-udgave-bardenfleth-design.md); her står kun det, der er anderledes i 1929.
 Beslutning: `docs/decisions.md` 2026-12-24. Målinger: [forundersøgelsen](../../evidensbaseret-genimport/ahlefeldt-forundersoegelse/README.md).
 Bogtekst, navne og adresser på mulige nulevende står ikke her.
 
@@ -17,67 +17,94 @@ Bogtekst, navne og adresser på mulige nulevende står ikke her.
 
 ## 2. Bærende valg
 
-1. **Ingen ny databasekode ud over Bardenfleths D1-D9.** Det, importen ikke kan udtrykke, er 1 ægtefælle, 11 dubletter og mødrene til 22 børn. Det
-   rettes i Redaktionen efter aktiveringen ud fra en navngiven liste. En databaseregel til hver ville koste mere end arbejdet.
+1. **Ingen ny databasekode ud over Bardenfleths D1-D9.** Det, importen ikke kan udtrykke, rettes i Redaktionen ud fra en navngiven liste. En
+   databaseregel til hver ville koste mere end arbejdet.
 2. **Ingen post udelades stiltiende.** Alt, der ikke kommer med i selve importen, står i afsnit 4 med antal.
 3. **Listerne afgøres af Claude** med bogens tekst som bevis. Projektejeren godkender dem samlet ved sha256 og får kun de reelle tvivl (afsnit 5).
 4. **Fælles filer:** uden de nye argumenter er resultatet uændret, og Bardenfleths låste facitter er beviset. Intet merges, før Bardenfleths udtræk er
    kørt, fordi deres godkendte manifest binder filerne.
+5. **Rettelser i Redaktionen venter, til fortrydelsesfristen på 14 dage er udløbet.** En rettelse lukker for at fortryde hele importen. Indtil da står de
+   11 dubletter som to personer. Det er en bevidst afvigelse fra grundspecens »læseren må ikke se to personer« og kun for afdøde.
 
 ## 3. Ændringer i værktøjet
 
-| # | Forhold i 1929 | Løsning | Fil |
+| # | Forhold i 1929 | Løsning | Status |
 |---|---|---|---|
-| V1 | `flok_s1`, `flok_s4` og `model_tilladelse` deler op uden form og rettelser | Alle tre får `form` og `rettelser` og kalder én fælles hjælper, så de ikke kan blive uenige om opdelingen | fælles |
-| V2 | Linjer har romertal (I-XV) | Nøglen `AH-<linje>.<slægtled>.<flok>-<nr>`. `flok_s1` må tage et romertal som linje, når formen er `fortloebende` | fælles |
-| V3 | `flok_s4` bruger linjen `I` til 1948's ældre slægtsfølge | Reglen gælder kun, når der er en indledningsfil. 1929 har ingen, og linje I er en almindelig linje | fælles |
-| V4 | `flok_s4` finder overskrifter med de klassiske mønstre | Overskrifterne tages fra formens egen tolkning (`FORMER[form]`) | fælles |
-| V5 | Ingen overskrift `Stamtavle` | Slægtsteksten går til første linjeoverskrift | fælles |
-| V6 | Positivlisten udelukker altid mulige nulevende | Et kildebundet valg i `model-leverandoerer.json`, slået fra som standard. Kun kilden for 1929 har det (projektejeren 24/12). Bardenfleths liste skal have samme sha256 og 90/6 som før | fælles |
+| V1 | S1, placering og positivliste deler op uden form og rettelser | Alle tre får `form` og `rettelser` og kalder samme hjælper | bygget |
+| V2 | Linjer har romertal (I-XV) | Nøglen `AH-<linje>.<slægtled>.<flok>-<nr>`; et romertal er en linje, når formen er `fortloebende` | bygget |
+| V3 | Linjen `I` var 1948's ældre slægtsfølge | Reglen gælder kun poster fra en indledningsfil | bygget |
+| V4 | Overskrifter fandtes med de klassiske mønstre | De tages fra formens egen tolkning. En overskrift over to linjer bliver ét spænd (11 overskrifter, 32 børn) | bygget |
+| V5 | Ingen overskrift `Stamtavle` | Slægtsteksten går til første linjeoverskrift | bygget |
+| V6 | Positivlisten udelukker mulige nulevende og kræver svar om 255 andre | `alle_poster` med beslutningens dato i `model-leverandoerer.json`. Gælder kun, når listen er låst, og ingen er udelukket | bygget |
 | V7 | Delte ord | `--saml-orddeling` med udgavens liste | findes |
-| V8 | Forkortelser i 1929 | Egen fil med klausulregler: de klassiske plus fire militære | data |
-| V9 | Vielser, hvor klausulens antal ikke er databasens (26 poster) | Listen gennemgås mod klausulerne; hver bliver et kort med svar på forhånd | data |
+| V8 | Forkortelser i 1929 | `klausulregler-daa-1929.json`: de klassiske plus 13 | bygget |
+| V9 | Vielser, hvor teksttællingen ikke er udtrækkets | Se nedenfor | data |
+| V10 | 33 af 321 børneflokke (171 børn) kan ikke få forælder af D6's læsning | Se nedenfor | krav til plan C, opgave 6 |
 
-Ægteskabet på en post bruges kun, hvor bogen har en kursiv overskrift. Børn uden overskrift får intet ægteskab i nøgler eller placering, så `flok_s4`'s
-sammenligning af overskrift og adresse holder uændret.
+**V9.** I 11 poster tæller reglen flere vielser end udtrækket; hver bliver et kort med svar på forhånd. I 14 poster tæller den færre, i alt ca. 18.
+Dækningskontrollen kan ikke se dem, for den tæller kun det, reglen finder. De fanges i stedet ved, at antal vielser pr. post skal være ens i de to udtræk.
+
+**V10.** 18 flokke har kun »Børn:« uden slægtled, 1 har tekst efter henvisningen, 1 er stavet »Slægteled«, og 13 har en trykfejl, som kun står
+rettet i `rettelser-daa-1929-ahlefeldt.json`. Familieskriveren kræver et godkendt forældrepar med et tegnspænd i forælderens
+post, men læser ikke henvisningen igen. Derfor er ingen databasekode nødvendig:
+
+- Parret dannes af opdelingens egen forælder (`segment_flok`, inklusive rettelsesfilen), ikke af en ny læsning.
+- `ref` rummer kun det, der står i bogen, også når det er en trykfejl. Mangler slægtled eller flok, er feltet `null`. Rettelsen står i parrets grundlag.
+- Facit er 321 af 321 flokke med opdelingens forælder. En flok uden forælder stopper kæden.
 
 ## 4. Personer og familier
+
+Tallene kommer fra opdelingen og det første udtræk. Dem, der hviler på udtrækket, er foreløbige og dannes igen af kædens egne grundlag efter det nye.
 
 | Forhold | Antal | I importen | Bagefter |
 |---|---|---|---|
 | Ægtepar, hvor begge har en post | 43 | Ægtefællen peger på den andens post (`klynge`). Vielsen tages fra den post, der har børnene, ellers mandens; den anden vielse får `opret_ikke` | Intet |
-| Samme mand gift to gange med samme kvinde, i én post | 1 | Den første vielse bæres, den anden får `opret_ikke`. Serveren kan kun binde en vielse til et par med én familie | Den anden vielse tilføjes |
-| Ægtefælle uden egen post, der står i to poster | 11 | To personer. En klynge kræver en hovedpost, og D8 finder personen gennem posten, så ingen af dem kan bruges | 11 »samme person« |
+| Samme mand gift to gange med samme kvinde, i én post | 1 | Den første vielse bæres, den anden får `opret_ikke` | Den anden vielse tilføjes |
+| Ægtefælle uden egen post, der står i to poster | 11 | To personer. En klynge kræver en hovedpost, og D8 finder personen gennem posten | 11 »samme person« |
 | Stamfader med kort post i den ældre linje og fuld post i sin egen | 14 | D8: den korte peger på den fulde | Intet |
-| Mulige nulevende slægtsmedlemmer | 60 | D2: oprettes levende og skjult | Intet |
-| Ægtefælle, der kan leve | 1 | `opret_ikke`. Tillægget kan kun oprette ægtefæller som døde, og hun må ikke blive synlig | Oprettes levende og skjult |
-| Dødskort | 390 | `afdoed`, med bogens bevis pr. person | Intet |
-| Børn, hvor den kursive overskrift siger moderen | 237 overskrifter | D5 | Intet |
-| Børn uden kursiv overskrift, far gift flere gange, moderen nævnt i den fede titel | 22 i 10 flokke | Kun faderen | Moderen tilføjes. En regel på efternavn kan ikke skelne i 2 af flokkene |
+| Mulige nulevende slægtsmedlemmer med post | 59 | D2: oprettes levende og skjult | Intet |
+| Muligt nulevende slægtsmedlem uden post | 1 | Kan ikke oprettes: bogen henviser til en flok, der ikke er trykt | Oprettes levende og skjult |
+| Ægtefælle, der efter reglen kan leve | 1 | Projektejerens svar, afsnit 5 | |
+| Dødskort | 390, foreløbigt | `afdoed`, med bogens bevis pr. person | Intet |
+| Børn under en kursiv overskrift, der siger moderen | 237 under 69 overskrifter | D5. I en simulering får 234 en mor; 3 i én flok får kun faderen, fordi efternavnet er stavet anderledes | Moderen til 3 tilføjes |
+| Børn uden kursiv overskrift, moderen nævnt i den fede titel | 22 i 10 flokke | Kun faderen. En regel på efternavn kan ikke skelne i 2 af flokkene | Moderen tilføjes |
 | Børn, hvor bogen ikke siger hvilken hustru | 17 i 3 flokke | Kun faderen | Intet; det er bogens viden |
+| Børn af en forælder uden brugbar vielse | 20 | Kun den ene forælder | Intet for 16; 4 ses efter |
 
-Der er 391 kort om døde: de 390 og ægtefællen, der kan leve. En vielse uden dato, eller hvor de to poster giver forskellig dato, følger den bærende
-post; to kendte uenigheder i bogen (IV.3.-.3 og VIII.7.-.1) noteres på listen.
+**Dødskort for ægtefæller.** Værktøjets grænse er en vielse senest 1920 (mindst 14 år gammel, altså født senest 1906). Fem mænd er gift 1921-1924. De
+regnes for døde, fordi en brudgom var mindst 18, og de derfor også er født senest 1906. Det er en ny regel, som projektejeren godkender med listen.
+
+**Par, som kandidatgaten ikke finder.** `klynge` kan kun vælges, når gaten selv har stillet den anden post op som kandidat. Prøvekopien tæller, hvor mange
+af de 43 par og 14 stamfædre den finder. For resten oprettes ægtefællen ikke i den ene post, og forbindelsen laves i Redaktionen.
+
+En vielse uden dato, eller hvor de to poster giver forskellig dato, følger den bærende post; to kendte uenigheder i bogen (IV.3.-.3 og VIII.7.-.1)
+noteres på listen.
 
 **Dubletter mod databasen** findes først på prøvekopien, med kandidatgaten. 16 Reventlow-ægtefæller i bogen er ventede træf. Kun afdøde sammenlignes af
 en model; for andre bruges gatens tal og nøgler.
 
 ## 5. Spørgsmål til projektejeren (blokerer ikke klargøringen)
 
-1. III.9.I.4 og XII.8.-.6 er formentlig samme kvinde, men bogen giver hende to forældrepar. Anbefaling: begge oprettes, og forbindelsen venter på svaret.
-2. Samlet godkendelse af listerne ved sha256.
-3. DDL, profil og kilderække i prod, og importstart. Først efter 7b og Bardenfleth.
+1. Én ægtefælle blev gift i 1927 og har ingen kendt død. Personen ville være mindst 113 år i dag. Navnet står også i den afdøde ægtefælles tekst, som
+   udgives ordret. Anbefaling: regnes for død, så både person og tekst kan vises. Alternativet er at holde hele den afdødes post ude af importen.
+2. III.9.I.4 og XII.8.-.6 er formentlig samme kvinde, men bogen giver hende to forældrepar. Anbefaling: begge oprettes, og forbindelsen venter på svaret.
+3. Samlet godkendelse af listerne ved sha256, inklusive reglen for de fem mænd i afsnit 4.
+4. DDL, profil og kilderække i prod, og importstart. Først efter 7b og Bardenfleth.
 
 ## 6. Rækkefølge og bevis
 
-1. **V1-V6 på egen gren.** Bevis: Bardenfleths facitter uændret, og alle 1.380 poster fra 1929 gennem S1 og placering uden fejl.
-2. **Positivlisten låses** med sha256 og antal i `model-leverandoerer.json`.
-3. **Udtræk med Claude** (ca. 3.000 kald, forhåndsgodkendt) med et foreløbigt kilde-id. `genbind_svar.py` binder svarene om, når kilden findes. Det kræver, at
-   tekst, poster og klausuler er ens, så 1-2 skal være låst først, ellers bruges kvoten to gange. En prøve på 20 poster køres før resten.
-4. **Krydstjek** mod det første udtræk: hver uenighed om fødsel, død, vielse eller børn ses efter i bogens tekst.
-5. **Syntetisk base:** hver række i afsnit 4 prøves med opdigtede personer gennem hele kæden, inklusive fortryd: indbyrdes par, dobbeltvielse, delt
-   ægtefælle, stamfader, mulig nulevende, barn uden overskrift.
-6. **Prøvekopi af prod,** når 7b og Bardenfleth er inde: dubletter, tid og en anonym læsning. Kravet er 0 synlige levende.
+1. **V1-V6 og V8 på egen gren.** Bevis: Bardenfleths facitter og positivliste uændret, og alle 1.380 poster gennem S1, placering og positivliste.
+2. **Lås alt, der indgår i svarenes nøgle:** tekst og klausuler pr. post, prompt, profil og svarskema. Et foreløbigt og et endeligt input bygges med to
+   prøve-id'er, og `genbind_svar.py` køres tørt på dem, før noget sendes. Ændres opdelingen i klausuler senere, er svarene spildt, og kun ét nyt
+   udtræk er forhåndsgodkendt.
+3. **Positivlisten låses** med sha256 og antal: 1.380 poster og slægtsteksten tilladt, 0 udelukket.
+4. **Udtræk med Claude,** ca. 3.000 kald. En prøve på 20 poster først. Resten køres, når Bardenfleths udtræk er kørt med samme kode.
+5. **Krydstjek** mod det første udtræk: hver uenighed om fødsel, død, antal vielser eller børn ses efter i bogens tekst. Dødskortene dannes igen af
+   kædens grundlag; beviset er 0 åbne kort uden for listen.
+6. **Syntetisk base** med opdigtede personer gennem hele kæden, inklusive fortryd: hver række i afsnit 4, en bærer, der er stamfader, en post i to par,
+   en ægtefælle med `opret_ikke`, en henvisning uden slægtled og en med trykfejl.
+7. **Prøvekopi af prod,** når 7b og Bardenfleth er inde: dubletter, gatens kandidater, tid og en anonym læsning. Kravet er 0 synlige rækker om levende
+   og 0 navne på de 60 mulige nulevende i udgivne tekster, talt af et script, der kun viser antal og postnøgler.
 
 **Størrelse:** importen er ca. 15 gange Bardenfleths og omtrent fordobler databasen. Prøvekopien skal vise, at hvert trin holder sig under prods grænse på
 2 minutter, og at de anonyme opslag holder 3 sekunder. Kan aktiveringen ikke det i ét, deles importen efter linje; så skal par på tværs af linjer
