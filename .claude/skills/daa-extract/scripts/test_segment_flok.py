@@ -188,3 +188,103 @@ def test_cli_uden_genkendt_begyndelse_er_en_fejl(tmp_path):
     kilde = tmp_path / "t.txt"
     kilde.write_text(TEKST.replace("**Stamtavle.**", "**X.**").replace("**Stamrække.**", "**X.**"), encoding="utf-8")
     assert sf.main([str(kilde)]) == 1
+
+
+TEKST_1929 = """#pdfside 20
+**Prøveslægten.**
+I. {sp:Ole} til Testgaard, omtalt i indledningen.
+#side 1
+
+#pdfside 21
+I.
+**Hr. Ole Prøve og hans Efterslægt**
+**indtil Delingen.**
+Første Slægtled.
+{sp:Ole Prøve} (I), nævnes 1500. — Børn:
+Andet Slægtled.
+1. Hr. {sp:Per} til Testgaard, nævnes 1530. — Børn: Tredje
+Slægtled I.
+2. **Ib til Prøvegaard.** Efterslægt, **II,** S. 3.
+3 .{sp:Karen}, levede 1540. — Søn: Tredje Slægtled
+II.
+#side 2
+
+#pdfside 22
+#hoved Prøveslægten.
+Tredje Slægtled
+I.
+**Hr. Per Prøves Børn**
+{k:af første Ægteskab med Else Fik-}
+{k:tiv:}
+1. En Søn, f. 1531.
+4. ({sp:Bodil}?), levede 1560; blev **1561, 7 Maj,**
+**optaget i Klostret** † 1570.
+II.
+**Karen Prøves Søn.**
+[Anders?] † 1590.
+#side 3
+
+#pdfside 23
+II.
+(S. 2.)
+**Linjen Prøvegaard.**
+Greve {sp:Ib Prøve} til Prøvegaard, f. 1860 † 1920. — Brøn:
+Andet Slægtled.
+1. Comtesse {spk:Eva} {sp:Marie}, f. 3 Maj 1890. — Børn:
+Tredje Slægtled.
+2 Greve {sp:Bo}, f. 1892.
+3. Comtesse Tea {spk:Ida} Lone, f. 1910.
+Tredje Slægtled.
+**Eva Prøves Datter.**
+{sp:Lis}, f. 1915.
+#side 4
+"""
+RETTELSER_1929 = {"foraeldre": {"II.2.-": "II.1.-.U"}}
+
+
+def test_1929_linjer_poster_og_ombrudte_henvisninger():
+    r = sf.segmenter(TEKST_1929, "1929", RETTELSER_1929)
+    assert r["ulaeste"] == []
+    assert [(p["adresse"], p["navn"]) for p in r["poster"]] == [
+        ("I.1.-.U", "Ole Prøve"), ("I.2.-.1", "Per"), ("I.2.-.2", "Ib til Prøvegaard"), ("I.2.-.3", "Karen"),
+        ("I.3.I.1", "En Søn"), ("I.3.I.4", "Bodil"), ("I.3.II.U", "[Anders?]"),
+        ("II.1.-.U", "Ib Prøve"), ("II.2.-.1", "Eva Marie"), ("II.2.-.2", "Bo"), ("II.2.-.3", "Tea Ida Lone"),
+        ("II.3.-.U", "Lis")]
+    assert r["poster"][4]["aegteskab"] == "af første Ægteskab med Else Fiktiv:"
+    assert r["poster"][5]["tekst"].endswith("optaget i Klostret † 1570.")
+
+
+def test_1929_foraeldre_viderefoerte_og_nummerspring():
+    r = sf.segmenter(TEKST_1929, "1929", RETTELSER_1929)
+    assert [p["foraelder"] for p in r["poster"]] == [
+        None, "I.1.-.U", "I.1.-.U", "I.1.-.U", "I.2.-.1", "I.2.-.1", "I.2.-.3",
+        None, "II.1.-.U", "II.1.-.U", "II.1.-.U", "II.2.-.1"]
+    assert r["rapport"]["viderefoerte"] == {"I.2.-.2": "II"}
+    assert r["rapport"]["nummerspring"] == [TEKST_1929.splitlines().index("4. ({sp:Bodil}?), levede 1560; blev **1561, 7 Maj,**") + 1]
+    assert r["rapport"]["floks_uden_foraelder"] == r["rapport"]["henvisninger_uden_flok"] == []
+
+
+def test_1929_trykfejl_i_en_henvisning_meldes_uden_rettelse():
+    assert sf.segmenter(TEKST_1929, "1929")["rapport"]["floks_uden_foraelder"] == ["II.2.-"]
+
+
+@pytest.mark.parametrize("rettelser", [{"foraeldre": {"IX.9.-": "II.1.-.U"}}, {"foraeldre": {"II.2.-": "X.1.-.U"}},
+                                       {"uden_flok": ["I.1.-.U"]}])
+def test_rettelse_uden_maal_er_en_fejl(rettelser):
+    with pytest.raises(ValueError, match="RETTELSE_UDEN_MAAL"):
+        sf.segmenter(TEKST_1929, "1929", rettelser)
+
+
+def test_1929_kraever_at_nummerspring_laases(tmp_path):
+    kilde, ret, facit = tmp_path / "t.txt", tmp_path / "r.json", tmp_path / "f.json"
+    kilde.write_text(TEKST_1929, encoding="utf-8")
+    ret.write_text(json.dumps(RETTELSER_1929), encoding="utf-8")
+    arg = [str(kilde), "--form", "1929", "--rettelser", str(ret)]
+    assert sf.main(arg) == 1
+    facit.write_text(json.dumps(sf.segmenter(TEKST_1929, "1929", RETTELSER_1929)["rapport"]), encoding="utf-8")
+    assert sf.main([*arg, "--facit", str(facit)]) == 0
+
+
+def test_1929_formen_paavirker_ikke_standarden():
+    assert sf.segmenter(TEKST) == sf.segmenter(TEKST, "klassisk")
+    assert sf.segmenter(TEKST_1929)["poster"] == []
