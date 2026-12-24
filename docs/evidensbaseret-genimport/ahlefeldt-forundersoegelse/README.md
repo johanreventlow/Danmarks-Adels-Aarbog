@@ -184,6 +184,7 @@ Punkt 6 er det tungeste: en regel ud fra flokkens eller forældrenes år kan gø
 
 ## Uden for det godkendte interval
 
-- PDF 879-884 (»Henvisninger«) og 885-892 (»Tilføjelser og Rettelser«) nævner slægten på 881, 882, 883 og 886. De kan rumme rettelser til stamtavlen og
-  kræver en særskilt beslutning. Ikke læst.
+- PDF 879-884 (»Henvisninger«) og 885-892 (»Tilføjelser og Rettelser«) nævner slægten på 881, 882, 883 og 886. Læst 24/12 efter en særskilt beslutning:
+  ingen rettelser til stamtavlen i 1929 og én supplerende oplysning (side 886, én afdød person). Den tilføjes i Redaktionen efter en import, med sin egen
+  side som kilde.
 - DAA 1982-84 findes ikke i `Årbøger/` (mappen springer fra 1979-81 til 1985-87). Fravalgt af projektejeren nu.
