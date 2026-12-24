@@ -39,8 +39,15 @@ function tabeller(medEkstra: boolean): Record<string, Raekke[]> {
   const relation = (r: Raekke): Raekke => ({ periode_raw: null, kvalifikator: null, period_type: null, ejerperiode_start_min: null, ejerperiode_start_max: null,
     ejerperiode_end_min: null, ejerperiode_end_max: null, ejerperiode_type: null, ...r });
   t.relation = [...t.relation, { id: 3000, subjekt_type: 'person', subjekt_id: 1, objekt_type: 'estate', objekt_id: 31, rolle: 'ejer', periode_raw: '1830-1840' }].map(relation);
-  t.fact = [...t.fact, { id: 9001, subjekt_type: 'person', subjekt_id: 1, faktatype: 'fødsel', sted_id: 100 }];
-  t.assertion = t.assertion.map((a) => ({ target_type: 'fact', target_id: null, date_qualifier: null, date_certainty: null, date_raw: null, ...a }));
+  // Forsidens datoer og navnenes kildehenvisninger. 4 og 24 har intet bognummer (ellers vinder bogens kilde), og 24 er sammenlagt med en anden post.
+  t.fact = [...t.fact, { id: 9001, subjekt_type: 'person', subjekt_id: 1, faktatype: 'fødsel', sted_id: 100 },
+    { id: 9002, subjekt_type: 'person', subjekt_id: 4, faktatype: 'navn', sted_id: null }, { id: 9003, subjekt_type: 'person', subjekt_id: 24, faktatype: 'navn', sted_id: null }];
+  t.conclusion = [...t.conclusion, { target_type: 'fact', target_id: 9001, valgt_assertion_id: 9101, status: 'afklaret' }];
+  t.assertion = [...t.assertion, { id: 9101, target_id: 9001, vaerdi_tekst: null, date_min: '1800-03-04', date_max: '1800-03-04', date_qualifier: 'exact' },
+    { id: 9102, target_id: 9002, vaerdi_tekst: 'Prøve' }, { id: 9103, target_id: 9003, vaerdi_tekst: 'Prøve' }];
+  const henvisning = (r: Raekke): Raekke => ({ side: null, side_trykt: null, citat_tekst: null, source_id: null, ...r });
+  t.citation = [...t.citation, { assertion_id: 9102, side: 12, source: { titel: 'Prøvebogen A', udgave: '1901' } }, { assertion_id: 9103, side: 34, source: { titel: 'Prøvebogen B', udgave: '1902' } }].map(henvisning);
+  t.assertion = t.assertion.map((a) => ({ target_type: 'fact', target_id: null, date_min: null, date_max: null, date_qualifier: null, date_certainty: null, date_raw: null, ...a }));
   return {
     ...t, estate: [{ id: 31, navn: 'Prøvegaard', slags: 'gård', sted_id: 100, godssted_id: null }], slaegt: [{ id: 1, slug: 'vintermaane' }],
     place: [{ id: 100, navn: 'Testrup', lat: 55, lon: 10, parent_id: null, type: 'sogn', koord_sikkerhed: null, wikidata_qid: null, koord_kilde: null }],
@@ -48,12 +55,11 @@ function tabeller(medEkstra: boolean): Record<string, Raekke[]> {
   };
 }
 
-function base(t: Record<string, Raekke[]>, raekker: { samlet: boolean } = { samlet: true }): Base {
+function base(t: Record<string, Raekke[]>): Base {
   const slaegt = slaegtSvar(t);
-  const mangler = { data: null, error: { code: 'PGRST202', message: 'opdigtet' } };
   return attrapBase(t, {
-    public_slaegt_personer: () => (raekker.samlet ? { data: slaegt.public_slaegt_personer, error: null } : mangler),
-    public_slaegt_familier: () => (raekker.samlet ? { data: slaegt.public_slaegt_familier, error: null } : mangler),
+    public_slaegt_personer: () => ({ data: slaegt.public_slaegt_personer, error: null }),
+    public_slaegt_familier: () => ({ data: slaegt.public_slaegt_familier, error: null }),
     public_person_source_coordinates_samlet: () => ({ data: fuld.koordinater, error: null }),
     public_haendelse_feed: () => ({ data: { rows: [], narrativer: [], sources: [], naeste: null }, error: null }),
     narrative_record_contract_version: () => ({ data: 2, error: null }),
@@ -90,6 +96,8 @@ test('storens indlæsning (foldet, med private): præcis som før', async () => 
   }
   expect(r.raaPersonFlag.slice(-4)).toEqual([
     { id: '901', levende: true, privat: false }, { id: '902', levende: false, privat: true }, { id: '903', levende: null, privat: false }, { id: '904', levende: false, privat: true }]);
+  expect(r.livsdatoBy).toMatchObject({ 1: { foedt: { min: '1800-03-04' } } });
+  for (const vaerk of ['Prøvebogen A', 'Prøvebogen B']) expect(json(r.aux.sourcesBy)).toContain(vaerk);
   expect(r.ufuldstaendig).toBe(false);
   expect(warn.mock.calls.filter(([t]) => String(t).startsWith('[loadFromSupabase]'))).toEqual([]);
 });

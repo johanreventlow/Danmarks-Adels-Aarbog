@@ -67,6 +67,44 @@ describe('fetchLivsdatoRows', () => {
     expect(rows.facts).toHaveLength(450);
   });
 
+  // En attrap, der kun svarer på de id'er, der spørges om, og svarer på den første bid sidst.
+  function bidTabel(fejlIBid?: number) {
+    const facts = Array.from({ length: 450 }, (_, i) => ({ id: i, subjekt_id: `p${i}`, faktatype: 'fødsel' }));
+    const kald: Record<string, number[]> = { conclusion: [], assertion: [] };
+    const from = (tabel: string) => {
+      let ids: number[] = [];
+      const b: Record<string, unknown> = {
+        select: () => b, eq: () => b,
+        in: (kolonne: string, v: number[]) => { if (kolonne !== 'faktatype') ids = v; return b; },
+        order: () => {
+          if (tabel === 'fact') return makeResult(facts);
+          const nr = kald[tabel].push(ids.length) - 1;
+          const data = ids.map((id) => (tabel === 'conclusion' ? { target_id: id, valgt_assertion_id: id + 1000 } : { id, date_min: '1700-01-01', date_max: '1700-01-01', date_qualifier: 'exact' }));
+          const svar = tabel === 'assertion' && nr === fejlIBid ? { data: null, error: { code: '57014' } } : { data, error: null };
+          return { then: (ja: (v: unknown) => void) => { setTimeout(() => ja(svar), nr === 0 ? 20 : 0); } };
+        },
+      };
+      return b;
+    };
+    return { sb: { from }, kald };
+  }
+
+  it('bidderne samles i id-orden, uanset hvilken der svarer først, og ingen er over 200', async () => {
+    const { sb, kald } = bidTabel();
+    const rows = await fetchLivsdatoRows(sb as never);
+    expect(kald).toEqual({ conclusion: [200, 200, 50], assertion: [200, 200, 50] });
+    expect(rows.conclusions.map((c) => c.target_id)).toEqual(Array.from({ length: 450 }, (_, i) => i));
+    expect(rows.assertions.map((a) => a.id)).toEqual(Array.from({ length: 450 }, (_, i) => i + 1000));
+  });
+
+  it('fejler én bid, er alle datoer væk, og det meldes', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const degraderet = jest.fn();
+    expect(await fetchLivsdatoRows(bidTabel(1).sb as never, degraderet)).toEqual({ facts: [], conclusions: [], assertions: [] });
+    expect(degraderet).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('fejl et sted i kæden → tomme rækker, aldrig kast', async () => {
     const sb = { from: () => { throw new Error('netværksfejl'); } };
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);

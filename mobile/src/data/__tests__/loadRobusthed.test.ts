@@ -126,6 +126,14 @@ test('fetchNavnProveniens: en fejlet bid degraderer til ingen proveniens i stede
   await expect(fetchNavnProveniens(sb as never)).resolves.toEqual([]);
 });
 
+test('loadFromSupabase: kan kildehenvisningerne ikke hentes, er indlæsningen ufuldstændig, så en god lokal kopi ikke erstattes', async () => {
+  mock.rows.person = [{ id: 1, visning_navn: 'Rod', visning_foedt: '1600', visning_doed: null, privat: false }];
+  mock.rows.fact = [{ id: 1, subjekt_id: 1, subjekt_type: 'person', faktatype: 'navn' }];
+  expect((await loadFromSupabase()).ufuldstaendig).toBe(false);
+  mock.fejlTabeller.add('assertion');
+  expect((await loadFromSupabase()).ufuldstaendig).toBe(true);
+});
+
 test('loadFromSupabase: 57014 på person-relationerne giver en degraderet model, ikke en kastet fejl', async () => {
   mock.rows.person = [{ id: 1, visning_navn: 'Rod', visning_foedt: '1600', visning_doed: null, privat: false }];
   mock.fejlRelationPerson = true;

@@ -516,9 +516,13 @@ function noterUdgaaendeFokus(state: State, trae: TraeNoegle) {
   }
 }
 
+/** Årsagen, når databasen ikke kan svare denne udgave af appen. HentFejl viser den i stedet for rådet om at tjekke nettet. */
+export const SKAL_OPDATERES = 'Appen skal opdateres.';
+const erForGammel = (e: unknown) => e instanceof SlaegtKanIkkeBruges && e.sikkert;
+
 // PostgREST-fejl er rene objekter ({code, message}); String(e) ville give »[object Object]«.
 function fejlTekst(e: unknown): string {
-  if (e instanceof SlaegtKanIkkeBruges) return 'Appen skal opdateres.';
+  if (erForGammel(e)) return SKAL_OPDATERES;
   return e instanceof Error ? e.message
     : typeof e === 'object' && e !== null && typeof (e as { message?: unknown }).message === 'string'
       ? `${(e as { code?: string }).code ?? ''} ${(e as { message: string }).message}`.trim()
@@ -817,13 +821,11 @@ export const useStore = create<State>((set, get) => ({
     } catch (e) {
       if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge en fejlbesked oven på en nyere indlæsning
       // Databasen kan ikke svare denne udgave af appen. Så kan den lokale kopi ikke længere kontrolleres, og en person, der siden er blevet skjult,
-      // ville stå i den, til den udløber. Den slettes og vises ikke ('landet' lukker også for en kopi, der stadig er ved at blive læst).
-      const forGammel = e instanceof SlaegtKanIkkeBruges;
+      // ville stå i den, til den udløber. Den slettes og fjernes fra skærmen ('landet' lukker også for en kopi, der stadig er ved at blive læst).
+      // Sletningen står i kø efter læsningen og ventes ikke: hænger læsningen, skal beskeden stadig komme.
+      const forGammel = erForGammel(e);
       friskStatus = forGammel ? 'landet' : 'fejlet';
-      if (forGammel) {
-        await sletKopi().catch(() => undefined);
-        if (gen !== loadGeneration) return;
-      }
+      if (forGammel) void sletKopi();
       // Frisk → kopi → fejlbesked: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
       let ventTimer: ReturnType<typeof setTimeout> | undefined;
       const kopi = forGammel ? null : await Promise.race([

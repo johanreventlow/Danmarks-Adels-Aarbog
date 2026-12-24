@@ -3,8 +3,7 @@
 // ('på denne dag', dag-præcise jubilæer). `person.visning_foedt/doed` er RÅ DATOTEKST
 // (coalesce(date_raw,vaerdi_tekst) i regen_person_visning, schema.sql) og kan derfor
 // ikke bære dag-præcision — de valgte assertions' date_min hentes i stedet direkte.
-// Polymorfe koblinger kan ikke
-// FK-joines i PostgREST, hentes separat og joines i @daa/feed's buildLivsdatoBy.
+// Polymorfe koblinger kan ikke FK-joines i PostgREST, hentes separat og joines i @daa/feed's buildLivsdatoBy.
 // Tolerant: enhver fejl et sted i kæden → tomme rækker, aldrig brud på load.
 import { getAll } from '@daa/core';
 import { buildLivsdatoBy } from '@daa/feed';

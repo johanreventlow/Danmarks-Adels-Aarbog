@@ -65,8 +65,11 @@ export type FamilierSvar = EvidensSvar & {
 /** De rækker, der følger slægten; de små tabeller (linjer, kilder, koordinater) hentes for sig. */
 export type SlaegtRaekker = EvidensRaekker & { persons: SlaegtPersonRaekke[]; members: SlaegtMedlemRaekke[]; foraeldreUkendt: ForaeldreUkendtRaekker };
 
-/** Databasen har ikke kaldet, eller den svarer i en form, denne udgave ikke kender: et nyt forsøg hjælper ikke, en ny udgave gør. */
-export class SlaegtKanIkkeBruges extends Error {}
+/** Databasen har ikke kaldet, eller den svarer i en form, denne udgave ikke kender: et nyt forsøg hjælper ikke, en ny udgave gør.
+ * `sikkert`: databasen har selv sagt det. Et tomt svar giver samme fejl, men kan også komme fra et mellemled på vejen. */
+export class SlaegtKanIkkeBruges extends Error {
+  constructor(besked: string, readonly sikkert: boolean) { super(besked); }
+}
 
 type Klient = { rpc(navn: string, args: object, valg: { get: true }): PromiseLike<{ data: unknown; error: unknown }> };
 // Appens egne genforsøg (genforsoeg.ts i web og mobil): deres advarsler nævner appens indlæser.
@@ -81,9 +84,10 @@ export async function hentSlaegtSamlet(sb: Klient, { medGenforsoeg, kanGaaOver }
     medGenforsoeg(navn, 500, async () => {
       // GET: kun da prøver Supabase-klienten selv igen ved netudfald og 503, som ved tabelopslagene.
       const { data, error } = await sb.rpc(navn, {}, { get: true });
-      if (erUkendtFunktion(error)) throw new SlaegtKanIkkeBruges(`${navn} findes ikke`);
+      if (erUkendtFunktion(error)) throw new SlaegtKanIkkeBruges(`${navn} findes ikke`, true);
       if (error) throw error;
-      if ((data as T | null)?.version !== VERSION) throw new SlaegtKanIkkeBruges(`${navn} svarede i en ukendt form`);
+      const version = (data as T | null)?.version;
+      if (version !== VERSION) throw new SlaegtKanIkkeBruges(`${navn} svarede i en ukendt form`, typeof version === 'number');
       return data as T;
     }, (e) => !(e instanceof SlaegtKanIkkeBruges) && kanGaaOver(e));
   const [p, f] = await Promise.all([hent<PersonerSvar>('public_slaegt_personer'), hent<FamilierSvar>('public_slaegt_familier')]);

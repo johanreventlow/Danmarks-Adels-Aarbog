@@ -65,6 +65,9 @@ med databasen. To nye funktioner giver de samme rækker i to kald: `public_slaeg
 - **Version 1 af de to funktioner skal blive, så længe en installeret mobilapp bruger dem** (2026-12-24). Appen har ingen reservevej via tabellerne.
   Mangler de, eller svarer de i en ny form, sletter appen sin lokale kopi og skriver »Appen skal opdateres«: uden dem kan den ikke kontrollere, om en
   person i kopien er blevet skjult. En ny form får derfor nye funktionsnavne. Fjernes de, skal det være et bevidst valg om at lukke ældre apps ude.
+  Et tomt svar sletter ikke kopien, for det kan komme fra et mellemled på vejen.
+- **Når appen kommer bag betaling:** mister gæster adgangen, beholder appen i dag sin kopi, til den udløber efter 30 dage. Afgør til den tid, om kopien
+  skal slettes, når adgangen afvises.
 
 ## BESLUTTET: gæster kan hente én persons kreds i ét kald (#622 trin 4, 2026-12-23)
 

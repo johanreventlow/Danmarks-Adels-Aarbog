@@ -263,7 +263,7 @@ describe('kopien vises (Task 6b)', () => {
       mockSletKopi.mockClear();
       const kopiD = deferred<unknown>();
       mockLaesKopi.mockReturnValue(langsom ? kopiD.promise : Promise.resolve(kopi()));
-      mockLoad.mockRejectedValue(new SlaegtKanIkkeBruges('opdigtet'));
+      mockLoad.mockRejectedValue(new SlaegtKanIkkeBruges('opdigtet', true));
       useStore.setState({ modelIdentitet: null, status: 'idle', source: null, model: null });
       await st().load();
       kopiD.resolve(kopi());
@@ -275,7 +275,21 @@ describe('kopien vises (Task 6b)', () => {
     }
   });
 
-  test.each([['netudfald', new TypeError('Network request failed')], ['tidsudløb', { code: '57014', message: 'tidsudløb' }]])(
+  test('for gammel til databasen, mens kopien allerede vises → den fjernes fra skærmen; hænger sletningen, kommer beskeden stadig', async () => {
+    let afvis!: (e: unknown) => void;
+    mockLoad.mockReturnValueOnce(new Promise((_, nej) => { afvis = nej; })).mockRejectedValue(new SlaegtKanIkkeBruges('opdigtet', true));
+    mockLaesKopi.mockResolvedValue(kopi());
+    mockSletKopi.mockReturnValueOnce(new Promise(() => {}));
+    useStore.setState({ modelIdentitet: null });
+    const indlaest = st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    afvis(new SlaegtKanIkkeBruges('opdigtet', true));
+    await indlaest;
+    expect(st()).toMatchObject({ status: 'error', model: null, source: null, error: 'Appen skal opdateres.' });
+  });
+
+  test.each([['netudfald', new TypeError('Network request failed')], ['et tomt svar', new SlaegtKanIkkeBruges('opdigtet', false)], ['tidsudløb', { code: '57014', message: 'tidsudløb' }]])(
     '%s sletter ikke kopien', async (_navn, fejl) => {
       mockLaesKopi.mockResolvedValue(kopi());
       mockLoad.mockRejectedValue(fejl);

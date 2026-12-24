@@ -340,7 +340,7 @@ export async function loadFromSupabase(opts?: {
   // Stories og pins starter parallelt; story-person-id'er kanoniseres først efter collapse.
   const storyRowsP = fetchStoryRows(sb, () => { degraderet.historier = true; });
   // Ægtefællernes kildehenvisninger er mange små kald i rækkefølge; de afhænger ikke af de andre og afviser aldrig.
-  const citationKilderP = fetchNavnProveniens(sb);
+  const citationKilderP = fetchNavnProveniens(sb, noterFald);
   const feedPinsP = fetchFeedPins(sb, () => { degraderet.pins = true; });
   // Gods→gods-relationer (sammenlagt_i, hører_under) i ÉT filtreret opslag. En fejl fælder indlæsningen (som selve
   // godsopslaget; LoadGate viser fejlen med »Prøv igen«): uden relationerne stod de sammenlagte dublet-skaller som
@@ -646,7 +646,7 @@ export async function loadFromSupabase(opts?: {
 export const PROVENIENS_IN_CHUNK = 200;
 export const PROVENIENS_PARALLEL = 4;
 
-export async function fetchNavnProveniens(sb: NonNullable<typeof supabase>): Promise<CitationProvenanceRow[]> {
+export async function fetchNavnProveniens(sb: NonNullable<typeof supabase>, noterFald?: (e: unknown) => void): Promise<CitationProvenanceRow[]> {
   try {
     const facts = await getAll<{ id: number; subjekt_id: number }>(() =>
       sb.from('fact').select('id,subjekt_id').eq('subjekt_type', 'person').eq('faktatype', 'navn').order('id'));
@@ -662,6 +662,7 @@ export async function fetchNavnProveniens(sb: NonNullable<typeof supabase>): Pro
     const personAfAssert = new Map(asserts.map((a) => [a.id, personAfFact.get(a.target_id) ?? '']));
     return citationRowsTilProveniens(cits, personAfAssert);
   } catch (e) {
+    noterFald?.(e);
     console.warn('[loadFromSupabase] citation-proveniens utilgængelig — ægtefæller vises uden kilde:', e);
     return [];
   }

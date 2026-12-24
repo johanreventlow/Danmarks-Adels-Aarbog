@@ -48,12 +48,14 @@ describe('hentSlaegtSamlet', () => {
   });
 
   it.each([
-    ['PGRST202', fejl('PGRST202')], ['42883', fejl('42883')], ['ukendt version', { data: { version: 2 }, error: null }],
-    ['tom liste', { data: [], error: null }], ['null', { data: null, error: null }],
-  ])('%s på ét af kaldene → SlaegtKanIkkeBruges uden genforsøg', async (_navn, svar) => {
+    ['PGRST202', fejl('PGRST202'), true], ['42883', fejl('42883'), true], ['ukendt version', { data: { version: 2 }, error: null }, true],
+    ['tom liste', { data: [], error: null }, false], ['null', { data: null, error: null }, false],
+  ])('%s på ét af kaldene → SlaegtKanIkkeBruges uden genforsøg', async (_navn, svar, sikkert) => {
     for (const navn of [PERSONER, FAMILIER]) {
       const h = hent({ [navn]: [svar as Svar] });
-      await expect(h.svar).rejects.toBeInstanceOf(SlaegtKanIkkeBruges);
+      const e = await h.svar.catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(SlaegtKanIkkeBruges);
+      expect(e).toMatchObject({ sikkert });
       expect(h.antal(navn)).toBe(1);
     }
   });
