@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: ældre udgaver går gennem importvejen med regler valgt i profilen (Bardenfleth, DAA 1948, 2026-12-24)
+
+Projektejeren har godkendt [specen](superpowers/specs/2026-12-24-ny-udgave-bardenfleth-design.md). Intet af det er i prod.
+
+1. **Samme importvej som 7b.** Flok-nøgler, flok-henvisning, klassisk vielsesform og navneregel, dødsregel version 2 og svaret »kan leve« vælges i profilen.
+   Uden valget gælder reglerne for 2018-20 og 1939 uændret.
+2. **Personer, der kan leve i dag,** oprettes som levende og private, og deres tekst når aldrig en model. Projektejeren taster deres oplysninger ind.
+3. **Samme person i to poster eller udgaver** forbindes med `samme_som`, skrevet af importen selv, så begge tekster bevares, og importen kan fortrydes.
+4. **Modeludtræk kræver en positivliste:** posten skal stå på den med uændret tekst, og kilden skal være åben for leverandøren. DAA 1948 er kun åben for Claude.
+
 ## BESLUTTET: CI kører på main efter hver merge (#860 R39-34, 2026-12-23)
 
 - **Hvorfor:** 79 af 240 merges kom på en main, der havde ændret sig efter PR'ens sidste kørsel. #863 og #866 var grønne hver for sig, men bragte
