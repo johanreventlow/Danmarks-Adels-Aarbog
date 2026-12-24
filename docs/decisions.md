@@ -2,6 +2,17 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: CI kører på main efter hver merge (#860 R39-34, 2026-12-23)
+
+- **Hvorfor:** 79 af 240 merges kom på en main, der havde ændret sig efter PR'ens sidste kørsel. #863 og #866 var grønne hver for sig, men bragte
+  tilsammen startpakken over loftet, og det blev først set lokalt i en tredje PR.
+- **Altid alle jobs**, uden filteret for rene app-ændringer. En kørsel på main afbrydes ikke af den næste merge; kun den nyeste venter.
+- **Ikke længere `[skip ci]` i commits:** mærket følger med PR'en ind på main og kan springe kørslen dér over uden varsel. GitHubs dokumentation er
+  uklar om, hvilke commits i et push der tæller.
+- **Kun et varsel:** en rød main stopper hverken Vercel eller en merge. Påkrævede checks er stadig udskudt (#397 C4).
+- **Prisen:** gratis, så længe repoet er offentligt. Gøres det privat, skal denne kørsel genbesøges først. Kravet fra september om at spare minutter
+  er dermed ikke længere grunden til PR-reglerne (R39-35).
+
 ## BESLUTTET: importen finder bogens børneklausul ved at se, hvilken klausul der omslutter henvisningen (7b, blokken `import-maaling`, 2026-12-23)
 
 Målekørslen på en prod-kopi viste, at importen ikke kunne oprette en eneste familie med børn, og at én kontrol var for langsom. Testene var grønne, fordi fixturen gav
@@ -35,6 +46,22 @@ Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rappor
 etape 3-7 står i afsnit 11 og bør læses, før de planer skrives. Valg, der venter på projektejeren, står i #423.
 
 **Redaktørens synsvinkel er bevidst udeladt** (projektejeren 23/12): den gennemgås i review 40, når redaktionens etape 2 er bygget (#552).
+
+## BESLUTTET: gæster kan hente hele slægten i to kald (#622 trin 4, del C, 2026-12-23)
+
+> Design og tal: [hele slægten i få, kompakte kald](superpowers/specs/2026-12-23-samlet-hentning-622-design.md), felter og regler:
+> [planen](superpowers/plans/2026-12-23-samlet-hentning-622.md).
+
+»Er vi i familie?«, søgningen og stamtræet bruger hele slægten. I dag hentes den side for side, 1.000 rækker ad gangen, så antallet af kald vokser
+med databasen. To nye funktioner giver de samme rækker i to kald: `public_slaegt_personer()` og `public_slaegt_familier()`.
+
+- **Anon-adgang:** `anon` og `authenticated` får EXECUTE på begge. Funktionerne er `SECURITY INVOKER` og har ingen egen synlighedsregel: en gæst får
+  præcis de rækker, som gæsten i forvejen kan hente i tabellerne. Det bevises række for række for alle lister i `tests/sql/test-person-kreds-622.sh` og igen
+  i prod under udrulningen.
+- **Ingen parametre,** så et kald kan ikke gøres dyrere, end det er. Svaret vokser med databasen. Hvert kald skal kunne besvares på højst 1,5
+  sekunder første gang på en ny forbindelse; en gæst har højst 3. Målt lokalt: højst 0,10 sekund ved 2.000 personer og 0,74 ved 20.000.
+- **Kun et skridt på vejen.** Med ti gange så mange personer er »Er vi i familie?« klar efter ca. 9 sekunder mod 17,5-19,7 i dag. Når databasen
+  nærmer sig 5.000 personer, eller siden tager over 4 sekunder, skal den i stedet kun hente de to personers forfædre.
 
 ## BESLUTTET: gæster kan hente én persons kreds i ét kald (#622 trin 4, 2026-12-23)
 

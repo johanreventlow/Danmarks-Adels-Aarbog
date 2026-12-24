@@ -1,7 +1,7 @@
 name: R-cache
 
 # Varmer R-bibliotekets cache op på main, så PR'ernes `r · testthat` (ci.yml) finder den.
-# GitHub lader en PR læse caches fra sin egen ref og fra main, men ikke fra andre PR'er. CI kører kun på
+# GitHub lader en PR læse caches fra sin egen ref og fra main, men ikke fra andre PR'er. CI kørte dengang kun på
 # pull_request, så hver ny PR fandt ingen cache og kompilerede duckdb fra kilde (5-40 min; #450 blev stoppet af
 # jobbets 20-minutters grænse 2026-11-23). Denne kørsel gemmer cachen under main.
 # - Ugentligt: en cache, der ikke er brugt i 7 dage, slettes af GitHub, og en ny R-release (setup-r's `release`)
