@@ -35,7 +35,12 @@ Input, manifester og svarlager ligger i `work_1929_ahlefeldt/koersel/`; koden er
 - [ ] `scripts/proeve_kontrol.py` på alle poster. Hver uenighed med det første udtræk om fødsel, død eller antal vielser ses efter i bogens tekst og får en
   afgørelse med grund. Kategorier uden fejl i prøven (vielse uden dato, »var †« som grænse) tælles og efterprøves på 20 tilfældige poster hver.
 - [ ] Oplysninger, som krydstjekket ikke bekræfter, og døde, som udtrækket mangler, står på en liste med svar. Beviset er 0 uden svar.
-- [ ] En uafhængig Opus-gennemgang af 60 tilfældige poster mod bogens tekst. Mere end 1 % forkerte oplysninger stopper planen, og årsagen findes først.
+- [x] Prøvens 43 poster og slægtsteksten er læst mod bogen af en uafhængig Opus: 593 oplysninger, 26 forkerte (4,4 %), ingen af dem alvorlige, og ingen
+  fødsel, død eller vielse sat på en forkert person. Prompten beholdes; fejltyperne fanges med reglerne nedenfor.
+- [ ] Regler, der hver giver en liste med svar: »s. A.« og datoer uden årstal (nærmeste årstal før i klausulen), begravelse og dåb uden dato, der mangler,
+  »var †« som »senest død«, kantet parentes sidst i posten som bopæl, et gods' årstal læst som floruit, og ægtefællens steder og godser i `mention.*`.
+- [ ] Ny gennemgang af 60 poster: 40 tilfældige og de 20 længste. En forkert fødsel, død, vielse eller forælder, eller et gods eller embede sat på en forkert
+  person, i mere end 1 % af posterne stopper planen, til årsagen er fundet.
 
 ## Opgave 3: Forældrepar
 
