@@ -32,7 +32,7 @@ def par(tmp_path, monkeypatch):
     med_kilde(b, NY)
     monkeypatch.setattr(test_run_evidence_claude, "FORSLAG", {**FORSLAG, "source_id": NY})
     b.manifest = lav_manifest(b.input, b.liste, {**FORSLAG, "source_id": NY})
-    b.skriv()
+    b.godkend()
     return a, b
 
 
@@ -57,10 +57,17 @@ def test_endelig_koersel_uden_modelkald(par):
     assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in (b.mappe / "lager").iterdir())
 
 
-def test_uden_ombinding_kan_svarene_ikke_bruges(par):
+def test_uden_ombinding_kan_svarene_ikke_bruges(par, capsys):
     a, b = par
     (a.mappe / "lager").rename(b.mappe / "lager")
-    assert b(Klient()) == 1
+    klient = Klient()
+    assert b(klient) == 1 and klient.kald == [] and capsys.readouterr().err.startswith("CLAUDE_LAGER_ANDET_INPUT")
+
+
+def test_lager_fra_et_andet_input_ombindes_ikke(par, capsys):
+    a, b = par
+    (a.mappe / "lager" / genbind_svar.LAGERMAERKE).write_text("0" * 64, encoding="utf-8")
+    assert koer(a, b) == 1 and capsys.readouterr().err.strip() == "GENBIND_LAGER_ANDET_INPUT" and not (b.mappe / "lager").exists()
 
 
 @pytest.mark.parametrize("aendring, kode", [
@@ -83,5 +90,5 @@ def test_eksisterende_mappe_overskrives_ikke(par, capsys):
 def test_svar_kan_laeses_som_json(par):
     a, b = par
     assert koer(a, b) == 0
-    for f in (b.mappe / "lager").iterdir():
+    for f in b.svarfiler:
         assert "claims" in json.loads(json.loads(f.read_text(encoding="utf-8"))["raw"])

@@ -1,15 +1,19 @@
 """Tests for run_evidence_claude.py: falsk modelklient, intet netværk, opdigtede poster."""
 from __future__ import annotations
 
+import functools
 import json
 import stat
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
 import build_claude_manifest as bcm
+import claude_runner
 import run_evidence_claude as rec_
 from test_build_claude_manifest import FORSLAG, KILDE, VERSION, grundlag, lav_input, lav_manifest
+from test_claude_runner import STROEM
 
 SONNET, OPUS = "claude-sonnet-5-6", "claude-opus-5-6"
 
@@ -53,6 +57,11 @@ class Koersel:
         self.input = lav_input(g)
         self.manifest = lav_manifest(self.input, self.liste)
         self.noegler, self.version = self.manifest["records"], VERSION
+        self.godkend()
+
+    def godkend(self):
+        """Projektejerens ja gælder netop dette manifest."""
+        self.lev["kilder"][KILDE]["koersel_godkendt"] = {"dato": "2026-01-01", "manifester": [self.manifest["manifest_sha256"]]}
         self.skriv()
 
     def skriv(self):
@@ -61,10 +70,14 @@ class Koersel:
             (self.mappe / navn).write_text(json.dumps(x), encoding="utf-8")
 
     def __call__(self, klient, *, sha=None, version=None):
-        arg = [x for n in ("manifest", "runner-input", "positivliste", "leverandoerer", "forslagsprofil") for x in (f"--{n}", str(self.mappe / n))]
+        arg = [x for n in ("manifest", "runner-input", "positivliste", "forslagsprofil") for x in (f"--{n}", str(self.mappe / n))]
         return rec_.main([*arg, "--cache-dir", str(self.mappe / "lager"), "--ud", str(self.mappe / "ud"),
                           "--approved-sha256", sha or self.manifest["manifest_sha256"]],
-                         kald=klient, cli_version=version or (lambda: self.version))
+                         kald=klient, cli_version=version or (lambda: self.version), leverandoerfil=self.mappe / "leverandoerer")
+
+    @property
+    def svarfiler(self):
+        return list((self.mappe / "lager").glob("*.json"))
 
     @property
     def ud(self):
@@ -95,7 +108,7 @@ def test_uenighed_kalder_opus(k):
 
 def test_svar_genbruges_ikke_mellem_koersel_1_og_2_men_ved_genkoersel(k):
     assert k(Klient()) == 0
-    assert len(list((k.mappe / "lager").iterdir())) == 2 * len(k.noegler)
+    assert len(k.svarfiler) == 2 * len(k.noegler)
     foer, klient = k.ud, Klient()
     assert k(klient) == 0 and klient.kald == [] and k.ud == foer
 
@@ -103,7 +116,7 @@ def test_svar_genbruges_ikke_mellem_koersel_1_og_2_men_ved_genkoersel(k):
 def test_ukendt_klausul_gemmes_ikke(k):
     klient = Klient(lambda rec, model, nr: svar(claim(rec, ordinal=99)))
     assert k(klient) == 1
-    assert klient.kald == [(k.noegler[0], SONNET)] * 2 and not list((k.mappe / "lager").iterdir()) and not (k.mappe / "ud").exists()
+    assert klient.kald == [(k.noegler[0], SONNET)] * 2 and not k.svarfiler and not (k.mappe / "ud").exists()
 
 
 def test_genoptagelse_efter_kvote(k, tmp_path_factory):
@@ -199,6 +212,76 @@ def test_ikke_godkendt_kilde_stopper_foer_kald(k, capsys):
 def test_kode_aendret_efter_godkendelse_stopper(k, capsys, monkeypatch):
     monkeypatch.setattr(bcm, "kode_sha256", lambda: "0" * 64)
     _stopper_foer_kald(k, "RUNNER_CODE_DRIFT", capsys)
+
+
+def test_ja_til_et_andet_manifest_gaelder_ikke(k, capsys):
+    k.lev["kilder"][KILDE]["koersel_godkendt"]["manifester"] = ["0" * 64]
+    k.skriv()
+    _stopper_foer_kald(k, "MODEL_KOERSEL_IKKE_GODKENDT", capsys)
+
+
+def test_leverandoerfilen_kan_ikke_skiftes_ud(k):
+    """Spærringen bor i repoets fil; ingen kommando må kunne pege på en anden."""
+    for kommando in (rec_.main, bcm.main):
+        with pytest.raises(SystemExit):
+            kommando(["--leverandoerer", str(k.mappe / "leverandoerer")])
+
+
+def test_svar_til_et_andet_input_bruges_ikke(k, capsys):
+    """Med et andet kilde-id ville svarene miste alle personoplysninger uden et ord."""
+    assert k(Klient()) == 0
+    capsys.readouterr()
+    (k.mappe / "lager" / rec_.LAGERMAERKE).write_text("0" * 64, encoding="utf-8")
+    _stopper_foer_kald(k, "CLAUDE_LAGER_ANDET_INPUT", capsys)
+    (k.mappe / "lager" / rec_.LAGERMAERKE).unlink()
+    _stopper_foer_kald(k, "CLAUDE_LAGER_ANDET_INPUT", capsys)
+
+
+def test_flere_kald_end_godkendt_stopper(k, capsys):
+    k.manifest["budget"]["maks"] = 3
+    k.manifest["manifest_sha256"] = bcm.manifest_sha256(k.manifest)
+    k.godkend()
+    klient = Klient()
+    assert k(klient) == 1 and len(klient.kald) == 3 and capsys.readouterr().err.startswith("MODELKALD_OVER_BUDGET")
+
+
+def test_det_afsendte_er_praecis_de_tilladte_poster(k, monkeypatch):
+    """Hele vejen til processen: hvert kald bærer én tilladt posts tekst, den bestilte model og de lukkede flag, og intet andet."""
+    sendt = []
+
+    def popen(argv, **kw):
+        sendt.append((argv, kw))
+        rec = json.loads(kw["input"].removeprefix("## Posten\n\n"))
+        s = json.loads(json.dumps(STROEM))
+        s[0]["claude_code_version"] = k.version
+        s[-1]["structured_output"] = {"claims": [claim(rec)]}
+        return SimpleNamespace(stdout="\n".join(map(json.dumps, s)), stderr="", returncode=0)
+    monkeypatch.setattr(claude_runner, "lav_run", functools.partial(claude_runner.lav_run, popen=popen))
+    assert k(None) == 0
+    tilladt = {claude_runner.post_tekst(k.input["records"][n]): n for n in k.noegler}
+    assert [tilladt[kw["input"]] for _, kw in sendt] == [n for n in k.noegler for _ in range(2)]
+    paa_listen = {t["record_key"]: t["tekst_sha256"] for t in k.liste["tilladte"]}
+    for noegle in tilladt.values():
+        assert rec_.sha256_text(k.input["records"][noegle]["post_verbatim_text"]) == paa_listen[noegle]
+    spaerret = {u["record_key"] for u in k.liste["udelukkede"]}
+    assert spaerret and not any(u in x for u in spaerret for a, kw in sendt for x in (kw["input"], *a))
+    for argv, kw in sendt:
+        assert argv == claude_runner.byg_argv(SONNET, argv[argv.index("--system-prompt") + 1], json.loads(bcm.SKEMA.read_text(encoding="utf-8")))
+        assert set(kw["env"]) <= {*claude_runner._MILJOE, *claude_runner._FAST}
+        assert not any(k.input["records"][n]["post_verbatim_text"] in x for n in k.noegler for x in argv)
+
+
+def test_vagten_staar_foer_processen(k, monkeypatch):
+    """Trækkes ja'et tilbage under første kald, når intet andet kald processen."""
+    antal = []
+
+    def popen(argv, **kw):
+        antal.append(1)
+        k.lev["kilder"][KILDE]["koersel_godkendt"] = None
+        k.skriv()
+        return SimpleNamespace(stdout="", stderr="", returncode=1)
+    monkeypatch.setattr(claude_runner, "lav_run", functools.partial(claude_runner.lav_run, popen=popen))
+    assert k(None) == 1 and antal == [1]
 
 
 def test_andet_manifest_end_det_godkendte_stopper(k, capsys):

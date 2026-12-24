@@ -69,7 +69,15 @@ af 95 poster. Kildeteksten, S1 og positivlisten bygges nu med `--saml-orddeling`
 ændret, og de samme 90 poster er tilladt. Afgørelserne om liv er bundet om til den nye tekst efter netop den kontrol.
 
 Tre spærringer skal alle være åbne, før en post kan sendes: den står på positivlisten med uændret tekst, listens sha og antal passer med
-`model-leverandoerer.json`, og `koersel_godkendt` har en dato. Den sidste er `null`, til projektejeren har sagt ja. Kommandoerne:
+`model-leverandoerer.json`, og `koersel_godkendt` nævner netop det kørselsmanifests sha, der skal køres. Den sidste er `null`, til
+projektejeren har sagt ja og værktøjet har bestået reviewet. Formen er `{"dato": "ÅÅÅÅ-MM-DD", "manifester": ["<sha>", …]}`, så en
+ændring af kode, tekst eller liste kræver et nyt ja. Filen kan ikke skiftes ud fra kommandolinjen.
+
+**Målt før kørslen (2026-12-24).** Ingen af de 6 er nævnt med navn i de 90 tilladte tekster (fuldt navn, eller fornavn med slægtsnavn).
+Fødsler efter 1906 nævnes for andre i én post, som er afgjort. Alle samlede ord, der ikke står i en spærret post, er læst igennem; ingen
+skulle have beholdt bindestregen, og det ene ord i en spærret post er ikke set. Svarlageret er bundet til inputtets sha.
+
+Kommandoerne:
 
     model_tilladelse.py <tekst> --slaegtskode BF --slug bardenfleth --kilde daa-1948-bardenfleth --indledning <fil> \
         --segment-facit <facit> --saml-orddeling references/segment-profiles/orddeling-daa-1948-bardenfleth.json \

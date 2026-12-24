@@ -123,7 +123,9 @@ def test_miljoe_er_lukket(monkeypatch):
         monkeypatch.setenv(n, "x")
     monkeypatch.setenv("LANG", "da_DK.UTF-8")
     _, _, k = udfald()
-    assert set(k["env"]) <= {"PATH", "HOME", "TMPDIR", "USER", "LANG"} and k["env"]["LANG"] == "da_DK.UTF-8"
+    fast = {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"}                       # ingen opdatering midt i en kørsel
+    assert set(k["env"]) <= {"PATH", "HOME", "TMPDIR", "USER", "LANG"} | fast and k["env"]["LANG"] == "da_DK.UTF-8"
+    assert {k["env"][n] for n in fast} == {"1"}
 
 
 def test_argv_er_de_proevede():

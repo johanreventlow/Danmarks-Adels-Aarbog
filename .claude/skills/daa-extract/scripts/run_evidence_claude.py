@@ -5,7 +5,8 @@
       --forslagsprofil profil.json --cache-dir lager/ --ud svar.json
 
 Valgreglen er 43b's: to svar fra den første model, og ved uenighed om indholdet afgør den anden.  Svarene gemmes i et
-lager, så en afbrudt kørsel fortsætter, hvor den slap.  Svarfilen skrives først, når alle poster er dækket.
+lager, så en afbrudt kørsel fortsætter, hvor den slap.  Lageret er bundet til inputtet: svar givet med andre person-id'er ville
+miste alle personoplysninger, så de skal først gennem `genbind_svar.py`.  Svarfilen skrives først, når alle poster er dækket.
 
 Umiddelbart før hvert modelkald efterprøves positivlisten, tekstens sha, klausulerne og CLI-versionen.  Konsollen viser kun
 postnøgler, antal og koder.
@@ -34,6 +35,20 @@ from run_evidence_43b import (KOERSLER, TERRA_GENKOER_ERROR_KINDS, TERRA_MAKS_FO
                               runner_output_post, stop_reason, vaelg)
 
 BESVARET = ("green", "delvis")
+#: Filen i svarlageret med sha for det input, svarene hører til.
+LAGERMAERKE = "input-sha256"
+
+
+def lager_af_input(cache_dir: Path, input_sha: str) -> bool:
+    """Hører lageret til netop dette input?  Et tomt lager mærkes; svar uden mærke hører ikke til nogen."""
+    maerke = cache_dir / LAGERMAERKE
+    if maerke.exists():
+        return maerke.read_text(encoding="utf-8") == input_sha
+    if cache_dir.exists() and any(cache_dir.iterdir()):
+        return False
+    cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    write_private_replace(maerke, input_sha)
+    return True
 
 
 def koer_post(rec: Mapping[str, Any], *, foer_kald, ident: Mapping[str, Any], cache_dir, kald, binding: Mapping[str, Any],
@@ -110,15 +125,16 @@ def koer_post(rec: Mapping[str, Any], *, foer_kald, ident: Mapping[str, Any], ca
     return resultat("sol", "sol", None if u.status in BESVARET else ukendt("SOL", u))
 
 
-def _grundlag(a, cli_version) -> dict:
+def _grundlag(a, cli_version, leverandoerfil: Path) -> dict:
     """Alt efterprøves mod det godkendte manifest, før noget sendes.  Fejl er `ClaudeManifestFejl` med en kode."""
     kraev = bcm._kraev
     laes = lambda sti: json.loads(sti.read_text(encoding="utf-8"))  # noqa: E731
-    m, liste, leverandoerer, forslag = laes(a.manifest), laes(a.positivliste), laes(a.leverandoerer), laes(a.forslagsprofil)
+    m, liste, leverandoerer, forslag = laes(a.manifest), laes(a.positivliste), laes(leverandoerfil), laes(a.forslagsprofil)
     kraev(m.get("manifest_sha256") == a.approved_sha256, "MANIFEST_NOT_APPROVED")
     kraev(manifest_sha256(m) == a.approved_sha256, "MANIFEST_TAMPERED")
     kraev(m["schema_version"] == bcm.SCHEMA and m["leverandoer"] == "anthropic", "MANIFEST_IKKE_CLAUDE")
-    model_tilladelse.kontroller_koersel(liste, leverandoerer, kilde=m["kilde"], leverandoer="anthropic")
+    model_tilladelse.kontroller_koersel(liste, leverandoerer, kilde=m["kilde"], leverandoer="anthropic",
+                                        manifest_sha256=a.approved_sha256)
     kraev(liste["liste_sha256"] == m["positivliste_sha256"], "POSITIVLISTE_DRIFT")
     kraev(bcm.kode_sha256() == m["runner_code_sha256"], "RUNNER_CODE_DRIFT")
     kraev(m["runner_contract_version"] == evidence_runner.RUNNER_CONTRACT_VERSION
@@ -138,20 +154,21 @@ def _grundlag(a, cli_version) -> dict:
         bcm.kontroller_post(rec, liste, leverandoerer, m["kilde"])
     tilstand, stavevarianter = laes_afvisningsregel(forslag)
     kraev(tilstand is not None, "FORSLAGSPROFIL_UDEN_AFVISNINGSREGEL")
+    kraev(lager_af_input(a.cache_dir, m["runner_input_sha256"]), "CLAUDE_LAGER_ANDET_INPUT")
     return {"manifest": m, "liste": liste, "leverandoerer": leverandoerer, "skema": json.loads(skema), "records": records,
             "prompt": evidence_extract.resolve_prompt(profil["prompt_file"], profil["prompt_sha256"]),
             "rolle_map": forslag["persona_role_map"], "tilstand": tilstand, "stavevarianter": stavevarianter}
 
 
-def main(argv: list[str] | None = None, *, kald=None, cli_version=claude_runner.claude_cli_version) -> int:
+def main(argv: list[str] | None = None, *, kald=None, cli_version=claude_runner.claude_cli_version,
+         leverandoerfil: Path = model_tilladelse.LEVERANDOERFIL) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     for navn in ("manifest", "runner-input", "positivliste", "forslagsprofil", "cache-dir", "ud"):
         ap.add_argument(f"--{navn}", type=Path, required=True)
     ap.add_argument("--approved-sha256", required=True, help="manifestets hash fra projektejerens ja")
-    ap.add_argument("--leverandoerer", type=Path, default=model_tilladelse.LEVERANDOERFIL)
     a = ap.parse_args(argv)
     try:
-        g = _grundlag(a, cli_version)
+        g = _grundlag(a, cli_version, leverandoerfil)
     except (ValueError, KeyError, TypeError, OSError) as fejl:
         print(f"{bcm.fejlkode(fejl)} — intet er sendt.", file=sys.stderr)
         return 1
@@ -160,15 +177,21 @@ def main(argv: list[str] | None = None, *, kald=None, cli_version=claude_runner.
     def klient(model, rec):
         return claude_runner.lav_run(model, g["prompt"], g["skema"], claude_runner.post_tekst(rec), cli_version=m["claude_cli_version"])
 
+    antal_kald = 0
+
     def foer_kald(rec):
+        nonlocal antal_kald
         # Listen og leverandørfilen læses igen: trækkes et ja tilbage undervejs, gælder det fra næste kald.
         try:
-            liste, lev = (json.loads(s.read_text(encoding="utf-8")) for s in (a.positivliste, a.leverandoerer))
+            liste, lev = (json.loads(s.read_text(encoding="utf-8")) for s in (a.positivliste, leverandoerfil))
             bcm._kraev(liste["liste_sha256"] == m["positivliste_sha256"], "POSITIVLISTE_DRIFT")
-            model_tilladelse.kontroller_koersel(liste, lev, kilde=m["kilde"], leverandoer="anthropic")
+            model_tilladelse.kontroller_koersel(liste, lev, kilde=m["kilde"], leverandoer="anthropic",
+                                                manifest_sha256=m["manifest_sha256"])
             bcm.kontroller_post(rec, liste, lev, m["kilde"])
             bcm._kraev(canonical_record_input(rec) == m["record_input_sha256"][rec["record_key"]], "RUNNER_INPUT_DRIFT")
             bcm._kraev(cli_version() == m["claude_cli_version"], "CLAUDE_VERSION_DRIFT")
+            antal_kald += 1
+            bcm._kraev(antal_kald <= m["budget"]["maks"], "MODELKALD_OVER_BUDGET")
         except (ValueError, KeyError, TypeError, OSError) as fejl:
             raise KaldStop(bcm.fejlkode(fejl)) from None
 

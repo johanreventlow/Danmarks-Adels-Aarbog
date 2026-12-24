@@ -6,7 +6,7 @@
 
 En positivliste: kun poster på listen kan sendes, og alt andet er udelukket.  Listen rummer postnøgler, tekstens sha og
 grundlaget og ligger lokalt.  `references/model-leverandoerer.json` låser listens sha og antal og siger, hvilken
-leverandør kilden er åben for, og om projektejeren har godkendt kørslen.
+leverandør kilden er åben for, og hvilke kørselsmanifester projektejerens ja gælder.
 
 `kontroller` kaldes umiddelbart før hvert modelkald, også for poster, der var tilladt, da listen blev dannet.
 """
@@ -155,10 +155,11 @@ def kontroller(liste: dict, leverandoerer: dict, *, kilde: str, leverandoer: str
         raise TilladelseFejl("MODEL_TEKST_AENDRET")
 
 
-def kontroller_koersel(liste: dict, leverandoerer: dict, *, kilde: str, leverandoer: str) -> None:
-    """Kilden er åben for leverandøren, og projektejeren har sagt ja til at sende teksten."""
-    dato = _kilde(liste, leverandoerer, kilde, leverandoer)["koersel_godkendt"]
-    if not isinstance(dato, str) or not _DATO.fullmatch(dato):
+def kontroller_koersel(liste: dict, leverandoerer: dict, *, kilde: str, leverandoer: str, manifest_sha256: str) -> None:
+    """Kilden er åben for leverandøren, og projektejeren har sagt ja til netop dette manifest."""
+    ja = _kilde(liste, leverandoerer, kilde, leverandoer)["koersel_godkendt"]
+    if not isinstance(ja, dict) or set(ja) != {"dato", "manifester"} or not _DATO.fullmatch(str(ja["dato"])) \
+            or not isinstance(ja["manifester"], list) or manifest_sha256 not in ja["manifester"]:
         raise TilladelseFejl("MODEL_KOERSEL_IKKE_GODKENDT")
 
 

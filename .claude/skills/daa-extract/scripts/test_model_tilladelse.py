@@ -35,7 +35,7 @@ def lav(poster=POSTER, afg=DOED):
 
 def lev(liste, **over):
     k = {"leverandoerer": ["anthropic"], "liste_sha256": liste["liste_sha256"], "antal_tilladte": len(liste["tilladte"]),
-         "antal_udelukkede": len(liste["udelukkede"]), "koersel_godkendt": "2026-01-01", **over}
+         "antal_udelukkede": len(liste["udelukkede"]), "koersel_godkendt": {"dato": "2026-01-01", "manifester": ["a" * 64]}, **over}
     return {"schema_version": "model-leverandoerer-1.0", "kilder": {KILDE: k}}
 
 
@@ -139,10 +139,12 @@ def test_aendret_liste_afvises():
 
 def test_koersel_uden_godkendelse_afvises():
     liste = lav()
-    mt.kontroller_koersel(liste, lev(liste), kilde=KILDE, leverandoer="anthropic")
-    for vaerdi in (None, "", "ja", True):
-        assert kode(mt.kontroller_koersel, liste, lev(liste, koersel_godkendt=vaerdi), kilde=KILDE, leverandoer="anthropic") \
-            == "MODEL_KOERSEL_IKKE_GODKENDT"
+    dette = {"kilde": KILDE, "leverandoer": "anthropic", "manifest_sha256": "a" * 64}
+    mt.kontroller_koersel(liste, lev(liste), **dette)
+    for vaerdi in (None, "", "ja", True, "2026-01-01", {}, {"dato": "2026-01-01"}, {"dato": "i dag", "manifester": ["a" * 64]},
+                   {"dato": "2026-01-01", "manifester": []}, {"dato": "2026-01-01", "manifester": "a" * 64},
+                   {"dato": "2026-01-01", "manifester": ["b" * 64]}):
+        assert kode(mt.kontroller_koersel, liste, lev(liste, koersel_godkendt=vaerdi), **dette) == "MODEL_KOERSEL_IKKE_GODKENDT"
 
 
 def test_repoets_fil_har_ingen_noegler():
