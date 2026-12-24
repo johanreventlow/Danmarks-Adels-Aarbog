@@ -6,7 +6,7 @@ import { tagVersion } from './tidligKreds';
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, samlEmbeder, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
@@ -325,28 +325,19 @@ async function fetchProveniens(numIds: number[]): Promise<SourceRef[]> {
   return perPerson[String(numIds[0])] ?? [];
 }
 
-// Embede-etiket: »rolle · organisation«, men organisationen udelades når den (uden forskel på store/små
-// bogstaver) blot gentager rollen.
-function embedeLabel(rolle: string | null, org: string | undefined): string {
-  const r = rolle ?? '';
-  const o = org && r && org.toLocaleLowerCase('da') === r.toLocaleLowerCase('da') ? '' : org;
-  return [r, o].filter(Boolean).join(' · ');
-}
-
-// Dedup ved union over foldede medlemmer: samme embede/gods fra to medlems-poster → én.
-// Kronologisk (#444): med to medlemsposter (1939 og 2018-20) kom rækkerne i blandet orden, så kammerherre 1774 stod
-// før kammerjunker 1766. Sorteringsåret er periodens startår; »s.å. …« og tom periode arver fra embedet lige før i
-// samme post (rels er i id-orden = bogens orden). Ukendt år til sidst; sorteringen er stabil. Samme regel som mobilen.
-const UDEN_AAR = 99999;
-function byggEmbeder(rels: RawPersonRel[], etiket: (r: RawPersonRel) => string): PersonOffice[] {
-  const embedeAar = embedeAarTaeller();
-  return dedupBy(
+// Samling, etiket og kronologi (#444) står i @daa/core (samlEmbeder), fælles med redaktionens side; læseren har ikke relationens id.
+function byggEmbeder(rels: RawPersonRel[], navn: (id: string) => string | null): PersonOffice[] {
+  return samlEmbeder(
     rels.filter((r) => r.objekt_type === 'organisation').map((r) => ({
-      aar: embedeAar(String(r.subjekt_id), r.periode_raw),
-      office: { label: etiket(r), period: r.periode_raw ?? '', rolle: r.rolle ?? null },
+      relationId: null,
+      personId: String(r.subjekt_id),
+      rolle: r.rolle ?? null,
+      organisation: navn(String(r.objekt_id)),
+      organisationId: String(r.objekt_id),
+      periode: r.periode_raw,
+      periodType: r.period_type ?? null,
     })),
-    (x) => `${x.office.label}|${x.office.period}`,
-  ).sort((a, b) => (a.aar ?? UDEN_AAR) - (b.aar ?? UDEN_AAR)).map((x) => x.office);
+  ).map((l) => ({ label: l.label, period: l.periode, rolle: l.rolle }));
 }
 
 // Kun besiddelser (ejer, medejer, panthaver); en forpagter eller lejer er ikke en besiddelse. Perioden bæres med, og
@@ -364,7 +355,7 @@ type Embeder = { offices: PersonOffice[]; estates: PersonEstate[] };
 // Det, relationerne selv siger, før navnene er slået op.
 function forventedeEmbeder(rels: RawPersonRel[]): NonNullable<SideDetalje['forventet']> {
   return {
-    offices: byggEmbeder(rels, (r) => `${r.objekt_id}|${r.rolle}|${r.period_type}`).map(({ period, rolle }) => ({ period, rolle })),
+    offices: byggEmbeder(rels, (id) => id).map(({ period, rolle }) => ({ period, rolle })),
     estates: byggBesiddelser(rels, () => '', new Set()).map(({ id, personId, period }) => ({ id, personId, period })),
   };
 }
@@ -375,7 +366,7 @@ async function hentEmbeder(rels: RawPersonRel[], forventet: NonNullable<SideDeta
   // sammenlagt gods, så personsiden bruger id'erne direkte (ingen ekstra rundtur).
   const { org, estate, estateIkkeGods } = await resolveOrgEstateNames(ider('organisation'), ider('estate'));
   return {
-    offices: byggEmbeder(rels, (r) => embedeEtiket(embedeLabel(r.rolle, org.get(String(r.objekt_id))), r.period_type) || `#${r.objekt_id}`),
+    offices: byggEmbeder(rels, (id) => org.get(id) ?? null),
     estates: byggBesiddelser(rels, (id) => estate.get(id) || `#${id}`, estateIkkeGods),
   };
 }

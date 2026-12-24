@@ -1,7 +1,7 @@
 // "Sammenlign udgaver" — redaktør-flade til tværudgave-identitet (Problem 3 §5). Mobil-spejl
 // af web/src/components/SammenlignUdgaver.tsx. Kildevalg → matcher-kørsel (memoiseret, @daa/core)
-// → arbejdsliste → Bekræft/Afvis. Retning (§5.4): eksisterende base = kanonisk (objekt/sink),
-// ny udgaves person = alias (subjekt).
+// → arbejdsliste → Bekræft/Afvis. Retning: den ældre udgaves person lægges ind under den nyeste
+// (`sammeSomRetning` i @daa/core, samme regel som web).
 //
 // Divergens fra web (bevidst): writes rutes gennem SkrivePreviewSheet (dry-run/LIVE-flow), ikke
 // direkte submitChange — mobil-konvention (direkte kald = tavst no-op i dry-run). Derfor ingen
@@ -9,13 +9,16 @@
 // slut-tilstand (alle kandidater afvist → status flipper til 'afklaret').
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { matchUdgaver, buildMatchFrame, matchLivsdato, type MatchFrame, type RedMatchPerson } from '@daa/core';
+import {
+  buildMatchFrame, matchLivsdato, matchUdgaver, sammeSomRetning, udgaveAarOpslag, udledKilderForAegtefaeller,
+  type MatchFrame, type RedMatchPerson, type Union,
+} from '@daa/core';
 import { CenterMsg } from '../../components/CenterMsg';
 import { TopBar } from '../../components/TopBar';
 import { SkrivePreviewSheet } from '../../components/redaktion/SkrivePreviewSheet';
 import { Body, BtnLabel, Mono, Serif } from '../../components/Typography';
 import {
-  fetchSources, fetchMatchPersoner, fetchIkkeSammeSomPar, fetchSammeSomPar, type SourceRow,
+  fetchFamilyGraph, fetchSources, fetchMatchPersoner, fetchIkkeSammeSomPar, fetchSammeSomPar, type SourceRow,
 } from '../../data/redaktionRead';
 import { type Change } from '../../data/redaktionWrite';
 import { buildArbejdsliste, pairKey } from '../../data/sammenlign';
@@ -37,6 +40,7 @@ export default function SammenlignUdgaver() {
   const rolle = useStore((s) => s.rolle);
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [personer, setPersoner] = useState<RedMatchPerson[]>([]);
+  const [unions, setUnions] = useState<Union[]>([]);
   const [afviste, setAfviste] = useState<{ aId: string; bId: string }[]>([]);
   const [linkede, setLinkede] = useState<{ aId: string; bId: string }[]>([]);
   const [nyKildeId, setNyKildeId] = useState<number | null>(null);
@@ -45,14 +49,14 @@ export default function SammenlignUdgaver() {
   const [pending, setPending] = useState<Change | null>(null);
   const [refresh, setRefresh] = useState(0);
 
-  // Tungt basis-load (kilder + 922-person-matchsæt) kun ved mount — ændres ikke af en
+  // Tungt basis-load (kilder + 922-person-matchsæt + familier) kun ved mount — ændres ikke af en
   // Bekræft/Afvis-write, så det skal ikke gen-hentes ved refresh.
   useEffect(() => {
     let alive = true;
-    Promise.all([fetchSources(), fetchMatchPersoner()])
-      .then(([s, p]) => {
+    Promise.all([fetchSources(), fetchMatchPersoner(), fetchFamilyGraph()])
+      .then(([s, p, fam]) => {
         if (!alive) return;
-        setSources(s); setPersoner(p);
+        setSources(s); setPersoner(p); setUnions(fam.unions);
         setNyKildeId((prev) => prev ?? (
           s.filter((x) => x.aar != null).sort((a, b) => (b.aar as number) - (a.aar as number))[0]?.id ?? s[0]?.id ?? null));
         setStatus('ready');
@@ -109,8 +113,12 @@ export default function SammenlignUdgaver() {
     [formodetNye],
   );
 
-  const bekraeft = useCallback((aId: string, bId: string) => // ny(A)=alias, eksisterende(B)=kanonisk (§5.4)
-    setPending({ art: 'sammeSom', subjektType: 'person', subjektId: aId, payload: { aliasId: aId, objektId: bId } }), []);
+  const udgaveAar = useMemo(
+    () => udgaveAarOpslag(udledKilderForAegtefaeller(personer, unions), sources), [personer, unions, sources]);
+  const bekraeft = useCallback((aId: string, bId: string) => {
+    const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar);
+    setPending({ art: 'sammeSom', subjektType: 'person', subjektId: aliasId, payload: { aliasId, objektId } });
+  }, [udgaveAar]);
   const afvis = useCallback((aId: string, bId: string) =>
     setPending({ art: 'ikkeSammeSom', subjektType: 'person', subjektId: aId, payload: { aId, bId } }), []);
 

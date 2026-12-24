@@ -22,6 +22,7 @@ jest.mock('../../data/redaktionRead', () => {
       person('1', 3, '* o. 1501', '† før 1561'),
       person('2', 7, '* ca. 1501', '† efter 1561'),
     ])),
+    fetchFamilyGraph: jest.fn(() => Promise.resolve({ unions: [], parentChild: [] })),
     fetchIkkeSammeSomPar: jest.fn(() => Promise.resolve([])),
     fetchSammeSomPar: jest.fn(() => Promise.resolve([])),
   };
