@@ -178,11 +178,13 @@ export function ejerforholdTekst(r: PersonRelation, ny: { rolle: string; periode
   const ref = (x: PersonRelation) => ({ id: x.objektId, navn, personId: x.personId, period: periodeTekst(x.periode) });
   const rettet = ref({ ...r, periode: ny.periode });
   const andre = relationer.filter((x) => x.art === 'gods' && x.objektId === r.objektId && x.relationId !== r.relationId
-    && !x.ikkeGods && erBesiddelse(x.rolle) && synlige.includes(x.personId)).map(ref);
+    && !x.ikkeGods && erBesiddelse(x.rolle) && synlige.includes(x.personId));
+  // Perioderne står i rækkernes egen orden, som på læserens side.
+  const alle = [...andre, { ...r, periode: ny.periode }].sort((a, b) => a.relationId - b.relationId).map(ref);
   const iUdgave = (estates: ReturnType<typeof ref>[], udgave: string | null) => godserTilVisning(estates, g.input, g.input.udgaver, udgave)[0];
   const udgaver = [g.standard, ...g.udgaver.map((u) => u.sourceId)];
-  if (!besiddelse) return `Vises ikke for læserne${udgaver.some((u) => iUdgave(andre, u)) ? '. De ser stadig godset på grund af et andet ejerforhold' : ''}`;
-  if (iUdgave([rettet], g.standard)) return `Læserne ser: ${[navn, iUdgave([rettet, ...andre], g.standard).perioder].filter(Boolean).join(', ')}`;
+  if (!besiddelse) return `Vises ikke for læserne${udgaver.some((u) => iUdgave(andre.map(ref), u)) ? '. De ser stadig godset på grund af et andet ejerforhold' : ''}`;
+  if (iUdgave([rettet], g.standard)) return `Læserne ser: ${[navn, iUdgave(alle, g.standard).perioder].filter(Boolean).join(', ')}`;
   const i = g.udgaver.filter((u) => iUdgave([rettet], u.sourceId)).map((u) => u.label);
   return i.length ? `Læserne ser det på personens side, når de vælger ${i.join(' eller ')}` : 'Læserne ser det ikke på personens side';
 }

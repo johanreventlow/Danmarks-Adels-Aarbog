@@ -132,6 +132,8 @@ describe('ret et ejerforhold', () => {
     vis(ejer(900401, NY), ejer(900402, NY, { periode: '1750', periodeRaa: '1750' }));
     await aabn();
     fireEvent.click(panel().getByRole('radio', { name: /^ejer, 1750/ }));
+    saet(periode(), '1751');
+    expect(panel().getByText('Læserne ser: Eksempelgård, 1730–47, 1751')).toBeTruthy(); // i rækkernes orden
     saet(rolle(), 'forpagter');
     expect(panel().getByText('Vises ikke for læserne. De ser stadig godset på grund af et andet ejerforhold')).toBeTruthy();
   });
