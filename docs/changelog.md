@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24 — Siden om databasen i prod er kort og viser nutiden (#860 R39-37)
+
+`docs/database-current-state.md` var på 3.658 linjer, åbnede med tal fra september og anbefalede en lukket loader. Den er nu en kort side med tal målt
+i prod 2026-12-24, adgang, gældende filer og fremgangsmåden for en ændring. Alt det gamle står ordret i `docs/database-historik.md` med uændrede
+paragrafnumre. Databasen er ikke ændret.
+
 ## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
 
 Lister på over 1.000 rækker hentes i sider. 16 opslag på hjemmesiden og ét på telefonen havde ingen entydig rækkefølge, så en række kunne mangle

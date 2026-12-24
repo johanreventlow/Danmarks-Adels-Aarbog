@@ -161,7 +161,8 @@ anden rigtige prøve af opret-benet (B4), efter Walstorp/Muggele (decisions 2026
 
 - [Vision](vision.md), [roadmap](roadmap.md), [teknisk målarkitektur](teknisk-maalarkitektur.md).
 - Helhedsreview trin 1-5: [`docs/reviews/2026-10-27-trin-1-5/`](../reviews/2026-10-27-trin-1-5/rapport.md).
-- Prod-tilstand og ceremonier: [`docs/database-current-state.md`](../database-current-state.md).
+- Prod-tilstand: [`docs/database-current-state.md`](../database-current-state.md); hver ændring og ceremoni:
+  [`docs/database-historik.md`](../database-historik.md).
 - Bevisrapporter pr. trin står i denne mappe (149a/149b-rehearsal, `2018-20-fuld-koersel.md`,
   `identitetsvej-5a-bevis.md`, `relationspersonas-5b-*-bevis.md`, `aegteskabsnumre-244-bevis.md`).
 - Historiske specs, planer og reviews er historik, ikke aktuel status. Levende kode og schema er source of truth for

@@ -1,0 +1,102 @@
+# Databasen i prod — nutid
+
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Seneste ændring: [§113](database-historik.md).
+>
+> - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
+>   Læg aldrig et tillæg her.
+> - **Henviser et dokument til et paragrafnummer på denne side** (fx »§76«), står paragraffen med samme nummer i historikken.
+> - Tallene driver, når redaktøren arbejder. Afhænger en beslutning af et tal, så mål det igen.
+> - Git, hjemmesiden, telefonen og databasen er hver sin tilstand. En merge eller en grøn test er ikke en ændring i databasen.
+
+## Tal
+
+| Område | I prod |
+|---|---|
+| Personer | 2.225 |
+| En gæst ser | 1.726 personer, ingen levende (målt under udrulningen af §113). Resten er skjult for gæster |
+| Slægter og linjer | 1 slægt (Reventlow), 7 linjer |
+| Kilder | 5: DAA 2018-20 (`source` 1, 591 poster), DAA 1939 (`source` 3, 571 poster) og tre uden bogposter (4-6) |
+| Evidens | 9.072 fakta, 12.318 påstande, 11.460 konklusioner |
+| Relationer | 2.837, heraf 798 fra person til gods og 818 `samme_som` |
+| Familier | 816 familier, 2.822 medlemskaber |
+| Tekster | 1.290 narrativer, 1.152 bindinger til bogens poster, 3.932 hændelser, 0 historier |
+| Steder og godser | 924 steder, 450 godser |
+| Medier | 217, alle `klar`; bucketen `media` er privat |
+| Ændringslog | 6.776 ændringssæt, 32.641 hændelser |
+| Import af nye slægter (7b) | Funktionerne er i prod; 0 importer kørt |
+| Narrativkontrakt | version 2 |
+| Base | PostgreSQL 17.6, 152 MB, Supabase, EU |
+
+## Adgang
+
+- **Alle 45 tabeller i `public` har RLS**, med 89 politikker. De 73 tabeller i `private` er til databasens egne funktioner.
+- **Gæster (`anon`) kan kun læse.** Den eneste tabel, en indlogget kan skrive direkte i, er `bookmark`.
+- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 217 af de 233 kan kaldes af indloggede. Undtagelsen er
+  `red_suggest`: den kræver kun login og lægger et forslag til redaktionen. Redaktionen kan desuden skrive filer direkte i bucketen `media`.
+- **En indlogget uden rollen `redaktion` ser det samme som en gæst,** plus sine egne bogmærker, forslag og profil. Medlemsadgang med samtykke er ikke bygget; der findes ingen
+  samtykkekolonne.
+- **24 funktioner kan kaldes af gæster.** Listen vogtes af verify-enheden `c1` i `db-verify.sql`.
+- **Tidsgrænser pr. kald:** gæst 3 sekunder, indlogget 8 sekunder.
+- **Supabases sikkerhedsråd:** ingen fejl. Tre slags advarsler: `SECURITY DEFINER`-funktioner, som gæster kan kalde, det samme for
+  indloggede, og at kontrollen mod lækkede adgangskoder er slået fra.
+
+## Hvilke filer gælder
+
+| Fil | Rolle | Mod prod |
+|---|---|---|
+| `schema.sql` | Sandheden om, hvordan databasen skal se ud | Aldrig direkte; bruges til en frisk base |
+| `db-migrations.sql` | Ændringerne oven på en eksisterende base; de nye står som navngivne blokke | Kun den ene godkendte blok, aldrig hele filen |
+| `db-rls.sql` | Politikker og rettigheder samlet | Kun en navngiven blok. Hele filen låser læserne ude imens og ville fjerne rettigheder, prod har fået siden; undtagelsen er en nødgenopretning efter runbook |
+| `db-verify.sql` | Kontroller, der også skriver prøvedata | Kun ændringens egen verify-enhed |
+| `db-verify-media.sql` | Kontrol af medier og Storage | Kun mod en kopi |
+| `db-rollback-fase2.sql`, `db-rollback-fase3.sql`, `db-migrations-c3-identity.sql` | Historiske | Kør dem ikke |
+
+At noget står i `schema.sql`, beviser ikke, at det er i prod. Slå op i historikken, eller mål det.
+
+**Indlæsning af data:** `load_daa.R`, `post_load_fixup.R` og `backfill_slaegtled.R` er lukkede, og `supabase_load.R` er historisk. Nye udgaver
+og slægter går gennem evidenskæden; se [status](evidensbaseret-genimport/status.md).
+
+## Sådan ændres prod
+
+Enhver ændring kræver projektejerens ja til netop den ændring.
+
+**Datarettelser** går gennem `red_*`-funktioner i et ændringssæt, der kan fortrydes, aldrig som en direkte `UPDATE`. De får ingen blok i
+`db-migrations.sql`, men sikkerhedskopi, prøve, ja og efterkontrol gælder også dem. Eksempler: §94, §96 og §98 i historikken.
+
+**Ændringer af selve databasen (DDL)** følger trinnene her. Nyeste mønster:
+[`tools/slaegt-samlet-622-ddl/`](../tools/slaegt-samlet-622-ddl/koer-blok.zsh) med
+[runbook](runbooks/2026-12-23-slaegt-samlet-622-ddl.md).
+
+1. **Skriv ændringen** både i `schema.sql` og som en navngiven blok i `db-migrations.sql`, med en verify-enhed og en tilbagerulning. Rettigheder og
+   politikker skal med i samme kørsel: i blokken selv eller som en navngiven blok fra `db-rls.sql` (som §107). En ny funktion til klienterne skal
+   på listen i `db-rls.sql` (`red_*`) eller i verify-enheden `c1` (alle andre). Slut med `NOTIFY pgrst, 'reload schema'`. Bevis i en
+   opgraderingstest, at blokken alene bringer prods nuværende SQL på plads.
+2. **Vent på grøn CI på PR'en.** Lokale tests er ikke nok.
+3. **Varsl alle sessioner, der arbejder med databasen, og vent på svar.** Kun én ændrer prod ad gangen.
+4. **Tag en sikkerhedskopi** til `~/.private` (rettigheder 600). Den rummer nulevende: aldrig i git, aldrig til en model. Kopier gemmes højst 90
+   dage, men slettes først, når projektejeren har set en målt liste og sagt ja.
+5. **Hold generalprøve på en lokal kopi:** blokken på, tilbage og på igen. Fjern alle `PG*`-variabler først, så kopien ikke havner på
+   Supabase-serveren. Slet kopien bagefter.
+6. **Tjek igen lige før kørslen,** at databasens SQL på `main` er uændret, og at intet er gemt i prod siden sikkerhedskopien. Ellers tag en ny.
+7. **Få projektejerens ja,** og kør før-kontrol, blok og verify i én transaktion. Fejler et led, rulles alt tilbage. **Ryger forbindelsen, er
+   udfaldet ukendt:** kør den læsende kontrol, og find ud af, om ændringen er gemt, før noget gentages.
+8. **Kontrollér bagefter:** verify-enheden, hvad en gæst ser (0 levende), og Supabases sikkerhedsråd.
+9. **Skriv det ned:** en paragraf i historikken med SHA-256, tal og tilbagerulning, nye tal her og en linje i `changelog.md`.
+
+**Rækkefølgen med hjemmesiden:** `main` lægges ud få minutter efter en merge. Bruger koden noget nyt i databasen, skal databasen ændres først.
+Fjerner ændringen noget, hjemmesiden bruger, skal den nye kode ud først.
+
+## Bevidst ikke bygget
+
+| Emne | Status |
+|---|---|
+| Adgang for medlemmer og forskere, samtykke pr. nulevende | Venter på medlemsadgangen; nulevende ses kun af redaktionen |
+| Fast kontrol af alle ordlister | `private.vocab` håndhæves af triggere; ingen fremmednøgle peger på `public.vocab` |
+| Første import af en ny slægt | Kræver projektejerens særskilte ja; se [status](evidensbaseret-genimport/status.md) |
+| Transskription af dokumenter, automatisk hjælp til feedet | Udskudt; se [beslutninger](decisions.md) |
+| Fast rutine for sikkerhedskopier | PR #873 er en kladde; Supabases gratis niveau tager ingen |
+
+## Se også
+
+[`database-historik.md`](database-historik.md) · [`changelog.md`](changelog.md) · [`decisions.md`](decisions.md) ·
+[`../datamodel-oversigt.md`](../datamodel-oversigt.md) · [`README.md`](README.md)
