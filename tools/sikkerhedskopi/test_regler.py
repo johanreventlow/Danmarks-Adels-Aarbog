@@ -80,8 +80,9 @@ def test_alle_gode_beholdes_i_30_dage():
     foerste = kopi("2026-11-02")  # månedens første
     graense = Kopi("paa-graensen", NU - timedelta(days=30), True)
     over = Kopi("over", NU - timedelta(days=30, seconds=1), True)
+    nyere = Kopi("nyere", NU - timedelta(days=28), True)  # samme uge: uden 30-dages-reglen vandt den over grænsen
     samme_dag = [Kopi(f"t{t}", NU - timedelta(hours=t), True) for t in range(5)]
-    assert vaelg_sletning([foerste, over, graense, *samme_dag], NU) == {"over"}
+    assert vaelg_sletning([foerste, over, graense, nyere, *samme_dag], NU) == {"over"}
 
 
 def test_maaneder_taeller_den_igangvaerende_med():
