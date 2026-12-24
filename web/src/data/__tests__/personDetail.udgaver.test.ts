@@ -4,6 +4,7 @@ const rel = { data: [] as unknown[], error: null as unknown };
 const paastande = { data: [] as unknown, error: null as unknown, kast: false };
 const assertionIn = vi.fn();
 const assertionSelect = vi.fn();
+const assertionIs = vi.fn();
 const tabeller = vi.fn();
 let factRows: unknown[] = [];
 let orgVent: Promise<void> | null = null;
@@ -15,6 +16,7 @@ function table(name: string) {
   for (const m of ['select', 'eq', 'is', 'not', 'order', 'range', 'limit']) q[m] = chain;
   q.in = (...a: unknown[]) => { if (name === 'assertion') assertionIn(...a); return q; };
   if (name === 'assertion') q.select = (s: string) => { assertionSelect(s); if (paastande.kast) throw new Error('netfejl'); return q; };
+  if (name === 'assertion') q.is = (...a: unknown[]) => { assertionIs(...a); return q; };
   q.then = (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) =>
     (name === 'organisation' && orgVent ? orgVent.then(res) : Promise.resolve(res())).then(ok, ko);
   return q;
@@ -38,11 +40,10 @@ const row = (o: Record<string, unknown>) => ({ person_id: 1, fact_id: 1, faktaty
 
 beforeEach(() => {
   rel.data = []; rel.error = null; factRows = []; orgVent = null;
-  paastande.data = []; paastande.error = null; paastande.kast = false; assertionIn.mockReset(); assertionSelect.mockReset(); tabeller.mockReset();
+  paastande.data = []; paastande.error = null; paastande.kast = false; assertionIn.mockReset(); assertionSelect.mockReset(); assertionIs.mockReset(); tabeller.mockReset();
 });
 
 const egen = (id: number, citation: unknown[] = []) => ({ id, uforanderlig: false, citation });
-const importeret = (id: number, citation: unknown[] = []) => ({ id, uforanderlig: true, citation });
 const note = (citat_tekst: string | null, source_id: number | null = null) => ({ citat_tekst, source_id });
 const hent = async () => (await fetchPersonDetail('1', undefined, false, { udgaver: [], udgaveForPersonRaekke: {} })).faktaInput!;
 const kaldMod = (tabel: string) => tabeller.mock.calls.filter((c) => c[0] === tabel).length;
@@ -55,41 +56,12 @@ describe('fetchPersonDetail: hvem har skrevet en oplysning', () => {
     paastande.data = [egen(10, [note('Redaktørens tekst'), note('  '), note(null), note('Note til redaktionen', 5)])];
     const input = await hent();
     expect(assertionSelect).toHaveBeenCalledWith('id,uforanderlig,citation(citat_tekst,source_id)');
-    expect(assertionIn).toHaveBeenCalledWith('id', [10]);
+    expect(assertionIn).toHaveBeenCalledWith('id', ['10']);
+    // Noter på registrerede kilder sendes slet ikke; påstande uden citation kommer stadig med (ingen !inner).
+    expect(assertionIs).toHaveBeenCalledWith('citation.source_id', null);
     expect(input.fritekstKilde).toEqual({ '10': ['Redaktørens tekst'] });
     expect([...input.egneUdenKilde!]).toEqual(['10']);
     expect('kildeopslagFejlet' in input).toBe(false);
-  });
-  it('import_er_ikke_egen', async () => {
-    factRows = [row({ assertion_id: 10 }), row({ assertion_id: 11, fact_id: 2 })];
-    paastande.data = [importeret(10, [note('Importens tekst')]), { id: 11, uforanderlig: null, citation: null }];
-    const input = await hent();
-    expect([...input.egneUdenKilde!]).toEqual([]);
-    expect(input.fritekstKilde).toEqual({ '10': ['Importens tekst'] });
-  });
-  it('ikke_valgt_med', async () => {
-    factRows = [row({ assertion_id: 10, chosen: false }), row({ assertion_id: 11, chosen: false })];
-    paastande.data = [egen(10, [note('Kirkebogen')]), importeret(11, [note('Importens tekst')])];
-    const input = await hent();
-    expect(assertionIn).toHaveBeenCalledWith('id', [10, 11]);
-    expect([...input.egneUdenKilde!]).toEqual(['10']);
-    // En ikke-valgt importeret påstand får ingen kildetekst.
-    expect(input.fritekstKilde).toEqual({ '10': ['Kirkebogen'] });
-  });
-  it('ikke_valgt_navn_ikke_med', async () => {
-    factRows = ['navn', 'fødenavn', 'tilnavn'].map((faktatype, i) => row({ assertion_id: 10 + i, fact_id: i + 1, faktatype, chosen: false }))
-      .concat(row({ assertion_id: 20, fact_id: 9, faktatype: 'navn' }));
-    paastande.data = [10, 11, 12, 20].map((id) => egen(id, [note('Kirkebogen')]));
-    const input = await hent();
-    expect(input.fritekstKilde).toEqual({ '20': ['Kirkebogen'] });
-    expect([...input.egneUdenKilde!]).toEqual(['10', '11', '12', '20']);
-  });
-  it('paastand_uden_citation er stadig egen', async () => {
-    factRows = [row({ assertion_id: 10 })];
-    paastande.data = [egen(10)];
-    const input = await hent();
-    expect([...input.egneUdenKilde!]).toEqual(['10']);
-    expect(input.fritekstKilde).toEqual({});
   });
   it('ingen_uden_kilde_intet_opslag (heller ikke forældrefamilie/forældre_ukendt, O-I1)', async () => {
     factRows = [row({ source_id: 5 }), row({ assertion_id: 11, record_ref: 'r1' }),
@@ -100,14 +72,15 @@ describe('fetchPersonDetail: hvem har skrevet en oplysning', () => {
     expect([...input.egneUdenKilde!]).toEqual([]);
     expect('kildeopslagFejlet' in input).toBe(false);
   });
-  it.each(['fejlsvar', 'kast', 'ikke en liste'])('fejl_giver_flag, ikke faktafejl (%s)', async (art) => {
+  it.each(['fejlsvar', 'kast', 'ikke en liste', 'mangler en påstand'])('fejl_giver_flag, ikke faktafejl (%s)', async (art) => {
     factRows = [row({})];
     paastande.data = art === 'ikke en liste' ? null : [egen(10, [note('x')])];
+    if (art === 'mangler en påstand') factRows = [row({}), row({ assertion_id: 11, fact_id: 2 })];
     paastande.error = art === 'fejlsvar' ? { message: 'boom' } : null;
     paastande.kast = art === 'kast';
     const d = await fetchPersonDetail('1');
     expect(d.factsError).toBe(false);
-    expect(d.faktaInput?.rows).toHaveLength(1);
+    expect(d.faktaInput?.rows).toHaveLength(factRows.length);
     expect(d.faktaInput?.fritekstKilde).toEqual({});
     expect([...d.faktaInput!.egneUdenKilde!]).toEqual([]);
     expect(d.faktaInput?.kildeopslagFejlet).toBe(true);
@@ -146,7 +119,7 @@ describe('fetchPersonDetail: hvem har skrevet en oplysning', () => {
     orgVent = new Promise<void>((r) => { slip = r; });
     const svar = fetchPersonDetail('1');
     try {
-      await vi.waitFor(() => expect(assertionIn).toHaveBeenCalledWith('id', [10]), { timeout: 500 });
+      await vi.waitFor(() => expect(assertionIn).toHaveBeenCalledWith('id', ['10']), { timeout: 500 });
     } finally {
       slip();
     }

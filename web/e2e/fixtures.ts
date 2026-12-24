@@ -259,6 +259,7 @@ const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 // Parametre, der ikke indskrænker rækkerne (kolonnevalg, rækkefølge, sidestørrelse; rækkerne er få nok til én side).
 const UBEROERTE_PARAMETRE = new Set(['select', 'order', 'limit', 'offset']);
 type Raekke = Record<string, unknown>;
+const uden = (params: URLSearchParams, noegle: string | null) => new URLSearchParams([...params].filter(([k]) => k !== noegle));
 // Ét led af et filter: eq, neq, in, is eller not foran ét af dem. null = et led, mocken ikke forstår.
 function led(noegle: string, op: string, arg: string): ((r: Raekke) => boolean) | null {
   if (op === 'eq') return (r) => String(r[noegle]) === arg;
@@ -427,15 +428,18 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
     }
     if (req.method() !== 'GET' && req.method() !== 'HEAD') return afvis(route, mock.skrivekald, `${req.method()} ${sti}`);
     const raekker = mock.tabeller[sti];
+    // Kildeopslaget (#552) indlejrer påstandens citationer, som PostgREST gør; citation.source_id=is.null indskrænker kun dem.
+    const medCitationer = sti === 'assertion' && !!url.searchParams.get('select')?.includes('citation(');
+    const udenKildeKun = url.searchParams.get('citation.source_id') === 'is.null';
     // Stedernes detaljer hentes med et filter på det faktum, de hører til (fact!inner, #622 trin 4).
     const udvalgt = sti === 'fact_steddetalje' && raekker
       ? filtrer(raekker.flatMap((r) => mock.tabeller.fact.filter((f) => f.id === r.fact_id).map((f) => ({ ...r, 'fact.subjekt_type': f.subjekt_type, 'fact.subjekt_id': f.subjekt_id }))),
         url.searchParams, new Set(['fact.subjekt_type', 'fact.subjekt_id']))
-      : raekker ? filtrer(raekker, url.searchParams) : null;
+      : raekker ? filtrer(raekker, uden(url.searchParams, medCitationer ? 'citation.source_id' : null)) : null;
     if (!udvalgt) return afvis(route, mock.ukendte, `læsning ${sti}?${url.searchParams.toString()}`);
-    // Kildeopslaget (#552) indlejrer påstandens citationer, som PostgREST gør.
-    const medCitationer = sti === 'assertion' && url.searchParams.get('select')?.includes('citation(');
-    return svar(route, medCitationer ? udvalgt.map((a) => ({ ...a, citation: mock.tabeller.citation.filter((c) => c.assertion_id === a.id) })) : udvalgt);
+    return svar(route, medCitationer
+      ? udvalgt.map((a) => ({ ...a, citation: mock.tabeller.citation.filter((c) => c.assertion_id === a.id && (!udenKildeKun || c.source_id == null)) }))
+      : udvalgt);
   });
   return mock;
 }

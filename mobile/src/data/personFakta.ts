@@ -7,8 +7,8 @@
 // id'er pr. kald (FAKTA_BID), så et kald aldrig nærmer sig gæsternes 3 s-loft. En person har typisk 1-3 medlemmer.
 // En fejl i RPC'en giver fejl = true (skærmen siger »Fakta kunne ikke hentes«); kildeopslaget er tolerant.
 import {
-  FAKTA_UDELADT, physicalPersonIds, REDAKTION_UNDTAGET, SLUKKET_ENIGHED, stedForFaktaFraRaekker, medForfaedre,
-  type ForaeldreRaekke, type Model, type Provenance, type PublicPersonFactRow, type StedForFakta, type StedRaekke, type UdgaveFaktaInput,
+  egneKilderFraSvar, kildeopslagIder, physicalPersonIds, SLUKKET_ENIGHED, stedForFaktaFraRaekker, medForfaedre,
+  type ForaeldreRaekke, type Model, type PaastandMedCitationer, type Provenance, type PublicPersonFactRow, type StedForFakta, type StedRaekke, type UdgaveFaktaInput,
 } from '@daa/core';
 import type { supabase } from '../lib/supabase';
 import { chunks } from './bidder';
@@ -37,36 +37,25 @@ export async function hentFaktaRaekker(sb: Sb, personIds: readonly string[]): Pr
 }
 
 export type EgneKilder = { fritekstKilde: Record<string, string[]>; egneUdenKilde: ReadonlySet<string>; fejlet: boolean };
-type RawPaastand = { id: number | string; uforanderlig: boolean | null; citation: { citat_tekst: string | null; source_id: number | null }[] | null };
 
 // Hvem har skrevet de påstande, der hverken har kilde eller bogpost, og hvilken kildetekst hører til dem (#552) — port af
-// web's fetchEgneKilder (samme select-streng). Kildetekst gives kun for valgte eller redaktørens egne påstande, og for
-// navnene kun for valgte. Fejler én bid, er hele opslaget fejlet: tomme felter og fejlet = true; fakta står stadig.
+// web's fetchEgneKilder (samme select-streng og filter); reglen står i @daa/core. Fejler én bid, eller mangler en spurgt
+// påstand i svaret, er hele opslaget fejlet: tomme felter og fejlet = true; fakta står stadig.
 export async function hentEgneKilder(sb: Sb, rows: readonly PublicPersonFactRow[]): Promise<EgneKilder> {
-  const udenKilde = rows.filter((r) => r.source_id == null && !r.record_ref && !FAKTA_UDELADT.includes(r.faktatype));
-  const ids = [...new Set(udenKilde.map((r) => r.assertion_id))];
+  const ids = kildeopslagIder(rows);
   const tomt = (fejlet: boolean): EgneKilder => ({ fritekstKilde: {}, egneUdenKilde: new Set(), fejlet });
   if (!ids.length) return tomt(false);
   try {
-    const valgte = new Set(udenKilde.filter((r) => r.chosen === true).map((r) => String(r.assertion_id)));
-    const navne = new Set(udenKilde.filter((r) => REDAKTION_UNDTAGET.has(r.faktatype)).map((r) => String(r.assertion_id)));
-    const fritekstKilde: Record<string, string[]> = {};
-    const egne = new Set<string>();
+    const raekker: PaastandMedCitationer[] = [];
     for (const bid of chunks(ids, CITATION_BID)) {
-      const res = await sb.from('assertion').select('id,uforanderlig,citation(citat_tekst,source_id)').in('id', bid as number[]);
+      const res = await sb.from('assertion').select('id,uforanderlig,citation(citat_tekst,source_id)')
+        .is('citation.source_id', null).in('id', bid as unknown as number[]);
       if (res.error || !Array.isArray(res.data)) return tomt(true);
-      for (const a of res.data as unknown as RawPaastand[]) {
-        const id = String(a.id);
-        const egen = a.uforanderlig === false;
-        if (egen) egne.add(id);
-        if (!valgte.has(id) && (!egen || navne.has(id))) continue;
-        for (const c of a.citation ?? []) {
-          // En note på en registreret kilde hører til redaktionen og vises ikke for læserne.
-          if (c.source_id == null && c.citat_tekst?.trim()) (fritekstKilde[id] ??= []).push(c.citat_tekst);
-        }
-      }
+      raekker.push(...(res.data as unknown as PaastandMedCitationer[]));
     }
-    return { fritekstKilde, egneUdenKilde: egne, fejlet: false };
+    const faaet = new Set(raekker.map((a) => String(a.id)));
+    if (ids.some((id) => !faaet.has(id))) return tomt(true);
+    return { ...egneKilderFraSvar(rows, raekker), fejlet: false };
   } catch {
     return tomt(true);
   }

@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import type { PublicPersonFactRow } from '../personFacts';
 import { byggUdgaveFakta, type Udgave, type UdgaveFaktaInput } from '../editionFacts';
-import { REDAKTION_UNDTAGET, erRedaktionens, redaktionensKilde } from '../redaktionensOplysning';
+import { REDAKTION_UNDTAGET, egneKilderFraSvar, erRedaktionens, kildeopslagIder, redaktionensKilde } from '../redaktionensOplysning';
 
 let next = -1;
 const row = (o: Partial<PublicPersonFactRow> = {}): PublicPersonFactRow => {
@@ -203,5 +203,44 @@ describe('kilden under »Andre udsagn«', () => {
         expect(byggUdgaveFakta({ ...foer, kildeopslagFejlet: true }, '1')).toEqual(byggUdgaveFakta(foer, '1'));
       }
     }
+  });
+});
+
+// Kildeopslaget (web og mobil henter; reglen står her).
+describe('kildeopslagIder og egneKilderFraSvar', () => {
+  const udenKilde = (assertion_id: number, o: Partial<PublicPersonFactRow> = {}) => row({ ...uden, assertion_id, ...o });
+  const egenP = (id: number, citation: { citat_tekst: string | null; source_id: number | null }[] = []) => ({ id, uforanderlig: false, citation });
+  const importeret = (id: number, citation: { citat_tekst: string | null; source_id: number | null }[] = []) => ({ id, uforanderlig: true, citation });
+  const note = (citat_tekst: string | null, source_id: number | null = null) => ({ citat_tekst, source_id });
+
+  it('slaar_kun_paastande_uden_kilde_og_bogpost_op, hver én gang og også de ikke-valgte', () => {
+    expect(kildeopslagIder([udenKilde(10), udenKilde(10), udenKilde(11, { chosen: false }), udenKilde(12, { source_id: 1 }),
+      udenKilde(13, { record_ref: 'r1' }), udenKilde(14, { faktatype: 'forældrefamilie' }), udenKilde(15, { faktatype: 'forældre_ukendt' })]))
+      .toEqual(['10', '11']);
+    expect(kildeopslagIder([row()])).toEqual([]);
+  });
+  it('uforanderlig_false_er_egen; note på en registreret kilde og tom tekst er ikke kildetekst', () => {
+    expect(egneKilderFraSvar([udenKilde(10)], [egenP(10, [note('Redaktørens tekst'), note('  '), note(null), note('Note til redaktionen', 5)])]))
+      .toEqual({ fritekstKilde: { '10': ['Redaktørens tekst'] }, egneUdenKilde: new Set(['10']) });
+  });
+  it('import_er_ikke_egen (heller ikke ukendt)', () => {
+    const svar = egneKilderFraSvar([udenKilde(10), udenKilde(11)], [importeret(10, [note('Importens tekst')]), { id: 11, uforanderlig: null, citation: null }]);
+    expect([...svar.egneUdenKilde]).toEqual([]);
+    expect(svar.fritekstKilde).toEqual({ '10': ['Importens tekst'] });
+  });
+  it('ikke_valgt_med: kildetekst kun til redaktørens egen', () => {
+    const svar = egneKilderFraSvar([udenKilde(10, { chosen: false }), udenKilde(11, { chosen: false })],
+      [egenP(10, [note('Kirkebogen')]), importeret(11, [note('Importens tekst')])]);
+    expect([...svar.egneUdenKilde]).toEqual(['10']);
+    expect(svar.fritekstKilde).toEqual({ '10': ['Kirkebogen'] });
+  });
+  it('ikke_valgt_navn_ikke_med', () => {
+    const rows = [...NAVNETYPER.map((faktatype, i) => udenKilde(10 + i, { faktatype, chosen: false })), udenKilde(20, { faktatype: 'navn' })];
+    const svar = egneKilderFraSvar(rows, [10, 11, 12, 20].map((id) => egenP(id, [note('Kirkebogen')])));
+    expect(svar.fritekstKilde).toEqual({ '20': ['Kirkebogen'] });
+    expect([...svar.egneUdenKilde]).toEqual(['10', '11', '12', '20']);
+  });
+  it('paastand_uden_citation er stadig egen', () => {
+    expect(egneKilderFraSvar([udenKilde(10)], [egenP(10)])).toEqual({ fritekstKilde: {}, egneUdenKilde: new Set(['10']) });
   });
 });

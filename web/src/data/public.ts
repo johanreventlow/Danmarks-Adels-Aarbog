@@ -6,7 +6,7 @@ import { tagVersion } from './tidligKreds';
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, REDAKTION_UNDTAGET, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, samlEmbeder, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, egneKilderFraSvar, kildeopslagIder, type PaastandMedCitationer, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, samlEmbeder, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
@@ -379,36 +379,25 @@ function efterTeksten<T>(loefte: Promise<T>, label: string): { nu: () => T | nul
 }
 
 // Hvem har skrevet de påstande, der hverken har kilde eller bogpost, og hvilken kildetekst hører til dem (#552, spec
-// 2026-12-23 §6.1)? Ét opslag over alle sådanne påstande, også de ikke-valgte; personer uden dem betaler intet. Typer,
-// fakta-visningen udelader (forældrefamilie, forældre_ukendt), tæller ikke med. Kildetekst gives kun for valgte eller
-// redaktørens egne påstande, og for navnene kun for valgte (navnelinjerne må ikke skifte). Enhver fejl giver tomme
-// felter og fejlet = true — fakta vises stadig; det er ikke en faktafejl.
+// 2026-12-23 §6.1)? Reglen står i @daa/core (kildeopslagIder, egneKilderFraSvar); her hentes. Enhver fejl, også et svar
+// uden alle de spurgte påstande, giver tomme felter og fejlet = true — fakta vises stadig; det er ikke en faktafejl.
+// Ingen bidder (mobilen har dem): svaret gælder én persons påstande, og opslaget skal være ét. Id'erne står i adressen
+// med op til ca. 10 tegn hver, så grænsen for en adresse (omkring 16 kB) nås først omkring 1.500 påstande.
 type EgneKilder = { fritekstKilde: Record<string, string[]>; egneUdenKilde: ReadonlySet<string>; fejlet: boolean };
-type RawPaastand = { id: number | string; uforanderlig: boolean | null; citation: { citat_tekst: string | null; source_id: number | null }[] | null };
 
 async function fetchEgneKilder(rows: PublicPersonFactRow[]): Promise<EgneKilder> {
-  const udenKilde = rows.filter((r) => r.source_id == null && !r.record_ref && !FAKTA_UDELADT.includes(r.faktatype));
-  const ids = [...new Set(udenKilde.map((r) => r.assertion_id))];
+  const ids = kildeopslagIder(rows);
   const tomt = (fejlet: boolean): EgneKilder => ({ fritekstKilde: {}, egneUdenKilde: new Set(), fejlet });
   if (!ids.length) return tomt(false);
   try {
-    const res = await supabase.from('assertion').select('id,uforanderlig,citation(citat_tekst,source_id)').in('id', ids as number[]);
+    // .is på den indlejrede tabel (uden !inner): noter på registrerede kilder sendes ikke til læserens browser.
+    const res = await supabase.from('assertion').select('id,uforanderlig,citation(citat_tekst,source_id)')
+      .is('citation.source_id', null).in('id', ids as unknown as number[]);
     if (res.error || !Array.isArray(res.data)) return tomt(true);
-    const valgte = new Set(udenKilde.filter((r) => r.chosen === true).map((r) => String(r.assertion_id)));
-    const navne = new Set(udenKilde.filter((r) => REDAKTION_UNDTAGET.has(r.faktatype)).map((r) => String(r.assertion_id)));
-    const fritekstKilde: Record<string, string[]> = {};
-    const egne = new Set<string>();
-    for (const a of res.data as unknown as RawPaastand[]) {
-      const id = String(a.id);
-      const egen = a.uforanderlig === false;
-      if (egen) egne.add(id);
-      if (!valgte.has(id) && (!egen || navne.has(id))) continue;
-      for (const c of a.citation ?? []) {
-        // En note på en registreret kilde hører til redaktionen og vises ikke for læserne.
-        if (c.source_id == null && c.citat_tekst?.trim()) (fritekstKilde[id] ??= []).push(c.citat_tekst);
-      }
-    }
-    return { fritekstKilde, egneUdenKilde: egne, fejlet: false };
+    const raekker = res.data as unknown as PaastandMedCitationer[];
+    const faaet = new Set(raekker.map((a) => String(a.id)));
+    if (ids.some((id) => !faaet.has(id))) return tomt(true);
+    return { ...egneKilderFraSvar(rows, raekker), fejlet: false };
   } catch {
     return tomt(true);
   }

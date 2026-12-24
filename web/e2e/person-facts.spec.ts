@@ -204,7 +204,7 @@ test('oplysning uden registreret kilde: ét opslag af, hvem der har skrevet den'
   await page.goto('/person/3');
   await expect(page.getByText('eksempelamtmand')).toBeVisible({ timeout: 10_000 });
   expect(opslag).toHaveLength(1);
-  expect(opslag[0]).toContain('select=id,uforanderlig,citation(citat_tekst,source_id)&id=in.(32)');
+  expect(opslag[0]).toContain('select=id,uforanderlig,citation(citat_tekst,source_id)&citation.source_id=is.null&id=in.(32)');
 });
 
 test('fejler kildeopslaget, står fakta stadig', async ({ page }) => {
