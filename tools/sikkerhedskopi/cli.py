@@ -13,7 +13,6 @@ import shlex
 import sys
 import tarfile
 import tempfile
-import time
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -63,11 +62,11 @@ def _uden_fremtidige(nu: datetime, *samlinger: dict[str, dict]) -> list[dict[str
 
 
 # --- kopi --------------------------------------------------------------------------------------------------------------
-def _kopi(m: Miljoe, nu: datetime) -> None:
+def _kopi(m: Miljoe, nu: datetime, begyndt: float) -> None:
     navn = kopi.kopi_navn(nu)
     vejledning = f"er tallene rigtige, så kør: sikkerhedskopi.zsh godkend {navn}"
     try:
-        k = kopi.koer(m, nu)
+        k = kopi.koer(m, nu, begyndt)
     except Fejl as e:
         if e.kode == "FALD":
             raise Fejl(e.kode, f"{e.tekst}; {vejledning}") from None
@@ -367,8 +366,8 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
 
 
 # --- kraev-frisk -------------------------------------------------------------------------------------------------------
-def _kraev_frisk(m: Miljoe, nu: datetime) -> None:
-    kopi.kontroller_ur(m, nu, time.time())
+def _kraev_frisk(m: Miljoe, nu: datetime, begyndt: float) -> None:
+    kopi.kontroller_ur(m, nu, begyndt)
     lokalt, server = _uden_fremtidige(nu, _efter_navn(kopi.lokale(m)), _efter_navn(kopi.fjerne(m)))
     if not lokalt and not server:
         raise Fejl("INGEN_KOPI", "der er ingen kopi")
@@ -402,7 +401,9 @@ KOMMANDOER = {"kopi": (_kopi, 0), "status": (_status, 0), "godkend": (_godkend, 
               "kraev-frisk": (_kraev_frisk, 0)}
 
 
-def main(argv: list[str], environ: Mapping[str, str], nu: datetime) -> int:
+def main(argv: list[str], environ: Mapping[str, str], nu: datetime, begyndt: float | None = None) -> int:
+    """`begyndt` er kopi.forloeb(), aflæst sammen med `nu`."""
+    begyndt = kopi.forloeb() if begyndt is None else begyndt
     funktion, antal = KOMMANDOER.get(argv[0] if argv else "", (None, 0))
     if funktion is None or len(argv) - 1 != antal:  # før noget læses
         print(BRUG, file=sys.stderr)
@@ -410,7 +411,8 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime) -> int:
     umask = os.umask(0o077)
     try:
         m = miljoe.laes(environ, kun_kopier=funktion is _udpak)
-        return funktion(m, nu, *argv[1:]) or 0
+        med_ur = (begyndt,) if funktion in (_kopi, _kraev_frisk) else ()
+        return funktion(m, nu, *med_ur, *argv[1:]) or 0
     except Fejl as e:
         kode, tekst = e.kode, e.tekst
     except (programmer.Afbrudt, KeyboardInterrupt):
@@ -428,9 +430,10 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime) -> int:
 
 
 if __name__ == "__main__":
+    nu, begyndt = datetime.now(timezone.utc), kopi.forloeb()  # sammen og før alt andet
     for stroem in (sys.stdout, sys.stderr):  # et ASCII-sprogmiljø må ikke stoppe en kommando på et æ
         stroem.reconfigure(encoding="utf-8", errors="backslashreplace")
-    rc = main(sys.argv[1:], os.environ, datetime.now(timezone.utc))
+    rc = main(sys.argv[1:], os.environ, nu, begyndt)
     try:
         sys.stdout.flush()
     except OSError:  # ellers skriver Python en fejl mere og ændrer slutkoden, når den lukker

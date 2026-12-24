@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
 from datetime import timedelta
 
 import pytest
@@ -17,7 +18,7 @@ import attrap
 import cli
 import kopi
 import programmer
-from test_kopi import ANTAL, FILER, FORFALSKET, MAPPE, MODTAGER, NAVN, NU, forfalsk, navn_for, sha, v  # noqa: F401  (v er en fixture)
+from test_kopi import ANTAL, FILER, FORFALSKET, MAPPE, MODTAGER, NAVN, NU, UretRettes, forfalsk, navn_for, sha, v  # noqa: F401  (v er en fixture)
 
 
 @pytest.fixture
@@ -815,6 +816,25 @@ def test_kraev_frisk_med_forkert_ur(v, koer):
     svar = koer("kraev-frisk")
     stoppet(svar, "UR")
     assert svar[1] == []
+
+
+def test_kraev_frisk_naar_uret_rettes_undervejs(v, koer, monkeypatch):
+    v.koer(NU + timedelta(days=366))
+    v.t["ur"] = int(NU.timestamp())
+    monkeypatch.setattr(time, "time", UretRettes())
+    stoppet(koer("kraev-frisk", nu=NU + timedelta(days=366)), "UR")
+
+
+def test_forloebet_maales_fra_nu_blev_aflaest(v, koer):
+    """main får begge aflæsninger; er der gået 10 minutter siden `nu`, regnes de med."""
+    v.koer()
+    v.t["ur"] = int(NU.timestamp()) + 600
+    v.skriv()
+    begyndt = time.clock_gettime(time.CLOCK_MONOTONIC) - 600
+    assert cli.main(["kraev-frisk"], v.environ, NU, begyndt) == 0 and cli.main(["kraev-frisk"], v.environ, NU) == 1
+    v.t["ur"] = int(NU.timestamp()) + 86400 + 600
+    v.skriv()
+    assert cli.main(["kopi"], v.environ, NU + timedelta(days=1), begyndt) == 0
 
 
 def test_kraev_frisk_siger_hvorfor_serveren_ikke_svarer(v, koer):

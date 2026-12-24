@@ -567,7 +567,11 @@ class Klokke:
     def monotonic(self):
         return self.nu
 
-    time = monotonic
+    CLOCK_MONOTONIC = time.CLOCK_MONOTONIC
+
+    def clock_gettime(self, ur):
+        assert ur == self.CLOCK_MONOTONIC  # går videre, mens Mac'en sover
+        return self.nu
 
     def sleep(self, sekunder):
         self.nu += sekunder
@@ -678,6 +682,28 @@ def test_forkert_ur(v, skaevt, ok):
     f = v.fejl("UR")
     assert ("foran" if skaevt > 0 else "bagud") in f.tekst and v.navne(v.server) == foer
     assert v.kald("pg_dump") == v.kald("sftp") == []
+
+
+class UretRettes:
+    """time.time() er et år foran, første gang den aflæses, og derefter rigtig (NU): uret er rettet undervejs."""
+
+    def __init__(self):
+        self.aflaest = 0
+
+    def __call__(self):
+        self.aflaest += 1
+        return NU.timestamp() + (366 * 86400 if self.aflaest == 1 else 0)
+
+
+def test_uret_rettes_mellem_start_og_kontrol(v, monkeypatch):
+    """Kopiens tidspunkt er stadig et år forkert, så den må ikke gemmes eller bruges til at slette."""
+    v.gammel(NU - timedelta(days=200))
+    v.gammel(NU - timedelta(days=7))
+    v.t["ur"] = int(NU.timestamp())
+    monkeypatch.setattr(time, "time", UretRettes())
+    foer = v.navne(v.server)
+    assert "foran" in v.fejl("UR", NU + timedelta(days=366)).tekst
+    assert v.navne(v.server) == foer and v.kald("sftp") == []
 
 
 def test_ventetid_er_ikke_et_forkert_ur(v, klokke):

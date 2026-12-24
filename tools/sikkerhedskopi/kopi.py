@@ -267,17 +267,23 @@ class _Net:
             time.sleep(NET_PAUSE)
 
 
-def kontroller_ur(m: Miljoe, nu: datetime, begyndt: float, mappe: Path | None = None) -> None:
-    """Databasen svarer, og dens ur passer med Mac'ens `nu`, der blev aflæst, da time.time() var `begyndt`.
+def forloeb() -> float:
+    """Sekunder, der går videre, når Mac'en sover, og som ikke flytter sig, når uret stilles."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC)
 
-    Kopiens navn og sletningen af gamle kopier hviler på uret.
+
+def kontroller_ur(m: Miljoe, nu: datetime, begyndt: float, mappe: Path | None = None) -> None:
+    """Databasen svarer, og dens ur passer med `nu` plus tiden siden da. `begyndt` er forloeb(), aflæst sammen med `nu`.
+
+    Kopiens navn og sletningen af gamle kopier hviler på `nu`. Det er derfor `nu`, der kontrolleres, ikke Mac'ens ur på dette
+    tidspunkt: uret kan være rettet undervejs, fx lige efter vågeblus.
     """
     _, svar = programmer.kald("DATABASE", "psql", "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c",
                               "SELECT extract(epoch FROM clock_timestamp())::bigint", "-d", PG_FORBINDELSE,
                               env=m.barnemiljoe(), mappe=mappe, tid=60)
     if not re.fullmatch(r"[0-9]+\n?", svar):
         raise Fejl("DATABASE", "databasens ur kan ikke læses")
-    foran = nu.timestamp() + time.time() - begyndt - int(svar)
+    foran = nu.timestamp() + forloeb() - begyndt - int(svar)
     if abs(foran) > SKAEVT_UR.total_seconds():
         raise Fejl("UR", f"Mac'ens ur er {abs(foran) / 60:.0f} minutter {'foran' if foran > 0 else 'bagud'}; stil det, og kør igen",
                    varig=True)
@@ -588,8 +594,7 @@ def _ryd_op(m: Miljoe, bem: _Bem, fjern: Fjernlager, navn: str, nu: datetime) ->
 
 
 # --- hele forløbet -----------------------------------------------------------------------------------------------------
-def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
-    begyndt = time.time()
+def _koer(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem) -> dict:
     programmer.start("CAFFEINATE", "caffeinate", "-i", "-w", str(os.getpid()), env=m.arv)
     _ryd_arbejde(m)
     if shutil.disk_usage(m.rod).free < MIN_LEDIG:
@@ -677,20 +682,21 @@ def _afslut(m: Miljoe) -> None:
         _ryd_arbejde(m)
 
 
-def koer(m: Miljoe, nu: datetime) -> dict:
+def koer(m: Miljoe, nu: datetime, begyndt: float | None = None) -> dict:
     """Tager én kopi. Giver kvitteringen med advarslernes koder i `advarsler`, eller en Fejl uden persondata.
 
-    `rimelig` er False uden Fejl, når den forrige kopis tal ikke kan bruges (GRUNDLAG_MANGLER).
+    `begyndt` er forloeb(), aflæst sammen med `nu`. `rimelig` er False uden Fejl, når den forrige kopis tal ikke kan bruges (GRUNDLAG_MANGLER).
     """
     if nu.utcoffset() is None:
         raise ValueError("nu skal have en tidszone")
+    begyndt = forloeb() if begyndt is None else begyndt
     nu = nu.astimezone(timezone.utc).replace(microsecond=0)
     umask = os.umask(0o077)
     try:
         with laas(m), programmer.afbrydelser():
             try:
                 try:
-                    return _koer(m, nu, _Bem())
+                    return _koer(m, nu, begyndt, _Bem())
                 finally:
                     _afslut(m)
             except BaseException:  # et signal kan ramme, lige før afslut() lukker for dem; det kan kun ske én gang
