@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -32,6 +33,7 @@ T = TypeVar("T")
 MIN_LEDIG = 2 * 10**9
 NET_PAUSE, NET_TID = 30, 300  # sekunder mellem forsøg, og hvor længe der begyndes nye
 MAKS_KVITTERING = 65536
+SEGL_FORMAAL = b"daa-sikkerhedskopi kvittering v1"  # ændres den, kan de gamle kopier ikke pakkes ud med værktøjet
 MAKS_FEJL = 10  # så mange filer må fejle, før et forsøg opgives
 STYK = 1 << 20
 BOETTE = r"[A-Za-z0-9_][A-Za-z0-9_. -]*"  # bøttens navn bliver en mappe i pakken
@@ -147,6 +149,31 @@ def fjerne(m: Miljoe) -> list[dict]:
 def kvittering_tekst(k: dict) -> bytes:
     """Kvitteringen, som den skrives begge steder."""
     return (json.dumps(k, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+
+
+def segl(noeglefil: Path, k: dict) -> str:
+    """Seglet på en kvittering. Kun den, der har age-nøglen, kan lave det, så serveren kan ikke bytte en kopi ud.
+
+    Det dækker navn, tid, bytes og sha256. Nøglen udledes af linjen AGE-SECRET-KEY-… alene, så kommentarer og linjeskift
+    er uden betydning.
+    """
+    try:
+        linjer = [x.strip() for x in noeglefil.read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        raise Fejl("NOEGLE", "nøglefilen kan ikke læses") from None
+    noegler = [x for x in linjer if x.startswith("AGE-SECRET-KEY-")]
+    if len(noegler) != 1:
+        raise Fejl("NOEGLE", "nøglefilen skal rumme præcis én nøgle")
+    noegle = hmac.digest(noegler[0].encode(), SEGL_FORMAAL, "sha256")
+    return hmac.new(noegle, json.dumps([k["navn"], k["tid"], k["bytes"], k["sha256"]]).encode(), "sha256").hexdigest()
+
+
+def kraev_segl(m: Miljoe, *kvitteringer: dict) -> None:
+    for k in kvitteringer:
+        fundet = k.get("segl")
+        if not isinstance(fundet, str) or not hmac.compare_digest(fundet.encode("utf-8", "replace"),
+                                                                  segl(m.age_noeglefil, k).encode()):
+            raise Fejl("KVITTERING_FALSK", "kvitteringens segl passer ikke til nøglefilen; brug ikke kopien")
 
 
 def _kopier(kvitteringer: list[dict]) -> list[regler.Kopi]:
@@ -577,6 +604,7 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
         "mangler_i_storage": mangler, "rimelig": rimelig,
         "godkendt": False,  # kun projektejeren kan godkende en kopi, der ikke er rimelig
         "commit": commit, "format": 1}
+    kvittering["segl"] = segl(m.age_noeglefil, kvittering)
     _send_og_kontroller(m, a, fjern, navn, pakke, sha_pakke, indhold, kvittering)
     if faldet:
         raise Fejl("FALD", f"{', '.join(faldet)} er faldet mere end 10 %; {navn} er gemt, og intet er slettet")

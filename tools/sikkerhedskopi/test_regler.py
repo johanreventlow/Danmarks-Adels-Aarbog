@@ -130,7 +130,7 @@ def test_tom_liste():
 
 
 def kvittering(**aendringer):
-    k = {"navn": "daa-kopi-20261223T220000Z.tar.age", "tid": "2026-12-23T22:00:00Z", "bytes": 100,
+    k = {"navn": "daa-kopi-20261223T220000Z.tar.age", "tid": "2026-12-23T22:00:00Z", "bytes": 100, "sha256": "ab" * 32,
          "rimelig": True, "godkendt": False, "format": 1}
     k.update(aendringer)
     return k
@@ -149,13 +149,15 @@ def test_god():
     {"navn": None}, {"navn": ""}, {"tid": None}, {"tid": "i går"}, {"tid": "2026-12-23T22:00:00"},
     {"tid": "2026-12-23T22:00:00+01:00"}, {"bytes": "100"}, {"bytes": True}, {"rimelig": "false"},
     {"rimelig": 1}, {"godkendt": "false"}, {"godkendt": None}, {"format": 2},
+    {"bytes": 0}, {"bytes": -1}, {"sha256": ""}, {"sha256": None}, {"sha256": "a" * 63}, {"sha256": "g" * 64},
+    {"sha256": "a" * 64 + "\n"},
 ])
 def test_ugyldig_kvittering_giver_fejl(aendring):
     with pytest.raises(ValueError):
         fra_kvittering(kvittering(**aendring), 100)
 
 
-@pytest.mark.parametrize("felt", ["navn", "tid", "bytes", "rimelig", "godkendt", "format"])
+@pytest.mark.parametrize("felt", ["navn", "tid", "bytes", "sha256", "rimelig", "godkendt", "format"])
 def test_kvittering_uden_felt_giver_fejl(felt):
     k = kvittering()
     del k[felt]

@@ -311,6 +311,29 @@ def test_godkend_tager_laasen(v, koer):
     assert not kvit(v.server, navn)["godkendt"]
 
 
+FALSKE_SEGL = [None, "", "0" * 64, "æ" * 64, 7]
+
+
+def med_segl(mappe, navn, segl):
+    """Kvitteringen med et andet segl; None fjerner det."""
+    k = {**kvit(mappe, navn), "segl": segl}
+    if segl is None:
+        del k["segl"]
+    (mappe / (navn + ".json")).write_text(json.dumps(k))
+
+
+@pytest.mark.parametrize("segl", FALSKE_SEGL)
+@pytest.mark.parametrize("rimelig", [True, False])
+def test_godkend_kraever_segl(v, koer, segl, rimelig):
+    navn = v.gammel(dage(1), rimelig=rimelig)
+    for mappe in (v.kopier, v.server):
+        med_segl(mappe, navn, segl)
+    foer = filer_i(v.tmp / "server"), filer_i(v.kopier)
+    svar = koer("godkend", navn)
+    stoppet(svar, "KVITTERING_FALSK")
+    assert svar[1] == [] and (filer_i(v.tmp / "server"), filer_i(v.kopier)) == foer
+
+
 # --- udpak -------------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def ud_mappe(v):
@@ -640,6 +663,31 @@ def test_udpak_hentet_fil_skal_passe_med_den_lokale_kvittering(v, koer, ud_mappe
     assert len(v.kald("age")) == antal and not ud_mappe.exists()
 
 
+def test_udpak_paa_en_ny_mac_afsloerer_en_ombyttet_pakke(v, koer, ud_mappe):
+    """Serveren har byttet begge filer ud med en pakke til den offentlige nøgle. Kun seglet kan vise det."""
+    v.koer()
+    for fil in v.kopier.iterdir():
+        fil.unlink()
+    falsk = pakke(DB, navn=NAVN, tid=NU.isoformat())
+    (v.server / NAVN).write_bytes(falsk)
+    (v.server / (NAVN + ".json")).write_text(json.dumps(
+        {**kvit(v.server, NAVN), "sha256": sha(falsk), "bytes": len(falsk)}))
+    foer = len(v.kald())
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "KVITTERING_FALSK")
+    assert {k["navn"] for k in v.kald()[foer:]} == {"sftp"} and not ud_mappe.exists()
+
+
+@pytest.mark.parametrize("segl", FALSKE_SEGL)
+@pytest.mark.parametrize("steder", ["ls", "s"])
+def test_udpak_kraever_segl(v, koer, ud_mappe, segl, steder):
+    navn = v.gammel(dage(1), steder=steder, indhold=pakke(DB))
+    for mappe in (v.kopier, v.server):
+        if mappe.exists():
+            med_segl(mappe, navn, segl)
+    stoppet(koer("udpak", navn, str(ud_mappe)), "KVITTERING_FALSK")
+    assert v.kald("age") == v.kald("tmutil") == [] and not ud_mappe.exists()
+
+
 @pytest.mark.parametrize("felt", [{"sha256": "0" * 64}, {"bytes": 1}])
 @pytest.mark.parametrize("lokal_kopi", [True, False])
 def test_udpak_uenige_kvitteringer(v, koer, ud_mappe, felt, lokal_kopi):
@@ -727,6 +775,16 @@ def test_kraev_frisk_aendret_kopi(v, koer, skade):
         for mappe in (v.kopier, v.server):
             (mappe / NAVN).write_bytes(b"kort")
     stoppet(koer("kraev-frisk"), "KOPI_AENDRET")
+
+
+@pytest.mark.parametrize("sted", ["kopier", "server"])
+@pytest.mark.parametrize("segl", FALSKE_SEGL)
+def test_kraev_frisk_kraever_segl(v, koer, sted, segl):
+    v.koer()
+    med_segl(getattr(v, sted), NAVN, segl)
+    svar = koer("kraev-frisk")
+    stoppet(svar, "KVITTERING_FALSK")
+    assert svar[1] == []
 
 
 def test_umask_gendannes(v, koer):

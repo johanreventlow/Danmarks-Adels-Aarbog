@@ -4,6 +4,7 @@ Ren logik uden filer, netværk og database. Alle tider er i UTC.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -53,6 +54,8 @@ def fra_kvittering(k: dict, bytes_fundet: int | None) -> Kopi:
     if tid.utcoffset() != timedelta(0):
         raise ValueError("ugyldig kvittering: tid skal være i UTC")
     stoerrelse = _felt(k, "bytes", int)
+    if stoerrelse <= 0 or not re.fullmatch(r"[0-9a-f]{64}", _felt(k, "sha256", str)):
+        raise ValueError("ugyldig kvittering: bytes eller sha256")
     rimelig = _felt(k, "rimelig", bool)
     godkendt = _felt(k, "godkendt", bool)
     return Kopi(navn, tid, bytes_fundet == stoerrelse and (rimelig or godkendt))

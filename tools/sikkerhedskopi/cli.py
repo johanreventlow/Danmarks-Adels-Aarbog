@@ -153,6 +153,7 @@ def _godkend(m: Miljoe, nu: datetime, navn: str) -> None:
             raise Fejl("STOERRELSE", "kopien mangler eller har en forkert størrelse")
         if _uden(her, "godkendt") != _uden(der, "godkendt"):
             raise Fejl("KVITTERING_AFVIGER", "de to kvitteringer er ikke ens")
+        kopi.kraev_segl(m, her, der)
         if _god(her) and _god(der):
             print(f"OK godkend: {navn} var allerede god; intet er ændret")
             return
@@ -307,6 +308,7 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
     try:
         with programmer.afbrydelser():
             k = _udpak_kvittering(m, navn, paa_serveren)
+            kopi.kraev_segl(m, k)  # før noget hentes, skrives eller låses op
             try:
                 mappe.mkdir(mode=0o700)
                 oprettet = True
@@ -378,6 +380,7 @@ def _kraev_frisk(m: Miljoe, nu: datetime) -> None:
         raise Fejl("KUN_ET_STED", "den nyeste kopi er ikke god begge steder")
     if her.get("sha256") != der.get("sha256"):
         raise Fejl("KOPI_AENDRET", "de to kvitteringer har hver sin sha256")
+    kopi.kraev_segl(m, her, der)
     if nu - _tid(navn) > FRISK:
         raise Fejl("KOPI_GAMMEL", "den nyeste kopi er over 12 timer gammel; tag en ny")
     antal = her.get("antal")

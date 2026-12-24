@@ -99,7 +99,8 @@ class Verden:
         self.objekter = None  # rækkerne i storage.objects, når de ikke skal være dem, Storage har
         self.ur = NU  # databasens ur
         (tmp / "server").mkdir()
-        (tmp / "age.key").write_text(f"# public key: {MODTAGER}\n{HEMMELIG_NOEGLE}\n")
+        for navn in ("age.key", "segl.key"):  # den anden bruges til gamle kvitteringer, også når testen ændrer den første
+            (tmp / navn).write_text(f"# public key: {MODTAGER}\n{HEMMELIG_NOEGLE}\n")
         self.environ = {
             "HOME": str(tmp / "hjem"), "PATH": os.environ.get("PATH", ""), "SIKKERHEDSKOPI_TEST": "1",
             "SIKKERHEDSKOPI_ROD": str(self.rod), "PGDATABASE": "proevebase", "PGPASSWORD": "opdigtet-kode",
@@ -144,6 +145,7 @@ class Verden:
         k = {"navn": navn, "tid": tid.isoformat(), "bytes": len(indhold), "sha256": sha(indhold),
              "antal": antal or ANTAL, "mangler_i_storage": 0, "rimelig": True, "godkendt": False,
              "commit": "ukendt", "format": 1, **felter}
+        k.setdefault("segl", kopi.segl(self.tmp / "segl.key", k))
         for sted, mappe in (("l", self.kopier), ("s", self.server)):
             if sted in steder:
                 mappe.mkdir(parents=True, exist_ok=True)
@@ -204,10 +206,12 @@ def test_hel_kopi(v, capfd):
     assert pakke == (v.server / NAVN).read_bytes()
     kvittering = json.loads((v.kopier / (NAVN + ".json")).read_text())
     assert (v.server / (NAVN + ".json")).read_bytes() == (v.kopier / (NAVN + ".json")).read_bytes()
+    segl = kvittering.pop("segl")
+    assert segl == kopi.segl(v.tmp / "age.key", kvittering) and len(segl) == 64
     assert kvittering == {
         "navn": NAVN, "tid": "2026-12-23T20:00:00+00:00", "bytes": len(pakke), "sha256": sha(pakke),
         "antal": ANTAL, "mangler_i_storage": 0, "rimelig": True, "godkendt": False, "commit": "a" * 40, "format": 1}
-    assert k == {**kvittering, "advarsler": []}
+    assert k == {**kvittering, "segl": segl, "advarsler": []}
     assert capfd.readouterr().out == ""
     for mappe in (v.rod, v.kopier, v.server, v.rod / "arbejde"):
         assert stat.S_IMODE(mappe.stat().st_mode) == 0o700
@@ -249,6 +253,36 @@ def test_pg_dump_argumenter(v, monkeypatch):
             assert andet["env"] == {}
     assert raekke[0] == "caffeinate" and v.kald("caffeinate")[0]["arg"] == ["-i", "-w", str(os.getpid())]
     assert ["-f", "/dev/null"] == [k for k in v.kald("pg_restore")][-1]["arg"][:2]
+
+
+def test_segl_afhaenger_kun_af_noeglelinjen_og_de_fire_felter(tmp_path):
+    k = {"navn": NAVN, "tid": NU.isoformat(), "bytes": 5, "sha256": "ab" * 32, "antal": ANTAL}
+    fil = tmp_path / "n"
+
+    def segl(tekst, **felter):
+        fil.write_bytes(tekst.encode())
+        return kopi.segl(fil, {**k, **felter})
+    rigtigt = segl(HEMMELIG_NOEGLE)
+    for tekst in (f"# created: i går\r\n# public key: {MODTAGER}\r\n{HEMMELIG_NOEGLE}\r\n", f"\n  {HEMMELIG_NOEGLE} \n\n"):
+        assert segl(tekst) == rigtigt
+    assert segl(HEMMELIG_NOEGLE, antal={}, godkendt=True) == rigtigt  # godkend må ændre kvitteringen
+    andre = [segl(HEMMELIG_NOEGLE + "X"), segl(HEMMELIG_NOEGLE, navn=NAVN + "x"), segl(HEMMELIG_NOEGLE, bytes=6),
+             segl(HEMMELIG_NOEGLE, tid="x"), segl(HEMMELIG_NOEGLE, sha256="cd" * 32)]
+    assert len({rigtigt, *andre}) == 6
+    for daarlig in ("", "# kun en kommentar\n", f"{HEMMELIG_NOEGLE}\n{HEMMELIG_NOEGLE}X\n"):
+        with pytest.raises(Fejl) as fanget:
+            segl(daarlig)
+        assert fanget.value.kode == "NOEGLE" and "AGE" not in str(fanget.value)
+    fil.unlink()
+    with pytest.raises(Fejl) as fanget:
+        kopi.segl(fil, k)
+    assert fanget.value.kode == "NOEGLE" and str(tmp_path) not in str(fanget.value)
+
+
+def test_noeglen_naar_aldrig_et_program_eller_udskriften(v, capfd):
+    v.koer()
+    assert HEMMELIG_NOEGLE not in (v.tmp / "kald.jsonl").read_text() + "".join(capfd.readouterr())
+    assert not [p for p in [*v.kopier.iterdir(), *v.server.iterdir()] if HEMMELIG_NOEGLE.encode() in p.read_bytes()]
 
 
 @pytest.mark.parametrize("svar", ["ikke en commit", ""])
@@ -680,7 +714,8 @@ def test_oprydning_roerer_ikke_fremmede_filer(v, capfd):
         for navn, k in ugyldige.items():
             v.laeg(mappe / navn, b"gammel kopi")
             if k is not None:
-                gyldig = {"navn": navn, "tid": g.isoformat(), "bytes": 11, "antal": ANTAL, "rimelig": True,
+                gyldig = {"navn": navn, "tid": g.isoformat(), "bytes": 11, "sha256": sha(b"gammel kopi"),
+                          "antal": ANTAL, "rimelig": True,
                           "godkendt": False, "format": 1}
                 if k == "andet navn":
                     k = json.dumps({**gyldig, "navn": NAVN, "tid": (g + timedelta(hours=3)).isoformat()}).encode()
