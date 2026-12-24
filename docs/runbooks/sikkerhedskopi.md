@@ -94,7 +94,7 @@ Stopper `kopi` med `FALD` eller `IKKE_RIMELIG`, er filen gemt begge steder, men 
 Er faldet tilsigtet (fx fordi du har ryddet op), så:
 
 ```bash
-zsh tools/sikkerhedskopi/sikkerhedskopi.zsh godkend "daa-kopi-<tid>.tar.age"   # erstat <tid>
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh godkend "daa-kopi-<tid>.tar.age"
 ```
 
 ```
@@ -111,7 +111,7 @@ Sammenlign de nye tal med `forrige_`-tallene. Er du i tvivl, så vent: kør ikke
 ### udpak: lås en kopi op
 
 ```bash
-zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOME/daa-udpak"   # erstat <tid>
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOME/daa-udpak"
 ```
 
 ```
@@ -236,17 +236,19 @@ Den sidste linje skal vise alle fire filer. Der skal ikke startes nogen Postgres
 kør desuden `brew link postgresql@17`.) Hent derefter repoet fra GitHub (`git clone` med adressen fra repoets side), og gå ind i
 mappen med `cd`.
 
-**2. Læg nøgler og indstillinger på plads.** Kun dig selv må kunne læse dem.
+**2. Læg nøgler og indstillinger på plads.** Kun dig selv må kunne læse dem. `nano` åbner en tom fil to gange:
+indsæt først age-nøglen, derefter `SFTP_`-linjerne. Gem hver gang med Ctrl-O og Enter, og luk med Ctrl-X.
 
 ```bash
 mkdir -p ~/.private/age ~/.ssh
 chmod 700 ~/.private ~/.private/age ~/.ssh
-nano ~/.private/age/daa-dump.key      # indsæt age-nøglen; gem med Ctrl-O og Enter, luk med Ctrl-X
-nano ~/.private/sftp-dump.env         # indsæt SFTP_-linjerne
+nano ~/.private/age/daa-dump.key
+nano ~/.private/sftp-dump.env
 chmod 600 ~/.private/age/daa-dump.key ~/.private/sftp-dump.env
 ```
 
-Læg så SSH-nøglen i den fil, `SFTP_KEY`-linjen nævner, og kør `chmod 600` på den. Er nøglen væk, så lav en ny med
+Læg så SSH-nøglen i den fil, `SFTP_KEY`-linjen nævner, og kør `chmod 600` på den. Hedder din bruger noget andet på den nye Mac, så
+ret stien i `SFTP_KEY`-linjen først. Er nøglen væk, så lav en ny med
 `ssh-keygen -t ed25519 -f ~/.ssh/daa_sftp`, læg indholdet af `~/.ssh/daa_sftp.pub` ind i serverens kontrolpanel, og ret
 `SFTP_KEY`-linjen. Har nøglen en adgangskode, så kør `ssh-add <stien til nøglen>`. `SUPABASE_`-linjerne skal du ikke bruge her.
 
@@ -267,21 +269,22 @@ echo "ls -1 \"$SFTP_DIR/sikkerhedskopi\"" \
   | sftp -b - -P "${SFTP_PORT:-22}" -i "$SFTP_KEY" "$SFTP_USER@$SFTP_HOST" | grep '\.tar\.age$' | tail -3
 ```
 
-Den nederste linje er den nyeste; navnet er det sidste stykke, `daa-kopi-<tid>.tar.age`. Hent kvitteringen til den:
+Den nederste linje er den nyeste; navnet er det sidste stykke, `daa-kopi-<tid>.tar.age`. Hent kvitteringen til den
+(erstat `<tid>` med tidspunktet fra navnet):
 
 ```bash
 echo "get \"$SFTP_DIR/sikkerhedskopi/daa-kopi-<tid>.tar.age.json\" \"$HOME/kvittering.json\"" \
-  | sftp -b - -P "${SFTP_PORT:-22}" -i "$SFTP_KEY" "$SFTP_USER@$SFTP_HOST"   # erstat <tid>
+  | sftp -b - -P "${SFTP_PORT:-22}" -i "$SFTP_KEY" "$SFTP_USER@$SFTP_HOST"
 cat "$HOME/kvittering.json"
 ```
 
 Står der `"rimelig": false` **og** `"godkendt": false`, så har ingen sagt god for tallene: brug kopien før. Har du noteret kopiens
 sha256 (se nederst), så sammenlign med feltet `sha256`.
 
-**5. Pak ud.**
+**5. Pak ud.** Erstat igen `<tid>`.
 
 ```bash
-zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOME/daa-udpak"   # erstat <tid>
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOME/daa-udpak"
 ```
 
 `BEMÆRK KUN_SERVERENS_KVITTERING: 1` er ventet på en ny Mac: det er serverens egen oplysning om filen, der er brugt, og derfor
