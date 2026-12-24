@@ -124,6 +124,15 @@ describe('hvem svaret gives til', () => {
     expect(antal()).toBe(2);
   });
 
+  test.each<[string, RequestInit]>([
+    ['kan afbrydes', { ...med('test-attrap'), signal: new AbortController().signal }],
+    ['beder om én række', { headers: { ...med('test-attrap').headers, Accept: 'application/vnd.pgrst.object+json' } }],
+  ])('et kald, der %s, stilles selv', async (_navn, init) => {
+    t.spoergTidligt('/slaegtskab', '');
+    await t.hentMedTidlige(PERSONER, init);
+    expect(antal()).toBe(2);
+  });
+
   test('databasens fejl gives videre, så en presset database ikke spørges en gang mere', async () => {
     fetchMock.mockImplementationOnce(async () => json({ code: '57014' }, 500));
     t.spoergTidligt('/slaegtskab', '');

@@ -25,7 +25,7 @@ const SLAEGT = [
   alle('estate', 'id,navn,slags,sted_id,godssted_id', 'id'),
 ];
 const PINS = alle('feed_pin', 'kort_noegle,handling,oprettet_naar', 'oprettet_naar,kort_noegle'); // forsidens blade venter på dem
-// Slægtssidens indledning (fetchAbout i public.ts): dens største tekst og kun få kB, så den venter ikke på appens fil.
+// Slægtssidens indledning, spurgt præcis som fetchAbout i public.ts, der stadig er læseren af teksten: dens største tekst og kun få kB, så den venter ikke på appens fil.
 const INDLEDNING = [
   adresse('narrative', {
     select: 'id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)', subjekt_type: 'in.(slaegt,lineage)', privat: 'eq.false',
@@ -74,7 +74,10 @@ export const hentMedTidlige: typeof fetch = async (input, init) => {
   const tidligt = typeof input === 'string' && (init?.method ?? 'GET') === 'GET' ? paaVej.get(input) : undefined;
   if (tidligt) {
     paaVej.delete(input as string);
-    if (Date.now() - tidligt.tid < GYLDIG_MS && new Headers(init?.headers).get('Authorization') === tidligt.login) {
+    const hoveder = new Headers(init?.headers);
+    // Et kald, der kan afbrydes eller beder om en anden form (.single()), har startfilen ikke stillet.
+    const samme = hoveder.get('Authorization') === tidligt.login && !init?.signal && !hoveder.has('Accept');
+    if (samme && Date.now() - tidligt.tid < GYLDIG_MS) {
       const svar = await tidligt.svar;
       if (svar) return svar;
     }
