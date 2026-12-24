@@ -25,7 +25,9 @@ rummer kun en kode og et antal. Listerne fra `gendan find` og `gendan konti` vis
 Hjemmesiden bliver, som den er. Databasen erstattes **ikke**.
 
 1. Stop redigeringen, og tag ikke stilling i hast. Kopier fra de seneste 30 dage findes stadig.
-2. Vælg den nyeste kopi fra **før** fejlen, og gendan den lokalt: [Gendan i en lokal database](sikkerhedskopi.md#gendan-i-en-lokal-database), trin 1-5.
+2. Gør vinduet klar, og pak den nyeste kopi fra **før** fejlen ud med `gendan udpak` ([vælg kopi](#før-du-går-i-gang-vælg-kopi), punkt 1-3).
+   Gendan den så lokalt i samme vindue: [Gendan i en lokal database](sikkerhedskopi.md#gendan-i-en-lokal-database), trin 2-5. Skriv `$GENDAN_U` alle steder, hvor der står `$HOME/daa-udpak`,
+   altså `U="$GENDAN_U"`.
 3. Find det tabte i den lokale database, og sammenlign det med hjemmesiden.
 4. Er det få oplysninger, så skriv dem ind igen i Redaktion. Er det mange, så bed Claude lave et script til netop det, med prøve på en kopi
    først. Det kræver dit ja, før det rører hjemmesidens database.
@@ -60,10 +62,10 @@ source tools/sikkerhedskopi/gendan.zsh
 ls ~/.private/sikkerhedskopi/kopier | grep 'age$' | tail -5
 ```
 
-**3. Pak den ud.** Erstat `<tid>`. Notér dato og klokkeslæt i navnet (det er i UTC); du skal bruge det i trin 5.
+**3. Pak den ud.** Kommandoen spørger om kopiens navn, hele linjen `daa-kopi-….tar.age`. Notér dato og klokkeslæt i navnet (det er i UTC); du skal bruge det i trin 5.
 
 ```bash
-gendan udpak "daa-kopi-<tid>.tar.age"
+gendan udpak
 ```
 
 **4. Se, om den er hel.** Kommandoen læser hele databasekopien og tæller. **[prøvet lokalt]**
@@ -77,15 +79,16 @@ gendan tael
 | Syv antal og `OK tael` | Kopien er god. Gå til trin 1. |
 | `BEMÆRK TOM`, eller et tal er alt for lavt | **Brug stadig denne kopi.** Følg også [Når noget i kopien er ødelagt eller tomt](#når-noget-i-kopien-er-ødelagt-eller-tomt). |
 | `BEMÆRK MANGLER_I_STORAGE: <antal>` | De billedfiler manglede allerede den dag. Brug kopien, og notér antallet; de lægges op til sidst ([Bagefter, samme dag](#bagefter-samme-dag)). |
+| `STOP AFVIGER` | Kopien kan læses, men et antal er ikke det, der blev skrevet ned. **Vælg ikke en ældre kopi.** Tag Claude med. |
 | `STOP PROGRAM` eller `TAELLING` | Det er optællingen, der fejler, ikke kopien. Ret årsagen med Claude, og prøv igen med **samme** kopi. |
 | `STOP UDPAK` | Se koden på linjen over i [STOP-tabellen](sikkerhedskopi.md#stop-koder-kopien-eller-kommandoen-blev-ikke-gennemført). Gælder den net, server eller nøgle, så ret det, og prøv **samme** kopi igen. |
 | `STOP KOPI`, eller `udpak` siger `KOPI_AENDRET`, `PAKKE` eller `KVITTERING_…` | Filen er skadet. Prøv først serverens udgave af **samme** kopi (nedenfor). |
 
-**Serverens udgave.** Flyt Mac'ens fil til side, og pak det samme navn ud igen; så hentes den fra serveren. Er den også skadet, begynder du forfra med
+**Serverens udgave.** Flyt Mac'ens fil til side (blokken spørger om navnet), og pak det samme navn ud igen; så hentes den fra serveren. Er den også skadet, begynder du forfra med
 **den næstnyeste**, og listen i trin 5 dækker så tiden siden den.
 
 ```bash
-mkdir -p ~/.private/sikkerhedskopi/skadet && mv ~/.private/sikkerhedskopi/kopier/"daa-kopi-<tid>.tar.age" ~/.private/sikkerhedskopi/skadet/
+read "NAVN?Kopiens navn: " && [[ $NAVN == daa-kopi-*.tar.age ]] && mkdir -p ~/.private/sikkerhedskopi/skadet && mv ~/.private/sikkerhedskopi/kopier/"$NAVN" ~/.private/sikkerhedskopi/skadet/
 ```
 
 ### Når noget i kopien er ødelagt eller tomt
@@ -124,7 +127,8 @@ ikke de rettigheder, vi har *fjernet*. **[prøvet lokalt]**
 gendan maerk && gendan luk
 ```
 
-Der skal stå `OK mærket` og `OK standardrettigheder`. Er projektet ikke tomt, eller er det mærket med en anden kopi, så gå ikke videre: opret et nyt.
+Der skal stå `OK mærket` og `OK standardrettigheder`. Ved `IKKE_TOMT` eller `ANDEN_KOPI`: gå ikke videre, men opret et nyt projekt. Er det helt nyt og alligevel `IKKE_TOMT`,
+så tag Claude med; hvad Supabase selv lægger i det, **[prøves først i øvelsen]**. `STOP mærket, kode 2` er som regel en forkert adgangskode eller et forkert værtsnavn: kør `gendan forbind` igen.
 Stopper du her, så [ryd op](#hver-gang-du-stopper).
 
 ### Trin 2: udvidelser, login-konti og data
@@ -142,7 +146,7 @@ Læg så login-konti, identiteter og alt vores eget ind. **Alle konti spærres i
 gendan data
 ```
 
-Der skal stå `OK data`, `OK optælling`, syv antal og `OK antal`. Det er alt eller intet: ved `STOP data` er intet lagt ind, heller ikke hvis kontiene ikke
+Der skal stå `OK data`, `OK optælling`, syv antal og `OK antal`. Ved `STOP AABENT` mangler `gendan luk`; kør den, og prøv igen. Det er alt eller intet: ved `STOP data` er intet lagt ind, heller ikke hvis kontiene ikke
 kunne spærres. Tag Claude med, og **begynd forfra i et nyt projekt, og slet det her**: databasens egen log kan have gemt den række, det gik galt med. Kommandoen må køres igen; er data der allerede, tæller den kun.
 
 **Hemmeligheder:** Supabases boks `vault.secrets` tages ikke med. Den var tom 24/12 2026. Bruges den senere, skal udvidelsen `supabase_vault` slås til,
@@ -158,10 +162,10 @@ gendan regler
 
 - `OK regler`: gå videre.
 - `STOP AENDRINGER`: databasen er ændret samme dag som kopien eller senere, og kopien kan mangle det. Bed Claude finde hver af de viste paragraffer i
-  `docs/database-historik.md`, også dem, der kun retter data, og lave en fil med dem, kopien mangler, uden navne eller andre oplysninger om personer i teksten. Når du har sagt ja, kører du dem og så reglerne:
+  `docs/database-historik.md`, også dem, der kun retter data, og lave en fil med dem, kopien mangler, uden navne eller andre oplysninger om personer i teksten. Når du har sagt ja, kører du dem og så reglerne. Kommandoen spørger om filens navn:
 
 ```bash
-gendan koer-fil <fil> && gendan regler lagt-paa
+gendan koer-fil && gendan regler lagt-paa
 ```
 
 - `STOP AELDRE_DATABASE`: reglerne kunne ikke lægges på, som regel fordi kopien mangler noget, de bruger. Intet er ændret. Tag Claude med.
@@ -264,7 +268,9 @@ Der skal stå `OK laeg_op`, og tallet skal være det samme som `filer`, da du va
 | `BOETTER` | En bøtte mangler eller er offentlig. | Ret det i Supabase, og kør igen. |
 | `FREMMEDE_FILER` | Der ligger filer, som kopien ikke har. De kan være slettet med vilje. Intet er lagt op. | Er projektet nyt, så tøm bøtten i Supabase, og kør igen. **Se først efter, at id'et i adressen er det nye projekts.** |
 | `ANDEN_FIL` | En fil har samme navn, men andet indhold. | Som ovenfor. |
-| `LAEG_OP`, `AFSTEMNING` | Serveren svarede ikke, eller listen passer ikke bagefter. | Kør igen. |
+| `LAEG_OP`, `AFSTEMNING`, `FORBINDELSE` | Serveren svarede ikke, eller listen passer ikke bagefter. | Kør igen. |
+| `NOEGLE` | Nøglen kan ikke tastes skjult her. | Brug et almindeligt Terminal-vindue. |
+| `INDHOLD`, `KOPI_AENDRET` | En fil i den udpakkede mappe mangler eller er ændret. | [Ryd op](#hver-gang-du-stopper), pak **samme** kopi ud igen, og se [Fortsæt senere](#fortsæt-senere). |
 
 **Gæstekontrollen, til sidst.** Den læser som gæst, som login uden profil og som almindeligt medlem og stopper, hvis de kan se noget, databasen selv
 kalder skjult. Den ændrer intet. Skjuler du flere bagefter, så kør den igen. **[prøvet lokalt, også med huller, vi selv lavede]**
@@ -274,7 +280,7 @@ gendan gaest
 ```
 
 Der skal stå `OK gæstekontrol` og så `OK anon`, `OK authenticated` og `OK medlem`, alle med `0 nulevende`. `BEMÆRK medlem` betyder, at kopien ikke har et medlem
-at prøve med. Alt andet betyder: **åbn ikke.**
+at prøve med. Alt andet betyder: **åbn ikke.** `STOP GAEST` siger hvem, hvor mange og hvad; giv Claude linjen.
 
 **Det prøver den ikke:** om nogen *burde* være skjult, men ikke er markeret (det er din gennemgang i trin 5); personer, der kun er skjult, fordi de er koblet til en
 anden; påstande, konklusioner og kilder; visninger og de fleste funktioner; selve billedfilerne; hvad en redaktør eller et medlem ser af sit eget; og hjemmesiden.
@@ -285,7 +291,7 @@ anden; påstande, konklusioner og kilder; visninger og de fleste funktioner; sel
 
 Åbn kun, når alle svar er ja:
 
-- `gendan tael` og `gendan data` gav `OK`, og det, der eventuelt manglede i kopien, er hentet.
+- `gendan tael` og `gendan data` gav `OK`, og de data, der eventuelt manglede i kopien, er hentet. Manglende billedfiler venter til bagefter.
 - Trin 3 viste ingen uforklarede forskelle.
 - Hele listen i trin 5 er gjort.
 - Gæstekontrollen gav `OK`, **efter** at du skjulte den sidste.
@@ -304,8 +310,14 @@ gendan konti
 gendan aabn
 ```
 
-   **Sæt så en ny adgangskode hos Supabase**, aldrig gennem en kommando eller SQL Editor, for databasen kan gemme den i sin log. Enten under Authentication,
-   Users, din konto, eller med »glemt adgangskode«, når mail og adresser er sat op (trin 4). Virker ingen af dem, så tag Claude med, før siden åbnes.
+   **Giv den så en ny adgangskode.** Kommandoen spørger om adressen, den nye kode to gange og projektets hemmelige nøgle fra trin 6; kode og nøgle vises ikke.
+   Sæt aldrig en adgangskode i SQL Editor, for databasen kan gemme den i sin log. **[prøves først i øvelsen]**
+
+```bash
+gendan kode
+```
+
+   Der skal stå `OK kode`. `STOP NOEGLE` er en forkert nøgle, og `STOP KODE` en kode, der er for kort, ikke er ens eller ikke godtages. Virker det ikke, så åbn ikke siden; tag Claude med.
 
 3. Slå Data API til. `public` er det eneste af vores skemaer, der må stå på listen.
 4. Hent den offentlige nøgle (`anon` eller »publishable«) under API Keys, og prøv straks over nettet som gæst:
@@ -314,7 +326,7 @@ gendan aabn
 gendan net
 ```
 
-Der skal stå `OK net: 0 skjulte` og et antal afdøde. Ved `STOP NET`: **slå Data API fra igen med det samme**, og find årsagen, mens siden er lukket.
+Der skal stå `OK net: 0 skjulte` og et antal afdøde. Ved **ethvert** `STOP`: **slå Data API fra igen med det samme**, og find årsagen, mens siden er lukket.
 
 5. Hjemmesiden: ret `VITE_SUPABASE_URL` og `VITE_SUPABASE_ANON_KEY` i Vercel, og byg den igen. Appen: ret `EXPO_PUBLIC_SUPABASE_URL` og
    `EXPO_PUBLIC_SUPABASE_ANON_KEY` i `mobile/.env`, og byg den igen til telefonerne. Gamle udgaver af appen virker ikke mod det nye projekt.
@@ -325,10 +337,10 @@ Stopper du, før siden er åben: slå Data API fra, og [ryd op](#hver-gang-du-st
 ### Bagefter, samme dag
 
 1. Slet dem, der var slettet med »Slet helt«, igen i Redaktion, også deres billeder, og se efter, at »Filer der venter på sletning« er tom. Ret så det andet, du skjulte.
-2. **Først derefter** lukker du andre ind: `gendan konti`, og `gendan aabn` for hver, der stadig skal have adgang, redaktører først. De får
-   en ny adgangskode på samme måde som dig i trin 7. Er en mailadresse skiftet, så ret den først i Supabase (Authentication, Users). Slet dér de konti, der er slettet siden kopien;
+2. **Først derefter** lukker du andre ind: `gendan konti`, og så `gendan aabn` og `gendan kode` for hver, der stadig skal have adgang,
+   redaktører først. Giv dem koden personligt. Er en mailadresse skiftet, så ret den først i Supabase (Authentication, Users). Slet dér de konti, der er slettet siden kopien;
    kan de ikke slettes, så lad dem være spærret.
-3. Læg de billedfiler op i Redaktion, der manglede i kopien. Listen viser dem:
+3. Læg de billedfiler op i Redaktion, der manglede i kopien. Listen viser dem, også de små udgaver (`thumb` og `medium`), som laves igen, når billedet lægges op:
 
 ```bash
 gendan find manglende
@@ -347,13 +359,14 @@ Gælder **hvert** sted, også ved et `STOP`, og **også når du fortsætter sene
 adgangskoden til databasen står i vinduet. Den krypterede kopi bliver liggende, så intet går tabt.
 
 1. Er siden ikke åben for alle endnu, så se efter, at Data API er slået fra.
-2. Kør dette. Det glemmer adgangskoden, stopper en lokal database og sletter de mapper, `gendan udpak` har lavet, ingen andre:
+2. Kør dette. Det glemmer adgangskoden, stopper en lokal database i vinduets egen mappe og sletter mappen:
 
 ```bash
 gendan ryd
 ```
 
-3. Der skal stå `OK ryd`. Ved `STOP` ligger der stadig oplysninger; tag Claude med. Hentede du `kvittering.json` på en ny Mac, så slet også den.
+3. Der skal stå `OK ryd`. Ved `STOP` ligger der stadig oplysninger. `STOP ANDRE` nævner en mappe fra et andet vindue eller en tidligere dag og den kommando, der sletter den; brug
+   den kun, når mappen ikke er i brug. Ellers tag Claude med. Hentede du `kvittering.json` på en ny Mac, så slet også den.
 4. Luk alle Terminal-vinduer, du har brugt.
 5. Er der lagt data i det nye projekt, og fortsætter du ikke i dag eller i morgen, så slet det på supabase.com. **Se efter, at id'et i adressen er det nye
    projekts, ikke kun navnet.**
@@ -384,11 +397,12 @@ adgangskodemanageren, ikke den på Mac'en, og en rigtig kopi. Gå gennem trin 1-
 
 - at Data API kan slås fra, før der kommer data, og hvad menuerne hedder
 - at brugeren `postgres` hos Supabase må lægge rækker i `auth.users` og `auth.identities`, og at kolonnerne passer
+- hvad der ligger i `public` i et helt nyt projekt, og at `gendan maerk` godtager det
 - at alt vores eget kan lægges ind som den bruger, og hvor lang tid det tager
 - at `db-rls.sql` må sætte regler på `storage.objects`
 - om standardrettighederne er de samme som i den lokale efterligning
 - at filerne kan lægges op, og at de bliver vist på siden
-- at en spærret konto ikke kan logge ind; at den gamle adgangskode ikke virker efter `gendan aabn`; at en ny kan sættes i Supabases side og med »glemt adgangskode«, og at en konto kan slettes
+- at en spærret konto ikke kan logge ind; at den gamle adgangskode ikke virker efter `gendan aabn`; at en ny kan sættes med `gendan kode`; og at en konto kan slettes
 - at en person kan skjules af brugeren `postgres`, og at Table Editor virker, mens Data API er slået fra
 - om billedfiler kan hentes, mens Data API er slået fra; de har deres egen adresse hos Supabase
 - at brugernavnet hos Session pooler er `postgres.<projektets id>`, som mærket kræver

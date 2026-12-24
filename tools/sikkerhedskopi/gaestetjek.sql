@@ -1,5 +1,5 @@
 -- Hvad kan en gæst og et almindeligt medlem se? Læser kun. Skriver antal, aldrig navne eller id'er, og fejler, hvis noget
--- skjult kan ses. Bruges ved gendannelse (docs/runbooks/gendan-fra-sikkerhedskopi.md, trin 6).
+-- skjult kan ses: STOP GAEST <rolle> <antal> <hvad>. INGEN: rollen ser slet ingen, så prøven beviser intet. TABELLER: uden læseregel. Bruges ved gendannelse (docs/runbooks/gendan-fra-sikkerhedskopi.md, trin 6).
 --
 -- PRØVER: rækker, der i DENNE base selv er markeret som skjult (nulevende eller uden svar, private, kladder), og det, der
 -- hænger direkte på dem: fakta, forbindelser, familiepladser, tekster, noter, historier, hændelser, billeder og steder i
@@ -28,7 +28,7 @@ BEGIN
      AND (NOT c.relrowsecurity OR NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polcmd IN ('r', '*')))
      AND (has_any_column_privilege('anon', c.oid, 'SELECT') OR has_any_column_privilege('authenticated', c.oid, 'SELECT'));
   IF cardinality(v_lukkede) > 0 THEN
-    RAISE EXCEPTION 'STOP GAEST: % tabeller uden læseregel kan læses af gæster eller medlemmer', cardinality(v_lukkede);
+    RAISE EXCEPTION 'STOP GAEST TABELLER %', cardinality(v_lukkede);
   END IF;
   FOREACH v_rolle IN ARRAY ARRAY['anon', 'authenticated', 'medlem'] LOOP
     IF v_rolle = 'medlem' AND v_medlem IS NULL THEN
@@ -42,28 +42,28 @@ BEGIN
     EXECUTE format('SET LOCAL ROLE %I', CASE v_rolle WHEN 'anon' THEN 'anon' ELSE 'authenticated' END);
     SELECT count(*) INTO v_synlige FROM public.person;
     FOR r IN
-      SELECT 'nulevende' AS navn, count(*) AS n FROM public.person WHERE levende IS DISTINCT FROM false
-      UNION ALL SELECT 'skjulte personer', count(*) FROM public.person WHERE id = ANY(v_skjult)
-      UNION ALL SELECT 'fakta om dem', count(*) FROM public.fact WHERE subjekt_type = 'person' AND subjekt_id = ANY(v_skjult)
-      UNION ALL SELECT 'forbindelser til dem', count(*) FROM public.relation
+      SELECT 'NULEVENDE' AS navn, count(*) AS n FROM public.person WHERE levende IS DISTINCT FROM false
+      UNION ALL SELECT 'PERSONER', count(*) FROM public.person WHERE id = ANY(v_skjult)
+      UNION ALL SELECT 'FAKTA', count(*) FROM public.fact WHERE subjekt_type = 'person' AND subjekt_id = ANY(v_skjult)
+      UNION ALL SELECT 'FORBINDELSER', count(*) FROM public.relation
         WHERE subjekt_type = 'person' AND subjekt_id = ANY(v_skjult) OR objekt_type = 'person' AND objekt_id = ANY(v_skjult)
-      UNION ALL SELECT 'familiepladser', count(*) FROM public.family_member WHERE person_id = ANY(v_skjult)
-      UNION ALL SELECT 'tekster', count(*) FROM public.narrative WHERE id = ANY(v_tekster)
-      UNION ALL SELECT 'noter', count(*) FROM public.note WHERE privat OR target_type = 'person' AND target_id = ANY(v_skjult)
-      UNION ALL SELECT 'historier', count(*) FROM public.story
+      UNION ALL SELECT 'FAMILIEPLADSER', count(*) FROM public.family_member WHERE person_id = ANY(v_skjult)
+      UNION ALL SELECT 'TEKSTER', count(*) FROM public.narrative WHERE id = ANY(v_tekster)
+      UNION ALL SELECT 'NOTER', count(*) FROM public.note WHERE privat OR target_type = 'person' AND target_id = ANY(v_skjult)
+      UNION ALL SELECT 'HISTORIER', count(*) FROM public.story
         WHERE privat OR status <> 'publiceret' OR subjekt_type = 'person' AND subjekt_id = ANY(v_skjult)
-      UNION ALL SELECT 'hændelser', count(*) FROM public.haendelse
+      UNION ALL SELECT 'HAENDELSER', count(*) FROM public.haendelse
         WHERE feed_status = 'skjult' OR narrative_id = ANY(v_tekster) OR subjekt_type = 'person' AND subjekt_id = ANY(v_skjult)
-      UNION ALL SELECT 'billeder', count(*) FROM public.media WHERE id = ANY(v_medier)
-      UNION ALL SELECT 'steder i bogen', count(*) FROM public.public_person_source_coordinates() k WHERE k.person_id = ANY(v_skjult)
+      UNION ALL SELECT 'BILLEDER', count(*) FROM public.media WHERE id = ANY(v_medier)
+      UNION ALL SELECT 'STEDER', count(*) FROM public.public_person_source_coordinates() k WHERE k.person_id = ANY(v_skjult)
     LOOP
       IF r.n > 0 THEN
-        RAISE EXCEPTION 'STOP GAEST: % kan se % af det skjulte: %', v_rolle, r.n, r.navn;
+        RAISE EXCEPTION 'STOP GAEST % % %', v_rolle, r.n, r.navn;
       END IF;
     END LOOP;
     RESET ROLE;
     IF v_synlige = 0 THEN
-      RAISE EXCEPTION 'STOP GAEST: % ser slet ingen personer, så kontrollen beviser intet', v_rolle;
+      RAISE EXCEPTION 'STOP GAEST % INGEN', v_rolle;
     END IF;
     RAISE NOTICE 'OK %: ser % personer, 0 nulevende og intet af det skjulte', v_rolle, v_synlige;
   END LOOP;

@@ -8,44 +8,54 @@ GENDAN_V=${${(%):-%x}:A:h}
 GENDAN_B=/opt/homebrew/opt/postgresql@17/bin
 GENDAN_VORES='^[0-9]+; [0-9]+ [0-9]+ (([A-Z]+ )+(public|private) |SCHEMA - private |(ACL|COMMENT) - SCHEMA (public|private) |DEFAULT ACL - |POLICY storage objects )'
 
+GENDAN_FASTE='STOP MAERKE (ANDET_PROJEKT|KONTROLSUM|ANDEN_KOPI|IKKE_TOMT)$|STOP RAEKKER$|ERROR:  [0-9A-Z]{3}[0-9][0-9A-Z]$|STOP GAEST (TABELLER [0-9]+|(anon|authenticated|medlem) (INGEN|[0-9]+ (NULEVENDE|PERSONER|FAKTA|FORBINDELSER|FAMILIEPLADSER|TEKSTER|NOTER|HISTORIER|HAENDELSER|BILLEDER|STEDER)))$'
+
 gendan() {
+  emulate -L zsh
+  unsetopt aliases  # kommandoer inde i $( ) læses først, når de køres
   local hvad=${1-}
   (( $# )) && shift
   case $hvad in
     udpak|forbind|ryd) _g_$hvad "$@" ;;  # ændrer vinduets egne værdier
-    tael|maerk|luk|udvidelser|data|koer-fil|regler|roller|sammenlign|find|skjul|billeder|gaest|konti|aabn|net) ( emulate -L zsh; setopt pipe_fail; umask 077; _g_${hvad/-/_} "$@" ) ;;
+    tael|maerk|luk|udvidelser|data|koer-fil|regler|roller|sammenlign|find|skjul|billeder|gaest|konti|aabn|kode|net) ( setopt pipe_fail; umask 077; _g_${hvad/-/_} "$@" ) ;;
     *) _g_stop BRUG "ukendt trin; se vejledningen" ;;
   esac
 }
 
 _g_stop() { echo "STOP $1: $2"; return 1 }
+# Spørger, og stopper ved Ctrl-D og et tomt svar. Svaret lægges i den kaldendes egen variabel; med s vises det ikke.
+_g_spoerg() {
+  read -r${3-} "$1?$2" && [[ -n ${(P)1} ]] || { echo; _g_stop AFBRUDT "intet svar; kommandoen er ikke gennemført"; return 1 }
+  [[ -z ${3-} ]] || echo
+}
 _g_py() { /opt/homebrew/bin/python3 -I -B "$@" }
 _g_sk() { zsh -f "$GENDAN_V/sikkerhedskopi.zsh" "$@" }
-_g_psql() { "$GENDAN_B/psql" -X -w -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate "$@" }
+_g_psql() { "$GENDAN_B/psql" -X -w -q -P pager=off -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate "$@" }
 _g_gammelt() { sed -n 's/^PROD_ID = "\([a-z]\{20\}\)".*/\1/p' "$GENDAN_V/miljoe.py" }
 
-# Kører ét program. Dets egen tekst bliver i mappen; herfra vises kun vores egne STOP-linjer, SQLSTATE og tabelnavne.
+# Kører ét program. Dets egen tekst bliver i mappen; herfra vises kun koder fra listen GENDAN_FASTE, aldrig resten af linjen.
 _g_koer() {
   local navn=$1 kode svar=$GENDAN_U/svar.txt
   shift
   "$@" > "$svar" 2>&1
   kode=$?
   (( kode == 0 )) && { echo "OK $navn"; return 0 }
-  svar=$(grep -oE 'STOP (MAERKE|GAEST|RAEKKER): .*|ERROR:  [0-9A-Z]{5}$|for table "[a-z_]+"' "$svar" 2>/dev/null | head -1)
+  svar=$(grep -oE "$GENDAN_FASTE" "$svar" 2>/dev/null | head -1)
   echo "STOP $navn, kode $kode${svar:+: $svar}"
   return $kode
 }
 
 # En ændring af netop én række. Er det ikke én, rulles den tilbage uden en databasefejl: ved fejl skriver Postgres hele sætningen i sin log.
 # Derfor får databasen heller aldrig et navn, en adresse eller en adgangskode i en sætning; det slås op her i vinduet.
-_g_en() { [[ $(printf '%s\n' 'BEGIN;' "WITH x AS ($1 RETURNING 1) SELECT count(*) = 1 AS en FROM x \\gset" '\if :en' 'COMMIT;' '\echo EN' '\else' 'ROLLBACK;' '\endif' | _g_psql) == EN ]] || _g_stop RAEKKER "det ramte ikke netop én; intet er ændret" }
+_g_en() { [[ $(printf '%s\n' 'BEGIN;' "WITH x AS ($1 RETURNING 1) SELECT count(*) = 1 AS en FROM x \\gset" '\if :en' 'COMMIT;' '\echo EN' '\else' 'ROLLBACK;' '\endif' | _g_psql) == EN ]] || { echo "STOP RAEKKER"; return 1 } }
 
 # --- kopien ------------------------------------------------------------------------------------------------------------
 _g_udpak() {
-  emulate -L zsh
-  local mappe="$HOME/daa-gendan-$(date +%Y%m%d-%H%M%S)"
+  local navn mappe="$HOME/daa-gendan-$(date +%Y%m%d-%H%M%S)"
+  unset GENDAN_U  # fejler det her, må den forrige kopi ikke blive brugt i stedet
+  _g_spoerg navn "Kopiens navn: " || return 1
   mkdir -m 700 "$mappe" 2>/dev/null || { _g_stop MAPPE "mappen findes allerede; prøv igen"; return 1 }
-  if ! _g_sk udpak "${1-}" "$mappe"; then
+  if ! _g_sk udpak "$navn" "$mappe"; then
     rmdir "$mappe" 2>/dev/null
     _g_stop UDPAK "kopien er ikke pakket ud"
     return 1
@@ -60,16 +70,16 @@ print(v)' "$GENDAN_U/indhold.json" "$@" 2>/dev/null }
 _g_raekker() { "$GENDAN_B/pg_restore" -a -n "$1" -t "$2" -f - "$GENDAN_U/db.dump" 2>/dev/null | awk '/^COPY /{i=1; next} /^\\\.$/{i=0} i{n++} END{print n+0}' }
 
 _g_tael() {
-  local par navn n ventet tid mangler
+  local par navn n ventet tid mangler filer=()
   [[ -s ${GENDAN_U-}/db.dump ]] || { _g_stop MAPPE "pak kopien ud først"; return 1 }
   "$GENDAN_B/pg_restore" --version > /dev/null 2>&1 || { _g_stop PROGRAM "pg_restore kan ikke starte; kopien fejler ikke noget"; return 1 }
   "$GENDAN_B/pg_restore" -f /dev/null "$GENDAN_U/db.dump" 2>/dev/null || { _g_stop KOPI "databasekopien kan ikke læses"; return 1 }
   for par in person:public.person fact:public.fact media:public.media konti:auth.users change_set:public.change_set change_event:public.change_event filer:; do
     navn=${par%%:*} par=${par#*:}
-    if [[ -n $par ]]; then n=$(_g_raekker ${par%.*} ${par#*.}); else n=$(find "$GENDAN_U/filer" -type f 2>/dev/null | wc -l | tr -d ' '); fi &&
+    if [[ -n $par ]]; then n=$(_g_raekker ${par%.*} ${par#*.}); else filer=("$GENDAN_U"/filer/**/*(N.)) n=${#filer}; fi &&
       ventet=$(_g_felt antal $navn) || { _g_stop TAELLING "$navn kan ikke tælles"; return 1 }
     echo "$navn $n"
-    [[ $n == $ventet ]] || { _g_stop KOPI "$navn var $ventet, da kopien blev taget"; return 1 }
+    [[ $n == $ventet ]] || { _g_stop AFVIGER "$navn var $ventet, da kopien blev taget; vælg ikke en ældre kopi af den grund"; return 1 }
     (( n )) || echo "BEMÆRK TOM: $navn"
   done
   tid=$(_g_felt tid) && mangler=$(_g_felt mangler_i_storage) || { _g_stop TAELLING "kopiens dato kan ikke læses"; return 1 }
@@ -79,16 +89,12 @@ _g_tael() {
 
 # --- forbindelsen og mærket ----------------------------------------------------------------------------------------------
 _g_forbind() {
-  emulate -L zsh
   local v host id kode gammelt=$(_g_gammelt)
   for v in ${(k)parameters[(I)PG*]}; do unset $v; done
   unset NY_ID
-  read -r "host?Værtsnavn: "
-  read -r "id?Projektets id: "
-  read -rs "kode?Adgangskode: "
-  echo
-  [[ -n $gammelt && $id =~ '^[a-z]{20}$' && $id != $gammelt && $host =~ '^[A-Za-z0-9.-]+$' && $host != *$gammelt* && -n $kode ]] ||
-    { _g_stop FORKERT_PROJEKT "en værdi mangler eller er forkert, eller det er det gamle projekt"; return 1 }
+  _g_spoerg host "Værtsnavn: " && _g_spoerg id "Projektets id: " && _g_spoerg kode "Adgangskode: " s || return 1
+  [[ -n $gammelt && $id =~ '^[a-z]{20}$' && $id != $gammelt && $host =~ '^[A-Za-z0-9.-]+$' && $host != *$gammelt* ]] ||
+    { _g_stop FORKERT_PROJEKT "værtsnavnet eller id'et er skrevet forkert, eller det er det gamle projekt"; return 1 }
   typeset -g NY_ID=$id
   export PGHOST=$host PGPORT=5432 PGUSER=postgres.$id PGDATABASE=postgres PGPASSWORD=$kode PGCONNECT_TIMEOUT=20
   export PGSSLMODE=verify-full PGSSLROOTCERT=$GENDAN_V/supabase-ca.crt
@@ -142,6 +148,8 @@ _g_data() {
   _g_rigtigt || return 1
   findes=$(_g_psql -Atc "SELECT to_regclass('public.person') IS NOT NULL" 2>/dev/null) || { _g_stop SVAR "projektet svarer ikke; intet er ændret"; return 1 }
   if [[ $findes == f ]]; then
+    [[ $(_g_psql -Atc "SELECT count(*) FROM pg_default_acl, aclexplode(defaclacl) WHERE defaclrole = current_user::regrole AND defaclnamespace IN (0, 'public'::regnamespace)
+      AND grantee IN ('anon'::regrole, 'authenticated'::regrole, 'service_role'::regrole)" 2>/dev/null) == 0 ]] || { _g_stop AABENT "kør »gendan luk« først; intet er lagt ind"; return 1 }
     _g_liste "$GENDAN_U/db.dump" || { _g_stop LISTE "kopiens indhold kan ikke læses"; return 1 }
     _g_koer data _g_indlaes && _g_koer optælling _g_psql -c ANALYZE || return 1
   fi
@@ -163,7 +171,12 @@ for x in open(sys.argv[2], encoding="utf-8"):
         alle += 1
         if max(f"{a}-{m2 or m}-{d2 or dag}" for a, m, dag, m2, d2 in d) >= fra: print(x[3:].strip())
 sys.exit(not alle)' "$GENDAN_U/indhold.json" "$GENDAN_V/../../docs/database-historik.md" 2>/dev/null }
-_g_koer_fil() { [[ -f ${1-} ]] || { _g_stop BRUG "filen findes ikke"; return 1 }; _g_rigtigt && _g_koer ændring _g_psql -1 -f "$1" }
+_g_koer_fil() {
+  local fil
+  _g_rigtigt && _g_spoerg fil "Filens navn: " || return 1
+  [[ -f $fil ]] || { _g_stop FIL "den findes ikke; intet er ændret"; return 1 }
+  _g_koer ændring _g_psql -1 -f "$fil"
+}
 _g_roller() { _g_rigtigt && _g_psql -Atc "SELECT rolname, rolconfig FROM pg_roles WHERE rolconfig IS NOT NULL ORDER BY 1" 2>/dev/null || _g_stop ROLLER "de kunne ikke læses" }
 _g_regler() {
   local nye
@@ -199,11 +212,13 @@ _g_find() {
   case ${1-} in
     person) sql="SELECT id, visning_navn, levende, privat FROM public.person ORDER BY id" ;;
     billede) sql="SELECT id, titel, storage_path, maa_publiceres FROM public.media ORDER BY id" ;;
-    manglende) sql="SELECT id, titel, storage_path FROM public.media m WHERE upload_status = 'klar' AND NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = m.bucket AND o.name = m.storage_path) ORDER BY id" ;;
+    manglende) sql="SELECT id, titel, sti FROM (SELECT id, titel, bucket, upload_status, storage_path AS sti FROM public.media
+      UNION ALL SELECT m.id, m.titel, m.bucket, m.upload_status, v.storage_path FROM public.media m JOIN public.media_variant v ON v.media_id = m.id) f
+      WHERE upload_status = 'klar' AND NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = f.bucket AND o.name = f.sti) ORDER BY 1, 3" ;;
     *) _g_stop BRUG "find person, find billede eller find manglende"; return 1 ;;
   esac
   _g_rigtigt || return 1
-  [[ $1 == manglende ]] || read -r "ord?En del af navnet eller titlen: "
+  [[ $1 == manglende ]] || _g_spoerg ord "En del af navnet eller titlen: " || return 1
   liste=$(_g_psql -At -F ' | ' -c "$sql" 2>/dev/null) || { _g_stop FIND "der kunne ikke søges"; return 1 }
   echo "${${sql#SELECT }%% FROM*}"
   print -r -- "$liste" | grep -iF -- "$ord" | grep . || echo "findes ikke"
@@ -216,7 +231,7 @@ _g_skjul() {
     *) _g_stop BRUG "skjul person eller skjul billede"; return 1 ;;
   esac
   _g_rigtigt || return 1
-  read -r "nr?Nummer: "
+  _g_spoerg nr "Nummer: " || return 1
   [[ $nr =~ '^[0-9]+$' ]] || { _g_stop NUMMER "skriv kun nummeret"; return 1 }
   _g_koer skjult _g_en "UPDATE $saet WHERE id = $nr"
 }
@@ -224,7 +239,7 @@ _g_skjul() {
 _g_billeder() { _g_rigtigt && _g_py "$GENDAN_V/laeg_op.py" "$GENDAN_U" "$NY_ID" }
 
 _g_gaest() {
-  _g_rigtigt && _g_koer gæstekontrol _g_psql -v VERBOSITY=terse -f "$GENDAN_V/gaestetjek.sql" && grep -oE '(OK|BEMÆRK) (anon|authenticated|medlem): .*' "$GENDAN_U/svar.txt"
+  _g_rigtigt && _g_koer gæstekontrol _g_psql -v VERBOSITY=terse -f "$GENDAN_V/gaestetjek.sql" && grep -oE 'OK (anon|authenticated|medlem): ser [0-9]+ personer, 0 nulevende og intet af det skjulte$|BEMÆRK medlem: basen har intet almindeligt medlem at prøve med$' "$GENDAN_U/svar.txt"
 }
 
 # --- konti og åbning -------------------------------------------------------------------------------------------------------
@@ -233,50 +248,58 @@ _g_konti() {
   _g_psql -At -F ' ' -c "SELECT coalesce(p.rolle, 'uden profil'), CASE WHEN u.banned_until > now() THEN 'spærret' ELSE 'ÅBEN' END, u.email
     FROM auth.users u LEFT JOIN public.profiles p USING (id) ORDER BY p.rolle = 'redaktion' DESC NULLS LAST, 3" 2>/dev/null || _g_stop KONTI "de kunne ikke læses"
 }
-# Åbner én konto og sætter dens gamle adgangskode ud af kraft med en tilfældig, ingen kender. Den nye sættes hos Supabase, aldrig herfra.
-_g_aabn() {
-  local mail id liste
-  _g_rigtigt || return 1
-  read -r "mail?Kontoens mailadresse: "
+_g_konto() {  # finder kontoens id her i vinduet, så adressen ikke når databasen
+  local mail liste
+  _g_rigtigt && _g_spoerg mail "Kontoens mailadresse: " || return 1
   liste=$(_g_psql -At -F ' ' -c "SELECT id, lower(email) FROM auth.users WHERE email IS NOT NULL" 2>/dev/null) || { _g_stop KONTI "de kunne ikke læses"; return 1 }
   id=$(print -r -- "$liste" | GENDAN_MAIL=${(L)mail} awk '$2 == ENVIRON["GENDAN_MAIL"] {print $1}')
   [[ $id =~ '^[0-9a-f-]{36}$' ]] || { _g_stop KONTO "der er ikke netop én konto med den adresse; intet er ændret"; return 1 }
-  _g_koer åbnet _g_en "UPDATE auth.users SET banned_until = NULL,
+}
+# Åbner én konto og sætter dens gamle adgangskode ud af kraft med en tilfældig, ingen kender. Den nye sættes med »gendan kode«.
+_g_aabn() {
+  local id
+  _g_konto && _g_koer åbnet _g_en "UPDATE auth.users SET banned_until = NULL,
     encrypted_password = extensions.crypt(gen_random_uuid()::text || gen_random_uuid()::text, extensions.gen_salt('bf', 10)) WHERE id = '$id'"
 }
+_g_kode() { local id; _g_konto && _g_py "$GENDAN_V/saet_kode.py" "$NY_ID" "$id" }
 
 _g_net_antal() {
   curl -fsS -I -H "apikey: $1" -H "Prefer: count=exact" "https://$NY_ID.supabase.co/rest/v1/person?select=id&$2" 2>/dev/null |
     tr -d '\r' | sed -nE 's|^[Cc]ontent-[Rr]ange: .*/([0-9]+)$|\1|p' | grep .
 }
-_g_net() {
-  local KOPI noegle skjulte synlige
-  _g_id || return 1
-  read -r "noegle?Den offentlige nøgle: "
+_g_net() { _g_proev_net || _g_stop NET "SLÅ DATA API FRA IGEN NU" }  # uanset hvorfor den stoppede
+_g_proev_net() {
+  local noegle skjulte synlige
+  _g_rigtigt && _g_spoerg noegle "Den offentlige nøgle: " || return 1
   skjulte=$(_g_net_antal "$noegle" "or=(levende.is.null,levende.is.true,privat.is.true,staged.is.true)") && [[ $skjulte == 0 ]] &&
     synlige=$(_g_net_antal "$noegle" "levende=is.false") && (( synlige > 0 )) && { echo "OK net: 0 skjulte, $synlige afdøde"; return 0 }
-  _g_stop NET "skjulte: ${skjulte:-intet svar}, afdøde: ${synlige:-ikke prøvet}. SLÅ DATA API FRA IGEN NU"
+  _g_stop SVAR "skjulte: ${skjulte:-intet svar}, afdøde: ${synlige:-ikke prøvet}"
 }
 
 # --- oprydning -------------------------------------------------------------------------------------------------------------
 _g_ryd() {
-  emulate -L zsh
-  local v m kode galt=0
+  local v m=${1:-${GENDAN_U-}} galt=0
   for v in ${(k)parameters[(I)PG*]}; do unset $v; done
   unset NY_ID GENDAN_U
-  for m in "$HOME"/daa-gendan-*(N/); do
-    [[ ${m:t} =~ '^daa-gendan-[0-9]{8}-[0-9]{6}$' ]] || continue  # kun dem, »gendan udpak« selv har lavet
-    if [[ -d $m/klynge ]]; then
-      "$GENDAN_B/pg_ctl" -D "$m/klynge" -m fast -w stop > /dev/null 2>&1
-      "$GENDAN_B/pg_ctl" -D "$m/klynge" status > /dev/null 2>&1
-      kode=$?
-      (( kode == 3 )) || { _g_stop DATABASE "databasen i $m er ikke stoppet; mappen er IKKE slettet"; galt=1; continue }
-    fi
-    rm -rf -- "$m"
-    [[ -e $m ]] && { _g_stop RESTER "$m er ikke slettet"; galt=1 } || echo "OK slettet: $m"
+  [[ -z $m ]] || _g_slet "$m" || galt=1
+  for v in "$HOME"/daa-gendan-<->-<->(N/); do
+    _g_stop ANDRE "en mappe fra et andet vindue eller en tidligere dag; er den ikke i brug, så kør: gendan ryd ${v:t}" || galt=1
   done
+  [[ ! -e $HOME/daa-udpak ]] || _g_stop DAA_UDPAK "~/daa-udpak ligger der stadig; slet den efter sikkerhedskopi.md, »Gendan i en lokal database«, trin 6" || galt=1
   (( galt == 0 )) && echo "OK ryd"
   return $galt
+}
+_g_slet() {
+  local m=$HOME/${1#$HOME/}
+  [[ $m =~ "^$HOME/daa-gendan-[0-9]{8}-[0-9]{6}$" && -d $m && ! -h $m ]] || { _g_stop NAVN "der er ingen mappe af det navn, som »gendan udpak« har lavet"; return 1 }
+  if [[ -d $m/klynge ]]; then
+    "$GENDAN_B/pg_ctl" -D "$m/klynge" -m fast -w stop > /dev/null 2>&1
+    "$GENDAN_B/pg_ctl" -D "$m/klynge" status > /dev/null 2>&1
+    (( $? == 3 )) || { _g_stop DATABASE "databasen i $m er ikke stoppet; mappen er IKKE slettet"; return 1 }
+  fi
+  rm -rf -- "$m"
+  [[ ! -e $m ]] || { _g_stop RESTER "$m er ikke slettet"; return 1 }
+  echo "OK slettet: $m"
 }
 
 setopt aliases
