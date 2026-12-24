@@ -50,7 +50,7 @@ mere af det tilbage, som er slettet eller skjult. Det gælder også, når tallen
 zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOME/daa-udpak"
 ```
 
-Notér dato og klokkeslæt i navnet (det er i UTC). Du skal bruge det i trin 6.
+Notér dato og klokkeslæt i navnet (det er i UTC). Du skal bruge det i trin 5.
 
 **2. Se, om den er hel.** Kommandoen læser hele databasekopien og tæller. **[prøvet lokalt]**
 
@@ -70,7 +70,7 @@ Der skal komme syv linjer. **Kopien er god**, når de to tal i hver linje er ens
 | Syv linjer, og alt passer | Gå til trin 1. |
 | Syv linjer, men et tal er `0` eller alt for lavt | **Brug stadig denne kopi.** Følg også [Når noget i kopien er ødelagt eller tomt](#når-noget-i-kopien-er-ødelagt-eller-tomt). |
 | `udpak` siger `STOP` om net, server eller nøgle (`SFTP`, `NOEGLE`, `OPLAASNING`) | Det er som regel ikke kopien, der er noget galt med. Ret årsagen, og prøv igen, før du vælger en anden. |
-| `udpak` siger `STOP KOPI_AENDRET`, `PAKKE` eller `KVITTERING_…`, eller kommandoen ovenfor viser `STOP`, `error` eller to tal, der ikke er ens | Kopien kan ikke bruges. Fjern den udpakkede mappe ([ryd op](#hver-gang-du-stopper)), og begynd forfra med **den næstnyeste**. Listen i trin 6 dækker så et længere tidsrum: alt siden den kopi, du ender med. |
+| `udpak` siger `STOP KOPI_AENDRET`, `PAKKE` eller `KVITTERING_…`, eller kommandoen ovenfor viser `STOP`, `error` eller to tal, der ikke er ens | Kopien kan ikke bruges. Fjern den udpakkede mappe ([ryd op](#hver-gang-du-stopper)), og begynd forfra med **den næstnyeste**. Listen i trin 5 dækker så et længere tidsrum: alt siden den kopi, du ender med. |
 
 Stopper du her, så [ryd op](#hver-gang-du-stopper).
 
@@ -78,13 +78,13 @@ Stopper du her, så [ryd op](#hver-gang-du-stopper).
 
 Hele projektet gendannes stadig fra den nyeste kopi. Kun det, der mangler, hentes fra en ældre, mens siden er lukket.
 
-1. Gå trin 1-4 igennem med den nyeste kopi.
+1. Gå trin 1-3 igennem med den nyeste kopi.
 2. Åbn et **andet** Terminal-vindue. Pak en ældre kopi, hvor det manglende er helt, ud i `"$HOME/daa-udpak-gammel"`, og gendan den på din Mac:
    [Gendan i en lokal database](sikkerhedskopi.md#gendan-i-en-lokal-database), trin 2-4. Skriv `U="$HOME/daa-udpak-gammel"`, hvor der står `U="$HOME/daa-udpak"`.
 3. Bed Claude lave et script, der henter netop det manglende fra den lokale database, og prøv det på en kopi først. Det kræver dit ja, før det rører
    det nye projekt. Claude må se tabelnavne og antal, ikke indholdet.
-4. Det, du henter, er ældre end resten. Gennemgå det i trin 6 **fra den ældre kopis dato**: noget af det kan være slettet med vilje.
-5. Mangler der billedfiler, så læg dem op i Redaktion, når siden er åben. Før det stopper trin 4, fordi filerne ikke er med i den nyeste kopi.
+4. Det, du henter, er ældre end resten. Gennemgå det i trin 5 **fra den ældre kopis dato**: noget af det kan være slettet med vilje.
+5. Mangler der billedfiler, så læg dem op i Redaktion, når siden er åben. Lægger du dem op før, stopper trin 6, fordi filerne ikke er med i den nyeste kopi.
 
 Stopper du undervejs, så [ryd op](#hver-gang-du-stopper); det gælder begge mapper og begge vinduer.
 
@@ -114,7 +114,7 @@ VORES='^[0-9]+; [0-9]+ [0-9]+ (([A-Z]+ )+(public|private) |SCHEMA - private |(AC
 Den næstsidste linje laver kommandoen `trin`. Den kører ét program, lægger alt, hvad det skriver, i `svar.txt` og siger kun `OK`, når programmet selv melder, at det gik godt.
 Står der `STOP`, kører resten af blokken ikke. Fejllinjen kan nævne en person; læs den, før du sender den til Claude.
 
-**Mærk projektet med kopien.** Kommandoen ser efter, at det er det rigtige, og at det er tomt, og skriver så i det, hvilken kopi det får. Filerne i trin 4 kan kun lægges op i det mærkede projekt. **[prøvet lokalt]**
+**Mærk projektet med kopien.** Kommandoen ser efter, at det er det rigtige, og at det er tomt, og skriver så i det, hvilken kopi det får. Filerne i trin 6 kan kun lægges op i det mærkede projekt. **[prøvet lokalt]**
 
 ```bash
 [[ "$NY_ID" == xjnvdhajfyrcytatnzos ]] && echo "STOP: det er det gamle projekt" || { KOPI=$(shasum -a 256 "$U/db.dump" | cut -c1-64) && trin "mærket" "$B/psql" -X "${NY[@]}" -v projekt="$NY_ID" -v kopi="$KOPI" -f tools/sikkerhedskopi/maerke.sql && echo "$NY_ID" > "$U/projekt.txt"; }
@@ -160,7 +160,7 @@ Der skal stå `OK` fire gange. Hver af de tre indlæsninger er alt eller intet: 
 
 Fejler den første, fordi Supabases login-tabeller har fået andre kolonner siden kopien, så gå ikke videre, og tag Claude med.
 
-Sammenlign antallene med dem, du så, da du valgte kopi. Filerne kommer først i trin 4:
+Sammenlign antallene med dem, du så, da du valgte kopi. Filerne kommer først i trin 6:
 
 ```bash
 "$B/psql" -X "${NY[@]}" -At -F ' ' -c "SELECT 'person', count(*) FROM public.person UNION ALL SELECT 'fact', count(*) FROM public.fact UNION ALL SELECT 'media', count(*) FROM public.media UNION ALL SELECT 'konti', count(*) FROM auth.users UNION ALL SELECT 'change_set', count(*) FROM public.change_set UNION ALL SELECT 'change_event', count(*) FROM public.change_event"
@@ -185,37 +185,14 @@ Sammenlign så rettigheder, regler og tabeller med kopiens. Der læses kun opbyg
 
 ```bash
 opbygning() { "$B/pg_restore" -l "$1" > "$1.toc" && grep -E "$VORES" "$1.toc" | grep -vE 'DEFAULT ACL .* supabase_admin$' > "$1.liste" && "$B/pg_restore" -s --no-owner -L "$1.liste" -f "$1.raa" "$1" && grep -vE '^(--|\\(un)?restrict|$)' "$1.raa" > "$2" && wc -l "$2" || { echo "STOP opbygning"; return 1; }; }
-trin "læst" "$B/pg_dump" "${NY[@]}" -Fc -s -f "$U/ny.dump" && opbygning "$U/db.dump" "$U/kopi.sql" && opbygning "$U/ny.dump" "$U/projekt.sql" && { diff "$U/kopi.sql" "$U/projekt.sql" | cut -c1-200; echo "OK sammenlignet"; }
+trin "læst" "$B/pg_dump" "${NY[@]}" -Fc -s -f "$U/ny.dump" && opbygning "$U/db.dump" "$U/kopi.sql" && opbygning "$U/ny.dump" "$U/projekt.sql" && { diff "$U/kopi.sql" "$U/projekt.sql" > "$U/forskelle.txt"; cut -c1-200 "$U/forskelle.txt"; echo "Linjer, der er forskellige: $(grep -c '^[<>]' "$U/forskelle.txt")"; }
 ```
 
-Der skal stå `OK læst` først og `OK sammenlignet` sidst, og de to filer skal have mange tusind linjer hver. Linjerne imellem er forskellene. I den lokale prøve var der kun to forskelle: `koordinat_maerk_ret` og `trg_person_offentlighed_regen`, hvor kun
+Der skal stå `OK læst` først, og de to filer skal have mange tusind linjer hver. Så kommer forskellene og til sidst, hvor mange linjer det er. I den lokale prøve var det `4`, to forskelle med to linjer hver: `koordinat_maerk_ret` og `trg_person_offentlighed_regen`, hvor kun
 parenteserne er skrevet anderledes. De er uden betydning. **Alt andet, især linjer med `GRANT`, `POLICY` eller `ROW LEVEL SECURITY`, skal forklares, før du
 går videre.** Linjerne rummer ingen personer, så du må give dem til Claude. Stopper du her, så [ryd op](#hver-gang-du-stopper).
 
-### Trin 4: billederne
-
-1. Opret bøtten under Storage. Navn: `media`. **»Public bucket« skal være slået fra.** Stopper scriptet med `STOP BOETTER`, er der flere bøtter i kopien;
-   opret også dem, som private.
-2. Find projektets hemmelige nøgle under Project Settings, API Keys (`service_role` eller »secret key«). Den må aldrig stå i hjemmesiden, appen eller en mail.
-
-Læg filerne op. Scriptet spørger om nøglen; den vises ikke og gemmes ikke. **[prøvet mod en efterligning; mod Supabase først i øvelsen]**
-
-```bash
-python3 -I tools/sikkerhedskopi/laeg_op.py "$U" "$NY_ID"
-```
-
-Der skal stå `OK laeg_op`, og tallet skal være det samme som `filer`, da du valgte kopi. Bliver det afbrudt, så kør det igen: de filer, der allerede er der, hentes og sammenlignes.
-
-| `STOP` | Betyder | Hvad du gør |
-|---|---|---|
-| `FORKERT_PROJEKT` | Id'et er ikke det projekt, du mærkede i trin 1. | Tjek, at du er i det samme vindue. Ellers se [Fortsæt senere](#fortsæt-senere). |
-| `BOETTER` | En bøtte mangler eller er offentlig. | Ret det i Supabase, og kør igen. |
-| `FREMMEDE_FILER` | Der ligger filer, som kopien ikke har. De kan være slettet med vilje. Intet er lagt op. | Er projektet nyt, så tøm bøtten i Supabase, og kør igen. **Se to gange på projektets navn først.** |
-| `ANDEN_FIL` | En fil har samme navn, men andet indhold. | Som ovenfor. |
-
-Stopper du her, så [ryd op](#hver-gang-du-stopper).
-
-### Trin 5: indstillinger for login
+### Trin 4: indstillinger for login
 
 De er ikke med i en databasekopi. **Listen er et udkast og skal sammenlignes med Supabases side**; menuerne kan hedde noget andet.
 Udfyld den **nu, mens det gamle projekt lever**, og gem værdierne i din adgangskodemanager, ikke her (repoet er offentligt):
@@ -241,7 +218,7 @@ Roller og deres grænser i det nye projekt. Kør den også i det gamle projekts 
 
 Stopper du her, så [ryd op](#hver-gang-du-stopper).
 
-### Trin 6: det, der er sket siden kopien
+### Trin 5: det, der er sket siden kopien
 
 **Siden må ikke åbnes, før du har gennemgået tiden fra kopien blev taget til i dag.** Databasen husker det med vilje ikke, og intet værktøj kan finde det
 for dig. Brug dine egne noter, kalender og mails. Gå hele listen igennem, og skriv ned, at hvert punkt er gjort:
@@ -295,8 +272,33 @@ skjul media "maa_publiceres = false" "$NR"
 
 **[prøves først i øvelsen]**
 
+Stopper du her, så [ryd op](#hver-gang-du-stopper).
+
+### Trin 6: billederne og gæstekontrollen
+
+Filerne lægges først op nu, hvor det, der er sket siden kopien, er skjult.
+
+1. Opret bøtten under Storage. Navn: `media`. **»Public bucket« skal være slået fra.** Stopper scriptet med `STOP BOETTER`, er der flere bøtter i kopien;
+   opret også dem, som private.
+2. Find projektets hemmelige nøgle under Project Settings, API Keys (`service_role` eller »secret key«). Den må aldrig stå i hjemmesiden, appen eller en mail.
+
+Læg filerne op. Scriptet spørger om nøglen; den vises ikke og gemmes ikke. **[prøvet mod en efterligning; mod Supabase først i øvelsen]**
+
+```bash
+python3 -I tools/sikkerhedskopi/laeg_op.py "$U" "$NY_ID"
+```
+
+Der skal stå `OK laeg_op`, og tallet skal være det samme som `filer`, da du valgte kopi. Bliver det afbrudt, så kør det igen: de filer, der allerede er der, hentes og sammenlignes.
+
+| `STOP` | Betyder | Hvad du gør |
+|---|---|---|
+| `FORKERT_PROJEKT` | Id'et er ikke det projekt, du mærkede i trin 1. | Tjek, at du er i det samme vindue. Ellers se [Fortsæt senere](#fortsæt-senere). |
+| `BOETTER` | En bøtte mangler eller er offentlig. | Ret det i Supabase, og kør igen. |
+| `FREMMEDE_FILER` | Der ligger filer, som kopien ikke har. De kan være slettet med vilje. Intet er lagt op. | Er projektet nyt, så tøm bøtten i Supabase, og kør igen. **Se to gange på projektets navn først.** |
+| `ANDEN_FIL` | En fil har samme navn, men andet indhold. | Som ovenfor. |
+
 **Gæstekontrollen, til sidst.** Den prøver at læse som gæst og som almindeligt medlem og stopper, hvis de kan se noget, databasen selv kalder skjult. Den ændrer intet
-og må køres igen. Skjuler du flere bagefter, så kør den igen. **[prøvet lokalt, også med huller, vi selv lavede]**
+og må køres igen. Skjuler du flere bagefter (kommandoerne i trin 5), så kør den igen. **[prøvet lokalt, også med huller, vi selv lavede]**
 
 ```bash
 trin "gæstekontrol" "$B/psql" -X -q "${NY[@]}" -f tools/sikkerhedskopi/gaestetjek.sql && grep -oE 'OK (anon|authenticated): .*' "$U/svar.txt"
@@ -304,7 +306,7 @@ trin "gæstekontrol" "$B/psql" -X -q "${NY[@]}" -f tools/sikkerhedskopi/gaestetj
 
 Der skal stå tre linjer: `OK gæstekontrol`, `OK anon: …` og `OK authenticated: …`, de to sidste med `0 nulevende`. Alt andet betyder: **åbn ikke.**
 
-**Det prøver den ikke:** om nogen *burde* være skjult, men ikke er markeret (det er din gennemgang ovenfor); personer, der kun er skjult, fordi de er koblet til en
+**Det prøver den ikke:** om nogen *burde* være skjult, men ikke er markeret (det er din gennemgang i trin 5); personer, der kun er skjult, fordi de er koblet til en
 anden; påstande, konklusioner og kilder; visninger og de fleste funktioner; selve billedfilerne; hvad en redaktør eller et medlem ser af sit eget; og hjemmesiden.
 
 `db-verify.sql` lægger prøverækker ind. Kør den aldrig her, kun på en lokal kopi. Stopper du her, så [ryd op](#hver-gang-du-stopper).
@@ -315,7 +317,7 @@ anden; påstande, konklusioner og kilder; visninger og de fleste funktioner; sel
 
 - De syv tal passede, og det, der eventuelt manglede i kopien, er hentet.
 - Trin 3 viste ingen uforklarede forskelle.
-- Hele listen i trin 6 er gjort, også redaktørerne.
+- Hele listen i trin 5 er gjort, også redaktørerne.
 - Gæstekontrollen gav `OK` for både gæst og medlem, **efter** at du skjulte den sidste.
 
 Så, i denne rækkefølge **[prøves først i øvelsen]**:
@@ -332,7 +334,7 @@ antal "&or=(levende.is.null,levende.is.true)" && antal ""
 3. Viser den første andet end `antal: 0`, eller står der `STOP`, så slå Data API fra igen **med det samme**.
 4. Hjemmesiden: ret `VITE_SUPABASE_URL` og `VITE_SUPABASE_ANON_KEY` i Vercel, og byg den igen. Appen: ret `EXPO_PUBLIC_SUPABASE_URL` og
    `EXPO_PUBLIC_SUPABASE_ANON_KEY` i `mobile/.env`, og byg den igen til telefonerne. Gamle udgaver af appen virker ikke mod det nye projekt.
-5. Se på hjemmesiden uden at være logget ind: søg på en nulevende og på en, du skjulte i trin 6. Log så ind som redaktør.
+5. Se på hjemmesiden uden at være logget ind: søg på en nulevende og på en, du skjulte i trin 5. Log så ind som redaktør.
 
 Stopper du, før siden er åben: slå Data API fra, og [ryd op](#hver-gang-du-stopper).
 
@@ -364,14 +366,14 @@ ls -d "$HOME"/daa-udpak*
 
 3. Der skal stå `no matches found`. Står der et mappenavn, ligger der stadig noget: slet det.
 4. Luk alle Terminal-vinduer, du har brugt.
-5. Fortsætter du ikke inden for en uge, så slet det nye projekt på supabase.com. **Se to gange på navnet**: det gamle projekt må ikke slettes.
+5. Er der lagt data i det nye projekt, og fortsætter du ikke i dag eller i morgen, så slet det på supabase.com. **Se to gange på navnet**: det gamle projekt må ikke slettes.
 
 ### Fortsæt senere
 
 Det nye projekt husker, hvilken kopi det har fået, så du kan gå videre, hvor du slap. **[prøvet lokalt]**
 
 1. Pak **den samme** kopi ud igen i `"$HOME/daa-udpak"`.
-2. Kør i trin 1 kun de to blokke, hvor du skriver oplysningerne ind og mærker projektet. Der skal stå `OK mærket`. Står der `STOP`, er det en anden kopi eller et andet projekt.
+2. Kør de tre blokke i trin 1 igen: skriv oplysningerne ind, mærk projektet, og luk standardrettighederne. Der skal stå `OK mærket` og `OK standardrettigheder`. Står der `STOP mærket`, er det en anden kopi eller et andet projekt.
 3. Gå til det første trin, der ikke var færdigt. **Stoppede du midt i trin 2, så opret hellere et nyt projekt**, og begynd forfra.
 
 ## Skift af age-nøglen

@@ -147,7 +147,7 @@ def blokke(fra, til):
 
 OPSAET, MAERK, LUK_FOERST = blokke("### Trin 1:", "### Trin 2:")
 FOER = [b for b in blokke("### Før du går i gang", "### Trin 4:") if "sikkerhedskopi.zsh" not in b]
-EFTER = blokke("### Trin 5:", "### Trin 7:")
+EFTER = [b for b in blokke("### Trin 4:", "### Trin 7:") if "laeg_op.py" not in b]
 FIND, SKJUL, FIND_BILLEDE, SKJUL_BILLEDE = [b for b in EFTER if "ILIKE" in b or "skjul " in b]
 
 
@@ -204,6 +204,8 @@ def ses(pg, base, rolle):
          WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.pronargs = p.pronargdefaults AND p.provolatile <> 'v'
            AND p.prorettype <> 'trigger'::regtype AND has_function_privilege('{rolle}', p.oid, 'EXECUTE')""").stdout.splitlines()
     sql = f"\\set ON_ERROR_STOP off\n\\set ON_ERROR_ROLLBACK on\nBEGIN;\nSET LOCAL ROLE {rolle};\n"
+    if rolle == "authenticated":  # det almindelige medlem i DATA
+        sql += "SET LOCAL request.jwt.claim.sub = '00000000-0000-0000-0000-000000000004';\n"
     for linje in kald:
         navn, spoerg = linje.split("|", 1)
         sql += f"\\echo = {navn}\n{spoerg};\n"
@@ -216,10 +218,11 @@ def ses(pg, base, rolle):
 def test_vejledningens_kommandoer_kan_koeres_som_de_staar(gendannet):
     foer, efter = gendannet
     assert "STOP" not in foer + efter and "Opdigtet" not in foer + efter and "example.invalid" not in foer + efter
-    assert ok(foer) == ["mærket", "standardrettigheder", "konti", "identiteter", "vores", "optælling", "regler", "læst", "sammenlignet"], foer
+    assert ok(foer) == ["mærket", "standardrettigheder", "konti", "identiteter", "vores", "optælling", "regler", "læst"], foer
     assert ok(efter) == ["gæstekontrol", "anon", "authenticated"], efter
     tal = re.findall(r"^(\w+): +(\d+), da kopien blev taget: +(\d+)$", foer, re.M)
     assert [n for n, _, _ in tal] == ["person", "fact", "media", "konti", "change_set", "change_event", "filer"] and all(a == b for _, a, b in tal)
+    assert "Linjer, der er forskellige: 4\n" in foer
     # De eneste forskelle i trin 3 er de to, vejledningen nævner: parenteser sat anderledes.
     fra, til = (sorted(re.sub(r"[()\s]", "", x)[:120] for x in re.findall(rf"^{t} (.*)$", foer, re.M)) for t in "<>")
     assert fra == til and len(fra) == 2, foer
@@ -233,6 +236,7 @@ def test_gaest_og_medlem_ser_det_samme_som_i_basen_kopien_blev_taget_fra(pg, gen
         assert prod[0][navn], navn  # en tom sammenligning beviser intet
     assert prod[0]["person"].total() == 13  # 20 uden 13 og 15-20
     assert prod[0]["storage.objects"].total() == 5
+    assert rolle == "anon" or prod[0]["profiles"].total() == 1  # kun sin egen
 
 
 def test_sammenligningen_opdager_et_projekt_uden_trinene(pg, gendannet, kopi):
@@ -291,7 +295,7 @@ def test_en_person_og_et_billede_kan_skjules(pg, hjem, kopi):
 # --- mærket og fejl undervejs ---------------------------------------------------------------------------------------------
 def test_arbejdet_kan_genoptages_med_den_samme_kopi(pg, hjem, kopi):
     (hjem / "daa-udpak/projekt.txt").unlink()
-    assert ok(zsh(pg, hjem, kopi, OPSAET, MAERK)) == ["mærket"]
+    assert ok(zsh(pg, hjem, kopi, OPSAET, MAERK, LUK_FOERST)) == ["mærket", "standardrettigheder"]
     assert (hjem / "daa-udpak/projekt.txt").read_text() == NY_ID + "\n"
     pg.sql(kopi, "UPDATE gendannelse.maerke SET kopi = repeat('a', 64)", bruger="postgres")
     ud = zsh(pg, hjem, kopi, OPSAET, MAERK)
@@ -333,7 +337,7 @@ def test_en_blok_stopper_ved_foerste_fejl(pg, tomt):
     assert ok(ud) == ["mærket", "standardrettigheder", "konti"] and "STOP identiteter, kode 1" in ud
     sammenlign = next(b for b in FOER if "opbygning()" in b)
     ud = zsh(pg, tomt, "tomt", OPSAET, sammenlign.replace('opbygning "$U/db.dump"', 'opbygning "$U/findes-ikke"'))
-    assert "STOP opbygning" in ud and ok(ud) == ["læst"]
+    assert "STOP opbygning" in ud and ok(ud) == ["læst"] and "forskellige" not in ud
 
 
 def test_en_oedelagt_kopi_kan_ikke_ligne_en_god(pg, tomt):

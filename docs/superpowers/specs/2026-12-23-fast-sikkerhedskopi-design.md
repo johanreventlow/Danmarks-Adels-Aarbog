@@ -111,9 +111,10 @@ Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendel
 2. Udvidelser og roller, derefter login-data (`auth`), derefter vores egne skemaer og data. `profiles` og andre tabeller peger på login-data. `auth` og `storage` findes i forvejen i
    et nyt projekt, så de gendannes særskilt ([Supabase](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)). De præcise kommandoer fastlægges i øvelsen.
 3. `db-rls.sql` og politikkerne på `storage`. Derefter sammenlignes rettigheder og politikker med dem i dumpet (`pg_restore -s`).
-4. Bøtten `media` oprettes som privat, og filerne lægges op.
-5. Auth-indstillinger (adresser, mail, captcha) sættes efter en liste i vejledningen; de er ikke med i en databasekopi.
-6. Det, der er sket siden kopien, gennemgås (nedenfor), og adgangen prøves som gæst med læsekald: 0 nulevende. `db-verify.sql` lægger testrækker ind og køres derfor kun på en lokal kopi.
+4. Auth-indstillinger (adresser, mail, captcha) sættes efter en liste i vejledningen; de er ikke med i en databasekopi.
+5. Det, der er sket siden kopien, gennemgås og skjules (nedenfor).
+6. Bøtten `media` oprettes som privat, og filerne lægges op, først når det er skjult (rækkefølgen er foreslået 24/12). Derefter prøves adgangen som gæst med læsekald: 0 nulevende.
+   `db-verify.sql` lægger testrækker ind og køres derfor kun på en lokal kopi.
 7. Data API åbnes, nye nøgler i Vercel og appen, og siden er tilbage.
 
 **Det, der er skjult eller slettet, må ikke komme tilbage.** Databasen husker med vilje ikke, hvem der er slettet helt, og en ældre kopi ruller også valg som »privat« tilbage.
