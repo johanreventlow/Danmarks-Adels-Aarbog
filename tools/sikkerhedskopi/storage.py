@@ -20,6 +20,7 @@ from miljoe import Fejl, Miljoe
 
 TIMEOUT = 60
 PAUSER = (2, 8)  # sekunder før 2. og 3. forsøg
+FIL_TID = 1800  # sekunder til én fil i alt; TIMEOUT gælder kun ventetiden på den næste bid
 SIDE = 1000
 
 
@@ -133,16 +134,20 @@ def hent(m: Miljoe, boette: str, sti: str, maal: Path) -> str:
     except UnicodeError:
         raise Fejl("STORAGE_HENT", "ugyldig sti") from None
 
+    slut = time.monotonic() + FIL_TID
+
     def gem(svar) -> str:
         fd, midlertidig = tempfile.mkstemp(dir=maal.parent, prefix=".hent-")  # 0600
         try:
             sha, antal = hashlib.sha256(), 0
             with os.fdopen(fd, "wb") as fil:
-                while stykke := svar.read(1 << 20):
+                while stykke := svar.read1(1 << 20):  # read() venter på hele megabyten, også når den drypper
+                    if time.monotonic() > slut:
+                        raise Fejl("STORAGE_HENT", "en fil blev ikke færdig i tide")
                     fil.write(stykke)
                     sha.update(stykke)
                     antal += len(stykke)
-            # read(n) opdager ikke selv et afkortet svar; chunked fejler derimod i read.
+            # read1(n) opdager ikke selv et afkortet svar; chunked fejler derimod i read1.
             if not svar.chunked:
                 laengde = svar.headers.get("Content-Length")
                 if laengde is None or int(laengde) != antal:
