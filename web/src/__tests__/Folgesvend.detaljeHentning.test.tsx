@@ -51,6 +51,7 @@ vi.mock('../data/public', async (importOriginal) => ({
   fetchEstateOwners: mocks.fetchEstateOwners,
 }));
 vi.mock('../data/auth', () => ({
+  LOGIN_UDFALD: 'LOGIN_UDFALD',
   currentSession: mocks.currentSession,
   signIn: vi.fn(), onAuthChange: (f: (event: string, userId: string | null) => void) => { mocks.authLytter = f; return () => {}; },
   loginFejlTekst: () => 'Login lykkedes ikke.',

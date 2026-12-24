@@ -8,7 +8,9 @@ import { supabase } from '../supabase';
 import { hentKreds, navneramme, type KredsModel, type KredsSvar } from './kreds';
 import { LEVETID_MS, MAKS_POSTER } from './personDetaljeCache';
 import { personMemberIds } from './personMembers';
-import { kasser, tag } from './tidligKreds';
+import type { Login } from './auth';
+import { parseFolgesvendPath } from './nav';
+import { gem, harKreds, kasser, tag } from './tidligKreds';
 
 export const LANGSOMT_MS = 10_000; // så længe venter læseren, før siden siger, at det trækker ud
 
@@ -35,11 +37,20 @@ function lavLager() {
   };
 }
 
-export function useKreds({ id, klar, redaktoer, gaest, harModel }: {
+/** Et medlems person hentes, mens rollen slås op (#622): svaret ligger klar i tidligKreds.ts, til rollen er kendt, og useKreds spørger. */
+export function hentMensRollenSlaasOp({ userId, token }: Login): void {
+  const { personId } = parseFolgesvendPath(window.location.pathname, window.location.search);
+  if (!personId || harKreds(personId, userId)) return;
+  // Med loginet, userId er læst sammen med: klienten kan imens have fået en anden brugers. En fejl er »intet svar«, og siden spørger selv.
+  gem(personId, userId, Promise.resolve(supabase.rpc('public_person_kreds', { p_person_id: personId }).setHeader('Authorization', `Bearer ${token}`))
+    .then(({ data, error }) => (error ? null : { data: data as unknown, error: null }), () => null));
+}
+
+export function useKreds({ id, klar, redaktoer, bruger, harModel }: {
   id: string | null; // personen i adressen; null uden for personsiden
   klar: boolean; // rollen er kendt, og intet login er i gang. Falsk: intet nyt hentes, og et svar på vej kasseres
   redaktoer: boolean;
-  gaest: boolean; // ingen bruger; kun da må startfilens tidlige svar (hentet uden login) bruges
+  bruger: string | null; // null = gæst. Et tidligt svar bruges kun, når det er hentet for samme bruger
   harModel: boolean; // den fulde model er landet
 }) {
   const [lager] = useState(lavLager);
@@ -61,15 +72,15 @@ export function useKreds({ id, klar, redaktoer, gaest, harModel }: {
     : harModel ? 'fuld' : klar ? 'henter' : 'venter';
 
   const spoergRef = useRef<(() => void) | null>(null);
-  // Startfilens svar, taget én gang og holdt, til det er brugt: effekten kan køre igen for samme person, mens det er på vej.
-  const tidligRef = useRef<{ id: string; svar: ReturnType<typeof tag> } | null>(null);
+  // Det tidlige svar, taget én gang og holdt, til det er brugt: effekten kan køre igen for samme person, mens det er på vej.
+  const tidligRef = useRef<{ id: string; bruger: string | null; svar: ReturnType<typeof tag> } | null>(null);
   const skalHente = tilstand === 'henter';
   useEffect(() => {
     if (!skalHente || id === null) return;
     const gen = generationRef.current;
     let aaben = true;
     let ur: ReturnType<typeof setTimeout> | undefined;
-    if (!gaest) { kasser(); tidligRef.current = null; } else if (tidligRef.current?.id !== id) tidligRef.current = { id, svar: tag(id) };
+    if (tidligRef.current?.id !== id || tidligRef.current.bruger !== bruger) tidligRef.current = { id, bruger, svar: tag(id, bruger) };
     const spoerg = (tidlig: ReturnType<typeof tag>) => {
       setLangsomt(false);
       clearTimeout(ur);
@@ -87,7 +98,10 @@ export function useKreds({ id, klar, redaktoer, gaest, harModel }: {
     spoergRef.current = () => spoerg(null);
     spoerg(tidligRef.current?.svar ?? null);
     return () => { aaben = false; clearTimeout(ur); spoergRef.current = null; setLangsomt(false); };
-  }, [skalHente, id, gaest, generation, lager]);
+  }, [skalHente, id, bruger, generation, lager]);
+
+  // Et tidligt svar, ingen skal bruge (redaktøren, eller læseren er gået til en anden slags side), må ikke dukke op senere.
+  useEffect(() => { if (klar && (redaktoer || id === null)) kasser(); }, [klar, redaktoer, id]);
 
   // Også ventetiden på rollen siges, når den trækker ud; »Prøv igen« er da Folgesvends sag. Hver ny ventetid får sit eget ur.
   useEffect(() => {

@@ -6,7 +6,8 @@ jest.mock('../supabase', () => ({ supabase: {
   auth: { signInWithPassword: (...a: unknown[]) => mockSignInPw(...a), signOut: () => mockSignOutSb() },
 } }));
 
-import { fetchProfile, mapProfileRow, ROLLE_UDFALD, signIn } from '../auth';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fetchProfile, mapProfileRow, ROLLE_UDFALD, signIn, signOut } from '../auth';
 
 describe('mapProfileRow', () => {
   it('defaulter til medlem når row mangler', () => {
@@ -52,5 +53,34 @@ describe('fetchProfile / signIn — fejlet rolleopslag (review 37 W6)', () => {
     mockMaybeSingle.mockResolvedValue({ data: { rolle: 'redaktion', reventlow_person_id: 3 }, error: null });
     await expect(signIn('a@b.dk', 'pw')).resolves.toEqual({ userId: 'u1', rolle: 'redaktion', reventlowPersonId: '3' });
     expect(mockSignOutSb).not.toHaveBeenCalled();
+  });
+});
+
+describe('signOut, når et udløbet login ikke kan fornys (nettet er væk)', () => {
+  const URL_ATTRAP = 'https://kopitest.example.invalid';
+  // Nøglen fra den rigtige klient: skifter supabase-js navn, skal testen opdage det.
+  const { createClient } = jest.requireActual<typeof import('@supabase/supabase-js')>('@supabase/supabase-js');
+  const NOEGLE = (createClient(URL_ATTRAP, 'opdigtet', { auth: { persistSession: false, autoRefreshToken: false } }).auth as unknown as { storageKey: string }).storageKey;
+  const foer = process.env.EXPO_PUBLIC_SUPABASE_URL;
+  beforeEach(async () => {
+    process.env.EXPO_PUBLIC_SUPABASE_URL = URL_ATTRAP; // Expos byggetrin holder fast i objektet, så værdien sættes direkte
+    mockSignOutSb.mockReset();
+    await AsyncStorage.setItem(NOEGLE, 'opdigtet');
+    await AsyncStorage.setItem('andet', 'bliver');
+  });
+  afterEach(() => { if (foer === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_URL; else process.env.EXPO_PUBLIC_SUPABASE_URL = foer; });
+
+  it('klienten melder fejl og lader loginet ligge: vi sletter det, og kun det', async () => {
+    const loginVed: (string | null)[] = [];
+    mockSignOutSb.mockImplementation(async () => { const l = await AsyncStorage.getItem(NOEGLE); loginVed.push(l); return { error: l ? { name: 'AuthRetryableFetchError' } : null }; });
+    await signOut();
+    expect(loginVed).toEqual(['opdigtet', null]); // anden gang uden login, så klienten melder SIGNED_OUT
+    expect(await AsyncStorage.getItem(NOEGLE)).toBeNull();
+    expect(await AsyncStorage.getItem('andet')).toBe('bliver');
+  });
+  it('lykkes det, rører vi ikke lageret selv', async () => {
+    mockSignOutSb.mockResolvedValue({ error: null });
+    await signOut();
+    expect(await AsyncStorage.getItem(NOEGLE)).toBe('opdigtet');
   });
 });

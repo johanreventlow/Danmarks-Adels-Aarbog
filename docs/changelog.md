@@ -6,6 +6,17 @@
 i prod 2026-12-24, adgang, gældende filer og fremgangsmåden for en ændring. Alt det gamle står ordret i `docs/database-historik.md` med uændrede
 paragrafnumre. Databasen er ikke ændret.
 
+## 2026-12-24 — Personsiden er lige så hurtig for medlemmer som for gæster (#622)
+
+- Et medlem ventede først på, at rollen blev slået op, og så på personen. Nu hentes de samtidig, og er loginet gyldigt, begynder det, før resten af
+  siden er indlæst. På en telefon med langsomt net vises navnet efter 1,8 s mod 2,5 s og biografien efter 2,4 s mod 3,3 s, som hos en gæst. Skal
+  loginet først fornyes, er det 2,4 s og 2,9 s mod 2,9 s og 3,7 s.
+- Et svar bruges kun til den bruger, det er hentet for, og redaktøren får stadig hele slægten.
+- »Log ud« virker nu også, når et udløbet login ikke kan fornys, fx uden net. Før blev brugeren logget ind igen, når nettet kom tilbage. Gælder
+  også mobilappen.
+- Hjemmesidens startpakke er 168 kB mod 185: kode til live-opdateringer, som siden ikke bruger, er taget ud.
+- Kan loginet ikke fornys, siger siden det og tilbyder »Prøv igen« og »Log ud« i stedet for at vise gæstens side.
+
 ## 2026-12-24 — Mobilappen henter hele slægten i to kald (#622 trin 4, del C, mobil)
 
 - Appen bruger de samme to kald som hjemmesiden, og aflæsningen er fælles (`@daa/core`). Den viser det samme som før.
