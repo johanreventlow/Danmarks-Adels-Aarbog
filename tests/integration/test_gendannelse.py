@@ -367,6 +367,8 @@ def test_en_person_og_et_billede_kan_skjules(pg, hjem, kopi):
     for forkert in ("999", "4 OR true", ""):
         ud = zsh(pg, hjem, kopi, "gendan skjul person", ind=forkert + "\n")
         assert "STOP" in ud and not ok(ud) and kode(ud)
+    ud = zsh(pg, hjem, kopi, '_g_en "UPDATE public.person SET privat = true WHERE id < 3"')  # to rækker er heller ikke netop én
+    assert "STOP RAEKKER" in ud and kode(ud)
     assert ses(pg, kopi, "anon")[0]["person"].total() == 12
 
 
