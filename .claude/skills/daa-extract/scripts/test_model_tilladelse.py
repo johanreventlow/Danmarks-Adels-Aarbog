@@ -9,6 +9,7 @@ import stat
 import pytest
 
 import model_tilladelse as mt
+import segment_flok
 from model_tilladelse import TilladelseFejl
 from test_segment_flok import TEKST
 
@@ -75,6 +76,10 @@ def test_post_om_andre_der_kan_leve_stopper_til_den_er_afgjort():
     ("Ole Prøve, f. 1870 † 1945; g. 1944 m. Eva Digt, f. 1925.", ["aegtefaelle_ikke_doed", "foedt_efter_graensen"]),
     ("Ole Prøve, f. 1870 † 1945; g. 1935 m. Eva Digt.", ["aegtefaelle_ikke_doed"]),
     ("Ole Prøve, f. 1870 † 1945; g. 1900 m. Eva Digt, f. 1875 † 1946 (g. 2° 1940 m. Ib Opdigtet).", ["vielse_efter_1920_i_parentes"]),
+    ("Ole Prøve, f. 1870 † 1945; Børn hos Ib, f. i Testby, 1931.", ["foedt_efter_graensen"]),      # over komma
+    ("Ole Prøve, f. 1870 † 1945; Børn hos Ib, f.3/5 1931.", ["foedt_efter_graensen"]),            # uden mellemrum
+    ("Ole Prøve, f. 1870 † 1945; Børn hos Ib (Prøve), f. (Testby) 1931.", ["foedt_efter_graensen"]),
+    ("Ole Prøve, f. 1870 † 1945; g. 1900 m. Eva Digt, f. 1875 † 1946 (se S. 4.", ["parentes_uafsluttet"]),
     ("Ole Prøve, f. 1912 † 1918.", ["foedt_efter_graensen"]),
     ("Ole Prøve til Testgaard, levede 1543; g. m. Eva Digt.", []),            # hele posten er for gammel
     ("Ole Prøve til Testgaard; g. m. Eva Digt.", ["aegtefaelle_ikke_doed"]),  # uden årstal: ingen antagelse
@@ -129,8 +134,10 @@ def test_repoets_fil_har_ingen_noegler():
 def test_kommandolinjen(tmp_path, capsys):
     kilde, afg, ud = tmp_path / "k.txt", tmp_path / "a.json", tmp_path / "liste.json"
     kilde.write_text(TEKST, encoding="utf-8")
+    facit = tmp_path / "f.json"
+    facit.write_text(json.dumps(segment_flok.segmenter(TEKST)["rapport"]), encoding="utf-8")
     afg.write_text(json.dumps({"afgjort_doede": [], "afgjorte_andre": []}), encoding="utf-8")
-    arg = [str(kilde), "--slaegtskode", "PX", "--slug", "px", "--kilde", KILDE, "--afgoerelser", str(afg), "--ud", str(ud)]
+    arg = [str(kilde), "--slaegtskode", "PX", "--slug", "px", "--kilde", KILDE, "--segment-facit", str(facit), "--afgoerelser", str(afg), "--ud", str(ud)]
     assert mt.main(arg) == 0
     vist = capsys.readouterr()
     assert "Prøve" not in vist.out + vist.err and "PX-" not in vist.out + vist.err
@@ -138,3 +145,33 @@ def test_kommandolinjen(tmp_path, capsys):
     assert json.loads(vist.out)["udelukkede"] == len(liste["udelukkede"]) >= 1
     assert "PX-B.2.0-U" in {u["record_key"] for u in liste["udelukkede"]}
     assert stat.S_IMODE(ud.stat().st_mode) == 0o600
+
+
+def _poster(tekst, **k):
+    r = segment_flok.segmenter(tekst)["rapport"]
+    return {p["record_key"]: p for p in mt.poster_af_kilden(tekst, [], slaegtskode="PX", slug="px", segment_facit=r, **k)}
+
+
+def test_sent_doedskors_skal_afgoeres():
+    ps = _poster(TEKST.replace("f. 3 Maj 1910 i Testby.", "f. 3 Maj 1910 i Testby † 1911."))
+    assert ps["PX-B.2.0-U"]["status"] == "doed_i_bogen" and "kun_doedskors" in ps["PX-B.2.0-U"]["andre"]
+
+
+def test_slaegtstekst_med_sent_aarstal_skal_afgoeres():
+    assert _poster(TEKST)["slaegt-tekst:px"]["andre"] == []
+    ps = _poster(TEKST.replace("Indledning om slægten.", "Indledning om slægten, trykt 1931."))
+    assert ps["slaegt-tekst:px"]["andre"] == ["aarstal_efter_graensen"]
+
+
+def test_ulaest_vielse_skal_afgoeres():
+    ps = _poster(TEKST.replace("Gift 1670 m. Else Fiktiv", "Gift 1670 Else Fiktiv"))
+    assert "vielse_ulaest" in ps["PX-A.2.0-2"]["andre"]
+
+
+def test_usikker_opdeling_kraever_facit(monkeypatch):
+    r = segment_flok.segmenter(TEKST)
+    r["rapport"]["mulige_poststarter"] = [17]
+    monkeypatch.setattr(mt.segment_flok, "segmenter", lambda _t: r)
+    assert kode(mt.poster_af_kilden, TEKST, [], slaegtskode="PX", slug="px") == "MODEL_OPDELING_IKKE_LAAST"
+    assert kode(mt.poster_af_kilden, TEKST, [], slaegtskode="PX", slug="px", segment_facit={}) == "MODEL_OPDELING_IKKE_LAAST"
+    assert mt.poster_af_kilden(TEKST, [], slaegtskode="PX", slug="px", segment_facit=r["rapport"])

@@ -24,7 +24,7 @@ import flok_s1
 import segment_flok
 import vielser_klassisk
 from private_io import write_private_replace
-from segment_flok import FOEDT_GRAENSE
+from segment_flok import FOEDT_GRAENSE, uden_parenteser
 
 LEVERANDOERFIL = Path(__file__).resolve().parents[1] / "references" / "model-leverandoerer.json"
 SCHEMA = "model-positivliste-1.0"
@@ -33,7 +33,8 @@ _EGNE_GRUNDE = frozenset({"doed_i_bogen", "foedt_senest_graense", "aeldre_led", 
 _IKKE_DOED = frozenset({"mulig_nulevende", "doedskors_skal_ses"})
 _VIELSESORD = re.compile(r"(?<!\w)(?:gift\b|viet\b|g\.)", re.I)
 #: Fødselsår i postform (»f. i Testby 3 Maj 1931«) og i prosa (»født 1931«).
-_FOEDT = re.compile(r"(?<!\w)(?:f\.|[Ff]ødt)(?=\s)[^†;,()]*?(?<!\d)([12]\d{3})(?!\d)")
+#: Bevidst løs: det første årstal efter markøren tæller, også efter komma eller parentes, indtil semikolon eller dødskors.
+_FOEDT = re.compile(r"(?<!\w)(?:f\.|[Ff]ødt)[^†;]*?(?<!\d)([12]\d{3})(?!\d)")
 _AAR = re.compile(r"(?<!\d)([12]\d{3})(?!\d)")
 _DATO = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -75,9 +76,14 @@ def andre_i_teksten(tekst: str, vielser: list[dict] | None = None) -> list[str]:
     aar = [int(a) for a in _AAR.findall(tekst)]
     if aar and max(aar) <= vielser_klassisk.HOVEDPERSON_FOEDT_GRAENSE:
         return []                                       # alt i posten er mindst et langt liv ældre end grænsen
-    if vielser is None:
-        vielser = vielser_klassisk.opgoer([{"adresse": "-", "tekst": tekst}])["vielser"]
     grunde = []
+    if vielser is None:
+        r = vielser_klassisk.opgoer([{"adresse": "-", "tekst": tekst}])
+        vielser = r["vielser"]
+        if r["rapport"]["ulaeste"]:
+            grunde.append("vielse_ulaest")
+    if uden_parenteser(tekst)[1]:                        # resten af teksten er skjult for reglerne nedenfor
+        grunde.append("parentes_uafsluttet")
     if any(v["status"] in _IKKE_DOED for v in vielser):
         grunde.append("aegtefaelle_ikke_doed")
     if any(int(m.group(1)) > FOEDT_GRAENSE for m in _FOEDT.finditer(tekst)):
@@ -139,23 +145,36 @@ def kontroller_koersel(liste: dict, leverandoerer: dict, *, kilde: str, leverand
         raise TilladelseFejl("MODEL_KOERSEL_IKKE_GODKENDT")
 
 
-def poster_af_kilden(verificeret: str, indledning: list[dict], *, slaegtskode: str, slug: str) -> list[dict]:
-    """Alle poster, ældre led og slægtsteksten med livsstatus og med S1's tekst (den, der ville blive sendt)."""
+def poster_af_kilden(verificeret: str, indledning: list[dict], *, slaegtskode: str, slug: str,
+                     segment_facit: dict | None = None) -> list[dict]:
+    """Alle poster, ældre led og slægtsteksten med livsstatus og med S1's tekst (den, der ville blive sendt).
+
+    Er opdelingen i tvivl om, hvor en post begynder, skal dens facit være med: det viser, at stederne er læst igennem."""
     s1 = flok_s1.s1_poster(verificeret, indledning, slaegtskode=slaegtskode)
-    delt = {p["adresse"]: p for p in segment_flok.segmenter(verificeret)["poster"]}
+    segment = segment_flok.segmenter(verificeret)
+    if segment["rapport"]["mulige_poststarter"] and segment_facit != segment["rapport"]:
+        raise TilladelseFejl("MODEL_OPDELING_IKKE_LAAST")
+    delt = {p["adresse"]: p for p in segment["poster"]}
     vielser: dict[str, list[dict]] = {}
-    for v in vielser_klassisk.opgoer(list(delt.values()))["vielser"]:
+    opgjort = vielser_klassisk.opgoer(list(delt.values()))
+    for v in opgjort["vielser"]:
         vielser.setdefault(v["adresse"], []).append(v)
     ud = []
     for p in s1["poster"]:
         a = p["adresse"]
+        andre = andre_i_teksten(p["raw_text"], vielser.get(a, []) if a in delt else None)
+        if a in opgjort["rapport"]["ulaeste"]:
+            andre.append("vielse_ulaest")
+        if a in delt and delt[a]["liv"]["kun_doedskors"]:
+            andre.append("kun_doedskors")                # sen fødsel og et kors, der kan være en andens
         ud.append({"record_key": f"{p['linje']}-{p['nr_label']}", "adresse": a, "tekst": p["raw_text"],
                    "status": delt[a]["liv"]["status"] if a in delt else "aeldre_led",
-                   "andre": andre_i_teksten(p["raw_text"], vielser.get(a, []) if a in delt else None)})
+                   "andre": andre})
     tekst = flok_s1.slaegtstekst(s1["kildetekst"], slug)["raw_text"]
-    # Prosa har ingen vielse i postform; fødselsår og parenteser kontrolleres stadig.
+    # Prosa har ingen postform at læse personer ud af: ethvert årstal efter grænsen skal afgøres.
+    sene = ["aarstal_efter_graensen"] if any(int(x) > FOEDT_GRAENSE for x in _AAR.findall(tekst)) else []
     ud.append({"record_key": f"slaegt-tekst:{slug}", "adresse": f"slaegt-tekst:{slug}", "tekst": tekst, "status": "slaegtstekst",
-               "andre": andre_i_teksten(tekst, [])})
+               "andre": andre_i_teksten(tekst, []) + sene})
     return ud
 
 
@@ -166,13 +185,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--slug", required=True)
     ap.add_argument("--kilde", required=True)
     ap.add_argument("--indledning", type=Path)
+    ap.add_argument("--segment-facit", type=Path, help="opdelingens låste rapport (segment_flok.py --facit)")
     ap.add_argument("--afgoerelser", type=Path, required=True,
                     help='{"afgjort_doede": [adresse], "afgjorte_andre": [adresse]} (kun lokalt)')
     ap.add_argument("--ud", type=Path, required=True)
     a = ap.parse_args(argv)
     try:
         indledning = json.loads(a.indledning.read_text(encoding="utf-8"))["poster"] if a.indledning else []
-        poster = poster_af_kilden(a.kilde_fil.read_bytes().decode("utf-8"), indledning, slaegtskode=a.slaegtskode, slug=a.slug)
+        poster = poster_af_kilden(a.kilde_fil.read_bytes().decode("utf-8"), indledning, slaegtskode=a.slaegtskode, slug=a.slug,
+                                  segment_facit=json.loads(a.segment_facit.read_text(encoding="utf-8")) if a.segment_facit else None)
         afg = json.loads(a.afgoerelser.read_text(encoding="utf-8"))
         noegle = {p["adresse"]: p["record_key"] for p in poster}
         if not {*afg["afgjort_doede"], *afg["afgjorte_andre"]} <= noegle.keys():
