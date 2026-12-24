@@ -1,0 +1,389 @@
+"""Operatørlaget til importstarten (tools/7b-importstart/importstart.py). Uden database: kæden, psql og R er attrapper. Hele forløbet er øvet på en
+lokal kopi af prod (runbook §8.4); her prøves det, der skal standse operatøren. Ligger her, fordi CI samler Python-tests i denne mappe."""
+import importlib.util
+import json
+import os
+import pty
+import re
+import threading
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[4]
+spec = importlib.util.spec_from_file_location("importstart", REPO / "tools/7b-importstart/importstart.py")
+ims = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ims)
+
+IMP, AKT = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+MAAL = {"base": "kopi", "base_oid": "1", "system_identifier": "7"}
+
+
+def tilstand(skriv=None, **over):
+    return {"import": {"id": IMP, "status": "delvist skrevet", "koersel": 1}, "andre_aabne_importer": 0, "aabne_batches": 0, "kandidatkoersler": 0, "skriv": skriv or {},
+            "importens_levende": 0, "importens_synlige": 0, "importens_fremmede_medlemskaber": 0, "basen": {"person": 100, "change_set": 5, "change_event": 9},
+            "redaktoerer": [AKT], "mangler_rettighed": 0, **over}
+
+
+class Attrap(ims.Importstart):
+    """Basen er self.t; kæden er en liste af svar. Kald, der ville ramme databasen, noteres i self.kald."""
+
+    def __init__(self, tmp, forventet=None, svar=(), maal="lokal:kopi"):
+        super().__init__(maal, forventet or {"trin": {}}, tmp / "7b-importstart")
+        self.t, self.svar, self.kald = tilstand(), list(svar), []
+        self.log.mkdir(parents=True, exist_ok=True)
+
+    def psql(self, navn, fil, **var):
+        return json.dumps(MAAL if navn == "maal" else self.t)
+
+    def kaede(self, navn, kaede, *arg):
+        self.kald.append("kaede")
+        x = self.svar.pop(0)
+        if isinstance(x, BaseException):
+            raise x
+        return x(self) if callable(x) else x
+
+    def r(self, navn, script, *arg, **kw):
+        self.kald.append(navn)
+        if "--ud" in arg:
+            ims.skriv_json(arg[arg.index("--ud") + 1], {"id": IMP})
+
+    def tjek_filer(self):
+        pass
+
+
+def stop(kode, f, *a, **kw):
+    with pytest.raises(ims.Stop) as e:
+        f(*a, **kw)
+    assert e.value.kode == kode, str(e.value)
+    return str(e.value)
+
+
+@pytest.fixture
+def hjem(tmp_path, monkeypatch):
+    """Et tomt hjem, så ingen test kan læse den rigtige ~/.Renviron eller skrive i den rigtige ~/.private; ethvert underkald er en fejl."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("IMPSTART_PRIVAT_ROD", raising=False)
+    monkeypatch.setattr(ims.subprocess, "run", lambda *a, **k: pytest.fail("der blev kaldt et underprogram"))
+    return tmp_path
+
+
+# --- det, der afvises, før der er en forbindelse ---------------------------------------------------------------------------------
+@pytest.mark.parametrize("trin", [*ims.GRUPPER, "fortryd"])
+@pytest.mark.parametrize("maal", ["prod", "lokal:kopi"])
+def test_uden_flaget_koeres_intet(hjem, capsys, maal, trin):
+    assert ims.main([maal, trin]) == 2
+    assert "IMPSTART_FLAG_MANGLER" in capsys.readouterr().err
+    assert not (hjem / ".private").exists()
+
+
+@pytest.mark.parametrize("argv", [[], ["prod"], ["lokal:", "--foer"], ["lokal:X;y", "--foer"], ["stage", "--foer"], ["prod", "opret", "--foer"], ["prod", "personerne"], ["prod", "klargoer"]])
+def test_maalet_og_trinnet_skal_skrives(hjem, argv):
+    with pytest.raises(SystemExit) as e:
+        ims.main(argv)
+    assert e.value.code == 2
+
+
+@pytest.mark.parametrize("trin", list(ims.GRUPPER))
+@pytest.mark.parametrize("aaben", [(), ("GATE_REGISTRERING_UNDERSTOETTET",), ("TILLAEG_UNDERSTOETTET",)])
+def test_lukket_vagt_stopper_hvert_skrivende_prodtrin(hjem, monkeypatch, capsys, trin, aaben):
+    for v in aaben:
+        monkeypatch.setattr(ims.ric, v, True)
+    foer = {v: getattr(ims.ric, v) for v in ims.VAGTER}
+    assert ims.main(["prod", trin, "--jeg-mener-det"]) == 1
+    err = capsys.readouterr().err
+    assert "IMPSTART_VAGT_LUKKET" in err and "§8.4" in err
+    assert {v: getattr(ims.ric, v) for v in ims.VAGTER} == foer
+    assert not (hjem / ".private").exists()
+
+
+def test_testindstillinger_gaelder_ikke_prod(hjem, monkeypatch, capsys):
+    assert ims.main(["prod", "--foer", "--skriv-maaling", "x.json"]) == 2
+    monkeypatch.setenv("IMPSTART_PRIVAT_ROD", str(hjem))
+    assert ims.main(["prod", "--foer"]) == 2
+    assert capsys.readouterr().err.count("IMPSTART_TESTFLAG") == 2
+
+
+# --- et ja kommer kun fra en terminal ------------------------------------------------------------------------------------------------
+def test_ja_fra_et_roer_eller_en_variabel_afvises(monkeypatch):
+    laes, skriv = os.pipe()
+    os.write(skriv, b"ja\n")
+    monkeypatch.setenv("JA", "ja")
+    monkeypatch.setattr(ims.sys, "stdin", os.fdopen(laes))
+    stop("IMPSTART_INGEN_TERMINAL", ims.spoerg_ja, "PROD?")
+    os.close(skriv)
+
+
+@pytest.mark.parametrize("svar, kode", [("ja", 0), ("nej", 3), ("", 3), ("j", 3), ("JA", 3)])
+def test_kun_ordet_ja_ved_terminalen(svar, kode):
+    pid, fd = pty.fork()
+    if pid == 0:   # barnet har en rigtig terminal
+        try:
+            ims.sys.stdin, ims.sys.stdout = open(0, closefd=False), open(1, "w", closefd=False)   # pytest har byttet dem ud
+            ims.spoerg_ja("PROD?")
+        except ims.Stop as e:
+            os._exit(3 if e.kode == "IMPSTART_NEJ" else 4)
+        except BaseException:
+            os._exit(5)
+        os._exit(0)
+    ud = b""
+    while b"Skriv ja" not in ud:
+        nyt = os.read(fd, 1024)
+        assert nyt, "barnet sluttede uden at spørge"
+        ud += nyt
+    os.write(fd, svar.encode() + b"\n")
+    threading.Thread(target=_toem, args=(fd,), daemon=True).start()   # ellers kan barnet ikke afslutte sin terminal
+    st = os.waitpid(pid, 0)[1]
+    assert os.WIFEXITED(st) and os.WEXITSTATUS(st) == kode
+
+
+def _toem(fd):
+    try:
+        while os.read(fd, 1024):
+            pass
+    except OSError:
+        pass
+
+
+def test_prod_spoerger_foer_autorisationen(tmp_path, monkeypatch):
+    m = tmp_path / "m.json"
+    ims.skriv_json(m, {"operations": [{"dependency_class": "fact_create"}] * 2})
+    a = Attrap(tmp_path, {"trin": {"s7a": {"foer": {}, "operationer": {"fact_create": 2}}}}, maal="prod")
+    monkeypatch.setattr(ims, "spoerg_ja", lambda s: (_ for _ in ()).throw(ims.Stop("IMPSTART_NEJ", "")))
+    stop("IMPSTART_NEJ", a.autoriser, "s7a", m, "0" * 64)
+    assert a.kald == []
+
+
+# --- forkert base ------------------------------------------------------------------------------------------------------------------------
+def test_forkert_base_afvises(tmp_path, monkeypatch):
+    monkeypatch.setattr(ims.lk, "lokalt_miljoe", lambda e: {k: v for k, v in e.items() if k in ims.lk.TILLADTE})
+    a = Attrap(tmp_path)
+    a.forbind()
+    b = Attrap(tmp_path)
+    b.psql = lambda navn, fil, **v: json.dumps({**MAAL, "base_oid": "2"} if navn == "maal" else a.t)
+    stop("IMPSTART_FORKERT_BASE", b.forbind)
+
+
+def test_lokal_paa_en_server_afvises(tmp_path, monkeypatch):
+    monkeypatch.setenv("PGHOST", "db.xjnvdhajfyrcytatnzos.supabase.co")
+    a = Attrap(tmp_path)
+    a.psql = lambda *x, **y: pytest.fail("forbandt")
+    stop("KAEDE_LOKAL_KOPI_AFVIST", a.forbind)
+
+
+GOD = {"HOST": "aws.pooler.supabase.com", "PORT": "5432", "USER": "postgres.xjnvdhajfyrcytatnzos", "PASSWORD": "opdigtet-kode"}
+
+
+@pytest.mark.parametrize("over", [{"HOST": "localhost"}, {"HOST": "ond.supabase.com.eksempel.dk"}, {"USER": "postgres.etandetprojekt"}, {"PORT": "6543"}, {"SSLMODE": "disable"}, {"PASSWORD": ""}])
+def test_forkert_prodforbindelse_afvises_uden_at_naevne_vaerdier(tmp_path, over):
+    f = tmp_path / "Renviron"
+    f.write_text("".join(f"SUPABASE_{k}={v}\n" for k, v in {**GOD, **over}.items()))
+    tekst = stop("IMPSTART_FORBINDELSE", ims.supabase_miljoe, f)
+    assert "opdigtet-kode" not in tekst and "etandetprojekt" not in tekst
+
+
+def test_prodforbindelsen(tmp_path):
+    f = tmp_path / "Renviron"
+    f.write_text("ANDET=1\n" + "".join(f'SUPABASE_{k}="{v}"\n' for k, v in GOD.items()))
+    assert ims.supabase_miljoe(f) == {"PGHOST": GOD["HOST"], "PGPORT": "5432", "PGUSER": GOD["USER"], "PGPASSWORD": GOD["PASSWORD"], "PGDATABASE": "postgres", "PGSSLMODE": "require"}
+
+
+# --- antal ------------------------------------------------------------------------------------------------------------------------------------
+def test_afvigende_antal_stopper_foer_der_skrives(tmp_path, capsys):
+    m = tmp_path / "m.json"
+    ims.skriv_json(m, {"operations": [{"dependency_class": "fact_create"}] * 3})
+    f = {"trin": {"s7a": {"foer": {"INSERT person": 99}, "operationer": {"fact_create": 2}}}}
+    a = Attrap(tmp_path, f)
+    a.t = tilstand({"INSERT person": 98, "INSERT fact": 1})
+    stop("IMPSTART_ANTAL_AFVIGER", a.autoriser, "s7a", m, "0" * 64)
+    err = capsys.readouterr().err
+    assert "AFVIGER INSERT person: ventet 99, fundet 98" in err and "AFVIGER INSERT fact: ventet 0, fundet 1" in err
+    a.t = tilstand({"INSERT person": 99})
+    stop("IMPSTART_ANTAL_AFVIGER", a.autoriser, "s7a", m, "0" * 64)   # manifestet vil skrive tre, kopiprøven skrev to
+    assert a.kald == []
+
+
+def test_flere_personer_i_basen_er_ingen_afvigelse(tmp_path):
+    a = Attrap(tmp_path, {"trin": {"s7a": {"foer": {"INSERT person": 99}}}})
+    a.t = tilstand({"INSERT person": 99}, basen={"person": 5000})
+    a.tjek_antal("s7a")
+
+
+@pytest.mark.parametrize("felt", ["importens_levende", "importens_synlige", "importens_fremmede_medlemskaber"])
+def test_levende_synlige_og_andre_slaegter_stopper(tmp_path, felt):
+    a = Attrap(tmp_path, {"trin": {"s7a": {"foer": {}}}})
+    a.t = tilstand(**{felt: 1})
+    stop("IMPSTART_IMPORTEN_BRYDER_REGEL", a.tjek_antal, "s7a")
+
+
+# --- rækkefølge, afbrydelse og genstart -----------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def koersel(tmp_path, monkeypatch):
+    """Trinnet `placering`: kæden venter ved to trin; attrappens base får sine rækker, når trinnets autorisation er brugt."""
+    f = {"trin": {"09-header_evidence": {"foer": {}, "operationer": {"header_evidence": 1}}, "10-record_placement": {"foer": {"INSERT a": 1}, "operationer": {"record_placement": 1}},
+                  "efter placering": {"foer": {"INSERT a": 1, "INSERT b": 1}}}}
+
+    def ny(*svar):
+        a = Attrap(tmp_path, f, svar)
+        monkeypatch.setattr(a, "forbind", lambda: None)
+        monkeypatch.setattr(a, "fsha", lambda: ("1", "2"))
+        monkeypatch.setattr(a, "s3_arg", lambda: [])
+        return a
+    rod = tmp_path / "7b-importstart/lokal-kopi"
+    (rod / "fase2").mkdir(parents=True)
+    trin = [("09-header_evidence", "header_evidence"), ("10-record_placement", "record_placement")]
+    for navn, k in trin:
+        ims.skriv_json(rod / f"fase2/{navn}.json", {"operations": [{"dependency_class": k}]})
+    ims.skriv_json(rod / "fase2/kaede.json", {"steps": [{"navn": n, "manifest": f"{n}.json", "preview_sha256": "0" * 64} for n, _ in trin]})
+    ims.skriv_json(rod / "faerdige-trin.json", ["opret", "kilder", "laesning"])
+    return ny
+
+
+def vent(ved, skriv):
+    def f(a):
+        a.t = tilstand(skriv)
+        return {"status": "venter_paa_autorisation", "stoppet_ved": ved}
+    return f
+
+
+def faerdig(a):
+    a.t = tilstand({"INSERT a": 1, "INSERT b": 1})
+    return {"status": "faerdig"}
+
+
+def test_trin_kan_ikke_springes_over_eller_koeres_to_gange(koersel, capsys):
+    a = koersel()
+    stop("IMPSTART_RAEKKEFOELGE", a.udfoer, "personer")
+    a.udfoer("laesning")
+    assert a.kald == [] and "allerede færdigt" in capsys.readouterr().out
+
+
+def test_afbrudt_trin_og_genstart(koersel):
+    a = koersel(vent("09-header_evidence", {}), KeyboardInterrupt())   # afbrudt, mens 09 bliver skrevet
+    with pytest.raises(KeyboardInterrupt):
+        a.udfoer("placering")
+    assert a.faerdige() == ["opret", "kilder", "laesning"]
+    b = koersel(vent("10-record_placement", {"INSERT a": 1}), faerdig)   # 09 nåede at blive skrevet og skrives ikke igen
+    b.udfoer("placering")
+    assert b.faerdige()[-1] == "placering" and b.kald == ["kaede", "autoriser-10-record_placement", "kaede"]
+
+
+def test_udloebet_autorisation_spoerger_igen(koersel, capsys):
+    udloebet = {"status": "stoppet", "stoppet_ved": "10-record_placement", "fejl": "REIMPORT_AUTHORIZATION_INVALID"}
+    a = koersel(vent("10-record_placement", {"INSERT a": 1}), udloebet, vent("10-record_placement", {"INSERT a": 1}), faerdig)
+    a.udfoer("placering")
+    assert a.kald.count("autoriser-10-record_placement") == 2 and "spørges igen" in capsys.readouterr().out
+
+
+def test_afvigelse_efter_trinnet_noterer_det_ikke_som_faerdigt(koersel):
+    def for_meget(a):
+        a.t = tilstand({"INSERT a": 1, "INSERT b": 2})
+        return {"status": "faerdig"}
+    a = koersel(for_meget)
+    stop("IMPSTART_ANTAL_AFVIGER", a.udfoer, "placering")
+    assert "placering" not in a.faerdige()
+
+
+def test_kaedens_fejl_vises_kun_som_koder(koersel):
+    a = koersel({"status": "stoppet", "stoppet_ved": "09-header_evidence", "fejl": "KAEDE_NOGET_GALT: Opdigtet Navn fra bogen"})
+    tekst = stop("IMPSTART_KAEDEN_STOPPET", a.udfoer, "placering")
+    assert "KAEDE_NOGET_GALT" in tekst and "Opdigtet" not in tekst
+
+
+def test_en_fortrudt_import_koeres_ikke_videre(koersel):
+    a = koersel()
+    a.t = tilstand(**{"import": {"id": IMP, "status": "fortrudt", "koersel": 1}})
+    stop("IMPSTART_STATUS", a.udfoer, "placering")
+
+
+# --- svarene ------------------------------------------------------------------------------------------------------------------------------------------
+def svar_attrap(tmp_path, pakke):
+    a = Attrap(tmp_path)
+    (a.kilder / "ark").mkdir(parents=True)
+    (a.kilder / "ark/ark.json").write_text("{}")
+    (a.kilder / "svar").mkdir()
+    (a.kilder / "svar/01.json").write_text("{}")
+    ims.skriv_json(a.pakke, {"afgoerelser": []})
+
+    def py(navn, script, *arg, **kw):
+        a.kald.append(navn)
+        if navn == "ark-indlaes":
+            ims.skriv_json(arg[arg.index("--ud") + 1], pakke)
+        return type("R", (), {"stdout": json.dumps({"spoergsmaal": {"klausul": 1}, "besvarede": 1, "overfloedige": 0, "ubesvarede": 0, "stilles_igen": {}})})
+    a.py = py
+    return a
+
+
+def _pakke(proeve):
+    p = {"schema_version": ims.SCHEMA_VERSION, "import_key": "x", "profiles": [], "runner_output": [], "afgoerelser": [{"noegle": "n", "valg": "ja"}]}
+    p["svarkilde"] = {"proeve": proeve, "svarfiler": ["a" * 64], "segl_sha256": ""}
+    p["svarkilde"]["segl_sha256"] = ims.ric._svarsegl(p)
+    return p
+
+
+def test_forslag_uden_godkendelse_afvises_ogsaa_paa_kopien(tmp_path):
+    a = svar_attrap(tmp_path, _pakke(True))
+    stop("KAEDE_FORSLAG_IKKE_GODKENDT", a.indlaes_svar)
+    assert ims.laes(a.pakke) == {"afgoerelser": []} and "godkendelse-input" not in a.kald
+
+
+def test_godkendte_svar_bindes(tmp_path):
+    a = svar_attrap(tmp_path, _pakke(False))
+    a.godkendelse_input = lambda: a.kald.append("input")
+    assert a.indlaes_svar() is True and a.indlaes_svar() is False   # anden gang ændrer svarene intet: kortene er stadig åbne
+
+
+def test_kort_uden_svar_stopper(tmp_path):
+    a = Attrap(tmp_path, svar=[{"status": "venter_paa_identitet", "stoppet_ved": "klynge-a", "aabne_kort": [{}, {}]}])
+    (a.rod / "godkendelse-input.json").write_text("{}")
+    a.pakke.write_text("{}")
+    a.fsha, a.s3_arg, a.indlaes_svar = lambda: ("1", "2"), lambda: [], lambda: False
+    assert "2 kort" in stop("IMPSTART_KORT_AABNE", a.rygrad, "kandidater")
+
+
+# --- kode og kilder ------------------------------------------------------------------------------------------------------------------------------------------
+def test_kodesummen_taaler_kun_vagternes_to_linjer(tmp_path, monkeypatch):
+    s = tmp_path / "scripts"
+    s.mkdir()
+    f = s / "run_import_chain.py"
+    monkeypatch.setattr(ims, "S", s), monkeypatch.setattr(ims, "REPO", tmp_path), monkeypatch.setattr(ims, "HER", tmp_path / "tools")
+    monkeypatch.setattr(ims, "PROFILER", tmp_path / "profiler")
+    (tmp_path / "docs/runbooks").mkdir(parents=True)
+    (tmp_path / "docs/runbooks/export-import-mentions.sql").write_text("")
+    (tmp_path / "packages/core/src").mkdir(parents=True)
+    for n in ("matchUdgaver", "navnevarianter", "fields"):
+        (tmp_path / f"packages/core/src/{n}.ts").write_text("")
+
+    def sum_af(tekst):
+        f.write_text(tekst)
+        return ims.kode_sha()
+    lukket = "TILLAEG_UNDERSTOETTET = False\nGATE_REGISTRERING_UNDERSTOETTET = False\nx = False\n"
+    assert sum_af(lukket) == sum_af(lukket.replace("TET = False", "TET = True"))
+    assert sum_af(lukket) != sum_af(lukket.replace("x = False", "x = True"))
+
+
+def test_vagterne_findes_paa_den_form_kodesummen_kender():
+    kilde = (REPO / ".claude/skills/daa-extract/scripts/run_import_chain.py").read_text()
+    assert all(re.search(rf"(?m)^{v} = (True|False)$", kilde) for v in ims.VAGTER)
+
+
+def test_forkerte_kilder_afvises(tmp_path):
+    a = Attrap(tmp_path, {"trin": {}, "kilder": {"rendition": "0", "slaegt_tekster": "0", "ark": "0", "svar": [], "cache_person_post": "0", "cache_slaegt_tekst": "0"}})
+    for f in ("r.txt", "s.json", "v.json"):
+        (tmp_path / f).write_text("{}")
+    (tmp_path / "ark").mkdir()
+    (tmp_path / "ark/ark.json").write_text("{}")
+    arg = type("A", (), {"rendition": tmp_path / "r.txt", "slaegt_tekster": tmp_path / "s.json", "ark": tmp_path / "ark", "svar": [tmp_path / "v.json"], "s3": tmp_path})
+    stop("IMPSTART_KILDER", a.klargoer, arg)
+    assert not a.kilder.exists()
+
+
+def test_forventet_fil_rummer_kun_antal_summer_og_kendte_ord():
+    f = ims.laes(REPO / "tools/7b-importstart/forventet.json")
+    assert set(f) == {"kode_sha256", "kilder", "s3_input", "trin"}
+    assert set(f["trin"]) >= {t for g, ts in ims.GRUPPER.items() for t in (*ts, *([f"efter {g}"] if g != "opret" else []))} - {"aegtefaelle-accept", "identitetsregel-aegtefaelle"}
+    for t in f["trin"].values():
+        assert all(isinstance(v, int) for d in t.values() for v in d.values())
+        assert all(re.fullmatch(r"(INSERT|UPDATE|DELETE) (private\.)?[a-z_]+", k) for k in t["foer"])
+    summer = [f["kode_sha256"], *f["s3_input"].values(), *f["kilder"].pop("svar"), *f["kilder"].values()]
+    assert all(re.fullmatch(r"[0-9a-f]{64}", s) for s in summer)
