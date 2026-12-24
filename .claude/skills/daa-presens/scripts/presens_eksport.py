@@ -141,11 +141,17 @@ _BOEJNING = {"", "s", "e", "n", "t", "en", "et", "er", "es", "ens", "ets", "erne
 
 
 def _roerer(ord_: set[str], v) -> bool:
-    """Adressens ord som helt ord, bøjet (»Prøvevejens«) eller spatieret (»P r ø v e v e j«).  Tal skal være hele tal, så et
-    postnummer ikke findes i en dato, og »gade« ikke i »brigadegeneral«."""
-    t = str(v).lower()
-    t += " " + " ".join(re.sub(r"\s", "", x) for x in re.findall(r"(?<!\w)(?:[^\W\d_]\s){3,}[^\W\d_](?!\w)", t))
-    return any(o == x or (not x.isdigit() and o.startswith(x) and o[len(x):] in _BOEJNING) for o in _ord(t) for x in ord_)
+    """Adressens ord som helt ord, bøjet (»Prøvevejens«), delt (»Prøve-vej«, »Prøve vej«) eller spatieret (»P r ø v e v e j«).
+    Korte ord (»gade«) kræver ordstart og bøjning, så »brigadegeneral« går fri; ord på seks tegn og mere fanges også i en
+    sammensætning.  Tal skal være hele tal, så et postnummer ikke findes i en dato; kun spatierede cifre samles."""
+    t = str(v).lower().replace("\u00ad", "")
+    t = re.sub(r"(?<=[^\W\d_])[-‐‑]\s*(?=[^\W\d_])", "", t) + " " + t
+    alle = re.findall(r"[^\W\d_]+", t)
+    ord_i_t = _ord(t) | {x + y for x, y in zip(alle, alle[1:])}
+    samlet = [re.sub(r"\s", "", x) for x in re.findall(r"(?<!\w)(?:[^\W_]\s+){3,}[^\W_](?!\w)", t)]
+    return (any(x in r for r in samlet for x in ord_)
+            or any(o == x or (not x.isdigit() and o.startswith(x) and (len(x) >= 6 or o[len(x):] in _BOEJNING))
+                   for o in ord_i_t for x in ord_))
 
 
 def _uden_bopael(rettelser: list | None, p: dict, naboer: set[str] = frozenset()) -> list:

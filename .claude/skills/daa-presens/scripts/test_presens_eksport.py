@@ -168,3 +168,14 @@ def test_nabopostens_adresse_i_en_paastand_stopper():
     nabo = post(2, tekst="Børge Prøve, * 2. jan. 1950 i Prøveby, smed. [Fjernager 7].", bopael=["Fjernager 7"])
     with pytest.raises(pe.EksportFejl, match="BOPAEL_I_EKSPORTEN"):
         pe.eksport(liste(post(oevrigt=["smed i Fjernager"]), nabo))
+
+
+@pytest.mark.parametrize("vaerdi", ["smed i Fjern-ager", "smed i Fjern-\nager", "smed i Fjern\u00adager", "smed i Fjern ager",
+                                    "b o r i F j e r n a g e r", "nr. 4 3 2 1", "Fjernagergård"])
+@pytest.mark.parametrize("egen", [True, False])
+def test_delt_spatieret_og_sammensat_adresse_stopper(vaerdi, egen):
+    adresse = {"tekst": "Børge Prøve, * 2. jan. 1950 i Prøveby, smed. [Fjernager 7, 4321 Andenstad].",
+               "bopael": ["Fjernager 7", "4321 Andenstad"]}
+    l = liste(post(oevrigt=[vaerdi], **adresse)) if egen else liste(post(oevrigt=[vaerdi]), post(2, **adresse))
+    with pytest.raises(pe.EksportFejl, match="BOPAEL_I_EKSPORTEN"):
+        pe.eksport(l)
