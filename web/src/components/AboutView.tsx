@@ -70,7 +70,9 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
   const vaabenSvar = useSlaegtsVaaben(slaegt.slug); // null: hentes stadig
   const vaaben = vaabenSvar?.slaegt;
   // Forsiden viser farvetegningen; det brune mærke bruges kun til de små mærker (#654). Mangler farven, vises mærket.
-  const heltBillede = vaaben?.farve?.url ?? vaaben?.maerke?.url;
+  // Højst 200 px bredt: den lille udgave (500 px) rækker også til skarpe skærme (thumbUrl falder selv tilbage til url).
+  const helt = vaaben?.farve ?? vaaben?.maerke;
+  const heltBillede = helt?.thumbUrl ?? helt?.url;
 
   const generelt = about?.find((s) => s.lineageId == null) ?? null;
   const linjeAfsnit = useMemo(() => (about ?? []).filter((s) => s.lineageId != null), [about]);

@@ -2,6 +2,23 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
+
+- **Filens indhold (version 3).** De bladtyper, der er slået til, er portrætter, »på denne dag« og samlede blade. Teksten til en biografi klippes derfor
+  til det, bladet viser, og datoer og hændelser begrænses til måneder omkring dagen (`web/src/data/forside/slank.ts`). Tændes en anden bladtype, slår
+  slankningen selv fra, og filen er hel igen. Et fastgjort blad vises, selv om typen er slukket: redaktionens skærm kan fastgøre portrætter og
+  historier, og begge virker som før. Andre slags kan kun fastgøres uden om skærmen og understøttes ikke af filen. Kortene vælges stadig i browseren; udvælgelse på serveren er fortsat fravalgt.
+- **Tidlige kald (`web/src/data/tidligeKald.ts`).** Appens spørgsmål er uændrede. Klienten bruger startfilens svar, når både adresse og login er præcis
+  det samme, højst én gang og højst 30 s gammelt. Databasens fejl gives videre, så en presset database ikke spørges ekstra. Ingen nye flader.
+  Slægtssidens indledning spørges dermed fra to filer, men `public.ts` er stadig læseren af `narrative`; en test låser de to til samme forespørgsel.
+  Listen over direkte narrativ-læsere er derfor uændret.
+- **Rækkefølgen er målt.** Sendes slægtens kald samtidig med appens fil, vises toppen 1 s senere på et langsomt net. De venter derfor på filen. Kun
+  slægtssidens indledning (få kB) sendes med det samme.
+- **Fravalgt efter måling:** at vente med at forhåndshente de andre siders filer (ingen forskel), og at give forsidens fil længere tid, når svaret er
+  begyndt (ingen forskel, når filen er slank).
+- **Målet på 2,5 s nås ikke på forsiden.** Et blad kræver appen, stilark og skrifter (ca. 300 kB), slægten (ca. 85 kB) og filen (141 kB). Alene de
+  tager ca. 2,6 s på 1,6 Mbit/s, før ventetid og regnetid er talt med. Overskriften står efter 1,8 s.
+
 ## BESLUTTET: Claude må læse og udtrække de trykte præsenslister; Reventlow først (#883, #630, 2026-12-24)
 
 > Projektejeren 24/12: »Ja, claude må læse og udtrække de trykte præsenslister.« Afløser E2's spærring af rekonstruktionen (2026-11-20) for den

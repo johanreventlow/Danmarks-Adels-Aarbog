@@ -20,7 +20,7 @@ import { AboutView, indledningHarMere, indledningKilde } from '../AboutView';
 
 const SLAEGT = { slug: 'skovstjerne', navn: 'Skovstjerne' };
 const maerke = { url: 'https://img.invalid/maerke.png', maerke: true };
-const farve = { url: 'https://img.invalid/farve.png' };
+const farve = { url: 'https://img.invalid/farve.png', thumbUrl: 'https://img.invalid/farve-lille.png' };
 const slaegtensVaaben = (note = '') => ({ slaegt: { vaaben: { note }, farve, maerke } });
 const person = (id: string, name: string, o: Partial<ModelPerson> = {}) =>
   ({ id, name, born: 1600, died: 1660, years: '1600–1660', title: '', bio: '', privat: false, parentId: null, spouse: '', ...o }) as ModelPerson;
@@ -44,10 +44,10 @@ const vis = (o: Partial<Parameters<typeof AboutView>[0]> = {}) =>
 beforeEach(() => { pins.value = []; brugSlaegtsVaaben.mockReturnValue(null); });
 
 describe('AboutView (slægtens forside)', () => {
-  it('viser farvetegningen (ikke mærket) uden note og slægtens navn som overskrift', async () => {
+  it('viser farvetegningen (ikke mærket) i den lille udgave, uden note og slægtens navn som overskrift', async () => {
     brugSlaegtsVaaben.mockReturnValue(slaegtensVaaben());
     const { container } = vis();
-    expect(screen.getByRole('img', { name: 'Skovstjernes våben' }).getAttribute('src')).toBe(farve.url);
+    expect(screen.getByRole('img', { name: 'Skovstjernes våben' }).getAttribute('src')).toBe(farve.thumbUrl);
     expect(container.querySelector('figcaption')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Skovstjerne' })).toBeTruthy();
     await screen.findByTestId('feed');

@@ -13,7 +13,8 @@ describe('forside-data-funktionens importgraf (Edge)', () => {
   it.each([
     '../../../../api/forside-data.ts', '../byg.ts', '../format.ts', '../kilder.ts', '../../feedAux.ts', '../../haendelser.ts',
     // #607 pkt 1c: kandidat-filtret og de kerne- og feed-filer, det tager med relativ sti (også deres egne importer).
-    '../kandidater.ts', '../../../../../packages/core/src/livsdatoFelter.ts', '../../../../../packages/core/src/fields.ts',
+    '../kandidater.ts', '../slank.ts', '../../../../../packages/core/src/orddeling.ts', '../../../../../packages/feed/src/score.ts',
+    '../../../../../packages/core/src/livsdatoFelter.ts', '../../../../../packages/core/src/fields.ts',
     '../../../../../packages/core/src/relativeDates.ts', '../../../../../packages/core/src/factEquality.ts',
     '../../../../../packages/core/src/visDato.ts',
     '../../../../../packages/feed/src/forsideLivsdato.ts', '../../../../../packages/feed/src/levende.ts',
