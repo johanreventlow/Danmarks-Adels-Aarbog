@@ -48,3 +48,10 @@ def test_manglende_oplysninger_meldes():
 def test_claims_om_andre_roeres_ikke():
     claims = [c("event.marriage", {"raw": "g. 1670", "normalized": None}, None), c("person.death", "† 1710", None)]
     assert uafklarede(claims, post(UDEN_DOED)) == set()
+
+
+def test_et_kors_der_kan_vaere_en_andens_er_uafklaret():
+    """Sen fødsel og ét kors uden årstal af egen fødsel: opdelingen og modellen kan læse den samme fejl."""
+    p = post(EGEN)
+    p["liv"]["kun_doedskors"] = True
+    assert uafklarede([c("person.death", "† 1699")], p) == {0}

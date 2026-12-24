@@ -2,7 +2,8 @@
 
 Den fejl, der betyder mest, er en ægtefælles dødsår sat på hovedpersonen: så bliver en levende vist som død.  Opdelingen
 (`segment_flok.livsstatus`) læser kun teksten før vielsen og er lavet uden model.  Er de to uenige, skal oplysningen skrives
-som uafklaret og afgøres af et menneske.
+som uafklaret og afgøres af et menneske.  Det samme gælder et dødskors, der står alene ved en sen fødsel: det kan være en andens, og så
+ville begge læse den samme fejl.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ def uafklarede(claims: list[dict], post: dict) -> set[int]:
     liv, ud = post["liv"], set()
     for i, c in _hovedpersonens(claims):
         aar = {int(a) for a in _AAR.findall(str(c["value"]))}
-        if c["predicate"] in _DOED and liv["status"] != "doed_i_bogen":
+        if c["predicate"] in _DOED and (liv["status"] != "doed_i_bogen" or liv["kun_doedskors"]):
             ud.add(i)
         elif c["predicate"] == "person.death" and aar and aar != {hovedpersonens_aar(post["tekst"])[1]}:
             ud.add(i)                                    # en begravelse kan falde i året efter
