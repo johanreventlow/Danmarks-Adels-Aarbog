@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
+
+Databaseændring: blokken `redaktion-etape2`. Den skal i prod, før hjemmesiden får den nye kode.
+
+- På den samlede personside i redaktionen kan et embede tilføjes med kilde og bogens ordlyd, rettes, når bogen er læst forkert, og fjernes, når
+  redaktionen selv har tilføjet det. Bogens embeder kan rettes, men ikke fjernes, og det, der stod før rettelsen, kan ses.
+- Ejerforhold til godser kan rettes samme sted.
+- Rettes en oplysning, som redaktionen selv har skrevet, afløser den nye den gamle, medmindre den er skrevet som bogens ord. Alt kan fortrydes.
+- »+ Tilføj hverv« i den gamle visning kræver nu kilde og vises kun for redaktionen. På telefonen er den erstattet af »Tilføjes på web med kilde«.
+
 ## 2026-12-24 — Databasen kan give hele slægten i to kald (#622 trin 4, del C)
 
 - To nye funktioner, `public_slaegt_personer()` og `public_slaegt_familier()`, giver de rækker, som »Er vi i familie?«, søgningen og stamtræet i dag
