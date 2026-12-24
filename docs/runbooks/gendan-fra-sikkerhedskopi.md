@@ -143,7 +143,7 @@ gendan data
 ```
 
 Der skal stå `OK data`, `OK optælling`, syv antal og `OK antal`. Det er alt eller intet: ved `STOP data` er intet lagt ind, heller ikke hvis kontiene ikke
-kunne spærres. Tag Claude med. Kommandoen må køres igen; er data der allerede, tæller den kun.
+kunne spærres. Tag Claude med, og **begynd forfra i et nyt projekt, og slet det her**: databasens egen log kan have gemt den række, det gik galt med. Kommandoen må køres igen; er data der allerede, tæller den kun.
 
 **Hemmeligheder:** Supabases boks `vault.secrets` tages ikke med. Den var tom 24/12 2026. Bruges den senere, skal udvidelsen `supabase_vault` slås til,
 og indholdet lægges ind i hånden fra din adgangskodemanager. Stopper du her, så [ryd op](#hver-gang-du-stopper).
@@ -158,7 +158,7 @@ gendan regler
 
 - `OK regler`: gå videre.
 - `STOP AENDRINGER`: databasen er ændret samme dag som kopien eller senere, og kopien kan mangle det. Bed Claude finde hver af de viste paragraffer i
-  `docs/database-historik.md`, også dem, der kun retter data, og lave en fil med dem, kopien mangler. Når du har sagt ja, kører du dem og så reglerne:
+  `docs/database-historik.md`, også dem, der kun retter data, og lave en fil med dem, kopien mangler, uden navne eller andre oplysninger om personer i teksten. Når du har sagt ja, kører du dem og så reglerne:
 
 ```bash
 gendan koer-fil <fil> && gendan regler lagt-paa
@@ -298,11 +298,14 @@ Så, i denne rækkefølge **[prøves først i øvelsen]**:
 gendan konti
 ```
 
-2. Giv din egen konto en ny adgangskode, og åbn den. Alle andre bliver ved med at være spærret:
+2. Åbn din egen konto. Alle andre bliver ved med at være spærret, og kopiens adgangskode virker ikke mere:
 
 ```bash
 gendan aabn
 ```
+
+   **Sæt så en ny adgangskode hos Supabase**, aldrig gennem en kommando eller SQL Editor, for databasen kan gemme den i sin log. Enten under Authentication,
+   Users, din konto, eller med »glemt adgangskode«, når mail og adresser er sat op (trin 4). Virker ingen af dem, så tag Claude med, før siden åbnes.
 
 3. Slå Data API til. `public` er det eneste af vores skemaer, der må stå på listen.
 4. Hent den offentlige nøgle (`anon` eller »publishable«) under API Keys, og prøv straks over nettet som gæst:
@@ -322,8 +325,8 @@ Stopper du, før siden er åben: slå Data API fra, og [ryd op](#hver-gang-du-st
 ### Bagefter, samme dag
 
 1. Slet dem, der var slettet med »Slet helt«, igen i Redaktion, også deres billeder, og se efter, at »Filer der venter på sletning« er tom. Ret så det andet, du skjulte.
-2. **Først derefter** lukker du andre ind: `gendan konti`, og `gendan aabn` for hver, der stadig skal have adgang, redaktører først. Giv dem den nye
-   adgangskode personligt. Er en mailadresse skiftet, så ret den først i Supabase (Authentication, Users). Slet dér de konti, der er slettet siden kopien;
+2. **Først derefter** lukker du andre ind: `gendan konti`, og `gendan aabn` for hver, der stadig skal have adgang, redaktører først. De får
+   en ny adgangskode på samme måde som dig i trin 7. Er en mailadresse skiftet, så ret den først i Supabase (Authentication, Users). Slet dér de konti, der er slettet siden kopien;
    kan de ikke slettes, så lad dem være spærret.
 3. Læg de billedfiler op i Redaktion, der manglede i kopien. Listen viser dem:
 
@@ -336,7 +339,7 @@ gendan find manglende
 6. **Få sikkerhedskopien til at virke igen.** Den nægter at arbejde med andet end det gamle projekt (`STOP FORKERT_PROJEKT`). Bed Claude rette id'et i
    `tools/sikkerhedskopi/miljoe.py`, `.claude/skills/daa-extract/scripts/lokal_kopi.py` og de andre scripts, der nævner det. Kør så `installer` og
    `kopi` ([sikkerhedskopi.md](sikkerhedskopi.md#sæt-den-op)). Indtil da har du ingen kopi af det nye projekt.
-7. De gamle kopier rummer stadig det, du lige har slettet. De forsvinder efter højst 90 dage, når der igen tages kopier hver uge.
+7. De gamle kopier rummer stadig det, du lige har slettet. De forsvinder efter højst 90 dage, når der igen tages kopier hver uge. Lagde du en skadet fil til side, så slet den.
 
 ### Hver gang du stopper
 
@@ -385,7 +388,7 @@ adgangskodemanageren, ikke den på Mac'en, og en rigtig kopi. Gå gennem trin 1-
 - at `db-rls.sql` må sætte regler på `storage.objects`
 - om standardrettighederne er de samme som i den lokale efterligning
 - at filerne kan lægges op, og at de bliver vist på siden
-- at en spærret konto ikke kan logge ind, at den kan med den nye adgangskode efter `gendan aabn`, og at en konto kan slettes
+- at en spærret konto ikke kan logge ind; at den gamle adgangskode ikke virker efter `gendan aabn`; at en ny kan sættes i Supabases side og med »glemt adgangskode«, og at en konto kan slettes
 - at en person kan skjules af brugeren `postgres`, og at Table Editor virker, mens Data API er slået fra
 - om billedfiler kan hentes, mens Data API er slået fra; de har deres egen adresse hos Supabase
 - at brugernavnet hos Session pooler er `postgres.<projektets id>`, som mærket kræver

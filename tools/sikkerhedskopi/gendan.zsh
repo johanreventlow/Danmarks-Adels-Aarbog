@@ -31,10 +31,14 @@ _g_koer() {
   "$@" > "$svar" 2>&1
   kode=$?
   (( kode == 0 )) && { echo "OK $navn"; return 0 }
-  svar=$(grep -oE 'STOP (MAERKE|GAEST): .*|ERROR:  [0-9A-Z]{5}$|for table "[a-z_]+"' "$svar" 2>/dev/null | head -1)
+  svar=$(grep -oE 'STOP (MAERKE|GAEST|RAEKKER): .*|ERROR:  [0-9A-Z]{5}$|for table "[a-z_]+"' "$svar" 2>/dev/null | head -1)
   echo "STOP $navn, kode $kode${svar:+: $svar}"
   return $kode
 }
+
+# En ændring af netop én række. Er det ikke én, rulles den tilbage uden en databasefejl: ved fejl skriver Postgres hele sætningen i sin log.
+# Derfor får databasen heller aldrig et navn, en adresse eller en adgangskode i en sætning; det slås op her i vinduet.
+_g_en() { [[ $(printf '%s\n' 'BEGIN;' "WITH x AS ($1 RETURNING 1) SELECT count(*) = 1 AS en FROM x \\gset" '\if :en' 'COMMIT;' '\echo EN' '\else' 'ROLLBACK;' '\endif' | _g_psql) == EN ]] || _g_stop RAEKKER "det ramte ikke netop én; intet er ændret" }
 
 # --- kopien ------------------------------------------------------------------------------------------------------------
 _g_udpak() {
@@ -191,16 +195,18 @@ _g_sammenlign() {
 
 # --- det, der er sket siden kopien -----------------------------------------------------------------------------------------
 _g_find() {
-  local ord= sql
+  local ord= sql liste
   case ${1-} in
-    person) sql="SELECT id, visning_navn, levende, privat FROM public.person WHERE visning_navn ILIKE '%' || :'ord' || '%' ORDER BY id" ;;
-    billede) sql="SELECT id, titel, storage_path, maa_publiceres FROM public.media WHERE titel ILIKE '%' || :'ord' || '%' ORDER BY id" ;;
+    person) sql="SELECT id, visning_navn, levende, privat FROM public.person ORDER BY id" ;;
+    billede) sql="SELECT id, titel, storage_path, maa_publiceres FROM public.media ORDER BY id" ;;
     manglende) sql="SELECT id, titel, storage_path FROM public.media m WHERE upload_status = 'klar' AND NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = m.bucket AND o.name = m.storage_path) ORDER BY id" ;;
     *) _g_stop BRUG "find person, find billede eller find manglende"; return 1 ;;
   esac
   _g_rigtigt || return 1
   [[ $1 == manglende ]] || read -r "ord?En del af navnet eller titlen: "
-  echo "$sql" | _g_psql -v ord="$ord" 2>/dev/null || _g_stop FIND "der kunne ikke søges"
+  liste=$(_g_psql -At -F ' | ' -c "$sql" 2>/dev/null) || { _g_stop FIND "der kunne ikke søges"; return 1 }
+  echo "${${sql#SELECT }%% FROM*}"
+  print -r -- "$liste" | grep -iF -- "$ord" | grep . || echo "findes ikke"
 }
 _g_skjul() {
   local nr saet
@@ -212,7 +218,7 @@ _g_skjul() {
   _g_rigtigt || return 1
   read -r "nr?Nummer: "
   [[ $nr =~ '^[0-9]+$' ]] || { _g_stop NUMMER "skriv kun nummeret"; return 1 }
-  _g_koer skjult _g_psql -c "WITH x AS (UPDATE $saet WHERE id = $nr RETURNING 1) SELECT 1 / count(*) FROM x"
+  _g_koer skjult _g_en "UPDATE $saet WHERE id = $nr"
 }
 
 _g_billeder() { _g_rigtigt && _g_py "$GENDAN_V/laeg_op.py" "$GENDAN_U" "$NY_ID" }
@@ -227,22 +233,16 @@ _g_konti() {
   _g_psql -At -F ' ' -c "SELECT coalesce(p.rolle, 'uden profil'), CASE WHEN u.banned_until > now() THEN 'spærret' ELSE 'ÅBEN' END, u.email
     FROM auth.users u LEFT JOIN public.profiles p USING (id) ORDER BY p.rolle = 'redaktion' DESC NULLS LAST, 3" 2>/dev/null || _g_stop KONTI "de kunne ikke læses"
 }
+# Åbner én konto og sætter dens gamle adgangskode ud af kraft med en tilfældig, ingen kender. Den nye sættes hos Supabase, aldrig herfra.
 _g_aabn() {
-  local GENDAN_MAIL GENDAN_KODE igen
+  local mail id liste
   _g_rigtigt || return 1
-  read -r "GENDAN_MAIL?Kontoens mailadresse: "
-  read -rs "GENDAN_KODE?Ny adgangskode, mindst 12 tegn: "
-  echo
-  read -rs "igen?Den samme igen: "
-  echo
-  (( ${#GENDAN_KODE} >= 12 && ${#GENDAN_KODE} <= 60 )) && [[ $GENDAN_KODE == "$igen" ]] || { _g_stop KODE "for kort, for lang eller ikke ens; intet er ændret"; return 1 }
-  export GENDAN_MAIL GENDAN_KODE  # gennem miljøet: på kommandolinjen kunne andre programmer se den
-  _g_koer åbnet _g_psql <<'SQL'
-\getenv mail GENDAN_MAIL
-\getenv kode GENDAN_KODE
-WITH x AS (UPDATE auth.users SET encrypted_password = extensions.crypt(:'kode', extensions.gen_salt('bf', 10)), banned_until = NULL
-            WHERE lower(email) = lower(:'mail') RETURNING 1) SELECT 1 / count(*) FROM x;
-SQL
+  read -r "mail?Kontoens mailadresse: "
+  liste=$(_g_psql -At -F ' ' -c "SELECT id, lower(email) FROM auth.users WHERE email IS NOT NULL" 2>/dev/null) || { _g_stop KONTI "de kunne ikke læses"; return 1 }
+  id=$(print -r -- "$liste" | GENDAN_MAIL=${(L)mail} awk '$2 == ENVIRON["GENDAN_MAIL"] {print $1}')
+  [[ $id =~ '^[0-9a-f-]{36}$' ]] || { _g_stop KONTO "der er ikke netop én konto med den adresse; intet er ændret"; return 1 }
+  _g_koer åbnet _g_en "UPDATE auth.users SET banned_until = NULL,
+    encrypted_password = extensions.crypt(gen_random_uuid()::text || gen_random_uuid()::text, extensions.gen_salt('bf', 10)) WHERE id = '$id'"
 }
 
 _g_net_antal() {

@@ -87,6 +87,7 @@ def koer(*arg, ind=None, tilladt=(0,)):
 class Klynge:
     def __init__(self, mappe):
         self.mappe = mappe
+        self.log = Path(mappe) / "log"
         self.til = ("-h", mappe, "-p", "54391")
 
     def sql(self, base, tekst, *arg, bruger="supabase_admin", tilladt=(0,)):
@@ -107,7 +108,7 @@ def pg():
     with tempfile.TemporaryDirectory(prefix="daa-t") as mappe:  # socket-stien må højst være 103 tegn
         koer(B / "initdb", "-D", f"{mappe}/k", "-U", "supabase_admin", "-E", "UTF8", "--locale=C", "--auth=trust", "--no-sync")
         server = subprocess.Popen([str(B / "postgres"), "-D", f"{mappe}/k", "-k", mappe, "-p", "54391", "-c", "listen_addresses=", "-c", "fsync=off",
-                                   "-c", "max_connections=10"], env=MILJOE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   "-c", "max_connections=10"], env=MILJOE, stdout=subprocess.DEVNULL, stderr=open(f"{mappe}/log", "wb"))
         try:
             k = Klynge(mappe)
             koer("/bin/sh", "-c", f"for i in $(seq 100); do {B}/pg_isready -q -h {mappe} -p 54391 && exit 0; sleep 0.2; done; exit 1")
@@ -257,17 +258,33 @@ def test_efter_hvert_trin_ses_intet_der_ikke_ogsaa_ses_i_prod(pg, gendannet, rol
 
 
 def test_alle_konti_er_spaerret_og_kun_den_valgte_aabnes(pg, hjem, kopi):
+    """Ingen adresse eller adgangskode når databasen, heller ikke i dens log, når den skriver hver eneste sætning ned."""
     aabne = "SELECT string_agg(left(email, 9), ',' ORDER BY email) FROM auth.users WHERE banned_until IS NULL OR banned_until < now()"
-    assert pg.sql(kopi, aabne).stdout.strip() == ""
+    virker = "SELECT string_agg(left(email, 9), ',' ORDER BY email) FROM auth.users WHERE encrypted_password LIKE '$2%' AND encrypted_password = extensions.crypt('gammel kode', encrypted_password)"
+    pg.sql(kopi, "UPDATE auth.users SET encrypted_password = extensions.crypt('gammel kode', extensions.gen_salt('bf', 4))")
+    assert pg.sql(kopi, aabne).stdout.strip() == "" and pg.sql(kopi, virker).stdout.strip() == "opdigtet1,opdigtet2,opdigtet3,opdigtet4"
     assert "redaktion spærret opdigtet1@example.invalid" in zsh(pg, hjem, kopi, "gendan konti")
-    mail, ny = "opdigtet2@example.invalid\n", "en ny og lang kode\n"
-    for forkert in (mail + ny + "noget andet\n", mail + "kort\nkort\n", "findes-ikke@example.invalid\n" + ny + ny):
-        ud = zsh(pg, hjem, kopi, "gendan aabn", ind=forkert)
-        assert not ok(ud) and "STOP" in ud and kode(ud) and pg.sql(kopi, aabne).stdout.strip() == ""
-    ud = zsh(pg, hjem, kopi, "gendan aabn", ind=mail + ny + ny)
-    assert ok(ud) == ["åbnet"] and ny.strip() not in ud and pg.sql(kopi, aabne).stdout.strip() == "opdigtet2"
-    assert pg.sql(kopi, "SELECT email FROM auth.users WHERE encrypted_password LIKE '$2%' AND encrypted_password = extensions.crypt('en ny og lang kode', encrypted_password)").stdout == mail
+    pg.sql("postgres", f"ALTER DATABASE {kopi} SET log_statement = 'all'")
+    foer, fra = indhold(pg, kopi), pg.log.stat().st_size
+    for forkert in ("findes-ikke@example.invalid", "opdigtet", "", "%@example.invalid"):
+        ud = zsh(pg, hjem, kopi, "gendan aabn", ind=forkert + "\n")
+        assert "STOP KONTO" in ud and not ok(ud) and kode(ud) and indhold(pg, kopi) == foer
+    ud = zsh(pg, hjem, kopi, "gendan aabn", ind="Opdigtet2@example.invalid\n")
+    log = pg.log.read_bytes()[fra:].decode()
+    assert ok(ud) == ["åbnet"] and pg.sql(kopi, aabne).stdout.strip() == "opdigtet2"
+    assert pg.sql(kopi, virker).stdout.strip() == "opdigtet1,opdigtet3,opdigtet4"  # den åbnede kontos gamle kode virker ikke
+    assert "UPDATE auth.users" in log and "example.invalid" not in log and "ERROR" not in log
     assert "redaktion ÅBEN opdigtet2" in zsh(pg, hjem, kopi, "gendan konti")
+
+
+def test_navne_og_titler_naar_ikke_databasens_log(pg, hjem, kopi):
+    pg.sql("postgres", f"ALTER DATABASE {kopi} SET log_statement = 'all'")
+    fra = pg.log.stat().st_size
+    for hvad in ("person", "billede"):
+        assert "findes ikke" in zsh(pg, hjem, kopi, f"gendan find {hvad}", ind="Hemmelig\\\n")
+    assert "STOP skjult" in zsh(pg, hjem, kopi, "gendan skjul person", ind="999\n")
+    log = pg.log.read_bytes()[fra:].decode()
+    assert "SELECT id" in log and "UPDATE public.person" in log and "Hemmelig" not in log and "ERROR" not in log
 
 
 @pytest.mark.parametrize("rolle", ["anon", "authenticated"])
@@ -314,6 +331,7 @@ HULLER = {
                        "$a$public.current_rolle()='redaktion'$a$, 'true'); END $x$;", "steder i bogen"),
     "billedkladder": (regel("media", hvad="upload_status <> 'klar'"), "anon kan se 1 af det skjulte: billeder"),
     "privat_tekst_i_haendelse": (regel("haendelse", hvad="id = 3"), "anon kan se 1 af det skjulte: hændelser"),
+    "skjult_haendelse": (regel("haendelse", hvad="id = 2"), "anon kan se 1 af det skjulte: hændelser"),
     "medlem_med_profil": (regel("person", "authenticated", "EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid())"), "medlem kan se 4 af det skjulte: nulevende"),
     "kun_skriveregel": ("CREATE TABLE public.hul(x int); ALTER TABLE public.hul ENABLE ROW LEVEL SECURITY; GRANT SELECT ON public.hul TO anon;"
                         "CREATE POLICY hul ON public.hul FOR INSERT TO anon WITH CHECK (true);", "1 tabeller uden læseregel"),
@@ -337,8 +355,8 @@ def test_gaestekontrollen_siger_til_naar_der_ikke_er_et_medlem(pg, hjem, kopi):
 
 # --- det, der er sket siden kopien ----------------------------------------------------------------------------------------
 def test_en_person_og_et_billede_kan_skjules(pg, hjem, kopi):
-    assert re.search(r"4 \| Opdigtet Person 4 +\| f", zsh(pg, hjem, kopi, "gendan find person", ind="person 4\n"))
-    assert re.search(r"6 \| Opdigtet billede +\| portraet/6.jpg", zsh(pg, hjem, kopi, "gendan find billede", ind="billede\n"))
+    assert re.search(r"^4 \| Opdigtet Person 4 \| f", zsh(pg, hjem, kopi, "gendan find person", ind="person 4\n"), re.M)
+    assert re.search(r"^6 \| Opdigtet billede \| portraet/6.jpg", zsh(pg, hjem, kopi, "gendan find billede", ind="billede\n"), re.M)
     assert ok(zsh(pg, hjem, kopi, "gendan skjul person", ind="4\n")) == ["skjult"]
     assert ok(zsh(pg, hjem, kopi, "gendan skjul billede", ind="6\n")) == ["skjult"]
     for rolle in ("anon", "authenticated"):
@@ -383,13 +401,14 @@ def test_efter_stop_aendrer_ingen_skrivende_kommando_noget(pg, hjem, kopi, tmp_p
     elif fejl == "andet_id":
         pg.sql(kopi, "UPDATE gendannelse.maerke SET projekt = repeat('a', 20)")
     else:
-        foerst = "NY_ID=xjnvdhajfyrcytatnzos"
+        foerst = "NY_ID=xjnvdhajfyrcytatnzos PGUSER=postgres.xjnvdhajfyrcytatnzos"
     fil = tmp_path / "aendring.sql"
     fil.write_text("DELETE FROM public.note;")
     foer = indhold(pg, kopi)
     for kommando in ["gendan maerk", *SKRIVER]:
-        ud = zsh(pg, hjem, kopi, foerst, kommando.format(fil=fil), ind="1\nen lang ny kode\nen lang ny kode\n")
+        ud = zsh(pg, hjem, kopi, foerst, kommando.format(fil=fil), ind="opdigtet2@example.invalid\n" if "aabn" in kommando else "1\n")
         assert "STOP" in ud and kode(ud) and not ok(ud), (kommando, ud)
+        assert ("STOP FORKERT_PROJEKT" in ud) == (fejl == "gammelt_id"), ud
     assert indhold(pg, kopi) == foer
 
 
