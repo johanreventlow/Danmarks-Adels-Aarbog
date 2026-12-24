@@ -65,7 +65,13 @@ def _tegn(linje: str) -> list[int]:
 _FAELLESLED = frozenset({"og", "eller", "el", "samt", "und", "u", "oder"})
 
 #: En linje, der åbner et nyt afsnit.  Et ord fra linjen før samles aldrig med den; en overskrift over to linjer samles som anden tekst.
-_AFSNIT = re.compile(r"(?:\*\*)?(?:Stam(?:tavle|række)\.|[A-ZÆØÅ]\.|[IVXL]+\.|\w+ Slægtled\.?)(?:\*\*)?|\{k:af .*")
+_AFSNIT = re.compile(r"(?:\*\*)?(?:Stam(?:tavle|række)\.|[A-ZÆØÅ]\.|[IVXL]+\.|[A-ZÆØÅ]\w+ Slægtled\.?)(?:\*\*)?|\{k:af .*")
+
+
+def _slags(linje: str) -> str:
+    """Den skrifttype, hele linjen er sat i (en titel): fed, kursiv, spatieret; ellers ingen."""
+    m = re.fullmatch(r"(\*\*).*\*\*|(\{(?:spk?|k):)[^{}]*\}", linje.strip())
+    return (m[1] or m[2]) if m else ""
 
 
 def _deling(foer: str, efter: str) -> tuple[str, str] | None:
@@ -83,15 +89,18 @@ def _er_orddeling(begyndelse: str, slutning: str) -> bool:
 
 
 def _saml_orddeling(tekst: str, linjer: dict[int, list[int]], behold: frozenset[str], poster: list[dict]) -> list[int]:
-    """Flyt slutningen af hvert delt ord op på linjen før, aldrig ud af en post.  Returnerer de udeladte bindestregers positioner.
+    """Flyt slutningen af hvert delt ord op på linjen før, aldrig ud af en post, og uden for posterne kun mellem linjer med samme
+    skrifttype (en titel hører ikke til prosaen før den).  Returnerer de udeladte bindestregers positioner.
     Foran et stort bogstav eller et ciffer bliver bindestregen: »Slesvig-« + »Holsten«, »1612-« + »13«."""
     post = {nr: i for i, p in enumerate(poster) for nr in range(p["linjenumre"][0], p["linjenumre"][1] + 1)}
-    afsnit = {nr for nr, linje in enumerate(tekst.split("\n"), 1) if _AFSNIT.fullmatch(linje.strip())}
+    trykt = tekst.split("\n")
+    afsnit = {nr for nr, linje in enumerate(trykt, 1) if _AFSNIT.fullmatch(linje.strip())}
     udeladt, numre = [], sorted(nr for nr, p in linjer.items() if p)
     for nr, naeste in reversed(list(zip(numre, numre[1:]))):    # nedefra, så et ord over tre linjer også samles
         foerste, anden = linjer[nr], linjer[naeste]
         deling = _deling("".join(tekst[i] for i in foerste), "".join(tekst[i] for i in anden))
-        if deling is None or post.get(nr) != post.get(naeste) or naeste in afsnit:
+        if deling is None or post.get(nr) != post.get(naeste) or naeste in afsnit \
+                or (nr not in post and _slags(trykt[nr - 1]) != _slags(trykt[naeste - 1])):
             continue
         begyndelse, slutning = deling
         ord_ = re.search(r"[^\W\d_]+(?:-[^\W\d_]+)*-$", begyndelse)
@@ -203,6 +212,21 @@ def postspaend(resultat: dict, poster: list[dict]) -> list[dict]:
     return ud
 
 
+def _ventet_tekst(linjer: list[str], behold: set[str]) -> str:
+    """Postens tekst regnet ud af de trykte linjer alene, uden om positionerne: facit til `_saml_orddeling`."""
+    s = "\n".join(("\0" if _AFSNIT.fullmatch(linje.strip()) else "") + "".join(linje[i] for i in _tegn(linje)) for linje in linjer if linje.strip())
+    i = 0
+    while m := re.compile(r"(\S)-\n(?=\w)").search(s, i):
+        slutning = re.match(r"\w+", s[m.end():])[0]
+        if slutning in _FAELLESLED or m[1].isdigit() != slutning[0].isdigit():
+            i = m.end()
+            continue
+        ord_ = re.search(r"[^\W\d_]*(?:-[^\W\d_]+)*-\Z", s[:m.end() - 1])[0]
+        streg = "" if m[1].isalpha() and slutning[0].islower() and (ord_ + slutning).lower() not in behold else "-"
+        s, i = s[:m.end() - 2] + streg + s[m.end():], m.start()
+    return " ".join(s.replace("\0", "").split())
+
+
 def _kontroller_raekkefoelge(verificeret: str, resultat: dict, poster: list[dict]) -> list[str]:
     """Bogens tegn står i bogens orden, hvert højst én gang, og en post har kun tegn fra sine egne linjer.  Kun et linjeskift må være
     rykket, og kun hen over hele slutningen af et delt ord; en udeladt bindestreg skal have stået midt i det ord."""
@@ -235,7 +259,7 @@ def _kontroller_raekkefoelge(verificeret: str, resultat: dict, poster: list[dict
             if k >= 1 and verificeret[kilde[k]] == "-":
                 sidste = verificeret[kilde[k - 1]]
             slutning = ord_fra(kilde[k + 1], efter, r"\w")
-            fejler |= not streg or slutning in _FAELLESLED or sidste.isdigit() != slutning[:1].isdigit() \
+            fejler |= bool(_AFSNIT.fullmatch(verificeret[i + 1:].split("\n", 1)[0].strip())) or not streg or slutning in _FAELLESLED or sidste.isdigit() != slutning[:1].isdigit() \
                 or (n + 1 < len(kilde) and not verificeret[kilde[n + 1]].isspace())
         if fejler:
             fejl.append(f"LINJESKIFT {i}")
@@ -253,9 +277,11 @@ def _kontroller_raekkefoelge(verificeret: str, resultat: dict, poster: list[dict
             fejl.append(f"ORDDELING {i}")
     linjestart = [0, *(m.end() for m in re.finditer("\n", verificeret))]
     kilde_af = {til + i: fra + i for til, fra, antal in resultat["loeb"] for i in range(antal)}
-    for p in poster:
-        if "linjenumre" not in p:
-            continue
+    trykt = verificeret.split("\n")
+    for p in poster if "samlede_orddelinger" in resultat else ():
+        fra, til = p["linjenumre"]
+        if " ".join(p["raw_text"].split()) != _ventet_tekst([trykt[nr - 1] for nr in range(fra, til + 1) if nr in resultat["linjespan"]], behold):
+            fejl.append(f"ORDDELING_UVENTET {p['adresse']}")
         a, b = linjestart[p["linjenumre"][0] - 1], (linjestart + [len(verificeret)])[p["linjenumre"][1]]
         if any(not a <= kilde_af.get(i, a) < b for i in range(p["char_from"], p["char_to"])):
             fejl.append(f"FREMMED_TEKST {p['adresse']}")

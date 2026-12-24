@@ -189,6 +189,40 @@ def test_en_overskrift_uden_for_posterne_er_uroert(overskrift):
     assert f"Prøve-\n{ren}\n" in r["tekst"] and fejl == []
 
 
+@pytest.mark.parametrize("titel", ["**Prøveslægten.**", "{k:Børn af første Ægteskab:}", "{sp:Den uddøde Linje}", "A."])
+def test_prosa_samles_ikke_med_en_titel(titel):
+    _, r, _, fejl = _delt(f"Slægten er fra Prøve-\n{titel}\n1. Ib.\n", (5, 5))
+    assert "fra Prøve-\n" in r["tekst"] and fejl == []
+
+
+@pytest.mark.parametrize("linjer, ventet", [("Ib. Søn: Tred-\nje Slægtled.\n", "Ib. Søn: Tredje Slægtled."),
+                                            ("Ib. Børn: An-\ndet Slægtled\nI.\n", "Ib. Børn: Andet Slægtled I.")])
+def test_en_delt_henvisning_til_et_led_samles(linjer, ventet):
+    _, _, ud, fejl = _delt(linjer, (3, 2 + linjer.count("\n")))
+    assert ud[0]["raw_text"] == ventet and fejl == []
+
+
+@pytest.mark.parametrize("regel", [lambda *a: False, lambda b, s: True])
+def test_kontrollen_ser_forkert_bindestreg(monkeypatch, regel):
+    """Stregen bliver altid stående, eller den udelades altid: postens tekst er ikke den, linjerne giver."""
+    tekst = "#pdfside 1\n#side 1\nIb, Do-\nrothea og Slesvig-\nHolsten.\n"
+    poster = [{"adresse": "X", "linjenumre": [3, 5], "pdfsider": [1]}]
+    monkeypatch.setattr(ko, "_er_orddeling", regel)
+    r = ko.omform(tekst, behold_bindestreg=[], poster=poster)
+    assert "ORDDELING_UVENTET X" in ko.kontroller(tekst, r, ko.postspaend(r, poster))
+
+
+def test_kontrollen_ser_ord_der_ikke_blev_samlet_og_tabt_ordliste(monkeypatch):
+    tekst = "#pdfside 1\n#side 1\nIb, holsten-\ngottorpsk.\n"
+    poster = [{"adresse": "X", "linjenumre": [3, 4], "pdfsider": [1]}]
+    r = ko.omform(tekst, behold_bindestreg=["holsten-gottorpsk"], poster=poster)
+    assert ko.postspaend(r, poster)[0]["raw_text"] == "Ib, holsten-gottorpsk." and ko.kontroller(tekst, r, ko.postspaend(r, poster)) == []
+    assert ko.kontroller(tekst, {**r, "behold_bindestreg": []}, ko.postspaend(r, poster)) == ["ORDDELING_UVENTET X"]
+    monkeypatch.setattr(ko, "_deling", lambda *a: None)
+    r = ko.omform(tekst, behold_bindestreg=[], poster=poster)
+    assert ko.kontroller(tekst, r, ko.postspaend(r, poster)) == ["ORDDELING_UVENTET X"]
+
+
 def test_en_overskrift_over_to_linjer_samles():
     _, r, _, fejl = _delt("{k:af første Ægteskab med Jo-}\n{k:hanne Prøve:}\n**Greve Prøve-**\n**Tests Børn**\n1. Ib.\n", (7, 7))
     assert "med Johanne\n Prøve:\nGreve Prøve-Tests\n Børn\n" in r["tekst"] and fejl == []
@@ -200,7 +234,7 @@ def test_tekst_fra_naboen_opdages_uden_reglens_hjaelp():
     poster = [{"adresse": "X", "linjenumre": [3, 3], "pdfsider": [1]}]
     r = ko.omform(tekst, behold_bindestreg=[], poster=[{"linjenumre": [3, 4]}])
     ud = ko.postspaend(r, poster)
-    assert ud[0]["raw_text"] == "Ib, i Prøveaf" and ko.kontroller(tekst, r, ud) == ["FREMMED_TEKST X"]
+    assert ud[0]["raw_text"] == "Ib, i Prøveaf" and ko.kontroller(tekst, r, ud) == ["ORDDELING_UVENTET X", "FREMMED_TEKST X"]
 
 
 def _af_kilde(tekst, positioner, udeladt):
