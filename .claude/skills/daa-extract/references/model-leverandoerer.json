@@ -7,6 +7,14 @@
       "antal_tilladte": 90,
       "antal_udelukkede": 6,
       "koersel_godkendt": null
+    },
+    "daa-1929-ahlefeldt": {
+      "leverandoerer": ["anthropic"],
+      "alle_poster": "2026-12-24",
+      "liste_sha256": "a90f519ca476b6b6e324d20d7f5de65c67b5f5c28d1da5903886c0de1919fd33",
+      "antal_tilladte": 1381,
+      "antal_udelukkede": 0,
+      "koersel_godkendt": null
     }
   }
 }
