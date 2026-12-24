@@ -69,17 +69,17 @@ export async function fetchFeedMediaCandidates(
     const relations = await getAll<RawRelation>(() =>
       supabase.from('relation').select('subjekt_id,objekt_id,kvalifikator')
         .eq('subjekt_type', 'person').in('subjekt_id', memberIds)
-        .eq('objekt_type', 'media').eq('rolle', 'afbildet'),
+        .eq('objekt_type', 'media').eq('rolle', 'afbildet').order('id'),
     );
     const mediaIds = [...new Set(relations.map((relation) => relation.objekt_id))];
     if (!mediaIds.length) return out;
 
     const [mediaRows, variants, faktaByMediaId] = await Promise.all([
       getAll<RawMedia>(() =>
-        supabase.from('media').select('id,slags,titel,kunstner,datering,storage_path').in('id', mediaIds),
+        supabase.from('media').select('id,slags,titel,kunstner,datering,storage_path').in('id', mediaIds).order('id'),
       ),
       getAll<RawVariant>(() =>
-        supabase.from('media_variant').select('media_id,storage_path').eq('tier', 'medium').in('media_id', mediaIds),
+        supabase.from('media_variant').select('media_id,storage_path').eq('tier', 'medium').in('media_id', mediaIds).order('id'),
       ),
       fetchMediaFakta(mediaIds),
     ]);
