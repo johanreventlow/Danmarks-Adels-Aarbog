@@ -8,6 +8,7 @@ import type { LivsRaekke, Mistet } from '../leveaar';
 import type { PublicPersonFactRow } from '../personFacts';
 import { erLaesefejl, LAESER_TEKST, laeserVirkning, maalForBedreOplysning, medNyPaastand, sesPaaSiden } from '../redaktionSvar';
 import type { LaeserVirkning, NyPaastand } from '../redaktionSvar';
+import { egneKilderFraSvar, kildeopslagIder } from '../redaktionensOplysning';
 import maalt from './fixtures/laeservirkning.json';
 
 const NY: Udgave = { sourceId: '-56101', label: 'DAA 2018-20', aar: 2018 };
@@ -339,6 +340,29 @@ describe('hvad læserne ser af redaktionens nye oplysning', () => {
   it.each(['DAA 2018-20 s. 4', 'DAA 1939', 'Eksempelbrev', ''])('en kildenote »%s« gør aldrig oplysningen til bogens ord', (note) => {
     expect(linjer([bog()], ret({ kilde: uregistreret(note) }))).toEqual([['1741', ['1747'], false]]);
     expect(virkning([bog()], ret({ kilde: uregistreret(note) }))).toBe('side');
+  });
+  // Den fortrængte påstand: hvad opslaget ville give efter »Gem«, når den ikke længere er valgt.
+  const NOTE = 'DAA 2018-20 s. 4';
+  it.each([
+    ['et navn', 'navn', false], ['et tilnavn', 'tilnavn', false], ['en egen titel', 'titel', false],
+    ['en importeret titel med note om udgaven', 'titel', true], ['et importeret navn', 'navn', true],
+  ])('kildenoterne er dem, opslaget giver bagefter: %s', (_n, type, uforanderlig) => {
+    const foer = [raekke('1', 10, 100, type, { vaerdi_tekst: 'Eksempel', chosen: false }),
+      raekke('1', 10, 101, type, { vaerdi_tekst: 'Prøve', source_id: null, source_label: null })];
+    const slaaOp = (rows: PublicPersonFactRow[]) => egneKilderFraSvar(rows, [
+      { id: 101, uforanderlig, citation: [{ citat_tekst: NOTE, source_id: null }] },
+      { id: 'ny', uforanderlig: false, citation: [{ citat_tekst: 'Eksempelbrev', source_id: null }] }]
+      .filter((a) => kildeopslagIder(rows).includes(String(a.id))));
+    const input = { ...inputAf(foer), ...slaaOp(foer) };
+    expect(input.fritekstKilde).toEqual({ 101: [NOTE] });
+    for (const erstatEgen of uforanderlig ? [false] : [false, true]) {
+      for (const kilde of [uregistreret('Eksempelbrev'), { sourceId: -56102, sideTrykt: '4', bogensOrd: true, note: 'intern' }]) {
+        const efter = medNyPaastand(input, ret({ faktatype: type, vaerdiTekst: 'Ny', dato: null, kilde, erstatEgen }));
+        const rigtigt = { ...efter, ...slaaOp(efter.rows) };
+        expect(efter.fritekstKilde).toEqual(rigtigt.fritekstKilde);
+        for (const u of [NY.sourceId, GL.sourceId, null]) expect(byggUdgaveFakta(efter, u)).toEqual(byggUdgaveFakta(rigtigt, u));
+      }
+    }
   });
   it('fejlede opslaget af de andres kilder, kendes den nye alligevel', () => {
     expect(virkning([bog()], ret({ kilde: uregistreret('Eksempelbrev') }), NY.sourceId, { kildeopslagFejlet: true })).toBe('side');

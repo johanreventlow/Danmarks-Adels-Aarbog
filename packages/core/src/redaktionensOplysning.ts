@@ -26,20 +26,23 @@ export function kildeopslagIder(rows: readonly PublicPersonFactRow[]): string[] 
   return [...new Set(rows.filter(slaasOp).map((r) => String(r.assertion_id)))];
 }
 
+// Kildeteksten til en påstand, der ikke (længere) er valgt, gives kun for redaktørens egne, og aldrig for navnene.
+export const kildetekstUdenValg = (faktatype: string, egen: boolean): boolean => egen && !REDAKTION_UNDTAGET.has(faktatype);
+
 // Egen = redaktørens (uforanderlig = false). Kildetekst gives kun for valgte eller egne påstande, og for navnene kun for
 // valgte (navnelinjerne må ikke skifte). En note på en registreret kilde hører til redaktionen og vises ikke for læserne.
 export function egneKilderFraSvar(rows: readonly PublicPersonFactRow[], raekker: readonly PaastandMedCitationer[])
   : { fritekstKilde: Record<string, string[]>; egneUdenKilde: ReadonlySet<string> } {
   const spurgt = rows.filter(slaasOp);
   const valgte = new Set(spurgt.filter((r) => r.chosen === true).map((r) => String(r.assertion_id)));
-  const navne = new Set(spurgt.filter((r) => REDAKTION_UNDTAGET.has(r.faktatype)).map((r) => String(r.assertion_id)));
+  const typer = new Map(spurgt.map((r) => [String(r.assertion_id), r.faktatype]));
   const fritekstKilde: Record<string, string[]> = {};
   const egneUdenKilde = new Set<string>();
   for (const a of raekker) {
     const id = String(a.id);
     const egen = a.uforanderlig === false;
     if (egen) egneUdenKilde.add(id);
-    if (!valgte.has(id) && (!egen || navne.has(id))) continue;
+    if (!valgte.has(id) && !kildetekstUdenValg(typer.get(id) ?? '', egen)) continue;
     for (const k of a.citation ?? []) {
       if (k.source_id == null && k.citat_tekst?.trim()) (fritekstKilde[id] ??= []).push(k.citat_tekst);
     }

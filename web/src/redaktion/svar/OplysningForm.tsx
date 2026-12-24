@@ -40,11 +40,12 @@ function nyPaastand(m: Skrivemaal, c: Change, kilde: KildeValg): NyPaastand {
     kilde, erstatEgen: m.egen === 'afloeses' };
 }
 
-// Læserne ser redaktionens oplysning, som den er skrevet, så »3. juni s.å.« må ikke gemmes. Et tomt datofelt beholder den gamle dato.
-function harRelativDato(m: Skrivemaal, vaerdi: string, dato: string): boolean {
-  if (REDAKTION_UNDTAGET.has(m.faktatype)) return false; // »S. A.« kan være initialer
-  const sendt = harEgetDatofelt(m.felt, erSkilt(m)) ? dato.trim() || (m.gammel?.date_raw ?? '') : '';
-  return erRelativDato(vaerdi) || erRelativDato(sendt);
+// Læserne ser redaktionens oplysning, som den er skrevet, så et nyt »3. juni s.å.« må ikke gemmes. Bogens egne ord skrives
+// ordret, og et urørt felt er bogens dato (et tomt datofelt beholder den).
+function harRelativDato(m: Skrivemaal, k: Kladde): boolean {
+  if (REDAKTION_UNDTAGET.has(m.faktatype) || k.kilde.bogensOrd === true) return false; // et navns »S. A.« kan være initialer
+  return (k.vaerdi !== k.start.vaerdi && erRelativDato(k.vaerdi))
+    || (harEgetDatofelt(m.felt, erSkilt(m)) && k.dato !== k.start.dato && erRelativDato(k.dato));
 }
 
 const afloest = (svar: unknown): boolean | undefined => (svar as { erstattet?: boolean } | null | undefined)?.erstattet;
@@ -113,7 +114,7 @@ export function OplysningForm(p: SideProps & {
     nulstil: () => setKladde((k) => k && { ...k, ...k.start, kilde: TOM_KILDE }) });
 
   const spaerret = aktuel ? p.spaerretKilde?.(aktuel.kilde, { vaerdi: aktuel.vaerdi, dato: egetDatofelt ? aktuel.dato : '' }) ?? null : null;
-  const relativ = aktuel !== null && maal !== null && harRelativDato(maal, aktuel.vaerdi, aktuel.dato);
+  const relativ = aktuel !== null && maal !== null && harRelativDato(maal, aktuel);
   const klar = aktuel !== null && !relativ && aktuel.vaerdi.trim() !== '' && kildeErUdfyldt(aktuel.kilde, kontrakt.sources) && spaerret === null;
   const { vaerdi, dato, kilde } = aktuel ?? { vaerdi: '', dato: '', kilde: TOM_KILDE };
   const aftryk = maal?.aftryk;
@@ -178,7 +179,7 @@ export function OplysningForm(p: SideProps & {
             {egetDatofelt && felt('Dato', dato, (v) => saet({ dato: v }), DATE_FELT.has(maal.felt) ? 'Dato, som kilden skriver den' : 'Dato, som kilden skriver den — valgfri')}
             <DatoHint felt={maal.felt} vaerdi={vaerdi} dato={dato} skilt={skilt}
               gammel={maal.gammel ? { dateRaw: maal.gammel.date_raw, min: maal.gammel.date_min, max: maal.gammel.date_max } : undefined} />
-            {relativ && erAendret(aktuel) && <p role="alert" style={{ margin: '6px 0 0', color: T.danger }}>Skriv hele datoen, fx 3. juni 1747.</p>}
+            {relativ && <p role="alert" style={{ margin: '6px 0 0', color: T.danger }}>Skriv hele datoen, fx 3. juni 1747.</p>}
             <KildeFelt personkilde sources={kontrakt.sources} kildelisteFejl={kontrakt.kildelisteFejl} vaerdi={kilde} fejl={kildeFejl} dryRun={kontrakt.dryRun}
               onChange={(k) => { setKildeFejl(null); if (!p.vedKilde?.(k, { vaerdi, dato: egetDatofelt ? dato : '' })) saet({ kilde: k }); }} />
           </fieldset>

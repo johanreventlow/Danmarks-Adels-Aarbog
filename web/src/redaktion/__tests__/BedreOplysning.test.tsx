@@ -586,17 +586,50 @@ describe('relativ_dato_afvises', () => {
     expect(panel().queryByText(HELE)).toBeNull();
     expect(kanGemme()).toBe(true);
   });
-  test('i sit eget datofelt, også når bogens dato står urørt eller feltet tømmes, så den beholdes', async () => {
-    vis([dato(NY, 'begravelse', '29. s.m.', 900206, { vaerdi_tekst: 'Eksempel Kirke', date_min: null, date_max: null })]);
+  const BEGRAVET = dato(NY, 'begravelse', '29. s.m.', 900206, { vaerdi_tekst: 'Eksempel Kirke', date_min: null, date_max: null });
+  const somBogensOrd = () => { // DAA 1939's egne ord; den står ikke selv med oplysningen
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '7' } });
+    fireEvent.click(panel().getByRole('radio', { name: 'Bogen siger dette (rettet læsning)' }));
+  };
+  const somVurdering = () => {
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '7' } });
+    fireEvent.click(panel().getByRole('radio', { name: 'Min vurdering, med henvisning til bogen' }));
+  };
+  // De fire kombinationer: kun en ny relativ dato, der ikke er bogens egne ord, afvises.
+  test.each([
+    ['bogens ord, urørt dato', somBogensOrd, null, true], ['bogens ord, ny relativ dato', somBogensOrd, '3. juni s.å.', true],
+    ['ikke bogens ord, urørt dato', somVurdering, null, true], ['ikke bogens ord, ny relativ dato', somVurdering, '3. juni s.å.', false],
+    ['note, urørt dato', note, null, true], ['note, ny relativ dato', note, '3. juni s.å.', false],
+  ] as [string, () => void, string | null, boolean][])('i sit eget datofelt: %s', async (_n, kilde, nyDato, kan) => {
+    vis([BEGRAVET]);
     await bedre('Begravet');
-    expect(panel().queryByText(HELE)).toBeNull(); // intet er skrevet endnu
+    saet('Oplysning', 'Eksempelkapellet');
+    if (nyDato) saet('Dato', nyDato);
+    kilde();
+    expect(kanGemme()).toBe(kan);
+    expect(panel().queryByText(HELE) === null).toBe(kan);
+  });
+  test('et tømt datofelt beholder den gamle dato, så den er urørt', async () => {
+    vis([BEGRAVET]);
+    await bedre('Begravet');
     saet('Oplysning', 'Eksempelkapellet');
     note();
-    expect(panel().getByText(HELE)).toBeTruthy();
     saet('Dato', '');
-    expect(kanGemme()).toBe(false);
-    saet('Dato', '29. juni 1747');
+    expect(panel().queryByText(HELE)).toBeNull();
     expect(kanGemme()).toBe(true);
+  });
+  test('i et rent datofelt: bogens »s.å.« med ny kilde er urørt; skrevet som bogens ord kan den gemmes ordret', async () => {
+    vis([dato(NY, 'død', '3. juni s.å.', 900201, { date_min: null, date_max: null })]);
+    await bedre('Død');
+    note();
+    expect(panel().queryByText(HELE)).toBeNull();
+    expect(kanGemme()).toBe(true);
+    saet('Oplysning', '4. juni s.å.');
+    expect(kanGemme()).toBe(false);
+    somBogensOrd();
+    expect(kanGemme()).toBe(true);
+    await klikGem();
+    expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_date_raw: '4. juni s.å.' });
   });
   test('også i »Tilføj«; et tilnavn er ikke en dato', async () => {
     vis([DOED]);
@@ -754,11 +787,28 @@ describe('hvad læserne ser', () => {
     ['navnet', [tekst(NY, 'navn', 'Henrik', 900210)], liv(), ny('navn', { slags: 'ret', factId: '900210', vaerdiTekst: 'Henrik' }), SAMME],
     ['valgt, men læserne ser bogens ord', [tekst(NY, 'tilnavn', 'den lange', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'den korte', 900212, { assertion_id: 900399, ...redaktoerens })],
       liv(), ny('tilnavn', { slags: 'ret', factId: '900212', vaerdiTekst: 'den korte', erstatEgen: true }), LAESER_TEKST.ikke],
-    // Den gamle bliver til et »andet udsagn«, så nu ser læserne værdien.
-    ['valgt, men læserne så bogens ord, og den gamle bliver stående', [tekst(NY, 'tilnavn', 'den lange', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'den korte', 900212, { assertion_id: 900399, ...redaktoerens })],
+    // Redaktørens gamle bærer DAA 1939's egne ord, og dem sletter databasen aldrig: den bliver til et »andet udsagn«, så nu ser læserne værdien.
+    ['valgt, men læserne så bogens ord, og den gamle bliver stående', [tekst(NY, 'tilnavn', 'den lange', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'den korte', 900212, { assertion_id: 900399, source_id: 7, source_label: 'DAA 1939' })],
       liv(), ny('tilnavn', { slags: 'ret', factId: '900212', vaerdiTekst: 'den korte' }), LAESER_TEKST.side],
   ] as [string, PublicPersonFactRow[], LivsRaekke[], Parameters<typeof svarTekst>[0], string][])('uændret værdi, %s', (_n, rows, raekker, p, forventet) => {
     expect(svarTekst(p, g(rows, raekker), navn)).toEqual({ kanSes: true, tekst: forventet, mistet: [] });
+  });
+  const ALLEREDE = 'Læserne ser den allerede på siden';
+  test('værdien står på siden i forvejen, og siden ændres ikke: »allerede«', () => {
+    // Redaktionens skjulte tilnavn på den ældre række byttes ud med det, den nyeste bog selv står med.
+    const foer = [tekst(NY, 'tilnavn', 'den lange', 900240), tekst(GAMMEL, 'tilnavn', 'den korte', 900241, { chosen: false }),
+      tekst(GAMMEL, 'tilnavn', 'den røde', 900241, { assertion_id: 900399, ...redaktoerens })];
+    const p = ny('tilnavn', { slags: 'ret', personId: GAMMEL, factId: '900241', vaerdiTekst: 'den lange', erstatEgen: true, kilde: { sourceId: 900011, sideTrykt: '3', bogensOrd: null, note: '' } });
+    expect(svarTekst(p, g(foer), navn).tekst).toBe(ALLEREDE);
+    expect(svarTekst({ ...p, vaerdiTekst: 'den sorte' }, g(foer), navn).tekst).not.toBe(ALLEREDE);
+    // sætter svaret den selv på siden, er »allerede« forkert
+    expect(svarTekst(ny('dekoration', { vaerdiTekst: 'Prøveordenen' }), g(foer), navn).tekst).toBe(LAESER_TEKST.side);
+  });
+  test('en vist kilde forsvinder: »ingen forskel« er forkert, også når værdierne er de samme', () => {
+    // Redaktionens tilnavn siger det samme som bogens og står med sin note; det nye er skjult, og noten er væk.
+    const foer = [tekst(NY, 'tilnavn', 'den lange', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'den lange', 900212, { assertion_id: 900399, ...redaktoerens })];
+    const p = ny('tilnavn', { slags: 'ret', factId: '900212', vaerdiTekst: 'den korte', erstatEgen: true });
+    expect(svarTekst(p, g(foer, liv(), undefined, { fritekstKilde: { 900399: ['DAA 2018-20 s. 4'] } }), navn).tekst).toMatch(/^Læserne ser den ikke/);
   });
   test('uændret værdi, som læserne kun ser i en ældre udgave: samme sætning', () => {
     // Skrevet som den nyeste bogs egne ord på 1939-rækken: den er ikke redaktionens og ses kun, når DAA 1939 vælges.

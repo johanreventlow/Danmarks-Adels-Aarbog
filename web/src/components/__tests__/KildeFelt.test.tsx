@@ -164,9 +164,9 @@ describe('kildefelt_siger_offentlig', () => {
     vis({ personkilde: true });
     expect(screen.getByLabelText(UDEN_KILDE)).toBeTruthy();
   });
-  it('med valgt kilde er noten kun for redaktionen', () => {
+  it('med valgt kilde vises noten ikke på siden, men den er ikke fortrolig', () => {
     vis({ personkilde: true, vaerdi: { ...TOM_KILDE, sourceId: 2 } });
-    expect(screen.getByLabelText('Note (kun for redaktionen at se)')).toBeTruthy();
+    expect(screen.getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
     expect(screen.queryByText(/Kilden kan ses af læserne/)).toBeNull();
   });
   it('andre kildefelter (familiens fakta) er uændrede', () => {

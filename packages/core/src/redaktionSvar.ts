@@ -5,6 +5,7 @@ import { byggUdgaveFakta } from './editionFacts';
 import type { Udgave, UdgaveFaktaInput } from './editionFacts';
 import type { RedaktionsLinje, Rettemaal } from './redaktionsLinjer';
 import { leveaarVirkning } from './leveaar';
+import { kildetekstUdenValg } from './redaktionensOplysning';
 import type { LivsRaekke, Mistet } from './leveaar';
 import type { PublicPersonFactRow } from './personFacts';
 
@@ -129,12 +130,18 @@ export function medNyPaastand(input: UdgaveFaktaInput, ny: NyPaastand): UdgaveFa
   const rows = input.rows
     .filter((r) => !(paaFaktum(r) && gammelId !== undefined && r.assertion_id === gammelId))
     .map((r) => (paaFaktum(r) ? { ...r, chosen: false } : r));
-  const efter = { ...input, rows: [...rows, raekke] };
+  // Den fortrængte påstand er ikke længere valgt: den beholder kun sin kildetekst, hvis opslaget også giver den bagefter.
+  const fritekstKilde = { ...input.fritekstKilde };
+  for (const r of input.rows) {
+    const id = String(r.assertion_id);
+    if (paaFaktum(r) && (r.assertion_id === gammelId || !kildetekstUdenValg(r.faktatype, input.egneUdenKilde?.has(id) ?? false))) delete fritekstKilde[id];
+  }
+  const efter = { ...input, rows: [...rows, raekke], fritekstKilde };
   if (ny.kilde.sourceId != null) return efter;
   // uden en registreret kilde: det samme, som opslaget af redaktørens egne påstande giver bagefter (egneKilderFraSvar)
   return {
     ...efter, egneUdenKilde: new Set([...(input.egneUdenKilde ?? []), NY_ID]),
-    fritekstKilde: ny.kilde.note.trim() ? { ...input.fritekstKilde, [NY_ID]: [ny.kilde.note] } : input.fritekstKilde,
+    fritekstKilde: ny.kilde.note.trim() ? { ...fritekstKilde, [NY_ID]: [ny.kilde.note] } : fritekstKilde,
   };
 }
 

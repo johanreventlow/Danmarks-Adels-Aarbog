@@ -158,6 +158,9 @@ const udenKilder = (v: UdgaveFaktaVisning) =>
   JSON.stringify({ ...v, linjer: v.linjer.map((l) => ({ ...l, andre: l.andre.filter((a) => a.value !== l.vaerdi && !l.redaktionens?.some((x) => x.vaerdi === a.value)) })) },
     (k: string, x: unknown) => (k === 'erRedaktionens' ? true : k === 'noegle' || k === 'assertionId' || k === 'kilder' || k === 'source' ? undefined : x));
 
+// Alt, læserne ser i listen, også kilderne; kun id'erne er udeladt.
+const medKilder = (v: UdgaveFaktaVisning) => JSON.stringify(v, (k: string, x: unknown) => (k === 'noegle' || k === 'assertionId' ? undefined : x));
+
 // Værdierne i listen, også dem, der kun står som et andet udsagn, i en note eller som redaktionens oplysning.
 const vaerdierI = (v: UdgaveFaktaVisning): [faktatype: string, vaerdi: string][] => [
   ...v.linjer.flatMap((l) => [l.vaerdi, l.valgtNavn?.vaerdi, ...(l.redaktionens ?? []).map((x) => x.vaerdi), ...l.andre.map((x) => x.value), ...l.noter.flatMap((n) => (n.art === 'skriver' ? n.vaerdier : []))]
@@ -172,6 +175,7 @@ function staarIListen(r: Raekke, input: UdgaveFaktaInput, udgave: string | null)
 }
 
 const SAMME = 'Læserne ser den samme oplysning som før.';
+const ALLEREDE = 'Læserne ser den allerede på siden';
 // Ny kilde, men samme tekst og dato som den valgte påstand?
 function sammeSomValgt(ny: NyPaastand, valgt: Raekke): boolean {
   if ((ny.vaerdiTekst ?? '').trim() !== (valgt.vaerdi_tekst ?? valgt.date_raw ?? '').trim()) return false;
@@ -280,6 +284,8 @@ export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: 
   const aarene = udenRaekke ? null : nyILeveaarene(nyRaekke, efter, g);
   let virkning: LaeserVirkning = udenRaekke ? 'ikke' : svar.virkning;
   if (nySes(g.standard) || (samme && staarStadig(g.standard))) virkning = ogsaaPaaSiden(virkning);
+  // Svaret ændrer intet ved, hvor den ses: værdien stod på siden i forvejen, fx fra en anden bog.
+  const allerede = svar.virkning === 'ikke' && staarIListen(nyRaekke, g.input, g.standard);
   if (aarene === 'ja' && virkning === 'side') virkning = 'side-og-leveaar';
   if (virkning === 'ikke' && (aarene === 'ja' || (aarene === 'maaske' && samme))) virkning = aarene === 'ja' ? 'leveaar' : 'leveaar-maaske';
   // Ses den i en anden udgave end den, siden åbner på, er »ingen forskel« forkert (samme sætning som på linjen bagefter).
@@ -294,9 +300,10 @@ export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: 
   const vaek = (u: string | null) => gammelSes(u) && !nySes(u) && !staarStadig(u);
   const vaekI = g.udgaver.filter((u) => u.sourceId !== g.standard && vaek(u.sourceId)).map((u) => u.label);
   const hvor = vaek(g.standard) ? ' på siden' : vaekI.length ? `, når de vælger ${vaekI.join(' eller ')}` : null;
-  // Læserne ser ikke den nye, men siden er en anden: så er der en forskel (fx at redaktionens tidligere oplysning er væk).
-  const forskel = virkning === 'ikke' && !(sammeLister && (samme || !stodOeverst));
-  const grundtekst = andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : forskel ? 'Læserne ser den ikke' : LAESER_TEKST[virkning];
+  // Læserne ser ikke den nye, men siden er en anden: så er der en forskel (fx at redaktionens tidligere oplysning eller dens kilde er væk).
+  const forskel = virkning === 'ikke' && !((samme || !stodOeverst) && alleUdgaver.every((u) => medKilder(listen(g.input, u)) === medKilder(listen(efter, u))));
+  const grundtekst = andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : forskel ? 'Læserne ser den ikke'
+    : virkning === 'side' && allerede ? ALLEREDE : LAESER_TEKST[virkning];
   const tekst = uaendret ? SAMME : hvor === null ? grundtekst
     : samme && virkning === 'ikke' && !andre.length ? `Læserne ser den ikke længere${hvor}`
       : `${grundtekst}. De ser ${samme ? 'den ikke længere' : 'ikke længere den tidligere'} blandt oplysningerne${hvor}`;

@@ -579,12 +579,12 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     expect(sendt()).toMatchObject({ art: 'markerForaeldreUkendt', kildeSourceId: BOG, kildeSideTrykt: '97', kildeBogensOrd: true, kildeFritekst: 'nr. 5' });
   });
 
-  test('kildefelt_siger_offentlig: noten uden bog ses af læserne, med bog kun af redaktionen', async () => {
+  test('kildefelt_siger_offentlig: noten uden bog ses af læserne, med bog vises den ikke på siden', async () => {
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering({ kilde: null, kildeSourceId: null, kildeSideTrykt: null, kildeKvalitet: null }));
     const g = await fu();
     expect(within(g).getByLabelText('Note (Kilden kan ses af læserne — ingen interne bemærkninger)')).toBeTruthy();
     vaelgBog(g);
-    expect(within(g).getByLabelText('Note (kun for redaktionen at se)')).toBeTruthy();
+    expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
   });
 
   test('en fritekst-markering forudfylder noten', async () => {
@@ -720,11 +720,11 @@ describe('Redaktion — »Forstået som …« under datoen', () => {
 });
 
 describe('Redaktion — kildefelt_siger_offentlig (#552)', () => {
-  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefeltet (%s): læserne ser noten uden bog, kun redaktionen med bog', async (_art, i) => {
+  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefeltet (%s): læserne ser noten uden bog; med bog vises den ikke på siden', async (_art, i) => {
     const g = await aabn(FORMULARER[i]);
     vaelgBog(g, 0);
     expect(within(g).getByLabelText('Note (Kilden kan ses af læserne — ingen interne bemærkninger)')).toBeTruthy();
     vaelgBog(g);
-    expect(within(g).getByLabelText('Note (kun for redaktionen at se)')).toBeTruthy();
+    expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
   });
 });
