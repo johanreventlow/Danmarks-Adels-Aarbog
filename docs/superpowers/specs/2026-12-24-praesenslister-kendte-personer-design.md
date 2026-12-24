@@ -67,6 +67,7 @@ En ægtefælle uden egen post bindes i dag kun, når alle vedkommendes vielser e
 | Modstrid | Det samme, på det faktum, værdien strider mod. Kortet afgør, om en redaktør bagefter vælger om | Konklusionen |
 | Nyt (intet faktum af typen) | Faktum, påstand, kildehenvisning og konklusion | |
 | Ændret (stilling, titel) | Et **nyt** faktum med egen konklusion | Det gamle faktum |
+| Bekræftet, men kun i stamtavlens prosa | Som »nyt«: der er intet faktum at lægge påstanden på | Prosaen |
 
 - **Faktummet må ikke vælges af `person_visnings_fakt`.** En person kan have flere titler, og funktionen giver altid adelstitlen; en bekræftet »kammerherre« ville
   blive lagt på »greve«. Passer flere fakta, bliver det et kort.
@@ -76,6 +77,8 @@ En ægtefælle uden egen post bindes i dag kun, når alle vedkommendes vielser e
 - **Udgaven skrives aldrig i datofelterne.** Ellers bliver bogens udgivelsesår til titlens dato i appen og til »nævnt«-år for en person uden livsdatoer.
 - **Sporet til kildeposten** er en accepteret fortolkning og en række i `interpretation_promotion`, som for 7b's fakta. Der er regler for navn, titel, fødsel og død,
   men ingen for stilling (`person.occupation`); den skal oprettes. Listernes stillinger bliver faktatypen `erhverv`.
+- **Udfaldet beregnes mod databasens fakta**, ikke kun mod udtrækket. Indlæsningen af stamtavlen lod `erhverv` blive i prosaen, og nogle stillinger ligger som `titel`.
+  En stilling prøves derfor mod både `erhverv` og `titel`, før den regnes som ny; ellers står den der to gange.
 
 **Visningen kan skifte, selv om ingen konklusion ændres:** et nyt navn, en ny titel eller en ny dato slår igennem i `person.visning_*`. Arket skal derfor vise hver
 visning, der vil skifte, før og efter. En ny adelstitel er altid et kort, for den fortrænger en almindelig titel, men ikke en ældre adelstitel.
@@ -121,10 +124,12 @@ det ender i `skrevet` og kan kun fortrydes. Fortrydelse fra `skrevet` er allered
   (`public_person_facts`, `public_family_sources`, `public_person_kreds`), som går uden om tabellernes regler. Antallet må kun vokse med det, arket forudsiger for
   afdøde. For nulevende skal det være 0.
 - **Den ordrette post kan ikke slettes i dag.** Den ligger i `private`, uden adgang for klienter, men personsletningen lader »bogens lag« stå. Beder en nulevende om at blive
-  slettet, bliver posten liggende. Teksten står også i importens godkendelse (`reimport_authorization.authorized_elements`). For døde er det et bevidst valg; for nulevende er
+  slettet, bliver posten liggende. Teksten står også i importens godkendelse (`reimport_authorization.authorized_elements`) og i hændelsen, der skrev den (`reimport_event.payload`),
+  som ikke peger på nogen person og derfor ikke findes af sletningen. For døde er det et bevidst valg; for nulevende er
   det et hul i invariant 8.
 
-**Krav før den første post om en nulevende skrives:** personsletningen udvides, så den kan fjerne eller overskrive den ordrette tekst begge steder. En post kan nævne flere
+**Krav før den første post om en nulevende skrives:** personsletningen udvides, så den kan fjerne eller overskrive den ordrette tekst alle steder, også i de
+underordnede rækker i bogens lag (forekomst, observation, omtale). En post kan nævne flere
 personer (ægtefælle, forældre), så der skal en regel for, hvad der bliver stående om de andre. Det er en egen databaseændring med egen spec og prøve. Alternativet er slet ikke at gemme
 den ordrette post om nulevende, men så kan påstanden ikke føres tilbage til bogens linje, og kæden tager den ikke imod.
 
