@@ -162,6 +162,8 @@ def test_orddeling_samles_kun_naar_det_vaelges():
     ("Ib, i Kronborg-\nTest.\nNy linje.\n", [(3, 4)], ["Ib, i Kronborg-Test."]),
     ("Ib, Kaptajn 1612-\ngift.\n", [(3, 4)], ["Ib, Kaptajn 1612- gift."]),
     ("Ib, Konferens-\nu. Hofraad.\n", [(3, 4)], ["Ib, Konferens- u. Hofraad."]),
+    ("Ib, i Do{sp:-}\nrothea.\n", [(3, 4)], ["Ib, i Dorothea."]),
+    ("Ib, i Prøve-\n{k:af andet Ægteskab:}\n", [(3, 4)], ["Ib, i Prøve- af andet Ægteskab:"]),
     ("Ib, {sp:Ka-}\n{k:ro-}\n**{sp:line}** Test.\n", [(3, 5)], ["Ib, Karoline Test."]),
 ])
 def test_graenser_og_regel(linjer, spaend, tekster):
@@ -178,6 +180,27 @@ def test_sidste_ord_alene_paa_naeste_side(planche):
     ud = ko.postspaend(r, poster)
     assert ud[0]["raw_text"] == "Per, død i Prøvestad." and ud[0]["pdfsider"] == [1, 1]
     assert ko.kontroller(tekst, r, ud) == []
+
+
+@pytest.mark.parametrize("overskrift", ["**Stamtavle.**", "II.", "Tredje Slægtled.", "{k:af første Ægteskab med N. N.:}"])
+def test_en_overskrift_uden_for_posterne_er_uroert(overskrift):
+    _, r, _, fejl = _delt(f"Slægten er fra Prøve-\n{overskrift}\n1. Ib.\n", (5, 5))
+    ren = overskrift.strip("*").removeprefix("{k:").removesuffix("}")
+    assert f"Prøve-\n{ren}\n" in r["tekst"] and fejl == []
+
+
+def test_en_overskrift_over_to_linjer_samles():
+    _, r, _, fejl = _delt("{k:af første Ægteskab med Jo-}\n{k:hanne Prøve:}\n**Greve Prøve-**\n**Tests Børn**\n1. Ib.\n", (7, 7))
+    assert "med Johanne\n Prøve:\nGreve Prøve-Tests\n Børn\n" in r["tekst"] and fejl == []
+
+
+def test_tekst_fra_naboen_opdages_uden_reglens_hjaelp():
+    """Som om reglen ikke kendte postgrænserne: kontrollen skal selv se, at posten har fået overskriftens ord."""
+    tekst = "#pdfside 1\n#side 1\nIb, i Prøve-\naf andet Ægteskab:\n"
+    poster = [{"adresse": "X", "linjenumre": [3, 3], "pdfsider": [1]}]
+    r = ko.omform(tekst, behold_bindestreg=[], poster=[{"linjenumre": [3, 4]}])
+    ud = ko.postspaend(r, poster)
+    assert ud[0]["raw_text"] == "Ib, i Prøveaf" and ko.kontroller(tekst, r, ud) == ["FREMMED_TEKST X"]
 
 
 def _af_kilde(tekst, positioner, udeladt):
@@ -207,6 +230,23 @@ def test_kontrollen_regner_reglen_efter(linjer, skade):
     }[skade]
     fejl = ko.kontroller(tekst, _af_kilde(tekst, positioner, udeladt), [])
     assert (fejl == []) == (skade == "udeladt" and ok_udeladt), fejl
+
+
+@pytest.mark.parametrize("linjer, flyttet, streg_med, behold", [
+    ("Do-\nrothea x\n", 3, False, []),                                  # linjeskiftet midt i ordet
+    ("Konferens-\nog x\n", 1, False, []),
+    ("Konferens-\nog x\n", 2, True, []),                                # samlet, hvor reglen siger nej
+    ("1922-\nAnden x\n", 5, True, []),
+    ("holsten-\ngottorpsk x\n", 9, False, ["holsten-gottorpsk"]),       # listens ord mistede bindestregen
+])
+def test_halvt_flyttet_ord_opdages(linjer, flyttet, streg_med, behold):
+    tekst = "#pdfside 1\n#side 1\n" + linjer
+    a = tekst.index(linjer)
+    streg, skift = a + linjer.index("-"), a + linjer.index("\n")
+    positioner = [*range(a, streg), *([streg] if streg_med else []), *range(skift + 1, skift + 1 + flyttet), skift,
+                  *range(skift + 1 + flyttet, len(tekst))]
+    r = {**_af_kilde(tekst, positioner, [] if streg_med else [streg]), "behold_bindestreg": behold}
+    assert ko.kontroller(tekst, r, []) != []
 
 
 def test_ord_flyttet_uden_bindestreg_opdages():
