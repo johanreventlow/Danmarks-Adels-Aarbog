@@ -148,7 +148,7 @@ export type UdgaveFaktaLinje = {
   // ikke allerede står i værdien; aldrig på dæmpede linjer, tomme linjer eller linjer, hvor stedet selv er værdien.
   sted?: string;
   redaktionens?: RedaktionensOplysning[]; // #552: vises under linjen; `vaerdi` er stadig bogens
-  erRedaktionens?: RedaktionensKilde; // #552: linjens egen værdi er redaktionens
+  erRedaktionens?: RedaktionensKilde[]; // #552: linjens egen værdi er redaktionens; alle dens kilder, aldrig tom
 };
 export type KunIUdgave = {
   udgave: Udgave; faktatype: string; vaerdier: string[]; steder?: (string | null)[]; redaktionens?: RedaktionensOplysning[];
@@ -1209,53 +1209,75 @@ function haegtRedaktionensPaa(input: UdgaveFaktaInput, valgt: string | null, op:
   const oplysninger = [...raa.values()].filter((f) => f.redaktionen).sort(efterPaastand);
   if (!oplysninger.length) return { linjer: op.linjer, kunI };
 
-  const linjer = [...op.linjer];
   const har = (l: Linje, factId: string) => l.fakta.some((f) => f.factId === factId);
   // viser faktummet selv oplysningen (og ikke bogens ord)?
   const viserDen = (f: FaktumVisning) => f.redaktionen != null && f.vistAssertionId === f.valgtAssertionId;
-  for (const l of linjer) {
+  for (const l of op.linjer) {
     const egne = l.fakta.map((f) => raa.get(f.factId)!);
     // en optaget markeret post har samme værdi i bogen, så linjen er også bogens
     if (l.optagneIder.length || !egne.every(viserDen)) continue;
-    l.vaerdi = egne[0].vaerdi; // som den er skrevet, også når datoen er relativ
-    l.erRedaktionens = oplysninger.find((f) => har(l, f.factId))!.redaktionen!.kilder[0];
+    // som den er skrevet; en relativ dato vises kun, når ingen af linjens fakta har den hele
+    l.vaerdi = (egne.find((f) => !uopløstRelativ(f.faktatype, f.vaerdi)) ?? egne[0]).vaerdi;
+    l.erRedaktionens = unikkeKilder(oplysninger.filter((f) => har(l, f.factId)).flatMap((f) => f.redaktionen!.kilder));
   }
 
+  const ens = (f: FaktumVisning, vaerdi: string) => faktaVaerdierEns(f.faktatype, vaerdi, f.valgtForm!.vaerdi);
+  const flet = (kilder: RedaktionensKilde[], f: FaktumVisning) => unikkeKilder([...kilder, ...f.redaktionen!.kilder]);
   const laegTil = (liste: RedaktionensOplysning[], f: FaktumVisning, ved?: string) => {
-    const ens = liste.find((x) => x.ved === ved && faktaVaerdierEns(f.faktatype, x.vaerdi, f.valgtForm!.vaerdi));
-    if (ens) ens.kilder = unikkeKilder([...ens.kilder, ...f.redaktionen!.kilder]);
+    const kendt = liste.find((x) => x.ved === ved && ens(f, x.vaerdi));
+    if (kendt) kendt.kilder = flet(kendt.kilder, f);
     else liste.push({ vaerdi: f.valgtForm!.vaerdi, kilder: f.redaktionen!.kilder, ...(ved != null ? { ved } : {}) });
   };
-  const giver = (rolle: AndenUdgave['rolle'], factId: string) => linjer.find((l) =>
+  const giver = (rolle: AndenUdgave['rolle'], factId: string) => op.linjer.find((l) =>
     op.andre.get(l)?.some((a) => a.rolle === rolle && a.medlemmer.some((x) => x.factId === factId)));
 
+  // Værter søges kun blandt de færdige linjer og »Kun i …«; oplysninger uden vært får deres egen linje bagefter.
+  const udenVaert: FaktumVisning[] = [];
   for (const f of oplysninger) {
-    const t = f.faktatype, vaerdi = f.valgtForm!.vaerdi;
     // et foldet faktum har samme vært som det, der dækkede det
     const vedFaktum = op.foldet.get(f.factId) ?? f.factId;
-    const egen = linjer.find((l) => har(l, vedFaktum) || l.optagneIder.includes(vedFaktum));
-    // linjen er selv oplysningen, eller faktummets egen værdi i bogen er den samme (linjens kan være opløst)
-    if (egen && (viserDen(f) || faktaVaerdierEns(t, f.vaerdi, vaerdi))) continue;
+    const egen = op.linjer.find((l) => har(l, vedFaktum) || l.optagneIder.includes(vedFaktum));
+    if (egen && viserDen(f)) continue; // linjen er selv oplysningen
+    // faktummets egen tekst i bogen er den samme; linjens og postens værdi kan være opløst
+    const somBogen = ens(f, f.vaerdi);
     // »enig« går forud for »skriver«: dér viser linjen faktummets egen værdi
-    const vaert = egen ?? linjer.find((l) => l.noteIder.includes(vedFaktum)) ?? giver('enig', vedFaktum) ?? giver('skriver', vedFaktum)
-      ?? (EN_BEGIVENHED.has(t) ? linjer.find((l) => l.faktatype === t && !l.daempet) : undefined);
-    if (vaert) {
-      if (!faktaVaerdierEns(t, vaert.vaerdi, vaerdi)) laegTil(vaert.redaktionens ??= [], f);
-      continue;
-    }
+    const enig = giver('enig', vedFaktum);
+    const afTypen = EN_BEGIVENHED.has(f.faktatype) ? op.linjer.filter((l) => l.faktatype === f.faktatype && !l.daempet) : [];
     const post = op.kunI.flatMap((k) => k.poster.map((p) => ({ k, p }))).find(({ p }) => p.medlemmer.some((x) => x.factId === vedFaktum));
-    if (post) {
+    // bogens ord går forud: en linje, der selv er redaktionens, er kun vært, når bogen intet har
+    const vaert = egen ?? op.linjer.find((l) => l.noteIder.includes(vedFaktum)) ?? enig ?? giver('skriver', vedFaktum)
+      ?? afTypen.find((l) => !l.erRedaktionens) ?? (post ? undefined : afTypen[0]);
+    if (vaert) {
+      if (somBogen && (vaert === egen || vaert === enig)) continue;
+      if (!ens(f, vaert.vaerdi)) laegTil(vaert.redaktionens ??= [], f);
+      else if (vaert.erRedaktionens) vaert.erRedaktionens = flet(vaert.erRedaktionens, f);
+    } else if (post) {
       const { k, p } = post;
-      if (faktaVaerdierEns(t, p.vaerdi, vaerdi)) continue;
-      const liste = kunI.get(k) ?? kunI.set(k, []).get(k)!;
-      laegTil(liste, f, k.poster.length > 1 ? p.vaerdi : undefined);
+      if (somBogen || ens(f, p.vaerdi)) continue;
+      laegTil(kunI.get(k) ?? kunI.set(k, []).get(k)!, f, k.poster.length > 1 ? p.vaerdi : undefined);
+    } else udenVaert.push(f);
+  }
+
+  const linjer = [...op.linjer];
+  for (const f of udenVaert) {
+    const t = f.faktatype;
+    const afTypen = linjer.filter((l) => l.faktatype === t && !l.daempet);
+    // vises værdien allerede som redaktionens, samles kilderne dér; er den bogens, er der intet at tilføje
+    const selv = afTypen.find((l) => l.erRedaktionens && ens(f, l.vaerdi));
+    if (selv) {
+      selv.erRedaktionens = flet(selv.erRedaktionens!, f);
       continue;
     }
-    // ingen vært: oplysningen er sin egen linje — medmindre en linje af typen allerede viser værdien
-    if (linjer.some((l) => l.faktatype === t && !l.daempet && faktaVaerdierEns(t, l.vaerdi, vaerdi))) continue;
+    const under = [...linjer.filter((l) => l.faktatype === t).map((l) => l.redaktionens),
+      ...op.kunI.filter((k) => k.faktatype === t).map((k) => kunI.get(k))].flatMap((x) => x ?? []).find((x) => ens(f, x.vaerdi));
+    if (under) {
+      under.kilder = flet(under.kilder, f);
+      continue;
+    }
+    if (afTypen.some((l) => ens(f, l.vaerdi))) continue;
     const [ny] = linjerFor([{ ...f, ...f.valgtForm!, kilder: f.redaktionen!.faktaKilder, andre: viserDen(f) ? f.andre : [] }]);
     medSted(input, [ny], op.markeretIder);
-    ny.erRedaktionens = f.redaktionen!.kilder[0];
+    ny.erRedaktionens = f.redaktionen!.kilder;
     const efter = linjer.findIndex((l) => typeRank(l.faktatype) > typeRank(t));
     linjer.splice(efter === -1 ? linjer.length : efter, 0, ny);
   }

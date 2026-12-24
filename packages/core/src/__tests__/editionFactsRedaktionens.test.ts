@@ -1,7 +1,7 @@
 // #552 (spec 2026-12-23-redaktion-samlet-interface-design.md, afsnit 6.1): redaktionens oplysning på læserens linjer.
 // »18« er 2018-20 (nyeste), »39« er 1939; R er redaktørens valgte påstand. Alle personer, kilder og værdier er opdigtede.
 import { describe, expect, it } from 'vitest';
-import { byggUdgaveFakta, type StedForFakta, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaLinje } from '../editionFacts';
+import { byggOp, byggUdgaveFakta, type StedForFakta, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaLinje } from '../editionFacts';
 import type { PublicPersonFactRow } from '../personFacts';
 import type { Koordinat } from '../postMarkeringer';
 
@@ -88,7 +88,7 @@ describe('tabellen', () => {
   it('ingen_bog', () => {
     const rows = kunR(r18(), '1747');
     const v = byg(rows, '1');
-    expect(v).toMatchObject({ linjer: [{ noegle: `død:${id(rows[0])}`, vaerdi: '1747', noter: [], erRedaktionens: KB }], kunI: [] });
+    expect(v).toMatchObject({ linjer: [{ noegle: `død:${id(rows[0])}`, vaerdi: '1747', noter: [], erRedaktionens: [KB] }], kunI: [] });
     expect(v.linjer[0]).not.toHaveProperty('redaktionens');
     expect(byg(rows, '3')).toEqual(v);
     expect(byg(rows, null)).toEqual(v);
@@ -97,7 +97,7 @@ describe('tabellen', () => {
   it('kun_paa_aeldre_uden_bog: på typens plads og ens i begge udgaver', () => {
     const rows = kunR(r39(), '1747');
     const v = byg(rows, '1');
-    expect(v).toMatchObject({ linjer: [{ noegle: `død:${id(rows[0])}`, vaerdi: '1747', noter: [], erRedaktionens: KB }], kunI: [] });
+    expect(v).toMatchObject({ linjer: [{ noegle: `død:${id(rows[0])}`, vaerdi: '1747', noter: [], erRedaktionens: [KB] }], kunI: [] });
     expect(byg(rows, '3')).toEqual(v);
     const flere = [r18('1700', { faktatype: 'fødsel' }), r18('1742', { faktatype: 'begravelse' }), ...rows];
     expect(byg(flere, '1').linjer.map((l) => l.faktatype)).toEqual(['fødsel', 'død', 'begravelse']);
@@ -284,7 +284,7 @@ describe('værdien og kilden', () => {
     expect(kort([kunSted, ...kunR(r39(), '1747')], '1', { stedForFakta: { [id(kunSted)]: KIRKE } })).toEqual([['Testrup Kirke', ['1747'], false]]);
     // en ny linje viser faktummets sted som andre linjer
     const ny = kunR(r39(), '1747');
-    expect(byg(ny, '1', { stedForFakta: { [id(ny[0])]: KIRKE } }).linjer).toMatchObject([{ vaerdi: '1747', sted: 'Testrup Kirke', erRedaktionens: KB }]);
+    expect(byg(ny, '1', { stedForFakta: { [id(ny[0])]: KIRKE } }).linjer).toMatchObject([{ vaerdi: '1747', sted: 'Testrup Kirke', erRedaktionens: [KB] }]);
   });
 
   it('omstridt_med_valg', () => {
@@ -337,6 +337,115 @@ describe('intet mærke', () => {
           expect(v).toEqual(byg(rows, valgt));
         }
       }
+    }
+  });
+});
+
+// de rækker, samme rækker i omvendt orden af redaktørens påstande
+const byt = (rows: PublicPersonFactRow[]) => {
+  const ider = rows.filter((r) => r.chosen && Number(r.assertion_id) >= 900001).map((r) => r.assertion_id).reverse();
+  return rows.map((r) => (r.chosen && Number(r.assertion_id) >= 900001 ? { ...r, assertion_id: ider.shift()! } : r));
+};
+
+describe('den rigtige linje, og alle kilder', () => {
+  it('en ny linje er aldrig vært: ens uanset påstandenes orden', () => {
+    const rows = [...med(r39(), '1750'), ...kunR(r39(), '1747')];
+    for (const r of [rows, byt(rows)]) {
+      expect(kort(r, '1')).toEqual([['1747', [], true]]);
+      expect(kunI(r, '1')).toEqual([['3', ['1741'], ['1750']]]);
+    }
+  });
+
+  it('»Kun i …« med bogens ord går forud for en linje, der selv er redaktionens', () => {
+    const rows = [...kunR(r18(), '1747'), ...med(r39(), '1750')];
+    for (const r of [rows, byt(rows)]) {
+      expect(kort(r, '1')).toEqual([['1747', [], true]]);
+      expect(kunI(r, '1')).toEqual([['3', ['1741'], ['1750']]]);
+    }
+  });
+
+  it('bogens linje går forud for redaktionens, også når den står sidst', () => {
+    const rows = [...kunR(r18('', { date_min: '1735-01-01' }), '1735'), r18('1741', { date_min: '1741-01-01' }), ...kunR(r39(), '1748')];
+    expect(kort(rows, '1')).toEqual([['1735', [], true], ['1741', ['1748'], false]]);
+  });
+
+  it('er der kun redaktionens linje, står en anden oplysning under den', () => {
+    expect(kort([...kunR(r18(), '1747'), ...kunR(r39(), '1748')], '1')).toEqual([['1747', ['1748'], true]]);
+  });
+
+  it('bogens relative tekst med en bedre kilde er samme værdi, også set fra den anden udgave', () => {
+    const f = { faktatype: 'fødsel' }, b = { faktatype: 'dåb' };
+    const gammel = [r39('1. juni 1741', f), ...med(r39('3. s.m.', b), '3. s.m.')];
+    const enig = byg([r18('1. juni 1741', f), r18('3. s.m.', b), ...gammel], '1');
+    expect(enig.linjer[1]).toMatchObject({ vaerdi: '3. juni 1741', noter: [{ art: 'enig' }] });
+    expect(harMaerke(enig)).toBe(false);
+    const alene = byg(gammel, '1');
+    expect(alene.kunI.map((k) => k.vaerdier)).toEqual([['1. juni 1741'], ['3. juni 1741']]);
+    expect(harMaerke(alene)).toBe(false);
+  });
+
+  it('»skriver«: bogens egen værdi med en bedre kilde står stadig under den anden bogs', () => {
+    const rows = [r18(), ...med(r39('1747'), '1747')];
+    expect(byg(rows, '1').linjer).toMatchObject([{ vaerdi: '1741', noter: [{ art: 'skriver' }], redaktionens: [{ vaerdi: '1747', kilder: [KB] }] }]);
+  });
+
+  it('linjen selv: alle kilder, fra samme og fra en anden udgaves række', () => {
+    const samme = [...kunR(r18(), '1747'), ...kunR(r18(), '1747', VURDERING)];
+    expect(byg(samme, '1').linjer.map((l) => l.erRedaktionens)).toEqual([[KB, JF]]);
+    const anden = [...kunR(r18(), '1747'), ...kunR(r39(), '1747', VURDERING), ...kunR(r39(), '1747')];
+    for (const valgt of ['1', '3']) {
+      const l = byg(anden, valgt).linjer;
+      expect(l.map((x) => x.vaerdi)).toEqual(['1747']);
+      expect(l[0].erRedaktionens).toHaveLength(2);
+      expect(l[0].erRedaktionens).toEqual(expect.arrayContaining([KB, JF]));
+      expect(l[0]).not.toHaveProperty('redaktionens');
+    }
+    const enPaastand = kunR(r18(), '1747');
+    expect(byg([...enPaastand, { ...enPaastand[0], ...VURDERING }]).linjer[0].erRedaktionens).toEqual([JF, KB]);
+  });
+
+  it('en ny linje samler kilderne til samme værdi', () => {
+    const rows = [r18('', titel('kammerherre')), ...kunR(r39('', titel('')), 'greve'), ...kunR(r39('', titel('')), 'Greve', VURDERING)];
+    expect(kort(rows, '1')).toEqual([['kammerherre', [], false], ['greve', [], true]]);
+    expect(byg(rows, '1').linjer[1].erRedaktionens).toEqual([KB, JF]);
+  });
+
+  it('står værdien allerede under en anden linje af typen, kommer der ingen ny linje', () => {
+    const rows = [...med(r18('', titel('greve')), 'lensgreve'), ...kunR(r39('', titel('')), 'lensgreve', VURDERING)];
+    for (const r of [rows, byt(rows)]) {
+      const v = byg(r, '1');
+      expect(v.linjer).toHaveLength(1);
+      expect(v.linjer[0]).toMatchObject({ vaerdi: 'greve', redaktionens: [{ vaerdi: 'lensgreve', kilder: [KB, JF] }] });
+    }
+    // det samme under »Kun i …«
+    const alene = [...med(r39('', titel('greve')), 'lensgreve'), ...kunR(r39('', titel('')), 'lensgreve', VURDERING)];
+    expect(byg(alene, '1')).toMatchObject({ linjer: [], kunI: [{ vaerdier: ['greve'], redaktionens: [{ vaerdi: 'lensgreve', kilder: [KB, JF] }] }] });
+  });
+
+  it('samlede fakta: den hele dato vises frem for den relative', () => {
+    for (const [a, b] of [['3. juni 1741', '3. s.m.'], ['3. s.m.', '3. juni 1741']]) {
+      const rows = [r18('1. juni 1741', { faktatype: 'fødsel' }), ...kunR(r18('', { faktatype: 'dåb' }), a), ...kunR(r18('', { faktatype: 'dåb' }), b)];
+      expect(kort(rows)[1]).toEqual(['3. juni 1741', [], true]);
+    }
+  });
+
+  it('»Kilde ikke registreret« nævnes ikke ved siden af en kendt kilde', () => {
+    const [bog, r] = med(r18(), '1747');
+    const ukendt = { ...r, source_id: 98, source_label: null, side: null };
+    expect(byg([bog, r, ukendt]).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB] }]);
+    expect(byg([bog, ukendt]).linjer[0].redaktionens![0].kilder).toEqual([{ tekst: 'Kilde ikke registreret', vurdering: false }]);
+  });
+
+  it('bogens linjer, noter og rækkefølge er uændrede, når en oplysning hægtes på', () => {
+    const rows = [r18('1700', { faktatype: 'fødsel' }), ...med(r18(), '1747'), ...med(r39('1742'), '1748'), r18('', titel('greve')),
+      ...med(r39('', titel('baron')), 'lensbaron'), r39('1743', { faktatype: 'begravelse' })];
+    for (const valgt of ['1', '3']) {
+      const op = byggOp(input(rows), valgt), v = byg(rows, valgt);
+      expect(harMaerke(v)).toBe(true);
+      expect(v.linjer.map(({ redaktionens: _r, ...l }) => l))
+        .toEqual(op.linjer.map((l) => expect.objectContaining({ noegle: l.noegle, vaerdi: l.vaerdi, noter: l.noter, andre: l.andre, kilder: l.kilder, omstridt: l.omstridt })));
+      expect(v.kunI.map(({ redaktionens: _r, ...k }) => k))
+        .toEqual(op.kunI.map((k) => ({ udgave: k.udgave, faktatype: k.faktatype, vaerdier: k.poster.map((x) => x.vaerdi) })));
     }
   });
 });

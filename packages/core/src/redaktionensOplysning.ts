@@ -8,6 +8,7 @@ export const REDAKTION_UNDTAGET: ReadonlySet<string> = new Set(['navn', 'fødena
 
 export type RedaktionensKilde = { tekst: string; vurdering: boolean }; // vurdering = vis ⓘ
 
+const IKKE_REGISTRERET = 'Kilde ikke registreret';
 const STANDARDTEKST = '(kilde mangler)'; // skrivelaget gemmer den, når redaktøren ingen kilde angav
 
 export const udenKildeOgBogpost = (rows: PublicPersonFactRow[]): boolean => rows.every((r) => r.source_id == null && !r.record_ref);
@@ -33,7 +34,7 @@ export function redaktionensKilde(rows: PublicPersonFactRow[], input: UdgaveFakt
   const anden = rows.find((r) => r.source_id != null && r.source_label);
   if (anden) return { tekst: `Kilde: ${sideForm(anden.side ? `${anden.source_label}, s. ${anden.side}` : anden.source_label!)}`, vurdering: false };
   if (input.kildeopslagFejlet && udenKildeOgBogpost(rows)) return { tekst: 'Kilden kunne ikke hentes', vurdering: false };
-  return { tekst: kildetekst(rows, input) ?? 'Kilde ikke registreret', vurdering: false };
+  return { tekst: kildetekst(rows, input) ?? IKKE_REGISTRERET, vurdering: false };
 }
 
 export function unikkeKilder(kilder: RedaktionensKilde[]): RedaktionensKilde[] {
@@ -41,10 +42,11 @@ export function unikkeKilder(kilder: RedaktionensKilde[]): RedaktionensKilde[] {
 }
 
 // Alle kilder til én påstand: `redaktionensKilde`s valg først, så de øvrige registrerede og til sidst kildeteksten på en
-// kildeløs citation. En kildeløs citation uden tekst siger intet ved siden af en registreret kilde og er ikke med.
+// kildeløs citation. En citation uden kendt kilde siger intet ved siden af en, der har, og er ikke med.
 export function redaktionensKilder(rows: PublicPersonFactRow[], input: UdgaveFaktaInput): RedaktionensKilde[] {
   const medKilde = rows.filter((r) => r.source_id != null);
   const tekst = medKilde.length && medKilde.length < rows.length ? kildetekst(rows, input) : null;
-  return unikkeKilder([redaktionensKilde(rows, input), ...medKilde.map((r) => redaktionensKilde([r], input)),
+  const alle = unikkeKilder([redaktionensKilde(rows, input), ...medKilde.map((r) => redaktionensKilde([r], input)),
     ...(tekst ? [{ tekst, vurdering: false }] : [])]);
+  return alle.length > 1 ? alle.filter((k) => k.tekst !== IKKE_REGISTRERET) : alle;
 }
