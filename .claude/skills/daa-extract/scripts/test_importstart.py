@@ -118,11 +118,14 @@ def test_ja_fra_et_roer_eller_en_variabel_afvises(monkeypatch):
     os.close(skriv)
 
 
-@pytest.mark.parametrize("svar, kode", [("ja", 0), ("nej", 3), ("", 3), ("j", 3), ("JA", 3)])
-def test_kun_ordet_ja_ved_terminalen(svar, kode):
+@pytest.mark.parametrize("foer, svar, kode", [("", "ja", 0), ("", "nej", 3), ("", "", 3), ("", "j", 3), ("", "JA", 3),
+                                               ("ja\n", "nej", 3), ("ja\nja\n", "ja", 0), ("ja\n", "", 3)])   # `foer` er tastet, før der spørges
+def test_kun_ordet_ja_ved_terminalen(foer, svar, kode):
+    vent, klar = os.pipe()
     pid, fd = pty.fork()
     if pid == 0:   # barnet har en rigtig terminal
         try:
+            os.read(vent, 1)
             ims.sys.stdin, ims.sys.stdout = open(0, closefd=False), open(1, "w", closefd=False)   # pytest har byttet dem ud
             ims.spoerg_ja("PROD?")
         except ims.Stop as e:
@@ -130,6 +133,8 @@ def test_kun_ordet_ja_ved_terminalen(svar, kode):
         except BaseException:
             os._exit(5)
         os._exit(0)
+    os.write(fd, foer.encode())
+    os.write(klar, b"x")
     ud = b""
     while b"Skriv ja" not in ud:
         nyt = os.read(fd, 1024)
@@ -138,6 +143,7 @@ def test_kun_ordet_ja_ved_terminalen(svar, kode):
     os.write(fd, svar.encode() + b"\n")
     threading.Thread(target=_toem, args=(fd,), daemon=True).start()   # ellers kan barnet ikke afslutte sin terminal
     st = os.waitpid(pid, 0)[1]
+    os.close(vent), os.close(klar)
     assert os.WIFEXITED(st) and os.WEXITSTATUS(st) == kode
 
 

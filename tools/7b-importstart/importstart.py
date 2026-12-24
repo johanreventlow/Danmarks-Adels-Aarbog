@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import termios
 import time
 from collections import Counter
 from pathlib import Path
@@ -169,9 +170,10 @@ def spoerg_ja(spoergsmaal: str) -> None:
     tjek_terminal()
     try:
         with open("/dev/tty", "r+b", buffering=0) as tty:
+            termios.tcflush(tty, termios.TCIFLUSH)   # det, der er tastet før spørgsmålet, er ikke et svar på det
             tty.write(f"{spoergsmaal}\nSkriv ja for at fortsætte: ".encode())
             svar = tty.readline().decode("utf-8", "replace").strip()
-    except OSError:
+    except (OSError, termios.error):
         raise Stop("IMPSTART_INGEN_TERMINAL", "der er ingen terminal at spørge i; intet er ændret") from None
     krav(svar == "ja", "IMPSTART_NEJ", "der blev ikke svaret ja; intet er ændret i dette trin")
 

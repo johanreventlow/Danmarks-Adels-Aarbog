@@ -583,7 +583,8 @@ Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
 ### 8.7 Importstart: kommandoerne i rækkefølge
 
 Hele importen køres med ét script, både på en kopi og i prod: `tools/7b-importstart/importstart.py`. Det skriver selv ingen data; det kalder kæden, holder rækkefølgen, sammenligner antal med
-kopiprøven (`forventet.json`) og spørger om et ja før hver skrivning. **Kun projektejeren kører det mod prod.** Et ja kan kun skrives i et terminalvindue; der er ingen anden vej.
+kopiprøven (`forventet.json`) og spørger om et ja før hver skrivning. **Kun projektejeren kører det mod prod.** Et ja skrives i et terminalvindue. Scriptet tager det ikke fra et rør eller en variabel,
+og det, der er tastet, før spørgsmålet står der, tæller ikke: et dobbelt tryk godkender ikke det næste. Det beskytter mod fejl, ikke mod en, der bevidst går uden om scriptet.
 Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat. Linjerne på skærmen er kun koder og antal og må gerne vises.
 
 **To dele med hver sit ja.** Projektejeren giver ja til hver del for sig:
