@@ -126,6 +126,9 @@ Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendel
 - Kan den nyeste ikke læses, bruges den næste, og tidsrummet nedenfor bliver længere.
 - Siden åbnes ikke, før projektejeren har gennemgået tiden siden kopien ud fra egne noter og mails: »Slet helt«, private og nulevende, det, der er rettet, fordi nogen bad om
   det, billeder, login-konti og redaktører. De skjules, før der åbnes. Intet værktøj finder dem.
+- Alle login spærres, idet de lægges ind. Projektejerens eget åbnes lige før siden, med ny adgangskode; andres først, når »Slet helt« er gentaget.
+- Alt, der skriver i det nye projekt, går gennem `tools/sikkerhedskopi/gendan.zsh`, som stopper, hvis projektet ikke er mærket med netop den kopi.
+- Er databasen ændret, siden kopien blev taget, lægges ændringerne på før reglerne og gæstekontrollen.
 
 **Øvelsen:** én fuld gendannelse i et tomt, lukket projekt i EU med en rigtig kopi. Vejledningen rettes undervejs, og tiden noteres. Projektet slettes samme dag.
 Øvelsen lægger data om nulevende i et nyt projekt, så den kræver projektejerens særskilte ja på dagen.
