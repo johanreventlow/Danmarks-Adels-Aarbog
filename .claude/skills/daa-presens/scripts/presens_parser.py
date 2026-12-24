@@ -283,16 +283,33 @@ def _tabt_foraelder(note: str, laest: list[dict]) -> bool:
     return len(laest) == 1 and any(not re.search(r"\btil\s+[A-ZÆØÅ][\w-]*$", note[:i]) for i in _del(note, r"\sog\s+(?=[A-ZÆØÅ])"))
 
 
+_ENKE = re.compile(r"(?:enkemand|enke)\b\s*(?:fra\s+)?(.*)")
+
+
 def navnloes_aegtefaelle(p: dict, a: dict) -> dict | None:
-    """»g. 1. maj 1950, enke 2. juni 1990«: ægtefællen er ikke nævnt, men hans død er en oplysning om ham."""
-    if a["partner"] or a is not p["aegteskaber"][-1]:
+    """»g. 1. maj 1950, enke 2. juni 1990«: ægtefællen er ikke nævnt, men hans død er en oplysning om ham.  Kun noten ved
+    selve vielsen tæller; den må aldrig gøre en anden ægtefælle død (se ENKENOTE_USIKKER)."""
+    if a["partner"] or not a.get("enke_raa"):
         return None
-    m = next((m for x in p.get("civil") or [] if (m := re.match(r"(?:enkemand|enke)\b\s*(?:fra\s+)?(.*)", x))), None)
-    if not m:
-        return None
+    hvornaar = _ENKE.match(a["enke_raa"])[1]
     return {"navn": None, "kaldenavn": None, "andet_kaldenavn": None, "titel": None, "til": None, "ordener": [],
             "foedenavn": None, "stilling_foran": None, "navn_usikkert": False, "oevrigt": [], "foedsel": None,
-            "doed": _begivenhed(m[1]) if m[1] else None, "afdoed": True}
+            "doed": _begivenhed(hvornaar) if hvornaar else None, "afdoed": True}
+
+
+def _enkenote_usikker(p: dict) -> bool:
+    """En enkenote uden for vielserne, ved en navngiven eller skilt ægtefælle eller med en død før vielsen: et menneske afgør."""
+    ved_vielse = [a for a in p["aegteskaber"] if a["enke_raa"]]
+    if len([x for x in p["civil"] if _ENKE.match(x)]) != len(ved_vielse):
+        return True
+    for a in ved_vielse:
+        q = navnloes_aegtefaelle(p, a)
+        if q is None or a["skilt"]:
+            return True
+        d, v = (q["doed"] or {}).get("max"), a["vielse"].get("min")
+        if d and v and d < v:
+            return True
+    return False
 
 
 def _parentes(t: str, stil: str, moenster: str) -> tuple[str, str, str | None]:
@@ -421,7 +438,7 @@ def laes_post(t: str, stil: str) -> dict:
             civil = [x.strip(" .") for x in led[1:] if re.match(r"(?:enke|enkemand|skilt)\b", x)]
             andet = [x for x in led[1:] if x.strip(" .") not in civil]
             aeg = {"nr": nr, "vielse": _begivenhed(led[0] if led else ""), "borgerlig": borgerlig,
-                   "vielse_oevrigt": andet, "partner": None, "skilt": False, "skilt_raa": None}
+                   "vielse_oevrigt": andet, "partner": None, "skilt": False, "skilt_raa": None, "enke_raa": None}
             if part:
                 q = _person(part, ps, partner=True)
                 sk = [x for x in q["oevrigt"] if re.match(r"skilt\b", x)]
@@ -433,6 +450,7 @@ def laes_post(t: str, stil: str) -> dict:
                     aeg["skilt"], aeg["skilt_raa"] = True, c
                 else:
                     p["civil"].append(c)
+                    aeg["enke_raa"] = c
             p["aegteskaber"].append(aeg)
     p["bopael"] = bopael
     p["boern_ord"] = boern
@@ -651,6 +669,8 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
         if any(q and _tabt_foraelder(q["foraeldre_note"] or "", q["foraeldre"])
                for q in [p, *(a["partner"] for a in p["aegteskaber"])]):
             afvig.append({"kode": "FORAELDER_TABT", "post": p["id"], "tekstlinje": p["tekstlinje"]})
+        if _enkenote_usikker(p):
+            afvig.append({"kode": "ENKENOTE_USIKKER", "post": p["id"], "tekstlinje": p["tekstlinje"]})
         if not p["navn"] or not p["foedsel"]:
             afvig.append({"kode": "NAVN_ELLER_FOEDSEL_MANGLER", "post": p["id"], "tekstlinje": p["tekstlinje"]})
     return {"udgave": udgave, "tekst_sha256": hashlib.sha256(tekst.encode()).hexdigest(), "sidste_trykte_side": trykt,

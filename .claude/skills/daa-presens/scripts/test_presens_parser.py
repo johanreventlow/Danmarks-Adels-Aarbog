@@ -224,3 +224,17 @@ def test_tabt_foraelder_meldes():
 def test_to_godser_er_ikke_to_foraeldre():
     note = "søn af Ole til Prøvegård og Nygård, * 2. juni 1920"
     assert not pp._tabt_foraelder(note, [{}]) and pp._tabt_foraelder("søn af Ole, * 2. juni 1920 og Eva Prøve", [{}])
+
+
+@pytest.mark.parametrize("vielse,doed,usikker", [
+    ("g. 1. maj 1950, enke 2. juni 1990.", "1990-06-02", False),
+    ("enke 2. juni 1990, g. 1. maj 1950.", None, True),                                     # noten står ikke ved en vielse
+    ("g. 1° 1. maj 1950, enke 2. juni 1960; 2° 3. juli 1970.", "1960-06-02", False),        # anden mand må ikke blive død
+    ("g. 1° 1. maj 1950; 2° 3. juli 1970, enke 2. juni 1960.", "1960-06-02", True)])        # død før vielsen
+def test_enkenoten_gaelder_kun_den_vielse_den_staar_ved(vielse, doed, usikker):
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrevinde {sp:Clara}, * 1. jan. 1930 i Prøveby, " + vielse + "\n"
+    res = pp.parse(t, "daa:test", ("TESTSLÆGT",))
+    p, = res["poster"]
+    q = [x for a in p["aegteskaber"] if (x := pp.navnloes_aegtefaelle(p, a))]
+    assert [x["doed"]["min"] for x in q] == ([doed] if doed else [])
+    assert ("ENKENOTE_USIKKER" in {a["kode"] for a in res["afvigelser"]}) == usikker

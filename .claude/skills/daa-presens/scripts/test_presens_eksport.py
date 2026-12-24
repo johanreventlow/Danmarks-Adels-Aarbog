@@ -129,9 +129,9 @@ def test_bynavn_uden_postnummer_i_en_paastand_stopper():
 
 
 def test_enkens_mand_eksporteres_med_sin_doedsdato():
-    v = {"nr": 1, "partner": None, "vielse": D, "skilt": False}
+    v = {"nr": 1, "partner": None, "vielse": D, "skilt": False, "enke_raa": "enke 3. marts 1990"}
     p = post(tekst="Clara, g. 2. jan. 1950 i Prøveby, enke 3. marts 1990.", koen="kvinde", bopael=[], aegteskaber=[v],
-             civil=["enke 3. marts 1990"], oevrigt=[], navn="Clara", foedsel=None)
+             oevrigt=[], navn="Clara", foedsel=None)
     ud = pe.eksport(liste(p))
     mand = ud["poster"][0]["personer"][1]
     assert mand["uden_navn"] and mand["levende_pr_udgave"] is False and mand["koen"] == "mand"
