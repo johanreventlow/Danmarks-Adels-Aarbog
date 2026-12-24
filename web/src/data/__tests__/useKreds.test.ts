@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../supabase', () => ({ supabase: { rpc: mocks.rpc, auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } } }));
 // Startfilens tidlige svar; standard: der er intet. Selve hentningen prøves i tidligKreds.test.ts.
 const { tag, kasser } = vi.hoisted(() => ({ tag: vi.fn(), kasser: vi.fn() }));
-vi.mock('../tidligKreds', () => ({ tag, kasser, tagVersion: () => null }));
+vi.mock('../tidligKreds', () => ({ tag, kasser, harKreds: () => false, tagVersion: () => null }));
 
 import { LEVETID_MS } from '../personDetaljeCache';
 import { LANGSOMT_MS, useKreds } from '../useKreds';
@@ -23,7 +23,7 @@ const ALT = raekker({
 });
 const svarFor = (id: string) => ({ data: kredsSvar(ALT, id), error: null });
 type Valg = Parameters<typeof useKreds>[0];
-const GAEST: Valg = { id: '1', klar: true, redaktoer: false, gaest: true, harModel: false };
+const GAEST: Valg = { id: '1', klar: true, redaktoer: false, bruger: null, harModel: false };
 const brug = (valg: Partial<Valg> = {}) => {
   const r = renderHook((v: Valg) => useKreds(v), { initialProps: { ...GAEST, ...valg } });
   return { ...r, nu: () => r.result.current, skift: (v: Partial<Valg>) => { r.rerender({ ...GAEST, ...v }); } };
@@ -414,11 +414,11 @@ describe('klik videre: rammen fra den viste kreds', () => {
 
 describe('det tidlige svar fra startfilen (#622 trin 4, opgave 11)', () => {
   let tidlig: ReturnType<typeof udskudt>;
-  beforeEach(() => { tidlig = udskudt(); tag.mockImplementation((id: string) => (id === '1' ? tidlig.p : null)); kasser.mockImplementation(() => { tag.mockReset().mockReturnValue(null); }); });
+  beforeEach(() => { tidlig = udskudt(); tag.mockImplementation((id: string, bruger: string | null) => (id === '1' && bruger === null ? tidlig.p : null)); kasser.mockImplementation(() => { tag.mockReset().mockReturnValue(null); }); });
   const omdoebt = () => ({ data: kredsSvar(raekker({ personer: [personRaekke({ id: '1', visning_navn: 'Tidlig' })] }), '1'), error: null });
 
   test('en gæst får det, og databasen spørges ikke', async () => {
-    const { nu } = brug({ gaest: true });
+    const { nu } = brug({ bruger: null });
     await land();
     expect([nu().tilstand, kald()]).toEqual(['henter', []]);
     await tidlig.loes(omdoebt());
@@ -427,33 +427,51 @@ describe('det tidlige svar fra startfilen (#622 trin 4, opgave 11)', () => {
   });
 
   test('intet tidligt svar: der spørges selv', async () => {
-    const { nu } = brug({ gaest: true });
+    const { nu } = brug({ bruger: null });
     await tidlig.loes(null);
     await land();
     expect([nu().tilstand, kald()]).toEqual(['kreds', ['1']]);
   });
 
   test('en bruger: det kasseres, og der spørges med brugerens eget login', async () => {
-    const { nu } = brug({ gaest: false });
+    const { nu } = brug({ bruger: 'u1' });
     await tidlig.loes(omdoebt());
     await land();
     expect(nu().kreds!.byId['1'].name).not.toBe('Tidlig');
     expect(kald()).toEqual(['1']);
-    expect(kasser).toHaveBeenCalled();
+    expect(tag.mock.calls).toEqual([['1', 'u1']]);
   });
 
   test('rollen er ikke kendt: det tages ikke endnu, og siden viser intet af det', async () => {
-    const { nu, skift } = brug({ gaest: false, klar: false });
+    const { nu, skift } = brug({ bruger: 'u1', klar: false });
     await tidlig.loes(omdoebt());
     expect([nu().tilstand, tag.mock.calls]).toEqual(['venter', []]);
     expect(kasser).not.toHaveBeenCalled();
-    skift({ gaest: true });
+    skift({ bruger: null });
     await land();
     expect(nu().kreds!.byId['1'].name).toBe('Tidlig');
   });
 
+  test('medlemmets eget svar ligger klar, før rollen er kendt: det bruges, så snart hun er det, uden kald', async () => {
+    tag.mockImplementation((id: string, bruger: string | null) => (id === '1' && bruger === 'u1' ? tidlig.p : null));
+    await tidlig.loes(omdoebt());
+    const { nu, skift } = brug({ klar: false });
+    await land();
+    expect([nu().tilstand, tag.mock.calls]).toEqual(['venter', []]);
+    skift({ bruger: 'u1' });
+    await land();
+    expect([nu().kreds!.byId['1'].name, kald()]).toEqual(['Tidlig', []]);
+  });
+
+  test.each<[string, Partial<Valg>]>([['redaktøren', { redaktoer: true, bruger: 'u2' }], ['en side uden person', { id: null }]])('%s: et tidligt svar tages ikke og kasseres', async (_navn, valg) => {
+    brug(valg);
+    await land();
+    expect([tag.mock.calls, kald()]).toEqual([[], []]);
+    expect(kasser).toHaveBeenCalled();
+  });
+
   test('glem(), mens det er på vej: det kasseres, når det lander', async () => {
-    const { nu } = brug({ gaest: true });
+    const { nu } = brug({ bruger: null });
     await land();
     act(() => nu().glem());
     expect(kasser).toHaveBeenCalled();
@@ -464,23 +482,23 @@ describe('det tidlige svar fra startfilen (#622 trin 4, opgave 11)', () => {
   });
 
   test('»Prøv igen« spørger databasen, og det tidlige svar bruges ikke anden gang', async () => {
-    const { nu, skift } = brug({ gaest: true });
+    const { nu, skift } = brug({ bruger: null });
     await land();
     await act(async () => { nu().proevIgen(); });
     await land();
     expect([nu().tilstand, kald()]).toEqual(['kreds', ['1']]);
-    skift({ gaest: true, id: '9' });
+    skift({ bruger: null, id: '9' });
     await land();
     expect(kald()).toEqual(['1', '9']);
   });
 
   test('tilbage til samme person, efter den gemte kreds er for gammel: der spørges på ny, ikke det brugte svar', async () => {
-    const { nu, skift } = brug({ gaest: true });
+    const { nu, skift } = brug({ bruger: null });
     await tidlig.loes(omdoebt());
-    skift({ gaest: true, id: null });
+    skift({ bruger: null, id: null });
     const om = Date.now() + LEVETID_MS + 1;
     const ur = vi.spyOn(Date, 'now').mockReturnValue(om);
-    skift({ gaest: true });
+    skift({ bruger: null });
     await land();
     ur.mockRestore();
     expect(nu().kreds!.byId['1'].name).not.toBe('Tidlig');
@@ -489,19 +507,19 @@ describe('det tidlige svar fra startfilen (#622 trin 4, opgave 11)', () => {
 
   test('StrictMode (som i appen under udvikling): effekten kører to gange, men det tidlige svar bruges', async () => {
     tag.mockReturnValueOnce(tidlig.p).mockReturnValue(null);
-    const r = renderHook((v: Valg) => useKreds(v), { initialProps: { ...GAEST, gaest: true }, wrapper: StrictMode });
+    const r = renderHook((v: Valg) => useKreds(v), { initialProps: { ...GAEST, bruger: null }, wrapper: StrictMode });
     await tidlig.loes(omdoebt());
     expect(r.result.current.kreds!.byId['1'].name).toBe('Tidlig');
     expect(kald()).toEqual([]);
   });
 
   test('et tidligt svar tolkes som ethvert andet: ukendt person og ukendt version', async () => {
-    const { nu } = brug({ gaest: true });
+    const { nu } = brug({ bruger: null });
     await tidlig.loes({ data: null, error: null });
     expect(nu().tilstand).toBe('findesIkke');
 
     tidlig = udskudt();
-    const b = brug({ gaest: true });
+    const b = brug({ bruger: null });
     await tidlig.loes({ data: { version: 99 }, error: null });
     expect([b.nu().tilstand, kald()]).toEqual(['fuld', []]);
   });
