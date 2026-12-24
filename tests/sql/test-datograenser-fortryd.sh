@@ -12,7 +12,7 @@
 #    (GAMLE_KALD_OK: 4); den gamle writer håndterer rækken skrevet efter blokken.
 # 5) Fortryd-filen igen: fejler rent (DATOGRAENSER_FORTRYD_IKKE_DEPLOYET, exit ≠ 0) og ændrer intet.
 # 6) Blok → fortryd → blok: blokken kan deployes igen; kataloget = efter første blok; enheden grøn. Fortryd-filens SET
-#    LOCAL gælder ikke efter den; runbookens prøve (filen + sentinel-blokken fra docs/database-current-state.md §71)
+#    LOCAL gælder ikke efter den; runbookens prøve (filen + sentinel-blokken fra docs/database-historik.md §71)
 #    fejler med DATOGRAENSER_FORTRYD_PROEVE_OK og ændrer intet, og sentinel-blokken alene fejler med
 #    DATOGRAENSER_FORTRYD_PROEVE_FEJL.
 # Kun lokalt/CI. Ved succes droppes basen (<præfiks>_p), scriptet selv oprettede; ved fejl står den tilbage.
@@ -23,7 +23,7 @@ FRA='-- BEGIN datograenser-564'; TIL='-- END datograenser-564'
 FORTRYD=docs/runbooks/2026-12-02-datograenser-564-fortryd.sql
 E7='bigint,text,text,text,bigint,text,boolean'; E10="$E7,date,date,text"
 P6='text,text,boolean,text,text,text'; P12="$P6,date,date,text,date,date,text"
-# Prods md5(pg_get_functiondef) før blokken (målt 2/12 read-only; docs/database-current-state.md §71).
+# Prods md5(pg_get_functiondef) før blokken (målt 2/12 read-only; docs/database-historik.md §71).
 PROD_MD5="red_edit_oplysning($E7)=c34f54d8833afe93301d637eaeef4f45 red_opret_person($P6)=066a949ace252dcb7ff86d5cd015d5a4"
 ROED="VERIFY_FAILED: datograenser-564: public.red_edit_oplysning($E10) mangler"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -190,11 +190,11 @@ efter=$( { cat "$FORTRYD"; echo "SELECT current_setting('lock_timeout')||'|'||cu
 [ "$efter" = "$standard" ] || fail "fortryd-filens timeouts gælder efter den i samme transaktion ($efter ≠ $standard)"
 unit_groen "$dbp" "efter prøve-fortryd med ROLLBACK"
 # Runbookens prøve (som MCP's apply_migration: én atomisk transaktion): filen + sentinel-blokken, der tjekker de gamle
-# signaturer og så kaster DATOGRAENSER_FORTRYD_PROEVE_OK. Sentinel-blokken står ordret i docs/database-current-state.md
+# signaturer og så kaster DATOGRAENSER_FORTRYD_PROEVE_OK. Sentinel-blokken står ordret i docs/database-historik.md
 # (§71, »Fortrydelse«); testen skærer den ud derfra.
-awk '$0=="DO $proeve_564$" {p=1} p{print} p && $0=="END $proeve_564$;" {exit}' docs/database-current-state.md > "$tmp/sentinel.sql"
+awk '$0=="DO $proeve_564$" {p=1} p{print} p && $0=="END $proeve_564$;" {exit}' docs/database-historik.md > "$tmp/sentinel.sql"
 [ "$(head -1 "$tmp/sentinel.sql")" = 'DO $proeve_564$' ] && [ "$(tail -1 "$tmp/sentinel.sql")" = 'END $proeve_564$;' ] \
-  || fail "sentinel-blokken DO \$proeve_564\$ … mangler i docs/database-current-state.md"
+  || fail "sentinel-blokken DO \$proeve_564\$ … mangler i docs/database-historik.md"
 out=$( { cat "$FORTRYD" "$tmp/sentinel.sql"; } | env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$dbp" -f - 2>&1) \
   && { echo "$out" >&2; fail "prøven lykkedes (sentinel-blokken skal kaste)"; }
 grep -q 'DATOGRAENSER_FORTRYD_PROEVE_OK' <<<"$out" || { echo "$out" >&2; fail "prøven fejlede uden DATOGRAENSER_FORTRYD_PROEVE_OK"; }

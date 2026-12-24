@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24 — Siden om databasen i prod er kort og viser nutiden (#860 R39-37)
+
+`docs/database-current-state.md` var på 3.658 linjer, åbnede med tal fra september og anbefalede en lukket loader. Den er nu en kort side med tal målt
+i prod 2026-12-24, adgang, gældende filer og fremgangsmåden for en ændring. Alt det gamle står ordret i `docs/database-historik.md` med uændrede
+paragrafnumre. Databasen er ikke ændret.
+
 ## 2026-12-24 — Personsiden er lige så hurtig for medlemmer som for gæster (#622)
 
 - Et medlem ventede først på, at rollen blev slået op, og så på personen. Nu hentes de samtidig, og er loginet gyldigt, begynder det, før resten af
