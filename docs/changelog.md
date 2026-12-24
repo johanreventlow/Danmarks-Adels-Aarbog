@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
+
+Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-historik.md).
+
+- På den samlede personside i redaktionen kan et embede tilføjes med kilde og bogens ordlyd, rettes, når bogen er læst forkert, og fjernes, når
+  redaktionen selv har tilføjet det. Bogens embeder kan rettes, men ikke fjernes, og det, der stod før rettelsen, kan ses.
+- Ejerforhold til godser kan rettes samme sted.
+- Rettes en oplysning, som redaktionen selv har skrevet, afløser den nye den gamle, medmindre den er skrevet som bogens ord. Alt kan fortrydes.
+- »+ Tilføj hverv« i den gamle visning kræver nu kilde og vises kun for redaktionen. På telefonen er den erstattet af »Tilføjes på web med kilde«.
+
 ## 2026-12-24 — Siden om databasen i prod er kort og viser nutiden (#860 R39-37)
 
 `docs/database-current-state.md` var på 3.658 linjer, åbnede med tal fra september og anbefalede en lukket loader. Den er nu en kort side med tal målt
