@@ -71,7 +71,8 @@ from pathlib import Path
 
 mappe = Path(sys.argv[1])
 filer = [("media", "portraet et.jpg"), ("media", "æøå/portraet to.jpg"), ("media", "thumb/et.jpg"),
-         ("Media", "portraet tre.jpg"), ("Media", "uden medie.jpg")]
+         ("Media", "portraet tre.jpg"), ("Media", "uden medie.jpg"),
+         *(("media", f"flere/{i}.jpg") for i in range(12))]  # så det ene medie uden fil er under 10 % af de klare
 manifest = []
 for nr, (boette, sti) in enumerate(filer):
     indhold = f"opdigtet billede {nr}\n".encode() * (1000 + nr)
@@ -91,9 +92,14 @@ def medie(nr, boette, sti, status="klar"):
 sql = ["INSERT INTO auth.users(id, email) VALUES ('00000000-0000-0000-0000-000000000001', 'opdigtet@example.invalid');",
        "INSERT INTO person(visning_navn) SELECT 'Opdigtet Person ' || g FROM generate_series(1, 40) g;",
        "INSERT INTO fact(subjekt_type, subjekt_id, faktatype) SELECT 'person', id, f FROM person, unnest(ARRAY['navn', 'fødsel']) f;",
+       "INSERT INTO storage.buckets(id, name) VALUES ('Media', 'Media');",
+       *(f"INSERT INTO storage.objects(bucket_id, name) VALUES ('{boette}', '{sti}');" for boette, sti in filer),
+       "CREATE TABLE auth.identities(id uuid PRIMARY KEY, user_id uuid REFERENCES auth.users(id));",
+       "INSERT INTO auth.identities SELECT gen_random_uuid(), id FROM auth.users;",
        medie(0, *filer[0]), medie(1, *filer[1]), medie(3, *filer[3]),
-       "INSERT INTO media(id, slags, bucket, storage_path, byte_size, upload_status) VALUES (20, 'portræt', 'media', 'mangler.jpg', 1, 'klar'), "
-       "(21, 'portræt', 'media', 'kladde.jpg', NULL, 'kladde');",
+       *(medie(nr, *filer[nr]) for nr in range(5, 17)),
+       "INSERT INTO media(id, slags, bucket, storage_path, byte_size, upload_status) VALUES (50, 'portræt', 'media', 'mangler.jpg', 1, 'klar'), "
+       "(51, 'portræt', 'media', 'kladde.jpg', NULL, 'kladde');",
        f"INSERT INTO media_variant(media_id, tier, storage_path, byte_size) VALUES (1, 'thumb', 'thumb/et.jpg', "
        f"{(mappe / 'storage' / '2').stat().st_size});",
        "INSERT INTO change_set(operation) SELECT 'opdigtet' FROM generate_series(1, 3);",
@@ -166,12 +172,12 @@ LOKAL=$T/rod/kopier
 FJERN=$T/server/sikkerhedskopi
 
 # <forventet exit> <forventet tekst> <kommando …>. Hver linje skal have en kendt form og må ikke rumme data.
-n=0; UD=''
+n=0; UD=''; START=(/bin/zsh "$SK")
 sk() {
   local kode=$1 tekst=$2 rc=0
   shift 2
   n=$((n + 1)); UD=$T/ud-$n.txt
-  env -i "${MILJOE[@]}" /bin/zsh "$SK" "$@" > "$UD" 2>&1 || rc=$?
+  env -i "${MILJOE[@]}" "${START[@]}" "$@" > "$UD" 2>&1 || rc=$?
   sed "s|$T|<mappe>|g; s/^/    /" "$UD"
   [ "$rc" = "$kode" ] || stop "»$1« gav exit $rc, forventede $kode"
   grep -qF -- "$tekst" "$UD" || stop "»$1« skrev ikke »$tekst«"
@@ -179,7 +185,7 @@ sk() {
   ! grep -qE 'Opdigtet|portraet|opdigtet-noegle|\.jpg' "$UD" || stop "»$1« skrev data eller en hemmelighed"
 }
 ok() { echo "OK $1"; }
-navn_i() { grep -oE 'daa-kopi-[0-9]{8}T[0-9]{6}Z\.tar\.age' "$UD" | head -1; }
+navn_i() { grep -oE 'daa-kopi-[0-9]{8}T[0-9]{6}Z\.tar\.age' "$UD" | tail -1; }  # STOP-linjen står sidst; før den kan den forrige kopi være nævnt
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 hel() {  # <navn> <sha256>: kopien og kvitteringen er der begge steder, og indholdet er uændret
   [ "$(sha "$LOKAL/$1")" = "$2" ] && [ "$(sha "$FJERN/$1")" = "$2" ] || stop "kopien $1 er væk eller ændret"
@@ -196,6 +202,12 @@ SQL
 
 # ---------- To kopier, status og kraev-frisk ----------
 sk 1 'STOP INGEN_KOPI' status
+q "$a" -c "INSERT INTO storage.objects(bucket_id, name) VALUES ('media', 'udeladt.jpg')"
+sk 1 'STOP FILER: listen fra Storage mangler 1 ' kopi
+[ -z "$(ls -A "$LOKAL" "$FJERN" | grep daa-kopi)" ] || stop "en afkortet liste gav en kopi"
+q "$a" -c "DELETE FROM storage.objects WHERE name = 'udeladt.jpg'"
+ok "en liste fra Storage, der mangler en fil, giver ingen kopi"
+sleep 1
 sk 0 'BEMÆRK MANGLER_I_STORAGE: 1' kopi
 k1=$(navn_i); s1=$(sha "$LOKAL/$k1")
 hel "$k1" "$s1"; ingen_klartekst
@@ -237,6 +249,7 @@ LC_ALL=C $B/pg_restore --no-owner -d "$b" "$T/udpak/db.dump" > /dev/null 2> "$T/
 (( rc == 0 )) || { (( rc == 1 )) && grep -q '^pg_restore: warning: errors ignored on restore: ' "$T/restore.fejl"; } \
   || stop "pg_restore nåede ikke til ende, exit $rc"
 ! grep -qE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' "$T/restore.fejl" || stop "gendannelsen ramte fejl i public eller private"
+! grep -q 'COPY failed' "$T/restore.fejl" || stop "en tabel fik ikke sine rækker"
 echo "ANTAL restore_fejl $(grep -c '^pg_restore: error:' "$T/restore.fejl" || true)"
 taelling "$a" > "$T/antal_a"
 taelling "$b" > "$T/antal_b"
@@ -244,6 +257,9 @@ diff "$T/antal_a" "$T/antal_b" || stop "antallet af rækker er ikke det samme ef
 [ "$(wc -l < "$T/antal_a")" -gt 50 ] && grep -qx 'public.person 40' "$T/antal_a" && grep -qx 'public.fact 80' "$T/antal_a" \
   || stop "tællingen dækker ikke de forventede tabeller"
 [ "$(q "$b" -c 'SELECT count(*) FROM auth.users')" = 1 ] || stop "kontoen kom ikke med"
+[ "$(q "$b" -c 'SELECT count(*) FROM auth.identities')" = 1 ] || stop "login-identiteten kom ikke med"
+[ "$($B/pg_restore -a -n auth -t identities -f - "$T/udpak/db.dump" | awk '/^COPY /{i=1; next} /^\\\.$/{i=0} i' | wc -l | tr -d ' ')" = 1 ] \
+  || stop "runbookens optælling af login-identiteter i dumpet passer ikke"
 ok "gendannet: $(wc -l < "$T/antal_b" | tr -d ' ') tabeller i public og private har samme antal rækker"
 rm -rf "$T/udpak"
 
@@ -285,12 +301,50 @@ sleep 1
 sk 1 'STOP FALD: fact' kopi
 k4=$(navn_i); s4=$(sha "$LOKAL/$k4")
 hel "$k4" "$s4"; hel "$k1" "$s1"; hel "$k3" "$s3"; ingen_klartekst
+grep -qx "BEMÆRK FORRIGE: $k3" "$UD" && grep -qx 'ANTAL fact 40' "$UD" && grep -qx 'ANTAL forrige_fact 80' "$UD" \
+  || stop "tallene til sammenligning stod ikke før STOP"
 sk 0 "BEMÆRK IKKE_GODKENDT: $k4" status
 sk 0 "OK godkend: $k4 er godkendt begge steder" godkend "$k4"
 hel "$k4" "$s4"
 grep -q '"godkendt": true' "$FJERN/$k4.json" || stop "serverens kvittering blev ikke overskrevet"
 sk 0 "OK nyeste: $k4" status
 ok "godkend har overskrevet kvitteringen begge steder"
+
+# ---------- Godkend på en server, der ikke vil omdøbe oven i en fil ----------
+cat > "$T/sftp-uden-overskriv" <<'SH'
+#!/bin/bash
+exec /usr/bin/sftp "${@:1:$#-1}" "/usr/libexec/sftp-server -P posix-rename"
+SH
+chmod 700 "$T/sftp-uden-overskriv"
+cat > "$T/uden_overskriv.py" <<'PY'
+import runpy
+import sys
+
+mappe, sftp, *arg = sys.argv[1:]
+sys.path.insert(0, mappe)
+import programmer  # noqa: E402
+programmer.PROGRAMMER["sftp"] = [sftp]
+sys.argv = ["cli.py", *arg]
+runpy.run_path(mappe + "/cli.py", run_name="__main__")
+PY
+echo x > "$T/server/x"; echo y > "$T/server/y"
+rc=0
+printf 'rename "%s" "%s"\n' "$T/server/x" "$T/server/y" | "$T/sftp-uden-overskriv" -b - -D egal > /dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] && [ "$(cat "$T/server/y")" = y ] || stop "prøveserveren overskriver, så prøven viser intet"
+q "$a" -c "DELETE FROM fact WHERE subjekt_id > 20"
+sleep 1
+START=($B/python3 -I -B "$T/uden_overskriv.py" "$REPO/tools/sikkerhedskopi" "$T/sftp-uden-overskriv")
+sk 1 'STOP FALD: fact' kopi
+k5=$(navn_i); s5=$(sha "$LOKAL/$k5")
+sk 0 "OK godkend: $k5 er godkendt begge steder" godkend "$k5"
+hel "$k5" "$s5"; hel "$k4" "$s4"; hel "$k1" "$s1"; hel "$k3" "$s3"
+grep -q '"godkendt": true' "$FJERN/$k5.json" || stop "serverens kvittering blev ikke erstattet"
+[ -z "$(ls -A "$FJERN" | grep '\.del$')" ] || stop "der ligger en midlertidig fil på serveren"
+rm "$FJERN/$k5.json"  # som efter en godkendelse, der blev afbrudt midt i skiftet
+sk 0 "OK godkend: $k5 er godkendt begge steder" godkend "$k5"
+hel "$k5" "$s5"
+START=(/bin/zsh "$SK")
+ok "godkend erstatter kvitteringen, også når serveren ikke overskriver"
 
 # ---------- Ny Mac: tom rod, ingen SUPABASE_-indstillinger, kopien findes kun på serveren ----------
 FULD=("${MILJOE[@]}"); MILJOE=()
@@ -301,6 +355,24 @@ sk 0 'BEMÆRK KUN_SERVERENS_KVITTERING: 1' udpak "$k4" "$T/udpak-ny"
 [ "$(sha "$FJERN/$k4")" = "$s4" ] || stop "serverens kopi er ændret"
 $B/pg_restore -f /dev/null "$T/udpak-ny/db.dump" || stop "dumpet fra serveren kan ikke læses"
 ok "udpakning alene fra serveren, uden SUPABASE_-indstillinger"
+
+# En fremmed på serveren bytter pakken ud og retter kvitteringen, så størrelse og sha256 passer.
+cp -R "$T/server" "$T/server-falsk"
+F=$T/server-falsk/sikkerhedskopi/$k4
+echo falsk | $B/age -r "$($B/age-keygen -y "$T/age.key")" -o "$F.ny"
+mv "$F.ny" "$F"
+$B/python3 -I - "$F.json" "$(sha "$F")" "$(wc -c < "$F" | tr -d ' ')" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+fil = Path(sys.argv[1])
+fil.write_text(json.dumps({**json.loads(fil.read_text()), "sha256": sys.argv[2], "bytes": int(sys.argv[3])}))
+PY
+MILJOE+=(SFTP_DIR="$T/server-falsk")
+sk 1 'STOP KVITTERING_FALSK' udpak "$k4" "$T/udpak-falsk"
+[ ! -e "$T/udpak-falsk" ] || stop "den ombyttede kopi blev pakket ud"
+ok "en pakke, serveren har byttet ud, bliver ikke låst op"
 
 ryd || stop "oprydningen blev ikke færdig"
 trap - EXIT
