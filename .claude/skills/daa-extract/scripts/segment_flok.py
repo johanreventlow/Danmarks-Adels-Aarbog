@@ -15,6 +15,11 @@ ligner begyndelsen på en ny post (et nummer eller en navnemarkering), kan regle
 `mulige_poststarter` og giver exit 1, til linjerne er læst igennem og låst i `--facit`.  Kendt grænse: ren prosa
 efter den sidste post (fx en kildeliste uden overskrift) ligner postens egen tekst og opdages ikke.
 
+Formen `fortloebende` (`--form fortloebende`, først brugt til DAA 1929) har andre overskrifter: linjerne har fortløbende romertal med en
+sidehenvisning »(S. nn)« efter titlen, stamrækken begynder ved linje I uden »Stamtavle.«, linjens første person er
+unummereret, titler (»Hr.«, »Greve«) står før navnet, og en person, der føres videre som stamfader for en senere linje,
+står kun med en henvisning (`viderefoert_i`).  Standardformen er uændret.
+
 Et dødskors kan høre til en anden, der nævnes i teksten.  Hvor korset er det eneste, der gør personen død (intet
 fødselsår, eller et årstal efter grænsen), står posten i `kun_doedskors`; også den liste skal låses i `--facit`.
 
@@ -46,7 +51,7 @@ _AEGTESKAB = re.compile(r"^\{k:(af .*Ægteskab.*:)\}$")
 _NUMMERERET = re.compile(r"^(\d{1,3})\. (?=\{spk?:|en (?:Datter|Søn)\b)")
 _NAVN_FOERST = re.compile(r"^\{spk?:")
 _HENVISNING = re.compile(
-    r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):(?:\s*(\w+) Slægtled\b(?:\s+([IVX]+)\b)?)?")
+    r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):(?:\s*(\w+) Slægte?led\b(?:\s+([IVX]+)\b)?)?")
 #: Herfra kan oplysningerne være en andens: vielse (også »g.m.«, »gift«, »viet«) eller en forældreparentes.
 _ANDRE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|[Gg]\.(?=\s|m\.|\d))|\((?:F\.|Forældre)\s*:")
 #: Fødselsåret står før første komma; »f. i Testby, 1704 Fændrik« har intet fødselsår, og »f. efter 1900« er ikke et år.
@@ -56,6 +61,98 @@ DOED = re.compile(r"(?<![—–-])†(?:[^;,†]*?\b(1\d{3})\b)?")
 AAR = re.compile(r"\b(1\d{3})\b")
 _LIGNER_POST = re.compile(r"^\s*(?:\d{1,3}\s*(?:[.,)—–-]|\{|$)|\{(?:spk?|k):)")
 _KRYDSHENVISNING = re.compile(r"\b[Ss]e (?:videre )?S\. ?\d")
+
+#: Formen `fortloebende`: titler før navnet, og numre sat i fed eller kursiv.
+_TITEL = r"(?:(?:Hr\.|Lensgreve|Greve|Comtesse) )"
+#: Navnet er spatieret; undtagelser er »({sp:Navn}?)«, »[Navn?]«, »En Søn« og en titel med umarkeret fornavn.
+_NAVN_FORTL = _TITEL + r"*(?:\(?\{spk?:|\[\w+\?\]|[Ee]n (?:Datter|Søn)\b)|" + _TITEL + r"[A-ZÆØÅ]\w+ \{spk?:"
+_NUMMERERET_FORTL = re.compile(r"^(?:\*\*|\{k:)?(\d{1,3})(?: ?\.\}? ?| (?=" + _TITEL + r"))(?=(?:\*\*)?(?:\{k:)?(?:" + _NAVN_FORTL + r")|\*\*)")
+_NAVN_FOERST_FORTL = re.compile(r"^(?:\*\*)?(?:" + _NAVN_FORTL + ")")
+_AEGTESKAB_FORTL = re.compile(r"^\{k:(af .*Ægteskab.*)\}$")
+_KURSIV_FORTSAT = re.compile(r"^\{k:([^{}]*[:.])\}$")
+_SLAEGTLED_FORTL = re.compile(r"^(\w+) Slægtled(\.?)$")
+_LINJEHENVISNING = re.compile(r"^\(S\. ?\d+\.?\)\.?$")
+_BOERN_SIDST = re.compile(r"(?:Børn|Sønner|Døtre|Søn|Datter):$")
+_VIDEREFOERT = re.compile(r"Efterslægt,?\s+(?:se\s+)?([IVX]+)\b")
+_ROMERTAL = {"I": 1, "V": 5, "X": 10}
+
+
+def _romertal(s: str) -> int:
+    tal = [_ROMERTAL[c] for c in s]
+    return sum(-a if a < b else a for a, b in zip(tal, tal[1:] + [0]))
+
+
+def _tolk_klassisk(linjer: list[str]) -> list[tuple[str, object]]:
+    """Hver linjes art efter dens eget udseende (den form, 1948 er sat i)."""
+    ud: list[tuple[str, object]] = []
+    for l in linjer:
+        if _START.match(l):
+            ud.append(("start", None))
+        elif m := _LINJE.match(l):
+            ud.append(("linje", m.group(1)))
+        elif m := _SLAEGTLED.match(l):
+            ud.append(("led", ordinal_to_int(m.group(1))))
+        elif m := _FLOK.match(l):
+            ud.append(("flok", m.group(1)))
+        elif l.startswith("**"):
+            ud.append(("fed", None))
+        elif m := _AEGTESKAB.match(l):
+            ud.append(("aegteskab", m.group(1)))
+        elif m := _NUMMERERET.match(l):
+            ud.append(("nummer", (int(m.group(1)), l[m.end():])))
+        elif _NAVN_FOERST.match(l):
+            ud.append(("navn", l))
+        else:
+            ud.append(("tekst", None))
+    return ud
+
+
+def _tolk_fortloebende(linjer: list[str]) -> list[tuple[str, object]]:
+    """Hver linjes art, hvor linjerne har fortløbende romertal.  Et romertal eller et »… Slægtled.« kan også være slutningen på en henvisning, der er
+    brudt over to linjer; det afgøres af linjen før og den næste linje med en ny begyndelse."""
+    brug = [i for i, l in enumerate(linjer) if l.strip() and not l.startswith("#")]
+    ud: list[tuple[str, object]] = [("tekst", None)] * len(linjer)
+    linjenr = 0
+
+    def efter(k: int) -> str:
+        """Første linje efter nr. k, der ikke er fed titel."""
+        return next((linjer[j] for j in brug[k + 1:k + 8] if not linjer[j].startswith("**")), "")
+
+    for k, i in enumerate(brug):
+        l, foer = linjer[i], linjer[brug[k - 1]] if k else ""
+        if m := _FLOK.match(l):
+            if foer.endswith("Slægtled") and ud[brug[k - 1]][0] != "led":
+                continue                                # »Børn: Femte Slægtled / II.«
+            naeste = efter(k)
+            ny_linje = _romertal(m.group(1)) == linjenr + 1 and (
+                _LINJEHENVISNING.match(naeste) or (linjenr == 0 and naeste == "Første Slægtled."))
+            if ny_linje:
+                linjenr += 1
+            ud[i] = ("linje" if ny_linje else "flok", m.group(1))
+        elif (m := _SLAEGTLED_FORTL.match(l)) and (led := ordinal_to_int(m.group(1))) is not None:
+            naeste = linjer[brug[k + 1]] if k + 1 < len(brug) else ""
+            nr = _NUMMERERET_FORTL.match(naeste)
+            begynder = naeste == "I." or naeste.startswith("**") or (nr and int(nr.group(1)) == 1) or (
+                bool(_NAVN_FOERST_FORTL.match(naeste)) and not nr)
+            if (begynder and m.group(2)) or not _BOERN_SIDST.search(foer):
+                ud[i] = ("led", led)
+        elif m := _AEGTESKAB_FORTL.match(l):
+            if m.group(1)[-1] in ":.":
+                ud[i] = ("aegteskab", m.group(1))
+            elif rest := _KURSIV_FORTSAT.match(linjer[brug[k + 1]]):        # sat over to linjer
+                ud[i], ud[brug[k + 1]] = ("aegteskab", saml([m.group(1), rest.group(1)])), ("fortsat", None)
+        elif ud[i][0] == "fortsat":
+            continue
+        elif m := _NUMMERERET_FORTL.match(l):
+            ud[i] = ("nummer", (int(m.group(1)), re.sub(r"^(?:\*\*|\{k:)?\d+(?: ?\.\}?)? ?", "", l)))
+        elif l.startswith("**") and not _NAVN_FOERST_FORTL.match(l):
+            ud[i] = ("fed", None)
+        elif _NAVN_FOERST_FORTL.match(l):
+            ud[i] = ("navn", l)
+    return ud
+
+
+FORMER = {"klassisk": _tolk_klassisk, "fortloebende": _tolk_fortloebende}
 
 
 def ren(linje: str) -> str:
@@ -109,10 +206,13 @@ def livsstatus(tekst: str) -> dict:
 
 
 def _navn(foerste: str) -> str:
-    if re.match(r"en (?:Datter|Søn)\b", foerste):
+    if re.match(r"[Ee]n (?:Datter|Søn)\b", foerste):
         return " ".join(foerste.split()[:2]).rstrip(",.")
+    if m := re.match(r"\*\*([^*{]+)", foerste):          # »**Johan til Testgaard**, Efterslægt, III«
+        return m.group(1).strip(" ,.")
+    foerste = re.sub(r"^(?:\*\*)?(?:\{k:)?" + _TITEL + r"*\(?", "", foerste)
     dele = re.match(r"^(?:\{spk?:[^{}]*\}\s*)+", foerste)
-    return " ".join(ren(dele.group(0)).split())
+    return " ".join(ren(dele.group(0)).split()) if dele else ren(re.split(r"[,†]", foerste)[0]).strip()
 
 
 def _sider(linjer: list[str]) -> dict[int, str | None]:
@@ -127,8 +227,10 @@ def _sider(linjer: list[str]) -> dict[int, str | None]:
     return sider
 
 
-def segmenter(tekst: str) -> dict:
+def segmenter(tekst: str, form: str = "klassisk", rettelser: dict | None = None) -> dict:
+    """`rettelser` er trykfejl i bogens henvisninger: {"foraeldre": {flok: forælder}, "uden_flok": [adresse]}."""
     linjer = tekst.splitlines()
+    arter, ny_form = FORMER[form](linjer), form == "fortloebende"
     sider = _sider(linjer)
     poster: list[dict] = []
     ulaeste: list[int] = []
@@ -137,6 +239,7 @@ def segmenter(tekst: str) -> dict:
     i_stamtavle = i_overskrift = False
     indledning = kontekst = 0
     mulige: list[int] = []                              # ligner en post, men er læst som løbende tekst
+    nummerspring: list[int] = []                        # kun formen fortloebende
     kryds: list[str] = []                               # henviser til en anden side: måske samme person to steder
     tom_flok: int | None = None                         # linjen med en flok, der endnu ingen poster har
 
@@ -152,14 +255,14 @@ def segmenter(tekst: str) -> dict:
             ulaeste.append(tom_flok)
         tom_flok = None
 
-    for i, l in enumerate(linjer, 1):
+    for i, (l, (art, vaerdi)) in enumerate(zip(linjer, arter), 1):
         if l.startswith("#pdfside "):
             pdf = int(l.split()[1])
             continue
         if not l.strip():
             continue
         if sider.get(pdf) is None:                      # planche: billedtekst, aldrig en del af en post
-            if l.startswith("#") or any(m.match(l) for m in (_START, _LINJE, _SLAEGTLED, _FLOK, _AEGTESKAB, _NUMMERERET)):
+            if l.startswith("#") or art not in ("tekst", "navn", "fed"):
                 ulaeste.append(i)                       # en tekstside, der mangler sin sidefod
             continue
         if l.startswith(("#hoved", "#side ")):
@@ -167,49 +270,64 @@ def segmenter(tekst: str) -> dict:
         if l.startswith("#"):                           # ukendt markering, fx `#note`
             ulaeste.append(i)
             continue
-        if _START.match(l):
+        if art == "start":
             luk_flok()
             i_stamtavle, linje, led, flok, aegteskab, post, i_overskrift = True, None, None, None, None, None, False
             continue
+        if ny_form and art == "linje":
+            i_stamtavle = True
         if not i_stamtavle:
             indledning += 1
             continue
-        if m := _LINJE.match(l):
+        if art == "linje":
             luk_flok()
-            linje, led, flok, aegteskab, post, i_overskrift = m.group(1), None, None, None, None, False
+            linje, led, flok, aegteskab, post, i_overskrift = vaerdi, None, None, None, None, False
             continue
-        if m := _SLAEGTLED.match(l):
+        if art == "led":
             luk_flok()
             led, flok, aegteskab, post, sidste_nr, i_overskrift = (
-                ordinal_to_int(m.group(1)), None, None, None, 0, False)
+                vaerdi, None, None, None, 0, False)
             if led is None or linje is None:
                 ulaeste.append(i)
             continue
-        if m := _FLOK.match(l):
+        if art == "flok":
             luk_flok()
             tom_flok = i
-            flok, aegteskab, post, sidste_nr, i_overskrift = m.group(1), None, None, 0, False
+            flok, aegteskab, post, sidste_nr, i_overskrift = vaerdi, None, None, 0, False
             if led is None:
                 ulaeste.append(i)
             continue
-        if l.startswith("**"):
+        if ny_form and linje is not None and led is None:
+            if art == "navn":                           # stamfaderen kan stå uden »Første Slægtled.« over sig
+                led = 1
+            else:
+                kontekst += 1
+                continue
+        if ny_form and art == "fed" and post is not None and not i_overskrift:
+            art = "tekst"                               # fed skrift midt i en post; gennemses som mulig poststart
+            mulige.append(i)
+        if art == "fed":
             if led is None or (post is not None and not i_overskrift):
                 ulaeste.append(i)
             i_overskrift = True
             continue
-        if m := _AEGTESKAB.match(l):
-            aegteskab, i_overskrift = m.group(1), False
+        if art == "fortsat":
+            continue
+        if art == "aegteskab":
+            aegteskab, i_overskrift = vaerdi, False
             if led is None:
                 ulaeste.append(i)
             continue
-        if m := _NUMMERERET.match(l):
-            nr, i_overskrift = int(m.group(1)), False
-            if led is None or nr not in (sidste_nr, sidste_nr + 1) or nr == 0:
+        if art == "nummer":
+            (nr, indhold), i_overskrift = vaerdi, False
+            if ny_form and led is not None and nr not in (sidste_nr, sidste_nr + 1):
+                nummerspring.append(i)                  # trykfejl i nummereringen; låses i facit
+            elif led is None or nr not in (sidste_nr, sidste_nr + 1) or nr == 0:
                 ulaeste.append(i)
             sidste_nr, tom_flok = nr, None
-            post = ny(nr, i, l[m.end():])
+            post = ny(nr, i, indhold)
             continue
-        if post is None and led is not None and _NAVN_FOERST.match(l):
+        if post is None and led is not None and art == "navn":
             i_overskrift, tom_flok = False, None
             post = ny(None, i, l)
             continue
@@ -229,7 +347,13 @@ def segmenter(tekst: str) -> dict:
     luk_flok()
     _afslut(poster, sider)
     kryds += [p["adresse"] for p in poster if _KRYDSHENVISNING.search(p["tekst"])]
-    rapport = _slaegtskab(poster)
+    rapport = _slaegtskab(poster, rettelser)
+    if ny_form:
+        rapport["nummerspring"] = nummerspring
+        for p in poster:
+            m = _VIDEREFOERT.search(p["tekst"])
+            p["viderefoert_i"] = m.group(1) if m else None
+        rapport["viderefoerte"] = {p["adresse"]: p["viderefoert_i"] for p in poster if p["viderefoert_i"]}
     rapport.update(
         poster=len(poster), unummererede=sum(p["nr"] is None for p in poster),
         pr_linje=dict(sorted(Counter(str(p["linje"]) for p in poster).items())),
@@ -258,7 +382,7 @@ def _afslut(poster: list[dict], sider: dict[int, str | None]) -> None:
         p["liv"] = livsstatus(p["tekst"])
 
 
-def _slaegtskab(poster: list[dict]) -> dict:
+def _slaegtskab(poster: list[dict], rettelser: dict | None = None) -> dict:
     """Sæt `foraelder` efter bogens henvisninger og meld alt, der ikke går op."""
     floks = {_flok(p) for p in poster}
     peger: dict[tuple, list[str]] = {f: [] for f in floks}
@@ -271,6 +395,20 @@ def _slaegtskab(poster: list[dict]) -> dict:
                 peger[maal].append(p["adresse"])
             else:
                 uden_flok.append(p["adresse"])
+    rettelser = rettelser or {}
+    rettet = rettelser.get("foraeldre", {})
+    navne = {f"{a}.{b}.{c or '-'}": (a, b, c) for a, b, c in floks}
+    adresser = {p["adresse"] for p in poster}
+    ukendte = sorted((rettet.keys() - navne.keys()) | (set(rettet.values()) - adresser)
+                     | (set(rettelser.get("uden_flok", [])) - set(uden_flok)))
+    if ukendte:                                         # en rettelse, der intet retter, er en fejl
+        raise ValueError(f"RETTELSE_UDEN_MAAL {ukendte}")
+    for navn, adresse in rettet.items():
+        for liste in peger.values():
+            liste[:] = [a for a in liste if a != adresse]
+    for navn, adresse in rettet.items():
+        peger[navne[navn]] = [adresse]
+    uden_flok = [a for a in uden_flok if a not in rettet.values() and a not in rettelser.get("uden_flok", [])]
     for p in poster:
         kandidater = peger[_flok(p)]
         p["foraelder"] = kandidater[0] if len(kandidater) == 1 else None
@@ -284,8 +422,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("kilde", type=Path)
     ap.add_argument("--ud", type=Path, help="poster som JSON (persondata: kun i en gitignoreret mappe)")
     ap.add_argument("--facit", type=Path, help="låste tal; enhver forskel giver exit 1")
+    ap.add_argument("--form", choices=sorted(FORMER), default="klassisk", help="bogens opsætning (standard: klassisk)")
+    ap.add_argument("--rettelser", type=Path, help="trykfejl i bogens henvisninger, kun som adresser")
     a = ap.parse_args(argv)
-    r = segmenter(a.kilde.read_text(encoding="utf-8"))
+    r = segmenter(a.kilde.read_text(encoding="utf-8"), a.form,
+                  json.loads(a.rettelser.read_text(encoding="utf-8")) if a.rettelser else None)
     print(json.dumps(r["rapport"], ensure_ascii=False, indent=1))
     if a.ud:
         write_private_replace(a.ud, json.dumps(r["poster"], ensure_ascii=False, indent=1) + "\n")
@@ -295,8 +436,8 @@ def main(argv: list[str] | None = None) -> int:
         fejl += 1
     if fejl:
         print(f"STRUKTUR_ULAEST linjer={r['ulaeste']}", file=sys.stderr)
-    for felt in ("mulige_poststarter", "kun_doedskors"):
-        if r["rapport"][felt] and not a.facit:          # skal læses igennem og låses
+    for felt in ("mulige_poststarter", "kun_doedskors", "nummerspring"):
+        if r["rapport"].get(felt) and not a.facit:          # skal læses igennem og låses
             print(f"{felt.upper()} {r['rapport'][felt]}", file=sys.stderr)
             fejl += 1
     if a.facit:

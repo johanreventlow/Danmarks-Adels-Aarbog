@@ -11,7 +11,7 @@ last_function_block <- function(sql, schema_name, function_name) {
   starts <- starts[starts > 0L]
   expect_true(length(starts) > 0L, info = paste(schema_name, function_name))
   start <- tail(starts, 1L)
-  remainder <- substring(sql, start + 1L)
+  remainder <- substring(sql, start + 1L, nchar(sql))  # standardslutningen er 1 mio. tegn i R 4.5
   next_start <- regexpr("\\nCREATE(?: OR REPLACE)? FUNCTION ", remainder, perl = TRUE)[1]
   end <- if (next_start < 0L) nchar(sql) else start + next_start - 1L
   substring(sql, start, end)

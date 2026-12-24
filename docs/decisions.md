@@ -2,18 +2,26 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
-## BESLUTTET: fast, ugentlig sikkerhedskopi af database og billeder (2026-12-23)
+## BESLUTTET: Ahlefeldt-stamtavlen i DAA 1929 må læses af Claude og undersøges som mulig kommende slægt (2026-12-24)
 
-> Design: [fast sikkerhedskopi](superpowers/specs/2026-12-23-fast-sikkerhedskopi-design.md). Brug: [runbook](runbooks/sikkerhedskopi.md).
+> En forundersøgelse efter samme metode som Bardenfleth (2026-12-02 og 2026-12-22). Ingen import og ingen databaseændring.
 
-- **Svaret på (#423 punkt 26): ét script på projektejerens Mac, ugentligt.** En betalt Supabase-plan er ikke valgt nu; den kan komme oveni
-  og dækker ikke billederne. Kopien tager database og billeder, krypteres og lægges to steder.
-- **Rytmen er onsdag kl. 22, når den er på plads.** Den første udgave startes i hånden; intet kører endnu af sig selv.
-- **Gamle kopier slettes automatisk:** alle gode gemmes i 30 dage (24/12: så kopien før en prod-ændring overlever). Derefter den nyeste gode pr. uge i 8 uger og den første pr. måned, til de er
-  højst 90 dage gamle (24/12, i stedet for et halvt år, så løftet om slettede navne i #783 holder; grænsen i koden er 83 dage, fordi der
-  kun slettes ved ugens nye kopi). Aldrig den nyeste gode. Kun efter en ny, kontrolleret kopi. Godkendelsen af designet er godkendelsen af sletningen.
-- **Forbindelsen til databasen bruger `verify-full`** med Supabases rodcertifikat i mappen, ikke `require`: jobbet kører uden opsyn. Skiftes
-  certifikatet, stopper kopien med besked.
+- **Læsning (projektejerens ja 24/12):** sidebilleder og tekstlag for PDF-side 499-722 i `Årbøger/DAA 1929.pdf` må læses af Claude: plancherne
+  (499-525) og stamtavlen (526-722). PDF'en skal have sha256 `6184973b082e1620594833ed248eebf38cc75e61738cc8031d2e3380ed6248f7`.
+  Andre sider i 1929 og andre udgaver kræver hver deres beslutning.
+- **Undtagelse fra invariant 8,** med samme begrundelse som for 1948: en trykt, offentliggjort udgave, og kun dette sideinterval. Læserne er
+  Claude; teksten må ikke sendes til andre leverandører, heller ikke i reviews.
+- **Trinvis:** først omfang og en prøve på ca. 5 sider. Resten læses først efter projektejerens ja til skønnet. Jaet kom 24/12, og hele intervallet er
+  læst ([resultat](evidensbaseret-genimport/ahlefeldt-forundersoegelse/README.md)).
+- **Opdelingen er en valgfri form i det fælles værktøj** (`segment_flok.py --form fortloebende`), opkaldt efter opsætningen og ikke efter udgaven.
+  Standardformen er uændret. Kun facit- og rettelsesfilen er udgavebundne, som for 1948.
+- **Alle personer i intervallet udtrækkes, også dem uden kendt død** (projektejeren 24/12: bogen er en publiceret kilde og offentligt tilgængelig, og ingen
+  skal springes over, fordi de teoretisk kan være i live). Det erstatter samme dags regel om, at de ikke gik gennem faktaudtræk. Gælder kun PDF
+  499-722 i DAA 1929 og kun Claude. Om en person er levende eller privat ved en senere import, er ikke afgjort her.
+- **Håndhævelse:** `MODEL_TILLADTE_SIDER` i `ocr_forbered.py` (sha256 + sideinterval, fail-closed).
+- **Rammer:** ingen DDL, profilregistrering eller import. Roadmapets aktive mål (7b) er uændret, og Bardenfleth er stadig næste slægt.
+- **Repoet er offentligt:** bogtekst og navne fra stamtavlen ligger kun i den gitignorerede `work_1929_ahlefeldt/`. I repoet står kode, opdigtede
+  testdata, antal og kontrolsummer.
 
 ## BESLUTTET: CI kører på main efter hver merge (#860 R39-34, 2026-12-23)
 
@@ -50,6 +58,19 @@ Fixturerne i importtestene bygger nu spændet som eksporten: i postens tekst og 
 
 **Kendt rest (ikke rettet her):** eksportens mønster er grådigt. Står der to henvisninger i samme post uden en lang tankestreg imellem (fx »Søn: … nr. 6 … 2 børn: … nr. 7«),
 bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. Intet bliver forkert, men der kan komme flere kort end nødvendigt.
+
+## BESLUTTET: fast, ugentlig sikkerhedskopi af database og billeder (2026-12-23)
+
+> Design: [fast sikkerhedskopi](superpowers/specs/2026-12-23-fast-sikkerhedskopi-design.md). Brug: [runbook](runbooks/sikkerhedskopi.md).
+
+- **Svaret på (#423 punkt 26): ét script på projektejerens Mac, ugentligt.** En betalt Supabase-plan er ikke valgt nu; den kan komme oveni
+  og dækker ikke billederne. Kopien tager database og billeder, krypteres og lægges to steder.
+- **Rytmen er onsdag kl. 22, når den er på plads.** Den første udgave startes i hånden; intet kører endnu af sig selv.
+- **Gamle kopier slettes automatisk:** alle gode gemmes i 30 dage (24/12: så kopien før en prod-ændring overlever). Derefter den nyeste gode pr. uge i 8 uger og den første pr. måned, til de er
+  højst 90 dage gamle (24/12, i stedet for et halvt år, så løftet om slettede navne i #783 holder; grænsen i koden er 83 dage, fordi der
+  kun slettes ved ugens nye kopi). Aldrig den nyeste gode. Kun efter en ny, kontrolleret kopi. Godkendelsen af designet er godkendelsen af sletningen.
+- **Forbindelsen til databasen bruger `verify-full`** med Supabases rodcertifikat i mappen, ikke `require`: jobbet kører uden opsyn. Skiftes
+  certifikatet, stopper kopien med besked.
 
 ## REVIEW 39: teknisk helhedsreview af kode, database og drift (2026-12-23)
 
