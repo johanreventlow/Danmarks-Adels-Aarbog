@@ -1,0 +1,64 @@
+// De kald, hver side med hele slægten begynder med (model.ts), sendt af startfilen, når appens fil er hentet, men før den kører (#622 trin 6).
+// Appen spørger, som den altid gør; Supabase-klienten får startfilens svar i stedet for at spørge igen (supabase.ts), når både adressen og
+// loginet er præcis det samme. Et svar kan derfor aldrig nå en anden læser end den, det er hentet for. En fejl er »intet svar«: så spørger appen
+// selv.
+//
+// Ligger i startfilen; ingen tunge imports her. Adresserne er låst til appens egne med en test (tidligeKald.test.ts).
+import { forhaandsHentForsideData } from './forside/klient';
+import { parseFolgesvendPath } from './nav';
+import { gemtLogin } from './tidligKreds';
+
+const REST = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/`;
+const NOEGLE: string = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const GYLDIG_MS = 30_000; // et svar, siden ikke fik brug for ved start, er forældet, når den spørger senere
+
+const alle = (tabel: string, felter: string, orden: string) =>
+  `${tabel}?select=${encodeURIComponent(felter)}&order=${encodeURIComponent(orden.split(',').map((f) => `${f}.asc`).join())}&offset=0&limit=1000`;
+const SLAEGT = [
+  'rpc/public_slaegt_personer', 'rpc/public_slaegt_familier', 'rpc/public_person_source_coordinates_samlet',
+  alle('lineage', 'id,source_id,kode,navn,canonical_label,slaegt_id,slaegtsnavn,parent_lineage_id', 'id'),
+  alle('lineage_scheme', 'id,slaegt_id,source_id,kind', 'id'),
+  alle('lineage_scheme_entry', 'id,scheme_id,code,label', 'id'),
+  alle('lineage_scheme_entry_lineage', 'entry_id,lineage_id,relation_kind', 'entry_id,lineage_id,relation_kind'),
+  alle('source', 'id,slags,titel,udgave,aar,ekstern', 'id'),
+  alle('estate', 'id,navn,slags,sted_id,godssted_id', 'id'),
+];
+const PINS = alle('feed_pin', 'kort_noegle,handling,oprettet_naar', 'oprettet_naar,kort_noegle'); // forsidens blade venter på dem
+
+const paaVej = new Map<string, { login: string; tid: number; svar: Promise<Response | null> }>();
+
+export function spoergTidligt(sti: string, soeg: string): void {
+  if (sti === '/redaktion' || sti.startsWith('/redaktion/')) return;
+  const { mode } = parseFolgesvendPath(sti, soeg);
+  if (mode === 'person' || mode === 'ukendtSlaegt' || mode === 'ukendtSide') return; // personsiden har sin egen (tidligKreds.ts)
+  const gemt = gemtLogin();
+  if (gemt === undefined) return;
+  const login = `Bearer ${gemt?.token ?? NOEGLE}`;
+  for (const kald of mode === 'home' || mode === 'about' ? [...SLAEGT, PINS] : SLAEGT) {
+    const svar = fetch(REST + kald, { headers: { apikey: NOEGLE, Authorization: login } }).then((r) => (r.ok ? r : null), () => null);
+    paaVej.set(REST + kald, { login, tid: Date.now(), svar });
+  }
+}
+
+let begyndt = false;
+/** Sidens første kald, én gang pr. indlæsning: slægtens (ovenfor) og på sider med feedet forsidens færdigpakkede fil (#607 pkt 2). */
+export function begyndSiden(): void {
+  if (begyndt) return;
+  begyndt = true;
+  const { pathname, search } = window.location;
+  spoergTidligt(pathname, search);
+  forhaandsHentForsideData(pathname, search);
+}
+
+/** fetch til Supabase-klienten: giver startfilens svar på samme spørgsmål med samme login, højst én gang; ellers et almindeligt kald. */
+export const hentMedTidlige: typeof fetch = async (input, init) => {
+  const tidligt = typeof input === 'string' && (init?.method ?? 'GET') === 'GET' ? paaVej.get(input) : undefined;
+  if (tidligt) {
+    paaVej.delete(input as string);
+    if (Date.now() - tidligt.tid < GYLDIG_MS && new Headers(init?.headers).get('Authorization') === tidligt.login) {
+      const svar = await tidligt.svar;
+      if (svar) return svar;
+    }
+  }
+  return fetch(input, init);
+};

@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+// #622 trin 6: startfilen sender slægtens første kald, før appen kører. Klienten bruger et svar højst én gang og kun til samme adresse med samme
+// login; ellers spørger den selv. Opdigtede data.
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+const REST = 'https://test.invalid/rest/v1/';
+const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
+const tomEvidens = { fakta: [], konklusioner: [], paastande: [] };
+const svar = (url: string) => (url.endsWith('public_slaegt_personer') ? json({ version: 1, personer: [] })
+  : url.endsWith('public_slaegt_familier') ? json({
+    version: 1, familiemedlemmer: [], samme_som: [], postmarkeringer: [], skilsmisser: tomEvidens, foedenavne: tomEvidens, adelsnavne: tomEvidens,
+    foraeldre_ukendt: { ...tomEvidens, henvisninger: [] },
+  }) : json([]));
+const kald = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.startsWith(REST)).map((u) => u.slice(REST.length));
+const login = (token: string, id = 'bruger-a') => window.localStorage.setItem('sb-test-auth-token', JSON.stringify({
+  access_token: token, refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id },
+}));
+const PERSONER = `${REST}rpc/public_slaegt_personer`;
+const med = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
+
+let t: typeof import('../tidligeKald');
+beforeEach(async () => {
+  vi.resetModules();
+  window.localStorage.clear();
+  fetchMock.mockReset().mockImplementation(async (url) => svar(String(url)));
+  vi.stubGlobal('fetch', fetchMock);
+  t = await import('../tidligeKald');
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('adresserne er appens egne', () => {
+  test.each([['gæst', undefined], ['medlem', 'token-a']])('%s: slægten og bladenes pins hentes uden et eneste kald mere', async (_navn, token) => {
+    if (token) login(token);
+    t.spoergTidligt('/', '');
+    const tidlige = kald();
+    expect(new Set(tidlige).size).toBe(tidlige.length);
+    for (const [, init] of fetchMock.mock.calls) expect(init).toMatchObject({ headers: { apikey: 'test-attrap', Authorization: `Bearer ${token ?? 'test-attrap'}` } });
+    const { loadModel } = await import('../model');
+    const { fetchFeedPins } = await import('../feedPins');
+    await Promise.all([loadModel(), fetchFeedPins()]);
+    expect(kald()).toEqual(tidlige);
+    await loadModel(); // og næste gang spørger appen selv om det samme
+    expect(kald().slice(tidlige.length).sort()).toEqual(tidlige.filter((u) => !u.startsWith('feed_pin')).sort());
+  });
+});
+
+describe('hvornår der spørges', () => {
+  test.each(['/slaegtskab', '/soeg?q=x', '/slaegt/reventlow/stamtrae', '/slaegt/reventlow/besiddelser', '/besiddelse/1'])('%s: slægten, men ikke bladenes pins', (adresse) => {
+    const [sti, soeg = ''] = adresse.split('?');
+    t.spoergTidligt(sti, soeg && `?${soeg}`);
+    expect(kald()).toContain('rpc/public_slaegt_personer');
+    expect(kald().some((u) => u.startsWith('feed_pin'))).toBe(false);
+  });
+
+  test.each(['/person/1', '/redaktion', '/redaktion/person/1', '/x/y/z'])('%s: intet', (sti) => {
+    t.spoergTidligt(sti, '');
+    expect(kald()).toEqual([]);
+  });
+
+  test('et login, startfilen ikke kan bruge: intet', () => {
+    window.localStorage.setItem('sb-test-auth-token', 'opdigtet');
+    t.spoergTidligt('/', '');
+    expect(kald()).toEqual([]);
+  });
+
+  test('siden begynder kun én gang, og forsidens fil hentes med', () => {
+    window.history.replaceState(null, '', '/');
+    t.begyndSiden();
+    const antal = fetchMock.mock.calls.length;
+    expect(fetchMock.mock.calls.filter(([u]) => u === '/api/forside-data')).toHaveLength(1);
+    t.begyndSiden();
+    expect(fetchMock.mock.calls).toHaveLength(antal);
+  });
+});
+
+describe('hvem svaret gives til', () => {
+  const antal = () => kald().filter((u) => u === 'rpc/public_slaegt_personer').length;
+
+  test('samme login: svaret bruges, og kun én gang', async () => {
+    login('token-a');
+    t.spoergTidligt('/slaegtskab', '');
+    expect(await (await t.hentMedTidlige(PERSONER, med('token-a'))).json()).toMatchObject({ version: 1 });
+    expect(antal()).toBe(1);
+    await t.hentMedTidlige(PERSONER, med('token-a'));
+    expect(antal()).toBe(2);
+  });
+
+  test.each([['en anden bruger', 'token-b'], ['en gæst', 'test-attrap']])('%s får aldrig et medlems svar', async (_navn, token) => {
+    login('token-a');
+    t.spoergTidligt('/slaegtskab', '');
+    await t.hentMedTidlige(PERSONER, med(token));
+    expect(antal()).toBe(2);
+    expect(fetchMock.mock.lastCall![1]).toEqual(med(token));
+    await t.hentMedTidlige(PERSONER, med('token-a')); // og svaret er smidt væk
+    expect(antal()).toBe(3);
+  });
+
+  test('et medlem får ikke gæstens svar', async () => {
+    t.spoergTidligt('/slaegtskab', '');
+    await t.hentMedTidlige(PERSONER, med('token-a'));
+    expect(antal()).toBe(2);
+  });
+
+  test('et gammelt svar bruges ikke', async () => {
+    vi.useFakeTimers();
+    t.spoergTidligt('/slaegtskab', '');
+    vi.advanceTimersByTime(30_001);
+    await t.hentMedTidlige(PERSONER, med('test-attrap'));
+    expect(antal()).toBe(2);
+  });
+
+  test.each([['en fejl fra databasen', async () => json({ code: '57014' }, 500)], ['et netudfald', async () => { throw new TypeError('net'); }]])('%s: appen spørger selv', async (_navn, foerste) => {
+    fetchMock.mockImplementationOnce(foerste);
+    t.spoergTidligt('/slaegtskab', '');
+    expect(await (await t.hentMedTidlige(PERSONER, med('test-attrap'))).json()).toMatchObject({ version: 1 });
+    expect(antal()).toBe(2);
+  });
+
+  test('en skrivning til samme adresse går altid til databasen', async () => {
+    t.spoergTidligt('/slaegtskab', '');
+    await t.hentMedTidlige(PERSONER, { method: 'POST', ...med('test-attrap') });
+    expect(fetchMock.mock.lastCall![1]).toMatchObject({ method: 'POST' });
+    expect(antal()).toBe(2);
+  });
+});
