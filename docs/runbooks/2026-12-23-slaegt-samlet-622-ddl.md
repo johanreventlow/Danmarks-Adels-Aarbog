@@ -66,7 +66,7 @@ Tallet kan være lidt for pænt: Supabase genbruger forbindelser til databasen, 
 
 1. Kør Supabases `get_advisors` (Claude kan gøre det). Den skal ikke nævne de to nye funktioner.
 2. Merge PR'en.
-3. Send linjerne til Claude, som skriver det næste afsnit i `docs/database-current-state.md`.
+3. Send linjerne til Claude, som skriver det næste afsnit i `docs/database-historik.md` (og nye tal i `docs/database-current-state.md`).
 
 ## 6. Hvis noget går galt
 

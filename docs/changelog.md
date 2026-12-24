@@ -2,13 +2,30 @@
 
 ## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
 
-Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-current-state.md).
+Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-historik.md).
 
 - På den samlede personside i redaktionen kan et embede tilføjes med kilde og bogens ordlyd, rettes, når bogen er læst forkert, og fjernes, når
   redaktionen selv har tilføjet det. Bogens embeder kan rettes, men ikke fjernes, og det, der stod før rettelsen, kan ses.
 - Ejerforhold til godser kan rettes samme sted.
 - Rettes en oplysning, som redaktionen selv har skrevet, afløser den nye den gamle, medmindre den er skrevet som bogens ord. Alt kan fortrydes.
 - »+ Tilføj hverv« i den gamle visning kræver nu kilde og vises kun for redaktionen. På telefonen er den erstattet af »Tilføjes på web med kilde«.
+
+## 2026-12-24 — Siden om databasen i prod er kort og viser nutiden (#860 R39-37)
+
+`docs/database-current-state.md` var på 3.658 linjer, åbnede med tal fra september og anbefalede en lukket loader. Den er nu en kort side med tal målt
+i prod 2026-12-24, adgang, gældende filer og fremgangsmåden for en ændring. Alt det gamle står ordret i `docs/database-historik.md` med uændrede
+paragrafnumre. Databasen er ikke ændret.
+
+## 2026-12-24 — Personsiden er lige så hurtig for medlemmer som for gæster (#622)
+
+- Et medlem ventede først på, at rollen blev slået op, og så på personen. Nu hentes de samtidig, og er loginet gyldigt, begynder det, før resten af
+  siden er indlæst. På en telefon med langsomt net vises navnet efter 1,8 s mod 2,5 s og biografien efter 2,4 s mod 3,3 s, som hos en gæst. Skal
+  loginet først fornyes, er det 2,4 s og 2,9 s mod 2,9 s og 3,7 s.
+- Et svar bruges kun til den bruger, det er hentet for, og redaktøren får stadig hele slægten.
+- »Log ud« virker nu også, når et udløbet login ikke kan fornys, fx uden net. Før blev brugeren logget ind igen, når nettet kom tilbage. Gælder
+  også mobilappen.
+- Hjemmesidens startpakke er 168 kB mod 185: kode til live-opdateringer, som siden ikke bruger, er taget ud.
+- Kan loginet ikke fornys, siger siden det og tilbyder »Prøv igen« og »Log ud« i stedet for at vise gæstens side.
 
 ## 2026-12-24 — Mobilappen henter hele slægten i to kald (#622 trin 4, del C, mobil)
 
