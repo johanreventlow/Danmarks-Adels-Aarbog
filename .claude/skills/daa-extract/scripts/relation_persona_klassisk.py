@@ -29,6 +29,9 @@ _STED = re.compile(r"(?:i|paa|på|ved)\s")
 _ORD = re.compile(r"\S+")
 #: Ord, der beskriver personen i stedet for at navngive hende, også med stort begyndelsesbogstav.
 _IKKE_NAVN = frozenset({"datter", "datteren", "enke", "enken", "frøken", "søn", "sønnen", "søster", "broder"})
+#: Slægtsord, der også som sammensætning beskriver.  Et patronym (»Jensdatter«) er et navn og er ikke med.
+_SLAEGTSORD = _IKKE_NAVN | {a + b for a in ("søster", "broder", "sted", "stif", "pleje", "adoptiv", "sviger", "sønne", "datter", "halv")
+                            for b in ("datter", "søn", "søster", "broder")} | {"niece", "nevø"}
 #: Et lille ord, der altid ligger efter navnet.
 _EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og"})
 
@@ -56,7 +59,7 @@ def navn(raw: str) -> tuple[int, int] | None:
     ord_ = [(m.start(), m[0]) for m in _ORD.finditer(raw, start)]
     while ord_ and _er_titel(ord_[0][1].rstrip(",")):
         ord_.pop(0)
-    if not ord_ or not CAP.fullmatch(ord_[0][1].rstrip(",.;:?")) or ord_[0][1].rstrip(",.;:?").lower() in _IKKE_NAVN:
+    if not ord_ or not CAP.fullmatch(ord_[0][1].rstrip(",.;:?")) or ord_[0][1].rstrip(",.;:?").lower() in _SLAEGTSORD:
         return None
     if len(ord_) > 1 and ord_[0][1].lower().endswith(ENDELSER):
         return None                                      # ligner en titel, listen ikke kender
@@ -64,6 +67,8 @@ def navn(raw: str) -> tuple[int, int] | None:
     for i, (pos, o) in enumerate(ord_):
         bare = o.split("(")[0].rstrip(",.;:?")
         naeste = ord_[i + 1][1] if i + 1 < len(ord_) else ""
+        if i and bare.lower() in _SLAEGTSORD and bare[:1].isupper():
+            return None                                  # »Anna Prøve Datter af …«: hvor navnet slutter, kan ikke afgøres
         if CAP.fullmatch(bare):
             punktum = o == bare + "."
             if punktum and len(bare) > 1 and len(bare) <= 3 and naeste[:1].isupper():

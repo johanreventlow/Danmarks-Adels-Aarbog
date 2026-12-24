@@ -56,9 +56,14 @@ def test_en_beskrivelse_er_ikke_et_navn(raw):
     "Gift 1860 m. Ejer af Prøvegaard Ole Prøve",
     "Gift 1860 m. Else kaldet Fiktiv",                   # navnet kan fortsætte
     "Gift 1860 m. Carl Fr. Prøve",
+    "Anna Prøve Datter af Per Prøve", "Hans Søsterdatter Else Fiktiv", "Brodersøn Ole Prøve",
     "Gift 4 Maj 1860.", "Gift 1860 m.", "Gift 1860 i Prøveby", "Gift 1860 Karen Prøve m. noget", "m. N. N.", "", "?", "Gift 1860 m. en Datter"])
 def test_tvivl_parkeres(raw):
     assert navn(raw) is None
+
+
+def test_et_patronym_er_et_navn():
+    assert navn("g. m. Karen Jensdatter") == "Karen Jensdatter"
 
 
 def test_titellisten_dækker_v3():
