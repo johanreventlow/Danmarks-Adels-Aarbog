@@ -137,7 +137,9 @@ def _slut(kode: str, navn: str, p: subprocess.Popen, tilladt: tuple[int, ...] = 
     except subprocess.TimeoutExpired:
         raise Fejl(kode, f"{navn} svarede ikke i tide") from None
     if rc not in tilladt:
-        raise _fejl(kode, f"{navn} sluttede med kode {rc}", p)
+        fejl = _fejl(kode, f"{navn} sluttede med kode {rc}", p)
+        fejl.slutkode = rc
+        raise fejl
     return rc
 
 

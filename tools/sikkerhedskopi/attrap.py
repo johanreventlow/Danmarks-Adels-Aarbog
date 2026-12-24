@@ -82,11 +82,24 @@ def age(arg, t):
     return 1 if t.get("age_fejl") else 0
 
 
+def brud(t, ord_):
+    """Sand de første `antal` gange, kommandoen kommer. Hver gang tæller én byte i filen »brud«."""
+    b = t.get("sftp_brud")
+    if not b or b["ord"] != ord_:
+        return False
+    with open(Path(sys.argv[2]) / "brud", "ab") as f:
+        f.write(b"x")
+        return f.tell() <= b.get("antal", 1)
+
+
 def sftp(arg, t):
     if t.get("sftp_nede"):
         return 255
     for linje in sys.stdin.read().splitlines():
         ord_, *a = [(x[1] or x[2]).replace('\\"', '"') for x in re.finditer(r'"((?:[^"\\]|\\")*)"|(\S+)', linje)]
+        brudt = brud(t, ord_)
+        if brudt and not t["sftp_brud"].get("efter"):
+            return 255
         if t.get("sftp_fejl") and any(ord_ == o and a[-1].endswith(e) for o, e in t["sftp_fejl"]):
             if ord_ == "put":
                 Path(a[1]).write_bytes(Path(a[0]).read_bytes()[:50])
@@ -119,6 +132,8 @@ def sftp(arg, t):
                 return 1
         except OSError:
             return 1
+        if brudt:  # kommandoen er udført, men svaret nåede ikke frem
+            return 255
 
 
 def tmutil(arg, t):

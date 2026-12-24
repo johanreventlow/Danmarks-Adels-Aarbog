@@ -21,6 +21,7 @@ import pytest
 MAPPE = Path(__file__).resolve().parent
 sys.path.insert(0, str(MAPPE))
 import attrap  # noqa: E402
+import fjernlager  # noqa: E402
 import kopi  # noqa: E402
 import miljoe  # noqa: E402
 import programmer  # noqa: E402
@@ -189,6 +190,7 @@ class Verden:
 def v(tmp_path, monkeypatch):
     monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(tmp_path / "rigtigt-hjem")))
     monkeypatch.setattr(storage, "PAUSER", (0, 0))
+    monkeypatch.setattr(fjernlager, "PAUSER", (0, 0))
     monkeypatch.setattr(kopi, "NET_TID", 0)  # ét forsøg
     monkeypatch.setattr(shutil, "disk_usage", lambda sti: SimpleNamespace(free=10 * 10**9))
     # -S -E: Python starter hurtigere
@@ -1105,6 +1107,13 @@ def test_arbejdsmappen_maa_ikke_vaere_en_genvej(v):
     with pytest.raises(Fejl) as fanget:
         kopi.koer(v.m(), NU)
     assert fanget.value.kode == "RESTER" and andet.exists()
+
+
+def test_fjerne_henter_alle_kvitteringer_i_en_forbindelse(v):
+    for n in range(5):
+        v.gammel(NU - timedelta(days=n), steder="s")
+    v.skriv()
+    assert len(kopi.fjerne(v.m())) == 5 and len(v.kald("sftp")) == 2  # listen og kvitteringerne
 
 
 def test_lokale_og_fjerne(v):

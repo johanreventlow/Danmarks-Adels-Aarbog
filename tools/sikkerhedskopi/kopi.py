@@ -134,21 +134,20 @@ def lokale(m: Miljoe, ugyldige: dict[str, bool] | None = None) -> list[dict]:
     return gyldige
 
 
-def fjerne(m: Miljoe, ugyldige: dict[str, bool] | None = None, fjern: Fjernlager | None = None) -> list[dict]:
-    """Som lokale(), men på serveren."""
+def fjerne(m: Miljoe, ugyldige: dict[str, bool] | None = None, fjern: Fjernlager | None = None,
+           liste: dict[str, int] | None = None) -> list[dict]:
+    """Som lokale(), men på serveren. `liste` er fjern.liste(), når den lige er hentet."""
     ugyldige = {} if ugyldige is None else ugyldige
     fjern = fjern or Fjernlager(m)
     gyldige = []
-    liste = fjern.liste()
+    liste = fjern.liste() if liste is None else liste
+    kvitteringer = sorted(n for n in liste if tolk(n)[1] == "kvittering")
     with tempfile.TemporaryDirectory() as mappe:
-        for navn, stoerrelse in sorted(liste.items()):
-            kopien, art, tid = tolk(navn)
-            if art != "kvittering":
-                continue
-            raa = b""
-            if stoerrelse <= MAKS_KVITTERING:
-                fjern.hent(navn, Path(mappe) / "k")  # kan den ikke hentes, stoppes der: det er ikke en ugyldig kvittering
-                raa = (Path(mappe) / "k").read_bytes()
+        hentes = [n for n in kvitteringer if liste[n] <= MAKS_KVITTERING]
+        fjern.hent_flere(hentes, Path(mappe))  # kan en ikke hentes, stoppes der: det er ikke en ugyldig kvittering
+        for navn in kvitteringer:
+            kopien, _, tid = tolk(navn)
+            raa = (Path(mappe) / navn).read_bytes() if navn in hentes else b""
             if k := _kvittering(m, raa, kopien, tid, ugyldige):
                 gyldige.append({**k, "bytes_fundet": liste.get(kopien)})
     return gyldige
@@ -619,7 +618,7 @@ def _koer(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem) -> dict:
     if egne & paa_serveren.keys() or any((m.rod / "kopier" / n).exists() for n in egne):
         raise Fejl("NAVN", "der findes allerede en kopi med dette tidspunkt")
     ugyldige_her, ugyldige_der = {}, {}
-    her, der = lokale(m, ugyldige_her), fjerne(m, ugyldige_der, fjern)
+    her, der = lokale(m, ugyldige_her), fjerne(m, ugyldige_der, fjern, paa_serveren)
     ugyldige = len(ugyldige_her) + len(ugyldige_der)
     if ugyldige:
         bem("KVITTERING_UGYLDIG", ugyldige)

@@ -30,6 +30,7 @@ class Fejl(Exception):
     """Et stop med en kode. Teksten må aldrig rumme hemmeligheder, Storage-stier eller URL'er.
 
     `varig`: et nyt forsøg om lidt hjælper ikke (login, certifikat, ukendt vært, forkert ur).
+    `slutkode`: programmets, når det er et program, der har fejlet.
     """
 
     def __init__(self, kode: str, tekst: str, varig: bool = False):
@@ -37,6 +38,7 @@ class Fejl(Exception):
         self.kode = kode
         self.tekst = tekst
         self.varig = varig
+        self.slutkode: int | None = None
 
 
 @dataclass(frozen=True)
