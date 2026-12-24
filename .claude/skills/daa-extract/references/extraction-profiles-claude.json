@@ -23,6 +23,7 @@
       "prompt_file": "evidence-extract-prompt-1.3.0-klassisk.md",
       "prompt_sha256": "cabcca24831f31b89c3bf9c16d0245de28b692c6fcf3d08a47ff042f0540b56e",
       "layout": "klassisk_stamtavle",
+      "klausulregler": "klausulregler-daa-1929.json",
       "record_identity": "record_key"
     }
   }
