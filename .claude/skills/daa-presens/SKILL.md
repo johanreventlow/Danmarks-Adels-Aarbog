@@ -41,7 +41,8 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
 3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.
 4. `presens_sammenlign.py` kobler personer på tværs af lister og stamtavle og fordeler forskellene på fem udfald. Afgørelser og
    forklarede forskelle står i `kobling.json`.
-5. `presens_eksport.py` skriver importklare filer uden bopæl. **Her slutter vejen i dag:** importvejen kan ikke skrive om nulevende.
+5. `presens_eksport.py` skriver importklare filer uden bopæl. **Her slutter vejen i dag:** importvejen kan hverken skrive om nulevende eller om personer, vi allerede har
+   (udkast til en løsning: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`).
 
 **GDPR-ramme:** kun Claude læser siderne, og kun dem på allowlisten. Listen handler om nulevende, så intet af den må i git, issues, PR'er eller
 tests, og hvem der kan se nulevende i appen, ændres ikke (invariant 8).
