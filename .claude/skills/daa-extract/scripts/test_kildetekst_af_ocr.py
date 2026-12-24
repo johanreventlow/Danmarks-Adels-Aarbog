@@ -110,3 +110,59 @@ def test_cli(tmp_path, capsys):
     assert ko.main([str(kilde), "--facit", str(facit)]) == 0
     facit.write_text("{}", encoding="utf-8")
     assert ko.main([str(kilde), "--facit", str(facit)]) == 1
+
+
+DELT = """#pdfside 1
+#side 1
+{sp:Per}, gift m. Do-
+rothea Prøve, Land- og Hofdame i Kronborg-
+Test; Konferens-
+og Landraad, holsten-
+gottorpsk Kammer-
+#pdfside 2
+#pdfside 3
+#hoved Prøve
+#side 3
+herre i Test-
+gaard-
+by; 1612-
+13 i Byen.
+"""
+
+
+def test_orddeling_samles_kun_naar_det_vaelges():
+    assert "Do-\nrothea" in ko.omform(DELT)["tekst"] and "samlede_orddelinger" not in ko.omform(DELT)
+    r = ko.omform(DELT, behold_bindestreg=["holsten-gottorpsk"])
+    post = [{"adresse": "X", "linjenumre": [3, 15], "pdfsider": [1, 2, 3]}]
+    raw = ko.postspaend(r, post)[0]["raw_text"]
+    assert raw == ("Per, gift m. Dorothea Prøve, Land- og Hofdame i Kronborg-Test; Konferens- og Landraad, "
+                   "holsten-gottorpsk Kammerherre i Testgaardby; 1612-13 i Byen.")
+    assert [DELT[i] for i in r["samlede_orddelinger"]] == ["-"] * 4
+    assert "Kammerherre\n### PAGE 2 ###\n### PAGE 3 ###\n i Testgaardby;" in r["tekst"]
+    assert ko.kontroller(DELT, r, ko.postspaend(r, post)) == []
+
+
+def test_en_anden_udeladt_bindestreg_opdages():
+    r = ko.omform(DELT, behold_bindestreg=[])
+    midt = DELT.index("Land-") + 4
+    r["samlede_orddelinger"].append(midt)
+    assert any(f.startswith("ORDDELING") for f in ko.kontroller(DELT, r, []))
+    r = ko.omform(DELT, behold_bindestreg=[])
+    r["samlede_orddelinger"].pop()
+    assert any(f.startswith("TABT_TEGN") for f in ko.kontroller(DELT, r, []))
+
+
+def test_cli_med_orddeling(tmp_path, capsys):
+    kilde, ord_ = tmp_path / "t.txt", tmp_path / "o.json"
+    kilde.write_text(TEKST, encoding="utf-8")
+    ord_.write_text('{"behold_bindestreg": []}', encoding="utf-8")
+    assert ko.main([str(kilde), "--saml-orddeling", str(ord_), "--ud-mappe", str(tmp_path)]) == 0
+    assert json.loads(capsys.readouterr().out)["samlede_orddelinger"] == 1
+    assert "Tredje\n Slægtled II." in (tmp_path / "kildetekst.txt").read_text(encoding="utf-8")
+
+
+def test_post_der_ender_med_et_delt_ord():
+    tekst = "#pdfside 1\n#side 1\nPer, død i Prøve-\nstad.\nEn ny linje.\n"
+    r = ko.omform(tekst, behold_bindestreg=[])
+    poster = ko.postspaend(r, [{"adresse": "X", "linjenumre": [3, 4], "pdfsider": [1]}])
+    assert poster[0]["raw_text"] == "Per, død i Prøvestad." and ko.kontroller(tekst, r, poster) == []
