@@ -91,11 +91,13 @@ $$;
 
 -- Krydstjekkets bekræftelse på personaens forslag om fødsel, død og begravelse: samme forslag i en ny version, der bærer skriverens mærke.
 CREATE FUNCTION pg_temp.kl_bekraeft(p_persona uuid) RETURNS void LANGUAGE sql AS $$
-  INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,
+  WITH ny AS (INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,
       derivation_kind,confidence,status,method,extraction_run_id,supersedes_id,decision_evidence)
   SELECT interpretation_key,version+1,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,
          status,method,extraction_run_id,id,'{"regel":"livskrydstjek-v1","bekraeftet":true}'
-    FROM private.interpretation_current WHERE source_persona_id=p_persona AND status='proposed' AND predicate IN ('person.birth','person.death','person.burial')
+    FROM private.interpretation_current WHERE source_persona_id=p_persona AND status='proposed' AND predicate IN ('person.birth','person.death','person.burial') RETURNING id,supersedes_id)
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+  SELECT ny.id,io.observation_id,io.evidence_role,io.ordinal FROM ny JOIN private.interpretation_observation io ON io.interpretation_id=ny.supersedes_id
 $$;
 
 -- Bogens ægteskabsoverskrift over et barns post: observationen og henvisningen i barnets placering, som S4 ville skrive dem.
