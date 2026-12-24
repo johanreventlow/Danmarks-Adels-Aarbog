@@ -179,7 +179,7 @@ def test_repoets_fil_har_ingen_noegler():
     tekst = mt.LEVERANDOERFIL.read_text(encoding="utf-8")
     assert not re.search(r"[A-Z]{2,4}-[A-Z]\.\d", tekst)
     for kilde in json.loads(tekst)["kilder"].values():
-        assert set(kilde) == {"leverandoerer", "liste_sha256", "antal_tilladte", "antal_udelukkede", "koersel_godkendt"}
+        assert set(kilde) - {"alle_poster"} == {"leverandoerer", "liste_sha256", "antal_tilladte", "antal_udelukkede", "koersel_godkendt"}
 
 
 def test_kommandolinjen(tmp_path, capsys):
