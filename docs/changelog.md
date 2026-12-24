@@ -9,6 +9,12 @@
 - Sidens første kald sendes, så snart appens fil er hentet, og slægtssidens indledning helt fra start.
 - Logoet fylder 8 kB mod 36.
 
+## 2026-12-24 — Præsenslister kan læses, kobles og sammenlignes (#883)
+
+Seks præsenslister for Reventlow (1997-2014) er læst, delt op og holdt op mod hinanden og mod stamtavlen 2018-20. Alle 114 personer blev genfundet, og
+96 % af datoerne stemmer. Syv forskelle venter på projektejeren. Der er tre nye værktøjer i `/daa-presens`. Intet er importeret, og databasen er ikke
+ændret: importvejen kan endnu ikke skrive om nulevende.
+
 ## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
 
 Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-historik.md).
