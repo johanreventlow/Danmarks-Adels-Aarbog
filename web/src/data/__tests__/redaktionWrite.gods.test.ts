@@ -1,7 +1,7 @@
 // Godsredigering (#555 / #554 trin 2): de fire arter bygger kald til #471-funktionerne, kan aldrig blive forslag,
 // og databasens »ESTATE_…: forklaring« vises som forklaringen alene.
 import { describe, expect, it, vi } from 'vitest';
-import { buildRpcCall, oversaetFejl, planCall, submitChange, type Change } from '../redaktionWrite';
+import { buildRpcCall, fortrydFejlTekst, oversaetFejl, planCall, submitChange, type Change } from '../redaktionWrite';
 
 vi.mock('../../supabase', () => ({
   supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } },
@@ -79,6 +79,18 @@ describe('tilfoejEjerforhold (byejendom-ejerforhold)', () => {
     expect(oversaetFejl('PERSON_FINDES_IKKE: person 7 findes ikke')).toBe('Person 7 findes ikke.');
     expect(oversaetFejl('KILDE_SIDE_UDEN_FOR_SIDEKORT: side 999 (af »999«) findes ikke i sidekortet for X'))
       .toBe('Side 999 (af »999«) findes ikke i sidekortet for X.');
+  });
+});
+
+describe('beskeder efter slutreviewet af etape 2b (#552)', () => {
+  it('fortryd af et tilføjet forhold, der siden er rettet: hvad man gør i stedet, uden id', () => {
+    const raa = 'Relation 13 har evidens og kan ikke slettes direkte';
+    const tekst = 'Den er rettet siden. Fortryd rettelsen først, eller brug Fjern på siden.';
+    expect(oversaetFejl(raa)).toBe(tekst);
+    expect(fortrydFejlTekst({ message: raa, code: 'P0001' })).toBe(tekst);
+  });
+  it('en påstand, der er væk, omtales uden databasens ord', () => {
+    expect(oversaetFejl('Ukendt assertion 900301')).toBe('Oplysningen findes ikke længere. Hent siden igen.');
   });
 });
 

@@ -231,12 +231,26 @@ describe('tilføj et embede', () => {
   });
 });
 
+describe('en organisation, der mangler', () => {
+  test('»Tilføj« siger, at nye ikke kan oprettes, og sender ingen andre steder hen', async () => {
+    await aabnTilfoej();
+    saet('Organisation', 'findes ikke');
+    expect(panel().getByText('Ingen organisation med det navn. Nye organisationer kan ikke oprettes endnu.')).toBeTruthy();
+  });
+  test('»Ret« på redaktionens eget embede nævner vejen, der findes', async () => {
+    mocks.hentSamlet.mockResolvedValue(data(embede(900401, NY, { oprindelse: 'redaktion' })));
+    await aabnRet();
+    expect(panel().getByText('Er det en forkert organisation? Fjern embedet, og tilføj det igen med den rigtige.')).toBeTruthy();
+  });
+});
+
 describe('ret et embede', () => {
   test('ret_sender_forventet: kaldet bærer den tilstand, formularen blev åbnet med', async () => {
     await aabnRet();
     expect((panel().getByRole('radio', { name: 'Vi har læst bogen forkert' }) as HTMLInputElement).checked).toBe(true);
     expect(panel().getByText('Har du en bedre kilde? Det kan først rettes senere.')).toBeTruthy();
-    expect(panel().getByRole('link', { name: /gamle visning/ }).getAttribute('href')).toBe(`/redaktion/person/${NY}`);
+    expect(panel().getByText('Er det en forkert organisation? Den kan ikke rettes endnu.')).toBeTruthy();
+    expect(panel().queryByRole('link')).toBeNull(); // den gamle visning kan det heller ikke
     expect(klar()).toBe(false); // intet ændret
     saet('Rolle', ' stiftamtmand\u00a0');
     expect(panel().getByText('Læserne ser: stiftamtmand · Eksempelamt, 1730–47')).toBeTruthy();

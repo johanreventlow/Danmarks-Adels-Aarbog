@@ -3,8 +3,6 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { periodeTekst, samlEmbeder } from '@daa/core';
 import { KildeFelt, TOM_KILDE, sammeKilde, type KildeValg } from '../../components/KildeFelt';
-import { Link } from '../../Link';
-import { redaktionPersonPath } from '../../data/nav';
 import { fetchEmbedeRoller, fetchEntityRecords, type EntityRecord, type OprindeligPaastand, type PersonRelation } from '../../data/redaktionRead';
 import { oversaetFejl } from '../../data/redaktionWrite';
 import { useUgemt } from '../../data/ugemt';
@@ -13,7 +11,7 @@ import type { SideProps } from '../HvadErGalt';
 import { embedeTekst } from '../laeserneSer';
 import { Panel } from '../Panel';
 import type { SamletKontrakt } from '../SamletPerson';
-import { KNAP, LINK, NOTE } from '../udseende';
+import { KNAP, NOTE } from '../udseende';
 import { aendretImens } from './beskeder';
 import { useGem } from './useGem';
 
@@ -169,7 +167,7 @@ export function TilfoejEmbede({ kontrakt, personId, noegle, udgave, findes, laes
           </div>
         )}
         {fundne.length > 12 && <p style={{ ...NOTE, margin: '6px 0 0' }}>{fundne.length - 12} flere passer. Skriv mere af navnet.</p>}
-        {!org && q.length >= 2 && Array.isArray(organisationer) && !fundne.length && <p role="status" style={{ ...NOTE, margin: '6px 0 0' }}>Ingen organisation med det navn. Nye kan ikke oprettes her endnu.</p>}
+        {!org && q.length >= 2 && Array.isArray(organisationer) && !fundne.length && <p role="status" style={{ ...NOTE, margin: '6px 0 0' }}>Ingen organisation med det navn. Nye organisationer kan ikke oprettes endnu.</p>}
         <EmbedeFelter v={v} saet={(del) => setV((f) => ({ ...f, ...del }))} />
         {udenAar && <p role="status" style={{ ...NOTE, margin: '6px 0 0', color: T.danger }}>{oversaetFejl('EMBEDE_PERIODE: intet årstal')}</p>}
         <KildeFelt kunBog sources={kontrakt.sources} kildelisteFejl={kontrakt.kildelisteFejl} vaerdi={kilde} fejl={kildeFejl} dryRun={kontrakt.dryRun}
@@ -190,7 +188,7 @@ const aftryk = (r: PersonRelation) => JSON.stringify([r.rolleRaa, r.periodeRaa, 
 const kladdeFor = (r: PersonRelation): Kladde => ({ ...afRaekke(r), start: afRaekke(r), relationId: r.relationId, aftryk: aftryk(r),
   forventet: { rolle: r.rolleRaa, periode_raw: r.periodeRaa, period_type: r.periodType, valgt_assertion_id: r.valgtAssertionId ?? null } });
 
-export function RetEmbede({ raekker, navn, synlige, samlet, kontrakt, udgaveNavn, genhentFejl, onGemt, onLuk, onGammel }: SideProps & {
+export function RetEmbede({ raekker, navn, synlige, samlet, kontrakt, udgaveNavn, genhentFejl, onGemt, onLuk }: SideProps & {
   raekker: PersonRelation[]; // linjens rækker, som siden viser dem nu
   navn: string; synlige: string[]; // de af personens rækker, gæster kan se
 }) {
@@ -239,7 +237,6 @@ export function RetEmbede({ raekker, navn, synlige, samlet, kontrakt, udgaveNavn
     const ens = raekker.filter((y) => y.personId === x.personId);
     return ens.length > 1 ? `${udgave} (nr. ${ens.indexOf(x) + 1})` : udgave;
   };
-  const gammelId = r?.personId ?? raekker[0].personId;
   return (
     <Panel titel={`Ret: ${navn}`} onLuk={() => kontrakt.forladSikkert(onLuk)}>
       {flere && (
@@ -284,8 +281,7 @@ export function RetEmbede({ raekker, navn, synlige, samlet, kontrakt, udgaveNavn
       {g.fejl && <p role="alert" style={{ margin: '8px 0 0', color: T.danger }}>{g.fejl}</p>}
       <Knapper klar={klar} gemmer={g.gemmer} onGem={() => { void gem(); }} onAnnuller={() => kontrakt.forladSikkert(onLuk)} />
       <div style={{ marginTop: 14, paddingTop: 10, borderTop: `1px solid ${T.line}` }}>
-        <div style={NOTE}>Er det en forkert organisation? Den kan ikke rettes her endnu.</div>
-        <Link href={redaktionPersonPath(gammelId)} onNavigate={() => onGammel(gammelId)} style={LINK}>Se embedet i den gamle visning</Link>
+        <div style={NOTE}>Er det en forkert organisation? {r?.oprindelse === 'redaktion' ? 'Fjern embedet, og tilføj det igen med den rigtige.' : 'Den kan ikke rettes endnu.'}</div>
       </div>
     </Panel>
   );

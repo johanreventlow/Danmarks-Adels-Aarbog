@@ -502,6 +502,34 @@ describe('redaktionens egen oplysning', () => {
     expect(hovedtekst()).toBe('Din oplysning er gemt, men den tidligere blev ikke erstattet.');
     expect(kvittering()).toContain('Læserne ser');
   });
+  describe('var det sagt på forhånd, at den gamle bliver stående', () => {
+    async function gemBogensOrd(efter: () => void) {
+      vis([EGEN]);
+      mocks.hentSamlet.mockResolvedValue(evidens([EGEN], true));
+      await bedre('Titel');
+      saet('Oplysning', 'lensgreve');
+      note();
+      await venterLaeserne('æserne');
+      skriv = () => { efter(); return gemt(false); };
+      await klikGem();
+      await waitFor(() => expect(lukket()).toBe(true));
+    }
+    test('kvitteringen er den almindelige, med linjen under', async () => {
+      await gemBogensOrd(() => opslag(evidens([GAMLE, NYT], true)));
+      await waitFor(() => expect(kvittering()).toContain(STAAR_STADIG));
+      expect(hovedtekst()).toBe('Titel/rang rettet');
+      expect(kvittering()).not.toContain('blev ikke erstattet');
+    });
+    test('en nyere ændring siges stadig i hovedteksten', async () => {
+      await gemBogensOrd(() => opslag(evidens([GAMLE, { ...NYT, chosen: false }, tekst(NY, 'titel', 'baron', 900203, { ...redaktoerens, assertion_id: 900555 })], true)));
+      await waitFor(() => expect(hovedtekst()).toBe(IKKE_VALGT));
+    });
+    test('er den ikke længere mærket som bogens ord, er det uventet, at den står der', async () => {
+      await gemBogensOrd(() => opslag(evidens([GAMLE, NYT])));
+      await waitFor(() => expect(hovedtekst()).toBe('Din oplysning er gemt, men den tidligere blev ikke erstattet.'));
+      expect(kvittering()).not.toContain(STAAR_STADIG);
+    });
+  });
   test('erstattet_false_tekst: ændret i mellemtiden, så den nye er gemt, men ikke valgt', async () => {
     await gemEgen(gemt(false), () => opslag(evidens([GAMLE, { ...NYT, chosen: false }, tekst(NY, 'titel', 'baron', 900203, { ...redaktoerens, assertion_id: 900555 })], true)));
     await waitFor(() => expect(hovedtekst()).toBe(IKKE_VALGT));

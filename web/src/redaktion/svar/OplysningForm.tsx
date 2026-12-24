@@ -46,11 +46,14 @@ const afloest = (svar: unknown): boolean | undefined => (svar as { erstattet?: b
 async function ikkeAfloest(gemt: Gemt, m: Skrivemaal, sigVirkning: (v: SvarTekst) => void, medDenGamle: () => SvarTekst, udenDenGamle: SvarTekst) {
   const nyId = (gemt.svar as { ny_assertion_id?: number | string } | null | undefined)?.ny_assertion_id;
   if (nyId == null || !m.gammel) { gemt.suppler('Det vides ikke, om den tidligere oplysning blev erstattet. Se på siden, hvad der gælder.'); return; }
-  gemt.erstat('Din oplysning er gemt, men den tidligere blev ikke erstattet.');
+  // Har formularen på forhånd sagt, at den gamle bliver stående, er det ikke en afvigelse.
+  const uventet = () => gemt.erstat('Din oplysning er gemt, men den tidligere blev ikke erstattet.');
+  if (m.egen !== 'bogens-ord') uventet();
   try {
     const { nyErValgt, gammel } = await slaaErstatningOp({ personId: m.personId, gammelId: String(m.gammel.assertion_id), nyId: String(nyId) });
     if (!nyErValgt) { gemt.erstat('Oplysningen var ændret i mellemtiden. Din nye oplysning er gemt, men den er ikke valgt.'); return; }
     if (gammel === 'bogens-ord') gemt.suppler('Den tidligere oplysning står stadig, fordi den er en bogs egne ord.');
+    else if (gammel === 'staar') uventet();
     sigVirkning(gammel === 'vaek' ? udenDenGamle : medDenGamle());
   } catch (e) {
     console.warn('[samlet] den gemte oplysning kunne ikke slås op:', e);

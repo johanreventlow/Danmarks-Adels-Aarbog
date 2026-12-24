@@ -1448,6 +1448,9 @@ export function oversaetFejl(message: string): string {
   if (message.includes('FORTRYD_RENSET')) return 'Kan ikke fortrydes: en tekst i ændringen er fjernet fra loggen.';
   // #746: fortryd af fx en flytning til et sted, der siden er slettet; sletningen skal fortrydes først.
   if (message.includes('FORTRYD_DOED_LINK')) return 'Ændringen kan ikke fortrydes, fordi noget, den peger på, er slettet siden. Fortryd først sletningen.';
+  // guard_relation_evidence_delete: fortryd af et tilføjet embede eller ejerforhold ville efterlade rettelsens påstand.
+  if (/har evidens og kan ikke slettes direkte/.test(message)) return 'Den er rettet siden. Fortryd rettelsen først, eller brug Fjern på siden.';
+  if (/^Ukendt assertion\b/.test(message)) return 'Oplysningen findes ikke længere. Hent siden igen.';
   if (message.includes('LEVENDE_UGYLDIG')) return 'Vælg om personen er levende eller afdød.';
   if (message.includes('LEVENDE_UAENDRET')) return 'Personen har allerede den markering. Genindlæs siden for at se den aktuelle tilstand.';
   // Review 37 P11: den simple sletning afviser en person, der (nu) ikke er offentlig.
