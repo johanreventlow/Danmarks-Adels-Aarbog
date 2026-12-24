@@ -1,5 +1,7 @@
 // Kodereview 36 P2: loadFromSupabase henter koordinaterne i ÉT kald (public_person_source_coordinates_samlet) og
 // falder kun tilbage til den offset-paginerede rækkefunktion, når den nye funktion ikke findes endnu (PGRST202).
+import { slaegtSvar } from '@daa/core/test/slaegtSvar';
+
 type Svar = { data: unknown; error: unknown };
 const mockRpcKald: { fn: string; range?: [number, number] }[] = [];
 const mockTilstand: { samlet: Svar; sider: unknown[][] } = { samlet: { data: [], error: null }, sider: [] };
@@ -7,9 +9,9 @@ const mockKoord = {
   person_id: 1, source_id: 1, legacy_line_code: 'I', printed_number: 15, printed_number_label: '15a',
   generation_local: 3, generation_global: 7, kuld_label: null, provenance_kind: 'placement', printed_page: null,
 };
-const mockTabeller: Record<string, unknown[]> = {
+const mockSlaegt: Record<string, unknown> = slaegtSvar({
   person: [{ id: 1, visning_navn: 'A', visning_fuldt_navn: 'A', visning_foedt: null, visning_doed: null, visning_titel: null, koen: 'mand', privat: false }],
-};
+});
 
 function mockKaede(rows: unknown[]) {
   const q: Record<string, unknown> = {};
@@ -23,8 +25,9 @@ jest.mock('../../lib/supabase', () => ({
   supabaseEnabled: true,
   sessionsloesKlient: () => null,
   supabase: {
-    from: (t: string) => mockKaede(mockTabeller[t] ?? []),
+    from: (_t: string) => mockKaede([]),
     rpc: (fn: string) => {
+      if (fn in mockSlaegt) return Promise.resolve({ data: mockSlaegt[fn], error: null });
       if (fn === 'public_person_source_coordinates_samlet') {
         mockRpcKald.push({ fn });
         return { then: (res: (v: Svar) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(mockTilstand.samlet).then(res, rej) };

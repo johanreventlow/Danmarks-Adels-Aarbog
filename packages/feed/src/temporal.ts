@@ -25,7 +25,7 @@ export interface LivsdatoAssertionRow {
 }
 
 // Ren JS-join (spec §6.1) — polymorfe koblinger (fact→conclusion→assertion) kan ikke
-// FK-joines i PostgREST, samme mønster som fetchParentsUnknownRows/fetchSammeSomRows.
+// FK-joines i PostgREST.
 // Kun faktatype 'fødsel'/'død' er relevante her; alt andet ignoreres. Id'er kanoniseres.
 export function buildLivsdatoBy(
   facts: LivsdatoFactRow[],

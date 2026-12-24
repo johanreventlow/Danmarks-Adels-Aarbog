@@ -145,7 +145,7 @@ jobs:
       - name: web · build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build -w web
-      # #622 trin 4: startfilen er lille, appen højst 185 kB i højst 3 filer, og sidefilerne findes.
+      # #622 trin 4: startfilen er lille, appen højst 175 kB i højst 3 filer, og sidefilerne findes.
       - name: web · bygtest (node:test)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node --test web/scripts/byg.test.mjs

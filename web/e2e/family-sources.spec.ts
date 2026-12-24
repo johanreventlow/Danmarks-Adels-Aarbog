@@ -40,7 +40,7 @@ async function mockSupabase(page: Page, familieKald: unknown[]): Promise<void> {
         source_label: 'DAA 2012-14', record_label: 'Post 1', citation_label: '',
       }] : []);
     }
-    if (sti.startsWith('rpc/')) return svar([]);
+    if (sti.startsWith('rpc/')) return svar(TABLE_FIXTURES[sti] ?? []);
     return svar(TABLE_FIXTURES[sti.split('?')[0]] ?? []);
   });
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { personKreds, PERSONS, SOURCES, TABLE_FIXTURES } from './fixtures';
+import { personKreds, PERSONS, slaegtRpc, SOURCES, TABLE_FIXTURES } from './fixtures';
 
 // 5c-2 + B11 (spec 2026-10-29 §4.3-4.4, §7): koordinater fra public_person_source_coordinates og fakta fra
 // public_person_facts. Én hermetisk catch-all for ALLE PostgREST-kald (som family-sources.spec.ts), så intet når
@@ -81,7 +81,7 @@ async function mockSupabase(page: Page, kald: { coords: number; legacy: number; 
       const ids = ((route.request().postDataJSON()?.p_person_ids ?? []) as unknown[]).map(String);
       return svar(TO_UDGAVER_BIO.filter((b) => ids.includes(String(b.person_id))));
     }
-    if (sti.startsWith('rpc/')) return svar([]);
+    if (sti.startsWith('rpc/')) return svar(slaegtRpc(sti, opts.toUdgaver ? { person: [...PERSONS, PERSON_9], sammeSom: [SAMME_SOM] } : {}) ?? []);
     // »Kilde i Aarbogen« for en person uden bogens nummer (person 3) udledes af evidenslaget fact → assertion →
     // citation → source (fetchProveniens i web/src/data/public.ts) — samme citation, som fakta-RPC'en ovenfor
     // læser sin kilde fra. Kun personens egne opslag (subjekt_id/target_id/assertion_id i.(…)) besvares.

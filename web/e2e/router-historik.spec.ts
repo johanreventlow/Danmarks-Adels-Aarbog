@@ -206,7 +206,7 @@ async function mockLaeser(page: Page): Promise<string[]> {
     if (sti === 'rpc/narrative_record_contract_version') return svar(2);
     if (sti === 'rpc/public_person_kreds') return svar(personKreds(route));
     if (sti.startsWith('rpc/red_')) { skrivekald.push(`rpc ${sti.slice(4)}`); return svar({ message: 'e2e' }, 500); }
-    if (sti.startsWith('rpc/')) return svar([]);
+    if (sti.startsWith('rpc/')) return svar(TABLE_FIXTURES[sti] ?? []);
     return svar(TABLE_FIXTURES[sti] ?? []);
   });
   return skrivekald;

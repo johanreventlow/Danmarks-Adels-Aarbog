@@ -1,5 +1,45 @@
 # Changelog
 
+## 2026-12-24 — Siden om databasen i prod er kort og viser nutiden (#860 R39-37)
+
+`docs/database-current-state.md` var på 3.658 linjer, åbnede med tal fra september og anbefalede en lukket loader. Den er nu en kort side med tal målt
+i prod 2026-12-24, adgang, gældende filer og fremgangsmåden for en ændring. Alt det gamle står ordret i `docs/database-historik.md` med uændrede
+paragrafnumre. Databasen er ikke ændret.
+
+## 2026-12-24 — Personsiden er lige så hurtig for medlemmer som for gæster (#622)
+
+- Et medlem ventede først på, at rollen blev slået op, og så på personen. Nu hentes de samtidig, og er loginet gyldigt, begynder det, før resten af
+  siden er indlæst. På en telefon med langsomt net vises navnet efter 1,8 s mod 2,5 s og biografien efter 2,4 s mod 3,3 s, som hos en gæst. Skal
+  loginet først fornyes, er det 2,4 s og 2,9 s mod 2,9 s og 3,7 s.
+- Et svar bruges kun til den bruger, det er hentet for, og redaktøren får stadig hele slægten.
+- »Log ud« virker nu også, når et udløbet login ikke kan fornys, fx uden net. Før blev brugeren logget ind igen, når nettet kom tilbage. Gælder
+  også mobilappen.
+- Hjemmesidens startpakke er 168 kB mod 185: kode til live-opdateringer, som siden ikke bruger, er taget ud.
+- Kan loginet ikke fornys, siger siden det og tilbyder »Prøv igen« og »Log ud« i stedet for at vise gæstens side.
+
+## 2026-12-24 — Mobilappen henter hele slægten i to kald (#622 trin 4, del C, mobil)
+
+- Appen bruger de samme to kald som hjemmesiden, og aflæsningen er fælles (`@daa/core`). Den viser det samme som før.
+- Kildehenvisninger og forsidens datoer hentes samtidig i stedet for på stribe. I alt er slægten klar efter 3,0 s mod 4,2 s og 75 kald mod 98 (målt som
+  gæst fra en computer; telefonens egen regnetid er ikke med).
+- Fødenavne, adelsnavne, skilsmisser og henvisninger kommer nu sammen med slægten. Fejler hentningen, viser appen den lokale kopi eller »Prøv igen«
+  i stedet for en slægt, der mangler dem.
+- Kan databasen ikke længere svare en gammel udgave af appen, slettes den lokale kopi, og appen skriver »Appen skal opdateres«. Ellers kunne en
+  person, der siden er blevet skjult, blive stående i kopien i op til 30 dage.
+
+## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
+
+Lister på over 1.000 rækker hentes i sider. 16 opslag på hjemmesiden og ét på telefonen havde ingen entydig rækkefølge, så en række kunne mangle
+eller stå to gange uden besked. Det gælder godser og ejere, billeder, linjernes våben, sammenlægning af billeder og redaktionens majoratliste.
+Reviewet målte 795 ejerforhold, så ingen ejer mangler af den grund i dag. En test i `@daa/core` gennemgår nu alle opslag, der hentes i sider.
+
+## 2026-12-24 — »Er vi i familie?« og søgningen er hurtigere klar (#622 trin 4, del C, web)
+
+- Hjemmesiden henter hele slægten i to kald i stedet for side for side fra tabellerne. »Er vi i familie?« bruger 9 kald mod 32 og er klar efter
+  3,4 s mod 4,0 s på en telefon med langsomt net; søgningen 12 mod 35 kald. Siderne viser det samme som før.
+- Er databasen presset, prøves der igen, og derefter kommer fejlskærmen med »Prøv igen«. Kun hvis databasen ikke har de to funktioner, bruges
+  tabellerne som før (`slaegtTabeller.ts`). Den reserve fjernes 30 dage efter udgivelsen.
+
 ## 2026-12-24 — Databasen kan give hele slægten i to kald (#622 trin 4, del C)
 
 - To nye funktioner, `public_slaegt_personer()` og `public_slaegt_familier()`, giver de rækker, som »Er vi i familie?«, søgningen og stamtræet i dag

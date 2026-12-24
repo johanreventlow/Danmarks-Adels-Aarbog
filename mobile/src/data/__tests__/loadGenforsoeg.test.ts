@@ -1,16 +1,22 @@
 // #444 §3: opstartens tolerante kald får ét genforsøg, før de falder tilbage til tomt. Forbillede: web's
 // modelGenforsoeg.test.ts. Falske timere: loadFromSupabase får ingen test-kun-indgang, og ventetiden kan måles.
 
-// Seks forskellige opslag går mod »relation«, så de tælles hver for sig (kendes på filtrene).
+// Fire forskellige opslag går mod »relation«, så de tælles hver for sig (kendes på filtrene).
 const mockStat = {
   hentet: {} as Record<string, number>, fejl: {} as Record<string, { gange: number; code?: string }>,
   // Koordinaterne (samlet-RPC'en) tælles for sig, så tabeltællingen ovenfor ikke ændres.
   koord: { hentet: 0, gange: 0, code: undefined as string | undefined },
 };
 
+const mockSlaegtArgs: unknown[][] = [];
+
 jest.mock('../../lib/supabase', () => {
-  const TABELLER: Record<string, unknown[]> = {
+  const { slaegtSvar } = jest.requireActual<typeof import('@daa/core/test/slaegtSvar')>('@daa/core/test/slaegtSvar');
+  const SLAEGT: Record<string, unknown> = slaegtSvar({
     person: [{ id: 1, visning_navn: 'Eksempel Person', visning_foedt: '1600', visning_doed: null, koen: 'mand', privat: false }],
+    relation: [{ id: 1, subjekt_type: 'person', subjekt_id: 1, objekt_type: 'person', objekt_id: 2, rolle: 'fejlpost_af' }],
+  });
+  const TABELLER: Record<string, unknown[]> = {
     personRelationer: [{ id: 2, subjekt_type: 'person', subjekt_id: 1, objekt_type: 'organisation', objekt_id: 9, rolle: 'medlem', periode_raw: null, kvalifikator: null }],
     organisation: [{ id: 9, navn: 'Opdigtet Selskab', slags: 'selskab' }],
     media: [{ id: 4, slags: 'foto', titel: 'Opdigtet Billede', storage_path: 'fuld.jpg', upload_status: 'klar', maa_publiceres: true }],
@@ -24,36 +30,33 @@ jest.mock('../../lib/supabase', () => {
     coat_of_arms: [{ id: 8, blasonering: 'Opdigtet våben', note: null }],
     vaabenkoblinger: [{ subjekt_type: 'slaegt', subjekt_id: 1, objekt_type: 'coat_of_arms', objekt_id: 8, rolle: 'vaaben' }],
     slaegt: [{ id: 1, slug: 'eksempel' }],
-    postmarkering: [{ subjekt_id: 1, objekt_id: 2, rolle: 'fejlpost_af' }],
   };
   const KOORD = {
     person_id: 1, source_id: 1, legacy_line_code: 'I', printed_number: 15, printed_number_label: '15',
     generation_local: 3, generation_global: 7, kuld_label: null, provenance_kind: 'placement', printed_page: null,
   };
 
+  const mockSvar = (n: string, data: Record<string, unknown>) => {
+    mockStat.hentet[n] = (mockStat.hentet[n] ?? 0) + 1;
+    const f = mockStat.fejl[n];
+    if (f && f.gange > 0) {
+      f.gange--;
+      return { data: null, error: { ...(f.code ? { code: f.code } : {}), message: 'opdigtet fejl' } };
+    }
+    return { data: data[n] ?? [], error: null };
+  };
   const lav = (tabel: string) => {
     const filtre: Record<string, unknown> = {};
     const navn = () => {
       if (tabel !== 'relation') return tabel;
       const rolle = filtre.rolle;
       const roller = Array.isArray(rolle) ? rolle : [rolle];
-      if (roller.includes('fejlpost_af')) return 'postmarkering';
       if (roller.includes('sammenlagt_i')) return 'godsRelationer';
-      if (rolle === 'samme_som') return 'sammeSom';
       if (rolle === 'vaaben') return 'vaabenkoblinger';
       if (filtre.subjekt_type === 'media') return 'mediaRelationer';
       return 'personRelationer';
     };
-    const svar = () => {
-      const n = navn();
-      mockStat.hentet[n] = (mockStat.hentet[n] ?? 0) + 1;
-      const f = mockStat.fejl[n];
-      if (f && f.gange > 0) {
-        f.gange--;
-        return { data: null, error: { ...(f.code ? { code: f.code } : {}), message: 'opdigtet fejl' } };
-      }
-      return { data: TABELLER[n] ?? [], error: null };
-    };
+    const svar = () => mockSvar(navn(), TABELLER);
     const q: Record<string, unknown> = {};
     for (const m of ['select', 'or', 'order', 'not', 'is']) q[m] = () => q;
     q.eq = (k: string, v: unknown) => { filtre[k] = v; return q; };
@@ -70,7 +73,9 @@ jest.mock('../../lib/supabase', () => {
     supabase: {
       from: lav,
       auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
-      rpc: async (fn: string) => {
+      rpc: async (...args: unknown[]) => {
+        const fn = args[0] as string;
+        if (fn in SLAEGT) { mockSlaegtArgs.push(args); return mockSvar(fn, SLAEGT); }
         if (fn === 'public_person_source_coordinates_samlet') {
           const k = mockStat.koord;
           k.hentet++;
@@ -87,6 +92,7 @@ jest.mock('../../lib/supabase', () => {
   };
 });
 
+import { SlaegtKanIkkeBruges } from '@daa/core';
 import { loadFromSupabase, type LoadResult } from '../load';
 
 async function indlaes(): Promise<LoadResult> {
@@ -109,7 +115,6 @@ const KALD: { navn: string; fald: string | null; harData: (r: LoadResult) => boo
   // null-faldet skjuler alle våben; en tom liste ville have vist dem uden koblinger.
   { navn: 'vaabenkoblinger', fald: 'våbenkoblinger utilgængelige', harData: (r) => r.aux.vaaben.length === 1 && r.aux.vaabenKoblinger.length === 1 },
   { navn: 'slaegt', fald: 'slægter utilgængelige', harData: (r) => r.aux.slaegtIdBySlug.eksempel === '1' },
-  { navn: 'postmarkering', fald: 'postmarkeringer utilgængelige', harData: (r) => (r.udgaveLag.postMarkeringer?.length ?? 0) > 0 },
 ];
 
 let warn: jest.SpyInstance;
@@ -132,13 +137,16 @@ async function alleKaldTalt(): Promise<Record<string, number>> {
   return tal;
 }
 
+const PERSONER = 'public_slaegt_personer', FAMILIER = 'public_slaegt_familier';
+
 test('alt lykkes → ét kald pr. opslag, ingen ventetid og ingen advarsler', async () => {
   const r = await loadFromSupabase();
   for (const { navn, harData } of KALD) {
     expect([navn, mockStat.hentet[navn]]).toEqual([navn, 1]);
     expect([navn, harData(r)]).toEqual([navn, true]);
   }
-  expect(mockStat.hentet).toMatchObject({ person: 1, family_member: 1, source: 1, sammeSom: 1, godsRelationer: 1 });
+  expect(mockStat.hentet).toMatchObject({ [PERSONER]: 1, [FAMILIER]: 1, source: 1, godsRelationer: 1 });
+  expect(r.udgaveLag.postMarkeringer).toHaveLength(1);
   expect(jest.getTimerCount()).toBe(0);
   expect(warn).not.toHaveBeenCalled();
 });
@@ -184,6 +192,38 @@ it('venter 500 ms før genforsøget, og kaldene venter parallelt', async () => {
   await jest.advanceTimersByTimeAsync(1);
   for (const { navn } of KALD) expect([navn, mockStat.hentet[navn]]).toEqual([navn, 2]);
   await p;
+});
+
+// #622 trin 4: selve slægten kommer i to kald, alt eller intet, og aldrig fra tabellerne.
+describe('hele slægten i to kald', () => {
+  it('kaldene er GET (kun da prøver Supabase-klienten selv igen), og person og family_member slås ikke op', async () => {
+    mockSlaegtArgs.length = 0;
+    await loadFromSupabase();
+    expect(mockSlaegtArgs).toEqual([[PERSONER, {}, { get: true }], [FAMILIER, {}, { get: true }]]);
+    expect(Object.keys(mockStat.hentet)).not.toEqual(expect.arrayContaining(['person']));
+    expect(Object.keys(mockStat.hentet)).not.toEqual(expect.arrayContaining(['family_member']));
+  });
+
+  it.each([PERSONER, FAMILIER])('%s: ét tidsudløb → data er med, og kun det kald gentages; to → indlæsningen afviser', async (navn) => {
+    const uden = await alleKaldTalt();
+    mockStat.fejl[navn] = { gange: 1, code: '57014' };
+    const r = await indlaes();
+    expect(mockStat.hentet).toEqual({ ...uden, [navn]: 2 });
+    expect(r.ufuldstaendig).toBe(false);
+    mockStat.hentet = {};
+    mockStat.fejl[navn] = { gange: 2, code: '57014' };
+    const afvist = expect(loadFromSupabase()).rejects.toMatchObject({ code: '57014' });
+    await jest.advanceTimersByTimeAsync(500);
+    await afvist;
+    expect(mockStat.hentet[navn]).toBe(2);
+  });
+
+  it.each([PERSONER, FAMILIER])('%s findes ikke → SlaegtKanIkkeBruges med det samme, uden opslag i tabellerne i stedet', async (navn) => {
+    mockStat.fejl[navn] = { gange: 1, code: 'PGRST202' };
+    await expect(loadFromSupabase()).rejects.toBeInstanceOf(SlaegtKanIkkeBruges);
+    expect(mockStat.hentet[navn]).toBe(1);
+    expect(mockStat.hentet.person).toBeUndefined();
+  });
 });
 
 // #444 §3: LoadResult.ufuldstaendig fortæller appen, at et tolerant kald endte i tilbagefaldet af en fejl, der kan gå over.

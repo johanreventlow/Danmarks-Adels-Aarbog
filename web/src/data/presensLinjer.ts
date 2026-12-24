@@ -46,13 +46,13 @@ export function mapPresensLinjer(
 
 export async function fetchPresensLinjer(): Promise<Record<string, PresensLinjeInfo>> {
   const lineageRows = await getAll<RawLineage>(() =>
-    supabase.from('lineage').select('id,kode,navn,slaegtsnavn,presens_kode,parent_lineage_id'));
+    supabase.from('lineage').select('id,kode,navn,slaegtsnavn,presens_kode,parent_lineage_id').order('id'));
   const lineageIds = lineageRows.map((l) => l.id);
   const vaabenRel = lineageIds.length
     ? await getAll<RawRelation>(() =>
         supabase.from('relation').select('subjekt_id,objekt_id')
           .eq('subjekt_type', 'lineage').eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben')
-          .in('subjekt_id', lineageIds))
+          .in('subjekt_id', lineageIds).order('id'))
     : [];
   const armIds = vaabenRel.map((r) => r.objekt_id);
   const mediaByArm = await fetchObjectMedia('coat_of_arms', armIds);

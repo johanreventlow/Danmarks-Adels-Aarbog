@@ -20,7 +20,7 @@ async function mockSupabase(page: Page): Promise<void> {
     let body: unknown;
     if (sti === 'estate') body = ESTATES;
     else if (sti === 'relation') body = url.searchParams.get('subjekt_type') === 'eq.estate' ? GODS_RELS : [];
-    else if (sti.startsWith('rpc/')) body = sti === 'rpc/narrative_record_contract_version' ? 2 : [];
+    else if (sti.startsWith('rpc/')) body = sti === 'rpc/narrative_record_contract_version' ? 2 : TABLE_FIXTURES[sti] ?? [];
     else body = TABLE_FIXTURES[sti] ?? [];
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
