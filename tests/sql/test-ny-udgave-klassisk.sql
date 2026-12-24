@@ -404,7 +404,7 @@ BEGIN
       'gen_through',NULL,'section',r.afsnit,'nr_from',NULL,'nr_to',NULL));
     PERFORM pg_temp.kl_tjek('den gamle form læser den ikke: '||r.raw,private.relation_child_ref(r.raw) IS NULL);
   END LOOP;
-  FOR r IN SELECT * FROM (VALUES ('Børn:'),('Børn'),('Børn: ? Sjette Slægtled II'),('Børn: Sjette Slægtled II, nr. 3'),('2 børn: femte slægtled, II, nr. 4-6'),
+  FOR r IN SELECT * FROM (VALUES ('Børn: ?'),('Børn'),('Børn: ? Sjette Slægtled II'),('Børn: Sjette Slægtled II, nr. 3'),('2 børn: femte slægtled, II, nr. 4-6'),
     ('Børn: Umulige Slægtled II'),('Børn: Sjette Slægtled II og III'),(''),(NULL)) x(raw) LOOP
     PERFORM pg_temp.kl_tjek('ikke flok: '||coalesce(r.raw,'NULL'),private.relation_child_ref_flok(r.raw) IS NULL);
   END LOOP;

@@ -116,9 +116,9 @@ from compare_interpretation_proposal_projection import strict_json_loads  # noqa
 import kandidatgate as kg  # noqa: E402
 import rygrad_udvaelg as ru  # noqa: E402
 import lokal_kopi as lk  # noqa: E402
-from krydstjek_placering import krydstjek_port  # noqa: E402
+from krydstjek_placering import ParEksportFejl, er_erklaering, krydstjek_data, krydstjek_port  # noqa: E402
 from private_io import PrivateIOError, write_private_replace  # noqa: E402
-from reimport_profile import ProfileError, load_profile  # noqa: E402
+from reimport_profile import FLOK_FORM, ProfileError, load_profile  # noqa: E402
 
 SCHEMA_VERSION = "import-chain-v2"
 KAEDE_KLASSER = ("structure_create", "source_evidence", "clause_evidence", "record_persona_create",
@@ -708,7 +708,7 @@ def _navn_fejl(r: Any) -> "str | None":
     return None
 
 
-def _tjek_eksport(eksport: Any, kaede: dict, elementer: list) -> None:
+def _tjek_eksport(eksport: Any, kaede: dict, elementer: list, flok: bool = False) -> None:
     """Eksportens kontrakt og fuldstændighed (7b L1b): samme import; ``records`` er præcis previewets
     source_evidence-records (alle records, importen indsætter: ellers er eksporten afkortet eller fra et andet
     snapshot); hver række har den form, udled_par forventer, og en record_key i ``records``; ``placerede`` findes; og
@@ -722,6 +722,9 @@ def _tjek_eksport(eksport: Any, kaede: dict, elementer: list) -> None:
     for i, r in enumerate(eksport["records"]):
         krav(isinstance(r, dict) and isinstance(r.get("record_key"), str) and isinstance(r.get("occurrence_id"), str),
              f"records[{i}]: record_key og occurrence_id skal være tekst")
+        krav(not flok or _heltal(r.get("laengde")) and isinstance(r.get("tekst_sha256"), str), f"records[{i}]: længde og sha256 mangler")
+    krav(eksport.get("form") == (FLOK_FORM if flok else None), "eksporten læser en anden form for børnehenvisninger end profilen")
+    krav(not flok or len({r["record_key"] for r in eksport["records"]}) == len(eksport["records"]), "en post har flere forekomster")
     records = {r["record_key"] for r in eksport["records"]}
     forventet = {e["noegle"]["record_key"] for e in elementer if e["dependency_class"] == "source_evidence"}
     krav(records == forventet, f"records er ikke previewets source_evidence-records ({len(forventet - records)} mangler, "
@@ -740,8 +743,8 @@ def _tjek_eksport(eksport: Any, kaede: dict, elementer: list) -> None:
         krav(any(r["predicate"] == "person.name" for r in eksport["s3_navne"]), "ingen person.name-rækker (tom eksport)")
 
 
-def _laes_afgoerelser(sti, sha, pakke: dict) -> dict:
-    """Krydstjekkets afgørelsesfil: en afgørelsespakke med kun hold_tilbage/par_forkert på record_placement."""
+def _laes_afgoerelser(sti, sha, pakke: dict, flok: bool = False) -> dict:
+    """Krydstjekkets afgørelsesfil: en afgørelsespakke med kun hold_tilbage/par_forkert på record_placement (og med flokformen erklærede par)."""
     if sti is None:
         _krav(sha is None, AFGOERELSER_UGYLDIG, "sha uden fil")
         return TOM_AFGOERELSESPAKKE
@@ -757,7 +760,7 @@ def _laes_afgoerelser(sti, sha, pakke: dict) -> dict:
           AFGOERELSER_UGYLDIG, "profil uden for kædens pakke")
     _krav(not afg["runner_output"] and all(
         set(a["noegle"]) == {"record_key", "klasse"} and a["noegle"]["klasse"] == "record_placement"
-        and a["valg"] in KRYDSTJEK_VALG for a in afg["afgoerelser"]), AFGOERELSER_UGYLDIG,
+        and a["valg"] in KRYDSTJEK_VALG or flok and a["noegle"].get("klasse") == "record_placement" and er_erklaering(a) for a in afg["afgoerelser"]), AFGOERELSER_UGYLDIG,
         "kun record_placement med hold_tilbage eller par_forkert")
     # Én afgørelse pr. record: to (også med forskellig art) ville gøre udfaldet afhængigt af, hvilken der læses først.
     noegler = [a["noegle"]["record_key"] for a in afg["afgoerelser"]]
@@ -810,13 +813,26 @@ def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> tuple[list[dict]
     return ud, oevrige
 
 
-def _frisk_eksport(psql: PsqlKalder, kaede: dict) -> "tuple[dict, str]":
+def _flokform(basis: Path, kaede: dict) -> bool:
+    """Om udgavens børnehenvisninger peger på en hel flok: sagt af overskrifternes profil."""
+    return any((load_profile(basis / s["profil"]).get("header_profile") or {}).get("grammar") == FLOK_FORM
+               for s in kaede["steps"] if s["klasse"] == "header_evidence")
+
+
+def _krydstjek_data(eksport: dict, afg: dict) -> "tuple[dict, dict]":
+    try:
+        return krydstjek_data(eksport, afg)
+    except ParEksportFejl as fejl:
+        raise KaedeFejl(AFGOERELSER_UGYLDIG, str(fejl)) from None
+
+
+def _frisk_eksport(psql: PsqlKalder, kaede: dict, flok: bool = False) -> "tuple[dict, str]":
     """Kør foraeldre_par_eksport.sql mod databasen for kædens import. Kun fejlkoder bringes videre
     (_fejlkoder); stdout rummer fornavne og kommer aldrig i en fejl. Returnerer eksporten og sha256 af stdout (UTF-8)."""
     import_id = kaede["import_id"]
     _krav(isinstance(import_id, str) and UUID_RE.fullmatch(import_id) is not None, EKSPORT_FEJL, "import_id er ikke et uuid")
     try:
-        kode, stdout, stderr = psql(HER / "foraeldre_par_eksport.sql", {"import_id": import_id})
+        kode, stdout, stderr = psql(HER / "foraeldre_par_eksport.sql", {"import_id": import_id, **({"flok": 1} if flok else {})})
     except (OSError, UnicodeError) as fejl:
         # psql mangler, eller uddata er ikke UTF-8: et kædestop, ikke en traceback.
         raise KaedeFejl(EKSPORT_FEJL, type(fejl).__name__) from None
@@ -842,12 +858,12 @@ def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstri
         elementer = bim._valider_preview(preview)
     except bim.ManifestFejl:
         raise KaedeFejl(GRUNDLAG_AFVIGER) from None
-    eksport, eksport_sha = _frisk_eksport(psql, kaede)
-    _tjek_eksport(eksport, kaede, elementer)
-    afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke)
+    flok = _flokform(basis, kaede)
+    eksport, eksport_sha = _frisk_eksport(psql, kaede, flok)
+    _tjek_eksport(eksport, kaede, elementer, flok)
+    data, afg = _krydstjek_data(eksport, _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke, flok))
     placeringer, oevrige = _placeringer_i_s4(placeringstrin, elementer)
-    resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer, afg,
-                              oevrige)
+    resultat = krydstjek_port(data, placeringer, afg, oevrige)
     allerede = sorted(set(resultat["hold_tilbage"]) & set(eksport["placerede"]))
     _krav(not allerede, ALLEREDE_PLACERET,
           f"hold_tilbage på records, der allerede er placeret (afstem dem først): {', '.join(allerede)}")

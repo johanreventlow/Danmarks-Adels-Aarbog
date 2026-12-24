@@ -12,6 +12,7 @@ ROD = Path(__file__).resolve().parents[2]
 SCRIPTS = ROD / ".claude" / "skills" / "daa-extract" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import build_import_manifest as bim  # noqa: E402
+import klassiske_regler  # noqa: E402
 import relation_persona_extract_v3 as v3  # noqa: E402
 import relation_persona_klassisk as klassisk  # noqa: E402
 import rygrad_udvaelg as ru  # noqa: E402
@@ -70,6 +71,18 @@ def main() -> None:
     afviger = [(post["kaede"][a["record_key"]], f, a.get(f), b.get(f)) for a, b in zip(sorted(familier, key=noegle), sorted(trin["kaede"]["forventet"], key=noegle))
                for f in sorted({*a, *b}) if a.get(f) != b.get(f)]
     assert len(familier) == len(trin["kaede"]["forventet"]) and not afviger, f"familierne er ikke skriverens payloads: {afviger}"
+
+    # Børnehenvisningerne: eksporten finder hver flokhenvisning med dens spænd; uden valget er den, som den altid har været.
+    kaede = trin["kaede"]["import_id"]
+    eksport = json.loads(psql("-v", f"import_id={kaede}", "-v", "flok=1", "-f", str(SCRIPTS / "foraeldre_par_eksport.sql")))
+    gammel = json.loads(psql("-v", f"import_id={kaede}", "-f", str(SCRIPTS / "foraeldre_par_eksport.sql")))
+    refs = {post["kaede"].get(k["record_key"]): k for k in eksport["klausuler"]}
+    tekster = {"et-g1": "Søn: Fjerde Slægtled", "et-g2": "Søn: Femte Slægtled II", "et-f": "Børn: Sjette Slægtled II", "et-d": "Datter: Syvende Slægtled I", "et-c": "Søn: Ottende Slægtled I"}
+    assert {k: v["ref"] for k, v in refs.items() if k in tekster} == {k: klassiske_regler.barneref_flok(t) for k, t in tekster.items()}
+    assert all(refs[k]["char_to"] - refs[k]["char_from"] == len(t) for k, t in tekster.items()), "spændet er ikke henvisningens"
+    assert eksport["form"] == "flok" and all(r["laengde"] > 0 and len(r["tekst_sha256"]) == 64 for r in eksport["records"])
+    assert "form" not in gammel and all(set(r) == {"record_key", "occurrence_id", "occurrence_key"} for r in gammel["records"])
+    assert not [k for k in gammel["klausuler"] if post["kaede"].get(k["record_key"]) in tekster] and gammel["s3_navne"] == eksport["s3_navne"]
 
     # Rækkefilen til ægteskabsarket bærer kildens sprogform, og reglen finder navnene i den.
     rows = json.loads(psql("-v", f"actor={ACTOR}", "-v", "source=-990061", "-f", str(SCRIPTS / "relation_v3_rows.sql")))

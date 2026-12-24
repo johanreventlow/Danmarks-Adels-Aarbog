@@ -266,20 +266,23 @@ $q$);
 -- ===== D6 Henvisning til en flok ======================================================================================
 -- Klassisk opstilling henviser til en hel flok (»Børn: Sjette Slægtled II«), ikke til numre. Søsteren til private.relation_child_ref giver
 -- samme felter plus form='flok'; antallet står ikke i bogen og er derfor null, aldrig et optalt tal. Et spørgsmålstegn læses kun efter
--- børneordet eller sidst; alle andre steder giver NULL, så det bliver et kort. En henvisning med nummer hører til den gamle form.
+-- børneordet eller sidst; alle andre steder giver NULL, så det bliver et kort. Et nøgent »Børn:« betyder næste slægtled uden floknummer
+-- (gen_local og section er null), og »Børn: 1—4.« det samme med bogens numre. »nr.« hører til den gamle form.
 CREATE FUNCTION private.relation_child_ref_flok(p_raw text) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
 DECLARE m text[]; v_led integer;
   v_ord constant text[]:=ARRAY['første','andet','tredje','fjerde','femte','sjette','syvende','ottende','niende','tiende',
     'ellevte','tolvte','trettende','fjortende','femtende','sekstende','syttende','attende','nittende','tyvende'];
 BEGIN
-  m:=regexp_match(btrim(translate(p_raw,chr(160)||chr(8239),'  ')),
-    '^([Bb]ørn|[Ss]ønner|[Dd]øtre|[Ss]øn|[Dd]atter)( ?[(][?][)]|[?])?: *([[:alpha:]æøåÆØÅ]+) [Ss]lægtled(?: +([IVX]+))?( ?[(][?][)]|[?])?[.]?$');
+  m:=regexp_match(btrim(translate(p_raw,chr(160)||chr(8239)||chr(10),'   ')),
+    '^([Bb]ørn|[Ss]ønner|[Dd]øtre|[Ss]øn|[Dd]atter)( ?[(][?][)]|[?])?:'
+    '(?: *([[:alpha:]æøåÆØÅ]+) [Ss]lægte?led(?: +([IVX]+))?( ?[(][?][)]|[?])?| *([0-9]{1,3})(?: *[-‑–—] *([0-9]{1,3}))?)?[.]?$');
   IF m IS NULL THEN RETURN NULL; END IF;
   v_led:=array_position(v_ord,lower(m[3]));
-  IF v_led IS NULL THEN RETURN NULL; END IF;
+  IF v_led IS NULL AND m[3] IS NOT NULL OR m[7]::integer<m[6]::integer THEN RETURN NULL; END IF;
   RETURN jsonb_build_object('form','flok','count',NULL,
     'sex',CASE lower(m[1]) WHEN 'sønner' THEN 'mand' WHEN 'søn' THEN 'mand' WHEN 'døtre' THEN 'kvinde' WHEN 'datter' THEN 'kvinde' END,
-    'uncertain',m[2] IS NOT NULL OR m[5] IS NOT NULL,'gen_local',v_led,'gen_through',NULL,'section',m[4],'nr_from',NULL,'nr_to',NULL);
+    'uncertain',m[2] IS NOT NULL OR m[5] IS NOT NULL,'gen_local',v_led,'gen_through',NULL,'section',m[4],
+    'nr_from',m[6]::integer,'nr_to',coalesce(m[7],m[6])::integer);
 END $$;
 REVOKE ALL ON FUNCTION private.relation_child_ref_flok(text) FROM PUBLIC,anon,authenticated,service_role;
 
