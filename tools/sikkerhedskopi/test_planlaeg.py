@@ -1021,7 +1021,8 @@ def vagt(v, tmp_path, script, kommando, foer=None, mode=0o700):
 def test_vagten_siger_til_naar_vaerktoejet_ikke_kan(v, tmp_path, script, mode, kode):
     for kommando in ("ugentlig", "tjek"):
         ud, rc = vagt(v, tmp_path, script, kommando, mode=mode)
-        assert rc == kode and ud.endswith(f"BEMÆRK DIALOG: {planlaeg.KAN_IKKE_STARTE}\n") and str(v.rod) not in ud.replace("findes-ikke", "") or script == "findes-ikke-x"
+        assert rc == kode and ud.endswith(f"BEMÆRK DIALOG: {planlaeg.KAN_IKKE_STARTE}\n") and "RIGTIG" not in ud
+        assert script == "findes-ikke-x" or str(v.rod) not in ud  # den linje skriver skallen i det opdigtede script
     ud, rc = vagt(v, tmp_path, script, "proeve", mode=mode)
     assert rc == kode and "DIALOG" not in ud  # her venter installer på svaret
 
