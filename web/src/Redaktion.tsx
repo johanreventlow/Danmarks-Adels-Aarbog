@@ -618,7 +618,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [laesefejlAssert, setLaesefejlAssert] = useState<number | null>(null);
   const [addingFact, setAddingFact] = useState<number | null>(null);
   // #775: »Skift sted« på et faktakort (kun rolle redaktion). Hører til personen, den blev åbnet på.
-  const [skiftSted, setSkiftSted] = useState<{ pid: string; factId: number; stedId: number | null; stedNavn: string | null; label: string } | null>(null);
+  // `familie`: åbnet fra familiearket; så er pid familiens id.
+  const [skiftSted, setSkiftSted] = useState<{ pid: string; familie?: boolean; factId: number; stedId: number | null; stedNavn: string | null; label: string } | null>(null);
   // Opret-FØRSTE-oplysning for et felt uden noget fact endnu (factId er den syntetiske -1-
   // placeholder, se renderFactCard) — nøglet på (person, felt), IKKE kun felt-navn: flere tomme
   // felter (fx overhoved + naturalisering) deler ellers samme -1-sentinel og ville åbne samtidigt,
@@ -2327,9 +2328,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           </>
         )}
       </div>
-      {skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
+      {skiftSted && skiftSted.pid === recordId && !!skiftSted.familie === (entity === 'family') && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
         factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
-        send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
+        send={(change) => runOgLuk(change, 'Skift sted', () => { setSkiftSted(null); if (skiftSted.familie) genhentFamilier(); })}
         onLuk={() => setSkiftSted(null)} />}
       {sletPerson && <SletPersonDialog key={sletPerson.id}
         personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
@@ -4340,6 +4341,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           spoerg={spoerg}
           onTilfoejBarn={(familyId) => setPicker({ kind: 'barn', familyId })}
           onAendret={genhentFamilier}
+          onSkiftSted={(b) => setSkiftSted({ pid: ark.familyId, familie: true, factId: Number(b.factId), stedId: b.stedId,
+            stedNavn: b.sted, label: b.faktatype === 'vielse' ? 'Vielse' : 'Skilsmisse' })}
           hentning={familieHentning}
           onTabt={(linjer) => visFejl('En formular er lukket', 'Oplysningen er ændret eller slettet imens. Det, du havde skrevet, er ikke gemt:', linjer)}
           sources={sources}
