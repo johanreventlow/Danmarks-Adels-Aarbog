@@ -51,6 +51,7 @@ class Attrap(ims.Importstart):
         self.kald.append(navn)
         if "--ud" in arg:
             ims.skriv_json(arg[arg.index("--ud") + 1], {"id": IMP})
+        return ims.subprocess.CompletedProcess([], 0, '{"status": "finalized"}', "")
 
     def tjek_filer(self):
         pass
@@ -155,12 +156,12 @@ def _toem(fd):
         pass
 
 
-def test_prod_spoerger_foer_autorisationen(tmp_path, monkeypatch):
+def test_prod_spoerger_foer_der_skrives(tmp_path, monkeypatch):
     m = tmp_path / "m.json"
     ims.skriv_json(m, {"operations": [{"dependency_class": "fact_create"}] * 2})
     a = Attrap(tmp_path, {"trin": {"s7a": {"foer": {}, "operationer": {"fact_create": 2}}}}, maal="prod")
     monkeypatch.setattr(ims, "spoerg_ja", lambda s: (_ for _ in ()).throw(ims.Stop("IMPSTART_NEJ", "")))
-    stop("IMPSTART_NEJ", a.autoriser, "s7a", m, "0" * 64)
+    stop("IMPSTART_NEJ", a.skriv_trin, "s7a", m, "0" * 64)
     assert a.kald == []
 
 
@@ -205,11 +206,11 @@ def test_afvigende_antal_stopper_foer_der_skrives(tmp_path, capsys):
     f = {"trin": {"s7a": {"foer": {"INSERT person": 99}, "operationer": {"fact_create": 2}}}}
     a = Attrap(tmp_path, f)
     a.t = tilstand({"INSERT person": 98, "INSERT fact": 1})
-    stop("IMPSTART_ANTAL_AFVIGER", a.autoriser, "s7a", m, "0" * 64)
+    stop("IMPSTART_ANTAL_AFVIGER", a.skriv_trin, "s7a", m, "0" * 64)
     err = capsys.readouterr().err
     assert "AFVIGER INSERT person: ventet 99, fundet 98" in err and "AFVIGER INSERT fact: ventet 0, fundet 1" in err
     a.t = tilstand({"INSERT person": 99})
-    stop("IMPSTART_ANTAL_AFVIGER", a.autoriser, "s7a", m, "0" * 64)   # manifestet vil skrive tre, kopiprøven skrev to
+    stop("IMPSTART_ANTAL_AFVIGER", a.skriv_trin, "s7a", m, "0" * 64)   # manifestet vil skrive tre, kopiprøven skrev to
     assert a.kald == []
 
 
@@ -235,6 +236,7 @@ def koersel(tmp_path, monkeypatch):
 
     def ny(*svar):
         a = Attrap(tmp_path, f, svar)
+        a.maal = MAAL
         monkeypatch.setattr(a, "forbind", lambda: None)
         monkeypatch.setattr(a, "fsha", lambda: ("1", "2"))
         monkeypatch.setattr(a, "s3_arg", lambda: [])
@@ -275,14 +277,45 @@ def test_afbrudt_trin_og_genstart(koersel):
     assert a.faerdige() == ["opret", "kilder", "laesning"]
     b = koersel(vent("10-record_placement", {"INSERT a": 1}), faerdig)   # 09 nåede at blive skrevet og skrives ikke igen
     b.udfoer("placering")
-    assert b.faerdige()[-1] == "placering" and b.kald == ["kaede", "autoriser-10-record_placement", "kaede"]
+    assert b.faerdige()[-1] == "placering" and b.kald == ["kaede", "autoriser-10-record_placement", "10-record_placement-skriv", "kaede"]
 
 
-def test_udloebet_autorisation_spoerger_igen(koersel, capsys):
-    udloebet = {"status": "stoppet", "stoppet_ved": "10-record_placement", "fejl": "REIMPORT_AUTHORIZATION_INVALID"}
-    a = koersel(vent("10-record_placement", {"INSERT a": 1}), udloebet, vent("10-record_placement", {"INSERT a": 1}), faerdig)
+def test_autorisationen_bruges_med_det_samme(koersel):
+    """Den lever kun i 10 minutter: hverken ANALYZE eller en gentaget kæde må ligge mellem udstedelse og skrivning (op til 6 minutter ved 40 ms)."""
+    a = koersel(vent("09-header_evidence", {}), vent("10-record_placement", {"INSERT a": 1}), faerdig)
     a.udfoer("placering")
-    assert a.kald.count("autoriser-10-record_placement") == 2 and "spørges igen" in capsys.readouterr().out
+    for trin in ("09-header_evidence", "10-record_placement"):
+        assert a.kald[a.kald.index(f"autoriser-{trin}") + 1] == f"{trin}-skriv"
+    assert a.kald.count("kaede") == 3
+
+
+@pytest.mark.parametrize("nyt_manifest, spurgt", [(False, 1), (True, 2)])
+def test_et_sent_ja_giver_en_ny_kontrol_men_intet_nyt_spoergsmaal(koersel, monkeypatch, nyt_manifest, spurgt):
+    ur, spm = [0.0], []
+    monkeypatch.setattr(ims.time, "monotonic", lambda: ur[0])
+    monkeypatch.setattr(ims, "tjek_terminal", lambda: None)
+
+    def ja(tekst):
+        spm.append(tekst)
+        ur[0] += 3600 if len(spm) == 1 else 1
+
+    def igen(a):
+        if nyt_manifest:   # kæden bygger et andet manifest: det gamle ja gælder ikke
+            ims.skriv_json(a.k2 / "10-record_placement.json", {"operations": [{"dependency_class": "record_placement", "ny": 1}]})
+        return vent("10-record_placement", {"INSERT a": 1})(a)
+    monkeypatch.setattr(ims, "spoerg_ja", ja)
+    a = koersel(vent("10-record_placement", {"INSERT a": 1}), igen, faerdig)
+    a.prod = True
+    a.placering()
+    assert a.kald == ["kaede", "kaede", "autoriser-10-record_placement", "10-record_placement-skriv", "kaede"] and len(spm) == spurgt
+
+
+def test_status_aendret_mens_der_blev_spurgt(koersel, monkeypatch):
+    a = koersel(vent("10-record_placement", {"INSERT a": 1}))
+    a.prod = True
+    monkeypatch.setattr(ims, "spoerg_ja", lambda s: a.t["import"].update(status="fortrudt"))
+    stop("IMPSTART_STATUS", a.placering)
+    assert a.kald == ["kaede"]
 
 
 def test_afvigelse_efter_trinnet_noterer_det_ikke_som_faerdigt(koersel):

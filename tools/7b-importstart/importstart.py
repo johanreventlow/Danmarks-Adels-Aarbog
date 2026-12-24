@@ -87,6 +87,7 @@ OVERGANGE = {"udgiv": (("skrevet", "skjult igen"), "publiceret", "import_activat
 TILBAGE = ("skjul", "fortryd")
 #: Fortrydelsen er ét stort kald (18-70 sekunder på kopien). Prods grænse på 2 minutter må ikke spærre den, når serveren har travlt. Også i fortryd_preview.sql.
 TIDSGRAENSE_MIN = "15"
+SVARTID_SEK = 120   #: et ja, der kommer senere, udløser en ny kontrol før skrivningen
 KODER = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 
 
@@ -206,6 +207,7 @@ class Importstart:
         self.lokalflag = [] if self.prod else ["--lokal-kopi"]
         self.env: dict = {}
         self.maal: dict = {}
+        self.ja: "tuple | None" = None   # et ja, der venter på en ny kontrol (skriv_trin)
         self.maalt: dict = {}
 
     # --- underprocesser -------------------------------------------------------------------------------------------------
@@ -301,14 +303,25 @@ class Importstart:
             krav(antal == ventet, "IMPSTART_ANTAL_AFVIGER", f"{trin} vil skrive {antal}; kopiprøven skrev {ventet}. Trinnet er ikke kørt")
         return ", ".join(f"{k} {v}" for k, v in antal.items())
 
-    def autoriser(self, trin: str, manifest: Path, preview: str) -> dict:
-        """Kontrollér antal, spørg operatøren, og udsted først derefter autorisationen (den lever i 10 minutter)."""
-        self.tjek_antal(trin)
+    def skriv_trin(self, trin: str, manifest: Path, preview: str) -> bool:
+        """Kontrollér antal, spørg operatøren, udsted autorisationen, og brug den med det samme: den lever kun i 10 minutter, og en gentaget kæde
+        imellem tog op til 6 af dem. Kom svaret sent, er kædens kontroller blevet gamle: False betyder kør dem igen; derefter skrives der uden
+        et nyt spørgsmål, hvis manifest og prøve er de samme."""
+        t, noegle, t0 = self.tjek_antal(trin), (trin, sha(manifest), preview), time.monotonic()
         hvad = self.tjek_operationer(trin, manifest)
-        print(f"NÆSTE {trin}: {hvad}; manifest {sha(manifest)[:12]}")
-        if self.prod:
-            spoerg_ja(f"PROD: skriv {trin} ({hvad})?")
-        return self.udsted(trin, manifest, preview)
+        if self.ja != noegle:
+            print(f"NÆSTE {trin}: {hvad}; manifest {noegle[1][:12]}")
+            if self.prod:
+                spoerg_ja(f"PROD: skriv {trin} ({hvad})?")
+            if time.monotonic() - t0 > SVARTID_SEK:
+                self.ja = noegle
+                print(f"BEMÆRK svaret er noteret; {trin} kontrolleres igen, før der skrives, for der er gået mere end {SVARTID_SEK // 60} minutter")
+                return False
+        self.ja = None
+        krav(self.tilstand()["import"] == t["import"], "IMPSTART_STATUS", "importens status er ændret, mens der blev spurgt; intet er skrevet i dette kædetrin")
+        r = self.r(f"{trin}-skriv", *self.apply_arg(manifest, preview), "--apply", "--authorization", json.dumps(self.udsted(trin, manifest, preview)))
+        krav(any(f'"{s}"' in r.stdout for s in ric.OK_STATUS), "IMPSTART_DELTRIN", f"{trin} blev ikke afsluttet")
+        return True
 
     def apply_arg(self, manifest: Path, preview: str, tilbage: bool = False) -> list:
         return [S / "apply_reimport.R", "--manifest", manifest, "--manifest-sha256", sha(manifest), "--preview-sha256", preview, *self.lokalflag,
@@ -438,8 +451,8 @@ class Importstart:
         return laes(kvit)
 
     def l1a(self, mappe: Path, gruppe: str, slut: tuple, *arg: Any) -> dict:
-        """L1a-kæden, til den når en af slut-tilstandene. Autorisationerne ligger i kædefilens kopi."""
-        kaede, fornyet = mappe / "kaede-koersel.json", 0
+        """L1a-kæden, til den når en af slut-tilstandene. Kæden prøver hvert trin og venter; skriv_trin skriver det."""
+        kaede = mappe / "kaede-koersel.json"
         if not kaede.exists():
             skriv(kaede, (mappe / "kaede.json").read_bytes())
         while True:
@@ -447,17 +460,10 @@ class Importstart:
             ved = res.get("stoppet_ved")
             if res["status"] in slut:
                 return res
-            k = laes(kaede)
-            step = next((s for s in k["steps"] if s["navn"] == ved), None)
-            if step and res["status"] == "stoppet" and "AUTHORIZATION" in str(res.get("fejl")) and fornyet < 2:
-                fornyet += 1
-                step.pop("authorization", None)
-                print(f"BEMÆRK autorisationen til {ved} er udløbet eller brugt; der spørges igen")
-            else:
-                krav(res["status"] == "venter_paa_autorisation" and step, "IMPSTART_KAEDEN_STOPPET", self.kaedefejl(res))
-                krav(ved in GRUPPER[gruppe], "IMPSTART_RAEKKEFOELGE", f"kæden venter ved {ved}, som ikke hører til {gruppe}")
-                step["authorization"] = self.autoriser(ved, mappe / step["manifest"], step["preview_sha256"])
-            skriv(kaede, json.dumps(k, ensure_ascii=False, indent=2) + "\n")
+            step = next((s for s in laes(kaede)["steps"] if s["navn"] == ved), None)
+            krav(res["status"] == "venter_paa_autorisation" and step, "IMPSTART_KAEDEN_STOPPET", self.kaedefejl(res))
+            krav(ved in GRUPPER[gruppe], "IMPSTART_RAEKKEFOELGE", f"kæden venter ved {ved}, som ikke hører til {gruppe}")
+            self.skriv_trin(ved, mappe / step["manifest"], step["preview_sha256"])
 
     def kaede(self, navn: str, kaede: Path, *arg: Any) -> dict:
         self.analyser()
@@ -535,14 +541,13 @@ class Importstart:
         self.anvend(f"s3-{art}", m, (self.rod / f"s3-preview-{art}.txt").read_text().strip())
 
     def anvend(self, trin: str, manifest: Path, preview: str) -> None:
-        """Ét manifest uden for kæden: prøve, ja, autorisation, skrivning. Et manifest, der allerede er skrevet, røres ikke."""
-        basis = self.apply_arg(manifest, preview)
-        if '"already_applied"' in self.r(f"{trin}-proeve", *basis, "--dry-run").stdout:
-            print(f"OK {trin}: er allerede skrevet")
-            return
-        auth = self.autoriser(trin, manifest, preview)
-        r = self.r(f"{trin}-skriv", *basis, "--apply", "--authorization", json.dumps(auth))
-        krav('"finalized"' in r.stdout, "IMPSTART_DELTRIN", f"{trin} blev ikke afsluttet")
+        """Ét manifest uden for kæden: prøve, ja, skrivning. Et manifest, der allerede er skrevet, røres ikke."""
+        while True:
+            if '"already_applied"' in self.r(f"{trin}-proeve", *self.apply_arg(manifest, preview), "--dry-run").stdout:
+                print(f"OK {trin}: er allerede skrevet")
+                return
+            if self.skriv_trin(trin, manifest, preview):
+                return
 
     def s3_arg(self) -> list:
         return [x for a in ARTER for x in ("--s3-manifest", self.rod / f"s3-manifest-{a}.json")] + ["--s3-pakke-sha256", laes(self.rod / "s3-frosset.json")["package_sha256"]]
@@ -596,13 +601,12 @@ class Importstart:
         alle = [t for g in GRUPPER.values() for t in g]
         senere = set(alle[max((alle.index(t) for t in GRUPPER[gruppe]), default=alle.index("godkendelse") - 1) + 1:])
         f1, f2 = self.fsha()
-        auth, fornyet = self.k2 / ric.RYGRAD_AUTORISATIONER, 0
         while True:
             inp, rel = self.rod / "godkendelse-input.json", self.rod / "relationspersona.json"
             res = self.kaede("l1b", self.k2 / "kaede-koersel.json", "--fase1-sha256", f1, "--fase2-sha256", f2, *self.s3_arg(), "--rygrad", "--afgoerelser", self.pakke,
                              "--afgoerelser-sha256", sha(self.pakke), "--godkendelse-input", inp, "--godkendelse-input-sha256", sha(inp),
                              *(["--relationspersona-manifest", rel, "--relationspersona-manifest-sha256", sha(rel)] if rel.exists() else []))
-            ved, st, fejl = res.get("stoppet_ved"), res["status"], str(res.get("fejl") or "")
+            ved, st = res.get("stoppet_ved"), res["status"]
             if st == "faerdig":
                 krav(gruppe == "familier", "IMPSTART_RAEKKEFOELGE", "importen er allerede skrevet")
                 return
@@ -612,18 +616,11 @@ class Importstart:
                 krav(ved in GRUPPER[gruppe], "IMPSTART_RAEKKEFOELGE", f"kæden venter ved {ved}, som ikke hører til {gruppe}")
                 nr = sorted(self.k2.glob("rygrad/k[0-9]*"))[-1]
                 m = next(nr.glob(f"[0-9][0-9]-{ved}.json"))
-                a = laes(auth) if auth.exists() else {}
-                a[ved] = {"manifest_sha256": sha(m), "authorization": self.autoriser(ved, m, laes(m)["provenance"]["database_preview_sha256"])}
-                skriv_json(auth, a)
+                krav(sha(m) == res["trin"][-1]["manifest_sha256"], "IMPSTART_KAEDEN_STOPPET", f"{ved}: manifestet er ikke det, kæden lige har prøvet")
+                self.skriv_trin(ved, m, laes(m)["provenance"]["database_preview_sha256"])
             elif st.startswith("venter_paa_") and res.get("aabne_kort"):
                 krav(self.indlaes_svar(), "IMPSTART_KORT_AABNE", f"{len(res['aabne_kort'])} kort ved {ved} har ikke et gyldigt svar i denne base. Personer er ikke gættet; "
                      f"projektejeren skal svare i det nye ark (seneste ark-mappe i den private mappe), og kopiprøven gentages; se {RUNBOOK}")
-            elif st == "stoppet" and "AUTHORIZATION" in fejl and fornyet < 2 and auth.exists():
-                fornyet += 1
-                a = laes(auth)
-                a.pop(ved, None)
-                skriv_json(auth, a)
-                print(f"BEMÆRK autorisationen til {ved} er udløbet eller brugt; der spørges igen")
             elif ved == "relationspersona" and not rel.exists():
                 self.relationspersona()
             else:

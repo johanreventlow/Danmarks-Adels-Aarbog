@@ -658,7 +658,7 @@ den, der gemmer i Redaktionen, i værste fald vente.
 | Kode | Hvad er sket | Hvad gør du |
 |---|---|---|
 | `IMPSTART_AFBRUDT`, mistet forbindelse, lukket vindue, computeren sov | Kun hele kædetrin bliver skrevet; et halvt rulles tilbage af databasen | Kør `--status`, og derefter samme trin igen. Det, der er skrevet, skrives ikke to gange |
-| `BEMÆRK autorisationen … er udløbet` | Et ja gælder i 10 minutter og kun for ét kædetrin | Svar igen, når der spørges |
+| `BEMÆRK svaret er noteret` | Der gik mere end 2 minutter, før du svarede. Kontrollerne køres igen, og så skrives der uden et nyt spørgsmål | Intet; vent |
 | `IMPSTART_NEJ`, `IMPSTART_INGEN_TERMINAL` | Der blev ikke svaret ja ved en terminal | Intet er skrevet. Kør trinnet igen, når du vil |
 | `IMPSTART_ANTAL_AFVIGER`, `IMPSTART_IMPORTEN_BRYDER_REGEL` | Importen vil skrive eller har skrevet noget andet end i kopiprøven | Stop. Vis linjerne. Importen kan fortrydes |
 | `IMPSTART_SYNLIGHED` | Noget af importen er synligt, og noget er ikke | Stop. Kør `skjul`, og vis linjerne |
