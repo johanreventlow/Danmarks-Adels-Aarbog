@@ -76,3 +76,19 @@ Kendt fra før og ikke rørt her: en side, der vågner fra browserens lager efte
 - Gæst og redaktør er ikke langsommere.
 - Sparer trin B eller C under 0,2 s på både navn og biografi for den slags besøg, det er til for, bygges det ikke. Rettelsen af det dobbelte opslag beholdes.
 - Test af `TOKEN_REFRESHED` og `SIGNED_IN` under opslaget, eget login og logout, rollefejl med hentet person, 90-sekunders-grænsen og manglende felter.
+
+## Resultat (24/12)
+
+Målt på den lokale stand (2.000 opdigtede personer, telefon med langsomt net), median af seks: navn / biografi i sekunder.
+
+| | før | A | B | C (slut) |
+|---|---|---|---|---|
+| gæst | 1,8 / 2,3 | 1,8 / 2,4 | 1,8 / 2,3 | 1,8 / 2,4 |
+| medlem, gyldigt login | 2,4 / 3,3 | 2,5 / 3,0 | 2,2 / 2,7 | 1,8 / 2,4 |
+| medlem, udløbet login | 2,8 / 3,7 | 2,9 / 3,4 | 2,4 / 2,9 | 2,4 / 2,9 |
+| redaktør | 3,2 / 3,3 | | | 3,1 / 3,1 |
+
+Et medlem uden række i `profiles` følger samme vej med samme antal kald og er dækket af test, ikke målt for sig. LCP ved udløbet login er 2,9 s, over målet
+på 2,5 s: et nyt login skal hentes først, og startfilen må ikke forny det (to steder, der fornyer, kan ødelægge hinandens login).
+
+Reviewet tilføjede: data fra et tidligere login glemmes, når det nye er læst; et login, der ikke kan fornys, har sin egen besked; »Log ud« sletter det også.
