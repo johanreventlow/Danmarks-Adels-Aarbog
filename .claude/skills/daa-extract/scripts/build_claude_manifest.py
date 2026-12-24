@@ -68,9 +68,8 @@ def input_sha256(runner_input: Mapping[str, Any]) -> str:
     return sha256_text(json.dumps(runner_input, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
 
 
-def byg_input(s1: dict, s2: dict, kildetekst: str, *, source_id: int, persona_key_prefix: str, liste: dict,
-              leverandoerer: dict, kilde: str) -> dict:
-    """De tilladte poster med S2's klausuler, skåret af S1's ordrette tekst."""
+def udskaer(s1: dict, s2: dict, kildetekst: str, liste: dict, *, source_id: int, persona_key_prefix: str, udelukkede: bool = False) -> dict:
+    """Listens tilladte (eller udelukkede) poster med S2's klausuler, skåret af S1's ordrette tekst."""
     from build_import_manifest import import_persona_id   # kun her: selve kørslen bruger den ikke
     _kraev(s1["source"]["id"] == s2["source"]["id"] == source_id, "CLAUDE_INPUT_KILDE_AFVIGER")
     tekst_sha = sha256_text(kildetekst)
@@ -81,23 +80,32 @@ def byg_input(s1: dict, s2: dict, kildetekst: str, *, source_id: int, persona_ke
     slaegtstekst = arter == {"slaegt_tekst"}
     helposter = {op["source_record_key"]: op for op in s1["operations"]}
     klausuler = {op["source_record_key"]: op for op in s2["operations"]}
-    ventede = {t["record_key"] for t in liste["tilladte"] if t["record_key"].startswith("slaegt-tekst:") == slaegtstekst}
-    # Den anden vej: en post i S1, listen slet ikke kender, er et tegn på en forældet liste.
-    kendte = ventede | {u["record_key"] for u in liste["udelukkede"]}
-    _kraev(ventede and ventede <= helposter.keys() & klausuler.keys() and helposter.keys() <= kendte, "CLAUDE_INPUT_DAEKNING")
+    paa_listen = {navn: {t["record_key"]: t for t in liste[navn] if t["record_key"].startswith("slaegt-tekst:") == slaegtstekst}
+                  for navn in ("tilladte", "udelukkede")}
+    ventede = paa_listen["udelukkede" if udelukkede else "tilladte"]
+    # Begge veje: en post i S1, listen slet ikke kender, er et tegn på en forældet liste.
+    _kraev(ventede and ventede.keys() <= helposter.keys() & klausuler.keys()
+           and helposter.keys() == paa_listen["tilladte"].keys() | paa_listen["udelukkede"].keys(), "CLAUDE_INPUT_DAEKNING")
     records = {}
     for noegle in sorted(ventede):
         tekst, s2op = helposter[noegle]["verbatim_text"], klausuler[noegle]
-        _kraev(s2op["parent_verbatim_sha256"] == sha256_text(tekst), "CLAUDE_INPUT_TEKST_AFVIGER")
+        _kraev(s2op["parent_verbatim_sha256"] == sha256_text(tekst) == ventede[noegle]["tekst_sha256"], "CLAUDE_INPUT_TEKST_AFVIGER")
         udskaarne = [{"ordinal": k["ordinal"], "verbatim_text": tekst[k["char_from"]:k["char_to"]],
                       "verbatim_sha256": k["verbatim_sha256"]} for k in s2op["clauses"]]
         _kraev(udskaarne and all(sha256_text(k["verbatim_text"]) == k["verbatim_sha256"] for k in udskaarne),
                "CLAUDE_INPUT_KLAUSUL_AFVIGER")
-        rec = {"record_key": noegle, "post_verbatim_text": tekst, "clauses": udskaarne,
-               "persona_id": "" if slaegtstekst else import_persona_id(source_id, persona_key_prefix + noegle)}
-        kontroller_post(rec, liste, leverandoerer, kilde)
-        records[noegle] = rec
+        records[noegle] = {"record_key": noegle, "post_verbatim_text": tekst, "clauses": udskaarne,
+                           "persona_id": "" if slaegtstekst else import_persona_id(source_id, persona_key_prefix + noegle)}
     return {"schema_version": "runner-input-1.0", "source_id": source_id, "records": records}
+
+
+def byg_input(s1: dict, s2: dict, kildetekst: str, *, source_id: int, persona_key_prefix: str, liste: dict,
+              leverandoerer: dict, kilde: str) -> dict:
+    """Modellens input: kun de tilladte poster, hver efterprøvet mod positivlisten."""
+    ud = udskaer(s1, s2, kildetekst, liste, source_id=source_id, persona_key_prefix=persona_key_prefix)
+    for rec in ud["records"].values():
+        kontroller_post(rec, liste, leverandoerer, kilde)
+    return ud
 
 
 def kontroller_post(rec: Mapping[str, Any], liste: dict, leverandoerer: dict, kilde: str) -> None:
