@@ -10,11 +10,13 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import suppress
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+import attrap
 import kopi
 import miljoe
 import planlaeg
@@ -505,6 +507,14 @@ def test_besked_er_argument_og_aldrig_kode(v):
     assert set(k["miljoe"]) <= {"HOME", "PATH", "USER", "LOGNAME", "LC_CTYPE", "__CF_USER_TEXT_ENCODING"}
 
 
+def test_dialogen_lukker_foer_naeste_tjek(v):
+    """launchd starter ikke et tjek til, så længe det gamle venter på et klik."""
+    v.skriv()
+    planlaeg.Skaerm(v.environ, True).dialog("x")
+    lukker = f"giving up after {planlaeg.DIALOG_TID}"
+    assert any(lukker in x for x in v.kald("osascript")[0]["arg"]) and lukker in planlaeg.VAGT and planlaeg.DIALOG_TID < 4 * 3600
+
+
 def test_testtilstand_viser_aldrig_noget_rigtigt(v, monkeypatch, capfd):
     kaldt = []
     monkeypatch.setattr(programmer, "kald", lambda *a, **k: kaldt.append(a))
@@ -785,6 +795,19 @@ def test_proeven_mislykkes(v, repo, monkeypatch, foerste, svar, tekst):
     assert filer_i(v.rod / "app") == foer and (intet(v) if foerste else hel(v))
 
 
+def test_launchd_er_lidt_om_at_tage_imod(v, repo, monkeypatch):
+    """Lige efter en afmelding kan launchd afvise den samme opgave et øjeblik."""
+    rigtig, afvist = planlaeg._launchctl, []
+
+    def launchctl(m, *arg):
+        if arg[0] == "bootstrap" and afvist.count(arg[2]) < 2:
+            return afvist.append(arg[2]) or 5
+        return rigtig(m, *arg)
+    monkeypatch.setattr(planlaeg, "_launchctl", launchctl)
+    installer(v, repo)
+    assert len(afvist) == 6 and hel(v)
+
+
 @pytest.mark.parametrize("opgave", [".kopi", ".tjek", ".proeve"])
 def test_launchd_vil_ikke(v, repo, opgave, capfd):
     v.t["launchd_afviser"] = [opgave]
@@ -971,11 +994,26 @@ def vagt(v, tmp_path, script, kommando, foer=None, mode=0o700):
         (app / "sikkerhedskopi.zsh").write_text("#!/bin/sh\n" + script)
         (app / "sikkerhedskopi.zsh").chmod(mode)
     p = planlaeg._plist(v.rod, app, v.environ["HOME"], "x", kommando)
-    p = subprocess.Popen(p["ProgramArguments"], env={**p["EnvironmentVariables"], "SIKKERHEDSKOPI_ROD": "x", "SSH_AUTH_SOCK": "x"},
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-    if foer:
-        foer(p)
-    return p.communicate(timeout=30)[0].decode(), p.returncode
+    # Et signal, der er ignoreret fra start (nohup ignorerer SIGHUP), kan en shell ikke fange; launchd ignorerer ingen.
+    p = subprocess.Popen(attrap.uden_osascript(p["ProgramArguments"]), start_new_session=True,
+                         env={**p["EnvironmentVariables"], "SIKKERHEDSKOPI_ROD": "x", "SSH_AUTH_SOCK": "x"},
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         preexec_fn=lambda: [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)])
+
+    def draeb():
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(p.pid, signal.SIGKILL)
+    ur = threading.Timer(30, draeb)  # også mens vi venter på en linje
+    ur.start()
+    try:
+        if foer:
+            foer(p)
+        return p.communicate(timeout=30)[0].decode(), p.returncode
+    finally:
+        ur.cancel()
+        draeb()
+        p.wait(10)
+        p.stdout.close()
 
 
 @pytest.mark.parametrize("script, mode, kode", [("exit 1", 0o700, 1), ("exit 2", 0o700, 2), ("findes-ikke-x", 0o700, 127),
@@ -998,7 +1036,7 @@ def test_vagten_giver_signalet_videre_og_venter(v, tmp_path, sig):
     def stop(p):
         assert p.stdout.readline() == b"klar\n"
         p.send_signal(sig)
-    ud, rc = vagt(v, tmp_path, "trap 'sleep 0.5; echo ryddet; exit 1' TERM\necho klar\nwhile :; do sleep 0.05; done", "tjek", stop)
+    ud, rc = vagt(v, tmp_path, "trap 'sleep 0.5; echo ryddet; exit 1' TERM\necho klar\nn=0; while [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done", "tjek", stop)
     assert ud == "ryddet\n" and rc != 0
 
 

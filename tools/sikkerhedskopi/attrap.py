@@ -155,6 +155,11 @@ def osascript(arg, t):
     return 1 if t.get("osascript_fejl") else 0
 
 
+def uden_osascript(argumenter):
+    """Plistens miljø har ingen testflag, så en fejl i vagten ville ellers vise en rigtig dialog."""
+    return [x.replace("/usr/bin/osascript", "echo RIGTIG DIALOG") for x in argumenter]
+
+
 def launchctl(arg, t):
     """Indlæste opgaver er filer i <mappe>/launchd. Prøven startes med de argumenter og det miljø, dens plist har."""
     import plistlib
@@ -177,10 +182,10 @@ def launchctl(arg, t):
         if any(plist["Label"].endswith(x) for x in t.get("launchd_afviser", [])) or (mappe / plist["Label"]).exists():
             return 5
         (mappe / plist["Label"]).write_bytes(Path(arg[2]).read_bytes())
-        if plist["Label"].endswith(".proeve"):
+        if plist.get("RunAtLoad") and plist["Label"].endswith(".proeve"):
             (Path(sys.argv[2]) / "proeve_svar").write_text(t.get("proeve_svar", "BEMÆRK START: x\nOK proeve\n"))
             with open(plist["StandardOutPath"], "ab") as ud:  # launchd venter ikke på opgaven
-                subprocess.Popen(plist["ProgramArguments"], env=plist["EnvironmentVariables"], cwd=plist["WorkingDirectory"],
+                subprocess.Popen(uden_osascript(plist["ProgramArguments"]), env=plist["EnvironmentVariables"], cwd=plist["WorkingDirectory"],
                                  stdin=subprocess.DEVNULL, stdout=ud, stderr=ud, start_new_session=True)
     else:
         return 1
