@@ -116,7 +116,7 @@ async function aabnTilfoej(felt?: string) {
   fireEvent.click(sektion().getByRole('button', { name: 'Tilføj en oplysning' }));
   if (felt) fireEvent.change(panel().getByLabelText('Hvad vil du tilføje?'), { target: { value: felt } });
 }
-const note = (v = 'Eksempelbrev 1') => saet('Note (offentlig — ingen interne bemærkninger)', v);
+const note = (v = 'Eksempelbrev 1') => fireEvent.change(panel().getByLabelText(/^Note \(/), { target: { value: v } });
 
 const DOED = dato(NY, 'død', '1747', 900201);
 const DOED_GL = dato(GAMMEL, 'død', '1741', 900202);

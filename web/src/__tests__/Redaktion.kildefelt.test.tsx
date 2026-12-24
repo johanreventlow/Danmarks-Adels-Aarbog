@@ -130,7 +130,7 @@ async function aabn(form: Form) {
 const vaelgBog = (g: HTMLElement, id = BOG) => fireEvent.change(within(g).getByLabelText('Kilde'), { target: { value: String(id) } });
 const bogensOrd = (g: HTMLElement) => fireEvent.click(within(g).getByLabelText('Bogen siger dette (rettet læsning)'));
 const side = (g: HTMLElement) => within(g).getByLabelText('Trykt side') as HTMLInputElement;
-const note = (g: HTMLElement) => within(g).getByLabelText('Note (offentlig — ingen interne bemærkninger)') as HTMLInputElement;
+const note = (g: HTMLElement) => within(g).getByLabelText(/^Note \(/) as HTMLInputElement;
 const bog = (g: HTMLElement) => within(g).getByLabelText('Kilde') as HTMLSelectElement;
 
 beforeEach(() => {
@@ -406,6 +406,11 @@ describe('Redaktion — medlemmer (forslag til staging) beholder fritekst-kilden
     expect(call.args).not.toHaveProperty('p_source_id');
   });
 
+  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefelt_siger_offentlig: fritekstfeltet (%s)', async (_art, i) => {
+    const g = await aabn(FORMULARER[i]);
+    expect(within(g).getByText('Kilden kan ses af læserne')).toBeTruthy();
+  });
+
   test('tilføj oplysning viser fritekstfeltet som før', async () => {
     const g = await aabn(FORMULARER[0]);
     expect(within(g).queryByLabelText('Kilde')).toBeNull();
@@ -574,6 +579,14 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     expect(sendt()).toMatchObject({ art: 'markerForaeldreUkendt', kildeSourceId: BOG, kildeSideTrykt: '97', kildeBogensOrd: true, kildeFritekst: 'nr. 5' });
   });
 
+  test('kildefelt_siger_offentlig: noten uden bog ses af læserne, med bog kun af redaktionen', async () => {
+    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering({ kilde: null, kildeSourceId: null, kildeSideTrykt: null, kildeKvalitet: null }));
+    const g = await fu();
+    expect(within(g).getByLabelText('Note (Kilden kan ses af læserne — ingen interne bemærkninger)')).toBeTruthy();
+    vaelgBog(g);
+    expect(within(g).getByLabelText('Note (kun for redaktionen at se)')).toBeTruthy();
+  });
+
   test('en fritekst-markering forudfylder noten', async () => {
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering({ kilde: 'Opdigtet kirkebog s. 3', kildeSourceId: null, kildeSideTrykt: null, kildeKvalitet: null }));
     const g = await fu();
@@ -703,5 +716,15 @@ describe('Redaktion — »Forstået som …« under datoen', () => {
     const g = await aabn(FORMULARER[2]);
     fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '' } });
     expect(within(g).getByText('Tomt datofelt: den gamle dato (3 Maj 1801) beholdes.')).toBeTruthy();
+  });
+});
+
+describe('Redaktion — kildefelt_siger_offentlig (#552)', () => {
+  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefeltet (%s): læserne ser noten uden bog, kun redaktionen med bog', async (_art, i) => {
+    const g = await aabn(FORMULARER[i]);
+    vaelgBog(g, 0);
+    expect(within(g).getByLabelText('Note (Kilden kan ses af læserne — ingen interne bemærkninger)')).toBeTruthy();
+    vaelgBog(g);
+    expect(within(g).getByLabelText('Note (kun for redaktionen at se)')).toBeTruthy();
   });
 });

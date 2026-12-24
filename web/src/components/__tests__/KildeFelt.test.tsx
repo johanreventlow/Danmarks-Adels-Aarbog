@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #389: KildeFelt — bog, trykt side, bogens ord / min vurdering og note. Komponenten er ren (ingen supabase).
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, it, test, vi } from 'vitest';
 import { KildeFelt, TOM_KILDE, kildeValgKlar, type KildeValg } from '../KildeFelt';
 import type { SourceRow } from '../../data/redaktionRead';
 
@@ -155,4 +155,22 @@ test('kildelisten kunne ikke hentes: kort tekst ved feltet', () => {
 test('uden fejl vises teksten om kildelisten ikke', () => {
   vis();
   expect(screen.queryByText('Kildelisten kunne ikke hentes.')).toBeNull();
+});
+
+// #552: kilder til personers oplysninger kan ses af læserne.
+const UDEN_KILDE = 'Note (Kilden kan ses af læserne — ingen interne bemærkninger)';
+describe('kildefelt_siger_offentlig', () => {
+  it('uden valgt kilde er noten selv kilden, og feltet siger, at læserne ser den', () => {
+    vis({ personkilde: true });
+    expect(screen.getByLabelText(UDEN_KILDE)).toBeTruthy();
+  });
+  it('med valgt kilde er noten kun for redaktionen', () => {
+    vis({ personkilde: true, vaerdi: { ...TOM_KILDE, sourceId: 2 } });
+    expect(screen.getByLabelText('Note (kun for redaktionen at se)')).toBeTruthy();
+    expect(screen.queryByText(/Kilden kan ses af læserne/)).toBeNull();
+  });
+  it('andre kildefelter (familiens fakta) er uændrede', () => {
+    vis({ vaerdi: { ...TOM_KILDE, sourceId: 2 } });
+    expect(screen.getByLabelText('Note (offentlig — ingen interne bemærkninger)')).toBeTruthy();
+  });
 });

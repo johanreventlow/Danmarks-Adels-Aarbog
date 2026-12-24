@@ -59,7 +59,7 @@ import {
 } from '../../../data/redaktionRead';
 import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, type SameAsEdge } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, KILDE_OFFENTLIG, type SameAsEdge } from '@daa/core';
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
 import { MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
@@ -386,6 +386,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           </View>
           <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted}
             style={{ fontSize: 13, paddingHorizontal: 10, paddingVertical: 8, borderRadius: Radius.field, borderWidth: 1, borderColor: Border.light, backgroundColor: Colors.surfaceRaised, color: Colors.ink, marginBottom: 8 }} />
+          <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{KILDE_OFFENTLIG}</Body>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable onPress={() => setPending({ art: 'markerForaeldreUkendt', subjektType: 'person', subjektId: id!, vaerdi: markGrade, kildeFritekst: markKilde.trim() || undefined })}
               style={{ flex: 1, paddingVertical: 9, borderRadius: Radius.field, backgroundColor: Colors.bordeaux, alignItems: 'center' }}>
@@ -448,6 +449,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                     value={addScratch.kilde}
                     onChangeText={(v) => setAddScratch((s) => ({ ...s, kilde: v }))}
                   />
+                  <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{KILDE_OFFENTLIG}</Body>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Pressable
                       style={personEditorSheetStyles.addOpret}

@@ -21,7 +21,7 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, KILDE_OFFENTLIG, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
@@ -237,7 +237,13 @@ const retFritekstStart = (o: Oplysning): KildeValg => ({ ...TOM_KILDE, note: kil
 function FritekstKilde({ vaerdi, onChange, placeholder, style }: {
   vaerdi: KildeValg; onChange: (v: KildeValg) => void; placeholder: string; style: React.CSSProperties;
 }) {
-  return <input value={vaerdi.note} onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} placeholder={placeholder} aria-label="Kildeangivelse" style={style} />;
+  const id = useId();
+  return (
+    <>
+      <input value={vaerdi.note} onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} placeholder={placeholder} aria-label="Kildeangivelse" aria-describedby={id} style={style} />
+      <div id={id} style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 4 }}>{KILDE_OFFENTLIG}</div>
+    </>
+  );
 }
 // Kunne den gemte side ikke omregnes (side_trykt mangler, PDF-siden findes), siges det ved feltet, så længe redaktøren
 // står på samme bog uden at have skrevet en trykt side — aldrig lydløst tab.
@@ -3507,7 +3513,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 {datoFelt('add:' + f.factId + ':d', f.felt)}
                 {datoHint('add:' + f.factId + ':v', 'add:' + f.factId + ':d', f.felt)}
                 {binder
-                  ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
+                  ? <KildeFelt personkilde sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 </fieldset>
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
@@ -3532,7 +3538,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 {datoFelt('ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {datoHint('ny:' + pid + ':' + f.felt + ':v', 'ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {binder
-                  ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
+                  ? <KildeFelt personkilde sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
                   : <FritekstKilde vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 </fieldset>
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
@@ -3639,7 +3645,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             {datoHint('ed:' + o.assertionId + ':v', 'ed:' + o.assertionId + ':d', f.felt,
               { vFallback: o.vaerdi, dFallback: o.dateRaw ?? '', skilt: o.vaerdi !== (o.dateRaw ?? ''), gammel: o })}
             {binder
-              ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
+              ? <KildeFelt personkilde sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
               : <FritekstKilde vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />}
             </fieldset>
@@ -4576,7 +4582,7 @@ function ForaeldreUkendtControl({ personId, revision, run, spoerg, sources, kild
             </select>
           </div>
           {binder
-            ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
+            ? <KildeFelt personkilde sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
             : <FritekstKilde vaerdi={kilde} onChange={setKilde} placeholder="Kilde (fx DAA 1939 s.97)"
                 style={{ marginTop: 8, width: '100%', fontFamily: T.sans, fontSize: 13, padding: '6px 9px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />}
           </fieldset>

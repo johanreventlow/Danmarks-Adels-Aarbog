@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { KILDE_OFFENTLIG } from '@daa/core';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { FAKTATYPER_MED_STED, type FeltEvidens, type Oplysning } from '../../data/redaktionRead';
 import { Border, Colors, Radius } from '../../theme/tokens';
@@ -220,6 +221,7 @@ function InlineEditor({ vaerdi, kilde, label, dato, gammelDato, onDato, onVaerdi
         placeholder="Kilde (valgfri)"
         placeholderTextColor={Colors.inkMuted}
       />
+      <Body size={12} color={Colors.inkMuted} style={{ marginTop: 4 }}>{KILDE_OFFENTLIG}</Body>
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
         <Pressable style={[styles.gemBtn, { flex: 1 }]} onPress={onGem}>
           <BtnLabel color="#fff">Registrér</BtnLabel>

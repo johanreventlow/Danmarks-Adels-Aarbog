@@ -2,6 +2,7 @@
 // Ren komponent: kilderne kommer udefra (fetchSources), og intet gemmes her. Ingen forvalgt bog, og intet forvalg af
 // bogens ord / min vurdering — en DAA-udgave kan ikke gemmes, før redaktøren har valgt (kildeValgKlar).
 import { useId, type CSSProperties } from 'react';
+import { KILDE_OFFENTLIG } from '@daa/core';
 import { T } from '../theme';
 import type { SourceRow } from '../data/redaktionRead';
 import type { Change } from '../data/redaktionWrite';
@@ -53,15 +54,19 @@ export const kildeErUdfyldt = (v: KildeValg, sources: SourceRow[]): boolean =>
 const inp: CSSProperties = { fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' };
 const lbl: CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
 
-export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, kildelisteFejl, kunBog = false }: {
+export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, kildelisteFejl, kunBog = false, personkilde = false }: {
   sources: SourceRow[]; vaerdi: KildeValg; onChange: (v: KildeValg) => void;
   fejl?: string | null; advarsel?: string | null; dryRun?: boolean;
   kunBog?: boolean; // kun bog og side: ordene er altid bogens, og en note kan ikke gemmes (embeder)
   kildelisteFejl?: boolean; // fetchSources fejlede: listen er tom, og feltet siger det
+  personkilde?: boolean; // kilden til en persons oplysning, som læserne ser (#552): noten siger, hvem der ser den
 }) {
   const uid = useId(); // unikke id'er og radionavn pr. forekomst (komponenten bruges i flere formularer)
   const harBog = vaerdi.sourceId != null;
   const daa = erDaaUdgave(sources, vaerdi.sourceId);
+  // Uden bog er noten selv kilden; med bog er det bogen, læserne ser, og noten hører til redaktionen.
+  const noteLabel = !personkilde ? 'Note (offentlig — ingen interne bemærkninger)'
+    : harBog ? 'Note (kun for redaktionen at se)' : `Note (${KILDE_OFFENTLIG} — ingen interne bemærkninger)`;
   // fetchSources leverer nyeste først; sorteringen her gør komponenten uafhængig af kaldeordenen (stabil sortering).
   const sorteret = [...sources].sort((a, b) => {
     if (a.aar == null || b.aar == null) return a.aar == null && b.aar == null ? 0 : a.aar == null ? 1 : -1;
@@ -106,7 +111,7 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, k
         </fieldset>
       )}
       {!kunBog && <div style={{ marginTop: 8 }}>
-        <label htmlFor={`${uid}-note`} style={lbl}>Note (offentlig — ingen interne bemærkninger)</label>
+        <label htmlFor={`${uid}-note`} style={lbl}>{noteLabel}</label>
         <input id={`${uid}-note`} value={vaerdi.note} placeholder="fx »nr. 5«"
           onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} style={{ ...inp, width: '100%' }} />
       </div>}

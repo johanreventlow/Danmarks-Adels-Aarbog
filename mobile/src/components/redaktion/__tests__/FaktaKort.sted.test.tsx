@@ -42,3 +42,15 @@ describe('FaktaKort — sted (#775)', () => {
     expect(view.queryByText('Skift sted')).toBeNull();
   });
 });
+
+describe('FaktaKort — kildefelt_siger_offentlig (#552)', () => {
+  it('både »Ret« og »Tilføj oplysning« siger, at læserne kan se kilden', () => {
+    const view = render(<FaktaKort felt="foedt" evidens={fe()} onAction={jest.fn()} label="Født" />);
+    aabn(view);
+    expect(view.queryByText('Kilden kan ses af læserne')).toBeNull();
+    fireEvent.press(view.getByText('✎'));
+    expect(view.getByText('Kilden kan ses af læserne')).toBeTruthy();
+    fireEvent.press(view.getByText('+ Tilføj oplysning'));
+    expect(view.getByText('Kilden kan ses af læserne')).toBeTruthy();
+  });
+});

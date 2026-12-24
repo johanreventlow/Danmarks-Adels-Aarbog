@@ -1,8 +1,9 @@
 // Personens fakta med kilde — de rene dele af web's PersonFakta-komponent (web/src/components/PersonFakta.tsx),
 // flyttet til core (mobil-paritet, batch 7), så web og mobil bruger samme faktanavne, samme notetekst og samme
 // gruppering af »Kun i …«. Selve visningen (byggUdgaveFakta) bor i editionFacts.ts.
-import type { KunIUdgave, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+import type { KunIUdgave, RedaktionensOplysning, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
 import { faktaVaerdierEns } from './factEquality';
+import type { RedaktionensKilde } from './redaktionensOplysning';
 
 const NAVN: Record<string, string> = {
   navn: 'Navn', tilnavn: 'Tilnavn', fødsel: 'Født', dåb: 'Døbt', titel: 'Titel', dekoration: 'Dekoration',
@@ -52,6 +53,17 @@ export const vaerdierMedSted = (vaerdier: string[], steder?: (string | null)[]):
 export const bogensNavnTekst = (l: { bogensNavn?: UdgaveFaktaLinje['bogensNavn']; valgtNavn?: UdgaveFaktaLinje['valgtNavn']; vaerdi?: string }): string | null =>
   l.bogensNavn ? `${l.bogensNavn.udgave.label} skriver: ${l.bogensNavn.vaerdi}`
     : l.valgtNavn && l.vaerdi ? `${l.valgtNavn.udgave.label} skriver: ${l.vaerdi}` : null;
+
+// #552 (spec 2026-12-23 §6.1): redaktionens oplysning på læserens side. Kilderne vises under teksten, hver på sin linje.
+export const REDAKTIONENS = 'Redaktionens oplysning';
+/** Under bogens ord og under »Kun i …«. `ved` = den af udgavens værdier, oplysningen hører til. */
+export const redaktionensTekst = (o: RedaktionensOplysning): string =>
+  `${REDAKTIONENS}${o.ved === undefined ? '' : ` til »${o.ved}«`}: ${o.vaerdi}`;
+/** Når linjens egen værdi er redaktionens: mærket foran den første af dens kilder. */
+export const redaktionensMaerke = (kilder: RedaktionensKilde[]): RedaktionensKilde[] =>
+  kilder.map((k, i) => (i === 0 ? { ...k, tekst: `${REDAKTIONENS}. ${k.tekst}` } : k));
+/** Ved frie kildefelter til personers oplysninger (projektejerens valg, spec §6.1). */
+export const KILDE_OFFENTLIG = 'Kilden kan ses af læserne';
 
 /**
  * Født i slægten (projektejeren 30/11, #537 variant A): slægtsnavnet kommer fra linjen, aldrig fra et fødenavn. Derfor

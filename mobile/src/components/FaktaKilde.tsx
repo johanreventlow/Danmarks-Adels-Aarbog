@@ -10,7 +10,7 @@ import { Colors } from '../theme/tokens';
 
 export const VURDERING_INFO_NAVN = 'Hvad betyder »jf.«?';
 
-export function FaktaKilde({ source }: { source: PersonFactSource }) {
+export function FaktaKilde({ source }: { source: Pick<PersonFactSource, 'label'> & { vurdering?: boolean } }) {
   const [aaben, setAaben] = useState(false);
   if (!source.vurdering) {
     return <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 2 }}>{source.label}</Mono>;

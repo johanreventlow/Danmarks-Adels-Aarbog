@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten } from '../faktaVisning';
+import { KILDE_OFFENTLIG, REDAKTIONENS, redaktionensMaerke, redaktionensTekst, bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten } from '../faktaVisning';
 import type { UdgaveFaktaLinje } from '../editionFacts';
 
 const U20 = { sourceId: '20', label: 'DAA 2018-20', aar: 2018 };
@@ -120,5 +120,27 @@ describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
     expect(vaerdierMedSted(['1700', '1701'], ['X', null])).toEqual(['1700 · X', '1701']);
     expect(vaerdierMedSted(['1700', '1701'])).toEqual(['1700', '1701']);
     expect(vaerdierMedSted(['1700'], [null])).toEqual(['1700']);
+  });
+});
+
+describe('redaktionens oplysning (#552)', () => {
+  const kilde = { tekst: 'Kilde: kirkebogen for Eksempelby', vurdering: false };
+  it('teksten under bogens ord, med og uden »til«', () => {
+    expect(REDAKTIONENS).toBe('Redaktionens oplysning');
+    expect(redaktionensTekst({ vaerdi: '1747', kilder: [kilde] })).toBe('Redaktionens oplysning: 1747');
+    expect(redaktionensTekst({ vaerdi: 'lensgreve', ved: 'greve', kilder: [kilde] })).toBe('Redaktionens oplysning til »greve«: lensgreve');
+  });
+  it('mærket på en linje, der selv er redaktionens: foran den første kilde', () => {
+    expect(redaktionensMaerke([kilde, { tekst: 'jf. DAA 1939', vurdering: true }])).toEqual([
+      { tekst: 'Redaktionens oplysning. Kilde: kirkebogen for Eksempelby', vurdering: false },
+      { tekst: 'jf. DAA 1939', vurdering: true },
+    ]);
+  });
+  it('teksten ved frie kildefelter', () => expect(KILDE_OFFENTLIG).toBe('Kilden kan ses af læserne'));
+  it('født i slægten bevarer redaktionens felter på linjer og »Kun i …«', () => {
+    const l: UdgaveFaktaLinje = { noegle: '1', faktatype: 'død', vaerdi: '1741', kilder: [], omstridt: false, andre: [], noter: [],
+      redaktionens: [{ vaerdi: '1747', kilder: [kilde] }], erRedaktionens: [kilde] };
+    const k = { udgave: U10, faktatype: 'dåb', vaerdier: ['1701'], redaktionens: [{ vaerdi: '1702', kilder: [kilde] }] };
+    expect(visningForFoedtISlaegten({ linjer: [l], kunI: [k] })).toEqual({ linjer: [l], kunI: [k] });
   });
 });

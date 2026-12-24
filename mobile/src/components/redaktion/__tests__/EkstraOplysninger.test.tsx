@@ -54,6 +54,14 @@ describe('EkstraOplysninger (#558)', () => {
     expect(onOpret).toHaveBeenCalledWith('dekoration', 'Opdigtet Orden', '1801', 'side 3');
   });
 
+  it('kildefeltet siger, at læserne kan se kilden', () => {
+    const { getByText, queryByText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={jest.fn()} />);
+    expect(queryByText('Kilden kan ses af læserne')).toBeNull();
+    fireEvent.press(getByText('+ Tilføj anden oplysning'));
+    fireEvent.press(getByText('Tilnavn'));
+    expect(getByText('Kilden kan ses af læserne')).toBeTruthy();
+  });
+
   it('tilnavn har intet datofelt, og tom værdi opretter intet', () => {
     const onOpret = jest.fn();
     const { getByText, queryByPlaceholderText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={onOpret} />);
