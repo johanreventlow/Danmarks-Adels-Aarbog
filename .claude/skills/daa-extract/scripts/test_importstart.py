@@ -360,6 +360,10 @@ def test_kodesummen_taaler_kun_vagternes_to_linjer(tmp_path, monkeypatch):
     lukket = "TILLAEG_UNDERSTOETTET = False\nGATE_REGISTRERING_UNDERSTOETTET = False\nx = False\n"
     assert sum_af(lukket) == sum_af(lukket.replace("TET = False", "TET = True"))
     assert sum_af(lukket) != sum_af(lukket.replace("x = False", "x = True"))
+    foer = sum_af(lukket)
+    (s / ".pytest_cache").mkdir()
+    (s / ".pytest_cache/README.md").write_text("ligger der kun, når nogen har kørt testene")
+    assert ims.kode_sha() == foer
 
 
 def test_vagterne_findes_paa_den_form_kodesummen_kender():

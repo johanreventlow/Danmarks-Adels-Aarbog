@@ -113,7 +113,8 @@ def skriv_json(sti: Path, data: Any) -> None:
 def kode_sha() -> str:
     """Summen af al kode og alle profiler, importen bruger. De to vagtlinjer regnes som False: projektejerens ja (§8.4) ændrer dem og intet andet."""
     filer = [f for m in (S, HER, REPO / "tools/afgoerelsespakke") for f in m.rglob("*")
-             if f.is_file() and f.suffix in (".py", ".R", ".sql", ".html", ".mjs", ".js", ".ts", ".md") and not f.name.startswith("test_")]
+             if f.is_file() and f.suffix in (".py", ".R", ".sql", ".html", ".mjs", ".js", ".ts", ".md") and not f.name.startswith("test_")
+             and not any(d.startswith((".", "__")) for d in f.relative_to(m).parts[:-1])]   # .pytest_cache og __pycache__ hører ikke til koden
     filer += [f for f in (REPO / "packages/identity-candidates/src").rglob("*.ts") if "__tests__" not in f.parts]   # kandidatgaten og dens scoring
     filer += [REPO / f"packages/core/src/{n}.ts" for n in ("matchUdgaver", "navnevarianter", "fields")]
     filer += [f for f in PROFILER.glob("*.json")] + [REPO / "docs/runbooks/export-import-mentions.sql"]
