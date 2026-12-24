@@ -289,13 +289,13 @@ function sletStedTekst(s: HistorikSaet): { overskrift: string; linjer: string[];
   return { overskrift: navn === null ? 'Slettede et sted' : `Slettede sted: ${navn}`, linjer, flere: Math.max(0, s.antal_linjer - 1 - linjer.length) };
 }
 
-/** En rettelses linje uden værdier: konklusionen er flyttet, og den nævner rollen fra før. */
-const kunValgt = (l: HistorikLinje): boolean => l.op === 'UPDATE' && l.felt === l.om && l.foer === null && l.efter === null;
+/** En rettelses linje uden ny værdi: konklusionen er flyttet, og den nævner rollen fra før. */
+const kunValgt = (l: HistorikLinje): boolean => l.op === 'UPDATE' && l.felt === l.om && l.foer === l.efter;
 
 export function historikTekst(s: HistorikSaet): { overskrift: string; linjer: string[]; flere: number } {
   if (s.handling === 'red_slet_sted') return sletStedTekst(s);
   const embede = s.handling === 'red_tilfoej_embede' || s.handling === 'red_ret_embede';
-  // Den værdiløse linje udelades kun, når andre linjer siger, hvad der skete.
+  // Linjen uden ny værdi udelades kun, når andre linjer siger, hvad der skete.
   const oplysende = embede ? s.linjer.filter((l) => !kunValgt(l)) : s.linjer;
   const tekster: string[] = [];
   for (const l of oplysende.length > 0 ? oplysende : s.linjer) {

@@ -23,7 +23,7 @@ const EGNE_FEJL: Readonly<Record<string, string>> = {
   EMBEDE_PERIODE: 'Perioden mangler et årstal. Skriv et årstal, eller lad feltet stå tomt.',
   EMBEDE_CITAT_TOMT: 'Skriv bogens ordlyd, før du gemmer.',
   EMBEDE_FORKERT_SLAGS: 'Det er ikke et embede og kan ikke rettes her.',
-  EMBEDE_KILDE_UKLAR: 'Embedet har ikke én entydig kilde og kan ikke rettes. Er det dit eget, så fjern det, og tilføj det igen med kilde.',
+  EMBEDE_KILDE_UKLAR: 'Det er ikke afklaret, hvilken kilde embedet bygger på, så det kan ikke rettes her. Er det dit eget, så fjern det, og tilføj det igen med kilde.',
   EMBEDE_AENDRET_IMENS: 'Embedet er ændret, siden du åbnede det, så intet er gemt. Hent siden igen, og prøv på ny.',
   EMBEDE_FORVENTNING_MANGLER: 'Intet er gemt. Hent siden igen, og prøv på ny.',
   EMBEDE_UAENDRET: 'Der er ikke ændret noget, så intet er gemt. Ret rollen, perioden eller »nævnt som«.',

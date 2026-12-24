@@ -229,6 +229,10 @@ describe('embeder (#552)', () => {
       flere: 0,
     });
   });
+  it('rettet rolle med samme periode: linjen med ens periode før og efter udelades', () => {
+    const linjer = [rel('UPDATE', 'Oberts', O, 'Oberts', '1705–1706', '1705–1706'), rel('UPDATE', 'Oberst', O, 'rolle', 'Oberts', 'Oberst')];
+    expect(vis('red_ret_embede', linjer)).toEqual({ overskrift: 'Rettede embede (Eksempelorden, Oberst), rolle: Oberts → Oberst', linjer: [], flere: 0 });
+  });
   it('kun »nævnt som«: den ene linje står', () => {
     expect(vis('red_ret_embede', [rel('UPDATE', 'kommandør', O, 'kommandør')]))
       .toEqual({ overskrift: 'Rettede embede (Eksempelorden, kommandør)', linjer: [], flere: 0 });
