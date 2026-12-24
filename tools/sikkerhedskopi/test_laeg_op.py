@@ -32,6 +32,8 @@ class Server(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/storage/v1/bucket":
             assert self.headers["Authorization"] == "Bearer opdigtet-noegle"
+            if self.server.hentefejl:
+                return self.svar(self.server.hentefejl, b"hemmeligt svar")
             return self.svar(200, self.server.lagt[unquote(self.path.removeprefix("/storage/v1/object/media/"))][0])
         self.svar(200, json.dumps(self.server.boetter).encode())
 
@@ -47,13 +49,18 @@ class Server(BaseHTTPRequestHandler):
         if sti in s.lagt:
             return self.svar(400, b'{"statusCode":"409"}')
         s.lagt[sti] = (krop, self.headers["Content-Type"])
+        s.efter(sti)
         self.svar(200, b"{}")
+
+
+def klargoer(s):
+    s.boetter, s.lagt, s.andre, s.fejl, s.hentefejl, s.efter = PRIVAT, {}, [], None, None, lambda sti: None
 
 
 @pytest.fixture
 def server():
     s = ThreadingHTTPServer(("127.0.0.1", 0), Server)
-    s.boetter, s.lagt, s.andre, s.fejl = PRIVAT, {}, [], None
+    klargoer(s)
     s.url = f"http://127.0.0.1:{s.server_port}"
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s
@@ -90,6 +97,33 @@ def test_alle_laegges_op_og_igen_uden_at_overskrive(mappe, server, capsys):
 def test_en_anden_fil_paa_samme_sti_taeller_ikke_som_faerdig(mappe, server, capsys):
     server.lagt[FILER["2"]] = (b"noget andet", "image/png")
     with pytest.raises(Fejl, match="ANDEN_FIL"):
+        koer(mappe, server)
+    assert "OK" not in capsys.readouterr().out
+
+
+def test_et_svar_der_mangler_er_ikke_en_anden_fil(mappe, server, capsys):
+    koer(mappe, server)
+    server.hentefejl = 503
+    with pytest.raises(Fejl, match="LAEG_OP: .*HTTP 503.*kør kommandoen igen") as e:
+        koer(mappe, server)
+    assert "hemmeligt" not in str(e.value) and capsys.readouterr().out.count("OK") == 1
+
+
+def test_det_der_sendes_er_det_der_er_kontrolleret(mappe, server, capsys):
+    """Filen ændres, efter at alle filer er set efter, men før den sendes."""
+    server.efter = lambda sti: (mappe / "filer/media/3").write_bytes(b"andet")
+    with pytest.raises(Fejl, match="KOPI_AENDRET"):
+        koer(mappe, server)
+    assert FILER["3"] not in server.lagt and "OK" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("aendring", ["mangler", "ekstra"])
+def test_listen_afstemmes_foer_ok(mappe, server, capsys, aendring):
+    def efter(sti):
+        if sti == FILER["3"]:
+            server.lagt.pop(FILER["1"]) if aendring == "mangler" else server.lagt.update({"x.jpg": (b"x", "image/jpeg")})
+    server.efter = efter
+    with pytest.raises(Fejl, match="AFSTEMNING: 1 "):
         koer(mappe, server)
     assert "OK" not in capsys.readouterr().out
 

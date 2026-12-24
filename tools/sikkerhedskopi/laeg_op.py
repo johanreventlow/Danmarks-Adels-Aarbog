@@ -2,7 +2,7 @@
 
 Bruges kun ved gendannelse (docs/runbooks/gendan-fra-sikkerhedskopi.md). Id'et skal være det, der står i projekt.txt i mappen fra
 trin 1. Nøglen indtastes, vises ikke og gemmes ikke. Bøtterne skal findes og være private. Ligger der filer i projektet, som kopien
-ikke har, stoppes der, før noget lægges op. En fil, der allerede er der, overskrives ikke, men hentes og sammenlignes, så kommandoen
+ikke har, stoppes der, før noget lægges op, og til sidst skal listen passe præcis. En fil, der allerede er der, overskrives ikke, men hentes og sammenlignes, så kommandoen
 kan køres igen. Skærmen viser kun antal.
 """
 from __future__ import annotations
@@ -77,22 +77,32 @@ def laeg_op(mappe: Path, url: str, noegle: str) -> None:
     if mangler := {b for _, b, _, _ in filer} - {b for b, offentlig in boetter.items() if offentlig is False}:
         raise Fejl("BOETTER", f"{len(mangler)} bøtter mangler eller er ikke private; intet er lagt op")
     m, kendte = SimpleNamespace(storage_url=url, storage_noegle=noegle), {(b, sti) for _, b, sti, _ in filer}
-    if fremmede := sum((b, sti) not in kendte for b in boetter for sti in storage.list_filer(m, b)):
-        raise Fejl("FREMMEDE_FILER", f"{fremmede} filer i projektet er ikke med i kopien; intet er lagt op")
+
+    def i_projektet() -> set[tuple[str, str]]:
+        return {(b, sti) for b in boetter for sti in storage.list_filer(m, b)}
+    if fremmede := i_projektet() - kendte:
+        raise Fejl("FREMMEDE_FILER", f"{len(fremmede)} filer i projektet er ikke med i kopien; intet er lagt op")
     nye = gamle = 0
     for fil, boette, sti, sha in filer:
         art = mimetypes.guess_type(sti)[0] or "application/octet-stream"
         adresse = f"{url}/storage/v1/object/{quote(boette, safe='')}/{quote(sti)}"
-        status, krop = _kald(adresse, noegle, fil.read_bytes(), art)
+        data = fil.read_bytes()
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise Fejl("KOPI_AENDRET", f"en af filerne er ændret undervejs, efter {nye + gamle} filer")
+        status, krop = _kald(adresse, noegle, data, art)
         if status == 200:
             nye += 1
         elif _findes(status, krop):
             status, krop = _kald(adresse, noegle)
-            if status != 200 or hashlib.sha256(krop).hexdigest() != sha:
-                raise Fejl("ANDEN_FIL", f"en fil i projektet er ikke den fra kopien (HTTP {status}); slet indholdet af bøtten, og kør igen")
+            if status != 200:
+                raise Fejl("LAEG_OP", f"en fil kunne ikke hentes og sammenlignes (HTTP {status}); kør kommandoen igen")
+            if hashlib.sha256(krop).hexdigest() != sha:
+                raise Fejl("ANDEN_FIL", "en fil i projektet er ikke den fra kopien; slet indholdet af bøtten, og kør igen")
             gamle += 1
         else:
             raise Fejl("LAEG_OP", f"HTTP {status} efter {nye + gamle} filer; kør kommandoen igen")
+    if forskel := i_projektet() ^ kendte:
+        raise Fejl("AFSTEMNING", f"{len(forskel)} filer mangler eller er for meget i projektet; kør kommandoen igen")
     print(f"ANTAL lagt_op {nye}\nANTAL fandtes {gamle}\nOK laeg_op: {nye + gamle} filer er i projektet")
 
 
