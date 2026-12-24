@@ -1006,6 +1006,23 @@ def test_nettet_forsvinder_efter_kopien_er_paa_plads(v, monkeypatch):
 
 
 @pytest.mark.parametrize("sted", ["kopier", "server"])
+def test_sletteregel_der_vil_slette_alt(v, monkeypatch, sted):
+    """Spærren: en fejl i reglen må ikke kunne fjerne den nye kopi eller den sidste gode, og så slettes intet noget sted."""
+    v.gammel(NU - timedelta(days=200))
+    v.gammel(NU - timedelta(days=7))
+    kald = []
+
+    def vaelg(kopier, nu):
+        kald.append(1)
+        ramt = len(kald) == (1 if sted == "kopier" else 2)  # kun det ene sted; det andet svarer som reglen
+        return {k.navn for k in kopier} if ramt else {navn_for(NU - timedelta(days=200))}
+    monkeypatch.setattr(regler, "vaelg_sletning", vaelg)
+    f = v.fejl("SLETTEREGEL")
+    assert NAVN in f.tekst and len(kald) == 2
+    assert len(v.navne(v.kopier)) == len(v.navne(v.server)) == 6
+
+
+@pytest.mark.parametrize("sted", ["kopier", "server"])
 def test_ny_kopi_der_ikke_kan_genfindes(v, monkeypatch, sted):
     v.gammel(NU - timedelta(days=200))
     rigtig = kopi._ryd_op
@@ -1023,6 +1040,14 @@ def test_en_kvittering_uden_kopi_ryddes_med_tiden(v):
     (v.server / navn).unlink()
     assert v.koer()["advarsler"] == ["INGEN_GOD_FORRIGE"]
     assert v.navne(v.kopier) == v.navne(v.server) == [NAVN, NAVN + ".json"]
+
+
+def test_server_uden_chmod_giver_en_bemaerkning(v, capfd):
+    v.t["chmod_afviser"] = True
+    k = v.koer()
+    assert k["rimelig"] and k["advarsler"] == ["MAPPE_RETTIGHEDER"]
+    assert "BEMÆRK MAPPE_RETTIGHEDER: 1\n" in capfd.readouterr().out
+    assert v.koer(NU + timedelta(days=1))["advarsler"] == []
 
 
 def test_midlertidige_paa_serveren(v):

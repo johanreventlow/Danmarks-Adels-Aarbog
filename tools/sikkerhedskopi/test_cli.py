@@ -283,8 +283,48 @@ def test_godkend_serveren_foerst(v, koer):
     navn = v.gammel(dage(1), rimelig=False)
     v.t["sftp_fejl"] = [["rename", navn + ".json"]]
     stoppet(koer("godkend", navn), "SFTP")
-    assert not kvit(v.kopier, navn)["godkendt"] and not kvit(v.server, navn)["godkendt"]
+    assert not kvit(v.kopier, navn)["godkendt"] and (v.server / navn).read_bytes() == b"gammel kopi"
     assert not [n for n in v.navne(v.kopier) if n.startswith(".")]
+    assert navn + ".json" not in v.navne(v.server)  # slettet for at gøre plads til den nye, der så ikke kunne omdøbes
+    v.t = {}
+    assert koer("godkend", navn)[0] == 0
+    assert kvit(v.server, navn) == kvit(v.kopier, navn) and kvit(v.server, navn)["godkendt"]
+
+
+def test_godkend_paa_en_server_der_ikke_overskriver(v, koer):
+    andre = v.gammel(dage(8))
+    navn = v.gammel(dage(1), rimelig=False)
+    v.t["rename_afviser"] = True
+    rc, ud, err = koer("godkend", navn)
+    assert rc == 0 and err == [] and ud[-1] == f"OK godkend: {navn} er godkendt begge steder"
+    assert kvit(v.server, navn) == kvit(v.kopier, navn) and kvit(v.server, navn)["godkendt"]
+    assert v.navne(v.server) == v.navne(v.kopier) == sorted([andre, andre + ".json", navn, navn + ".json"])
+    assert (v.server / navn).read_bytes() == b"gammel kopi"
+
+
+@pytest.mark.parametrize("rimelig", [True, False])
+def test_godkend_genskaber_serverens_manglende_kvittering(v, koer, rimelig):
+    navn = v.gammel(dage(1), rimelig=rimelig)
+    (v.server / (navn + ".json")).unlink()
+    rc, ud, _ = koer("godkend", navn)
+    assert rc == 0 and kvit(v.server, navn) == kvit(v.kopier, navn)
+    assert koer("status")[1][0] == f"OK nyeste: {navn} (1 dage gammel)"
+
+
+@pytest.mark.parametrize("skade, kode", [("pakke-vaek", "KVITTERING"), ("pakke-kort", "STOERRELSE"),
+                                         ("lokal-forfalsket", "KVITTERING"), ("lokal-pakke-kort", "STOERRELSE")])
+def test_godkend_uden_serverens_kvittering_afvises(v, koer, skade, kode):
+    navn = v.gammel(dage(1), rimelig=False)
+    (v.server / (navn + ".json")).unlink()
+    if skade == "pakke-vaek":
+        (v.server / navn).unlink()
+    elif skade == "lokal-forfalsket":
+        forfalsk(v.kopier, navn, antal={})
+    else:
+        ((v.server if skade == "pakke-kort" else v.kopier) / navn).write_bytes(b"kort")
+    foer = filer_i(v.tmp / "server")
+    stoppet(koer("godkend", navn), kode)
+    assert filer_i(v.tmp / "server") == foer
 
 
 @pytest.mark.parametrize("sted", ["kopier", "server"])

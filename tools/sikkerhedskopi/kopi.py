@@ -565,12 +565,16 @@ def _ryd_op(m: Miljoe, bem: _Bem, fjern: Fjernlager, navn: str, nu: datetime) ->
         return
     if not all(any(k.navn == navn and k.god for k in kopier) for kopier in steder.values()):
         raise Fejl("RUNDTUR", "den nye kopi kan ikke genfindes begge steder; intet er slettet")
+    valgt = {sted: regler.vaelg_sletning(kopier, nu) for sted, kopier in steder.items()}
+    for sted, kopier in steder.items():  # begge steder kontrolleres, før der slettes noget
+        if navn in valgt[sted] or not any(k.god and k.navn not in valgt[sted] for k in kopier):
+            raise Fejl("SLETTEREGEL", f"oprydningen ville slette den nyeste kopi; {navn} er gemt, og intet er slettet")
     mappe = m.rod / "kopier"
-    for sted, kopier in steder.items():
+    for sted in steder:
         slettet = 0
         try:
             paa_serveren = fjern.liste() if sted == "server" else {}
-            for gammel in sorted(regler.vaelg_sletning(kopier, nu)):
+            for gammel in sorted(valgt[sted]):
                 for fil in (gammel, gammel + ".json"):  # kopien før kvitteringen
                     if sted == "lokalt":
                         (mappe / fil).unlink(missing_ok=True)
@@ -597,7 +601,8 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     med_net = _Net()
     med_net(lambda: kontroller_ur(m, nu, begyndt, a))  # før noget skrives på serveren
     med_net(lambda: storage.boetter(m))
-    med_net(fjern.klar)
+    if not med_net(fjern.klar):
+        bem("MAPPE_RETTIGHEDER")
 
     navn = kopi_navn(nu)
     paa_serveren = fjern.liste()

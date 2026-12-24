@@ -48,7 +48,51 @@ def test_mappen_oprettes_kun_naar_den_mangler(verden):
     assert stat.S_IMODE(mappe.stat().st_mode) == 0o700
     mappe.chmod(0o750)
     f.klar()
-    assert stat.S_IMODE(mappe.stat().st_mode) == 0o750 and len(kald(verden)) == 3
+    assert stat.S_IMODE(mappe.stat().st_mode) == 0o750 and len(kald(verden)) == 5
+
+
+def test_server_uden_chmod(verden):
+    tilstand(verden, chmod_afviser=True)
+    f = lager(verden)
+    assert f.klar() is False and f.liste() == {}  # mappen er oprettet
+    assert f.klar() is True  # der prøves kun, når mappen oprettes
+
+
+def erstat(verden, f, indhold=b"ny"):
+    (verden / "ny").write_bytes(indhold)
+    f.send(verden / "ny", f".{KOPI}.json.del")
+    f.erstat_kvittering(KOPI, 2)
+
+
+@pytest.mark.parametrize("afviser", [False, True])
+@pytest.mark.parametrize("fandtes", [False, True])
+def test_erstat_kvittering(verden, afviser, fandtes):
+    f = lager(verden)
+    f.klar()
+    s = verden / "server" / "sikkerhedskopi"
+    (s / KOPI).write_bytes(b"pakke")
+    if fandtes:
+        (s / (KOPI + ".json")).write_bytes(b"gammel")
+    tilstand(verden, rename_afviser=afviser)
+    erstat(verden, f)
+    assert {p.name: p.read_bytes() for p in s.iterdir()} == {KOPI: b"pakke", KOPI + ".json": b"ny"}
+
+
+@pytest.mark.parametrize("t, indhold", [
+    ({"sftp_fejl": [["rename", ".json"]], "sftp_kode": 255}, b"ny"),  # forbindelsen er væk: omdøbningen kan være sket
+    ({"rename_afviser": True}, b"halv fil"),  # den nye er ikke kommet helt over
+    ({"rename_afviser": True, "sftp_fejl": [["ls", "i"]]}, b"ny")])  # det kan ikke ses, om den nye er der
+def test_den_gamle_kvittering_slettes_ikke_i_tvivl(verden, t, indhold):
+    f = lager(verden)
+    f.klar()
+    s = verden / "server" / "sikkerhedskopi"
+    for navn in (KOPI, KOPI + ".json"):
+        (s / navn).write_bytes(b"gammel")
+    tilstand(verden, **t)
+    with pytest.raises(Fejl) as fanget:
+        erstat(verden, f, indhold)
+    assert fanget.value.kode == "SFTP"
+    assert (s / KOPI).read_bytes() == (s / (KOPI + ".json")).read_bytes() == b"gammel"
 
 
 def test_rundtur(verden):

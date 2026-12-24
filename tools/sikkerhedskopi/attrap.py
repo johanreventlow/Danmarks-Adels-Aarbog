@@ -98,6 +98,8 @@ def sftp(arg, t):
                     print(f"{'d' if p.is_dir() else '-'}rw-------    ? 501      0      {s.st_size:>10} Dec 23 20:17 {p}")
             elif ord_ == "mkdir":
                 Path(a[0]).mkdir()
+            elif ord_ == "chmod" and t.get("chmod_afviser"):
+                return 1
             elif ord_ == "chmod":
                 Path(a[1]).chmod(int(a[0], 8))
             elif ord_ == "put":
@@ -107,6 +109,8 @@ def sftp(arg, t):
                 if t.get("byt_byte") and a[0].endswith(".del"):
                     b = b[:-1] + bytes([b[-1] ^ 1])
                 Path(a[1]).write_bytes(b)
+            elif ord_ == "rename" and t.get("rename_afviser") and Path(a[1]).exists():
+                return 1  # en server uden posix-rename
             elif ord_ == "rename":
                 os.replace(a[0], a[1])
             elif ord_ == "rm":

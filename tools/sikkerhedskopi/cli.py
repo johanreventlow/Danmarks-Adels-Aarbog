@@ -142,6 +142,11 @@ def _godkend(m: Miljoe, nu: datetime, navn: str) -> None:
         lokalt, server = _efter_navn(kopi.lokale(m, ugyldige)), _efter_navn(kopi.fjerne(m, ugyldige))
         if navn not in lokalt and navn not in server and navn not in ugyldige:
             raise Fejl("UKENDT_KOPI", "der er ingen kopi med det navn")
+        # Mangler serverens kvittering helt, fx efter en afbrudt godkendelse, genskabes den ud fra den lokale.
+        liste = fjern.liste() if navn in lokalt and navn not in server else {}
+        genskab = navn in liste and kvit not in liste
+        if genskab:
+            server[navn] = {**lokalt[navn], "bytes_fundet": liste[navn]}
         if navn not in lokalt or navn not in server:
             raise Fejl("KVITTERING", "kvitteringen mangler eller er ugyldig mindst ét sted")
         her, der = lokalt[navn], server[navn]
@@ -149,26 +154,29 @@ def _godkend(m: Miljoe, nu: datetime, navn: str) -> None:
             raise Fejl("STOERRELSE", "kopien mangler eller har en forkert størrelse")
         if _uden(her, "godkendt", "segl") != _uden(der, "godkendt", "segl"):
             raise Fejl("KVITTERING_AFVIGER", "de to kvitteringer er ikke ens")
-        if _god(her) and _god(der):
+        if _god(her) and _god(der) and not genskab:
             print(f"OK godkend: {navn} var allerede god; intet er ændret")
             return
 
         gode = {n: k for samling in (lokalt, server) for n, k in samling.items() if _god(k) and _tid(n) < _tid(navn)}
         kopi.vis_tal(her, gode[max(gode, key=_tid)] if gode else None)
 
-        ny = {**_uden(her), "godkendt": True}
-        ny["segl"] = kopi.segl(m.age_noeglefil, ny)
+        ny = _uden(her)
+        if not _god(her):
+            ny["godkendt"] = True
+            ny["segl"] = kopi.segl(m.age_noeglefil, ny)
+        tekst = kopi.kvittering_tekst(ny)
         mappe = m.rod / "kopier"
         mappe.mkdir(mode=0o700, exist_ok=True)
         fd, midlertidig = tempfile.mkstemp(prefix=".godkend-", dir=mappe)
         fil = Path(midlertidig)
         try:
             with os.fdopen(fd, "wb") as f:
-                f.write(kopi.kvittering_tekst(ny))
+                f.write(tekst)
             kopi.paa_disken(fil)
-            if not _god(der):  # serveren først
+            if genskab or not _god(der):  # serveren først
                 fjern.send(fil, midlertidigt(kvit))
-                fjern.omdoeb(midlertidigt(kvit), kvit)
+                fjern.erstat_kvittering(navn, len(tekst))
             if not _god(her):
                 os.replace(fil, mappe / kvit)
                 kopi.paa_disken(mappe)

@@ -70,11 +70,15 @@ class Fjernlager:
         rc, _ = self._koer(f"ls -lan {_citer(self._mappe)}", tilladt=(0, 1))  # 1: kommandoen fejlede; 255: intet svar
         return rc == 0
 
-    def klar(self) -> None:
-        """Serveren svarer, og mappen findes."""
+    def klar(self) -> bool:
+        """Serveren svarer, og mappen findes. Falsk, når den lige er oprettet, men ikke kunne få rettigheden 700."""
+        if self.findes():
+            return True
         mappe = _citer(self._mappe)
-        if not self.findes():
-            self._koer(f"mkdir {mappe}", f"chmod 700 {mappe}", f"ls -lan {mappe}")
+        self._koer(f"mkdir {mappe}")
+        rc, _ = self._koer(f"chmod 700 {mappe}", tilladt=(0, 1, 255))  # svarer serveren ikke, fejler det næste kald
+        self.liste()
+        return rc == 0
 
     def send(self, lokal: Path, navn: str) -> None:
         self._koer(f"put {_citer(str(lokal))} {self._sti(navn)}", tid=programmer.LANG)
@@ -84,6 +88,24 @@ class Fjernlager:
 
     def omdoeb(self, fra: str, til: str) -> None:
         self._koer(f"rename {self._sti(fra)} {self._sti(til)}")
+
+    def erstat_kvittering(self, kopi: str, stoerrelse: int) -> None:
+        """Den nye kvittering, sendt under sit midlertidige navn, afløser den gamle.
+
+        Ikke alle servere vil omdøbe oven i en fil. Den gamle slettes kun, når serveren har svaret nej, og den nye ligger
+        der hel. Er forbindelsen væk, kan omdøbningen være sket, så da røres intet. Pakken røres aldrig.
+        """
+        kvit = f"{kopi}.json"
+        ny = midlertidigt(kvit)
+        rc, _ = self._koer(f"rename {self._sti(ny)} {self._sti(kvit)}", tilladt=(0, 1))
+        if rc == 0:
+            return
+        liste = self.liste()
+        if liste.get(ny) != stoerrelse:
+            raise Fejl("SFTP", "den nye kvittering ligger ikke på serveren; den gamle er ikke rørt")
+        if kvit in liste:
+            self.slet(kvit)
+        self.omdoeb(ny, kvit)
 
     def slet(self, navn: str) -> None:
         self._koer(f"rm {self._sti(navn)}")
