@@ -8,6 +8,8 @@ Valgreglen er 43b's: to svar fra den første model, og ved uenighed om indholdet
 lager, så en afbrudt kørsel fortsætter, hvor den slap.  Lageret er bundet til inputtet: svar givet med andre person-id'er ville
 miste alle personoplysninger, så de skal først gennem `genbind_svar.py`.  Svarfilen skrives først, når alle poster er dækket.
 
+`--kun` henter kun svar til nogle af posterne (en prøve, eller en del af kørslen i sin egen proces) og skriver ingen svarfil.
+
 Umiddelbart før hvert modelkald efterprøves positivlisten, tekstens sha, klausulerne og CLI-versionen.  Konsollen viser kun
 postnøgler, antal og koder.
 """
@@ -166,9 +168,13 @@ def main(argv: list[str] | None = None, *, kald=None, cli_version=claude_runner.
     for navn in ("manifest", "runner-input", "positivliste", "forslagsprofil", "cache-dir", "ud"):
         ap.add_argument(f"--{navn}", type=Path, required=True)
     ap.add_argument("--approved-sha256", required=True, help="manifestets hash fra projektejerens ja")
+    ap.add_argument("--kun", type=Path, help="JSON-liste med postnøgler: fyld kun svarlageret for dem, skriv ingen svarfil")
     a = ap.parse_args(argv)
     try:
         g = _grundlag(a, cli_version, leverandoerfil)
+        udvalg = json.loads(a.kun.read_text(encoding="utf-8")) if a.kun else g["manifest"]["records"]
+        bcm._kraev(isinstance(udvalg, list) and udvalg and len(set(udvalg)) == len(udvalg) and set(udvalg) <= g["records"].keys(),
+                   "CLAUDE_UDVALG_UGYLDIGT")
     except (ValueError, KeyError, TypeError, OSError) as fejl:
         print(f"{bcm.fejlkode(fejl)} — intet er sendt.", file=sys.stderr)
         return 1
@@ -196,7 +202,7 @@ def main(argv: list[str] | None = None, *, kald=None, cli_version=claude_runner.
             raise KaldStop(bcm.fejlkode(fejl)) from None
 
     ud, forbrug, valgt_antal = [], Counter(), Counter()
-    for noegle in m["records"]:
+    for noegle in udvalg:
         rec = g["records"][noegle]
         ident = {"profile_id": m["profile_id"], "profile_version": m["profile_version"], "model": m["model"],
                  "prompt_sha256": m["prompt_sha256"], "record_key": noegle, "record_input_sha256": canonical_record_input(rec),
@@ -209,7 +215,7 @@ def main(argv: list[str] | None = None, *, kald=None, cli_version=claude_runner.
         except KaldStop as fejl:
             stop = fejl.kode
         if stop:
-            print(f"{stop} ved {noegle} — kørslen stopper. {len(ud)} af {len(m['records'])} poster er færdige; "
+            print(f"{stop} ved {noegle} — kørslen stopper. {len(ud)} af {len(udvalg)} poster er færdige; "
                   "samme kommando fortsætter herfra.", file=sys.stderr)
             return 1
         for u in v["alle_udfald"].values():
@@ -218,8 +224,9 @@ def main(argv: list[str] | None = None, *, kald=None, cli_version=claude_runner.
         valgt_antal[v["valg"]] += 1
         ud.append(runner_output_post(rec, ident, v))
         print(f"  {noegle} valg={v['valg']} oplysninger={len(v['udfald'].claims)} afviste={len(v['afviste'])}")
-    write_private_replace(a.ud, json.dumps({"valgregel": VALGREGEL, "manifest_sha256": m["manifest_sha256"], "runner_output": ud},
-                                           ensure_ascii=False, indent=1))
+    if not a.kun:
+        write_private_replace(a.ud, json.dumps({"valgregel": VALGREGEL, "manifest_sha256": m["manifest_sha256"], "runner_output": ud},
+                                               ensure_ascii=False, indent=1))
     print(json.dumps({"poster": len(ud), "enige": valgt_antal["foerste"], "afgjort_af_anden_model": valgt_antal["sol"],
                       "forbrug": dict(sorted(forbrug.items()))}, indent=1))
     return 0

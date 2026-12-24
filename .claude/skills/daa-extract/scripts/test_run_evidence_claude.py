@@ -69,11 +69,16 @@ class Koersel:
                         "forslagsprofil": FORSLAG}.items():
             (self.mappe / navn).write_text(json.dumps(x), encoding="utf-8")
 
-    def __call__(self, klient, *, sha=None, version=None):
+    def __call__(self, klient, *, sha=None, version=None, kun=None):
         arg = [x for n in ("manifest", "runner-input", "positivliste", "forslagsprofil") for x in (f"--{n}", str(self.mappe / n))]
         return rec_.main([*arg, "--cache-dir", str(self.mappe / "lager"), "--ud", str(self.mappe / "ud"),
-                          "--approved-sha256", sha or self.manifest["manifest_sha256"]],
+                          "--approved-sha256", sha or self.manifest["manifest_sha256"],
+                          *(["--kun", str(self._kun(kun))] if kun is not None else [])],
                          kald=klient, cli_version=version or (lambda: self.version), leverandoerfil=self.mappe / "leverandoerer")
+
+    def _kun(self, noegler):
+        (self.mappe / "kun").write_text(json.dumps(noegler), encoding="utf-8")
+        return self.mappe / "kun"
 
     @property
     def svarfiler(self):
@@ -128,6 +133,22 @@ def test_genoptagelse_efter_kvote(k, tmp_path_factory):
     assert klient.kald == [(k.noegler[2], SONNET)] + [(n, SONNET) for n in k.noegler[3:] for _ in range(2)]
     uafbrudt = Koersel(tmp_path_factory.mktemp("uafbrudt"))
     assert uafbrudt(Klient()) == 0 and uafbrudt.ud == k.ud
+
+
+def test_udvalg_fylder_lageret_uden_svarfil(k, tmp_path_factory):
+    klient = Klient()
+    assert k(klient, kun=k.noegler[1:3]) == 0
+    assert {n for n, _ in klient.kald} == set(k.noegler[1:3]) and len(k.svarfiler) == 4 and not (k.mappe / "ud").exists()
+    resten = Klient()
+    assert k(resten) == 0 and not {n for n, _ in resten.kald} & set(k.noegler[1:3])
+    samlet = Koersel(tmp_path_factory.mktemp("samlet"))
+    assert samlet(Klient()) == 0 and samlet.ud == k.ud
+
+
+def test_udvalg_uden_for_manifestet_afvises(k, capsys):
+    for kun in ([], ["PX-Z.1.0-1"], [k.noegler[0]] * 2, "x"):
+        klient = Klient()
+        assert k(klient, kun=kun) == 1 and klient.kald == [] and "CLAUDE_UDVALG_UGYLDIGT" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("foerste, antal, rc", [
