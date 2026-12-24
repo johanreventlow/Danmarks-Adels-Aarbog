@@ -92,3 +92,6 @@ tests/sql/test-import-maaling-upgrade.sh | engangstest før deploy af import-maa
 
 # Fast sikkerhedskopi: hele forløbet med rigtige programmer.
 tools/sikkerhedskopi/proev-lokalt.sh | tager, gendanner, afbryder (kill -9) og godkender kopier af en lokal base med opdigtede data med rigtige pg_dump, pg_restore, age og sftp-server. Kræver macOS (tmutil, caffeinate), age og en lokal superbruger over unix-socket; opretter og fjerner to sk_test_-baser. Grøn lokalt 23/12 (OK proev-lokalt)
+
+# Gendannelse fra en sikkerhedskopi: kræver programmer, CI's python-job ikke har.
+tests/integration/test_gendannelse.py | starter sin egen Postgres 17 fra Homebrew (/opt/homebrew/opt/postgresql@17/bin) og kører vejledningens kommandoer i zsh. CI's python-job har kun Postgres 17 som tjeneste i en container; ikke prøvet på GitHub. Upload uden database prøves i CI i tools/sikkerhedskopi/test_laeg_op.py. Kør filen lokalt, før docs/runbooks/gendan-fra-sikkerhedskopi.md, tools/sikkerhedskopi/*.sql eller db-rls.sql ændres
