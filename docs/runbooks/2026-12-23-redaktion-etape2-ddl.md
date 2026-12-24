@@ -31,11 +31,10 @@ git fetch
 ```
 
 ```sh
-git log --oneline 6716a4cf..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
+git log --oneline fe9be2c5..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
 ```
 
-Skriver den noget, eller er PR #864 (`import-maaling`) kørt i prod uden at være merget, så stop: ændringen skal prøves igen oven på den
-nye database. Det er udviklingsarbejde og står i afsnit 7.
+Skriver den noget, eller er en anden ændring kørt i prod uden at være merget, så stop: ændringen skal prøves igen oven på den nye database. Det er udviklingsarbejde og står i afsnit 7.
 
 Prøv så scriptet uden forbindelse til noget. Det skal slutte med `OK toerloeb`, og `checkout` skal være det commit, du godkendte.
 
@@ -149,7 +148,9 @@ Filen kan kun køres gennem scriptet eller `psql`, ikke i Supabases SQL-editor.
 
 ## 7. For den, der vedligeholder scriptet
 
-### Når en anden ændring er kommet i prod først (fx PR #864, `import-maaling`)
+### Når en anden ændring er kommet i prod først
+
+Det skete 23/12: PR #864 (`import-maaling`, §112) kom i prod, og `PROD_SQL` blev skiftet fra `6716a4cf` til `fe9be2c5` på denne måde.
 
 `PROD_SQL` er det commit, hvis SQL er i prod. Øvelsen gælder kun oven på det. Gør sådan, i denne rækkefølge:
 
@@ -178,7 +179,8 @@ bash tools/redaktion-etape2-ddl/gen-fortryd.sh <præfiks>_b <præfiks>_p docs/ru
 bash tools/redaktion-etape2-ddl/proev-lokalt.sh <nyt præfiks> <præfiks>_b <ny arbejdsmappe>
 ```
 
-7. Alt i ét commit, og et nyt ja fra projektejeren til det commit.
+7. Den anden ændrings egen upgrade-test bliver rød i CI, fordi den sammenligner med hele grenen. Pensionér den i `tests/ikke-i-ci.txt`.
+8. Alt i ét commit, og et nyt ja fra projektejeren til det commit.
 
 ### Kontroltal
 
@@ -186,15 +188,17 @@ bash tools/redaktion-etape2-ddl/proev-lokalt.sh <nyt præfiks> <præfiks>_b <ny 
 |---|---|
 | blokken `redaktion-etape2` i `db-migrations.sql` | `bfd0fe123c0481b0935c0d4182441bb4b15bdddf1389eb494aca4f2b80ff79bb` |
 | de seks verify-enheder i `db-verify.sql`, i filens rækkefølge | `0c8a04cd03a6912cb3f4f2744e0327492e50086c18e139ffc4f6615abb24ea89` |
-| `tools/redaktion-etape2-ddl/foer.sql` | `fee25e79d2198ebd123c4592e15a33f1b79a4a9fde56bec7ab475dc718bcdf27` |
+| `tools/redaktion-etape2-ddl/foer.sql` | `dabf265d99eae50f0abe1dae9dab0aa0b9553283c04ed84f127cb8e52cb6356f` |
 | `tools/redaktion-etape2-ddl/maal.sql` | `c49321c9c4832eb34f8943bb99dae280bad27f83880bb313ab4d35473ceb39f3` |
-| `docs/runbooks/2026-12-23-redaktion-etape2-ddl-fortryd.sql` | `3e3443b45ae02305d892fe7263f18d416f61b0306bd8cf0826807bf9a382b435` |
+| `docs/runbooks/2026-12-23-redaktion-etape2-ddl-fortryd.sql` | `204640fa49263ca35fdf3ce46b11bbf8688beefaf5a4b17d9a6cb8117b7d3e08` |
 
 ### Prøvet og ikke prøvet
 
-- **Prøvet lokalt 23/12** på opdigtede data (6.000 ændringssæt), i en base ejet af `postgres` uden superbruger: alle trin ovenfor, otte
-  afvigelser i før-målingen, Ctrl-C, en mistet forbindelse og en rød kontrol. Blokken tog 7 ms og hele transaktionen 0,2 s uden netværk.
-  Historikkens langsomste median var 267 ms før og 274 ms efter.
+- **Prøvet lokalt 23-24/12 oven på `fe9be2c5`** på opdigtede data (6.000 ændringssæt), i en base ejet af `postgres` uden superbruger: alle trin ovenfor, otte
+  afvigelser i før-målingen, Ctrl-C, en mistet forbindelse og en rød kontrol. Blokken tog 7-25 ms og hele transaktionen 0,2-1,5 s uden
+  netværk (det høje tal på en travl maskine).
+- **Historikkens hastighed:** langsomste median var 267 ms før og 274 ms efter, målt på en rolig maskine oven på `6716a4cf`. Målingen oven på
+  `fe9be2c5` kan ikke bruges: maskinen var så belastet, at tallene svingede 1,1-3,8 s både med og uden blokken. `import-maaling` rører ikke historikken.
 - **Ikke målt:** prods standardrettigheder for nye funktioner i `public`. Prøven giver dem til alle tre klientroller, og blokken og
   tilbagerulningen lukker selv. Testen prøver tilbagerulningen både med og uden.
 - **Ikke prøvet:** forbindelsen til prod, og om de fire kontroller uden for etape 1 og 2 er grønne mod prods egne data. Er en af dem rød,

@@ -13,7 +13,7 @@
 #   standardrettigheder til klientrollerne · <præfiks>_k kopi af _r efter tilbagerulningen · <præfiks>_u hele db-verify uden blokken · <præfiks>_v hele db-verify med blokken.
 #   _b og _p kan bruges som inddata til tools/redaktion-etape2-ddl/gen-fortryd.sh bagefter.
 set -euo pipefail
-PROD_SQL=6716a4cf735eb55344b74b6fd973a5eff3abceea     # det commit, hvis SQL er i prod (efter 23/12 §111)
+PROD_SQL=fe9be2c5d1c69e617b296feaa759f3a36b407ca2     # det commit, hvis SQL er i prod (efter 23/12 §112, import-maaling)
 
 name=${1:?database-praefiks}
 fail() { echo "REDAKTION_ETAPE2_UPGRADE_FAIL: $1" >&2; exit 1; }

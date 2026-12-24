@@ -14,7 +14,7 @@
 --   E2_FOER_RETTIGHEDER     andre end dem, der skal, kan kalde den (kun red_edit_oplysning, og kun authenticated)
 -- PROD_SQL er det commit, hvis SQL er i prod. De fire md5 nedenfor er dets.
 \set ON_ERROR_STOP on
-\set PROD_SQL 6716a4cf
+\set PROD_SQL fe9be2c5
 DO $e2_foer$
 DECLARE v_findes int; v_afvig text;
 BEGIN

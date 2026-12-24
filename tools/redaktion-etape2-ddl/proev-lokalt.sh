@@ -10,7 +10,7 @@
 # rollen postgres, som ikke er superbruger. Nye funktioner i public får her EXECUTE til anon, authenticated og service_role; prods
 # standardret er ikke målt, og blokken og tilbagerulningen skal lukke selv. Basen bevares; scriptet sletter ingen baser.
 set -euo pipefail
-PROD_SQL=6716a4cf     # det commit, hvis SQL er i prod
+PROD_SQL=fe9be2c5     # det commit, hvis SQL er i prod
 while IFS= read -r v; do unset "$v"; done < <(compgen -v PG)
 export PGHOST=/tmp PSQLRC=/dev/null
 
