@@ -128,6 +128,15 @@ def test_listen_afstemmes_foer_ok(mappe, server, capsys, aendring):
     assert "OK" not in capsys.readouterr().out
 
 
+def test_en_boette_der_kommer_til_undervejs_opdages(mappe, server, capsys):
+    def efter(sti):
+        server.boetter, server.andre = [*PRIVAT, {"id": "ny", "public": True}], [{"name": "x.jpg"}]
+    server.efter = efter
+    with pytest.raises(Fejl, match="AFSTEMNING: 1 "):
+        koer(mappe, server)
+    assert "OK" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("sted", ["lagt", "andre"])
 def test_en_fil_kopien_ikke_har_meldes_foer_noget_laegges_op(mappe, server, capsys, sted):
     """Den kan være slettet siden eller høre til en anden kopi. Også i en bøtte, kopien ikke kender."""

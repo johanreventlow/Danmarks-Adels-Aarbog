@@ -65,8 +65,7 @@ def _findes(status: int, krop: bytes) -> bool:
         return False
 
 
-def laeg_op(mappe: Path, url: str, noegle: str) -> None:
-    filer = _filer(mappe)
+def _boetter(url: str, noegle: str) -> dict[str, bool]:
     status, krop = _kald(f"{url}/storage/v1/bucket", noegle)
     try:
         boetter = {b["id"]: b["public"] for b in json.loads(krop)} if status == 200 else None
@@ -74,13 +73,18 @@ def laeg_op(mappe: Path, url: str, noegle: str) -> None:
         boetter = None
     if boetter is None:
         raise Fejl("BOETTER", f"bøtterne kunne ikke læses (HTTP {status}); tjek projektets id og nøglen")
+    return boetter
+
+
+def laeg_op(mappe: Path, url: str, noegle: str) -> None:
+    filer, boetter = _filer(mappe), _boetter(url, noegle)
     if mangler := {b for _, b, _, _ in filer} - {b for b, offentlig in boetter.items() if offentlig is False}:
         raise Fejl("BOETTER", f"{len(mangler)} bøtter mangler eller er ikke private; intet er lagt op")
     m, kendte = SimpleNamespace(storage_url=url, storage_noegle=noegle), {(b, sti) for _, b, sti, _ in filer}
 
-    def i_projektet() -> set[tuple[str, str]]:
+    def i_projektet(boetter: dict[str, bool]) -> set[tuple[str, str]]:
         return {(b, sti) for b in boetter for sti in storage.list_filer(m, b)}
-    if fremmede := i_projektet() - kendte:
+    if fremmede := i_projektet(boetter) - kendte:
         raise Fejl("FREMMEDE_FILER", f"{len(fremmede)} filer i projektet er ikke med i kopien; intet er lagt op")
     nye = gamle = 0
     for fil, boette, sti, sha in filer:
@@ -101,7 +105,7 @@ def laeg_op(mappe: Path, url: str, noegle: str) -> None:
             gamle += 1
         else:
             raise Fejl("LAEG_OP", f"HTTP {status} efter {nye + gamle} filer; kør kommandoen igen")
-    if forskel := i_projektet() ^ kendte:
+    if forskel := i_projektet(_boetter(url, noegle)) ^ kendte:
         raise Fejl("AFSTEMNING", f"{len(forskel)} filer mangler eller er for meget i projektet; kør kommandoen igen")
     print(f"ANTAL lagt_op {nye}\nANTAL fandtes {gamle}\nOK laeg_op: {nye + gamle} filer er i projektet")
 
