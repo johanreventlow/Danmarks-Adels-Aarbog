@@ -17,6 +17,9 @@ Med `--fuld` køres også CI's importtests, `db-verify.sql`, udvælgerne og hele
 - `tools/ny-udgave/opret-relationsprofil.sql`: siger, hvordan kildens ægteskaber læses (efter kilderækken og databaseændringerne).
 - `tools/ny-udgave/foelger-med.json`: de linjer i `db-rls.sql`, `db-migrations.sql`, `db-verify.sql` og tests, der skal følge med ved indførelsen.
   Uden linjerne i `db-rls.sql` mister redaktøren adgangen til den nye skriver, næste gang filen køres.
+- `tools/ny-udgave/udelukkede-navne.sql` og `udelukkede-synlighed.sql`: persondatatjekkene før og efter aktivering (spec afsnit 7). De viser kun antal.
+- `tests/sql/test-ny-udgave-kaede.py`: en opdigtet bog fra korrekturlæst tekst til skrevet import gennem den rigtige driver, derefter
+  aktivering, skjul og fortrydelse. Køres med `--fuld`.
 - `tests/sql/test-ny-udgave-klassisk.sql`: egne tests med opdigtede data. Uden de nye profilvalg skal alt være uændret.
 
 ## Pinliste
@@ -35,7 +38,7 @@ Bestående funktioner, som udkastet ændrer. Ved indførelsen skal deres md5 ski
 | `private.validate_reimport_authorization_payload(jsonb,jsonb)` | `3bcffd7e69bc2510c8d6e361f4e88911` | `7f6196d2408bed8154775d874f8e1e3d` |
 | `private.validate_reimport_writer_config(jsonb)` | `3f55d47412a203c076812c7048a5ef9a` | `122b5b62576067716f6458488722f115` |
 | `private.write_interpretation_proposal(uuid,text,jsonb)` | `98c6f9b3dea1582e5ddf23a6709affe4` | `38f45a9b673c54258c6d3960d9c2418c` |
-| `private.write_relation_persona(uuid,text,jsonb)` | `82afd3f0a72ac255bf85c5132bd9cb01` | `973c8280ebe16de9cfd385bab068cd91` |
+| `private.write_relation_persona(uuid,text,jsonb)` | `82afd3f0a72ac255bf85c5132bd9cb01` | `feb09b8a62306683f9bf3c71be677608` |
 | `public.red_apply_reimport_family_create(uuid,text,jsonb)` | `01d36253acc3f4f196f947643c7ab231` | `681c707992709741b1b29c62d7dea54b` |
 | `public.red_apply_reimport_family_marriage(uuid,text,jsonb)` | `1800f86342d04a5961f14fe2e325f09f` | `47207c41f5834841b8a207897e7b4fdb` |
 | `public.red_apply_reimport_import_activate(uuid,text,jsonb)` | `68cbe5549b42517b61b0e7582a76a5fe` | `e9cb09bc56947da83b7fd81ea78a37ea` |

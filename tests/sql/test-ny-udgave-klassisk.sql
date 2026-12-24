@@ -112,6 +112,17 @@ BEGIN
     PERFORM pg_temp.kl_tjek('regel_'||(v->>'navn'),v_v1->'regel_opfyldt'=v->'v1' AND v_v2->'regel_opfyldt'=v->'v2');
     PERFORM pg_temp.kl_tjek('sha_skifter_med_version_'||(v->>'navn'),v_v1->>'sha256'<>v_v2->>'sha256');
   END LOOP;
+  -- En vielse senest grænsen beviser døden, men kun når intet fødselsår er kendt.
+  FOR v IN SELECT value FROM jsonb_array_elements('[[null,1800,true],[null,1801,false],[1810,1790,false],[-1810,1790,false],[null,null,false]]') LOOP
+    v_f:=CASE WHEN v->>0 IS NULL THEN ARRAY[]::integer[] ELSE ARRAY[(v->>0)::integer] END;
+    v_v2:=private.person_from_persona_grundlag_v2('p',v_f,v_f,false,1800,(v->>1)::integer);
+    PERFORM pg_temp.kl_tjek('vielse_'||v::text,v_v2->'regel_opfyldt'=v->2 AND v_v2 ? 'vielse_senest'=(v->>0 IS NULL AND v->>1 IS NOT NULL));
+  END LOOP;
+  FOR v IN SELECT value FROM jsonb_array_elements('[["f. 1750 † 1810; g. 1780 m. ",1780],["Gift 1° 1812 m. A. B., f. 1790 † 1820; 2° 1822 m. ",1822],["1602 g. m. ",null],
+      ["Gift 4 Maj 1860 i Prøveby (S. Mikkel 1901) m. ",1860],["Gift m. ",null],["f. 1850, g. m. ",null],["Gift 1850 el. 1851 m. ",null],["g. 1850 m. A. B. † 1870, og m. ",null],
+      ["g. 1850 m. A. B., f. 1830, og m. ",null],["Udgift 1850 til ",null],["",null],[null,null]]') LOOP
+    PERFORM pg_temp.kl_tjek('vielsens aar: '||coalesce(v->>0,'NULL'),private.vielse_aar_klassisk(v->>0) IS NOT DISTINCT FROM (v->>1)::integer);
+  END LOOP;
   PERFORM pg_temp.kl_tjek('uden_graense_er_reglen_aldrig_opfyldt',
     NOT (private.person_from_persona_grundlag_v2('p',ARRAY[1700],ARRAY[1700],true,NULL)->>'regel_opfyldt')::boolean);
   -- Version 1 er uændret: vektoren fra test_person_from_persona.py (test_uafklarede_aar_blokerer_men_beviser_intet).

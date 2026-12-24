@@ -175,7 +175,12 @@ opdelingens dødstegn eller bogens dødsord, og hvert fødselsår med opdelingen
 (`unresolved`). Den tæller ikke som bevis i databasen, så serveren selv kræver et kort. Version 2 må kun vælges i en profil, der har den kontrol;
 databasen afviser andre profiler og afviser en fødsels- eller dødsoplysning, der mangler krydstjekkets svar.
 Bekræftelsen gemmes på selve oplysningen. Et dødsfaktum tæller kun i punkt 1, når det bærer den eller er et menneskes læsning; en maskinel
-godkendelse er ikke nok. En ægtefælles dødsår læses uden krydstjek og beviser derfor intet alene. Målt på vielserne uden for de 6 koster det 0 ekstra kort.
+godkendelse er ikke nok. En ægtefælles dødsår læses uden krydstjek og beviser derfor intet alene.
+
+Tilføjet efter faktaudtrækket: modellen gengiver kun ægtefællens navn, så fødselsåret og vielsens nummer læses af klausulen med en regel,
+som serveren selv gentager. En ægtefælle uden kendt fødselsår er desuden død, når vielsen senest skete i 1906: det tidligste af vielsens
+år og hovedpersonens bekræftede dødsår. Målt på udtrækkets 56 vielser giver det 7 kort (uden vielsesreglen 20) og én vielse, hvis navn
+reglen ikke kan læse. Specens tidligere tal, 0 ekstra kort, var forkert.
 
 **11. Samme person to steder (DDL).** Posten bliver sin egen personrække og forbindes med `samme_som`. Det er sådan udgaver forbindes i
 dag; læseren ser én person, og begge tekster bevares. To tilfælde:

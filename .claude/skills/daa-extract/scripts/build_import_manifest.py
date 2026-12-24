@@ -1567,7 +1567,7 @@ def _doedsgrundlag_ens(g: Any) -> bool:
             import klassiske_regler   # sen import: modulet bruger dette
             return g == klassiske_regler.doedsgrundlag_v2(
                 g["persona_key"], g["aarstal"], g["foedselsaar"], g["doedsfaktum"], g["graense"], aarstal_uafklaret=g.get("aarstal_uafklaret", []),
-                foedselsaar_uafklaret=g.get("foedselsaar_uafklaret", []))
+                foedselsaar_uafklaret=g.get("foedselsaar_uafklaret", []), vielse_senest=g.get("vielse_senest"))
         return isinstance(g, dict) and g == doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], g["graense"], g.get("aarstal_uafklaret", []))
     except (KeyError, ManifestFejl):
         return False

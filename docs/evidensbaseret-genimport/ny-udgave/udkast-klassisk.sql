@@ -82,7 +82,9 @@ RETURNS TABLE(aar integer[],foedselsaar integer[],faktum boolean) LANGUAGE sql S
 $$;
 
 -- Som version 1, men sha'en dækker også fødselsårene og regelversionen: et kort fra version 1 gælder aldrig under version 2.
-CREATE FUNCTION private.person_from_persona_grundlag_v2(p_persona_key text,p_aar integer[],p_foedselsaar integer[],p_faktum boolean,p_graense integer)
+-- p_vielse_senest: det år, en ægtefælle senest er blevet gift. Er det før grænsen, er fødslen det også; bruges kun, når intet fødselsår er kendt.
+CREATE FUNCTION private.person_from_persona_grundlag_v2(p_persona_key text,p_aar integer[],p_foedselsaar integer[],p_faktum boolean,p_graense integer,
+  p_vielse_senest integer DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
 DECLARE v_v1 jsonb:=private.person_from_persona_grundlag(p_persona_key,p_aar,p_faktum,p_graense);
   v_f integer[]; v_u integer[]; v_grund jsonb;
@@ -92,8 +94,10 @@ BEGIN
     FROM unnest(coalesce(p_foedselsaar,ARRAY[]::integer[])) y WHERE y<0 AND NOT -y=ANY(p_foedselsaar);
   v_grund:=(v_v1-ARRAY['regel_opfyldt','sha256'])||jsonb_build_object('foedselsaar',to_jsonb(v_f),'regel',2);
   IF cardinality(v_u)>0 THEN v_grund:=v_grund||jsonb_build_object('foedselsaar_uafklaret',to_jsonb(v_u)); END IF;
+  IF p_vielse_senest IS NOT NULL AND cardinality(v_f)=0 THEN v_grund:=v_grund||jsonb_build_object('vielse_senest',p_vielse_senest); END IF;
   RETURN v_grund||jsonb_build_object(
     'regel_opfyldt',p_graense IS NOT NULL AND ((v_v1->>'doedsfaktum')::boolean OR (v_v1->>'regel_opfyldt')::boolean
+                    OR coalesce((v_grund->>'vielse_senest')::integer<=p_graense,false)
                     OR (cardinality(v_f)>cardinality(v_u) AND NOT EXISTS (SELECT 1 FROM unnest(v_f) y WHERE y>p_graense)
                         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_v1->'aarstal') y WHERE y::integer>v_f[1]+105))),
     'sha256',private.reimport_canonical_json_sha256(v_grund));
@@ -107,12 +111,12 @@ BEGIN
   SELECT persona_key INTO v_key FROM private.source_persona WHERE id=p_persona;
   IF p_writer_config ? 'doedsregel_version' THEN
     SELECT l.aar,l.foedselsaar,l.faktum INTO v_aar,v_f,v_faktum FROM private.persona_liv_v2(p_persona) l;
-    RETURN private.person_from_persona_grundlag_v2(v_key,v_aar,v_f,v_faktum,v_graense);
+    RETURN private.person_from_persona_grundlag_v2(v_key,v_aar,v_f,v_faktum,v_graense,private.vielse_senest(p_persona));
   END IF;
   SELECT a.aar,a.faktum INTO v_aar,v_faktum FROM private.persona_aar_og_faktum(p_persona) a;
   RETURN private.person_from_persona_grundlag(v_key,v_aar,v_faktum,v_graense);
 END $$;
-REVOKE ALL ON FUNCTION private.persona_liv_v2(uuid),private.person_from_persona_grundlag_v2(text,integer[],integer[],boolean,integer),
+REVOKE ALL ON FUNCTION private.persona_liv_v2(uuid),private.person_from_persona_grundlag_v2(text,integer[],integer[],boolean,integer,integer),
   private.doedsgrundlag_for_persona(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 SELECT pg_temp.ret('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
@@ -342,6 +346,46 @@ BEGIN
                  WITH ORDINALITY x(m,n) ORDER BY n DESC LIMIT 1);
 END $$;
 
+-- Vielsens år i teksten før ægtefællens navn: det ene årstal efter det sidste vielsesord eller nummer. NULL ved tvivl: et fødsels- eller
+-- dødstegn, en parentes uden slutning eller flere årstal.
+CREATE FUNCTION private.vielse_aar_klassisk(p_foer text) RETURNS integer
+LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,private AS $$
+DECLARE v text:=translate(lower(p_foer),chr(160)||chr(8239),'  '); v_aar text[];
+BEGIN
+  FOR i IN 1..5 LOOP v:=regexp_replace(v,'[(][^()]*[)]',' ','g'); END LOOP;
+  v:=(regexp_match(v,'^.*(?:(?<![a-zæøåé])(?:gift|viet|kopuleret|g[.])|[0-9] *[°º]|[.] *gang(?![a-zæøåé]))(.*)$'))[1];
+  IF v IS NULL OR v ~ '[(†;]|(?<![a-zæøåé])(?:f|d|født|død)[.]? ' THEN RETURN NULL; END IF;
+  v_aar:=ARRAY(SELECT m[1] FROM regexp_matches(v,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m);
+  RETURN CASE WHEN cardinality(v_aar)=1 THEN v_aar[1]::integer END;
+END $$;
+
+-- Senest hvilket år blev ægtefællen gift? Det tidligste af vielsens år og hovedpersonens bekræftede død. NULL for alle andre personaer.
+CREATE FUNCTION private.vielse_senest(p_persona uuid) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  WITH v AS (
+    SELECT ic.id,ic.interpretation_key,ic.value->>'raw' AS raw,pr.source_persona_id AS hovedperson
+      FROM private.interpretation_party_current sp
+      JOIN private.interpretation_current ic ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
+      JOIN private.interpretation_party_current pr ON pr.interpretation_key=ic.interpretation_key AND pr.party_role='principal'
+     WHERE sp.source_persona_id=p_persona AND sp.party_role='spouse' AND private.kildens_vielsesform(ic.source_id)='klassisk'
+  ), aar AS (
+    SELECT private.vielse_aar_klassisk(left(co.verbatim_text,mo.post_offset-co.post_char_from+strpos(v.raw,sm.verbatim_text)-1)) AS y
+      FROM v JOIN private.interpretation_observation io ON io.interpretation_id=v.id AND io.evidence_role='supporting' AND io.ordinal=1
+      JOIN private.clause_observation_current co ON co.id=io.observation_id
+      JOIN LATERAL private.relation_marriage_ordinals(co.occurrence_id) mo ON mo.interpretation_key=v.interpretation_key
+      JOIN private.source_persona_mention pm ON pm.persona_id=p_persona AND pm.mention_role='spouse'
+      JOIN private.source_mention sm ON sm.id=pm.mention_id AND strpos(v.raw,sm.verbatim_text)>0
+    UNION ALL
+    SELECT max(m[1]::integer) FROM v JOIN private.interpretation_current d ON d.source_persona_id=v.hovedperson AND d.predicate IN ('person.death','person.burial')
+       AND d.status IN ('proposed','accepted')
+      CROSS JOIN LATERAL regexp_matches(coalesce(CASE jsonb_typeof(d.value) WHEN 'string' THEN d.value#>>'{}' ELSE d.value->>'raw' END,''),
+                                        '(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
+     WHERE d.derivation_kind='human_judgement' OR EXISTS (SELECT 1 FROM private.interpretation b
+             WHERE b.interpretation_key=d.interpretation_key AND b.decision_evidence->'bekraeftet'='true'::jsonb AND b.value=d.value)
+     GROUP BY v.interpretation_key)
+  SELECT min(y) FROM aar
+$$;
+
 -- Ægtefællens fødselsår i klausulens tekst efter navnet. Modellen gengiver kun navnet i en vielse, så året står uden for dens citat, og
 -- dødsreglen ville kræve et kort for hver ægtefælle. Året må aldrig være en andens: »f.« skal følge lige efter navnet, når parenteser er taget
 -- ud, og teksten må kun have ét »f.«; ellers er svaret NULL.
@@ -358,7 +402,7 @@ BEGIN
   RETURN (regexp_match(v_stykke,'(?<![0-9])(1[0-9]{3})(?![0-9])'))[1];
 END $$;
 REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),private.aegtefaelle_foedselsaar(text),
-  private.vielse_nummer_klassisk(text,text),  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
+  private.vielse_nummer_klassisk(text,text),private.vielse_aar_klassisk(text),private.vielse_senest(uuid),  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
 
 SELECT pg_temp.ret('private.import_daekning(uuid)',
 $q$  WITH imp AS (SELECT i.id,i.koersel,i.source_id FROM private.creation_import i WHERE i.id=p_import_id),
