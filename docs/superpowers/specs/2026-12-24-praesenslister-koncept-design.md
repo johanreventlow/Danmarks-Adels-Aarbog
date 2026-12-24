@@ -3,7 +3,11 @@
 Status: **foreslået**; venter på projektejeren. Sag: #883. Tal og metode: [forundersøgelsen](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md).
 
 **Anbefaling: fortsæt, men justér rækkefølgen.** Udtræk og sammenligning virker på alle seks lister for Reventlow (1997-2014). Det, der mangler, er
-importvejen: den kan i dag ikke skrive om nulevende. Næste skridt er derfor én spec for det efter 7b's første import, ikke flere udtræk.
+importvejen: den kan i dag hverken skrive om nulevende eller om personer, vi allerede har. Næste skridt er derfor
+[tillægget](2026-12-24-praesenslister-kendte-personer-design.md) (udkast) efter 7b's første import, ikke flere udtræk.
+
+**Rettet 2026-12-24 efter merge:** den første udgave overså, at importvejen ikke kan skrive om kendte personer, og sagde, at alt fra en liste er usynligt, til det
+publiceres. Begge dele er rettet her og i mangellisten.
 
 | Adgangskrav (roadmap) | Svar |
 |---|---|
@@ -43,7 +47,7 @@ vises som mulige træf og kobles ikke. For Reventlow blev der 0 tilbage mod 2018
 |---|---|---|
 | Bekræftet | Endnu en kilde på samme oplysning; konklusionen er uændret | Samlet pr. liste |
 | Nyt | Ny påstand og konklusion | Samlet pr. type; nye personer vises med navn |
-| Ændret (stilling, titel) | Ny påstand. Den nyeste vises, den gamle bevares med sin udgave | Samlet pr. liste |
+| Ændret (stilling, titel) | Et nyt faktum dateret med udgaven; det gamle bevares | Samlet pr. liste |
 | Modstrid (fødsel, død, vielse, forælder) | Begge påstande gemmes; konklusionen står, til et menneske ændrer den | Ét kort pr. styk |
 | Ikke genfundet | Kun en note. **Aldrig** »død« | Ingen |
 
@@ -54,10 +58,10 @@ kun over ældre lister.
 
 ## Nulevende
 
-- **Synligheden ændres ikke.** `person.levende` og RLS afgør den. Alt fra en liste ligger usynligt, til det er publiceret, og før hver publicering tælles
-  der som gæst: 0 levende.
+- **Synligheden ændres ikke.** `person.levende` og RLS afgør den. En påstand har intet kladdefelt: om en afdød, synlig person er den synlig, så snart den er
+  skrevet. Derfor godkendes hele arket før skrivningen, og før commit tælles der som gæst: 0 levende.
 - **Børn med, bopæl ikke** (projektejeren 2026-12-24). Eksporten stopper, hvis en del af en bopæl står andre steder end der, hvor den også er trykt.
-  Værnet kan kun kende en bopæl, der står i `[ ]`, som bogen skriver den; det gjorde den hver gang i de seks lister.
+  Værnet kan kun kende en bopæl, der står i `[ ]`, som bogen skriver den; det gjorde den hver gang i de seks lister. Det fanger også bøjede og spatierede former.
   Håndskrevne rettelser skal derfor stadig ses efter.
 - **Livsstatus gættes ikke, og den forældes.** Dødstegn giver »afdød«, en post uden dødstegn »levende, da bogen udkom«. Ægtefæller og forældre uden
   dødstegn er »uoplyst« og skjules som levende. En liste må aldrig gøre en person med kendt død levende: 2 af de 48 »levende« i 2012-14 er siden døde.
@@ -67,10 +71,11 @@ kun over ældre lister.
 ## Rækkefølge
 
 1. **7b's første import** (aktivt mål, uændret).
-2. **Én spec: »personer uden kendt død i importvejen«.** Dækker mangel 2-4 (med 2a og 3a) i [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste)
-   og Bardenfleths mangel 2-5, som overlapper.
-3. **Reventlow 2012-14** som første liste. Alle 89 personer i den findes i stamtavlen 2018-20, som allerede er i databasen, så importen skal ikke oprette nogen. Derefter de fem ældre.
-4. **Bardenfleth:** stamtavlen 1948 først, så dens lister ovenpå. Listerne kan måske også vise, hvem af de seks mulige nulevende der lever.
+2. **Tillægget:** [listens påstande på personer, vi har](2026-12-24-praesenslister-kendte-personer-design.md). Dækker mangel 0, 2, 2a, 6 og 8 i
+   [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste) og har ikke brug for Bardenfleths ændringer.
+3. **Reventlow 2012-14** som første liste. Alle 89 personer i den findes i stamtavlen 2018-20, så importen skal ikke oprette nogen,
+   men den kræver punkt 2. Derefter de fem ældre.
+4. **Bardenfleth:** stamtavlen 1948 først, så dens lister ovenpå. Listerne kræver også, at nye børn og ægtefæller kan oprettes i en slægt, vi har (mangel 3 og 3a). Listerne kan måske også vise, hvem af de seks mulige nulevende der lever.
    Kræver, at databehandlingen er afklaret (#630).
 
 ## Det skal projektejeren afgøre

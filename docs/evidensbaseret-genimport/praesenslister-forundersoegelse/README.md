@@ -83,6 +83,7 @@ Alle tre viser kun antal og stopper ved ulæste linjer, flertydige koblinger og 
 
 | # | Mangel | Følge | Bevis | Art |
 |---|---|---|---|---|
+| 0 | Importen kan binde en kildepost til en person, vi har, men ikke skrive en eneste oplysning om personen | **Spærrer alt i Reventlow 2012-14**, også når 2-3a er løst. Den største mangel; tilføjet 2026-12-24 | `kraev_egen_person` i `fact_create`, `koen_rule`, `family_create`, `family_marriage`, `membership_create`, `spouse_create` (`IMPORT_PERSON_FREMMED`) | Ny importart: [tillægget](../../superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) (udkast) |
 | 1 | Kæden opretter ikke selv en kilde | Hver liste skal findes som kilde, før noget kan begynde | Som Bardenfleths mangel 1 | Afgørelse |
 | 2 | En kildepost kan kun bindes til en person, der er offentlig **og** registreret som død. Det første kræves to gange: når afgørelsen godkendes, og når den bruges | Spærrer alle nulevende, også dem vi allerede har | `IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG`, `check_import_regel` (`person_offentlig`, `IMPORT_REGEL_MAALPERSON_IKKE_AFDOED`) | Udvidelse med værn |
 | 2a | Kildeposten skal selv vise, at personen er død, også når personen er kendt | Spærrer hver post uden dødsdato eller dødskort | `IMPORT_REGEL_DOEDSGRUNDLAG`, `PERSON_FROM_PERSONA_DOEDSGRUNDLAG`, `SPOUSE_CREATE_DOEDSGRUNDLAG` | Udvidelse med værn |
@@ -95,7 +96,8 @@ Alle tre viser kun antal og stopper ved ulæste linjer, flertydige koblinger og 
 | 8 | Fortrydelse er bygget til en ny slægt | Skal undersøges: kan en ny konklusion på en **eksisterende** person rulles tilbage? | `red_apply_reimport_import_reverse` | Undersøges i spec'en |
 
 Tre af dem deles med [Bardenfleth](../bardenfleth-forundersoegelse/README.md) og bør løses én gang: 2a svarer til Bardenfleths 4 (dødsreglen), 3 til 2 og 3
-(oprettes som døde) og 4 til 5 (udtrækspolitik). Mangel 2 og 3a har ingen modpart dér, for Bardenfleth opretter en ny slægt.
+(oprettes som døde) og 4 til 5 (udtrækspolitik). Mangel 0, 2 og 3a har ingen modpart dér, for Bardenfleth opretter en ny slægt.
+Tillægget kommer uden om 2a, 3 og 3a: det opretter ingen personer, og bindingen kræver ikke en død.
 
 ## Slægter med gammel stamtavle
 

@@ -4,7 +4,8 @@
 
 Seks præsenslister for Reventlow (1997-2014) er læst, delt op og holdt op mod hinanden og mod stamtavlen 2018-20. Alle 114 personer blev genfundet, og
 96 % af datoerne stemmer. Syv forskelle venter på projektejeren. Der er tre nye værktøjer i `/daa-presens`. Intet er importeret, og databasen er ikke
-ændret: importvejen kan endnu ikke skrive om nulevende.
+ændret: importvejen kan endnu ikke skrive om nulevende eller om personer, vi allerede har. Der er et udkast til en løsning
+([tillægget](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md)).
 
 ## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
 
