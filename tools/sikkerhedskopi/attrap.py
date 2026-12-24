@@ -51,17 +51,24 @@ def pg_restore(arg, t):
 
 
 def psql(arg, t):
-    print(t.get("antal_nu", "2|4") if any("change_event" in a for a in arg) else "1")
+    sql = arg[arg.index("-c") + 1]
+    print(t.get("antal_nu", "2|4") if "change_event" in sql else t["ur"] if "clock_timestamp" in sql else "1")
     return 2 if t.get("psql_fejl") else 0
 
 
+def offentlig(noeglefil: str) -> str:
+    """De opdigtede offentlige nøgler til filens hemmelige: AGE-SECRET-KEY-1ABC giver age1abc."""
+    return "\n".join("age1" + x.removeprefix("AGE-SECRET-KEY-1").strip().lower()
+                     for x in Path(noeglefil).read_text().split("\n") if x.startswith("AGE-SECRET-KEY-"))
+
+
 def age_keygen(arg, t):
-    print(Path(arg[-1]).read_text().strip())
+    print(offentlig(arg[-1]))
 
 
 def age(arg, t):
     if "-d" in arg:
-        modtager = Path(arg[arg.index("-i") + 1]).read_text().strip().encode()
+        modtager = offentlig(arg[arg.index("-i") + 1]).encode()
         hoved, _, rest = Path(arg[-1]).read_bytes().removeprefix(HOVED).partition(b"\n")
         klar = xor(rest[32:])
         if hoved != modtager or sum_(klar) != rest[:32]:
@@ -126,7 +133,7 @@ def git(arg, t):
 if __name__ == "__main__":
     navn, mappe, *arg = sys.argv[1:]
     with open(Path(mappe) / "kald.jsonl", "a") as f:
-        f.write(json.dumps({"navn": navn, "arg": arg, "pid": os.getpid(), "env": {
+        f.write(json.dumps({"navn": navn, "arg": arg, "pid": os.getpid(), "miljoe": dict(os.environ), "env": {
             k: v for k, v in os.environ.items() if k.startswith(("PG", "SUPABASE_", "SFTP_"))}}) + "\n")
     print(STDERR, file=sys.stderr)
     sys.exit(globals()[navn.replace("-", "_")](arg, json.loads((Path(mappe) / "tilstand.json").read_text())) or 0)

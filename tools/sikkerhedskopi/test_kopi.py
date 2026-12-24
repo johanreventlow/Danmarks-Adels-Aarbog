@@ -31,6 +31,7 @@ from miljoe import Fejl  # noqa: E402
 NU = datetime(2026, 12, 23, 20, 0, 0, tzinfo=timezone.utc)
 NAVN = "daa-kopi-20261223T200000Z.tar.age"
 MODTAGER = "age1opdigtet"
+HEMMELIG_NOEGLE = "AGE-SECRET-KEY-" + "1OPDIGTET"  # delt, så det ikke ligner en rigtig nøgle i repoet
 ANTAL = {"person": 10, "fact": 10, "media": 3, "konti": 1, "filer": 3, "change_set": 2, "change_event": 4}
 FILER = {"a b.jpg": b"billede et", "æøå/2.jpg": b"billede to", "thumb/1.jpg": b"lille"}
 
@@ -95,8 +96,10 @@ class Verden:
             [3, None, "media", "kladde.jpg", None, None, "kladde"]]
         self.varianter = [[1, 1, "thumb/1.jpg", 5]]
         self.uden_tabel = None
+        self.objekter = None  # rækkerne i storage.objects, når de ikke skal være dem, Storage har
+        self.ur = NU  # databasens ur
         (tmp / "server").mkdir()
-        (tmp / "age.key").write_text(MODTAGER + "\n")
+        (tmp / "age.key").write_text(f"# public key: {MODTAGER}\n{HEMMELIG_NOEGLE}\n")
         self.environ = {
             "HOME": str(tmp / "hjem"), "PATH": os.environ.get("PATH", ""), "SIKKERHEDSKOPI_TEST": "1",
             "SIKKERHEDSKOPI_ROD": str(self.rod), "PGDATABASE": "proevebase", "PGPASSWORD": "opdigtet-kode",
@@ -112,16 +115,19 @@ class Verden:
                              self.media),
             "public.media_variant": (["id", "media_id", "storage_path", "byte_size"], self.varianter),
             "auth.users": (["id"], [["u1"]]),
+            "storage.objects": (["id", "bucket_id", "name"], [[i, b, n] for i, (b, n) in enumerate(
+                self.objekter if self.objekter is not None else [(b, n) for b in self.boetter for n in self.boetter[b]])]),
             "public.change_set": (["id"], [[1], [2]]),
             "public.change_event": (["id"], [[1], [2], [3], [4]]),
             "private.andet": (["id"], [])}
         dump = "".join(tabel(n, k, r) for n, (k, r) in tabeller.items() if n != self.uden_tabel)
-        (self.tmp / "tilstand.json").write_text(json.dumps({"dump": dump, **self.t}))
+        (self.tmp / "tilstand.json").write_text(json.dumps({"dump": dump, "ur": int(self.ur.timestamp()), **self.t}))
 
     def m(self):
         return miljoe.laes(self.environ)
 
     def koer(self, nu=NU):
+        self.ur = nu
         self.skriv()
         return kopi.koer(self.m(), nu)
 
@@ -380,7 +386,7 @@ def test_time_machine_ikke_undtaget(v):
     stoppet_foer_dump(v, "TIME_MACHINE")
 
 
-@pytest.mark.parametrize("noegle", ["age1enanden", "", MODTAGER + "\n" + MODTAGER])
+@pytest.mark.parametrize("noegle", [HEMMELIG_NOEGLE + "X", "", HEMMELIG_NOEGLE + "\n" + HEMMELIG_NOEGLE])
 def test_forkert_noegle(v, noegle):
     (v.tmp / "age.key").write_text(noegle)
     stoppet_foer_dump(v, "NOEGLE")

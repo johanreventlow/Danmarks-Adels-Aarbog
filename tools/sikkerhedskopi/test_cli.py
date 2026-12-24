@@ -23,6 +23,7 @@ from test_kopi import ANTAL, FILER, MAPPE, MODTAGER, NAVN, NU, navn_for, sha, v 
 @pytest.fixture
 def koer(v, capfd):
     def _koer(*arg, nu=NU):
+        v.ur = nu
         v.skriv()
         capfd.readouterr()
         rc = cli.main(list(arg), v.environ, nu)
