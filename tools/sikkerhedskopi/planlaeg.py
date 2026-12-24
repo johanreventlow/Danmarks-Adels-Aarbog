@@ -41,6 +41,7 @@ LAAS_TID = 10  # sekunder: installer holder låsen lidt endnu, når den starter 
 PROEVE_TID = 120  # sekunder til hele prøven gennem launchd
 LAUNCHCTL_TID = 60
 VENT, UD_FORSOEG = 1, 30  # sekunder mellem forsøg hos launchd, og hvor mange en afmelding får
+DIALOG_FEJLEDE = "dialog-fejlede"  # i log/: vagten lægger den, når dens dialog ikke kunne vises; tjekket siger det og fjerner den
 INSTALLATION = "installation"  # låsen, så der kun installeres én ad gangen; prøven skal selv kunne tage kopiens
 MAKS_LOG, BEHOLD_LOG = 200_000, 100_000  # bytes
 RIGTIGE = {"osascript": ["/usr/bin/osascript"], "launchctl": ["/bin/launchctl"]}  # bruges aldrig i testtilstand
@@ -59,7 +60,7 @@ else
 fi
 if [ "$r" = 0 ] || [ -n "$stoppet" ] || [ "$2" = proeve ]; then exit "$r"; fi
 t="{KAN_IKKE_STARTE}"
-if [ -n "${{SIKKERHEDSKOPI_TEST+x}}${{SIKKERHEDSKOPI_ROD+x}}" ]; then echo "BEMÆRK DIALOG: $t"; else /usr/bin/osascript -e "display dialog \\"$t\\" with title \\"Sikkerhedskopi\\" buttons {{\\"OK\\"}} default button 1 with icon caution giving up after {DIALOG_TID}" >/dev/null 2>&1; fi
+if [ -n "${{SIKKERHEDSKOPI_TEST+x}}${{SIKKERHEDSKOPI_ROD+x}}" ]; then echo "BEMÆRK DIALOG: $t"; else /usr/bin/osascript -e "display dialog \\"$t\\" with title \\"Sikkerhedskopi\\" buttons {{\\"OK\\"}} default button 1 with icon caution giving up after {DIALOG_TID}" >/dev/null 2>&1 || [ -n "$stoppet" ] || {{ echo "BEMÆRK DIALOG_FEJLEDE: 1"; touch "$3"; }}; fi
 exit "$r"
 """
 
@@ -240,28 +241,30 @@ def _nyeste(m: Miljoe, nu: datetime, o: Overblik, server_svarer: bool) -> tuple[
 
 
 def ugentlig(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], dialog: Callable[[str], None]) -> None:
-    """Tager en kopi, medmindre en venter på et ja. En fejl er kalderens at sige til om; er låsen optaget, tager tjekket over.
+    """Tager en kopi, medmindre en venter på et ja. En fejl er kalderens at sige til om, også om opgaverne; er låsen optaget, tager tjekket over.
 
-    Det kan være netop tjekket, der hænger med låsen, og så er der ikke andre end denne til at sige det.
+    Det kan være netop tjekket, der hænger med låsen eller mangler, og så er der ikke andre end denne til at sige det.
+    Alt står i ét vindue: et nyt ville først komme, når det forrige var lukket.
     """
-    svar = _spoerg_server(m, nu, False, SERVER_TID)
+    tekster, svar = [], _spoerg_server(m, nu, False, SERVER_TID)
     o = overblik(nu, kopi.lokale(m), svar[1] if svar else [])
     if afventer := _afventer(o, svar is not None):
         print("BEMÆRK IKKE_GODKENDT: 1", flush=True)
-        dialog(_godkend_tekst(afventer))
-        return
-    try:
-        koer_kopi()
-    except Fejl as e:
-        if e.kode != "LAAST":
-            raise
-        print("BEMÆRK LAAST: en anden kørsel er i gang", flush=True)
-        nyeste, _ = _nyeste(m, nu, o, svar is not None)
-        if _aeldre_end(nu, nyeste, KOPI_GAMMEL):
-            dialog(_gammel_tekst(nu, nyeste, None))
-            return
-    if (galt := mangler(m)) and galt[0] == "FAST_KOERSEL":  # er det tjekket, der mangler, er der ingen anden til at sige det
-        dialog(_i_uorden(galt))
+        tekster.append(_godkend_tekst(afventer))
+    else:
+        try:
+            koer_kopi()
+        except Fejl as e:
+            if e.kode != "LAAST":
+                raise
+            print("BEMÆRK LAAST: en anden kørsel er i gang", flush=True)
+            nyeste, _ = _nyeste(m, nu, o, svar is not None)
+            if _aeldre_end(nu, nyeste, KOPI_GAMMEL):
+                tekster.append(_gammel_tekst(nu, nyeste, None))
+    if uorden := koersel_mangler(m):
+        tekster.append(uorden)
+    if tekster:
+        dialog(" ".join(tekster))
 
 
 def tjek(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], besked: Callable[[str], None],
@@ -327,6 +330,9 @@ def tjek(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], besked: Callabl
         besked(f"{antal} kopier er over 90 dage gamle og skulle have været slettet. Se vejledningen.")
     if galt := mangler(m):
         besked(_i_uorden(galt))
+    if tabt := tabt_dialog(m):
+        tekst = f"{tekst} {tabt}" if tekst else tabt
+        (m.rod / "log" / DIALOG_FEJLEDE).unlink(missing_ok=True)  # kan denne heller ikke vises, lægger vagten den igen
     if tekst:
         dialog(tekst)
 
@@ -379,7 +385,7 @@ def _plist(rod: Path, app: Path, hjem: str, opgave: str, kommando: str, log: str
         "Label": f"{ETIKET}.{opgave}",
         # Uden nøgleagenten: har SFTP-nøglen en adgangskode, skal proeve opdage det nu og ikke efter næste genstart.
         "ProgramArguments": ["/usr/bin/env", "-u", "SSH_AUTH_SOCK", "/bin/sh", "-c", VAGT, "sikkerhedskopi",
-                             str(app / "sikkerhedskopi.zsh"), kommando],
+                             str(app / "sikkerhedskopi.zsh"), kommando, str(rod / "log" / DIALOG_FEJLEDE)],
         "EnvironmentVariables": {"HOME": hjem, "PATH": STI},
         "WorkingDirectory": "/", "StandardOutPath": log, "StandardErrorPath": log, "Umask": 0o077, **egne}
 
@@ -433,11 +439,14 @@ def _ud(m: Miljoe, etiket: str) -> None:
 
 
 def _ind(m: Miljoe, fil: Path, indhold: bytes) -> None:
-    """Lægger filen og indlæser opgaven, der har filens navn."""
+    """Lægger filen og indlæser opgaven, der har filens navn.
+
+    Den gamle afmeldes først. Så er filen altid den, launchd har indlæst, og bliver det afbrudt, ser et nyt installer, hvad der mangler.
+    """
+    _ud(m, fil.stem)
     ny = fil.with_name(f".{fil.name}.ny")
     ny.write_bytes(indhold)
     os.replace(ny, fil)
-    _ud(m, fil.stem)
     for _ in range(10):  # launchd kan være lidt om at slippe den gamle
         if _launchctl(m, "bootstrap", f"gui/{os.getuid()}", str(fil)) == 0 and _indlaest(m, fil.stem):
             return
@@ -452,15 +461,36 @@ def mangler(m: Miljoe) -> tuple[str, str] | None:
         return None
     if not app.exists():
         return "FAST_KOERSEL", "den installerede udgave er væk"
-    if udgave_afviger(app):
-        return "GAMMEL_UDGAVE", "den bruger ikke samme udgave som main, eller den er skadet"
-    try:
+    try:  # før udgaven: en ny udgave på main må ikke skjule, at en opgave mangler
         _kraev_launchd(m)
         if not all(f.exists() and _indlaest(m, f.stem) for f in filer):
             return "FAST_KOERSEL", "launchd har ikke begge opgaver"
     except Fejl as e:
         return "FAST_KOERSEL", f"det kan ikke ses, om den er slået til ({e.tekst})"
+    if udgave_afviger(app):
+        return "GAMMEL_UDGAVE", "den bruger ikke samme udgave som main, eller den er skadet"
     return None
+
+
+def koersel_mangler(m: Miljoe) -> str | None:
+    """Teksten til skærmen, når opgaverne eller udgaven er væk. En gammel udgave siger tjekket til om, og det er der så."""
+    galt = mangler(m)
+    return _i_uorden(galt) if galt and galt[0] == "FAST_KOERSEL" else None
+
+
+def tabt_dialog(m: Miljoe) -> str | None:
+    fil = m.rod / "log" / DIALOG_FEJLEDE
+    if not fil.exists():
+        return None
+    return (f"Den {datetime.fromtimestamp(fil.stat().st_mtime):%d.%m.%Y} kunne sikkerhedskopien ikke starte, og advarslen kunne ikke vises. "
+            "Se vejledningen.")
+
+
+def _kraev_egen_app(m: Miljoe) -> None:
+    """app er altid en genvej, vi selv har lavet. Er den noget andet, er det ikke vores at erstatte eller slette."""
+    app = m.rod / "app"
+    if os.path.lexists(app) and not (app.is_symlink() and Path(os.readlink(app)).parent == Path("udgaver")):
+        raise Fejl("APP", "app i sikkerhedskopiens mappe er ikke lavet af installer; flyt den væk, og kør kommandoen igen")
 
 
 def _fjern(sti: Path) -> None:
@@ -479,12 +509,16 @@ def _hver_for_sig(*trin: Callable[[], object]) -> None:
             print(f"BEMÆRK OPRYDNING: {e.kode if isinstance(e, Fejl) else type(e).__name__}", flush=True)
 
 
-def _ryd_udgaver(m: Miljoe) -> None:
-    """Fjerner alle andre udgaver end den, app peger på."""
+def _i_brug(m: Miljoe) -> str | None:
     app = m.rod / "app"
-    i_brug = Path(os.readlink(app)).name if app.is_symlink() else None
+    return Path(os.readlink(app)).name if app.is_symlink() else None
+
+
+def _ryd_udgaver(m: Miljoe, forrige: str | None) -> None:
+    """Beholder den, app peger på, og `forrige` til næste installation: en kørsel, der er i gang, læser stadig i den."""
+    behold = {_i_brug(m), forrige}
     for mappe in (m.rod / "udgaver").iterdir():
-        if mappe.name != i_brug:
+        if mappe.name not in behold:
             _fjern(mappe)
 
 
@@ -534,10 +568,25 @@ def _peg(app: Path, udgave: str) -> None:
     os.replace(ny, app)
 
 
+def _begge_indlaest(m: Miljoe) -> bool:
+    try:
+        return all(_indlaest(m, f.stem) for f in _agentfiler(m))
+    except Fejl:
+        return False
+
+
+def _tilbage(m: Miljoe, fil: Path, gammel: bytes | None) -> None:
+    if gammel is None:
+        _ud(m, fil.stem)
+        _fjern(fil)
+    elif not (fil.exists() and fil.read_bytes() == gammel and _indlaest(m, fil.stem)):  # den nåede måske aldrig at blive afmeldt
+        _ind(m, fil, gammel)
+
+
 def _tag_i_brug(m: Miljoe, udgave: str) -> None:
     """Skifter til udgaven og indlæser de opgaver, der er ændret eller ikke er indlæst. Vil launchd ikke, skiftes der tilbage."""
     app, roert = m.rod / "app", {}
-    foer = os.readlink(app) if app.is_symlink() else None
+    foer = _i_brug(m)
     try:
         _peg(app, udgave)
         _agenter(m).mkdir(parents=True, exist_ok=True)
@@ -548,13 +597,17 @@ def _tag_i_brug(m: Miljoe, udgave: str) -> None:
                 _ind(m, fil, ny)
     except (Fejl, OSError):
         if foer is None:
-            _hver_for_sig(*(lambda f=f: (_ud(m, f.stem), _fjern(f)) for f in roert), lambda: _fjern(app))
+            _hver_for_sig(*(lambda f=f: (_ud(m, f.stem), _fjern(f)) for f in roert), lambda: app.unlink(missing_ok=True))
             print("BEMÆRK FJERNET: den faste kørsel er ikke sat op", flush=True)
         else:
-            if (m.rod / foer).exists():
-                _hver_for_sig(lambda: _peg(app, Path(foer).name))
-            _hver_for_sig(*(lambda f=f, g=g: _ind(m, f, g) if g else (_ud(m, f.stem), _fjern(f)) for f, g in roert.items()))
-            print("BEMÆRK UAENDRET: der er skiftet tilbage til den forrige udgave", flush=True)
+            if (hel := (m.rod / "udgaver" / foer).exists()):
+                _hver_for_sig(lambda: _peg(app, foer))
+            _hver_for_sig(*(lambda f=f, g=g: _tilbage(m, f, g) for f, g in roert.items()))
+            if hel and _i_brug(m) == foer and _begge_indlaest(m):
+                print("BEMÆRK UAENDRET: den forrige udgave er i brug igen, og begge opgaver er slået til", flush=True)
+            else:
+                print("BEMÆRK STOPPET: den faste kørsel er helt eller delvist stoppet, og du får måske ingen besked om det; "
+                      "genstart Mac'en, og kør installer igen", flush=True)
         raise
 
 
@@ -584,6 +637,8 @@ def installer(m: Miljoe, repo: Path) -> None:
     with laas(m, INSTALLATION):
         for mappe in (m.rod / "log", m.rod / "udgaver"):
             mappe.mkdir(mode=0o700, exist_ok=True)
+        _kraev_egen_app(m)
+        forrige = _i_brug(m)
         try:
             with programmer.afbrydelser():
                 ny = Path(tempfile.mkdtemp(dir=m.rod / "udgaver", prefix=f"{commit[:12]}-"))
@@ -593,7 +648,7 @@ def installer(m: Miljoe, repo: Path) -> None:
                     _tag_i_brug(m, ny.name)
         finally:  # uden for afbrydelser(): efter et signal kan der ellers ikke startes programmer
             proeve = f"{ETIKET}.proeve"
-            _hver_for_sig(lambda: _ud(m, proeve), lambda: _fjern(m.rod / f"{proeve}.plist"), lambda: _ryd_udgaver(m))
+            _hver_for_sig(lambda: _ud(m, proeve), lambda: _fjern(m.rod / f"{proeve}.plist"), lambda: _ryd_udgaver(m, forrige))
 
 
 def afinstaller(m: Miljoe) -> None:
@@ -609,5 +664,7 @@ def afinstaller(m: Miljoe) -> None:
                 fejl = fejl or e
         if fejl:  # det, der stadig kører, skal have sin udgave
             raise fejl
+        _kraev_egen_app(m)
+        (m.rod / "log" / DIALOG_FEJLEDE).unlink(missing_ok=True)
         for navn in ("app", "app.ny", "udgaver"):
             _fjern(m.rod / navn)

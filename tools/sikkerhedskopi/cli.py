@@ -73,6 +73,8 @@ def _kopi(m: Miljoe, nu: datetime, begyndt: float, graense: float | None = None)
 def _status(m: Miljoe, nu: datetime) -> int:
     if galt := planlaeg.mangler(m):
         print(f"BEMÆRK {galt[0]}: den faste kørsel er ikke i orden: {galt[1]}; kør installer igen")
+    if tabt := planlaeg.tabt_dialog(m):
+        print(f"BEMÆRK DIALOG_FEJLEDE: {tabt}")
     ugyldige_her, ugyldige_der = {}, {}
     lokale = kopi.lokale(m, ugyldige_her)
     try:
@@ -430,7 +432,7 @@ def _afinstaller(m: Miljoe, nu: datetime) -> None:
     print("OK afinstaller: den faste kørsel er fjernet; kopierne er ikke rørt")
 
 
-def _meld(funktion, skaerm: planlaeg.Skaerm, kode: str, tekst: str) -> bool:
+def _meld(funktion, environ: Mapping[str, str], skaerm: planlaeg.Skaerm, kode: str, tekst: str) -> bool:
     """Ingen ser loggen for en opgave, launchd har startet. Sand, når der er sagt til på skærmen."""
     if funktion not in OPGAVER or kode == "AFBRUDT":
         return False
@@ -439,6 +441,8 @@ def _meld(funktion, skaerm: planlaeg.Skaerm, kode: str, tekst: str) -> bool:
         skaerm.besked(f"{hvad}: {kode}: {tekst}")
         if funktion is _tjek:  # uden tjek ved ingen, hvor gammel den nyeste kopi er
             skaerm.dialog(f"{hvad}: {kode}: {tekst}. Se vejledningen.")
+        elif uorden := planlaeg.koersel_mangler(miljoe.laes(environ, kun_rod=True)):
+            skaerm.dialog(uorden)
         return not skaerm.fejlet
     return False
 
@@ -479,7 +483,7 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime, begyndt: flo
     with suppress(OSError):  # et lukket rør må ikke skjule STOP-linjen
         sys.stdout.flush()
     print(f"STOP {kode}: {tekst}", file=sys.stderr, flush=True)
-    return 0 if _meld(funktion, skaerm, kode, tekst) else 1
+    return 0 if _meld(funktion, environ, skaerm, kode, tekst) else 1
 
 
 if __name__ == "__main__":
