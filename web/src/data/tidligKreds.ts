@@ -1,7 +1,7 @@
 // Personens kreds, hentet mens appen er på vej (#622 trin 4). Startfilen kalder begynd(); appen tager svaret med tag() og afgør selv, om det må bruges
 // (useKreds: kun uden bruger). Modulet ligger i startfilen, så begge har det samme eksemplar; derfor ingen tunge imports her.
 //
-// Der spørges kun som gæst, og kun når intet tyder på et login. En fejl er »intet svar« (null): appen spørger så selv, og læseren ser den aldrig.
+// Der spørges kun som gæst, og om personen kun, når intet tyder på et login. En fejl er »intet svar« (null): appen spørger så selv, og læseren ser den aldrig.
 import { parseFolgesvendPath } from './nav';
 
 export type TidligtSvar = { data: unknown; error: null };
@@ -38,9 +38,9 @@ function maaskeLogin(): boolean {
 
 export function begynd(): void {
   const { personId } = parseFolgesvendPath(window.location.pathname, window.location.search);
-  if (!personId || maaskeLogin()) return;
-  kreds = { id: personId, svar: klient.rpc('public_person_kreds', { p_person_id: personId }) };
-  version = klient.rpc('narrative_record_contract_version', {});
+  if (!personId) return;
+  if (!maaskeLogin()) kreds = { id: personId, svar: klient.rpc('public_person_kreds', { p_person_id: personId }) };
+  version = klient.rpc('narrative_record_contract_version', {}); // ens for alle, så den hentes også ved et login
 }
 
 /** Svaret for personen, højst én gang. Spørges der om en anden, er det forældet. */

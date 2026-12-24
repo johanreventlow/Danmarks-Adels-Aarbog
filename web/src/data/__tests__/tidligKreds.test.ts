@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// #622 trin 4, opgave 11: startfilen beder om personens kreds, før appen er landet. Kun på en personside og kun uden tegn på et login; svaret gives
+// #622 trin 4, opgave 11: startfilen beder om personens kreds, før appen er landet. Kun på en personside og kun uden tegn på et login (biografiens kontraktversion
+// er ens for alle og hentes altid); svaret gives
 // højst én gang, og en fejl giver »intet svar«, så appen spørger selv. Opdigtede data.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -35,22 +36,24 @@ describe('hvornår der spørges', () => {
     expect([t.tag('1'), t.tagVersion()]).toEqual([null, null]);
   });
 
-  test.each(['sb-test-auth-token', 'sb-test-auth-token.0', 'sb-test-auth-token-code-verifier'])('gemt login (%s): intet kald', (noegle) => {
+  test.each(['sb-test-auth-token', 'sb-test-auth-token.0', 'sb-test-auth-token-code-verifier'])('gemt login (%s): kun kontraktversionen, med den offentlige nøgle', (noegle) => {
     window.localStorage.setItem('andet', 'x');
     window.localStorage.setItem(noegle, 'opdigtet');
     paa('/person/1');
-    expect(kaldt()).toEqual([]);
+    expect(kaldt()).toEqual(['rpc/narrative_record_contract_version']);
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ headers: { Authorization: 'Bearer test-attrap' } });
+    expect(t.tag('1')).toBeNull();
   });
 
   test.each(['/person/1#access_token=opdigtet&type=magiclink', '/person/1#type=recovery&access_token=opdigtet', '/person/1?code=opdigtet', '/person/1?x=1&code=opdigtet'])('loginsvar i adressen (%s): intet kald', (adresse) => {
     paa(adresse);
-    expect(kaldt()).toEqual([]);
+    expect(kaldt()).toEqual(['rpc/narrative_record_contract_version']);
   });
 
-  test('localStorage kan ikke læses: intet kald, og startfilen fortsætter', () => {
+  test('localStorage kan ikke læses: personen hentes ikke, og startfilen fortsætter', () => {
     vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new DOMException('spærret', 'SecurityError'); });
     expect(() => paa('/person/1')).not.toThrow();
-    expect(kaldt()).toEqual([]);
+    expect(kaldt()).toEqual(['rpc/narrative_record_contract_version']);
   });
 
   test('andre nøgler i localStorage er ikke et login', () => {
