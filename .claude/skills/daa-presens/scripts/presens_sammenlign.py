@@ -325,6 +325,11 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
                 ident[m["id"]] = i
                 medl[i].append(m)
                 next(g for g in grunde if g["node"] == m["id"]).update(identitet=i, regel="ENKENS_MAND")
+        elif not h:
+            # kilderne kan være et år uenige om vielsen; det afgør et menneske
+            naer = {(m["id"], ident[a]) for m in medl[j] for a, b, d in par if ident[b] == ident.get(m.get("partner_til"))
+                    and ident[a] in navngivet and _aarsafstand(m.get("viet"), d) == 1 and ok(ident[a], m)}
+            mulige += [{"node": n, "identitet": i, "hvorfor": "ENKENS_VIELSE_NAER"} for n, i in sorted(naer)]
     return ident, grunde, mulige
 
 
@@ -465,10 +470,11 @@ def sammenlign(udgaver: list[tuple[str, list[dict]]], ident: dict[str, int], sla
                 if g is None:
                     r["udfald"] = "nyt"
                 elif n is None:
-                    if g["udgave"] != set_sidst[i] or not any(x["navn"] for x in ns):
+                    i_prosa = navn == prosa_udgave and k in ("stilling", "titel", "foedsel_sogn")
+                    if (g["udgave"] != set_sidst[i] and not i_prosa) or not any(x["navn"] for x in ns):
                         continue        # bortfaldet er allerede meldt, eller listen nævner ham kun som enkens afdøde mand
                     r["udfald"] = "ikke_genfundet"
-                    if navn == prosa_udgave and k in ("stilling", "titel", "foedsel_sogn"):
+                    if i_prosa:         # stamtavlen spørges altid, også om det, en senere liste udelod
                         r["udfald"], r["nuance"] = _i_prosa(k, g, ns)
                 else:
                     r["udfald"], r["nuance"] = bedoem(k, g["v"], n["v"])

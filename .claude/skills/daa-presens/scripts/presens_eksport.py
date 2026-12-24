@@ -73,6 +73,8 @@ def eksport(res: dict, ident: dict[str, int] | None = None, stamtavle: str = "da
     for node, i in (ident or {}).items():
         if node.startswith(stamtavle + "#"):
             kendt.setdefault(i, node)
+    aabent = _ord(" ".join(maskér(p["tekst"]).replace(UDELADT, " ") for p in res["poster"]))
+    naboer = {x for p in res["poster"] for x in _bopaelsord(p)} - aabent
     poster, relationer = [], []
     for p in res["poster"]:
         tekst = maskér(p["tekst"])
@@ -105,7 +107,7 @@ def eksport(res: dict, ident: dict[str, int] | None = None, stamtavle: str = "da
             i = (ident or {}).get(q["noegle"])
             q["foreslaaet_samme_som"] = kendt.get(i)
         poster.append({"record_key": p["id"], "adresse": p["adresse"], "pdfside": p["pdfside"], "tekstlinje": p["tekstlinje"],
-                       "tekst": tekst, "trykfejl": _uden_bopael(p.get("trykfejl"), p), "rettelser": _uden_bopael(p.get("feltrettelser"), p),
+                       "tekst": tekst, "trykfejl": _uden_bopael(p.get("trykfejl"), p, naboer), "rettelser": _uden_bopael(p.get("feltrettelser"), p, naboer),
                        "personer": personer})
     noegler = {q["noegle"] for p in poster for q in p["personer"]}
     if any(r["til"] and r["til"] not in noegler for r in relationer):
@@ -135,15 +137,22 @@ def _bopaelsord(p: dict) -> set[str]:
     return _ord(" ".join(re.findall(r"\[([^\[\]]*)\]", p["tekst"]) + _tekster(p.get("bopael") or [])))
 
 
-def _uden_bopael(rettelser: list | None, p: dict) -> list:
-    """En rettelse, der kan røre bopælen, udelades helt; hellere en tabt note end en halv adresse."""
+def _roerer(ord_: set[str], v) -> bool:
+    """Også bøjet (»Prøvevejens«), spatieret (»P r ø v e v e j«) og som led i et længere ord."""
+    t = re.sub(r"[\W_]+", "", str(v).lower())
+    return any(x in t for x in ord_)
+
+
+def _uden_bopael(rettelser: list | None, p: dict, naboer: set[str] = frozenset()) -> list:
+    """En rettelse, der kan røre bopælen, udelades helt; hellere en tabt note end en halv adresse.  `naboer` er ord, der i hele
+    listen kun står i adresser."""
     bo = _bopaele(p)
     ud = []
     for x in rettelser or []:
         if str(x.get("felt", "")).startswith("bopael"):
             continue
         dele = [_glat(str(v)) for k, v in x.items() if k not in ("felt", "grund") and v]
-        if _ord(" ".join(str(v) for k, v in x.items() if k != "felt")) & _bopaelsord(p):
+        if any(_roerer(_bopaelsord(p) | naboer, v) for k, v in x.items() if k != "felt"):
             continue
         if any("[" in d or "]" in d or any(d in m or m in d for m in bo) for d in dele) or any(m in _glat(str(x.get("grund"))) for m in bo):
             continue
@@ -157,7 +166,7 @@ def _kontrol(res: dict, ud: dict) -> None:
         egne = [r for r in ud["relationer"] if r["fra"] == p["id"]]
         vaerdier = [_glat(v) for v in _tekster([q["personer"], q["trykfejl"], q["rettelser"], egne, q["tekst"].replace(UDELADT, "")])]
         lukkede = _bopaelsord(p) - _ord(q["tekst"].replace(UDELADT, " "))
-        if lukkede & _ord(" ".join(_tekster([q["personer"], q["trykfejl"], q["rettelser"], egne]))):
+        if any(_roerer(lukkede, v) for v in _tekster([q["personer"], q["trykfejl"], q["rettelser"], egne])):
             raise EksportFejl(f"BOPAEL_I_EKSPORTEN:{p['id']}")
         aaben = _glat(q["tekst"].replace(UDELADT, ""))
         for m in _bopaele(p):

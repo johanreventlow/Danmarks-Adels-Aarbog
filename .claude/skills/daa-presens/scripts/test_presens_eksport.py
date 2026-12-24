@@ -137,3 +137,20 @@ def test_enkens_mand_eksporteres_med_sin_doedsdato():
     assert mand["uden_navn"] and mand["levende_pr_udgave"] is False and mand["koen"] == "mand"
     assert [(x["type"], x["date_min"], x["grundlag"]) for x in mand["paastande"]] == [("død", "1990-03-03", "ordret")]
     assert ud["relationer"][0]["til"] == mand["noegle"]
+
+
+@pytest.mark.parametrize("tekst", ["flyttede fra Hemmeligs hus", "nu Andenstads borger", "bor i A n d e n s t a d"])
+def test_bopael_i_boejet_eller_spatieret_form_fanges(tekst):
+    ud, = pe.eksport(liste(post(trykfejl=[{"trykt": tekst, "rettet": "x", "grund": "x"}])))["poster"]
+    assert ud["trykfejl"] == []
+    ud, = pe.eksport(liste(post(feltrettelser=[{"felt": "navn", "vaerdi": "x", "grund": tekst}])))["poster"]
+    assert ud["rettelser"] == []
+    with pytest.raises(pe.EksportFejl, match="BOPAEL_I_EKSPORTEN"):
+        pe.eksport(liste(post(oevrigt=[tekst])))
+
+
+def test_nabopostens_adresse_i_en_rettelse_udelades():
+    nabo = post(2, tekst="Børge Prøve, * 2. jan. 1950 i Prøveby, smed. [Fjernager 7, Prøveby].", bopael=["Fjernager 7", "Prøveby"])
+    f = [{"trykt": "Fjernagr", "rettet": "Fjernager", "grund": "x"}, {"trykt": "Prøvby", "rettet": "Prøveby", "grund": "x"}]
+    ud = pe.eksport(liste(post(trykfejl=f), nabo))["poster"][0]
+    assert [x["rettet"] for x in ud["trykfejl"]] == ["Prøveby"]      # et sted, der også er trykt åbent, er ikke en adresse

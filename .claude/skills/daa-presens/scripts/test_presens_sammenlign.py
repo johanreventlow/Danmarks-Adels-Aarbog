@@ -305,3 +305,19 @@ def test_enkens_mand_maa_ogsaa_staa_som_far_i_samme_udgave():
 def test_ny_hustru_uden_foedselsdato_er_ikke_den_gamle():
     ident, *_ = koer(_gift("A", ("Clara Holm", "1951-03-03", "1975-05-05")), _gift("B", ("Clara Vang", None, "1990-06-06")))
     assert ident["A#1/v1"] != ident["B#1/v1"]
+
+
+def test_enkens_vielse_med_et_aars_forskel_vises_som_muligt_traef():
+    ident, _, _, mulige = koer(_enke("A", "1976-05-05"), _gift("B", ("Clara Holm", "1951-03-03", "1975-05-05")))
+    assert ident["A#1/v1"] != ident["B#1"]
+    assert [(m["node"], m["identitet"], m["hvorfor"]) for m in mulige] == [("A#1/v1", ident["B#1"], "ENKENS_VIELSE_NAER")]
+
+
+def test_sognet_fra_en_aeldre_liste_slaas_op_i_stamtavlens_prosa():
+    def y(udg, sogn, **kw):
+        n = node(udg, 2, "Børge", "1960-01-02", **kw)
+        n["foedsel"] = n["foedsel"] | {"sogn": sogn}
+        return n
+    _, r, *_ = koer([y("A", "Prøve K.")], [y("B", None)], [y("C", None, prosa="Døbt i Prøve Kirke.")], prosa="C")
+    assert [x[0] for x in udfald(r, "foedsel_sogn")] == ["B", "C"]      # meldt væk i B, og alligevel holdt op mod C
+    assert udfald(r, "foedsel_sogn")[1][1] == "bekraeftet"
