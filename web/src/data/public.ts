@@ -233,7 +233,7 @@ export function fetchEstateInfo(estateId: string): Promise<EstateInfo> {
 export async function resolveOrgEstateNames(orgIds: number[], estIds: number[]): Promise<{ org: Map<string, string>; estate: Map<string, string>; estateIkkeGods: Set<string> }> {
   const [orgs, ests] = await Promise.all([
     orgIds.length ? supabase.from('organisation').select('id,navn').in('id', orgIds) : Promise.resolve({ data: [] as { id: number; navn: string | null }[], error: null }),
-    estIds.length ? supabase.from('estate').select('id,navn,slags').in('id', estIds) : Promise.resolve({ data: [] as { id: number; navn: string | null; slags?: string | null }[], error: null }),
+    estIds.length ? supabase.from('estate').select('id,navn,slags').in('id', estIds) : Promise.resolve({ data: [] as { id: number; navn: string | null; slags: string | null }[], error: null }),
   ]);
   const estRows = orThrow(ests, 'resolveOrgEstateNames/estate') ?? [];
   return {
