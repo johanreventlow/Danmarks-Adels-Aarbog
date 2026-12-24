@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP on
--- Redaktion etape 2 (#552): tilbagerulning af blokken redaktion-etape2. Bringer funktionerne tilbage til fe9be2c5 (prods SQL før
+-- Redaktion etape 2 (#552): tilbagerulning af blokken redaktion-etape2. Bringer funktionerne tilbage til 6207b77d (prods SQL før
 -- blokken): 4 erstattede funktioner får basens krop, indstillinger og rettigheder (1 af dem med sin gamle signatur), og 2
 -- nye funktioner fjernes. Ingen data ændres.
 --

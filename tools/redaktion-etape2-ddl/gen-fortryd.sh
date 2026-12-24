@@ -13,7 +13,7 @@
 # roller fra maskinen eller tidspunkter, så den er ens hver gang.
 set -euo pipefail
 export LC_ALL=C
-PROD_SQL=fe9be2c5     # det commit, hvis SQL er i prod; skrives kun i filens tekst
+PROD_SQL=6207b77d     # det commit, hvis SQL er i prod; skrives kun i filens tekst
 
 foer=${1:?foer-base}
 efter=${2:?efter-base}

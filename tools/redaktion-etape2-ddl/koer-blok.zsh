@@ -32,11 +32,11 @@ setopt NO_XTRACE
 umask 077
 zmodload zsh/datetime
 
-PROD_SQL=fe9be2c5    # det commit, hvis SQL er i prod; skiftes sammen med de andre filer (runbookens afsnit 7)
+PROD_SQL=6207b77d    # det commit, hvis SQL er i prod; skiftes sammen med de andre filer (runbookens afsnit 7)
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=bfd0fe123c0481b0935c0d4182441bb4b15bdddf1389eb494aca4f2b80ff79bb
-SHA_FOER=4cfc0507677930243fa35f90e8614654c7a97cf2072c09f492619a9f4c3b8c99
-SHA_FORTRYD=5cd8aa98e196d9d02cb31dc7dee95d50a93b1f8f815f89cd20cbb75d23e7b1d6
+SHA_FOER=a16bd794e09cf3934a4ea50adef92a1f72a2893e38d7fac4529e7d0a1d1ad922
+SHA_FORTRYD=3bdd1a745ba6ded1859ec1330ee2c77652e488eeaa7e790df1d380de03819081
 SHA_ENHEDER=0c8a04cd03a6912cb3f4f2744e0327492e50086c18e139ffc4f6615abb24ea89
 SHA_HISTORIK=b9be60905c8518152076c673321448e1ef4ff629f7b2b5a7a03800a8a38d0191
 SHA_MAAL=c49321c9c4832eb34f8943bb99dae280bad27f83880bb313ab4d35473ceb39f3

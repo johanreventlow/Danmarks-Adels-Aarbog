@@ -18,7 +18,7 @@
 -- skal ses her og ikke først under udrulningen. Værdierne er enhedens egne.
 -- PROD_SQL er det commit, hvis SQL er i prod. Alle md5 nedenfor er dets.
 \set ON_ERROR_STOP on
-\set PROD_SQL fe9be2c5
+\set PROD_SQL 6207b77d
 DO $e2_foer$
 DECLARE v_findes int; v_afvig text;
 BEGIN

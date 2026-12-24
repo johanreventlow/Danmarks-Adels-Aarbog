@@ -14,7 +14,7 @@
 #   · <præfiks>_i prods base, hvor blokken import-maaling er rullet tilbage.
 #   _b og _p kan bruges som inddata til tools/redaktion-etape2-ddl/gen-fortryd.sh bagefter.
 set -euo pipefail
-PROD_SQL=fe9be2c5d1c69e617b296feaa759f3a36b407ca2     # det commit, hvis SQL er i prod (efter 23/12 §112, import-maaling)
+PROD_SQL=6207b77deac0c486829cd7ab87d2c41568165e36     # det commit, hvis SQL er i prod (efter 23/12 §113, slaegt-samlet-622)
 
 name=${1:?database-praefiks}
 fail() { echo "REDAKTION_ETAPE2_UPGRADE_FAIL: $1" >&2; exit 1; }
