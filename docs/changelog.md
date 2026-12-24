@@ -10,6 +10,25 @@ Intet er ændret i prod, og importen er ikke startet. Læsere og redaktører mæ
 - Projektejerens svar gives på én samlet side (»klik-arket«), også om køn. Et forslag, ingen har godkendt, kan ikke bruges i prod.
 - Finder importen ikke det sted i bogen, hvor børnene nævnes, stopper den nu, før hovedgodkendelsen låses.
 
+## 2026-12-24 — Forsiden og slægtssiden vises hurtigere (#622 trin 6)
+
+- Første blad på forsiden vises efter 4,1 s mod 5,6 s, og slægtssidens indledning efter 1,8 s mod 2,3 s (lokalt byg med prods data, telefon med langsomt net,
+  median af 5). »Er vi i familie?« og personsiden er uændrede.
+- Forsidens færdigpakkede fil er 141 kB mod 324: den bærer kun de biografier, datoer og hændelser, som bladene kan vise de nærmeste dage. Bladene
+  er de samme.
+- Sidens første kald sendes, så snart appens fil er hentet, og slægtssidens indledning helt fra start.
+- Logoet fylder 8 kB mod 36.
+- Slægtssiden henter våbentegningen i den størrelse, den vises i (26 kB mod 130), så feedet under den begynder tidligere. Billeder i feedet, på våbensiden,
+  besiddelserne og personsiden hentes først, når læseren nærmer sig dem; våbensiden henter 1,0 MB mod 1,45, når den åbnes.
+- Besiddelsens tekst og billeder hentes igen, når læseren logger ind eller ud på siden. Før blev de stående fra den tidligere læser.
+
+## 2026-12-24 — Præsenslister kan læses, kobles og sammenlignes (#883)
+
+Seks præsenslister for Reventlow (1997-2014) er læst, delt op og holdt op mod hinanden og mod stamtavlen 2018-20. Alle 114 personer blev genfundet, og
+96 % af datoerne stemmer. Syv forskelle venter på projektejeren. Der er tre nye værktøjer i `/daa-presens`. Intet er importeret, og databasen er ikke
+ændret: importvejen kan endnu ikke skrive om nulevende eller om personer, vi allerede har. Der er et udkast til en løsning
+([tillægget](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md)).
+
 ## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
 
 Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-historik.md).
