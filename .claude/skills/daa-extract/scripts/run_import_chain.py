@@ -1072,7 +1072,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
 
 # --- 7b L1b Task 20h: dispositionerne, afledt af L1b's afgørelsespakke (delt af kæden og byg_godkendelse_input.py) -----------------------
 DISP_KORT = "kort"
-PRAEDIKATER = ("hovedpost", "aegteskab", "klausul")
+PRAEDIKATER = ("hovedpost", "aegteskab", "klausul", "vielse_konfidens")
 #: Et barn og en forælder, der kun er parret af navne i teksten (ingen børneklausul): familien kan ikke skrives med det par (B37r). Redaktørens
 #: eneste svar lader barnet blive oprettet uden forælderled; leddet laves i Redaktionen bagefter (rapportens `opgaver`).
 NAVNEPAR_KORT = "navnepar"
@@ -1094,6 +1094,9 @@ def disposition_element(praedikat: str, noegle: str, valg: str) -> dict:
         g = {"art": "aegteskab", "noegle": noegle, **({"valg": "familie", "grund": None} if valg == "familie"
                                                       else {"valg": "disposition", "grund": valg})}
         n = {"art": "aegteskab", "noegle": noegle}
+    elif praedikat == "vielse_konfidens":
+        g = {"art": "vielse_konfidens", "noegle": noegle, "valg": valg, "grund": None}
+        n = {"art": "vielse_konfidens", "noegle": noegle}
     else:
         m = KLAUSUL_VALG_RE.fullmatch(valg)
         if m is None:
@@ -1181,10 +1184,11 @@ def dispositioner_fra_afgoerelser(pakke: dict, kp: dict, eksport: "dict | None")
         _krav(a["input_sha256"] == input_sha256(DISP_KORT, {"art": p, "noegle": k}), "BYG_INPUT_DISPOSITION_FORAELDET",
               f"{hvor}: input_sha256 er ikke kortets")
         _krav(eksport is None or {"hovedpost": k in records, "klausul": k in occurrences,
-                                  "aegteskab": VIELSE_RE.fullmatch(k) is not None}[p],
+                                  **dict.fromkeys(("aegteskab", "vielse_konfidens"), VIELSE_RE.fullmatch(k) is not None)}[p],
               "BYG_INPUT_DISPOSITION_UKENDT_NOEGLE",
-              f"{hvor}: " + ("nøglen har ikke formen <uuid>#<hex64> (om en vielse med nøglen findes, tjekkes ikke)" if p == "aegteskab"
+              f"{hvor}: " + ("nøglen har ikke formen <uuid>#<hex64> (om en vielse med nøglen findes, tjekkes ikke)" if p in ("aegteskab", "vielse_konfidens")
                              else "nøglen findes ikke i krydstjekkets eksport"))
+        _krav(p != "vielse_konfidens" or bool(kp.get("valg")), "BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: profilen har ikke valgt en ældre udgaves regler")
         try:
             ud.append(disposition_element(p, k, a["valg"]))
         except ValueError as fejl:
@@ -2038,14 +2042,14 @@ class _Rygrad:
         aegtefaelle = lambda n: "#" in n and n.split("#", 1)[0] in poster  # noqa: E731
         findes = {"identitet": lambda n: n in personer or aegtefaelle(n), "koen": lambda n: n in personer or aegtefaelle(n), "doedskort_aegtefaelle": aegtefaelle,
                   "doedskort": {d["noegle"].get("record_key") for d in data["doedsgrundlag"]}.__contains__, "slaegt": {x["record_key"] for x in data["slaegt"]}.__contains__,
-                  "hovedpost": poster.__contains__, "klausul": kendt["forekomster"].__contains__, "aegteskab": vielser.__contains__,
+                  "hovedpost": poster.__contains__, "klausul": kendt["forekomster"].__contains__, "aegteskab": vielser.__contains__, "vielse_konfidens": vielser.__contains__,
                   NAVNEPAR_KORT: (lambda n: True) if navnepar is None else {f"{x['barn']}:{x['foraelder']}" for x in navnepar}.__contains__}
         svar = svar_i_pakken(self.pakke_a)
         stillet = {k["noegle"].get("record_key", k["noegle"].get("persona_key")) for k in data["kort"]}   # et kort, udvælgeren selv har stillet
         ukendte = []
         for hvad, n, _ in svar:
             if n not in stillet and not findes[hvad](n):
-                nu = sorted(v for v in vielser if hvad == "aegteskab" and v.split("#")[0] == n.split("#")[0])
+                nu = sorted(v for v in vielser if hvad in ("aegteskab", "vielse_konfidens") and v.split("#")[0] == n.split("#")[0])
                 ukendte.append(f"{hvad} {vis_noegle(n)}" + (f" (vielsen har nu nøglen {nu[0]})" if nu else ""))
         _krav(not ukendte, "KAEDE_SVAR_UKENDT_NOEGLE", f"{len(ukendte)} svar i afgørelsespakken har ingen modpart i importen og ville ikke få virkning: "
               f"{'; '.join(ukendte[:3])}; ret nøglen, eller fjern svaret")
@@ -2063,12 +2067,13 @@ class _Rygrad:
         ikke_oprettet = {d["noegle"] for d in raekker if d["art"] == "hovedpost" and d["vaerdi"] == {"grund": "ikke_oprettet"}}
         disponeret = {d["noegle"] for d in raekker if d["art"] == "aegteskab" and d["vaerdi"].get("valg") == "disposition"}
         svar = svar_i_pakken(self.pakke_a)
-        ja = {n for hvad, n, valg in svar if hvad == "aegteskab" and valg == "familie"}
+        ja = {n for hvad, n, valg in svar if (hvad == "aegteskab" and valg == "familie") or hvad == "vielse_konfidens"}
         valgt = {n for hvad, n, valg in svar if hvad == "identitet" and valg != kg.OPRET_IKKE}
         for v in data.get("noegler", {}).get("vielser", []):
             post = next((x for x in v["poster"] if x in ikke_oprettet), None)
             hvorfor = f"posten {post} er ikke_oprettet" if post is not None else "vielsen er disponeret"
-            _krav(post is None or v["noegle"] not in ja, "KAEDE_SVAR_MODSIGES", f"aegteskab {v['noegle']} er besvaret »familie«, men {hvorfor}; ret det ene svar")
+            _krav((post is None and v["noegle"] not in disponeret) or v["noegle"] not in ja, "KAEDE_SVAR_MODSIGES",
+                  f"aegteskab {v['noegle']} er besvaret »familie« (eller har fået en konfidens), men {hvorfor}; ret det ene svar")
             ramt = [a for a in v["aegtefaeller"] if a in valgt] if post is not None or v["noegle"] in disponeret else []
             _krav(not ramt, "KAEDE_SVAR_MODSIGES", f"identitet {', '.join(ramt)}: ægtefællen er besvaret med en person, men {hvorfor} "
                   f"(aegteskab {v['noegle']}); vælg opret_ikke, fjern svaret, eller ret dispositionen")

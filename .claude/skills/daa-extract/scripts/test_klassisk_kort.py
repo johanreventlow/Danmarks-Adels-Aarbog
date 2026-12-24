@@ -180,6 +180,13 @@ def test_arkets_mappe_har_intet_om_de_udelukkede(tmp_path):
     assert privat.stat().st_mode & 0o777 == 0o700 and not any(x in kilder for x in ("Bodil", "Asger", "Marine", "nonne"))
     with pytest.raises(ka.ArkFejl, match="ARK_FINDES"):
         ka.skriv_ark(mappe, _kilder(["I-2"]))
+    # Et ark uden skjulte poster har sin kildefil i arkets mappe; et ark, der skjuler, må aldrig lægges oveni.
+    gammel = tmp_path / "gammel"
+    ka.skriv_ark(gammel, _kilder())
+    assert (gammel / "ark-kilder.json").is_file()
+    with pytest.raises(ka.ArkFejl, match="ARK_MAPPE_HAR_KILDER"):
+        ka.skriv_ark(gammel, _kilder(["I-2"]))
+    assert not (tmp_path / "gammel-privat").exists()
 
 
 def _liste(tmp_path, *udelukkede, antal=None):
@@ -308,3 +315,43 @@ def test_navnereglen_foelger_kildens_form():
     # Nyere regler finder ikke navnet i den ældre form; arket bruger den regel, rækkefilen bærer.
     assert "Ægtefællens navn: »Anna Beate Prøve«" not in ark_v3.render_sheet(rows)
     assert "Ægtefællens navn: »Anna Beate Prøve«" in ark_v3.render_sheet({**rows, "vielsesform": "klassisk"})
+
+
+# --- en vielses konfidens -----------------------------------------------------------------------------------------------------
+
+VIELSE = OBS + "#" + "7" * 64
+
+
+def _konfidenspakke(valg, art="vielse_konfidens"):
+    profil = {"profile_id": "p", "profile_sha256": "a" * 64}
+    return {"profiles": [profil], "afgoerelser": [{"art": "kort", "noegle": {"record_key": VIELSE, "praedikat": art, "klasse": "disposition"}, "valg": valg,
+                                                   "profile_id": "p", "input_sha256": ric.input_sha256("kort", {"art": art, "noegle": VIELSE})}]}, profil
+
+
+@pytest.mark.parametrize("konfidens", ["sandsynlig", "formodet"])
+def test_en_vielses_konfidens_kommer_fra_pakken(konfidens):
+    pakke, kp = _konfidenspakke(konfidens)
+    e, = ric.dispositioner_fra_afgoerelser(pakke, {**kp, "valg": VALG}, None)
+    raekke = bim.byg_disposition(e, None, {})
+    assert raekke == {"art": "vielse_konfidens", "noegle": VIELSE, "vaerdi": {"konfidens": konfidens}}
+    assert bim.byg_import_godkendelse("a" * 64, "b" * 64, [], [raekke])["dispositioner"] == [raekke]
+    assert ric.svar_i_pakken(pakke) == [("vielse_konfidens", VIELSE, konfidens)]
+    with pytest.raises(ric.KaedeFejl, match="ældre udgaves regler"):   # den nuværende database kender ikke arten
+        ric.dispositioner_fra_afgoerelser(pakke, kp, None)
+
+
+@pytest.mark.parametrize("konfidens", ["sikker", "omstridt", "familie", ""])
+def test_andre_konfidenser_afvises(konfidens):
+    pakke, kp = _konfidenspakke(konfidens)
+    with pytest.raises(ric.KaedeFejl, match="BYG_INPUT_DISPOSITION_UGYLDIG"):
+        ric.dispositioner_fra_afgoerelser(pakke, {**kp, "valg": VALG}, None)
+
+
+def test_konfidens_paa_en_fravalgt_vielse_er_en_modstrid():
+    r = object.__new__(ric._Rygrad)
+    r.pakke_a, _ = _konfidenspakke("formodet")
+    data = {"noegler": {"vielser": [{"noegle": VIELSE, "poster": ["I-1"], "aegtefaeller": []}]}}
+    r.tjek_modsigelser(data, [])
+    for d in ({"art": "aegteskab", "noegle": VIELSE, "vaerdi": {"valg": "disposition", "grund": "nn"}}, {"art": "hovedpost", "noegle": "I-1", "vaerdi": {"grund": "ikke_oprettet"}}):
+        with pytest.raises(ric.KaedeFejl, match="KAEDE_SVAR_MODSIGES"):
+            r.tjek_modsigelser(data, [d])

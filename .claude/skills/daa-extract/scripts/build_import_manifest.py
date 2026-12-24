@@ -1181,18 +1181,22 @@ DISPOSITION_AEGTESKAB_GRUNDE = ("nn", "uden_navn", "ikke_oprettet", "prod_person
 def byg_disposition(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
     """En række til afgørelsespakkens `dispositioner` (art, noegle, vaerdi), ikke en payload: dispositionerne skrives kun af
     import_godkendelse (B2, B22, B36a; ingen dispositionswriter). Grundlaget er `{art, noegle, valg, grund}`:
+    vielse_konfidens -> `{"konfidens": sandsynlig|formodet}` (grund None; kun databasen til ældre udgaver kender den);
     hovedpost -> `{"grund": ikke_oprettet|prod_person}` (valg skal være None); aegteskab -> `{"valg":"familie"}` (grund None) eller
     `{"valg":"disposition","grund": nn|uden_navn|ikke_oprettet|prod_person|hovedpost_ikke_oprettet}`. Nøglen er hverken et tal eller et
     uuid (4a-reglen). Registreres i kæden i Task 20.
     """
     g = element["grundlag"]
     _noegle_felter_lukket(g, {"art", "noegle", "valg", "grund"}, "grundlaget")
-    _grundlag_krav(g["art"] in ("hovedpost", "aegteskab"), "art er ugyldig")
+    _grundlag_krav(g["art"] in ("hovedpost", "aegteskab", "vielse_konfidens"), "art er ugyldig")
     _grundlag_krav(_tekst_ren(g["noegle"]) and re.fullmatch(r"([+-]?[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
                                                                 g["noegle"].strip(), re.IGNORECASE) is None, "noegle er ugyldig")
     if g["art"] == "hovedpost":
         _grundlag_krav(g["valg"] is None and g["grund"] in DISPOSITION_HOVEDPOST_GRUNDE, "hovedpostens grund er ugyldig")
         vaerdi = {"grund": g["grund"]}
+    elif g["art"] == "vielse_konfidens":
+        _grundlag_krav(g["valg"] in VIELSE_KONFIDENSER and g["grund"] is None and VIELSE_NOEGLE_RE.fullmatch(g["noegle"]) is not None, "vielsens konfidens er ugyldig")
+        vaerdi = {"konfidens": g["valg"]}
     elif g["valg"] == "familie":
         _grundlag_krav(g["grund"] is None, "en familie har ingen grund")
         vaerdi = {"valg": "familie"}
@@ -1202,6 +1206,8 @@ def byg_disposition(element: dict, afgoerelse: dict | None, profil: dict) -> dic
     return {"art": g["art"], "noegle": g["noegle"], "vaerdi": vaerdi}
 
 
+#: En vielse, bogen eller redaktøren er usikker på. »Sikker« er standarden og skrives ikke.
+VIELSE_KONFIDENSER = ("sandsynlig", "formodet")
 DISPOSITION_KLAUSUL_GRUNDE = ("ikke_aegteskab", "overset_godkendt")
 
 
@@ -1231,7 +1237,7 @@ FAMILY_REF_RE = re.compile(r"^family_create:[0-9a-f]{64}$")
 IDENTITET_REGEL = "import-klynge-v1"
 IDENTITET_GRUNDLAG = ("ny_person", "klynge", "kort_samme")
 DISPOSITION_ARTER = ("slaegt", "identitet", "hovedpost", "aegteskab", "prod_person", "uden_familie", "foraeldre_par",
-                     "doedsgrundlag")
+                     "doedsgrundlag", "vielse_konfidens")
 _TAL_ELLER_UUID = re.compile(r"[+-]?[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 #: R's sikre heltalsgrænse (apply_reimport_helpers.R reimport_json_safe_max): et større id mister præcision i jsonlite.
 R_HELTAL_MAKS = 9_007_199_254_740_991
@@ -1284,6 +1290,8 @@ def _disposition_ren(d: Any) -> dict:
         krav(set(v) == {"input_sha256", "klausuler", "konfidens", "kuld"} and _hex(v["input_sha256"])
              and v["konfidens"] in ("sikker", "sandsynlig", "formodet") and (v["kuld"] is None or isinstance(v["kuld"], str))
              and isinstance(k, list) and 1 <= len(k) <= 20, "forældreparrets form er ugyldig")
+    elif art == "vielse_konfidens":
+        krav(VIELSE_NOEGLE_RE.fullmatch(noegle) is not None and set(v) == {"konfidens"} and v["konfidens"] in VIELSE_KONFIDENSER, "vielsens konfidens er ugyldig")
     elif art == "doedsgrundlag":
         krav(set(v) == {"valg", "grundlag_sha256"} and v["valg"] in ("afdoed", KAN_LEVE) and _hex(v["grundlag_sha256"]), "dødskortets form er ugyldig")
     elif art == "slaegt":

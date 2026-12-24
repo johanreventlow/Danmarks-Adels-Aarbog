@@ -638,14 +638,19 @@ DO $test$
 DECLARE s jsonb; v_imp uuid; v_g text:='IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG'; v_ok jsonb; p jsonb; v_a bigint; v_b bigint; v_d bigint; v_pers jsonb; x text;
 BEGIN
   s:=pg_temp.pf_scenarie(1,0,false,pg_temp.fm_extra()); v_imp:=(s->>'import')::uuid; v_ok:='{"konfidens":"sandsynlig"}';
-  -- Formen er lukket, nøglen er en vielse, og vielsen skal selv blive til en familie.
+  -- Formen er lukket, nøglen er en vielse i importens kilde, og vielsen må ikke være fravalgt.
   FOREACH x IN ARRAY ARRAY['{"konfidens":"sikker"}','{"konfidens":"omstridt"}','{"konfidens":null}','{}','{"konfidens":"sandsynlig","grund":"x"}'] LOOP
     PERFORM pg_temp.ko_godkend(s,'ukendt_vaerdi_afvises '||x,jsonb_build_array(pg_temp.ko_raekke(s,'fm-a#1',x::jsonb)),v_g);
   END LOOP;
-  PERFORM pg_temp.ko_godkend(s,'uden_vielse_afvises',jsonb_build_array(pg_temp.ko_raekke(s,'fm-v#1',v_ok)),v_g);
+  PERFORM pg_temp.ko_godkend(s,'ukendt_vielse_afvises',jsonb_build_array(jsonb_set(pg_temp.ko_raekke(s,'fm-a#1',v_ok),'{noegle}',
+    to_jsonb(split_part(s#>>'{records,fm-a#1,noegle}','#',1)||'#'||repeat('0',64)))),v_g);
   PERFORM pg_temp.ko_godkend(s,'vielse_uden_familie_afvises',jsonb_build_array(pg_temp.ko_raekke(s,'fm-n#1',v_ok)),v_g);
   PERFORM pg_temp.ko_godkend(s,'fremmed_noegle_afvises',jsonb_build_array(jsonb_set(pg_temp.ko_raekke(s,'fm-a#1',v_ok),'{noegle}','"klausul:x"')),v_g);
-  PERFORM pg_temp.ko_godkend(s,'ko-ok',jsonb_build_array(pg_temp.ko_raekke(s,'fm-a#1',v_ok),pg_temp.ko_raekke(s,'fm-p#1','{"konfidens":"formodet"}')));
+  PERFORM pg_temp.ko_godkend(s,'ko-ok',jsonb_build_array(pg_temp.ko_raekke(s,'fm-a#1',v_ok),pg_temp.ko_raekke(s,'fm-p#1','{"konfidens":"formodet"}'),
+    pg_temp.ko_raekke(s,'fm-v#1',v_ok)));
+  -- fm-v#1 har intet svar endnu; »ja« kommer i tillægget, og konfidensen står klar til den familie.
+  PERFORM pg_temp.kl_tjek('konfidens_foer_tillaegget',private.import_vielse_konfidens(v_imp,s#>>'{records,fm-v#1,noegle}')='sandsynlig'
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab' AND noegle=s#>>'{records,fm-v#1,noegle}'));
 
   v_pers:=pg_temp.fk_personer(s,'ko-s5',ARRAY['fm-c1','fm-c2','fm-c5','fm-a','fm-d','fm-p']);
   INSERT INTO private.source_persona_identity(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)

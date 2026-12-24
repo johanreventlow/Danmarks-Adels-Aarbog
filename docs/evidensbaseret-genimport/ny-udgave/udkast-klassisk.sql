@@ -499,13 +499,26 @@ ALTER TABLE private.creation_import_disposition ADD CONSTRAINT creation_import_d
 SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
 $q$NOT IN ('slaegt','identitet','hovedpost','aegteskab','prod_person','uden_familie','foraeldre_par','doedsgrundlag')$q$,
 $q$NOT IN ('slaegt','identitet','hovedpost','aegteskab','prod_person','uden_familie','foraeldre_par','doedsgrundlag','vielse_konfidens')$q$);
+-- Vielsen skal findes i importens kilde og må ikke være fravalgt i samme godkendelse. »Ja« til vielsen kræves ikke her: importen skriver det først i
+-- tillægget, når ægtefællen er afgjort. Siger tillægget nej, bliver der ingen familie, og konfidensen har ingen virkning.
+CREATE FUNCTION private.vielse_konfidens_ok(p_source_id bigint,p_disposition jsonb,p_dispositioner jsonb) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT coalesce(p_disposition->'vaerdi' IN ('{"konfidens":"sandsynlig"}'::jsonb,'{"konfidens":"formodet"}'::jsonb)
+    AND EXISTS (SELECT 1 FROM private.interpretation_current ic
+                 WHERE ic.interpretation_key=CASE WHEN p_disposition->>'noegle' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{64}$'
+                                                  THEN split_part(p_disposition->>'noegle','#',1)::uuid END
+                   AND ic.source_id=p_source_id AND ic.predicate='relation.marriage' AND ic.status IN ('proposed','accepted')
+                   AND private.import_vielse_noegle(ic.id)=p_disposition->>'noegle')
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_dispositioner) x WHERE x->>'art'='aegteskab' AND x->>'noegle'=p_disposition->>'noegle'
+                      AND x->'vaerdi'<>'{"valg":"familie"}'::jsonb),false)
+$$;
+REVOKE ALL ON FUNCTION private.vielse_konfidens_ok(bigint,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
 $q$      IF (v_disposition->>'art'='foraeldre_par' AND private.foraeldre_par_vaerdi_ok(v_disposition->'vaerdi') IS NOT TRUE)
 $q$,
 $q$      IF (v_disposition->>'art'='foraeldre_par' AND private.foraeldre_par_vaerdi_ok(v_disposition->'vaerdi') IS NOT TRUE)
          OR (v_disposition->>'art'='vielse_konfidens'
-          AND (v_disposition->'vaerdi' NOT IN ('{"konfidens":"sandsynlig"}'::jsonb,'{"konfidens":"formodet"}'::jsonb)
-            OR NOT (p_payload->'dispositioner') @> jsonb_build_array(jsonb_build_object('art','aegteskab','noegle',v_disposition->'noegle','vaerdi','{"valg":"familie"}'::jsonb))))
+          AND NOT private.vielse_konfidens_ok(v_import.source_id,v_disposition,p_payload->'dispositioner'))
 $q$);
 
 CREATE FUNCTION private.import_vielse_konfidens(p_import_id uuid,p_vielse_noegle text) RETURNS text
