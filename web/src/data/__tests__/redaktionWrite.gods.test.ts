@@ -85,7 +85,7 @@ describe('tilfoejEjerforhold (byejendom-ejerforhold)', () => {
 describe('beskeder efter slutreviewet af etape 2b (#552)', () => {
   it('fortryd af et tilføjet forhold, der siden er rettet: hvad man gør i stedet, uden id', () => {
     const raa = 'Relation 13 har evidens og kan ikke slettes direkte';
-    const tekst = 'Den er rettet siden. Fortryd rettelsen først, eller brug Fjern på siden.';
+    const tekst = 'Den er rettet siden. Fortryd rettelsen først, eller fjern den i stedet for at fortryde.';
     expect(oversaetFejl(raa)).toBe(tekst);
     expect(fortrydFejlTekst({ message: raa, code: 'P0001' })).toBe(tekst);
   });
