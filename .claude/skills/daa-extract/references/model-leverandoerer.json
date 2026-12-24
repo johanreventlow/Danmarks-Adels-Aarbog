@@ -14,7 +14,7 @@
       "liste_sha256": "a90f519ca476b6b6e324d20d7f5de65c67b5f5c28d1da5903886c0de1919fd33",
       "antal_tilladte": 1381,
       "antal_udelukkede": 0,
-      "koersel_godkendt": null
+      "koersel_godkendt": {"dato": "2026-12-24", "manifester": ["d30833600474f5ddca03e77d997453fa5afab20df53d58063ed809373f865c4e", "c569a1323b1f9a7cd53f82dc2f2581cbb04446bcd068b56bbed332d8661fa54b"]}
     }
   }
 }
