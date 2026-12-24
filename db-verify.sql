@@ -13784,7 +13784,7 @@ BEGIN
     ('public_person_bio_source_versions(bigint[])'), ('public_person_bio_source_versions_v2(bigint[])'),
     ('public_person_facts(bigint[])'), ('public_person_koordinater_for(bigint[])'), ('public_person_kreds(bigint)'),
     ('public_person_source_coordinates()'),
-    ('public_person_source_coordinates_samlet()'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
+    ('public_person_source_coordinates_samlet()'), ('public_slaegt_familier()'), ('public_slaegt_personer()'), ('side_trykt(citation)'), ('slaegtsnavn_normaliser(text)'),
     ('slaegtsnavn_suffiks_match(text, text)'), ('source_trykt_side(bigint, text)')),
   forventet(l) AS (
     SELECT r||':'||fn FROM begge, (VALUES ('anon'), ('authenticated')) v(r)
@@ -17082,6 +17082,44 @@ BEGIN
   RAISE NOTICE 'OK: import-maaling — parrets form, børneklausulens opslag og den gældende binding er på plads og lukkede';
 END $verify_import_maaling$;
 -- END-VERIFY import-maaling
+
+-- BEGIN-VERIFY slaegt-samlet-622
+-- ===== Hele slægten i to kald (#622 trin 4, del C) =====
+-- Læser kun. Indholdet bevises på opdigtede data i tests/sql/test-person-kreds-622.sh.
+DO $verify_slaegt_samlet_622$
+DECLARE v_navn text; v_f regprocedure; v_p jsonb; v_m jsonb;
+BEGIN
+  FOREACH v_navn IN ARRAY ARRAY['public.public_slaegt_personer()','public.public_slaegt_familier()'] LOOP
+    v_f:=to_regprocedure(v_navn);
+    IF v_f IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: slaegt-samlet-622 — % mangler',v_navn; END IF;
+    IF NOT (SELECT p.provolatile='s' AND NOT p.prosecdef AND p.proconfig IS NOT DISTINCT FROM CASE WHEN v_navn LIKE '%familier%'
+                     THEN ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan'] ELSE ARRAY['search_path=pg_catalog'] END
+              FROM pg_proc p WHERE p.oid=v_f) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegt-samlet-622 — % skal være STABLE, SECURITY INVOKER og have sine faste indstillinger',v_navn;
+    END IF;
+    -- Funktionen har ingen egen synlighedsregel; tabellernes regler afgør hver række.
+    IF (SELECT prosrc ~* 'private\.|_offentlig|current_rolle|narrative' FROM pg_proc WHERE oid=v_f) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegt-samlet-622 — % må kun læse tabeller, kalderen selv kan læse',v_navn;
+    END IF;
+    IF (SELECT string_agg(coalesce(r.rolname,'PUBLIC'),',' ORDER BY r.rolname) FROM pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE p.oid=v_f AND a.grantee<>p.proowner) IS DISTINCT FROM 'anon,authenticated' THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: slaegt-samlet-622 — % skal kunne kaldes af anon og authenticated og ingen andre',v_navn;
+    END IF;
+  END LOOP;
+  -- Som gæst, uden en redaktørs id fra sessionen: præcis de personer og familierækker, tabellerne viser.
+  PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claims','',true);
+  SET LOCAL ROLE anon;
+  v_p:=public.public_slaegt_personer(); v_m:=public.public_slaegt_familier();
+  IF (v_p->>'version')::int IS DISTINCT FROM 1 OR (v_m->>'version')::int IS DISTINCT FROM 1
+     OR ARRAY(SELECT (x->>'id')::bigint FROM jsonb_array_elements(v_p->'personer') x ORDER BY 1) IS DISTINCT FROM ARRAY(SELECT id FROM public.person ORDER BY 1)
+     OR (SELECT count(*) FROM jsonb_array_elements(v_m->'familiemedlemmer')) IS DISTINCT FROM (SELECT count(*) FROM public.family_member) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: slaegt-samlet-622 — gæstens svar er ikke tabellernes rækker';
+  END IF;
+  RESET ROLE;
+  RAISE NOTICE 'OK: slaegt-samlet-622 — de to kald læser som kalderen og giver gæsten tabellernes rækker';
+END
+$verify_slaegt_samlet_622$;
+-- END-VERIFY slaegt-samlet-622
 
 -- BEGIN-VERIFY redaktion-etape2
 -- Redaktion etape 2 (#552, blok redaktion-etape2). Kun katalog; ingen data læses eller skrives. red_edit_oplysning findes i præcis

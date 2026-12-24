@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24 — Databasen kan give hele slægten i to kald (#622 trin 4, del C)
+
+- To nye funktioner, `public_slaegt_personer()` og `public_slaegt_familier()`, giver de rækker, som »Er vi i familie?«, søgningen og stamtræet i dag
+  henter side for side. I prod, se [§113](database-current-state.md). Læserne mærker først noget, når hjemmesiden tager dem i brug.
+- En gæst får præcis de samme rækker som før; det er prøvet række for række i prod under udrulningen.
+
 ## 2026-12-23 — Importen af nye slægter finder bogens børn (7b)
 
 Databaseændring (PR #864): blokken `import-maaling`, i prod 2026-12-23 (`docs/database-current-state.md` §112). Læsere og redaktører mærker intet.

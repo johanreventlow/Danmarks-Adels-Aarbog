@@ -81948,6 +81948,65 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END import-maaling
 
+-- BEGIN slaegt-samlet-622
+-- Hele slægten i to kald (#622 trin 4, del C). To nye funktioner; ingen eksisterende funktion eller politik og ingen data røres. Kroppene er
+-- de endelige fra schema.sql. Kan køres igen.
+-- Hele slægten i to kald (#622 trin 4, del C). Design: docs/superpowers/specs/2026-12-23-samlet-hentning-622-design.md, felter og regler:
+-- docs/superpowers/plans/2026-12-23-samlet-hentning-622.md, »Aftalen mellem database og klient«.
+-- De rækker, loadModel (web/src/data/model.ts) ellers henter side for side: samme kolonner, samme filtre, samme orden. SECURITY INVOKER: tabellernes
+-- egne regler afgør hver række. force_generic_plan: ellers står id-listerne som konstanter i de første planer på en forbindelse, og hele fact
+-- gennemgås med synlighedsreglen på hver række.
+CREATE OR REPLACE FUNCTION public.public_slaegt_personer()
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+  SELECT jsonb_build_object('version',1,'personer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]') FROM (
+    SELECT p.id,p.visning_navn,p.visning_fuldt_navn,p.visning_foedt,p.visning_doed,p.visning_floruit,p.visning_titel,p.koen,p.privat,p.levende
+      FROM public.person p) x))
+$$;
+
+CREATE OR REPLACE FUNCTION public.public_slaegt_familier()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog SET plan_cache_mode=force_generic_plan AS $$
+DECLARE
+  v_art text; v_fakta jsonb; v_konklusioner jsonb; v_fakta_ids bigint[]; v_paastand_ids bigint[]; v_evidens jsonb:='{}';
+BEGIN
+  -- Fakta → afklaret konklusion → valgt påstand, som i public_person_kreds.
+  FOREACH v_art IN ARRAY ARRAY['skilsmisser','foedenavne','adelsnavne','foraeldre_ukendt'] LOOP
+    SELECT array_agg(f.id),jsonb_agg(jsonb_build_object('id',f.id,'subjekt_id',f.subjekt_id) ORDER BY f.id) INTO v_fakta_ids,v_fakta
+      FROM public.fact f
+     WHERE f.subjekt_type=CASE v_art WHEN 'skilsmisser' THEN 'family' WHEN 'adelsnavne' THEN 'lineage' ELSE 'person' END
+       AND f.faktatype=CASE v_art WHEN 'skilsmisser' THEN 'skilsmisse' WHEN 'foedenavne' THEN 'fødenavn' WHEN 'adelsnavne' THEN 'adelsnavn'
+                                  ELSE 'forældre_ukendt' END;
+    SELECT array_agg(c.valgt_assertion_id),
+           jsonb_agg(jsonb_build_object('target_id',c.target_id,'valgt_assertion_id',c.valgt_assertion_id)
+                     ||CASE v_art WHEN 'skilsmisser' THEN jsonb_build_object('status',c.status) ELSE '{}' END ORDER BY c.id)
+      INTO v_paastand_ids,v_konklusioner
+      FROM public.conclusion c WHERE c.target_type='fact' AND c.status='afklaret' AND c.target_id=ANY(v_fakta_ids);
+    v_evidens:=v_evidens||jsonb_build_object(v_art,jsonb_build_object(
+      'fakta',coalesce(v_fakta,'[]'),'konklusioner',coalesce(v_konklusioner,'[]'),
+      'paastande',(SELECT coalesce(jsonb_agg(CASE v_art
+             WHEN 'skilsmisser' THEN jsonb_build_object('id',a.id,'date_min',a.date_min,'date_max',a.date_max)
+             ELSE jsonb_build_object('id',a.id,'vaerdi_tekst',a.vaerdi_tekst) END ORDER BY a.id),'[]')
+           FROM public.assertion a WHERE a.id=ANY(v_paastand_ids)))
+      ||CASE v_art WHEN 'foraeldre_ukendt' THEN jsonb_build_object('henvisninger',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+             'assertion_id',t.assertion_id,'citat_tekst',t.citat_tekst,'source_id',t.source_id,'side_trykt',public.side_trykt(t),
+             'source',(SELECT jsonb_build_object('udgave',s.udgave,'titel',s.titel) FROM public.source s WHERE s.id=t.source_id)) ORDER BY t.id),'[]')
+           FROM public.citation t WHERE t.assertion_id=ANY(v_paastand_ids))) ELSE '{}' END);
+  END LOOP;
+  RETURN jsonb_build_object(
+    'version',1,
+    'familiemedlemmer',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.family_id,x.person_id,x.rolle),'[]') FROM (
+        SELECT m.family_id,m.person_id,m.rolle,m.ordinal,m.konfidens FROM public.family_member m) x),
+    'samme_som',(SELECT coalesce(jsonb_agg(jsonb_build_object('alias',r.subjekt_id,'canonical',r.objekt_id) ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+         AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type='relation' AND c.target_id=r.id AND c.status='afklaret')),
+    'postmarkeringer',(SELECT coalesce(jsonb_agg(jsonb_build_object('subjekt_id',r.subjekt_id,'objekt_id',r.objekt_id,'rolle',r.rolle) ORDER BY r.id),'[]')
+        FROM public.relation r WHERE r.subjekt_type='person' AND r.objekt_type='person' AND r.rolle IN ('henviser_til','fejlpost_af'))
+  )||v_evidens;
+END $$;
+REVOKE ALL ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_familier() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_familier() TO anon,authenticated;
+NOTIFY pgrst, 'reload schema';
+-- END slaegt-samlet-622
+
 -- BEGIN redaktion-etape2
 -- Redaktion etape 2 (#552, spec 2026-12-22 afsnit 7.3, 7.4 og 7.6). Kroppene er de endelige fra schema.sql, hvor reglerne står.
 -- Ingen data ændres. Kan køres igen. Prod kører blokken alene i én transaktion; indstillingerne nulstilles sidst.
