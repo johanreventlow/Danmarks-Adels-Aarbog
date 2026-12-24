@@ -1,49 +1,36 @@
 // Henter hele slægtens rækker til publikums-web og bygger visningsmodellen af dem (bygModel.ts). Lean udgave af
 // mobile/src/data/load.ts (kun det stamtræ + slægtskabsfinder behøver — ikke Aux/godser/våben).
 import { supabase } from '../supabase';
-import { type RawPostMarkering, buildGeo, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, getAll, godserPaaKortet, estateKanonisk } from '@daa/core';
-import { bygModel, type ForaeldreUkendtRaekker, type ModelMedlemRaekke, type ModelPersonRaekke } from './bygModel';
-import { hentSammeSomKanter, type SammeSomKant } from './sammeSomKanter';
-import { kanGaaOver, medGenforsoeg } from './genforsoeg';
+import { buildGeo, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates, getAll, godserPaaKortet, estateKanonisk } from '@daa/core';
+import { bygModel } from './bygModel';
+import { getAllMedGenforsoeg, tolerant } from './genforsoeg';
+import { hentSlaegtSamlet, type SlaegtRaekker } from './slaegtSamlet';
 import type { AppModel, RawEstate, RawExtId, RawFact, RawLineageContext, RawLineageScheme, RawLineageSchemeEntry, RawLineageSchemeEntryLineage, RawPlace, RawSource } from './types';
-import { fetchLinjeAdelsnavne } from './adelsnavn';
-import { fetchSkilsmisser } from './skilsmisser';
-import { fetchFoedenavne } from './foedenavne';
 import { hentGeoEjerskaber, hentGeoTider } from './geoDatoer';
-
-// getAll til opstartens tolerante kald: ét genforsøg efter 500 ms, hvis fejlen kan gå over (#444 §3).
-const getAllMedGenforsoeg = <T,>(hvad: string, makeQuery: Parameters<typeof getAll<T>>[0]) =>
-  medGenforsoeg(hvad, 500, () => getAll<T>(makeQuery), kanGaaOver);
 
 // childrenOf/parentsOf er flyttet til @daa/core (mobil-paritet, batch 6); re-eksport så web-imports er uændrede.
 export { childrenOf, parentsOf } from '@daa/core';
 // Forældreordenen bor sammen med familiebyggeren i @daa/core (#622); re-eksport af samme grund.
 export { compareParentOrder } from '@daa/core';
 
+// Mangler databasen de to samlede kald, hentes rækkerne fra tabellerne som før. Kun da hentes filen med tabelvejen. MIDLERTIDIGT (#622):
+// tabelvejen fjernes 30 dage efter, at de samlede kald er taget i brug.
+async function hentSlaegt(collapse: boolean): Promise<{ raekker: SlaegtRaekker; ufuldstaendig: boolean }> {
+  const samlet = await hentSlaegtSamlet(supabase);
+  // Uden sammenfoldning (redaktionen) arbejdes der i de rå id'er.
+  if (samlet) return { raekker: collapse ? samlet : { ...samlet, sammeSom: [] }, ufuldstaendig: false };
+  return (await import('./slaegtTabeller')).hentSlaegtFraTabeller({ collapse });
+}
+
 // Returnerer Model med samme_som-alias-map (canonicalIdById) + proveniens (mergedFrom på
 // model.byId) stampet på. collapse: default true; redaktion slår FRA (collapse:false) for at slå
 // navne op på de rå DB-poster (et foldet alias ville ellers mangle i model.byId) — spec §8.
 export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel> {
-  // Start "forældre ukendt"-markerings-hentningen NU, så den overlapper hoved-batchen (dens
-  // facts-probe har ingen data-afhængighed af canonicalIdById — kun buildParentsUnknown i bygModel har).
-  const puRowsP = fetchParentsUnknownRows();
-  // Linjernes adelsnavn (bogens formelle navneform) overlapper ligeledes hoved-batchen; tolerant (tomt ved fejl).
-  const adelsnavneP = fetchLinjeAdelsnavne();
-  // Skilsmisser (null ved fejl = ukendt, fail-closed downstream) overlapper ligeledes hoved-batchen.
-  const skilsmisserP = fetchSkilsmisser();
-  // Fødenavne til statuslinjen (tolerant: tomt ved fejl) overlapper ligeledes hoved-batchen.
-  const foedenavneP = fetchFoedenavne();
-  // Tilbagefaldet for et tolerant kald i hovedbatchen: advar, giv en tom liste og husk, at modellen er ufuldstændig
-  // (#444 §3). Kun fejl, der kan gå over, huskes: mangler tabellen eller rettigheden, ville beskeden stå der altid.
-  let ufuldstaendig = false;
-  const tomtVedFejl = <T,>(besked: string) => (e: unknown): T[] => {
-    console.warn(besked, e);
-    if (kanGaaOver(e)) ufuldstaendig = true;
-    return [];
-  };
-  const [persons, members, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, sameAsEdges, estates, postRows] = await Promise.all([
-    getAll<ModelPersonRaekke>(() => supabase.from('person').select('id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed,visning_floruit,visning_titel,koen,privat,levende').order('id')),
-    getAll<ModelMedlemRaekke>(() => supabase.from('family_member').select('family_id,person_id,rolle,ordinal,konfidens').order('family_id').order('person_id').order('rolle')),
+  // Personer, familier og det, der hører til dem: to samlede kald. Startes først; de små tabeller hentes samtidig.
+  const slaegtP = hentSlaegt(opts?.collapse !== false);
+  const { tomtVedFejl, erUfuldstaendig } = tolerant();
+  const [slaegt, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, estates] = await Promise.all([
+    slaegtP,
     // Linje/nr pr. person (grene) — tolerant: tabellen/kolonnerne kan mangle i ældre baser.
     // Review 15: log ved fejl, så en RLS/drifts-fejl ikke stiltiende ligner "ingen linjer"
     // (graceful degradation bevares, men degraderingen bliver synlig i konsol/telemetri).
@@ -60,31 +47,21 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     getAllMedGenforsoeg<RawLineageSchemeEntryLineage>('lineage_scheme_entry_lineage', () => supabase.from('lineage_scheme_entry_lineage').select('entry_id,lineage_id,relation_kind').order('entry_id').order('lineage_id').order('relation_kind')).catch(tomtVedFejl<RawLineageSchemeEntryLineage>('[loadModel] lineage scheme mapping utilgængelig ikke — bruger kanonisk lineage-kontekst:')),
     // Kilder (trykt værk) — til "Kilde i Aarbogen" pr. person.
     getAllMedGenforsoeg<RawSource>('source', () => supabase.from('source').select('id,slags,titel,udgave,aar,ekstern').order('id')).catch(tomtVedFejl<RawSource>('[loadModel] source utilgængelig — Kilde-i-Aarbogen degraderet:')),
-    // samme_som-kanter (alias → kanonisk) til collapse — kun afklarede (review 37 Y2: kun samme_som-konklusionerne
-    // hentes, og en fejl afviser loadModel efter ét genforsøg pr. kald i stedet for tavst at vise dubletpersoner).
-    // Redaktionen (collapse: false) arbejder i det rå id-rum og henter dem slet ikke.
-    opts?.collapse === false ? Promise.resolve([] as SammeSomKant[]) : hentSammeSomKanter(supabase),
     // estate (godser m. sted) er lille og bruges også af den ikke-geo gods-liste/tæller —
     // hentes eager. place+fact (den tunge geo-kæde, ca. 1.300 place-rækker efter kort spor 2) er UDSKUDT (review 27
     // P3): de hentes først af loadGeo() nedenfor, ved første kort-brug, ikke ved cold-start.
     // godssted_id (kort spor 2): stedet, hvis koordinat godsets nål står på; ellers sognet (sted_id), mærket omtrentlig.
     getAllMedGenforsoeg<RawEstate>('estate', () => supabase.from('estate').select('id,navn,slags,sted_id,godssted_id').order('id')).catch(tomtVedFejl<RawEstate>('[loadModel] estate utilgængelig — ingen godskort:')),
-    // #541: henvisnings- og fejlpost-markeringer (poster med anden post som mål) til foldning/noter; tolerant — fejler
-    // opslaget, vises personerne uden markeringer.
-    getAllMedGenforsoeg<RawPostMarkering>('postmarkeringer', () => supabase.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
-      .catch(tomtVedFejl<RawPostMarkering>('[loadModel] postmarkeringer utilgængelige — ingen foldning:')),
   ]);
 
-  const [foraeldreUkendt, adelsnavne, skilsmisser, foedenavne] = await Promise.all([puRowsP, adelsnavneP, skilsmisserP, foedenavneP]);
   const { model, collapsed, karantaene } = bygModel({
-    persons, members, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, sammeSom: sameAsEdges, postRows,
-    adelsnavne, skilsmisser, foedenavne, foraeldreUkendt,
+    ...slaegt.raekker, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources,
   }, { collapse: opts?.collapse !== false });
   if (karantaene.length) console.warn('[samme_som] karantæne (foldes ikke):', karantaene);
 
   return {
     ...model,
-    ...(ufuldstaendig ? { ufuldstaendig } : {}),
+    ...(slaegt.ufuldstaendig || erUfuldstaendig() ? { ufuldstaendig: true } : {}),
     // Kun her: kun hele slægten kan sige, hvilke grupper der ikke kunne foldes (kredsen kender kun poster omkring én person).
     sammeSomKarantaene: karantaene.flatMap((q) => q.members),
     // Geo-laget er tomt (bygModel) — place+fact hentes ikke ved cold-start. loadGeo() henter dem + bygger den rigtige Geo, kaldt af
@@ -121,35 +98,4 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
       return { geo, fejl };
     },
   };
-}
-
-// Hent de RÅ rækker til "forældre ukendt"-markeringer (faktatype 'forældre_ukendt' + afklaret
-// konklusion + valgt assertions grad + citationens proveniens). Bevidst UDEN canonicalIdById, så
-// den kan startes FØR collapse og overlappe hoved-batchen (buildParentsUnknown kanoniserer bagefter).
-// Kæden er kort-cirkuleret på det (typisk lille/tomme) markerings-sæt. Tolerant — en fejl degraderer
-// til tomme rækker (→ ingen kandidat-ringe), aldrig et brud på stamtræet.
-async function fetchParentsUnknownRows(): Promise<ForaeldreUkendtRaekker> {
-  const empty: ForaeldreUkendtRaekker = { facts: [], conclusions: [], assertions: [], citations: [] };
-  try {
-    const facts = await getAll<ForaeldreUkendtRaekker['facts'][number]>(() =>
-      supabase.from('fact').select('id,subjekt_id').eq('subjekt_type', 'person').eq('faktatype', 'forældre_ukendt').order('id'),
-    );
-    if (!facts.length) return empty;
-    const factIds = facts.map((f) => f.id);
-    const conclusions = await getAll<ForaeldreUkendtRaekker['conclusions'][number]>(() =>
-      supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', factIds).order('id'),
-    );
-    const assertionIds = conclusions.map((c) => c.valgt_assertion_id).filter((v): v is number | string => v != null);
-    if (!assertionIds.length) return { facts, conclusions, assertions: [], citations: [] };
-    const [assertions, citations] = await Promise.all([
-      getAll<ForaeldreUkendtRaekker['assertions'][number]>(() =>
-        supabase.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id')),
-      getAll<ForaeldreUkendtRaekker['citations'][number]>(() =>
-        supabase.from('citation').select('assertion_id,citat_tekst,source_id,side_trykt,source:source_id(udgave,titel)').in('assertion_id', assertionIds).order('id')),
-    ]);
-    return { facts, conclusions, assertions, citations };
-  } catch (e) {
-    console.warn('[loadModel] forældre_ukendt-markeringer utilgængelige — ingen kandidat-ringe:', e);
-    return empty;
-  }
 }
