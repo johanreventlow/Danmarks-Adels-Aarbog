@@ -56,21 +56,15 @@ nummererede begyndelser er sammenlignet med tekstlaget side for side, de ni side
 numrene i flokkene er uden huller. Bogen kan have talt anderledes. Tre dublerede numre er trykfejl i bogen.
 
 **Mulige nulevende.** 60 slægtsmedlemmer: 59 med egen post og én, som bogen kun nævner i en henvisning til en flok, der ikke er trykt. Dertil 3
-ægtefæller uden fødselsår i bogen. Alle 63 regnes for levende og går ikke gennem faktaudtræk; henvisningen til den utrykte flok skal holdes ude af
-udtrækket af forælderens post. Listen ligger kun lokalt (`mulige-nulevende.md`).
+ægtefæller uden fødselsår i bogen. Listen ligger kun lokalt (`mulige-nulevende.md`)
+og skal bruges, når en senere import afgør, hvem der er skjult. De udtrækkes som alle andre (projektejerens beslutning 2026-12-24).
 
 De øvrige 209 poster uden eget fødsels- eller dødsår er alle født senest 1850 efter årstal i posten eller hos forældre og børn.
 
-## 1929 mod DAA 1982-84 (foreløbig)
+## DAA 1982-84
 
-Filen findes ikke i `Årbøger/`, så indholdet er ikke sammenlignet. Det, 1929 i sig selv ikke kan give, er:
-
-- alle født efter 1929, og alt om de 183, bogen regner for nulevende i 1929 (senere vielser, børn og død);
-- en dødsdato for de 63 mulige nulevende. Uden en nyere udgave forbliver de skjult for læserne.
-
-**Foreløbig anbefaling:** brug 1929 som grundlag for den ældre slægt. Den er læst, to af de tre hovedlinjer går op med bogens tal, og hver udgave er sin egen kilde, så 1982-84 kan lægges
-til bagefter uden at lave 1929 om. Vent med at vælge 1982-84 til eller fra, til filen er set; det afgørende er, om den har hele stamtavlen eller kun de
-nyere led.
+Ikke undersøgt. Filen findes ikke i `Årbøger/`, og projektejeren sagde 2026-12-24 nej til at gå videre med den nu. 1929 rummer intet om tiden efter 1929,
+heller ikke hvad der siden skete med de 183, bogen regner for nulevende.
 
 ## Placering i roadmappet
 

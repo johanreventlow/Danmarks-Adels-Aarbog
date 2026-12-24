@@ -15,7 +15,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   læst ([resultat](evidensbaseret-genimport/ahlefeldt-forundersoegelse/README.md)).
 - **Opdelingen er en valgfri form i det fælles værktøj** (`segment_flok.py --form fortloebende`), opkaldt efter opsætningen og ikke efter udgaven.
   Standardformen er uændret. Kun facit- og rettelsesfilen er udgavebundne, som for 1948.
-- **Personer uden kendt død, der kan leve i dag, går ikke gennem faktaudtræk.**
+- **Alle personer i intervallet udtrækkes, også dem uden kendt død** (projektejeren 24/12: bogen er en publiceret kilde og offentligt tilgængelig, og ingen
+  skal springes over, fordi de teoretisk kan være i live). Det erstatter samme dags regel om, at de ikke gik gennem faktaudtræk. Gælder kun PDF
+  499-722 i DAA 1929 og kun Claude. Om en person er levende eller privat ved en senere import, er ikke afgjort her.
 - **Håndhævelse:** `MODEL_TILLADTE_SIDER` i `ocr_forbered.py` (sha256 + sideinterval, fail-closed).
 - **Rammer:** ingen DDL, profilregistrering eller import. Roadmapets aktive mål (7b) er uændret, og Bardenfleth er stadig næste slægt.
 - **Repoet er offentligt:** bogtekst og navne fra stamtavlen ligger kun i den gitignorerede `work_1929_ahlefeldt/`. I repoet står kode, opdigtede
