@@ -5,7 +5,7 @@
 \set QUIET on
 SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='doedsregel' AS g_doedsregel,
        :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav,
-       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform \gset
+       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor \gset
 
 -- ===== profil: hver ny nøgle har én gyldig værdi, og uden dem er alt som før =====
 \if :g_profil
@@ -472,6 +472,127 @@ BEGIN
   UPDATE private.relation_persona_profile SET vielsesform='moderne' WHERE source_id=-24411;
   PERFORM pg_temp.f5b_write(-24411,v_actor,jsonb_build_object('relation-persona:'||(c->>'key'),e));
   RAISE NOTICE 'OK moderne_laeser_det_ikke_som_nummer';
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== mor (D5) =====
+\if :g_mor
+\set mor_eksempler `cat tests/sql/import-kontrol/familie-barn-ordinal.json`
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/tillaeg-hjaelpere.sql
+\ir import-kontrol/klassisk-fixture.sql
+CREATE TEMP TABLE mor_eks(j jsonb) ON COMMIT DROP;
+INSERT INTO mor_eks VALUES (:'mor_eksempler'::jsonb);
+DO $test$
+DECLARE r record; v_a jsonb:='[{"ordinal":1,"valg":"familie","bogens_nummer":null,"navn":"Anna Alfa"},{"ordinal":2,"valg":"familie","bogens_nummer":2,"navn":"Bo v. Beta-Gam"}]';
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('af første Ægteskab med Anna Alfa:',1,'Anna Alfa'),('af 1. Ægteskab m. Bo v. Beta:',1,'Bo v. Beta'),('Børn af andet Ægteskab:',2,NULL),
+    ('af 3. Ægteskab',3,NULL),('af Ægteskab med Anna Alfa:',NULL,NULL),('af umulige Ægteskab:',NULL,NULL),('',NULL,NULL)) x(tekst,nr,navn) LOOP
+    PERFORM pg_temp.kl_tjek('overskrift: '||r.tekst,private.aegteskabsoverskrift(r.tekst)=jsonb_build_object('nummer',r.nr,'navn',r.navn));
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES ('foerste_uden_nummer',v_a,1,'Anna Alfa',1),('andet',v_a,2,'Bo Beta',2),('uden_navn',v_a,2,NULL,2),
+    ('ukendt_nummer_bruger_dagens_regel',v_a,3,NULL,0),('efternavnet_modsiger',v_a,2,'Bo Ceta',0),('fornavn_maa_afvige',v_a,1,'Anne Alfa',1),
+    ('uden_overskrift',v_a,NULL,NULL,0),('vielse_ikke_familie_bruger_dagens_regel',jsonb_set(v_a,'{0,valg}','"disposition"'),1,'Anna Alfa',0),
+    ('to_uden_nummer_er_tvetydigt',jsonb_set(v_a,'{1,bogens_nummer}','null'),1,NULL,0),('to_med_samme_nummer',jsonb_set(v_a,'{0,bogens_nummer}','2'),2,NULL,0),
+    ('eneste_vielse_uden_overskrift',v_a-1,NULL,NULL,1),('eneste_vielse_foerste',v_a-1,1,'Anna Alfa',1),('eneste_vielse_modsagt_af_nummer',v_a-1,2,NULL,0),
+    ('eneste_vielse_modsagt_af_navn',v_a-1,1,'Cia Ceta',0),('ingen_vielser','[]',1,NULL,0),
+    ('bogens_nummer_ikke_raekkefoelgen','[{"ordinal":1,"valg":"familie","bogens_nummer":2},{"ordinal":2,"valg":"familie","bogens_nummer":1}]'::jsonb,1,NULL,2))
+    x(navn,aeg,nr,overskrift,forventet) LOOP
+    PERFORM pg_temp.kl_tjek(r.navn,private.barn_ordinal_af_overskrift(r.aeg::jsonb,r.nr,r.overskrift)=r.forventet);
+  END LOOP;
+  PERFORM pg_temp.kl_tjek('uden_overskrift_er_dagens_regel',NOT EXISTS (SELECT 1 FROM mor_eks g,jsonb_array_elements(g.j) e
+    WHERE private.barn_ordinal_af_overskrift(e->'aegteskaber',NULL,NULL) IS DISTINCT FROM (e->>'forventet')::integer)
+    AND (SELECT jsonb_array_length(j) FROM mor_eks)>=8);
+END $test$;
+
+CREATE FUNCTION pg_temp.mor_barn(p_key text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('key',p_key,'interps','[["person.birth","f. 1730"]]'::jsonb,'gate','ny_person') $$;
+CREATE FUNCTION pg_temp.mor_foraelder(p_key text,p_boern text[],p_x1 jsonb,p_x2 jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('key',p_key,'text','Revle Timmerdug, f. 1700. g. m. Anna Alfa, f. 1702. g. 2° m. Bo Beta, f. 1704. Børn: flere børn.',
+    'klausuler','["Revle Timmerdug, f. 1700.","g. m. Anna Alfa, f. 1702.","g. 2° m. Bo Beta, f. 1704.","Børn: flere børn."]'::jsonb,
+    'interps','[["person.birth","f. 1700"]]'::jsonb,'gate','ny_person',
+    'aeg',jsonb_build_array('{"klausul":1,"raw":"g. m. Anna Alfa, f. 1702.","navn":"Anna Alfa","aar":"f. 1702"}'::jsonb||p_x1,
+                            '{"klausul":2,"raw":"g. 2° m. Bo Beta, f. 1704.","navn":"Bo Beta","aar":"f. 1704"}'::jsonb||p_x2),
+    'par',(SELECT jsonb_agg(jsonb_build_object('barn',b,'klausul',3,'ref','2 børn')) FROM unnest(p_boern) b)) $$;
+CREATE FUNCTION pg_temp.mor_ja(p_s jsonb,p_vielse text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_array(jsonb_build_object('art','aegteskab','noegle',p_s#>>ARRAY['records',p_vielse,'noegle'],'vaerdi','{"valg":"familie"}'::jsonb))
+         ||pg_temp.tx_ny(p_s#>>ARRAY['records',p_vielse,'persona_key']) $$;
+
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; p1 jsonb; p2 jsonb; p0 jsonb; v_f bigint[]; v_ja jsonb:='{"gate":"ny_person","disp":{"valg":"familie"}}'; v_x jsonb; v_fejl text;
+BEGIN
+  PERFORM pg_temp.kl_brug_profil('{"mor_af_overskrift":true}');
+  s:=pg_temp.pf_scenarie(1,0,true,(SELECT jsonb_agg(pg_temp.mor_barn(k)) FROM unnest(ARRAY['mo-b1','mo-b2','mo-b3','mo-b4','mo-s1','mo-t1','mo-u1']) k)
+    ||jsonb_build_array(pg_temp.mor_foraelder('mo-a',ARRAY['mo-b1','mo-b2','mo-b3','mo-b4'],v_ja,v_ja),
+        pg_temp.mor_foraelder('mo-s',ARRAY['mo-s1'],'{}',v_ja),pg_temp.mor_foraelder('mo-t',ARRAY['mo-t1'],'{}',v_ja),
+        pg_temp.mor_foraelder('mo-u',ARRAY['mo-u1'],'{}',v_ja)));
+  v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.kl_overskrift(s,x.b,x.t) FROM (VALUES ('mo-b1','af første Ægteskab med Anna Alfa:'),('mo-b2','af 2. Ægteskab m. Bo Beta:'),('mo-b4','af tredje Ægteskab:'),
+    ('mo-s1','af første Ægteskab med Anna Alfa:'),('mo-t1','af andet Ægteskab med Bo Beta:')) x(b,t);
+  v_pers:=pg_temp.fk_personer(s,'mo-s5',ARRAY['mo-b1','mo-b2','mo-b3','mo-b4','mo-s1','mo-t1','mo-u1','mo-a','mo-s','mo-t','mo-u']);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','mo-s6',jsonb_build_array(pg_temp.ag_create(s,'mo-a#1'),pg_temp.ag_create(s,'mo-a#2'),
+    pg_temp.ag_create(s,'mo-t#2')));
+  p1:=pg_temp.kl_familie(s,'mo-a',1,ARRAY['mo-b1'],3,'mo-a#1'); p2:=pg_temp.kl_familie(s,'mo-a',2,ARRAY['mo-b2'],3,'mo-a#2');
+  p0:=pg_temp.kl_familie(s,'mo-a',0,ARRAY['mo-b3','mo-b4'],3);
+  PERFORM pg_temp.kl_tjek('payloaden_baerer_overskriften',p1#>>'{born,0,overskrift,nummer}'='1' AND p2#>>'{born,0,overskrift,nummer}'='2'
+    AND p0#>'{born,0,overskrift}'='null'::jsonb);
+  -- Overskriften er serverens, ikke payloadens.
+  PERFORM pg_temp.fm_koer(v_imp,'mo-uden-noegle',jsonb_build_array(p1#-'{born,0,overskrift}'),'FAMILY_CREATE_OVERSKRIFT');
+  PERFORM pg_temp.fm_koer(v_imp,'mo-skjult',jsonb_build_array(jsonb_set(p1,'{born,0,overskrift}','null')),'FAMILY_CREATE_OVERSKRIFT');
+  PERFORM pg_temp.fm_koer(v_imp,'fremmed_overskrift_afvises',jsonb_build_array(jsonb_set(p1,'{born,0,overskrift}',p2#>'{born,0,overskrift}')),'FAMILY_CREATE_OVERSKRIFT');
+  PERFORM pg_temp.fm_koer(v_imp,'mo-andet-nummer',jsonb_build_array(jsonb_set(p1,'{born,0,overskrift,nummer}','2')),'FAMILY_CREATE_OVERSKRIFT');
+  PERFORM pg_temp.fm_koer(v_imp,'mo-form',jsonb_build_array(jsonb_set(p1,'{born,0,overskrift}','{"nummer":1}')),'FAMILY_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fm_koer(v_imp,'barn_i_forkert_familie_afvises',jsonb_build_array(pg_temp.kl_familie(s,'mo-a',2,ARRAY['mo-b1'],3,'mo-a#2')),'FAMILY_CREATE_BARN_FAMILIE');
+  PERFORM pg_temp.fm_koer(v_imp,'mo-foerste-uden-mor',jsonb_build_array(pg_temp.kl_familie(s,'mo-a',0,ARRAY['mo-b1','mo-b3'],3)),'FAMILY_CREATE_BARN_FAMILIE');
+  PERFORM pg_temp.fm_koer(v_imp,'mo-uden-overskrift-i-aegteskab',jsonb_build_array(pg_temp.kl_familie(s,'mo-a',1,ARRAY['mo-b3'],3,'mo-a#1')),'FAMILY_CREATE_BARN_FAMILIE');
+  -- Én henvisning, tre familier: hver mor får sine egne børn.
+  PERFORM pg_temp.fm_koer(v_imp,'mo-familier',jsonb_build_array(p1,p2,p0));
+  v_f:=ARRAY[pg_temp.fm_familie(v_imp,pg_temp.fm_element(p1)),pg_temp.fm_familie(v_imp,pg_temp.fm_element(p2)),pg_temp.fm_familie(v_imp,pg_temp.fm_element(p0))];
+  PERFORM pg_temp.kl_tjek('boern_af_begge_aegteskaber',(SELECT array_agg(person_id) FROM public.family_member WHERE family_id=v_f[1] AND rolle='barn')=ARRAY[(v_pers->>'mo-b1')::bigint]
+    AND (SELECT array_agg(person_id) FROM public.family_member WHERE family_id=v_f[2] AND rolle='barn')=ARRAY[(v_pers->>'mo-b2')::bigint]
+    AND EXISTS (SELECT 1 FROM public.family_member m JOIN private.source_persona_identity i ON i.canonical_person_id=m.person_id
+      WHERE m.family_id=v_f[2] AND m.rolle='partner' AND m.ordinal=2 AND i.source_persona_id=(s#>>'{records,mo-a#2,persona}')::uuid));
+  PERFORM pg_temp.kl_tjek('overskrift_mangler_bruger_dagens_regel',(SELECT count(*) FROM public.family_member WHERE family_id=v_f[3] AND rolle='barn')=2
+    AND (SELECT count(*) FROM public.family_member WHERE family_id=v_f[3] AND rolle='partner')=1);
+  PERFORM pg_temp.kl_tjek('kilden_vises_pr_familie',(SELECT count(*)=3 AND bool_and(private.relation_binding_state_sha256(ic.id) IS NOT NULL)
+      AND sum(jsonb_array_length(ic.value->'boern'))=4 FROM private.interpretation_current ic
+     WHERE ic.predicate='relation.child' AND ic.status='accepted' AND (ic.decision_evidence->>'family_id')::bigint=ANY(v_f)));
+  PERFORM pg_temp.kl_tjek('fortolkningen_har_dagens_form',NOT EXISTS (SELECT 1 FROM private.interpretation_current ic,jsonb_array_elements(ic.value->'boern') b
+     WHERE (ic.decision_evidence->>'family_id')::bigint=ANY(v_f) AND b ? 'overskrift'));
+  -- Et sent »ja« til den første vielse. mo-s1 hører til den og er allerede skrevet uden mor; mo-t1 hører til den anden.
+  PERFORM pg_temp.fm_koer(v_imp,'mo-s-familie',jsonb_build_array(pg_temp.kl_familie(s,'mo-s',0,ARRAY['mo-s1'],3)));
+  PERFORM pg_temp.fm_koer(v_imp,'mo-t-familie',jsonb_build_array(pg_temp.kl_familie(s,'mo-t',2,ARRAY['mo-t1'],3,'mo-t#2')));
+  BEGIN PERFORM pg_temp.tx_tillaeg(s,'mo-s-ja',1,pg_temp.mor_ja(s,'mo-s#1')); EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
+  PERFORM pg_temp.kl_tjek('sent_ja_flytter_ikke_barn',v_fejl IS NOT DISTINCT FROM 'IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET');
+  v_x:=pg_temp.tx_tillaeg(s,'mo-t-ja',1,pg_temp.mor_ja(s,'mo-t#1'));
+  PERFORM pg_temp.kl_tjek('sent_ja_uden_flytning_godtages',v_x->>'status'='tillaeg_oprettet');
+  v_x:=pg_temp.tx_tillaeg(s,'mo-u-ja',1,pg_temp.mor_ja(s,'mo-u#1'));
+  PERFORM pg_temp.kl_tjek('ja_foer_familien_godtages',v_x->>'status'='tillaeg_oprettet');
+END $test$;
+ROLLBACK;
+
+-- Uden profilvalget: nøglen er ukendt, og børn af flere ægteskaber lægges som hidtil uden mor.
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/klassisk-fixture.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_ja jsonb:='{"gate":"ny_person","disp":{"valg":"familie"}}'; p jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(1,0,true,'[{"key":"mo-b1","interps":[["person.birth","f. 1730"]],"gate":"ny_person"}]'::jsonb||jsonb_build_array(
+    '{"key":"mo-a","text":"Revle Timmerdug, f. 1700. g. m. Anna Alfa, f. 1702. g. 2° m. Bo Beta, f. 1704. Børn: et.","klausuler":["Revle Timmerdug, f. 1700.","g. m. Anna Alfa, f. 1702.","g. 2° m. Bo Beta, f. 1704.","Børn: et."],
+      "interps":[["person.birth","f. 1700"]],"gate":"ny_person","par":[{"barn":"mo-b1","klausul":3,"ref":"Søn"}]}'::jsonb
+    ||jsonb_build_object('aeg',jsonb_build_array('{"klausul":1,"raw":"g. m. Anna Alfa, f. 1702.","navn":"Anna Alfa","aar":"f. 1702"}'::jsonb||v_ja,'{"klausul":2,"raw":"g. 2° m. Bo Beta, f. 1704.","navn":"Bo Beta","aar":"f. 1704"}'::jsonb||v_ja))));
+  v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.kl_overskrift(s,'mo-b1','af første Ægteskab med Anna Alfa:');
+  PERFORM pg_temp.fk_personer(s,'mo-s5',ARRAY['mo-b1','mo-a']);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','mo-s6',jsonb_build_array(pg_temp.ag_create(s,'mo-a#1')));
+  PERFORM pg_temp.fm_koer(v_imp,'noeglen_kraever_profilvalget',jsonb_build_array(pg_temp.kl_familie(s,'mo-a',0,ARRAY['mo-b1'],3)),'FAMILY_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fm_koer(v_imp,'mo-gl-aegteskab',jsonb_build_array(pg_temp.fm_payload(s,'mo-a',1,ARRAY['mo-b1'],3,'mo-a#1')),'FAMILY_CREATE_BARN_FAMILIE');
+  p:=pg_temp.fm_payload(s,'mo-a',0,ARRAY['mo-b1'],3);
+  PERFORM pg_temp.fm_koer(v_imp,'mo-gl-uden-mor',jsonb_build_array(p));
+  PERFORM pg_temp.kl_tjek('uden_profilvalg_uaendret',pg_temp.fm_familie(v_imp,pg_temp.fm_element(p)) IS NOT NULL);
 END $test$;
 ROLLBACK;
 \endif

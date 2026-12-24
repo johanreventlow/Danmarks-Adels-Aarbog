@@ -91,3 +91,31 @@ CREATE FUNCTION pg_temp.kl_bekraeft(p_persona uuid) RETURNS void LANGUAGE sql AS
          status,method,extraction_run_id,id,'{"regel":"livskrydstjek-v1","bekraeftet":true}'
     FROM private.interpretation_current WHERE source_persona_id=p_persona AND status='proposed' AND predicate IN ('person.birth','person.death','person.burial')
 $$;
+
+-- Bogens ægteskabsoverskrift over et barns post: observationen og henvisningen i barnets placering, som S4 ville skrive dem.
+CREATE FUNCTION pg_temp.kl_overskrift(p_s jsonb,p_barn text,p_tekst text) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_o private.source_record_occurrence%ROWTYPE; v_occ uuid; v_obs uuid;
+BEGIN
+  SELECT oc.* INTO STRICT v_o FROM private.source_record_occurrence oc WHERE oc.occurrence_key=p_s#>>ARRAY['records',p_barn,'occurrence_key'];
+  INSERT INTO private.source_record_occurrence(rendition_id,occurrence_key,page_from,page_to,char_from,char_to,verbatim_text,physical_fingerprint,
+      structural_fingerprint,extraction_run_id)
+    VALUES (v_o.rendition_id,'aeg-'||v_o.occurrence_key,10,10,500,500+char_length(p_tekst),p_tekst,repeat('9',64),repeat('a',64),v_o.extraction_run_id)
+    RETURNING id INTO v_occ;
+  INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,
+      extraction_method,extraction_run_id)
+    VALUES (v_occ,'header_aegteskab',10,10,500,500+char_length(p_tekst),p_tekst,'clear','fixture',v_o.extraction_run_id) RETURNING id INTO v_obs;
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.source_record_placement_decision SET evidence=evidence||jsonb_build_object('header_ids',jsonb_build_object('aegteskab',v_obs))
+   WHERE placement_id=(p_s#>>ARRAY['records',p_barn,'placement'])::uuid;
+  SET LOCAL session_replication_role=origin;
+  RETURN v_obs;
+END $$;
+
+-- family_create-payloaden (familie-fixture.sql) med hvert barns overskrift, som eksporten ville give den.
+CREATE FUNCTION pg_temp.kl_familie(p_s jsonb,p_forelder text,p_ordinal integer,p_born text[],p_klausul integer,p_spouse text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE p jsonb:=pg_temp.fm_payload(p_s,p_forelder,p_ordinal,p_born,p_klausul,p_spouse);
+BEGIN
+  RETURN jsonb_set(p,'{born}',(SELECT coalesce(jsonb_agg(b||jsonb_build_object('overskrift',private.barn_overskrift(-990061,b->>'record_key')-'navn')
+                                                ORDER BY n),'[]'::jsonb) FROM jsonb_array_elements(p->'born') WITH ORDINALITY x(b,n)));
+END $$;

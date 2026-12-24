@@ -160,7 +160,7 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 
 **Interfaces:**
 - Payloadens børn får med profilvalget nøglen `overskrift` pr. barn: `{"observation_id": uuid, "nummer": int|null}`; observationen er `header_aegteskab` over barnets post.
-- `private.barn_ordinal_af_overskrift(p_aegteskaber jsonb, p_nummer integer) RETURNS integer`: `p_aegteskaber` er `[{"ordinal","valg","bogens_nummer"}]`. Nummer 1 svarer til bogens 1 eller til den ene uden nummer, når en anden har 2. Ikke præcis ét match, eller vielsens valg er ikke `familie`: resultatet af `family_barn_ordinal(p_aegteskaber)`.
+- `private.barn_ordinal_af_overskrift(p_aegteskaber jsonb, p_nummer integer, p_navn text) RETURNS integer`: `p_aegteskaber` er `[{"ordinal","valg","bogens_nummer","navn"}]`. Nummer 1 svarer til bogens 1 eller til den ene uden nummer, når en anden har 2. Efternavnet i overskriften skal stå i ægtefællens navn. Uden nummer: resultatet af `family_barn_ordinal(p_aegteskaber)`. Ikke præcis ét match, eller vielsens valg er ikke `familie`: 0. Serveren læser selv overskriften af barnets placering; payloaden skal svare til den (`FAMILY_CREATE_OVERSKRIFT`).
 - `red_apply_reimport_family_create` kontrollerer hvert barns ordinal for sig med profilvalget; samme `ref` må bruges af flere familier, og hver families fortolkning nævner kun dens egne børn.
 - `import_godkendelse_tillaeg` afviser med `IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET`, når svaret ville ændre ordinal for et barn, der har en skrevet familie.
 

@@ -221,13 +221,15 @@ i en overskrift over børnene, og databasen kan allerede forankre den (`header_a
 
 - Reglen gælder **pr. barn**: en flok kan have børn af begge ægteskaber. Barnets egen overskrift afgør, hvilken vielse det hører til.
 - Overskriftens nummer (»af første/andet/1. Ægteskab«) sammenlignes med **bogens** nummer på forælderens vielser, ikke med deres
-  rækkefølge i udtrækket. Første ægteskab er det uden nummer, når det andet har »2°«. Nævner overskriften et navn, skal det passe.
+  rækkefølge i udtrækket. Første ægteskab er det uden nummer, når det andet har »2°«. Nævner overskriften et navn, skal efternavnet passe;
+  fornavne staves forskelligt.
 - Bogens nummer læses i dag kun efter »g.« eller »gift«. En klassisk søster til `private.relation_book_ordinal` og dens tvilling i Python
   læser også »2° …«. Kontrollen i `write_relation_persona` bruger kildens form.
 - Et sent »ja« til en vielse afvises, når det ville flytte et barn, hvis familie allerede er skrevet. I dag afvises det kun, når vielsen er den eneste.
 - Forælderen får én familie pr. ægteskab. Begge bruger samme henvisning som belæg, men hver families fortolkning nævner kun dens egne
   børn; ellers vises kilden ikke.
-- Mangler overskriften, er der ikke præcis ét match, eller oprettes vielsen ikke, gælder dagens regel, og barnet står på listen.
+- Mangler overskriften, gælder dagens regel. Peger den ikke på præcis én vielse, der oprettes, får barnet ingen mor; heller ikke den eneste
+  kendte, når bogen nævner en anden. Begge slags børn står på listen.
 - Målt på posterne uden for de 6: 5 forældre har både flere ægteskaber og børn, og alle deres børn har en overskrift.
   Ingen af overskrifterne ligger inde i en posts tekst.
 

@@ -344,4 +344,148 @@ $q$    v_book:=CASE WHEN private.kildens_vielsesform(v_batch.source_id)='klassis
                  ELSE private.relation_book_ordinal(v_raw) END;
 $q$);
 
+-- ===== D5 Mor pr. barn ================================================================================================
+-- Har forælderen flere ægteskaber, siger bogens overskrift over barnet, hvilket det er af (»af andet Ægteskab med …«). Overskriften læses af
+-- barnets godkendte placering, aldrig af payloaden, og nummeret holdes op mod bogens egne numre på vielserne, ikke mod rækkefølgen.
+CREATE FUNCTION private.aegteskabsoverskrift(p_tekst text) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
+DECLARE m text[]; v_nr integer;
+  v_ord constant text[]:=ARRAY['første','andet','tredje','fjerde','femte','sjette','syvende','ottende','niende'];
+BEGIN
+  m:=regexp_match(btrim(translate(p_tekst,chr(160)||chr(8239),'  ')),
+    '^(?:[Bb]ørn +)?[Aa]f (?:([[:alpha:]æøåÆØÅ]+|[1-9])[.]? +)?[ÆæÄä]gteskab(?: +(?:med|m[.]) *([^:]+))? *[:.]?$');
+  v_nr:=CASE WHEN m[1] ~ '^[1-9]$' THEN m[1]::integer ELSE array_position(v_ord,lower(m[1])) END;
+  RETURN jsonb_build_object('nummer',v_nr,'navn',CASE WHEN v_nr IS NOT NULL THEN nullif(btrim(m[2]),'') END);
+END $$;
+
+-- Overskriften over en post i kilden: {observation_id, nummer, navn}. NULL, når placeringen ingen ægteskabsoverskrift har, eller når postens
+-- godkendte placeringer ikke er enige om den.
+CREATE FUNCTION private.barn_overskrift(p_source_id bigint,p_record_key text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT CASE WHEN count(DISTINCT o.id)=1 AND bool_and(o.id IS NOT NULL)
+              THEN jsonb_build_object('observation_id',min(o.id::text))||private.aegteskabsoverskrift(min(o.verbatim_text)) END
+    FROM private.source_record r
+    JOIN private.source_record_placement_current pc ON pc.source_record_id=r.id AND pc.decision_status='accepted'
+    LEFT JOIN private.source_observation o ON o.id::text=pc.evidence#>>'{header_ids,aegteskab}' AND o.observation_kind='header_aegteskab'
+   WHERE r.source_id=p_source_id AND r.record_key=p_record_key
+$$;
+
+-- Forælderens ikke-afviste ægteskaber: {ordinal, valg} som family_barn_ordinal bruger dem, plus bogens nummer og ægtefællens navn i bogen.
+-- p_ja er en vielse, der skal regnes som et »ja«, før rækken er skrevet (tillægget).
+CREATE FUNCTION private.foraelder_vielser(p_import_id uuid,p_persona uuid,p_ja text DEFAULT NULL) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',mo.marriage_ordinal,'valg',CASE WHEN n.noegle=p_ja THEN 'familie' ELSE d.vaerdi->>'valg' END,
+           'bogens_nummer',CASE WHEN private.kildens_vielsesform(ic.source_id)='klassisk' THEN private.relation_book_ordinal_klassisk(ic.value->>'raw')
+                                ELSE private.relation_book_ordinal(ic.value->>'raw') END,
+           'navn',(SELECT string_agg(sm.verbatim_text,' ' ORDER BY sm.id) FROM private.interpretation_party_current sp
+                     JOIN private.source_persona_mention pm ON pm.persona_id=sp.source_persona_id AND pm.mention_role='spouse'
+                     JOIN private.source_mention sm ON sm.id=pm.mention_id
+                    WHERE sp.interpretation_key=ic.interpretation_key AND sp.party_role='spouse'))
+         ORDER BY mo.marriage_ordinal),'[]'::jsonb)
+    FROM private.creation_import i
+    JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    JOIN private.interpretation_party_current pr ON pr.party_role='principal' AND pr.source_persona_id=p_persona
+    JOIN private.interpretation_current ic ON ic.interpretation_key=pr.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
+    JOIN LATERAL (SELECT o.occurrence_id FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+                   WHERE io.interpretation_id=ic.id AND io.evidence_role='supporting' AND io.ordinal=1) oc ON true
+    JOIN LATERAL private.relation_marriage_ordinals(oc.occurrence_id) mo ON mo.interpretation_key=ic.interpretation_key
+    CROSS JOIN LATERAL (SELECT private.import_vielse_noegle(ic.id) AS noegle) n
+    LEFT JOIN private.creation_import_disposition d ON d.import_id=i.id AND d.koersel=i.koersel AND d.art='aegteskab' AND d.noegle=n.noegle
+                                                   AND d.pakke_sha256=g.s3_pakke_sha256
+   WHERE i.id=p_import_id
+$$;
+
+-- Barnets familie: vielsen med overskriftens nummer. Nummer 1 er også den ene vielse uden nummer, når en anden har 2, eller når der kun er den.
+-- Nævner overskriften et navn, skal dets sidste ord (efternavnet) stå i ægtefællens navn; fornavne staves forskelligt og prøves ikke. Uden læseligt
+-- nummer gælder dagens regel. Peger overskriften ikke på præcis én vielse, der bliver til en familie, får barnet ingen mor (0): hellere det
+-- end den eneste kendte, når bogen siger en anden.
+CREATE FUNCTION private.barn_ordinal_af_overskrift(p_aegteskaber jsonb,p_nummer integer,p_navn text) RETURNS integer
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  WITH v AS (
+    SELECT x->>'valg' AS valg,(x->>'ordinal')::integer AS ordinal,(x->>'bogens_nummer')::integer AS nr,
+           regexp_split_to_array(lower(coalesce(x->>'navn','')),'[ .,:;()-]+') AS ord
+      FROM jsonb_array_elements(p_aegteskaber) x
+  ), efternavn AS (
+    SELECT (array_agg(w ORDER BY n DESC))[1] AS w FROM regexp_split_to_table(lower(p_navn),'[ .,:;()-]+') WITH ORDINALITY y(w,n) WHERE char_length(w)>=3
+  ), m AS (
+    SELECT v.* FROM v,efternavn e
+     WHERE (v.nr=p_nummer OR (p_nummer=1 AND v.nr IS NULL AND (SELECT count(*) FROM v u WHERE u.nr IS NULL)=1
+                              AND ((SELECT count(*) FROM v u)=1 OR EXISTS (SELECT 1 FROM v u WHERE u.nr=2))))
+       AND (e.w IS NULL OR e.w=ANY(v.ord))
+  )
+  SELECT CASE WHEN p_nummer IS NULL THEN private.family_barn_ordinal(p_aegteskaber)
+              WHEN (SELECT count(*) FROM m)=1 THEN (SELECT CASE WHEN m.valg='familie' THEN m.ordinal ELSE 0 END FROM m)
+              ELSE 0 END
+$$;
+
+-- Ville et »ja« til vielsen flytte et barn, hvis familie importen allerede har skrevet (og ikke fjernet igen)?
+CREATE FUNCTION private.vielse_ja_flytter_barn(p_import_id uuid,p_vielse_noegle text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM private.creation_import i
+      JOIN private.interpretation_party_current pr ON pr.party_role='principal' AND pr.interpretation_key=split_part(p_vielse_noegle,'#',1)::uuid
+      JOIN private.source_persona hp ON hp.id=pr.source_persona_id
+      JOIN private.creation_import_batch cb ON cb.import_id=i.id
+      JOIN private.reimport_event e ON e.batch_id=cb.batch_id AND e.operation='family_create' AND e.payload->>'foraelder_persona_key'=hp.persona_key
+      JOIN private.creation_import_write w ON w.import_id=i.id AND w.tabel='family' AND w.op='INSERT' AND w.element_id=e.element_id
+       AND NOT EXISTS (SELECT 1 FROM private.creation_import_write x WHERE x.import_id=w.import_id AND x.tabel='family' AND x.pk=w.pk AND x.op='DELETE' AND x.id>w.id)
+     CROSS JOIN LATERAL (SELECT private.foraelder_vielser(i.id,hp.id,p_vielse_noegle) AS aeg) a
+     CROSS JOIN LATERAL jsonb_array_elements(e.payload->'born') b
+     CROSS JOIN LATERAL (SELECT private.barn_overskrift(i.source_id,b->>'record_key') AS o) o
+     WHERE i.id=p_import_id
+       AND private.barn_ordinal_af_overskrift(a.aeg,(o.o->>'nummer')::integer,o.o->>'navn') IS DISTINCT FROM (e.payload->>'ordinal')::integer)
+$$;
+REVOKE ALL ON FUNCTION private.aegteskabsoverskrift(text),private.barn_overskrift(bigint,text),private.foraelder_vielser(uuid,uuid,text),
+  private.barn_ordinal_af_overskrift(jsonb,integer,text),private.vielse_ja_flytter_barn(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Payloadens form: et barn må bære nøglen overskrift ({observation_id, nummer} eller null). Om den skal være der, afgør skriveren efter profilen.
+SELECT pg_temp.ret('private.family_create_payload_ok(text,jsonb,bigint)',
+$q$       OR ARRAY(SELECT key FROM jsonb_object_keys(v_b) key ORDER BY key COLLATE "C") IS DISTINCT FROM ARRAY['persona_key','record_key']
+$q$,
+$q$       OR ARRAY(SELECT key FROM jsonb_object_keys(v_b-'overskrift') key ORDER BY key COLLATE "C") IS DISTINCT FROM ARRAY['persona_key','record_key']
+       OR (jsonb_typeof(v_b->'overskrift')<>'null' AND (jsonb_typeof(v_b->'overskrift')<>'object'
+           OR ARRAY(SELECT key FROM jsonb_object_keys(v_b->'overskrift') key ORDER BY key COLLATE "C") IS DISTINCT FROM ARRAY['nummer','observation_id']
+           OR jsonb_typeof(v_b#>'{overskrift,nummer}') NOT IN ('number','null') OR jsonb_typeof(v_b#>'{overskrift,observation_id}')<>'string'))
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_family_create(uuid,text,jsonb)',
+$q$v_barn_ids bigint[]:='{}';
+BEGIN$q$,
+$q$v_barn_ids bigint[]:='{}'; v_mor boolean; v_overskrift jsonb;
+BEGIN$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_family_create(uuid,text,jsonb)',
+$q$  v_pakke:=v_godkendelse.s3_pakke_sha256;
+$q$,
+$q$  v_pakke:=v_godkendelse.s3_pakke_sha256;
+  v_mor:=private.import_har_profilvalg(v_import.id,ARRAY['mor_af_overskrift']);
+  IF NOT v_mor AND EXISTS (SELECT 1 FROM jsonb_array_elements(p_payload->'born') b WHERE b ? 'overskrift') THEN
+    RAISE EXCEPTION 'FAMILY_CREATE_PAYLOAD_UGYLDIG';
+  END IF;
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_family_create(uuid,text,jsonb)',
+$q$    IF private.family_barn_ordinal(v_aegtl) IS DISTINCT FROM v_ordinal THEN RAISE EXCEPTION 'FAMILY_CREATE_BARN_FAMILIE'; END IF;
+$q$,
+$q$    IF v_mor THEN v_aegtl:=private.foraelder_vielser(v_import.id,v_forelder.id);
+    ELSIF private.family_barn_ordinal(v_aegtl) IS DISTINCT FROM v_ordinal THEN RAISE EXCEPTION 'FAMILY_CREATE_BARN_FAMILIE'; END IF;
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_family_create(uuid,text,jsonb)',
+$q$      IF v_barn_person=v_forelder_person OR v_barn_person=ANY(v_alle) THEN RAISE EXCEPTION 'FAMILY_CREATE_BARN_KONFLIKT'; END IF;
+$q$,
+$q$      IF v_barn_person=v_forelder_person OR v_barn_person=ANY(v_alle) THEN RAISE EXCEPTION 'FAMILY_CREATE_BARN_KONFLIKT'; END IF;
+      IF v_mor THEN
+        v_overskrift:=private.barn_overskrift(v_batch.source_id,v_b->>'record_key');
+        IF v_b->'overskrift' IS DISTINCT FROM coalesce(v_overskrift-'navn','null'::jsonb) THEN RAISE EXCEPTION 'FAMILY_CREATE_OVERSKRIFT'; END IF;
+        IF private.barn_ordinal_af_overskrift(v_aegtl,(v_overskrift->>'nummer')::integer,v_overskrift->>'navn') IS DISTINCT FROM v_ordinal THEN
+          RAISE EXCEPTION 'FAMILY_CREATE_BARN_FAMILIE';
+        END IF;
+      END IF;
+$q$);
+SELECT pg_temp.ret('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)',
+$q$        IF v_d->'vaerdi'->>'valg'='familie' AND (SELECT count(*) FROM private.interpretation_party_current pr
+$q$,
+$q$        IF private.import_har_profilvalg(p_import_id,ARRAY['mor_af_overskrift']) THEN
+          IF v_d->'vaerdi'->>'valg'='familie' AND private.vielse_ja_flytter_barn(p_import_id,v_d->>'noegle') THEN
+            RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET';
+          END IF;
+        ELSIF v_d->'vaerdi'->>'valg'='familie' AND (SELECT count(*) FROM private.interpretation_party_current pr
+$q$);
+
 COMMIT;
