@@ -6,23 +6,24 @@ Målt 2026-12-24. Ingen databaseændring. Sag: #883; beslutning: `docs/decisions
 
 ## Resultat
 
-| Udgave | PDF-sider | Poster | Nulevende | Personer i alt | Fundet i stamtavlen 2018-20 |
+| Udgave | PDF-sider | Poster | Nulevende | Personer | Fundet i stamtavlen 2018-20 |
 |---|---|---|---|---|---|
-| 1997-99 | 374-378 | 52 | 39 | 85 | 85 |
-| 2000-02 | 258-261 | 51 | 38 | 83 | 83 |
-| 2003-05 | 310-313 | 50 | 35 | 81 | 81 |
-| 2006-08 | 343-346 | 55 | 48 | 94 | 94 |
-| 2009-11 | 341-345 | 51 | 47 | 87 | 87 |
-| 2012-14 | 358-362 | 54 | 48 | 91 | 91 |
+| 1997-99 | 374-378 | 52 | 39 | 84 | 84 |
+| 2000-02 | 258-261 | 51 | 38 | 82 | 82 |
+| 2003-05 | 310-313 | 50 | 35 | 80 | 80 |
+| 2006-08 | 343-346 | 55 | 48 | 92 | 92 |
+| 2009-11 | 341-345 | 51 | 47 | 85 | 85 |
+| 2012-14 | 358-362 | 54 | 48 | 89 | 89 |
 
-Det er 313 poster og 114 forskellige personer. »Personer i alt« tæller også ægtefæller og forældre, der kun er nævnt i en post,
+Det er 313 poster og 114 forskellige personer. »Personer« tæller også ægtefæller og forældre, der kun er nævnt i en post,
 og den afdøde mand bag »enke 2. juni 1990«, som ikke har noget navn i listen. Han kobles på vielsesåret (9 poster, 3 mænd).
 »Nulevende« gælder, da bogen udkom: 10 af de 39 i 1997-99 og 2 af de 48 i 2012-14 har en dødsdato i en senere kilde.
 
 **Læsning.** Opus og Sonnet læste hver for sig, og PDF'ens tekstlag var tredje vidne. 36 linjer var uens, næsten kun i tegnsætning; tvivlen er afgjort på
 den forstørrede scanning. **Opdeling:** 0 ulæste linjer. Rettelsesfilerne rummer 5 af bogens trykfejl, én post, som bogen har sat under
 den forkerte gren, og én ægtefælles navn og stilling i to udgaver, som værktøjet delte forkert.
-**Familiebånd:** to læsere, der ikke så værktøjets svar, bestemte forælder, kuld og ægtefæller for alle poster og var enige med det i 313 af 313.
+**Familiebånd:** to læsere, der ikke så værktøjets svar, bestemte forælder, kuld og ægtefæller for alle poster. De var enige med
+det om forælder og kuld i 313 af 313 og om ægtefæller i 304; de sidste 9 er enker, hvis mand ikke er nævnt ved navn.
 Alt er lavet af Claude, intet af et menneske.
 
 ## Listerne mod hinanden
@@ -116,8 +117,8 @@ lokalt, har et script talt sider med ordet »slægtled« og slægtens navn, og 7
 |---|---|---|---|---|---|---|
 | 73 | 101 | 77 | 120 | 125 | 125 | 127 |
 
-Tallene er undergrænser: tekstlaget i de tre ældste bind gengiver mange overskrifter forkert, og 14 slægter blev slet ikke fundet
-(bl.a. Ahlefeldt), uden at det er undersøgt hvorfor. Der er altså som regel flere lister at sammenligne for hver slægt, ligesom for Reventlow.
+Tallene er undergrænser, også i 2012-14, hvor registret selv nævner 142: tekstlaget i de tre ældste bind gengiver mange overskrifter forkert, og 14 slægter blev slet ikke fundet
+(bl.a. Ahlefeldt). Det viser scriptets begrænsning, ikke at de mangler i bøgerne. Der er altså som regel flere lister at sammenligne for hver slægt, ligesom for Reventlow.
 
 **Forslag til rækkefølge.** Bardenfleth (1948) og Ahlefeldt er allerede undersøgt som stamtavler og bør tages først. Derefter slægter, hvor det seneste bind
 ligger lokalt og er fra før 1960. Slægter fra før ca. 1920 er sværere: opstillingen er en anden, og der er flere led mellem stamtavlen og listerne.

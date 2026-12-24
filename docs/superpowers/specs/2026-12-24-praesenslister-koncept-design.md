@@ -58,6 +58,7 @@ kun over ældre lister.
   der som gæst: 0 levende.
 - **Børn med, bopæl ikke** (projektejeren 2026-12-24). Eksporten stopper, hvis en del af en bopæl står andre steder end der, hvor den også er trykt.
   Værnet kan kun kende en bopæl, der står i `[ ]`, som bogen skriver den; det gjorde den hver gang i de seks lister.
+  Håndskrevne rettelser skal derfor stadig ses efter.
 - **Livsstatus gættes ikke, og den forældes.** Dødstegn giver »afdød«, en post uden dødstegn »levende, da bogen udkom«. Ægtefæller og forældre uden
   dødstegn er »uoplyst« og skjules som levende. En liste må aldrig gøre en person med kendt død levende: 2 af de 48 »levende« i 2012-14 er siden døde.
 - **Importvejen har mindst fem låse**, der hver især stopper en nulevende: godkendelsen og bindingen kræver begge en offentlig person, bindingen kræver
@@ -68,7 +69,7 @@ kun over ældre lister.
 1. **7b's første import** (aktivt mål, uændret).
 2. **Én spec: »personer uden kendt død i importvejen«.** Dækker mangel 2-4 (med 2a og 3a) i [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste)
    og Bardenfleths mangel 2-5, som overlapper.
-3. **Reventlow 2012-14** som første liste. Alle 91 personer i den findes i stamtavlen 2018-20, som allerede er i databasen, så importen skal ikke oprette nogen. Derefter de fem ældre.
+3. **Reventlow 2012-14** som første liste. Alle 89 personer i den findes i stamtavlen 2018-20, som allerede er i databasen, så importen skal ikke oprette nogen. Derefter de fem ældre.
 4. **Bardenfleth:** stamtavlen 1948 først, så dens lister ovenpå. Listerne kan måske også vise, hvem af de seks mulige nulevende der lever.
    Kræver, at databehandlingen er afklaret (#630).
 
