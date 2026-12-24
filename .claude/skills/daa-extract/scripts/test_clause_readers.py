@@ -76,6 +76,8 @@ ALLOWED = {
     ".claude/skills/daa-extract/scripts/compare_interpretation_proposal_projection.py",
     ".claude/skills/daa-extract/scripts/evidence_contract.py",
     ".claude/skills/daa-extract/scripts/evidence_runner.py",
+    # Indtastningsarket: klausulerne kommer fra kørselsmanifestets ene sæt, og svaret bindes til dets clause_set_sha256.
+    ".claude/skills/daa-extract/scripts/haandark.py",
 }
 
 

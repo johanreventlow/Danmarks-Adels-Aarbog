@@ -47,6 +47,32 @@ Teksten findes ikke i CI, så CI prøver kun reglerne på en opdigtet stamtavle.
 Indledningen (s. 6) har desuden en ældre slægtsfølge på 7 led uden numre. Den er delt op i `poster-indledning.json` (lokalt) og
 skal med som personer. Andre middelalderlige navne i indledningen (s. 4) står uden slægtskab og bliver i teksten.
 
+## Bygget i egne filer (2026-12-24)
+
+Spec: `docs/superpowers/specs/2026-12-24-ny-udgave-bardenfleth-design.md`. Alt er kun prøvet på opdigtede poster; ingen bogtekst er
+sendt til faktaudtræk, og intet er koblet til kæden endnu. Filerne ligger i `.claude/skills/daa-extract/`.
+
+| Trin | Fil | Mangel | Målt på bogen (kun lokalt, uden model) |
+|---|---|---|---|
+| Postnøgler og S1-form | `scripts/flok_s1.py` | 8, 9, 10 | 95 af 95 poster, 95 entydige nøgler, 0 sideafvigelser |
+| Hvem må sendes til hvilken model | `scripts/model_tilladelse.py`, `references/model-leverandoerer.json` | 5 | 90 tilladt, 6 udelukket (inkl. slægtsteksten som én post) |
+| Claude som modelklient | `scripts/claude_runner.py`, `scripts/claude_profil.py` | 6 | ikke kørt |
+| Manifest og kørsel | `scripts/build_claude_manifest.py`, `scripts/run_evidence_claude.py` | 6 | ikke kørt |
+| De 6 i hånden | `scripts/haandark.py` | 2, 6 | ikke kørt |
+| Ægtefællens navn | `scripts/relation_persona_klassisk.py`, `references/klassiske-titler.json` | 16 (specen) | 46 af 52 navne fundet, 6 parkeres til afgørelse, 0 månedsnavne |
+| Krydstjek af død og fødsel | `scripts/livskrydstjek.py` | 5, 6 | kræver et udtræk |
+
+`test_klassisk_ende_til_ende.py` fører en opdigtet stamtavle hele vejen til S3's forslag.
+
+Tre spærringer skal alle være åbne, før en post kan sendes: den står på positivlisten med uændret tekst, listens sha og antal passer med
+`model-leverandoerer.json`, og `koersel_godkendt` har en dato. Den sidste er `null`, til projektejeren har sagt ja. Kommandoerne:
+
+    model_tilladelse.py <tekst> --slaegtskode BF --slug bardenfleth --kilde daa-1948-bardenfleth --indledning <fil> \
+        --segment-facit <facit> --afgoerelser <work>/afgoerelser-liv.json --ud <work>/positivliste.json
+    build_claude_manifest.py --help      # binder S1, S2, positivliste, profil, kode og CLI-version
+    run_evidence_claude.py --help        # kræver manifestets sha i --approved-sha256
+    haandark.py byg|laes --help          # åbn arket i Safari, ikke i en browser, en agent kan læse
+
 ## Mangelliste til importvejen
 
 »Spærrer« betyder, at importen ikke kan gennemføres for alle poster uden en ændring.

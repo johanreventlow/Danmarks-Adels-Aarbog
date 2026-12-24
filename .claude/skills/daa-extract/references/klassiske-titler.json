@@ -1,0 +1,18 @@
+{
+  "schema_version": "klassiske-titler-1.0",
+  "_kommentar": "Titler, der kan stå foran et navn i de ældre årbøger. Et ord, der ligner en titel (endelserne), men ikke står her, får posten til at blive parkeret i stedet for at give et forkert navn.",
+  "titler": [
+    "admiral", "amtmand", "amtsforvalter", "apoteker", "arkitekt", "assessor", "baron", "baronesse", "birkedommer", "biskop", "borgmester",
+    "brigader", "cand.", "direktør", "domprovst", "dr.", "enkefru", "etatsraad", "etatsråd", "foged", "forpagter", "forstander", "forvalter",
+    "friherre", "friherreinde", "frk.", "frøken", "fru", "fuldmægtig", "fændrik", "fænrik", "gehejmeraad", "gehejmeråd", "general",
+    "generalløjtnant", "generalmajor", "godsejer", "greve", "grevinde", "grosserer", "guvernør", "herr", "herredsfoged", "hofjægermester",
+    "hofmarskal", "hofraad", "hofråd", "hr.", "ingeniør", "jfr.", "jomfru", "justitsraad", "justitsråd", "kammerherre", "kammerjunker",
+    "kammerraad", "kammerråd", "kancelliraad", "kancelliråd", "kaptajn", "kaptajnløjtnant", "komtesse", "kommandør", "konferensraad",
+    "konferensråd", "konsul", "kontreadmiral", "krigsraad", "krigsråd", "købmand", "landsdommer", "lektor", "lensgreve", "lensbaron", "læge",
+    "løjtnant", "major", "maler", "oberst", "oberstløjtnant", "obrist", "obristløjtnant", "overførster", "overlæge", "overpræsident", "pastor",
+    "premierløjtnant", "president", "proprietær", "professor", "provst", "præsident", "redaktør", "ridder", "ritmester", "sekondløjtnant",
+    "sekretær", "skibskaptajn", "skovrider", "sognepræst", "stiftamtmand", "toldinspektør", "vicekonsul", "viceadmiral", "væbner"
+  ],
+  "endelser": ["admiral", "amtmand", "dommer", "ejer", "foged", "forvalter", "herre", "inspektør", "junker", "kaptajn", "konsul", "læge",
+    "løjtnant", "major", "marskal", "mester", "præst", "raad", "råd", "ridder", "rider", "sekretær"]
+}

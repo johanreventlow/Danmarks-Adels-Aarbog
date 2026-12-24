@@ -1,0 +1,132 @@
+"""Ægtefællens navn i de ældre årbøgers sprogform (»Gift 1° 4 Maj 1860 m. Anna Prøve, f. 1840«).
+
+Den nuværende regel (`relation_persona_extract_v3`) er lavet til 2018-20's form og læser »Maj« som navnet.  Her findes
+navnets begyndelse og slutning; partnertræf, dødsregel og dubletværn er v3's egne, kaldt med det fundne navn.
+
+En tvivl bliver til parkering (`None`), aldrig til et gæt: en ukendt titel, et sted uden forholdsord eller et navn, der
+fortsætter efter et ord, reglen ikke kender.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import relation_persona_extract_v3 as v3
+from relation_persona_extract_v2 import CAP, fold_raw_text, windows
+from segment_flok import uden_parenteser
+
+_LISTE = json.loads((Path(__file__).resolve().parents[1] / "references" / "klassiske-titler.json").read_text(encoding="utf-8"))
+TITLER, ENDELSER = frozenset(_LISTE["titler"]), tuple(_LISTE["endelser"])
+_MAANED = (r"(?:Jan(?:uar)?|Feb(?:r|ruar)?|Marts|Mar|Apr(?:il)?|Maj|Mai|Jun[ii]?|Jul[ii]?|Aug(?:ust)?|Sep(?:t(?:br|ember)?)?|Okt(?:br|ober)?"
+           r"|Oct(?:br|ober)?|Nov(?:br|ember)?|Dec(?:br|ember)?)\b\.?")
+#: Vielsens begyndelse: vielsesord, nummer, dato og »sst.«, i vilkårlig orden.
+_HOVED = re.compile(r"\s*(?:(?:(?:gift|viet|kopuleret)\b|g\.|sst\.|\d{1,2}\s*[°º]|\d{1,4}\b[./]?|ca\.|o\.|" + _MAANED + r")[\s,]*)+", re.I)
+_NUMMER = re.compile(r"(\d{1,2})\s*[°º]")
+_BINDEORD = re.compile(r"(?<!\w)(?:m\.|med\b)\s*")
+_STED = re.compile(r"(?:i|paa|på|ved)\s")
+_ORD = re.compile(r"\S+")
+#: Et lille ord, der altid ligger efter navnet.
+_EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og"})
+
+
+def _er_titel(ord_: str) -> bool:
+    return ord_.lower() in TITLER or ord_.lower().rstrip(".") in TITLER
+
+
+def navnestart(raw: str) -> int | None:
+    """Første tegn efter vielsens dato og bindeord; 0, når teksten begynder med navnet."""
+    hoved = _HOVED.match(raw)
+    if not hoved:
+        return len(raw) - len(raw.lstrip())
+    rest = raw[hoved.end():]
+    bind = _BINDEORD.search(uden_parenteser(rest)[0])    # »i Kbh. (B) m. …«: kirken står i en parentes
+    if bind and (bind.start() == 0 or _STED.match(rest)):
+        return hoved.end() + bind.end()
+    return None if bind or _STED.match(rest) else hoved.end()
+
+
+def navn(raw: str) -> tuple[int, int] | None:
+    start = navnestart(raw)
+    if start is None:
+        return None
+    ord_ = [(m.start(), m[0]) for m in _ORD.finditer(raw, start)]
+    while ord_ and _er_titel(ord_[0][1].rstrip(",")):
+        ord_.pop(0)
+    if not ord_ or not CAP.fullmatch(ord_[0][1].rstrip(",.;:?")):
+        return None
+    if len(ord_) > 1 and ord_[0][1].lower().endswith(ENDELSER):
+        return None                                      # ligner en titel, listen ikke kender
+    fra, til, hele = ord_[0][0], None, 0
+    for i, (pos, o) in enumerate(ord_):
+        bare = o.split("(")[0].rstrip(",.;:?")
+        naeste = ord_[i + 1][1] if i + 1 < len(ord_) else ""
+        if CAP.fullmatch(bare):
+            punktum = o == bare + "."
+            if punktum and len(bare) > 1 and len(bare) <= 3 and naeste[:1].isupper():
+                return None                              # »Fr. Prøve« eller en ny sætning: kan ikke afgøres
+            til, hele = pos + len(bare), hele + (len(bare) > 1)
+            if punktum and len(bare) == 1 and CAP.fullmatch(naeste.rstrip(",.;:?")):
+                continue                                 # en initial
+            if o != bare:
+                break
+        elif bare.lower() in v3.PARTICLES and o == bare and CAP.fullmatch(naeste.rstrip(",.;:?")):
+            continue
+        elif bare.isalpha() and bare.islower() and bare not in _EFTER_NAVN and o == bare and naeste[:1].isupper():
+            return None                                  # navnet kan fortsætte efter et ukendt ord
+        else:
+            break
+    return (fra, til) if til and hele else None
+
+
+def bogens_nummer(raw: str) -> int | None:
+    """Ægteskabets nummer, når det står i vielsens begyndelse."""
+    hoved = _HOVED.match(raw or "")
+    m = _NUMMER.search(hoved[0]) if hoved else None
+    return int(m[1]) if m else None
+
+
+def _propose(row: dict, cutoff: int, name_override: str | None) -> dict:
+    raw = row.get("raw") or ""
+    # v3's egne spærringer (hovedperson, klausuler, nummer) kommer først og er uændrede.
+    foer = v3.propose({**row, "raw": ""}, cutoff)
+    if foer["reason"] != "intet_vindue":
+        return foer
+    nummer = bogens_nummer(raw)
+    if nummer is not None and nummer != row["marriage_ordinal"]:
+        return {"tok": "U", "reason": "nummer_modsiger_bog"}
+    tekst = row["clauses"][0]["verbatim_text"]
+    vinduer = windows(tekst, raw, "folded")
+    if len(vinduer) != 1:
+        return {"tok": "U", "reason": "intet_vindue" if not vinduer else "tvetydigt_vindue"}
+    fra, til = vinduer[0]
+    fundet = navn(tekst[fra:til])
+    if fundet is None:
+        return {"tok": "U", "reason": "navn_uklart"}
+    regel = tekst[fra + fundet[0]:fra + fundet[1]]
+    try:
+        p = v3.propose({**row, "raw": regel}, cutoff, name_override or regel)
+    except v3.NameOverrideError:
+        if name_override:
+            raise
+        return {"tok": "U", "reason": "navn_uklart"}
+    if "name_from" in p:
+        if p["name_from"] != fra + fundet[0]:            # samme navn et andet sted i klausulen
+            return {"tok": "U", "reason": "tvetydigt_vindue"}
+        p = {**p, "span_from": fra, "span_to": til, "name_basis": "sheet" if name_override else "rule"}
+    return p
+
+
+def propose(row: dict, cutoff: int, name_override: str | None = None, text_form: str = "raw") -> dict:
+    """Som `relation_persona_extract_v3.propose`; spændene er målt i klausulens oprindelige tekst."""
+    if text_form == "raw" and len(row.get("clauses") or []) == 1:
+        tekst, org = fold_raw_text(row["clauses"][0]["verbatim_text"])
+        p = _propose({**row, "raw": fold_raw_text(row.get("raw") or "")[0],
+                      "clauses": [{**row["clauses"][0], "verbatim_text": tekst}]}, cutoff, name_override)
+        p.update({k: org[p[k]] for k in ("span_from", "name_from") if k in p})
+        p.update({k: org[p[k] - 1] + 1 for k in ("span_to", "name_to") if k in p})
+    else:
+        p = _propose(row, cutoff, name_override)
+    if name_override is not None and "name_from" not in p:
+        raise v3.NameOverrideError("ingen navnestart")
+    return p

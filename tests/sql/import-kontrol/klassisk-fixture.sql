@@ -1,0 +1,93 @@
+-- Opdigtet profil og hjælpere til testene af databaseudkastet for ældre udgaver (test-ny-udgave-klassisk.sql).
+-- Kræver rygrad-fixture.sql først. Alle navne er opdigtede.
+
+-- Fixturens grundprofil med de nye valg oveni. Slås op ved navn, så et tidligere kl_brug_profil ikke smitter af.
+CREATE FUNCTION pg_temp.kl_config(p_valg jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT writer_config||p_valg FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id='rygrad-relation-v1'
+$$;
+CREATE FUNCTION pg_temp.kl_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS NOT TRUE THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+CREATE FUNCTION pg_temp.kl_fejl(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE p_sql; RETURN NULL;
+EXCEPTION WHEN OTHERS THEN RETURN split_part(SQLERRM,':',1);
+END $$;
+
+-- Skifter fixturernes profil ud med en, der har de nye valg. Alle 7b's hjælpere slår profilen op gennem rygrad_profil(), så de kører
+-- uændret med valgene. Kaldes før det første scenarie.
+CREATE FUNCTION pg_temp.kl_brug_profil(p_valg jsonb) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_id text:='kl-'||left(pg_temp.rygrad_sha(p_valg::text),12);
+BEGIN
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+  SELECT -990061,v_id,'kl-v1',private.reimport_canonical_json_sha256(c),c FROM (SELECT pg_temp.kl_config(p_valg)) x(c);
+  EXECUTE format('CREATE OR REPLACE FUNCTION pg_temp.rygrad_profil() RETURNS private.reimport_writer_profile LANGUAGE sql AS '
+    '$f$ SELECT p FROM private.reimport_writer_profile p WHERE source_id=-990061 AND profile_id=%L $f$',v_id);
+END $$;
+
+-- Et scenarie (person-fixture.sql) med egne poster og dødskort. p_kort: {post: "afdoed"|"kan_leve"|"forkert"}; kortets sha er grundlaget
+-- under den valgte profil. Kortene lægges til, før importen godkendes. Posternes livsoplysninger bekræftes, medmindre posten siger ubekraeftet.
+CREATE FUNCTION pg_temp.kl_scenarie(p_nr integer,p_poster jsonb,p_kort jsonb DEFAULT '{}',p_godkend_fejl text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE s jsonb; v_disp jsonb; k record; v_g jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(p_nr,0,false,p_poster); v_disp:=s#>'{payload,dispositioner}';
+  PERFORM pg_temp.kl_bekraeft((s#>>ARRAY['records',x->>'key','persona'])::uuid) FROM jsonb_array_elements(p_poster) x WHERE NOT x ? 'ubekraeftet';
+  FOR k IN SELECT key,value#>>'{}' AS valg FROM jsonb_each(p_kort) LOOP
+    v_g:=private.doedsgrundlag_for_persona((s#>>ARRAY['records',k.key,'persona'])::uuid,(pg_temp.rygrad_profil()).writer_config);
+    v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','doedsgrundlag',
+      'noegle',CASE WHEN k.key LIKE '%#%' THEN s#>>ARRAY['records',k.key,'persona_key'] ELSE s#>>ARRAY['records',k.key,'key'] END,
+      'vaerdi',jsonb_build_object('valg',CASE k.valg WHEN 'forkert' THEN 'kan_leve' ELSE k.valg END,
+        'grundlag_sha256',CASE k.valg WHEN 'forkert' THEN pg_temp.rygrad_sha('forkert') ELSE v_g->>'sha256' END)));
+  END LOOP;
+  s:=jsonb_set(s,'{payload,dispositioner}',v_disp);
+  PERFORM pg_temp.rygrad_godkend((s->>'import')::uuid,'kl-godkend-'||p_nr,s->'payload',p_godkend_fejl);
+  RETURN s;
+END $$;
+
+-- Opretter posten gennem S5 og giver person-id'et. p_valg: regel | afdoed | kan_leve.
+CREATE FUNCTION pg_temp.kl_opret(p_s jsonb,p_post text,p_valg text,p_fejl text DEFAULT NULL) RETURNS bigint LANGUAGE plpgsql AS $$
+BEGIN RETURN (pg_temp.pf_koer((p_s->>'import')::uuid,'kl-'||p_post||'-'||p_valg||'-'||(p_s->>'slug')||coalesce(p_fejl,''),
+    jsonb_build_array(pg_temp.pf_payload(p_s,p_post,'{"art":"stamtavle"}',CASE p_valg WHEN 'regel' THEN '{"basis":"regel"}'::jsonb
+      ELSE jsonb_build_object('basis','kort','noegle',p_s#>>ARRAY['records',p_post,'key'],'valg',p_valg) END)),p_fejl)#>>'{kvitteringer,0}')::bigint;
+END $$;
+
+-- Hvad en læser kan se om personerne: rækker i alle personbærende flader. p_sub NULL = gæst; ellers et medlem.
+CREATE FUNCTION pg_temp.kl_synligt(p_personer bigint[],p_sub text DEFAULT NULL) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE v_for text:=coalesce(current_setting('request.jwt.claim.sub',true),''); v bigint;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub',coalesce(p_sub,''),true);
+  IF p_sub IS NULL THEN SET LOCAL ROLE anon; ELSE SET LOCAL ROLE authenticated; END IF;
+  SELECT (SELECT count(*) FROM public.person WHERE id=ANY(p_personer))
+       + (SELECT count(*) FROM public.person_external_id WHERE person_id=ANY(p_personer))
+       + (SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=ANY(p_personer))
+       + (SELECT count(*) FROM public.family_member WHERE person_id=ANY(p_personer))
+       + (SELECT count(*) FROM public.narrative WHERE subjekt_type='person' AND subjekt_id=ANY(p_personer))
+       + (SELECT count(*) FROM public.relation WHERE (subjekt_type='person' AND subjekt_id=ANY(p_personer)) OR (objekt_type='person' AND objekt_id=ANY(p_personer)))
+       + (SELECT count(*) FROM public.public_person_bio_source_versions(p_personer))
+       + (SELECT count(*) FROM public.public_person_facts(p_personer))
+       + (SELECT count(*) FROM public.public_person_source_coordinates() c WHERE c.person_id=ANY(p_personer)) INTO v;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub',v_for,true);
+  RETURN v;
+END $$;
+
+-- En ekstra fortolkning på en persona, som S3 eller en redaktør ville skrive den (uden for importens batches).
+CREATE FUNCTION pg_temp.kl_fortolkning(p_persona uuid,p_praedikat text,p_tekst text,p_status text DEFAULT 'proposed') RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,
+      derivation_kind,confidence,status,method,extraction_run_id,decided_by,decided_by_name,decided_at,decision_evidence)
+  SELECT gen_random_uuid(),1,-990061,p_persona,'property',p_praedikat,to_jsonb(p_tekst),'fixture','model_inference',0.9,p_status,'fixture',sp.created_run_id,
+         CASE WHEN p_status<>'proposed' THEN '11000000-0000-0000-0000-00000000ca03'::uuid END,CASE WHEN p_status<>'proposed' THEN 'fixture' END,
+         CASE WHEN p_status<>'proposed' THEN clock_timestamp() END,CASE WHEN p_status<>'proposed' THEN '{"fixture":"kl"}'::jsonb ELSE '{}'::jsonb END
+    FROM private.source_persona sp WHERE sp.id=p_persona RETURNING id
+$$;
+
+-- Krydstjekkets bekræftelse på personaens forslag om fødsel, død og begravelse: samme forslag i en ny version, der bærer skriverens mærke.
+CREATE FUNCTION pg_temp.kl_bekraeft(p_persona uuid) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,
+      derivation_kind,confidence,status,method,extraction_run_id,supersedes_id,decision_evidence)
+  SELECT interpretation_key,version+1,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,
+         status,method,extraction_run_id,id,'{"regel":"livskrydstjek-v1","bekraeftet":true}'
+    FROM private.interpretation_current WHERE source_persona_id=p_persona AND status='proposed' AND predicate IN ('person.birth','person.death','person.burial')
+$$;

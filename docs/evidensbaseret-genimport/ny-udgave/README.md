@@ -1,0 +1,34 @@
+# Databaseudkast til ældre udgaver
+
+Udkast til de databaseændringer, som import af en ældre, klassisk opstillet stamtavle kræver
+(spec: `docs/superpowers/specs/2026-12-24-ny-udgave-bardenfleth-design.md`, plan B samme dato).
+
+**Intet her er indført.** Udkastet køres kun i en engangsklynge, som prøveprogrammet selv opretter og sletter:
+
+```bash
+python3 tools/ny-udgave/proev_udkast.py
+```
+
+Med `--fuld` køres også CI's importtests, `db-verify.sql`, udvælgerne og hele kæden gennem driveren, både før og efter udkastet
+(kræver npm og R). `--pinliste` skriver tabellen nedenfor.
+
+- `udkast-klassisk.sql`: ændringerne. En bestående funktion rettes kun, hvis den gamle tekst findes præcis én gang.
+- `tools/ny-udgave/opret-kilde.sql`: opretter en ny udgave som selvstændig kilde.
+- `tests/sql/test-ny-udgave-klassisk.sql`: egne tests med opdigtede data. Uden de nye profilvalg skal alt være uændret.
+
+## Pinliste
+
+Bestående funktioner, som udkastet ændrer. Ved indførelsen skal deres md5 skiftes i `db-verify.sql` og i de tests, der pinner dem.
+
+| Funktion | Før | Efter |
+|---|---|---|
+| `private.check_import_regel(uuid,bigint,integer,text,jsonb)` | `fe181d22617cf67c9cc5521dfeec1573` | `dc7c309b043d9fe65b2617631399e154` |
+| `private.foraeldre_par_vaerdi_ok(jsonb)` | `3f13d57da839c8084258b837c4b4b3f5` | `afea33e620ebe2e1e82b7e97a0a13786` |
+| `private.import_daekning(uuid)` | `7514b82217c79678dad288b9d39697d9` | `49d2d1eabc9742dbf096379b24df9dfe` |
+| `private.validate_reimport_writer_config(jsonb)` | `3f55d47412a203c076812c7048a5ef9a` | `122b5b62576067716f6458488722f115` |
+| `private.write_interpretation_proposal(uuid,text,jsonb)` | `98c6f9b3dea1582e5ddf23a6709affe4` | `38f45a9b673c54258c6d3960d9c2418c` |
+| `private.write_relation_persona(uuid,text,jsonb)` | `82afd3f0a72ac255bf85c5132bd9cb01` | `973c8280ebe16de9cfd385bab068cd91` |
+| `public.red_apply_reimport_import_activate(uuid,text,jsonb)` | `68cbe5549b42517b61b0e7582a76a5fe` | `e9cb09bc56947da83b7fd81ea78a37ea` |
+| `public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)` | `d0556f09e636792b61c706f3c0cb1fab` | `ce5b9d734c19dee26a56b93f936cba6e` |
+| `public.red_apply_reimport_person_from_persona(uuid,text,jsonb)` | `e4e405b0deb57a8f21a3e8ff03ae1e22` | `7fc1367df089a75633cfd10484f590f2` |
+| `public.red_apply_reimport_spouse_create(uuid,text,jsonb)` | `b6adb3424dc0e4ed922c4a39c2d21d86` | `d49a4b0a80abd5f71a6badf470d11e36` |
