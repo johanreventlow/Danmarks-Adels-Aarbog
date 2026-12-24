@@ -387,6 +387,21 @@ class Importstart:
         ens = all(tal.get(k) == str(t["basen"][k]) for k in ("change_set", "change_event"))
         return "" if ens else "der er gemt noget siden sidste backup; tag en ny (runbookens trin 3)"
 
+    def checkout(self) -> str:
+        """Arbejdsmappen skal være HEAD, bortset fra netop de to vagter sat til True (§8.7): den ændring er lokal og committes aldrig. Nye filer,
+        importen bruger, fanges af kodesummen."""
+        kaede = (S / "run_import_chain.py").relative_to(REPO).as_posix()
+        try:
+            aendret = [linje[3:] for linje in self.koer("git-status", ["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=no"]).stdout.splitlines()]
+            head = self.koer("git-head", ["git", "show", f"HEAD:{kaede}"]).stdout
+        except Stop:
+            return "arbejdsmappen er ikke et git-checkout"
+        if andre := [f for f in aendret if f != kaede]:
+            return f"{len(andre)} filer er ændret i arbejdsmappen; den skal være ren"
+        aaben = re.sub(rf"(?m)^({'|'.join(VAGTER)}) = False$", r"\1 = True", head)
+        nu = (REPO / kaede).read_text(encoding="utf-8")
+        return "" if nu in (head, aaben) else "run_import_chain.py er ændret i andet end de to vagter, eller kun den ene er sat til True"
+
     def foer(self) -> dict:
         t, fejl = self.tilstand(), []
         for ok, tekst in ((t["andre_aabne_importer"] == 0, f"{t['andre_aabne_importer']} andre åbne importer"),
@@ -399,7 +414,9 @@ class Importstart:
         print("ANTAL " + ", ".join(f"{k} {v}" for k, v in t["basen"].items()))
         b = self.backup(t)
         print("OK backup: den passer med antallet af ændringssæt" if not b else f"{'STOP' if self.prod else 'BEMÆRK'} backup: {b}")
-        fejl += [b] if b and self.prod else []
+        c = self.checkout()
+        print("OK checkout: arbejdsmappen er det commit, du står på, bortset fra højst de to vagter" if not c else f"{'STOP' if self.prod else 'BEMÆRK'} checkout: {c}")
+        fejl += [x for x in (b, c) if x and self.prod]
         print("VAGTER " + ", ".join(f"{v}={getattr(ric, v)}" for v in VAGTER) + ("" if self.prod else " (lokal kopi: --lokal-kopi åbner dem)"))
         krav(not fejl, "IMPSTART_FOER", f"{len(fejl)} ting er ikke på plads; intet er ændret")
         print("OK før-kontrol: kode, kilder, svar, cache, importer og rettigheder")

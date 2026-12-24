@@ -644,6 +644,43 @@ def test_kort_uden_svar_stopper(tmp_path):
     assert "2 kort" in stop("IMPSTART_KORT_AABNE", a.rygrad, "kandidater")
 
 
+# --- arbejdsmappen: rent checkout, og højst de to vagter er åbnet lokalt (runbook §8.7) ----------------------------------------------------------------
+KAEDE = ".claude/skills/daa-extract/scripts/run_import_chain.py"
+LUKKET = "x = 1\nTILLAEG_UNDERSTOETTET = False\nGATE_REGISTRERING_UNDERSTOETTET = False\n"
+
+
+@pytest.mark.parametrize("kaede, anden, ord_", [
+    (LUKKET, "a", ""), (LUKKET.replace("False", "True"), "a", ""), (LUKKET.replace("False", "True", 1), "a", "kun den ene"),
+    (LUKKET.replace("False", "True") + "y = 2\n", "a", "andet end de to vagter"), (LUKKET.replace("False", "1"), "a", "andet end"), (LUKKET.replace("False", "True"), "b", "1 filer er ændret")])
+def test_foer_godtager_kun_de_to_vagter_som_lokal_aendring(tmp_path, monkeypatch, kaede, anden, ord_):
+    repo = tmp_path / "repo"
+    (repo / KAEDE).parent.mkdir(parents=True)
+    (repo / KAEDE).write_text(LUKKET)
+    (repo / "anden.txt").write_text("a")
+    monkeypatch.setattr(ims, "REPO", repo), monkeypatch.setattr(ims, "S", (repo / KAEDE).parent)
+    for v in [k for k in os.environ if k.startswith("GIT_")]:   # testene kan køre inde fra en git-krog
+        monkeypatch.delenv(v)
+    a = Attrap(tmp_path)
+    a.env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull}
+    assert "ikke et git-checkout" in a.checkout()
+    for arg in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "t"]):
+        ims.subprocess.run(["git", *arg], cwd=repo, check=True, env=a.env)
+    (repo / KAEDE).write_text(kaede)
+    (repo / "anden.txt").write_text(anden)
+    (repo / "ny.txt").write_text("en ny fil spærrer ikke")
+    assert (ord_ in a.checkout()) if ord_ else a.checkout() == ""
+
+
+def test_runbookens_kommando_aabner_netop_de_to_vagter():
+    runbook = (REPO / ims.RUNBOOK.split(" ")[0]).read_text()
+    udtryk = re.search(rf"(?m)^ *sed -i '' -E '([^']+)' {re.escape(KAEDE)}$", runbook)[1]
+    ud = ims.subprocess.run(["sed", "-E", udtryk, str(REPO / KAEDE)], check=True, capture_output=True, text=True).stdout   # uden -i: det flag er kun macOS'
+    foer, efter = (REPO / KAEDE).read_text().splitlines(), ud.splitlines()
+    assert [(a, b) for a, b in zip(foer, efter) if a != b] == [("TILLAEG_UNDERSTOETTET = False", "TILLAEG_UNDERSTOETTET = True"),
+                                                               ("GATE_REGISTRERING_UNDERSTOETTET = False", "GATE_REGISTRERING_UNDERSTOETTET = True")]
+    assert len(foer) == len(efter)
+
+
 # --- kode og kilder ------------------------------------------------------------------------------------------------------------------------------------------
 def test_kodesummen_taaler_kun_vagternes_to_linjer(tmp_path, monkeypatch):
     s = tmp_path / "scripts"

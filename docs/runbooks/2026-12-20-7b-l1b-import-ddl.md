@@ -479,7 +479,7 @@ Kommandoerne til selve importen står i 8.7.
 
 1. Projektejeren skal **udtrykkeligt sige ja til netop dette**, før importen startes i prod første gang. Et ja til blokken (trin 6) er ikke et ja til importen.
 2. Kæden lader det være fra: `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET` i `run_import_chain.py` (PR #786) står på `False` og sættes først til `True` efter `OK efter`
-   (trin 7) og ja'et i punkt 1.
+   (trin 7) og ja'et i punkt 1. Det sker kun lokalt hos den, der kører importen, og committes ikke (kommandoerne står i 8.7).
    På en lokal kopi åbner kædens flag `--lokal-kopi` dem uden at røre konstanterne. Kopiens kædemappe bruges aldrig i prod: den rigtige import starter i en ny mappe, og kæden afviser den gamle med
    `KAEDE_FROSSEN_AFVIGER`.
 3. **`ANALYZE` før dækningen.** Databasen gemmer tal om, hvor store tabellerne er. Er de forkerte lige efter en stor indlæsning, kan dækningskontrollen (`red_import_daekning`,
@@ -595,15 +595,32 @@ Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat
 **Før du begynder**
 
 1. PR'en er merget, og projektejeren har sagt udtrykkeligt ja til importstarten, del 1 (8.4, punkt 1).
-2. Koordinatoren sætter de to vagter til `True` i en særskilt ændring, som projektejeren har sagt ja til. De står i `.claude/skills/daa-extract/scripts/run_import_chain.py`, linje 1247
-   (`TILLAEG_UNDERSTOETTET`) og 1248 (`GATE_REGISTRERING_UNDERSTOETTET`). Står en af dem på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`; kun `skjul` og `fortryd` er altid åbne. Efter del 2 sættes de tilbage til `False`.
-3. Du står i et rent checkout af netop det commit, og `npm ci` er kørt. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først. Det gælder kun den kode, importen bruger; dokumentation, hjemmeside og andre bøgers værktøj må gerne være ændret.
-4. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, mens trin 3-14 kører. Mellem de to dele må der gerne arbejdes i Redaktionen, men ikke på de nye personer. Sæt strøm til computeren, og lad låget stå åbent.
+2. Du står i et rent checkout af det commit på `main`, der er godkendt, og `npm ci` er kørt.
+3. Åbn de to vagter i din egen arbejdsmappe. Ændringen er kun lokal og **må aldrig committes**; på `main` bliver begge ved `False`:
+
+   ```sh
+   sed -i '' -E 's/^(TILLAEG_UNDERSTOETTET|GATE_REGISTRERING_UNDERSTOETTET) = False$/\1 = True/' .claude/skills/daa-extract/scripts/run_import_chain.py
+   git diff -U0
+   ```
+
+   `git diff` skal vise netop to linjer med `-` og to med `+`: `TILLAEG_UNDERSTOETTET` og `GATE_REGISTRERING_UNDERSTOETTET`, fra `False` til `True`. Trin 4 kontrollerer det samme og stopper, hvis arbejdsmappen er ændret i andet.
+   Står en af vagterne på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`; kun `skjul` og `fortryd` er altid åbne. Lad ændringen stå til og med trin 17, for `udgiv` kræver den også. Luk derefter vagterne igen:
+
+   ```sh
+   git restore .claude/skills/daa-extract/scripts/run_import_chain.py
+   git status --short
+   ```
+
+   Den sidste skal ikke vise noget.
+4. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først. Det gælder kun den kode, importen bruger; dokumentation, hjemmeside og andre bøgers værktøj må gerne være ændret.
+5. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, mens trin 3-14 kører. Mellem de to dele må der gerne arbejdes i Redaktionen, men ikke på de nye personer. Sæt strøm til computeren, og lad låget stå åbent.
 
 **Del 1: skrevet, men skjult.** Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står der.
 
+Skriv først denne linje én gang i det vindue, du bruger; `imp` er derefter kommandoen i tabellen:
+
 ```sh
-imp() { caffeinate -i /usr/bin/python3 tools/7b-importstart/importstart.py "$@"; }      # én gang i det vindue, du bruger
+imp() { caffeinate -i /usr/bin/python3 tools/7b-importstart/importstart.py "$@"; }
 ```
 
 | Trin | Kommando | Skal slutte med | Importen har derefter |
@@ -611,7 +628,7 @@ imp() { caffeinate -i /usr/bin/python3 tools/7b-importstart/importstart.py "$@";
 | 1. Kilder, svar og cache | `klargoer`, se kommandoen under tabellen | `OK klargoer` | rører ikke databasen |
 | 2. Er blokkene uændrede? | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --efter` og `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --efter` | `OK efter` begge gange | |
 | 3. Backup | `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --backup` | `OK backup` | |
-| 4. Før-kontrol, læser kun | `imp prod --foer` | `OK før-kontrol` og begge `VAGTER` `True` | |
+| 4. Før-kontrol, læser kun | `imp prod --foer` | `OK checkout`, begge `VAGTER` `True` og `OK før-kontrol` | |
 | 5. Opret importen | `imp prod opret --jeg-mener-det` | `OK opret er færdigt` | 14 profiler, 0 rækker |
 | 6. Bogens poster | `imp prod kilder --jeg-mener-det` | `OK kilder er færdigt` | 3 slægter, 104 poster, 101 personaer (8 gange ja) |
 | 7. Maskinlæsningen, fra cachen | `imp prod laesning --jeg-mener-det` | `OK laesning er færdigt` | 1.409 fortolkninger (2 gange ja) |
@@ -687,13 +704,11 @@ Er en person ændret på den måde, kan importen skjules, men ikke længere fort
 | Når nogen har ændret eller brugt en af importens personer (rettelse, bogmærke, note, forslag) | Nej | **Nej**, ikke før det, der peger på personen, er væk; en redaktionel ændring lukker for fortrydelsen for altid |
 | Importen er udgivet (trin 17) | Nej | Ja, i 14 dage fra første udgivelse, og kun efter `skjul`. Fristen kører videre, mens den er skjult |
 
-Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Det gælder også forældreforbindelser, som importen ikke selv kan sætte (prøvet på kopien: spærringen bliver, selv om forbindelserne fortrydes igen). Kommandoerne er:
+Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Det gælder også forældreforbindelser, som importen ikke selv kan sætte (prøvet på kopien: spærringen bliver, selv om forbindelserne fortrydes igen). Kommandoerne er, i denne rækkefølge:
 
-```sh
-imp prod --status                       # skal vise `afvigelser 0`
-imp prod skjul --jeg-mener-det          # kun hvis importen er udgivet
-imp prod fortryd --jeg-mener-det
-```
+1. `imp prod skjul --jeg-mener-det`, kun hvis importen er udgivet.
+2. `imp prod --status`, som skal vise `afvigelser 0`.
+3. `imp prod fortryd --jeg-mener-det`.
 
 **Det, der bliver tilbage efter en fortrydelse** (målt på kopien): alle personer, familier, oplysninger, tekster og medlemskaber fra importen er væk, og basens antal er som før. Tilbage er
 - de tre slægters navne og syv tomme linjer med deres opdeling. De tomme slægter kan ses af gæster (B62),
