@@ -665,10 +665,29 @@ Er noget galt, tager `imp prod skjul --jeg-mener-det` udgivelsen tilbage, så st
 for at fortsætte. Alt andet standser uden at skrive. Efter hvert trin vises basens antal før og efter. Der sammenlignes kun det, importen selv skriver, så det gør ikke noget, at prod har fået
 flere personer siden kopien.
 
-**Tid** (øvet på en kopi med 40 ms svartid og prods grænse på 2 minutter pr. kald): del 1 tager omkring 1¼ time plus den tid, du bruger på at svare. De lange trin er `kilder`, `personer`, `aegtefaeller` og
-`familier` med 12-21 minutter hver; resten tager 2-5 minutter eller mindre. Længste enkelte lås er godt et minut, på ændringsloggen, under trin 10-12: så længe venter den, der prøver at gemme i Redaktionen.
-Gæster kan læse hele tiden. `udgiv` og `skjul` tager under et minut. `fortryd` tager 1-3 minutter. De to sidste har deres egen grænse på 15 minutter, så en travl server ikke spærrer vejen tilbage; så længe kan
-den, der gemmer i Redaktionen, i værste fald vente.
+**Tid** (øvet på kopier med prods grænse på 2 minutter pr. kald): del 1 tager omkring 25 minutter på en rolig maskine og op til godt 1½ time med 40 ms svartid og stærk belastning, plus den tid, du bruger på at svare.
+De lange trin er `kilder`, `personer`, `aegtefaeller` og `familier` med op til 16-21 minutter hver. Længste enkelte lås på ændringsloggen er 9 sekunder på en rolig maskine og op til 2½ minut i den langsomme øvelse, under trin 10-12:
+så længe venter den, der prøver at gemme i Redaktionen, og efter 2 minutter bliver det afvist. Derfor må ingen gemme der, mens del 1 kører. Gæster kan læse hele tiden. `udgiv` og `skjul` tager under et minut, og `fortryd` tager 1-3 minutter.
+
+Længste enkelte databasekald pr. trin mod grænsen på 120 sekunder:
+
+| Trin | Rolig maskine | Værste i øvelserne (40 ms svartid eller stærkt belastet maskine) |
+|---|---|---|
+| `kilder` | 5 s | 39 s |
+| `laesning` | 2 s | 88 s |
+| `placering` | 3 s | 36 s |
+| `kandidater` | 8 s | over 120 s én gang, da maskinen var belastet 30 gange over sin kapacitet: trinnet stoppede (`KAEDE_GATE_EKSPORT_FEJL`, `57014`), intet var skrevet, og samme kommando lykkedes bagefter |
+| `personer` | 5 s | 61 s |
+| `aegtefaeller` | 22 s | 34 s |
+| `familier` | 2 s | 42 s |
+| `udgiv` | 2 s | 11 s |
+| `skjul` | 2 s | 7 s |
+| `fortryd` | 9 s | 58 s |
+
+`skjul` og `fortryd` har deres egen grænse på 15 minutter, så en travl server ikke spærrer vejen tilbage; så længe kan den, der gemmer i Redaktionen, i værste fald vente. Prøvet med basens grænse sat ned til 5 sekunder: begge blev færdige,
+selv om deres længste kald tog 7 og 58 sekunder.
+
+Et ja bliver til en tilladelse, der gælder i 10 minutter. Den bruges med det samme: i øvelserne gik der højst 8 sekunder.
 
 **Stop-regler.** Gå aldrig videre efter et `STOP`, som ikke står her, og prøv ikke at rette noget i den private mappe. »Stop, og vis linjerne« betyder: kør intet mere, og send skærmens linjer til koordinatoren. De
 rummer kun koder og antal. `STOP` fra `koer-blok.zsh` (trin 2, 3, 14 og 15) står i [målingens runbook](2026-12-23-7b-maaling-ddl.md) og i 8.3.
@@ -689,7 +708,7 @@ rummer kun koder og antal. `STOP` fra `koer-blok.zsh` (trin 2, 3, 14 og 15) stå
 | `IMPSTART_FORBINDELSE` | Forbindelsen til prod mangler eller er ikke den rigtige | Intet er kørt. Ret `~/.Renviron` selv; vis aldrig indholdet til nogen |
 | `IMPSTART_PRIVAT_MAPPE` | Der kan ikke skrives i `~/.private/7b-importstart`, fx fordi disken er fuld | Skaf plads, og kør trinnet igen. `skjul` og `fortryd` stopper ikke af den grund; de bruger en midlertidig mappe |
 | `IMPSTART_DELTRIN` | Et delprogram fejlede. Koden og logfilens navn står i linjen | Kør `--status`, og derefter samme trin én gang til. Fejler det igen, så stop, og vis linjerne. For `skjul`: se nedenfor |
-| `IMPSTART_KAEDEN_STOPPET` | Kæden afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`. Er koden `KAEDE_ANALYSE_FEJL` eller en tidsgrænse (`57014`), så kør samme trin én gang til: scriptet opdaterer databasens tal om tabellerne (`ANALYZE`) før hvert tungt opslag. Sker det igen, eller er koden en anden, så stop, og vis linjerne |
+| `IMPSTART_KAEDEN_STOPPET` | Kæden afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`, og derefter samme trin én gang til; det er altid ufarligt, for det, der er skrevet, skrives ikke igen. En travl server er den almindelige årsag (`KAEDE_GATE_EKSPORT_FEJL`, `KAEDE_UDVAELG_FEJL`, `KAEDE_ANALYSE_FEJL`, `KAEDE_DAEKNING_FEJL`, `KAEDE_SKREVET_FEJL`). Sker det igen, så stop, og vis linjerne |
 | `IMPSTART_UVENTET` | En fejl, scriptet ikke kender. Kun fejlens art og sted vises | Som `IMPSTART_DELTRIN` |
 | **Stop, og vis linjerne** | | |
 | `IMPSTART_KODE`, `IMPSTART_KILDER` | Koden, bogens tekst eller svarene er ikke dem, kopiprøven kørte med | Er du på det godkendte commit? Ellers skal kopiprøven gentages |
