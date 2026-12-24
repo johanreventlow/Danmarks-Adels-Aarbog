@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-24 — Forsiden og slægtssiden vises hurtigere (#622 trin 6)
+
+- Første blad på forsiden vises efter 4,1 s mod 5,6 s, og slægtssidens indledning efter 1,8 s mod 2,3 s (lokalt byg med prods data, telefon med langsomt net,
+  median af 5). »Er vi i familie?« og personsiden er uændrede.
+- Forsidens færdigpakkede fil er 140 kB mod 324: den bærer kun de biografier, datoer og hændelser, som bladene kan vise de nærmeste dage. Bladene
+  er de samme.
+- Sidens første kald sendes, så snart appens fil er hentet, og slægtssidens indledning helt fra start.
+- Logoet fylder 8 kB mod 36.
+
 ## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
 
 Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-historik.md).

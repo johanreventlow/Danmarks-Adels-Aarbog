@@ -2,6 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
+
+- **Filens indhold (version 3).** Forsidens blade kan i dag kun være portrætter, »på denne dag« og samlede blade. Teksten til en biografi klippes derfor
+  til det, bladet viser, og datoer og hændelser begrænses til måneder omkring dagen (`web/src/data/forside/slank.ts`). Tændes en anden bladtype, slår
+  slankningen selv fra, og filen er hel igen. Kortene vælges stadig i browseren; udvælgelse på serveren er fortsat fravalgt.
+- **Tidlige kald (`web/src/data/tidligeKald.ts`).** Appens spørgsmål er uændrede. Klienten bruger startfilens svar, når både adresse og login er præcis
+  det samme, højst én gang og højst 30 s gammelt. Databasens fejl gives videre, så en presset database ikke spørges ekstra. Ingen nye flader.
+- **Rækkefølgen er målt.** Sendes slægtens kald samtidig med appens fil, vises toppen 1 s senere på et langsomt net. De venter derfor på filen. Kun
+  slægtssidens indledning (få kB) sendes med det samme.
+- **Fravalgt efter måling:** at vente med at forhåndshente de andre siders filer (ingen forskel), og at give forsidens fil længere tid, når svaret er
+  begyndt (ingen forskel, når filen er slank).
+- **Målet på 2,5 s nås ikke på forsiden.** Et blad kræver appen, stilark og skrifter (ca. 300 kB), slægten (ca. 85 kB) og filen (140 kB). Alene de
+  tager ca. 2,6 s på 1,6 Mbit/s, før ventetid og regnetid er talt med. Overskriften står efter 1,8 s.
+
 ## BESLUTTET: redaktørens egne oplysninger kan erstattes, og embeder kan rettes, uden at bogens påstande røres (#552 etape 2b, 2026-12-24)
 
 > Udmønter reglerne fra 22/12 (»redaktionen bygges om efter arbejdet«). Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
