@@ -6,10 +6,10 @@ description: >-
   Brug ALTID når brugeren vil udtrække/parse/importere en præsensliste,
   nulevende-medlemsliste, "presens", eller en almindelig årbogs-families-
   opslag (modsat den store stamtavle — brug /daa-extract til stamtavler).
-  Pipeline: deterministisk tekstudtræk + grov gren-segmentering, rekonstruktion
-  af relations-træet per gren (SPÆRRET for sprogmodeller: listen handler om
-  nulevende, invariant 8), OCR-tolerant validering, og R-load (append) til
-  Supabase som en ny source.
+  Pipeline: to Claude-læsninger af sider på allowlisten i `ocr_forbered.py`
+  (listen handler om nulevende, invariant 8), deterministisk parser, kobling og
+  sammenligning med stamtavlen og eksport uden bopæl. Import til databasen
+  kræver en ændret importvej og er ikke mulig endnu.
 ---
 
 # DAA-præsensliste → datamodel
@@ -29,7 +29,26 @@ toggle mellem stamtavle-view (træ, historisk dybde) og præsensliste-view
 **Læs `docs/daa-presens-archetype.md` før udtræk** — kontrakt, OCR-tolerance,
 hvad der IKKE udtrækkes. Skema: `references/presens-schema.json`.
 
-## Pipeline
+## Gældende vej (fra 2026-12-24, #883)
+
+Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. Resultat og mangelliste:
+`docs/evidensbaseret-genimport/praesenslister-forundersoegelse/README.md`.
+
+1. `ocr_forbered.py` (daa-extract) laver sidebilleder af siderne på allowlisten. To Claude-læsere læser hver for sig efter
+   `ocr_laesning_brief.md` og `references/laesning-tillaeg.md`; uenighed og `⟨?…⟩` afgøres på scanningen → `verificeret.txt`.
+2. `presens_parser.py` deler teksten i poster med familiebånd. Bogens trykfejl og fejlplacerede poster rettes kun i
+   `rettelser.json`, hver med en grund. Den skal ende med 0 ulæste linjer og 0 afvigelser.
+3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.
+4. `presens_sammenlign.py` kobler personer på tværs af lister og stamtavle og fordeler forskellene på fem udfald. Afgørelser og
+   forklarede forskelle står i `kobling.json`.
+5. `presens_eksport.py` skriver importklare filer uden bopæl. **Her slutter vejen i dag:** importvejen kan ikke skrive om nulevende.
+
+**GDPR-ramme:** kun Claude læser siderne, og kun dem på allowlisten. Listen handler om nulevende, så intet af den må i git, issues, PR'er eller
+tests, og hvem der kan se nulevende i appen, ændres ikke (invariant 8).
+
+Værktøjerne viser kun antal; navne og datoer står i private filer (0600) i `work_praesensliste_*/`.
+
+## Ældre pipeline (erstattet; brug den ikke til nye lister)
 
 ```
 PDF ──①pdftotext──> raw.txt ──②segment_presens.py──> blocks.json (per gren)
@@ -48,15 +67,17 @@ python3 .claude/skills/daa-presens/scripts/segment_presens.py work_presens/raw.t
 Segmenterer i **gren-blokke** (`N. GREN`), bærer linje + sider. Slægtskabs-
 sektions-headers (SØSTRE …) bevares i blok-teksten — LLM'en bruger dem.
 
-### ③ Rekonstruér relations-træet — SPÆRRET for sprogmodeller
+### ③ Rekonstruér relations-træet (kun Claude)
 
-> **GDPR-spærre (review 37, E2; CLAUDE.md invariant 8).** `work_presens/` rummer navn,
-> fødsel og bopæl på **nulevende**. Hverken `raw_text`, `blocks.json` eller andre filer
-> derfra må sendes til en sprogmodel — heller ikke en subagent, Codex eller et
-> »engangsforsøg«. Trinnet har i dag **ingen godkendt vej**: før en ny præsensliste
-> indlæses, skal projektejeren træffe en beslutning i `docs/decisions.md` om, hvordan
-> rekonstruktionen laves (fx manuelt af et menneske). Indtil da stopper skillen her.
-> Den tidligere note »GDPR/RLS parkeret i PoC« er ophævet.
+> **GDPR-ramme (decisions 2026-12-24, #883; CLAUDE.md invariant 8).** Den trykte præsensliste må læses og udtrækkes af
+> Claude (også Claude-subagenter), men **ingen anden leverandør**, heller ikke Codex i et review.
+> - Kun sider, der står på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`. En ny slægt kræver en ny post i
+>   `docs/decisions.md`, og før andre slægter end Reventlow skal databehandlingen være afklaret (#630).
+> - Udtræk ligger i `work_praesensliste_*/` (gitignoreret, 0600). `work_presens*/` er fortsat spærret og røres ikke.
+> - Tilladelsen gælder bogens tekst, ikke nulevendes rækker i prod. En sammenligning med prod viser kun antal og id'er.
+> - Bopæl bliver i det lokale udtræk og gøres ikke klar til import. Børn kommer med.
+> - Trin ⑤ (`load_presens.R`) er den gamle vej. En ny liste går gennem evidenskæden, som endnu ikke kan oprette levende
+>   personer; se konceptet i #883.
 
 Kontrakten nedenfor beskriver, hvad rekonstruktionen skal levere, uanset hvem der laver den.
 
@@ -121,5 +142,5 @@ conclusion), så slægtskabet er evidens-komplet på tværs af udgaver. **Kræve
   via evidenslaget. Identitetssammenkædning (samme person i stamtavle +
   præsensliste) holdes pragmatisk i PoC.
 - Nulevende-data: `person.levende=TRUE`; synligheden styres af RLS (invariant 8).
-- `work_presens/` er git-ignoreret arbejdsmappe med PII: commit den aldrig, send den
-  aldrig til en model, og læs den ikke i en agent-session (se trin ③).
+- `work_presens/` er en ældre git-ignoreret arbejdsmappe med PII: commit den aldrig, og læs den
+  ikke i en agent-session. Nye udtræk ligger i `work_praesensliste_*/` (se trin ③).
