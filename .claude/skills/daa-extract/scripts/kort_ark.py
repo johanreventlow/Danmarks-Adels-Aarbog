@@ -918,15 +918,16 @@ def laes_kilder(kaede: Path, godkendelse_input: Path, psql) -> dict:
     gate = {led: _laes(sti, "ARK_GATE_UGYLDIG") if (sti := frossen / f"gate-{led}.json").exists() else None for led in "AB"}
     _krav(gate["A"], "ARK_GATE_MANGLER", "gate-A.json er ikke frosset; kør kæden med --apply, til den stopper ved kortene")
 
-    def grundlag(filnavn: str, udvaelger: str) -> dict:
-        if (frossen / filnavn).exists():
+    def grundlag(filnavn: str, manifest: str, udvaelger: str) -> dict:
+        # Kun sammen med sit manifest er grundlaget frosset: sletter operatøren manifestet, spørger kæden databasen igen, og filen her er forældet.
+        if (frossen / filnavn).exists() and (frossen / manifest).exists():
             return _laes(frossen / filnavn, "ARK_GRUNDLAG_UGYLDIGT")
         aktoer = ric.os.environ.get("DAA_REIMPORT_ACTOR_ID")
         _krav(aktoer, "KAEDE_AKTOER_MANGLER", "DAA_REIMPORT_ACTOR_ID mangler")
         return ric._psql_json(psql, HER / udvaelger, {"import_id": import_id, "actor": aktoer, "koersel": str(tilstand["koersel"]), "rygrad_profil": kp["profile_id"]},
                               "KAEDE_UDVAELG_FEJL", udvaelger)
-    g = grundlag(ric.GODKENDELSE_GRUNDLAG, "udvaelg_godkendelse.sql")
-    tillaeg = grundlag(ric.TILLAEG_GRUNDLAG, "udvaelg_tillaeg.sql") if gate["B"] and gate["B"]["klynger"] else None
+    g = grundlag(ric.GODKENDELSE_GRUNDLAG, ric._Rygrad._godkendelse_fil(), "udvaelg_godkendelse.sql")
+    tillaeg = grundlag(ric.TILLAEG_GRUNDLAG, ric._Rygrad._tillaeg_fil(), "udvaelg_tillaeg.sql") if gate["B"] and gate["B"]["klynger"] else None
     inp = _laes(godkendelse_input, "ARK_GODKENDELSE_INPUT_UGYLDIG")
     _krav((inp.get("grundlag") or {}).get("import_id") == import_id, "ARK_GODKENDELSE_INPUT_UGYLDIG", "filen er ikke skrevet for denne import")
     personer = sorted({c["person_id"] for x in gate.values() if x for k in x["klynger"] for c in k["prod_kandidater"]})

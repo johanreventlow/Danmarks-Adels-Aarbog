@@ -2261,9 +2261,8 @@ class _Rygrad:
         self.tjek_tillaeg_svar(grundlag, frosne)   # et svar uden række (en ukendt ægtefælle, et `familie`) er ikke set af sammenligningen
 
     def _tillaeg_filer(self) -> str:
-        nr = next(i for i, t in enumerate(RYGRAD_TRIN) if t.get("tillaeg"))
         rel = self.frossen.relative_to(self.basis)
-        return f"{rel}/{nr:02d}-tillaeg.json og {rel}/{TILLAEG_GRUNDLAG}"
+        return f"{rel}/{self._tillaeg_fil()} og {rel}/{TILLAEG_GRUNDLAG}"
 
     def tjek_tillaeg_grundlag(self, trin: dict) -> None:
         """Et frosset tillæg, der ikke er anvendt: databasen skal stadig give det grundlag, rækkerne og dødskortene er afgjort af (ægtefællerne,
@@ -2352,6 +2351,10 @@ class _Rygrad:
     @staticmethod
     def _godkendelse_fil() -> str:
         return f"{next(i for i, t in enumerate(RYGRAD_TRIN) if t['navn'] == 'godkendelse'):02d}-godkendelse.json"
+
+    @staticmethod
+    def _tillaeg_fil() -> str:
+        return f"{next(i for i, t in enumerate(RYGRAD_TRIN) if t.get('tillaeg')):02d}-tillaeg.json"
 
     def tjek_godkendelse_grundlag(self, trin: dict) -> None:
         """Codex' slutreview af #786, fund 3: før en frossen, ikke anvendt hovedgodkendelse skrives, skal databasen stadig give det grundlag,

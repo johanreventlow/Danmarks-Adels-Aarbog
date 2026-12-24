@@ -1186,6 +1186,8 @@ def _mappe(tmp_path, k=None):
     w(kn / "gate-B.json", k["gate_b"])
     w(kn / "godkendelse-grundlag.json", {"udvaelg": k["godkendelse"], "par": []})
     w(kn / "tillaeg-grundlag.json", k["tillaeg"])
+    for led in (rc._Rygrad._godkendelse_fil(), rc._Rygrad._tillaeg_fil()):   # grundlaget er kun frosset sammen med sit manifest
+        w(kn / led, {})
     w(tmp_path / "input.json", {"disposition": [], "par": k["par"], "navnepar": k["navnepar"], "grundlag": {"import_id": k["import_id"], "krydstjek_afgoerelser_sha256": None}})
     return basis / "kaede.json", tmp_path / "input.json"
 
@@ -1225,6 +1227,31 @@ def test_byg_og_indlaes_fra_kommandolinjen(tmp_path, capsys):
     capsys.readouterr()
     argv[4] = H("et andet ark")
     assert ka.main([*argv, "--aktuelt", str(ud)]) == 2 and "ARK_HASH_AFVIGER" in capsys.readouterr().err
+
+
+def test_arket_bruger_kun_grundlaget_fra_et_manifest_der_stadig_er_frosset(tmp_path, capsys, monkeypatch):
+    """Efter KAEDE_GODKENDELSE_GRUNDLAG_AENDRET sletter operatøren kun 01-godkendelse.json. Den gamle grundlagsfil ligger der stadig, og kæden
+    spørger databasen igen; det skal arket også, ellers stilles kortene på det forældede grundlag. Det samme for tillægget."""
+    monkeypatch.setenv("DAA_REIMPORT_ACTOR_ID", "00000000-0000-4000-8000-0000000000aa")
+    k = kilder()
+    kaede, inp = _mappe(tmp_path, k)
+    kn = kaede.parent / "rygrad" / "k1"
+    nu, spurgt = {"udvaelg_godkendelse.sql": k["godkendelse"], "udvaelg_tillaeg.sql": k["tillaeg"]}, []
+
+    def psql(fil, variabler):
+        if Path(fil).name in nu:
+            spurgt.append(Path(fil).name)
+            return 0, json.dumps(nu[Path(fil).name]), ""
+        return _psql(k)(fil, variabler)
+    argv = lambda n: ["byg", "--kaede", str(kaede), "--godkendelse-input", str(inp), "--ud", str(tmp_path / n)]  # noqa: E731
+    assert ka.main(argv("frosset"), psql=psql) == 0 and spurgt == []
+    for grundlag in (rc.GODKENDELSE_GRUNDLAG, rc.TILLAEG_GRUNDLAG):   # forældede filer, som kun må bruges sammen med manifestet
+        (kn / grundlag).write_text(json.dumps({"foraeldet": True}), encoding="utf-8")
+    (kn / rc._Rygrad._godkendelse_fil()).unlink()
+    (kn / rc._Rygrad._tillaeg_fil()).unlink()
+    capsys.readouterr()
+    assert ka.main(argv("igen"), psql=psql) == 0, capsys.readouterr().err
+    assert spurgt == ["udvaelg_godkendelse.sql", "udvaelg_tillaeg.sql"]
 
 
 def test_to_runder_fra_kommandolinjen_og_intet_ark_overskrives(tmp_path, capsys):
