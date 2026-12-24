@@ -1,6 +1,6 @@
 # Ny udgave gennem importvejen: Bardenfleth (DAA 1948)
 
-Status: udkast til review. Intet er bygget. Samlet spec for de 13 mangler i
+Status: reviewet og rettet 2026-12-24; afventer projektejerens ja. Intet er bygget. Samlet spec for de 13 mangler i
 [forundersøgelsen](../../evidensbaseret-genimport/bardenfleth-forundersoegelse/README.md) og to, der er fundet siden (14 og 15).
 Beslutning: `docs/decisions.md` 2026-12-22. Bogtekst, navne og adresser på mulige nulevende står ikke her.
 
@@ -56,13 +56,15 @@ af 7b's kørsel eller PR #872.
 ### Kilde og tekst
 
 **1. Kilden (efter 7b, script klar nu).** `source`-rækken oprettes før importen af et lille idempotent script med `import_key`,
-titel, udgave, år, slags, `ekstern=false` og sidekort. Den er varig og overlever en fortrydelse, ligesom resten af bogens lag.
+titel, udgave, år, slags, `ekstern=false` og sidekort. Kildens endelige id skal findes, før den rigtige Claude-kørsel, fordi
+kørselsmanifestet binder det. Den er varig og overlever en fortrydelse, ligesom resten af bogens lag.
 Import-enheden kræver en kilde og må ikke selv skrive en, så et trin i kæden ville kræve en ombygning af 7b's kerne.
 
 **8. Postnøgler (nu).** Ny fil `flok_s1.py` forbinder `segment_flok.segmenter()` med `kildetekst_af_ocr.postspaend()` på adressen
 og leverer S1's postform.
 
-- Nøglen er slægt, linje, slægtled, flok og nummer, fx `BF-B.6.I-4b`; en post uden nummer får `U`. Slægtens kode skal med, fordi
+- Nøglen er `<slægt>-<linje>.<slægtled>.<flok>-<nummer>`. Uden flok skrives `0`, uden nummer `U`: `BF-B.6.I-4b`, `BF-A.2.0-4`,
+  `BF-B.1.0-U`. Opdelingens dublet `4` og `4/2` bliver `4a` og `4b` i bogens rækkefølge. Slægtens kode skal med, fordi
   nøgler og linjekoder er entydige pr. **kilde**, og DAA 1948 har flere slægter.
 - S1 danner nøglen som `linje-nr_label`. Adapteren lægger linje, slægtled og flok i det første felt, så S1 ikke skal ændres.
   Bogens linjekode, slægtled, flok og trykte nummer følger med i egne felter til S4.
@@ -82,7 +84,10 @@ trykt nummer. Så får de tekst, led og linje uden DDL.
 - Leddene erklæres i profilen som par med forælderens egen tekst som belæg. Det sidste led peger på linje A's stamfader. Alle par
   får konfidens `sandsynlig`, fordi bogen gengiver et ældre værk.
 - Årstal i parentes er »nævnt« og bliver `person.floruit`, aldrig fødsel eller død. De vises ikke som fakta endnu, men står i teksten.
-- Følgens sætninger holdes ude af slægtsteksten, så de ikke udtrækkes to gange.
+- Følgen står midt i indledningen, og slægtsteksten skal være ét sammenhængende stykke. Den beholder derfor følgen, så læseren får
+  hele teksten. Oplysninger om personer tages kun fra de 7 poster; dem, udtrækket finder i slægtsteksten, afvises af den
+  eksisterende afvisningsregel.
+- Et par uden bogens antal afhænger af D6.
 
 **S4 (efter 7b).** `build_creation_preview.py` kalder i dag den generelle overskriftslæser og segmenter direkte. Den får et
 profilvalg, `record_key_of` læser en færdig nøgle, og en post uden nummer får tomt `printed_number`.
@@ -92,10 +97,13 @@ profilvalg, `record_key_of` læser en færdig nøgle, og en post uden nummer få
 **5. Hvem må sendes til en model (nu).** En positivliste: kun poster på listen kan sendes, og alt andet er udelukket.
 
 - Listen ligger lokalt med postnøgle, tekstens sha og grundlag (dødskors, død i ord, født senest 1906 eller projektejerens
-  afgørelse). Repoet har kun listens sha og antal: ventet 89 tilladte og 6 udelukkede.
+  afgørelse). Repoet har kun listens sha og antal: ventet 90 tilladte (82 poster, 7 ældre led og slægtsteksten) og 6 udelukkede.
 - Ændres en posts tekst, falder den ud. Kontrollen sker umiddelbart før hvert kald.
 - Udgaven føjes ikke til `POLICY_EDITION`, så Codex-kørslen ikke kan danne et gyldigt grundlag for den.
-- En lille tabel siger, hvilken leverandør en kilde må sendes til. Claude-kørslen læser den nu; Codex-kørslen efter 7b.
+- En JSON-fil i `references/` siger, hvilken leverandør en kilde må sendes til. Claude-kørslen læser den nu; Codex-kørslen efter 7b.
+- **Input** dannes lokalt af de forberedte S1- og S2-manifester, ikke af databaseeksporten `export_model_eligibility.R`, som er bundet
+  til de gamle politikker. Udelukkede poster fjernes, før inputfilen skrives. Hver post bindes til nøgle, tekst-sha og klausul-sha,
+  og S3-frysningen sammenligner dem med samme manifester.
 
 **6. Claude-kørslen (nu, kun opdigtede data).** Nye filer: `claude_runner.py`, `run_evidence_claude.py`, politikmodulet, en ny
 promptversion for klassisk sprogform, egen profilfil og tests. Ingen af filerne i `RUNNER_CODE_FILES` røres.
@@ -103,8 +111,10 @@ promptversion for klassisk sprogform, egen profilfil og tests. Ingen af filerne 
 - `claude -p` uden værktøjer, MCP eller gemt session, med fast modelnavn og uden reservemodel. Posten gives på stdin, så den ikke
   ses i proceslisten.
 - To uafhængige kørsler med Sonnet 5.6. Er de uenige, afgør Opus 5.6.
-- Samme skema, validering, svarlager og resultatform som i dag, så S3 kan læse resultatet. Resultatformens pladser hedder `terra`
-  og `sol`; manifestet angiver leverandør, modelnavn og CLI-version.
+- Genbruges ved import: svarskema, inputform, klausulkontrol, validering af påstande og svarlager fra `evidence_runner.py`. Eget:
+  kald af modellen, positivliste, leverandørkontrol og kørselsmanifest i samme form, så S3 kan læse resultatet.
+- Resultatformens pladser hedder `terra-1`, `terra-2` og `sol`, og regelnavnet er `to-terra-sol`; manifestet angiver leverandør,
+  modelnavn og CLI-version.
 - **Første skridt er en prøve på opdigtet tekst** af login, isolation (ingen CLAUDE.md, memory eller hooks), svarskema uden værktøjer
   og spor på disken. Fejler den, bruges Anthropics API med samme adapterflade; det kræver en nøgle fra projektejeren.
 - Prompten får regler for årstal foran »g.«, »g. sst.«, »2° …« uden »gift«, ældre stavemåder, »?« og årstal i parentes.
@@ -114,19 +124,25 @@ promptversion for klassisk sprogform, egen profilfil og tests. Ingen af filerne 
 værktøj, som skriver samme form som udtrækket.
 
 - Skriveren mærker i dag alt som modelsvar. Den får en gren, der mærker rækkerne som menneskelig afgørelse
-  (`human_judgement`, som databasen allerede tillader). S3-frysningen skal kunne tage to kilder (efter 7b).
+  (`human_judgement`, som databasen allerede tillader).
+- De 6 får deres egen forslagsprofil med eget kørselsmanifest og egen inputfil, som kun læses lokalt. Forslagsbyggeren tager fortsat ét
+  manifest pr. profil; S3-frysningen fordeler posterne efter, hvilken af de to profiler de hører til (efter 7b).
 - Værktøj, log og kort viser kun postnøgler for de 6. Ingen agent åbner filerne med deres tekst.
 
 ### Personer
 
 **2. Levende (DDL).** Kortet får svaret `kan_leve`, når profilen tillader det. Personen oprettes med `levende=true` og
-`privat=true`, som Redaktionen gør det i dag. »Nej« betyder stadig »opret ikke«. Bekræftes en død senere, åbner den eksisterende
-`red_set_levende` posten.
+`privat=true`, som Redaktionen gør det i dag. »Nej« betyder stadig »opret ikke«.
+
+Bekræftes en død senere, åbner redaktøren posten i tre skridt med de funktioner, der findes: `red_set_levende(false)`,
+`red_set_privat(false)` og udgivelse af biografikladden. Sker det inden for importens 14 dages fortrydelse, lukker det fortrydelsen,
+som enhver anden rettelse i Redaktionen.
 
 Er et barn levende, skjuler de gældende regler også forældrenes vielsesoplysninger. Det ændres ikke.
 
 **14. Aktivering (DDL, nyt fund).** Aktiveringen udgiver alle biografikladder og ruller helt tilbage, hvis én person er levende.
-Den skal springe levende personers kladder over og tælle dem i kvitteringen. Alle andre spærringer fejler stadig.
+Den skal springe en kladde over, når personen er **både** levende og privat. Alle andre spærringer stopper stadig. Antallet skrives kun i
+kvitteringen, når det er over 0, så 7b's kvittering er uændret. Skjul og ny aktivering skal springe de samme kladder over.
 
 **3. Ægtefæller.** Ingen ny kode ud over dødsreglen. Skriveren for ægtefæller får ikke `kan_leve`: ingen i denne slægt behøver det.
 De op til 8 kort uden årstal besvares ud fra bogen.
@@ -135,29 +151,39 @@ De op til 8 kort uden årstal besvares ud fra bogen.
 En person er død, hvis mindst ét gælder:
 
 1. Der er et dødsfaktum med status foreslået eller godkendt.
-2. Der er et afklaret fødselsår senest 1906, og intet andet fødselsår efter 1906, heller ikke et uafklaret.
+2. Der er et afklaret fødselsår senest 1906, og intet andet fødselsår efter 1906, heller ikke et uafklaret. Fødselsåret læses kun
+   af `person.birth`, som regelfunktionen ikke skelner i dag.
 3. Dagens regel er opfyldt.
 
-Udtrækket kan komme til at lægge ægtefællens død på hovedpersonen. Derfor sammenlignes hvert dødsfaktum fra modellen med
-opdelingens eget dødstegn eller bogens dødsord; er de uenige, bliver det et kort. Regel 2 gælder ikke bindinger til personer, der
-findes i forvejen; de følger dagens regel og får et kort.
+Regelversionen indgår i grundlagets sha under version 2. `check_import_regel` bruger samme version som profilen, men kræver stadig,
+at en person, der bindes til, er registreret som død.
 
-**11. Samme person to steder (ingen DDL).** To tilfælde, samme løsning: posten bliver sin egen person og forbindes med `samme_som`.
-Det er sådan udgaver forbindes i dag; læseren ser én person, og begge tekster bevares.
+Udtrækket kan bytte ægtefællens og hovedpersonens død om. Derfor sammenlignes hvert dødsfaktum fra modellen, begge veje, med
+opdelingens dødstegn eller bogens dødsord; er de uenige, bliver det et kort. Version 2 må kun vælges i en profil, der har den kontrol.
 
-| Tilfælde | Forbindelse |
+**11. Samme person to steder (DDL).** Posten bliver sin egen personrække og forbindes med `samme_som`. Det er sådan udgaver forbindes i
+dag; læseren ser én person, og begge tekster bevares. To tilfælde:
+
+| Tilfælde (opdelingens adresser) | Grundlag |
 |---|---|
-| `B.1.-.U` og `A.2.-.4` | `sandsynlig`, fordi bogen selv slutter sig til det (»maa være«). `B.1.-.U` markeres desuden som henvisning |
-| Slægtsnavnets to kendte forekomster i prod | `sikker`, hvis navn, fødselsdato og ægtefælle er ens; ellers et kort |
+| `B.1.-.U` og `A.2.-.4` | Projektejerens afgørelse 2026-12-22: én person. Bogens »maa være« gemmes som begrundelse |
+| Slægtsnavnets to kendte forekomster i prod | Navn, fødselsdato og ægtefælle er ens; ellers et kort |
 
+- **Importen skriver selv forbindelsen,** med en ny skriver på skrivelisten. En ændring i Redaktionen (`red_samme_som`,
+  `red_set_familie_konfidens`) lukker nemlig importens fortrydelse for altid, også før aktiveringen og også hvis ændringen trækkes tilbage.
+- Identitetsvagten i triggeren `enforce_samme_som_invariants` skriver i en tabel, en import ikke må røre. Under en import skal den i
+  stedet kræve den lås, importen allerede holder, som skriveren af udskudte familieled gør i dag.
+- Skriveren kræver, at begge personer er døde og ikke private. Ellers ville en levende person skjule den anden.
+- `B.1.-.U` er henvisningen og peger på `A.2.-.4`.
+- Forbindelsen skrives før aktiveringen. Læseren kan ikke se den, før begge personer er offentlige.
+- Findes personen i prod, peger den nye række på gruppens kanoniske række. Kortet får svaret »ny række, samme person«, så det ikke
+  forveksles med en ny person.
 - En klynge blev fravalgt: driveren afviser to placerede poster i samme klynge, og den ene posts tekst og linje ville gå tabt.
 - Forundersøgelsens »må ikke oprettes igen« læses som: læseren må ikke se to personer. Udgavens egen vielse oprettes også, som for
   1939; klienten samler familier med samme par.
-- Forbindelserne laves med `red_samme_som`, helst før aktiveringen, så læserne aldrig ser linjerne adskilt. Om det er muligt uden at
-  spærre aktivering og fortrydelse, prøves i testbasen. Ellers laves de lige efter, og de skal fjernes før en fortrydelse.
-- Vielsen, der skal vises som sandsynlig, sættes samme sted med `red_set_familie_konfidens`.
-
-En egen importskriver for `samme_som` og konfidens på vielser bygges ikke for tre håndteringer. Har DAA 1929 mange, tages den op dér.
+- Vielsen, der er afgjort som sandsynlig, får konfidensen fra sin egen godkendte disposition (D9). Vielsens egen disposition er uændret,
+  fordi flere steder i kæden kræver den ordret. Konfidensen sættes på begge partnerrækker, også når den ene først skrives ved aktiveringen.
+- Mærket »henvisning« på `B.1.-.U` kan sættes i Redaktionen, når fortrydelsesfristen er udløbet. Det er ikke nødvendigt for resultatet.
 
 ### Familier
 
@@ -165,8 +191,8 @@ En egen importskriver for `samme_som` og konfidens på vielser bygges ikke for t
 i samme linje. Formerne »Børn: Sjette Slægtled II«, »Døtre: …«, »Datter: …«, »Søn:« og »Børn:« uden henvisning læses.
 
 - Navnesporet er slået fra i denne form, fordi numrene starter forfra i hver flok.
-- Bogen skriver ikke antallet, så feltet er tomt i stedet for at vise et optalt tal som bogens. Det kræver, at formkontrollen
-  `foraeldre_par_vaerdi_ok` tillader et tomt antal (DDL).
+- Bogen skriver ikke antallet, så feltet er tomt i stedet for at vise et optalt tal som bogens. Formkontrollen
+  `foraeldre_par_vaerdi_ok` tillader derfor en ekstra nøgle i `ref`, `"form":"flok"`, og kun sammen med den må `count` være `null` (DDL).
 - Facit er opdelingens egne forældre: alle 22 flokke skal være ens.
 - »?« i en henvisning giver konfidens `formodet`. Et »?« på et sted, reglen ikke kender, giver et kort.
 - En forælder uden placering eller et barn uden forælder står på en navngiven, lokal liste. Listen skal være tom.
@@ -176,40 +202,54 @@ i samme linje. Formerne »Børn: Sjette Slægtled II«, »Døtre: …«, »Datte
 i en overskrift over børnene, og databasen kan allerede forankre den (`header_aegteskab`).
 
 - Reglen gælder **pr. barn**: en flok kan have børn af begge ægteskaber. Barnets egen overskrift afgør, hvilken vielse det hører til.
-- Forælderen får én familie pr. ægteskab. Begge må bruge samme henvisning som belæg, for den gælder hele flokken.
-- Mangler overskriften, eller peger den på en vielse, der ikke oprettes, gælder dagens regel, og barnet står på listen.
+- Overskriftens nummer (»af første/andet/1. Ægteskab«) sammenlignes med **bogens** nummer på forælderens vielser, ikke med deres
+  rækkefølge i udtrækket. Første ægteskab er det uden nummer, når det andet har »2°«. Nævner overskriften et navn, skal det passe.
+- Forælderen får én familie pr. ægteskab. Begge bruger samme henvisning som belæg, men hver families fortolkning nævner kun dens egne
+  børn; ellers vises kilden ikke.
+- Mangler overskriften, er der ikke præcis ét match, eller oprettes vielsen ikke, gælder dagens regel, og barnet står på listen.
 - Målt på posterne uden for de 6: 5 forældre har både flere ægteskaber og børn, og alle deres børn har en overskrift.
+  Ingen af overskrifterne ligger inde i en posts tekst.
 
 **13. Optælling af vielser (DDL).** Optællingen får en form pr. kilde. »Klassisk« tæller også »1602 g. m.«, »g. sst.« og hvert
-»2° …« uden »g.«. Vielser i parentes tælles ikke; de er ægtefællens andre ægteskaber. Facit er 53. 2018-20 og 1939 bruger fortsat
-den gamle form, og en måling pr. klausul skal vise nul ændringer.
+»2° …« uden »g.«. Formen læses af kildens relationsprofiler: klassisk, hvis mindst én af kildens rækker siger det, ellers som i dag.
+Vielser i parentes tælles ikke; de er ægtefællens andre ægteskaber. Facit er 53. 2018-20 og 1939 bruger fortsat den gamle form, og en måling pr. klausul skal vise nul ændringer.
 
 **Indbyrdes gifte.** Før godkendelsen laves en krydsliste mellem poster og ægtefæller. Er to poster gift med hinanden, bærer den ene
 vielsen. Der er ingen kendte tilfælde i de undersøgte poster.
 
 ## 5. Databaseudkastet
 
-| # | Indhold | Berører | Art |
+| # | Indhold | Berører i databasen | Følger med i Python og SQL-filer (efter 7b) |
 |---|---|---|---|
-| D1 | Dødsregel version 2 | ny regelfunktion; `red_apply_reimport_person_from_persona`, `red_apply_reimport_spouse_create`, tillægsgodkendelsen, `validate_reimport_writer_config` | profilvalg |
-| D2 | `kan_leve` | `red_apply_reimport_person_from_persona`, tillægsgodkendelsen, `validate_reimport_writer_config` | profilvalg |
-| D3 | Aktivering med levende | `red_apply_reimport_import_activate` | gælder alle; uden levende er resultatet uændret |
-| D4 | Menneskelige forslag | `write_interpretation_proposal` | profilvalg |
-| D5 | Mor pr. barn | ny søster til `family_barn_ordinal`; `red_apply_reimport_family_create` | profilvalg |
-| D6 | Tomt antal i henvisningen | `foraeldre_par_vaerdi_ok` | gælder alle; bruges kun af flok-formen |
-| D7 | Vielsesform pr. kilde | ny variant af `aegteskab_markoerer`; `import_daekning`, `udvaelg_godkendelse.sql` | profilvalg |
+| D1 | Dødsregel version 2 | ny regelfunktion; `red_apply_reimport_person_from_persona`, `red_apply_reimport_spouse_create`, `check_import_regel`, tillægsgodkendelsen | `build_import_manifest.doedsgrundlag` |
+| D2 | `kan_leve` | `red_apply_reimport_person_from_persona`, tillægsgodkendelsen | dødskortets form i `build_import_manifest.py`, `run_import_chain.py`, `kort_ark`, `udvaelg_person_from_persona.sql` |
+| D3 | Aktivering med levende | `red_apply_reimport_import_activate` | ingen |
+| D4 | Menneskelige forslag | `write_interpretation_proposal` | S3-frysning og forslagsbygger |
+| D5 | Mor pr. barn | ny søster til `family_barn_ordinal`; `red_apply_reimport_family_create` | `udvaelg_familie.sql`, `build_import_manifest.py`, fixturen `familie-barn-ordinal.json` |
+| D6 | Flok-form uden antal | `foraeldre_par_vaerdi_ok` | `foraeldre_par.py` |
+| D7 | Vielsesform pr. kilde | ny variant af `aegteskab_markoerer`; kolonne på `relation_persona_profile`; `import_daekning` | `udvaelg_godkendelse.sql`, `build_import_manifest.aegteskab_markoerer`; ændres samtidig med databasen |
+| D8 | `samme_som` skrevet af importen | ny skriver; ny art i `creation_import_disposition` og dens formkontrol; `enforce_samme_som_invariants` (kun under en import) | manifestbygger, kort og driver |
+| D9 | Konfidens på en vielse | ny art i `creation_import_disposition` og dens formkontrol; `red_apply_reimport_family_create`, `red_apply_reimport_family_marriage` og kaldet af `udskyd_partner` | manifestbygger |
 
-Ingen nye tabeller, ingen nye klientkaldbare funktioner og ingen nye anon-rettigheder. Nye private funktioner får `REVOKE` som de
-øvrige, og ændrede funktioner får nye pins i `db-verify.sql`. Udkastet ligger som en selvstændig SQL-fil, ikke i `schema.sql`, og
-flettes ind efter 7b. Alle syv aftales med sessionen »DAA - import Walstorp og Muggele«; **status: sendt til dem, afventer svar**.
+- Alle nye profilnøgler skal ind i den lukkede liste i `validate_reimport_writer_config` og i `reimport_profile.py` (låst fil).
+- D1, D2, D4, D5, D7, D8 og D9 virker kun med profilvalg eller ny disposition. D3, D6 og triggerændringen i D8 gælder alle, men giver 7b samme
+  resultat.
+- Ingen nye tabeller og ingen nye anon-rettigheder. D8 er en ny `red_*`-funktion og skal på de tre lister (`db-rls.sql`,
+  `db-verify.sql`, ACL-blokken i `db-migrations.sql`). Ændrede funktioner får nye pins.
+- Udkastet er en selvstændig SQL-fil, ikke en ændring i `schema.sql`.
+- **Aftalt med 7b-sessionen 2026-12-24 for D1-D7:** ingen overlap, og ingen DDL fra dem før importen. D8 og D9 er kommet til siden og er
+  meldt til dem.
 
 ## 6. Rækkefølge
 
 1. **Nu:** prøve af `claude -p` på opdigtet tekst; Claude-kørslen; positivlisten; `flok_s1.py`; indtastningsværktøjet.
-2. **Nu:** D1-D7 som udkast med tests i en syntetisk testbase.
+2. **Nu:** D1-D9 som udkast med tests i en syntetisk testbase.
 3. **Når #872 er merget, og 7b er kørt i prod:** profiler og validator, S2-regler, S4, flok-henvisning, S3 med to kilder, kort og driver.
-4. Udtræk af de 89 poster med Claude, når kontoens dataindstilling er bekræftet.
+4. Kilderækken oprettes. Derefter udtræk af de 90 tilladte tekster med Claude, når kontoens dataindstilling er bekræftet.
 5. Prøveimport på en lokal kopi, og derefter DDL og import i prod. Hvert skridt kræver projektejerens særskilte ja.
+
+7b's import kan fortrydes i 14 dage efter første udgivelse. DDL'en venter helst, til fristen er udløbet. Skal den i prod før, skal en frisk
+kopi vise, at 7b's import stadig kan skjules og fortrydes.
 
 ## 7. Persondata
 
@@ -225,9 +265,10 @@ flettes ind efter 7b. Alle syv aftales med sessionen »DAA - import Walstorp og 
 - Claude-kørslen gennemfører en opdigtet stamtavle fra post til S3-form, med uenighed, afvist svar og genoptagelse.
 - En post uden for positivlisten, en ændret tekst og en forkert leverandør stopper før kaldet.
 - `flok_s1.py` giver lokalt 95 entydige nøgler, og 7b's `build_manifest` godtager dem alle.
-- D1-D7 består egne tests i den syntetiske testbase, og 7b's eksisterende SQL- og Python-tests er grønne uden ændrede vektorer.
-- En opdigtet slægt går hele vejen til aktivering med: en levende, en forælder med to ægteskaber og børn af begge, en dublet, en
-  post uden nummer, en ældre følge og en person på to poster. Fortrydelsen giver databasen tilbage som før.
+- D1-D9 består egne tests i den syntetiske testbase, og 7b's eksisterende SQL- og Python-tests er grønne uden ændrede vektorer.
+- En opdigtet slægt går i databasen hele vejen til aktivering med håndskrevne testdata (kædens driver og kort er låst indtil #872): en levende, en forælder med to ægteskaber og børn af begge, en dublet, en
+  post uden nummer, en ældre følge, en person på to poster og en sandsynlig vielse. Skjul, ny aktivering og fortrydelse virker, og
+  fortrydelsen giver databasen tilbage som før.
 
 **Hele importen (senere)**
 
@@ -240,7 +281,6 @@ flettes ind efter 7b. Alle syv aftales med sessionen »DAA - import Walstorp og 
 | Punkt | Afgøres af |
 |---|---|
 | Kontoens indstilling for datalagring og træning, før bogtekst sendes | Projektejeren |
-| Kan `samme_som` laves før aktiveringen? | Testbasen |
 | Virker `claude -p` isoleret med svarskema? | Første prøve |
 | Tallet for 2018-20: forundersøgelsen siger 50 vielser, 7b-målingen 41 vielser og 50 familier | Måling i D7 |
 
@@ -248,4 +288,4 @@ flettes ind efter 7b. Alle syv aftales med sessionen »DAA - import Walstorp og 
 
 »Ældre udgaver går gennem 7b's vej med regler valgt i profilen: flok-nøgler, flok-henvisning, klassisk vielsesform, dødsregel
 version 2 og svaret »kan leve«. Personer, der kan leve, oprettes som levende og private. Samme person i to poster eller udgaver
-forbindes med `samme_som`. Modeludtræk kræver, at posten står på en positivliste og kilden er åben for leverandøren.«
+forbindes med `samme_som`, skrevet af importen. Modeludtræk kræver, at posten står på en positivliste og kilden er åben for leverandøren.«
