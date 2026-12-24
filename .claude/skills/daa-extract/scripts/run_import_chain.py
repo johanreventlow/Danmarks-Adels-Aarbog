@@ -41,7 +41,8 @@ kæden med status ``venter_paa_krydstjek`` (exit 5). Afgørelserne ligger i en s
 forskellen, parrets kilde og for en klausulafledt afvigelse klausulens forekomst, spænd og reference; afvigerens
 ``input_sha256`` i rapporten). Hver afvigelse står for sig (én pr. barn, forælder, forskel og klausul), og der må højst
 være én afgørelse pr. record. En afgørelse, der ikke passer til en aktuel afvigelse, står i
-``krydstjek.forældede_afgoerelser`` og stopper kæden før S4 (``KAEDE_KRYDSTJEK_SVAR_FORAELDET``). ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
+``krydstjek.forældede_afgoerelser`` og stopper kæden før S4 (``KAEDE_KRYDSTJEK_SVAR_FORAELDET``); er filen allerede bundet (S4 er
+passeret), stopper kun et forældet ``hold_tilbage``. ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
 netop den klausul); placeringen står i S4.
 ``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten). Vagt: nævner eksportens ``placerede`` (databasens tilstand lige før porten)
 en tilbageholdt record, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``); da eksporten er frisk, kan en
@@ -140,7 +141,8 @@ PROEVE_STATUS = ("already_applied", "finalized")
 #: Exitkoderne pr. kørselsstatus. KaedeFejl (afvist før noget kører) giver også 2.
 EXIT = {"faerdig": 0, "klar_til_s3": 0, "stoppet": 2, "venter_paa_autorisation": 3, "venter_paa_manifest": 4,
         "venter_paa_krydstjek": 5, "venter_paa_identitet": 6, "venter_paa_doedsgrundlag": 7, "venter_paa_koen": 8,
-        "venter_paa_disposition": 9, "venter_paa_daekning": 10, "venter_paa_tillaeg": 11, "venter_paa_ddl": 12}
+        "venter_paa_disposition": 9, "venter_paa_daekning": 10, "venter_paa_tillaeg": 11, "venter_paa_ddl": 12,
+        "venter_paa_navnepar": 13}
 PREVIEW_FIL = "preview.json"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -536,8 +538,14 @@ def _fejlkoder(stderr: str) -> str:
     return f"{hale}; hele teksten står i {FEJLFIL} (privat)"
 
 
+#: Serverens kode for en autorisation, der er udløbet, brugt eller udstedt til et andet manifest.
+AUTORISATION_UGYLDIG = "REIMPORT_WRITER_AUTHORIZATION_INVALID"
+
+
 def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
-    return f"RUNNER_FEJL: exit {kode}, status {status}{_fejlkoder(stderr)}"
+    naeste = ("; autorisationen er udløbet (den gælder i 10 minutter), brugt eller udstedt til et andet manifest. Intet er skrevet: udsted en ny til "
+              "samme manifest, og kør igen med det samme") if AUTORISATION_UGYLDIG in stderr else ""
+    return f"RUNNER_FEJL: exit {kode}, status {status}{_fejlkoder(stderr)}{naeste}"
 
 
 #: Serverens kode, når et skelet-manifest (L1a, S3, relationspersonaer) allerede er finaliseret i en tidligere kørsel.
@@ -995,7 +1003,10 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
                 if krydstjek["afviger"]:
                     return stop("venter_paa_krydstjek", s)
                 # Et »hold_tilbage« uden en aktuel afvigelse ville lade S4 placere posten alligevel.
+                # Er filen allerede bundet, er S4 passeret, og filen kan ikke rettes: et `par_forkert`, hvis afvigelse er væk, vises så kun i rapporten.
                 gamle = krydstjek["forældede_afgoerelser"]
+                if (basis / KRYDSTJEK_BUNDET).exists() and laes_krydstjek_bundet(basis) == krydstjek_afgoerelser_sha:
+                    gamle = krydstjek["forældede_hold_tilbage"]
                 _krav(not gamle, "KAEDE_KRYDSTJEK_SVAR_FORAELDET", f"{len(gamle)} svar i krydstjekkets afgørelsesfil passer ikke til en aktuel afvigelse og ville "
                       f"ikke få virkning, fx {', '.join(map(vis_noegle, gamle[:3]))}; fjern dem, eller svar igen på den aktuelle afvigelse")
                 _bind_krydstjek(basis, krydstjek_afgoerelser_sha)
@@ -1061,6 +1072,10 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
 # --- 7b L1b Task 20h: dispositionerne, afledt af L1b's afgørelsespakke (delt af kæden og byg_godkendelse_input.py) -----------------------
 DISP_KORT = "kort"
 PRAEDIKATER = ("hovedpost", "aegteskab", "klausul")
+#: Et barn og en forælder, der kun er parret af navne i teksten (ingen børneklausul): familien kan ikke skrives med det par (B37r). Redaktørens
+#: eneste svar lader barnet blive oprettet uden forælderled; leddet laves i Redaktionen bagefter (rapportens `opgaver`).
+NAVNEPAR_KORT = "navnepar"
+NAVNEPAR_VALG = "uden_foraelder_i_importen"
 VIELSE_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{64}")
 KLAUSUL_VALG_RE = re.compile(r"(ikke_aegteskab|overset_godkendt)-([1-9][0-9]{0,5})")
 
@@ -1095,7 +1110,36 @@ def disposition_element(praedikat: str, noegle: str, valg: str) -> dict:
 #: De svar, kæden læser i L1b-pakken: (klasse, nøglens felter) -> hvad svaret er. Et svar af en anden art eller klasse har ingen læser.
 SVAR = {(kg.GATE_KLASSE, ("klasse", "persona_key")): "identitet", ("person_from_persona", ("klasse", "record_key")): "doedskort",
         ("person_from_persona", ("klasse", "persona_key")): "doedskort_aegtefaelle", ("disposition", ("klasse", "record_key")): "slaegt",
-        ("koen_rule", ("klasse", "persona_key")): "koen", **{("disposition", ("klasse", "praedikat", "record_key"), p): p for p in PRAEDIKATER}}
+        ("koen_rule", ("klasse", "persona_key")): "koen", **{("disposition", ("klasse", "praedikat", "record_key"), p): p for p in (*PRAEDIKATER, NAVNEPAR_KORT)}}
+
+
+#: Svarpakkens felt om, hvor svarene kommer fra: {proeve, svarfiler, segl_sha256}. `proeve` gælder hele pakken: mindst én svarfil er et forslag, som ingen har
+#: godkendt. Det afgøres her og aldrig af begrundelsernes tekst: et sådant forslag kan også virke gennem et hak eller et afledt svar.
+SVARKILDE = "svarkilde"
+
+
+def _svarsegl(pakke: dict) -> str:
+    """Binder feltet til resten af pakken, så det hverken kan ændres eller flyttes til andre svar, uden at det ses."""
+    return hashlib.sha256(_kanonisk({**pakke, SVARKILDE: {k: v for k, v in pakke[SVARKILDE].items() if k != "segl_sha256"}}).encode("utf-8")).hexdigest()
+
+
+def forsegl_svarpakke(pakke: dict, *, proeve: bool, svarfiler: "list[str]") -> dict:
+    """Pakken med feltet `svarkilde`; `svarfiler` er svarfilernes sha256 i den rækkefølge, de blev læst."""
+    ud = {**pakke, SVARKILDE: {"proeve": proeve, "svarfiler": list(svarfiler)}}
+    return {**ud, SVARKILDE: {**ud[SVARKILDE], "segl_sha256": _svarsegl(ud)}}
+
+
+def tjek_svarpakke(pakke: dict, lokal_kopi: bool) -> None:
+    """Uden for en lokal kopi tager kæden kun svar fra en forseglet pakke (kort_ark.py indlaes), og aldrig en prøve. En pakke uden svar må mangle feltet:
+    den bruges, til kæden stiller de første kort."""
+    if SVARKILDE not in pakke:
+        _krav(lokal_kopi or not pakke["afgoerelser"], "KAEDE_SVARKILDE_MANGLER", "pakken siger ikke, hvor svarene kommer fra; lav den med kort_ark.py indlaes")
+        return
+    k = pakke[SVARKILDE]
+    _krav(isinstance(k, dict) and set(k) == {"proeve", "svarfiler", "segl_sha256"} and type(k["proeve"]) is bool and isinstance(k["svarfiler"], list)
+          and all(isinstance(s, str) and HEX64.fullmatch(s) for s in k["svarfiler"]) and k["segl_sha256"] == _svarsegl(pakke),
+          "KAEDE_SVARKILDE_BRUDT", "pakken er ændret, siden kort_ark.py skrev den")
+    _krav(lokal_kopi or not k["proeve"], "KAEDE_FORSLAG_IKKE_GODKENDT", "pakken bygger på et forslag, som ingen har godkendt; den kan kun bruges med --lokal-kopi")
 
 
 def svar_i_pakken(pakke: dict) -> list:
@@ -1126,8 +1170,8 @@ def dispositioner_fra_afgoerelser(pakke: dict, kp: dict, eksport: "dict | None")
     ud = []
     for a in pakke["afgoerelser"]:
         noegle = a["noegle"]
-        if noegle.get("klasse") != "disposition" or "praedikat" not in noegle:
-            continue   # slægtskortene (uden praedikat) og andre klasser hører til kæden
+        if noegle.get("klasse") != "disposition" or "praedikat" not in noegle or noegle["praedikat"] == NAVNEPAR_KORT:
+            continue   # slægtskortene (uden praedikat), navnepar-kortene og andre klasser hører til kæden
         hvor = f"{noegle.get('record_key')!r}/{noegle['praedikat']}"
         _krav(a["art"] == DISP_KORT and set(noegle) == {"record_key", "praedikat", "klasse"} and noegle["praedikat"] in PRAEDIKATER,
               "BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: en disposition er et kort med nøglen {{record_key, praedikat, klasse}}")
@@ -1151,6 +1195,7 @@ def dispositioner_fra_afgoerelser(pakke: dict, kp: dict, eksport: "dict | None")
 # --- 7b L1b Task 20e: rygradsdriveren -----------------------------------------------------------------------------------
 # Kører L1b-trinnene efter L1a-kæden (kaldes efter koer_kaede). Hvert runner-trin: udvælger (psql) -> åbne kort -> manifest
 # (bim.build_manifest, ét pr. trin med trinnets klasser) -> prøve -> autorisation -> apply. Se delplanen §3 20e.
+# Udsted autorisationen til det frosne manifest (`venter_paa_autorisation` viser dets sha), og kør igen inden for 10 minutter: prøven gentages ikke.
 
 RYGRAD_PROFIL = "profiler/rygrad.json"             #: rygradsprofilen, relativt til kædefilen; dens sha står i afgørelsespakken
 RYGRAD_AUTORISATIONER = "rygrad-autorisationer.json"   #: {"<trinnavn>": {"manifest_sha256": hex64, "authorization": {"id": uuid}}}
@@ -1163,7 +1208,11 @@ KORT_ARTER = ru.KORT_ARTER
 KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
              "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
 NAVNEPAR_KONTROL = "navnepar_kontrol.sql"   #: læse-kun: navneparrenes record_keys, som ikke er records i importen
+ANVENDT_SQL = "rygrad_anvendt.sql"   #: læse-kun: er et frosset manifest allerede skrevet
+PROEVET_VED_FRYSNING = "ved_frysningen"   #: rapportens `proeve`, når det frosne, autoriserede manifest ikke prøves igen
 MAALPERSON_KONTROL = "maalperson_kontrol.sql"   #: læse-kun: kort_samme-personer, som ikke er registreret som afdøde
+NAVNEPAR_TEKSTER = "navnepar_tekster.sql"   #: læse-kun: bogens tekst til de to poster på navnepar-kortet
+NAVNEPAR_KORT_FIL = "navnepar-kort.json"   #: de åbne navnepar-kort med bogens tekst, i prøvemappen (0600)
 NAVNEPAR_MAKS = 100_000   #: bytes: navneparrene gives udvælgeren som ét `psql -v` (en enkelt argv-streng har et loft på 128 KiB)
 INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sha256, pakke_sha256?, registreret?, input_sha256?}} for de frosne filer
 #: `red_record_identity_candidates`' `p_run` har præcis disse nøgler (schema.sql, IDENTITY_CANDIDATE_RUN_INVALID); import-gate udsender dem.
@@ -1322,6 +1371,119 @@ def _sprunget_gyldig(v: Any) -> bool:
     return isinstance(v, dict) and all(ord_(k) and isinstance(g, dict) and all(ord_(n) and _heltal(a) and a > 0 for n, a in g.items()) for k, g in v.items())
 
 
+def _navnepar_variabel(navnepar: list) -> str:
+    ud = json.dumps(navnepar, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    _krav(len(ud.encode("utf-8")) <= NAVNEPAR_MAKS, "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "navnepar er for stor til psql -v")
+    return ud
+
+
+def _navnepar_noegle(par: dict) -> dict:
+    return {"record_key": f"{par['barn']}:{par['foraelder']}", "praedikat": NAVNEPAR_KORT, "klasse": "disposition"}
+
+
+def navnepar_sha(par: dict, tekster: dict) -> str:
+    """Navnepar-kortets sha: nøglen og begge posters tekst ({record_key: [tekst, ...]}). Også klik-arkets (kort_ark.py)."""
+    return input_sha256(DISP_KORT, {"art": NAVNEPAR_KORT, "noegle": _navnepar_noegle(par)["record_key"], "tekster": {k: tekster[par[k]] for k in ("barn", "foraelder")}})
+
+
+def delte_klausuler(aegtefaeller: list) -> list:
+    """[[persona_key, ...]]: de ægtefæller i tillægget, hvis vielser har samme hovedperson og præcis samme klausultekst. Bogen kan have nævnt dem som to
+    ægteskaber eller som alternativer (»eller«); det kan teksten ikke afgøre sikkert, så redaktøren får det vist på kortene og i rapporten."""
+    grupper: dict = {}
+    for a in aegtefaeller:
+        for v in a["vielser"]:
+            if v["klausul"] is not None and v["hovedperson"] is not None:
+                grupper.setdefault((v["hovedperson"], v["klausul"]), set()).add(a["persona_key"])
+    return sorted({tuple(sorted(g)) for g in grupper.values() if len(g) > 1})
+
+
+def _opdel_par(noegle: str, poster: set) -> "tuple[str, str] | None":
+    """`<barn>:<forælder>` delt ved det kolon, der giver to af importens poster."""
+    return next(((noegle[:i], noegle[i + 1:]) for i, c in enumerate(noegle) if c == ":" and noegle[:i] in poster and noegle[i + 1:] in poster), None)
+
+
+def _person_af(noegle: str, vaerdi: dict, person_id: "int | None" = None) -> "int | str":
+    """Personen, en identitetsrække giver: id'et på den, der findes i forvejen, eller nøglen på den post, importen opretter hende af."""
+    return person_id if person_id is not None else vaerdi.get("oprettelsespost", noegle)
+
+
+def familie_led(raekker: list, doedsgrundlag: list) -> list:
+    """Hovedgodkendelsens forældrepar med klausuler, hvor både barn og forælder er med: [{barn, foraelder, personer: (barnets, forælderens), egen_post:
+    barnets person er oprettet af barnets egen post, findes: [de af de to, der findes i databasen i forvejen]}], sorteret på parrets nøgle."""
+    persona = {d["noegle"]["record_key"]: d["grundlag"]["persona_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
+    ident = {r["noegle"]: r for r in raekker if r["art"] == "identitet"}
+    ud = []
+    for r in sorted((r for r in raekker if r["art"] == "foraeldre_par" and r["vaerdi"]["klausuler"]), key=lambda r: r["noegle"]):
+        delt = _opdel_par(r["noegle"], set(persona))
+        if delt is None or any(persona[x] not in ident for x in delt):
+            continue
+        b, f = (ident[persona[x]] for x in delt)
+        personer = tuple(_person_af(x["noegle"], x["vaerdi"], x.get("person_id")) for x in (b, f))
+        ud.append({"barn": delt[0], "foraelder": delt[1], "personer": personer, "egen_post": personer[0] == persona[delt[0]],
+                   "findes": [x for x in delt if ident[persona[x]]["vaerdi"]["grundlag"] == "kort_samme"]})
+    return ud
+
+
+def familie_fejl(led: list) -> dict:
+    """De svar, S8 ville standse på (FAMILY_CREATE_BARN_KONFLIKT), når godkendelsen er låst: {samme_person: [[barn, forælder]], hvor de to er blevet én
+    person; to_foraeldre: [[barn, forælder, forælder ...]], hvor barnet ville blive skrevet i mere end én familie (én pr. forælderpost)}."""
+    skrives: dict = {}
+    for x in led:
+        if x["egen_post"] and x["foraelder"] not in x["findes"]:
+            skrives.setdefault(x["barn"], []).append(x["foraelder"])
+    return {"samme_person": [[x["barn"], x["foraelder"]] for x in led if x["personer"][0] == x["personer"][1]],
+            "to_foraeldre": [[b, *f] for b, f in sorted(skrives.items()) if len(f) > 1]}
+
+
+def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
+    """Hvad S8 gør med hovedgodkendelsens forældrepar, regnet af rækkerne alene, før godkendelsen låses: {opgaver, uens_klausuler}.
+
+    Importen skriver intet på en person, der findes i databasen i forvejen (`kort_samme`), og serveren tager kun et barn fra den post, personen er
+    oprettet af. De led udelades (bim.byg_family_create), og `opgaver` er dem, redaktøren laver i Redaktionen: {art: foraelder_mangler, barn, foraelder,
+    findes: [de af de to poster, der er bundet til en eksisterende person]}, kun record_keys. Et par med en udtaget part giver ingen opgave, og flere
+    poster om samme barn og forælder er ét led. `uens_klausuler` er de forældre, hvis børn, der skrives, ikke deler klausul og ref (byggerens stop
+    `flere_klausuler`; klausulen er det første barns blandt alle parrene, som i udvaelg_familie.sql)."""
+    poster = {d["noegle"]["record_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
+    skrives: dict = {}
+    klausul: dict = {}
+    mangler: dict = {}
+    for r in sorted((r for r in raekker if r["art"] == "foraeldre_par" and r["vaerdi"]["klausuler"]), key=lambda r: r["noegle"]):
+        if delt := _opdel_par(r["noegle"], poster):
+            klausul.setdefault(delt[1], []).append((delt[0], r["vaerdi"]["klausuler"]))
+    for x in familie_led(raekker, doedsgrundlag):
+        if x["egen_post"] and x["foraelder"] not in x["findes"]:
+            skrives.setdefault(x["foraelder"], {})[x["barn"]] = x["personer"]
+        elif x["personer"] not in mangler or x["egen_post"]:
+            mangler[x["personer"]] = {"art": "foraelder_mangler", "barn": x["barn"], "foraelder": x["foraelder"], "findes": x["findes"]}
+    faerdige = {led for b in skrives.values() for led in b.values()}
+    uens = []
+    for foraelder, boern in skrives.items():
+        alle = dict(klausul[foraelder])
+        uden_ref = lambda k: {f: v for f, v in k.items() if f != "ref"}  # noqa: E731
+        faelles = uden_ref(alle[min(alle)][0])
+        refs = [next((_kanonisk(k["ref"]) for k in alle[b] if uden_ref(k) == faelles), None) for b in boern]
+        if None in refs or len(set(refs)) != 1:
+            uens.append(foraelder)
+    return {"opgaver": sorted((o for led, o in mangler.items() if led not in faerdige), key=lambda o: (o["barn"], o["foraelder"])), "uens_klausuler": sorted(uens)}
+
+
+def aegteskab_opgaver(tillaeg: dict, doedsgrundlag: list, gate: "dict | None" = None) -> list:
+    """De ægteskaber i tillægget, hvis hovedperson findes i databasen i forvejen: importen kan ikke skrive familien, uanset svaret om ægtefællen. Kun
+    antallet pr. post ({art: aegteskab_mangler, post, antal}); et ægteskab, der allerede står i databasen, skal redaktøren blot springe over.
+    Med gate B også dem, hvor gaten selv har afgjort, at ægtefællen er en hovedpost, og den post er bundet til en person, der findes i forvejen: ægtefællen
+    kan så kun tages ud (MANIFEST_OPRETTELSESPOST_MANGLER). Det sker i klik-arket, hvor gate B er ældre end svarene; kæden eksporterer gate B bagefter."""
+    rk = {d["grundlag"]["persona_key"]: d["noegle"]["record_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
+    egne = {m: [p for c in k["egne_kandidater"] for p in c["persona_keys"]] for k in (gate or {}).get("klynger", []) if kg.gatens_valg(k, "B") == "klynge" for m in k["medlemmer"]}
+    antal: dict = {}
+    for a in tillaeg["aegtefaeller"]:
+        for v in a["vielser"]:
+            if (tillaeg["hovedposter"].get(v["hovedperson"]) or {}).get("grundlag") == "kort_samme":
+                antal.setdefault(rk.get(v["hovedperson"], v["hovedperson"]), set()).add(v["noegle"])
+            elif bundet := next((p for p in egne.get(a["persona_key"], []) if (tillaeg["hovedposter"].get(p) or {}).get("grundlag") == "kort_samme"), None):
+                antal.setdefault(rk.get(bundet, bundet), set()).add(v["noegle"])
+    return [{"art": "aegteskab_mangler", "post": p, "antal": len(n)} for p, n in sorted(antal.items())]
+
+
 class _Rygrad:
     def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, maal, filer=None, lokal_kopi=False):
         self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
@@ -1337,6 +1499,13 @@ class _Rygrad:
         self.til_tillaeg = 0   #: antal `familie`-vielser, hovedgodkendelsen har overladt til tillægget (vises i rapporten)
         self.sprunget: dict = {}   #: trinnets navn -> {klasse: {grund: antal}}: elementer, byggeren (ikke udvælgeren) sprang over
         self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
+        self.familie_opgaver: list = []    #: forældreled til en person, der findes i forvejen (familie_udfald), regnet, før godkendelsen fryses
+        self.familie_led: list = []        #: hovedgodkendelsens forældreled (familie_led); tillægget må ikke gifte barn og forælder
+        self.aegteskab_opgaver: list = []  #: og ægteskaberne i tillægget (aegteskab_opgaver)
+        self.hoveddata: list = []          #: godkendelsens dødsgrundlag: hvilken persona hver hovedpost har
+        self.navnepar_svar: list = []   #: [{barn, foraelder, input_sha256}]: de navnepar, redaktøren har besvaret »uden forælder«; de når ikke S8
+        self.delte: list = []     #: delte_klausuler for tillæggets ægtefæller (rapporten og kortene)
+        self.ukontrolleret = 0    #: tør kørsel: svar om ægtefæller, der ikke er skrevet endnu
         self.ubrugte: dict = {}   #: trinnets navn -> svar i pakken, som et andet svar gør overflødige (de skrives ikke)
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
         # Et manifest bygges altid i prøvemappen; først efter en prøve (finalized/already_applied) fryses det i `frossen` (kun
@@ -1491,6 +1660,9 @@ class _Rygrad:
             self.pakke_a = ny
         self.rapport.append({"navn": trin["navn"], "led": led, "status": "gate_klar" if gate.get("klynger") else "trin_tomt"})
         aabne = kg.aabne_kort(gate, ny)
+        if aabne and led == "B":   # også her: to ægtefæller i samme klausul kan være bogens »eller«
+            self.delte = delte_klausuler(self.udvaelg_igen(next(t for t in RYGRAD_TRIN if t.get("tillaeg")))["aegtefaeller"])
+            self.vis_delte(aabne)
         if aabne:
             raise _Venter("venter_paa_identitet", aabne_kort=aabne)
 
@@ -1563,8 +1735,8 @@ class _Rygrad:
         variabler = self.vars(koersel=str(self.koersel), rygrad_profil=self.kp["profile_id"])   # V2: udvælgerne vælger rygradsprofilen, ikke "den første med præfiks"
         if trin["navn"] == "s8-familie":   # navneparrene står ikke i databasen: de kommer i godkendelsens inputfil (krydstjek_placering.foraeldre_navnepar)
             self.tjek_godkendelse_input_som_godkendelsen()
-            navnepar = json.dumps(self.godkendelse_input()["navnepar"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-            _krav(len(navnepar.encode("utf-8")) <= NAVNEPAR_MAKS, "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "navnepar er for stor til psql -v")
+            lukket = {(x["barn"], x["foraelder"]) for x in self.navnepar_svar}   # barnet oprettes uden forælderled og hører ikke til familien
+            navnepar = _navnepar_variabel([x for x in self.godkendelse_input()["navnepar"] if (x["barn"], x["foraelder"]) not in lukket])
             variabler["navnepar"] = navnepar
             if json.loads(navnepar):   # MINDRE 6: udvaelg_familie.sql dropper lydløst et par med et ukendt barn eller en ukendt forælder
                 kontrol = _psql_json(self.psql, HER / NAVNEPAR_KONTROL, variabler, "KAEDE_UDVAELG_FEJL", "navnepar-kontrol")
@@ -1751,9 +1923,9 @@ class _Rygrad:
         try:
             inp, fil_fejl = self.godkendelse_input(), None
         except KaedeFejl as fejl:
-            inp, fil_fejl = {"disposition": [], "par": []}, fejl
+            inp, fil_fejl = {"disposition": [], "par": [], "navnepar": None}, fejl
         try:
-            dispositioner, self.til_tillaeg = self._godkendelse_raekker(data, inp["disposition"], inp["par"])
+            dispositioner, self.til_tillaeg = self._godkendelse_raekker(data, inp["disposition"], inp["par"], inp["navnepar"])
         except bim.ManifestFejl as fejl:
             ved = {_kanonisk(d["noegle"]): d["tekster"] for d in data["doedsgrundlag"]}
             self.doedskort_fil(fejl, GODKENDELSE_KORT, lambda k: {"tekster": ved[_kanonisk(k["noegle"])]})
@@ -1761,19 +1933,71 @@ class _Rygrad:
         if fil_fejl is not None:
             raise fil_fejl
         self.tjek_maalpersoner(dispositioner)
+        self.tjek_familier(dispositioner, data["doedsgrundlag"])
+        self.tjek_poster_findes(data, dispositioner)
         self.tjek_huller(data, dispositioner)
-        self.grundlag[GODKENDELSE_GRUNDLAG] = {"udvaelg": data, "par": inp["par"]}
+        self.navnepar_svar = self.tjek_navnepar(inp["navnepar"], dispositioner)
+        self.grundlag[GODKENDELSE_GRUNDLAG] = {"udvaelg": data, "par": inp["par"], "navnepar_svar": self.navnepar_svar}
         s3 = self.s3_manifester(data["s3_manifester"])
         sha = package_sha256(self.pakke_a)
         return {"noegle": {"afgoerelse_sha256": sha}, "dependency_class": "import_godkendelse",
                 "grundlag": {"s3_pakke_sha256": self.s3_pakke_sha, "afgoerelse_sha256": sha,
                              "s3_manifester": s3, "dispositioner": dispositioner}}
 
-    def _godkendelse_raekker(self, data: dict, disposition: list, par: list) -> "tuple[list, int]":
+    def tjek_familier(self, raekker: list, doedsgrundlag: list) -> None:
+        """S8's udfald regnes her, mens svarene kan ændres: de led, importen udelader, bliver til opgaver, og det, S8 ville standse på, standser nu."""
+        self.familie_led = familie_led(raekker, doedsgrundlag)
+        umulig = familie_fejl(self.familie_led)
+        vis = lambda x: "; ".join(f"{b} (barn) og {' og '.join(f)}" for b, *f in x[:3])  # noqa: E731
+        _krav(not umulig["samme_person"], "KAEDE_FAMILIE_SAMME_PERSON", f"et barn og barnets forælder er efter svarene samme person: {vis(umulig['samme_person'])}; ret svaret "
+              "på den ene")
+        _krav(not umulig["to_foraeldre"], "KAEDE_FAMILIE_TO_FORAELDRE", f"barnet står hos flere poster, der hver får en familie: {vis(umulig['to_foraeldre'])}; S8 kan kun skrive "
+              "barnet ét sted. Afgør det ene par som par_forkert i krydstjekket, eller tag en af dem ud med opret_ikke")
+        ud = familie_udfald(raekker, doedsgrundlag)
+        self.familie_opgaver, self.hoveddata = ud["opgaver"], doedsgrundlag
+        _krav(not ud["uens_klausuler"], "KAEDE_FAMILIE_UENS_KLAUSULER", f"børnene hos {', '.join(ud['uens_klausuler'][:3])} står i forskellige steder i bogens tekst, og S8 "
+              "kan kun skrive børn fra ét sted; afgør parret som par_forkert i krydstjekket, eller tag barnet ud med opret_ikke")
+
+    def _navnepar_shaer(self, navnepar: list) -> "tuple[dict, dict]":
+        """({(barn, forælder): kortets sha}, {record_key: bogens tekst}). Teksten indgår i sha'en, så en rettet tekst forælder svaret."""
+        svar = _psql_json(self.psql, HER / NAVNEPAR_TEKSTER, self.vars(navnepar=_navnepar_variabel(navnepar)), "KAEDE_UDVAELG_FEJL", "navnepar-tekster")
+        tekster = svar.get("tekster") if isinstance(svar, dict) else None
+        _krav(isinstance(tekster, dict) and all(isinstance(t, list) and all(isinstance(x, str) for x in t) for t in tekster.values()), "KAEDE_UDVAELG_FEJL",
+              "navnepar-tekster: uddata har forkert form")
+        uden = sorted({k for n in navnepar for k in n.values() if not any(x.strip() for x in tekster.get(k, []))})
+        _krav(not uden, "KAEDE_NAVNEPAR_TEKST_MANGLER", f"bogens tekst mangler for {len(uden)} poster i navnepar, fx {', '.join(uden[:3])}; kortet kan ikke stilles")
+        return {(n["barn"], n["foraelder"]): navnepar_sha(n, tekster) for n in navnepar}, tekster
+
+    def tjek_navnepar(self, navnepar: list, raekker: list) -> list:
+        """Et kort pr. navnepar, før hovedgodkendelsen fryses: S8 kan ikke skrive barnet under den forælder (`kort: navnepar`), og dér kan intet svar lukke
+        det. Er barnet eller forælderen taget ud (hovedpost `ikke_oprettet`), stilles kortet ikke. Uddata har kun nøgler; teksterne står i en privat
+        fil. Giver de besvarede par med kortets sha."""
+        ude = {d["noegle"] for d in raekker if d["art"] == "hovedpost" and d["vaerdi"] == {"grund": "ikke_oprettet"}}   # `prod_person` kan være bundet
+        svar = [a for a in self.pakke_a["afgoerelser"] if a["noegle"].get("praedikat") == NAVNEPAR_KORT]
+        uaktuelle = {f"{n['barn']}:{n['foraelder']}" for n in navnepar if ude & set(n.values())}
+        self.ubrugte["godkendelse"] = [*self.ubrugte.get("godkendelse", []), *(
+            {"art": NAVNEPAR_KORT, "noegle": a["noegle"], "grund": "barnet eller forælderen er taget ud og bliver ikke oprettet"}
+            for a in svar if a["noegle"]["record_key"] in uaktuelle)]
+        stilles = [n for n in navnepar if not ude & set(n.values())]
+        if not stilles:
+            return []
+        shaer, tekster = self._navnepar_shaer(stilles)
+        lukket = {(a["noegle"]["record_key"], a["input_sha256"]) for a in svar if a["valg"] == NAVNEPAR_VALG}
+        kort = [{"art": NAVNEPAR_KORT, "noegle": _navnepar_noegle(n), "input_sha256": shaer[(n["barn"], n["foraelder"])], "valg": [NAVNEPAR_VALG]} for n in stilles]
+        aabne = [(k, n) for k, n in zip(kort, stilles) if (k["noegle"]["record_key"], k["input_sha256"]) not in lukket]
+        if aabne:
+            sti = self.proeve / NAVNEPAR_KORT_FIL
+            _mappe(self.proeve)
+            _skriv_rygrad(sti, json.dumps([{**k, **{felt: {"record_key": n[felt], "tekster": tekster[n[felt]]} for felt in ("barn", "foraelder")}}
+                                           for k, n in aabne], ensure_ascii=False, indent=2) + "\n")
+            raise _Venter("venter_paa_navnepar", aabne_kort=[{**k, "fil": str(sti.relative_to(self.basis))} for k, _ in aabne])
+        return [{**n, "input_sha256": shaer[(n["barn"], n["foraelder"])]} for n in stilles]
+
+    def _godkendelse_raekker(self, data: dict, disposition: list, par: list, navnepar: "list | None" = None) -> "tuple[list, int]":
         """Hovedgodkendelsens rækker af gate A, pakken, udvælgerens data og inputfilens dispositioner og par, og antallet af vielser, der
         overlades til tillægget. Bruges både, når manifestet bygges, og når det frosne efterprøves. Ethvert svar i pakken skal have et modstykke
-        i importen og må ikke modsige et andet: godkendelsen kan ikke ændres, så det afgøres her."""
-        self.tjek_svarnoegler(data)
+        i importen og må ikke modsige et andet: godkendelsen kan ikke ændres, så det afgøres her. `navnepar` None: inputfilen kan ikke læses."""
+        self.tjek_svarnoegler(data, navnepar)
         dispositioner = bim.dispositioner_fra_pakke(
             self.pakke_a, gate=self.gates["A"], doedsgraense=self.kp["doedsgraense"],
             oprettelsesposter={**self.oprettelsesposter(data["stamtavle_personas"]), **data["oprettelsesposter"]},
@@ -1786,7 +2010,7 @@ class _Rygrad:
         beholdt = [d for d in dispositioner if not (d["art"] == "aegteskab" and d["vaerdi"] == bim.VIELSE_JA)]
         return beholdt, len(dispositioner) - len(beholdt)
 
-    def tjek_svarnoegler(self, data: dict) -> None:
+    def tjek_svarnoegler(self, data: dict, navnepar: "list | None") -> None:
         """Et svar, hvis nøgle ikke findes i importen (en forældet vielsesnøgle, en forkert kopi), ville blive gemt og aldrig læst; et klausulsvar,
         der dækker flere markører, end forekomsten har frie, ville blive afkortet. Begge dele stopper her med nøglen. En ægtefælles persona
         findes først efter hovedgodkendelsen: her kontrolleres kun, at posten før `#` er importens; tillægget kontrollerer resten."""
@@ -1798,7 +2022,8 @@ class _Rygrad:
         aegtefaelle = lambda n: "#" in n and n.split("#", 1)[0] in poster  # noqa: E731
         findes = {"identitet": lambda n: n in personer or aegtefaelle(n), "koen": lambda n: n in personer or aegtefaelle(n), "doedskort_aegtefaelle": aegtefaelle,
                   "doedskort": {d["noegle"].get("record_key") for d in data["doedsgrundlag"]}.__contains__, "slaegt": {x["record_key"] for x in data["slaegt"]}.__contains__,
-                  "hovedpost": poster.__contains__, "klausul": kendt["forekomster"].__contains__, "aegteskab": vielser.__contains__}
+                  "hovedpost": poster.__contains__, "klausul": kendt["forekomster"].__contains__, "aegteskab": vielser.__contains__,
+                  NAVNEPAR_KORT: (lambda n: True) if navnepar is None else {f"{x['barn']}:{x['foraelder']}" for x in navnepar}.__contains__}
         svar = svar_i_pakken(self.pakke_a)
         stillet = {k["noegle"].get("record_key", k["noegle"].get("persona_key")) for k in data["kort"]}   # et kort, udvælgeren selv har stillet
         ukendte = []
@@ -1849,6 +2074,15 @@ class _Rygrad:
                 ud.append(rk)
         return ud
 
+    @staticmethod
+    def tjek_poster_findes(data: dict, raekker: list) -> None:
+        """S5 opretter ingen person for en post, der har en person eller et narrativ i forvejen (PERSON_FROM_PERSONA_PERSON_FINDES)."""
+        findes = set(data.get("findes", []))   # mangler i et grundlag, der er frosset, før udvælgeren gav listen
+        opretter = {r["noegle"] for r in raekker if r["art"] == "identitet" and (r["vaerdi"]["grundlag"] == "ny_person" or r["vaerdi"].get("oprettelsespost") == r["noegle"])}
+        ramt = sorted(d["noegle"]["record_key"] for d in data["doedsgrundlag"] if d["grundlag"]["persona_key"] in opretter and d["noegle"].get("record_key") in findes)
+        _krav(not ramt, "KAEDE_POST_HAR_PERSON", f"{len(ramt)} poster har allerede en person eller en tekst i Redaktionen med samme kilde og postnøgle, så S5 kan ikke oprette dem: "
+              f"{', '.join(ramt[:3])}; bind posten til personen (kort_samme), tag den ud (opret_ikke), eller ryd op i Redaktionen")
+
     def tjek_huller(self, data: dict, raekker: list) -> None:
         """De dækningshuller, kun hovedgodkendelsen kan lukke, vises, før den fryses: gaten kommer først efter S5-S7, og godkendelsen kan ikke
         ændres, så et hul dér koster fortryd og kørsel 2. Reglerne er import_daeknings: en hovedpostdisposition lukker hovedposten, `ikke_oprettet`
@@ -1893,17 +2127,19 @@ class _Rygrad:
             k["fil"] = str(sti.relative_to(self.basis))
 
     def tjek_maalpersoner(self, raekker: list) -> None:
-        """Serveren binder kun til en person, der er registreret som afdød; godkendelsen er uforanderlig, så et kort_samme til en levende eller
-        uafklaret person stopper, før den skrives. Fejlen nævner kun id'er."""
+        """Serveren binder kun, i begge led, til en person, der er registreret som afdød og er synlig for læserne (person_offentlig: godkendelsen,
+        tillægget og check_import_regel). Et andet kort_samme stopper her, før noget fryses, med personens id og en vej videre."""
         personer = sorted({r["person_id"] for r in raekker if "person_id" in r})
         if not personer:
             return
         res = _psql_json(self.psql, HER / MAALPERSON_KONTROL, {"personer": json.dumps(personer)}, "KAEDE_UDVAELG_FEJL", "målperson-kontrol")
-        _krav(isinstance(res, dict) and set(res) == {"ikke_afdoede"} and isinstance(res["ikke_afdoede"], list)
-              and all(_heltal(x) for x in res["ikke_afdoede"]), "KAEDE_UDVAELG_FEJL", "målperson-kontrol: uddata har forkert form")
+        _krav(isinstance(res, dict) and set(res) == {"ikke_afdoede", "skjulte"} and all(isinstance(v, list) and all(_heltal(x) for x in v) for v in res.values()), "KAEDE_UDVAELG_FEJL", "målperson-kontrol: uddata har forkert form")
         _krav(not res["ikke_afdoede"], "KAEDE_MAALPERSON_IKKE_AFDOED",
               f"kort_samme peger på personer, der ikke er registreret som afdøde: {', '.join(map(str, res['ikke_afdoede'][:5]))}; vælg et andet "
               "svar på kortet, eller ret personen i redaktionen")
+        _krav(not res["skjulte"], "KAEDE_MAALPERSON_SKJULT",
+              f"kort_samme peger på personer, der er skjult for læserne: {', '.join(map(str, res['skjulte'][:5]))}; importen må ikke knytte noget til en skjult person. "
+              "Gør personen synlig i Redaktionen, eller vælg opret_ikke, og skriv resten ind dér")
 
     # -- tillægget (led B) -------------------------------------------------------------------------------------------
     def tjek_tillaeg_svar(self, data: dict, raekker: "list | None" = None) -> None:
@@ -1926,31 +2162,63 @@ class _Rygrad:
                                    for a in self.pakke["afgoerelser"] if a["noegle"].get("klasse") == "person_from_persona" and a["valg"] == "afdoed"
                                    and a["noegle"].get("persona_key") in afgoeres - personer]
 
+    def vis_delte(self, kort: list) -> None:
+        """`deler_klausul_med` på ægtefællernes åbne kort (identitet og dødsgrundlag); uden for kortets sha."""
+        for k in kort:
+            m = k["persona_key"] if "persona_key" in k else k["noegle"].get("persona_key")   # gatens identitetskort har nøglen direkte
+            if andre := sorted({x for g in self.delte if m in g for x in g} - {m}):
+                k["deler_klausul_med"] = andre
+
     def _tillaeg_raekker(self, data: dict) -> list:
         """Tillæggets rækker af gate B, pakken og udvælgerens data."""
         self.tjek_tillaeg_svar(data)
+        self.delte = delte_klausuler(data["aegtefaeller"])
         try:
             raekker = bim.tillaeg_dispositioner(self.pakke, gate=self.gates["B"], doedsgraense=self.kp["doedsgraense"],
                                              aegtefaeller=data["aegtefaeller"], hovedposter=data["hovedposter"])
         except bim.ManifestFejl as fejl:
             ved = {a["persona_key"]: a for a in data["aegtefaeller"]}
-            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {"navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
+            self.vis_delte((fejl.aabne_kort or []) if fejl.kode == "MANIFEST_KORT_AABENT" else [])
+            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {**({"deler_klausul_med": k["deler_klausul_med"]} if "deler_klausul_med" in k else {}), "navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
                 v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]})
             raise
         self.tjek_tillaeg_svar(data, raekker)
+        self.tjek_tillaeg_familier(data, raekker)
         return raekker
+
+    def tjek_tillaeg_familier(self, data: dict, raekker: list) -> None:
+        """En ægtefælle, der efter svaret er hovedpersonens eget barn eller egen forælder, ville standse S8 (FAMILY_CREATE_BARN_KONFLIKT,
+        FAMILY_MARRIAGE_AFVIGER), når tillægget ikke kan ændres. Ægtefæller, der er hinanden eller sig selv: bim._dobbeltpar_kort."""
+        led = {frozenset(x["personer"]): x for x in self.familie_led}
+        ident = {r["noegle"]: _person_af(r["noegle"], r["vaerdi"], r.get("person_id")) for r in raekker if r["art"] == "identitet"}
+        ramt = []
+        for a in data["aegtefaeller"]:
+            for v in a["vielser"]:
+                h = data["hovedposter"].get(v["hovedperson"])
+                if a["persona_key"] in ident and h is not None:
+                    x = led.get(frozenset((ident[a["persona_key"]], _person_af(v["hovedperson"], h, h.get("person_id")))))
+                    ramt += [(a["persona_key"], x)] if x else []
+        _krav(not ramt, "KAEDE_FAMILIE_SAMME_PERSON", "ægtefællen er efter svarene samme person som hovedpersonens eget barn eller egen forælder: "
+              + "; ".join(f"{m} ({x['barn']} er barn af {x['foraelder']})" for m, x in ramt[:3]) + "; vælg et andet svar for ægtefællen")
 
     def tillaeg_element(self, data: dict) -> "dict | None":
         """Tillægsgodkendelsen som ét element, eller None, når ingen ægtefælle er uafgjort (trinnet er så tomt, uden serverkald)."""
         base = data["base"]
         if not data["aegtefaeller"] and not self.gates["B"]["klynger"]:
             if base is not None:   # også et tomt tillæg: et svar om en ægtefælle ville ellers blive overset
-                self.tjek_tillaeg_svar(data, [])
+                if self.modus == "dry-run" and any(p.get("proeve") == "finalized" for p in self.rapport):
+                    # et tidligere trin er kun prøvet (rullet tilbage): ægtefællerne er måske ikke skrevet endnu, så svarene kan ikke kontrolleres
+                    hovedposter = {m for m, _ in kg.alle_personer(self.gates["A"])}
+                    self.ukontrolleret = sum(hvad == "doedskort_aegtefaelle" or (hvad == "aegteskab" and valg == "familie") or (hvad == "identitet" and n not in hovedposter)
+                                             for hvad, n, valg in svar_i_pakken(self.pakke))
+                else:
+                    self.tjek_tillaeg_svar(data, [])
             return None
         if base is None and self.modus == "dry-run":   # intet er anvendt endnu (fx kørsel 2, hvor ægtefællerne står i skelettet)
             return None
         _krav(base is not None and base["s3_pakke_sha256"] == self.s3_pakke_sha, "KAEDE_TILLAEG_GRUNDLAG_AFVIGER",
               "hovedgodkendelsen er ikke anvendt i kørslen eller har en anden S3-pakke")
+        self.aegteskab_opgaver = aegteskab_opgaver(data, self.hoveddata)
         raekker = self._tillaeg_raekker(data)
         self.tjek_maalpersoner(raekker)
         self.grundlag[TILLAEG_GRUNDLAG] = data
@@ -1975,6 +2243,8 @@ class _Rygrad:
         """Som tjek_identitet_uaendret, for tillægget: den nuværende pakke skal med den frosne gate B og det frosne grundlag give præcis det
         frosne tillægs rækker. Et rettet valg eller et ændret dødskort efter anvendelsen ville ellers blive ignoreret stille."""
         grundlag = self._frosset_grundlag(TILLAEG_GRUNDLAG)
+        self.delte = delte_klausuler(grundlag["aegtefaeller"])
+        self.aegteskab_opgaver = aegteskab_opgaver(grundlag, self.hoveddata)
         try:
             frosne = m["operations"][0]["dispositioner"]
         except (KeyError, IndexError, TypeError):
@@ -2055,12 +2325,22 @@ class _Rygrad:
         frosne = op["dispositioner"]
         _krav(op.get("s3_pakke_sha256") == self.s3_pakke_sha, "KAEDE_GODKENDELSE_AENDRET", "den frosne hovedgodkendelse har en anden S3-pakke end --s3-pakke-sha256")
         try:
-            par = self.godkendelse_input()["par"]
+            inp = self.godkendelse_input()
+            par, navnepar = inp["par"], inp["navnepar"]
         except KaedeFejl:
-            par = grundlag["par"]
+            par, navnepar = grundlag["par"], None
+        self.navnepar_svar = grundlag.get("navnepar_svar", [])
+        svar = {(a["noegle"]["record_key"], a["input_sha256"]) for a in self.pakke_a["afgoerelser"]
+                if a["noegle"].get("praedikat") == NAVNEPAR_KORT and a["valg"] == NAVNEPAR_VALG}
+        vaek = [_navnepar_noegle(x)["record_key"] for x in self.navnepar_svar if (_navnepar_noegle(x)["record_key"], x["input_sha256"]) not in svar]
+        _krav(not vaek, "KAEDE_GODKENDELSE_AENDRET", f"svaret på {len(vaek)} navnepar-kort er fjernet eller ændret, siden hovedgodkendelsen blev frosset, fx "
+              f"{', '.join(vaek[:3])}; sæt svarene tilbage, eller slet {self.frossen.relative_to(self.basis)}/{self._godkendelse_fil()}, hvis godkendelsen ikke er anvendt")
+        self.hoveddata = grundlag["udvaelg"]["doedsgrundlag"]
+        self.familie_opgaver = familie_udfald(frosne, self.hoveddata)["opgaver"]
+        self.familie_led = familie_led(frosne, self.hoveddata)
         hvorfor = ""
         try:
-            nu, _ = self._godkendelse_raekker(grundlag["udvaelg"], dispositioner_fra_afgoerelser(self.pakke_a, self.kp, None), par)
+            nu, _ = self._godkendelse_raekker(grundlag["udvaelg"], dispositioner_fra_afgoerelser(self.pakke_a, self.kp, None), par, navnepar)
         except bim.ManifestFejl as fejl:   # et svar er fjernet eller kan ikke længere bygges
             nu, hvorfor = [], f" ({fejl.kode})"
         aendret = sorted({d["noegle"] for d in frosne if d not in nu} | {d["noegle"] for d in nu if d not in frosne})
@@ -2076,17 +2356,30 @@ class _Rygrad:
     def tjek_godkendelse_grundlag(self, trin: dict) -> None:
         """Codex' slutreview af #786, fund 3: før en frossen, ikke anvendt hovedgodkendelse skrives, skal databasen stadig give det grundlag,
         svarene er afgivet på (dødsgrundlag, bogens tekst, slægter, stamtavleplaceringer og S3-batches)."""
-        _krav(self.udvaelg_igen(trin) == self._frosset_grundlag(GODKENDELSE_GRUNDLAG)["udvaelg"], "KAEDE_GODKENDELSE_GRUNDLAG_AENDRET",
+        svar = self.navnepar_svar
+        shaer = self._navnepar_shaer([{k: x[k] for k in ("barn", "foraelder")} for x in svar])[0] if svar else {}
+        _krav(self.udvaelg_igen(trin) == self._frosset_grundlag(GODKENDELSE_GRUNDLAG)["udvaelg"]
+              and all(shaer[(x["barn"], x["foraelder"])] == x["input_sha256"] for x in svar), "KAEDE_GODKENDELSE_GRUNDLAG_AENDRET",
               "databasens grundlag for hovedgodkendelsen har ændret sig, siden den blev frosset; slet "
               f"{self.frossen.relative_to(self.basis)}/{self._godkendelse_fil()} og kør igen")
 
     def _udeladelser(self, navn: str, filnavn: str) -> dict:
         """Rapportens felter for det, trinnet ikke skriver, så et menneske ser det før frysningen: `udeladt` (udvælgerens antal) og `sprunget_over`
         ({klasse: {grund: antal}}; for et frosset trin tallene fra frysningen), kun faste ord og tal. `ubrugte_svar` er de svar, et andet svar gør
-        overflødige, med kortets nøgle ({art, noegle, grund}); aldrig navne."""
+        overflødige, med kortets nøgle ({art, noegle, grund}); aldrig navne. `svar_ikke_kontrolleret` (tør kørsel) er antallet af svar om ægtefæller,
+        der ikke er skrevet endnu, og `delte_klausuler` de ægtefæller, som står i samme klausul hos samme hovedperson (måske »eller«)."""
         sprunget = self.sprunget.get(navn) or self.indeks.get(filnavn, {}).get("sprunget_over")
         return {**({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {}), **({"sprunget_over": sprunget} if sprunget else {}),
-                **({"ubrugte_svar": self.ubrugte[navn]} if self.ubrugte.get(navn) else {})}
+                **({"ubrugte_svar": self.ubrugte[navn]} if self.ubrugte.get(navn) else {}),
+                **({"delte_klausuler": [list(g) for g in self.delte]} if navn == "tillaeg" and self.delte else {}),
+                **({"svar_ikke_kontrolleret": self.ukontrolleret} if navn == "tillaeg" and self.ukontrolleret else {})}
+
+    def manifest_skrevet(self, manifest: dict) -> bool:
+        """Står der en batch for det frosne manifest, som ikke er fortrudt? Så afgør prøven som før, om trinnet er færdigt."""
+        r = _psql_json(self.psql, HER / ANVENDT_SQL, {"manifest_sha": manifest["manifest_content_sha256"],
+                                                      "preview_sha": manifest["provenance"]["database_preview_sha256"]}, "KAEDE_UDVAELG_FEJL", "anvendt-kontrol")
+        _krav(isinstance(r, dict) and _heltal(r.get("batches")), "KAEDE_UDVAELG_FEJL", "anvendt-kontrollens uddata har forkert form")
+        return r["batches"] > 0
 
     def runner_trin(self, nr: int, trin: dict) -> None:
         navn = trin["navn"]
@@ -2126,9 +2419,14 @@ class _Rygrad:
         pakke_sha = package_sha256(self.pakke)
         filsha = hashlib.sha256(raa).hexdigest()
         argv = ["--manifest", str(sti), "--manifest-sha256", filsha, "--preview-sha256", m["provenance"]["database_preview_sha256"]]
-        kode, stdout, stderr = self.runner([*argv, "--dry-run"])
-        proeve = _runner_status(stdout)
-        post = {"navn": navn, "manifest_sha256": filsha, "proeve": proeve, "exit": kode, "status": proeve,
+        a = self.autor.get(navn)
+        autoriseret = a is not None and a["manifest_sha256"] == filsha
+        # Et frosset manifest er prøvet, da det blev frosset. Er det autoriseret og ikke skrevet, gentages prøven ikke: den ville bruge af
+        # autorisationens 10 minutter. `--apply` er én transaktion, der rulles tilbage ved en fejl, og kontrollerne nedenfor kører stadig.
+        spring = self.modus == "apply" and not frisk and autoriseret and not self.manifest_skrevet(m)
+        kode, stdout, stderr = (0, "", "") if spring else self.runner([*argv, "--dry-run"])
+        proeve = "finalized" if spring else _runner_status(stdout)
+        post = {"navn": navn, "manifest_sha256": filsha, "proeve": PROEVET_VED_FRYSNING if spring else proeve, "exit": kode, "status": proeve,
                 **self._udeladelser(navn, filnavn),
                 **({"vielser_til_tillaeg": self.til_tillaeg} if navn == "godkendelse" and self.til_tillaeg else {})}
         self.rapport.append(post)
@@ -2179,8 +2477,7 @@ class _Rygrad:
                 self.tjek_tillaeg_grundlag(trin)
         if not frisk and "import_godkendelse" in trin["klasser"]:
             self.tjek_maalpersoner(m["operations"][0]["dispositioner"])
-        a = self.autor.get(navn)
-        if a is None or a["manifest_sha256"] != filsha:
+        if not autoriseret:
             post["status"] = None
             raise _Venter("venter_paa_autorisation")
         self.tjek_tilstand_uaendret(navn)
@@ -2220,6 +2517,43 @@ def _rygrad_profil(basis: Path) -> dict:
     return kp
 
 
+def _opgaver(navnepar_svar: list, familie: list = (), aegteskaber: list = ()) -> dict:
+    """Det, redaktøren skal gøre i Redaktionen efter importen: et forælderled, bogen ikke giver nok til, at importen kan skrive (navnepar), og de led og
+    ægteskaber, der ville røre en person, som findes i forvejen (familie_udfald og aegteskab_opgaver). Kun record_keys og tal."""
+    ud = [*({"art": "foraelder_mangler", "barn": x["barn"], "foraelder": x["foraelder"]} for x in navnepar_svar), *familie, *aegteskaber]
+    return {"opgaver": ud} if ud else {}
+
+
+def _faerdig_import(basis: Path, koersel: int) -> dict:
+    """Svaret for en import, der allerede er skrevet, med opgaverne fra det frosne grundlag, hvis kædemappen har det."""
+    frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
+    laes = lambda navn: _laes_json(frossen / navn, "KAEDE_FROSSEN_AFVIGER") if (frossen / navn).is_file() else {}  # noqa: E731
+    grundlag, manifest, tillaeg = laes(GODKENDELSE_GRUNDLAG), laes(_Rygrad._godkendelse_fil()), laes(TILLAEG_GRUNDLAG)
+    doedsgrundlag = grundlag.get("udvaelg", {}).get("doedsgrundlag", [])
+    try:
+        raekker = manifest["operations"][0]["dispositioner"] if manifest else []
+    except (KeyError, IndexError, TypeError):
+        raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", "godkendelsen har ingen dispositioner") from None
+    return {"status": "faerdig", "trin": [], "allerede_skrevet": True, **_opgaver(
+        grundlag.get("navnepar_svar", []), familie_udfald(raekker, doedsgrundlag)["opgaver"], aegteskab_opgaver(tillaeg, doedsgrundlag) if tillaeg else [])}
+
+
+def _koer_trin(r: _Rygrad) -> dict:
+    for nr, trin in enumerate(RYGRAD_TRIN):
+        try:
+            r.trin(nr, trin)
+        except _Venter as v:
+            return {"status": v.status, "trin": r.rapport, "stoppet_ved": trin["navn"], **v.ekstra}
+        except bim.ManifestFejl as fejl:
+            if fejl.kode == "MANIFEST_KORT_AABENT" and fejl.art in KORT_ARTER:   # et åbent kort er en ventende kæde, ikke en fejl
+                return {"status": f"venter_paa_{fejl.art}", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl),
+                        "aabne_kort": fejl.aabne_kort}
+            return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
+        except (KaedeFejl, kg.GateFejl, PakkeFejl) as fejl:
+            return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
+    return {"status": "faerdig", "trin": r.rapport}
+
+
 def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql,
                 s3_pakke_sha: str, afgoerelser: Path, afgoerelser_sha: str,
                 gate: "Callable[[dict, str, dict], dict] | None" = None, s3_manifester=(), godkendelse_input: "Path | None" = None,
@@ -2227,7 +2561,8 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
                 relationspersona_manifest_sha: "str | None" = None, lokal_kopi: bool = False) -> dict:
     """Kør L1b-trinnene (RYGRAD_TRIN) efter L1a-kæden (forudsætning: den er færdig; --rygrad i main sikrer det). Returnerer
     {"status": "faerdig"|"stoppet"|"venter_paa_<art>"|"venter_paa_autorisation"|"venter_paa_tillaeg"|"venter_paa_ddl", "trin", "stoppet_ved"?,
-    "fejl"?, "aabne_kort"?}. KaedeFejl betyder, at intet er kørt. `afgoerelser` er L1b's afgørelsespakke (med rygradsprofilen og
+    "fejl"?, "aabne_kort"?, "opgaver"?}. `opgaver` er det, redaktøren skal gøre i Redaktionen efter importen (_opgaver: forældreled fra navnepar og til
+    personer, der findes i forvejen, og ægteskaber hos dem; kun record_keys og tal); de vises, før godkendelsen og tillægget fryses. KaedeFejl betyder, at intet er kørt. `afgoerelser` er L1b's afgørelsespakke (med rygradsprofilen og
     kortenes afgørelser, bundet af `afgoerelser_sha` = filens sha256); `gate(eksport, led, taerskler)` er import-gate med profilens tærskler.
     Filerne er de input, databasen ikke har: `s3_manifester` (de finaliserede S3-manifester, som L1a's replay), `godkendelse_input`
     ({disposition, par}) og `relationspersona_manifest` (skelet-manifestet fra udtrækket), de to sidste sha-pinnet.
@@ -2251,6 +2586,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
         validate_package(pakke)
     except PakkeFejl as fejl:
         raise KaedeFejl("KAEDE_AFGOERELSER_UGYLDIG", str(fejl)) from None
+    tjek_svarpakke(pakke, lokal_kopi)
     _krav({"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} in pakke["profiles"],
           "KAEDE_PROFIL_AFVIGER", "rygradsprofilen står ikke i afgørelsespakken med samme sha")
     # Codex-review af #786, fund 2: kortene (identitet, dødsgrundlag, køn, disposition) afgøres under rygradsprofilen. Opslagene i gaten og
@@ -2261,35 +2597,24 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
           f"{len(fremmed)} kortafgørelser står under en anden profil end rygradsprofilen {kp['profile_id']}")
     tilstand = _laes_tilstand(psql, kaede["import_id"])
     if tilstand["status"] == "skrevet":   # en genkørsel efter red_import_skrevet: intet at gøre
-        return {"status": "faerdig", "trin": [], "allerede_skrevet": True}
+        return _faerdig_import(basis, tilstand["koersel"])
     _krav(tilstand["status"] in IMPORT_STATUS_TILLADT, "KAEDE_IMPORT_STATUS", f"importens status er {tilstand['status']!r}")
     r = _Rygrad(basis, kaede, modus, _bundet_runner(runner, tilstand["maal"]), psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"], tilstand["maal"], filer={
         "s3_manifester": [Path(x) for x in s3_manifester], "godkendelse_input": (godkendelse_input, godkendelse_input_sha),
         "relationspersona": (relationspersona_manifest, relationspersona_manifest_sha)}, lokal_kopi=lokal_kopi)
-    for nr, trin in enumerate(RYGRAD_TRIN):
-        try:
-            r.trin(nr, trin)
-        except _Venter as v:
-            return {"status": v.status, "trin": r.rapport, "stoppet_ved": trin["navn"], **v.ekstra}
-        except bim.ManifestFejl as fejl:
-            if fejl.kode == "MANIFEST_KORT_AABENT" and fejl.art in KORT_ARTER:   # et åbent kort er en ventende kæde, ikke en fejl
-                return {"status": f"venter_paa_{fejl.art}", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl),
-                        "aabne_kort": fejl.aabne_kort}
-            return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
-        except (KaedeFejl, kg.GateFejl, PakkeFejl) as fejl:
-            return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
-    return {"status": "faerdig", "trin": r.rapport}
+    res = _koer_trin(r)
+    return {**res, **_opgaver(r.navnepar_svar, r.familie_opgaver, r.aegteskab_opgaver)}
 
 
-def _er_skrevet(sti: Path, psql: PsqlKalder, lokal_kopi: bool = False) -> bool:
-    """Er importen allerede skrevet (red_import_skrevet)? Spørges før L1a: serveren afviser L1a's batches på en skrevet import
+def _er_skrevet(sti: Path, psql: PsqlKalder, lokal_kopi: bool = False) -> "int | None":
+    """Kørslens nummer, når importen allerede er skrevet (red_import_skrevet), ellers None. Spørges før L1a: serveren afviser L1a's batches på en skrevet import
     (IMPORT_STATUS_UGYLDIG), så en genkørsel ville ellers melde en fejl, selv om alt er i orden. Kædemappens binding til databasen kontrolleres
     også her, ellers ville L1a skrive, før koer_rygrad afviser mappen."""
     t = _laes_tilstand(psql, laes_kaede(sti)["import_id"])
     if t["status"] == "skrevet":
-        return True
+        return t["koersel"]
     _tjek_maal(sti.parent / RYGRAD_MAPPE / f"k{t['koersel']}", {**t["maal"], "lokal_kopi": lokal_kopi})
-    return False
+    return None
 
 
 def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql) -> int:
@@ -2336,8 +2661,9 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
             psql, runner = lokal_kopi_kald()
         maal = {**_laes_maal(psql), "lokal_kopi": args.lokal_kopi}
         _bind_l1a(Path(args.kaede).parent, maal, skriv=args.apply)
-        if args.rygrad and _er_skrevet(Path(args.kaede), psql, args.lokal_kopi):
-            print(json.dumps({"status": "faerdig", "trin": [], "allerede_skrevet": True}, ensure_ascii=False, indent=2))
+        skrevet = _er_skrevet(Path(args.kaede), psql, args.lokal_kopi) if args.rygrad else None
+        if skrevet is not None:
+            print(json.dumps(_faerdig_import(Path(args.kaede).parent, skrevet), ensure_ascii=False, indent=2))
             return EXIT["faerdig"]
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=_bundet_runner(runner, maal), psql=psql,
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,

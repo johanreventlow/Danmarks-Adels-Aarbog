@@ -807,6 +807,11 @@ def _navn_har_titel(navn: str) -> bool:
     return any(w and r3.is_title(w) for w in re.split(r"[^0-9a-zà-öø-ÿ]+", navn.lower()))
 
 
+def uden_opretteligt_navn(navn: "str | None") -> "str | None":
+    """Hvorfor importen ikke kan oprette en ægtefælle med det navn (SPOUSE_CREATE_NAVN_MANGLER, SPOUSE_CREATE_NAME_TITLE), ellers None."""
+    return "personen er uden navn i bogen" if not (navn or "").strip() else "navnet har en titel" if _navn_har_titel(navn) else None
+
+
 #: Minor 4 (S6-rækkefølgen): ægtefællens person oprettes FØR navnet (så navnehændelsen bærer personen i canonical_person_id og
 #: slettes med den); spouse_name uden person er dog lovligt (hændelsen får da NULL, bevidst). Tages i brug, når kæden bygges (Task 20).
 S6_RAEKKEFOELGE = ("spouse_create", "spouse_name")
@@ -833,8 +838,9 @@ def byg_spouse_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
     g = element["grundlag"]
     _ingen_database(element)
     _noegle_felter_lukket(g, _SPOUSE_CREATE_FELTER, "grundlaget")
-    for felt in ("persona_key", "principal_persona_key", "navn"):
+    for felt in ("persona_key", "principal_persona_key"):
         _grundlag_krav(_tekst_ren(g[felt]), f"{felt} er tom")
+    _grundlag_krav(_tekst(g["navn"]) and g["navn"].strip(), "navn er tom")   # som serveren: et mellemrum i enden er ikke en fejl, når tillægget er låst
     if "persona_key" in element["noegle"]:
         _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
     _grundlag_krav(isinstance(g["har_identitet"], bool) and isinstance(g["hovedperson_egen"], bool),
@@ -882,7 +888,7 @@ def byg_spouse_name(element: dict, afgoerelse: dict | None, profil: dict) -> dic
         _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
     _grundlag_krav(_uuid(g["observation_id"]), "observation_id er ikke et uuid")
     _grundlag_krav(_tal(g["name_from"]) and _tal(g["name_to"]) and g["name_from"] < g["name_to"], "name_from/name_to er ugyldige")
-    _grundlag_krav(_tekst_ren(g["navn"]), "navn er tomt")
+    _grundlag_krav(_tekst(g["navn"]) and g["navn"].strip(), "navn er tomt")
     _grundlag_krav(g["disposition_grund"] is None or isinstance(g["disposition_grund"], str), "disposition_grund skal være tekst eller None")
     if _navn_har_titel(g["navn"]):
         return _spring("titel_i_navnet")
@@ -938,9 +944,12 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         FAMILY_CREATE_PERSONA_UBUNDET): None (C-I8; aldrig en payload, som vælter batchen);
       - en vielsesfamilie (ordinal>0) uden B2-rækken `{"valg":"familie"}` (FAMILY_CREATE_VIELSE_UDEN_FAMILIE): None;
       - en eneforælderfamilie (ordinal 0) uden et eneste barn, der kan komme med: None;
-      - hovedpersonen, et barn eller ægtefællen er en prod-person (IMPORT_PERSON_FREMMED): kort `prod_person` (B37m);
-      - et barn, hvis person ikke er oprettet af barnets egen post (`fra_egen_post` falsk: et klyngemedlem bundet af identity_rule;
-        serveren kræver barnets egen person_from_persona-hændelse, FAMILY_CREATE_BARN_PERSONA): kort `klyngebarn` for hele familien;
+      - hovedpersonen er en prod-person (IMPORT_PERSON_FREMMED): None. Importen skriver intet på en person, der findes i forvejen, så hele familien
+        udelades (B37m, rettet 23/12: et kort ville stoppe S8, efter at godkendelsen er låst, og intet svar kunne lukke det);
+      - et barn, der er en prod-person, eller hvis person ikke er oprettet af barnets egen post (`fra_egen_post` falsk: et klyngemedlem bundet af
+        identity_rule; serveren kræver barnets egen person_from_persona-hændelse, FAMILY_CREATE_BARN_PERSONA), udelades; søskende skrives.
+        Kæden viser de udeladte led i rapportens `opgaver` (run_import_chain.familie_udfald), før godkendelsen fryses;
+      - ægtefællen er en skjult prod-person: kort `prod_person` (fail-closed; kæden afviser svaret, før tillægget fryses);
       - et barn med kun et navnepar, eller børn der ikke deler den ene klausul og ref (FAMILY_CREATE_BARN_KLAUSUL): kort `navnepar` /
         `flere_klausuler` for hele familien, aldrig et delvist familieled (B37o).
     Børn der ikke hører til denne familie (B37l), uden identitetsbinding eller uden godkendt B14-par udelades. Børnene sorteres efter
@@ -986,17 +995,17 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         return _spring("foraelder_uden_person")
     if g["ordinal"] > 0 and not g["har_familie_valg"]:
         return _spring("vielsen_er_ikke_valgt_til_familie")
+    if not g["foraelder_egen"]:
+        return _spring("hovedpersonen_findes_allerede")                                                     # B37m
     # B37l: børnene hører kun til den familie, den delte regel peger på.
     hoerer_hertil = barn_familie_ordinal(g["aegteskaber"]) == g["ordinal"]
     if hoerer_hertil and any(b["kun_navnepar"] and b["bundet"] for b in g["born"]):
         return {"kort": "navnepar"}                                                                       # B37r: før filteret
-    born = sorted((b for b in g["born"] if hoerer_hertil and b["bundet"] and b["par_godkendt"]), key=lambda b: b["record_key"])
+    born = sorted((b for b in g["born"] if hoerer_hertil and b["bundet"] and b["par_godkendt"] and b["egen"] and b["fra_egen_post"]), key=lambda b: b["record_key"])
     if g["ordinal"] == 0 and not born:
         return _spring("ingen_boern_uden_for_aegteskab")
-    if not g["foraelder_egen"] or any(not b["egen"] for b in born) or (g["ordinal"] > 0 and g["aegtefaelle_fremmed"]):
+    if g["ordinal"] > 0 and g["aegtefaelle_fremmed"]:
         return {"kort": "prod_person"}                                                                      # B37m
-    if any(not b["fra_egen_post"] for b in born):
-        return {"kort": "klyngebarn"}                  # serveren: FAMILY_CREATE_BARN_PERSONA (kun børn; forælder og ægtefælle må gerne)
     if born:
         _grundlag_krav(k is not None, "børn kræver en boerneklausul")
         if any(not b["par_klausuler"] for b in born):
@@ -1733,8 +1742,8 @@ def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefa
             raise ManifestFejl("MANIFEST_TILLAEG_VIELSE_MANGLER", f"{m}: {a['antal_vielser']} vielser er ikke afvist, men tillægget kan kun afgøre "
                                                                   f"{len(set(noegler))}; en uafklaret vielse skal foreslås eller afvises først")
         doed: "list[dict] | None" = []
-        if v == "ny_person" and (not a["hovedperson_egen"] or _navn_har_titel(a["navn"])):
-            grund = "navnet har en titel og kan ikke oprettes" if a["hovedperson_egen"] else "hovedpersonen er ikke importens egen, så ægtefællen kan ikke oprettes"
+        if v == "ny_person" and (not a["hovedperson_egen"] or uden_opretteligt_navn(a["navn"])):
+            grund = f"{uden_opretteligt_navn(a['navn'])} og kan ikke oprettes" if a["hovedperson_egen"] else "hovedpersonen er ikke importens egen, så ægtefællen kan ikke oprettes"
             kan_ikke.append(_udtagningskort(gate, m, k, grund, [x for x in kg.gyldige_valg(k, "B") if x != "ny_person"]))
             continue
         if v == "ny_person":

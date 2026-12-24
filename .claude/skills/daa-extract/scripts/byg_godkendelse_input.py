@@ -5,8 +5,9 @@ Filen er `--godkendelse-input` til run_import_chain.py --rygrad; kæden læser d
   - `par`: forældreparrene som `foraeldre_par`-dispositionsrækker (krydstjek_placering.foraeldre_par_dispositioner). De afledes af
     krydstjekkets eksport (foraeldre_par_eksport.sql, nu med occurrence_key pr. record), de verificerede S4-placeringer og
     krydstjekkets afgørelsesfil, som kæden selv bruger; en åben afvigelse stopper værktøjet (BYG_INPUT_KRYDSTJEK_AABEN).
-  - `navnepar`: de par, der kun har et par S3-navne (ingen børneklausul). De bliver ingen dispositionsrækker, men giver byggeren
-    `kun_navnepar`, så et barn med kun et navnepar får kortet `navnepar` i stedet for at blive udeladt.
+  - `navnepar`: de par, der kun har et par S3-navne (ingen børneklausul). De bliver ingen dispositionsrækker. Kæden stiller et kort for hvert par
+    (`venter_paa_navnepar`), før hovedgodkendelsen fryses; svaret `uden_foraelder_i_importen` ligger i L1b's pakke, ikke i denne fil. Et par, ingen
+    har besvaret, giver byggeren `kun_navnepar`, så familien stopper i stedet for at barnet udelades uden besked.
   - `disposition`: redaktørens dispositioner. De hentes fra L1b's afgørelsespakke (`--afgoerelser` + sha), som kæden også læser: kort-
     afgørelser af klassen `disposition` med nøglen `{record_key: K, praedikat: P, klasse: "disposition"}`. P er
     `hovedpost` (K = record_key; valg `ikke_oprettet` | `prod_person`), `aegteskab` (K = vielse_noegle `<uuid>#<hex64>`; valg `familie` | `nn` |
