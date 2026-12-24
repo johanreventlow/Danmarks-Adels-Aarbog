@@ -14,6 +14,7 @@ Med `--fuld` køres også CI's importtests, `db-verify.sql`, udvælgerne og hele
 
 - `udkast-klassisk.sql`: ændringerne. En bestående funktion rettes kun, hvis den gamle tekst findes præcis én gang.
 - `tools/ny-udgave/opret-kilde.sql`: opretter en ny udgave som selvstændig kilde.
+- `tools/ny-udgave/opret-relationsprofil.sql`: siger, hvordan kildens ægteskaber læses (efter kilderækken og databaseændringerne).
 - `tools/ny-udgave/foelger-med.json`: de linjer i `db-rls.sql`, `db-migrations.sql`, `db-verify.sql` og tests, der skal følge med ved indførelsen.
   Uden linjerne i `db-rls.sql` mister redaktøren adgangen til den nye skriver, næste gang filen køres.
 - `tests/sql/test-ny-udgave-klassisk.sql`: egne tests med opdigtede data. Uden de nye profilvalg skal alt være uændret.

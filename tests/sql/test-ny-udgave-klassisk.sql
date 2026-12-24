@@ -65,6 +65,22 @@ SELECT count(*)=1 AS ok_igen FROM public.source WHERE import_key='px-1901' \gset
 \set fejl_2 `psql -X -q -d "$KL_BASE" -v import_key=px-1902 -v titel='Prøvens Aarbog' -v udgave='Prøve 1902' -v aar=1902 -v sidekort_fil="$KL_FIL" -f tools/ny-udgave/opret-kilde.sql 2>&1 | grep -o 'KILDE_[A-Z_]*'`
 \! printf 'null' > "$KL_FIL"
 \set fejl_3 `psql -X -q -d "$KL_BASE" -v import_key=px-1902 -v titel='Prøvens Aarbog' -v udgave='Prøve 1902' -v aar=1902 -v sidekort_fil="$KL_FIL" -f tools/ny-udgave/opret-kilde.sql 2>&1 | grep -o 'KILDE_[A-Z_]*'`
+-- Relationsprofilen hører til kilden, kan oprettes igen og afviser et andet indhold.
+\set profil relation-persona-proeve
+\set tekstform raw
+\set vielsesform klassisk
+\ir ../../tools/ny-udgave/opret-relationsprofil.sql
+\ir ../../tools/ny-udgave/opret-relationsprofil.sql
+SELECT count(*)=1 AND bool_and(r.vielsesform='klassisk' AND r.text_form='raw' AND r.predicate_forms='{"relation.marriage":"v3"}'::jsonb) AS ok_profil
+  FROM private.relation_persona_profile r JOIN public.source s ON s.id=r.source_id WHERE s.import_key='px-1901' \gset
+\set fejl_4 `psql -X -q -d "$KL_BASE" -v import_key=px-1901 -v profil=relation-persona-proeve -v tekstform=raw -v vielsesform=moderne -f tools/ny-udgave/opret-relationsprofil.sql 2>&1 | grep -o 'RELATIONSPROFIL_[A-Z_]*'`
+\set fejl_5 `psql -X -q -d "$KL_BASE" -v import_key=px-1901 -v profil=en-anden -v tekstform=folded -v vielsesform=klassisk -f tools/ny-udgave/opret-relationsprofil.sql 2>&1 | grep -o 'RELATIONSPROFIL_[A-Z_]*'`
+\set fejl_6 `psql -X -q -d "$KL_BASE" -v import_key=px-9999 -v profil=en-anden -v tekstform=raw -v vielsesform=klassisk -f tools/ny-udgave/opret-relationsprofil.sql 2>&1 | grep -o 'RELATIONSPROFIL_[A-Z_]*'`
+\set fejl_7 `psql -X -q -d "$KL_BASE" -v import_key=px-1901 -v profil=en-anden -v tekstform=raw -v vielsesform=gammel -f tools/ny-udgave/opret-relationsprofil.sql 2>&1 | grep -o 'RELATIONSPROFIL_[A-Z_]*'`
+\echo profil :ok_profil sprogform :fejl_4 tekstform :fejl_5 kilde :fejl_6 ukendt :fejl_7
+SELECT 1/(CASE WHEN :'ok_profil'='t' AND :'fejl_4'='RELATIONSPROFIL_FINDES_MED_ANDET_INDHOLD' AND :'fejl_5'='RELATIONSPROFIL_FINDES_MED_ANDET_INDHOLD'
+               AND :'fejl_6'='RELATIONSPROFIL_KILDE_MANGLER' AND :'fejl_7'='RELATIONSPROFIL_UGYLDIG'
+               AND (SELECT count(*) FROM private.relation_persona_profile WHERE profile IN ('relation-persona-proeve','en-anden'))=1 THEN 1 ELSE 0 END) AS profil_ok;
 \! rm -f "$KL_FIL"
 \echo opret :ok_opret igen :ok_igen andet_indhold :fejl_1 baglæns :fejl_2 tomt :fejl_3
 SELECT 1/(CASE WHEN :'ok_opret'='t' AND :'ok_igen'='t' AND :'fejl_1'='KILDE_FINDES_MED_ANDET_INDHOLD' AND :'fejl_2'='KILDE_SIDEKORT_UGYLDIGT'
