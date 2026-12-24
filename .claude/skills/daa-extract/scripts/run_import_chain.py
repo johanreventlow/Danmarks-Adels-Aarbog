@@ -126,6 +126,9 @@ KAEDE_KLASSER = ("structure_create", "source_evidence", "clause_evidence", "reco
 KAEDE_NOEGLER = {"schema_version", "import_id", "pakke", "steps"}
 S3_ARTER = ("person_post", "slaegt_tekst")
 S3_PROFILER = {art: f"profiler/s3-{art}.json" for art in S3_ARTER}
+#: En ældre udgave kan have en tredje forslagsprofil: de personposter, et menneske har tastet ind, fordi ingen model må læse dem.
+S3_HAAND = "person_post_haand"
+S3_HAAND_FIL = f"profiler/s3-{S3_HAAND}.json"
 S3_KLASSE = "interpretation_proposal"
 #: Å6: markøren i `s3_batch_ids` for en skelet-batch, der er finaliseret i en tidligere kørsel (ingen batch_id kan læses).
 S3_TIDLIGERE_KOERSEL = "tidligere_koersel"
@@ -301,9 +304,9 @@ def _valider_kaede(kaede: Any) -> dict:
           "KAEDE_FORM_UGYLDIG", f"kædefilen skal være {sorted(KAEDE_NOEGLER)} med schema_version {SCHEMA_VERSION}")
     if "s3_profiler" in kaede:
         s3 = kaede["s3_profiler"]
-        _krav(isinstance(s3, dict) and set(s3) == set(S3_ARTER)
+        _krav(isinstance(s3, dict) and set(s3) - {S3_HAAND} == set(S3_ARTER)
               and all(isinstance(s, str) and s.strip() for s in s3.values())
-              and len(set(s3.values())) == len(S3_ARTER), "KAEDE_FORM_UGYLDIG", "s3_profiler")
+              and len(set(s3.values())) == len(s3), "KAEDE_FORM_UGYLDIG", "s3_profiler")
     _krav(isinstance(kaede["import_id"], str) and UUID_RE.fullmatch(kaede["import_id"]) is not None,
           "KAEDE_FORM_UGYLDIG", "import_id skal være en uuid med små bogstaver")
     _krav(isinstance(kaede["pakke"], str) and kaede["pakke"].strip(), "KAEDE_FORM_UGYLDIG", "pakke skal være en sti")
@@ -560,6 +563,18 @@ def _gammel_koersel(kode: int, stderr: str) -> bool:
     return kode != 0 and GAMMEL_KOERSEL in linje
 
 
+def s3_plads(writer_config: dict) -> "str | None":
+    """Forslagsprofilens plads i importen: observationsarten, eller S3_HAAND, når et menneske har tastet personposterne ind."""
+    art = writer_config.get("helpost_observation_kind")
+    if "forslag_ophav" not in writer_config:
+        return art
+    return S3_HAAND if art == S3_ARTER[0] else None
+
+
+def s3_filer(har_haand: bool) -> dict:
+    return {**S3_PROFILER, S3_HAAND: S3_HAAND_FIL} if har_haand else S3_PROFILER
+
+
 def _registrerede_s3_profiler(basis: Path, pakke: dict, filer: dict) -> dict:
     """Registreringen fra fase 1 bestemmer, om der er S3-batches."""
     kode = PROFILREGISTRERING_AFVIGER
@@ -582,57 +597,64 @@ def _registrerede_s3_profiler(basis: Path, pakke: dict, filer: dict) -> dict:
     if not alle:
         return {}
     profiler = {}
-    for art, path in S3_PROFILER.items():
+    for plads, path in s3_filer(S3_HAAND_FIL in filer).items():
         _krav(path in filer, kode)
         try:
             p = load_profile(basis / path, allow_proposal=True)
         except ProfileError:
             raise KaedeFejl(kode) from None
-        _krav(p.get("operation") == S3_KLASSE and p["writer_config"].get("helpost_observation_kind") == art
+        _krav(p.get("operation") == S3_KLASSE and s3_plads(p["writer_config"]) == plads
               and alle.pop(p["profile_id"], None) == p["profile_sha256"], kode)
-        profiler[p["profile_id"]] = (art, p)
+        profiler[p["profile_id"]] = (plads, p)
     _krav(not alle, kode)
     return profiler
 
 
 def _s3_replay(kaede, profiler, manifester, s3_sha, s1_records, runner):
-    """Kræv replay af ét eksakt S3-manifest pr. observationsart i samme import."""
-    _krav(len(manifester) == len(S3_ARTER) and isinstance(s3_sha, str) and HEX64.fullmatch(s3_sha),
-          "KAEDE_S3_MANGLER", "angiv begge --s3-manifest og den godkendte --s3-pakke-sha256")
+    """Kræv replay af ét eksakt S3-manifest pr. forslagsprofil i samme import. Hver post hører til præcis ét af dem."""
+    _krav(len(manifester) == len(profiler) and isinstance(s3_sha, str) and HEX64.fullmatch(s3_sha),
+          "KAEDE_S3_MANGLER", f"angiv {'begge' if len(profiler) == len(S3_ARTER) else 'alle'} --s3-manifest og den godkendte --s3-pakke-sha256")
     code = "KAEDE_S3_GRUNDLAG_AFVIGER"
-    probes = {}
+    probes: dict = {}
+    poster: dict = {}
     for path in manifester:
         try:
             raw = Path(path).read_bytes()
             manifest = strict_json_loads(raw.decode("utf-8"))
-            art, p = profiler[manifest["source"]["profile_id"]]
+            plads, p = profiler[manifest["source"]["profile_id"]]
             preview = manifest["provenance"]["database_preview_sha256"]
             operations = manifest["operations"]
             keys = {o["source_record_key"] for o in operations}
             valid = (manifest["import"] == {"id": kaede["import_id"], "package_sha256": s3_sha}
                      and manifest["source"] == {"id": p["source_id"], "profile_id": p["profile_id"],
                                                 "profile_sha256": p["profile_sha256"]}
-                     and art not in probes and isinstance(preview, str) and HEX64.fullmatch(preview)
-                     and keys and keys == s1_records.get(art) and len(operations) == len(keys)
+                     and plads not in probes and isinstance(preview, str) and HEX64.fullmatch(preview)
+                     and keys and len(operations) == len(keys)
                      and all(o["dependency_class"] == S3_KLASSE for o in operations))
         except (OSError, ValueError, KeyError, TypeError):
             raise KaedeFejl(code) from None
         _krav(valid, code)
-        probes[art] = ["--manifest", str(path), "--manifest-sha256", hashlib.sha256(raw).hexdigest(),
+        poster[plads] = keys
+        probes[plads] = ["--manifest", str(path), "--manifest-sha256", hashlib.sha256(raw).hexdigest(),
                        "--preview-sha256", preview, "--dry-run"]
 
-    batches = {}
-    for art in S3_ARTER:
-        exitcode, stdout, stderr = runner(probes[art])
+    haand = poster.pop(S3_HAAND, set())
+    _krav(not haand & poster[S3_ARTER[0]], code)
+    poster[S3_ARTER[0]] = poster[S3_ARTER[0]] | haand
+    _krav(all(poster[art] == s1_records.get(art) for art in S3_ARTER), code)
+
+    batches: dict = {}
+    for plads in s3_filer(S3_HAAND in probes):
+        exitcode, stdout, stderr = runner(probes[plads])
         if _gammel_koersel(exitcode, stderr):   # Å6: S3 er skelet; batchen er finaliseret i en tidligere kørsel
-            batches[art] = S3_TIDLIGERE_KOERSEL
+            batches[plads] = S3_TIDLIGERE_KOERSEL
             continue
         result = _runner_resultat(stdout)
         batch_id = result.get("batch_id")
         _krav(exitcode == 0 and result.get("status") == "already_applied"
               and isinstance(batch_id, str) and UUID_RE.fullmatch(batch_id) and batch_id not in batches.values(),
-              "KAEDE_S3_IKKE_FINALISERET", art)
-        batches[art] = batch_id
+              "KAEDE_S3_IKKE_FINALISERET", plads)
+        batches[plads] = batch_id
     return batches
 
 

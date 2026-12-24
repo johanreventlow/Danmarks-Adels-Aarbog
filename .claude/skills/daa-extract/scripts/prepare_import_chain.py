@@ -36,6 +36,7 @@ from compare_interpretation_proposal_projection import strict_json_loads
 import evidence_extract
 import flok_s1
 import flok_s4
+import haandark
 import kildetekst_af_ocr
 from private_io import write_private_new
 import reimport_profile as rp
@@ -120,15 +121,16 @@ def by_observation_kind(profiles):
 def s3_profile_files(paths, package, source_profiles, l1b=None):
     """Profilsættet til red_create_import omfatter også de særskilte S3-batches og, hvis `l1b` ({slot: sti}) er givet, L1b-profilerne."""
     code = "FORBEREDELSE_S3_PROFIL_AFVIGER"
-    require(len(paths) == len(S3_PROFILER), code)
     profiles = [rp.load_profile(path, allow_proposal=True) for path in paths]
-    kinds = {p["writer_config"].get("helpost_observation_kind"): p for p in profiles}
-    require(kinds.keys() == S3_PROFILER.keys(), code)
+    kinds = {ric.s3_plads(p["writer_config"]): p for p in profiles}
+    slots = ric.s3_filer(ric.S3_HAAND in kinds)
+    require(len(kinds) == len(profiles) and kinds.keys() == slots.keys(), code)
     source = by_observation_kind(source_profiles)
     registered = list(package["profiles"])
     files = {}
-    for kind, path in S3_PROFILER.items():
-        p = kinds[kind]
+    for slot, path in slots.items():
+        p = kinds[slot]
+        kind = p["writer_config"]["helpost_observation_kind"]
         require(p["source_id"] == source[kind]["source_id"] and p.get("operation") == "interpretation_proposal"
                 and all(b["profile_id"] != p["profile_id"] for b in registered), code)
         writer, s1_writer = p["writer_config"], source[kind]["writer_config"]
@@ -142,6 +144,11 @@ def s3_profile_files(paths, package, source_profiles, l1b=None):
         p = rp.load_profile(path)
         require(p["profile_schema_version"] == skema and p["source_id"] == source[PERSON]["source_id"]
                 and all(b["profile_id"] != p["profile_id"] for b in registered), "FORBEREDELSE_L1B_PROFIL_AFVIGER")
+        if slot == "rygrad":
+            # Dødsregel 2 bygger på krydstjekket, og kun sammen med den må poster holdes uden for modellen.
+            v2 = "doedsregel_version" in p["writer_config"]
+            require(("uafklarede_forslag" in kinds[PERSON]["writer_config"]) == v2 and (v2 or ric.S3_HAAND not in kinds),
+                    "FORBEREDELSE_S3_PROFILVALG_AFVIGER")
         registered.append({k: p[k] for k in ("profile_id", "profile_sha256")})
         files[navn] = s4.preview_bytes({k: v for k, v in p.items() if k != "profile_sha256"})
     files[ric.IMPORT_PROFILER_FIL] = s4.preview_bytes(registered)
@@ -165,12 +172,12 @@ def freeze_s3(previous, paths, fase2_sha):
     _, approved = ric.laes_grundlag(previous / ric.FASE2_GRUNDLAG, fase2_sha, "FORBEREDELSE_FASE2_AFVIGER")
     profile_code = "FORBEREDELSE_S3_FORSLAGSPROFIL_AFVIGER"
     profiles = {}
-    for kind, path in S3_PROFILER.items():
+    for slot, path in ric.s3_filer(ric.S3_HAAND_FIL in approved).items():
         # Fase 2 binder hele den kanonisk skrevne profilfil, inklusive afvisningsreglen.
         require(path in approved, profile_code)
         profile = ric._laes_json(previous / path, profile_code, sha=approved[path])
         profile["profile_sha256"] = rp.canonical_json_sha256(profile["writer_config"])
-        profiles[kind] = profile
+        profiles[slot] = profile
     chain = ric.laes_kaede(previous / "kaede.json")
     require(all((previous / s["manifest"]).is_file() and "preview_sha256" in s for s in chain["steps"]), code)
     package = read_json(previous / "pakke.json", code)
@@ -187,7 +194,7 @@ def freeze_s3(previous, paths, fase2_sha):
             require(isinstance(p, dict) and p.get("profile_schema_version") == skema and isinstance(p.get("writer_config"), dict), code)
             l1b.append({"profile_id": p.get("profile_id"), "profile_sha256": rp.canonical_json_sha256(p["writer_config"])})
     require(len(l1b) in (0, len(L1B_PROFILER)) and registered == s3_registered + l1b and not package["runner_output"], code)
-    rows = {}
+    rows, slots = {}, {}
     for path in paths:
         result = read_json(path, code)
         require(isinstance(result, dict) and isinstance(result.get("runner_output"), list)
@@ -198,17 +205,20 @@ def freeze_s3(previous, paths, fase2_sha):
             require(isinstance(row, dict) and isinstance(row.get("noegle"), dict), code)
             key = row["noegle"].get("record_key")
             require(isinstance(key, str) and key in kinds and key not in rows, code)
-            rows[key] = {**row, "profile_id": profiles[kinds[key]]["profile_id"],
+            # Et menneskes læsning hører altid til håndens profil, og modellens svar aldrig.
+            slots[key] = ric.S3_HAAND if row.get("model") == haandark.MODEL and kinds[key] == PERSON else kinds[key]
+            require(slots[key] in profiles and (row.get("model") == haandark.MODEL) == (slots[key] == ric.S3_HAAND), code)
+            rows[key] = {**row, "profile_id": profiles[slots[key]]["profile_id"],
                          "runner_manifest_sha256": result["manifest_sha256"]}
-    require(rows.keys() == kinds.keys(), "FORBEREDELSE_S3_OUTPUT_DAEKNING_AFVIGER")
+    require(rows.keys() == kinds.keys() and set(slots.values()) == profiles.keys(), "FORBEREDELSE_S3_OUTPUT_DAEKNING_AFVIGER")
     frozen = {**package, "profiles": s3_registered, "runner_output": [rows[key] for key in sorted(rows)]}
     ukendte = [row.get("antal_ukendte_praedikater") for row in rows.values()]
     require(all(type(n) is int and n >= 0 for n in ukendte), "FORBEREDELSE_S3_PRAEDIKATTAELLING_UGYLDIG")
     frozen["antal_ukendte_praedikater"] = sum(ukendte)
-    v3_kinds = {kind for kind, profile in profiles.items()
+    v3_slots = {slot for slot, profile in profiles.items()
                 if (profile.get("afvisningsregel") or {}).get("tilstand") == rp.OMSKRIV_STAVEVARIANTER}
-    if v3_kinds:
-        omskrevne = [row.get("antal_omskrevne_praedikater") for key, row in rows.items() if kinds[key] in v3_kinds]
+    if v3_slots:
+        omskrevne = [row.get("antal_omskrevne_praedikater") for key, row in rows.items() if slots[key] in v3_slots]
         require(all(type(n) is int and n >= 0 for n in omskrevne), "FORBEREDELSE_S3_OMSKRIVNINGSTAELLING_UGYLDIG")
         frozen["antal_omskrevne_praedikater"] = sum(omskrevne)
     validate_package(frozen)
@@ -406,7 +416,7 @@ def build_package(preview, profiles, import_key):
             "profiles": [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in profiles]}
 
 
-def build_files(preview, pkg, raw_profiles, profiles, import_id, *, bound):
+def build_files(preview, pkg, raw_profiles, profiles, import_id, *, bound, haand=False):
     ready = [p["profile_id"] for p in profiles if bound or p["klasser"] != ["record_persona_create"]]
     manifests = {p["profile_id"]: m for p, m in
                  bim.build_manifests(pkg, profiles, preview, import_id=import_id, kun_profiler=ready)}
@@ -426,7 +436,7 @@ def build_files(preview, pkg, raw_profiles, profiles, import_id, *, bound):
             step["preview_sha256"] = manifest["provenance"]["database_preview_sha256"]
         steps.append(step)
     files["kaede.json"] = s4.preview_bytes({"schema_version": ric.SCHEMA_VERSION, "import_id": import_id,
-                                            "pakke": "pakke.json", "steps": steps, "s3_profiler": S3_PROFILER})
+                                            "pakke": "pakke.json", "steps": steps, "s3_profiler": ric.s3_filer(haand)})
     return files
 
 
@@ -443,12 +453,12 @@ def prepare(args):
         require(all(texts) and not any(flok_inputs(args)) or args.verificeret and not any(texts), "FORBEREDELSE_ARGUMENT_UGYLDIG")
         require(all(initial) and args.import_key.strip() and args.mentions is None
                 and args.fase1_sha256 is None, "FORBEREDELSE_ARGUMENT_UGYLDIG")
-        require(len(args.forslag_profil) == len(S3_PROFILER), "FORBEREDELSE_S3_PROFIL_AFVIGER")
+        require(len(args.forslag_profil) >= len(S3_PROFILER), "FORBEREDELSE_S3_PROFIL_AFVIGER")
         groups, raw = load_profiles(paths)
         profiles = [bim.kaedeprofil(p) for p in raw]
         preview = build_preview(groups, args)
         package = build_package(preview, profiles, args.import_key)
-        files = build_files(preview, package, raw, profiles, args.import_id, bound=False)
+        files = build_files(preview, package, raw, profiles, args.import_id, bound=False, haand=len(args.forslag_profil) > len(S3_PROFILER))
         files.update(s3_profile_files(args.forslag_profil, package, groups["source_evidence"], l1b_paths(args)))
         files[ric.FASE1_GRUNDLAG] = ric.grundlag_bytes(files)
     else:
@@ -488,8 +498,9 @@ def resume(previous, mentions, fase1_sha):
     require(isinstance(package, dict) and isinstance(package.get("import_key"), str), code)
     require(package == build_package(preview, profiles, package["import_key"]), code)
     import_id = chain["import_id"]
-    before = build_files(preview, package, raw, profiles, import_id, bound=False)
-    s3_paths = [previous / path for path in S3_PROFILER.values()]
+    haand = (previous / ric.S3_HAAND_FIL).is_file()
+    before = build_files(preview, package, raw, profiles, import_id, bound=False, haand=haand)
+    s3_paths = [previous / path for path in ric.s3_filer(haand).values()]
     require(all(path.is_file() for path in s3_paths), code)
     l1b = {slot: previous / navn for slot, (navn, _) in L1B_PROFILER.items() if (previous / navn).is_file()}
     require(len(l1b) in (0, len(L1B_PROFILER)), code)
@@ -501,7 +512,7 @@ def resume(previous, mentions, fase1_sha):
     for kind in S3_PROFILER:
         proposal_files[f"s3-{kind}-records.json"] = s4.preview_bytes(
             sorted(key for key, actual in kinds.items() if actual == kind))
-    files = {**build_files(preview, package, raw, profiles, import_id, bound=True), **proposal_files,
+    files = {**build_files(preview, package, raw, profiles, import_id, bound=True, haand=haand), **proposal_files,
              ric.FASE1_GRUNDLAG: fase1_raw}
     files[ric.FASE2_GRUNDLAG] = ric.grundlag_bytes(files)
     return preview, files
@@ -539,7 +550,7 @@ def main(argv=None):
     parser.add_argument("--fase2-sha256", help="Godkendt SHA-256 for fase2-grundlag.json (påkrævet med --s3-output)")
     parser.add_argument("--mentions", type=Path)
     parser.add_argument("--forslag-profil", type=Path, action="append", default=[],
-                        help="Angiv begge S3-profiler i fase 1")
+                        help="Angiv begge S3-profiler i fase 1, og håndens som den tredje, når poster er tastet ind")
     parser.add_argument("--kun-profiler", action="store_true", help="Byg profilsættet før red_create_import")
     parser.add_argument("--s3-output", type=Path, action="append", default=[],
                         help="Frys runner_output fra hvert S3-bundt, med --fra FASE2")
