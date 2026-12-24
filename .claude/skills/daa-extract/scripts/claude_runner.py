@@ -24,15 +24,20 @@ MODELLER = ("claude-sonnet-5-6", "claude-opus-5-6")
 SVARVAERKTOEJ = "StructuredOutput"
 #: Hele miljøet.  En API-nøgle i skallen må hverken ændre konto eller afregning.
 _MILJOE = ("PATH", "HOME", "TMPDIR", "USER", "LANG")
+#: CLI'en må ikke opdatere sig selv midt i en kørsel; versionen er en del af det godkendte manifest.
+_FAST = {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"}
 #: Oplysende hændelser uden betydning for svaret.  Alt, der ikke er nævnt i dette modul, stopper kaldet.
 _OPLYSENDE = frozenset({"rate_limit_event"})
 _SYSTEM = frozenset({"init", "status", "thinking_tokens"})
+#: CLI'ens besked til sin egen skærm.  Den må kun bære disse felter; alt andet er en ukendt hændelse.
+_SKAERM = {"type": "system", "subtype": "ui_invalidate", "event": "ui.render"}
+_SKAERM_FELTER = frozenset({*_SKAERM, "uuid", "session_id", "written_at"})
 _KVOTE = re.compile(r"usage limit|rate.?limit|limit reached|quota", re.I)
 
 
 def _cli(argv: list[str], run) -> str:
     try:
-        r = run(argv, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        r = run(argv, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, env=miljoe())
     except (OSError, subprocess.SubprocessError):
         raise RunnerError("RUNNER_CLAUDE_VERSION_UNKNOWN") from None
     m = re.match(r"(\d+\.\d+\.\d+)\b", r.stdout or "")
@@ -61,7 +66,7 @@ def byg_argv(model: str, prompt: str, skema: Mapping[str, Any]) -> list[str]:
 
 def miljoe(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     kilde = os.environ if environ is None else environ
-    return {k: kilde[k] for k in _MILJOE if k in kilde}
+    return {k: kilde[k] for k in _MILJOE if k in kilde} | _FAST
 
 
 def _forbrug(usage: Any) -> dict[str, int]:
@@ -80,6 +85,10 @@ def _init_ok(e: dict, model: str, cli_version: str) -> bool:
             and e.get("claude_code_version") == cli_version and not e.get("skills") and not e.get("slash_commands"))
 
 
+def _skaermbesked(e: dict) -> bool:
+    return e.keys() <= _SKAERM_FELTER and all(e.get(k) == v for k, v in _SKAERM.items())
+
+
 def oversaet(stdout: str, *, model: str, cli_version: str) -> tuple[str, str]:
     """`claude -p`-strømmen som `(hændelser, sidste besked)` i Codex-form."""
     ud: list[dict] = []
@@ -96,6 +105,8 @@ def oversaet(stdout: str, *, model: str, cli_version: str) -> tuple[str, str]:
             if slut is not None:
                 raise _Brud                              # intet må følge efter resultatet
             if type_ == "system":
+                if _skaermbesked(e):
+                    continue
                 if e.get("subtype") not in _SYSTEM:
                     raise _Brud
                 if e.get("subtype") == "init":

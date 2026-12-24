@@ -162,7 +162,8 @@ Forkerte navne ville blive foreslået uden varsel.
 En person er død, hvis mindst ét gælder:
 
 1. Der er et dødsfaktum med status foreslået eller godkendt.
-2. Der er et afklaret fødselsår senest 1906, og intet andet fødselsår efter 1906, heller ikke et uafklaret. Fødselsåret læses kun
+2. Der er et afklaret fødselsår senest 1906, og intet andet fødselsår efter 1906, heller ikke et uafklaret. Ligger et andet årstal på
+   personen mere end 105 år efter det tidligste fødselsår, er et af dem fejllæst, og posten får et kort (tilføjet efter slutreviewet). Fødselsåret læses kun
    af `person.birth`, som regelfunktionen ikke skelner i dag.
 3. Dagens regel er opfyldt.
 

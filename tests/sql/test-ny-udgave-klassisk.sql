@@ -135,20 +135,20 @@ BEGIN
   PERFORM private.decide_interpretation_core(i.id,i.version,'accepted','{"regel":"pakke-accept-v1"}','11000000-0000-0000-0000-00000000ca03','fixture')
     FROM (SELECT id,version FROM private.interpretation_current WHERE source_persona_id=v_p AND predicate='person.death') i;
   PERFORM pg_temp.kl_tjek('bekraeftelsen_overlever_godkendelsen',(SELECT faktum FROM private.persona_liv_v2(v_p)));
-  -- S6: ægtefællen er født 1702 og død 1850 (opdigtet); version 1 ville afvise.
+  -- S6: ægtefællen er født 1702 og død 1805 (opdigtet); version 1 ville afvise. Et dødsår 148 år efter fødslen er en læsefejl og kræver et kort.
   v_pers:=pg_temp.fk_personer(s,'kl2-s5',ARRAY['ag-a','ag-lk']);
   PERFORM pg_temp.kl_bekraeft((s#>>'{records,ag-a#1,persona}')::uuid);
-  PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-a#1,persona}')::uuid,'person.death','† 1850');
+  PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-a#1,persona}')::uuid,'person.death','† 1805');
   v_r:=pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','kl2-s6',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')));
   PERFORM pg_temp.kl_tjek('s6_sha_er_version_2',v_r#>>'{kvitteringer,0,doedsgrundlag,sha256}'
-    =private.person_from_persona_grundlag_v2(s#>>'{records,ag-a#1,persona_key}',ARRAY[1702,1850],ARRAY[1702],false,1800)->>'sha256');
+    =private.person_from_persona_grundlag_v2(s#>>'{records,ag-a#1,persona_key}',ARRAY[1702,1805],ARRAY[1702],false,1800)->>'sha256');
   -- En ægtefælle født efter grænsen med et ubekræftet dødsår kræver et kort.
   PERFORM pg_temp.fk_personer(s,'kl2-s5b',ARRAY['ag-s']);
   PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-s#1,persona}')::uuid,'person.death','† 1900');
   PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','kl2-s6b',jsonb_build_array(pg_temp.ag_create(s,'ag-s#1')),'SPOUSE_CREATE_DOEDSGRUNDLAG');
   -- Identitetskernen: ægtefællen i ag-l bindes til sin egen hovedpost.
   PERFORM pg_temp.kl_bekraeft((s#>>'{records,ag-l#1,persona}')::uuid);
-  PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-l#1,persona}')::uuid,'person.death','† 1850');
+  PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-l#1,persona}')::uuid,'person.death','† 1805');
   s:=jsonb_set(s,'{records,ag-l#1,klynge}',to_jsonb(pg_temp.rygrad_sha('klynge-2')));
   PERFORM pg_temp.kl_tjek('kernen_bruger_version_2',
     pg_temp.idf_koer((s->>'import')::uuid,'kl2-id',jsonb_build_array(pg_temp.idf_payload(s,'ag-l#1'))) IS NOT NULL);
@@ -838,11 +838,52 @@ BEGIN
   PERFORM public.red_ikke_samme_som(v_a,v_b); PERFORM set_config('app.change_set_id','',true);
   PERFORM pg_temp.kl_samme(s,'kl-b','modsagt_afvises','SAMME_SOM_MODSAGT');
 
+  -- Blindgyder afvises ved godkendelsen: en kæde, og en person fra en anden import, der stadig kan fortrydes.
+  s:=pg_temp.kl_scenarie(7,jsonb_build_array(pg_temp.ss_post('kl-a'),pg_temp.ss_post('kl-b'),pg_temp.ss_post('kl-c')),'{}',
+    'IMPORT_GODKENDELSE_SAMME_PERSON_KAEDE','[{"post":"kl-b","maal":"kl-a"},{"post":"kl-a","maal":"kl-c"}]');
+  RAISE NOTICE 'OK kaede_afvises';
+  s:=pg_temp.kl_scenarie(8,jsonb_build_array(pg_temp.ss_post('kl-a')),'{}','IMPORT_GODKENDELSE_SAMME_PERSON_ANDEN_IMPORT',
+    jsonb_build_array(jsonb_build_object('post','kl-a','person_id',v_a)));
+  UPDATE private.creation_import i SET vindue_lukket_at=clock_timestamp(),vindue_lukket_grund='opdigtet' WHERE i.id=(SELECT w.import_id
+    FROM private.creation_import_write w WHERE w.tabel='person' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',v_a));
+  -- Vinduet er lukket: spærringen er væk, og næste kontrol (personen er ikke offentlig) svarer.
+  s:=pg_temp.kl_scenarie(9,jsonb_build_array(pg_temp.ss_post('kl-a')),'{}',v_g,jsonb_build_array(jsonb_build_object('post','kl-a','person_id',v_a)));
+  RAISE NOTICE 'OK anden_import_afvises_til_vinduet_er_lukket';
+
+  -- Redaktionen har allerede forbundet de to, i den ene eller den anden retning: elementet er dækket, og intet skrives.
+  FOR i IN 10..11 LOOP
+    s:=pg_temp.kl_scenarie(i,jsonb_build_array(pg_temp.ss_post('kl-a'),pg_temp.ss_post('kl-b')),'{}',NULL,'[{"post":"kl-b","maal":"kl-a"}]');
+    v_a:=pg_temp.kl_opret(s,'kl-a','regel'); v_b:=pg_temp.kl_opret(s,'kl-b','regel');
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES ('person',CASE i WHEN 10 THEN v_a ELSE v_b END,'person',CASE i WHEN 10 THEN v_b ELSE v_a END,'samme_som') RETURNING id INTO v_rel;
+    PERFORM set_config('app.change_set_id','',true);
+    v_r:=pg_temp.kl_samme(s,'kl-b','ss-findes-'||i);
+    PERFORM pg_temp.kl_tjek('redaktionens_forbindelse_daekker_'||i,v_r#>>'{kvitteringer,0,status}'='findes' AND (v_r#>>'{kvitteringer,0,relation_id}')::bigint=v_rel
+      AND (SELECT count(*) FROM public.relation WHERE rolle='samme_som' AND (subjekt_id IN (v_a,v_b) OR objekt_id IN (v_a,v_b)))=1
+      AND (SELECT hul FROM private.import_daekning((s->>'import')::uuid) WHERE art='samme_person')=0);
+  END LOOP;
+  -- Posten er forbundet med en tredje, i hver retning.
+  FOR i IN 12..13 LOOP
+    s:=pg_temp.kl_scenarie(i,jsonb_build_array(pg_temp.ss_post('kl-a'),pg_temp.ss_post('kl-b')),'{}',NULL,'[{"post":"kl-b","maal":"kl-a"}]');
+    v_a:=pg_temp.kl_opret(s,'kl-a','regel'); v_b:=pg_temp.kl_opret(s,'kl-b','regel');
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES ('person',CASE i WHEN 12 THEN v_b ELSE -990815 END,'person',CASE i WHEN 12 THEN -990816 ELSE v_b END,'samme_som');
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM pg_temp.kl_samme(s,'kl-b','forbundet_med_en_tredje_afvises_'||i,'SAMME_SOM_AFVIGER');
+  END LOOP;
+  -- Kun importens egen person kan være alias.
+  s:=pg_temp.kl_scenarie(14,jsonb_build_array(pg_temp.ss_post('kl-a'),pg_temp.ss_post('kl-b')),'{}',NULL,'[{"post":"kl-b","maal":"kl-a"}]');
+  v_a:=pg_temp.kl_opret(s,'kl-a','regel'); v_b:=pg_temp.kl_opret(s,'kl-b','regel');
+  PERFORM set_config('session_replication_role','replica',true);
+  DELETE FROM private.creation_import_write WHERE tabel='person' AND pk=jsonb_build_object('id',v_b);
+  PERFORM set_config('session_replication_role','origin',true);
+  PERFORM pg_temp.kl_samme(s,'kl-b','fremmed_person_som_alias_afvises','IMPORT_PERSON_FREMMED');
+
   -- Uden importbatch.
   PERFORM pg_temp.kl_tjek('uden_import_afvises',pg_temp.kl_fejl(format('SELECT public.red_apply_reimport_samme_som(%L,''samme-som:x'',''{}'')',gen_random_uuid()))
     ='SAMME_SOM_IMPORT_KRAEVET');
 
-  -- En redaktør i en anden session venter på importens lås (transaktionen her holder den endnu).
+  -- En redaktør i en anden session venter på importens lås. Den tages, når batchen åbnes, og holdes endnu; prøven gælder altså batchen, ikke skriveren alene.
   PERFORM extensions.dblink_connect('kl_red',v_conn);
   PERFORM extensions.dblink_exec('kl_red','SET lock_timeout=''400ms''');
   PERFORM extensions.dblink_exec('kl_red','BEGIN');
@@ -856,7 +897,7 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_forbudt:=SQLSTATE; END;
   PERFORM extensions.dblink_disconnect('kl_red');
   RAISE NOTICE 'den anden session fik %',v_forbudt;
-  PERFORM pg_temp.kl_tjek('samtidig_red_samme_som_venter',v_forbudt='55P03');
+  PERFORM pg_temp.kl_tjek('samtidig_red_samme_som_venter_paa_batchen',v_forbudt='55P03');
 END $test$;
 ROLLBACK;
 \endif
@@ -953,6 +994,10 @@ BEGIN
   -- S5-S8 gennem de rigtige skrivere.
   v_pers:=pg_temp.fk_personer(s,'et-s5',ARRAY['et-g1','et-g2','et-f','et-4a','et-4b','et-d','et-e','et-c']);
   v_l:=pg_temp.kl_opret(s,'et-l','kan_leve');
+  -- Fakta gennem den rigtige skriver, også om den, der kan leve: de må aldrig kunne ses.
+  PERFORM pg_temp.fk_accept(v_imp,'et-acc-'||n,(pg_temp.fk_interp(s,n,'person.birth')).id) FROM unnest(ARRAY['et-l','et-c']) n;
+  PERFORM pg_temp.fk_koer(v_imp,'et-fakta',jsonb_build_array(pg_temp.fk_payload(s,'et-l','fødsel'),pg_temp.fk_payload(s,'et-c','fødsel')));
+  PERFORM pg_temp.kl_tjek('fakta_om_den_levende_er_skrevet',(SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_l)>0);
   PERFORM pg_temp.ag_koer(v_imp,'spouse_create','et-s6',jsonb_build_array(pg_temp.ag_create(s,'et-f#1'),pg_temp.ag_create(s,'et-f#2'),pg_temp.ag_create(s,'et-4b#1')));
   FOR x IN SELECT * FROM (VALUES ('et-g1',0,ARRAY['et-g2'],1,NULL),('et-g2',0,ARRAY['et-f'],1,NULL),('et-f',1,ARRAY['et-4a'],2,'et-f#1'),('et-f',2,ARRAY['et-4b'],2,'et-f#2'),
       ('et-4b',1,'{}'::text[],NULL,'et-4b#1'),('et-d',0,ARRAY['et-c'],1,NULL),('et-c',0,ARRAY['et-l'],1,NULL)) t(foraelder,ordinal,boern,klausul,partner) LOOP

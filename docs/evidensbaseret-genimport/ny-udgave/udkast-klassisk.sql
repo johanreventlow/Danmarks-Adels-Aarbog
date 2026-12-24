@@ -54,7 +54,8 @@ REVOKE ALL ON FUNCTION private.import_har_profilvalg(uuid,text[]) FROM PUBLIC,an
 -- ===== D1 Dødsregel version 2 =========================================================================================
 -- Version 1 ser ikke forskel på et fødselsår og andre årstal, så et dødsår efter grænsen afviser personen. Version 2: død, når der er et
 -- afklaret dødsfaktum; eller når et afklaret fødselsår (person.birth) er højst grænsen og intet fødselsår, heller ikke et uafklaret, er
--- senere; eller når version 1 er opfyldt. Et uafklaret dødsfaktum beviser intet. Negative år er uafklarede, som i persona_aar_og_faktum.
+-- senere, og intet andet årstal på personen ligger mere end 105 år efter det tidligste fødselsår (så er et af dem fejllæst, og et menneske skal
+-- se posten); eller når version 1 er opfyldt. Et uafklaret dødsfaktum beviser intet. Negative år er uafklarede, som i persona_aar_og_faktum.
 --
 -- Et dødsfaktum tæller kun, når nogen står bag selve oplysningen: krydstjekkets bekræftelse (D4) eller et menneskes læsning. Det afgøres på
 -- fortolkningen, ikke på profilen, for en import kan have flere profiler. At et forslag senere godkendes maskinelt, er ingen bekræftelse; mærket
@@ -93,7 +94,8 @@ BEGIN
   IF cardinality(v_u)>0 THEN v_grund:=v_grund||jsonb_build_object('foedselsaar_uafklaret',to_jsonb(v_u)); END IF;
   RETURN v_grund||jsonb_build_object(
     'regel_opfyldt',p_graense IS NOT NULL AND ((v_v1->>'doedsfaktum')::boolean OR (v_v1->>'regel_opfyldt')::boolean
-                    OR (cardinality(v_f)>cardinality(v_u) AND NOT EXISTS (SELECT 1 FROM unnest(v_f) y WHERE y>p_graense))),
+                    OR (cardinality(v_f)>cardinality(v_u) AND NOT EXISTS (SELECT 1 FROM unnest(v_f) y WHERE y>p_graense)
+                        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_v1->'aarstal') y WHERE y::integer>v_f[1]+105))),
     'sha256',private.reimport_canonical_json_sha256(v_grund));
 END $$;
 
@@ -645,6 +647,35 @@ $q$         OR (v_disposition->>'art'='samme_person'
          OR (v_disposition->>'art'='vielse_konfidens'
 $q$);
 
+-- To kendte blindgyder afvises, før noget er skrevet. En kæde (A er B, og B er C) kan ikke skrives i enhver rækkefølge: begge skal pege på C. Og en
+-- person fra en anden import, der stadig kan fortrydes, må ikke bindes: forbindelsen ville spærre den imports fortrydelse. Vent, til dens vindue er
+-- lukket og registreret (red_luk_import_vindue) eller 14 dage efter publiceringen.
+CREATE FUNCTION private.kraev_samme_person_mulig(p_import_id uuid,p_dispositioner jsonb) RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_dispositioner) a JOIN jsonb_array_elements(p_dispositioner) b ON b->>'noegle'=a#>>'{vaerdi,record_key}' AND b->>'noegle'<>a->>'noegle'
+              WHERE a->>'art'='samme_person' AND b->>'art'='samme_person') THEN
+    RAISE EXCEPTION 'IMPORT_GODKENDELSE_SAMME_PERSON_KAEDE';
+  END IF;
+  -- CASE, så et ugyldigt id når formkontrollen i stedet for at fejle her.
+  IF EXISTS (SELECT 1 FROM (SELECT CASE WHEN x->>'art'='samme_person' AND x->>'person_id' ~ '^-?[0-9]{1,18}$' THEN (x->>'person_id')::bigint END AS id
+                              FROM jsonb_array_elements(p_dispositioner) x) d
+               CROSS JOIN LATERAL (SELECT pid FROM public._samme_som_gruppe(d.id) UNION SELECT d.id) g(pid)
+               JOIN private.creation_import_write w ON w.tabel='person' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',g.pid)
+               JOIN private.creation_import i ON i.id=w.import_id
+              WHERE d.id IS NOT NULL AND i.id<>p_import_id AND i.status<>'fortrudt' AND i.vindue_lukket_at IS NULL
+                AND (i.publiceret_at IS NULL OR i.publiceret_at+interval '14 days'>clock_timestamp())) THEN
+    RAISE EXCEPTION 'IMPORT_GODKENDELSE_SAMME_PERSON_ANDEN_IMPORT';
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION private.kraev_samme_person_mulig(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+$q$    INSERT INTO private.creation_import_godkendelse(
+$q$,
+$q$    PERFORM private.kraev_samme_person_mulig(v_import.id,p_payload->'dispositioner');
+    INSERT INTO private.creation_import_godkendelse(
+$q$);
+
 -- En godkendt forbindelse, der ikke er skrevet, er et hul i dækningen: ellers ville læseren se den samme person to gange.
 SELECT pg_temp.ret('private.import_daekning(uuid)',
 $q$  ORDER BY 1,2
@@ -668,11 +699,13 @@ REVOKE ALL ON FUNCTION private.import_postens_person(bigint,text,text) FROM PUBL
 -- Skriveren. Elementet er samme-som:<record_key>, payloaden {record_key, source_id}; begge personer findes af serveren. Retningen er altid
 -- importens egen post → målet, og er målet selv et alias, bruges gruppens kanoniske person. Kræver, at hele målets gruppe er død og ikke privat:
 -- livsstatus og privat smitter via samme_som, så en levende i gruppen ville skjule den nye person og omvendt. Påstanden bærer den godkendte
--- begrundelse og er ikke uforanderlig, som red_samme_som's: en redaktør skal kunne fjerne en forkert forbindelse. Låseorden som family_create.
+-- begrundelse og er uforanderlig som importens øvrige; en redaktør kan stadig fjerne en forkert forbindelse med red_fjern_samme_som, men før importen er
+-- færdig viser dækningen så et hul, og næste batch skriver den igen. Har redaktionen allerede forbundet de to, er elementet dækket (»findes«).
+-- Låseorden som family_create.
 CREATE FUNCTION public.red_apply_reimport_samme_som(p_batch_id uuid,p_element_id text,p_payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
 DECLARE v_batch private.reimport_batch%ROWTYPE; v_import private.creation_import%ROWTYPE; v_event record; v_disp private.creation_import_disposition%ROWTYPE;
-  v_config jsonb; v_prefix text; v_alias bigint; v_maal bigint; v_gruppe bigint[]; v_rel bigint; v_obj bigint; v_side integer; v_ass bigint;
+  v_config jsonb; v_prefix text; v_alias bigint; v_maal bigint; v_valgt bigint; v_gruppe bigint[]; v_rel bigint; v_side integer; v_ass bigint;
   v_status text:='oprettet'; v_receipt jsonb;
 BEGIN
   PERFORM private.require_reimport_writer_editor();
@@ -705,9 +738,11 @@ BEGIN
   v_alias:=private.import_postens_person(v_batch.source_id,v_prefix,v_disp.noegle);
   v_maal:=coalesce(v_disp.person_id,private.import_postens_person(v_batch.source_id,v_prefix,v_disp.vaerdi->>'record_key'));
   IF v_alias IS NULL OR v_maal IS NULL THEN RAISE EXCEPTION 'SAMME_SOM_PERSON_MANGLER'; END IF;
+  IF v_alias=v_maal THEN RAISE EXCEPTION 'SAMME_SOM_SIG_SELV'; END IF;
   PERFORM private.kraev_egen_person(v_import.id,v_alias);
+  v_valgt:=v_maal;
   -- Gruppens kanoniske person: den, der ikke selv peger videre.
-  SELECT r.id,r.objekt_id INTO v_rel,v_obj FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=v_alias;
+  SELECT r.id INTO v_rel FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=v_alias;
   SELECT array_agg(g.pid ORDER BY g.pid) INTO v_gruppe FROM (SELECT pid FROM public._samme_som_gruppe(v_maal) UNION SELECT v_maal) g(pid);
   SELECT g.pid INTO STRICT v_maal FROM unnest(v_gruppe) g(pid)
    WHERE NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=g.pid);
@@ -715,13 +750,16 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.person p WHERE p.id=ANY(v_gruppe||v_alias) AND p.levende IS DISTINCT FROM false) THEN RAISE EXCEPTION 'SAMME_SOM_IKKE_AFDOED'; END IF;
   IF EXISTS (SELECT 1 FROM public.person p WHERE p.id=ANY(v_gruppe||v_alias) AND p.privat IS DISTINCT FROM false) THEN RAISE EXCEPTION 'SAMME_SOM_PRIVAT'; END IF;
 
-  IF v_rel IS NOT NULL THEN
-    -- Skrevet i en tidligere batch: kun importens egen forbindelse til samme mål genbruges.
-    IF v_obj IS DISTINCT FROM v_maal OR NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import.id AND w.tabel='relation'
-                                                      AND w.op='INSERT' AND w.pk=jsonb_build_object('id',v_rel)) THEN
-      RAISE EXCEPTION 'SAMME_SOM_AFVIGER';
+  IF v_alias=ANY(v_gruppe) THEN
+    -- De to er allerede forbundet: af en tidligere batch eller af redaktionen, som kan have valgt den modsatte retning.
+    IF v_rel IS NULL THEN
+      SELECT r.id INTO STRICT v_rel FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=v_valgt;
     END IF;
-    v_status:='genbrugt';
+    v_status:=CASE WHEN EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import.id AND w.tabel='relation' AND w.op='INSERT'
+                                  AND w.pk=jsonb_build_object('id',v_rel)) THEN 'genbrugt' ELSE 'findes' END;
+  ELSIF v_rel IS NOT NULL OR EXISTS (SELECT 1 FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+                                       AND r.objekt_id=v_alias) THEN
+    RAISE EXCEPTION 'SAMME_SOM_AFVIGER';                 -- posten er allerede forbundet med en anden, i den ene eller den anden retning
   ELSE
     IF private.identity_components_have_rejection(v_alias,v_maal) THEN RAISE EXCEPTION 'SAMME_SOM_MODSAGT'; END IF;
     SELECT o.page_from INTO v_side FROM private.source_persona sp JOIN private.source_persona_mention pm ON pm.persona_id=sp.id AND pm.mention_role='primary'

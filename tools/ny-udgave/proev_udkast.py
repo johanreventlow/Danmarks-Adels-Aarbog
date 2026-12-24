@@ -32,6 +32,14 @@ import ci_lokalt  # noqa: E402
 UDKAST = Path("docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql")
 README = UDKAST.with_name("README.md")
 FOELGER_MED = Path("tools/ny-udgave/foelger-med.json")
+#: db-rls.sql køres efter udkastet ved hver indførelse og fjerner adgangen til alt, der ikke står på dens lister.
+RETTIGHEDER = """DO $$ BEGIN
+  IF NOT has_function_privilege('authenticated','public.red_apply_reimport_samme_som(uuid,text,jsonb)','EXECUTE')
+     OR has_function_privilege('anon','public.red_apply_reimport_samme_som(uuid,text,jsonb)','EXECUTE')
+     OR has_function_privilege('service_role','public.red_apply_reimport_samme_som(uuid,text,jsonb)','EXECUTE') THEN
+    RAISE EXCEPTION 'RETTIGHEDER_EFTER_DB_RLS';
+  END IF;
+END $$"""
 TEST = Path("tests/sql/test-ny-udgave-klassisk.sql")
 OPBYGNING = ("tests/sql/evidence-promotion-bootstrap.sql", "schema.sql", "db-rls.sql", "db-migrations.sql", "db-migrations.sql", "db-rls.sql")
 #: CI's `writer_1939` bygger videre på en ren base.
@@ -158,6 +166,9 @@ def fuldt_saet(tilstand: str, mappe: Path) -> list[tuple]:
     for base, gruppe, fil in ci_job():
         skabelon = tilstand if base == "reimport_legacy_empty_153" else f"{tilstand}_1939"
         ud.append((f"{tilstand} {fil} {gruppe or ''}".strip(), [psql_kald(fil, *(["-v", f"gruppe={gruppe}"] if gruppe else []))], skabelon, mappe))
+    if tilstand == "efter":
+        ud.append(("efter rettigheder efter db-rls", [psql_kald("db-rls.sql"), ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", "{base}", "-c", RETTIGHEDER]],
+                   tilstand, mappe))
     ud.append((f"{tilstand} db-verify", [psql_kald("tests/sql/run-db-verify-disposable.sql")], tilstand, mappe))
     ud.append((f"{tilstand} udvælgere", [psql_kald("tests/sql/import-kontrol/udvaelg-opsaet.sql"),
                                        ["env", "PGDATABASE={base}", sys.executable, "tests/sql/test-import-udvaelg.py"]], tilstand, mappe))

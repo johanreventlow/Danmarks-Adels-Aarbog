@@ -45,6 +45,12 @@ def test_maanedsnavn_er_aldrig_et_navn(maaned):
     assert navn(f"Gift 4 {maaned} 1860") is None
 
 
+@pytest.mark.parametrize("raw", ["g. m. Datter af Kancelliraad Prøve", "g. m. Enken Anna Prøve", "g. m. Enke efter Ole Prøve",
+                                 "g. m. Overlærer Ole Prøve", "g. m. Bankbestyrer Ole Prøve"])
+def test_en_beskrivelse_er_ikke_et_navn(raw):
+    assert navn(raw) is None
+
+
 @pytest.mark.parametrize("raw", [
     "Gift 1860 m. Prøvemester Ole Prøve",                # ligner en titel, men står ikke på listen
     "Gift 1860 m. Ejer af Prøvegaard Ole Prøve",

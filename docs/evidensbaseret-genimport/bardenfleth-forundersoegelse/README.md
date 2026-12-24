@@ -59,7 +59,7 @@ sendt til faktaudtræk, og intet er koblet til kæden endnu. Filerne ligger i `.
 | Claude som modelklient | `scripts/claude_runner.py`, `scripts/claude_profil.py` | 6 | ikke kørt |
 | Manifest og kørsel | `scripts/build_claude_manifest.py`, `scripts/run_evidence_claude.py` | 6 | ikke kørt |
 | De 6 i hånden | `scripts/haandark.py` | 2, 6 | ikke kørt |
-| Ægtefællens navn | `scripts/relation_persona_klassisk.py`, `references/klassiske-titler.json` | 16 (specen) | 46 af 52 navne fundet, 6 parkeres til afgørelse, 0 månedsnavne |
+| Ægtefællens navn | `scripts/relation_persona_klassisk.py`, `references/klassiske-titler.json` | 16 (specen) | 45 af 52 navne fundet, 7 parkeres til afgørelse, 0 månedsnavne |
 | Krydstjek af død og fødsel | `scripts/livskrydstjek.py` | 5, 6 | kræver et udtræk |
 
 `test_klassisk_ende_til_ende.py` fører en opdigtet stamtavle hele vejen til S3's forslag.
@@ -69,7 +69,15 @@ af 95 poster. Kildeteksten, S1 og positivlisten bygges nu med `--saml-orddeling`
 ændret, og de samme 90 poster er tilladt. Afgørelserne om liv er bundet om til den nye tekst efter netop den kontrol.
 
 Tre spærringer skal alle være åbne, før en post kan sendes: den står på positivlisten med uændret tekst, listens sha og antal passer med
-`model-leverandoerer.json`, og `koersel_godkendt` har en dato. Den sidste er `null`, til projektejeren har sagt ja. Kommandoerne:
+`model-leverandoerer.json`, og `koersel_godkendt` nævner netop det kørselsmanifests sha, der skal køres. Den sidste er `null`, til
+projektejeren har sagt ja og værktøjet har bestået reviewet. Formen er `{"dato": "ÅÅÅÅ-MM-DD", "manifester": ["<sha>", …]}`, så en
+ændring af kode, tekst eller liste kræver et nyt ja. Filen kan ikke skiftes ud fra kommandolinjen.
+
+**Målt før kørslen (2026-12-24).** Ingen af de 6 er nævnt med navn i de 90 tilladte tekster (fuldt navn, eller fornavn med slægtsnavn).
+Fødsler efter 1906 nævnes for andre i én post, som er afgjort. Alle samlede ord, der ikke står i en spærret post, er læst igennem; ingen
+skulle have beholdt bindestregen, og det ene ord i en spærret post er ikke set. Svarlageret er bundet til inputtets sha.
+
+Kommandoerne:
 
     model_tilladelse.py <tekst> --slaegtskode BF --slug bardenfleth --kilde daa-1948-bardenfleth --indledning <fil> \
         --segment-facit <facit> --saml-orddeling references/segment-profiles/orddeling-daa-1948-bardenfleth.json \
