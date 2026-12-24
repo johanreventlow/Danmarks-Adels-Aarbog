@@ -89,7 +89,7 @@ def s1_poster(verificeret: str, indledning: list[dict], *, slaegtskode: str, beh
         raise FlokS1Fejl("FLOK_ULAESTE_POSTER")
     alle = sorted([*indledning, *delt["poster"]], key=lambda p: p["linjenumre"])
     noegle = noegler([p["adresse"] for p in alle], slaegtskode=slaegtskode)
-    resultat = kildetekst_af_ocr.omform(verificeret, behold_bindestreg=behold_bindestreg)
+    resultat = kildetekst_af_ocr.omform(verificeret, behold_bindestreg=behold_bindestreg, poster=alle)
     poster = []
     for p in kildetekst_af_ocr.postspaend(resultat, alle):
         fra, til = p["pdfsider"]
