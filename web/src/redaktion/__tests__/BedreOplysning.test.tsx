@@ -811,6 +811,30 @@ describe('hvad læserne ser', () => {
     // sætter svaret den selv på siden, er »allerede« forkert
     expect(svarTekst(ny('dekoration', { vaerdiTekst: 'Prøveordenen' }), g(foer), navn).tekst).toBe(LAESER_TEKST.side);
   });
+  // Gennem formularen: værdien stod på siden i forvejen, men siden ændres, for redaktionens tidligere er væk.
+  const PAA_SIDEN_GAMMEL_VAEK = `${LAESER_TEKST.side}. De ser ikke længere den tidligere blandt oplysningerne på siden`;
+  test('et tilnavn, bogen selv har, afløser redaktionens: ikke »allerede«', async () => {
+    const rows = [tekst(NY, 'tilnavn', 'lensgreve', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'greve', 900212, { assertion_id: 900399, ...redaktoerens })];
+    vis(rows);
+    mocks.hentSamlet.mockImplementation(async () => {
+      const d = data(rows);
+      return { ...d, detail: { ...d.detail, faktaInput: { ...d.detail.faktaInput!, fritekstKilde: { 900399: ['DAA 2018-20 s. 4'] } } } };
+    });
+    await bedre('Tilnavn');
+    saet('Oplysning', 'lensgreve');
+    note();
+    await venterLaeserne('Læserne');
+    expect(laeserne()).toBe(PAA_SIDEN_GAMMEL_VAEK);
+  });
+  test('en dekoration, bogen selv har, skrevet som en anden bogs ord: ikke »allerede«, og redaktionens er væk', async () => {
+    vis([tekst(NY, 'dekoration', 'baron', 900240, { chosen: false }), tekst(NY, 'dekoration', 'lensgreve', 900240, { assertion_id: 900399, ...redaktoerens })]);
+    await bedre('Dekoration');
+    saet('Oplysning', 'baron');
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '7' } });
+    fireEvent.click(panel().getByRole('radio', { name: 'Bogen siger dette (rettet læsning)' }));
+    await venterLaeserne('Læserne');
+    expect(laeserne()).toBe(PAA_SIDEN_GAMMEL_VAEK);
+  });
   test('en vist kilde forsvinder: »ingen forskel« er forkert, også når værdierne er de samme', () => {
     // Redaktionens tilnavn siger det samme som bogens og står med sin note; det nye er skjult, og noten er væk.
     const foer = [tekst(NY, 'tilnavn', 'den lange', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'den lange', 900212, { assertion_id: 900399, ...redaktoerens })];

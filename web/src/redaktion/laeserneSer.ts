@@ -284,8 +284,10 @@ export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: 
   const aarene = udenRaekke ? null : nyILeveaarene(nyRaekke, efter, g);
   let virkning: LaeserVirkning = udenRaekke ? 'ikke' : svar.virkning;
   if (nySes(g.standard) || (samme && staarStadig(g.standard))) virkning = ogsaaPaaSiden(virkning);
-  // Svaret ændrer intet ved, hvor den ses: værdien stod på siden i forvejen, fx fra en anden bog.
-  const allerede = svar.virkning === 'ikke' && staarIListen(nyRaekke, g.input, g.standard);
+  // Værdien stod på siden i forvejen, fx fra en anden bog, og svaret viser den ikke et nyt sted.
+  const stodDer = (u: string | null) => staarIListen(nyRaekke, g.input, u) && !sesPaaSiden(g.input, ny, u);
+  const heltEns = (u: string | null) => medKilder(listen(g.input, u)) === medKilder(listen(efter, u));
+  const allerede = svar.virkning === 'ikke' && stodDer(g.standard) && heltEns(g.standard);
   if (aarene === 'ja' && virkning === 'side') virkning = 'side-og-leveaar';
   if (virkning === 'ikke' && (aarene === 'ja' || (aarene === 'maaske' && samme))) virkning = aarene === 'ja' ? 'leveaar' : 'leveaar-maaske';
   // Ses den i en anden udgave end den, siden åbner på, er »ingen forskel« forkert (samme sætning som på linjen bagefter).
@@ -296,12 +298,12 @@ export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: 
   const sammeLister = alleUdgaver.every((u) => udenKilder(listen(g.input, u)) === udenKilder(listen(efter, u)));
   const stodOeverst = valgtEgen !== undefined && oeverst([valgtEgen], ny.faktatype, g) !== null;
   const uaendret = samme && sammeLister && (alleUdgaver.some(gammelSes) || aarene === 'ja' || stodOeverst);
-  // Hvor den tidligere forsvinder, uden at den nye ses dér.
-  const vaek = (u: string | null) => gammelSes(u) && !nySes(u) && !staarStadig(u);
+  // Hvor den tidligere forsvinder, uden at den nye kommer til at stå der i stedet.
+  const vaek = (u: string | null) => gammelSes(u) && !staarStadig(u) && (!nySes(u) || stodDer(u));
   const vaekI = g.udgaver.filter((u) => u.sourceId !== g.standard && vaek(u.sourceId)).map((u) => u.label);
   const hvor = vaek(g.standard) ? ' på siden' : vaekI.length ? `, når de vælger ${vaekI.join(' eller ')}` : null;
   // Læserne ser ikke den nye, men siden er en anden: så er der en forskel (fx at redaktionens tidligere oplysning eller dens kilde er væk).
-  const forskel = virkning === 'ikke' && !((samme || !stodOeverst) && alleUdgaver.every((u) => medKilder(listen(g.input, u)) === medKilder(listen(efter, u))));
+  const forskel = virkning === 'ikke' && !((samme || !stodOeverst) && alleUdgaver.every(heltEns));
   const grundtekst = andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : forskel ? 'Læserne ser den ikke'
     : virkning === 'side' && allerede ? ALLEREDE : LAESER_TEKST[virkning];
   const tekst = uaendret ? SAMME : hvor === null ? grundtekst
