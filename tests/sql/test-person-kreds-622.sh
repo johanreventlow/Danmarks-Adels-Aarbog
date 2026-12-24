@@ -316,4 +316,16 @@ DO $$ DECLARE v jsonb:=public.public_person_kreds(1); BEGIN
 END $$; ROLLBACK;
 SQL
 echo "OK synligheden afgøres ved hvert kald"
+
+# Uden en eneste række er hver liste tom, ikke null.
+p "$dbk" > /dev/null <<'SQL'
+BEGIN; SET LOCAL session_replication_role=replica;
+DELETE FROM person; DELETE FROM family_member; DELETE FROM relation; DELETE FROM fact;
+SELECT set_config('request.jwt.claim.sub','',true); SET LOCAL ROLE anon;
+DO $$ DECLARE t jsonb:='{"fakta":[],"konklusioner":[],"paastande":[]}'; BEGIN
+  IF public.public_slaegt_personer()<>'{"version":1,"personer":[]}' OR public.public_slaegt_familier()<>jsonb_build_object('version',1,'familiemedlemmer','[]'::jsonb,
+       'samme_som','[]'::jsonb,'postmarkeringer','[]'::jsonb,'skilsmisser',t,'foedenavne',t,'adelsnavne',t,'foraeldre_ukendt',t||'{"henvisninger":[]}') THEN
+    RAISE EXCEPTION 'TEST_FAILED: tom base'; END IF; END $$; ROLLBACK;
+SQL
+echo "OK tomme lister"
 echo PERSON_KREDS_OK

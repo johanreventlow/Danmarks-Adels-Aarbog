@@ -164,6 +164,10 @@ INSERT INTO conclusion(id,target_type,target_id,valgt_assertion_id,status) SELEC
 UPDATE source SET sidekort='[{"pdf_fra":1,"pdf_til":50,"trykt_fra":101}]' WHERE id=2;
 INSERT INTO citation(id,assertion_id,source_id,side,citat_tekst) VALUES (806,456,1,'9','Uafklaret'),(805,455,1,'8','Skjult, privat'),(804,454,2,'7','Skjult, levende'),
  (803,452,NULL,NULL,'Uden kilde'),(802,451,2,'12','Anden udgave'),(801,451,1,'11','Første udgave');
+-- Relationerne lægges om, så de ikke ligger i id-orden: svarets orden må ikke kunne komme af sig selv.
+CREATE TEMP TABLE omvendt ON COMMIT DROP AS TABLE relation;
+DELETE FROM relation;
+INSERT INTO relation SELECT * FROM omvendt ORDER BY id DESC;
 COMMIT;
 -- Numre med bogstav (15a før 15b) kommer kun fra bogplaceringer, som er for omfattende her. De skrives derfor direkte i den afledte tabel, efter
 -- at den er bygget. 62 har 15a og er stifter, selv om 60 har det laveste id.

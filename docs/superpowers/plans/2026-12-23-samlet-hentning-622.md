@@ -77,7 +77,9 @@ GRANT EXECUTE ON FUNCTION public.public_slaegt_personer(),public.public_slaegt_f
 Blokken slutter med `NOTIFY pgrst, 'reload schema';` som forbilledet.
 
 `force_generic_plan`: ellers skriver plpgsql id-listen ind i planen ved de første kald på en forbindelse, og databasen gennemgår hele `fact` med
-synlighedsreglen på hver række. Målt i planreviewet ved 20.000 personer og 9.000 fødenavne: 6,6 s første gang mod 2,0 s med indstillingen.
+synlighedsreglen på hver række. Målt i planreviewet ved 20.000 personer og 9.000 fødenavne: 6,6 s første gang mod 2,0 s med indstillingen. De 9.000 er langt flere end ventet:
+prod har 108 (23/12), altså ca. 1.100 ved ti gange så mange personer. Den byggede funktion er målt til 0,10 s ved 2.000 personer og 397 fødenavne og 0,74 s
+ved 20.000 og 3.961, begge første kald på en ny forbindelse.
 
 ### 2. Indholdstesten, i `tests/sql/test-person-kreds-622.sh`
 

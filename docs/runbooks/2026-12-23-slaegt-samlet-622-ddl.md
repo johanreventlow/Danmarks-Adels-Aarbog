@@ -52,14 +52,15 @@ Skal skrive `OK foer` og `OK backup_passer`. Står der `BEMÆRK SSA_NYE_DATA`, s
 zsh tools/slaegt-samlet-622-ddl/koer-blok.zsh --jeg-mener-det
 ```
 
-Skal slutte med `OK udrulning`. Undervejs skal der stå `OK gaest`: de to kald rummer præcis de personer, familierækker og sammenkædede poster, som
-gæsten selv kan læse, og nævner ingen skjult person. Går en kontrol galt, er intet ændret.
+Skal slutte med `OK udrulning`. Undervejs skal der stå `OK gaest`: alle lister i de to kald rummer præcis de rækker, som gæsten selv kan læse,
+og nævner ingen skjult person. Går en kontrol galt, er intet ændret.
 
 ```sh
 zsh tools/slaegt-samlet-622-ddl/koer-blok.zsh --efter
 ```
 
 Skal slutte med `OK efter`. Den måler også de to kald i prod. Er et af dem over 1,5 sekunder, så rul tilbage (afsnit 7); ingen side bruger dem endnu.
+Tallet kan være lidt for pænt: Supabase genbruger forbindelser til databasen, så kaldet er ikke altid det allerførste.
 
 ## 5. Efter udrulningen
 
@@ -73,7 +74,7 @@ Skal slutte med `OK efter`. Den måler også de to kald i prod. Er et af dem ove
 |---|---|---|
 | `SSA_RULLET_TILBAGE` | Intet er ændret | Stop, og vis linjerne |
 | `SQLSTATE 55P03` | En lås kom ikke inden 2 sekunder. Intet er ændret | Vent lidt, og kør igen |
-| `SQLSTATE 57014` | Et trin tog over 30 sekunder. Intet er ændret | Sørg for ro på maskinen, og kør igen. Sker det igen, så stop og vis linjerne |
+| `SQLSTATE 57014` | Et trin tog over 30 sekunder. Intet er ændret | I generalprøven: sørg for ro på maskinen, og kør igen. I prod: stop, og vis linjerne |
 | `SSA_FOER_KREDS` | Personens kreds (§111) er ikke i prod | Kør den først |
 | `SSA_FOER_BLOK_FINDES` | Funktionerne findes allerede | Kør `--efter` |
 | `SSA_FOER_IMPORT` | En import er åben | Vent, til den er afsluttet |
@@ -82,7 +83,8 @@ Skal slutte med `OK efter`. Den måler også de to kald i prod. Er et af dem ove
 | `SSA_KALD_LANGSOMT` | Et af de to kald tog over 1,5 sekunder | I generalprøven: sørg for ro på maskinen, og kør igen. Ved `--efter`: rul tilbage (afsnit 7) |
 | `VERIFY_FAILED` | Kontrollen af funktionerne fejlede | Ved `--jeg-mener-det` er intet ændret. Stop, og vis linjerne |
 | `SSA_EFTER` | `--efter` er ikke grøn | Vis linjerne |
-| `SSA_UDFALD_UKENDT` | Forbindelsen røg undervejs | Kør `--foer`: `OK foer` = den nåede ikke frem; `SSA_FOER_BLOK_FINDES` = den nåede frem, kør `--efter` |
+| `SSA_UDFALD_UKENDT` ved `--jeg-mener-det` | Forbindelsen røg undervejs | Kør `--foer`: `OK foer` = ændringen nåede ikke frem; `SSA_FOER_BLOK_FINDES` = den nåede frem, kør `--efter` |
+| `SSA_UDFALD_UKENDT` ved `fortryd-ddl` | Forbindelsen røg undervejs | Kør `--foer`: `OK foer` = funktionerne er væk, tilbagerulningen lykkedes; `SSA_FOER_BLOK_FINDES` = de er der endnu, kør tilbagerulningen igen |
 | `SSA_OK_MANGLER` | En kontrol skrev ikke sin linje | Kør `--efter`, og vis linjerne |
 | `SSA_FOER` | Før-kontrollen er ikke grøn. Intet er ændret | Se koden på linjen ovenfor |
 | `BEMÆRK SSA_INGEN_BACKUP` | Der er ingen backup fra `--backup` | Tag en, før du går videre |
@@ -94,7 +96,7 @@ Skal slutte med `OK efter`. Den måler også de to kald i prod. Er et af dem ove
 
 ## 7. Fortryd
 
-Denne kommando fjerner de to funktioner og beder PostgREST genindlæse. Der går ingen data tabt. Klienten, der kommer i næste PR, falder tilbage til at
+Denne kommando fjerner de to funktioner og beder PostgREST genindlæse. Der går ingen data tabt. Den må gerne køres, mens en import er åben. Klienten, der kommer i næste PR, falder tilbage til at
 hente side for side, når funktionerne mangler.
 
 ```sh

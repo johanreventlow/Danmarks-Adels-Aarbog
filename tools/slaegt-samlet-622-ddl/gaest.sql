@@ -6,7 +6,7 @@
 --   SSA_GAEST_SKJULT   svaret nævner en person, gæsten ikke kan se
 \set ON_ERROR_STOP on
 DO $ssa_gaest$
-DECLARE v_alle bigint[]; v_synlige bigint[]; v_p jsonb; v_f jsonb; v_naevnt bigint[]; v_skjulte bigint;
+DECLARE v_navn text; v_type text; v_fakta text; v_ventet jsonb; v_alle bigint[]; v_synlige bigint[]; v_p jsonb; v_f jsonb; v_naevnt bigint[]; v_skjulte bigint;
 BEGIN
   -- Alle id'er læses, før rollen skiftes: kontrollen skal kende de personer, gæsten ikke må se.
   v_alle := ARRAY(SELECT id FROM public.person);
@@ -28,6 +28,28 @@ BEGIN
            AND EXISTS (SELECT 1 FROM public.conclusion c WHERE c.target_type = 'relation' AND c.target_id = r.id AND c.status = 'afklaret')) THEN
     RAISE EXCEPTION 'SSA_GAEST_FORSKEL: svaret er ikke gæstens egne rækker' USING ERRCODE = '55000';
   END IF;
+  IF v_f->'postmarkeringer' IS DISTINCT FROM (SELECT coalesce(jsonb_agg(jsonb_build_object('subjekt_id', r.subjekt_id, 'objekt_id', r.objekt_id, 'rolle', r.rolle)
+         ORDER BY r.id), '[]') FROM public.relation r WHERE r.rolle IN ('henviser_til', 'fejlpost_af') AND r.subjekt_type = 'person' AND r.objekt_type = 'person') THEN
+    RAISE EXCEPTION 'SSA_GAEST_FORSKEL: postmarkeringerne er ikke gæstens egne rækker' USING ERRCODE = '55000';
+  END IF;
+  FOR v_navn, v_type, v_fakta IN VALUES ('skilsmisser', 'family', 'skilsmisse'), ('foedenavne', 'person', 'fødenavn'), ('adelsnavne', 'lineage', 'adelsnavn'),
+      ('foraeldre_ukendt', 'person', 'forældre_ukendt') LOOP
+    WITH f AS MATERIALIZED (SELECT id, subjekt_id FROM public.fact WHERE subjekt_type = v_type AND faktatype = v_fakta),
+      c AS MATERIALIZED (SELECT id, target_id, valgt_assertion_id, status FROM public.conclusion WHERE target_type = 'fact' AND status = 'afklaret' AND target_id IN (SELECT id FROM f)),
+      a AS MATERIALIZED (SELECT id, vaerdi_tekst, date_min, date_max FROM public.assertion WHERE id IN (SELECT valgt_assertion_id FROM c)),
+      h AS MATERIALIZED (SELECT t.id, t.assertion_id, t.citat_tekst, t.source_id, public.side_trykt(t) AS side_trykt, s.id AS kilde, s.udgave, s.titel
+        FROM public.citation t LEFT JOIN public.source s ON s.id = t.source_id WHERE v_navn = 'foraeldre_ukendt' AND t.assertion_id IN (SELECT id FROM a))
+    SELECT jsonb_build_object('fakta', (SELECT coalesce(jsonb_agg(to_jsonb(f) ORDER BY id), '[]') FROM f),
+        'konklusioner', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'id' - CASE v_navn WHEN 'skilsmisser' THEN '' ELSE 'status' END ORDER BY id), '[]') FROM c),
+        'paastande', (SELECT coalesce(jsonb_agg(to_jsonb(a) - CASE v_navn WHEN 'skilsmisser' THEN ARRAY['vaerdi_tekst'] ELSE ARRAY['date_min', 'date_max'] END ORDER BY id), '[]') FROM a))
+      || CASE v_navn WHEN 'foraeldre_ukendt' THEN jsonb_build_object('henvisninger', (SELECT coalesce(jsonb_agg(jsonb_build_object('assertion_id', assertion_id,
+           'citat_tekst', citat_tekst, 'source_id', source_id, 'side_trykt', side_trykt,
+           'source', CASE WHEN kilde IS NOT NULL THEN jsonb_build_object('udgave', udgave, 'titel', titel) END) ORDER BY id), '[]') FROM h)) ELSE '{}' END INTO v_ventet;
+    IF v_f->v_navn IS DISTINCT FROM v_ventet THEN
+      RAISE EXCEPTION 'SSA_GAEST_FORSKEL: % er ikke gæstens egne rækker', v_navn USING ERRCODE = '55000';
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM jsonb_object_keys(v_f)) <> 8 THEN RAISE EXCEPTION 'SSA_GAEST_FORSKEL: svaret har andre felter end ventet' USING ERRCODE = '55000'; END IF;
   v_naevnt := ARRAY(SELECT (x->>'id')::bigint FROM jsonb_array_elements(v_p->'personer') x
     UNION SELECT (x->>'person_id')::bigint FROM jsonb_array_elements(v_f->'familiemedlemmer') x
     UNION SELECT v::bigint FROM jsonb_array_elements(v_f->'samme_som') x, jsonb_each_text(x) e(k, v)

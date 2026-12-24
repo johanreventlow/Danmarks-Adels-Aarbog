@@ -30,9 +30,9 @@ zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=d32aed327c2b7d5ab9f82b177e96fcef506457df72352f147cc9821724c40b99
-SHA_FOER=73015b77b0b2fde3539f6950f586e0927f147c6e7731f062d1d8aed5e0cfadab
+SHA_FOER=868ba71bfeea3644d0f5539f4d8d31d52ebca245a6af58aae0123ab528028f03
 SHA_FORTRYD=a3dc416ee9b947ddfd53feeccaa70b4d49a01b10b967f4c9c3c7960ad18a7bf9
-SHA_GAEST=943014c0924b827ffebd872883a6ea1a8f1f205e77195b549a4b9444b6a93026
+SHA_GAEST=12ed79a826012a46d8232a3219b95d62944aa33c3f63993bd7d003314150b4de
 SHA_ENHED=cdd9d2a33a24b1bf6b4aa828eacc5fa9b7ec4588466617b432ac76c2d565bbbd
 GRAENSE_KALD=1500    # ms, hvert af de to kald som gæst, første gang på en ny forbindelse; en gæst har højst 3 sekunder
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
@@ -148,7 +148,7 @@ MILJOE=prod; (( TEST )) && MILJOE=testbase; [[ $TILSTAND != generalproeve ]] || 
 PRAEFIKS=daa-prod; (( TEST )) && PRAEFIKS=daa-test
 if [[ $TILSTAND == generalproeve ]]; then UKENDT='Det gælder kun kopien'; SE_EFTER='Det gælder kun kopien'
 else
-  UKENDT='UDFALD UKENDT — kør --foer, før noget køres igen (runbookens afsnit »Hvis noget går galt«)'
+  UKENDT='UDFALD UKENDT — kør --foer, før noget køres igen (runbookens afsnit »Hvis noget går galt«; en udrulning og en tilbagerulning læses forskelligt)'
   SE_EFTER='Blokken ER lagt på; kør den ikke igen, kør --efter'
 fi
 
@@ -178,7 +178,7 @@ slut_tid() {  # <navn>: tiden siden START_TID og låse på eksisterende tabeller
 }
 laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
   local ud=$UD/$1-$STEMPEL
-  if ! "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' "${GRAENSER[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt; then
+  if ! "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY' "${GRAENSER[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt; then
     tal $ud.txt; koder $ud.fejl.txt; return 1
   fi
   grep -qx 'ro on' $ud.txt || { print -u2 "FEJL SSA_IKKE_READ_ONLY: transaktionen var ikke skrivebeskyttet"; return 1; }
@@ -190,7 +190,8 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t=$EPOCHREALTIME
   shift
   trap "print -u2 'STOP SSA_UDFALD_UKENDT: afbrudt under $navn. $UKENDT'; afbrudt 1" INT TERM HUP
-  "${P[@]}" -1 "${GRAENSER[@]}" "$@" -c "SELECT 'ssa sidste linje'" > $ud.txt 2> $ud.fejl.txt || rc=$?
+  # Ét øjebliksbillede: gemmer redaktionen imens, må gæstekontrollen ikke se halvdelen af det.
+  "${P[@]}" -1 -c 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ' "${GRAENSER[@]}" "$@" -c "SELECT 'ssa sidste linje'" > $ud.txt 2> $ud.fejl.txt || rc=$?
   faelder
   if (( rc )); then
     koder $ud.fejl.txt
@@ -222,10 +223,11 @@ laeg_paa() {  # <navn>: foer.sql, blokken, verify-enheden og gæstekontrollen i 
   grep -qF 'OK gaest: ' $UD/$1-$STEMPEL.txt || stop SSA_OK_MANGLER "gæstekontrollens OK-linje mangler i $1. $SE_EFTER"
   grep -qF 'OK: slaegt-samlet-622 — ' $UD/$1-$STEMPEL.fejl.txt || stop SSA_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }
-rul_tilbage() {  # <navn>: tilbagerulningen og foer.sql i én transaktion
+rul_tilbage() {  # <navn>: tilbagerulningen, og at begge funktioner er væk, i én transaktion. Må gerne køre, mens en import er åben
   slut_tid fortryd
-  transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/foer.sql
-  grep -qF 'OK foer: ' $UD/$1-$STEMPEL.txt || stop SSA_OK_MANGLER "foer.sql nåede ikke sin OK-linje efter $1"
+  transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" \
+    -c "SELECT 'OK vaek: de to funktioner findes ikke længere' WHERE NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('public_slaegt_personer', 'public_slaegt_familier'))"
+  grep -qF 'OK vaek: ' $UD/$1-$STEMPEL.txt || stop SSA_OK_MANGLER "de to funktioner findes stadig efter $1"
 }
 
 # --- 4. tilstandene ------------------------------------------------------------------------------------------------------
@@ -253,7 +255,7 @@ case $TILSTAND in
 
   fortryd)
     rul_tilbage fortryd-ddl
-    print "OK fortryd-ddl: de to funktioner er fjernet i $MILJOE; foer.sql er grøn igen"
+    print "OK fortryd-ddl: de to funktioner er fjernet i $MILJOE"
     ;;
 
   backup)

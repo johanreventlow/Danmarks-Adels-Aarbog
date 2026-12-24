@@ -1,5 +1,5 @@
 -- #622 trin 4, del C: står databasen, som blokken slaegt-samlet-622 forventer? Køres af koer-blok.zsh: alene i en READ ONLY-transaktion
--- (--foer), lige før blokken i samme transaktion (--jeg-mener-det) og efter tilbagerulningen, hvor den skal være grøn igen.
+-- (--foer) og lige før blokken i samme transaktion (--jeg-mener-det).
 --
 -- Læser kun. Udskriver to tal og en OK-linje, eller fejler med ERRCODE 55000 og en kode:
 --   SSA_FOER_KREDS        personens kreds (§111) er ikke lagt på; kør den først
