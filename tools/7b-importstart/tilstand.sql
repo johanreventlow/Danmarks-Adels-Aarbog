@@ -1,6 +1,7 @@
 -- KUN LÆSNING. Importstartens tal som ét JSON-objekt: kun antal, statusser og import-id; aldrig rækker eller navne. Brug: -v noegle=<import_key>
 -- `skriv` er importens egen skriveliste (private.creation_import_write), så et antal er importens ændring, uanset hvad basen ellers rummer.
 SET default_transaction_read_only = on;
+SET enable_nestloop = off;   -- lige efter store indsættelser er statistikken gammel; så blev optællingen op til 21 s, ellers 0,1 s
 WITH i AS (SELECT * FROM private.creation_import WHERE import_key = :'noegle'),
 w AS (SELECT x.* FROM private.creation_import_write x JOIN i ON i.id = x.import_id),
 p AS (SELECT DISTINCT (pk->>'id')::bigint AS id FROM w WHERE tabel = 'person' AND op = 'INSERT')
