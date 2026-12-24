@@ -499,7 +499,7 @@ describe('sessionsskift: intet fra en tidligere læser bliver stående', () => {
 
   test('et gammelt rolleopslag, der slutter efter et nyere, bestemmer intet', async () => {
     const gammel = udsat(), ny = udsat();
-    const laest = (userId: string, rolle: Udsat) => (vedLogin: (l: object) => void) => { vedLogin({ userId, token: 'opdigtet' }); return rolle.p; };
+    const laest = (userId: string, rolle: Udsat<unknown>) => (vedLogin: (l: object) => void) => { vedLogin({ userId, token: 'opdigtet' }); return rolle.p; };
     mocks.rpc.mockImplementation((_fn: string, a: { p_person_id: string }) => { const p = Promise.resolve(svarFor(a.p_person_id)); return Object.assign(p, { setHeader: () => p }); });
     mocks.currentSession.mockImplementationOnce(laest('u1', gammel)).mockImplementationOnce(laest('u2', ny));
     await start('/person/1');
