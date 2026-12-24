@@ -72,7 +72,10 @@ export async function signOut(): Promise<void> {
   // Kan et udløbet login ikke fornys, giver klienten op, før den sletter det, og så ville hun blive logget ind igen, når nettet er tilbage.
   // Sker det, mens en fornyelse er på vej, kasserer klienten selv det nye login, når det gamle er væk (auth-js: commit guard).
   const noegle = loginNoegle(import.meta.env.VITE_SUPABASE_URL);
-  for (const n of [noegle, `${noegle}-code-verifier`]) window.localStorage.removeItem(n);
+  try {
+    for (const n of [noegle, `${noegle}-code-verifier`]) window.localStorage.removeItem(n);
+  } catch { return; } // lageret er spærret: så ligger loginet kun i hukommelsen
+  await supabase.auth.signOut(); // nu uden et login at forny: klienten melder SIGNED_OUT, også til de andre faner
 }
 
 // Genskab en eksisterende session ved sideindlæsning (Supabase persisterer JWT i localStorage).

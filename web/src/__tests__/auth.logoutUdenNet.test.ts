@@ -9,7 +9,7 @@ vi.mock('../supabase', async () => {
   return { supabase: createClient(import.meta.env.VITE_SUPABASE_URL, 'test-attrap', { auth: { autoRefreshToken: true }, global: { fetch: () => net.svar() } }) };
 });
 
-import { LOGIN_UDFALD, currentSession, signOut } from '../data/auth';
+import { LOGIN_UDFALD, currentSession, onAuthChange, signOut } from '../data/auth';
 import { loginNoegle } from '../data/tidligKreds';
 import { supabase } from '../supabase';
 
@@ -32,10 +32,25 @@ afterEach(() => { void supabase.auth.stopAutoRefresh(); vi.useRealTimers(); wind
 test('loginet er væk bagefter, og brugeren er ikke logget ind igen, når nettet er tilbage', async () => {
   await expect(efter(currentSession())).rejects.toThrow(LOGIN_UDFALD);
   expect(window.localStorage.getItem(NOEGLE)).not.toBeNull();
+  const haendelser: string[] = [], andenFane: string[] = [];
+  const afmeld = onAuthChange((event) => { haendelser.push(event); });
+  const kanal = new BroadcastChannel(NOEGLE); // den, klienten selv bruger mellem faner
+  kanal.onmessage = (e: MessageEvent<{ event: string }>) => { andenFane.push(e.data.event); };
   await efter(signOut());
   expect(window.localStorage.getItem(NOEGLE)).toBeNull();
+  expect(haendelser).toContain('SIGNED_OUT');
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(andenFane).toEqual(['SIGNED_OUT']));
+  vi.useFakeTimers();
+  kanal.close();
+  afmeld();
   net.svar = async () => new Response(JSON.stringify(login(sek() + 3600)), { status: 200, headers: { 'Content-Type': 'application/json' } });
   await vi.advanceTimersByTimeAsync(120_000);
   expect(await efter(currentSession())).toBeNull();
   expect(window.localStorage.getItem(NOEGLE)).toBeNull();
+});
+
+test('lageret er spærret: logout kaster ikke, så siden stadig vises som gæst', async () => {
+  const fjern = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new DOMException('spærret', 'SecurityError'); });
+  try { await expect(efter(signOut())).resolves.toBeUndefined(); } finally { fjern.mockRestore(); }
 });
