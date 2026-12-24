@@ -12,6 +12,12 @@ const base: MediaItem = {
   beskrivelse: null, teknik: null, fysiskeMaal: null, dateringFakt: null,
 };
 
+it('MediaThumb henter den lille udgave, og først når læseren nærmer sig (#622)', () => {
+  render(<MediaThumb m={base} w={80} h={80} onClick={vi.fn()} />);
+  expect(screen.getByRole('img').getAttribute('src')).toBe(base.thumbUrl);
+  expect(screen.getByRole('img').getAttribute('loading')).toBe('lazy');
+});
+
 describe('MediaThumb — alt-tekst', () => {
   it('foretrækker altTekst over titel/slags', () => {
     render(<MediaThumb m={{ ...base, altTekst: 'En dame i sort kjole' }} w={80} h={80} onClick={vi.fn()} />);

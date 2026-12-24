@@ -60,11 +60,12 @@ export const MediaThumb = ({ m, w, h, radius = 10, onClick }: { m: MediaItem; w:
   if (!m.url) return null;
   const cap = mediaCaption(m);
   const alt = m.altTekst || m.titel || m.slags || 'billede';
+  // Pladsen er fast, så billedet hentes først, når læseren nærmer sig det (#622): våbensiden har 29, og de fleste ses ikke.
   // Review 37 W8: en rigtig knap, så miniaturen kan nås og åbnes med tastatur (Enter/mellemrum).
   return (
     <button type="button" onClick={onClick} aria-label={`Vis ${alt} i fuld størrelse`} title={cap || undefined}
       style={{ width: w, height: h, background: 'transparent', border: 0, padding: 0, margin: 0, display: 'block', cursor: 'zoom-in', borderRadius: radius }}>
-      <SignedImg src={m.thumbUrl ?? m.url} alt={alt}
+      <SignedImg loading="lazy" src={m.thumbUrl ?? m.url} alt={alt}
         style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: radius, border: `1px solid ${T.line}`, display: 'block', boxSizing: 'border-box' }} />
     </button>
   );
