@@ -82,15 +82,18 @@ def _kopi(m: Miljoe, nu: datetime) -> None:
 
 # --- status ------------------------------------------------------------------------------------------------------------
 def _status(m: Miljoe, nu: datetime) -> int:
-    lokalt = _efter_navn(kopi.lokale(m))
+    ugyldige_her, ugyldige_der = {}, {}
+    lokalt = _efter_navn(kopi.lokale(m, ugyldige_her))
     try:
         # Før første kopi findes mappen ikke; det er en tom server, ikke en server, der ikke svarer.
-        server = _efter_navn(kopi.fjerne(m) if Fjernlager(m).findes() else [])
+        server = _efter_navn(kopi.fjerne(m, ugyldige_der) if Fjernlager(m).findes() else [])
     except Fejl as e:
         lokalt, = _uden_fremtidige(nu, lokalt)
         print(f"ANTAL lokalt {len(_gode(lokalt))}")
         print(f"BEMÆRK SERVER: {e.kode}")
         return 1
+    if ugyldige := len(ugyldige_her) + len(ugyldige_der):
+        print(f"BEMÆRK KVITTERING_UGYLDIG: {ugyldige}")
     lokalt, server = _uden_fremtidige(nu, lokalt, server)
     her, der = _gode(lokalt), _gode(server)
     begge = her & der
@@ -135,18 +138,17 @@ def _godkend(m: Miljoe, nu: datetime, navn: str) -> None:
     _kontroller_navn(navn)
     kvit = navn + ".json"
     with miljoe.laas(m), programmer.afbrydelser():
-        fjern = Fjernlager(m)
-        lokalt, server = _efter_navn(kopi.lokale(m)), _efter_navn(kopi.fjerne(m))
-        if navn not in lokalt and navn not in server:
+        fjern, ugyldige = Fjernlager(m), {}
+        lokalt, server = _efter_navn(kopi.lokale(m, ugyldige)), _efter_navn(kopi.fjerne(m, ugyldige))
+        if navn not in lokalt and navn not in server and navn not in ugyldige:
             raise Fejl("UKENDT_KOPI", "der er ingen kopi med det navn")
         if navn not in lokalt or navn not in server:
-            raise Fejl("KVITTERING", "kvitteringen mangler eller er ugyldig det ene sted")
+            raise Fejl("KVITTERING", "kvitteringen mangler eller er ugyldig mindst ét sted")
         her, der = lokalt[navn], server[navn]
         if any(k["bytes_fundet"] != k["bytes"] for k in (her, der)):
             raise Fejl("STOERRELSE", "kopien mangler eller har en forkert størrelse")
-        if _uden(her, "godkendt") != _uden(der, "godkendt"):
+        if _uden(her, "godkendt", "segl") != _uden(der, "godkendt", "segl"):
             raise Fejl("KVITTERING_AFVIGER", "de to kvitteringer er ikke ens")
-        kopi.kraev_segl(m, her, der)
         if _god(her) and _god(der):
             print(f"OK godkend: {navn} var allerede god; intet er ændret")
             return
@@ -154,13 +156,15 @@ def _godkend(m: Miljoe, nu: datetime, navn: str) -> None:
         gode = {n: k for samling in (lokalt, server) for n, k in samling.items() if _god(k) and _tid(n) < _tid(navn)}
         kopi.vis_tal(her, gode[max(gode, key=_tid)] if gode else None)
 
+        ny = {**_uden(her), "godkendt": True}
+        ny["segl"] = kopi.segl(m.age_noeglefil, ny)
         mappe = m.rod / "kopier"
         mappe.mkdir(mode=0o700, exist_ok=True)
         fd, midlertidig = tempfile.mkstemp(prefix=".godkend-", dir=mappe)
         fil = Path(midlertidig)
         try:
             with os.fdopen(fd, "wb") as f:
-                f.write(kopi.kvittering_tekst({**_uden(her), "godkendt": True}))
+                f.write(kopi.kvittering_tekst(ny))
             kopi.paa_disken(fil)
             if not _god(der):  # serveren først
                 fjern.send(fil, midlertidigt(kvit))
@@ -192,9 +196,10 @@ def _ny_mappe(m: Miljoe, angivet: str) -> Path:
 
 def _udpak_kvittering(m: Miljoe, navn: str, paa_serveren: bool) -> dict:
     """Den lokale kvittering gælder; serverens bruges kun, når der ingen gyldig lokal er (ny Mac)."""
-    her, der = _efter_navn(kopi.lokale(m)).get(navn), None
+    ugyldige: dict[str, bool] = {}
+    her, der = _efter_navn(kopi.lokale(m, ugyldige)).get(navn), None
     try:
-        der = _efter_navn(kopi.fjerne(m)).get(navn)
+        der = _efter_navn(kopi.fjerne(m, ugyldige)).get(navn)
     except Fejl as e:
         if her is None or paa_serveren:
             raise
@@ -203,6 +208,8 @@ def _udpak_kvittering(m: Miljoe, navn: str, paa_serveren: bool) -> dict:
         raise Fejl("KVITTERING_UENIG", "de to kvitteringer har hver sin sha256 eller størrelse")
     if her:
         return her
+    if der is None and ugyldige.get(navn):
+        raise Fejl("KVITTERING_FALSK", "kvitteringens segl passer ikke til nøglefilen; brug ikke kopien")
     if der is None:
         raise Fejl("UKENDT_KOPI", "der er ingen gyldig kvittering til en kopi med det navn")
     print("BEMÆRK KUN_SERVERENS_KVITTERING: 1")
@@ -297,7 +304,6 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
     try:
         with programmer.afbrydelser():
             k = _udpak_kvittering(m, navn, paa_serveren)
-            kopi.kraev_segl(m, k)  # før noget hentes, skrives eller låses op
             try:
                 mappe.mkdir(mode=0o700)
                 oprettet = True
@@ -369,7 +375,6 @@ def _kraev_frisk(m: Miljoe, nu: datetime) -> None:
         raise Fejl("KUN_ET_STED", "den nyeste kopi er ikke god begge steder")
     if her.get("sha256") != der.get("sha256"):
         raise Fejl("KOPI_AENDRET", "de to kvitteringer har hver sin sha256")
-    kopi.kraev_segl(m, her, der)
     if nu - _tid(navn) > FRISK:
         raise Fejl("KOPI_GAMMEL", "den nyeste kopi er over 12 timer gammel; tag en ny")
     antal = her.get("antal")

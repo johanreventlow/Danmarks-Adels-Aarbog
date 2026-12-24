@@ -91,61 +91,66 @@ def sha_fil(sti: Path) -> tuple[str, int]:
 
 
 # --- kvitteringer ------------------------------------------------------------------------------------------------------
-def _kvittering(raa: bytes, navn: str, tid: datetime) -> dict | None:
-    """Kvitteringen til kopien `navn`, eller None, hvis den er ugyldig eller hører til en anden kopi."""
+def _kvittering(m: Miljoe, raa: bytes, navn: str, tid: datetime, ugyldige: dict[str, bool]) -> dict | None:
+    """Kvitteringen til kopien `navn`. Er den ugyldig, None, og `ugyldige[navn]` siger, om det kun er seglet.
+
+    Det eneste sted, seglet kontrolleres: en kvittering uden rigtigt segl kommer aldrig videre i programmet.
+    """
+    kun_seglet = False
     try:
         k = json.loads(raa)
         kopi = regler.fra_kvittering(k, None)
+        if kopi.navn == navn and kopi.tid == tid:
+            fundet = k.get("segl")
+            if isinstance(fundet, str) and hmac.compare_digest(fundet.encode("utf-8", "replace"),
+                                                               segl(m.age_noeglefil, k).encode()):
+                return k
+            kun_seglet = True
     except (ValueError, RecursionError):
-        return None
-    return k if kopi.navn == navn and kopi.tid == tid else None
+        pass
+    ugyldige[navn] = ugyldige.get(navn, False) or kun_seglet  # samme navn kan være ugyldigt begge steder
+    return None
 
 
-def _lokale(m: Miljoe) -> tuple[list[dict], int]:
-    """Gyldige kvitteringer og antallet af ugyldige."""
-    gyldige, ugyldige = [], 0
+def lokale(m: Miljoe, ugyldige: dict[str, bool] | None = None) -> list[dict]:
+    """De gyldige kvitteringer på maskinen. `bytes_fundet` (None, hvis kopien mangler) gives til regler.fra_kvittering.
+
+    `ugyldige` fyldes med navnene på de kopier, hvis kvittering ikke kan bruges, se _kvittering.
+    """
+    ugyldige = {} if ugyldige is None else ugyldige
+    gyldige = []
     mappe = m.rod / "kopier"
     for fil in sorted(mappe.iterdir()) if mappe.is_dir() else []:
         t = tolk(fil.name)
         if not t or t[1] != "kvittering" or fil.is_symlink() or not fil.is_file():
             continue
-        k = _kvittering(fil.read_bytes(), t[0], t[2]) if fil.stat().st_size <= MAKS_KVITTERING else None
-        if k is None:
-            ugyldige += 1
+        raa = fil.read_bytes() if fil.stat().st_size <= MAKS_KVITTERING else b""
+        if (k := _kvittering(m, raa, t[0], t[2], ugyldige)) is None:
             continue
         kopien = mappe / t[0]
         fundet = kopien.stat().st_size if kopien.is_file() and not kopien.is_symlink() else None
         gyldige.append({**k, "bytes_fundet": fundet})
-    return gyldige, ugyldige
+    return gyldige
 
 
-def _fjerne(fjern: Fjernlager) -> tuple[list[dict], int]:
-    gyldige, ugyldige = [], 0
+def fjerne(m: Miljoe, ugyldige: dict[str, bool] | None = None, fjern: Fjernlager | None = None) -> list[dict]:
+    """Som lokale(), men på serveren."""
+    ugyldige = {} if ugyldige is None else ugyldige
+    fjern = fjern or Fjernlager(m)
+    gyldige = []
     liste = fjern.liste()
     with tempfile.TemporaryDirectory() as mappe:
         for navn, stoerrelse in sorted(liste.items()):
             kopien, art, tid = tolk(navn)
             if art != "kvittering":
                 continue
-            k = None
+            raa = b""
             if stoerrelse <= MAKS_KVITTERING:
                 fjern.hent(navn, Path(mappe) / "k")  # kan den ikke hentes, stoppes der: det er ikke en ugyldig kvittering
-                k = _kvittering((Path(mappe) / "k").read_bytes(), kopien, tid)
-            if k is None:
-                ugyldige += 1
-            else:
+                raa = (Path(mappe) / "k").read_bytes()
+            if k := _kvittering(m, raa, kopien, tid, ugyldige):
                 gyldige.append({**k, "bytes_fundet": liste.get(kopien)})
-    return gyldige, ugyldige
-
-
-def lokale(m: Miljoe) -> list[dict]:
-    """Kvitteringerne på maskinen. `bytes_fundet` (None, hvis kopien mangler) gives til regler.fra_kvittering."""
-    return _lokale(m)[0]
-
-
-def fjerne(m: Miljoe) -> list[dict]:
-    """Som lokale(), men på serveren."""
-    return _fjerne(Fjernlager(m))[0]
+    return gyldige
 
 
 def kvittering_tekst(k: dict) -> bytes:
@@ -156,7 +161,7 @@ def kvittering_tekst(k: dict) -> bytes:
 def segl(noeglefil: Path, k: dict) -> str:
     """Seglet på en kvittering. Kun den, der har age-nøglen, kan lave det, så serveren kan ikke bytte en kopi ud.
 
-    Det dækker navn, tid, bytes og sha256. Nøglen udledes af linjen AGE-SECRET-KEY-… alene, så kommentarer og linjeskift
+    Det dækker alle felter undtagen seglet selv, også antal, rimelig og godkendt. Nøglen udledes af linjen AGE-SECRET-KEY-… alene, så kommentarer og linjeskift
     er uden betydning.
     """
     try:
@@ -167,15 +172,8 @@ def segl(noeglefil: Path, k: dict) -> str:
     if len(noegler) != 1:
         raise Fejl("NOEGLE", "nøglefilen skal rumme præcis én nøgle")
     noegle = hmac.digest(noegler[0].encode(), SEGL_FORMAAL, "sha256")
-    return hmac.new(noegle, json.dumps([k["navn"], k["tid"], k["bytes"], k["sha256"]]).encode(), "sha256").hexdigest()
-
-
-def kraev_segl(m: Miljoe, *kvitteringer: dict) -> None:
-    for k in kvitteringer:
-        fundet = k.get("segl")
-        if not isinstance(fundet, str) or not hmac.compare_digest(fundet.encode("utf-8", "replace"),
-                                                                  segl(m.age_noeglefil, k).encode()):
-            raise Fejl("KVITTERING_FALSK", "kvitteringens segl passer ikke til nøglefilen; brug ikke kopien")
+    indhold = json.dumps({n: x for n, x in k.items() if n != "segl"}, sort_keys=True, separators=(",", ":"))
+    return hmac.new(noegle, indhold.encode(), "sha256").hexdigest()
 
 
 def _kopier(kvitteringer: list[dict]) -> list[regler.Kopi]:
@@ -542,7 +540,7 @@ def _rimelig(bem: _Bem, antal: dict[str, int], kopier: list[tuple[regler.Kopi, d
 def _ryd_op(m: Miljoe, bem: _Bem, fjern: Fjernlager, navn: str, nu: datetime) -> None:
     """Genfinder den nye kopi begge steder og sletter derefter de gamle, hvert sted for sig."""
     try:
-        steder = {"lokalt": _kopier(_lokale(m)[0]), "server": _kopier(_fjerne(fjern)[0])}
+        steder = {"lokalt": _kopier(lokale(m)), "server": _kopier(fjerne(m, fjern=fjern))}
     except (Fejl, OSError):  # kopien er på plads og kontrolleret; kun oprydningen må vente
         bem("OPRYDNING")
         return
@@ -590,10 +588,11 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     egne = {navn, navn + ".json"}
     if egne & paa_serveren.keys() or any((m.rod / "kopier" / n).exists() for n in egne):
         raise Fejl("NAVN", "der findes allerede en kopi med dette tidspunkt")
-    her, ugyldige_her = _lokale(m)
-    der, ugyldige_der = _fjerne(fjern)
-    if ugyldige_her + ugyldige_der:
-        bem("KVITTERING_UGYLDIG", ugyldige_her + ugyldige_der)
+    ugyldige_her, ugyldige_der = {}, {}
+    her, der = lokale(m, ugyldige_her), fjerne(m, ugyldige_der, fjern)
+    ugyldige = len(ugyldige_her) + len(ugyldige_der)
+    if ugyldige:
+        bem("KVITTERING_UGYLDIG", ugyldige)
     tidligere = list(zip(_kopier(her + der), her + der))
 
     dump = _dump(m, a)
@@ -604,7 +603,7 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     afviger = sum(b is not None and n in hentet and b != str(hentet[n][2]) for n, b in stoerrelser.items())
     if afviger:
         bem("BYTE_SIZE", afviger)
-    rimelig, faldet, forrige = _rimelig(bem, antal, tidligere, nu, ugyldige_her + ugyldige_der)
+    rimelig, faldet, forrige = _rimelig(bem, antal, tidligere, nu, ugyldige)
     aarsager = [f"{', '.join(faldet)} er faldet mere end 10 %"] if faldet else []
     mangler = afst.mangler_i_storage + sum(None in filer for filer in pr_medie.values())
     uden_fil = sum(any(f not in hentet for f in filer) for filer in pr_medie.values())

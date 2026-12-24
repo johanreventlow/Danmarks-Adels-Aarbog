@@ -17,7 +17,7 @@ import attrap
 import cli
 import kopi
 import programmer
-from test_kopi import ANTAL, FILER, MAPPE, MODTAGER, NAVN, NU, navn_for, sha, v  # noqa: F401  (v er en fixture)
+from test_kopi import ANTAL, FILER, FORFALSKET, MAPPE, MODTAGER, NAVN, NU, forfalsk, navn_for, sha, v  # noqa: F401  (v er en fixture)
 
 
 @pytest.fixture
@@ -65,7 +65,7 @@ def test_fejl_i_miljoet_er_et_stop(v, koer):
                                          (programmer.Afbrudt(), "STOP AFBRUDT: kørslen blev stoppet"),
                                          (KeyboardInterrupt(), "STOP AFBRUDT: kørslen blev stoppet")])
 def test_uventet_fejl_viser_kun_typen(koer, monkeypatch, fejl, linje):
-    def lokale(m):
+    def lokale(*a):
         raise fejl
     monkeypatch.setattr(kopi, "lokale", lokale)
     assert koer("status") == (1, [], [linje])
@@ -255,6 +255,11 @@ def kvit(mappe, navn):
     return json.loads((mappe / (navn + ".json")).read_text())
 
 
+def ret_kvit(v, mappe, navn, **felter):
+    """Ændrer kvitteringen og sætter et nyt, gyldigt segl."""
+    (mappe / (navn + ".json")).write_bytes(v.med_segl({**kvit(mappe, navn), **felter}))
+
+
 def test_godkend_skriver_begge_steder(v, koer):
     forrige = v.gammel(dage(8))
     navn = v.gammel(dage(1), rimelig=False, antal={**ANTAL, "person": 5})
@@ -286,7 +291,7 @@ def test_godkend_serveren_foerst(v, koer):
 def test_godkend_goer_det_andet_sted_faerdigt(v, koer, sted):
     navn = v.gammel(dage(1), rimelig=False)
     mappe = getattr(v, sted)
-    (mappe / (navn + ".json")).write_text(json.dumps({**kvit(mappe, navn), "godkendt": True}))
+    ret_kvit(v, mappe, navn, godkendt=True)
     rc, ud, _ = koer("godkend", navn)
     assert rc == 0 and ud[-1] == f"OK godkend: {navn} er godkendt begge steder"
     assert kvit(v.server, navn) == kvit(v.kopier, navn) and kvit(v.kopier, navn)["godkendt"]
@@ -308,7 +313,7 @@ def test_godkend_afvises(v, koer, skade, kode):
     if skade == "stoerrelse":
         (v.server / navn).write_bytes(b"kort")
     if skade == "afviger":
-        (v.server / (navn + ".json")).write_text(json.dumps({**kvit(v.server, navn), "sha256": "0" * 64}))
+        ret_kvit(v, v.server, navn, sha256="0" * 64)
     foer = filer_i(v.tmp / "server"), filer_i(v.kopier)
     stoppet(koer("godkend", navn), kode)
     assert (filer_i(v.tmp / "server"), filer_i(v.kopier)) == foer
@@ -321,27 +326,33 @@ def test_godkend_tager_laasen(v, koer):
     assert not kvit(v.server, navn)["godkendt"]
 
 
-FALSKE_SEGL = [None, "", "0" * 64, "æ" * 64, 7]
-
-
-def med_segl(mappe, navn, segl):
-    """Kvitteringen med et andet segl; None fjerner det."""
-    k = {**kvit(mappe, navn), "segl": segl}
-    if segl is None:
-        del k["segl"]
-    (mappe / (navn + ".json")).write_text(json.dumps(k))
-
-
-@pytest.mark.parametrize("segl", FALSKE_SEGL)
-@pytest.mark.parametrize("rimelig", [True, False])
-def test_godkend_kraever_segl(v, koer, segl, rimelig):
-    navn = v.gammel(dage(1), rimelig=rimelig)
-    for mappe in (v.kopier, v.server):
-        med_segl(mappe, navn, segl)
+@pytest.mark.parametrize("felter", FORFALSKET)
+def test_godkend_kraever_gyldigt_segl(v, koer, felter):
+    navn = v.gammel(dage(1), rimelig=False)
+    forfalsk(v.server, navn, **felter)
     foer = filer_i(v.tmp / "server"), filer_i(v.kopier)
-    svar = koer("godkend", navn)
-    stoppet(svar, "KVITTERING_FALSK")
-    assert svar[1] == [] and (filer_i(v.tmp / "server"), filer_i(v.kopier)) == foer
+    stoppet(koer("godkend", navn), "KVITTERING")
+    forfalsk(v.kopier, navn, **felter)
+    stoppet(koer("godkend", navn), "KVITTERING")  # heller ikke »ukendt kopi«, når begge er ugyldige
+    assert filer_i(v.tmp / "server") == foer[0] and (v.kopier / navn).read_bytes() == foer[1][navn]
+
+
+def test_godkend_giver_et_gyldigt_segl_begge_steder(v, koer):
+    navn = v.gammel(dage(1), rimelig=False)
+    foer = kvit(v.kopier, navn)["segl"]
+    assert koer("godkend", navn)[0] == 0
+    for liste in (kopi.lokale(v.m()), kopi.fjerne(v.m())):
+        assert [(k["navn"], k["godkendt"]) for k in liste] == [(navn, True)] and liste[0]["segl"] != foer
+
+
+@pytest.mark.parametrize("sted", ["kopier", "server"])
+def test_status_bruger_ikke_en_forfalsket_kvittering(v, koer, sted):
+    v.gammel(dage(3))
+    navn = v.gammel(dage(1), steder=sted[0].replace("k", "l"), rimelig=False)
+    forfalsk(getattr(v, sted), navn, godkendt=True)
+    rc, ud, _ = koer("status")
+    assert rc == 0 and ud == ["BEMÆRK KVITTERING_UGYLDIG: 1", f"OK nyeste: {navn_for(dage(3))} (3 dage gammel)",
+                              "ANTAL lokalt 1", "ANTAL server 1"]
 
 
 # --- udpak -------------------------------------------------------------------------------------------------------------
@@ -666,7 +677,7 @@ def test_udpak_hentet_fil_skal_passe_med_den_lokale_kvittering(v, koer, ud_mappe
     (v.server / (NAVN + ".json")).write_text(json.dumps(
         {**kvit(v.server, NAVN), "sha256": sha(falsk), "bytes": len(falsk)}))
     antal = len(v.kald("age"))
-    stoppet(koer("udpak", NAVN, str(ud_mappe)), "KVITTERING_UENIG")
+    stoppet(koer("udpak", NAVN, str(ud_mappe)), "KOPI_AENDRET")
     assert len(v.kald("age")) == antal and not ud_mappe.exists()
     (v.server / (NAVN + ".json")).unlink()  # uden serverens kvittering er det stadig den lokale, der gælder
     stoppet(koer("udpak", NAVN, str(ud_mappe)), "KOPI_AENDRET")
@@ -687,13 +698,13 @@ def test_udpak_paa_en_ny_mac_afsloerer_en_ombyttet_pakke(v, koer, ud_mappe):
     assert {k["navn"] for k in v.kald()[foer:]} == {"sftp"} and not ud_mappe.exists()
 
 
-@pytest.mark.parametrize("segl", FALSKE_SEGL)
+@pytest.mark.parametrize("felter", FORFALSKET)
 @pytest.mark.parametrize("steder", ["ls", "s"])
-def test_udpak_kraever_segl(v, koer, ud_mappe, segl, steder):
-    navn = v.gammel(dage(1), steder=steder, indhold=pakke(DB))
+def test_udpak_kraever_segl(v, koer, ud_mappe, felter, steder):
+    navn = v.gammel(dage(1), steder=steder, indhold=pakke(DB), rimelig=False)
     for mappe in (v.kopier, v.server):
         if mappe.exists():
-            med_segl(mappe, navn, segl)
+            forfalsk(mappe, navn, **felter)
     stoppet(koer("udpak", navn, str(ud_mappe)), "KVITTERING_FALSK")
     assert v.kald("age") == v.kald("tmutil") == [] and not ud_mappe.exists()
 
@@ -704,7 +715,7 @@ def test_udpak_uenige_kvitteringer(v, koer, ud_mappe, felt, lokal_kopi):
     v.koer()
     if not lokal_kopi:
         (v.kopier / NAVN).unlink()
-    (v.server / (NAVN + ".json")).write_text(json.dumps({**kvit(v.server, NAVN), **felt}))
+    ret_kvit(v, v.server, NAVN, **felt)
     antal = len(v.kald("age"))
     stoppet(koer("udpak", NAVN, str(ud_mappe)), "KVITTERING_UENIG")
     assert len(v.kald("age")) == antal and not ud_mappe.exists()
@@ -712,7 +723,7 @@ def test_udpak_uenige_kvitteringer(v, koer, ud_mappe, felt, lokal_kopi):
 
 def test_udpak_maa_gerne_afvige_i_godkendelsen(v, koer, ud_mappe):
     v.koer()
-    (v.server / (NAVN + ".json")).write_text(json.dumps({**kvit(v.server, NAVN), "rimelig": False, "godkendt": True}))
+    ret_kvit(v, v.server, NAVN, rimelig=False, godkendt=True)
     rc, ud, _ = koer("udpak", NAVN, str(ud_mappe))
     assert rc == 0 and not any(x.startswith("BEMÆRK KUN_") for x in ud)
 
@@ -780,7 +791,7 @@ def test_kraev_frisk_aendret_kopi(v, koer, skade):
     if skade == "indhold":
         (v.kopier / NAVN).write_bytes(b"\0" * (v.kopier / NAVN).stat().st_size)
     if skade == "kvittering":
-        (v.server / (NAVN + ".json")).write_text(json.dumps({**kvit(v.server, NAVN), "sha256": "0" * 64}))
+        ret_kvit(v, v.server, NAVN, sha256="0" * 64)
     if skade == "stoerrelse":
         for mappe in (v.kopier, v.server):
             (mappe / NAVN).write_bytes(b"kort")
@@ -788,13 +799,13 @@ def test_kraev_frisk_aendret_kopi(v, koer, skade):
 
 
 @pytest.mark.parametrize("sted", ["kopier", "server"])
-@pytest.mark.parametrize("segl", FALSKE_SEGL)
-def test_kraev_frisk_kraever_segl(v, koer, sted, segl):
+@pytest.mark.parametrize("felter", [{"segl": None}, {"segl": "0" * 64}, {"rimelig": False}, {"antal": {}}])
+def test_kraev_frisk_kraever_segl(v, koer, sted, felter):
     v.koer()
-    med_segl(getattr(v, sted), NAVN, segl)
-    svar = koer("kraev-frisk")
-    stoppet(svar, "KVITTERING_FALSK")
-    assert svar[1] == []
+    forfalsk(getattr(v, sted), NAVN, **felter)
+    stoppet(koer("kraev-frisk"), "KUN_ET_STED")
+    forfalsk(getattr(v, "server" if sted == "kopier" else "kopier"), NAVN, **felter)
+    stoppet(koer("kraev-frisk"), "INGEN_KOPI")
 
 
 def test_umask_gendannes(v, koer):

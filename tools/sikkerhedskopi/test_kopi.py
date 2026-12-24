@@ -137,10 +137,15 @@ class Verden:
         return kopi.koer(self.m(), nu)
 
     def fejl(self, kode, nu=NU):
+        f = self.fejl_uden_kontrol(kode, nu)
+        self.intet_tabt()
+        return f
+
+    def fejl_uden_kontrol(self, kode, nu=NU):
+        """Som fejl(), når testen selv har ændret en gammel fil."""
         with pytest.raises(Fejl) as fanget:
             self.koer(nu)
         assert fanget.value.kode == kode, fanget.value
-        self.intet_tabt()
         return fanget.value
 
     def gammel(self, tid, steder="ls", antal=None, indhold=b"gammel kopi", **felter):
@@ -149,13 +154,16 @@ class Verden:
         k = {"navn": navn, "tid": tid.isoformat(), "bytes": len(indhold), "sha256": sha(indhold),
              "antal": antal or ANTAL, "mangler_i_storage": 0, "rimelig": True, "godkendt": False,
              "commit": "ukendt", "format": 1, **felter}
-        k.setdefault("segl", kopi.segl(self.tmp / "segl.key", k))
+        k = self.med_segl(k)
         for sted, mappe in (("l", self.kopier), ("s", self.server)):
             if sted in steder:
                 mappe.mkdir(parents=True, exist_ok=True)
                 self.laeg(mappe / navn, indhold)
-                self.laeg(mappe / (navn + ".json"), json.dumps(k).encode())
+                self.laeg(mappe / (navn + ".json"), k)
         return navn
+
+    def med_segl(self, k):
+        return json.dumps({**k, "segl": kopi.segl(self.tmp / "segl.key", k)}).encode()
 
     def laeg(self, sti, indhold):
         sti.write_bytes(indhold)
@@ -260,8 +268,9 @@ def test_pg_dump_argumenter(v, monkeypatch):
     assert ["-f", "/dev/null"] == [k for k in v.kald("pg_restore")][-1]["arg"][:2]
 
 
-def test_segl_afhaenger_kun_af_noeglelinjen_og_de_fire_felter(tmp_path):
-    k = {"navn": NAVN, "tid": NU.isoformat(), "bytes": 5, "sha256": "ab" * 32, "antal": ANTAL}
+def test_segl_daekker_hele_kvitteringen_og_kun_noeglelinjen(tmp_path):
+    k = {"navn": NAVN, "tid": NU.isoformat(), "bytes": 5, "sha256": "ab" * 32, "antal": ANTAL,
+         "mangler_i_storage": 0, "rimelig": False, "godkendt": False, "format": 1}
     fil = tmp_path / "n"
 
     def segl(tekst, **felter):
@@ -270,10 +279,10 @@ def test_segl_afhaenger_kun_af_noeglelinjen_og_de_fire_felter(tmp_path):
     rigtigt = segl(HEMMELIG_NOEGLE)
     for tekst in (f"# created: i går\r\n# public key: {MODTAGER}\r\n{HEMMELIG_NOEGLE}\r\n", f"\n  {HEMMELIG_NOEGLE} \n\n"):
         assert segl(tekst) == rigtigt
-    assert segl(HEMMELIG_NOEGLE, antal={}, godkendt=True) == rigtigt  # godkend må ændre kvitteringen
-    andre = [segl(HEMMELIG_NOEGLE + "X"), segl(HEMMELIG_NOEGLE, navn=NAVN + "x"), segl(HEMMELIG_NOEGLE, bytes=6),
-             segl(HEMMELIG_NOEGLE, tid="x"), segl(HEMMELIG_NOEGLE, sha256="cd" * 32)]
-    assert len({rigtigt, *andre}) == 6
+    assert segl(HEMMELIG_NOEGLE, segl="x") == rigtigt and kopi.segl(fil, dict(reversed(k.items()))) == rigtigt
+    andre = [segl(HEMMELIG_NOEGLE + "X"), segl(HEMMELIG_NOEGLE, nyt=1), segl(HEMMELIG_NOEGLE, antal={**ANTAL, "person": 11}),
+             *(segl(HEMMELIG_NOEGLE, **{felt: "x"}) for felt in k)]
+    assert len({rigtigt, *andre}) == 4 + len(k)
     for daarlig in ("", "# kun en kommentar\n", f"{HEMMELIG_NOEGLE}\n{HEMMELIG_NOEGLE}X\n"):
         with pytest.raises(Fejl) as fanget:
             segl(daarlig)
@@ -771,6 +780,57 @@ def test_ugyldig_kvittering_er_ikke_en_foerste_kopi(v, sted):
     assert k["rimelig"] is False and k["advarsler"] == ["KVITTERING_UGYLDIG", "GRUNDLAG_MANGLER"]
 
 
+FORFALSKET = [{"antal": {**ANTAL, "person": 1}}, {"rimelig": True}, {"godkendt": True}, {"mangler_i_storage": 9},
+              {"segl": "0" * 64}, {"segl": None}, {"segl": 7}, {"segl": "æ" * 64}, {"segl": ""}]
+
+
+def forfalsk(mappe, navn, **felter):
+    """Ændrer kvitteringen uden nøglen, som en fremmed med adgang til serveren kunne."""
+    fil = mappe / (navn + ".json")
+    fil.write_bytes(json.dumps({**json.loads(fil.read_bytes()), **felter}).encode())
+
+
+@pytest.mark.parametrize("felter", FORFALSKET)
+def test_aendret_kvittering_er_ugyldig(v, felter):
+    navn = v.gammel(NU - timedelta(days=7), rimelig=False)
+    forfalsk(v.server, navn, **felter)
+    ugyldige = {}
+    v.skriv()
+    assert kopi.fjerne(v.m(), ugyldige) == [] and ugyldige == {navn: True}  # True: kun seglet er forkert
+    assert len(kopi.lokale(v.m())) == 1
+
+
+def test_forfalsket_god_kvittering_sletter_intet_og_skjuler_ikke_et_fald(v, capfd):
+    """En fremmed på serveren lægger en nyere »god« kvittering med lave tal og gør en gammel kopi »ikke god«."""
+    gode = [v.gammel(NU - timedelta(days=d), antal={**ANTAL, "person": 100}) for d in (170, 8)]
+    v.gammel(NU - timedelta(days=1), steder="s", antal={**ANTAL, "person": 10}, rimelig=False)
+    forfalsk(v.server, navn_for(NU - timedelta(days=1)), godkendt=True)
+    f = v.fejl_uden_kontrol("FALD")
+    ud = capfd.readouterr().out
+    assert "person" in f.tekst and "BEMÆRK KVITTERING_UGYLDIG: 1\n" in ud and f"BEMÆRK FORRIGE: {gode[1]}\n" in ud
+    assert "SLETTET" not in ud and all((m / n).exists() for m in (v.kopier, v.server) for n in gode)
+
+
+def test_oprydningen_roerer_ikke_pakker_med_forfalsket_kvittering(v, capfd):
+    v.gammel(NU - timedelta(days=7))
+    falsk = v.gammel(NU - timedelta(days=300))  # ville være slettet, var kvitteringen gyldig
+    for mappe in (v.kopier, v.server):
+        forfalsk(mappe, falsk, godkendt=True)
+    k = v.koer()
+    assert k["rimelig"] and k["advarsler"] == ["KVITTERING_UGYLDIG"] and "SLETTET" not in capfd.readouterr().out
+    assert all((mappe / (falsk + e)).exists() for mappe in (v.kopier, v.server) for e in ("", ".json"))
+
+
+def test_forfalsket_nyere_kopi_goer_ikke_de_gamle_overfloedige(v, capfd):
+    """Uden seglet ville den forfalskede være ugens nyeste og den ægte fra samme uge blive slettet på serveren."""
+    aegte = v.gammel(NU - timedelta(days=8))
+    foerste = v.gammel(NU - timedelta(days=20))
+    v.gammel(NU - timedelta(days=7, hours=1), steder="s", rimelig=False)
+    forfalsk(v.server, navn_for(NU - timedelta(days=7, hours=1)), rimelig=True)
+    assert v.koer()["rimelig"] and "SLETTET" not in capfd.readouterr().out
+    assert all((m / n).exists() for m in (v.kopier, v.server) for n in (aegte, foerste))
+
+
 def test_kun_daarlige_kopier_naevnes(v):
     v.gammel(NU - timedelta(days=7), rimelig=False)
     k = v.koer()
@@ -813,9 +873,9 @@ def test_oprydning_roerer_ikke_fremmede_filer(v, capfd):
                           "antal": ANTAL, "rimelig": True,
                           "godkendt": False, "format": 1}
                 if k == "andet navn":
-                    k = json.dumps({**gyldig, "navn": NAVN, "tid": (g + timedelta(hours=3)).isoformat()}).encode()
+                    k = v.med_segl({**gyldig, "navn": NAVN, "tid": (g + timedelta(hours=3)).isoformat()})
                 elif k == "anden tid":
-                    k = json.dumps(gyldig).encode()
+                    k = v.med_segl(gyldig)
                 v.laeg(mappe / (navn + ".json"), k)
     v.gammel(NU - timedelta(days=7))
     fremmede = dict(v.gamle)
