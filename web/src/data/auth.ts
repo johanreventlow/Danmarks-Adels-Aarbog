@@ -11,10 +11,13 @@ export const ROLLE_UDFALD = 'ROLLE_UDFALD';
 // Review 37 W6: et opslags-udfald må ALDRIG stille degradere en redaktør til »medlem« (så
 // rettelser blev til forslag resten af sessionen). Kun en rigtig, tom profil giver 'medlem';
 // en fejl kastes, så kalderen kan vise den og prøve igen.
-async function rolleFor(userId: string): Promise<Rolle> {
+// token: loginet, userId er læst sammen med. Uden det bruger klienten det login, der gælder, når kaldet sendes, og det kan være en anden brugers
+// (skift i en anden fane): så giver opslaget ingen rækker, og en redaktør ville ligne et medlem.
+async function rolleFor(userId: string, token?: string): Promise<Rolle> {
   let svar;
   try {
-    svar = await supabase.from('profiles').select('rolle').eq('id', userId).maybeSingle();
+    const opslag = supabase.from('profiles').select('rolle').eq('id', userId);
+    svar = await (token ? opslag.setHeader('Authorization', `Bearer ${token}`) : opslag).maybeSingle();
   } catch (e) {
     console.warn('[auth] rolleopslag fejlede:', e);
     throw new Error(ROLLE_UDFALD);
@@ -32,7 +35,7 @@ export async function signIn(email: string, password: string): Promise<RedSessio
   const userId = data.user?.id ?? '';
   let role: Rolle;
   try {
-    role = await rolleFor(userId);
+    role = await rolleFor(userId, data.session?.access_token);
   } catch (e) {
     // Uden kendt rolle er brugeren hverken redaktør eller medlem: log ud igen, så »Log ind« kan prøves på ny.
     await supabase.auth.signOut().catch(() => undefined);
@@ -64,9 +67,17 @@ export async function signOut(): Promise<void> {
 }
 
 // Genskab en eksisterende session ved sideindlæsning (Supabase persisterer JWT i localStorage).
-export async function currentSession(): Promise<RedSession | null> {
-  const { data } = await supabase.auth.getSession();
-  const u = data.session?.user;
-  if (!u) return null;
-  return { email: u.email ?? '', role: await rolleFor(u.id), userId: u.id };
+// vedLogin kaldes, så snart loginet er læst, og før rollen slås op (null = ingen), så personens data kan hentes samtidig (#622).
+export type Login = { userId: string; token: string };
+export async function currentSession(vedLogin?: (login: Login | null) => void): Promise<RedSession | null> {
+  const { data, error } = await supabase.auth.getSession();
+  // Loginet kunne ikke fornys lige nu (nettet), men er der stadig: det er ikke en gæst.
+  if (error) {
+    console.warn('[auth] loginet kunne ikke fornys:', error);
+    throw new Error(ROLLE_UDFALD);
+  }
+  const s = data.session;
+  vedLogin?.(s ? { userId: s.user.id, token: s.access_token } : null);
+  if (!s) return null;
+  return { email: s.user.email ?? '', role: await rolleFor(s.user.id, s.access_token), userId: s.user.id };
 }

@@ -1,5 +1,5 @@
-// Personens kreds, hentet mens appen er på vej (#622 trin 4). Startfilen kalder begynd(); appen tager svaret med tag() og afgør selv, om det må bruges
-// (useKreds: kun uden bruger). Modulet ligger i startfilen, så begge har det samme eksemplar; derfor ingen tunge imports her.
+// Personens kreds, hentet mens appen er på vej (#622 trin 4). Startfilen kalder begynd(); appen tager svaret med tag(), som kun giver det til
+// den bruger, det er hentet for. Modulet ligger i startfilen, så begge har det samme eksemplar; derfor ingen tunge imports her.
 //
 // Der spørges kun som gæst, og om personen kun, når intet tyder på et login. En fejl er »intet svar« (null): appen spørger så selv, og læseren ser den aldrig.
 import { parseFolgesvendPath } from './nav';
@@ -7,7 +7,7 @@ import { parseFolgesvendPath } from './nav';
 export type TidligtSvar = { data: unknown; error: null };
 type Loefte = Promise<TidligtSvar | null>;
 
-let kreds: { id: string; svar: Loefte } | null = null;
+let kreds: { id: string; bruger: string | null; svar: Loefte } | null = null; // bruger: den, svaret er hentet for; null = gæst
 let version: Loefte | null = null;
 
 const klient = {
@@ -39,13 +39,16 @@ function maaskeLogin(): boolean {
 export function begynd(): void {
   const { personId } = parseFolgesvendPath(window.location.pathname, window.location.search);
   if (!personId) return;
-  if (!maaskeLogin()) kreds = { id: personId, svar: klient.rpc('public_person_kreds', { p_person_id: personId }) };
+  if (!maaskeLogin()) kreds = { id: personId, bruger: null, svar: klient.rpc('public_person_kreds', { p_person_id: personId }) };
   version = klient.rpc('narrative_record_contract_version', {}); // ens for alle, så den hentes også ved et login
 }
 
-/** Svaret for personen, højst én gang. Spørges der om en anden, er det forældet. */
-export function tag(id: string): Loefte | null {
-  const svar = kreds?.id === id ? kreds.svar : null;
+/** Appens eget svar for et medlem, hentet mens rollen slås op (useKreds.ts). */
+export function gem(id: string, bruger: string, svar: Loefte): void { kreds = { id, bruger, svar }; }
+
+/** Svaret for personen, højst én gang og kun til den bruger, det er hentet for. Spørger en anden, eller om en anden, er det forældet. */
+export function tag(id: string, bruger: string | null): Loefte | null {
+  const svar = kreds?.id === id && kreds.bruger === bruger ? kreds.svar : null;
   kreds = null;
   return svar;
 }

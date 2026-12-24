@@ -498,16 +498,18 @@ describe('sessionsskift: intet fra en tidligere læser bliver stående', () => {
 
   test('et gammelt rolleopslag, der slutter efter et nyere, bestemmer intet', async () => {
     const gammel = udsat(), ny = udsat();
-    mocks.currentSession.mockReturnValueOnce(gammel.p).mockReturnValueOnce(ny.p);
+    const laest = (userId: string, rolle: Udsat) => (vedLogin: (l: object) => void) => { vedLogin({ userId, token: 'opdigtet' }); return rolle.p; };
+    mocks.rpc.mockImplementation((_fn: string, a: { p_person_id: string }) => { const p = Promise.resolve(svarFor(a.p_person_id)); return Object.assign(p, { setHeader: () => p }); });
+    mocks.currentSession.mockImplementationOnce(laest('u1', gammel)).mockImplementationOnce(laest('u2', ny));
     await start('/person/1');
     await haendelse('SIGNED_IN', 'u2');
     await ro();
     await gammel.loes(MEDLEM);
     await ro();
-    expect(kredsKald()).toEqual([]); // stadig i vente på det nyeste opslag
+    expect([mocks.currentSession.mock.calls.length, navn()]).toEqual([2, null]); // stadig i vente på det nyeste opslag
     await ny.loes(REDAKTOER);
     await ro();
-    expect([grundlag(), kredsKald()]).toEqual(['fuld', []]);
+    expect(grundlag()).toBe('fuld');
   });
 
   test('eget login som redaktør: intet kredskald fra før signIn, til rollen er kendt; så den fulde model', async () => {
@@ -1056,5 +1058,125 @@ describe('startfilens tidlige svar (#622 trin 4, opgave 11): kun til en gæst', 
     await t.land();
     await ro();
     expect([navn(), grundlag(), kredsKald()]).toEqual(['Far', 'kreds', ['1']]);
+  });
+});
+
+describe('medlem: personen hentes, mens rollen slås op (#622)', () => {
+  type VedLogin = (login: { userId: string; token: string } | null) => void;
+  let opslag: { vedLogin: VedLogin; rolle: Udsat<typeof MEDLEM | null> }[];
+  let medLogin: [string, string][]; // [person, loginet kaldet blev sendt med]
+  beforeEach(() => {
+    opslag = [];
+    medLogin = [];
+    mocks.currentSession.mockImplementation((vedLogin: VedLogin) => { const rolle = udsat<typeof MEDLEM | null>(); opslag.push({ vedLogin, rolle }); return rolle.p; });
+    mocks.rpc.mockImplementation((fn: string, a: { p_person_id: string }) => {
+      const p = Promise.resolve(fn === 'public_person_kreds' ? svarFor(a.p_person_id) : { data: [], error: null });
+      return Object.assign(p, { setHeader: (_n: string, v: string) => { medLogin.push([a.p_person_id, v]); return p; } });
+    });
+  });
+  const laes = (nr: number, userId: string | null) => act(async () => { opslag[nr].vedLogin(userId === null ? null : { userId, token: `opdigtet-${userId}` }); });
+
+  test('svaret venter på rollen, vises så straks, og der er ét kald med loginet fra opslaget', async () => {
+    await start('/person/1');
+    expect(kredsKald()).toEqual([]);
+    await laes(0, 'u1');
+    await ro();
+    expect([medLogin, navn()]).toEqual([[['1', 'Bearer opdigtet-u1']], null]);
+    await opslag[0].rolle.loes(MEDLEM);
+    await ro();
+    expect([navn(), grundlag(), kredsKald()]).toEqual(['Far', 'kreds', ['1']]);
+    ingenTilbagefald();
+  });
+
+  test('redaktør: svaret bruges aldrig; siden viser den fulde model fra første tegning', async () => {
+    await start('/person/1');
+    await laes(0, 'u2');
+    await ro();
+    expect(navn()).toBeNull();
+    await opslag[0].rolle.loes(REDAKTOER);
+    await ro();
+    expect([navn(), grundlag(), kredsKald()]).toEqual(['Far', 'fuld', ['1']]);
+  });
+
+  test('rollen kan ikke slås op: den hentede person vises ikke', async () => {
+    await start('/person/1');
+    await laes(0, 'u1');
+    await opslag[0].rolle.afvis(new Error('ROLLE_UDFALD'));
+    await ro();
+    expect(navn()).toBeNull();
+  });
+
+  test('et svar, siden ikke kan bruge: den fulde model hentes først, når rollen er kendt', async () => {
+    mocks.rpc.mockImplementation(() => { const p = Promise.resolve({ data: { version: 99 }, error: null }); return Object.assign(p, { setHeader: () => p }); });
+    await start('/person/1');
+    await laes(0, 'u1');
+    await ro();
+    expect(mocks.loadModel).not.toHaveBeenCalled();
+    await opslag[0].rolle.loes(MEDLEM);
+    await ro();
+    expect([navn(), grundlag()]).toEqual(['Far', 'fuld']);
+  });
+
+  test.each(['TOKEN_REFRESHED', 'SIGNED_IN'])('%s for samme bruger, før loginet er læst og mens rollen slås op: ét opslag og ét personkald', async (event) => {
+    await start('/person/1');
+    await haendelse(event, 'u1');
+    await laes(0, 'u1');
+    await haendelse(event, 'u1');
+    await ro();
+    await opslag[0].rolle.loes(MEDLEM);
+    await ro();
+    expect([opslag.length, navn(), kredsKald()]).toEqual([1, 'Far', ['1']]);
+  });
+
+  test('en anden bruger logger ind, mens det gamle login læses: opslaget begynder forfra, og kun den nyes person hentes', async () => {
+    await start('/person/1');
+    await haendelse('SIGNED_IN', 'u9');
+    await laes(0, 'u1');
+    expect([opslag.length, medLogin]).toEqual([2, []]);
+    await opslag[0].rolle.loes(MEDLEM);
+    expect(navn()).toBeNull();
+    await laes(1, 'u9');
+    await opslag[1].rolle.loes({ ...MEDLEM, userId: 'u9' });
+    await ro();
+    expect([navn(), medLogin]).toEqual(['Far', [['1', 'Bearer opdigtet-u9']]]);
+  });
+
+  test.each<[string, string, string | null]>([['en anden bruger logger ind', 'SIGNED_IN', 'u9'], ['logout i en anden fane', 'SIGNED_OUT', null]])(
+    '%s, mens rollen slås op: det hentede bruges ikke', async (_navn, event, hvem) => {
+      const ANDRE = raekker({ personer: [personRaekke({ id: '1', visning_navn: 'Kun for u1' })] });
+      const almindelig = mocks.rpc.getMockImplementation()!;
+      mocks.rpc.mockImplementationOnce(() => { const p = Promise.resolve({ data: kredsSvar(ANDRE, '1'), error: null }); return Object.assign(p, { setHeader: () => p }); });
+      await start('/person/1');
+      await laes(0, 'u1');
+      mocks.rpc.mockImplementation(almindelig);
+      await haendelse(event, hvem);
+      await ro();
+      await opslag[0].rolle.loes(MEDLEM);
+      if (hvem) { await laes(1, hvem); await opslag[1].rolle.loes({ ...MEDLEM, userId: hvem }); }
+      await ro();
+      expect([navn(), kredsKald().length]).toEqual(['Far', 2]);
+      expect(document.body.textContent).not.toContain('Kun for u1');
+    });
+
+  test('læseren går videre, før rollen er kendt: den nye person hentes for sig, og det første svar bruges ikke', async () => {
+    await start('/person/1');
+    await laes(0, 'u1');
+    await act(async () => { navigate('/person/9'); });
+    await opslag[0].rolle.loes(MEDLEM);
+    await ro();
+    expect([navn(), kredsKald()]).toEqual(['Fjern', ['1', '9']]);
+  });
+
+  test('USER_UPDATED på en vist side henter ikke personen igen', async () => {
+    await start('/person/1');
+    await laes(0, 'u1');
+    await opslag[0].rolle.loes(MEDLEM);
+    await ro();
+    await haendelse('USER_UPDATED', 'u1');
+    await ro();
+    await laes(1, 'u1');
+    await opslag[1].rolle.loes(MEDLEM);
+    await ro();
+    expect([navn(), kredsKald()]).toEqual(['Far', ['1']]);
   });
 });

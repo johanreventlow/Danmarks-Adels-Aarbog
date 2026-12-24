@@ -21,7 +21,7 @@ import { antalEjere, byggEjerraekke, type EjerRelation } from './data/ejerraekke
 import type { EjereTilstand } from './components/EstatesView';
 import { personMemberIds } from './data/personMembers';
 import { beholdViste, lavPersonDetaljeCache, naarSenere } from './data/personDetaljeCache';
-import { LANGSOMT_MS, useKreds } from './data/useKreds';
+import { LANGSOMT_MS, hentMensRollenSlaasOp, useKreds } from './data/useKreds';
 import { hentSammeSomNaboer } from './data/sammeSomKanter';
 import { supabase } from './supabase';
 import type { AppModel, Model } from './data/types';
@@ -137,18 +137,30 @@ export default function Folgesvend() {
   const loginEventBrugerRef = useRef<string | null | undefined>(undefined);
   // Den bruger, de hentede data hører til (`bruger:rolle`, null = gæst); undefined = ingen kendt endnu.
   const dataBrugerRef = useRef<string | null | undefined>(undefined);
+  // Det nyeste sessionsopslag, mens det er i gang. bruger: hvem det gælder, når loginet er læst (undefined = endnu ikke). haendelse: brugeren fra et
+  // auth-event, der kom før.
+  const opslagRef = useRef<{ gen: number; bruger?: string | null; haendelse?: string | null } | null>(null);
   const genskabSession = (): Promise<void> => {
     const gen = ++sessGenRef.current;
-    return currentSession().then(
+    const opslag: NonNullable<typeof opslagRef.current> = { gen };
+    opslagRef.current = opslag;
+    return currentSession((login) => {
+      if (gen !== sessGenRef.current) return;
+      opslag.bruger = login?.userId ?? null;
+      // Loginet skiftede, mens det blev læst eller fornyet: læs det igen.
+      if (opslag.haendelse !== undefined && opslag.haendelse !== opslag.bruger) { void genskabSession(); return; }
+      if (login && sessionRef.current === null) hentMensRollenSlaasOp(login); // ellers står siden der allerede
+    }).then(
       (s) => {
         if (gen !== sessGenRef.current) return;
+        opslagRef.current = null;
         const bruger = brugerNoegle(s);
         if (dataBrugerRef.current === undefined) dataBrugerRef.current = bruger;
         else if (dataBrugerRef.current !== bruger) glemAlt(bruger);
         setSession(s);
         setSessionKlar(true);
       },
-      (e) => { if (gen === sessGenRef.current) sessionFejlet(e); },
+      (e) => { if (gen === sessGenRef.current) { opslagRef.current = null; sessionFejlet(e); } },
     );
   };
   // Sessionen findes (JWT'en er aktiv), men rollen kunne ikke slås op. Vis aldrig »anonym« oven på en
@@ -185,12 +197,20 @@ export default function Folgesvend() {
     const nulstil = (venter = false) => {
       sessGenRef.current++;
       setSessionFejl(false); setSession(null); setSessionKlar(!venter);
-      glemAlt(null);
+      // Den nye brugers data hentes med hendes login, men bogføres først, når rollen er kendt: ellers kasseres de dér som en andens.
+      glemAlt(venter ? undefined : null);
     };
     if (event === 'SIGNED_OUT') { nulstil(); return; }
     // Eget login (doLogin) håndterer selv sin session; dets SIGNED_IN må ikke give et dobbelt opslag. Brugeren
     // noteres dog, så doLogin kan afvise sit svar, hvis en ANDEN bruger loggede ind undervejs (anden fane).
     if (loginIgangRef.current) { loginEventBrugerRef.current = userId; return; }
+    // Et opslag er i gang, og intet er vist endnu: gælder hændelsen den bruger, det er ved at slå op (fx TOKEN_REFRESHED, når et udløbet login
+    // fornys ved start), er der intet nyt. Er loginet ikke læst endnu, afgør opslaget selv, om det skal begynde forfra.
+    const opslag = opslagRef.current;
+    if (opslag?.gen === sessGenRef.current && sessionRef.current === null && event !== 'USER_UPDATED') {
+      if (opslag.bruger === undefined) { opslag.haendelse = userId; return; }
+      if (opslag.bruger === userId) return;
+    }
     if (userId !== (sessionRef.current?.userId ?? null)) {
       // Anden bruger: den gamle redaktørstatus og model må ikke stå, mens den nye brugers rolle slås op.
       nulstil(true);
@@ -288,7 +308,7 @@ export default function Folgesvend() {
   // Personsiden viser personens kreds, undtagen for redaktøren, ved tilbagefald, og når modellen allerede er hentet (#622; se useKreds).
   const kredsen = useKreds({
     id: parsed.mode === 'person' ? parsed.personId : null,
-    klar: sessionKlar && !sessionFejl && !skifterBruger, redaktoer: erRedaktoer, gaest: session === null, harModel: model !== null,
+    klar: sessionKlar && !sessionFejl && !skifterBruger, redaktoer: erRedaktoer, bruger: session?.userId ?? null, harModel: model !== null,
   });
   const { kreds, tilstand, ramme } = kredsen;
   // »Prøv igen« under en lang ventetid. Et eget login eller logout, der hænger, kan ikke afbrydes, og så længe spærrer det: siden genindlæses.

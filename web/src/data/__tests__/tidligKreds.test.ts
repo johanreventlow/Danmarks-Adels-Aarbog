@@ -26,14 +26,14 @@ describe('hvornår der spørges', () => {
     const [url, o] = fetchMock.mock.calls[0];
     expect(url).toBe('https://test.invalid/rest/v1/rpc/public_person_kreds');
     expect(o).toMatchObject({ method: 'POST', body: '{"p_person_id":"9007199254740993"}', headers: { apikey: 'test-attrap', Authorization: 'Bearer test-attrap' } });
-    expect(await t.tag('9007199254740993')).toEqual({ data: { version: 1 }, error: null });
+    expect(await t.tag('9007199254740993', null)).toEqual({ data: { version: 1 }, error: null });
     expect(await t.tagVersion()).toEqual({ data: 2, error: null });
   });
 
   test.each(['/', '/personer', '/person/', '/person/abc', '/person/1/mere', '/slaegt/reventlow/stamtrae?fokus=1', '/slaegtskab/1/2', '/redaktion/person/1'])('%s: intet kald', (sti) => {
     paa(sti);
     expect(kaldt()).toEqual([]);
-    expect([t.tag('1'), t.tagVersion()]).toEqual([null, null]);
+    expect([t.tag('1', null), t.tagVersion()]).toEqual([null, null]);
   });
 
   test.each(['sb-test-auth-token', 'sb-test-auth-token.0', 'sb-test-auth-token-code-verifier'])('gemt login (%s): kun kontraktversionen, med den offentlige nøgle', (noegle) => {
@@ -42,7 +42,7 @@ describe('hvornår der spørges', () => {
     paa('/person/1');
     expect(kaldt()).toEqual(['rpc/narrative_record_contract_version']);
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ headers: { Authorization: 'Bearer test-attrap' } });
-    expect(t.tag('1')).toBeNull();
+    expect(t.tag('1', null)).toBeNull();
   });
 
   test.each(['/person/1#access_token=opdigtet&type=magiclink', '/person/1#type=recovery&access_token=opdigtet', '/person/1?code=opdigtet', '/person/1?x=1&code=opdigtet'])('loginsvar i adressen (%s): intet kald', (adresse) => {
@@ -66,29 +66,42 @@ describe('hvornår der spørges', () => {
 describe('overleveringen', () => {
   test('svaret gives én gang', async () => {
     paa('/person/1');
-    expect(await t.tag('1')).not.toBeNull();
-    expect(t.tag('1')).toBeNull();
+    expect(await t.tag('1', null)).not.toBeNull();
+    expect(t.tag('1', null)).toBeNull();
     expect(await t.tagVersion()).not.toBeNull();
     expect(t.tagVersion()).toBeNull();
   });
 
   test('spørges der om en anden person, er svaret forældet og kommer ikke igen', () => {
     paa('/person/1');
-    expect(t.tag('2')).toBeNull();
-    expect(t.tag('1')).toBeNull();
+    expect(t.tag('2', null)).toBeNull();
+    expect(t.tag('1', null)).toBeNull();
+  });
+
+  test('svaret gives kun til den, det er hentet for: gæst til medlem, medlem til gæst og A til B', async () => {
+    paa('/person/1');
+    expect(t.tag('1', 'a')).toBeNull();
+    expect(t.tag('1', null)).toBeNull(); // og er så væk
+    for (const spoerger of [null, 'b']) {
+      t.gem('1', 'a', Promise.resolve({ data: 'opdigtet', error: null }));
+      expect(t.tag('1', spoerger)).toBeNull();
+      expect(t.tag('1', 'a')).toBeNull();
+    }
+    t.gem('1', 'a', Promise.resolve({ data: 'opdigtet', error: null }));
+    expect(await t.tag('1', 'a')).toEqual({ data: 'opdigtet', error: null });
   });
 
   test('kasser(): kredsen er væk; versionen er ikke personlig og bliver', async () => {
     paa('/person/1');
     t.kasser();
-    expect(t.tag('1')).toBeNull();
+    expect(t.tag('1', null)).toBeNull();
     expect(await t.tagVersion()).toEqual({ data: 2, error: null });
   });
 
   test('»findes ikke« (null) er et svar, ikke en fejl', async () => {
     fetchMock.mockImplementation(async () => svar(200, 'null'));
     paa('/person/1');
-    expect(await t.tag('1')).toEqual({ data: null, error: null });
+    expect(await t.tag('1', null)).toEqual({ data: null, error: null });
   });
 
   test.each([
@@ -100,7 +113,7 @@ describe('overleveringen', () => {
   ])('%s: intet svar, og intet kastes', async (_navn, lav) => {
     fetchMock.mockImplementation(lav);
     paa('/person/1');
-    expect(await t.tag('1')).toBeNull();
+    expect(await t.tag('1', null)).toBeNull();
     expect(await t.tagVersion()).toBeNull();
   });
 });
