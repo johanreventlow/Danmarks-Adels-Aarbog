@@ -305,6 +305,17 @@ def test_ukendt_commit(v, svar):
     assert v.koer()["commit"] == "ukendt"
 
 
+def test_programmerne_faar_kun_et_kendt_miljoe(v):
+    v.environ |= {"DATABASE_URL": "postgres://hemmelig", "AWS_SECRET_ACCESS_KEY": "hemmelig", "SSH_AUTH_SOCK": "/s",
+                  "GIT_DIR": "/x", "LC_ALL": "C", "LANG": "da_DK.UTF-8"}
+    v.koer()
+    faelles = {"HOME", "PATH", "SSH_AUTH_SOCK", "LC_ALL", "LANG"}
+    for k in v.kald():
+        navne = {n for n in k["miljoe"] if n not in ("__CF_USER_TEXT_ENCODING", "LC_CTYPE")}  # sættes af macOS og Python
+        egne = {"PGDATABASE", "PGPASSWORD"} if k["navn"] in ("psql", "pg_dump") else set()
+        assert navne == faelles | egne, k["navn"]
+
+
 def test_git_mangler(v, monkeypatch):
     monkeypatch.setitem(kopi.PROGRAMMER, "git", ["/findes/ikke"])
     assert v.koer()["commit"] == "ukendt"
@@ -556,6 +567,8 @@ class Klokke:
     def monotonic(self):
         return self.nu
 
+    time = monotonic
+
     def sleep(self, sekunder):
         self.nu += sekunder
         self.pauser.append(sekunder)
@@ -597,10 +610,92 @@ def test_storage_svarer_ikke(v):
     stoppet_foer_dump(v, "STORAGE_LISTE")
 
 
-def test_nettet_kommer_igen(v, klokke):
+def test_nettet_kommer_igen(v, klokke, capfd):
     v.t["psql_fejl"] = True
-    klokke._ved_pause = lambda: (v.t.pop("psql_fejl", None), v.skriv())
-    assert v.koer()["rimelig"] and klokke.pauser == [30]
+    klokke._ved_pause = lambda: len(klokke.pauser) > 2 and (v.t.pop("psql_fejl", None), v.skriv())
+    k = v.koer()
+    assert k["rimelig"] and klokke.pauser == [30] * 3 and k["advarsler"] == []
+    assert capfd.readouterr().out == "BEMÆRK VENTER_PAA_NETTET: prøver igen i højst 5 minutter\n"  # kun én gang
+
+
+AARSAGER = [
+    ("psql", "SSL error: certificate verify failed", "DATABASE", "certifikat", False),
+    ("psql", 'FATAL:  password authentication failed for user "hemmelig"', "DATABASE", "login", False),
+    ("psql", 'could not translate host name "hemmelig" to address', "DATABASE", "slås op", True),
+    ("psql", "connection to server failed: Connection refused", "DATABASE", "afvist", True),
+    ("psql", "connection to server failed: timeout expired", "DATABASE", "i tide", True),
+    ("sftp", "Host key verification failed.\r\nConnection closed", "SFTP", "fingeraftryk", False),
+    ("sftp", "hemmelig@server: Permission denied (publickey).", "SFTP", "login", False),
+    ("sftp", "ssh: Could not resolve hostname hemmelig: x", "SFTP", "slås op", True),
+    ("sftp", "ssh: connect to host hemmelig port 22: Operation timed out", "SFTP", "i tide", True),
+    ("sftp", "noget helt andet", "SFTP", "sluttede med kode 255", True)]
+
+
+@pytest.mark.parametrize("program, stderr, kode, aarsag, proeves_igen", AARSAGER)
+def test_aarsagen_staar_i_stoplinjen(v, klokke, capfd, program, stderr, kode, aarsag, proeves_igen):
+    v.t = {"stderr": {program: stderr}, "psql_fejl": program == "psql", "sftp_nede": program == "sftp"}
+    f = v.fejl(kode)
+    ud = "".join(capfd.readouterr())
+    assert aarsag in f.tekst and bool(klokke.pauser) == proeves_igen
+    assert ("VENTER_PAA_NETTET" in ud) == proeves_igen
+    assert not any(x in f.tekst + ud for x in ("hemmelig", "Opdigtet", "failed", "denied"))
+
+
+@pytest.mark.parametrize("stderr, aarsag", [("aborting because of server version mismatch", "ældre"),
+                                            ("permission denied for table hemmelig", "adgang"),
+                                            ("could not write: No space left on device", "fuld")])
+def test_aarsag_til_mislykket_dump(v, stderr, aarsag):
+    v.t = {"pg_dump_fejl": True, "stderr": {"pg_dump": stderr}}
+    f = v.fejl("DUMP")
+    assert aarsag in f.tekst and "hemmelig" not in f.tekst
+
+
+def test_aarsagen_er_kun_fra_programmets_egen_koersel(v):
+    """Programmer med samme navn deler fil i arbejdsmappen: en advarsel fra et kald, der lykkedes, må ikke skylde på det næste."""
+    v.t = {"stderr": {"pg_restore": "No space left"}, "pg_restore_fejl": "/dev/null"}
+    assert "fuld" in v.fejl("DUMP").tekst
+    arg = dict(env={}, mappe=v.tmp)
+    v.t = {"stderr": {"age-keygen": "Connection refused"}}
+    v.skriv()
+    programmer.kald("X", "age-keygen", str(v.tmp / "age.key"), **arg)
+    v.t = {}
+    v.skriv()
+    with pytest.raises(Fejl) as fanget:
+        programmer.kald("X", "age-keygen", str(v.tmp / "findes-ikke"), **arg)
+    assert fanget.value.tekst == "age-keygen sluttede med kode 1"
+
+
+# --- uret --------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("skaevt, ok", [(301, False), (-301, False), (366 * 86400, False), (240, True), (-240, True)])
+def test_forkert_ur(v, skaevt, ok):
+    v.gammel(NU - timedelta(days=200))
+    v.gammel(NU - timedelta(days=7))
+    v.t["ur"] = int(NU.timestamp()) - skaevt
+    if ok:
+        assert v.koer()["rimelig"]
+        return
+    foer = v.navne(v.server)
+    f = v.fejl("UR")
+    assert ("foran" if skaevt > 0 else "bagud") in f.tekst and v.navne(v.server) == foer
+    assert v.kald("pg_dump") == v.kald("sftp") == []
+
+
+def test_ventetid_er_ikke_et_forkert_ur(v, klokke):
+    """Kontrollen lykkes først efter fire minutter; databasens ur er fulgt med."""
+    v.t["psql_fejl"] = True
+
+    def ved_pause():
+        if klokke.nu >= 270:
+            v.t = {"ur": int(NU.timestamp()) + klokke.nu + 100}
+            v.skriv()
+    klokke._ved_pause = ved_pause
+    assert v.koer()["rimelig"]
+
+
+def test_et_forkert_ur_proeves_ikke_igen(v, klokke):
+    v.t["ur"] = 0
+    v.fejl("UR")
+    assert klokke.pauser == []
 
 
 def test_samtidig_koersel(v):

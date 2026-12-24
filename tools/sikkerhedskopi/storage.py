@@ -8,6 +8,7 @@ import hashlib
 import http.client
 import json
 import os
+import ssl
 import tempfile
 import time
 import urllib.error
@@ -54,6 +55,7 @@ def _kald(m: Miljoe, kode: str, ende: str, laes, body: dict | None = None):
     if body is not None:
         data = json.dumps(body).encode()
         hoveder["Content-Type"] = "application/json"
+    varig = False
     for forsoeg in range(len(PAUSER) + 1):
         if forsoeg:
             time.sleep(PAUSER[forsoeg - 1])
@@ -68,13 +70,19 @@ def _kald(m: Miljoe, kode: str, ende: str, laes, body: dict | None = None):
                 if kode == "STORAGE_HENT" and _findes_ikke(e):
                     raise FindesIkke("filen findes ikke i Storage") from None
                 aarsag = f"HTTP {e.code}"
-                if e.code < 500 and e.code not in (408, 429):
+                if e.code < 500 and e.code not in (408, 429):  # fx en nøgle, der bliver afvist
+                    varig = True
                     break
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, ssl.SSLCertVerificationError):
+                aarsag, varig = "certifikatet kunne ikke godkendes", True
+                break
+            aarsag = "forbindelsen fejlede"
         except (OSError, http.client.HTTPException):
             aarsag = "forbindelsen, svaret eller skrivningen fejlede"
         except ValueError:
             aarsag = "ugyldigt svar"
-    raise Fejl(kode, aarsag) from None
+    raise Fejl(kode, aarsag, varig) from None
 
 
 def _json(svar):

@@ -751,7 +751,7 @@ def test_kraev_frisk(v, koer):
     foer = len(v.kald("psql"))
     assert koer("kraev-frisk", nu=NU + timedelta(hours=12)) == (
         0, [f"OK kopi_frisk: {fil}", f"OK kopi_sha256: {sha(fil.read_bytes())}"], [])
-    (k,) = v.kald("psql")[foer:]
+    _, k = v.kald("psql")[foer:]  # den første er kontrollen af uret
     sql = k["arg"][k["arg"].index("-c") + 1]
     assert {"-X", "-w", "-q"} <= set(k["arg"]) and sql.startswith("BEGIN TRANSACTION READ ONLY;")
     assert k["env"]["PGPASSWORD"] == "opdigtet-kode"
@@ -767,6 +767,20 @@ def test_kraev_frisk_prod_og_server(v, koer, t, kode):
     svar = koer("kraev-frisk")
     stoppet(svar, kode)
     assert svar[1] == []
+
+
+def test_kraev_frisk_med_forkert_ur(v, koer):
+    v.koer()
+    v.t["ur"] = int(NU.timestamp()) + 13 * 3600  # Mac'ens ur er stillet tilbage, så kopien ser frisk ud
+    svar = koer("kraev-frisk")
+    stoppet(svar, "UR")
+    assert svar[1] == []
+
+
+def test_kraev_frisk_siger_hvorfor_serveren_ikke_svarer(v, koer):
+    v.koer()
+    v.t = {"sftp_nede": True, "stderr": {"sftp": "Host key verification failed."}}
+    assert "fingeraftryk" in stoppet(koer("kraev-frisk"), "SFTP")
 
 
 @pytest.mark.parametrize("steder", ["l", "s"])

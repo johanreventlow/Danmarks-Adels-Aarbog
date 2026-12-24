@@ -1,14 +1,15 @@
 """Starter de eksterne programmer og stopper dem igen.
 
 Hvert program får sin egen session: det kan ikke spørge om en adgangskode i terminalen, og det kan stoppes sammen med
-sine egne børn. Programmernes stderr kan rumme persondata og skrives kun til en 0600-fil i kørslens mappe; fejltekster
-nævner kun program og slutkode.
+sine egne børn. Programmernes stderr kan rumme persondata og skrives kun til en 0600-fil i kørslens mappe eller en
+unavngiven midlertidig fil; fejltekster nævner kun program, slutkode og en årsag fra den faste liste AARSAGER.
 """
 from __future__ import annotations
 
 import os
 import signal
 import subprocess
+import tempfile
 import threading
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -24,6 +25,22 @@ PROGRAMMER: dict[str, list[str]] = {
     "launchctl": ["/bin/launchctl"],
 }
 LANG = 3600  # sekunder; et program, der hænger, må ikke holde kørslen i live for evigt
+
+# (stump i stderr, årsag, varig). Den første, der passer, gælder; de varige først. Stderr selv gives aldrig videre.
+AARSAGER = (
+    ("certificate verify failed", "certifikatet kunne ikke godkendes", True),
+    ("password authentication failed", "login blev afvist", True),
+    ("Host key verification failed", "serveren er ukendt eller har et andet fingeraftryk", True),
+    ("Permission denied (", "login blev afvist", True),
+    ("server version mismatch", "PostgreSQL-programmerne er ældre end databasen", False),
+    ("permission denied for", "databasen giver ikke adgang til alt, der skal kopieres", False),
+    ("No space left", "disken er fuld", False),
+    ("could not translate host name", "serverens navn kan ikke slås op", False),
+    ("Could not resolve", "serverens navn kan ikke slås op", False),
+    ("Connection refused", "forbindelsen blev afvist", False),
+    ("timed out", "serveren svarede ikke i tide", False),
+    ("timeout expired", "serveren svarede ikke i tide", False),  # libpq's egen tidsgrænse
+)
 
 _koerende: set[subprocess.Popen] = set()
 
@@ -75,23 +92,40 @@ def _stop(p: subprocess.Popen) -> None:
             with suppress(subprocess.TimeoutExpired):
                 p.wait(5)
     _koerende.discard(p)
+    p.fejlfil.close()
+
+
+def _fejl(kode: str, tekst: str, p: subprocess.Popen) -> Fejl:
+    """En Fejl med årsagen, når det sidste, programmet skrev til stderr, rummer en kendt stump."""
+    try:
+        fd = p.fejlfil.fileno()
+        fra = max(p.fejlstart, os.fstat(fd).st_size - 65536)
+        stderr = os.pread(fd, 65536, fra).decode("utf-8", "replace")
+    except (OSError, ValueError):
+        stderr = ""
+    for stump, aarsag, varig in AARSAGER:
+        if stump in stderr:
+            return Fejl(kode, f"{tekst}: {aarsag}", varig)
+    return Fejl(kode, tekst)
 
 
 def start(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path | None = None, **kw) -> subprocess.Popen:
-    fejlfil = subprocess.DEVNULL
     if mappe:
-        fejlfil = os.open(mappe / f"{navn}.stderr", os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
+        fejlfil = os.fdopen(os.open(mappe / f"{navn}.stderr", os.O_CREAT | os.O_RDWR | os.O_APPEND, 0o600), "rb", 0)
+    else:
+        fejlfil = tempfile.TemporaryFile(buffering=0)  # 0600 og uden navn; forsvinder med programmet
+    fejlstart = os.fstat(fejlfil.fileno()).st_size  # programmer med samme navn deler fil
     _Signal.udskudt = True
     try:
         p = subprocess.Popen([*PROGRAMMER[navn], *arg], env=dict(env), stderr=fejlfil, start_new_session=True,
                              **{"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, **kw})
+        p.fejlfil, p.fejlstart = fejlfil, fejlstart
         _koerende.add(p)
     except OSError:
+        fejlfil.close()
         raise Fejl(kode, f"{navn} kan ikke startes") from None
     finally:
         _Signal.udskudt = False
-        if mappe:
-            os.close(fejlfil)
     if _Signal.modtaget:
         raise Afbrudt
     return p
@@ -103,7 +137,7 @@ def _slut(kode: str, navn: str, p: subprocess.Popen, tilladt: tuple[int, ...] = 
     except subprocess.TimeoutExpired:
         raise Fejl(kode, f"{navn} svarede ikke i tide") from None
     if rc not in tilladt:
-        raise Fejl(kode, f"{navn} sluttede med kode {rc}")
+        raise _fejl(kode, f"{navn} sluttede med kode {rc}", p)
     return rc
 
 
@@ -145,7 +179,9 @@ def skriv_til(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Pa
         _slut(kode, navn, p)
         return resultat
     except BrokenPipeError:
-        raise Fejl(kode, f"{navn} stoppede for tidligt") from None
+        with suppress(subprocess.TimeoutExpired):
+            p.wait(5)
+        raise _fejl(kode, f"{navn} stoppede for tidligt", p) from None
     finally:
         _stop(p)
         with suppress(BrokenPipeError):

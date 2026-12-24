@@ -1,11 +1,14 @@
 """Tests for storage.py mod en lille lokal server på 127.0.0.1, der svarer som Storage (opdigtede filer)."""
 import hashlib
 import json
+import ssl
 import stat
 import sys
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
@@ -127,6 +130,23 @@ def test_flere_sider_og_specialtegn(m, server, ud):
     assert stier[1:] == ["/storage/v1/object/media/" + x for x in ("a%20b.jpg", "100%25.jpg", "d%23%3F.jpg")]
     assert stat.S_IMODE((ud / "p").stat().st_mode) == 0o600 and list(ud.iterdir()) == [ud / "p"]
     assert all(a == f"Bearer {NOEGLE}" and k == NOEGLE for _, _, a, k in server.log)
+
+
+@pytest.mark.parametrize("status, varig", [(401, True), (400, True), (500, False), (429, False)])
+def test_et_afvist_login_er_varigt(m, server, status, varig):
+    server.tilstand = lambda h: h.svar(status, b"{}")
+    with pytest.raises(Fejl) as fanget:
+        storage.list_filer(m, "media")
+    assert fanget.value.varig is varig
+
+
+def test_et_afvist_certifikat_er_varigt(m, monkeypatch):
+    def aaben(*a, **k):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("hemmelig"))
+    monkeypatch.setattr(storage, "_AABNER", SimpleNamespace(open=aaben))
+    with pytest.raises(Fejl) as fanget:
+        storage.boetter(m)
+    assert fanget.value.varig and "certifikat" in fanget.value.tekst and "hemmelig" not in str(fanget.value)
 
 
 def test_tom_fil(m, server, ud):

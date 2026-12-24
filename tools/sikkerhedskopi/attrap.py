@@ -135,5 +135,6 @@ if __name__ == "__main__":
     with open(Path(mappe) / "kald.jsonl", "a") as f:
         f.write(json.dumps({"navn": navn, "arg": arg, "pid": os.getpid(), "miljoe": dict(os.environ), "env": {
             k: v for k, v in os.environ.items() if k.startswith(("PG", "SUPABASE_", "SFTP_"))}}) + "\n")
-    print(STDERR, file=sys.stderr)
-    sys.exit(globals()[navn.replace("-", "_")](arg, json.loads((Path(mappe) / "tilstand.json").read_text())) or 0)
+    tilstand = json.loads((Path(mappe) / "tilstand.json").read_text())
+    print(STDERR, tilstand.get("stderr", {}).get(navn, ""), STDERR, file=sys.stderr)
+    sys.exit(globals()[navn.replace("-", "_")](arg, tilstand) or 0)

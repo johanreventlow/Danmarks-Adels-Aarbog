@@ -13,6 +13,7 @@ import shlex
 import sys
 import tarfile
 import tempfile
+import time
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,7 +29,6 @@ from miljoe import Fejl, Miljoe  # noqa: E402
 
 KOPI_GAMMEL = timedelta(days=8)  # status
 FRISK = timedelta(hours=12)  # kraev-frisk
-SKAEVT_UR = timedelta(minutes=5)  # så meget må en kopis tidspunkt ligge foran uret
 BRUG = "brug: sikkerhedskopi.zsh kopi | status | godkend <navn> | udpak <navn> <mappe> | kraev-frisk"
 
 
@@ -56,7 +56,7 @@ def _tid(navn: str) -> datetime:
 
 def _uden_fremtidige(nu: datetime, *samlinger: dict[str, dict]) -> list[dict[str, dict]]:
     """En kopi dateret ude i fremtiden må hverken gælde som nyeste eller spærre for de andre."""
-    fremtidige = {n for s in samlinger for n in s if _tid(n) > nu + SKAEVT_UR}
+    fremtidige = {n for s in samlinger for n in s if _tid(n) > nu + kopi.SKAEVT_UR}
     if fremtidige:
         print(f"BEMÆRK KOPI_FREMTID: {len(fremtidige)}")
     return [{n: k for n, k in s.items() if n not in fremtidige} for s in samlinger]
@@ -360,6 +360,7 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
 
 # --- kraev-frisk -------------------------------------------------------------------------------------------------------
 def _kraev_frisk(m: Miljoe, nu: datetime) -> None:
+    kopi.kontroller_ur(m, nu, time.time())
     lokalt, server = _uden_fremtidige(nu, _efter_navn(kopi.lokale(m)), _efter_navn(kopi.fjerne(m)))
     if not lokalt and not server:
         raise Fejl("INGEN_KOPI", "der er ingen kopi")

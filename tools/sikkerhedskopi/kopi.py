@@ -34,6 +34,7 @@ MIN_LEDIG = 2 * 10**9
 NET_PAUSE, NET_TID = 30, 300  # sekunder mellem forsøg, og hvor længe der begyndes nye
 MAKS_KVITTERING = 65536
 SEGL_FORMAAL = b"daa-sikkerhedskopi kvittering v1"  # ændres den, kan de gamle kopier ikke pakkes ud med værktøjet
+SKAEVT_UR = timedelta(minutes=5)  # så meget må Mac'ens ur afvige
 MAKS_FEJL = 10  # så mange filer må fejle, før et forsøg opgives
 STYK = 1 << 20
 BOETTE = r"[A-Za-z0-9_][A-Za-z0-9_. -]*"  # bøttens navn bliver en mappe i pakken
@@ -247,20 +248,39 @@ def _modtager(m: Miljoe, a: Path) -> str:
     return svar.strip()
 
 
-def _med_net(slut: float, handling: Callable[[], T]) -> T:
-    """Nettet kan mangle lidt efter vågeblus. Efter `slut` begyndes der ikke et nyt forsøg."""
-    while True:
-        try:
-            return handling()
-        except Fejl:
-            if time.monotonic() + NET_PAUSE > slut:
-                raise
-        time.sleep(NET_PAUSE)
+class _Net:
+    """Nettet kan mangle lidt efter vågeblus: der prøves igen i samlet NET_TID, men ikke ved en varig fejl."""
+
+    def __init__(self):
+        self._slut, self._meldt = time.monotonic() + NET_TID, False
+
+    def __call__(self, handling: Callable[[], T]) -> T:
+        while True:
+            try:
+                return handling()
+            except Fejl as e:
+                if e.varig or time.monotonic() + NET_PAUSE > self._slut:
+                    raise
+            if not self._meldt:
+                self._meldt = True
+                print(f"BEMÆRK VENTER_PAA_NETTET: prøver igen i højst {NET_TID // 60} minutter", flush=True)
+            time.sleep(NET_PAUSE)
 
 
-def _database_klar(m: Miljoe, a: Path) -> None:
-    programmer.kald("DATABASE", "psql", "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", "SELECT 1",
-                    "-d", PG_FORBINDELSE, env=m.barnemiljoe(), mappe=a, tid=60)
+def kontroller_ur(m: Miljoe, nu: datetime, begyndt: float, mappe: Path | None = None) -> None:
+    """Databasen svarer, og dens ur passer med Mac'ens `nu`, der blev aflæst, da time.time() var `begyndt`.
+
+    Kopiens navn og sletningen af gamle kopier hviler på uret.
+    """
+    _, svar = programmer.kald("DATABASE", "psql", "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c",
+                              "SELECT extract(epoch FROM clock_timestamp())::bigint", "-d", PG_FORBINDELSE,
+                              env=m.barnemiljoe(), mappe=mappe, tid=60)
+    if not re.fullmatch(r"[0-9]+\n?", svar):
+        raise Fejl("DATABASE", "databasens ur kan ikke læses")
+    foran = nu.timestamp() + time.time() - begyndt - int(svar)
+    if abs(foran) > SKAEVT_UR.total_seconds():
+        raise Fejl("UR", f"Mac'ens ur er {abs(foran) / 60:.0f} minutter {'foran' if foran > 0 else 'bagud'}; stil det, og kør igen",
+                   varig=True)
 
 
 # --- database ----------------------------------------------------------------------------------------------------------
@@ -465,10 +485,9 @@ def _kontroller_pakke(m: Miljoe, a: Path, krypteret: Path, sha_pakke: str, indho
 
 def _commit(m: Miljoe) -> str:
     """main, som repoet kender den. Uden repo er det "ukendt"; det stopper aldrig en kopi."""
-    env = {k: x for k, x in m.arv.items() if not k.startswith("GIT_")}
     try:
         _, svar = programmer.kald("GIT", "git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "origin/main",
-                                  env=env, tid=20)
+                                  env=m.arv, tid=20)
     except Fejl:
         return "ukendt"
     return svar.strip() if re.fullmatch(r"[0-9a-f]{40}", svar.strip()) else "ukendt"
@@ -566,6 +585,7 @@ def _ryd_op(m: Miljoe, bem: _Bem, fjern: Fjernlager, navn: str, nu: datetime) ->
 
 # --- hele forløbet -----------------------------------------------------------------------------------------------------
 def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
+    begyndt = time.time()
     programmer.start("CAFFEINATE", "caffeinate", "-i", "-w", str(os.getpid()), env=m.arv)
     _ryd_arbejde(m)
     if shutil.disk_usage(m.rod).free < MIN_LEDIG:
@@ -574,10 +594,10 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     a = _ny_arbejdsmappe(m, nu)
     modtager = _modtager(m, a)
     fjern = Fjernlager(m, a)
-    slut = time.monotonic() + NET_TID  # samlet for alle tre
-    _med_net(slut, lambda: _database_klar(m, a))
-    _med_net(slut, lambda: storage.boetter(m))
-    _med_net(slut, fjern.klar)
+    med_net = _Net()
+    med_net(lambda: kontroller_ur(m, nu, begyndt, a))  # før noget skrives på serveren
+    med_net(lambda: storage.boetter(m))
+    med_net(fjern.klar)
 
     navn = kopi_navn(nu)
     paa_serveren = fjern.liste()
