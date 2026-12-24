@@ -8,6 +8,8 @@ En positivliste: kun poster på listen kan sendes, og alt andet er udelukket.  L
 grundlaget og ligger lokalt.  `references/model-leverandoerer.json` låser listens sha og antal og siger, hvilken
 leverandør kilden er åben for, og om projektejeren har godkendt kørslen.
 
+Har projektejeren tilladt alle kildens poster, står datoen dér som `alle_poster`.  Uden den udelukkes mulige nulevende altid.
+
 `kontroller` kaldes umiddelbart før hvert modelkald, også for poster, der var tilladt, da listen blev dannet.
 """
 from __future__ import annotations
@@ -109,14 +111,23 @@ def _afgjort(afgoerelser: dict, p: dict, grunde: list[str]) -> bool:
     return a is not None and a["tekst_sha256"] == _sha(p["tekst"]) and sorted(a["grunde"]) == sorted(grunde)
 
 
-def byg_liste(poster: list[dict], afgoerelser: dict[str, dict], *, kilde: str) -> dict:
+def alle_poster_tilladt(leverandoerer: dict, kilde: str) -> bool:
+    dato = leverandoerer["kilder"].get(kilde, {}).get("alle_poster")
+    return isinstance(dato, str) and bool(_DATO.fullmatch(dato))
+
+
+def byg_liste(poster: list[dict], afgoerelser: dict[str, dict], *, kilde: str, alle_poster: bool = False) -> dict:
     """`poster`: `record_key`, `tekst`, `status` og `andre` (grunde til tvivl).  `afgoerelser`: `{record_key: {"tekst_sha256",
-    "grunde"}}`; for en post uden eget årstal er `uden_eget_aarstal` en af grundene.  `mulig_nulevende` udelukkes altid."""
+    "grunde"}}`; for en post uden eget årstal er `uden_eget_aarstal` en af grundene.  `mulig_nulevende` udelukkes altid,
+    medmindre projektejeren har tilladt alle kildens poster (`alle_poster`); så er postens status grundlaget."""
     if len({p["record_key"] for p in poster}) != len(poster):
         raise TilladelseFejl("MODEL_NOEGLE_DUBLET")
     tilladte, udelukkede, tvivl = [], [], 0
     for p in sorted(poster, key=lambda p: p["record_key"]):
         raekke = {"record_key": p["record_key"], "tekst_sha256": _sha(p["tekst"])}
+        if alle_poster:
+            tilladte.append({**raekke, "grundlag": f"alle_poster:{p['status']}"})
+            continue
         if p["status"] in _EGNE_GRUNDE:
             grundlag = p["status"]
         elif p["status"] == "uden_eget_aarstal" and _afgjort(afgoerelser, p, ["uden_eget_aarstal", *p["andre"]]):
@@ -142,6 +153,8 @@ def _kilde(liste: dict, leverandoerer: dict, kilde: str, leverandoer: str) -> di
     if not liste_sha256(liste) == liste.get("liste_sha256") == k["liste_sha256"] \
             or (len(liste["tilladte"]), len(liste["udelukkede"])) != (k["antal_tilladte"], k["antal_udelukkede"]):
         raise TilladelseFejl("MODEL_LISTE_AFVIGER")
+    if any(t["grundlag"].startswith("alle_poster:") for t in liste["tilladte"]) and not alle_poster_tilladt(leverandoerer, kilde):
+        raise TilladelseFejl("MODEL_ALLE_POSTER_IKKE_GODKENDT")
     return k
 
 
@@ -163,12 +176,13 @@ def kontroller_koersel(liste: dict, leverandoerer: dict, *, kilde: str, leverand
 
 
 def poster_af_kilden(verificeret: str, indledning: list[dict], *, slaegtskode: str, slug: str,
-                     segment_facit: dict | None = None, behold_bindestreg: list[str] | None = None) -> list[dict]:
+                     segment_facit: dict | None = None, behold_bindestreg: list[str] | None = None,
+                     form: str = "klassisk", rettelser: dict | None = None) -> list[dict]:
     """Alle poster, ældre led og slægtsteksten med livsstatus og med S1's tekst (den, der ville blive sendt).
 
     Er opdelingen i tvivl om, hvor en post begynder, skal dens facit være med: det viser, at stederne er læst igennem."""
-    s1 = flok_s1.s1_poster(verificeret, indledning, slaegtskode=slaegtskode, behold_bindestreg=behold_bindestreg)
-    segment = segment_flok.segmenter(verificeret)
+    s1 = flok_s1.s1_poster(verificeret, indledning, slaegtskode=slaegtskode, behold_bindestreg=behold_bindestreg, form=form, rettelser=rettelser)
+    segment = segment_flok.segmenter(verificeret, form, rettelser)
     if segment["rapport"]["mulige_poststarter"] and segment_facit != segment["rapport"]:
         raise TilladelseFejl("MODEL_OPDELING_IKKE_LAAST")
     delt = {p["adresse"]: p for p in segment["poster"]}
@@ -187,7 +201,7 @@ def poster_af_kilden(verificeret: str, indledning: list[dict], *, slaegtskode: s
         ud.append({"record_key": f"{p['linje']}-{p['nr_label']}", "adresse": a, "tekst": p["raw_text"],
                    "status": delt[a]["liv"]["status"] if a in delt else "aeldre_led",
                    "andre": andre})
-    tekst = flok_s1.slaegtstekst(s1["kildetekst"], slug)["raw_text"]
+    tekst = flok_s1.slaegtstekst(s1["kildetekst"], slug, stamtavle_fra=s1.get("stamtavle_fra"))["raw_text"]
     # Prosa har ingen postform at læse personer ud af: ethvert årstal efter grænsen skal afgøres.
     sene = ["aarstal_efter_graensen"] if any(int(x) > FOEDT_GRAENSE for x in _AAR.findall(tekst)) else []
     ud.append({"record_key": f"slaegt-tekst:{slug}", "adresse": f"slaegt-tekst:{slug}", "tekst": tekst, "status": "slaegtstekst",
@@ -202,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--slug", required=True)
     ap.add_argument("--kilde", required=True)
     ap.add_argument("--indledning", type=Path)
+    flok_s1.tilfoej_formvalg(ap)
+    ap.add_argument("--leverandoerer", type=Path, default=LEVERANDOERFIL)
     ap.add_argument("--saml-orddeling", type=Path, help="samme fil, som S1 blev kørt med (flok_s1.py)")
     ap.add_argument("--segment-facit", type=Path, help="opdelingens låste rapport (segment_flok.py --facit)")
     ap.add_argument("--afgoerelser", type=Path, required=True,
@@ -212,14 +228,15 @@ def main(argv: list[str] | None = None) -> int:
         indledning = json.loads(a.indledning.read_text(encoding="utf-8"))["poster"] if a.indledning else []
         poster = poster_af_kilden(a.kilde_fil.read_bytes().decode("utf-8"), indledning, slaegtskode=a.slaegtskode, slug=a.slug,
                                   segment_facit=json.loads(a.segment_facit.read_text(encoding="utf-8")) if a.segment_facit else None,
-                                  behold_bindestreg=flok_s1.kildetekst_af_ocr.laes_orddeling(a.saml_orddeling))
+                                  behold_bindestreg=flok_s1.kildetekst_af_ocr.laes_orddeling(a.saml_orddeling), **flok_s1.formvalg(a))
         afg = json.loads(a.afgoerelser.read_text(encoding="utf-8"))
         noegle = {p["adresse"]: p["record_key"] for p in poster}
         if not afg.keys() <= noegle.keys():
             raise TilladelseFejl("MODEL_AFGOERELSE_UKENDT_POST")
         grunde = Counter(g for p in poster for g in p["andre"] if p["status"] != "mulig_nulevende")
         print(json.dumps({"andre_i_teksten": dict(sorted(grunde.items()))}), file=sys.stderr)
-        liste = byg_liste(poster, {noegle[x]: v for x, v in afg.items()}, kilde=a.kilde)
+        liste = byg_liste(poster, {noegle[x]: v for x, v in afg.items()}, kilde=a.kilde,
+                          alle_poster=alle_poster_tilladt(json.loads(a.leverandoerer.read_text(encoding="utf-8")), a.kilde))
     except (TilladelseFejl, flok_s1.FlokS1Fejl) as fejl:
         print(str(fejl), file=sys.stderr)
         return 1

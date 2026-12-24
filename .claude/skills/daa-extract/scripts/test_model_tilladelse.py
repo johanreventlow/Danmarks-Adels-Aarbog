@@ -11,7 +11,7 @@ import pytest
 import model_tilladelse as mt
 import segment_flok
 from model_tilladelse import TilladelseFejl
-from test_segment_flok import TEKST
+from test_segment_flok import RETTELSER_FORTL, TEKST, TEKST_FORTL
 
 KILDE = "proeve"
 POSTER = [{"record_key": "PX-A.1.0-1", "tekst": "Ole Prøve † 1650.", "status": "doed_i_bogen", "andre": []},
@@ -61,6 +61,30 @@ def test_listen_og_grundlag():
 
 def test_mulig_nulevende_udelukkes_altid():
     assert "PX-A.1.0-4" in {u["record_key"] for u in lav(afg={**DOED, **ja("PX-A.1.0-4"), })["udelukkede"]}
+
+
+def test_alle_poster_kun_for_en_kilde_projektejeren_har_aabnet():
+    liste = mt.byg_liste(POSTER, {}, kilde=KILDE, alle_poster=True)
+    assert len(liste["tilladte"]) == len(POSTER) and liste["udelukkede"] == []
+    assert {t["record_key"]: t["grundlag"] for t in liste["tilladte"]}["PX-A.1.0-4"] == "alle_poster:mulig_nulevende"
+    kontrol(liste, lev(liste, alle_poster="2026-01-01"))
+    for forkert in ({}, {"alle_poster": None}, {"alle_poster": True}, {"alle_poster": "ja"}):
+        assert not mt.alle_poster_tilladt(lev(liste, **forkert), KILDE)
+        assert kode(kontrol, liste, lev(liste, **forkert)) == "MODEL_ALLE_POSTER_IKKE_GODKENDT"
+    assert not mt.alle_poster_tilladt(lev(liste, alle_poster="2026-01-01"), "anden")
+
+
+def test_de_rigtige_kilder_med_alle_poster():
+    kilder = json.loads(mt.LEVERANDOERFIL.read_text(encoding="utf-8"))["kilder"]
+    assert {k for k in kilder if mt.alle_poster_tilladt({"kilder": kilder}, k)} <= {"daa-1929-ahlefeldt"}
+
+
+def test_fortloebende_form_med_alle_poster():
+    kw = {"form": "fortloebende", "rettelser": RETTELSER_FORTL}
+    facit = segment_flok.segmenter(TEKST_FORTL, **kw)["rapport"]
+    ps = mt.poster_af_kilden(TEKST_FORTL, [], slaegtskode="PX", slug="px", segment_facit=facit, **kw)
+    assert len(ps) == 13 and "mulig_nulevende" in {p["status"] for p in ps}
+    assert mt.byg_liste(ps, {}, kilde=KILDE, alle_poster=True)["udelukkede"] == []
 
 
 def test_uden_aarstal_kraever_projektejeren():
@@ -192,7 +216,7 @@ def test_ulaest_vielse_skal_afgoeres():
 def test_usikker_opdeling_kraever_facit(monkeypatch):
     r = segment_flok.segmenter(TEKST)
     r["rapport"]["mulige_poststarter"] = [17]
-    monkeypatch.setattr(mt.segment_flok, "segmenter", lambda _t: r)
+    monkeypatch.setattr(mt.segment_flok, "segmenter", lambda _t, *_: r)
     assert kode(mt.poster_af_kilden, TEKST, [], slaegtskode="PX", slug="px") == "MODEL_OPDELING_IKKE_LAAST"
     assert kode(mt.poster_af_kilden, TEKST, [], slaegtskode="PX", slug="px", segment_facit={}) == "MODEL_OPDELING_IKKE_LAAST"
     assert mt.poster_af_kilden(TEKST, [], slaegtskode="PX", slug="px", segment_facit=r["rapport"])
