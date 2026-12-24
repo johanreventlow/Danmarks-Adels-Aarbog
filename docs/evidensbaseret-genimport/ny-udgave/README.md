@@ -14,6 +14,8 @@ Med `--fuld` køres også CI's importtests, `db-verify.sql`, udvælgerne og hele
 
 - `udkast-klassisk.sql`: ændringerne. En bestående funktion rettes kun, hvis den gamle tekst findes præcis én gang.
 - `tools/ny-udgave/opret-kilde.sql`: opretter en ny udgave som selvstændig kilde.
+- `tools/ny-udgave/foelger-med.json`: de linjer i `db-rls.sql`, `db-migrations.sql`, `db-verify.sql` og tests, der skal følge med ved indførelsen.
+  Uden linjerne i `db-rls.sql` mister redaktøren adgangen til den nye skriver, næste gang filen køres.
 - `tests/sql/test-ny-udgave-klassisk.sql`: egne tests med opdigtede data. Uden de nye profilvalg skal alt være uændret.
 
 ## Pinliste
@@ -36,7 +38,7 @@ Bestående funktioner, som udkastet ændrer. Ved indførelsen skal deres md5 ski
 | `public.red_apply_reimport_family_create(uuid,text,jsonb)` | `01d36253acc3f4f196f947643c7ab231` | `681c707992709741b1b29c62d7dea54b` |
 | `public.red_apply_reimport_family_marriage(uuid,text,jsonb)` | `1800f86342d04a5961f14fe2e325f09f` | `47207c41f5834841b8a207897e7b4fdb` |
 | `public.red_apply_reimport_import_activate(uuid,text,jsonb)` | `68cbe5549b42517b61b0e7582a76a5fe` | `e9cb09bc56947da83b7fd81ea78a37ea` |
-| `public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)` | `d0556f09e636792b61c706f3c0cb1fab` | `62af2e5f672fa79c90f3aa91a35c1beb` |
+| `public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)` | `d0556f09e636792b61c706f3c0cb1fab` | `75c1d27a1c2beeffc7190285f9f5201b` |
 | `public.red_apply_reimport_person_from_persona(uuid,text,jsonb)` | `e4e405b0deb57a8f21a3e8ff03ae1e22` | `7fc1367df089a75633cfd10484f590f2` |
 | `public.red_apply_reimport_spouse_create(uuid,text,jsonb)` | `b6adb3424dc0e4ed922c4a39c2d21d86` | `d49a4b0a80abd5f71a6badf470d11e36` |
 | `public.red_finalize_reimport(uuid)` | `4a677d8797f8a6a9bdabd3eb3508bcd5` | `417296b902c85e63b4e817f484033843` |

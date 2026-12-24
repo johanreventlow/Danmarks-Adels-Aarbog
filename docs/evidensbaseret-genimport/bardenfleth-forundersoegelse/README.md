@@ -59,7 +59,7 @@ sendt til faktaudtræk, og intet er koblet til kæden endnu. Filerne ligger i `.
 | Claude som modelklient | `scripts/claude_runner.py`, `scripts/claude_profil.py` | 6 | ikke kørt |
 | Manifest og kørsel | `scripts/build_claude_manifest.py`, `scripts/run_evidence_claude.py` | 6 | ikke kørt |
 | De 6 i hånden | `scripts/haandark.py` | 2, 6 | ikke kørt |
-| Ægtefællens navn | `scripts/relation_persona_klassisk.py`, `references/klassiske-titler.json` | 16 (specen) | 46 af 52 navne fundet, 6 parkeres til afgørelse, 0 månedsnavne |
+| Ægtefællens navn | `scripts/relation_persona_klassisk.py`, `references/klassiske-titler.json` | 16 (specen) | 45 af 52 navne fundet, 7 parkeres til afgørelse, 0 månedsnavne |
 | Krydstjek af død og fødsel | `scripts/livskrydstjek.py` | 5, 6 | kræver et udtræk |
 
 `test_klassisk_ende_til_ende.py` fører en opdigtet stamtavle hele vejen til S3's forslag.

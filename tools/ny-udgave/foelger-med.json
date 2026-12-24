@@ -34,5 +34,29 @@
   "gammel": "private.source_record_occurrence', ' ')",
   "ny": "private.source_record_occurrence public.relation', ' ')",
   "hvorfor": "dækningen læser forbindelsen (D8)"
+ },
+ {
+  "fil": "db-rls.sql",
+  "gammel": "  public.red_apply_reimport_import_reverse(uuid,text,jsonb),\n  public.red_authorize_import_reimport(",
+  "ny": "  public.red_apply_reimport_import_reverse(uuid,text,jsonb),\n  public.red_apply_reimport_samme_som(uuid,text,jsonb),\n  public.red_authorize_import_reimport(",
+  "hvorfor": "redaktørens adgang fjernes (D8)"
+ },
+ {
+  "fil": "db-rls.sql",
+  "gammel": "  public.red_apply_reimport_import_reverse(uuid,text,jsonb),\n  public.red_apply_reimport_record_placement(",
+  "ny": "  public.red_apply_reimport_import_reverse(uuid,text,jsonb),\n  public.red_apply_reimport_samme_som(uuid,text,jsonb),\n  public.red_apply_reimport_record_placement(",
+  "hvorfor": "redaktørens adgang gives (D8)"
+ },
+ {
+  "fil": "db-rls.sql",
+  "gammel": "    ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),\n",
+  "ny": "    ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),\n    ('public.red_apply_reimport_samme_som(uuid,text,jsonb)'),\n",
+  "hvorfor": "den faste liste over redaktørens skrivere (D8)"
+ },
+ {
+  "fil": "db-migrations.sql",
+  "gammel": "    to_regprocedure('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),",
+  "ny": "    to_regprocedure('public.red_apply_reimport_samme_som(uuid,text,jsonb)'),  -- D8; oprettes i udkastets blok\n    to_regprocedure('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),",
+  "hvorfor": "ACL-blokkens liste (D8)"
  }
 ]
