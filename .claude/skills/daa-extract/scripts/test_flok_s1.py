@@ -111,3 +111,13 @@ def test_ulaest_post_stopper(tmp_path, capsys):
     kilde.write_text(TEKST.replace("Første Slægtled.\n{sp:Ejler", "Første Slægtled.\nII.\nII.\n{sp:Ejler"), encoding="utf-8")
     assert flok_s1.main([str(kilde), "--slaegtskode", "PX"]) == 1
     assert "Ejler" not in capsys.readouterr().err
+
+
+def test_slaegtstekst_slutter_foer_stamtavlen():
+    r = s1_poster(TEKST, [], slaegtskode="PX")
+    s = flok_s1.slaegtstekst(r["kildetekst"], "proeve")
+    assert s == {"slaegt_slug": "proeve", "raw_text": "Prøveslægten. Indledning om slægten.", "sider": "10"}
+    p = {**profil(r, 1), "writer_config": {"helpost_observation_kind": "slaegt_tekst"}}
+    assert sem.build_manifest(p, r["kildetekst"].encode(), [], slaegt_tekster=[s])["operations"][0]["source_record_key"] == "slaegt-tekst:proeve"
+    with pytest.raises(FlokS1Fejl, match="^FLOK_STAMTAVLE_MANGLER$"):
+        flok_s1.slaegtstekst("Kun tekst.", "proeve")

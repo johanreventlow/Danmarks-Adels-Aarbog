@@ -1,0 +1,140 @@
+"""Tests for model_tilladelse.py — kun opdigtede personer og datoer (repoet er offentligt)."""
+from __future__ import annotations
+
+import copy
+import json
+import re
+import stat
+
+import pytest
+
+import model_tilladelse as mt
+from model_tilladelse import TilladelseFejl
+from test_segment_flok import TEKST
+
+KILDE = "proeve"
+POSTER = [{"record_key": "PX-A.1.0-1", "tekst": "Ole Prøve † 1650.", "status": "doed_i_bogen", "andre": []},
+          {"record_key": "PX-A.1.0-2", "tekst": "Bo Prøve, f. 1700.", "status": "foedt_senest_graense", "andre": []},
+          {"record_key": "PX-A.1.0-3", "tekst": "Per Prøve.", "status": "uden_eget_aarstal", "andre": []},
+          {"record_key": "PX-A.1.0-4", "tekst": "Ib Prøve, f. 1920.", "status": "mulig_nulevende", "andre": []},
+          {"record_key": "PX-I.1.0-U", "tekst": "Ane Prøve (1300).", "status": "aeldre_led", "andre": []},
+          {"record_key": "slaegt-tekst:px", "tekst": "Om slægten.", "status": "slaegtstekst", "andre": []}]
+DOEDE = {"PX-A.1.0-3"}
+
+
+def lav(poster=POSTER, doede=DOEDE, andre=frozenset()):
+    return mt.byg_liste(poster, set(doede), set(andre), kilde=KILDE)
+
+
+def lev(liste, **over):
+    k = {"leverandoerer": ["anthropic"], "liste_sha256": liste["liste_sha256"], "antal_tilladte": len(liste["tilladte"]),
+         "antal_udelukkede": len(liste["udelukkede"]), "koersel_godkendt": "2026-01-01", **over}
+    return {"schema_version": "model-leverandoerer-1.0", "kilder": {KILDE: k}}
+
+
+def kode(f, *a, **k):
+    with pytest.raises(TilladelseFejl) as e:
+        f(*a, **k)
+    return e.value.kode
+
+
+def kontrol(liste, leverandoerer, noegle="PX-A.1.0-1", tekst="Ole Prøve † 1650.", leverandoer="anthropic", kilde=KILDE):
+    return mt.kontroller(liste, leverandoerer, kilde=kilde, leverandoer=leverandoer, record_key=noegle, tekst=tekst)
+
+
+def test_listen_og_grundlag():
+    liste = lav()
+    assert {t["record_key"]: t["grundlag"] for t in liste["tilladte"]} == {
+        "PX-A.1.0-1": "doed_i_bogen", "PX-A.1.0-2": "foedt_senest_graense", "PX-A.1.0-3": "projektejer",
+        "PX-I.1.0-U": "aeldre_led", "slaegt-tekst:px": "slaegtstekst"}
+    assert [u["record_key"] for u in liste["udelukkede"]] == ["PX-A.1.0-4"]
+    assert "Prøve" not in json.dumps(liste, ensure_ascii=False)
+    assert lav(list(reversed(POSTER)))["liste_sha256"] == liste["liste_sha256"]
+
+
+def test_mulig_nulevende_udelukkes_altid():
+    assert "PX-A.1.0-4" in {u["record_key"] for u in lav(doede=DOEDE | {"PX-A.1.0-4"}, andre={"PX-A.1.0-4"})["udelukkede"]}
+
+
+def test_uden_aarstal_kraever_projektejeren():
+    assert "PX-A.1.0-3" in {u["record_key"] for u in lav(doede=())["udelukkede"]}
+
+
+def test_ukendt_livsstatus_udelukkes():
+    assert lav([{**POSTER[0], "status": "ny_status"}])["tilladte"] == []
+
+
+def test_post_om_andre_der_kan_leve_stopper_til_den_er_afgjort():
+    poster = [{**POSTER[0], "andre": ["aegtefaelle_ikke_doed"]}, *POSTER[1:]]
+    assert kode(lav, poster) == "MODEL_POST_SKAL_AFGOERES"
+    assert "PX-A.1.0-1" in {t["record_key"] for t in lav(poster, andre={"PX-A.1.0-1"})["tilladte"]}
+
+
+@pytest.mark.parametrize("tekst, grunde", [
+    ("Ole Prøve, f. 1870 † 1940; g. 1900 m. Eva Digt, f. 1875 † 1946.", []),
+    ("Ole Prøve, f. 1870 † 1945; g. 1944 m. Eva Digt, f. 1925.", ["aegtefaelle_ikke_doed", "foedt_efter_graensen"]),
+    ("Ole Prøve, f. 1870 † 1945; g. 1935 m. Eva Digt.", ["aegtefaelle_ikke_doed"]),
+    ("Ole Prøve, f. 1870 † 1945; g. 1900 m. Eva Digt, f. 1875 † 1946 (g. 2° 1940 m. Ib Opdigtet).", ["vielse_efter_1920_i_parentes"]),
+    ("Ole Prøve, f. 1912 † 1918.", ["foedt_efter_graensen"]),
+    ("Ole Prøve til Testgaard, levede 1543; g. m. Eva Digt.", []),            # hele posten er for gammel
+    ("Ole Prøve til Testgaard; g. m. Eva Digt.", ["aegtefaelle_ikke_doed"]),  # uden årstal: ingen antagelse
+    ("Slægten uddøde. En gren lever endnu ved Ib Prøve, født 1931.", ["foedt_efter_graensen"])])
+def test_andre_i_teksten(tekst, grunde):
+    assert mt.andre_i_teksten(tekst) == grunde
+
+
+def test_post_uden_for_listen_afvises():
+    liste = lav()
+    assert kode(kontrol, liste, lev(liste), noegle="PX-A.1.0-4", tekst="Ib Prøve, f. 1920.") == "MODEL_POST_IKKE_PAA_LISTEN"
+    assert kode(kontrol, liste, lev(liste), noegle="PX-Z.9.0-9") == "MODEL_POST_IKKE_PAA_LISTEN"
+
+
+def test_aendret_tekst_afvises():
+    liste = lav()
+    kontrol(liste, lev(liste))
+    assert kode(kontrol, liste, lev(liste), tekst="Ole Prøve † 1651.") == "MODEL_TEKST_AENDRET"
+
+
+def test_forkert_leverandoer_og_kilde_afvises():
+    liste = lav()
+    assert kode(kontrol, liste, lev(liste), leverandoer="openai") == "MODEL_LEVERANDOER_IKKE_TILLADT"
+    assert kode(kontrol, liste, lev(liste), kilde="anden") == "MODEL_KILDE_UKENDT"
+
+
+def test_aendret_liste_afvises():
+    liste = lav()
+    ny = copy.deepcopy(liste)
+    ny["tilladte"].append({"record_key": "PX-A.1.0-4", "tekst_sha256": "0" * 64, "grundlag": "projektejer"})
+    assert kode(kontrol, ny, lev(liste)) == "MODEL_LISTE_AFVIGER"                              # sha i filen passer ikke længere
+    ny["liste_sha256"] = mt.liste_sha256(ny)
+    assert kode(kontrol, ny, lev(liste)) == "MODEL_LISTE_AFVIGER"                              # selvkonsistent, men ikke den låste
+    assert kode(kontrol, liste, lev(liste, antal_udelukkede=0)) == "MODEL_LISTE_AFVIGER"
+
+
+def test_koersel_uden_godkendelse_afvises():
+    liste = lav()
+    mt.kontroller_koersel(liste, lev(liste), kilde=KILDE, leverandoer="anthropic")
+    for vaerdi in (None, "", "ja", True):
+        assert kode(mt.kontroller_koersel, liste, lev(liste, koersel_godkendt=vaerdi), kilde=KILDE, leverandoer="anthropic") \
+            == "MODEL_KOERSEL_IKKE_GODKENDT"
+
+
+def test_repoets_fil_har_ingen_noegler():
+    tekst = mt.LEVERANDOERFIL.read_text(encoding="utf-8")
+    assert not re.search(r"[A-Z]{2,4}-[A-Z]\.\d", tekst)
+    for kilde in json.loads(tekst)["kilder"].values():
+        assert set(kilde) == {"leverandoerer", "liste_sha256", "antal_tilladte", "antal_udelukkede", "koersel_godkendt"}
+
+
+def test_kommandolinjen(tmp_path, capsys):
+    kilde, afg, ud = tmp_path / "k.txt", tmp_path / "a.json", tmp_path / "liste.json"
+    kilde.write_text(TEKST, encoding="utf-8")
+    afg.write_text(json.dumps({"afgjort_doede": [], "afgjorte_andre": []}), encoding="utf-8")
+    arg = [str(kilde), "--slaegtskode", "PX", "--slug", "px", "--kilde", KILDE, "--afgoerelser", str(afg), "--ud", str(ud)]
+    assert mt.main(arg) == 0
+    vist = capsys.readouterr()
+    assert "Prøve" not in vist.out + vist.err and "PX-" not in vist.out + vist.err
+    liste = json.loads(ud.read_text(encoding="utf-8"))
+    assert json.loads(vist.out)["udelukkede"] == len(liste["udelukkede"]) >= 1
+    assert "PX-B.2.0-U" in {u["record_key"] for u in liste["udelukkede"]}
+    assert stat.S_IMODE(ud.stat().st_mode) == 0o600

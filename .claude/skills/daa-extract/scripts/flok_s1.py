@@ -30,6 +30,8 @@ from private_io import write_private_replace
 _STAMRAEKKE = re.compile(r"([A-Z])\.(\d{1,2})\.(-|[IVXL]+)\.(U|\d{1,3})(?:/([2-9]))?")
 _INDLEDNING = re.compile(r"I\.(\d{1,2})")
 _SLAEGTSKODE = re.compile(r"[A-Z]{2,4}")
+#: Overskriften, der åbner stamtavlen; alt foran den er slægtsteksten.
+_STAMTAVLE = re.compile(r"(?m)^Stam(?:tavle|række)\.$")
 
 
 class FlokS1Fejl(ValueError):
@@ -96,6 +98,19 @@ def s1_poster(verificeret: str, indledning: list[dict], *, slaegtskode: str) -> 
     tekst = resultat["tekst"]
     return {"poster": poster, "kildetekst": tekst, "kildetekst_sha256": hashlib.sha256(tekst.encode("utf-8")).hexdigest(),
             "sidekort": sidekort_db(resultat["sidekort"])}
+
+
+def slaegtstekst(kildetekst: str, slug: str) -> dict:
+    """Indledningen som ét sammenhængende stykke i S1's form (`slaegt_tekster`)."""
+    m = _STAMTAVLE.search(kildetekst)
+    if not m:
+        raise FlokS1Fejl("FLOK_STAMTAVLE_MANGLER")
+    raa, offsets = sem.project_rendition(kildetekst[:m.start()], noise_re=kildetekst_af_ocr.INGEN_STOEJ)
+    if not raa:
+        raise FlokS1Fejl("FLOK_SLAEGTSTEKST_MANGLER")
+    markoerer = sem._page_markers(kildetekst)
+    fra, til = sem._page_at(markoerer, offsets[0]), sem._page_at(markoerer, offsets[-1])
+    return {"slaegt_slug": slug, "raw_text": raa, "sider": str(fra) if fra == til else f"{fra}-{til}"}
 
 
 def sideafvigelser(manifest: dict, kildetekst: str) -> int:
