@@ -160,7 +160,7 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 
 **Interfaces:**
 - Payloadens børn får med profilvalget nøglen `overskrift` pr. barn: `{"observation_id": uuid, "nummer": int|null}`; observationen er `header_aegteskab` over barnets post.
-- `private.barn_ordinal_af_overskrift(p_aegteskaber jsonb, p_nummer integer) RETURNS integer`: `p_aegteskaber` er `[{"ordinal","valg","bogens_nummer"}]`. Nummer 1 svarer til bogens 1 eller til den ene uden nummer, når en anden har 2. Ikke præcis ét match, eller vielsens valg er ikke `familie`: resultatet af `family_barn_ordinal(p_aegteskaber)`.
+- `private.barn_ordinal_af_overskrift(p_aegteskaber jsonb, p_nummer integer, p_navn text) RETURNS integer`: `p_aegteskaber` er `[{"ordinal","valg","bogens_nummer","navn"}]`. Nummer 1 svarer til bogens 1 eller til den ene uden nummer, når en anden har 2. Efternavnet i overskriften skal stå i ægtefællens navn. Uden nummer: resultatet af `family_barn_ordinal(p_aegteskaber)`. Ikke præcis ét match, eller vielsens valg er ikke `familie`: 0. Serveren læser selv overskriften af barnets placering; payloaden skal svare til den (`FAMILY_CREATE_OVERSKRIFT`).
 - `red_apply_reimport_family_create` kontrollerer hvert barns ordinal for sig med profilvalget; samme `ref` må bruges af flere familier, og hver families fortolkning nævner kun dens egne børn.
 - `import_godkendelse_tillaeg` afviser med `IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET`, når svaret ville ændre ordinal for et barn, der har en skrevet familie.
 
@@ -174,7 +174,7 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 
 **Files:** som opgave 2.
 
-**Interfaces:** art `vielse_konfidens`, værdi `{"konfidens":"sandsynlig"|"formodet"|"omstridt"}`, kræver vielsens egen disposition `{"valg":"familie"}`. `family_create` sætter den på hovedpersonens partnerrække, `family_marriage` på ægtefællens, også når rækken udskydes med `udskyd_partner`. Uden disposition: `NULL` som i dag.
+**Interfaces:** art `vielse_konfidens`, værdi `{"konfidens":"sandsynlig"|"formodet"}` (`omstridt` giver ingen kildebinding og kan ikke skrives som familie), kræver vielsens egen disposition `{"valg":"familie"}`. `family_create` sætter den på hovedpersonens partnerrække, `family_marriage` på ægtefællens, også når rækken udskydes med `udskyd_partner`. Uden disposition: `NULL` som i dag.
 
 - [ ] **Step 1: Skriv gruppen `konfidens`:** `begge_partnere_faar_konfidens`; `udskudt_partner_faar_konfidens_ved_aktivering`; `uden_disposition_null`; `ukendt_vaerdi_afvises`; `uden_vielse_afvises`; `barnets_konfidens_roeres_ikke`; `skjul_og_aktiver_bevarer`.
 - [ ] **Step 2: Kør; fejler**
@@ -188,7 +188,7 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 
 **Interfaces:** `samme_som` tilføjes i CHECK'en på `reimport_event.operation`, `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result`, efter samme mønster som `family_marriage`. `identity_mutation_generation` beholder klassen `aldrig`. `private.creation_import_capture` lader kun en UPDATE af den tabel passere, når den transaktionslokale indstilling `app.import_samme_som` er lig batchens id; ændringen kommer ikke på skrivelisten. Skriveren (opgave 8) sætter indstillingen lige før sin ene INSERT og tømmer den lige efter. Enhver anden vej får `IMPORT_TABEL_FORBUDT` som i dag, også senere i samme transaktion. Begrundelsesteksten i `creation_import_tabelklasse()` rettes til den nye brug.
 
-- [ ] **Step 1: Skriv gruppen `samme_som_ramme`:** `antal_kontrolleres` (forventet 1, skrevet 0 → afvist); `gammelt_antalsobjekt_uaendret` (resultatet uden nøglen er byte-ens); `samme_som_uden_skriver_afvises` og `ikke_samme_som_afvises` (direkte INSERT under en import: `IMPORT_TABEL_FORBUDT`, også når indstillingen har en anden batchs id); `skjul_og_fortryd_almindelig_import_uaendret` (kvitteringer og nettoeffekt før og efter udkastet).
+- [ ] **Step 1: Skriv gruppen `samme_som_ramme`:** `antal_kontrolleres` (forventet 1, skrevet 0 → afvist); `gammelt_antalsobjekt_uaendret` (resultatet uden nøglen er byte-ens); `samme_som_uden_skriver_afvises` og `ikke_samme_som_afvises` (direkte INSERT under en import: `IMPORT_TABEL_FORBUDT`, også når indstillingen har en anden batchs id); skjul og fortryd af en almindelig import er uændret (7b's egne tests under `--fuld`).
 - [ ] **Step 2: Kør; fejler**
 - [ ] **Step 3: Skriv rammen**
 - [ ] **Step 4: Kør `--fuld`; grøn, bortset fra de pins, opgaven ændrer**
@@ -200,7 +200,7 @@ Gruppen `kan_leve`: `oprettes_levende_og_privat`; `uden_profilvalg_afvises`; `fo
 
 **Interfaces:**
 - Disposition `samme_person`: nøgle = aliaspostens `record_key`; værdi `{"maal":"post","record_key":…,"begrundelse":…}` eller `{"maal":"person","begrundelse":…}` med `person_id` i kolonnen. `person_id` tillades for arten i tabellens CHECK og i godkendelsen.
-- `public.red_apply_reimport_samme_som(p_batch_id uuid, p_element_id text, p_payload jsonb) RETURNS jsonb`; element `samme-som:<record_key>`; payload `{"record_key","source_id"}`. Serveren finder selv begge personer. Kvittering: `{"alias_id","objekt_id","relation_id"}`.
+- `public.red_apply_reimport_samme_som(p_batch_id uuid, p_element_id text, p_payload jsonb) RETURNS jsonb`; element `samme-som:<record_key>`; payload `{"record_key","source_id"}`. Serveren finder selv begge personer. Kvittering: `{"status":"oprettet"|"genbrugt","alias_id","objekt_id","relation_id"}`. En godkendt, men ikke skrevet forbindelse er et hul i `import_daekning`.
 - Skriver `relation`, `assertion` (kildebundet til aliasets post, begrundelsen som tekst), `citation` og `conclusion` (`afklaret`). Retningen er alias → mål; er målet selv et alias, bruges gruppens kanoniske person.
 - Fejlkoder: `SAMME_SOM_IMPORT_KRAEVET`, `SAMME_SOM_ISOLATION`, `SAMME_SOM_DISPOSITION_MANGLER`, `SAMME_SOM_PERSON_MANGLER`, `SAMME_SOM_IKKE_AFDOED`, `SAMME_SOM_PRIVAT`, `SAMME_SOM_MODSAGT` (parret er markeret `ikke_samme_som`).
 - Rækkefølgen i kæden: efter at begge personer er oprettet, og før aktivering.

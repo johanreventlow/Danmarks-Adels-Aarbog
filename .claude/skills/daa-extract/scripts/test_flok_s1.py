@@ -121,3 +121,18 @@ def test_slaegtstekst_slutter_foer_stamtavlen():
     assert sem.build_manifest(p, r["kildetekst"].encode(), [], slaegt_tekster=[s])["operations"][0]["source_record_key"] == "slaegt-tekst:proeve"
     with pytest.raises(FlokS1Fejl, match="^FLOK_STAMTAVLE_MANGLER$"):
         flok_s1.slaegtstekst("Kun tekst.", "proeve")
+
+
+def test_delte_ord_samles_i_hele_kaeden(tmp_path, capsys):
+    delt = TEKST.replace("Else Fiktiv", "El-\nse Fiktiv", 1)
+    assert delt != TEKST
+    foer, efter = (s1_poster(delt, INDLEDNING, slaegtskode="PX", behold_bindestreg=b) for b in (None, []))
+    assert sum("El- se Fiktiv" in p["raw_text"] for p in foer["poster"]) == 1 and "samlede_orddelinger" not in foer
+    assert sum("Else Fiktiv" in p["raw_text"] for p in efter["poster"]) == 1 and efter["samlede_orddelinger"] >= 1
+    m = sem.build_manifest(profil(efter, len(efter["poster"])), efter["kildetekst"].encode(), efter["poster"])
+    assert len(m["operations"]) == len(efter["poster"]) and flok_s1.sideafvigelser(m, efter["kildetekst"]) == 0
+    kilde, valg = tmp_path / "k.txt", tmp_path / "ord.json"
+    kilde.write_text(delt, encoding="utf-8")
+    valg.write_text('{"behold_bindestreg": []}', encoding="utf-8")
+    assert flok_s1.main([str(kilde), "--slaegtskode", "PX", "--saml-orddeling", str(valg)]) == 0
+    assert json.loads(capsys.readouterr().out)["samlede_orddelinger"] == efter["samlede_orddelinger"]

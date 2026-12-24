@@ -64,11 +64,16 @@ sendt til faktaudtræk, og intet er koblet til kæden endnu. Filerne ligger i `.
 
 `test_klassisk_ende_til_ende.py` fører en opdigtet stamtavle hele vejen til S3's forslag.
 
+**Delte ord (2026-12-24).** Importkæden samler bogens linjer med mellemrum, så et ord delt ved linjeskift blev til »Do- rothea«: 123 steder i 44
+af 95 poster. Kildeteksten, S1 og positivlisten bygges nu med `--saml-orddeling` (186 ord i hele teksten). Kun bindestreger og mellemrum er
+ændret, og de samme 90 poster er tilladt. Afgørelserne om liv er bundet om til den nye tekst efter netop den kontrol.
+
 Tre spærringer skal alle være åbne, før en post kan sendes: den står på positivlisten med uændret tekst, listens sha og antal passer med
 `model-leverandoerer.json`, og `koersel_godkendt` har en dato. Den sidste er `null`, til projektejeren har sagt ja. Kommandoerne:
 
     model_tilladelse.py <tekst> --slaegtskode BF --slug bardenfleth --kilde daa-1948-bardenfleth --indledning <fil> \
-        --segment-facit <facit> --afgoerelser <work>/afgoerelser-liv.json --ud <work>/positivliste.json
+        --segment-facit <facit> --saml-orddeling references/segment-profiles/orddeling-daa-1948-bardenfleth.json \
+        --afgoerelser <work>/afgoerelser-liv.json --ud <work>/positivliste.json
     build_claude_manifest.py --help      # binder S1, S2, positivliste, profil, kode og CLI-version
     run_evidence_claude.py --help        # kræver manifestets sha i --approved-sha256
     haandark.py byg|laes --help          # åbn arket i Safari, ikke i en browser, en agent kan læse

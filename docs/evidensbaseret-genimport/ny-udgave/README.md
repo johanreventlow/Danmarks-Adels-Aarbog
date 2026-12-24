@@ -23,12 +23,21 @@ Bestående funktioner, som udkastet ændrer. Ved indførelsen skal deres md5 ski
 | Funktion | Før | Efter |
 |---|---|---|
 | `private.check_import_regel(uuid,bigint,integer,text,jsonb)` | `fe181d22617cf67c9cc5521dfeec1573` | `dc7c309b043d9fe65b2617631399e154` |
+| `private.creation_import_capture()` | `a75f44ecfcb5aa4d7a2238474596e4bd` | `64f68dfe5039906ce45656e7bf130bd9` |
+| `private.creation_import_tabelklasse()` | `a216bf13ab6125ee1c4c9fcbf82bb0bb` | `570523429cb37d0edf2a47318b2c3fea` |
+| `private.family_create_payload_ok(text,jsonb,bigint)` | `e19816713488ae8e9b5053846b48eb8d` | `0812dc87783290361ecbfe6fcbfcaebe` |
 | `private.foraeldre_par_vaerdi_ok(jsonb)` | `3f13d57da839c8084258b837c4b4b3f5` | `afea33e620ebe2e1e82b7e97a0a13786` |
-| `private.import_daekning(uuid)` | `7514b82217c79678dad288b9d39697d9` | `49d2d1eabc9742dbf096379b24df9dfe` |
+| `private.import_daekning(uuid)` | `7514b82217c79678dad288b9d39697d9` | `a03ab134916a74c563f5525078868bb0` |
+| `private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)` | `7a60cecd69af9ad5307990051126f5fc` | `aaf728dc7277a16a10853b8b5018ae68` |
+| `private.validate_reimport_authorization_payload(jsonb,jsonb)` | `3bcffd7e69bc2510c8d6e361f4e88911` | `7f6196d2408bed8154775d874f8e1e3d` |
 | `private.validate_reimport_writer_config(jsonb)` | `3f55d47412a203c076812c7048a5ef9a` | `122b5b62576067716f6458488722f115` |
 | `private.write_interpretation_proposal(uuid,text,jsonb)` | `98c6f9b3dea1582e5ddf23a6709affe4` | `38f45a9b673c54258c6d3960d9c2418c` |
 | `private.write_relation_persona(uuid,text,jsonb)` | `82afd3f0a72ac255bf85c5132bd9cb01` | `973c8280ebe16de9cfd385bab068cd91` |
+| `public.red_apply_reimport_family_create(uuid,text,jsonb)` | `01d36253acc3f4f196f947643c7ab231` | `681c707992709741b1b29c62d7dea54b` |
+| `public.red_apply_reimport_family_marriage(uuid,text,jsonb)` | `1800f86342d04a5961f14fe2e325f09f` | `47207c41f5834841b8a207897e7b4fdb` |
 | `public.red_apply_reimport_import_activate(uuid,text,jsonb)` | `68cbe5549b42517b61b0e7582a76a5fe` | `e9cb09bc56947da83b7fd81ea78a37ea` |
-| `public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)` | `d0556f09e636792b61c706f3c0cb1fab` | `ce5b9d734c19dee26a56b93f936cba6e` |
+| `public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)` | `d0556f09e636792b61c706f3c0cb1fab` | `62af2e5f672fa79c90f3aa91a35c1beb` |
 | `public.red_apply_reimport_person_from_persona(uuid,text,jsonb)` | `e4e405b0deb57a8f21a3e8ff03ae1e22` | `7fc1367df089a75633cfd10484f590f2` |
 | `public.red_apply_reimport_spouse_create(uuid,text,jsonb)` | `b6adb3424dc0e4ed922c4a39c2d21d86` | `d49a4b0a80abd5f71a6badf470d11e36` |
+| `public.red_finalize_reimport(uuid)` | `4a677d8797f8a6a9bdabd3eb3508bcd5` | `417296b902c85e63b4e817f484033843` |
+| `public.red_reimport_batch_result(uuid,uuid)` | `91151b17c2ea2f4678c231af7ddeec13` | `03db9a8d263e33a0ca7a2cce10d5868c` |

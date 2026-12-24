@@ -98,6 +98,11 @@ def _saml_orddeling(tekst: str, linjer: dict[int, list[int]], behold: frozenset[
     return sorted(udeladt)
 
 
+def laes_orddeling(fil: Path | None) -> list[str] | None:
+    """Listen fra `--saml-orddeling`; None, når valget er slået fra."""
+    return json.loads(fil.read_text(encoding="utf-8"))["behold_bindestreg"] if fil else None
+
+
 def omform(tekst: str, *, behold_bindestreg: list[str] | None = None, poster: list[dict] | None = None) -> dict:
     """Uden `behold_bindestreg` står orddelinger som trykt; en liste (gerne tom) samler dem inden for hver af `poster`."""
     if behold_bindestreg is not None and poster is None:
@@ -279,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--facit", type=Path, help="låste tal; enhver forskel giver exit 1")
     a = ap.parse_args(argv)
     verificeret = a.kilde.read_bytes().decode("utf-8")
-    behold = json.loads(a.saml_orddeling.read_text(encoding="utf-8"))["behold_bindestreg"] if a.saml_orddeling else None
+    behold = laes_orddeling(a.saml_orddeling)
     ekstra = json.loads(a.ekstra.read_text(encoding="utf-8"))["poster"] if a.ekstra else []
     try:
         if behold is None:

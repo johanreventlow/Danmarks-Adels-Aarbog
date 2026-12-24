@@ -1,7 +1,7 @@
 """En opdigtet stamtavle i de ældre årbøgers form hele vejen fra korrekturlæst tekst til S3's forslag.
 
 Modellen er falsk, og afgørelsespakken bygges her, fordi `prepare_import_chain.py` endnu ikke kender flokformen.  Alt andet er
-den rigtige kode.  Klausulreglerne er 2018-20's; 1948-udgaven får sine egne, før en rigtig kørsel.
+den rigtige kode.
 """
 from __future__ import annotations
 
@@ -34,7 +34,8 @@ PER, EJLER, FINN = "PX-A.2.0-2", "PX-B.1.0-U", "PX-B.2.0-U"
 
 def rigtig_s2(s1, kildetekst):
     """Som `prepare_import_chain.clause_elements`, uden den låste forberedelse."""
-    regler, version = evidence_extract.load_profile("daa-2018-20-r2-v1")["clause_rules"], build_clause_ledger.segmenter_version()
+    regler = json.loads((evidence_extract.REFERENCES / "klausulregler-klassisk.json").read_text(encoding="utf-8"))["clause_rules"]
+    version = build_clause_ledger.segmenter_version()
     poster = []
     for op in s1["operations"]:
         r = clause_segment.build_record_ledger(op["source_record_key"], op["element_id"], op["verbatim_text"], regler)
@@ -150,3 +151,13 @@ def test_forbyttet_doed_findes_af_krydstjekket(forloeb):
         for i in livskrydstjek.uafklarede(row["forslag"], poster[k]):
             fund.setdefault(k, []).append(row["forslag"][i]["value"])
     assert fund == {PER: ["† 1710"]}
+
+
+@pytest.mark.parametrize("tekst, ventet", [
+    ("Per Prøve, f. 1 Jan. 1700 i Kbhvn., dbt. 3 Jan.; 1720 Prltnt. ved 2. jyske Regt. Ryttere. Gift 1° 1730 m. Ane Test; 2° 1740 m. Karen Test.",
+     ["1720 Prltnt.", "Gift 1°", "2° 1740"]),
+    ("Ole Prøve, Hofchef hos Hs. Maj. Kongen, afsk. m. Oberstltnts. Kar. 1780. Børn: Anden Slægtled II.", ["Børn:"])])
+def test_saetningsreglerne_deler_ikke_efter_en_forkortelse(tekst, ventet):
+    regler = json.loads((evidence_extract.REFERENCES / "klausulregler-klassisk.json").read_text(encoding="utf-8"))["clause_rules"]
+    klausuler = [tekst[k["char_from"]:k["char_to"]] for k in clause_segment.segment_clauses(tekst, regler) if k["classification"] != "layout"]
+    assert len(klausuler) == len(ventet) + 1 and all(k.startswith(v) for k, v in zip(klausuler[1:], ventet))
