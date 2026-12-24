@@ -346,17 +346,27 @@ BEGIN
                  WITH ORDINALITY x(m,n) ORDER BY n DESC LIMIT 1);
 END $$;
 
--- Vielsens år i teksten før ægtefællens navn: det ene årstal efter det sidste vielsesord eller nummer. NULL ved tvivl: et fødsels- eller
--- dødstegn, en parentes uden slutning eller flere årstal.
+-- Det ene årstal i teksten, når det er sikkert. NULL ved flere årstal, et spænd (»1850-60«) eller et forbehold: »efter 1900« er kun en nedre grænse.
+CREATE FUNCTION private.sikkert_aar(p_tekst text) RETURNS integer
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+  SELECT CASE WHEN p_tekst !~* '[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé])'
+                   AND p_tekst !~ '[0-9]{4} *[-–/] *[0-9]' AND count(DISTINCT m[1])=1 THEN min(m[1])::integer END
+    FROM regexp_matches(p_tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
+$$;
+
+-- Vielsens år i teksten før ægtefællens navn: det sikre årstal efter det sidste vielsesord eller nummer. NULL ved tvivl: et fødsels- eller
+-- dødstegn (også i en parentes), en parentes uden slutning, eller at en anden ægtefælle allerede er nævnt efter vielsesordet.
 CREATE FUNCTION private.vielse_aar_klassisk(p_foer text) RETURNS integer
 LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,private AS $$
-DECLARE v text:=translate(lower(p_foer),chr(160)||chr(8239),'  '); v_aar text[];
+DECLARE v text:=translate(lower(p_foer),chr(160)||chr(8239),'  '); c_liv constant text:='†|(?<![a-zæøåé])(?:f|d|født|død)(?![a-zæøåé])';
 BEGIN
-  FOR i IN 1..5 LOOP v:=regexp_replace(v,'[(][^()]*[)]',' ','g'); END LOOP;
+  FOR i IN 1..5 LOOP
+    v:=regexp_replace(v,'[(][^()]*(?:'||c_liv||')[^()]*[)]',' † ','g');
+    v:=regexp_replace(v,'[(][^()]*[)]',' ','g');
+  END LOOP;
   v:=(regexp_match(v,'^.*(?:(?<![a-zæøåé])(?:gift|viet|kopuleret|g[.])|[0-9] *[°º]|[.] *gang(?![a-zæøåé]))(.*)$'))[1];
-  IF v IS NULL OR v ~ '[(†;]|(?<![a-zæøåé])(?:f|d|født|død)[.]? ' THEN RETURN NULL; END IF;
-  v_aar:=ARRAY(SELECT m[1] FROM regexp_matches(v,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m);
-  RETURN CASE WHEN cardinality(v_aar)=1 THEN v_aar[1]::integer END;
+  IF v IS NULL OR v ~ ('[(;]|(?<![a-zæøåé])og(?![a-zæøåé])|'||c_liv) OR (SELECT count(*) FROM regexp_matches(v,'(?<![a-zæøåé])(?:m[.]|med(?![a-zæøåé]))','g'))>1 THEN RETURN NULL; END IF;
+  RETURN private.sikkert_aar(v);
 END $$;
 
 -- Senest hvilket år blev ægtefællen gift? Det tidligste af vielsens år og hovedpersonens bekræftede død. NULL for alle andre personaer.
@@ -376,10 +386,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
       JOIN private.source_persona_mention pm ON pm.persona_id=p_persona AND pm.mention_role='spouse'
       JOIN private.source_mention sm ON sm.id=pm.mention_id AND strpos(v.raw,sm.verbatim_text)>0
     UNION ALL
-    SELECT max(m[1]::integer) FROM v JOIN private.interpretation_current d ON d.source_persona_id=v.hovedperson AND d.predicate IN ('person.death','person.burial')
-       AND d.status IN ('proposed','accepted')
-      CROSS JOIN LATERAL regexp_matches(coalesce(CASE jsonb_typeof(d.value) WHEN 'string' THEN d.value#>>'{}' ELSE d.value->>'raw' END,''),
-                                        '(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
+    -- Er hovedpersonens død omtalt flere gange, gælder den seneste, og kun når alle årstal er sikre.
+    SELECT CASE WHEN bool_and(x.y IS NOT NULL) THEN max(x.y) END
+      FROM v JOIN private.interpretation_current d ON d.source_persona_id=v.hovedperson AND d.predicate IN ('person.death','person.burial') AND d.status IN ('proposed','accepted')
+      CROSS JOIN LATERAL (SELECT private.sikkert_aar(coalesce(CASE jsonb_typeof(d.value) WHEN 'string' THEN d.value#>>'{}' ELSE d.value->>'raw' END,'')) AS y) x
      WHERE d.derivation_kind='human_judgement' OR EXISTS (SELECT 1 FROM private.interpretation b
              WHERE b.interpretation_key=d.interpretation_key AND b.decision_evidence->'bekraeftet'='true'::jsonb AND b.value=d.value)
      GROUP BY v.interpretation_key)
@@ -402,7 +412,8 @@ BEGIN
   RETURN (regexp_match(v_stykke,'(?<![0-9])(1[0-9]{3})(?![0-9])'))[1];
 END $$;
 REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),private.aegtefaelle_foedselsaar(text),
-  private.vielse_nummer_klassisk(text,text),private.vielse_aar_klassisk(text),private.vielse_senest(uuid),  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
+  private.vielse_nummer_klassisk(text,text),private.sikkert_aar(text),private.vielse_aar_klassisk(text),
+  private.vielse_senest(uuid),  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
 
 SELECT pg_temp.ret('private.import_daekning(uuid)',
 $q$  WITH imp AS (SELECT i.id,i.koersel,i.source_id FROM private.creation_import i WHERE i.id=p_import_id),

@@ -120,8 +120,13 @@ BEGIN
   END LOOP;
   FOR v IN SELECT value FROM jsonb_array_elements('[["f. 1750 † 1810; g. 1780 m. ",1780],["Gift 1° 1812 m. A. B., f. 1790 † 1820; 2° 1822 m. ",1822],["1602 g. m. ",null],
       ["Gift 4 Maj 1860 i Prøveby (S. Mikkel 1901) m. ",1860],["Gift m. ",null],["f. 1850, g. m. ",null],["Gift 1850 el. 1851 m. ",null],["g. 1850 m. A. B. † 1870, og m. ",null],
-      ["g. 1850 m. A. B., f. 1830, og m. ",null],["Udgift 1850 til ",null],["",null],[null,null]]') LOOP
+      ["g. 1850 m. A. B., f. 1830, og m. ",null],["Udgift 1850 til ",null],["",null],[null,null],["Gift efter 1900 m. ",null],["g. ca. 1905 m. ",null],
+      ["g. 1850? m. ",null],["Gift 1850-60 m. ",null],["Gift 1850 m. A. B., anden Gang m. ",null],["Gift 1850 med A. B. m. ",null],["Gift (f. 1850) m. ",null],["Gift 1850 (Kbh.) m. Kaptajn ",1850],
+      ["Gift før 1850 m. ",null],["Gift o. 1850 m. ",null]]') LOOP
     PERFORM pg_temp.kl_tjek('vielsens aar: '||coalesce(v->>0,'NULL'),private.vielse_aar_klassisk(v->>0) IS NOT DISTINCT FROM (v->>1)::integer);
+  END LOOP;
+  FOR v IN SELECT value FROM jsonb_array_elements('[["† 4 Maj 1738",1738],["† efter 1790",null],["† 1790 el. 1791",null],["† 1790, begr. 1790",1790],["levede endnu 1700",null],["†",null],["† 1790/91",null]]') LOOP
+    PERFORM pg_temp.kl_tjek('sikkert aar: '||(v->>0),private.sikkert_aar(v->>0) IS NOT DISTINCT FROM (v->>1)::integer);
   END LOOP;
   PERFORM pg_temp.kl_tjek('uden_graense_er_reglen_aldrig_opfyldt',
     NOT (private.person_from_persona_grundlag_v2('p',ARRAY[1700],ARRAY[1700],true,NULL)->>'regel_opfyldt')::boolean);
