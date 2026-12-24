@@ -187,13 +187,13 @@ i PR'en. Tabellen skal mindst rumme:
 3. Følg CI: `gh pr checks <nr> --watch --interval 60` med `run_in_background`.
    - **Ingen checks** efter et par minutter betyder konflikt eller en ren docs-PR. Tjek
      `gh pr view <nr> --json mergeable`.
-   - **Alle jobs røde på 2–3 s uden trin** betyder, at Actions-minutterne er brugt. Stop, meld det, og push ikke
-     mere.
+   - **Alle jobs røde på 2–3 s uden trin** betyder, at GitHub ikke startede dem (fx en grænse på kontoen). Læs
+     fejlbeskeden, stop, og meld det.
    - **Rødt job:**
      1. Læs `gh run view <id> --log-failed`.
      2. Reproducér med `ci_lokalt.py --jobs <job>`, ret, og commit.
-     3. Kør lokal CI, og push så én gang, da hvert push koster 11–30 CI-minutter. Brug `[skip ci]` på mellemliggende
-        push.
+     3. Kør lokal CI, og push så én gang, da hver kørsel tager op til 30 minutter. Brug ikke `[skip ci]`: mærket
+        følger med ind på main og kan springe kørslen dér over.
      4. Kendt ustabil test (fx writer-låsetesten): `gh run rerun <id> --failed` én gang, og nævn det.
    - Efter 3 røde CI-runder: stop og spørg PE.
 
