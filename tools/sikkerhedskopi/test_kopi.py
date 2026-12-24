@@ -471,7 +471,7 @@ def test_et_medie_uden_sin_lille_udgave_er_uden_fil(v):
 
 @pytest.mark.parametrize("foer, ok", [
     ({"klare_medier": 4, "medier_uden_fil": 2}, True), ({"klare_medier": 40, "medier_uden_fil": 20}, True),
-    ({"klare_medier": 100, "medier_uden_fil": 49}, False), ({}, False), ({"klare_medier": 0, "medier_uden_fil": 0}, False),
+    ({"klare_medier": 100, "medier_uden_fil": 49}, True), ({"klare_medier": 4, "medier_uden_fil": 1}, False), ({}, False), ({"klare_medier": 0, "medier_uden_fil": 0}, False),
     ({"klare_medier": True, "medier_uden_fil": True}, False), ({"klare_medier": "4", "medier_uden_fil": "2"}, False)])
 def test_et_godkendt_niveau_stopper_ikke_hver_uge(v, foer, ok):
     v.gammel(NU - timedelta(days=7), rimelig=False, godkendt=True, **foer)

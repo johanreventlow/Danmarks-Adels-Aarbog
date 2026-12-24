@@ -70,8 +70,8 @@ def _kald(m: Miljoe, kode: str, ende: str, laes, body: dict | None = None):
                 if kode == "STORAGE_HENT" and _findes_ikke(e):
                     raise FindesIkke("filen findes ikke i Storage") from None
                 aarsag = f"HTTP {e.code}"
-                if e.code < 500 and e.code not in (408, 429):  # fx en nøgle, der bliver afvist
-                    varig = True
+                if e.code < 500 and e.code not in (408, 429):
+                    varig = e.code in (401, 403)  # nøglen bliver afvist
                     break
         except urllib.error.URLError as e:
             if isinstance(e.reason, ssl.SSLCertVerificationError):

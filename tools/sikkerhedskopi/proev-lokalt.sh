@@ -249,7 +249,7 @@ LC_ALL=C $B/pg_restore --no-owner -d "$b" "$T/udpak/db.dump" > /dev/null 2> "$T/
 (( rc == 0 )) || { (( rc == 1 )) && grep -q '^pg_restore: warning: errors ignored on restore: ' "$T/restore.fejl"; } \
   || stop "pg_restore nåede ikke til ende, exit $rc"
 ! grep -qE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' "$T/restore.fejl" || stop "gendannelsen ramte fejl i public eller private"
-! grep -q 'COPY failed' "$T/restore.fejl" || stop "en tabel fik ikke sine rækker"
+! grep -qE 'COPY failed|Command was: COPY' "$T/restore.fejl" || stop "en tabel fik ikke sine rækker"
 echo "ANTAL restore_fejl $(grep -c '^pg_restore: error:' "$T/restore.fejl" || true)"
 taelling "$a" > "$T/antal_a"
 taelling "$b" > "$T/antal_b"
@@ -260,6 +260,15 @@ diff "$T/antal_a" "$T/antal_b" || stop "antallet af rækker er ikke det samme ef
 [ "$(q "$b" -c 'SELECT count(*) FROM auth.identities')" = 1 ] || stop "login-identiteten kom ikke med"
 [ "$($B/pg_restore -a -n auth -t identities -f - "$T/udpak/db.dump" | awk '/^COPY /{i=1; next} /^\\\.$/{i=0} i' | wc -l | tr -d ' ')" = 1 ] \
   || stop "runbookens optælling af login-identiteter i dumpet passer ikke"
+# Runbookens kontrol skal se begge slags tab: rækker, der ikke kan lægges ind, og en tabel, der aldrig blev oprettet.
+oedelagt() {  # <tabel i auth>
+  rc=0
+  LC_ALL=C $B/pg_restore -a -n auth -t "$1" -d "$b" "$T/udpak/db.dump" > /dev/null 2> "$T/oedelagt.fejl" || rc=$?
+  [ "$rc" = 1 ] && [ "$(grep -cE 'COPY failed|Command was: COPY' "$T/oedelagt.fejl")" = 1 ]
+}
+oedelagt users || stop "kontrollen ser ikke rækker, der ikke kunne lægges ind"
+q "$b" -c 'DROP TABLE auth.identities'
+oedelagt identities || stop "kontrollen ser ikke en tabel, der mangler"
 ok "gendannet: $(wc -l < "$T/antal_b" | tr -d ' ') tabeller i public og private har samme antal rækker"
 rm -rf "$T/udpak"
 

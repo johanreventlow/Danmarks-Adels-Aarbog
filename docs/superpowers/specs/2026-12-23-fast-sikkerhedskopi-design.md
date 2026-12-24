@@ -55,7 +55,7 @@ slettes, før en nyere er kontrolleret; scriptet skriver i prod.
    - Ufærdige uploads (`kladde`, `fejlet`) og filer uden medie tælles kun.
 5. **Er den rimelig?** Hele dumpet læses igennem (`pg_restore -f /dev/null`). Antal personer, fakta, medier og filer sammenlignes med forrige kopi. Er et af dem faldet
    mere end 10 %, beholdes kopien, der gives besked, og intet slettes, før projektejeren har set på det. Det samme gælder, også ved den
-   første kopi, når over 10 % af de klare medier mangler en fil, medmindre andelen ikke er steget siden den forrige gode kopi. Begge kopiers
+   første kopi, når over 10 % af de klare medier mangler en fil, medmindre antallet eller andelen ikke er steget siden den forrige gode kopi. Begge kopiers
    tal vises, før projektejeren bliver bedt om at godkende.
 6. **Pak og kryptér:** dump, billeder og en indholdsliste (kontrolsummer, antal, størrelse, commit på main) samles i én fil og krypteres med `age` til projektejerens
    offentlige nøgle.

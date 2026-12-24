@@ -389,12 +389,14 @@ done
 ```bash
 LC_ALL=C "$B/pg_restore" -h "$U" -p $P -U postgres --no-owner -d daa_gendan "$U/db.dump" 2> "$U/restore.fejl.txt"; echo "slutkode $?"
 grep -cE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' "$U/restore.fejl.txt"
-grep -c 'COPY failed' "$U/restore.fejl.txt"
+grep -cE 'COPY failed|Command was: COPY' "$U/restore.fejl.txt"
 ```
 
 En kopi fra Supabase giver normalt nogle fejl i Supabases egne dele. Det er i orden, når alt dette gælder: slutkoden er `0`, eller den er
 `1` og sidste linje i fejlfilen begynder med `pg_restore: warning: errors ignored on restore:`; og de to tal er begge `0`. Det sidste
-tæller tabeller, der ikke fik deres rækker. Ellers er gendannelsen ikke hel. Fejlfilen kan rumme persondata: send den ikke til nogen, heller ikke til Claude.
+tæller de gange, rækker ikke kunne lægges ind i en tabel, enten fordi indlæsningen fejlede, eller fordi tabellen aldrig blev oprettet.
+Det beviser ikke alene, at alt er med; derfor trin 5. Ellers er gendannelsen ikke hel. Er det sidste tal ikke `0`, viser
+`grep -oE 'COPY failed for table "[^"]*"|Command was: COPY [^ ]+' "$U/restore.fejl.txt"` kun tabellernes navne; dem må du give Claude. Fejlfilen kan rumme persondata: send den ikke til nogen, heller ikke til Claude.
 
 **5. Sammenlign antallene.**
 

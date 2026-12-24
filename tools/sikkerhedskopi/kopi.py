@@ -162,8 +162,8 @@ def kvittering_tekst(k: dict) -> bytes:
 def segl(noeglefil: Path, k: dict) -> str:
     """Seglet på en kvittering. Kun den, der har age-nøglen, kan lave det, så serveren kan ikke bytte en kopi ud.
 
-    Det dækker alle felter undtagen seglet selv, også antal, rimelig og godkendt. Nøglen udledes af linjen AGE-SECRET-KEY-… alene, så kommentarer og linjeskift
-    er uden betydning.
+    Det dækker alle felter undtagen seglet selv, også antal, rimelig og godkendt. Nøglen udledes af linjen
+    AGE-SECRET-KEY-… alene, så kommentarer og linjeskift er uden betydning.
     """
     try:
         linjer = [x.strip() for x in noeglefil.read_text(encoding="utf-8", errors="replace").splitlines()]
@@ -285,8 +285,8 @@ def kontroller_ur(m: Miljoe, nu: datetime, begyndt: float, mappe: Path | None = 
         raise Fejl("DATABASE", "databasens ur kan ikke læses")
     foran = nu.timestamp() + forloeb() - begyndt - int(svar)
     if abs(foran) > SKAEVT_UR.total_seconds():
-        raise Fejl("UR", f"Mac'ens ur er {abs(foran) / 60:.0f} minutter {'foran' if foran > 0 else 'bagud'}; stil det, og kør igen",
-                   varig=True)
+        retning = "foran" if foran > 0 else "bagud"
+        raise Fejl("UR", f"Mac'ens ur er {abs(foran) / 60:.0f} minutter {retning}; stil det, og kør igen", varig=True)
 
 
 # --- database ----------------------------------------------------------------------------------------------------------
@@ -685,7 +685,8 @@ def _afslut(m: Miljoe) -> None:
 def koer(m: Miljoe, nu: datetime, begyndt: float | None = None) -> dict:
     """Tager én kopi. Giver kvitteringen med advarslernes koder i `advarsler`, eller en Fejl uden persondata.
 
-    `begyndt` er forloeb(), aflæst sammen med `nu`. `rimelig` er False uden Fejl, når den forrige kopis tal ikke kan bruges (GRUNDLAG_MANGLER).
+    `begyndt` er forloeb(), aflæst sammen med `nu`.
+    `rimelig` er False uden Fejl, når den forrige kopis tal ikke kan bruges (GRUNDLAG_MANGLER).
     """
     if nu.utcoffset() is None:
         raise ValueError("nu skal have en tidszone")

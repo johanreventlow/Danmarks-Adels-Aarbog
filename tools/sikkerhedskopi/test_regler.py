@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from regler import Kopi, afstem, for_stort_fald, fra_kvittering, vaelg_sletning  # noqa: E402
+from regler import Kopi, afstem, for_mange_uden_fil, for_stort_fald, fra_kvittering, vaelg_sletning  # noqa: E402
 
 UTC = timezone.utc
 NU = datetime(2026, 12, 23, 22, 0, tzinfo=UTC)  # en onsdag
@@ -201,6 +201,13 @@ def test_samme_sti_i_to_boetter_og_to_medier_paa_samme_fil():
     krav = [("media", "a", None), ("media", "a", None), ("andet", "a", None)]
     a = afstem(krav, {("media", "a")}, {("media", "a"): "0" * 64})
     assert a.mangler_i_storage == 1 and a.godkendt
+
+
+@pytest.mark.parametrize("foer, nu, stop", [
+    ((2, 11), (2, 10), False),  # samme antal; andelen steg kun, fordi et andet medie er væk
+    ((2, 11), (3, 11), True), ((2, 10), (3, 20), False), ((2, 10), (3, 15), False), ((0, 11), (2, 11), True)])
+def test_et_godkendt_antal_uden_fil(foer, nu, stop):
+    assert for_mange_uden_fil(*nu, {"medier_uden_fil": foer[0], "klare_medier": foer[1]}) is stop
 
 
 def test_fald():

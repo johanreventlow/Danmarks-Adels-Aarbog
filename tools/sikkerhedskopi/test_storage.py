@@ -132,7 +132,7 @@ def test_flere_sider_og_specialtegn(m, server, ud):
     assert all(a == f"Bearer {NOEGLE}" and k == NOEGLE for _, _, a, k in server.log)
 
 
-@pytest.mark.parametrize("status, varig", [(401, True), (400, True), (500, False), (429, False)])
+@pytest.mark.parametrize("status, varig", [(401, True), (403, True), (400, False), (404, False), (500, False), (429, False)])
 def test_et_afvist_login_er_varigt(m, server, status, varig):
     server.tilstand = lambda h: h.svar(status, b"{}")
     with pytest.raises(Fejl) as fanget:
