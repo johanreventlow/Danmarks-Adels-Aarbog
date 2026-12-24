@@ -130,26 +130,90 @@ by; 1612-
 """
 
 
+DELT_POST = [{"adresse": "X", "linjenumre": [3, 15], "pdfsider": [1, 2, 3]}]
+
+
+def _delt(linjer, *poster, behold=()):
+    tekst = "#pdfside 1\n#side 1\n" + linjer
+    poster = [{"adresse": str(n), "linjenumre": list(p), "pdfsider": [1]} for n, p in enumerate(poster)]
+    r = ko.omform(tekst, behold_bindestreg=list(behold), poster=poster)
+    ud = ko.postspaend(r, poster)
+    return tekst, r, ud, ko.kontroller(tekst, r, ud)
+
+
 def test_orddeling_samles_kun_naar_det_vaelges():
     assert "Do-\nrothea" in ko.omform(DELT)["tekst"] and "samlede_orddelinger" not in ko.omform(DELT)
-    r = ko.omform(DELT, behold_bindestreg=["holsten-gottorpsk"])
-    post = [{"adresse": "X", "linjenumre": [3, 15], "pdfsider": [1, 2, 3]}]
-    raw = ko.postspaend(r, post)[0]["raw_text"]
+    r = ko.omform(DELT, behold_bindestreg=["holsten-gottorpsk"], poster=DELT_POST)
+    raw = ko.postspaend(r, DELT_POST)[0]["raw_text"]
     assert raw == ("Per, gift m. Dorothea Prøve, Land- og Hofdame i Kronborg-Test; Konferens- og Landraad, "
                    "holsten-gottorpsk Kammerherre i Testgaardby; 1612-13 i Byen.")
     assert [DELT[i] for i in r["samlede_orddelinger"]] == ["-"] * 4
     assert "Kammerherre\n### PAGE 2 ###\n### PAGE 3 ###\n i Testgaardby;" in r["tekst"]
-    assert ko.kontroller(DELT, r, ko.postspaend(r, post)) == []
+    assert ko.kontroller(DELT, r, ko.postspaend(r, DELT_POST)) == []
+    with pytest.raises(ko.OmformFejl, match="ORDDELING_UDEN_POSTER"):
+        ko.omform(DELT, behold_bindestreg=[])
 
 
-def test_en_anden_udeladt_bindestreg_opdages():
-    r = ko.omform(DELT, behold_bindestreg=[])
-    midt = DELT.index("Land-") + 4
-    r["samlede_orddelinger"].append(midt)
-    assert any(f.startswith("ORDDELING") for f in ko.kontroller(DELT, r, []))
-    r = ko.omform(DELT, behold_bindestreg=[])
-    r["samlede_orddelinger"].pop()
-    assert any(f.startswith("TABT_TEGN") for f in ko.kontroller(DELT, r, []))
+@pytest.mark.parametrize("linjer, spaend, tekster", [
+    ("Ib, Kaptajn 1672-\naf andet Ægteskab:\n", [(3, 3)], ["Ib, Kaptajn 1672-"]),
+    ("Ib, i Prøve-\naf andet Ægteskab:\n", [(3, 3)], ["Ib, i Prøve-"]),
+    ("Ib, i Prøve-\nAnden Test.\n", [(3, 3), (4, 4)], ["Ib, i Prøve-", "Anden Test."]),
+    ("1. Bo, 1922-\n2. Ib Prøve.\n", [(3, 3), (4, 4)], ["1. Bo, 1922-", "2. Ib Prøve."]),
+    ("Ib, i Kronborg-\nTest.\nNy linje.\n", [(3, 4)], ["Ib, i Kronborg-Test."]),
+    ("Ib, Kaptajn 1612-\ngift.\n", [(3, 4)], ["Ib, Kaptajn 1612- gift."]),
+    ("Ib, Konferens-\nu. Hofraad.\n", [(3, 4)], ["Ib, Konferens- u. Hofraad."]),
+    ("Ib, {sp:Ka-}\n{k:ro-}\n**{sp:line}** Test.\n", [(3, 5)], ["Ib, Karoline Test."]),
+])
+def test_graenser_og_regel(linjer, spaend, tekster):
+    _, _, poster, fejl = _delt(linjer, *spaend)
+    assert [p["raw_text"] for p in poster] == tekster and fejl == []
+
+
+@pytest.mark.parametrize("planche", ["", "#pdfside 2\n"])
+def test_sidste_ord_alene_paa_naeste_side(planche):
+    side = 3 if planche else 2
+    tekst = f"#pdfside 1\n#side 1\nPer, død i Prøve-\n{planche}#pdfside {side}\n#side 2\nstad.\nNy linje.\n"
+    poster = [{"adresse": "X", "linjenumre": [3, 6 + bool(planche)], "pdfsider": [1, side]}]
+    r = ko.omform(tekst, behold_bindestreg=[], poster=poster)
+    ud = ko.postspaend(r, poster)
+    assert ud[0]["raw_text"] == "Per, død i Prøvestad." and ud[0]["pdfsider"] == [1, 1]
+    assert ko.kontroller(tekst, r, ud) == []
+
+
+def _af_kilde(tekst, positioner, udeladt):
+    """Et resultat, hvor tegnene står i den givne orden, så kun rækkefølgekontrollen kan se fejlen."""
+    ud, loeb = "### PAGE 1 ###\n", []
+    for i in positioner:
+        loeb.append([len(ud), i, 1])
+        ud += tekst[i]
+    return {"tekst": ud, "loeb": loeb, "sidekort": {1: "1"}, "linjespan": {3: (0, 0), 4: (0, 0)}, "samlede_orddelinger": udeladt}
+
+
+@pytest.mark.parametrize("linjer", ["Slesvig-\nHolsten x\n", "1612-\n13 x\n", "Konferens-\nog x\n", "Do-\nrothea x\n"])
+@pytest.mark.parametrize("skade", ["udeladt", "ikke_flyttet", "staar_endnu", "ombyttet", "dubleret", "tabt_linjeskift"])
+def test_kontrollen_regner_reglen_efter(linjer, skade):
+    tekst = "#pdfside 1\n#side 1\n" + linjer
+    a = tekst.index(linjer)
+    streg, skift, mellemrum, slut = a + linjer.index("-"), a + linjer.index("\n"), a + linjer.index(" "), len(tekst)
+    foer, ordet, rest = list(range(a, streg)), list(range(skift + 1, mellemrum)), list(range(mellemrum, slut))
+    ok_udeladt = linjer.startswith("Do")
+    positioner, udeladt = {
+        "udeladt": (foer + ordet + [skift] + rest, [streg]),
+        "ikke_flyttet": (foer + [skift] + ordet + rest, [streg]),
+        "staar_endnu": (foer + [streg] + ordet + [skift] + rest, [streg]),
+        "ombyttet": (foer[1::-1] + foer[2:] + [streg] + ordet + [skift] + rest, []),
+        "dubleret": (foer + foer[-1:] + [streg] + ordet + [skift] + rest, []),
+        "tabt_linjeskift": (foer + [streg] + ordet + rest, []),
+    }[skade]
+    fejl = ko.kontroller(tekst, _af_kilde(tekst, positioner, udeladt), [])
+    assert (fejl == []) == (skade == "udeladt" and ok_udeladt), fejl
+
+
+def test_ord_flyttet_uden_bindestreg_opdages():
+    tekst = "#pdfside 1\n#side 1\nPer i\nByen x\n"
+    a, skift = tekst.index("Per"), tekst.index("i\n") + 1
+    positioner = [*range(a, skift), *range(skift + 1, skift + 5), skift, *range(skift + 5, len(tekst))]
+    assert ko.kontroller(tekst, _af_kilde(tekst, positioner, []), []) == [f"LINJESKIFT {skift}"]
 
 
 def test_cli_med_orddeling(tmp_path, capsys):
@@ -162,7 +226,5 @@ def test_cli_med_orddeling(tmp_path, capsys):
 
 
 def test_post_der_ender_med_et_delt_ord():
-    tekst = "#pdfside 1\n#side 1\nPer, død i Prøve-\nstad.\nEn ny linje.\n"
-    r = ko.omform(tekst, behold_bindestreg=[])
-    poster = ko.postspaend(r, [{"adresse": "X", "linjenumre": [3, 4], "pdfsider": [1]}])
-    assert poster[0]["raw_text"] == "Per, død i Prøvestad." and ko.kontroller(tekst, r, poster) == []
+    _, _, poster, fejl = _delt("Per, død i Prøve-\nstad.\nEn ny linje.\n", (3, 4))
+    assert poster[0]["raw_text"] == "Per, død i Prøvestad." and fejl == []
