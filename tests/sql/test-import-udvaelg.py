@@ -160,10 +160,12 @@ def main() -> None:
     assert all(k["occurrence_id"] in ved_id for k in eksport["klausuler"])
     print("OK navnepar og occurrence_key")
     # Fund 11: fm-k1 er bundet af identity_rule (klyngemedlem), ikke oprettet af sin egen post. Serveren afviser barnet
-    # (FAMILY_CREATE_BARN_PERSONA), så udvælgeren flager det, og byggeren giver et kort.
+    # (FAMILY_CREATE_BARN_PERSONA), så udvælgeren flager det, og byggeren udelader det.
     fk = next(e for e in uden["elementer"] if e["dependency_class"] == "family_create" and e["grundlag"]["record_key"] == noegle("fm-k"))
     assert [(b["record_key"], b["bundet"], b["egen"], b["fra_egen_post"]) for b in fk["grundlag"]["born"]] == [(noegle("fm-k1"), True, True, False)]
-    assert bim.byg_family_create(fk, None, PROFIL) == {"kort": "klyngebarn"}
+    # Klik-arkets review 23/12 (B37m rettet): barnet udelades (det står i kædens opgaver) i stedet for at stoppe S8 med kortet `klyngebarn`.
+    udfald = bim.byg_family_create(fk, None, PROFIL)
+    assert udfald is None if fk["grundlag"]["ordinal"] == 0 else udfald["born"] == [], udfald
     assert all(b["fra_egen_post"] for k, e in foer.items() if k[0] == noegle("fm-a") for b in e["grundlag"]["born"] if b["bundet"])
     print("OK klyngebarn")
     # Fund 12: titler fra ALLE personaer med accepteret identitet på personen (her kun klyngemedlemmet fm-k1), og skrivelisten
@@ -189,6 +191,31 @@ def main() -> None:
         data = json.loads(psql(str(SCRIPTS / "udvaelg_godkendelse.sql"), "-v", f"import_id={importer[navn]}", "-v", f"actor={ACTOR}",
                                "-v", "koersel=1"))
         assert all("record_key" in d["noegle"] for d in data["doedsgrundlag"]), f"{navn}: ægtefæller i hovedgodkendelsen"
+    # S5's to krav til en post uden plads i stamtavlen og til enhver ny post, set før godkendelsen låses: en placering overhovedet, også en, der ikke er
+    # accepteret, spærrer slægtskortet (PERSON_FROM_PERSONA_PLACERING), og en post med en person eller et narrativ i forvejen oprettes ikke (_PERSON_FINDES).
+    # Randtilfældene sættes direkte (replica-rollen) og fjernes igen.
+    def hoved():
+        d = json.loads(psql(str(SCRIPTS / "udvaelg_godkendelse.sql"), "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))
+        return [x["record_key"] for x in d["slaegt"]], d["findes"]
+    foer = hoved()
+    rk = foer[0][0]
+    rec = psql(f"SELECT id FROM private.source_record WHERE source_id={PROFIL['source_id']} AND record_key='{rk}'").strip()
+    assert foer[1] == [], foer
+    for hvad, saet, tilbage, ventet in (
+            ("afvist placering", f"INSERT INTO private.source_record_placement(source_record_id,scheme_entry_id,header_observation_id) VALUES ('{rec}',-990999,gen_random_uuid())",
+             f"DELETE FROM private.source_record_placement WHERE source_record_id='{rec}'", (foer[0][1:], [])),
+            ("person i forvejen", f"INSERT INTO public.person_external_id(person_id,source_id,record_key) VALUES (-990998,{PROFIL['source_id']},'{rk}')",
+             "DELETE FROM public.person_external_id WHERE person_id=-990998", (foer[0], [rk])),
+            ("narrativ-kladde", f"INSERT INTO private.narrative_record_publication(narrative_id,source_record_id,record_label,citation_label) VALUES (-990997,'{rec}','','opdigtet')",
+             "DELETE FROM private.narrative_record_publication WHERE narrative_id=-990997", (foer[0], [rk]))):
+        psql("SET session_replication_role=replica; " + saet)
+        try:
+            nu = hoved()
+        finally:
+            psql("SET session_replication_role=replica; " + tilbage)
+        assert nu == ventet, f"{hvad}: {nu}"
+    assert hoved() == foer
+    print("OK hovedgodkendelsens krav til posten")
     eksport = str(SCRIPTS / "kandidatgate_eksport.sql")
     keys = {}
     for led in ("A", "B"):
@@ -244,12 +271,16 @@ def main() -> None:
     assert led_b() == fuld
     print(f"OK led B's prædikat (udeladt i forvejen: {fuld[2]})")
     # maalperson_kontrol.sql: levende, uafklarede og ukendte personer afvises, før en godkendelse med kort_samme fryses.
-    maal = subprocess.run(["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "personer=[990951,990952,990953,990954,990951]",
-                           "-c", "CREATE TEMP TABLE person(id bigint, levende boolean); INSERT INTO person VALUES (990951,false),(990952,true),(990953,NULL)",
-                           "-f", "-"], input=(SCRIPTS / "maalperson_kontrol.sql").read_text(encoding="utf-8").replace("public.person", "pg_temp.person"),
-                          capture_output=True, text=True)
-    assert maal.returncode == 0 and json.loads(maal.stdout) == {"ikke_afdoede": [990952, 990953, 990954]}, maal.stderr
-    assert json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[]")) == {"ikke_afdoede": []}
+    # `skjulte` (private eller staged afdøde) afvises i begge led. Rigtige rækker, for person_offentlig læser public.person.
+    replica = "SET session_replication_role=replica; "
+    psql(replica + "INSERT INTO public.person(id,staged,levende,privat) VALUES (990951,false,false,false),(990952,false,true,false),(990953,false,NULL,false),"
+         "(990955,false,false,true),(990956,true,false,false)")
+    try:
+        maal = json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[990951,990952,990953,990954,990955,990956,990951]"))
+        assert maal == {"ikke_afdoede": [990952, 990953, 990954], "skjulte": [990955, 990956]}, maal
+    finally:
+        psql(replica + "DELETE FROM public.person WHERE id BETWEEN 990951 AND 990956")
+    assert json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[]")) == {"ikke_afdoede": [], "skjulte": []}
     print("OK maalperson_kontrol")
     # Statistikken før dækningen: listen er præcis basistabellerne bag private.import_daekning, og en rolle uden ejerskab stopper.
     analyse = SCRIPTS / "rygrad_analyse.sql"

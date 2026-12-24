@@ -28,6 +28,7 @@ from test_build_claude_manifest import FORSLAG, KILDE, PREFIX, SOURCE, VERSION, 
 from test_run_evidence_claude import OPUS, SONNET, Klient, claim, svar
 from test_segment_flok import TEKST
 
+FORSLAG_V = {**FORSLAG, "writer_config": {**FORSLAG["writer_config"], "uafklarede_forslag": True}}
 IMPORT_ID = "00000000-0000-4000-8000-000000000001"
 PER, EJLER, FINN = "PX-A.2.0-2", "PX-B.1.0-U", "PX-B.2.0-U"
 
@@ -76,9 +77,9 @@ def forloeb(tmp_path_factory):
     s1, _, kildetekst, liste, lev = grundlag(TEKST)
     s2 = rigtig_s2(s1, kildetekst)
     ri = lav_input((s1, s2, kildetekst, liste, lev))
-    runner = lav_manifest(ri, liste)
+    runner = lav_manifest(ri, liste, FORSLAG_V)
     lev["kilder"][KILDE]["koersel_godkendt"] = {"dato": "2026-01-01", "manifester": [runner["manifest_sha256"]]}
-    filer = {"manifest": runner, "runner-input": ri, "positivliste": liste, "forslagsprofil": FORSLAG}
+    filer = {"manifest": runner, "runner-input": ri, "positivliste": liste, "forslagsprofil": FORSLAG_V}
     (m / "leverandoerer").write_text(json.dumps(lev), encoding="utf-8")
     for navn, x in filer.items():
         (m / navn).write_text(json.dumps(x, ensure_ascii=False), encoding="utf-8")
@@ -91,12 +92,12 @@ def forloeb(tmp_path_factory):
     hri = bcm.udskaer(s1, s2, kildetekst, liste, source_id=SOURCE, persona_key_prefix=PREFIX, udelukkede=True)
     felter = {k: {"person.name": er.normalize_ws(r["post_verbatim_text"])[:4].strip(" ,.")} for k, r in hri["records"].items()}
     felter[FINN] = {"person.name": "Finn", "person.birth": "f. 3 Maj 1910 i Testby"}
-    haandprofil = {**FORSLAG, "profile_id": "px-forslag-haand"}
+    haandprofil = {**FORSLAG, "profile_id": "px-forslag-haand", "writer_config": {**FORSLAG["writer_config"], "forslag_ophav": "menneske"}}
     hrunner, haand_ud = haandark.laes_svar({"schema_version": "haand-svar-1.0", "ark_sha256": bcm.input_sha256(hri), "svar": felter}, hri,
                                            forslagsprofil=haandprofil, restore_identity="px")
 
     veje = {}
-    for navn, profil, r, inp, ud in (("model", FORSLAG, runner, ri, model_ud), ("haand", haandprofil, hrunner, hri, haand_ud)):
+    for navn, profil, r, inp, ud in (("model", FORSLAG_V, runner, ri, model_ud), ("haand", haandprofil, hrunner, hri, haand_ud)):
         profil = {**profil, "profile_sha256": reimport_profile.canonical_json_sha256(profil["writer_config"])}
         veje[navn] = {"profil": profil, "runner": r, "input": inp, "ud": ud}
     pakke = {"schema_version": SCHEMA_VERSION, "import_key": "px", "afgoerelser": [],
@@ -153,6 +154,10 @@ def test_forbyttet_doed_findes_af_krydstjekket(forloeb):
         for i in livskrydstjek.uafklarede(row["forslag"], poster[k]):
             fund.setdefault(k, []).append(row["forslag"][i]["value"])
     assert fund == {PER: ["† 1710"]}
+    # Forslagsbyggeren giver samme svar af den posttekst, inputtet er bundet til.
+    svar = {(op["source_record_key"], c["predicate"], c["value"]): c["uafklaret"] for op in forloeb["model"]["s3"]["operations"] for c in op["claims"] if "uafklaret" in c}
+    assert svar == {(PER, "person.birth", "f. 1640"): False, (PER, "person.death", "† 1710"): True, (EJLER, "person.birth", "f. 1870 i Testby"): False}
+    assert not any("uafklaret" in c for op in forloeb["haand"]["s3"]["operations"] for c in op["claims"])
 
 
 @pytest.mark.parametrize("tekst, ventet", [

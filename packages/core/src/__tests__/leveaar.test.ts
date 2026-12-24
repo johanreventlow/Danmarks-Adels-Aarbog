@@ -148,6 +148,7 @@ describe('leveaarVirkning mod de målte sager', () => {
     ['bedre_doed_begge', '† 1860', '† 1860'],
     ['bedre_doed', fuld, '* 2. marts 1801 † 4. maj 1870'],
     ['bedre_to_gange', fuld, '* 2. marts 1801 † 5. maj 1870'],
+    ['bedre_to_gange_erstat', fuld, '* 2. marts 1801 † 5. maj 1870'],
     ['tilfoej_foedsel_fjerner_floruit', 'Nævnes 1701', '* 1. jan. 1650'],
     ['tilfoej_doed_kun_i_aeldre', '† 1755', '† 1755'],
     ['tilfoej_foedsel_aeldre_har_doed', '† 1755', '* 1690'],

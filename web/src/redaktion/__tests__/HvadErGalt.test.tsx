@@ -112,21 +112,24 @@ async function laestForkert(linje = 'Født', vaerdi?: string) {
 
 describe('»Ret« på linjen', () => {
   test('uden_evidens_ingen_ret: med evidens står »Ret« i Liv; uden står den ikke', async () => {
-    const embede = relation(900401, NY, { art: 'hverv', objektType: 'organisation', navn: 'Eksempelamt', rolle: 'amtmand' });
+    const embede = relation(900401, NY, { art: 'hverv', objektType: 'organisation', navn: 'Eksempelamt', rolle: 'amtmand', valgtAssertionId: '900901' });
     mocks.hentSamlet.mockResolvedValue(data([FOEDT], [embede, relation(900402, NY)]));
     const a = render(<Redaktion />);
     await screen.findByRole('region', { name: 'Liv' });
     expect(liv().getByRole('button', { name: 'Ret Født' })).toBeTruthy();
-    // Embeder og godser har intet »Ret«, heller ikke når linjerne har.
+    // Bogens embede kan rettes, men ikke fjernes; ejerforholdet kan rettes.
     expect(within(screen.getByRole('region', { name: 'Embeder' })).getByText(/Eksempelamt/)).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Embeder' })).queryByRole('button')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Embeder' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ret', 'Tilføj et embede']);
     expect(within(screen.getByRole('region', { name: 'Godser' })).getByText('Eksempelgård')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Godser' })).queryByRole('button')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Godser' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ret']);
     a.unmount();
-    mocks.hentSamlet.mockResolvedValue({ ...data([FOEDT]), evidens: null });
+    mocks.hentSamlet.mockResolvedValue({ ...data([FOEDT], [embede, relation(900402, NY)]), evidens: null });
     render(<Redaktion />);
     await screen.findByText(/Redaktionens egne oplysninger kunne ikke hentes/);
     expect(screen.queryByRole('button', { name: /^Ret/ })).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Embeder' })).queryByRole('button')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Godser' })).getByText('Eksempelgård')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Godser' })).queryByRole('button')).toBeNull();
   });
   test('panelet lister alle svar; »læst forkert« og »bedre oplysning« kan vælges, og bøgernes ord står stadig', async () => {
     await ret();

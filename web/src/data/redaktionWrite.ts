@@ -127,7 +127,9 @@ export type Change = ({
      | 'opretKilde' // opret ny source (DAA-udgave) — routes gennem submitChange (dry-run/staging)
      // Godsredigering (#555/#554 trin 2): funktionerne fra #471 (red_opret_estate, red_saet_estate,
      // red_sammenlaeg_estate, red_hoerer_under). Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
-     | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder' | 'tilfoejEjerforhold'
+     | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder' | 'tilfoejEjerforhold' | 'retEjerforhold'
+    // Person → organisation med kilde og bogens ord (#552). Kan aldrig blive forslag.
+    | 'tilfoejEmbede' | 'retEmbede'
      | 'opretPerson' // #553: red_opret_person (personen oprettes privat); samme form som mobilens opretPerson
      // Kortredaktøren (#602): red_placer_sted / red_placer_gods. Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
      | 'placerSted' | 'placerGods'
@@ -149,8 +151,11 @@ export type Change = ({
   subjektType: string;
   subjektId: string;
   assertionId?: string;
+  /** `redigerOplysning`: den gamle er redaktørens egen og skal afløses. Databasen afgør, om den kan, og svarer `erstattet`. */
+  erstatEgen?: boolean;
   factId?: string;
   relationId?: string;
+  relationsart?: 'embede' | 'ejerforhold'; // kun til kvitteringens tekst ved sletRelation; sendes aldrig
   mediaId?: string | null;
   haendelseId?: number;
   status?: 'kandidat' | 'interessant' | 'skjult';
@@ -343,6 +348,8 @@ function recordText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
+const trimmet = (v: unknown): string => (typeof v === 'string' ? v.trim() : ''); // også linjeskift og hårde mellemrum
+
 export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   if (c.art === 'saetVaaben') {
     const ejerId = parsePostgresBigintId(c.ejerId);
@@ -484,6 +491,7 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     Object.assign(args, familieDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     tilfoejKildeArgs(c, args);
+    if (c.erstatEgen) args.p_erstat_egen = true;
     return { fn: 'red_edit_oplysning', args };
   }
   if (c.art === 'retLaesefejl') {
@@ -720,6 +728,32 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const side = typeof p.sideTrykt === 'string' ? p.sideTrykt.trim() : '';
     return { fn: 'red_tilfoej_ejerforhold', args: { p_person_id: person, p_estate_id: gods, p_rolle: rolle,
       p_periode_raw: periode || null, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
+  }
+  if (c.art === 'retEjerforhold') {
+    const p = c.payload || {};
+    const relation = parsePostgresBigintId(c.relationId);
+    const [rolle, periode] = [p.rolle, p.periodeRaw].map(trimmet);
+    if (relation == null || !rolle) return null;
+    return { fn: 'red_ret_ejerforhold', args: { p_relation_id: relation, p_rolle: rolle, p_periode_raw: periode || null } };
+  }
+  if (c.art === 'tilfoejEmbede') {
+    const p = c.payload || {};
+    const person = parsePostgresBigintId(c.subjektId);
+    const organisation = parsePostgresBigintId(p.organisationId);
+    const kilde = parsePostgresBigintId(p.sourceId);
+    const [rolle, periode, side, citat] = [p.rolle, p.periodeRaw, p.sideTrykt, p.citat].map(trimmet);
+    if (person == null || organisation == null || kilde == null || !rolle || !citat) return null;
+    return { fn: 'red_tilfoej_embede', args: { p_person_id: person, p_organisation_id: organisation, p_rolle: rolle, p_periode_raw: periode || null,
+      p_naevnt_som: p.naevntSom === true, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
+  }
+  if (c.art === 'retEmbede') {
+    // forventet: det, formularen blev åbnet med; databasen afviser, hvis embedet er ændret siden.
+    const p = c.payload || {};
+    const relation = parsePostgresBigintId(c.relationId);
+    const [rolle, periode] = [p.rolle, p.periodeRaw].map(trimmet);
+    if (relation == null || !rolle || typeof p.forventet !== 'object' || p.forventet === null) return null;
+    return { fn: 'red_ret_embede', args: { p_relation_id: relation, p_rolle: rolle, p_periode_raw: periode || null,
+      p_naevnt_som: p.naevntSom === true, p_forventet: p.forventet } };
   }
   if (c.art === 'opretKilde') {
     const p = c.payload || {};
@@ -1049,7 +1083,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'rensNavnILog', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'retEjerforhold', 'tilfoejEmbede', 'retEmbede', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje', 'sletSted',
   // #552: en sletning uden gyldigt mål må hverken sendes eller blive til et forslag.
   'sletOplysning', 'sletRelation', 'sletMediaRelationUdenEvidens', 'sletPerson', 'sletFamilieLink', 'sletStory', 'fjernMedia',
@@ -1078,6 +1112,7 @@ const KLARER_SIG_UDEN_SVAR = new Set<Change['art']>([
   'redigerOplysning', 'retLaesefejl', 'sletOplysning', 'setKonklusion', 'setPrivat', 'setLevende', 'sletRelation', 'relation',
   'setFamilieKonfidens', 'setFamilieOrdinal', 'sletFamilieLink', 'redigerStory', 'setStoryStatus', 'setStoryKilder', 'sletStory',
   'saetEstate', 'placerSted', 'retSted', 'sletSted', 'fjernSammeSom', 'fjernIkkeSammeSom', 'tilbagetraekFakta', 'fortryd',
+  'tilfoejEmbede', 'retEmbede', 'retEjerforhold',
 ]);
 // Flere trin: ét fundet change_set siger ikke, at de øvrige trin nåede frem. Der slås ikke op.
 const FLERE_TRIN = new Set<Change['art']>(['uploadMedia', 'erstatMediaFil', 'udrensMedia', 'narrativRecord', 'fortrydNarrativPublicering']);
@@ -1197,7 +1232,8 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     fortrydNarrativPublicering: 'Narrativ-publicering',
     retLaesefejl: 'Rettelse af læsefejl', // retter en kildepåstand på stedet; ikke et forslag
     // Godsredigering (#555): forslag er uden for POC (#128); en kø-post ville kvittere, mens intet ændres.
-    opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering', tilfoejEjerforhold: 'Godsredigering',
+    opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering', tilfoejEjerforhold: 'Godsredigering', retEjerforhold: 'Godsredigering',
+    tilfoejEmbede: 'Embederedigering', retEmbede: 'Embederedigering',
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
     flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering', sletSted: 'Stedredigering',
@@ -1412,6 +1448,9 @@ export function oversaetFejl(message: string): string {
   if (message.includes('FORTRYD_RENSET')) return 'Kan ikke fortrydes: en tekst i ændringen er fjernet fra loggen.';
   // #746: fortryd af fx en flytning til et sted, der siden er slettet; sletningen skal fortrydes først.
   if (message.includes('FORTRYD_DOED_LINK')) return 'Ændringen kan ikke fortrydes, fordi noget, den peger på, er slettet siden. Fortryd først sletningen.';
+  // guard_relation_evidence_delete: fortryd af et tilføjet embede eller ejerforhold ville efterlade rettelsens påstand.
+  if (/har evidens og kan ikke slettes direkte/.test(message)) return 'Den er rettet siden. Fortryd rettelsen først, eller fjern den i stedet for at fortryde.';
+  if (/^Ukendt assertion\b/.test(message)) return 'Oplysningen findes ikke længere. Hent siden igen.';
   if (message.includes('LEVENDE_UGYLDIG')) return 'Vælg om personen er levende eller afdød.';
   if (message.includes('LEVENDE_UAENDRET')) return 'Personen har allerede den markering. Genindlæs siden for at se den aktuelle tilstand.';
   // Review 37 P11: den simple sletning afviser en person, der (nu) ikke er offentlig.

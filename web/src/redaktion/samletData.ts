@@ -55,6 +55,26 @@ export async function gentjekValg(maal: { personId: string; factId: string; valg
   return faktaAftryk(nu, vist.faktatype) === faktaAftryk([vist], vist.faktatype) ? 'uaendret' : 'aendret';
 }
 
+/** Er påstanden mærket som en bogs egne ord? */
+export const erBogensOrd = (o: Oplysning): boolean => o.kilder.some((k) => k.kvalitet === 'primær');
+
+/** Hvorfor blev den gamle påstand ikke afløst? Databasens svar siger kun, at den ikke blev det. */
+export async function slaaErstatningOp(maal: { personId: string; gammelId: string; nyId: string }): Promise<{ nyErValgt: boolean; gammel: 'bogens-ord' | 'staar' | 'vaek' }> {
+  const { felter, ukendte } = await fetchPersonEvidence(maal.personId);
+  const fakta = [...Object.values(felter).flat(), ...(ukendte ?? [])];
+  const gammel = fakta.flatMap((f) => f.oplysninger).find((o) => String(o.assertionId) === maal.gammelId);
+  return { nyErValgt: fakta.some((f) => String(f.konklusionAssertionId) === maal.nyId), gammel: !gammel ? 'vaek' : erBogensOrd(gammel) ? 'bogens-ord' : 'staar' };
+}
+
+/** Rolle, periode og gods, som de står i databasen. */
+export const ejerforholdAftryk = (r: PersonRelation): string => JSON.stringify([r.objektId, r.rolleRaa, r.periodeRaa, r.ikkeGods]);
+
+/** Står ejerforholdet, som siden viser det? Databasen kontrollerer det ikke. Kaster, når det ikke kan læses. */
+export async function gentjekEjerforhold(vist: PersonRelation): Promise<'uaendret' | 'aendret'> {
+  const nu = (await fetchPersonRelationer(vist.personId, { redaktion: true })).find((r) => r.relationId === vist.relationId);
+  return nu && ejerforholdAftryk(nu) === ejerforholdAftryk(vist) ? 'uaendret' : 'aendret';
+}
+
 /** Står faktaene stadig med det sted, og er de stadig uden præcisering? Til stedflytningen: databasen får ikke det gamle sted med. */
 export async function gentjekSted(maal: { personId: string; factId: string; stedId: number }[]): Promise<'uaendret' | 'aendret'> {
   const ids = [...new Set(maal.map((m) => m.personId))];

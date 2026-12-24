@@ -172,6 +172,9 @@ def fuldt_saet(tilstand: str, mappe: Path) -> list[tuple]:
     ud.append((f"{tilstand} db-verify", [psql_kald("tests/sql/run-db-verify-disposable.sql")], tilstand, mappe))
     ud.append((f"{tilstand} udvælgere", [psql_kald("tests/sql/import-kontrol/udvaelg-opsaet.sql"),
                                        ["env", "PGDATABASE={base}", sys.executable, "tests/sql/test-import-udvaelg.py"]], tilstand, mappe))
+    if tilstand == "efter":   # de ældre regler findes kun med udkastet
+        ud.append(("efter klassiske udvælgere", [psql_kald("tests/sql/import-kontrol/klassisk-udvaelg-opsaet.sql"),
+                                                ["env", "PGDATABASE={base}", sys.executable, "tests/sql/test-ny-udgave-udvaelg.py"]], tilstand, mappe))
     return ud
 
 

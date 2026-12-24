@@ -14,6 +14,17 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   første importer er på plads, og et nyt udtræk med Claude, hvis det nuværende ikke kan bindes til importens klausuler.
 - **Kræver stadig særskilt ja:** DDL, profil og kilderække i prod, og selve importen.
 
+## BESLUTTET: redaktørens egne oplysninger kan erstattes, og embeder kan rettes, uden at bogens påstande røres (#552 etape 2b, 2026-12-24)
+
+> Udmønter reglerne fra 22/12 (»redaktionen bygges om efter arbejdet«). Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
+> I prod siden 24/12, se §114 i [databasens historik](database-historik.md).
+
+- **Egen oplysning:** `red_edit_oplysning` med `p_erstat_egen` sletter redaktørens egen valgte påstand og lægger den nye i ét ændringssæt, som kan
+  fortrydes. Er den gamle mærket som en bogs egne ord (`citation.kvalitet = 'primær'`), bliver den stående, og formularen siger det på forhånd.
+- **Embede:** `red_ret_embede` lægger en ny påstand med kopi af kildehenvisningen og flytter konklusionen. Den gamle påstand bliver stående, så
+  redaktøren kan se »Før rettelsen stod der: …« ved »Ret«. Organisationen vises ikke dér: den står på relationen og ikke i påstanden.
+- Bogens påstande røres aldrig ad de to veje (invariant 1).
+
 ## BESLUTTET: Ahlefeldt-stamtavlen i DAA 1929 må læses af Claude og undersøges som mulig kommende slægt (2026-12-24)
 
 > En forundersøgelse efter samme metode som Bardenfleth (2026-12-02 og 2026-12-22). Ingen import og ingen databaseændring.

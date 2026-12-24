@@ -1,16 +1,17 @@
 // »Stedet er forkert« (#552): flytter det sted, linjen viser, for hver udgaves faktum, der peger på det, i ét kald
 // (red_flyt_fakta_sted). Holdes en udgave ude, bliver den stående. Ingen kilde: stedet er en kobling, ikke en påstand.
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { kanFortrydesTekst, type StedMaal } from '@daa/core';
 import { STEDER_HREF, StedOgNavneform, type StedValg } from '../../components/SkiftStedDialog';
-import { useMeldGemt, useUgemt } from '../../data/ugemt';
+import { useUgemt } from '../../data/ugemt';
 import { LoggetUdFejl } from '../../data/handling';
 import { oversaetFejl } from '../../data/redaktionWrite';
 import { T } from '../../theme';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
-import { gentjekSted, type Samlet } from '../samletData';
+import { gentjekSted } from '../samletData';
 import { KNAP, LINK, NOTE } from '../udseende';
 import { aendretImens } from './beskeder';
+import { useGem } from './useGem';
 
 /** Grunden, når linjen intet sted har at rette. */
 export function stedLukket({ linje, samlet }: SvarProps): string | null {
@@ -67,8 +68,8 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
   }
   const harPraecisering = (m: StedMaal) => m.harDetalje || fundne.current.has(m.factId);
   const [nulstillet, setNulstillet] = useState(0); // vælger og navneform starter forfra
-  const [gemmer, setGemmer] = useState(false);
-  const gemmerRef = useRef(false); // to klik kan nå frem, før knappen er tegnet om
+  const g = useGem(samlet);
+  const { fejl, setFejl, gemmer, monteret } = g;
 
   // Sidens egne data kan kende en præcisering, før opslaget har svaret; de kan aldrig ophæve opslagets.
   const fraOpslag = typeof valg?.praecisering === 'string' && valg.praecisering !== 'fejl';
@@ -76,12 +77,9 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
   const klar = !ukendt && valg !== null && valg.noegle === factIds.join(',') && valg.klar && !praeciseret;
   const antalPraeciserede = valgte.filter(harPraecisering).length;
   const restKanFlyttes = praeciseret && antalPraeciserede > 0 && antalPraeciserede < valgte.length;
-  const [aendret, setAendret] = useState<{ foer: Samlet } | null>(null); // fundet lige før »Gem«
-  const [fejl, setFejl] = useState<string | null>(null);
 
   const skrevet = [valg?.til?.navn, valg?.navneform].filter(Boolean).join(' · ');
   const [noegle] = useState(() => `samlet:${linje.stedMaal[0]?.factId}:forkert-sted`);
-  const meldGemt = useMeldGemt();
   useUgemt({
     noegle, navn: `Sted for ${navn.toLocaleLowerCase('da-DK')}`,
     tekst: [skrevet, ...maal.filter((m) => udeladt.has(m.factId)).map((m) => `uden ${udgaveNavn(m)}`)].filter(Boolean).join(' · '),
@@ -89,14 +87,10 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
     nulstil: () => { setUdeladt(new Set()); setValg(null); setNulstillet((n) => n + 1); },
   });
 
-  // Et svar, der kommer efter at formularen er forladt, må ikke lukke den, der er åbnet imens.
-  const monteret = useRef(true);
-  useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
-
   async function gem() {
-    if (!klar || !valg.til || gemmerRef.current) return;
-    gemmerRef.current = true; setGemmer(true); setFejl(null); setAendret(null);
-    try {
+    const til = valg?.til;
+    if (!klar || !til) return;
+    await g.koer(async () => {
       let status: 'uaendret' | 'aendret';
       try {
         status = await gentjekSted(valgte);
@@ -105,19 +99,14 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
         return;
       }
       if (!monteret.current) return; // forladt imens: så skal intet gemmes
-      if (status === 'aendret') { setAendret({ foer: samlet }); genhent(); return; }
+      if (status === 'aendret') { g.erAendret(); genhent(); return; }
       const gemt = await kontrakt.gem({
-        art: 'flytFaktaSted', subjektType: 'place', subjektId: valg.til.id,
-        payload: { factIds, tilId: valg.til.id, navneform: valg.navneform, detalje: null },
+        art: 'flytFaktaSted', subjektType: 'place', subjektId: til.id,
+        payload: { factIds, tilId: til.id, navneform: valg.navneform, detalje: null },
       }, 'Skift sted', { personId: valgte[0].personId });
       if (!gemt || gemt.dryRun) return; // fejlen er vist af arbejdsbordet; i øvetilstand er intet gemt
-      // Svarede gemmet et ventende spørgsmål, er redaktøren på vej et andet sted hen, og intet skal lukkes.
-      if (monteret.current && !meldGemt(noegle)) await onGemt();
-    } catch (e) {
-      setFejl(e instanceof LoggetUdFejl ? e.message : oversaetFejl(String((e as Error)?.message ?? e)));
-    } finally {
-      gemmerRef.current = false; setGemmer(false);
-    }
+      await g.luk(noegle, onGemt);
+    }, (e) => setFejl(e instanceof LoggetUdFejl ? e.message : oversaetFejl(String((e as Error)?.message ?? e))));
   }
 
   const annuller = <button type="button" onClick={() => kontrakt.forladSikkert(onLuk)} style={KNAP}>Annullér</button>;
@@ -125,15 +114,15 @@ export function StedForkert({ linje, samlet, kontrakt, navn, alt, vistUdgave, ge
 
   // Et andet forkert sted forlader det valgte.
   const skiftSted = (stedId: number) => kontrakt.forladSikkert(() => {
-    setForkert(paaStedet(stedId)); setUdeladt(new Set()); setValg(null); setAendret(null); setFejl(null);
+    setForkert(paaStedet(stedId)); setUdeladt(new Set()); setValg(null); g.nulstil();
   });
   const hentIgen = ukendt && (
     <p role="alert" style={{ ...NOTE, margin: '10px 0 0', color: T.danger }}>
       Stederne kunne ikke hentes. <button type="button" aria-disabled={henter} onClick={() => { if (!henter) genhent(); }} style={KNAP}>{henter ? 'Henter…' : 'Prøv igen'}</button>
     </p>
   );
-  const aendretBesked = (aendret || aendretMaal) && (
-    <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(genhentFejl, aendret?.foer === samlet)}</p>
+  const aendretBesked = (g.aendret || aendretMaal) && (
+    <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(genhentFejl, g.venter)}</p>
   );
   const stedValg = muligheder.length > 1 && (
     <fieldset disabled={gemmer} style={{ border: 0, margin: '10px 0 0', padding: 0 }}>

@@ -33,11 +33,12 @@ sys.path.insert(0, str(HER.parents[3] / "tools" / "afgoerelsespakke"))
 
 import foraeldre_par  # noqa: E402
 from afgoerelsespakke import (  # noqa: E402
-    ARTER, PLACERING_HOLD_TILBAGE, PLACERING_PAR_FORKERT, afgoerelse_noegle_tekst, replay)
+    ARTER, PLACERING_HOLD_TILBAGE, PLACERING_PAR_FORKERT, afgoerelse_noegle_tekst, input_sha256, replay)
 
 ANTAL_AFVIGER = "antal_afviger"
 #: uparret-grundene, hvor hele klausulen er afvist, og alle dens fundne børn derfor er afvigere.
-KLAUSUL_AFVIGERE = (ANTAL_AFVIGER, "interval_hul", "slaegtled_uenig", "sektion_uenig")
+KLAUSUL_AFVIGERE = (ANTAL_AFVIGER, "interval_hul", "slaegtled_uenig", "sektion_uenig",
+                    foraeldre_par.HENVISNING_ULAEST, foraeldre_par.UDEN_FORAELDER, foraeldre_par.TO_FORAELDRE)
 PLACERING_KLASSE = "record_placement"
 
 
@@ -192,7 +193,7 @@ def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_
     testen); par_forkert: kun den afgjorte afvigelse lukkes (parret med forælderen fra netop de klausuler eller det
     navn, eller barnets plads i netop den klausul); barnets andre afvigelser, også fra en anden klausul fra samme
     forælder, står stadig. En afgørelse uden en aktuel afvigelse at passe til er forældet og
-    står i ``forældede_afgoerelser`` (den stille forsvinder ikke). Hver afviger har ``par_kilde`` og den
+    står i ``forældede_afgoerelser`` (den stille forsvinder ikke; de tilbageholdte også i ``forældede_hold_tilbage``). Hver afviger har ``par_kilde`` og den
     ``input_sha256``, en afgørelse skal bære. Resultatet har desuden ``hold_tilbage`` og ``par_forkert`` (afgjorte
     records) og ``uparret``-tællinger.
     """
@@ -208,7 +209,7 @@ def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_
     for a in uafgjort:
         pr_record.setdefault(a["record_key"], {})[a["input_sha256"]] = a
     profiler = {p["profile_id"]: p["profile_sha256"] for p in pakke["profiles"]}
-    gyldige, forældede = [], []
+    gyldige, forældede, forældede_hold = [], [], set()
     # Hver afgørelse afspilles for sig mod sin records afvigelser: aktuel er den afvigelse, den passer til (ellers en
     # anden af recordens, eller ingen), så replay afgør gyldig/forældet på input og profil som for andre afgørelser.
     for afg in pakke["afgoerelser"]:
@@ -220,6 +221,8 @@ def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_
         gyldige += [(a, shaer[a["input_sha256"]]) for a in afspilning.gyldige
                     if a["noegle"].get("klasse") == PLACERING_KLASSE]
         forældede += afspilning.forældede
+        if afspilning.forældede and afg["valg"] == PLACERING_HOLD_TILBAGE:
+            forældede_hold.add(rk)
     i_s4 = set(grundlag)
     holdt = {a["noegle"]["record_key"] for a, _ in gyldige
              if a["valg"] == PLACERING_HOLD_TILBAGE and a["noegle"]["record_key"] in i_s4}
@@ -230,12 +233,63 @@ def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_
     res["hold_tilbage"] = sorted(holdt)
     res["par_forkert"] = sorted({b for b, _, _, _ in forkert} & i_s4)
     res["forældede_afgoerelser"] = sorted({a["noegle"]["record_key"] for a in forældede})
+    res["forældede_hold_tilbage"] = sorted(forældede_hold)
     res["uparret"] = _tael(udledt["uparret"])
     return res, udledt, holdt, forkert
 
 
 class ParEksportFejl(Exception):
     """B14-eksporten kan ikke bygges (fx en klausuls forekomst uden occurrence_key)."""
+
+
+#: Et erklæret par (kun flokformen): redaktørens svar på, hvem en posts forælder er, når bogens henvisning ikke siger det. Afgørelsens nøgle er
+#: {record_key: barnet, klasse: record_placement, praedikat: ERKLAERET}, og valget er {foraelder, konfidens, klausuler: [[fra, til], ...]},
+#: hvor klausulerne er tegnspænd i forælderens egen tekst.
+ERKLAERET = "foraelder"
+PAR_KONFIDENS = ("sikker", "sandsynlig", "formodet")
+MAKS_KLAUSULER = 20   #: som private.foraeldre_par_vaerdi_ok
+
+
+def er_erklaering(afgoerelse: dict) -> bool:
+    return afgoerelse["noegle"].get("praedikat") == ERKLAERET
+
+
+def erklaering_input_sha256(barn: str, foraelder: str, tekst_sha256: str) -> str:
+    """Svaret er bundet til parret og til forælderens tekst: ændres den, passer spændene måske ikke længere."""
+    return input_sha256("kort", {"art": ERKLAERET, "barn": barn, "foraelder": foraelder, "tekst_sha256": tekst_sha256})
+
+
+def _erklaeret(afgoerelse: dict, records: dict) -> dict:
+    def krav(ok, hvorfor: str) -> None:
+        if not ok:
+            raise ParEksportFejl(f"ERKLAERET_PAR_UGYLDIG: {hvorfor}")
+    barn, valg = afgoerelse["noegle"].get("record_key"), afgoerelse["valg"]
+    krav(afgoerelse["art"] == "kort" and set(afgoerelse["noegle"]) == {"record_key", "klasse", "praedikat"}, "nøglen")
+    krav(isinstance(valg, dict) and set(valg) == {"foraelder", "konfidens", "klausuler"}, "valgets felter")
+    f = valg["foraelder"]
+    krav(barn in records and isinstance(f, str) and f in records and f != barn, "barnet eller forælderen er ikke en post i importen")
+    krav(valg["konfidens"] in PAR_KONFIDENS, "konfidens")
+    tekst, spaend = records[f], valg["klausuler"]
+    krav(isinstance(spaend, list) and 1 <= len(spaend) <= MAKS_KLAUSULER, f"1-{MAKS_KLAUSULER} klausuler")
+    krav(all(isinstance(s, list) and len(s) == 2 and all(type(x) is int for x in s) and 0 <= s[0] < s[1] <= tekst["laengde"] for s in spaend)
+         and len({tuple(s) for s in spaend}) == len(spaend), "klausulens tegnspænd")
+    if afgoerelse["input_sha256"] != erklaering_input_sha256(barn, f, tekst["tekst_sha256"]):
+        raise ParEksportFejl("ERKLAERET_PAR_FORAELDET: svaret gælder et andet par eller en anden tekst")
+    ref = {"form": foraeldre_par.FLOK, "count": None, "sex": None, "uncertain": valg["konfidens"] == "formodet", "gen_local": None,
+           "gen_through": None, "section": None, "nr_from": None, "nr_to": None}
+    return {"foraelder": f, "konfidens": valg["konfidens"], "klausuler": [
+        {"occurrence_id": tekst["occurrence_id"], "char_from": a, "char_to": b, "ref": ref} for a, b in sorted(spaend)]}
+
+
+def krydstjek_data(eksport: dict, pakke: dict) -> "tuple[dict, dict]":
+    """(det, parrene udledes af, afgørelsesfilen uden de erklærede par). Uden flokformen er begge som før."""
+    data = {"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}
+    if eksport.get("form") != foraeldre_par.FLOK:
+        return data, pakke
+    records = {r["record_key"]: r for r in eksport["records"]}
+    erklaerede = {a["noegle"]["record_key"]: _erklaeret(a, records) for a in pakke["afgoerelser"] if er_erklaering(a)}
+    return ({**data, "form": foraeldre_par.FLOK, "erklaerede": erklaerede},
+            {**pakke, "afgoerelser": [a for a in pakke["afgoerelser"] if not er_erklaering(a)]})
 
 
 def foraeldre_par_dispositioner(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, *, occurrence_noegler: dict,

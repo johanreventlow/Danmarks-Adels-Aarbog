@@ -76,13 +76,11 @@ def test_springer_over_naar_vielse_mangler_familievalg():
     assert bim.byg_family_create(_element(har_familie_valg=False), None, PROFIL) is None
 
 
-def test_klyngebarn_giver_kort_i_stedet_for_et_element_serveren_afviser():
-    """Fund 11: et barn, hvis person ikke er oprettet af barnets egen post (identity_rule), afvises af serveren
-    (FAMILY_CREATE_BARN_PERSONA) og vælter hele familiebatchen; familien bliver et kort."""
+def test_klyngebarn_udelades_og_familien_skrives():
+    """Et barn, hvis person ikke er oprettet af barnets egen post (identity_rule), afvises af serveren (FAMILY_CREATE_BARN_PERSONA). Før gav det
+    kortet `klyngebarn` for hele familien, efter at godkendelsen var låst; koordinatorens afgørelse 23/12 (B37m rettet): barnet udelades og
+    står i kædens opgaver, og søskende og familie skrives."""
     born = [_barn(), _barn("rygrad:b-2/1", "rygrad:b-2", fra_egen_post=False)]
-    assert bim.byg_family_create(_element(born=born), None, PROFIL) == {"kort": "klyngebarn"}
-    # et barn, der alligevel ikke kommer med, giver intet kort
-    born = [_barn(), _barn("rygrad:b-2/1", "rygrad:b-2", fra_egen_post=False, par=False)]
     assert [b["record_key"] for b in bim.byg_family_create(_element(born=born), None, PROFIL)["born"]] == ["rygrad:b-1/1"]
 
 
@@ -226,9 +224,23 @@ def test_eneste_aegteskab_uden_familie_giver_boern_i_eneforaelderfamilien():  # 
     assert p0["ordinal"] == 0 and len(p0["born"]) == 1
 
 
-def test_prod_person_giver_kort_for_hele_familien():
-    assert bim.byg_family_create(_element(foraelder_egen=False), None, PROFIL) == {"kort": "prod_person"}
-    assert bim.byg_family_create(_element(born=[_barn(), _barn("rygrad:b-2/1", "rygrad:b-2", egen=False)]), None, PROFIL) == {"kort": "prod_person"}
+def test_hovedperson_der_findes_i_forvejen_springer_familien_over():
+    """Koordinatorens afgørelse 23/12 (B37m rettet): importen skriver intet på en prod-person, så familien udelades og står i kædens opgaver.
+    Et kort ville stoppe S8, efter at godkendelsen er låst, og intet svar kunne lukke det."""
+    for e in (_element(foraelder_egen=False), _enlig(foraelder_egen=False, born=[_barn()]), _element(foraelder_egen=False, aegtefaelle_fremmed=True)):
+        assert bim.byg_family_create(e, None, PROFIL) is None
+
+
+def test_barn_der_findes_i_forvejen_udelades_og_soeskende_skrives():
+    fremmed = _barn("rygrad:b-2/1", "rygrad:b-2", egen=False, fra_egen_post=False)
+    assert [b["record_key"] for b in bim.byg_family_create(_element(born=[_barn(), fremmed]), None, PROFIL)["born"]] == ["rygrad:b-1/1"]
+    # det eneste barn: vielsesfamilien skrives uden børn og klausul, og eneforælderfamilien slet ikke
+    p = bim.byg_family_create(_element(born=[fremmed]), None, PROFIL)
+    assert p["born"] == [] and p["boerneklausul"] is None
+    assert bim.byg_family_create(_enlig(born=[fremmed]), None, PROFIL) is None
+
+
+def test_skjult_aegtefaelle_er_stadig_et_kort():   # fail-closed: kæden afviser svaret, før tillægget fryses (KAEDE_MAALPERSON_SKJULT)
     assert bim.byg_family_create(_element(aegtefaelle_fremmed=True), None, PROFIL) == {"kort": "prod_person"}
 
 
