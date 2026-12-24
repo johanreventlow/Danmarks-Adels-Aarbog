@@ -32,7 +32,7 @@ def miljoe_i_test(tmp_path, **aendringer):
         "PGHOST": str(tmp_path / "socket"), "PGDATABASE": "proevebase", "PGUSER": "proevebruger",
         "PGPASSWORD": "opdigtet-kode", "SUPABASE_URL": "http://127.0.0.1:54999",
         "SUPABASE_SERVICE_ROLE": "opdigtet-noegle", "SFTP_HOST": "127.0.0.1",
-        "SFTP_USER": "opdigtet-sftpbruger", "SFTP_DIR": "backup", "SFTP_KEY": str(tmp_path / "ssh-noegle"),
+        "SFTP_USER": "opdigtet-sftpbruger", "SFTP_DIR": str(tmp_path / "backup"), "SFTP_KEY": str(tmp_path / "ssh-noegle"),
         "SIKKERHEDSKOPI_AGE_NOEGLE": str(tmp_path / "age.key"), "SIKKERHEDSKOPI_AGE_MODTAGER": "age1opdigtet",
     }
     e.update(aendringer)
@@ -74,7 +74,7 @@ def test_laeser_testmiljoet(tmp_path):
     assert m.test and m.rod == tmp_path / "rod"
     assert m.pg["PGHOST"] == str(tmp_path / "socket") and m.pg["PGDATABASE"] == "proevebase"
     assert m.storage_url == "http://127.0.0.1:54999" and m.storage_noegle == "opdigtet-noegle"
-    assert m.sftp == miljoe.Sftp("127.0.0.1", "opdigtet-sftpbruger", 2222, "backup",
+    assert m.sftp == miljoe.Sftp("127.0.0.1", "opdigtet-sftpbruger", 2222, str(tmp_path / "backup"),
                                  tmp_path / "hjem" / "n")
     assert m.age_noeglefil == tmp_path / "age.key"
 
@@ -127,7 +127,7 @@ def test_uden_home_stoppes_der(tmp_path):
     assert kode({}) == "HOME"
 
 
-STIER = ["SIKKERHEDSKOPI_ROD", "SIKKERHEDSKOPI_AGE_NOEGLE", "SFTP_KEY"]
+STIER = ["SIKKERHEDSKOPI_ROD", "SIKKERHEDSKOPI_AGE_NOEGLE", "SFTP_KEY", "SFTP_DIR"]
 
 
 @pytest.mark.parametrize("navn", STIER)
@@ -288,6 +288,25 @@ def test_brugeren_maa_naevne_projektet(tmp_path):
 ])
 def test_forkert_projekt_afvises(tmp_path, felter, forventet):
     assert kode(prod_hjem(tmp_path, renviron(**felter))) == forventet
+
+
+@pytest.mark.parametrize("felt", ["HOST", "PORT", "USER", "DB"])
+@pytest.mark.parametrize("tegn", [",", " ", "\t", "/", "\\", "="])
+def test_kun_en_vaert_og_ingen_forbindelsesstreng(tmp_path, felt, tegn):
+    """libpq læser en værtsliste og en forbindelsesstreng; begge kunne pege på et andet projekt."""
+    vaerdi = f"db.andet.example{tegn}db.{PROD_ID}.supabase.co"
+    with pytest.raises(Fejl) as fanget:
+        laes(prod_hjem(tmp_path, renviron(**{felt: vaerdi})))
+    assert fanget.value.kode == "FORBINDELSE" and f"SUPABASE_{felt}" in str(fanget.value)
+    assert "andet" not in str(fanget.value)
+
+
+def test_kun_kendte_navne_arves(tmp_path):
+    e = prod_hjem(tmp_path)
+    kendte = {"PATH": "/usr/bin", "USER": "u", "LOGNAME": "u", "TMPDIR": "/t", "SSH_AUTH_SOCK": "/s", "LANG": "x",
+              "LC_ALL": "C", "LC_CTYPE": "UTF-8"}
+    e |= kendte | {"DATABASE_URL": "hemmelig", "GITHUB_TOKEN": "hemmelig", "DYLD_INSERT_LIBRARIES": "/x", "path": "/y"}
+    assert laes(e).arv == {"HOME": e["HOME"], **kendte}
 
 
 def test_manglende_port_bliver_5432(tmp_path):

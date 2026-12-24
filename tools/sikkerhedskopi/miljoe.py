@@ -21,16 +21,22 @@ PROD_URL = f"https://{PROD_ID}.supabase.co"
 # Supabases offentlige rodcertifikat (prod-ca-2021, udløber 26/4 2031); ingen hemmelighed.
 CA_FIL = Path(__file__).resolve().parent / "supabase-ca.crt"
 CA_SHA256 = "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7"
+# Det eneste, programmerne arver. PG-værdierne kommer kun med til psql og pg_dump, se barnemiljoe().
+ARVES = ("HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "SSH_AUTH_SOCK", "LANG")
 PG_NAVNE = ("PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE")
 
 
 class Fejl(Exception):
-    """Et stop med en kode. Teksten må aldrig rumme hemmeligheder, Storage-stier eller URL'er."""
+    """Et stop med en kode. Teksten må aldrig rumme hemmeligheder, Storage-stier eller URL'er.
 
-    def __init__(self, kode: str, tekst: str):
+    `varig`: et nyt forsøg om lidt hjælper ikke (login, certifikat, ukendt vært, forkert ur).
+    """
+
+    def __init__(self, kode: str, tekst: str, varig: bool = False):
         super().__init__(f"{kode}: {tekst}")
         self.kode = kode
         self.tekst = tekst
+        self.varig = varig
 
 
 @dataclass(frozen=True)
@@ -54,7 +60,7 @@ class Miljoe:
     storage_noegle: str
     sftp: Sftp
     age_noeglefil: Path
-    arv: dict[str, str] = field(default_factory=dict)  # det arvede miljø uden forbindelsesværdier
+    arv: dict[str, str] = field(default_factory=dict)  # det, programmerne arver: ARVES og LC_*
     age_modtager: str | None = None  # kun i testtilstand: den offentlige nøgle, der skal bruges
 
     def __repr__(self) -> str:
@@ -101,13 +107,6 @@ def _sftp(v: Mapping[str, str], hjem: str) -> Sftp:
     if not re.fullmatch(r"[0-9]{1,5}", port):
         raise Fejl("SFTP_OPSAETNING", "SFTP_PORT er ikke et portnummer")
     return Sftp(v["SFTP_HOST"], v["SFTP_USER"], int(port), v["SFTP_DIR"], Path(noegle))
-
-
-def _database(pg: dict[str, str]) -> dict[str, str]:
-    # En forbindelsesstreng som databasenavn kunne pege et andet sted hen.
-    if "=" in pg["PGDATABASE"] or "://" in pg["PGDATABASE"]:
-        raise Fejl("FORBINDELSE", "databasenavnet er en forbindelsesstreng")
-    return pg
 
 
 def _noegle(vaerdi: str | None) -> str:
@@ -175,7 +174,8 @@ def _test(e: Mapping[str, str], arv: dict[str, str], kun_kopier: bool) -> Miljoe
         raise Fejl("IKKE_LOKAL", "SFTP_HOST skal være 127.0.0.1")
     rod, age = Path(e["SIKKERHEDSKOPI_ROD"]), Path(e["SIKKERHEDSKOPI_AGE_NOEGLE"])
     _uden_for_private(
-        {"SIKKERHEDSKOPI_ROD": rod, "SIKKERHEDSKOPI_AGE_NOEGLE": age, "SFTP_KEY": sftp.noegle}, e["HOME"])
+        {"SIKKERHEDSKOPI_ROD": rod, "SIKKERHEDSKOPI_AGE_NOEGLE": age, "SFTP_KEY": sftp.noegle,
+         "SFTP_DIR": Path(sftp.mappe)}, e["HOME"])  # testens sftp-server arbejder direkte på Mac'ens filer
     return Miljoe(
         rod=rod, test=True, pg={n: e[n] for n in PG_NAVNE if e.get(n)},
         storage_url=url.rstrip("/"), storage_noegle="" if kun_kopier else _noegle(e.get("SUPABASE_SERVICE_ROLE")),
@@ -190,6 +190,10 @@ def _database_og_storage(hjem: str) -> tuple[dict[str, str], str]:
     for navn in ("SUPABASE_HOST", "SUPABASE_USER", "SUPABASE_PASSWORD"):
         if not r.get(navn):
             raise Fejl("FORBINDELSE", f"{navn} mangler i .Renviron")
+    # libpq læser en værtsliste (a,b), en socket-mappe og en forbindelsesstreng; de kunne pege et andet sted hen.
+    for navn in ("SUPABASE_HOST", "SUPABASE_PORT", "SUPABASE_USER", "SUPABASE_DB"):
+        if re.search(r"[,\s/\\=]", r.get(navn, "")):
+            raise Fejl("FORBINDELSE", f"{navn} i .Renviron rummer et tegn, der ikke må være der")
     if PROD_ID not in r["SUPABASE_USER"] and PROD_ID not in r["SUPABASE_HOST"]:
         raise Fejl("FORKERT_PROJEKT", "forbindelsen nævner ikke prods projekt-id")
     if (r.get("SUPABASE_PORT") or "5432") != "5432":
@@ -203,7 +207,7 @@ def _database_og_storage(hjem: str) -> tuple[dict[str, str], str]:
         "PGSSLMODE": "verify-full", "PGSSLROOTCERT": _certifikat(),
         "PGCONNECT_TIMEOUT": "20", "PGGSSENCMODE": "disable",
     }
-    return _database(pg), _noegle(r.get("SUPABASE_SERVICE_ROLE"))
+    return pg, _noegle(r.get("SUPABASE_SERVICE_ROLE"))
 
 
 def _prod(hjem: str, arv: dict[str, str], kun_kopier: bool) -> Miljoe:
@@ -223,7 +227,7 @@ def laes(environ: Mapping[str, str], kun_kopier: bool = False) -> Miljoe:
     hjem = environ.get("HOME")
     if not hjem:
         raise Fejl("HOME", "HOME er ikke sat")
-    arv = {k: v for k, v in environ.items() if not k.startswith(("PG", "SUPABASE_", "SFTP_"))}
+    arv = {k: v for k, v in environ.items() if k in ARVES or k.startswith("LC_")}
     flag, rod = environ.get("SIKKERHEDSKOPI_TEST"), environ.get("SIKKERHEDSKOPI_ROD")
     if flag is not None or rod is not None:  # et sat, men tomt flag må aldrig give prod
         if flag != "1" or not rod:
