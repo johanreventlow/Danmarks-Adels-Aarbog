@@ -433,7 +433,9 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
         url.searchParams, new Set(['fact.subjekt_type', 'fact.subjekt_id']))
       : raekker ? filtrer(raekker, url.searchParams) : null;
     if (!udvalgt) return afvis(route, mock.ukendte, `læsning ${sti}?${url.searchParams.toString()}`);
-    return svar(route, udvalgt);
+    // Kildeopslaget (#552) indlejrer påstandens citationer, som PostgREST gør.
+    const medCitationer = sti === 'assertion' && url.searchParams.get('select')?.includes('citation(');
+    return svar(route, medCitationer ? udvalgt.map((a) => ({ ...a, citation: mock.tabeller.citation.filter((c) => c.assertion_id === a.id) })) : udvalgt);
   });
   return mock;
 }

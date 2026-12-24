@@ -3,7 +3,7 @@
 import {
   buildModel, byggUdgaveFakta, SLUKKET_ENIGHED, type PublicPersonFactRow, type RawLineageContext,
 } from '@daa/core';
-import { byggFaktaInput, FAKTA_BID, hentFaktaRaekker, hentFritekstKilde, hentPersonFakta } from '../personFakta';
+import { byggFaktaInput, FAKTA_BID, hentFaktaRaekker, hentEgneKilder, hentPersonFakta } from '../personFakta';
 import { byggPersonUdgave } from '../personUdgave';
 import type { Model, RawExtId, RawSource } from '../types';
 import { byggUdgaveLag } from '../udgaveLag';
@@ -22,6 +22,7 @@ const db = { persons: [{ id: '446', name: 'A', born: 1900, died: null, years: '1
 const model: Model = { ...buildModel(db), ...byggUdgaveLag({ extIds, sources, lineageRows, schemeRows }, { '1337': '446' }) };
 const mergedFrom = [{ personId: '1337' }] as never;
 
+const INGEN = { fritekstKilde: {}, egneUdenKilde: new Set<string>(), fejlet: false };
 let next = 1;
 const row = (o: Partial<PublicPersonFactRow>): PublicPersonFactRow => {
   const id = next++;
@@ -41,13 +42,21 @@ const ROWS: PublicPersonFactRow[] = [
   row({ faktatype: 'titel', vaerdi_tekst: 'Kammerherre', date_raw: null, source_id: null, source_label: null }),
 ];
 
-type Kald = { rpc: number[][]; citation: number[][]; factSelect?: string };
+type Kald = { rpc: number[][]; assertion: number[][]; assertionSelect?: string; factSelect?: string };
 type FakeOpts = {
-  rpc?: 'fejl' | 'kast' | PublicPersonFactRow[]; citation?: 'fejl' | unknown[];
+  rpc?: 'fejl' | 'kast' | PublicPersonFactRow[]; assertion?: 'fejl' | 'kast' | 'ikke en liste' | unknown[];
+  fejlFraKald?: number; // assertion fejler fra og med dette kald (bidderne)
   fact?: 'fejl' | 'kast' | 'udenNot' | unknown[]; detalje?: 'fejl' | unknown[]; place?: 'fejl' | 'kast' | unknown[];
 };
+const egen = (id: number, citation: unknown[] = []) => ({ id, uforanderlig: false, citation });
+const importeret = (id: number, citation: unknown[] = []) => ({ id, uforanderlig: true, citation });
+const note = (citat_tekst: string | null, source_id: number | null = null) => ({ citat_tekst, source_id });
+// En påstand uden kilde og bogpost.
+const udenKilde = (assertion_id: number, o: Partial<PublicPersonFactRow> = {}) =>
+  row({ assertion_id, faktatype: 'titel', vaerdi_tekst: 'x', date_raw: null, source_id: null, source_label: null, ...o });
+
 function fakeSb(o: FakeOpts = {}) {
-  const kald: Kald = { rpc: [], citation: [] };
+  const kald: Kald = { rpc: [], assertion: [] };
   const sb = {
     rpc: async (navn: string, args: { p_person_ids: number[] }) => {
       expect(navn).toBe('public_person_facts');
@@ -91,14 +100,15 @@ function fakeSb(o: FakeOpts = {}) {
         };
         return p;
       }
-      expect(tabel).toBe('citation');
+      expect(tabel).toBe('assertion');
       const b: Record<string, unknown> = {
-        select: () => b,
-        is: () => b,
+        select: (s: string) => { kald.assertionSelect = s; return b; },
         in: async (_k: string, ids: number[]) => {
-          kald.citation.push(ids);
-          if (o.citation === 'fejl') return { data: null, error: { message: 'nej' } };
-          return { data: o.citation ?? ids.map((id) => ({ assertion_id: id, citat_tekst: 'Rigsarkivet, kammerherreudnævnelse' })), error: null };
+          kald.assertion.push(ids);
+          if (o.assertion === 'kast') throw new Error('netfejl');
+          if (o.assertion === 'fejl' || (o.fejlFraKald && kald.assertion.length >= o.fejlFraKald)) return { data: null, error: { message: 'nej' } };
+          if (o.assertion === 'ikke en liste') return { data: null, error: null };
+          return { data: o.assertion ?? ids.map((id) => egen(id, [note('Rigsarkivet, kammerherreudnævnelse')])), error: null };
         },
       };
       return b;
@@ -123,6 +133,7 @@ describe('hentPersonFakta', () => {
     const web = (valgt: string | null) => byggUdgaveFakta({
       rows: ROWS, udgaver: model.udgaver ?? [], udgaveForPersonRaekke: model.udgaveForPersonRaekke ?? {},
       fritekstKilde: { [String(ROWS[4].assertion_id)]: ['Rigsarkivet, kammerherreudnævnelse'] }, slukketEnighed: SLUKKET_ENIGHED,
+      egneUdenKilde: new Set([String(ROWS[4].assertion_id)]),
     }, valgt);
     const basis = { bioVersions: [], fallbackBio: '', fallbackKilder: [], faktaInput: r.input };
     const ny = byggPersonUdgave(model, '446', { ...basis, valgtUdgaveId: null });
@@ -148,14 +159,6 @@ describe('hentPersonFakta', () => {
 
   test('ingen klient (offline) → fejl', async () => {
     expect(await hentPersonFakta(null, '446', mergedFrom, model)).toEqual({ input: null, fejl: true });
-  });
-
-  test('fritekstkilden er tolerant: en fejl giver {} og fakta står stadig', async () => {
-    const { sb } = fakeSb({ citation: 'fejl' });
-    expect(await hentFritekstKilde(sb, ROWS)).toEqual({});
-    const r = await hentPersonFakta(sb, '446', mergedFrom, model);
-    expect(r.fejl).toBe(false);
-    expect(r.input!.fritekstKilde).toEqual({});
   });
 
   describe('stedForFakta (#687)', () => {
@@ -209,18 +212,103 @@ describe('hentPersonFakta', () => {
   });
 
   test('byggFaktaInput har samme felter som på web', () => {
-    expect(byggFaktaInput(ROWS, model, {})).toEqual({
-      rows: ROWS, udgaver: model.udgaver, udgaveForPersonRaekke: model.udgaveForPersonRaekke, fritekstKilde: {}, slukketEnighed: SLUKKET_ENIGHED,
-    });
+    const felter = { rows: ROWS, udgaver: model.udgaver, udgaveForPersonRaekke: model.udgaveForPersonRaekke, fritekstKilde: {}, slukketEnighed: SLUKKET_ENIGHED };
+    expect(byggFaktaInput(ROWS, model, INGEN)).toStrictEqual({ ...felter, egneUdenKilde: new Set() });
+    expect(byggFaktaInput(ROWS, model, { ...INGEN, fejlet: true })).toStrictEqual({ ...felter, egneUdenKilde: new Set(), kildeopslagFejlet: true });
+  });
+});
+
+// #552 (spec 2026-12-23 §6.1): samme navne og svar som web's prøver (personDetail.udgaver.test.ts).
+describe('hentEgneKilder: hvem har skrevet en oplysning', () => {
+  const hent = async (rows: PublicPersonFactRow[], o: FakeOpts = {}) => {
+    const { sb, kald } = fakeSb(o);
+    return { kilder: await hentEgneKilder(sb, rows), kald };
+  };
+
+  test('uforanderlig_false_er_egen', async () => {
+    const { kilder, kald } = await hent(
+      [udenKilde(10), udenKilde(11, { source_id: 1 }), udenKilde(12, { record_ref: 'r1' })],
+      { assertion: [egen(10, [note('Redaktørens tekst'), note('  '), note(null), note('Note til redaktionen', 5)])] });
+    expect(kald.assertionSelect).toBe('id,uforanderlig,citation(citat_tekst,source_id)');
+    expect(kald.assertion).toEqual([[10]]);
+    expect(kilder).toEqual({ fritekstKilde: { '10': ['Redaktørens tekst'] }, egneUdenKilde: new Set(['10']), fejlet: false });
+  });
+
+  test('import_er_ikke_egen', async () => {
+    const { kilder } = await hent([udenKilde(10), udenKilde(11)],
+      { assertion: [importeret(10, [note('Importens tekst')]), { id: 11, uforanderlig: null, citation: null }] });
+    expect([...kilder.egneUdenKilde]).toEqual([]);
+    expect(kilder.fritekstKilde).toEqual({ '10': ['Importens tekst'] });
+  });
+
+  test('ikke_valgt_med', async () => {
+    const { kilder, kald } = await hent([udenKilde(10, { chosen: false }), udenKilde(11, { chosen: false })],
+      { assertion: [egen(10, [note('Kirkebogen')]), importeret(11, [note('Importens tekst')])] });
+    expect(kald.assertion).toEqual([[10, 11]]);
+    expect([...kilder.egneUdenKilde]).toEqual(['10']);
+    expect(kilder.fritekstKilde).toEqual({ '10': ['Kirkebogen'] });
+  });
+
+  test('ikke_valgt_navn_ikke_med', async () => {
+    const rows = [...['navn', 'fødenavn', 'tilnavn'].map((faktatype, i) => udenKilde(10 + i, { faktatype, chosen: false })),
+      udenKilde(20, { faktatype: 'navn' })];
+    const { kilder } = await hent(rows, { assertion: [10, 11, 12, 20].map((id) => egen(id, [note('Kirkebogen')])) });
+    expect(kilder.fritekstKilde).toEqual({ '20': ['Kirkebogen'] });
+    expect([...kilder.egneUdenKilde]).toEqual(['10', '11', '12', '20']);
+  });
+
+  test('paastand_uden_citation er stadig egen', async () => {
+    const { kilder } = await hent([udenKilde(10)], { assertion: [egen(10)] });
+    expect([...kilder.egneUdenKilde]).toEqual(['10']);
+    expect(kilder.fritekstKilde).toEqual({});
+  });
+
+  test('ingen_uden_kilde_intet_opslag', async () => {
+    const rows = [udenKilde(10, { source_id: 1 }), udenKilde(11, { record_ref: 'r1' }),
+      udenKilde(12, { faktatype: 'forældrefamilie' }), udenKilde(13, { faktatype: 'forældre_ukendt' })];
+    const { kilder, kald } = await hent(rows);
+    expect(kald.assertion).toEqual([]);
+    expect(kilder).toEqual({ fritekstKilde: {}, egneUdenKilde: new Set(), fejlet: false });
+  });
+
+  test.each(['fejl', 'kast', 'ikke en liste'] as const)('fejl_giver_flag, og fakta står stadig (%s)', async (art) => {
+    const { sb } = fakeSb({ assertion: art });
+    const r = await hentPersonFakta(sb, '446', mergedFrom, model);
+    expect(r.fejl).toBe(false);
+    expect(r.input!.rows).toHaveLength(ROWS.length);
+    expect(r.input!.fritekstKilde).toEqual({});
+    expect([...r.input!.egneUdenKilde!]).toEqual([]);
+    expect(r.input!.kildeopslagFejlet).toBe(true);
+  });
+
+  test('bidder: mange påstande deles, og fejler én, er hele opslaget fejlet', async () => {
+    const rows = Array.from({ length: 450 }, (_, i) => udenKilde(i + 1));
+    const alle = await hent(rows);
+    expect(alle.kald.assertion.map((b) => b.length)).toEqual([200, 200, 50]);
+    expect(alle.kilder.egneUdenKilde.size).toBe(450);
+    const fejlet = await hent(rows, { fejlFraKald: 2 });
+    expect(fejlet.kilder).toEqual({ fritekstKilde: {}, egneUdenKilde: new Set(), fejlet: true });
+  });
+
+  // Mobilen har ingen cache: et fejlet svar huskes ikke, så næste besøg spørger igen.
+  test('fejl_gemmes_ikke', async () => {
+    const o: FakeOpts = { assertion: 'fejl' };
+    const { sb, kald } = fakeSb(o);
+    expect((await hentPersonFakta(sb, '446', mergedFrom, model)).input!.kildeopslagFejlet).toBe(true);
+    o.assertion = undefined;
+    const igen = (await hentPersonFakta(sb, '446', mergedFrom, model)).input!;
+    expect('kildeopslagFejlet' in igen).toBe(false);
+    expect(igen.egneUdenKilde!.has(String(ROWS[4].assertion_id))).toBe(true);
+    expect(kald.assertion).toHaveLength(2);
   });
 });
 
 describe('udgavevælgeren (batch 7)', () => {
   const basis = { bioVersions: [], valgtUdgaveId: null, fallbackBio: '', fallbackKilder: [] };
   test('med fakta: udgaverne med fakta (som web)', () => {
-    const kun2018 = byggFaktaInput(ROWS.filter((r) => r.person_id === 446), model, {});
+    const kun2018 = byggFaktaInput(ROWS.filter((r) => r.person_id === 446), model, INGEN);
     expect(byggPersonUdgave(model, '446', { ...basis, faktaInput: kun2018 }).vaelger.chips.map((c) => c.label)).toEqual(['DAA 2018-20']);
-    expect(byggPersonUdgave(model, '446', { ...basis, faktaInput: byggFaktaInput(ROWS, model, {}) }).vaelger.chips.map((c) => c.label))
+    expect(byggPersonUdgave(model, '446', { ...basis, faktaInput: byggFaktaInput(ROWS, model, INGEN) }).vaelger.chips.map((c) => c.label))
       .toEqual(['DAA 2018-20', 'DAA 1939']);
   });
   test('før fakta er hentet (eller ved fejl): udgaverne med en bogpost', () => {

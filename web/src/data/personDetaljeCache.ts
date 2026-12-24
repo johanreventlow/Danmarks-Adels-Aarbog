@@ -9,7 +9,7 @@
 // Billederne (R38-23), embedernes og godsernes navne og kilderne (#622 trin 4) kan komme efter teksten: null i svaret og et løfte i
 // …Senere. De sættes ind i den gemte post, når de lander, i hvilken orden det end sker.
 //
-// Kun hele resultater gemmes: et resultat med fejlede fakta, steder, navne eller billeder gives videre, men gemmes ikke, så næste
+// Kun hele resultater gemmes: et resultat med fejlede fakta, kildeopslag, steder, navne eller billeder gives videre, men gemmes ikke, så næste
 // besøg prøver igen. Fejlede kilder hentes igen for sig. En detalje er højst LEVETID_MS gammel: billedernes signerede adresser har mindst 5 min tilbage, når de
 // udleveres (media.ts), og <SignedImg> fornyer en udløbet adresse. ryd() glemmer alt, også svar, der er på vej; siden
 // kalder den, når modellen ryddes eller hentes forfra, og når brugeren skifter (Folgesvend). »Prøv igen« behøver den
@@ -103,7 +103,7 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
       const gemKilder = (k: Kilder | null | undefined) => { if (ogKilder && k) gem(kildeFaerdige, n, { kilder: k, tid: nu() }); };
       gemKilder(d.sources);
       let post: Post | null = null;
-      if (!d.factsError && !d.stederUkendt && !d.mediaFejl) gem(faerdige, n, (post = { data: d, tid: nu() }));
+      if (!d.factsError && !d.faktaInput?.kildeopslagFejlet && !d.stederUkendt && !d.mediaFejl) gem(faerdige, n, (post = { data: d, tid: nu() }));
       naarSenere(d, (del) => {
         if (gen !== generation) return;
         gemKilder(del.sources);

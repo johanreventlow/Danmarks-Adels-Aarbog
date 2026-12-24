@@ -6,7 +6,7 @@ import { tagVersion } from './tidligKreds';
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, samlEmbeder, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, REDAKTION_UNDTAGET, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, samlEmbeder, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, UDEN_NAVN, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
@@ -378,25 +378,39 @@ function efterTeksten<T>(loefte: Promise<T>, label: string): { nu: () => T | nul
   return { nu: () => landet, senere };
 }
 
-// Redaktørens egen kildetekst (citation uden source_id) for valgte påstande uden kilde og uden bogpost.
-// Enhver fejl giver {} — fakta vises stadig; det er ikke en faktafejl. Typer, fakta-visningen udelader
-// (forældrefamilie, forældre_ukendt), udløser intet opslag: personsiden må ikke betale for dem.
-async function fetchFritekstKilde(rows: PublicPersonFactRow[]): Promise<Record<string, string[]>> {
-  const ids = [...new Set(rows
-    .filter((r) => r.chosen === true && r.source_id == null && !r.record_ref && !FAKTA_UDELADT.includes(r.faktatype))
-    .map((r) => r.assertion_id))];
-  if (!ids.length) return {};
+// Hvem har skrevet de påstande, der hverken har kilde eller bogpost, og hvilken kildetekst hører til dem (#552, spec
+// 2026-12-23 §6.1)? Ét opslag over alle sådanne påstande, også de ikke-valgte; personer uden dem betaler intet. Typer,
+// fakta-visningen udelader (forældrefamilie, forældre_ukendt), tæller ikke med. Kildetekst gives kun for valgte eller
+// redaktørens egne påstande, og for navnene kun for valgte (navnelinjerne må ikke skifte). Enhver fejl giver tomme
+// felter og fejlet = true — fakta vises stadig; det er ikke en faktafejl.
+type EgneKilder = { fritekstKilde: Record<string, string[]>; egneUdenKilde: ReadonlySet<string>; fejlet: boolean };
+type RawPaastand = { id: number | string; uforanderlig: boolean | null; citation: { citat_tekst: string | null; source_id: number | null }[] | null };
+
+async function fetchEgneKilder(rows: PublicPersonFactRow[]): Promise<EgneKilder> {
+  const udenKilde = rows.filter((r) => r.source_id == null && !r.record_ref && !FAKTA_UDELADT.includes(r.faktatype));
+  const ids = [...new Set(udenKilde.map((r) => r.assertion_id))];
+  const tomt = (fejlet: boolean): EgneKilder => ({ fritekstKilde: {}, egneUdenKilde: new Set(), fejlet });
+  if (!ids.length) return tomt(false);
   try {
-    const res = await supabase.from('citation').select('assertion_id,citat_tekst').is('source_id', null).in('assertion_id', ids as number[]);
-    if (res.error) return {};
-    const ud: Record<string, string[]> = {};
-    for (const c of (res.data ?? []) as unknown as { assertion_id: number | string; citat_tekst: string | null }[]) {
-      if (!c.citat_tekst || !c.citat_tekst.trim()) continue;
-      (ud[String(c.assertion_id)] ??= []).push(c.citat_tekst);
+    const res = await supabase.from('assertion').select('id,uforanderlig,citation(citat_tekst,source_id)').in('id', ids as number[]);
+    if (res.error || !Array.isArray(res.data)) return tomt(true);
+    const valgte = new Set(udenKilde.filter((r) => r.chosen === true).map((r) => String(r.assertion_id)));
+    const navne = new Set(udenKilde.filter((r) => REDAKTION_UNDTAGET.has(r.faktatype)).map((r) => String(r.assertion_id)));
+    const fritekstKilde: Record<string, string[]> = {};
+    const egne = new Set<string>();
+    for (const a of res.data as unknown as RawPaastand[]) {
+      const id = String(a.id);
+      const egen = a.uforanderlig === false;
+      if (egen) egne.add(id);
+      if (!valgte.has(id) && (!egen || navne.has(id))) continue;
+      for (const c of a.citation ?? []) {
+        // En note på en registreret kilde hører til redaktionen og vises ikke for læserne.
+        if (c.source_id == null && c.citat_tekst?.trim()) (fritekstKilde[id] ??= []).push(c.citat_tekst);
+      }
     }
-    return ud;
+    return { fritekstKilde, egneUdenKilde: egne, fejlet: false };
   } catch {
-    return {};
+    return tomt(true);
   }
 }
 
@@ -488,7 +502,7 @@ export function nulstilKontraktVersion(): void { kontraktVersion = null; }
 // redaktoer: kalderen er logget ind med rollen redaktion (kladder for ikke-offentlige medlemmer, se ovenfor).
 // Kaster ved fejl (review 36 K4): begge kaldere (personpanelet/-siden og præsenslisten) viser fejlen og kan prøve igen,
 // så et fejlet relations-, navne- eller kildeopslag må ikke blive til en tom person. Bevidst tolerante delopslag:
-// fakta (factsError), redaktørens fritekstkilder og kladder, billeder (media.ts) og citationer (laesCitationer).
+// fakta (factsError), opslaget af redaktørens kilder (kildeopslagFejlet) og kladder, billeder (media.ts) og citationer (laesCitationer).
 // delt (personsiden, #622 trin 4): svaret kommer, når teksten er der; navne og kilder følger i SideDetalje's navneSenere og kilderSenere, og en
 // fejl dér står i svaret i stedet for at blive kastet.
 type DetaljeKontekst = { udgaver: Udgave[]; udgaveForPersonRaekke: Record<string, string> };
@@ -564,7 +578,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
           if (!res || res.error || !Array.isArray(res.data)) return null;
           const rows = res.data as PublicPersonFactRow[];
           // Med fakta, ikke bagefter: kildeteksten afgør, hvilken udgave et faktum hører til.
-          return { rows, fritekstKilde: await fetchFritekstKilde(rows) };
+          return { rows, kilder: await fetchEgneKilder(rows) };
         })
         // .catch, ikke then(_, fejl): også et kast i selve svarbehandlingen må kun ramme fakta-sektionen.
         .catch(() => null),
@@ -608,7 +622,9 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         rows: factRows,
         udgaver: udgaveKontekst?.udgaver ?? [],
         udgaveForPersonRaekke: udgaveKontekst?.udgaveForPersonRaekke ?? {},
-        fritekstKilde: fakta?.fritekstKilde ?? {},
+        fritekstKilde: fakta!.kilder.fritekstKilde,
+        egneUdenKilde: fakta!.kilder.egneUdenKilde,
+        ...(fakta!.kilder.fejlet ? { kildeopslagFejlet: true as const } : {}),
         slukketEnighed: SLUKKET_ENIGHED,
         stedForFakta: stedSvar ?? {},
       }
