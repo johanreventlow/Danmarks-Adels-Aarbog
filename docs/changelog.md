@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24 — Præsenslister kan læses, kobles og sammenlignes (#883)
+
+Seks præsenslister for Reventlow (1997-2014) er læst, delt op og holdt op mod hinanden og mod stamtavlen 2018-20. Alle 114 personer blev genfundet, og
+96 % af datoerne stemmer. Syv forskelle venter på projektejeren. Der er tre nye værktøjer i `/daa-presens`. Intet er importeret, og databasen er ikke
+ændret: importvejen kan endnu ikke skrive om nulevende.
+
 ## 2026-12-24 — Siden om databasen i prod er kort og viser nutiden (#860 R39-37)
 
 `docs/database-current-state.md` var på 3.658 linjer, åbnede med tal fra september og anbefalede en lukket loader. Den er nu en kort side med tal målt
