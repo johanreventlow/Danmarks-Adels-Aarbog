@@ -10,7 +10,7 @@ import { LEVETID_MS, MAKS_POSTER } from './personDetaljeCache';
 import { personMemberIds } from './personMembers';
 import type { Login } from './auth';
 import { parseFolgesvendPath } from './nav';
-import { gem, kasser, tag } from './tidligKreds';
+import { gem, harKreds, kasser, tag } from './tidligKreds';
 
 export const LANGSOMT_MS = 10_000; // så længe venter læseren, før siden siger, at det trækker ud
 
@@ -40,7 +40,7 @@ function lavLager() {
 /** Et medlems person hentes, mens rollen slås op (#622): svaret ligger klar i tidligKreds.ts, til rollen er kendt, og useKreds spørger. */
 export function hentMensRollenSlaasOp({ userId, token }: Login): void {
   const { personId } = parseFolgesvendPath(window.location.pathname, window.location.search);
-  if (!personId) return;
+  if (!personId || harKreds(personId, userId)) return;
   // Med loginet, userId er læst sammen med: klienten kan imens have fået en anden brugers. En fejl er »intet svar«, og siden spørger selv.
   gem(personId, userId, Promise.resolve(supabase.rpc('public_person_kreds', { p_person_id: personId }).setHeader('Authorization', `Bearer ${token}`))
     .then(({ data, error }) => (error ? null : { data: data as unknown, error: null }), () => null));

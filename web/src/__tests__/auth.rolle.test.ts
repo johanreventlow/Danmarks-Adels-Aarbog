@@ -16,6 +16,9 @@ vi.mock('../supabase', () => ({
   },
 }));
 
+const { tagRolle } = vi.hoisted(() => ({ tagRolle: vi.fn() }));
+vi.mock('../data/tidligKreds', () => ({ tagRolle }));
+
 import { ROLLE_UDFALD, currentSession, loginFejlTekst, signIn } from '../data/auth';
 
 const bruger = { id: 'u1', email: 'red@example.dk' };
@@ -26,6 +29,7 @@ beforeEach(() => {
   mocks.signInWithPassword.mockResolvedValue({ data: { user: bruger }, error: null });
   mocks.getSession.mockResolvedValue({ data: { session: { user: bruger, access_token: 'opdigtet-a' } }, error: null });
   mocks.signOut.mockResolvedValue({ error: null });
+  tagRolle.mockReturnValue(null);
 });
 
 describe('rolleopslag', () => {
@@ -83,5 +87,22 @@ describe('rolleopslag', () => {
     const vedLogin = vi.fn();
     await expect(currentSession(vedLogin)).rejects.toThrow(ROLLE_UDFALD);
     expect(vedLogin).not.toHaveBeenCalled();
+  });
+
+  test('startfilens rolle bruges ved opstart; har den ingen, spørges der selv', async () => {
+    mocks.profil.mockResolvedValue({ data: { rolle: 'medlem' }, error: null });
+    tagRolle.mockReturnValueOnce(Promise.resolve('redaktion'));
+    expect((await currentSession())?.role).toBe('redaktion');
+    expect(tagRolle).toHaveBeenCalledWith('u1');
+    expect(mocks.profil).not.toHaveBeenCalled();
+    tagRolle.mockReturnValueOnce(Promise.resolve(null));
+    expect((await currentSession())?.role).toBe('medlem');
+    expect(mocks.profil).toHaveBeenCalledTimes(1);
+  });
+
+  test('401 på både startfilens og appens opslag: rollefejl, aldrig medlem', async () => {
+    tagRolle.mockReturnValueOnce(Promise.resolve(null));
+    mocks.profil.mockResolvedValue({ data: null, error: { code: 'PGRST303', message: 'JWT expired' } });
+    await expect(currentSession()).rejects.toThrow(ROLLE_UDFALD);
   });
 });

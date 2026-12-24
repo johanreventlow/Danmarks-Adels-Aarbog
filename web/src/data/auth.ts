@@ -2,6 +2,7 @@
 // anon-klient; efter login bruger samme klient brugerens JWT automatisk til RPC-skrivning.
 // Rollen slås op i `profiles` (redaktion → skriver direkte; øvrige → forslag til staging).
 import { supabase } from '../supabase';
+import { tagRolle } from './tidligKreds';
 
 export type Rolle = 'redaktion' | 'medlem' | string;
 export type RedSession = { email: string; role: Rolle; userId: string };
@@ -79,5 +80,5 @@ export async function currentSession(vedLogin?: (login: Login | null) => void): 
   const s = data.session;
   vedLogin?.(s ? { userId: s.user.id, token: s.access_token } : null);
   if (!s) return null;
-  return { email: s.user.email ?? '', role: await rolleFor(s.user.id, s.access_token), userId: s.user.id };
+  return { email: s.user.email ?? '', role: (await tagRolle(s.user.id)) ?? await rolleFor(s.user.id, s.access_token), userId: s.user.id };
 }

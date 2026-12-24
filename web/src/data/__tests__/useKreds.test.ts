@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../supabase', () => ({ supabase: { rpc: mocks.rpc, auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } } }));
 // Startfilens tidlige svar; standard: der er intet. Selve hentningen prøves i tidligKreds.test.ts.
 const { tag, kasser } = vi.hoisted(() => ({ tag: vi.fn(), kasser: vi.fn() }));
-vi.mock('../tidligKreds', () => ({ tag, kasser, tagVersion: () => null }));
+vi.mock('../tidligKreds', () => ({ tag, kasser, harKreds: () => false, tagVersion: () => null }));
 
 import { LEVETID_MS } from '../personDetaljeCache';
 import { LANGSOMT_MS, useKreds } from '../useKreds';
