@@ -179,3 +179,23 @@ def test_delt_spatieret_og_sammensat_adresse_stopper(vaerdi, egen):
     l = liste(post(oevrigt=[vaerdi], **adresse)) if egen else liste(post(oevrigt=[vaerdi]), post(2, **adresse))
     with pytest.raises(pe.EksportFejl, match="BOPAEL_I_EKSPORTEN"):
         pe.eksport(l)
+
+
+@pytest.mark.parametrize("adresse, aabent", [
+    ("Sønder Allé 3", "født i Sønderborg"), ("Klostergade Kloster 3", "klosterfrøken"),
+    ("Sten 3", "1. st. en datter"), ("Sand 3", "s. and. af 1. gren")])
+@pytest.mark.parametrize("egen", [True, False])
+def test_aabent_trykte_ord_stopper_ikke(adresse, aabent, egen):
+    tekst = f"Anton Prøve, * 2. jan. 1950 i Prøveby, {aabent}."
+    if egen:
+        l = liste(post(tekst=f"{tekst} [{adresse}].", bopael=[adresse], oevrigt=[aabent]))
+    else:
+        l = liste(post(tekst=tekst, bopael=None, oevrigt=[aabent]),
+                  post(2, tekst=f"Børge Prøve, * 2. jan. 1950 i Prøveby. [{adresse}].", bopael=[adresse]))
+    pe.eksport(l)
+
+
+def test_ord_der_kun_begynder_som_adressen_og_ikke_er_trykt_aabent_stopper_stadig():
+    with pytest.raises(pe.EksportFejl, match="BOPAEL_I_EKSPORTEN"):
+        pe.eksport(liste(post(tekst="Anton Prøve, * 2. jan. 1950 i Prøveby. [Sønder Allé 3].", bopael=["Sønder Allé 3"],
+                              oevrigt=["født i Sønderborg"])))

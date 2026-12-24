@@ -140,18 +140,35 @@ def _bopaelsord(p: dict) -> set[str]:
 _BOEJNING = {"", "s", "e", "n", "t", "en", "et", "er", "es", "ens", "ets", "erne", "ernes"}
 
 
-def _roerer(ord_: set[str], v) -> bool:
+def _aabne_ord(tekst: str) -> set[str]:
+    """Ord, posten selv trykker uden for adressen."""
+    return _ord(re.sub(r"\[[^\[\]]*\]", " ", tekst.replace(UDELADT, " ")))
+
+
+def _roerer(ord_: set[str], v, aabne: set[str] = frozenset()) -> bool:
     """Adressens ord som helt ord, bøjet (»Prøvevejens«), delt (»Prøve-vej«, »Prøve vej«) eller spatieret (»P r ø v e v e j«).
     Korte ord (»gade«) kræver ordstart og bøjning, så »brigadegeneral« går fri; ord på seks tegn og mere fanges også i en
-    sammensætning.  Tal skal være hele tal, så et postnummer ikke findes i en dato; kun spatierede cifre samles."""
+    sammensætning, medmindre posten selv trykker netop det ord åbent (vejen »Sønder Allé«, fødestedet Sønderborg).  Tal skal være
+    hele tal, så et postnummer ikke findes i en dato; kun spatierede cifre samles.  To korte ord med punktum imellem (»st. en«)
+    lægges ikke sammen."""
     t = str(v).lower().replace("\u00ad", "")
     t = re.sub(r"(?<=[^\W\d_])[-‐‑]\s*(?=[^\W\d_])", "", t) + " " + t
-    alle = re.findall(r"[^\W\d_]+", t)
-    ord_i_t = _ord(t) | {x + y for x, y in zip(alle, alle[1:])}
     samlet = [re.sub(r"\s", "", x) for x in re.findall(r"(?<!\w)(?:[^\W_]\s+){3,}[^\W_](?!\w)", t)]
-    return (any(x in r for r in samlet for x in ord_)
-            or any(o == x or (not x.isdigit() and o.startswith(x) and (len(x) >= 6 or o[len(x):] in _BOEJNING))
-                   for o in ord_i_t for x in ord_))
+    if any(x in r for r in samlet for x in ord_):
+        return True
+    alle = list(re.finditer(r"[^\W\d_]+", t))
+    par = [(x.group() + y.group(), len(x.group()), "." in t[x.end():y.start()]) for x, y in zip(alle, alle[1:])]
+    for o, foerste, punktum in [(o, 0, False) for o in _ord(t)] + par:
+        for x in ord_:
+            if len(x) <= foerste:            # adressens ord skal gå hen over mellemrummet
+                continue
+            lang = len(x) >= 6
+            if o == x and (lang or not punktum):
+                return True
+            if (not x.isdigit() and o not in aabne and o.startswith(x)
+                    and (lang or (not punktum and o[len(x):] in _BOEJNING))):
+                return True
+    return False
 
 
 def _uden_bopael(rettelser: list | None, p: dict, naboer: set[str] = frozenset()) -> list:
@@ -163,7 +180,7 @@ def _uden_bopael(rettelser: list | None, p: dict, naboer: set[str] = frozenset()
         if str(x.get("felt", "")).startswith("bopael"):
             continue
         dele = [_glat(str(v)) for k, v in x.items() if k not in ("felt", "grund") and v]
-        if any(_roerer(_bopaelsord(p) | naboer, v) for k, v in x.items() if k != "felt"):
+        if any(_roerer(_bopaelsord(p) | naboer, v, _aabne_ord(p["tekst"])) for k, v in x.items() if k != "felt"):
             continue
         if any("[" in d or "]" in d or any(d in m or m in d for m in bo) for d in dele) or any(m in _glat(str(x.get("grund"))) for m in bo):
             continue
@@ -177,7 +194,7 @@ def _kontrol(res: dict, ud: dict, naboer: set[str]) -> None:
         egne = [r for r in ud["relationer"] if r["fra"] == p["id"]]
         vaerdier = [_glat(v) for v in _tekster([q["personer"], q["trykfejl"], q["rettelser"], egne, q["tekst"].replace(UDELADT, "")])]
         lukkede = naboer | _bopaelsord(p) - _ord(q["tekst"].replace(UDELADT, " "))
-        if any(_roerer(lukkede, v) for v in _tekster([q["personer"], q["trykfejl"], q["rettelser"], egne])):
+        if any(_roerer(lukkede, v, _aabne_ord(q["tekst"])) for v in _tekster([q["personer"], q["trykfejl"], q["rettelser"], egne])):
             raise EksportFejl(f"BOPAEL_I_EKSPORTEN:{p['id']}")
         aaben = _glat(q["tekst"].replace(UDELADT, ""))
         for m in _bopaele(p):
