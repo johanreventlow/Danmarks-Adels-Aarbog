@@ -22,4 +22,9 @@ Bestående funktioner, som udkastet ændrer. Ved indførelsen skal deres md5 ski
 
 | Funktion | Før | Efter |
 |---|---|---|
+| `private.check_import_regel(uuid,bigint,integer,text,jsonb)` | `fe181d22617cf67c9cc5521dfeec1573` | `dc7c309b043d9fe65b2617631399e154` |
 | `private.validate_reimport_writer_config(jsonb)` | `3f55d47412a203c076812c7048a5ef9a` | `2ac03a32c28e773ca7d5deea1b06be26` |
+| `private.write_interpretation_proposal(uuid,text,jsonb)` | `98c6f9b3dea1582e5ddf23a6709affe4` | `5865ec1b11497f7c79a3a128a09ba636` |
+| `public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)` | `d0556f09e636792b61c706f3c0cb1fab` | `ce5b9d734c19dee26a56b93f936cba6e` |
+| `public.red_apply_reimport_person_from_persona(uuid,text,jsonb)` | `e4e405b0deb57a8f21a3e8ff03ae1e22` | `7fc1367df089a75633cfd10484f590f2` |
+| `public.red_apply_reimport_spouse_create(uuid,text,jsonb)` | `b6adb3424dc0e4ed922c4a39c2d21d86` | `d49a4b0a80abd5f71a6badf470d11e36` |

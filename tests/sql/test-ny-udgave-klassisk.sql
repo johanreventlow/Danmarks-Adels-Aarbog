@@ -3,7 +3,8 @@
 -- Alle data er opdigtede. Hver gruppe kører i sin egen transaktion, som rulles tilbage, eller i sin egen kopi af basen.
 \set ON_ERROR_STOP on
 \set QUIET on
-SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde \gset
+SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='doedsregel' AS g_doedsregel,
+       :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav \gset
 
 -- ===== profil: hver ny nøgle har én gyldig værdi, og uden dem er alt som før =====
 \if :g_profil
@@ -63,4 +64,217 @@ SELECT count(*)=1 AS ok_igen FROM public.source WHERE import_key='px-1901' \gset
 SELECT 1/(CASE WHEN :'ok_opret'='t' AND :'ok_igen'='t' AND :'fejl_1'='KILDE_FINDES_MED_ANDET_INDHOLD' AND :'fejl_2'='KILDE_SIDEKORT_UGYLDIGT'
                AND :'fejl_3'='KILDE_SIDEKORT_UGYLDIGT'
                AND (SELECT count(*) FROM public.source WHERE import_key LIKE 'px-190%')=1 THEN 1 ELSE 0 END) AS kilde_ok;
+\endif
+
+-- ===== doedsregel (D1) =====
+\if :g_doedsregel
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+\ir import-kontrol/klassisk-fixture.sql
+\set vektor `cat tests/fixtures/doedsregel-v2.json`
+SELECT set_config('kl.vektor',:'vektor',true) IS NOT NULL AS sat \gset
+DO $test$
+DECLARE v jsonb; v_aar integer[]; v_f integer[]; v_v1 jsonb; v_v2 jsonb; s jsonb; v_p uuid; v_r jsonb; v_pers jsonb; v_id bigint; v_v2cfg jsonb;
+BEGIN
+  -- Reglen, række for række (delt vektor; uafklarede år har minus).
+  FOR v IN SELECT value FROM jsonb_array_elements(current_setting('kl.vektor')::jsonb) LOOP
+    v_f:=ARRAY(SELECT value::int FROM jsonb_array_elements_text(v->'foedsel'))||ARRAY(SELECT -value::int FROM jsonb_array_elements_text(v->'foedsel_uafklaret'));
+    v_aar:=v_f||ARRAY(SELECT value::int FROM jsonb_array_elements_text(v->'andre'));
+    v_v1:=private.person_from_persona_grundlag('p',v_aar,(v->>'doed')::boolean,1800);
+    v_v2:=private.person_from_persona_grundlag_v2('p',v_aar,v_f,(v->>'doed')::boolean,1800);
+    PERFORM pg_temp.kl_tjek('regel_'||(v->>'navn'),v_v1->'regel_opfyldt'=v->'v1' AND v_v2->'regel_opfyldt'=v->'v2');
+    PERFORM pg_temp.kl_tjek('sha_skifter_med_version_'||(v->>'navn'),v_v1->>'sha256'<>v_v2->>'sha256');
+  END LOOP;
+  PERFORM pg_temp.kl_tjek('uden_graense_er_reglen_aldrig_opfyldt',
+    NOT (private.person_from_persona_grundlag_v2('p',ARRAY[1700],ARRAY[1700],true,NULL)->>'regel_opfyldt')::boolean);
+  -- Version 1 er uændret: vektoren fra test_person_from_persona.py (test_uafklarede_aar_blokerer_men_beviser_intet).
+  PERFORM pg_temp.kl_tjek('v1_sha_uaendret',private.person_from_persona_grundlag('testpost-0001',ARRAY[1790,-1840],true,1906)->>'sha256'
+    ='209d0b0b06e26472b9ef553b74c24bb2cf9e917dd3dc12731dcf2b3d4987c264');
+  PERFORM pg_temp.kl_tjek('v2_felter',private.person_from_persona_grundlag_v2('p',ARRAY[1790,-1810,1850],ARRAY[1790,-1810],true,1800)-'sha256'
+    ='{"persona_key":"p","aarstal":[1790,1810,1850],"aarstal_uafklaret":[1810],"foedselsaar":[1790,1810],"foedselsaar_uafklaret":[1810],"doedsfaktum":true,"graense":1800,"regel":2,"regel_opfyldt":true}'::jsonb);
+
+  -- Uden profilvalget: et dødsår efter grænsen afviser stadig personen.
+  s:=pg_temp.kl_scenarie(1,'[{"key":"kl-a","interps":[["person.birth","f. 1790"],["person.death","† 1850"]],"gate":"ny_person"}]');
+  PERFORM pg_temp.kl_opret(s,'kl-a','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  -- Med valget: samme post oprettes, og S5, S6 og identitetskernen bruger samme version.
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2}');
+  v_v2cfg:=(pg_temp.rygrad_profil()).writer_config;
+  s:=pg_temp.kl_scenarie(2,'[{"key":"kl-a","interps":[["person.birth","f. 1790"],["person.death","† 1850"]],"gate":"ny_person"},
+    {"key":"kl-b","interps":[["person.birth","f. 1790"],["person.birth","f. 1810","unresolved"]],"gate":"ny_person"},
+    {"key":"kl-c","interps":[["person.death","død","unresolved"]],"gate":"ny_person"}]'::jsonb||pg_temp.ag_extra(),'{"kl-b":"afdoed"}');
+  v_p:=(s#>>'{records,kl-a,persona}')::uuid;
+  v_r:=pg_temp.pf_koer((s->>'import')::uuid,'kl2-a',jsonb_build_array(pg_temp.pf_payload(s,'kl-a')));
+  v_id:=(v_r#>>'{kvitteringer,0}')::bigint;
+  PERFORM pg_temp.kl_tjek('s5_afdoed_og_offentlig',(SELECT NOT levende AND NOT privat AND staged FROM public.person WHERE id=v_id));
+  PERFORM pg_temp.kl_tjek('s5_sha_er_version_2',(SELECT e.payload#>>'{result_receipt,doedsgrundlag,sha256}' FROM private.reimport_event e
+    WHERE e.canonical_person_id=v_id AND e.operation='person_from_persona')=private.person_from_persona_grundlag_v2('rygrad:'||(s#>>'{records,kl-a,key}'),ARRAY[1790,1850],ARRAY[1790],true,1800)->>'sha256');
+  PERFORM pg_temp.kl_opret(s,'kl-b','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  PERFORM pg_temp.kl_tjek('kort_paa_version_2',pg_temp.kl_opret(s,'kl-b','afdoed') IS NOT NULL);
+  PERFORM pg_temp.kl_opret(s,'kl-c','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  -- S6: ægtefællen er født 1702 og død 1850 (opdigtet); version 1 ville afvise.
+  v_pers:=pg_temp.fk_personer(s,'kl2-s5',ARRAY['ag-a','ag-lk']);
+  PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-a#1,persona}')::uuid,'person.death','† 1850');
+  v_r:=pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','kl2-s6',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')));
+  PERFORM pg_temp.kl_tjek('s6_sha_er_version_2',v_r#>>'{kvitteringer,0,doedsgrundlag,sha256}'
+    =private.person_from_persona_grundlag_v2(s#>>'{records,ag-a#1,persona_key}',ARRAY[1702,1850],ARRAY[1702],true,1800)->>'sha256');
+  -- Identitetskernen: ægtefællen i ag-l bindes til sin egen hovedpost.
+  PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-l#1,persona}')::uuid,'person.death','† 1850');
+  s:=jsonb_set(s,'{records,ag-l#1,klynge}',to_jsonb(pg_temp.rygrad_sha('klynge-2')));
+  PERFORM pg_temp.kl_tjek('kernen_bruger_version_2',
+    pg_temp.idf_koer((s->>'import')::uuid,'kl2-id',jsonb_build_array(pg_temp.idf_payload(s,'ag-l#1'))) IS NOT NULL);
+  PERFORM pg_temp.kl_tjek('faelles_funktion_vaelger',private.doedsgrundlag_for_persona(v_p,v_v2cfg)->>'regel'='2'
+    AND NOT private.doedsgrundlag_for_persona(v_p,v_v2cfg-'doedsregel_version') ? 'regel');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== kan_leve (D2) =====
+\if :g_kan_leve
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+\ir import-kontrol/klassisk-fixture.sql
+DO $test$
+DECLARE s jsonb; v_id bigint; v_poster jsonb:='[{"key":"kl-l","interps":[["person.name","Spire Malurthøj"],["person.birth","f. 1950"]],"gate":"ny_person"},
+    {"key":"kl-d","interps":[["person.birth","f. 1700"],["person.death","† 1760"]],"gate":"ny_person"},
+    {"key":"kl-f","interps":[["person.birth","f. 1950"]],"gate":"ny_person"}]'; v_r jsonb;
+BEGIN
+  -- Uden profilvalget: svaret afvises af skriveren, som i dag. Godkendelsen er uændret (ingen formkontrol af kortet).
+  s:=pg_temp.kl_scenarie(1,v_poster,'{"kl-l":"kan_leve"}');
+  PERFORM pg_temp.kl_opret(s,'kl-l','kan_leve','PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
+  -- Et andet nyt valg er ikke nok: så lukker godkendelsen formen og afviser svaret.
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2}');
+  s:=pg_temp.kl_scenarie(2,v_poster,'{"kl-l":"kan_leve"}','IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"kan_leve":true}');
+  s:=pg_temp.kl_scenarie(3,v_poster||pg_temp.ag_extra(),'{"kl-l":"kan_leve","kl-d":"kan_leve","kl-f":"forkert","ag-s#1":"kan_leve"}');
+  v_id:=pg_temp.kl_opret(s,'kl-l','kan_leve');
+  PERFORM pg_temp.kl_tjek('oprettes_levende_og_privat',(SELECT levende AND privat AND staged FROM public.person WHERE id=v_id));
+  PERFORM pg_temp.kl_tjek('kvitteringen_siger_kan_leve',(SELECT payload#>>'{result_receipt,doedsgrundlag,valg}'='kan_leve' FROM private.reimport_event
+    WHERE canonical_person_id=v_id AND operation='person_from_persona'));
+  PERFORM pg_temp.kl_opret(s,'kl-f','kan_leve','PERSON_FROM_PERSONA_KORT_FORAELDET');
+  PERFORM pg_temp.kl_opret(s,'kl-d','kan_leve','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  PERFORM pg_temp.kl_opret(s,'kl-l','afdoed','PERSON_FROM_PERSONA_PERSON_FINDES');
+  PERFORM pg_temp.kl_opret(s,'kl-f','afdoed','PERSON_FROM_PERSONA_KORT_MANGLER');
+  -- En ægtefælle kan ikke få svaret.
+  PERFORM pg_temp.fk_personer(s,'kl3-s5',ARRAY['ag-s']);
+  PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','kl3-s6',jsonb_build_array(pg_temp.ag_create(s,'ag-s#1',
+    jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-s#1,persona_key}','valg','kan_leve'))),'SPOUSE_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','kl3-s6b',jsonb_build_array(pg_temp.ag_create(s,'ag-s#1',
+    jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-s#1,persona_key}','valg','afdoed'))),'SPOUSE_CREATE_KORT_MANGLER');
+  -- Skjult for gæst og medlem, også hvis nogen ved en fejl tager personen ud af kladde. Kontrol: en afdød bliver synlig samme vej.
+  PERFORM pg_temp.kl_tjek('skjult_foer_aktivering',pg_temp.kl_synligt(ARRAY[v_id])=0 AND pg_temp.kl_synligt(ARRAY[v_id],'11000000-0000-0000-0000-00000000ca02')=0);
+  UPDATE public.person SET staged=false WHERE id=v_id;
+  PERFORM pg_temp.kl_tjek('anon_og_medlem_ser_intet',pg_temp.kl_synligt(ARRAY[v_id])=0 AND pg_temp.kl_synligt(ARRAY[v_id],'11000000-0000-0000-0000-00000000ca02')=0);
+  PERFORM pg_temp.kl_tjek('maaleren_kan_se_en_afdoed',pg_temp.kl_synligt(ARRAY[-990061])>0);
+END $test$;
+ROLLBACK;
+
+-- Bindingen kræver, at målpersonen er registreret som død: en person med svaret »kan leve« kan ikke få en anden post bundet til sig.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+\ir import-kontrol/klassisk-fixture.sql
+DO $test$
+DECLARE s jsonb;
+BEGIN
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"kan_leve":true}');
+  s:=pg_temp.kl_scenarie(4,'[{"key":"kl-lk","text":"Kim Kappa, f. 1950.","interps":[["person.birth","f. 1950"]],"gate":"klynge_eget"},
+    {"key":"kl-l","text":"Ole Timmerdug, f. 1700. g. m. Kim Kappa, f. 1700.","klausuler":["Ole Timmerdug, f. 1700.","g. m. Kim Kappa, f. 1700."],
+     "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
+     "aeg":[{"klausul":1,"raw":"g. m. Kim Kappa, f. 1700.","navn":"Kim Kappa","aar":"f. 1700","gate":"klynge","klynge_post":"kl-lk","disp":{"valg":"familie"}}]}]',
+    '{"kl-lk":"kan_leve"}');
+  PERFORM pg_temp.kl_opret(s,'kl-lk','kan_leve');
+  s:=jsonb_set(s,'{records,kl-l#1,klynge}',to_jsonb(pg_temp.rygrad_sha('klynge-4')));
+  PERFORM pg_temp.idf_koer((s->>'import')::uuid,'kl4-id',jsonb_build_array(pg_temp.idf_payload(s,'kl-l#1')),'IMPORT_REGEL_MAALPERSON_IKKE_AFDOED');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== ophav (D4) =====
+\if :g_ophav
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/klassisk-fixture.sql
+-- Et forslag gennem S3 med et rigtigt manifest; manifestet huskes i op_s3, så importen kan godkendes bagefter.
+CREATE TEMP TABLE op_s3(import uuid,manifest jsonb);
+CREATE FUNCTION pg_temp.op_koer(p_s jsonb,p_post text,p_ekstra jsonb,p_fejl text DEFAULT NULL) RETURNS SETOF private.interpretation LANGUAGE plpgsql AS $$
+DECLARE v_key text:=p_s#>>ARRAY['records',p_post,'key']; v_cl uuid:=(p_s#>>ARRAY['records',p_post,'clauses','0'])::uuid; v_sha text; v_payload jsonb;
+  v_m text:=pg_temp.rygrad_sha('op-'||p_post||p_ekstra::text||(p_s->>'slug')); v_auth uuid; v_batch uuid; v_el text; v_fejl text;
+  v_counts jsonb:='{"person_creates":0,"source_evidence":0,"interpretation_proposals":1}'; v_man jsonb; v_text text;
+BEGIN
+  SELECT pg_temp.rygrad_sha(verbatim_text) INTO v_sha FROM private.source_observation WHERE id=v_cl;
+  IF NOT EXISTS (SELECT 1 FROM private.clause_disposition WHERE observation_id=v_cl) THEN
+    INSERT INTO private.clause_disposition(observation_id,version,disposition,decided_by_kind,evidence)
+    VALUES (v_cl,1,'afventer_fortolkning','machine',jsonb_build_object('manifest_sha256',repeat('a',64),'batch_id',p_s->>'setup_batch'));
+  END IF;
+  v_el:='interpretation-proposal:'||v_key;
+  v_payload:=jsonb_build_object('source_record_key',v_key,'runner_manifest_sha256',repeat('b',64),'model_version','fixture-model','prompt_version','fixture-prompt',
+    'claims',jsonb_build_array(jsonb_build_object('claim_id','c1','cited_clauses',jsonb_build_array(jsonb_build_object('ordinal',1,'verbatim_sha256',v_sha)),
+      'confidence',0.9,'interpretation_kind',(SELECT interpretation_kind FROM private.interpretation_predicate WHERE predicate='person.death'),
+      'persona_role','principal','predicate','person.death','value','† 1760')||p_ekstra));
+  BEGIN
+    SELECT jsonb_build_object('source',jsonb_build_object('id',pr.source_id,'profile_id',pr.profile_id,'profile_sha256',pr.profile_sha256),
+        'import',jsonb_build_object('id',p_s->>'import','package_sha256',p_s->>'pakke'),
+        'operations',jsonb_build_array(v_payload||jsonb_build_object('element_id',v_el,'dependency_class','interpretation_proposal')),
+        'operationsklasse','skelet','expected_counts',v_counts||'{"canonical_delta":0}'::jsonb,'provenance',jsonb_build_object('fixture',v_m))
+      INTO v_man FROM pg_temp.rygrad_profil() pr;
+    v_m:=private.reimport_canonical_json_sha256(v_man);
+    v_text:=jsonb_pretty(v_man||jsonb_build_object('manifest_content_sha256',v_m))||E'\n';
+    v_auth:=pg_temp.rygrad_autoriser(v_m,v_m,v_counts,jsonb_build_object(v_el,v_payload),(p_s->>'import')::uuid,'{"operationsklasse":"skelet"}',v_text);
+    v_batch:=public.red_begin_import_batch((p_s->>'import')::uuid,v_auth,v_m,v_m);
+    PERFORM public.red_apply_reimport_interpretation_proposal(v_batch,v_el,v_payload);
+    PERFORM public.red_finalize_import_batch(v_batch);
+    INSERT INTO op_s3 VALUES ((p_s->>'import')::uuid,jsonb_build_object('batch_id',v_batch,'manifest_text',v_text));
+  EXCEPTION WHEN OTHERS THEN
+    IF p_fejl IS NULL THEN RAISE; END IF; v_fejl:=split_part(SQLERRM,':',1);
+  END;
+  IF v_fejl IS DISTINCT FROM p_fejl THEN RAISE EXCEPTION 'TEST_FAILED: % fik %, forventede %',p_post,v_fejl,p_fejl; END IF;
+  RETURN QUERY SELECT i.* FROM private.interpretation i WHERE i.source_persona_id=(p_s#>>ARRAY['records',p_post,'persona'])::uuid
+    AND i.schema_version='interpretation-proposal-v1';
+END $$;
+DO $test$
+DECLARE s jsonb; i private.interpretation%ROWTYPE; v_poster jsonb:='[{"key":"kl-a","text":"Spire Malurthøj, † 1760.","klausuler":["Spire Malurthøj, † 1760."],"gate":"ny_person"},
+    {"key":"kl-b","text":"Rim Malurthøj, † 1760.","klausuler":["Rim Malurthøj, † 1760."],"gate":"ny_person"}]';
+BEGIN
+  s:=pg_temp.pf_scenarie(1,0,false,v_poster);
+  SELECT * INTO i FROM pg_temp.op_koer(s,'kl-a','{}');
+  PERFORM pg_temp.kl_tjek('model_er_uaendret',(i.derivation_kind,i.method,i.status,i.decision_evidence)=('model_inference','model','proposed','{}'::jsonb) AND i.decided_by IS NULL);
+  PERFORM pg_temp.op_koer(s,'kl-b','{"uafklaret":true}','REIMPORT_WRITER_INTERPRETATION_PROPOSAL_INVALID');
+
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"uafklarede_forslag":true}');
+  s:=pg_temp.pf_scenarie(2,0,false,v_poster);
+  PERFORM pg_temp.op_koer(s,'kl-a','{"uafklaret":false}','REIMPORT_WRITER_INTERPRETATION_PROPOSAL_INVALID');
+  SELECT * INTO i FROM pg_temp.op_koer(s,'kl-a','{"uafklaret":true}');
+  PERFORM pg_temp.kl_tjek('uafklaret_har_afgoerelsesspor',(i.status,i.method,i.decision_evidence)=('unresolved','model','{"regel":"livskrydstjek-v1"}'::jsonb)
+    AND i.decided_by='11000000-0000-0000-0000-00000000ca03' AND btrim(i.decided_by_name)<>'' AND i.decided_at IS NOT NULL);
+  SELECT * INTO i FROM pg_temp.op_koer(s,'kl-b','{}');
+  PERFORM pg_temp.kl_tjek('uden_maerket_er_det_et_forslag',i.status='proposed');
+  PERFORM pg_temp.rygrad_godkend((s->>'import')::uuid,'op-godkend-2',jsonb_set(s->'payload','{s3_manifester}',
+    (s#>'{payload,s3_manifester}')||(SELECT jsonb_agg(manifest) FROM op_s3 WHERE import=(s->>'import')::uuid)));
+  PERFORM pg_temp.kl_opret(s,'kl-a','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  RAISE NOTICE 'OK uafklaret_doed_kraever_kort';
+  PERFORM pg_temp.kl_tjek('det_almindelige_forslag_beviser_doed',pg_temp.kl_opret(s,'kl-b','regel') IS NOT NULL);
+
+  PERFORM pg_temp.kl_brug_profil('{"forslag_ophav":"menneske"}');
+  s:=pg_temp.pf_scenarie(3,0,false,v_poster);
+  SELECT * INTO i FROM pg_temp.op_koer(s,'kl-a','{}');
+  PERFORM pg_temp.kl_tjek('menneske_maerkes',(i.derivation_kind,i.method,i.status)=('human_judgement','haandindtastning','proposed'));
+END $test$;
+ROLLBACK;
 \endif

@@ -39,4 +39,176 @@ $q$);
 ALTER TABLE private.relation_persona_profile ADD COLUMN vielsesform text NOT NULL DEFAULT 'moderne'
   CONSTRAINT relation_persona_profile_vielsesform CHECK (vielsesform IN ('moderne','klassisk'));
 
+-- Har en af importens profiler et af de nævnte valg? Importen kan have flere profiler (rygrad, relationspersonaer).
+CREATE FUNCTION private.import_har_profilvalg(p_import_id uuid,p_noegler text[]) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT EXISTS (SELECT 1 FROM private.creation_import i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) x
+                   JOIN private.reimport_writer_profile p ON p.source_id=i.source_id AND p.profile_id=x->>'profile_id'
+                    AND p.profile_sha256=x->>'profile_sha256'
+                  WHERE i.id=p_import_id AND p.writer_config ?| p_noegler)
+$$;
+REVOKE ALL ON FUNCTION private.import_har_profilvalg(uuid,text[]) FROM PUBLIC,anon,authenticated,service_role;
+
+-- ===== D1 Dødsregel version 2 =========================================================================================
+-- Version 1 ser ikke forskel på et fødselsår og andre årstal, så et dødsår efter grænsen afviser personen. Version 2: død, når der er et
+-- afklaret dødsfaktum; eller når et afklaret fødselsår (person.birth) er højst grænsen og intet fødselsår, heller ikke et uafklaret, er
+-- senere; eller når version 1 er opfyldt. Et uafklaret dødsfaktum beviser intet. Negative år er uafklarede, som i persona_aar_og_faktum.
+CREATE FUNCTION private.persona_liv_v2(p_persona uuid)
+RETURNS TABLE(aar integer[],foedselsaar integer[],faktum boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+  WITH ic AS (
+    SELECT i.status IN ('proposed','accepted') AS afklaret,
+           coalesce(CASE jsonb_typeof(i.value) WHEN 'string' THEN i.value#>>'{}' ELSE i.value->>'raw' END,'') AS tekst
+      FROM private.interpretation_current i
+     WHERE i.source_persona_id=p_persona AND i.predicate='person.birth' AND i.status IN ('proposed','accepted','unresolved')
+  ), y AS (
+    SELECT m[1]::integer AS aar,bool_or(ic.afklaret) AS afklaret
+      FROM ic CROSS JOIN LATERAL regexp_matches(ic.tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
+     GROUP BY 1
+  )
+  SELECT a.aar,coalesce((SELECT array_agg(CASE WHEN y.afklaret THEN y.aar ELSE -y.aar END ORDER BY y.aar) FROM y),ARRAY[]::integer[]),a.faktum
+    FROM private.persona_aar_og_faktum(p_persona) a
+$$;
+
+-- Som version 1, men sha'en dækker også fødselsårene og regelversionen: et kort fra version 1 gælder aldrig under version 2.
+CREATE FUNCTION private.person_from_persona_grundlag_v2(p_persona_key text,p_aar integer[],p_foedselsaar integer[],p_faktum boolean,p_graense integer)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_v1 jsonb:=private.person_from_persona_grundlag(p_persona_key,p_aar,p_faktum,p_graense);
+  v_f integer[]; v_u integer[]; v_grund jsonb;
+BEGIN
+  SELECT coalesce(array_agg(DISTINCT abs(y) ORDER BY abs(y)),ARRAY[]::integer[]) INTO v_f FROM unnest(coalesce(p_foedselsaar,ARRAY[]::integer[])) y;
+  SELECT coalesce(array_agg(DISTINCT -y ORDER BY -y),ARRAY[]::integer[]) INTO v_u
+    FROM unnest(coalesce(p_foedselsaar,ARRAY[]::integer[])) y WHERE y<0 AND NOT -y=ANY(p_foedselsaar);
+  v_grund:=(v_v1-ARRAY['regel_opfyldt','sha256'])||jsonb_build_object('foedselsaar',to_jsonb(v_f),'regel',2);
+  IF cardinality(v_u)>0 THEN v_grund:=v_grund||jsonb_build_object('foedselsaar_uafklaret',to_jsonb(v_u)); END IF;
+  RETURN v_grund||jsonb_build_object(
+    'regel_opfyldt',p_graense IS NOT NULL AND ((v_v1->>'doedsfaktum')::boolean OR (v_v1->>'regel_opfyldt')::boolean
+                    OR (cardinality(v_f)>cardinality(v_u) AND NOT EXISTS (SELECT 1 FROM unnest(v_f) y WHERE y>p_graense))),
+    'sha256',private.reimport_canonical_json_sha256(v_grund));
+END $$;
+
+-- Det ene sted, der vælger version. Bruges af S5, S6 og identitetskernen, så de aldrig kan bruge hver sin.
+CREATE FUNCTION private.doedsgrundlag_for_persona(p_persona uuid,p_writer_config jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_key text; v_aar integer[]; v_f integer[]; v_faktum boolean; v_graense integer:=private.person_from_persona_graense(p_writer_config);
+BEGIN
+  SELECT persona_key INTO v_key FROM private.source_persona WHERE id=p_persona;
+  IF p_writer_config ? 'doedsregel_version' THEN
+    SELECT l.aar,l.foedselsaar,l.faktum INTO v_aar,v_f,v_faktum FROM private.persona_liv_v2(p_persona) l;
+    RETURN private.person_from_persona_grundlag_v2(v_key,v_aar,v_f,v_faktum,v_graense);
+  END IF;
+  SELECT a.aar,a.faktum INTO v_aar,v_faktum FROM private.persona_aar_og_faktum(p_persona) a;
+  RETURN private.person_from_persona_grundlag(v_key,v_aar,v_faktum,v_graense);
+END $$;
+REVOKE ALL ON FUNCTION private.persona_liv_v2(uuid),private.person_from_persona_grundlag_v2(text,integer[],integer[],boolean,integer),
+  private.doedsgrundlag_for_persona(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+SELECT pg_temp.ret('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+$q$  SELECT a.aar,a.faktum INTO v_aar,v_faktum FROM private.persona_aar_og_faktum(v_persona) a;   -- Minor 6: fælles med S6
+  v_grund:=private.person_from_persona_grundlag(v_persona_key,v_aar,v_faktum,v_graense);
+$q$,
+$q$  v_grund:=private.doedsgrundlag_for_persona(v_persona,v_profil.writer_config);   -- fælles med S6 og identitetskernen
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_spouse_create(uuid,text,jsonb)',
+$q$  SELECT a.aar,a.faktum INTO v_aar,v_faktum FROM private.persona_aar_og_faktum(v_persona.id) a;
+  v_grund:=private.person_from_persona_grundlag(v_persona.persona_key,v_aar,v_faktum,v_graense);
+$q$,
+$q$  v_grund:=private.doedsgrundlag_for_persona(v_persona.id,v_profil.writer_config);
+$q$);
+SELECT pg_temp.ret('private.check_import_regel(uuid,bigint,integer,text,jsonb)',
+$q$  SELECT private.person_from_persona_graense(w.writer_config),w.writer_config->>'persona_key_prefix' INTO v_graense,v_praefiks
+$q$,
+$q$  SELECT private.person_from_persona_graense(w.writer_config),w.writer_config->>'persona_key_prefix',
+         private.doedsgrundlag_for_persona(v_persona.id,w.writer_config) INTO v_graense,v_praefiks,v_g
+$q$);
+SELECT pg_temp.ret('private.check_import_regel(uuid,bigint,integer,text,jsonb)',
+$q$  SELECT private.person_from_persona_grundlag(v_persona.persona_key,af.aar,af.faktum,v_graense) INTO v_g
+    FROM private.persona_aar_og_faktum(v_persona.id) af;
+$q$,'');
+
+-- ===== D2 Svaret »kan leve« ===========================================================================================
+-- Kortets svar kan_leve kræver profilvalget kan_leve, det aktuelle grundlag, og at dødsreglen IKKE er opfyldt. Personen oprettes levende og
+-- privat. Skriveren for ægtefæller og bindingen til en eksisterende person får ikke svaret: de kræver stadig en afdød.
+SELECT pg_temp.ret('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+$q$                           AND p_payload#>'{doedsgrundlag,valg}'='"afdoed"'::jsonb
+$q$,
+$q$                           AND p_payload#>'{doedsgrundlag,valg}' IN ('"afdoed"'::jsonb,'"kan_leve"'::jsonb)
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+$q$  v_graense:=private.person_from_persona_graense(v_profil.writer_config);
+$q$,
+$q$  IF p_payload#>>'{doedsgrundlag,valg}'='kan_leve' AND NOT v_profil.writer_config ? 'kan_leve' THEN
+    RAISE EXCEPTION 'PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG';
+  END IF;
+  v_graense:=private.person_from_persona_graense(v_profil.writer_config);
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+$q$    IF NOT FOUND OR v_kort->>'valg' IS DISTINCT FROM 'afdoed' THEN RAISE EXCEPTION 'PERSON_FROM_PERSONA_KORT_MANGLER'; END IF;
+$q$,
+$q$    IF NOT FOUND OR v_kort->>'valg' IS DISTINCT FROM p_payload#>>'{doedsgrundlag,valg}' THEN RAISE EXCEPTION 'PERSON_FROM_PERSONA_KORT_MANGLER'; END IF;
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+$q$      RAISE EXCEPTION 'PERSON_FROM_PERSONA_KORT_FORAELDET';
+    END IF;
+$q$,
+$q$      RAISE EXCEPTION 'PERSON_FROM_PERSONA_KORT_FORAELDET';
+    END IF;
+    -- Kilden viser selv, at personen er død: så er svaret »kan leve« en fejl, ikke forsigtighed.
+    IF v_kort->>'valg'='kan_leve' AND (v_grund->>'regel_opfyldt')::boolean THEN RAISE EXCEPTION 'PERSON_FROM_PERSONA_DOEDSGRUNDLAG'; END IF;
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+$q$  UPDATE public.person SET levende=false,privat=false WHERE id=v_person;
+$q$,
+$q$  UPDATE public.person SET levende=coalesce(v_kort->>'valg'='kan_leve',false),privat=coalesce(v_kort->>'valg'='kan_leve',false) WHERE id=v_person;
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+$q$                                       'doedsfaktum',v_grund->'doedsfaktum','graense',v_graense),
+$q$,
+$q$                                       'doedsfaktum',v_grund->'doedsfaktum','graense',v_graense)
+                    ||CASE WHEN v_kort->>'valg'='kan_leve' THEN '{"valg":"kan_leve"}'::jsonb ELSE '{}'::jsonb END,
+$q$);
+
+-- Godkendelsen har i dag ingen formkontrol af dødskortet. Den får en, men kun når importens profil bruger et af de nye valg.
+CREATE FUNCTION private.import_doedskort_ok(p_import_id uuid,p_vaerdi jsonb,p_har_person boolean) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT NOT private.import_har_profilvalg(p_import_id,ARRAY['doedsregel_version','kan_leve','forslag_ophav','uafklarede_forslag','mor_af_overskrift'])
+      OR (NOT p_har_person AND p_vaerdi-ARRAY['valg','grundlag_sha256']='{}'::jsonb
+          AND coalesce(jsonb_typeof(p_vaerdi->'grundlag_sha256')='string' AND p_vaerdi->>'grundlag_sha256' ~ '^[0-9a-f]{64}$',false)
+          AND coalesce(p_vaerdi->'valg'='"afdoed"'::jsonb
+               OR (p_vaerdi->'valg'='"kan_leve"'::jsonb AND private.import_har_profilvalg(p_import_id,ARRAY['kan_leve'])),false))
+$$;
+REVOKE ALL ON FUNCTION private.import_doedskort_ok(uuid,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role;
+SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+$q$      IF (v_disposition->>'art'='foraeldre_par' AND private.foraeldre_par_vaerdi_ok(v_disposition->'vaerdi') IS NOT TRUE)
+$q$,
+$q$      IF (v_disposition->>'art'='foraeldre_par' AND private.foraeldre_par_vaerdi_ok(v_disposition->'vaerdi') IS NOT TRUE)
+         OR (v_disposition->>'art'='doedsgrundlag'
+          AND private.import_doedskort_ok(v_import.id,v_disposition->'vaerdi',v_disposition ? 'person_id') IS NOT TRUE)
+$q$);
+
+-- ===== D4 Forslagets ophav ============================================================================================
+-- forslag_ophav: poster, et menneske har tastet ind, mærkes som menneskets læsning. uafklarede_forslag: et forslag, krydstjekket af liv og
+-- død ikke kan bekræfte, skrives som uafklaret og tæller derfor aldrig som dødsbevis.
+SELECT pg_temp.ret('private.write_interpretation_proposal(uuid,text,jsonb)',
+$q$    IF jsonb_typeof(v_claim)<>'object' OR (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(v_claim) k)
+$q$,
+$q$    IF jsonb_typeof(v_claim)<>'object' OR (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(
+         CASE WHEN v_claim->'uafklaret'='true'::jsonb AND v_profile.writer_config ? 'uafklarede_forslag' THEN v_claim-'uafklaret' ELSE v_claim END) k)
+$q$);
+SELECT pg_temp.ret('private.write_interpretation_proposal(uuid,text,jsonb)',
+$q$      derivation_kind,confidence,status,method,model_version,prompt_version,extraction_run_id)
+    VALUES(v_key,1,v_batch.source_id,CASE WHEN v_role='principal' THEN v_persona END,v_predicate.interpretation_kind,v_predicate.predicate,v_value,
+      'interpretation-proposal-v1','model_inference',v_confidence,'proposed','model',p_payload->>'model_version',p_payload->>'prompt_version',v_run)
+$q$,
+$q$      derivation_kind,confidence,status,method,model_version,prompt_version,extraction_run_id,decided_by,decided_by_name,decided_at,decision_evidence)
+    SELECT v_key,1,v_batch.source_id,CASE WHEN v_role='principal' THEN v_persona END,v_predicate.interpretation_kind,v_predicate.predicate,v_value,
+      'interpretation-proposal-v1',CASE WHEN o.menneske THEN 'human_judgement' ELSE 'model_inference' END,v_confidence,
+      CASE WHEN o.uafklaret THEN 'unresolved' ELSE 'proposed' END,CASE WHEN o.menneske THEN 'haandindtastning' ELSE 'model' END,
+      p_payload->>'model_version',p_payload->>'prompt_version',v_run,
+      CASE WHEN o.uafklaret THEN v_batch.principal_id END,
+      CASE WHEN o.uafklaret THEN (SELECT coalesce(nullif(btrim(pr.navn),''),nullif(btrim(pr.email),''),pr.id::text) FROM public.profiles pr WHERE pr.id=v_batch.principal_id) END,
+      CASE WHEN o.uafklaret THEN clock_timestamp() END,
+      CASE WHEN o.uafklaret THEN '{"regel":"livskrydstjek-v1"}'::jsonb ELSE '{}'::jsonb END
+    FROM (SELECT v_profile.writer_config ? 'forslag_ophav' AS menneske,v_claim ? 'uafklaret' AS uafklaret) o
+$q$);
+
 COMMIT;
