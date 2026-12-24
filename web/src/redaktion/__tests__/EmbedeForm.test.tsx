@@ -352,26 +352,26 @@ describe('et rettet embede', () => {
   const BOGENS = { assertionId: '900801', rolle: 'amtmand', periode: '1703–47', naevnt: false };
   const rettet = (over: Partial<PersonRelation> = {}) => embede(900401, NY, { oprindelige: [BOGENS], ...over });
   const vis = (...r: PersonRelation[]) => mocks.hentSamlet.mockResolvedValue(data(...r));
-  test('»Ret« viser, hvad bogen står med, uden at gætte på organisationen', async () => {
+  test('»Ret« viser, hvad der stod før rettelsen, uden at gætte på organisationen', async () => {
     vis(rettet());
     await aabnRet();
-    expect(panel().getByText('Bogen står med: amtmand, 1703–47')).toBeTruthy();
+    expect(panel().getByText('Før rettelsen stod der: amtmand, 1703–47')).toBeTruthy();
   });
   test('»nævnt som« og en manglende periode siges, som påstanden har dem', async () => {
     vis(rettet({ oprindelige: [{ ...BOGENS, periode: null, naevnt: true }] }));
     await aabnRet();
-    expect(panel().getByText('Bogen står med: nævnt som amtmand, uden periode')).toBeTruthy();
+    expect(panel().getByText('Før rettelsen stod der: nævnt som amtmand, uden periode')).toBeTruthy();
   });
   test('er bogens påstand den valgte, står der ikke noget ekstra', async () => {
     vis(rettet({ oprindelige: [{ ...BOGENS, assertionId: '900901' }] }));
     await aabnRet();
-    expect(panel().queryByText(/^Bogen står med|^Bogens ord/)).toBeNull();
+    expect(panel().queryByText(/^Før rettelsen|^Bogens ord/)).toBeNull();
     expect(sektion().queryByText('Rettet af redaktionen')).toBeNull();
   });
   test.each([['fejlede opslaget', undefined], ['gav opslaget ingen påstand', []]])('%s, siges det, og intet mærke påstår noget', async (_n, oprindelige) => {
     vis(rettet({ oprindelige }));
     await aabnRet();
-    expect(panel().getByText('Det kunne ikke hentes, hvad bogen står med. Hent siden igen for at se det.')).toBeTruthy();
+    expect(panel().getByText('Det kunne ikke hentes, hvad der stod før rettelsen. Hent siden igen for at se det.')).toBeTruthy();
     expect(sektion().queryByText('Rettet af redaktionen')).toBeNull();
   });
   test('redaktionens eget, siden rettet: det første kaldes ikke bogens', async () => {

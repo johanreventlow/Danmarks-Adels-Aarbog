@@ -10,7 +10,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Egen oplysning:** `red_edit_oplysning` med `p_erstat_egen` sletter redaktørens egen valgte påstand og lægger den nye i ét ændringssæt, som kan
   fortrydes. Er den gamle mærket som en bogs egne ord (`citation.kvalitet = 'primær'`), bliver den stående, og formularen siger det på forhånd.
 - **Embede:** `red_ret_embede` lægger en ny påstand med kopi af kildehenvisningen og flytter konklusionen. Den gamle påstand bliver stående, så
-  redaktøren kan se »Bogen står med: …« ved »Ret«. Organisationen vises ikke dér: den står på relationen og ikke i påstanden.
+  redaktøren kan se »Før rettelsen stod der: …« ved »Ret«. Organisationen vises ikke dér: den står på relationen og ikke i påstanden.
 - Bogens påstande røres aldrig ad de to veje (invariant 1).
 
 ## BESLUTTET: importen finder bogens børneklausul ved at se, hvilken klausul der omslutter henvisningen (7b, blokken `import-maaling`, 2026-12-23)

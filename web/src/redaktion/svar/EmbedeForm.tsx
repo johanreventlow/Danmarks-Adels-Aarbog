@@ -46,8 +46,8 @@ export function foerRettelsen(r: PersonRelation): OprindeligPaastand[] | null {
 }
 function foerTekst(r: PersonRelation): string[] {
   const foer = foerRettelsen(r);
-  if (!foer) return ['Det kunne ikke hentes, hvad bogen står med. Hent siden igen for at se det.'];
-  return foer.map((o) => `${r.oprindelse === 'bog' ? 'Bogen står med' : 'Før rettelsen stod der'}: ${o.naevnt ? 'nævnt som ' : ''}${o.rolle?.trim() || '(uden rolle)'}, ${o.periode?.trim() || 'uden periode'}`);
+  if (!foer) return ['Det kunne ikke hentes, hvad der stod før rettelsen. Hent siden igen for at se det.'];
+  return foer.map((o) => `Før rettelsen stod der: ${o.naevnt ? 'nævnt som ' : ''}${o.rolle?.trim() || '(uden rolle)'}, ${o.periode?.trim() || 'uden periode'}`);
 }
 
 export const INDTAST: CSSProperties = { display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 4, font: 'inherit', fontWeight: 400, padding: '6px 9px', border: `1px solid ${T.lineStrong}`, borderRadius: 7 };
