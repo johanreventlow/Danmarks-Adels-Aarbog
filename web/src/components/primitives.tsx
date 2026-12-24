@@ -56,16 +56,16 @@ export const BookmarkFlag = ({ active, onClick }: { active: boolean; onClick: ()
 // -galleri + gods/våben-visningerne. onClick er PÅKRÆVET: alle 6 kaldesteder kobler en lightbox
 // på; en valgfri prop med en window.open-fallback ville lade en glemt 7. kaldested falde tavst
 // tilbage til den gamle ny-fane-adfærd i stedet for en type-fejl (/simplify-fund, Slice A).
-export const MediaThumb = ({ m, w, h, radius = 10, onClick }: { m: MediaItem; w: number | string; h: number | string; radius?: number; onClick: () => void }) => {
+export const MediaThumb = ({ m, w, h, radius = 10, onClick, loading = 'lazy' }: { m: MediaItem; w: number | string; h: number | string; radius?: number; onClick: () => void; loading?: 'lazy' | 'eager' }) => {
   if (!m.url) return null;
   const cap = mediaCaption(m);
   const alt = m.altTekst || m.titel || m.slags || 'billede';
-  // Pladsen er fast, så billedet hentes først, når læseren nærmer sig det (#622): våbensiden har 29, og de fleste ses ikke.
+  // Pladsen er fast, så billedet hentes først, når læseren nærmer sig det (#622). Sidens øverste billede sættes til 'eager'.
   // Review 37 W8: en rigtig knap, så miniaturen kan nås og åbnes med tastatur (Enter/mellemrum).
   return (
     <button type="button" onClick={onClick} aria-label={`Vis ${alt} i fuld størrelse`} title={cap || undefined}
       style={{ width: w, height: h, background: 'transparent', border: 0, padding: 0, margin: 0, display: 'block', cursor: 'zoom-in', borderRadius: radius }}>
-      <SignedImg loading="lazy" src={m.thumbUrl ?? m.url} alt={alt}
+      <SignedImg loading={loading} src={m.thumbUrl ?? m.url} alt={alt}
         style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: radius, border: `1px solid ${T.line}`, display: 'block', boxSizing: 'border-box' }} />
     </button>
   );
