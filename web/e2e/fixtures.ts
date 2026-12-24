@@ -1,6 +1,7 @@
 import type { HistorikSaet } from '../../packages/core/src/fortrydelse';
 import type { Page, Route } from '@playwright/test';
 import { kredsSvar, personRaekke as kredsPerson, raekker, type Raekker } from '../src/test/kredsSvar';
+import { slaegtSvar } from '../src/test/slaegtSvar';
 
 // Minimal, selvstændig testdatasæt til e2e-røgtesten (task 11). Stort nok til at
 // buildFeedOrder producerer et rigt sæt kort (portrætter, citater, gods, forbundet, våben)
@@ -67,6 +68,18 @@ export const TABLE_FIXTURES: Record<string, unknown[]> = {
   estate: ESTATES,
   coat_of_arms: ARMS,
 };
+
+type SammeSom = { id: number; subjekt_id: number; objekt_id: number };
+/** Svaret på de to kald, der henter hele slægten (#622 trin 4), regnet ud af prøvens egne rækker; resten er tabellernes standard. undefined: et andet kald. */
+export function slaegtRpc(sti: string, { sammeSom = [], ...egne }: Record<string, object[]> & { sammeSom?: SammeSom[] } = {}): unknown {
+  if (!sti.startsWith('rpc/public_slaegt_')) return undefined;
+  const mellemPersoner = { subjekt_type: 'person', objekt_type: 'person', rolle: 'samme_som' };
+  return slaegtSvar({
+    ...TABLE_FIXTURES as Record<string, object[]>, relation: sammeSom.map((r) => ({ ...r, ...mellemPersoner })),
+    conclusion: sammeSom.map((r) => ({ target_type: 'relation', target_id: r.id, status: 'afklaret' })), ...egne,
+  })[sti.slice(4) as keyof ReturnType<typeof slaegtSvar>];
+}
+for (const sti of ['rpc/public_slaegt_personer', 'rpc/public_slaegt_familier']) TABLE_FIXTURES[sti] = slaegtRpc(sti) as unknown[];
 
 // Personsidens kald (#622 trin 4). `data` er de rækker, prøven selv svarer med på tabellerne; resten er tabellernes standard.
 type KredsData = { person?: { id: number }[]; family_member?: unknown[]; source?: unknown[]; koordinater?: unknown[]; sammeSom?: { subjekt_id: number; objekt_id: number }[] };
@@ -310,6 +323,7 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
   // Læse-rpc'er med et kendt svar. Alt andet, der hedder red_*, er en skrivning (de eneste læsninger er disse).
   const laesSvar: Record<string, (body: Record<string, unknown>) => unknown> = {
     narrative_record_contract_version: () => 2, public_person_source_coordinates_samlet: () => mock.koordinater, hist_for_subjekter: () => [],
+    public_slaegt_personer: () => slaegtSvar(mock.tabeller).public_slaegt_personer, public_slaegt_familier: () => slaegtSvar(mock.tabeller).public_slaegt_familier,
     public_person_facts: (b) => offentligeFakta(mock.tabeller, (b.p_person_ids as number[]).map(Number)),
     public_person_bio_source_versions_v2: (b) => mock.biografier.filter((r) => (b.p_person_ids as number[]).map(Number).includes(Number(r.person_id))),
     red_person_grid_udsnit: (b) => mock.ark.filter((r) => String(r.person_id) === String(b.p_person_id)),

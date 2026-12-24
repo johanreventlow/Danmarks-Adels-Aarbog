@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { slaegtRpc } from './fixtures';
 
 // Læserens fire hovedveje gennem siden (#820, lav 19): »Er vi i familie?«, stamtræet, søgningen og login med bogmærker.
 // Alt er opdigtet. Karen og Otto er bedsteforældre til Ida og Jens (fætter og kusine). Mads er formodet barn af Grete.
@@ -61,7 +62,8 @@ async function mock(page: Page) {
     }
     if (tabel.startsWith('rpc/red_') || (req.method() !== 'GET' && !tabel.startsWith('rpc/'))) tilstand.skrivninger.push(`${req.method()} ${tabel}`);
     return json(tabel === 'person' ? PERSONER : tabel === 'family_member' ? FAMILIE : tabel === 'estate' ? GODSER
-      : tabel === 'profiles' ? [{ rolle: 'medlem' }] : tabel === 'rpc/narrative_record_contract_version' ? 2 : []);
+      : tabel === 'profiles' ? [{ rolle: 'medlem' }] : tabel === 'rpc/narrative_record_contract_version' ? 2
+        : slaegtRpc(tabel, { person: PERSONER, family_member: FAMILIE }) ?? []);
   });
   return tilstand;
 }

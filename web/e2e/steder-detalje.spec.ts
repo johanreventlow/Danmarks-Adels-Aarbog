@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { personKreds, PERSONS, SOURCES, stedfakta, TABLE_FIXTURES } from './fixtures';
+import { personKreds, PERSONS, slaegtRpc, SOURCES, stedfakta, TABLE_FIXTURES } from './fixtures';
 
 // Steder fase 3 (#602): bogens detalje (»koret«) ved begivenheden i livsrejsen. Opdigtede data; én hermetisk
 // catch-all for alle PostgREST-kald, så intet når nettet. Person 1 har en fødsel med detalje og en dåb uden
@@ -35,7 +35,7 @@ async function mockSupabase(page: Page, detaljer: { fact_id: number; detalje: st
       return svar(ids.includes('1') ? PERSON_FAKTA : []);
     }
     if (sti === 'rpc/public_person_kreds') return svar(personKreds(route));
-    if (sti.startsWith('rpc/')) return svar([]);
+    if (sti.startsWith('rpc/')) return svar(TABLE_FIXTURES[sti] ?? []);
     if (sti === 'place') return svar([STED]);
     if (sti === 'fact' && url.searchParams.get('sted_id') === 'not.is.null') return svar(stedfakta(url, FAKTA_MED_BEGRAVELSE));
     if (sti === 'fact_steddetalje') {
@@ -111,7 +111,7 @@ async function mockUenighed(page: Page): Promise<void> {
     if (sti === 'rpc/public_person_source_coordinates_samlet' || sti === 'rpc/public_person_source_coordinates') return svar(koordinater);
     if (sti === 'rpc/public_person_kreds') return svar(personKreds(route, { person: [...PERSONS, person9], sammeSom: [sammeSom], koordinater, source: kilder }));
     if (sti === 'rpc/public_person_facts') return svar(UENIGE_FAKTA.filter((r) => ids().includes(String(r.person_id))));
-    if (sti.startsWith('rpc/')) return svar([]);
+    if (sti.startsWith('rpc/')) return svar(slaegtRpc(sti, { person: [...PERSONS, person9], sammeSom: [sammeSom] }) ?? []);
     if (sti === 'person') return svar([...PERSONS, person9]);
     if (sti === 'relation' && url.searchParams.get('rolle') === 'eq.samme_som') return svar([sammeSom]);
     if (sti === 'conclusion' && url.searchParams.get('target_type') === 'eq.relation' && url.searchParams.get('status') === 'eq.afklaret') return svar([{ target_id: sammeSom.id }]);

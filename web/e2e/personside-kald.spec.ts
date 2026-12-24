@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { personKreds, stedfakta, TABLE_FIXTURES } from './fixtures';
+import { personKreds, slaegtRpc, stedfakta, TABLE_FIXTURES } from './fixtures';
 
 // Personsiden henter personens kreds, ikke hele slægten (#622 trin 4). Opdigtede data; ingen kald når nettet.
 const STED = { id: 10, navn: 'Testrup Kirke', lat: 55.5, lon: 11.5, parent_id: null, type: 'bygning', koord_sikkerhed: null };
@@ -36,12 +36,12 @@ test('en gæst på en personside: ét kald til kredsen og intet til hele slægte
   expect(nu.filter((s) => s === 'rpc/public_person_kreds')).toHaveLength(1);
   expect(nu.filter((s) => s === 'rpc/narrative_record_contract_version')).toHaveLength(1);
   expect(klienter).toEqual([undefined]); // startfilens kald, ikke appens: supabase-js sætter altid x-client-info
-  expect(nu.filter((s) => ['person', 'family_member', 'source', 'lineage', 'estate', 'rpc/public_person_source_coordinates_samlet'].includes(s))).toEqual([]);
+  expect(nu.filter((s) => ['person', 'family_member', 'source', 'lineage', 'estate', 'rpc/public_person_source_coordinates_samlet', 'rpc/public_slaegt_personer', 'rpc/public_slaegt_familier'].includes(s))).toEqual([]);
 
   const anden = await page.context().newPage();
   const foer = await kald(anden, true);
   await vist(anden);
-  expect(foer).toContain('person');
+  expect(foer).toContain('rpc/public_slaegt_personer');
   // Før kredsen fandtes: alt undtagen de forgæves kald til den (startfilens og appens eget).
   const uden = foer.filter((s) => s !== 'rpc/public_person_kreds').length;
   console.log(`[622] kald på en personside: ${uden} før, ${nu.length} nu`);
@@ -64,7 +64,7 @@ test('klik fra far til søn: navnet straks, samme overskrift på samme sted, nå
     const sti = new URL(route.request().url()).pathname.split('/rest/v1/')[1] ?? '';
     if (sti === 'rpc/public_person_kreds' && String(route.request().postDataJSON().p_person_id) === '3') await fri;
     const body = sti === 'rpc/narrative_record_contract_version' ? 2 : sti === 'rpc/public_person_kreds' ? personKreds(route, { person: PERSONER, family_member: FAMILIE })
-      : sti === 'person' ? PERSONER : sti === 'family_member' ? FAMILIE : TABLE_FIXTURES[sti] ?? [];
+      : sti === 'person' ? PERSONER : sti === 'family_member' ? FAMILIE : slaegtRpc(sti, { person: PERSONER, family_member: FAMILIE }) ?? TABLE_FIXTURES[sti] ?? [];
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
   const flade = page.locator('main[data-scroll]');

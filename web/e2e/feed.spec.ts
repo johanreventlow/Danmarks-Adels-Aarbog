@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { PERSONS, TABLE_FIXTURES } from './fixtures';
+import { PERSONS, slaegtRpc, TABLE_FIXTURES } from './fixtures';
 
 // Mocker ALLE Supabase-kald på netværksniveau: tabeller fra TABLE_FIXTURES (ukendte → []), med feedets egne
 // personer nedenfor, og RPC'er fra RPC nedenfor.
@@ -58,7 +58,7 @@ async function mockSupabase(page: Page): Promise<void> {
   await page.route('**/rest/v1/**', async (route) => {
     const url = new URL(route.request().url());
     const sti = url.pathname.split('/rest/v1/')[1]?.split('?')[0] ?? '';
-    const body = sti.startsWith('rpc/') ? (RPC[sti.slice(4)] ?? []) : (TABELLER[sti] ?? []);
+    const body = sti.startsWith('rpc/') ? (RPC[sti.slice(4)] ?? slaegtRpc(sti, { person: FEED_PERSONS }) ?? []) : (TABELLER[sti] ?? []);
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }
