@@ -153,11 +153,11 @@ export async function fetchMediaMergeRelationEvidence(relationIds: readonly stri
   if (!ids.length) return [];
   const [assertions, conclusions, notes] = await Promise.all([
     getAll<RelationEvidenceRow>(() => supabase.from('assertion').select('target_id::text')
-      .eq('target_type', 'relation').in('target_id', ids)),
+      .eq('target_type', 'relation').in('target_id', ids).order('id')),
     getAll<RelationEvidenceRow>(() => supabase.from('conclusion').select('target_id::text')
-      .eq('target_type', 'relation').in('target_id', ids)),
+      .eq('target_type', 'relation').in('target_id', ids).order('id')),
     getAll<RelationEvidenceRow>(() => supabase.from('note').select('target_id::text')
-      .eq('target_type', 'relation').in('target_id', ids)),
+      .eq('target_type', 'relation').in('target_id', ids).order('id')),
   ]);
   return [...new Set([...assertions, ...conclusions, ...notes].map((row) => String(row.target_id)))].sort();
 }

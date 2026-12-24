@@ -877,7 +877,7 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
     // #554: et majorat er en ejerskabsform, der samler gårde (decisions 2026-11-26, #471). Lagret som
     // estate-rækker med en majorat-art; gårdene hører under det via relationen hører_under.
     const rows = await getAll<{ id: number; navn: string | null; slags: string | null }>(() =>
-      supabase.from('estate').select('id,navn,slags').in('slags', [...MAJORAT_SLAGS]).order('navn') as never);
+      supabase.from('estate').select('id,navn,slags').in('slags', [...MAJORAT_SLAGS]).order('navn').order('id') as never);
     const sammenlagt = await fetchSammenlagteGodser();
     return rows.filter((r) => !sammenlagt.has(String(r.id)))
       .map((r) => ({ id: String(r.id), label: r.navn || UDEN_NAVN, navn: r.navn, sub: r.slags ?? 'majorat', badge: '⚜', slags: r.slags }));

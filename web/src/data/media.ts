@@ -120,7 +120,7 @@ export async function fornyUrl(url: string): Promise<string | null> {
 async function fetchVariantPathByMediaId(mediaIds: Array<number | string>, tier: 'thumb' | 'medium'): Promise<Map<string, string>> {
   if (!mediaIds.length) return new Map();
   const variants = await getAll<{ media_id: number | string; storage_path: string }>(() =>
-    supabase.from('media_variant').select('media_id,storage_path').eq('tier', tier).in('media_id', mediaIds));
+    supabase.from('media_variant').select('media_id,storage_path').eq('tier', tier).in('media_id', mediaIds).order('id'));
   return new Map(variants.map((v) => [String(v.media_id), v.storage_path]));
 }
 
@@ -139,7 +139,7 @@ async function loadMediaItems(mediaIds: number[]): Promise<MediaItem[]> {
   const hentOgSigner = async () => {
     const [rows, thumbPathByMediaId] = await Promise.all([
       getAll<RawMediaRow>(() =>
-        supabase.from('media').select('id,slags,titel,kunstner,datering,storage_path').in('id', mediaIds)),
+        supabase.from('media').select('id,slags,titel,kunstner,datering,storage_path').in('id', mediaIds).order('id')),
       fetchThumbPathByMediaId(mediaIds),
     ]);
     const signed = await signPaths([
@@ -394,7 +394,7 @@ export async function fetchMediaByIds(mediaIds: number[]): Promise<Map<string, E
   if (!mediaIds.length) return out;
   const [rows, mediumPathByMediaId] = await Promise.all([
     getAll<{ id: number; titel: string | null; storage_path: string | null }>(() =>
-      supabase.from('media').select('id,titel,storage_path').in('id', mediaIds)),
+      supabase.from('media').select('id,titel,storage_path').in('id', mediaIds).order('id')),
     fetchVariantPathByMediaId(mediaIds, 'medium'),
   ]);
   const signed = await signPaths([
