@@ -457,7 +457,7 @@ echo "get \"$SFTP_DIR/sikkerhedskopi/daa-kopi-<tid>.tar.age.json\" \"$HOME/kvitt
 cat "$HOME/kvittering.json"
 ```
 
-Står der `"rimelig": false` **og** `"godkendt": false`, så har ingen sagt god for tallene: brug kopien før.
+Står der `"rimelig": false` **og** `"godkendt": false`, så har ingen sagt god for tallene. Mangler det, du leder efter, så brug kopien før.
 
 **5. Pak ud.** Erstat igen `<tid>`.
 
@@ -582,14 +582,8 @@ rm -f "$HOME/kvittering.json"
 
 ## Er hele Supabase-projektet tabt
 
-Vejledningen til et helt nyt Supabase-projekt kommer i en senere PR. Indtil da:
-
-1. Pak kopien ud og gendan den lokalt som ovenfor. Så ved du, at data er der.
-2. **Et nyt projekt skal holdes lukket, til adgangen er kontrolleret.** Slå Data API fra, *før* der kommer data i det, og lad hverken
-   hjemmesiden eller appen pege på det. Et nyt projekt giver ellers gæster adgang til nye tabeller, og kopien rummer oplysninger om
-   nulevende.
-3. Åbn det først, når rettigheder og politikker er på plads og prøvet som gæst: 0 nulevende må kunne ses. Rækkefølgen står i designet
-   under [»Alt er tabt«](../superpowers/specs/2026-12-23-fast-sikkerhedskopi-design.md#gendannelse). Tag Claude med på det.
+Følg [Gendan siden fra en sikkerhedskopi](gendan-fra-sikkerhedskopi.md), afsnittet »Alt er tabt«. Det nye projekt holdes lukket, til listen dér er gennemgået:
+kopien rummer oplysninger om nulevende.
 
 ## Den første kopi
 
