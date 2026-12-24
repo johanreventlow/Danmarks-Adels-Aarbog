@@ -153,7 +153,7 @@ def _kilde(liste: dict, leverandoerer: dict, kilde: str, leverandoer: str) -> di
     if not liste_sha256(liste) == liste.get("liste_sha256") == k["liste_sha256"] \
             or (len(liste["tilladte"]), len(liste["udelukkede"])) != (k["antal_tilladte"], k["antal_udelukkede"]):
         raise TilladelseFejl("MODEL_LISTE_AFVIGER")
-    if any(t["grundlag"].startswith("alle_poster:") for t in liste["tilladte"]) \
+    if any(t["grundlag"] not in _EGNE_GRUNDE | {"projektejer"} for t in liste["tilladte"]) \
             and not (alle_poster_tilladt(leverandoerer, kilde) and liste["udelukkede"] == []):
         raise TilladelseFejl("MODEL_ALLE_POSTER_IKKE_GODKENDT")
     return k
