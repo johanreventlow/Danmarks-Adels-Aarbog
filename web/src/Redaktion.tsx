@@ -3677,13 +3677,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       </div>
     );
     // Spørg før et embede eller gods fjernes. Navn, rolle og periode er dem, rækken viser nu; udfoer rammer præcis denne relation.
-    const spoergFjernRelation = (titel: string, knap: string, r: PersonRelation, subjektId: string, label: string) => {
+    const spoergFjernRelation = (titel: string, knap: string, r: PersonRelation, subjektId: string, label: string, relationsart: Change['relationsart']) => {
       const relationId = String(r.relationId);
       spoerg({
         titel,
         tekst: <>{bekraeftLinje('Navn', r.navn)}{r.rolle ? bekraeftLinje('Rolle', r.rolle) : null}{r.periode ? bekraeftLinje('Periode', r.periode) : null}</>,
         knap, fortrydelse: kanFortrydesTekst('red_slet_relation'), farlig: true,
-        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId }, label),
+        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId, relationsart }, label),
       });
     };
     // Redaktionens eget ejerforhold (oprindelse 'redaktion'): hele udsagnet trækkes tilbage i ét fortrydeligt sæt.
@@ -3693,12 +3693,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         titel: 'Træk ejerforholdet tilbage?',
         tekst: <>{bekraeftLinje('Gods', r.navn)}{r.rolle ? bekraeftLinje('Rolle', r.rolle) : null}{r.periode ? bekraeftLinje('Periode', r.periode) : null}{r.kildeTekst ? bekraeftLinje('Kilde', r.kildeTekst) : null}</>,
         knap: 'Træk tilbage', fortrydelse: kanFortrydesTekst('red_slet_relation'), farlig: true,
-        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId }, 'Træk ejerforholdet tilbage'),
+        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId, relationsart: 'ejerforhold' }, 'Træk ejerforholdet tilbage'),
       });
     };
     const godsRaekke = (r: PersonRelation) => {
       const meta = [r.rolle, r.periode].filter(Boolean).join(' · ');
-      const fjern = () => spoergFjernRelation('Fjern godset?', 'Fjern godset', r, pid, 'Fjern gods');
+      const fjern = () => spoergFjernRelation('Fjern godset?', 'Fjern godset', r, pid, 'Fjern gods', 'ejerforhold');
       let beskyttet = beskyttelse(r);
       if (r.oprindelse === 'redaktion') {
         beskyttet = {
@@ -3845,7 +3845,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   kontrakt={{ sources, kildelisteFejl, dryRun, forladSikkert, gem: (change, titel) => gemOgMeld(change, titel, {}) }}
                   onGemt={() => setEmbedePaa(null)} onLuk={() => setEmbedePaa(null)} />
               )}
-              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern embedet?', 'Fjern embedet', r, pid, 'Fjern hverv'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
+              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern embedet?', 'Fjern embedet', r, pid, 'Fjern hverv', 'embede'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
               {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods (med kilde)', 10,
                 'Vælg gods — kilden udfyldes på godsets side', role === 'redaktion')}
               {godser.length ? godser.map(godsRaekke) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}

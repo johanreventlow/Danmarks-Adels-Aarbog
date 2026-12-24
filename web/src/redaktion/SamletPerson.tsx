@@ -225,7 +225,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
       tekst: <>{bekraeftLinje('Embede', navn)}{flere && udgave ? bekraeftLinje('Udgave', udgave) : null}{r.kildeTekst ? bekraeftLinje('Kilde', r.kildeTekst) : null}
         <div style={{ marginTop: 6 }}>{tilbage.length ? `Læserne ser det stadig, som det står i ${tilbage.join(' og ')}.` : synlige.includes(r.personId) ? 'Læserne ser det ikke længere.' : 'Læserne ser det heller ikke i dag.'}</div></>,
       udfoer: async () => {
-        const gemt = await kontrakt.gem({ art: 'sletRelation', subjektType: 'person', subjektId: r.personId, relationId: String(r.relationId) }, 'Fjern embede');
+        const gemt = await kontrakt.gem({ art: 'sletRelation', subjektType: 'person', subjektId: r.personId, relationId: String(r.relationId), relationsart: 'embede' }, 'Fjern embede');
         if (gemt && !gemt.dryRun) embedeFjernet.current = true;
       },
     });

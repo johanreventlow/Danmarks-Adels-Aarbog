@@ -129,9 +129,9 @@ export function BedreOplysning(p: SvarFormularProps) {
     if (!kanRettesHer(fejl.maal.factId)) return <BogenStaarMed p={p} bog={bog} raekke={fejl.bogens} />;
     const grund = faktumLukket(p, fejl.maal.factId);
     const r = roert(skrevet);
-    // Bogens ord er her redaktørens egne: databasen sletter dem ikke, og en afskrift at rette findes ikke.
-    if (grund === EGEN_SOM_BOGENS && samlet.egne.has(String(fejl.bogens.assertion_id))) {
-      return <GammelVej tekst="Du har selv skrevet dette som bogens ord, så den kan ikke erstattes her. Tilføj den rigtige i den gamle visning, vælg »Gør til konklusion« ved den, og slet den forkerte samme sted. Har du en anden kilde, kan du gemme den nye her."
+    // Den viste påstand er redaktionens egen med bogens ord, også når bogens importerede står på samme faktum: databasen sletter dem ikke, og en afskrift at rette findes ikke.
+    if (grund === EGEN_SOM_BOGENS) {
+      return <GammelVej tekst="Redaktionen har selv skrevet dette som bogens ord, så den kan ikke erstattes her. Tilføj den rigtige i den gamle visning, vælg »Gør til konklusion« ved den, og slet den forkerte samme sted. Har du en anden kilde, kan du gemme den nye her."
         link="Åbn den gamle visning." personId={fejl.maal.personId} onGammel={p.onGammel} />;
     }
     return grund === null
@@ -144,7 +144,7 @@ export function BedreOplysning(p: SvarFormularProps) {
     <div style={{ marginTop: 12 }}>
       <div style={NOTE}>
         {maal?.egen === 'afloeses' ? 'Afløser redaktionens tidligere oplysning. Bogens ord bliver stående.'
-          : `Tilføjer din oplysning med kilde. ${maal?.egen ? 'Den tidligere bliver stående, fordi du har skrevet den som en bogs egne ord.' : 'Bogens ord bliver stående.'}`}
+          : `Tilføjer din oplysning med kilde. ${maal?.egen ? 'Den tidligere bliver stående, fordi redaktionen har skrevet den som en bogs egne ord.' : 'Bogens ord bliver stående.'}`}
       </div>
       {lukket && <p role="alert" style={NOTE}>{lukket}</p>}
       {kandidater.length > 0 && (

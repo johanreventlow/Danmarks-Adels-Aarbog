@@ -155,6 +155,7 @@ export type Change = ({
   erstatEgen?: boolean;
   factId?: string;
   relationId?: string;
+  relationsart?: 'embede' | 'ejerforhold'; // kun til kvitteringens tekst ved sletRelation; sendes aldrig
   mediaId?: string | null;
   haendelseId?: number;
   status?: 'kandidat' | 'interessant' | 'skjult';

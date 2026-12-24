@@ -1,7 +1,7 @@
 // Hvad læserne ser af redaktionens oplysninger (#552). Læserne har ingen samlet visning: de ser én udgave ad gangen, og
 // leveår, navn og titel øverst følger personens rækker og ikke den valgte udgave. Alt regnes på det grundlag, gæster har:
 // redaktøren får også fakta fra rækker, gæster ikke kan se.
-import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, erBesiddelse, faktaLinjeVaerdi, godserTilVisning, periodeTekst, LAESER_TEKST, laeserVirkning, leveaarForGruppe, medNyPaastand, sesPaaSiden,
+import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, erBesiddelse, faktaLinjeVaerdi, faktaVaerdierEns, godserTilVisning, periodeTekst, LAESER_TEKST, laeserVirkning, leveaarForGruppe, medNyPaastand, sesPaaSiden,
   udgaverKunMedStedfakta, udgaverMedFakta, visningForFoedtISlaegten, visningsFaktum, type LaeserVirkning, type LivsRaekke, type NyPaastand, type RedaktionsLinje, type Rettemaal, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
 import type { PersonDetailData } from '../data/public';
 import type { PersonRelation } from '../data/redaktionRead';
@@ -147,16 +147,16 @@ const udenKilder = (v: UdgaveFaktaVisning) =>
   JSON.stringify({ ...v, linjer: v.linjer.map((l) => ({ ...l, andre: l.andre.filter((a) => a.value !== l.vaerdi) })) }, (k: string, x: unknown) => (k === 'noegle' || k === 'assertionId' || k === 'kilder' || k === 'source' ? undefined : x));
 
 // Værdierne i listen, også dem, der kun står som et andet udsagn eller i en note.
-const vaerdierI = (v: UdgaveFaktaVisning): Set<string> => new Set([
+const vaerdierI = (v: UdgaveFaktaVisning): [faktatype: string, vaerdi: string][] => [
   ...v.linjer.flatMap((l) => [l.vaerdi, l.valgtNavn?.vaerdi, ...l.andre.map((x) => x.value), ...l.noter.flatMap((n) => (n.art === 'skriver' ? n.vaerdier : []))]
-    .filter(Boolean).map((x) => `${l.faktatype}|${x}`)),
-  ...v.kunI.flatMap((k) => k.vaerdier.map((x) => `${k.faktatype}|${x}`)),
-]);
-// Står påstandens værdi i listen? Skrivemåden er den, siden viser, når påstanden står alene.
+    .flatMap((x): [string, string][] => (x ? [[l.faktatype, x]] : []))),
+  ...v.kunI.flatMap((k) => k.vaerdier.map((x): [string, string] => [k.faktatype, x])),
+];
+// Står påstandens værdi i listen? Skrivemåden er den, siden viser, når påstanden står alene; »greve« og »Greve« er ens, som i listen.
 function staarIListen(r: Raekke, input: UdgaveFaktaInput, udgave: string | null): boolean {
   const alene = listen({ ...input, udgaveForPersonRaekke: {}, fritekstKilde: {}, rows: [{ ...r, chosen: true, conclusion_status: 'afklaret', source_id: null, source_label: null }] }, null);
   const her = vaerdierI(listen(input, udgave));
-  return [...vaerdierI(alene)].some((v) => her.has(v));
+  return vaerdierI(alene).some(([t, v]) => her.some(([t2, v2]) => t === t2 && (v === v2 || faktaVaerdierEns(t, v, v2))));
 }
 
 const SAMME = 'Læserne ser den samme oplysning som før.';

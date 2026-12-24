@@ -205,7 +205,7 @@ test('tilfoej_ret_fjern_embede', async ({ page }) => {
   await spoerg.getByRole('button', { name: 'Fjern embedet', exact: true }).click();
   await expect(spoerg).toHaveCount(0);
   await expect(embeder(page)).toContainText('Ingen embeder.');
-  await expect(kvitteringsTekst(page)).toHaveText('Forbindelse slettet');
+  await expect(kvitteringsTekst(page)).toHaveText('Embede fjernet');
   expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_tilfoej_embede', 'red_ret_embede', 'red_slet_relation']);
   expect(mock.skrivninger[2].body).toEqual({ p_relation_id: relation.id });
   expect(mock.skrivekald).toHaveLength(3);

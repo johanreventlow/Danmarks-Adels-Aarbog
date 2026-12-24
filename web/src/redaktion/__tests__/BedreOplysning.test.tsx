@@ -441,7 +441,7 @@ describe('redaktionens egen oplysning', () => {
     vis([EGEN]);
     mocks.hentSamlet.mockResolvedValue(evidens([EGEN], true));
     await bedre('Titel');
-    expect(panel().getByText('Tilføjer din oplysning med kilde. Den tidligere bliver stående, fordi du har skrevet den som en bogs egne ord.')).toBeTruthy();
+    expect(panel().getByText('Tilføjer din oplysning med kilde. Den tidligere bliver stående, fordi redaktionen har skrevet den som en bogs egne ord.')).toBeTruthy();
   });
   test('mærket som bogens ord og rettet med samme bog: én tekst med vej til den gamle visning; en anden kilde kan stadig gemmes', async () => {
     const iBogen = { ...EGEN, source_id: 8, source_label: 'DAA 2018-20' };
@@ -461,13 +461,31 @@ describe('redaktionens egen oplysning', () => {
     expect(kanGemme()).toBe(false);
     const link = panel().getByRole('link', { name: 'Åbn den gamle visning.' });
     expect(link.getAttribute('href')).toBe(`/redaktion/person/${NY}`);
-    expect(link.closest('[role="alert"]')!.textContent).toBe('Du har selv skrevet dette som bogens ord, så den kan ikke erstattes her. Tilføj den rigtige i den gamle visning, vælg »Gør til konklusion« ved den, og slet den forkerte samme sted. Har du en anden kilde, kan du gemme den nye her. Åbn den gamle visning.');
-    expect(panel().queryByText(/^Tilføjer din oplysning med kilde/)!.textContent).toBe('Tilføjer din oplysning med kilde. Den tidligere bliver stående, fordi du har skrevet den som en bogs egne ord.');
+    expect(link.closest('[role="alert"]')!.textContent).toBe('Redaktionen har selv skrevet dette som bogens ord, så den kan ikke erstattes her. Tilføj den rigtige i den gamle visning, vælg »Gør til konklusion« ved den, og slet den forkerte samme sted. Har du en anden kilde, kan du gemme den nye her. Åbn den gamle visning.');
+    expect(panel().queryByText(/^Tilføjer din oplysning med kilde/)!.textContent).toBe('Tilføjer din oplysning med kilde. Den tidligere bliver stående, fordi redaktionen har skrevet den som en bogs egne ord.');
     fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '' } });
     note();
     expect(panel().queryByText(/kan ikke erstattes her/)).toBeNull();
     await klikGem();
     expect(kald('red_edit_oplysning')[0][1]).toMatchObject({ p_assertion_id: 900303, p_vaerdi: 'lensgreve', p_erstat_egen: true });
+  });
+  test('bogens importerede og redaktionens egen, mærket som bogens ord, på samme faktum: samme råd', async () => {
+    const importeret = tekst(NY, 'titel', 'baron', 900203, { assertion_id: 900302, chosen: false });
+    const iBogen = { ...EGEN, source_id: 8, source_label: 'DAA 2018-20' };
+    const d = data([importeret, iBogen]);
+    const o = d.evidens!.get(NY)![0].oplysninger.find((x) => x.assertionId === 900303)!;
+    o.uforanderlig = false;
+    o.kilder = [{ sourceId: 8, kvalitet: 'primær' }];
+    d.egne = new Set(['900303']);
+    vis([importeret, iBogen]);
+    mocks.hentSamlet.mockResolvedValue(d);
+    await bedre('Titel');
+    saet('Oplysning', 'lensgreve');
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '8' } });
+    fireEvent.click(panel().getByRole('radio', { name: 'Bogen siger dette (rettet læsning)' }));
+    expect(kanGemme()).toBe(false);
+    expect(panel().getByText(/kan ikke erstattes her\. Tilføj den rigtige i den gamle visning/)).toBeTruthy();
+    expect(panel().queryByText(/Her står bogens egne ord/)).toBeNull();
   });
   test('bogens_rettes_uden_erstat: parameteren sendes ikke', async () => {
     vis([TITEL]);
@@ -677,10 +695,10 @@ describe('hvad læserne ser', () => {
     const KIRKEBOG = { sourceId: 900011, sideTrykt: '3' };
     const rk = (v: string) => ({ raw: v, min: `${v}-01-01`, max: `${v}-12-31` });
     type Kilde = Partial<Parameters<typeof svarTekst>[0]['kilde']>;
-    function sig(type: 'begravelse' | 'død' | 'titel', gammel: Kilde, nyKilde: Kilde, vaerdi: string, raekker = liv([{ foedt: '1700', doed: '1741' }]), over: Partial<Parameters<typeof svarTekst>[0]> = {}) {
+    function sig(type: 'begravelse' | 'død' | 'titel', gammel: Kilde, nyKilde: Kilde, vaerdi: string, raekker = liv([{ foedt: '1700', doed: '1741' }]), over: Partial<Parameters<typeof svarTekst>[0]> = {}, bogens = type === 'titel' ? 'baron' : '1741') {
       const lav = type === 'titel' ? tekst : dato;
       const egen = lav(NY, type, type === 'titel' ? 'greve' : '1743', 900230, { assertion_id: 900399, source_id: gammel.sourceId ?? null, source_label: gammel.sourceId ? 'Eksempel Kirkebog' : null });
-      const rows = [lav(NY, type, type === 'titel' ? 'baron' : '1741', 900230, { chosen: false }), egen, tekst(GAMMEL, 'navn', 'Henrik Eksempel', 900231)];
+      const rows = [lav(NY, type, bogens, 900230, { chosen: false }), egen, tekst(GAMMEL, 'navn', 'Henrik Eksempel', 900231)];
       return svarTekst(ny(type, { slags: 'ret', factId: '900230', vaerdiTekst: vaerdi, dato: type === 'titel' ? null : rk(vaerdi), erstatEgen: true, ...over,
         kilde: { sourceId: null, sideTrykt: '', bogensOrd: null, note: '', ...nyKilde } }), g(rows, raekker, undefined, { fritekstKilde: gammel.note ? { 900399: [gammel.note] } : {} }), navn).tekst;
     }
@@ -705,6 +723,9 @@ describe('hvad læserne ser', () => {
     test('bliver den gamle stående som et andet udsagn, forsvinder den kun fra »Kun i DAA 2018-20« i DAA 1939', () => {
       expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1743', undefined, { erstatEgen: false })).toBe(`${LAESER_TEKST.side}. De ser den ikke længere blandt oplysningerne, når de vælger DAA 1939`);
       expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1747', undefined, { erstatEgen: false })).toBe(`${LAESER_TEKST['ikke-endnu']}. De ser ikke længere den tidligere blandt oplysningerne, når de vælger DAA 1939`);
+    });
+    test('bogen står med det samme i en anden skrivemåde: den tidligere er ikke væk', () => {
+      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'lensgreve', undefined, {}, 'Greve')).toBe(LAESER_TEKST.titel);
     });
     test('omvendt: en skjult oplysning bliver synlig', () => {
       expect(sig('begravelse', KIRKEBOG, SOM_UDGAVEN, '1743')).toBe(LAESER_TEKST.side);

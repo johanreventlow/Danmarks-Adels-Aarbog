@@ -347,6 +347,7 @@ describe('fjern et embede', () => {
     mocks.hentSamlet.mockResolvedValue(data(embede(900401, NY)));
     await act(async () => { fireEvent.click(d.getByRole('button', { name: 'Fjern embedet' })); });
     expect(kald('red_slet_relation')).toEqual([{ p_relation_id: 900402 }]);
+    expect(hovedtekst()).toBe('Embede fjernet');
     await waitFor(() => expect(sektion().queryByText(/ridder/)).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(sektion().getByRole('button', { name: 'Tilføj et embede' })));
   });
