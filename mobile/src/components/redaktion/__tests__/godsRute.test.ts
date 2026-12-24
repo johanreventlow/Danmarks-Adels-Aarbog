@@ -17,7 +17,7 @@ describe('godsRuteMedForvalg (#749)', () => {
     // navigationen sker først i onLukket, når vælgerens Modal faktisk er lukket
     expect(kilde).toMatch(/onLukket=\{\(\) => \{[\s\S]*?setPickerType\(null\);[\s\S]*?router\.push\(godsRuteMedForvalg\(id!, v\)/);
     expect(kilde).not.toMatch(/InteractionManager/);
-    // tilfoejRelation sendes kun fra RelTilfoejSheet (organisation), aldrig direkte for estate
-    expect(kilde).not.toMatch(/tilfoejRelation[^\n]*estate/);
+    // personsiden sender slet ikke tilfoejRelation: hverv tilføjes kun på web (#552)
+    expect(kilde).not.toMatch(/tilfoejRelation/);
   });
 });

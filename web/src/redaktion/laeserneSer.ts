@@ -1,9 +1,10 @@
 // Hvad læserne ser af redaktionens oplysninger (#552). Læserne har ingen samlet visning: de ser én udgave ad gangen, og
 // leveår, navn og titel øverst følger personens rækker og ikke den valgte udgave. Alt regnes på det grundlag, gæster har:
 // redaktøren får også fakta fra rækker, gæster ikke kan se.
-import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, faktaLinjeVaerdi, LAESER_TEKST, laeserVirkning, leveaarForGruppe, sesPaaSiden,
-  udgaverKunMedStedfakta, udgaverMedFakta, visningsFaktum, type LivsRaekke, type NyPaastand, type RedaktionsLinje, type Rettemaal, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
+import { byggRedaktionsLinjer, byggUdgaveFakta, byggUdgaveVaelger, erBesiddelse, faktaLinjeVaerdi, faktaVaerdierEns, godserTilVisning, periodeTekst, LAESER_TEKST, laeserVirkning, leveaarForGruppe, medNyPaastand, sesPaaSiden,
+  udgaverKunMedStedfakta, udgaverMedFakta, visningForFoedtISlaegten, visningsFaktum, type LaeserVirkning, type LivsRaekke, type NyPaastand, type RedaktionsLinje, type Rettemaal, type Udgave, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
 import type { PersonDetailData } from '../data/public';
+import type { PersonRelation } from '../data/redaktionRead';
 import type { PersonStatus } from './samletData';
 
 type BioVersioner = PersonDetailData['bioVersions'];
@@ -126,23 +127,54 @@ export function laeserTekster(l: RedaktionsLinje, g: LaeserGrundlag | null, foed
   return { raaMaerke: tekst === null, tekster: tekst ? [tekst] : [] };
 }
 
-// Ser læserne i dag den valgte påstands værdi? Prøves som sesPaaSiden: byttes værdien ud, skal visningen ændre sig.
-function sesIDag(egen: Egen, faktatype: string, g: LaeserGrundlag): boolean {
-  if (iLeveaarene([egen], faktatype, g) === 'ja' || oeverst([egen], faktatype, g) !== null) return true;
-  if (g.input.foedtISlaegten === true && faktatype === 'fødenavn') return false;
-  const byttet = { ...g.input, rows: g.input.rows.map((r) => (String(r.assertion_id) !== egen.assertionId ? r
-    : { ...r, vaerdi_tekst: r.vaerdi_tekst && 'Ωopdigtet tekst', date_raw: r.date_raw && 'Ωopdigtet dato' })) };
-  const vist = (i: UdgaveFaktaInput, udgave: string | null) => JSON.stringify(byggUdgaveFakta(i, udgave));
-  return [g.standard, ...g.udgaver.map((u) => u.sourceId)].some((u) => vist(g.input, u) !== vist(byttet, u));
+type Raekke = UdgaveFaktaInput['rows'][number];
+const NY_ID = 'ny'; // medNyPaastand's id til den nye påstand
+
+// Faktalisten, som læserne ser den. Huskes pr. input: et svar spørger mange gange til de samme, og den er dyr at bygge.
+const lister = new WeakMap<UdgaveFaktaInput, Map<string | null, UdgaveFaktaVisning>>();
+function listen(input: UdgaveFaktaInput, udgave: string | null): UdgaveFaktaVisning {
+  let paaInput = lister.get(input);
+  if (!paaInput) lister.set(input, paaInput = new Map());
+  let v = paaInput.get(udgave);
+  if (!v) {
+    v = byggUdgaveFakta(input, udgave);
+    paaInput.set(udgave, v = input.foedtISlaegten === true ? visningForFoedtISlaegten(v) : v);
+  }
+  return v;
+}
+// Uden id'er og kilder; et andet udsagn, der gentager linjens værdi, er heller ikke noget nyt for læserne.
+const udenKilder = (v: UdgaveFaktaVisning) =>
+  JSON.stringify({ ...v, linjer: v.linjer.map((l) => ({ ...l, andre: l.andre.filter((a) => a.value !== l.vaerdi) })) }, (k: string, x: unknown) => (k === 'noegle' || k === 'assertionId' || k === 'kilder' || k === 'source' ? undefined : x));
+
+// Værdierne i listen, også dem, der kun står som et andet udsagn eller i en note.
+const vaerdierI = (v: UdgaveFaktaVisning): [faktatype: string, vaerdi: string][] => [
+  ...v.linjer.flatMap((l) => [l.vaerdi, l.valgtNavn?.vaerdi, ...l.andre.map((x) => x.value), ...l.noter.flatMap((n) => (n.art === 'skriver' ? n.vaerdier : []))]
+    .flatMap((x): [string, string][] => (x ? [[l.faktatype, x]] : []))),
+  ...v.kunI.flatMap((k) => k.vaerdier.map((x): [string, string] => [k.faktatype, x])),
+];
+// Står påstandens værdi i listen? Skrivemåden er den, siden viser, når påstanden står alene; »greve« og »Greve« er ens, som i listen.
+function staarIListen(r: Raekke, input: UdgaveFaktaInput, udgave: string | null): boolean {
+  const alene = listen({ ...input, udgaveForPersonRaekke: {}, fritekstKilde: {}, rows: [{ ...r, chosen: true, conclusion_status: 'afklaret', source_id: null, source_label: null }] }, null);
+  const her = vaerdierI(listen(input, udgave));
+  return vaerdierI(alene).some(([t, v]) => her.some(([t2, v2]) => t === t2 && (v === v2 || faktaVaerdierEns(t, v, v2))));
 }
 
 const SAMME = 'Læserne ser den samme oplysning som før.';
-// Ny kilde, men samme tekst og dato som den valgte påstand, og læserne ser den i dag?
-function uaendretForLaeserne(ny: NyPaastand, g: LaeserGrundlag): boolean {
-  const valgt = ny.slags === 'ret' ? g.input.rows.find((r) => String(r.fact_id) === ny.factId && r.chosen) : undefined;
-  if (!valgt || (ny.vaerdiTekst ?? '').trim() !== (valgt.vaerdi_tekst ?? valgt.date_raw ?? '').trim()) return false;
-  if (ny.dato && ny.dato.raw.trim() !== (valgt.date_raw ?? '').trim()) return false; // uden dato arves den gamle (#564)
-  return sesIDag({ personId: ny.personId, factId: String(valgt.fact_id), assertionId: String(valgt.assertion_id) }, ny.faktatype, g);
+// Ny kilde, men samme tekst og dato som den valgte påstand?
+function sammeSomValgt(ny: NyPaastand, valgt: Raekke): boolean {
+  if ((ny.vaerdiTekst ?? '').trim() !== (valgt.vaerdi_tekst ?? valgt.date_raw ?? '').trim()) return false;
+  return !ny.dato || ny.dato.raw.trim() === (valgt.date_raw ?? '').trim(); // uden dato arves den gamle (#564)
+}
+
+// Står den nye i årene ved navnet, når den er gemt? laeserVirkning siger kun, om årene ændrer sig.
+function nyILeveaarene(nyRaekke: Raekke, efter: UdgaveFaktaInput, g: LaeserGrundlag): 'ja' | 'maaske' | null {
+  const { faktatype } = nyRaekke;
+  const personId = String(nyRaekke.person_id);
+  const factId = String(nyRaekke.fact_id);
+  const felt = faktatype === 'fødsel' ? 'foedt' : faktatype === 'død' ? 'doed' : null;
+  const g2 = { ...g, input: efter };
+  if (felt && vistPaaRaekken(g2, personId, faktatype) === factId) g2.raekker = g.raekker.map((r) => (r.id === personId ? { ...r, [felt]: nyRaekke.date_raw } : r));
+  return iLeveaarene([{ personId, factId, assertionId: NY_ID }], faktatype, g2);
 }
 
 const MISTET = { foedsel: 'fødselsår', doed: 'dødsår' } as const;
@@ -153,8 +185,39 @@ export type SvarTekst = { kanSes: boolean; tekst: string; mistet: string[] };
 // Hvorfor gæster ikke ser personens række; null = de kan se den. Er personen levende, uoplyst eller privat, er alt skjult (`g` er
 // null), så er kun én række skjult, er den ikke publiceret.
 function skjultForGaester(personId: string, g: LaeserGrundlag | null, udgave: string | null): string | null {
-  if (!g) return 'Gæster ser ikke siden';
-  return g.raekker.some((r) => r.id === personId) ? null : `Gæster ser den ikke, for personens post${udgave ? ` i ${udgave}` : ''} er ikke publiceret`;
+  return skjultRaekke(personId, g?.raekker.map((r) => r.id) ?? [], udgave, 'den');
+}
+const skjultRaekke = (personId: string, synlige: string[], udgave: string | null, hvad: 'den' | 'det'): string | null =>
+  (!synlige.length ? 'Gæster ser ikke siden' : synlige.includes(personId) ? null
+    : `Gæster ser ${hvad} ikke, for personens post${udgave ? ` i ${udgave}` : ''} er ikke publiceret`);
+
+/** Hvad et embede på rækken betyder for læserne; `synlige` er synligeRaekker. De ser hvert embede på de rækker, de kan se.
+ *  `ogsaaI`: synlige udgaver, der bliver stående med embedet, som det var. */
+export function embedeTekst(personId: string, synlige: string[], udgave: string | null, vist: string, ogsaaI: string[] = []): string {
+  return skjultRaekke(personId, synlige, udgave, 'det')
+    ?? `Læserne ser: ${vist}${ogsaaI.length ? `. De ser stadig også embedet, som det står i ${ogsaaI.join(' og ')}` : ''}`;
+}
+
+/** Hvad et rettet ejerforhold betyder for læserne. På personens side ser de kun godset og perioden, og kun for ejer, medejer og
+ *  panthaver i den valgte udgave. `relationer`: alle personens, som de står nu. */
+export function ejerforholdTekst(r: PersonRelation, ny: { rolle: string; periode: string }, navn: string, relationer: PersonRelation[],
+  synlige: string[], g: LaeserGrundlag | null, udgaveNavn: (personId: string) => string | null): string {
+  const besiddelse = erBesiddelse(ny.rolle);
+  const skjult = skjultRaekke(r.personId, synlige, udgaveNavn(r.personId), 'det');
+  if (besiddelse && skjult) return skjult;
+  if (!g) return besiddelse ? 'Det kan ikke ses her, hvad læserne ser' : 'Vises ikke for læserne';
+  const ref = (x: PersonRelation) => ({ id: x.objektId, navn, personId: x.personId, period: periodeTekst(x.periode) });
+  const rettet = ref({ ...r, periode: ny.periode });
+  const andre = relationer.filter((x) => x.art === 'gods' && x.objektId === r.objektId && x.relationId !== r.relationId
+    && !x.ikkeGods && erBesiddelse(x.rolle) && synlige.includes(x.personId));
+  // Perioderne står i rækkernes egen orden, som på læserens side.
+  const alle = [...andre, { ...r, periode: ny.periode }].sort((a, b) => a.relationId - b.relationId).map(ref);
+  const iUdgave = (estates: ReturnType<typeof ref>[], udgave: string | null) => godserTilVisning(estates, g.input, g.input.udgaver, udgave)[0];
+  const udgaver = [g.standard, ...g.udgaver.map((u) => u.sourceId)];
+  if (!besiddelse) return `Vises ikke for læserne${udgaver.some((u) => iUdgave(andre.map(ref), u)) ? '. De ser stadig godset på grund af et andet ejerforhold' : ''}`;
+  if (iUdgave([rettet], g.standard)) return `Læserne ser: ${[navn, iUdgave(alle, g.standard).perioder].filter(Boolean).join(', ')}`;
+  const i = g.udgaver.filter((u) => iUdgave([rettet], u.sourceId)).map((u) => u.label);
+  return i.length ? `Læserne ser det på personens side, når de vælger ${i.join(' eller ')}` : 'Læserne ser det ikke på personens side';
 }
 
 /** Den påstand, en læsefejl retter, og om det er dens tekst eller dato. */
@@ -191,15 +254,42 @@ export function svarTekst(ny: NyPaastand, g: LaeserGrundlag | null, udgaveNavn: 
     nyesteHarTitel: vistPaaRaekken(g, nyesteId, 'titel') !== null, raekker: g.raekker });
   // Som visningForFoedtISlaegten: fødenavnet vises aldrig for en person født i slægten.
   const udenRaekke = g.input.foedtISlaegten === true && ny.faktatype === 'fødenavn';
-  const virkning = udenRaekke ? 'ikke-endnu' : svar.virkning;
+  const efter = medNyPaastand(g.input, ny);
+  const nyRaekke = efter.rows.find((r) => String(r.assertion_id) === NY_ID)!;
+  const valgt = ny.slags === 'ret' ? g.input.rows.find((r) => String(r.fact_id) === ny.factId && r.chosen) : undefined;
+  const valgtEgen = valgt && { personId: ny.personId, factId: String(valgt.fact_id), assertionId: String(valgt.assertion_id) };
+  const samme = valgt !== undefined && sammeSomValgt(ny, valgt);
+  // Den gamles værdi byttes ud: at den nu står som et andet udsagn, er ikke, at den nye ses.
+  const kunNy = { ...efter, rows: efter.rows.map((r) => (r.assertion_id !== valgt?.assertion_id ? r
+    : { ...r, vaerdi_tekst: r.vaerdi_tekst && 'Ωopdigtet tekst', date_raw: r.date_raw && 'Ωopdigtet dato' })) };
+  const nySes = (u: string | null) => !udenRaekke && (sesPaaSiden(g.input, ny, u) || staarIListen(nyRaekke, kunNy, u));
+  const gammelSes = (u: string | null) => valgt !== undefined && !udenRaekke && staarIListen(valgt, g.input, u);
+  const staarStadig = (u: string | null) => gammelSes(u) && staarIListen(valgt!, efter, u);
+  const aarene = udenRaekke ? null : nyILeveaarene(nyRaekke, efter, g);
+  let virkning: LaeserVirkning = udenRaekke ? 'ikke-endnu' : svar.virkning;
+  if (virkning === 'ikke-endnu' && (nySes(g.standard) || (samme && staarStadig(g.standard)))) virkning = 'side';
+  if (aarene === 'ja' && virkning === 'side') virkning = 'side-og-leveaar';
+  if (virkning === 'ikke-endnu' && (aarene === 'ja' || (aarene === 'maaske' && samme))) virkning = aarene === 'ja' ? 'leveaar' : 'leveaar-maaske';
   // Ses den i en anden udgave end den, siden åbner på, er »ikke endnu« forkert (samme sætning som på linjen bagefter).
   const andre = virkning !== 'ikke-endnu' || udenRaekke ? []
-    : g.udgaver.filter((u) => u.sourceId !== g.standard && sesPaaSiden(g.input, ny, u.sourceId)).map((u) => u.label);
+    : g.udgaver.filter((u) => u.sourceId !== g.standard && nySes(u.sourceId)).map((u) => u.label);
+  const alleUdgaver = [g.standard, ...g.udgaver.map((u) => u.sourceId)];
+  // »Samme« kræver, at de så den før, og at listen er den samme i alle udgaver, de kan vælge: en ny kilde kan flytte den ud eller ind.
+  const uaendret = samme && (alleUdgaver.some(gammelSes) || aarene === 'ja' || oeverst([valgtEgen!], ny.faktatype, g) !== null)
+    && alleUdgaver.every((u) => udenKilder(listen(g.input, u)) === udenKilder(listen(efter, u)));
+  // Hvor den tidligere forsvinder, uden at den nye ses dér.
+  const vaek = (u: string | null) => gammelSes(u) && !nySes(u) && !staarStadig(u);
+  const vaekI = g.udgaver.filter((u) => u.sourceId !== g.standard && vaek(u.sourceId)).map((u) => u.label);
+  const hvor = vaek(g.standard) ? ' på siden' : vaekI.length ? `, når de vælger ${vaekI.join(' eller ')}` : null;
+  const grundtekst = andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : LAESER_TEKST[virkning];
+  const tekst = uaendret ? SAMME : hvor === null ? grundtekst
+    : samme && virkning === 'ikke-endnu' && !andre.length ? `Læserne ser den ikke længere${hvor}`
+      : `${grundtekst}. De ser ${samme ? 'den ikke længere' : 'ikke længere den tidligere'} blandt oplysningerne${hvor}`;
   // Årene kan også komme fra rækken selv: så er det ikke en ældre bogs år, der forsvinder.
   const egne = leveaarForGruppe(g.raekker).kildeId === ny.personId;
   return {
     kanSes: true,
-    tekst: uaendretForLaeserne(ny, g) ? SAMME : andre.length ? `Læserne ser den kun, når de vælger ${andre.join(' eller ')}` : LAESER_TEKST[virkning],
+    tekst,
     mistet: svar.mistet.map((m) => (m === 'floruit' ? 'Leveårene skifter til den nye dato.'
       : egne ? `Personens ${MISTET[m]} står ikke længere i leveårene.`
         : `Den ældre bogs ${MISTET[m]} står ikke længere i leveårene. De tages fra én udgave ad gangen.`)),

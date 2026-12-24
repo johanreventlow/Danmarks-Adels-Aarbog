@@ -58,7 +58,7 @@ describe('maalForBedreOplysning', () => {
     const m = [maal('1', 'a', { egen: true }), maal('1', 'b')];
     const l = linje('hverv', m);
     expect(maalet(l, '1')).toEqual({ slags: 'vaelg', maal: m });
-    expect(maalet(l, '1', 'a')).toEqual({ slags: 'lukket', grund: 'egen' });
+    expect(maalet(l, '1', 'a')).toEqual({ ...ret('1', 'a'), erstatEgen: true });
     expect(maalet(l, '1', 'b')).toEqual(ret('1', 'b'));
   });
   it('et omstridt faktum i en anden udgave lukker, selv om linjen er åben', () => {
@@ -101,7 +101,8 @@ describe('maalForBedreOplysning', () => {
     };
     it('redaktørens død på den nyeste: den er målet, og den er redaktørens egen', () => {
       const { linjer, rows, gammel } = opbyg([redaktoer('1', 10, 100, 'død', { date_raw: '1747' }), bog1939], ['100']);
-      expect(maalForBedreOplysning(gammel, '1', { linjer, rows })).toEqual({ slags: 'lukket', grund: 'egen' });
+      expect(maalForBedreOplysning(gammel, '1', { linjer, rows }))
+        .toEqual({ slags: 'ret', personId: '1', factId: '10', assertionId: '100', udgave: NY, erstatEgen: true });
     });
     it('en anden påstand på den nyeste: den rettes, også når den vælges ved id', () => {
       const { linjer, rows, gammel } = opbyg([redaktoer('1', 10, 100, 'død', { date_raw: '1747' }), bog1939], []);
@@ -433,6 +434,7 @@ const FORVENTET: Record<string, LaeserVirkning> = {
   bedre_begravelse: 'ikke-endnu',
   bedre_titel: 'titel',
   bedre_to_gange: 'leveaar',
+  bedre_to_gange_erstat: 'leveaar',
   bedre_begravelse_floruit: 'leveaar-maaske',
   tilfoej_foedsel_fjerner_floruit: 'side-og-leveaar',
   tilfoej_doed_kun_i_aeldre: 'side',
@@ -441,8 +443,8 @@ const FORVENTET: Record<string, LaeserVirkning> = {
   tilfoej_efter_tilbagetrukket: 'side-og-leveaar',
 };
 
-// bedre_to_gange (dagens adfærd, som PR 2 ændrer): efter andet kald står redaktørens FØRSTE svar som »andet udsagn«.
-// Det nye svar står der ikke. maalForBedreOplysning lukker den vej (»egen«).
+// bedre_to_gange (uden p_erstat_egen): efter andet kald står redaktørens FØRSTE svar som »andet udsagn«. Med p_erstat_egen
+// (bedre_to_gange_erstat) er det væk.
 const udenTidligereSvar = (v: UdgaveFaktaVisning): UdgaveFaktaVisning =>
   ({ ...v, linjer: v.linjer.map((l) => ({ ...l, andre: l.andre.filter((a) => a.assertionId !== '900001') })) });
 
@@ -472,5 +474,42 @@ describe('laeserVirkning mod de målte sager', () => {
     expect(aarAendret).toBe(virkning === 'leveaar' || virkning === 'side-og-leveaar' || virkning === 'leveaar-maaske');
     expect(nyeste(s, s.efter).visning_titel !== nyeste(s, s.foer).visning_titel).toBe(virkning === 'titel');
     expect(nyeste(s, s.efter).visning_navn).toBe(nyeste(s, s.foer).visning_navn);
+  });
+});
+
+// Facit: første svar 4. maj, andet svar 5. maj med p_erstat_egen.
+describe('redaktøren retter sit eget svar', () => {
+  const s = sager.find((x) => x.sag === 'bedre_to_gange_erstat')!;
+  const foerste: NyPaastand = { ...nyAf(s), dato: { raw: '4. maj 1870', min: '1870-05-04', max: '1870-05-04' }, vaerdiTekst: '4. maj 1870' };
+  const efterFoerste = medNyPaastand(input(s.foer), foerste);
+  const mellem = { ...efterFoerste, rows: efterFoerste.rows.map((r) => (r.assertion_id === 'ny' ? { ...r, assertion_id: 900001 } : r)) };
+  it('bedre_to_gange_erstat: den første værdi står ingen steder hos læseren, og resten er databasens svar', () => {
+    const efter = byggUdgaveFakta(medNyPaastand(mellem, { ...nyAf(s), erstatEgen: true }), NY.sourceId);
+    expect(JSON.stringify(efter)).not.toContain('4. maj 1870');
+    expect(udenKilder(efter)).toEqual(udenKilder(side(s.efter)));
+  });
+  it('uden erstatning står den stadig som et andet udsagn', () =>
+    expect(JSON.stringify(byggUdgaveFakta(medNyPaastand(mellem, nyAf(s)), NY.sourceId))).toContain('4. maj 1870'));
+  it('to udgaver og to egne påstande: kun den valgte forsvinder', () => {
+    const rows = [
+      raekke('1', 10, 100, 'begravelse', { ...dag('1741'), chosen: false }),
+      raekke('1', 10, 101, 'begravelse', { ...dag('1742'), chosen: false, source_id: null, source_label: null }),
+      raekke('1', 10, 102, 'begravelse', { ...dag('1743'), source_id: null, source_label: null }),
+      raekke('2', 20, 200, 'begravelse', { ...dag('1744'), source_id: -56102, source_label: 'DAA 1939' }),
+    ];
+    const ny = nyPaastand({ slags: 'ret', factId: '10', faktatype: 'begravelse', vaerdiTekst: '1747', dato: dato('1747'), erstatEgen: true });
+    const efter = medNyPaastand(inputAf(rows), ny);
+    expect(efter.rows.map((r) => [r.assertion_id, r.chosen])).toEqual([[100, false], [101, false], [200, true], ['ny', true]]);
+    expect(efter.rows.find((r) => r.assertion_id === 200)).toEqual(rows[3]);
+    for (const u of [NY, GL]) {
+      const udenErstat = JSON.stringify(byggUdgaveFakta(medNyPaastand(inputAf(rows), { ...ny, erstatEgen: false }), u.sourceId));
+      const nu = JSON.stringify(byggUdgaveFakta(efter, u.sourceId));
+      expect(nu).not.toContain('1743');
+      for (const v of ['1741', '1744']) expect(nu).toContain(v);
+      if (u === NY) {
+        expect(udenErstat).toContain('1743');
+        expect(nu).toContain('1742');
+      }
+    }
   });
 });

@@ -53,9 +53,10 @@ export const kildeErUdfyldt = (v: KildeValg, sources: SourceRow[]): boolean =>
 const inp: CSSProperties = { fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' };
 const lbl: CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
 
-export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, kildelisteFejl }: {
+export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, kildelisteFejl, kunBog = false }: {
   sources: SourceRow[]; vaerdi: KildeValg; onChange: (v: KildeValg) => void;
   fejl?: string | null; advarsel?: string | null; dryRun?: boolean;
+  kunBog?: boolean; // kun bog og side: ordene er altid bogens, og en note kan ikke gemmes (embeder)
   kildelisteFejl?: boolean; // fetchSources fejlede: listen er tom, og feltet siger det
 }) {
   const uid = useId(); // unikke id'er og radionavn pr. forekomst (komponenten bruges i flere formularer)
@@ -97,18 +98,18 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, k
             style={{ ...inp, width: '100%', opacity: harBog ? 1 : 0.55 }} />
         </div>
       </div>
-      {daa && (
+      {daa && !kunBog && (
         <fieldset style={{ border: 'none', padding: 0, margin: '8px 0 0', display: 'flex', gap: 16, flexWrap: 'wrap' }}>
           <legend style={{ ...lbl, padding: 0 }}>Hvis ord er det?</legend>
           {radio(true, 'Bogen siger dette (rettet læsning)')}
           {radio(false, 'Min vurdering, med henvisning til bogen')}
         </fieldset>
       )}
-      <div style={{ marginTop: 8 }}>
+      {!kunBog && <div style={{ marginTop: 8 }}>
         <label htmlFor={`${uid}-note`} style={lbl}>Note (offentlig — ingen interne bemærkninger)</label>
         <input id={`${uid}-note`} value={vaerdi.note} placeholder="fx »nr. 5«"
           onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} style={{ ...inp, width: '100%' }} />
-      </div>
+      </div>}
       {advarsel && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>{advarsel}</div>}
       {dryRun && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>Siden er ikke kontrolleret i øvetilstand</div>}
       {fejl && <div role="alert" style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>{fejl}</div>}
