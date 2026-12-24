@@ -3,6 +3,8 @@
 ## 2026-12-24 — Mobilappen henter hele slægten i to kald (#622 trin 4, del C, mobil)
 
 - Appen bruger de samme to kald som hjemmesiden, og aflæsningen er fælles (`@daa/core`). Den viser det samme som før.
+- Kildehenvisninger og forsidens datoer hentes samtidig i stedet for på stribe. I alt er slægten klar efter 3,0 s mod 4,2 s og 75 kald mod 98 (målt som
+  gæst fra en computer; telefonens egen regnetid er ikke med).
 - Fødenavne, adelsnavne, skilsmisser og henvisninger kommer nu sammen med slægten. Fejler hentningen, viser appen den lokale kopi eller »Prøv igen«
   i stedet for en slægt, der mangler dem.
 - Kan databasen ikke længere svare en gammel udgave af appen, slettes den lokale kopi, og appen skriver »Appen skal opdateres«. Ellers kunne en

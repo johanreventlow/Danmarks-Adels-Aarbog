@@ -10,28 +10,23 @@ import { getAll } from '@daa/core';
 import { buildLivsdatoBy } from '@daa/feed';
 import type { LivsdatoAssertionRow, LivsdatoBy, LivsdatoConclusionRow, LivsdatoFactRow } from '@daa/feed';
 import type { supabase } from '../lib/supabase';
+import { chunks, mapLimited } from './bidder';
 
 // Maks antal id'er pr. .in()-kald — undgår for lange query-URL'er ved ~920 personers
 // fødsels-/dødsfakta (op til ~1840 rækker).
 const IN_CHUNK = 200;
-
-function chunkArray<T>(arr: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
-}
+const SAMTIDIGE = 4; // som kildehenvisningerne (load.ts)
 
 async function fetchInChunks<T, TId>(
   ids: TId[],
   run: (idsChunk: TId[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
 ): Promise<T[]> {
-  const out: T[] = [];
-  for (const idsChunk of chunkArray(ids, IN_CHUNK)) {
+  const svar = await mapLimited(chunks(ids, IN_CHUNK), SAMTIDIGE, async (idsChunk) => {
     const { data, error } = await run(idsChunk);
     if (error) throw error;
-    out.push(...(data ?? []));
-  }
-  return out;
+    return data ?? [];
+  });
+  return svar.flat();
 }
 
 export type LivsdatoRows = {

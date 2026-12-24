@@ -339,6 +339,8 @@ export async function loadFromSupabase(opts?: {
   const haendelseRowsP = fetchHaendelseRows(sb, () => { degraderet.haendelser = true; });
   // Stories og pins starter parallelt; story-person-id'er kanoniseres først efter collapse.
   const storyRowsP = fetchStoryRows(sb, () => { degraderet.historier = true; });
+  // Ægtefællernes kildehenvisninger er mange små kald i rækkefølge; de afhænger ikke af de andre og afviser aldrig.
+  const citationKilderP = fetchNavnProveniens(sb);
   const feedPinsP = fetchFeedPins(sb, () => { degraderet.pins = true; });
   // Gods→gods-relationer (sammenlagt_i, hører_under) i ÉT filtreret opslag. En fejl fælder indlæsningen (som selve
   // godsopslaget; LoadGate viser fejlen med »Prøv igen«): uden relationerne stod de sammenlagte dublet-skaller som
@@ -505,7 +507,7 @@ export async function loadFromSupabase(opts?: {
     { extIds, sources, lineageRows: lineage, schemeRows: { schemes, entries: schemeEntries, mappings: schemeMappings } },
     collapsed.canonicalIdById,
   );
-  const citationKilder = await fetchNavnProveniens(sb);
+  const citationKilder = await citationKilderP;
   const godsRelationer = await godsRelP;
   const aux = buildAux(
     {
