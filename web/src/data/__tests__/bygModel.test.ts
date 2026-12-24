@@ -2,7 +2,7 @@
 // børnelisten afhænger af den). Skrevet mod loadModel, før hentning og opbygning blev delt; øjebliksbilledet må ikke ændre sig.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attrapBase, type Raekke } from '../../test/attrapBase';
-import { slaegtSvar } from '../../test/slaegtSvar';
+import { slaegtSvar } from '@daa/core/test/slaegtSvar';
 import type { AppModel } from '../types';
 
 const base = vi.hoisted(() => ({ nu: null as unknown as ReturnType<typeof attrapBase> }));

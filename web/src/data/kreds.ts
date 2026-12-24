@@ -2,8 +2,8 @@
 // bygget med samme trin som hele slægtens model (bygModel.ts). Kredsen er alt eller intet: kan den ikke bruges, siger svaret »brug den fulde
 // model«, og en halv familie når aldrig siden. Aftalen om felterne: docs/superpowers/plans/2026-12-22-egne-data-622-del-b.md.
 import {
-  byggFoedenavne, byggLinjeAdelsnavne, byggSkilsmisser, coordinateRowToExtId, EMPTY_GEO, erUkendtFunktion,
-  type PublicCoordinateRow, type RawPostMarkering,
+  coordinateRowToExtId, EMPTY_GEO, erUkendtFunktion, evidensRaekker,
+  type EvidensSvar, type PublicCoordinateRow,
 } from '@daa/core';
 import type { Sb } from './forside/kilder';
 import { hentKredsGeo } from './kredsGeo';
@@ -12,25 +12,16 @@ import { bygModel, type ModelMedlemRaekke, type ModelPersonRaekke, type ModelRae
 import type { AppModel, FamilieModel, RawLineageContext, RawLineageScheme, RawLineageSchemeEntry, RawLineageSchemeEntryLineage, RawSource } from './types';
 
 type Id = number | string;
-type Fakta = { id: Id; subjekt_id: Id };
-type Konklusion = { target_id: Id; valgt_assertion_id: Id | null; status?: string | null };
-export type Evidens<P> = { fakta: Fakta[]; konklusioner: Konklusion[]; paastande: P[] };
-export type Tekst = { id: Id; vaerdi_tekst: string | null };
 
 const VERSION = 1;
 
 // Svaret fra public_person_kreds: rækker med samme kolonner og i samme orden, som loadModel henter dem.
-export type KredsRaekker = {
+export type KredsRaekker = EvidensSvar & {
   version: typeof VERSION;
   person_id: Id;
   personer: (ModelPersonRaekke & { er_barn: boolean })[];
   familiemedlemmer: ModelMedlemRaekke[];
-  samme_som: { alias: Id; canonical: Id }[];
   koordinater: PublicCoordinateRow[];
-  postmarkeringer: RawPostMarkering[];
-  skilsmisser: Evidens<{ id: Id; date_min: string | null; date_max: string | null }>;
-  foedenavne: Evidens<Tekst>;
-  adelsnavne: Evidens<Tekst>;
   linjer: RawLineageContext[];
   skemaer: RawLineageScheme[];
   skemaindgange: RawLineageSchemeEntry[];
@@ -56,15 +47,6 @@ export function navneramme(kreds: KredsModel, id: string): Navneramme | null {
 // Hvorfor den fulde model skal bruges i stedet.
 export type KredsGrund = 'ukendt-funktion' | 'ukendt-version' | 'over-loft' | 'afvist-gruppe' | 'fejl';
 export type KredsSvar = { kreds: KredsModel } | { findesIkke: true } | { brugFuld: true; grund: KredsGrund };
-
-// Det, svaret om kredsen og svaret om hele slægten (slaegtSamlet.ts) har til fælles, i den form modellens bygger tager.
-export const evidensRaekker = (svar: Pick<KredsRaekker, 'samme_som' | 'postmarkeringer' | 'adelsnavne' | 'skilsmisser' | 'foedenavne'>) => ({
-  sammeSom: svar.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })),
-  postRows: svar.postmarkeringer,
-  adelsnavne: byggLinjeAdelsnavne(svar.adelsnavne.fakta, svar.adelsnavne.konklusioner, svar.adelsnavne.paastande),
-  skilsmisser: byggSkilsmisser(svar.skilsmisser.fakta, svar.skilsmisser.konklusioner, svar.skilsmisser.paastande),
-  foedenavne: byggFoedenavne(svar.foedenavne.fakta, svar.foedenavne.konklusioner, svar.foedenavne.paastande),
-});
 
 // Svarets rækker i den form, modellens bygger tager; samme felter som loadModel giver den.
 export const modelRaekker = (svar: Omit<KredsRaekker, 'version' | 'person_id'>): ModelRaekker => ({
