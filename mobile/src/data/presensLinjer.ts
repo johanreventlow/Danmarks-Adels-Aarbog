@@ -62,7 +62,7 @@ export async function fetchPresensLinjer(): Promise<Record<string, PresensLinjeI
   if (!supabase) return {};
   const sb = supabase;
   const lineageRows = await getAll<RawLineage>(() =>
-    sb.from('lineage').select('id,kode,navn,slaegtsnavn,presens_kode,parent_lineage_id'));
+    sb.from('lineage').select('id,kode,navn,slaegtsnavn,presens_kode,parent_lineage_id').order('id'));
   const lineageIds = lineageRows.map((lineage) => lineage.id);
   const vaabenRel = lineageIds.length
     ? await getAll<RawRelation>(() =>
