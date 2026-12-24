@@ -164,10 +164,13 @@ describe('LAESER_TEKST', () => {
     'leveaar-maaske': 'Læserne ser den måske i leveårene',
     side: 'Læserne ser den på siden',
     'side-og-leveaar': 'Læserne ser den på siden og i leveårene',
-    'ikke-endnu': 'Læserne ser den ikke endnu',
+    'side-leveaar-maaske': 'Læserne ser den på siden og måske i årene ved navnet',
+    'side-og-titel': 'Læserne ser den på siden og ved navnet øverst, hvis det er personens vigtigste titel',
+    ikke: 'Læserne ser ingen forskel',
   }));
 });
 
+const PAA_SIDEN: ReadonlySet<LaeserVirkning> = new Set(['side', 'side-og-leveaar', 'side-leveaar-maaske', 'side-og-titel']);
 // Hvert tilfælde er et konstrueret før/efter-par; sandheden regnes med byggUdgaveFakta og leveaarForGruppe.
 type Par = {
   foer: PublicPersonFactRow[]; efter: PublicPersonFactRow[]; ny: NyPaastand; raekker: LivsRaekke[];
@@ -183,10 +186,9 @@ function proev(p: Par, virkning: LaeserVirkning, mistet: Mistet[] = []) {
   const sideSandt = uden(byggUdgaveFakta(af(p.foer), valgt)) !== uden(byggUdgaveFakta(af(p.efter), valgt));
   expect(sesPaaSiden(af(p.foer), p.ny, valgt)).toBe(sideSandt);
   const aarSandt = leveaarForGruppe(p.raekker).aar !== leveaarForGruppe(p.efterRaekker ?? p.raekker).aar;
-  if (virkning === 'side' || virkning === 'ikke-endnu') expect([sideSandt, aarSandt]).toEqual([virkning === 'side', false]);
-  if (virkning === 'side-og-leveaar' || virkning === 'leveaar') {
-    expect([sideSandt, aarSandt]).toEqual([virkning === 'side-og-leveaar', true]);
-  }
+  if (virkning !== 'navn') expect(sideSandt).toBe(PAA_SIDEN.has(virkning));
+  if (virkning === 'side' || virkning === 'ikke') expect(aarSandt).toBe(false);
+  if (virkning === 'side-og-leveaar' || virkning === 'leveaar') expect(aarSandt).toBe(true);
 }
 
 describe('A: om den ses på siden, regnes ud', () => {
@@ -236,11 +238,17 @@ describe('A: om den ses på siden, regnes ud', () => {
     expect(uden1.rows).toEqual([{ ...foer[0], chosen: false }, raekke('1', 10, 'ny', 'død',
       { ...dag('1741'), source_id: null, source_label: null })]);
     expect(uden1.fritekstKilde).toEqual({ ny: ['jf. DAA 2018-20'] });
+    // redaktørens egen, også uden en note; dem, der stod der, er stadig med
+    expect([...uden1.egneUdenKilde!]).toEqual(['ny']);
+    const flere = medNyPaastand({ ...inputAf(foer), egneUdenKilde: new Set(['100']) }, nyPaastand({ slags: 'ret', factId: '10',
+      kilde: { sourceId: null, sideTrykt: '', bogensOrd: null, note: '' } }));
+    expect([...flere.egneUdenKilde!]).toEqual(['100', 'ny']);
     const bundet = medNyPaastand(inputAf(foer), nyPaastand({ slags: 'ret', factId: '10', dato: dato('1747'), erstatEgen: true,
       kilde: { sourceId: -56102, sideTrykt: ' 007–7 ', bogensOrd: false, note: 'x' } }));
     expect(bundet.rows).toEqual([raekke('1', 10, 'ny', 'død',
       { ...dag('1747'), source_id: -56102, source_label: 'DAA 1939', side: '7', udgavens_ord: false })]);
     expect(bundet.fritekstKilde).toEqual({});
+    expect(bundet.egneUdenKilde).toBeUndefined(); // en registreret kilde afgør det selv
     expect(() => medNyPaastand(inputAf(foer), nyPaastand({ slags: 'ret', factId: '99' }))).toThrow(/99/);
   });
 });
@@ -285,6 +293,76 @@ describe('sesPaaSiden spørger, om det er den NYE oplysning, læserne ser', () =
   });
 });
 
+// #552 etape 2c: teksten før »Gem« følger samme regel som siden.
+describe('hvad læserne ser af redaktionens nye oplysning', () => {
+  const bog = (type = 'begravelse', a = '1741') => raekke('1', 10, 100, type, dag(a));
+  const bog1939 = (type = 'begravelse', a = '1741') => raekke('2', 20, 200, type, { ...dag(a), source_id: -56102, source_label: 'DAA 1939' });
+  const ret = (o: Partial<NyPaastand> = {}) =>
+    nyPaastand({ slags: 'ret', factId: '10', faktatype: 'begravelse', vaerdiTekst: '1747', dato: dato('1747'), ...o });
+  const uregistreret = (note: string) => ({ sourceId: null, sideTrykt: '', bogensOrd: null, note });
+  const virkning = (foer: PublicPersonFactRow[], ny: NyPaastand, valgt = NY.sourceId, over: Partial<UdgaveFaktaInput> = {}, livet = [R('1', { doed: '1741' }), R('2')]) =>
+    laeserVirkning({ ny, input: { ...inputAf(foer), ...over }, valgt, nyesteId: '1', nyesteHarTitel: false, raekker: livet }).virkning;
+  const linjer = (foer: PublicPersonFactRow[], ny: NyPaastand, valgt = NY.sourceId, over: Partial<UdgaveFaktaInput> = {}) =>
+    byggUdgaveFakta(medNyPaastand({ ...inputAf(foer), ...over }, ny), valgt).linjer.filter((l) => l.faktatype === ny.faktatype)
+      .map((l) => [l.vaerdi, l.redaktionens?.map((x) => x.vaerdi) ?? null, l.erRedaktionens != null]);
+
+  it('begravelse_ses', () => {
+    expect(linjer([bog()], ret())).toEqual([['1741', ['1747'], false]]);
+    expect(virkning([bog()], ret())).toBe('side');
+  });
+  it('doed_ses_begge_steder', () => expect(virkning([bog('død')], ret({ faktatype: 'død' }))).toBe('side-og-leveaar'));
+  it('samme_vaerdi_bedre_kilde', () => expect(virkning([bog()], ret({ vaerdiTekst: '1741', dato: dato('1741') }))).toBe('ikke'));
+  it('anden_bogs_ord', () => {
+    const ny = ret({ kilde: { sourceId: -56102, sideTrykt: '4', bogensOrd: true, note: '' } });
+    expect(linjer([bog()], ny)).toEqual([['1741', null, false]]);
+    expect(virkning([bog()], ny)).toBe('ikke');
+  });
+  it('paa_aeldre_raekke: rettelsen på 1939-rækken ses under den nyeste bogs ord', () => {
+    const foer = [bog(), bog1939()];
+    const ny = ret({ personId: '2', factId: '20' });
+    expect(linjer(foer, ny)).toEqual([['1741', ['1747'], false]]);
+    expect(virkning(foer, ny)).toBe('side');
+  });
+  it('siden åbner på den ældre udgave: rettelsen på den nyeste ses også dér', () => {
+    const foer = [bog(), bog1939()];
+    expect(linjer(foer, ret(), GL.sourceId)).toEqual([['1741', ['1747'], false]]);
+    expect(virkning(foer, ret(), GL.sourceId)).toBe('side');
+  });
+  it('erstat_egen: den gamle er væk efter', () => {
+    const foer = [{ ...bog(), chosen: false }, raekke('1', 10, 101, 'begravelse', { ...dag('1743'), source_id: null, source_label: null })];
+    const over = { egneUdenKilde: new Set(['101']) };
+    expect(JSON.stringify(byggUdgaveFakta({ ...inputAf(foer), ...over }, NY.sourceId))).toContain('1743');
+    const efter = medNyPaastand({ ...inputAf(foer), ...over }, ret({ erstatEgen: true }));
+    expect(JSON.stringify(byggUdgaveFakta(efter, NY.sourceId))).not.toContain('1743');
+    expect(virkning(foer, ret({ erstatEgen: true }), NY.sourceId, over)).toBe('side');
+  });
+  it.each(['DAA 2018-20 s. 4', 'DAA 1939', 'Eksempelbrev', ''])('en kildenote »%s« gør aldrig oplysningen til bogens ord', (note) => {
+    expect(linjer([bog()], ret({ kilde: uregistreret(note) }))).toEqual([['1741', ['1747'], false]]);
+    expect(virkning([bog()], ret({ kilde: uregistreret(note) }))).toBe('side');
+  });
+  it('fejlede opslaget af de andres kilder, kendes den nye alligevel', () => {
+    expect(virkning([bog()], ret({ kilde: uregistreret('Eksempelbrev') }), NY.sourceId, { kildeopslagFejlet: true })).toBe('side');
+  });
+  // én pr. række i tabellen: siden sand og falsk
+  const titel = (o: Partial<NyPaastand>) => nyPaastand({ faktatype: 'titel', vaerdiTekst: 'greve', ...o });
+  const BOG1939 = { sourceId: -56102, sideTrykt: '', bogensOrd: true, note: '' };
+  it.each([
+    ['side', [bog()], ret(), [R('1', { doed: '1741' })]],
+    ['ikke', [bog()], ret({ kilde: BOG1939, dato: null }), [R('1')]],
+    ['side-og-leveaar', [bog('død')], ret({ faktatype: 'død' }), [R('1', { doed: '1741' })]],
+    ['leveaar', [bog('død')], ret({ faktatype: 'død', kilde: BOG1939 }), [R('1', { doed: '1741' })]],
+    ['side-leveaar-maaske', [bog()], ret(), [R('1', { floruit: '1741' })]],
+    ['leveaar-maaske', [bog()], ret({ kilde: BOG1939 }), [R('1', { floruit: '1741' })]],
+    ['side-og-titel', [], titel({}), [R('1')]],
+    ['titel', [raekke('1', 10, 100, 'titel', { vaerdi_tekst: 'baron' })], titel({ slags: 'ret', factId: '10', kilde: BOG1939 }), [R('1')]],
+    ['navn', [raekke('1', 10, 100, 'navn', { vaerdi_tekst: 'Eksempel' })], titel({ slags: 'ret', factId: '10', faktatype: 'navn', vaerdiTekst: 'Eksempeline' }), [R('1')]],
+    ['navn', [], titel({ faktatype: 'navn', vaerdiTekst: 'Eksempeline' }), [R('1')]],
+  ] as [LaeserVirkning, PublicPersonFactRow[], NyPaastand, LivsRaekke[]][])('tabellen: %s', (forventet, foer, ny, livet) => {
+    expect(virkning(foer, ny, NY.sourceId, {}, livet)).toBe(forventet);
+    if (forventet !== 'navn') expect(sesPaaSiden(inputAf(foer), ny, NY.sourceId)).toBe(PAA_SIDEN.has(forventet));
+  });
+});
+
 describe('B: det viste faktum, navn, titel og udaterede værdier', () => {
   const bogDoed = raekke('1', 10, 100, 'død', dag('1741'));
   const toDoede = [bogDoed, redaktoer('1', 11, 110, 'død', dag('1743'))];
@@ -301,12 +379,12 @@ describe('B: det viste faktum, navn, titel og udaterede værdier', () => {
     const foer = [navn(1, 11, 'Eksempel'), navn(2, 12, 'Eksempline')];
     proev({ foer, efter: rettet(foer, 12, redaktoer('1', 2, 900001, 'navn', { vaerdi_tekst: 'Eksempeline' })),
       ny: nyPaastand({ slags: 'ret', factId: '2', faktatype: 'navn', vaerdiTekst: 'Eksempeline' }), raekker: [R('1')] },
-    'ikke-endnu');
+    'ikke');
   });
   it('en adelstitel går forud for en titel, der står først', () => {
     const foer = [raekke('1', 1, 11, 'titel', { vaerdi_tekst: 'kammerherre' })];
     proev({ foer, efter: [...foer, redaktoer('1', 2, 900001, 'titel', { vaerdi_tekst: 'greve' })],
-      ny: nyPaastand({ faktatype: 'titel', vaerdiTekst: 'greve' }), raekker: [R('1')] }, 'titel');
+      ny: nyPaastand({ faktatype: 'titel', vaerdiTekst: 'greve' }), raekker: [R('1')] }, 'side-og-titel');
   });
   it('en titel, der ikke vises øverst, falder igennem til siden og årene', () => {
     const foer = [raekke('1', 1, 11, 'titel', { vaerdi_tekst: 'greve' })];
@@ -326,7 +404,7 @@ describe('B: det viste faktum, navn, titel og udaterede værdier', () => {
     proev({ foer, nyesteHarTitel: true,
       efter: rettet(foer, 200, redaktoer('2', 20, 900001, 'titel', { vaerdi_tekst: 'baron', ...dag('1747') })),
       ny: nyPaastand({ slags: 'ret', personId: '2', factId: '20', faktatype: 'titel', vaerdiTekst: 'baron', dato: dato('1747') }),
-      raekker: [R('1'), R('2', { floruit: '1741' })], efterRaekker: [R('1'), R('2', { floruit: '1747' })] }, 'leveaar-maaske');
+      raekker: [R('1'), R('2', { floruit: '1741' })], efterRaekker: [R('1'), R('2', { floruit: '1747' })] }, 'side-leveaar-maaske');
   });
   it('ret med uændrede grænser bag et floruit: aldrig årene', () => {
     const foer = [redaktoer('1', 10, 100, 'begravelse', { vaerdi_tekst: 'Eksempelby', ...dag('1741') })];
@@ -354,8 +432,8 @@ describe('B: det viste faktum, navn, titel og udaterede værdier', () => {
   it('navn og titel på den nyeste og en ældre række', () => {
     const rk = [R('1'), R('2')];
     expect(svar({ faktatype: 'navn', vaerdiTekst: 'Eksempel' }, rk).virkning).toBe('navn');
-    expect(svar({ faktatype: 'navn', vaerdiTekst: 'Eksempel', personId: '2' }, rk).virkning).toBe('ikke-endnu');
-    expect(svar({ faktatype: 'titel', vaerdiTekst: 'greve', personId: '2' }, rk).virkning).toBe('titel');
+    expect(svar({ faktatype: 'navn', vaerdiTekst: 'Eksempel', personId: '2' }, rk).virkning).toBe('ikke');
+    expect(svar({ faktatype: 'titel', vaerdiTekst: 'greve', personId: '2' }, rk).virkning).toBe('side-og-titel');
   });
   it.each([
     ['personId', { personId: '9' }, '1'], ['nyesteId', {}, '9'],
@@ -433,19 +511,16 @@ const FORVENTET: Record<string, LaeserVirkning> = {
   bedre_doed_begge: 'side',
   bedre_doed: 'side-og-leveaar',
   bedre_begravelse: 'side',
-  bedre_titel: 'titel',
+  bedre_titel: 'side-og-titel',
   bedre_to_gange: 'side-og-leveaar',
   bedre_to_gange_erstat: 'side-og-leveaar',
-  bedre_begravelse_floruit: 'leveaar-maaske',
+  bedre_begravelse_floruit: 'side-leveaar-maaske',
   tilfoej_foedsel_fjerner_floruit: 'side-og-leveaar',
   tilfoej_doed_kun_i_aeldre: 'side',
   tilfoej_foedsel_aeldre_har_doed: 'side-og-leveaar',
   tilfoej_begravelse_aeldre_har_doed: 'side-og-leveaar',
   tilfoej_efter_tilbagetrukket: 'side-og-leveaar',
 };
-
-// Ses også på siden, uden at svarets navn siger det endnu (#552 etape 2c, Task 4 giver dem egne navne).
-const OGSAA_PAA_SIDEN: ReadonlySet<string> = new Set(['bedre_titel', 'bedre_begravelse_floruit']);
 
 // bedre_to_gange (uden p_erstat_egen): efter andet kald står redaktørens FØRSTE svar som »andet udsagn«. Med p_erstat_egen
 // (bedre_to_gange_erstat) er det væk.
@@ -472,11 +547,11 @@ describe('laeserVirkning mod de målte sager', () => {
     const aarAendret = leveaarForGruppe(raekker(s, s.foer)).aar !== leveaarForGruppe(raekker(s, s.efter)).aar;
     const paaSiden = JSON.stringify(sideFoer) !== JSON.stringify(sideEfter);
 
-    expect(paaSiden).toBe(virkning === 'side' || virkning === 'side-og-leveaar' || OGSAA_PAA_SIDEN.has(navn));
+    expect(paaSiden).toBe(PAA_SIDEN.has(virkning));
     expect(sesPaaSiden(input(s.foer), nyAf(s), NY.sourceId)).toBe(paaSiden);
     expect(udenKilder(byggUdgaveFakta(medNyPaastand(input(s.foer), nyAf(s)), NY.sourceId))).toEqual(udenKilder(sideEfter));
-    expect(aarAendret).toBe(virkning === 'leveaar' || virkning === 'side-og-leveaar' || virkning === 'leveaar-maaske');
-    expect(nyeste(s, s.efter).visning_titel !== nyeste(s, s.foer).visning_titel).toBe(virkning === 'titel');
+    expect(aarAendret).toBe(/leveaar/.test(virkning));
+    expect(nyeste(s, s.efter).visning_titel !== nyeste(s, s.foer).visning_titel).toBe(virkning === 'side-og-titel');
     expect(nyeste(s, s.efter).visning_navn).toBe(nyeste(s, s.foer).visning_navn);
   });
 });

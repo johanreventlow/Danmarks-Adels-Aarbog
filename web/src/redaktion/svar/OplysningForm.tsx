@@ -1,7 +1,7 @@
 // Formularen til en ny oplysning med kilde (#552): værdi, evt. dato, kilde og det, læserne vil se. Fælles for »Jeg har en bedre
 // oplysning« og »Tilføj«; de afgør selv, hvilket faktum den skriver på.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { NyPaastand, PublicPersonFactRow } from '@daa/core';
+import { erRelativDato, REDAKTION_UNDTAGET, type NyPaastand, type PublicPersonFactRow } from '@daa/core';
 import { DatoHint, datoPayload, harEgetDatofelt } from '../../components/DatoHint';
 import { KildeFelt, TOM_KILDE, kildeErUdfyldt, kildeFejlTekst, kildeTilAendring, sammeKilde, type KildeValg } from '../../components/KildeFelt';
 import { DATE_FELT, oversaetFejl, planCall, type Change } from '../../data/redaktionWrite';
@@ -38,6 +38,13 @@ function nyPaastand(m: Skrivemaal, c: Change, kilde: KildeValg): NyPaastand {
   return { slags: m.gammel ? 'ret' : 'opret', personId: m.personId, factId: m.gammel ? String(m.gammel.fact_id) : null, faktatype: m.faktatype,
     vaerdiTekst: a.p_vaerdi ?? null, dato: a.p_date_raw ? { raw: a.p_date_raw, min: a.p_date_min ?? null, max: a.p_date_max ?? null } : null,
     kilde, erstatEgen: m.egen === 'afloeses' };
+}
+
+// Læserne ser redaktionens oplysning, som den er skrevet, så »3. juni s.å.« må ikke gemmes. Et tomt datofelt beholder den gamle dato.
+function harRelativDato(m: Skrivemaal, vaerdi: string, dato: string): boolean {
+  if (REDAKTION_UNDTAGET.has(m.faktatype)) return false; // »S. A.« kan være initialer
+  const sendt = harEgetDatofelt(m.felt, erSkilt(m)) ? dato.trim() || (m.gammel?.date_raw ?? '') : '';
+  return erRelativDato(vaerdi) || erRelativDato(sendt);
 }
 
 const afloest = (svar: unknown): boolean | undefined => (svar as { erstattet?: boolean } | null | undefined)?.erstattet;
@@ -106,7 +113,8 @@ export function OplysningForm(p: SideProps & {
     nulstil: () => setKladde((k) => k && { ...k, ...k.start, kilde: TOM_KILDE }) });
 
   const spaerret = aktuel ? p.spaerretKilde?.(aktuel.kilde, { vaerdi: aktuel.vaerdi, dato: egetDatofelt ? aktuel.dato : '' }) ?? null : null;
-  const klar = aktuel !== null && aktuel.vaerdi.trim() !== '' && kildeErUdfyldt(aktuel.kilde, kontrakt.sources) && spaerret === null;
+  const relativ = aktuel !== null && maal !== null && harRelativDato(maal, aktuel.vaerdi, aktuel.dato);
+  const klar = aktuel !== null && !relativ && aktuel.vaerdi.trim() !== '' && kildeErUdfyldt(aktuel.kilde, kontrakt.sources) && spaerret === null;
   const { vaerdi, dato, kilde } = aktuel ?? { vaerdi: '', dato: '', kilde: TOM_KILDE };
   const aftryk = maal?.aftryk;
   const svar = useMemo(() => {
@@ -170,6 +178,7 @@ export function OplysningForm(p: SideProps & {
             {egetDatofelt && felt('Dato', dato, (v) => saet({ dato: v }), DATE_FELT.has(maal.felt) ? 'Dato, som kilden skriver den' : 'Dato, som kilden skriver den — valgfri')}
             <DatoHint felt={maal.felt} vaerdi={vaerdi} dato={dato} skilt={skilt}
               gammel={maal.gammel ? { dateRaw: maal.gammel.date_raw, min: maal.gammel.date_min, max: maal.gammel.date_max } : undefined} />
+            {relativ && erAendret(aktuel) && <p role="alert" style={{ margin: '6px 0 0', color: T.danger }}>Skriv hele datoen, fx 3. juni 1747.</p>}
             <KildeFelt sources={kontrakt.sources} kildelisteFejl={kontrakt.kildelisteFejl} vaerdi={kilde} fejl={kildeFejl} dryRun={kontrakt.dryRun}
               onChange={(k) => { setKildeFejl(null); if (!p.vedKilde?.(k, { vaerdi, dato: egetDatofelt ? dato : '' })) saet({ kilde: k }); }} />
           </fieldset>

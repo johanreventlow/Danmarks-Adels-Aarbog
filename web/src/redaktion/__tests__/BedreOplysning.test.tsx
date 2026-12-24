@@ -570,6 +570,49 @@ describe('redaktionens egen oplysning', () => {
   });
 });
 
+describe('relativ_dato_afvises', () => {
+  const HELE = 'Skriv hele datoen, fx 3. juni 1747.';
+  test('i et rent datofelt: det siges, og intet kan gemmes, før hele datoen står der', async () => {
+    vis([DOED]);
+    await bedre('Død');
+    note();
+    expect(panel().queryByText(HELE)).toBeNull();
+    saet('Oplysning', '3. juni s.å.');
+    expect(panel().getByText(HELE).getAttribute('role')).toBe('alert');
+    expect(kanGemme()).toBe(false);
+    await klikGem();
+    expect(skrivninger()).toEqual([]);
+    saet('Oplysning', '3. juni 1747');
+    expect(panel().queryByText(HELE)).toBeNull();
+    expect(kanGemme()).toBe(true);
+  });
+  test('i sit eget datofelt, også når bogens dato står urørt eller feltet tømmes, så den beholdes', async () => {
+    vis([dato(NY, 'begravelse', '29. s.m.', 900206, { vaerdi_tekst: 'Eksempel Kirke', date_min: null, date_max: null })]);
+    await bedre('Begravet');
+    expect(panel().queryByText(HELE)).toBeNull(); // intet er skrevet endnu
+    saet('Oplysning', 'Eksempelkapellet');
+    note();
+    expect(panel().getByText(HELE)).toBeTruthy();
+    saet('Dato', '');
+    expect(kanGemme()).toBe(false);
+    saet('Dato', '29. juni 1747');
+    expect(kanGemme()).toBe(true);
+  });
+  test('også i »Tilføj«; et tilnavn er ikke en dato', async () => {
+    vis([DOED]);
+    await aabnTilfoej('dekoration');
+    saet('Oplysning', 'Eksempelordenen');
+    saet('Dato', 's.å.');
+    note();
+    expect(panel().getByText(HELE)).toBeTruthy();
+    expect(kanGemme()).toBe(false);
+    fireEvent.change(panel().getByLabelText('Hvad vil du tilføje?'), { target: { value: 'tilnavn' } });
+    saet('Oplysning', 's.a.');
+    expect(panel().queryByText(HELE)).toBeNull();
+    expect(kanGemme()).toBe(true);
+  });
+});
+
 describe('når svaret er lukket', () => {
   test('findes-paa-nyeste: den nyeste har oplysningen, men den står på ingen linje', async () => {
     // Nyestes død har ingen værdi, så den har ingen linje og intet at rette her.
@@ -686,15 +729,20 @@ describe('hvad læserne ser', () => {
     kilde: { sourceId: null, sideTrykt: '', bogensOrd: null, note: 'Eksempelbrev' }, erstatEgen: false, ...over });
   const d1748 = { raw: '1748', min: '1748-01-01', max: '1748-12-31' };
   const VURDERING = { sourceId: 8, sideTrykt: '', bogensOrd: false, note: '' };
+  const BOG1939 = { sourceId: 7, sideTrykt: '4', bogensOrd: true, note: '' }; // en anden bogs egne ord på 2018-rækken
+  const doed48 = { slags: 'ret', factId: '900201', vaerdiTekst: '1748', dato: d1748 } as const;
   const tilfaelde: [LaeserVirkning, PublicPersonFactRow[], LivsRaekke[], Parameters<typeof svarTekst>[0]][] = [
     ['navn', [tekst(NY, 'navn', 'Henrik', 900210)], liv(), ny('navn', { slags: 'ret', factId: '900210', vaerdiTekst: 'Hans' })],
-    ['titel', [], liv(), ny('titel')],
-    ['leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', { slags: 'ret', factId: '900201', vaerdiTekst: '1748', dato: d1748 })],
-    ['side-og-leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', { slags: 'ret', factId: '900201', vaerdiTekst: '1748', dato: d1748, kilde: VURDERING })],
-    ['leveaar-maaske', [dato(NY, 'begravelse', '1747', 900211)], liv([{ floruit: '1747' }]), ny('begravelse', { slags: 'ret', factId: '900211', vaerdiTekst: '1748', dato: d1748, kilde: VURDERING })],
+    ['side-og-titel', [], liv(), ny('titel')],
+    ['titel', [tekst(NY, 'titel', 'baron', 900213)], liv(), ny('titel', { slags: 'ret', factId: '900213', kilde: BOG1939 })],
+    ['side-og-leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', doed48)],
+    ['side-og-leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', { ...doed48, kilde: VURDERING })],
+    ['leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', { ...doed48, kilde: BOG1939 })],
+    ['leveaar-maaske', [dato(NY, 'begravelse', '1747', 900211)], liv([{ floruit: '1747' }]), ny('begravelse', { ...doed48, factId: '900211', kilde: BOG1939 })],
+    ['side-leveaar-maaske', [dato(NY, 'begravelse', '1747', 900211)], liv([{ floruit: '1747' }]), ny('begravelse', { slags: 'ret', factId: '900211', vaerdiTekst: '1748', dato: d1748, kilde: VURDERING })],
     ['side', [DOED], liv([{ doed: '1747' }]), ny('tilnavn')],
     ['side-og-leveaar', [], liv(), ny('død', { vaerdiTekst: '1748', dato: d1748 })],
-    ['ikke-endnu', [tekst(NY, 'tilnavn', 'den lange', 900212)], liv(), ny('tilnavn', { slags: 'ret', factId: '900212', kilde: VURDERING })],
+    ['ikke', [tekst(NY, 'tilnavn', 'den lange', 900212)], liv(), ny('tilnavn', { slags: 'ret', factId: '900212', kilde: VURDERING })],
   ];
   test.each(tilfaelde)('tekst_passer: %s', (virkning, rows, raekker, p) => {
     expect(svarTekst(p, g(rows, raekker), navn)).toMatchObject({ kanSes: true, tekst: LAESER_TEKST[virkning] });
@@ -704,20 +752,24 @@ describe('hvad læserne ser', () => {
     ['død i leveårene og på siden', [DOED], liv([{ doed: '1747' }]), ny('død', { slags: 'ret', factId: '900201', vaerdiTekst: '1747', dato: { raw: '1747', min: '1747-01-01', max: '1747-12-31' } }), SAMME],
     ['tekst på siden', [tekst(NY, 'tilnavn', 'den lange', 900212)], liv(), ny('tilnavn', { slags: 'ret', factId: '900212', vaerdiTekst: 'den lange' }), SAMME],
     ['navnet', [tekst(NY, 'navn', 'Henrik', 900210)], liv(), ny('navn', { slags: 'ret', factId: '900210', vaerdiTekst: 'Henrik' }), SAMME],
-    ['valgt, men læserne ser bogens ord', [tekst(NY, 'tilnavn', 'den lange', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'den korte', 900212, { assertion_id: 900399, source_id: 900011, source_label: 'Eksempel Kirkebog' })],
-      liv(), ny('tilnavn', { slags: 'ret', factId: '900212', vaerdiTekst: 'den korte' }), LAESER_TEKST['ikke-endnu']],
+    ['valgt, men læserne ser bogens ord', [tekst(NY, 'tilnavn', 'den lange', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'den korte', 900212, { assertion_id: 900399, ...redaktoerens })],
+      liv(), ny('tilnavn', { slags: 'ret', factId: '900212', vaerdiTekst: 'den korte', erstatEgen: true }), LAESER_TEKST.ikke],
+    // Den gamle bliver til et »andet udsagn«, så nu ser læserne værdien.
+    ['valgt, men læserne så bogens ord, og den gamle bliver stående', [tekst(NY, 'tilnavn', 'den lange', 900212, { chosen: false }), tekst(NY, 'tilnavn', 'den korte', 900212, { assertion_id: 900399, ...redaktoerens })],
+      liv(), ny('tilnavn', { slags: 'ret', factId: '900212', vaerdiTekst: 'den korte' }), LAESER_TEKST.side],
   ] as [string, PublicPersonFactRow[], LivsRaekke[], Parameters<typeof svarTekst>[0], string][])('uændret værdi, %s', (_n, rows, raekker, p, forventet) => {
     expect(svarTekst(p, g(rows, raekker), navn)).toEqual({ kanSes: true, tekst: forventet, mistet: [] });
   });
   test('uændret værdi, som læserne kun ser i en ældre udgave: samme sætning', () => {
-    // Den nyeste har selv en død, så den ældres egen ses kun, når DAA 1939 vælges.
-    const rows = [DOED, dato(GAMMEL, 'død', '1741', 900202, redaktoerens)];
-    const p = (raw: string) => ny('død', { slags: 'ret', personId: GAMMEL, factId: '900202', vaerdiTekst: raw, dato: { raw, min: `${raw}-01-01`, max: `${raw}-12-31` } });
+    // Skrevet som den nyeste bogs egne ord på 1939-rækken: den er ikke redaktionens og ses kun, når DAA 1939 vælges.
+    const rows = [DOED, dato(GAMMEL, 'død', '1741', 900202, { source_id: 8, source_label: 'DAA 2018-20' })];
+    const p = (raw: string) => ny('død', { slags: 'ret', personId: GAMMEL, factId: '900202', vaerdiTekst: raw, dato: { raw, min: `${raw}-01-01`, max: `${raw}-12-31` },
+      kilde: { sourceId: 8, sideTrykt: '4', bogensOrd: true, note: '' } });
     const paa = g(rows, liv([{ doed: '1747' }]));
     expect(svarTekst(p('1742'), paa, navn).tekst).toBe('Læserne ser den kun, når de vælger DAA 1939');
     expect(svarTekst(p('1741'), paa, navn).tekst).toBe(SAMME);
   });
-  // Bogen står med 1741 (eller baron), redaktørens egen valgte med 1743 (eller greve): kilden afgør, om den ses på siden.
+  // Bogen står med 1741 (eller baron), redaktørens egen valgte med 1743 (eller greve): læserne ser den under bogens.
   describe('ny kilde til redaktørens egen oplysning', () => {
     const SOM_UDGAVEN = { note: 'DAA 2018-20 s. 4' };
     const NOTE = { note: 'Eksempelbrev' };
@@ -726,55 +778,69 @@ describe('hvad læserne ser', () => {
     type Kilde = Partial<Parameters<typeof svarTekst>[0]['kilde']>;
     function sig(type: 'begravelse' | 'død' | 'titel', gammel: Kilde, nyKilde: Kilde, vaerdi: string, raekker = liv([{ foedt: '1700', doed: '1741' }]), over: Partial<Parameters<typeof svarTekst>[0]> = {}, bogens = type === 'titel' ? 'baron' : '1741') {
       const lav = type === 'titel' ? tekst : dato;
-      const egen = lav(NY, type, type === 'titel' ? 'greve' : '1743', 900230, { assertion_id: 900399, source_id: gammel.sourceId ?? null, source_label: gammel.sourceId ? 'Eksempel Kirkebog' : null });
+      const egen = lav(NY, type, type === 'titel' ? 'greve' : '1743', 900230, { assertion_id: 900399, source_id: gammel.sourceId ?? null, source_label: gammel.sourceId ? 'Eksempel Kirkebog' : null, udgavens_ord: !gammel.sourceId });
       const rows = [lav(NY, type, bogens, 900230, { chosen: false }), egen, tekst(GAMMEL, 'navn', 'Henrik Eksempel', 900231)];
       return svarTekst(ny(type, { slags: 'ret', factId: '900230', vaerdiTekst: vaerdi, dato: type === 'titel' ? null : rk(vaerdi), erstatEgen: true, ...over,
         kilde: { sourceId: null, sideTrykt: '', bogensOrd: null, note: '', ...nyKilde } }), g(rows, raekker, undefined, { fritekstKilde: gammel.note ? { 900399: [gammel.note] } : {} }), navn).tekst;
     }
-    test('kontrol: samme slags kilde er stadig »den samme oplysning«', () => {
-      expect(sig('begravelse', SOM_UDGAVEN, { note: 'DAA 2018-20 s. 5' }, '1743')).toBe(SAMME);
-      expect(sig('titel', SOM_UDGAVEN, { note: 'DAA 2018-20 s. 5' }, 'greve')).toBe(SAMME);
+    // En note, der nævner udgaven, gør ikke oplysningen til bogens ord; alle disse kilder er redaktionens.
+    const KILDER: [string, Kilde][] = [['note om udgaven', SOM_UDGAVEN], ['anden note', NOTE], ['kirkebog', KIRKEBOG], ['vurdering', VURDERING]];
+    test.each(KILDER.flatMap(([fra, a]) => KILDER.map(([til, b]) => [fra, til, a, b] as const)).filter(([, , a]) => a !== VURDERING))(
+      'samme værdi, fra %s til %s: den samme oplysning, ikke »på siden«', (_fra, _til, gammel, nyKilde) => {
+        expect(sig('begravelse', gammel, nyKilde, '1743')).toBe(SAMME);
+        expect(sig('titel', gammel, nyKilde, 'greve')).toBe(SAMME);
+        expect(sig('død', gammel, nyKilde, '1743', liv([{ doed: '1743' }]))).toBe(SAMME);
+      });
+    test.each(KILDER)('en ny tekst, %s: ses under bogens ord, og intet forsvinder', (_n, k) => {
+      expect(sig('begravelse', SOM_UDGAVEN, k, '1747')).toBe(LAESER_TEKST.side);
+      expect(sig('titel', SOM_UDGAVEN, k, 'lensgreve')).toBe(LAESER_TEKST['side-og-titel']);
+      expect(sig('død', SOM_UDGAVEN, k, '1748', liv([{ doed: '1743' }]))).toBe(LAESER_TEKST['side-og-leveaar']);
     });
-    test('den forsvinder fra siden, note: samme tekst', () => {
-      expect(sig('begravelse', SOM_UDGAVEN, NOTE, '1743')).toBe('Læserne ser den ikke længere på siden');
+    test('en anden bogs egne ord afløser redaktionens: den forsvinder fra siden, og det siges', () => {
+      expect(sig('begravelse', KIRKEBOG, BOG1939, '1743')).toBe('Læserne ser den ikke længere på siden');
+      expect(sig('begravelse', KIRKEBOG, BOG1939, '1747')).toBe('Læserne ser den ikke. De ser ikke længere den tidligere blandt oplysningerne på siden');
     });
-    test.each([['kirkebog', KIRKEBOG], ['vurdering', VURDERING]] as [string, Kilde][])('den bliver på siden som redaktionens oplysning, %s: samme tekst', (_n, k) => {
-      expect(sig('begravelse', SOM_UDGAVEN, k, '1743')).toBe(LAESER_TEKST.side);
+    test('en anden bogs egne ord, og den gamle bliver et andet udsagn: »ingen forskel« er forkert', () => {
+      expect(sig('begravelse', KIRKEBOG, BOG1939, '1747', undefined, { erstatEgen: false }))
+        .toBe('Læserne ser den ikke. De ser ikke længere den tidligere blandt oplysningerne, når de vælger DAA 1939');
     });
-    test('den står øverst og bliver på siden som redaktionens oplysning', () => {
-      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'greve')).toBe(LAESER_TEKST.titel);
-      expect(sig('død', SOM_UDGAVEN, KIRKEBOG, '1743', liv([{ doed: '1743' }]))).toBe(LAESER_TEKST['side-og-leveaar']);
-    });
-    test('en ny tekst fra en kirkebog afløser den gamle på siden', () => {
-      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1747')).toBe(LAESER_TEKST.side);
-      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'lensgreve')).toBe(LAESER_TEKST.titel);
-    });
-    test('en ny tekst, der ses, afløser den gamle: intet forsvinder', () => {
-      expect(sig('begravelse', SOM_UDGAVEN, SOM_UDGAVEN, '1747')).toBe(LAESER_TEKST.side);
-    });
-    test('bliver den gamle stående som et andet udsagn, ses den nye stadig i alle udgaver', () => {
-      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1743', undefined, { erstatEgen: false })).toBe(LAESER_TEKST.side);
+    test('bliver den gamle stående som et andet udsagn, ses den nye stadig', () => {
+      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1743', undefined, { erstatEgen: false })).toBe(SAMME);
       expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1747', undefined, { erstatEgen: false })).toBe(LAESER_TEKST.side);
     });
     test('bogen står med det samme i en anden skrivemåde: den tidligere er ikke væk', () => {
-      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'lensgreve', undefined, {}, 'Greve')).toBe(LAESER_TEKST.titel);
+      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'lensgreve', undefined, {}, 'Greve')).toBe(LAESER_TEKST['side-og-titel']);
     });
-    test('omvendt: en skjult oplysning bliver synlig', () => {
-      expect(sig('begravelse', KIRKEBOG, SOM_UDGAVEN, '1743')).toBe(LAESER_TEKST.side);
-      expect(sig('titel', KIRKEBOG, SOM_UDGAVEN, 'greve')).toBe(LAESER_TEKST.titel);
-      expect(sig('død', KIRKEBOG, SOM_UDGAVEN, '1743', liv([{ doed: '1743' }]))).toBe(LAESER_TEKST['side-og-leveaar']);
+    test('redaktionens værdi bliver bogens egne ord: den står nu som linjen selv', () => {
+      const SOM_BOGEN = { sourceId: 8, sideTrykt: '4', bogensOrd: true };
+      expect(sig('begravelse', KIRKEBOG, SOM_BOGEN, '1743')).toBe(LAESER_TEKST.side);
+      expect(sig('titel', KIRKEBOG, SOM_BOGEN, 'greve')).toBe(LAESER_TEKST['side-og-titel']);
+      expect(sig('død', KIRKEBOG, SOM_BOGEN, '1743', liv([{ doed: '1743' }]))).toBe(LAESER_TEKST['side-og-leveaar']);
     });
-    test('en ældre udgaves oplysning, der også nævnes i den nyeste: den bliver på siden som redaktionens oplysning', () => {
+    test('på den ældre udgaves række ses den under den nyeste bogs ord', () => {
       const rows = [dato(NY, 'begravelse', '1747', 900229), dato(GAMMEL, 'begravelse', '1741', 900230, { chosen: false, source_id: 7, source_label: 'DAA 1939' }),
         dato(GAMMEL, 'begravelse', '1743', 900230, { ...redaktoerens, assertion_id: 900399 })];
       const p = (v: string) => ny('begravelse', { slags: 'ret', personId: GAMMEL, factId: '900230', vaerdiTekst: v, dato: rk(v), erstatEgen: true, kilde: { sourceId: 900011, sideTrykt: '3', bogensOrd: null, note: '' } });
       const paa = g(rows, liv([{ foedt: '1700', doed: '1741' }]), undefined, { fritekstKilde: { 900399: ['DAA 1939 s. 4'] } });
-      expect(svarTekst(p('1743'), paa, navn).tekst).toBe(LAESER_TEKST.side);
+      expect(svarTekst(p('1743'), paa, navn).tekst).toBe(SAMME);
       expect(svarTekst(p('1748'), paa, navn).tekst).toBe(LAESER_TEKST.side);
     });
-    test('samme slags kilde uden for bogen: læserne ser den under bogens ord', () => {
-      expect(sig('begravelse', KIRKEBOG, KIRKEBOG, '1743')).toBe(LAESER_TEKST.side);
-    });
+  });
+  test('siden åbner på den ældre udgave: rettelsen på den nyeste række ses også dér', () => {
+    const paa = { ...g([DOED, DOED_GL], liv([{ doed: '1747' }]))!, standard: '7' };
+    expect(svarTekst(ny('død', doed48), paa, navn).tekst).toBe(LAESER_TEKST['side-og-leveaar']);
+  });
+  test('kunne kilderne ikke hentes: afhænger svaret af dem, loves intet; ellers siges det som før', () => {
+    // Den valgte er kildeløs. Er den redaktionens, er en ny kilde »det samme«; er den importens med en note om bogen, er den bogens ord.
+    const rows = [dato(NY, 'begravelse', '1741', 900230, { chosen: false }), dato(NY, 'begravelse', '1743', 900230, { ...redaktoerens, assertion_id: 900399 }), DOED];
+    const p = ny('begravelse', { slags: 'ret', factId: '900230', vaerdiTekst: '1743', dato: { raw: '1743', min: '1743-01-01', max: '1743-12-31' }, kilde: { sourceId: 900011, sideTrykt: '3', bogensOrd: null, note: '' } });
+    const med = (over: object, q = p) => svarTekst(q, g(rows, liv([{ foedt: '1700', doed: '1747' }]), undefined, over), navn).tekst;
+    const redaktionens = med({ egneUdenKilde: new Set(['900399']) });
+    const bogens = med({ egneUdenKilde: new Set(), fritekstKilde: { 900399: ['DAA 2018-20 s. 4'] } });
+    expect([redaktionens, bogens]).toEqual([SAMME, LAESER_TEKST.side]);
+    const fejlet = { egneUdenKilde: new Set(), kildeopslagFejlet: true };
+    expect(med(fejlet)).toBe('Det kan ikke ses her, hvad læserne ser');
+    expect(med(fejlet, ny('død', doed48))).toBe(LAESER_TEKST['side-og-leveaar']);
   });
   test('uændret værdi på en skjult række: den samme oplysning loves ikke', () => {
     const status = [NY, GAMMEL].map((id) => ({ id, navn: null, levende: false, privat: false, upubliceret: id === GAMMEL }));
@@ -788,7 +854,20 @@ describe('hvad læserne ser', () => {
     await venterLaeserne(SAMME);
     await klikGem();
     await waitFor(() => expect(kvittering()).toContain(SAMME));
-    expect(kvittering()).not.toContain('ikke endnu');
+    expect(kvittering()).not.toContain(LAESER_TEKST.ikke);
+  });
+  test('kilde_skifter_teksten', async () => {
+    vis([DOED], liv([{ doed: '1747' }]));
+    await bedre('Død');
+    saet('Oplysning', '1748');
+    const vaelgKilde = (id: string) => fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: id } });
+    vaelgKilde('900011');
+    await venterLaeserne(LAESER_TEKST['side-og-leveaar']);
+    vaelgKilde('7');
+    fireEvent.click(panel().getByRole('radio', { name: 'Bogen siger dette (rettet læsning)' }));
+    await venterLaeserne(LAESER_TEKST.leveaar);
+    fireEvent.click(panel().getByRole('radio', { name: 'Min vurdering, med henvisning til bogen' }));
+    await venterLaeserne(LAESER_TEKST['side-og-leveaar']);
   });
   test('teksten er stille, mens der skrives', async () => {
     vis([DOED], liv([{ doed: '1747' }]));
@@ -807,7 +886,7 @@ describe('hvad læserne ser', () => {
   });
   test('fødenavnet vises aldrig for en person født i slægten', () => {
     expect(svarTekst(ny('fødenavn'), g([DOED]), navn).tekst).toBe(LAESER_TEKST.side);
-    expect(svarTekst(ny('fødenavn'), g([DOED], liv(), undefined, { foedtISlaegten: true }), navn).tekst).toBe(LAESER_TEKST['ikke-endnu']);
+    expect(svarTekst(ny('fødenavn'), g([DOED], liv(), undefined, { foedtISlaegten: true }), navn).tekst).toBe(LAESER_TEKST.ikke);
   });
   test('teksten følger det skrevne, før der gemmes, også om en dato uden årstal', async () => {
     vis([DOED], liv([{ doed: '1747' }]));
@@ -1004,11 +1083,11 @@ describe('»Tilføj«', () => {
   });
   const muligheder = () => [...(panel().getByLabelText('Hvad vil du tilføje?') as HTMLSelectElement).options].map((o) => o.value);
   test('listen: ikke det, den nyeste har, eller det, en skjult linje har; ikke navn og køn', async () => {
-    // Redaktørens tilnavn på den ældre række er skjult for læserne, men står på siden.
-    vis([DOED, tekst(GAMMEL, 'begravelse', 'Eksempel Kirke', 900206), tekst(GAMMEL, 'tilnavn', 'den lange', 900207, redaktoerens)]);
+    // Redaktørens tilnavn på den ældre række er skjult for læserne, men står på siden; hans titel dér ser de, og den rettes fra linjen.
+    vis([DOED, tekst(GAMMEL, 'begravelse', 'Eksempel Kirke', 900206), tekst(GAMMEL, 'titel', 'amtmand', 900208, redaktoerens), tekst(GAMMEL, 'tilnavn', 'den lange', 900207, redaktoerens)]);
     await aabnTilfoej();
     expect(muligheder()).toEqual(expect.arrayContaining(['foedt', 'begravelse', 'dekoration']));
-    for (const v of ['doed', 'tilnavn', 'navn', 'koen']) expect(muligheder()).not.toContain(v);
+    for (const v of ['doed', 'tilnavn', 'titel', 'navn', 'koen']) expect(muligheder()).not.toContain(v);
   });
   const kilde = (id: string) => {
     fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: id } });

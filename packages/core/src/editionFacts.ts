@@ -1203,11 +1203,12 @@ const efterPaastand = (a: FaktumVisning, b: FaktumVisning): number => {
 // opløses og omtaler foldes, så ingen af de to trin kan ændre eller sluge dem.
 type KunIOpbygget = Opbygning['kunI'][number];
 function haegtRedaktionensPaa(input: UdgaveFaktaInput, valgt: string | null, op: Opbygning)
-  : { linjer: Linje[]; kunI: ReadonlyMap<KunIOpbygget, RedaktionensOplysning[]> } {
+  : { linjer: Linje[]; kunI: ReadonlyMap<KunIOpbygget, RedaktionensOplysning[]>; vist: ReadonlyMap<string, string> } {
   const kunI = new Map<KunIOpbygget, RedaktionensOplysning[]>();
+  const vist = new Map<string, string>(); // redaktionens faktum → værdien, som læseren ser den; alle får en plads nedenfor
   const raa = new Map(faktaRaa(input, valgt == null, raaVaerdi).map((f) => [f.factId, f]));
   const oplysninger = [...raa.values()].filter((f) => f.redaktionen).sort(efterPaastand);
-  if (!oplysninger.length) return { linjer: op.linjer, kunI };
+  if (!oplysninger.length) return { linjer: op.linjer, kunI, vist };
 
   const har = (l: Linje, factId: string) => l.fakta.some((f) => f.factId === factId);
   // viser faktummet selv oplysningen (og ikke bogens ord)?
@@ -1225,6 +1226,7 @@ function haegtRedaktionensPaa(input: UdgaveFaktaInput, valgt: string | null, op:
   const flet = (kilder: RedaktionensKilde[], f: FaktumVisning) => unikkeKilder([...kilder, ...f.redaktionen!.kilder]);
   const laegTil = (liste: RedaktionensOplysning[], f: FaktumVisning, ved?: string) => {
     const kendt = liste.find((x) => x.ved === ved && ens(f, x.vaerdi));
+    vist.set(f.factId, kendt?.vaerdi ?? f.valgtForm!.vaerdi);
     if (kendt) kendt.kilder = flet(kendt.kilder, f);
     else liste.push({ vaerdi: f.valgtForm!.vaerdi, kilder: f.redaktionen!.kilder, ...(ved != null ? { ved } : {}) });
   };
@@ -1237,7 +1239,10 @@ function haegtRedaktionensPaa(input: UdgaveFaktaInput, valgt: string | null, op:
     // et foldet faktum har samme vært som det, der dækkede det
     const vedFaktum = op.foldet.get(f.factId) ?? f.factId;
     const egen = op.linjer.find((l) => har(l, vedFaktum) || l.optagneIder.includes(vedFaktum));
-    if (egen && viserDen(f)) continue; // linjen er selv oplysningen
+    if (egen && viserDen(f)) { // linjen er selv oplysningen
+      vist.set(f.factId, egen.vaerdi);
+      continue;
+    }
     // faktummets egen tekst i bogen er den samme; linjens og postens værdi kan være opløst
     const somBogen = ens(f, f.vaerdi);
     // »enig« går forud for »skriver«: dér viser linjen faktummets egen værdi
@@ -1248,11 +1253,13 @@ function haegtRedaktionensPaa(input: UdgaveFaktaInput, valgt: string | null, op:
     const vaert = egen ?? op.linjer.find((l) => l.noteIder.includes(vedFaktum)) ?? enig ?? giver('skriver', vedFaktum)
       ?? afTypen.find((l) => !l.erRedaktionens) ?? (post ? undefined : afTypen[0]);
     if (vaert) {
+      vist.set(f.factId, vaert.vaerdi); // laegTil retter den, når oplysningen får sin egen linje under værten
       if (somBogen && (vaert === egen || vaert === enig)) continue;
       if (!ens(f, vaert.vaerdi)) laegTil(vaert.redaktionens ??= [], f);
       else if (vaert.erRedaktionens) vaert.erRedaktionens = flet(vaert.erRedaktionens, f);
     } else if (post) {
       const { k, p } = post;
+      vist.set(f.factId, p.vaerdi);
       if (somBogen || ens(f, p.vaerdi)) continue;
       laegTil(kunI.get(k) ?? kunI.set(k, []).get(k)!, f, k.poster.length > 1 ? p.vaerdi : undefined);
     } else udenVaert.push(f);
@@ -1265,24 +1272,33 @@ function haegtRedaktionensPaa(input: UdgaveFaktaInput, valgt: string | null, op:
     // vises værdien allerede som redaktionens, samles kilderne dér; er den bogens, er der intet at tilføje
     const selv = afTypen.find((l) => l.erRedaktionens && ens(f, l.vaerdi));
     if (selv) {
+      vist.set(f.factId, selv.vaerdi);
       selv.erRedaktionens = flet(selv.erRedaktionens!, f);
       continue;
     }
     const under = [...linjer.filter((l) => l.faktatype === t).map((l) => l.redaktionens),
       ...op.kunI.filter((k) => k.faktatype === t).map((k) => kunI.get(k))].flatMap((x) => x ?? []).find((x) => ens(f, x.vaerdi));
     if (under) {
+      vist.set(f.factId, under.vaerdi);
       under.kilder = flet(under.kilder, f);
       continue;
     }
-    if (afTypen.some((l) => ens(f, l.vaerdi))) continue;
+    const bogens = afTypen.find((l) => ens(f, l.vaerdi));
+    vist.set(f.factId, bogens?.vaerdi ?? f.valgtForm!.vaerdi);
+    if (bogens) continue;
     const [ny] = linjerFor([{ ...f, ...f.valgtForm!, kilder: f.redaktionen!.faktaKilder, andre: viserDen(f) ? f.andre : [] }]);
     medSted(input, [ny], op.markeretIder);
     ny.erRedaktionens = f.redaktionen!.kilder;
     const efter = linjer.findIndex((l) => typeRank(l.faktatype) > typeRank(t));
     linjer.splice(efter === -1 ? linjer.length : efter, 0, ny);
   }
-  return { linjer, kunI };
+  return { linjer, kunI, vist };
 }
+
+/** Redaktionens oplysninger på læserens side i udgaven: faktum → værdien, læseren ser. Navne og oplysninger, hvis kilde ikke
+ *  kendes, er ikke med. Regnes af det samme trin som siden (`byggUdgaveFakta`). */
+export const redaktionensPaaSiden = (input: UdgaveFaktaInput, valgt: string | null): ReadonlyMap<string, string> =>
+  haegtRedaktionensPaa(input, valgt, byggOp(input, valgt)).vist;
 
 export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): UdgaveFaktaVisning {
   const op = byggOp(input, valgt);

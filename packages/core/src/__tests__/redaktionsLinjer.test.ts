@@ -1,7 +1,7 @@
 // Redaktionens linjer med rettemål (#552). Alle navne, steder og datoer er opdigtede.
 import { describe, expect, it } from 'vitest';
 import type { PublicPersonFactRow } from '../personFacts';
-import { byggUdgaveFakta, udgaveForRaekker, type StedForFakta, type Udgave, type UdgaveFaktaInput } from '../editionFacts';
+import { byggUdgaveFakta, redaktionensPaaSiden, udgaveForRaekker, type StedForFakta, type Udgave, type UdgaveFaktaInput } from '../editionFacts';
 import { byggRedaktionsLinjer, type RedaktionsLinje } from '../redaktionsLinjer';
 import sager from './fixtures/laeservirkning.json';
 
@@ -184,7 +184,7 @@ describe('byggRedaktionsLinjer', () => {
     const inp = input([navn, grav, red]);
     const ny = byg(inp, [red]);
     expect(ny.map((l) => [l.faktatype, l.vaerdi, l.visesForLaesere, l.kunI])).toEqual([
-      ['navn', 'Eksempel', true, null], ['død', '1747', false, null], ['begravelse', '1741', true, null],
+      ['navn', 'Eksempel', true, null], ['død', '1747', true, null], ['begravelse', '1741', true, null],
     ]);
     expect(ny[1]).toMatchObject({ redaktionens: { vaerdi: '1747', assertionId: paastand(red) }, bogensOrd: [], maal: [{ rolle: 'linje', udgave: D39, personId: '20', egen: true }] });
     const laeser = byggUdgaveFakta(inp, '1');
@@ -196,6 +196,43 @@ describe('byggRedaktionsLinjer', () => {
     expect(byggUdgaveFakta(inp, '3').linjer.map((l) => l.vaerdi)).toEqual(['1747']);
     // uden for `egne` er den ikke redaktørens og får ingen linje
     expect(byg(inp).some((l) => l.faktatype === 'død')).toBe(false);
+  });
+
+  describe('visesForLaesere: det samme, som siden viser', () => {
+    const navn = r18(tekst('Eksempel', { faktatype: 'navn' }));
+    const udenKilde = { source_id: null, source_label: null };
+    // redaktionens egne på 1939-rækken, set i 2018-20
+    const linjen = (red: PublicPersonFactRow, o: Partial<UdgaveFaktaInput>) => {
+      const inp = input([navn, red], o);
+      const l = byg(inp, [red]).find((x) => x.faktatype === red.faktatype && x.redaktionens)!;
+      const v = byggUdgaveFakta(inp, '1');
+      const paaSiden = JSON.stringify(v).includes(red.vaerdi_tekst ?? red.date_raw!);
+      expect(l.visesForLaesere).toBe(paaSiden);
+      expect(redaktionensPaaSiden(inp, '1').get(id(red)) ?? null).toBe(paaSiden ? red.vaerdi_tekst ?? red.date_raw : null);
+      return l.visesForLaesere;
+    };
+    it('uden registreret kilde: ses, når det vides, at redaktionen har skrevet den', () => {
+      const red = r39({ date_raw: '1747', ...udenKilde });
+      expect(linjen(red, { egneUdenKilde: new Set([paastand(red)]) })).toBe(true);
+      expect(linjen(red, {})).toBe(false);
+      expect(linjen(red, { egneUdenKilde: new Set(), kildeopslagFejlet: true })).toBe(false);
+    });
+    it('en vurdering ses, også når opslaget fejlede', () =>
+      expect(linjen(r39({ date_raw: '1747', udgavens_ord: false }), { kildeopslagFejlet: true })).toBe(true));
+    it('et navn følger navnereglerne og ses ikke i den anden udgave', () => {
+      const red = r39(tekst('Eksempeline', { faktatype: 'tilnavn', ...udenKilde }));
+      expect(linjen(red, { egneUdenKilde: new Set([paastand(red)]) })).toBe(false);
+    });
+    it('redaktionensPaaSiden giver værdien, hvor den end står: under bogens ord, under »Kun i« og som bogens egen værdi', () => {
+      const bog = r18({ chosen: false }), under = redaktoer(bog, { date_raw: '1747' });
+      const kun = r39({ faktatype: 'begravelse', chosen: false }), underKunI = redaktoer(kun, { date_raw: '1748' });
+      const daab = r18({ faktatype: 'dåb', chosen: false }), somBogen = redaktoer(daab, {});
+      const inp = input([bog, under, kun, underKunI, daab, somBogen]);
+      expect([...redaktionensPaaSiden(inp, '1')].sort()).toEqual([[id(bog), '1747'], [id(kun), '1748'], [id(daab), '1741']].sort());
+      const v = byggUdgaveFakta(inp, '1');
+      expect(v.linjer.map((l) => [l.faktatype, l.vaerdi, l.redaktionens?.[0].vaerdi])).toEqual([['dåb', '1741', undefined], ['død', '1741', '1747']]);
+      expect(v.kunI[0].redaktionens?.[0].vaerdi).toBe('1748');
+    });
   });
 
   it('egen_pr_faktum', () => {

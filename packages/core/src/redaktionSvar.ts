@@ -46,7 +46,8 @@ export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string,
   return { slags: 'ret', personId: m.personId, factId: m.factId, assertionId: m.valgtAssertionId, udgave: m.udgave, ...(m.egen ? { erstatEgen: true as const } : {}) };
 }
 
-export type LaeserVirkning = 'navn' | 'titel' | 'leveaar' | 'leveaar-maaske' | 'side' | 'side-og-leveaar' | 'ikke-endnu';
+export type LaeserVirkning = 'navn' | 'titel' | 'leveaar' | 'leveaar-maaske' | 'ikke'
+  | 'side' | 'side-og-leveaar' | 'side-leveaar-maaske' | 'side-og-titel';
 
 export const LAESER_TEKST: Record<LaeserVirkning, string> = {
   navn: 'Læserne ser den i navnet øverst',
@@ -55,8 +56,16 @@ export const LAESER_TEKST: Record<LaeserVirkning, string> = {
   'leveaar-maaske': 'Læserne ser den måske i leveårene',
   side: 'Læserne ser den på siden',
   'side-og-leveaar': 'Læserne ser den på siden og i leveårene',
-  'ikke-endnu': 'Læserne ser den ikke endnu',
+  'side-leveaar-maaske': 'Læserne ser den på siden og måske i årene ved navnet',
+  'side-og-titel': 'Læserne ser den på siden og ved navnet øverst, hvis det er personens vigtigste titel',
+  ikke: 'Læserne ser ingen forskel',
 };
+
+const MED_SIDEN: Partial<Record<LaeserVirkning, LaeserVirkning>> = {
+  ikke: 'side', leveaar: 'side-og-leveaar', 'leveaar-maaske': 'side-leveaar-maaske', titel: 'side-og-titel',
+};
+/** Den samme virkning, når oplysningen også ses på siden. */
+export const ogsaaPaaSiden = (v: LaeserVirkning): LaeserVirkning => MED_SIDEN[v] ?? v;
 
 // Redaktørens svar, før det gemmes. `factId` er null ved `opret`. Fødsel og død vises ved navnet med `dato.raw`
 // (visning_foedt og visning_doed læser kun date_raw), ikke med `vaerdiTekst` eller grænserne. `erstatEgen`: den hidtil
@@ -120,11 +129,12 @@ export function medNyPaastand(input: UdgaveFaktaInput, ny: NyPaastand): UdgaveFa
   const rows = input.rows
     .filter((r) => !(paaFaktum(r) && gammelId !== undefined && r.assertion_id === gammelId))
     .map((r) => (paaFaktum(r) ? { ...r, chosen: false } : r));
-  // en påstand uden kilde kendes på sin note (web's fetchFritekstKilde)
-  const note = ny.kilde.sourceId == null ? ny.kilde.note.trim() && ny.kilde.note : '';
+  const efter = { ...input, rows: [...rows, raekke] };
+  if (ny.kilde.sourceId != null) return efter;
+  // uden en registreret kilde: det samme, som opslaget af redaktørens egne påstande giver bagefter (egneKilderFraSvar)
   return {
-    ...input, rows: [...rows, raekke],
-    fritekstKilde: note ? { ...input.fritekstKilde, [NY_ID]: [note] } : input.fritekstKilde,
+    ...efter, egneUdenKilde: new Set([...(input.egneUdenKilde ?? []), NY_ID]),
+    fritekstKilde: ny.kilde.note.trim() ? { ...input.fritekstKilde, [NY_ID]: [ny.kilde.note] } : input.fritekstKilde,
   };
 }
 
@@ -181,7 +191,7 @@ export function laeserVirkning(a: {
   const vises = !VISNINGSTYPER.has(t) || visningsFaktum(efter, ny.personId, t) === String(raekke.fact_id);
   // et navn, en fødsel eller en død, rækken ikke viser øverst, ændrer intet ved navnet eller livsdatoerne. Et dateret navn
   // kan dog flytte floruit (regen_person_floruit tæller alle fakta undtagen fødsel og død); det forudsiges ikke her
-  if (!vises && t !== 'titel') return { virkning: side ? 'side' : 'ikke-endnu', mistet: [] };
+  if (!vises && t !== 'titel') return { virkning: side ? 'side' : 'ikke', mistet: [] };
 
   const felt = t === 'fødsel' ? 'foedsel' : t === 'død' ? 'doed' : null;
   // en rettelse med samme grænser som før flytter ikke floruit
@@ -202,10 +212,8 @@ export function laeserVirkning(a: {
   let virkning: LaeserVirkning;
   if (t === 'navn' && harTekst && paaNyeste) virkning = 'navn';
   else if (t === 'titel' && harTekst && vises && (paaNyeste || !a.nyesteHarTitel)) virkning = 'titel';
-  else if (aendret === 'maaske') virkning = 'leveaar-maaske';
-  else if (aendret) virkning = side ? 'side-og-leveaar' : 'leveaar';
-  else virkning = side ? 'side' : 'ikke-endnu';
-  return { virkning, mistet };
+  else virkning = aendret === 'maaske' ? 'leveaar-maaske' : aendret ? 'leveaar' : 'ikke';
+  return { virkning: side ? ogsaaPaaSiden(virkning) : virkning, mistet };
 }
 
 // Kan svaret være »bogen er læst forkert«? Kun når kilden er udgaven selv, og påstanden står med bogens egne ord.
