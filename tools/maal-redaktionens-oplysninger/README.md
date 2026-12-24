@@ -22,6 +22,9 @@ hjemmesiden også kan se. Den tager nogle minutter. Til sidst står antallene og
 4. **Kilderne:** nævner en af dem nulevende eller andet, der ikke skal være offentligt, så ret den først
    (se `tools/redaktion-kildetekster/README.md`).
 
+5. **»Noter, sted eller andre udsagn er ændret«:** kilderne dér er nye for læserne og skal også læses.
+6. **Datoer med »s.å.«** vises nu, som redaktionen har skrevet dem. Ser du en, så skriv hele datoen i Redaktionen.
+
 Begynder en linje med »FEJL« eller »STOP«, så send kun den linje videre. Selve fejlen kan stå i
 `~/.private/redaktionens-oplysninger/fejl.txt`. Den fil må heller ikke deles.
 

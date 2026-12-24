@@ -9,6 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as ny from '../../packages/core/src/index';
+import { faktaVaerdierEns } from '../../packages/core/src/factEquality';
 import type { RedaktionensKilde } from '../../packages/core/src/redaktionensOplysning';
 import type { KunIUdgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning } from '../../packages/core/src/index';
 import { laesData, udenForRepo, type Hoved, type Post } from '../maal-ensartede-datoer/maal';
@@ -58,6 +59,8 @@ const kunIVaerdier = (k: KunIUdgave | undefined) => (k ? ny.vaerdierMedSted(k.va
 const kunITekst = (k: KunIUdgave | undefined, foedt: boolean): string[] => (k
   ? [`Kun i ${k.udgave.label}: ${ny.faktaTypeNavn(k.faktatype, { foedtISlaegten: foedt })}: ${kunIVaerdier(k).join('; ')}`] : []);
 
+const heleKunI = (k: KunIUdgave | undefined, foedt: boolean) => [...kunITekst(k, foedt), ...(k?.redaktionens ?? []).map(underTekst)];
+
 // Hver linje før parres med højst én linje efter: samme nøgle, ellers fælles fakta (helst med samme værdi).
 function par(foer: Linje[], efter: Linje[]): Map<Linje, Linje> {
   const ud = new Map<Linje, Linje>(), brugt = new Set<Linje>();
@@ -71,6 +74,16 @@ function par(foer: Linje[], efter: Linje[]): Map<Linje, Linje> {
   return ud;
 }
 
+// De steder på siden, hvor en værdi af typen står: linjens egen, redaktionens under den, andre udsagn, noter og »Kun i …«.
+function staarStadig(v: UdgaveFaktaVisning, type: string, vaerdi: string): { tekst: (foedt: boolean) => string[]; kilder: RedaktionensKilde[] } | null {
+  const er = (x: string) => x === vaerdi || faktaVaerdierEns(type, x, vaerdi);
+  const l = v.linjer.find((x) => x.faktatype === type && (er(x.vaerdi) || [...(x.redaktionens ?? []).map((o) => o.vaerdi), ...x.andre.map((a) => a.value),
+    ...x.noter.flatMap((n) => (n.art === 'skriver' ? n.vaerdier : []))].some(er)));
+  if (l) return { tekst: (foedt) => heleLinjen(l, foedt), kilder: [...(l.erRedaktionens ?? []), ...(l.redaktionens ?? []).flatMap((o) => o.kilder)] };
+  const k = v.kunI.find((x) => x.faktatype === type && (x.vaerdier.some(er) || (x.redaktionens ?? []).some((o) => er(o.vaerdi))));
+  return k ? { tekst: (foedt) => heleKunI(k, foedt), kilder: (k.redaktionens ?? []).flatMap((o) => o.kilder) } : null;
+}
+
 export function sammenlign(foer: UdgaveFaktaVisning, efter: UdgaveFaktaVisning, foedtISlaegten = false): Fund[] {
   const fund: Fund[] = [];
   const meld = (slags: Slags, faktatype: string, f: string[], e: string[], kilde = '') => void fund.push({ slags, faktatype, foer: f, efter: e, kilde });
@@ -78,14 +91,17 @@ export function sammenlign(foer: UdgaveFaktaVisning, efter: UdgaveFaktaVisning, 
 
   for (const t of NAVNE) {
     const vis = (v: UdgaveFaktaVisning) => [...v.linjer.filter((l) => l.faktatype === t).flatMap((l) => heleLinjen(l, foedtISlaegten)),
-      ...v.kunI.filter((k) => k.faktatype === t).flatMap((k) => [...kunITekst(k, foedtISlaegten), ...(k.redaktionens ?? []).map(underTekst)])];
+      ...v.kunI.filter((k) => k.faktatype === t).flatMap((k) => heleKunI(k, foedtISlaegten))];
     if (!ens(vis(foer), vis(efter))) meld('navn_aendret', t, vis(foer), vis(efter));
   }
 
   const a = foer.linjer.filter((l) => !NAVNE.has(l.faktatype)), b = efter.linjer.filter((l) => !NAVNE.has(l.faktatype));
   const parret = par(a, b);
   const modsat = new Map([...parret].map(([x, y]) => [y, x]));
-  for (const l of a) if (!parret.has(l)) meld('forsvundet', l.faktatype, heleLinjen(l, foedtISlaegten), []);
+  for (const l of a) if (!parret.has(l)) {
+    const nu = staarStadig(efter, l.faktatype, l.vaerdi);
+    meld(nu ? 'byttet' : 'forsvundet', l.faktatype, heleLinjen(l, foedtISlaegten), nu?.tekst(foedtISlaegten) ?? [], kildeTekst(nu?.kilder ?? []));
+  }
   for (const l of b) {
     const g = modsat.get(l);
     const tekst = heleLinjen(l, foedtISlaegten), gammel = g ? heleLinjen(g, foedtISlaegten) : [];
@@ -93,7 +109,11 @@ export function sammenlign(foer: UdgaveFaktaVisning, efter: UdgaveFaktaVisning, 
     else if (g.vaerdi !== l.vaerdi) meld('byttet', l.faktatype, gammel, tekst, kildeTekst([...(l.erRedaktionens ?? []), ...(l.redaktionens ?? []).flatMap((o) => o.kilder)]));
     else {
       if (l.erRedaktionens) meld('nyt_maerke', l.faktatype, gammel, tekst, kildeTekst(l.erRedaktionens));
-      if (!ens(grundtekst(g, foedtISlaegten), grundtekst(l, foedtISlaegten))) meld('andet', l.faktatype, gammel, tekst);
+      if (!ens(grundtekst(g, foedtISlaegten), grundtekst(l, foedtISlaegten))) {
+        const kendte = new Set(g.andre.map((x) => `${x.value} ${x.source.label}`));
+        const nye = l.andre.filter((x) => !kendte.has(`${x.value} ${x.source.label}`)).map((x) => x.source.label);
+        meld('andet', l.faktatype, gammel, tekst, [...new Set(nye)].join('; '));
+      }
     }
     // en byttet linje står kun ét sted: hos dem, der skal ses igennem
     if (!g || g.vaerdi === l.vaerdi) for (const o of l.redaktionens ?? []) meld('under_linje', l.faktatype, gammel, tekst, kildeTekst(o.kilder));
@@ -104,11 +124,16 @@ export function sammenlign(foer: UdgaveFaktaVisning, efter: UdgaveFaktaVisning, 
   for (const n of new Set([...ka.keys(), ...kb.keys()])) {
     const x = ka.get(n), y = kb.get(n);
     const type = (x ?? y)!.faktatype;
-    const gammel = kunITekst(x, foedtISlaegten), nyt = [...kunITekst(y, foedtISlaegten), ...(y?.redaktionens ?? []).map(underTekst)];
-    // en værdi, der nu står på en linje i stedet, er flyttet og ikke tabt
-    const tabt = (x?.vaerdier ?? []).some((v) => !y?.vaerdier.includes(v) && !b.some((l) => l.faktatype === type && l.vaerdi === v));
-    if (tabt) meld('forsvundet', type, gammel, nyt);
-    else if (!ens(kunIVaerdier(x), kunIVaerdier(y))) meld('andet', type, gammel, nyt);
+    const gammel = kunITekst(x, foedtISlaegten), nyt = heleKunI(y, foedtISlaegten);
+    const flyttet = (x?.vaerdier ?? []).filter((v) => !y?.vaerdier.includes(v));
+    const nu = flyttet.map((v) => ((y?.redaktionens ?? []).some((o) => o.vaerdi === v)
+      ? { tekst: () => [] as string[], kilder: [] as RedaktionensKilde[] } : staarStadig(efter, type, v)));
+    if (nu.some((n) => !n)) meld('forsvundet', type, gammel, nyt);
+    else if (flyttet.length) {
+      const kilder = [...(y?.redaktionens ?? []).flatMap((o) => o.kilder), ...nu.flatMap((n) => n!.kilder)];
+      meld('byttet', type, gammel, [...new Set([...nyt, ...nu.flatMap((n) => n!.tekst(foedtISlaegten))])], [...new Set(kilder.map((k) => kildeTekst([k])))].join('; '));
+      continue; // som en byttet linje: står kun ét sted
+    } else if (!ens(kunIVaerdier(x), kunIVaerdier(y))) meld('andet', type, gammel, nyt);
     for (const o of y?.redaktionens ?? []) meld('under_linje', type, gammel, nyt, kildeTekst(o.kilder));
   }
   return fund;
@@ -201,7 +226,7 @@ const HJAELP: Record<Slags, string> = {
   ny_linje: 'Oplysningen kunne ikke ses før, eller kun i en anden udgave.',
   under_linje: 'Bogens ord er uændrede. Redaktionens oplysning er kommet til under dem.',
   nyt_maerke: 'Teksten er den samme som før. Det nye er mærket og kilden.',
-  andet: 'Her er noget andet på linjen ændret.',
+  andet: 'Her er noget andet på linjen ændret. En kilde, der står her, er ny for læserne; læs den igennem.',
 };
 const GRUPPE_FRA = 5; // så mange ens kilder i samme type samles, og rækkerne kan foldes ud
 

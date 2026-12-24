@@ -31,7 +31,16 @@ LOG=$UD/fejl.txt
 rm -f "$UD/liste.html" "$UD/antal.txt" "$LOG"
 : > "$LOG"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/redaktionens-oplysninger.XXXXXX")
-trap 'rm -rf -- "$TMP"' EXIT
+BARN=
+# Datafilen slettes altid. Ved en afbrydelse stoppes programmet først, så det ikke skriver videre i mappen.
+ryd() {
+  if [[ -n $BARN ]]; then kill $BARN 2>/dev/null || true; wait $BARN 2>/dev/null || true; BARN=; fi
+  rm -rf -- "$TMP"
+}
+trap ryd EXIT
+for signal in INT:130 TERM:143 HUP:129; do
+  trap "trap - EXIT; ryd; print -u2 -- 'STOP: afbrudt; intet er ændret'; exit ${signal#*:}" ${signal%:*}
+done
 
 # Præcis ét forskelligt fund på stdin, ellers fejl.
 enkelt() {
@@ -61,7 +70,15 @@ if [[ -z $TEST || -f $TEST/side/index.html ]]; then
 fi
 
 # Alt, programmerne skriver, går til fil: en fejltekst kan bære data.
-koer() { VITE_MELLEMLAGER=$TMP/vite node "$HER/start.mjs" "$@" >> "$LOG" 2>&1; }
+# I baggrunden med wait, så en afbrydelse virker med det samme.
+koer() {
+  local kode=0
+  VITE_MELLEMLAGER=$TMP/vite node "$HER/start.mjs" "$@" >> "$LOG" 2>&1 &
+  BARN=$!
+  wait $BARN || kode=$?
+  BARN=
+  return $kode
+}
 
 mkdir "$TMP/foer"
 BASE=$(git -C "$REPO" merge-base origin/main HEAD 2>> "$LOG") || stop "den gamle version kunne ikke findes (se $LOG)"

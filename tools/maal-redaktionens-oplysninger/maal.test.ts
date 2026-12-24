@@ -34,10 +34,40 @@ describe('sammenlign', () => {
     ['andet', v([linje('1', '1741', { sted: 'Eksempelby' })]), v([linje('1', '1741')])],
   ])('%s', (art, a, b) => expect(slags(a, b)).toEqual([art]));
 
+  // står værdien stadig et sted på siden for samme type, skal den ses igennem, men intet er forsvundet
+  it.each<[Slags, UdgaveFaktaVisning, UdgaveFaktaVisning]>([
+    ['byttet', v([], [{ udgave: U20, faktatype: 'død', vaerdier: ['1747'] }]),
+      v([], [{ udgave: U20, faktatype: 'død', vaerdier: ['1741'], redaktionens: [{ vaerdi: '1747', kilder: [KB] }] }])],
+    ['byttet', v([], [{ udgave: U20, faktatype: 'død', vaerdier: ['1747'] }]), v([linje('1', '1741', { andre: [{ assertionId: '-1', value: '1747', source: { kind: 'ingen', label: 'x', recordRef: null } }] })])],
+    ['byttet', v([linje('1', '1747'), linje('2', '1741')]), v([linje('2', '1741', { redaktionens: [{ vaerdi: '1747', kilder: [KB] }] })])],
+    ['byttet', v([linje('1', '1747')]), v([], [{ udgave: U20, faktatype: 'død', vaerdier: ['1741'], redaktionens: [{ vaerdi: '1747', kilder: [KB] }] }])],
+    ['forsvundet', v([], [{ udgave: U20, faktatype: 'død', vaerdier: ['1747'] }]),
+      v([], [{ udgave: U20, faktatype: 'død', vaerdier: ['1741'], redaktionens: [{ vaerdi: '1748', kilder: [KB] }] }])],
+    ['forsvundet', v([linje('1', '1747')]), v([linje('2', '1747', { faktatype: 'dåb' })])],
+  ])('flyttet eller væk: %s', (art, a, b) =>
+    expect(slags(a, b).filter((s) => s === 'byttet' || s === 'forsvundet')).toEqual([art]));
+
   it('ens sider giver ingenting, og en delt linje er ikke forsvundet', () => {
     const a = v([linje('1+2', '1741')], [{ udgave: U20, faktatype: 'dåb', vaerdier: ['1700'] }]);
     expect(sammenlign(a, a)).toEqual([]);
     expect(slags(a, v([linje('1', '1741'), linje('2', '1742')], a.kunI))).toEqual(['ny_linje']);
+  });
+
+  it('kildeteksten nævner udgaven: oplysningen flytter fra »Kun i …« til under bogens ord og er ikke forsvundet', () => {
+    const rows = [raekke({ faktatype: 'titel', date_raw: null, vaerdi_tekst: 'eksempelgreve', chosen: false }),
+      raekke({ ...EGEN, assertion_id: 900001, faktatype: 'titel', date_raw: null, vaerdi_tekst: 'eksempellensgreve' }),
+      raekke({ person_id: -2, fact_id: -20, assertion_id: -20, faktatype: 'titel', date_raw: null, vaerdi_tekst: 'eksempelkammerherre', source_id: 2, source_label: U20.label })];
+    // siden før grenen: oplysningen talte som udgavens egne ord
+    const foer = v([], [{ udgave: U50, faktatype: 'titel', vaerdier: ['eksempellensgreve'] }]);
+    const ny = byggUdgaveFakta({ rows, udgaver: [U20, U50], udgaveForPersonRaekke: hoved.udgaveForPersonRaekke, fritekstKilde: { 900001: [`${U50.label} s. 5`] }, egneUdenKilde: new Set(['900001']) }, '2');
+    const f = sammenlign(foer, { linjer: [], kunI: ny.kunI });
+    expect(f.map((x) => x.slags)).toEqual(['byttet']);
+    expect(f[0].kilde).toBe(`Kilde: ${U50.label} s. 5`);
+  });
+
+  it('nye kilder ved andre udsagn står i kilden', () => {
+    const med = (label: string) => v([linje('1', '1741', { andre: [{ assertionId: '-1', value: '1747', source: { kind: 'ingen', label, recordRef: null } }] })]);
+    expect(sammenlign(med('Kilde ikke registreret'), med(KB.tekst))).toMatchObject([{ slags: 'andet', kilde: KB.tekst }]);
   });
 
   it('viser linjen før og efter med kilden', () => {
