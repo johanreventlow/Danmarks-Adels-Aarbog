@@ -39,10 +39,11 @@ Input, manifester og svarlager ligger i `work_1929_ahlefeldt/koersel/`; koden er
 
 ## Opgave 3: Forældrepar
 
-- [ ] Børneklausulerne læses med udkastets egen `relation_child_ref` på en engangsbase, og reglen i `foraeldre_par.py` kører på dem.
-- [ ] Erklærede par for de 11 flokke med trykfejl og for børn i flokke, en trykfejl peger forkert på. Henvisninger, der ikke kan læses, afgøres på forælderen.
-- [ ] De 10 børn uden henvisning får `flok_uden_foraelder` med svaret »tilføjes i Redaktionen«.
-- [ ] **Bevis:** 319 af 321 flokke har samme forælder som `segment_flok`, 0 åbne afvigelser ud over de 2.
+- [x] Børneklausulerne er læst med udkastets egen læsefunktion på en engangsbase (`scripts/foraeldre_proeve.py`): reglen finder 1.307 af 1.365 børns
+  forælder og ingen forkert.
+- [x] 48 børn i 11 flokke har erklærede par, og 14 afvigelser har svar med grund (`scripts/erklaer_par.py`, `lister/foraeldrepar.json`).
+- [x] **Bevis:** 1.355 par, 319 af 321 flokke, alle med samme forælder som `segment_flok`, 0 åbne afvigelser. De 10 børn uden henvisning er de eneste uden.
+- [ ] Svarene bindes om til kædens endelige id'er i opgave 5.
 
 ## Opgave 4: Listerne
 
