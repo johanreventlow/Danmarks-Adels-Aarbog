@@ -185,7 +185,7 @@ def spring_valg(klasse: str) -> frozenset:
 #: større heltal som double, så runneren ville afvise manifestet (Codex MELLEM2). Byggeren afviser derfor selv over grænsen.
 SOURCE_ID_MAKS = 2_147_483_647
 PROFIL_NOEGLER = {"source_id", "profile_id", "profile_sha256"}
-PROFIL_VALGFRI = {"profiles", "klasser", "expected_counts", "fordeling", "doedsgraense", "gate"}
+PROFIL_VALGFRI = {"profiles", "klasser", "expected_counts", "fordeling", "doedsgraense", "gate", "valg"}
 #: De felter, en profil kan fordele elementer på (rettelsesrunde 1); se modulets docstring.
 FORDELINGSFELTER = ("observation_kind", "slug_sha256", "rule_version")
 #: schema.sql private.writer_config_helpost_kind: en profil uden helpost_observation_kind læser 'person_post'.

@@ -521,3 +521,8 @@ def test_manifestet_baerer_kun_postens_noegle():
     e = {"noegle": {"record_key": "II-8"}, "dependency_class": "samme_som", "grundlag": {"record_key": "II-8"}}
     assert bim.byg_samme_som(e, None, {"source_id": 7}) == {"record_key": "II-8", "source_id": 7}
     assert bim._element_id(e) == "samme-som:II-8" and frozenset({"samme_som"}) in bim.TILLADTE_TAELLINGER
+
+
+def test_manifestbyggeren_tager_profilen_med_valgene():
+    """Driveren sender hele kædeprofilen til build_manifest; feltet `valg` må ikke stoppe den."""
+    assert bim._valider_profil({"source_id": 1, "profile_id": "p", "profile_sha256": "0" * 64, "doedsgraense": G, "valg": VALG})
