@@ -31,6 +31,7 @@ from private_io import write_private_replace
 
 #: Udgave → PDF-sha256 og de PDF-sider, der må sendes til en model.
 #: daa:1948: Bardenfleth-stamtavlen (PDF 516-542), decisions 2026-12-02.
+#: daa:1997-99 til daa:2012-14: præsenslisterne for Reventlow, decisions 2026-12-24 (#883).
 #: daa:1929: Ahlefeldt-stamtavlen (PDF 499-722), decisions 2026-12-24.  Andre sider kræver ny beslutning.
 MODEL_TILLADTE_SIDER: dict[str, dict] = {
     "daa:1948": {
@@ -40,6 +41,30 @@ MODEL_TILLADTE_SIDER: dict[str, dict] = {
     "daa:1929": {
         "sha256": "6184973b082e1620594833ed248eebf38cc75e61738cc8031d2e3380ed6248f7",
         "sider": range(499, 723),
+    },
+    "daa:1997-99": {
+        "sha256": "1c9c6b54fc08ebcc4cf21a4b32b7455d1f05af1e4179aa03d27d07d82e7e816b",
+        "sider": range(374, 379),
+    },
+    "daa:2000-02": {
+        "sha256": "d72b91f3d0fc43a812475be5d91d730713be3a58ab8efdb08ab2602b30c80e55",
+        "sider": range(258, 262),
+    },
+    "daa:2003-05": {
+        "sha256": "89c11cf29d9fb29e6e35ce33ba44f6a2769812b4bfb34770a130bf48e27a7213",
+        "sider": range(310, 314),
+    },
+    "daa:2006-08": {
+        "sha256": "a42261d77f43e70ed30e032a782964afca6e0bb9e6982640c6b58ff5eb64d3b7",
+        "sider": range(343, 347),
+    },
+    "daa:2009-11": {
+        "sha256": "ac9d77f7af217808113be5245735f0c8cca8a6ff6724caeeca0859ee3a63d43a",
+        "sider": range(341, 346),
+    },
+    "daa:2012-14": {
+        "sha256": "ea0cad3065366d52b3b2ed46c99ec43ddcfc9cc354a166f1c3770af275fb5d06",
+        "sider": range(358, 363),
     },
 }
 DPI = 300

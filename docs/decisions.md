@@ -2,6 +2,26 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: Claude må læse og udtrække de trykte præsenslister; Reventlow først (#883, #630, 2026-12-24)
+
+> Projektejeren 24/12: »Ja, claude må læse og udtrække de trykte præsenslister.« Afløser E2's spærring af rekonstruktionen (2026-11-20) for den
+> trykte tekst og afgør #423 punkt 2.
+
+- **Hvorfor:** listerne er trykt og ligger offentligt på nettet. De kan give nye oplysninger og kontrollere dem, vi har, for slægter, hvis stamtavle er gammel.
+- **Kun Claude**, også som subagenter. Teksten må ikke sendes til andre leverandører, heller ikke i reviews.
+- **Omfang nu:** Reventlow i DAA 1997-99 (PDF 374-378), 2000-02 (258-261), 2003-05 (310-313), 2006-08 (343-346), 2009-11 (341-345) og 2012-14
+  (358-362). Projektejeren valgte 2006-08 og 2012-14 »og flere udgaver«; de fire andre er de nyere lister, der ligger lokalt. De yderste sider rummer også
+  lidt af naboslægterne; det udtrækkes ikke.
+- **Andre slægter venter**, til databehandleraftale, region og lagring/træning er afklaret (#630 punkt 1). At bogen er offentlig, besvarer ikke de spørgsmål.
+- **Synligheden er uændret:** `person.levende` og RLS afgør stadig, hvem der ser nulevende. Tilladelsen gælder bogens tekst, ikke nulevendes rækker i prod.
+- **Børn med, bopæl ikke:** børn gøres klar til import, fordi stamtræet ellers mangler et led. Bopæl bliver kun i det lokale udtræk; den forældes hurtigt og
+  er mest følsom.
+- **Håndhævelse:** `MODEL_TILLADTE_SIDER` i `ocr_forbered.py` (sha256 + sideinterval, fail-closed). Spærringen af de gamle mapper `work_presens*/` i
+  `.claude/settings.json` er bevidst uændret; nye udtræk ligger i den gitignorerede `work_praesensliste_reventlow/`.
+- **Ikke ændret:** eligibility-politikkerne i `evidence_runner.py` og `export_model_eligibility_policy.R`. De styrer modelkørsler på poster i databasen, og
+  præsenslisterne er ikke registreret dér. En politik for dem hører til, når kæden skal køre på en præsensliste.
+- **Rammer:** ingen DDL eller import. Roadmappets aktive mål (7b) er uændret. Repoet er offentligt: ingen navne eller datoer fra listerne i repo, issues eller PR'er.
+
 ## BESLUTTET: Ahlefeldt-stamtavlen i DAA 1929 må læses af Claude og undersøges som mulig kommende slægt (2026-12-24)
 
 > En forundersøgelse efter samme metode som Bardenfleth (2026-12-02 og 2026-12-22). Ingen import og ingen databaseændring.
