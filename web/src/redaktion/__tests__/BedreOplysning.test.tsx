@@ -123,6 +123,13 @@ const DOED_GL = dato(GAMMEL, 'død', '1741', 900202);
 const TITEL = tekst(NY, 'titel', 'lensgreve', 900203);
 
 describe('hvad rettelsen rammer', () => {
+  test('noteetiketten siger, hvor noten vises: uden bog er den kilden, med bog vises den ikke på siden', async () => {
+    vis([DOED, DOED_GL]);
+    await bedre('Død');
+    expect(panel().getByLabelText('Note (Kilden kan ses af læserne — ingen interne bemærkninger)')).toBeTruthy();
+    fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '900011' } });
+    expect(panel().getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
+  });
   test('kalder_den_valgte: red_edit_oplysning på den valgte påstand, med datogrænser og kilde', async () => {
     vis([DOED, DOED_GL]);
     await bedre('Død');

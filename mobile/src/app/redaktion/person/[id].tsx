@@ -384,7 +384,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
               </Pressable>
             ))}
           </View>
-          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted}
+          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted} accessibilityHint={KILDE_OFFENTLIG}
             style={{ fontSize: 13, paddingHorizontal: 10, paddingVertical: 8, borderRadius: Radius.field, borderWidth: 1, borderColor: Border.light, backgroundColor: Colors.surfaceRaised, color: Colors.ink, marginBottom: 8 }} />
           <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{KILDE_OFFENTLIG}</Body>
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -445,6 +445,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   <TextInput
                     style={personEditorSheetStyles.addInput}
                     placeholder="Kilde (valgfri)"
+                    accessibilityHint={KILDE_OFFENTLIG}
                     placeholderTextColor={Colors.inkMuted}
                     value={addScratch.kilde}
                     onChangeText={(v) => setAddScratch((s) => ({ ...s, kilde: v }))}

@@ -219,6 +219,7 @@ function InlineEditor({ vaerdi, kilde, label, dato, gammelDato, onDato, onVaerdi
         value={kilde}
         onChangeText={onKilde}
         placeholder="Kilde (valgfri)"
+        accessibilityHint={KILDE_OFFENTLIG}
         placeholderTextColor={Colors.inkMuted}
       />
       <Body size={12} color={Colors.inkMuted} style={{ marginTop: 4 }}>{KILDE_OFFENTLIG}</Body>

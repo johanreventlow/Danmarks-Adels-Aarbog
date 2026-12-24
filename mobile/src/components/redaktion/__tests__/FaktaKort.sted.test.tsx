@@ -48,9 +48,12 @@ describe('FaktaKort — kildefelt_siger_offentlig (#552)', () => {
     const view = render(<FaktaKort felt="foedt" evidens={fe()} onAction={jest.fn()} label="Født" />);
     aabn(view);
     expect(view.queryByText('Kilden kan ses af læserne')).toBeNull();
+    const hint = () => view.getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint;
     fireEvent.press(view.getByText('✎'));
     expect(view.getByText('Kilden kan ses af læserne')).toBeTruthy();
+    expect(hint()).toBe('Kilden kan ses af læserne');
     fireEvent.press(view.getByText('+ Tilføj oplysning'));
     expect(view.getByText('Kilden kan ses af læserne')).toBeTruthy();
+    expect(hint()).toBe('Kilden kan ses af læserne');
   });
 });

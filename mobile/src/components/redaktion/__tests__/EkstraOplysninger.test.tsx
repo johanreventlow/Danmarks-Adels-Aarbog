@@ -55,11 +55,12 @@ describe('EkstraOplysninger (#558)', () => {
   });
 
   it('kildefeltet siger, at læserne kan se kilden', () => {
-    const { getByText, queryByText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={jest.fn()} />);
+    const { getByText, queryByText, getByPlaceholderText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={jest.fn()} />);
     expect(queryByText('Kilden kan ses af læserne')).toBeNull();
     fireEvent.press(getByText('+ Tilføj anden oplysning'));
     fireEvent.press(getByText('Tilnavn'));
     expect(getByText('Kilden kan ses af læserne')).toBeTruthy();
+    expect(getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint).toBe('Kilden kan ses af læserne');
   });
 
   it('tilnavn har intet datofelt, og tom værdi opretter intet', () => {

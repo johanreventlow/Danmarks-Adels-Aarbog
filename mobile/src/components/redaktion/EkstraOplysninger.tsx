@@ -51,7 +51,7 @@ export function EkstraOplysninger({ felter, onAction, onOpret }: {
               onChangeText={(v) => setScratch((s) => ({ ...s, dato: v }))} />
           ) : null}
           <TextInput style={[styles.field, { marginTop: 6 }]} value={scratch.kilde}
-            placeholder="Kilde (valgfri)" placeholderTextColor={Colors.inkMuted}
+            placeholder="Kilde (valgfri)" placeholderTextColor={Colors.inkMuted} accessibilityHint={KILDE_OFFENTLIG}
             onChangeText={(v) => setScratch((s) => ({ ...s, kilde: v }))} />
           <Body size={12} color={Colors.inkMuted} style={{ marginTop: 4 }}>{KILDE_OFFENTLIG}</Body>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>

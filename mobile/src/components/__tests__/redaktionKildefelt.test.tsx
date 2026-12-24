@@ -44,4 +44,7 @@ test('kildefelt_siger_offentlig: »forældre ukendt« og »+ Ny …«', async ()
   expect(screen.getAllByText('Kilden kan ses af læserne')).toHaveLength(1);
   await fireEvent.press((await screen.findAllByText(/^\+ Ny /))[0]);
   expect(screen.getAllByText('Kilden kan ses af læserne')).toHaveLength(2);
+  for (const felt of ['Kilde (fx DAA 1939 s.97)', 'Kilde (valgfri)']) {
+    expect(screen.getByPlaceholderText(felt).props.accessibilityHint).toBe('Kilden kan ses af læserne');
+  }
 });

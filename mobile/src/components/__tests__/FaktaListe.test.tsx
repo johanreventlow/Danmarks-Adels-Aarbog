@@ -78,8 +78,9 @@ test('under_kun_i: under den række, den hører til', () => {
 test('info_kun_ved_vurdering: ⓘ kan trykkes og ligger ikke inde i en samlet gruppe', () => {
   const v = render(doed({ redaktionens: [{ vaerdi: '1747', kilder: [KIRKEBOG, VURDERET] }] }));
   expect(v.getAllByLabelText(INFO)).toHaveLength(1);
-  // uden gruppe bærer oplysningens tekst selv kilderne til skærmlæseren
-  expect(v.getByLabelText(`Redaktionens oplysning: 1747. ${KIRKEBOG.tekst}. ${VURDERET.tekst}`)).toBeTruthy();
+  // kilderne læses som egne linjer, så oplysningens tekst må ikke også sige dem
+  expect(v.getByText('Redaktionens oplysning: 1747').props.accessibilityLabel).toBeUndefined();
+  expect(v.getByText(VURDERET.tekst).props.style).toEqual(expect.arrayContaining([expect.objectContaining({ flexShrink: 1 })]));
   for (let n = v.getByLabelText(INFO).parent; n; n = n.parent) {
     if (n.props.accessibilityLabel !== INFO) expect(n.props.accessible).not.toBe(true);
   }
@@ -92,8 +93,19 @@ test('to_oplysninger: begge med hver sin kilde', () => {
   raekkefoelge(v, ['Redaktionens oplysning: 1747', KIRKEBOG.tekst, 'Redaktionens oplysning: 1748', VURDERET.tekst]);
 });
 
-test('uden_felter_uaendret: kun navn, værdi og »Kun i …«', () => {
-  const v = render(<FaktaListe visning={{ linjer: [linje('død', '1741')], kunI: [{ udgave: D39, faktatype: 'dåb', vaerdier: ['1701'] }] }} />);
-  expect(v.UNSAFE_queryAllByProps({ accessible: true })).toHaveLength(0);
-  expect(tekster(v)).not.toContain('Redaktionens');
+// Træets form: typer og børn; tekst er »#«. Sammensatte værter er væk i toJSON, så en ekstra View ville stå her.
+type Node = { type: string; children: (Node | string)[] | null };
+const form = (n: Node | string): string =>
+  typeof n === 'string' ? '#' : `${n.type}(${(n.children ?? []).map(form).join(',')})`;
+
+test('uden_felter_uaendret: værdikolonnen og »Kun i«-blokken har samme struktur som før', () => {
+  const v = render(<FaktaListe visning={{ linjer: [linje('død', '1741', {
+    noter: [{ art: 'skriver', udgave: D39, vaerdier: ['1742'] }],
+    andre: [{ assertionId: '-1', value: '1743', source: { kind: 'import', label: 'DAA 1939', recordRef: null } }],
+  })], kunI: [{ udgave: D39, faktatype: 'dåb', vaerdier: ['1701'] }] }} />);
+  const [raekke, kunI] = (v.toJSON() as unknown as { children: Node[] }).children;
+  const T = 'Text(#)';
+  // værdi, note og »Andre udsagn« (overskrift + ét udsagn med kilde)
+  expect(form(raekke.children![1])).toBe(`View(${T},${T},View(${T},View(${T},${T})))`);
+  expect(form(kunI)).toBe(`View(${T},${T})`);
 });

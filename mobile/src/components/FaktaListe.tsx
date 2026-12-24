@@ -12,18 +12,14 @@ const redaktionensKildelinjer = (kilder: RedaktionensKilde[]) =>
   kilder.map((k) => <FaktaKilde key={`${k.tekst}:${k.vurdering}`} source={{ label: k.tekst, vurdering: k.vurdering }} />);
 
 // #552: redaktionens oplysning under bogens ord, i notens skrift og farve. Uden ⓘ læser skærmlæseren oplysning og kilde
-// som ét element; med ⓘ må gruppen ikke være ét element (så kan knappen ikke nås), og teksten siger selv kilderne.
+// som ét element; med ⓘ må gruppen ikke være ét element (så kan knappen ikke nås), og linjerne læses hver for sig.
 function Redaktionens({ oplysninger }: { oplysninger: RedaktionensOplysning[] }) {
-  return oplysninger.map((o) => {
-    const medKnap = o.kilder.some((k) => k.vurdering);
-    const tekst = redaktionensTekst(o);
-    return (
-      <View key={`${o.ved ?? ''}:${o.vaerdi}`} accessible={!medKnap}>
-        <Body size={12} color={Colors.bordeaux} accessibilityLabel={medKnap ? [tekst, ...o.kilder.map((k) => k.tekst)].join('. ') : undefined}>{tekst}</Body>
-        {redaktionensKildelinjer(o.kilder)}
-      </View>
-    );
-  });
+  return oplysninger.map((o) => (
+    <View key={`${o.ved ?? ''}:${o.vaerdi}`} accessible={!o.kilder.some((k) => k.vurdering)}>
+      <Body size={12} color={Colors.bordeaux}>{redaktionensTekst(o)}</Body>
+      {redaktionensKildelinjer(o.kilder)}
+    </View>
+  ));
 }
 
 // Fakta for den valgte udgave — port af web's PersonFakta (web/src/components/PersonFakta.tsx): faktanavn og værdi;
