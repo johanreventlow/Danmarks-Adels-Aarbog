@@ -22,6 +22,23 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   præsenslisterne er ikke registreret dér. En politik for dem hører til, når kæden skal køre på en præsensliste.
 - **Rammer:** ingen DDL eller import. Roadmappets aktive mål (7b) er uændret. Repoet er offentligt: ingen navne eller datoer fra listerne i repo, issues eller PR'er.
 
+## BESLUTTET: Ahlefeldt (DAA 1929) klargøres til import efter 7b og Bardenfleth (2026-12-24)
+
+> Projektejeren vil have Ahlefeldt bragt så langt mod import, som det er fagligt muligt. Intet af det er i prod.
+
+- **Planlagt rækkefølge:** 7b's første import, så Bardenfleths databaseudkast, så Ahlefeldt. Ahlefeldt genbruger begges vej og bygger kun nyt, hvor 1929
+  er anderledes.
+- **Flere sider må læses:** PDF-side 879-892 (»Henvisninger« og »Tilføjelser og Rettelser«) i samme fil, kun for det, der handler om Ahlefeldt. Samme
+  regler som for 499-722: kun Claude, ingen bogtekst i repoet. `MODEL_TILLADTE_SIDER` spærrer for andre sider; at kun Ahlefeldt læses på siderne, er
+  en arbejdsregel.
+- **Listerne gennemgås af Claude selv,** som ved Bardenfleth, med bogens tekst som grundlag. Hver afgørelse gemmes med sin grund, så den kan rettes.
+- **Forhåndsgodkendt, kun for Ahlefeldt i DAA 1929:**
+  - Merge af egne PR'er, der hverken ændrer databasen eller appen, når tests er grønne, og et uafhængigt review ikke har alvorlige fund.
+  - En backup og en lokal prøvekopi af prod, når 7b's og Bardenfleths databaseændringer er på plads. Kopien rummer nulevende; deres data læses ikke.
+    Egne kopier slettes bagefter, backupfilen gør ikke.
+  - Et nyt udtræk med Claude, hvis det nuværende ikke kan omsættes til importens form.
+- **Kræver stadig særskilt ja:** enhver ændring i prod, herunder DDL, profil og kilderække, og selve importen.
+
 ## BESLUTTET: redaktørens egne oplysninger kan erstattes, og embeder kan rettes, uden at bogens påstande røres (#552 etape 2b, 2026-12-24)
 
 > Udmønter reglerne fra 22/12 (»redaktionen bygges om efter arbejdet«). Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).

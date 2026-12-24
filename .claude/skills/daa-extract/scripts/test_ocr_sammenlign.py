@@ -107,6 +107,16 @@ def test_udgavevagt_fail_closed():
         of.kontroller_udgave("daa:1948", sha, [])
 
 
+def test_siderne_i_1929_er_dem_projektejeren_har_frigivet():
+    """Decisions 2026-12-24: stamtavlen og bogens henvisninger og rettelser, intet andet."""
+    t = of.MODEL_TILLADTE_SIDER["daa:1929"]
+    assert sorted(t["sider"]) == [*range(499, 723), *range(879, 893)]
+    of.kontroller_udgave("daa:1929", t["sha256"], [499, 722, 879, 892])
+    for side in (498, 723, 878, 893):
+        with pytest.raises(of.ForberedError, match="SIDE_IKKE_TILLADT"):
+            of.kontroller_udgave("daa:1929", t["sha256"], [499, side])
+
+
 def test_saml_grundlinjer_samler_delt_linje_og_genskaber_raekkefoelge():
     bokse = [
         {"tekst": "Første linje", "bbox": [100, 500, 600, 528]},
