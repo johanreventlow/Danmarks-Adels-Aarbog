@@ -458,7 +458,7 @@ Udfyldes af projektejeren efter den første rigtige kopi.
 
 | Felt | Værdi |
 |---|---|
-| Dato | |
-| Størrelse (`ANTAL bytes`) | |
+| Dato | 24/12 2026 (`daa-kopi-20261224T080626Z.tar.age`) |
+| Størrelse (`ANTAL bytes`) | 61.721.496 (ca. 62 MB) |
 | Tid, kopien tog | |
-| sha256 (`OK sha256`) | |
+| sha256 (`OK sha256`) | `fa8e21637e30968eb31d7e84ecbbcb30acf75c56024bdee9a27a09e1e83d8e73` |
