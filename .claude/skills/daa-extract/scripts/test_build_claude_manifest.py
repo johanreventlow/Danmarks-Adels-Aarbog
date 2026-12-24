@@ -54,7 +54,7 @@ def grundlag(tekst=TEKST, slaegt=False):
     liste = mt.byg_liste(poster, afg, kilde=KILDE)
     lev = {"schema_version": "model-leverandoerer-1.0", "kilder": {KILDE: {
         "leverandoerer": ["anthropic"], "liste_sha256": liste["liste_sha256"], "antal_tilladte": len(liste["tilladte"]),
-        "antal_udelukkede": len(liste["udelukkede"]), "koersel_godkendt": "2026-01-01"}}}
+        "antal_udelukkede": len(liste["udelukkede"]), "koersel_godkendt": None}}}
     return s1, s2_manifest(s1), kildetekst, liste, lev
 
 
@@ -156,18 +156,20 @@ def test_kodelisten_er_hele_importgrafen():
 
 def test_kommandolinjen(tmp_path, capsys):
     s1, s2, kildetekst, liste, lev = grundlag()
-    f = {"s1": s1, "s2": s2, "positivliste": liste, "leverandoerer": lev, "forslagsprofil": FORSLAG}
+    f = {"s1": s1, "s2": s2, "positivliste": liste, "forslagsprofil": FORSLAG}
     arg = []
+    (tmp_path / "leverandoerer").write_text(json.dumps(lev), encoding="utf-8")
+    koer = lambda: bcm.main(arg, cli_version=lambda: VERSION, leverandoerfil=tmp_path / "leverandoerer")  # noqa: E731
     for navn, indhold in f.items():
         (tmp_path / navn).write_text(json.dumps(indhold), encoding="utf-8")
         arg += [f"--{navn}", str(tmp_path / navn)]
     (tmp_path / "k").write_text(kildetekst, encoding="utf-8")
     arg += ["--kildetekst", str(tmp_path / "k"), "--kilde", KILDE, "--profil-id", PROFIL["profile_id"], "--persona-prefix", PREFIX,
             "--restore-identity", "px", "--input-ud", str(tmp_path / "ri"), "--ud", str(tmp_path / "m")]
-    assert bcm.main(arg, cli_version=lambda: VERSION) == 0
+    assert koer() == 0
     assert all(stat.S_IMODE((tmp_path / n).stat().st_mode) == 0o600 for n in ("ri", "m"))
     (tmp_path / "s2").write_text(json.dumps({**s2, "operations": s2["operations"][:1]}), encoding="utf-8")
     capsys.readouterr()
-    assert bcm.main(arg, cli_version=lambda: VERSION) == 1
+    assert koer() == 1
     vist = capsys.readouterr()
     assert vist.err.strip() == "CLAUDE_INPUT_DAEKNING" and vist.out == ""

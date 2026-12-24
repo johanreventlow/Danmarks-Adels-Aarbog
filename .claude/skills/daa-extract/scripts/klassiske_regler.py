@@ -79,7 +79,8 @@ def barn_ordinal(aegteskaber: list[dict], nummer: int | None, navn: str | None) 
 
 def doedsgrundlag_v2(persona_key: str, aarstal: list[int], foedselsaar: list[int], doedsfaktum: bool, graense: int, *,
                      aarstal_uafklaret: list[int] = (), foedselsaar_uafklaret: list[int] = ()) -> dict:
-    """Dødsregel 2: et bekræftet dødsfaktum; eller et afklaret fødselsår senest grænsen og intet senere fødselsår; eller regel 1.
+    """Dødsregel 2: et bekræftet dødsfaktum; eller et afklaret fødselsår senest grænsen, intet senere fødselsår og intet årstal mere
+    end 105 år efter det tidligste (så er et af dem fejllæst, og et menneske skal se posten); eller regel 1.
 
     `doedsfaktum` er kun sandt, når oplysningen er bekræftet (krydstjek eller et menneske).  Hash'en dækker fødselsårene og
     regelversionen, så et kort fra regel 1 aldrig gælder her."""
@@ -90,5 +91,6 @@ def doedsgrundlag_v2(persona_key: str, aarstal: list[int], foedselsaar: list[int
     grund = {k: v for k, v in v1.items() if k not in ("regel_opfyldt", "sha256")} | {"foedselsaar": f, "regel": 2}
     if u:
         grund["foedselsaar_uafklaret"] = u
-    opfyldt = doedsfaktum or v1["regel_opfyldt"] or (len(f) > len(u) and all(a <= graense for a in f))
+    opfyldt = doedsfaktum or v1["regel_opfyldt"] or (
+        len(f) > len(u) and all(a <= graense for a in f) and all(a <= f[0] + 105 for a in v1["aarstal"]))
     return {**grund, "regel_opfyldt": opfyldt, "sha256": _sha(grund)}

@@ -77,13 +77,15 @@ def forloeb(tmp_path_factory):
     s2 = rigtig_s2(s1, kildetekst)
     ri = lav_input((s1, s2, kildetekst, liste, lev))
     runner = lav_manifest(ri, liste)
-    filer = {"manifest": runner, "runner-input": ri, "positivliste": liste, "leverandoerer": lev, "forslagsprofil": FORSLAG}
+    lev["kilder"][KILDE]["koersel_godkendt"] = {"dato": "2026-01-01", "manifester": [runner["manifest_sha256"]]}
+    filer = {"manifest": runner, "runner-input": ri, "positivliste": liste, "forslagsprofil": FORSLAG}
+    (m / "leverandoerer").write_text(json.dumps(lev), encoding="utf-8")
     for navn, x in filer.items():
         (m / navn).write_text(json.dumps(x, ensure_ascii=False), encoding="utf-8")
     klient = Klient(modelsvar)
     assert run_evidence_claude.main(
         [*(x for n in filer for x in (f"--{n}", str(m / n))), "--cache-dir", str(m / "lager"), "--ud", str(m / "ud"),
-         "--approved-sha256", runner["manifest_sha256"]], kald=klient, cli_version=lambda: VERSION) == 0
+         "--approved-sha256", runner["manifest_sha256"]], kald=klient, cli_version=lambda: VERSION, leverandoerfil=m / "leverandoerer") == 0
     model_ud = json.loads((m / "ud").read_text(encoding="utf-8"))
 
     hri = bcm.udskaer(s1, s2, kildetekst, liste, source_id=SOURCE, persona_key_prefix=PREFIX, udelukkede=True)

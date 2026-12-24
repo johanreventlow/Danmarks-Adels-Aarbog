@@ -30,6 +30,7 @@ from build_43b_manifest import manifest_sha256, valgregel_binding
 from evidence_runner import canonical_record_input, sha256_text
 from private_io import write_private_replace
 from reimport_profile import laes_afvisningsregel
+from run_evidence_43b import TERRA_MAKS_FORSOEG
 
 SCRIPTS = Path(__file__).resolve().parent
 SKEMA = SCRIPTS.parent / "references" / "evidence-claims-1.0.json"
@@ -131,7 +132,7 @@ def byg_manifest(runner_input: dict, *, profil: dict, forslagsprofil: dict, list
          "runner_contract_version": evidence_runner.RUNNER_CONTRACT_VERSION, "adapter_version": claude_runner.ADAPTER_VERSION,
          "claude_cli_version": cli_version, "runner_code_sha256": kode_sha256(),
          "valgregel": valgregel_binding(VALGREGEL, profil, forslagsprofil),
-         "budget": {"enhed": "modelkald", "min": 2 * len(noegler), "maks": 3 * len(noegler)}}
+         "budget": {"enhed": "modelkald", "min": 2 * len(noegler), "maks": (2 * TERRA_MAKS_FORSOEG + 1) * len(noegler)}}
     m["manifest_sha256"] = manifest_sha256(m)
     return m
 
@@ -142,19 +143,19 @@ def fejlkode(fejl: BaseException) -> str:
     return ord_ if re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+", ord_) else "CLAUDE_INPUT_UGYLDIGT"
 
 
-def main(argv: list[str] | None = None, *, cli_version=claude_runner.claude_cli_version) -> int:
+def main(argv: list[str] | None = None, *, cli_version=claude_runner.claude_cli_version,
+         leverandoerfil: Path = model_tilladelse.LEVERANDOERFIL) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     for navn in ("s1", "s2", "kildetekst", "positivliste", "forslagsprofil", "input-ud", "ud"):
         ap.add_argument(f"--{navn}", type=Path, required=True)
     for navn in ("kilde", "profil-id", "persona-prefix", "restore-identity"):
         ap.add_argument(f"--{navn}", required=True)
-    ap.add_argument("--leverandoerer", type=Path, default=model_tilladelse.LEVERANDOERFIL)
     a = ap.parse_args(argv)
     laes = lambda sti: json.loads(sti.read_text(encoding="utf-8"))  # noqa: E731
     try:
         s1, liste = laes(a.s1), laes(a.positivliste)
         runner_input = byg_input(s1, laes(a.s2), a.kildetekst.read_bytes().decode("utf-8"), source_id=s1["source"]["id"],
-                                 persona_key_prefix=a.persona_prefix, liste=liste, leverandoerer=laes(a.leverandoerer), kilde=a.kilde)
+                                 persona_key_prefix=a.persona_prefix, liste=liste, leverandoerer=laes(leverandoerfil), kilde=a.kilde)
         m = byg_manifest(runner_input, profil=claude_profil.load_profile(a.profil_id), forslagsprofil=laes(a.forslagsprofil),
                          liste=liste, kilde=a.kilde, restore_identity=a.restore_identity, cli_version=cli_version())
     except (ValueError, KeyError, TypeError, OSError, evidence_extract.ExtractionError) as fejl:

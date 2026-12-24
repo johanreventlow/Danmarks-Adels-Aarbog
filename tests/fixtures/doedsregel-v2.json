@@ -1,4 +1,7 @@
 [
+  {"navn": "for_lang_levetid_kraever_kort", "foedsel": [1725], "foedsel_uafklaret": [], "andre": [1831], "doed": false, "doed_uafklaret": false, "v1": false, "v2": false},
+  {"navn": "laengst_mulige_levetid", "foedsel": [1725], "foedsel_uafklaret": [], "andre": [1830], "doed": false, "doed_uafklaret": false, "v1": false, "v2": true},
+  {"navn": "bekraeftet_doed_trods_lang_levetid", "foedsel": [1725], "foedsel_uafklaret": [], "andre": [1850], "doed": true, "doed_uafklaret": false, "v1": false, "v2": true},
   {"navn": "doed_efter_graensen", "foedsel": [1790], "foedsel_uafklaret": [], "andre": [1850], "doed": true, "doed_uafklaret": false, "v1": false, "v2": true},
   {"navn": "foedt_foer_uden_doed", "foedsel": [1790], "foedsel_uafklaret": [], "andre": [1830], "doed": false, "doed_uafklaret": false, "v1": false, "v2": true},
   {"navn": "foedt_efter", "foedsel": [1810], "foedsel_uafklaret": [], "andre": [], "doed": false, "doed_uafklaret": false, "v1": false, "v2": false},

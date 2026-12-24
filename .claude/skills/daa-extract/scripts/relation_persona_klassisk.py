@@ -26,6 +26,8 @@ _NUMMER = re.compile(r"(\d{1,2})\s*[°º]")
 _BINDEORD = re.compile(r"(?<!\w)(?:m\.|med\b)\s*")
 _STED = re.compile(r"(?:i|paa|på|ved)\s")
 _ORD = re.compile(r"\S+")
+#: Ord, der beskriver personen i stedet for at navngive hende, også med stort begyndelsesbogstav.
+_IKKE_NAVN = frozenset({"datter", "datteren", "enke", "enken", "frøken", "søn", "sønnen", "søster", "broder"})
 #: Et lille ord, der altid ligger efter navnet.
 _EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og"})
 
@@ -53,7 +55,7 @@ def navn(raw: str) -> tuple[int, int] | None:
     ord_ = [(m.start(), m[0]) for m in _ORD.finditer(raw, start)]
     while ord_ and _er_titel(ord_[0][1].rstrip(",")):
         ord_.pop(0)
-    if not ord_ or not CAP.fullmatch(ord_[0][1].rstrip(",.;:?")):
+    if not ord_ or not CAP.fullmatch(ord_[0][1].rstrip(",.;:?")) or ord_[0][1].rstrip(",.;:?").lower() in _IKKE_NAVN:
         return None
     if len(ord_) > 1 and ord_[0][1].lower().endswith(ENDELSER):
         return None                                      # ligner en titel, listen ikke kender
