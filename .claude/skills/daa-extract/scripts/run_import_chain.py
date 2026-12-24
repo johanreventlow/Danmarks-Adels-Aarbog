@@ -1219,6 +1219,7 @@ NAVNEPAR_KONTROL = "navnepar_kontrol.sql"   #: læse-kun: navneparrenes record_k
 ANVENDT_SQL = "rygrad_anvendt.sql"   #: læse-kun: er et frosset manifest allerede skrevet
 PROEVET_VED_FRYSNING = "ved_frysningen"   #: rapportens `proeve`, når det frosne, autoriserede manifest ikke prøves igen
 MAALPERSON_KONTROL = "maalperson_kontrol.sql"   #: læse-kun: kort_samme-personer, som ikke er registreret som afdøde
+BOERNEKLAUSUL_KONTROL = "boerneklausul_kontrol.sql"   #: læse-kun: de børneklausuler, S8 ikke kan finde i klausulobservationerne
 NAVNEPAR_TEKSTER = "navnepar_tekster.sql"   #: læse-kun: bogens tekst til de to poster på navnepar-kortet
 NAVNEPAR_KORT_FIL = "navnepar-kort.json"   #: de åbne navnepar-kort med bogens tekst, i prøvemappen (0600)
 NAVNEPAR_MAKS = 100_000   #: bytes: navneparrene gives udvælgeren som ét `psql -v` (en enkelt argv-streng har et loft på 128 KiB)
@@ -1443,6 +1444,28 @@ def familie_fejl(led: list) -> dict:
             "to_foraeldre": [[b, *f] for b, f in sorted(skrives.items()) if len(f) > 1]}
 
 
+def _klausuler_pr_foraelder(raekker: list, poster: set) -> dict:
+    """{forælder: {barn: klausulerne}} for alle hovedgodkendelsens forældrepar med klausuler."""
+    ud: dict = {}
+    for r in sorted((r for r in raekker if r["art"] == "foraeldre_par" and r["vaerdi"]["klausuler"]), key=lambda r: r["noegle"]):
+        if delt := _opdel_par(r["noegle"], poster):
+            ud.setdefault(delt[1], {})[delt[0]] = r["vaerdi"]["klausuler"]
+    return ud
+
+
+def _s8_klausul(boern: dict) -> dict:
+    """Familiens ene klausul, som S8 får den: det første barns blandt alle parrene (udvaelg_familie.sql), uden ref."""
+    return {f: v for f, v in boern[min(boern)][0].items() if f != "ref"}
+
+
+def boerneklausuler(raekker: list, doedsgrundlag: list) -> list:
+    """[{record_key, persona_key, occurrence_key, char_from, char_to}]: den klausul, S8 sender for hver forælder, den skriver børn hos."""
+    persona = {d["noegle"]["record_key"]: d["grundlag"]["persona_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
+    klausul = _klausuler_pr_foraelder(raekker, set(persona))
+    skrives = {x["foraelder"] for x in familie_led(raekker, doedsgrundlag) if x["egen_post"] and x["foraelder"] not in x["findes"]}
+    return [{"record_key": f, "persona_key": persona[f], **_s8_klausul(klausul[f])} for f in sorted(skrives)]
+
+
 def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     """Hvad S8 gør med hovedgodkendelsens forældrepar, regnet af rækkerne alene, før godkendelsen låses: {opgaver, uens_klausuler}.
 
@@ -1453,11 +1476,8 @@ def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     `flere_klausuler`; klausulen er det første barns blandt alle parrene, som i udvaelg_familie.sql)."""
     poster = {d["noegle"]["record_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
     skrives: dict = {}
-    klausul: dict = {}
+    klausul = _klausuler_pr_foraelder(raekker, poster)
     mangler: dict = {}
-    for r in sorted((r for r in raekker if r["art"] == "foraeldre_par" and r["vaerdi"]["klausuler"]), key=lambda r: r["noegle"]):
-        if delt := _opdel_par(r["noegle"], poster):
-            klausul.setdefault(delt[1], []).append((delt[0], r["vaerdi"]["klausuler"]))
     for x in familie_led(raekker, doedsgrundlag):
         if x["egen_post"] and x["foraelder"] not in x["findes"]:
             skrives.setdefault(x["foraelder"], {})[x["barn"]] = x["personer"]
@@ -1466,9 +1486,9 @@ def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     faerdige = {led for b in skrives.values() for led in b.values()}
     uens = []
     for foraelder, boern in skrives.items():
-        alle = dict(klausul[foraelder])
+        alle = klausul[foraelder]
         uden_ref = lambda k: {f: v for f, v in k.items() if f != "ref"}  # noqa: E731
-        faelles = uden_ref(alle[min(alle)][0])
+        faelles = _s8_klausul(alle)
         refs = [next((_kanonisk(k["ref"]) for k in alle[b] if uden_ref(k) == faelles), None) for b in boern]
         if None in refs or len(set(refs)) != 1:
             uens.append(foraelder)
@@ -1942,6 +1962,7 @@ class _Rygrad:
             raise fil_fejl
         self.tjek_maalpersoner(dispositioner)
         self.tjek_familier(dispositioner, data["doedsgrundlag"])
+        self.tjek_boerneklausuler(dispositioner, data["doedsgrundlag"])
         self.tjek_poster_findes(data, dispositioner)
         self.tjek_huller(data, dispositioner)
         self.navnepar_svar = self.tjek_navnepar(inp["navnepar"], dispositioner)
@@ -1965,6 +1986,21 @@ class _Rygrad:
         self.familie_opgaver, self.hoveddata = ud["opgaver"], doedsgrundlag
         _krav(not ud["uens_klausuler"], "KAEDE_FAMILIE_UENS_KLAUSULER", f"børnene hos {', '.join(ud['uens_klausuler'][:3])} står i forskellige steder i bogens tekst, og S8 "
               "kan kun skrive børn fra ét sted; afgør parret som par_forkert i krydstjekket, eller tag barnet ud med opret_ikke")
+
+    def tjek_boerneklausuler(self, raekker: list, doedsgrundlag: list) -> None:
+        """S8 finder børneklausulens observation med private.boerneklausul_observation og standser, når der ikke er præcis én med samme tekst på stedet.
+        Det samme opslag laves her, før godkendelsen låses. Fejlen nævner kun forældreposten og et ord for grunden."""
+        klausuler = boerneklausuler(raekker, doedsgrundlag)
+        if not klausuler:
+            return
+        res = _psql_json(self.psql, HER / BOERNEKLAUSUL_KONTROL, self.vars(klausuler=json.dumps(klausuler, ensure_ascii=False, separators=(",", ":"))),
+                         "KAEDE_UDVAELG_FEJL", "børneklausul-kontrol")
+        _krav(isinstance(res, dict) and set(res) == {"fejl"} and isinstance(res["fejl"], list)
+              and all(isinstance(x, dict) and set(x) == {"record_key", "grund"} and all(isinstance(v, str) for v in x.values()) for x in res["fejl"]),
+              "KAEDE_UDVAELG_FEJL", "børneklausul-kontrol: uddata har forkert form")
+        fejl = [f"{x['record_key']} ({x['grund']})" for x in res["fejl"]]
+        _krav(not fejl, "KAEDE_FAMILIE_KLAUSUL", f"databasen har ikke præcis én klausul med børnenes tekst for {len(fejl)} forældre, fx {', '.join(fejl[:3])}; S8 ville standse på "
+              "det. Ret kildens klausuler, eller tag børnene ud med opret_ikke")
 
     def _navnepar_shaer(self, navnepar: list) -> "tuple[dict, dict]":
         """({(barn, forælder): kortets sha}, {record_key: bogens tekst}). Teksten indgår i sha'en, så en rettet tekst forælder svaret."""
