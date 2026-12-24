@@ -220,7 +220,7 @@ def test_flere_personer_i_basen_er_ingen_afvigelse(tmp_path):
     a.tjek_antal("s7a")
 
 
-@pytest.mark.parametrize("felt", ["importens_levende", "importens_synlige", "importens_fremmede_medlemskaber"])
+@pytest.mark.parametrize("felt", ["importens_levende", "importens_synlige", "importens_udgivne_biografier", "importens_aktive_slaegter", "importens_fremmede_medlemskaber"])
 def test_levende_synlige_og_andre_slaegter_stopper(tmp_path, felt):
     a = Attrap(tmp_path, {"trin": {"s7a": {"foer": {}}}})
     a.t = tilstand(**{felt: 1})

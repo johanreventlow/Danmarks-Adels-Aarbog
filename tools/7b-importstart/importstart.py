@@ -298,7 +298,7 @@ class Importstart:
     def tjek_antal(self, trin: str) -> dict:
         """Importens egen skriveliste, som den skal se ud lige før `trin` (eller efter det sidste: `skrevet`)."""
         t = self.tilstand()
-        for felt in ("importens_levende", "importens_synlige", "importens_fremmede_medlemskaber"):
+        for felt in ("importens_levende", "importens_synlige", "importens_udgivne_biografier", "importens_aktive_slaegter", "importens_fremmede_medlemskaber"):
             krav(t[felt] == 0, "IMPSTART_IMPORTEN_BRYDER_REGEL", f"{felt} er {t[felt]}, skal være 0. Kør intet mere; se {RUNBOOK}")
         krav(t["aabne_batches"] == 0, "IMPSTART_AABEN_SKRIVNING", "et skrivetrin er ikke afsluttet")
         if self.maaling:
