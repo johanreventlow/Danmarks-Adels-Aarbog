@@ -14,7 +14,7 @@ import { LINKKNAP, NOTE } from '../udseende';
 import { UDEN_EVIDENS } from './beskeder';
 import { kildebogensUdsagn, modsigerBogen, tekstAf } from './kildebogen';
 import { BogenStaarMed } from './BogenStaarMed';
-import { EGEN, faktumLukket } from './LaestForkert';
+import { EGEN, EGEN_SOM_BOGENS, faktumLukket } from './LaestForkert';
 import { erSkilt, OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
 const LUKKET = {
@@ -129,6 +129,11 @@ export function BedreOplysning(p: SvarFormularProps) {
     if (!kanRettesHer(fejl.maal.factId)) return <BogenStaarMed p={p} bog={bog} raekke={fejl.bogens} />;
     const grund = faktumLukket(p, fejl.maal.factId);
     const r = roert(skrevet);
+    // Bogens ord er her redaktørens egne: databasen sletter dem ikke, og en afskrift at rette findes ikke.
+    if (grund === EGEN_SOM_BOGENS && samlet.egne.has(String(fejl.bogens.assertion_id))) {
+      return <GammelVej tekst="Du har selv skrevet dette som bogens ord, så den kan ikke erstattes her. Tilføj den rigtige i den gamle visning, vælg »Gør til konklusion« ved den, og slet den forkerte samme sted. Har du en anden kilde, kan du gemme den nye her."
+        link="Åbn den gamle visning." personId={fejl.maal.personId} onGammel={p.onGammel} />;
+    }
     return grund === null
       ? <>{r.vaerdi || r.dato ? 'Her står bogens egne ord. Er de afskrevet forkert, rettes afskriften her.' : `${bog} står med ${tekstAf(fejl.bogens)}. Skriv det, bogen siger, eller ret læsefejlen, hvis vi har læst den forkert.`}{' '}
           <button type="button" onClick={() => skiftTil(fejl, skrevet)} style={LINKKNAP}>Ret læsefejlen</button></>
@@ -139,7 +144,7 @@ export function BedreOplysning(p: SvarFormularProps) {
     <div style={{ marginTop: 12 }}>
       <div style={NOTE}>
         {maal?.egen === 'afloeses' ? 'Afløser redaktionens tidligere oplysning. Bogens ord bliver stående.'
-          : `Tilføjer din oplysning med kilde. ${maal?.egen ? 'Den tidligere oplysning bliver stående, fordi den er en bogs egne ord.' : 'Bogens ord bliver stående.'}`}
+          : `Tilføjer din oplysning med kilde. ${maal?.egen ? 'Den tidligere bliver stående, fordi du har skrevet den som en bogs egne ord.' : 'Bogens ord bliver stående.'}`}
       </div>
       {lukket && <p role="alert" style={NOTE}>{lukket}</p>}
       {kandidater.length > 0 && (

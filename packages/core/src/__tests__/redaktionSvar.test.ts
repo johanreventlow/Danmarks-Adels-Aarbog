@@ -490,4 +490,26 @@ describe('redaktøren retter sit eget svar', () => {
   });
   it('uden erstatning står den stadig som et andet udsagn', () =>
     expect(JSON.stringify(byggUdgaveFakta(medNyPaastand(mellem, nyAf(s)), NY.sourceId))).toContain('4. maj 1870'));
+  it('to udgaver og to egne påstande: kun den valgte forsvinder', () => {
+    const rows = [
+      raekke('1', 10, 100, 'begravelse', { ...dag('1741'), chosen: false }),
+      raekke('1', 10, 101, 'begravelse', { ...dag('1742'), chosen: false, source_id: null, source_label: null }),
+      raekke('1', 10, 102, 'begravelse', { ...dag('1743'), source_id: null, source_label: null }),
+      raekke('2', 20, 200, 'begravelse', { ...dag('1744'), source_id: -56102, source_label: 'DAA 1939' }),
+    ];
+    const ny = nyPaastand({ slags: 'ret', factId: '10', faktatype: 'begravelse', vaerdiTekst: '1747', dato: dato('1747'), erstatEgen: true });
+    const efter = medNyPaastand(inputAf(rows), ny);
+    expect(efter.rows.map((r) => [r.assertion_id, r.chosen])).toEqual([[100, false], [101, false], [200, true], ['ny', true]]);
+    expect(efter.rows.find((r) => r.assertion_id === 200)).toEqual(rows[3]);
+    for (const u of [NY, GL]) {
+      const udenErstat = JSON.stringify(byggUdgaveFakta(medNyPaastand(inputAf(rows), { ...ny, erstatEgen: false }), u.sourceId));
+      const nu = JSON.stringify(byggUdgaveFakta(efter, u.sourceId));
+      expect(nu).not.toContain('1743');
+      for (const v of ['1741', '1744']) expect(nu).toContain(v);
+      if (u === NY) {
+        expect(udenErstat).toContain('1743');
+        expect(nu).toContain('1742');
+      }
+    }
+  });
 });

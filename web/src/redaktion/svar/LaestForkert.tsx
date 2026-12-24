@@ -16,11 +16,12 @@ import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
 import { laesefejlTekst } from '../laeserneSer';
 import type { Gemt } from '../SamletPerson';
 import { aendretImens, UDEN_EVIDENS } from './beskeder';
-import { feltForFaktatype, rettemaalMedEvidens, type RetMaal } from '../samletData';
+import { erBogensOrd, feltForFaktatype, rettemaalMedEvidens, type RetMaal } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
 import { useGem } from './useGem';
 
 export const EGEN = 'Det er redaktionens egen oplysning, ikke bogens.';
+export const EGEN_SOM_BOGENS = 'Redaktionen har selv skrevet den som bogens ord, så der er ingen afskrift at rette.';
 const KILDE = 'Kan ikke rettes som læsefejl her, fordi oplysningen har flere kilder eller ingen bog som kilde.';
 const KUN_STED = 'Kan ikke rettes som læsefejl her, fordi oplysningen hverken har tekst eller dato.';
 const ARK_UDEN_DATO = 'Bogen har ingen dato her, og teksten kan ikke rettes for fødsel og død.';
@@ -52,7 +53,7 @@ export function vaelgLaesefejlVej(m: Rettemaal, f: FeltEvidens, o: Oplysning, ar
     return { vej: 'ark', raekke: ark, felt };
   }
   if (former(f, o).length) return { vej: 'paastand' };
-  return { vej: 'lukket', grund: o.uforanderlig === false ? EGEN : o.vaerdiTekst == null && o.dateRaw == null ? KUN_STED : KILDE };
+  return { vej: 'lukket', grund: o.uforanderlig === false ? (erBogensOrd(o) ? EGEN_SOM_BOGENS : EGEN) : o.vaerdiTekst == null && o.dateRaw == null ? KUN_STED : KILDE };
 }
 
 function maalLukket({ maal, faktum, oplysning }: RetMaal): string | null {

@@ -11,7 +11,7 @@ export * from './relationship';
 export * from './collapseSameAs';
 export { leveaarForGruppe } from './leveaar';
 export type { LivsRaekke } from './leveaar';
-export { erLaesefejl, LAESER_TEKST, laeserVirkning, maalForBedreOplysning, sesPaaSiden, visningsFaktum } from './redaktionSvar';
+export { erLaesefejl, LAESER_TEKST, laeserVirkning, maalForBedreOplysning, medNyPaastand, sesPaaSiden, visningsFaktum } from './redaktionSvar';
 export type { BedreMaal, LaeserVirkning, NyPaastand } from './redaktionSvar';
 export * from './placementCoordinates';
 export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
