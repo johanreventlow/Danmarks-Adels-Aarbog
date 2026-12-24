@@ -97,6 +97,7 @@ def test_afgoerelse_gaelder_kun_teksten_og_grundene():
     ("Ole Prøve, f. 1870 † 1945; Børn hos Ib (Prøve), f. (Testby) 1931.", ["foedt_efter_graensen"]),
     ("Ole Prøve, f. 1870 † 1945; Børn hos Ib, f. (jf. 1850) 1931.", ["foedt_efter_graensen"]),    # et tidligere år foran
     ("Ole Prøve, f. 1870 † 1945; Børn: Ib, f. 1890, Bo, f. 1931.", ["foedt_efter_graensen"]),     # hver markør for sig
+    ("Ole Prøve, f. 1870 † 1945; Ib, f. (tvilling med Bo, f. 1890) 1931.", ["foedt_efter_graensen"]),
     ("Ole Prøve, f. 1870 † 1945; Børn: Ib, født 1890 og Bo, født 1931.", ["foedt_efter_graensen"]),
     ("Ole Prøve, f. 1870 i Testby, 1910 Kaptajn † 1945.", []),                                    # året lige efter »f.« afgør
     ("Ole Prøve, f. 1870 † 1945; g. 1900 m. Eva Digt, f. 1875 † 1946 (se S. 4.", ["parentes_uafsluttet"]),

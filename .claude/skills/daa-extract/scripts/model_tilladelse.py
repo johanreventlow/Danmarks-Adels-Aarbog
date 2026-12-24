@@ -32,10 +32,9 @@ SCHEMA = "model-positivliste-1.0"
 _EGNE_GRUNDE = frozenset({"doed_i_bogen", "foedt_senest_graense", "aeldre_led", "slaegtstekst"})
 _IKKE_DOED = frozenset({"mulig_nulevende", "doedskors_skal_ses"})
 _VIELSESORD = re.compile(r"(?<!\w)(?:gift\b|viet\b|g\.)", re.I)
-#: Fødselsår i postform (»f. i Testby 3 Maj 1931«) og i prosa (»født 1931«).  Står året ikke lige efter markøren, tæller
-#: alle årstal indtil semikolon eller dødskors: så er det ikke til at vide, hvilket der er fødslen.
-#: Hver markør læses for sig: et stykke slutter også ved den næste.
-_FOEDT = re.compile(r"(?<!\w)(?:f\.|[Ff]ødt)((?:(?!(?<!\w)(?:f\.|[Ff]ødt))[^†;])*)")
+#: Fødselsår i postform (»f. i Testby 3 Maj 1931«) og i prosa (»født 1931«).  Hver markør læses for sig, og et år lige efter
+#: den afgør.  Ellers er det ikke til at vide, hvilket år der er fødslen, og alle årstal indtil semikolon eller dødskors tæller.
+_FOEDT = re.compile(r"(?<!\w)(?:f\.|[Ff]ødt)")
 _LIGE_EFTER = re.compile(r"[^,()]*?(?<!\d)([12]\d{3})(?!\d)")
 _AAR = re.compile(r"(?<!\d)([12]\d{3})(?!\d)")
 _DATO = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -76,8 +75,9 @@ def _parenteser(tekst: str) -> list[str]:
 def _foedselsaar(tekst: str) -> list[int]:
     ud = []
     for m in _FOEDT.finditer(tekst):
-        lige = _LIGE_EFTER.match(m[1])
-        ud += [int(lige[1])] if lige else map(int, _AAR.findall(m[1]))
+        stykke = re.split("[†;]", tekst[m.end():], maxsplit=1)[0]
+        lige = _LIGE_EFTER.match(_FOEDT.split(stykke, maxsplit=1)[0])
+        ud += [int(lige[1])] if lige else map(int, _AAR.findall(stykke))
     return ud
 
 
