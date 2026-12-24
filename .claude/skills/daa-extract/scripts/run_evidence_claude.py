@@ -28,8 +28,8 @@ import evidence_runner
 import model_tilladelse
 from build_43b_manifest import bundles_of, manifest_sha256, valgregel_binding
 from build_43b_proposal_manifest import stopgrund
-from evidence_runner import canonical_clause_set, canonical_record_input, sha256_text
-from private_io import write_private_replace
+from evidence_runner import RunnerError, canonical_clause_set, canonical_record_input, sha256_text
+from private_io import PrivateIOError, write_private_new, write_private_replace
 from reimport_profile import FRASORTER_UKENDTE_TILSTANDE, laes_afvisningsregel
 from run_evidence_43b import (KOERSLER, TERRA_GENKOER_ERROR_KINDS, TERRA_MAKS_FORSOEG, VALGREGEL, KaldStop, KoerselsCache, med_roller,
                               runner_output_post, stop_reason, vaelg)
@@ -42,13 +42,15 @@ LAGERMAERKE = "input-sha256"
 def lager_af_input(cache_dir: Path, input_sha: str) -> bool:
     """Hører lageret til netop dette input?  Et tomt lager mærkes; svar uden mærke hører ikke til nogen."""
     maerke = cache_dir / LAGERMAERKE
-    if maerke.exists():
-        return maerke.read_text(encoding="utf-8") == input_sha
-    if cache_dir.exists() and any(cache_dir.iterdir()):
-        return False
-    cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    write_private_replace(maerke, input_sha)
-    return True
+    if not maerke.exists():
+        if cache_dir.exists() and any(cache_dir.iterdir()):
+            return False
+        cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            write_private_new(maerke, input_sha.encode("utf-8"))
+        except PrivateIOError:                           # en anden kørsel nåede det først; dens mærke gælder
+            pass
+    return maerke.read_text(encoding="utf-8") == input_sha
 
 
 def koer_post(rec: Mapping[str, Any], *, foer_kald, ident: Mapping[str, Any], cache_dir, kald, binding: Mapping[str, Any],
@@ -208,6 +210,8 @@ def main(argv: list[str] | None = None, *, kald=None, cli_version=claude_runner.
             stop = v["stop"]
         except KaldStop as fejl:
             stop = fejl.kode
+        except RunnerError as fejl:                      # fx et andet svar i lageret (RUNNER_CACHE_CONFLICT)
+            stop = bcm.fejlkode(fejl)
         if stop:
             print(f"{stop} ved {noegle} — kørslen stopper. {len(ud)} af {len(m['records'])} poster er færdige; "
                   "samme kommando fortsætter herfra.", file=sys.stderr)

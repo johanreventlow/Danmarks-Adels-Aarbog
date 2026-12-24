@@ -237,6 +237,26 @@ def test_svar_til_et_andet_input_bruges_ikke(k, capsys):
     _stopper_foer_kald(k, "CLAUDE_LAGER_ANDET_INPUT", capsys)
 
 
+def test_to_koersler_kan_ikke_maerke_samme_lager_hver_sit(tmp_path, monkeypatch):
+    lager, rigtig = tmp_path / "lager", rec_.write_private_new
+
+    def foerst_en_anden(sti, data):
+        rigtig(sti, b"en anden koersel")
+        rigtig(sti, data)
+
+    monkeypatch.setattr(rec_, "write_private_new", foerst_en_anden)
+    assert rec_.lager_af_input(lager, "min") is False and (lager / rec_.LAGERMAERKE).read_text(encoding="utf-8") == "en anden koersel"
+
+
+def test_et_andet_svar_i_lageret_stopper_med_kode(k, capsys, monkeypatch):
+    def konflikt(*_a, **_k):
+        raise rec_.RunnerError("RUNNER_CACHE_CONFLICT")
+
+    monkeypatch.setattr(rec_.evidence_runner.ResponseCache, "put", konflikt)
+    assert k(Klient()) == 1
+    assert capsys.readouterr().err.startswith("RUNNER_CACHE_CONFLICT ved ")
+
+
 def test_flere_kald_end_godkendt_stopper(k, capsys):
     k.manifest["budget"]["maks"] = 3
     k.manifest["manifest_sha256"] = bcm.manifest_sha256(k.manifest)
@@ -321,7 +341,7 @@ def test_aendret_input_stopper(k, capsys):
 
 def test_ukendt_version_stopper(k, capsys):
     def ukendt():
-        raise rec_.evidence_runner.RunnerError("RUNNER_CLAUDE_VERSION_UNKNOWN")
+        raise rec_.RunnerError("RUNNER_CLAUDE_VERSION_UNKNOWN")
     _stopper_foer_kald(k, "RUNNER_CLAUDE_VERSION_UNKNOWN", capsys, version=ukendt)
 
 
