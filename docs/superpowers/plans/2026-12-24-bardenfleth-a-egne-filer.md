@@ -127,7 +127,7 @@ def test_repoets_fil_har_ingen_noegler():        # filen i references/ matcher i
 - [ ] **Step 2: Kør; fejler på manglende modul**
 - [ ] **Step 3: Implementér.** `liste_sha256` er sha256 af kanonisk JSON uden feltet selv, med begge lister sorteret efter nøgle.
 - [ ] **Step 4: Kør; alle grønne**
-- [ ] **Step 5: Byg den rigtige liste lokalt** til `work_1948_bardenfleth/positivliste.json` (0600). Slægtsteksten er kildeteksten fra første tegn til overskriften, der åbner stamrækken. De to poster, kontrollen standser, er afklaret af bogen (et barn med egen dødsdato; et årstal, der er en årgangshenvisning) og står i den lokale fil `afgjorte-andre.json`. Kravet er 90 tilladte og 6 udelukkede; andre tal stopper opgaven. Skriv sha og antal i `references/model-leverandoerer.json`.
+- [ ] **Step 5: Byg den rigtige liste lokalt** til `work_1948_bardenfleth/positivliste.json` (0600). Slægtsteksten er kildeteksten fra første tegn til overskriften, der åbner stamrækken. De to poster, kontrollen standser, er afklaret af bogen (et barn med egen dødsdato; et årstal, der er en årgangshenvisning) og står i den lokale fil `afgoerelser-liv.json`. Kravet er 90 tilladte og 6 udelukkede; andre tal stopper opgaven. Skriv sha og antal i `references/model-leverandoerer.json`.
 - [ ] **Step 6: Commit** `feat(genimport): positivliste for hvad der må sendes til en model`
 
 ### Task 3: Claude som modelklient (`claude_runner.py`)
