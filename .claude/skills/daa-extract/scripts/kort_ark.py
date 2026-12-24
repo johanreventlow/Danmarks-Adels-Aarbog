@@ -908,11 +908,12 @@ def _laes(sti: Path, kode: str) -> Any:
         raise ArkFejl(fejl.kode, str(sti.name)) from None
 
 
-def laes_kilder(kaede: Path, godkendelse_input: Path, psql) -> dict:
+def laes_kilder(kaede: Path, godkendelse_input: Path, psql, lokal_kopi: bool = False) -> dict:
     basis = Path(kaede).parent
     import_id = _laes(kaede, "ARK_KAEDE_UGYLDIG").get("import_id")
     tilstand = ric._laes_tilstand(psql, import_id)
     frossen = basis / ric.RYGRAD_MAPPE / f"k{tilstand['koersel']}"
+    ric._tjek_maal(frossen, {**tilstand["maal"], "lokal_kopi": lokal_kopi})   # de frosne kort og databasens tekster skal være fra samme base
     profiler = [load_profile(basis / p) for p in (ric.RYGRAD_PROFIL, ric.RELATIONSPERSONA_PROFIL)]
     kp = ric._rygrad_profil(basis)
     gate = {led: _laes(sti, "ARK_GATE_UGYLDIG") if (sti := frossen / f"gate-{led}.json").exists() else None for led in "AB"}
@@ -999,7 +1000,7 @@ def main(argv: "list[str] | None" = None, psql=None) -> int:
             if psql is None:
                 psql = ric.lokal_kopi_kald()[0] if a.lokal_kopi else ric.standard_psql
             tidligere = tidligere_svar(_laes_runder(a.tidligere_ark, a.tidligere_ark_sha256, a.tidligere_svar))
-            rapport = skriv_ark(a.ud, {**laes_kilder(a.kaede, a.godkendelse_input, psql), "tidligere": tidligere})
+            rapport = skriv_ark(a.ud, {**laes_kilder(a.kaede, a.godkendelse_input, psql, a.lokal_kopi), "tidligere": tidligere})
         else:
             _krav(a.aktuelt, "ARK_AKTUELT_MANGLER", "angiv --aktuelt: arket for den base, pakken skal bruges i (samme mappe som --ark, hvis det er den samme)")
             runder, aktuelt = _laes_runder(a.ark, a.ark_sha256, a.svar), _laes_ark(a.aktuelt)

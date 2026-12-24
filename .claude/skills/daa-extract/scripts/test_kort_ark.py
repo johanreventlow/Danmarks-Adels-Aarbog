@@ -1182,6 +1182,7 @@ def _mappe(tmp_path, k=None):
     w(basis / "kaede.json", {"import_id": k["import_id"]})
     for n, f in (("rygrad", "rygrad"), ("relationspersona", "relation-persona")):
         (basis / "profiler" / f"{n}.json").write_bytes((REF / f"daa-2018-20-r2-{f}-v1.json").read_bytes())
+    w(kn / rc.MAAL, {**MAAL, "lokal_kopi": False})   # mappens første fil, som i kæden (frys)
     w(kn / "gate-A.json", k["gate_a"])
     w(kn / "gate-B.json", k["gate_b"])
     w(kn / "godkendelse-grundlag.json", {"udvaelg": k["godkendelse"], "par": []})
@@ -1192,11 +1193,15 @@ def _mappe(tmp_path, k=None):
     return basis / "kaede.json", tmp_path / "input.json"
 
 
+#: Den base, attrappen svarer fra, og den kædemappen er bundet til (uden --lokal-kopi).
+MAAL = {"base": "opdigtet", "base_oid": "1", "system_identifier": "2"}
+
+
 def _psql(k, personer=(71, 72, 73)):
     def kald(fil, variabler):
         assert Path(fil).name in ("rygrad_tilstand.sql", "kort_ark_visning.sql")
         if Path(fil).name == "rygrad_tilstand.sql":
-            return 0, json.dumps({"import_id": k["import_id"], "koersel": 1, "status": "skrevet", "maal": {"base": "opdigtet", "base_oid": "1", "system_identifier": "2"}}), ""
+            return 0, json.dumps({"import_id": k["import_id"], "koersel": 1, "status": "skrevet", "maal": MAAL}), ""
         assert sorted(json.loads(variabler["personer"])) == list(personer)
         return 0, json.dumps(k["visning"]), ""
     return kald
@@ -1252,6 +1257,17 @@ def test_arket_bruger_kun_grundlaget_fra_et_manifest_der_stadig_er_frosset(tmp_p
     capsys.readouterr()
     assert ka.main(argv("igen"), psql=psql) == 0, capsys.readouterr().err
     assert spurgt == ["udvaelg_godkendelse.sql", "udvaelg_tillaeg.sql"]
+
+
+@pytest.mark.parametrize("bundet", [{**MAAL, "base": "en_anden"}, {**MAAL, "system_identifier": "3"}, {"lokal_kopi": True}, None], ids=["base", "server", "form", "ubundet"])
+def test_arket_laeser_kun_den_base_kaedemappen_er_bundet_til(tmp_path, capsys, bundet):
+    """Kortene er kædemappens, men navne og tekster læses i databasen: peger psql på en anden base, ville arket blande to baser. Samme kontrol og kode som kæden."""
+    k = kilder()
+    kaede, inp = _mappe(tmp_path, k)
+    maal = kaede.parent / "rygrad" / "k1" / rc.MAAL
+    maal.unlink() if bundet is None else maal.write_text(json.dumps({**MAAL, "lokal_kopi": False, **bundet}), encoding="utf-8")
+    assert ka.main(["byg", "--kaede", str(kaede), "--godkendelse-input", str(inp), "--ud", str(tmp_path / "ark")], psql=_psql(k)) == 2
+    assert "KAEDE_FROSSEN_AFVIGER" in capsys.readouterr().err and not (tmp_path / "ark").exists()
 
 
 def test_to_runder_fra_kommandolinjen_og_intet_ark_overskrives(tmp_path, capsys):
