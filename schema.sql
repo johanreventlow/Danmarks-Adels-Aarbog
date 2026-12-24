@@ -9086,6 +9086,179 @@ $tilfoej_ejerforhold$;
 REVOKE ALL ON FUNCTION public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text) TO authenticated;
 
+-- Redaktion etape 2 (#552, spec 2026-12-22 afsnit 7.4): et embede med kilde og bogens ord. Som red_tilfoej_ejerforhold, men
+-- person → organisation, og rollen er fri tekst (trimmet) bortset fra systemets egne ord, som andre dele af basen tolker. »Nævnt
+-- som« er floruit på både påstanden (date_qualifier) og relationen (period_type). Idempotent på person, organisation, rolle,
+-- periode, »nævnt som« og kilde. Låse: fortryd/slet-låsen (delt), kombinationslåsen, så organisationen FOR SHARE.
+-- Ændringssættets tekst rummer kun id'er. Stemplet 'Redaktør (embede)' må kun skrives her: private.relationers_oprindelse
+-- kender redaktionens egne embeder på det. Fejl: EMBEDE_CITAT_TOMT, EMBEDE_ROLLE, EMBEDE_PERIODE, KILDE_* (22023),
+-- ORGANISATION_FINDES_IKKE og PERSON_FINDES_IKKE (P0002).
+CREATE OR REPLACE FUNCTION red_tilfoej_embede(p_person_id bigint, p_organisation_id bigint, p_rolle text, p_periode_raw text,
+  p_naevnt_som boolean, p_source_id bigint, p_side_trykt text, p_citat text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $tilfoej_embede$
+DECLARE v_rolle text := nullif(btrim(p_rolle), ''); v_per text := nullif(btrim(p_periode_raw), '');
+        v_side text := nullif(btrim(p_side_trykt), ''); v_citat text := nullif(btrim(p_citat), '');
+        v_type text := CASE WHEN p_naevnt_som THEN 'floruit' END; v_status text; v_cit record; v_id bigint; v_ass bigint;
+        -- Samme liste som i red_ret_embede; ret begge.
+        v_reserveret constant text[] := ARRAY['afbildet','samme_som','ikke_samme_som','hører_under','sammenlagt_i','gren_af',
+                                              'henviser_til','fejlpost_af'];
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF v_citat IS NULL THEN
+    RAISE EXCEPTION 'EMBEDE_CITAT_TOMT: et embede skal have bogens formulering som citat' USING ERRCODE = '22023';
+  END IF;
+  IF v_rolle IS NULL THEN
+    RAISE EXCEPTION 'EMBEDE_ROLLE: et embede skal have en rolle' USING ERRCODE = '22023';
+  END IF;
+  IF lower(v_rolle) = ANY (v_reserveret) THEN
+    RAISE EXCEPTION 'EMBEDE_ROLLE: »%« er et af systemets egne ord og kan ikke være en rolle', v_rolle USING ERRCODE = '22023';
+  END IF;
+  IF v_per IS NOT NULL THEN
+    SELECT l.status INTO v_status FROM private.laes_periode(v_per) l;
+    IF v_status = 'omvendt' THEN
+      RAISE EXCEPTION 'EMBEDE_PERIODE: perioden »%« slutter før den starter', v_per USING ERRCODE = '22023';
+    END IF;
+    IF v_status IS DISTINCT FROM 'laest' AND v_per !~ '\d{3,4}' THEN
+      RAISE EXCEPTION 'EMBEDE_PERIODE: perioden »%« indeholder intet årstal', v_per USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  IF p_source_id IS NULL THEN
+    RAISE EXCEPTION 'KILDE_UKENDT: et embede skal have en kilde' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_cit FROM private.red_kildecitation(p_source_id, v_side, true, v_citat);
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM pg_advisory_xact_lock(hashtextextended(format('daa-embede:%s:%s', p_person_id, p_organisation_id), 0));
+  PERFORM 1 FROM organisation o WHERE o.id = p_organisation_id FOR SHARE;
+  IF p_organisation_id IS NULL OR NOT FOUND THEN
+    RAISE EXCEPTION 'ORGANISATION_FINDES_IKKE: organisation % findes ikke', p_organisation_id USING ERRCODE = 'P0002';
+  END IF;
+  IF p_person_id IS NULL OR NOT EXISTS (SELECT 1 FROM person p WHERE p.id = p_person_id) THEN
+    RAISE EXCEPTION 'PERSON_FINDES_IKKE: person % findes ikke', p_person_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Idempotens som for ejerforhold; andre periodetyper end floruit er ikke »nævnt som«.
+  SELECT r.id INTO v_id FROM relation r
+   WHERE r.subjekt_type = 'person' AND r.subjekt_id = p_person_id AND r.objekt_type = 'organisation' AND r.objekt_id = p_organisation_id
+     AND r.rolle = v_rolle AND r.periode_raw IS NOT DISTINCT FROM v_per
+     AND (r.period_type IS NOT DISTINCT FROM 'floruit') = (v_type IS NOT NULL)
+     AND EXISTS (SELECT 1 FROM assertion a JOIN citation c ON c.assertion_id = a.id
+                  WHERE a.target_type = 'relation' AND a.target_id = r.id AND c.source_id = p_source_id)
+   ORDER BY r.id LIMIT 1;
+  IF v_id IS NOT NULL THEN RETURN v_id; END IF;  -- findes allerede: intet ændringssæt
+
+  PERFORM begin_change_set('red_tilfoej_embede',
+    format('Tilføjede embede: person %s → organisation %s', p_person_id, p_organisation_id), 'person', p_person_id);
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw, period_type)
+    VALUES ('person', p_person_id, 'organisation', p_organisation_id, v_rolle, v_per, v_type)
+    RETURNING id INTO v_id;
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, date_qualifier, uforanderlig)
+    VALUES ('relation', v_id, v_rolle, v_per, v_type, true)
+    RETURNING id INTO v_ass;
+  INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+    VALUES ('relation', v_id, v_ass, 'afklaret', 'Redaktør (embede)', current_date);
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_ass, v_cit.source_id, v_cit.side, v_cit.citat_tekst, v_cit.kvalitet);
+  RETURN v_id;
+END
+$tilfoej_embede$;
+REVOKE ALL ON FUNCTION public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text) TO authenticated;
+
+-- Redaktion etape 2 (#552, spec 2026-12-22 afsnit 7.4): ret et embede, der er læst forkert fra bogen. Som red_ret_ejerforhold:
+-- den gamle påstand og dens citation røres aldrig (invariant 1); rettelsen er en ny påstand (uforanderlig=false) med en kopi af
+-- citationen, konklusionen peges om, og relationens rolle, periode_raw og period_type følger med i samme sæt. En periode uden
+-- årstal er tilladt (»s.å.«, »s.m.«); kun en omvendt afvises. »Nævnt som« er floruit begge steder. p_forventet er tilstanden, som
+-- formularen læste den, og sammenlignes efter låsene; tom tekst er NULL. Stemplet er et andet end red_tilfoej_embedes, så en
+-- rettet relation beholder sin oprindelse. Ændringssættets tekst rummer kun id'et. Låse: fortryd/slet-låsen (delt),
+-- organisationen FOR SHARE, relationen og konklusionen FOR UPDATE. Fejl: EMBEDE_ROLLE, EMBEDE_PERIODE,
+-- EMBEDE_FORVENTNING_MANGLER, EMBEDE_UAENDRET (22023), EMBEDE_FORKERT_SLAGS, EMBEDE_KILDE_UKLAR (23514),
+-- RELATION_FINDES_IKKE (P0002), EMBEDE_AENDRET_IMENS (PT409, HTTP 409).
+CREATE OR REPLACE FUNCTION red_ret_embede(p_relation_id bigint, p_rolle text, p_periode_raw text, p_naevnt_som boolean, p_forventet jsonb)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $ret_embede$
+DECLARE v_rolle text := nullif(btrim(p_rolle), ''); v_per text := nullif(btrim(p_periode_raw), ''); v_type text; v_samme_per boolean; v_samme_laesning boolean;
+        v_r relation; v_org bigint; v_k conclusion; v_a assertion; v_n int; v_c citation; v_ny bigint;
+        -- Samme liste som i red_tilfoej_embede; ret begge.
+        v_reserveret constant text[] := ARRAY['afbildet','samme_som','ikke_samme_som','hører_under','sammenlagt_i','gren_af',
+                                              'henviser_til','fejlpost_af'];
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF p_forventet IS NULL OR jsonb_typeof(p_forventet) <> 'object'
+     OR NOT p_forventet ?& ARRAY['rolle','periode_raw','period_type','valgt_assertion_id'] THEN
+    RAISE EXCEPTION 'EMBEDE_FORVENTNING_MANGLER: rolle, periode_raw, period_type og valgt_assertion_id skal alle være med' USING ERRCODE = '22023';
+  END IF;
+  IF v_rolle IS NULL THEN
+    RAISE EXCEPTION 'EMBEDE_ROLLE: et embede skal have en rolle' USING ERRCODE = '22023';
+  END IF;
+  IF lower(v_rolle) = ANY (v_reserveret) THEN
+    RAISE EXCEPTION 'EMBEDE_ROLLE: »%« er et af systemets egne ord og kan ikke være en rolle', v_rolle USING ERRCODE = '22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.laes_periode(v_per) l WHERE l.status = 'omvendt') THEN
+    RAISE EXCEPTION 'EMBEDE_PERIODE: perioden »%« slutter før den starter', v_per USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RELATION_FINDES_IKKE: relation % findes ikke', p_relation_id USING ERRCODE = 'P0002';
+  END IF;
+  IF v_r.subjekt_type IS DISTINCT FROM 'person' OR v_r.objekt_type IS DISTINCT FROM 'organisation' THEN
+    RAISE EXCEPTION 'EMBEDE_FORKERT_SLAGS: relation % er % → % og ikke et embede (person → organisation)',
+      p_relation_id, v_r.subjekt_type, v_r.objekt_type USING ERRCODE = '23514';
+  END IF;
+  v_org := v_r.objekt_id;
+  -- Organisationen først, så relationen, som læses igen efter låsen, og til sidst konklusionen.
+  PERFORM 1 FROM organisation o WHERE o.id = v_org FOR SHARE;
+  SELECT * INTO v_r FROM relation r WHERE r.id = p_relation_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'RELATION_FINDES_IKKE: relation % findes ikke', p_relation_id USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_k FROM conclusion k WHERE k.target_type = 'relation' AND k.target_id = p_relation_id FOR UPDATE;
+  IF v_r.subjekt_type IS DISTINCT FROM 'person' OR v_r.objekt_type IS DISTINCT FROM 'organisation' OR v_r.objekt_id IS DISTINCT FROM v_org
+     OR nullif(btrim(v_r.rolle), '') IS DISTINCT FROM nullif(btrim(p_forventet->>'rolle'), '')
+     OR nullif(btrim(v_r.periode_raw), '') IS DISTINCT FROM nullif(btrim(p_forventet->>'periode_raw'), '')
+     OR nullif(btrim(v_r.period_type), '') IS DISTINCT FROM nullif(btrim(p_forventet->>'period_type'), '')
+     OR v_k.valgt_assertion_id::text IS DISTINCT FROM nullif(btrim(p_forventet->>'valgt_assertion_id'), '') THEN
+    RAISE EXCEPTION 'EMBEDE_AENDRET_IMENS: embedet er ændret af en anden, siden du åbnede det' USING ERRCODE = 'PT409';
+  END IF;
+  -- Kun »nævnt som« sættes og fjernes her; andre periodetyper bevares.
+  v_type := CASE WHEN p_naevnt_som THEN 'floruit' WHEN v_r.period_type = 'floruit' THEN NULL ELSE nullif(btrim(v_r.period_type), '') END;
+  v_samme_per := v_per IS NOT DISTINCT FROM nullif(btrim(v_r.periode_raw), '');
+  IF v_rolle = btrim(v_r.rolle) AND v_samme_per AND v_type IS NOT DISTINCT FROM nullif(btrim(v_r.period_type), '') THEN
+    RAISE EXCEPTION 'EMBEDE_UAENDRET: embede % har allerede denne rolle, periode og »nævnt som«', p_relation_id USING ERRCODE = '22023';
+  END IF;
+  -- Kilden som i red_ret_ejerforhold: den afklarede konklusions valgte påstand, embedets egen, med præcis én citation.
+  SELECT * INTO v_a FROM assertion a WHERE a.id = v_k.valgt_assertion_id AND a.target_type = 'relation' AND a.target_id = p_relation_id;
+  IF NOT FOUND OR v_k.status IS DISTINCT FROM 'afklaret' THEN
+    RAISE EXCEPTION 'EMBEDE_KILDE_UKLAR: embede % har ingen afklaret konklusion, der vælger en af dets egne påstande', p_relation_id
+      USING ERRCODE = '23514';
+  END IF;
+  SELECT count(*) INTO v_n FROM citation c WHERE c.assertion_id = v_a.id;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'EMBEDE_KILDE_UKLAR: den valgte påstand for embede % har % citationer; præcis én kræves', p_relation_id, v_n
+      USING ERRCODE = '23514';
+  END IF;
+  SELECT c.* INTO v_c FROM citation c WHERE c.assertion_id = v_a.id;
+  -- Læsningen af datoen (grænser, kvalifikator, læsesikkerhed, kalender) gælder kun den tekst, den er læst af.
+  -- Den valgte påstand kan have en anden tekst end relationen, når redaktøren har valgt om (red_set_konklusion).
+  v_samme_laesning := v_samme_per AND v_per IS NOT DISTINCT FROM nullif(btrim(v_a.date_raw), '');
+
+  PERFORM begin_change_set('red_ret_embede', format('Rettede embede %s', p_relation_id), 'person', v_r.subjekt_id);
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, date_min, date_max, date_qualifier, date_certainty, calendar, uforanderlig)
+    VALUES ('relation', p_relation_id, v_rolle, v_per,
+            CASE WHEN v_samme_laesning THEN v_a.date_min END, CASE WHEN v_samme_laesning THEN v_a.date_max END,
+            CASE WHEN p_naevnt_som THEN 'floruit' WHEN v_samme_laesning AND v_r.period_type IS DISTINCT FROM 'floruit' THEN nullif(v_a.date_qualifier, 'floruit') END,
+            CASE WHEN v_samme_laesning THEN v_a.date_certainty END, CASE WHEN v_samme_laesning THEN v_a.calendar ELSE 'gregoriansk' END, false)
+    RETURNING id INTO v_ny;
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, citat_dato, kvalitet)
+    VALUES (v_ny, v_c.source_id, v_c.side, v_c.citat_tekst, v_c.citat_dato, v_c.kvalitet);
+  UPDATE conclusion SET valgt_assertion_id = v_ny, status = 'afklaret',
+         blaastemplet_af = 'Redaktør (embede rettet)', blaastemplet_naar = current_date
+   WHERE target_type = 'relation' AND target_id = p_relation_id;
+  UPDATE relation SET rolle = v_rolle, periode_raw = v_per, period_type = v_type WHERE id = p_relation_id;
+  RETURN v_ny;
+END
+$ret_embede$;
+REVOKE ALL ON FUNCTION public.red_ret_embede(bigint,text,text,boolean,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_ret_embede(bigint,text,text,boolean,jsonb) TO authenticated;
+
 -- Kortets ejerperioder (spor 3): bogens periodetekst (relation.periode_raw) læst til årstalsgrænser. Ren funktion, ingen
 -- tabeladgang; kun til triggeren og db-verify (ingen klient-EXECUTE). Grammatik og normalisering: spec
 -- docs/superpowers/specs/2026-12-02-kort-spor3-perioder-design.md (»Måling« og »Normalisering før klassifikation«).
@@ -9915,15 +10088,25 @@ END $$;
 --   3. Ellers beholdes de gamle grænser og kvalifikator. Det beskytter importens grænser, der er udledt af konteksten
 --      (fx »22. febr. s.å.«), og som web ikke kan genskabe af teksten alene.
 -- De medsendte grænser valideres altid før ændringssættet (private.kraev_gyldig_datering, som søskendefunktionerne).
+-- Erstatning (#552): med p_erstat_egen fjernes den gamle påstand og dens citationer, når den nye er valgt, så læseren ikke
+-- ser redaktørens eget, afløste svar som et andet udsagn. Kun når den gamle er redaktørens egen (uforanderlig = false; NULL
+-- er importens), hører til et faktum (et forholds påstand er dets evidens), ikke bærer bogens ord (kvalitet 'primær') og var
+-- den valgte. Ellers gemmes rettelsen som før, og svaret siger erstattet: false. Begge dele ligger i samme ændringssæt.
 CREATE OR REPLACE FUNCTION red_edit_oplysning(
   p_assertion_id bigint, p_vaerdi text, p_date_raw text DEFAULT NULL, p_kilde_fritekst text DEFAULT NULL,
   p_source_id bigint DEFAULT NULL, p_side_trykt text DEFAULT NULL, p_bogens_ord boolean DEFAULT NULL,
-  p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL, p_date_qualifier text DEFAULT NULL)
+  p_date_min date DEFAULT NULL, p_date_max date DEFAULT NULL, p_date_qualifier text DEFAULT NULL,
+  p_erstat_egen boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_old assertion; v_new bigint; v_cit bigint; v_k record;
   v_datotekst_aendret boolean; v_graenser_fra_kald boolean;
+  v_erstat boolean := false;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  -- Kun en erstatning sletter; den tager fortryd/slet-låsen (delt) før første rækkelås (review 37 D9; se red_fortryd_change_set).
+  IF p_erstat_egen THEN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  END IF;
   IF (SELECT f.faktatype FROM assertion a JOIN fact f ON f.id=a.target_id AND a.target_type='fact' WHERE a.id=p_assertion_id) = 'forældrefamilie' THEN
     RAISE EXCEPTION 'Forældrefamilie-slottets påstande redigeres ikke (uforanderlige) — brug red_tilfoej_foraeldre_paastand';
   END IF;
@@ -9963,6 +10146,13 @@ BEGIN
     VALUES (v_new, v_k.source_id, v_k.side, v_k.citat_tekst, v_k.kvalitet)
     RETURNING id INTO v_cit;
 
+  -- Konklusionen låses, så en anden fane ikke kan vælge om mellem læsningen og sletningen.
+  IF p_erstat_egen AND v_old.target_type = 'fact' AND v_old.uforanderlig IS FALSE THEN
+    PERFORM 1 FROM conclusion c
+      WHERE c.target_type = v_old.target_type AND c.target_id = v_old.target_id AND c.valgt_assertion_id = p_assertion_id FOR UPDATE;
+    v_erstat := FOUND AND NOT EXISTS (SELECT 1 FROM citation x WHERE x.assertion_id = p_assertion_id AND x.kvalitet = 'primær');
+  END IF;
+
   -- intern re-peg (ikke RPC): kun hvis den gamle påstand var den valgte
   UPDATE conclusion SET valgt_assertion_id=v_new, blaastemplet_naar=current_date
     WHERE target_type=v_old.target_type AND target_id=v_old.target_id
@@ -9975,7 +10165,13 @@ BEGIN
     ON CONFLICT (target_type, target_id) DO NOTHING;
   END IF;
 
-  RETURN jsonb_build_object('ny_assertion_id', v_new, 'citation_id', v_cit);
+  -- Først nu: conclusion.valgt_assertion_id må ikke pege på den slettede.
+  IF v_erstat THEN
+    DELETE FROM citation  WHERE assertion_id = p_assertion_id;
+    DELETE FROM assertion WHERE id = p_assertion_id;
+  END IF;
+
+  RETURN jsonb_build_object('ny_assertion_id', v_new, 'citation_id', v_cit, 'erstattet', v_erstat);
 END $$;
 
 -- PoC blød sletning: DELETE assertion; var den valgt → re-peg konklusion til første
@@ -10549,9 +10745,10 @@ END $$;
 
 -- Redaktion etape 1 (#552, spec afsnit 3b, decisions 2026-12-20): hvor en relations uforanderlige påstande kommer fra.
 -- 'ingen': ingen påstand med uforanderlig IS NOT FALSE (også et ukendt id). 'redaktion': hver sådan påstand er
--- redaktionens egen, dvs. ét ændringssæt med operationen red_tilfoej_ejerforhold rummer (1) påstandens INSERT, (2)
--- relationens INSERT og (3) INSERT af relationens konklusion med blaastemplet_af 'Redaktør (ejerforhold)', som kun
--- red_tilfoej_ejerforhold skriver. Krav 2 lukker for en bogpåstand, der logges i et genbrugt sæt; krav 3 for en kopi
+-- redaktionens egen, dvs. ét ændringssæt med operationen red_tilfoej_ejerforhold eller red_tilfoej_embede rummer (1)
+-- påstandens INSERT, (2) relationens INSERT og (3) INSERT af relationens konklusion med operationens eget stempel i
+-- blaastemplet_af ('Redaktør (ejerforhold)' hhv. 'Redaktør (embede)'), som kun den funktion skriver; den ene operation med
+-- den andens stempel tæller ikke. Krav 2 lukker for en bogpåstand, der logges i et genbrugt sæt; krav 3 for en kopi
 -- (red_kopier_ejerforhold, red_hoerer_under: 'Redaktør (godsoprydning)') i et genbrugt sæt. 'bog': alt andet. Importen
 -- logger intet, 7b logger under egne navne, og en påstand uden fundet oprettelse regnes for bogens, så fejl går mod
 -- beskyttelse. En fortrydelse genindsætter uden nye hændelser; den oprindelige oprettelse består, så en genskabt relation
@@ -10567,10 +10764,11 @@ BEGIN
      WHERE a.target_type = 'relation' AND a.target_id = ANY (p_relation_ids) AND a.uforanderlig IS NOT FALSE
   ), oprettet AS MATERIALIZED (
     SELECT ce.change_set_id AS cs, ce.tabel AS tab, (ce.row_pk->>'id')::bigint AS id,
-           CASE WHEN ce.tabel = 'conclusion' AND ce.efter->>'target_type' = 'relation' AND ce.efter->>'blaastemplet_af' = 'Redaktør (ejerforhold)'
+           CASE WHEN ce.tabel = 'conclusion' AND ce.efter->>'target_type' = 'relation' AND ce.efter->>'blaastemplet_af' =
+                     CASE cs.operation WHEN 'red_tilfoej_ejerforhold' THEN 'Redaktør (ejerforhold)' WHEN 'red_tilfoej_embede' THEN 'Redaktør (embede)' END
                 THEN (ce.efter->>'target_id')::bigint END AS maal
       FROM public.change_set cs JOIN public.change_event ce ON ce.change_set_id = cs.id
-     WHERE cs.operation = 'red_tilfoej_ejerforhold' AND ce.op = 'INSERT' AND ce.tabel IN ('assertion','relation','conclusion')
+     WHERE cs.operation IN ('red_tilfoej_ejerforhold','red_tilfoej_embede') AND ce.op = 'INSERT' AND ce.tabel IN ('assertion','relation','conclusion')
   ), egen AS MATERIALIZED (
     SELECT DISTINCT r.id AS rel, a.id
       FROM oprettet a
@@ -10596,7 +10794,7 @@ REVOKE ALL ON FUNCTION private.relation_oprindelse(bigint) FROM PUBLIC, anon, au
 
 -- Redaktion etape 1 (#552, spec afsnit 3 og 3b): bogens udsagn slettes ikke. Et forhold fra en person til en
 -- organisation, et gods eller en historisk begivenhed, eller fra et gods til et gods, afvises med RELATION_BOGENS_UDSAGN
--- (23514), når private.relation_oprindelse svarer 'bog'; redaktionens egne ejerforhold og forhold uden uforanderlig
+-- (23514), når private.relation_oprindelse svarer 'bog'; redaktionens egne ejerforhold og embeder og forhold uden uforanderlig
 -- påstand slettes som før, og billeder og samme-person-koblinger er ikke berørt. Et ukendt id gennemføres lydløst.
 CREATE OR REPLACE FUNCTION red_slet_relation(p_relation_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
@@ -14066,10 +14264,16 @@ BEGIN
   ), samme_evidens AS (
     SELECT DISTINCT h.cs, h.mi AS id, h.op FROM h WHERE h.tab IN ('assertion','conclusion') AND h.mt = 'fact' AND h.op <> 'UPDATE'
   ), valgt AS (
-    -- Påstande, sættet selv vælger (INSERT) eller sletter sammen med konklusionen (DELETE).
+    -- Påstande, sættet selv vælger (INSERT) eller sletter sammen med konklusionen (DELETE). Den tredje del er en erstatning: den
+    -- slettede var valgt, og sættet flytter valget til en påstand, det selv indsætter; konklusionens linje siger det hele. Flyttes
+    -- valget til en påstand, der fandtes i forvejen, er det en sletning med sin egen linje.
     SELECT DISTINCT h.cs, (h.e->>'valgt_assertion_id')::bigint AS id, 'INSERT' AS op FROM h WHERE h.tab = 'conclusion' AND h.op <> 'DELETE'
     UNION
     SELECT h.cs, (h.f->>'valgt_assertion_id')::bigint, 'DELETE' FROM h WHERE h.tab = 'conclusion' AND h.op = 'DELETE'
+    UNION
+    SELECT h.cs, (h.f->>'valgt_assertion_id')::bigint, 'DELETE'
+      FROM h JOIN h ny ON ny.cs = h.cs AND ny.tab = 'assertion' AND ny.op = 'INSERT' AND ny.id = (h.e->>'valgt_assertion_id')::bigint
+     WHERE h.tab = 'conclusion' AND h.op = 'UPDATE' AND h.f->>'valgt_assertion_id' IS DISTINCT FROM h.e->>'valgt_assertion_id'
   ), ender AS (
     SELECT h.cs, h.seq, h.ev, h.op, h.r->>'rolle' AS rolle,
            lower(h.f->>'subjekt_type') AS fst, (h.f->>'subjekt_id')::bigint AS fsi, lower(h.f->>'objekt_type') AS fot, (h.f->>'objekt_id')::bigint AS foi,
@@ -14407,7 +14611,8 @@ BEGIN
   -- Resten har hver sin operation, og handlingen hedder det samme.
   SELECT 1, v.o, v.o, v.t, NULL, v.ht, v.m FROM (VALUES
     -- oplysninger
-    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
+    -- Loftet tæller den nye påstand: en erstatning sletter også den gamle.
+    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion:INSERT', 1),
     ('red_tilfoej_oplysning', ARRAY['assertion','citation'], 'assertion', 1),
     ('red_set_konklusion', ARRAY['conclusion'], 'conclusion', 1),
     ('red_slet_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
@@ -14428,6 +14633,8 @@ BEGIN
     ('red_tilfoej_relation', ARRAY['relation'], 'relation', 1),
     ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
     ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_tilfoej_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_ret_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),

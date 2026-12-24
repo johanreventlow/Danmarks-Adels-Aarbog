@@ -15,6 +15,8 @@ const stand = vi.hoisted(() => ({
   citationer: [] as Record<string, unknown>[],
   citationFejl: false,
   citationKald: [] as number[][],
+  konklusionSvar: (_ids: number[]): Svar | Promise<Svar> => ({ data: [], error: null }),
+  konklusionKald: [] as number[][],
 }));
 
 // Kædbar builder: eq/in/select/order optages; range() (getAll) og await (assertion-opslag) giver svaret.
@@ -28,6 +30,7 @@ vi.mock('../../supabase', () => {
         if (stand.citationFejl) return { data: null, error: { message: 'timeout' } };
         return { data: stand.citationer.filter((c) => kald.ids.includes(c.assertion_id as number)), error: null };
       }
+      if (tabel === 'conclusion') { stand.konklusionKald.push(kald.ids); return stand.konklusionSvar(kald.ids); }
       if (tabel === 'assertion') {
         stand.assertionKald.push({ targetType: kald.eq.target_type, ids: kald.ids });
         return stand.assertionSvar(kald.ids);
@@ -51,7 +54,7 @@ vi.mock('../../supabase', () => {
   return { supabase: { rpc, from: (t: string) => lavBuilder(t), auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } } };
 });
 
-import { fetchPersonRelationer } from '../redaktionRead';
+import { fetchEmbedeRoller, fetchPersonRelationer } from '../redaktionRead';
 
 const rel = (id: number, objektType = 'organisation') => ({ id, objekt_type: objektType, objekt_id: 9000 + id, rolle: 'medlem', periode_raw: null });
 const assertion = (targetId: number, uforanderlig: boolean | null) => ({ target_id: targetId, uforanderlig });
@@ -67,6 +70,8 @@ beforeEach(() => {
   stand.citationer = [];
   stand.citationFejl = false;
   stand.citationKald = [];
+  stand.konklusionSvar = () => ({ data: [], error: null });
+  stand.konklusionKald = [];
   vi.restoreAllMocks();
 });
 
@@ -276,5 +281,51 @@ describe('fetchPersonRelationer — redaktion (red_relation_oprindelse)', () => 
     stand.citationFejl = true;
     rows = await fetchPersonRelationer('-5', { redaktion: true });
     expect([rows[0].oprindelse, rows[0].kildeTekst]).toEqual(['redaktion', null]);
+  });
+});
+
+describe('fetchPersonRelationer — det, en rettelse af et embede bygger på (#552)', () => {
+  test('råværdierne er uændrede, og den valgte påstand hentes kun for embeder og kun for redaktionen', async () => {
+    stand.relationer = [{ ...rel(-1), rolle: ' ridder', periode_raw: null }, { ...rel(-2), rolle: null, periode_raw: '1745' }, rel(-3, 'estate')];
+    stand.konklusionSvar = () => ({ data: [{ target_id: -1, valgt_assertion_id: -11 }], error: null });
+    const rows = await fetchPersonRelationer('-5', { redaktion: true });
+    expect(rows.map((r) => [r.rolleRaa, r.periodeRaa, r.valgtAssertionId])).toEqual([[' ridder', null, '-11'], [null, '1745', null], ['medlem', null, undefined]]);
+    expect(rows[1].rolle).toBe('');
+    expect(stand.konklusionKald).toEqual([[-1, -2]]);
+    await fetchPersonRelationer('-5');
+    expect(stand.konklusionKald).toHaveLength(1);
+  });
+  test('fejler opslaget, er den valgte påstand ukendt og ikke »ingen«, og rækkerne kommer stadig', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stand.relationer = [rel(-1)];
+    stand.konklusionSvar = () => ({ data: null, error: { message: 'timeout' } });
+    const rows = await fetchPersonRelationer('-5', { redaktion: true });
+    expect(rows.map((r) => r.valgtAssertionId)).toEqual([undefined]);
+  });
+});
+
+describe('fetchPersonRelationer — det, der stod om embedet før en rettelse (#552)', () => {
+  const p = (id: number, over = {}) => ({ id, target_id: -1, vaerdi_tekst: 'amtmand', date_raw: '1730–47', date_qualifier: null, uforanderlig: true, ...over });
+  const laes = async () => (await fetchPersonRelationer('-5', { redaktion: true })).map((r) => r.oprindelige);
+  test('kun embedets uforanderlige påstande, præcis som de står, og kun for redaktionen', async () => {
+    stand.relationer = [rel(-1), rel(-2), rel(-3, 'estate')];
+    stand.assertionSvar = () => ({ data: [p(-11), p(-12, { uforanderlig: false }), p(-13, { target_id: -2, uforanderlig: null, vaerdi_tekst: null, date_raw: null, date_qualifier: 'floruit' })], error: null });
+    expect(await laes()).toEqual([[{ assertionId: '-11', rolle: 'amtmand', periode: '1730–47', naevnt: false }],
+      [{ assertionId: '-13', rolle: null, periode: null, naevnt: true }], undefined]);
+    expect(stand.assertionKald).toEqual([{ targetType: 'relation', ids: [-1, -2] }]);
+    expect((await fetchPersonRelationer('-5')).map((r) => r.oprindelige)).toEqual([undefined, undefined, undefined]);
+  });
+  test('et fejlet opslag er ikke »ingen«, og rækkerne kommer stadig', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stand.relationer = [rel(-1)];
+    stand.assertionSvar = () => ({ data: null, error: { message: 'timeout' } });
+    expect(await laes()).toEqual([undefined]);
+  });
+});
+
+describe('fetchEmbedeRoller', () => {
+  test('forskellige roller i dansk orden, uden tomme', async () => {
+    stand.relationer = ['ørnevogter', 'amtmand', null, ' amtmand ', '', 'ridder'].map((rolle, i) => ({ ...rel(-1 - i), rolle }));
+    expect(await fetchEmbedeRoller()).toEqual(['amtmand', 'ridder', 'ørnevogter']);
   });
 });

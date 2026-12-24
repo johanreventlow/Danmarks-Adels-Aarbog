@@ -1,5 +1,6 @@
 // Auth-helpers: tynd wrapper om supabase.auth + profiles-opslag. Ren mapping-logik
 // (mapProfileRow) er adskilt så den kan unit-testes uden netværk.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
@@ -43,12 +44,19 @@ export async function signIn(email: string, password: string): Promise<{ userId:
     prof = await fetchProfile(data.user.id);
   } catch (e) {
     // Uden kendt rolle er brugeren hverken redaktør eller medlem: log ud igen, så »Log ind« kan prøves på ny.
-    await supabase.auth.signOut().catch(() => undefined);
+    await signOut().catch(() => undefined);
     throw e;
   }
   return { userId: data.user.id, session: data.session, ...prof };
 }
 
 export async function signOut(): Promise<void> {
-  if (supabase) await supabase.auth.signOut();
+  if (!supabase) return;
+  const { error } = await supabase.auth.signOut();
+  if (!error) return;
+  // Kan et udløbet login ikke fornys, giver klienten op, før den sletter det, og så ville brugeren blive logget ind igen, når nettet er
+  // tilbage (som i web/src/data/auth.ts). Nøglen er den, supabase-js selv bruger.
+  const noegle = `sb-${new URL(process.env.EXPO_PUBLIC_SUPABASE_URL as string).hostname.split('.')[0]}-auth-token`;
+  await Promise.all([AsyncStorage.removeItem(noegle), AsyncStorage.removeItem(`${noegle}-code-verifier`)]);
+  await supabase.auth.signOut(); // nu uden et login at forny: klienten melder SIGNED_OUT
 }

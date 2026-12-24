@@ -2,6 +2,38 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: redaktørens egne oplysninger kan erstattes, og embeder kan rettes, uden at bogens påstande røres (#552 etape 2b, 2026-12-24)
+
+> Udmønter reglerne fra 22/12 (»redaktionen bygges om efter arbejdet«). Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
+> I prod siden 24/12, se §114 i [databasens historik](database-historik.md).
+
+- **Egen oplysning:** `red_edit_oplysning` med `p_erstat_egen` sletter redaktørens egen valgte påstand og lægger den nye i ét ændringssæt, som kan
+  fortrydes. Er den gamle mærket som en bogs egne ord (`citation.kvalitet = 'primær'`), bliver den stående, og formularen siger det på forhånd.
+- **Embede:** `red_ret_embede` lægger en ny påstand med kopi af kildehenvisningen og flytter konklusionen. Den gamle påstand bliver stående, så
+  redaktøren kan se »Før rettelsen stod der: …« ved »Ret«. Organisationen vises ikke dér: den står på relationen og ikke i påstanden.
+- Bogens påstande røres aldrig ad de to veje (invariant 1).
+
+## BESLUTTET: Ahlefeldt-stamtavlen i DAA 1929 må læses af Claude og undersøges som mulig kommende slægt (2026-12-24)
+
+> En forundersøgelse efter samme metode som Bardenfleth (2026-12-02 og 2026-12-22). Ingen import og ingen databaseændring.
+
+- **Læsning (projektejerens ja 24/12):** sidebilleder og tekstlag for PDF-side 499-722 i `Årbøger/DAA 1929.pdf` må læses af Claude: plancherne
+  (499-525) og stamtavlen (526-722). PDF'en skal have sha256 `6184973b082e1620594833ed248eebf38cc75e61738cc8031d2e3380ed6248f7`.
+  Andre sider i 1929 og andre udgaver kræver hver deres beslutning.
+- **Undtagelse fra invariant 8,** med samme begrundelse som for 1948: en trykt, offentliggjort udgave, og kun dette sideinterval. Læserne er
+  Claude; teksten må ikke sendes til andre leverandører, heller ikke i reviews.
+- **Trinvis:** først omfang og en prøve på ca. 5 sider. Resten læses først efter projektejerens ja til skønnet. Jaet kom 24/12, og hele intervallet er
+  læst ([resultat](evidensbaseret-genimport/ahlefeldt-forundersoegelse/README.md)).
+- **Opdelingen er en valgfri form i det fælles værktøj** (`segment_flok.py --form fortloebende`), opkaldt efter opsætningen og ikke efter udgaven.
+  Standardformen er uændret. Kun facit- og rettelsesfilen er udgavebundne, som for 1948.
+- **Alle personer i intervallet udtrækkes, også dem uden kendt død** (projektejeren 24/12: bogen er en publiceret kilde og offentligt tilgængelig, og ingen
+  skal springes over, fordi de teoretisk kan være i live). Det erstatter samme dags regel om, at de ikke gik gennem faktaudtræk. Gælder kun PDF
+  499-722 i DAA 1929 og kun Claude. Om en person er levende eller privat ved en senere import, er ikke afgjort her.
+- **Håndhævelse:** `MODEL_TILLADTE_SIDER` i `ocr_forbered.py` (sha256 + sideinterval, fail-closed).
+- **Rammer:** ingen DDL, profilregistrering eller import. Roadmapets aktive mål (7b) er uændret, og Bardenfleth er stadig næste slægt.
+- **Repoet er offentligt:** bogtekst og navne fra stamtavlen ligger kun i den gitignorerede `work_1929_ahlefeldt/`. I repoet står kode, opdigtede
+  testdata, antal og kontrolsummer.
+
 ## BESLUTTET: CI kører på main efter hver merge (#860 R39-34, 2026-12-23)
 
 - **Hvorfor:** 79 af 240 merges kom på en main, der havde ændret sig efter PR'ens sidste kørsel. #863 og #866 var grønne hver for sig, men bragte
