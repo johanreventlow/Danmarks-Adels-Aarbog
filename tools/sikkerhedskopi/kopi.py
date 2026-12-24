@@ -39,7 +39,9 @@ STYK = 1 << 20
 BOETTE = r"[A-Za-z0-9_][A-Za-z0-9_. -]*"  # bøttens navn bliver en mappe i pakken
 TABELLER = {
     "public.person": "person", "public.fact": "fact", "public.media": "media", "auth.users": "konti",
-    "public.change_set": "change_set", "public.change_event": "change_event", "public.media_variant": None}
+    "public.change_set": "change_set", "public.change_event": "change_event", "public.media_variant": None,
+    "storage.objects": None}
+TAELLERE = (*filter(None, TABELLER.values()), "filer")
 # Et dødt net opdages på et par minutter. Adgangskoden og resten af forbindelsen kommer fra miljøet.
 PG_FORBINDELSE = "keepalives_idle=30 keepalives_interval=10 keepalives_count=6"
 
@@ -180,6 +182,22 @@ def _kopier(kvitteringer: list[dict]) -> list[regler.Kopi]:
     return [regler.fra_kvittering(k, k["bytes_fundet"]) for k in kvitteringer]
 
 
+def _vis_antal(k: dict, forstavelse: str = "") -> None:
+    """Kun de kendte tællere: en kvittering fra serveren kan rumme hvad som helst."""
+    antal = k.get("antal")
+    for navn in TAELLERE if isinstance(antal, dict) else ():
+        if type(antal.get(navn)) is int:
+            print(f"ANTAL {forstavelse}{navn} {antal[navn]}", flush=True)
+
+
+def vis_tal(k: dict, forrige: dict | None = None) -> None:
+    """Kopiens tal og, når der er en, den forrige godes til sammenligning."""
+    _vis_antal(k)
+    if forrige:
+        print(f"BEMÆRK FORRIGE: {forrige['navn']}", flush=True)
+        _vis_antal(forrige, "forrige_")
+
+
 # --- klar-tjek ---------------------------------------------------------------------------------------------------------
 def _ryd_arbejde(m: Miljoe) -> None:
     """Fjerner alle kørslers mapper i arbejde/. Kaldes kun med låsen holdt."""
@@ -267,8 +285,8 @@ def _dump(m: Miljoe, a: Path) -> Path:
     return fil
 
 
-def _laes_dump(m: Miljoe, a: Path, dump: Path) -> tuple[dict[str, int], list[dict], list[dict]]:
-    """Antal rækker samt de felter, afstemningen bruger, fra media og media_variant."""
+def _laes_dump(m: Miljoe, a: Path, dump: Path) -> tuple[dict[str, int], list[dict], list[dict], set]:
+    """Antal rækker, de felter, afstemningen bruger, fra media og media_variant, og filerne i storage.objects."""
     # En tom tabel giver ingen rækker, så om tabellen er med, læses af indholdsfortegnelsen.
     _, toc = programmer.kald("DUMP", "pg_restore", "-l", str(dump), env=m.arv, mappe=a)
     med = {f"{s}.{t}" for s, t in re.findall(r"^[0-9]+; [0-9]+ [0-9]+ TABLE DATA (\S+) (\S+) ", toc, re.M)}
@@ -278,6 +296,7 @@ def _laes_dump(m: Miljoe, a: Path, dump: Path) -> tuple[dict[str, int], list[dic
     antal = {n: 0 for n in TABELLER.values() if n}
     medier: list[dict] = []
     varianter: list[dict] = []
+    objekter: set[tuple[str, str]] = set()
 
     def laes(ud: BinaryIO) -> None:
         # newline="\n": U+2028 og \r i teksten må ikke dele en linje.
@@ -288,19 +307,22 @@ def _laes_dump(m: Miljoe, a: Path, dump: Path) -> tuple[dict[str, int], list[dic
                 medier.append({n: r[n] for n in ("id", "bucket", "storage_path", "byte_size", "sha256", "upload_status")})
             elif tabel == "public.media_variant":
                 varianter.append({n: r[n] for n in ("media_id", "storage_path", "byte_size")})
+            elif tabel == "storage.objects":
+                objekter.add((r["bucket_id"], r["name"]))
 
     try:
         programmer.laes_fra("DUMP", "pg_restore", "-a", "-f", "-", str(dump), env=m.arv, mappe=a, laeser=laes)
     except (ValueError, KeyError):  # også ugyldig UTF-8; teksten kan rumme data og gives ikke videre
         raise Fejl("DUMP", "dumpets rækker kan ikke læses") from None
     programmer.kald("DUMP", "pg_restore", "-f", "/dev/null", str(dump), env=m.arv, mappe=a)
-    return antal, medier, varianter
+    return antal, medier, varianter, objekter
 
 
-def _krav(medier: list[dict], varianter: list[dict]) -> tuple[list[tuple[str, str, str | None]], dict, int]:
-    """De filer, klare medier skal have, deres byte_size, og antallet af klare medier helt uden sti."""
+def _krav(medier: list[dict], varianter: list[dict]) -> tuple[list[tuple[str, str, str | None]], dict, dict]:
+    """De filer, klare medier skal have, deres byte_size, og filerne for hvert klart medie (None: det har ingen sti)."""
     klare = {r["id"]: r for r in medier if r["upload_status"] == "klar"}
     krav, stoerrelser = [], {}
+    pr_medie = {i: {(r["bucket"], r["storage_path"]) if r["storage_path"] else None} for i, r in klare.items()}
     for r in klare.values():
         if r["storage_path"]:
             krav.append((r["bucket"], r["storage_path"], r["sha256"]))
@@ -309,8 +331,9 @@ def _krav(medier: list[dict], varianter: list[dict]) -> tuple[list[tuple[str, st
         if r["media_id"] in klare:  # en variant ligger i sit medies bøtte
             noegle = (klare[r["media_id"]]["bucket"], r["storage_path"])
             krav.append((*noegle, None))
+            pr_medie[r["media_id"]].add(noegle)
             stoerrelser[noegle] = r["byte_size"]
-    return krav, stoerrelser, sum(not r["storage_path"] for r in klare.values())
+    return krav, stoerrelser, pr_medie
 
 
 # --- billeder ----------------------------------------------------------------------------------------------------------
@@ -344,11 +367,11 @@ def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict, set]:
     return listet, hentet, borte
 
 
-def _filer(m: Miljoe, a: Path, bem: _Bem, krav: list) -> tuple[dict, regler.Afstemning]:
+def _filer(m: Miljoe, a: Path, bem: _Bem, krav: list, objekter: set) -> tuple[dict, regler.Afstemning]:
     """Ét nyt forsøg med en ny liste: en fil kan være kommet til eller slettet undervejs.
 
     Er en fil stadig 404 i andet forsøg, findes den ikke i Storage, selv om den er listet. Ellers ville én ødelagt
-    post stoppe alle kopier.
+    post stoppe alle kopier. Men står en fil i dumpets storage.objects og slet ikke på listen, er listen afkortet.
     """
     mappe = a / "filer"
     for sidste in (False, True):
@@ -360,14 +383,17 @@ def _filer(m: Miljoe, a: Path, bem: _Bem, krav: list) -> tuple[dict, regler.Afst
             if sidste:
                 raise
             continue
+        udeladt = len(objekter - listet)
         if sidste:
             listet -= borte
         afst = regler.afstem(krav, listet, {n: sha for n, (_, sha, _) in hentet.items()})
         tom = bool(krav) and not hentet
-        if afst.godkendt and not tom:
+        if afst.godkendt and not tom and not udeladt:
             if uden_medie := borte - {(boette, sti) for boette, sti, _ in krav}:
                 bem("LISTET_UDEN_FIL", len(uden_medie))
             return hentet, afst
+    if udeladt:
+        raise Fejl("FILER", f"listen fra Storage mangler {udeladt} af de filer, databasen kender")
     if not afst.godkendt:
         raise Fejl("FILER", f"ikke hentet: {afst.ikke_hentet}, forkert kontrolsum: {afst.forkert_sum}")
     raise Fejl("FILER", "ingen filer i Storage, men databasen har klare medier")
@@ -571,15 +597,20 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     tidligere = list(zip(_kopier(her + der), her + der))
 
     dump = _dump(m, a)
-    antal, medier, varianter = _laes_dump(m, a, dump)
-    krav, stoerrelser, uden_sti = _krav(medier, varianter)
-    hentet, afst = _filer(m, a, bem, krav)
+    antal, medier, varianter, objekter = _laes_dump(m, a, dump)
+    krav, stoerrelser, pr_medie = _krav(medier, varianter)
+    hentet, afst = _filer(m, a, bem, krav, objekter)
     antal["filer"] = len(hentet)
     afviger = sum(b is not None and n in hentet and b != str(hentet[n][2]) for n, b in stoerrelser.items())
     if afviger:
         bem("BYTE_SIZE", afviger)
     rimelig, faldet, forrige = _rimelig(bem, antal, tidligere, nu, ugyldige_her + ugyldige_der)
-    mangler = afst.mangler_i_storage + uden_sti
+    aarsager = [f"{', '.join(faldet)} er faldet mere end 10 %"] if faldet else []
+    mangler = afst.mangler_i_storage + sum(None in filer for filer in pr_medie.values())
+    uden_fil = sum(any(f not in hentet for f in filer) for filer in pr_medie.values())
+    if regler.for_mange_uden_fil(uden_fil, len(pr_medie), forrige):  # også ved den første kopi
+        rimelig = False
+        aarsager.append(f"{uden_fil} af {len(pr_medie)} klare medier mangler en fil")
     if mangler:
         bem("MANGLER_I_STORAGE", mangler)
         foer = forrige.get("mangler_i_storage") if forrige else None
@@ -601,13 +632,15 @@ def _koer(m: Miljoe, nu: datetime, bem: _Bem) -> dict:
     sha, stoerrelse = sha_fil(pakke)
     kvittering = {
         "navn": navn, "tid": nu.isoformat(), "bytes": stoerrelse, "sha256": sha, "antal": antal,
-        "mangler_i_storage": mangler, "rimelig": rimelig,
+        "mangler_i_storage": mangler, "klare_medier": len(pr_medie), "medier_uden_fil": uden_fil, "rimelig": rimelig,
         "godkendt": False,  # kun projektejeren kan godkende en kopi, der ikke er rimelig
         "commit": commit, "format": 1}
     kvittering["segl"] = segl(m.age_noeglefil, kvittering)
     _send_og_kontroller(m, a, fjern, navn, pakke, sha_pakke, indhold, kvittering)
-    if faldet:
-        raise Fejl("FALD", f"{', '.join(faldet)} er faldet mere end 10 %; {navn} er gemt, og intet er slettet")
+    if not rimelig:
+        vis_tal(kvittering, forrige)  # før STOP, så de kan sammenlignes, før kopien godkendes
+    if aarsager:
+        raise Fejl("FALD", f"{' og '.join(aarsager)}; {navn} er gemt, og intet er slettet")
     if rimelig:
         _ryd_op(m, bem, fjern, navn, nu)
     return {**kvittering, "advarsler": bem.koder}

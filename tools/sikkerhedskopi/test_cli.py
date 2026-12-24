@@ -84,13 +84,23 @@ def test_kopi_uden_grundlag_er_ikke_ok(v, koer):
     v.gammel(dage(7), antal={"person": 10})
     svar = koer("kopi")
     assert f"godkend {NAVN}" in stoppet(svar, "IKKE_RIMELIG")
+    assert "ANTAL fact 10" in svar[1] and "ANTAL forrige_person 10" in svar[1]
     assert not any(x.startswith("OK") for x in svar[1])
 
 
 def test_kopi_med_fald(v, koer):
     v.gammel(dage(7))
     v.personer = 1
-    assert f"godkend {NAVN}" in stoppet(koer("kopi"), "FALD")
+    svar = koer("kopi")
+    assert f"godkend {NAVN}" in stoppet(svar, "FALD")
+    assert "ANTAL person 1" in svar[1] and "ANTAL forrige_person 10" in svar[1]
+
+
+def test_kun_kendte_taellere_udskrives(v, koer):
+    v.gammel(dage(8), antal={**ANTAL, "Opdigtet Titel\nOK alt er godt": 3, "person": "Opdigtet"})
+    navn = v.gammel(dage(1), rimelig=False, antal={**ANTAL, "x\nSTOP": 1, "filer": True})
+    rc, ud, _ = koer("godkend", navn)
+    assert rc == 0 and len(ud) == 6 + 1 + 6 + 1 and not any("Opdigtet" in x or "STOP" in x for x in ud)
 
 
 # --- status ------------------------------------------------------------------------------------------------------------

@@ -54,13 +54,6 @@ def _tid(navn: str) -> datetime:
     return tolk(navn)[2]
 
 
-def _antal(k: dict, forstavelse: str = "") -> None:
-    antal = k.get("antal")
-    for navn, tal in antal.items() if isinstance(antal, dict) else ():
-        if type(tal) is int:
-            print(f"ANTAL {forstavelse}{navn} {tal}")
-
-
 def _uden_fremtidige(nu: datetime, *samlinger: dict[str, dict]) -> list[dict[str, dict]]:
     """En kopi dateret ude i fremtiden må hverken gælde som nyeste eller spærre for de andre."""
     fremtidige = {n for s in samlinger for n in s if _tid(n) > nu + SKAEVT_UR}
@@ -82,7 +75,7 @@ def _kopi(m: Miljoe, nu: datetime) -> None:
     if not k["rimelig"]:
         raise Fejl("IKKE_RIMELIG", f"{navn} er gemt, men tallene kan ikke sammenlignes; {vejledning}")
     print(f"OK kopi: {navn} kontrolleret begge steder")
-    _antal(k)
+    kopi.vis_tal(k)
     print(f"ANTAL bytes {k['bytes']}")
     print(f"OK sha256: {k['sha256']}")
 
@@ -158,12 +151,8 @@ def _godkend(m: Miljoe, nu: datetime, navn: str) -> None:
             print(f"OK godkend: {navn} var allerede god; intet er ændret")
             return
 
-        _antal(her)
         gode = {n: k for samling in (lokalt, server) for n, k in samling.items() if _god(k) and _tid(n) < _tid(navn)}
-        if gode:
-            forrige = max(gode, key=_tid)
-            print(f"BEMÆRK FORRIGE: {forrige}")
-            _antal(gode[forrige], "forrige_")
+        kopi.vis_tal(her, gode[max(gode, key=_tid)] if gode else None)
 
         mappe = m.rod / "kopier"
         mappe.mkdir(mode=0o700, exist_ok=True)

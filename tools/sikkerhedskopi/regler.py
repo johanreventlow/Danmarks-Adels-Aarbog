@@ -119,6 +119,15 @@ def afstem(
     )
 
 
+def for_mange_uden_fil(uden_fil: int, klare: int, foer: dict | None) -> bool:
+    """Over 10 % af de klare medier er uden fil, og andelen er steget siden den forrige gode kopi (kvitteringen `foer`)."""
+    if uden_fil * 10 <= klare:
+        return False
+    uden_foer, klare_foer = (foer or {}).get("medier_uden_fil"), (foer or {}).get("klare_medier")
+    kendt = type(uden_foer) is int and type(klare_foer) is int and klare_foer > 0
+    return not kendt or uden_fil * klare_foer > uden_foer * klare
+
+
 def for_stort_fald(foer: dict[str, int], nu: dict[str, int]) -> list[str]:
     """De af person, fact, media og filer, der er faldet mere end 10 %."""
     return [n for n in TALLES_FALD if n in foer and nu[n] * 10 < foer[n] * 9]

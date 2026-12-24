@@ -124,6 +124,10 @@ class Verden:
         dump = "".join(tabel(n, k, r) for n, (k, r) in tabeller.items() if n != self.uden_tabel)
         (self.tmp / "tilstand.json").write_text(json.dumps({"dump": dump, "ur": int(self.ur.timestamp()), **self.t}))
 
+    def flere_klare(self, antal):
+        """Klare medier, der har en fil, så et enkelt manglende ikke er over 10 %."""
+        self.media += [[100 + i, None, "media", "æøå/2.jpg", 10, None, "klar"] for i in range(antal)]
+
     def m(self):
         return miljoe.laes(self.environ)
 
@@ -210,7 +214,8 @@ def test_hel_kopi(v, capfd):
     assert segl == kopi.segl(v.tmp / "age.key", kvittering) and len(segl) == 64
     assert kvittering == {
         "navn": NAVN, "tid": "2026-12-23T20:00:00+00:00", "bytes": len(pakke), "sha256": sha(pakke),
-        "antal": ANTAL, "mangler_i_storage": 0, "rimelig": True, "godkendt": False, "commit": "a" * 40, "format": 1}
+        "antal": ANTAL, "mangler_i_storage": 0, "klare_medier": 2, "medier_uden_fil": 0, "rimelig": True,
+        "godkendt": False, "commit": "a" * 40, "format": 1}
     assert k == {**kvittering, "segl": segl, "advarsler": []}
     assert capfd.readouterr().out == ""
     for mappe in (v.rod, v.kopier, v.server, v.rod / "arbejde"):
@@ -298,6 +303,7 @@ def test_git_mangler(v, monkeypatch):
 
 # --- billeder ----------------------------------------------------------------------------------------------------------
 def test_fil_mangler_i_storage(v, capfd):
+    v.flere_klare(20)
     v.gammel(NU - timedelta(days=7), antal={**ANTAL, "filer": 2})
     del v.boetter["media"]["a b.jpg"]
     k = v.koer()
@@ -307,11 +313,13 @@ def test_fil_mangler_i_storage(v, capfd):
 
 def test_mangler_uaendret_giver_ingen_saerskilt_advarsel(v):
     v.gammel(NU - timedelta(days=7), antal={**ANTAL, "filer": 2}, mangler_i_storage=1)
+    v.flere_klare(20)
     del v.boetter["media"]["a b.jpg"]
     assert v.koer()["advarsler"] == ["MANGLER_I_STORAGE"]
 
 
 def test_klart_medie_uden_sti_taeller_som_manglende(v):
+    v.flere_klare(20)
     v.media.append([4, None, "media", None, None, None, "klar"])
     assert v.koer()["mangler_i_storage"] == 1
 
@@ -362,6 +370,7 @@ def test_listen_hentes_igen_ved_nyt_forsoeg(v, monkeypatch):
 
 
 def test_listet_men_404_paa_klart_medie(v):
+    v.flere_klare(20)
     v.kun_i_listen = ["a b.jpg"]  # listet, men væk
     del v.boetter["media"]["a b.jpg"]
     v.gammel(NU - timedelta(days=7), antal={**ANTAL, "filer": 2})
@@ -403,9 +412,90 @@ def test_kladde_kraever_ikke_fil(v):
 def test_medie_paa_variant(v):
     v.boetter = {"media": {"æøå/2.jpg": FILER["æøå/2.jpg"]}, "arkiv": {n: FILER[n] for n in ("a b.jpg", "thumb/1.jpg")}}
     v.media[0][2] = "arkiv"
+    v.flere_klare(20)
     assert v.koer()["mangler_i_storage"] == 0
     v.boetter["media"]["thumb/1.jpg"] = v.boetter["arkiv"].pop("thumb/1.jpg")
     assert v.koer(NU + timedelta(days=1))["mangler_i_storage"] == 1
+
+
+def uden_fil(v, antal):
+    """Så mange klare medier, hvis fil ikke findes."""
+    v.media += [[200 + i, None, "media", f"vaek-{i}.jpg", 1, None, "klar"] for i in range(antal)]
+
+
+@pytest.mark.parametrize("flere, ok", [(7, True), (6, False)])  # 1 af 10 og 1 af 9
+def test_foerste_kopi_med_mange_medier_uden_fil(v, capfd, flere, ok):
+    uden_fil(v, 1)
+    v.flere_klare(flere)
+    if ok:
+        k = v.koer()
+        assert k["rimelig"] and (k["klare_medier"], k["medier_uden_fil"]) == (10, 1)
+        return
+    f = v.fejl("FALD")
+    assert "1 af 9 klare medier" in f.tekst and NAVN in f.tekst and "vaek" not in f.tekst + capfd.readouterr().out
+    for mappe in (v.kopier, v.server):
+        assert json.loads((mappe / (NAVN + ".json")).read_text())["rimelig"] is False and (mappe / NAVN).exists()
+
+
+def test_medier_uden_fil_stopper_ogsaa_naar_der_er_en_forrige(v):
+    v.gammel(NU - timedelta(days=200))
+    v.gammel(NU - timedelta(days=7), klare_medier=2, medier_uden_fil=0)
+    uden_fil(v, 1)
+    v.fejl("FALD")  # og intet_tabt: den 200 dage gamle er ikke slettet
+
+
+def test_et_medie_uden_sin_lille_udgave_er_uden_fil(v):
+    del v.boetter["media"]["thumb/1.jpg"]
+    assert "1 af 2 klare medier" in v.fejl("FALD").tekst
+
+
+@pytest.mark.parametrize("foer, ok", [
+    ({"klare_medier": 4, "medier_uden_fil": 2}, True), ({"klare_medier": 40, "medier_uden_fil": 20}, True),
+    ({"klare_medier": 100, "medier_uden_fil": 49}, False), ({}, False), ({"klare_medier": 0, "medier_uden_fil": 0}, False),
+    ({"klare_medier": True, "medier_uden_fil": True}, False), ({"klare_medier": "4", "medier_uden_fil": "2"}, False)])
+def test_et_godkendt_niveau_stopper_ikke_hver_uge(v, foer, ok):
+    v.gammel(NU - timedelta(days=7), rimelig=False, godkendt=True, **foer)
+    uden_fil(v, 2)  # 2 af 4
+    if ok:
+        assert v.koer()["rimelig"]
+    else:
+        v.fejl("FALD")
+
+
+def test_afkortet_liste_fra_storage(v):
+    """Listen siger, at den er færdig, men databasen kender flere filer."""
+    v.gammel(NU - timedelta(days=7))
+    v.objekter = [("media", n) for n in [*FILER, "udeladt.jpg"]]
+    f = v.fejl("FILER")
+    assert "mangler 1 " in f.tekst and v.lister == 2 and "udeladt" not in str(f)
+    assert NAVN not in v.navne(v.kopier) + v.navne(v.server)
+
+
+def test_en_fil_der_er_kommet_til_efter_dumpet(v):
+    v.objekter = [("media", "a b.jpg")]
+    assert v.koer()["antal"]["filer"] == 3 and v.lister == 1
+
+
+def test_afkortet_liste_lykkes_i_andet_forsoeg(v, monkeypatch):
+    rigtig, kald = storage.list_filer, []
+
+    def liste(m, boette):
+        kald.append(1)
+        return rigtig(m, boette)[:None if len(kald) > 1 else 1]
+    monkeypatch.setattr(storage, "list_filer", liste)
+    assert v.koer()["antal"]["filer"] == 3 and len(kald) == 2
+
+
+def test_en_boette_der_mangler_paa_listen(v):
+    v.objekter = [("media", "a b.jpg"), ("skjult", "1.jpg"), ("skjult", "2.jpg")]
+    assert "mangler 2 " in v.fejl("FILER").tekst
+
+
+def test_i_dumpet_og_listet_men_404(v):
+    """En ødelagt post i Storage stopper stadig ikke kopierne."""
+    v.kun_i_listen = ["borte.jpg"]
+    v.objekter = [("media", n) for n in [*FILER, "borte.jpg"]]
+    assert v.koer()["advarsler"] == ["LISTET_UDEN_FIL"]
 
 
 # --- klar-tjek: alt stopper, før pg_dump er kaldt --------------------------------------------------------------------------
@@ -535,7 +625,8 @@ def test_dump_fejler(v, t):
     v.fejl("DUMP")
 
 
-@pytest.mark.parametrize("tabel_", ["public.person", "public.media_variant", "auth.users", "public.change_event"])
+@pytest.mark.parametrize("tabel_", ["public.person", "public.media_variant", "auth.users", "public.change_event",
+                                    "storage.objects"])
 def test_en_manglende_tabel_er_ikke_nul_raekker(v, tabel_):
     v.uden_tabel = tabel_
     v.fejl("DUMP")
@@ -624,13 +715,15 @@ def test_pakkens_filer_kontrolleres_hver_for_sig(v, monkeypatch):
 
 
 # --- rimelighed --------------------------------------------------------------------------------------------------------
-def test_halvtom_base(v):
+def test_halvtom_base(v, capfd):
     v.personer = 100
     gammel = v.gammel(NU - timedelta(days=7), antal={**ANTAL, "person": 100})
     meget_gammel = v.gammel(NU - timedelta(days=300))
     v.personer = 50
     f = v.fejl("FALD")
     assert "person" in f.tekst and NAVN in f.tekst
+    ud = capfd.readouterr().out.splitlines()
+    assert f"BEMÆRK FORRIGE: {gammel}" in ud and {"ANTAL person 50", "ANTAL forrige_person 100"} <= set(ud)
     for mappe in (v.kopier, v.server):
         assert {NAVN, gammel, meget_gammel} <= set(v.navne(mappe))
         k = json.loads((mappe / (NAVN + ".json")).read_text())
@@ -653,11 +746,13 @@ def test_godkendt_kopi_er_det_nye_grundlag(v):
 
 @pytest.mark.parametrize("antal", [{"person": 10}, {**ANTAL, "filer": "3"}, {**ANTAL, "fact": True}, [1],
                                    {**ANTAL, "media": -1}])
-def test_manglende_grundlag(v, antal):
+def test_manglende_grundlag(v, capfd, antal):
     v.gammel(NU - timedelta(days=200))
     v.gammel(NU - timedelta(days=7), antal=antal)
     k = v.koer()
     assert k["rimelig"] is False and k["advarsler"] == ["GRUNDLAG_MANGLER"]
+    ud = capfd.readouterr().out.splitlines()
+    assert "ANTAL person 10" in ud and f"BEMÆRK FORRIGE: {navn_for(NU - timedelta(days=7))}" in ud
     v.intet_tabt()
 
 
