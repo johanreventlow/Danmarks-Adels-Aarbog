@@ -14,9 +14,9 @@ Design: [fast sikkerhedskopi](../superpowers/specs/2026-12-23-fast-sikkerhedskop
 - **Seglet** kan kun laves med din age-nøgle og dækker hele kvitteringen. Har nogen på serveren byttet en kopi ud eller rettet i en
   kvittering, passer det ikke, og værktøjet bruger ikke kopien. En kopi uden rigtigt segl kan ikke pakkes ud med værktøjet.
 - **To steder:** på din Mac i `~/.private/sikkerhedskopi/kopier/` og på serveren i undermappen `sikkerhedskopi/` i din SFTP-mappe.
-- **Hvor længe:** den nyeste gode kopi i hver af de seneste 8 uger og den første i hver af de seneste 6 måneder. Intet ældre end et
-  halvt år (183 dage), men **den nyeste gode kopi slettes aldrig**. Tager du flere kopier i samme uge, fjernes de mellemste
-  igen. Det er meningen.
+- **Hvor længe:** alle gode kopier i 30 dage, så kopien fra lige før en ændring stadig findes, hvis fejlen først opdages senere. Derefter
+  den nyeste i hver af de seneste 8 uger og den første i hver af de seneste 6 måneder. Intet ældre end et halvt år (183 dage), men
+  **den nyeste gode kopi slettes aldrig**.
 - **Hvornår der slettes:** kun lige efter en ny, god kopi. Fejler kopierne, bliver de gamle liggende.
 
 ## Før den første kopi

@@ -944,10 +944,10 @@ def test_oprydningen_roerer_ikke_pakker_med_forfalsket_kvittering(v, capfd):
 
 def test_forfalsket_nyere_kopi_goer_ikke_de_gamle_overfloedige(v, capfd):
     """Uden seglet ville den forfalskede være ugens nyeste og den ægte fra samme uge blive slettet på serveren."""
-    aegte = v.gammel(NU - timedelta(days=8))
-    foerste = v.gammel(NU - timedelta(days=20))
-    v.gammel(NU - timedelta(days=7, hours=1), steder="s", rimelig=False)
-    forfalsk(v.server, navn_for(NU - timedelta(days=7, hours=1)), rimelig=True)
+    aegte = v.gammel(NU - timedelta(days=36))  # over 30 dage, så kun ugens nyeste beholdes
+    foerste = v.gammel(NU - timedelta(days=48))
+    v.gammel(NU - timedelta(days=35, hours=1), steder="s", rimelig=False)
+    forfalsk(v.server, navn_for(NU - timedelta(days=35, hours=1)), rimelig=True)
     assert v.koer()["rimelig"] and "SLETTET" not in capfd.readouterr().out
     assert all((m / n).exists() for m in (v.kopier, v.server) for n in (aegte, foerste))
 

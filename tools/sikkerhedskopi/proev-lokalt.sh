@@ -3,7 +3,6 @@
 # Aldrig mod prod, en server ude på nettet eller brugerens nøgler og mapper. Fra repo-roden:
 #   bash tools/sikkerhedskopi/proev-lokalt.sh
 # Kræver macOS, age, PostgreSQL 17 og en lokal superbruger over unix-socket. Kører ikke i CI.
-# Køres den hen over søndag midnat UTC (ugeskift), kan sletteregel-tjekket (SLETTET) stoppe den med en falsk fejl; kør den igen.
 # Alt ligger i en ny mktemp-mappe. To baser, sk_test_<tilfældigt>_a og _b, oprettes og fjernes igen; andre baser røres ikke.
 set -euo pipefail
 umask 077
@@ -294,13 +293,31 @@ rm "$T/langsom"
 [ -n "$(find "$T/rod/arbejde" -name db.dump)" ] || stop "der lå ingen klartekst efter kill -9, så prøven viser intet"
 hel "$k1" "$s1"; hel "$k2" "$s2"
 ok "efter kill -9 ligger der klartekst, og begge kopier er hele"
+# En opdigtet kopi på 200 dage begge steder, så der er noget at slette.
+gammel=$(/opt/homebrew/bin/python3 -I -B - "$REPO/tools/sikkerhedskopi" "$T/age.key" "$LOKAL" "$FJERN" "$k2" <<'PY'
+import json, shutil, sys
+from datetime import datetime, timedelta
+from pathlib import Path
+kode, noegle, lokal, fjern, navn = sys.argv[1:]
+sys.path.insert(0, kode)
+import kopi
+k = json.loads((Path(lokal) / (navn + ".json")).read_bytes())
+tid = datetime.fromisoformat(k["tid"]) - timedelta(days=200)
+k.update(navn=kopi.kopi_navn(tid), tid=tid.isoformat())
+k["segl"] = kopi.segl(Path(noegle), k)
+for mappe in (Path(lokal), Path(fjern)):
+    shutil.copyfile(mappe / navn, mappe / k["navn"])
+    (mappe / (k["navn"] + ".json")).write_bytes(kopi.kvittering_tekst(k))
+print(k["navn"])
+PY
+)
 sk 0 'SLETTET server: 1' kopi
 k3=$(navn_i); s3=$(sha "$LOKAL/$k3")
 ingen_klartekst
-# Sletteregel: ugens nyeste og månedens første beholdes, så den midterste af tre kopier fra samme dag fjernes.
+# Sletteregel: kun kopien på 200 dage fjernes; alle under 30 dage bliver, også flere fra samme dag.
 grep -qx 'SLETTET lokalt: 1' "$UD" || stop "den lokale oprydning skete ikke"
-hel "$k1" "$s1"; hel "$k3" "$s3"
-[ ! -e "$LOKAL/$k2" ] && [ ! -e "$FJERN/$k2" ] || stop "den midterste kopi ligger der stadig"
+hel "$k1" "$s1"; hel "$k2" "$s2"; hel "$k3" "$s3"
+[ ! -e "$LOKAL/$gammel" ] && [ ! -e "$FJERN/$gammel" ] || stop "kopien på 200 dage ligger der stadig"
 diff <(ls -A "$LOKAL") <(ls -A "$FJERN") || stop "der ligger forskellige filer de to steder"
 ok "næste kørsel ryddede klarteksten væk og beholdt de kopier, reglen siger"
 

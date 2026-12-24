@@ -71,7 +71,8 @@ Time Machine, så de ikke forlader maskinen ukrypteret efter et strømsvigt.
 
 ### Hvor længe gemmes kopier
 
-- Den nyeste kontrollerede kopi i hver af de seneste 8 kalenderuger og den første i hver af de seneste 6 måneder. Intet ældre end 183 dage. Tages der flere kopier i samme uge,
+- Alle gode kopier i 30 dage (projektejeren 24/12), så kopien fra lige før en prod-ændring ikke fjernes af den næste i samme uge.
+- Derefter den nyeste kontrollerede kopi i hver af de seneste 8 kalenderuger og den første i hver af de seneste 6 måneder. Intet ældre end 183 dage. Tages der flere kopier i samme uge,
   tæller de som én, så en travl uge ikke skubber de andre ud.
 - Der ryddes kun op efter en kontrolleret og rimelig ny kopi, kun i filer med scriptets eget navnemønster **og** en kvittering, og aldrig i den nyeste. Scriptets egne
   midlertidige filer på serveren ryddes efter 2 dage. Ville reglen fjerne den nye kopi eller den sidste gode, stoppes der, og intet slettes.

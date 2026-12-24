@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 MAKS_ALDER = timedelta(days=183)
+ALLE_I = timedelta(days=30)  # så en kopi fra lige før en prod-ændring ikke fjernes af den næste
 UGER = 8
 MAANEDER = 6
 TALLES_FALD = ("person", "fact", "media", "filer")
@@ -73,7 +74,7 @@ def _maaned(tid: datetime) -> int:
 def vaelg_sletning(kopier: list[Kopi], nu: datetime) -> set[str]:
     """Navnene på de kopier, der må slettes.
 
-    Beholdes: den nyeste gode, den nyeste gode i hver af de 8 seneste uger og den første gode i hver af de
+    Beholdes: alle gode i 30 dage, den nyeste gode, den nyeste gode i hver af de 8 seneste uger og den første gode i hver af de
     6 seneste måneder (den igangværende tæller med). Intet over 183 dage beholdes ud over den nyeste gode.
     Kopier, der ikke er gode, røres først efter 183 dage. Uden en god kopi under 183 dage slettes intet.
     Kopier dateret efter `nu` (skævt ur) tæller ikke med og slettes aldrig.
@@ -91,7 +92,7 @@ def vaelg_sletning(kopier: list[Kopi], nu: datetime) -> set[str]:
             pr_uge[_uge(k.tid)] = k.navn  # den nyeste vinder
         if _maaned(nu) - _maaned(k.tid) < MAANEDER:
             pr_maaned.setdefault(_maaned(k.tid), k.navn)  # den første vinder
-    behold = {gode[-1].navn, *pr_uge.values(), *pr_maaned.values()}
+    behold = {gode[-1].navn, *pr_uge.values(), *pr_maaned.values(), *(k.navn for k in unge if nu - k.tid <= ALLE_I)}
 
     return {
         k.navn for k in kopier

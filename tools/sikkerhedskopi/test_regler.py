@@ -62,17 +62,26 @@ def test_beholder_uger_og_maaneder():
 
 
 def test_travl_uge_skubber_ikke_andre_uger_ud():
-    travl = [Kopi(f"2026-12-21-{t:02d}", datetime(2026, 12, 21, t, tzinfo=UTC), True) for t in range(12)]
-    tidligere = [kopi((NU - timedelta(weeks=i)).date().isoformat()) for i in range(1, 8)]
-    tilbage = tilbage_efter(travl + tidligere)
+    travl = [Kopi(f"2026-11-16-{t:02d}", datetime(2026, 11, 16, t, tzinfo=UTC), True) for t in range(12)]
+    andre = [k for k in ugentlige(8) if ugenummer(k.navn) != ugenummer("2026-11-16")]
+    tilbage = tilbage_efter(travl + andre)
     assert seneste_uger(NU, 8) <= uger(tilbage)
-    assert {n for n in tilbage if n.startswith("2026-12-21")} == {"2026-12-21-11"}  # ugens nyeste
+    assert {n for n in tilbage if n.startswith("2026-11-16")} == {"2026-11-16-11"}  # ugens nyeste
 
 
 def test_aarsskifte():
     assert len(uger({"2026-12-30", "2027-01-02"})) == 1  # 2026-W53
     kopier = [kopi("2026-12-02"), kopi("2026-12-30"), kopi("2027-01-02")]
-    assert vaelg_sletning(kopier, datetime(2027, 1, 3, 12, tzinfo=UTC)) == {"2026-12-30"}
+    assert vaelg_sletning(kopier, datetime(2027, 2, 10, 12, tzinfo=UTC)) == {"2026-12-30"}
+
+
+def test_alle_gode_beholdes_i_30_dage():
+    # Ellers ville kopien fra lige før en prod-ændring forsvinde ved næste kopi i samme uge.
+    foerste = kopi("2026-11-02")  # månedens første
+    graense = Kopi("paa-graensen", NU - timedelta(days=30), True)
+    over = Kopi("over", NU - timedelta(days=30, seconds=1), True)
+    samme_dag = [Kopi(f"t{t}", NU - timedelta(hours=t), True) for t in range(5)]
+    assert vaelg_sletning([foerste, over, graense, *samme_dag], NU) == {"over"}
 
 
 def test_maaneder_taeller_den_igangvaerende_med():
