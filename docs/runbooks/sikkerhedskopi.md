@@ -229,12 +229,11 @@ Terminal-vindue. Vejledningen gælder en Mac med Apple-chip (scriptet bruger pro
 
 ```bash
 brew install git postgresql@17 age python
-brew link postgresql@17
-brew services start postgresql@17
-ls /opt/homebrew/bin/python3 /opt/homebrew/bin/psql /opt/homebrew/bin/pg_restore /opt/homebrew/bin/age
+ls /opt/homebrew/bin/python3 /opt/homebrew/bin/age /opt/homebrew/opt/postgresql@17/bin/initdb /opt/homebrew/opt/postgresql@17/bin/pg_restore
 ```
 
-Den sidste linje skal vise alle fire filer. Hent derefter repoet fra GitHub (`git clone` med adressen fra repoets side), og gå ind i
+Den sidste linje skal vise alle fire filer. Der skal ikke startes nogen Postgres-tjeneste. (Skal den nye Mac også tage kopier, så
+kør desuden `brew link postgresql@17`.) Hent derefter repoet fra GitHub (`git clone` med adressen fra repoets side), og gå ind i
 mappen med `cd`.
 
 **2. Læg nøgler og indstillinger på plads.** Kun dig selv må kunne læse dem.
@@ -288,90 +287,73 @@ zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOM
 `BEMÆRK KUN_SERVERENS_KVITTERING: 1` er ventet på en ny Mac: det er serverens egen oplysning om filen, der er brugt, og derfor
 sha256-sammenligningen i trin 4.
 
-**6. Gendan** efter næste afsnit fra trin 2. På en ny Mac mangler de lokale roller; trin 2 opretter dem.
+**6. Gendan** efter næste afsnit fra trin 2.
 
 ## Gendan i en lokal database
 
 Til når noget er slettet eller ødelagt, og til at bevise, at kopien virker. Prod røres ikke. (Gendannelse til et helt nyt
 Supabase-projekt får sin egen vejledning.) Brug samme Terminal-vindue hele vejen.
 
+Databasen oprettes som en **engangsdatabase inde i udpakningsmappen**, ikke i Mac'ens almindelige Postgres. Mappen er allerede
+undtaget fra Time Machine, og database, logfil og alle mellemfiler forsvinder, når mappen slettes. **Gør det samme dag** (trin 6).
+
 **1. Pak ud** (se `udpak` ovenfor) i `"$HOME/daa-udpak"`.
 
-**2. Sørg for, at du kun taler med Mac'ens egen database.**
+**2. Start engangsdatabasen.** Ryd først indstillinger, der kunne pege et andet sted hen:
 
 ```bash
 for v in $(env | grep -o '^PG[A-Z0-9_]*'); do unset $v; done
-psql -X -d postgres -Atc 'SELECT inet_server_addr() IS NULL'
+U="$HOME/daa-udpak"
+B=/opt/homebrew/opt/postgresql@17/bin
+P=54329
+tmutil isexcluded "$U"
 ```
 
-Der skal stå `t`. Står der andet, så stop her.
+Der skal stå `[Excluded]`. Ellers stop. Start så databasen. Den kan kun nås gennem en fil i mappen (ikke over nettet), og den skriver
+ingen data i sin log:
 
 ```bash
-psql -X -d postgres -Atc "SELECT count(*) FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','postgres')"
+"$B/initdb" -D "$U/klynge" -U postgres -E UTF8 --locale=C --auth=trust > "$U/initdb.log"
+LC_ALL=C "$B/pg_ctl" -D "$U/klynge" -l "$U/postgres.log" -w start -o "-k '$U' -p $P -c listen_addresses='' -c unix_socket_permissions=0700 -c log_min_messages=panic -c log_min_error_statement=panic -c log_statement=none -c log_min_duration_statement=-1 -c log_min_duration_sample=-1 -c log_duration=off -c log_transaction_sample_rate=0 -c log_parameter_max_length_on_error=0"
 ```
 
-Der skal stå `4`. Står der mindre (fx på en ny Mac), så opret dem, der mangler, og tæl igen. Rollerne kan ikke logge ind, og
-roller, der findes i forvejen, ændres ikke:
+Kontrollér, før der kommer data i:
 
 ```bash
-for r in anon authenticated service_role postgres; do
-  if [ -z "$(psql -X -d postgres -Atc "SELECT 1 FROM pg_roles WHERE rolname = '$r'")" ]; then
-    psql -X -d postgres -c "CREATE ROLE $r NOLOGIN"
-  fi
+"$B/psql" -X -h "$U" -p $P -U postgres -d postgres -Atc "SELECT inet_server_addr() IS NULL"
+"$B/psql" -X -h "$U" -p $P -U postgres -d postgres -Atc "SHOW data_directory"
+"$B/psql" -X -h "$U" -p $P -U postgres -d postgres -Atc "SELECT current_setting('log_min_messages') || current_setting('log_min_error_statement') || current_setting('log_statement')"
+```
+
+Der skal stå `t`, en mappe, der ender på `daa-udpak/klynge`, og `panicpanicnone`. Står der andet, så gå til trin 6.
+
+**3. Opret roller og en tom database.** Rollerne findes kun i engangsdatabasen.
+
+```bash
+for r in anon authenticated service_role; do
+  "$B/psql" -X -q -h "$U" -p $P -U postgres -d postgres -c "CREATE ROLE $r NOLOGIN"
 done
+"$B/createdb" -h "$U" -p $P -U postgres daa_gendan
 ```
 
-**3. Slå den automatiske sikkerhedskopiering fra, før der oprettes noget.** Den gendannede database ligger ukrypteret i Postgres'
-egen mappe, og den mappe er **ikke** undtaget fra Time Machine. Se først, om den er slået til:
+**4. Læg data ind.**
 
 ```bash
-defaults read /Library/Preferences/com.apple.TimeMachine AutoBackup
-```
-
-`1` betyder til; `0` eller en fejl om, at værdien ikke findes, betyder fra (spring så videre, og slå den ikke til bagefter). Står der
-`1`, så giv først Terminal fuld diskadgang (Systemindstillinger > Anonymitet & sikkerhed > Fuld diskadgang, og åbn Terminal igen),
-og kør:
-
-```bash
-sudo tmutil disable
-defaults read /Library/Preferences/com.apple.TimeMachine AutoBackup
-```
-
-Der skal nu stå `0`. Bruger du andre programmer til sikkerhedskopi af hele Mac'en, så sæt dem også på pause. **Slet databasen samme
-dag** (trin 7), og slå først derefter til igen.
-
-**4. Opret en tom database, og slå logningen fra på den, før der kommer data i.** Ellers kan en fejlbesked skrive persondata i
-Postgres' log.
-
-```bash
-createdb daa_gendan
-for g in log_min_messages=panic log_min_error_statement=panic log_statement=none log_min_duration_statement=-1 \
-         log_min_duration_sample=-1 log_duration=off log_transaction_sample_rate=0 log_parameter_max_length_on_error=0; do
-  psql -X -q -d postgres -c "ALTER DATABASE daa_gendan SET ${g%%=*} = '${g#*=}'"
-done
-psql -X -d daa_gendan -Atc "SELECT current_setting('log_min_messages') || current_setting('log_min_error_statement') || current_setting('log_statement')"
-```
-
-Der skal stå `panicpanicnone`. Ellers stop.
-
-**5. Læg data ind.**
-
-```bash
-LC_ALL=C pg_restore --no-owner -d daa_gendan "$HOME/daa-udpak/db.dump" 2> "$HOME/daa-udpak/restore.fejl.txt"; echo "slutkode $?"
-grep -cE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' "$HOME/daa-udpak/restore.fejl.txt"
+LC_ALL=C "$B/pg_restore" -h "$U" -p $P -U postgres --no-owner -d daa_gendan "$U/db.dump" 2> "$U/restore.fejl.txt"; echo "slutkode $?"
+grep -cE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' "$U/restore.fejl.txt"
 ```
 
 En kopi fra Supabase giver normalt nogle fejl i Supabases egne dele. Det er i orden, når begge gælder: slutkoden er `0`, eller den er
 `1` og sidste linje i fejlfilen begynder med `pg_restore: warning: errors ignored on restore:`; og det andet tal er `0`. Ellers er
 gendannelsen ikke hel. Fejlfilen kan rumme persondata: send den ikke til nogen, heller ikke til Claude.
 
-**6. Sammenlign antallene.**
+**5. Sammenlign antallene.**
 
 ```bash
-psql -X -d daa_gendan -At -F ' ' -c "SELECT 'person', count(*) FROM public.person UNION ALL SELECT 'fact', count(*) FROM public.fact
+"$B/psql" -X -h "$U" -p $P -U postgres -d daa_gendan -At -F ' ' -c "SELECT 'person', count(*) FROM public.person UNION ALL SELECT 'fact', count(*) FROM public.fact
   UNION ALL SELECT 'media', count(*) FROM public.media UNION ALL SELECT 'konti', count(*) FROM auth.users
   UNION ALL SELECT 'change_set', count(*) FROM public.change_set UNION ALL SELECT 'change_event', count(*) FROM public.change_event"
-find "$HOME/daa-udpak/filer" -type f | wc -l
+find "$U/filer" -type f | wc -l
 ```
 
 Tallene skal være de samme som `ANTAL`-linjerne fra `kopi` (det sidste tal er `filer`). Første gang sammenlignes de også med prod: kør
@@ -389,19 +371,20 @@ for nr, f in json.load(open(sys.argv[1], encoding="utf-8"))["filer"].items():
 
 Listen kan rumme navne på personer; send den ikke videre.
 
-**7. Ryd op, samme dag.** Alt det her rummer data om nulevende.
+**6. Ryd op, samme dag.** Alt i mappen rummer data om nulevende. Stop først databasen. Blokken virker også i et nyt vindue.
 
 ```bash
-dropdb daa_gendan
-rm -rf "$HOME/daa-udpak"
-rm -f "$HOME/kvittering.json"
+U="$HOME/daa-udpak"
+B=/opt/homebrew/opt/postgresql@17/bin
+"$B/pg_ctl" -D "$U/klynge" -m fast -w stop
+"$B/pg_ctl" -D "$U/klynge" status
 ```
 
-Stod der `1` i trin 3, så slå sikkerhedskopieringen til igen, og se, at der står `1`:
+Der skal stå `pg_ctl: no server running`. Først derefter slettes mappen:
 
 ```bash
-sudo tmutil enable
-defaults read /Library/Preferences/com.apple.TimeMachine AutoBackup
+rm -rf "$HOME/daa-udpak"
+rm -f "$HOME/kvittering.json"
 ```
 
 ## Den første kopi
