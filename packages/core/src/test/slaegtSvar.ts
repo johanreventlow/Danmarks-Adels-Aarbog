@@ -1,7 +1,7 @@
 // Svarene fra public_slaegt_personer og public_slaegt_familier, beregnet af en tests egne tabeller, så testene går samme vej som læseren.
-// slaegtSamlet.test.ts holder reglerne op mod facitfilen fra den rigtige database. Uden import af web- eller core-kode, så browserprøverne også
-// kan bruge den.
-import type { FamilierSvar, PersonerSvar } from '../data/slaegtSamlet';
+// slaegtSamlet.test.ts (web) holder reglerne op mod facitfilen fra den rigtige database. Fælles for web og mobil; importerer kun typer, så
+// browserprøverne også kan bruge den.
+import type { FamilierSvar, PersonerSvar } from '../slaegtSamlet';
 
 type Raekke = Record<string, unknown>;
 const PERSON = ['id', 'visning_navn', 'visning_fuldt_navn', 'visning_foedt', 'visning_doed', 'visning_floruit', 'visning_titel', 'koen', 'privat', 'levende'];

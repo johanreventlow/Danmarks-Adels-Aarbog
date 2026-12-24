@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform, Text } from 'react-native';
-import { useStore } from '../../store/useStore';
+import { SKAL_OPDATERES, useStore } from '../../store/useStore';
 import { LoadGate } from '../LoadGate';
 
 let mockOpsat = true;
@@ -107,6 +107,14 @@ test('uden data og uden kopi: besked, årsag og »Prøv igen« i stedet for indh
   fireEvent.press(screen.getAllByRole('button', { name: 'Prøv igen' })[0]);
   expect(load).toHaveBeenCalledTimes(1);
   sig.mockRestore();
+});
+
+test('er appen for gammel til databasen, siger skærmen det i stedet for at bede læseren tjekke nettet (#622)', () => {
+  useStore.setState({ status: 'error', source: null, error: SKAL_OPDATERES });
+  render(<LoadGate><Text>A</Text></LoadGate>);
+  expect(screen.getAllByText('Appen skal opdateres.')).toHaveLength(1);
+  expect(screen.queryByText(/forbindelse til internettet/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Prøv igen' })).toBeOnTheScreen();
 });
 
 test('et byg uden databaseadresse siger det og har ingen »Prøv igen«', () => {

@@ -2,13 +2,23 @@
 
 ## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
 
-Databaseændring: blokken `redaktion-etape2`. Den skal i prod, før hjemmesiden får den nye kode.
+Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-current-state.md).
 
 - På den samlede personside i redaktionen kan et embede tilføjes med kilde og bogens ordlyd, rettes, når bogen er læst forkert, og fjernes, når
   redaktionen selv har tilføjet det. Bogens embeder kan rettes, men ikke fjernes, og det, der stod før rettelsen, kan ses.
 - Ejerforhold til godser kan rettes samme sted.
 - Rettes en oplysning, som redaktionen selv har skrevet, afløser den nye den gamle, medmindre den er skrevet som bogens ord. Alt kan fortrydes.
 - »+ Tilføj hverv« i den gamle visning kræver nu kilde og vises kun for redaktionen. På telefonen er den erstattet af »Tilføjes på web med kilde«.
+
+## 2026-12-24 — Mobilappen henter hele slægten i to kald (#622 trin 4, del C, mobil)
+
+- Appen bruger de samme to kald som hjemmesiden, og aflæsningen er fælles (`@daa/core`). Den viser det samme som før.
+- Kildehenvisninger og forsidens datoer hentes samtidig i stedet for på stribe. I alt er slægten klar efter 3,0 s mod 4,2 s og 75 kald mod 98 (målt som
+  gæst fra en computer; telefonens egen regnetid er ikke med).
+- Fødenavne, adelsnavne, skilsmisser og henvisninger kommer nu sammen med slægten. Fejler hentningen, viser appen den lokale kopi eller »Prøv igen«
+  i stedet for en slægt, der mangler dem.
+- Kan databasen ikke længere svare en gammel udgave af appen, slettes den lokale kopi, og appen skriver »Appen skal opdateres«. Ellers kunne en
+  person, der siden er blevet skjult, blive stående i kopien i op til 30 dage.
 
 ## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
 
