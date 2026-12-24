@@ -16,7 +16,7 @@ DO $test$
 DECLARE r record; v_ok boolean;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('doedsregel_version','2',true),('doedsregel_version','1',false),('doedsregel_version','3',false),('doedsregel_version','"2"',false),
+    ('doedsregel_version','1',false),('doedsregel_version','3',false),('doedsregel_version','"2"',false),
     ('doedsregel_version','2.0',false),('doedsregel_version','null',false),
     ('kan_leve','true',true),('kan_leve','false',false),('kan_leve','"true"',false),('kan_leve','null',false),
     ('forslag_ophav','"menneske"',true),('forslag_ophav','"model"',false),('forslag_ophav','true',false),('forslag_ophav','null',false),
@@ -26,8 +26,13 @@ BEGIN
     v_ok:=private.validate_reimport_writer_config(pg_temp.kl_config(jsonb_build_object(r.noegle,r.vaerdi::jsonb)));
     PERFORM pg_temp.kl_tjek(format('%s=%s',r.noegle,r.vaerdi),v_ok IS NOT DISTINCT FROM r.gyldig);
   END LOOP;
+  -- Version 2 tror på et dødsfaktum alene, så den kræver, at krydstjekket (eller et menneske) står bag oplysningen.
+  PERFORM pg_temp.kl_tjek('version_2_kraever_kontrollen',NOT private.validate_reimport_writer_config(pg_temp.kl_config('{"doedsregel_version":2}'))
+    AND NOT private.validate_reimport_writer_config(pg_temp.kl_config('{"doedsregel_version":2,"kan_leve":true,"mor_af_overskrift":true}'))
+    AND private.validate_reimport_writer_config(pg_temp.kl_config('{"doedsregel_version":2,"uafklarede_forslag":true}'))
+    AND private.validate_reimport_writer_config(pg_temp.kl_config('{"doedsregel_version":2,"forslag_ophav":"menneske"}')));
   PERFORM pg_temp.kl_tjek('version_2_kraever_graense',
-    NOT private.validate_reimport_writer_config(pg_temp.kl_config('{"doedsregel_version":2}')-'doedsgraense'));
+    NOT private.validate_reimport_writer_config(pg_temp.kl_config('{"doedsregel_version":2,"uafklarede_forslag":true}')-'doedsgraense'));
   PERFORM pg_temp.kl_tjek('alle_valg_sammen',private.validate_reimport_writer_config(pg_temp.kl_config(
     '{"doedsregel_version":2,"kan_leve":true,"forslag_ophav":"menneske","uafklarede_forslag":true,"mor_af_overskrift":true}')));
   PERFORM pg_temp.kl_tjek('gammel_profil_uaendret',private.validate_reimport_writer_config(pg_temp.kl_config('{}')));
@@ -103,7 +108,7 @@ BEGIN
   s:=pg_temp.kl_scenarie(1,'[{"key":"kl-a","interps":[["person.birth","f. 1790"],["person.death","† 1850"]],"gate":"ny_person"}]');
   PERFORM pg_temp.kl_opret(s,'kl-a','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
   -- Med valget: samme post oprettes, og S5, S6 og identitetskernen bruger samme version.
-  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2}');
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"uafklarede_forslag":true}');
   v_v2cfg:=(pg_temp.rygrad_profil()).writer_config;
   s:=pg_temp.kl_scenarie(2,'[{"key":"kl-a","interps":[["person.birth","f. 1790"],["person.death","† 1850"]],"gate":"ny_person"},
     {"key":"kl-b","interps":[["person.birth","f. 1790"],["person.birth","f. 1810","unresolved"]],"gate":"ny_person"},
@@ -153,10 +158,10 @@ BEGIN
   s:=pg_temp.kl_scenarie(1,v_poster,'{"kl-l":"kan_leve"}');
   PERFORM pg_temp.kl_opret(s,'kl-l','kan_leve','PERSON_FROM_PERSONA_PAYLOAD_UGYLDIG');
   -- Et andet nyt valg er ikke nok: så lukker godkendelsen formen og afviser svaret.
-  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2}');
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"uafklarede_forslag":true}');
   s:=pg_temp.kl_scenarie(2,v_poster,'{"kl-l":"kan_leve"}','IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
 
-  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"kan_leve":true}');
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"uafklarede_forslag":true,"kan_leve":true}');
   s:=pg_temp.kl_scenarie(3,v_poster||pg_temp.ag_extra(),'{"kl-l":"kan_leve","kl-d":"kan_leve","kl-f":"forkert","ag-s#1":"kan_leve"}');
   v_id:=pg_temp.kl_opret(s,'kl-l','kan_leve');
   PERFORM pg_temp.kl_tjek('oprettes_levende_og_privat',(SELECT levende AND privat AND staged FROM public.person WHERE id=v_id));
@@ -192,7 +197,7 @@ BEGIN;
 DO $test$
 DECLARE s jsonb;
 BEGIN
-  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"kan_leve":true}');
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"uafklarede_forslag":true,"kan_leve":true}');
   s:=pg_temp.kl_scenarie(4,'[{"key":"kl-lk","text":"Kim Kappa, f. 1950.","interps":[["person.birth","f. 1950"]],"gate":"klynge_eget"},
     {"key":"kl-l","text":"Ole Timmerdug, f. 1700. g. m. Kim Kappa, f. 1700.","klausuler":["Ole Timmerdug, f. 1700.","g. m. Kim Kappa, f. 1700."],
      "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
@@ -260,12 +265,15 @@ BEGIN
 
   PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"uafklarede_forslag":true}');
   s:=pg_temp.pf_scenarie(2,0,false,v_poster);
-  PERFORM pg_temp.op_koer(s,'kl-a','{"uafklaret":false}','REIMPORT_WRITER_INTERPRETATION_PROPOSAL_INVALID');
+  PERFORM pg_temp.op_koer(s,'kl-a','{"uafklaret":"nej"}','REIMPORT_WRITER_INTERPRETATION_PROPOSAL_INVALID');
+  -- Uden krydstjekkets svar skrives en dødsoplysning slet ikke: den ville ellers tælle som bevis.
+  PERFORM pg_temp.op_koer(s,'kl-a','{}','REIMPORT_WRITER_INTERPRETATION_PROPOSAL_INVALID');
+  RAISE NOTICE 'OK doedsoplysning_uden_krydstjek_afvises';
   SELECT * INTO i FROM pg_temp.op_koer(s,'kl-a','{"uafklaret":true}');
   PERFORM pg_temp.kl_tjek('uafklaret_har_afgoerelsesspor',(i.status,i.method,i.decision_evidence)=('unresolved','model','{"regel":"livskrydstjek-v1"}'::jsonb)
     AND i.decided_by='11000000-0000-0000-0000-00000000ca03' AND btrim(i.decided_by_name)<>'' AND i.decided_at IS NOT NULL);
-  SELECT * INTO i FROM pg_temp.op_koer(s,'kl-b','{}');
-  PERFORM pg_temp.kl_tjek('uden_maerket_er_det_et_forslag',i.status='proposed');
+  SELECT * INTO i FROM pg_temp.op_koer(s,'kl-b','{"uafklaret":false}');
+  PERFORM pg_temp.kl_tjek('bekraeftet_er_et_almindeligt_forslag',i.status='proposed');
   PERFORM pg_temp.rygrad_godkend((s->>'import')::uuid,'op-godkend-2',jsonb_set(s->'payload','{s3_manifester}',
     (s#>'{payload,s3_manifester}')||(SELECT jsonb_agg(manifest) FROM op_s3 WHERE import=(s->>'import')::uuid)));
   PERFORM pg_temp.kl_opret(s,'kl-a','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
@@ -309,7 +317,7 @@ BEGIN
   PERFORM pg_temp.kl_tjek('uden_profilvalg_ruller_tilbage',v_f<>'OK' AND (SELECT status FROM private.creation_import WHERE id=v_imp)='skrevet');
   RAISE NOTICE 'OK fejlen uden profilvalg er %',v_f;
 
-  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"kan_leve":true}');
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"uafklarede_forslag":true,"kan_leve":true}');
   -- Med valget, men uden nogen levende: kvitteringen har præcis de gamle felter.
   s:=pg_temp.akl_scenarie(2,false); v_imp:=(s->>'import')::uuid;
   UPDATE public.person SET levende=true WHERE id=(s->>'a')::bigint;

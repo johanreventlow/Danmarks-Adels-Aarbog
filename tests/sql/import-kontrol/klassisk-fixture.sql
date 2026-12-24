@@ -1,9 +1,9 @@
 -- Opdigtet profil og hjælpere til testene af databaseudkastet for ældre udgaver (test-ny-udgave-klassisk.sql).
 -- Kræver rygrad-fixture.sql først. Alle navne er opdigtede.
 
--- Rygradsprofilens indstillinger med de nye valg oveni.
+-- Fixturens grundprofil med de nye valg oveni. Slås op ved navn, så et tidligere kl_brug_profil ikke smitter af.
 CREATE FUNCTION pg_temp.kl_config(p_valg jsonb) RETURNS jsonb LANGUAGE sql AS $$
-  SELECT p.writer_config||p_valg FROM pg_temp.rygrad_profil() p
+  SELECT writer_config||p_valg FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id='rygrad-relation-v1'
 $$;
 CREATE FUNCTION pg_temp.kl_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN

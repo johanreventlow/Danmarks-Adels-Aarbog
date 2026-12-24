@@ -19,7 +19,8 @@ END $ret$;
 
 -- ===== Profilvalg =====================================================================================================
 -- doedsregel_version (D1), kan_leve (D2), forslag_ophav og uafklarede_forslag (D4), mor_af_overskrift (D5). Hver nøgle har
--- én gyldig værdi; den gamle adfærd vælges ved at udelade nøglen, så en profil aldrig kan sige det samme på to måder.
+-- én gyldig værdi; den gamle adfærd vælges ved at udelade nøglen, så en profil aldrig kan sige det samme på to måder. Dødsregel 2 tror på et
+-- dødsfaktum alene og kan derfor kun vælges, når krydstjekket (uafklarede_forslag) eller et menneske (forslag_ophav) står bag oplysningen.
 SELECT pg_temp.ret('private.validate_reimport_writer_config(jsonb)',
 $q$'persona_key_prefix','doedsgraense']))$q$,
 $q$'persona_key_prefix','doedsgraense','doedsregel_version','kan_leve','forslag_ophav','uafklarede_forslag','mor_af_overskrift']))$q$);
@@ -27,7 +28,8 @@ SELECT pg_temp.ret('private.validate_reimport_writer_config(jsonb)',
 $q$    AND jsonb_typeof(p_writer_config->'rendition_metadata')='object'
 $q$,
 $q$    AND (NOT p_writer_config ? 'doedsregel_version'
-         OR (p_writer_config->'doedsregel_version'='2'::jsonb AND p_writer_config->>'doedsregel_version'='2' AND p_writer_config ? 'doedsgraense'))
+         OR (p_writer_config->'doedsregel_version'='2'::jsonb AND p_writer_config->>'doedsregel_version'='2' AND p_writer_config ? 'doedsgraense'
+             AND p_writer_config ?| ARRAY['uafklarede_forslag','forslag_ophav']))
     AND (NOT p_writer_config ? 'kan_leve' OR p_writer_config->'kan_leve'='true'::jsonb)
     AND (NOT p_writer_config ? 'forslag_ophav' OR p_writer_config->'forslag_ophav'='"menneske"'::jsonb)
     AND (NOT p_writer_config ? 'uafklarede_forslag' OR p_writer_config->'uafklarede_forslag'='true'::jsonb)
@@ -187,12 +189,16 @@ $q$);
 
 -- ===== D4 Forslagets ophav ============================================================================================
 -- forslag_ophav: poster, et menneske har tastet ind, mærkes som menneskets læsning. uafklarede_forslag: et forslag, krydstjekket af liv og
--- død ikke kan bekræfte, skrives som uafklaret og tæller derfor aldrig som dødsbevis.
+-- død ikke kan bekræfte, skrives som uafklaret og tæller derfor aldrig som dødsbevis. Fødsel, død og begravelse skal have krydstjekkets svar
+-- (uafklaret true eller false); mangler det, afvises posten.
 SELECT pg_temp.ret('private.write_interpretation_proposal(uuid,text,jsonb)',
 $q$    IF jsonb_typeof(v_claim)<>'object' OR (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(v_claim) k)
 $q$,
-$q$    IF jsonb_typeof(v_claim)<>'object' OR (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(
-         CASE WHEN v_claim->'uafklaret'='true'::jsonb AND v_profile.writer_config ? 'uafklarede_forslag' THEN v_claim-'uafklaret' ELSE v_claim END) k)
+$q$    IF jsonb_typeof(v_claim)<>'object'
+       OR (v_profile.writer_config ? 'uafklarede_forslag' AND v_claim->>'persona_role'='principal'
+           AND v_claim->>'predicate' IN ('person.birth','person.death','person.burial') AND NOT v_claim ? 'uafklaret')
+       OR (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(
+         CASE WHEN jsonb_typeof(v_claim->'uafklaret')='boolean' AND v_profile.writer_config ? 'uafklarede_forslag' THEN v_claim-'uafklaret' ELSE v_claim END) k)
 $q$);
 SELECT pg_temp.ret('private.write_interpretation_proposal(uuid,text,jsonb)',
 $q$      derivation_kind,confidence,status,method,model_version,prompt_version,extraction_run_id)
@@ -208,7 +214,7 @@ $q$      derivation_kind,confidence,status,method,model_version,prompt_version,e
       CASE WHEN o.uafklaret THEN (SELECT coalesce(nullif(btrim(pr.navn),''),nullif(btrim(pr.email),''),pr.id::text) FROM public.profiles pr WHERE pr.id=v_batch.principal_id) END,
       CASE WHEN o.uafklaret THEN clock_timestamp() END,
       CASE WHEN o.uafklaret THEN '{"regel":"livskrydstjek-v1"}'::jsonb ELSE '{}'::jsonb END
-    FROM (SELECT v_profile.writer_config ? 'forslag_ophav' AS menneske,v_claim ? 'uafklaret' AS uafklaret) o
+    FROM (SELECT v_profile.writer_config ? 'forslag_ophav' AS menneske,coalesce(v_claim->'uafklaret'='true'::jsonb,false) AS uafklaret) o
 $q$);
 
 -- ===== D3 Aktivering med en levende person ============================================================================
