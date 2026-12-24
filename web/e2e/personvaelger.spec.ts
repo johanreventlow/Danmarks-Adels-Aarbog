@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { slaegtRpc } from './fixtures';
 
 // »Er vi i familie?« (#820, PR A): alle med samme navn kan vælges med mus og tastatur, et tomt svar påstår ikke, at personen
 // mangler i Aarbogen, og et »ca.« foran et dødsår skjuler ikke et slægtsbånd. Alle personer er opdigtede.
@@ -16,7 +17,8 @@ const FAMILIE = [
 async function aabn(page: Page, sti: string) {
   await page.route('**/rest/v1/**', (route) => {
     const tabel = new URL(route.request().url()).pathname.split('/rest/v1/')[1];
-    const body = tabel === 'person' ? PERSONER : tabel === 'family_member' ? FAMILIE : tabel === 'rpc/narrative_record_contract_version' ? 2 : [];
+    const body = tabel === 'person' ? PERSONER : tabel === 'family_member' ? FAMILIE : tabel === 'rpc/narrative_record_contract_version' ? 2
+      : slaegtRpc(tabel, { person: PERSONER, family_member: FAMILIE }) ?? [];
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
   await page.goto(sti);

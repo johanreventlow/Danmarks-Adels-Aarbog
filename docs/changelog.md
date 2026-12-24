@@ -6,6 +6,13 @@ Lister på over 1.000 rækker hentes i sider. 16 opslag på hjemmesiden og ét p
 eller stå to gange uden besked. Det gælder godser og ejere, billeder, linjernes våben, sammenlægning af billeder og redaktionens majoratliste.
 Reviewet målte 795 ejerforhold, så ingen ejer mangler af den grund i dag. En test i `@daa/core` gennemgår nu alle opslag, der hentes i sider.
 
+## 2026-12-24 — »Er vi i familie?« og søgningen er hurtigere klar (#622 trin 4, del C, web)
+
+- Hjemmesiden henter hele slægten i to kald i stedet for side for side fra tabellerne. »Er vi i familie?« bruger 9 kald mod 32 og er klar efter
+  3,4 s mod 4,0 s på en telefon med langsomt net; søgningen 12 mod 35 kald. Siderne viser det samme som før.
+- Er databasen presset, prøves der igen, og derefter kommer fejlskærmen med »Prøv igen«. Kun hvis databasen ikke har de to funktioner, bruges
+  tabellerne som før (`slaegtTabeller.ts`). Den reserve fjernes 30 dage efter udgivelsen.
+
 ## 2026-12-24 — Databasen kan give hele slægten i to kald (#622 trin 4, del C)
 
 - To nye funktioner, `public_slaegt_personer()` og `public_slaegt_familier()`, giver de rækker, som »Er vi i familie?«, søgningen og stamtræet i dag
