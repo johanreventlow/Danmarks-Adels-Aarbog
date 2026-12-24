@@ -661,8 +661,12 @@ class Importstart:
 
     def fortryd(self) -> None:
         t = self.tilstand()
-        st = t["import"] and t["import"]["status"]
-        krav(st in ("delvist skrevet", "skrevet", "skjult igen"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; en publiceret import skal først skjules, og en fortrudt kan ikke fortrydes igen")
+        st, intet = t["import"] and t["import"]["status"], {"personer": 0, "biografier": 0, "slægter": 0}
+        if st == "fortrudt":   # fx en forbindelse, der røg, efter at databasen havde skrevet
+            self.efterkontrol("fortryd", t, intet)
+            print("OK fortryd: er allerede sket; importen er fortrudt, og der er ikke skrevet noget igen")
+            return
+        krav(st in ("delvist skrevet", "skrevet", "skjult igen"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; en publiceret import skal først skjules")
         self.analyser(tilbage=True)
         p = self.preview()
         krav(p["afvigelser"] == 0, "IMPSTART_FORTRYD_AFVIGELSE", f"{p['afvigelser']} rækker er ændret eller brugt af andre siden importen ({p['grunde']}); intet er fortrudt")
@@ -672,6 +676,7 @@ class Importstart:
         self.r("fortryd", *self.apply_arg(fil, p["preview_sha256"], tilbage=True), "--apply", "--authorization", json.dumps(self.udsted("fortryd", fil, p["preview_sha256"])))
         t = self.tilstand()
         krav(t["import"]["status"] == "fortrudt", "IMPSTART_FORTRYD_STATUS", "importen er ikke fortrudt")
+        self.efterkontrol("fortryd", t, intet)
         print("OK fortryd: importen er fortrudt. Det, der bliver tilbage, står i runbookens §8.7")
         self.vis_basen(t)
 
@@ -701,9 +706,13 @@ class Importstart:
         foer, efter, klasse = OVERGANGE[navn]
         udgiv, t = navn == "udgiv", self.tilstand()
         st = t["import"] and t["import"]["status"]
-        krav(st in foer, "IMPSTART_STATUS", f"importen har status {st}; {navn} kræver {' eller '.join(foer)}. Intet er ændret")
+        krav(st in (*foer, efter), "IMPSTART_STATUS", f"importen har status {st}; {navn} kræver {' eller '.join(foer)}. Intet er ændret")
         n = {"personer": t["skriv"].get("INSERT person", 0), "biografier": t["skriv"].get("INSERT narrative", 0), "slægter": t["skriv"].get("INSERT slaegt", 0)}
         intet = dict.fromkeys(n, 0)
+        if st == efter:   # fx en forbindelse, der røg, efter at databasen havde skrevet: kontrollér, og skriv ikke igen
+            self.efterkontrol(navn, t, n if udgiv else intet)
+            print(f"OK {navn}: er allerede sket; importens status er {st}, og der er ikke skrevet noget igen")
+            return
         if udgiv:
             krav(self.faerdige() == list(GRUPPER), "IMPSTART_RAEKKEFOELGE", "importens trin er ikke alle færdige; intet er udgivet")
             if st == "skrevet":
@@ -730,11 +739,15 @@ class Importstart:
         self.r(f"{navn}-skriv", *self.apply_arg(fil, preview, tilbage=not udgiv), "--apply", "--authorization", json.dumps(self.udsted(navn, fil, preview)))
         t = self.tilstand()
         krav(t["import"]["status"] == efter, "IMPSTART_STATUS", f"importen har status {t['import']['status']}, ventede {efter}")
-        for kode, tekst in self.afvigelser(t, n if udgiv else intet):
-            krav(not udgiv and kode != "IMPSTART_SYNLIGHED", kode, f"{tekst}. {'Kør skjul' if udgiv else 'Noget er stadig synligt'}; se {RUNBOOK}")
-            self.advar(f"{kode}: {tekst}. Importen er skjult")
+        self.efterkontrol(navn, t, n if udgiv else intet)
         print(f"OK {navn}: importens status er {efter}; {hvad}")
         self.vis_basen(t)
+
+    def efterkontrol(self, navn: str, t: dict, ventet: dict) -> None:
+        """Hvad kan læserne se nu? Efter udgiv standser enhver afvigelse; efter skjul og fortryd kun, at noget stadig er synligt."""
+        for kode, tekst in self.afvigelser(t, ventet):
+            krav(navn != "udgiv" and kode != "IMPSTART_SYNLIGHED", kode, f"{tekst}. {'Kør skjul' if navn == 'udgiv' else 'Noget er stadig synligt'}; se {RUNBOOK}")
+            self.advar(f"{kode}: {tekst}. Importen er {t['import']['status']}")
 
     def roerte_biografier(self) -> None:
         """Serveren skjuler ikke, når en af importens biografier er udgivet på ny, eller personen er ændret (fx til levende). Personerne skrives i den private mappe."""

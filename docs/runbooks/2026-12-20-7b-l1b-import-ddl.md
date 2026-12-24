@@ -657,7 +657,7 @@ den, der gemmer i Redaktionen, i værste fald vente.
 
 | Kode | Hvad er sket | Hvad gør du |
 |---|---|---|
-| `IMPSTART_AFBRUDT`, mistet forbindelse, lukket vindue, computeren sov | Kun hele kædetrin bliver skrevet; et halvt rulles tilbage af databasen | Kør `--status`, og derefter samme trin igen. Det, der er skrevet, skrives ikke to gange |
+| `IMPSTART_AFBRUDT`, mistet forbindelse, lukket vindue, computeren sov | Kun hele kædetrin bliver skrevet; et halvt rulles tilbage af databasen | Kør `--status`, og derefter samme trin igen. Det, der er skrevet, skrives ikke to gange. Det gælder også `udgiv`, `skjul` og `fortryd`: er det allerede sket, kontrolleres kun, hvad læserne kan se, og linjen siger `er allerede sket` |
 | `BEMÆRK svaret er noteret` | Der gik mere end 2 minutter, før du svarede. Kontrollerne køres igen, og så skrives der uden et nyt spørgsmål | Intet; vent |
 | `IMPSTART_NEJ`, `IMPSTART_INGEN_TERMINAL` | Der blev ikke svaret ja ved en terminal | Intet er skrevet. Kør trinnet igen, når du vil |
 | `IMPSTART_ANTAL_AFVIGER`, `IMPSTART_IMPORTEN_BRYDER_REGEL` | Importen vil skrive eller har skrevet noget andet end i kopiprøven | Stop. Vis linjerne. Importen kan fortrydes |

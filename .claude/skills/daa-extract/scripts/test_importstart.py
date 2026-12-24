@@ -390,11 +390,28 @@ def test_skjul_tager_udgivelsen_tilbage(udgivelse):
     assert ("import_hide", {"status_foer": "publiceret", "overgang_nr": 1}) in a.kald and a.kald[-1] == "skjul-skriv"
 
 
-@pytest.mark.parametrize("navn,st", [("udgiv", "delvist skrevet"), ("udgiv", "publiceret"), ("udgiv", "fortrudt"), ("skjul", "skrevet"), ("skjul", "skjult igen")])
+@pytest.mark.parametrize("navn,st", [("udgiv", "delvist skrevet"), ("udgiv", "fortrudt"), ("skjul", "skrevet"), ("skjul", "fortrudt")])
 def test_udgivelse_fra_forkert_status_afvises(udgivelse, navn, st):
     a = udgivelse(st, None)
     stop("IMPSTART_STATUS", a.overgang, navn)
     assert a.kald == []
+
+
+@pytest.mark.parametrize("navn, st, synlig", [("udgiv", "publiceret", SYNLIG), ("skjul", "skjult igen", {}), ("fortryd", "fortrudt", {})])
+def test_samme_kommando_igen_efter_en_afbrydelse_kontrollerer_og_skriver_intet(udgivelse, capsys, navn, st, synlig):
+    """Forbindelsen kan ryge, efter at databasen har skrevet, men før scriptet har set det."""
+    def koer(**over):
+        a = udgivelse(st, None, maal="prod", **{**synlig, **over})
+        a.fortryd() if navn == "fortryd" else a.overgang(navn)
+        assert a.kald == []
+    koer()
+    assert f"OK {navn}: er allerede sket" in capsys.readouterr().out
+    stop("IMPSTART_SYNLIGHED", koer, importens_synlige=1)
+    if navn == "udgiv":
+        stop("IMPSTART_IMPORTEN_BRYDER_REGEL", koer, importens_levende=1)
+    else:
+        koer(importens_levende=1)
+        assert "BEMÆRK IMPSTART_IMPORTEN_BRYDER_REGEL" in capsys.readouterr().err
 
 
 def test_kun_vejen_tilbage_faar_en_laengere_tidsgraense(tmp_path):
