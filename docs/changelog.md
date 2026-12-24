@@ -12,6 +12,12 @@
   besiddelserne og personsiden hentes først, når læseren nærmer sig dem; våbensiden henter 1,0 MB mod 1,45, når den åbnes.
 - Besiddelsens tekst og billeder hentes igen, når læseren logger ind eller ud på siden. Før blev de stående fra den tidligere læser.
 
+## 2026-12-24 — Præsenslister kan læses, kobles og sammenlignes (#883)
+
+Seks præsenslister for Reventlow (1997-2014) er læst, delt op og holdt op mod hinanden og mod stamtavlen 2018-20. Alle 114 personer blev genfundet, og
+96 % af datoerne stemmer. Syv forskelle venter på projektejeren. Der er tre nye værktøjer i `/daa-presens`. Intet er importeret, og databasen er ikke
+ændret: importvejen kan endnu ikke skrive om nulevende.
+
 ## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
 
 Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-historik.md).
