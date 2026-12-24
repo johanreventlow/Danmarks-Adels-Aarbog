@@ -115,11 +115,11 @@ type RawEstateGodsRel = { subjekt_id: number; objekt_id: number; rolle: string |
 // afgørelse 29/11), så besiddelsessiderne siger fejlen og kan prøve igen.
 export async function fetchEstates(): Promise<EstatesData> {
   const [estates, rels, godsRels] = await Promise.all([
-    getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags')),
+    getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags').order('id')),
     getAll<{ subjekt_id: number; objekt_id: number }>(() => supabase.from('relation').select('subjekt_id,objekt_id')
-      .eq('objekt_type', 'estate').eq('subjekt_type', 'person').in('rolle', [...BESIDDELSE_ROLLER])),
+      .eq('objekt_type', 'estate').eq('subjekt_type', 'person').in('rolle', [...BESIDDELSE_ROLLER]).order('id')),
     getAll<RawEstateGodsRel>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle,periode_raw')
-      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under'])),
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under']).order('id')),
   ]);
   const ejere: Record<string, Set<string>> = {};
   rels.forEach((r) => { (ejere[String(r.objekt_id)] ??= new Set()).add(String(r.subjekt_id)); });
@@ -149,7 +149,7 @@ export async function fetchEstateOwners(estateId: string, model: Model | null): 
   const canon = (id: string) => model?.canonicalIdById?.[id] ?? id;
   const rows = await getAll<RawEstateRel>(() =>
     supabase.from('relation').select('subjekt_id,objekt_id,rolle,periode_raw')
-      .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').in('rolle', [...BESIDDELSE_ROLLER]));
+      .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').in('rolle', [...BESIDDELSE_ROLLER]).order('id'));
   return rows.map((r) => ({ personId: canon(String(r.subjekt_id)), periode: r.periode_raw ?? '' }));
 }
 

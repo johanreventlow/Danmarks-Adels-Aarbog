@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
+
+Lister på over 1.000 rækker hentes i sider. 17 opslag på hjemmesiden og ét på telefonen havde ingen entydig rækkefølge, så en række kunne mangle
+eller stå to gange uden besked. Det gælder godser og ejere, billeder, linjernes våben, sammenlægning af billeder og redaktionens majoratliste.
+Reviewet målte 795 ejerforhold, så ingen ejer mangler af den grund i dag. En test i `@daa/core` gennemgår nu alle opslag, der hentes i sider.
+
 ## 2026-12-24 — Databasen kan give hele slægten i to kald (#622 trin 4, del C)
 
 - To nye funktioner, `public_slaegt_personer()` og `public_slaegt_familier()`, giver de rækker, som »Er vi i familie?«, søgningen og stamtræet i dag
