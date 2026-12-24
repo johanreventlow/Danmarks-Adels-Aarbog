@@ -355,3 +355,27 @@ def test_konfidens_paa_en_fravalgt_vielse_er_en_modstrid():
     for d in ({"art": "aegteskab", "noegle": VIELSE, "vaerdi": {"valg": "disposition", "grund": "nn"}}, {"art": "hovedpost", "noegle": "I-1", "vaerdi": {"grund": "ikke_oprettet"}}):
         with pytest.raises(ric.KaedeFejl, match="KAEDE_SVAR_MODSIGES"):
             r.tjek_modsigelser(data, [d])
+
+
+def test_boern_uden_mor_trods_overskrift_taelles_en_gang():
+    def aeg(ordinal, nummer, valg="familie"):
+        return {"ordinal": ordinal, "valg": valg, "bogens_nummer": nummer, "navn": None}
+
+    def familie(ordinal, vielser):
+        born = [{"record_key": rk, "overskrift": o and {"observation_id": OBS, "nummer": o, "navn": None}} for rk, o in (("b/1", 1), ("b/2", 2), ("b/3", 3), ("b/4", None))]
+        return {"dependency_class": "family_create", "grundlag": {"record_key": "a/1", "ordinal": ordinal, "aegteskaber": vielser, "born": born}}
+    to = [aeg(1, 1), aeg(2, 2)]
+    assert ric.boern_uden_mor([familie(o, to) for o in (0, 1, 2)]) == 1                      # kun barnet under et tredje ægteskab
+    nej = [aeg(1, 1), aeg(2, 2, "disposition")]
+    assert ric.boern_uden_mor([familie(o, nej) for o in (0, 1, 2)]) == 2                     # og barnet i den fravalgte vielse
+
+
+def test_boern_uden_mor_staar_i_rapporten_kun_med_profilvalget(monkeypatch):
+    monkeypatch.setitem(bim.PAYLOAD_BYGGERE, "family_create", lambda e, a, p: None)
+    e = {"dependency_class": "family_create", "grundlag": {"record_key": "a/1", "ordinal": 0, "aegteskaber": [], "born": [
+        {"record_key": "b/1", "overskrift": {"observation_id": OBS, "nummer": 1, "navn": None}}]}}
+    for valg, ventet in ((VALG, {"s8-familie": {"family_create": {"barn_uden_mor_trods_overskrift": 1}}}), ({}, {})):
+        r = object.__new__(ric._Rygrad)
+        r.kp, r.sprunget = {"valg": valg}, {}
+        r.familie_efter_udfald([e])
+        assert r.sprunget == ventet and all(ric._sprunget_gyldig(v) for v in r.sprunget.values())

@@ -1472,6 +1472,16 @@ def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     return {"opgaver": sorted((o for led, o in mangler.items() if led not in faerdige), key=lambda o: (o["barn"], o["foraelder"])), "uens_klausuler": sorted(uens)}
 
 
+def boern_uden_mor(elementer: list) -> int:
+    """Børn, bogen sætter under et nummereret ægteskab, men som ender i en familie uden moren (ukendt nummer, to mulige vielser eller et »nej« til
+    vielsen). Kun ældre udgaver har overskrifter; tallet står i rapporten, så et menneske ser det, før familierne fryses."""
+    import klassiske_regler   # sen import: modulet bruger build_import_manifest
+    fundet = {(e["grundlag"]["record_key"], b["record_key"]) for e in elementer if e["dependency_class"] == "family_create"
+              for b in e["grundlag"]["born"] if (b.get("overskrift") or {}).get("nummer") is not None
+              and klassiske_regler.barn_ordinal(e["grundlag"]["aegteskaber"], b["overskrift"]["nummer"], b["overskrift"]["navn"]) == 0}
+    return len(fundet)
+
+
 def aegteskab_opgaver(tillaeg: dict, doedsgrundlag: list, gate: "dict | None" = None) -> list:
     """De ægteskaber i tillægget, hvis hovedperson findes i databasen i forvejen: importen kan ikke skrive familien, uanset svaret om ægtefællen. Kun
     antallet pr. post ({art: aegteskab_mangler, post, antal}); et ægteskab, der allerede står i databasen, skal redaktøren blot springe over.
@@ -1822,6 +1832,8 @@ class _Rygrad:
                 g = e["grundlag"]
                 ud = bygger(e, None, self.kp)
                 skrives[(g["record_key"], g["ordinal"])] = ud is not None and "kort" not in ud
+        if "mor_af_overskrift" in self.kp.get("valg", {}) and (uden_mor := boern_uden_mor(elementer)):
+            self.sprunget.setdefault("s8-familie", {}).setdefault("family_create", {})["barn_uden_mor_trods_overskrift"] = uden_mor
         ref = {bim.family_create_element_id(rk, o): ok for (rk, o), ok in skrives.items()}
         ud_elementer = []
         for e in elementer:
