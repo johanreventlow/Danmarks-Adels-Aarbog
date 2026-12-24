@@ -43,22 +43,27 @@ slettes, før en nyere er kontrolleret; scriptet skriver i prod.
 ### En kopi, trin for trin
 
 1. **Klar?** Scriptets egne rester fra en afbrudt kørsel ryddes. Mindst 2 GB fri disk, nøglen passer til den offentlige nøgle, serveren svarer, og både database og
-   `SUPABASE_URL` er det rigtige projekt. Er nettet ikke klar efter vågeblus, prøves der igen i nogle minutter. En lås sikrer, at kun én kørsel er i gang.
+   `SUPABASE_URL` er det rigtige projekt. Er nettet ikke klar efter vågeblus, prøves der igen i nogle minutter, men ikke ved afvist login, certifikat eller ukendt server. Afviger Mac'ens ur over 5 minutter fra
+   databasens, stoppes der, for uret bestemmer, hvad der slettes. En lås sikrer, at kun én kørsel er i gang.
 2. **Database:** `pg_dump -Fc` gennem Session pooler på port 5432 med `sslmode=verify-full`, så det også
    kontrolleres, at det er Supabase i den anden ende ([Supabase](https://supabase.com/docs/guides/platform/ssl-enforcement)). Dumpet er ét samlet øjebliksbillede og kan tages, mens siden er i brug.
-3. **Billeder:** alle filer i alle bøtter hentes med læsekald til Storage.
+3. **Billeder:** alle filer i alle bøtter hentes med læsekald til Storage. Hver fil i dumpets `storage.objects` skal stå på listen fra
+   Storage, ellers er listen afkortet, og kopien er ikke godkendt.
 4. **Passer de sammen?** Medier med status `klar` og deres små udgaver skal have en fil, og en kontrolsum i `media` skal passe.
    - *Kunne ikke hentes*, eller forkert kontrolsum: ét nyt forsøg, derefter er kopien ikke godkendt.
    - *Findes heller ikke i Storage:* kopien godkendes med en advarsel og et antal. Ellers ville én ødelagt post stoppe alle kopier.
    - Ufærdige uploads (`kladde`, `fejlet`) og filer uden medie tælles kun.
 5. **Er den rimelig?** Hele dumpet læses igennem (`pg_restore -f /dev/null`). Antal personer, fakta, medier og filer sammenlignes med forrige kopi. Er et af dem faldet
-   mere end 10 %, beholdes kopien, der gives besked, og intet slettes, før projektejeren har set på det.
+   mere end 10 %, beholdes kopien, der gives besked, og intet slettes, før projektejeren har set på det. Det samme gælder, også ved den
+   første kopi, når over 10 % af de klare medier mangler en fil, medmindre andelen ikke er steget siden den forrige gode kopi. Begge kopiers
+   tal vises, før projektejeren bliver bedt om at godkende.
 6. **Pak og kryptér:** dump, billeder og en indholdsliste (kontrolsummer, antal, størrelse, commit på main) samles i én fil og krypteres med `age` til projektejerens
    offentlige nøgle.
 7. **Send** til SFTP-serveren under et midlertidigt navn.
 8. **Hent tilbage**, sammenlign byte for byte, lås op, og kontrollér listen. Først nu får filen sit rigtige navn og er **kontrolleret**.
 9. **Kvittering** ved siden af filen på serveren og i den lokale log: dato, størrelse, antal og kontrolsum. Ingen navne, stier eller id'er. Så kan man se, hvilke kopier der er
-   gode, også når Mac'en er væk.
+   gode, også når Mac'en er væk. Hele kvitteringen har et segl (HMAC-SHA256 med en nøgle afledt af age-nøglen). En kvittering uden rigtigt segl
+   er ugyldig overalt, så en fremmed med adgang til serveren hverken kan bytte en kopi ud, skjule et fald eller få noget slettet.
 10. **Ryd op:** ukrypterede mellemfiler slettes altid, også efter en fejl. Derefter gamle kopier efter reglen nedenfor.
 
 Kopien ligger krypteret to steder: på serveren og i `~/.private/sikkerhedskopi/`. Mapper har rettigheden 700 og filer 600. Mellemfilerne ligger i en mappe, der er undtaget fra
@@ -69,7 +74,7 @@ Time Machine, så de ikke forlader maskinen ukrypteret efter et strømsvigt.
 - Den nyeste kontrollerede kopi i hver af de seneste 8 kalenderuger og den første i hver af de seneste 6 måneder. Intet ældre end 183 dage. Tages der flere kopier i samme uge,
   tæller de som én, så en travl uge ikke skubber de andre ud.
 - Der ryddes kun op efter en kontrolleret og rimelig ny kopi, kun i filer med scriptets eget navnemønster **og** en kvittering, og aldrig i den nyeste. Scriptets egne
-  midlertidige filer på serveren ryddes efter 2 dage.
+  midlertidige filer på serveren ryddes efter 2 dage. Ville reglen fjerne den nye kopi eller den sidste gode, stoppes der, og intet slettes.
 - Lykkes ingen kopier i lang tid, slettes de gamle altså ikke. Det daglige tjek siger til, når en kopi er over 183 dage.
 
 Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendelsen af den. Den rører aldrig andre filer.

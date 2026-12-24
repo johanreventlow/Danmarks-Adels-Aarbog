@@ -10,7 +10,9 @@ Design: [fast sikkerhedskopi](../superpowers/specs/2026-12-23-fast-sikkerhedskop
 - **Med:** hele databasen (også login-konti) og alle billedfiler. Appens indstillinger hos Supabase og Vercel er ikke med, og det er
   koden heller ikke (den ligger i git).
 - **Krypteret:** hver kopi er én fil, `daa-kopi-<dato>T<klokkeslæt>Z.tar.age` (tidspunktet er i UTC). Ved siden af ligger en
-  kvittering (`.json`) med antal, størrelse og sha256 (filens »fingeraftryk«). Kvitteringen rummer ingen navne.
+  kvittering (`.json`) med antal, størrelse, sha256 (filens »fingeraftryk«) og et **segl**. Kvitteringen rummer ingen navne.
+- **Seglet** kan kun laves med din age-nøgle og dækker hele kvitteringen. Har nogen på serveren byttet en kopi ud eller rettet i en
+  kvittering, passer det ikke, og værktøjet bruger ikke kopien. En kopi uden rigtigt segl kan ikke pakkes ud med værktøjet.
 - **To steder:** på din Mac i `~/.private/sikkerhedskopi/kopier/` og på serveren i undermappen `sikkerhedskopi/` i din SFTP-mappe.
 - **Hvor længe:** den nyeste gode kopi i hver af de seneste 8 uger og den første i hver af de seneste 6 måneder. Intet ældre end et
   halvt år (183 dage), men **den nyeste gode kopi slettes aldrig**. Tager du flere kopier i samme uge, fjernes de mellemste
@@ -43,6 +45,10 @@ Notér gerne også serverens fingeraftryk, så du kan kontrollere det ved først
    køre automatisk.
 5. Python 3.11 eller nyere, PostgreSQL 17 og `age` fra Homebrew.
 6. Mindst 2 GB fri disk.
+7. Mac'ens ur er rigtigt (Systemindstillinger, »Indstil dato og tid automatisk«). Uret bestemmer, hvilke gamle kopier der slettes.
+
+**Kun én Mac må tage kopier.** To Mac'er kan komme til at skrive oven i hinanden på serveren. Skifter du Mac, så hold op med at tage
+kopier på den gamle, før den nye begynder. `udpak` må gerne køres fra en anden Mac.
 
 ## De fem kommandoer
 
@@ -69,6 +75,8 @@ ANTAL bytes <tal>
 OK sha256: <64 tegn>
 ```
 
+Ved den første kopi er der intet at sammenligne med: hold selv tallene op mod prod.
+
 Den kan være stille længe. Luk ikke vinduet. »Kontrolleret« betyder, at filen er hentet tilbage fra serveren, låst op og
 sammenlignet med det, der blev sendt. Der kan stå `BEMÆRK`-linjer over `OK`, og `SLETTET lokalt: <tal>` / `SLETTET server: <tal>`,
 når gamle kopier er ryddet væk.
@@ -90,8 +98,20 @@ ikke nås, skriver den kun `ANTAL lokalt <tal>` og `BEMÆRK SERVER: <KODE>`.
 
 ### godkend: sig ja til en kopi, hvor tallene ser forkerte ud
 
-Stopper `kopi` med `FALD` eller `IKKE_RIMELIG`, er filen gemt begge steder, men tæller ikke som god, før du har set på tallene.
-Er faldet tilsigtet (fx fordi du har ryddet op), så:
+Stopper `kopi` med `FALD` eller `IKKE_RIMELIG`, er filen gemt begge steder, men tæller ikke som god, før du har set på tallene. De
+står lige over `STOP`-linjen, de nye først og derefter den forrige gode kopis:
+
+```
+ANTAL person <tal>
+…
+BEMÆRK FORRIGE: daa-kopi-<tid>.tar.age
+ANTAL forrige_person <tal>
+…
+STOP FALD: …
+```
+
+**Sammenlign dem dér, før du gør andet.** `godkend` spørger ikke; den godkender med det samme. Er du i tvivl, så vent. Intet bliver
+slettet imens. Er faldet tilsigtet (fx fordi du har ryddet op), så kør først derefter:
 
 ```bash
 zsh tools/sikkerhedskopi/sikkerhedskopi.zsh godkend "daa-kopi-<tid>.tar.age"
@@ -106,7 +126,8 @@ ANTAL forrige_person <tal>
 OK godkend: daa-kopi-<tid>.tar.age er godkendt begge steder
 ```
 
-Sammenlign de nye tal med `forrige_`-tallene. Er du i tvivl, så vent: kør ikke `godkend`. Intet bliver slettet imens.
+Bliver `godkend` afbrudt, så kør den igen. Den må også køres, hvis serverens kvittering mangler: er kopien hel begge steder,
+genskabes kvitteringen ud fra den på Mac'en.
 
 ### udpak: lås en kopi op
 
@@ -137,6 +158,9 @@ OK kopi_sha256: <64 tegn>
 
 Den siger kun OK, når den nyeste kopi er god begge steder, højst 12 timer gammel, og der ikke er gemt ændringer siden.
 
+**Den ser ikke billedfiler, der er skiftet eller slettet direkte i Supabase Storage**, for dem står der intet om i databasens
+ændringslog. Har du rørt filer dér, så tag en ny kopi, uanset hvad den siger.
+
 ## STOP-koder: kopien eller kommandoen blev ikke gennemført
 
 Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claude hele `STOP`-linjen. Den rummer ingen persondata.
@@ -147,31 +171,32 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `AGE_OPSAETNING` | En testindstilling for nøglen mangler. Sker kun i testtilstand. | Fjern `SIKKERHEDSKOPI_TEST` og `SIKKERHEDSKOPI_ROD` fra Terminalen (åbn et nyt vindue). |
 | `CAFFEINATE` | Scriptet kunne ikke holde Mac'en vågen. | Prøv igen. |
 | `CERTIFIKAT` | Filen, der bruges til at kontrollere, at det er Supabase i den anden ende, mangler eller er ændret. | Hent repoet igen (`git status` viser, om filen er ændret). Omgå den ikke. |
-| `DATABASE` | Databasen svarer ikke, eller adgangskoden er forkert. | Se, om projektet er sat på pause hos Supabase, og tjek linjerne i `~/.Renviron`. |
+| `DATABASE` | Databasen svarer ikke eller afviser. Linjen slutter med årsagen, når den er kendt; se »Årsagen sidst i linjen«. | Uden årsag: se, om projektet er sat på pause hos Supabase, og tjek linjerne i `~/.Renviron`. |
 | `DISK` | Mac'en kunne ikke læse eller skrive en fil. | Tjek fri plads, og at den mappe, du har nævnt, ligger i en mappe, der findes. |
-| `DUMP` | Databasen kunne ikke kopieres eller kopien ikke læses. Fx en databaseændring, der kørte samtidig. | Vent, til ændringen er færdig, og kør igen. |
-| `FALD` | Personer, fakta, medier eller filer er faldet over 10 %. Kopien er gemt, intet er slettet. | Find ud af hvorfor. Er det i orden: `godkend`. Ellers rør intet, og gendan det tabte fra en ældre kopi. |
-| `FILER` | Billeder kunne ikke hentes eller passer ikke med databasen. | Prøv igen. Hjælper det ikke, så giv Claude linjen med tallene. |
-| `FORBINDELSE` | En oplysning til databasen mangler i `~/.Renviron` eller er skrevet forkert. | Ret linjen, som teksten nævner. |
+| `DUMP` | Databasen kunne ikke kopieres eller kopien ikke læses. Fx en databaseændring, der kørte samtidig. Linjen kan slutte med årsagen. | Se »Årsagen sidst i linjen«. Uden årsag: vent, til ændringen er færdig, og kør igen. |
+| `FALD` | Personer, fakta, medier eller filer er faldet over 10 %, eller over 10 % af de klare medier mangler en fil (gælder også den første kopi). Kopien er gemt, intet er slettet. | Sammenlign tallene over `STOP`-linjen, og find ud af hvorfor. Er det i orden: `godkend`. Ellers rør intet, og gendan det tabte fra en ældre kopi. |
+| `FILER` | Billeder kunne ikke hentes eller passer ikke med databasen. »Listen fra Storage mangler …« betyder, at Supabase ikke viste alle filer, eller at en fil blev slettet, mens kopien kørte. Der er ikke taget nogen kopi. | Prøv igen. Hjælper det ikke, så giv Claude linjen med tallene. |
+| `FORBINDELSE` | En oplysning til databasen mangler i `~/.Renviron` eller er skrevet forkert. Der må kun stå én vært, og ingen komma, mellemrum, skråstreg eller `=`. | Ret linjen, som teksten nævner. |
 | `FORKERT_PROJEKT` | `~/.Renviron` peger på et andet projekt end det rigtige. | Ret den. Intet er kopieret. |
 | `HOME` | Terminalen har ingen hjemmemappe sat. | Åbn et nyt Terminal-vindue. |
 | `IKKE_LOKAL` | Testtilstand peger på noget, der ikke er lokalt. Sker kun i testtilstand. | Åbn et nyt Terminal-vindue uden `SIKKERHEDSKOPI_`-variabler. |
-| `IKKE_RIMELIG` | Kopien er gemt, men der er ingen tal at sammenligne med. | Sammenlign tallene selv, og kør `godkend`, hvis de er rigtige. |
+| `IKKE_RIMELIG` | Kopien er gemt, men den forrige kopis tal mangler eller kan ikke bruges. | Sammenlign selv tallene over `STOP`-linjen med prod, og kør `godkend`, hvis de er rigtige. |
 | `INGEN_KOPI` | Der er ingen god kopi (eller den nyeste er ikke godkendt). | Kør `kopi`. |
 | `KOPI_AENDRET` | En kopi mangler eller er ikke den samme som i kvitteringen. Brug den ikke. | Tag en ny kopi, og brug en anden kopi til gendannelse. Giv Claude besked. |
 | `KOPI_GAMMEL` | (`kraev-frisk`) Den nyeste kopi er over 12 timer gammel. | Kør `kopi`. |
 | `KOPI_NYE_DATA` | (`kraev-frisk`) Der er gemt ændringer efter kopien. | Kør `kopi`. |
 | `KRYPTERING` | Kopien kunne ikke krypteres. Intet er sendt. | Tjek, at `age` er installeret, og prøv igen. |
 | `KUN_ET_STED` | Den nyeste gode kopi findes kun på Mac'en eller kun på serveren. | Kør `kopi`. |
-| `KVITTERING` | Kvitteringen mangler eller er ugyldig det ene sted, så kopien kan ikke godkendes. | Tag en ny kopi. |
+| `KVITTERING` | Kvitteringen mangler eller er ugyldig (også forkert segl) mindst ét sted, så kopien kan ikke godkendes. | Tag en ny kopi. |
 | `KVITTERING_AFVIGER` | De to kvitteringer er ikke ens. | Godkend ikke. Tag en ny kopi, og giv Claude besked. |
+| `KVITTERING_FALSK` | (`udpak`) Kvitteringens segl passer ikke. Enten er kopien eller kvitteringen ændret på serveren, eller også er nøglefilen en anden end den, kopien blev taget med. Intet er hentet eller låst op. | Tjek, at `~/.private/age/daa-dump.key` er den rigtige. Er den det, så **brug ikke kopien**: vælg en anden, og giv Claude besked. |
 | `KVITTERING_UENIG` | Mac og server er uenige om kopiens indhold. Noget er ændret. | Brug ikke den kopi. Vælg en anden, og giv Claude besked. |
 | `LAAST` | En anden kørsel er i gang. | Vent, til den er færdig. |
 | `MAPPE_I_REPO` | Du ville pakke ud inde i et git-repo, hvor data kunne blive delt. | Vælg en mappe uden for repoet, fx `"$HOME/daa-udpak"`. |
 | `MAPPE_I_ROD` | Du ville pakke ud i sikkerhedskopiens egen mappe. | Vælg en anden mappe. |
 | `MAPPE_IKKE_TOM` | Mappen til udpakning har allerede indhold. | Vælg en tom eller ny mappe. |
 | `NAVN` | Der findes allerede en kopi med samme tidspunkt. | Vent et øjeblik, og kør igen. |
-| `NOEGLE` | Nøglefilen mangler eller er ikke den aftalte nøgle. | Hent den rigtige fra adgangskodemanageren til `~/.private/age/daa-dump.key`. |
+| `NOEGLE` | Nøglefilen mangler, rummer ikke præcis én nøgle eller er ikke den aftalte. | Hent den rigtige fra adgangskodemanageren til `~/.private/age/daa-dump.key`. |
 | `OPLAASNING` | Kopien kunne ikke låses op. | Tjek, at nøglefilen er den rigtige. Prøv ellers en anden kopi. |
 | `OPSAETNING` | `~/.Renviron` eller `~/.private/sftp-dump.env` kan ikke læses. | Tjek, at filen findes. |
 | `PAKKE` | Pakken rummer ikke det, den skal. Intet er pakket ud. | Brug en anden kopi, og giv Claude besked. |
@@ -180,8 +205,9 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `PYTHON` | Den rigtige Python mangler. | `brew install python`. |
 | `RESTER` | **Ukrypterede data kan ligge tilbage** på den sti, beskeden nævner. | Slet mappen med det samme. Har du flyttet den, så slet den, hvor den er nu. |
 | `RUNDTUR` | Filen på serveren er ikke den, der blev sendt. Intet gammelt er slettet. | Kør igen. |
-| `SFTP` | Serveren kan ikke nås eller afviser. | Tjek nettet og punkt 4 under »Før den første kopi«. Er serveren fuld, så frigør plads. |
+| `SFTP` | Serveren kan ikke nås eller afviser. Tallet efter `sluttede med kode` siger hvor: **`255`** er forbindelsen (net, login eller ukendt vært), **`1`** er selve filen eller mappen på serveren (mappen findes ikke, manglende rettighed eller ingen plads). | `255`: se »Årsagen sidst i linjen«, tjek nettet og punkt 4 under »Før den første kopi«. `1`: tjek `SFTP_DIR`, rettighederne og pladsen i serverens kontrolpanel. |
 | `SFTP_OPSAETNING` | En `SFTP_`-linje mangler eller er skrevet forkert. | Ret den linje, teksten nævner. |
+| `SLETTEREGEL` | En sikring slog til: oprydningen ville have fjernet den nyeste kopi. Den nye kopi er gemt, og intet er slettet. | Giv Claude linjen, før du tager flere kopier. |
 | `STOERRELSE` | Kopien mangler eller har forkert størrelse, så den kan ikke godkendes. | Tag en ny kopi. |
 | `STORAGE_HENT` | Et billede kunne ikke hentes. | Kør igen. |
 | `STORAGE_LISTE` | Listen over billeder kunne ikke hentes. | Kør igen. Tjek `SUPABASE_SERVICE_ROLE`, hvis det gentager sig. |
@@ -189,14 +215,31 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `TESTFLAG` | En testindstilling er kun halvt sat. | Åbn et nyt Terminal-vindue. |
 | `TIME_MACHINE` | Mappen med ukrypterede data kunne ikke undtages fra Time Machine. Intet er skrevet i den. | Prøv igen. Ved `udpak`: vælg en mappe i din hjemmemappe. |
 | `UKENDT_KOPI` | Der er ingen kopi med det navn. | Tjek navnet (se filerne i `~/.private/sikkerhedskopi/kopier/`). |
+| `UR` | Mac'ens ur afviger over 5 minutter fra databasens. Intet er skrevet på serveren, og intet er slettet. | Slå »Indstil dato og tid automatisk« til, og kør igen. Er uret rigtigt (fx lige efter dvale), så prøv igen. |
 | `UVENTET` | En fejl, scriptet ikke har forudset. | Giv Claude linjen. |
+
+### Årsagen sidst i linjen
+
+`DATABASE`, `DUMP` og `SFTP` kan slutte med en af disse. Programmernes egen tekst vises aldrig, for den kan rumme data.
+
+| Årsag | Hvad du gør |
+|---|---|
+| certifikatet kunne ikke godkendes | Stop, og prøv fra et andet net (ikke et hotel eller en café). Bliver det ved, så giv Claude linjen. Omgå det ikke. |
+| login blev afvist | Databasen: tjek `SUPABASE_PASSWORD` i `~/.Renviron`. Serveren: tjek `SFTP_USER` og `SFTP_KEY`, og kør `ssh-add <stien til nøglen>`, hvis nøglen har en adgangskode. |
+| serveren er ukendt eller har et andet fingeraftryk | Log ind med `sftp` én gang i hånden, og sammenlign fingeraftrykket med det noterede. Er det skiftet uden varsel, så spørg udbyderen først. |
+| PostgreSQL-programmerne er ældre end databasen | Opdatér dem: `brew upgrade postgresql@17`. Er databasen gået op i en ny hovedversion, så giv Claude linjen. |
+| databasen giver ikke adgang til alt, der skal kopieres | Giv Claude linjen. |
+| disken er fuld | Frigør plads på Mac'en. |
+| serverens navn kan ikke slås op | Tjek nettet. Er det i orden, så tjek værtsnavnet i filen. |
+| forbindelsen blev afvist | Tjek porten, og at projektet eller serveren kører. |
+| serveren svarede ikke i tide | Tjek nettet, og prøv igen. |
 
 ## BEMÆRK-koder: noget, du skal vide, men det er ikke nødvendigvis en fejl
 
 | Kode | Hvad det betyder | Hvad du gør |
 |---|---|---|
 | `BYTE_SIZE` | Så mange billeder har en anden størrelse end den, databasen har noteret. Kopien tages alligevel. | Giv Claude tallet. |
-| `FORRIGE` | (`godkend`) Den forrige gode kopi, hvis tal vises til sammenligning. | Sammenlign. |
+| `FORRIGE` | (`kopi`, der stopper, og `godkend`) Den forrige gode kopi, hvis tal vises til sammenligning. | Sammenlign. |
 | `GRUNDLAG_MANGLER` | Den forrige kopis tal kan ikke læses, så den nye kan ikke sammenlignes. | Se `IKKE_RIMELIG`. |
 | `IKKE_GODKENDT` | En nyere kopi venter på, at du ser på den. | `godkend`, eller lad den ligge. |
 | `INGEN_GOD_FORRIGE` | Der er ældre kopier, men ingen god. Den nye regnes som den første. | Sammenlign selv tallene med prod. |
@@ -205,13 +248,15 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `KOPI_OEDELAGT` | En nyere kopi mangler eller har forkert størrelse. | Kør `kopi`, og giv Claude besked. |
 | `KUN_ET_STED` | Så mange gode kopier findes kun ét sted. | Kør `kopi`, hvis den nyeste er en af dem. |
 | `KUN_SERVERENS_KVITTERING` | (`udpak`) Der er ingen kvittering på Mac'en, så serverens bruges. | Se »På en ny Mac«. |
-| `KVITTERING_UGYLDIG` | Så mange kvitteringer kan ikke læses og springes over. | Giv Claude tallet. |
+| `KVITTERING_UGYLDIG` | Så mange kvitteringer kan ikke læses eller har et forkert segl, fordi nogen eller noget har ændret dem. De tæller ikke med nogen steder: ikke som gode kopier, ikke til sammenligning og ikke, når gamle kopier vælges til sletning. Kopierne ved siden af slettes ikke. | Giv Claude tallet. Kommer det pludseligt, så skift adgangen til serveren. |
 | `LISTET_UDEN_FIL` | Lageret nævner filer, der ikke findes, og som intet billede i databasen bruger. | Intet. |
 | `MANGLER_I_STORAGE` | Så mange billeder står i databasen, men filen findes ikke. Kopien er god, men billedet er væk. | Se på det, når du har tid. |
 | `MANGLER_STEGET` | Der mangler flere billeder end sidst. | Undersøg straks: en ældre kopi kan stadig have filerne. |
+| `MAPPE_RETTIGHEDER` | Mappen på serveren er oprettet, men serveren ville ikke lukke den for andre brugere. Kopierne er stadig krypterede. | Sæt rettigheden til 700 i serverens kontrolpanel, hvis det kan lade sig gøre. |
 | `OPRYDNING` | Den nye kopi er god, men gamle kunne ikke ryddes væk. | Intet; næste kopi prøver igen. |
 | `SERVER` | Serveren kan ikke nås; koden bagefter siger hvorfor. | Se `STOP`-tabellen. |
 | `UKRYPTERET` | (`udpak`) Mappen rummer ukrypterede data. | Slet den bagefter. |
+| `VENTER_PAA_NETTET` | Databasen, billedlageret eller serveren svarer ikke endnu. Der prøves igen i højst 5 minutter. | Vent. |
 
 ## Når noget bliver afbrudt
 
@@ -278,8 +323,7 @@ echo "get \"$SFTP_DIR/sikkerhedskopi/daa-kopi-<tid>.tar.age.json\" \"$HOME/kvitt
 cat "$HOME/kvittering.json"
 ```
 
-Står der `"rimelig": false` **og** `"godkendt": false`, så har ingen sagt god for tallene: brug kopien før. Har du noteret kopiens
-sha256 (se nederst), så sammenlign med feltet `sha256`.
+Står der `"rimelig": false` **og** `"godkendt": false`, så har ingen sagt god for tallene: brug kopien før.
 
 **5. Pak ud.** Erstat igen `<tid>`.
 
@@ -287,15 +331,16 @@ sha256 (se nederst), så sammenlign med feltet `sha256`.
 zsh tools/sikkerhedskopi/sikkerhedskopi.zsh udpak "daa-kopi-<tid>.tar.age" "$HOME/daa-udpak"
 ```
 
-`BEMÆRK KUN_SERVERENS_KVITTERING: 1` er ventet på en ny Mac: det er serverens egen oplysning om filen, der er brugt, og derfor
-sha256-sammenligningen i trin 4.
+`BEMÆRK KUN_SERVERENS_KVITTERING: 1` er ventet på en ny Mac: der er kun kvitteringen fra serveren. Seglet i den er kontrolleret med
+din nøgle, før noget blev hentet, så du behøver ikke at have noteret noget om kopien. Siger den `STOP KVITTERING_FALSK`, så læs
+tabellen; **omgå det ikke** ved at låse filen op med `age` selv, for så kører du måske en fremmeds data ind i databasen.
 
 **6. Gendan** efter næste afsnit fra trin 2.
 
 ## Gendan i en lokal database
 
-Til når noget er slettet eller ødelagt, og til at bevise, at kopien virker. Prod røres ikke. (Gendannelse til et helt nyt
-Supabase-projekt får sin egen vejledning.) Brug samme Terminal-vindue hele vejen.
+Til når noget er slettet eller ødelagt, og til at bevise, at kopien virker. Prod røres ikke. Er hele projektet tabt, så læs først
+»Er hele Supabase-projektet tabt«. Brug samme Terminal-vindue hele vejen.
 
 Databasen oprettes som en **engangsdatabase inde i udpakningsmappen**, ikke i Mac'ens almindelige Postgres. Mappen er allerede
 undtaget fra Time Machine, og database, logfil og alle mellemfiler forsvinder, når mappen slettes. **Gør det samme dag** (trin 6).
@@ -344,11 +389,12 @@ done
 ```bash
 LC_ALL=C "$B/pg_restore" -h "$U" -p $P -U postgres --no-owner -d daa_gendan "$U/db.dump" 2> "$U/restore.fejl.txt"; echo "slutkode $?"
 grep -cE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' "$U/restore.fejl.txt"
+grep -c 'COPY failed' "$U/restore.fejl.txt"
 ```
 
-En kopi fra Supabase giver normalt nogle fejl i Supabases egne dele. Det er i orden, når begge gælder: slutkoden er `0`, eller den er
-`1` og sidste linje i fejlfilen begynder med `pg_restore: warning: errors ignored on restore:`; og det andet tal er `0`. Ellers er
-gendannelsen ikke hel. Fejlfilen kan rumme persondata: send den ikke til nogen, heller ikke til Claude.
+En kopi fra Supabase giver normalt nogle fejl i Supabases egne dele. Det er i orden, når alt dette gælder: slutkoden er `0`, eller den er
+`1` og sidste linje i fejlfilen begynder med `pg_restore: warning: errors ignored on restore:`; og de to tal er begge `0`. Det sidste
+tæller tabeller, der ikke fik deres rækker. Ellers er gendannelsen ikke hel. Fejlfilen kan rumme persondata: send den ikke til nogen, heller ikke til Claude.
 
 **5. Sammenlign antallene.**
 
@@ -357,9 +403,12 @@ gendannelsen ikke hel. Fejlfilen kan rumme persondata: send den ikke til nogen, 
   UNION ALL SELECT 'media', count(*) FROM public.media UNION ALL SELECT 'konti', count(*) FROM auth.users
   UNION ALL SELECT 'change_set', count(*) FROM public.change_set UNION ALL SELECT 'change_event', count(*) FROM public.change_event"
 find "$U/filer" -type f | wc -l
+"$B/psql" -X -h "$U" -p $P -U postgres -d daa_gendan -Atc "SELECT count(*) FROM auth.identities"
+"$B/pg_restore" -a -n auth -t identities -f - "$U/db.dump" | awk '/^COPY /{i=1; next} /^\\\.$/{i=0} i' | wc -l
 ```
 
-Tallene skal være de samme som `ANTAL`-linjerne fra `kopi` (det sidste tal er `filer`). Første gang sammenlignes de også med prod: kør
+Tallene skal være de samme som `ANTAL`-linjerne fra `kopi` (tallet lige efter dem er `filer`). De to sidste tal
+er login-identiteterne i databasen og i kopien; de skal være ens, ellers kan nogen af kontiene ikke logge ind. Første gang sammenlignes de også med prod: kør
 samme `SELECT` i Supabases SQL Editor, og `SELECT count(*) FROM storage.objects` for filerne. Er der redigeret siden kopien, kan
 prod være lidt foran.
 
@@ -389,6 +438,17 @@ Der skal stå `pg_ctl: no server running`. Først derefter slettes mappen:
 rm -rf "$HOME/daa-udpak"
 rm -f "$HOME/kvittering.json"
 ```
+
+## Er hele Supabase-projektet tabt
+
+Vejledningen til et helt nyt Supabase-projekt kommer i en senere PR. Indtil da:
+
+1. Pak kopien ud og gendan den lokalt som ovenfor. Så ved du, at data er der.
+2. **Et nyt projekt skal holdes lukket, til adgangen er kontrolleret.** Slå Data API fra, *før* der kommer data i det, og lad hverken
+   hjemmesiden eller appen pege på det. Et nyt projekt giver ellers gæster adgang til nye tabeller, og kopien rummer oplysninger om
+   nulevende.
+3. Åbn det først, når rettigheder og politikker er på plads og prøvet som gæst: 0 nulevende må kunne ses. Rækkefølgen står i designet
+   under [»Alt er tabt«](../superpowers/specs/2026-12-23-fast-sikkerhedskopi-design.md#gendannelse). Tag Claude med på det.
 
 ## Den første kopi
 
