@@ -490,6 +490,16 @@ def test_korrekturlaest_tekst_har_kontrolsum_og_sider(tmp_path):
     assert not _gyldig(tmp_path, pdf)
 
 
+def test_flokformens_opstilling_staar_kun_ved_en_korrekturlaest_tekst(tmp_path):
+    valg = {"flok_form": "fortloebende", "flok_rettelser_sha256": "d" * 64}
+    assert _gyldig(tmp_path, _ocr_profil(**valg)) and _gyldig(tmp_path, _ocr_profil(flok_form="fortloebende"))
+    for forkert in ({"flok_form": ""}, {"flok_form": 1}, {"flok_rettelser_sha256": "x"}, {"flok_rettelser_sha256": None}):
+        assert not _gyldig(tmp_path, _ocr_profil(**forkert)), forkert
+    pdf = profile_dict()
+    pdf["writer_config"]["rendition_metadata"].update(valg)
+    assert not _gyldig(tmp_path, pdf)
+
+
 def test_slaegtskoden_hoerer_kun_til_flokformen(tmp_path):
     raw = _rå("daa-2018-20-r2-header-v1.json")
     assert not _gyldig(tmp_path, {**raw, "header_profile": {**raw["header_profile"], "slaegtskode": "PX"}})
