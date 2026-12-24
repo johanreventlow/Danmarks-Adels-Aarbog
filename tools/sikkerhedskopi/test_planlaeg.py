@@ -1046,6 +1046,16 @@ def test_status_og_tjek_siger_til_om_installationen(v, repo, koer, skade):
     assert former(tjek(v)) == ["besked"]
 
 
+def test_ugentlig_siger_til_naar_tjekket_mangler(v, repo, koer):
+    """Uden tjekket er der ingen andre til det, fx efter en installation, der blev dræbt midt i et skift af opgaverne."""
+    installer(v, repo)
+    assert koer("ugentlig")[0] == 0 and skaerm(v) == []
+    (v.tmp / "launchd" / TJEK).unlink()
+    assert koer("ugentlig", nu=NU + timedelta(days=7))[0] == 0
+    ((art, tekst),) = skaerm(v)
+    assert art == "dialog" and "installer" in tekst and len(v.navne(v.kopier)) == 4
+
+
 def test_uden_installation_er_der_intet_at_sige(v, koer):
     v.gammel(dage(3))
     assert not any("KOERSEL" in x or "UDGAVE" in x for x in koer("status")[1]) and tjek(v) == []

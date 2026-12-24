@@ -223,6 +223,10 @@ def _gammel_tekst(nu: datetime, nyeste: str | None, aarsag: str | None) -> str:
     return f"En god sikkerhedskopi, der ligger begge steder, {hvor}. {saa} vejledningen."
 
 
+def _i_uorden(galt: tuple[str, str]) -> str:
+    return f"Den faste kørsel er ikke i orden: {galt[1]}. Kør installer igen fra repoet."
+
+
 def _aeldre_end(nu: datetime, nyeste: str | None, graense: timedelta) -> bool:
     return nyeste is None or nu - tid_for(nyeste) > graense
 
@@ -255,6 +259,9 @@ def ugentlig(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], dialog: Cal
         nyeste, _ = _nyeste(m, nu, o, svar is not None)
         if _aeldre_end(nu, nyeste, KOPI_GAMMEL):
             dialog(_gammel_tekst(nu, nyeste, None))
+            return
+    if (galt := mangler(m)) and galt[0] == "FAST_KOERSEL":  # er det tjekket, der mangler, er der ingen anden til at sige det
+        dialog(_i_uorden(galt))
 
 
 def tjek(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], besked: Callable[[str], None],
@@ -319,7 +326,7 @@ def tjek(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], besked: Callabl
     if antal := _over_fristen(m, nu, svar[0] if svar else {}):
         besked(f"{antal} kopier er over 90 dage gamle og skulle have været slettet. Se vejledningen.")
     if galt := mangler(m):
-        besked(f"Den faste kørsel er ikke i orden: {galt[1]}. Kør installer igen fra repoet.")
+        besked(_i_uorden(galt))
     if tekst:
         dialog(tekst)
 
