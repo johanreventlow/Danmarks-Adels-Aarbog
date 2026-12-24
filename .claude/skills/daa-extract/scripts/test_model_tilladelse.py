@@ -196,3 +196,10 @@ def test_usikker_opdeling_kraever_facit(monkeypatch):
     assert kode(mt.poster_af_kilden, TEKST, [], slaegtskode="PX", slug="px") == "MODEL_OPDELING_IKKE_LAAST"
     assert kode(mt.poster_af_kilden, TEKST, [], slaegtskode="PX", slug="px", segment_facit={}) == "MODEL_OPDELING_IKKE_LAAST"
     assert mt.poster_af_kilden(TEKST, [], slaegtskode="PX", slug="px", segment_facit=r["rapport"])
+
+
+def test_listen_bindes_til_den_samlede_tekst():
+    delt = TEKST.replace("Else Fiktiv", "El-\nse Fiktiv", 1)
+    s1 = {f"{p['linje']}-{p['nr_label']}": p["raw_text"] for p in mt.flok_s1.s1_poster(delt, [], slaegtskode="PX", behold_bindestreg=[])["poster"]}
+    ps = _poster(delt, behold_bindestreg=[])
+    assert {k: p["tekst"] for k, p in ps.items() if k in s1} == s1 and any("Else Fiktiv" in t for t in s1.values())

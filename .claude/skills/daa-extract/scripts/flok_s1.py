@@ -2,7 +2,7 @@
 """Fra flok-stamtavle (DAA's ældre form) til importkædens første trin (S1).
 
   flok_s1.py verificeret.txt --slaegtskode PX [--indledning poster-indledning.json]
-             [--ud poster.json] [--kildetekst-ud kildetekst.txt] [--facit facit.json]
+             [--saml-orddeling FIL] [--ud poster.json] [--kildetekst-ud kildetekst.txt] [--facit facit.json]
 
 `segment_flok.py` deler teksten i poster, og `kildetekst_af_ocr.py` danner kildeteksten.  Dette modul forbinder dem og
 giver hver post den varige nøgle `<slægt>-<linje>.<slægtled>.<flok>-<nummer>`: uden flok `0`, uden nummer `U`.  S1
@@ -82,14 +82,14 @@ def sidekort_db(sidekort: dict[int, str | None]) -> list[dict]:
     return ud
 
 
-def s1_poster(verificeret: str, indledning: list[dict], *, slaegtskode: str) -> dict:
-    """Alle poster i bogens rækkefølge i S1's form, med kildeteksten, de er fundet i."""
+def s1_poster(verificeret: str, indledning: list[dict], *, slaegtskode: str, behold_bindestreg: list[str] | None = None) -> dict:
+    """Alle poster i bogens rækkefølge i S1's form, med kildeteksten, de er fundet i.  `behold_bindestreg` er `omform`s valg."""
     delt = segment_flok.segmenter(verificeret)
     if delt["ulaeste"]:
         raise FlokS1Fejl("FLOK_ULAESTE_POSTER")
     alle = sorted([*indledning, *delt["poster"]], key=lambda p: p["linjenumre"])
     noegle = noegler([p["adresse"] for p in alle], slaegtskode=slaegtskode)
-    resultat = kildetekst_af_ocr.omform(verificeret)
+    resultat = kildetekst_af_ocr.omform(verificeret, behold_bindestreg=behold_bindestreg)
     poster = []
     for p in kildetekst_af_ocr.postspaend(resultat, alle):
         fra, til = p["pdfsider"]
@@ -97,7 +97,8 @@ def s1_poster(verificeret: str, indledning: list[dict], *, slaegtskode: str) -> 
                        "sider": str(fra) if fra == til else f"{fra}-{til}"})
     tekst = resultat["tekst"]
     return {"poster": poster, "kildetekst": tekst, "kildetekst_sha256": hashlib.sha256(tekst.encode("utf-8")).hexdigest(),
-            "sidekort": sidekort_db(resultat["sidekort"])}
+            "sidekort": sidekort_db(resultat["sidekort"]),
+            **({} if behold_bindestreg is None else {"samlede_orddelinger": len(resultat["samlede_orddelinger"])})}
 
 
 def slaegtstekst(kildetekst: str, slug: str) -> dict:
@@ -137,7 +138,8 @@ def rapport(resultat: dict) -> dict:
             "uden_trykt_nummer": sum(p["nr_trykt"] is None for p in poster),
             "dubletter": sum(p["nr_label"][-1].islower() for p in poster),
             "s1_operationer": len(manifest["operations"]), "sideafvigelser": sideafvigelser(manifest, resultat["kildetekst"]),
-            "sidespaend": len(resultat["sidekort"])}
+            "sidespaend": len(resultat["sidekort"]),
+            **{k: resultat[k] for k in ("samlede_orddelinger",) if k in resultat}}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -145,13 +147,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("kilde", type=Path)
     ap.add_argument("--slaegtskode", required=True)
     ap.add_argument("--indledning", type=Path, help="poster fra indledningen (ældre slægtsfølge)")
+    ap.add_argument("--saml-orddeling", type=Path, help='saml delte ord; JSON {"behold_bindestreg": [ord med ægte bindestreg]}')
     ap.add_argument("--ud", type=Path, help="poster og sidekort som JSON (persondata: kun i en gitignoreret mappe)")
     ap.add_argument("--kildetekst-ud", type=Path)
     ap.add_argument("--facit", type=Path, help="låste tal; enhver forskel giver exit 1")
     a = ap.parse_args(argv)
     try:
         indledning = json.loads(a.indledning.read_text(encoding="utf-8"))["poster"] if a.indledning else []
-        resultat = s1_poster(a.kilde.read_bytes().decode("utf-8"), indledning, slaegtskode=a.slaegtskode)
+        resultat = s1_poster(a.kilde.read_bytes().decode("utf-8"), indledning, slaegtskode=a.slaegtskode,
+                             behold_bindestreg=kildetekst_af_ocr.laes_orddeling(a.saml_orddeling))
         tal = rapport(resultat)
     except (FlokS1Fejl, sem.ManifestError, kildetekst_af_ocr.OmformFejl) as fejl:
         # Kun koden: S1's fejl kan nævne postens nøgle.

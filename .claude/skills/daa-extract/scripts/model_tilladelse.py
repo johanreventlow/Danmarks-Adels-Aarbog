@@ -163,11 +163,11 @@ def kontroller_koersel(liste: dict, leverandoerer: dict, *, kilde: str, leverand
 
 
 def poster_af_kilden(verificeret: str, indledning: list[dict], *, slaegtskode: str, slug: str,
-                     segment_facit: dict | None = None) -> list[dict]:
+                     segment_facit: dict | None = None, behold_bindestreg: list[str] | None = None) -> list[dict]:
     """Alle poster, ældre led og slægtsteksten med livsstatus og med S1's tekst (den, der ville blive sendt).
 
     Er opdelingen i tvivl om, hvor en post begynder, skal dens facit være med: det viser, at stederne er læst igennem."""
-    s1 = flok_s1.s1_poster(verificeret, indledning, slaegtskode=slaegtskode)
+    s1 = flok_s1.s1_poster(verificeret, indledning, slaegtskode=slaegtskode, behold_bindestreg=behold_bindestreg)
     segment = segment_flok.segmenter(verificeret)
     if segment["rapport"]["mulige_poststarter"] and segment_facit != segment["rapport"]:
         raise TilladelseFejl("MODEL_OPDELING_IKKE_LAAST")
@@ -202,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--slug", required=True)
     ap.add_argument("--kilde", required=True)
     ap.add_argument("--indledning", type=Path)
+    ap.add_argument("--saml-orddeling", type=Path, help="samme fil, som S1 blev kørt med (flok_s1.py)")
     ap.add_argument("--segment-facit", type=Path, help="opdelingens låste rapport (segment_flok.py --facit)")
     ap.add_argument("--afgoerelser", type=Path, required=True,
                     help='{adresse: {"tekst_sha256": …, "grunde": […]}} (kun lokalt)')
@@ -210,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         indledning = json.loads(a.indledning.read_text(encoding="utf-8"))["poster"] if a.indledning else []
         poster = poster_af_kilden(a.kilde_fil.read_bytes().decode("utf-8"), indledning, slaegtskode=a.slaegtskode, slug=a.slug,
-                                  segment_facit=json.loads(a.segment_facit.read_text(encoding="utf-8")) if a.segment_facit else None)
+                                  segment_facit=json.loads(a.segment_facit.read_text(encoding="utf-8")) if a.segment_facit else None,
+                                  behold_bindestreg=flok_s1.kildetekst_af_ocr.laes_orddeling(a.saml_orddeling))
         afg = json.loads(a.afgoerelser.read_text(encoding="utf-8"))
         noegle = {p["adresse"]: p["record_key"] for p in poster}
         if not afg.keys() <= noegle.keys():
