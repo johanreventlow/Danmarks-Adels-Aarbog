@@ -12,8 +12,9 @@ const REST = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/`;
 const NOEGLE: string = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const GYLDIG_MS = 30_000; // et svar, siden ikke fik brug for ved start, er forældet, når den spørger senere
 
-const alle = (tabel: string, felter: string, orden: string) =>
-  `${tabel}?select=${encodeURIComponent(felter)}&order=${encodeURIComponent(orden.split(',').map((f) => `${f}.asc`).join())}&offset=0&limit=1000`;
+const adresse = (tabel: string, valg: Record<string, string>) => `${tabel}?${new URLSearchParams(valg)}`; // samme skrivemåde som klientens
+const alle = (tabel: string, select: string, orden: string) =>
+  adresse(tabel, { select, order: orden.split(',').map((f) => `${f}.asc`).join(), offset: '0', limit: '1000' });
 const SLAEGT = [
   'rpc/public_slaegt_personer', 'rpc/public_slaegt_familier', 'rpc/public_person_source_coordinates_samlet',
   alle('lineage', 'id,source_id,kode,navn,canonical_label,slaegt_id,slaegtsnavn,parent_lineage_id', 'id'),
@@ -24,20 +25,38 @@ const SLAEGT = [
   alle('estate', 'id,navn,slags,sted_id,godssted_id', 'id'),
 ];
 const PINS = alle('feed_pin', 'kort_noegle,handling,oprettet_naar', 'oprettet_naar,kort_noegle'); // forsidens blade venter på dem
+// Slægtssidens indledning (fetchAbout i public.ts): dens største tekst og kun få kB, så den venter ikke på appens fil.
+const INDLEDNING = [
+  adresse('narrative', {
+    select: 'id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)', subjekt_type: 'in.(slaegt,lineage)', privat: 'eq.false',
+  }),
+  adresse('lineage', { select: 'id,navn,kode', order: 'kode.asc' }),
+];
 
 const paaVej = new Map<string, { login: string; tid: number; svar: Promise<Response | null> }>();
 
-export function spoergTidligt(sti: string, soeg: string): void {
-  if (sti === '/redaktion' || sti.startsWith('/redaktion/')) return;
-  const { mode } = parseFolgesvendPath(sti, soeg);
-  if (mode === 'person' || mode === 'ukendtSlaegt' || mode === 'ukendtSide') return; // personsiden har sin egen (tidligKreds.ts)
+const sidenPaa = (sti: string, soeg: string) =>
+  (sti === '/redaktion' || sti.startsWith('/redaktion/') ? 'redaktion' : parseFolgesvendPath(sti, soeg).mode);
+
+function send(kaldene: string[]): void {
   const gemt = gemtLogin();
   if (gemt === undefined) return;
   const login = `Bearer ${gemt?.token ?? NOEGLE}`;
-  for (const kald of mode === 'home' || mode === 'about' ? [...SLAEGT, PINS] : SLAEGT) {
+  for (const kald of kaldene) {
     const svar = fetch(REST + kald, { headers: { apikey: NOEGLE, Authorization: login } }).then((r) => (r.ok ? r : null), () => null);
     paaVej.set(REST + kald, { login, tid: Date.now(), svar });
   }
+}
+
+/** Fra startfilens første linje, samtidig med appens fil. */
+export function spoergIndledning(sti: string, soeg: string): void {
+  if (sidenPaa(sti, soeg) === 'about') send(INDLEDNING);
+}
+
+export function spoergTidligt(sti: string, soeg: string): void {
+  const mode = sidenPaa(sti, soeg);
+  if (mode === 'redaktion' || mode === 'person' || mode === 'ukendtSlaegt' || mode === 'ukendtSide') return; // personsiden har sin egen (tidligKreds.ts)
+  send(mode === 'home' || mode === 'about' ? [...SLAEGT, PINS] : SLAEGT);
 }
 
 let begyndt = false;

@@ -45,7 +45,21 @@ describe('adresserne er appens egne', () => {
   });
 });
 
+test('slægtssidens indledning hentes uden et eneste kald mere', async () => {
+  t.spoergIndledning('/slaegt/reventlow', '');
+  const tidlige = kald();
+  expect(tidlige).toHaveLength(2);
+  const { fetchAbout } = await import('../public');
+  expect(await fetchAbout()).toEqual([]);
+  expect(kald()).toEqual(tidlige);
+});
+
 describe('hvornår der spørges', () => {
+  test.each(['/', '/person/1', '/slaegt/reventlow/stamtrae', '/redaktion'])('%s: ingen indledning', (sti) => {
+    t.spoergIndledning(sti, '');
+    expect(kald()).toEqual([]);
+  });
+
   test.each(['/slaegtskab', '/soeg?q=x', '/slaegt/reventlow/stamtrae', '/slaegt/reventlow/besiddelser', '/besiddelse/1'])('%s: slægten, men ikke bladenes pins', (adresse) => {
     const [sti, soeg = ''] = adresse.split('?');
     t.spoergTidligt(sti, soeg && `?${soeg}`);

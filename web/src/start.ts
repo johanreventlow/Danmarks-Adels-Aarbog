@@ -3,11 +3,12 @@
 import './fonts';
 import './base.css';
 import { sidensFiler } from './data/sidefiler';
-import { begyndSiden } from './data/tidligeKald';
+import { begyndSiden, spoergIndledning } from './data/tidligeKald';
 import { begynd } from './data/tidligKreds';
 
 begynd();
-// Først når appens fil er hentet: på et langsomt net ville svarene ellers dele linjen med den, og siden vise sig senere. Kommer hændelsen ikke
+spoergIndledning(window.location.pathname, window.location.search);
+// Resten først, når appens fil er hentet: på et langsomt net ville svarene ellers dele linjen med den, og siden vise sig senere. Kommer hændelsen ikke
 // (filen lå i browserens lager), begynder appen selv.
 document.querySelector('link[rel="modulepreload"][href*="/app-"]')?.addEventListener('load', begyndSiden);
 
