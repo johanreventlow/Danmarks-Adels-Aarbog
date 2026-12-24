@@ -727,6 +727,39 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     assert not (tmp_path / "incomplete").exists()
 
 
+def test_s3_frysning_med_l1b_profiler_i_importen(inputs, tmp_path, capsys):
+    """Målekørslen 23/12: importens profilsæt er pakkens + S3's + de registrerede L1b-profiler. S3-pakken får ikke L1b-profilerne, og intet andet
+    end dem må stå der ud over."""
+    from prepare_import_chain import main
+    rendition, texts, files = inputs
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert main(["--rendition", str(rendition), "--slaegt-tekster", str(texts), "--stamtavle-sider", "2", "--import-id", IMPORT_ID,
+                 "--import-key", "test-import", *[a for slot, paths in files.items() for path in paths for a in (f"--{slot}-profil", str(path))],
+                 *l1b_profiler(tmp_path), "--ud-mappe", str(first)]) == 0
+    preview = read(first / "preview.json")
+    assert resume(first, write(tmp_path / "mentions.json", mention_export(preview)), second) == 0
+    rows = [{"noegle": {"record_key": e["noegle"]["record_key"]}, "model": "fixture", "input_sha256": "a" * 64, "forslag": [],
+             "antal_ukendte_praedikater": 0} for e in preview["elementer"] if e["dependency_class"] == "source_evidence"]
+    out = write(tmp_path / "svar.json", {"manifest_sha256": "b" * 64, "valgregel": "to-terra-sol", "runner_output": rows})
+
+    def frys(navn):
+        capsys.readouterr()
+        sha = basis_sha(second, ric.FASE2_GRUNDLAG)
+        kode = main(["--fase2-sha256", sha, "--fra", str(second), "--s3-output", str(out), "--ud-mappe", str(tmp_path / navn)])
+        return kode, capsys.readouterr().err.strip()
+
+    assert frys("frosset") == (0, "")
+    registreret = read(second / "import-profiler.json")
+    assert len(registreret) == 13
+    # S3-pakken har L1a's og S3's profiler: L1b's afgøres i deres egen pakke
+    assert read(tmp_path / "frosset" / "s3-pakke.json")["profiles"] == registreret[:11]
+    # en ekstra registrering, en manglende eller en byttet sha afvises
+    for i, forkert in enumerate(([*registreret, {"profile_id": "fremmed", "profile_sha256": "d" * 64}], registreret[:-1],
+                                 [*registreret[:-1], {**registreret[-1], "profile_sha256": "d" * 64}])):
+        write(second / "import-profiler.json", forkert)
+        assert frys(f"forkert-{i}") == (2, "FORBEREDELSE_S3_OUTPUT_UGYLDIG") and not (tmp_path / f"forkert-{i}").exists()
+
+
 @pytest.mark.parametrize("felt, vaerdi", [
     ("tilstand", "stop-frasorter-ukendt-praedikat"),
     ("praedikat_stavevarianter", {"mention.organizaton": "mention.organisation"}),
@@ -989,6 +1022,42 @@ def test_kaede_afviser_forkert_afgoerelses_sha(inputs, tmp_path):
     assert res["fejl"].startswith("KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG")
 
 
+@pytest.mark.parametrize("proeve, brud, kode", [(True, False, "KAEDE_FORSLAG_IKKE_GODKENDT"), (False, True, "KAEDE_SVARKILDE_BRUDT"), (False, False, None)])
+def test_krydstjekkets_svarkilde_proeves_som_l1bs(inputs, tmp_path, proeve, brud, kode):
+    """Siger afgørelsesfilen selv, at svarene er en prøve, bruges den kun på en lokal kopi; en fil uden feltet tages som før."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
+    fil = afg["krydstjek_afgoerelser"]
+    pakke = ric.forsegl_svarpakke(read(fil), proeve=proeve, svarfiler=["5" * 64])
+    if brud:
+        pakke["afgoerelser"][0]["begrundelse"] = "ændret bagefter"
+    write(fil, pakke)
+    afg["krydstjek_afgoerelser_sha"] = hashlib.sha256(fil.read_bytes()).hexdigest()
+    if kode is None:
+        assert _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)["status"] == "faerdig"
+        return
+    db = S3Runner(options["s3_manifester"])
+    res = _koer(kopi, db, **options, **afg)
+    assert res["status"] == "stoppet" and res["fejl"].startswith(kode), res
+    assert not any(p.endswith("/08.json") for p in db.stier())   # S4 er ikke påbegyndt
+    if proeve:
+        assert _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg, lokal_kopi=True)["status"] == "faerdig"
+
+
+def test_l1a_pakkens_svarkilde_proeves_foer_noget_koeres(inputs, tmp_path):
+    kopi, _, _, options = _gate(inputs, tmp_path)
+    sti = kopi / read(kopi / ric.ORIGINAL)["pakke"]
+    write(sti, ric.forsegl_svarpakke(read(sti), proeve=True, svarfiler=["5" * 64]))
+    _pin_igen(kopi)
+    options["fase2_sha"] = basis_sha(kopi, ric.FASE2_GRUNDLAG)
+    db = S3Runner(options["s3_manifester"])
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_FORSLAG_IKKE_GODKENDT"):
+        _koer(kopi, db, **options)
+    assert db.stier() == []
+
+
 def test_dobbelt_afgoerelse_afvises(inputs, tmp_path):
     """To afgørelser for samme record (her med forskellig art) afvises: ellers afgjorde rækkefølgen udfaldet."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
@@ -1058,6 +1127,23 @@ def test_et_krydstjeksvar_bliver_ikke_foraeldet_af_at_s4_er_skrevet(inputs, tmp_
     nu = {**json.loads(options["psql"].svar[1]), "placerede": [f_key] if valg == "hold_tilbage" else [f_key, b_key]}
     res = _koer(kopi, S3Runner(options["s3_manifester"]), **{**options, "psql": FakePsql(nu)}, **afg)
     assert res["status"] == "faerdig" and res["krydstjek"]["forældede_afgoerelser"] == [], res
+
+
+@pytest.mark.parametrize("valg", ["hold_tilbage", "par_forkert"])
+def test_et_foraeldet_krydstjeksvar_i_den_bundne_fil(inputs, tmp_path, valg):
+    """Filen er bundet, og afvigelsen er siden forsvundet: filen kan ikke rettes, så et forældet `par_forkert` vises kun. Et forældet `hold_tilbage` stopper stadig."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: valg})
+    assert _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)["status"] == "faerdig"
+    nu = {**json.loads(options["psql"].svar[1]), "klausuler": [], "placerede": []}
+    res = _koer(kopi, S3Runner(options["s3_manifester"]), **{**options, "psql": FakePsql(nu)}, **afg)
+    assert res["krydstjek"]["forældede_afgoerelser"] == [b_key]
+    if valg == "par_forkert":
+        assert res["status"] == "faerdig", res
+    else:
+        assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_SVAR_FORAELDET"), res
 
 
 def test_par_forkert_beholder_placering(inputs, tmp_path):
