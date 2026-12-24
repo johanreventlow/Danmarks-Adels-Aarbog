@@ -795,7 +795,7 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    | Parkerede vielser pr. årsag | linjen `RELATION_EXTRACT_OK … parkeret={…}`, kun importens egne poster (træk `udeladt_fremmede` fra) |
    | Udeladte | `udeladt` ved `s5` (uden placering eller dødsgrundlag) og `tillaeg` (ægtefæller uden for tillægget) |
    | Vielser overladt til tillægget | `vielser_til_tillaeg` ved `godkendelse` |
-   | Hårde stop, de fem i »Før Task 21« punkt 2 | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`; `co_principal` først ved `s8-medlemskab`. Fejlen nævner kun det første element: tæl som nedenfor |
+   | Hårde stop, de to i »Før Task 21« punkt 2 og byggernes øvrige | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`; `co_principal` først ved `s8-medlemskab`. Fejlen nævner kun det første element: tæl som nedenfor |
    | Dækningshuller, der er tilbage | `daekning`; hvert er en disposition, hovedgodkendelsen mangler |
    | VII-3: står de to alternativer som to vielser eller som `dublet`? | målt: to vielser. `delte_klausuler` i tillæggets rapport og `deler_klausul_med` på kortene |
    | Tid pr. trin | loggen; `daekning` især |
@@ -823,7 +823,7 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    forældet (`ARK_GODKENDELSE_FORAELDET`). Uden godkendelse afvises filen (`ARK_FORSLAG_IKKE_GODKENDT`), undtagen med `--proeve-uden-godkendelse`. Så er **hele** pakken en prøve, også når
    andre svarfiler er projektejerens egne: det står i pakkens felt `svarkilde` {proeve, svarfiler, segl_sha256}, som seglet binder til resten af pakken. Uden for `--lokal-kopi` afviser kæden en
    prøve (`KAEDE_FORSLAG_IKKE_GODKENDT`), en pakke med svar uden feltet (`KAEDE_SVARKILDE_MANGLER`) og en ændret pakke (`KAEDE_SVARKILDE_BRUDT`, også på en kopi). En pakke uden svar må mangle
-   feltet; den bruges til de første kort. Følge: svar på kønskort, som arket ikke har, kan ikke føjes til pakken i hånden. Et forslag kan ikke forudfylde et nyt ark (`ARK_FORSLAG_IKKE_HANS`).
+   feltet; den bruges til de første kort. Svarer man på kønskort, sker det også i arket: de opstår først efter S5, så byg et nyt ark, og indlæs begge svarfiler. Et forslag kan ikke forudfylde et nyt ark (`ARK_FORSLAG_IKKE_HANS`).
 
    *Kan svar fra kopien bruges i prod?* Ja, for alle arter, når bogens tekst, S3-pakken og profilerne er de samme. Ingen sha rummer import-id, kørsel, batch-id eller id'er på importens egne personer.
 

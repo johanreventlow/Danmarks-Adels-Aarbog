@@ -907,7 +907,7 @@ def test_et_forslag_bliver_ikke_til_hans_egne_svar_i_et_nyt_ark():
     a = ark()
     with pytest.raises(ka.ArkFejl, match="ARK_FORSLAG_IKKE_HANS"):
         ka.tidligere_svar([(a, _forslag(a))])
-    assert "x.afsender" in ka.SKABELON.read_text(encoding="utf-8")   # og arket i browseren tager det heller ikke
+    assert "if (erForslag(x))" in ka.SKABELON.read_text(encoding="utf-8")   # og arket i browseren tager det heller ikke
 
 
 def test_delvist_ark_kan_kun_indlaeses_udtrykkeligt():
@@ -1193,6 +1193,15 @@ def _node(tmp_path, udtryk, a, saet, bekr):
     js.write_text(logik + "\nconst [A,S,B]=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));console.log(JSON.stringify(" + udtryk + "));", encoding="utf-8")
     (tmp_path / "i.json").write_text(json.dumps([a, saet, bekr]), encoding="utf-8")
     return json.loads(subprocess.run([node, str(js), str(tmp_path / "i.json")], capture_output=True, text=True, check=True).stdout)
+
+
+def test_browseren_kender_et_forslag_paa_feltet_ikke_paa_vaerdien(tmp_path):
+    """Et tomt `afsender` er ikke projektejerens egen fil: indlæsningen afviser det (ARK_SVAR_UGYLDIGT), og arket må heller ikke lægge svarene ind som hans."""
+    a = ark()
+    fil = svarfil(a, alle(a), GRP(a))
+    assert _node(tmp_path, "S.map(erForslag)", a, [fil, _forslag(a, godkendt=False), {**fil, "afsender": None}, {**fil, "afsender": ""}], []) == [False, True, True, True]
+    with pytest.raises(ka.ArkFejl, match="ARK_SVAR_UGYLDIGT"):
+        _pakke(a, {**fil, "afsender": None}, aktuelt=a)
 
 
 @pytest.mark.parametrize("fixtur", FIXTURER)
