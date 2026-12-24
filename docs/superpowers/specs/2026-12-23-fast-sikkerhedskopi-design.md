@@ -113,15 +113,18 @@ Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendel
 3. `db-rls.sql` og politikkerne på `storage`. Derefter sammenlignes rettigheder og politikker med dem i dumpet (`pg_restore -s`).
 4. Bøtten `media` oprettes som privat, og filerne lægges op.
 5. Auth-indstillinger (adresser, mail, captcha) sættes efter en liste i vejledningen; de er ikke med i en databasekopi.
-6. Synligheden afstemmes (nedenfor), og adgangen prøves som gæst med læsekald: 0 nulevende. `db-verify.sql` lægger testrækker ind og køres derfor kun på en lokal kopi.
+6. Det, der er sket siden kopien, gennemgås (nedenfor), og adgangen prøves som gæst med læsekald: 0 nulevende. `db-verify.sql` lægger testrækker ind og køres derfor kun på en lokal kopi.
 7. Data API åbnes, nye nøgler i Vercel og appen, og siden er tilbage.
 
 **Det, der er skjult eller slettet, må ikke komme tilbage.** Databasen husker med vilje ikke, hvem der er slettet helt, og en ældre kopi ruller også valg som »privat« tilbage.
 
-- Den nyeste kontrollerede kopi bruges, når den er hel.
-- Bruges en ældre, sammenlignes den med den nyeste, der kan læses: personer, konti og medier, der mangler dér, fjernes igen, og for felterne levende, privat, staged og »må
-  publiceres« vinder det mest lukkede.
-- Kan det ikke sammenlignes, eller er der ingen kopi efter den sidste »Slet helt«, åbnes siden ikke, før projektejeren har gennemgået det.
+**Regel (foreslået 24/12, afventer projektejeren).** Den erstatter sammenligningen af to kopier, som tre kontroller i træk fandt nye huller i.
+
+- Et nyt projekt gendannes altid fra den nyeste kopi, der kan pakkes ud og læses. En ældre lægges aldrig i det, når en nyere kan læses.
+- Er noget i den nyeste ødelagt eller tomt, hentes netop det fra en ældre kopi i en lokal base, som i »Én ting er gået galt«, mens siden stadig er lukket.
+- Kan den nyeste ikke læses, bruges den næste, og tidsrummet nedenfor bliver længere.
+- Siden åbnes ikke, før projektejeren har gennemgået tiden siden kopien ud fra egne noter og mails: »Slet helt«, private og nulevende, det, der er rettet, fordi nogen bad om
+  det, billeder, login-konti og redaktører. De skjules, før der åbnes. Intet værktøj finder dem.
 
 **Øvelsen:** én fuld gendannelse i et tomt, lukket projekt i EU med en rigtig kopi. Vejledningen rettes undervejs, og tiden noteres. Projektet slettes samme dag.
 Øvelsen lægger data om nulevende i et nyt projekt, så den kræver projektejerens særskilte ja på dagen.
