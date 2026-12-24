@@ -29,7 +29,8 @@ END $$;
 
 -- Et scenarie (person-fixture.sql) med egne poster og dødskort. p_kort: {post: "afdoed"|"kan_leve"|"forkert"}; kortets sha er grundlaget
 -- under den valgte profil. Kortene lægges til, før importen godkendes. Posternes livsoplysninger bekræftes, medmindre posten siger ubekraeftet.
-CREATE FUNCTION pg_temp.kl_scenarie(p_nr integer,p_poster jsonb,p_kort jsonb DEFAULT '{}',p_godkend_fejl text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.kl_scenarie(p_nr integer,p_poster jsonb,p_kort jsonb DEFAULT '{}',p_godkend_fejl text DEFAULT NULL,
+  p_samme jsonb DEFAULT '[]') RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE s jsonb; v_disp jsonb; k record; v_g jsonb;
 BEGIN
   s:=pg_temp.pf_scenarie(p_nr,0,false,p_poster); v_disp:=s#>'{payload,dispositioner}';
@@ -41,6 +42,11 @@ BEGIN
       'vaerdi',jsonb_build_object('valg',CASE k.valg WHEN 'forkert' THEN 'kan_leve' ELSE k.valg END,
         'grundlag_sha256',CASE k.valg WHEN 'forkert' THEN pg_temp.rygrad_sha('forkert') ELSE v_g->>'sha256' END)));
   END LOOP;
+  -- p_samme: [{"post":<alias>,"maal":<post>} eller {"post":<alias>,"person_id":<id>}] bliver til dispositioner af arten samme_person.
+  v_disp:=v_disp||(SELECT coalesce(jsonb_agg(jsonb_build_object('art','samme_person','noegle',s#>>ARRAY['records',x->>'post','key'],'vaerdi',
+      CASE WHEN x ? 'person_id' THEN '{"maal":"person"}'::jsonb ELSE jsonb_build_object('maal','post','record_key',s#>>ARRAY['records',x->>'maal','key']) END
+      ||'{"begrundelse":"Opdigtet grund"}')||CASE WHEN x ? 'person_id' THEN jsonb_build_object('person_id',x->'person_id') ELSE '{}'::jsonb END),'[]'::jsonb)
+    FROM jsonb_array_elements(p_samme) x);
   s:=jsonb_set(s,'{payload,dispositioner}',v_disp);
   PERFORM pg_temp.rygrad_godkend((s->>'import')::uuid,'kl-godkend-'||p_nr,s->'payload',p_godkend_fejl);
   RETURN s;
@@ -118,4 +124,25 @@ DECLARE p jsonb:=pg_temp.fm_payload(p_s,p_forelder,p_ordinal,p_born,p_klausul,p_
 BEGIN
   RETURN jsonb_set(p,'{born}',(SELECT coalesce(jsonb_agg(b||jsonb_build_object('overskrift',private.barn_overskrift(-990061,b->>'record_key')-'navn')
                                                 ORDER BY n),'[]'::jsonb) FROM jsonb_array_elements(p->'born') WITH ORDINALITY x(b,n)));
+END $$;
+
+-- Skriver forbindelsen for posten gennem importens egen skriver. p_gange: antal kald i samme batch (genafspilning). Giver kvitteringerne.
+CREATE FUNCTION pg_temp.kl_samme(p_s jsonb,p_post text,p_tryk text,p_fejl text DEFAULT NULL,p_gange integer DEFAULT 1,p_efter text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_key text:=p_s#>>ARRAY['records',p_post,'key']; v_el text:='samme-som:'||v_key; v_p jsonb:=jsonb_build_object('record_key',v_key,'source_id',-990061);
+  v_m text:=pg_temp.rygrad_sha('ss-m:'||p_tryk); v_pr text:=pg_temp.rygrad_sha('ss-p:'||p_tryk); v_auth uuid; v_batch uuid; v_res jsonb:='[]'; v_fejl text;
+BEGIN
+  BEGIN
+    v_auth:=pg_temp.rygrad_autoriser(v_m,v_pr,'{"person_creates":0,"source_evidence":0,"samme_som":1}',jsonb_build_object(v_el,v_p));
+    v_batch:=public.red_begin_import_batch((p_s->>'import')::uuid,v_auth,v_m,v_pr);
+    FOR i IN 1..p_gange LOOP v_res:=v_res||jsonb_build_array(public.red_apply_reimport_samme_som(v_batch,v_el,v_p)); END LOOP;
+    IF p_efter IS NOT NULL THEN EXECUTE p_efter; END IF;
+    v_res:=jsonb_build_object('kvitteringer',v_res,'finalize',public.red_finalize_import_batch(v_batch),'batch',v_batch);
+  EXCEPTION WHEN OTHERS THEN
+    IF p_fejl IS NULL THEN RAISE; END IF;
+    v_fejl:=split_part(SQLERRM,':',1);
+  END;
+  IF v_fejl IS DISTINCT FROM p_fejl THEN RAISE EXCEPTION 'TEST_FAILED: % fik %, forventede %',p_tryk,coalesce(v_fejl,'OK'),p_fejl; END IF;
+  IF p_fejl IS NOT NULL THEN RAISE NOTICE 'OK %',p_tryk; END IF;
+  RETURN v_res;
 END $$;

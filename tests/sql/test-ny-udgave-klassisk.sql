@@ -5,7 +5,7 @@
 \set QUIET on
 SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='doedsregel' AS g_doedsregel,
        :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav,
-       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor, :'gruppe'='konfidens' AS g_konfidens \gset
+       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor, :'gruppe'='konfidens' AS g_konfidens, :'gruppe'='samme_som_ramme' AS g_samme_som_ramme, :'gruppe'='samme_som' AS g_samme_som \gset
 
 -- ===== profil: hver ny nøgle har én gyldig værdi, og uden dem er alt som før =====
 \if :g_profil
@@ -656,6 +656,181 @@ BEGIN
   PERFORM pg_temp.kl_tjek('skjult_har_kun_importens_egen',pg_temp.ko_par(v_b)='["formodet"]'::jsonb AND pg_temp.ko_par(v_a)='["sandsynlig","sandsynlig"]'::jsonb);
   PERFORM pg_temp.ak_overgang(v_imp,'activate','ko-akt2');
   PERFORM pg_temp.kl_tjek('skjul_og_aktiver_bevarer',pg_temp.ko_par(v_b)='["formodet","formodet"]'::jsonb AND pg_temp.ko_par(v_a)='["sandsynlig","sandsynlig"]'::jsonb);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== samme_som_ramme (D8, registreringen) =====
+\if :g_samme_som_ramme
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/klassisk-fixture.sql
+-- En importbatch, der kører p_sql i stedet for en skriver. Giver finalizes svar eller fejlkoden som tekst.
+CREATE FUNCTION pg_temp.ssr_batch(p_import uuid,p_tryk text,p_counts jsonb,p_elements jsonb,p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_m text:=pg_temp.rygrad_sha('ssr-m:'||p_tryk); v_p text:=pg_temp.rygrad_sha('ssr-p:'||p_tryk); v_auth uuid; v_batch uuid; v_res jsonb;
+BEGIN
+  BEGIN
+    v_auth:=pg_temp.rygrad_autoriser(v_m,v_p,p_counts,p_elements);
+    v_batch:=public.red_begin_import_batch(p_import,v_auth,v_m,v_p);
+    EXECUTE replace(p_sql,'$BATCH',v_batch::text);
+    v_res:=public.red_finalize_import_batch(v_batch);
+  EXCEPTION WHEN OTHERS THEN RETURN to_jsonb(split_part(SQLERRM,':',1)); END;
+  RETURN v_res;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v0 jsonb:='{"person_creates":0,"source_evidence":0}'; v_r jsonb; x text; v_ins text; v_gen bigint; v_f text:='"IMPORT_TABEL_FORBUDT"';
+BEGIN
+  s:=pg_temp.kl_scenarie(1,'[{"key":"kl-a","interps":[["person.birth","f. 1700"],["person.death","† 1760"]],"gate":"ny_person"}]'); v_imp:=(s->>'import')::uuid;
+  INSERT INTO public.person(id,levende,privat,staged) VALUES (-990801,false,false,false),(-990802,false,false,false);
+  PERFORM pg_temp.kl_tjek('antal_kontrolleres',pg_temp.ssr_batch(v_imp,'antal',v0||'{"samme_som":1}','{"samme-som:x":{"record_key":"x","source_id":-990061}}','SELECT 1')
+    ='"REIMPORT_WRITER_FINALIZE_COUNT_MISMATCH"'::jsonb);
+  PERFORM pg_temp.kl_tjek('element_uden_antal_afvises',pg_temp.ssr_batch(v_imp,'uden',v0,'{"samme-som:x":{"record_key":"x","source_id":-990061}}','SELECT 1')
+    ='"REIMPORT_WRITER_AUTHORIZATION_INVALID"'::jsonb);
+  PERFORM pg_temp.kl_tjek('antal_uden_element_afvises',pg_temp.ssr_batch(v_imp,'uden2',v0||'{"samme_som":1}','{}','SELECT 1')
+    ='"REIMPORT_WRITER_AUTHORIZATION_INVALID"'::jsonb);
+  v_r:=pg_temp.ssr_batch(v_imp,'gammelt',v0,'{}','SELECT 1');
+  PERFORM pg_temp.kl_tjek('gammelt_antalsobjekt_uaendret',(SELECT b.observed_counts FROM private.reimport_batch b WHERE b.manifest_sha256=pg_temp.rygrad_sha('ssr-m:gammelt'))=v0
+    AND jsonb_typeof(v_r)='object');
+  -- Kun skriveren må få tælleren til at gå, og kun for sin egen batch.
+  v_gen:=(SELECT generation FROM private.identity_mutation_generation);
+  FOREACH x IN ARRAY ARRAY['samme_som','ikke_samme_som'] LOOP
+    v_ins:=format('INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (''person'',-990802,''person'',-990801,%L)',x);
+    PERFORM pg_temp.kl_tjek(x||'_uden_skriver_afvises',pg_temp.ssr_batch(v_imp,x||'-1',v0,'{}',v_ins)=v_f::jsonb);
+    PERFORM pg_temp.kl_tjek(x||'_med_anden_batch_afvises',pg_temp.ssr_batch(v_imp,x||'-2',v0,'{}',
+      format('DO $i$ BEGIN PERFORM set_config(''app.import_samme_som'',%L,true); %s; END $i$',gen_random_uuid(),v_ins))=v_f::jsonb);
+  END LOOP;
+  PERFORM pg_temp.kl_tjek('taelleren_kan_ikke_slettes',pg_temp.ssr_batch(v_imp,'slet',v0,'{}',
+    'DO $i$ BEGIN PERFORM set_config(''app.import_samme_som'',''$BATCH'',true); DELETE FROM private.identity_mutation_generation; END $i$')=v_f::jsonb);
+  PERFORM pg_temp.kl_tjek('taelleren_uroert',(SELECT generation FROM private.identity_mutation_generation)=v_gen);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== samme_som (D8, skriveren) =====
+\if :g_samme_som
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/klassisk-fixture.sql
+CREATE EXTENSION IF NOT EXISTS dblink SCHEMA extensions;
+CREATE FUNCTION pg_temp.ss_post(p_navn text,p_foedt integer DEFAULT 1700) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('key',p_navn,'ubekraeftet',true,'gate','ny_person','interps',
+    jsonb_build_array(jsonb_build_array('person.birth','f. '||p_foedt),jsonb_build_array('person.death','† '||p_foedt+60))) $$;
+-- Alt om en eksisterende person og hendes familier, til før/efter-sammenligningen.
+CREATE FUNCTION pg_temp.ss_billede(p_id bigint) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('person',(SELECT to_jsonb(p) FROM public.person p WHERE p.id=p_id),
+    'familier',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.family_id,m.person_id,m.rolle) FROM public.family_member m
+                 WHERE m.family_id IN (SELECT family_id FROM public.family_member WHERE person_id=p_id)),
+    'fakta',(SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id) FROM public.fact f WHERE f.subjekt_type='person' AND f.subjekt_id=p_id),
+    'relationer',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM public.relation r
+                   WHERE (r.subjekt_type='person' AND r.subjekt_id=p_id) OR (r.objekt_type='person' AND r.objekt_id=p_id)),
+    'synligt',pg_temp.kl_synligt(ARRAY[p_id])) $$;
+CREATE FUNCTION pg_temp.ss_kant(p_alias bigint) RETURNS bigint LANGUAGE sql AS $$
+  SELECT objekt_id FROM public.relation WHERE rolle='samme_som' AND subjekt_type='person' AND objekt_type='person' AND subjekt_id=p_alias $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_a bigint; v_b bigint; v_c bigint; v_r jsonb; v_rel bigint; v_foer jsonb; v_g text:='IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+  v_fam bigint; v_syn bigint; v_forbudt text; v_conn text:='host='||split_part(current_setting('unix_socket_directories'),',',1)||' port='||current_setting('port')||' dbname='||current_database()||' user='||session_user;
+BEGIN
+  INSERT INTO public.person(id,levende,privat,staged) VALUES (-990811,false,false,false),(-990812,false,false,false),(-990813,false,false,false),
+    (-990814,false,false,false),(-990815,false,false,false),(-990816,false,false,false);
+  INSERT INTO public.family(id) VALUES (-990811) RETURNING id INTO v_fam;
+  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_fam,-990811,'partner',1),(v_fam,-990812,'partner',1);
+
+  -- Dispositionens form er lukket.
+  s:=pg_temp.kl_scenarie(1,jsonb_build_array(pg_temp.ss_post('kl-a')),'{}',v_g,'[{"post":"kl-a","maal":"kl-a"}]');
+  s:=pg_temp.kl_scenarie(2,jsonb_build_array(pg_temp.ss_post('kl-a')),'{}',v_g,'[{"post":"kl-a","person_id":-990899}]');
+  PERFORM pg_temp.kl_tjek('form_lukket',private.samme_person_vaerdi_ok('x','{"maal":"post","record_key":"y","begrundelse":"g"}',false)
+    AND private.samme_person_vaerdi_ok('x','{"maal":"person","begrundelse":"g"}',true)
+    AND NOT private.samme_person_vaerdi_ok('x','{"maal":"person","begrundelse":"g"}',false)
+    AND NOT private.samme_person_vaerdi_ok('x','{"maal":"post","record_key":"y","begrundelse":"g"}',true)
+    AND NOT private.samme_person_vaerdi_ok('x','{"maal":"post","record_key":"y"}',false)
+    AND NOT private.samme_person_vaerdi_ok('x','{"maal":"post","record_key":"y","begrundelse":" "}',false)
+    AND NOT private.samme_person_vaerdi_ok('x','{"begrundelse":"g"}',false) AND NOT private.samme_person_vaerdi_ok('x','{}',true));
+
+  -- To poster i samme import.
+  s:=pg_temp.kl_scenarie(3,jsonb_build_array(pg_temp.ss_post('kl-a'),pg_temp.ss_post('kl-b'),pg_temp.ss_post('kl-c')),'{}',NULL,'[{"post":"kl-b","maal":"kl-a"}]');
+  v_imp:=(s->>'import')::uuid;
+  v_a:=pg_temp.kl_opret(s,'kl-a','regel');
+  PERFORM pg_temp.kl_samme(s,'kl-b','alias_mangler','SAMME_SOM_PERSON_MANGLER');
+  v_b:=pg_temp.kl_opret(s,'kl-b','regel');
+  PERFORM pg_temp.kl_samme(s,'kl-c','uden_disposition','SAMME_SOM_DISPOSITION_MANGLER');
+  PERFORM pg_temp.kl_tjek('daekning_viser_hullet',(SELECT hul FROM private.import_daekning(v_imp) WHERE art='samme_person')=1);
+  v_r:=pg_temp.kl_samme(s,'kl-b','ss-3',NULL,2); v_rel:=(v_r#>>'{kvitteringer,0,relation_id}')::bigint;
+  PERFORM pg_temp.kl_tjek('to_poster_i_samme_import',pg_temp.ss_kant(v_b)=v_a AND v_r#>'{kvitteringer,0}'
+    =jsonb_build_object('status','oprettet','alias_id',v_b,'objekt_id',v_a,'relation_id',v_rel));
+  PERFORM pg_temp.kl_tjek('genafspilning_samme_kvittering',v_r#>'{kvitteringer,0}'=v_r#>'{kvitteringer,1}'
+    AND (SELECT count(*) FROM public.relation WHERE subjekt_id=v_b AND rolle='samme_som')=1);
+  PERFORM pg_temp.kl_tjek('batchens_resultat_kan_laeses',public.red_reimport_batch_result((SELECT authorization_id FROM private.reimport_batch WHERE id=(v_r->>'batch')::uuid),(v_r->>'batch')::uuid) IS NOT NULL);
+  PERFORM pg_temp.kl_tjek('daekning_lukket',(SELECT hul FROM private.import_daekning(v_imp) WHERE art='samme_person')=0);
+  PERFORM pg_temp.kl_tjek('evidens_skrevet',(SELECT count(*) FROM public.conclusion c JOIN public.assertion a ON a.id=c.valgt_assertion_id JOIN public.citation ci ON ci.assertion_id=a.id
+    WHERE c.target_type='relation' AND c.target_id=v_rel AND c.status='afklaret' AND a.vaerdi_tekst='Opdigtet grund' AND ci.source_id=-990061 AND ci.side IS NOT NULL)=1);
+  PERFORM pg_temp.kl_tjek('skrivelisten_uden_taelleren',NOT EXISTS (SELECT 1 FROM private.creation_import_write WHERE import_id=v_imp AND tabel='private.identity_mutation_generation')
+    AND (SELECT count(*) FROM private.creation_import_write WHERE import_id=v_imp AND tabel='relation' AND op='INSERT')=1);
+  v_r:=pg_temp.kl_samme(s,'kl-b','ss-3-igen');
+  PERFORM pg_temp.kl_tjek('ny_batch_genbruger',v_r#>>'{kvitteringer,0,status}'='genbrugt' AND (v_r#>>'{kvitteringer,0,relation_id}')::bigint=v_rel);
+
+  -- Efter skriveren er døren lukket igen i samme transaktion.
+  s:=pg_temp.kl_scenarie(4,jsonb_build_array(pg_temp.ss_post('kl-a'),pg_temp.ss_post('kl-b')),'{}',NULL,'[{"post":"kl-b","maal":"kl-a"}]');
+  v_a:=pg_temp.kl_opret(s,'kl-a','regel'); v_b:=pg_temp.kl_opret(s,'kl-b','regel');
+  v_forbudt:='INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES (''person'',-990815,''person'',-990816,''samme_som'')';
+  PERFORM pg_temp.kl_samme(s,'kl-b','direkte_insert_efter_skriveren_afvises','IMPORT_TABEL_FORBUDT',1,v_forbudt);
+  -- Levende og private.
+  UPDATE public.person SET levende=true WHERE id=v_a; PERFORM pg_temp.kl_samme(s,'kl-b','levende_afvises','SAMME_SOM_IKKE_AFDOED');
+  UPDATE public.person SET levende=NULL WHERE id=v_a; PERFORM pg_temp.kl_samme(s,'kl-b','ukendt_livsstatus_afvises','SAMME_SOM_IKKE_AFDOED');
+  UPDATE public.person SET levende=false,privat=true WHERE id=v_a; PERFORM pg_temp.kl_samme(s,'kl-b','privat_afvises','SAMME_SOM_PRIVAT');
+  UPDATE public.person SET privat=false WHERE id=v_a;
+
+  -- Posten og en person, der findes i forvejen; målet er selv alias, så gruppens kanoniske bruges.
+  PERFORM public.red_samme_som(-990813,-990811); PERFORM set_config('app.change_set_id','',true);
+  v_c:=(SELECT CASE WHEN pg_temp.ss_kant(-990813) IS NULL THEN -990811 ELSE -990813 END);           -- den af de to, der er alias
+  v_foer:=pg_temp.ss_billede(-990811);
+  s:=pg_temp.kl_scenarie(5,jsonb_build_array(pg_temp.ss_post('kl-a')),'{}',NULL,jsonb_build_array(jsonb_build_object('post','kl-a','person_id',v_c)));
+  v_imp:=(s->>'import')::uuid; v_a:=pg_temp.kl_opret(s,'kl-a','regel');
+  v_syn:=pg_temp.kl_synligt(ARRAY[-990811,-990812,-990813]::bigint[]);
+  v_r:=pg_temp.kl_samme(s,'kl-a','ss-5');
+  PERFORM pg_temp.kl_tjek('post_og_eksisterende_person',pg_temp.ss_kant(v_a) IN (-990811,-990813));
+  PERFORM pg_temp.kl_tjek('maal_er_alias_bruger_kanonisk',pg_temp.ss_kant(v_a)<>v_c AND pg_temp.ss_kant(v_a)=pg_temp.ss_kant(v_c));
+  PERFORM pg_temp.kl_tjek('ikke_synlig_foer_aktivering',pg_temp.kl_synligt(ARRAY[v_a])=0
+    AND pg_temp.kl_synligt(ARRAY[-990811,-990812,-990813]::bigint[])=v_syn AND public.person_offentlig(-990811) AND public.person_offentlig(-990813));
+  UPDATE public.slaegt SET status='inactive' WHERE id=(s->>'slaegt')::bigint;
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','ss5-akt');
+  PERFORM pg_temp.kl_tjek('synlig_efter_aktivering',public.person_offentlig(v_a) AND pg_temp.kl_synligt(ARRAY[v_a])>0
+    AND pg_temp.kl_synligt(ARRAY[-990811,-990812,-990813]::bigint[])>v_syn);
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','ss5-skjul');
+  PERFORM pg_temp.kl_tjek('skjul_igen',pg_temp.kl_synligt(ARRAY[v_a])=0 AND pg_temp.kl_synligt(ARRAY[-990811,-990812,-990813]::bigint[])=v_syn);
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','ss5-akt2');
+  v_r:=public.red_fortryd_import_preview(v_imp);
+  PERFORM pg_temp.kl_tjek('vindue_lukkes_ikke_af_skriveren',NOT (v_r->'afvigelser') @> '[{"art":"VINDUE_LUKKET"}]');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','ss5-skjul2');
+  PERFORM pg_temp.fo_fortryd(v_imp,'ss5-fortryd');
+  PERFORM pg_temp.kl_tjek('fortryd_bevarer_eksisterende_person',pg_temp.ss_billede(-990811)=v_foer AND NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_a)
+    AND NOT EXISTS (SELECT 1 FROM public.relation WHERE subjekt_id=v_a OR objekt_id=v_a));
+
+  -- Redaktionen har sagt, at de to er forskellige.
+  s:=pg_temp.kl_scenarie(6,jsonb_build_array(pg_temp.ss_post('kl-a'),pg_temp.ss_post('kl-b')),'{}',NULL,'[{"post":"kl-b","maal":"kl-a"}]');
+  v_a:=pg_temp.kl_opret(s,'kl-a','regel'); v_b:=pg_temp.kl_opret(s,'kl-b','regel');
+  PERFORM public.red_ikke_samme_som(v_a,v_b); PERFORM set_config('app.change_set_id','',true);
+  PERFORM pg_temp.kl_samme(s,'kl-b','modsagt_afvises','SAMME_SOM_MODSAGT');
+
+  -- Uden importbatch.
+  PERFORM pg_temp.kl_tjek('uden_import_afvises',pg_temp.kl_fejl(format('SELECT public.red_apply_reimport_samme_som(%L,''samme-som:x'',''{}'')',gen_random_uuid()))
+    ='SAMME_SOM_IMPORT_KRAEVET');
+
+  -- En redaktør i en anden session venter på importens lås (transaktionen her holder den endnu).
+  PERFORM extensions.dblink_connect('kl_red',v_conn);
+  PERFORM extensions.dblink_exec('kl_red','SET lock_timeout=''400ms''');
+  PERFORM extensions.dblink_exec('kl_red','BEGIN');
+  PERFORM extensions.dblink_exec('kl_red','INSERT INTO auth.users(id,email) VALUES (''11000000-0000-0000-0000-00000000cb77'',''kl-red@example.invalid'')');
+  PERFORM extensions.dblink_exec('kl_red','INSERT INTO public.profiles(id,rolle) VALUES (''11000000-0000-0000-0000-00000000cb77'',''redaktion'')
+    ON CONFLICT (id) DO UPDATE SET rolle=EXCLUDED.rolle');
+  PERFORM * FROM extensions.dblink('kl_red','SELECT set_config(''request.jwt.claim.sub'',''11000000-0000-0000-0000-00000000cb77'',true)') AS t(x text);
+  BEGIN
+    PERFORM * FROM extensions.dblink('kl_red','SELECT public.red_samme_som(-1,-2)') AS t(x bigint);
+    v_forbudt:='ingen';
+  EXCEPTION WHEN OTHERS THEN v_forbudt:=SQLSTATE; END;
+  PERFORM extensions.dblink_disconnect('kl_red');
+  RAISE NOTICE 'den anden session fik %',v_forbudt;
+  PERFORM pg_temp.kl_tjek('samtidig_red_samme_som_venter',v_forbudt='55P03');
 END $test$;
 ROLLBACK;
 \endif

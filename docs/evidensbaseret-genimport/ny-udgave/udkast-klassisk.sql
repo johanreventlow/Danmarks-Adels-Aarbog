@@ -537,4 +537,214 @@ $q$    v_udskudt:=private.udskyd_partner(v_fam,v_aeg_person,v_ordinal,private.im
         VALUES (v_fam,v_aeg_person,'partner',v_ordinal,private.import_vielse_konfidens(v_import.id,p_payload->>'vielse_noegle'));
 $q$);
 
+-- ===== D8 Samme person i to poster eller udgaver =======================================================================
+-- Registreringen følger mønstret for de øvrige operationer: nøglen samme_som findes kun i antalsobjektet, når importen skriver en forbindelse.
+SELECT private.ensure_reimport_operations(ARRAY['samme_som']);
+SELECT pg_temp.ret('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+$q$v_import_reverses bigint; v_authorized_count bigint;$q$,
+$q$v_import_reverses bigint; v_authorized_count bigint; v_samme_som bigint;$q$);
+SELECT pg_temp.ret('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+$q$     OR (p_expected_counts ? 'import_reverse' AND ($q$,
+$q$     OR (p_expected_counts ? 'samme_som' AND (jsonb_typeof(p_expected_counts->'samme_som')<>'number' OR coalesce(p_expected_counts->>'samme_som','') !~ '^[0-9]+$'))
+     OR (p_expected_counts ? 'import_reverse' AND ($q$);
+SELECT pg_temp.ret('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+$q$,26,27,28)$q$,
+$q$,26,27,28,29)$q$);
+SELECT pg_temp.ret('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+$q$'import_hide','import_reverse')) THEN$q$,
+$q$'import_hide','import_reverse','samme_som')) THEN$q$);
+SELECT pg_temp.ret('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+$q$  v_import_reverses:=coalesce($q$,
+$q$  v_samme_som:=coalesce((p_expected_counts->>'samme_som')::bigint,0);
+  v_import_reverses:=coalesce($q$);
+SELECT pg_temp.ret('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+$q$+v_import_reverses)$q$,
+$q$+v_import_reverses+v_samme_som)$q$);
+SELECT pg_temp.ret('public.red_reimport_batch_result(uuid,uuid)',
+$q$v_expected_import_reverses bigint;$q$,
+$q$v_expected_import_reverses bigint; v_expected_samme_som bigint;$q$);
+SELECT pg_temp.ret('public.red_reimport_batch_result(uuid,uuid)',
+$q$     OR (v_batch.expected_counts ? 'import_reverse' AND ($q$,
+$q$     OR (v_batch.expected_counts ? 'samme_som' AND (jsonb_typeof(v_batch.expected_counts->'samme_som')<>'number' OR coalesce(v_batch.expected_counts->>'samme_som','') !~ '^[0-9]+$'))
+     OR (v_batch.expected_counts ? 'import_reverse' AND ($q$);
+SELECT pg_temp.ret('public.red_reimport_batch_result(uuid,uuid)',
+$q$,26,27,28)$q$,
+$q$,26,27,28,29)$q$);
+SELECT pg_temp.ret('public.red_reimport_batch_result(uuid,uuid)',
+$q$'import_hide','import_reverse')) THEN$q$,
+$q$'import_hide','import_reverse','samme_som')) THEN$q$);
+SELECT pg_temp.ret('public.red_reimport_batch_result(uuid,uuid)',
+$q$  v_expected_import_reverses:=coalesce($q$,
+$q$  v_expected_samme_som:=coalesce((v_batch.expected_counts->>'samme_som')::bigint,0);
+  v_expected_import_reverses:=coalesce($q$);
+SELECT pg_temp.ret('public.red_reimport_batch_result(uuid,uuid)',
+$q$+v_expected_import_reverses)$q$,
+$q$+v_expected_import_reverses+v_expected_samme_som)$q$);
+SELECT pg_temp.ret('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+$q$ AND element.key !~ '^import-reverse:.+$'))$q$,
+$q$ AND element.key !~ '^import-reverse:.+$' AND element.key !~ '^samme-som:.+$'))$q$);
+SELECT pg_temp.ret('private.validate_reimport_authorization_payload(jsonb,jsonb)',
+$q$key WHERE key ~ '^import-reverse:.+$')<>v_import_reverses THEN$q$,
+$q$key WHERE key ~ '^import-reverse:.+$')<>v_import_reverses
+      OR (SELECT count(*) FROM jsonb_object_keys(p_authorized_elements) key WHERE key ~ '^samme-som:.+$')<>v_samme_som THEN$q$);
+SELECT pg_temp.ret('public.red_reimport_batch_result(uuid,uuid)',
+$q$ AND item.key !~ '^import-reverse:'))$q$,
+$q$ AND item.key !~ '^import-reverse:' AND item.key !~ '^samme-som:'))$q$);
+SELECT pg_temp.ret('public.red_reimport_batch_result(uuid,uuid)',
+$q$'import_hide','import_reverse') AND key IS NULL) THEN$q$,
+$q$'import_hide','import_reverse','samme_som') AND key IS NULL) THEN$q$);
+SELECT pg_temp.ret('public.red_finalize_reimport(uuid)',
+$q$                 THEN jsonb_build_object('import_reverse',count(*) FILTER(WHERE operation='import_reverse')) ELSE '{}'::jsonb END
+$q$,
+$q$                 THEN jsonb_build_object('import_reverse',count(*) FILTER(WHERE operation='import_reverse')) ELSE '{}'::jsonb END
+         || CASE WHEN v_batch.expected_counts ? 'samme_som'
+                 THEN jsonb_build_object('samme_som',count(*) FILTER(WHERE operation='samme_som')) ELSE '{}'::jsonb END
+$q$);
+
+-- Identitetsvagten tæller hver ændring op i private.identity_mutation_generation, som en import ellers aldrig må røre. Kun skriveren nedenfor sætter
+-- app.import_samme_som til sin batch, mens den skriver sin ene forbindelse. Tælleren er ikke importens data og kommer ikke på skrivelisten.
+SELECT pg_temp.ret('private.creation_import_capture()',
+$q$  IF v_klasse='aldrig' THEN RAISE EXCEPTION 'IMPORT_TABEL_FORBUDT' USING DETAIL=v_tabel; END IF;
+$q$,
+$q$  IF v_tabel='private.identity_mutation_generation' AND TG_OP='UPDATE' AND current_setting('app.import_samme_som',true)=v_batch::text THEN
+    RETURN NULL;
+  END IF;
+  IF v_klasse='aldrig' THEN RAISE EXCEPTION 'IMPORT_TABEL_FORBUDT' USING DETAIL=v_tabel; END IF;
+$q$);
+SELECT pg_temp.ret('private.creation_import_tabelklasse()',
+$q$holder kun, så længe en import ikke skriver samme_som/ikke_samme_som$q$,
+$q$kun importens egen samme_som-skriver må tælle den op (app.import_samme_som), og ændringen kommer ikke på skrivelisten$q$);
+
+-- Dispositionen: nøglen er aliaspostens record_key, og målet er en anden post i importen eller en person, der findes i forvejen (person_id-kolonnen).
+CREATE FUNCTION private.samme_person_vaerdi_ok(p_noegle text,p_vaerdi jsonb,p_har_person boolean) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+  SELECT coalesce(jsonb_typeof(p_vaerdi)='object' AND jsonb_typeof(p_vaerdi->'begrundelse')='string' AND btrim(p_vaerdi->>'begrundelse')<>''
+    AND CASE p_vaerdi->>'maal'
+      WHEN 'post' THEN NOT p_har_person AND p_vaerdi-ARRAY['maal','begrundelse','record_key']='{}'::jsonb AND jsonb_typeof(p_vaerdi->'record_key')='string'
+                       AND btrim(p_vaerdi->>'record_key')<>'' AND p_vaerdi->>'record_key'<>p_noegle
+      WHEN 'person' THEN p_har_person AND p_vaerdi-ARRAY['maal','begrundelse']='{}'::jsonb
+      ELSE false END,false)
+$$;
+REVOKE ALL ON FUNCTION private.samme_person_vaerdi_ok(text,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role;
+ALTER TABLE private.creation_import_disposition DROP CONSTRAINT creation_import_disposition_art_check;
+ALTER TABLE private.creation_import_disposition ADD CONSTRAINT creation_import_disposition_art_check CHECK (art IN
+  ('slaegt','identitet','hovedpost','aegteskab','prod_person','uden_familie','foraeldre_par','doedsgrundlag','vielse_konfidens','samme_person'));
+ALTER TABLE private.creation_import_disposition DROP CONSTRAINT creation_import_disposition_check;
+ALTER TABLE private.creation_import_disposition ADD CONSTRAINT creation_import_disposition_check CHECK (person_id IS NULL OR art IN ('identitet','prod_person','samme_person'));
+SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+$q$'doedsgrundlag','vielse_konfidens')$q$,
+$q$'doedsgrundlag','vielse_konfidens','samme_person')$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+$q$v_disposition->>'art' NOT IN ('identitet','prod_person')$q$,
+$q$v_disposition->>'art' NOT IN ('identitet','prod_person','samme_person')$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+$q$         OR (v_disposition->>'art'='vielse_konfidens'
+$q$,
+$q$         OR (v_disposition->>'art'='samme_person'
+          AND NOT private.samme_person_vaerdi_ok(v_disposition->>'noegle',v_disposition->'vaerdi',v_disposition ? 'person_id'))
+         OR (v_disposition->>'art'='vielse_konfidens'
+$q$);
+
+-- En godkendt forbindelse, der ikke er skrevet, er et hul i dækningen: ellers ville læseren se den samme person to gange.
+SELECT pg_temp.ret('private.import_daekning(uuid)',
+$q$  ORDER BY 1,2
+$q$,
+$q$  UNION ALL
+  SELECT d.noegle,'samme_person'::text,1,q.n,1-q.n FROM imp JOIN private.creation_import_disposition d ON d.import_id=imp.id AND d.koersel=imp.koersel AND d.art='samme_person'
+    CROSS JOIN LATERAL (SELECT (EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_event e ON e.batch_id=c.batch_id
+                                   JOIN public.relation r ON r.id=(e.payload#>>'{result_receipt,relation_id}')::bigint AND r.rolle='samme_som'
+                                  WHERE c.import_id=imp.id AND c.koersel=imp.koersel AND e.operation='samme_som' AND e.element_id='samme-som:'||d.noegle))::integer AS n) q
+  ORDER BY 1,2
+$q$);
+
+-- Personen bag en post i importens kilde: den accepterede identitet på postens egen persona.
+CREATE FUNCTION private.import_postens_person(p_source_id bigint,p_prefix text,p_record_key text) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT i.canonical_person_id FROM private.source_persona sp JOIN private.source_persona_identity i ON i.source_persona_id=sp.id AND i.decision_status='accepted'
+   WHERE sp.source_id=p_source_id AND sp.persona_key=p_prefix||p_record_key
+$$;
+REVOKE ALL ON FUNCTION private.import_postens_person(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Skriveren. Elementet er samme-som:<record_key>, payloaden {record_key, source_id}; begge personer findes af serveren. Retningen er altid
+-- importens egen post → målet, og er målet selv et alias, bruges gruppens kanoniske person. Kræver, at hele målets gruppe er død og ikke privat:
+-- livsstatus og privat smitter via samme_som, så en levende i gruppen ville skjule den nye person og omvendt. Påstanden bærer den godkendte
+-- begrundelse og er ikke uforanderlig, som red_samme_som's: en redaktør skal kunne fjerne en forkert forbindelse. Låseorden som family_create.
+CREATE FUNCTION public.red_apply_reimport_samme_som(p_batch_id uuid,p_element_id text,p_payload jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
+DECLARE v_batch private.reimport_batch%ROWTYPE; v_import private.creation_import%ROWTYPE; v_event record; v_disp private.creation_import_disposition%ROWTYPE;
+  v_config jsonb; v_prefix text; v_alias bigint; v_maal bigint; v_gruppe bigint[]; v_rel bigint; v_obj bigint; v_side integer; v_ass bigint;
+  v_status text:='oprettet'; v_receipt jsonb;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
+  SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
+   WHERE c.batch_id=p_batch_id AND c.begin_xid=pg_current_xact_id_if_assigned() AND NOT c.import_finaliseret
+     AND current_setting('app.creation_import_batch',true)=p_batch_id::text;
+  IF NOT FOUND THEN RAISE EXCEPTION 'SAMME_SOM_IMPORT_KRAEVET'; END IF;
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'SAMME_SOM_ISOLATION'; END IF;
+  v_batch:=private.require_reimport_open_batch(p_batch_id);
+  IF p_element_id IS NULL OR p_element_id !~ '^samme-som:.+$' OR p_payload IS NULL
+     OR (SELECT a.authorized_elements->p_element_id FROM private.reimport_authorization a WHERE a.id=v_batch.authorization_id) IS DISTINCT FROM p_payload THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
+  END IF;
+  IF p_payload IS DISTINCT FROM jsonb_build_object('record_key',substr(p_element_id,11),'source_id',v_batch.source_id) THEN
+    RAISE EXCEPTION 'SAMME_SOM_PAYLOAD_UGYLDIG';
+  END IF;
+  -- Genafspilning i samme batch: elementet er bundet til autorisationens payload, så den lagrede kvittering gælder.
+  SELECT operation,payload INTO v_event FROM private.reimport_event WHERE batch_id=p_batch_id AND element_id=p_element_id;
+  IF FOUND THEN RETURN v_event.payload->'result_receipt'; END IF;
+  SELECT d.* INTO v_disp FROM private.creation_import_disposition d
+    JOIN private.creation_import_godkendelse g ON g.import_id=d.import_id AND g.koersel=d.koersel AND g.s3_pakke_sha256=d.pakke_sha256
+   WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='samme_person' AND d.noegle=p_payload->>'record_key';
+  IF NOT FOUND THEN RAISE EXCEPTION 'SAMME_SOM_DISPOSITION_MANGLER'; END IF;
+  SELECT w.writer_config INTO STRICT v_config FROM private.reimport_writer_profile w
+   WHERE w.source_id=v_batch.source_id AND w.profile_id=v_batch.profile_id AND w.profile_sha256=v_batch.profile_sha256;
+  v_prefix:=v_config->>'persona_key_prefix';
+
+  v_alias:=private.import_postens_person(v_batch.source_id,v_prefix,v_disp.noegle);
+  v_maal:=coalesce(v_disp.person_id,private.import_postens_person(v_batch.source_id,v_prefix,v_disp.vaerdi->>'record_key'));
+  IF v_alias IS NULL OR v_maal IS NULL THEN RAISE EXCEPTION 'SAMME_SOM_PERSON_MANGLER'; END IF;
+  PERFORM private.kraev_egen_person(v_import.id,v_alias);
+  -- Gruppens kanoniske person: den, der ikke selv peger videre.
+  SELECT r.id,r.objekt_id INTO v_rel,v_obj FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=v_alias;
+  SELECT array_agg(g.pid ORDER BY g.pid) INTO v_gruppe FROM (SELECT pid FROM public._samme_som_gruppe(v_maal) UNION SELECT v_maal) g(pid);
+  SELECT g.pid INTO STRICT v_maal FROM unnest(v_gruppe) g(pid)
+   WHERE NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person' AND r.subjekt_id=g.pid);
+  PERFORM private.lock_identity_people(v_gruppe||v_alias);
+  IF EXISTS (SELECT 1 FROM public.person p WHERE p.id=ANY(v_gruppe||v_alias) AND p.levende IS DISTINCT FROM false) THEN RAISE EXCEPTION 'SAMME_SOM_IKKE_AFDOED'; END IF;
+  IF EXISTS (SELECT 1 FROM public.person p WHERE p.id=ANY(v_gruppe||v_alias) AND p.privat IS DISTINCT FROM false) THEN RAISE EXCEPTION 'SAMME_SOM_PRIVAT'; END IF;
+
+  IF v_rel IS NOT NULL THEN
+    -- Skrevet i en tidligere batch: kun importens egen forbindelse til samme mål genbruges.
+    IF v_obj IS DISTINCT FROM v_maal OR NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import.id AND w.tabel='relation'
+                                                      AND w.op='INSERT' AND w.pk=jsonb_build_object('id',v_rel)) THEN
+      RAISE EXCEPTION 'SAMME_SOM_AFVIGER';
+    END IF;
+    v_status:='genbrugt';
+  ELSE
+    IF private.identity_components_have_rejection(v_alias,v_maal) THEN RAISE EXCEPTION 'SAMME_SOM_MODSAGT'; END IF;
+    SELECT o.page_from INTO v_side FROM private.source_persona sp JOIN private.source_persona_mention pm ON pm.persona_id=sp.id AND pm.mention_role='primary'
+      JOIN private.source_mention m ON m.id=pm.mention_id JOIN private.source_observation o ON o.id=m.observation_id
+     WHERE sp.source_id=v_batch.source_id AND sp.persona_key=v_prefix||v_disp.noegle ORDER BY pm.ordinal LIMIT 1;
+    IF v_side IS NULL THEN RAISE EXCEPTION 'SAMME_SOM_SIDE'; END IF;
+    PERFORM set_config('app.import_samme_som',p_batch_id::text,true);
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',v_alias,'person',v_maal,'samme_som') RETURNING id INTO v_rel;
+    PERFORM set_config('app.import_samme_som','',true);
+    INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES ('relation',v_rel,v_disp.vaerdi->>'begrundelse') RETURNING id INTO v_ass;
+    INSERT INTO public.citation(assertion_id,source_id,side,citat_tekst,kvalitet)
+      VALUES (v_ass,v_batch.source_id,v_side::text,replace(v_config->>'citation_label_template','{page_from}',v_side::text),'primær');
+    INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status,blaastemplet_af,blaastemplet_naar)
+      VALUES ('relation',v_rel,v_ass,'afklaret','samme-som-v1',current_date);
+  END IF;
+
+  v_receipt:=jsonb_build_object('status',v_status,'alias_id',v_alias,'objekt_id',v_maal,'relation_id',v_rel);
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,source_record_key,canonical_person_id,payload,after_sha256)
+  VALUES (p_batch_id,p_element_id,'samme_som',v_disp.noegle,v_alias,p_payload||jsonb_build_object('result_receipt',v_receipt),
+          private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
+END $$;
+REVOKE ALL ON FUNCTION public.red_apply_reimport_samme_som(uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_apply_reimport_samme_som(uuid,text,jsonb) TO authenticated;
+
 COMMIT;

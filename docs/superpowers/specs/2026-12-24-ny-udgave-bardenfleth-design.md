@@ -189,7 +189,10 @@ dag; læseren ser én person, og begge tekster bevares. To tilfælde:
 - Identitetsvagten tæller hver ændring op i `private.identity_mutation_generation`, som en import ikke må røre i dag. Forbuddet
   består, men den nye skriver får lov, mens den skriver sin ene forbindelse. Så kører vagten uændret og beskytter fortsat andre samtidige skrivere,
   og enhver anden vej afvises som i dag. Triggeren ændres ikke.
-- Skriveren kræver `READ COMMITTED`, og at begge personer er døde og ikke private. Ellers ville en levende person skjule den anden.
+- Skriveren kræver `READ COMMITTED`, og at begge personer og resten af målets gruppe er døde og ikke private. Ellers ville en levende person
+  skjule den anden.
+- En godkendt forbindelse, der ikke er skrevet, er et hul i importens dækning, så importen kan ikke blive færdig uden den.
+- Påstanden kan fjernes af en redaktør bagefter (som ved `red_samme_som`), hvis forbindelsen viser sig at være forkert.
 - `B.1.-.U` er henvisningen og peger på `A.2.-.4`.
 - Forbindelsen skrives før aktiveringen. Læseren kan ikke se den, før begge personer er offentlige.
 - Findes personen i prod, peger den nye række på gruppens kanoniske række. Kortet får svaret »ny række, samme person«, så det ikke
@@ -197,7 +200,8 @@ dag; læseren ser én person, og begge tekster bevares. To tilfælde:
 - En klynge blev fravalgt: driveren afviser to placerede poster i samme klynge, og den ene posts tekst og linje ville gå tabt.
 - Forundersøgelsens »må ikke oprettes igen« læses som: læseren må ikke se to personer. Udgavens egen vielse oprettes også, som for
   1939; klienten samler familier med samme par.
-- Vielsen, der er afgjort som sandsynlig, får konfidensen fra sin egen godkendte disposition (D9). Vielsens egen disposition er uændret,
+- Vielsen, der er afgjort som sandsynlig, får konfidensen fra sin egen godkendte disposition (D9). Kun »sandsynlig«
+  og »formodet« kan vælges: en omstridt vielse får ingen kildebinding og kan ikke skrives som familie. Vielsens egen disposition er uændret,
   fordi flere steder i kæden kræver den ordret. Konfidensen sættes på begge partnerrækker, også når den ene først skrives ved aktiveringen.
 - Mærket »henvisning« på `B.1.-.U` kan sættes i Redaktionen, når fortrydelsesfristen er udløbet. Det er ikke nødvendigt for resultatet.
 
@@ -251,7 +255,7 @@ vielsen. Der er ingen kendte tilfælde i de undersøgte poster.
 | D5 | Mor pr. barn | nye søstre til `family_barn_ordinal` og `relation_book_ordinal`; `red_apply_reimport_family_create`, `write_relation_persona`, `import_godkendelse_tillaeg` | `book_ordinal` og fixturen `relation-book-ordinal.json`, `udvaelg_familie.sql`, `build_import_manifest.py`, fixturen `familie-barn-ordinal.json` |
 | D6 | Flok-form uden antal | `foraeldre_par_vaerdi_ok`; ny søster til `relation_child_ref` | `foraeldre_par_eksport.sql`, `foraeldre_par.py`, `_ref_gyldig` i `run_import_chain.py` |
 | D7 | Vielsesform pr. kilde | ny variant af `aegteskab_markoerer`; kolonne på `relation_persona_profile`; `import_daekning` | `udvaelg_godkendelse.sql`, `build_import_manifest.aegteskab_markoerer`; ændres samtidig med databasen |
-| D8 | `samme_som` skrevet af importen | ny skriver; ny art i `creation_import_disposition`, dens formkontrol og reglen for `person_id`; operationen i `reimport_event`, `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result`; undtagelsen i `creation_import_capture` | manifestbygger, kort og driver |
+| D8 | `samme_som` skrevet af importen | ny skriver; ny art i `creation_import_disposition`, dens formkontrol og reglen for `person_id`; operationen i `reimport_event`, `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result`; undtagelsen i `creation_import_capture`; dækningen i `import_daekning` | manifestbygger, kort og driver |
 | D9 | Konfidens på en vielse | ny art i `creation_import_disposition` og dens formkontrol; `red_apply_reimport_family_create`, `red_apply_reimport_family_marriage` og kaldet af `udskyd_partner` | manifestbygger |
 
 - Alle nye profilnøgler skal ind i den lukkede liste i `validate_reimport_writer_config` og i `reimport_profile.py` (låst fil).
