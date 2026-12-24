@@ -1,4 +1,6 @@
-"""Kommandoerne: kopi, status, godkend <navn>, udpak <navn> <mappe> og kraev-frisk.
+"""Kommandoerne: kopi, status, godkend <navn>, udpak <navn> <mappe>, kraev-frisk, installer og afinstaller.
+
+launchd og installer kalder desuden ugentlig, tjek og proeve. ugentlig og tjek siger også til på skærmen, når noget fejler.
 
 Slutkode 0 = i orden, 1 = stoppet (STOP KODE: …), 2 = forkert brug. Udskriften rummer kun navne på kopier, tal, hashes,
 koder og de mapper, brugeren selv har nævnt.
@@ -21,14 +23,15 @@ from typing import BinaryIO, Mapping
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I lægger ikke selv mappen i stien
 import kopi  # noqa: E402
 import miljoe  # noqa: E402
+import planlaeg  # noqa: E402
 import programmer  # noqa: E402
-import regler  # noqa: E402
 from fjernlager import Fjernlager, midlertidigt, tolk  # noqa: E402
 from miljoe import Fejl, Miljoe  # noqa: E402
+from planlaeg import er_god as _god, tid_for as _tid  # noqa: E402
 
-KOPI_GAMMEL = timedelta(days=8)  # status
 FRISK = timedelta(hours=12)  # kraev-frisk
-BRUG = "brug: sikkerhedskopi.zsh kopi | status | godkend <navn> | udpak <navn> <mappe> | kraev-frisk"
+BRUG = ("brug: sikkerhedskopi.zsh kopi | status | godkend <navn> | udpak <navn> <mappe> | kraev-frisk | installer | "
+        "afinstaller")
 
 
 def _kontroller_navn(navn: str) -> None:
@@ -41,24 +44,11 @@ def _efter_navn(kvitteringer: list[dict]) -> dict[str, dict]:
     return {k["navn"]: k for k in kvitteringer}
 
 
-def _god(k: dict) -> bool:
-    return regler.fra_kvittering(k, k["bytes_fundet"]).god
-
-
-def _gode(kvitteringer: dict[str, dict]) -> set[str]:
-    return {navn for navn, k in kvitteringer.items() if _god(k)}
-
-
-def _tid(navn: str) -> datetime:
-    return tolk(navn)[2]
-
-
-def _uden_fremtidige(nu: datetime, *samlinger: dict[str, dict]) -> list[dict[str, dict]]:
-    """En kopi dateret ude i fremtiden må hverken gælde som nyeste eller spærre for de andre."""
-    fremtidige = {n for s in samlinger for n in s if _tid(n) > nu + kopi.SKAEVT_UR}
-    if fremtidige:
-        print(f"BEMÆRK KOPI_FREMTID: {len(fremtidige)}")
-    return [{n: k for n, k in s.items() if n not in fremtidige} for s in samlinger]
+def _overblik(nu: datetime, lokalt: list[dict], server: list[dict]) -> planlaeg.Overblik:
+    o = planlaeg.overblik(nu, lokalt, server)
+    if o.fremtidige:
+        print(f"BEMÆRK KOPI_FREMTID: {o.fremtidige}")
+    return o
 
 
 # --- kopi --------------------------------------------------------------------------------------------------------------
@@ -73,6 +63,8 @@ def _kopi(m: Miljoe, nu: datetime, begyndt: float) -> None:
         raise
     if not k["rimelig"]:
         raise Fejl("IKKE_RIMELIG", f"{navn} er gemt, men tallene kan ikke sammenlignes; {vejledning}")
+    with suppress(OSError):  # kopien er god, også selv om det ikke kan noteres til tjek
+        planlaeg.gem_svar(m, nu, navn)
     print(f"OK kopi: {navn} kontrolleret begge steder")
     kopi.vis_tal(k)
     print(f"ANTAL bytes {k['bytes']}")
@@ -81,22 +73,21 @@ def _kopi(m: Miljoe, nu: datetime, begyndt: float) -> None:
 
 # --- status ------------------------------------------------------------------------------------------------------------
 def _status(m: Miljoe, nu: datetime) -> int:
+    if planlaeg.udgave_afviger(m.rod / "app"):
+        print("BEMÆRK GAMMEL_UDGAVE: den faste kørsel bruger ikke samme udgave som main; kør installer igen")
     ugyldige_her, ugyldige_der = {}, {}
-    lokalt = _efter_navn(kopi.lokale(m, ugyldige_her))
+    lokale = kopi.lokale(m, ugyldige_her)
     try:
         # Før første kopi findes mappen ikke; det er en tom server, ikke en server, der ikke svarer.
-        server = _efter_navn(kopi.fjerne(m, ugyldige_der) if Fjernlager(m).findes() else [])
+        fjerne = kopi.fjerne(m, ugyldige_der) if Fjernlager(m).findes() else []
     except Fejl as e:
-        lokalt, = _uden_fremtidige(nu, lokalt)
-        print(f"ANTAL lokalt {len(_gode(lokalt))}")
+        print(f"ANTAL lokalt {len(_overblik(nu, lokale, []).her)}")
         print(f"BEMÆRK SERVER: {e.kode}")
         return 1
     if ugyldige := len(ugyldige_her) + len(ugyldige_der):
         print(f"BEMÆRK KVITTERING_UGYLDIG: {ugyldige}")
-    lokalt, server = _uden_fremtidige(nu, lokalt, server)
-    her, der = _gode(lokalt), _gode(server)
-    begge = her & der
-    nyeste = max(begge, key=_tid, default=None)
+    o = _overblik(nu, lokale, fjerne)
+    lokalt, server, her, der, nyeste = o.lokalt, o.server, o.her, o.der, o.nyeste
     efter = [n for n in her | der if not nyeste or _tid(n) > _tid(nyeste)]  # gode, men kun ét sted
     # Ikke godkendt læses af kvitteringen: en forkert størrelse gør også en kopi ikke-god.
     alle = {**server, **lokalt}
@@ -120,7 +111,7 @@ def _status(m: Miljoe, nu: datetime) -> int:
         if efter:
             raise Fejl("KUN_ET_STED", "ingen god kopi findes begge steder")
         raise Fejl("INGEN_KOPI", "der er ingen god kopi")
-    if nu - _tid(nyeste) > KOPI_GAMMEL:
+    if nu - _tid(nyeste) > planlaeg.KOPI_GAMMEL:
         print(f"BEMÆRK KOPI_GAMMEL: {(nu - _tid(nyeste)).days} dage")
     mangler = lokalt[nyeste].get("mangler_i_storage")
     if type(mangler) is int and mangler > 0:
@@ -368,7 +359,8 @@ def _udpak(m: Miljoe, nu: datetime, navn: str, angivet: str) -> None:
 # --- kraev-frisk -------------------------------------------------------------------------------------------------------
 def _kraev_frisk(m: Miljoe, nu: datetime, begyndt: float) -> None:
     kopi.kontroller_ur(m, nu, begyndt)
-    lokalt, server = _uden_fremtidige(nu, _efter_navn(kopi.lokale(m)), _efter_navn(kopi.fjerne(m)))
+    o = _overblik(nu, kopi.lokale(m), kopi.fjerne(m))
+    lokalt, server = o.lokalt, o.server
     if not lokalt and not server:
         raise Fejl("INGEN_KOPI", "der er ingen kopi")
     navn = max([*lokalt, *server], key=_tid)  # den nyeste, god eller ej
@@ -396,9 +388,63 @@ def _kraev_frisk(m: Miljoe, nu: datetime, begyndt: float) -> None:
     print(f"OK kopi_sha256: {sha}")
 
 
+# --- den faste rytme --------------------------------------------------------------------------------------------------
+def _start(nu: datetime, hvad: str) -> None:
+    print(f"BEMÆRK START: {hvad} {nu:%Y-%m-%dT%H:%M:%SZ}", flush=True)  # loggen har ellers ingen tider
+
+
+def _ugentlig(m: Miljoe, nu: datetime, begyndt: float) -> None:
+    _start(nu, "ugentlig")
+    _kopi(m, nu, begyndt)
+
+
+def _tjek(m: Miljoe, nu: datetime, begyndt: float, environ: Mapping[str, str], skaerm: planlaeg.Skaerm) -> None:
+    """`m` er uden database og Storage: mangler de indstillinger, er det kopien, der fejler, ikke tjekket."""
+    _start(nu, "tjek")
+    with programmer.afbrydelser():  # ellers bliver en dialog stående, når opgaven stoppes
+        planlaeg.tjek(m, nu, lambda: _kopi(miljoe.laes(environ), nu, begyndt), skaerm.besked, skaerm.dialog)
+    print("OK tjek")
+
+
+def _proeve(m: Miljoe, nu: datetime, begyndt: float, skaerm: planlaeg.Skaerm) -> None:
+    _start(nu, "proeve")
+    try:
+        kopi.proev(m, nu, begyndt)
+    except Fejl as e:
+        if e.kode == "SFTP" and "login blev afvist" in e.tekst:
+            raise Fejl("SFTP_NOEGLE", "serveren afviste login; den faste kørsel kan ikke taste en adgangskode, så SFTP-nøglen "
+                                      "skal kunne bruges uden") from None
+        raise
+    skaerm.vis(skaerm.BESKED, "Prøve: beskeder fra sikkerhedskopien virker.")
+    print("OK proeve")
+
+
+def _installer(m: Miljoe, nu: datetime) -> None:
+    planlaeg.installer(m, Path(__file__).resolve().parents[2])
+    print("OK installer: onsdag kl. 22 og fire daglige tjek")
+
+
+def _afinstaller(m: Miljoe, nu: datetime) -> None:
+    planlaeg.afinstaller(m)
+    print("OK afinstaller: den faste kørsel er fjernet; kopierne er ikke rørt")
+
+
+def _meld(funktion, skaerm: planlaeg.Skaerm, kode: str, tekst: str) -> None:
+    """Ingen ser loggen for en opgave, launchd har startet. En optaget lås og en afbrydelse er ikke fejl."""
+    if funktion not in (_ugentlig, _tjek) or kode in ("LAAST", "AFBRUDT"):
+        return
+    hvad = "Kopien lykkedes ikke" if funktion is _ugentlig else "Det daglige tjek af sikkerhedskopien virker ikke"
+    with suppress(programmer.Afbrudt), programmer.afbrydelser():
+        skaerm.besked(f"{hvad}: {kode}: {tekst}")
+        if funktion is _tjek:  # uden tjek ved ingen, hvor gammel den nyeste kopi er
+            skaerm.dialog(f"{hvad}: {kode}: {tekst}. Se vejledningen.")
+
+
 # --- indgang -----------------------------------------------------------------------------------------------------------
 KOMMANDOER = {"kopi": (_kopi, 0), "status": (_status, 0), "godkend": (_godkend, 1), "udpak": (_udpak, 2),
-              "kraev-frisk": (_kraev_frisk, 0)}
+              "kraev-frisk": (_kraev_frisk, 0), "ugentlig": (_ugentlig, 0), "tjek": (_tjek, 0), "proeve": (_proeve, 0),
+              "installer": (_installer, 0), "afinstaller": (_afinstaller, 0)}
+UDEN_DATABASE = (_udpak, _tjek, _installer, _afinstaller)  # kun nøglen og SFTP læses
 
 
 def main(argv: list[str], environ: Mapping[str, str], nu: datetime, begyndt: float | None = None) -> int:
@@ -409,10 +455,12 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime, begyndt: flo
         print(BRUG, file=sys.stderr)
         return 2
     umask = os.umask(0o077)
+    skaerm = planlaeg.Skaerm(environ, any(n in environ for n in ("SIKKERHEDSKOPI_TEST", "SIKKERHEDSKOPI_ROD")))
     try:
-        m = miljoe.laes(environ, kun_kopier=funktion is _udpak)
-        med_ur = (begyndt,) if funktion in (_kopi, _kraev_frisk) else ()
-        return funktion(m, nu, *med_ur, *argv[1:]) or 0
+        m = miljoe.laes(environ, kun_kopier=funktion in UDEN_DATABASE)
+        ekstra = {_kopi: (begyndt,), _kraev_frisk: (begyndt,), _ugentlig: (begyndt,),
+                  _tjek: (begyndt, environ, skaerm), _proeve: (begyndt, skaerm)}.get(funktion, ())
+        return funktion(m, nu, *ekstra, *argv[1:]) or 0
     except Fejl as e:
         kode, tekst = e.kode, e.tekst
     except (programmer.Afbrudt, KeyboardInterrupt):
@@ -425,7 +473,8 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime, begyndt: flo
         os.umask(umask)
     with suppress(OSError):  # et lukket rør må ikke skjule STOP-linjen
         sys.stdout.flush()
-    print(f"STOP {kode}: {tekst}", file=sys.stderr)
+    print(f"STOP {kode}: {tekst}", file=sys.stderr, flush=True)
+    _meld(funktion, skaerm, kode, tekst)
     return 1
 
 

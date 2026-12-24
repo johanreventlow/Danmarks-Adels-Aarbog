@@ -1252,14 +1252,14 @@ def test_signal_lige_foer_oprydningen(v, monkeypatch, fejler, hvor):
             os.kill(os.getpid(), signal.SIGTERM)
         rigtig()
     if hvor == "i":  # ét skridt senere: et program, der skriver, lever stadig under den første rydning
-        ryd, kald = kopi._ryd_arbejde, []
+        ryd, kald = kopi.ryd_arbejde, []
 
         def ryd_arbejde(m):
             kald.append(1)
             if len(kald) == 2:
                 raise Fejl("RESTER", "x")
             ryd(m)
-        monkeypatch.setattr(kopi, "_ryd_arbejde", ryd_arbejde)
+        monkeypatch.setattr(kopi, "ryd_arbejde", ryd_arbejde)
     monkeypatch.setattr(programmer, "afslut", afslut)
     if fejler:
         v.t["pg_restore_fejl"] = "-a"

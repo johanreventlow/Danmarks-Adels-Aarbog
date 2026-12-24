@@ -145,6 +145,31 @@ def caffeinate(arg, t):
     time.sleep(60)
 
 
+def osascript(arg, t):
+    return 1 if t.get("osascript_fejl") else 0
+
+
+def launchctl(arg, t):
+    """Indlæste opgaver er filer i <mappe>/launchd. Prøven svarer i sin log, som den rigtige ville."""
+    import plistlib
+    mappe = Path(sys.argv[2]) / "launchd"
+    mappe.mkdir(exist_ok=True)
+    if arg[0] == "bootout":
+        fil = mappe / arg[1].rsplit("/", 1)[1]
+        if not fil.exists():
+            return 3
+        fil.unlink()
+    elif arg[0] == "bootstrap":
+        plist = plistlib.loads(Path(arg[2]).read_bytes())
+        if any(plist["Label"].endswith(x) for x in t.get("launchd_afviser", [])) or (mappe / plist["Label"]).exists():
+            return 5
+        (mappe / plist["Label"]).write_bytes(Path(arg[2]).read_bytes())
+        if plist["Label"].endswith(".proeve"):
+            Path(plist["StandardOutPath"]).write_text(t.get("proeve_svar", "BEMÆRK START: x\nOK proeve\n"))
+    else:
+        return 1
+
+
 def git(arg, t):
     print(t.get("commit", "a" * 40))
 
