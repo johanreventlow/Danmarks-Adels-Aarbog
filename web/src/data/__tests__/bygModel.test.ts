@@ -1,7 +1,7 @@
 // #622 trin 4, opgave 6: låser hele modellen for et lille opdigtet rækkesæt, også rækkefølgen af nøgler, Sets og lister (statuslinjens »1°, 2°« og
 // børnelisten afhænger af den). Skrevet mod loadModel, før hentning og opbygning blev delt; øjebliksbilledet må ikke ændre sig.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { attrapBase, type Raekke } from '../../test/attrapBase';
+import { attrapBase, type Raekke } from '@daa/core/test/attrapBase';
 import { slaegtSvar } from '@daa/core/test/slaegtSvar';
 import type { AppModel } from '../types';
 
