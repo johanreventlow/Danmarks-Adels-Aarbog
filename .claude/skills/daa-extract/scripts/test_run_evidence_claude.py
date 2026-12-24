@@ -12,7 +12,7 @@ import pytest
 import build_claude_manifest as bcm
 import claude_runner
 import run_evidence_claude as rec_
-from test_build_claude_manifest import FORSLAG, KILDE, VERSION, grundlag, lav_input, lav_manifest
+from test_build_claude_manifest import FORSLAG, KILDE, PREFIX, VERSION, grundlag, lav_input, lav_manifest
 from test_claude_runner import STROEM
 
 SONNET, OPUS = "claude-sonnet-5-6", "claude-opus-5-6"
@@ -282,6 +282,28 @@ def test_vagten_staar_foer_processen(k, monkeypatch):
         return SimpleNamespace(stdout="", stderr="", returncode=1)
     monkeypatch.setattr(claude_runner, "lav_run", functools.partial(claude_runner.lav_run, popen=popen))
     assert k(None) == 1 and antal == [1]
+
+
+@pytest.mark.parametrize("uden_starttjek", [False, True])
+def test_godkendt_manifest_med_spaerrede_poster_sender_intet(k, capsys, monkeypatch, uden_starttjek):
+    """Et ja til et forkert bygget manifest åbner ikke for en spærret post; tjekket før hvert kald holder også alene."""
+    s1, s2, kildetekst, liste, _ = grundlag()
+    spaerrede = bcm.udskaer(s1, s2, kildetekst, liste, source_id=k.input["source_id"], persona_key_prefix=PREFIX, udelukkede=True)["records"]
+    assert spaerrede and not spaerrede.keys() & k.input["records"].keys()
+    k.input["records"] = spaerrede
+    k.manifest = lav_manifest(k.input, k.liste)
+    k.godkend()
+    rigtig, nr = bcm.kontroller_post, []
+
+    def kontroller(*a):
+        nr.append(1)
+        if not uden_starttjek or len(nr) > len(spaerrede):
+            rigtig(*a)
+    monkeypatch.setattr(bcm, "kontroller_post", kontroller)
+    klient = Klient()
+    assert k(klient) == 1 and klient.kald == []
+    assert capsys.readouterr().err.startswith("MODEL_POST_IKKE_PAA_LISTEN")
+    assert len(nr) == (len(spaerrede) + 1 if uden_starttjek else 1)
 
 
 def test_andet_manifest_end_det_godkendte_stopper(k, capsys):
