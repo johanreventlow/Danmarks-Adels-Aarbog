@@ -669,20 +669,20 @@ flere personer siden kopien.
 De lange trin er `kilder`, `personer`, `aegtefaeller` og `familier` med op til 16-21 minutter hver. Længste enkelte lås på ændringsloggen er 9 sekunder på en rolig maskine og op til 2½ minut i den langsomme øvelse, under trin 10-12:
 så længe venter den, der prøver at gemme i Redaktionen, og efter 2 minutter bliver det afvist. Derfor må ingen gemme der, mens del 1 kører. Gæster kan læse hele tiden. `udgiv` og `skjul` tager under et minut, og `fortryd` tager 1-3 minutter.
 
-Længste enkelte databasekald pr. trin mod grænsen på 120 sekunder:
+Længste enkelte databasekald pr. trin mod grænsen på 120 sekunder. På kopien kører databasen på samme maskine som scriptet, så den sidste kolonne viser især, hvad en overbelastet maskine gør:
 
-| Trin | Rolig maskine | Værste i øvelserne (40 ms svartid eller stærkt belastet maskine) |
+| Trin | Rolig maskine | Værste i alle øvelser (40 ms svartid eller stærkt belastet maskine) |
 |---|---|---|
 | `kilder` | 5 s | 39 s |
 | `laesning` | 2 s | 88 s |
 | `placering` | 3 s | 36 s |
 | `kandidater` | 8 s | over 120 s én gang, da maskinen var belastet 30 gange over sin kapacitet: trinnet stoppede (`KAEDE_GATE_EKSPORT_FEJL`, `57014`), intet var skrevet, og samme kommando lykkedes bagefter |
 | `personer` | 5 s | 61 s |
-| `aegtefaeller` | 22 s | 34 s |
-| `familier` | 2 s | 42 s |
+| `aegtefaeller` | 22 s | 103 s |
+| `familier` | 2 s | 95 s |
 | `udgiv` | 2 s | 11 s |
-| `skjul` | 2 s | 7 s |
-| `fortryd` | 9 s | 58 s |
+| `skjul` | 2 s | 8 s |
+| `fortryd` | 9 s | 70 s; over 120 s én gang, før den fik sin egen grænse |
 
 `skjul` og `fortryd` har deres egen grænse på 15 minutter, så en travl server ikke spærrer vejen tilbage; så længe kan den, der gemmer i Redaktionen, i værste fald vente. Prøvet med basens grænse sat ned til 5 sekunder: begge blev færdige,
 selv om deres længste kald tog 7 og 58 sekunder.
@@ -740,7 +740,7 @@ Er en person ændret på den måde, kan importen skjules, men ikke længere fort
 
 | Hvornår | Kan databaseændringen (blokken) rulles tilbage? | Kan importen fortrydes? |
 |---|---|---|
-| Efter trin 5 (kun `opret`) | Ikke med det samme: blokken `import-maaling` skal rulles tilbage først, og den afviser, så længe en import er oprettet (`IMPORT_MAALING_FORTRYD_DATA`). Kør trin 6, fortryd importen, og rul så tilbage | Der er intet at fortryde: importen har kun sin egen række og 14 profiler, og databasen afviser `fortryd` (`IMPSTART_FORTRYD_STATUS`). Lad den stå, eller fortsæt senere |
+| Efter trin 5 (kun `opret`) | Ikke med det samme: blokken `import-maaling` skal rulles tilbage først, og den afviser, så længe en import er oprettet (`IMPORT_MAALING_FORTRYD_DATA`). Kør trin 6, fortryd importen, og rul så begge blokke tilbage (prøvet på en kopi). Trin 6 efterlader de tre slægters navne | Der er intet at fortryde: importen har kun sin egen række og 14 profiler, og databasen afviser `fortryd` (`IMPSTART_FORTRYD_STATUS`). Lad den stå, eller fortsæt senere |
 | Fra trin 6 til og med trin 8 | Ja (8.5), når importen er fortrudt | Ja |
 | Fra trin 9 | **Nej, aldrig mere.** Fejl i blokken rettes fremad | Ja |
 | Når nogen har ændret eller brugt en af importens personer (rettelse, bogmærke, note, forslag) | Nej | **Nej**, ikke før det, der peger på personen, er væk; en redaktionel ændring lukker for fortrydelsen for altid |
