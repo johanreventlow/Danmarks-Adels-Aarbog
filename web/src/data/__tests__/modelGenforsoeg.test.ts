@@ -54,6 +54,9 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
+// Tabelvejen (slaegtTabeller.ts) og de små tabeller. De to samlede kald og deres eget genforsøg prøves i slaegtSamlet.test.ts.
+vi.mock('../slaegtSamlet', () => ({ hentSlaegtSamlet: async () => null }));
+await import('../slaegtTabeller'); // hentes først ved brug; her på forhånd, så de falske timere ikke venter på filen
 const { loadModel } = await import('../model');
 type Model = Awaited<ReturnType<typeof loadModel>>;
 

@@ -2,6 +2,8 @@
 // børnelisten afhænger af den). Skrevet mod loadModel, før hentning og opbygning blev delt; øjebliksbilledet må ikke ændre sig.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attrapBase, type Raekke } from '../../test/attrapBase';
+import { slaegtSvar } from '../../test/slaegtSvar';
+import type { AppModel } from '../types';
 
 const base = vi.hoisted(() => ({ nu: null as unknown as ReturnType<typeof attrapBase> }));
 vi.mock('../../supabase', () => ({ supabase: { from: (t: string) => base.nu.from(t), rpc: (f: string, a: Raekke) => base.nu.rpc(f, a) } }));
@@ -52,7 +54,16 @@ const TABELLER: Record<string, Raekke[]> = {
   assertion: [paastand(11, 'ukendt'), paastand(12, null, '1835-01-01', '1835-12-31'), paastand(13, 'Prøvebæk'), paastand(14, 'af Prøvesen')],
   citation: [{ assertion_id: 11, citat_tekst: 'Forældrene kendes ikke.', source_id: 2, side_trykt: '7', source: { udgave: 'Prøve 2001', titel: 'Prøvebog' } }],
 };
-const RPCER = { public_person_source_coordinates_samlet: () => ({ data: [koord(1, 2, 'I', 1, 1), koord(2, 1, 'II', 4, 1, '12'), koord(5, 2, 'I', 2, 2), koord(7, 1, 'II', 5, 2)], error: null }) };
+const KOORDINATER = { public_person_source_coordinates_samlet: () => ({ data: [koord(1, 2, 'I', 1, 1), koord(2, 1, 'II', 4, 1, '12'), koord(5, 2, 'I', 2, 2), koord(7, 1, 'II', 5, 2)], error: null }) };
+
+// Begge veje til rækkerne skal give øjebliksbilledet: de to samlede kald og, når databasen ikke har dem, tabellerne.
+const mangler = () => ({ data: null, error: { code: 'PGRST202', message: 'opdigtet' } });
+const SVAR = slaegtSvar(TABELLER);
+const VEJE = {
+  samlet: { ...KOORDINATER, public_slaegt_personer: () => ({ data: SVAR.public_slaegt_personer, error: null }), public_slaegt_familier: () => ({ data: SVAR.public_slaegt_familier, error: null }) },
+  tabeller: { ...KOORDINATER, public_slaegt_personer: mangler, public_slaegt_familier: mangler },
+};
+const TABELVEJ_ADVARSEL = '[loadModel] henter slægten fra tabellerne:';
 
 // Én linje pr. felt (og pr. person), så en forskel kan læses. Nøglernes og Sets' egen orden bevares; kun modellens yderste felter sorteres.
 const json = (v: unknown) => JSON.stringify(v, (_k, x) => (x instanceof Set ? { set: [...x] } : typeof x === 'function' ? '[funktion]' : x === undefined ? '[undefined]' : x));
@@ -63,24 +74,37 @@ const ordret = (m: object) => Object.entries(m).sort(([a], [b]) => (a < b ? -1 :
 
 afterEach(() => vi.restoreAllMocks());
 
+// Øjebliksbilledet er fra før delingen; den anden vej holdes op mod den første, så begge er bundet til det.
+async function beggeVeje(opts?: { collapse: boolean }, fejl: Record<string, unknown> = {}) {
+  const ud: Record<string, { model: AppModel; advarsler: unknown[][] }> = {};
+  for (const [vej, rpcer] of Object.entries(VEJE)) {
+    const advarsel = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    base.nu = attrapBase(TABELLER, rpcer, fejl);
+    const model = await loadModel(opts);
+    ud[vej] = { model, advarsler: advarsel.mock.calls.filter(([t]) => t !== TABELVEJ_ADVARSEL) };
+    expect(advarsel.mock.calls.some(([t]) => t === TABELVEJ_ADVARSEL), vej).toBe(vej === 'tabeller');
+    advarsel.mockRestore();
+  }
+  expect(ordret(ud.samlet.model)).toBe(ordret(ud.tabeller.model));
+  return ud;
+}
+
 describe('loadModel giver præcis samme model som før delingen (#622)', () => {
   it('læserens model (foldet)', async () => {
-    const advarsel = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    base.nu = attrapBase(TABELLER, RPCER);
-    expect(ordret(await loadModel())).toMatchSnapshot();
-    expect(advarsel.mock.calls).toEqual([['[samme_som] karantæne (foldes ikke):', [{ members: ['8', '7'], reason: 'kendt-forskelligt køn (mand,kvinde)' }]]]);
+    const { samlet, tabeller } = await beggeVeje();
+    expect(ordret(samlet.model)).toMatchSnapshot();
+    for (const v of [samlet, tabeller]) {
+      expect(v.advarsler).toEqual([['[samme_som] karantæne (foldes ikke):', [{ members: ['8', '7'], reason: 'kendt-forskelligt køn (mand,kvinde)' }]]]);
+    }
   });
 
   it('redaktionens model (ufoldet, med det rå grundlag)', async () => {
-    base.nu = attrapBase(TABELLER, RPCER);
-    expect(ordret(await loadModel({ collapse: false }))).toMatchSnapshot();
+    expect(ordret((await beggeVeje({ collapse: false })).samlet.model)).toMatchSnapshot();
   });
 
   it('en midlertidig fejl i et tolerant kald: samme model uden de rækker, mærket ufuldstændig', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    base.nu = attrapBase(TABELLER, RPCER, { source: { code: '57014', message: 'tidsudløb' } });
-    const m = await loadModel();
-    expect(m.ufuldstaendig).toBe(true);
-    expect(ordret(m)).toMatchSnapshot();
+    const { samlet, tabeller } = await beggeVeje(undefined, { source: { code: '57014', message: 'tidsudløb' } });
+    expect([samlet.model.ufuldstaendig, tabeller.model.ufuldstaendig]).toEqual([true, true]);
+    expect(ordret(samlet.model)).toMatchSnapshot();
   });
 });

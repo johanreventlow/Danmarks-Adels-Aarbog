@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { attrapBase, type Raekke } from '../../test/attrapBase';
 import type { KredsRaekker } from '../kreds';
+import type { FamilierSvar } from '../slaegtSamlet';
 
-export type FuldRaekker = Omit<KredsRaekker, 'version' | 'person_id'>;
+export type FuldRaekker = Omit<KredsRaekker, 'version' | 'person_id'> & Pick<FamilierSvar, 'foraeldre_ukendt'>;
 type Faelles = 'linjer' | 'skemaer' | 'skemaindgange' | 'skemalinjer' | 'kilder' | 'adelsnavne';
 export type Facit = { fuld: FuldRaekker; kredse: Record<string, KredsRaekker | null> };
 
@@ -27,14 +28,15 @@ export function medFoldetStifter(f: Facit): Facit {
   return { fuld: uden(f.fuld), kredse: Object.fromEntries(Object.entries(f.kredse).map(([id, k]) => [id, k && uden(k)])) };
 }
 
-// ekstra: rækker, facitfilen ikke har (kortets steder); de lægges til tabellerne.
-export function facitBase({ fuld, kredse }: Facit, ekstra: Record<string, Raekke[]> = {}) {
-  const evidens = [['skilsmisser', 'family', 'skilsmisse'], ['foedenavne', 'person', 'fødenavn'], ['adelsnavne', 'lineage', 'adelsnavn']] as const;
+// Facitfilens rækker lagt tilbage i de tabeller, de kommer fra.
+export function facitTabeller({ fuld }: Pick<Facit, 'fuld'>): Record<string, Raekke[]> {
+  const evidens = [['skilsmisser', 'family', 'skilsmisse'], ['foedenavne', 'person', 'fødenavn'], ['adelsnavne', 'lineage', 'adelsnavn'],
+    ['foraeldre_ukendt', 'person', 'forældre_ukendt']] as const;
   const relationer: Raekke[] = [
     ...fuld.samme_som.map((k, i) => ({ id: 1000 + i, subjekt_id: k.alias, objekt_id: k.canonical, rolle: 'samme_som' })),
     ...fuld.postmarkeringer.map((r, i) => ({ id: 2000 + i, ...r })),
   ].map((r) => ({ ...r, subjekt_type: 'person', objekt_type: 'person' }));
-  const tabeller: Record<string, Raekke[]> = {
+  return {
     person: fuld.personer, family_member: fuld.familiemedlemmer, lineage: fuld.linjer, lineage_scheme: fuld.skemaer, lineage_scheme_entry: fuld.skemaindgange,
     lineage_scheme_entry_lineage: fuld.skemalinjer, source: fuld.kilder, estate: [], relation: relationer,
     fact: evidens.flatMap(([felt, subjekt_type, faktatype]) => fuld[felt].fakta.map((f) => ({ ...f, subjekt_type, faktatype, sted_id: null }))),
@@ -43,11 +45,23 @@ export function facitBase({ fuld, kredse }: Facit, ekstra: Record<string, Raekke
       ...relationer.filter((r) => r.rolle === 'samme_som').map((r) => ({ target_type: 'relation', target_id: r.id, status: 'afklaret' })),
     ],
     assertion: evidens.flatMap(([felt]) => fuld[felt].paastande.map((p) => ({ ...p }))),
+    citation: fuld.foraeldre_ukendt.henvisninger.map((h) => ({ ...h })),
     place: [], fact_steddetalje: [],
   };
+}
+
+// ekstra: rækker, facitfilen ikke har (kortets steder); de lægges til tabellerne.
+export function facitBase({ fuld, kredse }: Facit, ekstra: Record<string, Raekke[]> = {}) {
+  const tabeller = facitTabeller({ fuld });
   for (const [t, r] of Object.entries(ekstra)) tabeller[t] = [...tabeller[t], ...r];
   return attrapBase(tabeller, {
     public_person_source_coordinates_samlet: () => ({ data: fuld.koordinater, error: null }),
+    // Den rigtige databases egne rækker, ikke regnet ud af tabellerne ovenfor.
+    public_slaegt_personer: () => ({ data: { version: 1, personer: fuld.personer }, error: null }),
+    public_slaegt_familier: () => {
+      const { familiemedlemmer, samme_som, postmarkeringer, skilsmisser, foedenavne, adelsnavne, foraeldre_ukendt } = fuld;
+      return { data: { version: 1, familiemedlemmer, samme_som, postmarkeringer, skilsmisser, foedenavne, adelsnavne, foraeldre_ukendt }, error: null };
+    },
     public_person_kreds: ({ p_person_id }) => {
       if (!(String(p_person_id) in kredse)) throw new Error(`facitfilen har ingen kreds for ${String(p_person_id)}`);
       return { data: kredse[String(p_person_id)], error: null };
