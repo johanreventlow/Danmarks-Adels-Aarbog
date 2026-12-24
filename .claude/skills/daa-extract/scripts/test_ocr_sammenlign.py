@@ -152,3 +152,16 @@ def test_parse_sider():
     assert of.parse_sider("3-5,9,4") == [3, 4, 5, 9]
     with pytest.raises(of.ForberedError):
         of.parse_sider("5-3")
+
+
+@pytest.mark.parametrize("udgave,foerste,sidste", [
+    ("daa:1997-99", 374, 378), ("daa:2000-02", 258, 261), ("daa:2003-05", 310, 313),
+    ("daa:2006-08", 343, 346), ("daa:2009-11", 341, 345), ("daa:2012-14", 358, 362),
+])
+def test_praesenslisterne_er_kun_frigivet_for_reventlow_siderne(udgave, foerste, sidste):
+    """decisions 2026-12-24 (#883): kun de udpegede sider; naboslægternes sider afvises."""
+    sha = of.MODEL_TILLADTE_SIDER[udgave]["sha256"]
+    of.kontroller_udgave(udgave, sha, list(range(foerste, sidste + 1)))
+    for side in (foerste - 1, sidste + 1):
+        with pytest.raises(of.ForberedError, match="SIDE_IKKE_TILLADT"):
+            of.kontroller_udgave(udgave, sha, [side])
