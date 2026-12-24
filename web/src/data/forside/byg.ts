@@ -1,9 +1,11 @@
 // Bygger forsidens færdigpakkede fil som gæst og afgør, hvor længe CDN'et må gemme den (spec
-// 2026-11-24-forside-data-cache-design.md). Kun de rå svar; browseren kører de eksisterende bygge-funktioner.
+// 2026-11-24-forside-data-cache-design.md). De rå svar, skåret ned til det, bladene kan vise
+// (slank.ts); browseren kører de eksisterende bygge-funktioner.
 import { FORSIDE_DATA_VERSION, type Del, type ForsideData } from './format';
 import { hentBioKontrakt, hentBioRaekker } from '../feedAux';
 import { bladrHaendelser } from '../haendelser';
 import { hentForsideKandidater } from './kandidater';
+import { maaneder, slankBios, slankHaendelser, slankLivsdato } from './slank';
 import { hentHistorieRaekker, hentLivsdatoRaekker, hentNaevntSubjekter, hentPersonerMedBilledeRaa, type Sb } from './kilder';
 
 const del = <T>(r: PromiseSettledResult<T>, komplet: (v: T) => boolean = () => true): Del<T> =>
@@ -15,7 +17,7 @@ export async function byggForsideData(sb: Sb, nu: Date): Promise<ForsideData> {
   const haendelserLoefte = bladrHaendelser(sb);
   haendelserLoefte.catch(() => {});
   // Biografier og livsdatoer kun for personer, der kan komme på forsiden (kandidater.ts; et års margen for nytår).
-  const { personIder, kandidater } = await hentForsideKandidater(sb, nu.getUTCFullYear() + 1);
+  const { personIder, kandidater, gruppe } = await hentForsideKandidater(sb, nu.getUTCFullYear() + 1);
   const [bios, haendelser, livsdato, historier, naevnt, billeder] = await Promise.allSettled([
     hentBioKontrakt(sb).then((k) => hentBioRaekker(sb, k, kandidater)),
     haendelserLoefte,
@@ -26,6 +28,12 @@ export async function byggForsideData(sb: Sb, nu: Date): Promise<ForsideData> {
       .then((grupper) => grupper.map((g) => g.map((r) => ({ subjekt_id: r.subjekt_id })))),
     hentPersonerMedBilledeRaa(sb),
   ]);
+  // Kun det, bladene kan vise (slank.ts). Nævnt-grundlaget ovenfor er regnet af alle hændelser.
+  const i = maaneder(nu);
+  const bioRaekker = bios.status === 'fulfilled' ? bios.value : null;
+  if (haendelser.status === 'fulfilled') haendelser.value = slankHaendelser(haendelser.value, bioRaekker, new Set(kandidater.map(String)), gruppe, i);
+  if (livsdato.status === 'fulfilled') livsdato.value = slankLivsdato(livsdato.value, gruppe, i);
+  if (bios.status === 'fulfilled') bios.value = slankBios(bios.value, gruppe);
   return {
     version: FORSIDE_DATA_VERSION,
     genereret: nu.toISOString(),
