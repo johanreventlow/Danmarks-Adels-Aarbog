@@ -14,6 +14,7 @@ from pathlib import Path
 
 import relation_persona_extract_v3 as v3
 from relation_persona_extract_v2 import CAP, fold_raw_text, windows
+from klassiske_regler import aegtefaelle_foedselsaar, vielse_nummer
 from segment_flok import uden_parenteser
 
 _LISTE = json.loads((Path(__file__).resolve().parents[1] / "references" / "klassiske-titler.json").read_text(encoding="utf-8"))
@@ -94,11 +95,11 @@ def _propose(row: dict, cutoff: int, name_override: str | None) -> dict:
     foer = v3.propose({**row, "raw": ""}, cutoff)
     if foer["reason"] != "intet_vindue":
         return foer
-    nummer = bogens_nummer(raw)
-    if nummer is not None and nummer != row["marriage_ordinal"]:
-        return {"tok": "U", "reason": "nummer_modsiger_bog"}
     tekst = row["clauses"][0]["verbatim_text"]
     vinduer = windows(tekst, raw, "folded")
+    nummer = bogens_nummer(raw) or (vielse_nummer(tekst[:vinduer[0][0]], raw) if len(vinduer) == 1 else None)
+    if nummer is not None and nummer != row["marriage_ordinal"]:
+        return {"tok": "U", "reason": "nummer_modsiger_bog"}
     if len(vinduer) != 1:
         return {"tok": "U", "reason": "intet_vindue" if not vinduer else "tvetydigt_vindue"}
     fra, til = vinduer[0]
@@ -127,6 +128,8 @@ def propose(row: dict, cutoff: int, name_override: str | None = None, text_form:
                       "clauses": [{**row["clauses"][0], "verbatim_text": tekst}]}, cutoff, name_override)
         p.update({k: org[p[k]] for k in ("span_from", "name_from") if k in p})
         p.update({k: org[p[k] - 1] + 1 for k in ("span_to", "name_to") if k in p})
+        if "name_to" in p and p["tok"] in ("S", "D", "N") and (aar := aegtefaelle_foedselsaar(row["clauses"][0]["verbatim_text"][p["name_to"]:])):
+            p["birth_raw"] = aar
     else:
         p = _propose(row, cutoff, name_override)
     if name_override is not None and "name_from" not in p:

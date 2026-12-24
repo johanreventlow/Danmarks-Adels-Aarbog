@@ -1,4 +1,38 @@
 {
+ "vielse_nummer": [
+  {"ind": ["Gift 1° 1812 m. ", "Anna Alfa"], "ud": 1},
+  {"ind": ["Gift 1° 1812 m. Anna Alfa, f. 1790; 2° 1822 m. ", "Bo Beta"], "ud": 2},
+  {"ind": ["Gift 1812 m. ", "Anna Alfa"], "ud": null},
+  {"ind": ["Gift 1° 1812 m. Anna Alfa; g. m. ", "Bo Beta"], "ud": null},
+  {"ind": ["Gift 1822 (g. 1° m. Cia Ceta) m. ", "Bo Beta"], "ud": null},
+  {"ind": ["Gift m. Bo Beta (g. 1° m. ", "Cia Ceta"], "ud": null},
+  {"ind": ["Gift 2. Gang 1822 m. ", "Bo Beta"], "ud": 2},
+  {"ind": ["", "2° 5 Juni 1870 m. Bo Beta"], "ud": 2},
+  {"ind": ["1° 1812 m. Anna Alfa; ", "2° 1822 m. Bo Beta"], "ud": 2}
+ ],
+ "aegtefaelle_foedselsaar": [
+  {"ind": ", f. 1840 † 1900;", "ud": "1840"},
+  {"ind": ", f. 4 Maj 1840 i Prøveby † 1900", "ud": "1840"},
+  {"ind": " (F.: Per Prøve, f. 1799, og Ane (Digt)), f. 1840", "ud": "1840"},
+  {"ind": ",\nf. 1840 (Tvilling)", "ud": "1840"},
+  {"ind": "", "ud": null},
+  {"ind": ", † 1900", "ud": null},
+  {"ind": ", f. efter 1840", "ud": null},
+  {"ind": ", f. ca. 1840", "ud": null},
+  {"ind": ", f. i Prøveby, 1840 Hofdame", "ud": null},
+  {"ind": ", Datter af Per Prøve, f. 1799", "ud": null},
+  {"ind": ", Enke efter Ib Digt, f. 1799 † 1830", "ud": null},
+  {"ind": " til Prøvegaard, f. 1840 † 1900", "ud": "1840"},
+  {"ind": " von Prøve (F.: Per), f. 1840", "ud": "1840"},
+  {"ind": " til Prøvegaard og Bo Digt, f. 1840", "ud": null},
+  {"ind": " af Prøvegaard Enke efter Ib, f. 1799", "ud": null},
+  {"ind": " til Prøvegaard, Datter af Per, f. 1799", "ud": null},
+  {"ind": " og Bo Digt, f. 1840", "ud": null},
+  {"ind": ", f. 1840, Søster til Bo Prøve, f. 1850", "ud": null},
+  {"ind": " (F.: Per Prøve, f. 1840", "ud": null},
+  {"ind": ", f. 1840; 2° 1870 m. Else Fiktiv, f. 1850", "ud": null},
+  {"ind": ", F. 1840", "ud": null}
+ ],
  "barneref_flok": [
   {"ind": "Børn: Sjette Slægtled II.", "ud": {"form": "flok", "count": null, "sex": null, "uncertain": false, "gen_local": 6, "gen_through": null, "section": "II", "nr_from": null, "nr_to": null}},
   {"ind": "Sønner: Ottende Slægtled IV", "ud": {"form": "flok", "count": null, "sex": "mand", "uncertain": false, "gen_local": 8, "gen_through": null, "section": "IV", "nr_from": null, "nr_to": null}},

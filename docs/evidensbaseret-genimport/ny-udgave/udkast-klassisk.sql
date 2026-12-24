@@ -328,8 +328,37 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
   SELECT (regexp_match(translate(lower(p_raw),chr(160)||chr(8239),'  '),
     '^ *(?:[0-9]{4} +)?(?:(?:g[.]|gift|viet) *)?([1-9][0-9]?)(?: *[°º]|[.] *gang(?![a-zæøåé]))'))[1]::integer
 $$;
-REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),
-  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Bogens nummer på en vielse, også når modellens citat kun er navnet: det sidste nummer i klausulen foran citatet, efter det seneste semikolon og
+-- uden for parenteser.
+CREATE FUNCTION private.vielse_nummer_klassisk(p_foer text,p_raw text) RETURNS integer
+LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,private AS $$
+DECLARE v text:=translate(lower(p_foer),chr(160)||chr(8239),'  '); v_nr integer:=private.relation_book_ordinal_klassisk(p_raw);
+BEGIN
+  IF v_nr IS NOT NULL OR v IS NULL THEN RETURN v_nr; END IF;
+  FOR i IN 1..5 LOOP v:=regexp_replace(v,'[(][^()]*[)]',' ','g'); END LOOP;
+  IF strpos(v,'(')>0 THEN RETURN NULL; END IF;
+  RETURN (SELECT m[1]::integer FROM regexp_matches(regexp_replace(v,'^.*;',''),'(?<![0-9])([1-9][0-9]?)(?: *[°º]|[.] *gang(?![a-zæøåé]))','g')
+                 WITH ORDINALITY x(m,n) ORDER BY n DESC LIMIT 1);
+END $$;
+
+-- Ægtefællens fødselsår i klausulens tekst efter navnet. Modellen gengiver kun navnet i en vielse, så året står uden for dens citat, og
+-- dødsreglen ville kræve et kort for hver ægtefælle. Året må aldrig være en andens: »f.« skal følge lige efter navnet, når parenteser er taget
+-- ud, og teksten må kun have ét »f.«; ellers er svaret NULL.
+CREATE FUNCTION private.aegtefaelle_foedselsaar(p_tekst text) RETURNS text
+LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+DECLARE v text:=translate(p_tekst,chr(160)||chr(8239),'  '); v_stykke text;
+BEGIN
+  FOR i IN 1..5 LOOP v:=regexp_replace(v,'[(][^()]*[)]',' ','g'); END LOOP;
+  -- Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
+  v_stykke:=(regexp_match(v,'^(?:[[:space:]]+(?:til|paa|på|af|von|v[.]|de|van)[[:space:]](?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|[[:space:]]og[[:space:]]))'
+                            '[^,;†]*(?=,))?[[:space:],]*f[.]([^†;,]*)'))[1];
+  IF v_stykke IS NULL OR v ~ '[()]' OR v_stykke ~ '^[[:space:]]*(?:efter|ca|omkr)'
+     OR (SELECT count(*) FROM regexp_matches(v,'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f[.]','g'))<>1 THEN RETURN NULL; END IF;
+  RETURN (regexp_match(v_stykke,'(?<![0-9])(1[0-9]{3})(?![0-9])'))[1];
+END $$;
+REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),private.aegtefaelle_foedselsaar(text),
+  private.vielse_nummer_klassisk(text,text),  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
 
 SELECT pg_temp.ret('private.import_daekning(uuid)',
 $q$  WITH imp AS (SELECT i.id,i.koersel,i.source_id FROM private.creation_import i WHERE i.id=p_import_id),
@@ -345,8 +374,15 @@ $q$);
 SELECT pg_temp.ret('private.write_relation_persona(uuid,text,jsonb)',
 $q$    v_book:=private.relation_book_ordinal(v_raw);
 $q$,
-$q$    v_book:=CASE WHEN private.kildens_vielsesform(v_batch.source_id)='klassisk' THEN private.relation_book_ordinal_klassisk(v_raw)
+$q$    v_book:=CASE WHEN private.kildens_vielsesform(v_batch.source_id)='klassisk' THEN private.vielse_nummer_klassisk(left(v_clause.verbatim_text,v_from),v_raw)
                  ELSE private.relation_book_ordinal(v_raw) END;
+$q$);
+SELECT pg_temp.ret('private.write_relation_persona(uuid,text,jsonb)',
+$q$      IF strpos(substr(v_clause.verbatim_text,v_name_to+1,v_to-v_name_to),v_year)=0 THEN
+$q$,
+$q$      IF (CASE WHEN v_pred='person.birth' AND private.kildens_vielsesform(v_batch.source_id)='klassisk'
+              THEN v_year IS DISTINCT FROM private.aegtefaelle_foedselsaar(substr(v_clause.verbatim_text,v_name_to+1))
+              ELSE strpos(substr(v_clause.verbatim_text,v_name_to+1,v_to-v_name_to),v_year)=0 END) THEN
 $q$);
 
 -- ===== D5 Mor pr. barn ================================================================================================
@@ -379,7 +415,8 @@ $$;
 CREATE FUNCTION private.foraelder_vielser(p_import_id uuid,p_persona uuid,p_ja text DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',mo.marriage_ordinal,'valg',CASE WHEN n.noegle=p_ja THEN 'familie' ELSE d.vaerdi->>'valg' END,
-           'bogens_nummer',CASE WHEN private.kildens_vielsesform(ic.source_id)='klassisk' THEN private.relation_book_ordinal_klassisk(ic.value->>'raw')
+           'bogens_nummer',CASE WHEN private.kildens_vielsesform(ic.source_id)='klassisk'
+                                THEN private.vielse_nummer_klassisk(left(oc.verbatim_text,mo.post_offset-oc.post_char_from),ic.value->>'raw')
                                 ELSE private.relation_book_ordinal(ic.value->>'raw') END,
            'navn',(SELECT string_agg(sm.verbatim_text,' ' ORDER BY sm.id) FROM private.interpretation_party_current sp
                      JOIN private.source_persona_mention pm ON pm.persona_id=sp.source_persona_id AND pm.mention_role='spouse'
@@ -390,7 +427,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
     JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
     JOIN private.interpretation_party_current pr ON pr.party_role='principal' AND pr.source_persona_id=p_persona
     JOIN private.interpretation_current ic ON ic.interpretation_key=pr.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
-    JOIN LATERAL (SELECT o.occurrence_id FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+    JOIN LATERAL (SELECT o.occurrence_id,o.verbatim_text,o.post_char_from FROM private.interpretation_observation io JOIN private.clause_observation_current o ON o.id=io.observation_id
                    WHERE io.interpretation_id=ic.id AND io.evidence_role='supporting' AND io.ordinal=1) oc ON true
     JOIN LATERAL private.relation_marriage_ordinals(oc.occurrence_id) mo ON mo.interpretation_key=ic.interpretation_key
     CROSS JOIN LATERAL (SELECT private.import_vielse_noegle(ic.id) AS noegle) n

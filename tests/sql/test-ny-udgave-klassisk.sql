@@ -507,6 +507,8 @@ BEGIN
     v_fik:=CASE r.regel
       WHEN 'barneref_flok' THEN private.relation_child_ref_flok(r.tekst)
       WHEN 'aegteskab_markoerer' THEN to_jsonb(private.aegteskab_markoerer_klassisk(r.tekst))
+      WHEN 'vielse_nummer' THEN to_jsonb(private.vielse_nummer_klassisk(r.ind->>0,r.ind->>1))
+      WHEN 'aegtefaelle_foedselsaar' THEN to_jsonb(private.aegtefaelle_foedselsaar(r.tekst))
       WHEN 'book_ordinal' THEN to_jsonb(private.relation_book_ordinal_klassisk(r.tekst))
       WHEN 'aegteskabsoverskrift' THEN private.aegteskabsoverskrift(r.tekst)
       WHEN 'barn_ordinal' THEN to_jsonb(private.barn_ordinal_af_overskrift(r.ind->0,(r.ind->>1)::integer,r.ind->>2)) END;

@@ -23,6 +23,10 @@ _VIELSE = re.compile(
     rf"(?: *[1-9]{_NUMMER})?|[2-9]{_NUMMER})")
 _BOGENS_NUMMER = re.compile(rf" *(?:[0-9]{{4}} +)?(?:(?:g\.|gift|viet) *)?([1-9][0-9]?){_NUMMER}")
 _OVERSKRIFT = re.compile(rf"(?:[Bb]ørn +)?[Aa]f (?:({_B}+|[1-9])\.? +)?[ÆæÄä]gteskab(?: +(?:med|m\.) *([^:]+))? *[:.]?")
+#: Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
+_FOEDT_FOERST = re.compile(r"(?:\s+(?:til|paa|på|af|von|v\.|de|van)\s(?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|\sog\s))[^,;†]*(?=,))?[\s,]*f\.([^†;,]*)")
+_NUMMER_FOER = re.compile(rf"(?<![0-9])([1-9][0-9]?){_NUMMER}")
+_FOEDT_HVER = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f\.")
 _ORDSKEL = re.compile(r"[ .,:;()-]+")
 
 
@@ -56,6 +60,33 @@ def aegteskab_markoerer(tekst: str | None) -> int:
 def book_ordinal(raw: str | None) -> int | None:
     m = _BOGENS_NUMMER.match(_mellemrum((raw or "").lower()))
     return int(m[1]) if m else None
+
+
+def vielse_nummer(foer: str, raw: str) -> int | None:
+    """Bogens nummer på en vielse, når modellens citat kun er navnet: det sidste nummer i klausulen foran citatet, efter det seneste semikolon
+    og uden for parenteser (»… m. A. B.; 2° 1870 m. [C. D.]«)."""
+    if (nummer := book_ordinal(raw)) is not None:
+        return nummer
+    t = _mellemrum(foer.lower())
+    for _ in range(5):
+        t = _PARENTES.sub(" ", t)
+    fund = [] if "(" in t else _NUMMER_FOER.findall(t.rsplit(";", 1)[-1])
+    return int(fund[-1]) if fund else None
+
+
+def aegtefaelle_foedselsaar(tekst: str) -> str | None:
+    """Ægtefællens fødselsår i klausulens tekst efter navnet, eller None.
+
+    Året er bevis for, at ægtefællen er død, så det må aldrig være en andens: »f.« skal følge lige efter navnet, når parenteser er taget ud, og
+    teksten må kun have ét »f.«.  Modellen gengiver kun navnet; serveren læser selv året igen, før den tager imod det."""
+    t = _mellemrum(tekst)
+    for _ in range(5):
+        t = _PARENTES.sub(" ", t)
+    m = _FOEDT_FOERST.match(t)
+    if not m or "(" in t or ")" in t or len(_FOEDT_HVER.findall(t)) != 1 or re.match(r"\s*(?:efter|ca|omkr)", m[1]):
+        return None
+    aar = re.search(r"(?<![0-9])1[0-9]{3}(?![0-9])", m[1])
+    return aar[0] if aar else None
 
 
 def aegteskabsoverskrift(tekst: str) -> dict:

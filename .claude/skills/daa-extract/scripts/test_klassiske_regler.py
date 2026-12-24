@@ -17,7 +17,7 @@ DOED = json.loads((FIXTURES / "doedsregel-v2.json").read_text(encoding="utf-8"))
 @pytest.mark.parametrize("regel, ind, ud", [(navn, e["ind"], e["ud"]) for navn, eks in REGLER.items() for e in eks])
 def test_faelles_eksempler(regel, ind, ud):
     f = getattr(kr, regel)
-    assert (f(*ind) if regel == "barn_ordinal" else f(ind)) == ud
+    assert (f(*ind) if regel in ("barn_ordinal", "vielse_nummer") else f(ind)) == ud
 
 
 @pytest.mark.parametrize("r", DOED, ids=lambda r: r["navn"])

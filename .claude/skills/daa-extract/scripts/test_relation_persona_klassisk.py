@@ -107,3 +107,12 @@ def test_rettet_navn():
     assert p["name_basis"] == "sheet" and TEKST[p["name_from"]:p["name_to"]] == "Anna Beate"
     with pytest.raises(v3.NameOverrideError):
         k.propose(row(raw, raw), 1906, "Ole Prøve")
+
+
+def test_foedselsaaret_laeses_efter_navnet_ogsaa_uden_for_modellens_citat():
+    """Modellen gengiver kun navnet, så året ligger altid uden for spændet.  Reglens egne tilfælde står i klassiske-regler.json."""
+    for raw in ("Anna Beate Prøve", "Gift 1° 4 Maj 1860 m. Anna Beate Prøve"):
+        assert k.propose(row(TEKST, raw), 1906)["birth_raw"] == "1840"
+        assert "birth_raw" not in v3.propose(row(TEKST, raw), 1906)
+    uden = "Gift 1° 4 Maj 1860 m. Anna Beate Prøve, Datter af Per Prøve, f. 1799;"
+    assert "birth_raw" not in k.propose(row(uden, "Anna Beate Prøve"), 1906)
