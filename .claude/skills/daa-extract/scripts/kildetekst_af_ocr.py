@@ -64,6 +64,9 @@ def _tegn(linje: str) -> list[int]:
 #: »Konferens- og Landraad«: her er bindestregen ikke en orddeling.
 _FAELLESLED = frozenset({"og", "eller", "el", "samt", "und", "u", "oder"})
 
+#: En linje, der åbner et nyt afsnit.  Et ord fra linjen før samles aldrig med den; en overskrift over to linjer samles som anden tekst.
+_AFSNIT = re.compile(r"(?:\*\*)?(?:Stam(?:tavle|række)\.|[A-ZÆØÅ]\.|[IVXL]+\.|\w+ Slægtled\.?)(?:\*\*)?|\{k:af .*")
+
 
 def _deling(foer: str, efter: str) -> tuple[str, str] | None:
     """(ordets begyndelse med bindestreg, næste linjes første ordstykke), hvis linjen slutter midt i et ord, ellers None.
@@ -83,11 +86,12 @@ def _saml_orddeling(tekst: str, linjer: dict[int, list[int]], behold: frozenset[
     """Flyt slutningen af hvert delt ord op på linjen før, aldrig ud af en post.  Returnerer de udeladte bindestregers positioner.
     Foran et stort bogstav eller et ciffer bliver bindestregen: »Slesvig-« + »Holsten«, »1612-« + »13«."""
     post = {nr: i for i, p in enumerate(poster) for nr in range(p["linjenumre"][0], p["linjenumre"][1] + 1)}
+    afsnit = {nr for nr, linje in enumerate(tekst.split("\n"), 1) if _AFSNIT.fullmatch(linje.strip())}
     udeladt, numre = [], sorted(nr for nr, p in linjer.items() if p)
     for nr, naeste in reversed(list(zip(numre, numre[1:]))):    # nedefra, så et ord over tre linjer også samles
         foerste, anden = linjer[nr], linjer[naeste]
         deling = _deling("".join(tekst[i] for i in foerste), "".join(tekst[i] for i in anden))
-        if deling is None or post.get(nr) != post.get(naeste):
+        if deling is None or post.get(nr) != post.get(naeste) or naeste in afsnit:
             continue
         begyndelse, slutning = deling
         ord_ = re.search(r"[^\W\d_]+(?:-[^\W\d_]+)*-$", begyndelse)
@@ -179,7 +183,7 @@ def omform(tekst: str, *, behold_bindestreg: list[str] | None = None, poster: li
                 kopier(fra + len(linje))                # linjeskiftet
         fra += len(linje) + 1
     return {"tekst": "".join(ud), "loeb": loeb, "sidekort": sidekort, "linjespan": linjespan, "udeladte_linjer": udeladt,
-            **({} if behold_bindestreg is None else {"samlede_orddelinger": samlet})}
+            **({} if behold_bindestreg is None else {"samlede_orddelinger": samlet, "behold_bindestreg": behold_bindestreg})}
 
 
 def postspaend(resultat: dict, poster: list[dict]) -> list[dict]:
@@ -194,43 +198,67 @@ def postspaend(resultat: dict, poster: list[dict]) -> list[dict]:
             if "#" in hale[0]:
                 sider[1] = kaede._page_at(markoerer, b - 1)
         ud.append({"adresse": p["adresse"], "char_from": a, "char_to": b, "pdfsider": sider,
+                   **({"linjenumre": p["linjenumre"]} if "samlede_orddelinger" in resultat else {}),
                    "raw_text": kaede.project_rendition(resultat["tekst"][a:b], noise_re=INGEN_STOEJ)[0]})
     return ud
 
 
-def _kontroller_raekkefoelge(verificeret: str, resultat: dict) -> list[str]:
-    """Bogens tegn står i bogens orden, hvert højst én gang.  Kun et linjeskift må være rykket, og kun hen over slutningen af et
-    delt ord; en udeladt bindestreg skal have stået midt i det ord."""
+def _kontroller_raekkefoelge(verificeret: str, resultat: dict, poster: list[dict]) -> list[str]:
+    """Bogens tegn står i bogens orden, hvert højst én gang, og en post har kun tegn fra sine egne linjer.  Kun et linjeskift må være
+    rykket, og kun hen over hele slutningen af et delt ord; en udeladt bindestreg skal have stået midt i det ord."""
     fejl = []
     kilde = [fra + i for _, fra, antal in resultat["loeb"] for i in range(antal)]
     uden_skift = [i for i in kilde if verificeret[i] != "\n"]
     if any(b <= a for a, b in zip(uden_skift, uden_skift[1:])) or len(set(kilde)) != len(kilde):
         fejl.append("RAEKKEFOELGE")
-    efterfoelger = dict(zip(kilde, kilde[1:]))
     udeladt = set(resultat.get("samlede_orddelinger", ()))
     if udeladt & set(kilde):
         fejl.append("ORDDELING_STAAR_ENDNU")
+    efter, foer = dict(zip(kilde, kilde[1:])), dict(zip(kilde[1:], kilde))
+
+    def ord_fra(i: int | None, naeste: dict[int, int], moenster: str) -> str:
+        ud = ""
+        while i is not None and re.match(moenster, verificeret[i]):
+            ud, i = ud + verificeret[i], naeste.get(i)
+        return ud
+
     for n, i in enumerate(kilde):
         if verificeret[i] != "\n":
             continue
         k = n - 1
         while k >= 0 and kilde[k] > i and not verificeret[kilde[k]].isspace():
             k -= 1
-        sidste = re.search(r"-(?:\}|\*\*)*\Z", verificeret[max(0, i - 12):i])
-        if (k >= 0 and kilde[k] > i) or (n + 1 < len(kilde) and kilde[n + 1] < i) or (k < n - 1 and not sidste):
+        fejler = (k >= 0 and kilde[k] > i) or (n + 1 < len(kilde) and kilde[n + 1] < i)
+        if k < n - 1:                                   # rykket: linjen slutter med bindestreg, og hele ordstykket er flyttet
+            streg = re.search(r"-(?:\}|\*\*)*\Z", verificeret[max(0, i - 12):i])
+            sidste = verificeret[kilde[k]] if k >= 0 and streg and kilde[k] < max(0, i - 12) + streg.start() else ""
+            if k >= 1 and verificeret[kilde[k]] == "-":
+                sidste = verificeret[kilde[k - 1]]
+            slutning = ord_fra(kilde[k + 1], efter, r"\w")
+            fejler |= not streg or slutning in _FAELLESLED or sidste.isdigit() != slutning[:1].isdigit() \
+                or (n + 1 < len(kilde) and not verificeret[kilde[n + 1]].isspace())
+        if fejler:
             fejl.append(f"LINJESKIFT {i}")
+    behold = {o.lower() for o in resultat.get("behold_bindestreg", ())}
     for i in sorted(udeladt):
-        foer = max((j for j in (i - 1, i - 2, i - 3, i - 4) if j in efterfoelger), default=None)
-        efter = efterfoelger.get(foer)
         slut = re.match(r"-(?:\}|\*\*)*\n", verificeret[i:i + 12])
-        if verificeret[i] != "-" or not slut or efter is None or efter < i + slut.end():
+        f = max((j for j in range(max(0, i - 12), i) if j in efter), default=None)
+        e = efter.get(f)
+        if verificeret[i] != "-" or not slut or e is None or e < i + slut.end():
             fejl.append(f"ORDDELING {i}")
             continue
-        n, ordstykke = efter, ""
-        while n is not None and re.match(r"\w", verificeret[n]):
-            ordstykke, n = ordstykke + verificeret[n], efterfoelger.get(n)
-        if not verificeret[foer].isalpha() or not ordstykke[:1].islower() or ordstykke in _FAELLESLED:
+        begyndelse, slutning = ord_fra(f, foer, r"[^\W\d_]|-")[::-1], ord_fra(e, efter, r"\w")
+        if not verificeret[f].isalpha() or not slutning[:1].islower() or slutning in _FAELLESLED \
+                or f"{begyndelse}-{slutning}".lower() in behold:
             fejl.append(f"ORDDELING {i}")
+    linjestart = [0, *(m.end() for m in re.finditer("\n", verificeret))]
+    kilde_af = {til + i: fra + i for til, fra, antal in resultat["loeb"] for i in range(antal)}
+    for p in poster:
+        if "linjenumre" not in p:
+            continue
+        a, b = linjestart[p["linjenumre"][0] - 1], (linjestart + [len(verificeret)])[p["linjenumre"][1]]
+        if any(not a <= kilde_af.get(i, a) < b for i in range(p["char_from"], p["char_to"])):
+            fejl.append(f"FREMMED_TEKST {p['adresse']}")
     return fejl
 
 
@@ -246,7 +274,7 @@ def kontroller(verificeret: str, resultat: dict, poster: list[dict]) -> list[str
     daekket.append(tekst[slut:])
     if not re.fullmatch(r"(?:### PAGE \d+ ###\n)*", "".join(daekket)):
         fejl.append("TEGN_UDEN_KILDE")
-    fejl += _kontroller_raekkefoelge(verificeret, resultat)
+    fejl += _kontroller_raekkefoelge(verificeret, resultat, poster)
     med = {i for _, fra, antal in resultat["loeb"] for i in range(fra, fra + antal)}
     med |= set(resultat.get("samlede_orddelinger", ()))
     position, pdf = 0, None
