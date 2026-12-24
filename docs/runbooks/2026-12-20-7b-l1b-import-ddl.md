@@ -596,7 +596,7 @@ Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat
 1. PR'en er merget, og projektejeren har sagt udtrykkeligt ja til importstarten, del 1 (8.4, punkt 1).
 2. Koordinatoren sætter de to vagter til `True` i en særskilt ændring, som projektejeren har sagt ja til. De står i `.claude/skills/daa-extract/scripts/run_import_chain.py`, linje 1247
    (`TILLAEG_UNDERSTOETTET`) og 1248 (`GATE_REGISTRERING_UNDERSTOETTET`). Står en af dem på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`; kun `skjul` og `fortryd` er altid åbne. Efter del 2 sættes de tilbage til `False`.
-3. Du står i et rent checkout af netop det commit, og `npm ci` er kørt. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først.
+3. Du står i et rent checkout af netop det commit, og `npm ci` er kørt. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først. Det gælder kun den kode, importen bruger; dokumentation, hjemmeside og andre bøgers værktøj må gerne være ændret.
 4. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, mens trin 3-14 kører. Mellem de to dele må der gerne arbejdes i Redaktionen, men ikke på de nye personer. Sæt strøm til computeren, og lad låget stå åbent.
 
 **Del 1: skrevet, men skjult.** Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står der.
@@ -647,7 +647,9 @@ Er noget galt, tager `imp prod skjul --jeg-mener-det` udgivelsen tilbage, så st
 for at fortsætte. Alt andet standser uden at skrive. Efter hvert trin vises basens antal før og efter. Der sammenlignes kun det, importen selv skriver, så det gør ikke noget, at prod har fået
 flere personer siden kopien.
 
-@TID@
+**Tid** (øvet på en kopi med 40 ms svartid og prods grænse på 2 minutter pr. kald): del 1 tager omkring 1¼ time plus den tid, du bruger på at svare. De lange trin er `kilder`, `personer`, `aegtefaeller` og
+`familier` med 12-21 minutter hver; resten tager 2-5 minutter eller mindre. Længste enkelte lås er godt et minut, på ændringsloggen, under trin 10-12: så længe venter den, der prøver at gemme i Redaktionen.
+Gæster kan læse hele tiden. `udgiv` og `skjul` tager under et minut. `fortryd` tager 2-3 minutter.
 
 **Stop-regler.** Gå aldrig videre efter et `STOP`, som ikke står her, og prøv ikke at rette noget i den private mappe.
 
@@ -663,6 +665,16 @@ flere personer siden kopien.
 | `IMPSTART_KODE`, `IMPSTART_KILDER`, `IMPSTART_VAGT_LUKKET`, `IMPSTART_FORKERT_BASE`, `IMPSTART_RAEKKEFOELGE`, `IMPSTART_FOER` | Noget er ikke på plads. Intet er kørt | Følg linjen; er du i tvivl, så stop |
 | `IMPSTART_KAEDEN_STOPPET`, `IMPSTART_DELTRIN` | Kæden eller et delprogram afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`. Er koden `KAEDE_ANALYSE_FEJL` eller en tidsgrænse (`57014`), så kør samme trin én gang til: scriptet opdaterer databasens tal om tabellerne (`ANALYZE`) før hvert tungt opslag. Sker det igen, eller er koden en anden, så stop, og vis linjerne |
 
+**Når skjul bliver afvist.** `skjul` kræver kun den rigtige base, en udgivet import, flaget og et ja. Antal, der ikke passer, bliver til linjer med `BEMÆRK` og standser ikke. To ting kan databasen selv afvise:
+en biografi, som en redaktør har udgivet på ny (`IMPORT_SKJUL_NARRATIV_AENDRET`), og en person, der er sat til nulevende eller privat, mens biografien er udgivet (`NARRATIVE_PUBLICATION_EVENT_STATE_DRIFT`).
+Intet er da skjult. Gør sådan:
+
+1. Er en af personerne nulevende, så slå straks »Levende« til på personen i Redaktionen. Så kan gæster hverken se personen eller biografien, uanset om `skjul` er kørt.
+2. Scriptet har skrevet personernes adresser (`/person/<nummer>`) i filen, som linjen nævner. Åbn hver af dem i Redaktionen, og tryk »Træk publicering tilbage« ved biografien fra importens bog.
+3. Kør `imp prod skjul --jeg-mener-det` igen. Den skal slutte med `OK skjul`.
+
+Er en person ændret på den måde, kan importen skjules, men ikke længere fortrydes.
+
 **Fortrydelse: hvornår kan den bruges?**
 
 | Hvornår | Kan databaseændringen (blokken) rulles tilbage? | Kan importen fortrydes? |
@@ -672,7 +684,7 @@ flere personer siden kopien.
 | Når nogen har ændret eller brugt en af importens personer (rettelse, bogmærke, note, forslag) | Nej | **Nej**, ikke før det, der peger på personen, er væk; en redaktionel ændring lukker for fortrydelsen for altid |
 | Importen er udgivet (trin 17) | Nej | Ja, i 14 dage fra første udgivelse, og kun efter `skjul`. Fristen kører videre, mens den er skjult |
 
-Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Det gælder også forældreforbindelser, som importen ikke selv kan sætte. Kommandoerne er:
+Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Det gælder også forældreforbindelser, som importen ikke selv kan sætte (prøvet på kopien: spærringen bliver, selv om forbindelserne fortrydes igen). Kommandoerne er:
 
 ```sh
 imp prod --status                       # skal vise `afvigelser 0`
