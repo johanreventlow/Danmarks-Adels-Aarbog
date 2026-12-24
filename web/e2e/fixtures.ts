@@ -291,6 +291,8 @@ export type RedMock = {
   koordinater: Raekke[]; biografier: Raekke[];
   /** Kvalitetsarkets rækker (red_person_grid_udsnit). */
   ark: Raekke[];
+  /** Relationer, prøvens egne skrivninger har oprettet som redaktionens (tilladEmbeder). */
+  egneRelationer: Set<number>;
 };
 
 // Som private.relationers_oprindelse (schema.sql): kun uforanderlige påstande tæller. Ingen = 'ingen'; er de alle oprettet af
@@ -303,7 +305,7 @@ const oprindelse = (relationId: number): 'bog' | 'redaktion' | 'ingen' => {
 
 /** Mock for hele redaktionen: login, læsninger fra RED_TABELLER, signerede billedadresser. Se afsnittets forklaring. */
 export async function mockRedaktion(page: Page): Promise<RedMock> {
-  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder(), tabeller: { ...RED_TABELLER }, koordinater: [], biografier: [], ark: [] };
+  const mock: RedMock = { skrivekald: [], ukendte: [], kald: [], skrivninger: [], tillad: {}, steder: redSteder(), tabeller: { ...RED_TABELLER }, koordinater: [], biografier: [], ark: [], egneRelationer: new Set() };
   // De gemte ændringssæt, ældste først, med den handlingsnøgle skrivekaldet bar.
   const gemte: { noegle: string; saet: HistorikSaet }[] = [];
   const nyesteFoerst = (liste: typeof gemte) => liste.map((g) => g.saet).reverse();
@@ -326,7 +328,13 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
       saet: nyesteFoerst(gemte.filter((g) => g.saet.poster.some((p) => p.type === b.p_type && p.id === b.p_id))),
       naeste_foer_id: null,
     }),
-    red_relation_oprindelse: (b) => (b.p_relation_ids as number[]).filter((id) => RELATIONER.some((r) => r.id === id)).map((id) => ({ relation_id: id, oprindelse: oprindelse(id) })),
+    red_relation_oprindelse: (b) => (b.p_relation_ids as number[]).flatMap((id) => {
+      if (RELATIONER.some((r) => r.id === id)) return [{ relation_id: id, oprindelse: oprindelse(id) }];
+      if (!mock.tabeller.relation.some((r) => r.id === id)) return [];
+      // Relationer, prøven selv har lagt til: som ovenfor, men læst af prøvens tabeller.
+      const bog = mock.tabeller.assertion.some((a) => a.target_type === 'relation' && a.target_id === id && a.uforanderlig !== false);
+      return [{ relation_id: id, oprindelse: mock.egneRelationer.has(id) ? 'redaktion' : bog ? 'bog' : 'ingen' }];
+    }),
     red_kortredaktoer_liste: () => ({ steder: mock.steder, godser: [] }),
     red_sted_brug: (b) => {
       const sted = mock.steder.find((s) => s.id === b.p_place_id);
@@ -422,4 +430,73 @@ export async function logIndSomRedaktoer(page: Page, sti = '/redaktion/person/-1
   await page.getByLabel('E-mail').fill(REDAKTOER.epost);
   await page.getByLabel('Adgangskode').fill(REDAKTOER.adgangskode);
   await page.getByRole('button', { name: 'Log ind' }).click();
+}
+
+// ---- Embeder på den samlede side (etape 2b) ----
+// Svarer som databasens red_tilfoej_embede, red_ret_embede og red_slet_relation (tests/sql/test-redaktion-embeder.sql) på det,
+// siden sender; databasens afvisninger af ugyldigt input spilles ikke.
+export const EMBEDE_ORG = { id: 900070, navn: 'Eksempelregimentet', slags: 'regiment' };
+export function tilladEmbeder(mock: RedMock): void {
+  mock.tabeller.organisation = [...mock.tabeller.organisation, EMBEDE_ORG];
+  let nr = 900700, saetNr = 900800;
+  const saet = (handling: string, personId: unknown): HistorikSaet => ({
+    id: ++saetNr, tidspunkt: '2026-01-02T10:00:00Z', aktoer: 'Eksempelredaktør', operation: handling, handling, reverteret_af: null, reverterer_id: null,
+    antal_poster: 1, poster: [{ type: 'person', id: Number(personId), navn: 'Eksempel Holger' }], tekstpublicering: [],
+    // Mindst én linje, som i databasen: uden den tilbyder kvitteringen ikke »Fortryd«.
+    antal_linjer: 1, linjer: [{ slags: 'relation', op: handling === 'red_slet_relation' ? 'DELETE' : handling === 'red_ret_embede' ? 'UPDATE' : 'INSERT', om: null, modpart: null, felt: 'relation', foer: null, efter: null }],
+  });
+  const paaRelation = (r: Raekke) => r.target_type === 'relation';
+  const valgt = (id: unknown) => mock.tabeller.conclusion.find((k) => paaRelation(k) && k.target_id === id)?.valgt_assertion_id;
+
+  mock.tillad.red_tilfoej_embede = (b) => {
+    const t = mock.tabeller;
+    const type = b.p_naevnt_som ? 'floruit' : null;
+    const findes = t.relation.find((r) => r.subjekt_type === 'person' && r.subjekt_id === b.p_person_id && r.objekt_type === 'organisation'
+      && r.objekt_id === b.p_organisation_id && r.rolle === b.p_rolle && r.periode_raw === b.p_periode_raw && (r.period_type === 'floruit') === (type !== null)
+      && t.assertion.some((a) => paaRelation(a) && a.target_id === r.id && t.citation.some((c) => c.assertion_id === a.id && c.source_id === b.p_source_id)));
+    if (findes) return { body: findes.id }; // intet ændringssæt
+    const id = ++nr, paastand = ++nr;
+    const kilde = t.source.find((k) => k.id === b.p_source_id)!;
+    t.relation = [...t.relation, { id, subjekt_type: 'person', subjekt_id: b.p_person_id, objekt_type: 'organisation', objekt_id: b.p_organisation_id,
+      rolle: b.p_rolle, periode_raw: b.p_periode_raw, period_type: type, kvalifikator: null }];
+    t.assertion = [...t.assertion, { id: paastand, target_type: 'relation', target_id: id, vaerdi_tekst: b.p_rolle, date_raw: b.p_periode_raw,
+      date_min: null, date_max: null, date_qualifier: type, uforanderlig: true }];
+    t.conclusion = [...t.conclusion, { target_type: 'relation', target_id: id, valgt_assertion_id: paastand, status: 'afklaret' }];
+    t.citation = [...t.citation, { assertion_id: paastand, source_id: b.p_source_id, side: b.p_side_trykt, side_trykt: b.p_side_trykt, citat_tekst: b.p_citat,
+      citat_dato: null, kvalitet: kilde.slags === 'DAA-udgave' ? 'primær' : 'sekundær', source: { titel: kilde.titel, udgave: kilde.udgave, slags: kilde.slags } }];
+    mock.egneRelationer.add(id);
+    return { body: id, saet: saet('red_tilfoej_embede', b.p_person_id) };
+  };
+
+  mock.tillad.red_ret_embede = (b) => {
+    const t = mock.tabeller;
+    const r = t.relation.find((x) => x.id === b.p_relation_id)!;
+    const gammel = valgt(r.id);
+    const f = (b.p_forventet ?? {}) as Record<string, unknown>;
+    if (f.rolle !== r.rolle || f.periode_raw !== r.periode_raw || f.period_type !== r.period_type || f.valgt_assertion_id !== String(gammel)) {
+      return { status: 409, body: { code: 'PT409', message: 'EMBEDE_AENDRET_IMENS: embedet er ændret af en anden, siden du åbnede det' } };
+    }
+    const type = b.p_naevnt_som ? 'floruit' : r.period_type === 'floruit' ? null : r.period_type;
+    const ny = ++nr;
+    t.assertion = [...t.assertion, { ...t.assertion.find((a) => a.id === gammel)!, id: ny, vaerdi_tekst: b.p_rolle, date_raw: b.p_periode_raw,
+      date_qualifier: type, uforanderlig: false }];
+    t.citation = [...t.citation, { ...t.citation.find((c) => c.assertion_id === gammel)!, assertion_id: ny }];
+    t.conclusion = t.conclusion.map((k) => (paaRelation(k) && k.target_id === r.id ? { ...k, valgt_assertion_id: ny } : k));
+    t.relation = t.relation.map((x) => (x === r ? { ...x, rolle: b.p_rolle, periode_raw: b.p_periode_raw, period_type: type } : x));
+    return { body: ny, saet: saet('red_ret_embede', r.subjekt_id) };
+  };
+
+  // Kun redaktionens egne kan fjernes; alt, der følger med forholdet, fjernes i samme sæt.
+  mock.tillad.red_slet_relation = (b) => {
+    const t = mock.tabeller;
+    const id = Number(b.p_relation_id);
+    const r = t.relation.find((x) => x.id === id);
+    if (!r || !mock.egneRelationer.has(id)) return { status: 400, body: { code: '23514', message: 'RELATION_BOGENS_UDSAGN: udsagnet er bogens' } };
+    const paastande = new Set(t.assertion.filter((a) => paaRelation(a) && a.target_id === id).map((a) => a.id));
+    t.relation = t.relation.filter((x) => x !== r);
+    t.assertion = t.assertion.filter((a) => !paastande.has(a.id));
+    t.citation = t.citation.filter((c) => !paastande.has(c.assertion_id));
+    t.conclusion = t.conclusion.filter((k) => !(paaRelation(k) && k.target_id === id));
+    return { saet: saet('red_slet_relation', r.subjekt_id) };
+  };
 }
