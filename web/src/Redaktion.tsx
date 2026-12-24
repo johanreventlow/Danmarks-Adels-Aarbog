@@ -80,6 +80,7 @@ import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
 import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
+import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
 import { aendrerSamletModel, fortrydelseAendrerSamletModel, useSamletModel } from './redaktion/useSamletModel';
 
 const MEDIA_RETTIGHED_STATUS = ['ukendt', 'public_domain', 'licenseret', 'tilladelse_givet', 'begraenset', 'spaerret'] as const;
@@ -570,7 +571,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, [ssPersonId]);
   // 'partner' opretter en NY union; 'unionPartner' tilføjer til en eksisterende (reparerer fx
   // 1939-loaderens mor-løse børne-familier uden at flytte børnene).
-  const [picker, setPicker] = useState<{ kind: 'barn' | 'partner' | 'unionPartner' | 'hverv' | 'gods' | 'sammeSom'; familyId?: string } | null>(null);
+  const [picker, setPicker] = useState<{ kind: 'barn' | 'partner' | 'unionPartner' | 'gods' | 'sammeSom'; familyId?: string } | null>(null);
+  // »+ Tilføj hverv« (#552): formularen med kilde står åben på denne række.
+  const [embedePaa, setEmbedePaa] = useState<string | null>(null);
   // #553: opret person. kobling/derefter er sat, når oprettelsen starter fra »Vælg barn/partner«: den nye person kobles straks.
   const [opretPerson, setOpretPerson] = useState<{ navn: string; kobling?: string; derefter?: (id: string, noegle: string, navn: string) => void } | null>(null);
   const opretPersonRef = useRef(opretPerson);
@@ -675,19 +678,21 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Slår op, hvad handlingen faktisk gemte. Kvitteringen står allerede: fejler eller hænger opslaget, bliver den, som den er.
   // Uden post er der ingen historik at gå til, og »Fortryd« er den eneste vej tilbage: så prøves der igen, først af sig selv
   // og derefter med »Prøv igen«.
-  const slaaOp = useCallback(async (nr: number, noegle: string, udenPost: boolean, forsoeg = udenPost ? 2 : 1) => {
+  // Svarer med antallet af ændringssæt; null = ukendt, aldrig »intet ændret«.
+  const slaaOp = useCallback(async (nr: number, noegle: string, udenPost: boolean, forsoeg = udenPost ? 2 : 1): Promise<number | null> => {
     const aktuel = () => monteretRef.current && erAktuelRef.current() && kvitteringNr.current === nr;
     for (let i = 0; i < forsoeg; i++) {
       try {
         const { saet, antal } = await hentMinHandling(noegle);
         if (aktuel()) setKvittering((k) => k && { ...k, saet: antal === 1 ? saet[0] : undefined, opslagFejlet: undefined });
-        return;
+        return antal;
       } catch (e) {
         console.warn('[redaktion] opslag af den gemte ændring fejlede:', e);
-        if (!aktuel()) return;
+        if (!aktuel()) return null;
       }
     }
     if (udenPost) setKvittering((k) => k && { ...k, opslagFejlet: { noegle, henter: false } });
+    return null;
   }, []);
   const proevOpslagIgen = (noegle: string) => {
     setKvittering((k) => k && { ...k, opslagFejlet: { noegle, henter: true } });
@@ -711,10 +716,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const post = gemtAfRedaktionen ? kvitteringsPost(change, res.result, opts.sted) : undefined;
     const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts.linjer, vis: gemtAfRedaktionen ? opts.vis : undefined, post });
     // En fortrydelse kan ikke selv fortrydes.
-    if (gemtAfRedaktionen && !opts.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering') {
-      void slaaOp(nr, res.noegle, !post);
-    }
-    return nr;
+    const slaasOp = gemtAfRedaktionen && !opts.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering';
+    return { nr, antalSaet: slaasOp ? slaaOp(nr, res.noegle!, !post) : Promise.resolve(null) };
   }, [session.role, saetKvittering, slaaOp]);
 
   const role = session?.role;
@@ -1029,7 +1032,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     setEditingAssert(null); setLaesefejlAssert(null); setAddingFact(null); setAddingNyFelt(null);
     setScratch({}); setKildeValg({}); setKildeFejl({});
     setStoryEditor(null); setRetKildeHaendelse(null);
-    setNyUdgave(null); setOpretPerson(null);
+    setNyUdgave(null); setOpretPerson(null); setEmbedePaa(null);
     setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM);
     if (entity !== 'media') setMediaDetalje(null); // mediebiblioteket åbner selv det valgte billede
     if (recordId) setFortrudtBesked('');
@@ -1372,9 +1375,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (entity === 'person' && recordId && !visSamlet) loadPerson(recordId); // den samlede side henter selv
   }, [entity, recordId, visSamlet, loadPerson]);
 
-  // Sørg for at picker-entiteten (org/estate) er hentet når picker åbner.
+  // Sørg for at picker-entiteten er hentet når picker åbner.
   useEffect(() => {
-    const ent = picker?.kind === 'hverv' ? 'org' : picker?.kind === 'gods' ? 'estate' : null;
+    const ent = picker?.kind === 'gods' ? 'estate' : null;
     if (ent && !recCache[ent]) fetchEntityRecords(ent).then((rs) => setRecCache((c) => ({ ...c, [ent]: rs }))).catch(() => {});
   }, [picker, recCache]);
   useEffect(() => {
@@ -1522,7 +1525,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // --- Skrivning ---
   const run = useCallback(async (change: Change, titel: string,
-    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (nr: number) => void; onKonflikt?: (tekst: string) => boolean }) => {
+    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (k: { nr: number; antalSaet: Promise<number | null> }) => void; onKonflikt?: (tekst: string) => boolean }) => {
     // post: den række, der skrives til, når den ikke er den åbne (den samlede side, #552).
     // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
     const medKvittering = options?.kvittering !== false;
@@ -1539,8 +1542,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         return { dryRun: false as const, direkte: true, call: planCall(change, role), noegle: e.noegle, result: undefined, svarTabt: true as const };
       });
       if (medKvittering && !svarTabt) {
-        const nr = visSvar(change, res, { sted, samlet: options?.samlet });
-        options?.onKvittering?.(nr);
+        const vist = visSvar(change, res, { sted, samlet: options?.samlet });
+        options?.onKvittering?.(vist);
       }
       // Review 37 R37P11-2 (review-fund): personlisten hentes kun én gang, så privat/levende opdateres her efter en
       // direkte ændring. Ellers viser knapperne den gamle tilstand og tilbyder samme retning igen.
@@ -2210,19 +2213,23 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const visKvalitetsark = entity === 'person' && personVisning === 'kvalitetsark' && role === 'redaktion' && !visSamlet;
 
   // Den samlede side (#552, etape 2) skriver kun herigennem. `nr` = skrivningens egen kvittering; -1 = den fik ingen.
-  const gemtMed = (nr: number): Gemt => ({
-    dryRun,
-    suppler: (tekst) => { if (kvitteringNr.current === nr) setKvittering((k) => k && { ...k, linjer: [...(k.linjer ?? []), tekst] }); },
-  });
+  const gemtMed = (nr: number, svar?: unknown, antalSaet: Promise<number | null> = Promise.resolve(null)): Gemt => {
+    const ret = (ny: (k: Kvittering) => Kvittering) => { if (kvitteringNr.current === nr) setKvittering((k) => k && ny(k)); };
+    return { dryRun, svar, antalSaet,
+      suppler: (tekst) => ret((k) => ({ ...k, linjer: [...(k.linjer ?? []), tekst] })),
+      erstat: (tekst) => ret((k) => ({ ...k, tekst })) };
+  };
+  // Et gem fra en formular; `options` er kalderens egne.
+  const gemOgMeld = async (change: Change, titel: string, options: Parameters<typeof run>[2]) => {
+    let vist: { nr: number; antalSaet?: Promise<number | null> } = { nr: -1 };
+    const res = await run(change, titel, { ...options, kastKildeFejl: true, onKvittering: (k) => { vist = k; } });
+    return res && gemtMed(vist.nr, 'result' in res ? res.result : undefined, vist.antalSaet);
+  };
   const samletKontrakt: SamletKontrakt = {
     dryRun, sources, kildelisteFejl, revision: skriveRevision, forladSikkert, fortryd,
-    gem: async (change, titel, valg) => {
-      let nr = -1;
-      const res = await run(change, titel, { refresh: false, kastKildeFejl: true, onKonflikt: valg?.onKonflikt,
-        // Er emnet ikke en person (et sted), gælder formularens række, ellers den åbne person (uden `post`).
-        post: valg?.personId ? { entity: 'person', id: valg.personId } : change.subjektType === 'person' ? { entity: 'person', id: change.subjektId } : undefined, onKvittering: (n) => { nr = n; } });
-      return res && gemtMed(nr);
-    },
+    gem: (change, titel, valg) => gemOgMeld(change, titel, { refresh: false, onKonflikt: valg?.onKonflikt,
+      // Er emnet ikke en person (et sted), gælder formularens række, ellers den åbne person (uden `post`).
+      post: valg?.personId ? { entity: 'person', id: valg.personId } : change.subjektType === 'person' ? { entity: 'person', id: change.subjektId } : undefined }),
     // Uden om submitChange, som kvalitetsarkets handleKvSave: funktionen er ikke en Change. Fejl går til formularen.
     gemOcrFelt: async (input, tekst) => {
       if (!erAktuelRef.current()) throw new LoggetUdFejl();
@@ -3670,13 +3677,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       </div>
     );
     // Spørg før et embede eller gods fjernes. Navn, rolle og periode er dem, rækken viser nu; udfoer rammer præcis denne relation.
-    const spoergFjernRelation = (titel: string, knap: string, r: PersonRelation, subjektId: string, label: string) => {
+    const spoergFjernRelation = (titel: string, knap: string, r: PersonRelation, subjektId: string, label: string, relationsart: Change['relationsart']) => {
       const relationId = String(r.relationId);
       spoerg({
         titel,
         tekst: <>{bekraeftLinje('Navn', r.navn)}{r.rolle ? bekraeftLinje('Rolle', r.rolle) : null}{r.periode ? bekraeftLinje('Periode', r.periode) : null}</>,
         knap, fortrydelse: kanFortrydesTekst('red_slet_relation'), farlig: true,
-        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId }, label),
+        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId, relationsart }, label),
       });
     };
     // Redaktionens eget ejerforhold (oprindelse 'redaktion'): hele udsagnet trækkes tilbage i ét fortrydeligt sæt.
@@ -3686,12 +3693,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         titel: 'Træk ejerforholdet tilbage?',
         tekst: <>{bekraeftLinje('Gods', r.navn)}{r.rolle ? bekraeftLinje('Rolle', r.rolle) : null}{r.periode ? bekraeftLinje('Periode', r.periode) : null}{r.kildeTekst ? bekraeftLinje('Kilde', r.kildeTekst) : null}</>,
         knap: 'Træk tilbage', fortrydelse: kanFortrydesTekst('red_slet_relation'), farlig: true,
-        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId }, 'Træk ejerforholdet tilbage'),
+        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId, relationsart: 'ejerforhold' }, 'Træk ejerforholdet tilbage'),
       });
     };
     const godsRaekke = (r: PersonRelation) => {
       const meta = [r.rolle, r.periode].filter(Boolean).join(' · ');
-      const fjern = () => spoergFjernRelation('Fjern godset?', 'Fjern godset', r, pid, 'Fjern gods');
+      const fjern = () => spoergFjernRelation('Fjern godset?', 'Fjern godset', r, pid, 'Fjern gods', 'ejerforhold');
       let beskyttet = beskyttelse(r);
       if (r.oprindelse === 'redaktion') {
         beskyttet = {
@@ -3832,8 +3839,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         <div style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' }}>
           {!relationer ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter relationer…</div> : (
             <>
-              {subHeader('Embeder, rang & hverv', () => setPicker({ kind: 'hverv' }), '+ Tilføj hverv')}
-              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern embedet?', 'Fjern embedet', r, pid, 'Fjern hverv'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
+              {subHeader('Embeder, rang & hverv', () => setEmbedePaa(pid), '+ Tilføj hverv', 0, 'Kræver kilde og bogens ordlyd', role === 'redaktion')}
+              {embedePaa === pid && role === 'redaktion' && (
+                <TilfoejEmbede noegle={`embede:nyt:${pid}`} personId={pid} udgave={null} findes={hverv} laeserne={null}
+                  kontrakt={{ sources, kildelisteFejl, dryRun, forladSikkert, gem: (change, titel) => gemOgMeld(change, titel, {}) }}
+                  onGemt={() => setEmbedePaa(null)} onLuk={() => setEmbedePaa(null)} />
+              )}
+              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern embedet?', 'Fjern embedet', r, pid, 'Fjern hverv', 'embede'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
               {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods (med kilde)', 10,
                 'Vælg gods — kilden udfyldes på godsets side', role === 'redaktion')}
               {godser.length ? godser.map(godsRaekke) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
@@ -3870,15 +3882,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     );
   }
 
-  // Ændringen, der kobler en valgt (eller netop oprettet, #553) person/organisation/gods til den åbne person.
-  // type 'vielse' matcher mobilens UNION_TYPER (ikke 'ægteskab'); roller medlem/ejer er DB-fritekst.
-  // Godser er ikke med her: et ejerforhold kræver kilde og skrives kun fra godsets side (#749).
-  function koblingsAendring(kind: 'barn' | 'partner' | 'unionPartner' | 'hverv', sid: string, familyId: string | undefined, id: string): Change {
+  // Ændringen, der kobler en valgt (eller netop oprettet, #553) person til den åbne person.
+  // type 'vielse' matcher mobilens UNION_TYPER (ikke 'ægteskab').
+  // Godser og embeder er ikke med her: de kræver kilde (#749, #552).
+  function koblingsAendring(kind: 'barn' | 'partner' | 'unionPartner', sid: string, familyId: string | undefined, id: string): Change {
     const changes: Record<typeof kind, Change> = {
       barn: { art: 'tilfoejBarn', subjektType: 'person', subjektId: sid, payload: { familyId, barnId: id, rolle: 'barn', konfidens: null } },
       partner: { art: 'opretUnion', subjektType: 'person', subjektId: sid, payload: { partnerA: sid, partnerB: id, type: 'vielse', ordinal: null } },
       unionPartner: { art: 'tilfoejPartner', subjektType: 'person', subjektId: sid, payload: { familyId, personId: id, ordinal: null } },
-      hverv: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'organisation', objektId: id, rolle: 'medlem', periodeRaw: null } },
     };
     return changes[kind];
   }
@@ -3889,8 +3900,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const q = pickQuery.trim().toLowerCase();
     const items: { id: string; label: string; sub: string }[] = isPerson
       ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
-      : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
-    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods — kilden udfyldes på godsets side';
+      : (recCache.estate ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : 'Vælg gods — kilden udfyldes på godsets side';
     const onPick = (id: string) => {
       const sid = recordId!;
       if (picker.kind === 'sammeSom') {

@@ -762,7 +762,7 @@ BEGIN
     'public.red_decide_relation_interpretations(bigint,text)',
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)',
     'public.red_decide_source_record_placement(uuid,integer,text,jsonb)',
-    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
+    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)',
     'public.red_erstat_media_fil(bigint,text,text,bigint,integer,integer,text,text,jsonb)',
     'public.red_evaluate_identity_control_run(uuid)',
     'public.red_fjern_feed_pin(text)',
@@ -789,6 +789,8 @@ BEGIN
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
     'public.red_ret_ejerforhold(bigint,text,text)',
     'public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)',
+    'public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)',  -- redaktion-etape2 (#552)
+    'public.red_ret_embede(bigint,text,text,boolean,jsonb)',  -- redaktion-etape2 (#552)
     'public.red_nulstil_erhvervelsesmaade(bigint[])',
     'public.red_marker_post(bigint,bigint,text,bigint,text)',
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)',
