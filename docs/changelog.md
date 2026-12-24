@@ -2,7 +2,7 @@
 
 ## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
 
-Lister på over 1.000 rækker hentes i sider. 17 opslag på hjemmesiden og ét på telefonen havde ingen entydig rækkefølge, så en række kunne mangle
+Lister på over 1.000 rækker hentes i sider. 16 opslag på hjemmesiden og ét på telefonen havde ingen entydig rækkefølge, så en række kunne mangle
 eller stå to gange uden besked. Det gælder godser og ejere, billeder, linjernes våben, sammenlægning af billeder og redaktionens majoratliste.
 Reviewet målte 795 ejerforhold, så ingen ejer mangler af den grund i dag. En test i `@daa/core` gennemgår nu alle opslag, der hentes i sider.
 
