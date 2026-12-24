@@ -544,7 +544,8 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 
 ## 113. Hele slægten i to kald (#622 trin 4, del C): blokken `slaegt-samlet-622` — LIVE i prod (2026-12-24)
 
-PR #871. To nye funktioner; ingen eksisterende funktion, politik eller tabel er rørt, og ingen data er ændret. Ingen side bruger dem endnu.
+PR #871. To nye funktioner; ingen eksisterende funktion, politik eller tabel er rørt, og ingen data er ændret. Hjemmesiden bruger dem fra 24/12
+(PR #874).
 
 - **`public.public_slaegt_personer()`** (md5 `4ce3575b…`) og **`public.public_slaegt_familier()`** (`3ae6424d…`): de rækker, hjemmesiden
   ellers henter side for side. `SECURITY INVOKER`; EXECUTE til `anon` og `authenticated`, og begge står på c1-listen i `db-verify.sql`.
@@ -555,7 +556,8 @@ PR #871. To nye funktioner; ingen eksisterende funktion, politik eller tabel er 
   personer, en gæst ikke må se, er nævnt.
 - **Tid som gæst:** 0,12 s for personerne og 0,36 s for familierne i databasen; 0,3-0,5 s for hvert kald udefra. Grænsen er 1,5 s.
 - **Kontrol efter:** verify-enheden er grøn, også ved det særskilte trin `--efter`. Supabases sikkerhedsråd nævner ingen af de to funktioner.
-- **Tilbagerulning:** `zsh tools/slaegt-samlet-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; ingen data går tabt.
+- **Tilbagerulning:** `zsh tools/slaegt-samlet-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det`; ingen data går tabt. Hjemmesiden går tilbage til tabellerne, men
+  en mobilapp fra 24/12 eller senere kan så ikke hente slægten og skriver »Appen skal opdateres« (`docs/decisions.md`, #622 del C).
 
 ## 112. Importen finder bogens børn og godkender »2 børn« (7b): blokken `import-maaling` — LIVE i prod (2026-12-23)
 

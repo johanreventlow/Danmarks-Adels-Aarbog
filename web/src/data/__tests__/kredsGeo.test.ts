@@ -2,7 +2,7 @@
 // her, for databasens facit (personens kreds) har ingen steder.
 import { lifeJourney } from '@daa/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Raekke } from '../../test/attrapBase';
+import type { Raekke } from '@daa/core/test/attrapBase';
 import type { Sb } from '../forside/kilder';
 import type { AppModel } from '../types';
 import { facitBase, laesFacit } from './facitKreds';
