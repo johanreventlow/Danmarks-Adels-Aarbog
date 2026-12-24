@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-24 — Mobilappen henter hele slægten i to kald (#622 trin 4, del C, mobil)
+
+- Appen bruger de samme to kald som hjemmesiden, og aflæsningen er fælles (`@daa/core`). Den viser det samme som før.
+- Fødenavne, adelsnavne, skilsmisser og henvisninger kommer nu sammen med slægten. Fejler hentningen, viser appen den lokale kopi eller »Prøv igen«
+  i stedet for en slægt, der mangler dem.
+- Kan databasen ikke længere svare en gammel udgave af appen, slettes den lokale kopi, og appen skriver »Appen skal opdateres«. Ellers kunne en
+  person, der siden er blevet skjult, blive stående i kopien i op til 30 dage.
+
 ## 2026-12-24 — »Er vi i familie?« og søgningen er hurtigere klar (#622 trin 4, del C, web)
 
 - Hjemmesiden henter hele slægten i to kald i stedet for side for side fra tabellerne. »Er vi i familie?« bruger 9 kald mod 32 og er klar efter

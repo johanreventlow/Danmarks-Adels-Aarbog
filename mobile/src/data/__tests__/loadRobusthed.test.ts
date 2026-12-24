@@ -8,16 +8,16 @@ const mock: {
   fejlSkema: boolean;
   fejlGodsRel: boolean;
   koord: unknown[];
-  fejlPostMark: boolean;
-  postKald: { roller: unknown[]; select: unknown }[];
+  fejlSlaegt: boolean;
   laesninger: Ark[];
   fejlGeoDato: boolean;
   fejlEjerskab: boolean;
   inKald: { tabel: string; kol: string; antal: number }[];
   fejlTabeller: Set<string>;
-} = { fejlTabeller: new Set<string>(), rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], fejlPostMark: false, postKald: [], laesninger: [], fejlGeoDato: false, fejlEjerskab: false, inKald: [] };
+} = { fejlTabeller: new Set<string>(), rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], fejlSlaegt: false, laesninger: [], fejlGeoDato: false, fejlEjerskab: false, inKald: [] };
 
 jest.mock('../../lib/supabase', () => {
+  const { slaegtSvar } = jest.requireActual<typeof import('@daa/core/test/slaegtSvar')>('@daa/core/test/slaegtSvar');
   const lav = (tabel: string) => {
     const ark: Ark = { tabel, filtre: {} };
     const q: Record<string, unknown> = {};
@@ -25,7 +25,7 @@ jest.mock('../../lib/supabase', () => {
     q.select = (kolonner: string) => { ark.filtre.__sel = kolonner; return q; };
     for (const m of ['order', 'neq', 'is', 'not', 'gte', 'lte', 'or', 'limit']) q[m] = kæde;
     q.eq = (k: string, v: unknown) => { ark.filtre[k] = v; return q; };
-    q.in = (k: string, v: unknown[]) => { if (tabel === 'relation' && k === 'rolle' && v.includes('fejlpost_af')) ark.filtre.__roller = v; ark.ids = v; mock.inKald.push({ tabel, kol: k, antal: v.length }); return q; };
+    q.in = (k: string, v: unknown[]) => { ark.ids = v; mock.inKald.push({ tabel, kol: k, antal: v.length }); return q; };
     q.range = async (from: number) => {
       mock.laesninger.push(ark);
       if (mock.fejlTabeller.has(tabel)) return { data: null, error: { code: '57014' } };
@@ -42,11 +42,6 @@ jest.mock('../../lib/supabase', () => {
         return { data: ((mock.rows.relation ?? []) as Record<string, unknown>[]).filter((r) => r.subjekt_type === ark.filtre.subjekt_type
           && r.objekt_type === ark.filtre.objekt_type && roller.includes(r.rolle)), error: null };
       }
-      if (tabel === 'relation' && ark.filtre.__roller) {
-        mock.postKald.push({ roller: ark.filtre.__roller as unknown[], select: ark.filtre.__sel });
-        if (mock.fejlPostMark) return { data: null, error: { code: '57014' } };
-        return { data: [{ subjekt_id: 1, objekt_id: 2, rolle: 'fejlpost_af' }], error: null };
-      }
       if (tabel === 'relation' && ark.filtre.subjekt_type === 'person' && String(ark.filtre.__sel).includes('kvalifikator') && mock.fejlRelationPerson) {
         return { data: null, error: { code: '57014' } };
       }
@@ -60,7 +55,15 @@ jest.mock('../../lib/supabase', () => {
     q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res);
     return q;
   };
-  const delt = { from: lav, rpc: async (fn: string) => ({ data: fn === 'public_person_source_coordinates_samlet' ? mock.koord : [], error: null }), auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } };
+  // Slægten i to kald, regnet ud af testens egne tabeller.
+  const rpc = async (fn: string) => {
+    if (fn.startsWith('public_slaegt_')) {
+      if (mock.fejlSlaegt) return { data: null, error: { code: '57014' } };
+      return { data: slaegtSvar(mock.rows as Record<string, object[]>)[fn as 'public_slaegt_personer'], error: null };
+    }
+    return { data: fn === 'public_person_source_coordinates_samlet' ? mock.koord : [], error: null };
+  };
+  const delt = { from: lav, rpc, auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } };
   // Den sessionsløse klient er et andet objekt end den delte, men svarer på samme måde.
   const gaest = { ...delt };
   return {
@@ -83,8 +86,7 @@ beforeEach(() => {
   mock.fejlRelationPerson = false;
   mock.fejlSkema = false;
   mock.fejlGodsRel = false;
-  mock.fejlPostMark = false;
-  mock.postKald = [];
+  mock.fejlSlaegt = false;
   mock.koord = [];
   mock.rows = {};
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -157,25 +159,22 @@ test('loadFromSupabase: fejlede gods→gods-relationer fælder indlæsningen i s
   await expect(loadFromSupabase()).rejects.toBeTruthy();
 });
 
-// #541: ét filtreret opslag af henvisnings-/fejlpost-markeringer (som web), tolerant, også i redaktionens rå id-rum.
-test('loadFromSupabase: henter henviser_til/fejlpost_af og lægger dem på modellen — også med collapse:false', async () => {
+// #541: henvisnings-/fejlpost-markeringerne følger med slægten, også i redaktionens rå id-rum.
+test('loadFromSupabase: henviser_til/fejlpost_af lægges på modellen — også med collapse:false', async () => {
   mock.rows.person = [{ id: 1, visning_navn: 'Rod', visning_foedt: '1600', visning_doed: null, privat: false }];
-  const r = await loadFromSupabase();
-  expect(mock.postKald[0].roller).toEqual(['henviser_til', 'fejlpost_af']);
-  expect(r.udgaveLag.postMarkeringer).toEqual([{ fra: '1', til: '2', rolle: 'fejlpost_af' }]);
-  mock.postKald = [];
-  const raa = await loadFromSupabase({ collapse: false });
-  expect(mock.postKald.length).toBe(1);
-  expect(raa.udgaveLag.postMarkeringer).toEqual([{ fra: '1', til: '2', rolle: 'fejlpost_af' }]);
+  mock.rows.relation = [{ id: 5, subjekt_type: 'person', subjekt_id: 1, objekt_type: 'person', objekt_id: 2, rolle: 'fejlpost_af' }];
+  for (const opts of [undefined, { collapse: false }]) {
+    expect((await loadFromSupabase(opts)).udgaveLag.postMarkeringer).toEqual([{ fra: '1', til: '2', rolle: 'fejlpost_af' }]);
+  }
 });
 
-test('loadFromSupabase: et fejlet markeringsopslag giver tom liste og en advarsel, ikke en kastet fejl', async () => {
+test('loadFromSupabase: kan slægten ikke hentes, afviser indlæsningen i stedet for at vise en halv slægt', async () => {
   mock.rows.person = [{ id: 1, visning_navn: 'Rod', visning_foedt: '1600', visning_doed: null, privat: false }];
-  mock.fejlPostMark = true;
-  const r = await indlaesMedGenforsoeg();
-  expect(r.udgaveLag.postMarkeringer).toEqual([]);
-  expect(r.db.persons.length).toBe(1);
-  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('postmarkeringer'), expect.anything());
+  mock.fejlSlaegt = true;
+  jest.useFakeTimers();
+  const afvist = expect(loadFromSupabase()).rejects.toMatchObject({ code: '57014' });
+  await jest.advanceTimersByTimeAsync(500);
+  await afvist;
 });
 
 test('loadGeo læser datoer for synlige personer og familier og henter ejerperioderne først ved kortet', async () => {

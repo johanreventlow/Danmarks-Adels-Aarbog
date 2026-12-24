@@ -5,15 +5,13 @@ import { supabase, supabaseEnabled, sessionsloesKlient } from '../lib/supabase';
 import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from './geoDatoer';
 import { buildAux } from './buildAux';
 import type { VaabenLag } from './vaabenGenhent';
-import { fetchFoedenavne } from './foedenavne';
-import { fetchSkilsmisser } from './skilsmisser';
 import { byggUdgaveLag, type UdgaveLag } from './udgaveLag';
 import {
   boernIder, byggFamilier, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, estateKanonisk, collapseSameAs, buildBioSourceVersions,
   mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
-  byggLinjeAdelsnavne, byggPostMarkeringer, byggUdgaveModel, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
-  type RawPostMarkering, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
+  byggPostMarkeringer, hentSlaegtSamlet, byggUdgaveModel, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow,
+  type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
 } from '@daa/core';
 import {
   buildHaendelserBy,
@@ -27,7 +25,6 @@ import {
 import { chunks, mapLimited } from './bidder';
 import { fetchFeedPins } from './feedPins';
 import { kanGaaOver, medGenforsoeg } from './genforsoeg';
-import { hentSammeSomKanter, type SammeSomKant } from './sammeSomKanter';
 import { fetchHaendelseRows } from './haendelser';
 import { fetchLivsdatoRows } from './livsdato';
 import { fetchStoryRows } from './story';
@@ -43,7 +40,6 @@ import type {
   RawExtId,
   RawFact,
   RawMedia,
-  RawMember,
   RawOrg,
   RawPerson,
   RawPlace,
@@ -331,15 +327,12 @@ export async function loadFromSupabase(opts?: {
   const sb = opts?.klient ?? supabase;
   if (!supabaseEnabled || !sb) throw new Error('Supabase ikke konfigureret');
 
-  // Start "forældre ukendt"-markerings-hentningen NU, så den overlapper hoved-batchen (ingen
-  // data-afhængighed af canonicalIdById — buildParentsUnknown kanoniserer bagefter). Spejler web.
-  const puRowsP = fetchParentsUnknownRows(sb);
   // Hvilke tolerante hentninger der faldt tilbage til tomt pga. fejl (en tom samling alene er ikke bevis for fejl).
   const degraderet = { haendelser: false, historier: false, livsdatoer: false, pins: false };
   // #444 §3: en varig fejl (manglende tabel eller rettighed) tæller ikke — så stod beskeden der permanent.
   let ufuldstaendig = false;
   const noterFald = (e: unknown) => { if (kanGaaOver(e)) ufuldstaendig = true; };
-  // Samme mønster for livsdato (fase1-design.md §6.1): starter parallelt med hoved-batchen,
+  // Livsdato (fase1-design.md §6.1) starter parallelt med hoved-batchen og
   // kanoniseres først når collapsed.canonicalIdById findes.
   const livsdatoRowsP = fetchLivsdatoRows(sb, () => { degraderet.livsdatoer = true; });
   // Hændelsesprojektionen følger samme tolerante parallel-load og kanoniseres efter collapse.
@@ -357,8 +350,7 @@ export async function loadFromSupabase(opts?: {
   godsRelP.catch(() => undefined);
 
   const [
-    persons,
-    members,
+    { persons, members, sammeSom, postRows, adelsnavne, skilsmisser, foedenavne, foraeldreUkendt },
     extIds,
     sources,
     relations,
@@ -375,16 +367,12 @@ export async function loadFromSupabase(opts?: {
     arms,
     vaabenRelationer,
     slaegter,
-    sameAsEdges,
-    postRows,
   ] = await Promise.all([
+      // Personerne, familierne, samme_som, postmarkeringerne, »forældre ukendt«, skilsmisser, fødenavne og adelsnavne i to samlede kald (#622), alt
+      // eller intet: en fejl afviser indlæsningen. Kan databasen ikke svare samlet (SlaegtKanIkkeBruges), sletter storen den lokale kopi.
+      hentSlaegtSamlet(sb, { medGenforsoeg, kanGaaOver }),
       // Alle tabel-læsninger her sorteres på en ENTYDIG nøgle (PK / alle PK-kolonner): getAll
       // offset-paginerer, og uden fast rækkefølge kan rækker springes over/gentages mellem sider.
-      getAll<RawPerson>(() =>
-        sb.from('person').select('id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed,visning_floruit,visning_titel,koen,privat,levende').order('id'),
-      ),
-      getAll<RawMember>(() => sb.from('family_member').select('family_id,person_id,rolle,ordinal,konfidens')
-        .order('family_id').order('person_id').order('rolle')),
       // Linje/nr + slægtled-koordinater pr. person — tolerant: kolonnerne kan mangle på en
       // ikke-migreret base. Uden .catch ville en manglende kolonne fælde HELE Promise.all'et og
       // erstatte det levende datasæt med det indlejrede SEED (F1, dual-review 2026-07-05) —
@@ -458,13 +446,6 @@ export async function loadFromSupabase(opts?: {
       ).catch((e) => { noterFald(e); console.warn('[loadFromSupabase] våbenkoblinger utilgængelige:', e); return null; }),
       getAllMedGenforsoeg<{ id: number; slug: string }>('slægter', () => sb.from('slaegt').select('id,slug').order('id'))
         .catch((e) => { noterFald(e); console.warn('[loadFromSupabase] slægter utilgængelige — viser monogram:', e); return []; }),
-      // samme_som-kanter (relation + afklaret konklusion) i bidder med genforsøg; en fejl afviser hele load'en
-      // (review 37 Y2, spejl af web). Redaktionen (collapse:false) henter dem slet ikke.
-      opts?.collapse === false ? Promise.resolve([] as SammeSomKant[]) : hentSammeSomKanter(sb),
-      // #541: henvisnings- og fejlpost-markeringer (poster med anden post som mål) til foldning/noter, som web. Hentes også
-      // i redaktionens rå id-rum (collapse:false); tolerant — fejler opslaget, vises personerne uden markeringer.
-      getAllMedGenforsoeg<RawPostMarkering>('postmarkeringer', () => sb.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
-        .catch((e) => { noterFald(e); console.warn('[loadFromSupabase] postmarkeringer utilgængelige — ingen foldning:', e); return [] as RawPostMarkering[]; }),
       // place+fact (den tunge geo-kæde) er UDSKUDT (review 27 P3): de hentes først af loadGeo()
       // nedenfor, ved første kort-brug, ikke ved cold-start. Se loadGeo-closuren for de faktiske
       // queries (uændrede) + degradering.
@@ -493,7 +474,8 @@ export async function loadFromSupabase(opts?: {
 
   // samme_som-collapse FØR alt andet: fold flere person-rækker der er samme fysiske person til
   // ÉN kanonisk post (spec 2026-07-02). Kun afklarede identiteter foldes; konflikter karantæneres.
-  const edges = sameAsEdges;
+  // Redaktionen (collapse:false) arbejder i de rå id'er.
+  const edges = opts?.collapse === false ? [] : sammeSom;
   const extMap = new Map((extIds || []).map((x) => [String(x.person_id), { linje: x.linje, nr: x.nr, nr_label: x.nr_label ?? null }]));
   // Udgaven pr. person-række (som web), så sammenfoldningen kan sige, hvilken udgave der nævner hvilken forælder.
   const collapsed = collapseSameAs(rawDb, edges, extMap, byggUdgaveModel(sources, extIds).udgaveForPersonRaekke);
@@ -523,9 +505,7 @@ export async function loadFromSupabase(opts?: {
     { extIds, sources, lineageRows: lineage, schemeRows: { schemes, entries: schemeEntries, mappings: schemeMappings } },
     collapsed.canonicalIdById,
   );
-  const [citationKilder, adelsnavne, skilsmisser, foedenavne] = await Promise.all([
-    fetchNavnProveniens(sb), fetchLinjeAdelsnavne(sb), fetchSkilsmisser(sb), fetchFoedenavne(sb),
-  ]);
+  const citationKilder = await fetchNavnProveniens(sb);
   const godsRelationer = await godsRelP;
   const aux = buildAux(
     {
@@ -594,8 +574,7 @@ export async function loadFromSupabase(opts?: {
   });
 
   const genCoordsByPerson = buildGenCoords(extIds, lineage, collapsed.canonicalIdById);
-  const puRows = await puRowsP;
-  const parentsUnknownByPerson = buildParentsUnknown(puRows.facts, puRows.conclusions, puRows.assertions, puRows.citations, collapsed.canonicalIdById);
+  const parentsUnknownByPerson = buildParentsUnknown(foraeldreUkendt.facts, foraeldreUkendt.conclusions, foraeldreUkendt.assertions, foraeldreUkendt.citations, collapsed.canonicalIdById);
   const livsdatoRows = await livsdatoRowsP;
   const livsdatoBy = buildLivsdatoBy(livsdatoRows.facts, livsdatoRows.conclusions, livsdatoRows.assertions, collapsed.canonicalIdById);
   const haendelseRows = await haendelseRowsP;
@@ -654,18 +633,6 @@ export async function loadFromSupabase(opts?: {
   };
 }
 
-// Hent de RÅ rækker til "forældre ukendt"-markeringer (faktatype 'forældre_ukendt' + afklaret
-// konklusion + valgt assertions grad + citationens proveniens). Bevidst UDEN canonicalIdById, så
-// den kan startes FØR collapse og overlappe hoved-batchen (buildParentsUnknown kanoniserer bagefter).
-// Kort-cirkuleret på det (typisk lille/tomme) markerings-sæt; tolerant — fejl → tomme rækker.
-// Spejler web/src/data/model.ts's fetchParentsUnknownRows.
-type ParentsUnknownRows = {
-  facts: { id: number | string; subjekt_id: number | string }[];
-  conclusions: { target_id: number | string; valgt_assertion_id: number | string | null }[];
-  assertions: { id: number | string; vaerdi_tekst: string | null }[];
-  citations: Parameters<typeof buildParentsUnknown>[3];
-};
-
 // Proveniens til "Kilde i Aarbogen" for personer UDEN bog-nummer (de 627 ægtefæller). Kun
 // `navn`-faktaet hentes: det er det ene faktum hver person beviseligt har (1756 af 1756), så
 // omkostningen er ~1 række pr. person i stedet for hele faktabordet. Forbehold: en person med
@@ -676,27 +643,6 @@ type ParentsUnknownRows = {
 // rammer gæsternes 3 s-loft), med begrænset parallelitet; et bud på web's feed-bidder (forside/kilder.ts).
 export const PROVENIENS_IN_CHUNK = 200;
 export const PROVENIENS_PARALLEL = 4;
-
-// Linjernes adelsnavn (plan 2026-11-26-linjernes-adelsnavn): fact på lineage → afklaret konklusion → valgt påstand,
-// stykket sammen af core (byggLinjeAdelsnavne; spejl af web/src/data/adelsnavn.ts). Tolerant: fejl → ingen regler.
-export async function fetchLinjeAdelsnavne(sb: NonNullable<typeof supabase>): Promise<LinjeAdelsnavne> {
-  try {
-    const facts = await getAll<{ id: number; subjekt_id: number }>(() =>
-      sb.from('fact').select('id,subjekt_id').eq('subjekt_type', 'lineage').eq('faktatype', 'adelsnavn').order('id'));
-    if (!facts.length) return {};
-    const conclusions = await getAll<{ target_id: number; valgt_assertion_id: number | null }>(() =>
-      sb.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret')
-        .in('target_id', facts.map((f) => f.id)).order('id'));
-    const assertionIds = conclusions.map((c) => c.valgt_assertion_id).filter((v): v is number => v != null);
-    if (!assertionIds.length) return {};
-    const assertions = await getAll<{ id: number; vaerdi_tekst: string | null }>(() =>
-      sb.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id'));
-    return byggLinjeAdelsnavne(facts, conclusions, assertions);
-  } catch (e) {
-    console.warn('[loadFromSupabase] linjernes adelsnavn utilgængelige — ingen formel navneform:', e);
-    return {};
-  }
-}
 
 export async function fetchNavnProveniens(sb: NonNullable<typeof supabase>): Promise<CitationProvenanceRow[]> {
   try {
@@ -716,31 +662,5 @@ export async function fetchNavnProveniens(sb: NonNullable<typeof supabase>): Pro
   } catch (e) {
     console.warn('[loadFromSupabase] citation-proveniens utilgængelig — ægtefæller vises uden kilde:', e);
     return [];
-  }
-}
-
-async function fetchParentsUnknownRows(sb: NonNullable<typeof supabase>): Promise<ParentsUnknownRows> {
-  const empty: ParentsUnknownRows = { facts: [], conclusions: [], assertions: [], citations: [] };
-  try {
-    const facts = await getAll<ParentsUnknownRows['facts'][number]>(() =>
-      sb.from('fact').select('id,subjekt_id').eq('subjekt_type', 'person').eq('faktatype', 'forældre_ukendt').order('id'),
-    );
-    if (!facts.length) return empty;
-    const factIds = facts.map((f) => f.id);
-    const conclusions = await getAll<ParentsUnknownRows['conclusions'][number]>(() =>
-      sb.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact').eq('status', 'afklaret').in('target_id', factIds).order('id'),
-    );
-    const assertionIds = conclusions.map((c) => c.valgt_assertion_id).filter((v): v is number | string => v != null);
-    if (!assertionIds.length) return { facts, conclusions, assertions: [], citations: [] };
-    const [assertions, citations] = await Promise.all([
-      getAll<ParentsUnknownRows['assertions'][number]>(() =>
-        sb.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id')),
-      getAll<ParentsUnknownRows['citations'][number]>(() =>
-        sb.from('citation').select('assertion_id,citat_tekst,source_id,side_trykt,source:source_id(udgave,titel)').in('assertion_id', assertionIds).order('id')),
-    ]);
-    return { facts, conclusions, assertions, citations };
-  } catch (e) {
-    console.warn('[loadFromSupabase] forældre_ukendt-markeringer utilgængelige — ingen kandidat-ringe:', e);
-    return empty;
   }
 }

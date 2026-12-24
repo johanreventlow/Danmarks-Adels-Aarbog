@@ -3,7 +3,7 @@
 // ('på denne dag', dag-præcise jubilæer). `person.visning_foedt/doed` er RÅ DATOTEKST
 // (coalesce(date_raw,vaerdi_tekst) i regen_person_visning, schema.sql) og kan derfor
 // ikke bære dag-præcision — de valgte assertions' date_min hentes i stedet direkte.
-// Mønster spejrer fetchParentsUnknownRows (load.ts): polymorfe koblinger kan ikke
+// Polymorfe koblinger kan ikke
 // FK-joines i PostgREST, hentes separat og joines i @daa/feed's buildLivsdatoBy.
 // Tolerant: enhver fejl et sted i kæden → tomme rækker, aldrig brud på load.
 import { getAll } from '@daa/core';
@@ -12,8 +12,7 @@ import type { LivsdatoAssertionRow, LivsdatoBy, LivsdatoConclusionRow, LivsdatoF
 import type { supabase } from '../lib/supabase';
 
 // Maks antal id'er pr. .in()-kald — undgår for lange query-URL'er ved ~920 personers
-// fødsels-/dødsfakta (op til ~1840 rækker, langt over den niche "forældre_ukendt"-
-// mængde fetchParentsUnknownRows uden chunking håndterer i dag).
+// fødsels-/dødsfakta (op til ~1840 rækker).
 const IN_CHUNK = 200;
 
 function chunkArray<T>(arr: T[], size: number): T[][] {
