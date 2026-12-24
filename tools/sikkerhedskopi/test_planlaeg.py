@@ -1037,8 +1037,8 @@ def test_vagten_giver_signalet_videre_og_venter(v, tmp_path, sig):
     def stop(p):
         assert p.stdout.readline() == b"klar\n"
         p.send_signal(sig)
-    ud, rc = vagt(v, tmp_path, "trap 'sleep 0.5; echo ryddet; exit 1' TERM\necho klar\nn=0; while [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done", "tjek", stop)
-    assert ud == "ryddet\n" and rc != 0
+    ud, rc = vagt(v, tmp_path, "trap 'sleep 0.5; echo ryddet; exit 7' TERM\necho klar\nn=0; while [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done", "tjek", stop)
+    assert ud == "ryddet\n" and rc == 7  # værktøjets egen slutkode: vagten blev, til oprydningen var færdig
 
 
 @pytest.mark.parametrize("navn", ["SIKKERHEDSKOPI_TEST", "SIKKERHEDSKOPI_ROD"])
