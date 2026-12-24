@@ -1027,6 +1027,14 @@ def test_vagten_siger_til_naar_vaerktoejet_ikke_kan(v, tmp_path, script, mode, k
     assert rc == kode and "DIALOG" not in ud  # her venter installer på svaret
 
 
+def test_hjaelperen_lader_aldrig_osascript_staa():
+    """Prøver kun hjælperen; intet køres."""
+    assert "osascript" not in "".join(attrap.uden_osascript([planlaeg.VAGT]))
+    for farlig in ("osascript -e x", "/usr/local/bin/osascript", "/usr/bin/osascript; osascript"):
+        with pytest.raises(AssertionError):
+            attrap.uden_osascript(["x", farlig])
+
+
 def test_vagten_er_stille_naar_alt_er_i_orden(v, tmp_path):
     assert vagt(v, tmp_path, 'echo "$1 ${SSH_AUTH_SOCK-uden}"', "tjek") == ("tjek uden\n", 0)
 
@@ -1044,14 +1052,14 @@ def test_vagten_giver_signalet_videre_og_venter(v, tmp_path, sig):
 @pytest.mark.parametrize("navn", ["SIKKERHEDSKOPI_TEST", "SIKKERHEDSKOPI_ROD"])
 def test_en_halv_testopsaetning_viser_ingen_rigtig_dialog(navn):
     linje = next(x for x in planlaeg.VAGT.splitlines() if "osascript" in x)
-    proev = linje.replace("/usr/bin/osascript", "echo RIGTIG").replace(">/dev/null 2>&1", "")
+    (proev,) = attrap.uden_osascript([linje.replace(">/dev/null 2>&1", "")])
     for env, rigtig in (({}, True), ({navn: ""}, False), ({navn: "1"}, False)):
         ud = subprocess.run(["/bin/sh", "-c", f't=x\n{proev}'], env={"PATH": planlaeg.STI, **env}, capture_output=True, text=True).stdout
         assert ("RIGTIG" in ud) == rigtig
     assert "osascript" not in (Path(planlaeg.__file__).parent / "sikkerhedskopi.zsh").read_text()  # kun vagten viser den
 
 
-@pytest.mark.parametrize("skade, tekst", [("", ""), ("import findes_ikke_hemmelig", "ModuleNotFoundError"), ("x = (", "SyntaxError"),
+@pytest.mark.parametrize("skade, tekst", [("", "cli.py er ikke hel"), ("x = 1", "cli.py er ikke hel"), ("raise SystemExit(0)", ""), ("import findes_ikke_hemmelig", "ModuleNotFoundError"), ("x = (", "SyntaxError"),
                                           (None, "FileNotFoundError"), ("raise SystemExit(3)", "")])
 def test_en_skadet_udgave_skriver_kun_fejltypen(tmp_path, skade, tekst):
     """Et Python-spor rummer stier. Stumpen tages ud af sikkerhedskopi.zsh, for zsh findes ikke i CI."""
@@ -1059,8 +1067,20 @@ def test_en_skadet_udgave_skriver_kun_fejltypen(tmp_path, skade, tekst):
     if skade is not None:
         (tmp_path / "cli.py").write_text(skade)
     p = subprocess.run([sys.executable, "-I", "-B", "-c", stump, str(tmp_path / "cli.py"), "tjek"], capture_output=True, text=True)
-    assert p.returncode == {"": 0, "raise SystemExit(3)": 3}.get(skade, 1) and p.stdout == ""
+    assert p.returncode == {"raise SystemExit(0)": 0, "raise SystemExit(3)": 3}.get(skade, 1) and p.stdout == ""
     assert p.stderr == (f"STOP SKADET: {tekst}\n" if tekst else "")
+
+
+def test_en_halv_cli_er_ikke_en_koersel(tmp_path):
+    """Filen er afkortet mellem to linjer, så den stadig er gyldig Python, men aldrig gør noget."""
+    mappe = Path(planlaeg.__file__).parent
+    for fil in mappe.glob("*.py"):
+        (tmp_path / fil.name).write_bytes(fil.read_bytes())
+    hele = (mappe / "cli.py").read_text()
+    (tmp_path / "cli.py").write_text(hele[:hele.index('if __name__ == "__main__"')])
+    stump = re.search(r"-c '\n(import runpy.*?)' ", (mappe / "sikkerhedskopi.zsh").read_text(), re.S)[1]
+    p = subprocess.run([sys.executable, "-I", "-B", "-c", stump, str(tmp_path / "cli.py"), "tjek"], env={}, capture_output=True, text=True)
+    assert (p.returncode, p.stdout, p.stderr) == (1, "", "STOP SKADET: cli.py er ikke hel\n")
 
 
 @pytest.mark.parametrize("skade", ["app vaek", "opgave ikke indlaest", "plist vaek", "launchd nede", "uden plister"])

@@ -232,7 +232,8 @@ grep -q '^BEMÆRK BESKED: Prøve' "$UD" || stop "proeve viste ingen besked"
 [ -z "$(ls -A "$FJERN" | grep '\.del$')" ] || stop "proeve efterlod en fil på serveren"
 ingen_klartekst
 # Som launchd starter dem: gennem vagten i plisten, og med en udgave, der er skadet, mangler eller ikke har en Python.
-VAGT=$($B/python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import planlaeg; print(planlaeg.VAGT)' "$REPO/tools/sikkerhedskopi")
+# Uden den rigtige osascript: heller ikke en fejl i vagten må kunne vise en dialog.
+VAGT=$($B/python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import attrap, planlaeg; print(*attrap.uden_osascript([planlaeg.VAGT]))' "$REPO/tools/sikkerhedskopi")
 vagten() { START=(/usr/bin/env -u SSH_AUTH_SOCK /bin/sh -c "$VAGT" sikkerhedskopi "$1"); }
 vagten "$SK"
 sk 0 'OK tjek' tjek
@@ -246,6 +247,9 @@ grep -q '^STOP PYTHON: ' "$UD" || stop "det fremgår ikke, at Python mangler"
 vagten "$T/skadet/sikkerhedskopi.zsh"; sk 1 "$KAN_IKKE" ugentlig
 grep -qx 'STOP SKADET: ModuleNotFoundError' "$UD" || stop "en skadet udgave skrev ikke kun fejltypen"
 vagten "$T/skadet/findes-ikke.zsh"; sk 127 "$KAN_IKKE" ugentlig
+: > "$T/skadet/cli.py"
+vagten "$T/skadet/sikkerhedskopi.zsh"; sk 1 "$KAN_IKKE" tjek
+grep -qx 'STOP SKADET: cli.py er ikke hel' "$UD" || stop "en tom cli.py blev taget for en kørsel"
 START=(/bin/zsh "$SK")
 hel "$k1" "$s1"; hel "$k2" "$s2"
 ok "tjek på en frisk kopi, tjek rydder rester, proeve og vagten"

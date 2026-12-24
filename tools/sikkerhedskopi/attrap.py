@@ -155,9 +155,12 @@ def osascript(arg, t):
     return 1 if t.get("osascript_fejl") else 0
 
 
-def uden_osascript(argumenter):
-    """Plistens miljø har ingen testflag, så en fejl i vagten ville ellers vise en rigtig dialog."""
-    return [x.replace("/usr/bin/osascript", "echo RIGTIG DIALOG") for x in argumenter]
+def uden_osascript(argumenter, i_stedet="echo RIGTIG DIALOG"):
+    """Plistens miljø har ingen testflag, så en fejl i vagten ville ellers vise en rigtig dialog. Står navnet der stadig, køres intet."""
+    ud = [x.replace("/usr/bin/osascript", i_stedet) for x in argumenter]
+    if any("osascript" in x for x in ud):
+        raise AssertionError("osascript kan stadig nås")
+    return ud
 
 
 def launchctl(arg, t):
