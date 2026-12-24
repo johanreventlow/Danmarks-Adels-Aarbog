@@ -38,7 +38,7 @@ export const detalje = (rows: PublicPersonFactRow[], over: Partial<PersonDetailD
 
 export const relation = (relationId: number, personId: string, over: Partial<PersonRelation> = {}): PersonRelation => ({
   relationId, personId, art: 'gods', objektType: 'estate', objektId: '900050', navn: 'Eksempelgård', rolle: 'ejer', periode: '',
-  periodType: null, ikkeGods: false, oprindelse: 'bog', kildeTekst: null, ...over,
+  periodType: null, ikkeGods: false, oprindelse: 'bog', kildeTekst: null, rolleRaa: 'ejer', periodeRaa: null, valgtAssertionId: undefined, ...over,
 });
 
 export const GRUPPE: Gruppe = { ids: [NY, GAMMEL], nyesteId: NY, uafklaret: false };

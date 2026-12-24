@@ -11,7 +11,7 @@ import { SheetButtons } from './SheetButtons';
 // #775: skift ét faktums sted. Søg i stedregistret (land/region/relative henvisninger og det nuværende sted tilbydes ikke),
 // vælg, og skriv evt. en navneform. Kun oplysninger UDEN præcisering (detalje) kan skiftes her: har faktummet en, vises en
 // besked om Steder-redaktionen på web i stedet for vælgeren. Ingen kilde kræves.
-// Ét native Modal: arket lukker sig selv, når kalderen tager over med forhåndsvisningen (som RelTilfoejSheet).
+// Ét native Modal: arket lukker sig selv, når kalderen tager over med forhåndsvisningen (som de øvrige redaktionsark).
 export function SkiftStedSheet({ factId, stedId, stedNavn, label, onClose, onGem }: {
   factId: number;
   stedId: number | null;

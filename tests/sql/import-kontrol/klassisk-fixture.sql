@@ -59,6 +59,11 @@ BEGIN RETURN (pg_temp.pf_koer((p_s->>'import')::uuid,'kl-'||p_post||'-'||p_valg|
       ELSE jsonb_build_object('basis','kort','noegle',p_s#>>ARRAY['records',p_post,'key'],'valg',p_valg) END)),p_fejl)#>>'{kvitteringer,0}')::bigint;
 END $$;
 
+-- En afdød post, der bliver sin egen person (til prøverne af samme person i to poster).
+CREATE FUNCTION pg_temp.ss_post(p_navn text,p_foedt integer DEFAULT 1700) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('key',p_navn,'ubekraeftet',true,'gate','ny_person','interps',
+    jsonb_build_array(jsonb_build_array('person.birth','f. '||p_foedt),jsonb_build_array('person.death','† '||p_foedt+60))) $$;
+
 -- Hvad en læser kan se om personerne: rækker i alle personbærende flader. p_sub NULL = gæst; ellers et medlem.
 CREATE FUNCTION pg_temp.kl_synligt(p_personer bigint[],p_sub text DEFAULT NULL) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE v_for text:=coalesce(current_setting('request.jwt.claim.sub',true),''); v bigint;

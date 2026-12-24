@@ -126,7 +126,7 @@ def test_dublet_afvises_og_flere_klasser_tillades_i_samme_trin():
 def test_manifestform_og_godkendelsesform():
     assert ru.valider_udvaelg("relation_persona", _ramme(manifest={"operations": []}), form="manifest") == []
     _fejl("relation_persona", _ramme(manifest=[]), form="manifest")
-    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[], stamtavle_personas=[], huller=[],
+    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[], stamtavle_personas=[], huller=[], findes=[],
                  noegler={"poster": ["a"], "forekomster": {"o": 0}, "vielser": []})
     assert ru.valider_udvaelg("import_godkendelse", god, form="godkendelse") == []
     for felt, v in (("par", {}), ("oprettelsesposter", []), ("s3_manifester", None)):

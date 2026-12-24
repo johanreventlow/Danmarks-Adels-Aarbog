@@ -32,7 +32,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchBarnFamilie: mocks.fetchBarnFamilie, fetchMediaBibliotek: mocks.fetchMediaBibliotek,
   fetchMediaAnvendelse: mocks.fetchMediaAnvendelse, fetchEntityRecords: mocks.fetchEntityRecords, fetchLineages: mocks.fetchLineages,
   fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: mocks.fetchOverviewMarks,
-  fetchSammeSomPar: vi.fn().mockResolvedValue([]),
+  fetchSammeSomPar: vi.fn().mockResolvedValue([]), fetchEmbedeRoller: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/media', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/media')>()),
@@ -239,6 +239,25 @@ const aabnSlaegt = async () => {
   return document.querySelector('textarea')!;
 };
 
+// »+ Tilføj hverv« (#552): formularen med kilde. Resten udfyldes først ved »Gem«, så prøven selv styrer det ene felt.
+const embedeForm = () => within(screen.getByRole('dialog', { name: 'Tilføj et embede' }));
+const aabnEmbede = async () => {
+  mocks.fetchEntityRecords.mockResolvedValue([{ id: '-60', label: 'Eksempelamt', sub: 'amt', badge: '◈' }]);
+  fireEvent.click(await screen.findByText('+ Tilføj hverv'));
+  await iRo();
+  return embedeForm().getByLabelText('Rolle');
+};
+const gemEmbede = () => {
+  const f = embedeForm();
+  if (val(f.getByLabelText('Organisation')) === '') {
+    skriv(f.getByLabelText('Organisation'), 'eksempel');
+    fireEvent.click(f.getByRole('button', { name: /Eksempelamt/ }));
+    skriv(f.getByLabelText('Kilde'), '-61');
+    skriv(f.getByLabelText('Bogens ordlyd'), 'Opdigtet ordlyd');
+  }
+  fireEvent.click(f.getByRole('button', { name: 'Gem' }));
+};
+
 type Raekke = { form: string; sted?: string; noegle: string; navn: string; aabn: () => Promise<HTMLElement>; ny: string; gem: () => void; svar?: unknown; laast?: (el: HTMLElement) => boolean };
 const FORMULARER: Raekke[] = [
   { form: 'ret oplysning', noegle: 'oplysning:-31', navn: 'Oplysning: Født', aabn: () => aabnRet(), ny: '1703', gem: () => fireEvent.click(screen.getByText('Gem ændring')) },
@@ -250,6 +269,7 @@ const FORMULARER: Raekke[] = [
     aabn: async () => { await waitFor(() => foraeldre().getByText('Markér')); return foraeldre().getByPlaceholderText('fx »nr. 5«'); } },
   { form: 'kildepost', noegle: 'kildepost:-61:A', navn: 'Biografi: Post A (DAA 1901)', aabn: async () => { await screen.findByLabelText('Tekst for Post A'); return kildepost('A'); },
     ny: 'A ny', gem: () => fireEvent.click(postKnap('A', 'Gem kladde')), laast: (el) => (el as HTMLTextAreaElement).readOnly },
+  { form: 'nyt embede', noegle: 'embede:nyt:-1', navn: 'Nyt embede', aabn: aabnEmbede, ny: 'Opdigtet amtmand', gem: gemEmbede, svar: -64 },
   { form: 'slægtens tekst', sted: '/redaktion/slaegt/-7', noegle: 'narrativ:tekst:lineage:-7:-61', navn: 'Slægtstekst: Eksempellinjen', aabn: aabnSlaegt, ny: 'Linjens nye tekst',
     gem: () => fireEvent.click(screen.getByText('Gem narrativ')) },
   { form: 'ny udgave', sted: '/redaktion/slaegt/-7', noegle: 'narrativ:ny-udgave', navn: 'Ny udgave', ny: 'Opdigtet udgave', gem: () => fireEvent.click(screen.getByText('Opret')), svar: -63,

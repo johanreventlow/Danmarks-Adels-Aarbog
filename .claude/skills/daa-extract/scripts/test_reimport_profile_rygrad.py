@@ -48,7 +48,7 @@ def test_rygradsprofilen_indlaeses_og_giver_kaedeprofil_for_l1b_klasserne(tmp_pa
     p = rp.load_profile(RYGRAD_FIL)
     assert p["writer_config"]["doedsgraense"] == 1906
     kp = bim.kaedeprofil(p)
-    assert kp["klasser"] == list(bim.L1B_KLASSER + bim.L1B_GODKENDELSE)
+    assert kp["klasser"] == [k for k in bim.L1B_KLASSER if k != "samme_som"] + list(bim.L1B_GODKENDELSE)
     assert kp["expected_counts"] == {"person_creates": 0, "source_evidence": 0}
     assert "fordeling" not in kp
     # Klasserne er en kombination, runnerens tællinger tillader (profilvalideringen i kæden).

@@ -1,21 +1,24 @@
 // Formularen til en ny oplysning med kilde (#552): værdi, evt. dato, kilde og det, læserne vil se. Fælles for »Jeg har en bedre
 // oplysning« og »Tilføj«; de afgør selv, hvilket faktum den skriver på.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { NyPaastand, PublicPersonFactRow } from '@daa/core';
 import { DatoHint, datoPayload, harEgetDatofelt } from '../../components/DatoHint';
 import { KildeFelt, TOM_KILDE, kildeErUdfyldt, kildeFejlTekst, kildeTilAendring, sammeKilde, type KildeValg } from '../../components/KildeFelt';
 import { DATE_FELT, oversaetFejl, planCall, type Change } from '../../data/redaktionWrite';
-import { useMeldGemt, useUgemt } from '../../data/ugemt';
+import { useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import type { SideProps } from '../HvadErGalt';
-import { svarTekst } from '../laeserneSer';
-import type { Samlet } from '../samletData';
+import { slaaErstatningOp } from '../samletData';
+import type { Gemt } from '../SamletPerson';
+import { svarTekst, type SvarTekst } from '../laeserneSer';
 import { KNAP, NOTE } from '../udseende';
 import { aendretImens } from './beskeder';
 import { tekstAf } from './kildebogen';
+import { useGem } from './useGem';
 
-/** Faktummet, der skrives på. `gammel`: rækken med den valgte påstand (ved `ret`). `aftryk` skifter, når det viste er ændret. */
-export type Skrivemaal = { noegle: string; aftryk: string; personId: string; felt: string; faktatype: string; gammel: PublicPersonFactRow | null };
+/** Faktummet, der skrives på. `gammel`: rækken med den valgte påstand (ved `ret`). `aftryk` skifter, når det viste er ændret.
+ *  `egen`: den gamle er redaktørens egen. Den afløses, medmindre den er mærket som en bogs egne ord. */
+export type Skrivemaal = { noegle: string; aftryk: string; personId: string; felt: string; faktatype: string; gammel: PublicPersonFactRow | null; egen?: 'afloeses' | 'bogens-ord' };
 export type Skrevet = { vaerdi: string; dato: string };
 type Kladde = Skrevet & { kilde: KildeValg; start: Skrevet; noegle: string; aftryk: string; valgNr: number };
 
@@ -26,7 +29,7 @@ const erAendret = (k: Kladde): boolean => k.vaerdi !== k.start.vaerdi || k.dato 
 
 function byg(m: Skrivemaal, vaerdi: string, dato: string, kilde: KildeValg): Change {
   const faelles = { subjektType: 'person', subjektId: m.personId, felt: m.felt, vaerdi: vaerdi.trim(), ...kildeTilAendring(kilde), ...datoPayload(m.felt, erSkilt(m), dato) };
-  return m.gammel ? { art: 'redigerOplysning', ...faelles, assertionId: String(m.gammel.assertion_id) } : { art: 'opretFakta', ...faelles };
+  return m.gammel ? { art: 'redigerOplysning', ...faelles, assertionId: String(m.gammel.assertion_id), ...(m.egen ? { erstatEgen: true } : {}) } : { art: 'opretFakta', ...faelles };
 }
 
 // Bygges af selve kaldet, så det, der står om læserne, gælder præcis det, der sendes.
@@ -34,7 +37,28 @@ function nyPaastand(m: Skrivemaal, c: Change, kilde: KildeValg): NyPaastand {
   const a = planCall(c, 'redaktion').args as { p_vaerdi?: string | null; p_date_raw?: string; p_date_min?: string | null; p_date_max?: string | null };
   return { slags: m.gammel ? 'ret' : 'opret', personId: m.personId, factId: m.gammel ? String(m.gammel.fact_id) : null, faktatype: m.faktatype,
     vaerdiTekst: a.p_vaerdi ?? null, dato: a.p_date_raw ? { raw: a.p_date_raw, min: a.p_date_min ?? null, max: a.p_date_max ?? null } : null,
-    kilde, erstatEgen: false };
+    kilde, erstatEgen: m.egen === 'afloeses' };
+}
+
+const afloest = (svar: unknown): boolean | undefined => (svar as { erstattet?: boolean } | null | undefined)?.erstattet;
+
+// Den nye oplysning er gemt, men den gamle står måske stadig: kvitteringen må kun sige det, der er slået op.
+async function ikkeAfloest(gemt: Gemt, m: Skrivemaal, sigVirkning: (v: SvarTekst) => void, medDenGamle: () => SvarTekst, udenDenGamle: SvarTekst) {
+  const nyId = (gemt.svar as { ny_assertion_id?: number | string } | null | undefined)?.ny_assertion_id;
+  if (nyId == null || !m.gammel) { gemt.suppler('Det vides ikke, om den tidligere oplysning blev erstattet. Se på siden, hvad der gælder.'); return; }
+  // Har formularen på forhånd sagt, at den gamle bliver stående, er det ikke en afvigelse.
+  const uventet = () => gemt.erstat('Din oplysning er gemt, men den tidligere blev ikke erstattet.');
+  if (m.egen !== 'bogens-ord') uventet();
+  try {
+    const { nyErValgt, gammel } = await slaaErstatningOp({ personId: m.personId, gammelId: String(m.gammel.assertion_id), nyId: String(nyId) });
+    if (!nyErValgt) { gemt.erstat('Oplysningen var ændret i mellemtiden. Din nye oplysning er gemt, men den er ikke valgt.'); return; }
+    if (gammel === 'bogens-ord') gemt.suppler('Den tidligere oplysning står stadig, fordi den er en bogs egne ord.');
+    else if (gammel === 'staar') uventet();
+    sigVirkning(gammel === 'vaek' ? udenDenGamle : medDenGamle());
+  } catch (e) {
+    console.warn('[samlet] den gemte oplysning kunne ikke slås op:', e);
+    gemt.suppler('Det kunne ikke kontrolleres, hvad læserne ser nu.');
+  }
 }
 
 // Værdien, når den har stået stille et øjeblik: beregningen kan tage 200 ms og må ikke ramme hvert tastetryk.
@@ -57,14 +81,9 @@ export function OplysningForm(p: SideProps & {
 }) {
   const { maal, samlet, kontrakt, grundlag, udgaveNavn, ugemt } = p;
   const [kladde, setKladde] = useState<Kladde | null>(null);
-  // Ændret imens. `foer` = det viste, da det blev opdaget; null = forskellen er set i det genhentede.
-  const [aendret, setAendret] = useState<{ foer: Samlet | null } | null>(null);
-  const [fejl, setFejl] = useState<string | null>(null);
+  const g = useGem(samlet);
+  const { fejl, setFejl, gemmer, monteret } = g;
   const [kildeFejl, setKildeFejl] = useState<string | null>(null);
-  const [gemmer, setGemmer] = useState(false);
-  const gemmerRef = useRef(false);
-  const monteret = useRef(true);
-  useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
 
   useEffect(() => {
     if (!maal) return;
@@ -75,14 +94,14 @@ export function OplysningForm(p: SideProps & {
     setKladde({ noegle: maal.noegle, aftryk: maal.aftryk, valgNr: p.valgNr, start, kilde: kladde?.kilde ?? TOM_KILDE,
       vaerdi: skrevet && kladde.vaerdi !== kladde.start.vaerdi ? kladde.vaerdi : start.vaerdi,
       dato: skrevet && kladde.dato !== kladde.start.dato ? kladde.dato : start.dato });
-    if (kladde && kladde.valgNr === p.valgNr) setAendret((a) => a ?? { foer: null });
+    if (kladde && kladde.valgNr === p.valgNr) g.genhentetMedAndet();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- kun setState i hooken
   }, [maal, kladde, p.valgNr]);
   const aktuel = maal && kladde?.noegle === maal.noegle && kladde.aftryk === maal.aftryk ? kladde : null;
 
   const skilt = maal !== null && erSkilt(maal);
   const egetDatofelt = maal !== null && harEgetDatofelt(maal.felt, skilt);
   const skrevetTekst = kladde ? [kladde.vaerdi, kladde.dato !== kladde.start.dato ? kladde.dato : '', kladde.kilde.sideTrykt, kladde.kilde.note].filter((t) => t.trim()).join(' · ') : '';
-  const meldGemt = useMeldGemt();
   useUgemt({ noegle: ugemt.noegle, navn: ugemt.navn, tekst: skrevetTekst, aendret: kladde !== null && erAendret(kladde),
     nulstil: () => setKladde((k) => k && { ...k, ...k.start, kilde: TOM_KILDE }) });
 
@@ -101,9 +120,9 @@ export function OplysningForm(p: SideProps & {
   const laeserne = useMemo(() => udsat && svarTekst(udsat.ny, udsat.grundlag, udgaveNavn), [udsat]);
 
   async function gem() {
-    if (!svar || !maal || gemmerRef.current) return;
-    gemmerRef.current = true; setGemmer(true); setFejl(null); setKildeFejl(null); setAendret(null);
-    try {
+    if (!svar || !maal) return;
+    await g.koer(async () => {
+      setKildeFejl(null);
       let status: 'uaendret' | 'aendret';
       try {
         status = await p.tjek(maal);
@@ -112,21 +131,23 @@ export function OplysningForm(p: SideProps & {
         return;
       }
       if (!monteret.current) return; // forladt imens: så skal intet gemmes
-      if (status === 'aendret') { setAendret({ foer: samlet }); p.genhent(); return; }
+      if (status === 'aendret') { g.erAendret(); p.genhent(); return; }
       const virkning = laeserne && udsat === svar ? laeserne : svarTekst(svar.ny, svar.grundlag, udgaveNavn);
-      const gemt = await kontrakt.gem(svar.change, p.titel, { onKonflikt: () => { if (!monteret.current) return false; setAendret({ foer: samlet }); return true; } });
+      const gemt = await kontrakt.gem(svar.change, p.titel, { onKonflikt: g.onKonflikt });
       if (!gemt || gemt.dryRun) return; // fejlen er vist af arbejdsbordet; i øvetilstand er intet gemt
-      gemt.suppler(virkning.tekst);
-      if (virkning.kanSes) p.maalLeveaar(gemt.suppler);
-      // Svarede gemmet et ventende spørgsmål, er redaktøren på vej et andet sted hen, og intet skal lukkes.
-      if (monteret.current && !meldGemt(ugemt.noegle)) await p.onGemt();
-    } catch (e) {
+      const sigVirkning = (v: SvarTekst) => {
+        gemt.suppler(v.tekst);
+        if (v.kanSes) p.maalLeveaar(gemt.suppler);
+      };
+      if (!maal.egen || afloest(gemt.svar) === true) sigVirkning(virkning);
+      // Der ventes ikke på opslaget, før formularen lukker: siden er allerede ved at blive hentet igen.
+      else void ikkeAfloest(gemt, maal, sigVirkning, () => svarTekst({ ...svar.ny, erstatEgen: false }, svar.grundlag, udgaveNavn), virkning);
+      await g.luk(ugemt.noegle, p.onGemt);
+    }, (e) => {
       const besked = String((e as Error)?.message ?? e);
       const vedKilden = kildeFejlTekst(besked);
       if (vedKilden) setKildeFejl(vedKilden); else setFejl(oversaetFejl(besked));
-    } finally {
-      gemmerRef.current = false; setGemmer(false);
-    }
+    });
   }
 
   const saet = (del: Partial<Kladde>) => setKladde((k) => k && { ...k, ...del });
@@ -140,7 +161,7 @@ export function OplysningForm(p: SideProps & {
   const kunDato = maal !== null && DATE_FELT.has(maal.felt) && !egetDatofelt;
   return (
     <div style={{ marginTop: 10 }}>
-      {aendret && <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(p.genhentFejl, aendret.foer === samlet)}</p>}
+      {g.aendret && <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(p.genhentFejl, g.venter)}</p>}
       {!aktuel && kladde && erAendret(kladde) && <p style={{ margin: '8px 0 0', userSelect: 'text' }}>Det, du skrev: {skrevetTekst}</p>}
       {aktuel && maal && (
         <>

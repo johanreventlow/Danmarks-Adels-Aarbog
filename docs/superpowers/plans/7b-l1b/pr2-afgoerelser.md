@@ -432,6 +432,9 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
   familie før aktivering. Python får flaget og giver et kort i stedet for payloaden. Kendt begrænsning: et nyt barn
   under en prod-forælder skrives ikke i PR 2 (7b's forældremåling fandt ingen bekræftede prod-forældre); køudvidelse
   til hovedperson/barn er en senere opgave.
+  **Rettet 23/12 (klik-arkets review):** kortet kunne ingen svare på, og det kom, efter at godkendelsen var låst. En hovedperson, der findes i forvejen, får nu familien
+  udeladt, og et sådant barn udelades af familien; leddene står i kædens `opgaver` (`run_import_chain.familie_udfald`). Kun en skjult ægtefælle giver stadig kortet, som
+  bagstopper: kæden afviser svaret, før tillægget fryses.
 - **B37n — genbrug efter fuld kontrol (Task 12a-review I3).** Writerens genbrugsgren kører først efter alle
   autorisations-, par-, ordinal- og klausulkontroller og kræver præcis samme børnemængde, samme ægtefællerække og samme
   pakke-sha (som `fact_create`). Ellers `FAMILY_CREATE_AFVIGER`. At genbrugsgrenen efter et rigtigt fortryd peger på en

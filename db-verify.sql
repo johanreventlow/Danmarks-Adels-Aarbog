@@ -3129,7 +3129,7 @@ DECLARE
     'public.red_decide_relation_interpretations(bigint,text)'::regprocedure,
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_decide_source_record_placement(uuid,integer,text,jsonb)'::regprocedure,
-    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)'::regprocedure,
+    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)'::regprocedure,
     'public.red_erstat_media_fil(bigint,text,text,bigint,integer,integer,text,text,jsonb)'::regprocedure,
     'public.red_evaluate_identity_control_run(uuid)'::regprocedure,
     'public.red_finalize_1939_v50_name_completion(uuid)'::regprocedure,
@@ -3161,6 +3161,8 @@ DECLARE
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
     'public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)'::regprocedure,
+    'public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)'::regprocedure,
+    'public.red_ret_embede(bigint,text,text,boolean,jsonb)'::regprocedure,
     'public.red_nulstil_erhvervelsesmaade(bigint[])'::regprocedure,
     'public.red_marker_post(bigint,bigint,text,bigint,text)'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
@@ -14480,13 +14482,17 @@ END $verify_henvisningsposter$;
 -- #564: red_edit_oplysning har siden fået tre datoparametre sidst (blok datograenser-564, 10 argumenter). Enheden godtager
 -- begge former (7 før og 10 efter datograenser-564), så den er grøn i prod både før og efter den blok; at kun den nye
 -- form står, og at de ældre er væk, tjekker enheden datograenser-564.
+-- #552: blokken redaktion-etape2 tilføjer p_erstat_egen sidst (11 argumenter); den form foretrækkes, når den findes. Står to
+-- former samtidig, er antallet af overloads forkert, og enheden er rød.
 DO $verify_kildevaelger_389$
 DECLARE
   v_nye text[] := ARRAY[
     'public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)',
     'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text,bigint,text,boolean)',
     'public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)',
-    CASE WHEN to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)') IS NOT NULL
+    CASE WHEN to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)') IS NOT NULL
+         THEN 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)'
+         WHEN to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)') IS NOT NULL
          THEN 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)'
          ELSE 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)' END];
   v_gamle text[] := ARRAY[
@@ -14576,21 +14582,25 @@ END $verify_kildevaelger_389$;
 --     pr. navn. (2) Kun authenticated (og ejeren) kan kalde dem; ikke PUBLIC, anon eller service_role. (3) Kroppene har
 --     den nye regel: red_edit_oplysning validerer de medsendte grænser og vælger grænser efter v_graenser_fra_kald (de
 --     gamle grænser kopieres ikke længere ubetinget); red_opret_person sender fødslens og dødens grænser videre.
+-- #552: blokken redaktion-etape2 føjer p_erstat_egen til sidst i red_edit_oplysning (11 argumenter) og dropper formen med 10.
+-- Enheden godtager begge, så den er grøn i prod før og efter den blok, men ikke begge på én gang (antallet af overloads).
 -- Prod før blokken: rød med »… red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text) mangler«.
 DO $verify_datograenser_564$
 DECLARE
-  v_edit text := 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)';
+  v_edit text := CASE WHEN to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)') IS NOT NULL
+    THEN 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)'
+    ELSE 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)' END;
   v_opret text := 'public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)';
   v_gamle text[] := ARRAY[
     'public.red_edit_oplysning(bigint,text,text,text)',
     'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)',
     'public.red_opret_person(text,text,boolean,text,text,text)'];
   v_markoerer text[][] := ARRAY[
-    ['public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
+    [v_edit,
      'PERFORM private.kraev_gyldig_datering(p_date_min, p_date_max, p_date_qualifier);'],
-    ['public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
+    [v_edit,
      'CASE WHEN v_graenser_fra_kald THEN p_date_min ELSE v_old.date_min END'],
-    ['public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
+    [v_edit,
      'v_datotekst_aendret := p_date_raw IS NOT NULL AND p_date_raw IS DISTINCT FROM v_old.date_raw;'],
     ['public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)',
      'p_date_min => p_foedt_date_min, p_date_max => p_foedt_date_max, p_date_qualifier => p_foedt_date_qualifier'],
@@ -14632,7 +14642,7 @@ BEGIN
   IF position('p_vaerdi, v_old.date_min, v_old.date_max' IN v_src)>0 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: datograenser-564: % kopierer stadig de gamle grænser ubetinget', v_edit;
   END IF;
-  RAISE NOTICE 'OK: datograenser-564 — red_edit_oplysning (10 argumenter) og red_opret_person (12) med datogrænser, gamle former væk, kun for authenticated; grænsereglen i kroppene';
+  RAISE NOTICE 'OK: datograenser-564 — red_edit_oplysning (10 eller 11 argumenter) og red_opret_person (12) med datogrænser, gamle former væk, kun for authenticated; grænsereglen i kroppene';
 END $verify_datograenser_564$;
 -- END-VERIFY datograenser-564
 -- BEGIN-VERIFY sidekort-424
@@ -16352,7 +16362,7 @@ BEGIN
   -- for authenticated; red_sammenlaeg_estate peger ikke længere på at fjerne relationen.
   -- Reglen står ét sted (relationers_oprindelse); relation_oprindelse og læsefunktionen spørger den.
   FOR v_r IN SELECT * FROM (VALUES
-      ('private.relationers_oprindelse(bigint[])', ARRAY['red_tilfoej_ejerforhold','Redaktør (ejerforhold)']),
+      ('private.relationers_oprindelse(bigint[])', ARRAY[$m$WHEN 'red_tilfoej_ejerforhold' THEN 'Redaktør (ejerforhold)'$m$,$m$WHEN 'red_tilfoej_embede' THEN 'Redaktør (embede)'$m$]),
       ('private.relation_oprindelse(bigint)', ARRAY['private.relationers_oprindelse(ARRAY[p_relation_id])'])) AS t(f, tekster) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.f)
           AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
@@ -16462,15 +16472,15 @@ BEGIN
   -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
   -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
   -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
-  -- historik_handling_regel pinner kroppen fra blokken fortryd-kaskade (#784), der tilføjer story og story_kilde.
+  -- historik_handling_regel, historik_linjer_for og relationers_oprindelse pinner kroppene fra blokken redaktion-etape2 (#552).
   FOR v_r IN SELECT * FROM (VALUES
     ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','3c2515a2df1d8469811f96d1cd15c58c','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','2b7f41af6078f380b5cf5de40baab4bd','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_linjer_for(bigint[],text,bigint)','cfd71c1c747fc6d4b50ec7d932c25fed','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
+    ('private.historik_linjer_for(bigint[],text,bigint)','cd2880b6068f408c771e648326332b4d','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_post_findes(text,bigint)','a4102077d5c9fc0575b66def0a1ba8af','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_saet_for_post(text,bigint)','3ba1221c079db203de3e9e4b793c5a0f','search_path=pg_catalog, public, private, enable_nestloop=off, enable_mergejoin=off, enable_memoize=off, jit=off','s',NULL),
@@ -16478,7 +16488,7 @@ BEGIN
     ('private.historik_side_json(bigint[],text,bigint)','2a5f95519704ce8d7e899cd774c49121','search_path=pg_catalog, public, private','s',NULL),
     ('private.person_purge_undtagelser()','8b0809b74d42b95131e7eb3c66cb21dc','search_path=pg_catalog, public, private','i',NULL),
     ('private.relation_oprindelse(bigint)','1a2c0ccb4011a196837ccb07b4d7caf7','search_path=pg_catalog, public, private','s',NULL),
-    ('private.relationers_oprindelse(bigint[])','c7b824ebea9a0b4c2089b6560a6e5260','search_path=pg_catalog, public, private','s',NULL),
+    ('private.relationers_oprindelse(bigint[])','15f036f2a8c77aef2b7d65b0b2810e0a','search_path=pg_catalog, public, private','s',NULL),
     ('public.begin_change_set(text,text,text,bigint)','b8f80fbd23bbc7baa8f0138873a157f4','search_path=public','v',NULL),
     ('public.red_historik(text,bigint,bigint,integer)','e5bbe11eaea7952556832f8b1f1c4687','search_path=pg_catalog, public, private','s','authenticated'),
     ('public.red_min_handling(uuid)','f3e559f1eca9a67b84b963d9026b20ee','search_path=pg_catalog, public, private','s','authenticated'),
@@ -17110,3 +17120,43 @@ BEGIN
 END
 $verify_slaegt_samlet_622$;
 -- END-VERIFY slaegt-samlet-622
+
+-- BEGIN-VERIFY redaktion-etape2
+-- Redaktion etape 2 (#552, blok redaktion-etape2). Kun katalog; ingen data læses eller skrives. red_edit_oplysning findes i præcis
+-- én form (11 argumenter, p_erstat_egen sidst med standardværdien falsk, så kald med de ti gamle argumenter virker), med den
+-- endelige krop og kun for authenticated; det samme gælder red_tilfoej_embede og red_ret_embede. Historikkens to kroppe og
+-- relationers_oprindelse pinnes i enheden redaktion-etape1.
+-- Prod før blokken: rød med »… red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean) mangler«.
+DO $verify_redaktion_etape2$
+DECLARE v_r record; v_oid oid;
+BEGIN
+  FOR v_r IN SELECT * FROM (VALUES
+    ('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)','b288d5946b1a0c1142f3d4302dc28907','search_path=public','v','authenticated'),
+    ('public.red_tilfoej_embede(bigint,bigint,text,text,boolean,bigint,text,text)','62fe48149dd05996a44978218961c2a8','search_path=public','v','authenticated'),
+    ('public.red_ret_embede(bigint,text,text,boolean,jsonb)','5eb610c9e3daf165996bd43ee9628fc3','search_path=public','v','authenticated')
+  ) AS p(sig,body_sha,config,volatil,klient)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — % mangler', v_r.sig; END IF;
+    IF (SELECT count(*) FROM pg_proc p JOIN pg_proc q ON q.pronamespace=p.pronamespace AND q.proname=p.proname WHERE p.oid=v_oid) <> 1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — % findes i mere end én form', v_r.sig;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND p.prosecdef AND md5(p.prosrc)=v_r.body_sha
+          AND p.provolatile::text=v_r.volatil AND array_to_string(p.proconfig,', ')=v_r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    IF ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol WHERE has_function_privilege(rol,v_oid,'EXECUTE'))
+         IS DISTINCT FROM ARRAY[v_r.klient]
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_oid AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — % har afvigende EXECUTE', v_r.sig;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean)')
+       AND p.proargnames[11]='p_erstat_egen' AND p.pronargdefaults=9 AND pg_get_expr(p.proargdefaults,0) LIKE '%, false') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape2 — p_erstat_egen er ikke sidst eller har ikke standardværdien falsk';
+  END IF;
+  RAISE NOTICE 'OK: redaktion-etape2 — red_edit_oplysning findes kun med p_erstat_egen (standard falsk); red_tilfoej_embede og red_ret_embede har de endelige kroppe; alle kun for authenticated';
+END
+$verify_redaktion_etape2$;
+-- END-VERIFY redaktion-etape2

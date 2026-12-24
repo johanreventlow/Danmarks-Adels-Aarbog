@@ -2,7 +2,7 @@
 // Review 37 W5: ved logout ryddes modellen (med redaktørens levende personer) straks, og et sent
 // svar fra en tidligere hentning overskriver ikke den nyeste model.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
@@ -39,6 +39,7 @@ vi.mock('../data/public', async (importOriginal) => ({
 }));
 vi.mock('../data/media', () => ({ fetchPersonMedia: async () => [], fetchObjectMedia: async () => new Map() }));
 vi.mock('../data/auth', () => ({
+  LOGIN_UDFALD: 'LOGIN_UDFALD',
   currentSession: mocks.currentSession, signIn: mocks.signIn, loginFejlTekst: () => 'x', signOut: mocks.signOut,
   onAuthChange: (cb: (event: string, userId: string | null) => void) => { mocks.authCb = cb; return () => { mocks.authCb = null; }; },
 }));
@@ -306,4 +307,108 @@ test('logout på en ukendt adresse rydder modellen; den hentes først igen på e
   expect(screen.queryByText(/Levende Lars/)).toBeNull();
   expect(await screen.findByText(/Afdød Anna/)).toBeTruthy();
   expect(mocks.loadModel).toHaveBeenCalledTimes(2);
+});
+
+describe('sessionsopslaget og hændelser undervejs (#622)', () => {
+  type VedLogin = (login: { userId: string; token: string } | null) => void;
+  let opslag: { vedLogin: VedLogin; loes: (v: unknown) => void; afvis: (e: Error) => void }[];
+  const bruger = (userId: string) => ({ email: `${userId}@example.dk`, role: 'medlem', userId });
+  const laes = (nr: number, userId: string) => act(async () => { opslag[nr].vedLogin({ userId, token: 'opdigtet' }); });
+  const svar = (nr: number, userId: string) => act(async () => { opslag[nr].loes(bruger(userId)); });
+  const fejl = (nr: number, kode: string) => act(async () => { opslag[nr].afvis(new Error(kode)); });
+  const haendelse = (event: string, userId: string | null) => act(async () => { mocks.authCb!(event, userId); await new Promise((r) => setTimeout(r, 5)); });
+  const start = () => act(async () => { render(<Folgesvend />); });
+  beforeEach(() => {
+    opslag = [];
+    mocks.currentSession.mockImplementation((vedLogin: VedLogin) => new Promise((loes, afvis) => { opslag.push({ vedLogin, loes, afvis }); }));
+    mocks.loadModel.mockReset().mockImplementation(async () => model('Fælles Frida'));
+  });
+
+  test('en anden bruger logger ind, mens det gamle login læses: modellen hentet med det gamle login bliver ikke stående', async () => {
+    mocks.loadModel.mockImplementationOnce(async () => model('Kun For U1'));
+    await start();
+    expect(screen.getByText(/Kun For U1/)).toBeTruthy();
+    await haendelse('SIGNED_IN', 'u9');
+    await laes(0, 'u1');
+    expect(screen.queryByText(/Kun For U1/)).toBeNull();
+    await laes(1, 'u9');
+    await svar(1, 'u9');
+    expect(screen.getByText(/Fælles Frida/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Kun For U1');
+  });
+
+  test.each(['før loginet læses', 'efter loginet er læst'])('brugerskift: en model, der er bestilt, før det nye login er læst, bruges ikke (lander %s)', async (hvornaar) => {
+    await start();
+    await laes(0, 'u1');
+    await svar(0, 'u1');
+    const gammel = udsat<unknown>();
+    mocks.loadModel.mockReturnValueOnce(gammel.promise);
+    await haendelse('SIGNED_IN', 'u9');
+    const land = () => act(async () => { gammel.resolve(model('Kun For U1')); });
+    if (hvornaar === 'før loginet læses') await land();
+    await laes(1, 'u9');
+    if (hvornaar !== 'før loginet læses') await land();
+    await svar(1, 'u9');
+    expect(screen.getByText(/Fælles Frida/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Kun For U1');
+  });
+
+  test('rollen kunne ikke slås op: en hændelse for samme bruger slår den op igen', async () => {
+    await start();
+    await laes(0, 'u1');
+    await fejl(0, 'ROLLE_UDFALD');
+    expect(screen.getByText('Din rolle kunne ikke hentes')).toBeTruthy();
+    await haendelse('TOKEN_REFRESHED', 'u1');
+    expect(opslag).toHaveLength(2);
+    await laes(1, 'u1');
+    await svar(1, 'u1');
+    expect(screen.getByRole('button', { name: 'Log ud' })).toBeTruthy();
+    expect(screen.queryByText('Din rolle kunne ikke hentes')).toBeNull();
+  });
+
+  test('ud og ind igen i en anden fane, mens rollen slås op: hun ender som logget ind', async () => {
+    await start();
+    await laes(0, 'u1');
+    await haendelse('SIGNED_OUT', null);
+    await haendelse('SIGNED_IN', 'u1');
+    expect(opslag).toHaveLength(2);
+    await laes(1, 'u1');
+    await svar(1, 'u1');
+    expect(screen.getByRole('button', { name: 'Log ud' })).toBeTruthy();
+  });
+
+  test('USER_UPDATED, mens rollen slås op: den slås op igen, og det gamle svar bestemmer intet', async () => {
+    await start();
+    await laes(0, 'u1');
+    await haendelse('USER_UPDATED', 'u1');
+    expect(opslag).toHaveLength(2);
+    await svar(0, 'u1');
+    expect(screen.queryByRole('button', { name: 'Log ud' })).toBeNull();
+    await laes(1, 'u1');
+    await svar(1, 'u1');
+    expect(screen.getByRole('button', { name: 'Log ud' })).toBeTruthy();
+  });
+
+  test('loginet kunne ikke fornys: egen besked, og »Prøv igen« genindlæser siden', async () => {
+    const reload = vi.fn(), rigtig = window.location;
+    vi.stubGlobal('location', new Proxy({}, { get: (_t, k) => (k === 'reload' ? reload : Reflect.get(rigtig, k)) }));
+    try {
+      await start();
+      await fejl(0, 'LOGIN_UDFALD');
+      expect(screen.getByText('Dit login kunne ikke fornys')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Log ind' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+      expect([reload.mock.calls.length, opslag.length]).toEqual([1, 1]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  test('loginet kunne ikke fornys, men en anden fane har gjort det imens: det læses igen', async () => {
+    await start();
+    await haendelse('TOKEN_REFRESHED', 'u1');
+    await fejl(0, 'LOGIN_UDFALD');
+    expect([opslag.length, screen.queryByText('Dit login kunne ikke fornys')]).toEqual([2, null]);
+    await laes(1, 'u1');
+    await svar(1, 'u1');
+    expect(screen.getByRole('button', { name: 'Log ud' })).toBeTruthy();
+  });
 });

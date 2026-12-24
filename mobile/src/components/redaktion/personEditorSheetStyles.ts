@@ -2,7 +2,7 @@ import { StyleSheet } from 'react-native';
 import { Border, Colors, Radius } from '../../theme/tokens';
 
 // Delte stil-nøgler for person-editorens inline sheets/forms (KonfidensVaelger, FamilieEditRad,
-// SheetButtons, FlytBarnSheet, UnionTypeSheet, BarnSheet, SammeSomSheet, RelTilfoejSheet).
+// SheetButtons, FlytBarnSheet, UnionTypeSheet, BarnSheet, SammeSomSheet).
 // Udtrukket fra mobile/src/app/redaktion/person/[id].tsx (review 27 M-K2) — værdier uændrede.
 export const personEditorSheetStyles = StyleSheet.create({
   modalBackdrop: {

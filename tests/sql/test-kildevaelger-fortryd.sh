@@ -206,10 +206,10 @@ efter=$( { cat "$FORTRYD"; echo "SELECT current_setting('lock_timeout')||'|'||cu
 unit_groen "$dbp" "efter prøve-fortryd med ROLLBACK"
 # 7) Runbookens prøve (som MCP's apply_migration: én atomisk transaktion): filen + sentinel-blokken, der tjekker de gamle
 #    signaturer og så kaster KILDEVAELGER_FORTRYD_PROEVE_OK. Transaktionen rulles tilbage; blokken står urørt.
-#    Sentinel-blokken står ordret i docs/database-current-state.md (#389, »Fortrydelse«); testen skærer den ud derfra.
-awk '$0=="DO $proeve_389$" {p=1} p{print} p && $0=="END $proeve_389$;" {exit}' docs/database-current-state.md > "$tmp/sentinel.sql"
+#    Sentinel-blokken står ordret i docs/database-historik.md (#389, »Fortrydelse«); testen skærer den ud derfra.
+awk '$0=="DO $proeve_389$" {p=1} p{print} p && $0=="END $proeve_389$;" {exit}' docs/database-historik.md > "$tmp/sentinel.sql"
 [ "$(head -1 "$tmp/sentinel.sql")" = 'DO $proeve_389$' ] && [ "$(tail -1 "$tmp/sentinel.sql")" = 'END $proeve_389$;' ] \
-  || fail "sentinel-blokken DO \$proeve_389\$ … mangler i docs/database-current-state.md"
+  || fail "sentinel-blokken DO \$proeve_389\$ … mangler i docs/database-historik.md"
 out=$( { cat "$FORTRYD" "$tmp/sentinel.sql"; } | env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$dbp" -f - 2>&1) \
   && { echo "$out" >&2; fail "prøven lykkedes (sentinel-blokken skal kaste)"; }
 grep -q 'KILDEVAELGER_FORTRYD_PROEVE_OK' <<<"$out" || { echo "$out" >&2; fail "prøven fejlede uden KILDEVAELGER_FORTRYD_PROEVE_OK"; }

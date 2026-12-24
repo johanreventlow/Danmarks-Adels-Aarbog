@@ -55,5 +55,6 @@ function sidefiler(): Plugin {
 export default defineConfig({
   plugins: [react(), sidefiler()],
   // Review 37 C11: mobilen trækker React 19 ind i rodens node_modules; web skal altid bundte sin egen React 18.
-  resolve: { dedupe: ['react', 'react-dom'] },
+  // Live-opdateringer bruges ikke, men supabase-js tager dem altid med (src/udenRealtime.ts).
+  resolve: { dedupe: ['react', 'react-dom'], alias: { '@supabase/realtime-js': resolve(__dirname, 'src/udenRealtime.ts') } },
 });

@@ -1,7 +1,7 @@
 // Godsredigering (#555 / #554 trin 2): de fire arter bygger kald til #471-funktionerne, kan aldrig blive forslag,
 // og databasens »ESTATE_…: forklaring« vises som forklaringen alene.
 import { describe, expect, it, vi } from 'vitest';
-import { buildRpcCall, oversaetFejl, planCall, submitChange, type Change } from '../redaktionWrite';
+import { buildRpcCall, fortrydFejlTekst, oversaetFejl, planCall, submitChange, type Change } from '../redaktionWrite';
 
 vi.mock('../../supabase', () => ({
   supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } },
@@ -79,6 +79,18 @@ describe('tilfoejEjerforhold (byejendom-ejerforhold)', () => {
     expect(oversaetFejl('PERSON_FINDES_IKKE: person 7 findes ikke')).toBe('Person 7 findes ikke.');
     expect(oversaetFejl('KILDE_SIDE_UDEN_FOR_SIDEKORT: side 999 (af »999«) findes ikke i sidekortet for X'))
       .toBe('Side 999 (af »999«) findes ikke i sidekortet for X.');
+  });
+});
+
+describe('beskeder efter slutreviewet af etape 2b (#552)', () => {
+  it('fortryd af et tilføjet forhold, der siden er rettet: hvad man gør i stedet, uden id', () => {
+    const raa = 'Relation 13 har evidens og kan ikke slettes direkte';
+    const tekst = 'Den er rettet siden. Fortryd rettelsen først, eller fjern den i stedet for at fortryde.';
+    expect(oversaetFejl(raa)).toBe(tekst);
+    expect(fortrydFejlTekst({ message: raa, code: 'P0001' })).toBe(tekst);
+  });
+  it('en påstand, der er væk, omtales uden databasens ord', () => {
+    expect(oversaetFejl('Ukendt assertion 900301')).toBe('Oplysningen findes ikke længere. Hent siden igen.');
   });
 });
 
@@ -165,5 +177,29 @@ describe('saetEstate: forventning', () => {
       .toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: 'stamhus' });
     expect(args({ navn: 'Eksempelgård', slags: '' })).toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: null });
     expect(args({ navn: 'Eksempelgård', slags: null })).toStrictEqual({ ...grund, p_forventet_navn: 'Eksempelgård', p_forventet_slags: null });
+  });
+});
+
+describe('retEjerforhold (#552)', () => {
+  const ret = (over: Partial<Omit<Change, 'art'>> = {}) => ch({ art: 'retEjerforhold', subjektType: 'person', subjektId: '7', relationId: '900401', payload: { rolle: 'medejer', periodeRaw: '\n 1750-1790\u00a0' }, ...over });
+  it('bygger red_ret_ejerforhold; blank tekst trimmes, og en tom periode er null', () => {
+    expect(buildRpcCall(ret())).toEqual({ fn: 'red_ret_ejerforhold', args: { p_relation_id: 900401, p_rolle: 'medejer', p_periode_raw: '1750-1790' } });
+    expect(buildRpcCall(ret({ payload: { rolle: 'ejer', periodeRaw: '\u00a0\n' } }))?.args).toMatchObject({ p_periode_raw: null });
+  });
+  it('uden id eller rolle sendes intet, og det bliver aldrig et forslag', async () => {
+    for (const c of [ret({ relationId: '' }), ret({ payload: { rolle: ' ', periodeRaw: '1750' } })]) {
+      expect(buildRpcCall(c)).toBeNull();
+      expect(() => planCall(c, 'redaktion')).toThrow();
+    }
+    await expect(submitChange(ret(), { dryRun: true, role: 'medlem' })).rejects.toThrow(/kræver redaktør-rettigheder/);
+  });
+});
+
+describe('redigerOplysning med erstatEgen (#552)', () => {
+  const ret = (over: Partial<Omit<Change, 'art'>> = {}) => ch({ art: 'redigerOplysning', subjektType: 'person', subjektId: '7', assertionId: '900301', felt: 'titel', vaerdi: 'greve', ...over });
+  it('sender kun parameteren, når den nye skal afløse den gamle', () => {
+    expect(buildRpcCall(ret({ erstatEgen: true }))?.args).toMatchObject({ p_erstat_egen: true });
+    expect(buildRpcCall(ret())?.args).not.toHaveProperty('p_erstat_egen');
+    expect(buildRpcCall(ret({ erstatEgen: false }))?.args).not.toHaveProperty('p_erstat_egen');
   });
 });

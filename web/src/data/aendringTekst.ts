@@ -127,7 +127,9 @@ const TEKSTER: Record<Art, Lav> = {
   // Forbindelser og familier
   relation: fast('Forbindelse rettet', 'rette en forbindelse'),
   tilfoejRelation: fast('Forbindelse oprettet', 'oprette en forbindelse'),
-  sletRelation: fast('Forbindelse slettet', 'slette en forbindelse'),
+  sletRelation: (c) => (c.relationsart === 'embede' ? { udfoert: 'Embede fjernet', villeGoere: 'fjerne et embede' }
+    : c.relationsart === 'ejerforhold' ? { udfoert: 'Ejerforhold fjernet', villeGoere: 'fjerne et ejerforhold' }
+      : { udfoert: 'Forbindelse slettet', villeGoere: 'slette en forbindelse' }),
   opretUnion: fast('Familie oprettet', 'oprette en familie'),
   tilfoejBarn: fast('Barn tilføjet', 'tilføje et barn'),
   tilfoejPartner: fast('Ægtefælle tilføjet', 'tilføje en ægtefælle'),
@@ -153,6 +155,9 @@ const TEKSTER: Record<Art, Lav> = {
   sammenlaegEstate: fast('Godser lagt sammen', 'lægge to godser sammen'),
   hoererUnder: fast('Godsets tilhørsforhold rettet', 'rette, hvilket gods det hører under'),
   tilfoejEjerforhold: fast('Ejerforhold tilføjet', 'tilføje et ejerforhold'),
+  retEjerforhold: fast('Ejerforhold rettet', 'rette et ejerforhold'),
+  tilfoejEmbede: fast('Embede tilføjet', 'tilføje et embede'),
+  retEmbede: fast('Embede rettet', 'rette et embede'),
   placerSted: fast('Sted placeret på kortet', 'placere stedet på kortet'),
   placerGods: fast('Gods placeret på kortet', 'placere godset på kortet'),
   opretSted: fast('Sted oprettet', 'oprette et sted'),

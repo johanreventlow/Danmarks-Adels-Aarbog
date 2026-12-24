@@ -6,7 +6,13 @@
       "liste_sha256": "639b5e40ee2bd85dca4a5d415d0cfaafb77e94c539e39c96a36f990eda4539a2",
       "antal_tilladte": 90,
       "antal_udelukkede": 6,
-      "koersel_godkendt": null
+      "koersel_godkendt": {
+        "dato": "2026-12-24",
+        "manifester": [
+          "4d941506d81b40cc07f0815156573ff000a915940fc333410d61a6312b44faa0",
+          "1d03d1a6d9e6503a8fb46f942b8d937ea4816da7f8b4f44736d44af3cd2a3f8d"
+        ]
+      }
     },
     "daa-1929-ahlefeldt": {
       "leverandoerer": ["anthropic"],

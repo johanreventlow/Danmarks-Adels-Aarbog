@@ -13,9 +13,9 @@ l1b_fixtur <- function(klasse) {
 
 l1b_klasser <- c("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create",
                  "family_marriage", "membership_create", "import_godkendelse", "interpretation_accept", "identity_rule",
-                 "relation_persona")
+                 "relation_persona", "samme_som")
 
-test_that("fixturerne dækker præcis de tolv L1b-klasser", {
+test_that("fixturerne dækker præcis de tretten L1b-klasser", {
   filer <- list.files(file.path(root, "tests/testthat/fixtures"), pattern = "^l1b-manifest-.*\\.json$")
   expect_setequal(filer, paste0("l1b-manifest-", l1b_klasser, ".json"))
 })
@@ -58,7 +58,7 @@ l1b_gateway <- function(manifest, log) {
     spouse_name = list(status = "accepteret"), spouse_create = list(status = "oprettet"), family_create = list(status = "oprettet"),
     family_marriage = list(status = "oprettet"), membership_create = list(status = "oprettet"),
     import_godkendelse = list(status = "skrevet"), interpretation_accept = list(status = "accepteret"),
-    identity_rule = list(status = "bundet"), relation_persona = list(result_receipt_sha256 = strrep("b", 64L)))
+    identity_rule = list(status = "bundet"), samme_som = list(status = "oprettet"), relation_persona = list(result_receipt_sha256 = strrep("b", 64L)))
   person <- 4240L
   list(call = function(name, ...) {
     args <- list(...)

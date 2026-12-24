@@ -16,6 +16,13 @@ describe('aendringTekst', () => {
     expect(aendringTekst(aendring('sletOplysning', { assertionId: '-5' })).udfoert).toBe('Oplysning slettet');
   });
 
+  test('fjern en relation: et embede og et ejerforhold nævnes ved navn, andre er en forbindelse', () => {
+    const t = (ekstra = {}) => aendringTekst(aendring('sletRelation', { relationId: '-5', ...ekstra }));
+    expect(t({ relationsart: 'embede' })).toEqual({ udfoert: 'Embede fjernet', villeGoere: 'fjerne et embede' });
+    expect(t({ relationsart: 'ejerforhold' })).toEqual({ udfoert: 'Ejerforhold fjernet', villeGoere: 'fjerne et ejerforhold' });
+    expect(t()).toEqual({ udfoert: 'Forbindelse slettet', villeGoere: 'slette en forbindelse' });
+  });
+
   test('etiketten kommer fra redaktionens egne feltdefinitioner, også de ekstra', () => {
     expect(aendringTekst(aendring('fakta', { felt: 'foedenavn', vaerdi: 'Opdigtet' })).udfoert).toBe('Fødenavn registreret');
     expect(aendringTekst(aendring('opretFakta', { felt: 'dekoration', vaerdi: 'Opdigtet orden' })).villeGoere)

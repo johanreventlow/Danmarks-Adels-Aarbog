@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Godkendt af projektejeren 2026-12-22; bygges med underagenter (subagent-driven). Venter på PR 1. Kørslen i prod er **ikke** godkendt.
+**Status:** Godkendt af projektejeren 2026-12-22; PR 1 er merget (#867, 23/12), og projektejeren har 23/12 sagt ja til at bygge denne lokalt med underagenter. Kørslen i prod er **ikke** godkendt.
 
 **Goal:** Redaktøren kan tilføje, rette og fjerne egne embeder med kilde, rette ejerforhold og rette sin egen oplysning igen uden at efterlade den gamle hos læseren.
 

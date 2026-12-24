@@ -91,7 +91,7 @@ unit389() { local out
   if out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/v-389.sql" 2>&1); then
     [ "$(grep -c 'NOTICE:  OK: kildevaelger-389 — ' <<<"$out")" = 1 ] || { echo "$out" >&2; fail "kildevaelger-389: OK-linjen mangler på $1 ($2)"; }
   else echo "$out" >&2; fail "verify-enheden kildevaelger-389 er rød på $1 ($2)"; fi; }
-# Den præcise røde tekst på prods base (står ordret i docs/database-current-state.md §71, Forhåndstjek).
+# Den præcise røde tekst på prods base (står ordret i docs/database-historik.md §71, Forhåndstjek).
 ROED="VERIFY_FAILED: datograenser-564: public.red_edit_oplysning($E10) mangler"
 
 kat() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -f tests/sql/inspect-catalog-parity.sql > "$2"; }

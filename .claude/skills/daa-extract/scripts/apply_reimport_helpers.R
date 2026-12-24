@@ -161,6 +161,8 @@ reimport_element_key_valid <- function(key, klasse = NULL) {
     return(grepl("^family_marriage:[0-9a-f]{64}$", key))
   if (identical(klasse, "membership_create"))
     return(grepl("^membership_create:[0-9a-f]{64}$", key))
+  if (identical(klasse, "samme_som"))
+    return(grepl("^samme_som:[0-9a-f]{64}$", key))
   # 7b L1b Task 20g: relationspersonaer (skelet); elementets id er relation-persona:<interpretation_key>.
   if (identical(klasse, "relation_persona"))
     return(grepl("^relation_persona:[0-9a-f]{64}$", key))
@@ -324,6 +326,8 @@ validate_reimport_manifest <- function(manifest) {
         identical(sort(count_names), sort(c(base_counts, "relation_personas"))) ||
         # 7b L1b Task 13 (B38): medlemskabselementet alene og sammen med resten af rygraden.
         identical(sort(count_names), sort(c(base_counts, "membership_create"))) ||
+        # Samme person i to poster: forbindelserne står alene i deres manifest.
+        identical(sort(count_names), sort(c(base_counts, "samme_som"))) ||
         # 7b L1b Task 15a (K1): en overgang (aktivér, skjul eller fortryd) er præcis ét element og står alene i sit manifest.
         identical(sort(count_names), sort(c(base_counts, "import_activate"))) ||
         identical(sort(count_names), sort(c(base_counts, "import_hide"))) ||
@@ -342,7 +346,7 @@ validate_reimport_manifest <- function(manifest) {
                                         "source_text_revision", "structure_create", "record_persona_create",
                                         "header_evidence", "record_placement", "import_godkendelse",
                                         "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
-                                        "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "relation_persona",
+                                        "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "samme_som", "relation_persona",
                                         "import_activate", "import_hide", "import_reverse"),
     logical(1))) || anyDuplicated(vapply(manifest$operations, `[[`, "", "element_id")))
     stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
@@ -413,7 +417,7 @@ validate_reimport_manifest <- function(manifest) {
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
   }
   # 7b L1a Task 7: header_evidence og record_placement (S4; tællingerne hedder som basens, ental).
-  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "import_activate", "import_hide", "import_reverse")) {
+  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "samme_som", "import_activate", "import_hide", "import_reverse")) {
     antal <- sum(vapply(manifest$operations, function(operation)
       identical(operation$dependency_class, klasse), logical(1)))
     if (klasse %in% count_names) {
@@ -536,7 +540,7 @@ reimport_writer_expected_counts <- function(manifest) {
       "interpretation_proposals", "clause_revisions", "source_text_revision", "structure_create",
       "record_persona_create", "header_evidence", "record_placement", "import_godkendelse",
       "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
-      "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "relation_personas",
+      "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "samme_som", "relation_personas",
       "import_activate", "import_hide", "import_reverse"),
     names(manifest$expected_counts))]
 }
@@ -763,6 +767,12 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
             !receipt$status %in% c("oprettet", "genbrugt"))
           stop_reimport("REIMPORT_WRITER_MEMBERSHIP_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "samme_som")) {
+        # Forbindelsen mellem to personrækker for samme person; »findes« er redaktionens egen, der allerede står der.
+        receipt <- call("samme_som", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("oprettet", "genbrugt", "findes"))
+          stop_reimport("REIMPORT_WRITER_SAMME_SOM_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "relation_persona")) {
         # 7b L1b Task 20g: relationspersona (skelet); kvitteringen bærer result_receipt_sha256 (writeren har ingen status).
         receipt <- call("relation_persona", batch_id, operation$element_id, payload)
@@ -944,6 +954,12 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       },
       membership_create = {
         result <- query("SELECT public.red_apply_reimport_membership_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      samme_som = {
+        result <- query("SELECT public.red_apply_reimport_samme_som($1,$2,$3::jsonb)::text AS value", list(
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
         query("SELECT set_config('app.change_set_id','',true)")
         jsonlite::fromJSON(result, simplifyVector = FALSE)

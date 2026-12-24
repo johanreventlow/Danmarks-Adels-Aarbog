@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { HistorikSaet } from '../../packages/core/src/fortrydelse';
-import { logIndSomRedaktoer, mockRedaktion, REDAKTOER, SAMLET, tilfoejSamletPerson, type RedMock } from './fixtures';
+import { EMBEDE_ORG, logIndSomRedaktoer, mockRedaktion, REDAKTOER, SAMLET, tilfoejSamletPerson, tilladEmbeder, type RedMock } from './fixtures';
 
 // Den samlede personside i redaktionen (#552, etape 2) i en rigtig browser: fra linjen til formularen, kvitteringen og
 // fortrydelsen. Alle Supabase-kald er mocket som i redaktion-tillid.spec.ts, og personen er opdigtet. Skrivningerne ændrer
@@ -137,5 +137,97 @@ test('uden rollen redaktion er der hverken link eller samlet side', async ({ pag
   await expect(page.getByRole('link', { name: 'Åbn samlet' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Liv' })).toHaveCount(0);
   expect(mock.skrivekald).toEqual([]);
+  expect(mock.ukendte).toEqual([]);
+});
+
+// Embeder (#552, etape 2b): attrappen svarer som databasens red_tilfoej_embede, red_ret_embede og red_slet_relation.
+const embeder = (page: Page) => page.getByRole('region', { name: 'Embeder' });
+const kvitteringsTekst = (page: Page) => kvittering(page).getByTestId('kvittering-tekst');
+
+async function udfyldTilfoej(page: Page) {
+  await page.getByRole('button', { name: 'Tilføj et embede', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Tilføj et embede' });
+  await panel.getByLabel('Organisation', { exact: true }).fill('Eksempel');
+  await panel.getByRole('button', { name: /^Eksempelregimentet/ }).click();
+  await panel.getByLabel('Rolle', { exact: true }).fill('amtmand');
+  await panel.getByLabel('Periode, som bogen skriver den (valgfri)').fill('1730–47');
+  await panel.getByLabel('Kilde', { exact: true }).selectOption({ label: 'DAA Eksempel 1950' });
+  await panel.getByLabel('Trykt side').fill('14');
+  await panel.getByLabel('Bogens ordlyd').fill('Eksempelamtmand 1730–47');
+  return panel;
+}
+const TILFOEJET = {
+  p_person_id: SAMLET.ny, p_organisation_id: EMBEDE_ORG.id, p_rolle: 'amtmand', p_periode_raw: '1730–47', p_naevnt_som: false,
+  p_source_id: SAMLET.kildeNy, p_side_trykt: '14', p_citat: 'Eksempelamtmand 1730–47',
+};
+
+test('tilfoej_ret_fjern_embede', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const mock = await mockRedaktion(page);
+  tilfoejSamletPerson(mock);
+  tilladEmbeder(mock);
+  await logIndSomRedaktoer(page, `/redaktion/person/${SAMLET.ny}/samlet`);
+  await expect(embeder(page)).toContainText('Ingen embeder.');
+  await expect(page.getByRole('button', { name: 'Øvetilstand', exact: true })).toHaveAttribute('aria-pressed', 'false');
+
+  const panel = await udfyldTilfoej(page);
+  await expect(panel.getByText('Læserne ser: amtmand · Eksempelregimentet, 1730–47', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Gem', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(embeder(page).getByRole('listitem')).toContainText(['amtmand · Eksempelregimentet']);
+  await expect(kvitteringsTekst(page)).toHaveText('Embede tilføjet');
+  await expect(kvittering(page)).toContainText('Læserne ser: amtmand · Eksempelregimentet, 1730–47');
+  expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_tilfoej_embede']);
+  expect(mock.skrivninger[0].body).toEqual(TILFOEJET);
+  const relation = mock.tabeller.relation.find((r) => r.objekt_id === EMBEDE_ORG.id)!;
+  const paastand = mock.tabeller.assertion.find((a) => a.target_type === 'relation' && a.target_id === relation.id)!;
+
+  await embeder(page).getByRole('button', { name: 'Ret amtmand · Eksempelregimentet, 1730–47', exact: true }).click();
+  const ret = page.getByRole('dialog', { name: 'Ret: amtmand · Eksempelregimentet, 1730–47' });
+  await ret.getByLabel('Rolle', { exact: true }).fill('overamtmand');
+  await ret.getByRole('button', { name: 'Gem', exact: true }).click();
+  await expect(ret).toHaveCount(0);
+  await expect(embeder(page).getByRole('listitem')).toContainText(['overamtmand · Eksempelregimentet']);
+  await expect(kvitteringsTekst(page)).toHaveText('Embede rettet');
+  await expect(kvittering(page)).toContainText('Læserne ser: overamtmand · Eksempelregimentet, 1730–47');
+  expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_tilfoej_embede', 'red_ret_embede']);
+  expect(mock.skrivninger[1].body).toEqual({
+    p_relation_id: relation.id, p_rolle: 'overamtmand', p_periode_raw: '1730–47', p_naevnt_som: false,
+    p_forventet: { rolle: 'amtmand', periode_raw: '1730–47', period_type: null, valgt_assertion_id: String(paastand.id) },
+  });
+
+  // Det rettede er stadig redaktionens eget og kan fjernes.
+  await embeder(page).getByRole('button', { name: 'Fjern overamtmand · Eksempelregimentet, 1730–47', exact: true }).click();
+  const spoerg = page.getByRole('dialog', { name: 'Fjern embedet?' });
+  await expect(spoerg).toContainText('Embede: overamtmand · Eksempelregimentet, 1730–47');
+  await expect(spoerg).toContainText('Udgave: DAA Eksempel 1950');
+  await expect(spoerg).toContainText('Læserne ser det ikke længere.');
+  await spoerg.getByRole('button', { name: 'Fjern embedet', exact: true }).click();
+  await expect(spoerg).toHaveCount(0);
+  await expect(embeder(page)).toContainText('Ingen embeder.');
+  await expect(kvitteringsTekst(page)).toHaveText('Embede fjernet');
+  expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_tilfoej_embede', 'red_ret_embede', 'red_slet_relation']);
+  expect(mock.skrivninger[2].body).toEqual({ p_relation_id: relation.id });
+  expect(mock.skrivekald).toHaveLength(3);
+  expect(mock.ukendte).toEqual([]);
+});
+
+test('findes embedet i forvejen, siger kvitteringen, at intet er ændret', async ({ page }) => {
+  const mock = await mockRedaktion(page);
+  tilfoejSamletPerson(mock);
+  tilladEmbeder(mock);
+  mock.tillad.red_tilfoej_embede(TILFOEJET); // står der, før siden åbnes
+  const foer = mock.tabeller.relation;
+  await logIndSomRedaktoer(page, `/redaktion/person/${SAMLET.ny}/samlet`);
+  await expect(embeder(page).getByRole('listitem')).toHaveCount(1);
+  const panel = await udfyldTilfoej(page);
+  await panel.getByRole('button', { name: 'Gem', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(kvitteringsTekst(page)).toHaveText('Embedet stod der i forvejen med samme kilde. Intet er ændret.');
+  await expect(kvittering(page)).not.toContainText('Embede tilføjet');
+  await expect(embeder(page).getByRole('listitem')).toHaveCount(1);
+  expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_tilfoej_embede']);
+  expect(mock.skrivninger[0].body).toEqual(TILFOEJET);
+  expect(mock.tabeller.relation).toEqual(foer);
   expect(mock.ukendte).toEqual([]);
 });

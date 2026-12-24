@@ -466,6 +466,17 @@ describe('Redaktion — »Ret« forudfylder kilden', () => {
     expect(call?.args).not.toHaveProperty('p_side_trykt');
   });
 
+  test('gammel_skaerm_uden_parameter: også redaktionens egen oplysning rettes uden at afløse den gamle (#552)', async () => {
+    medFoedt(oplysning({ uforanderlig: false, kilder: [{ sourceId: BOG, sideTrykt: '57' }] }));
+    const g = await aabn(ret);
+    bogensOrd(g);
+    fireEvent.click(within(g).getByText('Gem ændring'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    const call = buildRpcCall(sendt());
+    expect(call?.fn).toBe('red_edit_oplysning');
+    expect(call?.args).not.toHaveProperty('p_erstat_egen');
+  });
+
   test('advarslen forsvinder, når redaktøren skriver den trykte side', async () => {
     medFoedt(oplysning({ kilder: [{ sourceId: BOG, side: '544' }] }));
     const g = await aabn(ret);

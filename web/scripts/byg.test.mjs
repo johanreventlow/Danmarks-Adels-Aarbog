@@ -35,10 +35,10 @@ test('startfilen: højst 5 kB, ingen almindelige imports og ét import() (appen)
   assert.equal(dynamiske.length, 1);
 });
 
-test('appen med alle almindelige imports: højst 185 kB i højst 3 filer', (t) => {
+test('appen med alle almindelige imports: højst 175 kB i højst 3 filer', (t) => {
   const sum = [...app].reduce((n, f) => n + gz(f), 0);
   t.diagnostic(`appen: ${kB(sum)} i ${app.size} filer (${[...app].map((f) => `${f} ${kB(gz(f))}`).join(', ')})`);
-  assert.ok(sum <= 185_000, kB(sum));
+  assert.ok(sum <= 175_000, kB(sum));
   assert.ok(app.size <= 3, `${app.size} filer`);
 });
 

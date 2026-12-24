@@ -316,6 +316,20 @@ SELECT pg_temp.lv_krav(
   FROM (SELECT pg_temp.lv_t('bedre_to_gange', 'foer') f, pg_temp.lv_t('bedre_to_gange', 'efter') e) x;
 SELECT pg_temp.lv_facit('bedre_to_gange', :'skriv' = '1');
 
+-- bedre_to_gange_erstat: som bedre_to_gange, men andet kald erstatter (p_erstat_egen): redaktørens første svar står ikke i facts.
+SELECT pg_temp.lv_sag('bedre_to_gange_erstat', :anna, ARRAY[pg_temp.lv_edit('-56403', '4. maj 1870', '1870-05-04'),
+  regexp_replace(pg_temp.lv_edit('(current_setting(''lv.svar'')::jsonb->>''ny_assertion_id'')::bigint', '5. maj 1870', '1870-05-05'),
+    '\)$', ', p_erstat_egen => true)')]);
+SELECT pg_temp.lv_krav(
+    pg_temp.lv_r(e, -56403) = pg_temp.lv_r(f, -56403) || '{"chosen": false}'
+    AND pg_temp.lv_r(e, 900001)->>'date_raw' = '5. maj 1870' AND (pg_temp.lv_r(e, 900001)->>'chosen')::boolean
+    AND strpos(e::text, '4. maj 1870') = 0
+    AND jsonb_array_length(e->'facts') = jsonb_array_length(f->'facts') + 1
+    AND pg_temp.lv_p(e, -56001)->>'visning_doed' = '5. maj 1870',
+    'bedre_to_gange_erstat: redaktørens første påstand står ikke i facts')
+  FROM (SELECT pg_temp.lv_t('bedre_to_gange_erstat', 'foer') f, pg_temp.lv_t('bedre_to_gange_erstat', 'efter') e) x;
+SELECT pg_temp.lv_facit('bedre_to_gange_erstat', :'skriv' = '1');
+
 -- bedre_begravelse_floruit: visning_floruit har det nye år.
 SELECT pg_temp.lv_sag('bedre_begravelse_floruit', :carl, ARRAY[pg_temp.lv_edit('-56422', '8. august 1703', '1703-08-08')]);
 SELECT pg_temp.lv_krav(

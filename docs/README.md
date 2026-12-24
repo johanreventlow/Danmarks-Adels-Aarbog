@@ -18,7 +18,8 @@ i historiske planer og afsluttede reviews.
 | [`evidensbaseret-genimport/bardenfleth-forundersoegelse/README.md`](evidensbaseret-genimport/bardenfleth-forundersoegelse/README.md) | Forundersøgelse af næste slægt (Bardenfleth, DAA 1948): prøveopdeling, tal og mangelliste til importvejen. |
 | [`../CLAUDE.md`](../CLAUDE.md) | Projekt-handoff: arkitektur, invarianter og agentinstruktioner. |
 | [`../datamodel-oversigt.md`](../datamodel-oversigt.md) | Autoritativ bred konceptmodel — *hvorfor* modellen ser sådan ud. For source-record-, narrativ- og genimportproveniens styrer [`evidensbaseret-genimport/teknisk-maalarkitektur.md`](evidensbaseret-genimport/teknisk-maalarkitektur.md). |
-| [`database-current-state.md`](database-current-state.md) | Autoritet for senest dokumenterede live-prod-tilstand, autoritative SQL-filer og deploy-procedure; driftfølsomme spørgsmål kræver altid en frisk kontrol. |
+| [`database-current-state.md`](database-current-state.md) | Databasen i prod nu: målte tal, adgang, hvilke SQL-filer der gælder, og hvordan prod ændres. Kort side, der overskrives; driftfølsomme spørgsmål kræver altid en frisk kontrol. |
+| [`database-historik.md`](database-historik.md) | Hver ændring i prod med tal, kontroller og tilbagerulning (§1-§113 og frem). Historik, ikke nutid. |
 
 ## 🟢 Beslutninger og løbende historik
 
@@ -35,7 +36,7 @@ i historiske planer og afsluttede reviews.
 | [`../db-migrations.sql`](../db-migrations.sql) | Idempotente additive migrationer oven på en deployet base. |
 | [`../db-rls.sql`](../db-rls.sql) | RLS-lag (anon + almindelig authenticated fail-closed; se `database-current-state.md`). |
 | [`../db-verify.sql`](../db-verify.sql) | Adfærds-verifikation (asserts efter deploy). |
-| [`runbooks/`](runbooks/) | Prod-ceremonier (DDL/data-overførsler, rehearsal, fortrydelse). Aktuel: [`transfer-5ab-ddl-prod.md`](runbooks/transfer-5ab-ddl-prod.md) (5a+5b, GO 1). |
+| [`runbooks/`](runbooks/) | Prod-ceremonier (DDL/data-overførsler, rehearsal, fortrydelse). Nyeste mønster: [`2026-12-23-slaegt-samlet-622-ddl.md`](runbooks/2026-12-23-slaegt-samlet-622-ddl.md). |
 
 ## 🔧 Data-pipelines
 

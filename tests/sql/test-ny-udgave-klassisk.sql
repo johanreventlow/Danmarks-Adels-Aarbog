@@ -65,6 +65,22 @@ SELECT count(*)=1 AS ok_igen FROM public.source WHERE import_key='px-1901' \gset
 \set fejl_2 `psql -X -q -d "$KL_BASE" -v import_key=px-1902 -v titel='Prøvens Aarbog' -v udgave='Prøve 1902' -v aar=1902 -v sidekort_fil="$KL_FIL" -f tools/ny-udgave/opret-kilde.sql 2>&1 | grep -o 'KILDE_[A-Z_]*'`
 \! printf 'null' > "$KL_FIL"
 \set fejl_3 `psql -X -q -d "$KL_BASE" -v import_key=px-1902 -v titel='Prøvens Aarbog' -v udgave='Prøve 1902' -v aar=1902 -v sidekort_fil="$KL_FIL" -f tools/ny-udgave/opret-kilde.sql 2>&1 | grep -o 'KILDE_[A-Z_]*'`
+-- Relationsprofilen hører til kilden, kan oprettes igen og afviser et andet indhold.
+\set profil relation-persona-proeve
+\set tekstform raw
+\set vielsesform klassisk
+\ir ../../tools/ny-udgave/opret-relationsprofil.sql
+\ir ../../tools/ny-udgave/opret-relationsprofil.sql
+SELECT count(*)=1 AND bool_and(r.vielsesform='klassisk' AND r.text_form='raw' AND r.predicate_forms='{"relation.marriage":"v3"}'::jsonb) AS ok_profil
+  FROM private.relation_persona_profile r JOIN public.source s ON s.id=r.source_id WHERE s.import_key='px-1901' \gset
+\set fejl_4 `psql -X -q -d "$KL_BASE" -v import_key=px-1901 -v profil=relation-persona-proeve -v tekstform=raw -v vielsesform=moderne -f tools/ny-udgave/opret-relationsprofil.sql 2>&1 | grep -o 'RELATIONSPROFIL_[A-Z_]*'`
+\set fejl_5 `psql -X -q -d "$KL_BASE" -v import_key=px-1901 -v profil=en-anden -v tekstform=folded -v vielsesform=klassisk -f tools/ny-udgave/opret-relationsprofil.sql 2>&1 | grep -o 'RELATIONSPROFIL_[A-Z_]*'`
+\set fejl_6 `psql -X -q -d "$KL_BASE" -v import_key=px-9999 -v profil=en-anden -v tekstform=raw -v vielsesform=klassisk -f tools/ny-udgave/opret-relationsprofil.sql 2>&1 | grep -o 'RELATIONSPROFIL_[A-Z_]*'`
+\set fejl_7 `psql -X -q -d "$KL_BASE" -v import_key=px-1901 -v profil=en-anden -v tekstform=raw -v vielsesform=gammel -f tools/ny-udgave/opret-relationsprofil.sql 2>&1 | grep -o 'RELATIONSPROFIL_[A-Z_]*'`
+\echo profil :ok_profil sprogform :fejl_4 tekstform :fejl_5 kilde :fejl_6 ukendt :fejl_7
+SELECT 1/(CASE WHEN :'ok_profil'='t' AND :'fejl_4'='RELATIONSPROFIL_FINDES_MED_ANDET_INDHOLD' AND :'fejl_5'='RELATIONSPROFIL_FINDES_MED_ANDET_INDHOLD'
+               AND :'fejl_6'='RELATIONSPROFIL_KILDE_MANGLER' AND :'fejl_7'='RELATIONSPROFIL_UGYLDIG'
+               AND (SELECT count(*) FROM private.relation_persona_profile WHERE profile IN ('relation-persona-proeve','en-anden'))=1 THEN 1 ELSE 0 END) AS profil_ok;
 \! rm -f "$KL_FIL"
 \echo opret :ok_opret igen :ok_igen andet_indhold :fejl_1 baglæns :fejl_2 tomt :fejl_3
 SELECT 1/(CASE WHEN :'ok_opret'='t' AND :'ok_igen'='t' AND :'fejl_1'='KILDE_FINDES_MED_ANDET_INDHOLD' AND :'fejl_2'='KILDE_SIDEKORT_UGYLDIGT'
@@ -388,7 +404,7 @@ BEGIN
       'gen_through',NULL,'section',r.afsnit,'nr_from',NULL,'nr_to',NULL));
     PERFORM pg_temp.kl_tjek('den gamle form læser den ikke: '||r.raw,private.relation_child_ref(r.raw) IS NULL);
   END LOOP;
-  FOR r IN SELECT * FROM (VALUES ('Børn:'),('Børn'),('Børn: ? Sjette Slægtled II'),('Børn: Sjette Slægtled II, nr. 3'),('2 børn: femte slægtled, II, nr. 4-6'),
+  FOR r IN SELECT * FROM (VALUES ('Børn: ?'),('Børn'),('Børn: ? Sjette Slægtled II'),('Børn: Sjette Slægtled II, nr. 3'),('2 børn: femte slægtled, II, nr. 4-6'),
     ('Børn: Umulige Slægtled II'),('Børn: Sjette Slægtled II og III'),(''),(NULL)) x(raw) LOOP
     PERFORM pg_temp.kl_tjek('ikke flok: '||coalesce(r.raw,'NULL'),private.relation_child_ref_flok(r.raw) IS NULL);
   END LOOP;
@@ -638,14 +654,19 @@ DO $test$
 DECLARE s jsonb; v_imp uuid; v_g text:='IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG'; v_ok jsonb; p jsonb; v_a bigint; v_b bigint; v_d bigint; v_pers jsonb; x text;
 BEGIN
   s:=pg_temp.pf_scenarie(1,0,false,pg_temp.fm_extra()); v_imp:=(s->>'import')::uuid; v_ok:='{"konfidens":"sandsynlig"}';
-  -- Formen er lukket, nøglen er en vielse, og vielsen skal selv blive til en familie.
+  -- Formen er lukket, nøglen er en vielse i importens kilde, og vielsen må ikke være fravalgt.
   FOREACH x IN ARRAY ARRAY['{"konfidens":"sikker"}','{"konfidens":"omstridt"}','{"konfidens":null}','{}','{"konfidens":"sandsynlig","grund":"x"}'] LOOP
     PERFORM pg_temp.ko_godkend(s,'ukendt_vaerdi_afvises '||x,jsonb_build_array(pg_temp.ko_raekke(s,'fm-a#1',x::jsonb)),v_g);
   END LOOP;
-  PERFORM pg_temp.ko_godkend(s,'uden_vielse_afvises',jsonb_build_array(pg_temp.ko_raekke(s,'fm-v#1',v_ok)),v_g);
+  PERFORM pg_temp.ko_godkend(s,'ukendt_vielse_afvises',jsonb_build_array(jsonb_set(pg_temp.ko_raekke(s,'fm-a#1',v_ok),'{noegle}',
+    to_jsonb(split_part(s#>>'{records,fm-a#1,noegle}','#',1)||'#'||repeat('0',64)))),v_g);
   PERFORM pg_temp.ko_godkend(s,'vielse_uden_familie_afvises',jsonb_build_array(pg_temp.ko_raekke(s,'fm-n#1',v_ok)),v_g);
   PERFORM pg_temp.ko_godkend(s,'fremmed_noegle_afvises',jsonb_build_array(jsonb_set(pg_temp.ko_raekke(s,'fm-a#1',v_ok),'{noegle}','"klausul:x"')),v_g);
-  PERFORM pg_temp.ko_godkend(s,'ko-ok',jsonb_build_array(pg_temp.ko_raekke(s,'fm-a#1',v_ok),pg_temp.ko_raekke(s,'fm-p#1','{"konfidens":"formodet"}')));
+  PERFORM pg_temp.ko_godkend(s,'ko-ok',jsonb_build_array(pg_temp.ko_raekke(s,'fm-a#1',v_ok),pg_temp.ko_raekke(s,'fm-p#1','{"konfidens":"formodet"}'),
+    pg_temp.ko_raekke(s,'fm-v#1',v_ok)));
+  -- fm-v#1 har intet svar endnu; »ja« kommer i tillægget, og konfidensen står klar til den familie.
+  PERFORM pg_temp.kl_tjek('konfidens_foer_tillaegget',private.import_vielse_konfidens(v_imp,s#>>'{records,fm-v#1,noegle}')='sandsynlig'
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab' AND noegle=s#>>'{records,fm-v#1,noegle}'));
 
   v_pers:=pg_temp.fk_personer(s,'ko-s5',ARRAY['fm-c1','fm-c2','fm-c5','fm-a','fm-d','fm-p']);
   INSERT INTO private.source_persona_identity(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
@@ -738,9 +759,6 @@ BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 \ir import-kontrol/klassisk-fixture.sql
 CREATE EXTENSION IF NOT EXISTS dblink SCHEMA extensions;
-CREATE FUNCTION pg_temp.ss_post(p_navn text,p_foedt integer DEFAULT 1700) RETURNS jsonb LANGUAGE sql AS $$
-  SELECT jsonb_build_object('key',p_navn,'ubekraeftet',true,'gate','ny_person','interps',
-    jsonb_build_array(jsonb_build_array('person.birth','f. '||p_foedt),jsonb_build_array('person.death','† '||p_foedt+60))) $$;
 -- Alt om en eksisterende person og hendes familier, til før/efter-sammenligningen.
 CREATE FUNCTION pg_temp.ss_billede(p_id bigint) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_build_object('person',(SELECT to_jsonb(p) FROM public.person p WHERE p.id=p_id),
@@ -907,15 +925,7 @@ ROLLBACK;
 BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 \ir import-kontrol/klassisk-fixture.sql
--- p_sql i en af importens egne batches, så det kommer på skrivelisten.
-CREATE FUNCTION pg_temp.et_batch(p_import uuid,p_tryk text,p_sql text) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE v_m text:=pg_temp.rygrad_sha('et-m:'||p_tryk); v_p text:=pg_temp.rygrad_sha('et-p:'||p_tryk); v_auth uuid; v_batch uuid;
-BEGIN
-  v_auth:=pg_temp.rygrad_autoriser(v_m,v_p,'{"person_creates":0,"source_evidence":0}','{}');
-  v_batch:=public.red_begin_import_batch(p_import,v_auth,v_m,v_p);
-  EXECUTE p_sql;
-  PERFORM public.red_finalize_import_batch(v_batch);
-END $$;
+\ir import-kontrol/klassisk-ende-fixture.sql
 -- Hver tabel, en fortrydelse skal tømme igen: antal rækker og en sum af indholdet. Afledte tabeller genopbygges ved commit og prøves for sig.
 CREATE FUNCTION pg_temp.et_tilstand() RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE r record; v jsonb:='{}'; x text;
@@ -927,17 +937,6 @@ BEGIN
   END LOOP;
   RETURN v;
 END $$;
-CREATE FUNCTION pg_temp.et_post(p_navn text,p_led text[],p_aar integer,p_doed integer,p_aeg jsonb DEFAULT '[]') RETURNS jsonb LANGUAGE sql AS $$
-  SELECT jsonb_build_object('key',p_navn,'text',array_to_string(p_led,' '),'klausuler',to_jsonb(p_led),'gate','ny_person','aeg',p_aeg,'interps',
-    jsonb_build_array(jsonb_build_array('person.birth','f. '||p_aar))||CASE WHEN p_doed IS NULL THEN '[]'::jsonb
-      ELSE jsonb_build_array(jsonb_build_array('person.death','† '||p_doed)) END) $$;
--- Et barn i forælderens flok; henvisningen har intet nummer.
-CREATE FUNCTION pg_temp.et_par(p_s jsonb,p_barn text,p_forelder text,p_klausul integer,p_konfidens text DEFAULT 'sikker') RETURNS jsonb LANGUAGE sql AS $$
-  SELECT jsonb_build_object('art','foraeldre_par','noegle',(p_s#>>ARRAY['records',p_barn,'key'])||':'||(p_s#>>ARRAY['records',p_forelder,'key']),
-    'vaerdi',jsonb_build_object('input_sha256',pg_temp.rygrad_sha('et-'||p_barn),'konfidens',p_konfidens,'kuld',NULL,'klausuler',jsonb_build_array(
-      jsonb_build_object('occurrence_key',p_s#>>ARRAY['records',p_forelder,'occurrence_key'],'ref',private.relation_child_ref_flok(o.verbatim_text))
-      ||pg_temp.pf_spaend(o.id))))
-    FROM private.source_observation o WHERE o.id=(p_s#>>ARRAY['records',p_forelder,'clauses',p_klausul::text])::uuid $$;
 -- Kan en gæst gå fra bedstefaren til oldebarnet? Trin: forælder → barn i samme familie, eller de to poster om samme person.
 CREATE FUNCTION pg_temp.et_vej(p_fra bigint,p_til bigint) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE v_for text:=coalesce(current_setting('request.jwt.claim.sub',true),''); v boolean;
@@ -959,36 +958,8 @@ BEGIN
   INSERT INTO private.relation_persona_profile(profile,source_id,predicate_forms,text_form,vielsesform) VALUES ('et-klassisk',-990061,'{"relation.marriage":"v3"}','raw','klassisk');
   INSERT INTO public.person(id,levende,privat,staged) VALUES (-990821,false,false,false);
   v_foer:=pg_temp.et_tilstand(); v_syn:=pg_temp.kl_synligt(ARRAY[-990821]::bigint[]);
-  s:=pg_temp.pf_scenarie(1,0,false,jsonb_build_array(
-    pg_temp.et_post('et-g1',ARRAY['Gorm Timmerdug, f. 1650, † 1710.','Søn: Fjerde Slægtled.'],1650,1710),
-    pg_temp.et_post('et-g2',ARRAY['Halv Timmerdug, f. 1675, † 1730.','Søn: Femte Slægtled II.'],1675,1730),
-    pg_temp.et_post('et-f',ARRAY['Revle Timmerdug, f. 1700, † 1760.','Gift 1° 1725 m. Anna Alfa, f. 1702; 2° 1735 m. Bo Beta, f. 1704.','Børn: Sjette Slægtled II.'],1700,1760,
-      jsonb_build_array('{"klausul":1,"raw":"Gift 1° 1725 m. Anna Alfa, f. 1702;","navn":"Anna Alfa","aar":"f. 1702"}'::jsonb||v_fam,
-                        '{"klausul":1,"raw":"2° 1735 m. Bo Beta, f. 1704.","navn":"Bo Beta","aar":"f. 1704"}'::jsonb||v_fam)),
-    pg_temp.et_post('et-4a',ARRAY['Spire Timmerdug, f. 1730, † 1790.'],1730,1790),
-    pg_temp.et_post('et-4b',ARRAY['Dan Timmerdug, f. 1740, † 1799.','1760 g. m. Cia Ceta (g. 1° m. Per Pi), f. 1742.'],1740,1799,
-      jsonb_build_array('{"klausul":1,"raw":"1760 g. m. Cia Ceta (g. 1° m. Per Pi), f. 1742.","navn":"Cia Ceta","aar":"f. 1742"}'::jsonb||v_fam)),
-    pg_temp.et_post('et-d',ARRAY['Dan Timmerdug, f. 1740, † 1799.','Datter: Syvende Slægtled I.'],1740,1799),
-    pg_temp.et_post('et-e',ARRAY['Eg Malurthøj, f. 1710, † 1770.'],1710,1770),
-    pg_temp.et_post('et-c',ARRAY['Siv Timmerdug, f. 1850, † 1910.','Søn: Ottende Slægtled I.'],1850,1910),
-    pg_temp.et_post('et-l',ARRAY['Lo Timmerdug, f. 1950.'],1950,NULL)));
-  v_imp:=(s->>'import')::uuid;
-  -- S3: krydstjekkets svar og overskrifterne over børnene, som importen selv skriver dem.
-  PERFORM pg_temp.et_batch(v_imp,'bekraeft',(SELECT string_agg(format('SELECT pg_temp.kl_bekraeft(%L)',s#>>ARRAY['records',n,'persona']),'; ')
-    FROM unnest(ARRAY['et-g1','et-g2','et-f','et-4a','et-4b','et-d','et-e','et-c','et-l']) n));
-  PERFORM pg_temp.kl_overskrift(s,'et-4a','af første Ægteskab med Anna Alfa:'); PERFORM pg_temp.kl_overskrift(s,'et-4b','af andet Ægteskab med Bo Beta:');
-  -- Godkendelsen: alle arter på én gang. Fixturens egne poster lukkes, så dækningen kun måler slægten.
-  v_disp:=(s#>'{payload,dispositioner}')||(SELECT jsonb_agg(jsonb_build_object('art','hovedpost','noegle',r.record_key,'vaerdi','{"grund":"ikke_oprettet"}'::jsonb))
-      FROM private.source_record r JOIN private.creation_import_write w ON w.import_id=v_imp AND w.tabel='private.source_record' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',r.id)
-     WHERE r.record_key NOT LIKE 'et-%')
-    ||jsonb_build_array(pg_temp.et_par(s,'et-g2','et-g1',1,'sandsynlig'),pg_temp.et_par(s,'et-f','et-g2',1,'sandsynlig'),pg_temp.et_par(s,'et-4a','et-f',2),
-        pg_temp.et_par(s,'et-4b','et-f',2),pg_temp.et_par(s,'et-c','et-d',1),pg_temp.et_par(s,'et-l','et-c',1),
-      jsonb_build_object('art','vielse_konfidens','noegle',s#>>'{records,et-4b#1,noegle}','vaerdi','{"konfidens":"formodet"}'::jsonb),
-      jsonb_build_object('art','samme_person','noegle',s#>>'{records,et-d,key}','vaerdi',
-        jsonb_build_object('maal','post','record_key',s#>>'{records,et-4b,key}','begrundelse','Bogen siger det selv')),
-      jsonb_build_object('art','samme_person','noegle',s#>>'{records,et-e,key}','person_id',-990821,'vaerdi','{"maal":"person","begrundelse":"Samme år og ægtefælle"}'::jsonb),
-      jsonb_build_object('art','doedsgrundlag','noegle',s#>>'{records,et-l,key}','vaerdi',jsonb_build_object('valg','kan_leve','grundlag_sha256',
-        private.doedsgrundlag_for_persona((s#>>'{records,et-l,persona}')::uuid,(pg_temp.rygrad_profil()).writer_config)->>'sha256')));
+  s:=pg_temp.et_scenarie(1); v_imp:=(s->>'import')::uuid;
+  v_disp:=pg_temp.et_dispositioner(s);
   s:=jsonb_set(s,'{payload,dispositioner}',v_disp);
   PERFORM pg_temp.rygrad_godkend(v_imp,'et-godkend',s->'payload'); PERFORM pg_temp.fm_s3_flyt(s);
   -- S5-S8 gennem de rigtige skrivere.

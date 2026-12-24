@@ -14,7 +14,8 @@ _LED = ("første", "andet", "tredje", "fjerde", "femte", "sjette", "syvende", "o
         "trettende", "fjortende", "femtende", "sekstende", "syttende", "attende", "nittende", "tyvende")
 _KOEN = {"sønner": "mand", "søn": "mand", "døtre": "kvinde", "datter": "kvinde"}
 _B = "[A-Za-zÀ-ÖØ-öø-ÿ]"
-_BARNEREF = re.compile(rf"([Bb]ørn|[Ss]ønner|[Dd]øtre|[Ss]øn|[Dd]atter)( ?\(\?\)|\?)?: *({_B}+) [Ss]lægtled(?: +([IVX]+))?( ?\(\?\)|\?)?\.?")
+_BARNEREF = re.compile(rf"([Bb]ørn|[Ss]ønner|[Dd]øtre|[Ss]øn|[Dd]atter)( ?\(\?\)|\?)?:"
+                       rf"(?: *({_B}+) [Ss]lægte?led(?: +([IVX]+))?( ?\(\?\)|\?)?| *([0-9]{{1,3}})(?: *[-‑–—] *([0-9]{{1,3}}))?)?\.?")
 _PARENTES = re.compile(r"\([^()]*\)")
 _NUMMER = r"(?: *[°º]|\. *gang(?![a-zæøåé]))"
 _VIELSE = re.compile(
@@ -30,12 +31,14 @@ def _mellemrum(tekst: str) -> str:
 
 
 def barneref_flok(raw: str | None) -> dict | None:
-    """»Børn: Sjette Slægtled II«: en henvisning til en hel flok.  Antallet står ikke i bogen og er None, aldrig et optalt tal."""
-    m = _BARNEREF.fullmatch(_mellemrum(raw or "").strip(" "))
-    if not m or m[3].lower() not in _LED:
+    """»Børn: Sjette Slægtled II«: en henvisning til en hel flok.  Antallet står ikke i bogen og er None, aldrig et optalt tal.  Et nøgent
+    »Børn:« er næste slægtled uden floknummer (led og flok er None), og »Børn: 1—4.« det samme med bogens numre."""
+    m = _BARNEREF.fullmatch(_mellemrum(raw or "").replace("\n", " ").strip(" "))
+    if not m or m[3] and m[3].lower() not in _LED or m[7] and int(m[7]) < int(m[6]):
         return None
     return {"form": "flok", "count": None, "sex": _KOEN.get(m[1].lower()), "uncertain": bool(m[2] or m[5]),
-            "gen_local": _LED.index(m[3].lower()) + 1, "gen_through": None, "section": m[4], "nr_from": None, "nr_to": None}
+            "gen_local": _LED.index(m[3].lower()) + 1 if m[3] else None, "gen_through": None, "section": m[4],
+            "nr_from": int(m[6]) if m[6] else None, "nr_to": int(m[7] or m[6]) if m[6] else None}
 
 
 def aegteskab_markoerer(tekst: str | None) -> int:

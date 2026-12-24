@@ -207,6 +207,62 @@ describe('et slettet sted (#746)', () => {
   });
 });
 
+// Rækkerne er målt på en lokal base efter red_tilfoej_embede og red_ret_embede.
+describe('embeder (#552)', () => {
+  const rel = (op: HistorikLinje['op'], om: string | null, modpart: string | null, felt: string, foer: string | null = null, efter: string | null = null) =>
+    l('relation', op, om, modpart, felt, foer, efter);
+  const vis = (handling: string, linjer: HistorikLinje[], antal = linjer.length) =>
+    historikTekst(saet({ operation: handling, handling, linjer, antal_linjer: antal }));
+  const O = 'Eksempelorden';
+
+  it('tilføjet, set fra personen og fra organisationen', () => {
+    expect(vis('red_tilfoej_embede', [rel('INSERT', 'ridder', O, 'ridder', null, O)]))
+      .toEqual({ overskrift: 'Tilføjede embede: Eksempelorden, ridder', linjer: [], flere: 0 });
+    expect(vis('red_tilfoej_embede', [rel('INSERT', 'ridder', null, 'ridder')]))
+      .toEqual({ overskrift: 'Tilføjede embede: ridder', linjer: [], flere: 0 });
+  });
+  it('rettet rolle: linjen uden værdier, med den gamle rolle, udelades', () => {
+    const linjer = [rel('UPDATE', 'ridder', O, 'ridder'), rel('UPDATE', 'kommandør', O, 'rolle', 'ridder', 'kommandør'), rel('UPDATE', 'kommandør', O, 'tekst')];
+    expect(vis('red_ret_embede', linjer)).toEqual({
+      overskrift: 'Rettede embede (Eksempelorden, kommandør), rolle: ridder → kommandør',
+      linjer: ['Rettede embede (Eksempelorden, kommandør): tekst ændret'],
+      flere: 0,
+    });
+  });
+  it('rettet rolle med samme periode: linjen med ens periode før og efter udelades', () => {
+    const linjer = [rel('UPDATE', 'Oberts', O, 'Oberts', '1705–1706', '1705–1706'), rel('UPDATE', 'Oberst', O, 'rolle', 'Oberts', 'Oberst')];
+    expect(vis('red_ret_embede', linjer)).toEqual({ overskrift: 'Rettede embede (Eksempelorden, Oberst), rolle: Oberts → Oberst', linjer: [], flere: 0 });
+  });
+  it('kun »nævnt som«: den ene linje står', () => {
+    expect(vis('red_ret_embede', [rel('UPDATE', 'kommandør', O, 'kommandør')]))
+      .toEqual({ overskrift: 'Rettede embede (Eksempelorden, kommandør)', linjer: [], flere: 0 });
+  });
+  it('efter at embedet er fjernet, er rollen skjult, og ens linjer vises én gang', () => {
+    const t = rel('UPDATE', null, O, 'tekst');
+    expect(vis('red_ret_embede', [t, t, t])).toEqual({ overskrift: 'Rettede embede (Eksempelorden): tekst ændret', linjer: [], flere: 0 });
+    expect(vis('red_tilfoej_embede', [rel('INSERT', null, O, 'tekst')]).overskrift).toBe('Tilføjede embede: Eksempelorden');
+  });
+  it('uden linjer: sætningen for sættet', () => {
+    expect(vis('red_tilfoej_embede', []).overskrift).toBe('Tilføjede et embede');
+    expect(vis('red_ret_embede', []).overskrift).toBe('Rettede et embede');
+  });
+  it('andre handlingers forbindelser hedder stadig forbindelse', () => {
+    expect(vis('red_slet_relation', [rel('DELETE', null, O, 'tekst')]).overskrift).toBe('Slettede forbindelse: Eksempelorden');
+  });
+});
+
+describe('en erstattet oplysning (#552)', () => {
+  const vis = (om: string, felt: string, foer: string | null, efter: string | null) =>
+    historikTekst(saet({ linjer: [l('oplysning', 'UPDATE', om, null, felt, foer, efter)], antal_linjer: 1 }));
+  it('dato: gammel og ny værdi', () => {
+    expect(vis('død', 'død', '1760', '1761')).toEqual({ overskrift: 'Rettede død: 1760 → 1761', linjer: [], flere: 0 });
+  });
+  it('tekst: uden den gamle, også efter endnu en erstatning', () => {
+    expect(vis('titel', 'titel', null, 'anden eksempeltitel').overskrift).toBe('Rettede titel (nu anden eksempeltitel)');
+    expect(vis('titel', 'tekst', null, null).overskrift).toBe('Rettede titel: tekst ændret');
+  });
+});
+
 describe('publicering uden linjer i kildens historik', () => {
   const post = (id: number, type: 'person' | 'estate' = 'person') => ({ type, id, navn: 'Eksempel' });
   for (const handling of ['red_publicer_personer', 'red_publicer_udgave']) {

@@ -1,6 +1,6 @@
 // »Vi har læst bogen forkert« (#552): retter afskriften af bogens ord på stedet; originalen gemmes af databasen. Dækker
 // kvalitetsarket netop påstanden, bruges arkets rettelse (red_ret_ocr_felt), ellers red_ret_ocr_paastand.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { normaliserOcrDato, type OcrFelt, type PersonKvalitetsarkRow, type Rettemaal } from '@daa/core';
 import { datoForstaaet } from '../../components/KildeFelt';
 import { ocrKorrigeret } from '../../components/OcrKildepanel';
@@ -10,16 +10,18 @@ import { byggOcrPaastand, feltetsForm, kanRetteLaesefejl, laesefejlStartvaerdi, 
 import { fetchPersonKvalitetsarkRaekke, oversaetOcrFejl } from '../../data/personKvalitetsark';
 import type { FeltEvidens, Oplysning } from '../../data/redaktionRead';
 import { oversaetFejl, type Change } from '../../data/redaktionWrite';
-import { useMeldGemt, useUgemt } from '../../data/ugemt';
+import { useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import type { SvarFormularProps, SvarProps } from '../HvadErGalt';
 import { laesefejlTekst } from '../laeserneSer';
 import type { Gemt } from '../SamletPerson';
 import { aendretImens, UDEN_EVIDENS } from './beskeder';
-import { feltForFaktatype, rettemaalMedEvidens, type RetMaal, type Samlet } from '../samletData';
+import { erBogensOrd, feltForFaktatype, rettemaalMedEvidens, type RetMaal } from '../samletData';
 import { KNAP, NOTE } from '../udseende';
+import { useGem } from './useGem';
 
 export const EGEN = 'Det er redaktionens egen oplysning, ikke bogens.';
+export const EGEN_SOM_BOGENS = 'Redaktionen har selv skrevet den som bogens ord, så der er ingen afskrift at rette.';
 const KILDE = 'Kan ikke rettes som læsefejl her, fordi oplysningen har flere kilder eller ingen bog som kilde.';
 const KUN_STED = 'Kan ikke rettes som læsefejl her, fordi oplysningen hverken har tekst eller dato.';
 const ARK_UDEN_DATO = 'Bogen har ingen dato her, og teksten kan ikke rettes for fødsel og død.';
@@ -51,7 +53,7 @@ export function vaelgLaesefejlVej(m: Rettemaal, f: FeltEvidens, o: Oplysning, ar
     return { vej: 'ark', raekke: ark, felt };
   }
   if (former(f, o).length) return { vej: 'paastand' };
-  return { vej: 'lukket', grund: o.uforanderlig === false ? EGEN : o.vaerdiTekst == null && o.dateRaw == null ? KUN_STED : KILDE };
+  return { vej: 'lukket', grund: o.uforanderlig === false ? (erBogensOrd(o) ? EGEN_SOM_BOGENS : EGEN) : o.vaerdiTekst == null && o.dateRaw == null ? KUN_STED : KILDE };
 }
 
 function maalLukket({ maal, faktum, oplysning }: RetMaal): string | null {
@@ -107,14 +109,8 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
   const [valgtForm, setValgtForm] = useState<LaesefejlForm | null>(fraAndetSvar?.form ?? null);
   const [medbragt, setMedbragt] = useState(fraAndetSvar); // det skrevne fra »bedre oplysning«, til det er brugt eller kasseret
   const [kladde, setKladde] = useState<Kladde | null>(null);
-  // Ændret imens. `foer` = det viste, da databasen sagde det; null = forskellen er set i det genhentede.
-  const [aendret, setAendret] = useState<{ foer: Samlet | null } | null>(null);
-  const [fejl, setFejl] = useState<string | null>(null);
-  const [gemmer, setGemmer] = useState(false);
-  const gemmerRef = useRef(false);
-  // Et svar, der kommer efter at formularen er forladt, må ikke lukke den, der er åbnet imens.
-  const monteret = useRef(true);
-  useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
+  const g = useGem(samlet);
+  const { fejl, setFejl, gemmer } = g;
   const ark = useArk([...new Set(maal.filter((m) => arkFelt(m.faktum)).map((m) => m.maal.personId))].sort(), kontrakt.revision);
 
   const m = maal.find((x) => noegleFor(x) === valgtMaal) ?? null;
@@ -143,7 +139,8 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
     if (kladde.aftryk === nu.aftryk) return;
     // Hentet igen med noget andet: det skrevne bliver stående, et urørt felt følger med.
     setKladde({ ...nu, tekst: kladde.tekst === kladde.start ? nu.start : kladde.tekst, bekraeft: false });
-    setAendret((a) => a ?? { foer: null });
+    g.genhentetMedAndet();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- kun setState i hooken
   }, [nu, kladde, medbragt?.factId, medbragt?.dato, medbragt?.tekst, m?.maal.factId, form]);
   const aktuel = nu && kladde?.noegle === nu.noegle && kladde.aftryk === nu.aftryk ? kladde : null;
 
@@ -156,7 +153,6 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
 
   const noegle = `samlet:${m?.maal.factId ?? linje.maal[0]?.factId}:laest-forkert`;
   const medTekst = (medbragt?.dato || medbragt?.tekst || '').trim();
-  const meldGemt = useMeldGemt();
   useUgemt({
     noegle, navn: `Læsefejl i ${navn.toLocaleLowerCase('da-DK')}`, tekst: kladde?.tekst ?? medTekst,
     aendret: kladde !== null ? kladde.tekst !== kladde.start : medTekst !== '',
@@ -179,32 +175,26 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
     }
     const args = byggOcrPaastand(f, o, tekst, aktuel.bekraeft, form);
     if (!args) return null;
-    return () => kontrakt.gem({ ...change, payload: { forventet: args.p_forventet, ny: args.p_ny } }, 'Ret læsefejl', {
-      onKonflikt: () => { if (!monteret.current) return false; setAendret({ foer: samlet }); return true; },
-    });
+    return () => kontrakt.gem({ ...change, payload: { forventet: args.p_forventet, ny: args.p_ny } }, 'Ret læsefejl', { onKonflikt: g.onKonflikt });
   }
   const send = byg();
 
   async function gem() {
-    if (!send || gemmerRef.current) return;
-    gemmerRef.current = true; setGemmer(true); setFejl(null); setAendret(null);
-    try {
+    if (!send) return;
+    await g.koer(async () => {
       const gemt = await send();
       if (!gemt || gemt.dryRun) return; // fejlen er vist af arbejdsbordet; i øvetilstand er intet gemt
       if (laeserne?.kanSes) maalLeveaar(gemt.suppler); // også en begravelse eller en dateret titel kan flytte årene
-      // Svarede gemmet et ventende spørgsmål, er redaktøren på vej et andet sted hen, og intet skal lukkes.
-      if (monteret.current && !meldGemt(noegle)) await onGemt();
-    } catch (e) {
+      await g.luk(noegle, onGemt);
+    }, (e) => {
       const besked = String((e as Error)?.message ?? e);
-      if (besked.includes('OCR_FINGERPRINT_STALE')) { setAendret({ foer: samlet }); ark.igen(); }
+      if (besked.includes('OCR_FINGERPRINT_STALE')) { g.erAendret(); ark.igen(); }
       else setFejl(e instanceof LoggetUdFejl ? e.message : vej?.vej === 'ark' ? oversaetOcrFejl(e) : oversaetFejl(besked));
-    } finally {
-      gemmerRef.current = false; setGemmer(false);
-    }
+    });
   }
 
   // Et andet mål eller en anden form forlader det skrevne.
-  const skift = (videre: () => void) => kontrakt.forladSikkert(() => { setKladde(null); setFejl(null); setAendret(null); videre(); });
+  const skift = (videre: () => void) => kontrakt.forladSikkert(() => { setKladde(null); g.nulstil(); videre(); });
   // Bogen, teksten er fra: den ene kilde, påstanden har. Den kan være en anden end rækkens egen udgave.
   const udgaveNavn = ({ maal: { udgave }, oplysning: { kilder } }: RetMaal) => {
     const [kilde, ...flere] = new Map(kilder.map((k) => [k.sourceId, k])).values();
@@ -267,8 +257,8 @@ export function LaestForkert({ linje, samlet, kontrakt, navn, grundlag, udgaveNa
           ))}
         </fieldset>
       )}
-      {aendret && (
-        <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(genhentFejl, aendret.foer === samlet)}</p>
+      {g.aendret && (
+        <p role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(genhentFejl, g.venter)}</p>
       )}
       {skrevet !== null && <p style={{ margin: '8px 0 0', userSelect: 'text' }}>Det, du skrev: {skrevet}</p>}
       {vej?.vej === 'ark' && vej.felt !== 'navn' && m?.oplysning.vaerdiTekst != null && <p style={{ ...NOTE, margin: '8px 0 0' }}>Kun datoen kan rettes her, ikke teksten.</p>}

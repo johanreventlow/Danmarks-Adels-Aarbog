@@ -419,9 +419,10 @@ BEGIN
       RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: % har ikke præcis én overload', w;
     END IF;
     SELECT oid::regprocedure::text INTO v_sig FROM pg_proc WHERE proname=w AND pronamespace='public'::regnamespace;
-    -- #564: red_edit_oplysning har siden fået datogrænserne efter kildeparametrene (date,date,text sidst).
+    -- #564: red_edit_oplysning har siden fået datogrænserne efter kildeparametrene (date,date,text) og #552's
+    -- p_erstat_egen (boolean) sidst.
     IF v_sig NOT LIKE '%,bigint,text,boolean)'
-       AND NOT (w = 'red_edit_oplysning' AND v_sig LIKE '%,bigint,text,boolean,date,date,text)') THEN
+       AND NOT (w = 'red_edit_oplysning' AND v_sig LIKE '%,bigint,text,boolean,date,date,text,boolean)') THEN
       RAISE EXCEPTION 'KILDEVAELGER_TEST_FAILED: % mangler de tre nye parametre sidst (%)', w, v_sig;
     END IF;
     IF NOT has_function_privilege('authenticated', v_sig, 'EXECUTE') OR has_function_privilege('anon', v_sig, 'EXECUTE')

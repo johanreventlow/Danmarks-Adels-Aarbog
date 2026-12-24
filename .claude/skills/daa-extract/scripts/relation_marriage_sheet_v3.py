@@ -13,7 +13,7 @@ from pathlib import Path
 
 from decision_sheet_core import SheetError, require_hex64, sql_literal, verify_bound
 from relation_marriage_sheet import _ws
-from relation_persona_extract_v3 import RULE, NameOverrideError, load_profile, propose, propose_redecide
+from relation_persona_extract_v3 import RULE, NameOverrideError, load_profile, navneregel, propose, propose_redecide  # noqa: F401 (propose bruges gennem modulet)
 from private_io import check_private_path, write_private_new, write_private_replace
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -52,7 +52,7 @@ def _cutoff(rows: dict) -> int:
 
 def render_sheet(rows: dict, profile: dict | None = None) -> str:
     tf = _profile(profile)["text_form"]
-    cutoff = _cutoff(rows)
+    cutoff, propose = _cutoff(rows), navneregel(rows)
     out = ["# ÆGTESKABSARK v3 (trin 5b 2b-ii runde 2)",
            "# S = samme som forslagets partner · D = ny person, afdød efter bogen (alle årstal senest grænseåret)",
            "# N = ny person, kan ikke erklæres afdød (oprettes ikke nu) · I = intet navn i bogen · U = uafklaret",
@@ -110,7 +110,7 @@ def parse_sheet(text: str) -> list[Line]:
 
 def check_sheet(lines: list[Line], rows: dict, profile: dict | None = None) -> tuple[list[dict], list[dict]]:
     tf = _profile(profile)["text_form"]
-    cutoff = _cutoff(rows)
+    cutoff, propose = _cutoff(rows), navneregel(rows)
     m_lines = [l for l in lines if l.kind == "M"]
     p_lines = [l for l in lines if l.kind == "P"]
     exp_m = [(r["interpretation_key"], int(r["interpretation_version"])) for r in rows["rows"]]
@@ -224,7 +224,7 @@ def main() -> int:
             c = {t: 0 for t in "SDNIU"}
             cp = {t: 0 for t in "DNU"}
             for row in rows["rows"]:
-                c[propose(row, _cutoff(rows), text_form=profile["text_form"])["tok"]] += 1
+                c[navneregel(rows)(row, _cutoff(rows), text_form=profile["text_form"])["tok"]] += 1
             for q in rows.get("redecide_rows", []):
                 cp[propose_redecide(q, _cutoff(rows))["tok"]] += 1
             print(f"ARK_OK s={c['S']} d={c['D']} n={c['N']} i={c['I']} u={c['U']} p_d={cp['D']} p_n={cp['N']} p_u={cp['U']}")
