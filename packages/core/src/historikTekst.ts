@@ -104,8 +104,9 @@ const hvem = (modpart: string | null, rolle: string | null): string => [modpart,
 const PUNKT = { sat: 'Satte punktet på kortet', flyttet: 'Flyttede punktet på kortet', fjernet: 'Fjernede punktet på kortet' } as const;
 const PUNKT_TEKSTER: ReadonlySet<string> = new Set(Object.values(PUNKT));
 
-export function historikLinje(l: HistorikLinje): string {
-  const noun = emne(l);
+export function historikLinje(l: HistorikLinje, somEmbede = false): string {
+  // Et embede er en forbindelse i databasen; kun sættets handling siger, hvad det er.
+  const noun = somEmbede && l.slags === 'relation' ? 'embede' : emne(l);
   if (noun === null) return 'Ændring';
   if (l.slags === 'sted' && (l.felt === 'lat' || l.felt === 'lon') && l.op === 'UPDATE') {
     return l.foer === null && l.efter !== null ? PUNKT.sat : l.foer !== null && l.efter === null ? PUNKT.fjernet : PUNKT.flyttet;
@@ -209,6 +210,7 @@ export const HISTORIK_HANDLINGER: Readonly<Record<string, string>> = {
   red_rediger_story: 'Rettede en historie',
   red_relation: 'Tilføjede en forbindelse',
   red_ret_ejerforhold: 'Rettede et ejerforhold',
+  red_ret_embede: 'Rettede et embede',
   red_ret_ocr_felt: 'Tog stilling til en mulig læsefejl fra bogen',
   red_ret_ocr_paastand: 'Rettede en læsefejl fra bogen',
   red_saet_estate: 'Rettede et gods',
@@ -237,6 +239,7 @@ export const HISTORIK_HANDLINGER: Readonly<Record<string, string>> = {
   red_tilbagetraek_fakta: 'Trak en oplysning tilbage',
   red_tilfoej_barn: 'Tilføjede et barn',
   red_tilfoej_ejerforhold: 'Tilføjede et ejerforhold',
+  red_tilfoej_embede: 'Tilføjede et embede',
   red_tilfoej_foraeldre_paastand: 'Tilføjede en oplysning om forældre',
   red_tilfoej_oplysning: 'Tilføjede en oplysning',
   red_tilfoej_partner: 'Tilføjede en partner',
@@ -286,13 +289,19 @@ function sletStedTekst(s: HistorikSaet): { overskrift: string; linjer: string[];
   return { overskrift: navn === null ? 'Slettede et sted' : `Slettede sted: ${navn}`, linjer, flere: Math.max(0, s.antal_linjer - 1 - linjer.length) };
 }
 
+/** En rettelses linje uden ny værdi: konklusionen er flyttet, og den nævner rollen fra før. */
+const kunValgt = (l: HistorikLinje): boolean => l.op === 'UPDATE' && l.felt === l.om && l.foer === l.efter;
+
 export function historikTekst(s: HistorikSaet): { overskrift: string; linjer: string[]; flere: number } {
   if (s.handling === 'red_slet_sted') return sletStedTekst(s);
+  const embede = s.handling === 'red_tilfoej_embede' || s.handling === 'red_ret_embede';
+  // Linjen uden ny værdi udelades kun, når andre linjer siger, hvad der skete.
+  const oplysende = embede ? s.linjer.filter((l) => !kunValgt(l)) : s.linjer;
   const tekster: string[] = [];
-  for (const l of s.linjer) {
-    const t = historikLinje(l);
-    // Bredde og længde i samme sæt er ét punkt.
-    if (PUNKT_TEKSTER.has(t) && tekster.includes(t)) continue;
+  for (const l of oplysende.length > 0 ? oplysende : s.linjer) {
+    const t = historikLinje(l, embede);
+    // Bredde og længde i samme sæt er ét punkt; et fjernet embedes skjulte linjer lyder ens.
+    if ((embede || PUNKT_TEKSTER.has(t)) && tekster.includes(t)) continue;
     tekster.push(t);
   }
   const flere = Math.max(0, s.antal_linjer - s.linjer.length);

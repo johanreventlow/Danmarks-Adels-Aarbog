@@ -23,7 +23,6 @@ import { UnionTypeSheet } from '../../../components/redaktion/UnionTypeSheet';
 import { BarnSheet } from '../../../components/redaktion/BarnSheet';
 import { SammeSomSheet } from '../../../components/redaktion/SammeSomSheet';
 import { godsRuteMedForvalg } from '../../../components/redaktion/godsRute';
-import { RelTilfoejSheet } from '../../../components/redaktion/RelTilfoejSheet';
 import { SkiftStedSheet } from '../../../components/redaktion/SkiftStedSheet';
 import { personEditorSheetStyles } from '../../../components/redaktion/personEditorSheetStyles';
 import { Body, BtnLabel, Mono, Serif } from '../../../components/Typography';
@@ -151,9 +150,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
 
   const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, redaktionAux), [id, redaktionAux]));
   const relationer = relationerH.data ?? INGEN_RELATIONER;
-  const [pickerType, setPickerType] = useState<'organisation' | 'estate' | null>(null);
+  const [pickerType, setPickerType] = useState<'estate' | null>(null);
   const valgtEntitet = useRef<{ objektType: string; objektId: string; navn: string } | null>(null);
-  const [relScratch, setRelScratch] = useState<{ objektType: string; objektId: string; navn: string; rolle: string; periode: string } | null>(null);
 
   // Samme person (identitets-links, samme_som).
   const sammeSomH = useHentning<SammeSomLink[]>(noegle, useCallback(() => fetchSammeSomLinks(id!), [id]));
@@ -658,9 +656,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   ) : null}
                 </View>
               ))}
-              <Pressable style={{ paddingVertical: 6 }} onPress={() => { setPickerType('organisation'); setRelScratch(null); }}>
-                <Mono size={9} color={Colors.bordeaux}>+ Tilføj hverv</Mono>
-              </Pressable>
+              {/* Et hverv kræver kilde og bogens ordlyd, som kun web kan tage imod (#552). */}
+              <View style={{ paddingVertical: 6 }}>
+                <Mono size={9} color={Colors.inkMuted}>Tilføjes på web med kilde</Mono>
+              </View>
 
               {/* GODSER (redigerbart) */}
               <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>GODSER</Mono>
@@ -675,7 +674,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   </Pressable>
                 </View>
               ))}
-              <Pressable style={{ paddingVertical: 6 }} onPress={() => { setPickerType('estate'); setRelScratch(null); }}>
+              <Pressable style={{ paddingVertical: 6 }} onPress={() => { setPickerType('estate'); }}>
                 <Mono size={9} color={Colors.bordeaux}>+ Tilføj gods (med kilde)</Mono>
               </Pressable>
 
@@ -711,14 +710,13 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           onClose={() => setPickerType(null)}
           onValg={(v) => { valgtEntitet.current = v; }}
           onLukket={() => {
-            // Vælgerens Modal er nu væk (iOS onDismiss / Android en frame efter), så den næste skærm eller det næste
-            // ark kan præsenteres. #749: et ejerforhold kræver kilde — gods går via godsets skærm med personen forvalgt.
+            // Vælgerens Modal er nu væk (iOS onDismiss / Android en frame efter), så den næste skærm kan
+            // præsenteres. #749: et ejerforhold kræver kilde — gods går via godsets skærm med personen forvalgt.
             const v = valgtEntitet.current;
             valgtEntitet.current = null;
             setPickerType(null);
             if (!v) return;
-            if (v.objektType === 'estate') router.push(godsRuteMedForvalg(id!, v) as never);
-            else setRelScratch({ ...v, rolle: '', periode: '' });
+            router.push(godsRuteMedForvalg(id!, v) as never);
           }} />
       ) : null}
       {skiftSted ? (
@@ -728,14 +726,6 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             setPending({ art: 'flytFaktaSted', subjektType: 'place', subjektId: tilId,
               payload: { factIds: [String(skiftSted.factId)], tilId, navneform, detalje: null } });
             setSkiftSted(null);
-          }} />
-      ) : null}
-      {relScratch ? (
-        <RelTilfoejSheet scratch={relScratch} onClose={() => setRelScratch(null)}
-          onGem={(rolle, periode) => {
-            setPending({ art: 'tilfoejRelation', subjektType: 'person', subjektId: id!,
-              payload: { objektType: relScratch.objektType, objektId: relScratch.objektId, rolle, periodeRaw: periode || null } });
-            setRelScratch(null);
           }} />
       ) : null}
       {partnerPicker ? (
