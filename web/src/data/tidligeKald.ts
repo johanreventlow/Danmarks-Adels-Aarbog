@@ -1,7 +1,7 @@
 // De kald, hver side med hele slægten begynder med (model.ts), sendt af startfilen, når appens fil er hentet, men før den kører (#622 trin 6).
 // Appen spørger, som den altid gør; Supabase-klienten får startfilens svar i stedet for at spørge igen (supabase.ts), når både adressen og
-// loginet er præcis det samme. Et svar kan derfor aldrig nå en anden læser end den, det er hentet for. En fejl er »intet svar«: så spørger appen
-// selv.
+// loginet er præcis det samme. Et svar kan derfor aldrig nå en anden læser end den, det er hentet for. Også databasens fejl gives videre,
+// så appen ikke spørger en presset database en gang mere end ellers; kun ved et netudfald spørger den selv.
 //
 // Ligger i startfilen; ingen tunge imports her. Adresserne er låst til appens egne med en test (tidligeKald.test.ts).
 import { forhaandsHentForsideData } from './forside/klient';
@@ -43,7 +43,7 @@ function send(kaldene: string[]): void {
   if (gemt === undefined) return;
   const login = `Bearer ${gemt?.token ?? NOEGLE}`;
   for (const kald of kaldene) {
-    const svar = fetch(REST + kald, { headers: { apikey: NOEGLE, Authorization: login } }).then((r) => (r.ok ? r : null), () => null);
+    const svar = fetch(REST + kald, { headers: { apikey: NOEGLE, Authorization: login } }).catch(() => null);
     paaVej.set(REST + kald, { login, tid: Date.now(), svar });
   }
 }

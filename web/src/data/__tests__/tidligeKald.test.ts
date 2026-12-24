@@ -124,8 +124,15 @@ describe('hvem svaret gives til', () => {
     expect(antal()).toBe(2);
   });
 
-  test.each([['en fejl fra databasen', async () => json({ code: '57014' }, 500)], ['et netudfald', async () => { throw new TypeError('net'); }]])('%s: appen spørger selv', async (_navn, foerste) => {
-    fetchMock.mockImplementationOnce(foerste);
+  test('databasens fejl gives videre, så en presset database ikke spørges en gang mere', async () => {
+    fetchMock.mockImplementationOnce(async () => json({ code: '57014' }, 500));
+    t.spoergTidligt('/slaegtskab', '');
+    expect((await t.hentMedTidlige(PERSONER, med('test-attrap'))).status).toBe(500);
+    expect(antal()).toBe(1);
+  });
+
+  test('et netudfald: appen spørger selv', async () => {
+    fetchMock.mockImplementationOnce(async () => { throw new TypeError('net'); });
     t.spoergTidligt('/slaegtskab', '');
     expect(await (await t.hentMedTidlige(PERSONER, med('test-attrap'))).json()).toMatchObject({ version: 1 });
     expect(antal()).toBe(2);
