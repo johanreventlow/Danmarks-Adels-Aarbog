@@ -159,6 +159,8 @@ class Psql:
             return {"tekster": {k: [f"opdigtet tekst om {k}"] for x in par for k in x.values()}}
         if navn == rc.NAVNEPAR_KONTROL:
             return {"ukendte": []}
+        if navn == "boerneklausul_kontrol.sql":
+            return {"fejl": []}
         base = {"import_id": self.import_id, "koersel": self.koersel, "kort": []}
         if navn == "udvaelg_godkendelse.sql":
             return {**base, "doedsgrundlag": [], "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},
@@ -1063,7 +1065,7 @@ def test_uden_statistik_maales_daekningen_ikke(tmp_path, monkeypatch):
 
 
 def test_laesende_sql_er_laese_kun():
-    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql", rc.MAALPERSON_KONTROL, rc.NAVNEPAR_KONTROL, rc.NAVNEPAR_TEKSTER, rc.ANVENDT_SQL):
+    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql", rc.MAALPERSON_KONTROL, rc.NAVNEPAR_KONTROL, rc.NAVNEPAR_TEKSTER, rc.ANVENDT_SQL, "boerneklausul_kontrol.sql"):
         assert "BEGIN READ ONLY;" in (HER / fil).read_text(encoding="utf-8"), fil
 
 
@@ -2628,6 +2630,30 @@ def test_uens_boerneklausuler_stopper_foer_godkendelsen_fryses(tmp_path):
     assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
 
 
+@pytest.mark.parametrize("grund", ["fremmed", "ukendt", "flertydig", "tekst", None])
+def test_en_boerneklausul_s8_ikke_kan_bruge_stopper_foer_godkendelsen_fryses(tmp_path, grund):
+    """FAMILY_CREATE_KLAUSUL_*: serveren finder klausulen med samme regel; den findes før låsen, så svarene stadig kan ændres."""
+    m, gate, psql = _findes_miljoe(tmp_path, _par("h-1", "b/1"))
+    m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gate.gd, gate.gd["klynger"][0]), "ny_person")])
+    p = psql(**{"boerneklausul_kontrol.sql": {"fejl": [{"record_key": "b/1", "grund": grund}] if grund else []}})
+    res = m.koer("apply", Runner(), p, gate)
+    spurgt = [json.loads(v["klausuler"]) for n, v in p.kald if n == "boerneklausul_kontrol.sql"]
+    assert spurgt[0] == [{"record_key": "b/1", "persona_key": "rygrad:p-2", **{f: v for f, v in _par("h-1", "b/1")["vaerdi"]["klausuler"][0].items() if f != "ref"}}]
+    if grund is None:
+        assert res["status"] == "venter_paa_autorisation", res
+        return
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_FAMILIE_KLAUSUL") and f"b/1 ({grund})" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+
+
+def test_boerneklausuler_er_kun_dem_s8_skriver():
+    b, c, f = _ident("r:b"), _ident("r:c"), _ident("r:f")
+    dg = _dg_poster("b", "c", "f")
+    ud = rc.boerneklausuler([f, b, c, _par("c", "f", klausul=80), _par("b", "f")], dg)
+    assert [(x["record_key"], x["char_from"]) for x in ud] == [("f", _par("b", "f")["vaerdi"]["klausuler"][0]["char_from"])]   # det første barns, som S8's
+    assert rc.boerneklausuler([_ident("r:f", "kort_samme", person_id=7), b, _par("b", "f")], dg) == []
+
+
 def test_samme_person_som_en_skjult_person_stopper_foer_tillaegget_fryses(tmp_path, med_tillaeg):
     """Klik-arkets review, fund 2: importen må ikke gifte sig ind i en person, der er skjult for læserne; det stopper, før tillægget låses."""
     a = tillaeg_data()["aegtefaeller"][0]
@@ -2652,3 +2678,10 @@ def test_samme_person_som_en_skjult_person_stopper_foer_hovedgodkendelsen_fryses
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_MAALPERSON_SKJULT") and "202" in res["fejl"], res
     assert not (_frossen(tmp_path) / "01-godkendelse.json").exists() and not runner.kald
     assert m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] == "venter_paa_autorisation"   # personen er gjort synlig
+
+
+@pytest.mark.parametrize("fil,kald", [("rygrad_daekning.sql", "red_import_daekning("), ("rygrad_skrevet.sql", "red_import_skrevet(")])
+def test_daekningen_beregnes_uden_indlejrede_loekker(fil, kald):
+    """Øvelsen på en kopi af prod: med planlæggerens egen plan tog dækningen 27-95 s af prods 120 s. Indstillingen skal stå i transaktionen, før kaldet."""
+    sql = "\n".join(l for l in (rc.HER / fil).read_text(encoding="utf-8").splitlines() if not l.startswith("--"))
+    assert sql.index("BEGIN") < sql.index("SET LOCAL enable_nestloop = off;") < sql.index("FROM public." + kald if "daekning(" in kald else "SELECT public." + kald)

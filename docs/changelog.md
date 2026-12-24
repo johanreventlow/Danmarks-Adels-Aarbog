@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-24 — Importen af de tre nye slægter kan køres trin for trin (7b)
+
+Intet er ændret i prod, og importen er ikke startet. Læsere og redaktører mærker intet.
+
+- Ét script fører operatøren gennem hele importen i fast rækkefølge. Det sammenligner antal med kopiprøven, stopper ved afvigelse og spørger om ja før hver skrivning.
+  En afbrudt kørsel kan fortsættes, og importen kan fortrydes. Kommandoerne står i [runbooken](runbooks/2026-12-20-7b-l1b-import-ddl.md) §8.7.
+- Importen skrives først skjult. Udgivelsen er en særskilt del med sit eget ja, og de nye personer kan skjules igen med én kommando, også når noget er gået galt.
+- Projektejerens svar gives på én samlet side (»klik-arket«), også om køn. Et forslag, ingen har godkendt, kan ikke bruges i prod.
+- Finder importen ikke det sted i bogen, hvor børnene nævnes, stopper den nu, før hovedgodkendelsen låses.
+
 ## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
 
 Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-historik.md).

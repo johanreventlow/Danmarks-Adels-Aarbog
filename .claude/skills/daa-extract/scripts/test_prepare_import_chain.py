@@ -1022,6 +1022,42 @@ def test_kaede_afviser_forkert_afgoerelses_sha(inputs, tmp_path):
     assert res["fejl"].startswith("KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG")
 
 
+@pytest.mark.parametrize("proeve, brud, kode", [(True, False, "KAEDE_FORSLAG_IKKE_GODKENDT"), (False, True, "KAEDE_SVARKILDE_BRUDT"), (False, False, None)])
+def test_krydstjekkets_svarkilde_proeves_som_l1bs(inputs, tmp_path, proeve, brud, kode):
+    """Siger afgørelsesfilen selv, at svarene er en prøve, bruges den kun på en lokal kopi; en fil uden feltet tages som før."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
+    fil = afg["krydstjek_afgoerelser"]
+    pakke = ric.forsegl_svarpakke(read(fil), proeve=proeve, svarfiler=["5" * 64])
+    if brud:
+        pakke["afgoerelser"][0]["begrundelse"] = "ændret bagefter"
+    write(fil, pakke)
+    afg["krydstjek_afgoerelser_sha"] = hashlib.sha256(fil.read_bytes()).hexdigest()
+    if kode is None:
+        assert _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg)["status"] == "faerdig"
+        return
+    db = S3Runner(options["s3_manifester"])
+    res = _koer(kopi, db, **options, **afg)
+    assert res["status"] == "stoppet" and res["fejl"].startswith(kode), res
+    assert not any(p.endswith("/08.json") for p in db.stier())   # S4 er ikke påbegyndt
+    if proeve:
+        assert _koer(kopi, S3Runner(options["s3_manifester"]), **options, **afg, lokal_kopi=True)["status"] == "faerdig"
+
+
+def test_l1a_pakkens_svarkilde_proeves_foer_noget_koeres(inputs, tmp_path):
+    kopi, _, _, options = _gate(inputs, tmp_path)
+    sti = kopi / read(kopi / ric.ORIGINAL)["pakke"]
+    write(sti, ric.forsegl_svarpakke(read(sti), proeve=True, svarfiler=["5" * 64]))
+    _pin_igen(kopi)
+    options["fase2_sha"] = basis_sha(kopi, ric.FASE2_GRUNDLAG)
+    db = S3Runner(options["s3_manifester"])
+    with pytest.raises(ric.KaedeFejl, match="KAEDE_FORSLAG_IKKE_GODKENDT"):
+        _koer(kopi, db, **options)
+    assert db.stier() == []
+
+
 def test_dobbelt_afgoerelse_afvises(inputs, tmp_path):
     """To afgørelser for samme record (her med forskellig art) afvises: ellers afgjorde rækkefølgen udfaldet."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -157,6 +158,16 @@ def test_listen_og_importen_skal_have_samme_noegler():
     for alle in ({*tk.TEKSTER, "I-99"}, {*tk.TEKSTER} - {"I-4"}, {"I-1"}):   # en anden udgaves eller en ældre læsnings liste
         with pytest.raises(bv.VaernFejl, match="PASSER_IKKE_TIL_IMPORTEN"):
             _kilder(["I-1"], alle)
+
+
+def test_koenskortet_viser_ikke_en_skjult_posts_titler():
+    element = tk._koen_element(P + "I-1", "Ridder", "Fru")
+    aaben, skjult = _kilder(), _kilder(["I-1"])
+    for k in (aaben, skjult):
+        k["koen"] = [copy.deepcopy(element)]
+    a, s = (tk.spm(tk.ark(k), "koen", persona_key=P + "I-1")[0] for k in (aaben, skjult))
+    assert "Ridder" in json.dumps(a, ensure_ascii=False) and not re.search("Ridder|Fru", json.dumps(s, ensure_ascii=False))
+    assert a["input_sha256"] == s["input_sha256"]
 
 
 def test_et_skjult_navn_giver_samme_svar_paa_navnereglen():

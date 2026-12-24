@@ -142,6 +142,7 @@ def main() -> None:
     assert psql(familie, *ramme, "-v", "navnepar=" + json.dumps(par)) == psql(familie, *ramme, "-v", "navnepar=" + json.dumps(par)), "ikke deterministisk"
     fam = {(e["grundlag"]["record_key"], e["grundlag"]["ordinal"]): e for e in med["elementer"] if e["dependency_class"] == "family_create"}
     foer = {(e["grundlag"]["record_key"], e["grundlag"]["ordinal"]): e for e in uden["elementer"] if e["dependency_class"] == "family_create"}
+    s8 = [e["grundlag"] for e in foer.values() if e["grundlag"]["boerneklausul"]]
     for ordinal in (0, 1):
         born = {b["record_key"]: b for b in fam[(noegle("fm-a"), ordinal)]["grundlag"]["born"]}
         assert born[noegle("fm-c4")] == {**born[noegle("fm-c4")], "kun_navnepar": True, "par_godkendt": False, "par_klausuler": [],
@@ -309,6 +310,15 @@ def main() -> None:
     assert json.loads(psql(kontrol, "-v", f"import_id={importer['accept']}", "-v", "navnepar=" + json.dumps(gyldig)))["ukendte"] == \
         sorted({noegle("fm-c4"), noegle("fm-a")})
     print("OK navnepar_kontrol")
+    # boerneklausul_kontrol.sql: S8's eget opslag, før godkendelsen fryses. De familier, serveren har skrevet, har deres klausul; ellers siges grunden.
+    kontrol = str(SCRIPTS / "boerneklausul_kontrol.sql")
+    en = {g["record_key"]: {"record_key": g["record_key"], "persona_key": g["foraelder_persona_key"], **g["boerneklausul"]} for g in s8}
+    fejl = lambda *k: {x["record_key"]: x["grund"] for x in json.loads(psql(kontrol, "-v", f"import_id={kaede}", "-v", "klausuler=" + json.dumps(k)))["fejl"]}  # noqa: E731
+    a = en[noegle("fm-a")]
+    assert fejl(*en.values()) == {} and fejl() == {}
+    fremmed = {**a, "persona_key": s8[0]["born"][0]["persona_key"]}
+    assert fejl({**a, "char_to": 100000}) == {a["record_key"]: "ukendt"} and fejl(fremmed) == fejl({**a, "occurrence_key": "findes-ikke"}) == {a["record_key"]: "fremmed"}
+    print("OK boerneklausul_kontrol", len(en))
     # fakta-formens ekstra nøgler er validerede ovenfor; en tom import giver tomme lister, ikke fejl
     tom = json.loads(psql(str(SCRIPTS / "udvaelg_accept.sql"), "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))
     assert tom["elementer"] == []

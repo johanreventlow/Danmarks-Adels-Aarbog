@@ -181,13 +181,15 @@ function flet(x, y) {
   for (const i of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) ud[i] = !har(x, i) ? y[i] : !har(y, i) ? x[i] : foer(x[i], y[i]) ? y[i] : x[i];
   return ud;
 }
+// Som _tjek_svar i kort_ark.py: feltet afgør det, også når det er tomt.
+const erForslag = (x) => Object.prototype.hasOwnProperty.call(x, "afsender");
 // Det, arket åbnes med: svarene fra de tidligere ark og gravstenene efter dem, han har slettet.
 const start = (t) => t ? { svar: { ...t.svar, ...t.fjernet }, bekraeftelser: { ...t.bekraeftelser, ...t.fjernede_bekraeftelser }, samlet: {} } : { svar: {}, bekraeftelser: {}, samlet: {} };
 /*SLUT*/
 const { ark: ARK, sha: SHA, svar_skema: SKEMA } = JSON.parse(document.getElementById("data").textContent);
 const LAGER = "kort-ark:" + SHA;
 const ALLE = ARK.kort.flatMap((k) => k.spoergsmaal);
-const NAVN = { identitet: "Samme person / opret", doedsgrundlag: "Er personen død?", slaegt: "Slægt", navnepar: "Barn og forælder", hovedpost: "Tekst om slægten", klausul: "Ægteskab uden navn" };
+const NAVN = { identitet: "Samme person / opret", doedsgrundlag: "Er personen død?", slaegt: "Slægt", navnepar: "Barn og forælder", hovedpost: "Tekst om slægten", klausul: "Ægteskab uden navn", koen: "Køn" };
 const SPM = Object.fromEntries(ALLE.map((q) => [q.id, q])), GRUPPER = Object.fromEntries(ARK.grupper.map((g) => [g.id, g])), TIDL = ARK.tidligere;
 const TOM = { svar: {}, bekraeftelser: {}, samlet: {} };
 let S = TOM, gemt = true, u;
@@ -387,7 +389,7 @@ document.getElementById("fil").addEventListener("change", async (e) => {
   try {
     const x = JSON.parse(await e.target.files[0].text());
     if (x.skema !== SKEMA || x.opdigtet !== ARK.opdigtet) { b.textContent = "Filen er ikke en svarfil til den her slags ark, så intet er ændret."; return; }
-    if (x.afsender) { b.textContent = "Filen er et forslag fra en anden, så svarene bliver ikke lagt ind som dine egne. Intet er ændret."; return; }
+    if (erForslag(x)) { b.textContent = "Filen er et forslag fra en anden, så svarene bliver ikke lagt ind som dine egne. Intet er ændret."; return; }
     // Filen må gerne komme fra et andet ark: kun svar på kort, der er helt de samme, tages med. Intet nyere svar her bliver erstattet.
     const ind = { svar: ryd(x.svar, svarOk), bekraeftelser: ryd(x.bekraeftelser, bekrOk), samlet: {} }, foer = S.svar;
     const ubrugt = Object.entries(x.svar).filter(([i, y]) => y && y.valg !== null && !ind.svar[i]).length;
