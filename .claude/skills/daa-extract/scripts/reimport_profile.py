@@ -111,7 +111,9 @@ RENDITION_METADATA_OPTIONAL_KEYS = {"pages", "tekstaar_regel", "rygrad", "relati
 #: En korrekturlæst OCR-tekst (`ocr_text`): kontrolsummen af den korrekturlæste fil og siderne, i stedet for PDF-felterne.
 #: 1939's ældre profiler har kun `edition` og er uændrede.
 OCR_METADATA_KEYS = {"edition", "kilde_sha256", "pages"}
-OCR_METADATA_OPTIONAL_KEYS = {"tekstaar_regel", "rygrad", "relation_profile"}
+#: `flok_form` og `flok_rettelser_sha256`: stamtavlens opstilling og filen med rettelser til opdelingen; uden dem er den klassisk.
+FLOK_METADATA_KEYS = {"flok_form", "flok_rettelser_sha256"}
+OCR_METADATA_OPTIONAL_KEYS = {"tekstaar_regel", "rygrad", "relation_profile"} | FLOK_METADATA_KEYS
 #: `rygrad` (7b L1b Task 20d, kun i rygradsprofilen): klyngetærskler, relationsprofil og regelversioner. Står i
 #: rendition_metadata, fordi writer_config er et lukket nøglesæt i SQL; profile_sha256 er hashen af HELE writer_config
 #: (også rendition_metadata), så hver værdi er bundet af profil-sha'en. Tærsklerne er decimaltekst, fordi den kanoniske
@@ -280,7 +282,7 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bo
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     metadata = config["rendition_metadata"]
     if not isinstance(metadata, dict) \
-            or not set(metadata) <= RENDITION_METADATA_KEYS | RENDITION_METADATA_OPTIONAL_KEYS | OCR_METADATA_KEYS \
+            or not set(metadata) <= RENDITION_METADATA_KEYS | RENDITION_METADATA_OPTIONAL_KEYS | OCR_METADATA_KEYS | FLOK_METADATA_KEYS \
             or not _text(metadata.get("edition")):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     if "pages" in metadata and not _page_list(metadata["pages"]):
@@ -311,7 +313,9 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bo
             _fail("PROFILE_PDF_SHA256_MISMATCH")
     elif config["rendition_kind"] == "ocr_text" and "kilde_sha256" in metadata:
         if set(metadata) - OCR_METADATA_OPTIONAL_KEYS != OCR_METADATA_KEYS \
-                or not isinstance(metadata["kilde_sha256"], str) or not HASH_RE.match(metadata["kilde_sha256"]):
+                or not isinstance(metadata["kilde_sha256"], str) or not HASH_RE.match(metadata["kilde_sha256"]) \
+                or not _text(metadata.get("flok_form", "klassisk")) \
+                or not HASH_RE.match(str(metadata.get("flok_rettelser_sha256", "0" * 64))):
             _fail("PROFILE_WRITER_CONFIG_INVALID")
     elif set(metadata) != {"edition"}:
         _fail("PROFILE_WRITER_CONFIG_INVALID")

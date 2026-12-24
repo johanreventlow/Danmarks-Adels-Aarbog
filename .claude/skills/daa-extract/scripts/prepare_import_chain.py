@@ -42,6 +42,7 @@ from private_io import write_private_new
 import reimport_profile as rp
 import run_import_chain as ric
 import segment
+import segment_flok
 from afgoerelsespakke import PakkeFejl, SCHEMA_VERSION, input_sha256, package_sha256, validate_package
 
 
@@ -53,9 +54,8 @@ SLOTS = {
     "header": ("header_evidence", 1),
     "placering": ("record_placement", 1),
 }
-#: Klausulreglerne til Claude-profilernes klassiske opstilling.
+#: Den opstilling, flokformen kræver af en Claude-profil.
 KLASSISK_LAYOUT = "klassisk_stamtavle"
-KLASSISKE_KLAUSULREGLER = evidence_extract.REFERENCES / "klausulregler-klassisk.json"
 PERSON = sem.KATEGORI_PERSON_POST
 SLAEGT = sem.KATEGORI_SLAEGT_TEKST
 S3_PROFILER = ric.S3_PROFILER
@@ -259,13 +259,11 @@ def clause_elements(profile, operations, text, rules):
 
 
 def clause_rules(profile_id):
-    """Klausulreglerne: fra ekstraktionsprofilen, eller fra den klassiske regelfil, når profilen er en af Claude-profilerne."""
+    """Klausulreglerne: fra ekstraktionsprofilen, eller fra den regelfil, en Claude-profil peger på."""
     if profile_id not in json.loads(claude_profil.PROFILER.read_text(encoding="utf-8"))["profiles"]:
         return evidence_extract.load_profile(profile_id).get("clause_rules")
     require(claude_profil.load_profile(profile_id)["layout"] == KLASSISK_LAYOUT, "FORBEREDELSE_KLAUSULREGLER_MANGLER")
-    rules = read_json(KLASSISKE_KLAUSULREGLER, "FORBEREDELSE_KLAUSULREGLER_MANGLER").get("clause_rules")
-    evidence_extract.validate_clause_rules(rules)
-    return rules
+    return claude_profil.klausulregler(claude_profil.load_profile(profile_id))
 
 
 def _build_preview_flok(groups, args):
@@ -283,12 +281,19 @@ def _build_preview_flok(groups, args):
             and all(p["writer_config"][key] == config[key] for p in non_structure
                     for key in ("rendition_key", "rendition_kind", "rendition_metadata")), "FORBEREDELSE_RENDITION_AFVIGER")
     raw = args.verificeret.read_bytes()
-    require(config["rendition_metadata"].get("kilde_sha256") == sha(raw), "FORBEREDELSE_KILDETEKST_AFVIGER")
+    metadata = config["rendition_metadata"]
+    require(metadata.get("kilde_sha256") == sha(raw), "FORBEREDELSE_KILDETEKST_AFVIGER")
+    # En glemt form eller rettelsesfil kan give de samme poster med andre forældre, så profilen siger, hvad der hører til.
+    require(metadata.get("flok_form", "klassisk") == (args.flok_form or "klassisk")
+            and metadata.get("flok_rettelser_sha256") == (sha(args.flok_rettelser.read_bytes()) if args.flok_rettelser else None),
+            "FORBEREDELSE_OPSTILLING_AFVIGER")
     verificeret = raw.decode("utf-8")
     indledning = read_json(args.indledning, "FORBEREDELSE_INDLEDNING_UGYLDIG")["poster"] if args.indledning else []
     behold = kildetekst_af_ocr.laes_orddeling(args.saml_orddeling)
     kode = header["header_profile"]["slaegtskode"]
-    resultat = flok_s1.s1_poster(verificeret, indledning, slaegtskode=kode, behold_bindestreg=behold)
+    opstilling = {"form": args.flok_form or "klassisk",
+                  "rettelser": read_json(args.flok_rettelser, "FORBEREDELSE_RETTELSER_UGYLDIG") if args.flok_rettelser else None}
+    resultat = flok_s1.s1_poster(verificeret, indledning, slaegtskode=kode, behold_bindestreg=behold, **opstilling)
     text = resultat["kildetekst"]
     require(text.encode("utf-8") == data, "FORBEREDELSE_KILDETEKST_AFVIGER")
     for profile in source.values():
@@ -296,9 +301,9 @@ def _build_preview_flok(groups, args):
     s1_person = sem.build_manifest(source[PERSON], data, resultat["poster"])
     require(not flok_s1.sideafvigelser(s1_person, text), "SOURCE_EVIDENCE_PAGE_MISMATCH")
     s1_slaegt = sem.build_manifest(source[SLAEGT], data, [], slaegt_tekster=[
-        flok_s1.slaegtstekst(text, structure["struktur"]["slaegt"]["slug"])])
+        flok_s1.slaegtstekst(text, structure["struktur"]["slaegt"]["slug"], stamtavle_fra=resultat.get("stamtavle_fra"))])
     preview_s4 = flok_s4.build_preview(verificeret=verificeret, indledning=indledning, slaegtskode=kode, behold_bindestreg=behold,
-                                       source_evidence_manifest=s1_person, header_profile=header, structure_profiles=[structure])
+                                       source_evidence_manifest=s1_person, header_profile=header, structure_profiles=[structure], **opstilling)
     return _collect_elements(groups, clause, s1_person, s1_slaegt, text, preview_s4, args)
 
 
@@ -441,7 +446,7 @@ def build_files(preview, pkg, raw_profiles, profiles, import_id, *, bound, haand
 
 
 def flok_inputs(args):
-    return args.verificeret, args.indledning, args.saml_orddeling
+    return args.verificeret, args.indledning, args.saml_orddeling, args.flok_form, args.flok_rettelser
 
 
 def prepare(args):
@@ -542,6 +547,8 @@ def main(argv=None):
     parser.add_argument("--verificeret", type=Path, help="Flokformen: den korrekturlæste tekst (i stedet for sider og slægtstekster)")
     parser.add_argument("--indledning", type=Path, help="Flokformen: poster fra indledningen")
     parser.add_argument("--saml-orddeling", type=Path, help="Flokformen: orddelingsvalget, kildeteksten er lavet med")
+    parser.add_argument("--flok-form", choices=sorted(segment_flok.FORMER), help="Flokformen: stamtavlens opstilling (standard: klassisk)")
+    parser.add_argument("--flok-rettelser", type=Path, help="Flokformen: rettelser til opdelingen (samme fil som segment_flok --rettelser)")
     parser.add_argument("--fortolkningsprofil", default="daa-2018-20-r2-v1", help="Profil-id for klausulreglerne")
     parser.add_argument("--import-id")
     parser.add_argument("--import-key")

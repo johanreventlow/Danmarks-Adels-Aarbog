@@ -8,23 +8,23 @@ import re
 import pytest
 
 import build_clause_ledger
-import evidence_extract
+import claude_profil
 import flok_s1
 import kildetekst_af_ocr as ko
 import reimport_profile as rp
 import run_import_chain as ric
 import segment_flok
 from flok_s4 import overskrifter
-from test_flok_s4 import AELDRE, LED
+from test_flok_s4 import AELDRE, LED, RETTELSER_FORTL, TEKST_FORTL
 from test_prepare_import_chain import IMPORT_ID, basis_sha, l1b_profiler, mention_export, read, resume, run_chain, write
 
 KLASSISK = "daa-1948-klassisk-v1"
 KLASSER = [("persona", "record_persona_create"), ("header", "header_evidence"), ("placering", "record_placement")]
 
 
-def flok_filer(m, *, tekst=AELDRE, indledning=LED, behold=()):
+def flok_filer(m, *, tekst=AELDRE, indledning=LED, behold=(), form="klassisk", rettelser=None, claude=KLASSISK):
     """Inputfiler og profiler for en flok-stamtavle.  Returnerer (argumenter uden --ud-mappe, filer pr. slot)."""
-    r = flok_s1.s1_poster(tekst, list(indledning), slaegtskode="PX", behold_bindestreg=list(behold))
+    r = flok_s1.s1_poster(tekst, list(indledning), slaegtskode="PX", behold_bindestreg=list(behold), form=form, rettelser=rettelser)
     kildetekst, sha = r["kildetekst"], r["kildetekst_sha256"]
     (m / "verificeret.txt").write_text(tekst, encoding="utf-8")
     (m / "rendition.txt").write_text(kildetekst, encoding="utf-8")
@@ -35,8 +35,12 @@ def flok_filer(m, *, tekst=AELDRE, indledning=LED, behold=()):
     cfg = {"citation_label_template": "side {page_from}", "extractor_version": "px", "observation_extraction_method": "px",
            "rendition_key": "px-tekst", "rendition_kind": "ocr_text", "run_key_prefix": "px:", "schema_version": "px",
            "rendition_metadata": {"edition": "px", "kilde_sha256": hashlib.sha256(tekst.encode()).hexdigest(), "pages": sider}}
+    if form != "klassisk":
+        cfg["rendition_metadata"]["flok_form"] = form
+    if rettelser:
+        cfg["rendition_metadata"]["flok_rettelser_sha256"] = hashlib.sha256(write(m / "rettelser.json", rettelser).read_bytes()).hexdigest()
     base = {"source_id": 77, "profile_version": "px-v1"}
-    regler = read(evidence_extract.REFERENCES / "klausulregler-klassisk.json")["clause_rules"]["version"]
+    regler = claude_profil.klausulregler(claude_profil.load_profile(claude))["version"]
     filer = {}
 
     def add(slot, navn, **felter):
@@ -58,15 +62,17 @@ def flok_filer(m, *, tekst=AELDRE, indledning=LED, behold=()):
         add("forslag", f"forslag-{kind}", edition="px", operation="interpretation_proposal",
             writer_config={**w, "schema_version": "interpretation-proposal-manifest-v1"})
     antal = {"record_persona_create": n, "header_evidence": None, "record_placement": n}
-    alle = sorted([*indledning, *segment_flok.segmenter(tekst)["poster"]], key=lambda p: p["linjenumre"])
-    antal["header_evidence"] = len(overskrifter(tekst, ko.omform(tekst, behold_bindestreg=list(behold), poster=alle))) + bool(indledning)
+    alle = sorted([*indledning, *segment_flok.segmenter(tekst, form, rettelser)["poster"]], key=lambda p: p["linjenumre"])
+    antal["header_evidence"] = len(overskrifter(tekst, ko.omform(tekst, behold_bindestreg=list(behold), poster=alle), form)) + bool(indledning)
     for slot, cls in KLASSER:
         ekstra = {"header_profile": {"grammar": "flok", "entry_codes": koder, "run_key": "px-h", "slaegtskode": "PX"}} if slot == "header" else {}
         w = {**cfg, "helpost_observation_kind": "person_post", "persona_key_prefix": "px:"} if slot == "persona" else cfg
         add(slot, slot, profile_schema_version=next(s for s, k in ric.bim.PROFILSKEMA_KLASSE.items() if k == cls), raw_text_sha256=sha,
             writer_config=w, expected_counts={cls: antal[cls], "source_evidence": 0, "person_creates": 0}, **ekstra)
     args = ["--rendition", str(m / "rendition.txt"), "--verificeret", str(m / "verificeret.txt"), "--indledning", str(m / "indledning.json"),
-            "--saml-orddeling", str(m / "samlede.json"), "--fortolkningsprofil", KLASSISK, "--import-id", IMPORT_ID, "--import-key", "px",
+            "--saml-orddeling", str(m / "samlede.json"), "--fortolkningsprofil", claude, "--import-id", IMPORT_ID, "--import-key", "px",
+            *(["--flok-form", form] if form != "klassisk" else []),
+            *(["--flok-rettelser", str(m / "rettelser.json")] if rettelser else []),
             *[a for slot, stier in filer.items() for sti in stier for a in (f"--{slot}-profil", str(sti))]]
     return args, filer
 
@@ -91,6 +97,26 @@ def test_hele_forberedelsen(tmp_path, capsys):
     rapport = run_chain(second / "kaede.json", modus="dry-run", runner=lambda _: (0, '{"status":"finalized"}', ""),
                         fase2_sha=basis_sha(second, ric.FASE2_GRUNDLAG))
     assert rapport["status"] == "faerdig" and len(rapport["trin"]) == 8
+
+
+def test_fortloebende_form_med_udgavens_egne_regler(tmp_path, capsys):
+    fortl = {"tekst": TEKST_FORTL, "indledning": (), "form": "fortloebende", "rettelser": RETTELSER_FORTL, "claude": "daa-1929-klassisk-v1"}
+    args, _ = flok_filer(tmp_path, **fortl)
+    assert koer(args, tmp_path / "ud") == 0, capsys.readouterr().err
+    preview = read(tmp_path / "ud" / "preview.json")
+    antal = Counter(e["dependency_class"] for e in preview["elementer"])
+    assert antal["record_placement"] == antal["record_persona_create"] == 12 and antal["source_evidence"] == antal["clause_evidence"] == 13
+    for flag in ("--flok-form", "--flok-rettelser"):
+        i = args.index(flag)
+        capsys.readouterr()
+        assert koer(args[:i] + args[i + 2:], tmp_path / "ud2") == 2
+        assert capsys.readouterr().err.strip() == "FORBEREDELSE_OPSTILLING_AFVIGER" and not (tmp_path / "ud2").exists()
+
+
+def test_udgavens_regler_skal_passe_til_klausulprofilen(tmp_path, capsys):
+    args, _ = flok_filer(tmp_path)
+    args[args.index(KLASSISK)] = "daa-1929-klassisk-v1"
+    assert koer(args, tmp_path / "ud") == 2 and capsys.readouterr().err.strip() and not (tmp_path / "ud").exists()
 
 
 def aendr(sti, f):
