@@ -1,1 +1,38 @@
-[]
+[
+ {
+  "fil": "db-verify.sql",
+  "gammel": "'reversal','source_evidence','source_text_revision','spouse_create','spouse_name','structure_create'];\n  v_ops text[];",
+  "ny": "'reversal','samme_som','source_evidence','source_text_revision','spouse_create','spouse_name','structure_create'];\n  v_ops text[];",
+  "hvorfor": "operationslisten kender samme_som (D8)"
+ },
+ {
+  "fil": "db-verify.sql",
+  "gammel": "    'public.red_apply_reimport_import_reverse(uuid,text,jsonb)'::regprocedure,\n",
+  "ny": "    'public.red_apply_reimport_import_reverse(uuid,text,jsonb)'::regprocedure,\n    'public.red_apply_reimport_samme_som(uuid,text,jsonb)'::regprocedure,\n",
+  "hvorfor": "listen over redaktørens funktioner (D8)"
+ },
+ {
+  "fil": "tests/sql/test-import-evidens.sql",
+  "gammel": "'relation_disposition','relation_person_create','relation_persona','reversal','source_evidence',\n                      'source_text_revision'",
+  "ny": "'relation_disposition','relation_person_create','relation_persona','reversal','samme_som','source_evidence',\n                      'source_text_revision'",
+  "hvorfor": "testens egen kopi af operationslisten (D8)"
+ },
+ {
+  "fil": ".claude/skills/daa-extract/scripts/rygrad_analyse.sql",
+  "gammel": "private.creation_import private.creation_import_disposition ",
+  "ny": "private.creation_import private.creation_import_batch private.creation_import_disposition ",
+  "hvorfor": "dækningen læser importens batches (D8)"
+ },
+ {
+  "fil": ".claude/skills/daa-extract/scripts/rygrad_analyse.sql",
+  "gammel": "private.interpretation_party private.source_mention ",
+  "ny": "private.interpretation_party private.reimport_event private.source_mention ",
+  "hvorfor": "dækningen læser hændelserne (D8)"
+ },
+ {
+  "fil": ".claude/skills/daa-extract/scripts/rygrad_analyse.sql",
+  "gammel": "private.source_record_occurrence', ' ')",
+  "ny": "private.source_record_occurrence public.relation', ' ')",
+  "hvorfor": "dækningen læser forbindelsen (D8)"
+ }
+]

@@ -186,6 +186,7 @@ def main(argv=None) -> int:
     ap.add_argument("--fuld", action="store_true")
     ap.add_argument("--pinliste", action="store_true")
     ap.add_argument("--uden-tillaeg", action="store_true", help="med --fuld: spring driverens kæde over (kræver npm og R)")
+    ap.add_argument("--kun", metavar="REGEX", help="med --fuld: kun de tests, hvis navn passer")
     ap.add_argument("--samtidige", type=int, default=6)
     a = ap.parse_args(argv)
     valgte = a.gruppe or grupper()
@@ -226,7 +227,7 @@ def main(argv=None) -> int:
                 for arg in WRITER:
                     b.psql(f"{tilstand}_1939", *arg)
             roede += [f"følger med passer ikke: {x}" for x in ret_kopi(kopier["efter"], pins)]
-            job = [j for t in ("foer", "efter") for j in fuldt_saet(t, kopier[t])]
+            job = [j for t in ("foer", "efter") for j in fuldt_saet(t, kopier[t]) if re.search(a.kun or "", j[0])]
             print(f"kører {len(job)} tests", flush=True)
             roede += koer_alle(b, job, a.samtidige)
             if not a.uden_tillaeg:
