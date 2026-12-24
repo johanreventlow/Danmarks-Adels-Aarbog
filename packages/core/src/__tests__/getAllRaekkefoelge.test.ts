@@ -1,7 +1,7 @@
 // Vagt om reglen i getAll.ts (#860 R39-08): hvert opslag, der hentes i sider, skal have en ENTYDIG rækkefølge.
 // Ellers kan rækker mangle eller stå to gange, når en tabel passerer 1000 rækker, og intet melder fejl.
 // Læser kildefilerne som tekst (ingen database, intet netværk).
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -70,13 +70,24 @@ function findOpslag(tekst: string, fil: string): Opslag[] {
   return ud;
 }
 
-const opslag = ['web/src', 'mobile/src', ...readdirSync(path.join(ROD, 'packages')).map((p) => `packages/${p}/src`)]
+const kilder = ['web/src', 'mobile/src', ...readdirSync(path.join(ROD, 'packages')).map((p) => `packages/${p}/src`)]
+  .filter((m) => existsSync(path.join(ROD, m)))
   .flatMap((m) => filer(path.join(ROD, m)))
   .filter((f) => !f.endsWith(path.join('core', 'src', 'getAll.ts')))
-  .flatMap((f) => findOpslag(readFileSync(f, 'utf-8'), path.relative(ROD, f)));
+  .map((f) => ({ fil: path.relative(ROD, f), tekst: readFileSync(f, 'utf-8') }));
+const opslag = kilder.flatMap((k) => findOpslag(k.tekst, k.fil));
 
 it('hvert getAll-opslag er sorteret på en entydig nøgle', () => {
   expect(opslag.filter((o) => o.mangler.length).map((o) => `${o.sted} ${o.tabel}: tilføj .order('${o.mangler.join("').order('")}')`)).toEqual([]);
+});
+
+// Former, vagten ikke kan se: egne sideopslag, et andet navn til getAll og sortering af en indlejret tabel.
+it.each([
+  ['.range(<tal>, …): brug getAll', /\.range\(\s*(?:\d|from\b)/],
+  ['getAll under et andet navn', /\bgetAll\s+as\s/],
+  ['.order på en indlejret tabel', /\.order\([^)]*(?:referencedTable|foreignTable)/],
+])('ingen kildefil bruger %s', (_navn, moenster) => {
+  expect(kilder.filter((k) => moenster.test(k.tekst)).map((k) => k.fil)).toEqual([]);
 });
 
 it('vagten ser opslagene i begge apps', () => {
