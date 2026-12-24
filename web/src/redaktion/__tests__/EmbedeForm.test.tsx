@@ -29,7 +29,7 @@ vi.mock('../samletData', async (o) => ({ ...(await o<typeof import('../samletDat
 
 import Redaktion from '../../Redaktion';
 import { slaaOevetilstandTil } from '../../test/oevetilstand';
-import { GAMMEL, NY, model, raekke, relation, samlet } from './fixtur';
+import { GAMMEL, NY, model, raekke, relation, samlet, udskudt } from './fixtur';
 
 const ORG = '900060';
 const embede = (id: number, personId: string, over: Partial<PersonRelation> = {}) => relation(id, personId, {
@@ -42,12 +42,14 @@ const FORVENTET = { rolle: 'amtmand', periode_raw: '1730–47', period_type: nul
 
 const SKRIV = ['red_tilfoej_embede', 'red_ret_embede', 'red_slet_relation'];
 let skriv: (navn: string, args: unknown) => unknown;
+let opslag: () => unknown; // hvad databasen siger, at handlingen har ændret
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   skriv = () => ({ data: 900499, error: null });
+  opslag = () => ({ data: { saet: [], antal: 1 }, error: null });
   mocks.rpc.mockImplementation((navn: string, args: unknown) => rpcSvar((navn === 'red_historik' ? { data: { saet: [], naeste_foer_id: null }, error: null }
-    : SKRIV.includes(navn) ? skriv(navn, args) : { data: null, error: null }) as never));
+    : navn === 'red_min_handling' ? opslag() : SKRIV.includes(navn) ? skriv(navn, args) : { data: null, error: null }) as never));
   mocks.currentSession.mockResolvedValue({ email: 'red@example.dk', role: 'redaktion', userId: 'u1' });
   mocks.loadModel.mockImplementation(async (o?: { collapse?: boolean }) => (o?.collapse === false ? null : model()));
   mocks.hentSamlet.mockResolvedValue(data(embede(900401, NY)));
@@ -70,6 +72,9 @@ const gem = () => panel().getByRole('button', { name: 'Gem' });
 const klar = () => gem().getAttribute('aria-disabled') === 'false';
 const gemNu = () => act(async () => { fireEvent.click(gem()); });
 const kvittering = () => document.querySelector('[data-kvittering]')?.textContent ?? '';
+// Hovedteksten i den region, skærmlæseren læser op.
+const hovedtekst = () => within(document.querySelector<HTMLElement>('[data-kvittering][role=status]')!).getByTestId('kvittering-tekst').textContent;
+const I_FORVEJEN = 'Embedet stod der i forvejen med samme kilde. Intet er ændret.';
 
 async function side() {
   render(<Redaktion />);
@@ -187,8 +192,42 @@ describe('tilføj et embede', () => {
     await udfyld();
     expect(panel().getByText(/Embedet står allerede på personen/)).toBeTruthy();
     await gemNu();
-    expect(kvittering()).toContain('Embedet stod der i forvejen med samme kilde, så intet er ændret');
+    expect(hovedtekst()).toBe(I_FORVEJEN);
+    expect(kvittering()).not.toContain('Embede tilføjet');
     expect(kvittering()).not.toContain('Læserne ser');
+  });
+  test('to faner: embedet er tilføjet i en anden fane, så listen her kender det ikke; databasens nul ændringer afgør det', async () => {
+    opslag = () => ({ data: { saet: [], antal: 0 }, error: null });
+    await aabnTilfoej();
+    await udfyld();
+    expect(panel().queryByText(/Embedet står allerede på personen/)).toBeNull();
+    await gemNu();
+    await waitFor(() => expect(hovedtekst()).toBe(I_FORVEJEN));
+    expect(kvittering()).not.toContain('Embede tilføjet');
+    expect(kald('red_min_handling')).toHaveLength(1); // det opslag, kvitteringen laver i forvejen
+  });
+  test('fejler opslaget, påstås det ikke, at intet er ændret', async () => {
+    opslag = () => ({ data: null, error: { message: 'opdigtet fejl' } });
+    await aabnTilfoej();
+    await udfyld();
+    await gemNu();
+    await waitFor(() => expect(kald('red_min_handling').length).toBeGreaterThan(0));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(hovedtekst()).toBe('Embede tilføjet');
+  });
+  test('et sent svar fra opslaget rører ikke næste skrivnings kvittering', async () => {
+    const sent = udskudt();
+    const svarene = [sent.loefte, { data: { saet: [], antal: 1 }, error: null }];
+    opslag = () => svarene.shift();
+    await aabnTilfoej();
+    await udfyld();
+    await gemNu();
+    await waitFor(() => expect(lukket()).toBe(true));
+    await act(async () => { fireEvent.click(sektion().getByRole('button', { name: /^Ret amtmand/ })); });
+    saet('Rolle', 'stiftamtmand');
+    await gemNu();
+    await act(async () => { sent.loes({ data: { saet: [], antal: 0 }, error: null }); });
+    expect(hovedtekst()).toBe('Embede rettet');
   });
 });
 
@@ -331,6 +370,27 @@ describe('øvetilstand, ugemt tekst og den gamle skærm', () => {
     expect(felt('Rolle').value).toBe('ridder');
     expect(kvittering()).not.toContain('Læserne ser');
   });
+  test('øvetilstand, »Ret«: intet kald, og formularen bliver stående', async () => {
+    await aabnRet();
+    await slaaOevetilstandTil();
+    saet('Rolle', 'stiftamtmand');
+    await gemNu();
+    expect(hovedtekst()).toBe('Øvetilstand: ville rette et embede. Intet er gemt.');
+    expect(skrevne()).toEqual([]);
+    expect(felt('Rolle').value).toBe('stiftamtmand');
+    expect(kvittering()).not.toContain('Læserne ser');
+  });
+  test('øvetilstand, »Fjern«: intet kald, og embedet står der stadig', async () => {
+    mocks.hentSamlet.mockResolvedValue(data(embede(900401, NY, { oprindelse: 'redaktion' })));
+    await side();
+    await slaaOevetilstandTil();
+    fireEvent.click(sektion().getByRole('button', { name: /^Fjern amtmand/ }));
+    const d = within(await screen.findByRole('dialog', { name: 'Fjern embedet?' }));
+    await act(async () => { fireEvent.click(d.getByRole('button', { name: 'Fjern embedet' })); });
+    expect(hovedtekst()).toMatch(/^Øvetilstand: .*Intet er gemt\.$/);
+    expect(skrevne()).toEqual([]);
+    expect(sektion().getByText('amtmand · Eksempelamt')).toBeTruthy();
+  });
   test('ugemt_advarsel: at lukke eller skifte linje spørger først', async () => {
     await aabnRet();
     saet('Rolle', 'stiftamtmand');
@@ -353,6 +413,18 @@ describe('øvetilstand, ugemt tekst og den gamle skærm', () => {
     expect(kald('red_tilfoej_embede')).toEqual([expect.objectContaining({ p_person_id: Number(GAMMEL), p_organisation_id: 900061, p_citat: 'Ridder 1745' })]);
     expect(kald('red_tilfoej_relation')).toEqual([]);
     await waitFor(() => expect(lukket()).toBe(true));
+  });
+  test('den gamle skærm: står embedet der i forvejen, siger kvitteringens hovedtekst det', async () => {
+    mocks.fetchPersonRelationer.mockResolvedValue([embede(900401, GAMMEL)]);
+    skriv = () => ({ data: 900401, error: null });
+    window.history.pushState(null, '', `/redaktion/person/${GAMMEL}`);
+    render(<Redaktion />);
+    const knap = await screen.findByText('+ Tilføj hverv');
+    await act(async () => { fireEvent.click(knap); });
+    await udfyld();
+    await gemNu();
+    expect(hovedtekst()).toBe(I_FORVEJEN);
+    expect(kvittering()).not.toContain('Embede tilføjet');
   });
   test('et medlem får ikke »+ Tilføj hverv«: der er intet kildeløst forslag at sende', async () => {
     mocks.currentSession.mockResolvedValue({ email: 'medlem@example.dk', role: 'medlem', userId: 'u2' });

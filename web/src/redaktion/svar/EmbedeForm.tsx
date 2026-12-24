@@ -32,6 +32,7 @@ export function embedeNavn(organisation: string, e: Embede): string {
 /** Slog navneopslaget fejl, står der databasens id: det hører ikke til på siden. */
 export const organisationsNavn = (r: PersonRelation) => (r.navn === `#${r.objektId}` ? '' : r.navn);
 
+const I_FORVEJEN = 'Embedet stod der i forvejen med samme kilde. Intet er ændret.';
 export const UDEN_KILDE = 'Embedet har ingen kilde og kan ikke rettes. Fjern det, og tilføj det igen med kilde.';
 /** Grunden, når embedet ikke kan rettes; ellers null. */
 export function embedeLukket(r: PersonRelation): string | null {
@@ -127,8 +128,12 @@ export function TilfoejEmbede({ kontrakt, personId, noegle, udgave, findes, laes
         payload: { organisationId: org.id, rolle: v.rolle, periodeRaw: v.periode, naevntSom: v.naevnt, sourceId: kilde.sourceId, sideTrykt: kilde.sideTrykt, citat } }, 'Tilføj embede');
       if (!gemt || gemt.dryRun) return; // fejlen er vist af arbejdsbordet; i øvetilstand er intet gemt
       // Samme embede med samme kilde: databasen svarer med den række, der var der.
-      if (gemt.svar != null && findes.some((r) => String(r.relationId) === String(gemt.svar))) gemt.suppler('Embedet stod der i forvejen med samme kilde, så intet er ændret');
-      else if (laeserne) gemt.suppler(laeserne(vist));
+      if (gemt.svar != null && findes.some((r) => String(r.relationId) === String(gemt.svar))) gemt.erstat(I_FORVEJEN);
+      else {
+        if (laeserne) gemt.suppler(laeserne(vist));
+        // Listen her kan være ældre end databasen (en anden fane). Der ventes ikke på svaret, før formularen lukker.
+        void gemt.antalSaet.then((antal) => { if (antal === 0) gemt.erstat(I_FORVEJEN); });
+      }
       await g.luk(noegle, onGemt);
     }, (e) => {
       const tekst = oversaetFejl(besked(e)); // kernens sætning, også for KILDE_-fejl

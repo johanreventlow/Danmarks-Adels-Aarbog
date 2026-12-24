@@ -678,19 +678,21 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Slår op, hvad handlingen faktisk gemte. Kvitteringen står allerede: fejler eller hænger opslaget, bliver den, som den er.
   // Uden post er der ingen historik at gå til, og »Fortryd« er den eneste vej tilbage: så prøves der igen, først af sig selv
   // og derefter med »Prøv igen«.
-  const slaaOp = useCallback(async (nr: number, noegle: string, udenPost: boolean, forsoeg = udenPost ? 2 : 1) => {
+  // Svarer med antallet af ændringssæt; null = ukendt, aldrig »intet ændret«.
+  const slaaOp = useCallback(async (nr: number, noegle: string, udenPost: boolean, forsoeg = udenPost ? 2 : 1): Promise<number | null> => {
     const aktuel = () => monteretRef.current && erAktuelRef.current() && kvitteringNr.current === nr;
     for (let i = 0; i < forsoeg; i++) {
       try {
         const { saet, antal } = await hentMinHandling(noegle);
         if (aktuel()) setKvittering((k) => k && { ...k, saet: antal === 1 ? saet[0] : undefined, opslagFejlet: undefined });
-        return;
+        return antal;
       } catch (e) {
         console.warn('[redaktion] opslag af den gemte ændring fejlede:', e);
-        if (!aktuel()) return;
+        if (!aktuel()) return null;
       }
     }
     if (udenPost) setKvittering((k) => k && { ...k, opslagFejlet: { noegle, henter: false } });
+    return null;
   }, []);
   const proevOpslagIgen = (noegle: string) => {
     setKvittering((k) => k && { ...k, opslagFejlet: { noegle, henter: true } });
@@ -714,10 +716,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const post = gemtAfRedaktionen ? kvitteringsPost(change, res.result, opts.sted) : undefined;
     const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts.linjer, vis: gemtAfRedaktionen ? opts.vis : undefined, post });
     // En fortrydelse kan ikke selv fortrydes.
-    if (gemtAfRedaktionen && !opts.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering') {
-      void slaaOp(nr, res.noegle, !post);
-    }
-    return nr;
+    const slaasOp = gemtAfRedaktionen && !opts.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering';
+    return { nr, antalSaet: slaasOp ? slaaOp(nr, res.noegle!, !post) : Promise.resolve(null) };
   }, [session.role, saetKvittering, slaaOp]);
 
   const role = session?.role;
@@ -1525,7 +1525,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
   // --- Skrivning ---
   const run = useCallback(async (change: Change, titel: string,
-    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (nr: number) => void; onKonflikt?: (tekst: string) => boolean }) => {
+    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean; post?: KvitteringPost; onKvittering?: (k: { nr: number; antalSaet: Promise<number | null> }) => void; onKonflikt?: (tekst: string) => boolean }) => {
     // post: den række, der skrives til, når den ikke er den åbne (den samlede side, #552).
     // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
     const medKvittering = options?.kvittering !== false;
@@ -1542,8 +1542,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         return { dryRun: false as const, direkte: true, call: planCall(change, role), noegle: e.noegle, result: undefined, svarTabt: true as const };
       });
       if (medKvittering && !svarTabt) {
-        const nr = visSvar(change, res, { sted, samlet: options?.samlet });
-        options?.onKvittering?.(nr);
+        const vist = visSvar(change, res, { sted, samlet: options?.samlet });
+        options?.onKvittering?.(vist);
       }
       // Review 37 R37P11-2 (review-fund): personlisten hentes kun én gang, så privat/levende opdateres her efter en
       // direkte ændring. Ellers viser knapperne den gamle tilstand og tilbyder samme retning igen.
@@ -2213,19 +2213,23 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const visKvalitetsark = entity === 'person' && personVisning === 'kvalitetsark' && role === 'redaktion' && !visSamlet;
 
   // Den samlede side (#552, etape 2) skriver kun herigennem. `nr` = skrivningens egen kvittering; -1 = den fik ingen.
-  const gemtMed = (nr: number, svar?: unknown): Gemt => ({
-    dryRun, svar,
-    suppler: (tekst) => { if (kvitteringNr.current === nr) setKvittering((k) => k && { ...k, linjer: [...(k.linjer ?? []), tekst] }); },
-  });
+  const gemtMed = (nr: number, svar?: unknown, antalSaet: Promise<number | null> = Promise.resolve(null)): Gemt => {
+    const ret = (ny: (k: Kvittering) => Kvittering) => { if (kvitteringNr.current === nr) setKvittering((k) => k && ny(k)); };
+    return { dryRun, svar, antalSaet,
+      suppler: (tekst) => ret((k) => ({ ...k, linjer: [...(k.linjer ?? []), tekst] })),
+      erstat: (tekst) => ret((k) => ({ ...k, tekst })) };
+  };
+  // Et gem fra en formular; `options` er kalderens egne.
+  const gemOgMeld = async (change: Change, titel: string, options: Parameters<typeof run>[2]) => {
+    let vist: { nr: number; antalSaet?: Promise<number | null> } = { nr: -1 };
+    const res = await run(change, titel, { ...options, kastKildeFejl: true, onKvittering: (k) => { vist = k; } });
+    return res && gemtMed(vist.nr, 'result' in res ? res.result : undefined, vist.antalSaet);
+  };
   const samletKontrakt: SamletKontrakt = {
     dryRun, sources, kildelisteFejl, revision: skriveRevision, forladSikkert, fortryd,
-    gem: async (change, titel, valg) => {
-      let nr = -1;
-      const res = await run(change, titel, { refresh: false, kastKildeFejl: true, onKonflikt: valg?.onKonflikt,
-        // Er emnet ikke en person (et sted), gælder formularens række, ellers den åbne person (uden `post`).
-        post: valg?.personId ? { entity: 'person', id: valg.personId } : change.subjektType === 'person' ? { entity: 'person', id: change.subjektId } : undefined, onKvittering: (n) => { nr = n; } });
-      return res && gemtMed(nr, 'result' in res ? res.result : undefined);
-    },
+    gem: (change, titel, valg) => gemOgMeld(change, titel, { refresh: false, onKonflikt: valg?.onKonflikt,
+      // Er emnet ikke en person (et sted), gælder formularens række, ellers den åbne person (uden `post`).
+      post: valg?.personId ? { entity: 'person', id: valg.personId } : change.subjektType === 'person' ? { entity: 'person', id: change.subjektId } : undefined }),
     // Uden om submitChange, som kvalitetsarkets handleKvSave: funktionen er ikke en Change. Fejl går til formularen.
     gemOcrFelt: async (input, tekst) => {
       if (!erAktuelRef.current()) throw new LoggetUdFejl();
@@ -3838,11 +3842,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               {subHeader('Embeder, rang & hverv', () => setEmbedePaa(pid), '+ Tilføj hverv', 0, 'Kræver kilde og bogens ordlyd', role === 'redaktion')}
               {embedePaa === pid && role === 'redaktion' && (
                 <TilfoejEmbede noegle={`embede:nyt:${pid}`} personId={pid} udgave={null} findes={hverv} laeserne={null}
-                  kontrakt={{ sources, kildelisteFejl, dryRun, forladSikkert, gem: async (change, titel) => {
-                    let nr = -1;
-                    const res = await run(change, titel, { kastKildeFejl: true, onKvittering: (n) => { nr = n; } });
-                    return res && gemtMed(nr, 'result' in res ? res.result : undefined);
-                  } }}
+                  kontrakt={{ sources, kildelisteFejl, dryRun, forladSikkert, gem: (change, titel) => gemOgMeld(change, titel, {}) }}
                   onGemt={() => setEmbedePaa(null)} onLuk={() => setEmbedePaa(null)} />
               )}
               {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern embedet?', 'Fjern embedet', r, pid, 'Fjern hverv'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}

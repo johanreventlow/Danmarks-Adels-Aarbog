@@ -34,7 +34,11 @@ export type Gemt = {
   dryRun: boolean;
   /** Ekstra linje på netop denne skrivnings kvittering; gør intet, når den er lukket eller afløst af en nyere. */
   suppler: (tekst: string) => void;
+  /** Erstatter kvitteringens hovedtekst, når den lovede mere, end der skete; samme vagt som `suppler`. */
+  erstat: (tekst: string) => void;
   svar?: unknown; // databasens svar, fx id'et på det nye
+  /** Så mange ændringssæt gav skrivningen: 0 = intet er ændret; null = det vides ikke. Afvises aldrig. */
+  antalSaet: Promise<number | null>;
 };
 
 /** Det, siden låner af arbejdsbordet: skrivning med kvittering, vagten over ugemt tekst og fortrydelse. */
