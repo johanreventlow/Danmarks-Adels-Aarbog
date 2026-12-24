@@ -190,7 +190,7 @@ def test_cli_uden_genkendt_begyndelse_er_en_fejl(tmp_path):
     assert sf.main([str(kilde)]) == 1
 
 
-TEKST_1929 = """#pdfside 20
+TEKST_FORTL = """#pdfside 20
 **Prøveslægten.**
 I. {sp:Ole} til Testgaard, omtalt i indledningen.
 #side 1
@@ -239,11 +239,11 @@ Tredje Slægtled.
 {sp:Lis}, f. 1915.
 #side 4
 """
-RETTELSER_1929 = {"foraeldre": {"II.2.-": "II.1.-.U"}}
+RETTELSER_FORTL = {"foraeldre": {"II.2.-": "II.1.-.U"}}
 
 
-def test_1929_linjer_poster_og_ombrudte_henvisninger():
-    r = sf.segmenter(TEKST_1929, "1929", RETTELSER_1929)
+def test_fortloebende_linjer_poster_og_ombrudte_henvisninger():
+    r = sf.segmenter(TEKST_FORTL, "fortloebende", RETTELSER_FORTL)
     assert r["ulaeste"] == []
     assert [(p["adresse"], p["navn"]) for p in r["poster"]] == [
         ("I.1.-.U", "Ole Prøve"), ("I.2.-.1", "Per"), ("I.2.-.2", "Ib til Prøvegaard"), ("I.2.-.3", "Karen"),
@@ -254,37 +254,37 @@ def test_1929_linjer_poster_og_ombrudte_henvisninger():
     assert r["poster"][5]["tekst"].endswith("optaget i Klostret † 1570.")
 
 
-def test_1929_foraeldre_viderefoerte_og_nummerspring():
-    r = sf.segmenter(TEKST_1929, "1929", RETTELSER_1929)
+def test_fortloebende_foraeldre_viderefoerte_og_nummerspring():
+    r = sf.segmenter(TEKST_FORTL, "fortloebende", RETTELSER_FORTL)
     assert [p["foraelder"] for p in r["poster"]] == [
         None, "I.1.-.U", "I.1.-.U", "I.1.-.U", "I.2.-.1", "I.2.-.1", "I.2.-.3",
         None, "II.1.-.U", "II.1.-.U", "II.1.-.U", "II.2.-.1"]
     assert r["rapport"]["viderefoerte"] == {"I.2.-.2": "II"}
-    assert r["rapport"]["nummerspring"] == [TEKST_1929.splitlines().index("4. ({sp:Bodil}?), levede 1560; blev **1561, 7 Maj,**") + 1]
+    assert r["rapport"]["nummerspring"] == [TEKST_FORTL.splitlines().index("4. ({sp:Bodil}?), levede 1560; blev **1561, 7 Maj,**") + 1]
     assert r["rapport"]["floks_uden_foraelder"] == r["rapport"]["henvisninger_uden_flok"] == []
 
 
-def test_1929_trykfejl_i_en_henvisning_meldes_uden_rettelse():
-    assert sf.segmenter(TEKST_1929, "1929")["rapport"]["floks_uden_foraelder"] == ["II.2.-"]
+def test_fortloebende_trykfejl_i_en_henvisning_meldes_uden_rettelse():
+    assert sf.segmenter(TEKST_FORTL, "fortloebende")["rapport"]["floks_uden_foraelder"] == ["II.2.-"]
 
 
 @pytest.mark.parametrize("rettelser", [{"foraeldre": {"IX.9.-": "II.1.-.U"}}, {"foraeldre": {"II.2.-": "X.1.-.U"}},
                                        {"uden_flok": ["I.1.-.U"]}])
 def test_rettelse_uden_maal_er_en_fejl(rettelser):
     with pytest.raises(ValueError, match="RETTELSE_UDEN_MAAL"):
-        sf.segmenter(TEKST_1929, "1929", rettelser)
+        sf.segmenter(TEKST_FORTL, "fortloebende", rettelser)
 
 
-def test_1929_kraever_at_nummerspring_laases(tmp_path):
+def test_fortloebende_kraever_at_nummerspring_laases(tmp_path):
     kilde, ret, facit = tmp_path / "t.txt", tmp_path / "r.json", tmp_path / "f.json"
-    kilde.write_text(TEKST_1929, encoding="utf-8")
-    ret.write_text(json.dumps(RETTELSER_1929), encoding="utf-8")
-    arg = [str(kilde), "--form", "1929", "--rettelser", str(ret)]
+    kilde.write_text(TEKST_FORTL, encoding="utf-8")
+    ret.write_text(json.dumps(RETTELSER_FORTL), encoding="utf-8")
+    arg = [str(kilde), "--form", "fortloebende", "--rettelser", str(ret)]
     assert sf.main(arg) == 1
-    facit.write_text(json.dumps(sf.segmenter(TEKST_1929, "1929", RETTELSER_1929)["rapport"]), encoding="utf-8")
+    facit.write_text(json.dumps(sf.segmenter(TEKST_FORTL, "fortloebende", RETTELSER_FORTL)["rapport"]), encoding="utf-8")
     assert sf.main([*arg, "--facit", str(facit)]) == 0
 
 
-def test_1929_formen_paavirker_ikke_standarden():
+def test_fortloebende_formen_paavirker_ikke_standarden():
     assert sf.segmenter(TEKST) == sf.segmenter(TEKST, "klassisk")
-    assert sf.segmenter(TEKST_1929)["poster"] == []
+    assert sf.segmenter(TEKST_FORTL)["poster"] == []

@@ -15,7 +15,7 @@ ligner begyndelsen på en ny post (et nummer eller en navnemarkering), kan regle
 `mulige_poststarter` og giver exit 1, til linjerne er læst igennem og låst i `--facit`.  Kendt grænse: ren prosa
 efter den sidste post (fx en kildeliste uden overskrift) ligner postens egen tekst og opdages ikke.
 
-Formen `1929` (`--form 1929`, DAA 1929) har andre overskrifter: linjerne har fortløbende romertal med en
+Formen `fortloebende` (`--form fortloebende`, først brugt til DAA 1929) har andre overskrifter: linjerne har fortløbende romertal med en
 sidehenvisning »(S. nn)« efter titlen, stamrækken begynder ved linje I uden »Stamtavle.«, linjens første person er
 unummereret, titler (»Hr.«, »Greve«) står før navnet, og en person, der føres videre som stamfader for en senere linje,
 står kun med en henvisning (`viderefoert_i`).  Standardformen er uændret.
@@ -62,15 +62,15 @@ AAR = re.compile(r"\b(1\d{3})\b")
 _LIGNER_POST = re.compile(r"^\s*(?:\d{1,3}\s*(?:[.,)—–-]|\{|$)|\{(?:spk?|k):)")
 _KRYDSHENVISNING = re.compile(r"\b[Ss]e (?:videre )?S\. ?\d")
 
-#: Formen 1929: titler før navnet, og numre sat i fed eller kursiv.
+#: Formen `fortloebende`: titler før navnet, og numre sat i fed eller kursiv.
 _TITEL = r"(?:(?:Hr\.|Lensgreve|Greve|Comtesse) )"
 #: Navnet er spatieret; undtagelser er »({sp:Navn}?)«, »[Navn?]«, »En Søn« og en titel med umarkeret fornavn.
-_NAVN_1929 = _TITEL + r"*(?:\(?\{spk?:|\[\w+\?\]|[Ee]n (?:Datter|Søn)\b)|" + _TITEL + r"[A-ZÆØÅ]\w+ \{spk?:"
-_NUMMERERET_1929 = re.compile(r"^(?:\*\*|\{k:)?(\d{1,3})(?: ?\.\}? ?| (?=" + _TITEL + r"))(?=(?:\*\*)?(?:\{k:)?(?:" + _NAVN_1929 + r")|\*\*)")
-_NAVN_FOERST_1929 = re.compile(r"^(?:\*\*)?(?:" + _NAVN_1929 + ")")
-_AEGTESKAB_1929 = re.compile(r"^\{k:(af .*Ægteskab.*)\}$")
+_NAVN_FORTL = _TITEL + r"*(?:\(?\{spk?:|\[\w+\?\]|[Ee]n (?:Datter|Søn)\b)|" + _TITEL + r"[A-ZÆØÅ]\w+ \{spk?:"
+_NUMMERERET_FORTL = re.compile(r"^(?:\*\*|\{k:)?(\d{1,3})(?: ?\.\}? ?| (?=" + _TITEL + r"))(?=(?:\*\*)?(?:\{k:)?(?:" + _NAVN_FORTL + r")|\*\*)")
+_NAVN_FOERST_FORTL = re.compile(r"^(?:\*\*)?(?:" + _NAVN_FORTL + ")")
+_AEGTESKAB_FORTL = re.compile(r"^\{k:(af .*Ægteskab.*)\}$")
 _KURSIV_FORTSAT = re.compile(r"^\{k:([^{}]*[:.])\}$")
-_SLAEGTLED_1929 = re.compile(r"^(\w+) Slægtled(\.?)$")
+_SLAEGTLED_FORTL = re.compile(r"^(\w+) Slægtled(\.?)$")
 _LINJEHENVISNING = re.compile(r"^\(S\. ?\d+\.?\)\.?$")
 _BOERN_SIDST = re.compile(r"(?:Børn|Sønner|Døtre|Søn|Datter):$")
 _VIDEREFOERT = re.compile(r"Efterslægt,?\s+(?:se\s+)?([IVX]+)\b")
@@ -107,8 +107,8 @@ def _tolk_klassisk(linjer: list[str]) -> list[tuple[str, object]]:
     return ud
 
 
-def _tolk_1929(linjer: list[str]) -> list[tuple[str, object]]:
-    """Hver linjes art i DAA 1929.  Et romertal eller et »… Slægtled.« kan også være slutningen på en henvisning, der er
+def _tolk_fortloebende(linjer: list[str]) -> list[tuple[str, object]]:
+    """Hver linjes art, hvor linjerne har fortløbende romertal.  Et romertal eller et »… Slægtled.« kan også være slutningen på en henvisning, der er
     brudt over to linjer; det afgøres af linjen før og den næste linje med en ny begyndelse."""
     brug = [i for i, l in enumerate(linjer) if l.strip() and not l.startswith("#")]
     ud: list[tuple[str, object]] = [("tekst", None)] * len(linjer)
@@ -129,30 +129,30 @@ def _tolk_1929(linjer: list[str]) -> list[tuple[str, object]]:
             if ny_linje:
                 linjenr += 1
             ud[i] = ("linje" if ny_linje else "flok", m.group(1))
-        elif (m := _SLAEGTLED_1929.match(l)) and (led := ordinal_to_int(m.group(1))) is not None:
+        elif (m := _SLAEGTLED_FORTL.match(l)) and (led := ordinal_to_int(m.group(1))) is not None:
             naeste = linjer[brug[k + 1]] if k + 1 < len(brug) else ""
-            nr = _NUMMERERET_1929.match(naeste)
+            nr = _NUMMERERET_FORTL.match(naeste)
             begynder = naeste == "I." or naeste.startswith("**") or (nr and int(nr.group(1)) == 1) or (
-                bool(_NAVN_FOERST_1929.match(naeste)) and not nr)
+                bool(_NAVN_FOERST_FORTL.match(naeste)) and not nr)
             if (begynder and m.group(2)) or not _BOERN_SIDST.search(foer):
                 ud[i] = ("led", led)
-        elif m := _AEGTESKAB_1929.match(l):
+        elif m := _AEGTESKAB_FORTL.match(l):
             if m.group(1)[-1] in ":.":
                 ud[i] = ("aegteskab", m.group(1))
             elif rest := _KURSIV_FORTSAT.match(linjer[brug[k + 1]]):        # sat over to linjer
                 ud[i], ud[brug[k + 1]] = ("aegteskab", saml([m.group(1), rest.group(1)])), ("fortsat", None)
         elif ud[i][0] == "fortsat":
             continue
-        elif m := _NUMMERERET_1929.match(l):
+        elif m := _NUMMERERET_FORTL.match(l):
             ud[i] = ("nummer", (int(m.group(1)), re.sub(r"^(?:\*\*|\{k:)?\d+(?: ?\.\}?)? ?", "", l)))
-        elif l.startswith("**") and not _NAVN_FOERST_1929.match(l):
+        elif l.startswith("**") and not _NAVN_FOERST_FORTL.match(l):
             ud[i] = ("fed", None)
-        elif _NAVN_FOERST_1929.match(l):
+        elif _NAVN_FOERST_FORTL.match(l):
             ud[i] = ("navn", l)
     return ud
 
 
-FORMER = {"klassisk": _tolk_klassisk, "1929": _tolk_1929}
+FORMER = {"klassisk": _tolk_klassisk, "fortloebende": _tolk_fortloebende}
 
 
 def ren(linje: str) -> str:
@@ -208,7 +208,7 @@ def livsstatus(tekst: str) -> dict:
 def _navn(foerste: str) -> str:
     if re.match(r"[Ee]n (?:Datter|Søn)\b", foerste):
         return " ".join(foerste.split()[:2]).rstrip(",.")
-    if m := re.match(r"\*\*([^*{]+)", foerste):          # 1929: »**Johan til Testgaard**, Efterslægt, III«
+    if m := re.match(r"\*\*([^*{]+)", foerste):          # »**Johan til Testgaard**, Efterslægt, III«
         return m.group(1).strip(" ,.")
     foerste = re.sub(r"^(?:\*\*)?(?:\{k:)?" + _TITEL + r"*\(?", "", foerste)
     dele = re.match(r"^(?:\{spk?:[^{}]*\}\s*)+", foerste)
@@ -230,7 +230,7 @@ def _sider(linjer: list[str]) -> dict[int, str | None]:
 def segmenter(tekst: str, form: str = "klassisk", rettelser: dict | None = None) -> dict:
     """`rettelser` er trykfejl i bogens henvisninger: {"foraeldre": {flok: forælder}, "uden_flok": [adresse]}."""
     linjer = tekst.splitlines()
-    arter, ny_form = FORMER[form](linjer), form == "1929"
+    arter, ny_form = FORMER[form](linjer), form == "fortloebende"
     sider = _sider(linjer)
     poster: list[dict] = []
     ulaeste: list[int] = []
@@ -239,7 +239,7 @@ def segmenter(tekst: str, form: str = "klassisk", rettelser: dict | None = None)
     i_stamtavle = i_overskrift = False
     indledning = kontekst = 0
     mulige: list[int] = []                              # ligner en post, men er læst som løbende tekst
-    nummerspring: list[int] = []                        # kun formen 1929
+    nummerspring: list[int] = []                        # kun formen fortloebende
     kryds: list[str] = []                               # henviser til en anden side: måske samme person to steder
     tom_flok: int | None = None                         # linjen med en flok, der endnu ingen poster har
 
@@ -347,7 +347,7 @@ def segmenter(tekst: str, form: str = "klassisk", rettelser: dict | None = None)
     luk_flok()
     _afslut(poster, sider)
     kryds += [p["adresse"] for p in poster if _KRYDSHENVISNING.search(p["tekst"])]
-    rapport = _slaegtskab(poster, rettelser or {})
+    rapport = _slaegtskab(poster, rettelser)
     if ny_form:
         rapport["nummerspring"] = nummerspring
         for p in poster:
@@ -382,7 +382,7 @@ def _afslut(poster: list[dict], sider: dict[int, str | None]) -> None:
         p["liv"] = livsstatus(p["tekst"])
 
 
-def _slaegtskab(poster: list[dict], rettelser: dict) -> dict:
+def _slaegtskab(poster: list[dict], rettelser: dict | None = None) -> dict:
     """Sæt `foraelder` efter bogens henvisninger og meld alt, der ikke går op."""
     floks = {_flok(p) for p in poster}
     peger: dict[tuple, list[str]] = {f: [] for f in floks}
@@ -395,6 +395,7 @@ def _slaegtskab(poster: list[dict], rettelser: dict) -> dict:
                 peger[maal].append(p["adresse"])
             else:
                 uden_flok.append(p["adresse"])
+    rettelser = rettelser or {}
     rettet = rettelser.get("foraeldre", {})
     navne = {f"{a}.{b}.{c or '-'}": (a, b, c) for a, b, c in floks}
     adresser = {p["adresse"] for p in poster}
