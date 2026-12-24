@@ -86,8 +86,9 @@ kors og vielser går op. 169 poster, hvor læserne var uenige eller et mærke ik
 - 40 kontroludslag og 20 poster med udækkede mærker er tilbage. Alle er set efter mod posten: forlovelser, omtalte tredjepersoner, ægteskaber
   uden ordet »gift« og bogens egne trykfejl.
 
-**Ikke klar til import.** Evidenskæden kræver kilde-id'er, manifester og en registreret profil, som først kan laves efter 7b. Ordrette datoer er ikke
-omsat til datogrænser. Steder, godser og ægtefæller er ikke afstemt med databasen.
+**Bruges ikke til importen.** Importen kræver, at hver oplysning er bundet til bestemte klausuler i bogens tekst. Dette udtræk er bundet til hele posten
+og kan ikke omsættes. Alle poster udtrækkes derfor igen i importens form; det gamle udtræk bruges som uafhængig kontrol af det nye. Forløbet står i
+[planen](../../superpowers/plans/2026-12-24-ahlefeldt-import.md) og valgene i [tillægget](../../superpowers/specs/2026-12-24-ahlefeldt-tillaeg-design.md).
 
 ## DAA 1982-84
 
@@ -157,7 +158,7 @@ Anderledes, og dækket af den valgfrie form `fortloebende` i `segment_flok.py` (
 
 ## Mangelliste til importvejen
 
-Holdt op mod specen for ældre udgaver (Bardenfleth-sessionens udkast 2026-12-24, ikke godkendt endnu). Specen udvides ikke med dem nu. Tallene er
+Holdt op mod specen for ældre udgaver. Listen er fra forundersøgelsen; hvordan hvert forhold løses, står i tillægget ovenfor. Tallene er
 grove og kommer fra det urettede tekstlag, undtagen nr. 1, 2, 6 og 7, som er målt på den færdige opdeling. »Afgørelse« kræver en ny regel og projektejerens svar; »form« er en sprogform eller et testtilfælde.
 
 | # | Forhold i 1929 | Omfang | Art |
