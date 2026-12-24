@@ -30,11 +30,16 @@ from pathlib import Path
 from private_io import write_private_replace
 
 #: Udgave → PDF-sha256 og de PDF-sider, der må sendes til en model.
-#: daa:1948: Bardenfleth-stamtavlen (PDF 516-542), decisions 2026-12-02.  Andre sider kræver ny beslutning.
+#: daa:1948: Bardenfleth-stamtavlen (PDF 516-542), decisions 2026-12-02.
+#: daa:1929: Ahlefeldt-stamtavlen (PDF 499-722), decisions 2026-12-24.  Andre sider kræver ny beslutning.
 MODEL_TILLADTE_SIDER: dict[str, dict] = {
     "daa:1948": {
         "sha256": "d0cf27148ae28a8fcf959e5348470783534e533c4131678f58e7bf10943abcc2",
         "sider": range(516, 543),
+    },
+    "daa:1929": {
+        "sha256": "6184973b082e1620594833ed248eebf38cc75e61738cc8031d2e3380ed6248f7",
+        "sider": range(499, 723),
     },
 }
 DPI = 300

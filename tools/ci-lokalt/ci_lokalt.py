@@ -57,7 +57,11 @@ from pathlib import Path
 WORKFLOW = ".github/workflows/ci.yml"
 FORBUDT_PORT = 5432
 FOERSTE_PORT = 55431
-ARVET_ENV = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TERM")
+ARVET_ENV = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TERM",
+             # Claude Codes cloud-container henter pakker gennem en proxy med eget certifikat; usat på Mac'en.
+             "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "PIP_CERT")
+# GitHub-runneren har C.UTF-8. GNU's `comm` fejler under en_US på linjer, der er sorteret med LC_ALL=C; macOS' gør ikke.
+TRIN_LANG = "C.UTF-8" if sys.platform == "linux" else "en_US.UTF-8"
 TYPECHECK_TRIN = re.compile(r"typecheck|\btsc\b", re.I)
 # web · build er `tsc -b && vite build`; hookens typetjek tager tsc-delen med (produktionskoden + vite.config.ts).
 TYPECHECK_EKSTRA = [("web · tsc -b (typetjekdelen af web · build)", "npm --workspace web exec -- tsc -b")]
@@ -267,7 +271,7 @@ def lokalt_script(st, port, tmp):
 
 def grundmiljoe(r_libs):
     env = {k: os.environ[k] for k in ARVET_ENV if k in os.environ}
-    env.update(CI="true", CI_LOKALT="1", TZ="UTC", LANG="en_US.UTF-8", PSQLRC="/dev/null",
+    env.update(CI="true", CI_LOKALT="1", TZ="UTC", LANG=TRIN_LANG, PSQLRC="/dev/null",
                R_ENVIRON_USER="/dev/null", R_PROFILE_USER="/dev/null")
     if r_libs:
         env["R_LIBS"] = r_libs
