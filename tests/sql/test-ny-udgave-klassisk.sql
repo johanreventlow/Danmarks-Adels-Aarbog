@@ -5,7 +5,7 @@
 \set QUIET on
 SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='doedsregel' AS g_doedsregel,
        :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav,
-       :'gruppe'='aktivering' AS g_aktivering \gset
+       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform \gset
 
 -- ===== profil: hver ny nøgle har én gyldig værdi, og uden dem er alt som før =====
 \if :g_profil
@@ -367,6 +367,111 @@ BEGIN
     AND pg_temp.kl_synligt(ARRAY[v_l])=0);
   PERFORM pg_temp.ak_overgang(v_imp,'hide','akl-3d');
   PERFORM pg_temp.kl_tjek('fortryd_efter_levende',pg_temp.fo_forsoeg(v_imp,'akl-3e')='OK');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== flok (D6) =====
+\if :g_flok
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/klassisk-fixture.sql
+DO $test$
+DECLARE r record; v jsonb; v_par jsonb; v_ref jsonb;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('Børn: Sjette Slægtled II.',NULL,6,'II',false),('Sønner: Ottende Slægtled IV',' mand',8,'IV',false),('Døtre: Tolvte Slægtled I.',' kvinde',12,'I',false),
+    ('Søn: Andet Slægtled',' mand',2,NULL,false),('Datter: syvende slægtled X.',' kvinde',7,'X',false),('Børn (?): Tredje Slægtled III.',NULL,3,'III',true),
+    ('Børn: Tredje Slægtled III?',NULL,3,'III',true),('Søn?: Fjerde Slægtled I (?).',' mand',4,'I',true)) x(raw,sex,led,afsnit,usikker) LOOP
+    v:=private.relation_child_ref_flok(r.raw);
+    PERFORM pg_temp.kl_tjek('flok: '||r.raw,v=jsonb_build_object('form','flok','count',NULL,'sex',btrim(r.sex),'uncertain',r.usikker,'gen_local',r.led,
+      'gen_through',NULL,'section',r.afsnit,'nr_from',NULL,'nr_to',NULL));
+    PERFORM pg_temp.kl_tjek('den gamle form læser den ikke: '||r.raw,private.relation_child_ref(r.raw) IS NULL);
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES ('Børn:'),('Børn'),('Børn: ? Sjette Slægtled II'),('Børn: Sjette Slægtled II, nr. 3'),('2 børn: femte slægtled, II, nr. 4-6'),
+    ('Børn: Umulige Slægtled II'),('Børn: Sjette Slægtled II og III'),(''),(NULL)) x(raw) LOOP
+    PERFORM pg_temp.kl_tjek('ikke flok: '||coalesce(r.raw,'NULL'),private.relation_child_ref_flok(r.raw) IS NULL);
+  END LOOP;
+  PERFORM pg_temp.kl_tjek('henvisning_med_nummer_uaendret',private.relation_child_ref('2 børn: femte slægtled, II, nr. 4-6')
+    ='{"count":2,"sex":null,"uncertain":false,"gen_local":5,"gen_through":null,"section":"II","nr_from":4,"nr_to":6}'::jsonb);
+  -- Formkontrollen: count må kun være null sammen med form=flok, og flok har aldrig et tal.
+  v_ref:=private.relation_child_ref_flok('Børn: Sjette Slægtled II.');
+  v_par:=jsonb_build_object('input_sha256',repeat('a',64),'konfidens','sikker','kuld',NULL,
+    'klausuler',jsonb_build_array(jsonb_build_object('occurrence_key','o','char_from',1,'char_to',9,'ref',v_ref)));
+  PERFORM pg_temp.kl_tjek('par_med_flok',private.foraeldre_par_vaerdi_ok(v_par));
+  PERFORM pg_temp.kl_tjek('par_uden_form_afvises',NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref}',v_ref-'form')));
+  PERFORM pg_temp.kl_tjek('par_ukendt_form_afvises',NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,form}','"andet"'))
+    AND NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,form}','null')));
+  PERFORM pg_temp.kl_tjek('par_flok_med_antal_afvises',NOT private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref,count}','2')));
+  PERFORM pg_temp.kl_tjek('par_gammel_form_uaendret',private.foraeldre_par_vaerdi_ok(jsonb_set(v_par,'{klausuler,0,ref}',
+    private.relation_child_ref('2 børn: femte slægtled, II, nr. 4-6'))));
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== vielsesform (D7) =====
+\if :g_vielsesform
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/klassisk-fixture.sql
+DO $test$
+DECLARE r record; s jsonb; v_imp uuid; v_foer jsonb; v_efter jsonb;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('Gift 1° 4 Maj 1860 m. A. B.; 2° 5 Juni 1870 m. C. D.',2),('1602 g. m. A. B.',1),('g. sst. m. A. B.',1),('Gift m. A. B. (g. 1° m. E. F.)',1),
+    ('Gift m. A. B. (g. 1° m.',1),('E. F.) † 1700',0),('Gift m. A. B. (g. 1° m. (se S. 4) E. F.; 2° m. G. H.), f. 1700.',1),
+    ('Gift 1° m. A. B.; 2° m. C. D.; 3° m. E. F.',3),('g. 1° m. A. B.; g. 2° m. C. D.',2),('Gift 2. Gang 1700 m. A. B.',1),
+    ('2° 5 Juni 1870 m. C. D.',1),('Viet 3 Maj 1700 m. A. B.',1),('ugift',0),('Medgift 200 Rdl.',0),('G. Hr. Per Pi',0),('',0),(NULL,0)) x(tekst,antal) LOOP
+    PERFORM pg_temp.kl_tjek(format('klassisk %s: %s',r.antal,r.tekst),private.aegteskab_markoerer_klassisk(r.tekst)=r.antal);
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES ('2° 5 Juni 1870 m. C. D.',2),('g. 1° m. A. B.',1),('Gift 2. Gang m. A. B.',2),('1602 g. 2° m. A. B.',2),('1602 g. m. A. B.',NULL),
+    ('m. A. B. (g. 1° m. E. F.)',NULL),(NULL,NULL)) x(raw,nr) LOOP
+    PERFORM pg_temp.kl_tjek(format('bogens nummer: %s',r.raw),private.relation_book_ordinal_klassisk(r.raw) IS NOT DISTINCT FROM r.nr);
+  END LOOP;
+  -- Dækningen vælger efter kilden. Samme import, før og efter at kilden får en klassisk profilrække.
+  s:=pg_temp.pf_scenarie(1,0,true,'[{"key":"kl-v","text":"Spire Malurthøj, † 1760. Gift 1° 1740 m. Anna Alfa; 2° 1750 m. Bo Beta (g. 1° m. Cia Ceta).",
+     "klausuler":["Spire Malurthøj, † 1760.","Gift 1° 1740 m. Anna Alfa; 2° 1750 m. Bo Beta (g. 1° m. Cia Ceta)."],"gate":"ny_person"}]');
+  v_imp:=(s->>'import')::uuid;
+  SELECT jsonb_agg(to_jsonb(d)) INTO v_foer FROM private.import_daekning(v_imp) d;
+  PERFORM pg_temp.kl_tjek('moderne_taeller_som_foer',(SELECT sum((d->>'antal')::int) FROM jsonb_array_elements(v_foer) d WHERE d->>'art'='aegteskab')
+    =(SELECT sum(private.aegteskab_markoerer(co.verbatim_text)) FROM private.clause_observation_current co JOIN private.source_record_anchor_current ac
+        ON ac.occurrence_id=co.occurrence_id JOIN private.creation_import_write w ON w.import_id=v_imp AND w.tabel='private.source_record' AND w.pk->>'id'=ac.source_record_id::text));
+  INSERT INTO private.relation_persona_profile(profile,source_id,predicate_forms,text_form) VALUES ('kl-moderne',-990061,'{"relation.marriage":"v3"}','folded');
+  PERFORM pg_temp.kl_tjek('moderne_uaendret',private.kildens_vielsesform(-990061)='moderne'
+    AND v_foer=(SELECT jsonb_agg(to_jsonb(d)) FROM private.import_daekning(v_imp) d));
+  INSERT INTO private.relation_persona_profile(profile,source_id,predicate_forms,text_form,vielsesform)
+    VALUES ('kl-klassisk',-990061,'{"relation.marriage":"v3"}','folded','klassisk');
+  SELECT to_jsonb(d) INTO v_efter FROM private.import_daekning(v_imp) d WHERE d.record_key=s#>>'{records,kl-v,key}' AND d.art='aegteskab';
+  PERFORM pg_temp.kl_tjek('klassisk_daekning_taeller_to',v_efter->>'antal'='2' AND v_efter->>'hul'='2');
+  PERFORM pg_temp.kl_tjek('kun_den_ene_kilde',private.kildens_vielsesform(-990062)='moderne');
+END $test$;
+ROLLBACK;
+
+-- Skriveren bruger kildens form til bogens nummer.
+BEGIN;
+\ir fixtures/relation-5b.sql
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/klassisk-fixture.sql
+DO $test$
+DECLARE v_actor uuid:='11000000-0000-0000-0000-000000024411'; s jsonb; p jsonb; c jsonb; e jsonb; v_raw text:='2° m. Bo Beta, f. 1801.'; v_err text;
+BEGIN
+  PERFORM pg_temp.f5b_actor(v_actor);
+  INSERT INTO person(id,levende,privat,status) VALUES (-24411,false,false,'244');
+  s:=pg_temp.f5b_source(-24411);
+  p:=pg_temp.f5b_post(-24411,s,'V-1','Anna Alfa, f. 1800. '||v_raw,ARRAY['Anna Alfa, f. 1800.',v_raw],-24411,v_actor);
+  c:=pg_temp.f5b_claim(-24411,s,'relation.marriage',(p->'clauses'->>1)::uuid,v_raw);
+  e:=pg_temp.f5b_payload(p,c,(p->'clauses'->>1)::uuid,v_raw,'Bo Beta');
+  UPDATE private.relation_persona_profile SET vielsesform='klassisk' WHERE source_id=-24411;
+  PERFORM pg_temp.kl_tjek('fixturen_har_profil',FOUND);
+  BEGIN
+    PERFORM pg_temp.f5b_write(-24411,v_actor,jsonb_build_object('relation-persona:'||(c->>'key'),e));
+  EXCEPTION WHEN OTHERS THEN v_err:=split_part(SQLERRM,':',1); END;
+  PERFORM pg_temp.kl_tjek('klassisk_nummer_kontrolleres',v_err IS NOT DISTINCT FROM 'REIMPORT_WRITER_RELATION_PERSONA_ORDINAL_BOOK_MISMATCH');
+  UPDATE private.relation_persona_profile SET vielsesform='moderne' WHERE source_id=-24411;
+  PERFORM pg_temp.f5b_write(-24411,v_actor,jsonb_build_object('relation-persona:'||(c->>'key'),e));
+  RAISE NOTICE 'OK moderne_laeser_det_ikke_som_nummer';
 END $test$;
 ROLLBACK;
 \endif

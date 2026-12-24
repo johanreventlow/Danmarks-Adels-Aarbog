@@ -261,4 +261,87 @@ $q$'udskudte',v_n_udskudt,'narrativer',v_narr)
     ||CASE WHEN v_sprunget>0 THEN jsonb_build_object('sprunget_over',v_sprunget) ELSE '{}'::jsonb END;
 $q$);
 
+-- ===== D6 Henvisning til en flok ======================================================================================
+-- Klassisk opstilling henviser til en hel flok (»Børn: Sjette Slægtled II«), ikke til numre. Søsteren til private.relation_child_ref giver
+-- samme felter plus form='flok'; antallet står ikke i bogen og er derfor null, aldrig et optalt tal. Et spørgsmålstegn læses kun efter
+-- børneordet eller sidst; alle andre steder giver NULL, så det bliver et kort. En henvisning med nummer hører til den gamle form.
+CREATE FUNCTION private.relation_child_ref_flok(p_raw text) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
+DECLARE m text[]; v_led integer;
+  v_ord constant text[]:=ARRAY['første','andet','tredje','fjerde','femte','sjette','syvende','ottende','niende','tiende',
+    'ellevte','tolvte','trettende','fjortende','femtende','sekstende','syttende','attende','nittende','tyvende'];
+BEGIN
+  m:=regexp_match(btrim(translate(p_raw,chr(160)||chr(8239),'  ')),
+    '^([Bb]ørn|[Ss]ønner|[Dd]øtre|[Ss]øn|[Dd]atter)( ?[(][?][)]|[?])?: *([[:alpha:]æøåÆØÅ]+) [Ss]lægtled(?: +([IVX]+))?( ?[(][?][)]|[?])?[.]?$');
+  IF m IS NULL THEN RETURN NULL; END IF;
+  v_led:=array_position(v_ord,lower(m[3]));
+  IF v_led IS NULL THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('form','flok','count',NULL,
+    'sex',CASE lower(m[1]) WHEN 'sønner' THEN 'mand' WHEN 'søn' THEN 'mand' WHEN 'døtre' THEN 'kvinde' WHEN 'datter' THEN 'kvinde' END,
+    'uncertain',m[2] IS NOT NULL OR m[5] IS NOT NULL,'gen_local',v_led,'gen_through',NULL,'section',m[4],'nr_from',NULL,'nr_to',NULL);
+END $$;
+REVOKE ALL ON FUNCTION private.relation_child_ref_flok(text) FROM PUBLIC,anon,authenticated,service_role;
+
+SELECT pg_temp.ret('private.foraeldre_par_vaerdi_ok(jsonb)',
+$q$          OR ARRAY(SELECT x FROM jsonb_object_keys(k->'ref') x ORDER BY x COLLATE "C")
+$q$,
+$q$          OR (k->'ref' ? 'form' AND k#>'{ref,form}'<>'"flok"'::jsonb)
+          OR ARRAY(SELECT x FROM jsonb_object_keys((k->'ref')-'form') x ORDER BY x COLLATE "C")
+$q$);
+SELECT pg_temp.ret('private.foraeldre_par_vaerdi_ok(jsonb)',
+$q$          OR jsonb_typeof(k#>'{ref,count}')<>'number' OR$q$,
+$q$          OR jsonb_typeof(k#>'{ref,count}')<>CASE WHEN k->'ref' ? 'form' THEN 'null' ELSE 'number' END OR$q$);
+
+-- ===== D7 Klassisk vielsesform ========================================================================================
+-- Formen følger kilden og læses af dens relationsprofiler; uden en klassisk række er alt som før.
+CREATE FUNCTION private.kildens_vielsesform(p_source_id bigint) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM private.relation_persona_profile r WHERE r.source_id=p_source_id AND r.vielsesform='klassisk')
+              THEN 'klassisk' ELSE 'moderne' END
+$$;
+
+-- Vielser i en klausul fra en klassisk stamtavle: hvert vielsesord (»Gift«, »viet«, »1602 g. m.«, »g. sst.«) og hvert senere nummer (»; 2° …«,
+-- »3. Gang«), der ikke står lige efter et vielsesord. Parenteser tæller ikke (ægtefællens andre ægteskaber); en parentes, der er delt over to
+-- klausuler, gælder til klausulens slutning og fra den næstes begyndelse.
+CREATE FUNCTION private.aegteskab_markoerer_klassisk(p_tekst text) RETURNS integer
+LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v text:=translate(lower(coalesce(p_tekst,'')),chr(160)||chr(8239),'  '); v_ny text;
+BEGIN
+  FOR i IN 1..5 LOOP
+    v_ny:=regexp_replace(v,'[(][^()]*[)]',' ','g');
+    EXIT WHEN v_ny=v;
+    v:=v_ny;
+  END LOOP;
+  v:=regexp_replace(regexp_replace(v,'^.*[)]',''),'[(].*$','');
+  RETURN (SELECT count(*)::integer FROM regexp_matches(v,
+    '(?<![a-zæøåé0-9])(?:(?:gift(?![a-zæøåé])|viet(?![a-zæøåé])|g[.] *(?=m[.]|med(?![a-zæøåé])|sst(?![a-zæøåé])|i |[0-9]))(?: *[1-9](?: *[°º]|[.] *gang(?![a-zæøåé])))?'
+    '|[2-9](?: *[°º]|[.] *gang(?![a-zæøåé])))','g'));
+END $$;
+
+-- Bogens nummer på en vielse, også uden »g.« foran (»2° 5 Juni 1870 m. …«) og med årstallet først (»1602 g. 2° m. …«).
+CREATE FUNCTION private.relation_book_ordinal_klassisk(p_raw text) RETURNS integer
+LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+  SELECT (regexp_match(translate(lower(p_raw),chr(160)||chr(8239),'  '),
+    '^ *(?:[0-9]{4} +)?(?:(?:g[.]|gift|viet) *)?([1-9][0-9]?)(?: *[°º]|[.] *gang(?![a-zæøåé]))'))[1]::integer
+$$;
+REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),
+  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
+
+SELECT pg_temp.ret('private.import_daekning(uuid)',
+$q$  WITH imp AS (SELECT i.id,i.koersel,i.source_id FROM private.creation_import i WHERE i.id=p_import_id),
+$q$,
+$q$  WITH imp AS (SELECT i.id,i.koersel,i.source_id,private.kildens_vielsesform(i.source_id) AS vielsesform FROM private.creation_import i WHERE i.id=p_import_id),
+$q$);
+SELECT pg_temp.ret('private.import_daekning(uuid)',
+$q$private.aegteskab_markoerer(co.verbatim_text) AS m
+$q$,
+$q$CASE WHEN (SELECT imp.vielsesform FROM imp)='klassisk' THEN private.aegteskab_markoerer_klassisk(co.verbatim_text)
+                                                          ELSE private.aegteskab_markoerer(co.verbatim_text) END AS m
+$q$);
+SELECT pg_temp.ret('private.write_relation_persona(uuid,text,jsonb)',
+$q$    v_book:=private.relation_book_ordinal(v_raw);
+$q$,
+$q$    v_book:=CASE WHEN private.kildens_vielsesform(v_batch.source_id)='klassisk' THEN private.relation_book_ordinal_klassisk(v_raw)
+                 ELSE private.relation_book_ordinal(v_raw) END;
+$q$);
+
 COMMIT;
