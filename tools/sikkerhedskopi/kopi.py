@@ -375,17 +375,22 @@ def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict, set]:
             raise Fejl("FILER", "en bøtte har et navn, der ikke kan bruges som mappe")
         (mappe / boette).mkdir(exist_ok=True)
         listet |= {(boette, sti) for sti in storage.list_filer(m, boette)}
-    for nr, (boette, sti) in enumerate(sorted(listet), 1):
+    # Bagest i køen står de filer, der gav 404: en kortvarig 404 prøves igen efter de andre, før den tælles.
+    koe = [(nr, *fil) for nr, fil in enumerate(sorted(listet), 1)]
+    for nr, boette, sti in koe:
         maal = mappe / boette / str(nr)
         try:
             sha = storage.hent(m, boette, sti, maal)
         except storage.FindesIkke:
-            borte.add((boette, sti))
+            if (boette, sti) not in borte:
+                borte.add((boette, sti))
+                koe.append((nr, boette, sti))
         except Fejl:
             fejl += 1
             if fejl >= MAKS_FEJL:
                 break
         else:
+            borte.discard((boette, sti))
             hentet[boette, sti] = (f"filer/{boette}/{nr}", sha, maal.stat().st_size)
     return listet, hentet, borte
 

@@ -415,6 +415,24 @@ def test_alle_listede_filer_er_404(v):
     assert v.lister == 2 and v.navne(v.kopier) == v.navne(v.server) == []
 
 
+@pytest.mark.parametrize("gange, lister, filer", [(1, 1, 3), (2, 2, 3), (3, 2, 3), (4, 2, 2)])
+def test_kortvarig_404(v, monkeypatch, gange, lister, filer):
+    """To forsøg i hver af de to omgange. Først når alle fire giver 404, findes filen ikke."""
+    v.flere_klare(20)
+    rigtig, svar, kaldt = storage.hent, [], []
+
+    def hent(m, boette, sti, maal):
+        kaldt.append(sti)
+        if sti == "a b.jpg" and len(svar) < gange:
+            svar.append(sti)
+            raise storage.FindesIkke
+        return rigtig(m, boette, sti, maal)
+    monkeypatch.setattr(storage, "hent", hent)
+    k = v.koer()
+    assert k["antal"]["filer"] == filer and v.lister == lister and k["mangler_i_storage"] == 3 - filer
+    assert kaldt[:4] == ["a b.jpg", "thumb/1.jpg", "æøå/2.jpg", "a b.jpg"]  # igen efter de andre
+
+
 def test_404_skjuler_ikke_en_rigtig_fejl(v):
     v.kun_i_listen, v.fejler["æøå/2.jpg"] = ["borte.jpg"], 99
     assert "ikke hentet: 1," in v.fejl("FILER").tekst
