@@ -3,7 +3,7 @@ import { godsLinjer, periodeTekst, samlEmbeder } from '@daa/core';
 import { Link } from '../Link';
 import type { PersonRelation } from '../data/redaktionRead';
 import { ejerforholdLukket } from './svar/EjerforholdForm';
-import { embedeLukket, organisationsNavn } from './svar/EmbedeForm';
+import { embedeLukket, foerRettelsen, organisationsNavn } from './svar/EmbedeForm';
 import { KNAP, LINK, LISTE, Maerke, NOTE, RAEKKE } from './udseende';
 
 type UdgaveNavn = (personId: string) => string | null; // null = kun én udgave, eller rækkens udgave er ukendt
@@ -12,6 +12,17 @@ const Udgaver = ({ ider, navn }: { ider: string[]; navn: UdgaveNavn }) =>
   <>{[...new Set(ider.map(navn))].filter((n) => n !== null).map((n) => <Maerke key={n}>{n}</Maerke>)}</>;
 const Periode = ({ raa }: { raa: string }) => (periodeTekst(raa) ? <span style={NOTE}>{periodeTekst(raa)}</span> : null);
 const navnEllerNull = (r: PersonRelation) => organisationsNavn(r) || null;
+
+// Kun det, der vides: kunne påstandene ikke hentes, står der intet mærke.
+function redaktionensMaerker(raekker: PersonRelation[], navn: UdgaveNavn): string[] {
+  const alle = raekker.map((r) => (r.oprindelse === 'redaktion' ? 'Redaktionens oplysning'
+    : r.oprindelse === 'bog' && foerRettelsen(r)?.length ? 'Rettet af redaktionen' : null));
+  if (alle.every((m) => m === alle[0])) return alle[0] ? [alle[0]] : [];
+  return [...new Set(raekker.flatMap((r, i) => {
+    const udgave = navn(r.personId);
+    return alle[i] ? [udgave ? `${alle[i]} (${udgave})` : alle[i]] : [];
+  }))];
+}
 
 /** `navn`: embedet med periode, som linjen viser det. `raekker`: linjens rækker, én eller flere pr. udgave. */
 export type EmbedeHandlinger = {
@@ -55,6 +66,7 @@ export function Embeder({ relationer, udgaveNavn, handlinger }: { relationer: Pe
             <span style={{ fontSize: 15 }}>{label}</span>
             <Periode raa={l.periode} />
             <Udgaver ider={l.raekker.map((r) => r.personId)} navn={udgaveNavn} />
+            {redaktionensMaerker(raekker, udgaveNavn).map((m) => <Maerke key={m} staerk>{m}</Maerke>)}
             {handlinger && <Handlinger {...handlinger} raekker={raekker} navn={[label, periodeTekst(l.periode)].filter(Boolean).join(', ')} udgaveNavn={udgaveNavn} />}
           </li>
         );

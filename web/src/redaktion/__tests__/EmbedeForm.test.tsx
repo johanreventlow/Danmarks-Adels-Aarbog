@@ -333,6 +333,55 @@ describe('ret et embede', () => {
   });
 });
 
+describe('et rettet embede', () => {
+  // Bogens påstand er 900801; den valgte (900901) er redaktionens rettelse.
+  const BOGENS = { assertionId: '900801', rolle: 'amtmand', periode: '1703–47', naevnt: false };
+  const rettet = (over: Partial<PersonRelation> = {}) => embede(900401, NY, { oprindelige: [BOGENS], ...over });
+  const vis = (...r: PersonRelation[]) => mocks.hentSamlet.mockResolvedValue(data(...r));
+  test('»Ret« viser, hvad bogen står med, uden at gætte på organisationen', async () => {
+    vis(rettet());
+    await aabnRet();
+    expect(panel().getByText('Bogen står med: amtmand, 1703–47')).toBeTruthy();
+  });
+  test('»nævnt som« og en manglende periode siges, som påstanden har dem', async () => {
+    vis(rettet({ oprindelige: [{ ...BOGENS, periode: null, naevnt: true }] }));
+    await aabnRet();
+    expect(panel().getByText('Bogen står med: nævnt som amtmand, uden periode')).toBeTruthy();
+  });
+  test('er bogens påstand den valgte, står der ikke noget ekstra', async () => {
+    vis(rettet({ oprindelige: [{ ...BOGENS, assertionId: '900901' }] }));
+    await aabnRet();
+    expect(panel().queryByText(/^Bogen står med|^Bogens ord/)).toBeNull();
+    expect(sektion().queryByText('Rettet af redaktionen')).toBeNull();
+  });
+  test.each([['fejlede opslaget', undefined], ['gav opslaget ingen påstand', []]])('%s, siges det, og intet mærke påstår noget', async (_n, oprindelige) => {
+    vis(rettet({ oprindelige }));
+    await aabnRet();
+    expect(panel().getByText('Det kunne ikke hentes, hvad bogen står med. Hent siden igen for at se det.')).toBeTruthy();
+    expect(sektion().queryByText('Rettet af redaktionen')).toBeNull();
+  });
+  test('redaktionens eget, siden rettet: det første kaldes ikke bogens', async () => {
+    vis(rettet({ oprindelse: 'redaktion' }));
+    await aabnRet();
+    expect(panel().getByText('Før rettelsen stod der: amtmand, 1703–47')).toBeTruthy();
+    expect(panel().queryByText(/^Bogen står med/)).toBeNull();
+  });
+  test('mærkerne: redaktionens eget, bogens rettede og bogens urørte', async () => {
+    vis(rettet(), embede(900402, NY, { rolle: 'ridder', rolleRaa: 'ridder', oprindelse: 'redaktion' }),
+      embede(900403, NY, { rolle: 'herold', rolleRaa: 'herold', oprindelige: [{ ...BOGENS, assertionId: '900903' }] }));
+    await side();
+    const linje = (rolle: RegExp) => within(sektion().getByText(rolle).closest('li')!);
+    expect(linje(/^amtmand/).getByText('Rettet af redaktionen')).toBeTruthy();
+    expect(linje(/^ridder/).getByText('Redaktionens oplysning')).toBeTruthy();
+    expect(linje(/^herold/).queryByText(/redaktionen/i)).toBeNull();
+  });
+  test('står linjen i flere udgaver, siger mærket, hvilken der er rettet', async () => {
+    vis(rettet(), embede(900402, GAMMEL, { oprindelige: [{ ...BOGENS, assertionId: '900902' }] }));
+    await side();
+    expect(sektion().getByText('Rettet af redaktionen (DAA 2018-20)')).toBeTruthy();
+  });
+});
+
 describe('fjern et embede', () => {
   test('fjern_kun_egne: »Fjern« kun ved redaktionens egne og dem uden kilde, og der spørges først', async () => {
     mocks.hentSamlet.mockResolvedValue(data(embede(900401, NY), embede(900402, NY, { rolle: 'ridder', rolleRaa: 'ridder', oprindelse: 'redaktion' }),

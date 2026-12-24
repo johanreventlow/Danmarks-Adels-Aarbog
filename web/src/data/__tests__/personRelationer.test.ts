@@ -304,6 +304,25 @@ describe('fetchPersonRelationer — det, en rettelse af et embede bygger på (#5
   });
 });
 
+describe('fetchPersonRelationer — det, der stod om embedet før en rettelse (#552)', () => {
+  const p = (id: number, over = {}) => ({ id, target_id: -1, vaerdi_tekst: 'amtmand', date_raw: '1730–47', date_qualifier: null, uforanderlig: true, ...over });
+  const laes = async () => (await fetchPersonRelationer('-5', { redaktion: true })).map((r) => r.oprindelige);
+  test('kun embedets uforanderlige påstande, præcis som de står, og kun for redaktionen', async () => {
+    stand.relationer = [rel(-1), rel(-2), rel(-3, 'estate')];
+    stand.assertionSvar = () => ({ data: [p(-11), p(-12, { uforanderlig: false }), p(-13, { target_id: -2, uforanderlig: null, vaerdi_tekst: null, date_raw: null, date_qualifier: 'floruit' })], error: null });
+    expect(await laes()).toEqual([[{ assertionId: '-11', rolle: 'amtmand', periode: '1730–47', naevnt: false }],
+      [{ assertionId: '-13', rolle: null, periode: null, naevnt: true }], undefined]);
+    expect(stand.assertionKald).toEqual([{ targetType: 'relation', ids: [-1, -2] }]);
+    expect((await fetchPersonRelationer('-5')).map((r) => r.oprindelige)).toEqual([undefined, undefined, undefined]);
+  });
+  test('et fejlet opslag er ikke »ingen«, og rækkerne kommer stadig', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stand.relationer = [rel(-1)];
+    stand.assertionSvar = () => ({ data: null, error: { message: 'timeout' } });
+    expect(await laes()).toEqual([undefined]);
+  });
+});
+
 describe('fetchEmbedeRoller', () => {
   test('forskellige roller i dansk orden, uden tomme', async () => {
     stand.relationer = ['ørnevogter', 'amtmand', null, ' amtmand ', '', 'ridder'].map((rolle, i) => ({ ...rel(-1 - i), rolle }));

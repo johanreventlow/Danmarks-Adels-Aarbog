@@ -5,7 +5,7 @@ import { periodeTekst, samlEmbeder } from '@daa/core';
 import { KildeFelt, TOM_KILDE, sammeKilde, type KildeValg } from '../../components/KildeFelt';
 import { Link } from '../../Link';
 import { redaktionPersonPath } from '../../data/nav';
-import { fetchEmbedeRoller, fetchEntityRecords, type EntityRecord, type PersonRelation } from '../../data/redaktionRead';
+import { fetchEmbedeRoller, fetchEntityRecords, type EntityRecord, type OprindeligPaastand, type PersonRelation } from '../../data/redaktionRead';
 import { oversaetFejl } from '../../data/redaktionWrite';
 import { useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
@@ -39,6 +39,17 @@ export function embedeLukket(r: PersonRelation): string | null {
   if (r.oprindelse === 'ingen') return UDEN_KILDE;
   if (r.valgtAssertionId === undefined) return 'Embedets kilde kunne ikke hentes, så det kan ikke rettes lige nu. Hent siden igen.';
   return r.valgtAssertionId === null ? oversaetFejl('EMBEDE_KILDE_UKLAR: ingen valgt påstand') : null; // databasens egen sætning
+}
+
+/** De oprindelige påstande, når en rettelse gælder i stedet; tom = ikke rettet, null = det vides ikke. */
+export function foerRettelsen(r: PersonRelation): OprindeligPaastand[] | null {
+  if (!r.oprindelige?.length || r.valgtAssertionId == null) return null;
+  return r.oprindelige.some((o) => o.assertionId === r.valgtAssertionId) ? [] : r.oprindelige;
+}
+function foerTekst(r: PersonRelation): string[] {
+  const foer = foerRettelsen(r);
+  if (!foer) return ['Det kunne ikke hentes, hvad bogen står med. Hent siden igen for at se det.'];
+  return foer.map((o) => `${r.oprindelse === 'bog' ? 'Bogen står med' : 'Før rettelsen stod der'}: ${o.naevnt ? 'nævnt som ' : ''}${o.rolle?.trim() || '(uden rolle)'}, ${o.periode?.trim() || 'uden periode'}`);
 }
 
 export const INDTAST: CSSProperties = { display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 4, font: 'inherit', fontWeight: 400, padding: '6px 9px', border: `1px solid ${T.lineStrong}`, borderRadius: 7 };
@@ -263,6 +274,7 @@ export function RetEmbede({ raekker, navn, synlige, samlet, kontrakt, udgaveNavn
       {aktuel && (
         <>
           <p style={{ ...NOTE, margin: '10px 0 0' }}>Retter vores afskrift, så den svarer til den trykte bog. Kilden er den samme.</p>
+          {r && foerTekst(r).map((t, i) => <p key={i} style={{ margin: '8px 0 0' }}>{t}</p>)}
           <fieldset disabled={g.gemmer} style={FELTER}>
             <EmbedeFelter v={aktuel} saet={(del) => setKladde({ ...aktuel, ...del })} />
           </fieldset>
