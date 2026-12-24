@@ -436,12 +436,13 @@ def test_vejen_tilbage_i_forkert_privat_mappe_advarer_men_andre_trin_stopper(tmp
     assert "BEMÆRK den private mappe" in capsys.readouterr().err
 
 
-def test_en_roert_biografi_faar_en_vej_videre(udgivelse, capsys):
+@pytest.mark.parametrize("kode", ["IMPORT_SKJUL_NARRATIV_AENDRET", "NARRATIVE_PUBLICATION_EVENT_STATE_DRIFT"])
+def test_en_roert_biografi_faar_en_vej_videre(udgivelse, capsys, kode):
     a = udgivelse("publiceret", None, **SYNLIG)
     a.psql = lambda n, fil, **v: json.dumps([7, 9]) if n == "roerte-biografier" else json.dumps(a.t)
 
     def r(navn, *arg, **kw):
-        raise ims.Stop("IMPSTART_DELTRIN", "skjul-proeve: exit 1 IMPORT_SKJUL_NARRATIV_AENDRET")
+        raise ims.Stop("IMPSTART_DELTRIN", f"skjul-proeve: exit 1 {kode}")
     a.r = r
     stop("IMPSTART_DELTRIN", a.overgang, "skjul")
     assert (a.rod / "roerte-biografier.txt").read_text() == "/person/7\n/person/9\n"

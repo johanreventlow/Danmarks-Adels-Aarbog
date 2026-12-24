@@ -718,7 +718,7 @@ class Importstart:
         try:
             self.r(f"{navn}-proeve", *self.apply_arg(fil, preview), "--dry-run")
         except Stop as fejl:
-            if "IMPORT_SKJUL_NARRATIV_AENDRET" in str(fejl):
+            if any(k in str(fejl) for k in ("IMPORT_SKJUL_NARRATIV_AENDRET", "NARRATIVE_PUBLICATION_EVENT_STATE_DRIFT")):
                 self.roerte_biografier()
             raise
         hvad = ", ".join(f"{v} {k}" for k, v in n.items())
@@ -735,11 +735,11 @@ class Importstart:
         self.vis_basen(t)
 
     def roerte_biografier(self) -> None:
-        """Serveren skjuler ikke, når en redaktør har udgivet en af importens biografier på ny. Hvilke personer det er, skrives i den private mappe."""
+        """Serveren skjuler ikke, når en af importens biografier er udgivet på ny, eller personen er ændret (fx til levende). Personerne skrives i den private mappe."""
         ider = json.loads(self.psql("roerte-biografier", HER / "roerte_biografier.sql", noegle=NOEGLE))
         fil = self.rod / "roerte-biografier.txt"
         skriv(fil, "".join(f"/person/{i}\n" for i in ider))
-        print(f"STOP {len(ider)} biografier er udgivet på ny af en redaktør. Personerne står i {fil}. Gør, som der står i {RUNBOOK} under »Når skjul bliver afvist«", file=sys.stderr)
+        print(f"STOP {len(ider)} biografier er udgivet på ny, eller personen er ændret af en redaktør. Personerne står i {fil}. Gør, som der står i {RUNBOOK} under »Når skjul bliver afvist«", file=sys.stderr)
 
     @staticmethod
     def vis_basen(t: dict) -> None:
