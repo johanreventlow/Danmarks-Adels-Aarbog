@@ -488,4 +488,53 @@ $q$        IF private.import_har_profilvalg(p_import_id,ARRAY['mor_af_overskrift
         ELSIF v_d->'vaerdi'->>'valg'='familie' AND (SELECT count(*) FROM private.interpretation_party_current pr
 $q$);
 
+-- ===== D9 Usikkerhed på en vielse =====================================================================================
+-- En særskilt disposition ved siden af vielsens egen, for flere steder i kæden kræver vielsens værdi ordret. Kun sandsynlig og formodet: sikker er
+-- standarden, og en omstridt vielse får ingen kildebinding (relation_binding_state) og kan derfor slet ikke skrives som familie af importen.
+ALTER TABLE private.creation_import_disposition DROP CONSTRAINT creation_import_disposition_art_check;
+ALTER TABLE private.creation_import_disposition ADD CONSTRAINT creation_import_disposition_art_check CHECK (art IN
+  ('slaegt','identitet','hovedpost','aegteskab','prod_person','uden_familie','foraeldre_par','doedsgrundlag','vielse_konfidens'));
+SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+$q$NOT IN ('slaegt','identitet','hovedpost','aegteskab','prod_person','uden_familie','foraeldre_par','doedsgrundlag')$q$,
+$q$NOT IN ('slaegt','identitet','hovedpost','aegteskab','prod_person','uden_familie','foraeldre_par','doedsgrundlag','vielse_konfidens')$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+$q$      IF (v_disposition->>'art'='foraeldre_par' AND private.foraeldre_par_vaerdi_ok(v_disposition->'vaerdi') IS NOT TRUE)
+$q$,
+$q$      IF (v_disposition->>'art'='foraeldre_par' AND private.foraeldre_par_vaerdi_ok(v_disposition->'vaerdi') IS NOT TRUE)
+         OR (v_disposition->>'art'='vielse_konfidens'
+          AND (v_disposition->'vaerdi' NOT IN ('{"konfidens":"sandsynlig"}'::jsonb,'{"konfidens":"formodet"}'::jsonb)
+            OR NOT (p_payload->'dispositioner') @> jsonb_build_array(jsonb_build_object('art','aegteskab','noegle',v_disposition->'noegle','vaerdi','{"valg":"familie"}'::jsonb))))
+$q$);
+
+CREATE FUNCTION private.import_vielse_konfidens(p_import_id uuid,p_vielse_noegle text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT d.vaerdi->>'konfidens' FROM private.creation_import i
+    JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+    JOIN private.creation_import_disposition d ON d.import_id=i.id AND d.koersel=i.koersel AND d.pakke_sha256=g.s3_pakke_sha256
+   WHERE i.id=p_import_id AND d.art='vielse_konfidens' AND d.noegle=p_vielse_noegle
+$$;
+REVOKE ALL ON FUNCTION private.import_vielse_konfidens(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+SELECT pg_temp.ret('public.red_apply_reimport_family_create(uuid,text,jsonb)',
+$q$  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_fam,v_forelder_person,'partner',NULLIF(v_ordinal,0));
+  IF v_aeg_egen THEN
+    INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_fam,v_aeg_person,'partner',v_ordinal);
+$q$,
+$q$  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal,konfidens)
+    VALUES (v_fam,v_forelder_person,'partner',NULLIF(v_ordinal,0),private.import_vielse_konfidens(v_import.id,p_payload->>'vielse_noegle'));
+  IF v_aeg_egen THEN
+    INSERT INTO public.family_member(family_id,person_id,rolle,ordinal,konfidens)
+      VALUES (v_fam,v_aeg_person,'partner',v_ordinal,private.import_vielse_konfidens(v_import.id,p_payload->>'vielse_noegle'));
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_family_marriage(uuid,text,jsonb)',
+$q$    v_udskudt:=private.udskyd_partner(v_fam,v_aeg_person,v_ordinal,NULL,v_vielse.id);
+    IF NOT v_udskudt THEN
+      INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_fam,v_aeg_person,'partner',v_ordinal);
+$q$,
+$q$    v_udskudt:=private.udskyd_partner(v_fam,v_aeg_person,v_ordinal,private.import_vielse_konfidens(v_import.id,p_payload->>'vielse_noegle'),v_vielse.id);
+    IF NOT v_udskudt THEN
+      INSERT INTO public.family_member(family_id,person_id,rolle,ordinal,konfidens)
+        VALUES (v_fam,v_aeg_person,'partner',v_ordinal,private.import_vielse_konfidens(v_import.id,p_payload->>'vielse_noegle'));
+$q$);
+
 COMMIT;

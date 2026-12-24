@@ -5,7 +5,7 @@
 \set QUIET on
 SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='doedsregel' AS g_doedsregel,
        :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav,
-       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor \gset
+       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor, :'gruppe'='konfidens' AS g_konfidens \gset
 
 -- ===== profil: hver ny nøgle har én gyldig værdi, og uden dem er alt som før =====
 \if :g_profil
@@ -593,6 +593,69 @@ BEGIN
   p:=pg_temp.fm_payload(s,'mo-a',0,ARRAY['mo-b1'],3);
   PERFORM pg_temp.fm_koer(v_imp,'mo-gl-uden-mor',jsonb_build_array(p));
   PERFORM pg_temp.kl_tjek('uden_profilvalg_uaendret',pg_temp.fm_familie(v_imp,pg_temp.fm_element(p)) IS NOT NULL);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== konfidens (D9) =====
+\if :g_konfidens
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/klassisk-fixture.sql
+CREATE FUNCTION pg_temp.ko_raekke(p_s jsonb,p_vielse text,p_vaerdi jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('art','vielse_konfidens','noegle',p_s#>>ARRAY['records',p_vielse,'noegle'],'vaerdi',p_vaerdi) $$;
+CREATE FUNCTION pg_temp.ko_godkend(p_s jsonb,p_tryk text,p_ekstra jsonb,p_fejl text DEFAULT NULL) RETURNS void LANGUAGE sql AS $$
+  SELECT pg_temp.rygrad_godkend((p_s->>'import')::uuid,p_tryk,jsonb_set(p_s->'payload','{dispositioner}',(p_s#>'{payload,dispositioner}')||p_ekstra),p_fejl) $$;
+CREATE FUNCTION pg_temp.ko_par(p_fam bigint) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_agg(m.konfidens ORDER BY m.person_id) FROM public.family_member m WHERE m.family_id=p_fam AND m.rolle='partner' $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_g text:='IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG'; v_ok jsonb; p jsonb; v_a bigint; v_b bigint; v_d bigint; v_pers jsonb; x text;
+BEGIN
+  s:=pg_temp.pf_scenarie(1,0,false,pg_temp.fm_extra()); v_imp:=(s->>'import')::uuid; v_ok:='{"konfidens":"sandsynlig"}';
+  -- Formen er lukket, nøglen er en vielse, og vielsen skal selv blive til en familie.
+  FOREACH x IN ARRAY ARRAY['{"konfidens":"sikker"}','{"konfidens":"omstridt"}','{"konfidens":null}','{}','{"konfidens":"sandsynlig","grund":"x"}'] LOOP
+    PERFORM pg_temp.ko_godkend(s,'ukendt_vaerdi_afvises '||x,jsonb_build_array(pg_temp.ko_raekke(s,'fm-a#1',x::jsonb)),v_g);
+  END LOOP;
+  PERFORM pg_temp.ko_godkend(s,'uden_vielse_afvises',jsonb_build_array(pg_temp.ko_raekke(s,'fm-v#1',v_ok)),v_g);
+  PERFORM pg_temp.ko_godkend(s,'vielse_uden_familie_afvises',jsonb_build_array(pg_temp.ko_raekke(s,'fm-n#1',v_ok)),v_g);
+  PERFORM pg_temp.ko_godkend(s,'fremmed_noegle_afvises',jsonb_build_array(jsonb_set(pg_temp.ko_raekke(s,'fm-a#1',v_ok),'{noegle}','"klausul:x"')),v_g);
+  PERFORM pg_temp.ko_godkend(s,'ko-ok',jsonb_build_array(pg_temp.ko_raekke(s,'fm-a#1',v_ok),pg_temp.ko_raekke(s,'fm-p#1','{"konfidens":"formodet"}')));
+
+  v_pers:=pg_temp.fk_personer(s,'ko-s5',ARRAY['fm-c1','fm-c2','fm-c5','fm-a','fm-d','fm-p']);
+  INSERT INTO private.source_persona_identity(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+    VALUES ((s#>>'{records,fm-p#1,persona}')::uuid,-990061,'accepted',1,'{"fixture":"prod"}',gen_random_uuid(),'Test',now());
+  PERFORM pg_temp.fm_s3_flyt(s);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','ko-s6',jsonb_build_array(pg_temp.ag_create(s,'fm-a#1'),pg_temp.ag_create(s,'fm-d#1')));
+  -- Begge parter skrevet af family_create; barnets egen konfidens er stadig parrets.
+  p:=pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1'); PERFORM pg_temp.fm_koer(v_imp,'ko-f-a',jsonb_build_array(p));
+  v_a:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(p));
+  PERFORM pg_temp.kl_tjek('begge_partnere_faar_konfidens',pg_temp.ko_par(v_a)='["sandsynlig","sandsynlig"]'::jsonb);
+  PERFORM pg_temp.kl_tjek('barnets_konfidens_roeres_ikke',(SELECT array_agg(konfidens ORDER BY person_id) FROM public.family_member WHERE family_id=v_a AND rolle='barn')
+    =ARRAY['sikker','sandsynlig']);
+  PERFORM pg_temp.kl_tjek('genkoersel_genbruger',pg_temp.fm_koer(v_imp,'ko-f-a-igen',jsonb_build_array(p))#>>'{kvitteringer,0,status}'='genbrugt');
+  PERFORM pg_temp.fm_accept(s,'ko-acc-a','fm-a#1',p);
+  PERFORM pg_temp.fm_vkoer(v_imp,'ko-v-a',jsonb_build_array(pg_temp.fm_vpayload(s,'fm-a',1,'fm-a#1')));
+  PERFORM pg_temp.kl_tjek('vielsens_kilde_vises_stadig',EXISTS (SELECT 1 FROM private.interpretation_current ic WHERE ic.predicate='relation.marriage'
+    AND ic.status='accepted' AND ic.decision_evidence->>'family_id'=v_a::text AND private.relation_binding_state_sha256(ic.id) IS NOT NULL));
+  -- Uden disposition: NULL som i dag.
+  p:=pg_temp.fm_payload(s,'fm-d',1,ARRAY['fm-c5'],2,'fm-d#1'); PERFORM pg_temp.fm_koer(v_imp,'ko-f-d',jsonb_build_array(p));
+  v_d:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(p));
+  PERFORM pg_temp.kl_tjek('uden_disposition_null',pg_temp.ko_par(v_d)='[null,null]'::jsonb);
+  -- Ægtefællen findes i forvejen og er offentlig: hendes række skrives først ved aktiveringen.
+  p:=pg_temp.fm_payload(s,'fm-p',1,'{}',NULL,'fm-p#1'); PERFORM pg_temp.fm_koer(v_imp,'ko-f-p',jsonb_build_array(p));
+  v_b:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(p));
+  PERFORM pg_temp.fm_accept(s,'ko-acc-p','fm-p#1',p);
+  PERFORM pg_temp.fm_vkoer(v_imp,'ko-v-p',jsonb_build_array(pg_temp.fm_vpayload(s,'fm-p',1,'fm-p#1')));
+  PERFORM pg_temp.kl_tjek('udskudt_partner_baerer_konfidens',pg_temp.ko_par(v_b)='["formodet"]'::jsonb
+    AND (SELECT konfidens FROM private.creation_import_udskudt WHERE import_id=v_imp AND family_id=v_b)='formodet');
+  UPDATE public.slaegt SET status='inactive' WHERE id=(s->>'slaegt')::bigint;
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','ko-akt');
+  PERFORM pg_temp.kl_tjek('udskudt_partner_faar_konfidens_ved_aktivering',pg_temp.ko_par(v_b)='["formodet","formodet"]'::jsonb);
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','ko-skjul');
+  PERFORM pg_temp.kl_tjek('skjult_har_kun_importens_egen',pg_temp.ko_par(v_b)='["formodet"]'::jsonb AND pg_temp.ko_par(v_a)='["sandsynlig","sandsynlig"]'::jsonb);
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','ko-akt2');
+  PERFORM pg_temp.kl_tjek('skjul_og_aktiver_bevarer',pg_temp.ko_par(v_b)='["formodet","formodet"]'::jsonb AND pg_temp.ko_par(v_a)='["sandsynlig","sandsynlig"]'::jsonb);
 END $test$;
 ROLLBACK;
 \endif
