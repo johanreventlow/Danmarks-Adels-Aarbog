@@ -1033,6 +1033,17 @@ test_that("CLI: en ændret manifestfil med nyt ydre filhash stoppes af den indre
   expect_false(any(grepl("connection|findes-ikke|REIMPORT_MANIFEST_HASH_INVALID", ud)), info = paste(ud, collapse = "\n"))
 })
 
+test_that("CLI: tidsgrænsen til vejen tilbage er 1-30 hele minutter; alt andet afvises før forbindelse", {
+  sti <- fixture_sti("import-manifest-python.json")
+  koer <- function(graense) suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+    c("--no-environ", shQuote(file.path(root, ".claude/skills/daa-extract/scripts/apply_reimport.R")),
+      "--manifest", shQuote(sti), "--manifest-sha256", digest::digest(file = sti, algo = "sha256"), "--preview-sha256", sha("e"), "--dry-run",
+      "--tidsgraense-min", shQuote(graense)),
+    stdout = TRUE, stderr = TRUE, env = c("PGHOST=/findes-ikke", "PGDATABASE=findes_ikke", "PGCONNECT_TIMEOUT=1")))
+  for (g in c("0", "31", "15min", "5'; SELECT 1 --")) expect_true(any(grepl("REIMPORT_CLI_INVALID", koer(g), fixed = TRUE)), info = g)
+  expect_false(any(grepl("REIMPORT_CLI_INVALID", koer("15"), fixed = TRUE)))
+})
+
 # DBI-mock med svar pr. sætning, så den rigtige new_reimport_dbi_gateway kan køre hele importstien.
 import_dbi_gateway <- function(manifest, log, profiler = "11111111-1111-4111-8111-111111111111") {
   claim <- ""

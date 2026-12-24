@@ -358,6 +358,34 @@ def test_udgivelse_fra_forkert_status_afvises(udgivelse, navn, st):
     assert a.kald == []
 
 
+def test_kun_vejen_tilbage_faar_en_laengere_tidsgraense(tmp_path):
+    """Slutprøven: på en meget travl maskine ramte fortrydelsen basens grænse på 2 minutter pr. kald."""
+    a = Attrap(tmp_path)
+    a.maal = MAAL
+    (tmp_path / "m.json").write_text("{}")
+    assert "--tidsgraense-min" not in a.apply_arg(tmp_path / "m.json", "0" * 64)
+    assert a.apply_arg(tmp_path / "m.json", "0" * 64, tilbage=True)[-2:] == ["--tidsgraense-min", ims.TIDSGRAENSE_MIN]
+    assert f"statement_timeout = '{ims.TIDSGRAENSE_MIN}min'" in (ims.HER / "fortryd_preview.sql").read_text()
+
+
+@pytest.mark.parametrize("navn", ["udgiv", "skjul", "fortryd"])
+def test_tidsgraensen_foelger_med_i_kaldene(udgivelse, navn):
+    a = udgivelse({"udgiv": "skrevet"}.get(navn, "publiceret" if navn == "skjul" else "skrevet"),
+                  {"udgiv": status("publiceret", **SYNLIG), "skjul": status("skjult igen"), "fortryd": status("fortrudt")}[navn], **({} if navn != "skjul" else SYNLIG))
+    r, arg = a.r, []
+
+    def koer(kald, script, *x, **kw):
+        if script.name == "apply_reimport.R":
+            arg.append("--tidsgraense-min" in x)
+            if kald == "fortryd":
+                a.t = status("fortrudt")
+        r(kald, script, *x, **kw)
+    a.r = koer
+    a.preview = lambda: {"afvigelser": 0, "grunde": {}, "preview_sha256": "0" * 64, "payload": {}}
+    a.fortryd() if navn == "fortryd" else a.overgang(navn)
+    assert arg and set(arg) == {navn != "udgiv"}
+
+
 def test_en_halvfaerdig_import_udgives_ikke(udgivelse):
     a = udgivelse("skrevet", None, faerdige=list(ims.GRUPPER)[:-1])
     stop("IMPSTART_RAEKKEFOELGE", a.overgang, "udgiv")

@@ -84,6 +84,8 @@ OVERGANGE = {"udgiv": (("skrevet", "skjult igen"), "publiceret", "import_activat
 #: Vejen tilbage. Den skal virke, netop når noget er galt, så den kræver kun rigtig base, rigtig import, flaget og operatørens ja. Alt andet
 #: (kodesum, vagter, backup, antal, synlighed, den private mappe, forventet.json) giver højst en advarsel. Serverens egne kontroller gælder.
 TILBAGE = ("skjul", "fortryd")
+#: Fortrydelsen er ét stort kald (18-70 sekunder på kopien). Prods grænse på 2 minutter må ikke spærre den, når serveren har travlt. Også i fortryd_preview.sql.
+TIDSGRAENSE_MIN = "15"
 KODER = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 
 
@@ -306,9 +308,10 @@ class Importstart:
             spoerg_ja(f"PROD: skriv {trin} ({hvad})?")
         return self.udsted(trin, manifest, preview)
 
-    def apply_arg(self, manifest: Path, preview: str) -> list:
+    def apply_arg(self, manifest: Path, preview: str, tilbage: bool = False) -> list:
         return [S / "apply_reimport.R", "--manifest", manifest, "--manifest-sha256", sha(manifest), "--preview-sha256", preview, *self.lokalflag,
-                "--forventet-maal", json.dumps({k: self.maal[k] for k in sorted(ric.MAAL_FELTER)}, separators=(",", ":"))]
+                "--forventet-maal", json.dumps({k: self.maal[k] for k in sorted(ric.MAAL_FELTER)}, separators=(",", ":")),
+                *(("--tidsgraense-min", TIDSGRAENSE_MIN) if tilbage else ())]
 
     def udsted(self, trin: str, manifest: Path, preview: str) -> dict:
         ud = self.log / f"autorisation-{trin}.json"
@@ -667,7 +670,7 @@ class Importstart:
         fil = self.overgangsmanifest("fortryd", "import_reverse", p["payload"])
         if self.prod:
             spoerg_ja(f"PROD: fortryd hele importen {NOEGLE} (preview {p['preview_sha256'][:12]})?")
-        self.r("fortryd", *self.apply_arg(fil, p["preview_sha256"]), "--apply", "--authorization", json.dumps(self.udsted("fortryd", fil, p["preview_sha256"])))
+        self.r("fortryd", *self.apply_arg(fil, p["preview_sha256"], tilbage=True), "--apply", "--authorization", json.dumps(self.udsted("fortryd", fil, p["preview_sha256"])))
         t = self.tilstand()
         krav(t["import"]["status"] == "fortrudt", "IMPSTART_FORTRYD_STATUS", "importen er ikke fortrudt")
         print("OK fortryd: importen er fortrudt. Det, der bliver tilbage, står i runbookens §8.7")
@@ -716,7 +719,7 @@ class Importstart:
         payload = {"status_foer": st, "overgang_nr": t["overgang_nr"]}
         fil, preview = self.overgangsmanifest(navn, klasse, payload), bim._sha({**payload, "antal": n})   # jaet bindes til de viste antal
         try:
-            self.r(f"{navn}-proeve", *self.apply_arg(fil, preview), "--dry-run")
+            self.r(f"{navn}-proeve", *self.apply_arg(fil, preview, tilbage=not udgiv), "--dry-run")
         except Stop as fejl:
             if any(k in str(fejl) for k in ("IMPORT_SKJUL_NARRATIV_AENDRET", "NARRATIVE_PUBLICATION_EVENT_STATE_DRIFT")):
                 self.roerte_biografier()
@@ -725,7 +728,7 @@ class Importstart:
         print(f"NÆSTE {navn}: {hvad}; prøven lykkedes og er rullet tilbage")
         if self.prod:
             spoerg_ja(f"PROD: {'gør' if udgiv else 'skjul'} {hvad}{' synlige for alle læsere' if udgiv else ' for læserne igen'}?")
-        self.r(f"{navn}-skriv", *self.apply_arg(fil, preview), "--apply", "--authorization", json.dumps(self.udsted(navn, fil, preview)))
+        self.r(f"{navn}-skriv", *self.apply_arg(fil, preview, tilbage=not udgiv), "--apply", "--authorization", json.dumps(self.udsted(navn, fil, preview)))
         t = self.tilstand()
         krav(t["import"]["status"] == efter, "IMPSTART_STATUS", f"importen har status {t['import']['status']}, ventede {efter}")
         for kode, tekst in self.afvigelser(t, n if udgiv else intet):

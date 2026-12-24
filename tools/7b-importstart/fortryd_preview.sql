@@ -2,6 +2,7 @@
 -- Brug: -v import_id=<uuid> -v aktoer=<uuid>
 \set ON_ERROR_STOP on
 BEGIN;
+SET LOCAL statement_timeout = '15min';   -- som TIDSGRAENSE_MIN: vejen tilbage må ikke spærres af en travl server
 SELECT set_config('request.jwt.claim.sub', :'aktoer', true) \g /dev/null
 WITH v AS (SELECT public.red_fortryd_import_preview(:'import_id'::uuid) AS j), i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid)
 SELECT jsonb_build_object('preview_sha256', v.j->>'preview_sha256', 'afvigelser', jsonb_array_length(v.j->'afvigelser'),

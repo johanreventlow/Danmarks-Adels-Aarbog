@@ -649,7 +649,8 @@ flere personer siden kopien.
 
 **Tid** (øvet på en kopi med 40 ms svartid og prods grænse på 2 minutter pr. kald): del 1 tager omkring 1¼ time plus den tid, du bruger på at svare. De lange trin er `kilder`, `personer`, `aegtefaeller` og
 `familier` med 12-21 minutter hver; resten tager 2-5 minutter eller mindre. Længste enkelte lås er godt et minut, på ændringsloggen, under trin 10-12: så længe venter den, der prøver at gemme i Redaktionen.
-Gæster kan læse hele tiden. `udgiv` og `skjul` tager under et minut. `fortryd` tager 2-3 minutter.
+Gæster kan læse hele tiden. `udgiv` og `skjul` tager under et minut. `fortryd` tager 1-3 minutter. De to sidste har deres egen grænse på 15 minutter, så en travl server ikke spærrer vejen tilbage; så længe kan
+den, der gemmer i Redaktionen, i værste fald vente.
 
 **Stop-regler.** Gå aldrig videre efter et `STOP`, som ikke står her, og prøv ikke at rette noget i den private mappe.
 
