@@ -20,6 +20,7 @@ import build_import_manifest as bim  # noqa: E402
 import kandidatgate as kg  # noqa: E402
 import kort_ark as ka  # noqa: E402
 import run_import_chain as rc  # noqa: E402
+import rygrad_udvaelg as ru  # noqa: E402
 from reimport_profile import load_profile  # noqa: E402
 
 REF = HER.parent / "references" / "reimport-profiles"
@@ -171,7 +172,7 @@ def kilder_familie():
     return k
 
 
-FIXTURER = {"enkle": kilder, "klynger": kilder_klynger, "familie": kilder_familie}
+FIXTURER = {"enkle": kilder, "klynger": kilder_klynger, "familie": kilder_familie, "koen": lambda: kilder_koen()}
 
 
 def ark(k=None, **kw):
@@ -210,8 +211,43 @@ def test_arket_har_praecis_kaedens_kort_med_kaedens_sha():
         for c in kg.aabne_kort(k["gate_" + led], kg.gate_til_pakke(k["gate_" + led], tom)):
             q, = spm(a, "identitet", persona_key=c["persona_key"])
             assert q["input_sha256"] == c["input_sha256"]
-    assert {art: len(spm(a, art)) for art in ka.ARTER} == {"identitet": 5, "doedsgrundlag": 8, "slaegt": 1, "klausul": 3, "hovedpost": 1, "navnepar": 1}
+    assert {art: len(spm(a, art)) for art in ka.ARTER} == {"identitet": 5, "doedsgrundlag": 8, "slaegt": 1, "klausul": 3, "hovedpost": 1, "navnepar": 1, "koen": 0}   # kønskortene opstår først efter S5
     assert len({q["id"] for q in spm(a)}) == len(spm(a))
+
+
+def _koen_element(persona, *titler):
+    """Udvælgerens element for en oprettet person med titler (udvaelg_koen_rule.sql)."""
+    kilder_ = [{"art": "titelord", "noegle": f"00000000-0000-4000-8000-0000000000{i:02d}", "vaerdi": t, "status": "proposed", "praedikat": "person.title", "vaerdi_form": "streng" if isinstance(t, str) else "objekt",
+                "skrevet_af_importen": True} for i, t in enumerate(titler, 1)]
+    return {"dependency_class": "koen_rule", "noegle": {"persona_key": persona}, "grundlag": {"persona_key": persona, "er_oprettelsespersona": True, "kort_samme": False, "kilder": kilder_}}
+
+
+def kilder_koen():
+    """Som kilder(), men efter S5: I-1's titler er uenige om kønnet, Marines er ulæselig; I-2's er entydig og giver intet kort."""
+    k = kilder()
+    return {**k, "koen": [_koen_element(P + "I-1", "Ridder", "Fru"), _koen_element(P + "I-2", "Fru"), _koen_element(MARINE, {"opdigtet": 1})]}
+
+
+def test_koenskortet_kan_besvares_i_arket():
+    """Uden for en lokal kopi tager kæden kun svar fra arket, så et kort, arket ikke kan stille, ville standse importen efter S5."""
+    k = kilder_koen()
+    a, vent = ark(k), ru.koen_kort(k["koen"])
+    assert [(q["noegle"], q["input_sha256"]) for q in spm(a, "koen")] == [(c["noegle"], c["input_sha256"]) for c in sorted(vent, key=lambda c: c["noegle"]["persona_key"] == MARINE)]
+    q, = spm(a, "koen", persona_key=P + "I-1")
+    assert [v["valg"] for v in q["valg"]] == [*rc.KORT_VALG["koen"], ka.VED_IKKE] and "Ridder" in q["hjaelp"][0] and "Fru" in q["hjaelp"][0]
+    foer = {q["id"]: q["binding_sha256"] for q in spm(ark())}   # de andre kort er uændrede, så svarene fra før S5 gælder stadig
+    assert {i: b for i, b in ((q["id"], q["binding_sha256"]) for q in spm(a)) if i in foer} == foer and len(spm(a)) == len(foer) + 2
+    pakke, o = _pakke(a, svarfil(a, alle(a), GRP(a)), aktuelt=a)
+    givet = {json.dumps(x["noegle"], sort_keys=True): (x["valg"], x["input_sha256"]) for x in pakke["afgoerelser"]}
+    assert o["ubesvarede"] == 0 and all(givet[json.dumps(c["noegle"], sort_keys=True)] == ("lad_staa_tom", c["input_sha256"]) for c in vent)
+    assert ("koen", MARINE, "lad_staa_tom") in {(h, n, v) for h, n, v in rc.svar_i_pakken(pakke)}
+    pakke, o = _pakke(a, svarfil(a, alle(a, **{q["id"]: ka.VED_IKKE}), GRP(a)), aktuelt=a)
+    assert o["stilles_igen"] == {"ved_ikke": 1} and len([x for x in pakke["afgoerelser"] if x["noegle"].get("klasse") == "koen_rule"]) == 1
+
+
+def test_et_koenskort_om_en_ukendt_person_stopper_arket():
+    with pytest.raises(ka.ArkFejl, match="ARK_KOEN_UKENDT"):
+        ark({**kilder(), "koen": [_koen_element(P + "XX-9", "Ridder", "Fru")]})
 
 
 def test_flere_spoergsmaal_om_samme_person_staar_paa_eet_kort():
@@ -1171,6 +1207,11 @@ def test_browserens_regler_er_de_samme_som_indlaesningens(tmp_path, fixtur):
 
 # --- filer og kommandolinje -------------------------------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _aktoer(monkeypatch):   # kædens udvælgere læser som redaktøren
+    monkeypatch.setenv("DAA_REIMPORT_ACTOR_ID", "00000000-0000-4000-8000-0000000000aa")
+
+
 def _mappe(tmp_path, k=None):
     k = k or kilder()
     basis = tmp_path / "fase2"
@@ -1199,7 +1240,10 @@ MAAL = {"base": "opdigtet", "base_oid": "1", "system_identifier": "2"}
 
 def _psql(k, personer=(71, 72, 73)):
     def kald(fil, variabler):
-        assert Path(fil).name in ("rygrad_tilstand.sql", "kort_ark_visning.sql")
+        assert Path(fil).name in ("rygrad_tilstand.sql", "kort_ark_visning.sql", "udvaelg_koen_rule.sql")
+        if Path(fil).name == "udvaelg_koen_rule.sql":   # spørges hver gang: kønskortene er ikke i en frossen fil
+            return 0, json.dumps({"import_id": k["import_id"], "koersel": 1, "kort": [], "elementer": k.get("koen", []),
+                                  "antal_kilder": {e["noegle"]["persona_key"]: len(e["grundlag"]["kilder"]) for e in k.get("koen", [])}}), ""
         if Path(fil).name == "rygrad_tilstand.sql":
             return 0, json.dumps({"import_id": k["import_id"], "koersel": 1, "status": "skrevet", "maal": MAAL}), ""
         assert sorted(json.loads(variabler["personer"])) == list(personer)
@@ -1234,10 +1278,9 @@ def test_byg_og_indlaes_fra_kommandolinjen(tmp_path, capsys):
     assert ka.main([*argv, "--aktuelt", str(ud)]) == 2 and "ARK_HASH_AFVIGER" in capsys.readouterr().err
 
 
-def test_arket_bruger_kun_grundlaget_fra_et_manifest_der_stadig_er_frosset(tmp_path, capsys, monkeypatch):
+def test_arket_bruger_kun_grundlaget_fra_et_manifest_der_stadig_er_frosset(tmp_path, capsys):
     """Efter KAEDE_GODKENDELSE_GRUNDLAG_AENDRET sletter operatøren kun 01-godkendelse.json. Den gamle grundlagsfil ligger der stadig, og kæden
     spørger databasen igen; det skal arket også, ellers stilles kortene på det forældede grundlag. Det samme for tillægget."""
-    monkeypatch.setenv("DAA_REIMPORT_ACTOR_ID", "00000000-0000-4000-8000-0000000000aa")
     k = kilder()
     kaede, inp = _mappe(tmp_path, k)
     kn = kaede.parent / "rygrad" / "k1"
@@ -1268,6 +1311,14 @@ def test_arket_laeser_kun_den_base_kaedemappen_er_bundet_til(tmp_path, capsys, b
     maal.unlink() if bundet is None else maal.write_text(json.dumps({**MAAL, "lokal_kopi": False, **bundet}), encoding="utf-8")
     assert ka.main(["byg", "--kaede", str(kaede), "--godkendelse-input", str(inp), "--ud", str(tmp_path / "ark")], psql=_psql(k)) == 2
     assert "KAEDE_FROSSEN_AFVIGER" in capsys.readouterr().err and not (tmp_path / "ark").exists()
+
+
+def test_koenskortene_kommer_med_i_et_nyt_ark_efter_s5(tmp_path, capsys):
+    k = kilder_koen()
+    kaede, inp = _mappe(tmp_path, k)
+    assert ka.main(["byg", "--kaede", str(kaede), "--godkendelse-input", str(inp), "--ud", str(tmp_path / "ark")], psql=_psql(k)) == 0, capsys.readouterr().err
+    rapport = json.loads(capsys.readouterr().out)
+    assert rapport["spoergsmaal"]["koen"] == 2 and "Ridder" not in json.dumps(rapport)
 
 
 def test_to_runder_fra_kommandolinjen_og_intet_ark_overskrives(tmp_path, capsys):

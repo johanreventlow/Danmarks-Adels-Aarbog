@@ -186,7 +186,7 @@ const start = (t) => t ? { svar: { ...t.svar, ...t.fjernet }, bekraeftelser: { .
 const { ark: ARK, sha: SHA, svar_skema: SKEMA } = JSON.parse(document.getElementById("data").textContent);
 const LAGER = "kort-ark:" + SHA;
 const ALLE = ARK.kort.flatMap((k) => k.spoergsmaal);
-const NAVN = { identitet: "Samme person / opret", doedsgrundlag: "Er personen død?", slaegt: "Slægt", navnepar: "Barn og forælder", hovedpost: "Tekst om slægten", klausul: "Ægteskab uden navn" };
+const NAVN = { identitet: "Samme person / opret", doedsgrundlag: "Er personen død?", slaegt: "Slægt", navnepar: "Barn og forælder", hovedpost: "Tekst om slægten", klausul: "Ægteskab uden navn", koen: "Køn" };
 const SPM = Object.fromEntries(ALLE.map((q) => [q.id, q])), GRUPPER = Object.fromEntries(ARK.grupper.map((g) => [g.id, g])), TIDL = ARK.tidligere;
 const TOM = { svar: {}, bekraeftelser: {}, samlet: {} };
 let S = TOM, gemt = true, u;
