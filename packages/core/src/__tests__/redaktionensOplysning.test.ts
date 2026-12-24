@@ -40,6 +40,11 @@ describe('erRedaktionens og redaktionensKilde', () => {
     expect(redaktionensKilde([udenSide], input([udenSide])).tekst).toBe('Kilde: Kirkebog for Eksempelby');
   });
 
+  it('sidetallet skrives som ved bogens kilder', () => {
+    const r = row({ ...kirkebog, source_label: 'Eksempelbogen side 14', side: null });
+    expect(redaktionensKilde([r], input([r])).tekst).toBe('Kilde: Eksempelbogen, s. 14');
+  });
+
   it('udgaven går forud for en anden kilde på samme påstand', () => {
     const a = row(kirkebog);
     const b = { ...a, source_id: 3, source_label: 'DAA 1939', side: '55' };

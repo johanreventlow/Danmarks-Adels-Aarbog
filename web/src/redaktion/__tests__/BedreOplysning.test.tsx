@@ -689,7 +689,8 @@ describe('hvad læserne ser', () => {
   const tilfaelde: [LaeserVirkning, PublicPersonFactRow[], LivsRaekke[], Parameters<typeof svarTekst>[0]][] = [
     ['navn', [tekst(NY, 'navn', 'Henrik', 900210)], liv(), ny('navn', { slags: 'ret', factId: '900210', vaerdiTekst: 'Hans' })],
     ['titel', [], liv(), ny('titel')],
-    ['leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', { slags: 'ret', factId: '900201', vaerdiTekst: '1748', dato: d1748, kilde: VURDERING })],
+    ['leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', { slags: 'ret', factId: '900201', vaerdiTekst: '1748', dato: d1748 })],
+    ['side-og-leveaar', [DOED], liv([{ doed: '1747' }]), ny('død', { slags: 'ret', factId: '900201', vaerdiTekst: '1748', dato: d1748, kilde: VURDERING })],
     ['leveaar-maaske', [dato(NY, 'begravelse', '1747', 900211)], liv([{ floruit: '1747' }]), ny('begravelse', { slags: 'ret', factId: '900211', vaerdiTekst: '1748', dato: d1748, kilde: VURDERING })],
     ['side', [DOED], liv([{ doed: '1747' }]), ny('tilnavn')],
     ['side-og-leveaar', [], liv(), ny('død', { vaerdiTekst: '1748', dato: d1748 })],
@@ -734,23 +735,26 @@ describe('hvad læserne ser', () => {
       expect(sig('begravelse', SOM_UDGAVEN, { note: 'DAA 2018-20 s. 5' }, '1743')).toBe(SAMME);
       expect(sig('titel', SOM_UDGAVEN, { note: 'DAA 2018-20 s. 5' }, 'greve')).toBe(SAMME);
     });
-    test.each([['kirkebog', KIRKEBOG], ['note', NOTE], ['vurdering', VURDERING]] as [string, Kilde][])('den forsvinder fra siden, %s: samme tekst', (_n, k) => {
-      expect(sig('begravelse', SOM_UDGAVEN, k, '1743')).toBe('Læserne ser den ikke længere på siden');
+    test('den forsvinder fra siden, note: samme tekst', () => {
+      expect(sig('begravelse', SOM_UDGAVEN, NOTE, '1743')).toBe('Læserne ser den ikke længere på siden');
     });
-    test('den forsvinder fra siden, men står stadig øverst', () => {
-      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'greve')).toBe(`${LAESER_TEKST.titel}. De ser den ikke længere blandt oplysningerne på siden`);
-      expect(sig('død', SOM_UDGAVEN, KIRKEBOG, '1743', liv([{ doed: '1743' }]))).toBe(`${LAESER_TEKST.leveaar}. De ser den ikke længere blandt oplysningerne på siden`);
+    test.each([['kirkebog', KIRKEBOG], ['vurdering', VURDERING]] as [string, Kilde][])('den bliver på siden som redaktionens oplysning, %s: samme tekst', (_n, k) => {
+      expect(sig('begravelse', SOM_UDGAVEN, k, '1743')).toBe(LAESER_TEKST.side);
     });
-    test('en ny tekst, der ikke ses: det siges, at den tidligere forsvinder', () => {
-      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1747')).toBe(`${LAESER_TEKST['ikke-endnu']}. De ser ikke længere den tidligere blandt oplysningerne på siden`);
-      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'lensgreve')).toBe(`${LAESER_TEKST.titel}. De ser ikke længere den tidligere blandt oplysningerne på siden`);
+    test('den står øverst og bliver på siden som redaktionens oplysning', () => {
+      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'greve')).toBe(LAESER_TEKST.titel);
+      expect(sig('død', SOM_UDGAVEN, KIRKEBOG, '1743', liv([{ doed: '1743' }]))).toBe(LAESER_TEKST['side-og-leveaar']);
+    });
+    test('en ny tekst fra en kirkebog afløser den gamle på siden', () => {
+      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1747')).toBe(LAESER_TEKST.side);
+      expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'lensgreve')).toBe(LAESER_TEKST.titel);
     });
     test('en ny tekst, der ses, afløser den gamle: intet forsvinder', () => {
       expect(sig('begravelse', SOM_UDGAVEN, SOM_UDGAVEN, '1747')).toBe(LAESER_TEKST.side);
     });
-    test('bliver den gamle stående som et andet udsagn, forsvinder den kun fra »Kun i DAA 2018-20« i DAA 1939', () => {
-      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1743', undefined, { erstatEgen: false })).toBe(`${LAESER_TEKST.side}. De ser den ikke længere blandt oplysningerne, når de vælger DAA 1939`);
-      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1747', undefined, { erstatEgen: false })).toBe(`${LAESER_TEKST['ikke-endnu']}. De ser ikke længere den tidligere blandt oplysningerne, når de vælger DAA 1939`);
+    test('bliver den gamle stående som et andet udsagn, ses den nye stadig i alle udgaver', () => {
+      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1743', undefined, { erstatEgen: false })).toBe(LAESER_TEKST.side);
+      expect(sig('begravelse', SOM_UDGAVEN, KIRKEBOG, '1747', undefined, { erstatEgen: false })).toBe(LAESER_TEKST.side);
     });
     test('bogen står med det samme i en anden skrivemåde: den tidligere er ikke væk', () => {
       expect(sig('titel', SOM_UDGAVEN, KIRKEBOG, 'lensgreve', undefined, {}, 'Greve')).toBe(LAESER_TEKST.titel);
@@ -760,16 +764,16 @@ describe('hvad læserne ser', () => {
       expect(sig('titel', KIRKEBOG, SOM_UDGAVEN, 'greve')).toBe(LAESER_TEKST.titel);
       expect(sig('død', KIRKEBOG, SOM_UDGAVEN, '1743', liv([{ doed: '1743' }]))).toBe(LAESER_TEKST['side-og-leveaar']);
     });
-    test('en ældre udgaves oplysning, der også nævnes i den nyeste: den forsvinder fra siden', () => {
+    test('en ældre udgaves oplysning, der også nævnes i den nyeste: den bliver på siden som redaktionens oplysning', () => {
       const rows = [dato(NY, 'begravelse', '1747', 900229), dato(GAMMEL, 'begravelse', '1741', 900230, { chosen: false, source_id: 7, source_label: 'DAA 1939' }),
         dato(GAMMEL, 'begravelse', '1743', 900230, { ...redaktoerens, assertion_id: 900399 })];
       const p = (v: string) => ny('begravelse', { slags: 'ret', personId: GAMMEL, factId: '900230', vaerdiTekst: v, dato: rk(v), erstatEgen: true, kilde: { sourceId: 900011, sideTrykt: '3', bogensOrd: null, note: '' } });
       const paa = g(rows, liv([{ foedt: '1700', doed: '1741' }]), undefined, { fritekstKilde: { 900399: ['DAA 1939 s. 4'] } });
-      expect(svarTekst(p('1743'), paa, navn).tekst).toBe('Læserne ser den ikke længere på siden');
-      expect(svarTekst(p('1748'), paa, navn).tekst).toBe(`${LAESER_TEKST['ikke-endnu']}. De ser ikke længere den tidligere blandt oplysningerne på siden`);
+      expect(svarTekst(p('1743'), paa, navn).tekst).toBe(LAESER_TEKST.side);
+      expect(svarTekst(p('1748'), paa, navn).tekst).toBe(LAESER_TEKST.side);
     });
-    test('skjult før og efter: stadig »ikke endnu«', () => {
-      expect(sig('begravelse', KIRKEBOG, KIRKEBOG, '1743')).toBe(LAESER_TEKST['ikke-endnu']);
+    test('samme slags kilde uden for bogen: læserne ser den under bogens ord', () => {
+      expect(sig('begravelse', KIRKEBOG, KIRKEBOG, '1743')).toBe(LAESER_TEKST.side);
     });
   });
   test('uændret værdi på en skjult række: den samme oplysning loves ikke', () => {

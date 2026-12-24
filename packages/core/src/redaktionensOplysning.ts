@@ -1,7 +1,7 @@
 // #552 (spec 2026-12-23-redaktion-samlet-interface-design.md, afsnit 6.1): hvornår er en påstand redaktionens oplysning,
 // og hvordan skrives dens kilde for læserne? Reglen står kun her; web og mobil viser blot resultatet.
 import type { UdgaveFaktaInput } from './editionFacts';
-import { factSource, type PublicPersonFactRow } from './personFacts';
+import { factSource, sideForm, type PublicPersonFactRow } from './personFacts';
 
 // Navnene styres af navnereglerne og viser det samme som før.
 export const REDAKTION_UNDTAGET: ReadonlySet<string> = new Set(['navn', 'fødenavn', 'tilnavn']);
@@ -20,13 +20,31 @@ export function erRedaktionens(rows: PublicPersonFactRow[], input: UdgaveFaktaIn
   return medKilde.length > 0 && medKilde.every((r) => r.udgavens_ord === false);
 }
 
+// Redaktørens egen kildetekst til påstanden, uden tomme og standardteksten; null = ingen.
+function kildetekst(rows: PublicPersonFactRow[], input: UdgaveFaktaInput): string | null {
+  const tekster = (input.fritekstKilde[String(rows[0]?.assertion_id)] ?? [])
+    .map((t) => t.trim()).filter((t) => t !== '' && t !== STANDARDTEKST);
+  return tekster.length ? `Kilde: ${tekster.join('; ')}` : null;
+}
+
 export function redaktionensKilde(rows: PublicPersonFactRow[], input: UdgaveFaktaInput): RedaktionensKilde {
   const udgave = rows.find((r) => input.udgaver.some((u) => u.sourceId === String(r.source_id)));
   if (udgave) return { tekst: factSource(udgave).label, vurdering: true };
   const anden = rows.find((r) => r.source_id != null && r.source_label);
-  if (anden) return { tekst: `Kilde: ${anden.source_label}${anden.side ? `, s. ${anden.side}` : ''}`, vurdering: false };
+  if (anden) return { tekst: `Kilde: ${sideForm(anden.side ? `${anden.source_label}, s. ${anden.side}` : anden.source_label!)}`, vurdering: false };
   if (input.kildeopslagFejlet && udenKildeOgBogpost(rows)) return { tekst: 'Kilden kunne ikke hentes', vurdering: false };
-  const tekster = (input.fritekstKilde[String(rows[0]?.assertion_id)] ?? [])
-    .map((t) => t.trim()).filter((t) => t !== '' && t !== STANDARDTEKST);
-  return { tekst: tekster.length ? `Kilde: ${tekster.join('; ')}` : 'Kilde ikke registreret', vurdering: false };
+  return { tekst: kildetekst(rows, input) ?? 'Kilde ikke registreret', vurdering: false };
+}
+
+export function unikkeKilder(kilder: RedaktionensKilde[]): RedaktionensKilde[] {
+  return kilder.filter((k, i) => kilder.findIndex((x) => x.tekst === k.tekst && x.vurdering === k.vurdering) === i);
+}
+
+// Alle kilder til én påstand: `redaktionensKilde`s valg først, så de øvrige registrerede og til sidst kildeteksten på en
+// kildeløs citation. En kildeløs citation uden tekst siger intet ved siden af en registreret kilde og er ikke med.
+export function redaktionensKilder(rows: PublicPersonFactRow[], input: UdgaveFaktaInput): RedaktionensKilde[] {
+  const medKilde = rows.filter((r) => r.source_id != null);
+  const tekst = medKilde.length && medKilde.length < rows.length ? kildetekst(rows, input) : null;
+  return unikkeKilder([redaktionensKilde(rows, input), ...medKilde.map((r) => redaktionensKilde([r], input)),
+    ...(tekst ? [{ tekst, vurdering: false }] : [])]);
 }

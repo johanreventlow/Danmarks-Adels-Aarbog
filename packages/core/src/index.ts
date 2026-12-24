@@ -19,7 +19,7 @@ export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, Person
 export { REDAKTION_UNDTAGET, erRedaktionens, redaktionensKilde } from './redaktionensOplysning';
 export type { RedaktionensKilde } from './redaktionensOplysning';
 export { byggUdgaveFakta, ogsaaSomTekst, stedForFaktaFraRaekker, udgaveForRaekker, udgaverKunMedStedfakta, udgaverMedFakta } from './editionFacts';
-export type { KunIUdgave, OgsaaSom, StedForFakta, StedForFaktum, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+export type { KunIUdgave, OgsaaSom, RedaktionensOplysning, StedForFakta, StedForFaktum, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
 export { byggRedaktionsLinjer } from './redaktionsLinjer';
 export type { RedaktionsLinje, Rettemaal, StedMaal } from './redaktionsLinjer';
 export * from './editionSelector';

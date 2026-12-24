@@ -2219,3 +2219,14 @@ describe('byggUdgaveFakta: datoer skrives ens på tværs af udgaver', () => {
     }
   });
 });
+
+// #552: de nye felter er valgfri og findes kun, hvor redaktionen har valgt en oplysning.
+describe('redaktionens oplysning', () => {
+  it('uden_redaktionelt_uaendret: ingen af inputtene ovenfor får et nyt felt', () => {
+    for (const { navn, input: inp } of FIXTURES) {
+      for (const valgt of ['1', '3', null]) {
+        expect(JSON.stringify(byggUdgaveFakta(inp, valgt)), navn).not.toMatch(/"(redaktionens|erRedaktionens)":/);
+      }
+    }
+  });
+});

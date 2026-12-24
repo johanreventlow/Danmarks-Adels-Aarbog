@@ -178,7 +178,7 @@ describe('byggRedaktionsLinjer', () => {
     expect(l.maal.map((m) => [m.factId, m.egen, m.valgtVaerdi])).toEqual([[id(a), true, '1747'], [id(b), true, '1748']]);
   });
 
-  it('redaktørens oplysning på den ældre række uden bogværdi er sin egen linje, som læserne ikke ser', () => {
+  it('redaktørens oplysning på den ældre række uden bogværdi er sin egen linje, hos læserne med redaktionens mærke', () => {
     const navn = r18(tekst('Eksempel', { faktatype: 'navn' })), grav = r18({ faktatype: 'begravelse' });
     const red = r39({ date_raw: '1747', source_id: 9, source_label: 'Eksempel Kirkebog', udgavens_ord: false });
     const inp = input([navn, grav, red]);
@@ -188,9 +188,10 @@ describe('byggRedaktionsLinjer', () => {
     ]);
     expect(ny[1]).toMatchObject({ redaktionens: { vaerdi: '1747', assertionId: paastand(red) }, bogensOrd: [], maal: [{ rolle: 'linje', udgave: D39, personId: '20', egen: true }] });
     const laeser = byggUdgaveFakta(inp, '1');
-    expect(laeser.linjer.map((l) => l.faktatype)).toEqual(['navn', 'begravelse']);
+    expect(laeser.linjer.map((l) => [l.faktatype, l.vaerdi, l.erRedaktionens != null]))
+      .toEqual([['navn', 'Eksempel', false], ['død', '1747', true], ['begravelse', '1741', false]]);
     expect(laeser.kunI).toEqual([]);
-    // i den ældre udgaves egen visning ser læseren den
+    // i den ældre udgaves egen visning er det den samme linje
     expect(byg(inp, [red], '3').filter((l) => l.faktatype === 'død')).toMatchObject([{ vaerdi: '1747', visesForLaesere: true }]);
     expect(byggUdgaveFakta(inp, '3').linjer.map((l) => l.vaerdi)).toEqual(['1747']);
     // uden for `egne` er den ikke redaktørens og får ingen linje
@@ -332,12 +333,14 @@ describe('facit_fra_databasen', () => {
   const egne = new Set(['900001']);
   const valgt = (inp: UdgaveFaktaInput) => Object.values(udgaveForRaekker(inp))[0];
 
-  it('bedre_begravelse: læseren ser det samme som før, redaktionen ser den nye værdi', () => {
+  it('bedre_begravelse: læseren ser bogens ord med den nye oplysning under, redaktionen ser den nye værdi', () => {
     const s = sag('bedre_begravelse');
     const foer = tilInput(s.foer.facts), efter = tilInput(s.efter.facts);
     const laeser = (i: UdgaveFaktaInput) => byggUdgaveFakta(i, valgt(i)).linjer.filter((l) => l.faktatype === 'begravelse');
     expect(laeser(efter)).toHaveLength(1);
-    expect(laeser(efter)).toEqual(laeser(foer));
+    const [{ redaktionens, ...bogens }] = laeser(efter);
+    expect([bogens]).toEqual(laeser(foer));
+    expect(redaktionens?.map((x) => x.vaerdi)).toEqual(['9. maj 1870']);
     const l = byggRedaktionsLinjer(efter, valgt(efter), egne).find((x) => x.faktatype === 'begravelse')!;
     expect(l.vaerdi).toBe('9. maj 1870');
     expect(l.bogensOrd.map((b) => b.vaerdi)).toEqual(['7. maj 1870']);
