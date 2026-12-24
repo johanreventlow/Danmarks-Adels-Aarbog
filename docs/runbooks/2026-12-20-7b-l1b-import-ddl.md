@@ -407,7 +407,7 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
 
 ## 8. Blokken `import-l1b-rester`: udrulning, tilbagerulning og kendte rester
 
-Blokken er **i prod siden 2026-12-22** (`docs/database-current-state.md` §108); trin 1-7 nedenfor er kørt og skal ikke køres igen. Det, der gælder nu, er 8.4 (ja før importstart), 8.5 (tilbagerulning) og 8.6.
+Blokken er **i prod siden 2026-12-22** (`docs/database-current-state.md` §108); trin 1-7 nedenfor er kørt og skal ikke køres igen. Det, der gælder nu, er 8.4 (ja før importstart), 8.5 (tilbagerulning), 8.6 og 8.7 (importstart).
 Den ændrer 21 funktioner, tilføjer tre private funktioner og fire indeks og rører ingen data. Læsere mærker intet. I Redaktionen kan et »Gem«
 stå i cirka 10 sekunder eller fejle på sin tidsgrænse, mens blokken kører, fordi `change_event` er låst for skrivning, mens indekset bygges (8,9-9,2 s på generalprøvens kopi, 5,9 s i prod 22/12).
 
@@ -474,6 +474,8 @@ Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står d
 
 **Når importen har registreret sin første kandidatkørsel i prod, kan blokken ikke længere rulles tilbage.** Tilbagerulningen (8.5) afviser da med `L1B_RESTER_FORTRYD_DATA`. Selve
 importen kan stadig fortrydes; det er kun databaseændringen, der er låst fast. Registreringen sker tidligt i kæden, før nogen personer er oprettet, så det er **importstarten**, der er grænsen.
+
+Kommandoerne til selve importen står i 8.7.
 
 1. Projektejeren skal **udtrykkeligt sige ja til netop dette**, før importen startes i prod første gang. Et ja til blokken (trin 6) er ikke et ja til importen.
 2. Kæden lader det være fra: `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET` i `run_import_chain.py` (PR #786) står på `False` og sættes først til `True` efter `OK efter`
@@ -577,3 +579,92 @@ Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
 - Generalprøvens måling bruger testfixturerne. De har negative id'er og faste opdigtede nøgler; på en prod-kopi er de
   ikke prøvet. Fejler målingen der, er det en testrest, ikke en DDL-fejl: resuméet siger `FEJLEDE`, og blokkene er stadig
   lagt på og verificeret.
+
+### 8.7 Importstart: kommandoerne i rækkefølge
+
+Hele importen køres med ét script, både på en kopi og i prod: `tools/7b-importstart/importstart.py`. Det skriver selv ingen data; det kalder kæden, holder rækkefølgen, sammenligner antal med
+kopiprøven (`forventet.json`) og spørger om et ja før hver skrivning. **Kun projektejeren kører det mod prod.** Et ja kan kun skrives i et terminalvindue; der er ingen anden vej.
+Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat. Linjerne på skærmen er kun koder og antal og må gerne vises.
+
+**Før du begynder**
+
+1. PR'en er merget, og projektejeren har sagt udtrykkeligt ja til importstarten (8.4, punkt 1).
+2. Koordinatoren sætter de to vagter til `True` i en særskilt ændring, som projektejeren har sagt ja til. De står i `.claude/skills/daa-extract/scripts/run_import_chain.py`, linje 1247
+   (`TILLAEG_UNDERSTOETTET`) og 1248 (`GATE_REGISTRERING_UNDERSTOETTET`). Står en af dem på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`. Efter importen sættes de tilbage til `False`.
+3. Du står i et rent checkout af netop det commit, og `npm ci` er kørt. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først.
+4. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, før trin 14 er grønt. Sæt strøm til computeren, og lad låget stå åbent.
+
+**Trinnene.** Kør ét ad gangen, og gå kun videre, når linjen i højre kolonne står der.
+
+```sh
+imp() { caffeinate -i /usr/bin/python3 tools/7b-importstart/importstart.py "$@"; }      # én gang i det vindue, du bruger
+```
+
+| Trin | Kommando | Skal slutte med | Importen har derefter |
+|---|---|---|---|
+| 1. Kilder, svar og cache | `klargoer`, se kommandoen under tabellen | `OK klargoer` | rører ikke databasen |
+| 2. Er blokkene uændrede? | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --efter` og `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --efter` | `OK efter` begge gange | |
+| 3. Backup | `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --backup` | `OK backup` | |
+| 4. Før-kontrol, læser kun | `imp prod --foer` | `OK før-kontrol` og begge `VAGTER` `True` | |
+| 5. Opret importen | `imp prod opret --jeg-mener-det` | `OK opret er færdigt` | 14 profiler, 0 rækker |
+| 6. Bogens poster | `imp prod kilder --jeg-mener-det` | `OK kilder er færdigt` | 3 slægter, 104 poster, 101 personaer (8 gange ja) |
+| 7. Maskinlæsningen, fra cachen | `imp prod laesning --jeg-mener-det` | `OK laesning er færdigt` | 1.409 fortolkninger (2 gange ja) |
+| 8. Placeringer | `imp prod placering --jeg-mener-det` | `OK placering er færdigt` | 44 overskrifter, 93 placeringer (2 gange ja) |
+| 9. Kandidater og svar. **Herefter kan databaseændringen ikke rulles tilbage** | `imp prod kandidater --jeg-mener-det` | `OK kandidater er færdigt`, `stilles igen 0` | intet nyt; 1 kandidatkørsel (1 gang ja) |
+| 10. Personerne | `imp prod personer --jeg-mener-det` | `OK personer er færdigt` | **99 personer**, 92 biografier, 157 oplysninger (6 gange ja) |
+| 11. Ægtefællerne | `imp prod aegtefaeller --jeg-mener-det` | `OK aegtefaeller er færdigt` | **137 personer** (38 ægtefæller), 195 oplysninger (5 gange ja) |
+| 12. Familier og medlemskaber | `imp prod familier --jeg-mener-det` | `OK familier er færdigt` | **47 familier**, 138 familieled, 99 slægts- og 92 linjemedlemskaber (2 gange ja) |
+| 13. Status, læser kun | `imp prod --status` | `STATUS import skrevet`, `kandidatkørsler 2`, `importens levende 0`, `synlige 0`, `medlemskaber i andre slægter 0`, `afvigelser 0` | 118 sæt i ændringsloggen |
+| 14. Blokkene igen | som trin 2 | `OK efter` begge gange | |
+
+```sh
+R=~/TypeScript/danmarksadelsaarbog; K=$R/.superpowers/sdd/arkiv-7b-l1b/agent-a4c6657425907faf9-work_2018_saerudgave/task-12d
+imp prod klargoer --rendition $K/rendition-kald/rendition.txt --slaegt-tekster $K/slaegt_tekster_7b.json --s3 ~/daa-7b-l1a-kopibevis3 \
+  --ark $R/work/7b-ark-v3 --svar $R/work/7b-svar-v3-forslag/svar-godkendt.json --svar $R/work/7b-svar-v3-forslag/variant-a-ingen-af-dem.json
+```
+
+Før hver skrivning står en linje `NÆSTE <kædetrin>: <hvad> <antal>`, og scriptet spørger. Antallene er allerede sammenlignet med kopiprøven; passer de ikke, bliver der ikke spurgt. Skriv `ja`
+for at fortsætte. Alt andet standser uden at skrive. Efter hvert trin vises basens antal før og efter. Der sammenlignes kun det, importen selv skriver, så det gør ikke noget, at prod har fået
+flere personer siden kopien.
+
+@TID@
+
+**Stop-regler.** Gå aldrig videre efter et `STOP`, som ikke står her, og prøv ikke at rette noget i den private mappe.
+
+| Kode | Hvad er sket | Hvad gør du |
+|---|---|---|
+| `IMPSTART_AFBRUDT`, mistet forbindelse, lukket vindue, computeren sov | Kun hele kædetrin bliver skrevet; et halvt rulles tilbage af databasen | Kør `--status`, og derefter samme trin igen. Det, der er skrevet, skrives ikke to gange |
+| `BEMÆRK autorisationen … er udløbet` | Et ja gælder i 10 minutter og kun for ét kædetrin | Svar igen, når der spørges |
+| `IMPSTART_NEJ`, `IMPSTART_INGEN_TERMINAL` | Der blev ikke svaret ja ved en terminal | Intet er skrevet. Kør trinnet igen, når du vil |
+| `IMPSTART_ANTAL_AFVIGER`, `IMPSTART_IMPORTEN_BRYDER_REGEL` | Importen vil skrive eller har skrevet noget andet end i kopiprøven | Stop. Vis linjerne. Importen kan fortrydes |
+| `IMPSTART_KORT_AABNE` | Prod har fået en person eller en oplysning, som gør et svar forældet | Stop. Projektejeren svarer på kortet, og kopiprøven gentages med det nye svar |
+| `IMPSTART_S3_INPUT`, `IMPSTART_MODELKALD` | Cachen svarer ikke til teksterne. Der er ikke sendt noget til en model | Stop, og vis linjerne |
+| `IMPSTART_KODE`, `IMPSTART_KILDER`, `IMPSTART_VAGT_LUKKET`, `IMPSTART_FORKERT_BASE`, `IMPSTART_RAEKKEFOELGE`, `IMPSTART_FOER` | Noget er ikke på plads. Intet er kørt | Følg linjen; er du i tvivl, så stop |
+| `IMPSTART_KAEDEN_STOPPET`, `IMPSTART_DELTRIN` | Kæden eller et delprogram afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`. Er koden `KAEDE_ANALYSE_FEJL` eller en tidsgrænse, så følg 8.4 punkt 3; ellers stop, og vis linjerne |
+
+**Fortrydelse: hvornår kan den bruges?**
+
+| Hvornår | Kan databaseændringen (blokken) rulles tilbage? | Kan importen fortrydes? |
+|---|---|---|
+| Til og med trin 8 | Ja (8.5), når importen er fortrudt | Ja |
+| Fra trin 9 | **Nej, aldrig mere.** Fejl i blokken rettes fremad | Ja |
+| Når nogen har ændret eller brugt en af importens personer (rettelse, bogmærke, note, forslag) | Nej | **Nej**, ikke før det, der peger på personen, er væk; en redaktionel ændring lukker for fortrydelsen for altid |
+| Importen er publiceret (særskilt ja, ikke en del af denne kørsel) | Nej | Kun efter at den er skjult igen, og højst 14 dage |
+
+Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Kommandoen er:
+
+```sh
+imp prod --status                       # skal vise `afvigelser 0`
+imp prod fortryd --jeg-mener-det
+```
+
+**Det, der bliver tilbage efter en fortrydelse** (målt på kopien): alle personer, familier, oplysninger, tekster og medlemskaber fra importen er væk, og basens antal er som før. Tilbage er
+- de tre slægters navne og syv tomme linjer med deres opdeling. De tomme slægter kan ses af gæster (B62),
+- bogens kildeposter, klausuler, personaer og maskinlæsninger i de private tabeller (104 poster, 142 personaer, 1.656 fortolkninger). De kan bruges igen,
+- profilerne, kandidatkørslerne, importens egen række (`fortrudt`), skrivelisten og en kopi af de 2.375 slettede rækker,
+- ændringsloggen: importens 118 sæt og ét for fortrydelsen.
+
+En ny kørsel kræver, at importen genåbnes (`red_genaabn_import`), en ny privat mappe og en ny kopiprøve. Det kan scriptet ikke, og det er en ny aftale.
+
+**Hvad øvelsen ikke har vist:** kopien køres som superbruger over en lokal forbindelse. Prods rolle, TLS-forbindelsen og prods tidsgrænser bruges første gang i trin 4, som kun læser. Trin 4 tæller også, om
+rollen mangler rettigheder. Fortrydelsens kontrolsum (`FORTRYD preview`) bør sammenlignes med en frisk kopi af prod, før fortrydelsen bruges i prod (8.6).

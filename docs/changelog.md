@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-24 — Importen af de tre nye slægter kan køres trin for trin (7b)
+
+Intet er ændret i prod, og importen er ikke startet. Læsere og redaktører mærker intet.
+
+- Ét script fører operatøren gennem hele importen i fast rækkefølge. Det sammenligner antal med kopiprøven, stopper ved afvigelse og spørger om ja før hver skrivning.
+  En afbrudt kørsel kan fortsættes, og importen kan fortrydes. Kommandoerne står i [runbooken](runbooks/2026-12-20-7b-l1b-import-ddl.md) §8.7.
+- Projektejerens svar gives på én samlet side (»klik-arket«), også om køn. Et forslag, ingen har godkendt, kan ikke bruges i prod.
+- Finder importen ikke det sted i bogen, hvor børnene nævnes, stopper den nu, før hovedgodkendelsen låses.
+
 ## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
 
 Lister på over 1.000 rækker hentes i sider. 16 opslag på hjemmesiden og ét på telefonen havde ingen entydig rækkefølge, så en række kunne mangle
