@@ -1,4 +1,5 @@
 // #622 trin 4, del C: hele slægten i to kald. Hvert udfald af kaldene, og hvornår tabelvejen (mange flere kald) må bruges.
+import { createClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Raekke } from '../../test/attrapBase';
 import { slaegtSvar } from '../../test/slaegtSvar';
@@ -54,6 +55,29 @@ describe('hentSlaegtSamlet', () => {
     const { kald } = klient({ [navn]: [fejl('57014')] });
     expect(await frem(samlet())).not.toBeNull();
     expect(kald).toEqual({ [PERSONER]: 1, [FAMILIER]: 1, [navn]: 2 });
+  });
+});
+
+describe('med den rigtige Supabase-klient', () => {
+  // Klienten prøver kun GET igen af sig selv; som POST gav et udfald på et par sekunder fejlskærmen efter et halvt.
+  it.each(['netudfald', '503'])('%s i 1,5 sekund → rækkerne kommer alligevel, og kaldene er GET', async (slags) => {
+    klient();
+    const metoder = new Set<string>(), start = Date.now();
+    const hent = async (url: RequestInfo | URL, init?: RequestInit) => {
+      metoder.add(init?.method ?? 'GET');
+      if (Date.now() - start < 1500) {
+        if (slags === 'netudfald') throw new TypeError('Failed to fetch');
+        return new Response(JSON.stringify({ code: 'PGRST002', message: 'opdigtet' }), { status: 503 });
+      }
+      const { data } = await base.nu.rpc(new URL(String(url)).pathname.split('/').pop()!);
+      return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const sb = createClient('https://opdigtet.invalid', 'opdigtet', { global: { fetch: hent }, auth: { persistSession: false, autoRefreshToken: false } });
+    const svar = hentSlaegtSamlet(sb as unknown as Parameters<typeof hentSlaegtSamlet>[0]);
+    svar.catch(() => {});
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect((await svar)!.persons).toHaveLength(50);
+    expect([...metoder]).toEqual(['GET']);
   });
 });
 

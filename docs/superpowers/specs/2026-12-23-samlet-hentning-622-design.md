@@ -49,7 +49,7 @@ betaling, lukkes de samme sted som tabellerne.
   slægtskabsberegningen og søgereglerne ændres ikke.
 - **Tilbagefald til tabellerne kun, når funktionen mangler** (`PGRST202`, `42883`) eller versionen er ukendt, og da straks, uden genforsøg. Hjemmesiden kan
   derfor merges før og efter databaseændringen.
-- **Alle andre fejl** giver ét genforsøg og derefter fejlskærmen med »Prøv igen«, som `person` og `family_member` gør i dag. Et tilbagefald ville svare på en
+- **Alle andre fejl** giver ét genforsøg (ud over Supabase-klientens egne ved netudfald og 503; derfor hentes de to funktioner med GET) og derefter fejlskærmen med »Prøv igen«, som `person` og `family_member` gør i dag. Et tilbagefald ville svare på en
   travl database med 24-72 ekstra kald og skjule en varig fejl.
 - **Tilbagefaldet fjernes fra webben**, når funktionerne har været i prod i 30 dage uden problemer. Punktet står i #622.
 - **Tilbagefaldet flyttes til sin egen fil**, der kun hentes, når det bruges. Appens fil er 184,0 kB mod loftet på 185, så den må ikke vokse.

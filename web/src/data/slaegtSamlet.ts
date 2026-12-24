@@ -39,9 +39,10 @@ const hent = <T extends { version: number }>(navn: string, kald: () => PromiseLi
  * må ikke få tabelvejens mange kald oveni. */
 export async function hentSlaegtSamlet(sb: Sb): Promise<SlaegtRaekker | null> {
   try {
+    // GET: kun da prøver Supabase-klienten selv igen ved netudfald og 503, som ved tabelopslagene.
     const [p, f] = await Promise.all([
-      hent<PersonerSvar>('public_slaegt_personer', () => sb.rpc('public_slaegt_personer')),
-      hent<FamilierSvar>('public_slaegt_familier', () => sb.rpc('public_slaegt_familier')),
+      hent<PersonerSvar>('public_slaegt_personer', () => sb.rpc('public_slaegt_personer', {}, { get: true })),
+      hent<FamilierSvar>('public_slaegt_familier', () => sb.rpc('public_slaegt_familier', {}, { get: true })),
     ]);
     const u = f.foraeldre_ukendt;
     return {

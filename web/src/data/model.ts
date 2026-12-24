@@ -17,8 +17,7 @@ export { compareParentOrder } from '@daa/core';
 // tabelvejen fjernes 30 dage efter, at de samlede kald er taget i brug.
 async function hentSlaegt(collapse: boolean): Promise<{ raekker: SlaegtRaekker; ufuldstaendig: boolean }> {
   const samlet = await hentSlaegtSamlet(supabase);
-  // Uden sammenfoldning (redaktionen) arbejdes der i de rå id'er.
-  if (samlet) return { raekker: collapse ? samlet : { ...samlet, sammeSom: [] }, ufuldstaendig: false };
+  if (samlet) return { raekker: samlet, ufuldstaendig: false };
   return (await import('./slaegtTabeller')).hentSlaegtFraTabeller({ collapse });
 }
 
