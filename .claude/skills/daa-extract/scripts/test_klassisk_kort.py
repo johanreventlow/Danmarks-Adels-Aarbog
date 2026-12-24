@@ -33,7 +33,7 @@ def _v2(noegle, aar=(), foedt=(), faktum=False):
     return kr.doedsgrundlag_v2(noegle, sorted({*aar, *foedt}), list(foedt), faktum, G)
 
 
-def _kilder(udelukkede=()):
+def _kilder(udelukkede=(), alle=None):
     """test_kort_ark's poster under en profil med de ældre regler; I-2 er født efter grænsen."""
     k = tk.kilder()
     for d in k["godkendelse"]["doedsgrundlag"]:
@@ -46,7 +46,7 @@ def _kilder(udelukkede=()):
     k["valg"] = dict(VALG)
     if udelukkede:
         s = frozenset(udelukkede)
-        k["godkendelse"] = bv.godkendelse(k["godkendelse"], s)
+        k["godkendelse"] = bv.godkendelse(k["godkendelse"], bv.Vaern(s, frozenset(alle or tk.TEKSTER)))
         k["tillaeg"] = bv.tillaeg(k["tillaeg"], s, P)
         k["visning"] = bv.visning(k["visning"], k["tillaeg"]["aegtefaeller"], s, P)
         k["udelukkede"] = sorted(s)
@@ -92,7 +92,7 @@ def test_en_aegtefaelle_oprettes_aldrig_som_levende():
 def test_uden_profilvalget_er_kortet_som_foer():
     a = tk.ark()
     assert all("kan_leve" not in [v["valg"] for v in q["valg"]] for q in tk.spm(a, "doedsgrundlag"))
-    assert "valg" not in tk.kilder() and ric.laes_udelukkede({}, None) == frozenset()
+    assert "valg" not in tk.kilder() and ric.laes_udelukkede({}, None) == bv.Vaern()
 
 
 def _pakke(a, **over):
@@ -154,8 +154,32 @@ def test_en_udelukket_posts_navn_aar_og_sted_staar_ingen_steder_i_arket():
 
 
 def test_listen_og_importen_skal_have_samme_noegler():
-    with pytest.raises(bv.VaernFejl, match="UDELUKKEDE_IKKE_I_IMPORTEN"):
-        _kilder(["I-99"])
+    for alle in ({*tk.TEKSTER, "I-99"}, {*tk.TEKSTER} - {"I-4"}, {"I-1"}):   # en anden udgaves eller en ældre læsnings liste
+        with pytest.raises(bv.VaernFejl, match="PASSER_IKKE_TIL_IMPORTEN"):
+            _kilder(["I-1"], alle)
+
+
+def test_et_skjult_navn_giver_samme_svar_paa_navnereglen():
+    data = {"aegtefaeller": [{"persona_key": "I-1#x", "navn": n, "vielser": []} for n in ("Marine Eksempel", "Komtesse Marine Eksempel", None, " ")]}
+    ud = [a["navn"] for a in bv.tillaeg(data, frozenset(["I-1"]), P)["aegtefaeller"]]
+    assert "Eksempel" not in json.dumps(ud)
+    assert [bim.uden_opretteligt_navn(n) for n in ud] == [bim.uden_opretteligt_navn(a["navn"]) for a in data["aegtefaeller"]]
+
+
+def test_arkets_mappe_har_intet_om_de_udelukkede(tmp_path):
+    mappe = tmp_path / "ark"
+    ka.skriv_ark(mappe, _kilder(["I-2", "I-1"]))
+    alt = "".join(f.read_text(encoding="utf-8") for f in mappe.iterdir())
+    assert {f.name for f in mappe.iterdir()} == {"ark.json", "ark.html"}
+    for ord_ in ("Bodil", "nonne", str(G + 5), "Asger", "Marine", "1391"):
+        assert ord_ not in alt, ord_
+    privat = tmp_path / "ark-privat"
+    kilder = json.loads((privat / "ark-kilder.json").read_text(encoding="utf-8"))
+    del kilder["visning"]["personer"]   # kandidaterne fra databasen er ikke bogens tekst
+    kilder = json.dumps(kilder, ensure_ascii=False)
+    assert privat.stat().st_mode & 0o777 == 0o700 and not any(x in kilder for x in ("Bodil", "Asger", "Marine", "nonne"))
+    with pytest.raises(ka.ArkFejl, match="ARK_FINDES"):
+        ka.skriv_ark(mappe, _kilder(["I-2"]))
 
 
 def _liste(tmp_path, *udelukkede, antal=None):
@@ -170,7 +194,7 @@ def _liste(tmp_path, *udelukkede, antal=None):
 
 def test_listen_er_laast_i_repoet(tmp_path):
     sti, laas = _liste(tmp_path, "I-1", "I-2")
-    assert bv.laes_udelukkede(sti, leverandoerfil=laas) == {"I-1", "I-2"}
+    assert bv.laes_udelukkede(sti, leverandoerfil=laas) == bv.Vaern(frozenset(["I-1", "I-2"]), frozenset(["I-1", "I-2"]))
     with pytest.raises(bv.VaernFejl, match="AFVIGER"):
         bv.laes_udelukkede(sti, leverandoerfil=_liste(tmp_path, "I-1", "I-2", antal=3)[1])
     d = json.loads(sti.read_text(encoding="utf-8"))
@@ -191,7 +215,7 @@ def test_listen_kan_ikke_glemmes(tmp_path):
 
 def test_driveren_skriver_aldrig_teksten_til_en_kortfil(tmp_path):
     r = object.__new__(ric._Rygrad)
-    r.udelukkede, r.praefiks = frozenset(["I-2", "I-1"]), P
+    r.vaern, r.praefiks = bv.Vaern(frozenset(["I-2", "I-1"]), frozenset(tk.TEKSTER)), P
     k = _kilder()
     trin = {t["navn"]: t for t in ric.RYGRAD_TRIN}
     g = r.uden_bogtekst(trin["godkendelse"], k["godkendelse"])

@@ -879,7 +879,7 @@ def proev(kilder: dict, pakke: dict, opgaver: "list | None" = None) -> list:
     kp = {**kilder["profiler"][0], "doedsgraense": kilder["doedsgraense"]}
     r = object.__new__(ric._Rygrad)
     r.kp, r.ubrugte, r.delte, r.pakke = {**kp, **({"valg": kilder["valg"]} if kilder.get("valg") else {})}, {}, [], pakke
-    r.udelukkede, r.praefiks = frozenset(kilder.get("udelukkede") or ()), (kilder.get("valg") or {}).get("persona_key_prefix", "")
+    r.vaern, r.praefiks = bv.Vaern(frozenset(kilder.get("udelukkede") or ())), (kilder.get("valg") or {}).get("persona_key_prefix", "")
     r.gates, r.pakke_a = {"A": kilder["gate_a"]}, kg.gate_til_pakke(kilder["gate_a"], pakke)
     r._navnepar_shaer = lambda par: ({(n["barn"], n["foraelder"]): ric.navnepar_sha(n, tekster) for n in par}, tekster)
     tekster = {rk: p["tekster"] for rk, p in kilder["visning"]["poster"].items()}
@@ -939,7 +939,8 @@ def laes_kilder(kaede: Path, godkendelse_input: Path, psql, udelukkede: "Path | 
     kp = ric._rygrad_profil(basis)
     valg = kp.get("valg") or {}
     try:
-        skjulte = ric.laes_udelukkede(kp, udelukkede)
+        vaern = ric.laes_udelukkede(kp, udelukkede)
+        skjulte = vaern.udelukkede
     except ric.KaedeFejl as fejl:
         raise ArkFejl(fejl.kode) from None
     gate = {led: _laes(sti, "ARK_GATE_UGYLDIG") if (sti := frossen / f"gate-{led}.json").exists() else None for led in "AB"}
@@ -959,9 +960,9 @@ def laes_kilder(kaede: Path, godkendelse_input: Path, psql, udelukkede: "Path | 
     _krav((inp.get("grundlag") or {}).get("import_id") == import_id, "ARK_GODKENDELSE_INPUT_UGYLDIG", "filen er ikke skrevet for denne import")
     personer = sorted({c["person_id"] for x in gate.values() if x for k in x["klynger"] for c in k["prod_kandidater"]})
     visning = ric._psql_json(psql, VISNING_SQL, {"import_id": import_id, "personer": json.dumps(personer)}, "ARK_VISNING_FEJL", "visning")
-    if skjulte:
+    if vaern.alle:
         try:
-            g = bv.godkendelse(g, skjulte)
+            g = bv.godkendelse(g, vaern)
             tillaeg = tillaeg and bv.tillaeg(tillaeg, skjulte, valg["persona_key_prefix"])
             visning = bv.visning(visning, (tillaeg or {}).get("aegtefaeller", []), skjulte, valg["persona_key_prefix"])
         except bv.VaernFejl as fejl:
@@ -972,20 +973,27 @@ def laes_kilder(kaede: Path, godkendelse_input: Path, psql, udelukkede: "Path | 
             **({"valg": valg} if valg else {}), **({"udelukkede": sorted(skjulte)} if skjulte else {})}
 
 
+def kilde_mappe(mappe: Path, skjuler: bool) -> Path:
+    """Grundlaget rummer årstal for hver post. Skjuler arket poster, ligger det i sin egen mappe ved siden af, så arkets mappe kan læses af en model."""
+    return mappe.parent / (mappe.name + "-privat") if skjuler else mappe
+
+
 def skriv_ark(mappe: Path, kilder: dict, *, opdigtet: bool = False) -> dict:
     """Skriver arket i mappen. Ligger der allerede et andet ark, stopper det: dets hash er den eneste vej fra en svarfil tilbage til de kort, der blev vist."""
     ark = byg_ark(kilder, opdigtet=opdigtet)
-    if any((mappe / n).exists() for n in ("ark.json", "ark.html", "ark-kilder.json")):
+    privat = kilde_mappe(mappe, bool(kilder.get("udelukkede")))
+    if any(f.exists() for f in (mappe / "ark.json", mappe / "ark.html", mappe / "ark-kilder.json", privat / "ark-kilder.json")):
         try:
             ens = ark_sha256(json.loads((mappe / "ark.json").read_text(encoding="utf-8"))) == ark_sha256(ark)
         except (OSError, ValueError):
             ens = False
         _krav(ens, "ARK_FINDES", "mappen har allerede et andet ark; vælg en ny mappe, så svarene til det gamle stadig kan læses")
-    ric._tjek_privat_mappe(mappe)
-    ric._mappe(mappe)
+    for m in dict.fromkeys((mappe, privat)):
+        ric._tjek_privat_mappe(m)
+        ric._mappe(m)
     html = ark_html(ark)
-    for navn, indhold in (("ark-kilder.json", _kanonisk(kilder)), ("ark.json", _kanonisk(ark)), ("ark.html", html)):
-        write_private_replace(mappe / navn, indhold + "\n")
+    for sti, indhold in ((privat / "ark-kilder.json", _kanonisk(kilder)), (mappe / "ark.json", _kanonisk(ark)), (mappe / "ark.html", html)):
+        write_private_replace(sti, indhold + "\n")
     alle = [q for k in ark["kort"] for q in k["spoergsmaal"]]
     kand = [c for q in alle for c in q["kandidater"]]
     return {"status": "skrevet", "ark_sha256": ark_sha256(ark), "html_sha256": hashlib.sha256((html + "\n").encode("utf-8")).hexdigest(), "kort": dict(Counter(k["type"] for k in ark["kort"])),
@@ -1039,7 +1047,8 @@ def main(argv: "list[str] | None" = None, psql=None) -> int:
         else:
             _krav(a.aktuelt, "ARK_AKTUELT_MANGLER", "angiv --aktuelt: arket for den base, pakken skal bruges i (samme mappe som --ark, hvis det er den samme)")
             runder, aktuelt = _laes_runder(a.ark, a.ark_sha256, a.svar), _laes_ark(a.aktuelt)
-            kilder = _laes(a.aktuelt / "ark-kilder.json", "ARK_KILDER_UGYLDIGE")
+            privat = kilde_mappe(a.aktuelt, True) / "ark-kilder.json"
+            kilder = _laes(privat if privat.is_file() else a.aktuelt / "ark-kilder.json", "ARK_KILDER_UGYLDIGE")
             _krav(ark_sha256(byg_ark(kilder, opdigtet=aktuelt["opdigtet"])) == ark_sha256(aktuelt), "ARK_KILDER_AFVIGER", "det aktuelle ark er ikke bygget af sine kilder")
             pakke, oversigt = pakke_af_svar(runder, aktuelt=aktuelt, delvist=a.delvist, import_key=a.import_key, proeve=a.proeve_uden_godkendelse)
             opgaver: list = []

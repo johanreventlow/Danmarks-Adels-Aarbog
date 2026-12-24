@@ -10,9 +10,11 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 LEVERANDOERFIL = Path(__file__).resolve().parents[1] / "references" / "model-leverandoerer.json"
 NAVN = "Navnet vises ikke her"
+NAVN_MED_TITEL = "greve (navnet vises ikke her)"   # reglen om navne med titel skal give samme svar som for bogens navn
 _CIFRE = str.maketrans("0123456789", "ghijklmnop")
 _START = "Bogens tekst vises ikke her, fordi den kan handle om en nulevende. Slå op i bogen. ["
 
@@ -25,20 +27,26 @@ class VaernFejl(ValueError):
         self.kode = kode
 
 
-def laes_udelukkede(sti: Path, *, leverandoerfil: Path = LEVERANDOERFIL) -> frozenset[str]:
-    """Postnøglerne fra den positivliste, repoet har låst med sha og antal."""
+class Vaern(NamedTuple):
+    udelukkede: frozenset[str] = frozenset()
+    alle: frozenset[str] = frozenset()   #: hver post på listen, også de tilladte: skal være præcis importens poster
+
+
+def laes_udelukkede(sti: Path, *, leverandoerfil: Path = LEVERANDOERFIL) -> Vaern:
+    """Listens poster fra den positivliste, repoet har låst med sha og antal."""
     import model_tilladelse   # sen import: kun ældre udgaver har en liste
     try:
         liste = json.loads(Path(sti).read_text(encoding="utf-8"))
         laas = json.loads(Path(leverandoerfil).read_text(encoding="utf-8"))["kilder"][liste["kilde"]]
         noegler = frozenset(u["record_key"] for u in liste["udelukkede"])
-        gyldig = (model_tilladelse.liste_sha256(liste) == liste["liste_sha256"] == laas["liste_sha256"]
+        alle = noegler | {t["record_key"] for t in liste["tilladte"]}
+        gyldig = (len(alle) == len(liste["udelukkede"]) + len(liste["tilladte"]) and model_tilladelse.liste_sha256(liste) == liste["liste_sha256"] == laas["liste_sha256"]
                   and len(noegler) == len(liste["udelukkede"]) == laas["antal_udelukkede"] and len(liste["tilladte"]) == laas["antal_tilladte"])
     except (OSError, ValueError, KeyError, TypeError):
         raise VaernFejl("UDELUKKEDE_LISTE_UGYLDIG") from None
     if not gyldig:
         raise VaernFejl("UDELUKKEDE_LISTE_AFVIGER")
-    return noegler
+    return Vaern(noegler, alle)
 
 
 def skjul(tekst: str) -> str:
@@ -50,11 +58,12 @@ def post(persona_key: str | None, praefiks: str) -> str:
     return (persona_key or "").removeprefix(praefiks).split("#")[0]
 
 
-def godkendelse(data: dict, udelukkede: frozenset[str]) -> dict:
-    """Hovedgodkendelsens grundlag (udvaelg_godkendelse.sql).  Hver udelukket post skal findes i importen: ellers er listen og
-    importen ikke lavet med samme nøgler, og teksten ville blive vist."""
-    if udelukkede - set(data["noegler"]["poster"]):
-        raise VaernFejl("UDELUKKEDE_IKKE_I_IMPORTEN")
+def godkendelse(data: dict, vaern: Vaern) -> dict:
+    """Hovedgodkendelsens grundlag (udvaelg_godkendelse.sql).  Listen skal have præcis importens poster: ellers hører den til en anden
+    udgave eller en ældre læsning, og en tekst, der ikke måtte vises, ville slippe igennem."""
+    if vaern.alle != set(data["noegler"]["poster"]):
+        raise VaernFejl("UDELUKKEDE_LISTE_PASSER_IKKE_TIL_IMPORTEN")
+    udelukkede = vaern.udelukkede
     ud = copy.deepcopy(data)
     for d in ud["doedsgrundlag"]:
         if d["noegle"].get("record_key") in udelukkede:
@@ -67,10 +76,12 @@ def godkendelse(data: dict, udelukkede: frozenset[str]) -> dict:
 
 
 def tillaeg(data: dict, udelukkede: frozenset[str], praefiks: str) -> dict:
-    """Ægtefællernes grundlag (udvaelg_tillaeg.sql).  Navnet bliver: reglen om navne uden titel skal bruge det (`aegtefaelle_skjult`
-    siger, hvem der ikke må vises på et kort)."""
+    """Ægtefællernes grundlag (udvaelg_tillaeg.sql)."""
+    import build_import_manifest as bim   # sen import: kun ældre udgaver har en liste
     ud = copy.deepcopy(data)
     for a in ud["aegtefaeller"]:
+        if aegtefaelle_skjult(a, udelukkede, praefiks) and (a["navn"] or "").strip():
+            a["navn"] = NAVN if bim.uden_opretteligt_navn(a["navn"]) is None else NAVN_MED_TITEL
         for v in a["vielser"]:
             if v["klausul"] is not None and post(v["hovedperson"], praefiks) in udelukkede:
                 v["klausul"] = skjul(v["klausul"])

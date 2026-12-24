@@ -1486,7 +1486,7 @@ def aegteskab_opgaver(tillaeg: dict, doedsgrundlag: list, gate: "dict | None" = 
 
 
 class _Rygrad:
-    udelukkede: frozenset = frozenset()   #: de poster, hvis tekst aldrig skrives til et kort (bogtekst_vaern)
+    vaern = bv.Vaern()                    #: de poster, hvis tekst aldrig skrives til et kort (bogtekst_vaern)
     praefiks = ""                         #: profilens persona_key_prefix, når den har valgt en ældre udgaves regler
 
     def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, maal, filer=None, lokal_kopi=False):
@@ -1694,10 +1694,10 @@ class _Rygrad:
 
     def uden_bogtekst(self, trin: dict, data: dict) -> dict:
         """Grundlaget til kortene uden teksten i de poster, listen udelukker, før noget skrives til en fil."""
-        if not self.udelukkede or trin["form"] not in ("godkendelse", "tillaeg"):
+        if not self.vaern.alle or trin["form"] not in ("godkendelse", "tillaeg"):
             return data
         try:
-            return bv.godkendelse(data, self.udelukkede) if trin["form"] == "godkendelse" else bv.tillaeg(data, self.udelukkede, self.praefiks)
+            return bv.godkendelse(data, self.vaern) if trin["form"] == "godkendelse" else bv.tillaeg(data, self.vaern.udelukkede, self.praefiks)
         except bv.VaernFejl as fejl:
             raise KaedeFejl("KAEDE_" + fejl.kode, trin["navn"]) from None
 
@@ -1978,7 +1978,7 @@ class _Rygrad:
         tekster = svar.get("tekster") if isinstance(svar, dict) else None
         _krav(isinstance(tekster, dict) and all(isinstance(t, list) and all(isinstance(x, str) for x in t) for t in tekster.values()), "KAEDE_UDVAELG_FEJL",
               "navnepar-tekster: uddata har forkert form")
-        tekster = bv.tekster(tekster, self.udelukkede)
+        tekster = bv.tekster(tekster, self.vaern.udelukkede)
         uden = sorted({k for n in navnepar for k in n.values() if not any(x.strip() for x in tekster.get(k, []))})
         _krav(not uden, "KAEDE_NAVNEPAR_TEKST_MANGLER", f"bogens tekst mangler for {len(uden)} poster i navnepar, fx {', '.join(uden[:3])}; kortet kan ikke stilles")
         return {(n["barn"], n["foraelder"]): navnepar_sha(n, tekster) for n in navnepar}, tekster
@@ -2195,7 +2195,7 @@ class _Rygrad:
         except bim.ManifestFejl as fejl:
             ved = {a["persona_key"]: a for a in data["aegtefaeller"]}
             self.vis_delte((fejl.aabne_kort or []) if fejl.kode == "MANIFEST_KORT_AABENT" else [])
-            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {**({"deler_klausul_med": k["deler_klausul_med"]} if "deler_klausul_med" in k else {}), "navn": bv.NAVN if bv.aegtefaelle_skjult(ved[k["noegle"]["persona_key"]], self.udelukkede, self.praefiks) else ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
+            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {**({"deler_klausul_med": k["deler_klausul_med"]} if "deler_klausul_med" in k else {}), "navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
                 v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]})
             raise
         self.tjek_tillaeg_svar(data, raekker)
@@ -2533,13 +2533,13 @@ def _rygrad_profil(basis: Path) -> dict:
     return kp
 
 
-def laes_udelukkede(kp: dict, sti: "Path | None") -> frozenset:
+def laes_udelukkede(kp: dict, sti: "Path | None") -> bv.Vaern:
     """De poster, hvis tekst ikke må stå på et kort. En profil med svaret »kan leve« kræver listen, så den ikke kan glemmes."""
     kraeves = kp.get("valg", {}).get("kan_leve") is True
     _krav(kraeves == (sti is not None), "KAEDE_UDELUKKEDE_MANGLER" if kraeves else "KAEDE_UDELUKKEDE_UVENTET",
           "angiv --udelukkede (kildens positivliste): profilen har svaret kan_leve" if kraeves else "profilen har ikke svaret kan_leve")
     try:
-        return bv.laes_udelukkede(sti) if kraeves else frozenset()
+        return bv.laes_udelukkede(sti) if kraeves else bv.Vaern()
     except bv.VaernFejl as fejl:
         raise KaedeFejl("KAEDE_" + fejl.kode) from None
 
@@ -2629,7 +2629,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     r = _Rygrad(basis, kaede, modus, _bundet_runner(runner, tilstand["maal"]), psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"], tilstand["maal"], filer={
         "s3_manifester": [Path(x) for x in s3_manifester], "godkendelse_input": (godkendelse_input, godkendelse_input_sha),
         "relationspersona": (relationspersona_manifest, relationspersona_manifest_sha)}, lokal_kopi=lokal_kopi)
-    r.udelukkede, r.praefiks = laes_udelukkede(kp, udelukkede), kp.get("valg", {}).get("persona_key_prefix", "")
+    r.vaern, r.praefiks = laes_udelukkede(kp, udelukkede), kp.get("valg", {}).get("persona_key_prefix", "")
     res = _koer_trin(r)
     return {**res, **_opgaver(r.navnepar_svar, r.familie_opgaver, r.aegteskab_opgaver)}
 
