@@ -303,6 +303,18 @@ def test_godkend_paa_en_server_der_ikke_overskriver(v, koer):
     assert (v.server / navn).read_bytes() == b"gammel kopi"
 
 
+def test_godkend_efter_at_kvitteringen_forsvandt_midt_i_udskiftningen(v, koer):
+    """Serveren overskriver ikke; den gamle er slettet, svaret forsvandt, og så var der ikke mere forbindelse."""
+    navn = v.gammel(dage(1), rimelig=False)
+    v.t = {"rename_afviser": True, "sftp_brud": {"ord": "rm", "efter": True, "derefter_nede": True}}
+    stoppet(koer("godkend", navn), "SFTP")
+    assert navn + ".json" not in v.navne(v.server) and (v.server / navn).read_bytes() == b"gammel kopi"
+    v.t = {"rename_afviser": True}
+    assert koer("godkend", navn)[0] == 0
+    assert kvit(v.server, navn) == kvit(v.kopier, navn) and kvit(v.server, navn)["godkendt"]
+    assert v.navne(v.server) == v.navne(v.kopier) == [navn, navn + ".json"]
+
+
 @pytest.mark.parametrize("rimelig", [True, False])
 def test_godkend_genskaber_serverens_manglende_kvittering(v, koer, rimelig):
     navn = v.gammel(dage(1), rimelig=rimelig)

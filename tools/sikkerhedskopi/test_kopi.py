@@ -433,6 +433,30 @@ def test_kortvarig_404(v, monkeypatch, gange, lister, filer):
     assert kaldt[:4] == ["a b.jpg", "thumb/1.jpg", "æøå/2.jpg", "a b.jpg"]  # igen efter de andre
 
 
+BORTE, NEJ, AFBRUDT = storage.FindesIkke(), Fejl("STORAGE_HENT", "HTTP 403"), Fejl("STORAGE_HENT", "afbrudt")
+
+
+@pytest.mark.parametrize("svar, ok", [([BORTE, NEJ, BORTE, NEJ], False), ([BORTE, AFBRUDT, BORTE, AFBRUDT], False),
+                                      ([NEJ, BORTE, BORTE], True)])
+def test_kun_det_sidste_svar_afgoer_om_en_fil_er_borte(v, monkeypatch, svar, ok):
+    """Ellers kunne en fil, der findes, tælle som borte, og en ældre kopi med den blive slettet."""
+    v.flere_klare(20)
+    for dage in (200, 7):
+        v.gammel(NU - timedelta(days=dage), antal={**ANTAL, "filer": 2})
+    rigtig, svar = storage.hent, list(svar)
+
+    def hent(m, boette, sti, maal):
+        if sti == "a b.jpg":
+            raise svar.pop(0)
+        return rigtig(m, boette, sti, maal)
+    monkeypatch.setattr(storage, "hent", hent)
+    if ok:
+        assert v.koer()["mangler_i_storage"] == 1
+    else:
+        assert "ikke hentet: 1," in v.fejl("FILER").tekst  # intet er slettet, heller ikke kopien på 200 dage
+    assert svar == []
+
+
 def test_404_skjuler_ikke_en_rigtig_fejl(v):
     v.kun_i_listen, v.fejler["æøå/2.jpg"] = ["borte.jpg"], 99
     assert "ikke hentet: 1," in v.fejl("FILER").tekst
@@ -828,7 +852,7 @@ def test_lokal_kvittering_foer_kopi(v, monkeypatch):
     raekke, rigtig = [], os.replace
     monkeypatch.setattr(os, "replace", lambda a, b: (raekke.append(Path(b).name), rigtig(a, b)))
     v.koer()
-    assert raekke[-2:] == [NAVN + ".json", NAVN]
+    assert raekke[-3:] == [NAVN + ".json", NAVN, "sidste-svar.json"]
 
 
 def test_rundtur_opdager_aendret_byte(v):
@@ -1304,6 +1328,69 @@ def test_program_der_haenger_midt_i_stroemmen(v, monkeypatch, program):
         assert (fanget.value.kode, fanget.value.tekst) == ("RUNDTUR", "age svarede ikke i tide")
         assert not programmer._koerende
     assert time.monotonic() - begyndt < 30
+
+
+def test_en_rigtig_fejl_bliver_ikke_til_en_tidsgraense(v, monkeypatch):
+    """Programmet er død af sin egen fejl, men læseren er først færdig efter fristen."""
+    monkeypatch.setattr(programmer, "LANG", 0.5)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [sys.executable, "-S", "-c", "import sys; sys.exit(3)"])
+    for handling in (lambda: programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: time.sleep(1)),
+                     lambda: programmer.skriv_til("RUNDTUR", "age", env={}, mappe=v.tmp, skriver=lambda f: time.sleep(1))):
+        with pytest.raises(Fejl) as fanget:
+            handling()
+        assert fanget.value.tekst == "age sluttede med kode 3"
+
+
+def test_en_langsom_laeser_af_et_faerdigt_program_stoppes_ikke(v, monkeypatch):
+    monkeypatch.setattr(programmer, "LANG", 0.5)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [sys.executable, "-S", "-c", "print('x')"])
+    assert programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: time.sleep(1) or f.read()) == b"x\n"
+
+
+@pytest.mark.parametrize("kode", [0, 3])
+def test_et_faerdigt_program_hvis_barn_holder_roeret(v, monkeypatch, kode):
+    monkeypatch.setattr(programmer, "LANG", 0.5)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [
+        sys.executable, "-S", "-c", "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"sys.exit({kode})"])
+    begyndt = time.monotonic()
+    try:
+        assert programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: f.read()) == b"" and kode == 0
+    except Fejl as e:
+        assert e.tekst == "age sluttede med kode 3"
+    assert time.monotonic() - begyndt < 30
+
+
+@pytest.mark.parametrize("t", [{"vent": True}, {"dryp": True}])
+def test_samlet_graense_for_en_kopi(v, t, monkeypatch):
+    """Et program eller en server, der hænger, giver en almindelig Fejl, og intet ligger tilbage."""
+    v.gammel(NU - timedelta(days=7))
+    v.t = t
+    v.skriv()
+    begyndt = time.monotonic()
+    with pytest.raises(Fejl) as fanget, monkeypatch.context() as p:
+        if "dryp" in t:
+            p.setattr(storage, "boetter", lambda m: time.sleep(60))
+        kopi.koer(v.m(), NU, graense=2)
+    assert fanget.value.kode == "TID" and time.monotonic() - begyndt < 30
+    v.intet_tabt()
+    v.t = {}
+    assert v.koer()["rimelig"]
+
+
+def test_sidste_svar_skrives_mens_laasen_holdes(v, monkeypatch):
+    rigtig, holdt = kopi.gem_svar, []
+
+    def gem_svar(*a):
+        with pytest.raises(Fejl), miljoe.laas(v.m()):
+            pass
+        holdt.append(a[2])
+        rigtig(*a)
+    monkeypatch.setattr(kopi, "gem_svar", gem_svar)
+    v.koer()
+    v.personer = 1
+    v.fejl("FALD", NU + timedelta(days=1))
+    assert holdt == [NAVN]  # kun en god kopi noteres
 
 
 def test_kill_9_og_naeste_koersel(v):

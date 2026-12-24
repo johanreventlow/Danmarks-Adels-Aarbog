@@ -17,6 +17,7 @@ import tarfile
 import tempfile
 import time
 import traceback
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, Callable, TypeVar
@@ -175,6 +176,19 @@ def segl(noeglefil: Path, k: dict) -> str:
     noegle = hmac.digest(noegler[0].encode(), SEGL_FORMAAL, "sha256")
     indhold = json.dumps({n: x for n, x in k.items() if n != "segl"}, sort_keys=True, separators=(",", ":"))
     return hmac.new(noegle, indhold.encode(), "sha256").hexdigest()
+
+
+def svarfil(m: Miljoe) -> Path:
+    return m.rod / "log" / "sidste-svar.json"
+
+
+def gem_svar(m: Miljoe, nu: datetime, nyeste: str | None) -> None:
+    """Hvad serveren sidst svarede: den nyeste kopi, der er god begge steder. Kaldes kun med låsen holdt."""
+    fil = svarfil(m)
+    fil.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    ny = fil.with_suffix(".ny")
+    ny.write_text(json.dumps({"tid": nu.isoformat(), "nyeste": nyeste}))
+    os.replace(ny, fil)
 
 
 def _kopier(kvitteringer: list[dict]) -> list[regler.Kopi]:
@@ -395,6 +409,7 @@ def _hent_alle(m: Miljoe, mappe: Path) -> tuple[set, dict, set]:
                 borte.add((boette, sti))
                 koe.append((nr, boette, sti))
         except Fejl:
+            borte.discard((boette, sti))  # kun det sidste svar tæller
             fejl += 1
             if fejl >= MAKS_FEJL:
                 break
@@ -702,6 +717,8 @@ def _koer(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem) -> dict:
         raise Fejl("FALD", f"{' og '.join(aarsager)}; {navn} er gemt, og intet er slettet")
     if rimelig:
         _ryd_op(m, bem, fjern, navn, nu)
+        with suppress(OSError):  # kopien er god, også selv om det ikke kan noteres til tjek
+            gem_svar(m, nu, navn)
     return {**kvittering, "advarsler": bem.koder}
 
 
@@ -712,13 +729,13 @@ def _afslut(m: Miljoe) -> None:
         ryd_arbejde(m)
 
 
-def koer(m: Miljoe, nu: datetime, begyndt: float | None = None) -> dict:
+def koer(m: Miljoe, nu: datetime, begyndt: float | None = None, graense: float | None = None) -> dict:
     """Tager én kopi. Giver kvitteringen med advarslernes koder i `advarsler`, eller en Fejl uden persondata.
 
-    `begyndt` er forloeb(), aflæst sammen med `nu`.
+    `begyndt` er forloeb(), aflæst sammen med `nu`. `graense` er sekunder til hele kørslen; så ender den som Fejl TID.
     `rimelig` er False uden Fejl, når den forrige kopis tal ikke kan bruges (GRUNDLAG_MANGLER).
     """
-    return _med_oprydning(m, nu, begyndt, _koer)
+    return _med_oprydning(m, nu, begyndt, _koer, graense)
 
 
 def proev(m: Miljoe, nu: datetime, begyndt: float | None = None) -> None:
@@ -727,7 +744,7 @@ def proev(m: Miljoe, nu: datetime, begyndt: float | None = None) -> None:
 
 
 def _med_oprydning(m: Miljoe, nu: datetime, begyndt: float | None,
-                   handling: Callable[[Miljoe, datetime, float, _Bem], T]) -> T:
+                   handling: Callable[[Miljoe, datetime, float, _Bem], T], graense: float | None = None) -> T:
     """Én kørsel med låsen holdt. Alt, den har startet og skrevet i arbejde/, er væk bagefter."""
     if nu.utcoffset() is None:
         raise ValueError("nu skal have en tidszone")
@@ -735,7 +752,7 @@ def _med_oprydning(m: Miljoe, nu: datetime, begyndt: float | None,
     nu = nu.astimezone(timezone.utc).replace(microsecond=0)
     umask = os.umask(0o077)
     try:
-        with laas(m), programmer.afbrydelser():
+        with laas(m), programmer.afbrydelser(graense):
             try:
                 try:
                     return handling(m, nu, begyndt, _Bem())

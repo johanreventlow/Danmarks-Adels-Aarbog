@@ -110,22 +110,9 @@ def overblik(nu: datetime, lokalt: list[dict], server: list[dict]) -> Overblik:
 
 
 # --- serverens sidste kendte svar --------------------------------------------------------------------------------------
-def _svarfil(m: Miljoe) -> Path:
-    return m.rod / "log" / "sidste-svar.json"
-
-
-def gem_svar(m: Miljoe, nu: datetime, nyeste: str | None) -> None:
-    """Hvad serveren sidst svarede: den nyeste kopi, der er god begge steder."""
-    fil = _svarfil(m)
-    fil.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    ny = fil.with_suffix(".ny")
-    ny.write_text(json.dumps({"tid": nu.isoformat(), "nyeste": nyeste}))
-    os.replace(ny, fil)
-
-
 def laes_svar(m: Miljoe, nu: datetime) -> tuple[datetime, str | None] | None:
     try:
-        svar = json.loads(_svarfil(m).read_bytes())
+        svar = json.loads(kopi.svarfil(m).read_bytes())
         tid, nyeste = datetime.fromisoformat(svar["tid"]), svar["nyeste"]
         if tid > nu + kopi.SKAEVT_UR or (nyeste is not None and tolk(nyeste)[1] != "kopi"):
             return None
@@ -217,7 +204,7 @@ def tjek(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], besked: Callabl
     o = overblik(nu, kopi.lokale(m), svar[1] if svar else [])
     if svar:
         nyeste = o.nyeste
-        gem_svar(m, nu, nyeste)
+        kopi.gem_svar(m, nu, nyeste)
     else:
         sidste = laes_svar(m, nu)
         nyeste = sidste[1] if sidste and sidste[1] in o.her else None

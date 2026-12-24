@@ -93,7 +93,8 @@ def brud(t, ord_):
 
 
 def sftp(arg, t):
-    if t.get("sftp_nede"):
+    b = t.get("sftp_brud", {})
+    if t.get("sftp_nede") or b.get("derefter_nede") and (Path(sys.argv[2]) / "brud").exists():
         return 255
     for linje in sys.stdin.read().splitlines():
         ord_, *a = [(x[1] or x[2]).replace('\\"', '"') for x in re.finditer(r'"((?:[^"\\]|\\")*)"|(\S+)', linje)]

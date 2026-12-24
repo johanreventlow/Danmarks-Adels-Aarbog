@@ -63,8 +63,6 @@ def _kopi(m: Miljoe, nu: datetime, begyndt: float) -> None:
         raise
     if not k["rimelig"]:
         raise Fejl("IKKE_RIMELIG", f"{navn} er gemt, men tallene kan ikke sammenlignes; {vejledning}")
-    with suppress(OSError):  # kopien er god, også selv om det ikke kan noteres til tjek
-        planlaeg.gem_svar(m, nu, navn)
     print(f"OK kopi: {navn} kontrolleret begge steder")
     kopi.vis_tal(k)
     print(f"ANTAL bytes {k['bytes']}")
