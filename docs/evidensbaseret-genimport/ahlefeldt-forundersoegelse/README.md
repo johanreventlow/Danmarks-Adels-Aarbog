@@ -57,7 +57,7 @@ numrene i flokkene er uden huller. Bogen kan have talt anderledes. Tre dublerede
 
 **Mulige nulevende.** 60 slægtsmedlemmer: 59 med egen post og én, som bogen kun nævner i en henvisning til en flok, der ikke er trykt. Dertil 3
 ægtefæller uden fødselsår i bogen. Listen ligger kun lokalt (`mulige-nulevende.md`)
-og skal bruges, når en senere import afgør, hvem der er skjult. De udtrækkes som alle andre (projektejerens beslutning 2026-12-24).
+og skal bruges, når en senere import afgør, hvem der er skjult. De er udtrukket som alle andre (projektejerens beslutning 2026-12-24).
 
 De øvrige 209 poster uden eget fødsels- eller dødsår er alle født senest 1850 efter årstal i posten eller hos forældre og børn.
 
@@ -81,7 +81,7 @@ kors og vielser går op. 169 poster, hvor læserne var uenige eller et mærke ik
 **Kontrol.** Alt er lavet af Claude, intet af et menneske.
 
 - Ingen værdi, der ikke står i bogens tekst, og intet dødsfald hos en mulig nulevende.
-- 62 tilfældige poster er læst mod teksten: 0 fejl i navn, fødsel, død og vielser. Embeder og korte omtaler (»nævnes 1456«) kan mangle enkelte steder.
+- 62 tilfældige poster er læst mod teksten: 0 fejl i navn, fødsel, død og vielser. Embeder og korte omtaler (»nævnes <år>«) kan mangle enkelte steder.
 - 22 ægtepar inden for slægten står i begge parters poster og kunne kobles automatisk. Fødsels- og dødsår stemmer hos dem alle.
 - 40 kontroludslag og 20 poster med udækkede mærker er tilbage. Alle er set efter mod posten: forlovelser, omtalte tredjepersoner, ægteskaber
   uden ordet »gift« og bogens egne trykfejl.
