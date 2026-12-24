@@ -17,9 +17,9 @@ vi.mock('../supabase', () => ({
 }));
 
 const { tagRolle } = vi.hoisted(() => ({ tagRolle: vi.fn() }));
-vi.mock('../data/tidligKreds', () => ({ tagRolle }));
+vi.mock('../data/tidligKreds', () => ({ tagRolle, loginNoegle: () => 'sb-test-auth-token' }));
 
-import { ROLLE_UDFALD, currentSession, loginFejlTekst, signIn } from '../data/auth';
+import { LOGIN_UDFALD, ROLLE_UDFALD, currentSession, loginFejlTekst, signIn } from '../data/auth';
 
 const bruger = { id: 'u1', email: 'red@example.dk' };
 
@@ -36,6 +36,13 @@ describe('rolleopslag', () => {
   test('redaktion-profil giver redaktion', async () => {
     mocks.profil.mockResolvedValue({ data: { rolle: 'redaktion' }, error: null });
     expect((await signIn('red@example.dk', 'x')).role).toBe('redaktion');
+  });
+
+  test('eget login: rollen slås op med det login, svaret gav, ikke med det, klienten har imens', async () => {
+    mocks.signInWithPassword.mockResolvedValue({ data: { user: bruger, session: { access_token: 'opdigtet-b' } }, error: null });
+    mocks.profil.mockResolvedValue({ data: { rolle: 'redaktion' }, error: null });
+    await signIn('red@example.dk', 'x');
+    expect(mocks.login.mock.calls).toEqual([['Bearer opdigtet-b']]);
   });
 
   test('en rigtig, tom profil giver medlem', async () => {
@@ -79,13 +86,16 @@ describe('rolleopslag', () => {
     const vedLogin = vi.fn();
     expect(await currentSession(vedLogin)).toBeNull();
     expect(vedLogin.mock.calls).toEqual([[null]]);
+    expect(tagRolle).toHaveBeenCalledTimes(1);
     expect(mocks.profil).not.toHaveBeenCalled();
   });
 
   test('loginet kan ikke fornys (nettet): en fejl, ikke en gæst', async () => {
     mocks.getSession.mockResolvedValue({ data: { session: null }, error: { name: 'AuthRetryableFetchError', message: 'opdigtet' } });
     const vedLogin = vi.fn();
-    await expect(currentSession(vedLogin)).rejects.toThrow(ROLLE_UDFALD);
+    await expect(currentSession(vedLogin)).rejects.toThrow(LOGIN_UDFALD);
+    expect(loginFejlTekst(new Error(LOGIN_UDFALD))).toMatch(/login kunne ikke fornys/i);
+    expect(tagRolle).toHaveBeenCalledTimes(1); // startfilens rolle bliver ikke liggende
     expect(vedLogin).not.toHaveBeenCalled();
   });
 

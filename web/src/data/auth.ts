@@ -2,12 +2,14 @@
 // anon-klient; efter login bruger samme klient brugerens JWT automatisk til RPC-skrivning.
 // Rollen slås op i `profiles` (redaktion → skriver direkte; øvrige → forslag til staging).
 import { supabase } from '../supabase';
-import { tagRolle } from './tidligKreds';
+import { loginNoegle, tagRolle } from './tidligKreds';
 
 export type Rolle = 'redaktion' | 'medlem' | string;
 export type RedSession = { email: string; role: Rolle; userId: string };
 
 export const ROLLE_UDFALD = 'ROLLE_UDFALD';
+// Et udløbet login kunne ikke fornys (nettet eller login-tjenesten), men ligger der endnu: heller ikke en gæst.
+export const LOGIN_UDFALD = 'LOGIN_UDFALD';
 
 // Review 37 W6: et opslags-udfald må ALDRIG stille degradere en redaktør til »medlem« (så
 // rettelser blev til forslag resten af sessionen). Kun en rigtig, tom profil giver 'medlem';
@@ -39,7 +41,7 @@ export async function signIn(email: string, password: string): Promise<RedSessio
     role = await rolleFor(userId, data.session?.access_token);
   } catch (e) {
     // Uden kendt rolle er brugeren hverken redaktør eller medlem: log ud igen, så »Log ind« kan prøves på ny.
-    await supabase.auth.signOut().catch(() => undefined);
+    await signOut().catch(() => undefined);
     throw e;
   }
   return { email: data.user?.email ?? email.trim(), role, userId };
@@ -52,6 +54,7 @@ export function loginFejlTekst(e: unknown): string {
   if (/invalid login credentials/i.test(m)) return 'E-mail eller adgangskode er forkert.';
   if (/email not confirmed/i.test(m)) return 'E-mailadressen er ikke bekræftet endnu.';
   if (m === ROLLE_UDFALD) return 'Din rolle kunne ikke hentes. Prøv igen om lidt.';
+  if (m === LOGIN_UDFALD) return 'Dit login kunne ikke fornys. Tjek din forbindelse, og genindlæs siden.';
   console.warn('[login] fejlede:', m);
   return 'Login lykkedes ikke. Prøv igen om lidt.';
 }
@@ -64,7 +67,12 @@ export function onAuthChange(cb: (event: string, userId: string | null) => void)
 }
 
 export async function signOut(): Promise<void> {
-  await supabase.auth.signOut();
+  const { error } = await supabase.auth.signOut();
+  if (!error) return;
+  // Kan et udløbet login ikke fornys, giver klienten op, før den sletter det, og så ville hun blive logget ind igen, når nettet er tilbage.
+  // Sker det, mens en fornyelse er på vej, kasserer klienten selv det nye login, når det gamle er væk (auth-js: commit guard).
+  const noegle = loginNoegle(import.meta.env.VITE_SUPABASE_URL);
+  for (const n of [noegle, `${noegle}-code-verifier`]) window.localStorage.removeItem(n);
 }
 
 // Genskab en eksisterende session ved sideindlæsning (Supabase persisterer JWT i localStorage).
@@ -72,13 +80,13 @@ export async function signOut(): Promise<void> {
 export type Login = { userId: string; token: string };
 export async function currentSession(vedLogin?: (login: Login | null) => void): Promise<RedSession | null> {
   const { data, error } = await supabase.auth.getSession();
-  // Loginet kunne ikke fornys lige nu (nettet), men er der stadig: det er ikke en gæst.
+  const s = data.session;
+  const tidligRolle = tagRolle(s?.user.id ?? ''); // tages altid, så den ikke bliver liggende
   if (error) {
     console.warn('[auth] loginet kunne ikke fornys:', error);
-    throw new Error(ROLLE_UDFALD);
+    throw new Error(LOGIN_UDFALD);
   }
-  const s = data.session;
   vedLogin?.(s ? { userId: s.user.id, token: s.access_token } : null);
   if (!s) return null;
-  return { email: s.user.email ?? '', role: (await tagRolle(s.user.id)) ?? await rolleFor(s.user.id, s.access_token), userId: s.user.id };
+  return { email: s.user.email ?? '', role: (await tidligRolle) ?? await rolleFor(s.user.id, s.access_token), userId: s.user.id };
 }

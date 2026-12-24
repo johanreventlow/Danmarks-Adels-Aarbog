@@ -311,7 +311,7 @@ export default function Redaktion() {
     currentSession().then((s) => { if (gen === generationRef.current) vis(s); }).catch((e) => {
       if (gen !== generationRef.current) return;
       console.warn('[redaktion] session-load fejlede:', e);
-      vis(null, oversaetFejl(String(e?.message ?? e)));
+      vis(null, loginFejlTekst(e));
     });
   };
   // Sessionsskift uden for redaktionens eget login/logout: logout i en anden fane, udløb og brugerskift (#763).

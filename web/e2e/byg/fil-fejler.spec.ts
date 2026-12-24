@@ -86,3 +86,37 @@ test('den byggede personside: kredsen hentes én gang, af startfilen, før appen
   await page.waitForLoadState('networkidle');
   expect(kald.map((k) => [typeof k.klient, k.foerApp])).toEqual([['string', false]]);
 });
+
+// Hele kæden for et medlem i den byggede side, med den rigtige Supabase-klient (#622).
+test('den byggede personside med et gyldigt gemt login: ét personkald og ét rollekald, begge med loginet og før appen er landet', async ({ page }) => {
+  await mock(page);
+  await page.route('**/rest/v1/profiles?**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[{"rolle":"medlem"}]' }));
+  await page.addInitScript(() => {
+    const b = (x: object) => btoa(JSON.stringify(x)).replace(/=+$/, '');
+    const id = '00000000-0000-4000-8000-000000000001', exp = Math.floor(Date.now() / 1000) + 3600;
+    localStorage.setItem('sb-e2e-auth-token', JSON.stringify({
+      access_token: `${b({ alg: 'HS256', typ: 'JWT' })}.${b({ sub: id, role: 'authenticated', exp })}.x`, refresh_token: 'opdigtet', token_type: 'bearer', expires_in: 3600, expires_at: exp,
+      user: { id, email: 'medlem@example.test', aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
+    }));
+  });
+  const kald: { hvad: string; klient: string | undefined; medLogin: boolean; foerApp: boolean }[] = [];
+  let appLandet = false;
+  page.on('request', (r) => {
+    const hvad = /\/rest\/v1\/(rpc\/public_person_kreds|profiles)/.exec(r.url())?.[1];
+    if (hvad && r.method() !== 'OPTIONS') kald.push({ hvad, klient: r.headers()['x-client-info'], medLogin: /^Bearer .+\.x$/.test(r.headers().authorization ?? ''), foerApp: !appLandet });
+  });
+  let slip!: () => void;
+  const fri = new Promise<void>((r) => { slip = r; });
+  await page.route('**/assets/app-*.js', async (route) => { await fri; appLandet = true; await route.continue(); });
+  const begge = Promise.all([page.waitForRequest('**/rpc/public_person_kreds'), page.waitForRequest('**/rest/v1/profiles?**')]);
+  await page.goto('/person/1', { waitUntil: 'commit' });
+  await begge;
+  slip();
+  await expect(page.getByRole('heading', { name: OVERSKRIFT })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Log ud' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(kald).toEqual([
+    { hvad: 'rpc/public_person_kreds', klient: undefined, medLogin: true, foerApp: true },
+    { hvad: 'profiles', klient: undefined, medLogin: true, foerApp: true },
+  ]);
+});

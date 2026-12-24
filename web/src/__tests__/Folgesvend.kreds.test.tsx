@@ -19,6 +19,7 @@ vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/kredsGeo', () => ({ hentKredsGeo: mocks.kredsGeo }));
 vi.mock('../data/public', async (importOriginal) => ({ ...await importOriginal<typeof import('../data/public')>(), fetchPersonDetail: mocks.fetchPersonDetail }));
 vi.mock('../data/auth', () => ({
+  LOGIN_UDFALD: 'LOGIN_UDFALD',
   currentSession: mocks.currentSession, signIn: mocks.signIn, signOut: mocks.signOut, loginFejlTekst: () => 'Login lykkedes ikke.',
   onAuthChange: (f: (event: string, userId: string | null) => void) => { mocks.auth = f; return () => {}; },
 }));
@@ -1020,7 +1021,7 @@ describe('slægtskabslinjens plads (opgave 9)', () => {
   });
 });
 
-describe('startfilens tidlige svar (#622 trin 4, opgave 11): kun til en gæst', () => {
+describe('startfilens tidlige svar (#622 trin 4, opgave 11): en gæsts svar kun til en gæst', () => {
   const TIDLIG = raekker({ personer: [personRaekke({ id: '1', visning_navn: 'Tidlig far' })] });
   // Som i browseren: startfilen spørger, før appen tegnes.
   const medTidligt = async () => {
@@ -1178,5 +1179,14 @@ describe('medlem: personen hentes, mens rollen slås op (#622)', () => {
     await opslag[1].rolle.loes(MEDLEM);
     await ro();
     expect([navn(), kredsKald()]).toEqual(['Far', ['1']]);
+  });
+
+  test('loginet er først læst, efter hun loggede ud i en anden fane: intet hentes med det', async () => {
+    await start('/person/1');
+    await haendelse('SIGNED_OUT', null);
+    await ro();
+    await laes(0, 'u1');
+    await ro();
+    expect([medLogin, navn(), kredsKald()]).toEqual([[], 'Far', ['1']]);
   });
 });

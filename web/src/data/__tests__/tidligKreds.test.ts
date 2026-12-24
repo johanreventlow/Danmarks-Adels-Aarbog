@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-// #622 trin 4, opgave 11: startfilen beder om personens kreds, før appen er landet. Kun på en personside og kun uden tegn på et login (biografiens kontraktversion
-// er ens for alle og hentes altid); svaret gives
-// højst én gang, og en fejl giver »intet svar«, så appen spørger selv. Opdigtede data.
+// #622 trin 4, opgave 11: startfilen beder om personens kreds, før appen er landet: som gæst, eller med et gyldigt gemt login (og så også rollen). Biografiens
+// kontraktversion hentes altid. Svaret gives højst én gang og kun til den, det er hentet for; en fejl giver »intet svar«, så appen spørger selv. Opdigtede data.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const fetchMock = vi.fn();
@@ -45,7 +44,7 @@ describe('hvornår der spørges', () => {
     expect(t.tag('1', null)).toBeNull();
   });
 
-  test.each(['/person/1#access_token=opdigtet&type=magiclink', '/person/1#type=recovery&access_token=opdigtet', '/person/1?code=opdigtet', '/person/1?x=1&code=opdigtet'])('loginsvar i adressen (%s): intet kald', (adresse) => {
+  test.each(['/person/1#access_token=opdigtet&type=magiclink', '/person/1#type=recovery&access_token=opdigtet', '/person/1?code=opdigtet', '/person/1?x=1&code=opdigtet'])('loginsvar i adressen (%s): kun versionen hentes', (adresse) => {
     paa(adresse);
     expect(kaldt()).toEqual(['rpc/narrative_record_contract_version']);
   });
