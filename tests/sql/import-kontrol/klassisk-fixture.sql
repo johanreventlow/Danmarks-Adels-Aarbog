@@ -28,11 +28,12 @@ BEGIN
 END $$;
 
 -- Et scenarie (person-fixture.sql) med egne poster og dødskort. p_kort: {post: "afdoed"|"kan_leve"|"forkert"}; kortets sha er grundlaget
--- under den valgte profil. Kortene lægges til, før importen godkendes.
+-- under den valgte profil. Kortene lægges til, før importen godkendes. Posternes livsoplysninger bekræftes, medmindre posten siger ubekraeftet.
 CREATE FUNCTION pg_temp.kl_scenarie(p_nr integer,p_poster jsonb,p_kort jsonb DEFAULT '{}',p_godkend_fejl text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE s jsonb; v_disp jsonb; k record; v_g jsonb;
 BEGIN
   s:=pg_temp.pf_scenarie(p_nr,0,false,p_poster); v_disp:=s#>'{payload,dispositioner}';
+  PERFORM pg_temp.kl_bekraeft((s#>>ARRAY['records',x->>'key','persona'])::uuid) FROM jsonb_array_elements(p_poster) x WHERE NOT x ? 'ubekraeftet';
   FOR k IN SELECT key,value#>>'{}' AS valg FROM jsonb_each(p_kort) LOOP
     v_g:=private.doedsgrundlag_for_persona((s#>>ARRAY['records',k.key,'persona'])::uuid,(pg_temp.rygrad_profil()).writer_config);
     v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','doedsgrundlag',
@@ -80,4 +81,13 @@ CREATE FUNCTION pg_temp.kl_fortolkning(p_persona uuid,p_praedikat text,p_tekst t
          CASE WHEN p_status<>'proposed' THEN '11000000-0000-0000-0000-00000000ca03'::uuid END,CASE WHEN p_status<>'proposed' THEN 'fixture' END,
          CASE WHEN p_status<>'proposed' THEN clock_timestamp() END,CASE WHEN p_status<>'proposed' THEN '{"fixture":"kl"}'::jsonb ELSE '{}'::jsonb END
     FROM private.source_persona sp WHERE sp.id=p_persona RETURNING id
+$$;
+
+-- Krydstjekkets bekræftelse på personaens forslag om fødsel, død og begravelse: samme forslag i en ny version, der bærer skriverens mærke.
+CREATE FUNCTION pg_temp.kl_bekraeft(p_persona uuid) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,
+      derivation_kind,confidence,status,method,extraction_run_id,supersedes_id,decision_evidence)
+  SELECT interpretation_key,version+1,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,
+         status,method,extraction_run_id,id,'{"regel":"livskrydstjek-v1","bekraeftet":true}'
+    FROM private.interpretation_current WHERE source_persona_id=p_persona AND status='proposed' AND predicate IN ('person.birth','person.death','person.burial')
 $$;

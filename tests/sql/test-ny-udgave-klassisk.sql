@@ -112,7 +112,9 @@ BEGIN
   v_v2cfg:=(pg_temp.rygrad_profil()).writer_config;
   s:=pg_temp.kl_scenarie(2,'[{"key":"kl-a","interps":[["person.birth","f. 1790"],["person.death","† 1850"]],"gate":"ny_person"},
     {"key":"kl-b","interps":[["person.birth","f. 1790"],["person.birth","f. 1810","unresolved"]],"gate":"ny_person"},
-    {"key":"kl-c","interps":[["person.death","død","unresolved"]],"gate":"ny_person"}]'::jsonb||pg_temp.ag_extra(),'{"kl-b":"afdoed"}');
+    {"key":"kl-c","interps":[["person.death","død","unresolved"]],"gate":"ny_person"},
+    {"key":"kl-u","ubekraeftet":true,"interps":[["person.birth","f. 1850"],["person.death","† 1860"]],"gate":"ny_person"},
+    {"key":"kl-w","ubekraeftet":true,"interps":[["person.birth","f. 1790"],["person.death","† 1850"]],"gate":"ny_person"}]'::jsonb||pg_temp.ag_extra(),'{"kl-b":"afdoed"}');
   v_p:=(s#>>'{records,kl-a,persona}')::uuid;
   v_r:=pg_temp.pf_koer((s->>'import')::uuid,'kl2-a',jsonb_build_array(pg_temp.pf_payload(s,'kl-a')));
   v_id:=(v_r#>>'{kvitteringer,0}')::bigint;
@@ -122,13 +124,30 @@ BEGIN
   PERFORM pg_temp.kl_opret(s,'kl-b','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
   PERFORM pg_temp.kl_tjek('kort_paa_version_2',pg_temp.kl_opret(s,'kl-b','afdoed') IS NOT NULL);
   PERFORM pg_temp.kl_opret(s,'kl-c','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  -- Ingen står bag dødsoplysningen (fx skrevet under en anden profil): den beviser intet, heller ikke efter en maskinel godkendelse.
+  PERFORM pg_temp.kl_opret(s,'kl-u','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  PERFORM pg_temp.kl_opret(s,'kl-w','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  PERFORM private.decide_interpretation_core(i.id,i.version,'accepted','{"regel":"pakke-accept-v1"}','11000000-0000-0000-0000-00000000ca03','fixture')
+    FROM (SELECT id,version FROM private.interpretation_current WHERE source_persona_id=(s#>>'{records,kl-u,persona}')::uuid AND predicate LIKE 'person.%') i;
+  PERFORM pg_temp.kl_opret(s,'kl-u','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+  RAISE NOTICE 'OK maskinel_godkendelse_er_ikke_bekraeftelse';
+  -- Omvendt mister et bekræftet forslag ikke sin bekræftelse, når det godkendes maskinelt bagefter.
+  PERFORM private.decide_interpretation_core(i.id,i.version,'accepted','{"regel":"pakke-accept-v1"}','11000000-0000-0000-0000-00000000ca03','fixture')
+    FROM (SELECT id,version FROM private.interpretation_current WHERE source_persona_id=v_p AND predicate='person.death') i;
+  PERFORM pg_temp.kl_tjek('bekraeftelsen_overlever_godkendelsen',(SELECT faktum FROM private.persona_liv_v2(v_p)));
   -- S6: ægtefællen er født 1702 og død 1850 (opdigtet); version 1 ville afvise.
   v_pers:=pg_temp.fk_personer(s,'kl2-s5',ARRAY['ag-a','ag-lk']);
+  PERFORM pg_temp.kl_bekraeft((s#>>'{records,ag-a#1,persona}')::uuid);
   PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-a#1,persona}')::uuid,'person.death','† 1850');
   v_r:=pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','kl2-s6',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')));
   PERFORM pg_temp.kl_tjek('s6_sha_er_version_2',v_r#>>'{kvitteringer,0,doedsgrundlag,sha256}'
-    =private.person_from_persona_grundlag_v2(s#>>'{records,ag-a#1,persona_key}',ARRAY[1702,1850],ARRAY[1702],true,1800)->>'sha256');
+    =private.person_from_persona_grundlag_v2(s#>>'{records,ag-a#1,persona_key}',ARRAY[1702,1850],ARRAY[1702],false,1800)->>'sha256');
+  -- En ægtefælle født efter grænsen med et ubekræftet dødsår kræver et kort.
+  PERFORM pg_temp.fk_personer(s,'kl2-s5b',ARRAY['ag-s']);
+  PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-s#1,persona}')::uuid,'person.death','† 1900');
+  PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','kl2-s6b',jsonb_build_array(pg_temp.ag_create(s,'ag-s#1')),'SPOUSE_CREATE_DOEDSGRUNDLAG');
   -- Identitetskernen: ægtefællen i ag-l bindes til sin egen hovedpost.
+  PERFORM pg_temp.kl_bekraeft((s#>>'{records,ag-l#1,persona}')::uuid);
   PERFORM pg_temp.kl_fortolkning((s#>>'{records,ag-l#1,persona}')::uuid,'person.death','† 1850');
   s:=jsonb_set(s,'{records,ag-l#1,klynge}',to_jsonb(pg_temp.rygrad_sha('klynge-2')));
   PERFORM pg_temp.kl_tjek('kernen_bruger_version_2',
@@ -261,6 +280,8 @@ BEGIN
   s:=pg_temp.pf_scenarie(1,0,false,v_poster);
   SELECT * INTO i FROM pg_temp.op_koer(s,'kl-a','{}');
   PERFORM pg_temp.kl_tjek('model_er_uaendret',(i.derivation_kind,i.method,i.status,i.decision_evidence)=('model_inference','model','proposed','{}'::jsonb) AND i.decided_by IS NULL);
+  PERFORM pg_temp.kl_tjek('forslag_uden_kontrol_beviser_ikke_doed',
+    private.doedsgrundlag_for_persona((s#>>'{records,kl-a,persona}')::uuid,pg_temp.kl_config('{"doedsregel_version":2,"uafklarede_forslag":true}'))->'doedsfaktum'='false'::jsonb);
   PERFORM pg_temp.op_koer(s,'kl-b','{"uafklaret":true}','REIMPORT_WRITER_INTERPRETATION_PROPOSAL_INVALID');
 
   PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"uafklarede_forslag":true}');
@@ -273,7 +294,8 @@ BEGIN
   PERFORM pg_temp.kl_tjek('uafklaret_har_afgoerelsesspor',(i.status,i.method,i.decision_evidence)=('unresolved','model','{"regel":"livskrydstjek-v1"}'::jsonb)
     AND i.decided_by='11000000-0000-0000-0000-00000000ca03' AND btrim(i.decided_by_name)<>'' AND i.decided_at IS NOT NULL);
   SELECT * INTO i FROM pg_temp.op_koer(s,'kl-b','{"uafklaret":false}');
-  PERFORM pg_temp.kl_tjek('bekraeftet_er_et_almindeligt_forslag',i.status='proposed');
+  PERFORM pg_temp.kl_tjek('bekraeftet_er_et_almindeligt_forslag',i.status='proposed' AND i.decided_by IS NULL
+    AND i.decision_evidence='{"regel":"livskrydstjek-v1","bekraeftet":true}'::jsonb);
   PERFORM pg_temp.rygrad_godkend((s->>'import')::uuid,'op-godkend-2',jsonb_set(s->'payload','{s3_manifester}',
     (s#>'{payload,s3_manifester}')||(SELECT jsonb_agg(manifest) FROM op_s3 WHERE import=(s->>'import')::uuid)));
   PERFORM pg_temp.kl_opret(s,'kl-a','regel','PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
@@ -293,13 +315,14 @@ ROLLBACK;
 BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 \ir import-kontrol/klassisk-fixture.sql
--- En skrevet import med to afdøde og en, der kan leve. p_levende=false: kun de to afdøde.
+-- En skrevet import med to afdøde og en, der kan leve. p_levende=false: kun de to afdøde. De er døde efter dagens regel, så fixturens
+-- bekræftelse (skrevet uden om importen, hvad fortrydelsen ville standse ved) er ikke nødvendig.
 CREATE FUNCTION pg_temp.akl_scenarie(p_nr integer,p_levende boolean DEFAULT true) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE s jsonb; v_a bigint; v_b bigint; v_l bigint;
 BEGIN
-  s:=pg_temp.kl_scenarie(p_nr,'[{"key":"kl-a","interps":[["person.birth","f. 1700"],["person.death","† 1760"]],"gate":"ny_person"},
-    {"key":"kl-b","interps":[["person.birth","f. 1701"],["person.death","† 1761"]],"gate":"ny_person"},
-    {"key":"kl-l","interps":[["person.birth","f. 1950"]],"gate":"ny_person"}]',
+  s:=pg_temp.kl_scenarie(p_nr,'[{"key":"kl-a","ubekraeftet":true,"interps":[["person.birth","f. 1700"],["person.death","† 1760"]],"gate":"ny_person"},
+    {"key":"kl-b","ubekraeftet":true,"interps":[["person.birth","f. 1701"],["person.death","† 1761"]],"gate":"ny_person"},
+    {"key":"kl-l","ubekraeftet":true,"interps":[["person.birth","f. 1950"]],"gate":"ny_person"}]',
     CASE WHEN p_levende THEN '{"kl-l":"kan_leve"}'::jsonb ELSE '{}'::jsonb END);
   v_a:=pg_temp.kl_opret(s,'kl-a','regel'); v_b:=pg_temp.kl_opret(s,'kl-b','regel');
   IF p_levende THEN v_l:=pg_temp.kl_opret(s,'kl-l','kan_leve'); END IF;

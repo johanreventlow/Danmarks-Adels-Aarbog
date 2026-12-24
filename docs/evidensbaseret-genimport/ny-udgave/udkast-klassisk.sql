@@ -55,19 +55,28 @@ REVOKE ALL ON FUNCTION private.import_har_profilvalg(uuid,text[]) FROM PUBLIC,an
 -- Version 1 ser ikke forskel på et fødselsår og andre årstal, så et dødsår efter grænsen afviser personen. Version 2: død, når der er et
 -- afklaret dødsfaktum; eller når et afklaret fødselsår (person.birth) er højst grænsen og intet fødselsår, heller ikke et uafklaret, er
 -- senere; eller når version 1 er opfyldt. Et uafklaret dødsfaktum beviser intet. Negative år er uafklarede, som i persona_aar_og_faktum.
+--
+-- Et dødsfaktum tæller kun, når nogen står bag selve oplysningen: krydstjekkets bekræftelse (D4) eller et menneskes læsning. Det afgøres på
+-- fortolkningen, ikke på profilen, for en import kan have flere profiler. At et forslag senere godkendes maskinelt, er ingen bekræftelse; mærket
+-- læses derfor på alle versioner. En ægtefælles dødsår er læst af en regel uden krydstjek og beviser intet alene. Et ubekræftet fødselsår fra en
+-- model kan kun blokere; et år, en regel har læst i ægtefællens eget stykke, tæller som i version 1.
 CREATE FUNCTION private.persona_liv_v2(p_persona uuid)
 RETURNS TABLE(aar integer[],foedselsaar integer[],faktum boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
   WITH ic AS (
-    SELECT i.status IN ('proposed','accepted') AS afklaret,
+    SELECT i.predicate,i.status IN ('proposed','accepted') AS afklaret,i.derivation_kind,
+           (i.derivation_kind='human_judgement' OR EXISTS (SELECT 1 FROM private.interpretation v
+             WHERE v.interpretation_key=i.interpretation_key AND v.decision_evidence->'bekraeftet'='true'::jsonb AND v.value=i.value)) AS bekraeftet,
            coalesce(CASE jsonb_typeof(i.value) WHEN 'string' THEN i.value#>>'{}' ELSE i.value->>'raw' END,'') AS tekst
       FROM private.interpretation_current i
-     WHERE i.source_persona_id=p_persona AND i.predicate='person.birth' AND i.status IN ('proposed','accepted','unresolved')
+     WHERE i.source_persona_id=p_persona AND i.predicate IN ('person.birth','person.death','person.burial')
+       AND i.status IN ('proposed','accepted','unresolved')
   ), y AS (
-    SELECT m[1]::integer AS aar,bool_or(ic.afklaret) AS afklaret
+    SELECT m[1]::integer AS aar,bool_or(ic.afklaret AND (ic.bekraeftet OR ic.derivation_kind='deterministic')) AS afklaret
       FROM ic CROSS JOIN LATERAL regexp_matches(ic.tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
-     GROUP BY 1
+     WHERE ic.predicate='person.birth' GROUP BY 1
   )
-  SELECT a.aar,coalesce((SELECT array_agg(CASE WHEN y.afklaret THEN y.aar ELSE -y.aar END ORDER BY y.aar) FROM y),ARRAY[]::integer[]),a.faktum
+  SELECT a.aar,coalesce((SELECT array_agg(CASE WHEN y.afklaret THEN y.aar ELSE -y.aar END ORDER BY y.aar) FROM y),ARRAY[]::integer[]),
+         coalesce((SELECT bool_or(ic.afklaret AND ic.bekraeftet) FROM ic WHERE ic.predicate<>'person.birth'),false)
     FROM private.persona_aar_og_faktum(p_persona) a
 $$;
 
@@ -213,7 +222,8 @@ $q$      derivation_kind,confidence,status,method,model_version,prompt_version,e
       CASE WHEN o.uafklaret THEN v_batch.principal_id END,
       CASE WHEN o.uafklaret THEN (SELECT coalesce(nullif(btrim(pr.navn),''),nullif(btrim(pr.email),''),pr.id::text) FROM public.profiles pr WHERE pr.id=v_batch.principal_id) END,
       CASE WHEN o.uafklaret THEN clock_timestamp() END,
-      CASE WHEN o.uafklaret THEN '{"regel":"livskrydstjek-v1"}'::jsonb ELSE '{}'::jsonb END
+      CASE WHEN o.uafklaret THEN '{"regel":"livskrydstjek-v1"}'::jsonb
+           WHEN v_claim ? 'uafklaret' THEN '{"regel":"livskrydstjek-v1","bekraeftet":true}'::jsonb ELSE '{}'::jsonb END
     FROM (SELECT v_profile.writer_config ? 'forslag_ophav' AS menneske,coalesce(v_claim->'uafklaret'='true'::jsonb,false) AS uafklaret) o
 $q$);
 

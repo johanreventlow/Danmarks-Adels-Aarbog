@@ -173,6 +173,8 @@ Udtrækket kan bytte ægtefællens og hovedpersonens død om. Derfor sammenligne
 opdelingens dødstegn eller bogens dødsord, og hvert fødselsår med opdelingens. Er de uenige, skrives oplysningen som uafklaret
 (`unresolved`). Den tæller ikke som bevis i databasen, så serveren selv kræver et kort. Version 2 må kun vælges i en profil, der har den kontrol;
 databasen afviser andre profiler og afviser en fødsels- eller dødsoplysning, der mangler krydstjekkets svar.
+Bekræftelsen gemmes på selve oplysningen. Et dødsfaktum tæller kun i punkt 1, når det bærer den eller er et menneskes læsning; en maskinel
+godkendelse er ikke nok. En ægtefælles dødsår læses uden krydstjek og beviser derfor intet alene. Målt på vielserne uden for de 6 koster det 0 ekstra kort.
 
 **11. Samme person to steder (DDL).** Posten bliver sin egen personrække og forbindes med `samme_som`. Det er sådan udgaver forbindes i
 dag; læseren ser én person, og begge tekster bevares. To tilfælde:
