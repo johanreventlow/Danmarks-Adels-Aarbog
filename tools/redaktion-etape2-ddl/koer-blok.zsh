@@ -6,7 +6,7 @@
 #   zsh tools/redaktion-etape2-ddl/koer-blok.zsh                                TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
 #   zsh tools/redaktion-etape2-ddl/koer-blok.zsh --foer                         læsende før-måling mod prod (READ ONLY-transaktioner)
 #   zsh tools/redaktion-etape2-ddl/koer-blok.zsh --jeg-mener-det                blokken i prod, med før- og eftermåling
-#   zsh tools/redaktion-etape2-ddl/koer-blok.zsh --efter                        læsende eftermåling mod prod
+#   zsh tools/redaktion-etape2-ddl/koer-blok.zsh --efter                        læsende eftermåling mod prod, også af historikkens hastighed
 #   zsh tools/redaktion-etape2-ddl/koer-blok.zsh fortryd-ddl                    TØRLØB for tilbagerulningen
 #   zsh tools/redaktion-etape2-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (først når web er rullet tilbage)
 #
@@ -18,7 +18,7 @@
 # Hele db-verify.sql kan ikke køres mod prod (den skriver prøvedata). Her køres de seks enheder, der nævner blokkens funktioner; de
 # læser kun. To er røde før blokken, alle seks grønne efter. Hele db-verify prøves af opgraderingstesten på lokale baser.
 #
-# Før enhver forbindelse: blokken og enhederne udtrækkes fra checkoutet (præcis ét par hver), og de fem SHA-256 nedenfor skal
+# Før enhver forbindelse: blokken og enhederne udtrækkes fra checkoutet (præcis ét par hver), og de seks SHA-256 nedenfor skal
 # passe. Ukendte eller ekstra argumenter afvises med exit 2.
 #
 # Udskrift: kun OK-linjer, MAAL- og ANTAL-tal og koder. Alt andet, psql siger, skrives til filer i ~/.private/redaktion-etape2/
@@ -35,12 +35,18 @@ zmodload zsh/datetime
 PROD_SQL=fe9be2c5    # det commit, hvis SQL er i prod; skiftes sammen med de andre filer (runbookens afsnit 7)
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=bfd0fe123c0481b0935c0d4182441bb4b15bdddf1389eb494aca4f2b80ff79bb
-SHA_FOER=dabf265d99eae50f0abe1dae9dab0aa0b9553283c04ed84f127cb8e52cb6356f
-SHA_FORTRYD=204640fa49263ca35fdf3ce46b11bbf8688beefaf5a4b17d9a6cb8117b7d3e08
+SHA_FOER=4cfc0507677930243fa35f90e8614654c7a97cf2072c09f492619a9f4c3b8c99
+SHA_FORTRYD=5cd8aa98e196d9d02cb31dc7dee95d50a93b1f8f815f89cd20cbb75d23e7b1d6
 SHA_ENHEDER=0c8a04cd03a6912cb3f4f2744e0327492e50086c18e139ffc4f6615abb24ea89
+SHA_HISTORIK=b9be60905c8518152076c673321448e1ef4ff629f7b2b5a7a03800a8a38d0191
 SHA_MAAL=c49321c9c4832eb34f8943bb99dae280bad27f83880bb313ab4d35473ceb39f3
 ENHEDER=(kildevaelger-389 datograenser-564 redaktion-etape1 steder-slet fortryd-kaskade redaktion-etape2)
-ROEDE=(redaktion-etape1 redaktion-etape2)   # skal være røde, før blokken er kørt
+# Skal være røde, før blokken er kørt, og netop af denne grund; enhver anden grund er en afvigelse.
+typeset -A ROED_GRUND=(
+  redaktion-etape1 'private.relationers_oprindelse(bigint[]) mangler, afviger eller kan kaldes af klienterne'
+  redaktion-etape2 'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text,boolean) mangler'
+)
+GRAENSE_PROD=1000    # ms, median af historikken i --efter; samme grænse som i etape 1
 
 KALD="zsh tools/redaktion-etape2-ddl/koer-blok.zsh"
 RYDDET=0
@@ -98,11 +104,12 @@ for e in $ENHEDER; do
 done
 cp $REPO/tools/redaktion-etape2-ddl/foer.sql $T/foer.sql
 cp $REPO/tools/redaktion-etape2-ddl/maal.sql $T/maal.sql
+cp $REPO/tools/redaktion-etape1-ddl/maal.sql $T/historik.sql
 cp $REPO/docs/runbooks/2026-12-23-redaktion-etape2-ddl-fortryd.sql $T/fortryd.sql
-for par in blok:$SHA_BLOK foer:$SHA_FOER fortryd:$SHA_FORTRYD enheder:$SHA_ENHEDER maal:$SHA_MAAL; do
+for par in blok:$SHA_BLOK foer:$SHA_FOER fortryd:$SHA_FORTRYD enheder:$SHA_ENHEDER maal:$SHA_MAAL historik:$SHA_HISTORIK; do
   [[ "$(sha $T/${par%%:*}.sql)" == ${par#*:} ]] || stop E2_SHA "${par%%:*} har sha256 $(sha $T/${par%%:*}.sql), godkendt ${par#*:}; intet kørt"
 done
-print "OK sha: blok ${SHA_BLOK[1,12]}, foer ${SHA_FOER[1,12]}, fortryd ${SHA_FORTRYD[1,12]}, enheder ${SHA_ENHEDER[1,12]}, maal ${SHA_MAAL[1,12]}; prods SQL $PROD_SQL; checkout $(cd $REPO && git rev-parse HEAD 2> /dev/null || print ukendt)"
+print "OK sha: blok ${SHA_BLOK[1,12]}, foer ${SHA_FOER[1,12]}, fortryd ${SHA_FORTRYD[1,12]}, enheder ${SHA_ENHEDER[1,12]}, maal ${SHA_MAAL[1,12]}, historik ${SHA_HISTORIK[1,12]}; prods SQL $PROD_SQL; checkout $(cd $REPO && git rev-parse HEAD 2> /dev/null || print ukendt)"
 
 if [[ $TILSTAND == toerloeb ]]; then
   print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det kører i ÉN transaktion foer.sql, maal.sql, blokken ($(wc -l < $T/blok.sql | tr -d ' ') linjer), maal.sql og ${#ENHEDER} verify-enheder"
@@ -183,18 +190,19 @@ alle_enheder() {  # hver enhed i sin egen READ ONLY-transaktion
     print "OK verify: enheden $e er grøn"
   done
 }
-enheder_foer() {  # uden blokken er præcis ROEDE røde, og grunden er blokkens funktioner
+enheder_foer() {  # uden blokken er præcis de to i ROED_GRUND røde, og grunden er den ventede
   local e ud
   for e in $ENHEDER; do
-    if (( ! ${ROEDE[(Ie)$e]} )); then
+    if [[ -z ${ROED_GRUND[$e]:-} ]]; then
       laes verify-$e $T/v-$e.sql "OK: $e — " || return 1
       print "OK verify_foer: enheden $e er grøn"
       continue
     fi
     ud=$UD/verify-$e-$STEMPEL
     if laes verify-$e $T/v-$e.sql "OK: $e — " > /dev/null 2>&1; then print -u2 "FEJL E2_FOER_GROEN: enheden $e er grøn uden blokken"; return 1; fi
-    grep -qF "VERIFY_FAILED: $e — " $ud.fejl.txt || { koder $ud.fejl.txt; return 1; }
-    print "OK verify_foer: enheden $e er rød, som den skal være før blokken: $(grep -oE "VERIFY_FAILED: $e — .*" $ud.fejl.txt | head -1 | sed 's/^VERIFY_FAILED: [^ ]* — //')"
+    grep -oE "VERIFY_FAILED: $e — .*" $ud.fejl.txt | grep -qxF "VERIFY_FAILED: $e — ${ROED_GRUND[$e]}" \
+      || { koder $ud.fejl.txt; print -u2 "FEJL E2_FOER_GRUND: enheden $e er rød af en anden grund end den ventede"; return 1; }
+    print "OK verify_foer: enheden $e er rød, som den skal være før blokken: ${ROED_GRUND[$e]}"
   done
 }
 foermaaling() {
@@ -211,6 +219,18 @@ gem_funktioner() {  # de fire funktioner, som de er nu; foer.sql i transaktionen
   rm -f $f.fejl.txt
   print "OK backup: de fire funktioner, blokken erstatter, ligger i $f"
   print "OK backup_sha256: $(sha $f)"
+}
+historik_tid() {  # etape 1's læsende måling (sine egne to READ ONLY-transaktioner); kun tiderne vises, og en langsom historik er en BEMÆRK
+  local ud=$UD/historik-$STEMPEL langsom
+  if ! psql -X -f $T/historik.sql > $ud.txt 2> $ud.fejl.txt; then
+    ! grep -q 'no rows returned for' $ud.fejl.txt || print -u2 "FEJL E2_MAAL_TOM: målingen fandt ingen redaktør i databasen"
+    koder $ud.fejl.txt; return 1
+  fi
+  grep -q '^MAAL historik_person_side1_median ' $ud.txt || { print -u2 "FEJL E2_OK_MANGLER: målingen af historikken er ikke hel"; return 1; }
+  tal $ud.txt | grep '^MAAL '
+  langsom=$(LC_ALL=C awk -v g=$GRAENSE_PROD '$1=="MAAL" && $2 ~ /^historik_.*_median$/ && $3+0 > g {printf "%s %s ms  ", $2, $3}' $ud.txt)
+  if [[ -n $langsom ]]; then print "BEMÆRK E2_LANGSOM: over $GRAENSE_PROD ms: ${langsom}— blokken bliver stående, men web merges ikke, før det er afgjort (runbookens afsnit 3)"
+  else print "OK historik: alle medianer er højst $GRAENSE_PROD ms"; fi
 }
 transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t=$EPOCHREALTIME
@@ -257,6 +277,7 @@ case $TILSTAND in
   efter)
     laes eftertal $T/maal.sql 'ANTAL eftertal_saet_ret_embede ' || stop E2_EFTER "optællingen stoppede (udskrift $UD/eftertal-$STEMPEL.fejl.txt)"
     alle_enheder || stop E2_EFTER "en verify-enhed er ikke grøn i $MILJOE (udskrifter $UD/verify-*-$STEMPEL.fejl.txt)"
+    historik_tid || stop E2_EFTER "målingen af historikken stoppede; enhederne ovenfor er grønne, og intet er ændret (udskrift $UD/historik-$STEMPEL.fejl.txt)"
     print "OK efter: blokken er på plads i $MILJOE"
     ;;
 

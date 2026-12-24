@@ -120,7 +120,7 @@ cat <<SQL
 -- KØRES I ÉN TRANSAKTION: psql -X -1 -v ON_ERROR_STOP=1 -f <denne fil>. Så ruller enhver fejl alt tilbage, og intet står halvt.
 -- Filen har ingen BEGIN/COMMIT og stopper før den første ændring, hvis den ikke køres i en transaktion.
 -- KUN MED PSQL: første linje er en psql-kommando, så filen kan ikke køres gennem MCP (supabase-write) eller Supabases SQL-editor.
--- Projektejerens vej er zsh tools/redaktion-etape2-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det (runbookens afsnit 5).
+-- Projektejerens vej er zsh tools/redaktion-etape2-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det (runbookens afsnit 6).
 --
 -- EMBEDER: findes der embeder, som redaktionen selv har tilføjet med red_tilfoej_embede, stopper filen med antallet. Basens
 -- private.relationers_oprindelse kender dem ikke og ville kalde dem bogens, og så kunne de aldrig fjernes.

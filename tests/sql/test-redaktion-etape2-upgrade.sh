@@ -8,9 +8,10 @@
 # Kommer en anden databaseændring i prod før denne, skal PROD_SQL skiftes (runbookens afsnit 7); trin 0 stopper, hvis HEAD har en
 # blok, basen ikke har.
 #
-# De syv nyoprettede databaser bevares til inspektion; scriptet sletter ingen baser:
+# De otte nyoprettede databaser bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_b prods base, urørt · <præfiks>_p prods base med blokken · <præfiks>_r data og tilbagerulning med
-#   standardrettigheder til klientrollerne · <præfiks>_k kopi af _r efter tilbagerulningen · <præfiks>_u hele db-verify uden blokken · <præfiks>_v hele db-verify med blokken.
+#   standardrettigheder til klientrollerne · <præfiks>_k kopi af _r efter tilbagerulningen · <præfiks>_u hele db-verify uden blokken · <præfiks>_v hele db-verify med blokken
+#   · <præfiks>_i prods base, hvor blokken import-maaling er rullet tilbage.
 #   _b og _p kan bruges som inddata til tools/redaktion-etape2-ddl/gen-fortryd.sh bagefter.
 set -euo pipefail
 PROD_SQL=fe9be2c5d1c69e617b296feaa759f3a36b407ca2     # det commit, hvis SQL er i prod (efter 23/12 §112, import-maaling)
@@ -102,7 +103,7 @@ PY
 python3 -I "$tmp/funktionsvagt.py" "$tmp/deploy.sql" 6 || fail "funktionsvagten afviste blokken"
 sha() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 bundet() { grep -qx "SHA_$1=$(sha "$2")" "$ddl/koer-blok.zsh" || fail "SHA_$1 i $ddl/koer-blok.zsh er ikke $(sha "$2")"; }
-bundet BLOK "$tmp/deploy.sql"; bundet ENHEDER "$tmp/enheder.sql"; bundet FOER "$ddl/foer.sql"; bundet MAAL "$ddl/maal.sql"
+bundet BLOK "$tmp/deploy.sql"; bundet ENHEDER "$tmp/enheder.sql"; bundet FOER "$ddl/foer.sql"; bundet MAAL "$ddl/maal.sql"; bundet HISTORIK tools/redaktion-etape1-ddl/maal.sql
 for fil in foer.sql gen-fortryd.sh koer-blok.zsh proev-lokalt.sh; do
   sed -nE 's/^(\\set )?PROD_SQL[ =]([0-9a-f]+).*/\2/p' "$ddl/$fil" > "$tmp/prod-sql"
   [ "$(cat "$tmp/prod-sql")" = "${PROD_SQL:0:8}" ] || fail "$ddl/$fil har ikke PROD_SQL ${PROD_SQL:0:8} præcis ét sted"
@@ -369,5 +370,12 @@ if grep -q 'VERIFY_FAILED' <<<"$out"; then grep 'VERIFY_FAILED' <<<"$out" >&2; f
 grep -qF "OK: $blok — " <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden på den opgraderede base"
 echo "OK 8 hele db-verify er grøn på den opgraderede base"
 
-echo "Baserne bevares: $dbf, $dbb, $dbp, $dbr, ${name}_k, $dbu og $dbv"
+# 9) Blokken import-maaling (7b, §112) kan stadig rulles tilbage på prods base; dens egen upgrade-test kører ikke længere (tests/ikke-i-ci.txt).
+createdb -T "$dbb" "${name}_i"
+out=$(psql -X -q -At -1 -v ON_ERROR_STOP=1 -d "${name}_i" -f docs/runbooks/2026-12-23-7b-maaling-ddl-fortryd.sql -f docs/runbooks/2026-12-23-7b-maaling-foer.sql 2>&1) \
+  || { tail -5 <<<"$out" >&2; fail "7b's tilbagerulning fejlede på prods base"; }
+grep -qx IMPORT_MAALING_FOER_OK <<<"$out" || fail "7b's før-kontrol er ikke grøn efter tilbagerulningen"
+echo "OK 9 7b's tilbagerulning af import-maaling virker på prods base"
+
+echo "Baserne bevares: ${name}_i, $dbf, $dbb, $dbp, $dbr, ${name}_k, $dbu og $dbv"
 echo "OK test-redaktion-etape2-upgrade"

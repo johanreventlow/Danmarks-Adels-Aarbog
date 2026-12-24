@@ -7,8 +7,8 @@
 # øvelse landede på den rigtige server, fordi vinduet havde dens variabler. Derfor er der ingen måde at vælge en anden server på.
 #
 # Basen <præfiks>_k får den syntetiske historik (tests/sql/maal-historik-syntetisk.sql) og de opdigtede embeder, og alt i den ejes af
-# rollen postgres, som ikke er superbruger. Nye funktioner i public får her EXECUTE til anon, authenticated og service_role; prods
-# standardret er ikke målt, og blokken og tilbagerulningen skal lukke selv. Basen bevares; scriptet sletter ingen baser.
+# rollen postgres, som ikke er superbruger. Nye funktioner i public får her EXECUTE til anon, authenticated og service_role; i prod
+# får kun service_role det (målt 21/12). Blokken og tilbagerulningen skal lukke selv. Basen bevares; scriptet sletter ingen baser.
 set -euo pipefail
 PROD_SQL=fe9be2c5     # det commit, hvis SQL er i prod
 while IFS= read -r v; do unset "$v"; done < <(compgen -v PG)
@@ -157,10 +157,10 @@ testflag E2_IKKE_LOKAL "${test_env[@]}" PGHOSTADDR=127.0.0.1 zsh "$script" --jeg
 testflag E2_IKKE_LOKAL "${test_env[@]}" PGUSER=postgres.xjnvdhajfyrcytatnzos zsh "$script" --jeg-mener-det
 # En kopi af checkoutet, hvor én af filerne er ændret, stopper før enhver forbindelse.
 co=$mappe/checkout
-mkdir -p "$co/$ddl" "$co/docs/runbooks"
-kopi() { cp db-migrations.sql db-verify.sql "$co/"; cp "$ddl"/*.sql "$ddl/koer-blok.zsh" "$co/$ddl/"; cp "$fortryd" "$co/docs/runbooks/"; }
+mkdir -p "$co/$ddl" "$co/tools/redaktion-etape1-ddl" "$co/docs/runbooks"
+kopi() { cp db-migrations.sql db-verify.sql "$co/"; cp "$ddl"/*.sql "$ddl/koer-blok.zsh" "$co/$ddl/"; cp tools/redaktion-etape1-ddl/maal.sql "$co/tools/redaktion-etape1-ddl/"; cp "$fortryd" "$co/docs/runbooks/"; }
 script=$co/$ddl/koer-blok.zsh
-for par in "blok db-migrations.sql END redaktion-etape2" "enheder db-verify.sql END-VERIFY steder-slet" "foer $ddl/foer.sql" "maal $ddl/maal.sql" "fortryd $fortryd"; do
+for par in "blok db-migrations.sql END redaktion-etape2" "enheder db-verify.sql END-VERIFY steder-slet" "foer $ddl/foer.sql" "maal $ddl/maal.sql" "historik tools/redaktion-etape1-ddl/maal.sql" "fortryd $fortryd"; do
   read -r hvad fil hvor <<<"$par"
   kopi
   awk -v m="-- $hvor" '(m == "-- " && NR == 2) || $0 == m {print "-- ændret"} {print}' "$fil" > "$co/$fil"
@@ -196,8 +196,20 @@ afviger "E2_FOER_MD5 $g" \
   "DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('$g'::regprocedure), E'\\n-- ændret\\n\$function\$', '\$function\$'); END \$m\$"
 afviger 'E2_FOER_BLOK_DELVIS: 1 af' "CREATE FUNCTION public.red_ret_embede(bigint,text,text,boolean,jsonb) RETURNS void LANGUAGE sql AS ''" 'DROP FUNCTION public.red_ret_embede(bigint,text,text,boolean,jsonb)'
 afviger "E2_FOER_FLERE_FORMER $f" "CREATE FUNCTION public.red_edit_oplysning(bigint) RETURNS void LANGUAGE sql AS ''" 'DROP FUNCTION public.red_edit_oplysning(bigint)'
+# Funktioner, blokken ikke rører, men som enheden redaktion-etape1 kræver bagefter.
+h='private.historik_navn(text,bigint)'
+afviger "E2_FOER_MD5 $h" \
+  "DO \$m\$ BEGIN EXECUTE regexp_replace(pg_get_functiondef('$h'::regprocedure), '\\\$function\\\$\\s*\$', E'\\n-- ændret\\n\$function\$'); END \$m\$" \
+  "DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('$h'::regprocedure), E'\\n-- ændret\\n\$function\$', '\$function\$'); END \$m\$"
+afviger 'E2_FOER_HISTORIK_ANTAL: 13' "CREATE FUNCTION private.historik_ekstra() RETURNS int LANGUAGE sql AS 'SELECT 1'" 'DROP FUNCTION private.historik_ekstra()'
+# Noget, kun enheden ser: rød af en anden grund end den ventede.
+som_ejer -c 'ALTER INDEX public.ix_change_set_handling_noegle RENAME TO eks_ix'
+koer 1 'FEJL E2_FOER_GRUND: enheden redaktion-etape1' --foer
+skrev '^FEJL VERIFY_FAILED: redaktion-etape1 — indekset ix_change_set_handling_noegle mangler'
+koer 1 'STOP E2_FOER' --jeg-mener-det
+som_ejer -c 'ALTER INDEX public.eks_ix RENAME TO ix_change_set_handling_noegle'
 som foer "efter prøverne af før-målingen"
-echo "OK 3 før-målingen viser to røde og fire grønne enheder; otte afvigelser stopper både --foer og --jeg-mener-det med deres kode"
+echo "OK 3 før-målingen viser to røde og fire grønne enheder; elleve afvigelser stopper både --foer og --jeg-mener-det med deres kode"
 
 # ---------- Udrulningen: afbrudt, mistet forbindelse, rød enhed, og så den rigtige ----------
 sovende
@@ -226,6 +238,15 @@ koer 1 'FEJL E2_FOER_BLOK_FINDES' --jeg-mener-det
 koer 1 'FEJL E2_FOER_BLOK_FINDES' --foer
 koer 0 'OK efter: ' --efter
 [ "$(grep -c '^OK verify: enheden .* er grøn$' "$mappe/ud-$n.txt")" = 6 ] || fail "--efter viser ikke seks grønne enheder"
+skrev '^MAAL historik_person_side1_median '
+skrev '^(OK historik: |BEMÆRK E2_LANGSOM: over 1000 ms)'
+# En langsom historik er en bemærkning, ikke et stop.
+script=$co/$ddl/koer-blok.zsh
+sed 's/^GRAENSE_PROD=1000 /GRAENSE_PROD=1 /' "$rigtig" > "$script"
+if cmp -s "$rigtig" "$script"; then fail "grænsen er ikke ændret i kopien"; fi
+koer 0 'BEMÆRK E2_LANGSOM: over 1 ms: historik_' --efter
+skrev '^OK efter: '
+script=$rigtig
 historik_tid efter
 echo "OK 4 udrulning: Ctrl-C, mistet forbindelse og rød verify-enhed ændrer intet; seks enheder er grønne bagefter; anden kørsel stoppes"
 

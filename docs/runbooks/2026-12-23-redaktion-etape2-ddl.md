@@ -42,6 +42,9 @@ Prøv så scriptet uden forbindelse til noget. Det skal slutte med `OK toerloeb`
 zsh tools/redaktion-etape2-ddl/koer-blok.zsh
 ```
 
+**Tag en fuld backup af databasen, og læg den uden for repoet.** Ændringen rører ingen data, så det er en anbefaling, ikke et krav. Du tager den
+selv, på den måde du plejer; dette script gør det ikke. Filen rummer oplysninger om nulevende: læg den aldrig i repoet, og send den ikke til nogen.
+
 ## 2. Før-måling
 
 Kommandoen læser kun.
@@ -52,7 +55,7 @@ zsh tools/redaktion-etape2-ddl/koer-blok.zsh --foer
 
 Den skal slutte med `OK foer_samlet`. Undervejs viser den:
 - **To røde kontroller,** `redaktion-etape1` og `redaktion-etape2`, begge med »er rød, som den skal være før blokken«. Kontrollerne i
-  checkoutet beskriver databasen, som den skal være bagefter.
+  checkoutet beskriver databasen, som den skal være bagefter. Er en af dem rød af en anden grund, stopper scriptet.
 - **Fire grønne kontroller.**
 - **Tal** for ændringssæt, embeder og ejerforhold. `embeder_redaktion` og de tre `saet_…` skal være 0, før ændringen er lagt på.
 
@@ -71,15 +74,18 @@ zsh tools/redaktion-etape2-ddl/koer-blok.zsh --jeg-mener-det
 Den skal slutte med `OK udrulning`. Det sker i denne rækkefølge:
 1. Før-målingen fra afsnit 2 igen.
 2. De fire funktioner, der bliver erstattet, gemmes med ejer og rettigheder i `~/.private/redaktion-etape2/`. Notér linjerne `OK backup` og
-   `OK backup_sha256`. En kopi af hele databasen er ikke nødvendig for denne ændring, for ingen data røres.
+   `OK backup_sha256`. Det er ikke en backup af databasen; se afsnit 1.
 3. Samlet, alt eller intet: kontrol, tælling, ændringen, tælling igen og alle seks kontroller. Tallene `foer_…` og `efter_…` skal være ens.
    Har et embede eller et ejerforhold skiftet mellem »bogens« og »redaktionens«, rulles alt tilbage.
 
-Kontrollér til sidst. Kommandoen læser kun, og alle seks kontroller skal nu være grønne.
+Kontrollér til sidst. Kommandoen læser kun, og alle seks kontroller skal nu være grønne. Den måler også, hvor hurtig historikken er.
 
 ```sh
 zsh tools/redaktion-etape2-ddl/koer-blok.zsh --efter
 ```
+
+Den skal slutte med `OK efter`. Står der `BEMÆRK E2_LANGSOM`, er historikken over 1000 ms, samme grænse som i etape 1. Ændringen bliver stående, men
+vis linjerne, og merge ikke, før det er afgjort.
 
 ## 4. Bagefter
 
@@ -113,7 +119,18 @@ Find koden her, oppefra. Står den der ikke, så stop, og vis linjerne.
 **Er det web, der driller, så rul kun web tilbage** (forrige udgave i Vercel). Den gamle web virker med den nye database. Databasen skal kun
 rulles tilbage, hvis funktionerne i sig selv gør skade.
 
-Rækkefølgen er: web tilbage først, og ingen må gemme i Redaktionen, før kommandoen er færdig.
+Rækkefølgen er vigtig, for egne embeder kan kun fjernes, mens både den nye web og den nye database kører:
+
+**Trin 1. Fjern egne embeder.** Kør `--efter`, og se på `ANTAL eftertal_embeder_redaktion`. Den skal være **0**. Er den ikke, så fjern i Redaktionen de
+embeder, redaktionen selv har tilføjet, og kør `--efter` igen. Vil du beholde dem, så rul ikke databasen tilbage.
+
+```sh
+zsh tools/redaktion-etape2-ddl/koer-blok.zsh --efter
+```
+
+**Trin 2. Rul web tilbage** til forrige udgave i Vercel. Fra nu af må ingen gemme i Redaktionen, før trin 3 er færdigt.
+
+**Trin 3. Rul databasen tilbage.** Først prøven uden forbindelse, så den rigtige.
 
 ```sh
 zsh tools/redaktion-etape2-ddl/koer-blok.zsh fortryd-ddl
@@ -123,8 +140,9 @@ zsh tools/redaktion-etape2-ddl/koer-blok.zsh fortryd-ddl
 zsh tools/redaktion-etape2-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det
 ```
 
-Den skal slutte med `OK fortryd-ddl`. Ingen data ændres. Kør derefter `--foer`; `foertal_embeder_redaktion` skal være 0. Er den ikke, blev et
-embede gemt, netop mens der blev rullet tilbage. Læg så ændringen på igen.
+Den skal slutte med `OK fortryd-ddl`. Ingen data ændres. Kør derefter `--foer`: `foertal_embeder_bog` skal være det samme tal
+som `efter_embeder_bog` i tilbagerulningens udskrift. Er det større, blev et embede gemt, netop mens der blev rullet tilbage, og den gamle database
+tæller det som bogens. Læg så ændringen på igen.
 
 ### Hvad sker der med det, redaktøren har gemt i mellemtiden?
 
@@ -132,7 +150,7 @@ De gamle funktioner kender ikke de nye slags rettelser. Alle svarene er prøvet 
 
 | Gemt med den nye database | Efter tilbagerulningen |
 |---|---|
-| **Et embede, redaktionen selv har tilføjet** | **Tilbagerulningen stopper** med `REDAKTION_ETAPE2_FORTRYD_EMBEDER: <antal>`. Den gamle database ville tro, at embedet stod i bogen, og så kunne det aldrig fjernes. Fjern embederne i Redaktionen først (før web rulles tilbage), eller lad ændringen blive |
+| **Et embede, redaktionen selv har tilføjet** | **Tilbagerulningen stopper** med `REDAKTION_ETAPE2_FORTRYD_EMBEDER: <antal>`. Den gamle database ville tro, at embedet stod i bogen, og så kunne det aldrig fjernes. Fjern dem først (trin 1), eller lad ændringen blive |
 | **Et rettet embede** (`red_ret_embede`) | Rettelsen gælder stadig og ses i historikken, men uden »Fortryd«-knap |
 | **En erstattet oplysning** (`p_erstat_egen`) | Erstatningen gælder stadig. Historikken viser den som to linjer, en rettet og en slettet, uden »Fortryd«-knap |
 | **Et eget embede, der er fjernet igen** | Det er stadig væk. Fortryd ikke fjernelsen: embedet kom tilbage som »bogens« og kunne ikke fjernes, før ændringen er lagt på igen |
@@ -159,7 +177,8 @@ Det skete 23/12: PR #864 (`import-maaling`, §112) kom i prod, og `PROD_SQL` ble
    sidst i `db-migrations.sql` og `db-verify.sql`.
 2. Skift `PROD_SQL` til det nye commit fem steder: de første otte tegn i `foer.sql`, `gen-fortryd.sh`, `koer-blok.zsh` og `proev-lokalt.sh`, alle
    40 tegn i `tests/sql/test-redaktion-etape2-upgrade.sh`. Skift det også i `git log`-kommandoen i afsnit 1.
-3. Har den anden ændring rørt en af de fire funktioner, så ret først blokken og `schema.sql`, derefter md5 i `foer.sql` og i verify-enhederne.
+3. Har den anden ændring rørt en af de fire funktioner, så ret først blokken og `schema.sql`, derefter md5 i `foer.sql` og i verify-enhederne. Har den
+   rørt en af de 21 andre i `foer.sql`, så ret kun md5 dér; den skal være den samme som i enheden `redaktion-etape1`.
 4. Kør testen med et nyt præfiks. Den stopper ved trin 0, hvis `PROD_SQL` mangler en blok, som grenen har, ikke står ens alle steder, eller
    en SHA-256 i `koer-blok.zsh` ikke passer; den skriver den rigtige værdi. Ret værdien dér og i tabellen nedenfor, og kør igen.
 
@@ -189,19 +208,20 @@ bash tools/redaktion-etape2-ddl/proev-lokalt.sh <nyt præfiks> <præfiks>_b <ny 
 |---|---|
 | blokken `redaktion-etape2` i `db-migrations.sql` | `bfd0fe123c0481b0935c0d4182441bb4b15bdddf1389eb494aca4f2b80ff79bb` |
 | de seks verify-enheder i `db-verify.sql`, i filens rækkefølge | `0c8a04cd03a6912cb3f4f2744e0327492e50086c18e139ffc4f6615abb24ea89` |
-| `tools/redaktion-etape2-ddl/foer.sql` | `dabf265d99eae50f0abe1dae9dab0aa0b9553283c04ed84f127cb8e52cb6356f` |
+| `tools/redaktion-etape2-ddl/foer.sql` | `4cfc0507677930243fa35f90e8614654c7a97cf2072c09f492619a9f4c3b8c99` |
 | `tools/redaktion-etape2-ddl/maal.sql` | `c49321c9c4832eb34f8943bb99dae280bad27f83880bb313ab4d35473ceb39f3` |
-| `docs/runbooks/2026-12-23-redaktion-etape2-ddl-fortryd.sql` | `204640fa49263ca35fdf3ce46b11bbf8688beefaf5a4b17d9a6cb8117b7d3e08` |
+| `tools/redaktion-etape1-ddl/maal.sql` (historikkens hastighed) | `b9be60905c8518152076c673321448e1ef4ff629f7b2b5a7a03800a8a38d0191` |
+| `docs/runbooks/2026-12-23-redaktion-etape2-ddl-fortryd.sql` | `5cd8aa98e196d9d02cb31dc7dee95d50a93b1f8f815f89cd20cbb75d23e7b1d6` |
 
 ### Prøvet og ikke prøvet
 
-- **Prøvet lokalt 23-24/12 oven på `fe9be2c5`** på opdigtede data (6.000 ændringssæt), i en base ejet af `postgres` uden superbruger: alle trin ovenfor, otte
+- **Prøvet lokalt 23-24/12 oven på `fe9be2c5`** på opdigtede data (6.000 ændringssæt), i en base ejet af `postgres` uden superbruger: alle trin ovenfor, elleve
   afvigelser i før-målingen, Ctrl-C, en mistet forbindelse og en rød kontrol. Blokken tog 7-25 ms og hele transaktionen 0,2-1,5 s uden
   netværk (det høje tal på en travl maskine).
-- **Historikkens hastighed:** langsomste median var 267 ms før og 274 ms efter, målt på en rolig maskine oven på `6716a4cf`. Målingen oven på
-  `fe9be2c5` kan ikke bruges: maskinen var så belastet, at tallene svingede 1,1-3,8 s både med og uden blokken. `import-maaling` rører ikke historikken.
-- **Ikke målt:** prods standardrettigheder for nye funktioner i `public`. Prøven giver dem til alle tre klientroller, og blokken og
-  tilbagerulningen lukker selv. Testen prøver tilbagerulningen både med og uden.
+- **Historikkens hastighed:** langsomste median var 263 ms både før og efter blokken, målt på en rolig maskine oven på `fe9be2c5`. På en travl maskine
+  svinger tallene flere sekunder, også uden blokken; mål igen, før et højt tal tillægges blokken.
+- **Prods standardrettigheder:** nye funktioner i `public`, som `postgres` opretter, får EXECUTE til `service_role` (målt i prod 21/12, etape 1). Blokken
+  og tilbagerulningen lukker selv for den. Prøven er strengere og giver retten til alle tre klientroller; testen prøver også uden.
 - **Ikke prøvet:** forbindelsen til prod, og om de fire kontroller uden for etape 1 og 2 er grønne mod prods egne data. Er en af dem rød,
   viser `--foer` det, før noget er ændret.
 - **Fravalgt i forhold til etape 1:** `--backup` af hele databasen og `--generalproeve` på en kopi. Blokken ændrer ingen data, og en kopi af prod
