@@ -603,7 +603,7 @@ Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat
    git diff -U0
    ```
 
-   `git diff` skal vise netop to linjer med `-` og to med `+`: `TILLAEG_UNDERSTOETTET` og `GATE_REGISTRERING_UNDERSTOETTET`, fra `False` til `True`. Trin 4 kontrollerer det samme og stopper, hvis arbejdsmappen er ændret i andet.
+   `git diff` skal vise netop to linjer med `-` og to med `+`: `TILLAEG_UNDERSTOETTET` og `GATE_REGISTRERING_UNDERSTOETTET`, fra `False` til `True`. Trin 4 kontrollerer det samme og stopper, hvis arbejdsmappen er ændret i andet. Den åbne vagt må aldrig committes, og trin 4 opdager det ikke: `git status --short` skal vise ` M` (mellemrum først) ud for filen, aldrig `M `, og `git diff origin/main` skal vise de samme to linjer og intet andet.
    Står en af vagterne på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`; kun `skjul` og `fortryd` er altid åbne. Lad ændringen stå til og med trin 17, for `udgiv` kræver den også. Luk derefter vagterne igen:
 
    ```sh
@@ -613,7 +613,7 @@ Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat
 
    Den sidste skal ikke vise noget.
 4. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først. Det gælder kun den kode, importen bruger; dokumentation, hjemmeside og andre bøgers værktøj må gerne være ændret.
-5. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, mens trin 3-14 kører. Mellem de to dele må der gerne arbejdes i Redaktionen, men ikke på de nye personer. Sæt strøm til computeren, og lad låget stå åbent.
+5. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, mens trin 3-14 kører. Det er vigtigt: kontrollen af, om en person findes i forvejen, kan være op til 2 minutter gammel, når der skrives, så en person, der oprettes imens, kan blive dobbelt. Mellem de to dele må der gerne arbejdes i Redaktionen, men ikke på de nye personer. Sæt strøm til computeren, og lad låget stå åbent.
 
 **Del 1: skrevet, men skjult.** Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står der.
 
@@ -706,7 +706,7 @@ rummer kun koder og antal. `STOP` fra `koer-blok.zsh` (trin 2, 3, 14 og 15) stå
 | `IMPSTART_RAEKKEFOELGE` | Et trin er sprunget over, eller importen er begyndt, før `klargoer` blev kørt igen | Kør det trin, linjen nævner. Nævner den ikke et, så stop, og vis linjerne |
 | `IMPSTART_FOER` | Før-kontrollen fandt noget. Linjerne `STOP …` lige over siger hvad: backup, checkout, R-forbindelsen, rettigheder eller en anden import | Mangler backuppen, så tag en ny (trin 3 eller 15). Er arbejdsmappen ændret, så ret den til (punkt 2 og 3). Ellers stop, og vis linjerne |
 | `IMPSTART_FORBINDELSE` | Forbindelsen til prod mangler eller er ikke den rigtige | Intet er kørt. Ret `~/.Renviron` selv; vis aldrig indholdet til nogen |
-| `IMPSTART_PRIVAT_MAPPE` | Der kan ikke skrives i `~/.private/7b-importstart`, fx fordi disken er fuld | Skaf plads, og kør trinnet igen. `skjul` og `fortryd` stopper ikke af den grund; de bruger en midlertidig mappe |
+| `IMPSTART_PRIVAT_MAPPE` | Der kan ikke skrives i `~/.private/7b-importstart`, fx fordi disken er fuld | Skaf plads, og kør trinnet igen. Mangler mappen eller retten til at skrive i den, bruger `skjul` og `fortryd` en midlertidig mappe og fortsætter; er disken helt fuld, stopper de også. Flyt den midlertidige mappe (stien står i linjen `BEMÆRK`) til `~/.private` bagefter, for computeren sletter den efter få dage |
 | `IMPSTART_DELTRIN` | Et delprogram fejlede. Koden og logfilens navn står i linjen | Kør `--status`, og derefter samme trin én gang til. Fejler det igen, så stop, og vis linjerne. For `skjul`: se nedenfor |
 | `IMPSTART_KAEDEN_STOPPET` | Kæden afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`, og derefter samme trin én gang til; det er altid ufarligt, for det, der er skrevet, skrives ikke igen. En travl server er den almindelige årsag (`KAEDE_GATE_EKSPORT_FEJL`, `KAEDE_UDVAELG_FEJL`, `KAEDE_ANALYSE_FEJL`, `KAEDE_DAEKNING_FEJL`, `KAEDE_SKREVET_FEJL`). Sker det igen, så stop, og vis linjerne |
 | `IMPSTART_UVENTET` | En fejl, scriptet ikke kender. Kun fejlens art og sted vises | Som `IMPSTART_DELTRIN` |
