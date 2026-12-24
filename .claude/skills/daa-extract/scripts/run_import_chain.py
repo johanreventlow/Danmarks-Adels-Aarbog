@@ -347,13 +347,20 @@ def _profil_for_trin(basis: Path, step: dict) -> dict:
     return kp
 
 
-def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict) -> dict:
+def _tjek_svarkilde(pakke: dict, lokal_kopi: bool) -> None:
+    """L1a's pakke og krydstjekkets afgørelsesfil laves ikke af kort_ark.py og må mangle feltet; står det der, gælder det (tjek_svarpakke)."""
+    if SVARKILDE in pakke:
+        tjek_svarpakke(pakke, lokal_kopi)
+
+
+def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict, lokal_kopi: bool = False) -> dict:
     """Kæden skal have præcis et trin pr. profil i pakken, med samme sha (fund 7)."""
     pkg = _laes_json(basis / kaede["pakke"], "KAEDE_PAKKE_ULAESELIG")
     try:
         validate_package(pkg)
     except PakkeFejl as fejl:
         raise KaedeFejl("KAEDE_PAKKE_ULAESELIG", str(fejl)) from None
+    _tjek_svarkilde(pkg, lokal_kopi)
     i_pakken = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
     i_kaeden = {kp["profile_id"]: kp["profile_sha256"] for kp in profiler.values()}
     for pid, sha in sorted(i_kaeden.items()):
@@ -717,7 +724,7 @@ def _tjek_eksport(eksport: Any, kaede: dict, elementer: list) -> None:
         krav(any(r["predicate"] == "person.name" for r in eksport["s3_navne"]), "ingen person.name-rækker (tom eksport)")
 
 
-def _laes_afgoerelser(sti, sha, pakke: dict) -> dict:
+def _laes_afgoerelser(sti, sha, pakke: dict, lokal_kopi: bool = False) -> dict:
     """Krydstjekkets afgørelsesfil: en afgørelsespakke med kun hold_tilbage/par_forkert på record_placement."""
     if sti is None:
         _krav(sha is None, AFGOERELSER_UGYLDIG, "sha uden fil")
@@ -729,6 +736,7 @@ def _laes_afgoerelser(sti, sha, pakke: dict) -> dict:
         validate_package(afg)
     except PakkeFejl as fejl:
         raise KaedeFejl(AFGOERELSER_UGYLDIG, str(fejl)) from None
+    _tjek_svarkilde(afg, lokal_kopi)
     registreret = {p["profile_id"]: p["profile_sha256"] for p in pakke["profiles"]}
     _krav(all(registreret.get(p["profile_id"]) == p["profile_sha256"] for p in afg["profiles"]),
           AFGOERELSER_UGYLDIG, "profil uden for kædens pakke")
@@ -808,7 +816,7 @@ def _frisk_eksport(psql: PsqlKalder, kaede: dict) -> "tuple[dict, str]":
 
 
 def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstrin: dict, psql: PsqlKalder,
-               afgoerelser_sti, afgoerelser_sha) -> dict:
+               afgoerelser_sti, afgoerelser_sha, lokal_kopi: bool = False) -> dict:
     """Porten mellem S3 og S4 (7b L1b): placeringerne er de verificerede S4-operationers grundlag (``placeringstrin``:
     {trinnavn: (filsha, manifest)}), holdt op mod kædens hash-bundne preview; klausuler og S3-navne fra en eksport, der
     køres mod databasen lige nu (efter S3), menneskets valg fra den godkendte afgørelsesfil. Resultatet er
@@ -821,7 +829,7 @@ def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstri
         raise KaedeFejl(GRUNDLAG_AFVIGER) from None
     eksport, eksport_sha = _frisk_eksport(psql, kaede)
     _tjek_eksport(eksport, kaede, elementer)
-    afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke)
+    afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke, lokal_kopi)
     placeringer, oevrige = _placeringer_i_s4(placeringstrin, elementer)
     resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer, afg,
                               oevrige)
@@ -940,7 +948,7 @@ def _forbered_placeringstrin(basis, kaede, placeringstrin, holdt, profiler, pakk
 
 def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql,
                stop_foer_s4: bool = False, s3_manifester=(), s3_pakke_sha=None, fase1_sha=None, fase2_sha=None,
-               krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None, s3_sha_valgfri: bool = False) -> dict:
+               krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None, s3_sha_valgfri: bool = False, lokal_kopi: bool = False) -> dict:
     """Kør kæden. Returnerer {"status": "faerdig"|"klar_til_s3"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation"
     |"venter_paa_krydstjek", "trin": [...], "stoppet_ved"?, "fejl"?, "krydstjek"?}. En KaedeFejl betyder, at intet er
     kørt. Med S3-kontrol (--apply til og med S4) kræves krydstjekket mellem S3 og S4; ``venter_paa_krydstjek`` stopper
@@ -952,7 +960,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
     _brug_fejlmappe(basis)
     kaede, filer = _godkendt_kaede(sti, fase1_sha, fase2_sha)
     profiler = {s["navn"]: _profil_for_trin(basis, s) for s in kaede["steps"]}
-    pakke = _pakke_for_kaeden(basis, kaede, profiler)
+    pakke = _pakke_for_kaeden(basis, kaede, profiler, lokal_kopi)
     pakke_sha = package_sha256(pakke)
     s3_profiler = _registrerede_s3_profiler(basis, pakke, filer)
     krav_s3 = modus == "apply" and bool(s3_profiler) and not stop_foer_s4
@@ -999,7 +1007,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
                     placeringstrin[ps["navn"]] = _tjek_manifest_bytes(
                         rå, kaede, ps, profiler[ps["navn"]], pakke_sha, filer[ps["manifest"]], pakke)
                 krydstjek = _krydstjek(basis, filer, kaede, pakke, placeringstrin, psql,
-                                       krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
+                                       krydstjek_afgoerelser, krydstjek_afgoerelser_sha, lokal_kopi)
                 if krydstjek["afviger"]:
                     return stop("venter_paa_krydstjek", s)
                 # Et »hold_tilbage« uden en aktuel afvigelse ville lade S4 placere posten alligevel.
@@ -2672,7 +2680,7 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
                               s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256,
                               krydstjek_afgoerelser=args.krydstjek_afgoerelser,
-                              krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256, s3_sha_valgfri=args.rygrad)
+                              krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256, s3_sha_valgfri=args.rygrad, lokal_kopi=args.lokal_kopi)
         if args.rygrad and resultat["status"] == "faerdig":
             # STUB: at L1a er færdig (S4 kørt) sikres kun her; koer_rygrad kender ikke L1a-status (delplan §8, KAEDE_RYGRAD_FOER_S4).
             l1a = {k: resultat[k] for k in ("trin", "s3_batch_ids", "krydstjek") if k in resultat}

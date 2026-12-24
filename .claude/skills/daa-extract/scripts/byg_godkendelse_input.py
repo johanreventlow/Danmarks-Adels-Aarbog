@@ -53,14 +53,14 @@ dispositioner_fra_afgoerelser = ric.dispositioner_fra_afgoerelser
 
 
 def byg_input(kaede_sti: Path, *, fase1_sha: str, fase2_sha: "str | None", krydstjek_afgoerelser, krydstjek_afgoerelser_sha,
-              afgoerelser: Path, afgoerelser_sha: str, psql=ric.standard_psql) -> dict:
+              afgoerelser: Path, afgoerelser_sha: str, psql=ric.standard_psql, lokal_kopi: bool = False) -> dict:
     """{"disposition", "par", "navnepar"}: samme verificerede grundlag som kæden bruger ved porten mellem S3 og S4 (fase-hashes, S4-manifester,
     krydstjekkets eksport og afgørelsesfil), plus L1b's afgørelsespakke. KaedeFejl = intet skrevet."""
     sti = Path(kaede_sti)
     basis = sti.parent
     kaede, filer = ric._godkendt_kaede(sti, fase1_sha, fase2_sha)
     profiler = {s["navn"]: ric._profil_for_trin(basis, s) for s in kaede["steps"]}
-    pakke = ric._pakke_for_kaeden(basis, kaede, profiler)
+    pakke = ric._pakke_for_kaeden(basis, kaede, profiler, lokal_kopi)
     pakke_sha = ric.package_sha256(pakke)
     placeringstrin = {}
     for s in kaede["steps"]:
@@ -86,7 +86,7 @@ def byg_input(kaede_sti: Path, *, fase1_sha: str, fase2_sha: "str | None", kryds
     # MINDRE 3: krydstjekkets afgørelsesfil skal være den, kæden brugte ved porten før S4 (en anden fil giver andre `par`)
     _krav(ric.laes_krydstjek_bundet(basis) == (krydstjek_afgoerelser_sha if krydstjek_afgoerelser is not None else None),
           "BYG_INPUT_KRYDSTJEK_AFVIGER", "krydstjekkets afgørelsesfil er ikke den, kæden brugte ved S4 (eller kæden brugte ingen)")
-    krydstjek_pakke = ric._laes_afgoerelser(krydstjek_afgoerelser, krydstjek_afgoerelser_sha, pakke)
+    krydstjek_pakke = ric._laes_afgoerelser(krydstjek_afgoerelser, krydstjek_afgoerelser_sha, pakke, lokal_kopi)
     placeringer, oevrige = ric._placeringer_i_s4(placeringstrin, elementer)
     data = {"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}
     port = krydstjek_port(data, placeringer, krydstjek_pakke, oevrige)
@@ -130,7 +130,7 @@ def main(argv: "list[str] | None" = None, psql=ric.standard_psql) -> int:
             psql, _ = ric.lokal_kopi_kald()
         data = byg_input(a.kaede, fase1_sha=a.fase1_sha256, fase2_sha=a.fase2_sha256, krydstjek_afgoerelser=a.krydstjek_afgoerelser,
                          krydstjek_afgoerelser_sha=a.krydstjek_afgoerelser_sha256, afgoerelser=a.afgoerelser,
-                         afgoerelser_sha=a.afgoerelser_sha256, psql=psql)
+                         afgoerelser_sha=a.afgoerelser_sha256, psql=psql, lokal_kopi=a.lokal_kopi)
         raa = (_kanonisk(data) + "\n").encode("utf-8")
         write_private_replace(a.ud, raa)
     except (ric.KaedeFejl, PrivateIOError, OSError) as fejl:
