@@ -34,7 +34,8 @@ _IKKE_DOED = frozenset({"mulig_nulevende", "doedskors_skal_ses"})
 _VIELSESORD = re.compile(r"(?<!\w)(?:gift\b|viet\b|g\.)", re.I)
 #: Fødselsår i postform (»f. i Testby 3 Maj 1931«) og i prosa (»født 1931«).  Står året ikke lige efter markøren, tæller
 #: alle årstal indtil semikolon eller dødskors: så er det ikke til at vide, hvilket der er fødslen.
-_FOEDT = re.compile(r"(?<!\w)(?:f\.|[Ff]ødt)([^†;]*)")
+#: Hver markør læses for sig: et stykke slutter også ved den næste.
+_FOEDT = re.compile(r"(?<!\w)(?:f\.|[Ff]ødt)((?:(?!(?<!\w)(?:f\.|[Ff]ødt))[^†;])*)")
 _LIGE_EFTER = re.compile(r"[^,()]*?(?<!\d)([12]\d{3})(?!\d)")
 _AAR = re.compile(r"(?<!\d)([12]\d{3})(?!\d)")
 _DATO = re.compile(r"\d{4}-\d{2}-\d{2}")
