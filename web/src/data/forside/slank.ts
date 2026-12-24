@@ -2,7 +2,8 @@
 // og første blad ventede på det hele: på et langsomt net over fire af seks sekunder.
 //
 // Reglen: blade og rækkefølge er de samme som med den fulde fil (slank.test.ts). Den gælder de bladtyper, der er slået til i dag; tændes en, der
-// bruger mere (TEMP_DISABLED_KINDS), følger det fulde indhold med igen af sig selv.
+// bruger mere (TEMP_DISABLED_KINDS), følger det fulde indhold med igen af sig selv. Et fastgjort blad vises, selv om typen er slukket: redaktionen
+// kan fastgøre portrætter og historier, så historiernes hændelser følger altid med.
 // Kun relative importer af afhængighedsfrie filer: Edge-bundtet kan ikke slå @daa/* op (edgeImporter.test.ts).
 import { rensOrddeling } from '../../../../packages/core/src/orddeling';
 import { TEMP_DISABLED_KINDS } from '../../../../packages/feed/src/score';
@@ -10,7 +11,7 @@ import type { BioRaekker } from '../feedAux';
 import type { HaendelseRowsResult } from '../haendelser';
 import type { LivsdatoRows } from './kilder';
 
-/** Den gruppe af samme_som-rækker, en person hører til; hele gruppen beholdes eller udelades samlet. */
+/** Den gruppe af samme_som-rækker, en person hører til. Browseren folder ikke altid gruppen (karantæne): så er hver række sin egen person. */
 export type Gruppe = (personId: number | string) => string;
 
 const DAG_MS = 24 * 3600_000;
@@ -69,14 +70,17 @@ export function slankLivsdato(l: LivsdatoRows, gruppe: Gruppe | null, i: Readonl
 const LANG_BIO = 200; // FORSIDE_MIN_BIO i @daa/feed (låst med en test)
 
 // Hændelserne bruges til to ting: dagene i »På denne dag«, og at en person overhovedet har en hændelse (harIndhold i @daa/feed). Til det sidste er
-// én række nok, og den er overflødig for den, hvis biografi alene er lang nok.
+// én række nok pr. personrække, og den er overflødig for den, hvis biografi alene er lang nok. historier: hændelser, en historie peger på.
 export function slankHaendelser(
   h: HaendelseRowsResult, bios: BioRaekker | null, kandidater: ReadonlySet<string>, gruppe: Gruppe | null, i: ReadonlySet<string>,
+  historier: ReadonlySet<string>,
 ): HaendelseRowsResult {
   if (!gruppe || !slukket('historie', 'arkiv', 'citat', 'naevnt')) return h;
-  const bioLang = new Map<string, boolean>();
+  const bioLang = new Map<string, boolean>(); // alle gruppens biografier er lange: browseren vælger selv, hvilken en foldet person får
+  const harBio = new Set<string>();
   for (const r of bios && !bios.fejlede.length ? bios.rows : []) {
     if (!erBioRow(r)) continue;
+    harBio.add(String(r.person_id));
     const g = gruppe(r.person_id);
     bioLang.set(g, (bioLang.get(g) ?? true) && r.narrative_text.trim().length >= LANG_BIO);
   }
@@ -84,14 +88,15 @@ export function slankHaendelser(
   const dage = new Set<string>();
   const bevis = new Map<string, HaendelseRowsResult['rows'][number]>();
   for (const r of h.rows) {
+    if (historier.has(String(r.id))) { rows.push(r); continue; }
     if (r.feed_status === 'skjult' || r.fact_id !== null || r.relation_id !== null || !kandidater.has(String(r.subjekt_id))) continue;
-    const g = gruppe(r.subjekt_id);
-    if (erDagIMaaned(r, i)) { rows.push(r); dage.add(g); continue; }
-    if (bioLang.get(g)) continue;
-    const foer = bevis.get(g);
-    if (!foer || r.klausul.length < foer.klausul.length) bevis.set(g, r);
+    const p = String(r.subjekt_id);
+    if (erDagIMaaned(r, i)) { rows.push(r); dage.add(p); continue; }
+    if (harBio.has(p) && bioLang.get(gruppe(p))) continue;
+    const foer = bevis.get(p);
+    if (!foer || r.klausul.length < foer.klausul.length) bevis.set(p, r);
   }
-  for (const [g, r] of bevis) if (!dage.has(g)) rows.push(r);
+  for (const [p, r] of bevis) if (!dage.has(p)) rows.push(r);
   const narrativer = new Set(rows.map((r) => String(r.narrative_id)));
   return { rows, narrativer: h.narrativer.filter((n) => narrativer.has(String(n.id))), sources: h.sources };
 }

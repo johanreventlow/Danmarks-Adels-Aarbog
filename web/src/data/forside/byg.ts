@@ -31,7 +31,9 @@ export async function byggForsideData(sb: Sb, nu: Date): Promise<ForsideData> {
   // Kun det, bladene kan vise (slank.ts). Nævnt-grundlaget ovenfor er regnet af alle hændelser.
   const i = maaneder(nu);
   const bioRaekker = bios.status === 'fulfilled' ? bios.value : null;
-  if (haendelser.status === 'fulfilled') haendelser.value = slankHaendelser(haendelser.value, bioRaekker, new Set(kandidater.map(String)), gruppe, i);
+  // Kan historierne ikke hentes, viser siden ingen, og så mangler deres hændelser ikke.
+  const historiers = new Set(historier.status === 'fulfilled' ? historier.value.rows.map((r) => String(r.haendelse_id)) : []);
+  if (haendelser.status === 'fulfilled') haendelser.value = slankHaendelser(haendelser.value, bioRaekker, new Set(kandidater.map(String)), gruppe, i, historiers);
   if (livsdato.status === 'fulfilled') livsdato.value = slankLivsdato(livsdato.value, gruppe, i);
   if (bios.status === 'fulfilled') bios.value = slankBios(bios.value, gruppe);
   return {

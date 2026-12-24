@@ -16,7 +16,7 @@ function lod(seed: number) {
   return () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
 }
 
-// Opdigtede personer; hver femte har en dublet-række (samme_som), som browseren folder ind i personen.
+// Opdigtede personer; hver femte har en dublet-række (samme_som). Browseren folder den ind i personen, men hver anden er i karantæne og står for sig.
 function verden(seed: number) {
   const r = lod(seed);
   const tal = (n: number) => Math.floor(r() * n);
@@ -24,12 +24,16 @@ function verden(seed: number) {
   const personer = Array.from({ length: N }, (_, k) => k + 1);
   const alias: Record<string, string> = {};
   const sammeSom: { subjekt_id: number; objekt_id: number }[] = [];
-  for (const p of personer) if (p % 5 === 0) { alias[String(1000 + p)] = String(p); sammeSom.push({ subjekt_id: 1000 + p, objekt_id: p }); }
-  const raekker = [...personer, ...Object.keys(alias).map(Number)];
+  const karantaene: number[] = [];
+  for (const p of personer) if (p % 5 === 0) {
+    sammeSom.push({ subjekt_id: 1000 + p, objekt_id: p });
+    if (p % 10) alias[String(1000 + p)] = String(p); else karantaene.push(1000 + p);
+  }
+  const raekker = [...personer, ...sammeSom.map((k) => k.subjekt_id)];
   const dato = () => {
     const aar = 1500 + tal(300);
     const md = String([1, 6, 11, 12][tal(4)]).padStart(2, '0');
-    const dag = String([23, 24, 25, 1 + tal(28)][tal(4)]).padStart(2, '0');
+    const dag = String([23, 24, 25, 1 + tal(28), 1, 2, 30][tal(7)]).padStart(2, '0');
     return tal(3) ? { date_min: `${aar}-${md}-${dag}`, date_max: `${aar}-${md}-${dag}` } : { date_min: `${aar}-01-01`, date_max: `${aar}-12-31` };
   };
   const tekst = () => {
@@ -58,7 +62,7 @@ function verden(seed: number) {
     assertions: facts.map((f) => ({ id: 5000 + f.id, ...dato(), date_qualifier: null })),
   };
   const model = {
-    persons: personer.map((p) => ({
+    persons: [...personer, ...karantaene].map((p) => ({
       id: String(p), name: tal(12) ? `Person ${p}` : '(Søn)', years: '1500–1560', title: tal(6) ? '' : 'greve', bio: '', born: 1500, died: tal(10) ? 1560 : 1510,
       levende: false, privat: false,
     })),
@@ -66,29 +70,41 @@ function verden(seed: number) {
     indexes: { unionById: {}, childrenByUnion: {}, parentsByChild: {}, partnersByUnion: {}, unionsByPerson: {} },
   } as unknown as Model;
   (model as { byId: unknown }).byId = Object.fromEntries(model.persons.map((p) => [p.id, p]));
-  return { model, alias, raekker, sammeSom, bios, haendelser, livsdato };
+  // Historierne peger på hændelser af alle slags, også skjulte og dem, der hører til et faktum.
+  const historier = {
+    rows: Array.from({ length: 12 }, (_, k) => ({
+      id: k + 1, subjekt_id: personer[tal(N)], haendelse_id: tal(4) ? 1 + tal(300) : null, titel: `Historie ${k}`, tekst: 'Opdigtet.', date_min: null,
+      date_max: null, date_qualifier: null, date_raw: '1700', status: 'publiceret', publiceret_dato: null, privat: false,
+    })),
+    kilder: [], sources: [],
+  };
+  const pins = [
+    ...historier.rows.slice(0, 6).map((h) => `story:${h.id}`), ...[1, 2].map(() => `portrait:${personer[tal(N)]}`), `portrait:${karantaene[tal(karantaene.length)]}`,
+  ].map((kortNoegle) => ({ kortNoegle, handling: 'pin' }));
+  return { model, alias, raekker, sammeSom, bios, haendelser, livsdato, historier, pins };
 }
 
-function blade(v: ReturnType<typeof verden>, dele: Pick<ReturnType<typeof verden>, 'bios' | 'haendelser' | 'livsdato'>, todayISO: string, seed: number): FeedCard[] {
+function blade(v: ReturnType<typeof verden>, dele: Pick<ReturnType<typeof verden>, 'bios' | 'haendelser' | 'livsdato'>, todayISO: string, seed: number, pins: unknown[] = []): FeedCard[] {
   const del = <T>(data: T) => ({ komplet: true, data });
   const fil = {
     version: FORSIDE_DATA_VERSION, genereret: NU.toISOString(), personIder: v.raekker.map(String), bios: del(dele.bios), haendelser: del(dele.haendelser),
-    livsdato: del(dele.livsdato), historier: del({ rows: [], kilder: [], sources: [] }), naevnt: del([[], [], []]), billeder: del(['3']),
+    livsdato: del(dele.livsdato), historier: del(v.historier), naevnt: del([[], [], []]), billeder: del(['3']),
   } as unknown as ForsideData;
   const u = udpakForsideData(fil, { canonicalIdById: v.alias, persons: v.model.persons });
   const stroem = createFeedStream(withFeedBios(v.model, u.bios!.bioBy), { godsListe: [], vaabenListe: [], officesBy: {} }, {
     seed, todayISO, meId: null, focusId: null, livsdatoBy: u.livsdatoBy, haendelserBy: u.haendelserBy, storieBy: u.storieBy, disabledKinds: TEMP_DISABLED_KINDS,
-    forsideKrav: true, personerMedBillede: u.personerMedBillede ?? undefined,
+    forsideKrav: true, pins, personerMedBillede: u.personerMedBillede ?? undefined,
   } as Parameters<typeof createFeedStream>[2]);
   return stroem.next(500);
 }
 
-const slank = (v: ReturnType<typeof verden>) => {
+const historiers = (v: ReturnType<typeof verden>) => new Set(v.historier.rows.map((h) => String(h.haendelse_id)));
+const slank = (v: ReturnType<typeof verden>, nu = NU) => {
   const gruppe = gruppeAf(v.sammeSom);
-  const i = maaneder(NU);
+  const i = maaneder(nu);
   return {
     bios: slankBios(v.bios, gruppe) as typeof v.bios,
-    haendelser: slankHaendelser(v.haendelser as never, v.bios, new Set(v.raekker.map(String)), gruppe, i) as unknown as typeof v.haendelser,
+    haendelser: slankHaendelser(v.haendelser as never, v.bios, new Set(v.raekker.map(String)), gruppe, i, historiers(v)) as unknown as typeof v.haendelser,
     livsdato: slankLivsdato(v.livsdato as never, gruppe, i) as unknown as typeof v.livsdato,
   };
 };
@@ -113,9 +129,32 @@ describe('den slanke forside-fil', () => {
     expect(dage).toBeGreaterThan(500);
   });
 
+  it('også hen over et nytår', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const v = verden(seed);
+      const s = slank(v, new Date('2026-12-30T23:30:00.000Z'));
+      for (const dag of ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']) {
+        const fuld = blade(v, v, dag, seed);
+        expect(blade(v, s, dag, seed)).toEqual(fuld);
+        if (dag.endsWith('01-01') || dag.endsWith('01-02')) expect(fuld.some((k) => k.kind === 'paadennedag')).toBe(true);
+      }
+    }
+  });
+
+  it('også når redaktionen har fastgjort portrætter og historier', () => {
+    let historier = 0;
+    for (let seed = 1; seed <= 25; seed++) {
+      const v = verden(seed);
+      const fuld = blade(v, v, '2026-12-24', seed, v.pins);
+      expect(blade(v, slank(v), '2026-12-24', seed, v.pins)).toEqual(fuld);
+      historier += fuld.filter((k) => k.kind === 'historie').length;
+    }
+    expect(historier).toBeGreaterThan(20);
+  });
+
   it('kendes grupperne ikke, følger alle hændelser og livsdatoer med', () => {
     const v = verden(3);
-    expect(slankHaendelser(v.haendelser as never, v.bios, new Set(), null, maaneder(NU))).toBe(v.haendelser);
+    expect(slankHaendelser(v.haendelser as never, v.bios, new Set(), null, maaneder(NU), new Set())).toBe(v.haendelser);
     expect(slankLivsdato(v.livsdato as never, null, maaneder(NU))).toBe(v.livsdato);
   });
 
@@ -123,7 +162,7 @@ describe('den slanke forside-fil', () => {
     const v = verden(4);
     const gruppe = gruppeAf(v.sammeSom);
     const alle = new Set(v.raekker.map(String));
-    const med = slankHaendelser(v.haendelser as never, { ...v.bios, fejlede: [1] }, alle, gruppe, maaneder(NU));
+    const med = slankHaendelser(v.haendelser as never, { ...v.bios, fejlede: [1] }, alle, gruppe, maaneder(NU), new Set());
     const kanBlad = v.haendelser.rows.filter((r) => r.feed_status !== 'skjult' && r.fact_id === null);
     expect(new Set(med.rows.map((r) => gruppe(r.subjekt_id)))).toEqual(new Set(kanBlad.map((r) => gruppe(r.subjekt_id))));
   });
@@ -155,7 +194,7 @@ describe('den slanke forside-fil', () => {
     const v = verden(5);
     const gruppe = gruppeAf(v.sammeSom);
     expect(alt.slankBios(v.bios, gruppe)).toBe(v.bios);
-    expect(alt.slankHaendelser(v.haendelser as never, v.bios, new Set(), gruppe, maaneder(NU))).toBe(v.haendelser);
+    expect(alt.slankHaendelser(v.haendelser as never, v.bios, new Set(), gruppe, maaneder(NU), new Set())).toBe(v.haendelser);
     expect(alt.slankLivsdato(v.livsdato as never, gruppe, maaneder(NU))).toBe(v.livsdato);
     vi.doUnmock('../../../../../packages/feed/src/score');
   });
