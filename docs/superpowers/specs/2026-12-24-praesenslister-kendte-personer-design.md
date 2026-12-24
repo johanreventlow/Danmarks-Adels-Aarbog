@@ -168,8 +168,20 @@ historik. Den store værdi er slægter med en gammel stamtavle; de skal først i
 - En opdigtet liste med en levende, en privat, en afdød, en kladde og en `samme_som`-gruppe giver de rigtige afvisninger.
 - 7b's tests og testvektorer er uændrede.
 
-**Skal måles i planen, før noget bygges:** om `red_finalize_import_batch` og dækningskontrollen (`import_daekning`) kan gennemføres for en import uden nye personer og slægter, og om
-fortrydelsesvinduet (`import_vindue_vurder`), der i dag udgår fra importens egne personer, virker, når der ingen er.
+### Undersøgt i koden 2026-12-24
+
+Læst i `schema.sql`, ikke kørt; det skal bevises i testbasen.
+
+| Led | Uden nye personer |
+|---|---|
+| Afslutning af en batch (`red_finalize_import_batch`) | Går. Den kræver ingen nye personer; den nye operation skal med i `red_finalize_reimport`s optælling |
+| Dækning af hovedposter (`import_daekning`) | Går. En post er dækket, når den har en accepteret binding til en person, ny eller kendt |
+| Dækning af vielser | **Utæt.** Tælleren (`aegteskab_markoerer`) genkender ikke alle listernes vielser: 168 af 187 i de seks lister, 26 af 31 i 2012-14. 15 af de 19 oversete er et andet ægteskab, hvor bogen kun skriver »2°« og ikke gentager »G.«; ved 3 mangler skilletegnet før »G.«, og 1 har ingen dato. En overset vielse giver intet hul og ingen fejl |
+| Status `skrevet` (`red_import_skrevet`) | Går. Den kræver en godkendelse og 0 huller, ikke nye personer |
+| Fristen (`import_vindue_vurder`) | De 14 dage løber aldrig, for `publiceret_at` er tom. Vinduet lukker kun ved ændring af tillæggets egne rækker. En redaktørs nye påstand på et faktum, tillægget oprettede, lukker det ikke, men fortrydelsen afviser den som en indgående henvisning |
+
+**Følge for T4 og T5:** antallet af vielser i et tillæg kontrolleres mod eksportens egen liste og ikke kun mod databasens tæller. Skal tælleren rettes, er det en ændring af
+7b's regel og dens Python-tvilling, og den skal prøves mod 7b's tal først.
 
 ## 10. Projektejeren afgør
 
