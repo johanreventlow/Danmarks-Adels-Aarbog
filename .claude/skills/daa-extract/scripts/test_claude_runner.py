@@ -97,6 +97,28 @@ def test_ukendt_eller_ufuldstaendig_stroem_stopper(aendr):
     assert _afvist(aendr) == "unknown"
 
 
+SKAERM = {"type": "system", "subtype": "ui_invalidate", "event": "ui.render", "uuid": "0", "session_id": "0", "written_at": "2026-01-01T00:00:00Z"}
+
+
+@pytest.mark.parametrize("plads", [0, 1])
+def test_skaermbesked_uden_indhold_springes_over(plads):
+    u, lager, _ = udfald(lambda s: s.insert(plads, SKAERM))
+    assert (u.status, len(u.claims)) == ("green", 6) and "gemt" in lager
+
+
+@pytest.mark.parametrize("besked", [{**SKAERM, "event": "ui.input"}, {**SKAERM, "content": "x"}, {k: v for k, v in SKAERM.items() if k != "event"}])
+def test_anden_skaermbesked_stopper(besked):
+    _afvist(lambda s: s.insert(0, besked))
+
+
+def test_skaermbesked_efter_resultatet_stopper():
+    _afvist(lambda s: s.append(SKAERM))
+
+
+def test_skaermbesked_erstatter_ikke_starten():
+    _afvist(lambda s: s.__setitem__(0, SKAERM))
+
+
 def test_ulaeselig_og_tom_stroem_stopper():
     assert _afvist(raa=stroem()[:-20]) == "unknown"
     assert _afvist(raa="") == "unknown"
