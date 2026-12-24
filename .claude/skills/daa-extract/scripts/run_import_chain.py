@@ -1110,7 +1110,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
 
 # --- 7b L1b Task 20h: dispositionerne, afledt af L1b's afgørelsespakke (delt af kæden og byg_godkendelse_input.py) -----------------------
 DISP_KORT = "kort"
-PRAEDIKATER = ("hovedpost", "aegteskab", "klausul", "vielse_konfidens")
+PRAEDIKATER = ("hovedpost", "aegteskab", "klausul", "vielse_konfidens", "samme_person")
 #: Et barn og en forælder, der kun er parret af navne i teksten (ingen børneklausul): familien kan ikke skrives med det par (B37r). Redaktørens
 #: eneste svar lader barnet blive oprettet uden forælderled; leddet laves i Redaktionen bagefter (rapportens `opgaver`).
 NAVNEPAR_KORT = "navnepar"
@@ -1123,8 +1123,9 @@ def _kanonisk(obj) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def disposition_element(praedikat: str, noegle: str, valg: str) -> dict:
-    """Previewelementet (klasse disposition) for en redaktørafgørelse; ValueError med en tekst, hvis valget ikke passer til arten."""
+def disposition_element(praedikat: str, noegle: str, valg: str, begrundelse: "str | None" = None) -> dict:
+    """Previewelementet (klasse disposition) for en redaktørafgørelse; ValueError med en tekst, hvis valget ikke passer til arten. Kun `samme_person`
+    bruger afgørelsens begrundelse: den kommer til at stå på forbindelsen."""
     if praedikat == "hovedpost":
         g = {"art": "hovedpost", "noegle": noegle, "valg": None, "grund": valg}
         n = {"art": "hovedpost", "noegle": noegle}
@@ -1135,6 +1136,9 @@ def disposition_element(praedikat: str, noegle: str, valg: str) -> dict:
     elif praedikat == "vielse_konfidens":
         g = {"art": "vielse_konfidens", "noegle": noegle, "valg": valg, "grund": None}
         n = {"art": "vielse_konfidens", "noegle": noegle}
+    elif praedikat == "samme_person":
+        g = {"art": "samme_person", "noegle": noegle, "valg": valg, "grund": begrundelse}
+        n = {"art": "samme_person", "noegle": noegle}
     else:
         m = KLAUSUL_VALG_RE.fullmatch(valg)
         if m is None:
@@ -1221,14 +1225,15 @@ def dispositioner_fra_afgoerelser(pakke: dict, kp: dict, eksport: "dict | None")
         p, k = noegle["praedikat"], noegle["record_key"]
         _krav(a["input_sha256"] == input_sha256(DISP_KORT, {"art": p, "noegle": k}), "BYG_INPUT_DISPOSITION_FORAELDET",
               f"{hvor}: input_sha256 er ikke kortets")
-        _krav(eksport is None or {"hovedpost": k in records, "klausul": k in occurrences,
+        maal = bim.SAMME_PERSON_VALG_RE.fullmatch(a["valg"]) if p == "samme_person" and isinstance(a["valg"], str) else None
+        _krav(eksport is None or {"hovedpost": k in records, "samme_person": k in records and (maal is None or maal.group("post") is None or maal.group("post") in records), "klausul": k in occurrences,
                                   **dict.fromkeys(("aegteskab", "vielse_konfidens"), VIELSE_RE.fullmatch(k) is not None)}[p],
               "BYG_INPUT_DISPOSITION_UKENDT_NOEGLE",
               f"{hvor}: " + ("nøglen har ikke formen <uuid>#<hex64> (om en vielse med nøglen findes, tjekkes ikke)" if p in ("aegteskab", "vielse_konfidens")
                              else "nøglen findes ikke i krydstjekkets eksport"))
-        _krav(p != "vielse_konfidens" or bool(kp.get("valg")), "BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: profilen har ikke valgt en ældre udgaves regler")
+        _krav(p not in ("vielse_konfidens", "samme_person") or bool(kp.get("valg")), "BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: profilen har ikke valgt en ældre udgaves regler")
         try:
-            ud.append(disposition_element(p, k, a["valg"]))
+            ud.append(disposition_element(p, k, a["valg"], a.get("begrundelse")))
         except ValueError as fejl:
             raise KaedeFejl("BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: {fejl}") from None
     return sorted(ud, key=lambda e: (_kanonisk(e["noegle"]), _kanonisk(e["grundlag"])))
@@ -1318,6 +1323,10 @@ RYGRAD_TRIN: tuple = (
      "udvaelger": "udvaelg_membership_create.sql"},
     {"navn": "skrevet", "art": "skrevet"},
 )
+#: Samme person i to poster: forbindelserne skrives, når begge personer findes, og før dækningen, som regner en manglende forbindelse for et hul. Trinnet
+#: findes kun, når pakken har en sådan afgørelse, og har sit eget nummer, så de andre trins filer hedder det samme med og uden.
+SAMME_SOM_TRIN = {"navn": "samme-som", "art": "runner", "klasser": ("samme_som",), "form": "elementer", "udvaelger": "udvaelg_samme_som.sql"}
+SAMME_SOM_NR, SAMME_SOM_FOER = 90, "daekning"
 
 
 def standard_gate(eksport: dict, led: str, taerskler: dict) -> dict:
@@ -1956,8 +1965,9 @@ class _Rygrad:
     def oprettelsesposter(self, stamtavle_personas: list) -> dict:
         """{klynge_id: persona_key} for led A's klynger med flere medlemmer: oprettelsesposten er medlemmet med stamtavleplacering (B7).
         Har en klynge ikke netop ét sådant medlem, står den ikke her; byggeren stopper så med MANIFEST_OPRETTELSESPOST_MANGLER, hvis valget
-        klynge kræver den (der gættes ikke). En post, redaktøren har taget ud (`opret_ikke`), kan ikke være oprettelsespost."""
-        placerede = set(stamtavle_personas) - bim.udtagne_personaer(self.gates["A"], self.pakke_a)
+        klynge kræver den (der gættes ikke). En post, redaktøren har taget ud (`opret_ikke`) eller erklæret samme person som en anden, kan ikke være
+        oprettelsespost: den sidste bliver sin egen person."""
+        placerede = set(stamtavle_personas) - bim.udtagne_personaer(self.gates["A"], self.pakke_a) - bim.samme_person_aliasser(self.pakke_a, self.kp.get("valg"))
         ud = {}
         for k in self.gates["A"]["klynger"]:
             kandidater = [m for m in k["medlemmer"] if m in placerede]
@@ -2092,7 +2102,7 @@ class _Rygrad:
         aegtefaelle = lambda n: "#" in n and n.split("#", 1)[0] in poster  # noqa: E731
         findes = {"identitet": lambda n: n in personer or aegtefaelle(n), "koen": lambda n: n in personer or aegtefaelle(n), "doedskort_aegtefaelle": aegtefaelle,
                   "doedskort": {d["noegle"].get("record_key") for d in data["doedsgrundlag"]}.__contains__, "slaegt": {x["record_key"] for x in data["slaegt"]}.__contains__,
-                  "hovedpost": poster.__contains__, "klausul": kendt["forekomster"].__contains__, "aegteskab": vielser.__contains__, "vielse_konfidens": vielser.__contains__,
+                  "hovedpost": poster.__contains__, "samme_person": poster.__contains__, "klausul": kendt["forekomster"].__contains__, "aegteskab": vielser.__contains__, "vielse_konfidens": vielser.__contains__,
                   NAVNEPAR_KORT: (lambda n: True) if navnepar is None else {f"{x['barn']}:{x['foraelder']}" for x in navnepar}.__contains__}
         svar = svar_i_pakken(self.pakke_a)
         stillet = {k["noegle"].get("record_key", k["noegle"].get("persona_key")) for k in data["kort"]}   # et kort, udvælgeren selv har stillet
@@ -2377,7 +2387,7 @@ class _Rygrad:
         except (KeyError, IndexError, TypeError):
             raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", "godkendelsen har ingen dispositioner") from None
         try:
-            nu = bim._identitetsraekker(self.gates["A"], self.pakke_a, op)
+            nu = bim._identitetsraekker(self.gates["A"], self.pakke_a, op, bim.samme_person_aliasser(self.pakke_a, self.kp.get("valg")))
         except bim.ManifestFejl:
             nu = []
         aendret = sorted({d["noegle"] for d in frosne if d not in nu} | {d["noegle"] for d in nu if d not in frosne})
@@ -2620,8 +2630,20 @@ def _faerdig_import(basis: Path, koersel: int) -> dict:
         grundlag.get("navnepar_svar", []), familie_udfald(raekker, doedsgrundlag)["opgaver"], aegteskab_opgaver(tillaeg, doedsgrundlag) if tillaeg else [])}
 
 
+def har_samme_person(pakke: dict) -> bool:
+    """Fejler aldrig: et svar, ingen læser, meldes af svar_i_pakken i trinnene."""
+    return any(a["noegle"].get("praedikat") == "samme_person" or (a["noegle"].get("klasse") == "identity_rule" and kg.samme_person(a["valg"]) is not None)
+               for a in pakke["afgoerelser"])
+
+
+def rygrad_trin(pakke: dict) -> list:
+    """[(nummer, trin)] for pakken; nummeret står i filnavnene og er RYGRAD_TRIN's plads, uanset om SAMME_SOM_TRIN er med."""
+    med = har_samme_person(pakke)
+    return [x for nr, t in enumerate(RYGRAD_TRIN) for x in ([(SAMME_SOM_NR, SAMME_SOM_TRIN)] if med and t["navn"] == SAMME_SOM_FOER else []) + [(nr, t)]]
+
+
 def _koer_trin(r: _Rygrad) -> dict:
-    for nr, trin in enumerate(RYGRAD_TRIN):
+    for nr, trin in rygrad_trin(r.pakke):
         try:
             r.trin(nr, trin)
         except _Venter as v:

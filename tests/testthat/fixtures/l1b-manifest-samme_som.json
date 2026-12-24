@@ -1,0 +1,38 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-samme_som-v1",
+    "profile_sha256": "86ea32e14dc5f6bdcb41daeccb18366c8f0b3eea73a240b471e3203ef0eb6139"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "samme_som": 1
+  },
+  "operations": [
+    {
+      "element_id": "samme-som:testpost-0001",
+      "dependency_class": "samme_som",
+      "element_key": "samme_som:9d45ab7e79818a638c8a860d64905acc590ebc0ecf786017f706fd853178b9db",
+      "record_key": "testpost-0001",
+      "source_id": 77
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "6b9340a30d1b881de755dd780962f622913cea2e1fb07eaa4053a897319992f5"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "cd53c4d004a962863db5f75de7b80e1f95838bd94e1dff355be8e5368ff29627",
+    "database_preview_sha256": "147d6091ee65c1285a665b18d62ff41d3153c11665104b5903c799cb9601ece3",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "e9de2974926c8716760ea550624801aaecd306f71c50016c97f5ed85ab778b3d"
+}

@@ -2,6 +2,7 @@
 -- COMMITter som udvaelg-opsaet.sql, fordi udvælgerne kører i egne forbindelser; kør kun i en kopi af engangsbasen.
 --   godkendelse  poster, forslag og overskrifter, ikke godkendt     forud  godkendt, ingen personer endnu
 --   kaede        personer og ægtefæller oprettet, familierne mangler
+--   samme        to poster er godkendt som samme person og oprettet; samme_skrevet: forbindelsen er skrevet; samme_fjernet: og fjernet igen
 -- `forventet` er de payloads, skriverne godtager i gruppen ende_til_ende.
 BEGIN;
 \ir fortryd-alt.sql
@@ -31,6 +32,14 @@ BEGIN
         ('et-4b',1,'{}'::text[],NULL,'et-4b#1'),('et-d',0,ARRAY['et-c'],1,NULL),('et-c',0,ARRAY['et-l'],1,NULL)) t(foraelder,ordinal,boern,klausul,partner));
     END IF;
     INSERT INTO public.klassisk_udvaelg_test VALUES (CASE i WHEN 922 THEN 'forud' ELSE 'kaede' END,v_imp,(pg_temp.rygrad_profil()).profile_id,s,v_f);
+  END LOOP;
+  FOR i IN 931..933 LOOP
+    s:=pg_temp.kl_scenarie(i,jsonb_build_array(pg_temp.ss_post('kl-a'),pg_temp.ss_post('kl-b'),pg_temp.ss_post('kl-c')),'{}',NULL,'[{"post":"kl-b","maal":"kl-a"}]');
+    PERFORM pg_temp.kl_opret(s,p,'regel') FROM unnest(ARRAY['kl-a','kl-b','kl-c']) p;
+    IF i>931 THEN v_l:=pg_temp.kl_samme(s,'kl-b','ss-udvaelg-'||i); END IF;
+    IF i=933 THEN PERFORM public.red_fjern_samme_som((v_l#>>'{kvitteringer,0,relation_id}')::bigint); PERFORM set_config('app.change_set_id','',true); END IF;
+    INSERT INTO public.klassisk_udvaelg_test VALUES ((ARRAY['samme','samme_skrevet','samme_fjernet'])[i-930],(s->>'import')::uuid,(pg_temp.rygrad_profil()).profile_id,s,
+      jsonb_build_array(jsonb_build_object('record_key',s#>>'{records,kl-b,key}','source_id',-990061)));
   END LOOP;
 END $$;
 COMMIT;

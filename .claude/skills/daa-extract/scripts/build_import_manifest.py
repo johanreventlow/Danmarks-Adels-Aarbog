@@ -1188,7 +1188,7 @@ def byg_disposition(element: dict, afgoerelse: dict | None, profil: dict) -> dic
     """
     g = element["grundlag"]
     _noegle_felter_lukket(g, {"art", "noegle", "valg", "grund"}, "grundlaget")
-    _grundlag_krav(g["art"] in ("hovedpost", "aegteskab", "vielse_konfidens"), "art er ugyldig")
+    _grundlag_krav(g["art"] in ("hovedpost", "aegteskab", "vielse_konfidens", "samme_person"), "art er ugyldig")
     _grundlag_krav(_tekst_ren(g["noegle"]) and re.fullmatch(r"([+-]?[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
                                                                 g["noegle"].strip(), re.IGNORECASE) is None, "noegle er ugyldig")
     if g["art"] == "hovedpost":
@@ -1197,6 +1197,12 @@ def byg_disposition(element: dict, afgoerelse: dict | None, profil: dict) -> dic
     elif g["art"] == "vielse_konfidens":
         _grundlag_krav(g["valg"] in VIELSE_KONFIDENSER and g["grund"] is None and VIELSE_NOEGLE_RE.fullmatch(g["noegle"]) is not None, "vielsens konfidens er ugyldig")
         vaerdi = {"konfidens": g["valg"]}
+    elif g["art"] == "samme_person":   # valg: post:<record_key> eller person:<id>; grund: begrundelsen, som forbindelsen bærer
+        m = SAMME_PERSON_VALG_RE.fullmatch(g["valg"]) if isinstance(g["valg"], str) else None
+        _grundlag_krav(m is not None and isinstance(g["grund"], str) and g["grund"].strip() != "" and m.group("post") != g["noegle"], "samme person er ugyldig")
+        return {"art": "samme_person", "noegle": g["noegle"], **(
+            {"vaerdi": {"maal": "post", "begrundelse": g["grund"], "record_key": m.group("post")}} if m.group("post") else
+            {"vaerdi": {"maal": "person", "begrundelse": g["grund"]}, "person_id": int(m.group("person"))})}
     elif g["valg"] == "familie":
         _grundlag_krav(g["grund"] is None, "en familie har ingen grund")
         vaerdi = {"valg": "familie"}
@@ -1208,6 +1214,10 @@ def byg_disposition(element: dict, afgoerelse: dict | None, profil: dict) -> dic
 
 #: En vielse, bogen eller redaktøren er usikker på. »Sikker« er standarden og skrives ikke.
 VIELSE_KONFIDENSER = ("sandsynlig", "formodet")
+#: Posten er samme person som en anden post i bogen eller en person, der findes i databasen i forvejen.
+SAMME_PERSON_VALG_RE = re.compile(r"post:(?P<post>\S+)|person:(?P<person>-?[1-9][0-9]{0,15})")
+#: Forbindelsens begrundelse, når svaret er givet på identitetskortet; den står på forbindelsen, så den siger ikke, hvem der svarede.
+SAMME_PERSON_KORT = "Redaktionen har afgjort, at det er samme person."
 DISPOSITION_KLAUSUL_GRUNDE = ("ikke_aegteskab", "overset_godkendt")
 
 
@@ -1237,7 +1247,7 @@ FAMILY_REF_RE = re.compile(r"^family_create:[0-9a-f]{64}$")
 IDENTITET_REGEL = "import-klynge-v1"
 IDENTITET_GRUNDLAG = ("ny_person", "klynge", "kort_samme")
 DISPOSITION_ARTER = ("slaegt", "identitet", "hovedpost", "aegteskab", "prod_person", "uden_familie", "foraeldre_par",
-                     "doedsgrundlag", "vielse_konfidens")
+                     "doedsgrundlag", "vielse_konfidens", "samme_person")
 _TAL_ELLER_UUID = re.compile(r"[+-]?[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 #: R's sikre heltalsgrænse (apply_reimport_helpers.R reimport_json_safe_max): et større id mister præcision i jsonlite.
 R_HELTAL_MAKS = 9_007_199_254_740_991
@@ -1268,7 +1278,7 @@ def _disposition_ren(d: Any) -> dict:
     krav(isinstance(v, dict) and not _id_nogle_i(v), "vaerdi skal være et id-frit objekt")
     if "person_id" in d:
         pid = d["person_id"]
-        krav(art in ("identitet", "prod_person") and _heltal(pid) and abs(pid) <= R_HELTAL_MAKS, "person_id er ugyldigt eller på forkert art")
+        krav(art in ("identitet", "prod_person", "samme_person") and _heltal(pid) and abs(pid) <= R_HELTAL_MAKS, "person_id er ugyldigt eller på forkert art")
     if art == "identitet":
         g = v.get("grundlag")
         krav(g in IDENTITET_GRUNDLAG, "identitetens grundlag er ugyldigt")
@@ -1292,6 +1302,10 @@ def _disposition_ren(d: Any) -> dict:
              and isinstance(k, list) and 1 <= len(k) <= 20, "forældreparrets form er ugyldig")
     elif art == "vielse_konfidens":
         krav(VIELSE_NOEGLE_RE.fullmatch(noegle) is not None and set(v) == {"konfidens"} and v["konfidens"] in VIELSE_KONFIDENSER, "vielsens konfidens er ugyldig")
+    elif art == "samme_person":
+        krav(isinstance(v.get("begrundelse"), str) and v["begrundelse"].strip() != "", "samme person kræver en begrundelse")
+        krav(set(v) == {"maal", "begrundelse"} and v["maal"] == "person" if "person_id" in d else
+             set(v) == {"maal", "begrundelse", "record_key"} and v["maal"] == "post" and _tekst(v["record_key"]) and v["record_key"] != noegle, "målet for samme person er ugyldigt")
     elif art == "doedsgrundlag":
         krav(set(v) == {"valg", "grundlag_sha256"} and v["valg"] in ("afdoed", KAN_LEVE) and _hex(v["grundlag_sha256"]), "dødskortets form er ugyldig")
     elif art == "slaegt":
@@ -1302,6 +1316,24 @@ def _disposition_ren(d: Any) -> dict:
 
 def _disposition_noegle(d: dict) -> tuple[str, str]:
     return d["art"], d["noegle"]
+
+
+def byg_samme_som(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
+    """Payload til public.red_apply_reimport_samme_som: præcis {record_key, source_id}. De to personer og begrundelsen finder serveren selv i den
+    godkendte disposition."""
+    g = element["grundlag"]
+    _noegle_felter_lukket(g, {"record_key"}, "grundlaget")
+    _grundlag_krav(_tekst(g["record_key"]) and g["record_key"] == element["noegle"].get("record_key"), "record_key er ugyldig")
+    return {"record_key": g["record_key"], "source_id": profil["source_id"]}
+
+
+def kraev_ingen_kaede(raekker: list[dict]) -> None:
+    """Serverens regel (IMPORT_GODKENDELSE_SAMME_PERSON_KAEDE): en post, der selv er samme person som en tredje, kan ikke være målet."""
+    maal = {r["noegle"]: r["vaerdi"].get("record_key") for r in raekker if r["art"] == "samme_person"}
+    kaede = sorted(n for n, m in maal.items() if m in maal)
+    if kaede:
+        n = kaede[0]
+        raise ManifestFejl("MANIFEST_SAMME_PERSON_KAEDE", f"{n} er samme person som {maal[n]}, som selv peger videre; lad begge pege på den sidste post eller person")
 
 
 def byg_import_godkendelse(s3_pakke_sha256: str, afgoerelse_sha256: str, s3_manifester: list[dict], dispositioner: list[dict]) -> dict:
@@ -1320,6 +1352,7 @@ def byg_import_godkendelse(s3_pakke_sha256: str, afgoerelse_sha256: str, s3_mani
     _grundlag_krav(len({m["batch_id"] for m in s3_manifester}) == len(s3_manifester), "batch_id står to gange")
     _grundlag_krav(isinstance(dispositioner, list), "dispositioner er ikke en liste")
     rene = [_disposition_ren(copy.deepcopy(d)) for d in dispositioner]
+    kraev_ingen_kaede(rene)
     if len({_disposition_noegle(d) for d in rene}) != len(rene):
         raise ManifestFejl("MANIFEST_DISPOSITION_DUBLET", "to dispositioner har samme (art, noegle)")
     return {"s3_pakke_sha256": s3_pakke_sha256, "afgoerelse_sha256": afgoerelse_sha256,
@@ -1475,7 +1508,16 @@ def _kort_samme_raekke(m: str, v: str, k: dict) -> dict:
             "person_id": k["prod_kandidater"][0]["person_id"] if person is None else person}
 
 
-def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list[dict]:
+def samme_person_aliasser(pakke: dict, valg: "dict | None") -> set[str]:
+    """Personaerne til de poster, pakken erklærer som samme person som en anden. En sådan post bliver altid sin egen person, også når gaten har sat den i
+    en klynge: ellers ville den ene posts tekst og plads i stamtavlen gå tabt. Kræver, at profilen har valgt en ældre udgaves regler."""
+    poster = [a["noegle"]["record_key"] for a in pakke["afgoerelser"] if a["noegle"].get("praedikat") == "samme_person"]
+    if poster and not valg:
+        raise ManifestFejl("MANIFEST_VALG_UKENDT", "profilen har ikke valgt en ældre udgaves regler, så en post kan ikke erklæres samme person som en anden")
+    return {valg["persona_key_prefix"] + p for p in poster}
+
+
+def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict, aliasser: "set[str] | None" = None) -> list[dict]:
     """Identitetsrækkerne (art identitet, nøgle persona_key) for en gate-fil og de valg, pakken har truffet.
 
     ny_person-udfald: en singleton er `ny_person`, en sikker klynge med flere medlemmer er `klynge` med den oprettelsespost,
@@ -1489,12 +1531,16 @@ def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list
     for m, (_, k) in valg.items():
         if k["udfald"] == "samme_klynge":
             raise ManifestFejl("MANIFEST_IDENTITET_SAMME_KLYNGE", f"{m}: samme_klynge (led B) bygges af tillægsgodkendelsen")
-    raekker = []
+    raekker, aliasser = [], aliasser or set()
+    for m in sorted(aliasser & set(valg)):
+        v, k = valg[m]
+        if v != "ny_person" and not (v == "klynge" and kg.gatens_valg(k, "A") == "klynge"):
+            raise ManifestFejl("MANIFEST_SAMME_PERSON_MODSIGES", f"{m} er erklæret samme person som en anden post, men identitetskortet er besvaret anderledes; svar ny_person")
     for m, (v, k) in sorted(valg.items(), key=lambda x: x[0]):
-        resten = [x for x in k["medlemmer"] if valg[x][0] != kg.OPRET_IKKE]
+        resten = [x for x in k["medlemmer"] if valg[x][0] != kg.OPRET_IKKE and x not in aliasser]
         if v == kg.OPRET_IKKE:
             continue
-        if v == "ny_person" or (v == "klynge" and resten == [m] and len(k["medlemmer"]) > 1 and kg.gatens_valg(k, "A") == "klynge"):
+        if v == "ny_person" or m in aliasser or kg.samme_person(v) is not None or (v == "klynge" and resten == [m] and len(k["medlemmer"]) > 1 and kg.gatens_valg(k, "A") == "klynge"):
             raekker.append({"art": "identitet", "noegle": m, "vaerdi": {"grundlag": "ny_person"}})
         elif v == "klynge":
             op = oprettelsesposter.get(k["klynge_id"])
@@ -1605,10 +1651,11 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     _grundlag_krav(rp._doedsgraense_ok(doedsgraense), "doedsgraense (fra profilen) er ugyldig", kode="MANIFEST_PROFIL_UGYLDIG")
     valg = valg or {}
     opretter = doedsvalg(valg)
+    aliasser = samme_person_aliasser(pakke, valg)
     # En klynge uden gyldig oprettelsespost meldes først efter dødskortene: er et medlem »nej«, er vejen ud at tage det ud af klyngen.
     uden_post: "ManifestFejl | None" = None
     try:
-        rk = list(_identitetsraekker(gate, pakke, oprettelsesposter or {}))
+        rk = list(_identitetsraekker(gate, pakke, oprettelsesposter or {}, aliasser))
     except ManifestFejl as fejl:
         if fejl.kode != "MANIFEST_OPRETTELSESPOST_MANGLER":
             raise
@@ -1664,7 +1711,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         gatens_klynge = kg.gatens_valg(k, "A") == "klynge"
         grund = egen_grund.get(poster.get(m))
         binder = v == "kort_samme" or kg.kort_samme_person(v) is not None
-        if m in nej and (gatens_klynge or v == "ny_person"):
+        if m in nej and (gatens_klynge or v == "ny_person" or kg.samme_person(v) is not None):
             # En »nej«-post, der kun kan tages ud: gaten har sat den i en klynge, eller den er sin egen person. Svaret skal ikke ændres til »afdoed«.
             kort.append(_udtagningskort(gate, m, k))
         elif m not in nej and v != kg.OPRET_IKKE and grund == "ikke_oprettet":
@@ -1710,12 +1757,45 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     # Fund 2: parrene har ingen kort og kontrolleres ikke mod pakken; andre arter må ikke kunne komme ind ad den vej.
     _grundlag_krav(all(isinstance(p, dict) and p.get("art") == "foraeldre_par" for p in par), "par må kun bære foraeldre_par")
     rk.extend(copy.deepcopy(list(par)))
+    rk.extend(_samme_person_raekker(valgte, poster, valg))
+    _kraev_samme_person_mulig(rk, poster, levende)
     for r in rk:
         _disposition_ren(r)
     if len({_disposition_noegle(r) for r in rk}) != len(rk):
         raise ManifestFejl("MANIFEST_DISPOSITION_DUBLET", "to dispositioner har samme (art, noegle)")
     return sorted(rk, key=_disposition_noegle)
 
+
+
+def _samme_person_raekker(valgte: dict, poster: dict, valg: dict) -> list[dict]:
+    """Forbindelserne fra identitetskortets svar »samme_person:<person_id>«."""
+    ud = []
+    for m, (v, _) in sorted(valgte.items()):
+        if (person := kg.samme_person(v)) is not None:
+            if not valg:
+                raise ManifestFejl("MANIFEST_VALG_UKENDT", f"{m}: profilen har ikke svaret samme_person")
+            ud.append({"art": "samme_person", "noegle": poster[m], "vaerdi": {"maal": "person", "begrundelse": SAMME_PERSON_KORT}, "person_id": person})
+    return ud
+
+
+def _kraev_samme_person_mulig(rk: list[dict], poster: dict, levende: dict) -> None:
+    """Det, serveren først ville afvise, når godkendelsen er skrevet og ikke kan ændres: begge poster skal blive personer, posten selv sin egen, de må ikke
+    allerede være den samme, og ingen af dem må kunne leve (SAMME_SOM_PERSON_MANGLER, _SIG_SELV, _IKKE_AFDOED)."""
+    kraev_ingen_kaede(rk)
+    persona, ident = {p: m for m, p in poster.items()}, {r["noegle"]: r for r in rk if r["art"] == "identitet"}
+    for r in rk:
+        if r["art"] != "samme_person":
+            continue
+        fejl, alias = None, ident.get(persona.get(r["noegle"]))
+        maal = ident.get(persona.get(r["vaerdi"].get("record_key"))) if r["vaerdi"]["maal"] == "post" else r
+        if alias is None or alias["vaerdi"]["grundlag"] != "ny_person":
+            fejl = "posten bliver ikke sin egen person"
+        elif maal is None:
+            fejl = f"posten {r['vaerdi']['record_key']} bliver ikke en person"
+        elif {r["noegle"], r["vaerdi"].get("record_key")} & set(levende.values()):
+            fejl = "en af de to er besvaret »kan leve«, og kun afdøde kan forbindes"
+        if fejl:
+            raise ManifestFejl("MANIFEST_SAMME_PERSON_UMULIG", f"{r['noegle']} kan ikke forbindes som samme person: {fejl}; ret svaret eller fjern erklæringen")
 
 
 def _udtagningskort(gate: dict, persona_key: str, klynge: dict, grund: str = "dødskortet er »nej«", valg: "list[str] | None" = None) -> dict:
@@ -1863,6 +1943,7 @@ PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict | None]] = {
     "family_create": byg_family_create,
     "family_marriage": byg_family_marriage,
     "membership_create": byg_membership_create,
+    "samme_som": byg_samme_som,
     # Task 20c: godkendelsen, accepten og identitetsreglen (writer-operationer; R's tilladte tællinger kender dem).
     "import_godkendelse": _byg_import_godkendelse_element,
     "interpretation_accept": byg_interpretation_accept,
@@ -1878,14 +1959,14 @@ KORT_BYGGERE: dict[str, Callable[[dict], str | None]] = {"koen_rule": koen_kort_
 KLASSE_RAEKKEFOELGE = ("structure_create", "source_evidence", "clause_evidence", "record_persona_create",
                        "header_evidence", "record_placement", "person_create",
                        "import_godkendelse",
-                       "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_create", "spouse_name",
+                       "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_create", "spouse_name", "samme_som",
                        "family_create", "interpretation_accept", "family_marriage", "membership_create")
 #: L1a's nye klasser: en L1a-profil ejer højst én af dem (R's validate_reimport_manifest: basens tællinger plus én ny).
 NYE_KLASSER = ("structure_create", "clause_evidence", "record_persona_create", "header_evidence", "record_placement")
 #: L1b's klasser med byggere (Task 20b). Deres elementer har ingen JSON-nøgle i pakken: nøglen er den deterministiske
 #: ``<klasse>:<sha256>`` (som R's reimport_element_key_valid kræver), og kortene lukkes af pakkens kortklasser.
 L1B_KLASSER = ("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create",
-               "family_marriage", "membership_create")
+               "family_marriage", "membership_create", "samme_som")
 #: Godkendelsens klasser (Task 20c): writer-operationer med deterministisk nøgle, som L1b-klasserne. Kun deres plads i rækkefølgen
 #: er et valg: godkendelsen kommer før S5, identitetsreglen lige efter S5, og accepten står mellem family_create og family_marriage (B32, B37h);
 #: de tidligere accepter (pakke-accept-v1, relationspersona-accept-v1) står i egne manifester og er ikke bundet af pladsen.
@@ -1922,6 +2003,8 @@ TILLADTE_TAELLINGER = frozenset(frozenset(k) for k in (
     (_G, _A, _P, _I, _F, _K, _SN, _SC, _FC),
     # Task 20g: relationspersonaerne (skelet) står alene i deres manifest; tællingen hedder som serverens (flertal).
     (RELATION_PERSONA_TAELLING,),
+    # Samme person i to poster: forbindelserne står alene i deres manifest.
+    ("samme_som",),
 ))
 #: Designvalg 12: nøglekontrakten pr. klasse. `noegle_felter` er felterne i elementets nøgle (sorteret); en klasse uden
 #: afgørelse har navnefrie felter og nøgleformen ``<klasse>:<sha256>``.
@@ -1942,6 +2025,7 @@ NOEGLEKONTRAKT = {
     "family_create": {"kraever_afgoerelse": False, "noegle_felter": ("ordinal", "record_key")},
     "family_marriage": {"kraever_afgoerelse": False, "noegle_felter": ("ordinal", "record_key")},
     "membership_create": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
+    "samme_som": {"kraever_afgoerelse": False, "noegle_felter": ("record_key",)},
     "import_godkendelse": {"kraever_afgoerelse": False, "noegle_felter": ("afgoerelse_sha256",)},
     "interpretation_accept": {"kraever_afgoerelse": False, "noegle_felter": ("interpretation_key",)},
     "identity_rule": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
@@ -1993,7 +2077,7 @@ def _element_id(e: dict) -> str:
 
 #: Klasser, hvis writer kræver element-id = præfiks + et felt i payloaden (schema.sql: `p_element_id<>'…:'||(p_payload->>'…')`).
 #: Byggeren ser kun nøglen; derfor kontrolleres id'et mod payloaden, så serveren aldrig afviser det, der blev bygget.
-PAYLOAD_ID_FELT = {"person_from_persona": "record_key", "fact_create": "interpretation_key", "koen_rule": "persona_key",
+PAYLOAD_ID_FELT = {"person_from_persona": "record_key", "samme_som": "record_key", "fact_create": "interpretation_key", "koen_rule": "persona_key",
                    "spouse_name": "persona_key", "membership_create": "persona_key",
                    "interpretation_accept": "interpretation_key", "import_godkendelse": "afgoerelse_sha256"}
 
@@ -2315,8 +2399,9 @@ PROFILSKEMA_KLASSE = {
     rp.RECORD_PERSONA_PROFILE_SCHEMA_VERSION: "record_persona_create",
     rp.HEADER_EVIDENCE_PROFILE_SCHEMA_VERSION: "header_evidence",
     rp.RECORD_PLACEMENT_PROFILE_SCHEMA_VERSION: "record_placement",
-    #: Rygradsprofilen ejer alle L1b-klasserne (Task 20d); kombinationen står i TILLADTE_TAELLINGER.
-    rp.RYGRAD_PROFILE_SCHEMA_VERSION: L1B_KLASSER + L1B_GODKENDELSE,
+    #: Rygradsprofilen ejer alle L1b-klasserne (Task 20d); kombinationen står i TILLADTE_TAELLINGER. `samme_som` står kun i sit eget manifest, og
+    #: driveren sætter klassen for trinnet, så kædeprofilerne er de samme som før klassen fandtes.
+    rp.RYGRAD_PROFILE_SCHEMA_VERSION: tuple(k for k in L1B_KLASSER if k != "samme_som") + L1B_GODKENDELSE,
 }
 #: Klasserne, hvis profiler fordeler på helpostens observationsart (designvalg 6).
 OBSERVATIONSART_KLASSER = ("source_evidence", "clause_evidence", "record_persona_create")

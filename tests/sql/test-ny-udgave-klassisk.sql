@@ -759,9 +759,6 @@ BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 \ir import-kontrol/klassisk-fixture.sql
 CREATE EXTENSION IF NOT EXISTS dblink SCHEMA extensions;
-CREATE FUNCTION pg_temp.ss_post(p_navn text,p_foedt integer DEFAULT 1700) RETURNS jsonb LANGUAGE sql AS $$
-  SELECT jsonb_build_object('key',p_navn,'ubekraeftet',true,'gate','ny_person','interps',
-    jsonb_build_array(jsonb_build_array('person.birth','f. '||p_foedt),jsonb_build_array('person.death','† '||p_foedt+60))) $$;
 -- Alt om en eksisterende person og hendes familier, til før/efter-sammenligningen.
 CREATE FUNCTION pg_temp.ss_billede(p_id bigint) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_build_object('person',(SELECT to_jsonb(p) FROM public.person p WHERE p.id=p_id),

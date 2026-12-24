@@ -84,6 +84,13 @@ def main() -> None:
     assert "form" not in gammel and all(set(r) == {"record_key", "occurrence_id", "occurrence_key"} for r in gammel["records"])
     assert not [k for k in gammel["klausuler"] if post["kaede"].get(k["record_key"]) in tekster] and gammel["s3_navne"] == eksport["s3_navne"]
 
+    # Samme person i to poster: kun den godkendte forbindelse, og kun så længe den mangler; reglen er dækningens.
+    for navn, mangler in (("samme", True), ("samme_skrevet", False), ("samme_fjernet", True)):
+        fundet = byg(udvaelg("udvaelg_samme_som.sql", navn, "samme_som"), "samme_som")
+        assert fundet == (trin[navn]["forventet"] if mangler else []), f"{navn}: forbindelserne er ikke dem, der mangler"
+        hul = psql("-c", "SELECT coalesce(sum(hul),0) FROM private.import_daekning('%s') WHERE art='samme_person'" % trin[navn]["import_id"]).strip()
+        assert hul == str(int(mangler)), f"{navn}: dækningen og udvælgeren er uenige"
+
     # Rækkefilen til ægteskabsarket bærer kildens sprogform, og reglen finder navnene i den.
     rows = json.loads(psql("-v", f"actor={ACTOR}", "-v", "source=-990061", "-f", str(SCRIPTS / "relation_v3_rows.sql")))
     assert rows["vielsesform"] == "klassisk" and v3.navneregel(rows) is klassisk.propose

@@ -65,6 +65,7 @@ Svar ved at klikke; dine svar gemmes i denne browser undervejs. Når du er færd
 gør et svar et senere spørgsmål unødvendigt, står det på kortet.</p>
 <p class="under"><label>Læs en svarfil ind, også fra et tidligere ark (dine nyeste svar beholdes): <input type="file" id="fil" accept="application/json,.json"></label> <span id="besked" role="status"></span></p>
 <div class="delt" id="sidst" hidden></div>
+<div class="delt" id="erklaeret" hidden><b>Afgjort på forhånd ud fra bogen. Dine svar gælder sammen med dem; er noget forkert, så sig til i stedet for at sende filen.</b></div>
 <div id="liste"></div>
 <p id="tom" class="ikke" hidden>Der er ingen spørgsmål at vise med det filter, du har valgt.</p>
 </main>
@@ -110,7 +111,7 @@ function udled(ark, svar, bekraeftelser) {
   }
   for (const m of led("A")) {
     if (ude.has(m)) continue;
-    if (valgt[m] === "ny_person") grundlag[m] = "post " + m;
+    if (valgt[m] === "ny_person" || tekst(valgt[m]).startsWith("samme_person:")) grundlag[m] = "post " + m;
     else if (tekst(valgt[m]).startsWith("kort_samme:")) grundlag[m] = "person " + valgt[m].slice(11);
   }
   const kan = (ms) => [...new Set(ms.filter((m) => find(m, "identitet") || find(m, "doedsgrundlag")).map((m) => kort[m].id))].sort();
@@ -402,6 +403,10 @@ document.getElementById("fil").addEventListener("change", async (e) => {
   e.target.value = "";
 });
 document.getElementById("demo").hidden = !ARK.opdigtet;
+if (ARK.erklaeringer) {
+  const d = document.getElementById("erklaeret"); d.hidden = false;
+  d.append(el("ul", null, null, ...ARK.erklaeringer.linjer.map((x) => el("li", null, x))));
+}
 if (TIDL) {
   const n = Object.keys(TIDL.svar).length, l = [`${n} af svarene er dine egne fra sidst. De er mærket »Dit tidligere svar«, og du kan ændre dem.`,
     TIDL.aendret.length && `${TIDL.aendret.length} spørgsmål har du svaret på før, men kortet er ændret siden; svar igen.`, TIDL.ved_ikke.length && `${TIDL.ved_ikke.length} besvarede du med »Ved ikke«; de stilles igen.`,

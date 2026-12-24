@@ -379,3 +379,145 @@ def test_boern_uden_mor_staar_i_rapporten_kun_med_profilvalget(monkeypatch):
         r.kp, r.sprunget = {"valg": valg}, {}
         r.familie_efter_udfald([e])
         assert r.sprunget == ventet and all(ric._sprunget_gyldig(v) for v in r.sprunget.values())
+
+
+# --- samme person i to poster ---------------------------------------------------------------------------------------------------
+
+def _erklaer(alias, valg, begrundelse="Bogen har personen to steder.", praedikat="samme_person"):
+    return {"praedikat": praedikat, "record_key": alias, "valg": valg, "begrundelse": begrundelse}
+
+
+def _med_erklaering(*e, klynge=None, udfald="ny_person"):
+    k = _kilder()
+    k["erklaeringer"] = sorted(e, key=ka._kanonisk)
+    if klynge:   # gaten har samlet posterne; alle har plads i stamtavlen
+        ms = [P + x for x in klynge]
+        k["gate_a"]["klynger"] = [x for x in k["gate_a"]["klynger"] if not set(x["medlemmer"]) & set(ms)] + [tk._kl(ms, udfald)]
+        k["godkendelse"]["stamtavle_personas"] = sorted({*k["godkendelse"]["stamtavle_personas"], *ms})
+    return k
+
+
+def _svar(k, **over):
+    a = ka.byg_ark(k)
+    fil = tk.svarfil(a, tk.alle(a, **over), tk.GRP(a))
+    return a, ka.pakke_af_svar([(a, fil)], aktuelt=a, erklaeringer=k.get("erklaeringer"))[0]
+
+
+def _raekker(k, pakke):
+    r = object.__new__(ric._Rygrad)
+    r.kp, r.gates = {"valg": VALG}, {"A": k["gate_a"]}
+    r.pakke_a = ka.kg.gate_til_pakke(k["gate_a"], pakke)
+    g = k["godkendelse"]
+    kp = {**k["profiler"][0], "valg": VALG}
+    return bim.dispositioner_fra_pakke(r.pakke_a, gate=k["gate_a"], doedsgraense=G, valg=VALG, doedsgrundlag=g["doedsgrundlag"], slaegt=g["slaegt"],
+                                       oprettelsesposter=r.oprettelsesposter(g["stamtavle_personas"]), elementer=ric.dispositioner_fra_afgoerelser(pakke, kp, None))
+
+
+def _ident(raekker, rk):
+    return next((d["vaerdi"]["grundlag"] for d in raekker if d["art"] == "identitet" and d["noegle"] == P + rk), None)
+
+
+@pytest.mark.parametrize("udfald", ["ny_person", "kort"])
+def test_to_poster_i_samme_gruppe_bliver_hver_sin_person_og_forbindes(udfald):
+    k = _med_erklaering(_erklaer("II-8", "post:I-3"), klynge=("I-3", "II-8"), udfald=udfald)
+    a, pakke = _svar(k)
+    assert ka.proev(k, pakke) == []
+    linje, = a["erklaeringer"]["linjer"]
+    assert "(post II-8) er samme person som" in linje and "(post I-3)" in linje and linje.endswith("Bogen har personen to steder.")
+    raekker = _raekker(k, pakke)
+    assert _ident(raekker, "I-3") == _ident(raekker, "II-8") == "ny_person"
+    assert [d for d in raekker if d["art"] == "samme_person"] == [
+        {"art": "samme_person", "noegle": "II-8", "vaerdi": {"maal": "post", "record_key": "I-3", "begrundelse": "Bogen har personen to steder."}}]
+    assert bim.byg_import_godkendelse("a" * 64, "b" * 64, [], raekker)["dispositioner"] == raekker
+
+
+def test_uden_erklaeringen_kan_gruppen_ikke_loeses():
+    k = _med_erklaering(klynge=("I-3", "II-8"))
+    del k["erklaeringer"]
+    with pytest.raises(ka.ArkFejl, match="ARK_KLYNGE_UDEN_OPRETTELSESPOST"):
+        ka.byg_ark(k)
+
+
+def _kandidatkort(a):
+    """(kort, person): det første kort, hvor posten kan beholdes og forbindes med en person i databasen."""
+    return next((q, int(v["valg"].split(":")[1])) for q in tk.spm(a, "identitet") for v in q["valg"] if v["valg"].startswith("samme_person:") and not v.get("spaerret"))
+
+
+def test_kortet_kan_beholde_posten_og_forbinde_den_med_databasens_person():
+    k = _kilder()
+    a = ka.byg_ark(k)
+    q, pid = _kandidatkort(a)
+    m = q["noegle"]["persona_key"]
+    # En person, der ikke er registreret som afdød, kan ikke vælges, og en ægtefælle får ikke svaret: hun har ingen post at beholde.
+    assert [v["valg"] for v in q["valg"] if v["valg"].startswith("samme_person:") and v.get("spaerret")] == ["samme_person:72"]
+    assert not [v for s in tk.spm(a, "identitet") if "#" in s["noegle"]["persona_key"] for v in s["valg"] if v["valg"].startswith("samme_person:")]
+    _, pakke = _svar(k, **{q["id"]: f"samme_person:{pid}"})
+    assert ka.proev(k, pakke) == []
+    raekker = _raekker(k, pakke)
+    assert _ident(raekker, m[len(P):]) == "ny_person"
+    assert [d for d in raekker if d["art"] == "samme_person"] == [
+        {"art": "samme_person", "noegle": m[len(P):], "vaerdi": {"maal": "person", "begrundelse": bim.SAMME_PERSON_KORT}, "person_id": pid}]
+    # Uden profilvalget står svaret ikke på kortet, og byggeren tager det ikke.
+    assert not [v for q in tk.spm(tk.ark(), "identitet") for v in q["valg"] if v["valg"].startswith("samme_person")]
+    with pytest.raises(bim.ManifestFejl, match="MANIFEST_VALG_UKENDT"):
+        bim._samme_person_raekker({m: (f"samme_person:{pid}", {})}, {m: "I-9"}, {})
+
+
+def test_erklaeringer_skal_vaere_vist_i_arket():
+    k = _med_erklaering(_erklaer("II-8", "post:I-3"))
+    a, uden = ka.byg_ark(k), ka.byg_ark({x: v for x, v in k.items() if x != "erklaeringer"})
+    fil = tk.svarfil(uden, tk.alle(uden), tk.GRP(uden))
+    with pytest.raises(ka.ArkFejl, match="ARK_ERKLAERINGER_IKKE_VIST"):
+        ka.pakke_af_svar([(uden, fil)], aktuelt=a, erklaeringer=k["erklaeringer"])
+    fil = tk.svarfil(a, tk.alle(a), tk.GRP(a))
+    for andre in (None, [_erklaer("II-8", "post:I-1")]):
+        with pytest.raises(ka.ArkFejl, match="ARK_ERKLAERINGER_AFVIGER"):
+            ka.pakke_af_svar([(a, fil)], aktuelt=a, erklaeringer=andre)
+
+
+def test_filen_med_erklaeringer(tmp_path):
+    f = tmp_path / "e.json"
+    f.write_text(json.dumps([_erklaer("II-8", "post:I-3"), _erklaer(VIELSE, "formodet", praedikat="vielse_konfidens")]), encoding="utf-8")
+    assert len(ka.laes_erklaeringer(f, VALG)) == 2 and ka.laes_erklaeringer(None, {}) == []
+    with pytest.raises(ka.ArkFejl, match="ældre udgaves regler"):
+        ka.laes_erklaeringer(f, {})
+    for ugyldig in ([_erklaer("II-8", "post:II-8")], [_erklaer("II-8", "I-3")], [_erklaer("II-8", "post:I-3", " ")], [_erklaer("II-8", "ikke_oprettet", praedikat="hovedpost")],
+                    [_erklaer("II-8", "post:I-3"), _erklaer("II-8", "post:I-1")], [], {}):
+        f.write_text(json.dumps(ugyldig), encoding="utf-8")
+        with pytest.raises(ka.ArkFejl, match="ARK_ERKLAERINGER_UGYLDIGE"):
+            ka.laes_erklaeringer(f, VALG)
+
+
+def _ss(alias, maal):
+    return {"art": "samme_person", "noegle": alias, "vaerdi": {"maal": "post", "record_key": maal, "begrundelse": "b"}}
+
+
+def test_en_kaede_afvises_med_en_vej_videre():
+    with pytest.raises(bim.ManifestFejl, match="lad begge pege på den sidste"):
+        bim.byg_import_godkendelse("a" * 64, "b" * 64, [], [_ss("a", "b"), _ss("b", "c")])
+    assert len(bim.byg_import_godkendelse("a" * 64, "b" * 64, [], [_ss("a", "c"), _ss("b", "c")])["dispositioner"]) == 2
+
+
+def test_en_umulig_forbindelse_standser_foer_godkendelsen():
+    poster = {P + x: x for x in "abc"}
+    ident = lambda m, g="ny_person": {"art": "identitet", "noegle": P + m, "vaerdi": {"grundlag": g}}  # noqa: E731
+    bim._kraev_samme_person_mulig([ident("a"), ident("b"), _ss("a", "b")], poster, {})
+    for rk, levende, grund in (([ident("b"), _ss("a", "b")], {}, "ikke sin egen person"), ([ident("a", "klynge"), ident("b"), _ss("a", "b")], {}, "ikke sin egen person"),
+                               ([ident("a"), _ss("a", "b")], {}, "ikke en person"), ([ident("a"), ident("b"), _ss("a", "b")], {P + "b": "b"}, "kan leve")):
+        with pytest.raises(bim.ManifestFejl, match=grund):
+            bim._kraev_samme_person_mulig(rk, poster, levende)
+
+
+def test_trinnet_findes_kun_med_en_afgoerelse_og_flytter_ingen_filer():
+    k = _med_erklaering(_erklaer("II-8", "post:I-3"))
+    med, uden = ric.rygrad_trin(_svar(k)[1]), ric.rygrad_trin(_svar(_kilder())[1])
+    assert uden == list(enumerate(ric.RYGRAD_TRIN)) == [x for x in med if x[0] != 90]
+    navne = [t["navn"] for _, t in med]
+    i = navne.index("samme-som")
+    assert med[i][0] == 90 and navne[i - 1:i + 2] == ["s7a-aegtefaelle", "samme-som", "daekning"]
+
+
+def test_manifestet_baerer_kun_postens_noegle():
+    e = {"noegle": {"record_key": "II-8"}, "dependency_class": "samme_som", "grundlag": {"record_key": "II-8"}}
+    assert bim.byg_samme_som(e, None, {"source_id": 7}) == {"record_key": "II-8", "source_id": 7}
+    assert bim._element_id(e) == "samme-som:II-8" and frozenset({"samme_som"}) in bim.TILLADTE_TAELLINGER
