@@ -5,7 +5,7 @@
 \set QUIET on
 SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='doedsregel' AS g_doedsregel,
        :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav,
-       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor, :'gruppe'='konfidens' AS g_konfidens, :'gruppe'='samme_som_ramme' AS g_samme_som_ramme, :'gruppe'='samme_som' AS g_samme_som, :'gruppe'='ende_til_ende' AS g_ende_til_ende \gset
+       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor, :'gruppe'='konfidens' AS g_konfidens, :'gruppe'='samme_som_ramme' AS g_samme_som_ramme, :'gruppe'='samme_som' AS g_samme_som, :'gruppe'='tvillinger' AS g_tvillinger, :'gruppe'='ende_til_ende' AS g_ende_til_ende \gset
 
 -- ===== profil: hver ny nøgle har én gyldig værdi, og uden dem er alt som før =====
 \if :g_profil
@@ -472,6 +472,32 @@ BEGIN
   UPDATE private.relation_persona_profile SET vielsesform='moderne' WHERE source_id=-24411;
   PERFORM pg_temp.f5b_write(-24411,v_actor,jsonb_build_object('relation-persona:'||(c->>'key'),e));
   RAISE NOTICE 'OK moderne_laeser_det_ikke_som_nummer';
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== tvillinger: Python-siden (klassiske_regler.py) læser de samme eksempler =====
+\if :g_tvillinger
+\set tvillinger `cat tests/fixtures/klassiske-regler.json`
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/klassisk-fixture.sql
+SELECT set_config('kl.tvillinger',:'tvillinger',true) IS NOT NULL AS sat \gset
+DO $test$
+DECLARE r record; v_fik jsonb; v_antal integer:=0;
+BEGIN
+  FOR r IN SELECT t.key AS regel,e->'ind' AS ind,e->>'ind' AS tekst,e->'ud' AS ud
+             FROM jsonb_each(current_setting('kl.tvillinger')::jsonb) t,jsonb_array_elements(t.value) e LOOP
+    v_fik:=CASE r.regel
+      WHEN 'barneref_flok' THEN private.relation_child_ref_flok(r.tekst)
+      WHEN 'aegteskab_markoerer' THEN to_jsonb(private.aegteskab_markoerer_klassisk(r.tekst))
+      WHEN 'book_ordinal' THEN to_jsonb(private.relation_book_ordinal_klassisk(r.tekst))
+      WHEN 'aegteskabsoverskrift' THEN private.aegteskabsoverskrift(r.tekst)
+      WHEN 'barn_ordinal' THEN to_jsonb(private.barn_ordinal_af_overskrift(r.ind->0,(r.ind->>1)::integer,r.ind->>2)) END;
+    PERFORM pg_temp.kl_tjek(format('%s %s',r.regel,r.ind),coalesce(v_fik,'null'::jsonb)=r.ud);
+    v_antal:=v_antal+1;
+  END LOOP;
+  PERFORM pg_temp.kl_tjek('alle_regler_laest',v_antal>=60);
 END $test$;
 ROLLBACK;
 \endif
