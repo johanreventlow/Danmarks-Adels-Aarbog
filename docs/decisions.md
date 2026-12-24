@@ -13,6 +13,17 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   redaktøren kan se »Før rettelsen stod der: …« ved »Ret«. Organisationen vises ikke dér: den står på relationen og ikke i påstanden.
 - Bogens påstande røres aldrig ad de to veje (invariant 1).
 
+## BESLUTTET: CI kører på main efter hver merge (#860 R39-34, 2026-12-23)
+
+- **Hvorfor:** 79 af 240 merges kom på en main, der havde ændret sig efter PR'ens sidste kørsel. #863 og #866 var grønne hver for sig, men bragte
+  tilsammen startpakken over loftet, og det blev først set lokalt i en tredje PR.
+- **Altid alle jobs**, uden filteret for rene app-ændringer. En kørsel på main afbrydes ikke af den næste merge; kun den nyeste venter.
+- **Ikke længere `[skip ci]` i commits:** mærket følger med PR'en ind på main og kan springe kørslen dér over uden varsel. GitHubs dokumentation er
+  uklar om, hvilke commits i et push der tæller.
+- **Kun et varsel:** en rød main stopper hverken Vercel eller en merge. Påkrævede checks er stadig udskudt (#397 C4).
+- **Prisen:** gratis, så længe repoet er offentligt. Gøres det privat, skal denne kørsel genbesøges først. Kravet fra september om at spare minutter
+  er dermed ikke længere grunden til PR-reglerne (R39-35).
+
 ## BESLUTTET: importen finder bogens børneklausul ved at se, hvilken klausul der omslutter henvisningen (7b, blokken `import-maaling`, 2026-12-23)
 
 Målekørslen på en prod-kopi viste, at importen ikke kunne oprette en eneste familie med børn, og at én kontrol var for langsom. Testene var grønne, fordi fixturen gav

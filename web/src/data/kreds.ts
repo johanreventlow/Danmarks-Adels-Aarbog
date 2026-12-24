@@ -14,8 +14,8 @@ import type { AppModel, FamilieModel, RawLineageContext, RawLineageScheme, RawLi
 type Id = number | string;
 type Fakta = { id: Id; subjekt_id: Id };
 type Konklusion = { target_id: Id; valgt_assertion_id: Id | null; status?: string | null };
-type Evidens<P> = { fakta: Fakta[]; konklusioner: Konklusion[]; paastande: P[] };
-type Tekst = { id: Id; vaerdi_tekst: string | null };
+export type Evidens<P> = { fakta: Fakta[]; konklusioner: Konklusion[]; paastande: P[] };
+export type Tekst = { id: Id; vaerdi_tekst: string | null };
 
 const VERSION = 1;
 
@@ -57,6 +57,15 @@ export function navneramme(kreds: KredsModel, id: string): Navneramme | null {
 export type KredsGrund = 'ukendt-funktion' | 'ukendt-version' | 'over-loft' | 'afvist-gruppe' | 'fejl';
 export type KredsSvar = { kreds: KredsModel } | { findesIkke: true } | { brugFuld: true; grund: KredsGrund };
 
+// Det, svaret om kredsen og svaret om hele slægten (slaegtSamlet.ts) har til fælles, i den form modellens bygger tager.
+export const evidensRaekker = (svar: Pick<KredsRaekker, 'samme_som' | 'postmarkeringer' | 'adelsnavne' | 'skilsmisser' | 'foedenavne'>) => ({
+  sammeSom: svar.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })),
+  postRows: svar.postmarkeringer,
+  adelsnavne: byggLinjeAdelsnavne(svar.adelsnavne.fakta, svar.adelsnavne.konklusioner, svar.adelsnavne.paastande),
+  skilsmisser: byggSkilsmisser(svar.skilsmisser.fakta, svar.skilsmisser.konklusioner, svar.skilsmisser.paastande),
+  foedenavne: byggFoedenavne(svar.foedenavne.fakta, svar.foedenavne.konklusioner, svar.foedenavne.paastande),
+});
+
 // Svarets rækker i den form, modellens bygger tager; samme felter som loadModel giver den.
 export const modelRaekker = (svar: Omit<KredsRaekker, 'version' | 'person_id'>): ModelRaekker => ({
   persons: svar.personer,
@@ -68,11 +77,7 @@ export const modelRaekker = (svar: Omit<KredsRaekker, 'version' | 'person_id'>):
   schemeEntries: svar.skemaindgange,
   schemeMappings: svar.skemalinjer,
   sources: svar.kilder,
-  sammeSom: svar.samme_som.map((k) => ({ alias: String(k.alias), canonical: String(k.canonical) })),
-  postRows: svar.postmarkeringer,
-  adelsnavne: byggLinjeAdelsnavne(svar.adelsnavne.fakta, svar.adelsnavne.konklusioner, svar.adelsnavne.paastande),
-  skilsmisser: byggSkilsmisser(svar.skilsmisser.fakta, svar.skilsmisser.konklusioner, svar.skilsmisser.paastande),
-  foedenavne: byggFoedenavne(svar.foedenavne.fakta, svar.foedenavne.konklusioner, svar.foedenavne.paastande),
+  ...evidensRaekker(svar),
   foraeldreUkendt: null, // kun stamtræet bruger den
 });
 
