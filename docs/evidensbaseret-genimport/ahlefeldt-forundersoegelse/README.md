@@ -12,9 +12,9 @@ kontrolleret og delt op i poster, og mulige nulevende er fundet. Sammenligningen
 | Linjer i den samlede tekst | 9.373 |
 | Poster / linjer i stamtavlen / flokke | 1.380 / 15 / 336 |
 | Linjer, opdelingen ikke kan placere | 0 |
-| Flokke uden forælder, henvisninger uden flok | 0 og 0, efter 14 rettede trykfejl i bogen |
-| Mulige nulevende slægtsmedlemmer | 59 |
-| Mulige nulevende ægtefæller | 3, reelt 1 |
+| Flokke uden forælder, henvisninger uden flok | 0 og 0, efter 14 rettelser af bogens henvisninger |
+| Mulige nulevende slægtsmedlemmer | 60 |
+| Mulige nulevende ægtefæller | 3 |
 
 **Tekst.** De to modeller var reelt uenige på 46-47 linjer, og på 27 steder afveg et ciffer fra tekstlaget. 436 linjer blev valgt ud, og 320 af dem er
 set på scanningen; resten fulgte en klar regel. Én læsning er stadig usikker: et årstal på PDF 603 (1655, måske 1635). 72 tilfældige linjer, som
@@ -24,11 +24,11 @@ ikke af et menneske. Bogens egne trykfejl er bevaret i teksten.
 **Årstal.** Fødsel, død, vielse og forældre er regnet efter for umulige rækkefølger. Tre steder, der ser forkerte ud (PDF 547, 564 og 567), er set på
 scanningen og står sådan i bogen. De øvrige udslag kommer mest af ægtefællers andre ægteskaber.
 
-**Opdeling.** `segment_flok.py --form 1929` med to låste filer uden navne: `rettelser-daa-1929-ahlefeldt.json` (trykfejl i henvisninger) og
+**Opdeling.** `segment_flok.py --form fortloebende` med to låste filer uden navne: `rettelser-daa-1929-ahlefeldt.json` (trykfejl i henvisninger) og
 `facit-daa-1929-ahlefeldt.json`. Standardformen er uændret; Bardenfleths tre facit består.
 
 ```
-python3 .claude/skills/daa-extract/scripts/segment_flok.py work_1929_ahlefeldt/verificeret-samlet.txt --form 1929 \
+python3 .claude/skills/daa-extract/scripts/segment_flok.py work_1929_ahlefeldt/verificeret-samlet.txt --form fortloebende \
   --rettelser .claude/skills/daa-extract/references/segment-profiles/rettelser-daa-1929-ahlefeldt.json \
   --facit .claude/skills/daa-extract/references/segment-profiles/facit-daa-1929-ahlefeldt.json
 ```
@@ -42,13 +42,22 @@ python3 .claude/skills/daa-extract/scripts/segment_flok.py work_1929_ahlefeldt/v
 | Linje XV | 211 | 203 |
 | Hele stamtavlen | 1.405 | 1.366 (1.380 minus 14 stamfædre, der står to steder) |
 
-De 8 i linje XV og 31 i resten er ikke forklaret. Der er ikke fundet en tabt post: antallet af nummererede begyndelser er sammenlignet med tekstlaget side
-for side, de ni sider med flere numre i tekstlaget er set efter (alle var almindelig tekst), og numrene i flokkene er uden huller. Bogen kan have talt
-anderledes, fx personer nævnt uden egen post. Tre dublerede numre er trykfejl i bogen.
+Bogen opgiver også antal nulevende i 1929. Det er en stærkere kontrol, for den viser, om en levende person er overset:
 
-**Mulige nulevende.** 58 er født efter 1906 uden kendt død, og én har intet fødselsår, men en søskende født 1908. De fordeler sig med 2 i linje IV,
-27 i XIII og 30 i XV. Tre ægtefæller blev viet 1923-27 uden fødselsår i bogen; to af dem var kaptajner og er næppe født efter 1906. Alle 62 regnes
-for levende og går ikke gennem faktaudtræk. Listen ligger kun lokalt (`mulige-nulevende.md`).
+| Nulevende i 1929 | Bogen | Opdelingen |
+|---|---|---|
+| Linje IV | 9 | 9 |
+| Linje XIII | 90 | 91 |
+| Linje XV | 84 | 85 |
+
+Ingen linje har færre nulevende end bogen. De 8, der mangler i linje XV, er derfor efter alt at dømme døde før 1929 og påvirker ikke listen over mulige
+nulevende. Hvem de er, og hvorfor resten af stamtavlen er 31 under bogens tal, er ikke forklaret. Der er ikke fundet en tabt post: antallet af
+nummererede begyndelser er sammenlignet med tekstlaget side for side, de ni sider med flere numre i tekstlaget er set efter (alle var almindelig tekst), og
+numrene i flokkene er uden huller. Bogen kan have talt anderledes. Tre dublerede numre er trykfejl i bogen.
+
+**Mulige nulevende.** 60 slægtsmedlemmer: 59 med egen post og én, som bogen kun nævner i en henvisning til en flok, der ikke er trykt. Dertil 3
+ægtefæller uden fødselsår i bogen. Alle 63 regnes for levende og går ikke gennem faktaudtræk; henvisningen til den utrykte flok skal holdes ude af
+udtrækket af forælderens post. Listen ligger kun lokalt (`mulige-nulevende.md`).
 
 De øvrige 209 poster uden eget fødsels- eller dødsår er alle født senest 1850 efter årstal i posten eller hos forældre og børn.
 
@@ -57,9 +66,9 @@ De øvrige 209 poster uden eget fødsels- eller dødsår er alle født senest 18
 Filen findes ikke i `Årbøger/`, så indholdet er ikke sammenlignet. Det, 1929 i sig selv ikke kan give, er:
 
 - alle født efter 1929, og alt om de 183, bogen regner for nulevende i 1929 (senere vielser, børn og død);
-- en dødsdato for de 62 mulige nulevende. Uden en nyere udgave forbliver de skjult for læserne.
+- en dødsdato for de 63 mulige nulevende. Uden en nyere udgave forbliver de skjult for læserne.
 
-**Foreløbig anbefaling:** brug 1929 som grundlag for den ældre slægt. Den er læst og går op, og hver udgave er sin egen kilde, så 1982-84 kan lægges
+**Foreløbig anbefaling:** brug 1929 som grundlag for den ældre slægt. Den er læst, to af de tre hovedlinjer går op med bogens tal, og hver udgave er sin egen kilde, så 1982-84 kan lægges
 til bagefter uden at lave 1929 om. Vent med at vælge 1982-84 til eller fra, til filen er set; det afgørende er, om den har hele stamtavlen eller kun de
 nyere led.
 
@@ -113,7 +122,7 @@ hver for sig; uenigheder og tvivl er afgjort af Claude mod scanningen i fuld opl
 
 Ens: slægtled, flokke med romertal, numre, der starter forfra i hver flok, henvisningen til børnenes slægtled og flok sidst i posten, spatierede navne og kursivt kaldenavn.
 
-Anderledes, og dækket af den valgfrie form `1929` i `segment_flok.py` (de to vielsespunkter og stamfædrene er ikke løst):
+Anderledes, og dækket af den valgfrie form `fortloebende` i `segment_flok.py` (de to vielsespunkter og stamfædrene er ikke løst):
 
 - En titel kan stå mellem nummer og navn (»2. Hr. «, »1. Greve «, »4. Comtesse «). Standardformen genkendte derfor kun 22 af 35 poster på fire
   prøvesider.
@@ -131,20 +140,20 @@ grove og kommer fra det urettede tekstlag, undtagen nr. 1, 2, 6 og 7, som er må
 
 | # | Forhold i 1929 | Omfang | Art |
 |---|---|---|---|
-| 1 | Ægtefæller, der kan leve i dag; specen kan kun oprette slægtsmedlemmer som levende | 3, reelt 1 | Afgørelse |
+| 1 | Ægtefæller, der kan leve i dag; specen kan kun oprette slægtsmedlemmer som levende | 3 | Afgørelse |
 | 2 | En linjes stamfader står som kort henvisningspost i en ældre linje og med fuld post i sin egen; børnene hører til den fulde | 14 par | Afgørelse |
 | 3 | Ægteskaber inden for slægten; begge parter har en post med samme vielse | en del af ca. 78 sidehenvisninger | Afgørelse |
 | 4 | Vielser skrives `gift`, `gift 1° … 2° …`; ægtefællens andre ægteskaber kan stå uden for parentes | ca. 80 i parentes, mindst 2 udenfor | Form |
 | 5 | Dødskors uden komma, `† s. A.`, `† o.` og `(<år>—†)`, hvor korset slutter en ejerperiode og ikke er en dødsdato | ca. 12, 36 og 8 | Form |
 | 6 | Personer uden eget fødsels- eller dødsår; dødsreglens version 2 dækker dem ikke | 210; de 209 er født senest 1850 efter familiens årstal | Afgørelse |
-| 7 | Børnehenvisninger uden slægtled eller i løbende tekst | Løst i form 1929 | Form |
+| 7 | Børnehenvisninger uden slægtled eller i løbende tekst | Løst i formen `fortloebende` | Form |
 | 8 | Overskriften over hver flok nævner forældrene | ca. 62 nævner også ægteskabets nummer | Dækket af specens D5 |
 
 Punkt 6 er det tungeste: en regel ud fra flokkens eller forældrenes år kan gøre en levende person synlig, hvis den tager fejl, og skal vurderes særskilt.
 
 ## Spørgsmål, der kan ende hos projektejeren
 
-- **Mulige nulevende:** én samlet liste med 59 slægtsmedlemmer og 3 ægtefæller. Uden svar regnes de for levende.
+- **Mulige nulevende:** én samlet liste med 60 slægtsmedlemmer og 3 ægtefæller. Uden svar regnes de for levende.
 - **Poster uden eget årstal om fødsel eller død:** 210. Familiens årstal viser, at 209 er født senest 1850. En regel om det skal
   vurderes særskilt (mangel 6).
 - **Stamfædre, der står to steder (14):** én fælles regel, »én person efter bogens henvisning«.

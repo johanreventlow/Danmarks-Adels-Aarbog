@@ -11,7 +11,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   Andre sider i 1929 og andre udgaver kræver hver deres beslutning.
 - **Undtagelse fra invariant 8,** med samme begrundelse som for 1948: en trykt, offentliggjort udgave, og kun dette sideinterval. Læserne er
   Claude; teksten må ikke sendes til andre leverandører, heller ikke i reviews.
-- **Trinvis:** først omfang og en prøve på ca. 5 sider. Resten læses først efter projektejerens ja til skønnet.
+- **Trinvis:** først omfang og en prøve på ca. 5 sider. Resten læses først efter projektejerens ja til skønnet. Jaet kom 24/12, og hele intervallet er
+  læst ([resultat](evidensbaseret-genimport/ahlefeldt-forundersoegelse/README.md)).
+- **Opdelingen er en valgfri form i det fælles værktøj** (`segment_flok.py --form fortloebende`), opkaldt efter opsætningen og ikke efter udgaven.
+  Standardformen er uændret. Kun facit- og rettelsesfilen er udgavebundne, som for 1948.
 - **Personer uden kendt død, der kan leve i dag, går ikke gennem faktaudtræk.**
 - **Håndhævelse:** `MODEL_TILLADTE_SIDER` i `ocr_forbered.py` (sha256 + sideinterval, fail-closed).
 - **Rammer:** ingen DDL, profilregistrering eller import. Roadmapets aktive mål (7b) er uændret, og Bardenfleth er stadig næste slægt.
