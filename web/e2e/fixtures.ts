@@ -1,7 +1,7 @@
 import type { HistorikSaet } from '../../packages/core/src/fortrydelse';
 import type { Page, Route } from '@playwright/test';
 import { kredsSvar, personRaekke as kredsPerson, raekker, type Raekker } from '../src/test/kredsSvar';
-import { slaegtSvar } from '../src/test/slaegtSvar';
+import { slaegtSvar } from '@daa/core/test/slaegtSvar';
 
 // Minimal, selvstændig testdatasæt til e2e-røgtesten (task 11). Stort nok til at
 // buildFeedOrder producerer et rigt sæt kort (portrætter, citater, gods, forbundet, våben)

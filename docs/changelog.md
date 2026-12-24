@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-24 — Mobilappen henter hele slægten i to kald (#622 trin 4, del C, mobil)
+
+- Appen bruger de samme to kald som hjemmesiden, og aflæsningen er fælles (`@daa/core`). Den viser det samme som før.
+- Kildehenvisninger og forsidens datoer hentes samtidig i stedet for på stribe. I alt er slægten klar efter 3,0 s mod 4,2 s og 75 kald mod 98 (målt som
+  gæst fra en computer; telefonens egen regnetid er ikke med).
+- Fødenavne, adelsnavne, skilsmisser og henvisninger kommer nu sammen med slægten. Fejler hentningen, viser appen den lokale kopi eller »Prøv igen«
+  i stedet for en slægt, der mangler dem.
+- Kan databasen ikke længere svare en gammel udgave af appen, slettes den lokale kopi, og appen skriver »Appen skal opdateres«. Ellers kunne en
+  person, der siden er blevet skjult, blive stående i kopien i op til 30 dage.
+
 ## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
 
 Lister på over 1.000 rækker hentes i sider. 16 opslag på hjemmesiden og ét på telefonen havde ingen entydig rækkefølge, så en række kunne mangle

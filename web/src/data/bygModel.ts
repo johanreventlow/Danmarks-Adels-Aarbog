@@ -4,7 +4,8 @@
 import {
   boernIder, buildGenCoords, buildModel, buildParentsUnknown, byggBogNr, byggFamilier, byggPostMarkeringer, collapseSameAs, EMPTY_GEO, fmtVisningsAar,
   kanoniskeFoedenavne, livsdatoFelter, personVisningsnavn, slaegtsrodensNavn,
-  type CollapseResult, type LinjeAdelsnavne, type QuarantineNote, type RawPostMarkering, type Skilsmisser,
+  type CollapseResult, type ForaeldreUkendtRaekker, type LinjeAdelsnavne, type QuarantineNote, type RawPostMarkering, type Skilsmisser,
+  type SlaegtMedlemRaekke, type SlaegtPersonRaekke,
 } from '@daa/core';
 import { buildLineage, stamtavleSkemaOpslag } from './lineage';
 import { buildSources } from './sources';
@@ -13,17 +14,9 @@ import { byggUdgaveModel } from './udgaver';
 import { byggErStamtavle } from './stamtavleKilder';
 import { normalizeKoen, type AppPerson, type Db, type Model, type RawExtId, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage, type RawSource, type SameAsEdge } from './types';
 
-export type ModelPersonRaekke = {
-  id: number | string; visning_navn: string | null; visning_fuldt_navn: string | null; visning_foedt: string | null;
-  visning_doed: string | null; visning_floruit?: string | null; visning_titel: string | null; koen: string | null; privat: boolean | null; levende?: boolean | null;
-};
-export type ModelMedlemRaekke = { family_id: number | string; person_id: number | string; rolle: string | null; ordinal: number | null; konfidens: string | null };
-export type ForaeldreUkendtRaekker = {
-  facts: Parameters<typeof buildParentsUnknown>[0];
-  conclusions: Parameters<typeof buildParentsUnknown>[1];
-  assertions: Parameters<typeof buildParentsUnknown>[2];
-  citations: Parameters<typeof buildParentsUnknown>[3];
-};
+export type ModelPersonRaekke = SlaegtPersonRaekke;
+export type ModelMedlemRaekke = SlaegtMedlemRaekke;
+export type { ForaeldreUkendtRaekker };
 
 // Rækkefølgen i listerne betyder noget: flere trin lader den første vinde. Den er databasens (se loadModel og public_person_kreds).
 export type ModelRaekker = {

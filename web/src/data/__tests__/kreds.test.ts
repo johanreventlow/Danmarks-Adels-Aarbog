@@ -2,7 +2,7 @@
 // At siden selv bliver ens, prøves i components/__tests__/PersonSide.kreds.test.tsx.
 import { personensAdelsnavn, soeg } from '@daa/core';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Raekke } from '../../test/attrapBase';
+import type { Raekke } from '@daa/core/test/attrapBase';
 import { personMemberIds } from '../personMembers';
 import type { AppModel, FamilieModel } from '../types';
 import type { Sb } from '../forside/kilder';

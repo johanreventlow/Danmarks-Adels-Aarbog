@@ -1,7 +1,7 @@
 // Vises, når Aarbogen hverken kunne hentes eller findes som lokal kopi på telefonen (#820, R38-15).
 import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { supabaseEnabled } from '../lib/supabase';
-import { useStore } from '../store/useStore';
+import { SKAL_OPDATERES, useStore } from '../store/useStore';
 import { Colors, Space } from '../theme/tokens';
 import { Body, BtnLabel, Mono, Serif } from './Typography';
 
@@ -30,13 +30,14 @@ export function ProevIgen() {
 
 export function HentFejl() {
   const error = useStore((s) => s.error);
+  const forGammel = error === SKAL_OPDATERES;
   return (
     <ScrollView style={styles.flade} contentContainerStyle={styles.indhold}>
       <Serif accessibilityRole="header" accessibilityLiveRegion="polite" size={22} style={styles.midt}>{HENTFEJL_TITEL}</Serif>
-      <Body style={styles.midt}>{supabaseEnabled ? HENTFEJL_TEKST : UDEN_OPSAETNING}</Body>
+      <Body style={styles.midt}>{!supabaseEnabled ? UDEN_OPSAETNING : forGammel ? SKAL_OPDATERES : HENTFEJL_TEKST}</Body>
       <ProevIgen />
       {/* Et Release-build har ingen konsol: uden fejlteksten kan årsagen ikke ses. */}
-      {error ? <Mono size={11} color={Colors.inkMuted} style={styles.midt}>{error}</Mono> : null}
+      {error && !forGammel ? <Mono size={11} color={Colors.inkMuted} style={styles.midt}>{error}</Mono> : null}
     </ScrollView>
   );
 }
