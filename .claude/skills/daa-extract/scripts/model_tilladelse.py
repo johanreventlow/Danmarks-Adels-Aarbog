@@ -32,9 +32,10 @@ SCHEMA = "model-positivliste-1.0"
 _EGNE_GRUNDE = frozenset({"doed_i_bogen", "foedt_senest_graense", "aeldre_led", "slaegtstekst"})
 _IKKE_DOED = frozenset({"mulig_nulevende", "doedskors_skal_ses"})
 _VIELSESORD = re.compile(r"(?<!\w)(?:gift\b|viet\b|g\.)", re.I)
-#: Fødselsår i postform (»f. i Testby 3 Maj 1931«) og i prosa (»født 1931«).
-#: Bevidst løs: det første årstal efter markøren tæller, også efter komma eller parentes, indtil semikolon eller dødskors.
-_FOEDT = re.compile(r"(?<!\w)(?:f\.|[Ff]ødt)[^†;]*?(?<!\d)([12]\d{3})(?!\d)")
+#: Fødselsår i postform (»f. i Testby 3 Maj 1931«) og i prosa (»født 1931«).  Står året ikke lige efter markøren, tæller
+#: alle årstal indtil semikolon eller dødskors: så er det ikke til at vide, hvilket der er fødslen.
+_FOEDT = re.compile(r"(?<!\w)(?:f\.|[Ff]ødt)([^†;]*)")
+_LIGE_EFTER = re.compile(r"[^,()]*?(?<!\d)([12]\d{3})(?!\d)")
 _AAR = re.compile(r"(?<!\d)([12]\d{3})(?!\d)")
 _DATO = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -71,6 +72,14 @@ def _parenteser(tekst: str) -> list[str]:
     return [*ud, tekst[start:]] if dybde else ud
 
 
+def _foedselsaar(tekst: str) -> list[int]:
+    ud = []
+    for m in _FOEDT.finditer(tekst):
+        lige = _LIGE_EFTER.match(m[1])
+        ud += [int(lige[1])] if lige else map(int, _AAR.findall(m[1]))
+    return ud
+
+
 def andre_i_teksten(tekst: str, vielser: list[dict] | None = None) -> list[str]:
     """Grunde til, at teksten kan nævne en anden, der lever i dag.  Hovedpersonens egen status afgøres for sig."""
     aar = [int(a) for a in _AAR.findall(tekst)]
@@ -86,28 +95,35 @@ def andre_i_teksten(tekst: str, vielser: list[dict] | None = None) -> list[str]:
         grunde.append("parentes_uafsluttet")
     if any(v["status"] in _IKKE_DOED for v in vielser):
         grunde.append("aegtefaelle_ikke_doed")
-    if any(int(m.group(1)) > FOEDT_GRAENSE for m in _FOEDT.finditer(tekst)):
+    if any(a > FOEDT_GRAENSE for a in _foedselsaar(tekst)):
         grunde.append("foedt_efter_graensen")
     if any(_VIELSESORD.search(p) and any(int(a) > vielser_klassisk.VOKSEN_GRAENSE for a in _AAR.findall(p)) for p in _parenteser(tekst)):
         grunde.append("vielse_efter_1920_i_parentes")
     return grunde
 
 
-def byg_liste(poster: list[dict], afgjort_doede: set[str], afgjorte_andre: set[str], *, kilde: str) -> dict:
-    """`poster`: `record_key`, `tekst`, `status` og `andre`.  `mulig_nulevende` udelukkes uanset enhver afgørelse."""
+def _afgjort(afgoerelser: dict, p: dict, grunde: list[str]) -> bool:
+    """Gælder afgørelsen netop denne tekst og netop disse grunde?  En ny tvivl er ikke afgjort af et gammelt ja."""
+    a = afgoerelser.get(p["record_key"])
+    return a is not None and a["tekst_sha256"] == _sha(p["tekst"]) and sorted(a["grunde"]) == sorted(grunde)
+
+
+def byg_liste(poster: list[dict], afgoerelser: dict[str, dict], *, kilde: str) -> dict:
+    """`poster`: `record_key`, `tekst`, `status` og `andre` (grunde til tvivl).  `afgoerelser`: `{record_key: {"tekst_sha256",
+    "grunde"}}`; for en post uden eget årstal er `uden_eget_aarstal` en af grundene.  `mulig_nulevende` udelukkes altid."""
     if len({p["record_key"] for p in poster}) != len(poster):
         raise TilladelseFejl("MODEL_NOEGLE_DUBLET")
     tilladte, udelukkede, tvivl = [], [], 0
     for p in sorted(poster, key=lambda p: p["record_key"]):
-        noegle, raekke = p["record_key"], {"record_key": p["record_key"], "tekst_sha256": _sha(p["tekst"])}
+        raekke = {"record_key": p["record_key"], "tekst_sha256": _sha(p["tekst"])}
         if p["status"] in _EGNE_GRUNDE:
             grundlag = p["status"]
-        elif p["status"] == "uden_eget_aarstal" and noegle in afgjort_doede:
+        elif p["status"] == "uden_eget_aarstal" and _afgjort(afgoerelser, p, ["uden_eget_aarstal", *p["andre"]]):
             grundlag = "projektejer"
         else:
             udelukkede.append(raekke)
             continue
-        if p["andre"] and noegle not in afgjorte_andre:
+        if grundlag != "projektejer" and p["andre"] and not _afgjort(afgoerelser, p, p["andre"]):
             tvivl += 1
         tilladte.append({**raekke, "grundlag": grundlag})
     if tvivl:
@@ -187,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--indledning", type=Path)
     ap.add_argument("--segment-facit", type=Path, help="opdelingens låste rapport (segment_flok.py --facit)")
     ap.add_argument("--afgoerelser", type=Path, required=True,
-                    help='{"afgjort_doede": [adresse], "afgjorte_andre": [adresse]} (kun lokalt)')
+                    help='{adresse: {"tekst_sha256": …, "grunde": […]}} (kun lokalt)')
     ap.add_argument("--ud", type=Path, required=True)
     a = ap.parse_args(argv)
     try:
@@ -196,11 +212,11 @@ def main(argv: list[str] | None = None) -> int:
                                   segment_facit=json.loads(a.segment_facit.read_text(encoding="utf-8")) if a.segment_facit else None)
         afg = json.loads(a.afgoerelser.read_text(encoding="utf-8"))
         noegle = {p["adresse"]: p["record_key"] for p in poster}
-        if not {*afg["afgjort_doede"], *afg["afgjorte_andre"]} <= noegle.keys():
+        if not afg.keys() <= noegle.keys():
             raise TilladelseFejl("MODEL_AFGOERELSE_UKENDT_POST")
         grunde = Counter(g for p in poster for g in p["andre"] if p["status"] != "mulig_nulevende")
         print(json.dumps({"andre_i_teksten": dict(sorted(grunde.items()))}), file=sys.stderr)
-        liste = byg_liste(poster, {noegle[x] for x in afg["afgjort_doede"]}, {noegle[x] for x in afg["afgjorte_andre"]}, kilde=a.kilde)
+        liste = byg_liste(poster, {noegle[x]: v for x, v in afg.items()}, kilde=a.kilde)
     except (TilladelseFejl, flok_s1.FlokS1Fejl) as fejl:
         print(str(fejl), file=sys.stderr)
         return 1

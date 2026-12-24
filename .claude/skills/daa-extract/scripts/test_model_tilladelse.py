@@ -20,11 +20,17 @@ POSTER = [{"record_key": "PX-A.1.0-1", "tekst": "Ole Prøve † 1650.", "status"
           {"record_key": "PX-A.1.0-4", "tekst": "Ib Prøve, f. 1920.", "status": "mulig_nulevende", "andre": []},
           {"record_key": "PX-I.1.0-U", "tekst": "Ane Prøve (1300).", "status": "aeldre_led", "andre": []},
           {"record_key": "slaegt-tekst:px", "tekst": "Om slægten.", "status": "slaegtstekst", "andre": []}]
-DOEDE = {"PX-A.1.0-3"}
 
 
-def lav(poster=POSTER, doede=DOEDE, andre=frozenset()):
-    return mt.byg_liste(poster, set(doede), set(andre), kilde=KILDE)
+def ja(noegle, *grunde, poster=POSTER):
+    return {noegle: {"tekst_sha256": mt._sha(next(p["tekst"] for p in poster if p["record_key"] == noegle)), "grunde": list(grunde)}}
+
+
+DOED = ja("PX-A.1.0-3", "uden_eget_aarstal")
+
+
+def lav(poster=POSTER, afg=DOED):
+    return mt.byg_liste(poster, afg, kilde=KILDE)
 
 
 def lev(liste, **over):
@@ -54,11 +60,11 @@ def test_listen_og_grundlag():
 
 
 def test_mulig_nulevende_udelukkes_altid():
-    assert "PX-A.1.0-4" in {u["record_key"] for u in lav(doede=DOEDE | {"PX-A.1.0-4"}, andre={"PX-A.1.0-4"})["udelukkede"]}
+    assert "PX-A.1.0-4" in {u["record_key"] for u in lav(afg={**DOED, **ja("PX-A.1.0-4"), })["udelukkede"]}
 
 
 def test_uden_aarstal_kraever_projektejeren():
-    assert "PX-A.1.0-3" in {u["record_key"] for u in lav(doede=())["udelukkede"]}
+    assert "PX-A.1.0-3" in {u["record_key"] for u in lav(afg={})["udelukkede"]}
 
 
 def test_ukendt_livsstatus_udelukkes():
@@ -68,7 +74,17 @@ def test_ukendt_livsstatus_udelukkes():
 def test_post_om_andre_der_kan_leve_stopper_til_den_er_afgjort():
     poster = [{**POSTER[0], "andre": ["aegtefaelle_ikke_doed"]}, *POSTER[1:]]
     assert kode(lav, poster) == "MODEL_POST_SKAL_AFGOERES"
-    assert "PX-A.1.0-1" in {t["record_key"] for t in lav(poster, andre={"PX-A.1.0-1"})["tilladte"]}
+    assert "PX-A.1.0-1" in {t["record_key"] for t in lav(poster, {**DOED, **ja("PX-A.1.0-1", "aegtefaelle_ikke_doed")})["tilladte"]}
+
+
+def test_afgoerelse_gaelder_kun_teksten_og_grundene():
+    poster = [{**POSTER[0], "andre": ["kun_doedskors", "foedt_efter_graensen"]}, *POSTER[1:]]
+    assert kode(lav, poster, {**DOED, **ja("PX-A.1.0-1", "foedt_efter_graensen")}) == "MODEL_POST_SKAL_AFGOERES"
+    fuldt = {**DOED, **ja("PX-A.1.0-1", "foedt_efter_graensen", "kun_doedskors")}
+    assert lav(poster, fuldt)
+    assert kode(lav, [{**poster[0], "tekst": "Ole Prøve † 1651."}, *POSTER[1:]], fuldt) == "MODEL_POST_SKAL_AFGOERES"
+    uden = [*POSTER[:2], {**POSTER[2], "andre": ["aegtefaelle_ikke_doed"]}, *POSTER[3:]]
+    assert "PX-A.1.0-3" in {u["record_key"] for u in lav(uden)["udelukkede"]}      # »død« dækker ikke ægtefællen
 
 
 @pytest.mark.parametrize("tekst, grunde", [
@@ -79,6 +95,8 @@ def test_post_om_andre_der_kan_leve_stopper_til_den_er_afgjort():
     ("Ole Prøve, f. 1870 † 1945; Børn hos Ib, f. i Testby, 1931.", ["foedt_efter_graensen"]),      # over komma
     ("Ole Prøve, f. 1870 † 1945; Børn hos Ib, f.3/5 1931.", ["foedt_efter_graensen"]),            # uden mellemrum
     ("Ole Prøve, f. 1870 † 1945; Børn hos Ib (Prøve), f. (Testby) 1931.", ["foedt_efter_graensen"]),
+    ("Ole Prøve, f. 1870 † 1945; Børn hos Ib, f. (jf. 1850) 1931.", ["foedt_efter_graensen"]),    # et tidligere år foran
+    ("Ole Prøve, f. 1870 i Testby, 1910 Kaptajn † 1945.", []),                                    # året lige efter »f.« afgør
     ("Ole Prøve, f. 1870 † 1945; g. 1900 m. Eva Digt, f. 1875 † 1946 (se S. 4.", ["parentes_uafsluttet"]),
     ("Ole Prøve, f. 1912 † 1918.", ["foedt_efter_graensen"]),
     ("Ole Prøve til Testgaard, levede 1543; g. m. Eva Digt.", []),            # hele posten er for gammel
@@ -136,7 +154,7 @@ def test_kommandolinjen(tmp_path, capsys):
     kilde.write_text(TEKST, encoding="utf-8")
     facit = tmp_path / "f.json"
     facit.write_text(json.dumps(segment_flok.segmenter(TEKST)["rapport"]), encoding="utf-8")
-    afg.write_text(json.dumps({"afgjort_doede": [], "afgjorte_andre": []}), encoding="utf-8")
+    afg.write_text("{}", encoding="utf-8")
     arg = [str(kilde), "--slaegtskode", "PX", "--slug", "px", "--kilde", KILDE, "--segment-facit", str(facit), "--afgoerelser", str(afg), "--ud", str(ud)]
     assert mt.main(arg) == 0
     vist = capsys.readouterr()
