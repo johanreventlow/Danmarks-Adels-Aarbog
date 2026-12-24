@@ -586,15 +586,20 @@ Hele importen køres med ét script, både på en kopi og i prod: `tools/7b-impo
 kopiprøven (`forventet.json`) og spørger om et ja før hver skrivning. **Kun projektejeren kører det mod prod.** Et ja kan kun skrives i et terminalvindue; der er ingen anden vej.
 Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat. Linjerne på skærmen er kun koder og antal og må gerne vises.
 
+**To dele med hver sit ja.** Projektejeren giver ja til hver del for sig:
+
+- **Del 1, »skrevet, men skjult« (trin 1-14).** Alt skrives, men læserne kan ikke se personerne, familiernes medlemmer eller biografierne. Kun de tre slægters navne kan ses (B62).
+- **Del 2, »udgivelse« (trin 15-18).** Først når projektejeren har set de nye personer i Redaktionen og sagt ja igen.
+
 **Før du begynder**
 
-1. PR'en er merget, og projektejeren har sagt udtrykkeligt ja til importstarten (8.4, punkt 1).
+1. PR'en er merget, og projektejeren har sagt udtrykkeligt ja til importstarten, del 1 (8.4, punkt 1).
 2. Koordinatoren sætter de to vagter til `True` i en særskilt ændring, som projektejeren har sagt ja til. De står i `.claude/skills/daa-extract/scripts/run_import_chain.py`, linje 1247
-   (`TILLAEG_UNDERSTOETTET`) og 1248 (`GATE_REGISTRERING_UNDERSTOETTET`). Står en af dem på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`. Efter importen sættes de tilbage til `False`.
+   (`TILLAEG_UNDERSTOETTET`) og 1248 (`GATE_REGISTRERING_UNDERSTOETTET`). Står en af dem på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`; kun `skjul` og `fortryd` er altid åbne. Efter del 2 sættes de tilbage til `False`.
 3. Du står i et rent checkout af netop det commit, og `npm ci` er kørt. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først.
-4. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, før trin 14 er grønt. Sæt strøm til computeren, og lad låget stå åbent.
+4. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, mens trin 3-14 kører. Mellem de to dele må der gerne arbejdes i Redaktionen, men ikke på de nye personer. Sæt strøm til computeren, og lad låget stå åbent.
 
-**Trinnene.** Kør ét ad gangen, og gå kun videre, når linjen i højre kolonne står der.
+**Del 1: skrevet, men skjult.** Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står der.
 
 ```sh
 imp() { caffeinate -i /usr/bin/python3 tools/7b-importstart/importstart.py "$@"; }      # én gang i det vindue, du bruger
@@ -623,7 +628,22 @@ imp prod klargoer --rendition $K/rendition-kald/rendition.txt --slaegt-tekster $
   --ark $R/work/7b-ark-v3 --svar $R/work/7b-svar-v3-forslag/svar-godkendt.json --svar $R/work/7b-svar-v3-forslag/variant-a-ingen-af-dem.json
 ```
 
-Før hver skrivning står en linje `NÆSTE <kædetrin>: <hvad> <antal>`, og scriptet spørger. Antallene er allerede sammenlignet med kopiprøven; passer de ikke, bliver der ikke spurgt. Skriv `ja`
+**Imellem delene: gennemsyn.** Projektejeren ser de nye personer i Redaktionen; de er mærket som ikke udgivet. **Ret intet på dem:** en rettelse lukker for fortrydelsen for altid. Skriv det, der skal
+rettes, ned, og ret det efter udgivelsen. Koordinatoren leverer en liste med postnumre; den ligger ikke i git.
+
+**Del 2: udgivelse.** Kræver projektejerens andet ja.
+
+| Trin | Kommando | Skal slutte med | Læserne ser derefter |
+|---|---|---|---|
+| 15. Ny backup | `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --backup` | `OK backup` | |
+| 16. Status, læser kun | `imp prod --status` | `STATUS import skrevet`, `afvigelser 0` | |
+| 17. Udgiv | `imp prod udgiv --jeg-mener-det` | `OK udgiv: importens status er publiceret; 137 personer, 92 biografier, 3 slægter` | de nye personer, familier og biografier |
+| 18. Se efter som gæst | åbn hjemmesiden uden at være logget ind, og søg efter en person fra hver af de tre slægter | personerne kan findes | |
+
+`udgiv` prøver først det hele og ruller det tilbage, spørger så om ja og kontrollerer bagefter, at netop importens personer, biografier og slægter er synlige, og at ingen er nulevende.
+Er noget galt, tager `imp prod skjul --jeg-mener-det` udgivelsen tilbage, så status bliver `skjult igen`; derefter kan der udgives igen eller fortrydes.
+
+**Sådan spørger scriptet.** Før hver skrivning står en linje `NÆSTE <kædetrin>: <hvad> <antal>`, og scriptet spørger. Antallene er allerede sammenlignet med kopiprøven; passer de ikke, bliver der ikke spurgt. Skriv `ja`
 for at fortsætte. Alt andet standser uden at skrive. Efter hvert trin vises basens antal før og efter. Der sammenlignes kun det, importen selv skriver, så det gør ikke noget, at prod har fået
 flere personer siden kopien.
 
@@ -637,10 +657,11 @@ flere personer siden kopien.
 | `BEMÆRK autorisationen … er udløbet` | Et ja gælder i 10 minutter og kun for ét kædetrin | Svar igen, når der spørges |
 | `IMPSTART_NEJ`, `IMPSTART_INGEN_TERMINAL` | Der blev ikke svaret ja ved en terminal | Intet er skrevet. Kør trinnet igen, når du vil |
 | `IMPSTART_ANTAL_AFVIGER`, `IMPSTART_IMPORTEN_BRYDER_REGEL` | Importen vil skrive eller har skrevet noget andet end i kopiprøven | Stop. Vis linjerne. Importen kan fortrydes |
+| `IMPSTART_SYNLIGHED` | Noget af importen er synligt, og noget er ikke | Stop. Kør `skjul`, og vis linjerne |
 | `IMPSTART_KORT_AABNE` | Prod har fået en person eller en oplysning, som gør et svar forældet | Stop. Projektejeren svarer på kortet, og kopiprøven gentages med det nye svar |
 | `IMPSTART_S3_INPUT`, `IMPSTART_MODELKALD` | Cachen svarer ikke til teksterne. Der er ikke sendt noget til en model | Stop, og vis linjerne |
 | `IMPSTART_KODE`, `IMPSTART_KILDER`, `IMPSTART_VAGT_LUKKET`, `IMPSTART_FORKERT_BASE`, `IMPSTART_RAEKKEFOELGE`, `IMPSTART_FOER` | Noget er ikke på plads. Intet er kørt | Følg linjen; er du i tvivl, så stop |
-| `IMPSTART_KAEDEN_STOPPET`, `IMPSTART_DELTRIN` | Kæden eller et delprogram afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`. Er koden `KAEDE_ANALYSE_FEJL` eller en tidsgrænse, så følg 8.4 punkt 3; ellers stop, og vis linjerne |
+| `IMPSTART_KAEDEN_STOPPET`, `IMPSTART_DELTRIN` | Kæden eller et delprogram afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`. Er koden `KAEDE_ANALYSE_FEJL` eller en tidsgrænse (`57014`), så kør samme trin én gang til: scriptet opdaterer databasens tal om tabellerne (`ANALYZE`) før hvert tungt opslag. Sker det igen, eller er koden en anden, så stop, og vis linjerne |
 
 **Fortrydelse: hvornår kan den bruges?**
 
@@ -649,12 +670,13 @@ flere personer siden kopien.
 | Til og med trin 8 | Ja (8.5), når importen er fortrudt | Ja |
 | Fra trin 9 | **Nej, aldrig mere.** Fejl i blokken rettes fremad | Ja |
 | Når nogen har ændret eller brugt en af importens personer (rettelse, bogmærke, note, forslag) | Nej | **Nej**, ikke før det, der peger på personen, er væk; en redaktionel ændring lukker for fortrydelsen for altid |
-| Importen er publiceret (særskilt ja, ikke en del af denne kørsel) | Nej | Kun efter at den er skjult igen, og højst 14 dage |
+| Importen er udgivet (trin 17) | Nej | Ja, i 14 dage fra første udgivelse, og kun efter `skjul`. Fristen kører videre, mens den er skjult |
 
-Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Kommandoen er:
+Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Det gælder også forældreforbindelser, som importen ikke selv kan sætte. Kommandoerne er:
 
 ```sh
 imp prod --status                       # skal vise `afvigelser 0`
+imp prod skjul --jeg-mener-det          # kun hvis importen er udgivet
 imp prod fortryd --jeg-mener-det
 ```
 
