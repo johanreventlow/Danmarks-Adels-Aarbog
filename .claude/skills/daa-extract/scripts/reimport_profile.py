@@ -42,6 +42,8 @@ PROFILE_KEYS = {
     "writer_config", "pdf_sha256", "raw_text_sha256", "segment_version",
     "expected_counts", "pdftotext_args",
 }
+#: Kun en profil for et PDF-tekstlag; en korrekturlæst OCR-tekst har `kilde_sha256` og `pages` i rendition_metadata.
+PDF_PROFILE_KEYS = {"pdf_sha256", "pdftotext_args"}
 #: Valgfri nøgle (7b L1a Task 10): navnet på segmentprofilen (segment.UDGAVE_PROFILER), hvis støjregel
 #: manifestbyggeren projicerer renditionen med. Udeladt = v1's regel, så 2018-20 v1 er uændret.
 PROFILE_OPTIONAL_KEYS = {"segment_profile"}
@@ -67,6 +69,8 @@ CLASS_PROFILE_KEYS = {
 }
 HEADER_PROFILE_OPTIONAL_KEYS = {"header_profile"}
 HEADER_PROFILE_KEYS = {"grammar", "entry_codes", "run_key"}
+#: Opdelingens form for de ældre årbøgers stamtavler (flok_s4.py); nøglerne sættes sammen med `slaegtskode`.
+FLOK_FORM = "flok"
 CLASS_PROFILES = {
     RECORD_PERSONA_PROFILE_SCHEMA_VERSION: "record_persona_create",
     HEADER_EVIDENCE_PROFILE_SCHEMA_VERSION: "header_evidence",
@@ -89,6 +93,10 @@ WRITER_CONFIG_KEYS = {
 #: `persona_key_prefix` (7b L1a Task 11): persona-nøglens prefix er udgavedata og bor i S2b-profilen; writeren afviser
 #: en profil uden det.
 WRITER_CONFIG_OPTIONAL_KEYS = {"text_form", "helpost_observation_kind", "persona_key_prefix", "doedsgraense"}
+#: Valg for en ældre udgave. Hver nøgle har én gyldig værdi, og den gamle regel vælges ved at udelade den, som i serverens
+#: validate_reimport_writer_config. Dødsregel 2 kræver dødsgrænsen og en kontrol bag oplysningerne (krydstjek eller menneske).
+WRITER_CONFIG_VALG = {"doedsregel_version": 2, "kan_leve": True, "forslag_ophav": "menneske", "uafklarede_forslag": True,
+                      "mor_af_overskrift": True}
 #: Dødsgrænsen (7b L1b Task 20d): som schema.sql validate_reimport_writer_config og person_from_persona_graense, et heltal
 #: 1000-1906 (ikke bool, ikke tekst, ikke decimaltal).
 DOEDSGRAENSE_MIN, DOEDSGRAENSE_MAX = 1000, 1906
@@ -100,6 +108,10 @@ WRITER_CONFIG_TEXT_KEYS = (
 RENDITION_METADATA_KEYS = {"edition", "pdf_sha256", "pdftotext_version"}
 #: Valgfri (7b L1a Task 10): de absolutte PDF-sider, renditionen består af (r2 er ikke sammenhængende).
 RENDITION_METADATA_OPTIONAL_KEYS = {"pages", "tekstaar_regel", "rygrad", "relation_profile"}
+#: En korrekturlæst OCR-tekst (`ocr_text`): kontrolsummen af den korrekturlæste fil og siderne, i stedet for PDF-felterne.
+#: 1939's ældre profiler har kun `edition` og er uændrede.
+OCR_METADATA_KEYS = {"edition", "kilde_sha256", "pages"}
+OCR_METADATA_OPTIONAL_KEYS = {"tekstaar_regel", "rygrad", "relation_profile"}
 #: `rygrad` (7b L1b Task 20d, kun i rygradsprofilen): klyngetærskler, relationsprofil og regelversioner. Står i
 #: rendition_metadata, fordi writer_config er et lukket nøglesæt i SQL; profile_sha256 er hashen af HELE writer_config
 #: (også rendition_metadata), så hver værdi er bundet af profil-sha'en. Tærsklerne er decimaltekst, fordi den kanoniske
@@ -244,7 +256,7 @@ def _validate_rygrad(rygrad: Any) -> None:
 def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bool = False,
                             rygrad_tilladt: bool = False, relation_profile_tilladt: bool = False) -> None:
     if not isinstance(config, dict) or not WRITER_CONFIG_KEYS <= set(config) \
-            or set(config) - WRITER_CONFIG_KEYS - WRITER_CONFIG_OPTIONAL_KEYS:
+            or set(config) - WRITER_CONFIG_KEYS - WRITER_CONFIG_OPTIONAL_KEYS - set(WRITER_CONFIG_VALG):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     for key in WRITER_CONFIG_TEXT_KEYS:
         if not _text(config[key]):
@@ -257,13 +269,18 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bo
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     if "doedsgraense" in config and not _doedsgraense_ok(config["doedsgraense"]):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
+    for key, vaerdi in WRITER_CONFIG_VALG.items():
+        if key in config and (type(config[key]) is not type(vaerdi) or config[key] != vaerdi):
+            _fail("PROFILE_WRITER_CONFIG_INVALID")
+    if "doedsregel_version" in config and not ("doedsgraense" in config and {"uafklarede_forslag", "forslag_ophav"} & set(config)):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
     template = config["citation_label_template"]
     if not isinstance(template, str) or template.count("{page_from}") != 1 \
             or re.search(r"\{[^}]*\}", template.replace("{page_from}", "")):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     metadata = config["rendition_metadata"]
     if not isinstance(metadata, dict) \
-            or not set(metadata) <= RENDITION_METADATA_KEYS | RENDITION_METADATA_OPTIONAL_KEYS \
+            or not set(metadata) <= RENDITION_METADATA_KEYS | RENDITION_METADATA_OPTIONAL_KEYS | OCR_METADATA_KEYS \
             or not _text(metadata.get("edition")):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     if "pages" in metadata and not _page_list(metadata["pages"]):
@@ -292,25 +309,38 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bo
             _fail("PROFILE_WRITER_CONFIG_INVALID")
         if metadata["pdf_sha256"] != pdf_sha256:
             _fail("PROFILE_PDF_SHA256_MISMATCH")
+    elif config["rendition_kind"] == "ocr_text" and "kilde_sha256" in metadata:
+        if set(metadata) - OCR_METADATA_OPTIONAL_KEYS != OCR_METADATA_KEYS \
+                or not isinstance(metadata["kilde_sha256"], str) or not HASH_RE.match(metadata["kilde_sha256"]):
+            _fail("PROFILE_WRITER_CONFIG_INVALID")
     elif set(metadata) != {"edition"}:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
 
 
 def _validate_source_evidence_profile(profile: dict[str, Any]) -> None:
-    if not PROFILE_KEYS <= set(profile) <= PROFILE_KEYS | PROFILE_OPTIONAL_KEYS:
+    config = profile.get("writer_config")
+    ocr = isinstance(config, dict) and config.get("rendition_kind") == "ocr_text"
+    keys = PROFILE_KEYS - PDF_PROFILE_KEYS if ocr else PROFILE_KEYS
+    if not keys <= set(profile) <= keys | PROFILE_OPTIONAL_KEYS:
         _fail("PROFILE_FIELD_SET_INVALID")
     if not _positive_int(profile["source_id"]) or not _text(profile["profile_id"]) \
             or not _text(profile["profile_version"]) or not _text(profile["segment_version"]):
         _fail("PROFILE_FIELD_SET_INVALID")
     if "segment_profile" in profile and not _text(profile["segment_profile"]):
         _fail("PROFILE_FIELD_SET_INVALID")
-    for key in ("pdf_sha256", "raw_text_sha256"):
+    for key in ("raw_text_sha256",) if ocr else ("pdf_sha256", "raw_text_sha256"):
         if not isinstance(profile[key], str) or not HASH_RE.match(profile[key]):
             _fail("PROFILE_MEASURED_HASH_INVALID")
     counts = profile["expected_counts"]
     if not isinstance(counts, dict) or set(counts) != EXPECTED_COUNTS_KEYS \
             or counts["person_creates"] != 0 or not _positive_int(counts["source_evidence"]):
         _fail("PROFILE_EXPECTED_COUNTS_INVALID")
+    if ocr:
+        _assert_collation_stable(config)
+        _validate_writer_config(config, None)
+        if "kilde_sha256" not in config["rendition_metadata"]:
+            _fail("PROFILE_WRITER_CONFIG_INVALID")
+        return
     args = profile["pdftotext_args"]
     if not isinstance(args, dict) \
             or not PDFTOTEXT_ARGS_KEYS <= set(args) <= PDFTOTEXT_ARGS_KEYS | PDFTOTEXT_ARGS_OPTIONAL_KEYS \
@@ -464,8 +494,9 @@ def _validate_class_profile(profile: dict[str, Any], count_key: str) -> None:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     if count_key == "header_evidence":
         header = profile.get("header_profile")
-        if not isinstance(header, dict) or set(header) != HEADER_PROFILE_KEYS or not _text(header["grammar"]) \
-                or not _text(header["run_key"]) or not isinstance(header["entry_codes"], list) \
+        keys = HEADER_PROFILE_KEYS | ({"slaegtskode"} if isinstance(header, dict) and header.get("grammar") == FLOK_FORM else set())
+        if not isinstance(header, dict) or set(header) != keys or not all(_text(header[k]) for k in keys - {"entry_codes"}) \
+                or not isinstance(header["entry_codes"], list) \
                 or not header["entry_codes"] or not all(_text(c) for c in header["entry_codes"]) \
                 or len(set(header["entry_codes"])) != len(header["entry_codes"]):
             _fail("PROFILE_HEADER_PROFILE_INVALID")
