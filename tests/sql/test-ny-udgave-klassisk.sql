@@ -4,7 +4,8 @@
 \set ON_ERROR_STOP on
 \set QUIET on
 SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='doedsregel' AS g_doedsregel,
-       :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav \gset
+       :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav,
+       :'gruppe'='aktivering' AS g_aktivering \gset
 
 -- ===== profil: hver ny nøgle har én gyldig værdi, og uden dem er alt som før =====
 \if :g_profil
@@ -275,6 +276,66 @@ BEGIN
   s:=pg_temp.pf_scenarie(3,0,false,v_poster);
   SELECT * INTO i FROM pg_temp.op_koer(s,'kl-a','{}');
   PERFORM pg_temp.kl_tjek('menneske_maerkes',(i.derivation_kind,i.method,i.status)=('human_judgement','haandindtastning','proposed'));
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== aktivering (D3) =====
+\if :g_aktivering
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/klassisk-fixture.sql
+-- En skrevet import med to afdøde og en, der kan leve. p_levende=false: kun de to afdøde.
+CREATE FUNCTION pg_temp.akl_scenarie(p_nr integer,p_levende boolean DEFAULT true) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE s jsonb; v_a bigint; v_b bigint; v_l bigint;
+BEGIN
+  s:=pg_temp.kl_scenarie(p_nr,'[{"key":"kl-a","interps":[["person.birth","f. 1700"],["person.death","† 1760"]],"gate":"ny_person"},
+    {"key":"kl-b","interps":[["person.birth","f. 1701"],["person.death","† 1761"]],"gate":"ny_person"},
+    {"key":"kl-l","interps":[["person.birth","f. 1950"]],"gate":"ny_person"}]',
+    CASE WHEN p_levende THEN '{"kl-l":"kan_leve"}'::jsonb ELSE '{}'::jsonb END);
+  v_a:=pg_temp.kl_opret(s,'kl-a','regel'); v_b:=pg_temp.kl_opret(s,'kl-b','regel');
+  IF p_levende THEN v_l:=pg_temp.kl_opret(s,'kl-l','kan_leve'); END IF;
+  UPDATE public.slaegt SET status='inactive' WHERE id=(s->>'slaegt')::bigint;
+  UPDATE private.creation_import SET status='skrevet' WHERE id=(s->>'import')::uuid;
+  RETURN s||jsonb_build_object('a',v_a,'b',v_b,'l',v_l);
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_l bigint; v_d bigint[]; v_r jsonb; v_medlem text:='11000000-0000-0000-0000-00000000ca02'; v_f text;
+BEGIN
+  -- Uden profilvalget: en levende person i importen ruller aktiveringen tilbage, som i dag.
+  s:=pg_temp.akl_scenarie(1,false); v_imp:=(s->>'import')::uuid; v_l:=(s->>'a')::bigint;
+  UPDATE public.person SET levende=true,privat=true WHERE id=v_l;
+  v_f:=pg_temp.ak_forsoeg(v_imp,'activate','akl-1');
+  PERFORM pg_temp.kl_tjek('uden_profilvalg_ruller_tilbage',v_f<>'OK' AND (SELECT status FROM private.creation_import WHERE id=v_imp)='skrevet');
+  RAISE NOTICE 'OK fejlen uden profilvalg er %',v_f;
+
+  PERFORM pg_temp.kl_brug_profil('{"doedsregel_version":2,"kan_leve":true}');
+  -- Med valget, men uden nogen levende: kvitteringen har præcis de gamle felter.
+  s:=pg_temp.akl_scenarie(2,false); v_imp:=(s->>'import')::uuid;
+  UPDATE public.person SET levende=true WHERE id=(s->>'a')::bigint;
+  PERFORM pg_temp.kl_tjek('kun_levende_stopper',pg_temp.ak_forsoeg(v_imp,'activate','akl-2a')=v_f);
+  UPDATE public.person SET levende=false,privat=true WHERE id=(s->>'a')::bigint;
+  PERFORM pg_temp.kl_tjek('kun_privat_stopper',pg_temp.ak_forsoeg(v_imp,'activate','akl-2b')<>'OK');
+  UPDATE public.person SET privat=false WHERE id=(s->>'a')::bigint;
+  v_r:=pg_temp.ak_overgang(v_imp,'activate','akl-2c');
+  PERFORM pg_temp.kl_tjek('kvittering_uaendret_uden_levende',v_r-ARRAY['status','personer','slaegter','udskudte','narrativer']='{}'::jsonb
+    AND jsonb_array_length(v_r->'narrativer')=2);
+
+  s:=pg_temp.akl_scenarie(3); v_imp:=(s->>'import')::uuid; v_l:=(s->>'l')::bigint; v_d:=ARRAY[(s->>'a')::bigint,(s->>'b')::bigint];
+  v_r:=pg_temp.ak_overgang(v_imp,'activate','akl-3a');
+  PERFORM pg_temp.kl_tjek('levende_springes_over',v_r->'sprunget_over'='1'::jsonb AND jsonb_array_length(v_r->'narrativer')=2
+    AND pg_temp.ak_status(ARRAY[v_l])='draft' AND pg_temp.ak_status(v_d)='published,published'
+    AND (SELECT levende AND privat AND NOT staged FROM public.person WHERE id=v_l));
+  PERFORM pg_temp.kl_tjek('anon_efter_aktivering',pg_temp.kl_synligt(ARRAY[v_l])=0 AND pg_temp.kl_synligt(ARRAY[v_l],v_medlem)=0
+    AND pg_temp.kl_synligt(v_d)>0);
+  PERFORM pg_temp.kl_tjek('publiceret_kan_ikke_fortrydes_direkte',pg_temp.fo_forsoeg(v_imp,'akl-3r')<>'OK');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','akl-3b');
+  PERFORM pg_temp.kl_tjek('levende_skjult_igen',pg_temp.ak_status(ARRAY[v_l])='draft' AND pg_temp.kl_synligt(ARRAY[v_l]||v_d)=0);
+  v_r:=pg_temp.ak_overgang(v_imp,'activate','akl-3c');
+  PERFORM pg_temp.kl_tjek('levende_skjul_aktiver_igen',v_r->'sprunget_over'='1'::jsonb AND pg_temp.ak_status(v_d)='published,published'
+    AND pg_temp.kl_synligt(ARRAY[v_l])=0);
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','akl-3d');
+  PERFORM pg_temp.kl_tjek('fortryd_efter_levende',pg_temp.fo_forsoeg(v_imp,'akl-3e')='OK');
 END $test$;
 ROLLBACK;
 \endif

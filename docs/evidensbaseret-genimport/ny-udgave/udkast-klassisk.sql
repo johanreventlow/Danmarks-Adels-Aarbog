@@ -211,4 +211,38 @@ $q$      derivation_kind,confidence,status,method,model_version,prompt_version,e
     FROM (SELECT v_profile.writer_config ? 'forslag_ophav' AS menneske,v_claim ? 'uafklaret' AS uafklaret) o
 $q$);
 
+-- ===== D3 Aktivering med en levende person ============================================================================
+-- En kladde om en person, der er levende og privat, kan ikke udgives, og i dag ruller det hele aktiveringen tilbage. Med profilvalget
+-- kan_leve springes kladden over og bliver liggende uudgivet; kvitteringen siger hvor mange. Skjul og fortryd ser kun på udgivne tekster.
+SELECT pg_temp.ret('public.red_apply_reimport_import_activate(uuid,text,jsonb)',
+$q$  r record; v_state jsonb; v_res jsonb; v_narr jsonb:='[]'::jsonb; v_cs bigint; v_receipt jsonb;
+BEGIN
+$q$,
+$q$  r record; v_state jsonb; v_res jsonb; v_narr jsonb:='[]'::jsonb; v_cs bigint; v_receipt jsonb; v_kan_leve boolean; v_sprunget integer:=0;
+BEGIN
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_import_activate(uuid,text,jsonb)',
+$q$  v_n_udskudt:=private.udskudte_skriv(v_import.id);
+$q$,
+$q$  v_n_udskudt:=private.udskudte_skriv(v_import.id);
+  v_kan_leve:=private.import_har_profilvalg(v_import.id,ARRAY['kan_leve']);
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_import_activate(uuid,text,jsonb)',
+$q$      RAISE EXCEPTION 'IMPORT_AKTIVERING_NARRATIV_STATUS' USING DETAIL=format('narrativ %s: %s',r.narrative_id,r.binding_status);
+    END IF;
+$q$,
+$q$      RAISE EXCEPTION 'IMPORT_AKTIVERING_NARRATIV_STATUS' USING DETAIL=format('narrativ %s: %s',r.narrative_id,r.binding_status);
+    END IF;
+    IF v_kan_leve AND EXISTS (SELECT 1 FROM public.person p WHERE p.id=r.person_id AND p.levende AND p.privat) THEN
+      v_sprunget:=v_sprunget+1;
+      CONTINUE;
+    END IF;
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_import_activate(uuid,text,jsonb)',
+$q$'udskudte',v_n_udskudt,'narrativer',v_narr);
+$q$,
+$q$'udskudte',v_n_udskudt,'narrativer',v_narr)
+    ||CASE WHEN v_sprunget>0 THEN jsonb_build_object('sprunget_over',v_sprunget) ELSE '{}'::jsonb END;
+$q$);
+
 COMMIT;
