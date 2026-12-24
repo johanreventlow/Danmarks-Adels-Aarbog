@@ -7,6 +7,7 @@
 - Redaktionen siger før »Gem« præcist, hvad læserne kommer til at se, og i hvilken udgave. Kan det ikke afgøres, siger den det.
 - Kildefelter uden valgt bog siger, at kilden kan ses af læserne. Noter på en valgt bog vises ikke på siden.
 - Databasen er ikke ændret.
+
 ## 2026-12-24 — Forsiden og slægtssiden vises hurtigere (#622 trin 6)
 
 - Første blad på forsiden vises efter 4,1 s mod 5,6 s, og slægtssidens indledning efter 1,8 s mod 2,3 s (lokalt byg med prods data, telefon med langsomt net,
