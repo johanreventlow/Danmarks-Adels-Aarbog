@@ -4,7 +4,7 @@
 
 - Første blad på forsiden vises efter 4,1 s mod 5,6 s, og slægtssidens indledning efter 1,8 s mod 2,3 s (lokalt byg med prods data, telefon med langsomt net,
   median af 5). »Er vi i familie?« og personsiden er uændrede.
-- Forsidens færdigpakkede fil er 140 kB mod 324: den bærer kun de biografier, datoer og hændelser, som bladene kan vise de nærmeste dage. Bladene
+- Forsidens færdigpakkede fil er 141 kB mod 324: den bærer kun de biografier, datoer og hændelser, som bladene kan vise de nærmeste dage. Bladene
   er de samme.
 - Sidens første kald sendes, så snart appens fil er hentet, og slægtssidens indledning helt fra start.
 - Logoet fylder 8 kB mod 36.
