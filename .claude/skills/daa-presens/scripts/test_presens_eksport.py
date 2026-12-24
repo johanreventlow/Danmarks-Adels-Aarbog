@@ -154,3 +154,17 @@ def test_nabopostens_adresse_i_en_rettelse_udelades():
     f = [{"trykt": "Fjernagr", "rettet": "Fjernager", "grund": "x"}, {"trykt": "Prøvby", "rettet": "Prøveby", "grund": "x"}]
     ud = pe.eksport(liste(post(trykfejl=f), nabo))["poster"][0]
     assert [x["rettet"] for x in ud["trykfejl"]] == ["Prøveby"]      # et sted, der også er trykt åbent, er ikke en adresse
+
+
+def test_adressevaernet_stopper_ikke_uskyldige_ord_og_tal():
+    p = post(tekst="Anton Prøve, * 2. jan. 1950 i Prøveby, brigadegeneral. [Store Gade 3, 9500 Andenstad].",
+             bopael=["Store Gade 3", "9500 Andenstad"], oevrigt=["brigadegeneral"],
+             trykfejl=[{"trykt": "brigadgeneral", "rettet": "brigadegeneral", "grund": "x"}])
+    ud, = pe.eksport(liste(p))["poster"]            # 1950-01-02 rummer cifrene 9500, og »brigadegeneral« rummer »gade«
+    assert len(ud["trykfejl"]) == 1
+
+
+def test_nabopostens_adresse_i_en_paastand_stopper():
+    nabo = post(2, tekst="Børge Prøve, * 2. jan. 1950 i Prøveby, smed. [Fjernager 7].", bopael=["Fjernager 7"])
+    with pytest.raises(pe.EksportFejl, match="BOPAEL_I_EKSPORTEN"):
+        pe.eksport(liste(post(oevrigt=["smed i Fjernager"]), nabo))

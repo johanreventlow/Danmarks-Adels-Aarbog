@@ -114,7 +114,7 @@ def eksport(res: dict, ident: dict[str, int] | None = None, stamtavle: str = "da
         raise EksportFejl("RELATION_UDEN_PERSON")
     ud = {"format": FORMAT, "udgave": res["udgave"], "tekst_sha256": res["tekst_sha256"], "bopael": "udeladt",
           "poster": poster, "relationer": relationer}
-    _kontrol(res, ud)
+    _kontrol(res, ud, naboer)
     return ud
 
 
@@ -137,10 +137,15 @@ def _bopaelsord(p: dict) -> set[str]:
     return _ord(" ".join(re.findall(r"\[([^\[\]]*)\]", p["tekst"]) + _tekster(p.get("bopael") or [])))
 
 
+_BOEJNING = {"", "s", "e", "n", "t", "en", "et", "er", "es", "ens", "ets", "erne", "ernes"}
+
+
 def _roerer(ord_: set[str], v) -> bool:
-    """Også bøjet (»Prøvevejens«), spatieret (»P r ø v e v e j«) og som led i et længere ord."""
-    t = re.sub(r"[\W_]+", "", str(v).lower())
-    return any(x in t for x in ord_)
+    """Adressens ord som helt ord, bøjet (»Prøvevejens«) eller spatieret (»P r ø v e v e j«).  Tal skal være hele tal, så et
+    postnummer ikke findes i en dato, og »gade« ikke i »brigadegeneral«."""
+    t = str(v).lower()
+    t += " " + " ".join(re.sub(r"\s", "", x) for x in re.findall(r"(?<!\w)(?:[^\W\d_]\s){3,}[^\W\d_](?!\w)", t))
+    return any(o == x or (not x.isdigit() and o.startswith(x) and o[len(x):] in _BOEJNING) for o in _ord(t) for x in ord_)
 
 
 def _uden_bopael(rettelser: list | None, p: dict, naboer: set[str] = frozenset()) -> list:
@@ -160,12 +165,12 @@ def _uden_bopael(rettelser: list | None, p: dict, naboer: set[str] = frozenset()
     return ud
 
 
-def _kontrol(res: dict, ud: dict) -> None:
+def _kontrol(res: dict, ud: dict, naboer: set[str]) -> None:
     """Sidste værn: en del af en bopæl må kun forekomme, hvor den også er trykt uden for klammerne (fx som fødested)."""
     for p, q in zip(res["poster"], ud["poster"]):
         egne = [r for r in ud["relationer"] if r["fra"] == p["id"]]
         vaerdier = [_glat(v) for v in _tekster([q["personer"], q["trykfejl"], q["rettelser"], egne, q["tekst"].replace(UDELADT, "")])]
-        lukkede = _bopaelsord(p) - _ord(q["tekst"].replace(UDELADT, " "))
+        lukkede = naboer | _bopaelsord(p) - _ord(q["tekst"].replace(UDELADT, " "))
         if any(_roerer(lukkede, v) for v in _tekster([q["personer"], q["trykfejl"], q["rettelser"], egne])):
             raise EksportFejl(f"BOPAEL_I_EKSPORTEN:{p['id']}")
         aaben = _glat(q["tekst"].replace(UDELADT, ""))
@@ -209,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
                       "genfundet_i_stamtavlen": sum(bool(q["foreslaaet_samme_som"]) for q in pers),
                       "paastande": dict(Counter(x["grundlag"] for q in pers for x in q["paastande"])),
                       "relationer": dict(Counter(r["type"] for r in ud["relationer"])),
+                      "rettelser_udeladt": sum(len(p.get(k) or []) for p in res["poster"] for k in ("trykfejl", "feltrettelser"))
+                      - sum(len(p[k]) for p in ud["poster"] for k in ("trykfejl", "rettelser")),
                       "bopael_maskeret": sum(p["tekst"].count(UDELADT) for p in ud["poster"])}, ensure_ascii=False))
     return 0
 
