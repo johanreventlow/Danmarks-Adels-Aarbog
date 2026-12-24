@@ -141,6 +141,34 @@ def _slut(kode: str, navn: str, p: subprocess.Popen, tilladt: tuple[int, ...] = 
     return rc
 
 
+@contextmanager
+def _tidsgraense(kode: str, navn: str, p: subprocess.Popen) -> Iterator[None]:
+    """Stopper programmet efter LANG, også midt i en strøm, vi selv venter på.
+
+    Vi ser det som en afkortet strøm eller et lukket rør. Tidsgrænsen går derfor forud for den fejl, det giver.
+    """
+    udloebet = threading.Event()
+
+    def stop() -> None:
+        udloebet.set()
+        if p.returncode is None:  # ellers er nummeret givet fri og kan være en andens
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(p.pid, signal.SIGKILL)
+
+    ur = threading.Timer(LANG, stop)
+    ur.daemon = True
+    ur.start()
+    try:
+        yield
+    except Exception:
+        if not udloebet.is_set():
+            raise
+    finally:
+        ur.cancel()
+    if udloebet.is_set():
+        raise Fejl(kode, f"{navn} svarede ikke i tide")
+
+
 def kald(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path | None = None, ind: str | None = None,
          tid: float = LANG, tilladt: tuple[int, ...] = (0,), cwd: Path | None = None) -> tuple[int, str]:
     """Kører et program til ende og giver slutkode og stdout."""
@@ -155,14 +183,15 @@ def kald(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path | 
         _stop(p)
 
 
-def laes_fra(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path,
+def laes_fra(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path | None = None,
              laeser: Callable[[BinaryIO], T]) -> T:
     """Fører programmets stdout til `laeser`, som skal læse til ende. Slutkoden kontrolleres altid."""
     p = start(kode, navn, *arg, env=env, mappe=mappe, stdout=subprocess.PIPE)
     try:
-        resultat = laeser(p.stdout)
-        p.stdout.close()  # er der noget ulæst, fejler programmet, og slutkoden afslører det
-        _slut(kode, navn, p)
+        with _tidsgraense(kode, navn, p):
+            resultat = laeser(p.stdout)
+            p.stdout.close()  # er der noget ulæst, fejler programmet, og slutkoden afslører det
+            _slut(kode, navn, p)
         return resultat
     finally:
         _stop(p)
@@ -174,9 +203,10 @@ def skriv_til(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Pa
     """Fører det, `skriver` skriver, til programmets stdin. Slutkoden kontrolleres altid."""
     p = start(kode, navn, *arg, env=env, mappe=mappe, stdin=subprocess.PIPE)
     try:
-        resultat = skriver(p.stdin)
-        p.stdin.close()
-        _slut(kode, navn, p)
+        with _tidsgraense(kode, navn, p):
+            resultat = skriver(p.stdin)
+            p.stdin.close()
+            _slut(kode, navn, p)
         return resultat
     except BrokenPipeError:
         with suppress(subprocess.TimeoutExpired):

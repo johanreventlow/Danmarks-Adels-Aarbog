@@ -1253,6 +1253,32 @@ def test_program_der_haenger_giver_kaldets_kode(v, monkeypatch):
         assert fanget.value.kode == "RUNDTUR" and not programmer._koerende
 
 
+HAENGER = {"midt i udskriften": "import sys, time; sys.stdout.buffer.write(b'x' * 9); sys.stdout.flush(); time.sleep(60)",
+           "laeser aldrig": "import time; time.sleep(60)",
+           "og ignorerer SIGTERM": "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)",
+           "et barn holder roeret": "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])"}
+
+
+@pytest.mark.parametrize("program", HAENGER.values(), ids=HAENGER.keys())
+def test_program_der_haenger_midt_i_stroemmen(v, monkeypatch, program):
+    monkeypatch.setattr(programmer, "LANG", 0.5)
+    monkeypatch.setitem(programmer.PROGRAMMER, "age", [sys.executable, "-S", "-c", program])
+
+    def laes(f):  # som de rigtige læsere: en afkortet strøm er en fejl med sin egen kode
+        f.read()
+        raise Fejl("PAKKE", "x")
+    begyndt = time.monotonic()
+    for handling in (lambda: programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=laes),
+                     lambda: programmer.laes_fra("RUNDTUR", "age", env={}, mappe=v.tmp, laeser=lambda f: f.read()),
+                     lambda: programmer.skriv_til("RUNDTUR", "age", env={}, mappe=v.tmp,
+                                                  skriver=lambda f: f.write(b"x" * 10**7))):
+        with pytest.raises(Fejl) as fanget:
+            handling()
+        assert (fanget.value.kode, fanget.value.tekst) == ("RUNDTUR", "age svarede ikke i tide")
+        assert not programmer._koerende
+    assert time.monotonic() - begyndt < 30
+
+
 def test_kill_9_og_naeste_koersel(v):
     v.gammel(NU - timedelta(days=7))
     barn = start_barn(v)
