@@ -61,7 +61,7 @@ kun over ældre lister.
 - **Synligheden ændres ikke.** `person.levende` og RLS afgør den. En påstand har intet kladdefelt: om en afdød, synlig person er den synlig, så snart den er
   skrevet. Derfor godkendes hele arket før skrivningen, og før commit tælles der som gæst: 0 levende.
 - **Børn med, bopæl ikke** (projektejeren 2026-12-24). Eksporten stopper, hvis en del af en bopæl står andre steder end der, hvor den også er trykt.
-  Værnet kan kun kende en bopæl, der står i `[ ]`, som bogen skriver den; det gjorde den hver gang i de seks lister. Det fanger også bøjede, delte,
+  Værnet kan kun kende en bopæl, der står i `[ ]`, som bogen skriver den; det gjorde den hver gang i de seks lister. Det fanger også bøjede, i to delte,
   spatierede og de fleste sammensatte former, men ikke et postnummer delt i to grupper.
   Håndskrevne rettelser skal derfor stadig ses efter.
 - **Livsstatus gættes ikke, og den forældes.** Dødstegn giver »afdød«, en post uden dødstegn »levende, da bogen udkom«. Ægtefæller og forældre uden
