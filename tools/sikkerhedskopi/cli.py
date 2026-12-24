@@ -52,11 +52,11 @@ def _overblik(nu: datetime, lokalt: list[dict], server: list[dict]) -> planlaeg.
 
 
 # --- kopi --------------------------------------------------------------------------------------------------------------
-def _kopi(m: Miljoe, nu: datetime, begyndt: float) -> None:
+def _kopi(m: Miljoe, nu: datetime, begyndt: float, graense: float | None = None) -> None:
     navn = kopi.kopi_navn(nu)
     vejledning = f"er tallene rigtige, så kør: sikkerhedskopi.zsh godkend {navn}"
     try:
-        k = kopi.koer(m, nu, begyndt)
+        k = kopi.koer(m, nu, begyndt, graense)
     except Fejl as e:
         if e.kode == "FALD":
             raise Fejl(e.kode, f"{e.tekst}; {vejledning}") from None
@@ -71,8 +71,8 @@ def _kopi(m: Miljoe, nu: datetime, begyndt: float) -> None:
 
 # --- status ------------------------------------------------------------------------------------------------------------
 def _status(m: Miljoe, nu: datetime) -> int:
-    if planlaeg.udgave_afviger(m.rod / "app"):
-        print("BEMÆRK GAMMEL_UDGAVE: den faste kørsel bruger ikke samme udgave som main; kør installer igen")
+    if galt := planlaeg.mangler(m):
+        print(f"BEMÆRK {galt[0]}: den faste kørsel er ikke i orden: {galt[1]}; kør installer igen")
     ugyldige_her, ugyldige_der = {}, {}
     lokale = kopi.lokale(m, ugyldige_her)
     try:
@@ -391,16 +391,19 @@ def _start(nu: datetime, hvad: str) -> None:
     print(f"BEMÆRK START: {hvad} {nu:%Y-%m-%dT%H:%M:%SZ}", flush=True)  # loggen har ellers ingen tider
 
 
-def _ugentlig(m: Miljoe, nu: datetime, begyndt: float) -> None:
+def _ugentlig(m: Miljoe, nu: datetime, begyndt: float, skaerm: planlaeg.Skaerm) -> None:
     _start(nu, "ugentlig")
-    _kopi(m, nu, begyndt)
+    with programmer.afbrydelser():  # ellers bliver en dialog stående, når opgaven stoppes
+        planlaeg.ugentlig(m, nu, lambda: _kopi(m, nu, begyndt, planlaeg.KOPI_TID), skaerm.dialog)
 
 
 def _tjek(m: Miljoe, nu: datetime, begyndt: float, environ: Mapping[str, str], skaerm: planlaeg.Skaerm) -> None:
-    """`m` er uden database og Storage: mangler de indstillinger, er det kopien, der fejler, ikke tjekket."""
+    """`m` er kun roden. Mangler indstillingerne til database og Storage, er det kopien, der fejler, ikke tjekket."""
     _start(nu, "tjek")
-    with programmer.afbrydelser():  # ellers bliver en dialog stående, når opgaven stoppes
-        planlaeg.tjek(m, nu, lambda: _kopi(miljoe.laes(environ), nu, begyndt), skaerm.besked, skaerm.dialog)
+    with programmer.afbrydelser():
+        planlaeg.ryd(m)
+        m = miljoe.laes(environ, kun_kopier=True)
+        planlaeg.tjek(m, nu, lambda: _kopi(miljoe.laes(environ), nu, begyndt, planlaeg.KOPI_TID), skaerm.besked, skaerm.dialog)
     print("OK tjek")
 
 
@@ -427,22 +430,26 @@ def _afinstaller(m: Miljoe, nu: datetime) -> None:
     print("OK afinstaller: den faste kørsel er fjernet; kopierne er ikke rørt")
 
 
-def _meld(funktion, skaerm: planlaeg.Skaerm, kode: str, tekst: str) -> None:
-    """Ingen ser loggen for en opgave, launchd har startet. En optaget lås og en afbrydelse er ikke fejl."""
-    if funktion not in (_ugentlig, _tjek) or kode in ("LAAST", "AFBRUDT"):
-        return
+def _meld(funktion, skaerm: planlaeg.Skaerm, kode: str, tekst: str) -> bool:
+    """Ingen ser loggen for en opgave, launchd har startet. Sand, når der er sagt til på skærmen."""
+    if funktion not in OPGAVER or kode == "AFBRUDT":
+        return False
     hvad = "Kopien lykkedes ikke" if funktion is _ugentlig else "Det daglige tjek af sikkerhedskopien virker ikke"
     with suppress(programmer.Afbrudt), programmer.afbrydelser():
         skaerm.besked(f"{hvad}: {kode}: {tekst}")
         if funktion is _tjek:  # uden tjek ved ingen, hvor gammel den nyeste kopi er
             skaerm.dialog(f"{hvad}: {kode}: {tekst}. Se vejledningen.")
+        return not skaerm.fejlet
+    return False
 
 
 # --- indgang -----------------------------------------------------------------------------------------------------------
 KOMMANDOER = {"kopi": (_kopi, 0), "status": (_status, 0), "godkend": (_godkend, 1), "udpak": (_udpak, 2),
               "kraev-frisk": (_kraev_frisk, 0), "ugentlig": (_ugentlig, 0), "tjek": (_tjek, 0), "proeve": (_proeve, 0),
               "installer": (_installer, 0), "afinstaller": (_afinstaller, 0)}
-UDEN_DATABASE = (_udpak, _tjek, _installer, _afinstaller)  # kun nøglen og SFTP læses
+UDEN_DATABASE = (_udpak, _installer)  # kun nøglen og SFTP læses
+KUN_ROD = (_tjek, _afinstaller)  # ingen opsætning læses på forhånd
+OPGAVER = (_ugentlig, _tjek)  # startes af launchd; slutter med 0, når de selv har sagt til, ellers gør plistens vagt det
 
 
 def main(argv: list[str], environ: Mapping[str, str], nu: datetime, begyndt: float | None = None) -> int:
@@ -455,10 +462,10 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime, begyndt: flo
     umask = os.umask(0o077)
     skaerm = planlaeg.Skaerm(environ, any(n in environ for n in ("SIKKERHEDSKOPI_TEST", "SIKKERHEDSKOPI_ROD")))
     try:
-        m = miljoe.laes(environ, kun_kopier=funktion in UDEN_DATABASE)
-        ekstra = {_kopi: (begyndt,), _kraev_frisk: (begyndt,), _ugentlig: (begyndt,),
+        m = miljoe.laes(environ, kun_kopier=funktion in UDEN_DATABASE, kun_rod=funktion in KUN_ROD)
+        ekstra = {_kopi: (begyndt,), _kraev_frisk: (begyndt,), _ugentlig: (begyndt, skaerm),
                   _tjek: (begyndt, environ, skaerm), _proeve: (begyndt, skaerm)}.get(funktion, ())
-        return funktion(m, nu, *ekstra, *argv[1:]) or 0
+        return funktion(m, nu, *ekstra, *argv[1:]) or int(funktion in OPGAVER and skaerm.fejlet)
     except Fejl as e:
         kode, tekst = e.kode, e.tekst
     except (programmer.Afbrudt, KeyboardInterrupt):
@@ -472,8 +479,7 @@ def main(argv: list[str], environ: Mapping[str, str], nu: datetime, begyndt: flo
     with suppress(OSError):  # et lukket rør må ikke skjule STOP-linjen
         sys.stdout.flush()
     print(f"STOP {kode}: {tekst}", file=sys.stderr, flush=True)
-    _meld(funktion, skaerm, kode, tekst)
-    return 1
+    return 0 if _meld(funktion, skaerm, kode, tekst) else 1
 
 
 if __name__ == "__main__":

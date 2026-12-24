@@ -52,6 +52,9 @@ def pg_restore(arg, t):
 
 def psql(arg, t):
     sql = arg[arg.index("-c") + 1]
+    if "server_version_num" in sql:
+        print(t.get("server_version", "170006"))
+        return 0
     print(t.get("antal_nu", "2|4") if "change_event" in sql else t["ur"] if "clock_timestamp" in sql else "1")
     return 2 if t.get("psql_fejl") else 0
 
@@ -97,6 +100,8 @@ def sftp(arg, t):
     if t.get("sftp_nede") or b.get("derefter_nede") and (Path(sys.argv[2]) / "brud").exists():
         return 255
     for linje in sys.stdin.read().splitlines():
+        if t.get("sftp_haenger") and linje.startswith(t["sftp_haenger"]):
+            time.sleep(60)
         ord_, *a = [(x[1] or x[2]).replace('\\"', '"') for x in re.finditer(r'"((?:[^"\\]|\\")*)"|(\S+)', linje)]
         brudt = brud(t, ord_)
         if brudt and not t["sftp_brud"].get("efter"):
@@ -151,13 +156,20 @@ def osascript(arg, t):
 
 
 def launchctl(arg, t):
-    """Indlæste opgaver er filer i <mappe>/launchd. Prøven svarer i sin log, som den rigtige ville."""
+    """Indlæste opgaver er filer i <mappe>/launchd. Prøven startes med de argumenter og det miljø, dens plist har."""
     import plistlib
+    import subprocess
     mappe = Path(sys.argv[2]) / "launchd"
     mappe.mkdir(exist_ok=True)
+    if t.get("launchd_haenger") == arg[0]:
+        time.sleep(60)
+    if t.get("launchd_nede"):
+        return 1
+    fil = mappe / arg[1].rsplit("/", 1)[1]
+    if arg[0] == "print":
+        return 0 if arg[1].count("/") == 1 or fil.exists() else 113
     if arg[0] == "bootout":
-        fil = mappe / arg[1].rsplit("/", 1)[1]
-        if not fil.exists():
+        if not fil.exists() or any(fil.name.endswith(x) for x in t.get("launchd_slipper_ikke", [])):
             return 3
         fil.unlink()
     elif arg[0] == "bootstrap":
@@ -166,7 +178,10 @@ def launchctl(arg, t):
             return 5
         (mappe / plist["Label"]).write_bytes(Path(arg[2]).read_bytes())
         if plist["Label"].endswith(".proeve"):
-            Path(plist["StandardOutPath"]).write_text(t.get("proeve_svar", "BEMÆRK START: x\nOK proeve\n"))
+            (Path(sys.argv[2]) / "proeve_svar").write_text(t.get("proeve_svar", "BEMÆRK START: x\nOK proeve\n"))
+            with open(plist["StandardOutPath"], "ab") as ud:  # launchd venter ikke på opgaven
+                subprocess.Popen(plist["ProgramArguments"], env=plist["EnvironmentVariables"], cwd=plist["WorkingDirectory"],
+                                 stdin=subprocess.DEVNULL, stdout=ud, stderr=ud, start_new_session=True)
     else:
         return 1
 
@@ -181,5 +196,10 @@ if __name__ == "__main__":
         f.write(json.dumps({"navn": navn, "arg": arg, "pid": os.getpid(), "miljoe": dict(os.environ), "env": {
             k: v for k, v in os.environ.items() if k.startswith(("PG", "SUPABASE_", "SFTP_"))}}) + "\n")
     tilstand = json.loads((Path(mappe) / "tilstand.json").read_text())
+    if arg == ["--version"]:
+        if tilstand.get("kan_ikke_starte") == navn:
+            sys.exit(1)
+        print(f"{navn} (PostgreSQL) {tilstand.get('klient', '17.6')} (Homebrew)")
+        sys.exit(0)
     print(STDERR, tilstand.get("stderr", {}).get(navn, ""), STDERR, file=sys.stderr)
     sys.exit(globals()[navn.replace("-", "_")](arg, tilstand) or 0)

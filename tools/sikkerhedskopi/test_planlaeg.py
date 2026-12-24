@@ -3,10 +3,12 @@ import json
 import os
 import plistlib
 import pwd
+import re
 import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -27,6 +29,7 @@ KOPI, TJEK = f"{planlaeg.ETIKET}.kopi", f"{planlaeg.ETIKET}.tjek"
 @pytest.fixture(autouse=True)
 def _hurtig(monkeypatch):
     monkeypatch.setattr(planlaeg, "VENT", 0.01)
+    monkeypatch.setattr(planlaeg, "LAAS_TID", 0)
 
 
 def tjek(v, kopien=None, nu=NU):
@@ -50,13 +53,13 @@ def former(gjort):
 
 # --- plister -----------------------------------------------------------------------------------------------------------
 def test_plister():
-    p = planlaeg.plister(Path("/h/.private/sikkerhedskopi/app"), "/h")
+    p = planlaeg.plister(Path("/h/.private/sikkerhedskopi"), "/h")
     assert set(p) == {KOPI, TJEK} and all(k == x["Label"] for k, x in p.items())
     assert p[KOPI]["StartCalendarInterval"] == {"Weekday": 3, "Hour": 22, "Minute": 0} and "RunAtLoad" not in p[KOPI]
     assert p[TJEK]["StartCalendarInterval"] == [{"Hour": t, "Minute": 0} for t in (9, 13, 17, 21)] and p[TJEK]["RunAtLoad"]
     for x, kommando in ((p[KOPI], "ugentlig"), (p[TJEK], "tjek")):
         *start, script, sidste = x["ProgramArguments"]
-        assert start == ["/usr/bin/env", "-u", "SSH_AUTH_SOCK", "/bin/zsh", "-f"] and sidste == kommando
+        assert start == ["/usr/bin/env", "-u", "SSH_AUTH_SOCK", "/bin/sh", "-c", planlaeg.VAGT, "sikkerhedskopi"] and sidste == kommando
         assert script == "/h/.private/sikkerhedskopi/app/sikkerhedskopi.zsh"
         assert x["EnvironmentVariables"] == {"HOME": "/h", "PATH": planlaeg.STI}  # ingen hemmeligheder
         assert x["StandardOutPath"] == x["StandardErrorPath"] == f"/h/.private/sikkerhedskopi/log/{x['Label'].rsplit('.')[-1]}.log"
@@ -108,8 +111,26 @@ def test_en_koersel_der_haenger_goer_ikke_tjekket_stumt(v):
     v.gammel(dage(9))
     with miljoe.laas(v.m()):
         gjort = tjek(v)
-    assert former(gjort) == ["dialog"] and "anden kørsel" in gjort[0]
-    assert former(tjek(v, Fejl("LAAST", "x"))) == ["kopi", "dialog"]
+    assert former(gjort) == ["dialog"] and "9 dage" in gjort[0] and "i gang netop nu" in gjort[0] and "lykkedes ikke" not in gjort[0]
+    gjort = tjek(v, Fejl("LAAST", "x"))
+    assert former(gjort) == ["kopi", "dialog"] and "i gang netop nu" in gjort[1]
+
+
+def test_tjek_venter_lidt_paa_laasen(v, monkeypatch):
+    """installer holder den lidt endnu, når den starter tjekket; det må ikke give en dialog."""
+    monkeypatch.setattr(planlaeg, "LAAS_TID", 10)
+    laast, slip = threading.Event(), threading.Event()
+
+    def hold():
+        with miljoe.laas(v.m()):
+            laast.set()
+            slip.wait(10)
+    traad = threading.Thread(target=hold)
+    traad.start()
+    laast.wait(10)
+    threading.Timer(0.5, slip.set).start()
+    assert tjek(v) == ["kopi"]
+    traad.join()
 
 
 def test_laasen_er_fri_under_dialogen(v):
@@ -174,7 +195,57 @@ def test_tjek_server_svarer_ikke(v):
     assert tjek(v) == []
     assert former(tjek(v, Fejl("SFTP", "x"), NU + timedelta(days=1, hours=1))) == ["kopi", "besked"]
     gjort = tjek(v, Fejl("SFTP", "x"), NU + timedelta(days=9))
-    assert former(gjort) == ["besked", "kopi", "besked", "dialog"] and "siden 23.12.2026" in gjort[0]
+    assert former(gjort) == ["kopi", "besked", "besked", "dialog"] and "siden 23.12.2026" in gjort[2]
+
+
+def test_lige_vaagnet_efter_ferien(v):
+    """Nettet er ikke oppe endnu, men kopien venter på det og lykkes: så er der intet at sige."""
+    v.gammel(dage(1))
+    assert tjek(v) == []
+    v.t["sftp_nede"] = True
+    assert tjek(v, None, NU + timedelta(days=9)) == ["kopi"]
+
+
+@pytest.mark.parametrize("ord_", ["ls", "get"])
+def test_en_server_der_haenger_goer_ikke_tjekket_stumt(v, monkeypatch, ord_):
+    v.gammel(dage(9))
+    assert tjek(v) == ["kopi"]  # svaret gemmes
+    monkeypatch.setattr(planlaeg, "SERVER_TID", 1)
+    v.t["sftp_haenger"] = ord_
+    begyndt = time.monotonic()
+    gjort = tjek(v, Fejl("SFTP", "x"))
+    assert former(gjort) == ["kopi", "besked", "dialog"] and "9 dage" in gjort[2]
+    with miljoe.laas(v.m()):
+        assert former(tjek(v)) == ["dialog"]
+    assert time.monotonic() - begyndt < 30 and not programmer._koerende
+
+
+def test_tjekkets_serverkald_har_en_faelles_graense(v, monkeypatch):
+    v.gammel(dage(9))
+    monkeypatch.setattr(planlaeg, "SERVER_TID", 100)
+    graenser, rigtig = [], planlaeg._spoerg_server
+    monkeypatch.setattr(planlaeg, "_spoerg_server", lambda m, nu, ryd, tid: time.sleep(1.2) or graenser.append(tid) or rigtig(m, nu, ryd, tid))
+    assert tjek(v) == ["kopi"]
+    assert graenser[0] == 100 and 90 < graenser[1] < 99
+
+
+@pytest.mark.parametrize("optaget", [False, True])
+def test_sidste_svar_skrives_kun_med_laasen(v, monkeypatch, optaget):
+    v.gammel(dage(3))
+    rigtig, skrevet = kopi.gem_svar, []
+
+    def gem_svar(*a):
+        with pytest.raises(Fejl), miljoe.laas(v.m()):
+            pass
+        skrevet.append(a[2])
+        rigtig(*a)
+    monkeypatch.setattr(kopi, "gem_svar", gem_svar)
+    if optaget:
+        with miljoe.laas(v.m()):
+            tjek(v)
+    else:
+        tjek(v)
+    assert skrevet == ([] if optaget else [navn_for(dage(3))])
 
 
 def test_sidste_svar_gaelder_kun_naar_kopien_stadig_er_her(v):
@@ -235,7 +306,7 @@ def test_tjek_over_90_dage(v):
 def test_dialogen_er_altid_det_sidste(v):
     """Den venter i timer, og beskederne må ikke vente med den."""
     v.gammel(dage(95))
-    (v.rod / "app").mkdir()  # uden VERSION: kan ikke sammenlignes med main
+    (v.rod / "app").mkdir()  # uden VERSION
     assert former(tjek(v, Fejl("SFTP", "x"))) == ["kopi", "besked", "besked", "besked", "dialog"]
 
 
@@ -277,6 +348,12 @@ def skaerm(v):
     return [("dialog" if any("display dialog" in x for x in k["arg"]) else "besked", k["arg"][-2]) for k in v.kald("osascript")]
 
 
+def sagt(svar, kode):
+    """Opgaven har selv sagt til på skærmen og slutter derfor med 0; STOP-linjen står i loggen."""
+    rc, _, err = svar
+    assert rc == 0 and len(err) == 1 and err[0].startswith(f"STOP {kode}: "), svar
+
+
 def test_tjek_tager_en_rigtig_kopi(v, koer):
     v.gammel(dage(9))
     rc, ud, err = koer("tjek")
@@ -308,8 +385,30 @@ def test_tjek_uden_supabase_indstillinger(v, koer):
 @pytest.mark.parametrize("kommando, arter", [("ugentlig", ["besked"]), ("tjek", ["besked", "dialog"])])
 def test_fejl_i_opsaetningen_ses_paa_skaermen(v, koer, kommando, arter):
     del v.environ["SFTP_DIR"]
-    stoppet(koer(kommando), "SFTP_OPSAETNING")
+    sagt(koer(kommando), "SFTP_OPSAETNING")
     assert [a for a, _ in skaerm(v)] == arter
+
+
+@pytest.mark.parametrize("mangler", ["SFTP_DIR", "SIKKERHEDSKOPI_AGE_NOEGLE"])
+def test_klartekst_ryddes_ogsaa_uden_opsaetning(v, koer, mangler):
+    rest = v.rod / "arbejde" / "draebt"
+    rest.mkdir(parents=True)
+    (rest / "db.dump").write_text("klartekst")
+    del v.environ[mangler]
+    with miljoe.laas(miljoe.laes(v.environ, kun_rod=True)):
+        assert koer("tjek")[0] == 0 and rest.exists()  # den anden kørsel ejer måske mappen
+    assert koer("tjek")[0] == 0 and not rest.exists()
+    assert [a for a, _ in skaerm(v)] == ["besked", "dialog"] * 2
+
+
+def test_kun_rod_er_stadig_afskaermet(v):
+    for navn, vaerdi, kode in (("SIKKERHEDSKOPI_TEST", "0", "TESTFLAG"),
+                               ("SIKKERHEDSKOPI_ROD", str(Path(v.environ["HOME"]) / ".private" / "x"), "IKKE_LOKAL")):
+        with pytest.raises(Fejl) as fanget:
+            miljoe.laes({**v.environ, navn: vaerdi}, kun_rod=True)
+        assert fanget.value.kode == kode
+    m = miljoe.laes({"HOME": "/h"}, kun_rod=True)
+    assert m.rod == Path("/h/.private/sikkerhedskopi") and not m.test
 
 
 def test_ugentlig(v, koer):
@@ -318,15 +417,54 @@ def test_ugentlig(v, koer):
 
 
 def test_ugentlig_laast(v, koer):
+    v.gammel(dage(7))
     with miljoe.laas(v.m()):
-        stoppet(koer("ugentlig"), "LAAST")
-    assert skaerm(v) == []
+        rc, ud, err = koer("ugentlig")
+    assert rc == 0 and err == [] and any("LAAST" in x for x in ud) and skaerm(v) == []
+
+
+@pytest.mark.parametrize("server", [True, False])
+def test_ugentlig_laast_og_kopien_er_gammel(v, koer, server):
+    """Et tjek, der hænger, holder låsen og bliver ikke startet igen; så må den ugentlige sige til."""
+    v.gammel(dage(9))
+    v.t["sftp_nede"] = not server
+    with miljoe.laas(v.m()):
+        assert koer("ugentlig")[0] == 0
+    ((art, tekst),) = skaerm(v)
+    assert art == "dialog" and "i gang netop nu" in tekst and ("9 dage" in tekst) == server
+
+
+def test_ugentlig_tager_ingen_ny_mens_en_venter(v, koer):
+    v.gammel(dage(9))
+    navn = v.gammel(dage(1), rimelig=False)
+    foer = v.navne(v.kopier)
+    assert koer("ugentlig")[0] == 0 and v.navne(v.kopier) == foer
+    ((art, tekst),) = skaerm(v)
+    assert art == "dialog" and f"godkend {navn}" in tekst
+    assert koer("kopi")[0] == 0  # den manuelle er uændret
+
+
+@pytest.mark.parametrize("kommando", ["ugentlig", "tjek"])
+def test_automatiske_kopier_har_en_graense(v, koer, monkeypatch, kommando):
+    v.gammel(dage(9))
+    v.t["vent"] = True
+    monkeypatch.setattr(planlaeg, "KOPI_TID", 3)
+    begyndt = time.monotonic()
+    assert koer(kommando)[0] == 0 and time.monotonic() - begyndt < 40
+    assert "TID" in skaerm(v)[0][1] and v.arbejde() == [] and not programmer._koerende
+
+
+def test_den_manuelle_kopi_har_ingen_graense(v, koer, monkeypatch):
+    graenser, rigtig = [], kopi.koer
+    monkeypatch.setattr(kopi, "koer", lambda *a, **k: graenser.append(a[3:] + tuple(k.values())) or rigtig(*a, **k))
+    koer("kopi")
+    assert graenser == [(None,)]
 
 
 def test_ugentlig_fald_naevner_godkend(v, koer):
     v.gammel(dage(7))
     v.personer = 1
-    stoppet(koer("ugentlig"), "FALD")
+    sagt(koer("ugentlig"), "FALD")
     assert [a for a, _ in skaerm(v)] == ["besked"] and f"godkend {NAVN}" in skaerm(v)[0][1]
 
 
@@ -355,7 +493,8 @@ def test_en_besked_der_ikke_kan_vises_stopper_ikke_tjekket(v, koer):
     v.gammel(dage(9))
     v.t = {"psql_fejl": True, "osascript_fejl": True}
     rc, ud, _ = koer("tjek")
-    assert rc == 0 and ud.count("BEMÆRK BESKED_FEJLEDE: 1") == 2
+    assert rc == 1 and ud.count("BEMÆRK BESKED_FEJLEDE: 1") == 2 and ud[-1] == "OK tjek"  # 1: så prøver plistens egen dialog
+    assert koer("ugentlig")[0] == 1
 
 
 def test_besked_er_argument_og_aldrig_kode(v):
@@ -394,7 +533,23 @@ def test_proeve(v, koer):
     assert rc == 0 and err == [] and ud[-1] == "OK proeve" and [a for a, _ in skaerm(v)] == ["besked"]
     sendt = [k for k in v.kald("sftp")]
     assert len(sendt) >= 5 and v.navne(v.server) == v.navne(v.kopier) == [] and v.arbejde() == []
-    assert v.kald("pg_dump") == []
+    assert {k["navn"]: k["arg"] for k in v.kald() if "--version" in k["arg"]} == {n: ["--version"] for n in ("pg_dump", "pg_restore", "age")}
+
+
+@pytest.mark.parametrize("klient, server, ok", [("17.6", "170009", True), ("18.0", "170009", True), ("16.4", "170009", False), ("x", "170009", False)])
+def test_proeve_kraever_en_ny_nok_pg_dump(v, koer, klient, server, ok):
+    v.t = {"klient": klient, "server_version": server}
+    svar = koer("proeve")
+    if ok:
+        assert svar[0] == 0
+    else:
+        stoppet(svar, "PROGRAMMER")
+
+
+@pytest.mark.parametrize("navn", ["pg_dump", "pg_restore", "age"])
+def test_proeve_naar_et_program_ikke_kan_starte(v, koer, navn):
+    v.t = {"kan_ikke_starte": navn}
+    assert navn in stoppet(koer("proeve"), "PROGRAMMER")
 
 
 @pytest.mark.parametrize("t, kode", [
@@ -408,6 +563,11 @@ def test_proeve_fejler(v, koer, t, kode):
 
 
 # --- installation ------------------------------------------------------------------------------------------------------
+PROEVE_SVARER = """#!/bin/sh
+[ "$1" != proeve ] || cat "${HOME%/*}/proeve_svar"
+"""
+
+
 class Repo:
     """Et lokalt repo med en opdigtet udgave af mappen og en origin/main, der aldrig hentes fra nettet."""
 
@@ -417,7 +577,7 @@ class Repo:
         self.git("init", "-q")
         self.skriv("cli.py", "kode 1\n")
         self.skriv("supabase-ca.crt", "certifikat\n")
-        self.skriv("sikkerhedskopi.zsh", "#!/bin/zsh\n").chmod(0o755)
+        self.skriv("sikkerhedskopi.zsh", PROEVE_SVARER).chmod(0o755)
         self.udgiv()
 
     def git(self, *arg):
@@ -465,6 +625,32 @@ def agenter(v):
     return sorted(p.name for p in mappe.iterdir()) if mappe.exists() else []
 
 
+def hel(v):
+    """Én udgave, som app peger på, og begge opgaver indlæst fra den."""
+    app = v.rod / "app"
+    assert app.is_symlink() and v.navne(v.rod / "udgaver") == [app.resolve().name] and not planlaeg.udgave_afviger(app) or \
+        (app / "cli.py").read_text() == "kode 1\n"  # efter en mislykket opdatering er main nyere
+    assert indlaest(v) == [KOPI, TJEK] and agenter(v) == [KOPI + ".plist", TJEK + ".plist"]
+    assert v.navne(v.rod) == ["app", "installation", "laas", "log", "udgaver"]
+    return True
+
+
+def intet_i_brug(v):
+    return indlaest(v) in ([], [planlaeg.ETIKET + ".proeve"]) and agenter(v) == [] and not os.path.lexists(v.rod / "app")
+
+
+def intet(v):
+    assert indlaest(v) == agenter(v) == [] and not os.path.lexists(v.rod / "app") and v.navne(v.rod / "udgaver") == []
+    return True
+
+
+def ny_udgave(v, repo):
+    """Udgave 1 er installeret, og main har udgave 2."""
+    installer(v, repo)
+    repo.skriv("cli.py", "kode 2\n")
+    repo.udgiv()
+
+
 def test_installer(v, repo):
     commit = repo.udgiv()
     installer(v, repo)
@@ -474,17 +660,55 @@ def test_installer(v, repo):
     assert version["commit"] == commit and version["repo"] == str(repo.sti.resolve()) and set(version["filer"]) == set(filer_i(repo.mappe))
     assert stat.S_IMODE((app / "sikkerhedskopi.zsh").stat().st_mode) == 0o700 and stat.S_IMODE((app / "cli.py").stat().st_mode) == 0o600
     assert indlaest(v) == [KOPI, TJEK] and agenter(v) == [KOPI + ".plist", TJEK + ".plist"]
-    for navn, p in planlaeg.plister(app, v.environ["HOME"]).items():
+    for navn, p in planlaeg.plister(v.rod, v.environ["HOME"]).items():
         assert plistlib.loads((v.tmp / "launchd" / navn).read_bytes()) == p
-    assert v.navne(v.rod) == ["app", "laas", "log"] and not planlaeg.udgave_afviger(app)
+    assert hel(v) and planlaeg.mangler(v.m()) is None
 
 
 def test_proeven_koerer_den_nye_udgave_gennem_launchd(v, repo):
     installer(v, repo)
     ind = [k["arg"][2] for k in v.kald("launchctl") if k["arg"][0] == "bootstrap"]
-    assert [Path(x).name for x in ind] == ["proeve.plist", KOPI + ".plist", TJEK + ".plist"]
-    p = planlaeg._plist(v.rod / "app.ny", "/h", "proeve", "proeve", RunAtLoad=True)
-    assert p["ProgramArguments"][-2:] == [str(v.rod / "app.ny" / "sikkerhedskopi.zsh"), "proeve"]
+    assert [Path(x).name for x in ind] == [f"{planlaeg.ETIKET}.proeve.plist", KOPI + ".plist", TJEK + ".plist"]
+    (log,) = (v.rod / "log").glob("proeve-*.log")  # skrevet af det, plisten starter
+    assert log.read_text().endswith("OK proeve\n") and log.stem == f"proeve-{(v.rod / 'app').resolve().name}"
+
+
+@pytest.mark.parametrize("skade", ["findes ikke", "kan ikke koeres"])
+def test_proeven_bruger_plistens_egne_argumenter(v, repo, monkeypatch, skade):
+    """Attrappen svarer kun, hvis den nye udgave faktisk kan startes sådan."""
+    if skade == "findes ikke":
+        (repo.mappe / "sikkerhedskopi.zsh").unlink()
+    else:
+        (repo.mappe / "sikkerhedskopi.zsh").chmod(0o644)
+    repo.udgiv()
+    monkeypatch.setattr(planlaeg, "PROEVE_TID", 1)
+    ikke_installeret(v, "PROEVE", lambda: installer(v, repo))
+    assert "MANGLER" in next((v.rod / "log").glob("proeve-*.log")).read_text()
+
+
+def test_en_gammel_proeve_svarer_ikke_for_den_nye(v, repo, monkeypatch):
+    (v.rod / "log").mkdir(parents=True)
+    for navn in ("proeve.log", "proeve-gammel.log"):
+        (v.rod / "log" / navn).write_text("OK proeve\n")
+    (v.tmp / "launchd").mkdir()
+    (v.tmp / "launchd" / f"{planlaeg.ETIKET}.proeve").write_text("en afbrudt installation")
+    monkeypatch.setattr(planlaeg, "PROEVE_TID", 1)
+    v.t["proeve_svar"] = ""
+    ikke_installeret(v, "PROEVE", lambda: installer(v, repo))
+    v.t = {}
+    installer(v, repo)  # den gamle er afmeldt, ellers ville launchd afvise den nye
+    assert indlaest(v) == [KOPI, TJEK]
+
+
+@pytest.mark.parametrize("haenger", ["bootstrap", "print"])
+def test_proevens_frist_gaelder_ogsaa_launchd(v, repo, monkeypatch, haenger):
+    monkeypatch.setattr(planlaeg, "PROEVE_TID", 1)
+    v.t["launchd_haenger"] = haenger
+    begyndt = time.monotonic()
+    with pytest.raises(Fejl) as fanget, monkeypatch.context() as p:
+        p.setattr(planlaeg, "LAUNCHCTL_TID", 5)
+        installer(v, repo)
+    assert "svarede ikke inden for" in fanget.value.tekst and time.monotonic() - begyndt < 40
 
 
 def test_installer_igen_opdaterer(v, repo):
@@ -494,10 +718,27 @@ def test_installer_igen_opdaterer(v, repo):
     (repo.mappe / "supabase-ca.crt").unlink()
     repo.udgiv()
     assert planlaeg.udgave_afviger(v.rod / "app")
+    foer = len(v.kald("launchctl"))
     installer(v, repo)
-    assert (v.rod / "app" / "cli.py").read_text() == "kode 2\n" and not planlaeg.udgave_afviger(v.rod / "app")
-    assert not (v.rod / "app" / "supabase-ca.crt").exists() and indlaest(v) == [KOPI, TJEK]
-    assert v.navne(v.rod) == ["app", "laas", "log"]
+    assert (v.rod / "app" / "cli.py").read_text() == "kode 2\n" and not (v.rod / "app" / "supabase-ca.crt").exists() and hel(v)
+    # Opgaverne er uændrede og indlæst, så de røres ikke: ingen kopi og ingen åben dialog bliver stoppet.
+    assert not [k for k in v.kald("launchctl")[foer:] if k["arg"][0] != "print" and "proeve" not in k["arg"][-1]]
+
+
+@pytest.mark.parametrize("skade", ["ikke indlæst", "ændret plist", "plist væk"])
+def test_installer_igen_reparerer_opgaverne(v, repo, skade):
+    installer(v, repo)
+    agent = Path(v.environ["HOME"]) / "Library" / "LaunchAgents" / (TJEK + ".plist")
+    if skade == "ikke indlæst":
+        (v.tmp / "launchd" / TJEK).unlink()
+    elif skade == "ændret plist":
+        agent.write_bytes(plistlib.dumps({"Label": TJEK}))
+    else:
+        agent.unlink()
+    assert (planlaeg.mangler(v.m()) is None) == (skade == "ændret plist")
+    installer(v, repo)
+    assert hel(v) and plistlib.loads((v.tmp / "launchd" / TJEK).read_bytes()) == plistlib.loads(agent.read_bytes()) == planlaeg.plister(
+        v.rod, v.environ["HOME"])[TJEK]
 
 
 @pytest.mark.parametrize("aendring", ["ret", "ny fil", "slet", "ikke paa main"])
@@ -538,19 +779,148 @@ def test_proeven_mislykkes(v, repo, monkeypatch, foerste, svar, tekst):
         repo.skriv("cli.py", "kode 2\n")
         repo.udgiv()
     foer = filer_i(v.rod / "app") if not foerste else {}
-    monkeypatch.setattr(planlaeg, "PROEVE_TID", 0.05)
+    monkeypatch.setattr(planlaeg, "PROEVE_TID", 10 if tekst != "svarede ikke" else 1)
     v.t["proeve_svar"] = svar
     assert tekst in ikke_installeret(v, "PROEVE", lambda: installer(v, repo))
-    assert indlaest(v) == ([] if foerste else [KOPI, TJEK]) and agenter(v) == ([] if foerste else [KOPI + ".plist", TJEK + ".plist"])
-    assert filer_i(v.rod / "app") == foer and v.navne(v.rod) == (["log"] if foerste else ["app", "laas", "log"])
+    assert filer_i(v.rod / "app") == foer and (intet(v) if foerste else hel(v))
 
 
-@pytest.mark.parametrize("opgave", [".kopi", ".tjek"])
+@pytest.mark.parametrize("opgave", [".kopi", ".tjek", ".proeve"])
 def test_launchd_vil_ikke(v, repo, opgave, capfd):
     v.t["launchd_afviser"] = [opgave]
     ikke_installeret(v, "LAUNCHD", lambda: installer(v, repo))
-    assert indlaest(v) == agenter(v) == [] and not (v.rod / "app").exists()
-    assert "BEMÆRK FJERNET" in capfd.readouterr().out
+    assert intet(v) and ("BEMÆRK FJERNET" in capfd.readouterr().out) == (opgave != ".proeve")
+
+
+@pytest.mark.parametrize("opgave", [".kopi", ".tjek", ".proeve"])
+def test_en_opdatering_fjerner_aldrig_en_koersel_der_virkede(v, repo, monkeypatch, opgave):
+    """Den nye udgave har en anden rytme, men launchd vil ikke have den nye plist."""
+    ny_udgave(v, repo)
+    foer = {n: (v.tmp / "launchd" / n).read_bytes() for n in (KOPI, TJEK)}
+    monkeypatch.setattr(planlaeg, "STI", planlaeg.STI + ":/ny")
+    rigtig, afvist = planlaeg._launchctl, []
+
+    def launchctl(m, *arg):
+        if arg[0] == "bootstrap" and opgave in arg[2] and b":/ny" in Path(arg[2]).read_bytes():
+            return afvist.append(1) or 5
+        return rigtig(m, *arg)
+    monkeypatch.setattr(planlaeg, "_launchctl", launchctl)
+    ikke_installeret(v, "LAUNCHD", lambda: installer(v, repo))
+    assert afvist and hel(v) and (v.rod / "app" / "cli.py").read_text() == "kode 1\n"
+    assert {n: (v.tmp / "launchd" / n).read_bytes() for n in (KOPI, TJEK)} == foer
+    assert {p.stem: p.read_bytes() for p in (Path(v.environ["HOME"]) / "Library" / "LaunchAgents").iterdir()} == foer
+
+
+@pytest.mark.parametrize("sig", [signal.SIGHUP, signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("hvor", ["_byg", "_peg", "_ind"])
+@pytest.mark.parametrize("foerste", [True, False])
+def test_et_signal_efterlader_en_hel_udgave(v, repo, monkeypatch, sig, hvor, foerste):
+    if not foerste:
+        ny_udgave(v, repo)
+        monkeypatch.setattr(planlaeg, "STI", planlaeg.STI + ":/ny")  # så opgaverne også skal skiftes
+    rigtig = getattr(planlaeg, hvor)
+
+    def skridt(*a):
+        if hvor != "_ind" or a[1].stem == TJEK:  # mellem de to opgaver
+            os.kill(os.getpid(), sig)
+        rigtig(*a)
+    monkeypatch.setattr(planlaeg, hvor, skridt)
+    with pytest.raises(programmer.Afbrudt):
+        installer(v, repo)
+    if hvor == "_byg":  # før ombytningen
+        assert intet(v) if foerste else hel(v) and (v.rod / "app" / "cli.py").read_text() == "kode 1\n"
+    else:  # ombytningen gøres færdig
+        assert hel(v) and (v.rod / "app" / "cli.py").read_text() == ("kode 1\n" if foerste else "kode 2\n")
+
+
+@pytest.mark.parametrize("hvor", ["_byg", "_peg", "replace", "_ind", "_ryd_udgaver"])
+@pytest.mark.parametrize("foerste", [True, False])
+def test_kill_9_under_installationen(v, repo, koer, hvor, foerste):
+    """Opgaverne har altid en hel udgave at køre, og et nyt installer gør resten færdig."""
+    if not foerste:
+        ny_udgave(v, repo)
+    v.skriv()
+    if (pid := os.fork()) == 0:
+        def draeb(*a, **k):
+            os.kill(os.getpid(), signal.SIGKILL)
+        if hvor == "replace":  # symlinken er lavet, men ikke skiftet
+            rigtig = os.replace
+            os.replace = lambda fra, til: draeb() if Path(fra).name == "app.ny" else rigtig(fra, til)
+        else:
+            setattr(planlaeg, hvor, draeb)
+        try:
+            planlaeg.installer(v.m(), repo.sti)
+        finally:
+            os._exit(1)
+    assert os.waitpid(pid, 0)[1] == signal.SIGKILL
+    if foerste and hvor == "_ryd_udgaver":
+        assert planlaeg.mangler(v.m()) is None
+    elif foerste:
+        assert planlaeg.mangler(v.m()) is not None or intet_i_brug(v)
+    else:
+        assert indlaest(v)[:1] + indlaest(v)[-1:] == [KOPI, TJEK]
+        assert (v.rod / "app" / "cli.py").read_text() == ("kode 2\n" if hvor == "_ryd_udgaver" else "kode 1\n")
+    installer(v, repo)
+    assert hel(v) and (v.rod / "app" / "cli.py").read_text() == ("kode 1\n" if foerste else "kode 2\n")
+
+
+@pytest.mark.parametrize("trin", ["_ud", "_ryd_udgaver"])
+def test_oprydningen_skjuler_ikke_fejlen(v, repo, monkeypatch, capfd, trin):
+    ny_udgave(v, repo)
+    monkeypatch.setattr(planlaeg, "PROEVE_TID", 1)
+    v.t["proeve_svar"] = "STOP SFTP: serveren svarer ikke\n"
+    rigtig, n = getattr(planlaeg, trin), []
+
+    def fejler(*a):
+        n.append(1)
+        if trin != "_ud" or len(n) == 2:  # den, der rydder prøven væk
+            raise Fejl("LAUNCHD", "svarede ikke i tide")
+        rigtig(*a)
+    monkeypatch.setattr(planlaeg, trin, fejler)
+    assert "SFTP: serveren svarer ikke" in ikke_installeret(v, "PROEVE", lambda: installer(v, repo))
+    assert "BEMÆRK OPRYDNING" in capfd.readouterr().out
+    assert indlaest(v)[:1] + indlaest(v)[-1:] == [KOPI, TJEK] and (v.rod / "app" / "cli.py").read_text() == "kode 1\n"
+    assert not list(v.rod.glob("*.plist")) and len(list((v.rod / "udgaver").iterdir())) == (1 if trin == "_ud" else 2)
+
+
+def test_en_installation_ad_gangen(v, repo):
+    installer(v, repo)
+    with miljoe.laas(v.m(), planlaeg.INSTALLATION):
+        for handling in (lambda: installer(v, repo), lambda: planlaeg.afinstaller(v.m())):
+            assert "installation" in ikke_installeret(v, "LAAST", handling)
+        with miljoe.laas(v.m()):  # en kopi kan godt køre imens, og det kan prøven derfor også
+            pass
+    assert hel(v)
+
+
+def test_installationens_laas_holdes_ogsaa_under_proeven_og_oprydningen(v, repo, monkeypatch):
+    set_ = []
+    for navn in ("_proev", "_tag_i_brug", "_ryd_udgaver"):
+        def omkring(*a, rigtig=getattr(planlaeg, navn), navn=navn):
+            with pytest.raises(Fejl), miljoe.laas(v.m(), planlaeg.INSTALLATION):
+                pass
+            set_.append(navn)
+            return rigtig(*a)
+        monkeypatch.setattr(planlaeg, navn, omkring)
+    installer(v, repo)
+    assert set_ == ["_proev", "_tag_i_brug", "_ryd_udgaver"]
+
+
+def test_opgaver_afmeldes_kun_med_kopilaasen(v, repo, monkeypatch):
+    installer(v, repo)
+    monkeypatch.setattr(planlaeg, "STI", planlaeg.STI + ":/ny")
+    rigtig, afmeldt = planlaeg._launchctl, []
+
+    def launchctl(m, *arg):
+        if arg[0] == "bootout" and not arg[1].endswith(".proeve"):
+            with pytest.raises(Fejl), miljoe.laas(v.m()):
+                pass
+            afmeldt.append(arg[1])
+        return rigtig(m, *arg)
+    monkeypatch.setattr(planlaeg, "_launchctl", launchctl)
+    installer(v, repo)
+    planlaeg.afinstaller(v.m())
+    assert len(afmeldt) == 4
 
 
 def test_installer_bytter_ikke_midt_i_en_kopi(v, repo):
@@ -560,25 +930,7 @@ def test_installer_bytter_ikke_midt_i_en_kopi(v, repo):
     with miljoe.laas(v.m()):
         ikke_installeret(v, "LAAST", lambda: installer(v, repo))
         assert ikke_installeret(v, "LAAST", lambda: planlaeg.afinstaller(v.m()))
-    assert (v.rod / "app" / "cli.py").read_text() == "kode 1\n" and indlaest(v) == [KOPI, TJEK]
-    assert v.navne(v.rod) == ["app", "laas", "log"]
-
-
-def test_ombytningen_kan_ikke_efterlade_en_halv_udgave(v, repo, monkeypatch):
-    installer(v, repo)
-    repo.skriv("cli.py", "kode 2\n")
-    repo.udgiv()
-    rigtig = os.rename
-
-    def rename(fra, til):
-        if Path(fra).name == "app.ny":
-            os.kill(os.getpid(), signal.SIGTERM)
-        rigtig(fra, til)
-    monkeypatch.setattr(os, "rename", rename)
-    with pytest.raises(programmer.Afbrudt):
-        installer(v, repo)
-    assert (v.rod / "app" / "cli.py").read_text() == "kode 1\n"
-    assert v.navne(v.rod) == ["app", "laas", "log"] and indlaest(v) == [KOPI, TJEK]
+    assert (v.rod / "app" / "cli.py").read_text() == "kode 1\n" and hel(v)
 
 
 def test_afinstaller_roerer_ikke_kopier(v, repo):
@@ -589,8 +941,114 @@ def test_afinstaller_roerer_ikke_kopier(v, repo):
     foer = filer_i(v.kopier), filer_i(v.server)
     planlaeg.afinstaller(v.m())
     assert (filer_i(v.kopier), filer_i(v.server)) == foer and len(foer[0]) == 2
-    assert indlaest(v) == [] and agenter(v) == ["andet.plist"] and v.navne(v.rod) == ["kopier", "laas", "log"]
+    assert indlaest(v) == [] and agenter(v) == ["andet.plist"] and v.navne(v.rod) == ["installation", "kopier", "laas", "log"]
     planlaeg.afinstaller(v.m())  # anden gang er uden virkning
+
+
+@pytest.mark.parametrize("skade", [{"launchd_slipper_ikke": [".kopi"]}, {"launchd_slipper_ikke": [".tjek"]}, {"launchd_nede": True}])
+def test_afinstaller_kun_naar_opgaverne_er_vaek(v, repo, koer, monkeypatch, skade):
+    monkeypatch.setattr(planlaeg, "UD_FORSOEG", 3)
+    v.gammel(dage(3))
+    installer(v, repo)
+    v.t = skade
+    assert "OK afinstaller" not in "".join(stoppet(koer("afinstaller"), "LAUNCHD"))
+    bliver = [KOPI, TJEK] if "launchd_nede" in skade else [planlaeg.ETIKET + skade["launchd_slipper_ikke"][0]]
+    assert indlaest(v) == bliver and agenter(v) == [n + ".plist" for n in bliver]
+    assert (v.rod / "app" / "cli.py").exists()  # det, der stadig kører, har sin udgave
+    v.t = {}
+    for navn in [n for n in v.environ if n.startswith(("SFTP_", "SUPABASE_", "SIKKERHEDSKOPI_AGE"))]:
+        del v.environ[navn]
+    rc, ud, _ = koer("afinstaller")
+    assert rc == 0 and ud[-1].startswith("OK afinstaller") and indlaest(v) == agenter(v) == [] and not (v.rod / "app").is_symlink()
+
+
+# --- plistens egen vagt ------------------------------------------------------------------------------------------------
+def vagt(v, tmp_path, script, kommando, foer=None, mode=0o700):
+    """Kører plistens argumenter med et opdigtet sikkerhedskopi.zsh. Giver slutkode og udskrift."""
+    app = v.rod / "app"
+    app.mkdir(parents=True, exist_ok=True)
+    if script is not None:
+        (app / "sikkerhedskopi.zsh").write_text("#!/bin/sh\n" + script)
+        (app / "sikkerhedskopi.zsh").chmod(mode)
+    p = planlaeg._plist(v.rod, app, v.environ["HOME"], "x", kommando)
+    p = subprocess.Popen(p["ProgramArguments"], env={**p["EnvironmentVariables"], "SIKKERHEDSKOPI_ROD": "x", "SSH_AUTH_SOCK": "x"},
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    if foer:
+        foer(p)
+    return p.communicate(timeout=30)[0].decode(), p.returncode
+
+
+@pytest.mark.parametrize("script, mode, kode", [("exit 1", 0o700, 1), ("exit 2", 0o700, 2), ("findes-ikke-x", 0o700, 127),
+                                                ("kill -9 $$", 0o700, 137), (None, 0, 127), ("exit 0", 0o600, 127)])
+def test_vagten_siger_til_naar_vaerktoejet_ikke_kan(v, tmp_path, script, mode, kode):
+    for kommando in ("ugentlig", "tjek"):
+        ud, rc = vagt(v, tmp_path, script, kommando, mode=mode)
+        assert rc == kode and ud.endswith(f"BEMÆRK DIALOG: {planlaeg.KAN_IKKE_STARTE}\n") and str(v.rod) not in ud.replace("findes-ikke", "") or script == "findes-ikke-x"
+    ud, rc = vagt(v, tmp_path, script, "proeve", mode=mode)
+    assert rc == kode and "DIALOG" not in ud  # her venter installer på svaret
+
+
+def test_vagten_er_stille_naar_alt_er_i_orden(v, tmp_path):
+    assert vagt(v, tmp_path, 'echo "$1 ${SSH_AUTH_SOCK-uden}"', "tjek") == ("tjek uden\n", 0)
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
+def test_vagten_giver_signalet_videre_og_venter(v, tmp_path, sig):
+    """launchd stopper kun vagten; uden dette blev en kopi dræbt, før den nåede at rydde sin klartekst."""
+    def stop(p):
+        assert p.stdout.readline() == b"klar\n"
+        p.send_signal(sig)
+    ud, rc = vagt(v, tmp_path, "trap 'sleep 0.5; echo ryddet; exit 1' TERM\necho klar\nwhile :; do sleep 0.05; done", "tjek", stop)
+    assert ud == "ryddet\n" and rc != 0
+
+
+@pytest.mark.parametrize("navn", ["SIKKERHEDSKOPI_TEST", "SIKKERHEDSKOPI_ROD"])
+def test_en_halv_testopsaetning_viser_ingen_rigtig_dialog(navn):
+    linje = next(x for x in planlaeg.VAGT.splitlines() if "osascript" in x)
+    proev = linje.replace("/usr/bin/osascript", "echo RIGTIG").replace(">/dev/null 2>&1", "")
+    for env, rigtig in (({}, True), ({navn: ""}, False), ({navn: "1"}, False)):
+        ud = subprocess.run(["/bin/sh", "-c", f't=x\n{proev}'], env={"PATH": planlaeg.STI, **env}, capture_output=True, text=True).stdout
+        assert ("RIGTIG" in ud) == rigtig
+    assert "osascript" not in (Path(planlaeg.__file__).parent / "sikkerhedskopi.zsh").read_text()  # kun vagten viser den
+
+
+@pytest.mark.parametrize("skade, tekst", [("", ""), ("import findes_ikke_hemmelig", "ModuleNotFoundError"), ("x = (", "SyntaxError"),
+                                          (None, "FileNotFoundError"), ("raise SystemExit(3)", "")])
+def test_en_skadet_udgave_skriver_kun_fejltypen(tmp_path, skade, tekst):
+    """Et Python-spor rummer stier. Stumpen tages ud af sikkerhedskopi.zsh, for zsh findes ikke i CI."""
+    stump = re.search(r"-c '\n(import runpy.*?)' ", (Path(planlaeg.__file__).parent / "sikkerhedskopi.zsh").read_text(), re.S)[1]
+    if skade is not None:
+        (tmp_path / "cli.py").write_text(skade)
+    p = subprocess.run([sys.executable, "-I", "-B", "-c", stump, str(tmp_path / "cli.py"), "tjek"], capture_output=True, text=True)
+    assert p.returncode == {"": 0, "raise SystemExit(3)": 3}.get(skade, 1) and p.stdout == ""
+    assert p.stderr == (f"STOP SKADET: {tekst}\n" if tekst else "")
+
+
+@pytest.mark.parametrize("skade", ["app vaek", "opgave ikke indlaest", "plist vaek", "launchd nede", "uden plister"])
+def test_status_og_tjek_siger_til_om_installationen(v, repo, koer, skade):
+    v.gammel(dage(3))
+    installer(v, repo)
+    assert not any("FAST_KOERSEL" in x for x in koer("status")[1])
+    agent = Path(v.environ["HOME"]) / "Library" / "LaunchAgents"
+    if skade == "app vaek":
+        (v.rod / "app").unlink()
+    elif skade == "opgave ikke indlaest":
+        (v.tmp / "launchd" / KOPI).unlink()
+    elif skade == "plist vaek":
+        (agent / (KOPI + ".plist")).unlink()
+    elif skade == "uden plister":
+        for fil in agent.iterdir():
+            fil.unlink()
+    else:
+        v.t["launchd_nede"] = True
+    rc, ud, _ = koer("status")
+    assert rc == 0 and any(x.startswith("BEMÆRK FAST_KOERSEL: ") and "installer" in x for x in ud)
+    assert former(tjek(v)) == ["besked"]
+
+
+def test_uden_installation_er_der_intet_at_sige(v, koer):
+    v.gammel(dage(3))
+    assert not any("KOERSEL" in x or "UDGAVE" in x for x in koer("status")[1]) and tjek(v) == []
 
 
 # --- den installerede udgave ---------------------------------------------------------------------------------------------
@@ -602,6 +1060,7 @@ def test_tjek_gammel_installation(v, repo, koer):
     repo.udgiv()
     gjort = tjek(v)
     assert former(gjort) == ["kopi", "besked"] and "installer" in gjort[1]
+    assert "main" in gjort[1]
     assert any(x.startswith("BEMÆRK GAMMEL_UDGAVE: ") for x in koer("status")[1])
 
 

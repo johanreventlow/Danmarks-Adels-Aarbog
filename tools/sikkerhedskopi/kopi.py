@@ -645,8 +645,20 @@ def _klar(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem,
     return a, modtager, fjern
 
 
+def _kontroller_programmer(m: Miljoe, a: Path) -> None:
+    """De programmer, en prøve ellers ikke når. En ældre pg_dump end databasen nægter at tage kopien."""
+    _, server = programmer.kald("DATABASE", "psql", "-X", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c",
+                                "SELECT current_setting('server_version_num')", "-d", PG_FORBINDELSE,
+                                env=m.barnemiljoe(), mappe=a, tid=60)
+    svar = {n: programmer.kald("PROGRAMMER", n, "--version", env=m.arv, mappe=a, tid=60)[1] for n in ("pg_dump", "pg_restore", "age")}
+    klient = re.search(r"\(PostgreSQL\) ([0-9]+)", svar["pg_dump"])
+    if not klient or not re.fullmatch(r"[0-9]{5,}\n?", server) or int(klient[1]) < int(server) // 10000:
+        raise Fejl("PROGRAMMER", "pg_dump er ældre end databasen, eller versionerne kan ikke læses; opdatér PostgreSQL med brew")
+
+
 def _proev(m: Miljoe, nu: datetime, begyndt: float, bem: _Bem) -> None:
     a, _, fjern = _klar(m, nu, begyndt, bem, lambda handling: handling())  # venter ikke på nettet
+    _kontroller_programmer(m, a)
     navn = midlertidigt(kopi_navn(nu))  # bliver den liggende, ryddes den efter 2 dage
     (a / "tom").touch()
     fjern.send(a / "tom", navn)

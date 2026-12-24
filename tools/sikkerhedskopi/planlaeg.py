@@ -1,6 +1,7 @@
 """Den faste rytme: launchd-opgaverne, det daglige tjek, beskederne på skærmen og installationen.
 
-launchd kører en installeret kopi af mappen (app/ i roden), aldrig repoet: hovedmappen kan stå på hvilken som helst gren.
+launchd kører en installeret udgave af mappen, aldrig repoet: hovedmappen kan stå på hvilken som helst gren. Udgaverne ligger
+hver for sig i udgaver/, og app er en genvej til den, der er i brug, så skiftet sker i ét trin.
 Beskeder og log rummer kun koder, antal, datoer og kopiernes navne.
 """
 from __future__ import annotations
@@ -34,11 +35,33 @@ NY_KOPI = timedelta(days=7)  # ældre: tjekket tager selv en kopi
 KOPI_GAMMEL = timedelta(days=8)  # ældre: dialog, og `status` siger til
 FRIST = timedelta(days=90)  # løftet i #783; sletningens egen grænse er regler.MAKS_ALDER
 DIALOG_TID = 12600  # 3,5 time, så den er væk før næste tjek
-PROEVE_TID = 120  # sekunder, installer venter på proeve
-VENT = 1  # sekunder mellem forsøg hos launchd
+KOPI_TID = 6 * 3600  # sekunder til en automatisk kopi
+SERVER_TID = 300  # sekunder til tjekkets egne spørgsmål til serveren
+LAAS_TID = 10  # sekunder: installer holder låsen lidt endnu, når den starter tjekket
+PROEVE_TID = 120  # sekunder til hele prøven gennem launchd
+LAUNCHCTL_TID = 60
+VENT, UD_FORSOEG = 1, 30  # sekunder mellem forsøg hos launchd, og hvor mange en afmelding får
+INSTALLATION = "installation"  # låsen, så der kun installeres én ad gangen; prøven skal selv kunne tage kopiens
 MAKS_LOG, BEHOLD_LOG = 200_000, 100_000  # bytes
 RIGTIGE = {"osascript": ["/usr/bin/osascript"], "launchctl": ["/bin/launchctl"]}  # bruges aldrig i testtilstand
 STI = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+KAN_IKKE_STARTE = "Sikkerhedskopien kan ikke starte. Kør installer igen fra repoet."
+# Ligger i selve plisten, så den virker, når udgaven eller Python mangler: opgaverne slutter kun med 0, når alt er i orden,
+# eller de selv har sagt til. launchd stopper kun denne skal, så signalet gives videre, og oprydningen får lov at blive færdig.
+VAGT = f"""p= stoppet=
+trap 'stoppet=1; [ -z "$p" ] || kill -TERM "$p" 2>/dev/null' TERM INT HUP
+if [ -x "$1" ]; then
+  "$1" "$2" & p=$!
+  while :; do wait "$p"; r=$?; kill -0 "$p" 2>/dev/null || break; done
+  p=
+else
+  echo "STOP MANGLER: den installerede udgave kan ikke startes"; r=127
+fi
+if [ "$r" = 0 ] || [ -n "$stoppet" ] || [ "$2" = proeve ]; then exit "$r"; fi
+t="{KAN_IKKE_STARTE}"
+if [ -n "${{SIKKERHEDSKOPI_TEST+x}}${{SIKKERHEDSKOPI_ROD+x}}" ]; then echo "BEMÆRK DIALOG: $t"; else /usr/bin/osascript -e "display dialog \\"$t\\" with title \\"Sikkerhedskopi\\" buttons {{\\"OK\\"}} default button 1 with icon caution giving up after {DIALOG_TID}" >/dev/null 2>&1; fi
+exit "$r"
+"""
 
 
 # --- beskeder ----------------------------------------------------------------------------------------------------------
@@ -51,6 +74,7 @@ class Skaerm:
               f"giving up after {DIALOG_TID}", "end run")
 
     def __init__(self, environ: Mapping[str, str], test: bool):
+        self.fejlet = False  # noget kunne ikke vises
         self._env, self._test = {"PATH": STI, **{n: environ[n] for n in ("HOME", "USER", "LOGNAME") if n in environ}}, test
 
     def vis(self, script: tuple[str, ...], tekst: str, tid: float = 60) -> None:
@@ -64,6 +88,7 @@ class Skaerm:
         try:
             self.vis(*arg)
         except Fejl:  # en besked, der ikke kan vises, må ikke stoppe resten
+            self.fejlet = True
             print("BEMÆRK BESKED_FEJLEDE: 1", flush=True)
 
     def besked(self, tekst: str) -> None:
@@ -138,21 +163,35 @@ def _begraens_logge(m: Miljoe) -> None:
             os.lseek(fd, 0, os.SEEK_END)
 
 
-def _spoerg_server(m: Miljoe, nu: datetime, ryd: bool) -> tuple[dict[str, int], list[dict]] | None:
-    """Filerne og de gyldige kvitteringer på serveren; None, når den ikke svarer."""
+def _ryd(m: Miljoe) -> None:
+    _begraens_logge(m)
+    kopi.ryd_arbejde(m)
+
+
+def ryd(m: Miljoe) -> None:
+    """Fjerner klartekst fra en dræbt kørsel. Kaldes, før opsætningen læses, så det også sker, når den mangler."""
     try:
-        fjern = Fjernlager(m)
-        liste = fjern.liste() if fjern.findes() else {}  # før første kopi findes mappen ikke
-        kvitteringer = kopi.fjerne(m, fjern=fjern, liste=liste) if liste else []
+        with laas(m):
+            _ryd(m)
+    except Fejl as e:  # tjek prøver selv igen og siger til
+        print(f"BEMÆRK {e.kode}: {e.tekst}", flush=True)
+
+
+def _spoerg_server(m: Miljoe, nu: datetime, ryd: bool, tid: float) -> tuple[dict[str, int], list[dict]] | None:
+    """Filerne og de gyldige kvitteringer på serveren; None, når den ikke svarer inden for `tid` sekunder."""
+    svar = None
+    try:
+        with programmer.afbrydelser(tid):
+            fjern = Fjernlager(m)
+            liste = fjern.liste() if fjern.findes() else {}  # før første kopi findes mappen ikke
+            svar = liste, kopi.fjerne(m, fjern=fjern, liste=liste) if liste else []
+            if ryd:
+                kopi.ryd_midlertidige(fjern, liste, nu)
     except Fejl as e:
-        if e.kode != "SFTP":
+        if e.kode not in ("SFTP", "TID"):
             raise
         print(f"BEMÆRK SERVER: {e.kode}", flush=True)
-        return None
-    if ryd:
-        with suppress(Fejl):
-            kopi.ryd_midlertidige(fjern, liste, nu)
-    return liste, kvitteringer
+    return svar
 
 
 def _afventer(o: Overblik, server_svarer: bool) -> str | None:
@@ -177,48 +216,90 @@ def _godkend_tekst(navn: str) -> str:
             f"Der tages ingen nye kopier imens. Er tallene rigtige, så kør: sikkerhedskopi.zsh godkend {navn}")
 
 
+def _gammel_tekst(nu: datetime, nyeste: str | None, aarsag: str | None) -> str:
+    """`aarsag` er None, når en anden kopi er i gang; så er den ikke mislykket endnu."""
+    hvor = f"er {(nu - tid_for(nyeste)).days} dage gammel" if nyeste else "findes ikke"
+    saa = f"Den nye lykkedes ikke: {aarsag}. Se" if aarsag else "En anden kørsel er i gang netop nu. Bliver den ikke færdig, så se"
+    return f"En god sikkerhedskopi, der ligger begge steder, {hvor}. {saa} vejledningen."
+
+
+def _aeldre_end(nu: datetime, nyeste: str | None, graense: timedelta) -> bool:
+    return nyeste is None or nu - tid_for(nyeste) > graense
+
+
+def _nyeste(m: Miljoe, nu: datetime, o: Overblik, server_svarer: bool) -> tuple[str | None, datetime | None]:
+    """Den nyeste gode kopi, og hvornår serveren sidst svarede, når den ikke gør det nu."""
+    if server_svarer:
+        return o.nyeste, None
+    sidste = laes_svar(m, nu)
+    return (sidste[1] if sidste[1] in o.her else None, sidste[0]) if sidste else (None, None)
+
+
+def ugentlig(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], dialog: Callable[[str], None]) -> None:
+    """Tager en kopi, medmindre en venter på et ja. En fejl er kalderens at sige til om; er låsen optaget, tager tjekket over.
+
+    Det kan være netop tjekket, der hænger med låsen, og så er der ikke andre end denne til at sige det.
+    """
+    svar = _spoerg_server(m, nu, False, SERVER_TID)
+    o = overblik(nu, kopi.lokale(m), svar[1] if svar else [])
+    if afventer := _afventer(o, svar is not None):
+        print("BEMÆRK IKKE_GODKENDT: 1", flush=True)
+        dialog(_godkend_tekst(afventer))
+        return
+    try:
+        koer_kopi()
+    except Fejl as e:
+        if e.kode != "LAAST":
+            raise
+        print("BEMÆRK LAAST: en anden kørsel er i gang", flush=True)
+        nyeste, _ = _nyeste(m, nu, o, svar is not None)
+        if _aeldre_end(nu, nyeste, KOPI_GAMMEL):
+            dialog(_gammel_tekst(nu, nyeste, None))
+
+
 def tjek(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], besked: Callable[[str], None],
          dialog: Callable[[str], None]) -> None:
     """Rydder rester, tager en kopi, når den nyeste er over 7 dage, og siger til. Dialogen er altid det sidste, for den venter.
 
     Låsen slippes, før kopien startes (den tager den selv), og før dialogen, så en ubesvaret dialog ikke spærrer.
     """
-    rester, optaget = None, False
+    rester, optaget, tid = None, False, SERVER_TID
+
+    def spoerg(ryd: bool) -> tuple[dict[str, int], list[dict]] | None:
+        nonlocal tid
+        foer = time.monotonic()
+        try:
+            return _spoerg_server(m, nu, ryd, max(1, tid))  # en tid på 0 ville være ingen grænse
+        finally:
+            tid -= time.monotonic() - foer
+
     try:
-        with laas(m):
-            _begraens_logge(m)
+        with laas(m, vent=LAAS_TID):
             try:
-                kopi.ryd_arbejde(m)
+                _ryd(m)
             except Fejl as e:
                 rester = e
-            svar = _spoerg_server(m, nu, ryd=True)
+            svar = spoerg(True)
+            o = overblik(nu, kopi.lokale(m), svar[1] if svar else [])
+            if svar:
+                kopi.gem_svar(m, nu, o.nyeste)
     except Fejl as e:
         if e.kode != "LAAST":
             raise
         optaget = True  # ikke en fejl; men en kørsel, der hænger, må ikke gøre tjekket stumt
         print("BEMÆRK LAAST: en anden kørsel er i gang", flush=True)
-        svar = _spoerg_server(m, nu, ryd=False)
+        svar = spoerg(False)
+        o = overblik(nu, kopi.lokale(m), svar[1] if svar else [])
     if rester:
         besked(f"{rester}. Slet mappen arbejde i ~/.private/sikkerhedskopi.")
 
-    o = overblik(nu, kopi.lokale(m), svar[1] if svar else [])
-    if svar:
-        nyeste = o.nyeste
-        kopi.gem_svar(m, nu, nyeste)
-    else:
-        sidste = laes_svar(m, nu)
-        nyeste = sidste[1] if sidste and sidste[1] in o.her else None
-        if sidste and nu - sidste[0] > KOPI_GAMMEL:
-            besked(f"Serveren med kopierne har ikke svaret siden {sidste[0]:%d.%m.%Y}.")
-
     tekst = None
+    nyeste, sidst = _nyeste(m, nu, o, svar is not None)
     if afventer := _afventer(o, svar is not None):
         tekst = _godkend_tekst(afventer)
-    else:
-        alder = nu - tid_for(nyeste) if nyeste else None
-        aarsag = "en anden kørsel er i gang og bliver ikke færdig"
-        faerdig = alder is not None and alder <= NY_KOPI
-        if not faerdig and not optaget:
+    elif _aeldre_end(nu, nyeste, NY_KOPI):
+        faerdig, aarsag = False, None
+        if not optaget:
             try:
                 koer_kopi()
                 faerdig = True
@@ -228,15 +309,17 @@ def tjek(m: Miljoe, nu: datetime, koer_kopi: Callable[[], None], besked: Callabl
                 if e.kode != "LAAST":
                     aarsag = str(e)
                     besked(f"Kopien lykkedes ikke: {e}")
-            svar = _spoerg_server(m, nu, ryd=False) if faerdig and svar else svar  # kopien kan have slettet gamle
-        if not faerdig and (alder is None or alder > KOPI_GAMMEL):
-            hvor = f"er {alder.days} dage gammel" if alder else "findes ikke"
-            tekst = f"En god sikkerhedskopi, der ligger begge steder, {hvor}. Den nye lykkedes ikke: {aarsag}. Se vejledningen."
+                    if sidst and nu - sidst > KOPI_GAMMEL:
+                        besked(f"Serveren med kopierne har ikke svaret siden {sidst:%d.%m.%Y}.")
+        if faerdig and svar:
+            svar = spoerg(False)  # kopien kan have slettet gamle
+        if not faerdig and _aeldre_end(nu, nyeste, KOPI_GAMMEL):
+            tekst = _gammel_tekst(nu, nyeste, aarsag)
 
     if antal := _over_fristen(m, nu, svar[0] if svar else {}):
         besked(f"{antal} kopier er over 90 dage gamle og skulle have været slettet. Se vejledningen.")
-    if udgave_afviger(m.rod / "app"):
-        besked("Den faste kørsel bruger ikke samme udgave som main. Kør installer igen fra repoet.")
+    if galt := mangler(m):
+        besked(f"Den faste kørsel er ikke i orden: {galt[1]}. Kør installer igen fra repoet.")
     if tekst:
         dialog(tekst)
 
@@ -283,21 +366,22 @@ def udgave_afviger(app: Path) -> bool:
 
 
 # --- launchd -----------------------------------------------------------------------------------------------------------
-def _plist(app: Path, hjem: str, opgave: str, kommando: str, **egne) -> dict:
-    log = str(app.parent / "log" / f"{opgave}.log")
+def _plist(rod: Path, app: Path, hjem: str, opgave: str, kommando: str, log: str | None = None, **egne) -> dict:
+    log = str(rod / "log" / f"{log or opgave}.log")
     return {
         "Label": f"{ETIKET}.{opgave}",
         # Uden nøgleagenten: har SFTP-nøglen en adgangskode, skal proeve opdage det nu og ikke efter næste genstart.
-        "ProgramArguments": ["/usr/bin/env", "-u", "SSH_AUTH_SOCK", "/bin/zsh", "-f", str(app / "sikkerhedskopi.zsh"), kommando],
+        "ProgramArguments": ["/usr/bin/env", "-u", "SSH_AUTH_SOCK", "/bin/sh", "-c", VAGT, "sikkerhedskopi",
+                             str(app / "sikkerhedskopi.zsh"), kommando],
         "EnvironmentVariables": {"HOME": hjem, "PATH": STI},
         "WorkingDirectory": "/", "StandardOutPath": log, "StandardErrorPath": log, "Umask": 0o077, **egne}
 
 
-def plister(app: Path, hjem: str | None = None) -> dict[str, dict]:
-    hjem = hjem or str(Path.home())
+def plister(rod: Path, hjem: str | None = None) -> dict[str, dict]:
+    app, hjem = rod / "app", hjem or str(Path.home())
     return {p["Label"]: p for p in (
-        _plist(app, hjem, "kopi", "ugentlig", StartCalendarInterval={"Weekday": 3, "Hour": 22, "Minute": 0}),
-        _plist(app, hjem, "tjek", "tjek", RunAtLoad=True,
+        _plist(rod, app, hjem, "kopi", "ugentlig", StartCalendarInterval={"Weekday": 3, "Hour": 22, "Minute": 0}),
+        _plist(rod, app, hjem, "tjek", "tjek", RunAtLoad=True,
                StartCalendarInterval=[{"Hour": time_, "Minute": 0} for time_ in (9, 13, 17, 21)]))}
 
 
@@ -312,22 +396,64 @@ def _agenter(m: Miljoe) -> Path:
     return Path(m.arv["HOME"]) / "Library" / "LaunchAgents"
 
 
+def _agentfiler(m: Miljoe) -> dict[Path, dict]:
+    return {_agenter(m) / f"{etiket}.plist": plist for etiket, plist in plister(m.rod, m.arv["HOME"]).items()}
+
+
 def _launchctl(m: Miljoe, *arg: str) -> int:
-    return programmer.kald("LAUNCHD", "launchctl", *arg, env=m.arv, tid=60, tilladt=tuple(range(256)))[0]
+    return programmer.kald("LAUNCHD", "launchctl", *arg, env=m.arv, tid=LAUNCHCTL_TID, tilladt=tuple(range(256)))[0]
+
+
+def _indlaest(m: Miljoe, etiket: str) -> bool:
+    """Falsk, kun når launchd svarer, men ikke kender opgaven. Ellers kunne et tavst launchd ligne en afmeldt opgave."""
+    domaene = f"gui/{os.getuid()}"
+    if _launchctl(m, "print", f"{domaene}/{etiket}") == 0:
+        return True
+    if _launchctl(m, "print", domaene) != 0:
+        raise Fejl("LAUNCHD", "launchd svarer ikke")
+    return False
 
 
 def _ud(m: Miljoe, etiket: str) -> None:
-    _launchctl(m, "bootout", f"gui/{os.getuid()}/{etiket}")  # en fejl betyder, at den ikke var indlæst
+    if not _indlaest(m, etiket):
+        return
+    _launchctl(m, "bootout", f"gui/{os.getuid()}/{etiket}")
+    for _ in range(UD_FORSOEG):  # en opgave, der kører, får tid til at rydde op
+        if not _indlaest(m, etiket):
+            return
+        time.sleep(VENT)
+    raise Fejl("LAUNCHD", "launchd vil ikke afmelde opgaven")
 
 
-def _ind(m: Miljoe, fil: Path, plist: dict) -> None:
-    fil.write_bytes(plistlib.dumps(plist))
-    _ud(m, plist["Label"])
+def _ind(m: Miljoe, fil: Path, indhold: bytes) -> None:
+    """Lægger filen og indlæser opgaven, der har filens navn."""
+    ny = fil.with_name(f".{fil.name}.ny")
+    ny.write_bytes(indhold)
+    os.replace(ny, fil)
+    _ud(m, fil.stem)
     for _ in range(10):  # launchd kan være lidt om at slippe den gamle
-        if _launchctl(m, "bootstrap", f"gui/{os.getuid()}", str(fil)) == 0:
+        if _launchctl(m, "bootstrap", f"gui/{os.getuid()}", str(fil)) == 0 and _indlaest(m, fil.stem):
             return
         time.sleep(VENT)
     raise Fejl("LAUNCHD", "launchd vil ikke indlæse opgaven")
+
+
+def mangler(m: Miljoe) -> tuple[str, str] | None:
+    """(kode, tekst) om det, der er galt med den faste kørsel; None, når den er i orden eller slet ikke er sat op."""
+    app, filer = m.rod / "app", _agentfiler(m)
+    if not os.path.lexists(app) and not any(f.exists() for f in filer):
+        return None
+    if not app.exists():
+        return "FAST_KOERSEL", "den installerede udgave er væk"
+    if udgave_afviger(app):
+        return "GAMMEL_UDGAVE", "den bruger ikke samme udgave som main, eller den er skadet"
+    try:
+        _kraev_launchd(m)
+        if not all(f.exists() and _indlaest(m, f.stem) for f in filer):
+            return "FAST_KOERSEL", "launchd har ikke begge opgaver"
+    except Fejl as e:
+        return "FAST_KOERSEL", f"det kan ikke ses, om den er slået til ({e.tekst})"
+    return None
 
 
 def _fjern(sti: Path) -> None:
@@ -337,29 +463,45 @@ def _fjern(sti: Path) -> None:
         sti.unlink(missing_ok=True)
 
 
-def _fjern_opgaver(m: Miljoe) -> None:
-    for etiket in plister(m.rod / "app", m.arv["HOME"]):
-        _ud(m, etiket)
-        _fjern(_agenter(m) / f"{etiket}.plist")
-    _fjern(m.rod / "app")
+def _hver_for_sig(*trin: Callable[[], object]) -> None:
+    """Oprydning: ét trin, der fejler, må hverken stoppe de andre eller skjule den fejl, der var årsagen."""
+    for handling in trin:
+        try:
+            handling()
+        except (Fejl, OSError) as e:
+            print(f"BEMÆRK OPRYDNING: {e.kode if isinstance(e, Fejl) else type(e).__name__}", flush=True)
+
+
+def _ryd_udgaver(m: Miljoe) -> None:
+    """Fjerner alle andre udgaver end den, app peger på."""
+    app = m.rod / "app"
+    i_brug = Path(os.readlink(app)).name if app.is_symlink() else None
+    for mappe in (m.rod / "udgaver").iterdir():
+        if mappe.name != i_brug:
+            _fjern(mappe)
 
 
 def _proev(m: Miljoe, app: Path) -> None:
     """Kører proeve fra den nye udgave gennem launchd, som hverken har terminalens stier eller en åben SSH-nøgle."""
-    log = m.rod / "log" / "proeve.log"
-    _ud(m, f"{ETIKET}.proeve")  # en gammel prøve må ikke svare for den nye
-    log.unlink(missing_ok=True)
-    slut = time.monotonic() + PROEVE_TID
-    _ind(m, m.rod / "proeve.plist", _plist(app, m.arv["HOME"], "proeve", "proeve", RunAtLoad=True))
-    while True:
-        svar = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-        if re.search(r"^OK proeve\n", svar, re.M):
-            return
-        if stop := re.search(r"^STOP ([A-Z0-9_]+: .{1,300})\n", svar, re.M):
-            raise Fejl("PROEVE", f"prøven gennem launchd mislykkedes, og intet er ændret: {stop[1]}")
-        if time.monotonic() > slut:
-            raise Fejl("PROEVE", f"prøven gennem launchd svarede ikke inden for {PROEVE_TID // 60} minutter; intet er ændret")
-        time.sleep(VENT)
+    for gammel in (m.rod / "log").glob("proeve*.log"):
+        gammel.unlink()
+    navn = f"proeve-{app.name}"  # nyt hver gang, så en gammel prøve ikke kan svare for den nye
+    log = m.rod / "log" / f"{navn}.log"
+    plist = _plist(m.rod, app, m.arv["HOME"], "proeve", "proeve", navn, RunAtLoad=True)
+    try:
+        with programmer.afbrydelser(PROEVE_TID):
+            _ind(m, m.rod / f"{plist['Label']}.plist", plistlib.dumps(plist))
+            while True:
+                svar = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+                if re.search(r"^OK proeve\n", svar, re.M):
+                    return
+                if stop := re.search(r"^STOP ([A-Z0-9_]+: .{1,300})\n", svar, re.M):
+                    raise Fejl("PROEVE", f"prøven gennem launchd mislykkedes, og intet er ændret: {stop[1]}")
+                time.sleep(VENT)
+    except Fejl as e:
+        if e.kode != "TID":
+            raise
+        raise Fejl("PROEVE", f"prøven gennem launchd svarede ikke inden for {PROEVE_TID // 60} minutter; intet er ændret") from None
 
 
 def _hovedmappe(repo: Path) -> Path:
@@ -371,7 +513,6 @@ def _hovedmappe(repo: Path) -> Path:
 
 
 def _byg(ny: Path, filer: Mapping[str, tuple[bytes, bool]], commit: str, hoved: Path) -> None:
-    ny.mkdir(mode=0o700)
     for navn, (indhold, koerbar) in filer.items():
         (ny / navn).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         (ny / navn).write_bytes(indhold)
@@ -379,18 +520,35 @@ def _byg(ny: Path, filer: Mapping[str, tuple[bytes, bool]], commit: str, hoved: 
     (ny / "VERSION").write_text(json.dumps({"commit": commit, "repo": str(hoved), "filer": _summer(filer)}, indent=1) + "\n")
 
 
-def _byt_om(app: Path, ny: Path) -> None:
-    gammel = app.with_name("app.gammel")
-    _fjern(gammel)
+def _peg(app: Path, udgave: str) -> None:
+    ny = app.with_name("app.ny")
+    ny.unlink(missing_ok=True)
+    ny.symlink_to(Path("udgaver") / udgave)
+    os.replace(ny, app)
+
+
+def _tag_i_brug(m: Miljoe, udgave: str) -> None:
+    """Skifter til udgaven og indlæser de opgaver, der er ændret eller ikke er indlæst. Vil launchd ikke, skiftes der tilbage."""
+    app, roert = m.rod / "app", {}
+    foer = os.readlink(app) if app.is_symlink() else None
     try:
-        if app.exists():
-            os.rename(app, gammel)
-        os.rename(ny, app)
-    except BaseException:
-        if gammel.exists() and not app.exists():
-            os.rename(gammel, app)
+        _peg(app, udgave)
+        _agenter(m).mkdir(parents=True, exist_ok=True)
+        for fil, plist in _agentfiler(m).items():
+            gammel, ny = fil.read_bytes() if fil.exists() else None, plistlib.dumps(plist)
+            if gammel != ny or not _indlaest(m, fil.stem):
+                roert[fil] = gammel
+                _ind(m, fil, ny)
+    except (Fejl, OSError):
+        if foer is None:
+            _hver_for_sig(*(lambda f=f: (_ud(m, f.stem), _fjern(f)) for f in roert), lambda: _fjern(app))
+            print("BEMÆRK FJERNET: den faste kørsel er ikke sat op", flush=True)
+        else:
+            if (m.rod / foer).exists():
+                _hver_for_sig(lambda: _peg(app, Path(foer).name))
+            _hver_for_sig(*(lambda f=f, g=g: _ind(m, f, g) if g else (_ud(m, f.stem), _fjern(f)) for f, g in roert.items()))
+            print("BEMÆRK UAENDRET: der er skiftet tilbage til den forrige udgave", flush=True)
         raise
-    _fjern(gammel)
 
 
 def _filer_fra_main(repo: Path) -> dict[str, tuple[bytes, bool]]:
@@ -410,39 +568,39 @@ def _filer_fra_main(repo: Path) -> dict[str, tuple[bytes, bool]]:
 def installer(m: Miljoe, repo: Path) -> None:
     """Sætter de to opgaver op eller opdaterer dem.
 
-    Den nye udgave bygges ved siden af og prøves gennem launchd, før den gamle røres: mislykkes prøven, kører den gamle videre.
+    Den nye udgave prøves gennem launchd, før den tages i brug. Hvor end det afbrydes, peger app på en hel udgave, og et nyt
+    installer gør resten færdigt.
     """
     _kraev_launchd(m)
     filer = _filer_fra_main(repo)
     commit, hoved = _git(repo, "rev-parse", MAIN), _hovedmappe(repo)
-    for mappe in (m.rod, m.rod / "log"):
-        mappe.mkdir(mode=0o700, parents=True, exist_ok=True)
-    app, ny = m.rod / "app", m.rod / "app.ny"
-    try:
-        with programmer.afbrydelser():
-            _fjern(ny)
-            _byg(ny, filer, commit, hoved)
-            _proev(m, ny)
-            _ud(m, f"{ETIKET}.proeve")
-            with laas(m):  # aldrig midt i en kopi
-                _byt_om(app, ny)
-    finally:  # uden for afbrydelser(): efter et signal kan der ellers ikke startes programmer
-        _ud(m, f"{ETIKET}.proeve")
-        _fjern(m.rod / "proeve.plist")
-        _fjern(ny)
-    try:
-        with programmer.afbrydelser():
-            _agenter(m).mkdir(parents=True, exist_ok=True)
-            for etiket, plist in plister(app, m.arv["HOME"]).items():
-                _ind(m, _agenter(m) / f"{etiket}.plist", plist)
-    except BaseException:
-        _fjern_opgaver(m)
-        print("BEMÆRK FJERNET: den faste kørsel er ikke sat op", flush=True)
-        raise
+    with laas(m, INSTALLATION):
+        for mappe in (m.rod / "log", m.rod / "udgaver"):
+            mappe.mkdir(mode=0o700, exist_ok=True)
+        try:
+            with programmer.afbrydelser():
+                ny = Path(tempfile.mkdtemp(dir=m.rod / "udgaver", prefix=f"{commit[:12]}-"))
+                _byg(ny, filer, commit, hoved)
+                _proev(m, ny)
+                with laas(m), programmer.uafbrudt():  # aldrig midt i en kopi
+                    _tag_i_brug(m, ny.name)
+        finally:  # uden for afbrydelser(): efter et signal kan der ellers ikke startes programmer
+            proeve = f"{ETIKET}.proeve"
+            _hver_for_sig(lambda: _ud(m, proeve), lambda: _fjern(m.rod / f"{proeve}.plist"), lambda: _ryd_udgaver(m))
 
 
 def afinstaller(m: Miljoe) -> None:
-    """Fjerner opgaverne og den installerede udgave. Kopier og log røres ikke."""
+    """Fjerner opgaverne og den installerede udgave. Kopier og log røres ikke. Kan køres igen, hvis launchd ikke vil."""
     _kraev_launchd(m)
-    with laas(m):  # aldrig midt i en kopi
-        _fjern_opgaver(m)
+    with laas(m, INSTALLATION), laas(m):  # aldrig midt i en kopi
+        fejl = None
+        for fil in (*_agentfiler(m), m.rod / f"{ETIKET}.proeve.plist"):
+            try:
+                _ud(m, fil.stem)
+                _fjern(fil)  # først når opgaven beviseligt er væk
+            except Fejl as e:
+                fejl = fejl or e
+        if fejl:  # det, der stadig kører, skal have sin udgave
+            raise fejl
+        for navn in ("app", "app.ny", "udgaver"):
+            _fjern(m.rod / navn)
