@@ -3,6 +3,9 @@
 # hvis en testfil hverken køres af ci.yml eller står her, eller hvis en linje her er forældet
 # (filen findes ikke, eller CI kører den alligevel). "Målt" = kørt lokalt 2026-11-15 på HEAD.
 
+# Fast sikkerhedskopi: hele forløbet med rigtige programmer.
+tools/sikkerhedskopi/proev-lokalt.sh | tager, gendanner, afbryder (kill -9) og godkender kopier af en lokal base med opdigtede data med rigtige pg_dump, pg_restore, age og sftp-server. Kræver macOS (tmutil, caffeinate), age og en lokal superbruger over unix-socket; opretter og fjerner to sk_test_-baser. Grøn lokalt 23/12 (OK proev-lokalt)
+
 # C3-identitetens deploybeviser: kræver en base fra før C3, som prod for længst har passeret.
 tests/sql/test-1939-v50-c3-identity-sequence-acl.sql | kræver base uden C3's identitetssekvenser; målt: C3_IDENTITY_SEQUENCE_PRE_ARTIFACT_PRESENT på nuværende skema
 tests/sql/test-1939-v50-c3-identity-sequence-drift.sql | kræver pre-identity-base og -v task3_fixture_id; målt: C3_SEQUENCE_DRIFT_REQUIRES_PRE_IDENTITY_BASELINE
@@ -90,10 +93,3 @@ tests/sql/test-import-l1b-rester-upgrade.sh | engangstest før deploy af import-
 tests/sql/test-slaegtled-gemt-622-upgrade.sh | engangstest før deploy af slaegtled-gemt-622 (#622 trin 3, #839, i prod 23/12 §109); afløst af tests/sql/test-person-kreds-622-upgrade.sh, der bygger på prods SQL efter §110 (ba76542d), fordi skemaet er ændret efter den. Tabt dækning: blokken prøves ikke længere på prods SQL efter §108. test-koordinat-gemt.sh og verify-enheden slaegtled-gemt-622 kører fortsat på frisk base.
 tests/sql/test-navn-rens-upgrade.sh | engangstest før deploy af navn-rens (#783 trin 2, #853, i prod 23/12 §110); afløst af tests/sql/test-person-kreds-622-upgrade.sh, der bygger på prods SQL efter §110 (ba76542d), fordi testen kræver, at navn-rens står sidst i db-migrations.sql og alene giver samme katalog som et frisk skema, og blokken person-kreds-622 (#622 trin 4) nu står efter den. Tabt dækning: blokken prøves ikke længere alene på prods SQL efter §109, heller ikke dens genkørsel, at loggens kolonneliste bliver som i et frisk skema, eller at blokken svarer ordret til schema.sql. test-person-purge.sh og verify-enheden navn-rens kører fortsat på frisk base.
 tests/sql/test-person-kreds-622-upgrade.sh | engangstest før deploy af person-kreds-622 (#622 trin 4, #858, i prod 23/12 §111); afløst af tests/sql/test-slaegt-samlet-622-upgrade.sh, der bygger på prods SQL efter §112 (fe9be2c5), fordi blokken slaegt-samlet-622 (#622 trin 4, del C) nu står sidst. Tabt dækning: blokken person-kreds-622 prøves ikke længere alene på prods SQL efter §110. test-person-kreds-622.sh og verify-enheden person-kreds-622 kører fortsat på frisk base.
-<<<<<<< HEAD
-tests/sql/test-import-maaling-upgrade.sh | engangstest før deploy af import-maaling (#864, i prod 23/12 §112); afløst af tests/sql/test-slaegt-samlet-622-upgrade.sh, der bygger på prods SQL efter §112 (fe9be2c5), fordi testen kræver, at blokken alene giver samme katalog som et frisk skema, og blokken slaegt-samlet-622 (#622 trin 4, del C) nu står efter den. Tabt dækning: blokken, dens før-kontrol, bevis og DDL-fortryd prøves ikke længere på prods SQL efter §111. test-binding-gaeldende.sql, importtestene og verify-enheden import-maaling kører fortsat på frisk base.
-
-# Fast sikkerhedskopi: hele forløbet med rigtige programmer.
-tools/sikkerhedskopi/proev-lokalt.sh | tager, gendanner, afbryder (kill -9) og godkender kopier af en lokal base med opdigtede data med rigtige pg_dump, pg_restore, age og sftp-server. Kræver macOS (tmutil, caffeinate), age og en lokal superbruger over unix-socket; opretter og fjerner to sk_test_-baser. Grøn lokalt 23/12 (OK proev-lokalt)
-=======
->>>>>>> origin/main
