@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** udkast 2026-12-25, uafhængigt gennemgået (GO med rettelser, indarbejdet). Bygges først, når projektejeren har godkendt planen. Hver merge og databaseændringen kræver særskilt ja.
+**Status:** udkast 2026-12-25, uafhængigt gennemgået to gange (begge: GO med rettelser, indarbejdet). Bygges først, når projektejeren har godkendt planen. Hver merge og databaseændringen kræver særskilt ja.
 
 **Goal:** Redaktøren åbner redaktionen og ser, hvad der venter, og hvad der sidst blev ændret. Ét søgefelt finder alle slags poster, og listerne husker filter og søgning.
 
@@ -128,8 +128,10 @@ export function skrivAdresse(a: Partial<RedAdresse> & { entity: string }): strin
 
 **Interfaces:**
 ```ts
-// redaktionLister.ts — rene funktioner, så listen, Overblik og søgningen bruger de samme rækker og regler
-export function raekkerFra(slags: string, records: EntityRecord[]): ListeRaekke[];                    // Task 2b lægger kolonner og mærker på
+// redaktionLister.ts — alle undtagen hentRaekker er rene funktioner, så listen, Overblik og søgningen bruger de samme rækker og regler
+export function personRaekker(p: RedPerson[]): ListeRaekke[];                                          // aar = fødsel og død
+export function familieRaekker(ark: FamilieArk[], navnAf: (id: string) => string, kilder: SourceRow[]): ListeRaekke[];  // aar = vielse
+export function hentRaekker(slags: string): Promise<{ records: EntityRecord[]; raekker: ListeRaekke[] }>;  // øvrige slags; Task 2b lægger kolonner, mærker og kilders år på
 export function soegRaekker(r: readonly ListeRaekke[], q: string, slags: string): ListeRaekke[];      // matchNavn, matchPersonnavn og delAarstal fra @daa/core
 export function filtrer(r: readonly ListeRaekke[], slags: string, a: Pick<RedAdresse, 'q' | 'filter' | 'sortering'>): ListeRaekke[];  // bruger soegRaekker
 
@@ -139,7 +141,7 @@ export function PostListe(p: { slags: Slags; tilstand: 'henter' | 'fejl' | 'klar
 ```
 
 Regler:
-- **Én hentning.** Rækkerne bygges af det, `Redaktion.tsx` allerede har hentet: `persons`, `familieArk` og `recCache`. Der kommer ikke en ny hentning ved siden af, så listen følger `refreshGodser`, `godsAendret` og fortrydelser som i dag. Fejler hentningen af en liste, huskes det pr. slags i stedet for at blive skjult.
+- **Ét sted, der henter.** `hentRaekker(slags)` er den eneste hentning af godser, majorater, organisationer, kilder, våben og linjer. `Redaktion.tsx` fylder `recCache` gennem den, så listen følger `refreshGodser`, `godsAendret` og fortrydelser som i dag, og Overblik og søgningen kalder den samme funktion. Personer og familier bygges af `persons` og `familieArk`. Fejler hentningen af en liste, huskes det pr. slags i stedet for at blive skjult.
 - **Adressen.** `usePath` er fortsat kilden til, hvilken post der er åben, og effekten på `path` ændres ikke; den nulstiller formularer. Kun listen læser `useLocation()`. Søgning, filter og sortering skrives med `navigate(…, { replace: true, forbiVagt: true })`, og søgetekst først 250 ms efter det sidste tastetryk, fordi en browser kan afvise mange udskiftninger i træk.
 - **Med en post åben** bærer postens adresse også listens `q`, `filter`, `sortering`, `linje` og `bogstav`. Rækkeklik går gennem `openRecord`, som får et valg om at beholde dem. Links til andre slags poster bærer dem ikke.
 - **Bred** (ingen post valgt) viser alle kolonner; **smal** (ved siden af en post) viser navn og nøgleoplysning. Den samlede personside og kvalitetsarket har fuld bredde som i dag.
@@ -168,10 +170,10 @@ Regler:
 | Kilde: udgave, år | `source.udgave` og `source.aar` |
 | Våben: slægt eller linje | `fetchVaabenEjere` |
 
-»Uden sted« gives til godser og majorater uden både sted og godssted, men ikke til arten `ikke_gods`. Bi-hentningerne sker, når listen vises i fuld bredde, og igen efter gem og fortryd. Fejler en af
+»Uden sted« gives til godser og majorater uden både sted og godssted, men ikke til arten `ikke_gods`. Bi-hentningerne sker, når listen vises i fuld bredde, eller når et filter eller en sortering kræver dem, og igen efter gem (`skriveRevision`) og fortryd (`aendringsRevision`). Fejler en af
 dem, er kolonnen tom, listen siger det, og resten vises. Et filter, der bygger på den fejlede hentning, viser »Kunne ikke hentes« i stedet for en tom liste.
 
-- [ ] **Step 1: Skriv testene:** `staged_giver_ikke_publiceret`; `kilde_viser_udgave_og_aar`; `gods_uden_sted`; `godssted_taeller_som_sted`; `ikke_gods_uden_maerke`; `sammenlagt_gods_ikke_med`; `org_taeller_personer_en_gang`; `bifejl_viser_listen`; `bifejl_filter_ikke_tomt`; `to_udgaver_to_raekker`.
+- [ ] **Step 1: Skriv testene:** `staged_giver_ikke_publiceret`; `kilde_viser_udgave_og_aar`; `gods_uden_sted`; `godssted_taeller_som_sted`; `ikke_gods_uden_maerke`; `sammenlagt_gods_ikke_med`; `org_taeller_personer_en_gang`; `smal_liste_med_filter_efter_genindlaesning`; `bifejl_viser_listen`; `bifejl_filter_ikke_tomt`; `to_udgaver_to_raekker`.
 - [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** `npm run test -w web`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(redaktion): kolonner og mærker i listerne (#552)`.
 
@@ -189,10 +191,10 @@ export type AabnetListe = { entity: string; ids: string[]; tilbage: string; rul:
 export function huskListe(l: AabnetListe): void;         // sessionStorage; fejler det, vises linjen blot ikke
 export function plads(entity: string, id: string): { nr: number; af: number; forrige: string | null; naeste: string | null; tilbage: string } | null;
 ```
-`huskListe` kaldes, når en post åbnes fra en liste. Forrige/Næste går gennem `openRecord`, som får et valg om at udskifte adressen, og **uden** `forbiVagt`, så advarslen om ugemt tekst kommer. Er man på den samlede side,
+`huskListe` kaldes, når en post åbnes fra en liste. Forrige/Næste går gennem `openRecord`, som får et valg om at udskifte adressen, og **uden** `forbiVagt`, så advarslen om ugemt tekst kommer. De beholder listens parametre som et rækkeklik. Er man på den samlede side,
 åbnes den næste også samlet. Åbnes en post direkte, vises linjen ikke. Et link til en post på en anden måde end fra listen rydder ikke den huskede liste, men linjen vises kun, når posten står i den.
 
-- [ ] **Step 1: Skriv testene:** `to_af_syv`; `naeste_efter_post_falder_ud`; `foerste_og_sidste`; `direkte_link_uden_linje`; `ugemt_spoerger_ved_naeste`; `tilbageknap_foerer_til_listen` efter tre gange Næste; `tilbage_giver_samme_filter_og_plads`; `samlet_bliver_samlet`; `uden_sessionstorage`.
+- [ ] **Step 1: Skriv testene:** `to_af_syv`; `naeste_efter_post_falder_ud`; `foerste_og_sidste`; `direkte_link_uden_linje`; `ugemt_spoerger_ved_naeste`; `naeste_beholder_filter`; `tilbageknap_foerer_til_listen` efter tre gange Næste; `tilbage_giver_samme_filter_og_plads`; `samlet_bliver_samlet`; `uden_sessionstorage`.
 - [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** `npm run test -w web`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(redaktion): gå fra post til post i den liste, man kom fra (#552)`.
 
@@ -202,13 +204,13 @@ export function plads(entity: string, id: string): { nr: number; af: number; for
 
 **Files:**
 - Create: `web/src/redaktion/ForaeldreListe.tsx` og test
-- Modify: `web/src/data/redaktionRead.ts`, `web/src/components/KildepersonaKo.tsx`, `web/src/components/kortredaktoer/StedPlacering.tsx`, `web/src/Redaktion.tsx`; `web/e2e/redaktion-lister.spec.ts` (ny)
+- Modify: `web/src/data/redaktionRead.ts`, `web/src/components/KildepersonaKo.tsx`, `web/src/components/kortredaktoer/StedPlacering.tsx`, `web/src/data/redaktionLister.ts`, `web/src/Redaktion.tsx`; `web/e2e/redaktion-lister.spec.ts` (ny)
 
 **Interfaces:**
 ```ts
 // redaktionRead.ts — fetchForaeldreKonfliktAntal beholder navnet, men tæller med samme regel
 export type ForaeldreKonflikt = { …som i dag…; ukendt: boolean };          // markeret »forældre ukendt« med afklaret konklusion
-export async function fetchForaeldreKonflikter(): Promise<ForaeldreKonflikt[]>;   // alle rækker, også over 1.000
+export async function fetchForaeldreKonflikter(o?: { medNavne?: boolean }): Promise<ForaeldreKonflikt[]>;   // alle rækker, også over 1.000; standard: med navne
 export async function fetchForaeldreKonfliktAntal(): Promise<number>;     // samme hentning uden navneopslaget, talt med manglerAfgoerelse
 export const manglerAfgoerelse = (k: ForaeldreKonflikt): boolean => k.status !== 'afklaret' && !k.ukendt;
 ```
@@ -216,9 +218,11 @@ Rækkerne hentes side for side med `getAll` og en fast orden, og navnene slås o
 (faktatype `forældre_ukendt` med afklaret konklusion). Fejler det opslag, fejler hele hentningen, så tallet aldrig er forkert.
 
 Adresserne: `foraeldre-konflikter?filter=mangler|alle` (standard: `mangler`), `kildepersonaer?filter=<status>`, `media?filter=<kø>`, `steder?q=…` og `steder/<id>`. `steder?q=` sætter også filteret til »alle«, for kortredaktøren starter ellers med kun at vise steder uden punkt. Kildepersonaer skifter fortsat
-filter gennem sin egen advarsel (`skift`), og adressen udskiftes først, når der er svaret ja. Steders id vælges, når listen er hentet; findes stedet ikke, siger skærmen det. Tallet i den gamle menu bliver antallet, der mangler afgørelse. Det hentes nu ved åbning og efter gem og fortryd, ikke ved hvert skift af menupunkt.
+filter gennem sin egen advarsel (`skift`), og adressen udskiftes først, når der er svaret ja. Steders id vælges, når listen er hentet; findes stedet ikke, siger skærmen det. Tallet i den gamle menu bliver antallet, der mangler afgørelse. Det hentes nu ved åbning og efter gem og fortryd (`skriveRevision` og `aendringsRevision`), ikke ved hvert skift af menupunkt.
 
-- [ ] **Step 1: Skriv testene:** `over_tusind_raekker`; `tom_status_mangler`; `ukendt_er_ikke_med`; `markering_fejler_giver_fejl`; `mangler_og_alle`; `media_filter_fra_adressen`; `kildepersona_filter_fra_adressen`; `kildepersona_filter_spoerger`; `kildepersona_bliv_beholder_adressen`; `sted_fra_adressen`; `sted_soegning_viser_alle`; `ukendt_sted_siges`.
+Personlisten får mærket »Forældre ikke afgjort« af de samme rækker, hentet uden navne og filtreret med `manglerAfgoerelse`. Fejler hentningen, viser filteret »Kunne ikke hentes«.
+
+- [ ] **Step 1: Skriv testene:** `over_tusind_raekker`; `tom_status_mangler`; `ukendt_er_ikke_med`; `markering_fejler_giver_fejl`; `mangler_og_alle`; `maerke_foraeldre_ikke_afgjort`; `tal_falder_efter_afgoerelse`; `media_filter_fra_adressen`; `kildepersona_filter_fra_adressen`; `kildepersona_filter_spoerger`; `kildepersona_bliv_beholder_adressen`; `sted_fra_adressen`; `sted_soegning_viser_alle`; `ukendt_sted_siges`.
 - [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** `npm run test -w web`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(redaktion): arbejdskøernes filtre kan åbnes med et link (#552)`.
 - [ ] **Step 6: E2E** i 1280×800 og 390×844: liste → filter → post → Næste → tilbageknap giver samme liste; gammel adresse med id åbner posten.
@@ -341,13 +345,13 @@ de to funktioner. Før-kontrollen stopper, hvis en af dem allerede findes med en
 
 # PR 3c: Overblik, søgning og ramme
 
-Delene bygges først og rammen til sidst, så ingen commit har en menu, der peger på en tom side. Indtil Task 10 prøves delene kun i deres egne tests.
+Delene bygges først og rammen til sidst, så ingen commit har en menu, der peger på en tom side. Indtil Task 10 kan Overblik og søgningen nås med adressen, men står ikke i menuen.
 
 ### Task 7: »Kræver din stilling«
 
 **Files:**
 - Create: `web/src/data/overblik.ts`, `web/src/redaktion/{Overblik,KraeverStilling}.tsx` og tests
-- Modify: `web/src/data/redaktionRead.ts`
+- Modify: `web/src/data/redaktionRead.ts`, `web/src/Redaktion.tsx` (viser Overblik på `/redaktion/overblik` for redaktører; Task 10 lader `/redaktion` vise det samme)
 
 **Interfaces:**
 ```ts
@@ -361,7 +365,7 @@ export const LINJER: readonly Linje[];
 | Forældre, der ikke er afgjort | `fetchForaeldreKonfliktAntal` | `foraeldre-konflikter?filter=mangler` |
 | Kildepersonaer: forslag, uafklarede, uafklarede dubletter | `red_source_persona_queue` med `p_page_size` 100, én linje pr. status | `kildepersonaer?filter=<status>` |
 | Billeder uden rettigheder eller ikke offentliggjort | `media` med kun `id, upload_status, rettigheder_status, maa_publiceres`; reglen trækkes ud af `klassificerMedie` som `erIRettighedskoe` og bruges begge steder. Hele billedbiblioteket hentes ikke, for det laver også et link til hver fil | `media?filter=rettigheder` |
-| Godser uden sted | godslistens rækker (arten `ikke_gods` og sammenlagte er ude) med mærket »Uden sted« | `estate?filter=uden-sted` |
+| Godser uden sted | `hentRaekker('estate')`, talt på mærket »Uden sted«. Sammenlagte er ikke i listen, og arten `ikke_gods` får ikke mærket | `estate?filter=uden-sted` |
 | Filer, der venter på sletning | `red_person_purge_udbakke`; vises kun over 0 eller ved fejl | `slettede-personer` |
 
 Godslisten rummer også majorater, så tallet dækker begge. Hver linje henter for sig. 0 vises som »Ingen lige nu« og en fejl som
@@ -413,10 +417,10 @@ export function hentAlleNavneformer(): Promise<Map<string, string[]>>;          
 
 Grupperne er Personer, Familier, Godser (med majorater), Steder, Organisationer og Kilder, højst fem i hver og »Vis alle«, som åbner listen med samme søgning. Listerne bruger
 samme `soegRaekker`, så listen bag »Vis alle« har samme antal. Årstal gælder personers fødsel og død, familiers vielse og kilders år. Er der kun skrevet et årstal, siger de andre grupper, at de ikke er med. Familier, godser,
-organisationer og steder hentes først, når søgningen åbnes. Stederne er dem fra kortredaktørens liste (uden lande og regioner) med deres navneformer.
+organisationer, kilder og steder hentes først, når søgningen åbnes: familier ved at `Redaktion.tsx` også henter `familieArk` på `/redaktion/soeg`, resten med `hentRaekker` og kortredaktørens liste. Stederne er dem fra kortredaktørens liste (uden lande og regioner) med deres navneformer, som i kortredaktøren hentes sammen med listen og igen, hver gang den genhentes.
 »Vis alle« åbner kortredaktøren med samme søgning; dens søgning bruger derefter `soegRaekker` og navneformerne, og antallet gælder rækker af typen sted, fordi listen også viser godser uden punkt. Kan navneformerne ikke hentes, søges der kun på stednavnet, og gruppen siger det. Gruppen Steder vises ikke for andre end redaktører, som ikke må kalde funktionerne. Personer slås op med redaktionens rå navne, og to udgaver giver to rækker.
 
-- [ ] **Step 1: Skriv testene:** `navneform_finder_sted`; `navneform_i_kortredaktoeren`; `navneformer_fejler_navne_virker`; `steder_kun_for_redaktoer`; `familie_paa_begge_partnere`; `aarstal_alene`; `gods_siger_ikke_med_ved_aarstal`; `hoejst_fem_og_vis_alle_samme_antal`; `en_gruppe_fejler`; `intet_hentes_foer_soegningen_aabnes`; `tom_soegning`; `soegning_i_adressen_uden_nyt_trin`; `ugemt_spoerger_ved_soeg`.
+- [ ] **Step 1: Skriv testene:** `navneform_finder_sted`; `navneform_i_kortredaktoeren`; `ny_navneform_kan_soeges`; `navneformer_fejler_navne_virker`; `steder_kun_for_redaktoer`; `familie_paa_begge_partnere`; `aarstal_alene`; `gods_siger_ikke_med_ved_aarstal`; `hoejst_fem_og_vis_alle_samme_antal`; `en_gruppe_fejler`; `intet_hentes_foer_soegningen_aabnes`; `tom_soegning`; `soegning_i_adressen_uden_nyt_trin`; `ugemt_spoerger_ved_soeg`.
 - [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** `npm run test -w web` og `npm run test -w @daa/core -- paritet`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(redaktion): søg på tværs af personer, familier, godser og steder (#552)`.
 
