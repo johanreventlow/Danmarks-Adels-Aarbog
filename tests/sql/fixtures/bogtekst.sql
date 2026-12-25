@@ -189,6 +189,9 @@ BEGIN
   PERFORM bogtekst_test.gem(x.rolle,s->'personer'->>x.noegle),bogtekst_test.gem('persona2_'||x.rolle,s#>>ARRAY['records',x.noegle,'persona'])
      FROM (VALUES ('F','bt-f'),('K','bt-f#1'),('A','bt-a'),('B','bt-b'),('M','bt-a#1')) x(rolle,noegle);
   PERFORM bogtekst_test.gem('record2_'||x.rolle,s#>>ARRAY['records',x.noegle,'record']) FROM (VALUES ('F','bt-f'),('A','bt-a'),('B','bt-b')) x(rolle,noegle);
+  -- Direkte: importkontrollens scenarie lægger en fremmed, halvt skrevet import på kilden pr. forsøg. En begyndt import spærrer med vilje
+  -- for sletning i en mærket kilde (gruppen slet prøver det for sig), så de to lukkes her.
+  UPDATE private.creation_import SET status='fortrudt' WHERE source_id=-990061 AND status='delvist skrevet';
 END $liste2$;
 SET CONSTRAINTS ALL IMMEDIATE;
 INSERT INTO bogtekst_test.trin(navn) VALUES ('liste2_fortrudt_og_udgivet');
@@ -279,6 +282,15 @@ BEGIN
           ('B','navn','property','principal','person.name',1,'"Zbodil Zvita Malurthøj"')) x(rolle,id,art,hvem,praedikat,klausul,vaerdi)
        WHERE x.rolle=p.rolle) c ON true;
   PERFORM bogtekst_test.batch('fortolkning','interpretation_proposals','red_apply_reimport_interpretation_proposal',v_el);
+  -- Direkte: børnelisten i den form, importen skriver (se liste 2). Reimportens skriver kender kun formen raw/normalized, som ikke
+  -- nævner børnenes personaer. Listen binder A og B til den tredje klausul i faderens post.
+  WITH kilde AS (SELECT i.*,k.id AS klausul FROM private.interpretation i JOIN private.source_observation k ON k.parent_observation_id=bogtekst_test.uid('helpost1_F') AND k.clause_ordinal=3
+      WHERE i.source_persona_id=bogtekst_test.uid('persona1_F') AND i.predicate='person.name'),
+  ny AS (INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,status,method,model_version,prompt_version,extraction_run_id)
+    SELECT gen_random_uuid(),1,source_id,NULL,'relation','relation.child',
+        '{"ref":{"sex":null,"count":2,"nr_to":null,"nr_from":null,"section":null,"gen_local":null,"uncertain":false,"gen_through":null},"boern":[{"record_key":"L1#2","persona_key":"liste1:L1#2"},{"record_key":"L1#3","persona_key":"liste1:L1#3"}]}',
+        schema_version,derivation_kind,confidence,'proposed',method,model_version,prompt_version,extraction_run_id FROM kilde RETURNING id)
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) SELECT ny.id,kilde.klausul,'supporting',1 FROM ny,kilde;
 END $liste1_fortolkning$;
 INSERT INTO bogtekst_test.trin(navn) VALUES ('liste1_evidens');
 
