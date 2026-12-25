@@ -4,9 +4,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 import { StartFra } from '../StartFra';
+import { SlaegterProvider } from '../../data/useSlaegter';
 
 const P = (id: string, name: string) => ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false });
-const model = buildModel({ persons: [P('1', 'Ada Rod'), P('2', 'Bo Barn')], unions: [], parentChild: [{ child: '2', parent: '1', union: 'u1' }] });
+const model = buildModel({ persons: [P('1', 'Ada Rod'), P('2', 'Bo Barn'), P('3', 'Cai Tredje')], unions: [], parentChild: [{ child: '2', parent: '1', union: 'u1' }] });
 const vis = (o: Partial<Parameters<typeof StartFra>[0]> = {}) => {
   const p = { model, focusId: '2', meId: null, senestSet: [], onVaelg: vi.fn(), onSoeg: vi.fn(), ...o };
   return { ...render(<StartFra {...p} />), p };
@@ -95,4 +96,14 @@ test('»★ Mig« står øverst blandt genvejene, før linjerne', () => {
   fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
   const tekster = screen.getAllByRole('button').map((b) => b.textContent ?? '');
   expect(tekster.findIndex((t) => t.includes('★ Mig'))).toBeLessThan(tekster.findIndex((t) => t.includes('▲ Stamfader')));
+});
+
+test('træet uden slægt: linjerne er samlet pr. slægt og siger, hvilken de hører til', () => {
+  const l = (s: number, id: number, navn: string, headId: string) => ({ linje: `slaegt:${s}:lineage:${id}:scheme:canonical`, count: 1, headId, navn });
+  const m = { ...model, lineage: { byPerson: {}, navn: {}, list: [l(1, 1, 'Den gamle linje', '1'), l(2, 2, 'Ask', '2'), l(2, 3, 'Ask til Skov', '3')] } } as typeof model;
+  const slaegter = [{ id: '2', slug: 'ask', navn: 'Ask' }, { id: '1', slug: 'reventlow', navn: 'Reventlow' }];
+  render(<SlaegterProvider value={{ slaegter, klar: true, fejl: false, proevIgen: () => {} }}>
+    <StartFra model={m} focusId="2" meId={null} senestSet={[]} onVaelg={vi.fn()} onSoeg={vi.fn()} /></SlaegterProvider>);
+  fireEvent.click(screen.getByRole('button', { name: /Skift/ }));
+  expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Ask', 'Ask til Skov', 'Reventlow · Den gamle linje']);
 });

@@ -15,10 +15,11 @@ export type AboutSection = { lineageId: string | null; lineageNavn: string | nul
 export type RawAboutSource = { slags: string | null; titel?: string | null; aar: number | null; udgave: string | null };
 // privat er valgfri: web filtrerer private rækker i forespørgslen, mobilen henter feltet og lader funktionen springe dem over.
 export type RawAboutRow = { id: number; subjekt_type: string; subjekt_id: number; source_id: number | null; tekst: string | null; privat?: boolean | null; source: RawAboutSource | null };
-export type RawAboutLineage = { id: number; navn: string | null; kode: string };
+export type RawAboutLineage = { id: number; navn: string | null; kode: string | null; slaegt_id?: number | string | null };
 
 // Ren: narrativ-rækker + linjer → afsnit. "Generelt" (slaegt) først, linjer i lineageRows' orden. Private rækker springes over.
-export function byggAboutSections(rows: readonly RawAboutRow[], lineageRows: readonly RawAboutLineage[]): AboutSection[] {
+// slaegtId: kun den slægts egne tekster. Uden den (mobilen) bruges den første slægtstekst, som da registret havde én slægt.
+export function byggAboutSections(rows: readonly RawAboutRow[], lineageRows: readonly RawAboutLineage[], slaegtId?: string): AboutSection[] {
   const candsByKey = new Map<string, NarrativeCand[]>();
   const sourceById = new Map<number, RawAboutSource>();
   for (const r of rows) {
@@ -35,10 +36,11 @@ export function byggAboutSections(rows: readonly RawAboutRow[], lineageRows: rea
   };
 
   const sections: AboutSection[] = [];
-  const slaegtCands = [...candsByKey.entries()].find(([key]) => key.startsWith('slaegt:'))?.[1];
+  const slaegtCands = [...candsByKey.entries()].find(([key]) => (slaegtId == null ? key.startsWith('slaegt:') : key === `slaegt:${slaegtId}`))?.[1];
   const slaegtBedst = slaegtCands ? pickPreferredBio(slaegtCands) : null;
   if (slaegtBedst?.tekst) sections.push({ lineageId: null, lineageNavn: null, lineageKode: null, tekst: slaegtBedst.tekst, ...kildeAf(slaegtBedst) });
   for (const l of lineageRows) {
+    if (slaegtId != null && String(l.slaegt_id) !== slaegtId) continue;
     const cands = candsByKey.get(`lineage:${l.id}`);
     const best = cands ? pickPreferredBio(cands) : null;
     if (best?.tekst) sections.push({ lineageId: String(l.id), lineageNavn: l.navn ?? `Linje ${l.kode}`, lineageKode: l.kode, tekst: best.tekst, ...kildeAf(best) });

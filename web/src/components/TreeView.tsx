@@ -16,7 +16,8 @@ import { TreeSearch, type TreeSearchBundle } from './TreeSearch';
 import { Link } from '../Link';
 import { personPath } from '../data/nav';
 
-export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath }: {
+export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onMidte, nulstilToken = 0, startFra, hasBookmark, onToggleBookmark, search, personHref = personPath, slaegtNavn }: {
+  slaegtNavn?: string | null; // null: træet uden slægt (personen hører til flere eller ingen)
   model: Model | null; focusId: string | null; onPick: (id: string) => void; onFocus: (id: string) => void;
   // »Senest set«: Kolonners drill-tryk er aktive valg (som på mobil); Fokus-visningens søskendepile er ikke.
   onNoter?: (id: string) => void;
@@ -135,7 +136,7 @@ export function TreeView({ model, focusId, onPick, onFocus, onNoter, onOpen, onM
       {/* Header: titel til venstre, segmenteret kontrol (Fokus/Kolonner) til højre. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 18 }}>
         <div>
-          <ViewHeader title="Stamtræ" mb="0" />
+          <ViewHeader title="Stamtræ" mb="0" slaegt={slaegtNavn} />
           {startFra}
         </div>
         <div role="group" aria-label="Visning" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 10, padding: 3, gap: 3, flex: 'none' }}>

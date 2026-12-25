@@ -35,6 +35,8 @@ vi.mock('../../data/vielser', () => ({
 const { loadModel } = await import('../../data/model');
 const { hentKreds, navneramme } = await import('../../data/kreds');
 const { PersonSide } = await import('../PersonSide');
+const { SlaegterProvider } = await import('../../data/useSlaegter');
+const SLAEGTSLISTE = { slaegter: [{ id: '1', slug: 'vintermaane', navn: 'Vintermåne' }], klar: true, fejl: false, proevIgen: () => {} };
 
 const facit = laesFacit();
 const intet = () => {};
@@ -85,8 +87,8 @@ function lavDetalje(model: FamilieModel, id: string): PersonDetailData {
 type Tegning = { henter: string; udgaver: Record<string, string> };
 async function tegn(model: AppModel | KredsModel, id: string): Promise<Tegning> {
   const side = (detail: PersonDetailData | null) => (
-    <PersonSide model={model} focusId={id} detail={detail} detailError={null} onRetry={intet} onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet}
-      loggetInd={false} onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} />
+    <SlaegterProvider value={SLAEGTSLISTE}><PersonSide model={model} focusId={id} detail={detail} detailError={null} onRetry={intet} onVisPerson={intet} onFindSlaegtskab={intet} onSlaegt={intet}
+      loggetInd={false} onLogin={intet} erBogmaerket={false} onToggleBogmaerke={intet} /></SlaegterProvider>
   );
   const { container, rerender } = render(side(null));
   await act(async () => {}); // vielserne lander
