@@ -102,6 +102,22 @@ def test_uafsluttet_parentes_foer_vielsen_meldes(tmp_path):
     assert vk.main([str(kilde)]) == 1
 
 
+@pytest.mark.parametrize("linje", ["Børn (?): Andet", "Børn?: Andet", "børn: Andet", "Børn : Andet", "Børn af 1. Ægteskab: Andet", "Børn (af 1. Ægteskab): Andet",
+                                   "Barn: Andet", "Sønnen: Andet"])
+def test_boernelinjens_andre_former(linje):
+    assert vk.opgoer([{"adresse": "A", "tekst": f"Per og Else. {linje} Slægtled."}])["rapport"]["boern_uden_vielse"] == ["A"]
+
+
+def test_forælder_uden_vielse_og_boernelinje_meldes():
+    poster = [{"adresse": "A", "tekst": "Per og Else.", "foraelder": None}, {"adresse": "B", "tekst": "Ib.", "foraelder": "A"}]
+    assert vk.opgoer(poster)["rapport"]["boern_uden_vielse"] == ["A"]
+
+
+def test_et_embedsaar_foer_vielsen_er_ikke_vielsens_aar():
+    assert felter("Per, f. 1890, Ejer af Prøvegaard, 1918. Gift m. Eva Digt.")[0][2] is None
+    assert felter("Per, 1602 g. m. Eva Digt.")[0][2] == 1602
+
+
 def test_boern_uden_vielsesord_meldes(tmp_path):
     poster = [{"adresse": "A", "tekst": "Per Prøve og Else Fiktiv. Søn: Andet Slægtled."}, {"adresse": "B", "tekst": "Ole. Gift 1900 m. Eva Digt. — Børn:"},
               {"adresse": "C", "tekst": "Ida Prøve."}]
