@@ -366,7 +366,7 @@ def test_planen_har_sine_svar_og_viser_dem_der_ikke_rammer_et_kort():
     assert uden["plan_sha256"] != p["plan_sha256"] and uden["personer"] == p["personer"]
     # et svar, der tog det eneste bånd fra en ny person, bliver i planen, selv om rækken nu siger noget andet
     l = liste(post("far", gift=[G1, G2]), post("a", foraelder="far"))
-    ud = {"ANDEN_FORAELDER_UVIS:L1#a+S#I-1": "kun_oplysning", "UDEN_BAAND:L1#a": "ikke_oprettet"}
+    ud = {"ANDEN_FORAELDER_UVIS:L1#a+L1#far+S#I-1": "kun_oplysning", "UDEN_BAAND:L1#a": "ikke_oprettet"}
     assert set(plan(l, TO, ud)["svar"]) == set(ud) and plan(l, TO, ud)["overfloedige_svar"] == {}
 
 
@@ -414,7 +414,7 @@ def test_foraeldrenote_med_begge_gaar_forud():
 def test_flere_aegteskaber_uden_kuld_er_et_kort():
     l = liste(post("far", gift=[G1, G2]), post("a", foraelder="far"))
     k, = plan(l, TO)["kort"]
-    assert (k["grund"], k["noegler"], k["mod"]) == ("ANDEN_FORAELDER_UVIS", ["L1#a", "S#I-1"], ["S#I-1/v1", "S#I-1/v2"])
+    assert (k["grund"], k["noegler"], k["mod"]) == ("ANDEN_FORAELDER_UVIS", ["L1#a", "L1#far", "S#I-1"], ["S#I-1/v1", "S#I-1/v2"])
     f, = fam(plan(l, TO, {k["id"]: {"valg": "familie", "vaerdi": "S#I-1/v2"}}), "udvid")
     assert (f["familie_id"], boern(f), f["boern"][0]["slaegt"]) == ("S#I-1/v2", ["L1#a"], "Prøve")
     p = plan(l, TO, {k["id"]: "kun_oplysning"})
@@ -989,7 +989,7 @@ def test_falder_en_foraelder_i_noten_vaek_gaettes_der_ikke_paa_aegteskabet(mor):
     b["fravalgte"] = [b["personer"].pop(1)]
     l = liste(post("far", gift=[aegte("Ny", "1985-01-01")]), post("a", noter=[_person("Far"), mor]))
     k, = kort(plan(l, b), "ANDEN_FORAELDER_UVIS")
-    assert (k["noegler"], k["mod"]) == (["L1#a", "S#I-1"], ["L1#far/v1"])
+    assert (k["noegler"], k["mod"]) == (["L1#a", "L1#a/f1", "L1#far", "S#I-1"], ["L1#far/v1"])
     p = plan(l, b, {k["id"]: {"valg": "familie", "vaerdi": "L1#far/v1"}})
     assert boern(fam(p, "opret")[0]) == ["L1#a"]
     kuld = plan(liste(post("far", gift=[aegte("Ny", "1985-01-01")]), post("a", noter=[_person("Far"), mor], foraelder="far", kuld=1)), b)
@@ -1052,6 +1052,27 @@ def test_faelles_navn_hos_samme_aegtefaelle_er_et_kort_uanset_aaret(navn, viet, 
     s["mulige"] = []
     s["identitet"]["L1#far/v1"] = 99
     assert [k["mod"] for k in kort(laeg(e, noder, s, b, {}), "MULIG_DUBLET")] == ([["S#I-1/v1"]] if er_kort else [])
+
+
+def test_et_svar_om_en_kendt_gaelder_kun_den_person():
+    """Rettes koblingen fra Anton til Bo, er spørgsmålet et andet, selv om det er samme post i listen."""
+    b = basis(person("anton", foedt="1950-01-02"), person("bo", foedt="1960-06-06"))
+    l = liste(post("c", "Carl", foedt="1955-05-05", titel="greve"))
+    p = plan(l, b, samme=[("L1#c", "S#I-1")])
+    assert [k["id"] for k in p["kort"]] == ["MODSTRID_FOEDSEL:L1#c+S#I-1", "MODSTRID_NAVN:L1#c+S#I-1", "NY_ADELSTITEL:L1#c+S#I-1"]
+    svar = {k["id"]: {"valg": k["valg"][0]} for k in p["kort"]}
+    igen = plan(l, b, svar, [("L1#c", "S#I-1")])        # en ny kørsel med samme kobling: hvert svar rammer
+    assert (igen["kort"], igen["svar"], igen["overfloedige_svar"]) == ([], svar, {})
+    q = plan(l, b, svar, [("L1#c", "S#I-2")])
+    assert ([k["id"] for k in q["kort"]], q["svar"], q["overfloedige_svar"]) == ([k.replace("I-1", "I-2") for k in svar], {}, svar)
+
+
+def test_et_svar_om_en_kendts_doed_familie_eller_vielse_gaelder_kun_den_post():
+    l = liste(post("far", gift=[aegte("Mor", "1976-06-06", doed="1999-01-01")]), post("mor", koen="kvinde", gift=[aegte("Far", "1976-06-06")]), post("a", foraelder="far"))
+    b = basis(person("far", gift=[hustru("Mor")]), person("a"))
+    assert [k["id"] for k in plan(l, b)["kort"]] == [
+        "LEVENDE_ELLER_DOED:L1#far/v1+L1#mor+S#I-1/v1", "MODSTRID_VIELSE:L1#far+L1#far/v1+L1#mor+L1#mor/v1+S#I-1/v1",
+        "NYT_BAAND_TIL_KENDT:L1#a+L1#far+L1#mor/v1+S#I-1+S#I-2"]
 
 
 def test_et_valg_der_kun_er_forsvundet_for_nu_stiller_kortet_igen():

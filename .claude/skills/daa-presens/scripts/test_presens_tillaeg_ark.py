@@ -376,6 +376,17 @@ def test_et_sted_der_er_trykt_som_sst_vises_med_sin_betydning():
     assert "sst. (dvs. Andenstad)" in pa.byg_ark(p, e, b)
 
 
+def test_et_kort_om_en_kendt_naevner_personen_en_gang():
+    b, l = basis(person("anton carl", foedt="1950-01-02")), liste(post("c", "Anton", foedt="1955-05-05"))
+    kob = [("L1#c", "S#I-1")]
+    p, e = alt(l, b, samme=kob)
+    assert "<p>Anton carl (1950-01-02)</p>" in pa.byg_ark(p, e, b)
+    # et gammelt svar om en anden kobling nævner både posten og den, svaret gjaldt
+    b = basis(person("anton", foedt="1950-01-02"), person("bo", foedt="1955-05-05"))
+    p, e = alt(liste(post("c", "Carl", foedt="1955-05-05")), b, {"MODSTRID_NAVN:L1#c+S#I-1": {"valg": "modstrid"}}, [("L1#c", "S#I-2")])
+    assert "<td>Carl (1955-05-05) · Anton (1950-01-02)</td>" in pa.byg_ark(p, e, b)
+
+
 def test_de_fravalgte_staar_i_arket_uden_godkendelse():
     b = basis(person("far"), person("anton"))
     b["fravalgte"] = [b["personer"].pop(1)]

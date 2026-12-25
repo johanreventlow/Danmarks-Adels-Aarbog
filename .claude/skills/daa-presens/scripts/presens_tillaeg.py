@@ -60,6 +60,12 @@ def _spoerg(r: dict, svar: dict, grund: str, noegler: list[str], valg: list[str]
     return s
 
 
+def _noegler(*personer: dict) -> list[str]:
+    """Personerne i et kort-id: hver med både sit id og sine poster i listen.  Rettes en kobling, er spørgsmålet et andet, og det gamle
+    svar rammer ikke."""
+    return [x for r in personer for x in (r["id"], *r["noegler"])]
+
+
 def _venter(r: dict, paa: dict) -> None:
     """Rækken kan først afgøres, når et kort om en anden række er besvaret."""
     r |= {"udfald": "kort", "grund": "VENTER_PAA_KORT", "kort_id": paa["kort_id"]}
@@ -184,7 +190,7 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
         tegn = {alle[k]["levende_pr_udgave"] for k in r["noegler"]}
         if not {True, False} <= tegn:
             return False in tegn
-        s = _spoerg(r, svar, "LEVENDE_ELLER_DOED", r["noegler"], ["levende", "doed"])
+        s = _spoerg(r, svar, "LEVENDE_ELLER_DOED", _noegler(r), ["levende", "doed"])
         return bool(s) and s["valg"] == "doed"
     ud: dict[int, dict] = {}
     for i, ks in grupper.items():
@@ -197,8 +203,9 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
                 if s is None:
                     continue
                 vi = [p for p in vi if p["id"] == s["vaerdi"]]
+            r["id"] = vi[0]["id"]
             r["doedsfald"] = not vi[0]["doed"] and er_doed(r)
-            r |= {"id": vi[0]["id"], "udfald": "kendt", "basis_id": vi[0]["id"]}
+            r |= {"udfald": "kendt", "basis_id": r["id"]}
             continue
         if i in fravalgte:
             r |= {"udfald": "ikke_oprettet", "grund": "FRAVALGT_TIDLIGERE"}
@@ -289,13 +296,14 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
         hits = [f for f in har(a) if f in har(b)]
         if len(hits) == 1:
             return familie(hits[0])
+        par = _noegler(person[a], person[b])
         alene = [f["id"] for f in basis["familier"] if len(f["partnere"]) == 1 and f["partnere"][0] in (a, b)]
         if hits:
-            s = _spoerg(r, svar, "FLERE_FAMILIER", [a, b], ["familie", "kun_oplysning"], mod=hits)
+            s = _spoerg(r, svar, "FLERE_FAMILIER", par, ["familie", "kun_oplysning"], mod=hits)
         elif a in vores and b in vores:
-            s = _spoerg(r, svar, "IKKE_ET_PAR", [a, b], ["opret", "kun_oplysning"])
+            s = _spoerg(r, svar, "IKKE_ET_PAR", par, ["opret", "kun_oplysning"])
         elif alene:                 # vi har børnene, men ikke hvem de er med
-            s = _spoerg(r, svar, "FAMILIE_MED_EN_PARTNER", [a, b], ["opret", "kun_oplysning"], mod=alene)
+            s = _spoerg(r, svar, "FAMILIE_MED_EN_PARTNER", par, ["opret", "kun_oplysning"], mod=alene)
         else:
             s = {"valg": "opret"}
         if not s or s["valg"] == "kun_oplysning":
@@ -370,6 +378,7 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
     def barnets(r: dict, b: dict, xs: list[dict], tabt: bool) -> dict | None:
         """Familien, barnet hører til; None, når r er et kort, kun en oplysning eller allerede findes."""
         bid, ps = b["id"], list(dict.fromkeys(raekke[x["foraelder"]]["id"] for x in xs))
+        navne = _noegler(b, *(person[p] for p in ps))
         p2, regel = anden(xs, ps, tabt)
         if uden_for(r, *[person[p] for p in ps], *([p2] if p2 else [])):
             return None
@@ -381,14 +390,14 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
             if hos:
                 r |= {"udfald": "findes", "grund": None if len(hos) == 1 else "AEGTESKAB_UVIST"}
                 return familie(hos[0]["id"]) if len(hos) == 1 else None
-            s = _spoerg(r, svar, "NYT_BAAND_TIL_KENDT", [bid, *krav], ["godkend", "kun_oplysning"])
+            s = _spoerg(r, svar, "NYT_BAAND_TIL_KENDT", _noegler(b, *(person[p] for p in krav)), ["godkend", "kun_oplysning"])
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
                 return None
         f = None
         if not regel:
             mod = sorted({f for p in ps for f in har(p)})
-            s = _spoerg(r, svar, "ANDEN_FORAELDER_UVIS", [bid, *ps], ["familie", "kun_oplysning"], mod=mod)
+            s = _spoerg(r, svar, "ANDEN_FORAELDER_UVIS", navne, ["familie", "kun_oplysning"], mod=mod)
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
                 return None
@@ -401,7 +410,7 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
         if any(_IKKE_BARN.search(tekst.get(k, "")) for p in [bid, *par] if p in person for k in person[p]["noegler"]):
             spoergsmaal.append(("IKKE_ALMINDELIGT_BARN", ["barn", "adoptivbarn", "plejebarn", "stedbarn"]))
         for grund, valg in spoergsmaal:
-            s = _spoerg(r, svar, grund, [bid, *ps], [*valg, "kun_oplysning"])
+            s = _spoerg(r, svar, grund, navne, [*valg, "kun_oplysning"])
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
                 return None
@@ -409,7 +418,7 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
         if bid not in vores and rolle in ("barn", "adoptivbarn") and not (slaegt := faderens(par)):
             if venter := next((aabne[p] for p in par if p in aabne), None):
                 return _venter(r, venter)
-            s = _spoerg(r, svar, "SLAEGT_IKKE_GENNEM_FAREN", [bid, *ps], ["med_slaegt", "uden_slaegt", "kun_oplysning"])
+            s = _spoerg(r, svar, "SLAEGT_IKKE_GENNEM_FAREN", navne, ["med_slaegt", "uden_slaegt", "kun_oplysning"])
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
                 return None
@@ -665,11 +674,11 @@ def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int]
             if t == "død" and kendt and not kendt["doed"] and b[0] == "nyt_faktum":
                 b = ("doedsfald", *b[1:])
             dom = _saml(b, e, titel, _KODE.get(t, t.upper()))
-            saet(u, dom, b[0], r["noegler"])
+            saet(u, dom, b[0], _noegler(r))
             # titlen holdes op mod basis alene, så begge listens poster får samme svar, og én ny titel gør hele påstanden til et kort
             adel = [a["vaerdi"]] if t == "titel" else adelstitler(a["vaerdi"]) if t == "stilling" else []
             domme = [d for x in adel if kendt and dom[0] != "modstrid" and (d := _skiftende(x, True, gamle, titler))[0] != "bekraeftet"]
-            if domme and (s := _spoerg(u, svar, "NY_ADELSTITEL", r["noegler"], [domme[0][0], "kun_i_teksten"], mod=dom[2])):
+            if domme and (s := _spoerg(u, svar, "NY_ADELSTITEL", _noegler(r), [domme[0][0], "kun_i_teksten"], mod=dom[2])):
                 u |= {"grund": "NY_ADELSTITEL"} | ({"udfald": "kun_i_teksten"} if s["valg"] == "kun_i_teksten" else {})
 
     familie = {nr: f for f in familier for nr in f["relationer"]}
@@ -694,7 +703,7 @@ def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int]
             vielse = {"raa": x["trykt"], "min": x["date_min"], "max": x["date_max"], "sted": x["sted"], "sogn": x["sogn"]}
             egne = foer.setdefault(f["familie_id"], [])
             b = _begivenhed(vielse, gamle)
-            saet(u, _saml(b, _begivenhed(vielse, egne), False, "VIELSE"), b[0], [f["familie_id"]])
+            saet(u, _saml(b, _begivenhed(vielse, egne), False, "VIELSE"), b[0], [f["familie_id"], *(k for r in par for k in r["noegler"])])
             egne.append((x["fra"], vielse))
         if x["skilt"]:
             ny(x["fra"], "skilsmisse", x["skilt_trykt"], "ordret", relation=nr).update(

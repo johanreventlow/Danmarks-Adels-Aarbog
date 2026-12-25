@@ -142,6 +142,7 @@ class _Opslag:
         self.node = {n["id"]: n for k in ("personer", "fravalgte") for p in basis[k] for n in p["noder"]}
         self.person = {p["id"]: p for k in ("personer", "fravalgte") for p in basis[k]}
         self.raekke = {r["id"]: r for r in plan["personer"]}
+        self.id_af = {k: r["id"] for r in plan["personer"] for k in r["noegler"]}
         self.familie = {f["id"]: f["partnere"] for f in basis["familier"]} | {
             f["familie_id"]: f["partnere"] for f in plan["familier"] if f["familie_id"]}
 
@@ -171,8 +172,10 @@ class _Opslag:
         return " og ".join(self.navn(k) for k in (x["fra"], x["til"]) if k)
 
     def om(self, grund: str, noegler: list[str]) -> str:
-        """Hvem et kort gælder; et om en vielse nævner familien, og den hedder det samme som den ene ægtefælle."""
-        return " · ".join(dict.fromkeys(self.par(x) if grund.endswith("_VIELSE") and x in self.familie else self.navn(x) for x in noegler))
+        """Hvem et kort gælder: et om en vielse familien, og ellers hver person én gang, med vores navn.  Et gammelt svar kan have en post,
+        der nu er koblet til en anden; så nævnes begge."""
+        familier = [self.par(x) for x in noegler if x in self.familie] if grund.endswith("_VIELSE") else []
+        return " · ".join(dict.fromkeys(familier or [self.navn(x) for x in noegler if self.id_af.get(x, x) == x or self.id_af[x] not in noegler]))
 
     def svar(self, kid: str, s: dict) -> tuple[str, str, str]:
         """(spørgsmålet, hvem det gælder, svaret i ord)"""
