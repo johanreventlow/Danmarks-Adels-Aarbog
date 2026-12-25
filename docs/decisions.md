@@ -2,11 +2,13 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
-## BESLUTTET: Claude må læse Bardenfleths præsenslister (#630, 2026-12-25)
+## BESLUTTET: alle præsenslister i de seks årbøger 1997-99 til 2012-14 er frigivet til Claude (#630, 2026-12-25)
 
-- **Projektejerens ja 25/12 til 13 PDF-sider:** 1997-99 (66-68), 2000-02 (51-52), 2003-05 (63-64), 2006-08 (73-74), 2009-11 (69-70) og 2012-14 (77-78).
-  Siderne er fundet med et script på slægternes overskrifter. De yderste sider rummer også naboslægter; det udtrækkes ikke.
-- **Rammerne** er dem i beslutningen nedenfor. Ingen import. Roadmappets rækkefølge er uændret, og Bardenfleths stamtavle fra 1948 er en af de tre igangværende.
+- **Afløser** kravet nedenfor om at tilføje hver slægt for sig. Projektejeren godkendte først Bardenfleths 13 sider og derefter alle slægter på én gang.
+- **PDF-sider:** 1997-99 (36-498), 2000-02 (32-342), 2003-05 (40-406), 2006-08 (48-454), 2009-11 (44-457) og 2012-14 (51-481). Det er hele afsnittet
+  »Fortegnelse over slægternes nulevende medlemmer«, fra første slægt til siden før Vallø Stift. Grænserne er fundet med et script på overskrifterne.
+- **Ikke med:** Vallø Stift, dødslisterne, foreningens medlemsliste, stamtavlerne i samme bøger og andre årbøger. De kræver en ny beslutning.
+- **Rammerne** er ellers dem i beslutningen nedenfor. Ingen import, og roadmappets rækkefølge er uændret.
 
 ## BESLUTTET: Claude må læse præsenslister for alle slægter, mens projektet er privat (#630, 2026-12-25)
 
