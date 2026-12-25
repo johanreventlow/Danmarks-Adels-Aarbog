@@ -351,7 +351,7 @@ Læst i `schema.sql`. Rækkerne om udgivelse og aktivering er også kørt i en e
 |---|---|
 | Skal tillægget være næste mål efter 7b, og skal det både opdatere og oprette? | **Afgjort 2026-12-25: ja** |
 | **Afgjort 2026-12-25: B.** Gælder beslutningen fra 2026-11-14, om at bogens tekst bliver stående efter en sletning, også præsenslister (A, B eller C i afsnit 6)? | B. En liste handler næsten kun om nulevende. Svaret rammer også den første liste: 48 af de 89 i 2012-14 står som levende |
-| Skal bekræftelser skrives, eller kun det nye og ændrede? | Skriv dem: det er dem, der viser, hvor sikker en dato er |
+| Skal bekræftelser skrives, eller kun det nye og ændrede? | **Afgjort 2026-12-25: skriv dem.** Grunden: det er dem, der viser, hvor sikker en dato er |
 | Må nye bånd ændre det, gæster ser (N6): en vielse, der skjules, og en afdød med en ny, tom familie? | Ja: det er de regler, der gælder i dag, og arket viser hver familie |
 
 ## 11. Forslag til linje i `docs/decisions.md`, når punkterne i afsnit 10 er afgjort

@@ -79,8 +79,10 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - **Én liste, ét ark, én import.** Fravalgt: to importer pr. liste, først opdatering og så oprettelse. Det giver to ark og to fortrydelser for den samme side i bogen.
 - **Rækkefølge:** 7b's første import er stadig det aktive mål. Tillægget bygges oven på Bardenfleths databaseændringer, fordi begge rører de samme funktioner.
-- **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. **Ikke afgjort endnu:** de øvrige punkter i
-  [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 10. Hver databaseændring og hver import kræver sit eget ja.
+- **Bekræftelser gemmes** (projektejeren 25/12): gentager listen noget, databasen har, skrives det som endnu en påstand med kildehenvisning på det
+  samme faktum, så man kan se, hvor mange bøger der er enige. Konklusionen ændres ikke.
+- **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. **Ikke afgjort endnu:** det sidste punkt i
+  [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 10 (nye bånd, N6). Hver databaseændring og hver import kræver sit eget ja.
 
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
 

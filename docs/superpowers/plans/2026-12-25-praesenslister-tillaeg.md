@@ -231,5 +231,5 @@ B1 skal være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 
 
 ## Åbent
 
-- Projektejerens tre svar (designets afsnit 10) og de 7 forskelle i det lokale ark.
+- Projektejerens svar på det sidste punkt i designets afsnit 10 (nye bånd, N6) og de 7 forskelle i det lokale ark.
 - `aegteskab_markoerer` overser 19 af listernes 187 vielser. Arket tæller mod eksportens egen liste; om tælleren skal rettes, afgøres i B4 med 7b's tal som kontrol.
