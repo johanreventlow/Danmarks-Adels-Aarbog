@@ -119,6 +119,9 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   // hentes, er svaret »måske«, og stederne hentes. Først efter detaljen: før den er siden så kort, at afsnittet altid ville
   // være tæt på skærmen.
   const geoKlar = !geoLoading && !!model.geo && model.geo !== EMPTY_GEO;
+  // »Forældre ukendt« er registreret fra bogen. Hele slægtens model har det med; personens kreds har ikke, så dér læses det af personens egne fakta.
+  const foraeldreUkendt = !!model.parentsUnknownByPerson?.[focusId]
+    || (detail?.faktaInput?.rows ?? []).some((r) => r.faktatype === 'forældre_ukendt' && r.chosen && r.conclusion_status === 'afklaret');
   const harSteder = Object.values(detail?.faktaInput?.stedForFakta ?? {}).some((s) => erLivsrejseFaktum(s.faktatype))
     || Object.keys(vielseSteder).length > 0;
   const maaskeSteder = (!!detail?.stederUkendt || vielseStederUkendt) && !geoKlar;
@@ -304,7 +307,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       <PersonLink id={pa.id} navn={pa.name} aar={pa.years} udgave={uenig ? `ifølge ${uenig.udgaver || 'én udgave'}` : undefined} konf={uenig ? undefined : konfOrd(focusId, pa.id)} onVis={onVisPerson} />
                     </div>
                   );
-                }) : <Mangel>Ikke registreret endnu.</Mangel>}
+                }) : <Mangel>{foraeldreUkendt ? 'Forældrene kendes ikke ifølge bogen.' : 'Ikke registreret endnu.'}</Mangel>}
                 {foraeldreUenighed && <div><Maerke tekst={foraeldreUenighed.maerke} titel={foraeldreUenighed.linje} /></div>}
               </dd>
               {/* »Gift med« og »Børn« kun, når de har indhold (projektejeren 19/11): et barn, der døde ungt, skal ikke have

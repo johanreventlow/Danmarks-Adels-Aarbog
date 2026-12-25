@@ -495,6 +495,22 @@ describe('PersonSide', () => {
     expect(screen.getByText('Embede 9')).toBeTruthy();
   });
 
+  it('forældre: bogens »ukendt« siges kun, når det er registreret, både i hele slægtens model og i personens egne fakta', () => {
+    const ukendt = 'Forældrene kendes ikke ifølge bogen.';
+    const r1 = render(<PersonSide {...props({ model: { ...model, parentsUnknownByPerson: { '392': { grade: 'forælder ukendt', kilde: null } } } })} />);
+    expect(screen.getByText(ukendt)).toBeTruthy();
+    expect(screen.queryByText('Ikke registreret endnu.')).toBeNull();
+    r1.unmount();
+    // Personens kreds har ikke markeringen; den står i de fakta, siden henter alligevel.
+    const med = (o: Partial<PublicPersonFactRow>) => detalje({ faktaInput: faktaInput([row({ faktatype: 'forældre_ukendt', vaerdi_tekst: 'forælder ukendt', ...o })]) });
+    const r2 = render(<PersonSide {...props({ detail: med({}) })} />);
+    expect(screen.getByText(ukendt)).toBeTruthy();
+    r2.unmount();
+    render(<PersonSide {...props({ detail: med({ conclusion_status: 'tilbagetrukket' }) })} />);
+    expect(screen.queryByText(ukendt)).toBeNull();
+    expect(screen.getByText('Ikke registreret endnu.')).toBeTruthy();
+  });
+
   it('embeder: sektionen vises, når der er mindst ét', () => {
     render(<PersonSide {...props({ detail: detalje({ offices: [{ label: 'Amtmand', period: '1700', rolle: 'amtmand' }] }) })} />);
     expect(screen.getByText('Embeder og hverv')).toBeTruthy();
