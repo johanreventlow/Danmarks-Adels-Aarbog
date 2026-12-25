@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-25 — Tre huller i redaktionen lukket (etape 2e, #552)
+
+Intet er ændret i databasen. Læsere mærker intet.
+
+- Stedet for en vielse eller skilsmisse kan skiftes direkte fra familiearket på web.
+- Et ejerforholds rolle og periode kan rettes fra godsets side på web. Her rettes kun læsefejl.
+- Appen kan tilføje et hverv fra personsiden med organisation, rolle, kilde og bogens ordlyd. Det kan prøves i øvetilstand først.
+- Mister appen forbindelsen, eller kommer der intet svar, står det nu på dansk. Appen siger, at vi ikke ved, om ændringen er gemt, og henter siden igen,
+  når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
+- Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
+
 ## 2026-12-25 — Redaktionens næste etaper kan bygges i skyen (#552)
 
 Kun dokumentation. [Reglerne for cloudsessioner](cloud-sessioner.md) siger, hvad der kan køre i skyen, og hvad der kræver Mac'en.
