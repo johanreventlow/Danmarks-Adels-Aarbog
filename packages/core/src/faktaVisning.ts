@@ -62,13 +62,15 @@ export const redaktionensTekst = (o: RedaktionensOplysning): string =>
 export const redaktionensMaerke = (kilder: RedaktionensKilde[]): RedaktionensKilde[] =>
   (kilder.length ? kilder.map((k, i) => (i === 0 ? { ...k, tekst: `${REDAKTIONENS}. ${k.tekst}` } : k)) : [{ tekst: REDAKTIONENS, vurdering: false }]);
 
-const IKKE_NOTEN = 'Læserne ser ikke noten';
-/** Under kildefeltet til en persons oplysning: hvad læserne ser af det, redaktøren angiver. Navne og en bogs egne ord får intet
- *  mærke, og er personen skjult for læserne, ses intet; så loves kun, at noten ikke ses. Stamtræet viser dog altid den bog,
- *  »forældre ukendt« er bundet til. `bogens-ord` også, når en udgave er valgt, men ikke hvis ord det er. */
-export function kildefeltTekst({ faktatype, kilde, skjult }: { faktatype: string; kilde: 'ingen' | 'anden' | 'vurdering' | 'bogens-ord'; skjult?: boolean }): string {
-  if (skjult || REDAKTION_UNDTAGET.has(faktatype) || (kilde === 'bogens-ord' && faktatype !== 'forældre_ukendt')) return IKKE_NOTEN;
-  return kilde === 'ingen' ? 'Læserne ser oplysningen, men ikke noten' : 'Læserne ser kilden';
+/** Under kildefeltet til en persons oplysning: hvad siden viser af det, redaktøren angiver. Navne og en bogs
+ *  egne ord får intet mærke, og er personen skjult for læserne, ses intet; så nævnes kun noten. Stamtræet viser dog altid den bog, »forældre ukendt« er bundet til. `bogens-ord` også, når en udgave er valgt, men ikke hvis ord det er.
+ *  `etiketAdvarer`: »skriv intet fortroligt« står allerede i feltets etiket. */
+export function kildefeltTekst({ faktatype, kilde, skjult, etiketAdvarer }: {
+  faktatype: string; kilde: 'ingen' | 'anden' | 'vurdering' | 'bogens-ord'; skjult?: boolean; etiketAdvarer?: boolean;
+}): string {
+  const noten = `Noten vises ikke på siden${etiketAdvarer ? '' : ' — skriv intet fortroligt'}.`;
+  if (skjult || REDAKTION_UNDTAGET.has(faktatype) || (kilde === 'bogens-ord' && faktatype !== 'forældre_ukendt')) return noten;
+  return kilde === 'ingen' ? `Læserne ser oplysningen. ${noten}` : 'Læserne ser kilden';
 }
 
 /**

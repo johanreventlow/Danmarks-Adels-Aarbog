@@ -127,7 +127,7 @@ describe('hvad rettelsen rammer', () => {
     vis([DOED, DOED_GL]);
     await bedre('Død');
     expect(panel().getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
-    expect(panel().getByText('Læserne ser oplysningen, men ikke noten')).toBeTruthy();
+    expect(panel().getByText('Læserne ser oplysningen. Noten vises ikke på siden.')).toBeTruthy();
     fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '900011' } });
     expect(panel().getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
     expect(panel().getByText('Læserne ser kilden')).toBeTruthy();

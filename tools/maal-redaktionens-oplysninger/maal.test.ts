@@ -62,7 +62,7 @@ describe('sammenlign', () => {
     const ny = byggUdgaveFakta({ rows, udgaver: [U20, U50], udgaveForPersonRaekke: hoved.udgaveForPersonRaekke, fritekstKilde: { 900001: [`${U50.label} s. 5`] }, egneUdenKilde: new Set(['900001']) }, '2');
     const f = sammenlign(foer, { linjer: [], kunI: ny.kunI });
     expect(f.map((x) => x.slags)).toEqual(['byttet']);
-    expect(f[0].kilde).toBe(''); // noten vises ikke for læserne og står derfor ikke i listen
+    expect(f[0].kilde).toBe(''); // noten vises ikke på siden og står derfor ikke i listen
   });
 
   it('nye kilder ved andre udsagn står i kilden', () => {

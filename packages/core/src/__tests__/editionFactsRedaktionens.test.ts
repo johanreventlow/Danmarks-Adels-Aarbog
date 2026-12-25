@@ -292,6 +292,17 @@ describe('værdien og kilden', () => {
     }
   });
 
+  it('note_vises_aldrig ved navne, heller ikke når noten nævner en udgave', () => {
+    for (const faktatype of ['navn', 'fødenavn', 'tilnavn', 'titel']) for (const note of ['HEMMELIG note', 'DAA 2018-20 s. 4 HEMMELIG', 'DAA 1939 HEMMELIG']) {
+      const bog = { ...r18('Eksempel'), faktatype };
+      const egen = med(bog, 'Eksempelsen', UDEN)[1];
+      for (const rows of [[{ ...bog, chosen: false }, egen], [bog, { ...egen, chosen: false }]]) for (const valgt of ['1', '3', null]) {
+        const id = String(egen.assertion_id);
+        expect(JSON.stringify(byg(rows, valgt, { egneUdenKilde: new Set([id]), fritekstKilde: { [id]: [note] } }))).not.toContain('HEMMELIG');
+      }
+    }
+  });
+
   it('ens_værdi_samles_trods_note', () => {
     const rows = [...med(r18(), '1747', UDEN), ...med(r39(), '1747', UDEN)];
     for (const valgt of ['1', '3']) expect(byg(rows, valgt, medNoter(rows)).linjer.map((l) => l.redaktionens)).toEqual([[{ vaerdi: '1747', kilder: [] }]]);

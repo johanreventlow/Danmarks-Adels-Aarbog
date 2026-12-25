@@ -141,7 +141,7 @@ export function sammenlign(foer: UdgaveFaktaVisning, efter: UdgaveFaktaVisning, 
 
 // ---- én person ----
 
-// Siden før grenen: redaktørens note blev kun hentet til valgte påstande, og ingen vidste, hvem der havde skrevet dem.
+// Siden før grenen: redaktørens note blev kun brugt ved valgte påstande, og ingen vidste, hvem der havde skrevet dem.
 export function somFoer(input: UdgaveFaktaInput): UdgaveFaktaInput {
   const { egneUdenKilde: _e, kildeopslagFejlet: _k, ...rest } = input;
   const valgte = new Set(input.rows.filter((r) => r.chosen === true).map((r) => String(r.assertion_id)));

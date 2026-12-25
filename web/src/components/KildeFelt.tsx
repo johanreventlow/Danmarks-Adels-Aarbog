@@ -117,7 +117,7 @@ export function KildeFelt({ sources, vaerdi, onChange, fejl, advarsel, dryRun, k
       </div>}
       {personkilde && (
         <div id={laeserneId} style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 4 }}>
-          {kildefeltTekst({ ...personkilde, kilde: !harBog ? 'ingen' : !daa ? 'anden' : vaerdi.bogensOrd === false ? 'vurdering' : 'bogens-ord' })}
+          {kildefeltTekst({ ...personkilde, etiketAdvarer: true, kilde: !harBog ? 'ingen' : !daa ? 'anden' : vaerdi.bogensOrd === false ? 'vurdering' : 'bogens-ord' })}
         </div>
       )}
       {advarsel && <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>{advarsel}</div>}

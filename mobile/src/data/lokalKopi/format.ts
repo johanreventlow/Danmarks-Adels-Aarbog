@@ -10,7 +10,7 @@ import type { LoadResult } from '../load';
 import { noegleReferencer } from './kortReferencer';
 
 // 2: linjerækkerne fik `navn` (LinjeRaekke, 2026-12-23); en ældre kopi ville vise tomme linjenavne.
-// 3: »Forældre ukendt« har kun en registreret bog som kilde (2026-12-25); en ældre kopi kan vise redaktørens note.
+// 3: »Forældre ukendt« har kun en registreret bog som kilde (2026-12-25), som på web.
 export const KOPI_FORMAT_VERSION = 3;
 export const KOPI_MAKS_ALDER_MS = 30 * 24 * 60 * 60 * 1000;
 export const REDAKTOER_FORSOEG_INTERVAL_MS = 24 * 60 * 60 * 1000;

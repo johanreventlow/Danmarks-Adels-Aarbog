@@ -141,14 +141,18 @@ describe('redaktionens oplysning (#552)', () => {
   it('to_tekster_ved_kildefelt', () => {
     expect(kildefeltTekst({ faktatype: 'død', kilde: 'anden' })).toBe('Læserne ser kilden');
     expect(kildefeltTekst({ faktatype: 'død', kilde: 'vurdering' })).toBe('Læserne ser kilden');
-    expect(kildefeltTekst({ faktatype: 'død', kilde: 'ingen' })).toBe('Læserne ser oplysningen, men ikke noten');
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'ingen' })).toBe('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.');
+  });
+  it('advarslen gentages ikke, når den står i feltets etiket', () => {
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'ingen', etiketAdvarer: true })).toBe('Læserne ser oplysningen. Noten vises ikke på siden.');
+    expect(kildefeltTekst({ faktatype: 'navn', kilde: 'ingen', etiketAdvarer: true })).toBe('Noten vises ikke på siden.');
   });
   it('kildefeltet lover ikke et mærke, hvor læserne ikke ser et', () => {
     for (const faktatype of ['navn', 'fødenavn', 'tilnavn']) {
-      for (const kilde of ['ingen', 'anden', 'vurdering'] as const) expect(kildefeltTekst({ faktatype, kilde })).toBe('Læserne ser ikke noten');
+      for (const kilde of ['ingen', 'anden', 'vurdering'] as const) expect(kildefeltTekst({ faktatype, kilde })).toBe('Noten vises ikke på siden — skriv intet fortroligt.');
     }
-    expect(kildefeltTekst({ faktatype: 'død', kilde: 'bogens-ord' })).toBe('Læserne ser ikke noten');
-    expect(kildefeltTekst({ faktatype: 'død', kilde: 'anden', skjult: true })).toBe('Læserne ser ikke noten');
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'bogens-ord' })).toBe('Noten vises ikke på siden — skriv intet fortroligt.');
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'anden', skjult: true })).toBe('Noten vises ikke på siden — skriv intet fortroligt.');
     // stamtræet viser den bundne bog ved »forældre ukendt«, hvis ord det end er
     expect(kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'bogens-ord' })).toBe('Læserne ser kilden');
   });

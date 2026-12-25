@@ -361,14 +361,14 @@ describe('liv', () => {
       mocks.hentSamlet.mockResolvedValue(samlet([{ ...f, chosen: false }, egen, paaGammel, raekke(NY, 'titel', 'baron')], { egne: new Set([egen, paaGammel].map((x) => String(x.assertion_id))),
         evidens: new Map([[NY, [medNote(egen, { ...kilde, citatTekst: 'brev, 1747' })]], [GAMMEL, [medNote(paaGammel, { ...kilde, citatTekst: '(kilde mangler)' })]]]) }));
       vis();
-      await waitFor(() => expect(linje('Død').getByText('Note, som læserne ikke ser: brev, 1747')).toBeTruthy());
+      await waitFor(() => expect(linje('Død').getByText('Note, som ikke vises på siden: brev, 1747')).toBeTruthy());
       expect(screen.queryByText(/kilde mangler/)).toBeNull();
     });
   test('noten_ses_i_redaktionen: også når redaktøren har skrevet oplysningen som bogens ord', async () => {
     const a = raekke(NY, 'død', '1748');
     mocks.hentSamlet.mockResolvedValue(samlet([a], { evidens: new Map([[NY, [medNote(a, { sourceId: 8, kvalitet: 'primær', citatTekst: 'nr. 5' })]], [GAMMEL, []]]) }));
     vis();
-    await waitFor(() => expect(linje('Død').getByText('Note, som læserne ikke ser: nr. 5')).toBeTruthy());
+    await waitFor(() => expect(linje('Død').getByText('Note, som ikke vises på siden: nr. 5')).toBeTruthy());
   });
   test('noten_ses_i_redaktionen: ved en oplysning på en anden udgaves række', async () => {
     const f = raekke(GAMMEL, 'død', '1741');
@@ -376,13 +376,13 @@ describe('liv', () => {
     mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'død', '1747'), { ...f, chosen: false }, egen], { egne: new Set([String(egen.assertion_id)]),
       evidens: new Map([[NY, []], [GAMMEL, [medNote(egen, { citatTekst: 'gravsten' })]]]) }));
     vis();
-    await waitFor(() => expect(linje('Død').getByText('Redaktionens oplysning (DAA 1939): 1742. Note, som læserne ikke ser: gravsten')).toBeTruthy());
+    await waitFor(() => expect(linje('Død').getByText('Redaktionens oplysning (DAA 1939): 1742. Note, som ikke vises på siden: gravsten')).toBeTruthy());
   });
   test('noten_ses_i_redaktionen: ved et omstridt udsagn, efter det, læserne ser', async () => {
     const a = raekke(NY, 'død', '1747', { conclusion_status: 'omstridt', chosen: false, ...redaktoerens });
     mocks.hentSamlet.mockResolvedValue(samlet([a], { egne: new Set([String(a.assertion_id)]), evidens: new Map([[NY, [medNote(a, { citatTekst: 'brev, 1747' })]], [GAMMEL, []]]) }));
     vis();
-    await waitFor(() => expect(linje('Død').getByText('1747 (Redaktionens oplysning). Note, som læserne ikke ser: brev, 1747')).toBeTruthy());
+    await waitFor(() => expect(linje('Død').getByText('1747 (Redaktionens oplysning). Note, som ikke vises på siden: brev, 1747')).toBeTruthy());
   });
   test('uden_evidens: siden siger det, og intet kan rettes', async () => {
     mocks.hentSamlet.mockResolvedValue(samlet([raekke(NY, 'fødsel', '1702')], { evidens: null }));

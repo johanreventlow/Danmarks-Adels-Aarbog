@@ -5,9 +5,9 @@
 - Har redaktionen en bedre kilde end bogen, vises oplysningen nu under bogens ord med mærket »Redaktionens oplysning«, på web og i appen.
   Bogens ord står stadig øverst og ændres ikke. Har bogen intet om sagen, står redaktionens oplysning som linjen selv. Navne er undtaget.
 - Redaktionen siger før »Gem« præcist, hvad læserne kommer til at se, og i hvilken udgave. Kan det ikke afgøres, siger den det.
-- Læserne ser kilden, når den er valgt på kildelisten. Redaktørens noter vises aldrig for læserne, heller ikke ved »Forældre ukendt« i stamtræet.
+- Læserne ser kilden, når den er valgt på kildelisten. Redaktørens noter vises ikke på siden, heller ikke ved »Forældre ukendt« i stamtræet.
   De kan læses i Redaktionen, nu også på den samlede side, og kildefelterne siger, hvad læserne ser.
-- Appens gemte kopi af slægten hentes på ny én gang, så en ældre kopi ikke viser en note.
+- Appens gemte kopi af slægten hentes på ny én gang, så stamtræet står ens på web og i appen.
 - Databasen er ikke ændret.
 
 ## 2026-12-24 — Importen af de tre nye slægter kan køres trin for trin (7b)

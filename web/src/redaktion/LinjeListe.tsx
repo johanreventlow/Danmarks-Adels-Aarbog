@@ -18,9 +18,9 @@ function bogensOrdTekst(l: RedaktionsLinje, valgt: string | null): string[] {
   return l.bogensOrd.map((b, i) => `${uenige && i === 0 ? 'Udgaverne er uenige. ' : ''}${b.udgave.label} skriver: ${b.vaerdi}`);
 }
 
-// Læserne ser aldrig redaktørens note (projektejeren 2026-12-25), så den skal kunne læses her.
+// Redaktørens note vises ikke på læsernes side (projektejeren 2026-12-25), så den skal kunne læses her.
 type MedNote = (tekst: string, assertionId: string | null) => string;
-const noteTekst = (note: string) => `Note, som læserne ikke ser: ${note}`;
+const noteTekst = (note: string) => `Note, som ikke vises på siden: ${note}`;
 
 // Redaktionens oplysninger på linjens øvrige fakta (typisk en anden udgaves række); den, linjen selv viser, står der allerede.
 function andreEgne(l: RedaktionsLinje, medNote: MedNote): string[] {

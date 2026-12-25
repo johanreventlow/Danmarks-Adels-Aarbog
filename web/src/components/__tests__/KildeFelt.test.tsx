@@ -157,7 +157,7 @@ test('uden fejl vises teksten om kildelisten ikke', () => {
   expect(screen.queryByText('Kildelisten kunne ikke hentes.')).toBeNull();
 });
 
-// #552: kilder til personers oplysninger kan ses af læserne.
+// #552: under kildefeltet ved en persons oplysning står, hvad siden viser.
 const NOTE = 'Note (vises ikke på siden — skriv intet fortroligt)';
 describe('to_tekster_ved_kildefelt', () => {
   // teksten står under feltet, og skærmlæseren læser den op ved noten og ved valget af bog
@@ -168,23 +168,23 @@ describe('to_tekster_ved_kildefelt', () => {
   };
   it('uden valgt kilde: læserne ser oplysningen, men ikke noten', () => {
     vis({ personkilde: { faktatype: 'død' } });
-    siger('Læserne ser oplysningen, men ikke noten');
+    siger('Læserne ser oplysningen. Noten vises ikke på siden.');
   });
   it('med en registreret kilde ser læserne den', () => {
     vis({ personkilde: { faktatype: 'død' }, vaerdi: { ...TOM_KILDE, sourceId: 1 } });
     siger('Læserne ser kilden');
   });
-  it.each([[false, 'Læserne ser kilden'], [true, 'Læserne ser ikke noten'], [null, 'Læserne ser ikke noten']])(
+  it.each([[false, 'Læserne ser kilden'], [true, 'Noten vises ikke på siden.'], [null, 'Noten vises ikke på siden.']])(
     'en udgave vises kun som kilde ved min vurdering: bogens ord = %s', (bogensOrd, tekst) => {
       vis({ personkilde: { faktatype: 'død' }, vaerdi: { ...TOM_KILDE, sourceId: 2, bogensOrd } });
       siger(tekst);
     });
-  it('navne og skjulte personer: kun, at noten ikke ses', () => {
+  it('navne og skjulte personer: kun, at noten ikke vises', () => {
     vis({ personkilde: { faktatype: 'fødenavn' } });
-    siger('Læserne ser ikke noten');
+    siger('Noten vises ikke på siden.');
     cleanup();
     vis({ personkilde: { faktatype: 'død', skjult: true } });
-    siger('Læserne ser ikke noten');
+    siger('Noten vises ikke på siden.');
   });
   it('andre kildefelter (familiens fakta) er uændrede', () => {
     vis({ vaerdi: { ...TOM_KILDE, sourceId: 2 } });

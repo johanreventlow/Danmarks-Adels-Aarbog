@@ -13,7 +13,7 @@ export const REDAKTIONENS = 'Redaktionens oplysning';
 const udenKildeOgBogpost = (rows: PublicPersonFactRow[]): boolean => rows.every((r) => r.source_id == null && !r.record_ref);
 
 // Web og mobil henter, hvem der har skrevet de påstande, der hverken har kilde eller bogpost, og deres kildetekst
-// (assertion med indlejret citation). Teksten vises aldrig for læserne; den bruges til at afgøre, hvilken udgave en påstand
+// (assertion med indlejret citation). Teksten bruges til at afgøre, hvilken udgave en påstand
 // hører til. Hvilke der slås op, og hvad svaret betyder, afgøres her.
 export type PaastandMedCitationer = {
   id: number | string; uforanderlig: boolean | null; citation: { citat_tekst: string | null; source_id: number | null }[] | null;
@@ -63,7 +63,7 @@ export function unikkeKilder(kilder: RedaktionensKilde[]): RedaktionensKilde[] {
 }
 
 // Påstandens registrerede kilder, som læserne ser dem, udgaven først. Tom liste = ingen kilde på kildelisten; redaktørens
-// noter er arbejdsnoter og er aldrig med (projektejeren 2026-12-25).
+// noter er arbejdsnoter og er ikke med (projektejeren 2026-12-25).
 export function redaktionensKilder(rows: PublicPersonFactRow[], input: UdgaveFaktaInput): RedaktionensKilde[] {
   const kilder = rows.flatMap((r): RedaktionensKilde[] => {
     if (r.source_id == null) return [];

@@ -13,7 +13,7 @@ const fe = (felt: string, factId: number, vaerdi: string, dato?: string): FeltEv
 
 describe('EkstraOplysninger (#558)', () => {
   it('intet tomt kort, når personen ingen af de fem har: kun »+ Tilføj anden oplysning«', () => {
-    const { queryByText, getByText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={jest.fn()} />);
+    const { queryByText, getByText } = render(<EkstraOplysninger skjult={false} felter={{}} onAction={jest.fn()} onOpret={jest.fn()} />);
     expect(getByText('+ Tilføj anden oplysning')).toBeTruthy();
     for (const label of ['Orden/dekoration', 'Tilnavn', 'Adling', 'Klosterindgang', 'Dødsårsag']) {
       expect(queryByText(label.toUpperCase())).toBeNull();
@@ -22,7 +22,7 @@ describe('EkstraOplysninger (#558)', () => {
   });
 
   it('viser to ordener samtidig som hvert sit kort, og ingen kort for typer personen mangler', () => {
-    const { getByText, queryByText } = render(<EkstraOplysninger onAction={jest.fn()} onOpret={jest.fn()}
+    const { getByText, queryByText } = render(<EkstraOplysninger skjult={false} onAction={jest.fn()} onOpret={jest.fn()}
       felter={{ dekoration: [fe('dekoration', 1, 'Opdigtet Orden A', '1801'), fe('dekoration', 2, 'Opdigtet Orden B')],
         tilnavn: [fe('tilnavn', 3, 'den Lange')] }} />);
     expect(getByText('Opdigtet Orden A')).toBeTruthy();
@@ -32,7 +32,7 @@ describe('EkstraOplysninger (#558)', () => {
   });
 
   it('valget tilbyder kun manglende typer, men altid »Endnu en« dekoration', () => {
-    const { getByText, queryByText } = render(<EkstraOplysninger onAction={jest.fn()} onOpret={jest.fn()}
+    const { getByText, queryByText } = render(<EkstraOplysninger skjult={false} onAction={jest.fn()} onOpret={jest.fn()}
       felter={{ dekoration: [fe('dekoration', 1, 'Opdigtet Orden A')], tilnavn: [fe('tilnavn', 3, 'den Lange')] }} />);
     fireEvent.press(getByText('+ Tilføj anden oplysning'));
     expect(getByText('Endnu en orden/dekoration')).toBeTruthy();
@@ -44,7 +44,7 @@ describe('EkstraOplysninger (#558)', () => {
 
   it('opretter en ny orden med tekst og dato adskilt', () => {
     const onOpret = jest.fn();
-    const { getByText, getByPlaceholderText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={onOpret} />);
+    const { getByText, getByPlaceholderText } = render(<EkstraOplysninger skjult={false} felter={{}} onAction={jest.fn()} onOpret={onOpret} />);
     fireEvent.press(getByText('+ Tilføj anden oplysning'));
     fireEvent.press(getByText('Orden/dekoration'));
     fireEvent.changeText(getByPlaceholderText('Værdi'), 'Opdigtet Orden');
@@ -55,21 +55,21 @@ describe('EkstraOplysninger (#558)', () => {
   });
 
   it('kildefeltet siger, hvad læserne ser', () => {
-    const { getByText, queryByText, getByPlaceholderText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={jest.fn()} />);
-    expect(queryByText('Læserne ser oplysningen, men ikke noten')).toBeNull();
+    const { getByText, queryByText, getByPlaceholderText } = render(<EkstraOplysninger skjult={false} felter={{}} onAction={jest.fn()} onOpret={jest.fn()} />);
+    expect(queryByText('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.')).toBeNull();
     fireEvent.press(getByText('+ Tilføj anden oplysning'));
     fireEvent.press(getByText('Tilnavn')); // får ikke et mærke hos læserne
-    expect(getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint).toBe('Læserne ser ikke noten');
+    expect(getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint).toBe('Noten vises ikke på siden — skriv intet fortroligt.');
     fireEvent.press(getByText('Annullér'));
     fireEvent.press(getByText('+ Tilføj anden oplysning'));
     fireEvent.press(getByText('Dødsårsag'));
-    expect(getByText('Læserne ser oplysningen, men ikke noten')).toBeTruthy();
-    expect(getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint).toBe('Læserne ser oplysningen, men ikke noten');
+    expect(getByText('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.')).toBeTruthy();
+    expect(getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint).toBe('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.');
   });
 
   it('tilnavn har intet datofelt, og tom værdi opretter intet', () => {
     const onOpret = jest.fn();
-    const { getByText, queryByPlaceholderText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={onOpret} />);
+    const { getByText, queryByPlaceholderText } = render(<EkstraOplysninger skjult={false} felter={{}} onAction={jest.fn()} onOpret={onOpret} />);
     fireEvent.press(getByText('+ Tilføj anden oplysning'));
     fireEvent.press(getByText('Tilnavn'));
     expect(queryByPlaceholderText('Dato, som kilden skriver den — valgfri')).toBeNull();
@@ -79,7 +79,7 @@ describe('EkstraOplysninger (#558)', () => {
 
   it('redigering af kun teksten sender den eksisterende dato med', () => {
     const onAction = jest.fn();
-    const { getByText, getByDisplayValue } = render(<EkstraOplysninger onAction={onAction} onOpret={jest.fn()}
+    const { getByText, getByDisplayValue } = render(<EkstraOplysninger skjult={false} onAction={onAction} onOpret={jest.fn()}
       felter={{ adling: [fe('adling', 4, 'Opdigtet adling', '1801')] }} />);
     fireEvent.press(getByText('Opdigtet adling')); // åbn kortet
     fireEvent.press(getByText('✎'));
@@ -90,7 +90,7 @@ describe('EkstraOplysninger (#558)', () => {
   });
 
   it('datoen vises ved siden af teksten, men ikke to gange, når påstanden kun har en dato', () => {
-    const { getByText, queryByText } = render(<EkstraOplysninger onAction={jest.fn()} onOpret={jest.fn()}
+    const { getByText, queryByText } = render(<EkstraOplysninger skjult={false} onAction={jest.fn()} onOpret={jest.fn()}
       felter={{ adling: [fe('adling', 4, 'Opdigtet adling', '1801')], klosterindgang: [fe('klosterindgang', 5, '1802', '1802')] }} />);
     fireEvent.press(getByText('Opdigtet adling'));
     fireEvent.press(getByText('1802'));
@@ -99,7 +99,7 @@ describe('EkstraOplysninger (#558)', () => {
   });
 
   it('tømt datofelt siger, at den gamle dato beholdes', () => {
-    const { getByText, queryByText, getByDisplayValue } = render(<EkstraOplysninger onAction={jest.fn()} onOpret={jest.fn()}
+    const { getByText, queryByText, getByDisplayValue } = render(<EkstraOplysninger skjult={false} onAction={jest.fn()} onOpret={jest.fn()}
       felter={{ adling: [fe('adling', 4, 'Opdigtet adling', '1801')] }} />);
     fireEvent.press(getByText('Opdigtet adling'));
     fireEvent.press(getByText('✎'));

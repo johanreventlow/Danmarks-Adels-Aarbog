@@ -132,6 +132,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const [privat, setPrivat] = useState(modelPrivat);
   const [forrigeModelPrivat, setForrigeModelPrivat] = useState(modelPrivat);
   if (modelPrivat !== forrigeModelPrivat) { setForrigeModelPrivat(modelPrivat); setPrivat(modelPrivat); }
+  // Levende og private personer kan læserne ikke se; så ser de heller ikke oplysningerne.
+  const skjult = !person || Boolean(person.levende) || privat;
+  const markeringLaeserne = kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'ingen', skjult });
 
   // Sektion-niveau "opret nyt fact"-form (operation B): hvilket felt + scratch-værdier.
   const [addFelt, setAddFelt] = useState<string | null>(null);
@@ -384,9 +387,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
               </Pressable>
             ))}
           </View>
-          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted} accessibilityHint={kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'ingen' })}
+          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted} accessibilityHint={markeringLaeserne}
             style={{ fontSize: 13, paddingHorizontal: 10, paddingVertical: 8, borderRadius: Radius.field, borderWidth: 1, borderColor: Border.light, backgroundColor: Colors.surfaceRaised, color: Colors.ink, marginBottom: 8 }} />
-          <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'ingen' })}</Body>
+          <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{markeringLaeserne}</Body>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable onPress={() => setPending({ art: 'markerForaeldreUkendt', subjektType: 'person', subjektId: id!, vaerdi: markGrade, kildeFritekst: markKilde.trim() || undefined })}
               style={{ flex: 1, paddingVertical: 9, borderRadius: Radius.field, backgroundColor: Colors.bordeaux, alignItems: 'center' }}>
@@ -428,7 +431,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                 <Mono size={9} color={Colors.inkMuted} style={{ marginBottom: 8 }}>— ingen oplysninger</Mono>
               ) : (
                 facts.map((fe) => (
-                  <FaktaKort key={fe.factId} felt={felt} evidens={fe} hideFeltLabel label={FELT_LABEL[felt] ?? felt} onAction={onAction} />
+                  <FaktaKort skjult={skjult} key={fe.factId} felt={felt} evidens={fe} hideFeltLabel label={FELT_LABEL[felt] ?? felt} onAction={onAction} />
                 ))
               )}
               {/* Operation B: opret nyt distinkt fact under feltet (fx ny titel). */}
@@ -445,12 +448,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   <TextInput
                     style={personEditorSheetStyles.addInput}
                     placeholder="Kilde (valgfri)"
-                    accessibilityHint={kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen' })}
+                    accessibilityHint={kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen', skjult })}
                     placeholderTextColor={Colors.inkMuted}
                     value={addScratch.kilde}
                     onChangeText={(v) => setAddScratch((s) => ({ ...s, kilde: v }))}
                   />
-                  <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen' })}</Body>
+                  <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen', skjult })}</Body>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Pressable
                       style={personEditorSheetStyles.addOpret}
@@ -481,7 +484,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         })}
 
         {/* #558: dekoration, tilnavn, adling, klosterindgang, dødsårsag — kun når personen har dem. */}
-        <EkstraOplysninger felter={ev?.felter ?? {}} onAction={onAction} onOpret={opretEkstra} />
+        <EkstraOplysninger skjult={skjult} felter={ev?.felter ?? {}} onAction={onAction} onOpret={opretEkstra} />
 
         {/* Køn (redigerbart — arbejdsværdi, ikke et fact) */}
         <View style={{ marginBottom: 6 }}>

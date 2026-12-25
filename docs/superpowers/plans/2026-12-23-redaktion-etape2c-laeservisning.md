@@ -4,7 +4,7 @@
 
 **Status:** planen er godkendt af projektejeren 2026-12-23; bygges med underagenter (subagent-driven). Task 1 kan udføres straks; resten venter på, at 2a og 2b er merget.
 
-**Ændret 2026-12-25:** læserne ser kun registrerede kilder, aldrig redaktørens note (spec 6.1, noten øverst). Task 1 er bortfaldet, og dens værktøj er slettet; det, planen siger om at vise kildeteksten, gælder ikke mere.
+**Ændret 2026-12-25:** læserne ser kun registrerede kilder; redaktørens note vises ikke på siden (spec 6.1, noten øverst). Task 1 er bortfaldet, og dens værktøj er slettet; det, planen siger om at vise kildeteksten, gælder ikke mere.
 
 **Goal:** Læserne ser redaktionens oplysning med kilde under bogens ord, uanset hvilken udgave de har valgt.
 

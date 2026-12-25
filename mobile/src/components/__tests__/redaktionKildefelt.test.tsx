@@ -1,4 +1,4 @@
-// #552: kilden til en persons oplysning kan ses af læserne, og skærmens to egne kildefelter siger det. Opdigtede navne.
+// #552: skærmens to egne kildefelter til en persons oplysning siger, hvad siden viser. Opdigtede navne.
 import { buildModel } from '@daa/core';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -31,27 +31,39 @@ jest.mock('../../data/redaktionRead', () => {
 import PersonEditor from '../../app/redaktion/person/[id]';
 import { useStore } from '../../store/useStore';
 
-test('to_tekster_ved_kildefelt: »forældre ukendt« og »+ Ny …«', async () => {
+const visPerson = async (over: { privat?: boolean; levende?: boolean } = {}) => {
   useStore.setState({
     session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
     redaktionModel: buildModel({
-      persons: [{ id: '-1', name: 'Eksempel Anna', born: null, died: null, years: '', title: '', bio: '', privat: false }],
+      persons: [{ id: '-1', name: 'Eksempel Anna', born: null, died: null, years: '', title: '', bio: '', privat: false, ...over }],
       unions: [], parentChild: [],
     }) as never, redaktionStatus: 'ready',
   });
   await render(<PersonEditor />);
   expect(await screen.findByPlaceholderText('Kilde (fx DAA 1939 s.97)')).toBeTruthy();
-  expect(screen.getAllByText('Læserne ser oplysningen, men ikke noten')).toHaveLength(1);
-  const siger = (felt: string, tekst: string) => {
-    expect(screen.getByPlaceholderText(felt).props.accessibilityHint).toBe(tekst);
-    expect(screen.getAllByText(tekst).length).toBeGreaterThan(0);
-  };
-  siger('Kilde (fx DAA 1939 s.97)', 'Læserne ser oplysningen, men ikke noten');
+};
+const siger = (felt: string, tekst: string) => {
+  expect(screen.getByPlaceholderText(felt).props.accessibilityHint).toBe(tekst);
+  expect(screen.getAllByText(tekst).length).toBeGreaterThan(0);
+};
+
+test('to_tekster_ved_kildefelt: »forældre ukendt« og »+ Ny …«', async () => {
+  await visPerson();
+  expect(screen.getAllByText('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.')).toHaveLength(1);
+  siger('Kilde (fx DAA 1939 s.97)', 'Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.');
   const nye = await screen.findAllByText(/^\+ Ny /);
   await fireEvent.press(nye[0]); // navnet, som ikke får et mærke hos læserne
-  siger('Kilde (valgfri)', 'Læserne ser ikke noten');
+  siger('Kilde (valgfri)', 'Noten vises ikke på siden — skriv intet fortroligt.');
   await fireEvent.press(screen.getByText('Annullér'));
   await fireEvent.press((await screen.findAllByText(/^\+ Ny .*(titel|død)/i))[0]);
-  siger('Kilde (valgfri)', 'Læserne ser oplysningen, men ikke noten');
-  expect(screen.getAllByText('Læserne ser oplysningen, men ikke noten')).toHaveLength(2);
+  siger('Kilde (valgfri)', 'Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.');
+  expect(screen.getAllByText('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.')).toHaveLength(2);
+});
+
+test.each([['levende', { levende: true }], ['privat', { privat: true }]])('en person, der er %s: det loves ikke, at læserne ser oplysningen', async (_navn, over) => {
+  await visPerson(over);
+  siger('Kilde (fx DAA 1939 s.97)', 'Noten vises ikke på siden — skriv intet fortroligt.');
+  await fireEvent.press((await screen.findAllByText(/^\+ Ny .*(titel|død)/i))[0]);
+  siger('Kilde (valgfri)', 'Noten vises ikke på siden — skriv intet fortroligt.');
+  expect(screen.queryByText(/^Læserne ser oplysningen/)).toBeNull();
 });

@@ -85,7 +85,7 @@ for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['te
     const panel = page.getByRole('dialog', { name: 'Ret: Begravet' });
     await panel.getByRole('radio', { name: 'Jeg har en bedre oplysning' }).check();
     await panel.getByLabel('Oplysning', { exact: true }).fill(DATO.redaktionens);
-    await expect(panel.getByText('Læserne ser oplysningen, men ikke noten')).toBeVisible();
+    await expect(panel.getByText('Læserne ser oplysningen. Noten vises ikke på siden.')).toBeVisible();
     if (registreret) {
       await panel.getByLabel('Kilde', { exact: true }).selectOption(String(KIRKEBOG.id));
       await panel.getByLabel('Trykt side').fill('12');
@@ -98,7 +98,7 @@ for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['te
     expect(mock.skrivninger[0].body).toMatchObject({ p_assertion_id: BEGRAVELSE.ny + 300, p_vaerdi: DATO.redaktionens, p_kilde_fritekst: NOTE,
       ...(registreret ? { p_source_id: KIRKEBOG.id, p_side_trykt: '12' } : {}) });
     // Redaktøren kan stadig læse noten.
-    await expect(page.getByText(`Note, som læserne ikke ser: ${NOTE}`)).toBeVisible();
+    await expect(page.getByText(`Note, som ikke vises på siden: ${NOTE}`)).toBeVisible();
 
     // Læserens side: den nyeste udgave først.
     await page.goto(`/person/${SAMLET.ny}`);

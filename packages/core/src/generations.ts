@@ -15,7 +15,7 @@ export type GenCoord = {
 };
 
 // Marker-gatet "forældre ukendt": grad = kildens præcise udsagn (assertionens vaerdi_tekst),
-// kilde = den registrerede bog (»DAA 1939, s. 97«); redaktørens note vises ikke for læserne (#552). Grad-værdierne er
+// kilde = den registrerede bog (»DAA 1939, s. 97«); redaktørens note vises ikke på siden (#552). Grad-værdierne er
 // GRADE_FORAELDER_UKENDT ('forælder findes, men ukendt for os') og GRADE_INGEN_FORBINDELSE
 // ('bogen forbinder slet ikke personen opad') — se docs/reviews/25-*.
 export const GRADE_FORAELDER_UKENDT = 'forælder ukendt';
@@ -32,7 +32,6 @@ export function buildParentsUnknown(
   assertions: { id: string | number; vaerdi_tekst: string | null }[],
   citations: {
     assertion_id: string | number;
-    citat_tekst?: string | null;
     source_id?: number | string | null;
     side_trykt?: string | null;
     // PostgREST giver et objekt for til-én, men supabase-js' typer siger array: begge former accepteres.

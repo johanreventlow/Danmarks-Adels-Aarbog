@@ -122,7 +122,7 @@ const FORMULARER: Form[] = [
   } },
 ];
 // »Navn« får intet mærke hos læserne.
-const laeserneSer = (i: number) => (FORMULARER[i].art === 'fakta' ? 'Læserne ser ikke noten' : 'Læserne ser oplysningen, men ikke noten');
+const laeserneSer = (i: number, slut = '.') => (FORMULARER[i].art === 'fakta' ? 'Noten vises ikke på siden' : 'Læserne ser oplysningen. Noten vises ikke på siden') + slut;
 
 async function aabn(form: Form) {
   render(<Redaktion />);
@@ -410,7 +410,7 @@ describe('Redaktion — medlemmer (forslag til staging) beholder fritekst-kilden
 
   test.each(FORMULARER.map((f, i) => [f.art, i] as const))('to_tekster_ved_kildefelt: fritekstfeltet (%s)', async (_art, i) => {
     const g = await aabn(FORMULARER[i]);
-    expect(within(g).getByText(laeserneSer(i)).id).toBe(within(g).getByLabelText('Kildeangivelse').getAttribute('aria-describedby'));
+    expect(within(g).getByText(laeserneSer(i, ' — skriv intet fortroligt.')).id).toBe(within(g).getByLabelText('Kildeangivelse').getAttribute('aria-describedby'));
   });
 
   test('tilføj oplysning viser fritekstfeltet som før', async () => {
@@ -581,14 +581,14 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     expect(sendt()).toMatchObject({ art: 'markerForaeldreUkendt', kildeSourceId: BOG, kildeSideTrykt: '97', kildeBogensOrd: true, kildeFritekst: 'nr. 5' });
   });
 
-  test('to_tekster_ved_kildefelt: noten ses aldrig af læserne', async () => {
+  test('to_tekster_ved_kildefelt: noten vises ikke på siden', async () => {
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering({ kilde: null, kildeSourceId: null, kildeSideTrykt: null, kildeKvalitet: null }));
     const g = await fu();
     expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
-    expect(within(g).getByText('Læserne ser oplysningen, men ikke noten')).toBeTruthy();
+    expect(within(g).getByText('Læserne ser oplysningen. Noten vises ikke på siden.')).toBeTruthy();
     vaelgBog(g);
     expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
-    expect(within(g).queryByText('Læserne ser oplysningen, men ikke noten')).toBeNull();
+    expect(within(g).queryByText('Læserne ser oplysningen. Noten vises ikke på siden.')).toBeNull();
   });
 
   test('en fritekst-markering forudfylder noten', async () => {
@@ -724,13 +724,42 @@ describe('Redaktion — »Forstået som …« under datoen', () => {
 });
 
 describe('Redaktion — to_tekster_ved_kildefelt (#552)', () => {
-  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefeltet (%s): noten ses aldrig af læserne', async (_art, i) => {
+  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefeltet (%s): noten vises ikke på siden', async (_art, i) => {
     const g = await aabn(FORMULARER[i]);
     vaelgBog(g, 0);
     expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
     expect(within(g).getByText(laeserneSer(i))).toBeTruthy();
     vaelgBog(g);
     expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
-    expect(within(g).queryByText('Læserne ser oplysningen, men ikke noten')).toBeNull();
+    expect(within(g).queryByText('Læserne ser oplysningen. Noten vises ikke på siden.')).toBeNull();
+  });
+
+  // Feltet og det, det henviser til: navnet og beskrivelsen, som skærmlæseren læser dem.
+  const advarer = (felt: HTMLElement) => {
+    const under = document.getElementById(felt.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    const etiket = felt.getAttribute('aria-label') ?? (felt as HTMLInputElement).labels?.[0]?.textContent ?? '';
+    expect(`${etiket} ${under}`.match(/skriv intet fortroligt/g)).toHaveLength(1);
+    expect(under).not.toMatch(/ser ikke noten|men ikke noten/);
+    return under;
+  };
+  test.each((['redaktion', 'medlem'] as const).flatMap((rolle) => FORMULARER.map((f, i) => [rolle, f.art, i] as const)))(
+    'alle notefelter siger »skriv intet fortroligt« én gang: %s, %s', async (rolle, _art, i) => {
+      mocks.currentSession.mockResolvedValue(session(rolle));
+      const g = await aabn(FORMULARER[i]);
+      if (rolle === 'redaktion') { advarer(note(g)); vaelgBog(g); advarer(note(g)); } else advarer(within(g).getByLabelText('Kildeangivelse'));
+    });
+  test.each(['redaktion', 'medlem'] as const)('også ved »forældre ukendt«: %s', async (rolle) => {
+    mocks.currentSession.mockResolvedValue(session(rolle));
+    render(<Redaktion />);
+    const g = await waitFor(() => gruppe('Forældre ukendt'));
+    advarer(rolle === 'redaktion' ? note(g) : within(g).getByLabelText('Kildeangivelse'));
+  });
+  test.each([['levende', { levende: true }], ['privat', { privat: true }]])('en person, der er %s: det loves ikke, at læserne ser oplysningen', async (_navn, over) => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([{ id: '-1559', navn: 'Opdigtet Person', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false, ...over }]);
+    const g = await aabn(FORMULARER[0]);
+    expect(advarer(note(g))).toBe('Noten vises ikke på siden.');
+    vaelgBog(g, 0);
+    expect(advarer(note(g))).toBe('Noten vises ikke på siden.');
+    expect(advarer(note(gruppe('Forældre ukendt')))).toBe('Noten vises ikke på siden.');
   });
 });

@@ -10,7 +10,8 @@ import { Border, Colors, Radius } from '../../theme/tokens';
 import { Body, BtnLabel, Mono } from '../Typography';
 import { FaktaKort, type FaktaAction } from './FaktaKort';
 
-export function EkstraOplysninger({ felter, onAction, onOpret }: {
+export function EkstraOplysninger({ skjult, felter, onAction, onOpret }: {
+  skjult: boolean; // læserne kan ikke se personen
   felter: Record<string, FeltEvidens[]>;
   onAction: (a: FaktaAction) => void;
   // dato er '' når feltet er tomt eller typen ikke har en dato.
@@ -34,12 +35,12 @@ export function EkstraOplysninger({ felter, onAction, onOpret }: {
     setNy(null);
   }
 
-  const laeserne = kildefeltTekst({ faktatype: ny ? FELT_FAKTATYPE[ny] ?? ny : '', kilde: 'ingen' });
+  const laeserne = kildefeltTekst({ faktatype: ny ? FELT_FAKTATYPE[ny] ?? ny : '', kilde: 'ingen', skjult });
   return (
     <View style={{ marginTop: 6 }}>
       {EKSTRA_FELT_DEFS.flatMap(([felt, lbl]) =>
         (felter[felt] ?? []).map((fe) => (
-          <FaktaKort key={fe.factId} felt={felt} label={lbl} evidens={fe} medDato={TEKST_DATO_FELT.has(felt)} onAction={onAction} />
+          <FaktaKort skjult={skjult} key={fe.factId} felt={felt} label={lbl} evidens={fe} medDato={TEKST_DATO_FELT.has(felt)} onAction={onAction} />
         )))}
       {ny ? (
         <View style={styles.form}>
