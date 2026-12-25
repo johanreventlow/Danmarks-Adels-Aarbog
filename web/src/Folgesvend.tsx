@@ -1083,7 +1083,7 @@ export default function Folgesvend() {
             )
             : erUkendt(mode) ? (
               <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
-                <Tilstand helSide etiket="Findes ikke" titel={mode === 'ukendtSide' ? 'Siden findes ikke' : 'Slægten findes ikke i Aarbogen'}
+                <Tilstand helSide etiket="Findes ikke" titel={mode === 'ukendtSide' ? 'Siden findes ikke' : 'Slægten findes ikke her'}
                   handlinger={<Link href="/" onNavigate={() => goToMode('home')} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til forsiden</Link>}>
                   {mode === 'ukendtSide' ? 'Linket peger på en side, Aarbogen ikke har.' : 'Linket peger på en slægt eller side, Aarbogen ikke har.'}
                 </Tilstand>

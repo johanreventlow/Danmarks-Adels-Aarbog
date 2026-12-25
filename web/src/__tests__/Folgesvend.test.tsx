@@ -239,7 +239,7 @@ test('/besiddelse/<id>: en fejlet ejer-hentning er en fejl med »Prøv igen«; e
   vi.mocked(navigate).mockClear();
   window.history.replaceState({}, '', '/besiddelse/99999');
   render(<Folgesvend />);
-  expect(await screen.findByRole('heading', { name: 'Besiddelsen findes ikke i Aarbogen' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Besiddelsen findes ikke her' })).toBeTruthy();
   expect(navigate).not.toHaveBeenCalledWith('/slaegt/reventlow/besiddelser', expect.anything());
 });
 
@@ -518,7 +518,7 @@ test('/besiddelse/<id> på en række markeret »ikke et gods« vises med artseti
   render(<Folgesvend />);
   expect(await screen.findByRole('heading', { name: 'Forlening af Preetz Kloster (1399)' })).toBeTruthy();
   expect(screen.getByText('Ikke et gods')).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'Besiddelsen findes ikke i Aarbogen' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Besiddelsen findes ikke her' })).toBeNull();
 });
 
 describe('ukendt adresse henter ingen data (#462)', () => {
@@ -572,7 +572,7 @@ describe('ukendt adresse henter ingen data (#462)', () => {
     window.history.replaceState({}, '', '/slaegt/findes-ikke');
     render(<Folgesvend />);
     await vent();
-    expect(screen.getByRole('heading', { name: 'Slægten findes ikke i Aarbogen' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Slægten findes ikke her' })).toBeTruthy();
     for (const h of hentere()) expect(h).not.toHaveBeenCalled();
   });
 

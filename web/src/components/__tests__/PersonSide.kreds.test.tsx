@@ -178,7 +178,7 @@ describe('rammen, mens den næste persons kreds er på vej', () => {
         const foer = del();
         expect(foer.aar === null).toBe(!fuld.byId[til].years);
         expect(familie().textContent, `${fra.fokusId} → ${til}`).toBe('FamilieHenter …');
-        expect(container.textContent).not.toMatch(/Ingen børn|Ikke angivet/);
+        expect(container.textContent).not.toMatch(/Ingen børn|Ikke registreret/);
         const { textContent: hoved } = container.querySelector('header')!; // hverken statuslinje eller noter: de kan afhænge af familien
         expect(hoved).toBe([container.querySelector('header')!.children[0], h1, ...(foer.aar ? [h1.nextElementSibling!] : [])].map((e) => e.textContent).join(''));
         rerender(side(viste[til], false));

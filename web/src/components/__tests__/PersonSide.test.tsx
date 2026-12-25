@@ -222,11 +222,11 @@ describe('PersonSide', () => {
     render(<PersonSide {...props()} />);
     expect(screen.getByRole('link', { name: 'Anna Margrethe Gabel' }).getAttribute('href')).toBe('/person/600');
     expect(screen.getByRole('link', { name: 'Ulrica Reventlow' }).getAttribute('href')).toBe('/person/500');
-    expect(screen.getByText('Ikke angivet i Aarbogen.')).toBeTruthy(); // forældre
+    expect(screen.getByText('Ikke registreret endnu.')).toBeTruthy(); // forældre
     expect(screen.queryByText('Embeder og hverv')).toBeNull(); // ingen embeder → ingen sektion (19/11)
     expect(screen.queryByText(/Ingen embeder/)).toBeNull();
     expect(screen.queryByText('Billeder og dokumenter')).toBeNull(); // tom → ingen sektion (19/11)
-    expect(screen.getByText('Intet portræt i Aarbogen.')).toBeTruthy();
+    expect(screen.getByText('Intet portræt registreret endnu.')).toBeTruthy();
   });
 
   it('tomme besiddelser og billeder: ingen sektion; med indhold vises den', () => {
@@ -249,14 +249,14 @@ describe('PersonSide', () => {
     } as unknown as Model;
     const { unmount } = render(<PersonSide {...props({ model: m2, focusId: '501' })} />); // ugift, ingen børn (død ung)
     expect(screen.queryByText('Børn')).toBeNull();
-    expect(screen.queryByText('Ingen børn angivet i Aarbogen.')).toBeNull();
+    expect(screen.queryByText('Ingen børn registreret endnu.')).toBeNull();
     expect(screen.queryByText('Gift med')).toBeNull();
     expect(screen.queryByText(/Intet ægteskab/)).toBeNull();
     unmount();
     render(<PersonSide {...props({ model: m2, focusId: '500' })} />); // gift, ingen børn
     expect(screen.getByText('Gift med')).toBeTruthy();
     expect(screen.getByText('Børn')).toBeTruthy();
-    expect(screen.getByText('Ingen børn angivet i Aarbogen.')).toBeTruthy();
+    expect(screen.getByText('Ingen børn registreret endnu.')).toBeTruthy();
   });
 
   // Børn pr. ægteskab i bogens rækkefølge (projektejeren 2026-11-21): Conrads 2018-20-numre V/2-7 (Gabel), V/8-17 (Hahn).
@@ -331,10 +331,10 @@ describe('PersonSide', () => {
     for (const navn of overskrifter) expect(gift.textContent).toContain(navn);
   });
 
-  it('barn uden ægteskab: »Ægteskab ikke angivet« + note, intet barn forsvinder', () => {
+  it('barn uden ægteskab: »Ægteskab ikke registreret« + note, intet barn forsvinder', () => {
     render(<PersonSide {...props({ model: toAegteskaber(true), focusId: '392' })} />);
     const dd = boerneDd();
-    expect(within(dd).getByText('Ægteskab ikke angivet')).toBeTruthy();
+    expect(within(dd).getByText('Ægteskab ikke registreret')).toBeTruthy();
     expect(within(dd).getByText(BOERN_UDEN_AEGTESKAB)).toBeTruthy();
     expect(linkNavne(dd)).toHaveLength(5);
   });
@@ -501,12 +501,12 @@ describe('PersonSide', () => {
     expect(screen.getByText('Amtmand')).toBeTruthy();
   });
 
-  it('henter: ingen »Ikke angivet« før detaljen er kommet', () => {
+  it('henter: ingen »Ikke registreret« før detaljen er kommet', () => {
     render(<PersonSide {...props({ detail: null })} />);
     expect(screen.getAllByText('Henter …').length).toBeGreaterThan(0);
     expect(screen.queryByText(/Ingen embeder/)).toBeNull();
     expect(screen.queryByText('Embeder og hverv')).toBeNull(); // ingen tom boks under hentning
-    expect(screen.getByText('Ikke angivet i Aarbogen.')).toBeTruthy(); // familien kommer fra modellen
+    expect(screen.getByText('Ikke registreret endnu.')).toBeTruthy(); // familien kommer fra modellen
   });
 
   // #607 pkt 3a: fakta-boksen står over biografien. Dukkede den først op med detaljen, skubbede den »Henter …« og
@@ -807,9 +807,9 @@ describe('PersonSide', () => {
     expect(screen.getByText('Henter billeder …')).toBeTruthy();
     rerender(<PersonSide {...props({ detail: detalje({ mediaFejl: true }) })} />);
     expect(screen.getByText('Billederne kunne ikke hentes.')).toBeTruthy();
-    expect(screen.queryByText('Intet portræt i Aarbogen.')).toBeNull();
+    expect(screen.queryByText('Intet portræt registreret endnu.')).toBeNull();
     rerender(<PersonSide {...props()} />);
-    expect(screen.getByText('Intet portræt i Aarbogen.')).toBeTruthy();
+    expect(screen.getByText('Intet portræt registreret endnu.')).toBeTruthy();
   });
 
   it('livsrejsen får fokus på personen, navneopslag fra modellen og et klik, der åbner den anden persons side', async () => {
