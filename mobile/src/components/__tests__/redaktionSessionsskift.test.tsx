@@ -6,6 +6,7 @@ import { act, render, screen } from '@testing-library/react-native';
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
+  useFocusEffect: jest.fn(),
 }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../redaktion/SkrivePreviewSheet', () => ({ SkrivePreviewSheet: () => null }));
