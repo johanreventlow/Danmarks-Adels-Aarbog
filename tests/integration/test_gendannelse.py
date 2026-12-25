@@ -467,9 +467,7 @@ def test_en_aendring_fra_en_fil_aabner_ikke_for_noget(pg, hjem, kopi, tmp_path):
     fil.write_text("CREATE TABLE public.ny_tabel(x int); INSERT INTO public.ny_tabel VALUES (1); CREATE FUNCTION public.ny_f() RETURNS int LANGUAGE sql STABLE AS 'SELECT 1';")
     assert ok(zsh(pg, hjem, kopi, "gendan koer-fil", ind=f"{fil}\n")) == ["ændring"]
     for rolle in foer:
-        efter = ses(pg, kopi, rolle)
-        efter[0].pop("ny_f()", None)  # Postgres' egen standard: enhver må kalde en ny funktion, til db-rls.sql lukker den
-        assert efter == foer[rolle]
+        assert ses(pg, kopi, rolle) == foer[rolle]  # heller ikke den nye tabel eller funktion
 
 
 @pytest.fixture
