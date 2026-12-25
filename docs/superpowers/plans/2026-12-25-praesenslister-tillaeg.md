@@ -45,8 +45,8 @@ Kør alle tests: `python3 -m pytest .claude/skills/daa-presens/scripts -q`.
 Synlighed, faktum-id, konklusioner og vielsesfakta findes kun i databasen. Det, der kræver dem, beregnes i B7 og ikke her.
 
 **`tillaeg.json`** (`daa-presens-tillaeg/1`): `udgave`, `basis_sha256`, `eksport_sha256`, `plan_sha256`, `personer`, `familier`, `relationer`, `paastande`,
-`kort: [{id, grund, noegler, valg: [kode]}]`, `svar`, `overfloedige_svar`, `optaelling`. Et kort-id er grund + de sorterede nøgler, så det er det samme næste gang.
-Et svar, der ikke længere rammer et kort, standser ikke kørslen: det lander i `overfloedige_svar` og vises øverst i arket. Kontrolsummen regnes efter igen, hver gang planen læses (`PLAN_AENDRET`).
+`kort: [{id, grund, noegler, valg: [kode]}]`, `svar`, `overfloedige_svar`, `optaelling`. Et kort-id er grund + de sorterede nøgler, så det er det samme næste gang. Nøglerne er både listens poster og personens id i basis: rettes en kobling, gælder det gamle svar ikke den nye person.
+Et svar, der ikke længere rammer et kort, eller som peger på noget, der er væk, standser ikke kørslen: det lander i `overfloedige_svar` og vises øverst i arket. Kontrolsummen regnes efter igen, hver gang planen læses (`PLAN_AENDRET`).
 
 **Svar gives i to skridt,** fordi et svar på et kort kan flytte en person til en anden del eller give et nyt kort:
 1. **Kortene:** `svar.json` har `basis_sha256`, `eksport_sha256` og `kort: {id: {valg, vaerdi?}}`. Planen laves igen med svarene, til der ingen ubesvarede kort er. »Det er samme person som …« skrives **kun** i
@@ -62,7 +62,7 @@ Et svar, der ikke længere rammer et kort, standser ikke kørslen: det lander i 
 **Interface:** `basis_af_stamtavle(poster: list[dict], udgave: str, identitet: dict[str,int]) -> dict` · `laeg_til(basis: dict, plan: dict, noder: list[dict], identitet: dict[str,int]) -> dict`.
 `laeg_til` gør basis klar til den næste liste: nye personer og familier kommer til, og listens noder (`noder_af_liste`) føjes til **både** nye og kendte personer, så en stilling fra denne liste er kendt i den
 næste. `titler` og `doed` følger med. Kun det, der bliver skrevet, kommer med, og ethvert åbent kort giver `KORT_UBESVARET`. Har sammenligningen delt en person, basis har som én, stopper
-kørslen med `BASIS_FLERE_IDENTITETER`.
+kørslen med `BASIS_FLERE_IDENTITETER`; er en person koblet sammen med sin egen ægtefælle, forælder eller søskende, er det `KOBLET_MED_SIN_EGEN_FAMILIE`.
 
 - [ ] Test først, med en opdigtet stamtavle: en person med egen post, der også er ægtefælle i en anden, bliver én person med to noder; en forælder med ét ægteskab får børnene i `boern`, en med to i
   `boern_uvist`; en person med to titler har begge i `titler`; en person, der ikke skal oprettes, havner i
@@ -79,7 +79,7 @@ Hver række har `noegler`, `udfald`, `basis_id`, `grund`, `levende`.
 |---|---|
 | `kendt` | Identitetens noder hører til netop én person i basis |
 | `kort` `MULIGT_TRAEF` | Personen står i `mulige`, eller noderne peger på flere i basis |
-| `kort` `MULIG_DUBLET` | Samme fødselsdato som en anden i **hele** basis eller i listen, og `_faelles_navn` siger ja; uden fødselsdato: samme navn. Også, uanset datoen: et fælles navn med et andet barn af samme forælder, eller samme ægtefælle og samme vielsesår. En kendts poster i denne liste tæller med |
+| `kort` `MULIG_DUBLET` | Samme fødselsdato som en anden i **hele** basis eller i listen, og `_faelles_navn` siger ja; uden fødselsdato: samme navn. Også samme fulde navn med højst ét års forskel i fødsel, og uanset datoen: et fælles navn med et andet barn af samme forælder eller med en anden, der er gift med den samme, eller samme ægtefælle og samme vielsesår. En kendts poster i denne liste tæller med |
 | `kort` `LEVENDE_ELLER_DOED` | Personen står i to poster, og kun den ene har et dødstegn. En kendt er stadig `kendt`, men kortet skal besvares. Ved svaret »levende« kommer dødstegn og dødsdato ikke videre |
 | `kort` `UDEN_BAAND` | Ingen vej til en person i basis gennem forælder eller ægtefælle (N3) |
 | `ny` | Alt andet |
