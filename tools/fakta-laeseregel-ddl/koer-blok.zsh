@@ -34,9 +34,10 @@ PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=2988dcd67f3dcf9c645d09bb80cf847cd355e0f9ab1157b659c503a0cdbc3b0f
 SHA_FOER=46a9e43b633cddaa5282ddf8bdcbd8e601f0e4e61e83d069e94805a4d0a5b5b6
 SHA_FORTRYD=a7de66b10fb2a142f683a8d588bc5f7fd78f4cc8f5feb7a650b040128f8e3f25
-SHA_GAEST=7e79a9b520952d985c05dc9e5eec974370af30cf6d5e943ab6e44b2980239d1c
+SHA_GAEST=fa81715e9e3c82c32d02c7ce0088572cb0d31336d45572a053863964a7d633f6
 SHA_ENHED=597578313ae956a5af4ce839d4ad57df096a954f693261b877353a05785d340e
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den
+GRAENSE_LAAS=1000    # ms, fra blokkens start til lige før COMMIT i generalprøven: så længe kan læsere vente, og gæsten har 3 s
 VENTEDE_LAASE='laas_AccessExclusiveLock_fact laas_ShareLock_conclusion laas_AccessExclusiveLock_conclusion'
 FRI_MB=2048          # mindste fri plads til generalprøven
 
@@ -220,7 +221,8 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
 laeg_paa() {  # <navn>: foer.sql, blokken, verify-enheden og gæstekontrollen i én transaktion
   slut_tid blok
   # Låsene holdes til COMMIT, altså også mens verify-enheden og gæstekontrollen kører: blok_til_commit er tiden, læsere kan vente.
-  transaktion $1 -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql \
+  # Derfor den korte gæstekontrol her (flddl.kort); --efter og generalprøven kører den fulde bagefter, uden for låsen.
+  transaktion $1 -c "SELECT set_config('flddl.kort', 'ja', true)" -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql \
     -c "SELECT 'MAAL blok_til_commit ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('flddl.start')::timestamptz), 1) || ' ms'"
   grep -qF 'OK gaest: ' $UD/$1-$STEMPEL.txt || stop FL_OK_MANGLER "gæstekontrollens OK-linje mangler i $1. $SE_EFTER"
   grep -qF 'OK: fakta-laeseregel — ' $UD/$1-$STEMPEL.fejl.txt || stop FL_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
@@ -319,6 +321,7 @@ case $TILSTAND in
     laes gp-foer $T/foer.sql 'OK foer: ' || stop FL_FOER "kopien står ikke, som blokken forventer (udskrift $UD/gp-foer-$STEMPEL.fejl.txt)"
     laeg_paa gp-blok
     enhed -gp1 || stop FL_GP "verify-enheden er ikke grøn på kopien"
+    laes gp-gaest $T/gaest.sql 'OK gaest: ' || stop FL_GP "den fulde gæstekontrol er ikke grøn på kopien (udskrift $UD/gp-gaest-$STEMPEL.fejl.txt)"
     rul_tilbage gp-fortryd
     print "OK tilbagerulning: kopien har reglen fra før igen"
     laeg_paa gp-blok-igen
@@ -327,10 +330,12 @@ case $TILSTAND in
     # Ventet: politikskiftet låser fact helt, indekset spærrer for skrivning i conclusion, og tilbagerulningen (DROP INDEX) låser conclusion helt.
     laase=$(cat $gp | awk -v v="$VENTEDE_LAASE" 'BEGIN{split(v,x," "); for(i in x) ok[x[i]]=1} $1=="ANTAL" && $2 ~ /^laas_/ && !($2 in ok) && !set[$2]++ {printf "%s  ", $2}')
     blok=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_BLOK '$1=="MAAL" && $2=="blok" && $3+0 > g {printf "%s ms  ", $3}')
+    laas=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_LAAS '$1=="MAAL" && ($2=="blok_til_commit" || $2=="fortryd") && $3+0 > g {printf "%s %s ms  ", $2, $3}')
     [[ -z $laase ]] || print -u2 "STOP FL_LAASE: uventede låse til COMMIT: $laase"
     [[ -z $blok ]] || print -u2 "STOP FL_BLOK_LANGSOM: blokken tog over $GRAENSE_BLOK ms på kopien: $blok"
-    [[ -z $laase$blok ]] || exit 1
+    [[ -z $laas ]] || print -u2 "STOP FL_LAAS_LANG: læsning af fact ville være spærret i over $GRAENSE_LAAS ms: $laas. Er maskinen belastet, så kør generalprøven igen, når den er i ro"
+    [[ -z $laase$blok$laas ]] || exit 1
     GP_OK=1
-    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms og tager kun de ventede låse på fact og conclusion"
+    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms, holder låsene under $GRAENSE_LAAS ms og tager kun de ventede låse på fact og conclusion"
     ;;
 esac

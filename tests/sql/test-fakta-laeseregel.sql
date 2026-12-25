@@ -112,6 +112,12 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- 2b) Prod-scriptets gæstekontrol, den korte (under udrulningen) og den fulde (--efter), er grøn, mens tre fakta er trukket tilbage.
+SELECT set_config('flddl.kort', 'ja', true);
+\ir ../../tools/fakta-laeseregel-ddl/gaest.sql
+SELECT set_config('flddl.kort', '', true);
+\ir ../../tools/fakta-laeseregel-ddl/gaest.sql
+
 -- 3) Funktionen kan ikke kaldes med navn: private er lukket, selv om klientrollerne har EXECUTE (politikken bruger den).
 DO $$
 DECLARE r text;
@@ -137,6 +143,8 @@ END $$;
 -- 4) Fortryd bringer det hele tilbage. Én transaktion er ét ændringssæt, så alle tre handlinger fortrydes under ét.
 CREATE TEMP TABLE saet AS SELECT max(id) AS id FROM change_set;
 GRANT SELECT ON saet TO authenticated;
+-- Gæstekontrollen i 2b nulstillede kalderen.
+SELECT set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
 SET LOCAL ROLE authenticated;
 SELECT public.red_fortryd_change_set(id) FROM saet;
 RESET ROLE;

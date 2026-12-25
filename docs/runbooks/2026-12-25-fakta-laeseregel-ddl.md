@@ -5,9 +5,12 @@ konklusion, kilder og noter arver reglen. Ingen data ændres. Kræver projekteje
 
 Ændringen rummer ét delvist indeks på `conclusion`, funktionen `private.fakta_tilbagetrukne()` og politikkerne `anon_read` og `auth_read`
 på `fact`. Fra politikskiftet til COMMIT er `fact` låst, også for læsning (og dermed læsning af påstande, konklusioner, kilder og noter), og
-der kan ikke skrives i `conclusion`. Holdetiden omfatter verify-enheden og gæstekontrollen; generalprøven udskriver den som
-`MAAL blok_til_commit`. Gæsten har 3 sekunder pr. kald, så er tallet i nærheden af det, så kør uden for brugstiden. Kan låsen ikke tages
-inden for 2 sekunder, afbrydes transaktionen.
+der kan ikke skrives i `conclusion`. Holdetiden omfatter verify-enheden og en kort gæstekontrol; den fulde optælling
+kører først i `--efter`. Generalprøven udskriver tiden som `MAAL blok_til_commit` og stopper over 1 sekund (gæsten har 3 sekunder pr. kald).
+Kan låsen ikke tages inden for 2 sekunder, afbrydes transaktionen.
+
+**Ingen må gemme i redaktionen, mens blokken køres.** En redaktør, der gemmer i samme øjeblik, kan låse sig fast med udrulningen; databasen
+afbryder så en af dem. Rammer det udrulningen, er intet ændret, og den kan køres igen.
 
 ## Forløb
 
@@ -23,10 +26,15 @@ zsh tools/fakta-laeseregel-ddl/koer-blok.zsh --jeg-mener-det      # kalder selv 
 zsh tools/fakta-laeseregel-ddl/koer-blok.zsh --efter
 ```
 
+Kør `--efter` med det samme: den tæller, at gæst og medlem ser præcis de fakta, de skal. Er den rød, så rul tilbage.
+
 Generalprøvens kopi og dumpet rummer oplysninger om nulevende: slet kopien, som scriptet beder om, og dumpet, når udrulningen er bekræftet.
 
 Bagefter: et nyt afsnit i `docs/database-historik.md`, opdatér `docs/database-current-state.md`, og se en personside og kortet efter
-som gæst.
+som gæst. Tag også en ny sikkerhedskopi: `gendan` på en kopi fra før udrulningen stopper med `AELDRE_DATABASE`, når den bruger mains
+`db-rls.sql`, indtil blokken er lagt på kopien (kør blokken `fakta-laeseregel` fra `db-migrations.sql`, og prøv igen).
+
+`db-rls.sql` må kun køres i sin helhed i én transaktion: undervejs mangler gæsten rettigheden til `private.fakta_tilbagetrukne()`.
 
 ## Hvis noget går galt
 
