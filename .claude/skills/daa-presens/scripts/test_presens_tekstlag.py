@@ -26,6 +26,9 @@ def test_kendt_stoej_springes_kun_over_i_sin_egen_retning():
     assert pt.afvigelser("Børn i Jægerby K.", "Bøm i Øgerby K.") == []
     assert pt.afvigelser("Bøm", "Børn") == ["bogstaver"]
     assert pt.afvigelser("noget", None) == ["mangler"]
+    assert pt.afvigelser("† 4. maj 2001: {sp:Bo} P.", "1 4. maj 2001: B o P.") == []
+    assert pt.afvigelser("† 24. maj 2001: {sp:Bo} P.", "124. maj 2001: B o P.") == []
+    assert "tal" in pt.afvigelser("† 4. maj 2001: {sp:Bo} P.", "14. maj 2001: B o P.")
 
 
 def _liste(tmp_path, laest):

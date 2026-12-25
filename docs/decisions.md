@@ -12,6 +12,9 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   ændrede bogstaver, 96,3 % af tabte ord, alle 166 tabte dødskors og alle 64 oversprungne linjer. Den fanger også begge de bogstavfejl, Sonnet lavede.
 - **Det ser den ikke:** skilletegn, kursiv og en linje, der mangler yderst i afsnittet. Parseren stopper, når kursiv og dødsdato ikke passer sammen.
   Læser både Claude og tekstlaget forkert på samme måde, opdages det heller ikke.
+- **Første brug** (dødslisterne, 69 sider, 2.684 linjer): 200 linjer blev set efter på scanningen, og læsningen holdt i dem alle. 1.764 poster er 1.699
+  personer. Alle 15, der også står i Reventlows eller Bardenfleths præsenslister, har samme dødsdato begge steder.
+- **Sider, der mangler i PDF'erne:** 2006-08 trykt s. 470-471 (dødslisten, L til O) og 2009-11 trykt s. 402-403 (præsenslisten, Skeel til Sperling).
 - **Uændret:** det uafhængige syn på familiebåndene (trin 3 i `/daa-presens`).
 
 ## BESLUTTET: alle præsenslister og dødslister i de seks årbøger 1997-99 til 2012-14 er frigivet til Claude (#630, 2026-12-25)
