@@ -146,7 +146,7 @@ hver ændring har da sin egen »Fortryd«.
 
 ### Hvilke ændringer vises?
 
-Forslag (spørgsmål 1): **det, nogen har gemt med en knap på hjemmesiden eller i appen.** Databasen har siden etape 1 gemt et nummer for hver sådan
+Besluttet af projektejeren 25/12: **kun det, nogen har gemt med en knap på hjemmesiden eller i appen.** Databasen har siden etape 1 gemt et nummer for hver sådan
 handling (`change_set.handling_noegle`). Importer og store rettelser fra Mac'en har intet nummer. De bruger ofte de *samme* funktioner som
 knapperne, så funktionens navn kan ikke skille dem ad, og én rettelse på flere tusind rækker ville ellers skubbe alt andet ud af listen.
 
@@ -251,7 +251,7 @@ Stilles ét ad gangen. Svarene skrives her og i `docs/decisions.md`.
 
 | Nr. | Spørgsmål | Anbefaling | Svar |
 |---|---|---|---|
-| 1 | Hvad skal »Seneste ændringer« vise? | Kun det, nogen har gemt med en knap på hjemmesiden eller i appen | afventer |
+| 1 | Hvad skal »Seneste ændringer« vise? | Kun det, nogen har gemt med en knap på hjemmesiden eller i appen | **Som anbefalet** (25/12) |
 | 2 | Skal uenige datoer på Overblik nu? | Nej, først i etape 6, hvor de også kan afgøres | afventer |
 | 3 | Hvilken rækkefølge skal etape 3-6 have? | Brug etape 2 nogle dage; derefter 3, 4, 5, 6 som planlagt | afventer |
 
