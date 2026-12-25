@@ -51,30 +51,56 @@ class Afbrudt(BaseException):
 
 class _Signal:
     modtaget = False
+    tid = False  # det var den samlede grænse, der udløb
     udskudt = False  # sand, mens et program startes: det skal være noteret, før vi kan afbryde
+    uafbrudt = False
 
 
 def _modtag(signum, ramme) -> None:
     if _Signal.modtaget:
         return  # oprydningen er i gang og må ikke afbrydes
-    _Signal.modtaget = True
-    if not _Signal.udskudt:
+    _Signal.modtaget, _Signal.tid = True, signum == signal.SIGALRM
+    if not _Signal.udskudt and not _Signal.uafbrudt:
         raise Afbrudt
 
 
 @contextmanager
-def afbrydelser() -> Iterator[None]:
-    """Gør de tre signaler til Afbrudt, så oprydningen når at køre."""
-    _Signal.modtaget = False
+def afbrydelser(graense: float | None = None) -> Iterator[None]:
+    """Gør de tre signaler til Afbrudt, så oprydningen når at køre.
+
+    `graense` er sekunder til det hele. Den går samme vej, så intet undervejs kan sluge den, og ender som Fejl TID.
+    """
+    _Signal.modtaget = _Signal.tid = False
     foer = {}
     if threading.current_thread() is threading.main_thread():
-        foer = {s: signal.signal(s, _modtag) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+        signaler = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, *((signal.SIGALRM,) if graense else ()))
+        foer = {s: signal.signal(s, _modtag) for s in signaler}
+        if graense:
+            signal.setitimer(signal.ITIMER_REAL, graense)
+    try:
+        yield
+    except Afbrudt:
+        if not _Signal.tid:
+            raise
+        raise Fejl("TID", f"stoppet; det tog over {f'{graense / 3600:g} timer' if graense >= 3600 else f'{graense / 60:g} minutter'}") from None
+    finally:
+        if graense and foer:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+        for s, h in foer.items():
+            signal.signal(s, h)
+        _Signal.modtaget = _Signal.tid = False
+
+
+@contextmanager
+def uafbrudt() -> Iterator[None]:
+    """Et signal venter, til blokken er færdig. Kun til korte skridt, der skal ske helt eller slet ikke."""
+    _Signal.uafbrudt = True
     try:
         yield
     finally:
-        for s, h in foer.items():
-            signal.signal(s, h)
-        _Signal.modtaget = False
+        _Signal.uafbrudt = False
+    if _Signal.modtaget:
+        raise Afbrudt
 
 
 def afslut() -> None:
@@ -126,7 +152,7 @@ def start(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path |
         raise Fejl(kode, f"{navn} kan ikke startes") from None
     finally:
         _Signal.udskudt = False
-    if _Signal.modtaget:
+    if _Signal.modtaget and not _Signal.uafbrudt:
         raise Afbrudt
     return p
 
@@ -137,8 +163,41 @@ def _slut(kode: str, navn: str, p: subprocess.Popen, tilladt: tuple[int, ...] = 
     except subprocess.TimeoutExpired:
         raise Fejl(kode, f"{navn} svarede ikke i tide") from None
     if rc not in tilladt:
-        raise _fejl(kode, f"{navn} sluttede med kode {rc}", p)
+        fejl = _fejl(kode, f"{navn} sluttede med kode {rc}", p)
+        fejl.slutkode = rc
+        raise fejl
     return rc
+
+
+@contextmanager
+def _tidsgraense(kode: str, navn: str, p: subprocess.Popen) -> Iterator[None]:
+    """Stopper programmet efter LANG, også midt i en strøm, vi selv venter på.
+
+    Vi ser det som en afkortet strøm eller et lukket rør. Tidsgrænsen går derfor forud for den fejl, det giver. Er programmet
+    allerede slut, gælder dets egen slutkode, og kun de børn, der holder røret åbent, stoppes.
+    """
+    udloebet = threading.Event()
+
+    def stop() -> None:
+        if p.returncode is not None:  # nummeret er givet fri og kan være en andens
+            return
+        if p.poll() is None:
+            udloebet.set()
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(p.pid, signal.SIGKILL)
+
+    ur = threading.Timer(LANG, stop)
+    ur.daemon = True
+    ur.start()
+    try:
+        yield
+    except Exception:
+        if not udloebet.is_set():
+            raise
+    finally:
+        ur.cancel()
+    if udloebet.is_set():
+        raise Fejl(kode, f"{navn} svarede ikke i tide")
 
 
 def kald(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path | None = None, ind: str | None = None,
@@ -155,14 +214,15 @@ def kald(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path | 
         _stop(p)
 
 
-def laes_fra(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path,
+def laes_fra(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Path | None = None,
              laeser: Callable[[BinaryIO], T]) -> T:
     """Fører programmets stdout til `laeser`, som skal læse til ende. Slutkoden kontrolleres altid."""
     p = start(kode, navn, *arg, env=env, mappe=mappe, stdout=subprocess.PIPE)
     try:
-        resultat = laeser(p.stdout)
-        p.stdout.close()  # er der noget ulæst, fejler programmet, og slutkoden afslører det
-        _slut(kode, navn, p)
+        with _tidsgraense(kode, navn, p):
+            resultat = laeser(p.stdout)
+            p.stdout.close()  # er der noget ulæst, fejler programmet, og slutkoden afslører det
+            _slut(kode, navn, p)
         return resultat
     finally:
         _stop(p)
@@ -174,9 +234,10 @@ def skriv_til(kode: str, navn: str, *arg: str, env: Mapping[str, str], mappe: Pa
     """Fører det, `skriver` skriver, til programmets stdin. Slutkoden kontrolleres altid."""
     p = start(kode, navn, *arg, env=env, mappe=mappe, stdin=subprocess.PIPE)
     try:
-        resultat = skriver(p.stdin)
-        p.stdin.close()
-        _slut(kode, navn, p)
+        with _tidsgraense(kode, navn, p):
+            resultat = skriver(p.stdin)
+            p.stdin.close()
+            _slut(kode, navn, p)
         return resultat
     except BrokenPipeError:
         with suppress(subprocess.TimeoutExpired):

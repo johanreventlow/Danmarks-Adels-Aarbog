@@ -1,6 +1,6 @@
 # Fast sikkerhedskopi af database og billeder
 
-Fund R39-38 (#860), #423 punkt 26, #622 trin 4. Status: godkendt af projektejeren 23/12; intet er bygget.
+Fund R39-38 (#860), #423 punkt 26, #622 trin 4. Status: godkendt af projektejeren 23/12. Kopien (del 1) og den faste kørsel (del 2) er bygget; gendannelse til et nyt projekt (del 3) er på vej.
 
 ## Hvorfor
 

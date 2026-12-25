@@ -1,7 +1,8 @@
 # Sikkerhedskopien: tag den, se til den, få data tilbage
 
-Forsvinder databasen eller billederne, er denne kopi vejen tilbage. **Intet kører af sig selv endnu.** Indtil den faste ugentlige
-kørsel kommer i en senere PR, findes der kun de kopier, du selv tager. Bliver der længe mellem dem, mister du alt siden den sidste.
+Forsvinder databasen eller billederne, er denne kopi vejen tilbage. **Den kører først af sig selv, når du har kørt
+`installer`** (se »Den faste ugentlige kørsel«). Indtil da findes der kun de kopier, du selv tager. Bliver der længe mellem dem, mister
+du alt siden den sidste.
 
 Design: [fast sikkerhedskopi](../superpowers/specs/2026-12-23-fast-sikkerhedskopi-design.md).
 
@@ -41,8 +42,8 @@ Notér gerne også serverens fingeraftryk, så du kan kontrollere det ved først
 3. `~/.private/sftp-dump.env` har `SFTP_HOST`, `SFTP_USER`, `SFTP_DIR` og `SFTP_KEY` (og `SFTP_PORT`, hvis porten ikke er 22).
    Værdierne skal stå direkte, uden variabler og kommentarer på linjen.
 4. Du har før logget ind på serveren fra denne Mac, så den er kendt. Har SFTP-nøglen en adgangskode, så læg den i nøgleagenten
-   først (`ssh-add <stien til nøglen>`), for scriptet kan ikke spørge. En nøgle uden adgangskode er først nødvendig, når kopien skal
-   køre automatisk.
+   først (`ssh-add <stien til nøglen>`), for scriptet kan ikke spørge. Den faste kørsel kræver en nøgle **uden** adgangskode, se
+   »Den faste ugentlige kørsel«.
 5. Python 3.11 eller nyere, PostgreSQL 17 og `age` fra Homebrew.
 6. Mindst 2 GB fri disk.
 7. Mac'ens ur er rigtigt (Systemindstillinger, »Indstil dato og tid automatisk«). Uret bestemmer, hvilke gamle kopier der slettes.
@@ -50,7 +51,7 @@ Notér gerne også serverens fingeraftryk, så du kan kontrollere det ved først
 **Kun én Mac må tage kopier.** To Mac'er kan komme til at skrive oven i hinanden på serveren. Skifter du Mac, så hold op med at tage
 kopier på den gamle, før den nye begynder. `udpak` må gerne køres fra en anden Mac.
 
-## De fem kommandoer
+## Kommandoerne til daglig
 
 Kør dem i Terminal fra roden af repoet. Tallene og navnene nedenfor er eksempler: **erstat `<tid>`** med tidspunktet fra kopiens navn,
 og behold anførselstegnene (uden dem læser Terminal `<` og `>` som noget andet). Går noget galt, står der `STOP <KODE>: …`, se
@@ -161,6 +162,119 @@ Den siger kun OK, når den nyeste kopi er god begge steder, højst 12 timer gamm
 **Den ser ikke billedfiler, der er skiftet eller slettet direkte i Supabase Storage**, for dem står der intet om i databasens
 ændringslog. Har du rørt filer dér, så tag en ny kopi, uanset hvad den siger.
 
+## Den faste ugentlige kørsel
+
+Når den er sat op, gør din Mac to ting af sig selv, så længe du er logget ind:
+
+- **Hver onsdag kl. 22** tager den en kopi. Sover Mac'en, sker det, når den vågner. Er den slukket, springes det over.
+- **Hver dag kl. 9, 13, 17 og 21, og når du logger ind,** ser et lille tjek efter. Er den nyeste gode kopi over 7 dage, tager tjekket selv
+  en ny. Det rydder også ukrypterede rester væk efter en afbrudt kørsel.
+
+Går alt godt, hører du ingenting. Ellers:
+
+| Du ser | Det betyder | Gør |
+|---|---|---|
+| En kort besked øverst til højre | En kopi lykkedes ikke, eller noget skal ses efter. Koden er den samme som i tabellerne nedenfor. | Slå koden op. Tjekket prøver selv igen, når den nyeste kopi er over 7 dage. |
+| Et vindue, der bliver stående | Den nyeste gode kopi er **over 8 dage**, eller en kopi venter på, at du siger god for den. Vinduet lukker selv efter 3,5 time og kommer igen ved næste tjek. | Gør det, der står. Nævner det `godkend`, så se tallene i loggen (nedenfor) først. |
+| »… kopier er over 90 dage gamle« | En gammel kopi er ikke blevet slettet. Den kan rumme et navn, der skulle være væk. | Kør `kopi`, som rydder op. Kommer beskeden igen, så giv Claude den: kopien mangler nok en gyldig kvittering, og så sletter værktøjet den aldrig selv. |
+| »… bruger ikke samme udgave som main, eller den er skadet« | Som regel: værktøjet er ændret, siden du installerede det. Kopierne tages stadig, men med den gamle udgave. | Kør `installer` igen. |
+| »Den faste kørsel er ikke i orden: …« | Udgaven eller en af de to opgaver mangler. | Kør `installer` igen. |
+| Et vindue: »Sikkerhedskopien kan ikke starte« | Værktøjet kom slet ikke i gang, fx fordi Python eller den installerede udgave mangler. | Kør `installer` igen; mangler Python, siger den det. |
+| »… og advarslen kunne ikke vises« | En tidligere kørsel kunne ikke starte, og Mac'en ville heller ikke vise vinduet om det. | Kør `status`, og kør `installer` igen, hvis den nævner den faste kørsel. |
+| »En anden kørsel er i gang netop nu« | Den nyeste kopi er gammel, men en ny er måske på vej. | Intet, medmindre vinduet kommer igen ved næste tjek. Så hænger kørslen: genstart Mac'en. |
+
+**Mens en kopi venter på dit ja, tager den faste kørsel ingen nye**, heller ikke om onsdagen; i stedet kommer vinduet igen. Kører du selv
+`kopi`, tages der en ny som altid. Er tallene forkerte, så find årsagen, og kør derefter selv `kopi`.
+
+En automatisk kopi stoppes efter 6 timer, og tjekket venter højst 5 minutter på serveren, så en forbindelse, der hænger, ikke kan
+holde en advarsel tilbage.
+
+Er Mac'en slukket i ugevis, er der hverken kopi eller besked.
+
+### Sæt den op
+
+SFTP-nøglen skal kunne bruges uden adgangskode, for der er ingen til at taste den. Har din en, så lav en ny kun til dette:
+
+```bash
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/daa_sikkerhedskopi
+cat ~/.ssh/daa_sikkerhedskopi.pub
+```
+
+Læg den linje, der bliver vist, ind i serverens kontrolpanel (helst så nøglen kun må bruge SFTP), og ret `SFTP_KEY` i
+`~/.private/sftp-dump.env` til `~/.ssh/daa_sikkerhedskopi`. Prøv med `status`. Gem også den nye nøgle uden for Mac'en.
+
+Hent derefter main, og installér. Kør det fra roden af et checkout, der står på main:
+
+```bash
+git pull --ff-only
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh installer
+```
+
+```
+OK installer: onsdag kl. 22 og fire daglige tjek
+```
+
+Undervejs kører den en prøve på samme måde, som Mac'en selv vil gøre det: den tjekker databasen, billedlageret, nøglen og serveren,
+ser efter, at `pg_dump` er ny nok til databasen, lægger en tom fil på serveren og sletter den igen, og viser beskeden **»Prøve: beskeder fra sikkerhedskopien virker.«** Det tager højst
+2 minutter. **Så du ikke beskeden,** så slå notifikationer til for »Script Editor« i Systemindstillinger under Notifikationer (den viser
+beskeder for scripts), og kør `installer` igen.
+
+**Se også efter »Tillad i baggrunden«** i Systemindstillinger under Generelt, Log ind-emner. Mac'en viser typisk en meddelelse om et nyt
+emne, når du installerer. Se, hvilket navn opgaverne står under (det kan være et programnavn som `env` eller `sh`), og skriv det ned.
+**Slår du det fra dér, kommer der hverken kopi eller besked**, og værktøjet kan ikke selv opdage det.
+
+Lykkes prøven ikke, bliver intet ændret, og en tidligere installation kører videre. Bliver `installer` afbrudt undervejs, så kør den
+igen; den gør resten færdig. Står der **`BEMÆRK STOPPET`**, er den faste kørsel gået i stå, også den gamle: genstart Mac'en, kør
+`installer` igen, og se efter med `status`. Første tjek går i gang med det samme; er din
+nyeste kopi over 7 dage, tager det en ny med det samme.
+
+`installer` lægger en fast udgave af værktøjet i `~/.private/sikkerhedskopi/udgaver`; `app` er en genvej til den, der er i brug, og den forrige bliver liggende til næste gang. Så det er ligegyldigt, hvilken gren dit repo står
+på bagefter. Kør samme kommandoer igen, når du får besked om en ny udgave.
+
+### Se, om den kører
+
+```bash
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh status
+tail -40 ~/.private/sikkerhedskopi/log/kopi.log
+tail -40 ~/.private/sikkerhedskopi/log/tjek.log
+```
+
+`status` viser den nyeste kopis alder og siger til, når den installerede udgave eller en af opgaverne mangler. `kopi.log` er onsdagens kørsler, `tjek.log` de daglige tjek og de kopier, de selv tager; dér står
+tallene også, når en kopi venter på `godkend`. Loggene rummer ingen persondata og bliver ikke større end ca. 200 kB.
+
+### Fremkald én fejl, så du ved, at beskeden kommer
+
+Gør det én gang efter den første installation. **Vent først, til det første tjek er færdigt:** den sidste linje i `tjek.log` (se ovenfor) skal
+være `OK tjek`. Ellers sker der ingenting, for Mac'en starter ikke et tjek til, mens det første kører. Tager det en kopi, kan det vare
+længe. Du skjuler serverens indstillinger et øjeblik, så tjekket ikke kan begynde:
+
+```bash
+mv ~/.private/sftp-dump.env ~/.private/sftp-dump.env.skjult
+launchctl kickstart gui/$(id -u)/dk.danmarksadelsaarbog.sikkerhedskopi.tjek
+```
+
+Inden for et minut skal der komme **både en kort besked og et vindue**, der begynder med »Det daglige tjek af sikkerhedskopien virker ikke:
+OPSAETNING«. Kommer kun vinduet, så se efter notifikationerne ovenfor. Luk vinduet, **læg straks filen tilbage**, og se, at alt er i orden
+igen:
+
+```bash
+mv ~/.private/sftp-dump.env.skjult ~/.private/sftp-dump.env
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh status
+```
+
+### Slå den fra
+
+```bash
+zsh tools/sikkerhedskopi/sikkerhedskopi.zsh afinstaller
+```
+
+```
+OK afinstaller: den faste kørsel er fjernet; kopierne er ikke rørt
+```
+
+Derefter er du tilbage til kun at have de kopier, du selv tager. Er en kopi i gang, siger den `STOP LAAST`; vent, og prøv igen. Siger den
+`STOP LAUNCHD`, er en opgave ikke fjernet endnu; kør kommandoen igen.
+
 ## STOP-koder: kopien eller kommandoen blev ikke gennemført
 
 Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claude hele `STOP`-linjen. Den rummer ingen persondata.
@@ -168,7 +282,9 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | Kode | Hvad det betyder | Hvad du gør |
 |---|---|---|
 | `AFBRUDT` | Kørslen blev stoppet (Ctrl-C eller lukket vindue). | Kør igen. |
+| `APP` | (`installer`, `afinstaller`) Der ligger noget med navnet `app` i `~/.private/sikkerhedskopi`, som `installer` ikke selv har lavet. Det bliver ikke rørt. | Flyt det et andet sted hen, og kør kommandoen igen. |
 | `AGE_OPSAETNING` | En testindstilling for nøglen mangler. Sker kun i testtilstand. | Fjern `SIKKERHEDSKOPI_TEST` og `SIKKERHEDSKOPI_ROD` fra Terminalen (åbn et nyt vindue). |
+| `BESKED` | (`proeve`, en del af `installer`) Mac'en ville ikke vise en besked. | Kør `installer` igen. Bliver det ved, så giv Claude linjen. |
 | `CAFFEINATE` | Scriptet kunne ikke holde Mac'en vågen. | Prøv igen. |
 | `CERTIFIKAT` | Filen, der bruges til at kontrollere, at det er Supabase i den anden ende, mangler eller er ændret. | Hent repoet igen (`git status` viser, om filen er ændret). Omgå den ikke. |
 | `DATABASE` | Databasen svarer ikke eller afviser. Linjen slutter med årsagen, når den er kendt; se »Årsagen sidst i linjen«. | Uden årsag: se, om projektet er sat på pause hos Supabase, og tjek linjerne i `~/.Renviron`. |
@@ -178,8 +294,10 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `FILER` | Billeder kunne ikke hentes eller passer ikke med databasen. »Listen fra Storage mangler …« betyder, at Supabase ikke viste alle filer, eller at en fil blev slettet, mens kopien kørte. Der er ikke taget nogen kopi. | Prøv igen. Hjælper det ikke, så giv Claude linjen med tallene. |
 | `FORBINDELSE` | En oplysning til databasen mangler i `~/.Renviron` eller er skrevet forkert. Der må kun stå én vært, og ingen komma, mellemrum, skråstreg eller `=`. | Ret linjen, som teksten nævner. |
 | `FORKERT_PROJEKT` | `~/.Renviron` peger på et andet projekt end det rigtige. | Ret den. Intet er kopieret. |
+| `GIT` | (`installer`) Repoet kan ikke læses. | Kør fra roden af repoet. |
 | `HOME` | Terminalen har ingen hjemmemappe sat. | Åbn et nyt Terminal-vindue. |
 | `IKKE_LOKAL` | Testtilstand peger på noget, der ikke er lokalt. Sker kun i testtilstand. | Åbn et nyt Terminal-vindue uden `SIKKERHEDSKOPI_`-variabler. |
+| `IKKE_MAIN` | (`installer`) Mappen med værktøjet er ikke den samme som på main. Intet er installeret. | Skift til main, `git pull --ff-only`, og kør igen. |
 | `IKKE_RIMELIG` | Kopien er gemt, men den forrige kopis tal mangler eller kan ikke bruges. | Sammenlign selv tallene over `STOP`-linjen med prod, og kør `godkend`, hvis de er rigtige. |
 | `INGEN_KOPI` | Der er ingen god kopi (eller den nyeste er ikke godkendt). | Kør `kopi`. |
 | `KOPI_AENDRET` | En kopi mangler eller er ikke den samme som i kvitteringen. Brug den ikke. | Tag en ny kopi, og brug en anden kopi til gendannelse. Giv Claude besked. |
@@ -192,6 +310,8 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `KVITTERING_FALSK` | (`udpak`) Kvitteringens segl passer ikke. Enten er kopien eller kvitteringen ændret på serveren, eller også er nøglefilen en anden end den, kopien blev taget med. Intet er hentet eller låst op. | Tjek, at `~/.private/age/daa-dump.key` er den rigtige. Er den det, så **brug ikke kopien**: vælg en anden, og giv Claude besked. |
 | `KVITTERING_UENIG` | Mac og server er uenige om kopiens indhold. Noget er ændret. | Brug ikke den kopi. Vælg en anden, og giv Claude besked. |
 | `LAAST` | En anden kørsel er i gang. | Vent, til den er færdig. |
+| `LAUNCHD` | (`installer`, `afinstaller`) Mac'en ville ikke tage imod eller slippe en opgave. Ved `installer` står der en `BEMÆRK`-linje før: `UAENDRET` (den tidligere kørsel er i brug igen, og det er kontrolleret), `STOPPET` (den er helt eller delvist gået i stå) eller `FJERNET` (der er ingen fast kørsel). Står der ingen, er intet ændret. | Ved `STOPPET`: genstart Mac'en, og kør `installer` igen. Ellers: kør kommandoen igen, og genstart Mac'en først, hvis det ikke hjælper. Se efter med `status`. |
+| `MANGLER` | (loggen) Den installerede udgave kunne ikke startes. | Kør `installer` igen. |
 | `MAPPE_I_REPO` | Du ville pakke ud inde i et git-repo, hvor data kunne blive delt. | Vælg en mappe uden for repoet, fx `"$HOME/daa-udpak"`. |
 | `MAPPE_I_ROD` | Du ville pakke ud i sikkerhedskopiens egen mappe. | Vælg en anden mappe. |
 | `MAPPE_IKKE_TOM` | Mappen til udpakning har allerede indhold. | Vælg en tom eller ny mappe. |
@@ -202,17 +322,22 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `PAKKE` | Pakken rummer ikke det, den skal. Intet er pakket ud. | Brug en anden kopi, og giv Claude besked. |
 | `PLADS` | Under 2 GB fri disk. | Frigør plads. |
 | `PORT` | Databasens port i `~/.Renviron` er ikke 5432. | Brug Supabases »Session pooler« (port 5432). |
+| `PROEVE` | (`installer`) Prøven mislykkedes. Efter kolon står prøvens egen kode og forklaring. Intet er ændret: en tidligere installation kører videre. | Slå prøvens kode op her. Står der »svarede ikke«, så prøv igen. |
+| `PROGRAMMER` | (`installer`) `pg_dump`, `pg_restore` eller `age` kan ikke starte, eller `pg_dump` er ældre end databasen. | `brew upgrade postgresql@17 age`. Er databasen gået op i en ny hovedversion, så giv Claude linjen. |
 | `PYTHON` | Den rigtige Python mangler. | `brew install python`. |
 | `RESTER` | **Ukrypterede data kan ligge tilbage** på den sti, beskeden nævner. | Slet mappen med det samme. Har du flyttet den, så slet den, hvor den er nu. |
 | `RUNDTUR` | Filen på serveren er ikke den, der blev sendt. Intet gammelt er slettet. | Kør igen. |
 | `SFTP` | Serveren kan ikke nås eller afviser. Tallet efter `sluttede med kode` siger hvor: **`255`** er forbindelsen (net, login eller ukendt vært), **`1`** er selve filen eller mappen på serveren (mappen findes ikke, manglende rettighed eller ingen plads). | `255`: se »Årsagen sidst i linjen«, tjek nettet og punkt 4 under »Før den første kopi«. `1`: tjek `SFTP_DIR`, rettighederne og pladsen i serverens kontrolpanel. |
+| `SFTP_NOEGLE` | (`installer`) Serveren afviste login. Den faste kørsel kan ikke taste en adgangskode, så nøglen skal kunne bruges uden. | Lav en nøgle uden adgangskode, se »Sæt den op«. Har den ingen, så tjek `SFTP_USER`, `SFTP_KEY` og nøglen i serverens kontrolpanel. |
 | `SFTP_OPSAETNING` | En `SFTP_`-linje mangler eller er skrevet forkert. | Ret den linje, teksten nævner. |
+| `SKADET` | Værktøjets egne filer er skadet, afkortet eller mangler. | Kør `installer` igen (fra et rent checkout af main). |
 | `SLETTEREGEL` | En sikring slog til: oprydningen ville have fjernet den nyeste kopi. Den nye kopi er gemt, og intet er slettet. | Giv Claude linjen, før du tager flere kopier. |
 | `STOERRELSE` | Kopien mangler eller har forkert størrelse, så den kan ikke godkendes. | Tag en ny kopi. |
 | `STORAGE_HENT` | Et billede kunne ikke hentes. | Kør igen. |
 | `STORAGE_LISTE` | Listen over billeder kunne ikke hentes. | Kør igen. Tjek `SUPABASE_SERVICE_ROLE`, hvis det gentager sig. |
 | `STORAGE_OPSAETNING` | `SUPABASE_SERVICE_ROLE` mangler i `~/.Renviron`. | Tilføj linjen. |
 | `TESTFLAG` | En testindstilling er kun halvt sat. | Åbn et nyt Terminal-vindue. |
+| `TID` | En automatisk kopi tog over 6 timer og blev stoppet. Intet gammelt er slettet. | Tjek nettet, og kør selv `kopi`. |
 | `TIME_MACHINE` | Mappen med ukrypterede data kunne ikke undtages fra Time Machine. Intet er skrevet i den. | Prøv igen. Ved `udpak`: vælg en mappe i din hjemmemappe. |
 | `UKENDT_KOPI` | Der er ingen kopi med det navn. | Tjek navnet (se filerne i `~/.private/sikkerhedskopi/kopier/`). |
 | `UR` | Mac'ens ur afviger over 5 minutter fra databasens. Intet er skrevet på serveren, og intet er slettet. | Slå »Indstil dato og tid automatisk« til, og kør igen. Er uret rigtigt (fx lige efter dvale), så prøv igen. |
@@ -238,8 +363,13 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 
 | Kode | Hvad det betyder | Hvad du gør |
 |---|---|---|
+| `BESKED_FEJLEDE` | (loggen) En besked kunne ikke vises på skærmen. | Tjek notifikationer i Systemindstillinger. |
 | `BYTE_SIZE` | Så mange billeder har en anden størrelse end den, databasen har noteret. Kopien tages alligevel. | Giv Claude tallet. |
+| `DIALOG_FEJLEDE` | (`status`, loggen) Værktøjet kunne ikke starte, og Mac'en ville heller ikke vise vinduet om det. Næste tjek siger det på skærmen og fjerner linjen. | Se i loggen hvorfor, og kør `installer` igen. |
+| `FAST_KOERSEL` | (`status`) Den installerede udgave eller en af opgaverne mangler, eller Mac'en ville ikke svare på det. Der tages måske ingen faste kopier. | Kør `installer` igen. |
+| `FJERNET` | (`installer`) Den første opsætning gik galt til sidst, og opgaverne er fjernet igen. Der tages ingen faste kopier. | Se `STOP`-linjen, og kør `installer` igen. |
 | `FORRIGE` | (`kopi`, der stopper, og `godkend`) Den forrige gode kopi, hvis tal vises til sammenligning. | Sammenlign. |
+| `GAMMEL_UDGAVE` | Den faste kørsel bruger ikke samme udgave som main, udgaven er skadet, eller det kan ikke afgøres (fx fordi repoet er flyttet). | Kør `installer` igen. |
 | `GRUNDLAG_MANGLER` | Den forrige kopis tal kan ikke læses, så den nye kan ikke sammenlignes. | Se `IKKE_RIMELIG`. |
 | `IKKE_GODKENDT` | En nyere kopi venter på, at du ser på den. | `godkend`, eller lad den ligge. |
 | `INGEN_GOD_FORRIGE` | Der er ældre kopier, men ingen god. Den nye regnes som den første. | Sammenlign selv tallene med prod. |
@@ -249,19 +379,23 @@ Ved de fleste gælder: prøv én gang til. Kommer samme kode igen, så giv Claud
 | `KUN_ET_STED` | Så mange gode kopier findes kun ét sted. | Kør `kopi`, hvis den nyeste er en af dem. |
 | `KUN_SERVERENS_KVITTERING` | (`udpak`) Der er ingen kvittering på Mac'en, så serverens bruges. | Se »På en ny Mac«. |
 | `KVITTERING_UGYLDIG` | Så mange kvitteringer kan ikke læses eller har et forkert segl, fordi nogen eller noget har ændret dem. De tæller ikke med nogen steder: ikke som gode kopier, ikke til sammenligning og ikke, når gamle kopier vælges til sletning. Kopierne ved siden af slettes ikke. | Giv Claude tallet. Kommer det pludseligt, så skift adgangen til serveren. |
+| `LAAST` | (loggen) En anden kørsel var i gang, da tjekket eller onsdagens kopi kom. | Intet. |
 | `LISTET_UDEN_FIL` | Lageret nævner filer, der ikke findes, og som intet billede i databasen bruger. | Intet. |
 | `MANGLER_I_STORAGE` | Så mange billeder står i databasen, men filen findes ikke. Kopien er god, men billedet er væk. | Se på det, når du har tid. |
 | `MANGLER_STEGET` | Der mangler flere billeder end sidst. | Undersøg straks: en ældre kopi kan stadig have filerne. |
 | `MAPPE_RETTIGHEDER` | Mappen på serveren er oprettet, men serveren ville ikke lukke den for andre brugere. Kopierne er stadig krypterede. | Sæt rettigheden til 700 i serverens kontrolpanel, hvis det kan lade sig gøre. |
-| `OPRYDNING` | Den nye kopi er god, men gamle kunne ikke ryddes væk. | Intet; næste kopi prøver igen. |
-| `SERVER` | Serveren kan ikke nås; koden bagefter siger hvorfor. | Se `STOP`-tabellen. |
+| `OPRYDNING` | (`kopi`) Den nye kopi er god, men gamle kunne ikke ryddes væk. (`installer`) Noget midlertidigt blev liggende. | Intet; næste kørsel prøver igen. |
+| `SERVER` | Serveren kan ikke nås; koden bagefter siger hvorfor. **`SERVER: TID`** betyder, at den ikke svarede inden for 5 minutter; det handler ikke om en kopi, der blev stoppet. | Ved `TID`: intet, tjekket spørger igen næste gang. Står den der flere gange i træk, så tjek nettet og serverens kontrolpanel. Ellers: se `STOP`-tabellen. |
+| `START` | (loggen) Hvornår kørslen begyndte, i UTC. | Intet. |
+| `STOPPET` | (`installer`) Mac'en ville hverken have de nye opgaver eller tage de gamle tilbage, eller det kan ikke ses. **Der tages måske ingen faste kopier, og der kommer måske ingen besked.** | Genstart Mac'en, kør `installer` igen, og se efter med `status`. |
+| `UAENDRET` | (`installer`) Mac'en ville ikke have de nye opgaver. Den forrige udgave er i brug igen, og begge opgaver er kontrolleret. | Se `STOP`-linjen, og kør `installer` igen. |
 | `UKRYPTERET` | (`udpak`) Mappen rummer ukrypterede data. | Slet den bagefter. |
 | `VENTER_PAA_NETTET` | Databasen, billedlageret eller serveren svarer ikke endnu. Der prøves igen i højst 5 minutter. | Vent. |
 
 ## Når noget bliver afbrudt
 
-- **Under `kopi`** (lukket vindue, strømsvigt): intet er tabt. Næste `kopi` rydder selv de ukrypterede mellemfiler væk. Kører du den
-  ikke snart, så slet mappen `~/.private/sikkerhedskopi/arbejde` med hånden.
+- **Under `kopi`** (lukket vindue, strømsvigt): intet er tabt. Næste `kopi` eller tjek rydder selv de ukrypterede mellemfiler væk. Er den faste kørsel ikke sat op,
+  og kører du ikke snart `kopi`, så slet mappen `~/.private/sikkerhedskopi/arbejde` med hånden.
 - **Under `udpak`** (processen dræbt eller strømsvigt): **der kan ligge ukrypterede filer i den mappe, du valgte, og scriptet rydder
   dem aldrig væk.** Slet mappen selv: `rm -rf "$HOME/daa-udpak"`.
 

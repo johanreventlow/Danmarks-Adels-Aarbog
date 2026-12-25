@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-25 — »Privat« i telefonens redaktion viser det, der er gemt (#860 R39-14)
+
+Fortrød redaktøren i bekræftelsen, blev kontakten stående på »privat«, selv om intet var gemt. Efter et rigtigt gem eller en fortrydelse i Historik
+kunne den også vise en gammel værdi. Nu læser kontakten den gemte værdi i databasen ved åbning, efter hvert gem og når skærmen vises igen. Kan den ikke
+hentes, står der en fejl med »Prøv igen« i stedet for en kontakt. Hjemmesiden havde ikke fejlen.
+
+## 2026-12-25 — Plan og prøver for tillægget fra præsenslister (#883)
+
+Kun dokumentation. Intet er ændret i databasen eller appen.
+
+- [Planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md) deler arbejdet i lokale værktøjer, som kan bygges nu, og databasedelen, som venter på 7b's import og Bardenfleths ændringer.
+- [Prøver](evidensbaseret-genimport/praesenslister-forundersoegelse/proever/README.md) med opdigtede personer viser, at en liste kan udgives og fortrydes samlet, når låsene tages i fast rækkefølge.
+
+## 2026-12-25 — Én præsensliste skal både opdatere kendte personer og oprette nye (#883)
+
+Kun et design. Intet er ændret i databasen eller appen.
+
+- Projektejeren har valgt [tillægget](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) som næste mål efter 7b's første import. Designet er udvidet, så hver liste
+  både opdaterer dem, vi har, og opretter nye børn og ægtefæller i én import med ét ark.
+- Målt på Reventlow, som om kun stamtavlen fra 1939 fandtes: de seks lister ville give op til 80 nye personer, heraf 54 fra den første liste.
+
 ## 2026-12-24 — Importen af de tre nye slægter kan køres trin for trin (7b)
 
 Intet er ændret i prod, og importen er ikke startet. Læsere og redaktører mærker intet.

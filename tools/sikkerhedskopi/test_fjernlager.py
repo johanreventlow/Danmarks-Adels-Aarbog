@@ -20,6 +20,7 @@ KOPI = "daa-kopi-20261223T200000Z.tar.age"
 def verden(tmp_path, monkeypatch):
     for navn in programmer.PROGRAMMER:
         monkeypatch.setitem(programmer.PROGRAMMER, navn, [sys.executable, str(MAPPE / "attrap.py"), navn, str(tmp_path)])
+    monkeypatch.setattr(fjernlager, "PAUSER", (0, 0))
     (tmp_path / "rod").mkdir()
     (tmp_path / "server").mkdir()
     tilstand(tmp_path)
@@ -152,6 +153,94 @@ def test_stier_der_ikke_kan_citeres_afvises(verden, aendring):
     with pytest.raises(Fejl) as fanget:
         lager(verden, **aendring)
     assert fanget.value.kode == "SFTP_OPSAETNING"
+
+
+def med_filer(verden, *navne):
+    f = lager(verden)
+    f.klar()
+    s = verden / "server" / "sikkerhedskopi"
+    for n in navne:
+        (s / n).write_bytes(n.encode())
+    (verden / "kald.jsonl").unlink()
+    return f, s
+
+
+HANDLINGER = {"ls": lambda f, v: f.liste(), "findes": lambda f, v: f.findes(), "get": lambda f, v: f.hent(KOPI, v / "ud"),
+              "put": lambda f, v: f.send(v / "ny", f".{KOPI}.json.del")}
+
+
+@pytest.mark.parametrize("navn", HANDLINGER)
+@pytest.mark.parametrize("antal, ok", [(2, True), (3, False)])
+def test_en_brudt_forbindelse_proeves_igen(verden, navn, antal, ok):
+    f, s = med_filer(verden, KOPI)
+    (verden / "ny").write_bytes(b"ny")
+    tilstand(verden, sftp_brud={"ord": "ls" if navn == "findes" else navn, "antal": antal})
+    if ok:
+        HANDLINGER[navn](f, verden)
+    else:
+        with pytest.raises(Fejl) as fanget:
+            HANDLINGER[navn](f, verden)
+        assert fanget.value.kode == "SFTP"
+    assert len(kald(verden)) == 3
+    if ok and navn == "put":
+        assert (s / f".{KOPI}.json.del").read_bytes() == b"ny"
+
+
+@pytest.mark.parametrize("t", [{"sftp_nede": True, "stderr": {"sftp": "Permission denied (publickey)."}},
+                               {"sftp_fejl": [["ls", "i"]], "sftp_kode": 1}])
+def test_et_varigt_nej_proeves_ikke_igen(verden, t):
+    f, _ = med_filer(verden, KOPI)
+    tilstand(verden, **t)
+    with pytest.raises(Fejl):
+        f.liste()
+    assert len(kald(verden)) == 1
+
+
+def test_et_rigtigt_navn_overskrives_ikke_af_et_nyt_forsoeg(verden):
+    f, _ = med_filer(verden)
+    (verden / "ny").write_bytes(b"ny")
+    tilstand(verden, sftp_brud={"ord": "put"})
+    with pytest.raises(Fejl):
+        f.send(verden / "ny", KOPI)
+    assert len(kald(verden)) == 1
+
+
+@pytest.mark.parametrize("ord_", ["rename", "rm"])
+@pytest.mark.parametrize("efter", [True, False])
+def test_omdoeb_og_slet_slaar_op_foer_de_gentages(verden, ord_, efter):
+    """Er det sket, gentages det ikke; er det ikke sket, prøves der igen."""
+    f, s = med_filer(verden, f".{KOPI}.del", KOPI + ".json")
+    tilstand(verden, sftp_brud={"ord": ord_, "efter": efter})
+    f.omdoeb(f".{KOPI}.del", KOPI) if ord_ == "rename" else f.slet(f".{KOPI}.del")
+    assert {p.name for p in s.iterdir()} == {KOPI + ".json", *([KOPI] if ord_ == "rename" else [])}
+    assert len(kald(verden)) == (2 if efter else 3)  # kommandoen, listen og evt. kommandoen igen
+
+
+@pytest.mark.parametrize("ord_", ["rename", "rm"])
+def test_omdoeb_og_slet_giver_op(verden, ord_):
+    f, s = med_filer(verden, f".{KOPI}.del")
+    tilstand(verden, sftp_brud={"ord": ord_, "antal": 9})
+    with pytest.raises(Fejl):
+        f.omdoeb(f".{KOPI}.del", KOPI) if ord_ == "rename" else f.slet(f".{KOPI}.del")
+    assert [p.name for p in s.iterdir()] == [f".{KOPI}.del"] and len(kald(verden)) == 6
+
+
+def test_erstat_kvittering_naar_svaret_forsvinder(verden):
+    f, s = med_filer(verden, KOPI, KOPI + ".json")
+    tilstand(verden, sftp_brud={"ord": "rename", "efter": True})
+    erstat(verden, f)
+    assert (s / (KOPI + ".json")).read_bytes() == b"ny" and (s / KOPI).exists()
+
+
+def test_flere_filer_i_en_forbindelse(verden):
+    navne = [KOPI, KOPI + ".json"]
+    f, _ = med_filer(verden, *navne)
+    f.hent_flere(navne, verden / "rod")
+    assert {p.name: p.read_bytes().decode() for p in (verden / "rod").iterdir()} == {n: n for n in navne}
+    f.hent_flere([], verden / "rod")
+    assert len(kald(verden)) == 1
+    with pytest.raises(Fejl):
+        f.hent_flere([navne[0], "daa-kopi-20250101T000000Z.tar.age"], verden / "rod")
 
 
 def test_mappe_med_specialtegn(verden):
