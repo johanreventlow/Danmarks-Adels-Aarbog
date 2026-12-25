@@ -14,6 +14,31 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
 - **Ingen databaseændring.** Design, kendte rester og rækkefølgen kode → gennemsyn → udgivelse: [designet](superpowers/specs/2026-12-25-flere-slaegter-visning-design.md).
 
+## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
+
+> Projektejeren spurgte, hvorfor siderne blev læst to gange, og sagde ja til at skifte, hvis metoden bestod en prøve.
+
+- **Afløser** kravet om to læsere for præsenslister og dødslister. Stamtavler er ikke omfattet: de er ikke prøvet, og deres tekstlag er dårligere belyst.
+- **Hvorfor:** i 1.217 linjer (Reventlow og Bardenfleth) førte den anden læsning ikke til én rettelse af bogstaver eller tal i Opus' læsning.
+- **Prøven** på de samme sider: `presens_tekstlag.py` udpeger 17 % af linjerne. Af kunstige fejl fanger den 7.160 af 7.161 ændrede cifre, 99,2 % af
+  ændrede bogstaver, 96,3 % af tabte ord, alle 166 tabte dødskors og alle 64 oversprungne linjer. Den fanger også begge de bogstavfejl, Sonnet lavede.
+- **Det ser den ikke:** skilletegn, kursiv og en linje, der mangler yderst i afsnittet. Parseren stopper, når kursiv og dødsdato ikke passer sammen.
+  Læser både Claude og tekstlaget forkert på samme måde, opdages det heller ikke.
+- **Første brug** (dødslisterne, 69 sider, 2.684 linjer): 200 linjer blev set efter på scanningen, og læsningen holdt i dem alle. 1.764 poster er 1.699
+  personer. Alle 15, der også står i Reventlows eller Bardenfleths præsenslister, har samme dødsdato begge steder.
+- **Sider, der mangler i PDF'erne:** 2006-08 trykt s. 470-471 (dødslisten, L til O) og 2009-11 trykt s. 402-403 (præsenslisten, Skeel til Sperling).
+- **Uændret:** det uafhængige syn på familiebåndene (trin 3 i `/daa-presens`).
+
+## BESLUTTET: alle præsenslister og dødslister i de seks årbøger 1997-99 til 2012-14 er frigivet til Claude (#630, 2026-12-25)
+
+- **Afløser** kravet nedenfor om at tilføje hver slægt for sig. Projektejeren godkendte først Bardenfleths 13 sider og derefter alle slægter på én gang.
+- **PDF-sider:** 1997-99 (36-498), 2000-02 (32-342), 2003-05 (40-406), 2006-08 (48-454), 2009-11 (44-457) og 2012-14 (51-481). Det er hele afsnittet
+  »Fortegnelse over slægternes nulevende medlemmer«, fra første slægt til siden før Vallø Stift. Grænserne er fundet med et script på overskrifterne.
+- **Dødslisterne** er godkendt samme dag: 1997-99 (502-515), 2000-02 (345-354), 2003-05 (409-422), 2006-08 (458-470), 2009-11 (461-469) og 2012-14
+  (485-493). De viser, hvem der er død siden sidste årbog. Der findes endnu ingen parser til dem.
+- **Ikke med:** Vallø Stift, foreningens medlemsliste, stamtavlerne i samme bøger og andre årbøger. De kræver en ny beslutning.
+- **Rammerne** er ellers dem i beslutningen nedenfor. Ingen import, og roadmappets rækkefølge er uændret.
+
 ## BESLUTTET: Claude må læse præsenslister for alle slægter, mens projektet er privat (#630, 2026-12-25)
 
 > Projektejeren udvikler indtil videre alene og til eget privat brug og vil ikke vente på en afklaring af #630 punkt 1.
@@ -122,6 +147,20 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
     Egne kopier slettes bagefter, backupfilen gør ikke.
   - Et nyt udtræk med Claude, hvis det nuværende ikke kan omsættes til importens form.
 - **Kræver stadig særskilt ja:** enhver ændring i prod, herunder DDL, profil og kilderække, og selve importen.
+
+## BESLUTTET: personsiden viser redaktionens oplysninger under bogens ord (#552 etape 2c, 2026-12-24)
+
+> Udmønter beslutningen fra 23/12 (»ét samlet interface«). Design: [afsnit 6.1](superpowers/specs/2026-12-23-redaktion-samlet-interface-design.md).
+> Kun web og mobil; databasen er ikke ændret.
+
+- **Reglen:** redaktionens valgte oplysning står under bogens ord med mærket »Redaktionens oplysning«, uanset hvilken udgave læseren har valgt. Bogens ord står øverst og ændres ikke. Har ingen bog en værdi, er oplysningen selve linjen.
+- **Ændrer 2026-11-12** (6e, afgørelse 9), hvor redaktionens valg kun sås i navnet øverst og uden markering. Det gælder nu kun navn, fødenavn og tilnavn.
+- **Kun registrerede kilder vises** (projektejeren valgte om 2026-12-25): læserne ser altid, at oplysningen er redaktionens, men kun kilden, når den er
+  valgt på kildelisten. Det, redaktøren skriver i noten, vises ikke på siden; det kan stadig læses i Redaktionen.
+  Grunden er, at noterne er redaktionens arbejdsnoter. Først var det besluttet at vise dem som »Kilde: …«. Reglen gælder også »Forældre ukendt« i stamtræet.
+- **Ændrer 2026-12-01** (#389): »jf. …« med ⓘ gælder kun DAA-udgaver. En anden registreret kilde vises som »Kilde: …«.
+- **Vides det ikke, hvem der har skrevet oplysningen, sættes intet mærke**, heller ikke når opslaget af det fejler.
+- Reglen står kun i `@daa/core` (`redaktionensOplysning.ts` og `editionFacts.ts`).
 
 ## BESLUTTET: redaktørens egne oplysninger kan erstattes, og embeder kan rettes, uden at bogens påstande røres (#552 etape 2b, 2026-12-24)
 

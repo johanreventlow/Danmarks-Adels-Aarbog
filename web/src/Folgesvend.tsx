@@ -1231,7 +1231,7 @@ function Placeholder({ label, onHome }: { label: string; onHome: () => void }) {
     <div style={{ padding: '40px clamp(16px, 4vw, 40px)' }}>
       <Tilstand helSide etiket="Ikke bygget endnu" titel={label ? `${label} findes ikke endnu` : 'Siden findes ikke endnu'}
         handlinger={<Link href="/" onNavigate={onHome} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til forsiden</Link>}>
-        Den side, linket peger på, er ikke en del af Aarbogen endnu.
+        Den side, linket peger på, findes ikke her endnu.
       </Tilstand>
     </div>
   );

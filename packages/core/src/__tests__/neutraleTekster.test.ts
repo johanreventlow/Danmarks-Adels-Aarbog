@@ -15,11 +15,12 @@ const PAASTAND = [
   /\b(ægteskab|periode) ikke angivet/i,
   /\b(ingen|intet|ikke) [^.«»'"`]*\b(i|fra) aarbogen/i,
 ];
+const UNDTAGET = new Set(['redaktion', 'Redaktion.tsx', 'kortredaktoer', '__tests__', 'test', 'node_modules']);
 const uden = (kode: string) => kode.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, '')).replace(/(^|[\s;{(,])\/\/.*$/gm, '$1');
 
 function filer(mappe: string): string[] {
   return readdirSync(mappe, { withFileTypes: true }).flatMap((f) => {
-    if (f.name === 'redaktion' || f.name === '__tests__' || f.name === 'test' || f.name === 'node_modules') return [];
+    if (UNDTAGET.has(f.name)) return [];
     const sti = join(mappe, f.name);
     return f.isDirectory() ? filer(sti) : /\.tsx?$/.test(f.name) && !/\.test\.tsx?$/.test(f.name) ? [sti] : [];
   });

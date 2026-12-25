@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { kildefeltTekst } from '@daa/core';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { FAKTATYPER_MED_STED, type FeltEvidens, type Oplysning } from '../../data/redaktionRead';
+import { FELT_FAKTATYPE } from '../../data/redaktionWrite';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import { Body, BtnLabel, Mono, Serif } from '../Typography';
 
@@ -17,10 +19,11 @@ export type FaktaAction =
 // Inline-editor tilstand: hvilken oplysning redigeres (assertionId) eller 'ny'
 type EditState = { mode: 'redigér'; assertionId: number } | { mode: 'tilføj' } | null;
 
-export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false, label, medDato = false }: {
+export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false, label, medDato = false, skjult }: {
   felt: string; evidens?: FeltEvidens; onAction: (a: FaktaAction) => void; hideFeltLabel?: boolean;
   // label: visningsnavn i stedet for feltnøglen. medDato: feltet har tekst + en valgfri dato ved siden af (#558).
   label?: string; medDato?: boolean;
+  skjult: boolean; // læserne kan ikke se personen
 }) {
   const [open, setOpen] = useState(false);
   const [editState, setEditState] = useState<EditState>(null);
@@ -102,6 +105,7 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false, labe
                 />
                 {isEditing ? (
                   <InlineEditor
+                    felt={felt} skjult={skjult}
                     vaerdi={scratch.vaerdi}
                     kilde={scratch.kilde}
                     label="Redigér oplysning"
@@ -119,6 +123,7 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false, labe
           })}
           {isTilføjEdit ? (
             <InlineEditor
+              felt={felt} skjult={skjult}
               vaerdi={scratch.vaerdi}
               kilde={scratch.kilde}
               label="Ny oplysning"
@@ -183,13 +188,14 @@ function OplysningRad({ o, medDato, onGørKonklusion, onRedigér, onSlet }: {
   );
 }
 
-function InlineEditor({ vaerdi, kilde, label, dato, gammelDato, onDato, onVaerdi, onKilde, onGem, onAnnuller }: {
-  vaerdi: string; kilde: string; label: string;
+function InlineEditor({ felt, skjult, vaerdi, kilde, label, dato, gammelDato, onDato, onVaerdi, onKilde, onGem, onAnnuller }: {
+  felt: string; skjult: boolean; vaerdi: string; kilde: string; label: string;
   dato?: string; onDato?: (v: string) => void; // dato: kun for felter med tekst + valgfri dato
   gammelDato?: string; // påstandens nuværende dato; databasen beholder den, når datofeltet tømmes
   onVaerdi: (v: string) => void; onKilde: (v: string) => void;
   onGem: () => void; onAnnuller: () => void;
 }) {
+  const laeserne = kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen', skjult });
   return (
     <View style={styles.inlineEditor}>
       <Mono size={9} color={Colors.inkMuted} style={{ marginBottom: 6 }}>{label.toUpperCase()}</Mono>
@@ -218,8 +224,10 @@ function InlineEditor({ vaerdi, kilde, label, dato, gammelDato, onDato, onVaerdi
         value={kilde}
         onChangeText={onKilde}
         placeholder="Kilde (valgfri)"
+        accessibilityHint={laeserne}
         placeholderTextColor={Colors.inkMuted}
       />
+      <Body size={12} color={Colors.inkMuted} style={{ marginTop: 4 }}>{laeserne}</Body>
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
         <Pressable style={[styles.gemBtn, { flex: 1 }]} onPress={onGem}>
           <BtnLabel color="#fff">Registrér</BtnLabel>
