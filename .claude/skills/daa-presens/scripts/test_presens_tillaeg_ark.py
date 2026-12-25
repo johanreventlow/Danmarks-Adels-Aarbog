@@ -376,6 +376,24 @@ def test_et_sted_der_er_trykt_som_sst_vises_med_sin_betydning():
     assert "sst. (dvs. Andenstad)" in pa.byg_ark(p, e, b)
 
 
+@pytest.mark.parametrize("foerst,saa", [("1975-05-05", "1976-07-07"), ("1975", "1975-05-05")])
+def test_begge_posters_vielse_staar_i_delen_nye_naar_begge_skrives(foerst, saa):
+    l = liste(post("far", gift=[aegte("Eva", foerst)]), post("e", "Eva", koen="kvinde", gift=[aegte("Far", saa)]))
+    kob = [("L1#far/v1", "L1#e")]
+    p, _ = alt(l, FAR, samme=kob)
+    p, e = alt(l, FAR, {k["id"]: {"valg": "modstrid"} for k in p["kort"]}, kob)
+    assert [d for u, d in zip(p["paastande"], pa.oplysningernes_dele(p)) if u["type"] == "vielse"] == ["nye", "nye"]
+    assert f"<td>{foerst}; {saa}</td>" in pa.byg_ark(p, e, FAR)
+
+
+def test_listens_egen_anden_post_ligner_ikke_vores():
+    l = liste(post("far", stilling=["smed"]), post("a", noter=[_person("Far", stilling=["smed"]), _person("Mor")]))
+    p, e = alt(l, basis(person("far", gift=[hustru("Mor")], boern=(2, 2)), person("a")))
+    h = pa.byg_ark(p, e, basis(person("far", gift=[hustru("Mor")], boern=(2, 2)), person("a")))
+    assert re.findall(r"<td>Stilling</td><td>smed</td><td>(.*?)</td>", h) == ["", "smed<br><small>Listens anden post</small>"]
+    assert h.count("Listens anden post") == 1
+
+
 def test_et_kort_om_en_kendt_naevner_personen_en_gang():
     b, l = basis(person("anton carl", foedt="1950-01-02")), liste(post("c", "Anton", foedt="1955-05-05"))
     kob = [("L1#c", "S#I-1")]

@@ -251,6 +251,7 @@ def _tabel(o: _Opslag, raekker: list[dict]) -> str:
     ud = ["<table><tr><th>Person</th><th>Oplysning</th><th>Bogen</th><th>Vi har</th><th>Side</th></tr>"]
     for u in raekker:
         note = " <small>(står i den løbende tekst hos os)</small>" if u["nuance"] == "i prosaen" else ""
+        note += "<br><small>Listens anden post</small>" if u["mod"] and u["mod"] not in o.node else ""
         note += "".join(f"<br><small>Dit svar: {_VALG[s['valg']]}</small>" for s in u["svar"])
         ud.append(f"<tr><td>{escape(o.hvem(u))}</td><td>{_ART[u['type']]}</td><td>{escape(o.bogens(u))}</td>"
                   f"<td>{escape(o.vores(u))}{note}</td><td>{o.post[u['noegle']]['pdfside']}</td></tr>")
@@ -264,7 +265,7 @@ def _nye(o: _Opslag, plan: dict, raekker: list[dict]) -> str:
         # den anden posts bekræftelse gentager kun; er posterne uenige, skal begge ord ses
         if u["udfald"] in SKREVET and u["udfald"] != "bekraeftet" and u["type"] != "vielse" and (u["type"], u["udfald"]) != ("navn", "nyt_faktum"):
             egne.setdefault(u["noegle"], []).append(f"{_ART[u['type']]}: {o.bogens(u)}")
-    viede = {u["relation"]: u for u in plan["paastande"] if u["type"] == "vielse" and u["udfald"] == "nyt_faktum"}
+    viede = {u["relation"]: u for u in plan["paastande"] if u["type"] == "vielse" and u["udfald"] in SKREVET and u["udfald"] != "bekraeftet"}
     for r in [r for r in raekker if "noegler" in r]:
         ud.append(f"<tr><td>{escape(o.navn(r['id']))}</td><td>{'levende, skjult' if r['levende'] else 'død'}</td>"
                   f"<td>{escape('; '.join(x for k in r['noegler'] for x in egne.get(k, [])))}</td><td>{o.post[r['noegler'][0]]['pdfside']}</td></tr>")
