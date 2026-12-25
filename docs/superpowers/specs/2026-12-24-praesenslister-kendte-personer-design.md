@@ -72,8 +72,11 @@ Et tillæg opretter aldrig en slægt eller en linje. De nye skrivere er søstre 
 **T8. Fra liste til forslag.** Løser mangel 4 og 7.
 
 - Listerne er allerede læst og delt op, så der køres intet modeludtræk. Eksportens påstande går direkte ind som forslag, mærket som regelbaserede og med parserens version.
-- Et familiebånd bevises på en af to måder: af ordene i postens egen tekst eller af bogens overskrift og postens plads under den. Overskriften bliver sit eget kildested.
-  I de seks lister står 62 bånd kun i overskriften. Barnet peger på forælderen (`relation.parent`); 7b's bevis, en sætning om børnene i forælderens egen post, findes ikke i en liste.
+- **Et familiebånd bevises fra barnets post** (`relation.parent`). 7b's bevis, en sætning om børnene i forælderens egen post, findes ikke i en liste. I de seks lister står
+  62 bånd kun i bogens overskrift. Barnets post er da det første bevis, og overskriften det næste: databasen kræver, at barnet selv optræder i det første.
+- Båndet bevises for den forælder, der har sin egen post. Den anden følger af familien. Er forælderen kun nævnt i barnets post, er båndet et kort.
+- Adoptiv-, pleje- og stedbørn kan ikke få en kildebinding med dagens regel, som kræver rollen »barn«. De er kort, og båndet oprettes uden binding.
+- To skrivere skal udvides: `interpretation_accept` afviser i dag `relation.parent`, og skriveren for overskrifter kender ikke listernes slags.
 
 ### Opdatering
 
@@ -136,7 +139,7 @@ begge dele undervejs, ville gæster se halve resultater. Derfor deles skrivninge
 - **Hvorfor sådan:** en aktivering må kun have ét element, og efter `skrevet` afvises almindelige batches (`begin_import_kerne`). 7b's kø (`creation_import_udskudt`) kan kun rumme en
   offentlig ægtefælle i importens egen familie. Køres de tre kald i samme transaktion, skal hverken køen eller dækningskontrollen kende til noget, der venter.
 - Læst i koden er der ingen spærring mod det, men det er ikke kørt. **Det er det første, der prøves i testbasen.** Aktiveringen tager fortryd/slet-låsen, efter at batchen har taget
-  `samme_som`-låsen; den omvendte rækkefølge af den faste. Låsen skal derfor tages først i transaktionen.
+  `samme_som`-låsen; den omvendte rækkefølge af den faste. Det samme gælder låsen for stedstrukturen. Begge skal derfor tages først i transaktionen, i den rækkefølge.
 - Fejler ét led, rulles hele udgivelsen tilbage.
 - **Fristen på 14 dage** løber fra udgivelsen, som i 7b.
 - **Skjul afvises.** Det ville kun ramme de nye personer. Fortrydelse tillades i stedet direkte fra `publiceret`; i dag skal en import skjules først.
@@ -160,7 +163,7 @@ familien, eller posten sættes på listen over ikke oprettede.
 | Det, listen siger om forældrene | Familien |
 |---|---|
 | Begge, og de er et par i netop én familie hos os | Barnet føjes til den |
-| Begge, og den ene er en ny ægtefælle | Den familie, N5 opretter; aldrig en ekstra |
+| Begge, og mindst den ene er ny | Den familie, N5 opretter; aldrig en ekstra |
 | Begge, og de findes hos os, men ikke som par | Kort |
 | Kun den ene, eller flere ægteskaber uden at det rette er nævnt | Kort, også når vi kun kender én familie |
 
