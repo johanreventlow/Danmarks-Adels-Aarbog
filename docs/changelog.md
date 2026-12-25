@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-25 — En præsensliste kan blive til ét ark, der godkendes samlet (#883)
+
+Kun lokale værktøjer. Intet er ændret i databasen eller appen, og en godkendt plan kan endnu ikke importeres.
+
+- Værktøjerne sammenligner en liste med det, vi har, og foreslår, hvem der er kendt eller ny, hvilken familie de hører til, og hvilke oplysninger der er nye.
+- Tvivl bliver altid et spørgsmål i arket, fx mulige dubletter, modstrid og uenighed om, hvorvidt en person er død. Resten godkendes i samlede dele, og næste liste bygger kun på det, der er godkendt.
+- Kørt på Reventlows seks lister, som om kun stamtavlen fra 1939 fandtes: ingen person blev oprettet to gange. Mod stamtavlen fra 2018-20 var alle kendt.
+- Bopæl kommer ikke med. Kommandoerne står i [vejledningen](../.claude/skills/daa-presens/SKILL.md), og databasedelen venter efter [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md).
+
 ## 2026-12-25 — »Privat« i telefonens redaktion viser det, der er gemt (#860 R39-14)
 
 Fortrød redaktøren i bekræftelsen, blev kontakten stående på »privat«, selv om intet var gemt. Efter et rigtigt gem eller en fortrydelse i Historik
