@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { personKreds, slaegtRpc, stedfakta, TABLE_FIXTURES } from './fixtures';
+import { COORDINATE_ROWS, PERSONS, personKreds, SLAEGT, slaegtRpc, stedfakta, TABLE_FIXTURES } from './fixtures';
+import { kredsSvar, personRaekke, raekker, skemaFor, type Raekker } from '../src/test/kredsSvar';
 
 // Personsiden henter personens kreds, ikke hele slægten (#622 trin 4). Opdigtede data; ingen kald når nettet.
 const STED = { id: 10, navn: 'Testrup Kirke', lat: 55.5, lon: 11.5, parent_id: null, type: 'bygning', koord_sikkerhed: null };
@@ -47,6 +48,40 @@ test('en gæst på en personside: ét kald til kredsen og intet til hele slægte
   console.log(`[622] kald på en personside: ${uden} før, ${nu.length} nu`);
   expect(nu.length).toBeLessThan(uden);
   expect(nu.length).toBeLessThanOrEqual(19);
+});
+
+test('en person med linje i en ny slægt: navnet med det samme, linket når listen kommer, og ikke flere kald', async ({ page }) => {
+  const linjer = [
+    { id: 20, source_id: 1, kode: null, navn: 'Ask', canonical_label: 'Ask', slaegt_id: 2, slaegtsnavn: 'Ask', parent_lineage_id: null },
+    { id: 21, source_id: 1, kode: 'I', navn: 'Ask til Skov', canonical_label: 'Ask til Skov', slaegt_id: 2, slaegtsnavn: null, parent_lineage_id: 20 },
+  ];
+  const kilder = TABLE_FIXTURES.source as Raekker['kilder'];
+  let slip!: () => void;
+  const fri = new Promise<void>((r) => { slip = r; });
+  const set: string[] = [];
+  await page.route('**/rest/v1/**', async (route) => {
+    const sti = new URL(route.request().url()).pathname.split('/rest/v1/')[1] ?? '';
+    set.push(sti);
+    if (sti === 'slaegt') await fri;
+    const body = sti === 'rpc/narrative_record_contract_version' ? 2
+      : sti === 'rpc/public_person_kreds' ? kredsSvar(raekker({
+        personer: PERSONS.map(personRaekke), kilder, koordinater: COORDINATE_ROWS as Raekker['koordinater'], ...skemaFor(linjer),
+      }), 1)
+      : sti === 'slaegt' ? [SLAEGT, { id: 2, slug: 'ask', navn: 'Ask', sorteringsnavn: null, status: 'historical' }]
+      : TABLE_FIXTURES[sti] ?? [];
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/person/1');
+  await expect(page.getByRole('heading', { level: 1, name: 'Person 1 af Testslægten' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Slægten Ask · Ask til Skov/)).toBeVisible(); // slægtslisten er stadig på vej
+  await expect(page.getByRole('link', { name: 'Ask', exact: true })).toHaveCount(0);
+  slip();
+  await expect(page.getByRole('link', { name: 'Til slægtens forside' })).toHaveAttribute('href', '/slaegt/ask');
+  await expect(page.getByRole('link', { name: 'Vis i stamtræet' })).toHaveAttribute('href', '/slaegt/ask/stamtrae?fokus=1');
+  await page.waitForLoadState('networkidle');
+  expect(set.filter((s) => s === 'slaegt')).toHaveLength(1);
+  expect(set.filter((s) => ['person', 'rpc/public_slaegt_personer', 'rpc/public_slaegt_familier'].includes(s))).toEqual([]);
+  expect(set.length).toBeLessThanOrEqual(19);
 });
 
 // Far (1) med tolv børn, så siden kan rulles; Hans (3) er det første.
