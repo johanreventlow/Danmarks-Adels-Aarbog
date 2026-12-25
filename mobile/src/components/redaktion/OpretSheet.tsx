@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ESTATE_SLAGS } from '@daa/core';
 import { SkrivePreviewSheet } from './SkrivePreviewSheet';
 import { pickerSheetStyles } from './pickerSheetStyles';
-import { useStore } from '../../store/useStore';
+import { genindlaesRedaktion } from '../../store/genindlaesRedaktion';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import { Body, BtnLabel, Mono, Serif } from '../Typography';
 import type { Change } from '../../data/redaktionWrite';
@@ -81,14 +81,10 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
 
   async function efterOpret(result?: unknown) {
     const t = type; // bevares før nulstil
-    await useStore.getState().loadRedaktionModel(true);
-    if (useStore.getState().redaktionStatus !== 'ready') {
-      Alert.alert('Oprettet', 'Posten blev oprettet, men listen kunne ikke opdateres. Genindlæs appen for at se den.');
-      luk();
-      return;
-    }
+    await genindlaesRedaktion(() => {
+      if (t === 'person' && result != null) router.push(`/redaktion/person/${result}` as never);
+    });
     luk();
-    if (t === 'person' && result != null) router.push(`/redaktion/person/${result}` as never);
   }
 
   const navnLabel = type === 'kilde' ? 'Titel' : 'Navn';
