@@ -151,3 +151,6 @@ Efter prøveimporten ses en lokal liste igennem over alle, der regnes for døde 
 forælder, når personen står i to poster. Kendt rest: intet værn mod at erklære et barn og dets forælder som samme person; det kræver et forkert svar.
 Dækningskontrollen alene beviser ikke, at alt er med (decisions 2026-12-25). Resultatet holdes derfor op mod tal, der ikke kommer fra importen: opdelingens
 poster, floknumre og børnetal, `vielser_klassisk.py`s vielser og ægtefæller, og de to parkerede vielser. En forskel forklares, før importen kan foreslås til prod.
+**Identitetsportens tærskel er `rygrad.klynge.sikker = "1"` i bogens rygradsprofil** (7b har `"0.7"`). Med 0,7 er ens navn og ét fælles årstal nok. En ægtefælle, der
+ligner en af importens egne personer, bliver da slået sammen med vedkommende uden et kort (`samme_klynge`, led B). Med `"1"` skal navn, fødselsår, dødsår og køn alle
+passe; resten er kort. Efter prøveimporten tælles grupper med flere medlemmer og udfaldet `ny_person` eller `samme_klynge` i begge led, og hver af dem læses efter i bogen.

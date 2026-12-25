@@ -205,6 +205,8 @@ dag; læseren ser én person, og begge tekster bevares. To tilfælde:
 - Findes personen i prod, peger den nye række på gruppens kanoniske række. Kortet får svaret »ny række, samme person«, så det ikke
   forveksles med en ny person.
 - En klynge blev fravalgt: driveren afviser to placerede poster i samme klynge, og den ene posts tekst og linje ville gå tabt.
+- Identitetsporten må ikke selv slå to personer sammen på navn og ét årstal. Bogens rygradsprofil sætter derfor tærsklen `klynge.sikker` til `"1"`; alt andet end fuldt
+  sammenfald bliver et kort.
 - Forundersøgelsens »må ikke oprettes igen« læses som: læseren må ikke se to personer. Udgavens egen vielse oprettes også, som for
   1939; klienten samler familier med samme par.
 - Vielsen, der er afgjort som sandsynlig, får konfidensen fra sin egen godkendte disposition (D9). Kun »sandsynlig«
