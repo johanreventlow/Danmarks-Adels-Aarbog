@@ -3,6 +3,7 @@ import { useId, useRef, useSyncExternalStore } from 'react';
 import { abonnerUgemt, hentUgemtSpoergsmaal, svarUgemt } from '../data/ugemt';
 import { T } from '../theme';
 import { Dialog } from './kortredaktoer/Dialog';
+import { PanelGraense } from './PanelGraense';
 
 export function UgemtDialog() {
   const spoergsmaal = useSyncExternalStore(abonnerUgemt, hentUgemtSpoergsmaal);
@@ -10,7 +11,9 @@ export function UgemtDialog() {
   const tekstId = useId();
   if (!spoergsmaal) return null;
   const bliv = () => svarUgemt(false);
+  // Grænsen ligger herinde (#860, R39-11): forsvandt hele komponenten, blev der ikke spurgt ved næste sideskift.
   return (
+    <PanelGraense navn="Du har ugemte ændringer" noegle={spoergsmaal} onLuk={bliv} tegn={() => (
     <Dialog titel="Du har ugemte ændringer" onLuk={bliv} startFokus={blivRef} oeverst beskrevetAf={tekstId}>
       <div id={tekstId} style={{ fontSize: 14, marginTop: 10 }}>
         Dette går tabt, hvis du går videre uden at gemme:
@@ -24,5 +27,6 @@ export function UgemtDialog() {
           style={{ background: T.danger, color: '#fff', border: `1px solid ${T.danger}`, borderRadius: 6 }}>Forlad uden at gemme</button>
       </div>
     </Dialog>
+    )} />
   );
 }

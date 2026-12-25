@@ -119,7 +119,7 @@ BEGIN
     PERFORM pg_temp.kl_tjek('vielse_'||v::text,v_v2->'regel_opfyldt'=v->2 AND v_v2 ? 'vielse_senest'=(v->>0 IS NULL AND v->>1 IS NOT NULL));
   END LOOP;
   FOR v IN SELECT value FROM jsonb_array_elements('[["f. 1750 † 1810; g. 1780 m. ",1780],["Gift 1° 1812 m. A. B., f. 1790 † 1820; 2° 1822 m. ",1822],["1602 g. m. ",null],
-      ["Gift 4 Maj 1860 i Prøveby (S. Mikkel 1901) m. ",1860],["Gift m. ",null],["f. 1850, g. m. ",null],["Gift 1850 el. 1851 m. ",null],["g. 1850 m. A. B. † 1870, og m. ",null],
+      ["Gift 4 Maj 1860 i Prøveby (S. M.) m. ",1860],["Gift 4 Maj 1860 i Prøveby (S. Mikkel 1901) m. ",null],["Gift 1905 i Prøveby (rettere 1930) m. ",null],["Gift 1905 i Prøveby (?) m. ",null],["Gift (vistnok) i Prøveby 1905 m. ",null],["Gift ved Kgl. Bevilling 1905 m. ",null],["Vistnok gift 1905 m. ",null],["Gift m. ",null],["f. 1850, g. m. ",null],["Gift 1850 el. 1851 m. ",null],["g. 1850 m. A. B. † 1870, og m. ",null],
       ["g. 1850 m. A. B., f. 1830, og m. ",null],["Udgift 1850 til ",null],["",null],[null,null],["Gift efter 1900 m. ",null],["g. ca. 1905 m. ",null],
       ["g. 1850? m. ",null],["Gift 1850-60 m. ",null],["Gift 1850 m. A. B., anden Gang m. ",null],["Gift 1850 med A. B. m. ",null],["Gift (f. 1850) m. ",null],["Gift 1850 (Kbh.) m. Kaptajn ",1850],["Gift 1900 m. A. B. (g. 2° 1945 m. ",null],["Gift 1850 (?) m. ",null],["Gift 1850 (formentlig) m. ",null],["Gift 1850 (1851) m. ",null],["Gift 1850 (el. 1851) m. ",null],["E. F.) Gift 1850 m. ",null],
       ["Gift før 1850 m. ",null],["Gift i den 1742 opførte Slotskirke m. ",null],["Gift paa Testgaard, som han arvede 1890, m. ",null],["Gift, 1890 Løjtnant, m. ",null],["Gift 1890 (borgerligt 1950) m. ",null],
@@ -128,6 +128,10 @@ BEGIN
   END LOOP;
   FOR v IN SELECT value FROM jsonb_array_elements('[["† 4 Maj 1738",1738],["† efter 1790",null],["† 1790 el. 1791",null],["† 1790, begr. 1790",1790],["levede endnu 1700",null],["†",null],["† 1790/91",null]]') LOOP
     PERFORM pg_temp.kl_tjek('sikkert aar: '||(v->>0),private.sikkert_aar(v->>0) IS NOT DISTINCT FROM (v->>1)::integer);
+  END LOOP;
+  FOR v IN SELECT value FROM jsonb_array_elements('[[", f. 1930 i Prøveby (?). ",true],[" (F.: Bo Digt), f. 4 Maj 1930",true],[" (F.: Bo Digt og Ida Prøve) f. 1930 (?)",true],[", f. 1850 † 1930",false],[", f. i Prøveby, 1930 Lærer",false],
+      ["; 2° 1932 m. Ida Prøve, f. 1910",true],[" (g. 2° 1950 m. Bo Prøve), f. 1930 (?)",true],[", født 1930 (?)",true],[" (g. 2° 1950 m. Bo Prøve, f. 1930",true],[" (Datter af Bo, f. 1860), f. 1930",true],["",false]]') LOOP
+    PERFORM pg_temp.kl_tjek('foedt efter: '||(v->>0),private.foedt_efter(v->>0,1891)=(v->>1)::boolean);
   END LOOP;
   PERFORM pg_temp.kl_tjek('uden_graense_er_reglen_aldrig_opfyldt',
     NOT (private.person_from_persona_grundlag_v2('p',ARRAY[1700],ARRAY[1700],true,NULL)->>'regel_opfyldt')::boolean);

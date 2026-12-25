@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+// R39-11 (#860): en fejl i ét afsnit på redaktionens personskærm lader den ugemte biografi stå. Opdigtede data.
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, expect, test, vi } from 'vitest';
+import type { RedSession } from '../data/auth';
+import type { HaendelsePost } from '../data/redaktionRead';
+
+const mocks = vi.hoisted(() => ({
+  currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonEvidence: vi.fn(),
+  fetchHaendelserForPerson: vi.fn(), fetchStoriesForPerson: vi.fn(), fetchNarrativer: vi.fn(), fetchPersonFamilie: vi.fn(),
+  fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
+  fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), fetchForaeldreKonfliktAntal: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(),
+  fetchPersonNarrativeRecords: vi.fn(), fetchOverviewMarks: vi.fn(),
+}));
+vi.mock('../data/personPurge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/personPurge')>()), fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
+vi.mock('../data/historik', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/historik')>()), hentHistorik: vi.fn().mockResolvedValue({ saet: [], naeste_foer_id: null }),
+}));
+vi.mock('../data/redaktionRead', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/redaktionRead')>()),
+  fetchRedaktionPersoner: mocks.fetchRedaktionPersoner, fetchSources: mocks.fetchSources, fetchPersonEvidence: mocks.fetchPersonEvidence,
+  fetchHaendelserForPerson: mocks.fetchHaendelserForPerson, fetchStoriesForPerson: mocks.fetchStoriesForPerson, fetchNarrativer: mocks.fetchNarrativer,
+  fetchPersonFamilie: mocks.fetchPersonFamilie, fetchPersonRelationer: mocks.fetchPersonRelationer, fetchSammeSomLinks: mocks.fetchSammeSomLinks,
+  fetchRedPersonMedia: mocks.fetchRedPersonMedia, fetchForaeldreUkendtMarkering: mocks.fetchForaeldreUkendtMarkering,
+  fetchForaeldreSlot: mocks.fetchForaeldreSlot, fetchBarnFamilie: mocks.fetchBarnFamilie, fetchForaeldreKonfliktAntal: mocks.fetchForaeldreKonfliktAntal,
+  fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: mocks.fetchOverviewMarks,
+}));
+vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
+vi.mock('../data/redaktionWrite', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/redaktionWrite')>()), submitChange: mocks.submitChange,
+}));
+
+import Redaktion from '../Redaktion';
+
+const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
+const haendelse = (over: Partial<HaendelsePost> = {}): HaendelsePost => ({
+  id: 71, klausul: 'blev kammerjunker 1777', kategori: 'embede',
+  dato: { min: '1777-01-01', max: '1777-12-31', qualifier: null, raw: '1777' },
+  feedStatus: 'kandidat', narrativeId: 9, spanStart: null, spanLaengde: null,
+  sourceId: 1, sourceTitel: 'DAA 2018-20', side: '12', factId: null, relationId: null, ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  window.history.pushState(null, '', '/redaktion/person/1');
+  mocks.currentSession.mockResolvedValue(session('redaktion'));
+  mocks.fetchRedaktionPersoner.mockResolvedValue([{ id: '1', navn: 'Test Testesen', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false }]);
+  mocks.fetchSources.mockResolvedValue([]);
+  mocks.fetchPersonEvidence.mockResolvedValue({ felter: {}, koen: null });
+  mocks.fetchHaendelserForPerson.mockResolvedValue([haendelse()]);
+  mocks.fetchNarrativer.mockResolvedValue([{ id: 9, sourceId: 1, sourceTitel: 'DAA 2018-20', udgave: 'DAA 2018-20', side: '12',
+    tekst: 'Han blev kammerjunker 1777 og døde ugift.', privat: false }]);
+  // Personens biografi står i kildepost-editoren; hoppet lander i postens tekstfelt fra hændelsens udgave (kilde 1).
+  mocks.fetchPersonNarrativeRecords.mockResolvedValue({ legacyPublications: [], records: [
+    { sourceId: 2, sourceYear: 1939, sourceLabel: 'DAA 1939', recordKey: 'R-1', sourceRecordRef: 'r1', status: 'draft', stateSha256: 'a'.repeat(64),
+      text: 'Han blev kammerjunker 1777 i en anden udgave.', recordLabel: 'Post A', citationLabel: 'DAA 1939, s. 1', allowedActions: ['save_draft'], blockingReason: null },
+    { sourceId: 1, sourceYear: 2018, sourceLabel: 'DAA 2018-20', recordKey: 'R-2', sourceRecordRef: 'r2', status: 'draft', stateSha256: 'b'.repeat(64),
+      text: 'Han blev kammerjunker 1777 og døde ugift.', recordLabel: 'Post B', citationLabel: 'DAA 2018-20, s. 12', allowedActions: ['save_draft'], blockingReason: null },
+  ] });
+  mocks.fetchOverviewMarks.mockResolvedValue({ bySource: new Map(), byNarrative: new Map() });
+  // jsdom har ingen scrollIntoView; hoppet ruller til tekstfeltet, før det markerer klausulen.
+  Element.prototype.scrollIntoView = vi.fn();
+  for (const m of [mocks.fetchStoriesForPerson, mocks.fetchPersonRelationer, mocks.fetchSammeSomLinks, mocks.fetchRedPersonMedia]) m.mockResolvedValue([]);
+  mocks.fetchPersonFamilie.mockResolvedValue({ somPartner: [], somBarn: [] });
+  for (const m of [mocks.fetchForaeldreUkendtMarkering, mocks.fetchForaeldreSlot, mocks.fetchBarnFamilie, mocks.loadModel]) m.mockResolvedValue(null);
+  mocks.fetchForaeldreKonfliktAntal.mockResolvedValue(0);
+  mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => ({ dryRun: o.dryRun, call: { fn: 'x', args: {} }, direkte: true, result: null }));
+});
+
+test('fejler minihistorierne, består den ugemte biografi, og Prøv igen henter afsnittet tilbage', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  let fejler = false;
+  const story = { id: 5, get titel() { if (fejler) throw new Error('eksempelfejl'); return 'Titel'; }, tekst: 't', status: 'kladde', privat: false,
+    haendelseId: null, dato: { min: null, max: null, qualifier: null, raw: null }, kilder: [], publiceretDato: null, factId: null, relationId: null };
+  mocks.fetchStoriesForPerson.mockResolvedValue([story]);
+  render(<Redaktion />);
+  const felt = async () => await screen.findByLabelText('Tekst for Post B') as HTMLTextAreaElement;
+  await screen.findByText('Titel');
+  fireEvent.change(await felt(), { target: { value: 'Ugemt tekst' } });
+  fejler = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Ret i kilden' })); // tegner redaktionen igen
+  expect((await screen.findByText(/»Minihistorier« kunne ikke vises/))).toBeTruthy();
+  expect((await felt()).value).toBe('Ugemt tekst');
+  fejler = false;
+  fireEvent.click(screen.getByText('Prøv igen'));
+  expect(await screen.findByText('Titel')).toBeTruthy();
+  expect((await felt()).value).toBe('Ugemt tekst');
+});

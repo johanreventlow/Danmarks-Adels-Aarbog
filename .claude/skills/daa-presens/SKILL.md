@@ -40,9 +40,35 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    `rettelser.json`, hver med en grund. Den skal ende med 0 ulæste linjer og 0 afvigelser.
 3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.
 4. `presens_sammenlign.py` kobler personer på tværs af lister og stamtavle og fordeler forskellene på fem udfald. Afgørelser og
-   forklarede forskelle står i `kobling.json`.
-5. `presens_eksport.py` skriver importklare filer uden bopæl. **Her slutter vejen i dag:** importvejen kan hverken skrive om nulevende eller om personer, vi allerede har
-   (udkast til en løsning: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`).
+   forklarede forskelle står i `kobling.json`. `ubrugte_koblinger` er dem, der nævner en post uden for kørslen; andet end 0 er som regel et
+   forkert id eller en liste, der mangler.
+5. `presens_eksport.py` skriver importklare filer uden bopæl.
+6. Tillægget (design: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`) afgør, hvad listen betyder for dem, vi
+   har. Listerne tages én ad gangen, den ældste først, og `sammenligning.json` skal rumme stamtavlen (`--gammel-stamtavle`) og alle listerne:
+
+   ```bash
+   S=.claude/skills/daa-presens/scripts
+   python3 $S/presens_basis.py clean.json --udgave daa:1939 --sammenligning sammenligning.json --ud basis-0.json
+   python3 $S/presens_tillaeg.py <liste>/importklar.json --poster <liste>/poster.json --basis basis-0.json \
+     --sammenligning sammenligning.json --ud <liste>/tillaeg.json
+   python3 $S/presens_tillaeg_ark.py byg <liste>/tillaeg.json --eksport <liste>/importklar.json --basis basis-0.json --ud <liste>/tillaeg-ark.html
+   # kort? svar i arket, og del svarene; blev »samme person« valgt, står det i kobling.json: kør da trin 4 igen med --rettelser kobling.json
+   python3 $S/presens_tillaeg_ark.py svar <liste>/tillaeg.json arksvar.json --kobling kobling.json --ud-svar svar.json --ud-kobling kobling.json
+   # lav planen igen med svarene, og byg arket igen; gentag, til der ingen kort er
+   python3 $S/presens_tillaeg.py <liste>/importklar.json --poster <liste>/poster.json --basis basis-0.json \
+     --sammenligning sammenligning.json --svar svar.json --ud <liste>/tillaeg.json
+   # godkend eller afvis hver del i arket; først da laves det, næste liste holdes op mod
+   python3 $S/presens_tillaeg_ark.py godkend <liste>/tillaeg.json godkendelse.json --eksport <liste>/importklar.json \
+     --poster <liste>/poster.json --basis basis-0.json --sammenligning sammenligning.json --ny-basis basis-1.json
+   ```
+
+   Basis-1 rummer kun det, der bliver skrevet: en afvist person eller oplysning findes ikke i den, så næste liste spørger igen. Et svar, der ikke
+   længere rammer et kort, eller som peger på noget, der er væk, stopper ikke planen, men står øverst i arket, og kortet stilles igen. Det gælder
+   også alle svar om en person, hvis kobling er rettet. Planen må ikke rettes i hånden (`PLAN_AENDRET`). `KOBLET_MED_SIN_EGEN_FAMILIE:<post>`
+   betyder, at en person er koblet sammen med sin egen forælder eller ægtefælle eller med overhovedets søskende: ret `kobling.json` (`samme` eller `forskellige`).
+
+   **Her slutter vejen i dag:** en godkendt plan kan ikke skrives i databasen; importvejen kan hverken skrive om nulevende eller om
+   personer, vi allerede har.
 
 **GDPR-ramme:** kun Claude læser siderne, og kun dem på allowlisten. Listen handler om nulevende, så intet af den må i git, issues, PR'er eller
 tests, og hvem der kan se nulevende i appen, ændres ikke (invariant 8).

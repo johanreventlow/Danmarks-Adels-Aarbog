@@ -4,15 +4,15 @@ import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, Pressable, View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { skaermLayout, SkaermFejl } from '../components/Fejlgraense';
 import { TextureOverlay } from '../components/TextureOverlay';
-import { Body, BtnLabel, Serif } from '../components/Typography';
 import { BogmaerkerProvider } from '../navigation/BogmaerkerProvider';
 import { lytPaaAuth, useStore } from '../store/useStore';
 import { useAppFonts } from '../theme/fonts';
-import { Colors, Radius } from '../theme/tokens';
+import { Colors } from '../theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -21,18 +21,10 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // getDerivedStateFromError) og gen-renderer denne ved render-fejl i stedet for den
 // indbyggede, u-redaktionelle standardvisning. `retry` nulstiller fejl-tilstanden og
 // forsøger at rendere routen igen.
-export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
-  return (
-    <View style={{ flex: 1, backgroundColor: Colors.surfaceGround, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 }}>
-      <Serif size={22} style={{ textAlign: 'center' }}>Der opstod en fejl</Serif>
-      <Body color={Colors.inkMuted} style={{ textAlign: 'center' }}>{error.message}</Body>
-      <Pressable
-        accessibilityRole="button" onPress={retry}
-        style={{ marginTop: 12, backgroundColor: Colors.bordeaux, borderRadius: Radius.field, paddingVertical: 12, paddingHorizontal: 24 }}>
-        <BtnLabel color={Colors.inkOnInverse}>Prøv igen</BtnLabel>
-      </Pressable>
-    </View>
-  );
+// Hver skærm har sin egen grænse (`skaermLayout`); hertil når kun fejl i selve rammen. Fejlteksten vises ikke: den er
+// engelsk og ligger i loggen.
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return <SkaermFejl onProevIgen={retry} />;
 }
 
 export const unstable_settings = { initialRouteName: '(tabs)' };
@@ -74,6 +66,7 @@ export default function RootLayout() {
         <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
           <BogmaerkerProvider>
             <Stack
+              screenLayout={skaermLayout}
               screenOptions={{
                 headerShown: false,
                 contentStyle: { backgroundColor: Colors.surfaceGround },

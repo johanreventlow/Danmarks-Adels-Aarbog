@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { skaermLayout } from '@/components/Fejlgraense';
 import { useAabnSlaegtArk } from '@/components/SlaegtArk';
 import { BtnLabel, Serif } from '@/components/Typography';
 import { findSlaegt } from '@/data/slaegter';
@@ -15,7 +16,7 @@ export default function SlaegtLayout() {
 
   return (
     <PraesensProvider>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.surfaceGround } }} />
+      <Stack screenLayout={skaermLayout} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.surfaceGround } }} />
     </PraesensProvider>
   );
 }
