@@ -304,7 +304,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       <PersonLink id={pa.id} navn={pa.name} aar={pa.years} udgave={uenig ? `ifølge ${uenig.udgaver || 'én udgave'}` : undefined} konf={uenig ? undefined : konfOrd(focusId, pa.id)} onVis={onVisPerson} />
                     </div>
                   );
-                }) : <Mangel>Ikke angivet i Aarbogen.</Mangel>}
+                }) : <Mangel>Ikke registreret endnu.</Mangel>}
                 {foraeldreUenighed && <div><Maerke tekst={foraeldreUenighed.maerke} titel={foraeldreUenighed.linje} /></div>}
               </dd>
               {/* »Gift med« og »Børn« kun, når de har indhold (projektejeren 19/11): et barn, der døde ungt, skal ikke have
@@ -329,7 +329,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       <div key={g.aegteskab?.unionId ?? g.aegteskab?.navn ?? `uden-${gi}`} style={{ marginTop: gi > 0 ? 10 : 0 }}>
                         {(fam?.aegteskaber.length ?? 0) > 1 && (
                           <p style={{ margin: '0 0 2px', fontFamily: T.serif, fontStyle: 'italic', fontSize: 16, color: T.inkSecondary }}>
-                            {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke angivet'}
+                            {g.aegteskab ? `Med ${g.aegteskab.navn}` : 'Ægteskab ikke registreret'}
                           </p>
                         )}
                         {!g.aegteskab && fam?.boerneNote && <Mangel>{fam.boerneNote}</Mangel>}
@@ -354,7 +354,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       </div>
                     ))}
                   </>
-                ) : <Mangel>Ingen børn angivet i Aarbogen.</Mangel>}
+                ) : <Mangel>Ingen børn registreret endnu.</Mangel>}
               </dd>
               </>)}
             </dl>}
@@ -363,7 +363,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
           {!detailError && (
             <>
               {/* Embeder, besiddelser og billeder vises kun med indhold (projektejeren 19/11): kun ~8 % har embeder som
-                  oplysning, resten står i biografien, så »Ingen … angivet i Aarbogen« var usandt eller bare støj. Skjult
+                  oplysning, resten står i biografien, så »Ingen … registreret« var usandt eller bare støj. Skjult
                   under hentning, så en tom boks ikke flimrer ind og ud (samme regel som livsrejsen). */}
               <Sektion titel="Embeder og hverv" vis={!henter && embeder.length > 0}>
                 {detail?.navneFejl ? <DelFejl onRetry={onRetry}>Embederne kunne ikke hentes.</DelFejl> :
@@ -468,7 +468,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
               </div>
             )}
             <figcaption style={{ fontSize: 13, lineHeight: '19px', color: T.inkMuted, overflowWrap: 'anywhere' }}>
-              {henter || billederPaaVej ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : billedFejl ? 'Billederne kunne ikke hentes.' : 'Intet portræt i Aarbogen.'}
+              {henter || billederPaaVej ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : billedFejl ? 'Billederne kunne ikke hentes.' : 'Intet portræt registreret endnu.'}
             </figcaption>
           </figure>}
 

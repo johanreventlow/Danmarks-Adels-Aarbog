@@ -84,7 +84,7 @@ test('klik fra far til søn: navnet straks, samme overskrift på samme sted, nå
   await expect(overskrift).toHaveText('Eksempel 3 Prøvesen');
   await expect(page.locator('h1 + p').filter({ hasText: /1732.*1792/ })).toBeVisible();
   await expect(familie).toHaveText(/^FamilieHenter …$/);
-  await expect(page.getByText(/Ingen børn|Ikke angivet/)).toHaveCount(0);
+  await expect(page.getByText(/Ingen børn|Ikke registreret/)).toHaveCount(0);
   await expect.poll(top).toBe(0);
   await expect(flade).toBeFocused();
   await overskrift.evaluate((el) => { (window as unknown as { h: Element }).h = el; });

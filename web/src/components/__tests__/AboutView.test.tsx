@@ -120,7 +120,7 @@ describe('AboutView (slægtens forside)', () => {
 
   it('siger det med ord, når slægten ingen indledning har', async () => {
     vis({ about: [] });
-    expect(screen.getByText('Aarbogen har endnu ingen indledning til slægten.')).toBeTruthy();
+    expect(screen.getByText('Der er endnu ikke lagt en indledning ind for slægten.')).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId('feed')).toBeTruthy());
   });
 });

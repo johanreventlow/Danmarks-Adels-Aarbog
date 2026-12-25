@@ -129,7 +129,7 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
               </p>
             </>
           ) : (
-            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: T.inkSecondary }}>Aarbogen har endnu ingen indledning til slægten.</p>
+            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: T.inkSecondary }}>Der er endnu ikke lagt en indledning ind for slægten.</p>
           )}
         </div>
       </section>

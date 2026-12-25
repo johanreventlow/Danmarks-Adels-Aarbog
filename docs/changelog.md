@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-25 — Mangler en oplysning, siger siden kun, at den ikke er registreret
+
+Tomme felter skrev flere steder, at oplysningen »ikke er angivet i bogen«. Det ved siden ikke: oplysningen kan stå i bogen uden at være lagt ind.
+Nu står der »Ikke registreret endnu« og lignende på hjemmesiden og telefonen, også ved børn, forældre, vielser, perioder og ejere og på sider, der
+ikke findes. En test standser nye tekster af den slags. Redaktionens egne tekster er ikke ændret.
+
+## 2026-12-25 — En slettet person kan holdes ude af næste præsensliste (#883)
+
+To lokale værktøjer, ingen database. `presens_udelad.py` tager en person ud af en listes eksport og efterprøver den færdige fil for navn, datoer og steder. `presens_spor.py` viser, hvilke lokale filer der stadig
+bærer spor af en slettet person; det sletter intet selv. Arket spørger, når en ny person kan være en, der er slettet før.
+
 ## 2026-12-25 — »Forældre«-felterne i redaktionen siger til, når en hentning fejler (#860 R39-12)
 
 Kunne redaktionen ikke hente, om kilderne er uenige om en persons forældre, forsvandt feltet, som om alt var i orden. Ved »Forældre ukendt« kunne en

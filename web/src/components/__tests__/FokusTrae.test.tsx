@@ -86,7 +86,7 @@ describe('FokusTrae (bred)', () => {
 
   it('mangler siges med ord; ægtefælle med id er et link, uden id ren tekst', () => {
     vis();
-    expect(screen.getByText('Mor ikke angivet i bogen')).toBeTruthy();
+    expect(screen.getByText('Mor ikke registreret')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Anna von Ahlefeldt' }).getAttribute('href')).toBe('/person/E1');
     expect(screen.getByText(/Margaretha uden id/).closest('a')).toBeNull();
   });

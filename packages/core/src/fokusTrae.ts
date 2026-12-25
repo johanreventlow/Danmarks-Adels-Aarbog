@@ -7,7 +7,7 @@
 //   Familie-id'et alene siger intet: efter samme_som-sammenfoldningen kan samme forældrepar have én familie
 //   pr. udgave, og en manglende kant er ingen oplysning om halvsøskende.
 // - Samme ægtefælle i flere familier (fx én pr. udgave) er ét ægteskab.
-// - »Mor/Far ikke angivet i bogen« kun med præcis én forælder af kendt køn.
+// - »Mor/Far ikke registreret« kun med præcis én forælder af kendt køn.
 // - Usikre slægtskaber (formodet/omstridt) bærer ordet; komponenten tegner kanten stiplet.
 // - Børn grupperes pr. ægteskab, når data knytter dem til ét af personens ægteskaber; ellers samlet med note.
 // - Er udgaverne uenige om barnets anden forælder (udgaveUenig.ts), står barnet under HVERT ægteskab, en udgave
@@ -40,7 +40,7 @@ export type FokusRaekker = {
   harUsikre: boolean;
 };
 
-export const BOERN_UDEN_AEGTESKAB = 'Bogen angiver ikke, hvilket ægteskab børnene stammer fra.';
+export const BOERN_UDEN_AEGTESKAB = 'Det er ikke registreret, hvilket ægteskab børnene stammer fra.';
 
 const INGEN_UNION = '__none';
 
@@ -83,9 +83,9 @@ export function byggFokusRaekker(model: FamilieModel, focusId: string): FokusRae
   let manglendeForaelder: string | null = null;
   if (foraeldre.length === 1) {
     const r = foraeldre[0].rolle;
-    manglendeForaelder = r === 'Far' ? 'Mor ikke angivet i bogen' : r === 'Mor' ? 'Far ikke angivet i bogen' : 'Den anden forælder er ikke angivet i bogen';
+    manglendeForaelder = r === 'Far' ? 'Mor ikke registreret' : r === 'Mor' ? 'Far ikke registreret' : 'Den anden forælder er ikke registreret';
   } else if (foraeldre.length === 0) {
-    manglendeForaelder = model.parentsUnknownByPerson?.[focusId] ? 'Forældrene kendes ikke ifølge bogen' : 'Forældre ikke angivet i bogen';
+    manglendeForaelder = model.parentsUnknownByPerson?.[focusId] ? 'Forældrene kendes ikke ifølge bogen' : 'Forældre ikke registreret';
   }
 
   // Søskende: hele flokken under alle viste forældre, hver forælders børn i Aarbogens rækkefølge (samme regel som

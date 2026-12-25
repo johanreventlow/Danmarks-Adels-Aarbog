@@ -31,7 +31,7 @@ export function SlaegtskabsLinje({ kontekst, meId, focusId, onVisPerson, venter 
   const k = kontekst;
   if (k.art === 'skjult' || !meId) return null;
   if (k.art === 'ingen') {
-    return <p data-testid="slaegtskab-kontekst" style={{ ...stil, fontStyle: 'normal', color: T.inkMuted }}>Aarbogen viser ingen fælles ane med dig</p>;
+    return <p data-testid="slaegtskab-kontekst" style={{ ...stil, fontStyle: 'normal', color: T.inkMuted }}>Ingen fælles ane med dig er registreret</p>;
   }
   if (k.art === 'dig') return <p data-testid="slaegtskab-kontekst" style={stil}>Det er dig</p>;
   if (k.art === 'min-aegtefaelle') return <p data-testid="slaegtskab-kontekst" style={stil}>Din ægtefælle</p>;

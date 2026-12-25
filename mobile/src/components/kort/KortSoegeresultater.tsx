@@ -39,7 +39,7 @@ export function KortSoegeresultater({ resultater, onPerson, onSted, onGods }: {
       keyExtractor={(item) => item.noegle}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.liste}
-      ListEmptyComponent={<Body accessibilityLiveRegion="polite">Intet i Aarbogen hedder sådan</Body>}
+      ListEmptyComponent={<Body accessibilityLiveRegion="polite">Intet her hedder sådan</Body>}
       renderSectionHeader={({ section }) => <Kicker accessibilityRole="header">{section.title}</Kicker>}
       renderItem={({ item }) => {
         switch (item.art) {
