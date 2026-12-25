@@ -885,3 +885,29 @@ def test_uenighed_om_doedstegnet_paa_en_kendt_afgoer_kun_doedsfaldet():
         assert (r["udfald"], r["levende"], r["doedsfald"]) == ("kendt", None, doed)
     doed = basis(person("far", gift=[hustru("Mor", doed="1999-01-01")]))
     assert plan(l, doed)["kort"] == []              # vi ved det allerede; listens tavshed er ingen modstrid
+
+
+@pytest.mark.parametrize("ny", [{"titel": "friherre"}, {"titel": "Freiherr"}, {"titel": "lensbaron"}, {"stilling": ["friherre"]},
+                                {"stilling_foran": "smed, greve"}, {"stilling": ["smed, greve"]}, {"stilling": ["greve til Prøvegård"]}])
+def test_enhver_ny_adelstitel_er_et_kort_ogsaa_som_en_del(ny):
+    l = liste(post("far", **ny))
+    t = "titel" if "titel" in ny else "stilling"
+    for b, udfald in ((FAR, "nyt_faktum"), (basis(person("far", titler=["prins"])), "aendret")):
+        k, = plan(l, b)["kort"]
+        assert (k["grund"], k["valg"]) == ("NY_ADELSTITEL", [udfald, "kun_i_teksten"])
+        assert en(plan(l, b, {k["id"]: "kun_i_teksten"}), t)[0] == "kun_i_teksten"
+        assert en(plan(l, b, {k["id"]: udfald}), t)[0] in ("nyt_faktum", "aendret")
+
+
+def test_en_titel_vi_har_er_ikke_et_kort():
+    for ny in ({"stilling_foran": "smed, Greve"}, {"stilling": ["greve til Prøvegård"]}, {"titel": "lensgreve"}):
+        assert plan(liste(post("far", **ny)), basis(person("far", titler=["greve"])))["kort"] == []
+    assert plan(liste(post("far", stilling=["Grevskabets forvalter", "fotograf"])), FAR)["kort"] == []
+
+
+def test_ny_adelstitel_i_begge_poster_er_et_kort_med_et_svar():
+    l = liste(post("far", titel="greve", gift=[aegte("Mor")]), post("mor", koen="kvinde", gift=[aegte("Far", stilling_foran="smed, greve")]))
+    k, = plan(l, PAR)["kort"]
+    for valg, udfald in (("kun_i_teksten", {"kun_i_teksten"}), ("nyt_faktum", {"nyt_faktum"})):
+        p = plan(l, PAR, {k["id"]: valg})
+        assert {r["udfald"] for r in p["paastande"] if r["trykt"] in ("greve", "smed, greve")} == udfald and p["kort"] == []

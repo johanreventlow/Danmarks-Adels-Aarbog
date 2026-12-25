@@ -26,8 +26,8 @@ from presens_basis import FORMAT as BASIS_FORMAT
 from presens_basis import TillaegFejl, laeg_til, paa_identitet, skriv
 from presens_eksport import FORMAT as EKSPORT_FORMAT
 from presens_eksport import UDELADT, _aabne_ord, _bopaele, _bopaelsord, _glat, _ord, _roerer
-from presens_parser import laes_dato
-from presens_sammenlign import (_TITEL, _TITELORD, _aarsafstand, _dag, _faelles_navn, _i_prosa, _med_foedenavn, _stilling_noegle,
+from presens_parser import TITEL, laes_dato
+from presens_sammenlign import (_TITELORD, _aarsafstand, _dag, _faelles_navn, _i_prosa, _med_foedenavn, _stilling_noegle,
                                 bedoem, fakta, fold, lydnoegle, navneled, noder_af_liste)
 
 FORMAT = "daa-presens-tillaeg/1"
@@ -520,9 +520,14 @@ def _titel_noegle(t: str) -> str:
     return lydnoegle(_TITELORD.get(t, t))
 
 
+def _adelstitler(t: str) -> list[str]:
+    """»smed, greve« og »greve til Prøvegård« giver begge »greve«."""
+    return [m[0] for x in t.split(",") if (m := re.match(rf"(?:{TITEL})(?![\w-])", x.strip()))]
+
+
 def _skiftende(vaerdi: str, titel: bool, gamle: list[dict], titler: list[tuple[str, str]]) -> Dom:
     """Én titel eller stilling.  En stilling kan også stå som titel hos os; den er kun »ændret«, når vi har en anden stilling."""
-    titler = [(m["id"], m["titel"]) for m in gamle if m["titel"]] + titler
+    titler = [(m["id"], x) for m in gamle for x in [m["titel"], *(x for x in m["stilling"] if re.fullmatch(TITEL, x))] if x] + titler
     stillinger = [(m["id"], x) for m in gamle for x in m["stilling"]]
     noegle = _titel_noegle if titel else _stilling_noegle
     for i, x in titler if titel else stillinger + titler:
@@ -538,7 +543,7 @@ def _skiftende(vaerdi: str, titel: bool, gamle: list[dict], titler: list[tuple[s
 def _dele(vaerdi: str, node: dict, gamle: list[dict], titler: list[tuple[str, str]]) -> Dom:
     """En stilling foran navnet kan være flere (»smed, bager«), men er én påstand og får det svar, der ændrer mest."""
     dele = [vaerdi] if vaerdi in node["stilling"] else [x.strip() for x in vaerdi.split(",") if x.strip()]
-    domme = [_skiftende(x, bool(re.fullmatch(_TITEL, x)), gamle, titler) for x in dele]
+    domme = [_skiftende(x, bool(re.fullmatch(TITEL, x)), gamle, titler) for x in dele]
     nye = [d for d in domme if d[0] != "bekraeftet"]
     if not nye or len(nye) == len(dele) == 1:
         return domme[0]
@@ -606,7 +611,7 @@ def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int]
             if t == "død" and any(s["id"].startswith("LEVENDE_ELLER_DOED:") and s["valg"] == "levende" for s in r["svar"]):
                 u |= {"udfald": "kun_i_teksten", "grund": "LEVENDE_ELLER_DOED"}
                 continue
-            titel = t == "titel" or t == "stilling" and bool(re.fullmatch(_TITEL, a["vaerdi"]))
+            titel = t == "titel" or t == "stilling" and bool(re.fullmatch(TITEL, a["vaerdi"]))
             if t == "navn":
                 b, e = (_navnet(node, m, identitet, slaegt) for m in (gamle, egne))
             elif t in ("fødsel", "død"):
@@ -622,10 +627,11 @@ def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int]
                 b = ("doedsfald", *b[1:]) if e[0] not in ("bekraeftet", "mere_praecis") else b
             dom = _saml(b, e, titel, _KODE.get(t, t.upper()))
             saet(u, dom, r["noegler"])
-            if titel and kendt and dom[0] in ("aendret", "nyt_faktum") and re.fullmatch(_TITEL, a["vaerdi"]):
-                s = _spoerg(u, svar, "NY_ADELSTITEL", r["noegler"], [dom[0], "kun_i_teksten"], mod=dom[2])
-                if s:
-                    u |= {"udfald": s["valg"], "grund": "NY_ADELSTITEL"}
+            # titlen holdes op mod basis alene, så begge listens poster får samme svar, og én ny titel gør hele påstanden til et kort
+            adel = [a["vaerdi"]] if t == "titel" else _adelstitler(a["vaerdi"]) if t == "stilling" else []
+            domme = [d for x in adel if kendt and dom[0] != "modstrid" and (d := _skiftende(x, True, gamle, titler))[0] != "bekraeftet"]
+            if domme and (s := _spoerg(u, svar, "NY_ADELSTITEL", r["noegler"], [domme[0][0], "kun_i_teksten"], mod=dom[2])):
+                u |= {"grund": "NY_ADELSTITEL"} | ({"udfald": "kun_i_teksten"} if s["valg"] == "kun_i_teksten" else {})
 
     familie = {nr: f for f in familier for nr in f["relationer"]}
     tekst = {p["record_key"]: _glat(p["tekst"]) for p in eksport["poster"]}
