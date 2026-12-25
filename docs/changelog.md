@@ -3,7 +3,7 @@
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
 
 Rettede redaktøren en persons navn eller årstal, viste listen, overskriften og sletteboksen det gamle, til siden blev genindlæst. Nu hentes personens
-linje igen efter hvert gem. Kan den ikke hentes, står der en besked med »Hent igen«.
+linje igen efter hvert gem, også efter en rettet læsefejl. Kan den ikke hentes, står der en besked øverst, til det lykkes.
 
 ## 2026-12-25 — En slettet person kan holdes ude af næste præsensliste (#883)
 

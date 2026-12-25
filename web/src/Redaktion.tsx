@@ -13,7 +13,7 @@ import { SammenlignUdgaver, rydSammenlignCache } from './components/SammenlignUd
 import { FeedStyring } from './components/FeedStyring';
 import { signIn, signOut, currentSession, onAuthChange, loginFejlTekst, type RedSession } from './data/auth';
 import {
-  buildTidslinje, fetchHaendelserForPerson, fetchStoriesForPerson, storyPrefillFraPost, fetchRedaktionPersoner, fetchPersonEvidence, fetchNarrativer, fetchSources, fetchLineages,
+  buildTidslinje, fetchHaendelserForPerson, fetchStoriesForPerson, storyPrefillFraPost, fetchPersonEvidence, fetchNarrativer, fetchSources, fetchLineages,
   fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
@@ -44,6 +44,7 @@ import type { HistorikType } from './data/historik';
 import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
 } from './data/personKvalitetsark';
+import { usePersonListe } from './usePersonListe';
 import { PanelGraense } from './components/PanelGraense';
 import { PersonKvalitetsark } from './components/PersonKvalitetsark';
 import { OcrKildepanel, type RetOcrFeltInput } from './components/OcrKildepanel';
@@ -486,7 +487,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [activeLetter, setActiveLetter] = useState<string | null>(null);
   const [activeLinje, setActiveLinje] = useState<string | null>(null);
 
-  const [persons, setPersons] = useState<RedPerson[]>([]);
+  const { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner } = usePersonListe();
   const [recCache, setRecCache] = useState<Record<string, EntityRecord[]>>({});
   const [evidence, setEvidence] = useState<PersonEvidence | null>(null);
   const [haendelser, setHaendelser] = useState<HaendelsePost[]>([]);
@@ -958,6 +959,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         svarTabt = true; // gemt: rækken, svaret skulle have givet, hentes i stedet
         return fetchPersonKvalitetsarkRaekke(input.personId).catch(() => null);
       });
+      hentPersonLinje(input.personId);
       if (!updated) {
         visFejl('Ændringen er gemt', 'OCR-rettelsen er gemt, men rækken kunne ikke hentes igen. Hent siden igen, før du retter mere i den.');
         return;
@@ -975,7 +977,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     } finally {
       setKvBusy(false);
     }
-  }, [begyndSkrivning, visKvittering, visFejl]);
+  }, [begyndSkrivning, visKvittering, visFejl, hentPersonLinje]);
   // Stale-fingerprint-genindlæsning af ÉN kilderække (klik på "Genindlæs kilderække" i panelet ved
   // OCR_FINGERPRINT_STALE). Review 37 Y1: henter kun den persons række og erstatter den, som ved gemning.
   const handleKvRefreshRow = useCallback(async (personId: string): Promise<PersonKvalitetsarkRow> => {
@@ -994,11 +996,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     });
   }, []);
   useEffect(() => {
-    fetchRedaktionPersoner().then((ps) => {
-      setPersons(ps);
+    hentAllePersoner().then((ps) => {
       setRecordId((cur) => cur ?? ps[0]?.id ?? null);
     }).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
-  }, []);
+  }, [hentAllePersoner]);
   // Kilde-liste (udgave-picker) er person-uafhængig → hentes én gang. opretUdgave refresher selv.
   useEffect(() => {
     fetchSources().then((s) => { setSources(s); setKildelisteFejl(false); })
@@ -1194,28 +1195,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         if (meld) meld(e); else if (aktuel()) setForaeldet(oversaetFejl(String((e as Error)?.message ?? e)));
       });
   }, []);
-
-  // Navn og år i listen, overskriften og sletteboksen kommer fra personlisten, som ellers kun hentes én gang (#860 R39-10).
-  // Kun det nyeste svar for personen tæller. Fejler det, siges det, for et gammelt navn ligner et rigtigt.
-  const personLinjeNr = useRef(0);
-  const personLinjer = useRef(new Map<string, number>());
-  const hentPersonLinje = useCallback((id: string) => {
-    const nr = ++personLinjeNr.current;
-    personLinjer.current.set(id, nr);
-    const nyeste = () => personLinjer.current.get(id) === nr;
-    fetchRedaktionPersoner(id).then((ps) => {
-      const ny = ps.find((p) => p.id === id);
-      if (ny && nyeste()) setPersons((alle) => alle.map((p) => (p.id === id ? ny : p)));
-    }).catch((e) => {
-      if (!nyeste()) return;
-      const tekst = oversaetFejl(String((e as Error)?.message ?? e));
-      if (erValgt('person', id)) setForaeldet(tekst);
-      else setLoadErr(`Listen kan vise et gammelt navn eller årstal for person ${id}. ${tekst}`);
-    });
-  }, [erValgt]);
-
-  // Hele listen forfra: et svar for en enkelt person, der er bestilt før den, er forældet.
-  const hentAllePersoner = useCallback(() => { personLinjer.current.clear(); return fetchRedaktionPersoner(); }, []);
 
   // Fejlen står i felterne, der bruger koblingerne: en tom liste ville ligne »ingen« (#860 R39-12).
   const hentSammeSom = useCallback((id: string, gen: number, meld?: (e: unknown) => void) => {
@@ -1631,7 +1610,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       }
       return undefined;
     }
-  }, [dryRun, role, entity, recordId, hentPerson, hentPersonLinje, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
+  }, [dryRun, role, entity, recordId, hentPerson, hentPersonLinje, setPersons, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
 
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
@@ -1873,7 +1852,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (!nyId && ctx?.derefter) {
       visFejl(OPRETTET_IKKE_KOBLET, `»${input.navn}« er oprettet, men svaret gik tabt, så personen er ikke koblet${ctx.kobling ? ` ${ctx.kobling}` : ''}. ${FIND_OPRETTET}`);
     } else if (!nyId && erValgt(fra.entity, fra.recordId)) setQuery('');
-    try { setPersons(await hentAllePersoner()); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
+    try { await hentAllePersoner(); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     loadModel({ collapse: false }).then(setModel).catch(() => {});
     if (!nyId) return;
     if (ctx?.derefter) ctx.derefter(nyId, noegle, input.navn);
@@ -1898,7 +1877,6 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (s.poster.some((p) => p.type === 'person')) {
       try {
         personer = await hentAllePersoner();
-        setPersons(personer);
       } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     }
     // En fortrudt »Ny udgave« har slettet en kilde. Udgave-listen er global, så den hentes uanset, hvor man står.
@@ -2282,6 +2260,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           kvGridFetchedRef.current = false; // kvalitetsarket viser samme felter
         }
         if (!erAktuelRef.current() || !monteretRef.current) throw new LoggetUdFejl(true);
+        hentPersonLinje(input.personId);
       }
       return gemtMed(visKvittering(dryRun ? 'oevelse' : 'gemt', medTabtSvar(tekst.udfoert, svarTabt), tekst.villeGoere, teknisk, { noegle, post: { entity: 'person', id: input.personId } }));
     },
@@ -2293,6 +2272,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
       <PanelGraense navn="Topbjælken" tegn={renderTopBar} />
+      {foraeldede.length > 0 && (
+        <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
+          <span style={{ flex: 1 }}>Ændringen er gemt, men navn og årstal kunne ikke hentes igen for {foraeldede.map((id) => `»${persons.find((p) => p.id === id)?.navn ?? `person ${id}`}«`).join(', ')}. Det, du ser, kan være forældet.</span>
+          <button type="button" onClick={() => foraeldede.forEach(hentPersonLinje)}>Hent navn og årstal igen</button>
+        </div>
+      )}
       {dryRun && (
         <div role="region" aria-label="Øvetilstand" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '7px 26px', background: '#f6e6bd', borderBottom: '1px solid #e0c98a', fontSize: 13.5, color: T.ink }}>
           <span>Øvetilstand: intet bliver gemt</span>
@@ -2320,7 +2305,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   if (!kunDryRun) {
                     efterFortrydelse();
                     // Den genskabte person skal straks stå i personlisten og modellen igen.
-                    hentAllePersoner().then(setPersons).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
+                    hentAllePersoner().catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
                     loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
                   }
                   return { dryRun: kunDryRun };
@@ -2347,7 +2332,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               {entity === 'person' && recordId && foraeldet && (
                 <div role="alert" style={foraeldetBjaelke}>
                   <span style={{ flex: 1 }}>Ændringen er gemt, men siden kunne ikke hentes igen. Det, du ser, kan være forældet: {foraeldet}</span>
-                  <button type="button" onClick={() => { hentPerson(recordId); hentPersonLinje(recordId); }}>Hent igen</button>
+                  <button type="button" onClick={() => hentPerson(recordId)}>Hent igen</button>
                 </div>
               )}
               {(entity === 'estate' || entity === 'majorat') && godsHentefejl.length > 0 && (
@@ -2371,7 +2356,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
         onLuk={() => setSkiftSted(null)} />} />
       <PanelGraense navn="Slet person" noegle={sletPerson} skriver onLuk={() => setSletPerson(null)} tegn={() => sletPerson && <SletPersonDialog key={sletPerson.id}
-        personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
+        personId={sletPerson.id} navn={persons.find((p) => p.id === sletPerson.id)?.navn ?? sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
         sletFortrydeligt={() => run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true })}
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
         executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}

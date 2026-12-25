@@ -150,8 +150,9 @@ test('kan linjen ikke hentes igen, siges det, og »Hent igen« henter den', asyn
   linje = { ...linje, navn: 'Eksempel Rettet' };
   mocks.fetchRedaktionPersoner.mockRejectedValueOnce(new Error('eksempelfejl'));
   gem();
-  fireEvent.click(await screen.findByRole('button', { name: 'Hent igen' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Hent navn og årstal igen' }));
   expect((await screen.findAllByText('Eksempel Rettet')).length).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByText(/kunne ikke hentes igen for/)).toBeNull();
 });
 
 test('et ældre svar overskriver ikke et nyere', async () => {
@@ -169,4 +170,16 @@ test('et ældre svar overskriver ikke et nyere', async () => {
   await screen.findAllByText('Eksempel Nyest');
   await act(async () => { land([gammel]); });
   expect(screen.queryByText('Eksempel Forældet')).toBeNull();
+});
+
+test('sletteboksen følger med, når linjen først lander, efter at den er åbnet', async () => {
+  await etGem();
+  let land!: (v: unknown) => void;
+  mocks.fetchRedaktionPersoner.mockReturnValueOnce(new Promise((r) => { land = r; }));
+  gem();
+  await waitFor(() => expect(mocks.fetchRedaktionPersoner).toHaveBeenLastCalledWith('1559'));
+  fireEvent.click(screen.getByRole('button', { name: /Slet person…/ }));
+  expect((await screen.findByText(/Du er ved at slette/)).textContent).toContain('Sophie von Sperling');
+  await act(async () => { land([{ ...linje, navn: 'Eksempel Rettet' }]); });
+  expect(screen.getByText(/Du er ved at slette/).textContent).toContain('Eksempel Rettet');
 });
