@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildModel, buildLineage, buildSources, byggAboutSections, byggLinjeRaekker, bogensNummer, foedtISlaegten, ingenForbindelseTekst, kunModellensPersoner, linjerPrSlaegt,
   linjernesStamfaedre, medSynligeSlaegter, modelForSlaegt, personensSlaegter, slaegtensPersoner, slaegtensStamfader, slaegtsnavnePrSlaegt,
-  slaegtsnavnFor, stamtavleSkemaOpslag, byggStatuslinje, synligeLinjer, synligeSlaegter, vaabenOversigt, visesUnder, type AppPerson, type Db, type Model, type RawExtId, type RawLineageContext,
+  slaegtsnavnFor, stamtavleSkemaOpslag, byggStatuslinje, synligeLinjer, synligeSlaegter, vaabenOversigt, visesUnder, soeg, STANDARD_FILTRE, erKunSlaegten, type AppPerson, type Db, type Model, type RawExtId, type RawLineageContext,
 } from '../index';
 
 describe('synligeSlaegter', () => {
@@ -172,4 +172,31 @@ it('våbenoversigten: kun slægtens linjer, og ukoblede våben kun når der bede
   });
   expect(v.linjer.map((l) => l.vaaben.vaaben.id)).toEqual(['v2']);
   expect(v.oevrige).toEqual([]);
+});
+
+it('samme linjekode i to slægter (hver sin udgave) holdes adskilt', () => {
+  const linjer: RawLineageContext[] = [
+    { id: 11, source_id: 5, kode: null as unknown as string, navn: 'Ask', slaegt_id: 1, slaegtsnavn: 'Ask' },
+    { id: 12, source_id: 5, kode: 'I', navn: 'Den gamle linje', slaegt_id: 1, parent_lineage_id: 11 },
+    { id: 21, source_id: 6, kode: null as unknown as string, navn: 'Birk', slaegt_id: 2, slaegtsnavn: 'Birk' },
+    { id: 22, source_id: 6, kode: 'I', navn: 'Birk til Skov', slaegt_id: 2, parent_lineage_id: 21 },
+  ];
+  const skema = {
+    schemes: [{ id: 1, slaegt_id: 1, source_id: 5, kind: 'stamtavle' }, { id: 2, slaegt_id: 2, source_id: 6, kind: 'stamtavle' }],
+    entries: [{ id: 120, scheme_id: 1, code: 'I', label: 'I' }, { id: 220, scheme_id: 2, code: 'I', label: 'I' }],
+    mappings: [{ entry_id: 120, lineage_id: 12, relation_kind: 'canonical' }, { entry_id: 220, lineage_id: 22, relation_kind: 'canonical' }],
+  };
+  const ext = [{ person_id: 'a', source_id: 5, linje: 'I', nr: 1 }, { person_id: 'b', source_id: 6, linje: 'I', nr: 1 }] as unknown as RawExtId[];
+  const m = { ...buildModel({ persons: ['a', 'b'].map(P), unions: [], parentChild: [] }), lineage: buildLineage(ext, linjer, {}, skema), slaegtsnavne: slaegtsnavnePrSlaegt(linjer) };
+  expect([personensSlaegter(m, 'a'), personensSlaegter(m, 'b')]).toEqual([['1'], ['2']]);
+  expect(m.lineage.list.map((l) => [l.navn, l.count])).toEqual([['Den gamle linje', 1], ['Birk til Skov', 1]]);
+  const fund = (navn: string) => soeg(m, [], { ...STANDARD_FILTRE, linje: m.lineage.list.find((l) => l.navn === navn)!.linje }).personer.map((p) => p.id);
+  expect(fund('Den gamle linje')).toEqual(['a']);
+  expect(fund('Birk til Skov')).toEqual(['b']);
+  expect(modelForSlaegt(medSynligeSlaegter(m, new Set(['1'])), '1').persons.map((p) => p.id)).toEqual(['a']);
+});
+
+it('erKunSlaegten: også gennem den kanoniske nøgle', () => {
+  const lin = { list: [{ linje: 'k', count: 1, headId: null, navn: 'Revn', kunSlaegten: true }], kanonisk: { u: 'k' }, byPerson: {}, navn: {} };
+  expect(['k', 'u', 'x'].map((n) => erKunSlaegten(lin, n))).toEqual([true, true, false]);
 });

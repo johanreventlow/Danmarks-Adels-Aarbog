@@ -147,12 +147,11 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
 
   // Slægten: personer med en linje i stamtavlen hører til linjens slægt; er de født i flere, nævnes alle. Ægtefæller uden linje
   // står uden slægt i etiketten, frem for at blive tilskrevet en slægt, de ikke tilhører.
-  // Navnet kommer med personens kreds; adresse og våben, når slægtslisten er hentet.
   const egneSlaegter = personSlaegter(model, focusId, slaegter);
   const slaegtnavne = egneSlaegter.map((s) => s.navn).join(', ');
   const slaegt = egneSlaegter.length === 1 ? egneSlaegter[0].slaegt : null; // våbnet vises kun, når der er præcis én
-  const slaegtLink = (s: PersonSlaegt, tekst: string, style: CSSProperties) => (s.slaegt
-    ? <Link href={slaegtPath(s.slaegt.slug)} onNavigate={() => onSlaegt(s.slaegt!.slug)} style={style}>{tekst}</Link> : <span>{tekst}</span>);
+  const slaegtLink = (s: PersonSlaegt, tekst: string, style: CSSProperties) =>
+    <Link href={slaegtPath(s.slaegt.slug)} onNavigate={() => onSlaegt(s.slaegt.slug)} style={style}>{tekst}</Link>;
   const linjeNavne = v.hovedLinjer;
   // Bogens nummer (»V, nr. 1«) kun fra stamtavlens opslag — samme regel som feedets kilde-§ (bogensNummer).
   // Fuldt linjenavn i etiketten uden romertal foran navnet (»Den grevelige linje af 1673 · V, nr. 1«, decisions 2026-12-23).
@@ -491,7 +490,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                 <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', border: '1px solid rgba(136,26,51,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 20, fontWeight: 600, color: T.bordeaux }}>{slaegt.navn[0]}</span>
               } />}
               <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkSecondary }}>{egneSlaegter.length > 1 ? 'Slægterne' : 'Slægten'} {slaegtnavne}{linjeNavne.length ? ` · ${linjeNavne.join(', ')}` : ''}</p>
-              {egneSlaegter.map((s) => s.slaegt && (
+              {egneSlaegter.map((s) => (
                 <div key={s.navn}>{slaegtLink(s, egneSlaegter.length > 1 ? `Til slægten ${s.navn}` : 'Til slægtens forside', { fontSize: 14, fontWeight: 600, color: T.bordeaux })}</div>
               ))}
             </div>

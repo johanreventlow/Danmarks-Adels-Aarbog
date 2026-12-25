@@ -32,8 +32,10 @@ const sted = (person_id: number, kode: string, nr: number) => ({
 const KOORDINATER = [sted(1, 'I', 1), sted(3, 'II', 2), sted(3, 'S9', 3), sted(11, 'S9', 1), sted(13, 'S9', 2)];
 const REDAKTOER = { epost: 'redaktoer@e2e.invalid', uid: 'e2e-redaktoer', token: 'e2e-opdigtet-adgang' };
 
-async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' = 'ok') {
-  const tilstand = { status, listen, kald: [] as string[] };
+async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' | 'haenger' = 'ok') {
+  let slip = () => {};
+  const fri = new Promise<void>((r) => { slip = r; });
+  const tilstand = { status, listen, kald: [] as string[], slip };
   await page.route('**/auth/v1/**', (route) => {
     const sti = new URL(route.request().url()).pathname.split('/auth/v1/')[1];
     if (sti === 'logout') return route.fulfill({ status: 204 });
@@ -42,7 +44,7 @@ async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' = 
       user: { id: REDAKTOER.uid, email: REDAKTOER.epost, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2020-01-01T00:00:00Z' },
     }) });
   });
-  await page.route('**/rest/v1/**', (route) => {
+  await page.route('**/rest/v1/**', async (route) => {
     const req = route.request();
     const sti = new URL(req.url()).pathname.split('/rest/v1/')[1] ?? '';
     tilstand.kald.push(sti);
@@ -53,7 +55,8 @@ async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' = 
     const familie = FAMILIE.filter((m) => synlig(m.person_id));
     const koordinater = KOORDINATER.filter((k) => synlig(k.person_id));
     if (sti === 'slaegt') {
-      if (tilstand.listen !== 'ok') return tilstand.listen === 'tom' ? json([]) : json({ code: '57014', message: 'opdigtet' }, 500);
+      if (tilstand.listen === 'haenger') await fri;
+      else if (tilstand.listen !== 'ok') return tilstand.listen === 'tom' ? json([]) : json({ code: '57014', message: 'opdigtet' }, 500);
       return json([SLAEGT, { id: 2, slug: 'ask', navn: 'Ask', sorteringsnavn: 'Ask', status: tilstand.status }]);
     }
     if (sti === 'profiles') return json({ rolle: 'redaktion' });
@@ -63,7 +66,7 @@ async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' = 
     if (sti === 'lineage_scheme_entry_lineage') return json(SKEMA.skemalinjer);
     if (sti === 'person') return json(personer);
     if (sti === 'family_member') return json(familie);
-    if (sti === 'estate') return json([]);
+    if (sti === 'estate') return json([{ id: 7, navn: 'Eksempelgård', slags: 'gods', sted_id: null, godssted_id: null }]);
     if (sti === 'rpc/narrative_record_contract_version') return json(2);
     if (sti.startsWith('rpc/public_person_source_coordinates')) return json(koordinater);
     if (sti === 'rpc/public_person_kreds') {
@@ -103,6 +106,7 @@ async function logInd(page: Page) {
 
 for (const status of ['inactive', 'afventer'] as const) {
   test(`${status}, gæst: siden er som før, og den skjulte slægt nævnes ingen steder`, async ({ page }) => {
+    test.setTimeout(90_000); // fire sider i træk
     await mock(page, status);
     await page.route('**/api/forside-data', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMMEL_FIL) }));
     await page.goto('/');
@@ -123,6 +127,19 @@ for (const status of ['inactive', 'afventer'] as const) {
     await expect(page.locator('body')).not.toContainText(/\bAsk\b|S9/);
   });
 }
+
+test('ikke udgivet, gæst, og slægtslisten hænger: Reventlow nævnes straks, den skjulte slægt aldrig', async ({ page }) => {
+  const t = await mock(page, 'inactive', 'haenger');
+  await page.goto('/person/3'); // Holger har en linje i begge slægter
+  await expect(page.getByText('Slægten Reventlow · Den unge linje')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => t.kald.includes('slaegt'), { timeout: 15_000 }).toBe(true); // siden venter nu på listen
+  await expect(page.getByRole('link', { name: 'Vis i stamtræet' }).first()).toHaveAttribute('href', '/slaegt/reventlow/stamtrae?fokus=3');
+  await expect(page.locator('body')).not.toContainText(/\bAsk\b|S9/);
+  t.slip();
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText('Slægten Reventlow · Den unge linje')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/\bAsk\b|S9/);
+});
 
 test('ikke udgivet, gæst: adressen findes ikke, og slægtens data hentes ikke', async ({ page }) => {
   const t = await mock(page, 'inactive');
@@ -161,6 +178,10 @@ test('udgivet, gæst: slægten har sine egne sider, og Reventlow sine', async ({
   await expect(register(page).getByRole('link', { name: /Reventlow/ })).toContainText('3 personer · 2 linjer');
   await expect(page.locator('body')).not.toContainText(/uddød|Ikke udgivet/i);
 
+  await page.goto('/slaegt/ask');
+  await expect(page.getByText(/4 personer · 0 besiddelser/)).toBeVisible({ timeout: 30_000 });
+  await page.goto('/slaegt/reventlow');
+  await expect(page.getByText(/3 personer · 1 besiddelse/)).toBeVisible({ timeout: 30_000 });
   await page.goto('about:blank'); // så forsidens sene kald ikke tælles med
   t.kald.length = 0;
   await page.goto('/slaegt/ask/stamtrae');
@@ -199,6 +220,7 @@ test('udgivet: søgningen deler linjerne efter slægt og siger slægten ved hver
   await expect(page.getByRole('group', { name: 'Reventlow' }).getByRole('button', { name: 'Den gamle linje' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Asger Eksempel/ })).toContainText('Ask');
   await expect(page.getByRole('link', { name: /Otto Eksempel/ })).toContainText('Reventlow · Den gamle linje');
+  await expect(page.locator('main')).not.toContainText(/Reventlow · Reventlow|Ask · Ask/);
 });
 
 for (const listen of ['tom', 'fejl'] as const) {

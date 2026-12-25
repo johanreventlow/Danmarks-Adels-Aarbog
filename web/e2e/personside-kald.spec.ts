@@ -50,7 +50,7 @@ test('en gæst på en personside: ét kald til kredsen og intet til hele slægte
   expect(nu.length).toBeLessThanOrEqual(19);
 });
 
-test('en person med linje i en ny slægt: navnet med det samme, linket når listen kommer, og ikke flere kald', async ({ page }) => {
+test('en person med linje i en ny slægt: slægten nævnes først, når listen har bekræftet den, og der er ikke flere kald', async ({ page }) => {
   const linjer = [
     { id: 20, source_id: 1, kode: null, navn: 'Ask', canonical_label: 'Ask', slaegt_id: 2, slaegtsnavn: 'Ask', parent_lineage_id: null },
     { id: 21, source_id: 1, kode: 'I', navn: 'Ask til Skov', canonical_label: 'Ask til Skov', slaegt_id: 2, slaegtsnavn: null, parent_lineage_id: 20 },
@@ -73,9 +73,10 @@ test('en person med linje i en ny slægt: navnet med det samme, linket når list
   });
   await page.goto('/person/1');
   await expect(page.getByRole('heading', { level: 1, name: 'Person 1 af Testslægten' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(/Slægten Ask · Ask til Skov/)).toBeVisible(); // slægtslisten er stadig på vej
-  await expect(page.getByRole('link', { name: 'Ask', exact: true })).toHaveCount(0);
+  await expect.poll(() => set.includes('slaegt'), { timeout: 15_000 }).toBe(true);
+  await expect(page.locator('body')).not.toContainText(/\bAsk\b/); // slægtslisten er stadig på vej
   slip();
+  await expect(page.getByText(/Slægten Ask · Ask til Skov/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Til slægtens forside' })).toHaveAttribute('href', '/slaegt/ask');
   await expect(page.getByRole('link', { name: 'Vis i stamtræet' })).toHaveAttribute('href', '/slaegt/ask/stamtrae?fokus=1');
   await page.waitForLoadState('networkidle');

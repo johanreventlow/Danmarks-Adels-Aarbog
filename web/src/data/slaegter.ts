@@ -1,12 +1,11 @@
 // Slægterne på læserens sider (docs/superpowers/specs/2026-12-25-flere-slaegter-visning-design.md): hvilken slægt en person, et våben eller en
 // besiddelse hører til. Reglerne om personer og linjer bor i @daa/core (slaegtsregister.ts); her kobles de til adresserne.
-import { erTekniskLinje, personensSlaegter, sammeSlaegtsnavn, slaegtIdAfNoegle, visesUnder, type VaabenKobling } from '@daa/core';
+import { erTekniskLinje, personensSlaegter, sammeSlaegtsnavn, slaegtIdAfNoegle, visesUnder, type VaabenKobling, type VaabenRaekke } from '@daa/core';
 import { SLAEGTER, STANDARD_SLAEGT, type Slaegt } from './nav';
-import type { EstateItem } from './public';
+import type { ArmsItem, EstateItem, VaabenGrundlag } from './public';
 import type { FamilieModel, Geo, Model } from './types';
 
-/** `slaegt: null` = kun navnet kendes (slægtslisten er ikke hentet endnu): ingen adresse og intet våben. */
-export type PersonSlaegt = { navn: string; slaegt: Slaegt | null };
+export type PersonSlaegt = { navn: string; slaegt: Slaegt };
 
 /** Standardslægtens id, før slægtslisten er hentet: rodens navn; siger ingen rod et navn, den eneste slægt, modellen rummer. */
 export function standardSlaegtId(model: Pick<FamilieModel, 'lineage' | 'slaegtsnavne'>): string | null {
@@ -20,7 +19,7 @@ export function standardSlaegtId(model: Pick<FamilieModel, 'lineage' | 'slaegtsn
   return ider.size === 1 ? [...ider][0] : null;
 }
 
-/** Personens egne slægter i slægternes orden. En ægtefælle uden linje har ingen. */
+/** Personens egne slægter i slægternes orden, kun dem, listen har bekræftet (før den: standardslægten). En ægtefælle uden linje har ingen. */
 export function personSlaegter(model: FamilieModel, id: string, slaegter: readonly Slaegt[]): PersonSlaegt[] {
   const ider = personensSlaegter(model, id);
   if (ider.length === 0) {
@@ -29,12 +28,7 @@ export function personSlaegter(model: FamilieModel, id: string, slaegter: readon
     return uden ? [{ navn: SLAEGTER[0].navn, slaegt: slaegter.find((s) => s.slug === STANDARD_SLAEGT) ?? SLAEGTER[0] }] : [];
   }
   const standard = slaegter.some((s) => s.id == null) ? standardSlaegtId(model) : null;
-  const kendte = slaegter.filter((s) => ider.includes(s.id ?? standard ?? ''));
-  const ukendte = ider.filter((x) => !slaegter.some((s) => (s.id ?? standard) === x));
-  return [
-    ...kendte.map((slaegt) => ({ navn: slaegt.navn, slaegt })),
-    ...ukendte.flatMap((x) => (model.slaegtsnavne?.[x] ? [{ navn: model.slaegtsnavne[x], slaegt: null }] : [])),
-  ];
+  return slaegter.filter((s) => ider.includes(s.id ?? standard ?? '')).map((slaegt) => ({ navn: slaegt.navn, slaegt }));
 }
 
 /** Navnene på personens slægter, der ikke er udgivet (kun redaktøren har dem i listen); en ægtefælle følger familiens. */
@@ -50,15 +44,11 @@ export function ikkeUdgivne(model: FamilieModel, id: string, slaegter: readonly 
  * første i alfabetet); ellers den eneste, familien fører til. null = træet uden slægt.
  */
 export function traeSlug(model: Model | FamilieModel | null, id: string, slaegter: readonly Slaegt[], her: { slug: string; personer: ReadonlySet<string> } | null = null): string | null {
-  if (slaegter.length <= 1) {
-    // Listen er ikke hentet: hører personen til en slægt, vi ikke kender endnu, vises træet uden slægt, til vi gør.
-    const egne = model ? personSlaegter(model, id, slaegter) : [];
-    return egne.length && !egne.some((s) => s.slaegt) ? null : STANDARD_SLAEGT;
-  }
+  if (slaegter.length <= 1) return STANDARD_SLAEGT; // også mens listen hentes: en anden slægt nævnes ikke, før den er bekræftet
   if (her?.personer.has(id)) return her.slug;
   if (!model) return her?.slug ?? STANDARD_SLAEGT;
   const egne = personSlaegter(model, id, slaegter);
-  if (egne.length) return egne.find((s) => s.slaegt)?.slaegt?.slug ?? null;
+  if (egne.length) return egne[0].slaegt.slug;
   const under = visesUnder(model, id);
   return under.length === 1 ? slaegter.find((s) => s.id === under[0])?.slug ?? null : null;
 }
@@ -86,6 +76,21 @@ export function vaabensSlaegter(grundlag: { koblinger: readonly VaabenKobling[];
     if (s != null) ud.set(k.vaabenId, (ud.get(k.vaabenId) ?? new Set()).add(s));
   }
   return ud;
+}
+
+/**
+ * Våbnene til forsidens kort. Et våben, der kun er koblet til slægter, brugeren ikke kan se, er ikke med; på en slægts forside
+ * (`kunSlug`) kun dens egne. De ukoblede er standardslægtens. `standardId`: dens id, når slægtslisten ikke kunne hentes.
+ */
+export function synligeVaaben(
+  { grundlag, vaaben }: { grundlag: VaabenGrundlag; vaaben: VaabenRaekke[] }, slaegter: readonly Slaegt[], standardId: string | null, kunSlug: string | null = null,
+): ArmsItem[] {
+  const koblet = vaabensSlaegter(grundlag);
+  return vaaben.flatMap((v) => {
+    const slugs = !koblet.has(v.id) ? [STANDARD_SLAEGT] : slaegter.filter((s) => koblet.get(v.id)!.has(s.id ?? standardId ?? '')).map((s) => s.slug);
+    const slaegtSlug = slugs.find((s) => kunSlug === null || s === kunSlug);
+    return slaegtSlug ? [{ ...v, media: grundlag.medierPrVaaben[v.id] ?? [], ...(slaegtSlug === STANDARD_SLAEGT ? {} : { slaegtSlug }) }] : [];
+  });
 }
 
 /** Kortets punkter på en slægts sider: dens personers og ægteskabers steder og dens besiddelser. */

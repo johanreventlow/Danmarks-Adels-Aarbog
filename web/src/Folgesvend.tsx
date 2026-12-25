@@ -15,7 +15,7 @@ import { useModalFokus } from './components/useModalFokus';
 import { initials } from './data/format';
 import type { MediaItem } from './data/media';
 import { EMPTY_GEO, estateKanonisk, kunModellensPersoner, medSynligeSlaegter, modelForSlaegt } from '@daa/core';
-import { besiddelsensSlaegter, personSlaegter, slaegtensGeo, standardSlaegtId, traeSlug, vaabensSlaegter } from './data/slaegter';
+import { besiddelsensSlaegter, personSlaegter, slaegtensGeo, standardSlaegtId, synligeVaaben, traeSlug } from './data/slaegter';
 import { SlaegterProvider, useSlaegtsliste } from './data/useSlaegter';
 import { byggAboutSections, fetchVaabenGalleri, fetchAbout, type AboutRaekker, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type SideDetalje, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
 import { useVaabenData } from './data/useSlaegtsVaaben';
@@ -306,19 +306,10 @@ export default function Folgesvend() {
   const [hoererUnder, setHoererUnder] = useState<HoererUnder[]>([]);
   const vaabenData = useVaabenData(mode === 'home' || mode === 'about' || mode === 'arms');
   const vaabenGrundlag = vaabenData?.grundlag;
-  // Et våben, der kun er koblet til slægter, brugeren ikke kan se, er ikke med; på en slægts forside kun dens egne. De ukoblede er standardslægtens.
   const arms = useMemo<ArmsItem[] | null>(() => {
-    if (!vaabenData) return null;
-    const koblet = vaabensSlaegter(vaabenData.grundlag);
-    if (!slaegtsliste.klar && !slaegtsliste.fejl && koblet.size > 0) return null; // hvis de er, vides først med slægtslisten
-    const paa = (id: string) => slaegter.filter((s) => s.id != null && koblet.get(id)?.has(s.id));
-    const med = mode === 'about' && slaegter.length > 1 ? (s: string) => s === slug : () => true;
-    return vaabenData.vaaben.flatMap((v) => {
-      const slugs = !koblet.has(v.id) ? [STANDARD_SLAEGT] : paa(v.id).map((s) => s.slug);
-      const slaegtSlug = slugs.find(med);
-      return slaegtSlug ? [{ ...v, media: vaabenData.grundlag.medierPrVaaben[v.id] ?? [], ...(slaegtSlug === STANDARD_SLAEGT ? {} : { slaegtSlug }) }] : [];
-    });
-  }, [vaabenData, slaegter, slaegtsliste.klar, slaegtsliste.fejl, mode, slug]);
+    if (!vaabenData || (!slaegtsliste.klar && !slaegtsliste.fejl && vaabenData.grundlag.koblinger.length > 0)) return null; // er de koblet, ventes på slægtslisten
+    return synligeVaaben(vaabenData, slaegter, raaModel && standardSlaegtId(raaModel), mode === 'about' && slaegter.length > 1 ? slug : null);
+  }, [vaabenData, slaegter, slaegtsliste.klar, slaegtsliste.fejl, raaModel, mode, slug]);
   const [vaabenGalleri, setVaabenGalleri] = useState<{ grundlag: VaabenGrundlag; billeder: MediaItem[] } | null>(null);
   const [aboutRaekker, setAboutRaekker] = useState<AboutRaekker | null>(null);
   const [aboutFejl, setAboutFejl] = useState(false);
@@ -346,14 +337,14 @@ export default function Folgesvend() {
     klar: sessionKlar && !sessionFejl && !skifterBruger, redaktoer: erRedaktoer, bruger: session?.userId ?? null, harModel: raaModel !== null,
   });
   const { tilstand } = kredsen;
-  // Før slægtslisten er hentet, vises kun standardslægten; personsiden viser dog slægten, som den står i personens kreds, så navnet er der straks.
+  // Før slægtslisten er hentet, vises kun standardslægten, også på personsiden: en anden slægt kan være skjult for læseren.
   const synlige = useMemo(() => (slaegtsliste.klar ? new Set(slaegter.map((s) => s.id!)) : null), [slaegtsliste.klar, slaegter]);
   const slaegtNavne = useMemo(() => Object.fromEntries(slaegter.flatMap((s) => (s.id ? [[s.id, s.navn]] : []))), [slaegter]);
-  const model = useMemo(() => raaModel && medSynligeSlaegter(raaModel, synlige ?? kunStandard(raaModel), slaegtNavne), [raaModel, synlige, slaegtNavne]);
-  const iKreds = useCallback(<M extends FamilieModel>(m: M): M =>
-    medSynligeSlaegter(m, slaegtsliste.fejl ? synlige ?? kunStandard(m) : synlige, slaegtNavne), [synlige, slaegtNavne, slaegtsliste.fejl]);
-  const kreds = useMemo(() => kredsen.kreds && iKreds(kredsen.kreds), [kredsen.kreds, iKreds]);
-  const ramme = useMemo(() => kredsen.ramme && iKreds(kredsen.ramme), [kredsen.ramme, iKreds]);
+  const kunSynlige = useCallback(<M extends FamilieModel>(m: M): M =>
+    medSynligeSlaegter(m, synlige ?? kunStandard(m), slaegtNavne), [synlige, slaegtNavne]);
+  const model = useMemo(() => raaModel && kunSynlige(raaModel), [raaModel, kunSynlige]);
+  const kreds = useMemo(() => kredsen.kreds && kunSynlige(kredsen.kreds), [kredsen.kreds, kunSynlige]);
+  const ramme = useMemo(() => kredsen.ramme && kunSynlige(kredsen.ramme), [kredsen.ramme, kunSynlige]);
   // Slægtens egne sider: kun dens personer, linjer, besiddelser og steder. Med én synlig slægt opdeles intet.
   const sideSlaegt = findSlaegt(parsed.slaegt, slaegter);
   const slaegtPersoner = useMemo(() => (model && slaegter.length > 1
@@ -670,8 +661,9 @@ export default function Folgesvend() {
   const sidenVist = tilstand === 'findesIkke' || (sideKlar && (mode !== 'person' || !!detail || !!detailError || !fokusPerson));
   const loggetInd = !!session;
   useEffect(() => {
-    if (sidenVist && Object.keys(sideModel?.lineage?.byPerson ?? {}).length > 0) setPersonensSlaegt(true);
-  }, [sidenVist, sideModel]);
+    // Det hentede og ikke det viste: en slægt, der endnu ikke er bekræftet, er grunden til at spørge.
+    if (sidenVist && Object.keys((kredsen.kreds ?? raaModel)?.lineage?.byPerson ?? {}).length > 0) setPersonensSlaegt(true);
+  }, [sidenVist, kredsen.kreds, raaModel]);
   useEffect(() => {
     if (!sidenVist || !sessionKlar) return;
     return naarLedig(() => {
@@ -1042,7 +1034,7 @@ export default function Folgesvend() {
   // Præsenslisten findes kun for slægter med et præsensskema; standardslægten har altid haft siden.
   const harPraesens = (s: Slaegt) => s.slug === STANDARD_SLAEGT || (s.id != null && !!model?.presensSlaegter?.includes(s.id));
   const visPersonSlaegter = visFokus && visModel ? personSlaegter(visModel, visFokus, slaegter) : [];
-  const praesensSlug = visPersonSlaegter.length === 0 ? STANDARD_SLAEGT : visPersonSlaegter.find((s) => s.slaegt && harPraesens(s.slaegt))?.slaegt?.slug ?? null;
+  const praesensSlug = visPersonSlaegter.length === 0 ? STANDARD_SLAEGT : visPersonSlaegter.find((s) => harPraesens(s.slaegt))?.slaegt.slug ?? null;
   // En besiddelse (/besiddelse/<id>) hører til en slægt, selv om adressen ligger over slægterne.
   const hovedpunkt: HovedpunktAktiv = mode === 'soeg' || mode === 'person' ? 'personer'
     : parsed.slaegt || mode === 'estates' ? 'slaegter' : mode === 'relate' ? 'slaegtskab'
@@ -1131,7 +1123,7 @@ export default function Folgesvend() {
               besiddelserHref={pathForMode('estates', besiddelsesSlug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', besiddelsesSlug)); }}
               slaegtensKortHref={pathForMode('kort', besiddelsesSlug)} onSlaegtensKort={() => goToMode('kort', besiddelsesSlug)} />
             : mode === 'arms' ? <SlaegtensArmsView slaegt={sideSlaegt ?? SLAEGTER[0]} galleri={vaabenGalleri && vaabenGalleri.grundlag === vaabenGrundlag ? vaabenGalleri.billeder : null} />
-            : mode === 'about' ? <AboutView key={slug} slaegt={sideSlaegt ?? SLAEGTER[0]} model={slaegtModel} feedModel={feedModel} about={about} aboutFejl={aboutFejl} onProevAboutIgen={() => setAboutFejl(false)} estateCount={estatesFejl ? null : estates?.length ?? null} onPick={visPerson}
+            : mode === 'about' ? <AboutView key={slug} slaegt={sideSlaegt ?? SLAEGTER[0]} model={slaegtModel} feedModel={feedModel} about={about} aboutFejl={aboutFejl} onProevAboutIgen={() => setAboutFejl(false)} estateCount={estatesFejl ? null : estatesHer?.length ?? null} onPick={visPerson}
                 feed={{ estates: estatesHer, arms, meId: meCanon, focusId, bookmarkedIds: bookmarkIds,
                   bookmarksReady: bookmarks.ready, bookmarkHydrationVersion: bookmarks.hydrationVersion,
                   bookmarkOwnerId: session?.userId ?? null, hasBookmark: bookmarks.has, onSaveBookmark: saveOrPrompt,

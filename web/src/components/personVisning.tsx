@@ -8,7 +8,7 @@ import { pickPortrait, withUrl } from '../data/media';
 import type { SideDetalje } from '../data/public';
 import type { FamilieModel } from '../data/types';
 import { erTekniskLinje } from '../data/lineage';
-import {
+import { erKunSlaegten,
   byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
   udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
   slaegtsnavnFor, sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter, type UdgaveFaktaInput,
@@ -66,10 +66,8 @@ export function usePersonVisning(model: FamilieModel, focusId: string, detail: S
   const linjeRaekker = model.linjeRaekkerBy?.[focusId] ?? [];
   const raekkeKilder = [...new Set(linjeRaekker.map((r) => r.sourceId))];
   const hovedKilde = valgtUdgave ?? (raekkeKilder.length === 1 ? raekkeKilder[0] : null);
-  // En linje, der kun er slægten selv, nævnes ikke: slægtens navn står der allerede.
-  const kunSlaegten = new Set((model.lineage?.list ?? []).filter((l) => l.kunSlaegten).map((l) => l.linje));
   const hovedLinjer = linjeRaekker.length === 0
-    ? linjer.filter((lk) => !kunSlaegten.has(model.lineage?.kanonisk?.[lk] ?? lk)).map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`)
+    ? linjer.filter((lk) => !erKunSlaegten(model.lineage, lk)).map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`)
     : [...new Set((hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => linjerForUdgave(linjeRaekker, sid)))];
   const linjeNoter = hovedKilde ? b6Noter(linjeRaekker, hovedKilde) : [];
   // De viste linjers kanoniske lineage-id'er (samme udgavevalg som hovedLinjer) — slægtskortets mærke følger dem.

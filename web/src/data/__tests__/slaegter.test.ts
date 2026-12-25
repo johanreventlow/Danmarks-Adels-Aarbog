@@ -1,7 +1,7 @@
 // Slægterne på læserens sider. Opdigtede slægter og personer.
 import { describe, expect, it } from 'vitest';
 import { EMPTY_GEO, slaegtsnavnePrSlaegt, type GeoPoint } from '@daa/core';
-import { besiddelsensSlaegter, ikkeUdgivne, personSlaegter, slaegtensGeo, slaegtOgLinje, standardSlaegtId, traeSlug, vaabensSlaegter } from '../slaegter';
+import { besiddelsensSlaegter, ikkeUdgivne, synligeVaaben, personSlaegter, slaegtensGeo, slaegtOgLinje, standardSlaegtId, traeSlug, vaabensSlaegter } from '../slaegter';
 import { SLAEGTER, type Slaegt } from '../nav';
 import type { EstateItem } from '../public';
 import type { Model } from '../types';
@@ -30,11 +30,11 @@ describe('personens slægter', () => {
     expect(navne('ra')).toEqual([['Ask', 'ask'], ['Reventlow', 'reventlow']]);
     expect(navne('ga')).toEqual([]);
   });
-  it('før slægtslisten er hentet: navnet fra kredsen, uden adresse; standardslægten har altid sin', () => {
-    expect(navne('a', SLAEGTER)).toEqual([['Ask', null]]);
-    expect(navne('r', SLAEGTER)).toEqual([['Reventlow', 'reventlow']]);
-    const kreds = { ...model, slaegtsnavne: { 2: 'Ask' }, lineage: { ...model.lineage, byPerson: { a: [linje(2)] } } } as unknown as Model;
-    expect(personSlaegter(kreds, 'a', SLAEGTER)).toEqual([{ navn: 'Ask', slaegt: null }]);
+  it('en slægt, listen ikke har bekræftet, nævnes aldrig; standardslægten har altid sin', () => {
+    expect(navne('a', SLAEGTER)).toEqual([]);
+    expect(navne('ra', SLAEGTER)).toEqual([['Reventlow', 'reventlow']]);
+    expect(navne('ra', [ASK, R])).toEqual([['Ask', 'ask'], ['Reventlow', 'reventlow']]);
+    expect(navne('b', [ASK, R])).toEqual([]);
   });
   it('mærket »ikke udgivet« følger personen, og en ægtefælle familien', () => {
     expect(ikkeUdgivne(model, 'b', ALLE)).toEqual(['Birk']);
@@ -65,10 +65,8 @@ describe('»Vis i stamtræet«', () => {
     expect(traeSlug(model, 'ra', ALLE, { slug: 'reventlow', personer: new Set(['ra']) })).toBe('reventlow');
     expect(traeSlug(model, 'a', ALLE, { slug: 'reventlow', personer: new Set(['r']) })).toBe('ask');
   });
-  it('med én slægt er alt som før; er listen på vej, vises en ny slægts person i træet uden slægt', () => {
-    expect(mål('gr', SLAEGTER)).toBe('reventlow');
-    expect(mål('fri', SLAEGTER)).toBe('reventlow');
-    expect(mål('a', SLAEGTER)).toBeNull();
+  it('med én slægt, også mens listen hentes, er alt som før', () => {
+    for (const liste of [[R], SLAEGTER]) for (const id of ['r', 'gr', 'fri', 'a']) expect(mål(id, liste)).toBe('reventlow');
   });
 });
 
@@ -90,6 +88,19 @@ it('våben: gennem slægten eller en linje; en linje uden kendt slægt siger int
   });
   expect([...m.get('v1')!]).toEqual(['1', '2']);
   expect(m.has('v2')).toBe(false);
+});
+
+it('våbenkort: kun synlige slægters; standardslægtens bliver, når listen ikke kunne hentes', () => {
+  const v = (id: string) => ({ id, navn: id });
+  const data = { vaaben: ['r1', 'a1', 'fri'].map(v), grundlag: {
+    koblinger: [{ vaabenId: 'r1', ejerType: 'slaegt', ejerId: '1' }, { vaabenId: 'a1', ejerType: 'slaegt', ejerId: '2' }], linjer: [], medierPrVaaben: {},
+  } } as never;
+  const vis = (slaegter: readonly Slaegt[], standardId: string | null, kun: string | null = null) =>
+    synligeVaaben(data, slaegter, standardId, kun).map((x) => [x.id, x.slaegtSlug ?? null]);
+  expect(vis([ASK, R], null)).toEqual([['r1', null], ['a1', 'ask'], ['fri', null]]);
+  expect(vis([ASK, R], null, 'ask')).toEqual([['a1', 'ask']]);
+  expect(vis([R], null)).toEqual([['r1', null], ['fri', null]]);
+  expect(vis(SLAEGTER, '1')).toEqual([['r1', null], ['fri', null]]); // listen fejlede: id'et kendes fra modellen
 });
 
 it('besiddelser følger ejerne (også en, der er lagt sammen); uden ejere står de hos standardslægten', () => {

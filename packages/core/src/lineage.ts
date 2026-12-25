@@ -23,6 +23,10 @@ export const erTekniskLinje = (key: string): boolean => key.startsWith('legacy-s
 export const synligeLinjer = <T extends { linje: string; kunSlaegten?: boolean }>(list: readonly T[]): T[] =>
   list.filter((l) => !erTekniskLinje(l.linje) && !l.kunSlaegten);
 
+/** Er nøglen (også en udgaves egen) en linje, der kun er slægten selv? Så nævnes den ikke: slægtens navn står der allerede. */
+export const erKunSlaegten = (lineage: Pick<Lineage, 'list' | 'kanonisk'> | undefined, noegle: string): boolean =>
+  !!lineage?.list.some((l) => l.kunSlaegten && l.linje === (lineage.kanonisk?.[noegle] ?? noegle));
+
 export type LineageSchemeRows = {
   schemes: RawLineageScheme[];
   entries: RawLineageSchemeEntry[];

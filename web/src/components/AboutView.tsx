@@ -108,7 +108,7 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
           <span aria-hidden="true" style={{ display: 'block', width: 44, height: 1.5, background: T.gold }} />
           {/* Linjen har sin plads, før tallene kendes. */}
           <p style={{ margin: 0, minHeight: 20, fontFamily: T.sans, fontSize: 13.5, lineHeight: '20px', color: T.inkMuted }}>
-            {model && [`${model.persons.length.toLocaleString('da')} ${model.persons.length === 1 ? 'person' : 'personer'}`, estateCount != null ? `${estateCount.toLocaleString('da')} besiddelser` : null,
+            {model && [`${model.persons.length.toLocaleString('da')} ${model.persons.length === 1 ? 'person' : 'personer'}`, estateCount != null ? `${estateCount.toLocaleString('da')} ${estateCount === 1 ? 'besiddelse' : 'besiddelser'}` : null,
                 linjer.length ? `${linjer.length} ${linjer.length === 1 ? 'linje' : 'linjer'}` : null].filter(Boolean).join(' · ')}
           </p>
           {aboutFejl ? (
