@@ -19021,6 +19021,8 @@ DECLARE
     'public.red_slet_person_preview(bigint)'::regprocedure,
     to_regprocedure('public.red_slet_person_helt(bigint,text)'),  -- Task 8b, defineres sidst
     to_regprocedure('public.red_slet_person_helt_preview(bigint)'),  -- personsletning Task 7; defineres sidst i filen
+    to_regprocedure('public.red_slet_kildetekst(uuid[],uuid[],text)'),  -- #883; defineres i blokken bogtekst-sletning sidst i filen
+    to_regprocedure('public.red_slet_kildetekst_preview(uuid[],uuid[])'),  -- #883; som ovenfor
     to_regprocedure('public.red_person_navn_i_log(bigint)'),  -- #783; defineres i blokken person-navn-i-log sidst i filen
     to_regprocedure('public.red_rens_navn_i_log(bigint,text[])'),  -- #783 trin 2; defineres i blokken navn-rens sidst i filen
     to_regprocedure('public.red_slettede_personer(integer)'),  -- review 37 P11; defineres i blokken review37-p11 sidst i filen

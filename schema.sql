@@ -31665,6 +31665,8 @@ $bogtekst_element_afvises$;
 --   source_record_placement     etiketterne; også lineage, lineage_scheme og lineage_scheme_entry. Rodlinjen har ingen
 --                               kilde; dens navn prøves i godkendelsen
 --   reimport_authorization      godkendelsen gemmer teksten, før nogen kildetekst skrives
+--   haendelse                   en klausul, der ikke står i den dækkede biografi. Læsningen låser biografien, som fremmednøglen gør det bagefter:
+--                               en sletning i gang ventes ud, og teksten læses, som den blev. GRÆNSE: nøgle og rå dato prøves ikke.
 CREATE OR REPLACE FUNCTION private.bogtekst_vaern_indsaet()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_vaern_indsaet$
 DECLARE v_kilde bigint; v_ok boolean:=true;
@@ -31672,6 +31674,7 @@ BEGIN
   CASE TG_TABLE_NAME
   WHEN 'reimport_authorization','lineage','lineage_scheme' THEN v_kilde:=NEW.source_id;
   WHEN 'lineage_scheme_entry' THEN SELECT source_id INTO v_kilde FROM public.lineage_scheme WHERE id=NEW.scheme_id;
+  WHEN 'haendelse' THEN SELECT source_id INTO v_kilde FROM public.narrative WHERE id=NEW.narrative_id;
   WHEN 'source_record_anchor_event','source_record_placement' THEN SELECT source_id INTO v_kilde FROM private.source_record WHERE id=NEW.source_record_id;
   WHEN 'interpretation_observation' THEN SELECT source_id INTO v_kilde FROM private.interpretation WHERE id=NEW.interpretation_id;
   WHEN 'source_observation' THEN
@@ -31714,6 +31717,8 @@ BEGIN
   WHEN 'interpretation_observation' THEN
     v_ok:=NOT EXISTS (SELECT 1 FROM private.interpretation i CROSS JOIN LATERAL private.helpost_text_current(NEW.observation_id) c
                        WHERE i.id=NEW.interpretation_id AND i.version=1 AND c.verbatim_text ~ '^█+$');
+  WHEN 'haendelse' THEN
+    SELECT strpos(n.tekst,'█')=0 OR strpos(n.tekst,NEW.klausul)>0 OR NEW.klausul ~ '^█+$' INTO v_ok FROM public.narrative n WHERE n.id=NEW.narrative_id FOR KEY SHARE;
   END CASE;
   -- NULL: rækken, der henvises til, findes ikke; det siger tabellens egne kontroller til bagefter.
   IF NOT coalesce(v_ok,true) THEN RAISE EXCEPTION 'BOGTEKST_DAEKKET' USING DETAIL=TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME; END IF;
@@ -31726,7 +31731,7 @@ DO $bogtekst_vaern$
 DECLARE v_t text;
 BEGIN
   FOREACH v_t IN ARRAY ARRAY['private.source_record_anchor_event','private.source_observation','private.source_observation_text','private.interpretation_observation',
-      'private.source_record_placement','private.reimport_authorization','public.lineage','public.lineage_scheme','public.lineage_scheme_entry'] LOOP
+      'private.source_record_placement','private.reimport_authorization','public.lineage','public.lineage_scheme','public.lineage_scheme_entry','public.haendelse'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_bogtekst_indsaet ON %s',v_t);
     EXECUTE format('CREATE TRIGGER trg_bogtekst_indsaet BEFORE INSERT ON %s FOR EACH ROW EXECUTE FUNCTION private.bogtekst_vaern_indsaet()',v_t);
   END LOOP;
@@ -32194,7 +32199,7 @@ BEGIN
   k(source_record_id,source_id,side,grund,tabel,pk) AS (
     SELECT e.id,e.source_id,e.page_from,CASE WHEN n.id IS NOT NULL THEN 'navn_staar_stadig' ELSE 'ligner_ikke_bundet' END,NULL::text,NULL::jsonb FROM efter e LEFT JOIN naer n ON n.id=e.id
      WHERE e.id<>ALL(v_egne) AND (SELECT count(*) FROM unnest(v_navne) x WHERE e.tekst ~* private.bogtekst_ordmoenster(ARRAY[x]))>=CASE WHEN n.id IS NULL THEN 2 ELSE 1 END
-    UNION SELECT p.id,p.source_id,p.page_from,'omtale_uden_klausul',NULL,NULL FROM post p WHERE p.id=ANY(v_andre) AND NOT EXISTS (SELECT 1 FROM private.source_observation b WHERE b.parent_observation_id=p.helpost)
+    UNION SELECT p.id,p.source_id,p.page_from,'omtale_uden_klausul',NULL,NULL FROM post p WHERE p.id=ANY(v_andre) AND p.verbatim_text !~ '^█+$' AND NOT EXISTS (SELECT 1 FROM private.source_observation b WHERE b.parent_observation_id=p.helpost)
     UNION SELECT NULL,s,NULL,CASE WHEN v_et IS NULL THEN 'intet_navn' ELSE 'navn_delvist_soegt' END,NULL,NULL FROM unnest(v_kilder) s WHERE v_et IS NULL OR private.bogtekst_navne(p_personaer,true)<>'{}'
     UNION SELECT NULL,NULL,NULL,'fri_tekst',f.tabel,f.pk FROM fri f)
   SELECT coalesce(jsonb_agg(jsonb_build_object('source_record_id',source_record_id,'source_id',source_id,'side',side,'grund',grund)||CASE WHEN tabel IS NULL THEN '{}' ELSE jsonb_build_object('tabel',tabel,'pk',pk) END
@@ -32337,6 +32342,94 @@ BEGIN
 END
 $bogtekst_laas_importer$;
 
+-- Teksten om en kildeperson uden profil (fx fra en fortrudt import) og en hel post fra kontrollisten (opgave 9). Postens egen person
+-- beholder profil, oplysninger og familie; kun bogens tekst dækkes, også i personens biografi fra listen.
+
+-- Det valgte som sorteret liste uden gentagelser. Loftet gælder det, der blev sendt.
+CREATE OR REPLACE FUNCTION private.bogtekst_idliste(p_ider uuid[])
+RETURNS uuid[] LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_idliste$
+BEGIN
+  IF cardinality(p_ider)>50 OR EXISTS (SELECT 1 FROM unnest(p_ider) x WHERE x IS NULL) THEN RAISE EXCEPTION 'Højst 50 id''er og ingen tomme' USING ERRCODE='22023'; END IF;
+  RETURN ARRAY(SELECT DISTINCT x FROM unnest(p_ider) x ORDER BY x);
+END
+$bogtekst_idliste$;
+
+-- Hvad dækningen af det valgte rører: som private.bogtekst_laasemaengde(bigint), men uden profil, og med posterne.
+CREATE OR REPLACE FUNCTION private.bogtekst_laasemaengde(p_personaer uuid[], p_hele_poster uuid[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_laasemaengde$
+BEGIN
+  RETURN (
+  WITH k AS MATERIALIZED (SELECT s.source_id AS id FROM private.bogtekst_sletbar s WHERE s.source_id IN (
+      SELECT source_id FROM private.source_persona WHERE id=ANY(p_personaer) UNION SELECT source_id FROM private.source_record WHERE id=ANY(p_hele_poster)))
+  SELECT jsonb_build_object('kilder',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM k),'[]'),
+    'profiler',coalesce((SELECT jsonb_agg(jsonb_build_object('source_id',w.source_id,'profile_id',w.profile_id) ORDER BY w.source_id,w.profile_id COLLATE "C") FROM private.reimport_writer_profile w JOIN k ON k.id=w.source_id),'[]'),
+    'importer',coalesce((SELECT jsonb_agg(c.id ORDER BY c.id) FROM private.creation_import c JOIN k ON k.id=c.source_id),'[]'),
+    'poster',coalesce((SELECT jsonb_agg(o.id ORDER BY o.id) FROM private.bogtekst_omfang(p_personaer,p_hele_poster) o WHERE o.art IN ('egen','anden')),'[]')));
+END
+$bogtekst_laasemaengde$;
+
+-- Forhåndsvisningen med summen af den. Kun kendte personaer og poster i mærkede kilder; en persona med profil slettes gennem sin profil.
+CREATE OR REPLACE FUNCTION private.bogtekst_kildetekst_preview(p_personaer uuid[], p_hele_poster uuid[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_kildetekst_preview$
+DECLARE v jsonb;
+BEGIN
+  IF cardinality(p_personaer||p_hele_poster)=0 THEN RAISE EXCEPTION 'Vælg mindst én' USING ERRCODE='22023'; END IF;
+  IF cardinality(p_personaer||p_hele_poster)<>(SELECT count(*) FROM private.bogtekst_sletbar s JOIN (SELECT source_id FROM private.source_persona WHERE id=ANY(p_personaer)
+      UNION ALL SELECT source_id FROM private.source_record WHERE id=ANY(p_hele_poster)) x ON x.source_id=s.source_id) THEN RAISE EXCEPTION 'BOGTEKST_IKKE_SLETBAR'; END IF;
+  IF EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=ANY(p_personaer) AND decision_status='accepted') THEN RAISE EXCEPTION 'BOGTEKST_BUNDET'; END IF;
+  v:=private.bogtekst_preview(p_personaer,p_hele_poster);
+  RETURN v||jsonb_build_object('sha256',encode(sha256(convert_to(v::text,'UTF8')),'hex'));
+END
+$bogtekst_kildetekst_preview$;
+
+CREATE OR REPLACE FUNCTION public.red_slet_kildetekst_preview(p_personaer uuid[], p_hele_poster uuid[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $red_slet_kildetekst_preview$
+BEGIN
+  IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  RETURN private.bogtekst_kildetekst_preview(private.bogtekst_idliste(p_personaer),private.bogtekst_idliste(p_hele_poster));
+END
+$red_slet_kildetekst_preview$;
+
+-- Låseordenen er personsletningens (L0-L13 i red_slet_person_helt) uden person-, familie- og medielåsene.
+CREATE OR REPLACE FUNCTION public.red_slet_kildetekst(p_personaer uuid[], p_hele_poster uuid[], p_preview_sha256 text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $red_slet_kildetekst$
+DECLARE v_personaer uuid[]; v_poster uuid[]; v_laas jsonb; v_plan jsonb; v_preview jsonb; v_kilde bigint;
+BEGIN
+  PERFORM set_config('lock_timeout','5s',true);
+  IF public.current_rolle() IS DISTINCT FROM 'redaktion' OR auth.uid() IS NULL THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  v_personaer:=private.bogtekst_idliste(p_personaer); v_poster:=private.bogtekst_idliste(p_hele_poster);
+  -- L0-L1c: importprogrammets lås, kontrakten, skriverlåse og importrækker, fortryd/slet, stedstrukturen og koordinaterne.
+  v_laas:=private.bogtekst_laasemaengde(v_personaer,v_poster);
+  PERFORM private.bogtekst_laas_importer(v_laas,'ydre');
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  PERFORM private.bogtekst_laas_importer(v_laas,'import');
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-koordinat-genopbyg',0));
+  -- L5-L6: kandidater, poster og personaer. Personaens række spærrer for, at den får en profil imens.
+  FOR v_kilde IN SELECT value::bigint FROM jsonb_array_elements_text(v_laas->'kilder') ORDER BY value::bigint LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:'||v_kilde::text,0));
+  END LOOP;
+  PERFORM 1 FROM private.source_record WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(v_laas->'poster')) ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM private.source_persona WHERE id=ANY(v_personaer) ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM private.source_persona_identity WHERE source_persona_id=ANY(v_personaer) ORDER BY source_persona_id FOR UPDATE;
+  -- L7-L8. Planen læser ændringsloggen og må derfor først beregnes herefter.
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  PERFORM private.guard_identity_mutation_snapshot();
+  LOCK TABLE public.change_set IN ROW EXCLUSIVE MODE;
+  -- L11c: rækkerne, der dækkes. L12-L13: er noget kommet til eller ændret, er forhåndsvisningen ikke længere sand.
+  SELECT coalesce(jsonb_agg(to_jsonb(b)),'[]') INTO v_plan FROM private.bogtekst_plan(v_personaer,v_poster) b;
+  PERFORM private.bogtekst_laas_raekker(v_plan);
+  v_preview:=private.bogtekst_kildetekst_preview(v_personaer,v_poster);
+  IF v_preview->>'sha256' IS DISTINCT FROM p_preview_sha256 OR v_preview->>'plan_sha256' IS DISTINCT FROM private.bogtekst_plan_sum(v_plan)
+     OR NOT private.bogtekst_laasemaengde(v_personaer,v_poster) <@ v_laas THEN RAISE EXCEPTION 'BOGTEKST_PREVIEW_AENDRET'; END IF;
+  IF v_preview->'aabne_importer'<>'[]' OR v_preview->'aabne_koersler'<>'[]' THEN RAISE EXCEPTION 'BOGTEKST_IMPORT_AABEN'; END IF;
+  RETURN private.bogtekst_udfoer(v_plan);
+END
+$red_slet_kildetekst$;
+REVOKE ALL ON FUNCTION public.red_slet_kildetekst_preview(uuid[],uuid[]), public.red_slet_kildetekst(uuid[],uuid[],text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_slet_kildetekst_preview(uuid[],uuid[]), public.red_slet_kildetekst(uuid[],uuid[],text) TO authenticated;
+
 REVOKE ALL ON FUNCTION private.bogtekst_steder(), private.bogtekst_behold_noegler(), private.bogtekst_faste_ord(),
   private.bogtekst_er_postnoegle(text), private.bogtekst_beholdes(text,jsonb), private.bogtekst_daek(text,int,int),
   private.bogtekst_daek_json(jsonb,boolean), private.bogtekst_daek_strenge(jsonb), private.bogtekst_er_daekning(text,text),
@@ -32347,7 +32440,8 @@ REVOKE ALL ON FUNCTION private.bogtekst_steder(), private.bogtekst_behold_noegle
   private.bogtekst_navne(uuid[],boolean), private.bogtekst_ordmoenster(text[]), private.bogtekst_omfang(uuid[],uuid[],boolean), private.bogtekst_fund(jsonb,text[]),
   private.bogtekst_spor(bigint[],text), private.bogtekst_tekstmoenster(text), private.bogtekst_plan(uuid[],uuid[]), private.bogtekst_log(text[]),
   private.bogtekst_afskrifter(bigint[],uuid[],text[]), private.bogtekst_import_aaben(uuid), private.bogtekst_plan_sum(jsonb), private.bogtekst_daekket_raekke(text,jsonb,jsonb), private.bogtekst_preview(uuid[],uuid[]),
-  private.bogtekst_samme_raekke(text), private.bogtekst_laas_raekker(jsonb), private.bogtekst_gyldige_udgivelser(jsonb), private.bogtekst_udgiv_igen(uuid[]), private.bogtekst_udfoer(jsonb), private.bogtekst_laasemaengde(bigint), private.bogtekst_laas_importer(jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
+  private.bogtekst_samme_raekke(text), private.bogtekst_laas_raekker(jsonb), private.bogtekst_gyldige_udgivelser(jsonb), private.bogtekst_udgiv_igen(uuid[]), private.bogtekst_udfoer(jsonb), private.bogtekst_laasemaengde(bigint), private.bogtekst_laas_importer(jsonb,text),
+  private.bogtekst_idliste(uuid[]), private.bogtekst_laasemaengde(uuid[],uuid[]), private.bogtekst_kildetekst_preview(uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 -- END bogtekst
 
 -- BEGIN review37-y3

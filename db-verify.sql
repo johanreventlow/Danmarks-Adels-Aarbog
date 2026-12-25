@@ -3261,6 +3261,8 @@ DECLARE
     'public.red_slet_person_preview(bigint)'::regprocedure,
     'public.red_slet_person_helt(bigint,text)'::regprocedure,
     'public.red_slet_person_helt_preview(bigint)'::regprocedure,
+    to_regprocedure('public.red_slet_kildetekst(uuid[],uuid[],text)'),  -- bogtekst-sletning (#883), defineres sidst
+    to_regprocedure('public.red_slet_kildetekst_preview(uuid[],uuid[])'),  -- bogtekst-sletning (#883)
     to_regprocedure('public.red_person_navn_i_log(bigint)'),  -- person-navn-i-log (#783), defineres sidst
     to_regprocedure('public.red_rens_navn_i_log(bigint,text[])'),  -- navn-rens (#783 trin 2), defineres sidst
     'public.red_slettede_personer(integer)'::regprocedure,

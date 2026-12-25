@@ -10,9 +10,10 @@
   \echo 'BOGTEKST_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('register','daek','vaern','genkoersel','redaktion','plan','slet') AS gruppe_kendt, :'gruppe'='register' AS g_register, :'gruppe'='daek' AS g_daek,
-       :'gruppe'='vaern' AS g_vaern, :'gruppe'='genkoersel' AS g_genkoersel, :'gruppe'='redaktion' AS g_redaktion, :'gruppe'='plan' AS g_plan, :'gruppe'='slet' AS g_slet,
-       :'gruppe' IN ('genkoersel','redaktion') AS g_daekket, :'gruppe' IN ('vaern','genkoersel','redaktion','plan','slet') AS g_forsoeg, :'gruppe' IN ('plan','slet') AS g_plangruppe \gset
+SELECT :'gruppe' IN ('register','daek','vaern','genkoersel','redaktion','plan','slet','kildetekst') AS gruppe_kendt, :'gruppe'='register' AS g_register, :'gruppe'='daek' AS g_daek,
+       :'gruppe'='vaern' AS g_vaern, :'gruppe'='genkoersel' AS g_genkoersel, :'gruppe'='redaktion' AS g_redaktion, :'gruppe'='plan' AS g_plan, :'gruppe'='slet' AS g_slet, :'gruppe'='kildetekst' AS g_kildetekst,
+       :'gruppe' IN ('genkoersel','redaktion') AS g_daekket, :'gruppe' IN ('vaern','genkoersel','redaktion','plan','slet','kildetekst') AS g_forsoeg,
+       :'gruppe' IN ('plan','slet','kildetekst') AS g_plangruppe, :'gruppe' IN ('slet','kildetekst') AS g_udfoer \gset
 \if :gruppe_kendt
 \else
   \echo 'BOGTEKST_TEST_FEJL: ukendt gruppe'
@@ -2124,7 +2125,7 @@ END $t$;
 -- slet (opgave 8): personsletningen dækker bogens tekst. A slettes gennem de rigtige RPC'er som redaktøren. Alt måles mod et billede af
 -- hver række i public og private før sletningen og mod planen, som den var.
 -- =====================================================================================================================
-\if :g_slet
+\if :g_udfoer
 -- Hver række i hver tabel, læst fra kataloget; uden primærnøgle er rækken sin egen nøgle.
 CREATE FUNCTION pg_temp.billede() RETURNS TABLE(tabel text,pk jsonb,r jsonb) LANGUAGE plpgsql AS $$
 DECLARE t record;
@@ -2164,7 +2165,9 @@ BEGIN
   RESET ROLE;
   RETURN v;
 END $$;
+\endif
 
+\if :g_slet
 -- Før: billedet, personsletningens egen plan, og hvad læserne ser.
 SELECT pg_temp.som_redaktoer() \g /dev/null
 CREATE TEMP TABLE foer AS SELECT * FROM pg_temp.billede();
@@ -2395,4 +2398,213 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.bogtekst_tilladelse) OR EXISTS (SELECT 1 FROM private.person_purge_manifest) THEN RAISE EXCEPTION 'TEST_FAILED vindue: tilladelser eller manifest'; END IF;
 END $t$;
 \echo OK vindue
+
+-- haendelse: en biografi med sorte felter tager kun imod hændelser, hvis klausul står i den. Udækkede biografier og umærkede kilder er
+-- som før, og en hændelse, der er slettet før dækningen, kan fortrydes tilbage, for dens kopi i ændringsloggen er dækket.
+CREATE FUNCTION pg_temp.ny_haendelse(p_kilde text,p_person text,p_klausul text) RETURNS text LANGUAGE sql AS $$
+  SELECT format('INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul,kategori) SELECT ''person'',n.subjekt_id,n.id,''prøve'',%L,''andet'' FROM public.narrative n WHERE n.source_id=%s AND n.subjekt_id=%s',
+    p_klausul,bogtekst_test.id(p_kilde),bogtekst_test.id(p_person)) $$;
+DO $t$
+DECLARE c record;
+BEGIN
+  FOR c IN SELECT * FROM (VALUES ('navnet','liste1','F','Zaxaria','BOGTEKST_DAEKKET'),('klausulen','liste1','F',E'Børn: Zaxaria Zvita\nog Zbodil Zvita.','BOGTEKST_DAEKKET'),
+      ('andre ord','liste1','F','Zfabian fik børn','BOGTEKST_DAEKKET'),('synlig','liste1','F','Gift m. Zkirsten Alfa f. 1702.','OK'),('sort','liste1','F',repeat('█',13),'OK'),
+      ('udækket','liste1','B','Zaxaria','OK'),('umærket','stamtavle','F','Zaxaria','OK')) x(navn,kilde,person,klausul,vil) LOOP
+    PERFORM pg_temp.skal('haendelse '||c.navn,pg_temp.forsoeg(pg_temp.ny_haendelse(c.kilde,c.person,c.klausul)),c.vil);
+  END LOOP;
+END $t$;
+\echo OK haendelse
+\endif
+
+-- =====================================================================================================================
+-- kildetekst (opgave 9): en kildeperson uden profil og en hel post fra kontrollisten. Alle kald går gennem de to indgange som rollen
+-- authenticated.
+-- =====================================================================================================================
+\if :g_kildetekst
+-- Et kald som en rolle: svaret, eller fejlkode og besked.
+CREATE FUNCTION pg_temp.kt(p_personaer uuid[],p_poster uuid[],p_sha text DEFAULT NULL,p_som text DEFAULT 'redaktør') RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v jsonb;
+BEGIN
+  PERFORM pg_temp.som_redaktoer(),set_config('request.jwt.claim.sub',CASE p_som WHEN 'gæst' THEN '' WHEN 'medlem' THEN '11000000-0000-0000-0000-00000000ca02' ELSE bogtekst_test.tekst('redaktoer') END,true);
+  EXECUTE 'SET LOCAL ROLE '||CASE p_som WHEN 'gæst' THEN 'anon' ELSE 'authenticated' END;
+  v:=CASE WHEN p_sha IS NULL THEN public.red_slet_kildetekst_preview(p_personaer,p_poster) ELSE public.red_slet_kildetekst(p_personaer,p_poster,p_sha) END;
+  RESET ROLE;
+  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+  RETURN v;
+EXCEPTION WHEN OTHERS THEN RETURN jsonb_build_object('fejl',CASE SQLSTATE WHEN 'P0001' THEN split_part(SQLERRM,':',1) ELSE SQLSTATE END);
+END $$;
+-- Hele vejen: forhåndsvisning og dækning. Giver svaret.
+CREATE FUNCTION pg_temp.kt_daek(p_personaer uuid[],p_poster uuid[]) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v jsonb:=pg_temp.kt(p_personaer,p_poster);
+BEGIN RETURN CASE WHEN v ? 'fejl' THEN v ELSE pg_temp.kt(p_personaer,p_poster,v->>'sha256') END; END $$;
+CREATE FUNCTION pg_temp.post(p_kilde text,p_noegle text) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT id FROM private.source_record WHERE source_id=bogtekst_test.id(p_kilde) AND record_key=p_noegle $$;
+CREATE FUNCTION pg_temp.persona(p_kilde text,p_noegle text) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT id FROM private.source_persona WHERE source_id=bogtekst_test.id(p_kilde) AND persona_key=p_noegle $$;
+CREATE TEMP TABLE valg AS SELECT pg_temp.persona('liste2','rygrad:bt-a/1') AS fri,pg_temp.persona('stamtavle','S#A') AS umaerket,pg_temp.post('liste1','L1#3') AS post,pg_temp.post('stamtavle','S#B') AS umaerket_post;
+
+-- rolle: begge indgange kun for redaktionen.
+DO $t$
+DECLARE v_sha text; r text;
+BEGIN
+  FOREACH v_sha IN ARRAY ARRAY[NULL,'x'] LOOP
+    PERFORM pg_temp.skal('rolle gæst',pg_temp.kt((SELECT ARRAY[fri] FROM valg),'{}',v_sha,'gæst')->>'fejl','42501');
+    PERFORM pg_temp.skal('rolle medlem',pg_temp.kt((SELECT ARRAY[fri] FROM valg),'{}',v_sha,'medlem')->>'fejl','Kun redaktion');
+  END LOOP;
+END $t$;
+\echo OK rolle
+
+-- valg: højst 50 i hver liste, mindst ét valg, ingen tomme pladser; kun kendte id'er i mærkede kilder; aldrig en person med profil.
+-- Forhåndsvisning og udførelse siger det samme.
+DO $t$
+DECLARE c record; v_sha text; v record; v_51 uuid[]:=ARRAY(SELECT gen_random_uuid() FROM generate_series(1,51));
+BEGIN
+  SELECT * INTO v FROM valg;
+  FOR c IN SELECT * FROM (VALUES
+      ('51 personer',v_51,'{}'::uuid[],'22023'),('51 poster','{}',v_51,'22023'),('51 ens',array_fill(v.fri,ARRAY[51]),'{}','22023'),('50 ukendte',v_51[1:50],v_51[1:50],'BOGTEKST_IKKE_SLETBAR'),
+      ('intet valgt','{}','{}','22023'),('null',NULL,NULL,'22023'),('tom plads',ARRAY[v.fri,NULL],'{}','22023'),('tom plads i poster','{}',ARRAY[v.post,NULL],'22023'),
+      ('umærket person',ARRAY[v.umaerket],'{}','BOGTEKST_IKKE_SLETBAR'),('umærket post','{}',ARRAY[v.umaerket_post],'BOGTEKST_IKKE_SLETBAR'),
+      ('blandet',ARRAY[v.fri],ARRAY[v.post,v.umaerket_post],'BOGTEKST_IKKE_SLETBAR'),('ukendt post',ARRAY[v.fri],v_51[1:1],'BOGTEKST_IKKE_SLETBAR'),
+      ('bundet',ARRAY[bogtekst_test.uid('persona1_B')],'{}','BOGTEKST_BUNDET'),('en af to bundet',ARRAY[v.fri,bogtekst_test.uid('persona2_M')],ARRAY[v.post],'BOGTEKST_BUNDET')) x(navn,personaer,poster,vil) LOOP
+    FOREACH v_sha IN ARRAY ARRAY[NULL,'x'] LOOP
+      PERFORM pg_temp.skal('valg '||c.navn||coalesce(' '||v_sha,''),pg_temp.kt(c.personaer,c.poster,v_sha)->>'fejl',c.vil);
+    END LOOP;
+  END LOOP;
+END $t$;
+\echo OK valg
+
+-- sum: summen er den samme uanset rækkefølge og gentagelser, men ikke for et andet valg.
+DO $t$
+DECLARE v record; v_begge uuid[]; v_sha text;
+BEGIN
+  SELECT * INTO v FROM valg; v_begge:=ARRAY[v.post,pg_temp.post('liste1','L1#1')];
+  v_sha:=pg_temp.kt(ARRAY[v.fri],v_begge)->>'sha256';
+  IF v_sha !~ '^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'TEST_FAILED sum: %',v_sha; END IF;
+  PERFORM pg_temp.skal('sum orden',pg_temp.kt(ARRAY[v.fri,v.fri],ARRAY[v_begge[2],v_begge[1],v_begge[2]])->>'sha256',v_sha);
+  PERFORM pg_temp.skal('sum andet valg',pg_temp.kt(ARRAY[v.fri],ARRAY[v.post],v_sha)->>'fejl','BOGTEKST_PREVIEW_AENDRET');
+  PERFORM pg_temp.skal('sum null',pg_temp.kt(ARRAY[v.fri],'{}','')->>'fejl','BOGTEKST_PREVIEW_AENDRET');
+END $t$;
+\echo OK sum
+
+-- aendret: noget er ændret siden forhåndsvisningen; intet dækkes.
+CREATE TEMP TABLE foer AS SELECT * FROM pg_temp.billede();
+DO $t$
+DECLARE c record; v record; v_sha text; v_n text;
+BEGIN
+  SELECT * INTO v FROM valg;
+  v_sha:=pg_temp.kt(ARRAY[v.fri],ARRAY[v.post])->>'sha256';
+  FOR c IN SELECT * FROM (VALUES
+      ('biografi','BOGTEKST_PREVIEW_AENDRET',$q$UPDATE public.narrative SET tekst='Rettet. '||tekst WHERE source_id=-883001 AND subjekt_id=bogtekst_test.id('B')$q$),
+      ('ny post','BOGTEKST_PREVIEW_AENDRET',$q$SELECT pg_temp.ny_post('KT#1','Zaxaria Zvita, kusk.')$q$),
+      ('bundet','BOGTEKST_BUNDET',$q$SELECT pg_temp.uden_triggere(format('INSERT INTO private.source_persona_identity SELECT (jsonb_populate_record(i,%L)).* FROM private.source_persona_identity i WHERE source_persona_id=%L',jsonb_build_object('source_persona_id',(SELECT fri FROM valg)),bogtekst_test.uid('persona2_A')))$q$),
+      ('ikke mærket','BOGTEKST_IKKE_SLETBAR',$q$SELECT pg_temp.uden_triggere('DELETE FROM private.bogtekst_sletbar WHERE source_id=-990061')$q$)) x(navn,vil,sql) LOOP
+    BEGIN
+      EXECUTE c.sql;
+      PERFORM pg_temp.skal('aendret '||c.navn,pg_temp.kt(ARRAY[v.fri],ARRAY[v.post],v_sha)->>'fejl',c.vil);
+      RAISE EXCEPTION 'TILBAGE';
+    EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'TILBAGE' THEN RAISE; END IF; END;
+  END LOOP;
+  SELECT string_agg(DISTINCT tabel,' ') INTO v_n FROM ((SELECT * FROM pg_temp.billede() EXCEPT SELECT * FROM foer) UNION ALL (SELECT * FROM foer EXCEPT SELECT * FROM pg_temp.billede())) x;
+  PERFORM pg_temp.skal('aendret intet skrevet',v_n,NULL);
+END $t$;
+\echo OK aendret
+
+-- aaben: en begyndt import eller en færdig kørsel, der venter på aktivering, spærrer og står i forhåndsvisningen.
+DO $t$
+DECLARE v record; v_vis jsonb; v_batch uuid;
+BEGIN
+  SELECT * INTO v FROM valg;
+  BEGIN
+    PERFORM pg_temp.uden_triggere(format('UPDATE private.creation_import SET status=''skrevet'' WHERE id=%L',bogtekst_test.uid('import_udgivet')));
+    v_vis:=pg_temp.kt(ARRAY[v.fri],'{}');
+    PERFORM pg_temp.skal('aaben import vist',v_vis->>'aabne_importer',jsonb_build_array(bogtekst_test.uid('import_udgivet'))::text);
+    PERFORM pg_temp.skal('aaben import',pg_temp.kt(ARRAY[v.fri],'{}',v_vis->>'sha256')->>'fejl','BOGTEKST_IMPORT_AABEN');
+    RAISE EXCEPTION 'TILBAGE';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'TILBAGE' THEN RAISE; END IF; END;
+  BEGIN
+    SELECT e.batch_id INTO v_batch FROM private.reimport_event e WHERE e.payload->>'source_record_key'='L1#3' AND e.operation='source_evidence';
+    PERFORM pg_temp.uden_triggere(format('UPDATE private.reimport_event SET operation=''person_create'',source_record_key=''L1#3'' WHERE batch_id=%L AND payload->>''source_record_key''=''L1#3''',v_batch));
+    v_vis:=pg_temp.kt('{}',ARRAY[v.post]);
+    PERFORM pg_temp.skal('aaben kørsel vist',v_vis->>'aabne_koersler',jsonb_build_array(v_batch)::text);
+    PERFORM pg_temp.skal('aaben kørsel',pg_temp.kt('{}',ARRAY[v.post],v_vis->>'sha256')->>'fejl','BOGTEKST_IMPORT_AABEN');
+    RAISE EXCEPTION 'TILBAGE';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'TILBAGE' THEN RAISE; END IF; END;
+END $t$;
+\echo OK aaben
+
+-- hel_post: hver post på kontrollisten i A's forhåndsvisning (B's to poster og de to fra den fortrudte import) og en andens post uden
+-- klausuler, hvor A er nævnt, dækkes helt, én ad gangen. Bagefter er linjen væk. Postens person beholder profil, oplysninger og
+-- familie: kun planens rækker er ændret, og af personens egne data kun biografien og hændelserne fra listen.
+BEGIN;
+CREATE TEMP TABLE ekstra AS SELECT pg_temp.ny_post('KT#2',E'Zulla Beta f. 1740.\nTante til Zaxaria.') AS post;
+SELECT pg_temp.ny_omtale((SELECT post FROM ekstra),'Zaxaria',bogtekst_test.uid('persona1_A'),'other') \g /dev/null
+SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;   -- genopbyg koordinaterne nu, så de ikke ligner en ændring
+DO $t$
+DECLARE r record; v jsonb; v_plan jsonb; v_n int:=0; v_fejl text; v_f record; v_grunde text;
+BEGIN
+  SELECT string_agg(DISTINCT k->>'grund',' ' ORDER BY k->>'grund') INTO v_grunde FROM jsonb_array_elements(pg_temp.vis('A')->'bogtekst'->'kontrol') k WHERE k->>'source_record_id' IS NOT NULL;
+  PERFORM pg_temp.skal('hel_post grunde',v_grunde,'ligner_ikke_bundet navn_staar_stadig omtale_uden_klausul');
+  FOR r IN SELECT (k->>'source_record_id')::uuid AS id,q.record_key,k->>'grund' AS grund FROM jsonb_array_elements(pg_temp.vis('A')->'bogtekst'->'kontrol') k JOIN private.source_record q ON q.id=(k->>'source_record_id')::uuid LOOP
+    CREATE TEMP TABLE f ON COMMIT DROP AS SELECT * FROM pg_temp.billede();
+    v_plan:=pg_temp.plan('{}',ARRAY[r.id]);
+    v:=pg_temp.kt_daek('{}',ARRAY[r.id]);
+    IF v ? 'fejl' OR (v->>'raekker')::int<1 THEN RAISE EXCEPTION 'TEST_FAILED hel_post %: %',r.record_key,v; END IF;
+    CREATE TEMP TABLE e ON COMMIT DROP AS SELECT * FROM pg_temp.billede();
+    SELECT string_agg(DISTINCT x.tabel||' '||x.hvad,', ') INTO v_fejl FROM (
+      SELECT coalesce(f.tabel,e.tabel) AS tabel,CASE WHEN f.r IS NULL THEN 'er ny' WHEN e.r IS NULL THEN 'er væk' ELSE 'er ændret uden for planen' END AS hvad,f.r AS foer,e.r AS efter,
+             (SELECT jsonb_agg(c) FROM jsonb_array_elements(v_plan) c WHERE c->>'tabel'=f.tabel AND c->'pk'=f.pk) AS celler
+        FROM f FULL JOIN e ON e.tabel=f.tabel AND e.pk=f.pk WHERE f.r IS DISTINCT FROM e.r) x
+     WHERE CASE WHEN x.foer IS NULL THEN NOT (x.tabel='private.narrative_publication_event' AND x.efter->>'event_type'='revalidated' OR x.tabel='public.change_set' AND x.efter->>'operation'='narrative_record_revalidated')
+                WHEN x.efter IS NULL THEN true
+                WHEN x.tabel='private.identity_mutation_generation' THEN false
+                WHEN x.tabel='private.creation_import' THEN x.efter-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]<>x.foer-'{updated_at,vindue_lukket_at,vindue_lukket_grund}'::text[]
+                WHEN x.celler IS NULL THEN true
+                WHEN x.tabel='public.haendelse' THEN x.efter-'noegle'<>pg_temp.som_planlagt(x.tabel,x.foer,x.celler)-'noegle'
+                ELSE x.efter<>pg_temp.som_planlagt(x.tabel,x.foer,x.celler) END;
+    PERFORM pg_temp.skal('hel_post '||r.record_key||' kun planen',v_fejl,NULL);
+    SELECT string_agg(DISTINCT f.tabel,' ' ORDER BY f.tabel) INTO v_fejl FROM f JOIN e USING (tabel,pk) WHERE f.tabel LIKE 'public.%' AND f.r<>e.r AND f.tabel NOT IN ('public.narrative','public.haendelse','public.change_event');
+    PERFORM pg_temp.skal('hel_post '||r.record_key||' profil og oplysninger',v_fejl,NULL);
+    -- Postens egne tekster. En overskrift, der er koblet til posten, er ikke postens tekst.
+    IF EXISTS (SELECT 1 FROM private.source_record_anchor_event a JOIN private.source_observation b ON b.occurrence_id=a.occurrence_id AND b.observation_kind NOT LIKE 'header%' JOIN private.source_record_occurrence o ON o.id=a.occurrence_id
+                WHERE a.source_record_id=r.id AND (b.verbatim_text !~ '^█+$' OR o.verbatim_text !~ '^█+$')) THEN RAISE EXCEPTION 'TEST_FAILED hel_post %: teksten står',r.record_key; END IF;
+    PERFORM pg_temp.skal('hel_post '||r.record_key||' af listen',pg_temp.grunde(pg_temp.vis('A')->'bogtekst',r.id),NULL);
+    -- Igen: alt er dækket, så intet skrives.
+    PERFORM pg_temp.skal('hel_post '||r.record_key||' igen',pg_temp.kt_daek('{}',ARRAY[r.id])->>'raekker','0');
+    DROP TABLE f,e; v_n:=v_n+1;
+  END LOOP;
+  PERFORM pg_temp.skal('hel_post antal',v_n::text,'5');
+  PERFORM pg_temp.skal('hel_post liste',(SELECT count(*)::text FROM jsonb_array_elements(pg_temp.vis('A')->'bogtekst'->'kontrol') k WHERE k->>'source_record_id' IS NOT NULL),'0');
+END $t$;
+ROLLBACK;
+\echo OK hel_post
+
+-- person: A har en profil og slettes; tilbage er A's kildeperson fra den fortrudte import, som redaktøren har afgjort med en note. Den
+-- dækkes i sin egen transaktion, og bagefter står A's ord kun i redaktørens egne ord (linjerne fri_tekst).
+BEGIN;
+CREATE TEMP TABLE kontrol AS SELECT k.* FROM jsonb_to_recordset(pg_temp.vis('A')->'bogtekst'->'kontrol') k(source_record_id uuid,grund text,tabel text,pk jsonb);
+SELECT pg_temp.skal('person sletning',pg_temp.slet('A',pg_temp.vis('A')->>'sha256'),'OK') \g /dev/null
+COMMIT;
+BEGIN;
+SELECT pg_temp.som_redaktoer(),public.red_afgoer_source_persona((SELECT fri FROM valg),0,'different',NULL,'Zaxaria er skrevet to gange') \g /dev/null
+COMMIT;
+CREATE TEMP TABLE svar AS SELECT NULL::jsonb AS vis,NULL::jsonb AS res,(SELECT count(*) FROM pg_temp.med_ord('Zaxaria')) AS foer;
+BEGIN;
+UPDATE svar SET vis=pg_temp.kt((SELECT ARRAY[fri] FROM valg),'{}');
+UPDATE svar SET res=pg_temp.kt((SELECT ARRAY[fri] FROM valg),'{}',vis->>'sha256');
+COMMIT;
+DO $t$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.skal('person svar',(SELECT string_agg(k,',' ORDER BY k) FROM svar,jsonb_object_keys(res) k),'importer_lukket,raekker');
+  SELECT string_agg(DISTINCT t.tabel,' ') INTO v FROM pg_temp.med_ord('Zaxaria') t WHERE NOT EXISTS (SELECT 1 FROM kontrol k WHERE k.grund='fri_tekst' AND k.tabel=t.tabel AND k.pk=t.pk);
+  PERFORM pg_temp.skal('ingen_steder',v,NULL);
+  IF (SELECT foer FROM svar)<=(SELECT count(*) FROM kontrol WHERE grund='fri_tekst') THEN RAISE EXCEPTION 'TEST_FAILED person: intet at dække'; END IF;
+  PERFORM pg_temp.skal('person note',(SELECT evidence->>'note' FROM private.source_persona_identity WHERE source_persona_id=(SELECT fri FROM valg)),repeat('█',27));
+  -- Den fortrudte import har intet vindue; den udgivne på samme liste har fået sit lukket.
+  PERFORM pg_temp.skal('person vindue',(SELECT string_agg(coalesce(vindue_lukket_grund,'-'),',' ORDER BY status) FROM private.creation_import WHERE id IN (bogtekst_test.uid('import_fortrudt'),bogtekst_test.uid('import_udgivet'))),'-,bogtekst_daekket');
+  IF EXISTS (SELECT 1 FROM private.bogtekst_tilladelse) THEN RAISE EXCEPTION 'TEST_FAILED person: tilladelser'; END IF;
+  -- Navnet er væk, så listen kan ikke undersøges igen, og det siger den.
+  PERFORM pg_temp.skal('person igen',pg_temp.grunde(pg_temp.kt((SELECT ARRAY[fri] FROM valg),'{}'),NULL),NULL);
+  PERFORM pg_temp.skal('person igen grund',(SELECT string_agg(k->>'grund',',') FROM jsonb_array_elements(pg_temp.kt((SELECT ARRAY[fri] FROM valg),'{}')->'kontrol') k),'intet_navn');
+END $t$;
+\echo OK person
+\echo OK ingen_steder
 \endif

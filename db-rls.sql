@@ -876,6 +876,8 @@ BEGIN
     'public.red_slet_person_preview(bigint)',
     'public.red_slet_person_helt(bigint,text)',
     'public.red_slet_person_helt_preview(bigint)',
+    'public.red_slet_kildetekst(uuid[],uuid[],text)',
+    'public.red_slet_kildetekst_preview(uuid[],uuid[])',
     'public.red_person_navn_i_log(bigint)',
     'public.red_rens_navn_i_log(bigint,text[])',
     'public.red_slettede_personer(integer)',
