@@ -93,6 +93,7 @@ En ægtefælle uden egen post bindes i dag kun, når alle vedkommendes vielser e
 | Udfald | Der skrives | Der røres ikke |
 |---|---|---|
 | Bekræftet | Påstand og kildehenvisning på det faktum, **der har den bekræftede værdi** | Konklusionen |
+| Mere præcis (fuld dato, hvor vi havde et år; et mere fuldstændigt navn) | Det samme, på det faktum, vi har. Aldrig et nyt faktum | Konklusionen; en redaktør kan vælge om bagefter |
 | Modstrid | Det samme, på det faktum, værdien strider mod. Kortet afgør, om en redaktør bagefter vælger om | Konklusionen |
 | Nyt (intet faktum af typen) | Faktum, påstand, kildehenvisning og konklusion | |
 | Ændret (stilling, titel) | Et **nyt** faktum med egen konklusion | Det gamle faktum |
@@ -115,7 +116,7 @@ visning, der vil skifte, før og efter. En ny adelstitel er altid et kort, for d
 **T4. Vielser.** Dato og sted skrives som en påstand på familiens vielse, når begge parter er bundet, og netop én familie har dem som par.
 Har familien intet vielsesfaktum, oprettes det med konklusion som »nyt«. Ellers et kort.
 
-**T5. Ét ark.** Arket har en del for hvert udfald: bekræftet, nyt, ændret, nye personer og dødsfald. Hver del godkendes samlet. Hver modstrid og hver tvivl om en ny
+**T5. Ét ark.** Arket har en del for hvert udfald: bekræftet, mere præcist, nyt, ændret, nye personer og dødsfald. Hver del godkendes samlet. Hver modstrid og hver tvivl om en ny
 person er sit eget kort. Godkendelsen bærer arkets kontrolsum og en kontrolsum af det, databasen havde, da arket blev lavet. Er en af dem ændret, stopper importen.
 
 **T6. Fortrydelse.** Et tillæg består kun af nye rækker, og 7b's fortrydelse sletter netop importens nye rækker. Det skal bevises (afsnit 9) og har fire grænser:
@@ -163,7 +164,8 @@ forældre og kræver ikke et kort pr. person. Det er tillæggets egen regel. Bar
 **N3. Ingen løse personer.** En ny person skal have et bånd til en, vi har, direkte eller gennem en anden ny person i samme liste. Ellers er det et kort: redaktøren peger på
 familien, eller posten sættes på listen over ikke oprettede.
 
-**N4. Nyt barn.** Familien vælges sådan:
+**N4. Nyt barn.** Listen siger, hvem begge forældre er, når barnets post har en forældrenote, når bogen angiver, hvilket af forælderens ægteskaber barnet er af, eller når forælderen kun har ét
+ægteskab i sin post. Det gælder alle 41 nye børn i afsnit 8. Familien vælges sådan:
 
 | Det, listen siger om forældrene | Familien |
 |---|---|
@@ -188,7 +190,7 @@ familien, eller posten sættes på listen over ikke oprettede.
   børn i den. Både et ekstra barn og et barn i et **nyt** ægteskab gør derfor bindingen ugyldig. Alle forælderens bindinger tælles, uanset hvilken familie barnet får.
   7b's egen binding (`boerneklausul-v1`) ser kun på de børn, bogen nævner, og er upåvirket.
   Kom barnet til i den samme familie og har ingen post i stamtavlen, kan en redaktør forny bindingen bagefter med den eksisterende funktion. Kom det til i et nyt ægteskab, afvises
-  fornyelsen (`H3_familie`). **Tillægget fornyer ikke selv:** det ville skrive på en anden bogs fortolkning, og bogen tæller færre børn end familien nu har. Arket skelner mellem de to.
+  fornyelsen (`H3_familie`); det sker også, når bogen siger »sønner« og barnet er en datter (`H4`). **Tillægget fornyer ikke selv:** det ville skrive på en anden bogs fortolkning, og bogen tæller færre børn end familien nu har. Arket skelner mellem de to.
   Fortrydes tillægget, gælder den gamle binding igen, fordi familien er som før; det skal bevises i testbasen.
 
 De to regler om familien og kilden er prøvet i engangsdatabasen 2026-12-25: et levende barn i en kendt familie lukkede den, et levende barn i et nyt ægteskab gav en tom familie hos den

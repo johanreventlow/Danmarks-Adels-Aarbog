@@ -32,8 +32,10 @@ BEGIN;
 DO $test$
 DECLARE s jsonb; i uuid; p bigint[];
 BEGIN
-  s:=pg_temp.ak_alt(82); i:=(s->>'import')::uuid;
+  s:=pg_temp.ak_alt(82); i:=(s->>'import')::uuid; p:=private.import_personer(i);
   PERFORM pg_temp.ak_overgang(i,'activate','s4-a'); PERFORM pg_temp.ak_overgang(i,'hide','s4-h'); PERFORM pg_temp.fo_fortryd(i,'s4-r');
-  RAISE NOTICE 'reserve: skjul + fortryd i samme transaktion: %',(SELECT status FROM private.creation_import WHERE id=i);
+  SET CONSTRAINTS ALL IMMEDIATE;
+  RAISE NOTICE 'skjul + fortryd i samme transaktion: % | personer tilbage % af % | familie tilbage % | udskudte kontroller OK',(SELECT status FROM private.creation_import WHERE id=i),
+    (SELECT count(*) FROM person WHERE id=ANY(p)),cardinality(p),(SELECT count(*) FROM family WHERE id=(s->>'familie')::bigint);
 END $test$;
 ROLLBACK;

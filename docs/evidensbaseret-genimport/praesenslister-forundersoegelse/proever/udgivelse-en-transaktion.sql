@@ -1,5 +1,5 @@
 -- Prøve til tillægget (#883), T7: sidste batch, red_import_skrevet og aktivering i én transaktion. Kun opdigtede data; rulles tilbage.
--- -v forlaas=true|false: tag fortryd/slet-låsen og stedstrukturens lås først. -v samtidig=true|false: en anden session vil tage de samme låse omvendt.
+-- -v forlaas=true|false: tag importens række, fortryd/slet-låsen og stedstrukturens lås først. -v samtidig=true|false: en anden session vil tage de samme låse omvendt.
 \set ON_ERROR_STOP on
 \set QUIET on
 CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
@@ -16,6 +16,7 @@ DECLARE v_a uuid; v_a2 uuid; v_m text:=pg_temp.rygrad_sha(p_navn||'m'); v_p text
 BEGIN
   v_a2:=pg_temp.ft_overgang_auth(p_import,'import_activate',p_navn||'-akt','skrevet',0); RAISE NOTICE 'tilladelse udstedt, mens status er %',(SELECT status FROM private.creation_import WHERE id=p_import);
   IF p_forlaas THEN
+    PERFORM 1 FROM private.creation_import WHERE id=p_import FOR UPDATE;
     PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
     PERFORM private.steder_struktur_laas();
   END IF;
