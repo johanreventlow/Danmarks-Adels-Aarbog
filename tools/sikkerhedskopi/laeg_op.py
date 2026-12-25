@@ -120,20 +120,25 @@ def _noegle() -> str:
             raise Fejl("NOEGLE", "nøglen kan ikke skrives skjult her; brug et almindeligt Terminal-vindue") from None
 
 
+def kontroller_projekt(mappe: str, projekt: str) -> None:
+    """Id'et skal være det, der blev skrevet i den udpakkede mappe, da projektet blev mærket. Bruges også af saet_kode.py."""
+    if not re.fullmatch(r"[a-z]{20}", projekt) or projekt == PROD_ID:
+        raise Fejl("FORKERT_PROJEKT", "id'et er forkert, eller det er det gamle projekt")
+    try:
+        rigtigt = (Path(mappe) / "projekt.txt").read_text(encoding="ascii").strip() == projekt
+    except (OSError, ValueError):
+        rigtigt = False
+    if not rigtigt:
+        raise Fejl("FORKERT_PROJEKT", "id'et er ikke det, der står i projekt.txt i mappen fra trin 1")
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(BRUG, file=sys.stderr)
         return 2
     mappe, projekt = argv
     try:
-        if not re.fullmatch(r"[a-z]{20}", projekt) or projekt == PROD_ID:
-            raise Fejl("FORKERT_PROJEKT", "id'et er forkert, eller det er det gamle projekt")
-        try:
-            rigtigt = (Path(mappe) / "projekt.txt").read_text(encoding="ascii").strip() == projekt
-        except (OSError, ValueError):
-            rigtigt = False
-        if not rigtigt:
-            raise Fejl("FORKERT_PROJEKT", "id'et er ikke det, der står i projekt.txt i mappen fra trin 1")
+        kontroller_projekt(mappe, projekt)
         laeg_op(Path(mappe), f"https://{projekt}.supabase.co", _noegle())
         return 0
     except Fejl as e:

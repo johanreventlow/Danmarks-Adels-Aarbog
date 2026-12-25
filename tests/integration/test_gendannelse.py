@@ -619,7 +619,7 @@ def test_en_ny_adgangskode_saettes_hos_supabase(pg, hjem, kopi):
     fra = pg.log.stat().st_size
     py = '_g_py() { echo "PY $@" }'
     ud = zsh(pg, hjem, kopi, py, "gendan kode", ind="Opdigtet2@example.invalid\n")
-    assert f"PY {VAERK}/saet_kode.py {NY_ID} 00000000-0000-0000-0000-000000000002\n" in ud and kode(ud) == 0
+    assert f"PY {VAERK}/saet_kode.py {hjem}/{MAPPE} {NY_ID} 00000000-0000-0000-0000-000000000002\n" in ud and kode(ud) == 0
     assert "example.invalid" not in pg.log.read_bytes()[fra:].decode()
     ud = zsh(pg, hjem, kopi, py, "gendan kode", ind="findes-ikke@example.invalid\n")
     assert "STOP KONTO" in ud and "PY" not in ud and kode(ud)
@@ -697,6 +697,20 @@ def test_ryd_roerer_ikke_en_mappe_hvis_database_koerer(pg, tmp_path, pg_ctl):
     assert "STOP RESTER" in ud and kode(ud) and not ok(ud)
 
 
+def test_en_database_fra_et_andet_vindue_stoppes_kun_efter_ordet_stop(pg, tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/pg_ctl").write_text('#!/bin/sh\ncase "$*" in *status) [ -e "$HOME/koerer" ] || exit 3;; *) echo STOPPER; mv "$HOME/koerer" "$HOME/stoppet";; esac\n')
+    (tmp_path / "bin/pg_ctl").chmod(0o755)
+    for m in (MAPPE, f"{ANDEN}/klynge", "vaek", "koerer"):
+        (tmp_path / m).mkdir(parents=True)
+    behold = 'k=$?; echo "[${GENDAN_U:t}|${NY_ID-}]"; (exit $k)'
+    for svar in ("", "\n", "stop\n", "ja\n", "STOP nu\n"):
+        ud = zsh(pg, tmp_path, "ny", RM, f"GENDAN_B={tmp_path}/bin", f"gendan ryd {ANDEN}", behold, ind=svar)
+        assert "RM" not in ud and "STOP " in ud and not ok(ud) and kode(ud) and (tmp_path / "koerer").exists() and f"[{MAPPE}|{NY_ID}]" in ud, (svar, ud)
+    ud = zsh(pg, tmp_path, "ny", RM, f"GENDAN_B={tmp_path}/bin", f"gendan ryd {ANDEN}", ind="STOP\n")
+    assert ok(ud) == ["slettet"] and (tmp_path / "stoppet").exists() and not (tmp_path / ANDEN).exists() and (tmp_path / MAPPE).exists()
+
+
 def test_ryd_afviser_andre_navne(pg, tmp_path, pg_ctl):
     (tmp_path / "vigtigt").mkdir()
     (tmp_path / ANDEN).symlink_to(tmp_path / "vigtigt")
@@ -719,6 +733,28 @@ def test_ejerens_genveje_kommer_ikke_med(pg, hjem):
     genveje = "alias " + " ".join(f"{x}='echo genvej'" for x in ("cut", "awk", "sed", "grep", "shasum", "head", "find", "date"))  # også dem inde i $( )
     ud = zsh(pg, hjem, "ny", genveje, "gendan tael && gendan maerk; k=$?", "[[ -o aliases ]] && echo til", "(exit $k)")
     assert ok(ud) == ["tael", "mærket"] and kode(ud) == 0 and "genvej" not in ud and "\ntil\n" in ud
+
+
+def test_den_skadede_fil_flyttes_eller_der_siges_fra(pg, tmp_path):
+    blok, = [b for b in blokke("# Gendan siden", "### Trin 1:") if "skadet" in b]
+    kopier, navn = tmp_path / ".private/sikkerhedskopi/kopier", "daa-kopi-x.tar.age"  # i testens egen hjemmemappe
+    kopier.mkdir(parents=True)
+    (kopier / navn).write_text("opdigtet")
+    for forkert in ("daa-kopi-y.tar.age", "", "../kopier"):
+        ud = zsh(pg, tmp_path, "ny", blok, forbind=False, ind=forkert + "\n")
+        assert "STOP: filen findes ikke" in ud and "OK" not in ud and [p.name for p in kopier.iterdir()] == [navn]
+    ud = zsh(pg, tmp_path, "ny", blok, forbind=False, ind=navn + "\n")
+    assert "OK flyttet" in ud and "STOP" not in ud and (kopier.parent / "skadet" / navn).exists() and not list(kopier.iterdir())
+
+
+def test_den_lokale_gendannelse_beskrives_ens_begge_steder():
+    kopien = (ROD / "docs/runbooks/sikkerhedskopi.md").read_text()
+    afsnit = kopien[kopien.index("## Gendan i en lokal database"):kopien.index("## Er hele Supabase-projektet tabt")]
+    lokalt = VEJLEDNING[VEJLEDNING.index("## Én ting er gået galt"):VEJLEDNING.index("## Alt er tabt")]
+    for tekst in (afsnit, lokalt):
+        assert "daa-gendan-" in tekst and "`gendan ryd`" in tekst and 'U="$GENDAN_U"' in tekst
+    for stop in ("STORAGE_LISTE", "UVENTET"):
+        assert f"`{stop}`" in VEJLEDNING
 
 
 def test_alle_kommandoer_i_vejledningen_er_gyldig_zsh():
@@ -787,9 +823,12 @@ def test_hele_forloebet_i_et_rigtigt_vindue(pg, hjem, gendannet, tmp_path):
         assert "OK medlem" in v.koer("gendan gaest")
         pg.sql("vindue", "INSERT INTO auth.users(id,email) SELECT gen_random_uuid(), 'flere'||g||'@example.invalid' FROM generate_series(1,60) g")
         assert "flere60@example.invalid" in v.koer("gendan konti")  # længere end vinduet: ingen fremviser må tage over
-        assert "OK åbnet" in v.koer("gendan aabn", ("mailadresse: ", "opdigtet1@example.invalid"))
+        assert "OK åbnet" in (ud := v.koer("gendan aabn", ("mailadresse: ", "opdigtet1@example.invalid"))) and "example.invalid" not in ud
         assert "STOP AFBRUDT" in v.koer("gendan aabn", ("mailadresse: ", "\x04"))
-        assert "STOP" in v.koer("gendan kode", ("mailadresse: ", "opdigtet1@example.invalid"), ("adgangskode: ", "en-hemmelig-kode"), ("igen: ", "en-anden-hemmelig"))
+        ud = v.koer("gendan kode", ("mailadresse: ", "opdigtet1@example.invalid"), ("adgangskode: ", "en-hemmelig-kode"), ("igen: ", "en-anden-hemmelig"))
+        assert "STOP KODE" in ud and "example.invalid" not in ud
+        v.koer("curl() { return 22 }")
+        assert "STOP SVAR" in v.koer("gendan net", ("nøgle: ", "hemmelig-noegle"))
         assert "SLÅ DATA API FRA" in v.koer("gendan net", ("nøgle: ", "\x04"))
         ud = v.koer("gendan ryd")
         assert "OK ryd" in ud and not list(tmp_path.glob("daa-gendan-*"))

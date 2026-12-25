@@ -27,7 +27,7 @@ Hjemmesiden bliver, som den er. Databasen erstattes **ikke**.
 1. Stop redigeringen, og tag ikke stilling i hast. Kopier fra de seneste 30 dage findes stadig.
 2. Gør vinduet klar, og pak den nyeste kopi fra **før** fejlen ud med `gendan udpak` ([vælg kopi](#før-du-går-i-gang-vælg-kopi), punkt 1-3).
    Gendan den så lokalt i samme vindue: [Gendan i en lokal database](sikkerhedskopi.md#gendan-i-en-lokal-database), trin 2-5. Skriv `$GENDAN_U` alle steder, hvor der står `$HOME/daa-udpak`,
-   altså `U="$GENDAN_U"`.
+   altså `U="$GENDAN_U"`. Mappen hedder nu `daa-gendan-…`, også hvor trin 2 og 6 dér skriver `daa-udpak`, og du rydder op med `gendan ryd`, ikke med blokken i trin 6.
 3. Find det tabte i den lokale database, og sammenlign det med hjemmesiden.
 4. Er det få oplysninger, så skriv dem ind igen i Redaktion. Er det mange, så bed Claude lave et script til netop det, med prøve på en kopi
    først. Det kræver dit ja, før det rører hjemmesidens database.
@@ -88,8 +88,10 @@ gendan tael
 **den næstnyeste**, og listen i trin 5 dækker så tiden siden den.
 
 ```bash
-read "NAVN?Kopiens navn: " && [[ $NAVN == daa-kopi-*.tar.age ]] && mkdir -p ~/.private/sikkerhedskopi/skadet && mv ~/.private/sikkerhedskopi/kopier/"$NAVN" ~/.private/sikkerhedskopi/skadet/
+read "NAVN?Kopiens navn: "; if [[ $NAVN == daa-kopi-*.tar.age && -f ~/.private/sikkerhedskopi/kopier/"$NAVN" ]]; then mkdir -p ~/.private/sikkerhedskopi/skadet && mv ~/.private/sikkerhedskopi/kopier/"$NAVN" ~/.private/sikkerhedskopi/skadet/ && echo "OK flyttet" || echo "STOP: filen er ikke flyttet"; else echo "STOP: filen findes ikke på Mac'en; intet er flyttet"; fi
 ```
+
+Findes filen ikke på Mac'en, og er navnet rigtigt, var det allerede serverens udgave, du pakkede ud.
 
 ### Når noget i kopien er ødelagt eller tomt
 
@@ -270,6 +272,8 @@ Der skal stå `OK laeg_op`, og tallet skal være det samme som `filer`, da du va
 | `ANDEN_FIL` | En fil har samme navn, men andet indhold. | Som ovenfor. |
 | `LAEG_OP`, `AFSTEMNING`, `FORBINDELSE` | Serveren svarede ikke, eller listen passer ikke bagefter. | Kør igen. |
 | `NOEGLE` | Nøglen kan ikke tastes skjult her. | Brug et almindeligt Terminal-vindue. |
+| `STORAGE_LISTE` | Listen over filer i projektet kunne ikke hentes. | Kør igen. Bliver det ved, så tjek nøglen. |
+| `UVENTET` | En fejl, scriptet ikke har forudset. | Kør ikke videre; giv Claude linjen. |
 | `INDHOLD`, `KOPI_AENDRET` | En fil i den udpakkede mappe mangler eller er ændret. | [Ryd op](#hver-gang-du-stopper), pak **samme** kopi ud igen, og se [Fortsæt senere](#fortsæt-senere). |
 
 **Gæstekontrollen, til sidst.** Den læser som gæst, som login uden profil og som almindeligt medlem og stopper, hvis de kan se noget, databasen selv
@@ -304,13 +308,13 @@ Så, i denne rækkefølge **[prøves først i øvelsen]**:
 gendan konti
 ```
 
-2. Åbn din egen konto. Alle andre bliver ved med at være spærret, og kopiens adgangskode virker ikke mere:
+2. Åbn din egen konto. Adressen, du skriver, vises ikke. Alle andre bliver ved med at være spærret, og kopiens adgangskode virker ikke mere:
 
 ```bash
 gendan aabn
 ```
 
-   **Giv den så en ny adgangskode.** Kommandoen spørger om adressen, den nye kode to gange og projektets hemmelige nøgle fra trin 6; kode og nøgle vises ikke.
+   **Giv den så en ny adgangskode.** Kommandoen spørger om adressen, den nye kode to gange og projektets hemmelige nøgle fra trin 6. Intet af det vises, heller ikke adressen.
    Sæt aldrig en adgangskode i SQL Editor, for databasen kan gemme den i sin log. **[prøves først i øvelsen]**
 
 ```bash
@@ -320,7 +324,7 @@ gendan kode
    Der skal stå `OK kode`. `STOP NOEGLE` er en forkert nøgle, og `STOP KODE` en kode, der er for kort, ikke er ens eller ikke godtages. Virker det ikke, så åbn ikke siden; tag Claude med.
 
 3. Slå Data API til. `public` er det eneste af vores skemaer, der må stå på listen.
-4. Hent den offentlige nøgle (`anon` eller »publishable«) under API Keys, og prøv straks over nettet som gæst:
+4. Hent den offentlige nøgle (`anon` eller »publishable«) under API Keys, og prøv straks over nettet som gæst. Nøglen vises ikke, når du sætter den ind:
 
 ```bash
 gendan net
@@ -366,7 +370,7 @@ gendan ryd
 ```
 
 3. Der skal stå `OK ryd`. Ved `STOP` ligger der stadig oplysninger. `STOP ANDRE` nævner en mappe fra et andet vindue eller en tidligere dag og den kommando, der sletter den; brug
-   den kun, når mappen ikke er i brug. Ellers tag Claude med. Hentede du `kvittering.json` på en ny Mac, så slet også den.
+   den kun, når mappen ikke er i brug. Kører der en database i den, skal du skrive `STOP`, før den stoppes og slettes. Ellers tag Claude med. Hentede du `kvittering.json` på en ny Mac, så slet også den.
 4. Luk alle Terminal-vinduer, du har brugt.
 5. Er der lagt data i det nye projekt, og fortsætter du ikke i dag eller i morgen, så slet det på supabase.com. **Se efter, at id'et i adressen er det nye
    projekts, ikke kun navnet.**

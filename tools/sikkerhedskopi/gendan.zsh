@@ -250,7 +250,7 @@ _g_konti() {
 }
 _g_konto() {  # finder kontoens id her i vinduet, så adressen ikke når databasen
   local mail liste
-  _g_rigtigt && _g_spoerg mail "Kontoens mailadresse: " || return 1
+  _g_rigtigt && _g_spoerg mail "Kontoens mailadresse: " s || return 1
   liste=$(_g_psql -At -F ' ' -c "SELECT id, lower(email) FROM auth.users WHERE email IS NOT NULL" 2>/dev/null) || { _g_stop KONTI "de kunne ikke læses"; return 1 }
   id=$(print -r -- "$liste" | GENDAN_MAIL=${(L)mail} awk '$2 == ENVIRON["GENDAN_MAIL"] {print $1}')
   [[ $id =~ '^[0-9a-f-]{36}$' ]] || { _g_stop KONTO "der er ikke netop én konto med den adresse; intet er ændret"; return 1 }
@@ -261,7 +261,7 @@ _g_aabn() {
   _g_konto && _g_koer åbnet _g_en "UPDATE auth.users SET banned_until = NULL,
     encrypted_password = extensions.crypt(gen_random_uuid()::text || gen_random_uuid()::text, extensions.gen_salt('bf', 10)) WHERE id = '$id'"
 }
-_g_kode() { local id; _g_konto && _g_py "$GENDAN_V/saet_kode.py" "$NY_ID" "$id" }
+_g_kode() { local id; _g_konto && _g_py "$GENDAN_V/saet_kode.py" "$GENDAN_U" "$NY_ID" "$id" }
 
 _g_net_antal() {
   curl -fsS -I -H "apikey: $1" -H "Prefer: count=exact" "https://$NY_ID.supabase.co/rest/v1/person?select=id&$2" 2>/dev/null |
@@ -270,7 +270,7 @@ _g_net_antal() {
 _g_net() { _g_proev_net || _g_stop NET "SLÅ DATA API FRA IGEN NU" }  # uanset hvorfor den stoppede
 _g_proev_net() {
   local noegle skjulte synlige
-  _g_rigtigt && _g_spoerg noegle "Den offentlige nøgle: " || return 1
+  _g_rigtigt && _g_spoerg noegle "Den offentlige nøgle: " s || return 1
   skjulte=$(_g_net_antal "$noegle" "or=(levende.is.null,levende.is.true,privat.is.true,staged.is.true)") && [[ $skjulte == 0 ]] &&
     synlige=$(_g_net_antal "$noegle" "levende=is.false") && (( synlige > 0 )) && { echo "OK net: 0 skjulte, $synlige afdøde"; return 0 }
   _g_stop SVAR "skjulte: ${skjulte:-intet svar}, afdøde: ${synlige:-ikke prøvet}"
@@ -278,7 +278,13 @@ _g_proev_net() {
 
 # --- oprydning -------------------------------------------------------------------------------------------------------------
 _g_ryd() {
-  local v m=${1:-${GENDAN_U-}} galt=0
+  local v m=${1:-${GENDAN_U-}} galt=0 svar
+  m=${m:+$HOME/${m#$HOME/}}
+  # En database, der kører i en anden mappe, kan være i brug i et andet vindue. Siger ejeren ikke STOP, sker der intet, heller ikke her.
+  if [[ -n $m && $m != ${GENDAN_U-} && -d $m/klynge ]] && "$GENDAN_B/pg_ctl" -D "$m/klynge" status > /dev/null 2>&1; then
+    _g_spoerg svar "Databasen i ${m:t} kører. Skriv STOP for at stoppe og slette den: " || return 1
+    [[ $svar == STOP ]] || { _g_stop FORTRUDT "intet er ændret"; return 1 }
+  fi
   for v in ${(k)parameters[(I)PG*]}; do unset $v; done
   unset NY_ID GENDAN_U
   [[ -z $m ]] || _g_slet "$m" || galt=1
@@ -290,7 +296,7 @@ _g_ryd() {
   return $galt
 }
 _g_slet() {
-  local m=$HOME/${1#$HOME/}
+  local m=$1
   [[ $m =~ "^$HOME/daa-gendan-[0-9]{8}-[0-9]{6}$" && -d $m && ! -h $m ]] || { _g_stop NAVN "der er ingen mappe af det navn, som »gendan udpak« har lavet"; return 1 }
   if [[ -d $m/klynge ]]; then
     "$GENDAN_B/pg_ctl" -D "$m/klynge" -m fast -w stop > /dev/null 2>&1

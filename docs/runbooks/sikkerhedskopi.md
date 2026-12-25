@@ -479,6 +479,9 @@ Til når noget er slettet eller ødelagt, og til at bevise, at kopien virker. Pr
 Databasen oprettes som en **engangsdatabase inde i udpakningsmappen**, ikke i Mac'ens almindelige Postgres. Mappen er allerede
 undtaget fra Time Machine, og database, logfil og alle mellemfiler forsvinder, når mappen slettes. **Gør det samme dag** (trin 6).
 
+**Kommer du fra [Gendan siden](gendan-fra-sikkerhedskopi.md)?** Så er trin 1 gjort med `gendan udpak`, og mappen hedder `daa-gendan-…`, også hvor trin 2 og 6 skriver
+`daa-udpak`. Skriv `U="$GENDAN_U"` i trin 2, og ryd op med `gendan ryd`, ikke med blokken i trin 6.
+
 **1. Pak ud** (se `udpak` ovenfor) i `"$HOME/daa-udpak"`.
 
 **2. Start engangsdatabasen.** Ryd først indstillinger, der kunne pege et andet sted hen:

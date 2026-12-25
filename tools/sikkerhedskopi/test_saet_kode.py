@@ -32,6 +32,12 @@ class Server(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
+def mappe(tmp_path):
+    (tmp_path / "projekt.txt").write_text(PROJEKT + "\n")
+    return str(tmp_path)
+
+
+@pytest.fixture
 def server():
     s = ThreadingHTTPServer(("127.0.0.1", 0), Server)
     s.kald, s.status, s.krop = [], 200, json.dumps({"id": KONTO, "email": "hemmelig@example.invalid"}).encode()
@@ -65,7 +71,7 @@ def test_ingen_forbindelse():
 
 @pytest.mark.parametrize("svar, ventet", [((KODE, KODE, NOEGLE), None), ((KODE, "noget andet", NOEGLE), "KODE"), (("kort", "kort", NOEGLE), "KODE"), (("æ" * 40, "æ" * 40, NOEGLE), "KODE"),
                                           ((KODE, KODE, ""), "NOEGLE"), ((KODE, KODE, "nøgle\n"), "NOEGLE"), ((EOFError(),), "AFBRUDT")])
-def test_det_tastede_kontrolleres_foer_nettet(monkeypatch, capsys, svar, ventet):
+def test_det_tastede_kontrolleres_foer_nettet(mappe, monkeypatch, capsys, svar, ventet):
     kald, svar = [], iter(svar)
 
     def tast(spoerg):
@@ -75,22 +81,30 @@ def test_det_tastede_kontrolleres_foer_nettet(monkeypatch, capsys, svar, ventet)
         return x
     monkeypatch.setattr(saet_kode.getpass, "getpass", tast)
     monkeypatch.setattr(saet_kode, "saet_kode", lambda *a: kald.append(a))
-    assert saet_kode.main([PROJEKT, KONTO]) == (1 if ventet else 0)
+    assert saet_kode.main([mappe, PROJEKT, KONTO]) == (1 if ventet else 0)
     assert kald == ([] if ventet else [(f"https://{PROJEKT}.supabase.co", KONTO, KODE, NOEGLE)])
     fejl = capsys.readouterr().err
     assert (f"STOP {ventet}: " in fejl) == bool(ventet) and KODE not in fejl and NOEGLE not in fejl
 
 
 @pytest.mark.parametrize("argv", [[PROD_ID, KONTO], ["kort", KONTO], [PROJEKT, "../andet"], [PROJEKT]])
-def test_forkerte_argumenter_afvises(monkeypatch, capsys, argv):
+def test_forkerte_argumenter_afvises(mappe, monkeypatch, capsys, argv):
     monkeypatch.setattr(saet_kode.getpass, "getpass", lambda s: pytest.fail("spurgte"))
-    assert saet_kode.main(argv) != 0
+    assert saet_kode.main([mappe, *argv]) != 0
 
 
-def test_koden_vises_aldrig(monkeypatch, capsys):
+@pytest.mark.parametrize("maerke", [None, "a" * 20, ""])
+def test_mappen_skal_vaere_maerket_med_projektet(mappe, monkeypatch, capsys, maerke):
+    fil = Path(mappe) / "projekt.txt"
+    fil.write_text(maerke) if maerke is not None else fil.unlink()
+    monkeypatch.setattr(saet_kode.getpass, "getpass", lambda s: pytest.fail("spurgte"))
+    assert saet_kode.main([mappe, PROJEKT, KONTO]) == 1 and "STOP FORKERT_PROJEKT: " in capsys.readouterr().err
+
+
+def test_koden_vises_aldrig(mappe, monkeypatch, capsys):
     def advar(spoerg):
         import warnings
         warnings.warn("kan ses", saet_kode.getpass.GetPassWarning)
         return KODE
     monkeypatch.setattr(saet_kode.getpass, "getpass", advar)
-    assert saet_kode.main([PROJEKT, KONTO]) == 1 and "STOP SYNLIG: " in capsys.readouterr().err
+    assert saet_kode.main([mappe, PROJEKT, KONTO]) == 1 and "STOP SYNLIG: " in capsys.readouterr().err

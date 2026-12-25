@@ -1,4 +1,4 @@
-"""Giver én login-konto en ny adgangskode i et gendannet Supabase-projekt: python3 -I saet_kode.py <projektets id> <kontoens id>
+"""Giver én login-konto en ny adgangskode i et gendannet Supabase-projekt: python3 -I saet_kode.py <mappe fra udpak> <projektets id> <kontoens id>
 
 Bruges af »gendan kode« (docs/runbooks/gendan-fra-sikkerhedskopi.md, trin 7). Adgangskoden og projektets hemmelige nøgle tastes, vises
 ikke og gemmes ikke. De sendes kun til Supabases Auth Admin API over TLS, aldrig gennem SQL. Ved fejl vises en fast kode, ikke svaret.
@@ -16,10 +16,11 @@ import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I lægger ikke selv mappen i stien
+import laeg_op  # noqa: E402
 import storage  # noqa: E402
-from miljoe import PROD_ID, Fejl  # noqa: E402
+from miljoe import Fejl  # noqa: E402
 
-BRUG = "brug: saet_kode.py <projektets id> <kontoens id>"
+BRUG = "brug: saet_kode.py <mappe fra udpak> <projektets id> <kontoens id>"
 FEJL = {401: ("NOEGLE", "nøglen afvises"), 403: ("NOEGLE", "nøglen afvises"), 404: ("KONTO", "kontoen findes ikke"),
         422: ("KODE", "Supabase godtager ikke adgangskoden; vælg en anden")}
 
@@ -55,13 +56,14 @@ def _tast(spoerg: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    if len(argv) != 3:
         print(BRUG, file=sys.stderr)
         return 2
-    projekt, konto = argv
+    mappe, projekt, konto = argv
     try:
-        if not re.fullmatch(r"[a-z]{20}", projekt) or projekt == PROD_ID or not re.fullmatch(r"[0-9a-f-]{36}", konto):
-            raise Fejl("FORKERT_PROJEKT", "et id er forkert, eller det er det gamle projekt")
+        laeg_op.kontroller_projekt(mappe, projekt)
+        if not re.fullmatch(r"[0-9a-f-]{36}", konto):
+            raise Fejl("KONTO", "kontoens id er forkert")
         kode = _tast("Ny adgangskode: ")
         if len(kode) < 12 or len(kode.encode()) > 72 or _tast("Den samme igen: ") != kode:  # bcrypt bruger kun 72 tegn
             raise Fejl("KODE", "under 12 tegn, for lang eller ikke ens; intet er ændret")
