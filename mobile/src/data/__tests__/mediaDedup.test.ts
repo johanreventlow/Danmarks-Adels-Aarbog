@@ -217,3 +217,13 @@ it('venter ikke på genhentningen efter en vellykket tilknytning', async () => {
   const vent = new Promise<string>((r) => setTimeout(() => r('låst'), 50));
   expect(await Promise.race([faerdig, vent])).toBe('færdig');
 });
+
+it('en færdiggjort upload venter heller ikke på genhentningen', async () => {
+  const variant = { uri: 'file:///eksempel.jpg', storagePath: 'eksempel.jpg', mimeType: 'image/jpeg', byteSize: 1, bredde: 1, hoejde: 1, sha256: 'a', tier: 'thumb' };
+  const faerdig = executeMediaDedupResume(
+    { dryRun: false, mediaId: '900001', alreadyLinked: false, target: { maalType: 'person', maalId: '-1' }, large: variant as never, variants: [] },
+    { upload: async () => {}, rpc: async () => {}, link: async () => {}, refresh: () => new Promise<void>(() => undefined) },
+  ).then(() => 'færdig');
+  const vent = new Promise<string>((r) => setTimeout(() => r('låst'), 50));
+  expect(await Promise.race([faerdig, vent])).toBe('færdig');
+});

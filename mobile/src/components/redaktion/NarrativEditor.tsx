@@ -36,6 +36,8 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
   const [uafklaret, setUafklaret] = useState(false);
   const [gemNote, setGemNote] = useState<string | null>(null);
   const tjekker = useRef(false);
+  // Det, der er sendt uden at få svar: finder vi det i databasen, er det vores eget gem og ikke en andens.
+  const sendtUdenSvar = useRef<{ tekst: string; privat: boolean }[]>([]);
   const selPos = useRef(0);
   const loadGeneration = useRef(0);
   const [mentionPickerÅben, setMentionPickerÅben] = useState(false);
@@ -47,6 +49,7 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
     setPendingOwner(null);
     setUafklaret(false);
     setGemNote(null);
+    sendtUdenSvar.current = [];
     setStatus('loading');
     fetchNarrativeEditorState(subjektType, Number(subjektId)).then((state) => {
       if (generation !== loadGeneration.current) return;
@@ -74,6 +77,9 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
   const isLegacyEditor = editorState?.kind === 'legacy';
   const isReadOnly = editorState?.kind === 'readonly';
   const editorOwner = `${subjektType}:${subjektId}`;
+  // Læses efter et `await`, så det, der skrives imens, ikke tabes.
+  const udkastNu = useRef(udkast);
+  udkastNu.current = udkast;
 
   // En kildebiografi gemmes mod den tilstand, teksten blev hentet i. Efter et gem uden svar kendes den ikke, så den
   // hentes igen, uden at kladden overskrives. En gammel tilstand ville blive afvist, hvis det første gem nåede frem.
@@ -89,11 +95,12 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
       tjekker.current = false;
       if (generation !== loadGeneration.current) return;
       if (nu?.kind === 'editable') {
-        if (nu.tekst === udkast.tekst && nu.privat === udkast.privat) {
+        const er = (v: { tekst: string; privat: boolean }) => nu.tekst === v.tekst && nu.privat === v.privat;
+        if (er(udkastNu.current)) {
           setEditorState(nu); setUafklaret(false); setGemNote('Teksten var allerede gemt.');
           return;
         }
-        if (nu.tekst !== state.tekst || nu.privat !== state.privat) {
+        if (!er(state) && !sendtUdenSvar.current.some(er)) {
           setGemNote('Teksten er ændret, siden du hentede den. Kopiér din kladde, og åbn siden igen, før du gemmer.');
           return;
         }
@@ -102,9 +109,10 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
       }
     }
     setGemNote(null);
-    setPending({ art: 'narrativRecord', subjektType: 'person', subjektId, vaerdi: udkast.tekst,
+    const { tekst, privat } = udkastNu.current;
+    setPending({ art: 'narrativRecord', subjektType: 'person', subjektId, vaerdi: tekst,
       recordKey: grundlag.recordKey, expectedStateSha256: grundlag.stateSha256,
-      payload: { privat: udkast.privat, sourceId: grundlag.sourceId } });
+      payload: { privat, sourceId: grundlag.sourceId } });
     setPendingOwner(editorOwner);
   }
   const uafklaretBesked = uafklaret ? (
@@ -282,7 +290,12 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
         // Kun kildelisten hentes igen: indlæs() ville skrive den gemte tekst oven i den ugemte kladde.
         onUafklaret={() => {
           if (pending?.art === 'opretKilde') fetchSources().then(setSources).catch(() => {});
-          else setUafklaret(true);
+          else {
+            if (pending?.art === 'narrativRecord') {
+              sendtUdenSvar.current.push({ tekst: pending.vaerdi ?? '', privat: Boolean(pending.payload?.privat) });
+            }
+            setUafklaret(true);
+          }
         }}
         onApplied={(result) => {
           const art = pending?.art;

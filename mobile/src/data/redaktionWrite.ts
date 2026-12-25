@@ -680,6 +680,8 @@ export function oversaetLaeseFejl(message: string): string {
 // PostgREST/Postgres-fejl → dansk UI-tekst (spec §9). Fald tilbage til rå besked.
 export function oversaetFejl(message: string): string {
   if (NETFEJL.test(message)) return INTET_SVAR;
+  // Biografien gemmes mod den tilstand, den blev hentet i; et tidligere gem uden svar kan have ændret den.
+  if (message.includes('NARRATIVE_RECORD_STATE_STALE')) return 'Teksten er ændret, siden du hentede den, måske af dit eget gem. Luk, og se efter, før du gemmer igen.';
   // Review 37 R37C2-1 (spejler web): red_fortryd_change_set afviser et sæt, der selv er en fortrydelse.
   if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
   // #783: en tekst i sættet er fjernet fra ændringsloggen før en fuld sletning.

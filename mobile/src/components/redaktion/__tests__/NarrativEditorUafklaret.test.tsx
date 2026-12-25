@@ -80,3 +80,21 @@ test('beskeden følger ikke med til den næste person', async () => {
   await act(async () => { view.rerender(<NarrativEditor {...props} subjektId="-8" />); });
   expect(screen.queryByText(BESKED)).toBeNull();
 });
+
+test('det, der skrives, mens der tjekkes, kommer med i gemmet', async () => {
+  await udenSvar();
+  let svar!: (v: unknown) => void;
+  mockHent.mockReturnValue(new Promise((r) => { svar = r; }));
+  fireEvent.press(screen.getByText('Gem narrativ'));
+  fireEvent.changeText(screen.getByDisplayValue('Min nye tekst'), 'Min nye tekst og lidt til');
+  await act(async () => { svar(record('Gammel tekst', 'hash-2')); });
+  expect(mockArk.change).toMatchObject({ vaerdi: 'Min nye tekst og lidt til', expectedStateSha256: 'hash-2' });
+});
+
+test('nåede eget gem frem, og der er skrevet videre, gemmes oven i det', async () => {
+  await udenSvar();
+  fireEvent.changeText(screen.getByDisplayValue('Min nye tekst'), 'Min nye tekst og lidt til');
+  mockHent.mockResolvedValue(record('Min nye tekst', 'hash-2'));
+  await gemIgen();
+  expect(mockArk.change).toMatchObject({ vaerdi: 'Min nye tekst og lidt til', expectedStateSha256: 'hash-2' });
+});
