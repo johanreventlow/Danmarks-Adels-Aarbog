@@ -140,7 +140,7 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
     andre: hos en, vi har, røres feltet ikke.  Siger listen, at en kendt er død, og ved vi det ikke, er `doedsfald` sand (N7).
     Har den ene af to poster et dødstegn og den anden ikke, er det et kort; en kendt er stadig `kendt`, for det er kun tegnet, der er uvist.
     `loese` er dem, hvis bånd til en kendt faldt væk ved et svar om familien.  Er en person koblet sammen med sin egen ægtefælle,
-    forælder eller søskende, er koblingen forkert, og planen stopper."""
+    forælder eller overhovedets søskende, er koblingen forkert, og planen stopper."""
     identitet = sammenligning["identitet"]
     alle = _personer(eksport)
     if set(alle) - set(identitet):

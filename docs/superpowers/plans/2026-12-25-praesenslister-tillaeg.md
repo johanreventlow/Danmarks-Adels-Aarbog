@@ -62,7 +62,7 @@ Et svar, der ikke længere rammer et kort, eller som peger på noget, der er væ
 **Interface:** `basis_af_stamtavle(poster: list[dict], udgave: str, identitet: dict[str,int]) -> dict` · `laeg_til(basis: dict, plan: dict, noder: list[dict], identitet: dict[str,int]) -> dict`.
 `laeg_til` gør basis klar til den næste liste: nye personer og familier kommer til, og listens noder (`noder_af_liste`) føjes til **både** nye og kendte personer, så en stilling fra denne liste er kendt i den
 næste. `titler` og `doed` følger med. Kun det, der bliver skrevet, kommer med, og ethvert åbent kort giver `KORT_UBESVARET`. Har sammenligningen delt en person, basis har som én, stopper
-kørslen med `BASIS_FLERE_IDENTITETER`; er en person koblet sammen med sin egen ægtefælle, forælder eller søskende, er det `KOBLET_MED_SIN_EGEN_FAMILIE`.
+kørslen med `BASIS_FLERE_IDENTITETER`; er en person koblet sammen med sin egen ægtefælle eller forælder eller med overhovedets søskende, er det `KOBLET_MED_SIN_EGEN_FAMILIE`.
 
 - [ ] Test først, med en opdigtet stamtavle: en person med egen post, der også er ægtefælle i en anden, bliver én person med to noder; en forælder med ét ægteskab får børnene i `boern`, en med to i
   `boern_uvist`; en person med to titler har begge i `titler`; en person, der ikke skal oprettes, havner i

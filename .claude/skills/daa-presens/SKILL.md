@@ -65,7 +65,7 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    Basis-1 rummer kun det, der bliver skrevet: en afvist person eller oplysning findes ikke i den, så næste liste spørger igen. Et svar, der ikke
    længere rammer et kort, eller som peger på noget, der er væk, stopper ikke planen, men står øverst i arket, og kortet stilles igen. Det gælder
    også alle svar om en person, hvis kobling er rettet. Planen må ikke rettes i hånden (`PLAN_AENDRET`). `KOBLET_MED_SIN_EGEN_FAMILIE:<post>`
-   betyder, at en person er koblet sammen med sin egen forælder, søskende eller ægtefælle: ret `kobling.json` (`samme` eller `forskellige`).
+   betyder, at en person er koblet sammen med sin egen forælder eller ægtefælle eller med overhovedets søskende: ret `kobling.json` (`samme` eller `forskellige`).
 
    **Her slutter vejen i dag:** en godkendt plan kan ikke skrives i databasen; importvejen kan hverken skrive om nulevende eller om
    personer, vi allerede har.
