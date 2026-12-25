@@ -26,7 +26,7 @@ _BOGENS_NUMMER = re.compile(rf" *(?:[0-9]{{4}} +)?(?:(?:g\.|gift|viet) *)?([1-9]
 _OVERSKRIFT = re.compile(rf"(?:[Bb]ørn +)?[Aa]f (?:({_B}+|[1-9])\.? +)?[ÆæÄä]gteskab(?: +(?:med|m\.) *([^:]+))? *[:.]?")
 #: Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
 FOEDT_FOERST = (r"^(?:[ ¤]+(?:til|paa|på|af|von|v[.]|de|van) (?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|gteskab|[Ff]ader|[Mm]oder|[Ff]orældre"
-                r"|[Mm]yndling| (?:og|med|m[.]) ))[^,;†]*(?=,))?[ ,¤]*f[.]([^†;,]*)(?:,([^†;]*))?(.*)$")
+                r"|[Mm]yndling| (?:og|med|m[.]) ))[^,;†]*(?=,))?(?:[ ,¤]*,)? *f[.]([^†;,]*)(?:,([^†;]*))?(.*)$")
 #: Et årstal mere kan være en rettelse, undtagen efter et udsagnsord (»f. 1596, levede 1625«).
 AAR_MERE = rf"(?:^|,)(?! *{_UDSAGNSORD}(?![a-zæøå]))[^,]*[0-9]{{4}}"
 _NUMMER_FOER = re.compile(rf"(?<![0-9])([1-9][0-9]?){_NUMMER}")
@@ -94,7 +94,7 @@ def aegtefaelle_foedselsaar(tekst: str) -> str | None:
     t = uden_klammer(t)
     m = re.match(FOEDT_FOERST, t, re.S)
     if not m or re.search("[()]", t) or len(_FOEDT_HVER.findall(t)) != 1 or re.search(AAR_MERE, m[2] or "") \
-            or re.search(FORBEHOLD_EFTER, m[2] or "") or re.search(TVIVL_ORD, f"{m[2] or ''}{m[3]}"):
+            or re.search(FORBEHOLD_EFTER, m[2] or "") or re.search(TVIVL_ORD, tekst):
         return None
     aar = sikkert_aar(m[1])
     return str(aar) if aar and aar < 2000 else None

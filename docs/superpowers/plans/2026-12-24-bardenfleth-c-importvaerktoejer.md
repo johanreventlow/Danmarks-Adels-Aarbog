@@ -155,4 +155,5 @@ poster, floknumre og børnetal, `vielser_klassisk.py`s vielser og ægtefæller, 
 ligner en af importens egne personer, bliver da slået sammen med vedkommende uden et kort (`samme_klynge`, led B). Med `"1"` skal navn, fødselsår, dødsår og køn alle
 passe; resten er kort. Efter prøveimporten tælles grupper med flere medlemmer og udfaldet `ny_person` eller `samme_klynge` i begge led, og hver af dem læses efter i bogen.
 **Ingen regel kan alene bevise, at et ord med stort er et sted og ikke et forbehold.** Før prod ser projektejeren derfor listen over alle, der regnes for døde uden en sikker
-dødsdato, med bogens tekst og de yngste øverst. Godkendelsen bindes til listens sha256; ændres teksten, reglen eller listen, skal den ses igen.
+dødsdato, med hele posten ordret. Øverst står dem, hvor teksten har et tvivlsord, en ukendt parentes eller en anden person foran årstallet, derefter de yngste. En person med et
+bekræftet dødsår, men et usikkert fødselsår, er også med. Godkendelsen bindes til listens sha256; ændres teksten, reglen eller listen, skal den ses igen. Ved en ny bog ses den tilsvarende liste, **før** positivlisten til modellen låses.

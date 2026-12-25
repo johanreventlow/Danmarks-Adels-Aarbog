@@ -364,7 +364,7 @@ CREATE FUNCTION private.tvivl_i_parentes(p_tekst text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
   SELECT regexp_replace(regexp_replace(regexp_replace(p_tekst,
     '[(](?=[^()]*'||'(?<![A-Za-zæøå])(?:Ca|Cirka|Circa|O|C|Omk|Omkr|Omkring|Omtr|Omtrent|Omtrentlig|Henved|Vist|Vistnok|Maaskee?|Måske|Formentlig|Formodentlig|Muligvis|Rimeligvis|Sandsynligvis|Antageligt?|Angiveligt?|Anslaaet|Skønsmæssigt?|Usikkert?|Uvist?|Tvivlsomt?|Tvivl|Skøn|Senere|Senest|Tidligst|Tidligere|Efter|Eft|El|Ell|Eller|Før|Inden|Endnu|Siden|Ikke|Ej|Rettere|Mellem|Aar|Aaret|Aarene|Følge|Tiden|Fødselsaaret|Folketælling|Folketællingen|Kirkebog|Kirkebogen|Embedstid|Bevilling)(?![A-Za-zæøå])'||')[^()]*[)]','¤','g'),
-    '[(] *(?:Tvill(?:[.]|ing(?:er)?)|Kbh(?:v?n)?[.]?|(?:[A-ZÆØÅ][.]?){1,3}[*]?(?:[0-9][.]?)?|[A-ZÆØÅ][a-z]{0,3}[.](?: ?(?:[abd-np-z]|[A-ZÆØÅ][a-z]{0,3})[.]){1,3}|(?:i|paa|på|ved)(?: (?:[A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.''’-]*|i|paa|på|ved|og|af|v[.]|pr[.]|du|de|la|der|am|an))* [A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.''’-]*|(?:(?:[Tt]villing)?(?:[Bb]ro(?:de)?r|[Ss]øster)(?:en)?|Fader(?:en)?|Moder(?:en)?|Enken?|Enkemanden?|Manden|Hustruen) †[^()?A-Za-zæøå]*) *[)]',' ','g'),
+    '[(] *(?:Tvill(?:[.]|ing(?:er)?)|Kbh(?:v?n)?[.]?|(?!(?:N[.]?B|E[.]?L|C[.]?A|U)[.]? *[)])(?:[A-ZÆØÅ][.]? ?){1,3}[*]?(?:[0-9][.]?)?|M[.]t[.] ?Kfh[.]|(?:i|paa|på|ved)(?: (?:[A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.''’-]*|i|paa|på|ved|og|af|v[.]|pr[.]|du|de|la|der|am|an))* [A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.''’-]*|(?:(?:[Tt]villing)?(?:[Bb]ro(?:de)?r|[Ss]øster)(?:en)?|Fader(?:en)?|Moder(?:en)?|Enken?|Enkemanden?|Manden|Hustruen) †[^()?A-Za-zæøå]*) *[)]',' ','g'),
     '[(][^()]*[)]','¤','g')
 $$;
 
@@ -400,7 +400,7 @@ BEGIN
     v:=regexp_replace(v,'[(][^()]*(?:'||c_liv||')[^()]*[)]',' † ','gi');
     v:=private.tvivl_i_parentes(v);
   END LOOP;
-  IF v ~ '[()]' THEN RETURN NULL; END IF;
+  IF v ~ '[()]' OR p_foer ~ '[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.])' THEN RETURN NULL; END IF;
   v:=(regexp_match(v,'^.*(?:(?<![a-zæøåé])(?:gift|viet|kopuleret|g[.])|[0-9] *[°º]|[.] *gang(?![a-zæøåé]))(.*)$','i'))[1];
   IF v IS NULL OR v ~* (';|(?<![a-zæøåé])og(?![a-zæøåé])|'||c_liv) THEN RETURN NULL; END IF;
   -- Året står mellem vielsesordet og »m.«; efter det kommer kun ægtefællens titel.
@@ -445,11 +445,11 @@ BEGIN
   FOR i IN 1..5 LOOP v:=private.tvivl_i_parentes(v); END LOOP;   -- indefra: et muligt forbehold bliver til ¤, andet til mellemrum
   v:=private.uden_klammer(v);
   -- Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
-  v_dele:=regexp_match(v,'^(?:[ ¤]+(?:til|paa|på|af|von|v[.]|de|van) (?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|gteskab|[Ff]ader|[Mm]oder|[Ff]orældre|[Mm]yndling| (?:og|med|m[.]) ))[^,;†]*(?=,))?[ ,¤]*f[.]([^†;,]*)(?:,([^†;]*))?(.*)$');
+  v_dele:=regexp_match(v,'^(?:[ ¤]+(?:til|paa|på|af|von|v[.]|de|van) (?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|gteskab|[Ff]ader|[Mm]oder|[Ff]orældre|[Mm]yndling| (?:og|med|m[.]) ))[^,;†]*(?=,))?(?:[ ,¤]*,)? *f[.]([^†;,]*)(?:,([^†;]*))?(.*)$');
   -- Tvivl efter årstallet (»f. 1900, rettere 1930«) og et årstal mere, undtagen efter et udsagnsord (»f. 1596, levede 1625«).
   IF v_dele IS NULL OR v ~ '[()]' OR coalesce(v_dele[2],'') ~ '(?:^|,)(?! *(?:levede|var|fik|solgte|købte|ejede|arvede|falden|druknet|myrdet|ihjelstukken|boede|udvandrede)(?![a-zæøå]))[^,]*[0-9]{4}'
-     OR coalesce(v_dele[2],'') ~ '^ *(?:¤|(?!(?:i|paa|på|ved|g|d|gift|viet|død|døbt|dbt|sst|smst|indskr|immatr|indsk|stud|student|cand|exam|overord|kgl|dr|mag|fhv|konf|dimit|(?:levede|var|fik|solgte|købte|ejede|arvede|falden|druknet|myrdet|ihjelstukken|boede|udvandrede))(?![a-zæøå]))[a-zæøå]|[0-9]{1,2}[.]? *(?:ell?[.]|eller|og)(?![a-zæøå]))'
-     OR coalesce(v_dele[2],'')||v_dele[3] ~ '[Rr]ettere|[Uu]sikker|[Uu]vis|[Tt]vivl|[Ff]ødselsaar|[Kk]irkebog'
+     OR coalesce(v_dele[2],'') ~ '^ *(?:[a-zæøå][^,]*)?¤|^ *(?!(?:i|paa|på|ved|g|d|gift|viet|død|døbt|dbt|sst|smst|indskr|immatr|indsk|stud|student|cand|exam|overord|kgl|dr|mag|fhv|konf|dimit|(?:levede|var|fik|solgte|købte|ejede|arvede|falden|druknet|myrdet|ihjelstukken|boede|udvandrede))(?![a-zæøå]))[a-zæøå]|^ *[0-9]{1,2}[.]? *(?:ell?[.]|eller|og)(?![a-zæøå])'
+     OR p_tekst ~ '[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.])'   -- tvivl hvor som helst i teksten, også i en parentes
      OR (SELECT count(*) FROM regexp_matches(v,'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f[.]','g'))<>1 THEN RETURN NULL; END IF;
   v_aar:=private.sikkert_aar(v_dele[1]);
   RETURN CASE WHEN v_aar<2000 THEN v_aar::text END;

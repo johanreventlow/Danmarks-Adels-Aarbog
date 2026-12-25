@@ -148,9 +148,12 @@ def test_krydshenvisninger_meldes():
     ("Per, f. 1920 (Tvillingbroder † 1921).", "mulig_nulevende"),
     ("Per, f. 1920, 1945 Amtmand—†.", "mulig_nulevende"),
     ("Per, f. efter 1900.", "uden_eget_aarstal"),
-    *((f"Per, f. {t}.", "uden_eget_aarstal") for t in ("tidligst 1900", "Tidligst 1900", "1900-10", "1900—10", "1905/06", "1905?", "1905 (?)", "1905 el. 1915",
-                                                      "1900 ell. senere", "siden 1900", "ikke før 1900", "i 1900'erne", "1900, rettere 1930", "1900 (rettere 1930)", "i By omkr. 1905", "o. 1905", "O. 1905", "omtr. 1905", "circa 1905", "Ca. 1905", "c. 1897", "1905 (formentlig)", "1905 (Aar 1908)", "1905 (vist (el. 1908))",
-                                                      "mellem 1900 og 1915", "i det 1900 opførte Hus 1925", "vistnok 1905", "1905 eller senere")),
+    *((f"Per, f. {t}.", "uden_eget_aarstal") for t in ("tidligst 1900", "Tidligst 1900", "1900-10", "1900—10", "1905/06", "1905?", "1905 (?)", 
+                                                      "1900 ell. senere", "siden 1900", "ikke før 1900", "i 1900'erne", "1900, rettere 1930", "i By omkr. 1905", "o. 1905", "O. 1905", "omtr. 1905", "circa 1905", "Ca. 1905", "c. 1897", "1905 (formentlig)", 
+                                                      "vistnok 1905", "1905 eller senere")),
+    # Et usikkert årstal efter grænsen: personen kan leve, og intet andet må afgøre det.
+    *((f"Per, f. {t}.", "mulig_nulevende") for t in ("1905 el. 1915", "1900 (rettere 1930)", "1905 (Aar 1908)", "1905 (vist (el. 1908))", "mellem 1900 og 1915", "i det 1900 opførte Hus 1925",
+                                                    "1930 i Prøveby (?)", "1905 (F.: Bo Prøve) (rettere 1935)", "1905 i Prøveby (rettere 1935, g. m. Else)", "1905 i Prøveby (rettere 1935")),
     ("Per, f. efter 1900, Broder til Bo, f. 1890.", "uden_eget_aarstal"),        # den næste »f.« er en andens
     ("Per, f. o. 1550.", "foedt_senest_graense"),
     *((f"Per, f. {t}.", "foedt_senest_graense") for t in ("før 1700", "1850 smst", "7. Juni 1850, indskr. 1868 i Prøveby", "1850, 1870 Student")),
@@ -166,6 +169,8 @@ def test_livsstatus_laeser_kun_personens_egen_del(tekst, status):
     ("Per, f. 1920, Søn af Bo † 1930.", True),
     ("Per † 1930.", True),
     ("Per † som Barn.", True),
+    ("Per, Adoptivsøn af Bo Prøve † 1901.", True),
+    ("Per, f. 1900 ell. senere, Broder til Bo † 1901.", True),
     ("Per, f. 1880 † 1930.", False),
     ("Per † 1699.", False),
     ("Per, f. 1920.", False),
@@ -308,6 +313,11 @@ def test_uden_parenteser_bevarer_laengden(tekst):
     ("Ib Prøve, f. 1905 i Prøveby (rettere 1935), Landmand.", None), ("Ib Prøve, f. 1905 i Prøveby (?).", None), ("Ib Prøve, f. (vistnok) i Prøveby 1905.", None),
     ("Ib Prøve, f. 1905, formentlig senere.", None), ("Ib Prøve, f. 1905; Kirkebogen har 1935.", None), ("Anna Prøve, Adoptivdatter af Per Prøve, f. 1860.", None),
     ("Ib Prøve, f. 1905. — Børn: Tredje Slægtled. Aaret er formentlig forkert.", None), ("En Søn, f. 1860 i Prøveby (V.P.), cand. phil. [Testby.]", 1860),
+    ("Ib Prøve, f. 1905, i Prøveby (rettere 1935).", None), ("Ib Prøve, f. 4 Maj 1905, døbt i Prøveby (Attesten mangler).", None), ("Ib Prøve, f. 1905; (Kirkebogen har 1935).", None),
+    ("Ib Prøve, vistnok f. 1905.", None), ("Ib Prøve, ikke f. 1905.", None), ("Ib Prøve (ikke) f. 1905.", None), ("Ib Prøve, (formentlig) f. 1905.", None),
+    *((f"Ib Prøve, {x}, f. 1860.", None) for x in ("Enke eft. Per Digt", "Datter og Arving efter Per Digt", "Datter (R*) af Per Digt", "adopt. af Per Digt", "Niece af Per Digt",
+                                                   "Kusine til Per Digt", "F.: Per Digt", "forlovet med Per Digt")),
+    ("Ib Prøve, f. 1840, 1860 Student (Prøveby).", 1840), ("Ib Prøve, f. 1905 (N.B.).", None),
     ("Ib Prøve, f. 1840 (Broder † 1921), 1860 Fændrik.", 1840)])
 def test_tvivl_om_foedselsaaret_forsvinder_ikke(tekst, foedt):
     assert sf.livsstatus(tekst)["foedt"] == foedt

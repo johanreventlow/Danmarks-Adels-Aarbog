@@ -24,7 +24,7 @@ from collections import Counter
 from pathlib import Path
 
 from private_io import write_private_replace
-from segment_flok import DOED, FOEDT_GRAENSE, foedselsaar, sikkert_aar, uden_parenteser
+from segment_flok import DOED, FOEDT_GRAENSE, TVIVL_ORD, foedselsaar, sen_foedsel, sikkert_aar, sikkert_doedsaar, uden_parenteser
 
 #: Var personen voksen (mindst 14 år) senest dette år, er fødslen senest FOEDT_GRAENSE.
 VOKSEN_GRAENSE = FOEDT_GRAENSE + 14
@@ -69,20 +69,23 @@ def vielser(tekst: str) -> list[dict]:
         if vielsesaar is None and nr == 1 and not re.search("[0-9]{4}", maske[fra:med.start()]):                        # »1602 g. m. N N«: året står foran markøren
             foran = re.split("[;,]", maske[:start.start()])[-1]
             vielsesaar = None if re.search("[†f]|begr|døbt|død|bisat", foran) else sikkert_aar(foran)
+        if re.search(TVIVL_ORD, tekst[:med.end()]):
+            vielsesaar = None                           # »Vistnok gift 1905 m.«
         navn_slut = _NAVN_SLUT.search(tekst, med.end(), til)
         egen = maske[med.end():til]
         ud.append({"nr": nr, "betegnelse": tekst[med.end():navn_slut.start() if navn_slut else til].strip(" ,.;—"),
-                   "vielsesaar": vielsesaar, "foedt": foedselsaar(egen), "doedsaar": _aar(DOED.search(egen)),
+                   "vielsesaar": vielsesaar, "foedt": foedselsaar(tekst[med.end():til]), "sen_foedsel": sen_foedsel(tekst[med.end():til]), "doedsaar": _aar(DOED.search(egen)),
                    "doed": bool(DOED.search(egen)), "uafsluttet_parentes": uafsluttet, "tekst": tekst[fra:til].strip(" ;—")})
     return ud
 
 
 def hovedpersonens_aar(tekst: str) -> tuple[int | None, int | None]:
-    """(født, død) for hovedpersonen; kun teksten før vielsen."""
+    """(født, død) for hovedpersonen; kun teksten før vielsen, og kun sikre årstal."""
     maske, _ = uden_parenteser(tekst)
     m = _VIELSE.search(maske)
     egen = maske[:m.start()] if m else maske
-    return foedselsaar(egen), _aar(DOED.search(egen))
+    ordret = tekst[:len(egen)]
+    return foedselsaar(ordret), sikkert_doedsaar(ordret)
 
 
 def forventet_antal(tekst: str) -> int:
@@ -99,6 +102,8 @@ def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | 
     foedt, doed = hoved
     if v["foedt"] is not None:                          # et kendt fødselsår afgør alene
         return "foedt_senest_graense" if v["foedt"] <= FOEDT_GRAENSE else "mulig_nulevende"
+    if v.get("sen_foedsel"):                            # »f. 1930 (?)«: hverken vielsen eller hovedpersonens liv må afgøre det
+        return "mulig_nulevende"
     if v["vielsesaar"] is not None:
         return "voksen_ved_vielsen" if v["vielsesaar"] <= VOKSEN_GRAENSE else "mulig_nulevende"
     if (doed is not None and doed <= VOKSEN_GRAENSE) or (foedt is not None and foedt <= HOVEDPERSON_FOEDT_GRAENSE):
