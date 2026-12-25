@@ -22,6 +22,12 @@ def felter(tekst: str) -> list[tuple]:
     ("Ole † 1650; 1602 g. m. Ane Eksempel † 1660. — Børn:", [(1, "Ane Eksempel", 1602, None, 1660)]),
     ("Karen, g. sst. 1690 m. Jens Vidne.", [(1, "Jens Vidne", 1690, None, None)]),
     ("Per. Gift 1811 med Else Fiktiv, f. 1786.", [(1, "Else Fiktiv", 1811, 1786, None)]),
+    ("Per, f. 1870; eft. 1918 g. m. Else Fiktiv.", [(1, "Else Fiktiv", None, None, None)]),
+    ("Per, f. 1870; o. 1918 g. m. Else Fiktiv.", [(1, "Else Fiktiv", None, None, None)]),
+    ("Per † 1918 g. m. Else Fiktiv.", [(1, "Else Fiktiv", None, None, None)]),
+    ("Per. Gift 1905 i Testby (rettere 1930) m. Else Fiktiv.", [(1, "Else Fiktiv", None, None, None)]),
+    ("Per. Gift 1925 m. Else Fiktiv, Datter af Bo Fiktiv, f. 1860.", [(1, "Else Fiktiv, Datter af Bo Fiktiv", 1925, None, None)]),
+    ("Per. Gift 1905 i Testby (T. K.) m. Else Fiktiv, f. 1880 (R*). [T.]", [(1, "Else Fiktiv", 1905, 1880, None)]),
     ("Per, f. 1900.", []),
 ])
 def test_vielser(tekst, forventet):

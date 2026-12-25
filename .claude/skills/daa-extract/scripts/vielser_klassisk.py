@@ -67,7 +67,8 @@ def vielser(tekst: str) -> list[dict]:
             continue
         vielsesaar = sikkert_aar(maske[fra:med.start()])
         if vielsesaar is None and nr == 1 and not re.search("[0-9]{4}", maske[fra:med.start()]):                        # »1602 g. m. N N«: året står foran markøren
-            vielsesaar = _aar(re.search(r"(?<!f)[;,.]\s*(1\d{3})\s*$", maske[:start.start()]))
+            foran = re.split("[;,]", maske[:start.start()])[-1]
+            vielsesaar = None if re.search("[†f]|begr|døbt|død|bisat", foran) else sikkert_aar(foran)
         navn_slut = _NAVN_SLUT.search(tekst, med.end(), til)
         egen = maske[med.end():til]
         ud.append({"nr": nr, "betegnelse": tekst[med.end():navn_slut.start() if navn_slut else til].strip(" ,.;—"),

@@ -154,3 +154,5 @@ poster, floknumre og børnetal, `vielser_klassisk.py`s vielser og ægtefæller, 
 **Identitetsportens tærskel er `rygrad.klynge.sikker = "1"` i bogens rygradsprofil** (7b har `"0.7"`). Med 0,7 er ens navn og ét fælles årstal nok. En ægtefælle, der
 ligner en af importens egne personer, bliver da slået sammen med vedkommende uden et kort (`samme_klynge`, led B). Med `"1"` skal navn, fødselsår, dødsår og køn alle
 passe; resten er kort. Efter prøveimporten tælles grupper med flere medlemmer og udfaldet `ny_person` eller `samme_klynge` i begge led, og hver af dem læses efter i bogen.
+**Ingen regel kan alene bevise, at et ord med stort er et sted og ikke et forbehold.** Før prod ser projektejeren derfor listen over alle, der regnes for døde uden en sikker
+dødsdato, med bogens tekst og de yngste øverst. Godkendelsen bindes til listens sha256; ændres teksten, reglen eller listen, skal den ses igen.

@@ -302,3 +302,12 @@ def test_fortloebende_formen_paavirker_ikke_standarden():
 @pytest.mark.parametrize("tekst", ["Per (Pi), f. 1905 (?) i By", "1905 (vist (el. 1908)) x (y", "f. 1850 (Kbh.) (o. 1)", "(a) ) (b"])
 def test_uden_parenteser_bevarer_laengden(tekst):
     assert len(sf.uden_parenteser(tekst)[0]) == len(tekst)
+
+
+@pytest.mark.parametrize("tekst, foedt", [
+    ("Ib Prøve, f. 1905 i Prøveby (rettere 1935), Landmand.", None), ("Ib Prøve, f. 1905 i Prøveby (?).", None), ("Ib Prøve, f. (vistnok) i Prøveby 1905.", None),
+    ("Ib Prøve, f. 1905, formentlig senere.", None), ("Ib Prøve, f. 1905; Kirkebogen har 1935.", None), ("Anna Prøve, Adoptivdatter af Per Prøve, f. 1860.", None),
+    ("Ib Prøve, f. 1905. — Børn: Tredje Slægtled. Aaret er formentlig forkert.", None), ("En Søn, f. 1860 i Prøveby (V.P.), cand. phil. [Testby.]", 1860),
+    ("Ib Prøve, f. 1840 (Broder † 1921), 1860 Fændrik.", 1840)])
+def test_tvivl_om_foedselsaaret_forsvinder_ikke(tekst, foedt):
+    assert sf.livsstatus(tekst)["foedt"] == foedt

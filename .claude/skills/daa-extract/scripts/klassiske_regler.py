@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from build_import_manifest import _grundlag_krav, _heltal, _sha, barn_familie_ordinal, doedsgrundlag
-from segment_flok import TVIVL_I_PARENTES, sikkert_aar, uden_parenteser
+from segment_flok import FORBEHOLD_EFTER, TVIVL_ORD, _UDSAGNSORD, inderste_parenteser, sikkert_aar, uden_klammer, uden_parenteser
 
 _LED = ("første", "andet", "tredje", "fjerde", "femte", "sjette", "syvende", "ottende", "niende", "tiende", "ellevte", "tolvte",
         "trettende", "fjortende", "femtende", "sekstende", "syttende", "attende", "nittende", "tyvende")
@@ -25,7 +25,10 @@ _VIELSE = re.compile(
 _BOGENS_NUMMER = re.compile(rf" *(?:[0-9]{{4}} +)?(?:(?:g\.|gift|viet) *)?([1-9][0-9]?){_NUMMER}")
 _OVERSKRIFT = re.compile(rf"(?:[Bb]ørn +)?[Aa]f (?:({_B}+|[1-9])\.? +)?[ÆæÄä]gteskab(?: +(?:med|m\.) *([^:]+))? *[:.]?")
 #: Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
-_FOEDT_FOERST = re.compile(r"(?:\s+(?:til|paa|på|af|von|v\.|de|van)\s(?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|gteskab|\s(?:og|med|m\.)\s))[^,;†]*(?=,))?[\s,]*f\.([^†;,]*)([^†;]*)")
+FOEDT_FOERST = (r"^(?:[ ¤]+(?:til|paa|på|af|von|v[.]|de|van) (?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|gteskab|[Ff]ader|[Mm]oder|[Ff]orældre"
+                r"|[Mm]yndling| (?:og|med|m[.]) ))[^,;†]*(?=,))?[ ,¤]*f[.]([^†;,]*)(?:,([^†;]*))?(.*)$")
+#: Et årstal mere kan være en rettelse, undtagen efter et udsagnsord (»f. 1596, levede 1625«).
+AAR_MERE = rf"(?:^|,)(?! *{_UDSAGNSORD}(?![a-zæøå]))[^,]*[0-9]{{4}}"
 _NUMMER_FOER = re.compile(rf"(?<![0-9])([1-9][0-9]?){_NUMMER}")
 _FOEDT_HVER = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f\.")
 _ORDSKEL = re.compile(r"[ .,:;()-]+")
@@ -85,14 +88,14 @@ def aegtefaelle_foedselsaar(tekst: str) -> str | None:
 
     Året er bevis for, at ægtefællen er død, så det må aldrig være en andens: »f.« skal følge lige efter navnet, når parenteser er taget ud,
     teksten må kun have ét »f.«, og året skal være sikkert.  Modellen gengiver kun navnet; serveren læser selv året igen, før den tager imod det."""
-    t = _mellemrum(tekst)
-    for _ in range(5):                                  # indefra: et forbehold bliver til »?«, andet til mellemrum
-        while (ny := TVIVL_I_PARENTES.sub(" ? ", t)) != t:
-            t = ny
-        t = _PARENTES.sub(" ", t)
-    m = _FOEDT_FOERST.match(t)
-    if not m or "(" in t or ")" in t or len(_FOEDT_HVER.findall(t)) != 1 or re.search("[0-9]{4}", m[2]):
-        return None                                     # et årstal mere kan være en rettelse (»f. 1900, rettere 1930«)
+    t = re.sub(r"[ \t\n\r]", " ", _mellemrum(tekst))
+    for _ in range(5):                                  # indefra: et muligt forbehold bliver til ¤, andet til mellemrum
+        t = inderste_parenteser(t)
+    t = uden_klammer(t)
+    m = re.match(FOEDT_FOERST, t, re.S)
+    if not m or re.search("[()]", t) or len(_FOEDT_HVER.findall(t)) != 1 or re.search(AAR_MERE, m[2] or "") \
+            or re.search(FORBEHOLD_EFTER, m[2] or "") or re.search(TVIVL_ORD, f"{m[2] or ''}{m[3]}"):
+        return None
     aar = sikkert_aar(m[1])
     return str(aar) if aar and aar < 2000 else None
 
