@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { T } from '../theme';
 import { radius } from '@daa/theme';
 import { Link } from '../Link';
-import { traeTitel, uenigOmForaelder } from '@daa/core';
+import { erKunSlaegten, traeTitel, uenigOmForaelder } from '@daa/core';
 import { personPath } from '../data/nav';
 import type { Model } from '../data/types';
 import { byggFokusRaekker, type FokusRelation, type FokusSoeskende } from '../data/fokusTrae';
@@ -52,7 +52,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
   };
   const f = model.byId[focusId];
   const egenTitel = traeTitel(model, focusId);
-  const linje = (model.lineage?.byPerson[focusId] ?? []).filter((lk) => !erTekniskLinje(lk)).map((lk) => model.lineage?.navn[lk]).find(Boolean);
+  const linje = (model.lineage?.byPerson[focusId] ?? []).filter((lk) => !erTekniskLinje(lk) && !erKunSlaegten(model.lineage, lk)).map((lk) => model.lineage?.navn[lk]).find(Boolean);
 
   const fokusKort = (
     <div ref={fokusRef} tabIndex={-1} aria-current="true"
