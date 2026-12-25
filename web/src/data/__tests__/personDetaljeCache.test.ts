@@ -308,4 +308,14 @@ describe('beholdViste: en ny hentning af samme person fjerner ikke det viste, me
     expect(beholdViste(detalje(), VIST)).toMatchObject({ offices: [], sources: [], media: [] });
     expect(beholdViste(paaVej, null)).toBe(paaVej);
   });
+  it('fejler kildeopslaget (#552), beholdes de viste fakta med redaktionens mærker', () => {
+    const fakta = (titel: string, fejlet?: true) => ({ faktaInput: { rows: [{ vaerdi_tekst: titel }], ...(fejlet ? { kildeopslagFejlet: fejlet } : {}) }, facts: [{ factId: titel }] }) as never;
+    const god = detalje(fakta('vist')), fejlet = detalje(fakta('ny', true));
+    expect(beholdViste(fejlet, god)).toMatchObject({ faktaInput: god.faktaInput, facts: god.facts });
+    expect(beholdViste(fejlet, god).faktaInput).toBe(god.faktaInput);
+    expect(beholdViste(detalje(fakta('ny')), god)).toMatchObject(fakta('ny'));
+    // intet godt at beholde: det nye svar vises
+    expect(beholdViste(fejlet, detalje(fakta('gammel', true))).faktaInput).toBe(fejlet.faktaInput);
+    expect(beholdViste(fejlet, detalje({ faktaInput: null })).faktaInput).toBe(fejlet.faktaInput);
+  });
 });

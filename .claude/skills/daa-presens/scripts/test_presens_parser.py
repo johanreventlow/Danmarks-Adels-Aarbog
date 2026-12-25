@@ -247,3 +247,22 @@ def test_moderen_med_titel_faar_sin_egen_doed():
     assert (far["navn"], far["afdoed"], mor["navn"], mor["afdoed"]) == ("Ole", False, "Eva", True)
     for tvetydig in ("søn af Ole, * 2. juni 1920 og komtesse Eva, † 3. juli 1990", "søn af Ole til Prøvegård og Eva, † 3. juli 1990, † 4. juli 1991"):
         assert pp._tabt_foraelder(tvetydig, pp._foraeldre(tvetydig, " " * len(tvetydig)))
+
+
+def test_delstat_og_sogn_efter_stedet_er_ikke_en_stilling():
+    n = _navne(_parse("**TESTSLÆGT**\n{sp:Hans} Testslægt, * 1. maj 1950 i Nyby, CA. (Test K.), smed, g. 2. juni 1980 "
+                      "m. {sp:Karen} Holm, * 3. juli 1955 i Fjernby, Wash. [Prøveby].\n"))
+    h = n["Hans"]
+    assert (h["foedsel"]["sted"], h["foedsel"]["sogn"], h["oevrigt"]) == ("Nyby, CA", "Test K.", ["smed"])
+    k = h["aegteskaber"][0]["partner"]
+    assert (k["foedsel"]["sted"], k["oevrigt"]) == ("Fjernby, Wash", [])
+
+
+def test_sst_efter_foraeldrene_er_den_sidst_naevnte_foraelders_foedested():
+    n = _navne(_parse("**TESTSLÆGT**\n{sp:Hans} Testslægt, * 1. maj 1950 i Nyby. Børn:\n"
+                      "1. {sp:Bo}, * 1. maj 1975 sst., g. 2. juni 2000 m. {sp:Eva} Holm, * 3. juli 1976 i Fjernby. Datter:\n"
+                      "a. {sp:Ida}, * 4. aug. 2001 sst.\n"
+                      "2. {sp:Per}, * 5. sept. 1978 i Nyby, g. 2. juni 2003 m. {sp:Lis} Holm, * 3. juli 1979 i Fjernby.\n"
+                      "3. {sp:Tom}, * 6. okt. 1980 sst.\n"))
+    # Bo følger sin far, Ida følger sin mor; Tom kan være født i brorens eller svigerindens fødeby
+    assert [n[x]["foedsel"]["sted_udledt"] for x in ("Bo", "Ida", "Tom")] == ["Nyby", "Fjernby", None]

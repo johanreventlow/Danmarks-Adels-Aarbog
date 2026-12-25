@@ -4,6 +4,8 @@
 
 **Status:** planen er godkendt af projektejeren 2026-12-23; bygges med underagenter (subagent-driven). Task 1 kan udføres straks; resten venter på, at 2a og 2b er merget.
 
+**Ændret 2026-12-25:** læserne ser kun registrerede kilder; redaktørens note vises ikke på siden (spec 6.1, noten øverst). Task 1 er bortfaldet, og dens værktøj er slettet; det, planen siger om at vise kildeteksten, gælder ikke mere.
+
 **Goal:** Læserne ser redaktionens oplysning med kilde under bogens ord, uanset hvilken udgave de har valgt.
 
 **Architecture:** Reglen bor ét sted, i `@daa/core`'s `byggUdgaveFakta`. Den nuværende opbygning af linjer, noter og »Kun i« er uændret; til sidst hægtes redaktionens oplysninger på. Web og app udvider deres nuværende kildeopslag og viser de nye felter. Teksten før »Gem« beregnes ved at køre samme regel før og efter rettelsen. Ingen databaseændring.
@@ -35,7 +37,6 @@
 
 | Fil | Ansvar |
 |---|---|
-| `tools/redaktion-kildetekster/{hent.sql,README.md}` (nye) | Listen, projektejeren gennemser |
 | `packages/core/src/redaktionensOplysning.ts` (ny) | Hvad er redaktionens, og hvordan skrives kilden |
 | `packages/core/src/editionFacts.ts` | Påhægtning på linjer og »Kun i« |
 | `packages/core/src/faktaVisning.ts` | Den fælles tekst til web og app |
@@ -54,10 +55,10 @@
 
 ---
 
-### Task 1: Gennemsyn af kildeteksterne (kan udføres straks)
+### Task 1: Gennemsyn af kildeteksterne (bortfaldet 2026-12-25)
 
 **Files:**
-- Create: `tools/redaktion-kildetekster/hent.sql`, `tools/redaktion-kildetekster/README.md`
+- Slettet igen: `hent.sql` og `README.md`
 
 - [ ] **Step 1: Skriv `hent.sql`.** Kun `SELECT`, i `BEGIN READ ONLY; … COMMIT;`. Én række pr. forskellig `citation.citat_tekst` på personers fakta, hvor teksten ikke er tom eller `(kilde mangler)`, og hvor citationen enten er uden `source_id` eller hører til en påstand med `uforanderlig = false`. Importens afskrifter af bogen er ikke med. Kolonner: tekst, antal, antal på personer, gæster kan se, og op til fem fakta-id'er. En person er synlig for gæster, når `levende` og `privat` er falsk og `staged` ikke er sand; NULL tæller som ikke synlig.
 - [ ] **Step 2: Skriv README'en:** projektejeren kører filen i sin egen Terminal med sin `psql-prod.zsh` og sender resultatet til en fil uden for repoet. Der står, at resultatet ikke må indsættes i chatten, og hvordan en tekst rettes (»Ret« på oplysningen).
