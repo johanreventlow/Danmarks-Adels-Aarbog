@@ -57,7 +57,7 @@ bliver med en begrundelse. En test fejler, når en ny tekst- eller JSON-kolonne 
 |---|---|
 | `verbatim_text` i `source_record_occurrence`, `source_observation`, `source_observation_text`, `source_mention` | Samme tegnpositioner i alle fire |
 | `interpretation.value` og `decision_evidence` | Alle versioner af fortolkninger om personen, og relationer, personen er part i |
-| `reimport_event.payload` | Hændelser for personens egen post og persona: alt undtagen nøglerne nedenfor. Hændelser for andres berørte poster: kun postens tekst, og den helt |
+| `reimport_event.payload` | Hændelser for personens egen post og persona: alt undtagen nøglerne nedenfor. Hændelser for andres berørte poster: kun postens tekst (`verbatim_text` og `narrative.text`), og den helt |
 | `reimport_authorization.authorized_elements` og `import_metadata` | Samme elementer efter samme regel |
 | `evidence`, `context`, `basis`, `note`, `mapping`, `expected` i identitets-, anker-, revisions-, placerings-, promotions-, klausul-, kontrol- og genåbningsrækker, og `clause_flags` | Dækkes, når rækken hører til personens kildepersona, egen post eller en dækket fortolkning |
 | `creation_import_disposition` (`noegle`, `vaerdi`), `creation_import_fortrydelse_raekke.raekke` | Dækkes efter samme regel; den sidste slettes i dag kun for en person med profil |

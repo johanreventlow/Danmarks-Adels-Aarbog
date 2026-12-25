@@ -133,6 +133,10 @@ def test_ny_i_samme_rolle_giver_kort_og_andre_goer_ikke(): ...
 
 ## Databaseopgaver (efter 7b's første import)
 
+**Rettet efter opgave 3** ([fakta og tid](../../evidensbaseret-genimport/praesenslister-forundersoegelse/bogtekst/README.md)): postens tekst ligger to steder i `reimport_event.payload`, `verbatim_text` og `narrative.text`, og begge
+dækkes. Registret skal have en handling for alle 451 kolonner i `kolonner.tsv`, også dem, designets afsnit 3 ikke nævner; `reimport_writer_profile.writer_config` og `creation_import.profiles` er `bliver`, fordi en CHECK binder dem til
+deres kontrolsum. En dækning afvises også, når personen kun er **nævnt** i en post i en færdig, ikke aktiveret batch: aktiveringen ville skrive teksten ud bagefter.
+
 ### Opgave 3: Fakta og tid, før noget bygges
 
 Ingen ændring af skemaet. Giver tre filer i `docs/evidensbaseret-genimport/praesenslister-forundersoegelse/bogtekst/`, som resten bygger på.
@@ -160,7 +164,7 @@ CREATE TABLE private.bogtekst_tilladelse (xid xid8, backend_pid int, tabel text,
 private.bogtekst_steder() RETURNS TABLE(tabel text, kolonne text, handling text, begrundelse text)   -- handling: daek_tekst | daek_json | slettes | bliver
 private.bogtekst_behold_noegler() RETURNS TABLE(noegle text, form text)                              -- form: uuid | heltal | fast_ord | postnoegle | dato_tid
 private.bogtekst_daek(p_tekst text, p_fra int, p_til int) RETURNS text                                -- nulbaseret, til eksklusiv; NULL,NULL = det hele
-private.bogtekst_daek_json(p_v jsonb, p_kun_tekst boolean) RETURNS jsonb                              -- true: kun strenge under nøglen verbatim_text
+private.bogtekst_daek_json(p_v jsonb, p_kun_tekst boolean) RETURNS jsonb                              -- true: kun postens tekst: strenge under verbatim_text og under narrative.text
 private.bogtekst_er_daekning(p_gl text, p_ny text) RETURNS boolean
 private.bogtekst_er_daekning_json(p_gl jsonb, p_ny jsonb) RETURNS boolean
 ```
@@ -183,6 +187,8 @@ ASSERT private.bogtekst_daek_json('{"predicate":"name.full","value":{"text":"Zax
      = '{"predicate":"name.full","value":{"text":"███","year":null,"ok":null}}';
 ASSERT private.bogtekst_daek_json('{"predicate":"Zax er her"}',false) = '{"predicate":"██████████"}';        -- tilladt nøgle, men ikke et fast ord
 ASSERT private.bogtekst_daek_json('{"a":1,"verbatim_text":"Zax"}',true) = '{"a":1,"verbatim_text":"███"}';
+ASSERT private.bogtekst_daek_json('{"narrative":{"text":"Zax","slags":"bio"},"name":{"text":"Bo"}}',true)
+     = '{"narrative":{"text":"███","slags":"bio"},"name":{"text":"Bo"}}';                                    -- aktiveringen skriver narrative.text ud
 ```
 
 - [ ] **Trin 3:** `bash tests/sql/test-bogtekst.sh bt register daek` fejler med `function private.bogtekst_steder() does not exist`.
