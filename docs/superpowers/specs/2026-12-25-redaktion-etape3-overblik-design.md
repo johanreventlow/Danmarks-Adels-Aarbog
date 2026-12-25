@@ -4,6 +4,8 @@
 [paraplydesign](2026-12-23-redaktion-samlet-interface-design.md). Issue #552. Optællingen er læst i koden på `main` (`bd3093018`).
 Den rigtige database er ikke målt; de manglende tal står i afsnit 9.
 
+**Tilføjet i planen:** endnu en læsefunktion, `red_sted_navneformer_alle`, fordi søgningen ellers ikke kan finde steder på deres navneformer (planens Task 5). Den er ikke omfattet af godkendelsen af designet, men af godkendelsen af planen.
+
 ## 1. Kort fortalt
 
 Når du åbner redaktionen, ser du, hvad der venter på dig, og hvad der sidst blev ændret. Ét søgefelt finder personer, familier, godser,
