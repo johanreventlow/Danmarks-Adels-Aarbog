@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25 — Rettelse: bogens tekst om en slettet person bliver stående efter en tidligere beslutning (#883)
+
+Kun dokumentation. [Designet](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) kaldte det et hul, at bogens ordrette tekst ikke slettes sammen med personen. Projektejeren
+besluttede det 14. november, også for en GDPR-slettet person. Designet viser nu tre muligheder for præsenslister, og hvad hver af dem kræver.
+
 ## 2026-12-25 — En præsensliste kan blive til ét ark, der godkendes samlet (#883)
 
 Kun lokale værktøjer. Intet er ændret i databasen eller appen, og en godkendt plan kan endnu ikke importeres.
