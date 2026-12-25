@@ -77,7 +77,7 @@ bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. In
 - **Kravet om et restorepunkt i to kopier, den ene krypteret uden for maskinen (2026-10-27, B1), opfyldes af `kopi`.** Nye prod-scripts kalder
   `kraev-frisk`, før de skriver, og stopper uden en frisk kopi. Scripts, der allerede har kørt, ændres ikke. »Slet helt« er først færdig, når der
   er taget en ny kopi.
-- **Foreslået 24/12, afventer projektejeren: et nyt projekt gendannes altid fra den nyeste kopi, der kan læses.** Er noget i den ødelagt, hentes kun det
+- **Projektejeren 25/12: et nyt projekt gendannes altid fra den nyeste kopi, der kan læses.** Er noget i den ødelagt, hentes kun det
   fra en ældre. Designet tillod at lægge en ældre kopi op og lukke forskellene bagefter; tre kontroller i træk fandt veje, hvor slettede eller
   skjulte oplysninger kom frem igen. Prisen: er meget ødelagt i den nyeste, tager det længere tid.
 - **Forbindelsen til databasen bruger `verify-full`** med Supabases rodcertifikat i mappen, ikke `require`: jobbet kører uden opsyn. Skiftes

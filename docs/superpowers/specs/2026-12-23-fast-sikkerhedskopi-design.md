@@ -113,13 +113,13 @@ Oprydningen er automatisk sletning, og godkendelsen af dette design er godkendel
 3. `db-rls.sql` og politikkerne på `storage`. Derefter sammenlignes rettigheder og politikker med dem i dumpet (`pg_restore -s`).
 4. Auth-indstillinger (adresser, mail, captcha) sættes efter en liste i vejledningen; de er ikke med i en databasekopi.
 5. Det, der er sket siden kopien, gennemgås og skjules (nedenfor).
-6. Bøtten `media` oprettes som privat, og filerne lægges op, først når det er skjult (rækkefølgen er foreslået 24/12). Derefter prøves adgangen som gæst med læsekald: 0 nulevende.
+6. Bøtten `media` oprettes som privat, og filerne lægges op, først når det er skjult (rækkefølgen er ændret 24/12). Derefter prøves adgangen som gæst med læsekald: 0 nulevende.
    `db-verify.sql` lægger testrækker ind og køres derfor kun på en lokal kopi.
 7. Data API åbnes, nye nøgler i Vercel og appen, og siden er tilbage.
 
 **Det, der er skjult eller slettet, må ikke komme tilbage.** Databasen husker med vilje ikke, hvem der er slettet helt, og en ældre kopi ruller også valg som »privat« tilbage.
 
-**Regel (foreslået 24/12, afventer projektejeren).** Den erstatter sammenligningen af to kopier, som tre kontroller i træk fandt nye huller i.
+**Regel (godkendt af projektejeren 25/12).** Den erstatter sammenligningen af to kopier, som tre kontroller i træk fandt nye huller i.
 
 - Et nyt projekt gendannes altid fra den nyeste kopi, der kan pakkes ud og læses. En ældre lægges aldrig i det, når en nyere kan læses.
 - Er noget i den nyeste ødelagt eller tomt, hentes netop det fra en ældre kopi i en lokal base, som i »Én ting er gået galt«, mens siden stadig er lukket.
