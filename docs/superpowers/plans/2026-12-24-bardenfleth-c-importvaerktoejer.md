@@ -144,6 +144,8 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 
 Først når 7b er kørt i prod. Rækkefølge, vagter og stop følger 7b's prøvekopi. Kun antal og fejlkoder vises. De to tjek fra opgave 9 køres mod kopien.
 Udtrækkets svar bruges igen: manifestet bygges om med den endelige kode og det endelige kilde-id (`genbind_svar.py`), og kørslen skal give nul modelkald.
+Positivlisten bygges **ikke** igen: den låste liste hører til de gemte svar. Reglerne er strammet siden, så en ny bygning stopper ved fire poster, som skal afgøres på ny:
+BF-B.1.0-U (`boern_uden_vielse`), BF-B.5.0-1 og BF-B.7.III-3 (`kun_doedskors`; født 1772 og 1861) og BF-B.8.II-1 (ægtefælle født 1888). Ingen af dem kan leve i dag, og alle 90 tekster er uændrede.
 Relationsudtrækket (`relation_persona_extract_v3.py`) skal have `--profile` med kildens relationsprofil; ellers stopper byggeren med `RELPERS_PROFIL_AFVIGER`.
 **Alle** vielser, relationsudtrækket parkerer, uanset grunden, får en `aegteskab`-disposition i afgørelsespakken før hovedgodkendelsen; ellers står de som huller i
 dækningen. Brug listen fra relationsudtrækket, ikke navnereglen på det tidspunkt: `principal_ok` er da falsk for alle vielser. I 1948 er det 9 af 56:
