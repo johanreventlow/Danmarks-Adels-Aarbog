@@ -4,13 +4,17 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
 const mockLoad = jest.fn();
+const mockPush = jest.fn();
+let mockGemt: (result?: unknown) => Promise<void>;
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '-1', type: 'gods' }),
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
+  useRouter: () => ({ push: (...a: unknown[]) => mockPush(...a), back: jest.fn(), navigate: jest.fn() }),
   useFocusEffect: jest.fn(),
 }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
-jest.mock('../redaktion/SkrivePreviewSheet', () => ({ SkrivePreviewSheet: () => null }));
+jest.mock('../redaktion/SkrivePreviewSheet', () => ({
+  SkrivePreviewSheet: (p: { onApplied: typeof mockGemt }) => { mockGemt = p.onApplied; return null; },
+}));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
 jest.mock('../../lib/supabase', () => ({
@@ -31,6 +35,7 @@ jest.mock('../../data/redaktionRead', () => {
 import PersonEditor from '../../app/redaktion/person/[id]';
 import EntitetListe from '../../app/redaktion/entitet/[type]';
 import Entiteter from '../../app/redaktion/(red-tabs)/entiteter';
+import { OpretSheet } from '../redaktion/OpretSheet';
 import { genindlaesRedaktion } from '../../store/genindlaesRedaktion';
 import { useStore } from '../../store/useStore';
 
@@ -42,6 +47,7 @@ const svar = () => ({
 
 beforeEach(async () => {
   jest.spyOn(Alert, 'alert').mockReset();
+  mockPush.mockReset();
   mockLoad.mockReset().mockResolvedValue(svar());
   useStore.setState({ session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
     redaktionModel: null, redaktionAux: null, redaktionStatus: 'idle' });
@@ -86,6 +92,59 @@ test('logout under genindlæsningen giver ingen fejlbesked', async () => {
   fejl(new Error('net'));
   await hentning;
   expect(Alert.alert).not.toHaveBeenCalled();
+});
+
+const proevIgen = () => ((Alert.alert as jest.Mock).mock.calls[0][2] as { text: string; onPress?: () => void }[])
+  .find((k) => k.text === 'Prøv igen')!.onPress!();
+
+test('»Prøv igen« efter logout henter ikke som gæst', async () => {
+  await useStore.getState().loadRedaktionModel();
+  mockLoad.mockRejectedValue(new Error('net'));
+  await genindlaesRedaktion();
+  await useStore.getState().doSignOut();
+  mockLoad.mockClear();
+  proevIgen();
+  expect(mockLoad).not.toHaveBeenCalled();
+});
+
+const opretPerson = async () => {
+  await useStore.getState().loadRedaktionModel();
+  const luk = jest.fn();
+  render(<OpretSheet visible onClose={luk} />);
+  fireEvent.press(screen.getByText('Person'));
+  return luk;
+};
+
+test('en ny person åbnes, når data er hentet; fejler det, åbnes den efter »Prøv igen«', async () => {
+  const luk = await opretPerson();
+  mockLoad.mockRejectedValue(new Error('net'));
+  await act(async () => { await mockGemt(-2); });
+  expect(luk).toHaveBeenCalledTimes(1);
+  expect(mockPush).not.toHaveBeenCalled();
+  mockLoad.mockResolvedValue(svar());
+  await act(async () => { proevIgen(); });
+  expect(mockPush).toHaveBeenCalledWith('/redaktion/person/-2');
+  expect(luk).toHaveBeenCalledTimes(1);
+});
+
+test('overtager en nyere hentning, åbnes den nye person uden fejlbesked', async () => {
+  await opretPerson();
+  let foerste!: (v: unknown) => void;
+  mockLoad.mockReturnValueOnce(new Promise((r) => { foerste = r; }));
+  const gem = mockGemt(-2);
+  await act(async () => { expect(await useStore.getState().loadRedaktionModel(true)).toBe('ok'); foerste(svar()); await gem; });
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledWith('/redaktion/person/-2');
+});
+
+test('findes personen ikke i de hidtidige data, kan de hentes igen', async () => {
+  mockLoad.mockResolvedValue({ ...svar(), db: { persons: [], unions: [], parentChild: [] } });
+  await useStore.getState().loadRedaktionModel();
+  render(<PersonEditor />);
+  expect(screen.getByText('Personen blev ikke fundet.')).toBeTruthy();
+  mockLoad.mockResolvedValue(svar());
+  await act(async () => { fireEvent.press(screen.getByText('Prøv igen')); });
+  expect(await screen.findByDisplayValue('Gemt tekst')).toBeTruthy();
 });
 
 test.each([['personen', PersonEditor], ['listen', EntitetListe], ['oversigten', Entiteter]])(

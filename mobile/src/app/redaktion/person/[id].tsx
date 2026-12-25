@@ -64,6 +64,7 @@ import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognos
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
 import { MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
+import { genindlaesRedaktion } from '../../../store/genindlaesRedaktion';
 import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 
@@ -315,7 +316,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
 
   if (redaktionStatus === 'idle' || redaktionStatus === 'loading') return <CenterMsg title="Person">Henter…</CenterMsg>;
   if (redaktionStatus === 'error') return <CenterMsg title="Person" onProevIgen={() => { void loadRedaktionModel(); }}>Kunne ikke hente redaktion-data.</CenterMsg>;
-  if (!person) return <CenterMsg title="Person">Personen blev ikke fundet.</CenterMsg>;
+  if (!person) return <CenterMsg title="Person" onProevIgen={() => { void genindlaesRedaktion(); }}>Personen blev ikke fundet.</CenterMsg>;
 
   const datoeFor = (pid: string) => ({ foedsel: redaktionModel?.byId?.[pid]?.born ?? null, doed: redaktionModel?.byId?.[pid]?.died ?? null });
 
