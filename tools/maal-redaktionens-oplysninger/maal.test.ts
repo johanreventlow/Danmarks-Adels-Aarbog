@@ -62,7 +62,7 @@ describe('sammenlign', () => {
     const ny = byggUdgaveFakta({ rows, udgaver: [U20, U50], udgaveForPersonRaekke: hoved.udgaveForPersonRaekke, fritekstKilde: { 900001: [`${U50.label} s. 5`] }, egneUdenKilde: new Set(['900001']) }, '2');
     const f = sammenlign(foer, { linjer: [], kunI: ny.kunI });
     expect(f.map((x) => x.slags)).toEqual(['byttet']);
-    expect(f[0].kilde).toBe(`Kilde: ${U50.label} s. 5`);
+    expect(f[0].kilde).toBe(''); // noten vises ikke for læserne og står derfor ikke i listen
   });
 
   it('nye kilder ved andre udsagn står i kilden', () => {
@@ -75,6 +75,12 @@ describe('sammenlign', () => {
       slags: 'under_linje', faktatype: 'død', foer: ['Død: 1741'],
       efter: ['Død: 1741', 'Redaktionens oplysning: 1747. Kilde: kirkebogen for Eksempelby'], kilde: 'Kilde: kirkebogen for Eksempelby',
     }]);
+  });
+
+  it('uden registreret kilde: mærket og oplysningen står alene, uden kilde', () => {
+    expect(sammenlign(v([linje('1', '1741')]), v([linje('1', '1741', { erRedaktionens: [], redaktionens: [{ vaerdi: '1747', kilder: [] }] })])))
+      .toEqual(['nyt_maerke', 'under_linje'].map((slags) => ({ slags, faktatype: 'død', foer: ['Død: 1741'],
+        efter: ['Død: 1741', 'Redaktionens oplysning', 'Redaktionens oplysning: 1747'], kilde: '' })));
   });
 });
 
@@ -129,6 +135,11 @@ describe('skærm, exit og liste', () => {
     expect(fejl(res([rk({ slags: 'forsvundet' })]))).toHaveLength(1);
     expect(fejl(res([rk()], { ufuldstaendige: 1 }))).toHaveLength(1);
     expect(fejl(res([]))).toHaveLength(1);
+  });
+
+  it('listen siger, når der ingen registreret kilde er', () => {
+    expect(html(res([rk({ kilde: '' })]))).toContain('<td><i>ingen registreret</i></td>');
+    expect(html(res(Array.from({ length: 6 }, () => rk({ kilde: '' }))))).toContain('Titel, 6 rækker uden registreret kilde</b></summary>');
   });
 
   it('listen: byttet før mærkerne, ens kilder samlet, al tekst escapet, link til personen', () => {

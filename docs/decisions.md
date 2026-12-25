@@ -61,11 +61,13 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 > Udmønter beslutningen fra 23/12 (»ét samlet interface«). Design: [afsnit 6.1](superpowers/specs/2026-12-23-redaktion-samlet-interface-design.md).
 > Kun web og mobil; databasen er ikke ændret.
 
-- **Reglen:** redaktionens valgte oplysning står under bogens ord med mærket »Redaktionens oplysning« og sin kilde, uanset hvilken udgave læseren har
-  valgt. Bogens ord står øverst og ændres ikke. Har ingen bog en værdi, er oplysningen selve linjen.
+- **Reglen:** redaktionens valgte oplysning står under bogens ord med mærket »Redaktionens oplysning«, uanset hvilken udgave læseren har valgt. Bogens ord står øverst og ændres ikke. Har ingen bog en værdi, er oplysningen selve linjen.
 - **Ændrer 2026-11-12** (6e, afgørelse 9), hvor redaktionens valg kun sås i navnet øverst og uden markering. Det gælder nu kun navn, fødenavn og tilnavn.
-- **Ændrer 2026-12-01** (#389): »jf. …« med ⓘ gælder kun DAA-udgaver. En anden registreret kilde og redaktørens egen kildetekst vises som »Kilde: …«.
-- **Er kilden ukendt, sættes intet mærke**, heller ikke når opslaget af den fejler.
+- **Kun registrerede kilder vises** (projektejeren valgte om 2026-12-25): læserne ser altid, at oplysningen er redaktionens, men kun kilden, når den er
+  valgt på kildelisten. Det, redaktøren skriver i noten, vises aldrig for læserne; det kan stadig læses i Redaktionen. Grunden er, at noterne er
+  redaktionens arbejdsnoter. Først var det besluttet at vise dem som »Kilde: …«. Reglen gælder også »Forældre ukendt« i stamtræet.
+- **Ændrer 2026-12-01** (#389): »jf. …« med ⓘ gælder kun DAA-udgaver. En anden registreret kilde vises som »Kilde: …«.
+- **Vides det ikke, hvem der har skrevet oplysningen, sættes intet mærke**, heller ikke når opslaget af det fejler.
 - Reglen står kun i `@daa/core` (`redaktionensOplysning.ts` og `editionFacts.ts`).
 
 ## BESLUTTET: redaktørens egne oplysninger kan erstattes, og embeder kan rettes, uden at bogens påstande røres (#552 etape 2b, 2026-12-24)

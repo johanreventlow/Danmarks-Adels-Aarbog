@@ -153,6 +153,10 @@ ellers bortfalder punktet sammen med skærmen.
 
 ### 6.1 Læserne ser redaktionens oplysning (etape 2c)
 
+> **Ændret 2026-12-25 (projektejeren):** læserne ser kun kilden, når den er valgt på kildelisten. Redaktørens egen kildetekst er en arbejdsnote og
+> vises aldrig for læserne; uden registreret kilde står mærket »Redaktionens oplysning« alene. Det går forud for teksten herunder, også for
+> »Kilde ikke registreret«, »Kilden kunne ikke hentes«, gennemsynet af kildetekster og »Kilden kan ses af læserne«. Se `docs/decisions.md` (2026-12-24, etape 2c).
+
 Ændrer beslutningen fra 12/11 om, at redaktionens valg kun ses i navnet øverst og uden markering.
 
 ```

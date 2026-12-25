@@ -4,7 +4,7 @@
 //
 //   node start.mjs maal.ts --sammenlign <datafil> --foer <mappe med gammel packages/core> --ud <mappe uden for repo'et>
 //
-// Skriver liste.html (bærer navne og kildetekster) og antal.txt (kun antal, det eneste skærmen må vise). Exit 1, hvis et
+// Skriver liste.html (bærer navne og værdier) og antal.txt (kun antal, det eneste skærmen må vise). Exit 1, hvis et
 // navn er ændret, en linje er forsvundet, et kildeopslag mangler svar, eller intet er målt.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -51,7 +51,7 @@ function grundtekst(l: Linje, foedtISlaegten: boolean): string[] {
   ];
 }
 const maerket = (l: Linje) => ny.redaktionensMaerke(l.erRedaktionens ?? []);
-const underTekst = (o: ny.RedaktionensOplysning) => `${ny.redaktionensTekst(o)}. ${kildeTekst(o.kilder)}`;
+const underTekst = (o: ny.RedaktionensOplysning) => [ny.redaktionensTekst(o), ...(o.kilder.length ? [kildeTekst(o.kilder)] : [])].join('. ');
 const heleLinjen = (l: Linje, foedt: boolean): string[] => [
   ...grundtekst(l, foedt), ...(l.erRedaktionens ? [kildeTekst(maerket(l))] : []), ...(l.redaktionens ?? []).map(underTekst)];
 
@@ -141,7 +141,7 @@ export function sammenlign(foer: UdgaveFaktaVisning, efter: UdgaveFaktaVisning, 
 
 // ---- én person ----
 
-// Siden før grenen: kildeteksten blev kun hentet til valgte påstande, og ingen vidste, hvem der havde skrevet dem.
+// Siden før grenen: redaktørens note blev kun hentet til valgte påstande, og ingen vidste, hvem der havde skrevet dem.
 export function somFoer(input: UdgaveFaktaInput): UdgaveFaktaInput {
   const { egneUdenKilde: _e, kildeopslagFejlet: _k, ...rest } = input;
   const valgte = new Set(input.rows.filter((r) => r.chosen === true).map((r) => String(r.assertion_id)));
@@ -225,16 +225,17 @@ const HJAELP: Record<Slags, string> = {
   byttet: 'Se dem alle igennem. Står bogens ord stadig øverst, og passer den nye tekst?',
   ny_linje: 'Oplysningen kunne ikke ses før, eller kun i en anden udgave.',
   under_linje: 'Bogens ord er uændrede. Redaktionens oplysning er kommet til under dem.',
-  nyt_maerke: 'Teksten er den samme som før. Det nye er mærket og kilden.',
-  andet: 'Her er noget andet på linjen ændret. En kilde, der står her, er ny for læserne; læs den igennem.',
+  nyt_maerke: 'Teksten er den samme som før. Det nye er mærket og en registreret kilde, hvis der er en.',
+  andet: 'Her er noget andet på linjen ændret. En kilde, der står her, er ny for læserne.',
 };
 const GRUPPE_FRA = 5; // så mange ens kilder i samme type samles, og rækkerne kan foldes ud
 
+const INGEN = '<i>ingen registreret</i>';
 function tabel(raekker: Raekke[], medKilde: boolean): string {
   const celle = (l: string[]) => `<td>${l.map(esc).join('<br>') || '<i>intet</i>'}</td>`;
   return `<table><tr><th>Person</th><th>Før</th><th>Efter</th>${medKilde ? '<th>Kilde</th>' : ''}<th>Ses i</th></tr>\n${raekker.map((r) =>
     `<tr><td><a href="https://danmarks-adels-aarbog.vercel.app/person/${encodeURIComponent(r.person)}" target="_blank" rel="noreferrer">${esc(r.navn)}</a></td>`
-    + `${celle(r.foer)}${celle(r.efter)}${medKilde ? `<td>${esc(r.kilde)}</td>` : ''}<td>${esc(r.udgaver.join(', '))}</td></tr>`).join('\n')}</table>`;
+    + `${celle(r.foer)}${celle(r.efter)}${medKilde ? `<td>${esc(r.kilde) || INGEN}</td>` : ''}<td>${esc(r.udgaver.join(', '))}</td></tr>`).join('\n')}</table>`;
 }
 
 export function html(r: Resultat): string {
@@ -249,13 +250,13 @@ export function html(r: Resultat): string {
     const store = saml ? [...grupper.values()].filter((g) => g.length >= GRUPPE_FRA).sort((a, b) => b.length - a.length) : [];
     const enkelte = af.filter((x) => !store.some((g) => g.includes(x)));
     return [`<h2>${esc(SLAGS[s])}: ${af.length}</h2><p>${HJAELP[s]}</p>`,
-      ...store.map((g) => `<details><summary><b>${esc(ny.faktaTypeNavn(g[0].faktatype))}, ${g.length} rækker med samme kilde:</b> ${esc(g[0].kilde)}</summary>${tabel(g, false)}</details>`),
+      ...store.map((g) => `<details><summary><b>${esc(ny.faktaTypeNavn(g[0].faktatype))}, ${g.length} rækker ${g[0].kilde ? `med samme kilde:</b> ${esc(g[0].kilde)}` : 'uden registreret kilde</b>'}</summary>${tabel(g, false)}</details>`),
       ...(enkelte.length ? [tabel(enkelte, true)] : [])];
   });
   return `<!doctype html><html lang="da"><meta charset="utf-8"><title>Redaktionens oplysninger på personsiderne</title>
 <style>body{font:16px/1.45 system-ui;margin:2em;max-width:1300px}table{border-collapse:collapse;margin:.6em 0 1.4em}td,th{padding:.5em .9em;text-align:left;vertical-align:top;border-bottom:1px solid #ddd}summary{cursor:pointer;padding:.5em 0}.fejl{color:#a00;font-weight:600}</style>
 <h1>Redaktionens oplysninger på personsiderne</h1>
-<p><b>Må ikke deles.</b> Listen har navne og kildetekster.</p>
+<p><b>Må ikke deles.</b> Listen har navne og oplysninger om personerne.</p>
 <p>Den viser, hvad læserne vil se anderledes, når ændringen er lagt på hjemmesiden. »Før« er siden i dag, og »Efter« er den nye.
 Et klik på navnet åbner personens side, som den er i dag.</p>
 <p>${r.personer} personer er sammenlignet. ${r.maerkede.length} af redaktionens oplysninger får et mærke. En oplysning kan stå på flere rækker, når

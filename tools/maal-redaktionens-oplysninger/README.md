@@ -1,9 +1,10 @@
 # Hvilke personsider ændrer etape 2c? (#552)
 
-Fra etape 2c ser læserne redaktionens oplysninger med mærket »Redaktionens oplysning« og en kilde. Denne kommando viser, hvilke sider det
+Fra etape 2c ser læserne redaktionens oplysninger med mærket »Redaktionens oplysning«. Kilden ses kun, når den er valgt på
+kildelisten; redaktørens noter vises ikke, heller ikke i listen her. Denne kommando viser, hvilke sider det
 rammer, før det lægges på hjemmesiden. Den sammenligner siderne, som de er nu, med de nye.
 
-**Kun projektejeren kører kommandoen og læser listen.** Listen har navne og kildetekster. Indsæt den ikke i en chat, og læg den ikke i repoet.
+**Kun projektejeren kører kommandoen og læser listen.** Listen har navne og oplysninger om personerne. Indsæt den ikke i en chat, og læg den ikke i repoet.
 Tallene på skærmen må gerne deles.
 
 ```sh
@@ -19,10 +20,8 @@ hjemmesiden også kan se. Den tager nogle minutter. Til sidst står antallene og
 2. **»Linjen viser noget andet end før«** står øverst i listen. Læs dem alle: står bogens ord stadig øverst, og passer teksten?
 3. **Ens kilder** er samlet, så de kan læses på én gang. Tryk på linjen for at se personerne. Se især på titlerne: er mærket en hjælp for
    læseren eller støj?
-4. **Kilderne:** nævner en af dem nulevende eller andet, der ikke skal være offentligt, så ret den først
-   (se `tools/redaktion-kildetekster/README.md`).
-
-5. **»Noter, sted eller andre udsagn er ændret«:** kilderne dér er nye for læserne og skal også læses.
+4. **Kilderne** er dem fra kildelisten. »ingen registreret« betyder, at læserne kun ser mærket.
+5. **»Noter, sted eller andre udsagn er ændret«:** en kilde, der står dér, er ny for læserne.
 6. **Datoer med »s.å.«** vises nu, som redaktionen har skrevet dem. Ser du en, så skriv hele datoen i Redaktionen.
 
 Begynder en linje med »FEJL« eller »STOP«, så send kun den linje videre. Selve fejlen kan stå i
