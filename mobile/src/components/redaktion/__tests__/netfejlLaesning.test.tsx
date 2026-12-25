@@ -35,7 +35,7 @@ test('login', async () => {
 });
 
 test('sletning: forhåndsvisningen hentes', async () => {
-  await render(<SletBekraeftSheet personId="900001" onClose={jest.fn()} onDeleted={jest.fn()} />);
+  await render(<SletBekraeftSheet personId="900001" onClose={jest.fn()} onDeleted={jest.fn()} onUafklaret={jest.fn()} />);
   expect(await screen.findByText(LAES)).toBeTruthy();
 });
 
