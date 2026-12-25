@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-25 — En fejl ét sted fjerner ikke længere hele redaktionen eller appen (#860 R39-11)
+
+Fejlede ét panel, forsvandt hele webredaktionen eller hele telefonappen, også tekst, der ikke var gemt. Nu står der en besked med »Prøv igen« dér, hvor
+fejlen er, og resten virker videre: hvert panel og vindue i webredaktionen, hver af læsernes sider på hjemmesiden, hver skærm på telefonen og hvert
+afsnit på redaktionens personskærm. Et vindue, der selv gemmer, tilbyder ikke »Prøv igen«, så
+intet gemmes to gange. Telefonen viser ikke længere den engelske fejltekst.
+
 ## 2026-12-25 — Telefonens redaktion beholder ugemt tekst, når data hentes igen (#860 R39-13)
 
 Tilføjede redaktøren fx en ejer til et gods, hentede appen alt igen og fjernede imens de åbne skærme. En biografi, der ikke var gemt, forsvandt. Nu
