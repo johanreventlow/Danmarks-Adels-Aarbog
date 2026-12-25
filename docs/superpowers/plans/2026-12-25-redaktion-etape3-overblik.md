@@ -240,7 +240,7 @@ Personlisten får mærket »Forældre ikke afgjort« af de samme rækker, hentet
 - Modify: `schema.sql`, `db-migrations.sql` (blok `redaktion-etape3` sidst i filen; ACL-listen), `db-rls.sql` (`red_*`-listen), `db-verify.sql` (`$public_red_acl_verify$` og enheden `redaktion-etape3`), `.github/workflows/ci.yml`
 - Create: `tests/sql/test-redaktion-seneste.sql`
 
-**Den første** har kontrakten i designets afsnit 6. Den er prøvet på en lokal testbase med 402 handlinger: hver handling kom med præcis én gang, gæst og bruger uden rolle blev afvist.
+**Den første** har kontrakten i designets afsnit 6. Den er prøvet på en lokal testbase med 402 handlinger: hver handling kom med præcis én gang, en gæst og et kald uden bruger blev afvist. Et medlem uden redaktørrolle er ikke prøvet endnu.
 
 ```sql
 CREATE OR REPLACE FUNCTION public.red_seneste_aendringer(p_foer_id bigint DEFAULT NULL, p_limit integer DEFAULT 20, p_noegle uuid DEFAULT NULL)
