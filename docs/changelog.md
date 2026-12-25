@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25 — Telefonens redaktion beholder ugemt tekst, når data hentes igen (#860 R39-13)
+
+Tilføjede redaktøren fx en ejer til et gods, hentede appen alt igen og fjernede imens de åbne skærme. En biografi, der ikke var gemt, forsvandt. Nu
+bliver skærmene stående med de hidtidige data. Fejler hentningen, kommer der en besked med »Prøv igen«. Fejler den allerførste hentning, har
+personen, listerne og oversigten nu også en »Prøv igen«-knap; før var de låst, til appen blev genstartet.
+
 ## 2026-12-25 — »Privat« i telefonens redaktion viser det, der er gemt (#860 R39-14)
 
 Fortrød redaktøren i bekræftelsen, blev kontakten stående på »privat«, selv om intet var gemt. Efter et rigtigt gem eller en fortrydelse i Historik
