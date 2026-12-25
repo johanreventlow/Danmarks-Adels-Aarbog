@@ -5,7 +5,7 @@
 // men struktur er ren React (ikke prototypens DCLogic).
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, saetNavigationsvagt, usePath } from './router';
-import { forladSikkert as forladUgemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt, svarUgemt } from './data/ugemt';
+import { forladSikkert as forladUgemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
 import { Link } from './Link';
 import { personPath, redaktionPersonPath, redaktionSamletPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
@@ -2333,7 +2333,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           </>
         )}
       </div>
-      <PanelGraense navn="Skift sted" noegle={skiftSted} skriver onLuk={() => setSkiftSted(null)} tegn={() => skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
+      <PanelGraense navn="Skift sted" noegle={skiftSted?.pid === recordId ? skiftSted : null} skriver onLuk={() => setSkiftSted(null)} tegn={() => skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
         factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
         send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
         onLuk={() => setSkiftSted(null)} />} />
@@ -2366,11 +2366,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       <PanelGraense navn="Billedvælgeren" noegle={mediaPickerOpen} onLuk={() => setMediaPickerOpen(false)} tegn={renderMediaPicker} />
       <PanelGraense navn="Tilknyt billede" noegle={mediaTilknytPicker} onLuk={() => { setMediaTilknytPicker(null); setMediaTilknytQuery(''); }} tegn={renderMediaTilknytPicker} />
       <PanelGraense navn="Vælg billede" noegle={vaelgEksisterende} onLuk={() => { setVaelgEksisterende(null); setVaelgEksisterendeQuery(''); }} tegn={renderVaelgEksisterendeMedie} />
-      <PanelGraense navn="Billedet" noegle={mediaDetalje} onLuk={() => setMediaDetalje(null)} tegn={renderMediaDetalje} />
+      <PanelGraense navn="Billedet" noegle={mediaDetalje} skriver onLuk={() => setMediaDetalje(null)} tegn={renderMediaDetalje} />
       <PanelGraense navn="Billedet findes allerede" noegle={mediaDedup} onLuk={() => setMediaDedup(null)} tegn={renderMediaDedupDialog} />
       {bekraeftDialog}
       {fortrydDialog}
-      <PanelGraense navn="Ugemte ændringer" onLuk={() => svarUgemt(false)}><UgemtDialog /></PanelGraense>
+      <UgemtDialog />
     </div>
   );
 

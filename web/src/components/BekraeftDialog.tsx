@@ -138,7 +138,7 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
   // En dialog åbnet under en anden nøgle vises aldrig (før effekten har nået at lukke den).
   const synlig = aaben && aaben.noegle === noegle ? aaben.valg : null;
   const dialog = synlig ? (
-    <PanelGraense navn={synlig.titel} onLuk={nulstil}>
+    <PanelGraense navn={synlig.titel} noegle={synlig} skriver={korer} onLuk={nulstil}>
       <Dialog titel={synlig.titel} onLuk={luk} startFokus={annullerRef} oeverst
         beskrevetAf={`${tekstId} ${fortrydId}`}>
         <div ref={indholdRef} tabIndex={-1} style={{ outline: 'none' }}>

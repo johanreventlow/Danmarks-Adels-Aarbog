@@ -319,11 +319,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   if (redaktionStatus === 'error') return <CenterMsg title="Person" onProevIgen={() => { void loadRedaktionModel(); }}>Kunne ikke hente redaktion-data.</CenterMsg>;
   if (!person) return <CenterMsg title="Person" onProevIgen={() => { void genindlaesRedaktion(); }}>Personen blev ikke fundet.</CenterMsg>;
 
-  // Kun efter en fejl i et ark: hvilket det var, vides ikke, så alle lukkes. De to, der gemmer, har hver sin grænse.
+  // Kun efter en fejl i et ark: hvilket det var, vides ikke, så alle lukkes. De, der selv gemmer, har hver sin grænse.
   const lukArk = () => {
     setPickerType(null); setSkiftSted(null); setPartnerPicker(false); setUnionScratch(null); setBarnPickerFam(null);
     setBarnScratch(null); setFlytBarnScratch(null); setSsPicker(false); setSsScratch(null); setMediaDetalje(null);
-    setUploadSheetOpen(false); setVaelgEksisterendeOpen(false); setStoryEditor(null);
+    setVaelgEksisterendeOpen(false); setStoryEditor(null);
   };
   const datoeFor = (pid: string) => ({ foedsel: redaktionModel?.byId?.[pid]?.born ?? null, doed: redaktionModel?.byId?.[pid]?.died ?? null });
 
@@ -835,17 +835,6 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           onGenopret={() => { setPending({ art: 'genopretMedia', subjektType: 'person', subjektId: id!, mediaId: mediaDetalje.id }); setMediaDetalje(null); }}
         />
       ) : null}
-      {uploadSheetOpen ? (
-        <MediaUploadSheet
-          target={{ afbildetPersonId: id! }}
-          onClose={() => setUploadSheetOpen(false)}
-          onApplied={refreshMedia}
-          onGem={(payload) => {
-            setPending({ art: 'uploadMedia', subjektType: 'person', subjektId: id!, payload });
-            setUploadSheetOpen(false);
-          }}
-        />
-      ) : null}
       {vaelgEksisterendeOpen ? (
         <VaelgEksisterendeMedieSheet maalType="person" maalId={id!} harAllerede={media.map((m) => m.id)}
           onClose={() => setVaelgEksisterendeOpen(false)}
@@ -892,6 +881,19 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           }} />
       ) : null}
       </>)} />
+      <SektionGraense navn="Upload" skriver onLuk={() => setUploadSheetOpen(false)}>
+        {uploadSheetOpen ? (
+          <MediaUploadSheet
+            target={{ afbildetPersonId: id! }}
+            onClose={() => setUploadSheetOpen(false)}
+            onApplied={refreshMedia}
+            onGem={(payload) => {
+              setPending({ art: 'uploadMedia', subjektType: 'person', subjektId: id!, payload });
+              setUploadSheetOpen(false);
+            }}
+          />
+        ) : null}
+      </SektionGraense>
       <SektionGraense navn="Gem ændringen" skriver onLuk={() => setPending(null)}>
       <SkrivePreviewSheet
         change={pending}

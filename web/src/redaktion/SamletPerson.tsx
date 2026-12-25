@@ -327,7 +327,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
         {/* Mens der rettes, følger formularen og bogens ord med ned ad siden. Uden formular er ordene gitterets egen spalte. */}
         {panelAabent ? (
           <div style={panelVedSiden ? { position: 'sticky', top: 0, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto' } : undefined}>
-            <PanelGraense navn="Formularen" noegle={aabent?.nr}>
+            <PanelGraense navn="Formularen" noegle={aabent?.nr} skriver onLuk={() => setAabent(null)}>
             {ret && retLinje && <HvadErGalt key={ret.nr} {...sideProps} navn={ret.navn} linje={retLinje} />}
             {tilfoejer && <Tilfoej key={aabent.nr} {...sideProps} felter={felter} />}
             {retForhold?.slags === 'retEmbede' && forholdRaekker.length > 0 && <RetEmbede key={retForhold.nr} {...sideProps} raekker={forholdRaekker} navn={retForhold.navn} synlige={synlige} />}

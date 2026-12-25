@@ -4,8 +4,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
 import { navigate } from '../../router';
+import { forladSikkert, useUgemt } from '../../data/ugemt';
+import { useBekraeft } from '../BekraeftDialog';
 import { PanelGraense } from '../PanelGraense';
 import { hentSide, lavSide } from '../Side';
+import { UgemtDialog } from '../UgemtDialog';
 
 let i: { fejler: boolean };
 const panel = () => { if (i.fejler) throw new Error('eksempelfejl'); return <p>panelet</p>; };
@@ -102,9 +105,43 @@ describe('PanelGraense (#860 R39-11)', () => {
     const ramme = kode.slice(fra, kode.indexOf('// ---- Top bar ----', fra));
     expect(ramme.length).toBeGreaterThan(2000);
     expect(ramme.match(/render[A-Z]\w*\(/g) ?? []).toEqual([]);
-    // Alt i rammens yderste lag er lagt i en grænse; de to bekræftelser har den i useBekraeft.
+    // Alt i rammens yderste lag er lagt i en grænse; bekræftelserne og UgemtDialog har den selv.
     const yderst = ramme.match(/^ {6}[{<][^/\s][^\n]*/gm) ?? [];
-    expect(yderst.filter((l) => !/^ {6}(<PanelGraense |<div |\{dryRun && \($|\{(bekraeft|fortryd)Dialog\}$)/.test(l))).toEqual([]);
+    expect(yderst.filter((l) => !/^ {6}(<PanelGraense |<div |\{dryRun && \($|\{(bekraeft|fortryd)Dialog\}$|<UgemtDialog \/>$)/.test(l))).toEqual([]);
+    const afsnit = ['Forældre', 'Kerne-fakta', 'Hændelser', 'Minihistorier', 'Historien', 'Familie og relationer', 'Biografien', 'Materiale'];
+    const editor = kode.slice(kode.indexOf('function renderPersonEditor('));
+    expect(afsnit.filter((navn) => !editor.includes(`<PanelGraense navn="${navn}" noegle={p.id}`))).toEqual([]);
     expect((ramme.match(/tegn=\{/g) ?? []).length).toBeGreaterThanOrEqual(14);
+  });
+
+  it('et nyt spørgsmål vises, selv om det forrige fejlede', () => {
+    const Side = () => {
+      const { spoerg, dialog } = useBekraeft('n');
+      const aabn = (titel: string) => spoerg({ titel, tekst: panelElement, knap: 'Ja', fortrydelse: '', udfoer: () => new Promise(() => undefined) });
+      return <><button onClick={() => aabn('A')}>A</button><button onClick={() => aabn('B')}>B</button>{dialog}</>;
+    };
+    const Panel = panel;
+    const panelElement = <Panel />;
+    render(<Side />);
+    fireEvent.click(screen.getByRole('button', { name: 'A' }));
+    expect(screen.getByRole('alert').textContent).toContain('»A« kunne ikke vises');
+    i.fejler = false;
+    fireEvent.click(screen.getByRole('button', { name: 'B' }));
+    expect(screen.getByText('panelet')).toBeTruthy();
+  });
+
+  it('fejler spørgsmålet om ugemt tekst, spørges der stadig ved næste sideskift', () => {
+    let navn: unknown = {}; // kan ikke vises
+    const Formular = () => { useUgemt({ noegle: 'f', navn: navn as string, aendret: true, nulstil: () => undefined }); return null; };
+    const { rerender } = render(<><Formular /><UgemtDialog /></>);
+    const foerste = vi.fn(); act(() => forladSikkert(foerste));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    navn = 'Biografien';
+    rerender(<><Formular /><UgemtDialog /></>);
+    fireEvent.click(screen.getByText('Luk'));
+    const anden = vi.fn(); act(() => forladSikkert(anden));
+    expect(screen.getByText('Biografien')).toBeTruthy();
+    expect(foerste).not.toHaveBeenCalled();
+    expect(anden).not.toHaveBeenCalled();
   });
 });
