@@ -464,7 +464,8 @@ BEGIN
      OR p_tekst ~ '[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.]|[Ii]kke sikk|[Ff]orkert|[Ff]ejl)'   -- tvivl hvor som helst i teksten, også i en parentes
      OR (SELECT count(*) FROM regexp_matches(v,'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:f[.]|[Ff]ødt)','g'))<>1 THEN RETURN NULL; END IF;
   v_aar:=private.sikkert_aar(v_dele[1]);
-  RETURN CASE WHEN v_aar<2000 THEN v_aar::text END;
+  -- Også i en parentes: »f. 1896; (født 1926)«. Et fødselsår, der kan være en nulevendes, gør det læste usikkert (samme år som FOEDT_GRAENSE i Python).
+  RETURN CASE WHEN v_aar<2000 AND NOT private.foedt_efter(p_tekst,1906) THEN v_aar::text END;
 END $$;
 REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),private.aegtefaelle_foedselsaar(text),
   private.vielse_nummer_klassisk(text,text),private.sikkert_aar(text),private.uden_klammer(text),private.tvivl_i_parentes(text),private.i_aaben_parentes(text),private.vielse_aar_klassisk(text),
