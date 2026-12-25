@@ -46,6 +46,9 @@ describe('personens slægter', () => {
     expect(slaegtOgLinje(model, 'a', 'Den unge linje', [R])).toBe('Den unge linje');
     expect(slaegtOgLinje(model, 'a', 'Den unge linje', ALLE)).toBe('Ask · Den unge linje');
     expect(slaegtOgLinje(model, 'a', 'Ask', ALLE)).toBe('Ask');
+    expect(slaegtOgLinje(model, 'a', 'Ask til Skov', ALLE)).toBe('Ask til Skov'); // linjen siger allerede slægten
+    expect(slaegtOgLinje(model, 'a', 'Askholm', ALLE)).toBe('Ask · Askholm');
+    expect(slaegtOgLinje(model, 'ra', 'Ask til Skov', ALLE)).toBe('Ask, Reventlow · Ask til Skov'); // født i to: begge nævnes
     expect(slaegtOgLinje(model, 'fri', null, ALLE)).toBeNull();
   });
 });

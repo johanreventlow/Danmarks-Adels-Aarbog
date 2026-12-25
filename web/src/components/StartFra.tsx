@@ -3,7 +3,8 @@
 // fokuserer søgefeltet), så der kun findes én måde at søge på. data-overlay: Følgesvends Esc-lytter lader panelet lukke
 // sig selv uden også at lukke detaljepanelet.
 import { useEffect, useRef, useState } from 'react';
-import { linjernesStamfaedre, linjernesYngste, sammeSlaegtsnavn, slaegtensStamfader, slaegtIdAfNoegle, synligeSenestSet } from '@daa/core';
+import { linjernesStamfaedre, linjernesYngste, slaegtensStamfader, slaegtIdAfNoegle, synligeSenestSet } from '@daa/core';
+import { medSlaegt } from '../data/slaegter';
 import { useSlaegter } from '../data/useSlaegter';
 import type { Model } from '../data/types';
 import { radius, shadow } from '@daa/theme';
@@ -41,7 +42,7 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
   const linjer = faedre.map((f) => {
     const y = yngste[f.noegle];
     const slaegt = flere ? slaegter[plads(f.noegle)]?.navn : null;
-    return { linje: slaegt && !sammeSlaegtsnavn(slaegt, f.linje) ? `${slaegt} · ${f.linje}` : f.linje, valg: [
+    return { linje: (slaegt && medSlaegt([slaegt], f.linje)) || f.linje, valg: [
       { id: f.id, etiket: '▲ Stamfader', under: navn(f.id) },
       ...(y && y !== f.id ? [{ id: y, etiket: '▼ Yngste', under: `${navn(y)}${aarTekst(y)}` }] : []),
     ] };

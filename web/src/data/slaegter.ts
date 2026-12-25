@@ -53,11 +53,18 @@ export function traeSlug(model: Model | FamilieModel | null, id: string, slaegte
   return under.length === 1 ? slaegter.find((s) => s.id === under[0])?.slug ?? null : null;
 }
 
-/** Slægt og linje under et navn, når der er flere slægter at skelne. En linje, der hedder som slægten, nævnes ikke to gange. */
+/** »Ask · Den unge linje«. En linje, hvis navn er eller begynder med slægtens, siger den allerede: »Ask til Skov« og ikke »Ask · Ask til Skov«. */
+export function medSlaegt(slaegter: readonly string[], linje: string | null): string | null {
+  if (!linje) return slaegter.join(', ') || null;
+  if (slaegter.some((n) => sammeSlaegtsnavn(n, linje))) return slaegter.join(', ');
+  if (slaegter.length === 1 && linje.startsWith(`${slaegter[0]} `)) return linje;
+  return [slaegter.join(', '), linje].filter(Boolean).join(' · ');
+}
+
+/** Slægt og linje under et navn, når der er flere slægter at skelne. */
 export function slaegtOgLinje(model: FamilieModel | null, id: string, linje: string | null, slaegter: readonly Slaegt[]): string | null {
   if (!model || slaegter.length <= 1) return linje;
-  const navne = personSlaegter(model, id, slaegter).map((s) => s.navn);
-  return [navne.join(', '), linje && navne.some((n) => sammeSlaegtsnavn(n, linje)) ? null : linje].filter(Boolean).join(' · ') || null;
+  return medSlaegt(personSlaegter(model, id, slaegter).map((s) => s.navn), linje);
 }
 
 /** De slægter, en besiddelse hører til gennem sine ejere. Uden kobling til nogen slægt står den hos standardslægten. */
