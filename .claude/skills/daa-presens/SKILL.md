@@ -6,7 +6,7 @@ description: >-
   Brug ALTID når brugeren vil udtrække/parse/importere en præsensliste,
   nulevende-medlemsliste, "presens", eller en almindelig årbogs-families-
   opslag (modsat den store stamtavle — brug /daa-extract til stamtavler).
-  Pipeline: to Claude-læsninger af sider på allowlisten i `ocr_forbered.py`
+  Pipeline: én Claude-læsning af sider på allowlisten i `ocr_forbered.py`
   (listen handler om nulevende, invariant 8), deterministisk parser, kobling og
   sammenligning med stamtavlen og eksport uden bopæl. Import til databasen
   kræver en ændret importvej og er ikke mulig endnu.
@@ -38,8 +38,10 @@ push til dets `main` efter hvert trin. Import til databasen sker kun fra projekt
 Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. Resultat og mangelliste:
 `docs/evidensbaseret-genimport/praesenslister-forundersoegelse/README.md`.
 
-1. `ocr_forbered.py` (daa-extract) laver sidebilleder af siderne på allowlisten. To Claude-læsere læser hver for sig efter
-   `ocr_laesning_brief.md` og `references/laesning-tillaeg.md`; uenighed og `⟨?…⟩` afgøres på scanningen → `verificeret.txt`.
+1. `ocr_forbered.py` (daa-extract) laver sidebilleder af siderne på allowlisten. Én Claude-læser (Opus) læser dem efter
+   `ocr_laesning_brief.md` og `references/laesning-tillaeg.md` til `laesning/opus/`. `presens_tekstlag.py <liste> --ud <liste>/kontrol` holder
+   læsningen op mod PDF'ens tekstlag; Claude ser de udpegede linjer (og `⟨?…⟩`) efter på `ark-N.png` → `verificeret.txt`. Tjek selv, at
+   afsnittets første og sidste linje er med. Skal over 30 % af linjerne ses efter, er tekstlaget for dårligt: brug to læsere (`ocr_sammenlign.py`).
 2. `presens_parser.py` deler teksten i poster med familiebånd. Bogens trykfejl og fejlplacerede poster rettes kun i
    `rettelser.json`, hver med en grund. Den skal ende med 0 ulæste linjer og 0 afvigelser.
 3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.

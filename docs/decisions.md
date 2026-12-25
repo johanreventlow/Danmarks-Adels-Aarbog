@@ -2,6 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
+
+> Projektejeren spurgte, hvorfor siderne blev læst to gange, og sagde ja til at skifte, hvis metoden bestod en prøve.
+
+- **Afløser** kravet om to læsere for præsenslister og dødslister. Stamtavler er ikke omfattet: de er ikke prøvet, og deres tekstlag er dårligere belyst.
+- **Hvorfor:** i 1.217 linjer (Reventlow og Bardenfleth) førte den anden læsning ikke til én rettelse af bogstaver eller tal i Opus' læsning.
+- **Prøven** på de samme sider: `presens_tekstlag.py` udpeger 17 % af linjerne. Af kunstige fejl fanger den 7.160 af 7.161 ændrede cifre, 99,2 % af
+  ændrede bogstaver, 96,3 % af tabte ord, alle 166 tabte dødskors og alle 64 oversprungne linjer. Den fanger også begge de bogstavfejl, Sonnet lavede.
+- **Det ser den ikke:** skilletegn, kursiv og en linje, der mangler yderst i afsnittet. Parseren stopper, når kursiv og dødsdato ikke passer sammen.
+  Læser både Claude og tekstlaget forkert på samme måde, opdages det heller ikke.
+- **Uændret:** det uafhængige syn på familiebåndene (trin 3 i `/daa-presens`).
+
 ## BESLUTTET: alle præsenslister og dødslister i de seks årbøger 1997-99 til 2012-14 er frigivet til Claude (#630, 2026-12-25)
 
 - **Afløser** kravet nedenfor om at tilføje hver slægt for sig. Projektejeren godkendte først Bardenfleths 13 sider og derefter alle slægter på én gang.
