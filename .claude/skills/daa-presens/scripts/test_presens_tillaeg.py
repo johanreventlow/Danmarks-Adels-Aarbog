@@ -160,6 +160,14 @@ def test_laeg_til_bygger_videre_uden_at_aendre_sit_input():
         pb.laeg_til(c, _plan([{"udfald": "kendt", "id": "S#I-1", "noegler": ["L1#anton"], "levende": None}]), n, i)
 
 
+def test_doedstegn_uden_dato_huskes_til_den_naeste_liste():
+    b = basis(person("anton"))
+    n = ps.noder_af_liste(liste(post("anton", afdoed=True)))
+    i = ident(ps.noder_af_stamtavle(stamtavle(person("anton")), "S"), n)
+    c = pb.laeg_til(b, _plan([{"udfald": "kendt", "id": "S#I-1", "noegler": ["L1#anton"], "levende": None, "doedsfald": True}]), n, i)
+    assert c["personer"][0]["doed"] is True
+
+
 def test_ukendt_id_i_en_familie_stopper():
     b = basis(person("anton"))
     b["familier"].append({"id": "x", "partnere": ["S#I-9"], "boern": [], "boern_uvist": []})

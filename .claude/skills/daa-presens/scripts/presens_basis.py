@@ -123,7 +123,7 @@ def laeg_til(basis: dict, plan: dict, noder: list[dict], identitet: dict[str, in
         q["noder"] += egne
         if "titler" in q:
             _foej(q["titler"], *[n["titel"] for n in egne])
-            q["doed"] = q["doed"] or any(_doed(n) for n in egne) or r["levende"] is False
+            q["doed"] = q["doed"] or any(_doed(n) for n in egne) or r["levende"] is False or r.get("doedsfald", False)
     familie = {f["id"]: f for f in ny["familier"]}
     for f in plan["familier"]:
         if f["udfald"] == "opret":
