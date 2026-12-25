@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
+
+Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person, efter en fortrydelse og
+efter en sletning, også når svaret på et gem går tabt.
+Det gælder også »Til gennemsyn« på forsiden og navnene i sletteboksen. Tekst, der ikke er gemt, bliver stående imens. Kan data ikke hentes, siger appen det og tilbyder »Prøv igen«.
+
 ## 2026-12-25 — Tre huller i redaktionen lukket (etape 2e, #552)
 
 Intet er ændret i databasen. Læsere mærker intet.
