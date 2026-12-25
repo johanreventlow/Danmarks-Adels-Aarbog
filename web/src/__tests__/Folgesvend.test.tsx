@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
+import { glemBrugeren } from '../test/kredsSvar';
 
 const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(),
@@ -294,6 +295,7 @@ test('ukendt person siger det neutralt, ikke træet', async () => {
 
 test('kan slægtslisten ikke hentes, kan menuen stadig åbnes, prøves igen og lukkes med Esc', async () => {
   tabelfejl.navn = 'slaegt';
+  glemBrugeren();
   try {
     window.history.replaceState({}, '', '/slaegt/reventlow');
     render(<Folgesvend />);
