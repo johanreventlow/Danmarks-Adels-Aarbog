@@ -9,7 +9,7 @@
 | Led i værdikæden | Visning for læseren (L4, trin S13 i [7b-spec'en](2026-12-01-7b-samlet-importvej-design.md) §6.3) |
 | Leverancetype | Generel: næste slægt (Bardenfleth, Ahlefeldt) skal ikke kræve ny kode |
 | Værdi | Læseren ser fire slægter i stedet for én slægt med fremmede linjer; redaktøren kan gennemse før udgivelse |
-| Færdigbevis | Appen viser hver slægt for sig og er prøvet i de tre tilstande i afsnit 7 |
+| Færdigbevis | L4's: »appen i prod viser hver slægt for sig og er prøvet mod en kopi i tre tilstande«. Testene i afsnit 7 bruger opdigtede data; prøven mod en kopi laves i 7b-sessionen |
 | Erstatter | Den faste slægtsliste i `nav.ts` og `slaegter.ts` samt »slægt nr. 1« i Redaktionen |
 | Review-budget | Én runde på spec'en (Opus) og én pr. PR |
 
@@ -22,7 +22,7 @@ en liste i koden med kun Reventlow og viser alle linjer, de får, under den. Læ
 skjult. Projektejeren ser det, fordi en redaktør også får skjulte personer. Udgives slægterne nu, ser alle det.
 
 Løsningen: slægterne læses fra databasen, og hver side viser kun sin egen slægts linjer og personer. Der skal **ingen
-databaseændring** til og **ingen ekstra kald** på de nuværende sider.
+databaseændring** til og **ingen ekstra kald før første visning** på de nuværende sider.
 
 **Rettelse til opgaven: læsere skal se `active` og `historical`, ikke kun `active`.** Udgivelsen sætter de tre slægter til
 `historical` (uddød), ikke `active` (`schema.sql:36593`; 7b-spec'en S0). En regel om »kun active« ville holde dem skjult, også
@@ -162,7 +162,10 @@ registreret. Ordlyden findes allerede i mobilens stamtræ (`mobile/src/component
 | Intet portræt i Aarbogen. | Intet portræt registreret endnu. | `web/src/components/PersonSide.tsx:471` |
 
 Teksten om ejernes rækkefølge (`EstatesView.tsx:157`, mobil `besiddelse/[id].tsx:134`) ændres fra »slægtens medlemmer, som Aarbogen
-nævner som ejere« til »de personer, der er registreret som ejere«. **Uændret:** »Forældrene kendes ikke ifølge bogen« (`fokusTrae.ts:88`),
+nævner som ejere« til »de personer, der er registreret som ejere«. »Findes ikke i Aarbogen« og »hedder … i Aarbogen« (`web/src/Folgesvend.tsx:1086`,
+`web/src/components/SlaegterMenu.tsx:100`, `EstatesView.tsx:47`, `mobile/src/app/besiddelse/[id].tsx:64`,
+`mobile/src/components/kort/KortSoegeresultater.tsx:42`) bliver til »findes ikke her« og »Ingen slægt/Intet her hedder …«. En skjult slægt
+står jo i bogen. **Uændret:** »Forældrene kendes ikke ifølge bogen« (`fokusTrae.ts:88`),
 for den bygger på en registreret oplysning fra bogen, og Redaktionens tekster om bogens egne ord.
 
 ### 2.2 Kan vente
@@ -193,7 +196,7 @@ på opdigtede data og aflæses af redaktøren i gennemsynet.
 3. Udgivelse (importens aktivering). Kræver projektejerens særskilte ja.
 4. Udgiv web igen med det samme, så forsidens gamle fil ryger. Kontrollér som gæst.
 5. **Eventuelt skjul:** kør importens »skjul igen«, og udgiv web igen med det samme. Slægterne forsvinder af sig selv ved næste
-   indlæsning, og gamle links siger »Slægten findes ikke«. Åbne faner og telefonens kopi følger med, når de henter igen.
+   indlæsning, og gamle links siger »Slægten findes ikke her«. Åbne faner og telefonens kopi følger med, når de henter igen.
 
 Koden skal ikke rulles tilbage ved skjul. Omvendt må web ikke rulles tilbage til før PR 1, mens slægterne er udgivet.
 
@@ -230,9 +233,9 @@ Målene i #622 og grænsen i `web/e2e/personside-kald.spec.ts` (højst 19 kald p
 | Side | Ændring i kald |
 |---|---|
 | Forside, Reventlows sider | 0: slægtskaldet flyttes fra våbenhentningen og deles med den. Siden venter ikke på det |
-| Personside | 0: slægtens id og navn ligger i svaret om personens kreds; adressen til slægtens side kommer med det samme slægtskald |
+| Personside | 0 efter kodelæsning (måles i PR 1): slægtens id og navn ligger i svaret om personens kreds; adressen til slægtens side kommer med det samme slægtskald |
 | Side uden våben | Højst ét lille kald, efter siden er vist |
-| Direkte link til en ny slægt | Venter på slægtslisten, før slægtens data hentes: én tur til databasen ekstra. Listen sendes fra startfilens første linje. Opdigtede adresser henter fortsat ingen data (#462) |
+| Direkte link til en ny slægt | Venter på slægtslisten, før slægtens data hentes: én tur til databasen ekstra. Listen sendes fra startfilens første linje. En opdigtet slægtsadresse koster ét lille kald (i dag intet), men henter fortsat ikke slægtens data (#462) |
 
 Opdelingen pr. slægt beregnes én gang pr. indlæst model. Hele registret hentes stadig på én gang; 137 personer flytter ikke meget, men Ahlefeldt gør.
 Grænsen for at hente mindre er allerede besluttet (over 4 sekunder eller cirka 5.000 personer, `docs/decisions.md`).
@@ -245,6 +248,9 @@ Grænsen for at hente mindre er allerede besluttet (over 4 sekunder eller cirka 
 | **2. Redaktion på web** | G; »Om slægten« for skjulte slægter | »følger i PR 3« | 12-15 |
 | **3. Mobil** | A-H på mobil; nyt versionsnummer til telefonens kopi | »er denne PR« | 20-25 |
 
+PR 1 er kun et tillæg i den fælles kerne: de felter, mobilen bruger i dag (fx `model.slaegtsnavn`), bliver stående til PR 3, så mobilens
+typetjek og tests er grønne. Kun mobiltests, der nævner de gamle tekster, rettes i PR 1.
+
 PR 2 og 3 bygger på PR 1 og kan laves samtidig. **Åbne PR'er:** #892 og #903 rører Redaktionen, og #892 også `public.ts` og telefonkopiens format.
 De bør merges før PR 2 og 3, og versionsnummeret er »det næste ledige«.
 
@@ -253,11 +259,13 @@ De bør merges før PR 2 og 3, og versionsnummeret er »det næste ledige«.
 1. **Tre tilstande på web og mobil:** skjult + gæst (resultatet er præcis som uden de nye slægter), skjult + redaktør (vises med mærke),
    udgivet (`historical`) + gæst (vises uden mærke). Dertil almindelig indlogget bruger og »rolle ikke kendt endnu«.
 2. **Kernen:** flere slægter på samme person, ægtefælle mellem to slægter, person uden kobling, teknisk linje (skjult, men personerne har
-   slægtsnavn og startperson), slægt nr. 10, samme linjekode i to slægter, slægtsnavne med »von«.
+   slægtsnavn og startperson), slægt nr. 10, samme linjekode i to slægter, og navne med »von«: personens eget adelsnavn vises, som det
+   er registreret; uden et sådant vises slægtens navn fra databasen, uden tilføjet »von«.
 3. **Skjul:** fra udgivet til skjult forsvinder slægten fra menu, forside, søgning og feed, også med en gammel forsidefil. Det lukker det,
    der ikke er efterprøvet i afsnit 1.
-4. **Fejl:** slægtslisten kan ikke hentes; ukendt adresse henter ingen data.
-5. **Tekster:** en test finder »angivet i bogen/Aarbogen« i læserfladen, så de ikke kommer igen.
+4. **Fejl:** slægtslisten kan ikke hentes; ukendt adresse henter ikke slægtens data.
+5. **Tekster:** en test finder »angivet i bogen/Aarbogen« i læserfladen, så de ikke kommer igen. Tests, der kræver, at den gamle tekst
+   *ikke* vises (fx `personside-kald.spec.ts`), rettes til den nye, ellers kontrollerer de intet.
 6. **Redaktion:** en udgivet slægt kan få våben; en slægt uden 1939-stamtavle giver ingen opgaver i sammenligningen.
 7. `tidligeKald.test.ts`, `personside-kald.spec.ts` og hele e2e-suiten lokalt før merge af PR 1 og 2.
 
