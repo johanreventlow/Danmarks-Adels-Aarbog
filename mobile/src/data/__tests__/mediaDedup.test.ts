@@ -153,6 +153,26 @@ describe('mediaDedup — confirm-last, dry-run og idempotent link', () => {
     expect(calls).toEqual([]);
   });
 
+  it.each([
+    ['upload', 180_000], ['rpc', 130_000],
+  ])('et %s-kald uden svar opgives, så arket ikke er låst for altid', async (slags, frist) => {
+    jest.useFakeTimers();
+    try {
+      const haenger = () => new Promise<void>(() => undefined);
+      const udfald = jest.fn();
+      const kald = executeMediaDedupResume({ dryRun: false, mediaId: '91', alreadyLinked: false, target, large, variants }, {
+        upload: slags === 'upload' ? haenger : async () => undefined,
+        rpc: slags === 'rpc' ? haenger : async () => undefined,
+        link: async () => undefined, refresh: async () => undefined,
+      }).then(udfald, (e: Error) => udfald(e.message));
+      await jest.advanceTimersByTimeAsync(frist - 1);
+      expect(udfald).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await kald;
+      expect(udfald.mock.calls[0][0]).toContain('Vi fik intet svar');
+    } finally { jest.useRealTimers(); }
+  });
+
   it('genoptager eksisterende id i rigtig rækkefølge og linker bagefter', async () => {
     const calls: unknown[] = [];
     await executeMediaDedupResume({ dryRun: false, mediaId: '91', alreadyLinked: false, target, large, variants }, {

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { godsFejlTekst } from '@daa/core';
-import { Body, Mono, Serif } from '../Typography';
+import { Body, BtnLabel, Mono, Serif } from '../Typography';
 import { Colors } from '../../theme/tokens';
+import { fetchSources } from '../../data/redaktionRead';
 import { oversaetFejl } from '../../data/redaktionWrite';
 import { TastaturRamme } from '../TastaturRamme';
 import { SheetButtons } from './SheetButtons';
@@ -27,12 +28,28 @@ export function HvervSheet({ organisation, kilder, onGem, onClose }: {
   const [gemmer, setGemmer] = useState(false);
   const [fejl, setFejl] = useState<string | null>(null);
 
+  const iGang = useRef(false); // to tryk i samme omgang ser begge gemmer = false
+
+  // Er modellen hentet uden kilder, hentes de her.
+  const [hentede, setHentede] = useState<{ id: string; titel: string; udgave: string }[] | 'fejl' | null>(null);
+  const manglerKilder = kilder.length === 0;
+  const hentKilder = useCallback(() => {
+    setHentede(null);
+    fetchSources().then(
+      (r) => setHentede(r.map((s) => ({ id: String(s.id), titel: s.titel ?? '', udgave: s.udgave ?? '' }))),
+      () => setHentede('fejl'),
+    );
+  }, []);
+  useEffect(() => { if (manglerKilder) hentKilder(); }, [manglerKilder, hentKilder]);
+  const valgmuligheder = !manglerKilder ? kilder : Array.isArray(hentede) ? hentede : [];
+
   const udenAar = periode.trim() !== '' && !/\d{3,4}/.test(periode); // som databasens krav til et nyt embede
   const mangler = [rolle.trim() === '' && 'rolle', !kilde && 'kilde', citat.trim() === '' && 'bogens ordlyd'].filter(Boolean);
   const klar = mangler.length === 0 && !udenAar;
 
   async function gem() {
-    if (!klar || !kilde) return;
+    if (!klar || !kilde || iGang.current) return;
+    iGang.current = true;
     setGemmer(true);
     setFejl(null);
     try {
@@ -40,6 +57,7 @@ export function HvervSheet({ organisation, kilder, onGem, onClose }: {
     } catch (e) {
       setFejl(oversaetFejl(e instanceof Error ? e.message : String(e)));
     } finally {
+      iGang.current = false;
       setGemmer(false);
     }
   }
@@ -68,7 +86,7 @@ export function HvervSheet({ organisation, kilder, onGem, onClose }: {
             </Pressable>
             <Mono size={9} color={Colors.goldInk} style={{ marginTop: 8 }}>KILDE</Mono>
             <ScrollView style={{ maxHeight: 140 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-              {kilder.map((k) => {
+              {valgmuligheder.map((k) => {
                 const valgt = kilde === k.id;
                 const label = k.udgave || k.titel;
                 return (
@@ -79,7 +97,16 @@ export function HvervSheet({ organisation, kilder, onGem, onClose }: {
                 );
               })}
             </ScrollView>
-            {!kilder.length ? <Body size={13} color={Colors.inkMuted}>Kilderne kunne ikke hentes. Prøv igen senere.</Body> : null}
+            {manglerKilder && hentede === null ? <Body size={13} color={Colors.inkMuted}>Henter kilder…</Body> : null}
+            {manglerKilder && Array.isArray(hentede) && !hentede.length ? <Body size={13} color={Colors.inkMuted}>Der er ingen kilder at vælge.</Body> : null}
+            {manglerKilder && hentede === 'fejl' ? (
+              <>
+                <Body size={13} color={Colors.danger}>Kilderne kunne ikke hentes.</Body>
+                <Pressable onPress={hentKilder} accessibilityRole="button" hitSlop={8} style={{ paddingVertical: 6 }}>
+                  <BtnLabel size={12} color={Colors.bordeaux}>Prøv igen</BtnLabel>
+                </Pressable>
+              </>
+            ) : null}
             {felt('Bogens ordlyd', 'Bogens ordlyd', citat, setCitat, true)}
             {felt('Trykt side', 'Trykt side (valgfri)', side, setSide)}
             {mangler.length ? (

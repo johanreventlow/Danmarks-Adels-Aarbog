@@ -28,17 +28,20 @@ jest.mock('../../../lib/supabase', () => {
   };
 });
 const mockRelationer = jest.fn();
+const mockKilder = jest.fn();
 jest.mock('../../../data/redaktionRead', () => ({
   ...jest.requireActual('../../../data/redaktionRead'),
   fetchPersonEvidence: () => new Promise(() => undefined),
   fetchPersonRelationer: () => mockRelationer(),
+  fetchSources: () => mockKilder(),
 }));
 
 import PersonEditor from '../../../app/redaktion/person/[id]';
 import { HvervSheet } from '../HvervSheet';
 import { useStore } from '../../../store/useStore';
 
-const INTET_SVAR = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Se efter, før du prøver igen.';
+const INTET_SVAR = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Luk, vent et øjeblik, og se efter på siden, før du prøver igen.';
+const HVERV_INTET_SVAR = 'Vi fik intet svar. Gem igen: står hvervet der allerede, bliver det ikke gemt to gange.';
 const HVERV = { relationId: 900004, art: 'hverv', navn: 'Eksempelrådet', rolle: 'formand', periode: '1900-1910' };
 
 beforeEach(() => {
@@ -46,6 +49,7 @@ beforeEach(() => {
   mockVaelger = null;
   mockRpc.mockReset().mockResolvedValue({ data: 900004, error: null });
   mockRelationer.mockReset().mockResolvedValue([]);
+  mockKilder.mockReset().mockResolvedValue([]);
   useStore.setState({
     session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null, dryRun: false,
     loadRedaktionModel: jest.fn(async () => 'ok' as const),
@@ -80,6 +84,7 @@ async function udfyld() {
   await skriv('Bogens ordlyd', 'Formand for rådet 1900-1910.');
   await fireEvent.press(ark().getByText('Eksempelbogen'));
 }
+const lukOgSeEfter = () => act(async () => { fireEvent.press(screen.getByText('Luk og se efter')); });
 const annuller = () => act(async () => { fireEvent.press(screen.getByText('Annullér')); });
 const skrivTilBasen = () => act(async () => { fireEvent.press(screen.getByText('Skriv til basen')); });
 
@@ -132,8 +137,12 @@ test('netfejl_bevarer_felter', async () => {
   await skrivTilBasen();
   expect(screen.getByText(INTET_SVAR)).toBeTruthy();
   expect(screen.queryByText(/fetch failed/)).toBeNull();
-  await annuller();
+  expect(screen.queryByText('Annullér')).toBeNull();
+  const hentet = mockRelationer.mock.calls.length;
+  await lukOgSeEfter();
+  expect(ark().getByRole('alert')).toHaveTextContent(HVERV_INTET_SVAR);
   expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
+  expect(mockRelationer.mock.calls.length).toBeGreaterThan(hentet); // siden er hentet igen
   expect(ark().getByLabelText('Bogens ordlyd for hvervet').props.value).toBe('Formand for rådet 1900-1910.');
   // Næste forsøg kan gennemføres.
   mockRpc.mockResolvedValue({ data: 900004, error: null });
@@ -217,7 +226,7 @@ test('sent_fejlsvar_efter_forsoeg_paa_at_lukke: intet tekst tabt', async () => {
   const svar = await sendOgVent();
   await svar({ data: null, error: { message: 'Error: fetch failed: The network connection was lost.' } });
   expect(screen.getByText(INTET_SVAR)).toBeTruthy();
-  await annuller();
+  await lukOgSeEfter();
   expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
 });
 
@@ -231,10 +240,41 @@ test('tom kildeliste forklares', async () => {
   useStore.setState({ redaktionAux: { ...useStore.getState().redaktionAux!, kildeListe: [] } });
   await render(<PersonEditor />);
   await vaelgOrganisation();
-  expect(ark().getByText('Kilderne kunne ikke hentes. Prøv igen senere.')).toBeTruthy();
+  expect(await ark().findByText('Der er ingen kilder at vælge.')).toBeTruthy();
 });
 
-test('intet_svar_i_60_sekunder: arket kan lukkes, og et sent svar rører intet', async () => {
+test('mens kilderne hentes, siges det', async () => {
+  useStore.setState({ redaktionAux: { ...useStore.getState().redaktionAux!, kildeListe: [] } });
+  mockKilder.mockReturnValue(new Promise(() => undefined));
+  await render(<PersonEditor />);
+  await vaelgOrganisation();
+  expect(ark().getByText('Henter kilder…')).toBeTruthy();
+});
+
+test('kunne kilderne ikke hentes, kan der prøves igen', async () => {
+  useStore.setState({ redaktionAux: { ...useStore.getState().redaktionAux!, kildeListe: [] } });
+  mockKilder.mockRejectedValueOnce(new Error('fetch failed: x')).mockResolvedValue([{ id: 900003, titel: 'Eksempelbogen', udgave: null, slags: 'bog', aar: null }]);
+  await render(<PersonEditor />);
+  await vaelgOrganisation();
+  expect(await ark().findByText('Kilderne kunne ikke hentes.')).toBeTruthy();
+  await act(async () => { fireEvent.press(ark().getByRole('button', { name: 'Prøv igen' })); });
+  await fireEvent.press(await ark().findByText('Eksempelbogen'));
+  expect(ark().getByRole('radio').props.accessibilityState).toEqual({ selected: true });
+});
+
+test('to tryk på Gem i samme omgang sender én gang', async () => {
+  const onGem = jest.fn(() => new Promise<boolean>(() => undefined));
+  await render(<HvervSheet organisation={{ id: '900002', navn: 'Eksempelrådet' }}
+    kilder={[{ id: '900003', titel: 'Eksempelbogen', udgave: '' }]} onClose={() => undefined} onGem={onGem} />);
+  await skriv('Rolle', 'formand');
+  await skriv('Bogens ordlyd', 'Formand for rådet.');
+  await fireEvent.press(ark().getByText('Eksempelbogen'));
+  const knap = ark().getByText('Gem');
+  await act(async () => { fireEvent.press(knap); fireEvent.press(knap); });
+  expect(onGem).toHaveBeenCalledTimes(1);
+});
+
+test('intet_svar_i_130_sekunder: arket kan lukkes, og et sent svar rører intet', async () => {
   let svar!: (v: unknown) => void;
   mockRpc.mockReturnValue(new Promise((r) => { svar = r; }));
   await udfyld();
@@ -242,12 +282,12 @@ test('intet_svar_i_60_sekunder: arket kan lukkes, og et sent svar rører intet',
   jest.useFakeTimers();
   try {
     await skrivTilBasen();
-    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(130_000); });
     expect(screen.getByText(INTET_SVAR)).toBeTruthy();
     await act(async () => { svar({ data: 900004, error: null }); });
     expect(screen.getByText(INTET_SVAR)).toBeTruthy();
     expect(screen.queryByText(/Udført/)).toBeNull();
-    await annuller();
+    await lukOgSeEfter();
     expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
   } finally { jest.useRealTimers(); }
 });

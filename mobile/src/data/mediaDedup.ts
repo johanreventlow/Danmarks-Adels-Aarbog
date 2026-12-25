@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { signPaths } from '../lib/media';
 import type { ResizedVariant } from '../lib/mediaUpload';
+import { medTidsgraense, UPLOAD_GRAENSE_MS } from './redaktionWrite';
 
 export type MediaDedupTarget = {
   maalType: 'person' | 'estate' | 'coat_of_arms' | 'lineage';
@@ -211,17 +212,15 @@ export async function executeMediaDedupResume(
   },
 ): Promise<{ kind: 'dry-run' | 'completed' }> {
   if (args.dryRun) return { kind: 'dry-run' };
+  // Arket er låst, mens der færdiggøres: intet kald må vente for altid.
   for (const step of buildResumeMediaUploadPlan(args.mediaId, args.large, args.variants)) {
     if (step.kind === 'upload') {
-      if (deps.upload) await deps.upload(step.uri, step.storagePath, step.mimeType);
-      else {
-        const { performUpload } = await import('../lib/mediaUpload');
-        await performUpload(step.uri, step.storagePath, step.mimeType);
-      }
-    } else if (deps.rpc) await deps.rpc(step.fn, step.args);
+      const upload = deps.upload ?? (await import('../lib/mediaUpload')).performUpload;
+      await medTidsgraense(upload(step.uri, step.storagePath, step.mimeType), UPLOAD_GRAENSE_MS);
+    } else if (deps.rpc) await medTidsgraense(deps.rpc(step.fn, step.args));
     else {
       if (!supabase) throw new Error('Supabase ikke konfigureret');
-      const { error } = await supabase.rpc(step.fn, step.args);
+      const { error } = await medTidsgraense(supabase.rpc(step.fn, step.args));
       if (error) throw new Error(error.message);
     }
   }

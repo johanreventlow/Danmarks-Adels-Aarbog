@@ -108,6 +108,7 @@ function HistorikVisning({ id }: { id: string | undefined }) {
         change={pending}
         onClose={() => setPending(null)}
         onApplied={() => { setPending(null); indlæs(); }}
+        onUafklaret={indlæs}
         onError={handleError}
       />
     </View>

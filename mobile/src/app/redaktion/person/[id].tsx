@@ -167,8 +167,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const [pickerType, setPickerType] = useState<'estate' | 'organisation' | null>(null);
   // »Tilføj hverv«: arket venter på forhåndsvisningen; hvervSvar siger, om der blev skrevet.
   const [hvervOrg, setHvervOrg] = useState<{ id: string; navn: string } | null>(null);
-  const hvervSvar = useRef<((gemt: boolean) => void) | null>(null);
-  const svarHverv = (gemt: boolean) => { hvervSvar.current?.(gemt); hvervSvar.current = null; };
+  const hvervSvar = useRef<{ svar: (gemt: boolean) => void; afvis: (fejl: Error) => void } | null>(null);
+  const svarHverv = (gemt: boolean) => { hvervSvar.current?.svar(gemt); hvervSvar.current = null; };
   const valgtEntitet = useRef<{ objektType: string; objektId: string; navn: string } | null>(null);
 
   // Samme person (identitets-links, samme_som).
@@ -317,6 +317,23 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       kildeFritekst: kilde || undefined,
       ...(dato ? { payload: { dateRaw: dato } } : {}),
     });
+  }
+
+  // Efter en skrivning, og efter et kald uden svar (ændringen kan være gemt).
+  function genhentEfterSkrivning(applied: Change | null) {
+    if (applied?.art === 'setPrivat') genhentPrivat();
+    // Genindlæsningerne kasserer selv ældre svar; en fejl vises i sektionen med »Prøv igen«.
+    void evH.genhent();
+    void haendelserH.genhent();
+    void storiesH.genhent();
+    void markeringH.genhent();
+    setForaeldreReload((k) => k + 1);
+    void relationerH.genhent();
+    void familieH.genhent();
+    void sammeSomH.genhent();
+    if (['uploadMedia','opdaterMedia','genopretMedia','mediaRettigheder','fjernMedia','sletRelation','tilknytMedia','erstatMediaFil','udrensMedia','saetPortraet'].includes(applied?.art ?? '')) {
+      void refreshMedia();
+    }
   }
 
   if (redaktionStatus === 'idle' || redaktionStatus === 'loading') return <CenterMsg title="Person">Henter…</CenterMsg>;
@@ -744,8 +761,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       {hvervOrg ? (
         <HvervSheet organisation={hvervOrg} kilder={redaktionAux?.kildeListe ?? []}
           onClose={() => setHvervOrg(null)}
-          onGem={(v) => new Promise<boolean>((resolve) => {
-            hvervSvar.current = resolve;
+          onGem={(v) => new Promise<boolean>((resolve, reject) => {
+            hvervSvar.current = { svar: resolve, afvis: reject };
             setPending({ art: 'tilfoejEmbede', subjektType: 'person', subjektId: id!, payload: {
               organisationId: hvervOrg.id, rolle: v.rolle, periodeRaw: v.periode, naevntSom: v.naevntSom,
               sourceId: v.sourceId, sideTrykt: v.sideTrykt, citat: v.citat } });
@@ -891,28 +908,23 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         onClose={() => { setPending(null); svarHverv(false); }}
         // Et fejlet gem kan være nået frem, uden at svaret kom tilbage: spørg databasen, hvad der står.
         onError={() => { if (pending?.art === 'setPrivat') genhentPrivat(); }}
+        onUafklaret={() => {
+          if (pending?.art === 'tilfoejEmbede') {
+            hvervSvar.current?.afvis(new Error('Vi fik intet svar. Gem igen: står hvervet der allerede, bliver det ikke gemt to gange.'));
+            hvervSvar.current = null;
+          }
+          genhentEfterSkrivning(pending);
+        }}
         onApplied={async (result) => {
           const applied = pending;
           if (applied?.art === 'tilfoejEmbede') { setHvervOrg(null); svarHverv(true); }
-          if (applied?.art === 'setPrivat') genhentPrivat();
           const storageWarning = applied?.art === 'udrensMedia'
             ? await cleanupUdrensStorage(result, async (bucket, stier) => {
                 if (!supabase) return { error: { message: 'Supabase ikke konfigureret' } };
                 return supabase.storage.from(bucket).remove(stier);
               })
             : null;
-          // Genindlæsningerne kasserer selv ældre svar; en fejl vises i sektionen med »Prøv igen«.
-          void evH.genhent();
-          void haendelserH.genhent();
-          void storiesH.genhent();
-          void markeringH.genhent();
-          setForaeldreReload((k) => k + 1);
-          void relationerH.genhent();
-          void familieH.genhent();
-          void sammeSomH.genhent();
-          if (['uploadMedia','opdaterMedia','genopretMedia','mediaRettigheder','fjernMedia','sletRelation','tilknytMedia','erstatMediaFil','udrensMedia','saetPortraet'].includes(applied?.art ?? '')) {
-            void refreshMedia();
-          }
+          genhentEfterSkrivning(applied);
           if ((applied?.art === 'opretStory' || applied?.art === 'redigerStory') && storyKilderEfterGem) {
             const storyId = applied.storyId ?? Number(result);
             setStoryKilderEfterGem(null);
@@ -934,6 +946,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           onDeleted={() => {
             setConfirmDeleteOpen(false);
             router.back();
+          }}
+          onUafklaret={() => {
+            setConfirmDeleteOpen(false);
+            router.back();
+            void genindlaesRedaktion();
           }}
         />
       ) : null}

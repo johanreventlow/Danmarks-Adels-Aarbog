@@ -574,11 +574,13 @@ export function describeCall(call: RpcCall): string {
   return `rpc ${call.fn}\n${JSON.stringify(call.args, null, 2)}`;
 }
 
-// Et skrivekald uden svar må ikke låse forhåndsvisningen. Et senere svar ignoreres.
-const SKRIVE_GRAENSE_MS = 60_000;
-function medTidsgraense<T>(kald: PromiseLike<T>): Promise<T> {
+// Et skrivekald uden svar må ikke låse forhåndsvisningen. Et senere svar ignoreres. Fristen er over databasens egen
+// grænse på 2 minutter, så et svar fra databasen når frem, før vi opgiver. En upload får mere tid.
+export const SKRIVE_GRAENSE_MS = 130_000;
+export const UPLOAD_GRAENSE_MS = 180_000;
+export function medTidsgraense<T>(kald: PromiseLike<T>, graenseMs: number = SKRIVE_GRAENSE_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
-  const graense = new Promise<never>((_, afvis) => { timer = setTimeout(() => afvis(new Error(INTET_SVAR)), SKRIVE_GRAENSE_MS); });
+  const graense = new Promise<never>((_, afvis) => { timer = setTimeout(() => afvis(new Error(INTET_SVAR)), graenseMs); });
   return Promise.race([Promise.resolve(kald), graense]).finally(() => clearTimeout(timer));
 }
 
@@ -600,10 +602,14 @@ export async function submitChange(
   if (!supabase) throw new Error('Supabase ikke konfigureret');
   const client = supabase; // narrowing overlever ikke ind i closures nedenfor (Promise.all/map)
   let upload: ((localUri: string, storagePath: string, mimeType: string) => Promise<void>) | null = null;
+  const hentUpload = async () => {
+    const udfoer = deps.performUpload ?? (await import('../lib/mediaUpload')).performUpload;
+    return (localUri: string, storagePath: string, mimeType: string) => medTidsgraense(udfoer(localUri, storagePath, mimeType), UPLOAD_GRAENSE_MS);
+  };
   if (c.art === 'erstatMediaFil') {
     const p = c.payload || {};
     if (!p.localUri || !p.storagePath) throw new Error('Mangler lokal fil eller sti til erstatning');
-    upload = deps.performUpload ?? (await import('../lib/mediaUpload')).performUpload;
+    upload = await hentUpload();
     await upload(String(p.localUri), String(p.storagePath), String(p.mimeType ?? 'application/octet-stream'));
     const varianter = (p.varianter ?? []) as Array<{ uri: string; storagePath: string; mimeType: string }>;
     for (const v of varianter) await upload(v.uri, v.storagePath, v.mimeType);
@@ -611,7 +617,7 @@ export async function submitChange(
   if (c.art === 'uploadMedia') {
     const p = c.payload || {};
     if (!p.localUri || !p.storagePath) throw new Error('Mangler lokal fil eller sti til upload');
-    upload = deps.performUpload ?? (await import('../lib/mediaUpload')).performUpload;
+    upload = await hentUpload();
     await upload(String(p.localUri), String(p.storagePath), String(p.mimeType ?? 'application/octet-stream'));
   }
   const { data, error } = await medTidsgraense(client.rpc(call.fn, call.args));
@@ -659,7 +665,12 @@ const STED_FEJL: Record<string, string> = {
 // Tabt forbindelse. Enhedens fetch er Expos, der kaster »fetch failed: …«; de to andre er RN's og browserens.
 const NETFEJL = /fetch failed|Network request failed|Failed to fetch/;
 // Spejler webs UAFKLARET: svaret udeblev, så vi ved ikke, om skrivningen nåede frem.
-const INTET_SVAR = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Se efter, før du prøver igen.';
+const INTET_SVAR = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Luk, vent et øjeblik, og se efter på siden, før du prøver igen.';
+
+// Udfaldet er ukendt: fristen udløb, eller forbindelsen gik tabt. Modsat en afvisning, som er et svar.
+export function erUafklaret(raa: string): boolean {
+  return raa === INTET_SVAR || NETFEJL.test(raa);
+}
 
 // Læsning og login: intet at gemme. oversaetFejl er skrivningens (den forsigtige, hvis en ny kalder vælger forkert).
 export function oversaetLaeseFejl(message: string): string {

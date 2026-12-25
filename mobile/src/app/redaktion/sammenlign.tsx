@@ -242,6 +242,7 @@ export default function SammenlignUdgaver() {
         change={pending}
         onClose={() => setPending(null)}
         onApplied={() => { setPending(null); setRefresh((r) => r + 1); }}
+        onUafklaret={() => setRefresh((r) => r + 1)}
       />
     </View>
   );

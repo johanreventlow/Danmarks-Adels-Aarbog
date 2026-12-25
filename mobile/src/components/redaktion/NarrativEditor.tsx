@@ -235,6 +235,8 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
       <SkrivePreviewSheet
         change={pendingOwner === editorOwner ? pending : null}
         onClose={() => { setPending(null); setPendingOwner(null); }}
+        // Kun kildelisten hentes igen: indlæs() ville skrive den gemte tekst oven i den ugemte kladde.
+        onUafklaret={() => { if (pending?.art === 'opretKilde') fetchSources().then(setSources).catch(() => {}); }}
         onApplied={(result) => {
           const art = pending?.art;
           setPending(null);

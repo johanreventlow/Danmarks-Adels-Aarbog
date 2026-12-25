@@ -186,7 +186,8 @@ export default function MedieDetalje() {
       onGenopret={() => setPending({ art: 'genopretMedia', subjektType: 'media', subjektId: media.id, mediaId: media.id })} /> : null}
     {picker ? <MediaTilknytPicker mediaId={media.id} udelukkedeMaal={tilknyttedeMaal}
       onClose={() => setPicker(false)} onVaelg={(change) => { setPicker(false); setPending(change); }} /> : null}
-    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)} onApplied={async (result) => {
+    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)}
+      onUafklaret={() => { hent(); void genindlaesRedaktion(); }} onApplied={async (result) => {
       const applied = pending;
       if (applied?.art === 'udrensMedia') {
         const warning = await cleanupUdrensStorage(result, async (bucket, stier) => {
