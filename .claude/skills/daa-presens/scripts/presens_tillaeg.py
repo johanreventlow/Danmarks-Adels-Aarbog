@@ -72,10 +72,10 @@ def slaegtsord(basis: dict) -> set[str]:
 
 
 def _ligner(a: dict, b: dict, slaegt: set[str]) -> bool:
-    """Kan to personer være den samme?  To fulde fødselsdatoer afgør det sammen med navnet; mangler den ene, er det navnet alene,
-    medmindre årstallene udelukker det."""
-    if _dag(a["foedsel"]) and _dag(b["foedsel"]):
-        return _dag(a["foedsel"]) == _dag(b["foedsel"]) and _faelles_navn(a, b)
+    """Kan to personer være den samme?  Samme fødselsdag og et fælles navn, eller samme fulde navn, medmindre årstallene udelukker det:
+    en dato kan være trykt forkert, så højst ét års forskel er ingen udelukkelse."""
+    if _dag(a["foedsel"]) and _dag(a["foedsel"]) == _dag(b["foedsel"]) and _faelles_navn(a, b):
+        return True
     x, y = ({lydnoegle(z) for z in navneled(n["navn"], slaegt)} for n in (a, b))
     foer = any(m["doed"].get("max") and n["foedsel"].get("min") and m["doed"]["max"] < n["foedsel"]["min"] for m, n in ((a, b), (b, a)))
     return bool(x) and x == y and not foer and (_aarsafstand(a["foedsel"], b["foedsel"]) or 0) <= 1
@@ -98,21 +98,21 @@ def baand(eksport: dict) -> list[dict]:
     return ud
 
 
-def _naere(eksport: dict, basis: dict, identitet: dict[str, int]) -> tuple[dict[int, set[int]], dict[int, set[tuple[int, str]]]]:
-    """(barn → forældre, ægtefælle → {(gift med, år)}), i identiteter og af både basis og listen."""
+def _naere(eksport: dict, basis: dict, identitet: dict[str, int]) -> tuple[dict[int, set[int]], dict[int, set[tuple[int, str | None]]]]:
+    """(barn → forældre, ægtefælle → {(gift med, år)}), i identiteter og af både basis og listen; året kan mangle."""
     foraeldre: dict[int, set[int]] = {}
-    gift: dict[int, set[tuple[int, str]]] = {}
+    gift: dict[int, set[tuple[int, str | None]]] = {}
     paa_id = {p["id"]: identitet[p["noder"][0]["id"]] for p in basis["personer"]}
     baandene = [(b, p) for f in basis["familier"] for b in f["boern"] + f["boern_uvist"] for p in f["partnere"]]
     for b, p in [(paa_id[b], paa_id[p]) for b, p in baandene] + [(identitet[x["barn"]], identitet[x["foraelder"]]) for x in baand(eksport)]:
         foraeldre.setdefault(b, set()).add(p)
-    vielser = [(n["partner_til"], n["id"], n["viet"].get("min")) for k in ("personer", "fravalgte") for p in basis[k] for n in p["noder"]
-               if n.get("viet") and n["navn"]]
+    vielser = [(n["partner_til"], n["id"], (n.get("viet") or {}).get("min")) for k in ("personer", "fravalgte") for p in basis[k] for n in p["noder"]
+               if n.get("partner_til") and n["navn"]]
     vielser += [(r["fra"], r["til"], r["date_min"]) for r in eksport["relationer"] if r["type"] == "ægteskab" and r["til"]]
     for a, b, dag in vielser:
-        if dag and a in identitet:
+        if a in identitet:
             for x, y in ((a, b), (b, a)):
-                gift.setdefault(identitet[x], set()).add((identitet[y], dag[:4]))
+                gift.setdefault(identitet[x], set()).add((identitet[y], dag and dag[:4]))
     return foraeldre, gift
 
 
@@ -142,12 +142,17 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
     foraeldre, gift = _naere(eksport, basis, identitet)
 
     def dublet(i: int, j: int) -> bool:
-        """Er det muligvis den samme?  Navn og dato, et fælles navn med et andet barn af samme forælder, eller samme vielse."""
+        """Er det muligvis den samme?  Navn og dato, samme ægtefælle og vielsesår, eller et fælles navn med et andet barn af samme
+        forælder eller en anden, der er gift med den samme.  Ens egen forælder, barn eller ægtefælle er det aldrig."""
+        viet, ogsaa_viet = gift.get(i, set()), gift.get(j, set())
+        if j in foraeldre.get(i, ()) or i in foraeldre.get(j, ()) or j in {p for p, _ in viet}:
+            return False
         if any(_ligner(a, b, slaegt) for a in noder[i] for b in samlet[j]):
             return True
-        if foraeldre.get(i, set()) & foraeldre.get(j, set()) and any(_faelles_navn(a, b) for a in noder[i] for b in samlet[j]):
+        if any(aar for _, aar in viet & ogsaa_viet):
             return True
-        return bool(gift.get(i, set()) & gift.get(j, set()))
+        return bool(foraeldre.get(i, set()) & foraeldre.get(j, set()) or {p for p, _ in viet} & {p for p, _ in ogsaa_viet}) and any(
+            _faelles_navn(a, b) for a in noder[i] for b in samlet[j])
 
     def ref(i: int) -> list[str]:
         return [p["id"] for p in kendte.get(i, []) + fravalgte.get(i, [])] or grupper.get(i, [])[:1]

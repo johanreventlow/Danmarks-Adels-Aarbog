@@ -1020,3 +1020,34 @@ def test_en_kendts_nye_navn_i_listen_sammenlignes_med_de_nye():
     l = liste(post("b", gift=[aegte("Eva Smed", foedt=None)]), post("e", "Eva Smed", foedt="1950-02-03", koen="kvinde"))
     k, = kort(plan(l, b), "MULIG_DUBLET")
     assert (k["noegler"], k["valg"]) == (["L1#b/v1", "S#I-2"], ["ny", "ikke_oprettet", "kobling"])
+
+
+# --- rester efter efterprøvningen (#883)
+
+@pytest.mark.parametrize("navn,foedt,er_kort", [("Eva Prøve", "1950-02-04", True), ("Eva Prøwe", "1951-12-31", True), ("Eva Prøve", "1952-01-01", False),
+                                                ("Eva Dorthea", "1950-02-04", False)])
+def test_samme_fulde_navn_med_hoejst_et_aar_imellem_er_et_kort(navn, foedt, er_kort):
+    l = liste(post("a", gift=[aegte("Eva Prøve", foedt="1950-02-03")]), post("e", navn, foedt=foedt, foraelder="far", koen="kvinde"))
+    assert [k["noegler"] for k in kort(plan(l, basis(person("a"), person("far"))), "MULIG_DUBLET")] == ([["L1#a/v1", "L1#e"]] if er_kort else [])
+    # og mod dem, vi har, uden noget fælles bånd
+    l, b = liste(post("e", navn, foedt=foedt, foraelder="far", koen="kvinde")), basis(person("far"), person("eva", foedt="1950-02-03", koen="kvinde"))
+    e, noder, s = opdeling(b, l)
+    s["mulige"] = []
+    assert [k["mod"] for k in kort(laeg(e, noder, s, b, {}), "MULIG_DUBLET")] == ([["S#I-2"]] if er_kort else [])
+
+
+@pytest.mark.parametrize("navn,viet,foedt,er_kort", [
+    ("Clara Lund", "1976-01-01", None, True), ("Clara Holm", "1985-05-05", "1952-03-04", True), ("Clara Lund", None, None, True),
+    ("Dora Holm", "1976-01-01", None, False)])
+def test_faelles_navn_hos_samme_aegtefaelle_er_et_kort_uanset_aaret(navn, viet, foedt, er_kort):
+    b = basis(person("far", gift=[hustru("Clara Holm", "1975-12-31", foedt=foedt and "1950-03-04")]))
+    l = liste(post("far", gift=[aegte(navn, viet, foedt=foedt)]))
+    e, noder, s = opdeling(b, l)
+    s["mulige"] = []
+    s["identitet"]["L1#far/v1"] = 99
+    assert [k["mod"] for k in kort(laeg(e, noder, s, b, {}), "MULIG_DUBLET")] == ([["S#I-1/v1"]] if er_kort else [])
+
+
+@pytest.mark.parametrize("l", [liste(post("far"), post("a", "Far", foedt=None, foraelder="far")), liste(post("far", gift=[aegte("Far", foedt=None)]))])
+def test_ingen_er_en_dublet_af_sin_egen_foraelder_eller_aegtefaelle(l):
+    assert kort(plan(l, FAR), "MULIG_DUBLET") == []
