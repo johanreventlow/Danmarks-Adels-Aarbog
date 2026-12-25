@@ -142,6 +142,19 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 
 ### Opgave 10: Prøveimport af bogen på en lokal kopi
 
+**Skal være klar, før prøveimporten kan gå hele vejen (fundet 25/12):**
+
+- [x] Importens 13 profiler til bogen: `flok_profiler.py` og `references/udgaver/daa-1948-bardenfleth.json`. Kædeprøven bruger samme kode (filerne er byte-ens med før).
+  Bogen er kørt gennem forberedelsens fase 1 uden database: 95 poster, 39 overskrifter, og 90 af 90 tekster og klausulsæt er ens med udtrækkets input.
+- [ ] De 6 poster i hånden: `work_1948_bardenfleth/haandark.html` udfyldes af projektejeren i Safari. Uden svarfilen kan S3 ikke skrives. Svarene er bundet til teksten og
+  gælder også, når kilden får sit endelige id.
+- [ ] Et kørselsprogram til de rigtige filer, kun mod en lokal kopi (`lokal_kopi.py` og `--lokal-kopi`): kun antal og koder på skærmen, alt andet i `kaede/`, og stop ved hvert
+  `venter_paa_*`. I dag står rækkefølgen kun i `tests/sql/test-ny-udgave-kaede.py`.
+- [ ] En ny kopi af prod efter 7b's import. Kopier tages fra projektejerens backup, som ingen agent må åbne; aftal, hvem der gendanner den.
+- [ ] Første skridt på kopien: md5 af pinlistens 19 funktioner mod kolonnen »Før«. Udkastet er kun prøvet på en base bygget af `schema.sql`, mens prod er bygget af migrationer.
+  En afvigelse stopper.
+- Identitetskort på en kopi af prod kan vise basens egne personer. En agent må kun se antallet, så dem svarer projektejeren på.
+
 Først når 7b er kørt i prod. Rækkefølge, vagter og stop følger 7b's prøvekopi. Kun antal og fejlkoder vises. De to tjek fra opgave 9 køres mod kopien.
 Udtrækkets svar bruges igen: manifestet bygges om med den endelige kode og det endelige kilde-id (`genbind_svar.py`), og kørslen skal give nul modelkald.
 Positivlisten bygges **ikke** igen: den låste liste hører til de gemte svar. Reglerne er strammet siden, så en ny bygning stopper ved fire poster, som skal afgøres på ny:
