@@ -48,20 +48,21 @@ Synlighed, faktum-id, konklusioner og vielsesfakta findes kun i databasen. Det, 
 `kort: [{id, grund, noegler, valg: [kode]}]`, `optaelling`. Et kort-id er grund + de sorterede nøgler, så det er det samme næste gang.
 
 **Svar gives i to skridt,** fordi et svar på et kort kan flytte en person til en anden del eller give et nyt kort:
-1. **Kortene:** `svar.json` har `basis_sha256`, `eksport_sha256` og `kort: {id: {valg, vaerdi?}}`. Planen laves igen med svarene, til der ingen ubesvarede kort er. »Det er samme person som …« skrives i
-   `kobling.json`, og sammenligningen køres igen.
+1. **Kortene:** `svar.json` har `basis_sha256`, `eksport_sha256` og `kort: {id: {valg, vaerdi?}}`. Planen laves igen med svarene, til der ingen ubesvarede kort er. »Det er samme person som …« skrives **kun** i
+   `kobling.json`, og sammenligningen køres igen; kortet findes så ikke længere. De øvrige svar bliver i `svar.json` og gælder også i næste runde.
 2. **Delene:** `godkendelse.json` har `plan_sha256` for den færdige plan, svarene medregnet, og `dele: {del: "godkendt"|"afvist"}`. Ændres et svar bagefter, gælder godkendelsen ikke længere.
 
 ## Del A
 
 ### Opgave A1: Basis
 
-**Interface:** `basis_af_stamtavle(poster: list[dict], udgave: str, identitet: dict[str,int]) -> dict` · `laeg_til(basis: dict, plan: dict, identitet: dict[str,int]) -> dict` (personer og familier, som planen
-opretter, bliver kendte i den næste liste).
+**Interface:** `basis_af_stamtavle(poster: list[dict], udgave: str, identitet: dict[str,int]) -> dict` · `laeg_til(basis: dict, plan: dict, noder: list[dict], identitet: dict[str,int]) -> dict`.
+`laeg_til` gør basis klar til den næste liste: nye personer og familier kommer til, og listens noder (`noder_af_liste`) føjes til **både** nye og kendte personer, så en stilling fra denne liste er kendt i den
+næste. `titler` og `doed` følger med.
 
 - [ ] Test først, med en opdigtet stamtavle: en person med egen post, der også er ægtefælle i en anden, bliver én person med to noder; en forælder med ét ægteskab får børnene i `boern`, en med to i
   `boern_uvist`; en person med to titler har begge i `titler`; en person, der ikke skal oprettes, havner i
-  `fravalgte`; `laeg_til` ændrer ikke sit input; et ukendt id i en familie giver `BASIS_UKENDT_PERSON`.
+  `fravalgte`; en kendt persons nye stilling i liste 1 er bekræftet i liste 2; `laeg_til` ændrer ikke sit input; et ukendt id i en familie giver `BASIS_UKENDT_PERSON`.
 - [ ] Byg på `noder_af_stamtavle` i `presens_sammenlign.py`; læs ikke stamtavlen på en ny måde.
 - [ ] Commit: `feat(presens): saml det, vi har, i ét format til tillægget (#883)`
 
@@ -100,6 +101,8 @@ def test_loes_person_gennem_en_anden_loes_er_stadig_loes():
     assert {x["grund"] for x in p["personer"] if x["udfald"] == "kort"} == {"UDEN_BAAND"}
 ```
 
+- [ ] Kobling af to personer uden fødselsdato i samme liste skal virke, når den står i `kobling.json`. `kobl()` prøver kun de faste koblinger i sit første gennemløb; ret det i `presens_sammenlign.py`
+  med en test, og vis, at Reventlows tal er uændrede.
 - [ ] Dødstegn i listen giver `levende: false`; for en kendt person er feltet altid `null` (vi rører det ikke).
 - [ ] Et kort uden svar bliver aldrig til `ny`. Et svar uden kort giver `SVAR_RAMMER_IKKE`.
 - [ ] Commit: `feat(presens): afgør, hvem i listen der er ny (#883)`
@@ -134,7 +137,8 @@ Regel 1-3 dækker alle 41 nye børn, når kun 1939 er kendt (målt 2026-12-25).
 oplysningen er holdt op mod). `noder` er `noder_af_liste` af samme liste; nodens id er eksportens `noegle`.
 
 Udfaldene i `sammenligning.json` kan **ikke** bruges: `sammenlign()` holder en liste op mod de tidligere lister, ikke mod det, vi har. Genbrug i stedet dens to dele: `fakta([node], …)` giver én nodes
-oplysninger normaliseret, og `bedoem(k, gammel, ny)` sammenligner to værdier. Hver oplysning i listen holdes op mod **hver** af personens noder i basis, og det bedste svar gælder:
+oplysninger normaliseret, og `bedoem(k, gammel, ny)` sammenligner to værdier. Giver navnet `modstrid`, spørges `_med_foedenavn` bagefter, som `sammenlign()` gør; ellers er en gift kvindes to navne
+en falsk modstrid. Hver oplysning i listen holdes op mod **hver** af personens noder i basis, og det bedste svar gælder:
 
 | Rang | `bedoem` | Tillæggets udfald |
 |---|---|---|
@@ -146,6 +150,7 @@ oplysninger normaliseret, og `bedoem(k, gammel, ny)` sammenligner to værdier. H
 | | Ingen har den | `nyt_faktum` |
 
 - **Fødsel, død og vielse er én påstand med dato, sted og sogn.** Datoen afgør udfaldet, og stedet følger med som tekst. Er stedet i modstrid, bliver det et kort. Er der ingen dato, afgør stedet det.
+- **En vielse holdes op mod begge ægtefællers noder i basis.** Kun den, der har egen post, bærer vielsen i sin node; ellers bliver den skrevet to gange, når hustruen har posten i listen og manden i basis.
 - **Stillinger og titler afgøres hver for sig.** Har vi A og B, og listen siger B og C, er B bekræftet, og kun C er `aendret`. Stilling holdes op mod både stilling og `titler`, normaliseret med `_stilling_noegle`.
 - **Står personen i to poster i samme liste,** holdes posterne også op mod hinanden. Er de uenige, bliver det et kort.
 
