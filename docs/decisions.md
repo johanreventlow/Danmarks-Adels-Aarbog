@@ -10,6 +10,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   rettelser fra Mac'en, fordi én af dem kan skubbe alt andet ud af listen. De står fortsat i historikken på den enkelte post.
 - **Datoer, som udgaverne er uenige om, kommer først på Overblik i etape 6,** hvor de også kan afgøres.
 - **Rækkefølgen 3, 4, 5, 6 fastholdes.** Fravalgt: etape 6 lige efter 3.
+- **[Planen](superpowers/plans/2026-12-25-redaktion-etape3-overblik.md) er godkendt samme dag,** med to nye læsefunktioner kun for redaktører: `red_seneste_aendringer` og `red_sted_navneformer_alle`. Den sidste
+  er tilføjet, fordi steder ellers kun kan søges på hovednavnet. Ingen anon-adgang. Hver merge og databaseændringen kræver fortsat særskilt ja.
 
 ## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
 

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** udkast 2026-12-25, uafhængigt gennemgået to gange (begge: GO med rettelser, indarbejdet). Bygges først, når projektejeren har godkendt planen. Hver merge og databaseændringen kræver særskilt ja.
+**Status:** godkendt af projektejeren 2026-12-25, inklusive `red_sted_navneformer_alle`. Uafhængigt gennemgået to gange (begge: GO med rettelser, indarbejdet). Ikke begyndt; se »Venter på« nedenfor. Hver merge og databaseændringen kræver særskilt ja.
 
 **Goal:** Redaktøren åbner redaktionen og ser, hvad der venter, og hvad der sidst blev ændret. Ét søgefelt finder alle slags poster, og listerne husker filter og søgning.
 
