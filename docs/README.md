@@ -37,6 +37,7 @@ i historiske planer og afsluttede reviews.
 | [`../db-rls.sql`](../db-rls.sql) | RLS-lag (anon + almindelig authenticated fail-closed; se `database-current-state.md`). |
 | [`../db-verify.sql`](../db-verify.sql) | Adfærds-verifikation (asserts efter deploy). |
 | [`runbooks/`](runbooks/) | Prod-ceremonier (DDL/data-overførsler, rehearsal, fortrydelse). Nyeste mønster: [`2026-12-23-slaegt-samlet-622-ddl.md`](runbooks/2026-12-23-slaegt-samlet-622-ddl.md). |
+| [`runbooks/sikkerhedskopi.md`](runbooks/sikkerhedskopi.md) | Den faste, krypterede sikkerhedskopi af database og billeder: kommandoer, fejlkoder og lokal gendannelse. |
 
 ## 🔧 Data-pipelines
 

@@ -180,6 +180,16 @@ export type SletPreview = {
 // eller null hvis umarkeret. factId bruges til fjern (tilbagetræk hele fakta-slottet). Spejler web/src/data/redaktionRead.ts.
 export type ForaeldreUkendtMarkering = { factId: number; assertionId: number; grade: string; kilde: string | null };
 
+// Den gemte »privat«-værdi. Redaktionsmodellen hentes ikke igen efter et gem eller en fortrydelse, så den kan være
+// forældet; en person, der ikke findes, er en fejl og ikke »ikke privat«.
+export async function fetchPersonPrivat(personId: string): Promise<boolean> {
+  if (!supabase) throw new Error('Supabase ikke konfigureret');
+  const { data, error } = await supabase.from('person').select('privat').eq('id', Number(personId)).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Personen blev ikke fundet');
+  return Boolean(data.privat);
+}
+
 export async function fetchForaeldreUkendtMarkering(personId: string): Promise<ForaeldreUkendtMarkering | null> {
   if (!supabase || !personId) return null;
   const pid = Number(personId);
