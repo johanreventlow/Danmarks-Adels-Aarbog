@@ -11,6 +11,12 @@
   {"ind": ["1° 1812 m. Anna Alfa; ", "2° 1822 m. Bo Beta"], "ud": 2}
  ],
  "aegtefaelle_foedselsaar": [
+  {"ind": ", f. 1905 (Aaret formentlig senere)", "ud": null},
+  {"ind": ", f. 1905 (Circa)", "ud": null},
+  {"ind": ", f. 1905 (Usikkert)", "ud": null},
+  {"ind": ", f. 1905 (Kirkebogen har en anden Dato)", "ud": null},
+  {"ind": ", f. 1840 (Kbh.)", "ud": "1840"},
+  {"ind": ", f. 1840 (i Prøveby)", "ud": "1840"},
   {"ind": ", f. 1900 ell. senere", "ud": null},
   {"ind": ", f. 1900 (rettere 1930)", "ud": null},
   {"ind": ", f. 1900, rettere 1930", "ud": null},
@@ -76,6 +82,10 @@
   {"ind": ", f. 2001", "ud": null}
  ],
  "sikkert_aar": [
+  {"ind": "1905. [formentlig senere]", "ud": null},
+  {"ind": "1905. [Muligvis]", "ud": null},
+  {"ind": "1905. — vistnok senere", "ud": null},
+  {"ind": "1905. [Prøveby.] — Børn: Tredje Slægtled", "ud": 1905},
   {"ind": "1900 ell. senere", "ud": null},
   {"ind": "ved Prøveby d. 4. Maj 1840", "ud": 1840},
   {"ind": "Maj 1840 smst.", "ud": 1840},

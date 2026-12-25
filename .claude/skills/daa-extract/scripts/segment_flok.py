@@ -62,11 +62,14 @@ _MD = r"(?:[Jj]an|[Ff]eb|[Mm]ar|[Aa]pr|[Mm]a[ji]|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ep|[Oo
 _DATO = rf"(?:(?:d[.] ?)?[0-9]{{1,2}}(?:[.]|/[0-9]{{1,2}}[.]?)?(?: {_MD})?|{_MD})"
 _MAERKE = r"(?:†|d[.]|død|begr[.]|begravet|bisat|døbt)"
 _ET_AAR = r"(?:1[0-9]{3}|20[0-9]{2})"
-_LED_AAR = rf" ?(?:{_MAERKE} ?)?(?:sm?st[.] )?(?:{_STEDET} )?(?:{_DATO} )?{_ET_AAR}(?: {_STEDET}| sm?st[.])? ?(?:[.] ?(?:[\[—–][^0-9?,]*)?)?"
+_BOERN_EFTER = r"[—–] ?(?:(?:Børn|Sønner|Døtre|Søn|Datter)(?![a-zæøå])[^0-9?,]*)?"
+#: Efter årstallets punktum kan kun boligen i skarpe parenteser og børnene følge.
+_HALE = rf"(?:[.] ?(?:\[{_STORT}(?: {_STORT})*\] ?)?(?:{_BOERN_EFTER})?)?"
+_LED_AAR = rf" ?(?:{_MAERKE} ?)?(?:sm?st[.] )?(?:{_STEDET} )?(?:{_DATO} )?{_ET_AAR}(?: {_STEDET}| sm?st[.])? ?{_HALE}"
 _LED_UDEN = rf" ?(?:{_MAERKE} ?)?(?:{_STEDET}|sm?st[.])? ?"
 SIKKERT = re.compile(rf"(?:{_LED_AAR}|{_LED_UDEN})(?:,(?:{_LED_AAR}|{_LED_UDEN}))*")
 #: Et forbehold skrevet med stort ligner et sted.
-_FORBEHOLD_STORT = r"(?:Ca|O|C|Omkr|Omkring|Omtr|Omtrent|Vistnok|Maaske|Måske|Formentlig|Muligvis|Senere|Senest|Tidligst|Efter|El|Eller|Før|Ikke|Rettere|Mellem)(?![A-Za-zæøå])"
+_FORBEHOLD_STORT = r"(?:Ca|Cirka|Circa|O|C|Omk|Omkr|Omkring|Omtr|Omtrent|Omtrentlig|Henved|Vist|Vistnok|Maaske|Måske|Formentlig|Formodentlig|Muligvis|Sandsynligvis|Antagelig|Usikker|Usikkert|Senere|Senest|Tidligst|Tidligere|Efter|Eft|El|Ell|Eller|Før|Inden|Endnu|Siden|Ikke|Ej|Rettere|Mellem)(?![A-Za-zæøå])"
 #: »Omkring« flytter kun året lidt og tæller, når det ligger mindst ti år før grænsen; »før 1700« er en øvre grænse.
 _OMKRING = re.compile(rf" ?(?:o|c|ca|circa|omkr|omkring|omtr|omtrent)[.]? ({_ET_AAR})(?: {_STEDET})?[.]? ?", re.I)
 _SENEST = re.compile(rf" ?(?:før|inden|senest) ({_ET_AAR})(?: {_STEDET})?[.]? ?", re.I)
@@ -209,9 +212,9 @@ def saml(linjer: list[str]) -> str:
     return ud
 
 
-#: En parentes lige ved et tal tager forbehold for det (»1905 (?)«, »1905 (formentlig)«, »1905 (1908)«), medmindre den nævner et sted eller en
-#: anden persons død (»1840 (Tvilling)«, »1920 (Broder † 1921)«).
-_GOD_PARENTES = rf"(?! *{_FORBEHOLD_STORT}) *[A-ZÆØÅÄÖÜ](?:[^()?0-9]*|[^()?]*†[^()?]*)\)"
+#: En parentes lige ved et tal tager forbehold for det (»1905 (?)«, »1905 (formentlig)«, »1905 (1908)«), medmindre den har en kendt form: et
+#: sted, en tvilling eller en andens død (»1840 (Kbh.)«, »1840 (Tvilling)«, »1920 (Broder † 1921)«).
+_GOD_PARENTES = rf"(?! *{_FORBEHOLD_STORT}) *(?:Tvilling(?:er)?|Kbh(?:v?n)?[.]?|{_STEDET}|{_STORT} †[^()?A-Za-zæøå]*) *\)"
 TVIVL_I_PARENTES = re.compile(rf"(?<=[0-9]) *\((?!{_GOD_PARENTES})[^()]*\)|\((?!{_GOD_PARENTES})[^()]*\)(?= *[0-9])")
 
 def uden_parenteser(tekst: str) -> tuple[str, bool]:

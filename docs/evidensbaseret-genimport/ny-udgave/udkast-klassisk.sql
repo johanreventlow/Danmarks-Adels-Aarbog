@@ -358,17 +358,17 @@ DECLARE v text:=regexp_replace(translate(p_tekst,chr(160)||chr(8239),'  '),E'[ \
   c_maerke constant text:='(?: ?(?:†|d[.]|død|begr[.]|begravet|bisat|døbt))? ?';
   c_aar constant text:='(?:1[0-9]{3}|20[0-9]{2})';
 BEGIN
-  IF v IS NULL OR v ~ '(?<![A-Za-zæøå])(?:Ca|O|C|Omkr|Omkring|Omtr|Omtrent|Vistnok|Maaske|Måske|Formentlig|Muligvis|Senere|Senest|Tidligst|Efter|El|Eller|Før|Ikke|Rettere|Mellem)(?![A-Za-zæøå])' OR EXISTS (SELECT 1 FROM regexp_split_to_table(v,',') l
-       WHERE l !~ ('^'||c_maerke||'(?:sm?st[.] )?(?:'||c_sted||' )?(?:'||c_dato||' )?'||c_aar||'(?: '||c_sted||'| sm?st[.])? ?(?:[.] ?(?:(?:[[]|—|–)[^0-9?,]*)?)?$')
+  IF v IS NULL OR v ~ '(?<![A-Za-zæøå])(?:Ca|Cirka|Circa|O|C|Omk|Omkr|Omkring|Omtr|Omtrent|Omtrentlig|Henved|Vist|Vistnok|Maaske|Måske|Formentlig|Formodentlig|Muligvis|Sandsynligvis|Antagelig|Usikker|Usikkert|Senere|Senest|Tidligst|Tidligere|Efter|Eft|El|Ell|Eller|Før|Inden|Endnu|Siden|Ikke|Ej|Rettere|Mellem)(?![A-Za-zæøå])' OR EXISTS (SELECT 1 FROM regexp_split_to_table(v,',') l
+       WHERE l !~ ('^'||c_maerke||'(?:sm?st[.] )?(?:'||c_sted||' )?(?:'||c_dato||' )?'||c_aar||'(?: '||c_sted||'| sm?st[.])? ?(?:[.] ?(?:[[]'||c_stort||'(?: '||c_stort||')*[]] ?)?(?:[—–] ?(?:(?:Børn|Sønner|Døtre|Søn|Datter)(?![a-zæøå])[^0-9?,]*)?)?)?$')
          AND l !~ ('^'||c_maerke||'(?:'||c_sted||'|sm?st[.])? ?$')) THEN RETURN NULL; END IF;
   RETURN (SELECT CASE WHEN count(DISTINCT m[1])=1 THEN min(m[1])::integer END FROM regexp_matches(v,'('||c_aar||')','g') m);
 END $$;
 
 -- En parentes lige ved et tal tager forbehold for det (»1905 (?)«, »1905 (formentlig)«, »1905 (1908)«) og bliver til et spørgsmålstegn, medmindre den
--- nævner et sted eller en anden persons død (»1840 (Tvilling)«, »1920 (Broder † 1921)«).
+-- har en kendt form: et sted, en tvilling eller en andens død (»1840 (Kbh.)«, »1840 (Tvilling)«, »1920 (Broder † 1921)«).
 CREATE FUNCTION private.tvivl_i_parentes(p_tekst text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
-DECLARE v text:=p_tekst; c_god constant text:='(?! *(?:Ca|O|C|Omkr|Omkring|Omtr|Omtrent|Vistnok|Maaske|Måske|Formentlig|Muligvis|Senere|Senest|Tidligst|Efter|El|Eller|Før|Ikke|Rettere|Mellem)(?![A-Za-zæøå])) *[A-ZÆØÅÄÖÜ](?:[^()?0-9]*|[^()?]*†[^()?]*)[)]';
+DECLARE v text:=p_tekst; c_god constant text:='(?! *(?:Ca|Cirka|Circa|O|C|Omk|Omkr|Omkring|Omtr|Omtrent|Omtrentlig|Henved|Vist|Vistnok|Maaske|Måske|Formentlig|Formodentlig|Muligvis|Sandsynligvis|Antagelig|Usikker|Usikkert|Senere|Senest|Tidligst|Tidligere|Efter|Eft|El|Ell|Eller|Før|Inden|Endnu|Siden|Ikke|Ej|Rettere|Mellem)(?![A-Za-zæøå])) *(?:Tvilling(?:er)?|Kbh(?:v?n)?[.]?|(?:i|paa|på|ved)(?: (?:[A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.''’-]*|i|paa|på|ved|og|af|v[.]|pr[.]|du|de|la|der|am|an))* [A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.''’-]*|[A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.''’-]* †[^()?A-Za-zæøå]*) *[)]';
   c text:='(?<=[0-9]) *[(](?!'||c_god||')[^()]*[)]|[(](?!'||c_god||')[^()]*[)](?= *[0-9])';
 BEGIN
   WHILE v ~ c LOOP v:=regexp_replace(v,c,' ? ','g'); END LOOP;
