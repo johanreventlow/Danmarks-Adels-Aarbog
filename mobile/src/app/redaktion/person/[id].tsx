@@ -661,7 +661,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   ) : null}
                 </View>
               ))}
-              <Pressable style={{ paddingVertical: 6 }} onPress={() => setPickerType('organisation')}>
+              <Pressable style={{ paddingVertical: 6 }} accessibilityRole="button" onPress={() => setPickerType('organisation')}>
                 <Mono size={9} color={Colors.bordeaux}>+ Tilføj hverv</Mono>
               </Pressable>
 

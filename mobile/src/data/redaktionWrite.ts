@@ -650,6 +650,8 @@ const STED_FEJL: Record<string, string> = {
 
 // PostgREST/Postgres-fejl → dansk UI-tekst (spec §9). Fald tilbage til rå besked.
 export function oversaetFejl(message: string): string {
+  // Tabt forbindelse (spejler webs UAFKLARET): svaret udeblev, så vi ved ikke, om skrivningen nåede frem.
+  if (/Network request failed|Failed to fetch/.test(message)) return 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Se efter, før du prøver igen.';
   // Review 37 R37C2-1 (spejler web): red_fortryd_change_set afviser et sæt, der selv er en fortrydelse.
   if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
   // #783: en tekst i sættet er fjernet fra ændringsloggen før en fuld sletning.

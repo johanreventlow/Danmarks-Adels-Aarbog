@@ -37,6 +37,7 @@ import PersonEditor from '../../../app/redaktion/person/[id]';
 import { HvervSheet } from '../HvervSheet';
 import { useStore } from '../../../store/useStore';
 
+const INTET_SVAR = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Se efter, før du prøver igen.';
 const HVERV = { relationId: 900004, art: 'hverv', navn: 'Eksempelrådet', rolle: 'formand', periode: '1900-1910' };
 
 beforeEach(() => {
@@ -118,7 +119,7 @@ test('naevnt_som_sendes', async () => {
 test('periode_uden_aar_afvises_paa_dansk', async () => {
   await udfyld();
   await skriv('Periode', 'i mange aar');
-  expect(ark().getByText('Perioden mangler et årstal. Skriv et årstal, eller lad feltet stå tomt.')).toBeTruthy();
+  expect(ark().getByRole('alert')).toHaveTextContent('Perioden mangler et årstal. Skriv et årstal, eller lad feltet stå tomt.');
   await gem();
   expect(screen.queryByText('Skriv til basen')).toBeNull();
 });
@@ -128,7 +129,8 @@ test('netfejl_bevarer_felter', async () => {
   await udfyld();
   await gem();
   await skrivTilBasen();
-  expect(screen.getByText('Network request failed')).toBeTruthy();
+  expect(screen.getByText(INTET_SVAR)).toBeTruthy();
+  expect(screen.queryByText(/Network request failed/)).toBeNull();
   await annuller();
   expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
   expect(ark().getByLabelText('Bogens ordlyd for hvervet').props.value).toBe('Formand for rådet 1900-1910.');
@@ -147,7 +149,7 @@ test('netfejl_bevarer_felter: kaster onGem, står fejlen i arket, og felterne be
   await skriv('Bogens ordlyd', 'Formand for rådet.');
   await fireEvent.press(ark().getByText('Eksempelbogen'));
   await act(async () => { gem(); });
-  expect(ark().getByText('Network request failed')).toBeTruthy();
+  expect(ark().getByRole('alert')).toHaveTextContent(INTET_SVAR);
   expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
 });
 
@@ -185,4 +187,48 @@ test('aldrig_tilfoejRelation_for_organisation', async () => {
   await skrivTilBasen();
   expect(mockRpc.mock.calls.map((c) => c[0])).toEqual(['red_tilfoej_embede']);
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+// Et udskudt svar: forhåndsvisningen kan ikke lukkes, mens der skrives.
+async function sendOgVent() {
+  let svar!: (v: unknown) => void;
+  mockRpc.mockReturnValue(new Promise((r) => { svar = r; }));
+  await udfyld();
+  await gem();
+  await skrivTilBasen();
+  await act(async () => {
+    fireEvent.press(screen.getByTestId('preview-baggrund'));
+    fireEvent(screen.getByText(/rpc red_tilfoej_embede/), 'requestClose');
+  });
+  expect(screen.getByText(/rpc red_tilfoej_embede/)).toBeTruthy();
+  expect(screen.queryByTestId('hverv-ark')).toBeNull();
+  return (v: unknown) => act(async () => { svar(v); });
+}
+
+test('sent_svar_efter_forsoeg_paa_at_lukke: skrivningen lukker sit eget ark', async () => {
+  const svar = await sendOgVent();
+  await svar({ data: 900004, error: null });
+  expect(screen.queryByTestId('hverv-ark')).toBeNull();
+  expect(screen.queryByText(/rpc red_tilfoej_embede/)).toBeNull();
+});
+
+test('sent_fejlsvar_efter_forsoeg_paa_at_lukke: intet tekst tabt', async () => {
+  const svar = await sendOgVent();
+  await svar({ data: null, error: { message: 'TypeError: Failed to fetch' } });
+  expect(screen.getByText(INTET_SVAR)).toBeTruthy();
+  await annuller();
+  expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
+});
+
+test('arket står oven på tastaturet', async () => {
+  await render(<PersonEditor />);
+  await vaelgOrganisation();
+  expect(within(screen.getByTestId('tastatur-ramme')).getByTestId('hverv-ark')).toBeTruthy();
+});
+
+test('tom kildeliste forklares', async () => {
+  useStore.setState({ redaktionAux: { ...useStore.getState().redaktionAux!, kildeListe: [] } });
+  await render(<PersonEditor />);
+  await vaelgOrganisation();
+  expect(ark().getByText('Kilderne kunne ikke hentes. Prøv igen senere.')).toBeTruthy();
 });

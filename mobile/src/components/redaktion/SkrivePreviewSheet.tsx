@@ -47,9 +47,12 @@ export function SkrivePreviewSheet({ change, onClose, onApplied, onError }: {
       ? 'Luk'
       : 'Skriv til basen';
 
+  // Mens der skrives, kan arket ikke lukkes: et sent svar ville lukke det, der var åbnet imens, og en fejl gå tabt.
+  const luk = status === 'busy' ? () => undefined : onClose;
+
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
+    <Modal visible transparent animationType="slide" onRequestClose={luk}>
+      <Pressable testID="preview-baggrund" style={styles.backdrop} onPress={luk} />
       <View style={styles.sheet}>
         <Serif size={20} style={{ marginBottom: 10 }}>
           {dryRun ? 'Dry-run · skriver ikke' : 'LIVE · skriver til basen'}

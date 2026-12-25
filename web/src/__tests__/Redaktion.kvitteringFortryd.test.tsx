@@ -651,8 +651,7 @@ describe('»Fortryd« efter stedskift på en familie (2e, #552)', () => {
       { familyId: '6', type: 'vielse', partnere: [], boern: [], sourceIds: [], begivenheder: [] }]);
     mocks.hentStedRegister.mockResolvedValue([
       { id: '900002', navn: 'Eksempel Kapel', type: 'kirke', parent_id: null, lat: null, lon: null, wikidata_qid: null }]);
-    // Databasen giver »family«-poster; kernens HistorikPostRef mangler typen (derfor castet).
-    opslag = [fundet(saet({ id: CS, handling: 'sted_flyt_fakta', poster: [{ ...post(5, 'Eksempelfamilien'), type: 'family' as never }] }))];
+    opslag = [fundet(saet({ id: CS, handling: 'sted_flyt_fakta', antal_poster: 2, poster: [post(900101, 'Eksempel Kirke', 'place'), post(900002, 'Eksempel Kapel', 'place')] }))];
     window.history.pushState(null, '', '/redaktion/family/5');
     render(<Redaktion />);
     await klar();
@@ -673,6 +672,8 @@ describe('»Fortryd« efter stedskift på en familie (2e, #552)', () => {
     await ro();
     const foer = mocks.fetchFamilieArk.mock.calls.length;
     fireEvent.click(fortrydKnap()!);
+    // To poster i sættet: der spørges først.
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fortryd hele ændringen' }));
     await waitFor(() => expect(kald('red_fortryd_change_set')[0]?.[1]).toEqual({ p_change_set_id: CS, p_force: false }));
     await waitFor(() => expect(mocks.fetchFamilieArk.mock.calls.length).toBe(foer + 1));
   });

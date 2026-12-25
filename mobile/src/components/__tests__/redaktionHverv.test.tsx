@@ -45,6 +45,6 @@ test('hverv: knappen åbner organisationsvælgeren; nuværende hverv vises som f
   expect(screen.getByText('🗑')).toBeTruthy();
   expect(screen.queryByText('Tilføjes på web med kilde')).toBeNull();
   expect(mockVaelger).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByText('+ Tilføj hverv'));
+  await fireEvent.press(screen.getByRole('button', { name: '+ Tilføj hverv' }));
   expect(mockVaelger.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'organisation' });
 });

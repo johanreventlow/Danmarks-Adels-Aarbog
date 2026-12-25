@@ -158,6 +158,10 @@ test('oversaetFejl: fortryd af en fortrydelse → dansk (review 37 R37C2-1)', ()
   expect(oversaetFejl('FORTRYD_AF_FORTRYDELSE')).toBe('En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.');
 });
 
+test.each(['TypeError: Network request failed', 'TypeError: Failed to fetch'])('oversaetFejl: tabt forbindelse på dansk (%s)', (raa) => {
+  expect(oversaetFejl(raa)).toBe('Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Se efter, før du prøver igen.');
+});
+
 test('oversaetFejl: omvendt datointerval → dansk (review 37 D5)', () => {
   expect(oversaetFejl('DATO_INTERVAL_OMVENDT')).toBe('Datoerne er i forkert rækkefølge: den tidligste dato ligger efter den seneste.');
 });
