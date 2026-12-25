@@ -69,18 +69,18 @@ SELECT cs.operation, count(*) AS antal, count(cs.handling_noegle) AS med_noegle,
 SELECT count(*) AS handlinger, max(n) AS flest_saet_i_en, count(*) FILTER (WHERE n > 1) AS med_flere, count(*) FILTER (WHERE n > 20) AS over_20
   FROM (SELECT count(*) AS n FROM public.change_set WHERE handling_noegle IS NOT NULL GROUP BY handling_noegle) h;
 
-\echo '10. Tid for den første side »Seneste ændringer« (21 sæt, så »Vis ældre« kan afgøres; kravet er højst 700 ms). Andet kald er det typiske'
+\echo '10. Tid for den første side »Seneste ændringer« (nyeste sæt i 21 handlinger, så »Vis ældre« kan afgøres; kravet er højst 700 ms). Andet kald er det typiske'
 SELECT coalesce(array_agg(s.id), '{}') AS ids FROM (
-  SELECT cs.id FROM public.change_set cs WHERE cs.handling_noegle IS NOT NULL ORDER BY cs.id DESC LIMIT 21) s \gset
+  SELECT max(cs.id) AS id FROM public.change_set cs WHERE cs.handling_noegle IS NOT NULL GROUP BY cs.handling_noegle ORDER BY 1 DESC LIMIT 21) s \gset
 \timing on
 SELECT count(*) AS saet, sum(octet_length(j.saet::text)) AS byte, max((j.saet->>'antal_poster')::int) AS flest_poster FROM private.historik_side_json(:'ids'::bigint[], NULL, NULL) j;
 SELECT count(*) AS saet, sum(octet_length(j.saet::text)) AS byte, max((j.saet->>'antal_poster')::int) AS flest_poster FROM private.historik_side_json(:'ids'::bigint[], NULL, NULL) j;
 \timing off
 
-\echo '11. Værste tilfælde: de 20 største sæt fra redaktionens funktioner, med eller uden nøgle'
+\echo '11. Værste tilfælde: de 20 største sæt med nøgle'
 SELECT coalesce(array_agg(s.id), '{}') AS ids FROM (
   SELECT cs.id FROM public.change_set cs JOIN public.change_event ce ON ce.change_set_id = cs.id
-   WHERE cs.handling_noegle IS NOT NULL OR cs.operation LIKE 'red\_%'
+   WHERE cs.handling_noegle IS NOT NULL
    GROUP BY cs.id ORDER BY count(*) DESC LIMIT 20) s \gset
 \timing on
 SELECT count(*) AS saet, sum(octet_length(j.saet::text)) AS byte, max((j.saet->>'antal_poster')::int) AS flest_poster FROM private.historik_side_json(:'ids'::bigint[], NULL, NULL) j;

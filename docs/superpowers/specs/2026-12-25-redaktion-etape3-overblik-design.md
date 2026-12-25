@@ -1,6 +1,6 @@
 # Redaktionens etape 3: Overblik, fælles søgning og ny menu
 
-**Status:** udkast 2026-12-25, uafhængigt gennemgået (GO med rettelser, indarbejdet); projektejeren har svaret på de tre spørgsmål (afsnit 10); designet som helhed afventer projektejerens ja. Udfylder afsnit 4, 5, 6.3 og 7 i det godkendte
+**Status:** udkast 2026-12-25, uafhængigt gennemgået to gange (begge: GO med rettelser, indarbejdet); projektejeren har svaret på de tre spørgsmål (afsnit 10); designet som helhed afventer projektejerens ja. Udfylder afsnit 4, 5, 6.3 og 7 i det godkendte
 [paraplydesign](2026-12-23-redaktion-samlet-interface-design.md). Issue #552. Optællingen er læst i koden på `main` (`bd3093018`).
 Den rigtige database er ikke målt; de manglende tal står i afsnit 9.
 
@@ -57,7 +57,7 @@ Redaktionen   Overblik  Personer  Godser  Steder  Billeder  Mere ▾   [Søg]   
 
 - Punkterne er links, så de kan åbnes i en ny fane. Sidebjælken forsvinder, og skærmene får dens plads.
 - **Personer** har to faner, *Personer* og *Familier*, og visningen *Kvalitetsark*. **Godser** har *Godser* og *Majorater*.
-- **Øvetilstand** og båndet står fast øverst på alle sider. Skift af menupunkt, søgning og tilbageknap går gennem den nuværende advarsel om ugemt tekst.
+- **Øvetilstand** og båndet står fast øverst på alle sider. Skift af menupunkt, søgefeltet i toppen og tilbageknappen går gennem den nuværende advarsel om ugemt tekst.
 - **Forklaringer** (slår hjælpeteksten på den gamle personskærm til og fra) flytter fra toplinjen til den skærm. Menupunkternes antal poster
   flytter til listernes overskrift.
 - **Det faste »Reventlow ▾« fjernes.** Menuen gælder alle slægter (afsnit 8, #916).
@@ -76,10 +76,12 @@ Redaktionen   Overblik  Personer  Godser  Steder  Billeder  Mere ▾   [Søg]   
 | `…?q=…&filter=…&sortering=…` | Listen med søgning, filter og sortering. Ukendte værdier ignoreres |
 | `/redaktion/media?filter=…`, `/redaktion/kildepersonaer?filter=…`, `/redaktion/foraeldre-konflikter?filter=…` | Skærmen med den kø eller status valgt, så link fra Overblik rammer det rigtige |
 | `/redaktion/steder?q=…` | Kortredaktøren med søgningen udfyldt |
-| `/redaktion/person?visning=kvalitetsark` | Kvalitetsarket. Det gemte valg gælder kun `/redaktion/person` uden id og uden parameter; **en adresse med id viser altid personen** |
+| `/redaktion/person?visning=kvalitetsark` | Kvalitetsarket. Det gemte valg gælder kun `/redaktion/person` helt uden id og parametre, så »Vis alle« fra søgningen altid viser listen; **en adresse med id viser altid personen** |
 
-Søgning, filter og sortering **udskifter** adressen og giver ikke et nyt trin i tilbageknappen, som derfor altid fører til den forrige side. Udskiftningen
-sker på samme sti og forlader ingen formular; den går uden om advarslen om ugemt tekst. Pladsen på listen huskes, så længe fanen er åben.
+Listens egen søgning, filter og sortering **udskifter** adressen og giver ikke et nyt trin i tilbageknappen, som derfor fører til den forrige side.
+Selve udskiftningen går uden om rammens advarsel om ugemt tekst (`forbiVagt` i `web/src/router.ts`), fordi en post ved siden af listen bliver stående.
+**Lukker filterskiftet en formular, gælder skærmens egen advarsel fortsat.** Det er tilfældet i Kildepersonaer, hvor et nyt filter lukker sagen og rydder begrundelsen.
+Pladsen på listen huskes, så længe fanen er åben.
 
 ## 4. Lister
 
@@ -104,10 +106,10 @@ Alle rækker har samme opbygning. Overskriften er et link.
 
 - Steder, Billeder, Kvalitetsark, Kildepersonaer, Sammenlign udgaver, Feed-styring og Slettede personer beholder deres egne lister.
   Det eneste nye i dem er, at Steder, Billeder og Kildepersonaer læser søgning eller filter fra adressen (afsnit 3).
-- Forældre-konflikter får filteret *Mangler afgørelse* / *Alle* og hentes i sider.
+- Forældre-konflikter får filteret *Mangler afgørelse* / *Alle*. Alle rækker hentes, også over 1.000.
 - Personlistens linjefilter, sortering og bogstaver bevares, og det samme gør »+ Opret person« og »+ Opret gods« med det, der står i søgefeltet.
 - **Fra en liste til en post:** øverst på posten står »2 af 7 · Forrige · Næste · Tilbage til listen«. Rækkefølgen er listens, som den så ud, da posten
-  blev åbnet. Åbnes en post direkte, vises linjen ikke.
+  blev åbnet. Forrige og Næste går gennem advarslen om ugemt tekst og udskifter adressen, så tilbageknappen fører til listen. Åbnes en post direkte, vises linjen ikke.
 - En liste siger altid, om den hentes, er tom, eller ikke kunne hentes; i sidste tilfælde med »Prøv igen«.
 
 ## 5. Søgning
@@ -130,19 +132,22 @@ To dele, der hentes hver for sig. Fejler en del, står det dér, med »Prøv ige
 
 | Linje | Hvad tælles | Databaseændring |
 |---|---|---|
-| Forældre, der ikke er afgjort | `red_foraeldre_konflikt`, hvor status er alt andet end `afklaret`, og hvor personen ikke er markeret »forældre ukendt« (dér afviser databasen et valg) | nej |
+| Forældre, der ikke er afgjort | `red_foraeldre_konflikt`, hvor status er tom eller andet end `afklaret`, og hvor personen ikke er markeret »forældre ukendt« (dér afviser databasen et valg) | nej |
 | Kildepersonaer | Forslag, uafklarede og uafklarede dubletter, hver sit tal. Køen giver højst 100 ad gangen, så over 99 vises »100 eller flere« | nej |
 | Billeder uden rettigheder eller ikke offentliggjort | Køen »Rettigheder« under Billeder, samme regel | nej |
 | Godser uden sted | Hverken sted eller godssted; med majorater, uden sammenlagte og »ikke et gods« | nej |
 | Filer, der venter på sletning | `red_person_purge_udbakke`; vises kun, når der er nogen | nej |
+
+Tal og liste beregnes af samme funktion i koden. For forældre hentes alle rækker og markeringerne »forældre ukendt«, og forskellen findes i browseren, fordi
+databasens oversigt ikke kender markeringen. En tom status betyder »aldrig afgjort« og skal med.
 
 Under linjerne står et link til *Sammenlign udgaver* uden tal. Et 0 vises som »Ingen lige nu«. Et tal, der ikke kunne hentes, vises som »Kunne ikke hentes«.
 Uenige datoer er **ikke** med: de skal tælles med kernens regel, og der er endnu ingen skærm, hvor de kan afgøres (etape 6).
 
 **B. Seneste ændringer.** De 20 nyeste handlinger og »Vis ældre«. Hver række har tidspunkt, hvem, hvad der skete, hvilken post (link) og »Fortryd« med
 samme regler, spørgsmål og svar som i postens egen historik (`historikTekst`, `fortrydValg`, `useFortryd`). Posten nævnes altid, også når der kun er én.
-Ét klik kan give mange ændringer i databasen, fx »Afvis alle kandidater«. De vises som én række, »12 ændringer i samme handling«, der kan foldes ud;
-hver ændring har da sin egen »Fortryd«.
+Ét klik kan give mange ændringer i databasen, fx »Afvis alle kandidater«. De vises som én række, »12 ændringer i samme handling«, der kan foldes ud.
+»Fortryd« står kun på en række med én ændring. Er der flere, folder man ud, og hver ændring har sin egen. Er nogle fortrudt, står der »3 af 12 fortrudt«.
 
 ### Hvilke ændringer vises?
 
@@ -151,25 +156,29 @@ handling (`change_set.handling_noegle`). Importer og store rettelser fra Mac'en 
 knapperne, så funktionens navn kan ikke skille dem ad, og én rettelse på flere tusind rækker ville ellers skubbe alt andet ud af listen.
 
 - Alt, der ikke vises her, står fortsat i historikken på den enkelte post.
-- Ændringer fra før etape 1 vises ikke. En fortrydelse står ikke som sin egen række; den fortrudte ændring er mærket »Fortrudt«.
+- Ændringer fra før etape 1 vises ikke. En fortrydelse står ikke som sin egen række; den fortrudte ændring er mærket »Fortrudt«. Undtaget er
+  fortrydelsen af en offentliggjort bogtekst: den er en almindelig handling i databasen og får sin egen række.
 - Afgørelser i Kildepersonaer er ikke ændringssæt og har deres egen historik på skærmen.
 - **Appen** sender ikke nummeret i dag. Det tilføjes i dens fælles skrivevej (`mobile/src/data/redaktionWrite.ts`) og i
   billedernes (`mediaDedup.ts`). Før den nye app er installeret, mangler ændringer fra telefonen; det står under listen, til det er sket.
 
 ### Den nye læsefunktion
 
-`public.red_seneste_aendringer(p_foer_id bigint DEFAULT NULL, p_limit integer DEFAULT 20) RETURNS jsonb`
+`public.red_seneste_aendringer(p_foer_id bigint DEFAULT NULL, p_limit integer DEFAULT 20, p_noegle uuid DEFAULT NULL) RETURNS jsonb`
 
 - Kun redaktion (ellers `42501`); `p_limit` 1-50 (ellers `22023`); `STABLE SECURITY DEFINER`; fast `search_path`. EXECUTE kun til `authenticated`.
-- Svar: `{handlinger: [{noegle, antal, saet, andre_poster}], naeste_foer_id}`, nyeste først. `antal` er handlingens ændringer, og `saet` er den nyeste af dem,
-  bygget med den eksisterende `private.historik_side_json(…, NULL, NULL)`, så klienten bruger samme type som i `red_historik`. Folder man en handling ud, hentes resten
-  med `red_min_handling(noegle)`, som findes (højst 20 og kun ens egne; er der flere, står det, og de findes i posternes historik).
-- `andre_poster: [{type, id, findes}]`, højst 10: `historik_side_json` navngiver kun personer, godser, steder, organisationer og billeder, og mange knapper gemmer
-  ikke, hvilken post de hører til. Familier, kilder, våben, linjer og slægter findes derfor med `private.historik_event_poster` og sættets eget subjekt.
-  Klienten skriver »En familie«, »En kilde« osv. med link, når posten findes (`private.historik_post_findes`). Er der slet ingen post, står kun, hvad der skete.
+- **Svar:** `{raekker: [{noegle, antal, antal_fortrudt, saet, andre_poster}], naeste_foer_id}`, nyeste først. Uden `p_noegle` er en række en handling: `antal` tæller
+  alle dens ændringer, og `saet` er den nyeste. Med `p_noegle` foldes én handling ud, også en anden redaktørs: hver række er da én ændring med `antal` 1.
+- `saet` bygges med den eksisterende `private.historik_side_json(…, NULL, NULL)`, så klienten bruger samme type som i `red_historik`.
+- **Sidedeling:** en handling sorteres og afgrænses på sin nyeste ændrings id. `naeste_foer_id` er det id for sidens sidste række, og næste side er handlinger, hvis nyeste
+  id er mindre. Grupperingen sker før afgrænsningen, så en handling aldrig deles mellem to sider. Med `p_noegle` gælder det samme for ændringernes egne id'er.
+  Klienten fjerner gengangere på `noegle`, hvis en handling får flere ændringer, mens listen er åben.
+- `andre_poster: [{type, id, findes}]`, højst 10, gælder den ændring, der står i `saet`. `historik_side_json` navngiver kun personer, godser, steder, organisationer
+  og billeder, og mange knapper gemmer ikke, hvilken post de hører til. Familier, kilder, våben, linjer og slægter findes derfor med `private.historik_event_poster`
+  og sættets eget subjekt. Klienten skriver »En familie«, »En kilde« osv. med link, når posten findes (`private.historik_post_findes`). Er der slet ingen post, står kun, hvad der skete.
 - `change_set.summary` returneres aldrig, for den kan bære en slettet persons navn. Svaret kan nævne nulevende, præcis som `red_historik` i dag, og kun for redaktører.
-- **Målt lokalt** med en foreløbig forespørgsel på opdigtede data i prods størrelse fra 20/12 (6.000 sæt, 25.000 hændelser): 68-87 ms for en side, 21-30 ms når
-  siden kun er familier og kilder, 75 ms for de 20 største sæt. Krav: højst 700 ms, som etape 1.
+- **Målt lokalt** med foreløbige forespørgsler på opdigtede data i prods størrelse fra 20/12 (6.000 sæt, 25.000 hændelser): 53-87 ms for en side og 51 ms for de 20 største
+  sæt. Det allerførste kald i en ny forbindelse tog 578 ms. Krav: højst 700 ms, som etape 1, også for det første kald. Den færdige funktion måles igen i 3b.
 
 Blokken følger `docs/database-current-state.md`: `schema.sql`, navngiven blok i `db-migrations.sql`, `red_*`-listen i `db-rls.sql`, verify-enhed, opgraderingstest,
 tilbagerulning og runbook. Kørslen i prod kræver særskilt ja. Findes funktionen ikke, viser del B »Kunne ikke hentes«; resten af siden virker.
@@ -190,13 +199,14 @@ venter derfor på 2d (og 2e, #903). Skærmenes indhold flyttes ikke.
 - Alle 15 punkter og den skjulte adresse kan nås fra den nye menu; gamle adresser åbner det samme som før (undtagen `/redaktion` og lister uden id).
 - Liste → post → tilbage giver samme søgning, filter, sortering og plads. Forrige/Næste følger den åbnede liste, også når posten falder ud af filteret.
 - Med kvalitetsarket som gemt valg åbner et link til en person stadig personen.
-- Et filterskift ved siden af en åben formular bevarer teksten uden at spørge.
-- Ugemt tekst giver advarslen ved menu, søgning, Forrige/Næste, tilbageknap og link fra Overblik.
+- Et filterskift i en liste, der står ved siden af en åben formular, bevarer teksten uden at spørge. I Kildepersonaer spørges der, før begrundelsen ryddes.
+- Ugemt tekst giver advarslen ved menu, søgefeltet i toppen, Forrige/Næste, tilbageknap og link fra Overblik.
 - For hver del af Overblik: henter, 0, tal og fejl ser forskellige ud, og én fejl påvirker ikke de andre.
-- Hvert tal er lig antallet på den liste, linket åbner.
+- Hvert tal er lig antallet på den liste, linket åbner, også for forældre, der aldrig er afgjort (tom status).
 - Fortryd fra Overblik: gemt, konflikt, allerede fortrudt, tabt svar og øvetilstand.
 - Andre end redaktører får ingen opslag til Overblik. En gæst får ingen redaktionskode, og læsernes startpakke vokser ikke (`byg.test.mjs`).
-- Databasen: gæst og medlem afvises; grænser; et sæt uden nummer og en fortrydelse vises ikke; en handling med flere sæt er én række; en familie og en kilde kommer med i
+- Databasen: gæst og medlem afvises; grænser; et sæt uden nummer og en fortrydelse vises ikke; en handling med flere sæt er én række, også når en anden handlings sæt ligger ind imellem, og kommer kun på én side;
+  udfoldning viser alle dens sæt; delvist fortrudt tælles rigtigt; en familie og en kilde kommer med i
   `andre_poster`; siderne overlapper ikke; summary findes ikke i svaret.
 - Skærmbilleder i 1280 og 390 px med opdigtede data.
 
