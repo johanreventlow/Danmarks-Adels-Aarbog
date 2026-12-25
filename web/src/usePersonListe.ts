@@ -9,11 +9,12 @@ export function usePersonListe() {
   const [foraeldede, setForaeldede] = useState<string[]>([]); // gemt, men linjen kunne ikke hentes igen
   const nr = useRef(0);
   const visteListe = useRef(0);
+  const slettede = useRef(new Set<string>());
   const linjer = useRef(new Map<string, { nr: number; person?: RedPerson }>());
 
   const hentPersonLinje = useCallback((id: string) => {
     const mit = ++nr.current;
-    linjer.current.set(id, { nr: mit });
+    linjer.current.set(id, { nr: mit, person: linjer.current.get(id)?.person }); // den forrige linje er stadig nyere end en ældre liste
     const nyeste = () => linjer.current.get(id)?.nr === mit;
     fetchRedaktionPersoner(id).then((svar) => {
       if (!nyeste()) return;
@@ -36,10 +37,18 @@ export function usePersonListe() {
     visteListe.current = mit;
     for (const [id, l] of linjer.current) if (l.nr < mit) linjer.current.delete(id);
     // Det, der er tilbage, er bestilt efter listen og derfor nyere.
-    setPersons(svar.map((p) => linjer.current.get(p.id)?.person ?? p));
+    setPersons(svar.filter((p) => !slettede.current.has(p.id)).map((p) => linjer.current.get(p.id)?.person ?? p));
     setForaeldede((ider) => ider.filter((id) => linjer.current.has(id)));
     return svar;
   }, []);
 
-  return { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner };
+  // Slettet helt kan ikke fortrydes, så en liste, der er bestilt før sletningen, må ikke sætte personen tilbage.
+  const fjernPerson = useCallback((id: string) => {
+    slettede.current.add(id);
+    linjer.current.delete(id);
+    setPersons((alle) => alle.filter((p) => p.id !== id));
+    setForaeldede((ider) => ider.filter((x) => x !== id));
+  }, []);
+
+  return { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner, fjernPerson };
 }

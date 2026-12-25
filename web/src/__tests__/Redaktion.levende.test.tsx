@@ -150,7 +150,7 @@ test('kan linjen ikke hentes igen, siges det, og »Hent igen« henter den', asyn
   linje = { ...linje, navn: 'Eksempel Rettet' };
   mocks.fetchRedaktionPersoner.mockRejectedValueOnce(new Error('eksempelfejl'));
   gem();
-  fireEvent.click(await screen.findByRole('button', { name: 'Hent navn og årstal igen' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Hent linjen igen' }));
   expect((await screen.findAllByText('Eksempel Rettet')).length).toBeGreaterThanOrEqual(2);
   expect(screen.queryByText(/kunne ikke hentes igen for/)).toBeNull();
 });

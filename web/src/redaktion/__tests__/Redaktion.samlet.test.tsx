@@ -193,7 +193,7 @@ describe('kontrakten', () => {
     vi.mocked(fetchRedaktionPersoner).mockRejectedValueOnce(new Error('eksempelfejl'));
     await act(async () => { await mocks.kontrakt!.gemOcrFelt(ocr, tekst); });
     expect(vi.mocked(fetchRedaktionPersoner).mock.lastCall).toEqual([ocr.personId]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Hent navn og årstal igen' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hent linjen igen' }));
     await waitFor(() => expect(screen.queryByText(/kunne ikke hentes igen for/)).toBeNull());
   });
   test('en fejl fra gemOcrFelt går til formularen uden kvittering', async () => {

@@ -487,7 +487,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [activeLetter, setActiveLetter] = useState<string | null>(null);
   const [activeLinje, setActiveLinje] = useState<string | null>(null);
 
-  const { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner } = usePersonListe();
+  const { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner, fjernPerson } = usePersonListe();
   const [recCache, setRecCache] = useState<Record<string, EntityRecord[]>>({});
   const [evidence, setEvidence] = useState<PersonEvidence | null>(null);
   const [haendelser, setHaendelser] = useState<HaendelsePost[]>([]);
@@ -1877,7 +1877,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (s.poster.some((p) => p.type === 'person')) {
       try {
         personer = await hentAllePersoner();
-      } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
+      } catch { s.poster.forEach((p) => { if (p.type === 'person') hentPersonLinje(String(p.id)); }); } // fejler det også, siger banneret det
     }
     // En fortrudt »Ny udgave« har slettet en kilde. Udgave-listen er global, så den hentes uanset, hvor man står.
     if (s.handling === 'red_opret_kilde') {
@@ -2274,8 +2274,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       <PanelGraense navn="Topbjælken" tegn={renderTopBar} />
       {foraeldede.length > 0 && (
         <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
-          <span style={{ flex: 1 }}>Ændringen er gemt, men navn og årstal kunne ikke hentes igen for {foraeldede.map((id) => `»${persons.find((p) => p.id === id)?.navn ?? `person ${id}`}«`).join(', ')}. Det, du ser, kan være forældet.</span>
-          <button type="button" onClick={() => foraeldede.forEach(hentPersonLinje)}>Hent navn og årstal igen</button>
+          <span style={{ flex: 1 }}>Ændringen er gemt, men personens linje kunne ikke hentes igen for {foraeldede.map((id) => `»${persons.find((p) => p.id === id)?.navn ?? `person ${id}`}«`).join(', ')}. Navn, årstal, »Levende« og »Privat« kan være forældet.</span>
+          <button type="button" onClick={() => foraeldede.forEach(hentPersonLinje)}>Hent linjen igen</button>
         </div>
       )}
       {dryRun && (
@@ -2363,7 +2363,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         rensHelt={(opts) => { begyndSkrivning(); return executeRensNavnILog({ ...opts, role }, (c, o) => submitChange(c, { ...o, erAktuel: () => erAktuelRef.current() })); }}
         oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
-          setPersons((ps) => ps.filter((p) => p.id !== sletPerson.id));
+          fjernPerson(sletPerson.id);
           setKvRows((rs) => rs.filter((r) => r.personId !== sletPerson.id));
           setRecordId((id) => id === sletPerson.id ? null : id);
           // Tøm også »hentet«-markeringen, ellers genhentes tidligere besøgte entitetslister aldrig (Codex-review P2).

@@ -59,3 +59,24 @@ test('fejlede personer huskes hver for sig, til linjen eller en nyere liste er h
   await kald[3].land([person('1', 'Ny'), person('2', 'Bent')]);
   expect(r.current.foraeldede).toEqual([]);
 });
+
+test('fejler det andet af to hurtige opslag, holder den første linje stand mod en ældre liste', async () => {
+  const { r, navne } = liste();
+  act(() => { void r.current.hentAllePersoner(); r.current.hentPersonLinje('1'); });
+  await kald[1].land([person('1', 'Første gem')]);
+  act(() => r.current.hentPersonLinje('1'));
+  await kald[2].fejl();
+  await kald[0].land([person('1', 'Gammel')]);
+  expect(navne()).toEqual(['Første gem']);
+  expect(r.current.foraeldede).toEqual(['1']);
+});
+
+test('en helt slettet person kommer ikke tilbage med en ældre liste og nævnes ikke længere', async () => {
+  const { r, navne } = liste();
+  act(() => { r.current.hentPersonLinje('1'); void r.current.hentAllePersoner(); });
+  await kald[0].fejl();
+  act(() => r.current.fjernPerson('1'));
+  expect(r.current.foraeldede).toEqual([]);
+  await kald[1].land([person('1', 'Slettet'), person('2', 'Bent')]);
+  expect(navne()).toEqual(['Bent']);
+});
