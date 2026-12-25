@@ -10,8 +10,8 @@ export type EjerRelation = { personId: string; periode: string }; // personId ka
 export type EjerRaekke = { personId: string; navn: string; years: string; linje: string | null; periode: string; aar: number | null };
 export type Ejerraekke = { raekker: EjerRaekke[] };
 
-// Periodens visning: bogens tekst, som den står; uden tekst står »Periode ikke angivet«. Web og mobil bruger samme tekst.
-export const periodeVisning = (r: Pick<EjerRaekke, 'periode'>): string => r.periode || 'Periode ikke angivet';
+// Periodens visning: bogens tekst, som den står; uden tekst står »Periode ikke registreret«. Web og mobil bruger samme tekst.
+export const periodeVisning = (r: Pick<EjerRaekke, 'periode'>): string => r.periode || 'Periode ikke registreret';
 
 // Kun de ydre parenteser fjernes: »(1744-†, lagt under Frisenvold)« → »1744-†, lagt under Frisenvold«.
 export function periodeTekst(raw: string): string {

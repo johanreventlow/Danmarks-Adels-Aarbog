@@ -84,9 +84,9 @@ describe('ejere uden periode i kronologien (#471 fase 2b)', () => {
     expect(navne([{ personId: 'a', periode: '1640-1650' }, { personId: 'a', periode: '' }])).toEqual(['Abel']);
     expect(navne([{ personId: 'a', periode: '' }])).toEqual(['Abel']);
   });
-  it('periodeVisning: »Periode ikke angivet« uden tekst; bogens tekst uden år står', () => {
+  it('periodeVisning: »Periode ikke registreret« uden tekst; bogens tekst uden år står', () => {
     const r = byggEjerraekke([{ personId: 'a', periode: '' }, { personId: 'b', periode: '(Bredenberg S.)' }], m).raekker;
-    expect(r.map(periodeVisning)).toEqual(['Periode ikke angivet', 'Bredenberg S.']);
+    expect(r.map(periodeVisning)).toEqual(['Periode ikke registreret', 'Bredenberg S.']);
   });
 });
 

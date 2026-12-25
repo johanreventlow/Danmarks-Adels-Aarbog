@@ -97,7 +97,7 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
                 {vist.map((s) => <li key={s.slug}>{slaegtLink(s)}</li>)}
               </ul>
             ) : (
-              <p style={{ margin: 0, fontSize: 14, color: T.inkSecondary }}>Ingen slægt i Aarbogen hedder »{soeg.trim()}«.</p>
+              <p style={{ margin: 0, fontSize: 14, color: T.inkSecondary }}>Ingen slægt her hedder »{soeg.trim()}«.</p>
             )}
           </section>
         </div>

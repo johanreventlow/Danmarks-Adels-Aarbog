@@ -89,8 +89,8 @@ test('stedlisten kan nås på en telefon: der er plads at rulle på ved siden af
 });
 
 for (const [sti, titel] of [
-  ['/person/999', 'Personen kan ikke vises'], ['/besiddelse/999', 'Besiddelsen findes ikke i Aarbogen'], ['/findes-ikke', 'Siden findes ikke'],
-  ['/slaegt/findes-ikke', 'Slægten findes ikke i Aarbogen'], ['/slaegt/reventlow/praesens', 'Præsenslisten er ikke offentlig'],
+  ['/person/999', 'Personen kan ikke vises'], ['/besiddelse/999', 'Besiddelsen findes ikke her'], ['/findes-ikke', 'Siden findes ikke'],
+  ['/slaegt/findes-ikke', 'Slægten findes ikke her'], ['/slaegt/reventlow/praesens', 'Præsenslisten er ikke offentlig'],
   ['/slaegt/reventlow/stamtrae', 'Stamtræ'], ['/slaegt/reventlow/besiddelser?visning=kort', 'Slægtens kort'],
   ['/slaegt/reventlow/besiddelser', 'Besiddelser'], ['/slaegt/reventlow/vaaben', 'Slægtens våben'],
   ['/person/1', 'Eksempel 1 Testsen'], ['/slaegtskab', 'Er vi i familie?'], ['/soeg', 'Søg i Aarbogen'],

@@ -9,6 +9,12 @@
 - Noget rettes stadig i de gamle skærme, på telefon står der så »Rettes på computer«.
 - Det er kun for redaktører. Læserne og medlemmerne mærker intet, og der er ikke ændret i databasen. Appen får det senere (#781).
 
+## 2026-12-25 — Mangler en oplysning, siger siden kun, at den ikke er registreret
+
+Tomme felter skrev flere steder, at oplysningen »ikke er angivet i bogen«. Det ved siden ikke: oplysningen kan stå i bogen uden at være lagt ind.
+Nu står der »Ikke registreret endnu« og lignende på hjemmesiden og telefonen, også ved børn, forældre, vielser, perioder og ejere og på sider, der
+ikke findes. En test standser nye tekster af den slags. Redaktionens egne tekster er ikke ændret.
+
 ## 2026-12-25 — Redaktionens næste etaper kan bygges i skyen (#552)
 
 Kun dokumentation. [Reglerne for cloudsessioner](cloud-sessioner.md) siger, hvad der kan køre i skyen, og hvad der kræver Mac'en.

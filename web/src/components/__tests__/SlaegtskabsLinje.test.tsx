@@ -41,7 +41,7 @@ describe('SlaegtskabsLinje', () => {
     expect(linje().textContent).toMatch(/^Din ægtefælle$/);
     r2.unmount();
     vis({ art: 'ingen' });
-    expect(linje().textContent).toMatch(/^Aarbogen viser ingen fælles ane med dig$/);
+    expect(linje().textContent).toMatch(/^Ingen fælles ane med dig er registreret$/);
   });
 
   it('blodslægtning: ordet med stort begyndelsesbogstav og »Se vejen« til »Er vi i familie?«', () => {
