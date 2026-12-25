@@ -5,7 +5,7 @@
 \set QUIET on
 SELECT :'gruppe'='profil' AS g_profil, :'gruppe'='kilde' AS g_kilde, :'gruppe'='doedsregel' AS g_doedsregel,
        :'gruppe'='kan_leve' AS g_kan_leve, :'gruppe'='ophav' AS g_ophav,
-       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor, :'gruppe'='konfidens' AS g_konfidens, :'gruppe'='samme_som_ramme' AS g_samme_som_ramme, :'gruppe'='samme_som' AS g_samme_som, :'gruppe'='tvillinger' AS g_tvillinger, :'gruppe'='ende_til_ende' AS g_ende_til_ende \gset
+       :'gruppe'='aktivering' AS g_aktivering, :'gruppe'='flok' AS g_flok, :'gruppe'='vielsesform' AS g_vielsesform, :'gruppe'='mor' AS g_mor, :'gruppe'='konfidens' AS g_konfidens, :'gruppe'='samme_som_ramme' AS g_samme_som_ramme, :'gruppe'='samme_som' AS g_samme_som, :'gruppe'='titel' AS g_titel, :'gruppe'='tvillinger' AS g_tvillinger, :'gruppe'='ende_til_ende' AS g_ende_til_ende \gset
 
 -- ===== profil: hver ny nøgle har én gyldig værdi, og uden dem er alt som før =====
 \if :g_profil
@@ -526,6 +526,48 @@ END $test$;
 ROLLBACK;
 \endif
 
+-- ===== titel midt i ægtefællens navn (D10) =====
+\if :g_titel
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/tillaeg-hjaelpere.sql
+\ir import-kontrol/klassisk-fixture.sql
+CREATE FUNCTION pg_temp.ti_post(p_key text,p_navn text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('key',p_key,'text','Revle Timmerdug, f. 1700. g. m. '||p_navn||', f. 1702.',
+    'klausuler',jsonb_build_array('Revle Timmerdug, f. 1700.','g. m. '||p_navn||', f. 1702.'),'interps','[["person.birth","f. 1700"]]'::jsonb,'gate','ny_person',
+    'aeg',jsonb_build_array(jsonb_build_object('klausul',1,'raw','g. m. '||p_navn||', f. 1702.','navn',p_navn,'aar','f. 1702','gate','ny_person','disp','{"valg":"familie"}'::jsonb))) $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_i private.interpretation_current%ROWTYPE; k text;
+BEGIN
+  s:=pg_temp.pf_scenarie(1,0,true,jsonb_build_array(pg_temp.ti_post('ti-a','Else Baronesse von Prøve'),pg_temp.ti_post('ti-b','Else von Prøve'),
+    pg_temp.ti_post('ti-c','Else Prinsesse af Prøveland'),pg_temp.ti_post('ti-d','Else Baronesse Comtesse Prøve')));
+  v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.fk_personer(s,'ti-s5',ARRAY['ti-a','ti-b','ti-c','ti-d']);
+  -- Uden det klassiske valg er alt som før.
+  PERFORM pg_temp.kl_tjek('moderne_navn_uaendret',private.aegtefaelle_navn(-990061,'Else Baronesse von Prøve')='Else Baronesse von Prøve');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','ti-m1',jsonb_build_array(pg_temp.ag_name(s,'ti-a#1')),'SPOUSE_NAME_TITLE');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','ti-m2',jsonb_build_array(pg_temp.ag_create(s,'ti-a#1')),'SPOUSE_CREATE_NAME_TITLE');
+  INSERT INTO private.relation_persona_profile(profile,source_id,predicate_forms,text_form,vielsesform) VALUES ('ti-klassisk',-990061,'{"relation.marriage":"v3"}','raw','klassisk');
+  -- Kan titlen ikke tages ud, afvises navnet stadig.
+  FOREACH k IN ARRAY ARRAY['ti-c#1','ti-d#1'] LOOP
+    PERFORM pg_temp.ag_koer(v_imp,'spouse_name','ti-n'||k,jsonb_build_array(pg_temp.ag_name(s,k)),'SPOUSE_NAME_TITLE');
+    PERFORM pg_temp.ag_koer(v_imp,'spouse_create','ti-o'||k,jsonb_build_array(pg_temp.ag_create(s,k)),'SPOUSE_CREATE_NAME_TITLE');
+  END LOOP;
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','ti-s6',jsonb_build_array(pg_temp.ag_create(s,'ti-a#1'),pg_temp.ag_create(s,'ti-b#1')));
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','ti-s7',jsonb_build_array(pg_temp.ag_name(s,'ti-a#1'),pg_temp.ag_name(s,'ti-b#1')),p_gange=>2);
+  v_i:=pg_temp.ag_navn(s,'ti-a#1');
+  PERFORM pg_temp.kl_tjek('titlen_er_taget_ud',v_i.status='accepted' AND v_i.value=to_jsonb('Else von Prøve'::text) AND v_i.method='relationspersona-navn-v2'
+    AND v_i.decision_evidence->>'rule'='relationspersona-navn-v2' AND v_i.decision_evidence->>'udeladt_ord'='Baronesse');
+  PERFORM pg_temp.kl_tjek('bogens_ord_staar_stadig',(SELECT m.verbatim_text='Else Baronesse von Prøve' FROM private.source_persona_mention pm
+    JOIN private.source_mention m ON m.id=pm.mention_id WHERE pm.persona_id=(s#>>'{records,ti-a#1,persona}')::uuid AND pm.mention_role='spouse'));
+  v_i:=pg_temp.ag_navn(s,'ti-b#1');
+  PERFORM pg_temp.kl_tjek('uden_titel_er_reglen_v1',v_i.value=to_jsonb('Else von Prøve'::text) AND v_i.method='relationspersona-navn-v1' AND NOT v_i.decision_evidence ? 'udeladt_ord');
+  -- En ny kørsel genbruger navnet med samme regel og samme udeladte ord.
+  PERFORM pg_temp.kl_tjek('genbrug',pg_temp.ag_koer(v_imp,'spouse_name','ti-s8',jsonb_build_array(pg_temp.ag_name(s,'ti-a#1')))#>>'{kvitteringer,0,status}'='genbrugt');
+END $test$;
+ROLLBACK;
+\endif
+
 -- ===== tvillinger: Python-siden (klassiske_regler.py) læser de samme eksempler =====
 \if :g_tvillinger
 \set tvillinger `cat tests/fixtures/klassiske-regler.json`
@@ -544,6 +586,7 @@ BEGIN
       WHEN 'vielse_nummer' THEN to_jsonb(private.vielse_nummer_klassisk(r.ind->>0,r.ind->>1))
       WHEN 'aegtefaelle_foedselsaar' THEN to_jsonb(private.aegtefaelle_foedselsaar(r.tekst))
       WHEN 'sikkert_aar' THEN to_jsonb(private.sikkert_aar(r.tekst))
+      WHEN 'navn_uden_titel' THEN to_jsonb(private.navn_uden_titel(r.tekst))
       WHEN 'i_aaben_parentes' THEN to_jsonb(private.i_aaben_parentes(r.tekst))
       WHEN 'book_ordinal' THEN to_jsonb(private.relation_book_ordinal_klassisk(r.tekst))
       WHEN 'aegteskabsoverskrift' THEN private.aegteskabsoverskrift(r.tekst)
