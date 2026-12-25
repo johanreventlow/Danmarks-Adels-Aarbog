@@ -502,6 +502,55 @@ $q$      IF (CASE WHEN v_pred='person.birth' AND private.kildens_vielsesform(v_b
               ELSE strpos(substr(v_clause.verbatim_text,v_name_to+1,v_to-v_name_to),v_year)=0 END) THEN
 $q$);
 
+-- ===== Hastighed: genbrugsopslaget =====================================================================================
+-- Genbrug af en ægtefælle efter en tekstrevision (6c-3a) blev slået op for hvert ægteskab, også når kilden ingen tekstrevision har. Opslaget læser
+-- alle påstande igen for hver ægtefælle, der allerede er skrevet, så tiden voksede med kvadratet på antallet: 10 sekunder pr. ægteskab ved 300,
+-- og alle ligger i én transaktion. Værnet er en del af opslagets egen betingelse, så svaret er uændret.
+SELECT pg_temp.ret('private.write_relation_persona(uuid,text,jsonb)',
+$q$    SELECT coalesce(array_agg(DISTINCT pc.source_persona_id ORDER BY pc.source_persona_id),'{}') INTO v_reuse
+      FROM private.interpretation_party_current pc
+      JOIN private.interpretation_current ic ON ic.interpretation_key=pc.interpretation_key
+     WHERE pc.party_role='spouse' AND pc.source_persona_id IS NOT NULL AND pc.marriage_ordinal=v_ordinal
+       AND ic.source_id=v_batch.source_id AND ic.status='superseded'
+       AND ic.decision_evidence->>'basis'='source_text_revision'
+       AND EXISTS (SELECT 1 FROM private.source_persona_mention spm
+                     JOIN private.source_mention sm ON sm.id=spm.mention_id
+                     JOIN private.source_observation o ON o.id=sm.observation_id
+                    WHERE spm.persona_id=pc.source_persona_id AND spm.mention_role='spouse'
+                      AND o.occurrence_id=v_clause.occurrence_id
+                      -- 6d-3: på en raw-kilde sammenlignes den foldede form (begge sider), så en fjernet orddeling genbruger.
+                      AND private.saml_blanktegn_v1(private.relation_name_compare_text(v_batch.source_id,sm.verbatim_text))
+                          =private.saml_blanktegn_v1(private.relation_name_compare_text(v_batch.source_id,
+                             substr(v_clause.verbatim_text,v_name_from+1,v_name_to-v_name_from))))
+       AND NOT EXISTS (SELECT 1 FROM private.interpretation_party_current lp
+                         JOIN private.interpretation_current lc ON lc.interpretation_key=lp.interpretation_key
+                        WHERE lp.party_role='spouse' AND lp.source_persona_id=pc.source_persona_id
+                          AND lc.status IN ('proposed','accepted'));
+$q$,
+$q$    IF EXISTS (SELECT 1 FROM private.interpretation i WHERE i.source_id=v_batch.source_id AND i.status='superseded'
+                 AND i.decision_evidence->>'basis'='source_text_revision') THEN
+    SELECT coalesce(array_agg(DISTINCT pc.source_persona_id ORDER BY pc.source_persona_id),'{}') INTO v_reuse
+      FROM private.interpretation_party_current pc
+      JOIN private.interpretation_current ic ON ic.interpretation_key=pc.interpretation_key
+     WHERE pc.party_role='spouse' AND pc.source_persona_id IS NOT NULL AND pc.marriage_ordinal=v_ordinal
+       AND ic.source_id=v_batch.source_id AND ic.status='superseded'
+       AND ic.decision_evidence->>'basis'='source_text_revision'
+       AND EXISTS (SELECT 1 FROM private.source_persona_mention spm
+                     JOIN private.source_mention sm ON sm.id=spm.mention_id
+                     JOIN private.source_observation o ON o.id=sm.observation_id
+                    WHERE spm.persona_id=pc.source_persona_id AND spm.mention_role='spouse'
+                      AND o.occurrence_id=v_clause.occurrence_id
+                      -- 6d-3: på en raw-kilde sammenlignes den foldede form (begge sider), så en fjernet orddeling genbruger.
+                      AND private.saml_blanktegn_v1(private.relation_name_compare_text(v_batch.source_id,sm.verbatim_text))
+                          =private.saml_blanktegn_v1(private.relation_name_compare_text(v_batch.source_id,
+                             substr(v_clause.verbatim_text,v_name_from+1,v_name_to-v_name_from))))
+       AND NOT EXISTS (SELECT 1 FROM private.interpretation_party_current lp
+                         JOIN private.interpretation_current lc ON lc.interpretation_key=lp.interpretation_key
+                        WHERE lp.party_role='spouse' AND lp.source_persona_id=pc.source_persona_id
+                          AND lc.status IN ('proposed','accepted'));
+    END IF;
+$q$);
+
 -- ===== D10 En titel midt i ægtefællens navn ===========================================================================
 -- De ældre årbøger skriver »Else Baronesse von Prøve«. Navnet er »Else von Prøve«; titlen er ikke en del af det. Mentionen er stadig
 -- bogens ordrette tekst. Kun præcis ét titelord med et navn før og efter tages ud; alt andet giver NULL, og titelspærringen gælder som før.

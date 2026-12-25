@@ -2,6 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## FORESLÅET: importen leder kun efter en ægtefælle at genbruge, når kilden har en tekstrevision (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (»Hastighed«).
+
+- **Problemet:** `private.write_relation_persona` ledte ved hvert ægteskab efter en ægtefælle, der kunne genbruges efter en tekstrevision, og læste alle påstande
+  igen for hver ægtefælle, der allerede var skrevet. Tiden voksede med kvadratet på antallet. I prøven med Ahlefeldts 1.380 poster tog hvert ægteskab
+  10 sekunder efter 300 og ville have holdt én transaktion åben i timer.
+- **Rettelsen:** opslaget køres kun, når kilden har en påstand, der er forældet af en tekstrevision. Betingelsen er et led i opslagets egen, så svaret er
+  uændret. Trinnets 725 ægtefæller tager nu under 2½ minut.
+- **Hvem det rammer:** alle udgaver. Den var for lille til at ses ved importen af Walstorp, Muggele og Revenfeld.
+- **Dækning:** `test-relation-persona-reuse.sql` og de øvrige importtests er grønne med og uden rettelsen.
+
 ## FORESLÅET: en titel midt i ægtefællens navn tages ud, når en ældre udgave importeres (2026-12-25)
 
 **Ikke indført.** Databaseændringen kræver projektejerens ja og ligger som D10 i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql`.
