@@ -145,3 +145,21 @@ describe('Redaktion — forældre-ukendt genindlæses efter skrivningen', () => 
     await waitFor(() => expect(mocks.fetchForaeldreUkendtMarkering.mock.calls.length).toBe(foer + 1));
   });
 });
+
+// To søskende med samme key lader React beholde den forrige persons felt; det ville gemme på den forkerte person.
+test('efter personskift står der ét »Forældre ukendt«-felt, og det gemmer på den nye person', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  render(<Redaktion />);
+  await screen.findByRole('group', { name: 'Forældre ukendt' });
+  for (const id of ['2', '1', '2']) {
+    act(() => navigate(`/redaktion/person/${id}`));
+    await waitFor(() => expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenLastCalledWith(id));
+  }
+  expect(screen.getAllByRole('group', { name: 'Forældre ukendt' })).toHaveLength(1);
+  expect(log.mock.calls.filter((k) => String(k[0]).includes('same key'))).toEqual([]);
+  mocks.submitChange.mockClear();
+  fireEvent.click(await screen.findByText('Markér'));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+  expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'markerForaeldreUkendt', subjektId: '2' });
+  log.mockRestore();
+});
