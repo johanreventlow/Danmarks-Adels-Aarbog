@@ -189,19 +189,19 @@ describe('paritet: databasekald i web og mobil', () => {
 describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
   const STED = "from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid,koord_kilde')";
   const GODS = "from('estate').select('id,navn,slags,sted_id,godssted_id')";
-  const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
+  const loadere = { web: ['web/src/data/model.ts', 'web/src/data/slaegtGeo.ts'], mobil: ['mobile/src/data/load.ts'] } as const;
   const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
   const tabelKolonner = (tabel: string) => {
     const m = new RegExp(`CREATE TABLE ${tabel} \\(([\\s\\S]*?)\\n\\);`).exec(schema);
     return new Set((m?.[1] ?? '').split('\n').flatMap((l) => l.trim().replace(/--.*$/, '').split(',')).map((d) => d.trim().split(/\s+/)[0]).filter(Boolean));
   };
 
-  for (const [app, fil] of Object.entries(loadere)) {
+  for (const [app, filer] of Object.entries(loadere)) {
     it(`${app}: place uden lat-filter og estate med godssted_id`, () => {
-      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
-      expect(t.includes(STED), `${fil} skal hente ${STED}`).toBe(true);
-      expect(t.includes(GODS), `${fil} skal hente ${GODS}`).toBe(true);
-      expect(t.includes(".not('lat'"), `${fil} må ikke filtrere steder på lat`).toBe(false);
+      const t = filer.map((fil) => readFileSync(path.join(ROD, fil), 'utf-8')).join('\n').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
+      expect(t.includes(STED), `${app} skal hente ${STED}`).toBe(true);
+      expect(t.includes(GODS), `${app} skal hente ${GODS}`).toBe(true);
+      expect(t.includes(".not('lat'"), `${app} må ikke filtrere steder på lat`).toBe(false);
     });
   }
 
@@ -215,11 +215,11 @@ describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
 
 // #731: kortet viser kun nyeste udgaves vielsessted; en glemt valgfri parameter ville fejle tavst.
 describe('paritet: buildGeo får aeldreFamilier i begge apps (#731)', () => {
-  const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
-  for (const [app, fil] of Object.entries(loadere)) {
+  const loadere = { web: ['web/src/data/model.ts', 'web/src/data/slaegtGeo.ts'], mobil: ['mobile/src/data/load.ts'] } as const;
+  for (const [app, filer] of Object.entries(loadere)) {
     it(`${app}: aeldreFamilier: collapsed.aeldreFamilier`, () => {
-      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '');
-      expect(t.includes('aeldreFamilier:collapsed.aeldreFamilier'), `${fil} skal give aeldreFamilier til buildGeo`).toBe(true);
+      const t = filer.map((fil) => readFileSync(path.join(ROD, fil), 'utf-8')).join('\n').replace(/\s+/g, '');
+      expect(t.includes('aeldreFamilier:collapsed.aeldreFamilier'), `${app} skal give aeldreFamilier til buildGeo`).toBe(true);
     });
   }
 });
