@@ -132,6 +132,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   // »Ret denne side« (#552): kun redaktionen får linket til redaktionen, så det er også nøglen til kontakten.
   const retKontakt = useRetTil(!!redaktionHref);
   const { RetKnap, fejl: retFejl, proevIgen: retIgen } = useRetLag(retKontakt.til);
+  useEffect(() => { if (retFejl) setKopieret(null); }, [retFejl]); // statusområdet viser den nyeste besked
   // ?udgave= (vejen tilbage fra redaktionen) vælger udgaven én gang. Ingen links på siden bærer den.
   const udgaveFraAdressen = useRef<string | null | undefined>(undefined);
   if (udgaveFraAdressen.current === undefined) udgaveFraAdressen.current = new URLSearchParams(window.location.search).get('udgave');
@@ -200,7 +201,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
     <>
       <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 32 : 44, lineHeight: 1.05, fontWeight: 500, color: T.ink, textWrap: 'balance' } as CSSProperties}>{p.name}</h1>
       {p.years && <p style={{ margin: 0, fontFamily: T.mono, fontSize: smal ? 13 : 14, lineHeight: '20px', color: T.inkMuted }}>{p.years}</p>}
-      {p.years ? ret({ slags: 'leveaar', aar: p.years, raekker: detail?.faktaInput?.rows, tilstand: henter ? 'henter' : !detail || detail.factsError || !detail.faktaInput ? 'fejl' : undefined }) : null}
+      {p.years ? ret({ slags: 'leveaar', aar: p.years, model, raekker: detail?.faktaInput?.rows, tilstand: henter ? 'henter' : !detail || detail.factsError || !detail.faktaInput ? 'fejl' : undefined }) : null}
       {statuslinje && <p style={{ margin: 0, fontSize: 15, color: T.bordeaux, fontWeight: 600 }}>{statuslinje}</p>}
       {statuslinje ? ret({ slags: 'statuslinje', linje: statuslinje, model, hofKilder, raekker: detail?.faktaInput?.rows, embeder }) : null}
     </>
@@ -237,7 +238,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
         </button>
       )}
       <p role="status" aria-live="polite" style={{ margin: 0, minHeight: 20, fontSize: 13, color: kopieret === 'fejl' ? T.danger : T.inkMuted }}>
-        {retFejl ? (
+        {retFejl && !kopieret ? (
           <span style={{ color: T.danger, fontSize: 13.5 }}>
             <span>Kunne ikke hentes.</span>{' '}
             <button type="button" onClick={() => retIgen(v.valgtUdgave)} style={{ ...tekstKnap, fontSize: 13.5, ...(smal ? { minHeight: 44 } : null) }}>Prøv igen</button>

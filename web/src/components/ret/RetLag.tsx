@@ -23,7 +23,7 @@ export type RetPlads =
   | { slags: 'billeder'; navn: string; media: { personId?: string }[]; model: FamilieModel }
   | { slags: 'vielse'; navn: string; familier: string[]; valgt?: string; kilder: Record<string, ParKilder>; udgaver: readonly Udgave[] }
   | { slags: 'beregnet'; kilder: Kilde[]; forklaring: string; navn: string }
-  | { slags: 'leveaar'; aar: string; raekker?: PublicPersonFactRow[]; tilstand?: 'henter' | 'fejl' }
+  | { slags: 'leveaar'; aar: string; model: FamilieModel; raekker?: PublicPersonFactRow[]; tilstand?: 'henter' | 'fejl' }
   | { slags: 'statuslinje'; linje: string; model: FamilieModel; hofKilder: readonly string[] | null; raekker?: PublicPersonFactRow[]; embeder: { label?: string; rolle: string | null; relationIds?: string[] }[] };
 
 /** De slags, redaktionens formularer kender (FELT_FAKTATYPE; en test holder dem ens uden at hente skrivelaget hertil). */
@@ -37,17 +37,26 @@ type Beregnet = Extract<RetPlads, { slags: 'beregnet' }>;
 
 // Årene og titlen ved navnet følger ikke udgavevælgeren: de tages fra den samme person-række uanset valget. Rækken findes
 // med kernens regel, og linkene går til dens fakta; står den i en anden udgave end den valgte, nævnes udgaven.
-function postensRaekker(raekker: PublicPersonFactRow[], personId: string) {
-  const valgte = raekker.filter((r) => r.chosen);
-  return samlingsRaekkefoelge(personId, valgte.map((r) => String(r.person_id)))
+// Kun afklarede, valgte rækker, som databasens visning_* og hofKilder i PersonSide.
+function postensRaekker(raekker: PublicPersonFactRow[], personId: string, gruppe: string[] = []) {
+  const valgte = raekker.filter((r) => r.chosen && r.conclusion_status === 'afklaret');
+  return samlingsRaekkefoelge(personId, [...gruppe, ...valgte.map((r) => String(r.person_id))])
     .map((id) => ({ id, egne: valgte.filter((r) => String(r.person_id) === id) }));
 }
-const vaerdi = (r?: PublicPersonFactRow) => r?.vaerdi_tekst || r?.date_raw || r?.date_min || null;
+// Årsspændet over de daterede påstande, som regen_person_floruit (vielserne står ikke i rækkerne).
+const dateret = (r: PublicPersonFactRow) => r.faktatype !== 'fødsel' && r.faktatype !== 'død' && !!(r.date_min || r.date_max);
+function floruit(egne: PublicPersonFactRow[]): string | null {
+  const aar = egne.filter(dateret).flatMap((r) => [r.date_min, r.date_max]).flatMap((d) => (d ? [parseInt(d, 10)] : []));
+  if (!aar.length) return null;
+  const lo = Math.min(...aar), hi = Math.max(...aar);
+  return lo === hi ? `${lo}` : `${lo}–${hi}`;
+}
 function linksTil(raekker: PublicPersonFactRow[], udgave: string | null): Kilde[] {
   const prType = new Map<string, PublicPersonFactRow[]>();
   for (const r of raekker) prType.set(r.faktatype, [...(prType.get(r.faktatype) ?? []), r]);
   return [...prType].map(([type, rows]) => {
-    const anden = rows.find((r) => r.source_id != null && String(r.source_id) !== udgave);
+    // En anden udgave nævnes kun, når ingen af rækkerne hører til den valgte.
+    const anden = rows.some((r) => String(r.source_id) === udgave) ? undefined : rows.find((r) => r.source_id != null);
     return { navn: `${faktaTypeNavn(type, {})}${anden?.source_label ? `, i ${anden.source_label}` : ''}`, ider: [...new Set(rows.map((r) => String(r.fact_id)))] };
   });
 }
@@ -56,17 +65,20 @@ function linksTil(raekker: PublicPersonFactRow[], udgave: string | null): Kilde[
 function leveaar(p: Extract<RetPlads, { slags: 'leveaar' }>, id: string, udgave: string | null): Beregnet {
   const svar = (kilder: Kilde[], forklaring: string): Beregnet => ({ slags: 'beregnet', navn: 'Leveår', kilder, forklaring });
   if (p.tilstand) return svar([], p.tilstand === 'henter' ? 'Henter …' : 'Oplysningerne kunne ikke hentes.');
-  const poster = postensRaekker(p.raekker ?? [], id);
-  const { kildeId } = leveaarForGruppe(poster.map(({ id: personId, egne }) => {
-    const af = (type: string) => vaerdi(egne.find((r) => r.faktatype === type));
-    const foedt = af('fødsel'), doed = af('død');
-    // Uden fødsel og død regner databasen floruit ud af rækkens øvrige datoer.
-    return { id: personId, foedt, doed, floruit: foedt || doed ? null : af('floruit') ?? vaerdi(egne.find((r) => r.date_raw || r.date_min)) };
+  // Hele den foldede gruppe: kernen skriver årene forskelligt for én og for flere poster.
+  const gruppe = Object.entries(p.model.canonicalIdById ?? {}).filter(([, canon]) => canon === id).map(([alias]) => alias);
+  const poster = postensRaekker(p.raekker ?? [], id, gruppe);
+  const { aar, kildeId } = leveaarForGruppe(poster.map(({ id: personId, egne }) => {
+    // Fødsel og død er bogens dato (date_raw), som databasens visning_foedt og visning_doed.
+    const dato = (type: string) => egne.find((r) => r.faktatype === type)?.date_raw || null;
+    const foedt = dato('fødsel'), doed = dato('død');
+    return { id: personId, foedt, doed, floruit: foedt || doed ? null : floruit(egne) };
   }));
-  const egne = poster.find((x) => x.id === kildeId)!.egne;
-  const liv = linksTil(egne.filter((r) => r.faktatype === 'fødsel' || r.faktatype === 'død'), udgave);
+  // Passer de udregnede år ikke med årene ved navnet, påstås intet.
+  const egne = aar === p.aar ? poster.find((x) => x.id === kildeId)!.egne : [];
+  const liv = linksTil(egne.filter((r) => (r.faktatype === 'fødsel' || r.faktatype === 'død') && r.date_raw), udgave);
   if (liv.length) return svar(liv, 'Årene bygger på:');
-  if (/^Nævn/.test(p.aar)) return svar(linksTil(egne.filter((r) => /\d{3}/.test(vaerdi(r) ?? '')), udgave), 'Årene er de første og sidste, personen er nævnt i.');
+  if (/^Nævn/.test(p.aar) && egne.some(dateret)) return svar(linksTil(egne.filter(dateret), udgave), 'Årene er de første og sidste, personen er nævnt i.');
   return svar([], 'Årene står ikke på en linje på siden.');
 }
 
@@ -86,12 +98,12 @@ function statusforklaring(p: Extract<RetPlads, { slags: 'statuslinje' }>, id: st
   ].filter((x): x is string => !!x);
   // Titlen ved navnet tages fra én række; en hoftitel kan stå på en anden.
   const titler = postensRaekker(p.raekker ?? [], id).map((x) => {
-    const rows = x.egne.filter((r) => r.faktatype === 'titel');
-    return { rows, title: vaerdi(rows[0]) };
+    const rows = x.egne.filter((r) => r.faktatype === 'titel' && r.vaerdi_tekst);
+    return { rows, title: rows[0]?.vaerdi_tekst };
   });
   const titelRaekker = !titel ? [] : [
     ...(egen ? vaelgTitelKilde(titler)?.rows ?? [] : []),
-    ...(harHof && !embeder.length ? titler.flatMap((x) => x.rows).filter((r) => med([vaerdi(r)!]) === p.linje) : []),
+    ...(harHof && !embeder.length ? titler.flatMap((x) => x.rows).filter((r) => med([r.vaerdi_tekst!]) === p.linje) : []),
   ];
   return {
     slags: 'beregnet', navn: 'Statuslinje',

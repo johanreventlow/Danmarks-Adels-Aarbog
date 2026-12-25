@@ -28,9 +28,11 @@ const D39: Udgave = { sourceId: '7', label: 'DAA 1939', aar: 1939 };
 const P = '900001', GL = '900002';
 
 let naeste = 900600;
+// Som databasen: en dateret påstand har bogens dato i date_raw og grænserne i date_min/date_max.
+const datoer = (v: string) => { const m = /^(\d{4})(?:–(\d{4}))?$/.exec(v); return { date_raw: m ? v : null, date_min: m ? `${m[1]}-01-01` : null, date_max: m ? `${m[2] ?? m[1]}-12-31` : null }; };
 const row = (personId: string, faktatype: string, vaerdi: string, o: Partial<PublicPersonFactRow> = {}): PublicPersonFactRow => ({
   person_id: personId, fact_id: ++naeste, faktatype, conclusion_status: 'afklaret', assertion_id: ++naeste, chosen: true,
-  vaerdi_tekst: vaerdi, date_raw: null, date_min: null, date_max: null, date_qualifier: null, date_certainty: null,
+  vaerdi_tekst: vaerdi, ...datoer(vaerdi), date_qualifier: null, date_certainty: null,
   source_id: personId === GL ? 7 : 8, source_label: personId === GL ? 'DAA 1939' : 'DAA 2018-20', side: null,
   record_ref: null, record_label: null, citation_label: null, ...o,
 });
@@ -128,6 +130,14 @@ describe('hvem ser kontakten', () => {
     expect(genindlaes).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('?udgave=7');
     expect(window.sessionStorage.getItem('daa.ret-til')).toBe('1');
+    // Den nyeste besked vinder: et kopieret link skjules ikke af den ældre hentefejl.
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(async () => {}) }, configurable: true, writable: true });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Kopiér link' })); });
+    expect(screen.getByText('Linket er kopieret.')).toBeTruthy();
+    expect(fejl()).toBeNull();
+    fireEvent.click(kontakt()!);
+    await act(async () => { fireEvent.click(kontakt()!); });
+    await waitFor(() => expect(fejl()).toBeTruthy());
     // Lykkes hentningen bagefter, står fejlen ikke ved siden af knapperne.
     lag.fejl = false;
     fireEvent.click(kontakt()!);
@@ -391,20 +401,54 @@ describe('hvor kommer det fra?', () => {
     expect((await aabn('Statuslinje')).getByText('Sat sammen af titel, navn og ægteskab.')).toBeTruthy();
   });
   // Slutreview F1: årene og titlen ved navnet følger ikke udgavevælgeren, så linkene må heller ikke.
-  const samlet = () => Object.assign(bygModel(), { canonicalIdById: { [GL]: P } }) as Model;
+  const samlet = (years?: string) => Object.assign(bygModel(years), { canonicalIdById: { [GL]: P } }) as Model;
   const links = async (navn: string) => (await aabn(navn)).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')]);
   const til = (udgave: string, fakta: string) => `/redaktion/person/${P}/samlet?udgave=${udgave}&fakta=${fakta}`;
   it('ældre udgave valgt og uenige fødselsår: leveårene peger på den post, årene kommer fra', async () => {
-    await vis({ model: samlet(), detail: detalje([row(P, 'fødsel', '1702', { fact_id: 900501 }), row(GL, 'fødsel', '1704', { fact_id: 900502 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });
+    await vis({ model: samlet('* 1702'), detail: detalje([row(P, 'fødsel', '1702', { fact_id: 900501 }), row(GL, 'fødsel', '1704', { fact_id: 900502 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });
     await taend();
     fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
     await ro();
     expect(await links('Leveår')).toEqual([['Født, i DAA 2018-20', til('7', '900501')]]);
   });
   it('siger den kanoniske post intet om årene, peger linkene på den ældre', async () => {
-    await vis({ model: samlet(), detail: detalje([row(P, 'titel', 'kammerherre', { fact_id: 900508 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });
+    await vis({ model: samlet('† 1747'), detail: detalje([row(P, 'titel', 'kammerherre', { fact_id: 900508 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });
     await taend();
     expect(await links('Leveår')).toEqual([['Død, i DAA 1939', til('8', '900541')]]);
+  });
+  // Slutfix 2: forklaringen regner på de samme data som databasens visning_foedt/visning_doed.
+  it('en udateret død i nyeste udgave siger intet om årene: linket går til den daterede i 1939', async () => {
+    await vis({ model: samlet('† 1747'), detail: detalje([row(P, 'død', 'i udlandet', { fact_id: 900503 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });
+    await taend();
+    expect(await links('Leveår')).toEqual([['Død, i DAA 1939', til('8', '900541')]]);
+  });
+  it('en omstridt fødsel i nyeste udgave vises ikke ved navnet og får intet link', async () => {
+    await vis({ model: samlet('* 1704'), detail: detalje([row(P, 'fødsel', '1702', { fact_id: 900501, conclusion_status: 'omstridt' }), row(GL, 'fødsel', '1704', { fact_id: 900502 })]) });
+    await taend();
+    expect(await links('Leveår')).toEqual([['Født, i DAA 1939', til('8', '900502')]]);
+  });
+  it('passer de udregnede år ikke med årene ved navnet, påstås intet', async () => {
+    await vis({ model: samlet('* 1699 † 1747') });
+    await taend();
+    const boks = await aabn('Leveår');
+    expect(boks.getByText('Årene står ikke på en linje på siden.')).toBeTruthy();
+    expect(boks.queryAllByRole('link')).toHaveLength(0);
+  });
+  it('en omstridt eller tom titel giver intet titellink', async () => {
+    const model = samlet() as unknown as { byId: Record<string, { title: string }> };
+    model.byId[P].title = 'greve';
+    await vis({ model: model as unknown as Model, detail: detalje([
+      row(P, 'titel', 'greve', { fact_id: 900508, conclusion_status: 'omstridt' }),
+      row(P, 'titel', 'greve', { fact_id: 900507, vaerdi_tekst: null }),
+      row(GL, 'titel', 'greve', { fact_id: 900509 })]) });
+    await taend();
+    expect((await links('Statuslinje')).filter(([n]) => n!.startsWith('Titel'))).toEqual([['Titel, i DAA 1939', til('8', '900509')]]);
+  });
+  it('har faktummet også en henvisning i den valgte udgave, nævnes den anden ikke', async () => {
+    const r = row(P, 'fødsel', '1702', { fact_id: 900501 });
+    await vis({ model: bygModel('* 1702'), detail: detalje([{ ...r, source_id: 7, source_label: 'DAA 1939' }, r]) });
+    await taend();
+    expect((await links('Leveår')).map(([n]) => n)).toEqual(['Født']);
   });
   it('ældre udgave valgt: statuslinjens titellink peger på den post, titlen kommer fra', async () => {
     const model = samlet() as unknown as { byId: Record<string, { title: string }> };
