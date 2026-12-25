@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26 — Et tabt svar giver ikke længere to ens personer fra telefonen (#860 R39-02)
+
+Gik svaret på en oprettelse tabt, kunne redaktøren trykke »Prøv igen« og få personen to gange. Nu mærker appen hvert gem med en nøgle, som
+hjemmesiden allerede gør. Kommer der intet svar, spørger appen selv databasen, om posten blev gemt, og opretter kun igen, når den ikke gjorde.
+Det gælder personer, godser, kilder, organisationer, oplysninger, historier, ægteskaber, børn og relationer. Databasen er ikke ændret.
+
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
 
 Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person, efter en fortrydelse og

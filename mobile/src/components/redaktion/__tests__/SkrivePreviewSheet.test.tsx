@@ -8,6 +8,7 @@ jest.mock('../../../data/redaktionWrite', () => ({
 }));
 jest.mock('../../../store/useStore', () => ({ useStore: (sel: (s: { dryRun: boolean }) => unknown) => sel({ dryRun: false }) }));
 
+import { GemtUdenSvarFejl } from '../../../data/handling';
 import { SkrivePreviewSheet } from '../SkrivePreviewSheet';
 
 const aendring = { art: 'haendelseStatus', subjektType: 'person', subjektId: '900001', haendelseId: 900002, status: 'skjult' } as const;
@@ -68,4 +69,15 @@ test('en afvisning fra databasen er et svar: knapperne er uændrede, og intet he
   await tryk('Annullér');
   expect(k.onClose).toHaveBeenCalledTimes(1);
   expect(k.onUafklaret).not.toHaveBeenCalled();
+});
+
+test('gemt, men uden svar: der kan kun lukkes og ses efter, ikke prøves igen', async () => {
+  mockSubmit.mockRejectedValue(new GemtUdenSvarFejl('Det er gemt, men svaret gik tabt.'));
+  const k = await aabn();
+  expect(screen.getByText('Det er gemt, men svaret gik tabt.')).toBeTruthy();
+  expect(screen.queryByText('Prøv igen')).toBeNull();
+  expect(screen.queryByText('Skriv til basen')).toBeNull();
+  await tryk('Luk og se efter');
+  expect(k.onUafklaret).toHaveBeenCalledTimes(1);
+  expect(k.onClose).toHaveBeenCalledTimes(1);
 });
