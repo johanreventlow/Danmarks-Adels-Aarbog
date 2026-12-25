@@ -261,6 +261,35 @@ def test_moderen_med_titel_faar_sin_egen_doed():
         assert pp._tabt_foraelder(tvetydig, pp._foraeldre(tvetydig, " " * len(tvetydig)))
 
 
+@pytest.mark.parametrize("hale,doed", [
+    ("g. 2. nov. 1932, † 1998", "1998"), ("g. 2. nov. 1932 i Prøveby, † 1998", "1998"), ("g. 2. nov. 1932", False),
+    ("g. 2. nov. 1932 m. Bo Vang", False),
+    # herfra kan korset være en andens
+    ("g. 2. nov. 1932 m. Bo Vang, † 1998", None), ("g. 2. nov. 1932 m.Bo Vang, † 1998", None),
+    ("g. 2. nov. 1932 med Bo Vang, † 1998", None), ("g. 2. nov. 1932, m.{sp:Bo} Vang, † 1998", None),
+    ("g. 2. nov. 1932 {sp:Bo} Vang, † 1998", None), ("g. 2. nov. 1932 (m. Bo Vang), † 1998", None),
+    ("g. 2. nov. 1932 (Bo Vang † 1998)", None), ("g. 2. nov. 1932, † 1998, † 1999", None),
+    ("g. 2. nov. 1932 og Ida, * 3. maj 1910, † 1998", None), ("g. 1° 2. nov. 1932, 2° 3. maj 1940 med Bo Vang, † 1998", None)])
+def test_kors_efter_foraeldrenes_vielse_goer_ingen_levende_doed(hale, doed):
+    """doed: datoen, False (intet kors) eller None (tvivl: ingen bliver død, og et menneske ser posten)."""
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrev {sp:Hans} (søn af greve Ole, * 2. juni 1900 og Eva, * 4. aug. 1902, " + hale + "), * 1. jan. 1940 i Prøveby.\n"
+    res = pp.parse(t, "daa:test", ("TESTSLÆGT",))
+    p, = res["poster"]
+    assert len(p["foraeldre"]) == 2 and [q["afdoed"] for q in p["foraeldre"]] == [False, bool(doed)]
+    assert not doed or p["foraeldre"][1]["doed"]["raa"] == doed
+    assert ("FORAELDERS_DOEDSKORS_TVIVL" in {a["kode"] for a in res["afvigelser"]}) == (doed is None)
+    assert "kors_tvivl" not in str(res["poster"])
+
+
+def test_faderens_kors_efter_vielsen_og_moderens_eget():
+    def laes(note):
+        return [(q["navn"], q["doed"] and q["doed"]["raa"]) for q in pp._foraeldre(note, " " * len(note))]
+    far = "søn af Ole, * 2. juni 1900, g. 2. nov. 1932, † 1990 og Eva, * 4. aug. 1902"
+    assert laes(far) == [("Ole", "1990"), ("Eva", None)]
+    assert laes(far + ", † 1998") == [("Ole", "1990"), ("Eva", "1998")]
+    assert all(d is None for _, d in laes(far + ", g. 3. maj 1950 med Bo Vang, † 1998"))
+
+
 def test_delstat_og_sogn_efter_stedet_er_ikke_en_stilling():
     n = _navne(_parse("**TESTSLÆGT**\n{sp:Hans} Testslægt, * 1. maj 1950 i Nyby, CA. (Test K.), smed, g. 2. juni 1980 "
                       "m. {sp:Karen} Holm, * 3. juli 1955 i Fjernby, Wash. [Prøveby].\n"))

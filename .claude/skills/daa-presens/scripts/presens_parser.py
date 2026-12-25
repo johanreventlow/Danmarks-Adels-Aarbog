@@ -272,6 +272,33 @@ def _og_navn(t: str, stil: str) -> list[int]:
             or re.search("[sS]", stil[i:i + len(re.match(r"[^,*†]*", t[i:])[0])])]
 
 
+#: ægtefællen i en vielse: »g. … m. X«, »m.X«, »med X«
+_MED = r"(?<!\S)(?:m\.(?=\s|[A-ZÆØÅ])|med\s)"
+_FORAELDRES_VIELSE = r"(?<![\w.])g\.(?=\s*\d)|;\s*\d°"
+
+
+def _kors_efter_vielse(t: str, stil: str) -> tuple[int | None, bool]:
+    """(stedet, tvivl) for dødskorset i forældrenes note efter vielsen, som `t` begynder med.
+
+    »og Eva, * …, g. 2. nov. 1932, † 1998« er den sidst nævntes kors.  Det gælder kun, når der er ét kors, uden for
+    parenteser, og kun dato og sted står imellem.  Er en ægtefælle, en anden person eller en vielse mere nævnt, kan korset
+    være en andens: så tages det ikke, for en levende forælder må aldrig blive læst som død."""
+    if "†" not in t:
+        return None, False
+    k = t.index("†")
+    og = re.search(r"\sog\.?\s", t[k:])  # »…, † 1998 og Eva, * …, † …«: moderen har sit eget
+    egne = t[:k + og.start()] if og else t
+    if _del(egne, "†") != [k] or egne.count("†") != 1 or re.search(r"\*|\sog\.?\s", egne) or re.search("[sS]", stil[:k]) \
+            or re.search(r"\bm\.|\bmed\b", t) or len(_del(t, _FORAELDRES_VIELSE)) != 1:
+        return None, True
+    return k, False
+
+
+def _tvivl_om_kors(note: str, stil: str) -> bool:
+    g = _del(note, _FORAELDRES_VIELSE) if re.match(r"(?:søn|datter) af\s", note) else []
+    return bool(g) and _kors_efter_vielse(note[g[0]:], stil[g[0]:])[1]
+
+
 def _foraeldre(t: str, stil: str) -> list[dict]:
     """»søn af greve X, * …, † … og Y, * …, g. …« → op til to personer.  Kun overhovedets note har den form;
     ægtefællers »F.: læge A. B. og C. D.« har forkortede navne og bliver stående som tekst."""
@@ -279,11 +306,11 @@ def _foraeldre(t: str, stil: str) -> list[dict]:
     if not m:
         return []
     t, stil = t[m.end():], stil[m.end():]
-    g = _del(t, r"(?<![\w.])g\.(?=\s*\d)|;\s*\d°")
+    g = _del(t, _FORAELDRES_VIELSE)
     if g:
-        # »og Eva, * …, g. 2. nov. 1932, † 1998«: korset efter vielsen er den sidst nævntes; efter »m.« er det ægtefællens
-        k = t.find("†", g[0]) if not re.search(r"\bm\.\s", t[g[0]:]) else -1
-        t, stil = (t[:g[0]] + t[k:], stil[:g[0]] + stil[k:]) if k > 0 else (t[:g[0]], stil[:g[0]])
+        k = _kors_efter_vielse(t[g[0]:], stil[g[0]:])[0]
+        hale, halestil = (t[g[0] + k:], stil[g[0] + k:]) if k is not None else ("", "")
+        t, stil = t[:g[0]] + hale, stil[:g[0]] + halestil
     # et dødskors efter »og« er kun sikkert moderens, når hun har egen fødsel, eller faderen har sit eget kors
     skel = next((i for i in _og_navn(t, stil) if "*" in t[:i] and ("*" in t[i:] or "†" in t[:i] and "†" in t[i:])), None)
     dele = [(t, stil)] if skel is None else [(t[:skel], stil[:skel]), (t[skel + 4:], stil[skel + 4:])]
@@ -363,10 +390,13 @@ def _person(t: str, stil: str, partner: bool = False) -> dict:
     foer = t, stil
     t, stil, p["foraeldre_note"] = _parentes(t, stil, r"F\.|søn af|datter af|[Ff]orældre")
     t, stil, p["tidligere_vielse"] = _parentes(t, stil, r"g\.")
-    p["foraeldre"] = []
+    p["foraeldre"], p["foraeldre_kors_tvivl"] = [], False
     if p["foraeldre_note"]:
         i = foer[0].index(p["foraeldre_note"])
-        p["foraeldre"] = _foraeldre(p["foraeldre_note"], foer[1][i:i + len(p["foraeldre_note"])])
+        notestil = foer[1][i:i + len(p["foraeldre_note"])]
+        p["foraeldre"] = _foraeldre(p["foraeldre_note"], notestil)
+        # mærket er kun til afvigelsen i parse(); det må ikke blive hængende på forældrene
+        p["foraeldre_kors_tvivl"] = any([q.pop("foraeldre_kors_tvivl") for q in p["foraeldre"]]) or _tvivl_om_kors(p["foraeldre_note"], notestil)
     d = _dybde(t)
     slut = next((i for i, c in enumerate(t) if d[i] == 0 and c in ",*†"), len(t))
     p.update(_navn(t[:slut], stil[:slut]))
@@ -453,7 +483,7 @@ def laes_post(t: str, stil: str) -> dict:
             m = re.match(r"[;\s]*(?:g\.\s*)?(?:(\d)°\s*)?", v)
             nr = int(m[1]) if m[1] else len(p["aegteskaber"]) + 1
             v, s = v[m.end():], s[m.end():]
-            pos = _del(v, r"(?<!\S)(?:m\.(?=\s|[A-ZÆØÅ])|med\s)")
+            pos = _del(v, _MED)
             if pos:
                 n = pos[0] + (2 if v[pos[0] + 1] == "." else 3)
                 hvornaar, part, ps = v[:pos[0]], v[n:], s[n:]
@@ -729,6 +759,8 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
         if any(q and _tabt_foraelder(q["foraeldre_note"] or "", q["foraeldre"])
                for q in [p, *(a["partner"] for a in p["aegteskaber"])]):
             afvig.append({"kode": "FORAELDER_TABT", "post": p["id"], "tekstlinje": p["tekstlinje"]})
+        if any([q.pop("foraeldre_kors_tvivl") for q in [p, *(a["partner"] for a in p["aegteskaber"])] if q]):
+            afvig.append({"kode": "FORAELDERS_DOEDSKORS_TVIVL", "post": p["id"], "tekstlinje": p["tekstlinje"]})
         if _enkenote_usikker(p):
             afvig.append({"kode": "ENKENOTE_USIKKER", "post": p["id"], "tekstlinje": p["tekstlinje"]})
         if not p["navn"] or not p["foedsel"]:
