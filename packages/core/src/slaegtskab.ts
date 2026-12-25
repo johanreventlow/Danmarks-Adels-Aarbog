@@ -196,9 +196,9 @@ export function ingenForbindelseTekst(model: Model, aId: string, bId: string): I
   const a = model.byId[aId]?.name ?? aId;
   const b = model.byId[bId]?.name ?? bId;
   const erGift = (model.indexes.spousesBy[aId] ?? []).some((s) => s.id === bId) || (model.indexes.spousesBy[bId] ?? []).some((s) => s.id === aId);
-  if (erGift) return { art: 'aegtefaeller', overskrift: 'Ægtefæller', tekst: `Aarbogen viser ingen fælles ane for ${a} og ${b}.` };
+  if (erGift) return { art: 'aegtefaeller', overskrift: 'Ægtefæller', tekst: `Der er ikke registreret en fælles ane for ${a} og ${b}.` };
 
-  const overskrift = 'Aarbogen viser ingen forbindelse';
+  const overskrift = 'Ingen forbindelse registreret';
   const la = linjeNavnFor(model, aId);
   const lb = linjeNavnFor(model, bId);
   if (la && lb && la !== lb) {
@@ -207,12 +207,12 @@ export function ingenForbindelseTekst(model: Model, aId: string, bId: string): I
     if (!delt) {
       return {
         art: 'linjer', overskrift,
-        tekst: `${a} hører til ${linjeILoebendeTekst(la)} og ${b} til ${linjeILoebendeTekst(lb)}. Aarbogen viser ikke, hvordan linjerne hænger sammen.`,
+        tekst: `${a} hører til ${linjeILoebendeTekst(la)} og ${b} til ${linjeILoebendeTekst(lb)}. Det er ikke registreret, hvordan linjerne hænger sammen.`,
       };
     }
   }
   return {
     art: 'ingen', overskrift,
-    tekst: `Aarbogen viser ingen fælles ane for ${a} og ${b}. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.`,
+    tekst: `Der er ikke registreret en fælles ane for ${a} og ${b}. Forbindelsen regnes kun gennem forældre og børn, som de er registreret; ægteskab tæller ikke.`,
   };
 }

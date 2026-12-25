@@ -112,7 +112,7 @@ describe('Sidehoved', () => {
     fireEvent.click(screen.getByRole('button', { name: /Slægter/ }));
     fireEvent.change(screen.getByLabelText('Find slægt'), { target: { value: 'Moltke' } });
     expect(screen.queryByRole('link', { name: 'Reventlow' })).toBeNull();
-    expect(screen.getByText(/Ingen slægt i Aarbogen hedder »Moltke«/)).toBeTruthy();
+    expect(screen.getByText(/Ingen slægt her hedder »Moltke«/)).toBeTruthy();
   });
 
   it('søgefeltet fører til /soeg?q=', () => {

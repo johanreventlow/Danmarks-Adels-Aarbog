@@ -11,6 +11,17 @@ Intet er ændret i databasen. Læsere mærker intet.
   når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
 - Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
 
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
+
+Rettede redaktøren en persons navn eller årstal, viste listen, overskriften og sletteboksen det gamle, til siden blev genindlæst. Nu hentes personens
+linje igen efter hvert gem, også efter en rettet læsefejl. Kan den ikke hentes, står der en besked øverst, til det lykkes.
+
+## 2026-12-25 — Mangler en oplysning, siger siden kun, at den ikke er registreret
+
+Tomme felter skrev flere steder, at oplysningen »ikke er angivet i bogen«. Det ved siden ikke: oplysningen kan stå i bogen uden at være lagt ind.
+Nu står der »Ikke registreret endnu« og lignende på hjemmesiden og telefonen, også ved børn, forældre, vielser, perioder og ejere og på sider, der
+ikke findes. En test standser nye tekster af den slags. Redaktionens egne tekster er ikke ændret.
+
 ## 2026-12-25 — Redaktionens næste etaper kan bygges i skyen (#552)
 
 Kun dokumentation. [Reglerne for cloudsessioner](cloud-sessioner.md) siger, hvad der kan køre i skyen, og hvad der kræver Mac'en.
