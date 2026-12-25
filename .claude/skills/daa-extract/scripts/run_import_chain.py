@@ -159,8 +159,8 @@ Runner = Callable[[list], "tuple[int, str, str]"]
 PsqlKalder = Callable[[Path, dict], "tuple[int, str, str]"]
 
 
-#: Prod afbryder et kald efter 2 minutter; identitetsportens opslag tager længere for en slægt med over 1.000 personer.
-PSQL_TIDSGRAENSE_MIN = 15
+#: Prod afbryder et kald efter 2 minutter; identitetsportens opslag og afslutningen af et batch tager længere for en slægt med over 1.000 personer.
+TIDSGRAENSE_MIN = 15
 
 
 def standard_psql(fil: Path, variabler: dict, lokal: "dict | None" = None) -> "tuple[int, str, str]":
@@ -172,7 +172,7 @@ def standard_psql(fil: Path, variabler: dict, lokal: "dict | None" = None) -> "t
     if lokal is not None:
         argv += ["-f", str(lk.VAGT)]
     # SET efter vagten: PGOPTIONS når ikke gennem Supabases pooler.
-    r = subprocess.run([*argv, "-c", f"SET statement_timeout = '{PSQL_TIDSGRAENSE_MIN}min'", "-f", str(fil)], capture_output=True, text=True, encoding="utf-8", **({} if lokal is None else {"env": lokal}))
+    r = subprocess.run([*argv, "-c", f"SET statement_timeout = '{TIDSGRAENSE_MIN}min'", "-f", str(fil)], capture_output=True, text=True, encoding="utf-8", **({} if lokal is None else {"env": lokal}))
     return r.returncode, r.stdout, r.stderr
 
 
@@ -447,6 +447,7 @@ def _tjek_manifest_bytes(rå: bytes, kaede: dict, step: dict, profil: dict, pakk
 
 
 def standard_runner(argv: list, lokal: "dict | None" = None) -> "tuple[int, str, str]":
+    argv = [*argv, "--tidsgraense-min", str(TIDSGRAENSE_MIN)]
     if lokal is None:
         r = subprocess.run(["Rscript", str(RUNNER), *argv], capture_output=True, text=True)
     else:   # --lokal-kopi: uden ~/.Renviron og ~/.Rprofile (de overskriver miljøet), og runneren kører selv vagten på hver forbindelse

@@ -1348,6 +1348,14 @@ def test_standard_psql_argv(monkeypatch, tmp_path):
     assert set_["kw"] == {"capture_output": True, "text": True, "encoding": "utf-8"}
 
 
+@pytest.mark.parametrize("lokal", [None, {"PGHOST": "/tmp/x"}])
+def test_standard_runner_faar_samme_tidsgraense(monkeypatch, lokal):
+    set_ = {}
+    monkeypatch.setattr(ric.subprocess, "run", lambda argv, **kw: set_.update(argv=argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    ric.standard_runner(["--manifest", "m.json", "--dry-run"], lokal=lokal)
+    assert set_["argv"][-5:] == ["--manifest", "m.json", "--dry-run", "--tidsgraense-min", "15"]
+
+
 @pytest.mark.parametrize("fejl", [FileNotFoundError("psql"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "x")])
 def test_krydstjek_eksport_psql_kan_ikke_koere_er_kaedefejl(fejl):
     """psql mangler, eller uddata er ikke UTF-8: KAEDE_KRYDSTJEK_EKSPORT_FEJL, ikke en traceback (review af 20a)."""
