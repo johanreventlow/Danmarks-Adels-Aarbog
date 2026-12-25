@@ -13,6 +13,7 @@ def test_foedselstegnene_er_ens_i_udkastet():
     """Hvert »f.« og »født« tæller: i ægtefællens fødselsår, i foedt_efter og i Pythons sen_foedsel."""
     assert UDKAST.count("'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:f[.]|[Ff]ødt)([^†;,]*)'") == 1
     assert UDKAST.count("'" + kr._FOEDT_HVER.pattern + "'") == 1
+    assert UDKAST.count(f"private.foedt_efter(p_tekst,{sf.FOEDT_GRAENSE})") == 1
     assert sf.sen_foedsel("født 1930 i Prøveby") and sf.sen_foedsel("f. 1930 (?)") and not sf.sen_foedsel("f. 1890, 1930 Kaptajn")
 
 

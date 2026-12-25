@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from build_import_manifest import _grundlag_krav, _heltal, _navn_har_titel, _sha, barn_familie_ordinal, doedsgrundlag
-from segment_flok import FORBEHOLD_EFTER, TVIVL_ORD, _UDSAGNSORD, inderste_parenteser, sikkert_aar, uden_klammer, uden_parenteser
+from segment_flok import FORBEHOLD_EFTER, TVIVL_ORD, _UDSAGNSORD, inderste_parenteser, sen_foedsel, sikkert_aar, uden_klammer, uden_parenteser
 
 _LED = ("første", "andet", "tredje", "fjerde", "femte", "sjette", "syvende", "ottende", "niende", "tiende", "ellevte", "tolvte",
         "trettende", "fjortende", "femtende", "sekstende", "syttende", "attende", "nittende", "tyvende")
@@ -115,7 +115,8 @@ def aegtefaelle_foedselsaar(tekst: str) -> str | None:
             or re.search(FORBEHOLD_EFTER, m[2] or "") or re.search(TVIVL_ORD, tekst):
         return None
     aar = sikkert_aar(m[1])
-    return str(aar) if aar and aar < 2000 else None
+    # Også i en parentes: »f. 1896; (født 1926)«.  Et fødselsår efter grænsen gør det læste usikkert, hvem det end står om.
+    return str(aar) if aar and aar < 2000 and not sen_foedsel(tekst) else None
 
 
 def aegteskabsoverskrift(tekst: str) -> dict:

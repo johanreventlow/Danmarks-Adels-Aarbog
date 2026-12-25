@@ -114,7 +114,8 @@ def test_forælder_uden_vielse_og_boernelinje_meldes():
 
 
 def test_et_embedsaar_foer_vielsen_er_ikke_vielsens_aar():
-    assert felter("Per, f. 1890, Ejer af Prøvegaard, 1918. Gift m. Eva Digt.")[0][2] is None
+    for skel in (". ", ". — ", " — "):
+        assert felter(f"Per, f. 1890, Ejer af Prøvegaard, 1918{skel}Gift m. Eva Digt.")[0][2] is None
     assert felter("Per, 1602 g. m. Eva Digt.")[0][2] == 1602
 
 

@@ -71,7 +71,7 @@ def vielser(tekst: str) -> list[dict]:
         vielsesaar = sikkert_aar(maske[fra:med.start()])
         if vielsesaar is None and nr == 1 and not re.search("[0-9]{4}", maske[fra:med.start()]):                        # »1602 g. m. N N«: året står foran markøren
             foran = re.split("[;,]", maske[:start.start()])[-1]
-            vielsesaar = None if re.search("[†f]|begr|døbt|død|bisat", foran) or foran.rstrip().endswith(".") else sikkert_aar(foran)      # »Ejer af Prøvegaard, 1918. Gift m.«
+            vielsesaar = None if re.search("[†f]|begr|døbt|død|bisat", foran) or not re.search("[0-9]{4} *$", foran) else sikkert_aar(foran)      # ikke »Ejer af Prøvegaard, 1918. — Gift m.«
         if re.search(TVIVL_ORD, tekst[:med.end()]):
             vielsesaar = None                           # »Vistnok gift 1905 m.«
         navn_slut = _NAVN_SLUT.search(tekst, med.end(), til)

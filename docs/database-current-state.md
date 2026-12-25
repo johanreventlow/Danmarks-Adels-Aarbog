@@ -73,11 +73,22 @@ Enhver ændring kræver projektejerens ja til netop den ændring.
    opgraderingstest, at blokken alene bringer prods nuværende SQL på plads.
 2. **Vent på grøn CI på PR'en.** Lokale tests er ikke nok.
 3. **Varsl alle sessioner, der arbejder med databasen, og vent på svar.** Kun én ændrer prod ad gangen.
-4. **Tag en sikkerhedskopi** til `~/.private` (rettigheder 600). Den rummer nulevende: aldrig i git, aldrig til en model. Kopier gemmes højst 90
-   dage, men slettes først, når projektejeren har set en målt liste og sagt ja.
-5. **Hold generalprøve på en lokal kopi:** blokken på, tilbage og på igen. Fjern alle `PG*`-variabler først, så kopien ikke havner på
-   Supabase-serveren. Slet kopien bagefter.
-6. **Tjek igen lige før kørslen,** at databasens SQL på `main` er uændret, og at intet er gemt i prod siden sikkerhedskopien. Ellers tag en ny.
+4. **Tag en sikkerhedskopi:** projektejeren kører `zsh tools/sikkerhedskopi/sikkerhedskopi.zsh kopi`. Den ligger krypteret på Mac'en og på serveren og
+   bliver liggende i mindst 30 dage ([vejledning](runbooks/sikkerhedskopi.md)). Den rummer nulevende: aldrig i git, aldrig til en model.
+   **Nye prod-scripts kræver den selv** og stopper, hvis den mangler, er over 12 timer gammel, eller der er gemt noget i databasen siden:
+
+   ```zsh
+   if ! zsh tools/sikkerhedskopi/sikkerhedskopi.zsh kraev-frisk; then
+     print -u2 "STOP: tag en frisk kopi først; intet er ændret i prod."
+     exit 1
+   fi
+   ```
+
+   De bruger også `sslmode=verify-full` med certifikatet `tools/sikkerhedskopi/supabase-ca.crt`, ikke `require`, som ikke kontrollerer, hvem der svarer.
+   Ældre scripts, der allerede har kørt, ændres ikke.
+5. **Hold generalprøve på en lokal kopi,** gendannet fra `udpak` af netop den kopi: blokken på, tilbage og på igen. Fjern alle `PG*`-variabler først, så
+   kopien ikke havner på Supabase-serveren. Slet den udpakkede mappe og den lokale base bagefter.
+6. **Tjek igen lige før kørslen,** at databasens SQL på `main` er uændret. At intet er gemt i prod siden kopien, tjekker `kraev-frisk`.
 7. **Få projektejerens ja,** og kør før-kontrol, blok og verify i én transaktion. Fejler et led, rulles alt tilbage. **Ryger forbindelsen, er
    udfaldet ukendt:** kør den læsende kontrol, og find ud af, om ændringen er gemt, før noget gentages.
 8. **Kontrollér bagefter:** verify-enheden, hvad en gæst ser (0 levende), og Supabases sikkerhedsråd.
@@ -94,7 +105,6 @@ Fjerner ændringen noget, hjemmesiden bruger, skal den nye kode ud først.
 | Fast kontrol af alle ordlister | `private.vocab` håndhæves af triggere; ingen fremmednøgle peger på `public.vocab` |
 | Første import af en ny slægt | Kræver projektejerens særskilte ja; se [status](evidensbaseret-genimport/status.md) |
 | Transskription af dokumenter, automatisk hjælp til feedet | Udskudt; se [beslutninger](decisions.md) |
-| Fast rutine for sikkerhedskopier | PR #873 er en kladde; Supabases gratis niveau tager ingen |
 
 ## Se også
 

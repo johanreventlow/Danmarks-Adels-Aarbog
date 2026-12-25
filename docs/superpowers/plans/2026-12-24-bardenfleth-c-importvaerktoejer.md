@@ -174,7 +174,8 @@ usikkert.«) tæller kun i Python; et forbehold efter »Børn:« eller i næste 
 nævnt uden slægtsord (»opdraget hos Per Digt † 1901«), kan ligne personens eget. Fjerde kontrol (25/12) gav fire rettelser: et »født« tæller som »f.«, og et sent »født« gør
 et tidligt »f.« usikkert; forkortede slægtsord (»D. af«, »skilt fra«) er en anden person; flere former for børnelinjen meldes; og »Else Cathr. v. Prøve« parkeres. Bogens tal er
 uændrede. Rest: en andens vielse (»hvis Søster var gift m. …«) kan skjule, at posten selv ingen vielse har, og »; Andre har 1926« læses ikke som tvivl. SQL-delen
-(`aegtefaelle_foedselsaar`, `foedt_efter`) **skal prøves i en testbase, før udkastet bruges**; det venter på, at 7b's import er færdig.
+(`aegtefaelle_foedselsaar`) er prøvet i en testbase (grupperne `tvillinger`, `vielsesform` og `doedsregel`) og mod Python på 600.000 opdigtede tekster. Den fulde databaseprøve og
+kædeprøven køres igen, når 7b's import er færdig, og **før** prøveimporten.
 **Ægtefæller, der allerede findes:** identitetsporten sammenligner det trykte navn alene. En post hedder tit kun »Jørgen«, mens han som ægtefælle hedder »Jørgen Prøve«; uden et fælles
 årstal bliver de aldrig et par, og der kommer intet kort. I denne bog bærer ingen ægtefælle bogens eget slægtsnavn (målt 25/12 på de 90 tilladte poster). Ved prøveimporten holdes
 ægtefæller med et slægtsnavn, basen allerede har, op mod basens personer i hånden (kun antal og nøgler vises, aldrig nulevende).

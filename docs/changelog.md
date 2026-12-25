@@ -125,6 +125,14 @@ paragrafnumre. Databasen er ikke ændret.
 - Kan databasen ikke længere svare en gammel udgave af appen, slettes den lokale kopi, og appen skriver »Appen skal opdateres«. Ellers kunne en
   person, der siden er blevet skjult, blive stående i kopien i op til 30 dage.
 
+## 2026-12-24 — Fast, krypteret sikkerhedskopi af database og billeder (#423 punkt 26)
+
+- `tools/sikkerhedskopi/` tager hele databasen og alle billedfiler, krypterer dem og lægger dem på Mac'en og på en server. Den første rigtige kopi er taget og
+  gendannet lokalt med de samme antal som i prod.
+- Når projektejeren har kørt `installer`, tager Mac'en selv en kopi hver onsdag kl. 22 og siger til, når noget er galt.
+- Der er en vejledning til at genskabe siden i et nyt Supabase-projekt. Den er prøvet lokalt på opdigtede data; øvelsen i et rigtigt projekt mangler.
+- Hjemmesiden, appen og databasen er ikke ændret.
+
 ## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
 
 Lister på over 1.000 rækker hentes i sider. 16 opslag på hjemmesiden og ét på telefonen havde ingen entydig rækkefølge, så en række kunne mangle
