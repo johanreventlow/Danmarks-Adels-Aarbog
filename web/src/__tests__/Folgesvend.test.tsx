@@ -537,7 +537,7 @@ describe('ukendt adresse henter ingen data (#462)', () => {
     const { rerender } = render(<Folgesvend />);
     await vent();
     expect(screen.getByRole('heading', { name: 'Siden findes ikke' })).toBeTruthy();
-    expect(screen.getByText('Linket peger på en side, Aarbogen ikke har.')).toBeTruthy();
+    expect(screen.getByText('Linket peger på en side, der ikke findes her.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Til forsiden' }).getAttribute('href')).toBe('/');
     expect(document.title).toBe('Siden findes ikke · Danmarks Adels Aarbog');
     for (const h of hentere()) expect(h).not.toHaveBeenCalled();

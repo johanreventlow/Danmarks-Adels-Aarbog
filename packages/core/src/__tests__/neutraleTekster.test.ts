@@ -10,7 +10,7 @@ const ROD = fileURLToPath(new URL('../../../../', import.meta.url));
 const FLADER = ['web/src', 'mobile/src', 'packages/core/src', 'packages/feed/src'];
 const PAASTAND = [
   /\b(ikke|ingen|intet)\b[^.«»'"`]*\b(angivet|nævnt|oplyst) i (aar)?bogen/i,
-  /\bikke angivet i aarbogen/i,
+  /\b(aar)?bogen ikke (har|nævner|viser|angiver)/i,
   /\b(aar)?bogen (viser|nævner|angiver|har)( endnu)? (ikke|ingen|intet)/i,
   /\b(ægteskab|periode) ikke angivet/i,
   /\b(ingen|intet|ikke) [^.«»'"`]*\b(i|fra) aarbogen/i,
