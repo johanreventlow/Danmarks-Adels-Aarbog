@@ -38,6 +38,8 @@ _TAEL_ORD = re.compile(r"(?<!\w)(?:gift\b|viet\b|g\.\s*(?=m\.|med\b|sst\b|i\s|\d
 _TAEL_NR = re.compile(r"(?<!\w)[2-9]\s*[°º]|(?<!\w)[2-9]\.\s*Gang\b")
 _ORDEN = re.compile(r"(?<!\w)([1-9])°\s")
 _MED = re.compile(r"(?<!\w)(?:m\.|med|til)\s")
+#: Bredere, og kun til kontrollen af børn uden vielse: »Børn (?):«, »Børn af 1. Ægteskab:«, »Barn:«.
+_BOERN_LINJE = re.compile(r"(?<!\w)(?:[Bb]ørn|[Ss]ønner|[Dd]øtre|[Ss]øn(?:nen)?|[Dd]atter(?:en)?|[Bb]arn)\b[^;:]{0,40}:")
 _BOERN = re.compile(r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):")
 _NAVN_SLUT = re.compile(r"\(F\.:|\(g\.|,?\s+f\.\s|\s*†|\s*\[|;|,\s+levede\b|\s+—|$")
 
@@ -69,7 +71,7 @@ def vielser(tekst: str) -> list[dict]:
         vielsesaar = sikkert_aar(maske[fra:med.start()])
         if vielsesaar is None and nr == 1 and not re.search("[0-9]{4}", maske[fra:med.start()]):                        # »1602 g. m. N N«: året står foran markøren
             foran = re.split("[;,]", maske[:start.start()])[-1]
-            vielsesaar = None if re.search("[†f]|begr|døbt|død|bisat", foran) else sikkert_aar(foran)
+            vielsesaar = None if re.search("[†f]|begr|døbt|død|bisat", foran) or foran.rstrip().endswith(".") else sikkert_aar(foran)      # »Ejer af Prøvegaard, 1918. Gift m.«
         if re.search(TVIVL_ORD, tekst[:med.end()]):
             vielsesaar = None                           # »Vistnok gift 1905 m.«
         navn_slut = _NAVN_SLUT.search(tekst, med.end(), til)
@@ -117,6 +119,7 @@ def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | 
 def opgoer(poster: list[dict]) -> dict:
     tekst = {p["adresse"]: p["tekst"] for p in poster}
     ud, ulaeste, boern_uden_vielse = [], [], []
+    foraeldre = {p.get("foraelder") for p in poster}
     for p in poster:
         hoved = hovedpersonens_aar(p["tekst"])
         far = p.get("foraelder")
@@ -125,7 +128,7 @@ def opgoer(poster: list[dict]) -> dict:
         if [v["nr"] for v in fundne] != list(range(1, len(fundne) + 1)) or any(not v["betegnelse"] for v in fundne) \
                 or len(fundne) != forventet_antal(p["tekst"]):
             ulaeste.append(p["adresse"])
-        if not fundne and _BOERN.search(uden_parenteser(p["tekst"])[0]):
+        if not fundne and (_BOERN_LINJE.search(p["tekst"]) or p["adresse"] in foraeldre):
             boern_uden_vielse.append(p["adresse"])
         ud += [{"adresse": p["adresse"], **v, "status": status(v, hoved, far_doed)} for v in fundne]
     rapport = {

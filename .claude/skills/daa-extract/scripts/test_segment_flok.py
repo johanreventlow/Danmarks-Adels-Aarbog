@@ -323,3 +323,20 @@ def test_uden_parenteser_bevarer_laengden(tekst):
     ("Ib Prøve, f. 1840 (Broder † 1921), 1860 Fændrik.", 1840)])
 def test_tvivl_om_foedselsaaret_forsvinder_ikke(tekst, foedt):
     assert sf.livsstatus(tekst)["foedt"] == foedt
+
+
+@pytest.mark.parametrize("tekst", ["Ib Prøve, f. 1896 i Testby; i Slægtsbogen staar født 1926.", "Ib Prøve, f. 1896 i Testby, andetsteds født 1926.",
+                                   "Ib Prøve, f. omkring 1880; andetsteds født 1926.", "Ib Prøve, f. før 1880; andetsteds født 1926."])
+def test_et_senere_foedt_slaar_det_tidlige(tekst):
+    assert (sf.foedselsaar(tekst), sf.livsstatus(tekst)["status"]) == (None, "mulig_nulevende")
+
+
+@pytest.mark.parametrize("ord_", ["D. af Læge Bo Digt", "S. af Bo Digt", "Dtr. af Bo Digt", "skilt fra Læge Bo Prøve", "fraskilt Prøve", "Enkefrue efter Bo", "Gemalinde af Bo",
+                                  "Moster til Bo", "Svigerinde til Bo", "Søskende til Bo", "Døtre af Bo"])
+def test_forkortet_slaegtsord_er_en_anden_person(ord_):
+    assert sf.foedselsaar(f"Eva Digt, {ord_}, f. 1875") is None
+
+
+@pytest.mark.parametrize("ord_", ["Aaret ikke sikkert", "Aaret er forkert", "vist en Fejl"])
+def test_forbehold_om_aaret(ord_):
+    assert sf.foedselsaar(f"Eva Digt, f. 1896 i Testby; {ord_}") is None

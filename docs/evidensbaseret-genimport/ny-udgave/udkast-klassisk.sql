@@ -400,7 +400,7 @@ BEGIN
     v:=regexp_replace(v,'[(][^()]*(?:'||c_liv||')[^()]*[)]',' † ','gi');
     v:=private.tvivl_i_parentes(v);
   END LOOP;
-  IF v ~ '[()]' OR p_foer ~ '[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.])' THEN RETURN NULL; END IF;
+  IF v ~ '[()]' OR p_foer ~ '[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.]|[Ii]kke sikk|[Ff]orkert|[Ff]ejl)' THEN RETURN NULL; END IF;
   v:=(regexp_match(v,'^.*(?:(?<![a-zæøåé])(?:gift|viet|kopuleret|g[.])|[0-9] *[°º]|[.] *gang(?![a-zæøåé]))(.*)$','i'))[1];
   IF v IS NULL OR v ~* (';|(?<![a-zæøåé])og(?![a-zæøåé])|'||c_liv) THEN RETURN NULL; END IF;
   -- Året står mellem vielsesordet og »m.«; efter det kommer kun ægtefællens titel.
@@ -449,7 +449,7 @@ $$;
 
 -- Ægtefællens fødselsår i klausulens tekst efter navnet. Modellen gengiver kun navnet i en vielse, så året står uden for dens citat, og
 -- dødsreglen ville kræve et kort for hver ægtefælle. Året må aldrig være en andens: »f.« skal følge lige efter navnet, når parenteser er taget
--- ud, teksten må kun have ét »f.«, og året skal være sikkert; ellers er svaret NULL.
+-- ud, teksten må kun have ét »f.« eller »født«, og året skal være sikkert; ellers er svaret NULL.
 CREATE FUNCTION private.aegtefaelle_foedselsaar(p_tekst text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog,private AS $$
 DECLARE v text:=regexp_replace(translate(p_tekst,chr(160)||chr(8239),'  '),E'[ \t\n\r]',' ','g'); v_dele text[]; v_aar integer;
@@ -461,8 +461,8 @@ BEGIN
   -- Tvivl efter årstallet (»f. 1900, rettere 1930«) og et årstal mere, undtagen efter et udsagnsord (»f. 1596, levede 1625«).
   IF v_dele IS NULL OR v ~ '[()]' OR coalesce(v_dele[2],'') ~ '(?:^|,)(?! *(?:levede|var|fik|solgte|købte|ejede|arvede|falden|druknet|myrdet|ihjelstukken|boede|udvandrede)(?![a-zæøå]))[^,]*[0-9]{4}'
      OR coalesce(v_dele[2],'') ~ '^ *(?:[a-zæøå][^,]*)?¤|^ *(?!(?:i|paa|på|ved|g|d|gift|viet|død|døbt|dbt|sst|smst|indskr|immatr|indsk|stud|student|cand|exam|overord|kgl|dr|mag|fhv|konf|dimit|(?:levede|var|fik|solgte|købte|ejede|arvede|falden|druknet|myrdet|ihjelstukken|boede|udvandrede))(?![a-zæøå]))[a-zæøå]|^ *[0-9]{1,2}[.]? *(?:ell?[.]|eller|og)(?![a-zæøå])'
-     OR p_tekst ~ '[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.])'   -- tvivl hvor som helst i teksten, også i en parentes
-     OR (SELECT count(*) FROM regexp_matches(v,'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f[.]','g'))<>1 THEN RETURN NULL; END IF;
+     OR p_tekst ~ '[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.]|[Ii]kke sikk|[Ff]orkert|[Ff]ejl)'   -- tvivl hvor som helst i teksten, også i en parentes
+     OR (SELECT count(*) FROM regexp_matches(v,'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:f[.]|[Ff]ødt)','g'))<>1 THEN RETURN NULL; END IF;
   v_aar:=private.sikkert_aar(v_dele[1]);
   RETURN CASE WHEN v_aar<2000 THEN v_aar::text END;
 END $$;

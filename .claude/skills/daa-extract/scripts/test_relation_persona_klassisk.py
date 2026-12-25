@@ -28,7 +28,7 @@ def navn(raw):
     ("Else M. Fiktiv", "Else M. Fiktiv"),
     ("Else Fiktiv?", "Else Fiktiv"),
     ("Else", "Else"),
-    ("Gift 1860 m. Kammerherre Ole Prøve til Prøvegaard", "Ole Prøve"),
+    ("Gift 1860 m. Kammerherre Ole Prøve til Prøvegaard", "Ole Prøve"), ("Gift 1860 m. Comtesse Else Prøve", "Else Prøve"),
     ("Gift 1860 m. Oberstløjtnant Ole von Prøve † 1880", "Ole von Prøve"),
     ("1602 g. m. Else Fiktiv (F.: Per Fiktiv og Ane Digt), f. 1580", "Else Fiktiv"),
     ("Gift 1860 m. Else Fiktiv. — Børn", "Else Fiktiv")])
@@ -67,12 +67,13 @@ def test_tvivl_parkeres(raw):
     ("Ole Prøve genannt von der Digt", "Ole Prøve genannt von der Digt"),
     ("Else Prøve von der Mark til Prøvegaard", "Else Prøve von der Mark"),
     ("Else v. Prøve, f. 1870", "Else v. Prøve"), ("Else v. d. Prøve", "Else v. d. Prøve"), ("August Prøve", "August Prøve"), ("August von Prøve", "August von Prøve"), ("Maj Fiktiv", "Maj Fiktiv"),
+    ("Else M. v. Prøve", "Else M. v. Prøve"), ("Else M. von der Prøve", "Else M. von der Prøve"),
     ("Else Prøve (Prøven)", "Else Prøve"), ("Else Prøve (?)", "Else Prøve")])
 def test_hele_navnet_eller_intet(raw, forventet):
     assert navn(raw) == forventet
 
 
-@pytest.mark.parametrize("raw", ["Ole (Olle) Prøve", "Ole (Olle) von der Prøve", "Ole (Olle) Greve Prøve", "Else Fik tiv", "Else Marg. Prøve", "Else [Prøve]", "Else »Pip« Prøve", "Else — Prøve",
+@pytest.mark.parametrize("raw", ["Ole (Olle) Prøve", "Ole (Olle) von der Prøve", "Ole (Olle) Greve Prøve", "Else Fik tiv", "Else Cathr. v. Prøve", "Else Marg. v. d. Prøve", "Carl Fr. von Prøve", "Else Marg. Prøve", "Else [Prøve]", "Else »Pip« Prøve", "Else — Prøve",
                                  "Else d'Prøve", "Skuespillerinde Else Prøve", "Hustru Else Prøve", "Kusinen Else Prøve"])
 def test_et_navn_der_fortsaetter_parkeres(raw):
     """Et navn, der er klippet over, ligner et rigtigt; en parkeret vielse gør ikke."""
@@ -108,7 +109,7 @@ def test_dagens_regel_laeser_maaneden_som_navn():
 
 
 @pytest.mark.parametrize("hele, tok", [("Else v. Prøve", "D"), ("Else v. d. Prøve", "D"), ("Else von Prøve", "D"), ("Else Baronesse Prøve", "U"),
-                                      ("Else Baronesse v. Prøve", "U")])
+                                      ("Else Baronesse v. Prøve", "U"), ("Else Comtesse v. Prøve", "U"), ("Else Comtesse Prøve", "U"), ("Else Friin Prøve", "U")])
 def test_en_forkortet_partikel_er_ingen_titel(hele, tok):
     """En titel inde i navnet spærrer stadig: databasen opretter ingen med en titel som navn."""
     t = f"Gift 4 Maj 1860 m. {hele}, f. 1840 † 1870;"

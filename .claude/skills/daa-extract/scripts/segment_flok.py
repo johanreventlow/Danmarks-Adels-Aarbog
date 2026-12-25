@@ -84,10 +84,11 @@ _SMAA_ORD = rf"(?:i|paa|på|ved|g|d|gift|viet|død|døbt|dbt|sst|smst|indskr|imm
 FORBEHOLD_EFTER = rf"^ *(?:[a-zæøå][^,]*)?¤|^ *(?!{_SMAA_ORD}(?![a-zæøå]))[a-zæøå]|^ *[0-9]{{1,2}}[.]? *(?:ell?[.]|eller|og)(?![a-zæøå])"
 #: Tvivl hvor som helst i personens egen ordrette tekst, også i en parentes: så er intet årstal i den sikkert.
 TVIVL_ORD = (r"[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig"
-             r"|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.])")
+             r"|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.]|[Ii]kke sikk|[Ff]orkert|[Ff]ejl)")
 #: Herfra kan et »f.« eller et dødskors være en andens (»Datter af Per Prøve, f. 1799«, »Adoptivsøn af Per † 1901«).
 ANDEN_PERSON = (r"(?<![A-Za-zæøå])(?:[A-Za-zæøå]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]roder|[Bb]ror|[Ee]nke|[Ee]nkemand|[Hh]ustru|[Mm]yndling|[Bb]arn|[Ff]ader|[Mm]oder|[Ff]orældre)(?:en|n|ne|s)?"
-                r"|[Nn]iece|[Nn]evø|[Kk]usine|[Ff]ætter|[Oo]nkel|[Tt]ante|[Aa]dopt[a-z]*|[Ff]orlovet|F[.]:)(?![a-zæøå])")
+                r"|[Nn]iece|[Nn]evø|[Kk]usine|[Ff]ætter|[Oo]nkel|[Tt]ante|[Aa]dopt[a-z]*|[Ff]orlovet|F[.]:|[DS][.] af|Dtr[.]|[Dd]øtre|[Ss]ønner|[Ff]raskilt|[Ss]kilt fra|[Ee]nkefrue?|[Gg]emal(?:inde)?|[Mm]oster|[Ff]aster"
+                r"|[Ss]viger[a-z]*|[Ss]voger|[Ss]øskende)(?![a-zæøå])")
 MOENSTRE = {"led_aar": _LED_AAR, "led_uden": _LED_UDEN, "forbehold": _FORBEHOLD_STORT, "god_parentes": GOD_PARENTES, "god_klamme": GOD_KLAMME,
             "udsagnsord": _UDSAGNSORD, "forbehold_efter": FORBEHOLD_EFTER, "tvivl_ord": TVIVL_ORD}
 #: »Omkring« flytter kun året lidt og tæller, når det ligger mindst ti år før grænsen; »før 1700« er en øvre grænse.
@@ -139,7 +140,9 @@ def foedselsaar(egen: str) -> int | None:
     if _anden_foer(foran) or re.search("[;†]", foran) or foran and not re.search(r"(?:,|(?<![^\s.])[A-ZÆØÅÄÖÜ][^\s¤]*)$", foran):
         return None                                     # »Else, vistnok f. 1905«
     if (aar := sikkert_aar(m[1])) is not None:
-        return aar
+        return None if aar <= FOEDT_GRAENSE and sen_foedsel(egen) else aar      # »f. 1896; i Slægtsbogen staar født 1926«
+    if sen_foedsel(egen):
+        return None
     if n := _SENEST.fullmatch(re.sub(r"\s+", " ", m[1])):
         return int(n[1])
     n = _OMKRING.fullmatch(re.sub(r"\s+", " ", m[1]))
