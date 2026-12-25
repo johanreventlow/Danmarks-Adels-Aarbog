@@ -19,6 +19,17 @@ Nye slægter blev vist som linjer under Reventlow. Nu læses slægterne fra data
 - Søgningen deler linjerne efter slægt og siger slægten ved hvert fund, når der er flere.
 - Redaktionens linjevælgere følger i en egen PR.
 
+## 2026-12-25 — Tre huller i redaktionen lukket (etape 2e, #552)
+
+Intet er ændret i databasen. Læsere mærker intet.
+
+- Stedet for en vielse eller skilsmisse kan skiftes direkte fra familiearket på web.
+- Et ejerforholds rolle og periode kan rettes fra godsets side på web. Her rettes kun læsefejl.
+- Appen kan tilføje et hverv fra personsiden med organisation, rolle, kilde og bogens ordlyd. Det kan prøves i øvetilstand først.
+- Mister appen forbindelsen, eller kommer der intet svar, står det nu på dansk. Appen siger, at vi ikke ved, om ændringen er gemt, og henter siden igen,
+  når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
+- Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
+
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
 
 Rettede redaktøren en persons navn eller årstal, viste listen, overskriften og sletteboksen det gamle, til siden blev genindlæst. Nu hentes personens

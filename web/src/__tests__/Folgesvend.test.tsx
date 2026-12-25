@@ -108,6 +108,20 @@ beforeEach(() => {
   mocks.fetchEstateOwners.mockResolvedValue([]);
 });
 
+test('Om slægten: kendes slægtens id hverken fra listen eller modellen, vises en fejl og ingen andre slægters tekst', async () => {
+  window.history.replaceState({}, '', '/slaegt/reventlow');
+  mocks.fetchAbout.mockResolvedValue({
+    rows: [{ id: 1, subjekt_type: 'slaegt', subjekt_id: 2, source_id: null, tekst: 'Opdigtet indledning for en anden slægt.', source: null }], lineageRows: [],
+  });
+  tabelfejl.navn = 'slaegt';
+  try {
+    glemBrugeren();
+    render(<Folgesvend />);
+    expect(await screen.findByRole('button', { name: 'Prøv igen' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Opdigtet indledning');
+  } finally { tabelfejl.navn = null; glemBrugeren(); }
+});
+
 test('Våben kan åbnes direkte, mens fællesgrundlaget stadig hentes', async () => {
   window.history.replaceState({}, '', '/slaegt/reventlow/vaaben');
   const tomt = { vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} };
@@ -309,7 +323,8 @@ test('kan slægtslisten ikke hentes, kan menuen stadig åbnes, prøves igen og l
     expect(document.activeElement).toBe(knap);
     fireEvent.click(knap);
     tabelfejl.navn = null;
-    fireEvent.click(await screen.findByRole('button', { name: /Prøv igen/ }));
+    const igen = document.getElementById(knap.getAttribute('aria-controls')!)!; // panelet tegnes forfra, når det åbnes
+    fireEvent.click(await within(igen).findByRole('button', { name: /Prøv igen/ }));
     await waitFor(() => expect(screen.queryByText('De øvrige slægter kunne ikke hentes.')).toBeNull());
   } finally { tabelfejl.navn = null; }
 });
