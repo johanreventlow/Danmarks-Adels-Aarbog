@@ -159,13 +159,69 @@ describe('landingen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Luk besked' }));
     expect(screen.queryByText(AENDRET)).toBeNull();
   });
-  test('et id, der findes på en linje, som ikke kan rettes, giver hverken formular eller besked', async () => {
-    viser([tekst(NY, 'død', '1747', 900503, { conclusion_status: 'omstridt' })]);
-    gaaTil('?fakta=900503');
+  const forklaring = async () => within((await screen.findByRole('button', { name: 'Luk besked' })).closest<HTMLElement>('[role="alert"]')!);
+  test.each<[string, string, () => void, string, boolean]>([
+    ['omstridt', '?fakta=900503', () => viser([tekst(NY, 'død', '1747', 900503, { conclusion_status: 'omstridt' })]), 'Oplysningen er omstridt.', true],
+    ['uafgjort', '?fakta=900503', () => viser([tekst(NY, 'død', '1747', 900503, { chosen: false })]), 'Der er ikke valgt en oplysning.', true],
+    ['historisk begivenhed', '?relation=900024', () => viser(ROWS, [relation(900024, NY, { art: 'event', objektType: 'event', navn: 'Slaget', rolle: 'deltager' })]), 'Linjen kan ikke rettes her endnu.', true],
+    ['ikke et gods', '?relation=900025', () => viser(ROWS, [relation(900025, NY, { ikkeGods: true })]), 'Det er ikke et gods, så ejerforholdet kan ikke rettes.', false],
+  ])('kan_ikke_rettes, %s: linjen rulles i syne og får en forklaring', async (_navn, soeg, saet, grund, gammel) => {
+    saet();
+    gaaTil(soeg);
     await vis();
-    await waitFor(() => expect(rullet).toHaveBeenCalled());
+    const besked = await forklaring();
+    expect(besked.getByText(grund)).toBeTruthy();
+    expect(besked.queryByRole('link', { name: 'Åbn den gamle visning' })?.getAttribute('href') ?? null).toBe(gammel ? `/redaktion/person/${NY}` : null);
+    expect(rullet).toHaveBeenCalled();
     expect(dialog()).toBeNull();
     expect(screen.queryByText(AENDRET)).toBeNull();
+    fireEvent.click(besked.getByRole('button', { name: 'Luk besked' }));
+    expect(screen.queryByText(grund)).toBeNull();
+    expect(adresse()).toBe(`/redaktion/person/${NY}/samlet`);
+  });
+  const laast = [tekst(NY, 'fødsel', '1702', 900501), tekst(NY, 'død', '1747', 900503, { conclusion_status: 'omstridt' })];
+  test('valglisten har fokus, låste linjer er med, og deres forklaring vises ved valget', async () => {
+    viser(laast);
+    gaaTil('?fakta=900501,900503');
+    await vis();
+    const valg = await screen.findByRole('group', { name: 'Vælg linjen' });
+    expect(document.activeElement).toBe(valg);
+    expect(within(valg).getAllByRole('button').map((b) => b.textContent!.split(':')[0])).toEqual(['Født', 'Død', 'Luk']);
+    fireEvent.click(within(valg).getByRole('button', { name: /^Død/ }));
+    expect((await forklaring()).getByText('Oplysningen er omstridt.')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Vælg linjen' })).toBeNull();
+  });
+  test('»Luk« i valglisten fjerner id’erne fra adressen', async () => {
+    gaaTil('?udgave=8&fakta=900501,900503');
+    await vis();
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Vælg linjen' })).getByRole('button', { name: 'Luk' }));
+    expect(screen.queryByRole('group', { name: 'Vælg linjen' })).toBeNull();
+    expect(adresse()).toBe(`/redaktion/person/${NY}/samlet?udgave=8`);
+  });
+  test('»Luk besked« ved en ændret linje fjerner id’erne', async () => {
+    gaaTil('?udgave=8&fakta=900999');
+    await vis();
+    await screen.findByText(AENDRET);
+    fireEvent.click(screen.getByRole('button', { name: 'Luk besked' }));
+    expect(adresse()).toBe(`/redaktion/person/${NY}/samlet?udgave=8`);
+  });
+  test.each([
+    ['valglisten', '?fakta=900501,900503', () => screen.queryByRole('group', { name: 'Vælg linjen' })],
+    ['beskeden', '?fakta=900999', () => screen.queryByText(AENDRET)],
+  ])('%s ryddes, når redaktøren selv åbner en formular', async (_navn, soeg, vist) => {
+    gaaTil(soeg);
+    await vis();
+    await waitFor(() => expect(vist()).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Ret Født' }));
+    await aabnet('Født');
+    expect(vist()).toBeNull();
+  });
+  test('valglisten ryddes ved skift af udgave', async () => {
+    gaaTil('?fakta=900501,900503');
+    await vis();
+    await screen.findByRole('group', { name: 'Vælg linjen' });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Udgave' })).getByRole('button', { name: 'DAA 1939' }));
+    expect(screen.queryByRole('group', { name: 'Vælg linjen' })).toBeNull();
   });
   test('ukendt_udgave_viser_samlet', async () => {
     gaaTil('?udgave=900077&fakta=900503');
@@ -187,7 +243,20 @@ describe('landingen', () => {
     expect(await aabnet(/^Ret: Død/)).toBeTruthy();
     expect(valgtUdgave()).toBe('Samlet');
   });
-  test('genhentning_aabner_ikke_igen: adressen bruges én gang, også når modellen hentes på ny', async () => {
+  test('genhentning_paa_samme_side: hentes modellen på ny, åbnes formularen ikke igen', async () => {
+    mocks.loadModel.mockImplementation(async (o?: { collapse?: boolean }) => (o?.collapse === false ? null : model({ ufuldstaendig: true })));
+    gaaTil('?udgave=8&fakta=900503');
+    await vis();
+    await aabnet('Død');
+    const foer = mocks.loadModel.mock.calls.length;
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' })); });
+    await paaSiden();
+    await ro();
+    expect(mocks.loadModel.mock.calls.length).toBeGreaterThan(foer);
+    expect(dialog()).toBeNull();
+    expect(adresse()).toContain('fakta=900503'); // adressen har stadig id'et, men det er brugt
+  });
+  test('person_frem_og_tilbage: adressen bruges én gang, også når siden hentes forfra', async () => {
     gaaTil('?udgave=8&fakta=900503');
     await vis();
     await aabnet('Død');

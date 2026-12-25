@@ -27,6 +27,16 @@ describe('retAdresse', () => {
     const ider = Array.from({ length: 20 }, (_, i) => String(900011 + i));
     expect(laesRetMaal(`?udgave=x&fakta=${ider.join(',')}`)).toEqual({ udgave: null, fakta: ider });
   });
+  const mange = (n: number, fra = 900011) => Array.from({ length: n }, (_, i) => String(fra + i));
+  test.each<[string, RetMaal]>([
+    ['25 fakta', { udgave: '8', fakta: mange(25) }],
+    ['15 fakta og 15 relationer', { udgave: null, fakta: mange(15), relation: mange(15, 900201) }],
+    ['noget, der ikke er et tal', { udgave: 'x', fakta: ['900011', 'abc'] }],
+  ])('det, retAdresse bygger, kan altid læses: %s', (_navn, maal) => {
+    const laest = laesRetMaal(soeg(retAdresse('900001', maal)))!;
+    const ind = [...(maal.fakta ?? []), ...(maal.relation ?? [])].filter((id) => /^\d+$/.test(id));
+    expect([...(laest.fakta ?? []), ...(laest.relation ?? [])]).toEqual(ind.slice(0, 20));
+  });
   test('vejen tilbage og adressen uden id', () => {
     expect(tilbageSti('900001', '2')).toBe('/person/900001?udgave=2');
     expect(tilbageSti('900001', null)).toBe('/person/900001');

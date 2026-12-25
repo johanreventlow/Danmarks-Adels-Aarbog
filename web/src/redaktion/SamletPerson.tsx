@@ -139,11 +139,19 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const senestRettet = useRef<string | null>(null); // nøglen på den linje, »Ret« sidst stod åben på
   const retNr = useRef(0);
   const harVaeretAaben = useRef(false);
-  useEffect(() => { // lukket: fokus tilbage til den knap, der åbnede (efter dialogens egen tilbagegivelse)
-    if (aabent) { harVaeretAaben.current = true; return; }
-    // Formularen er lukket: id'erne fra »Ret« fjernes, så en genindlæsning ikke åbner den igen.
-    const uden = harVaeretAaben.current ? udenRetIder(id, window.location.search) : null;
+  const [vaelg, setVaelg] = useState<Kandidat[] | null>(null); // flere linjer passer på adressen
+  const [besked, setBesked] = useState<{ tekst: string; gammel: string | null } | null>(null); // hvorfor intet blev åbnet
+  const valgliste = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (vaelg) valgliste.current?.focus(); }, [vaelg]);
+  const fjernRetIder = () => {
+    const uden = udenRetIder(id, window.location.search);
     if (uden) navigate(uden, { replace: true, forbiVagt: true });
+  };
+  useEffect(() => { // lukket: fokus tilbage til den knap, der åbnede (efter dialogens egen tilbagegivelse)
+    // Redaktøren har selv en formular åben: valget og beskeden fra »Ret« er overhalet.
+    if (aabent) { harVaeretAaben.current = true; setVaelg(null); setBesked(null); return; }
+    // Formularen er lukket: id'erne fra »Ret« fjernes, så en genindlæsning ikke åbner den igen.
+    if (harVaeretAaben.current) fjernRetIder();
     // Er der skiftet til Samlet imens, er knappen tegnet på ny: så får linjens nye knap fokus.
     const knap = udloeser.current?.isConnected ? udloeser.current
       : udloeser.current && [...(side.current?.querySelectorAll<HTMLElement>('[data-ret]') ?? [])].find((k) => k.dataset.ret === senestRettet.current);
@@ -185,8 +193,6 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     udloeser.current = linje?.querySelector<HTMLElement>('[data-ret]') ?? null;
     senestRettet.current = udloeser.current?.dataset.ret ?? null;
   }, [rulTil]);
-  const [vaelg, setVaelg] = useState<Kandidat[] | null>(null); // flere linjer passer på adressen
-  const [aendret, setAendret] = useState(false); // adressens id'er findes ikke længere
 
   if (!hentet) {
     return (
@@ -267,7 +273,8 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const aabnKandidat = (k: Kandidat) => {
     setVaelg(null);
     setRulTil(k.linje);
-    if (k.aabn) setAabent({ ...k.aabn, nr: ++retNr.current });
+    if (k.aabn) { setAabent({ ...k.aabn, nr: ++retNr.current }); return; }
+    setBesked({ tekst: k.grund, gammel: k.gammel });
   };
   // Uden evidens kan intet åbnes: så venter målet på »Prøv igen«.
   if (retMaal && !harLandet.current && samlet.evidens && (input || !retMaal.fakta)) {
@@ -278,7 +285,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
       onRetBrugt?.();
       if (aabent) return; // en formular, der er åbnet imens, erstattes ikke uden at spørge
       setValg(fundne.kandidater.length ? fundne.udgave : udgave);
-      if (!fundne.kandidater.length) setAendret(true);
+      if (!fundne.kandidater.length) setBesked({ tekst: 'Linjen er ændret, siden du åbnede den. Find den her på siden.', gammel: null });
       else if (fundne.kandidater.length > 1) setVaelg(fundne.kandidater);
       else aabnKandidat(fundne.kandidater[0]);
     };
@@ -323,7 +330,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
         {flere && (
           <div role="group" aria-label="Udgave" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[{ sourceId: null, label: 'Samlet' }, ...valgbare].map((u) => (
-              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setLukketMed(null); setAabent(null); setVaelg(null); setAendret(false); setValg(u.sourceId); })}
+              <button key={u.sourceId ?? 'samlet'} type="button" aria-pressed={u.sourceId === valgt} onClick={() => kontrakt.forladSikkert(() => { udloeser.current = null; setLukketMed(null); setAabent(null); setVaelg(null); setBesked(null); setValg(u.sourceId); })}
                 style={{ ...KNAP, borderColor: u.sourceId === valgt ? T.bordeaux : T.lineStrong, background: u.sourceId === valgt ? T.bordeaux : 'transparent', color: u.sourceId === valgt ? T.onBordeaux : T.inkSecondary }}>
                 {u.label}
               </button>
@@ -347,17 +354,18 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
           <button type="button" onClick={() => setLukketMed(null)} style={KNAP}>Luk besked</button>
         </div>
       )}
-      {aendret && (
+      {besked && (
         <div role="alert" style={ADVARSEL}>
-          <span style={{ flex: '1 1 260px' }}>Linjen er ændret, siden du åbnede den. Find den her på siden.</span>
-          <button type="button" onClick={() => setAendret(false)} style={KNAP}>Luk besked</button>
+          <span style={{ flex: '1 1 260px' }}>{besked.tekst}</span>
+          {besked.gammel && <GammelLink id={besked.gammel} onGammel={onGammel} />}
+          <button type="button" onClick={() => { setBesked(null); fjernRetIder(); }} style={KNAP}>Luk besked</button>
         </div>
       )}
       {vaelg && (
-        <div role="group" aria-label="Vælg linjen" style={{ ...ADVARSEL, borderColor: T.lineStrong, color: T.ink }}>
+        <div ref={valgliste} tabIndex={-1} role="group" aria-label="Vælg linjen" style={{ ...ADVARSEL, borderColor: T.lineStrong, color: T.ink }}>
           <span style={{ flexBasis: '100%' }}>Hvilken linje vil du rette?</span>
           {vaelg.map((k) => <button key={k.linje} type="button" onClick={() => kontrakt.forladSikkert(() => aabnKandidat(k))} style={KNAP}>{k.tekst}</button>)}
-          <button type="button" onClick={() => setVaelg(null)} style={{ ...KNAP, borderColor: 'transparent' }}>Luk</button>
+          <button type="button" onClick={() => { setVaelg(null); fjernRetIder(); }} style={{ ...KNAP, borderColor: 'transparent' }}>Luk</button>
         </div>
       )}
       {model.ufuldstaendig && <Besked tekst="Nogle af slægtens data kunne ikke hentes, så udgaver kan mangle på siden." onIgen={onProevIgen} />}

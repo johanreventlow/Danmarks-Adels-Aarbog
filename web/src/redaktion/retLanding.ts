@@ -3,6 +3,9 @@ import type { UdgaveFaktaInput } from '@daa/core';
 import type { PersonRelation } from '../data/redaktionRead';
 import type { RetMaal as Adresse } from '../data/retAdresse';
 import { embedeLinjer, godsRaekker } from './Forhold';
+import { LUKKET } from './svar/BedreOplysning';
+import { ejerforholdLukket } from './svar/EjerforholdForm';
+import { embedeLukket } from './svar/EmbedeForm';
 import { linjeNavne, redaktionsLinjer, tilRettelse } from './LinjeListe';
 import { rettemaalMedEvidens, type Samlet } from './samletData';
 
@@ -11,8 +14,12 @@ export type Aabning =
   | { slags: 'ret'; noegle: string; factIds: string[]; navn: string }
   | { slags: 'retEmbede' | 'retEjerforhold'; relationIds: number[]; navn: string };
 
-/** En linje, adressen kan pege på. `linje`: dens `data-linje`. `aabn` null = den kan ikke rettes her. */
-export type Kandidat = { linje: string; tekst: string; ider: string[]; aabn: Aabning | null };
+/** En linje, adressen kan pege på. `linje`: dens `data-linje`. Kan den ikke rettes her, siger `grund` hvorfor, og `gammel`
+ *  er personen, den gamle visning kan rette den på (null = heller ikke dér). */
+export type Kandidat = { linje: string; tekst: string; ider: string[] }
+  & ({ aabn: Aabning } | { aabn: null; grund: string; gammel: string | null });
+
+const IKKE_HER = 'Linjen kan ikke rettes her endnu.';
 
 /** `kandidater` tom = id'erne findes ikke på personen; flere = redaktøren skal vælge. */
 export type Landing = { udgave: string | null; kandidater: Kandidat[] };
@@ -28,25 +35,30 @@ export function kandidaterI({ input, samlet, standard, udgave, relationer }: {
 }): Kandidat[] {
   const valgt = udgave ?? standard;
   const linjer = input ? linjeNavne(input, redaktionsLinjer(input, samlet.egne, valgt, udgave !== null), valgt) : [];
-  const forhold = (slags: 'retEmbede' | 'retEjerforhold', l: { noegle: string; raekker: PersonRelation[]; kanRettes: boolean }, navn: string): Kandidat => ({
-    linje: l.noegle, tekst: navn, ider: l.raekker.map((r) => relation(r.relationId)),
-    aabn: l.kanRettes ? { slags, relationIds: l.raekker.map((r) => r.relationId), navn } : null,
-  });
+  const forhold = (slags: 'retEmbede' | 'retEjerforhold', l: { noegle: string; raekker: PersonRelation[]; kanRettes: boolean }, navn: string): Kandidat => {
+    const faelles = { linje: l.noegle, tekst: navn, ider: l.raekker.map((r) => relation(r.relationId)) };
+    if (l.kanRettes) return { ...faelles, aabn: { slags, relationIds: l.raekker.map((r) => r.relationId), navn } };
+    const [foerste] = l.raekker;
+    return { ...faelles, aabn: null, grund: (slags === 'retEmbede' ? embedeLukket(foerste) : ejerforholdLukket(foerste)) ?? IKKE_HER,
+      gammel: l.raekker.every((r) => r.ikkeGods) ? null : foerste.personId };
+  };
   return [
     ...linjer.map(({ l, navn, retNavn }): Kandidat => {
       const t = tilRettelse(l, valgt, udgave !== null);
       const factIds = rettemaalMedEvidens(t, samlet.evidens).map((m) => m.maal.factId);
-      return { linje: l.noegle, tekst: `${navn}: ${l.vaerdi}${l.kunI ? ` (${l.kunI.label})` : ''}`, ider: t.maal.map((m) => fakta(m.factId)),
-        aabn: factIds.length ? { slags: 'ret', noegle: l.noegle, factIds, navn: retNavn } : null };
+      const faelles = { linje: l.noegle, tekst: `${navn}: ${l.vaerdi}${l.kunI ? ` (${l.kunI.label})` : ''}`, ider: t.maal.map((m) => fakta(m.factId)) };
+      if (factIds.length) return { ...faelles, aabn: { slags: 'ret', noegle: l.noegle, factIds, navn: retNavn } };
+      const spaerret = l.spaerret ?? t.maal.find((m) => m.spaerret)?.spaerret;
+      return { ...faelles, aabn: null, grund: spaerret ? LUKKET[spaerret][0] : IKKE_HER, gammel: t.maal[0]?.personId ?? null };
     }),
     ...embedeLinjer(relationer).map((l) => forhold('retEmbede', l, l.navn)),
     ...godsRaekker(relationer).map((l) => forhold('retEjerforhold', l, l.navn)),
     ...relationer.filter((r) => r.art === 'event').map((r): Kandidat => (
-      { linje: `begivenhed:${r.relationId}`, tekst: 'Historisk begivenhed', ider: [relation(r.relationId)], aabn: null })),
+      { linje: `begivenhed:${r.relationId}`, tekst: 'Historisk begivenhed', ider: [relation(r.relationId)], aabn: null, grund: IKKE_HER, gammel: r.personId })),
   ];
 }
 
-/** Udgaven fra adressen, hvis den viser alt det, id'erne rammer; ellers Samlet. Kun linjer, der kan rettes, spørges der om. */
+/** Udgaven fra adressen, hvis den viser alt det, id'erne rammer; ellers Samlet. Låste linjer er med. */
 export function findLanding(maal: Adresse, udgave: string | null, i: (udgave: string | null) => Kandidat[]): Landing {
   const oensket = new Set([...(maal.fakta ?? []).map(fakta), ...(maal.relation ?? []).map(relation)]);
   const ramt = (k: Kandidat[]) => k.filter((x) => x.ider.some((id) => oensket.has(id)));
@@ -56,9 +68,7 @@ export function findLanding(maal: Adresse, udgave: string | null, i: (udgave: st
   const iEgen = fundne(egen);
   const brugEgen = udgave !== null && (samlet.length === 0 || (iEgen.size > 0 && [...fundne(samlet)].every((id) => iEgen.has(id))));
   const hits = brugEgen ? egen : samlet;
-  const kan = hits.filter((k) => k.aabn);
-  const valg = kan.length ? kan : hits.slice(0, 1);
-  const alleId = fundne(valg);
-  const medAlle = valg.filter((k) => [...alleId].every((id) => k.ider.includes(id)));
-  return { udgave: brugEgen ? udgave : null, kandidater: valg.length > 1 && medAlle.length ? medAlle : valg };
+  const alleId = fundne(hits);
+  const medAlle = hits.filter((k) => [...alleId].every((id) => k.ider.includes(id)));
+  return { udgave: brugEgen ? udgave : null, kandidater: hits.length > 1 && medAlle.length ? medAlle : hits };
 }

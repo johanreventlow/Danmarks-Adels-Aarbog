@@ -12,8 +12,16 @@ const soegetekst = (dele: [string, string | null | undefined][]) => {
   return tekst ? `?${tekst}` : '';
 };
 
-export const retAdresse = (personId: string, m: RetMaal): string =>
-  redaktionSamletPath(personId) + soegetekst([['udgave', m.udgave], ['fakta', m.fakta?.join(',')], ['relation', m.relation?.join(',')]]);
+/** Højst 20 id'er i linjens rækkefølge, så `laesRetMaal` altid kan læse adressen. */
+export function retAdresse(personId: string, m: RetMaal): string {
+  let plads = HOEJST;
+  const [fakta, relation] = [m.fakta, m.relation].map((ider) => {
+    const med = (ider ?? []).filter((id) => HELT_TAL.test(id)).slice(0, plads);
+    plads -= med.length;
+    return med.join(',');
+  });
+  return redaktionSamletPath(personId) + soegetekst([['udgave', m.udgave], ['fakta', fakta], ['relation', relation]]);
+}
 
 /** null = adressen peger ikke på noget: ingen id'er, noget andet end hele tal, eller flere end 20. */
 export function laesRetMaal(search: string): RetMaal | null {
