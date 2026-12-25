@@ -152,8 +152,9 @@ test('netfejl_bevarer_felter: kaster onGem, står fejlen i arket, og felterne be
 });
 
 test('gentaget_viser_et: samme hverv to gange står én gang (databasen giver den fundne relation tilbage)', async () => {
-  mockRelationer.mockResolvedValue([HVERV]);
+  mockRelationer.mockResolvedValueOnce([]).mockResolvedValue([HVERV]); // tom, før der er gemt
   await udfyld();
+  expect(screen.queryByText('Eksempelrådet · formand')).toBeNull();
   await gem();
   await skrivTilBasen();
   await vaelgOrganisation();
