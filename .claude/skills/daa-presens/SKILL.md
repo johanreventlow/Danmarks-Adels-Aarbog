@@ -82,7 +82,7 @@ er med.
   hele posten med sig. Står personen kun i en andens post, skal dens stykke i `stykker` (bliver til `[udeladt]`):
   `python3 $S/presens_udelad.py <liste>/importklar.json --find <noegle>` giver positionerne (lav filen uden `--udelad` først). Ved
   `UDELAD_FLERTYDIG` sættes stykket i hånden ud fra bogen. `daekkede` bliver til `█` med samme længde.
-- `UDELADT_STAAR_STADIG:FULDT_NAVN:<poster>`: navnet står der endnu; ret stykkerne. `…:GENNEMSYN:<poster>`: et fornavn, et årstal eller et sted
+- `UDELADT_STAAR_STADIG:FULDT_NAVN:<poster>` eller `…:DATO:<poster>`: navnet eller en fuld dato står der endnu; ret stykkerne. `…:GENNEMSYN:<poster>`: et fornavn, et årstal eller et sted
   står også der; se posterne efter, og kør igen med `--set-efter <record_key>` for hver, der hører til en anden. Andre slægtsnavne end de faste
   gives med `--slaegtsnavn`. Rettelser og trykfejlsnoter følger ikke med i en post, der er taget noget ud af.
 - En færdig fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.

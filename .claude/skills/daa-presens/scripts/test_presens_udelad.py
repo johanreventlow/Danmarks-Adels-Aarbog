@@ -10,7 +10,7 @@ import presens_eksport as pe
 import presens_tillaeg as pt
 import presens_tillaeg_ark as pa
 import presens_udelad as pu
-from test_presens_tillaeg import (FAR, G1, NAVNE, PAR, TO, _fil, _godkend, _koer, _sammenlign, aegte, af, basis, hustru, kort, liste,
+from test_presens_tillaeg import (FAR, G1, NAVNE, PAR, TO, _fil, _godkend, _koer, _sammenlign, aegte, af, hustru, kort, liste,
                                   opdeling, person, plan, post, stamtavle)
 
 VIELSE = "g. 1976-03-04 m. Mor Prøvine, f. 1955-09-09."
@@ -77,10 +77,22 @@ def test_person_hvis_ord_staar_tilbage_standser():      # stykket er for kort
     kort_ = stykke(eksport_af(), FARP, "g. 1976-03-04")
     with pytest.raises(pe.EksportFejl, match=f"UDELADT_STAAR_STADIG:FULDT_NAVN:{FARP}"):
         fjern(personer=[MORN], stykker={FARP: [kort_]})
-    uden_navn = stykke(eksport_af(), FARP, "Mor Prøvine")
-    with pytest.raises(pe.EksportFejl, match=f"UDELADT_STAAR_STADIG:GENNEMSYN:{FARP}"):
-        fjern(personer=[MORN], stykker={FARP: [uden_navn]})
-    assert fjern(set_efter=[FARP], personer=[MORN], stykker={FARP: [uden_navn]})["udeladt"]["personer"] == [MORN]
+    for del_ in ("Mor Prøvine", "g. 1976-03-04 m. Mor Prøvine"):       # vielsesdatoen eller fødselsdatoen står tilbage
+        with pytest.raises(pe.EksportFejl, match=f"UDELADT_STAAR_STADIG:DATO:{FARP}"):
+            fjern(set_efter=[FARP], personer=[MORN], stykker={FARP: [stykke(eksport_af(), FARP, del_)]})
+
+
+def test_en_dato_som_postens_ejer_selv_har_kan_godkendes():
+    res = liste(post("far", foedt="1955-09-09", gift=[MOR], tekst=f"f. 1955-09-09, {VIELSE}"))
+    kw = {"personer": [MORN], "stykker": {FARP: [stykke(eksport_af(res), FARP, "g. 1976-03-04 m. Mor Prøvine")]}}
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#far"):
+        fjern(res, **kw)
+    assert fjern(res, [FARP], **kw)
+
+
+def test_find_stykker_afviser_en_eksport_hvor_nogen_er_ude():
+    with pytest.raises(pe.EksportFejl, match="UDELAD_ALLEREDE_UDELADT"):
+        pu.find_stykker(fjern(poster=[A]), MORN)
 
 
 def test_faelles_fornavn_kan_godkendes_men_ikke_det_fulde_navn():
@@ -211,7 +223,7 @@ def test_hele_vejen_er_personen_vaek(tmp_path, capsys):
     ark = _ark(tmp_path)
     assert p["kort"] == [] and _godkend(tmp_path, "L1", "S", p) == 0
     for led in (json.dumps(p, ensure_ascii=False), ark, (tmp_path / "L1.basis").read_text(encoding="utf-8")):
-        assert not re.search(rf"{A}(?![\w/])|Annine|1981-02-03|Hemmelig", led)
+        assert not re.search(rf"{A}(?!\w)|Annine|1981-02-03|Hemmelig", led)
     assert _laes(tmp_path, "L1.basis")["fravalgte"] == []
 
 
@@ -240,6 +252,20 @@ def test_andre_svar_overlever_og_bopael_vaernes_stadig(tmp_path, capsys):
 def test_eksporten_uden_udelad_er_uaendret(tmp_path):
     _forbered(tmp_path)
     assert _laes(tmp_path, "L1.eks") == eksport_af()
+
+
+def test_hele_vejen_er_en_kun_naevnt_aegtefaelle_vaek(tmp_path):
+    eva = aegte("Eva Nord", "1980-02-02", foedt="1957-07-07")
+    res = liste(post("far", foedt="1950-01-01", gift=[eva], tekst="f. 1950-01-01, g. 1980-02-02 m. Eva Nord, f. 1957-07-07."))
+    _forbered(tmp_path, res, stamtavle(person("far", foedt="1950-01-01")))
+    ud = _laes(tmp_path, "L1.eks")
+    fundet = pu.find_stykker(ud, MORN)[FARP]
+    assert _eksporter(tmp_path, valg(ud, personer=[MORN], stykker={FARP: [[fundet[0][0], fundet[-1][1]]]})) == 0
+    p = _koer(tmp_path, "L1", "S")
+    ark = _ark(tmp_path)
+    assert p["kort"] == [] and _godkend(tmp_path, "L1", "S", p) == 0
+    for led in (json.dumps(p, ensure_ascii=False), ark, (tmp_path / "L1.basis").read_text(encoding="utf-8")):
+        assert not re.search(rf"{MORN}(?!\w)|Eva|Nord|1980-02-02|1957-07-07", led)
 
 
 # --- planlæggeren, når nogen er ude
@@ -297,6 +323,9 @@ def test_ny_i_samme_rolle_giver_kort_og_andre_goer_ikke():
         plan(NYT_BARN, PAR | SLETTET, {k["id"]: "udelad"})
     # ny ægtefælle til samme person: intet kort
     assert plan(liste(post("far", gift=[G1, aegte("Eva", "1990-01-01")])), PAR | SLETTET)["kort"] == []
+    # samme kendte, anden rolle: far har en slettet tekst om et barn, ikke om en ægtefælle
+    barn = {"slettede": [{"kendt": "S#I-1", "rolle": "barn", "udgave": "2098"}]}
+    assert plan(liste(post("far", gift=[G1, aegte("Eva", "1990-01-01")])), PAR | barn)["kort"] == []
     # uden feltet, og med et tomt, er planen den samme som før
     uden, tom = plan(NYT_BARN, PAR), plan(NYT_BARN, PAR | {"slettede": []})
     assert uden["kort"] == [] and "svar_sum" not in uden

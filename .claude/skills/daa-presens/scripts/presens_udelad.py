@@ -6,8 +6,8 @@
 
 `udelad.json` (`daa-presens-udelad/1`) er {format, udgave, tekst_sha256, poster, personer, stykker, daekkede}.  `stykker` bliver til
 `[udeladt]`, `daekkede` til `█` med samme længde; positionerne er i eksportens tekst, og til er eksklusiv.  `importklar.json` er her
-eksporten UDEN `--udelad`.  Bagefter må den udeladtes fulde navn ikke findes nogen steder; et enkelt fornavn, et årstal eller et sted
-hos en anden ses efter og godkendes med `--set-efter`.  Udskrift er kun nøgler, positioner og fejlkoder.
+eksporten UDEN `--udelad`.  Bagefter må den udeladtes fulde navn ikke findes nogen steder og personens fulde datoer ikke i den post,
+personen stod i; et enkelt fornavn, et årstal eller et sted hos en anden ses efter og godkendes med `--set-efter`.  Udskrift er kun nøgler, positioner og fejlkoder.
 """
 from __future__ import annotations
 
@@ -99,6 +99,22 @@ def _moenster(led: list[str]) -> str:
     return r"(?<!\w)" + r"[\W_]+".join(map(re.escape, led)) + r"(?:['’]?s)?(?!\w)"
 
 
+def _datoer(foer: dict, udeladt: dict) -> dict[str, set[str]]:
+    """record_key → den udeladtes fulde trykte datoer (født, død, viet) i den post, personen stod i.  En dato, som en, der bliver,
+    selv har i posten, er ikke med; den ses efter som de øvrige."""
+    personer, hele = set(udeladt["personer"]), set(udeladt["poster"])
+    ude: dict[str, set] = {}
+    bliver: dict[str, set] = {}
+    par = [(p["record_key"], q["noegle"] in personer, a["trykt"]) for p in foer["poster"] for q in p["personer"] for a in q["paastande"]
+           if a["type"] in ("fødsel", "død")]
+    par += [(r["fra"], r["fra"] in personer or r["til"] in personer, r["trykt"]) for r in foer["relationer"] if r["type"] == "ægteskab"]
+    for noegle, vaek, trykt in par:
+        led = _ord_i(trykt)
+        if noegle not in hele and len(led) > 1 and any(re.fullmatch(r"\d{4}", x) for x in led):
+            (ude if vaek else bliver).setdefault(noegle, set()).add(_moenster(led))
+    return {k: v - bliver.get(k, set()) for k, v in ude.items()}
+
+
 def _naale(foer: dict, udeladt: dict, slaegtsnavne) -> tuple[set[str], set[str]]:
     """(fulde navne, der altid standser; ord, årstal og steder, et menneske skal se).
 
@@ -159,23 +175,27 @@ def _haystack(ud: dict) -> list[tuple[str, str]]:
         (r["fra"], t) for r in ud["relationer"] for t in _tekster({k: v for k, v in r.items() if k != "type"})]
 
 
-def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], slaegtsnavne) -> tuple[set[str], set[str]]:
-    """(poster med det fulde navn, poster med noget, der skal ses efter)."""
+def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], slaegtsnavne) -> tuple[set[str], set[str], set[str]]:
+    """(poster med det fulde navn, poster med en fuld dato, poster med noget, der skal ses efter)."""
+    datoer = {k: re.compile("|".join(sorted(v))) for k, v in _datoer(foer, udeladt).items() if v}
     fulde, se = (re.compile("|".join(sorted(x))) if x else None for x in _naale(foer, udeladt, slaegtsnavne))
-    hele, ord_ = set(), set()
+    hele, dato, ord_ = set(), set(), set()
     for noegle, t in haystack:
         t = _norm(t)
         if fulde and fulde.search(t):
             hele.add(noegle)
+        elif noegle in datoer and datoer[noegle].search(t):
+            dato.add(noegle)
         elif se and se.search(t):
             ord_.add(noegle)
-    return hele, ord_
+    return hele, dato, ord_
 
 
-def _meld(fund: tuple[set[str], set[str]], set_efter) -> None:
-    hele, ord_ = fund
-    if hele:
-        raise EksportFejl("UDELADT_STAAR_STADIG:FULDT_NAVN:" + ",".join(sorted(hele)))
+def _meld(fund: tuple[set[str], set[str], set[str]], set_efter) -> None:
+    hele, dato, ord_ = fund
+    for kode, poster in (("FULDT_NAVN", hele), ("DATO", dato)):
+        if poster:
+            raise EksportFejl(f"UDELADT_STAAR_STADIG:{kode}:" + ",".join(sorted(poster)))
     if rest := ord_ - set(set_efter):
         raise EksportFejl("UDELADT_STAAR_STADIG:GENNEMSYN:" + ",".join(sorted(rest)))
 
@@ -209,6 +229,8 @@ def efterproev(foer: dict, ud: dict, fil: Path, set_efter=(), slaegtsnavne=SLAEG
 
 def find_stykker(ud: dict, noegle: str) -> dict[str, list]:
     """Personens trykte ord i posten.  Står en værdi ikke netop én gang, sættes stykket i hånden ud fra bogen."""
+    if "udeladt" in ud:
+        raise EksportFejl("UDELAD_ALLEREDE_UDELADT")        # positionerne ville være forskudt; lav eksporten uden --udelad
     post = next((p for p in ud["poster"] if any(q["noegle"] == noegle for q in p["personer"])), None)
     if not post:
         raise EksportFejl("UDELAD_UKENDT")
