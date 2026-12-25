@@ -2,6 +2,19 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: tre valg til redaktionens Overblik (#552, 2026-12-25)
+
+> Projektejerens svar til [designet af etape 3](superpowers/specs/2026-12-25-redaktion-etape3-overblik-design.md). Designet som helhed er godkendt samme dag.
+
+- **»Seneste ændringer« viser kun det, nogen har gemt med en knap** på hjemmesiden eller i appen (`change_set.handling_noegle`). Fravalgt: også importer og store
+  rettelser fra Mac'en, fordi én af dem kan skubbe alt andet ud af listen. De står fortsat i historikken på den enkelte post.
+- **Datoer, som udgaverne er uenige om, kommer først på Overblik i etape 6,** hvor de også kan afgøres.
+- **Rækkefølgen 3, 4, 5, 6 fastholdes.** Fravalgt: etape 6 lige efter 3.
+- **[Planen](superpowers/plans/2026-12-25-redaktion-etape3-overblik.md) er godkendt samme dag,** med to nye læsefunktioner kun for redaktører: `red_seneste_aendringer` og `red_sted_navneformer_alle`. Den sidste
+  er tilføjet, fordi steder ellers kun kan søges på hovednavnet. Ingen anon-adgang. Hver merge og databaseændringen kræver fortsat særskilt ja.
+- **»Seneste ændringer« må tage op til 2 sekunder ved det første kald** i en ny forbindelse og højst 700 ms ved de næste. Første kald blev målt til 1.473 ms i prod. Fravalgt: at holde fast i 700 ms
+  for alle kald, fordi årsagen så først skulle findes med flere målinger i prod.
+
 ## BESLUTTET: hvilke slægter siden viser, afgøres af `slaegt.status` i databasen (7b L4, 2026-12-25)
 
 > Projektejeren: »Slægterne ser ud til at blive oprettet som linjer under slægten reventlow i stedet for egne slægter.«
