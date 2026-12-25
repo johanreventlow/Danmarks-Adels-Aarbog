@@ -38,7 +38,7 @@ export function SkaermFejl({ onProevIgen, nav }: { onProevIgen: () => void; nav?
   return (
     <View accessibilityRole="alert" style={s.skaerm}>
       <Serif size={22} style={s.midt}>Skærmen kunne ikke vises</Serif>
-      <Body color={Colors.inkMuted} style={s.midt}>Der opstod en uventet fejl. Resten af appen virker stadig.</Body>
+      <Body color={Colors.inkMuted} style={s.midt}>{nav ? 'Der opstod en uventet fejl. Resten af appen virker stadig.' : 'Der opstod en uventet fejl. Hjælper det ikke at prøve igen, så luk appen, og åbn den igen.'}</Body>
       <Pressable accessibilityRole="button" onPress={onProevIgen} style={s.primaer}>
         <BtnLabel color={Colors.inkOnInverse}>Prøv igen</BtnLabel>
       </Pressable>
@@ -58,14 +58,15 @@ export function skaermLayout({ route, navigation, children }: LayoutArgs) {
   );
 }
 
-/** `onLuk`: afsnittet er et ark uden plads på skærmen; beskeden lægges nederst, og »Luk« lukker det ark, der fejlede. */
-export function SektionGraense({ navn, onLuk, tegn, children }: { navn: string; onLuk?: () => void; tegn?: () => ReactNode; children?: ReactNode }) {
+/** `onLuk`: afsnittet er et ark uden plads på skærmen; beskeden lægges nederst, og »Luk« lukker det ark, der fejlede.
+ *  `skriver`: arket gemmer selv. Et nyt forsøg kunne gemme to gange, så der tilbydes kun »Luk«. */
+export function SektionGraense({ navn, onLuk, skriver, tegn, children }: { navn: string; onLuk?: () => void; skriver?: boolean; tegn?: () => ReactNode; children?: ReactNode }) {
   return (
     <Graense navn={navn} tegn={tegn} visning={(igen) => (
       <View accessibilityRole="alert" style={[s.sektion, onLuk && s.ark]}>
-        <Body size={13}>»{navn}« kunne ikke vises. Resten af skærmen virker stadig.</Body>
+        <Body size={13}>»{navn}« kunne ikke vises. {skriver ? 'Var du ved at gemme, så kontrollér, om ændringen er gemt.' : 'Resten af skærmen virker stadig.'}</Body>
         <View style={s.knapper}>
-          <Knap tekst="Prøv igen" onPress={igen} />
+          {skriver ? null : <Knap tekst="Prøv igen" onPress={igen} />}
           {onLuk ? <Knap tekst="Luk" onPress={() => { onLuk(); igen(); }} /> : null}
         </View>
       </View>

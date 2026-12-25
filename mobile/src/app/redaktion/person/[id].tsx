@@ -319,11 +319,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   if (redaktionStatus === 'error') return <CenterMsg title="Person" onProevIgen={() => { void loadRedaktionModel(); }}>Kunne ikke hente redaktion-data.</CenterMsg>;
   if (!person) return <CenterMsg title="Person" onProevIgen={() => { void genindlaesRedaktion(); }}>Personen blev ikke fundet.</CenterMsg>;
 
-  // Kun efter en fejl i et ark: hvilket det var, vides ikke, så alle lukkes.
+  // Kun efter en fejl i et ark: hvilket det var, vides ikke, så alle lukkes. De to, der gemmer, har hver sin grænse.
   const lukArk = () => {
     setPickerType(null); setSkiftSted(null); setPartnerPicker(false); setUnionScratch(null); setBarnPickerFam(null);
     setBarnScratch(null); setFlytBarnScratch(null); setSsPicker(false); setSsScratch(null); setMediaDetalje(null);
-    setUploadSheetOpen(false); setVaelgEksisterendeOpen(false); setStoryEditor(null); setPending(null); setConfirmDeleteOpen(false);
+    setUploadSheetOpen(false); setVaelgEksisterendeOpen(false); setStoryEditor(null);
   };
   const datoeFor = (pid: string) => ({ foedsel: redaktionModel?.byId?.[pid]?.born ?? null, doed: redaktionModel?.byId?.[pid]?.died ?? null });
 
@@ -891,6 +891,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             setSsScratch(null);
           }} />
       ) : null}
+      </>)} />
+      <SektionGraense navn="Gem ændringen" skriver onLuk={() => setPending(null)}>
       <SkrivePreviewSheet
         change={pending}
         onClose={() => setPending(null)}
@@ -931,6 +933,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           if (storageWarning) Alert.alert('Storage-advarsel', storageWarning);
         }}
       />
+      </SektionGraense>
+      <SektionGraense navn="Slet person" skriver onLuk={() => setConfirmDeleteOpen(false)} tegn={() => (<>
       {confirmDeleteOpen ? (
         <SletBekraeftSheet
           personId={id!}

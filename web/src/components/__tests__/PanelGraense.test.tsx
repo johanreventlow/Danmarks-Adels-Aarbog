@@ -41,12 +41,25 @@ describe('PanelGraense (#860 R39-11)', () => {
     expect(screen.getByRole('alert')).toBeTruthy();
   });
 
-  it('beskeden om et vindue kan lukkes og kommer igen med næste vindue', () => {
-    const { rerender } = render(<PanelGraense navn="Vinduet" flydende noegle={1} tegn={panel} />);
+  it('Luk lukker selve vinduet, så det kan åbnes igen', () => {
+    const Vindue = () => {
+      const [aaben, setAaben] = useState(false);
+      return <><button onClick={() => setAaben(true)}>Åbn</button>
+        <PanelGraense navn="Vinduet" noegle={aaben} onLuk={() => setAaben(false)} tegn={() => (aaben ? panel() : null)} /></>;
+    };
+    render(<Vindue />);
+    fireEvent.click(screen.getByText('Åbn'));
     fireEvent.click(screen.getByText('Luk'));
     expect(screen.queryByRole('alert')).toBeNull();
-    rerender(<PanelGraense navn="Vinduet" flydende noegle={2} tegn={panel} />);
-    expect(screen.getByRole('alert')).toBeTruthy();
+    i.fejler = false;
+    fireEvent.click(screen.getByText('Åbn'));
+    expect(screen.getByText('panelet')).toBeTruthy();
+  });
+
+  it('et vindue, der selv gemmer, tilbyder ikke et nyt forsøg', () => {
+    render(<PanelGraense navn="Vinduet" skriver onLuk={() => undefined} tegn={panel} />);
+    expect(screen.queryByText('Prøv igen')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('kontrollér, om ændringen er gemt');
   });
 
   it('et panel, der tegnes igen, beholder sin tilstand', () => {
@@ -70,6 +83,18 @@ describe('PanelGraense (#860 R39-11)', () => {
     expect(screen.getByText('panelet')).toBeTruthy();
   });
 
+  it('en ny søgning på samme side begynder forfra', async () => {
+    window.history.replaceState(null, '', '/eksempel?q=a');
+    const hent = () => Promise.resolve({ Side: panel });
+    await hentSide(hent);
+    const Side = lavSide(hent, (m) => m.Side);
+    render(<Side />);
+    expect(screen.getByRole('alert')).toBeTruthy();
+    i.fejler = false;
+    act(() => navigate('/eksempel?q=b'));
+    expect(screen.getByText('panelet')).toBeTruthy();
+  });
+
   // Et panel, der kaldes direkte i rammen, tager hele redaktionen med sig, når det fejler.
   it('redaktionens ramme kalder ingen tegnefunktion uden om en grænse', () => {
     const kode = readFileSync(path.resolve(__dirname, '../../Redaktion.tsx'), 'utf8');
@@ -77,6 +102,9 @@ describe('PanelGraense (#860 R39-11)', () => {
     const ramme = kode.slice(fra, kode.indexOf('// ---- Top bar ----', fra));
     expect(ramme.length).toBeGreaterThan(2000);
     expect(ramme.match(/render[A-Z]\w*\(/g) ?? []).toEqual([]);
+    // Alt i rammens yderste lag er lagt i en grænse; de to bekræftelser har den i useBekraeft.
+    const yderst = ramme.match(/^ {6}[{<][^/\s][^\n]*/gm) ?? [];
+    expect(yderst.filter((l) => !/^ {6}(<PanelGraense |<div |\{dryRun && \($|\{(bekraeft|fortryd)Dialog\}$)/.test(l))).toEqual([]);
     expect((ramme.match(/tegn=\{/g) ?? []).length).toBeGreaterThanOrEqual(14);
   });
 });

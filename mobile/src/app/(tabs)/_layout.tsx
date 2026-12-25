@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorgIcon } from '../../components/BorgIcon';
-import { skaermLayout } from '../../components/Fejlgraense';
+import { SektionGraense, skaermLayout } from '../../components/Fejlgraense';
 import { MenuDrawer } from '../../components/MenuDrawer';
 import { SkjoldIcon } from '../../components/SkjoldIcon';
 import { AabnSlaegtArk, SlaegtArk } from '../../components/SlaegtArk';
@@ -102,8 +102,12 @@ export default function TabsLayout() {
           <Tabs.Screen name="kort-her" options={{ title: 'Kort', tabBarIcon: tabIcon('map-outline') }} />
           <Tabs.Screen name="soeg" options={{ title: 'Søg', tabBarIcon: tabIcon('search-outline') }} />
         </Tabs>
-        <SlaegtArk visible={arkAabent} onClose={() => setArkAabent(false)} />
-        <MenuDrawer visible={menuAaben} onClose={() => setMenuAaben(false)} />
+        <SektionGraense navn="Slægter" onLuk={() => setArkAabent(false)}>
+          <SlaegtArk visible={arkAabent} onClose={() => setArkAabent(false)} />
+        </SektionGraense>
+        <SektionGraense navn="Menuen" onLuk={() => setMenuAaben(false)}>
+          <MenuDrawer visible={menuAaben} onClose={() => setMenuAaben(false)} />
+        </SektionGraense>
       </AabnMenu.Provider>
     </AabnSlaegtArk.Provider>
   );

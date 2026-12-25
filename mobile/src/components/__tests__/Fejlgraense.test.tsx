@@ -46,6 +46,12 @@ test('et ark, der fejler, kan lukkes', () => {
   expect(screen.queryByText(/kunne ikke vises/)).toBeNull();
 });
 
+test('et ark, der selv gemmer, tilbyder ikke et nyt forsøg', () => {
+  renderRouter({ index: () => <SektionGraense navn="Arket" skriver onLuk={() => undefined} tegn={() => <Skroebelig />} /> });
+  expect(screen.getByText(/kontrollér, om ændringen er gemt/)).toBeTruthy();
+  expect(screen.queryByText('Prøv igen')).toBeNull();
+});
+
 test('hver navigator i appen lægger grænsen om sine skærme', () => {
   const rod = path.resolve(__dirname, '../../app');
   const layouts = readdirSync(rod, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('_layout.tsx'));

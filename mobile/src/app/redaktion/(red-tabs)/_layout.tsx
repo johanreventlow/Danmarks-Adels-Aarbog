@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs, useRouter } from 'expo-router';
 import { useState } from 'react';
 import type { ColorValue } from 'react-native';
-import { skaermLayout } from '../../../components/Fejlgraense';
+import { SektionGraense, skaermLayout } from '../../../components/Fejlgraense';
 import { OpretSheet } from '../../../components/redaktion/OpretSheet';
 import { Border, Colors, Fonts } from '../../../theme/tokens';
 
@@ -42,7 +42,9 @@ export default function RedTabsLayout() {
         />
         <Tabs.Screen name="konto" options={{ title: 'Konto', tabBarIcon: icon('person-circle-outline') }} />
       </Tabs>
-      <OpretSheet visible={opretOpen} onClose={() => setOpretOpen(false)} />
+      <SektionGraense navn="Tilføj" skriver onLuk={() => setOpretOpen(false)}>
+        <OpretSheet visible={opretOpen} onClose={() => setOpretOpen(false)} />
+      </SektionGraense>
     </>
   );
 }

@@ -5,7 +5,7 @@
 // men struktur er ren React (ikke prototypens DCLogic).
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, saetNavigationsvagt, usePath } from './router';
-import { forladSikkert as forladUgemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
+import { forladSikkert as forladUgemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt, svarUgemt } from './data/ugemt';
 import { Link } from './Link';
 import { personPath, redaktionPersonPath, redaktionSamletPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
@@ -2333,11 +2333,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           </>
         )}
       </div>
-      {skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
+      <PanelGraense navn="Skift sted" noegle={skiftSted} skriver onLuk={() => setSkiftSted(null)} tegn={() => skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
         factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
         send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
-        onLuk={() => setSkiftSted(null)} />}
-      {sletPerson && <SletPersonDialog key={sletPerson.id}
+        onLuk={() => setSkiftSted(null)} />} />
+      <PanelGraense navn="Slet person" noegle={sletPerson} skriver onLuk={() => setSletPerson(null)} tegn={() => sletPerson && <SletPersonDialog key={sletPerson.id}
         personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
         sletFortrydeligt={() => run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true })}
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
@@ -2352,23 +2352,25 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           setRecCache({}); fetchedRef.current.clear(); setPurgeRevision((n) => n + 1);
           rydSammenlignCache();
           loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
-        }} />}
-      <PanelGraense navn="Fejlbeskeden" flydende noegle={fejlVindue} tegn={renderFejlVindue} />
-      <SkriveKvittering kvittering={kvittering} onLuk={() => saetKvittering(null)}
-        onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} onProevIgen={proevOpslagIgen} />
-      <PanelGraense navn="Vælgeren" flydende noegle={picker} tegn={renderPicker} />
-      {opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
-        onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}
-      <PanelGraense navn="Samme person" flydende noegle={ssConfirm} tegn={renderSammeSomConfirm} />
-      <PanelGraense navn="Flyt barn" flydende noegle={flytBarn} tegn={renderFlytBarnPicker} />
-      <PanelGraense navn="Billedvælgeren" flydende noegle={mediaPickerOpen} tegn={renderMediaPicker} />
-      <PanelGraense navn="Tilknyt billede" flydende noegle={mediaTilknytPicker} tegn={renderMediaTilknytPicker} />
-      <PanelGraense navn="Vælg billede" flydende noegle={vaelgEksisterende} tegn={renderVaelgEksisterendeMedie} />
-      <PanelGraense navn="Billedet" flydende noegle={mediaDetalje} tegn={renderMediaDetalje} />
-      <PanelGraense navn="Billedet findes allerede" flydende noegle={mediaDedup} tegn={renderMediaDedupDialog} />
+        }} />} />
+      <PanelGraense navn="Fejlbeskeden" noegle={fejlVindue} onLuk={() => setFejlVindue(null)} tegn={renderFejlVindue} />
+      <PanelGraense navn="Kvitteringen" noegle={kvittering} onLuk={() => saetKvittering(null)}>
+        <SkriveKvittering kvittering={kvittering} onLuk={() => saetKvittering(null)}
+          onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} onProevIgen={proevOpslagIgen} />
+      </PanelGraense>
+      <PanelGraense navn="Vælgeren" noegle={picker} onLuk={() => { setPicker(null); setPickQuery(''); }} tegn={renderPicker} />
+      <PanelGraense navn="Opret person" noegle={opretPerson} skriver onLuk={() => setOpretPerson(null)} tegn={() => opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
+        onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />} />
+      <PanelGraense navn="Samme person" noegle={ssConfirm} onLuk={() => setSsConfirm(null)} tegn={renderSammeSomConfirm} />
+      <PanelGraense navn="Flyt barn" noegle={flytBarn} onLuk={() => setFlytBarn(null)} tegn={renderFlytBarnPicker} />
+      <PanelGraense navn="Billedvælgeren" noegle={mediaPickerOpen} onLuk={() => setMediaPickerOpen(false)} tegn={renderMediaPicker} />
+      <PanelGraense navn="Tilknyt billede" noegle={mediaTilknytPicker} onLuk={() => { setMediaTilknytPicker(null); setMediaTilknytQuery(''); }} tegn={renderMediaTilknytPicker} />
+      <PanelGraense navn="Vælg billede" noegle={vaelgEksisterende} onLuk={() => { setVaelgEksisterende(null); setVaelgEksisterendeQuery(''); }} tegn={renderVaelgEksisterendeMedie} />
+      <PanelGraense navn="Billedet" noegle={mediaDetalje} onLuk={() => setMediaDetalje(null)} tegn={renderMediaDetalje} />
+      <PanelGraense navn="Billedet findes allerede" noegle={mediaDedup} onLuk={() => setMediaDedup(null)} tegn={renderMediaDedupDialog} />
       {bekraeftDialog}
       {fortrydDialog}
-      <UgemtDialog />
+      <PanelGraense navn="Ugemte ændringer" onLuk={() => svarUgemt(false)}><UgemtDialog /></PanelGraense>
     </div>
   );
 
@@ -2729,6 +2731,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
         <div style={sectionHeader(22)}>Hændelser · tidslinje fra prosaen</div>
         {haendelseNotice && <div style={{ ...annoBox, color: T.bordeaux, fontSize: 12.5, marginBottom: 8 }}>{haendelseNotice}</div>}
+        <PanelGraense navn="Hændelser" noegle={p.id} tegn={() => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {tidslinje.map((post) => {
             const dato = post.dato.raw ?? (post.dato.min && post.dato.max && post.dato.min !== post.dato.max
@@ -2785,8 +2788,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           })}
           {!tidslinje.length && <div style={{ color: T.inkMuted, fontSize: 13 }}>Ingen daterede poster endnu.</div>}
         </div>
+        )} />
 
         <div style={sectionHeader(18)}>Minihistorier · alle statusser</div>
+        <PanelGraense navn="Minihistorier" noegle={p.id} tegn={() => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {stories.map((story) => (
             <div key={story.id} style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 10, padding: '10px 12px' }}>
@@ -2816,8 +2821,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           ))}
           {!stories.length && <div style={{ color: T.inkMuted, fontSize: 13 }}>Ingen historier endnu.</div>}
         </div>
+        )} />
 
-        {storyEditor && (
+        <PanelGraense navn="Historien" noegle={p.id} tegn={() => storyEditor && (
           <div aria-busy={storySaving} style={{ marginTop: 10, background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' }}>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
               <span style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600 }}>{storyEditor.storyId == null ? 'Ny minihistorie' : `Redigér historie #${storyEditor.storyId}`}</span>
@@ -2884,7 +2890,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             </div>
             </fieldset>
           </div>
-        )}
+        )} />
 
         <PanelGraense navn="Familie og relationer" noegle={p.id} tegn={() => renderFamilieRelationer(p.id)} />
 

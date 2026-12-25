@@ -1,7 +1,7 @@
 // En side i sin egen fil (#622 trin 4). Ikke React.lazy: den viser ventetilstanden et øjeblik, også når filen er hentet.
 import { createElement, useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { T } from '../theme';
-import { usePath } from '../router';
+import { useLocation } from '../router';
 import { PanelGraense } from './PanelGraense';
 import { Tilstand, tilstandPrimaer } from './Tilstand';
 
@@ -31,20 +31,21 @@ const sideFejl = (proevIgen: () => void) => (
 );
 const plads = { padding: '40px clamp(16px, 4vw, 40px)' } as const;
 
+// `del`: ikke en hel side, men en del af en; står i beskeden, hvis den fejler.
 // `stille`: hverken ventetilstand eller fejl (panelet ved siden af træet, der selv siger begge dele).
-export function lavSide<M, P extends object>(hent: () => Promise<M>, vaelg: (m: M) => ComponentType<P>, { stille = false } = {}) {
+export function lavSide<M, P extends object>(hent: () => Promise<M>, vaelg: (m: M) => ComponentType<P>, { stille = false, del }: { stille?: boolean; del?: string } = {}) {
   return function Side(props: P) {
     // Lander filen mellem gengivelsen og abonnementet, gengiver useSyncExternalStore selv siden igen.
     const modul = useSyncExternalStore(abonner, () => hentet.get(hent)) as M | undefined;
-    const sti = usePath();
+    const { path, search } = useLocation();
     const [fejl, setFejl] = useState(false);
     useEffect(() => {
       let aktiv = true;
       hentSide(hent).catch((e) => { console.error('[side]', e); if (aktiv) setFejl(true); });
       return () => { aktiv = false; };
     }, []);
-    // En fejl på siden må ikke fjerne sidehovedet og menuen; næste side (en ny sti) begynder forfra (#860, R39-11).
-    if (modul) return <PanelGraense navn="Personens oplysninger" noegle={sti} visning={stille ? undefined : sideFejl}>{createElement(vaelg(modul), props)}</PanelGraense>;
+    // En fejl på siden må ikke fjerne sidehovedet og menuen; næste side eller søgning begynder forfra (#860, R39-11).
+    if (modul) return <PanelGraense navn={del ?? `Siden ${path}`} noegle={path + search} visning={del ? undefined : sideFejl}>{createElement(vaelg(modul), props)}</PanelGraense>;
     if (stille) return null;
     if (!fejl) return <div style={{ ...plads, color: T.inkMuted }}>Henter …</div>;
     // Chrome henter ikke samme fil igen, før siden genindlæses (målt i #820), så der tilbydes ikke »Prøv igen«.
