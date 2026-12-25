@@ -252,7 +252,7 @@ Stilles ét ad gangen. Svarene skrives her og i `docs/decisions.md`.
 | Nr. | Spørgsmål | Anbefaling | Svar |
 |---|---|---|---|
 | 1 | Hvad skal »Seneste ændringer« vise? | Kun det, nogen har gemt med en knap på hjemmesiden eller i appen | **Som anbefalet** (25/12) |
-| 2 | Skal uenige datoer på Overblik nu? | Nej, først i etape 6, hvor de også kan afgøres | afventer |
+| 2 | Skal uenige datoer på Overblik nu? | Nej, først i etape 6, hvor de også kan afgøres | **Som anbefalet** (25/12) |
 | 3 | Hvilken rækkefølge skal etape 3-6 have? | Brug etape 2 nogle dage; derefter 3, 4, 5, 6 som planlagt | afventer |
 
 **Valg truffet i designet; sig til, hvis de skal være anderledes**
