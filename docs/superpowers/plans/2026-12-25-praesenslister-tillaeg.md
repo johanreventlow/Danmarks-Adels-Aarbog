@@ -209,11 +209,11 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 | B5 | **Skriverne** `tillaeg_faktum` og vielser (T3, T4), regel for `person.occupation` | B3, B4 | Ingen konklusion er ændret; udfaldstabellen i T3. Stilling prøves mod både `erhverv` og `titel`; et faktum uden gældende konklusion bliver et kort. Kontrolsummen af det, databasen havde, prøves ved skrivning (T5) | DDL |
 | B6 | **Fortrydelse** (T6): skjul og fortryd samlet; vinduet ser kun på importens egne rækker i en kendt familie | B2, B5 | Indholds-hash før og efter er ens, og den gamle binding på børneflokken gælder igen. Omvendt rækkefølge håndhæves | DDL + program |
 | B7 | **Basis og ark fra databasen:** læsende script, der kun viser antal og id'er. Giver faktum-id, `samme_som`-gruppen, visningen før og efter og det, gæster mister | B5 | Samme plan som fra udtrækket på Reventlow, eller en forklaret forskel | Kun læsning |
-| B8 | **Prøve af 2012-14** på en frisk lokal kopi. Varighed og låse måles | B1-B7 | Designets afsnit 9 for opdatering, også tællingen som gæst og medlem | Nej |
-| B9 | **Oprettelse** (N1-N7): levende og private personer, bånd til kendte familier. Dubletprøven gentages ved skrivningen (N1) | B1-B7, D1-D3 | Den opdigtede slægt fra A5 hele vejen gennem databasen; tællinger som gæst og medlem passer med arket | DDL |
-| B10 | **Prod:** DDL, kilderække, import af 2012-14, udgivelse | B1-B8 | Hvert skridt har sin egen kopi, prøve og ja | Ja |
+| B8 | **Prøve af 2012-14** på en frisk lokal kopi. Varighed og låse måles | B2-B7; B1 kun ved B | Designets afsnit 9 for opdatering, også tællingen som gæst og medlem | Nej |
+| B9 | **Oprettelse** (N1-N7): levende og private personer, bånd til kendte familier. Dubletprøven gentages ved skrivningen (N1) | B2-B7, D1-D3; B1 kun ved B | Den opdigtede slægt fra A5 hele vejen gennem databasen; tællinger som gæst og medlem passer med arket | DDL |
+| B10 | **Prod:** DDL, kilderække, import af 2012-14, udgivelse | B2-B8; B1 kun ved B | Hvert skridt har sin egen kopi, prøve og ja | Ja |
 
-Vælges B, skal B1 være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende.
+Vælges B, skal B1 være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende. Vælges C, bygges B1 først, når nogen beder om at blive slettet. Vælges A, udgår den.
 
 **Rækkefølge:** (B1) → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B9 når en liste med nye personer står for tur.
 

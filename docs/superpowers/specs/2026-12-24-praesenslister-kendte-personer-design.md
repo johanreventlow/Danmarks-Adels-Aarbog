@@ -234,24 +234,26 @@ fristen er udløbet.
   som ikke peger på nogen person og derfor ikke findes af sletningen.
 
 **Det er en gældende beslutning, ikke en fejl** (rettet 2026-12-25; tidligere stod her, at det var et hul i invariant 8). Projektejeren besluttede 2026-11-14, at bogens lag bevares, også når en
-»GDPR-slettet person« slettes helt (`docs/decisions.md`; [designet](2026-11-14-fuld-personsletning-design.md) §3). Et krav om at slette teksten først ville altså ændre den beslutning, og det
+»GDPR-slettet person« slettes helt (`docs/decisions.md`; [designet](2026-11-14-fuld-personsletning-design.md) §3); det gælder også bogtekst i importens fælles kvitteringer. Et krav om at slette teksten først ville altså ændre den beslutning, og det
 kan kun projektejeren gøre. Grunden til at spørge igen er, at en præsensliste næsten kun handler om nulevende.
 
 | Mulighed | Hvad det betyder for en nulevende, der vil slettes | Hvad det kræver |
 |---|---|---|
-| **A. Beslutningen gælder også lister** | Profilen forsvinder helt. Bogens post med navn, datoer og familie bliver i `private`. Gæster og medlemmer kan ikke se den; en redaktør kan, i køen over kildepersoner (`red_source_persona_detail`) | Intet. Opgave B1 i planen udgår |
-| **B. Teksten skal kunne slettes, før den første liste importeres** (anbefalet) | Både profilen og bogens post forsvinder | B1: egen spec, databaseændring og prøve. Beslutningen fra 14/11 ændres for nulevende |
-| **C. Som B, men sletningen bygges først, når nogen beder om det** | Som B, men personen skal vente, mens det bygges | Importen kan begynde. B1 skal så bygges under tidspres |
+| **A. Beslutningen gælder også lister** | Profilen forsvinder helt. Bogens post med navn, datoer og familie bliver i `private`. Gæster og medlemmer kan ikke se den; en redaktør kan, bl.a. i køen over kildepersoner (`red_source_persona_detail`) | Intet. Opgave B1 i planen udgår |
+| **B. Teksten skal kunne slettes, før den første liste importeres** (anbefalet) | Både profilen og bogens tekst om personen forsvinder. Posten nævner ofte andre, og personen kan stå i andres poster; B1 skal have en regel for begge | B1: egen spec, databaseændring og prøve. Beslutningen fra 14/11 ændres for nulevende |
+| **C. Som B, men sletningen bygges først, når nogen beder om det** | Som B, men personen skal vente, mens det bygges | Importen kan begynde. B1 skal så bygges under tidspres. Også her ændres beslutningen fra 14/11 for nulevende |
 
-Slet ikke at gemme posten er fravalgt: så kan påstanden ikke føres tilbage til bogens linje, og kæden tager den ikke imod.
+Slet ikke at gemme posten foreslås fravalgt: så kan påstanden ikke føres tilbage til bogens linje, og kæden tager den ikke imod.
 
 **Hvad B1 skal røre** (læst i `schema.sql` 2026-12-25, ikke prøvet):
 
-- **Teksten** står i `verbatim_text` i fire tabeller: `source_record_occurrence`, `source_observation`, `source_observation_text` og `source_mention`. Dele af den står i `interpretation.value`,
-  i `reimport_authorization.authorized_elements` og i `reimport_event.payload`.
+- **Teksten** står i `verbatim_text` i fire tabeller: `source_record_occurrence`, `source_observation`, `source_observation_text` og `source_mention`. **Hele** posten står
+  også i importens godkendelse (`reimport_authorization.authorized_elements`) og i hændelsen, der skrev den (`reimport_event.payload`). `interpretation.value` har dele af den.
 - **Værnene** er bygget til det modsatte. De fire tabeller afviser enhver ændring og sletning (`reject_evidence_mutation`), og personsletningens liste over tabeller, den må åbne
   (`person_purge_tilladte_tabeller`), har med vilje ingen af bogens tekster. Fortrydelsen af en import lader dem også stå.
-- **Afhængigheder:** kildeposten holdes af fremmednøgler fra forekomst, observation, omtale, persona og fortolkning, og godkendelsens kontrolsum dækker den tekst, der skulle fjernes.
+  `reimport_event` har sit eget værn (`reject_reimport_writer_mutation`); personsletningen må kun slette de hændelser, der bærer personens id, og godkendelsen bevares bevidst.
+- **Afhængigheder:** forekomsten peger ikke selv på kildeposten; det gør `source_record_anchor_event`. Observationer og omtaler holdes desuden af `source_persona_mention`,
+  `interpretation_observation`, `clause_disposition` og placeringerne. Kontrolsummer af teksten bliver tilbage (`physical_fingerprint`, `after_sha256`), og godkendelsens egen dækker den tekst, der skulle fjernes.
 - **Andre i samme post:** en post nævner ofte ægtefælle, børn og forældre. Der skal en regel for, hvad der bliver stående om dem.
 
 ## 7. Forholdet til Bardenfleth
@@ -266,14 +268,14 @@ Tillægget bygges **oven på** det.
 | Aktivering med en levende (D3) | Bardenfleth. Lister giver ingen biografi, så der er ingen kladde at springe over, men aktiveringen er den samme funktion |
 | »Kan leve« for en ægtefælle, og en ny person i en slægt, vi har (mangel 3 og 3a) | Denne spec. Bardenfleths har udtrykkeligt ikke brug for det første |
 | Binding til en kendt person (T2) | Denne spec. Rører `check_import_regel` og `red_apply_reimport_import_godkendelse`, som D1 og D2 også ændrer |
-| Personsletning af den ordrette post (afsnit 6) | Fælles: de poster hos Bardenfleth, der kan handle om nulevende, har samme hul |
+| Personsletning af den ordrette post (afsnit 6) | Fælles: de poster hos Bardenfleth, der kan handle om nulevende, rejser samme valg (A, B eller C) |
 
 ## 8. Rækkefølge
 
 1. 7b's første import er kørt i prod, og helst også dens fortrydelsesfrist på 14 dage.
 2. Projektejeren har svaret i arket og afgjort punkterne i afsnit 10.
 3. Bardenfleths databaseændringer er inde.
-4. Personsletningen udvides, hvis projektejeren vælger B (afsnit 6).
+4. Personsletningen udvides, hvis projektejeren vælger B (afsnit 6). Ved C sker det først, når nogen beder om det.
 5. **Del 1, opdatering** (T1-T8; forberedelsen har her ingen nye personer): bygges og prøves i en syntetisk testbase med opdigtede personer.
 6. **Del 2, oprettelse** (N1-N7): samme sted, oven på del 1.
 7. Kilderække og profil for listen oprettes på en frisk lokal kopi, og listen prøves der. Den læses kun af et script, der viser antal og nøgler.
