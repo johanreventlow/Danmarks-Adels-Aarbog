@@ -247,7 +247,7 @@ kan kun projektejeren gøre. Grunden til at spørge igen er, at en præsensliste
 
 Slet ikke at gemme posten er fravalgt: så kan påstanden ikke føres tilbage til bogens linje, og kæden tager den ikke imod.
 
-**Hvad B1 skal røre** (læst i `schema.sql` 2026-12-25, ikke prøvet):
+**Hvad B1 skal røre** (læst i `schema.sql` 2026-12-25, ikke prøvet; løsningen står i [B1's design](2026-12-25-sletning-af-bogtekst-design.md)):
 
 - **Teksten** står i `verbatim_text` i fire tabeller: `source_record_occurrence`, `source_observation`, `source_observation_text` og `source_mention`. **Hele** posten står
   også i importens godkendelse (`reimport_authorization.authorized_elements`) og i hændelsen, der skrev den (`reimport_event.payload`). `interpretation.value` har dele af den.
@@ -322,7 +322,7 @@ Listerne er lagt oven på 1939 én ad gangen, i det lokale værktøj og ikke i d
 - En redaktørs rettelse af forældrenes vielse lukker ikke fortrydelsen af et tillæg, der kun føjede et barn til familien.
 - Fortrydelse på kopien giver databasen tilbage: samme indholds-hash før og efter, bortset fra log og kildeposter.
 - To lister efter hinanden kan fortrydes i omvendt rækkefølge, og den forkerte rækkefølge afvises. En redaktørs valg stopper fortrydelsen med en forklaring.
-- En opdigtet nulevende kan slettes, og den ordrette tekst findes bagefter ingen steder.
+- En opdigtet nulevende kan slettes, og den ordrette tekst fra listen findes bagefter ingen steder i databasen.
 - En opdigtet liste med en levende, en privat, en afdød, en kladde og en `samme_som`-gruppe giver de rigtige afvisninger.
 - 7b's tests og testvektorer er uændrede.
 
