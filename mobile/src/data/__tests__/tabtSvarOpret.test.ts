@@ -14,7 +14,7 @@ const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { sta
 const tabt = () => Promise.reject(new TypeError('fetch failed: The network connection was lost.'));
 const OPSLAG = 'red_min_handling';
 const intet = () => json({ saet: [], antal: 0 });
-const fundet = (...poster: { type: string; id: number }[]) => json({ saet: [{ id: 1, poster }], antal: 1 });
+const fundet = (...poster: { type: string; id: number }[]) => json({ saet: [{ id: 1, reverteret_af: null, poster }], antal: 1 });
 const skrivekald = () => mockKald.filter((k) => k.fn !== OPSLAG);
 const opslag = () => mockKald.filter((k) => k.fn === OPSLAG);
 
@@ -66,12 +66,15 @@ test('tabt svar, ikke fundet: uafklaret; et nyt forsøg slår først op og genbr
   expect(skrivekald()[0].noegle).toBe(noegle);
 });
 
-test('det første kald lander sent: det nye forsøg finder det og opretter ikke igen', async () => {
+test('det første kald lander sent: det nye forsøg siger det og sender intet; et bevidst nyt tryk derefter virker', async () => {
   mockSvar = (k) => (k.fn === OPSLAG ? intet() : tabt());
   await fejl(person());
   mockSvar = (k) => (k.fn === OPSLAG ? fundet({ type: 'person', id: 900003 }) : json(900999));
-  expect(await gem(person())).toMatchObject({ result: 900003 });
+  const e = await fejl(person());
+  expect(e).toBeInstanceOf(GemtUdenSvarFejl);
+  expect(e.message).toMatch(/forrige forsøg blev gemt/);
   expect(skrivekald()).toHaveLength(1);
+  expect(await gem(person())).toMatchObject({ result: 900999 });
 });
 
 test.each([
@@ -126,4 +129,52 @@ test('en rettelse slås ikke op, men er uafklaret', async () => {
   mockSvar = tabt;
   expect(erUafklaret((await fejl({ art: 'setPrivat', subjektType: 'person', subjektId: '900001', payload: { privat: true } } as Change)).message)).toBe(true);
   expect(opslag()).toHaveLength(0);
+});
+
+test('forbindelsen ryger midt i svaret: enhedens rå fejltekst er også et tabt svar', async () => {
+  const afbrudt = () => Object.assign(new Response('', { status: 200 }), { text: () => Promise.reject(new Error('The network connection was lost.')) });
+  mockSvar = (k) => (k.fn === OPSLAG ? fundet({ type: 'person', id: 900007 }) : afbrudt());
+  expect(await gem(person())).toMatchObject({ result: 900007 });
+  expect(skrivekald()).toHaveLength(1);
+});
+
+test('et fortrudt forsøg tæller ikke som gemt', async () => {
+  mockSvar = (k) => (k.fn === OPSLAG ? intet() : tabt());
+  await fejl(person());
+  mockSvar = (k) => (k.fn === OPSLAG ? json({ saet: [{ id: 1, reverteret_af: 2, poster: [] }], antal: 1 }) : json(900008));
+  expect(await gem(person())).toMatchObject({ result: 900008 });
+});
+
+const p = { subjektType: 'person', subjektId: '900001' };
+test.each<[string, Change]>([
+  ['opretFakta', { ...p, art: 'opretFakta', felt: 'dekoration', vaerdi: 'Eksempelorden' }],
+  ['fakta', { ...p, art: 'fakta', felt: 'tilnavn', vaerdi: 'Eksempel' }],
+  ['tilfoejOplysning', { ...p, art: 'tilfoejOplysning', factId: '900010', felt: 'titel', vaerdi: 'eksempel' }],
+  ['redigerOplysning', { ...p, art: 'redigerOplysning', assertionId: '900011', felt: 'titel', vaerdi: 'eksempel' }],
+  ['markerForaeldreUkendt', { ...p, art: 'markerForaeldreUkendt', vaerdi: 'forælder ukendt' }],
+])('%s: et nyt forsøg slår op og sender ikke igen', async (_art, c) => {
+  mockSvar = (k) => (k.fn === OPSLAG ? intet() : tabt());
+  expect(erUafklaret((await fejl(c)).message)).toBe(true);
+  mockSvar = (k) => (k.fn === OPSLAG ? fundet() : json(1));
+  expect(await fejl(c)).toBeInstanceOf(GemtUdenSvarFejl);
+  expect(skrivekald()).toHaveLength(1);
+});
+
+test('minihistorie: gemt uden id, aldrig en stille succes (kilderne skal bruge id\'et)', async () => {
+  mockSvar = (k) => (k.fn === OPSLAG ? fundet({ type: 'person', id: 900001 }) : tabt());
+  expect(await fejl({ ...p, art: 'opretStory', payload: { tekst: 'Eksempeltekst' } })).toBeInstanceOf(GemtUdenSvarFejl);
+});
+
+test('hverken skrivekaldet eller opslaget svarer: uafklaret efter 130 + 10 sekunder', async () => {
+  jest.useFakeTimers();
+  try {
+    mockSvar = () => new Promise<Response>(() => undefined);
+    const udfald = jest.fn();
+    const kald = fejl(person()).then((e) => udfald(erUafklaret(e.message)));
+    await jest.advanceTimersByTimeAsync(139_000);
+    expect(udfald).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(2_000);
+    await kald;
+    expect(udfald).toHaveBeenCalledWith(true);
+  } finally { jest.useRealTimers(); }
 });

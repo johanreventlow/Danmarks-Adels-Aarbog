@@ -71,13 +71,13 @@ test('en afvisning fra databasen er et svar: knapperne er uændrede, og intet he
   expect(k.onUafklaret).not.toHaveBeenCalled();
 });
 
-test('gemt, men uden svar: der kan kun lukkes og ses efter, ikke prøves igen', async () => {
+test('gemt, men uden svar (kalderen får det at vide): der kan kun lukkes og ses efter, ikke prøves igen', async () => {
   mockSubmit.mockRejectedValue(new GemtUdenSvarFejl('Det er gemt, men svaret gik tabt.'));
   const k = await aabn();
   expect(screen.getByText('Det er gemt, men svaret gik tabt.')).toBeTruthy();
   expect(screen.queryByText('Prøv igen')).toBeNull();
   expect(screen.queryByText('Skriv til basen')).toBeNull();
   await tryk('Luk og se efter');
-  expect(k.onUafklaret).toHaveBeenCalledTimes(1);
+  expect(k.onUafklaret.mock.calls).toEqual([[true]]);
   expect(k.onClose).toHaveBeenCalledTimes(1);
 });

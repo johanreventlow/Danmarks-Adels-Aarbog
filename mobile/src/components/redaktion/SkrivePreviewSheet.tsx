@@ -13,8 +13,9 @@ export function SkrivePreviewSheet({ change, onClose, onApplied, onError, onUafk
   // Ekstra hook (additiv, ingen ændring for eksisterende kaldere): rå fejlbesked,
   // før dansk oversættelse — bruges fx til at genkende DB-RAISE-mønstre (fortryd-konflikt).
   onError?: (rawMessage: string) => void;
-  // Arket lukkes, efter at et kald ikke fik svar: kalderen henter igen. Kaldes før onClose.
-  onUafklaret?: () => void;
+  // Arket lukkes, efter at et kald ikke fik svar: kalderen henter igen. Kaldes før onClose. gemt: opslaget viste, at det står i
+  // databasen, så formularen må ikke blive stående, som om det var uvist.
+  onUafklaret?: (gemt: boolean) => void;
 }) {
   const dryRun = useStore((s) => s.dryRun);
   const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'err'>('idle');
@@ -53,7 +54,7 @@ export function SkrivePreviewSheet({ change, onClose, onApplied, onError, onUafk
   }
 
   const seEfter = uafklaret && status !== 'busy';
-  const lukArket = () => { if (uafklaret) onUafklaret?.(); onClose(); };
+  const lukArket = () => { if (uafklaret) onUafklaret?.(gemtUdenSvar); onClose(); };
 
   const btnLabel = seEfter
     ? 'Luk og se efter'
