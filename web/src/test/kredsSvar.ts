@@ -109,10 +109,15 @@ export const kredsRpc = (alt: Raekker) => async (fn: string, a?: { p_person_id?:
   ({ data: fn === 'public_person_kreds' ? kredsSvar(alt, a!.p_person_id!) : [], error: null });
 /** Funktionen findes ikke endnu: siden bruger hele slægtens model, som før kredsen. */
 export const UDEN_KREDS = async (fn: string) => (fn === 'public_person_kreds' ? { data: null, error: { code: 'PGRST202', message: 'opdigtet' } } : { data: [], error: null });
-/** En klient, hvor kun funktionerne svarer med noget; tabellerne er tomme. */
+/** Slægtslisten med standardslægten alene, som i databasen, før en ny slægt er udgivet. */
+export const KUN_REVENTLOW = [{ id: 1, slug: 'reventlow', navn: 'Reventlow', sorteringsnavn: null, status: 'active' }];
+/** En klient, hvor kun funktionerne og slægtslisten svarer med noget; de andre tabeller er tomme. */
 export function klientMed(rpc: (fn: string, a?: never) => unknown) {
-  const q: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'neq', 'is', 'in', 'not', 'or', 'order', 'limit', 'range']) q[m] = () => q;
-  q.then = (ja: (v: unknown) => unknown, nej: (e: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ja, nej);
-  return { rpc, from: () => q, auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } };
+  const tabel = (data: object[]) => {
+    const q: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'neq', 'is', 'in', 'not', 'or', 'order', 'limit', 'range']) q[m] = () => q;
+    q.then = (ja: (v: unknown) => unknown, nej: (e: unknown) => unknown) => Promise.resolve({ data, error: null }).then(ja, nej);
+    return q;
+  };
+  return { rpc, from: (t: string) => tabel(t === 'slaegt' ? KUN_REVENTLOW : []), auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } };
 }

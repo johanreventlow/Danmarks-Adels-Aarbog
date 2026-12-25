@@ -79,7 +79,7 @@ async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' = 
 
 // Forsidens fil fra dengang, slægten var udgivet: den må ikke vise dens personer, når den er skjult igen.
 const bio = (id: number, tekst: string) => ({ person_id: id, source_id: 1, source_year: 2012, record_order: 1, source_record_ref: `r${id}`, source_label: 'DAA 2012-14',
-  record_label: 'Post', narrative_text: tekst, citation_label: 'DAA 2012-14', provenance_kind: 'source_record' });
+  record_label: 'Post', narrative_text: `${tekst} ${'Resten af den opdigtede tekst gør den lang nok til et blad på forsiden. '.repeat(8)}`, citation_label: 'DAA 2012-14', provenance_kind: 'source_record' });
 const GAMMEL_FIL = {
   version: 3, genereret: new Date().toISOString(), personIder: PERSONER.map((p) => String(p.id)),
   bios: { komplet: true, data: { kontrakt: 2, fejlede: [], rows: [

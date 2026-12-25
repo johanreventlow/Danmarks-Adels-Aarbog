@@ -101,7 +101,7 @@ beforeEach(() => {
   mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchVaabenGrundlag.mockResolvedValue({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} });
   mocks.fetchVaabenGalleri.mockResolvedValue([]);
-  mocks.fetchAbout.mockResolvedValue([]);
+  mocks.fetchAbout.mockResolvedValue({ rows: [], lineageRows: [] });
   mocks.fetchEstateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
   mocks.fetchEstateOwners.mockResolvedValue([]);
 });
