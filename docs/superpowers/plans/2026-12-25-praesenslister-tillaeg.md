@@ -202,7 +202,7 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 
 | # | Opgave | Kræver | Bevis | Rammer prod |
 |---|---|---|---|---|
-| B1 | **Sletning af den ordrette tekst** (mangel 9). Egen spec: hvor teksten ligger, og hvad der bliver stående om de andre i samme post | Projektejerens svar | En opdigtet nulevende slettes, og teksten findes ingen steder | DDL, ændrer personsletningen |
+| B1 | **Sletning af den ordrette tekst** (mangel 9). Kun hvis projektejeren vælger B eller C i designets afsnit 6; ellers gælder beslutningen fra 2026-11-14, og opgaven udgår. Egen spec: hvor teksten ligger, og hvad der bliver stående om de andre i samme post | Projektejerens svar | En opdigtet nulevende slettes, og teksten findes ingen steder | DDL, ændrer personsletningen |
 | B2 | **Udgivelsen i ét stykke** (T7): serverfunktion, der tager importens række, fortryd/slet-låsen og stedstrukturens lås; importprogrammet kører batch, `skrevet` og aktivering på én forbindelse | B3 | [Prøverne](../../evidensbaseret-genimport/praesenslister-forundersoegelse/proever/README.md) som tests, nu gennem `apply_reimport.R` og mod et rigtigt `red_fortryd_change_set`. Fejl midtvejs efterlader intet synligt. Tælling som gæst og medlem før commit (designets afsnit 6) | DDL + program |
 | B3 | **Importart og binding** (T1, T2): `tillaeg` i profilen, `kendt_person`, egne regler for vielser og dækning | | Levende, privat, afdød, kladde og `samme_som`-gruppe giver de rigtige svar | DDL |
 | B4 | **Forslag fra listen** (T8): klausuler, overskrifter som kildested, `relation.parent` | B3 | Hver påstand kan føres tilbage til bogens linje. Hver post har mindst én klausul, ellers standser dækningen | DDL |
@@ -213,9 +213,9 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 | B9 | **Oprettelse** (N1-N7): levende og private personer, bånd til kendte familier. Dubletprøven gentages ved skrivningen (N1) | B1-B7, D1-D3 | Den opdigtede slægt fra A5 hele vejen gennem databasen; tællinger som gæst og medlem passer med arket | DDL |
 | B10 | **Prod:** DDL, kilderække, import af 2012-14, udgivelse | B1-B8 | Hvert skridt har sin egen kopi, prøve og ja | Ja |
 
-B1 skal være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende.
+Vælges B, skal B1 være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende.
 
-**Rækkefølge:** B1 → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B9 når en liste med nye personer står for tur.
+**Rækkefølge:** (B1) → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B9 når en liste med nye personer står for tur.
 
 **Fra Bardenfleth-sporet** (gennemlæsning 2026-12-25, ikke prøvet):
 - D2, D3 og D8 støder ikke sammen med tillægget. Udkastet er `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` på `feat/klassisk-importvaerktoejer` og merges først efter 7b i prod.
