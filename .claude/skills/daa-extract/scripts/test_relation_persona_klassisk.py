@@ -110,7 +110,8 @@ def test_dagens_regel_laeser_maaneden_som_navn():
 
 @pytest.mark.parametrize("hele, tok", [("Else v. Prøve", "D"), ("Else v. d. Prøve", "D"), ("Else von Prøve", "D"), ("Else Baronesse Prøve", "D"),
                                       ("Else Baronesse v. Prøve", "D"), ("Else Comtesse Prøve", "D"), ("Else Friin v. d. Prøve", "D"),
-                                      ("Else Baronesse Comtesse Prøve", "U"), ("Else Prinsesse af Prøve", "U")])
+                                      ("Else Baronesse Comtesse Prøve", "U"), ("Else Prinsesse af Prøve", "U"), ("Else Prinsesse von Prøve", "U"),
+                                      ("Hans Greve Kammerherre Prøve", "U"), ("Hans Kammerherre Prøve", "U")])
 def test_en_forkortet_partikel_er_ingen_titel(hele, tok):
     """Én titel midt i navnet tages ud, når navnet skrives; mentionen er stadig bogens tekst.  Kan titlen ikke tages ud, spærrer den."""
     t = f"Gift 4 Maj 1860 m. {hele}, f. 1840 † 1870;"

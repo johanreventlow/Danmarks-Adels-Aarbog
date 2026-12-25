@@ -18,7 +18,9 @@ _B = "[A-Za-zÀ-ÖØ-öø-ÿ]"
 _BARNEREF = re.compile(rf"([Bb]ørn|[Ss]ønner|[Dd]øtre|[Ss]øn|[Dd]atter)( ?\(\?\)|\?)?:"
                        rf"(?: *({_B}+) [Ss]lægte?led(?: +([IVX]+))?( ?\(\?\)|\?)?| *([0-9]{{1,3}})(?: *[-‑–—] *([0-9]{{1,3}}))?)?\.?")
 #: Adelstitler, som databasens titelliste ikke kender i den gamle stavemåde.
-GAMLE_ADELSTITLER = frozenset({"comtesse", "friin"})
+GAMLE_ADELSTITLER = frozenset({"comtesse", "friin", "freiin", "freiherr"})
+#: Med et af dem er resten et sted eller et fyrstenavn, der ikke kan deles.
+_IKKE_DELES = frozenset({"til", "og", "af", "prins", "prinsesse", "hertug", "hertuginde"})
 _NAVNEORD, _STORT = re.compile(rf"{_B}[A-Za-zÀ-ÖØ-öø-ÿ'’-]*\.?"), re.compile("[A-ZÀ-ÖØ-Þ]")
 _PARENTES = re.compile(r"\([^()]*\)")
 _NUMMER = r"(?: *[°º]|\. *gang(?![a-zæøåé]))"
@@ -53,10 +55,10 @@ def barneref_flok(raw: str | None) -> dict | None:
 
 
 def navn_uden_titel(navn: str) -> str | None:
-    """»Else Baronesse von Prøve« -> »Else von Prøve«: præcis ét titelord med et navn før og efter.  Ellers None; med »til«, »og« og »af« er det
-    et sted eller et fyrstenavn, der ikke kan deles.  Mentionen i databasen er stadig bogens ordrette tekst."""
+    """»Else Baronesse von Prøve« -> »Else von Prøve«: præcis ét titelord med et navn før og efter.  Ellers None, også ved steder
+    og fyrstenavne.  Mentionen i databasen er stadig bogens ordrette tekst."""
     ord_ = navn.split(" ")
-    if any(not _NAVNEORD.fullmatch(o) or o in ("til", "og", "af") for o in ord_):
+    if any(not _NAVNEORD.fullmatch(o) or o.lower() in _IKKE_DELES for o in ord_):
         return None
     titler = [i for i, o in enumerate(ord_) if _navn_har_titel(o) or o.lower() in GAMLE_ADELSTITLER]
     if len(titler) != 1:

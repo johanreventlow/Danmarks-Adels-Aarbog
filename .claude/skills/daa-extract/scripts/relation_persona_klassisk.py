@@ -158,7 +158,8 @@ def _propose(row: dict, cutoff: int, name_override: str | None) -> dict:
         if p["reason"] == "titel_i_navn" and v3.title_free(_uden_forkortede_partikler(navnet)):
             aar = p["clause_years"]                      # som v3's sidste skridt
             p.update({"tok": "D", "reason": "aldersregel"} if aar and max(aar) <= cutoff else {"tok": "N", "reason": "kan_ikke_erklaeres_afdoed"})
-        if p["tok"] in ("D", "N") and GAMLE_ADELSTITLER & set(navnet.lower().split()):
+        # En anden titel midt i navnet (»Hans Kammerherre Prøve«) er heller ikke et navn; reglen kender den og parkerer.
+        if p["tok"] in ("D", "N") and any(o in GAMLE_ADELSTITLER or _er_titel(o) for o in navnet.lower().split()):
             p.update(tok="U", reason="titel_i_navn")
     return p
 

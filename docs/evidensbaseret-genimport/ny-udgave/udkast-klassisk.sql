@@ -505,16 +505,16 @@ $q$);
 -- ===== D10 En titel midt i ægtefællens navn ===========================================================================
 -- De ældre årbøger skriver »Else Baronesse von Prøve«. Navnet er »Else von Prøve«; titlen er ikke en del af det. Mentionen er stadig
 -- bogens ordrette tekst. Kun præcis ét titelord med et navn før og efter tages ud; alt andet giver NULL, og titelspærringen gælder som før.
--- Ord med »til«, »og« eller »af« er steder eller fyrstenavne og røres ikke. Python-tvilling: klassiske_regler.navn_uden_titel.
+-- Navne med »til«, »og«, »af« eller en fyrstetitel er steder eller fyrstenavne og røres ikke. Python-tvilling: klassiske_regler.navn_uden_titel.
 CREATE FUNCTION private.er_titelord(p_ord text) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,private AS $$
-  SELECT private.relation_name_has_title(p_ord) OR lower(p_ord) IN ('comtesse','friin')
+  SELECT private.relation_name_has_title(p_ord) OR lower(p_ord) IN ('comtesse','friin','freiin','freiherr')
 $$;
 CREATE FUNCTION private.navn_uden_titel(p_navn text) RETURNS text LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog,private AS $$
 DECLARE v_ord text[]:=string_to_array(p_navn,' '); v_antal integer:=cardinality(v_ord); v_nr integer; v_o text; i integer;
 BEGIN
   FOR i IN 1..v_antal LOOP
     v_o:=v_ord[i];
-    IF v_o !~ '^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ''’-]*[.]?$' OR v_o IN ('til','og','af') THEN RETURN NULL; END IF;
+    IF v_o !~ '^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ''’-]*[.]?$' OR lower(v_o) IN ('til','og','af','prins','prinsesse','hertug','hertuginde') THEN RETURN NULL; END IF;
     IF private.er_titelord(v_o) THEN
       IF v_nr IS NOT NULL OR v_o ~ '[^A-Za-zÀ-ÖØ-öø-ÿ]' THEN RETURN NULL; END IF;
       v_nr:=i;
@@ -529,7 +529,12 @@ END $$;
 CREATE FUNCTION private.aegtefaelle_navn(p_source_id bigint,p_tekst text) RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $$
   SELECT CASE WHEN private.kildens_vielsesform(p_source_id)='klassisk' THEN coalesce(private.navn_uden_titel(p_tekst),p_tekst) ELSE p_tekst END
 $$;
-REVOKE ALL ON FUNCTION private.er_titelord(text),private.navn_uden_titel(text),private.aegtefaelle_navn(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+-- Titelspærringen for ægtefællens navn: en ældre udgave spærrer også de gamle stavemåder, når titlen ikke kunne tages ud.
+CREATE FUNCTION private.aegtefaelle_navn_har_titel(p_source_id bigint,p_navn text) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $$
+  SELECT private.relation_name_has_title(p_navn) OR (private.kildens_vielsesform(p_source_id)='klassisk'
+    AND EXISTS (SELECT 1 FROM regexp_split_to_table(p_navn,'[^0-9A-Za-zÀ-ÖØ-öø-ÿ]+') o WHERE private.er_titelord(o)))
+$$;
+REVOKE ALL ON FUNCTION private.aegtefaelle_navn_har_titel(bigint,text),private.er_titelord(text),private.navn_uden_titel(text),private.aegtefaelle_navn(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 -- Er et ord taget ud, er værdien ikke bogens ordrette tekst: så gælder regel v2, og beviset bærer ordet.
 SELECT pg_temp.ret('public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
 $q$  v_person bigint; v_evidence jsonb;
@@ -559,13 +564,13 @@ $q$  v_navn:=private.aegtefaelle_navn(v_batch.source_id,v_navn);
     v_regel:='relationspersona-navn-v2';
     SELECT o INTO STRICT v_titel FROM regexp_split_to_table(v_mention.verbatim_text,' ') o WHERE private.er_titelord(o);
   END IF;
-  IF private.relation_name_has_title(v_navn) THEN RAISE EXCEPTION 'SPOUSE_NAME_TITLE'; END IF;
+  IF private.aegtefaelle_navn_har_titel(v_batch.source_id,v_navn) THEN RAISE EXCEPTION 'SPOUSE_NAME_TITLE'; END IF;
 $q$);
 SELECT pg_temp.ret('public.red_apply_reimport_spouse_create(uuid,text,jsonb)',
 $q$  IF private.relation_name_has_title(v_navn) THEN RAISE EXCEPTION 'SPOUSE_CREATE_NAME_TITLE'; END IF;
 $q$,
 $q$  v_navn:=private.aegtefaelle_navn(v_batch.source_id,v_navn);
-  IF private.relation_name_has_title(v_navn) THEN RAISE EXCEPTION 'SPOUSE_CREATE_NAME_TITLE'; END IF;
+  IF private.aegtefaelle_navn_har_titel(v_batch.source_id,v_navn) THEN RAISE EXCEPTION 'SPOUSE_CREATE_NAME_TITLE'; END IF;
 $q$);
 
 -- ===== D5 Mor pr. barn ================================================================================================

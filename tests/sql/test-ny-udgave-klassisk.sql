@@ -540,16 +540,17 @@ DO $test$
 DECLARE s jsonb; v_imp uuid; v_i private.interpretation_current%ROWTYPE; k text;
 BEGIN
   s:=pg_temp.pf_scenarie(1,0,true,jsonb_build_array(pg_temp.ti_post('ti-a','Else Baronesse von Prøve'),pg_temp.ti_post('ti-b','Else von Prøve'),
-    pg_temp.ti_post('ti-c','Else Prinsesse af Prøveland'),pg_temp.ti_post('ti-d','Else Baronesse Comtesse Prøve')));
+    pg_temp.ti_post('ti-c','Else Prinsesse af Prøveland'),pg_temp.ti_post('ti-d','Else Baronesse Comtesse Prøve'),
+    pg_temp.ti_post('ti-e','Else Comtesse af Prøve')));
   v_imp:=(s->>'import')::uuid;
-  PERFORM pg_temp.fk_personer(s,'ti-s5',ARRAY['ti-a','ti-b','ti-c','ti-d']);
+  PERFORM pg_temp.fk_personer(s,'ti-s5',ARRAY['ti-a','ti-b','ti-c','ti-d','ti-e']);
   -- Uden det klassiske valg er alt som før.
   PERFORM pg_temp.kl_tjek('moderne_navn_uaendret',private.aegtefaelle_navn(-990061,'Else Baronesse von Prøve')='Else Baronesse von Prøve');
   PERFORM pg_temp.ag_koer(v_imp,'spouse_name','ti-m1',jsonb_build_array(pg_temp.ag_name(s,'ti-a#1')),'SPOUSE_NAME_TITLE');
   PERFORM pg_temp.ag_koer(v_imp,'spouse_create','ti-m2',jsonb_build_array(pg_temp.ag_create(s,'ti-a#1')),'SPOUSE_CREATE_NAME_TITLE');
   INSERT INTO private.relation_persona_profile(profile,source_id,predicate_forms,text_form,vielsesform) VALUES ('ti-klassisk',-990061,'{"relation.marriage":"v3"}','raw','klassisk');
   -- Kan titlen ikke tages ud, afvises navnet stadig.
-  FOREACH k IN ARRAY ARRAY['ti-c#1','ti-d#1'] LOOP
+  FOREACH k IN ARRAY ARRAY['ti-c#1','ti-d#1','ti-e#1'] LOOP
     PERFORM pg_temp.ag_koer(v_imp,'spouse_name','ti-n'||k,jsonb_build_array(pg_temp.ag_name(s,k)),'SPOUSE_NAME_TITLE');
     PERFORM pg_temp.ag_koer(v_imp,'spouse_create','ti-o'||k,jsonb_build_array(pg_temp.ag_create(s,k)),'SPOUSE_CREATE_NAME_TITLE');
   END LOOP;
