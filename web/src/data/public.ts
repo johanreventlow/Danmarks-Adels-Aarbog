@@ -172,11 +172,6 @@ async function laesVaabenRaekker(): Promise<VaabenRaekke[]> {
   return rows.map((r) => ({ id: String(r.id), blasonering: r.blasonering ?? '', note: r.note ?? '' }));
 }
 
-// Feedet kan stadig vise sine kort efter en fejl i våbensidens ekstra opslag.
-export function fetchVaabenRaekker(): Promise<VaabenRaekke[]> {
-  return safe(laesVaabenRaekker, [], 'fetchVaabenRaekker');
-}
-
 export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
   return safe(async () => {
     const [vaaben, relationer, linjer, slaegter] = await Promise.all([

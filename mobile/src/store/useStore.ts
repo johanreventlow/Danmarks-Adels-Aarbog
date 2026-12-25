@@ -209,8 +209,11 @@ function saetAuth(patch: Partial<State>, opt: { grundlag?: boolean; identitet?: 
   const foer = s.modelIdentitet;
   // Bliver modellen stående, mens rollen bliver kendt, skifter kun, hvilke slægter brugeren kan se.
   const lag = s.model && patch.rolle !== undefined && patch.rolle !== s.rolle ? slaegtslag(s.model, s.aux, patch.rolle) : {};
-  if (foer === ny) { useStore.setState({ ...patch, ...lag }); return; }
-  if (foer === undefined && opt.grundlag) { useStore.setState({ ...patch, ...lag, modelIdentitet: ny }); return; }
+  if (foer === ny || (foer === undefined && opt.grundlag)) {
+    useStore.setState({ ...patch, ...lag, modelIdentitet: ny });
+    if (!s.slaegtTraeKlar) useStore.getState().aabnSlaegtTrae(s.slaegtTraeSlug); // kan slægten ses nu, får den sit eget træ
+    return;
+  }
   loadGeneration++; // en igangværende indlæsning under den gamle identitet kasseres
   geoGeneration++; // ditto for igangværende geo- og bio-hentninger
   stashedLoadGeo = null; // den gamle closure rummer den gamle models personer
@@ -277,6 +280,10 @@ const slaegtTrae = (model: Model, slaegter: readonly Slaegt[], slug: string, roo
   ...traeMedStart(model, stamfaderI(model, slaegter, slug) ?? rootId, rootId, 'mand'), visning: 'slaegtled',
 });
 
+// Er træet slægtens eget? Kendes slægten ikke, eller har modellen ingen af dens personer (telefonens kopi), viser det Reventlows.
+const harSlaegtTrae = (model: Model, slaegter: readonly Slaegt[], slug: string) =>
+  !!findSlaegt(slug, slaegter) && slaegtsmodel(model, slaegter, slug).persons.length > 0;
+
 function startTraeer(s: State, model: Model, slaegter: readonly Slaegt[], rootId: string, lager: FokusLager, meId: string | null) {
   const stamfader = stamfaderI(model, slaegter, STANDARD_SLAEGT) ?? rootId;
   const kanon = (id: string | null) => (id ? model.canonicalIdById?.[id] ?? id : null);
@@ -290,7 +297,7 @@ function startTraeer(s: State, model: Model, slaegter: readonly Slaegt[], rootId
   const sporLinje = s.sporLinjeAfgjort ? traeSlot(s, 'dit').sporLinje : lager.sporLinje;
   const dit = { ...traeMedStart(model, start, rootId, sporLinje), activeLinje, senestSet: lager.senest };
   const slaegt = slaegtTrae(model, slaegter, s.slaegtTraeSlug, rootId);
-  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt }, sporLinjeAfgjort: true };
+  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt }, slaegtTraeKlar: harSlaegtTrae(model, slaegter, s.slaegtTraeSlug), sporLinjeAfgjort: true };
 }
 
 // Overgangen kopi → frisk (Task 7b): hvert træ beholdes, hvis dets fokus, anker og spor (efter kanonisering gennem den friske
@@ -316,13 +323,13 @@ function overgangsTraeer(foer: State, model: Model, slaegter: readonly Slaegt[],
   const dit = slot('dit');
   const slaegt = slot('slaegt');
   const ditOk = !foer.ditVenter && gyldig(dit);
-  const slaegtOk = gyldig(slaegt);
+  const slaegtOk = foer.slaegtTraeKlar && gyldig(slaegt);
   if (ditOk && slaegtOk && ![dit, slaegt].some((t) => kanoniser(t) !== t)) return {};
   const ny = ditOk && slaegtOk ? null : startTraeer(foer, model, slaegter, rootId, lager, meId);
   const nyDit = ditOk ? kanoniser(dit) : (ny as NonNullable<typeof ny>).traeer.dit;
   const nySlaegt = slaegtOk ? kanoniser(slaegt) : (ny as NonNullable<typeof ny>).traeer.slaegt;
   const aktivt = foer.aktivtTrae === 'dit' ? nyDit : nySlaegt;
-  return { ...aktivt, traeer: { dit: nyDit, slaegt: nySlaegt } };
+  return { ...aktivt, traeer: { dit: nyDit, slaegt: nySlaegt }, slaegtTraeKlar: ny?.slaegtTraeKlar ?? foer.slaegtTraeKlar };
 }
 
 // Tilstanden for en model bygget af den lokale kopi (Task 6b): som live-grenen i load(), men source 'cache'. Skriver aldrig
@@ -383,6 +390,7 @@ export type State = TraeTilstand & {
   model: Model | null; // som brugeren må se den (data/slaegter.ts)
   slaegter: readonly Slaegt[]; // de slægter, brugeren kan se; kun standardslægten, til listen er hentet
   slaegterFejl: boolean; // listen kunne ikke hentes: kun standardslægten vises
+  slaegtTraeKlar: boolean; // træet er bygget af slægtens egne personer; ellers bygges det igen, når de er hentet eller kan ses
   slaegtTraeSlug: string; // den slægt, hvis stamtræ »Slægtens stamtræ« viser
   aux: Aux | null;
   geo: Geo; // kortpunkter (godskort/livskort/overblik/nærhed); EMPTY_GEO indtil load ELLER loadGeo()
@@ -554,6 +562,7 @@ export const useStore = create<State>((set, get) => ({
   slaegter: SLAEGTER,
   slaegterFejl: false,
   slaegtTraeSlug: STANDARD_SLAEGT,
+  slaegtTraeKlar: true,
   aux: null,
   geo: EMPTY_GEO,
   geoLoading: false,
@@ -1051,11 +1060,11 @@ export const useStore = create<State>((set, get) => ({
 
   // »Aarbogen« deler én plads mellem slægterne: åbnes en anden slægts, starter den hos dens egen stamfader.
   aabnSlaegtTrae: (slug) => {
-    const { model, slaegter, slaegtTraeSlug, rootId, aktivtTrae, traeer } = get();
-    if (slug === slaegtTraeSlug) return;
-    if (!model || !rootId || !findSlaegt(slug, slaegter)) { set({ slaegtTraeSlug: slug }); return; }
+    const { model, slaegter, slaegtTraeSlug, slaegtTraeKlar, rootId, aktivtTrae, traeer } = get();
+    if (slug === slaegtTraeSlug && slaegtTraeKlar) return;
+    if (!model || !rootId || !harSlaegtTrae(model, slaegter, slug)) { set({ slaegtTraeSlug: slug, slaegtTraeKlar: false }); return; }
     const slaegt = slaegtTrae(model, slaegter, slug, rootId);
-    set({ slaegtTraeSlug: slug, traeer: { ...traeer, slaegt }, ...(aktivtTrae === 'slaegt' ? slaegt : {}) });
+    set({ slaegtTraeSlug: slug, slaegtTraeKlar: true, traeer: { ...traeer, slaegt }, ...(aktivtTrae === 'slaegt' ? slaegt : {}) });
   },
 
   aktiverTrae: (noegle) => {

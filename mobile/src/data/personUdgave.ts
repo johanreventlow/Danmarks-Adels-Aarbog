@@ -108,7 +108,9 @@ export function byggPersonUdgave(
     : aktivChip?.art === 'post' ? aktivChip.version.narrativeText : '';
 
   // Bogens opslag vinder; citationen udfylder kun for personer uden opslag. Eksakte dubletter vises én gang (M-6).
-  const sources = unikkeKildelinjer(bogKilder.length ? sorterKilder(bogKilder) : input.fallbackKilder);
+  // Reserven er ikke filtreret efter, hvilke slægter brugeren kan se: bogens egne opslag (med person) tages derfor kun fra modellen.
+  const henvisninger = input.fallbackKilder.filter((k) => k.personId == null);
+  const sources = unikkeKildelinjer(bogKilder.length ? sorterKilder(bogKilder) : henvisninger);
 
   return {
     vaelger, valgtIdx, aktivChip, valgtUdgave, hovedLinjer, hovedLinjeIder, linjeNoter, tidligereUdgave,

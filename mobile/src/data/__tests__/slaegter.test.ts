@@ -68,8 +68,9 @@ test('»Gå til« i Dit stamtræ siger slægten ved hver linje, når der er fler
 });
 
 test('våbenkort: et skjult våben er ikke med, og et kort går til sin egen slægt', () => {
+  const vaaben = ['r1', 'a1', 'fri'].map((id) => ({ id, blasonering: '', note: '' }));
   const aux = {
-    vaabenListe: ['r1', 'a1', 'fri'].map((id) => ({ id, blasonering: '', note: '' })), vaabenLinjer: [],
+    vaaben, vaabenListe: ['r1', 'a1', 'fri'].map((id) => ({ id, blasonering: '', note: '' })), vaabenLinjer: [],
     vaabenKoblinger: [{ ejerType: 'slaegt' as const, ejerId: '1', vaabenId: 'r1' }, { ejerType: 'slaegt' as const, ejerId: '2', vaabenId: 'a1' }],
   };
   const kort = (status: string) => { const l = slaegtslag(raa, { slaegter: raekker(status) }, 'medlem'); return feedVaaben(aux, l.model, l.slaegter); };

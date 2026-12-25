@@ -290,7 +290,7 @@ export function buildAux(
     id: String(a.id), blasonering: a.blasonering ?? '', note: a.note ?? '',
   })).sort((a, b) => compareDanish(a.blasonering, b.blasonering));
   // Våbenrækkernes orden bruges kun til de ukoblede våben. Ved læsefejl i koblingerne
-  // udelades våbenlisten fra siden, men feedets våbenkort har stadig deres rækker.
+  // udelades våbenlisten fra siden og fra feedet (feedVaaben); Redaktionen har stadig rækkerne.
   const vaaben = vaabenRelationer === null ? [] : [...vaabenListe].sort((a, b) => Number(a.id) - Number(b.id));
   const vaabenKoblinger: Aux['vaabenKoblinger'] = [];
   for (const r of vaabenRelationer ?? []) {

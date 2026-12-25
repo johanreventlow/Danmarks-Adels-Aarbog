@@ -2718,8 +2718,10 @@ describe('flere slægter (opdigtede)', () => {
   const raa = { ...model, lineage: buildLineage(ext, linjeRaekker), slaegtsnavne: slaegtsnavnePrSlaegt(linjeRaekker) };
   const saet = (status: string, rolle: 'medlem' | 'redaktion') => {
     const slaegter = [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status }];
-    const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [], slaegter });
-    useStore.setState({ rolle, aux, ...slaegtslag(raa, aux, rolle) });
+    // Bogens henvisning, som både den friske indlæsning og telefonens kopi har den i aux.
+    const sourcesBy = { 202: [{ work: 'Prøvebog', ref: 'Ask, nr. 1', kort: 'S9, nr. 1', udenLinje: 'nr. 1', linjeNavn: 'Ask', personId: '202', sourceId: '6', lineageId: '21' }] };
+    const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [], slaegter, bogKilder: sourcesBy });
+    useStore.setState({ rolle, aux, ...slaegtslag({ ...raa, sourcesBy }, aux, rolle) });
   };
 
   test('skjult og gæst: siden findes ikke, og slægten nævnes hverken i arket eller på personen', async () => {
@@ -2730,6 +2732,8 @@ describe('flere slægter (opdigtede)', () => {
     expect(view.getByRole('button', { name: 'Reventlow' })).toBeOnTheScreen();
     expect(view.queryByRole('button', { name: /Ask/ })).toBeNull();
     await act(async () => router.push('/person/202'));
+    expect(view.queryByText(/\bAsk\b|S9/)).toBeNull();
+    await act(async () => useStore.setState({ source: 'cache' })); // telefonens kopi har samme aux
     expect(view.queryByText(/\bAsk\b|S9/)).toBeNull();
   }, 30_000);
 
