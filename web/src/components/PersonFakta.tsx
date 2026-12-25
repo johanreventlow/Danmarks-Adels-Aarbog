@@ -176,7 +176,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
               {l.ogsaaSom?.map((o) => (
                 <div key={`${o.udgave.sourceId}:${o.frase}:${o.vaerdi}`} style={DAEMPET}>
                   {ogsaaSomTekst(o, koen)}
-                  {o.factIds && renderRet && <> {renderRet(o.factIds, `noten om ${linjeNavn(l)} i ${o.udgave.label}`, l.faktatype)}</>}
+                  {o.factIds && renderRet && <> {renderRet(o.factIds, `noten om ${linjeNavn(l)} i ${o.udgave.label}${l.ogsaaSom!.filter((x) => x.udgave.sourceId === o.udgave.sourceId).length > 1 ? `, ${o.vaerdi}` : ''}`, l.faktatype)}</>}
                 </div>
               ))}
               {/* Kun uenighed vises (»… skriver: …«); enighed (»✓ også i …«) er støj (projektejeren 2026-11-19). */}

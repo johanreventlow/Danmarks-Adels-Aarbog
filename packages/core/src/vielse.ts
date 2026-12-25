@@ -142,9 +142,10 @@ export function datoTeksterUenige(a: string, b: string): boolean {
   return afstand > 0 || (dag(a) && dag(b));
 }
 
-export type VielseVisning = { tekst: string; noter: string[] };
+// `familyId`: familien bag den viste dato, når parret står i flere (redaktionens »Ret vielsen«, #552).
+export type VielseVisning = { tekst: string; noter: string[]; familyId?: string };
 
-type Post = { dato: string; datoUdgave: { udgave: Udgave; rang: number } | null; sted: StedForFaktum | null; udgave: Udgave | null; rang: number | null };
+type Post = { familyId: string; dato: string; datoUdgave: { udgave: Udgave; rang: number } | null; sted: StedForFaktum | null; udgave: Udgave | null; rang: number | null };
 
 // Pr. ægtefælle (person-id): vielsestekst (dato · sted) og noter om andre udgavers uenige dato og sted. Den mest præcise
 // dato vises; er to lige præcise, vinder nyeste udgave. En anden udgaves uenige dato bliver en note (»DAA 1939 skriver:
@@ -164,7 +165,7 @@ export function vielseVisningPrAegtefaelle(
     const v = steder[a.familyId];
     const u = v ? udgaveForKilder(v.kilder, udgaver) : null;
     (prSpouse.get(a.spouseId) ?? prSpouse.set(a.spouseId, []).get(a.spouseId)!).push({
-      dato: datoer[a.familyId] ?? '', sted: v?.sted ?? null, udgave: u?.udgave ?? null, rang: u?.rang ?? null,
+      familyId: a.familyId, dato: datoer[a.familyId] ?? '', sted: v?.sted ?? null, udgave: u?.udgave ?? null, rang: u?.rang ?? null,
       datoUdgave: udgaveForKilder(kilder[a.familyId]?.vielse ?? [], udgaver),
     });
   }
@@ -208,7 +209,7 @@ export function vielseVisningPrAegtefaelle(
     }
     const noter = [...noterPrRang].sort((a, b) => a[0] - b[0]).map(([, n]) => n);
     const tekst = dato && hoved ? `${dato} · ${hoved.sted.navn}` : dato || (hoved ? `⚭ ${hoved.sted.navn}` : '');
-    if (tekst || noter.length) ud[spouse] = { tekst, noter };
+    if (tekst || noter.length) ud[spouse] = { tekst, noter, ...(poster.length > 1 && dato ? { familyId: datoHoved.familyId } : {}) };
   }
   return ud;
 }

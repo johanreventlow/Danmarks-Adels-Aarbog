@@ -1,17 +1,28 @@
 // »Ret« på læsernes personside (#552, spec 2026-12-23 §6.2). Kun for redaktionen: filen hentes først, når kontakten slås til.
+// Valget af, hvilken post eller familie en knap fører til, bor her, så gæster ikke henter det.
 import { useId, useState, type CSSProperties } from 'react';
-import { faktaTypeNavn, type UdgaveFaktaLinje } from '@daa/core';
+import {
+  byggStatuslinje, faktaTypeNavn, udgaveForKilder, type FamilieModel, type KunIUdgave, type ParKilder, type PublicPersonFactRow,
+  type Udgave, type UdgaveChip, type UdgaveFaktaLinje,
+} from '@daa/core';
 import { Link } from '../../Link';
 import { retAdresse, retVejForAfsnit } from '../../data/retAdresse';
 import { T } from '../../theme';
 import { useSmalSkaerm } from '../../useSmalSkaerm';
 
+type Afsnit = Parameters<typeof retVejForAfsnit>[0];
+type Kilde = { navn: string; ider: string[]; relation?: boolean };
+
 export type RetPlads =
-  | { slags: 'fakta'; ider: string[]; navn: string; faktatype?: string }
+  | { slags: 'fakta'; ider: string[]; navn: string; faktatype?: string; raekker?: PublicPersonFactRow[] }
   | { slags: 'relation'; ider: string[]; navn: string }
-  | { slags: 'afsnit'; afsnit: Parameters<typeof retVejForAfsnit>[0]; id: string; navn: string }
-  | { slags: 'beregnet'; kilder: { navn: string; ider: string[] }[]; forklaring: string; navn: string }
-  | { slags: 'leveaar'; aar: string; linjer: UdgaveFaktaLinje[] };
+  | { slags: 'afsnit'; afsnit: Afsnit; id: string; navn: string; tekst?: string }
+  | { slags: 'biografi'; chip: UdgaveChip | null }
+  | { slags: 'billeder'; navn: string; media: { personId?: string }[]; model: FamilieModel }
+  | { slags: 'vielse'; navn: string; familier: string[]; valgt?: string; kilder: Record<string, ParKilder>; udgaver: readonly Udgave[] }
+  | { slags: 'beregnet'; kilder: Kilde[]; forklaring: string; navn: string }
+  | { slags: 'leveaar'; aar: string; linjer: UdgaveFaktaLinje[]; kunI: KunIUdgave[]; tilstand?: 'henter' | 'fejl' }
+  | { slags: 'statuslinje'; linje: string; model: FamilieModel; hofKilder: readonly string[] | null; linjer: UdgaveFaktaLinje[]; kunI: KunIUdgave[]; embeder: { label?: string; rolle: string | null; relationIds?: string[] }[] };
 
 /** De slags, redaktionens formularer kender (FELT_FAKTATYPE; en test holder dem ens uden at hente skrivelaget hertil). */
 export const KENDTE_FAKTATYPER: ReadonlySet<string> = new Set(['navn', 'fødenavn', 'fødsel', 'død', 'titel', 'dåb', 'begravelse',
@@ -20,49 +31,114 @@ export const KENDTE_FAKTATYPER: ReadonlySet<string> = new Set(['navn', 'fødenav
 const KNAP: CSSProperties = { display: 'inline-flex', alignItems: 'center', alignSelf: 'flex-start', fontFamily: T.sans, fontSize: 13, lineHeight: '18px', fontWeight: 600, color: T.bordeaux, background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline' };
 const TEKST: CSSProperties = { alignSelf: 'flex-start', fontFamily: T.sans, fontSize: 12, color: T.inkMuted };
 
-// Leveårene bygger på fødsels- og dødslinjerne; er de kun »nævnt«, på de daterede linjer.
-function leveaar(aar: string, linjer: UdgaveFaktaLinje[]): Extract<RetPlads, { slags: 'beregnet' }> {
-  const kilder = (med: (l: UdgaveFaktaLinje) => boolean) => linjer.filter((l) => l.factIds?.length && med(l))
-    .map((l) => ({ navn: faktaTypeNavn(l.faktatype, {}), ider: l.factIds! }));
-  const liv = kilder((l) => l.faktatype === 'fødsel' || l.faktatype === 'død');
-  const naevnt = !liv.length && /^Nævn/.test(aar);
+type Beregnet = Extract<RetPlads, { slags: 'beregnet' }>;
+
+// De viste poster af en slags: linjerne og »Kun i …«.
+function poster(linjer: UdgaveFaktaLinje[], kunI: KunIUdgave[]) {
+  return [
+    ...linjer.map((l) => ({ faktatype: l.faktatype, navn: faktaTypeNavn(l.faktatype, {}), tekst: l.vaerdi, ider: l.factIds ?? [] })),
+    ...kunI.map((k) => ({
+      faktatype: k.faktatype, navn: `${faktaTypeNavn(k.faktatype, {})}, kun i ${k.udgave.label}`, tekst: k.vaerdier.join('; '),
+      ider: k.factIds?.length ? k.factIds : (k.redaktionens ?? []).flatMap((o) => o.factIds ?? []),
+    })),
+  ].filter((x) => x.ider.length);
+}
+
+// Leveårene bygger på fødsels- og dødsposterne; er de kun »nævnt«, på de daterede. Uden fakta påstås intet.
+function leveaar(p: Extract<RetPlads, { slags: 'leveaar' }>): Beregnet {
+  const svar = (kilder: Kilde[], forklaring: string): Beregnet => ({ slags: 'beregnet', navn: 'Leveår', kilder, forklaring });
+  if (p.tilstand) return svar([], p.tilstand === 'henter' ? 'Henter …' : 'Oplysningerne kunne ikke hentes.');
+  const alle = poster(p.linjer, p.kunI);
+  const liv = alle.filter((x) => x.faktatype === 'fødsel' || x.faktatype === 'død');
+  if (liv.length) return svar(liv, 'Årene bygger på:');
+  if (/^Nævn/.test(p.aar)) return svar(alle.filter((x) => /\d{3}/.test(x.tekst)), 'Årene er de første og sidste, personen er nævnt i.');
+  return svar([], 'Årene står ikke på en linje på siden.');
+}
+
+// Statuslinjens dele findes ved at spørge byggStatuslinje uden den enkelte kilde; reglen står kun dér.
+function statusforklaring(p: Extract<RetPlads, { slags: 'statuslinje' }>, id: string): Beregnet {
+  const med = (hof: readonly string[] | null, model: FamilieModel = p.model) => byggStatuslinje(model, id, hof);
+  const uden = med(null);
+  const harHof = uden !== p.linje;
+  const embeder = harHof ? p.embeder.filter((o) => !!o.rolle && med([o.rolle]) === p.linje) : [];
+  const egen = !!uden && !/^Gift /.test(uden);
+  const titel = egen || (harHof && !embeder.length);
+  const andet = (over: Partial<FamilieModel>) => med(p.hofKilder, { ...p.model, ...over }) !== p.linje;
+  const dele = [
+    titel && 'titel', embeder.length > 0 && 'embede',
+    andet({ lineage: undefined }) ? 'linje' : andet({ slaegtsnavn: undefined, foedenavne: undefined }) && 'navn',
+    /(^|, )gift /i.test(p.linje) && 'ægteskab',
+  ].filter((x): x is string => !!x);
   return {
-    slags: 'beregnet', navn: 'Leveår', kilder: naevnt ? kilder((l) => /\d{3}/.test(l.vaerdi)) : liv,
-    forklaring: naevnt ? 'Årene er de første og sidste, personen er nævnt i.' : liv.length ? 'Årene bygger på:' : 'Årene står ikke på en linje på siden.',
+    slags: 'beregnet', navn: 'Statuslinje',
+    forklaring: `Sat sammen af ${dele.length > 1 ? `${dele.slice(0, -1).join(', ')} og ${dele[dele.length - 1]}` : dele[0] ?? 'oplysningerne på siden'}.`,
+    kilder: [
+      ...(titel ? poster(p.linjer, p.kunI).filter((x) => x.faktatype === 'titel') : []),
+      ...embeder.filter((o) => o.label && o.relationIds?.length).map((o) => ({ navn: o.label!, ider: o.relationIds!, relation: true })),
+    ],
   };
 }
 
-export default function RetKnap({ plads: valgtPlads, personId, udgave }: { plads: RetPlads; personId: string; udgave: string | null }) {
+export default function RetKnap({ plads, personId, udgave }: { plads: RetPlads; personId: string; udgave: string | null }) {
   const smal = useSmalSkaerm();
   // På telefon står ordet øverst i trykfladen, så det flugter med linjen ved siden af.
   const stil: CSSProperties = smal ? { ...KNAP, alignItems: 'flex-start', minHeight: 44, minWidth: 44 } : KNAP;
   const [aaben, setAaben] = useState(false);
   const boks = useId();
-  const plads = valgtPlads.slags === 'leveaar' ? leveaar(valgtPlads.aar, valgtPlads.linjer) : valgtPlads;
+  const gammel = (p: Extract<RetPlads, { slags: 'afsnit' }>) => {
+    const vej = retVejForAfsnit(p.afsnit, p.id);
+    if (vej.vej === 'ikke-endnu' || !p.id) return <span style={TEKST}>Kan ikke rettes endnu</span>;
+    if (vej.vej === 'gammel' && smal) return <span style={TEKST}>Rettes på computer</span>;
+    return <Link href={vej.href} aria-label={`Ret ${p.navn}`} style={stil}>{p.tekst ?? 'Ret'}</Link>;
+  };
+  // Flere mulige mål: ét link til hvert, med udgavens navn. På telefon siges det kun én gang.
+  const flere = (afsnit: Afsnit, navn: string, maal: { id: string; udgave: string }[]) => {
+    const post = (m: { id: string; udgave: string }) => gammel({ slags: 'afsnit', afsnit, id: m.id, navn: `${navn}, ${m.udgave}`, tekst: `Ret (${m.udgave})` });
+    if (smal) return post(maal[0]);
+    return <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 12 }}>{maal.map((m) => <span key={m.id}>{post(m)}</span>)}</span>;
+  };
 
-  if (plads.slags === 'beregnet') {
+  if (plads.slags === 'biografi') {
+    const version = plads.chip?.art === 'post' ? (plads.chip.version as { personId?: number | string }) : null;
+    return gammel({ slags: 'afsnit', afsnit: 'biografi', id: String(version?.personId ?? personId), navn: 'biografien' });
+  }
+  if (plads.slags === 'billeder') {
+    const raekker = [...new Set(plads.media.map((m) => m.personId ?? personId))];
+    if (raekker.length < 2) return gammel({ slags: 'afsnit', afsnit: 'billeder', id: raekker[0] ?? personId, navn: plads.navn });
+    const navnPaa = (r: string) => plads.model.udgaver?.find((u) => u.sourceId === plads.model.udgaveForPersonRaekke?.[r])?.label;
+    return flere('billeder', plads.navn, raekker.map((id, i) => ({ id, udgave: navnPaa(id) ?? `post ${i + 1}` })));
+  }
+  if (plads.slags === 'vielse') {
+    const en = plads.familier.length < 2 ? plads.familier[0] ?? '' : plads.valgt;
+    if (en !== undefined) return gammel({ slags: 'afsnit', afsnit: 'familie', id: en, navn: plads.navn });
+    const navne = plads.familier.map((f) => udgaveForKilder(plads.kilder[f]?.vielse ?? [], plads.udgaver)?.udgave.label);
+    return flere('familie', plads.navn, plads.familier.map((id, i) => ({
+      id, udgave: navne[i] && navne.indexOf(navne[i]) === navne.lastIndexOf(navne[i]) ? navne[i]! : `familie ${i + 1}`,
+    })));
+  }
+  const beregnet = plads.slags === 'leveaar' ? leveaar(plads) : plads.slags === 'statuslinje' ? statusforklaring(plads, personId)
+    : plads.slags === 'beregnet' ? plads : null;
+  if (beregnet) {
     return (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-        <button type="button" aria-label={`Hvor kommer det fra? ${plads.navn}`} aria-expanded={aaben} aria-controls={aaben ? boks : undefined} onClick={() => setAaben((a) => !a)} style={stil}>
+        <button type="button" aria-label={`Hvor kommer det fra? ${beregnet.navn}`} aria-expanded={aaben} aria-controls={aaben ? boks : undefined} onClick={() => setAaben((a) => !a)} style={stil}>
           Hvor kommer det fra?
         </button>
         {aaben && (
           <span id={boks} style={{ display: 'flex', flexWrap: 'wrap', alignItems: smal ? 'flex-start' : 'center', gap: '4px 14px' }}>
-            <span style={TEKST}>{plads.forklaring}</span>
-            {plads.kilder.map((k) => <Link key={k.ider.join(',')} href={retAdresse(personId, { udgave, fakta: k.ider })} style={stil}>{k.navn}</Link>)}
+            <span style={TEKST}>{beregnet.forklaring}</span>
+            {beregnet.kilder.map((k) => <Link key={k.ider.join(',')} href={retAdresse(personId, k.relation ? { udgave, relation: k.ider } : { udgave, fakta: k.ider })} style={stil}>{k.navn}</Link>)}
           </span>
         )}
       </span>
     );
   }
-  // Uden id'er eller formular fører »Ret« til den gamle skærm.
-  const kendt = plads.slags === 'afsnit' || (plads.ider.length > 0 && !(plads.slags === 'fakta' && plads.faktatype && !KENDTE_FAKTATYPER.has(plads.faktatype)));
-  if (plads.slags !== 'afsnit' && kendt) {
-    const maal = plads.slags === 'fakta' ? { udgave, fakta: plads.ider } : { udgave, relation: plads.ider };
-    return <Link href={retAdresse(personId, maal)} aria-label={`Ret ${plads.navn}`} style={stil}>Ret</Link>;
+  const p = plads as Extract<RetPlads, { slags: 'fakta' | 'relation' | 'afsnit' }>;
+  if (p.slags === 'afsnit') return gammel(p);
+  // Uden id'er eller formular fører »Ret« til den gamle skærm, på faktummets egen række, hvis den kendes.
+  if (!p.ider.length || (p.slags === 'fakta' && p.faktatype && !KENDTE_FAKTATYPER.has(p.faktatype))) {
+    const raekke = p.slags === 'fakta' ? p.raekker?.find((r) => String(r.fact_id) === p.ider[0])?.person_id : undefined;
+    return gammel({ slags: 'afsnit', afsnit: 'anden-faktatype', id: String(raekke ?? personId), navn: p.navn });
   }
-  const vej = plads.slags === 'afsnit' ? retVejForAfsnit(plads.afsnit, plads.id) : retVejForAfsnit('anden-faktatype', personId);
-  if (vej.vej === 'ikke-endnu' || (plads.slags === 'afsnit' && !plads.id)) return <span style={TEKST}>Kan ikke rettes endnu</span>;
-  if (vej.vej === 'gammel' && smal) return <span style={TEKST}>Rettes på computer</span>;
-  return <Link href={vej.href} aria-label={`Ret ${plads.navn}`} style={stil}>Ret</Link>;
+  return <Link href={retAdresse(personId, p.slags === 'fakta' ? { udgave, fakta: p.ider } : { udgave, relation: p.ider })} aria-label={`Ret ${p.navn}`} style={stil}>Ret</Link>;
 }

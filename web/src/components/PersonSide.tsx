@@ -176,9 +176,8 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   const visteGodser = visAlleGodser ? v.godser : v.godser.slice(0, FOERSTE_GODSER);
   // Slået fra giver alle pladser null, så siden er uændret, og intet monteres på ny, når de slås til.
   const ret = (plads: RetPlads) => (RetKnap ? <RetKnap plads={plads} personId={focusId} udgave={v.valgtUdgave} /> : null);
-  const retAfsnit = (afsnit: 'biografi' | 'billeder' | 'livsrejse', navn: string) => ret({ slags: 'afsnit', afsnit, id: focusId, navn });
-  const beregnet = (navn: string) => ret({ slags: 'beregnet', navn, kilder: [], forklaring: 'Beregnet ud fra familien nedenfor.' });
-  const vielsensFamilie = (spId: string | null) => aegteskaber.find((a) => a.spouseId === spId)?.familyId ?? '';
+  const fakta = { linjer: v.faktaVisning?.linjer ?? [], kunI: v.faktaVisning?.kunI ?? [] };
+  const billeder = (navn: string) => ret({ slags: 'billeder', navn, media: v.lightboxItems, model });
   const portrait = v.portrait?.url ? v.portrait : null; // kun et portræt, der kan vises, får billedtekst
   const billedFejl = !!detail?.mediaFejl && !portrait;
   const billederPaaVej = detail?.media === null; // personen har billeder, men de er ikke landet endnu (R38-23)
@@ -192,9 +191,9 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
     <>
       <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 32 : 44, lineHeight: 1.05, fontWeight: 500, color: T.ink, textWrap: 'balance' } as CSSProperties}>{p.name}</h1>
       {p.years && <p style={{ margin: 0, fontFamily: T.mono, fontSize: smal ? 13 : 14, lineHeight: '20px', color: T.inkMuted }}>{p.years}</p>}
-      {p.years ? ret({ slags: 'leveaar', aar: p.years, linjer: v.faktaVisning?.linjer ?? [] }) : null}
+      {p.years ? ret({ slags: 'leveaar', aar: p.years, ...fakta, tilstand: henter ? 'henter' : !detail || detail.factsError || !detail.faktaInput ? 'fejl' : undefined }) : null}
       {statuslinje && <p style={{ margin: 0, fontSize: 15, color: T.bordeaux, fontWeight: 600 }}>{statuslinje}</p>}
-      {statuslinje ? beregnet('Statuslinje') : null}
+      {statuslinje ? ret({ slags: 'statuslinje', linje: statuslinje, model, hofKilder, ...fakta, embeder }) : null}
     </>
   );
   // Handlingerne: højre spalte på bred skærm, lige under navnet på telefonen (fase 9, tegningen »Mobil – personside«).
@@ -223,10 +222,16 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
         <Link href={redaktionHref} style={{ ...tekstKnap, alignSelf: 'flex-start', textDecoration: 'none', ...(smal ? { minHeight: 44, display: 'inline-flex', alignItems: 'center' } : null) }}>Åbn i redaktionen</Link>
       )}
       {redaktionHref && (
-        <button type="button" aria-pressed={retKontakt.til} onClick={retFejl ? retIgen : retKontakt.skift}
+        <button type="button" aria-pressed={retKontakt.til} onClick={retKontakt.skift}
           style={{ ...tekstKnap, alignSelf: 'flex-start', ...(smal ? { minHeight: 44 } : null) }}>
-          {retFejl ? 'Kunne ikke hentes. Prøv igen.' : 'Ret denne side'}
+          Ret denne side
         </button>
+      )}
+      {retFejl && (
+        <p role="status" style={{ margin: 0, fontSize: 13.5, color: T.danger }}>
+          <span>Kunne ikke hentes.</span>{' '}
+          <button type="button" onClick={() => retIgen(v.valgtUdgave)} style={{ ...tekstKnap, fontSize: 13.5, ...(smal ? { minHeight: 44 } : null) }}>Prøv igen</button>
+        </p>
       )}
       <p role="status" aria-live="polite" style={{ margin: 0, minHeight: 20, fontSize: 13, color: kopieret === 'fejl' ? T.danger : T.inkMuted }}>
         {kopieret === 'kopieret' ? 'Linket er kopieret.' : kopieret === 'fejl' ? 'Linket kunne ikke kopieres. Kopiér adressen fra browserens adresselinje.' : ''}
@@ -252,7 +257,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                 : henter && nokFlereUdgaver(model, focusId) && <span data-testid="udgave-pladsholder" aria-hidden="true" style={{ width: 190, height: 36 }} />}
             </div>
             <SlaegtskabsLinje kontekst={kontekst} meId={meId} focusId={focusId} onVisPerson={onVisPerson} venter={slaegtskabVenter} />
-            {kontekst.art !== 'skjult' && meId && !slaegtskabVenter ? beregnet('Slægtskab') : null}
+            {kontekst.art !== 'skjult' && meId && !slaegtskabVenter ? ret({ slags: 'beregnet', navn: 'Slægtskab', kilder: [], forklaring: 'Beregnet ud fra familien nedenfor.' }) : null}
             {/* Miniaturens plads holdes, fra det vides, at personen har et billede, så siden ikke hopper, når det lander
                 (R38-21). Personer uden billede (de fleste) får ingen ramme. */}
             {smal && (portrait?.url || billederPaaVej || billedFejl) ? (
@@ -303,7 +308,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
               {henter && <div><FaktaPladsholder raekker={Math.max(2, 1 + [p.foedtTekst, p.doedTekst, p.title].filter(Boolean).length)} /></div>}
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
                 <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null}
-                  renderRet={RetKnap ? (ider, navn, faktatype) => ret({ slags: 'fakta', ider, navn, faktatype }) : undefined} /></div>
+                  renderRet={RetKnap ? (ider, navn, faktatype) => ret({ slags: 'fakta', ider, navn, faktatype, raekker: detail?.faktaInput?.rows }) : undefined} /></div>
               )}
               {/* Under hentning: overskriften står fast på bred skærm (#607 pkt 3a). På telefonen ville den blive skubbet ned,
                   når fakta med noter fylder mere end anslået, så dér står kun »Henter …« (R38-21). */}
@@ -321,7 +326,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                     <NarrativRenderer tekst={v.bioText} onPickPerson={onVisPerson} linkColor={T.bordeaux} inactiveColor={T.inkMuted} />
                   </div>
                 ) : <Mangel>Ingen biografi fra denne udgave.</Mangel>}
-                {henter ? null : retAfsnit('biografi', 'biografien')}
+                {henter ? null : ret({ slags: 'biografi', chip: v.aktivChip })}
               </Sektion>
             </>
           )}
@@ -350,7 +355,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                 {v.spouses.map((sp, i) => (
                   <div key={(sp.id ?? sp.name) + i}>
                     {sp.id ? <PersonLink id={sp.id} navn={sp.name} aar={model.byId[sp.id]?.years} vielse={vielseVisning[sp.id]?.tekst} noter={[...(vielseVisning[sp.id]?.noter ?? []), ...(skiltNoter[sp.id] ?? [])]} skilt={skiltTekst(sp.id)} onVis={onVisPerson} /> : <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600 }}>{sp.name}</span>}
-                    {RetKnap ? <> {ret({ slags: 'afsnit', afsnit: 'familie', id: vielsensFamilie(sp.id ?? null), navn: `vielsen med ${sp.name}` })}</> : null}
+                    {RetKnap ? <> {ret({ slags: 'vielse', navn: `vielsen med ${sp.name}`, familier: aegteskaber.filter((a) => a.spouseId === sp.id!).map((a) => a.familyId), valgt: vielseVisning[sp.id!]?.familyId, kilder: parKilder, udgaver: model.udgaver ?? [] })}</> : null}
                   </div>
                 ))}
               </dd>
@@ -407,7 +412,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       <li key={i} style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 20px', padding: '9px 0', borderTop: `1px solid ${T.line}` }}>
                         <span style={{ flex: 'none', width: smal ? 92 : 140, fontFamily: T.mono, fontSize: 12, lineHeight: '22px', color: T.inkMuted }}>{o.period || '—'}</span>
                         <span style={{ flex: '1 1 240px', minWidth: 0, color: T.ink }}>{o.label ?? <PaaVej foerste={i === 0} />}</span>
-                        {o.label ? ret({ slags: 'relation', ider: o.relationIds ?? [], navn: o.label }) : null}
+                        {o.label ? ret({ slags: 'relation', ider: o.relationIds ?? [], navn: [o.label, o.period].filter(Boolean).join(', ') }) : null}
                       </li>
                     ))}
                     {embeder.length > FOERSTE_EMBEDER && (
@@ -457,7 +462,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                   ) : geoFejl ? <KortFejl onProevIgen={onProevGeoIgen} />
                     : geoKlar ? <Mangel>Stederne kan ikke vises på et kort.</Mangel> : <MapFallback />}
                 </NaarNaer>
-                {retAfsnit('livsrejse', 'livsrejsen')}
+                {ret({ slags: 'afsnit', afsnit: 'livsrejse', id: focusId, navn: 'livsrejsen' })}
               </Sektion>
 
               <Sektion titel="Billeder og dokumenter" vis={!henter && v.gallery.length > 0}>
@@ -471,7 +476,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                       </li>
                     ))}
                   </ul>
-                  {retAfsnit('billeder', 'billederne')}
+                  {billeder('billederne')}
               </Sektion>
             </>
           )}
@@ -510,7 +515,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
               {henter || billederPaaVej ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : billedFejl ? 'Billederne kunne ikke hentes.' : 'Intet portræt i Aarbogen.'}
             </figcaption>
           </figure>}
-          {!smal && portrait && !v.gallery.length ? retAfsnit('billeder', 'portrættet') : null}
+          {portrait && !v.gallery.length ? billeder('portrættet') : null}
 
           {slaegt && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, padding: 20 }}>

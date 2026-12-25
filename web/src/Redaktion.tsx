@@ -80,6 +80,7 @@ import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
 import { laesRetMaal, tilbageSti } from './data/retAdresse';
+import { glemRet } from './components/ret/useRetTil';
 import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
 import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
@@ -2220,7 +2221,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     forladSikkert(gaa, erValgt(post.entity, post.id) ? 'ocr' : undefined);
   };
 
-  const doLogout = () => forladSikkert(() => { signOut().catch(() => {}); onLogout(); });
+  const doLogout = () => forladSikkert(() => { glemRet(); signOut().catch(() => {}); onLogout(); });
 
   // Kvalitetsark-tilstand er kun reelt aktiv når rollen faktisk er redaktion — falder tilbage
   // til den almindelige liste/editor hvis session udløber eller entiteten skiftes væk, uden at

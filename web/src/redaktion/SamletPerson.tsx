@@ -143,6 +143,20 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const [besked, setBesked] = useState<{ tekst: string; gammel: string | null } | null>(null); // hvorfor intet blev åbnet
   const valgliste = useRef<HTMLDivElement>(null);
   useEffect(() => { if (vaelg) valgliste.current?.focus(); }, [vaelg]);
+  // Beskeden om, hvorfor intet blev åbnet, får fokus; lukkes den (eller valglisten), går fokus til linjen eller overskriften.
+  const beskedBoks = useRef<HTMLDivElement>(null);
+  const rullet = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!besked) return;
+    beskedBoks.current?.focus();
+    beskedBoks.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [besked]);
+  const tilbageTilLinjen = () => {
+    const maal = [udloeser.current, rullet.current].find((x) => x?.isConnected) ?? side.current?.querySelector('h1');
+    if (!maal) return;
+    if (maal.tagName !== 'BUTTON') maal.tabIndex = -1;
+    maal.focus();
+  };
   const fjernRetIder = () => {
     const uden = udenRetIder(id, window.location.search);
     if (uden) navigate(uden, { replace: true, forbiVagt: true });
@@ -190,6 +204,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     setRulTil(null);
     const linje = [...(side.current?.querySelectorAll<HTMLElement>('[data-linje]') ?? [])].find((l) => l.dataset.linje === rulTil);
     linje?.scrollIntoView?.({ block: 'center' });
+    rullet.current = linje ?? null;
     udloeser.current = linje?.querySelector<HTMLElement>('[data-ret]') ?? null;
     senestRettet.current = udloeser.current?.dataset.ret ?? null;
   }, [rulTil]);
@@ -351,21 +366,21 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
             »Ret: {lukketMed.navn}« blev lukket, fordi {lukketMed.grund}.
             {lukketMed.tekst.map((t, i) => <div key={i} style={{ marginTop: 4, color: T.ink, userSelect: 'text' }}>{t}</div>)}
           </div>
-          <button type="button" onClick={() => setLukketMed(null)} style={KNAP}>Luk besked</button>
+          <button type="button" onClick={() => { setLukketMed(null); tilbageTilLinjen(); }} style={KNAP}>Luk besked</button>
         </div>
       )}
       {besked && (
-        <div role="alert" style={ADVARSEL}>
+        <div ref={beskedBoks} tabIndex={-1} role="alert" style={ADVARSEL}>
           <span style={{ flex: '1 1 260px' }}>{besked.tekst}</span>
           {besked.gammel && <GammelLink id={besked.gammel} onGammel={onGammel} />}
-          <button type="button" onClick={() => { setBesked(null); fjernRetIder(); }} style={KNAP}>Luk besked</button>
+          <button type="button" onClick={() => { setBesked(null); fjernRetIder(); tilbageTilLinjen(); }} style={KNAP}>Luk besked</button>
         </div>
       )}
       {vaelg && (
         <div ref={valgliste} tabIndex={-1} role="group" aria-label="Vælg linjen" style={{ ...ADVARSEL, borderColor: T.lineStrong, color: T.ink }}>
           <span style={{ flexBasis: '100%' }}>Hvilken linje vil du rette?</span>
           {vaelg.map((k) => <button key={k.linje} type="button" onClick={() => kontrakt.forladSikkert(() => aabnKandidat(k))} style={KNAP}>{k.tekst}</button>)}
-          <button type="button" onClick={() => { setVaelg(null); fjernRetIder(); }} style={{ ...KNAP, borderColor: 'transparent' }}>Luk</button>
+          <button type="button" onClick={() => { setVaelg(null); fjernRetIder(); tilbageTilLinjen(); }} style={{ ...KNAP, borderColor: 'transparent' }}>Luk</button>
         </div>
       )}
       {model.ufuldstaendig && <Besked tekst="Nogle af slægtens data kunne ikke hentes, så udgaver kan mangle på siden." onIgen={onProevIgen} />}

@@ -6,11 +6,13 @@ const NOEGLE = 'daa.ret-til';
 // Fanens lager kan være slået fra; så huskes valget kun, til siden forlades.
 const lager = <T,>(f: (s: Storage) => T): T | null => { try { return f(window.sessionStorage); } catch { return null; } };
 
+export const glemRet = (): void => { lager((s) => s.removeItem(NOEGLE)); };
+
 /** Et logout i fanen slår kontakten fra, også når personsiden ikke vises. */
 export function useGlemRetVedLogud(erRedaktoer: boolean, efter?: () => void): void {
   const foer = useRef(erRedaktoer);
   useEffect(() => {
-    if (foer.current && !erRedaktoer) { lager((s) => s.removeItem(NOEGLE)); efter?.(); }
+    if (foer.current && !erRedaktoer) { glemRet(); efter?.(); }
     foer.current = erRedaktoer;
   });
 }
@@ -29,11 +31,15 @@ type Lag = typeof import('./RetLag');
 /** Browseren henter ikke en fejlet fil igen (som i Side.tsx), så »Prøv igen« genindlæser siden. */
 export const sideHandling = { genindlaes: () => window.location.reload() };
 /** Knapperne hentes først, når kontakten er slået til. Fejler det (fx efter en ny udgivelse), står siden stadig. */
-export function useRetLag(til: boolean): { RetKnap: Lag['default'] | null; fejl: boolean; proevIgen: () => void } {
+export function useRetLag(til: boolean): { RetKnap: Lag['default'] | null; fejl: boolean; proevIgen: (udgave: string | null) => void } {
   const [knap, setKnap] = useState<{ Knap: ComponentType<Parameters<Lag['default']>[0]> } | null>(null);
   const [fejl, setFejl] = useState(false);
   useEffect(() => {
     if (til && !knap) import('./RetLag').then((m) => setKnap({ Knap: m.default }), () => setFejl(true));
   }, [til, knap]);
-  return { RetKnap: til && knap ? (knap.Knap as Lag['default']) : null, fejl: til && fejl, proevIgen: () => sideHandling.genindlaes() };
+  return { RetKnap: til && knap ? (knap.Knap as Lag['default']) : null, fejl: til && fejl, proevIgen: (udgave) => {
+    // Genindlæsningen må ikke skifte udgave under redaktøren.
+    if (udgave) window.history.replaceState(window.history.state, '', `${window.location.pathname}?udgave=${encodeURIComponent(udgave)}`);
+    sideHandling.genindlaes();
+  } };
 }

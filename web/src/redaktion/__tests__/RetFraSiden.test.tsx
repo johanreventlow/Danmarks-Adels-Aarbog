@@ -156,8 +156,11 @@ describe('landingen', () => {
     expect((await screen.findByText(AENDRET)).closest('[role="alert"]')).toBeTruthy();
     expect(valgtUdgave()).toBe('DAA 1939');
     expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText(AENDRET).closest('[role="alert"]'));
+    expect(rullet).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Luk besked' }));
     expect(screen.queryByText(AENDRET)).toBeNull();
+    expect(document.activeElement?.tagName).toBe('H1');
   });
   const forklaring = async () => within((await screen.findByRole('button', { name: 'Luk besked' })).closest<HTMLElement>('[role="alert"]')!);
   test.each<[string, string, () => void, string, boolean]>([
@@ -175,8 +178,10 @@ describe('landingen', () => {
     expect(rullet).toHaveBeenCalled();
     expect(dialog()).toBeNull();
     expect(screen.queryByText(AENDRET)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText(grund).closest('[role="alert"]'));
     fireEvent.click(besked.getByRole('button', { name: 'Luk besked' }));
     expect(screen.queryByText(grund)).toBeNull();
+    expect(document.activeElement).not.toBe(document.body); // linjen, eller sidens overskrift
     expect(adresse()).toBe(`/redaktion/person/${NY}/samlet`);
   });
   const laast = [tekst(NY, 'fødsel', '1702', 900501), tekst(NY, 'død', '1747', 900503, { conclusion_status: 'omstridt' })];
@@ -196,6 +201,7 @@ describe('landingen', () => {
     await vis();
     fireEvent.click(within(await screen.findByRole('group', { name: 'Vælg linjen' })).getByRole('button', { name: 'Luk' }));
     expect(screen.queryByRole('group', { name: 'Vælg linjen' })).toBeNull();
+    expect(document.activeElement?.tagName).toBe('H1');
     expect(adresse()).toBe(`/redaktion/person/${NY}/samlet?udgave=8`);
   });
   test('»Luk besked« ved en ændret linje fjerner id’erne', async () => {
