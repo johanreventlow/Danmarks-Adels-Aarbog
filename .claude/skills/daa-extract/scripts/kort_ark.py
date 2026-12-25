@@ -196,9 +196,10 @@ class _Bygger:
             return f"{self.navn(self.persona[rk]) or 'uden navn'} (post {_rk_vis(rk)})"
         vielser, ud = {v["noegle"]: v["poster"] for v in self.u["noegler"]["vielser"]}, []
         for e in self.k["erklaeringer"]:
-            if e["praedikat"] == "vielse_konfidens":
+            if e["praedikat"] in ("vielse_konfidens", "aegteskab"):
                 _krav(e["record_key"] in vielser, "ARK_ERKLAERING_UKENDT", "en erklæring peger på en vielse, der ikke er i importen")
-                hvad = f"Et ægteskab hos {' og '.join(post(rk) for rk in vielser[e['record_key']])} vises som »{e['valg']}«"
+                hvad = f"Et ægteskab hos {' og '.join(post(rk) for rk in vielser[e['record_key']])} " + (
+                    f"vises som »{e['valg']}«" if e["praedikat"] == "vielse_konfidens" else "laves ikke af importen, og ægtefællen oprettes ikke")
             else:
                 m = bim.SAMME_PERSON_VALG_RE.fullmatch(e["valg"])
                 hvad = f"{post(e['record_key'])} er samme person som " + (post(m.group("post")) if m.group("post") else f"nr. {m.group('person')} i databasen")
@@ -980,7 +981,8 @@ def ark_html(ark: dict) -> str:
     return SKABELON.read_text(encoding="utf-8").replace("__DATA__", data)
 
 
-ERKLAERING_PRAEDIKATER = ("samme_person", "vielse_konfidens")
+#: Et `aegteskab` kan kun erklæres uden ægtefælle (vielser_uden_navn.py): et »familie« er et svar på ægtefællens kort.
+ERKLAERING_PRAEDIKATER = ("samme_person", "vielse_konfidens", "aegteskab")
 
 
 def laes_erklaeringer(sti: "Path | None", valg: dict) -> list:
@@ -993,6 +995,7 @@ def laes_erklaeringer(sti: "Path | None", valg: dict) -> list:
     _krav(isinstance(e, list) and e and all(isinstance(x, dict) and set(x) == {"praedikat", "record_key", "valg", "begrundelse"} and x["praedikat"] in ERKLAERING_PRAEDIKATER
                                              and all(isinstance(v, str) and v.strip() for v in x.values()) for x in e), "ARK_ERKLAERINGER_UGYLDIGE", "filen har en anden form")
     _krav(len({(x["praedikat"], x["record_key"]) for x in e}) == len(e), "ARK_ERKLAERINGER_UGYLDIGE", "to erklæringer gælder det samme")
+    _krav(all(x["praedikat"] != "aegteskab" or x["valg"] != "familie" for x in e), "ARK_ERKLAERINGER_UGYLDIGE", "et ægteskab kan kun erklæres uden ægtefælle")
     for x in e:
         try:
             ric.disposition_element(x["praedikat"], x["record_key"], x["valg"], x["begrundelse"])

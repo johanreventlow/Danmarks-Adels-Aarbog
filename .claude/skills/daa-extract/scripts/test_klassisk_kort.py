@@ -505,7 +505,7 @@ def test_filen_med_erklaeringer(tmp_path):
     with pytest.raises(ka.ArkFejl, match="ældre udgaves regler"):
         ka.laes_erklaeringer(f, {})
     for ugyldig in ([_erklaer("II-8", "post:II-8")], [_erklaer("II-8", "I-3")], [_erklaer("II-8", "post:I-3", " ")], [_erklaer("II-8", "ikke_oprettet", praedikat="hovedpost")],
-                    [_erklaer("II-8", "post:I-3"), _erklaer("II-8", "post:I-1")], [], {}):
+                    [_erklaer("II-8", "post:I-3"), _erklaer("II-8", "post:I-1")], [_erklaer(VIELSE, "familie", praedikat="aegteskab")], [], {}):
         f.write_text(json.dumps(ugyldig), encoding="utf-8")
         with pytest.raises(ka.ArkFejl, match="ARK_ERKLAERINGER_UGYLDIGE"):
             ka.laes_erklaeringer(f, VALG)
