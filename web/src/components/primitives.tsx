@@ -5,6 +5,7 @@
 import { T } from '../theme';
 import { KlikbarFlade } from '../Link';
 import { initials } from '../data/format';
+import { SLAEGTER } from '../data/nav';
 import { mediaCaption, type MediaItem } from '../data/media';
 import { SignedImg } from './SignedImg';
 
@@ -15,11 +16,11 @@ export const H1 = ({ children }: { children: React.ReactNode }) => (
   <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 30, fontWeight: 600, lineHeight: 1 }}>{children}</h1>
 );
 // Fælles visnings-overskrift: kicker + titel + bordeaux-streg. mb='6px' når der følger en
-// undertekst, '18px' når overskriften står alene.
-export const ViewHeader = ({ title, mb = '6px' }: { title: string; mb?: string }) => (
+// undertekst, '18px' når overskriften står alene. slaegt: null = siden hører ikke til én slægt.
+export const ViewHeader = ({ title, mb = '6px', slaegt = SLAEGTER[0].navn }: { title: string; mb?: string; slaegt?: string | null }) => (
   // Ét element: som fragment blev delene spredt ud over rækken, overskriften stod i (R38-18).
   <div>
-    <Kicker>Slægten Reventlow</Kicker>
+    {slaegt && <Kicker>Slægten {slaegt}</Kicker>}
     <H1>{title}</H1>
     <div style={{ width: 42, height: 1.5, background: T.bordeaux, margin: `11px 0 ${mb}` }} />
   </div>

@@ -6,7 +6,6 @@ import {
   type EvidensSvar, type PublicCoordinateRow,
 } from '@daa/core';
 import type { Sb } from './forside/kilder';
-import { hentKredsGeo } from './kredsGeo';
 import type { TidligtSvar } from './tidligKreds';
 import { bygModel, type ModelMedlemRaekke, type ModelPersonRaekke, type ModelRaekker } from './bygModel';
 import type { AppModel, FamilieModel, RawLineageContext, RawLineageScheme, RawLineageSchemeEntry, RawLineageSchemeEntryLineage, RawSource } from './types';
@@ -70,7 +69,7 @@ export function bygKreds(sb: Sb, svar: KredsRaekker): KredsModel | null {
   const { persons: _alle, ...familie } = bygget.model;
   const id = String(svar.person_id);
   const fokusId = familie.canonicalIdById?.[id] ?? id;
-  return { ...familie, fokusId, loadGeo: () => hentKredsGeo(sb, bygget, fokusId) };
+  return { ...familie, fokusId, loadGeo: async () => (await import('./kredsGeo')).hentKredsGeo(sb, bygget, fokusId) };
 }
 
 const grundFor = (fejl: unknown): KredsGrund =>

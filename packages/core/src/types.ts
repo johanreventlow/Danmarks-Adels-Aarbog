@@ -222,6 +222,10 @@ export type Model = {
   // Slægtsrodens navn (»Reventlow«). Valgfrit: mobilen sætter det (web bruger SlaegtRef.navn); bruges til at fjerne et
   // slægtsnavn, der allerede står i fornavnene, fra bogens formelle navneform.
   slaegtsnavn?: string | null;
+  // Slægtens id → navnet på dens rod, når registret rummer flere slægter (slaegtsregister.ts). Kun web.
+  slaegtsnavne?: Record<string, string>;
+  // Slægter (id) med en præsensliste. Kun web.
+  presensSlaegter?: string[];
   // "Kilde i Aarbogen"-referencer pr. person (§ + trykt værk + "Linje X, nr. N"). Valgfrit.
   sourcesBy?: Record<string, SourceRef[]>;
   // samme_som-collapse: ethvert medlems-id → kanonisk id. Bor på modellen (én kilde), så
@@ -335,6 +339,8 @@ export type Lineage = {
   navn: Record<string, string>;
   // Udgavenøgle → kanonisk nøgle (list[].linje). Valgfri: uden den er byPersons nøgler selv listens nøgler.
   kanonisk?: Record<string, string>;
+  // Registrets linjerækker (rækker med kode) og deres navne; afgør, om en linje kun er slægten selv (slaegtsregister.ts).
+  raekker?: { id: string; slaegtId: string; navne: string[] }[];
 };
 
 // Delte reference-typer (bruges af Model.sourcesBy/Lineage — og af appernes Aux).
@@ -347,12 +353,17 @@ export type SourceRef = {
   kort?: string;
   // Linjens navn uden romertal, til personsidens etiket (bogensNummer 'fuld').
   linjeNavn?: string;
+  // Den linje, henvisningen gælder, og henvisningen uden linje (»nr. 4«), hvis linjen kun er slægten selv.
+  lineageId?: string;
+  udenLinje?: string;
   personId?: string;
   sourceId?: string;
   aar?: number | null;
   slaegtled?: number | null;
 };
-export type LinjeEntry = { linje: string; count: number; headId: string | null; navn: string | null };
+// kunSlaegten: linjen er slægtens eneste og hedder som slægten, så linjelisterne viser den ikke. Personerne i den er stadig født i
+// slægten, og dens stamfader er stadig stamtræets start. Sat af medSynligeSlaegter.
+export type LinjeEntry = { linje: string; count: number; headId: string | null; navn: string | null; kunSlaegten?: boolean };
 
 export type RawSource = {
   id: number | string;

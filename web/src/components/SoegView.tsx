@@ -5,7 +5,11 @@ import { useDeferredValue, useMemo, useState, type CSSProperties, type ReactNode
 import { T } from '../theme';
 import { Link } from '../Link';
 import { navigate } from '../router';
-import { estatePath, personPath, SLAEGTER } from '../data/nav';
+import { linjerPrSlaegt } from '@daa/core';
+import { estatePath, personPath } from '../data/nav';
+import { slaegtOgLinje } from '../data/slaegter';
+import { useSlaegter } from '../data/useSlaegter';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { initials } from '../data/format';
 import {
   byggStaveordbog, ingenTitel, LEVENDE_SKJULT_TEKST, soeg, soegSti, stavemaader, type Maerke, type SoegFiltre, type SoegType,
@@ -44,6 +48,8 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
   onFiltre: (sti: string) => void; // navigér (replace) til den nye søgeadresse
 }) {
   const smal = useSmalSkaerm();
+  const { slaegter } = useSlaegter();
+  const flere = slaegter.length > 1;
   const saet = (x: Partial<SoegFiltre>) => onFiltre(soegSti({ ...f, ...x }));
   // Besiddelserne hentes først her (#622). Fundne personer vises straks, og besiddelserne kommer til under dem; men før de er
   // landet, ville »Ingen resultater« og »(0)« være forkerte svar.
@@ -83,9 +89,20 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
 
   const visPersoner = f.type !== 'besiddelser';
   const visGodser = f.type !== 'personer' && !!res?.godser.length;
-  const personer = res?.personer ?? [];
+  const personer = (res?.personer ?? []).map((p) => (flere ? { ...p, linje: slaegtOgLinje(model, p.id, p.linje, slaegter) } : p));
   const godser = res?.godser ?? [];
   const aktive = [f.linje, f.fra, f.til, f.bm || null, f.type !== 'alt' || null].filter((x) => x != null).length;
+
+  const linjeChip = (l: { linje: string | null; navn: string }) => {
+    // En ældre udgavenøgle i adressen (delt link fra før slutreview I-1) markerer sin kanoniske chip.
+    const on = (f.linje == null ? null : kanoniskLinje(model?.lineage, f.linje)) === l.linje;
+    return (
+      <button key={l.linje ?? 'alle'} type="button" aria-pressed={on} onClick={() => saet({ linje: l.linje })}
+        style={{ fontFamily: T.sans, fontSize: 12.5, lineHeight: '16px', fontWeight: 600, padding: '5px 11px', borderRadius: 18, border: `1px solid ${on ? T.bordeaux : T.lineStrong}`, background: on ? T.bordeaux : T.surfaceRaised, color: on ? T.onBordeaux : T.inkSecondary, cursor: 'pointer' }}>
+        {l.navn}
+      </button>
+    );
+  };
 
   const afgraens = (
     <aside aria-label="Afgræns" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -97,22 +114,30 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
           </label>
         ))}
       </fieldset>
-      {linjer.length > 0 && (
+      {(linjer.length > 0 || flere) && (
         <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <legend style={{ ...etiket, marginBottom: 8 }}>Slægt og linje</legend>
-          <span style={{ fontSize: 14 }}>{SLAEGTER.map((sl) => sl.navn).join(', ')}</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {[{ linje: null as string | null, navn: 'Hele slægten' }, ...linjer.map((l) => ({ linje: l.linje as string | null, navn: l.navn ?? 'Linje uden navn' }))].map((l) => {
-              // En ældre udgavenøgle i adressen (delt link fra før slutreview I-1) markerer sin kanoniske chip.
-              const on = (f.linje == null ? null : kanoniskLinje(model?.lineage, f.linje)) === l.linje;
-              return (
-                <button key={l.linje ?? 'alle'} type="button" aria-pressed={on} onClick={() => saet({ linje: l.linje })}
-                  style={{ fontFamily: T.sans, fontSize: 12.5, lineHeight: '16px', fontWeight: 600, padding: '5px 11px', borderRadius: 18, border: `1px solid ${on ? T.bordeaux : T.lineStrong}`, background: on ? T.bordeaux : T.surfaceRaised, color: on ? T.onBordeaux : T.inkSecondary, cursor: 'pointer' }}>
-                  {l.navn}
-                </button>
-              );
-            })}
-          </div>
+          {flere ? (
+            <>
+              <div>{linjeChip({ linje: null, navn: 'Alle slægter' })}</div>
+              {slaegter.map((s) => {
+                const egne = linjerPrSlaegt([s], linjer)[0]?.linjer ?? [];
+                return (
+                  <div key={s.slug} role="group" aria-label={s.navn} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <span style={{ fontSize: 14, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>{s.navn}{s.ikkeUdgivet && <IkkeUdgivet />}</span>
+                    {egne.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{egne.map((l) => linjeChip({ linje: l.linje, navn: l.navn ?? 'Linje uden navn' }))}</div>}
+                  </div>
+                );
+              })}
+            </>
+          ) : (
+            <>
+              <span style={{ fontSize: 14 }}>{slaegter[0].navn}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {[{ linje: null as string | null, navn: 'Hele slægten' }, ...linjer.map((l) => ({ linje: l.linje as string | null, navn: l.navn ?? 'Linje uden navn' }))].map(linjeChip)}
+              </div>
+            </>
+          )}
         </fieldset>
       )}
       <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>

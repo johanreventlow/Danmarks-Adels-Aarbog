@@ -61,7 +61,7 @@ function opretPersonDatoArgs(args: Record<string, unknown>, felt: 'foedt' | 'doe
 export type Change = {
   art: 'fakta' | 'narrativ' | 'relation' | 'gods' | 'hverv'
      | 'redigerOplysning' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'sletPerson'
-     | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'tilfoejRelation' | 'tilfoejEjerforhold'
+     | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'tilfoejRelation' | 'tilfoejEjerforhold' | 'tilfoejEmbede'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
      | 'setFamilieOrdinal' | 'flytBarn'
      | 'sammeSom' | 'fjernSammeSom' // redaktionel identitets-sammenkædning (samme_som)
@@ -328,6 +328,17 @@ export function buildRpcCall(c: Change): RpcCall | null {
     return { fn: 'red_tilfoej_ejerforhold', args: { p_person_id: person, p_estate_id: gods, p_rolle: rolle,
       p_periode_raw: periode || null, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
   }
+  if (c.art === 'tilfoejEmbede') {
+    // #552: et nyt hverv med kilde og bogens ord (red_tilfoej_embede). Spejler web.
+    const p = c.payload || {};
+    const person = parsePostgresBigintId(c.subjektId);
+    const organisation = parsePostgresBigintId(p.organisationId);
+    const kilde = parsePostgresBigintId(p.sourceId);
+    const [rolle, periode, side, citat] = [p.rolle, p.periodeRaw, p.sideTrykt, p.citat].map((v) => (typeof v === 'string' ? v.trim() : ''));
+    if (person == null || organisation == null || kilde == null || !rolle || !citat) return null;
+    return { fn: 'red_tilfoej_embede', args: { p_person_id: person, p_organisation_id: organisation, p_rolle: rolle,
+      p_periode_raw: periode || null, p_naevnt_som: p.naevntSom === true, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
+  }
   if (c.art === 'sletRelation') {
     const rid = parsePostgresBigintId(c.relationId);
     if (rid == null) return null;
@@ -563,6 +574,16 @@ export function describeCall(call: RpcCall): string {
   return `rpc ${call.fn}\n${JSON.stringify(call.args, null, 2)}`;
 }
 
+// Et skrivekald uden svar må ikke låse forhåndsvisningen. Et senere svar ignoreres. Fristen er over databasens egen
+// grænse på 2 minutter, så et svar fra databasen når frem, før vi opgiver. En upload får mere tid.
+export const SKRIVE_GRAENSE_MS = 130_000;
+export const UPLOAD_GRAENSE_MS = 180_000;
+export function medTidsgraense<T>(kald: PromiseLike<T>, graenseMs: number = SKRIVE_GRAENSE_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const graense = new Promise<never>((_, afvis) => { timer = setTimeout(() => afvis(new Error(INTET_SVAR)), graenseMs); });
+  return Promise.race([Promise.resolve(kald), graense]).finally(() => clearTimeout(timer));
+}
+
 // dry-run: returnér det planlagte kald (UI viser fn+args). live: udfør via supabase.rpc.
 // uploadMedia er særligt: bytes skal lande i Storage FØR RPC'en (Postgres-txn og Storage-upload
 // kan ikke dele transaktion, jf. planens to-fase-upload). Sker KUN i LIVE — dry-run rører hverken
@@ -581,10 +602,14 @@ export async function submitChange(
   if (!supabase) throw new Error('Supabase ikke konfigureret');
   const client = supabase; // narrowing overlever ikke ind i closures nedenfor (Promise.all/map)
   let upload: ((localUri: string, storagePath: string, mimeType: string) => Promise<void>) | null = null;
+  const hentUpload = async () => {
+    const udfoer = deps.performUpload ?? (await import('../lib/mediaUpload')).performUpload;
+    return (localUri: string, storagePath: string, mimeType: string) => medTidsgraense(udfoer(localUri, storagePath, mimeType), UPLOAD_GRAENSE_MS);
+  };
   if (c.art === 'erstatMediaFil') {
     const p = c.payload || {};
     if (!p.localUri || !p.storagePath) throw new Error('Mangler lokal fil eller sti til erstatning');
-    upload = deps.performUpload ?? (await import('../lib/mediaUpload')).performUpload;
+    upload = await hentUpload();
     await upload(String(p.localUri), String(p.storagePath), String(p.mimeType ?? 'application/octet-stream'));
     const varianter = (p.varianter ?? []) as Array<{ uri: string; storagePath: string; mimeType: string }>;
     for (const v of varianter) await upload(v.uri, v.storagePath, v.mimeType);
@@ -592,10 +617,10 @@ export async function submitChange(
   if (c.art === 'uploadMedia') {
     const p = c.payload || {};
     if (!p.localUri || !p.storagePath) throw new Error('Mangler lokal fil eller sti til upload');
-    upload = deps.performUpload ?? (await import('../lib/mediaUpload')).performUpload;
+    upload = await hentUpload();
     await upload(String(p.localUri), String(p.storagePath), String(p.mimeType ?? 'application/octet-stream'));
   }
-  const { data, error } = await client.rpc(call.fn, call.args);
+  const { data, error } = await medTidsgraense(client.rpc(call.fn, call.args));
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   if (c.art === 'uploadMedia') {
     // Billedstørrelser Slice B2: thumb+medium er selvstændige størrelsestrin (§ media_variant),
@@ -606,13 +631,13 @@ export async function submitChange(
     }>;
     await Promise.all(varianter.map(async (v) => {
       await upload!(v.uri, v.storagePath, v.mimeType);
-      const { error: variantError } = await client.rpc('red_registrer_media_variant', {
+      const { error: variantError } = await medTidsgraense(client.rpc('red_registrer_media_variant', {
         p_media_id: data, p_tier: v.tier, p_storage_path: v.storagePath,
         p_mime: v.mimeType, p_byte_size: v.byteSize, p_bredde: v.bredde, p_hoejde: v.hoejde,
-      });
+      }));
       if (variantError) throw new Error(variantError.message);
     }));
-    const { error: bekraeftError } = await client.rpc('red_bekraeft_media_upload', { p_media_id: data });
+    const { error: bekraeftError } = await medTidsgraense(client.rpc('red_bekraeft_media_upload', { p_media_id: data }));
     if (bekraeftError) throw new Error(bekraeftError.message);
   }
   return { dryRun: false as const, call, result: data };
@@ -637,8 +662,26 @@ const STED_FEJL: Record<string, string> = {
   PLACE_FOR_MANGE_FAKTA: 'For mange oplysninger ad gangen.',
 };
 
+// Tabt forbindelse. Enhedens fetch er Expos, der kaster »fetch failed: …«; de to andre er RN's og browserens.
+const NETFEJL = /fetch failed|Network request failed|Failed to fetch/;
+// Spejler webs UAFKLARET: svaret udeblev, så vi ved ikke, om skrivningen nåede frem.
+const INTET_SVAR = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Luk, vent et øjeblik, og se efter på siden, før du prøver igen.';
+
+// Udfaldet er ukendt: fristen udløb, eller forbindelsen gik tabt. Modsat en afvisning, som er et svar.
+export function erUafklaret(raa: string): boolean {
+  return raa === INTET_SVAR || NETFEJL.test(raa);
+}
+
+// Læsning og login: intet at gemme. oversaetFejl er skrivningens (den forsigtige, hvis en ny kalder vælger forkert).
+export function oversaetLaeseFejl(message: string): string {
+  return NETFEJL.test(message) ? 'Ingen forbindelse. Prøv igen.' : oversaetFejl(message);
+}
+
 // PostgREST/Postgres-fejl → dansk UI-tekst (spec §9). Fald tilbage til rå besked.
 export function oversaetFejl(message: string): string {
+  if (NETFEJL.test(message)) return INTET_SVAR;
+  // Biografien gemmes mod den tilstand, den blev hentet i; et tidligere gem uden svar kan have ændret den.
+  if (message.includes('NARRATIVE_RECORD_STATE_STALE')) return 'Teksten er ændret, siden du hentede den, måske af dit eget gem. Luk, og se efter, før du gemmer igen.';
   // Review 37 R37C2-1 (spejler web): red_fortryd_change_set afviser et sæt, der selv er en fortrydelse.
   if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
   // #783: en tekst i sættet er fjernet fra ændringsloggen før en fuld sletning.
