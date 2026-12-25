@@ -38,12 +38,15 @@ function vaabenForSlug(
       return { id, media, maerke: media.maerke, uri: signeret?.uri ?? '', thumbUri: signeret?.thumbUri ?? '' };
     }),
   ]));
+  const slaegtId = aux?.slaegtIdBySlug[slug] ?? null;
+  const linjer = aux?.vaabenLinjer ?? [];
   const oversigt = vaabenOversigt({
     vaaben: aux?.vaaben ?? [],
     koblinger: aux?.vaabenKoblinger ?? [],
     medierPrVaaben,
-    linjer: aux?.vaabenLinjer ?? [],
-    slaegtId: aux?.slaegtIdBySlug[slug] ?? null,
+    // Uden slægtslisten kan flere slægters linjer ikke skelnes: vis ingen frem for en anden slægts.
+    linjer: slaegtId === null && new Set(linjer.map((l) => l.slaegtId)).size > 1 ? [] : linjer,
+    slaegtId,
     brugbar,
     medOevrige: slug === STANDARD_SLAEGT, // våben uden kobling hører ikke til en bestemt slægt
   });

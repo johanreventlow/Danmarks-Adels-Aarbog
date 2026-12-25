@@ -1,7 +1,7 @@
 // »Start fra« i stamtræet (plan 2026-11-29-stamtrae-fokus, Task 3): genveje over søgningen, mens feltet er tomt.
 import { fireEvent, render } from '@testing-library/react-native';
 
-const mockState = { model: { persons: [{ id: '1', name: 'Anna Testesen', years: '' }, { id: '2', name: 'Bent Prøvesen', years: '' }] } };
+const mockState = { slaegter: [], model: { persons: [{ id: '1', name: 'Anna Testesen', years: '' }, { id: '2', name: 'Bent Prøvesen', years: '' }] } };
 jest.mock('../../store/useStore', () => ({ useStore: (sel: (s: typeof mockState) => unknown) => sel(mockState) }));
 
 import { PersonPicker } from '../PersonPicker';
