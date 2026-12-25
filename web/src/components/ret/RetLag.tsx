@@ -1,8 +1,8 @@
 // »Ret« på læsernes personside (#552, spec 2026-12-23 §6.2). Kun for redaktionen: filen hentes først, når kontakten slås til.
 // Valget af, hvilken post eller familie en knap fører til, bor her, så gæster ikke henter det.
 import { useId, useState, type CSSProperties } from 'react';
-import { leveaarForGruppe, samlingsRaekkefoelge, vaelgTitelKilde,
-  byggStatuslinje, faktaTypeNavn, udgaveForKilder, type FamilieModel, type KunIUdgave, type ParKilder, type PublicPersonFactRow,
+import {
+  byggStatuslinje, faktaTypeNavn, leveaarForGruppe, samlingsRaekkefoelge, udgaveForKilder, vaelgTitelKilde, type FamilieModel, type ParKilder, type PublicPersonFactRow,
   type Udgave, type UdgaveChip, type UdgaveFaktaLinje,
 } from '@daa/core';
 import { Link } from '../../Link';

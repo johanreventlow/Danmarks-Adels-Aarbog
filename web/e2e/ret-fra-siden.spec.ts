@@ -170,9 +170,11 @@ test('oevetilstand_holder_paa_turen_til_laesersiden', async ({ page }) => {
   await page.getByRole('link', { name: 'Ret Død', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Øvetilstand' })).toBeVisible();
   const panel = page.getByRole('dialog', { name: 'Ret: Død' });
+  await panel.getByRole('radio', { name: 'Jeg har en bedre oplysning' }).check();
   await panel.getByLabel('Oplysning', { exact: true }).fill('1782');
   await panel.getByLabel('Kilde', { exact: true }).selectOption({ label: 'DAA Eksempel 1950' });
   await panel.getByLabel('Trykt side').fill('12');
+  await panel.getByRole('radio', { name: 'Min vurdering, med henvisning til bogen' }).check();
   await panel.getByRole('button', { name: 'Gem', exact: true }).click();
   await expect(page.getByText(/Øvetilstand: ville/).first()).toBeVisible();
   expect(mock.skrivekald).toEqual([]);
