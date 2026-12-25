@@ -125,12 +125,12 @@ test('periode_uden_aar_afvises_paa_dansk', async () => {
 });
 
 test('netfejl_bevarer_felter', async () => {
-  mockRpc.mockResolvedValue({ data: null, error: { message: 'Network request failed' } });
+  mockRpc.mockResolvedValue({ data: null, error: { message: 'Error: fetch failed: The network connection was lost.' } });
   await udfyld();
   await gem();
   await skrivTilBasen();
   expect(screen.getByText(INTET_SVAR)).toBeTruthy();
-  expect(screen.queryByText(/Network request failed/)).toBeNull();
+  expect(screen.queryByText(/fetch failed/)).toBeNull();
   await annuller();
   expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
   expect(ark().getByLabelText('Bogens ordlyd for hvervet').props.value).toBe('Formand for rådet 1900-1910.');
@@ -144,7 +144,7 @@ test('netfejl_bevarer_felter', async () => {
 test('netfejl_bevarer_felter: kaster onGem, står fejlen i arket, og felterne består', async () => {
   await render(<HvervSheet organisation={{ id: '900002', navn: 'Eksempelrådet' }}
     kilder={[{ id: '900003', titel: 'Eksempelbogen', udgave: '' }]} onClose={() => undefined}
-    onGem={() => Promise.reject(new Error('Network request failed'))} />);
+    onGem={() => Promise.reject(new Error('fetch failed: The network connection was lost.'))} />);
   await skriv('Rolle', 'formand');
   await skriv('Bogens ordlyd', 'Formand for rådet.');
   await fireEvent.press(ark().getByText('Eksempelbogen'));
@@ -214,7 +214,7 @@ test('sent_svar_efter_forsoeg_paa_at_lukke: skrivningen lukker sit eget ark', as
 
 test('sent_fejlsvar_efter_forsoeg_paa_at_lukke: intet tekst tabt', async () => {
   const svar = await sendOgVent();
-  await svar({ data: null, error: { message: 'TypeError: Failed to fetch' } });
+  await svar({ data: null, error: { message: 'Error: fetch failed: The network connection was lost.' } });
   expect(screen.getByText(INTET_SVAR)).toBeTruthy();
   await annuller();
   expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
@@ -231,4 +231,22 @@ test('tom kildeliste forklares', async () => {
   await render(<PersonEditor />);
   await vaelgOrganisation();
   expect(ark().getByText('Kilderne kunne ikke hentes. Prøv igen senere.')).toBeTruthy();
+});
+
+test('intet_svar_i_60_sekunder: arket kan lukkes, og et sent svar rører intet', async () => {
+  let svar!: (v: unknown) => void;
+  mockRpc.mockReturnValue(new Promise((r) => { svar = r; }));
+  await udfyld();
+  await gem();
+  jest.useFakeTimers();
+  try {
+    await skrivTilBasen();
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(screen.getByText(INTET_SVAR)).toBeTruthy();
+    await act(async () => { svar({ data: 900004, error: null }); });
+    expect(screen.getByText(INTET_SVAR)).toBeTruthy();
+    expect(screen.queryByText(/Udført/)).toBeNull();
+    await annuller();
+    expect(ark().getByLabelText('Rolle for hvervet').props.value).toBe('formand');
+  } finally { jest.useRealTimers(); }
 });

@@ -10,7 +10,7 @@ import {
   executeMediaDedupResume, fetchExistingMediaBySha, fetchMediaLinked,
   type MediaDedupHit, type MediaDedupTarget,
 } from '../../data/mediaDedup';
-import { oversaetFejl, submitChange } from '../../data/redaktionWrite';
+import { oversaetFejl, oversaetLaeseFejl, submitChange } from '../../data/redaktionWrite';
 import { useStore } from '../../store/useStore';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import { MEDIA_SLAGS, MEDIA_SLAGS_STANDARD } from '@daa/core';
@@ -194,7 +194,7 @@ export function MediaUploadSheet({ target, onClose, onGem, onApplied }: {
                     originalFilnavn: picked.fileName, storagePath: large.storagePath, sha256,
                     varianter: [thumb, medium],
                   });
-                } catch (error) { setFejl(oversaetFejl(String((error as Error)?.message ?? error))); }
+                } catch (error) { setFejl(oversaetLaeseFejl(String((error as Error)?.message ?? error))); }
                 finally { setBusy(false); }
               }} disabled={busy}><BtnLabel color="#fff">{busy ? 'Behandler…' : 'Gem'}</BtnLabel></Pressable>
               <Pressable style={[styles.addAnnuller, busy && styles.disabled]} disabled={busy} onPress={onClose}>

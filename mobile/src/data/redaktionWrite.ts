@@ -574,6 +574,14 @@ export function describeCall(call: RpcCall): string {
   return `rpc ${call.fn}\n${JSON.stringify(call.args, null, 2)}`;
 }
 
+// Et skrivekald uden svar må ikke låse forhåndsvisningen. Et senere svar ignoreres.
+const SKRIVE_GRAENSE_MS = 60_000;
+function medTidsgraense<T>(kald: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const graense = new Promise<never>((_, afvis) => { timer = setTimeout(() => afvis(new Error(INTET_SVAR)), SKRIVE_GRAENSE_MS); });
+  return Promise.race([Promise.resolve(kald), graense]).finally(() => clearTimeout(timer));
+}
+
 // dry-run: returnér det planlagte kald (UI viser fn+args). live: udfør via supabase.rpc.
 // uploadMedia er særligt: bytes skal lande i Storage FØR RPC'en (Postgres-txn og Storage-upload
 // kan ikke dele transaktion, jf. planens to-fase-upload). Sker KUN i LIVE — dry-run rører hverken
@@ -606,7 +614,7 @@ export async function submitChange(
     upload = deps.performUpload ?? (await import('../lib/mediaUpload')).performUpload;
     await upload(String(p.localUri), String(p.storagePath), String(p.mimeType ?? 'application/octet-stream'));
   }
-  const { data, error } = await client.rpc(call.fn, call.args);
+  const { data, error } = await medTidsgraense(client.rpc(call.fn, call.args));
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   if (c.art === 'uploadMedia') {
     // Billedstørrelser Slice B2: thumb+medium er selvstændige størrelsestrin (§ media_variant),
@@ -617,13 +625,13 @@ export async function submitChange(
     }>;
     await Promise.all(varianter.map(async (v) => {
       await upload!(v.uri, v.storagePath, v.mimeType);
-      const { error: variantError } = await client.rpc('red_registrer_media_variant', {
+      const { error: variantError } = await medTidsgraense(client.rpc('red_registrer_media_variant', {
         p_media_id: data, p_tier: v.tier, p_storage_path: v.storagePath,
         p_mime: v.mimeType, p_byte_size: v.byteSize, p_bredde: v.bredde, p_hoejde: v.hoejde,
-      });
+      }));
       if (variantError) throw new Error(variantError.message);
     }));
-    const { error: bekraeftError } = await client.rpc('red_bekraeft_media_upload', { p_media_id: data });
+    const { error: bekraeftError } = await medTidsgraense(client.rpc('red_bekraeft_media_upload', { p_media_id: data }));
     if (bekraeftError) throw new Error(bekraeftError.message);
   }
   return { dryRun: false as const, call, result: data };
@@ -648,10 +656,19 @@ const STED_FEJL: Record<string, string> = {
   PLACE_FOR_MANGE_FAKTA: 'For mange oplysninger ad gangen.',
 };
 
+// Tabt forbindelse. Enhedens fetch er Expos, der kaster »fetch failed: …«; de to andre er RN's og browserens.
+const NETFEJL = /fetch failed|Network request failed|Failed to fetch/;
+// Spejler webs UAFKLARET: svaret udeblev, så vi ved ikke, om skrivningen nåede frem.
+const INTET_SVAR = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Se efter, før du prøver igen.';
+
+// Læsning og login: intet at gemme. oversaetFejl er skrivningens (den forsigtige, hvis en ny kalder vælger forkert).
+export function oversaetLaeseFejl(message: string): string {
+  return NETFEJL.test(message) ? 'Ingen forbindelse. Prøv igen.' : oversaetFejl(message);
+}
+
 // PostgREST/Postgres-fejl → dansk UI-tekst (spec §9). Fald tilbage til rå besked.
 export function oversaetFejl(message: string): string {
-  // Tabt forbindelse (spejler webs UAFKLARET): svaret udeblev, så vi ved ikke, om skrivningen nåede frem.
-  if (/Network request failed|Failed to fetch/.test(message)) return 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. Se efter, før du prøver igen.';
+  if (NETFEJL.test(message)) return INTET_SVAR;
   // Review 37 R37C2-1 (spejler web): red_fortryd_change_set afviser et sæt, der selv er en fortrydelse.
   if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
   // #783: en tekst i sættet er fjernet fra ændringsloggen før en fuld sletning.

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { sletAarsagTekst, sletKraeverSletHelt } from '@daa/core';
 import { fetchSletPreview, type SletPreview } from '../../data/redaktionRead';
-import { oversaetFejl, submitChange } from '../../data/redaktionWrite';
+import { oversaetFejl, oversaetLaeseFejl, submitChange } from '../../data/redaktionWrite';
 import { useStore } from '../../store/useStore';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import { Body, BtnLabel, Mono, Serif } from '../Typography';
@@ -34,7 +34,7 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted }: {
     setKraeverHelt(false);
     let aktiv = true;
     fetchSletPreview(personId).then((p) => { if (aktiv) setPreview(p); })
-      .catch((e) => { if (aktiv) setPreviewFejl(oversaetFejl(e instanceof Error ? e.message : String(e))); });
+      .catch((e) => { if (aktiv) setPreviewFejl(oversaetLaeseFejl(e instanceof Error ? e.message : String(e))); });
     return () => { aktiv = false; };
   }, [personId]);
 

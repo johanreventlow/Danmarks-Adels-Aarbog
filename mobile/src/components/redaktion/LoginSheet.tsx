@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { oversaetFejl } from '../../data/redaktionWrite';
+import { oversaetLaeseFejl } from '../../data/redaktionWrite';
 import { useStore } from '../../store/useStore';
 import { Border, Colors, Fonts, Radius } from '../../theme/tokens';
 import { BtnLabel, Mono, Serif } from '../Typography';
@@ -15,7 +15,7 @@ export function LoginSheet({ visible, onClose }: { visible: boolean; onClose: ()
   async function submit() {
     setBusy(true); setFejl(null);
     try { await doSignIn(email.trim(), pw); onClose(); }
-    catch (e) { setFejl(oversaetFejl(e instanceof Error ? e.message : String(e))); }
+    catch (e) { setFejl(oversaetLaeseFejl(e instanceof Error ? e.message : String(e))); }
     finally { setBusy(false); }
   }
 
