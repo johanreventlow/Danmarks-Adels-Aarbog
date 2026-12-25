@@ -138,7 +138,7 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 - [x] Facit er personer, familier, børn pr. mor, placeringer og forbindelser, skrevet i hånden.
 - [x] Specens to tjek i afsnit 7 er scripts, som prøven kører, og som falder på en bevidst fejl: navnetællingen af de udelukkede i alle tekster før
   aktivering, og RLS set som gæst og som medlem efter aktivering.
-- [ ] 7b's egen kæde er grøn på samme base, før og efter (`proev_udkast.py --fuld`).
+- [x] 7b's egen kæde er grøn på samme base, før og efter (`proev_udkast.py --fuld`: 322 tests, 0 fejl, 2026-12-25).
 
 ### Opgave 10: Prøveimport af bogen på en lokal kopi
 
