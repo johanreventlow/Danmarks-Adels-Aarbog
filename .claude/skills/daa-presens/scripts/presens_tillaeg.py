@@ -34,6 +34,15 @@ FORMAT = "daa-presens-tillaeg/1"
 
 # ---------------------------------------------------------------- kort og svar
 
+#: valg, der kommer an på, hvad vi har; et gammelt svar kan nævne et, der ikke længere er der
+_SKIFTENDE_VALG = {"MULIGT_TRAEF": ("kendt", "ny", "kun_oplysning", "ikke_oprettet"), "MULIG_DUBLET": ("ny", "kun_oplysning", "ikke_oprettet"),
+                   "NY_ADELSTITEL": ("nyt_faktum", "aendret")}
+
+
+class _Udgaaet(Exception):
+    """Svaret med dette kort-id peger på noget, der ikke længere er en mulighed; `laeg_plan` stiller kortet igen."""
+
+
 def _spoerg(r: dict, svar: dict, grund: str, noegler: list[str], valg: list[str], **mere) -> dict | None:
     """Svaret på et spørgsmål om rækken.  Uden svar bliver rækken et kort, og resultatet er None.  Kortets id er grund + nøgler,
     så det er det samme i næste runde.  »kobling« er intet svar: det skrives i `kobling.json`, og så findes kortet ikke længere."""
@@ -43,8 +52,10 @@ def _spoerg(r: dict, svar: dict, grund: str, noegler: list[str], valg: list[str]
     if s is None:
         r |= {"udfald": "kort", "grund": grund, "kort_id": kid, "kort": {"id": kid, "grund": grund, "noegler": noegler, "valg": valg} | mere}
         return None
-    if s.get("valg") not in valg or s["valg"] == "kobling":
+    if s.get("valg") not in {*valg, *_SKIFTENDE_VALG.get(grund, ())} - {"kobling"}:
         raise TillaegFejl(f"SVAR_UGYLDIGT:{kid}")
+    if s["valg"] not in valg or s["valg"] in ("kendt", "familie") and s.get("vaerdi") not in mere["mod"]:
+        raise _Udgaaet(kid)
     r["svar"].append({"id": kid} | s)
     return s
 
@@ -122,11 +133,15 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
     `id` er personens id i basis, også for den, der først kommer til nu.  `levende` er listens svar for en ny og null for alle
     andre: hos en, vi har, røres feltet ikke.  Siger listen, at en kendt er død, og ved vi det ikke, er `doedsfald` sand (N7).
     Har den ene af to poster et dødstegn og den anden ikke, er det et kort; en kendt er stadig `kendt`, for det er kun tegnet, der er uvist.
-    `loese` er dem, hvis bånd til en kendt faldt væk ved et svar om familien."""
+    `loese` er dem, hvis bånd til en kendt faldt væk ved et svar om familien.  Er en person koblet sammen med sin egen ægtefælle,
+    forælder eller søskende, er koblingen forkert, og planen stopper."""
     identitet = sammenligning["identitet"]
     alle = _personer(eksport)
     if set(alle) - set(identitet):
         raise TillaegFejl("NODE_UDEN_IDENTITET")
+    for a, b in [(x["fra"], x["til"]) for x in eksport["relationer"] if x["til"]] + [(x["barn"], x["foraelder"]) for x in baand(eksport)]:
+        if identitet[a] == identitet[b]:
+            raise TillaegFejl(f"KOBLET_MED_SIN_EGEN_FAMILIE:{a}")
     grupper: dict[int, list[str]] = {}
     for k in alle:
         grupper.setdefault(identitet[k], []).append(k)
@@ -178,12 +193,10 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
                      "doedsfald": False, "svar": []}
         if vi:
             if len(vi) > 1:
-                s = _spoerg(r, svar, "MULIGT_TRAEF", [*ks, *(p["id"] for p in vi)], ["kendt", "kobling"], mod=[p["id"] for p in vi])
+                s = _spoerg(r, svar, "MULIGT_TRAEF", [*ks, *(p["id"] for p in vi)], ["kendt"], mod=[p["id"] for p in vi])
                 if s is None:
                     continue
-                vi = [p for p in vi if p["id"] == s.get("vaerdi")]
-                if not vi:
-                    raise TillaegFejl(f"SVAR_UGYLDIGT:{r['svar'][-1]['id']}")
+                vi = [p for p in vi if p["id"] == s["vaerdi"]]
             r["doedsfald"] = not vi[0]["doed"] and er_doed(r)
             r |= {"id": vi[0]["id"], "udfald": "kendt", "basis_id": vi[0]["id"]}
             continue
@@ -263,8 +276,6 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
 
     def familie(fid: str) -> dict:
         if fid not in fam:
-            if fid not in vore_familier:
-                raise TillaegFejl(f"SVAR_UGYLDIGT:{fid}")
             fam[fid] = {"udfald": "findes", "familie_id": fid, "partnere": list(vore_familier[fid]["partnere"]), "boern": [],
                         "bevis": [], "virkning": [], "relationer": []}
         return fam[fid]
@@ -291,8 +302,6 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
             r["udfald"] = r["udfald"] or "kun_oplysning"
             return None
         if s["valg"] == "familie":
-            if s.get("vaerdi") not in hits:
-                raise TillaegFejl(f"SVAR_UGYLDIGT:{r['svar'][-1]['id']}")
             return familie(s["vaerdi"])
         fam[fid] = {"udfald": "opret", "familie_id": fid, "partnere": [a, b], "boern": [], "bevis": [], "virkning": [], "relationer": []}
         return fam[fid]
@@ -334,6 +343,8 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
     for r in personer:              # »den løse person er barn i denne familie«
         for s in r["svar"]:
             if r["udfald"] == "ny" and s["id"].startswith("UDEN_BAAND:") and s.get("vaerdi"):
+                if s["vaerdi"] not in {*vore_familier, *fam}:
+                    raise _Udgaaet(s["id"])
                 f = familie(s["vaerdi"])
                 saet_barn(f, r["id"], "barn", faderens(f["partnere"]), {"noegle": r["noegler"][0], "regel": "svar", "grundlag": ["svar"]})
 
@@ -381,8 +392,6 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
                 return None
-            if s.get("vaerdi") not in mod:
-                raise TillaegFejl(f"SVAR_UGYLDIGT:{r['svar'][-1]['id']}")
             f, regel = familie(s["vaerdi"]), "svar"
             par = f["partnere"]
         rolle, slaegt = "barn", None
@@ -758,10 +767,18 @@ def laes_noder(res: dict, eksport: dict) -> list[dict]:
 
 
 def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, svar: dict | None = None) -> dict:
-    """Planen for listen.  `svar` er de svar, der blev brugt; `overfloedige_svar` er dem, der ikke længere rammer et kort, og dem, en
-    kobling har gjort forældede (`udgaaet`).  Arket viser dem, så intet svar forsvinder stille."""
+    """Planen for listen.  `svar` er de svar, der blev brugt; `overfloedige_svar` er dem, der ikke længere rammer et kort, dem, en
+    kobling har gjort forældede (`udgaaet`), og dem, der peger på noget, der er væk.  Arket viser dem, så intet svar forsvinder stille."""
     alle_svar = svar or {}
     svar = {k: s for k, s in alle_svar.items() if not s.get("udgaaet")}
+    while True:
+        try:
+            return _planen(eksport, noder, sammenligning, basis, alle_svar, svar)
+        except _Udgaaet as e:
+            svar.pop(e.args[0])
+
+
+def _planen(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, alle_svar: dict, svar: dict) -> dict:
     loese: frozenset = frozenset()
     brugt: set[str] = set()
     while True:         # et svar om familien kan tage det eneste bånd fra en ny person; så er hun et kort (N3)

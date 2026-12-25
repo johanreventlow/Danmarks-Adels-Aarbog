@@ -288,10 +288,11 @@ def test_en_person_der_passer_paa_to_i_basis_er_et_kort():
     e, noder, s = opdeling(b, liste(post("far")))
     s["identitet"]["S#I-2"] = s["identitet"]["S#I-1"]
     k, = laeg(e, noder, s, b, {})["kort"]
-    assert (k["grund"], k["mod"]) == ("MULIGT_TRAEF", ["S#I-1", "S#I-2"])
+    assert (k["grund"], k["mod"], k["valg"]) == ("MULIGT_TRAEF", ["S#I-1", "S#I-2"], ["kendt"])     # de er koblet i forvejen
     assert af(laeg(e, noder, s, b, {k["id"]: {"valg": "kendt", "vaerdi": "S#I-2"}}), "far")["basis_id"] == "S#I-2"
-    with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
-        laeg(e, noder, s, b, {k["id"]: {"valg": "kendt"}})
+    for svar in ({"valg": "kendt"}, {"valg": "kendt", "vaerdi": "S#I-9"}):
+        p = laeg(e, noder, s, b, {k["id"]: svar})
+        assert (p["kort"], p["svar"], p["overfloedige_svar"]) == ([k], {}, {k["id"]: svar})
 
 
 def test_samme_nye_person_i_to_poster_uden_kobling_er_et_kort():
@@ -422,8 +423,12 @@ def test_flere_aegteskaber_uden_kuld_er_et_kort():
     assert (af(plan(l, TO, ud), "a")["udfald"], plan(l, TO, ud)["kort"]) == ("ikke_oprettet", [])
     p = plan(l, TO, ud | {"UDEN_BAAND:L1#a": "ny"})
     assert (af(p, "a")["udfald"], rel(p, "a")["udfald"], p["kort"]) == ("ny", "kun_oplysning", [])
+    # familien findes ikke længere: kortet stilles igen, og det gamle svar vises
+    svar = {k["id"]: {"valg": "familie", "vaerdi": "S#I-9"}}
+    p = plan(l, TO, svar)
+    assert (p["kort"], p["svar"], p["overfloedige_svar"]) == ([k], {}, svar)
     with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
-        plan(l, TO, {k["id"]: {"valg": "familie", "vaerdi": "S#I-9"}})
+        plan(l, TO, {k["id"]: "opret"})
 
 
 def test_en_ny_familie_uden_forbindelse_til_en_kendt_er_ogsaa_loes():
@@ -526,8 +531,9 @@ def test_overhovedets_mor_og_soeskende_giver_baand_og_resten_er_oplysninger():
 def test_loes_person_kan_saettes_ind_i_en_familie():
     p = plan(liste(post("far"), post("x")), PAR, {"UDEN_BAAND:L1#x": {"valg": "ny", "vaerdi": "S#I-1/v1"}})
     assert fam(p, "udvid")[0]["boern"] == [{"id": "L1#x", "rolle": "barn", "slaegt": "Prøve"}]
-    with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
-        plan(liste(post("far"), post("x")), PAR, {"UDEN_BAAND:L1#x": {"valg": "ny", "vaerdi": "S#I-7"}})
+    svar = {"UDEN_BAAND:L1#x": {"valg": "ny", "vaerdi": "S#I-7"}}
+    p = plan(liste(post("far"), post("x")), PAR, svar)
+    assert ([k["id"] for k in p["kort"]], p["svar"], p["overfloedige_svar"]) == (list(svar), {}, svar)
 
 
 def test_familien_venter_paa_kortet_om_personen():
@@ -1046,6 +1052,26 @@ def test_faelles_navn_hos_samme_aegtefaelle_er_et_kort_uanset_aaret(navn, viet, 
     s["mulige"] = []
     s["identitet"]["L1#far/v1"] = 99
     assert [k["mod"] for k in kort(laeg(e, noder, s, b, {}), "MULIG_DUBLET")] == ([["S#I-1/v1"]] if er_kort else [])
+
+
+def test_et_valg_der_kun_er_forsvundet_for_nu_stiller_kortet_igen():
+    l, b = liste(post("far", titel="grevinde")), basis(person("far", titler=["Comtesse"]))
+    k, = plan(l, b)["kort"]
+    assert k["valg"] == ["aendret", "kun_i_teksten"]
+    svar = {k["id"]: {"valg": "nyt_faktum"}}
+    p = plan(l, b, svar)
+    assert (p["kort"], p["svar"], p["overfloedige_svar"]) == ([k], {}, svar)
+    with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
+        plan(l, b, {k["id"]: "ny"})
+
+
+@pytest.mark.parametrize("l,fejl", [(liste(post("far", gift=[aegte("Far")]), post("a", foraelder="far")), "L1#far"),
+                                    (liste(post("far"), post("a", "Far", foraelder="far")), "L1#a")])
+def test_en_person_i_familie_med_sig_selv_stopper_med_noeglen(l, fejl):
+    e, noder, s = opdeling(FAR, l)
+    s["identitet"] = dict.fromkeys(s["identitet"], s["identitet"]["S#I-1"]) | {k: 99 for k in s["identitet"] if k == "L1#a" and fejl != k}
+    with pytest.raises(pb.TillaegFejl, match=f"^KOBLET_MED_SIN_EGEN_FAMILIE:{fejl}$"):
+        laeg(e, noder, s, FAR, {})
 
 
 @pytest.mark.parametrize("l", [liste(post("far"), post("a", "Far", foedt=None, foraelder="far")), liste(post("far", gift=[aegte("Far", foedt=None)]))])
