@@ -183,6 +183,19 @@ def test_det_ejeren_ikke_selv_forklarer_skal_ses_efter(res, ude, hvor):
     assert fjern(res, [hvor], poster=[ude])
 
 
+@pytest.mark.parametrize("a,b", [("1981-02-03", None), (None, "1983-05-06"), (None, None)])
+def test_en_ukendt_foedselsdato_viser_ikke_at_det_er_en_anden(a, b):
+    ud = eksport_af(liste(post("a", "Annine", foedt="1981-02-03"), post("b", "Annine", foedt="1983-05-06")))
+    v = valg(ud, poster=["L1#a"])
+    assert pu.udelad(ud, v, (), NAVNE)          # to kendte, forskellige datoer: to mennesker
+    for k, dato in (("L1#a", a), ("L1#b", b)):
+        q = post_i(ud, k)["personer"][0]
+        q["paastande"] = [x | {"date_min": x["date_min"] if dato else None, "date_max": x["date_max"] if dato else None}
+                          if x["type"] == "fødsel" else x for x in q["paastande"]]
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
+        pu.udelad(ud, v, (), NAVNE)
+
+
 def test_et_klip_i_prosa_skal_altid_ses_efter():
     res = liste(post("a", "Annine Oda", foedt="1981-02-03"), post("b", "Bo", foedt="1983-05-06", tekst="Tvilling: Annine Oda, skilt 3. okt."))
     kw = {"poster": ["L1#a"], "stykker": {"L1#b": [stykke(eksport_af(res), "L1#b", "Annine Oda")]}}
