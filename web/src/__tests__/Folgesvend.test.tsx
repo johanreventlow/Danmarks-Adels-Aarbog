@@ -33,7 +33,8 @@ vi.mock('../router', () => ({
   },
 }));
 const locCache = vi.hoisted(() => ({ v: null as { path: string; search: string } | null }));
-vi.mock('../supabase', async () => ({ supabase: (await import('../test/kredsSvar')).klientMed(mocks.rpc) }));
+const tabelfejl = vi.hoisted(() => ({ navn: null as string | null }));
+vi.mock('../supabase', async () => ({ supabase: (await import('../test/kredsSvar')).klientMed(mocks.rpc, (t) => t === tabelfejl.navn) }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
@@ -289,6 +290,26 @@ test('ukendt person siger det neutralt, ikke træet', async () => {
   render(<Folgesvend />);
   expect(await screen.findByText('Personen kan ikke vises')).toBeTruthy();
   expect(screen.getByText(/vises kun for indloggede/)).toBeTruthy();
+});
+
+test('kan slægtslisten ikke hentes, kan menuen stadig åbnes, prøves igen og lukkes med Esc', async () => {
+  tabelfejl.navn = 'slaegt';
+  try {
+    window.history.replaceState({}, '', '/slaegt/reventlow');
+    render(<Folgesvend />);
+    const nav = await screen.findByRole('navigation', { name: 'Hovedmenu' });
+    const knap = within(nav).getByRole('button', { name: /Slægter/ });
+    fireEvent.click(knap);
+    const panel = document.getElementById(knap.getAttribute('aria-controls')!)!;
+    expect(within(panel).getAllByRole('link', { name: 'Reventlow' }).length).toBeGreaterThan(0);
+    expect(await within(panel).findByText('De øvrige slægter kunne ikke hentes.')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(knap);
+    fireEvent.click(knap);
+    tabelfejl.navn = null;
+    fireEvent.click(await screen.findByRole('button', { name: /Prøv igen/ }));
+    await waitFor(() => expect(screen.queryByText('De øvrige slægter kunne ikke hentes.')).toBeNull());
+  } finally { tabelfejl.navn = null; }
 });
 
 test('Esc giver fokus til en knap, der stadig findes: Menu → Slægter, skift til bred skærm, Esc → Slægter-knappen', async () => {

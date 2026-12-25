@@ -111,13 +111,13 @@ export const kredsRpc = (alt: Raekker) => async (fn: string, a?: { p_person_id?:
 export const UDEN_KREDS = async (fn: string) => (fn === 'public_person_kreds' ? { data: null, error: { code: 'PGRST202', message: 'opdigtet' } } : { data: [], error: null });
 /** Slægtslisten med standardslægten alene, som i databasen, før en ny slægt er udgivet. */
 export const KUN_REVENTLOW = [{ id: 1, slug: 'reventlow', navn: 'Reventlow', sorteringsnavn: null, status: 'active' }];
-/** En klient, hvor kun funktionerne og slægtslisten svarer med noget; de andre tabeller er tomme. */
-export function klientMed(rpc: (fn: string, a?: never) => unknown) {
-  const tabel = (data: object[]) => {
+/** En klient, hvor kun funktionerne og slægtslisten svarer med noget; de andre tabeller er tomme. `fejler` siger, hvilke tabelkald der fejler. */
+export function klientMed(rpc: (fn: string, a?: never) => unknown, fejler: (tabel: string) => boolean = () => false) {
+  const tabel = (navn: string, data: object[]) => {
     const q: Record<string, unknown> = {};
     for (const m of ['select', 'eq', 'neq', 'is', 'in', 'not', 'or', 'order', 'limit', 'range']) q[m] = () => q;
-    q.then = (ja: (v: unknown) => unknown, nej: (e: unknown) => unknown) => Promise.resolve({ data, error: null }).then(ja, nej);
+    q.then = (ja: (v: unknown) => unknown, nej: (e: unknown) => unknown) => Promise.resolve(fejler(navn) ? { data: null, error: { message: 'opdigtet fejl' } } : { data, error: null }).then(ja, nej);
     return q;
   };
-  return { rpc, from: (t: string) => tabel(t === 'slaegt' ? KUN_REVENTLOW : []), auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } };
+  return { rpc, from: (t: string) => tabel(t, t === 'slaegt' ? KUN_REVENTLOW : []), auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } };
 }
