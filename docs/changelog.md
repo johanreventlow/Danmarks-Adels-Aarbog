@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25 — Beslutning: bogens tekst fra en præsensliste skal kunne slettes (#883)
+
+Kun dokumentation. Projektejeren har valgt, at bogens tekst om en nulevende skal kunne slettes sammen med profilen, og at det bygges, før den første præsensliste importeres. For stamtavler
+bliver bogens tekst stående som hidtil.
+
 ## 2026-12-25 — Rettelse: bogens tekst om en slettet person bliver stående efter en tidligere beslutning (#883)
 
 Kun dokumentation. [Designet](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) kaldte det et hul, at bogens ordrette tekst ikke slettes sammen med personen. Projektejeren
