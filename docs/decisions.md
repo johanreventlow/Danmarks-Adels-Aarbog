@@ -4,7 +4,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 ## BESLUTTET: tre valg til redaktionens Overblik (#552, 2026-12-25)
 
-> Projektejerens svar til [designet af etape 3](superpowers/specs/2026-12-25-redaktion-etape3-overblik-design.md). Designet som helhed er ikke godkendt endnu.
+> Projektejerens svar til [designet af etape 3](superpowers/specs/2026-12-25-redaktion-etape3-overblik-design.md). Designet som helhed er godkendt samme dag.
 
 - **»Seneste ændringer« viser kun det, nogen har gemt med en knap** på hjemmesiden eller i appen (`change_set.handling_noegle`). Fravalgt: også importer og store
   rettelser fra Mac'en, fordi én af dem kan skubbe alt andet ud af listen. De står fortsat i historikken på den enkelte post.

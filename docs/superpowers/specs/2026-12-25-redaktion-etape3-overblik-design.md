@@ -1,6 +1,6 @@
 # Redaktionens etape 3: Overblik, fælles søgning og ny menu
 
-**Status:** udkast 2026-12-25, uafhængigt gennemgået to gange (begge: GO med rettelser, indarbejdet); projektejeren har svaret på de tre spørgsmål (afsnit 10); designet som helhed afventer projektejerens ja. Udfylder afsnit 4, 5, 6.3 og 7 i det godkendte
+**Status:** uafhængigt gennemgået to gange (begge: GO med rettelser, indarbejdet); godkendt af projektejeren 2026-12-25. Plan: [2026-12-25-redaktion-etape3-overblik.md](../plans/2026-12-25-redaktion-etape3-overblik.md). Udfylder afsnit 4, 5, 6.3 og 7 i det godkendte
 [paraplydesign](2026-12-23-redaktion-samlet-interface-design.md). Issue #552. Optællingen er læst i koden på `main` (`bd3093018`).
 Den rigtige database er ikke målt; de manglende tal står i afsnit 9.
 
