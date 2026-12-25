@@ -472,6 +472,9 @@ BEGIN
   SELECT n.id INTO STRICT v_n FROM public.narrative n JOIN private.narrative_record_publication b ON b.narrative_id=n.id
    WHERE n.subjekt_type='person' AND n.subjekt_id=bogtekst_test.id('F') AND b.source_record_id=bogtekst_test.uid('record1_F');
   INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul,kategori,date_raw) VALUES ('person',bogtekst_test.id('F'),v_n,lower(v_klausul),v_klausul,'andet','1730');
+  -- To lige lange stykker af samme klausul og et stykke om F selv: dækkes de to helt, bliver deres nøgler ens.
+  INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul,kategori,date_raw)
+    SELECT 'person',bogtekst_test.id('F'),v_n,lower(k),k,'andet',NULL FROM unnest(ARRAY['Zaxaria Zvita','Zbodil Zvita.','Zfabian Malurthøj']) k;
   INSERT INTO public.note(target_type,target_id,indhold) VALUES ('person',bogtekst_test.id('F'),'Bogen nævner Zaxaria før Zbodil.');
   UPDATE public.note SET indhold=indhold||' Set efter.' WHERE target_type='person' AND target_id=bogtekst_test.id('F');
   INSERT INTO public.suggestion(subjekt_type,subjekt_id,art,felt,vaerdi,note,status,payload)

@@ -29693,7 +29693,7 @@ REVOKE ALL ON FUNCTION private.person_purge_findes(bigint) FROM PUBLIC,anon,auth
 CREATE OR REPLACE FUNCTION private.person_purge_preview_fra_plan(p_person_id bigint,p_plan jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public, private AS $purge_preview$
-DECLARE v_navn text; v_plan jsonb := p_plan; v_result jsonb;
+DECLARE v_navn text; v_plan jsonb := p_plan; v_result jsonb; v_bogtekst jsonb;
 BEGIN
   SELECT visning_navn INTO v_navn FROM public.person WHERE id=p_person_id;
   IF NOT FOUND AND NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
@@ -29919,6 +29919,14 @@ BEGIN
     'til_kontrol',coalesce((SELECT jsonb_agg(to_jsonb(k) ORDER BY k.sted COLLATE "C",k.tabel COLLATE "C",k.pk::text COLLATE "C")
       FROM private.person_purge_kontrol(p_person_id,v_plan) k),'[]'::jsonb),
     'levende_bruger',EXISTS(SELECT 1 FROM public.profiles WHERE reventlow_person_id=p_person_id)) INTO v_result;
+  -- #883: bogens tekst om personen i mærkede kilder. NULL uden en kildepersona i en mærket kilde; så er svaret og summen som før.
+  v_bogtekst:=private.bogtekst_preview(ARRAY(SELECT value::uuid FROM jsonb_array_elements_text(private.bogtekst_laasemaengde(p_person_id)->'personaer')),'{}');
+  IF v_bogtekst IS NOT NULL THEN
+    v_result:=v_result||jsonb_build_object('bogtekst',v_bogtekst,'blokeringer',(SELECT coalesce(jsonb_agg(j ORDER BY j::text COLLATE "C"),'[]') FROM (
+      SELECT value AS j FROM jsonb_array_elements(v_result->'blokeringer')
+      UNION SELECT jsonb_build_object('art','bogtekst_import_aaben','tabel','private.creation_import','pk',jsonb_build_object('id',value)) FROM jsonb_array_elements(v_bogtekst->'aabne_importer')
+      UNION SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_batch','pk',jsonb_build_object('id',value)) FROM jsonb_array_elements(v_bogtekst->'aabne_koersler')) b));
+  END IF;
   RETURN v_result||jsonb_build_object('sha256',encode(extensions.digest(convert_to(v_result::text,'UTF8'),'sha256'),'hex'));
 END
 $purge_preview$;
@@ -30407,6 +30415,8 @@ REVOKE ALL ON FUNCTION public.red_fortryd_change_set(bigint,boolean) FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.red_fortryd_change_set(bigint,boolean) TO authenticated;
 
 -- Fuld personsletning (2026-11-14), Task 8b: kun læsning, fælles L3/L12-låsemængder.
+-- private.bogtekst_omfang defineres senere i filen.
+SET check_function_bodies = off;
 CREATE OR REPLACE FUNCTION private.person_purge_laasemaengder(p_person_id bigint)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
 WITH
@@ -30431,7 +30441,9 @@ WITH
     UNION SELECT b.source_record_id FROM private.narrative_record_publication b JOIN public.narrative n ON n.id=b.narrative_id
       WHERE (n.subjekt_type='person' AND n.subjekt_id=p_person_id)
          OR (n.subjekt_type='family' AND n.subjekt_id IN (SELECT id FROM private.person_purge_fam_del(p_person_id)
-           UNION SELECT id FROM private.person_purge_familieindhold(p_person_id)))),
+           UNION SELECT id FROM private.person_purge_familieindhold(p_person_id)))
+    -- #883: egne og andres poster, hvor bogens tekst om personen dækkes; ingen uden mærkede kilder.
+    UNION SELECT o.id FROM private.bogtekst_omfang(ARRAY(SELECT id FROM x),'{}') o WHERE o.art IN ('egen','anden')),
   sources AS MATERIALIZED (
     SELECT source_id id FROM public.person_external_id WHERE person_id=p_person_id
     UNION SELECT source_id FROM private.source_persona WHERE id IN (SELECT id FROM xy UNION SELECT source_persona_id FROM candidates)
@@ -30445,6 +30457,7 @@ SELECT jsonb_build_object(
   'records',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM records),'[]'::jsonb),
   'personas',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM xy),'[]'::jsonb))
 $$;
+RESET check_function_bodies;
 REVOKE ALL ON FUNCTION private.person_purge_laasemaengder(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.red_slet_person_helt(p_person_id bigint,p_preview_sha256 text)
@@ -30454,7 +30467,7 @@ DECLARE
   v_laas jsonb; v_nu jsonb; v_historik jsonb; v_plan jsonb; v_preview jsonb; v_delete jsonb;
   v_saet bigint[]; v_saet_nu bigint[]; v_medier bigint[]; v_medier_nu bigint[]; v_people bigint[]; v_deleted jsonb;
   v_source bigint; v_prof record; r record; v_persona uuid; v_sted text; v_handling text; v_art text; v_rest boolean;
-  v_storage int; v_personas int:=0; v_pk_pred text; v_schema text; v_table text;
+  v_storage int; v_personas int:=0; v_pk_pred text; v_schema text; v_table text; v_bog jsonb; v_bogplan jsonb; v_bogsvar jsonb;
 BEGIN
   PERFORM set_config('lock_timeout','5s',true);
   -- Review 37 P9: ingen statement_timeout her. PostgreSQL binder tidsgrænsen ved sætningens start, så en set_config
@@ -30463,8 +30476,12 @@ BEGIN
   -- Rollegate FØRST, også før kontraktlåsen og alle eksistens-/fremmed-sæt-læsninger.
   IF public.current_rolle() IS DISTINCT FROM 'redaktion' OR auth.uid() IS NULL THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   IF btrim(coalesce(current_setting('app.change_set_id',true),''))<>'' THEN RAISE EXCEPTION 'PURGE_FREMMED_CHANGE_SET'; END IF;
+  -- L0 (#883): kun for mærkede kilder, i importprogrammets orden: dets egen lås før kontrakten, skriverlåse og importrækker lige efter.
+  v_bog:=private.bogtekst_laasemaengde(p_person_id);
+  PERFORM private.bogtekst_laas_importer(v_bog,'ydre');
   -- L1: delt kontraktlås. Gaten ovenfor læser ingen slette-/identitetstilstand.
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
+  PERFORM private.bogtekst_laas_importer(v_bog,'import');
   -- L1a (B52b): fortryd/slet-låsen delt lige efter kontraktlåsen og før stedstrukturen, som begin_import_kerne tager dem (P1a, P1b), så
   -- sletningen serialiseres mod red_fortryd_change_set (eksklusiv) og importens overgange i samme orden.
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
@@ -30524,6 +30541,11 @@ BEGIN
   SELECT coalesce(array_agg((p.pk->>'id')::bigint ORDER BY (p.pk->>'id')::bigint),'{}') INTO v_medier
     FROM private.person_purge_plan_fra_historik(p_person_id,'[]'::jsonb) p WHERE p.tabel='media' AND p.handling IN ('slet','skjul');
   PERFORM 1 FROM public.media WHERE id=ANY(v_medier) ORDER BY id FOR UPDATE;
+  -- L11c (#883): rækkerne, hvor bogens tekst dækkes, så de er de samme fra kontrolsummen til dækningen.
+  IF v_bog->'kilder'<>'[]' THEN
+    SELECT coalesce(jsonb_agg(to_jsonb(b)),'[]') INTO v_bogplan FROM private.bogtekst_plan(ARRAY(SELECT value::uuid FROM jsonb_array_elements_text(v_bog->'personaer')),'{}') b;
+    PERFORM private.bogtekst_laas_raekker(v_bogplan);
+  END IF;
   -- L12: genberegn alle mængder; tag ALDRIG en ny, sent opdaget lås.
   v_nu:=private.person_purge_laasemaengder(p_person_id);
   SELECT coalesce(jsonb_agg(to_jsonb(h)),'[]'::jsonb) INTO v_historik FROM private.person_purge_historik(p_person_id) h;
@@ -30533,7 +30555,7 @@ BEGIN
     INTO v_plan FROM private.person_purge_plan_fra_historik(p_person_id,v_historik) p;
   SELECT coalesce(array_agg((p.pk->>'id')::bigint ORDER BY (p.pk->>'id')::bigint),'{}') INTO v_medier_nu
     FROM jsonb_to_recordset(v_plan) p(tabel text,pk jsonb,handling text) WHERE p.tabel='media' AND p.handling IN ('slet','skjul');
-  IF NOT v_nu <@ v_laas OR NOT v_saet_nu <@ v_saet OR NOT v_medier_nu <@ v_medier THEN
+  IF NOT v_nu <@ v_laas OR NOT v_saet_nu <@ v_saet OR NOT v_medier_nu <@ v_medier OR NOT private.bogtekst_laasemaengde(p_person_id) <@ v_bog THEN
     RAISE EXCEPTION 'PURGE_LOCKSET_DRIFT';
   END IF;
   -- L13: låst historik og autoritativ plan fra L12 genbruges til preview/manifest/DML.
@@ -30542,6 +30564,8 @@ BEGIN
   IF jsonb_array_length(v_preview->'blokeringer')>0 THEN
     RAISE EXCEPTION 'PURGE_BLOKERET: %',v_preview->'blokeringer'->0->>'art';
   END IF;
+  -- Planen med låste rækker er den, forhåndsvisningen har regnet sin sum af; ellers er der kommet noget til imellem.
+  IF v_bogplan IS NOT NULL AND v_preview->'bogtekst'->>'plan_sha256' IS DISTINCT FROM private.bogtekst_plan_sum(v_bogplan) THEN RAISE EXCEPTION 'PURGE_LOCKSET_DRIFT'; END IF;
 
   -- Fase 1: bevis for ALLE slet-/nulstil-/loesn-rækker. State-pk er Task 6's præcise kontrakt.
   INSERT INTO private.person_purge_manifest(xid,backend_pid,person_id,tabel,pk,grund,forrige_version)
@@ -30650,6 +30674,9 @@ BEGIN
   DELETE FROM public.change_event t WHERE t.id IN (SELECT (p->>'id')::bigint FROM jsonb_array_elements(v_delete->'change_event') p);
   DELETE FROM public.change_set t WHERE t.id IN (SELECT (p->>'id')::bigint FROM jsonb_array_elements(v_delete->'change_set') p);
 
+  -- #883: bogens tekst om personen dækkes i de rækker, der er tilbage.
+  IF v_bogplan IS NOT NULL THEN v_bogsvar:=private.bogtekst_udfoer(v_bogplan); END IF;
+
   -- Forløb 7a: ingen slettet række tilbage. Indekseret PK-join; S10 sammenligner også det GAMLE mål,
   -- fordi den nye, afviste state-række bevidst har samme persona-PK. Manifestet er stadig til stede.
   FOR r IN SELECT DISTINCT p.tabel FROM jsonb_to_recordset(v_plan) p(tabel text,handling text) WHERE p.handling='slet' LOOP
@@ -30706,7 +30733,7 @@ BEGIN
     RAISE EXCEPTION 'PURGE_REST: %',v_sted;
   END IF;
   DELETE FROM private.person_purge_manifest WHERE xid=pg_current_xact_id() AND backend_pid=pg_backend_pid();
-  RETURN jsonb_build_object('slettet',p_person_id,'storage_antal',v_storage,'personas_afvist',v_personas);
+  RETURN jsonb_build_object('slettet',p_person_id,'storage_antal',v_storage,'personas_afvist',v_personas)||CASE WHEN v_bogsvar IS NULL THEN '{}' ELSE jsonb_build_object('bogtekst',v_bogsvar) END;
 END
 $purge_execute$;
 REVOKE ALL ON FUNCTION public.red_slet_person_helt(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
@@ -32044,7 +32071,13 @@ RETURNS TABLE(tabel text, pk jsonb, kolonne text, regel text, fra int, til int)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_afskrifter$
   WITH person AS MATERIALIZED (SELECT DISTINCT canonical_person_id AS id FROM private.source_persona_identity WHERE source_persona_id=ANY(p_naer) AND decision_status='accepted' AND canonical_person_id IS NOT NULL),
   bio AS MATERIALIZED (SELECT n.* FROM public.narrative n WHERE n.source_id=ANY(p_kilder) AND n.tekst ~* ANY(p_moenstre)),
-  biostykke AS MATERIALIZED (SELECT DISTINCT b.id,substr(b.tekst,f.fra+1,f.til-f.fra) AS tekst FROM bio b CROSS JOIN LATERAL private.bogtekst_fund(to_jsonb(b.tekst),p_moenstre) f),
+  -- Loggens rækker om biografier og hændelser, også dem, der siden er slettet (en fortrudt import).
+  log AS MATERIALIZED (SELECT e.* FROM private.bogtekst_log(ARRAY(SELECT 'person|'||id FROM person)||ARRAY['t|narrative','t|haendelse']||ARRAY(SELECT 'assertion|'||assertion_id FROM public.citation WHERE source_id=ANY(p_kilder))) e),
+  bio_id AS MATERIALIZED (SELECT id FROM public.narrative WHERE source_id=ANY(p_kilder)
+      UNION SELECT (e.row_pk->>'id')::bigint FROM log e WHERE e.tabel='narrative' AND (coalesce(e.efter,e.foer)->>'source_id')::bigint=ANY(p_kilder)),
+  biostykke AS MATERIALIZED (SELECT DISTINCT b.id,substr(b.tekst,f.fra+1,f.til-f.fra) AS tekst FROM (SELECT id,tekst FROM bio
+        UNION SELECT (e.row_pk->>'id')::bigint,x.o->>'tekst' FROM log e CROSS JOIN LATERAL (VALUES (e.foer),(e.efter)) x(o) WHERE e.tabel='narrative' AND (x.o->>'source_id')::bigint=ANY(p_kilder)) b
+      CROSS JOIN LATERAL private.bogtekst_fund(to_jsonb(b.tekst),p_moenstre) f),
   citat AS MATERIALIZED (SELECT c.* FROM public.citation c WHERE c.source_id=ANY(p_kilder)),
   raekke(tabel,pk,rod,indre,o) AS (
     SELECT 'public.narrative',jsonb_build_object('id',b.id),NULL::text,'narrative',to_jsonb(b) FROM bio b
@@ -32059,10 +32092,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, priva
     UNION ALL SELECT 'public.note',jsonb_build_object('id',n.id),NULL,'note',to_jsonb(n) FROM public.note n WHERE n.target_type='person' AND n.target_id IN (SELECT id FROM person)
     UNION ALL SELECT 'public.story',jsonb_build_object('id',s.id),NULL,'story',to_jsonb(s) FROM public.story s WHERE s.subjekt_type='person' AND s.subjekt_id IN (SELECT id FROM person)
     UNION ALL SELECT 'public.suggestion',jsonb_build_object('id',s.id),NULL,'suggestion',to_jsonb(s) FROM public.suggestion s WHERE s.subjekt_type='person' AND s.subjekt_id IN (SELECT id FROM person)
-    UNION ALL SELECT 'public.change_event',jsonb_build_object('id',e.id),x.rod,e.tabel,x.o FROM private.bogtekst_log(ARRAY(SELECT 'person|'||id FROM person)||ARRAY(SELECT 'narrative|'||id FROM bio)
-          ||ARRAY(SELECT 'haendelse|'||h.id FROM public.haendelse h JOIN bio b ON b.id=h.narrative_id)||ARRAY(SELECT 'assertion|'||assertion_id FROM citat)) e
-        CROSS JOIN LATERAL (VALUES ('foer',e.foer),('efter',e.efter)) x(rod,o) WHERE x.o IS NOT NULL AND coalesce((x.o->>'source_id')::bigint=ANY(p_kilder),true)
-         AND (e.tabel<>'haendelse' OR (x.o->>'narrative_id')::bigint IN (SELECT id FROM bio))),
+    UNION ALL SELECT 'public.change_event',jsonb_build_object('id',e.id),x.rod,e.tabel,x.o FROM log e
+        CROSS JOIN LATERAL (VALUES ('foer',e.foer),('efter',e.efter)) x(rod,o) WHERE x.o IS NOT NULL AND coalesce((x.o->>'source_id')::bigint=ANY(p_kilder),e.tabel<>'narrative')
+         AND (e.tabel<>'haendelse' OR (x.o->>'narrative_id')::bigint IN (SELECT id FROM bio_id))),
   felt AS MATERIALIZED (SELECT r.*,s.kolonne AS felt FROM raekke r JOIN private.bogtekst_steder() s ON s.tabel='public.'||r.indre AND s.handling IN ('daek_tekst','daek_json') AND jsonb_typeof(r.o->s.kolonne)<>'null'),
   fund AS MATERIALIZED (SELECT f.*,x.sti,x.fra,x.til FROM felt f CROSS JOIN LATERAL private.bogtekst_fund(f.o->f.felt,p_moenstre) x),
   helt AS MATERIALIZED (SELECT f.tabel,f.pk,f.rod FROM felt f WHERE f.indre='haendelse' AND f.felt='klausul'
@@ -32176,6 +32208,130 @@ BEGIN
 END
 $bogtekst_preview$;
 
+-- Udførelsen (opgave 8). Kun private.bogtekst_udfoer skriver i private.bogtekst_tilladelse.
+
+-- Sammenføjningen »t er rækken k« på tabellens primærnøgle.
+CREATE OR REPLACE FUNCTION private.bogtekst_samme_raekke(p_tabel text)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_samme_raekke$
+  SELECT string_agg(format('t.%1$I=k.%1$I',a.attname),' AND ' ORDER BY u.nr) FROM pg_constraint c CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY u(attnum,nr)
+    JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=u.attnum WHERE c.conrelid=to_regclass(p_tabel) AND c.contype='p'
+$bogtekst_samme_raekke$;
+
+-- Lås planens rækker i fast orden, så ingen kan ændre dem mellem forhåndsvisning og dækning.
+CREATE OR REPLACE FUNCTION private.bogtekst_laas_raekker(p_plan jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_laas_raekker$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT p.tabel,jsonb_agg(DISTINCT p.pk) AS pks FROM jsonb_to_recordset(p_plan) p(tabel text,pk jsonb) GROUP BY 1 ORDER BY p.tabel COLLATE "C" LOOP
+    EXECUTE format('SELECT 1 FROM jsonb_array_elements($1) d CROSS JOIN LATERAL jsonb_populate_record(NULL::%1$s,d) k JOIN %1$s t ON %2$s ORDER BY d::text COLLATE "C" FOR UPDATE OF t',
+      r.tabel,private.bogtekst_samme_raekke(r.tabel)) USING r.pks;
+  END LOOP;
+END
+$bogtekst_laas_raekker$;
+
+-- Udgivne biografier, hvis seneste udgivelse passer med det, der står nu, blandt dem, planen rører. Læserne viser kun en biografi, når
+-- de to er ens (public.person_daa_narrative_publication_allowed), og en dækning ændrer begge.
+CREATE OR REPLACE FUNCTION private.bogtekst_gyldige_udgivelser(p_plan jsonb)
+RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_gyldige_udgivelser$
+  SELECT coalesce(array_agg(b.id ORDER BY b.id),'{}') FROM private.narrative_record_publication b JOIN public.narrative n ON n.id=b.narrative_id JOIN private.source_record r ON r.id=b.source_record_id
+    CROSS JOIN LATERAL (SELECT e.after_state_sha256 AS sum FROM private.narrative_publication_event e WHERE e.binding_id=b.id ORDER BY e.stream_version DESC,e.id DESC LIMIT 1) e
+   WHERE b.status='published' AND b.id IN (SELECT e.binding_id FROM jsonb_to_recordset(p_plan) p(tabel text,pk jsonb) JOIN private.narrative_publication_event e ON e.id=(p.pk->>'id')::uuid WHERE p.tabel='private.narrative_publication_event')
+     AND e.sum=encode(sha256(convert_to(private.narrative_publication_state(n.subjekt_id,n.source_id,r.record_key)::text,'UTF8')),'hex')
+$bogtekst_gyldige_udgivelser$;
+
+-- Udgiv dem igen, som de står efter dækningen, med en ny hændelse (som red_revalider_person_narrative_record); de gamle hændelser og
+-- deres kontrolsummer bliver stående. Ellers forsvandt familiens biografier og kildehenvisninger for læserne.
+CREATE OR REPLACE FUNCTION private.bogtekst_udgiv_igen(p_bindinger uuid[])
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_udgiv_igen$
+DECLARE r record; v_st jsonb; v_sum text; v_saet bigint; v_basis constant text:='Bogens tekst er dækket';
+BEGIN
+  FOR r IN SELECT b.*,n.subjekt_id,n.source_id,q.record_key,e.stream_version FROM private.narrative_record_publication b JOIN public.narrative n ON n.id=b.narrative_id JOIN private.source_record q ON q.id=b.source_record_id
+      CROSS JOIN LATERAL (SELECT x.stream_version FROM private.narrative_publication_event x WHERE x.binding_id=b.id ORDER BY x.stream_version DESC LIMIT 1) e WHERE b.id=ANY(p_bindinger) ORDER BY b.id LOOP
+    v_st:=private.narrative_publication_state(r.subjekt_id,r.source_id,r.record_key);
+    v_sum:=encode(sha256(convert_to(v_st::text,'UTF8')),'hex');
+    v_saet:=public.begin_change_set('narrative_record_revalidated',v_basis,'person',r.subjekt_id);
+    INSERT INTO private.narrative_publication_event(change_set_id,stream_ref,stream_version,event_type,binding_id,narrative_id,source_id,source_record_id,decision_basis,before_state,after_state,before_state_sha256,after_state_sha256,decided_by,decided_by_name)
+      SELECT v_saet,r.id,r.stream_version+1,'revalidated',r.id,r.narrative_id,r.source_id,r.source_record_id,v_basis,v_st,v_st,v_sum,v_sum,s.actor_id,s.actor_navn FROM public.change_set s WHERE s.id=v_saet;
+    PERFORM set_config('app.change_set_id','',true),set_config('app.change_seq','',true);
+  END LOOP;
+END
+$bogtekst_udgiv_igen$;
+
+-- Læg planen på rækkerne. Rækker, der ikke længere findes, har sletningen selv fjernet; de springes over. Ændringsloggen får ingen
+-- hændelse, for den ville bære den gamle tekst. Til sidst prøves alle rækker igen (BOGTEKST_REST), familiens biografier udgives igen,
+-- udgivne importer i kilderne får deres fortrydelsesvindue lukket, og tilladelserne fjernes. Kalderen holder låsene (private.bogtekst_laas_*).
+CREATE OR REPLACE FUNCTION private.bogtekst_udfoer(p_plan jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_udfoer$
+DECLARE v_proeve boolean; r record; v_gl jsonb; v_ny jsonb; v_saet text; v_kilder bigint[]:='{}'; v_raekker int:=0; v_lukket int; v_udgivne uuid[];
+BEGIN
+  IF btrim(coalesce(current_setting('app.change_set_id',true),''))<>'' THEN RAISE EXCEPTION 'PURGE_FREMMED_CHANGE_SET'; END IF;
+  v_udgivne:=private.bogtekst_gyldige_udgivelser(p_plan);
+  FOREACH v_proeve IN ARRAY ARRAY[false,true] LOOP
+    FOR r IN SELECT p.tabel,p.pk,jsonb_agg(to_jsonb(p)) AS celler,private.bogtekst_samme_raekke(p.tabel) AS samme FROM jsonb_to_recordset(p_plan) p(tabel text,pk jsonb,kolonne text,regel text,fra int,til int)
+              GROUP BY 1,2 ORDER BY p.tabel COLLATE "C",p.pk::text COLLATE "C" LOOP
+      EXECUTE format('SELECT to_jsonb(t) FROM jsonb_populate_record(NULL::%1$s,$1) k JOIN %1$s t ON %2$s',r.tabel,r.samme) INTO v_gl USING r.pk;
+      -- Den identitet, sletningen lige har sat i stedet for personens, bærer intet fra bogen.
+      CONTINUE WHEN v_gl IS NULL OR (r.tabel='private.source_persona_identity' AND v_gl->'evidence'='{"reason":"not_a_person"}');
+      v_ny:=private.bogtekst_daekket_raekke(r.tabel,v_gl,r.celler);
+      IF NOT v_proeve AND r.tabel LIKE 'private.%' THEN v_kilder:=v_kilder||private.bogtekst_kilde(r.tabel,v_gl); END IF;
+      CONTINUE WHEN v_ny=v_gl;
+      IF v_proeve THEN RAISE EXCEPTION 'BOGTEKST_REST: %',r.tabel; END IF;
+      -- To lige lange klausuler i samme biografi får samme dækkede nøgle; nøglen skal være entydig, så den ene bliver et felt længere.
+      WHILE r.tabel='public.haendelse' AND EXISTS (SELECT 1 FROM public.haendelse h WHERE h.narrative_id=(v_ny->>'narrative_id')::bigint AND h.noegle=v_ny->>'noegle' AND h.id<>(v_ny->>'id')::bigint) LOOP
+        v_ny:=jsonb_set(v_ny,'{noegle}',to_jsonb((v_ny->>'noegle')||'█'));
+      END LOOP;
+      IF r.tabel LIKE 'private.%' THEN
+        INSERT INTO private.bogtekst_tilladelse(xid,backend_pid,tabel,pk) VALUES (pg_current_xact_id(),pg_backend_pid(),r.tabel,r.pk);
+      END IF;
+      SELECT string_agg(format(CASE WHEN a.atttypid='jsonb'::regtype THEN '%1$I=$1->%1$L' WHEN a.atttypid='text[]'::regtype THEN '%1$I=ARRAY(SELECT jsonb_array_elements_text($1->%1$L))' ELSE '%1$I=$1->>%1$L' END,a.attname),',')
+        INTO v_saet FROM pg_attribute a WHERE a.attrelid=to_regclass(r.tabel) AND a.attnum>0 AND NOT a.attisdropped AND v_ny->a.attname::text IS DISTINCT FROM v_gl->a.attname::text;
+      EXECUTE format('UPDATE %1$s t SET %2$s FROM jsonb_populate_record(NULL::%1$s,$2) k WHERE %3$s',r.tabel,v_saet,r.samme) USING v_ny,r.pk;
+      v_raekker:=v_raekker+1;
+    END LOOP;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM private.creation_import i WHERE i.source_id=ANY(v_kilder) AND private.bogtekst_import_aaben(i.id)) THEN RAISE EXCEPTION 'BOGTEKST_IMPORT_AABEN'; END IF;
+  PERFORM private.bogtekst_udgiv_igen(v_udgivne);
+  -- Fortrydelsen ville sætte importens rækker tilbage, som de var; efter en dækning kan den ikke det.
+  UPDATE private.creation_import SET vindue_lukket_at=clock_timestamp(),vindue_lukket_grund='bogtekst_daekket',updated_at=clock_timestamp()
+    WHERE source_id=ANY(v_kilder) AND status='publiceret' AND vindue_lukket_at IS NULL;
+  GET DIAGNOSTICS v_lukket=ROW_COUNT;
+  DELETE FROM private.bogtekst_tilladelse WHERE xid=pg_current_xact_id() AND backend_pid=pg_backend_pid();
+  RETURN jsonb_build_object('raekker',v_raekker,'importer_lukket',v_lukket);
+END
+$bogtekst_udfoer$;
+
+-- Hvad en personsletning rører i mærkede kilder: kilderne, deres skriverprofiler og importer, og personens kildepersonaer. Alt er
+-- tomt, når ingen af dem er i en mærket kilde; så er personsletningen som før.
+CREATE OR REPLACE FUNCTION private.bogtekst_laasemaengde(p_person_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_laasemaengde$
+BEGIN
+  RETURN (
+  WITH x AS MATERIALIZED (SELECT p.id,p.source_id FROM private.source_persona_identity i JOIN private.source_persona p ON p.id=i.source_persona_id
+      WHERE i.canonical_person_id=p_person_id AND i.decision_status='accepted'),
+  k AS MATERIALIZED (SELECT DISTINCT s.source_id AS id FROM x JOIN private.bogtekst_sletbar s ON s.source_id=x.source_id)
+  SELECT jsonb_build_object('kilder',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM k),'[]'),
+    'profiler',coalesce((SELECT jsonb_agg(jsonb_build_object('source_id',w.source_id,'profile_id',w.profile_id) ORDER BY w.source_id,w.profile_id COLLATE "C") FROM private.reimport_writer_profile w JOIN k ON k.id=w.source_id),'[]'),
+    'importer',coalesce((SELECT jsonb_agg(c.id ORDER BY c.id) FROM private.creation_import c JOIN k ON k.id=c.source_id),'[]'),
+    'personaer',coalesce((SELECT jsonb_agg(x.id ORDER BY x.id) FROM x WHERE EXISTS (SELECT 1 FROM k)),'[]')));
+END
+$bogtekst_laasemaengde$;
+
+-- Trin »ydre«: importprogrammets egen lås pr. kilde og profil, før kontraktlåsen. Trin »import«: skriverlåsene og dernæst
+-- importrækkerne, lige efter kontraktlåsen. Ét trin ad gangen for alle kilder, i stigende kilde, profil og id.
+CREATE OR REPLACE FUNCTION private.bogtekst_laas_importer(p_maengde jsonb, p_trin text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_laas_importer$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM jsonb_to_recordset(p_maengde->'profiler') p(source_id bigint,profile_id text) ORDER BY p.source_id,p.profile_id COLLATE "C" LOOP
+    IF p_trin='ydre' THEN PERFORM pg_advisory_xact_lock(hashtextextended('daa-reimport:'||r.source_id||':'||r.profile_id,0));
+    ELSE PERFORM private.lock_reimport_writer(r.source_id,r.profile_id); END IF;
+  END LOOP;
+  IF p_trin='import' THEN
+    PERFORM 1 FROM private.creation_import WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(p_maengde->'importer')) ORDER BY id FOR UPDATE;
+  END IF;
+END
+$bogtekst_laas_importer$;
+
 REVOKE ALL ON FUNCTION private.bogtekst_steder(), private.bogtekst_behold_noegler(), private.bogtekst_faste_ord(),
   private.bogtekst_er_postnoegle(text), private.bogtekst_beholdes(text,jsonb), private.bogtekst_daek(text,int,int),
   private.bogtekst_daek_json(jsonb,boolean), private.bogtekst_daek_strenge(jsonb), private.bogtekst_er_daekning(text,text),
@@ -32185,7 +32341,8 @@ REVOKE ALL ON FUNCTION private.bogtekst_steder(), private.bogtekst_behold_noegle
   private.bogtekst_postens_forekomster(uuid), private.bogtekst_element_dele(jsonb), private.bogtekst_vaern_indsaet(),
   private.bogtekst_navne(uuid[]), private.bogtekst_ordmoenster(text[]), private.bogtekst_omfang(uuid[],uuid[],boolean), private.bogtekst_fund(jsonb,text[]),
   private.bogtekst_spor(bigint[],text), private.bogtekst_tekstmoenster(text), private.bogtekst_plan(uuid[],uuid[]), private.bogtekst_log(text[]),
-  private.bogtekst_afskrifter(bigint[],uuid[],text[]), private.bogtekst_import_aaben(uuid), private.bogtekst_plan_sum(jsonb), private.bogtekst_daekket_raekke(text,jsonb,jsonb), private.bogtekst_preview(uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+  private.bogtekst_afskrifter(bigint[],uuid[],text[]), private.bogtekst_import_aaben(uuid), private.bogtekst_plan_sum(jsonb), private.bogtekst_daekket_raekke(text,jsonb,jsonb), private.bogtekst_preview(uuid[],uuid[]),
+  private.bogtekst_samme_raekke(text), private.bogtekst_laas_raekker(jsonb), private.bogtekst_gyldige_udgivelser(jsonb), private.bogtekst_udgiv_igen(uuid[]), private.bogtekst_udfoer(jsonb), private.bogtekst_laasemaengde(bigint), private.bogtekst_laas_importer(jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
 -- END bogtekst
 
 -- BEGIN review37-y3
@@ -37546,7 +37703,8 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_membership_create(uuid,text,
 -- import-fortryd-l1b« og tager låsene i denne rækkefølge (en lås, der ikke bruges, springes over). Positionerne er den faktiske
 -- rækkefølge i en importtransaktion (begin, writere, finalize):
 --   P1.  creation_import-rækken                FOR UPDATE (begin_import_kerne, red_finalize_import_batch, red_import_skrevet); importfunktionerne
---                                              begynder her, før kontrakten, og kun de låser rækken
+--                                              begynder her, før kontrakten. Personsletningen låser den også (#883), når personen
+--                                              står i en mærket kilde: i runnerens orden, efter P3 og P4 (se undtagelserne)
 --   P1a. fortryd/slet delt (B52a, begin_import_kerne for enhver overgang) lige efter P1, og P1b: stedstrukturens lås (B44b,
 --        private.steder_struktur_laas()) lige efter P1a; begge før P2. (Tidligere stod fortryd/slet-låsen som P5.)
 --   P2.  samme_som-advisory:                 pg_advisory_xact_lock(hashtext('samme_som_mutation')); tages ÉN gang i begin_import_kerne for
@@ -37569,16 +37727,17 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_membership_create(uuid,text,
 -- kontrakten (B52b), så den serialiseres mod red_fortryd_change_set (eksklusiv).
 -- Kun P1-P7 er bindende på tværs af writere; P8-P13 følger hver writers egen rækkefølge. Narrativkald
 -- (red_publicer_person_narrative_record m.fl.) genindtræder i allerede holdte låse. Begin, finalize og red_import_skrevet tager
--- creation_import-rækken (P1) først i transaktionen; kun importfunktioner låser rækken, så den bryder ikke ordenen. Purge
--- (red_slet_person_helt: change_set-rækker RowShare før advisory) følger ikke ordenen og er en kendt rest-40P01 (rollback, gentag;
--- én redaktør, R37B-6). Redaktørens samme_som-writere tager advisory (P2) før begin_change_set (ROW EXCLUSIVE). PR 2's family_create
--- og family_marriage tog før 15a change_set AE (P7) før advisory (P2); de er rettet, og B44a flytter advisory'en til begin_import_kerne,
+-- creation_import-rækken (P1) først i transaktionen. Purge (red_slet_person_helt: change_set-rækker RowShare før advisory) følger ikke
+-- ordenen fra P2 og frem og er en kendt rest-40P01 (rollback, gentag; én redaktør, R37B-6). Er personen i en mærket kilde (#883), tager
+-- den først runnerens lås, P3, P4 og P1 som runneren og dernæst P1a, P1b og resten, altså også som red_luk_import_vindue. Redaktørens
+-- samme_som-writere tager advisory (P2) før begin_change_set (ROW EXCLUSIVE). PR 2's family_create og family_marriage
+-- tog før 15a change_set AE (P7) før advisory (P2); de er rettet, og B44a flytter advisory'en til begin_import_kerne,
 -- så ordenen også holder i en transaktion, hvor person_from_persona, koen_rule, spouse_create eller membership_create tager P7 før
 -- family_*.
 -- Undtagelser (kendte): Runneren tager daa-reimport:<kilde>:<profil>, P3 og P4 (preflight) før P1; en direkte SQL-start af samme import
--- samtidig med runneren kan give 40P01 (kendt rest; importer startes kun gennem runneren). person_from_persona låser sin egen
--- kildepost (importens INSERT, uden person og binding) efter P7. Undtagelse fra P6<P7: ingen redaktørvej når en sådan post; P2
--- serialiserer importbatches.
+-- samtidig med runneren eller med en personsletning i en mærket kilde kan give 40P01 (kendt rest; importer startes kun gennem runneren).
+-- person_from_persona låser sin egen kildepost (importens INSERT, uden person og binding) efter P7. Undtagelse fra P6<P7: ingen
+-- redaktørvej når en sådan post; P2 serialiserer importbatches.
 
 -- K2/B41: kørslen en batch blev begyndt i. Bruges kun af replay-vagten (en batch fra en tidligere kørsel må ikke
 -- genafspilles); aktiverings- og fortrydssættene er kørselsuafhængige. Eksisterende koblinger hører til kørsel 1.
