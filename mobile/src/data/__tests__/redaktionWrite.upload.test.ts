@@ -9,7 +9,7 @@ jest.mock('../../lib/supabase', () => ({
   },
 }));
 
-import { submitChange } from '../redaktionWrite';
+import { erUafklaret, submitChange } from '../redaktionWrite';
 
 beforeEach(() => { events.length = 0; });
 
@@ -35,4 +35,32 @@ it('holder ny media-række som kladde indtil alle varianter er uploadet og regis
     'rpc:red_registrer_media_variant',
     'rpc:red_bekraeft_media_upload',
   ]);
+});
+
+// En upload uden svar må ikke låse forhåndsvisningen for altid.
+describe('upload uden svar', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const haenger = () => new Promise<void>(() => undefined);
+  const billede = { localUri: 'file:///large.jpg', storagePath: 'large.jpg', mimeType: 'image/jpeg' };
+  const variant = { tier: 'thumb', uri: 'file:///thumb.jpg', storagePath: 'thumb.jpg', mimeType: 'image/jpeg', byteSize: 5, bredde: 300, hoejde: 200 };
+  const ny = { art: 'uploadMedia', subjektType: 'person', subjektId: '42', payload: { afbildetPersonId: '42', slags: 'foto', titel: 'Portræt', ...billede } } as const;
+
+  it.each([
+    ['ny upload', ny, haenger],
+    ['en størrelse', { ...ny, payload: { ...ny.payload, varianter: [variant] } }, (uri: string) => (uri === variant.uri ? haenger() : Promise.resolve())],
+    ['erstat fil', { art: 'erstatMediaFil', subjektType: 'media', subjektId: '91', mediaId: '91',
+      payload: { ...billede, sha256: 'a'.repeat(64), byteSize: 5, bredde: 1, hoejde: 1, varianter: [] } }, haenger],
+    ['erstat en størrelse', { art: 'erstatMediaFil', subjektType: 'media', subjektId: '91', mediaId: '91',
+      payload: { ...billede, sha256: 'a'.repeat(64), byteSize: 5, bredde: 1, hoejde: 1, varianter: [variant] } },
+    (uri: string) => (uri === variant.uri ? haenger() : Promise.resolve())],
+  ])('%s opgives efter 180 sekunder som uafklaret', async (_navn, aendring, performUpload) => {
+    const udfald = jest.fn();
+    const kald = submitChange(aendring as never, { dryRun: false }, { performUpload }).then(udfald, (e: Error) => udfald(erUafklaret(e.message)));
+    await jest.advanceTimersByTimeAsync(179_999);
+    expect(udfald).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    await kald;
+    expect(udfald.mock.calls).toEqual([[true]]);
+  });
 });

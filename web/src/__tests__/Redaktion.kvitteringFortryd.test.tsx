@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(), currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(), fetchVaabenEjere: vi.fn(), fetchMediaBibliotek: vi.fn(),
   fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentKortredaktoerListe: vi.fn(), fetchHaendelserForPerson: vi.fn(),
-  fetchNarrativer: vi.fn(), fetchRedObjectMedia: vi.fn(),
+  fetchNarrativer: vi.fn(), fetchRedObjectMedia: vi.fn(), hentStedRegister: vi.fn(),
   authCb: null as null | ((event: string, userId: string | null) => void), loggetUd: [] as string[],
 }));
 
@@ -52,7 +52,7 @@ vi.mock('../data/media', async (importOriginal) => ({
 }));
 vi.mock('../data/kortredaktoer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
-  hentKortredaktoerListe: mocks.hentKortredaktoerListe, hentStedRegister: vi.fn(async () => []), hentStedTyper: vi.fn(async () => []),
+  hentKortredaktoerListe: mocks.hentKortredaktoerListe, hentStedRegister: mocks.hentStedRegister, hentStedTyper: vi.fn(async () => []),
   hentStedBrug: vi.fn(async () => ({
     sted: { id: '-30', navn: null, type: null, parent_id: null, parent_navn: null },
     fakta: [], godser: [], boern: [], antal: { fakta: 0, godser: 0, boern: 0 }, afkortet: false,
@@ -152,6 +152,7 @@ beforeEach(() => {
   mocks.fetchFamilieArk.mockResolvedValue([]);
   mocks.fetchMatchPersoner.mockResolvedValue([]);
   mocks.hentKortredaktoerListe.mockResolvedValue({ godser: [], steder: [] });
+  mocks.hentStedRegister.mockResolvedValue([]);
 });
 
 describe('»Fortryd« i kvitteringen', () => {
@@ -640,5 +641,40 @@ describe('»Fortryd« efter »Ny udgave«', () => {
     expect(mocks.fetchNarrativer).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Gem narrativ'));
     await waitFor(() => expect(gemteKilder()).toEqual([8]));
+  });
+});
+
+describe('»Fortryd« efter stedskift på en familie (2e, #552)', () => {
+  test('kvitteringen peger på familien, og fortrydelsen henter arket igen', async () => {
+    mocks.fetchFamilieArk.mockResolvedValue([{ familyId: '5', type: 'vielse', partnere: [], boern: [], sourceIds: [], begivenheder: [
+      { factId: '90', faktatype: 'vielse', stedId: 101, sted: 'Eksempel Kirke', tilbagetrukket: false, paastande: [] }] },
+      { familyId: '6', type: 'vielse', partnere: [], boern: [], sourceIds: [], begivenheder: [] }]);
+    mocks.hentStedRegister.mockResolvedValue([
+      { id: '900002', navn: 'Eksempel Kapel', type: 'kirke', parent_id: null, lat: null, lon: null, wikidata_qid: null }]);
+    opslag = [fundet(saet({ id: CS, handling: 'sted_flyt_fakta', antal_poster: 2, poster: [post(900101, 'Eksempel Kirke', 'place'), post(900002, 'Eksempel Kapel', 'place')] }))];
+    window.history.pushState(null, '', '/redaktion/family/5');
+    render(<Redaktion />);
+    await klar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Skift sted for vielse' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'Eksempel' } });
+    fireEvent.click(within(dialog).getByText(/Eksempel Kapel/, { selector: '[role="option"]' }));
+    const knap = within(dialog).getByRole('button', { name: 'Skift sted' }) as HTMLButtonElement;
+    await waitFor(() => expect(knap.disabled).toBe(false));
+    fireEvent.click(knap);
+    await waitFor(() => expect(kald('red_flyt_fakta_sted')).toHaveLength(1));
+    await waitFor(() => expect(fortrydKnap()).toBeTruthy());
+    await waitFor(() => expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2));
+
+    await act(async () => { navigate('/redaktion/family/6'); });
+    fireEvent.click(kvittering().getByRole('button', { name: 'Se historik' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/redaktion/family/5'));
+    await ro();
+    const foer = mocks.fetchFamilieArk.mock.calls.length;
+    fireEvent.click(fortrydKnap()!);
+    // To poster i sættet: der spørges først.
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fortryd hele ændringen' }));
+    await waitFor(() => expect(kald('red_fortryd_change_set')[0]?.[1]).toEqual({ p_change_set_id: CS, p_force: false }));
+    await waitFor(() => expect(mocks.fetchFamilieArk.mock.calls.length).toBe(foer + 1));
   });
 });

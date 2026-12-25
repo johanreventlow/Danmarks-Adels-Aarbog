@@ -5,6 +5,7 @@ import { Alert } from 'react-native';
 const mockLoad = jest.fn();
 const mockFamilie = jest.fn();
 let mockGemt: (result?: unknown) => unknown;
+let mockUdenSvar: () => void;
 let mockFokus: () => void;
 const mockEvidens = jest.fn();
 const mockHaendelser = jest.fn();
@@ -18,13 +19,19 @@ jest.mock('expo-router', () => ({
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../redaktion/SkrivePreviewSheet', () => ({
   // Biografien har sit eget ark uden onError; kun skærmens ark skal fanges.
-  SkrivePreviewSheet: (p: { onApplied: typeof mockGemt; onError?: unknown }) => { if (p.onError) mockGemt = p.onApplied; return null; },
+  SkrivePreviewSheet: (p: { onApplied: typeof mockGemt; onUafklaret: () => void; onError?: unknown }) => {
+    if (p.onError) { mockGemt = p.onApplied; mockUdenSvar = p.onUafklaret; }
+    return null;
+  },
 }));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
 jest.mock('../../lib/supabase', () => ({
   sessionsloesKlient: () => null,
   supabase: { auth: { getSession: () => new Promise(() => undefined), onAuthStateChange: jest.fn(), signOut: () => Promise.resolve({ error: null }) } },
+}));
+jest.mock('../../data/redaktionWrite', () => ({
+  ...jest.requireActual('../../data/redaktionWrite'), submitChange: () => Promise.resolve({ dryRun: false }),
 }));
 jest.mock('../../data/redaktionRead', () => {
   const venter = () => new Promise(() => undefined);
@@ -53,6 +60,8 @@ const svar = (name: string) => ({
     unions: [], parentChild: [] },
   aux: { sourcesBy: {}, godsListe: [], kildeListe: [], orgListe: [], medieListe: [], vaabenListe: [] },
 });
+const sletPreview = { antalRelationer: 1, antalFacts: 0, antalNarrativer: 0, antalBindinger: 0, antalMedlemskaber: 0,
+  relationer: [{ rolle: 'partner', retning: 'ud', modpartId: -1 }], kanFortrydes: true, aarsag: null, sletningBlokeret: false };
 const navnIStoren = () => useStore.getState().redaktionModel?.byId['-1']?.name;
 
 beforeEach(async () => {
@@ -139,8 +148,7 @@ test('forsidens »Til gennemsyn« og sletteboksen viser redaktionens navn, ikke 
   const forside = render(<Dashboard />);
   expect(await screen.findByText('Eksempel Ny')).toBeTruthy();
   forside.unmount();
-  mockSletPreview.mockResolvedValue({ antalRelationer: 1, antalFacts: 0, antalNarrativer: 0, antalBindinger: 0, antalMedlemskaber: 0,
-    relationer: [{ rolle: 'partner', retning: 'ud', modpartId: -1 }], kanFortrydes: true, aarsag: null, sletningBlokeret: false });
+  mockSletPreview.mockResolvedValue(sletPreview);
   render(<SletBekraeftSheet personId="-2" onClose={jest.fn()} onDeleted={jest.fn()} />);
   expect(await screen.findByText(/Eksempel Ny/)).toBeTruthy();
 });
@@ -164,4 +172,24 @@ test('fejler genhentningen ved fokus, bliver ugemt tekst i et faktakort stående
   await waitFor(() => expect(screen.queryByText(/Kunne ikke hente personens oplysninger/)).toBeNull());
   expect(screen.getByDisplayValue('Ugemt titel')).toBeTruthy();
   log.mockRestore();
+});
+
+test.each([['personskærmen', PersonEditor], ['historikken', HistorikSkaerm]])('går svaret på et gem tabt på %s, hentes navnet også', async (_, Skaerm) => {
+  render(<Skaerm />);
+  await waitFor(() => expect(mockUdenSvar).toBeDefined());
+  mockLoad.mockResolvedValue(svar('Eksempel Ny'));
+  await act(async () => { mockUdenSvar(); });
+  await waitFor(() => expect(navnIStoren()).toBe('Eksempel Ny'));
+});
+
+test('efter en sletning hentes listerne igen', async () => {
+  useStore.setState({ dryRun: false });
+  mockSletPreview.mockResolvedValue(sletPreview);
+  render(<PersonEditor />);
+  fireEvent.press(await screen.findByText(/Slet person$/));
+  fireEvent.press(await screen.findByText('Jeg bekræfter at personen skal slettes'));
+  mockLoad.mockClear();
+  await act(async () => { fireEvent.press(screen.getByText(/Slet \(kan fortrydes\)/)); });
+  await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+  useStore.setState({ dryRun: true });
 });

@@ -2,18 +2,19 @@
 // person kan slettes her, så det kan fortrydes. Mobil har ingen fuld sletning (»Slet helt«): for en ikke-offentlig
 // person forklarer arket hvorfor og henviser til web-redaktionen, og den simple sletning er slået fra.
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { sletAarsagTekst, sletKraeverSletHelt } from '@daa/core';
 import { fetchSletPreview, type SletPreview } from '../../data/redaktionRead';
-import { oversaetFejl, submitChange } from '../../data/redaktionWrite';
+import { erUafklaret, oversaetFejl, oversaetLaeseFejl, submitChange } from '../../data/redaktionWrite';
 import { useStore } from '../../store/useStore';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import { Body, BtnLabel, Mono, Serif } from '../Typography';
 
-export function SletBekraeftSheet({ personId, onClose, onDeleted }: {
+export function SletBekraeftSheet({ personId, onClose, onDeleted, onUafklaret }: {
   personId: string;
   onClose: () => void;
   onDeleted: () => void;
+  onUafklaret: () => void; // personen kan være slettet: kalderen går tilbage og henter igen
 }) {
   const dryRun = useStore((s) => s.dryRun);
   const model = useStore((s) => s.model);
@@ -35,7 +36,7 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted }: {
     setKraeverHelt(false);
     let aktiv = true;
     fetchSletPreview(personId).then((p) => { if (aktiv) setPreview(p); })
-      .catch((e) => { if (aktiv) setPreviewFejl(oversaetFejl(e instanceof Error ? e.message : String(e))); });
+      .catch((e) => { if (aktiv) setPreviewFejl(oversaetLaeseFejl(e instanceof Error ? e.message : String(e))); });
     return () => { aktiv = false; };
   }, [personId]);
 
@@ -48,6 +49,12 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted }: {
       if (!dryRun) onDeleted();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      if (erUafklaret(msg)) {
+        // Beskeden står over skærmen, man lander på; arket med sletteknappen er væk.
+        Alert.alert('Intet svar', 'Vi fik intet svar, så vi ved ikke, om personen er slettet. Se efter på listen, før du gør mere.');
+        onUafklaret();
+        return;
+      }
       setKraeverHelt(sletKraeverSletHelt(msg) !== null);
       setFejl(oversaetFejl(msg));
       setStatus('err');
@@ -58,9 +65,12 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted }: {
   const kanSlette = fortrydelig && bekraeftet && status !== 'busy';
   const helt = preview && !preview.kanFortrydes ? sletAarsagTekst(preview.aarsag ?? 'ukendt') : null;
 
+  // Mens der slettes, kan arket ikke lukkes: et sent udfald må ikke flytte brugeren fra en anden skærm.
+  const luk = status === 'busy' ? () => undefined : onClose;
+
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
+    <Modal visible transparent animationType="slide" onRequestClose={luk}>
+      <Pressable testID="slet-baggrund" style={styles.backdrop} onPress={luk} />
       <View style={styles.sheet}>
         <Serif size={20} style={{ marginBottom: 6 }}>{helt ? 'Slet helt — kan ikke fortrydes' : 'Slet person — kan fortrydes'}</Serif>
         <Mono size={10} color={dryRun ? Colors.inkMuted : Colors.live} style={{ marginBottom: 12 }}>
