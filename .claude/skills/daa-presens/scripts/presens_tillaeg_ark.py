@@ -3,13 +3,15 @@
 
   presens_tillaeg_ark.py byg tillaeg.json --eksport importklar.json --basis basis.json --ud ark.html
   presens_tillaeg_ark.py svar tillaeg.json arksvar.json --kobling kobling.json --ud-svar svar.json --ud-kobling kobling.json
+                                 [--eksport importklar.json --udelad udelad.json]
   presens_tillaeg_ark.py godkend tillaeg.json godkendelse.json --eksport importklar.json --poster poster.json --basis basis.json
                                  --sammenligning sammenligning.json --ny-basis basis2.json
 
 Arket har to skridt.  Er der **kort** (tvivl), hentes svarene som `arksvar.json`, `svar` deler dem i `svar.json` og `kobling.json`, og
 planen laves igen.  Er der ingen, godkendes hver **del** samlet i `godkendelse.json`, som er bundet til planens kontrolsum.  Intet er
 valgt på forhånd.  `godkend` prøver, at godkendelsen gælder netop denne plan, og skriver det, næste liste skal holdes op mod: kun det, der er
-godkendt.  Arket rummer bogens tekst om nulevende uden bopæl: det skrives privat (0600), og stdout er kun antal.
+godkendt.  Valgte et svar at holde en person helt ude, kræver `svar` også `--eksport` og `--udelad`; kør så eksporten igen med
+`--udelad`.  Arket rummer bogens tekst om nulevende uden bopæl: det skrives privat (0600), og stdout er kun antal.
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
+import presens_udelad
 from presens_basis import SKREVET, TillaegFejl, laeg_til, skriv, write_private_replace
 from presens_tillaeg import kontrol_bopael, kontrolsum, laeg_plan, laes_noder, uroert
 
@@ -52,7 +55,9 @@ _SPOERGSMAAL = {
     "DATO_KAN_IKKE_LAESES": "En dato kan ikke læses. Hvad gør vi?",
     "NAVN_KAN_IKKE_SAMMENLIGNES": "Navnene kan ikke sammenlignes. Hvad gør vi?",
     "NY_ADELSTITEL": "Bogen giver en adelstitel, vi ikke har. Skal den med?",
+    "TIDLIGERE_SLETTET": "Her er tidligere slettet en tekst. Skal personen med?",
 }
+_ROLLE = {"barn": "et barn af", "ægtefælle": "en ægtefælle til", "forælder": "en forælder til"}
 _VALG = {
     "ny": "En ny person: opret", "ikke_oprettet": "Opret ikke personen", "kendt": "Ja, det er", "kobling": "Samme person som",
     "familie": "Familien", "opret": "Ja, opret familien", "godkend": "Ja, båndet er rigtigt", "kun_oplysning": "Nej, lad det blive i bogens tekst",
@@ -61,6 +66,7 @@ _VALG = {
     "modstrid_vaelg_om": "Gem den, og bed redaktøren vælge om: bogen har nok ret", "kun_i_teksten": "Tag den ikke med",
     "levende": "Nej, levende", "doed": "Ja, død",
     "aendret": "Ja, tag titlen med", "nyt_faktum": "Ja, tag titlen med",
+    "udelad": "Nej, hold personen helt ude",
 }
 _VIRKNING = {
     "ny_levende_i_familien": "Får et medlem, der står som levende, og er derfor skjult for gæster og medlemmer.",
@@ -70,6 +76,8 @@ _VIRKNING = {
 
 
 def valg_tekst(grund: str, valg: str) -> str:
+    if (grund, valg) == ("TIDLIGERE_SLETTET", "ny"):
+        return "Ja, opret"
     if valg == "kun_oplysning" and grund in ("MULIGT_TRAEF", "MULIG_DUBLET"):
         return "Kun en oplysning: opret ikke"
     return _VALG.get(valg, valg)
@@ -315,8 +323,12 @@ def _kort(o: _Opslag, k: dict, raekker: list[dict]) -> str:
     poster = list({o.post[x]["record_key"]: o.post[x] for x in noegler if x in o.post}.values())
     hvem = o.om(k["grund"], k["noegler"])
     tal = [u for u in raekker if "noegle" in u]
+    titel = spoergsmaal(k["grund"])
+    if k["grund"] == "TIDLIGERE_SLETTET":
+        titel = (f"Her er tidligere slettet en tekst om {_ROLLE[k['rolle']]} {' og '.join(o.navn(i) for i in k['kendt'])} "
+                 f"({'listen' if len(k['udgaver']) == 1 else 'listerne'} {', '.join(k['udgaver'])}). Skal personen med?")
     felter = "".join(f'<label><input type="radio" name="{escape(k["id"])}" value="{escape(v)}"> {escape(t)}</label>' for v, t in _valg(o, k))
-    return (f'<section class="kort" data-kort="{escape(k["id"])}"><h3>{escape(spoergsmaal(k["grund"]))}</h3><p>{escape(hvem)}</p>'
+    return (f'<section class="kort" data-kort="{escape(k["id"])}"><h3>{escape(titel)}</h3><p>{escape(hvem)}</p>'
             + (_tabel(o, tal) if tal else "")
             + "".join(f"<p>Vi har: {escape(o.kendt(i))}</p>" for i in dict.fromkeys([*k["noegler"], *(k.get("mod") or [])] if not tal else []) if i in o.person)
             + "".join(f"<blockquote>{escape(p['tekst'])}<footer>PDF-side {p['pdfside']}</footer></blockquote>" for p in poster)
@@ -401,11 +413,33 @@ def laes_svar(plan: dict, fil: dict) -> tuple[dict, list[dict]]:
             raise TillaegFejl(f"SVAR_UGYLDIGT:{i}")
         if valg == "kobling":
             samme.append({"a": next(x for x in k["noegler"] if x != vaerdi and x not in (k.get("mod") or [])), "b": vaerdi})
-        else:
+        elif valg != "udelad":           # er intet svar: skrives i udelad.json
             svar[i] = {"valg": valg} | ({"vaerdi": vaerdi} if vaerdi else {})
     beroerte = {x for s in samme for x in s.values()}
     svar = {i: s | ({"udgaaet": True} if beroerte & {*i.partition(":")[2].split("+"), s.get("vaerdi")} else {}) for i, s in svar.items()}
-    return {"basis_sha256": plan["basis_sha256"], "eksport_sha256": plan["eksport_sha256"], "kort": svar}, samme
+    return {"basis_sha256": plan["basis_sha256"], "eksport_sha256": plan.get("svar_sum", plan["eksport_sha256"]), "kort": svar}, samme
+
+
+def laes_udelad(plan: dict, fil: dict) -> list[str]:
+    """Listens nøgler for dem, arkets svar holder helt ude.  Et korts kendte personer er aldrig med."""
+    _passer(plan, fil)
+    return sorted({x for k in plan["kort"] if fil["kort"].get(k["id"]) == "udelad" and "udelad" in k["valg"]
+                   for x in k.get("egne", k["noegler"])})
+
+
+def skriv_udelad(sti: Path, eksport: dict, noegler: list[str]) -> None:
+    """Føjer personerne til `udelad.json`; det, der står der i forvejen, bliver.  En nøgle uden »/« er en hel post.  Stykkerne
+    for de øvrige sættes bagefter (`presens_udelad.py --find`)."""
+    nu = {"format": presens_udelad.FORMAT, "udgave": eksport["udgave"], "tekst_sha256": eksport["tekst_sha256"], "poster": [],
+          "personer": [], "stykker": {}, "daekkede": {}}
+    if sti.exists():
+        gammel = _laes(sti)
+        if any(gammel.get(k) != nu[k] for k in ("format", "udgave", "tekst_sha256")):
+            raise TillaegFejl("UDELAD_PASSER_IKKE")
+        nu |= gammel
+    nu["poster"] = sorted({*nu["poster"], *(x for x in noegler if "/" not in x)})
+    nu["personer"] = sorted({*nu["personer"], *(x for x in noegler if "/" in x)})
+    skriv(sti, nu)
 
 
 def laes_godkendelse(plan: dict, fil: dict) -> dict[str, str]:
@@ -443,6 +477,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("fil", type=Path)
     for navn in ("--kobling", "--ud-svar", "--ud-kobling"):
         s.add_argument(navn, type=Path, required=True)
+    for navn in ("--eksport", "--udelad"):
+        s.add_argument(navn, type=Path)
     g.add_argument("fil", type=Path)
     for navn in ("--eksport", "--poster", "--basis", "--sammenligning", "--ny-basis"):
         g.add_argument(navn, type=Path, required=True)
@@ -453,12 +489,18 @@ def main(argv: list[str] | None = None) -> int:
             write_private_replace(a.ud, byg_ark(plan, _laes(a.eksport), _laes(a.basis)))
             print(json.dumps({"kort": len(plan["kort"])}))
         elif a.hvad == "svar":
-            svar, samme = laes_svar(plan, _laes(a.fil))
+            fil = _laes(a.fil)
+            svar, samme = laes_svar(plan, fil)
+            udelades = laes_udelad(plan, fil)
+            if udelades and not (a.eksport and a.udelad):
+                raise TillaegFejl("UDELAD_FIL_MANGLER")
+            if udelades:
+                skriv_udelad(a.udelad, _laes(a.eksport), udelades)
             kobling = _laes(a.kobling)
             kobling["samme"] = kobling.get("samme", []) + [x for x in samme if x not in kobling.get("samme", [])]
             skriv(a.ud_svar, svar)
             skriv(a.ud_kobling, kobling)
-            print(json.dumps({"svar": len(svar["kort"]), "koblinger": len(samme)}))
+            print(json.dumps({"svar": len(svar["kort"]), "koblinger": len(samme)} | ({"udelad": len(udelades)} if udelades else {})))
         else:
             dele = laes_godkendelse(plan, _laes(a.fil))
             skriv(a.ny_basis, naeste_basis(plan, dele, *(_laes(x) for x in (a.eksport, a.poster, a.basis, a.sammenligning))))
