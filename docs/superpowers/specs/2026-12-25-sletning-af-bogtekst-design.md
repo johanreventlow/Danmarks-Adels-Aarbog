@@ -28,7 +28,11 @@ Hvert tegn i teksten om personen erstattes af `█`. Rækken, dens nøgler, side
 | D. Hold teksten ude af godkendelser og hændelser fra starten | Fravalgt som løsning alene: de fælles skrivere sammenligner godkendelsen med det, der skrives, og 7b bruger dem. Tillæggets **egne** nye skrivere må ikke lægge bogtekst i deres hændelser (regel til B4 og B5) |
 
 At dække frem for at slette betyder også, at reglen fra 2026-11-14 om, at ingen af bogens tabeller må stå på personsletningens tilladelsesliste, **ikke ændres**. Det, der ændres, er
-sætningen »UPDATE forbliver forbudt uden undtagelse«.
+sætningen »UPDATE forbliver forbudt uden undtagelse«. Det er en ny undtagelse fra invariant 1; den står i `docs/decisions.md` og føjes til CLAUDE.md, når ændringen er i prod.
+
+En UPDATE på disse tabeller genkontrolleres ikke af andre triggere (de er `BEFORE INSERT` eller `AFTER INSERT`). Værnet i afsnit 4 er derfor det eneste og skal kunne stå alene.
+
+**En række er dækket, når teksten rummer `█`.** Tegnet findes ikke i bøgerne, og en import afviser det.
 
 ## 3. Hvad der dækkes
 
@@ -45,31 +49,39 @@ sætningen »UPDATE forbliver forbudt uden undtagelse«.
   vælge at dække en hel post. Valget indgår i forhåndsvisningens kontrolsum.
 - **Flere udgaver af teksten.** Er en post rettet (`source_observation_text`), dækkes den gældende tekst efter reglerne ovenfor, og alle ældre udgaver og ældre klausulsæt helt.
 
+**Stederne tages fra personsletningens eget inventar.** Hver række i `person_purge_inventar()` og `person_purge_undtagelser()`, der kan bære bogtekst, får én af tre handlinger: dækkes, slettes allerede, eller
+bliver med en begrundelse. En test fejler, når en ny tekst- eller JSON-kolonne mangler en handling. Det omfatter mindst:
+
 | Sted i databasen | Hvordan |
 |---|---|
-| `verbatim_text` i `source_record_occurrence`, `source_observation`, `source_observation_text`, `source_mention` | Samme tegnpositioner i alle fire. `physical_fingerprint` og `structural_fingerprint` beregnes på ny af den dækkede tekst |
+| `verbatim_text` i `source_record_occurrence`, `source_observation`, `source_observation_text`, `source_mention` | Samme tegnpositioner i alle fire |
 | `interpretation.value` og `decision_evidence` | Alle versioner af fortolkninger om personen, og relationer, personen er part i |
 | `reimport_event.payload` | Hændelser for personens egen post og persona: alt undtagen nøglerne nedenfor. Hændelser for andres berørte poster: kun postens tekst, og den helt |
-| `reimport_authorization.authorized_elements` | Samme elementer efter samme regel |
-| `evidence` i anker-, revisions-, placerings-, promotions- og klausulrækker, `basis` i kandidatrækker | Fritekst, når rækken hører til personens kildepersona eller egen post |
+| `reimport_authorization.authorized_elements` og `import_metadata` | Samme elementer efter samme regel |
+| `evidence`, `context`, `basis`, `note`, `mapping`, `expected` i identitets-, anker-, revisions-, placerings-, promotions-, klausul-, kontrol- og genåbningsrækker, og `clause_flags` | Dækkes, når rækken hører til personens kildepersona, egen post eller en dækket fortolkning |
+| `creation_import_disposition` (`noegle`, `vaerdi`), `creation_import_fortrydelse_raekke.raekke` | Dækkes efter samme regel; den sidste slettes i dag kun for en person med profil |
 
 **I JSON er udgangspunktet, at alt dækkes.** Kun nøgler på en lukket liste bliver stående, og kun når værdien er et id, en version, en position eller et fast ord: det, senere læsere bruger
-(`source_record_key`, `source_persona_id`, `interpretation_key`, `binding_id`, `event_id`, `predicate`, id'erne i `result_receipt` m.fl.). Tal uden for listen bliver `null`, for et årstal er også
-en oplysning. En ny nøgle er dermed dækket, til nogen har taget stilling til den.
+(`source_record_key`, `source_persona_id`, `interpretation_key`, `binding_id`, `event_id`, `predicate`, `rule`, `family_id`, id'erne i `result_receipt` m.fl.). `rule` og `family_id` afgør, hvad en fortrydelse sletter
+(`import_fortryd_saet`). Tal uden for listen bliver `null`, for et årstal er også en oplysning. En ny nøgle er dermed dækket, til nogen har taget stilling til den. Listernes egne nøgler er
+løbenumre (`<udgave>#<nr>`) uden navne.
 
-**Korte kontrolsummer kan gættes.** En kontrolsum af et navn eller en dato kan efterprøves ved at gætte. Derfor beregnes `after_sha256` og de øvrige summer i en dækket række på ny. Importens
-samlede kontrolsummer (manifest og godkendelse) bliver: de dækker hele listen og afslører ingen enkelt person.
+**Kontrolsummerne i egne kolonner og fortolkningens nøgle bliver** (afsnit 7). De kan ikke læses som tekst, og en genberegning ville ramme skrivelisten, hændelserne og de nøgler, andre rækker peger på.
+Summer inde i en dækket JSON-værdi dækkes med resten.
 
 ## 4. Værnene
 
-- **Kun kilder, der er mærket.** En ny privat tabel, `private.bogtekst_sletbar(source_id, grund, oprettet_at)`, siger, hvilke bøger reglen gælder. Den skrives kun ved en ceremoni, når kilden oprettes, og kan ikke
-  ændres bagefter. Den er valgt frem for et felt i skriverprofilen, fordi Bardenfleths gren ændrer profilens kontrol. Et tillæg kan ikke begynde, hvis kilden ikke er mærket (regel til B3).
+- **Kun kilder, der er mærket.** En ny privat tabel, `private.bogtekst_sletbar(source_id, grund, oprettet_at)`, siger, hvilke bøger reglen gælder. Den skrives kun ved en ceremoni i prod: for en liste, når
+  kilden oprettes; for en bog, vi har, ved en senere ceremoni. En række kan ikke ændres eller slettes. Tabellen klassificeres i `creation_import_tabelklasse()` og i personsletningens inventar. Den er valgt frem for et felt i skriverprofilen, fordi Bardenfleths gren ændrer profilens kontrol. Et tillæg kan ikke begynde, hvis kilden ikke er mærket (regel til B3).
 - **Kun i netop den sletning.** Som ved personsletningen skrives en liste (transaktion, forbindelse, tabel, nøgle) før ændringen, og den tømmes, før funktionen er færdig.
 - **Kun dækning.** `reject_evidence_mutation` og `reject_reimport_writer_mutation` slipper en `UPDATE` igennem, når rækken står på listen, kilden er mærket, og en funktion har efterprøvet, at den nye
   række er den gamle med tegn erstattet af `█` (i JSON: samme nøgler, og hver værdi er uændret, dækket eller `null`), og at kun de nævnte kolonner er ændret. Bogens ord kan altså dækkes, men aldrig
   omskrives. DELETE og TRUNCATE er uændrede.
-- **Godkendelsen** har ikke noget værn mod ændring i dag; den ændres kun fra samme funktion.
-- **En dækket post er lukket.** Nye omtaler, tekstrettelser og klausulsæt på den afvises med `BOGTEKST_DAEKKET`.
+- **Godkendelsen får et værn.** `reimport_authorization` rummer hele listens tekst i én række og har i dag ingen spærring mod ændring. Den får en trigger, der kun tillader, at status forbruges eller udløber, og
+  dækning efter samme kontrol.
+- **En dækket post er lukket, også når kun en del er dækket.** Enhver ny forekomst, observation, tekstudgave, omtale eller klausul under posten afvises med `BOGTEKST_DAEKKET`. Det er nødvendigt: genåbnes en fortrudt import og
+  køres igen med samme manifest, springer skriveren forekomsten over, men skriver observation og omtale på ny med den fulde tekst (`ensure_reimport_source_evidence`).
+  Efter en dækning kan listen kun køres igen med et nyt manifest, hvor teksten er udeladt som i afsnit 6, og hvor de dækkede poster ikke er med.
 
 ## 5. Indgange
 
@@ -79,18 +91,21 @@ samlede kontrolsummer (manifest og godkendelse) bliver: de dækker hele listen o
 | Ny: `red_slet_kildeperson_tekst_preview`, `red_slet_kildeperson_tekst` | For en person uden profil. Kun redaktion; afviser, hvis kildepersonaen er bundet til en profil |
 
 - **Låsene er dem, personsletningen allerede tager**, udvidet med de berørte lister og poster i samme orden. Andres poster er nye i låsemængden.
-- **Åben import.** Er listens import skrevet, men ikke udgivet, afvises sletningen med besked om at fortryde importen først. Efter udgivelsen lukker sletningen listens fortrydelse, som i dag (T6).
+- **Åben import.** Er listens import skrevet, men ikke udgivet, afvises sletningen med besked om at fortryde importen først. Efter udgivelsen lukker
+  dækningen selv listens fortrydelse (`vindue_lukket_at` med grund). Det sker ikke af sig selv: i dag lukker den, fordi en række er væk, og ved dækning er alle rækker der stadig.
 - **En fortrudt import** lader i dag teksten stå. Den kan derfor også slettes gennem funktionen for personer uden profil. Om en fortrudt liste skal kunne dækkes samlet, er udeladt, til der er et behov.
 - **Medierne og siden i appen** er uændrede. Redaktionens skærm viser `█` i køen over kildepersoner; en pænere tekst er en senere webopgave.
 
 ## 6. Når den næste liste kommer
 
-En slettet nulevende står også i den næste præsensliste. Uden en regel bliver personen oprettet igen.
+En slettet nulevende står også i de andre præsenslister. Uden en regel kommer både profilen og **teksten** ind igen, for posten skrives som kilde, uanset om personen oprettes.
 
-- **Regel til N1 i tillægget:** en ny person, hvis forælder eller ægtefælle har en dækket post eller klausul i en ældre liste, er altid et kort: »Her er tidligere slettet en tekst. Skal personen oprettes?«
-  Reglen bruger kun, at noget *er* dækket, og gemmer ikke, hvem det var.
-- **Grænse:** er personen uden kendt familie i listen, fanger reglen det ikke. Så standser N3 (ingen løse personer) oprettelsen.
-- **De ældre lister** importeres efter 2012-14. Samme regel gælder, uanset hvilken vej i tiden der importeres.
+- **Spørgsmålet stilles, før noget skrives.** Er en ny person i listen barn af, forælder til eller gift med en kendt person, og er der en dækket tekst om en i samme rolle i en liste, vi har, bliver det altid
+  et kort: »Her er tidligere slettet en tekst. Skal personen med?« Basis til arket slår det op ad to veje: kildepersona → omtale → dækket observation, og de parter, der står på relationen til den kendte person.
+  Begge veje består efter sletningen, selv om kildepersonaen er afvist (`not_a_person`).
+- **Svaret »nej«** holder personens egen post helt ude af importen og erstatter teksten om personen i andres poster med `[udeladt]`, som bopæl allerede erstattes med `[bopæl udeladt]`. Teksten når aldrig databasen.
+- **Er der ingen kendt familie i listen,** standser N3 (ingen løse personer). Det kort får samme svarmulighed.
+- **Grænse:** reglen husker, at noget *er* slettet, ikke hvem. Redaktøren kan derfor svare forkert, hvis der er flere søskende. Arket viser listens navn, og det er redaktøren, der ved, hvem der bad om sletningen.
 - **Fravalgt:** en liste over slettede personer. Projektejeren fravalgte 2026-11-14, at der står noget tilbage om en slettet.
 
 ## 7. Det, der bliver tilbage
@@ -102,6 +117,7 @@ En slettet nulevende står også i den næste præsensliste. Uden en regel blive
 | Databasens egne filer | Den gamle række, til PostgreSQL har ryddet op | Vejledningen kører `VACUUM` på de berørte tabeller |
 | Projektejerens computer | `work_praesensliste_*`, arket og basis til næste liste | Et lille lokalt værktøj fjerner personen fra dem; en opgave i planen for B1 |
 | Den trykte bog og PDF'en | Alt | Uden for vores rækkevidde |
+| Databasen | **Kontrolsummer** af de slettede rækker (`after_sha256`, `physical_fingerprint`, `structural_fingerprint`, `interpretation_key`). Teksten kan ikke læses ud af dem, men en, der har direkte adgang til databasen og bogen, kan bekræfte et gæt | Bevidst rest. Kun projektejeren har den adgang |
 | Databasen | At en post er dækket, dens længde og sidetal, og at kildepersonaen er afvist | Kan kun ses af redaktionen |
 
 ## 8. Bevis
@@ -109,13 +125,15 @@ En slettet nulevende står også i den næste præsensliste. Uden en regel blive
 Alt med opdigtede personer i en syntetisk testbase:
 
 1. **Ingen steder.** En liste med særlige, opdigtede ord importeres. Én person slettes. En søgning, der læser **alle** tekst- og JSON-kolonner i `public` og `private` fra kataloget, finder ingen af ordene.
-   Søgningen kender ikke afsnit 3, så et glemt sted gør den rød. Den køres også på personer uden profil.
+   Søgningen kender ikke afsnit 3, så et glemt sted gør den rød. Den køres også på personer uden profil. Prøvelisten skal igennem tekstrettelse, genåbning, rettet ægteskabsnummer, kontrolkørsel og
+   importfortrydelse, for søgningen fanger kun de steder, der er skrevet i.
 2. **De andre.** Alle andre rækker er ens før og efter, bortset fra dækkede tegn. Ægtefællens, barnets og forælderens profil og kilder vises som før for gæst, medlem og redaktør.
-3. **Værnet.** Databasen afviser at ændre ét bogstav til et andet, at dække uden for en sletning, at dække en post i en bog, der ikke er mærket, og at slette rækken.
-4. **Kontrolsummer.** Ingen sum i de berørte rækker er summen af et af de slettede ord eller af den gamle række.
-5. **Læserne.** Hver funktion, der læser `payload`, `authorized_elements` eller `verbatim_text` efter afsluttet import, køres på en dækket post og svarer uden fejl. Listen laves fra kataloget.
+3. **Værnet.** Databasen afviser, også på godkendelsen, at ændre ét bogstav til et andet, at dække uden for en sletning, at dække en post i en bog, der ikke er mærket, og at slette rækken.
+4. **Genkørsel.** Import, fortrydelse, dækning, genåbning og samme manifest igen: afvises, og søgningen i 1 finder stadig intet.
+5. **Læserne.** Hver funktion, der læser `payload`, `authorized_elements` eller `verbatim_text` efter afsluttet import, køres på en dækket post, svarer uden fejl og giver **samme svar for de andre personer** som før.
+   Det gælder især læsere, der tæller vielser i teksten eller tager alle fortolkninger, der ikke er afvist. Listen laves fra kataloget.
 6. **Samtidighed.** Sletning mod udgivelse af et tillæg, mod en tekstrettelse og mod en anden sletning i samme post. Ingen baglås.
-7. **Næste liste.** Den slettede person giver et kort og bliver ikke oprettet.
+7. **Næste liste.** Den slettede person giver et kort. Efter svaret »nej« er personen ikke oprettet, og søgningen i 1 finder intet fra den nye liste.
 8. **Tid.** Under redaktørens grænse på 8 sekunder på en liste i fuld størrelse.
 9. **7b uændret.** 7b's tests og testvektorer er ens, og `person_purge_tilladte_tabeller()` er uændret.
 
@@ -125,4 +143,5 @@ Alt med opdigtede personer i en syntetisk testbase:
 
 | Spørgsmål | Anbefaling |
 |---|---|
-| **Skal det også gælde nulevende i stamtavlerne?** Stamtavlen 2018-20 har egne poster om 46 nulevende (`docs/database-historik.md`, 149b). I den lokale prøve mod den stamtavle var alle personer i Reventlows lister kendt i forvejen. Slettes en af de 46, bliver stamtavlens tekst stående, selv om listens er væk | **Ja, for personer, der er nulevende, når de slettes.** Ellers indfrier B ikke det, det blev valgt for. Teknisk er det samme løsning med et mærke mere, men stamtavlens poster er længere, har udgivne biografier og skal prøves for sig. Listerne behøver ikke vente på den prøve |
+| **Skal det også gælde nulevende i stamtavlerne?** Stamtavlen 2018-20 har egne poster om 46 nulevende (`docs/database-historik.md`, 149b). I den lokale prøve mod den stamtavle var alle personer i Reventlows lister kendt i forvejen. Slettes en af de 46, bliver stamtavlens tekst stående, selv om listens er væk | **Ja, for personer, der er nulevende, når de slettes.** Ellers indfrier B ikke det, det blev valgt for. Prisen: løsningen er den samme, men stamtavlens tekst ligger også i biografier og kildehenvisninger, posterne nævner flere andre, og prøverne skal dække de ældre skrivere. Det er et særskilt trin efter listerne og forsinker dem ikke |
+| **Må de andre i en post miste bogens ord om sig selv?** Slettes Anna, dækkes hele hendes post. Den kan også rumme bogens linje om hendes mand. Hans profil, oplysninger og sidetal bliver, men ordlyden kan ikke læses mere | **Ja.** Linjen om ham siger næsten altid også noget om Anna, fx vielsen |
