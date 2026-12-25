@@ -213,6 +213,9 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 | B9 | **Oprettelse** (N1-N7): levende og private personer, bånd til kendte familier. Dubletprøven gentages ved skrivningen (N1) | B1-B7, D1-D3 | Den opdigtede slægt fra A5 hele vejen gennem databasen; tællinger som gæst og medlem passer med arket | DDL |
 | B10 | **Prod:** DDL, kilderække, import af 2012-14, udgivelse | B1-B8 | Hvert skridt har sin egen kopi, prøve og ja | Ja |
 
+**Til B1's egen plan** (fra gennemgangen af designet): prøven af genkørsel skal have en relationsfortolkning på en dækket klausul, for værnet nævner kun tekst, ikke fortolkninger. Det nye manifest skal kunne
+få databasens dækkede tekst, og B7 er i dag beskrevet som kun antal og id'er.
+
 B1 skal være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende.
 
 **Rækkefølge:** B1 → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B9 når en liste med nye personer står for tur.
