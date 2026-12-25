@@ -2,6 +2,7 @@
 // publikums-(tabs). person/[id] pushes uden for tabbaren (spec §2).
 import { useEffect } from 'react';
 import { Stack } from 'expo-router';
+import { skaermLayout } from '../../components/Fejlgraense';
 import { useStore } from '../../store/useStore';
 
 export default function RedaktionLayout() {
@@ -13,7 +14,7 @@ export default function RedaktionLayout() {
   }, [rolle, redaktionStatus, loadRedaktionModel]);
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack screenLayout={skaermLayout} screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(red-tabs)" />
       <Stack.Screen name="person/[id]" />
       <Stack.Screen name="entitet/person" />

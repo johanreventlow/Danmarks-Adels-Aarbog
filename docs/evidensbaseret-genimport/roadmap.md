@@ -55,6 +55,21 @@ Når C3 har nået sin stopport, er rækkefølgen:
      af personer, familier og fakta, placement og publicering uden `load_daa.R`.
      Kræver spec for opret-benet først (B4).
 
+### Før en ny stamtavle begynder
+
+Besluttet 2026-12-25 (decisions). Gælder stamtavler efter de tre igangværende importer: 7b, Bardenfleth (DAA 1948) og Ahlefeldt (DAA 1929).
+Punkterne tages i rækkefølge:
+
+1. **De tre igangværende importer gøres færdige.** Ingen ny slægt begyndes før det.
+2. **Én fast godkendelsesprøve, som alle bøger skal bestå.** Den må ikke nøjes med importens egen dækningskontrol; resultatet holdes op mod
+   et facit, der er lavet uden om importen.
+3. **Genkendelse af samme person på tværs af slægter måles og løses.** En ægtefælle i én stamtavle har ofte sin egen post i en anden.
+4. **Én slægt mere fra DAA 1929 eller DAA 1948 som gentagelsesprøve.** Færdigbevis: den importeres med en profil og data, uden ny kode og
+   uden databaseændring. Først da må flere slægter fra de samme årbøger tages efter hinanden.
+
+En årbog med en ny opstilling kræver fortsat egen forundersøgelse og tilpasning. Rækkefølgen ændrer ikke det aktive mål eller beslutningen om
+præsenslisterne (#883), og den giver ikke lov til import i prod; hver import kræver stadig projektejerens ja.
+
 Roadmaprækkefølgen må kun ændres gennem en begrundet beslutningspost i
 `docs/decisions.md`. En implementerende agent må ikke selv omprioritere
 programmet.

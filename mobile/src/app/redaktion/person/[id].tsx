@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { InitialBadge } from '../../../components/InitialBadge';
 import { TopBar } from '../../../components/TopBar';
+import { SektionGraense } from '../../../components/Fejlgraense';
 import { CenterMsg } from '../../../components/CenterMsg';
 import { FaktaKort, type FaktaAction } from '../../../components/redaktion/FaktaKort';
 import { HaendelseTidslinje } from '../../../components/redaktion/HaendelseTidslinje';
@@ -64,6 +65,7 @@ import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognos
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
 import { MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
+import { genindlaesRedaktion } from '../../../store/genindlaesRedaktion';
 import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 
@@ -105,6 +107,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const redaktionModel = useStore((s) => s.redaktionModel);
   const redaktionAux = useStore((s) => s.redaktionAux);
   const redaktionStatus = useStore((s) => s.redaktionStatus);
+  const loadRedaktionModel = useStore((s) => s.loadRedaktionModel);
   const showAnn = useStore((s) => s.showAnnotations);
   const dryRun = useStore((s) => s.dryRun);
   const setDryRun = useStore((s) => s.setDryRun);
@@ -313,9 +316,15 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   }
 
   if (redaktionStatus === 'idle' || redaktionStatus === 'loading') return <CenterMsg title="Person">Henter…</CenterMsg>;
-  if (redaktionStatus === 'error') return <CenterMsg title="Person">Kunne ikke hente redaktion-data.</CenterMsg>;
-  if (!person) return <CenterMsg title="Person">Personen blev ikke fundet.</CenterMsg>;
+  if (redaktionStatus === 'error') return <CenterMsg title="Person" onProevIgen={() => { void loadRedaktionModel(); }}>Kunne ikke hente redaktion-data.</CenterMsg>;
+  if (!person) return <CenterMsg title="Person" onProevIgen={() => { void genindlaesRedaktion(); }}>Personen blev ikke fundet.</CenterMsg>;
 
+  // Kun efter en fejl i et ark: hvilket det var, vides ikke, så alle lukkes. De, der selv gemmer, har hver sin grænse.
+  const lukArk = () => {
+    setPickerType(null); setSkiftSted(null); setPartnerPicker(false); setUnionScratch(null); setBarnPickerFam(null);
+    setBarnScratch(null); setFlytBarnScratch(null); setSsPicker(false); setSsScratch(null); setMediaDetalje(null);
+    setVaelgEksisterendeOpen(false); setStoryEditor(null);
+  };
   const datoeFor = (pid: string) => ({ foedsel: redaktionModel?.byId?.[pid]?.born ?? null, doed: redaktionModel?.byId?.[pid]?.died ?? null });
 
   return (
@@ -417,15 +426,18 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         </View>
 
         {/* Panelet bruger samme-person-links til at finde konkurrerende forældre; uden dem vises det ikke. */}
+        <SektionGraense navn="Forældre" tegn={() => (<>
         {sammeSomH.status === 'fejl' ? (
           <HenteFejl hvad="forældre (samme-person-links mangler)" onProevIgen={sammeSomH.genhent} />
         ) : id ? <ForaeldrePaastandePanel personId={id} onChange={setPending} sammeSom={sammeSom} reloadKey={foraeldreReload} /> : null}
+        </>)} />
 
         {showAnn ? (
           <Mono size={10} color={Colors.bordeaux} style={{ marginBottom: 12 }}>
             Konklusion ← oplysninger. Hver oplysning er én kildes udsagn.
           </Mono>
         ) : null}
+        <SektionGraense navn="Oplysninger" tegn={() => (<>
         {evH.status === 'fejl' ? (
           <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} />
         ) : ev === null ? (
@@ -512,7 +524,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           </View>
         </View>
         </>)}
+        </>)} />
 
+        <SektionGraense navn="Hændelser" tegn={() => (<>
         {haendelserH.status === 'fejl' ? (
           <HenteFejl hvad="hændelserne" onProevIgen={haendelserH.genhent} />
         ) : (
@@ -529,7 +543,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
               kilder: prefill.kilder.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })) });
           }} />
         )}
+        </>)} />
 
+        <SektionGraense navn="Minihistorier" tegn={() => (
         <View style={editorStyles.narrativSektion}>
           <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 7 }}>MINIHISTORIER · ALLE STATUSSER</Mono>
           {storiesH.status === 'fejl' ? <HenteFejl hvad="historierne" onProevIgen={storiesH.genhent} /> : null}
@@ -561,10 +577,14 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           {storiesH.status === 'ok' && !stories.length ? <Mono size={9} color={Colors.inkMuted}>Ingen historier endnu.</Mono> : null}
           {storiesH.status === 'henter' && !stories.length ? <Mono size={9} color={Colors.inkMuted}>Henter…</Mono> : null}
         </View>
+        )} />
 
-        <NarrativEditor subjektType="person" subjektId={id!} media={media} mediaThumbUris={mediaThumbUris} />
+        <SektionGraense navn="Biografi">
+          <NarrativEditor subjektType="person" subjektId={id!} media={media} mediaThumbUris={mediaThumbUris} />
+        </SektionGraense>
 
         {/* Materiale (mediehåndtering Slice 0g+0h) */}
+        <SektionGraense navn="Materiale" tegn={() => (
         <View style={editorStyles.narrativSektion}>
           <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 6 }}>Materiale</Mono>
           {mediaH.status === 'fejl' ? <HenteFejl hvad="materialet" onProevIgen={mediaH.genhent} /> : null}
@@ -585,9 +605,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             </Pressable>
           </View>
         </View>
+        )} />
 
         {/* Familie & relationer */}
-        {redaktionModel ? (() => {
+        <SektionGraense navn="Familie og relationer" tegn={() => (redaktionModel ? (() => {
           const kld = redaktionAux?.sourcesBy[id!] ?? [];
           const PersonRad = ({ pid, navn }: { pid: string | null; navn: string }) => (
             <Pressable style={personEditorSheetStyles.relRad} disabled={!pid}
@@ -717,9 +738,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                 {kld.map((s, i) => <View key={i} style={editorStyles.sekRad}><Body size={13}>{s.work}</Body><Mono size={9} color={Colors.inkMuted}>{s.ref}</Mono></View>)}</>) : null}
             </View>
           );
-        })() : null}
+        })() : null)} />
       </ScrollView>
 
+      <SektionGraense navn="Arket" onLuk={lukArk} tegn={() => (<>
       {pickerType ? (
         <EntitetPicker type={pickerType}
           onClose={() => setPickerType(null)}
@@ -813,17 +835,6 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           onGenopret={() => { setPending({ art: 'genopretMedia', subjektType: 'person', subjektId: id!, mediaId: mediaDetalje.id }); setMediaDetalje(null); }}
         />
       ) : null}
-      {uploadSheetOpen ? (
-        <MediaUploadSheet
-          target={{ afbildetPersonId: id! }}
-          onClose={() => setUploadSheetOpen(false)}
-          onApplied={refreshMedia}
-          onGem={(payload) => {
-            setPending({ art: 'uploadMedia', subjektType: 'person', subjektId: id!, payload });
-            setUploadSheetOpen(false);
-          }}
-        />
-      ) : null}
       {vaelgEksisterendeOpen ? (
         <VaelgEksisterendeMedieSheet maalType="person" maalId={id!} harAllerede={media.map((m) => m.id)}
           onClose={() => setVaelgEksisterendeOpen(false)}
@@ -869,6 +880,21 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             setSsScratch(null);
           }} />
       ) : null}
+      </>)} />
+      <SektionGraense navn="Upload" skriver onLuk={() => setUploadSheetOpen(false)}>
+        {uploadSheetOpen ? (
+          <MediaUploadSheet
+            target={{ afbildetPersonId: id! }}
+            onClose={() => setUploadSheetOpen(false)}
+            onApplied={refreshMedia}
+            onGem={(payload) => {
+              setPending({ art: 'uploadMedia', subjektType: 'person', subjektId: id!, payload });
+              setUploadSheetOpen(false);
+            }}
+          />
+        ) : null}
+      </SektionGraense>
+      <SektionGraense navn="Gem ændringen" skriver onLuk={() => setPending(null)}>
       <SkrivePreviewSheet
         change={pending}
         onClose={() => setPending(null)}
@@ -909,6 +935,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           if (storageWarning) Alert.alert('Storage-advarsel', storageWarning);
         }}
       />
+      </SektionGraense>
+      <SektionGraense navn="Slet person" skriver onLuk={() => setConfirmDeleteOpen(false)} tegn={() => (<>
       {confirmDeleteOpen ? (
         <SletBekraeftSheet
           personId={id!}
@@ -919,6 +947,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           }}
         />
       ) : null}
+      </>)} />
     </View>
   );
 }

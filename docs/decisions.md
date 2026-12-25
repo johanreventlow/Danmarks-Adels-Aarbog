@@ -2,6 +2,23 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: tre importer færdige, fast godkendelsesprøve og genkendelse på tværs af slægter, før en ny stamtavle begynder (2026-12-25)
+
+> Projektejeren spurgte, om modellen er stærk nok til at tage flere slægter selvstændigt, og bad om at få anbefalingen skrevet ind her og i roadmappet.
+
+- **Vurderingen:** næsten, men ikke endnu. Læsning, opdeling og udtræk kan køre stort set selvstændigt. Importen kan ikke: hver ny årbog har krævet nye
+  regler, og ingen stamtavle er kommet hele vejen gennem den nye kæde i prod.
+- **Rækkefølgen** står i [roadmappet](evidensbaseret-genimport/roadmap.md) (»Før en ny stamtavle begynder«): de tre igangværende importer, godkendelsesprøven,
+  genkendelsen på tværs af slægter og så én slægt mere fra DAA 1929 eller 1948 som gentagelsesprøve.
+- **Hvorfor en fast prøve:** de farligste fejl er stille. I lokale prøver af DAA 1929 gav navnereglen 23 ægtefæller et halvt navn, og dækningskontrollen godkendte
+  en kørsel, hvor alle ægtefæller manglede på grund af en fejl i et hjælpeprogram. Kun et facit lavet i hånden viste det. Begge er fundet før import.
+- **Hvorfor genkendelse på tværs:** slægterne giftede sig ind i hinanden. Problemet vokser med hver slægt og afgør, om »er vi i familie?« svarer rigtigt. Det er
+  ikke målt endnu, hvor mange der bliver oprettet to gange.
+- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 90 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (66 på grund af en
+  titel i navnet), og ægtefællen skal oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
+- **Fravalgt:** at begynde på flere slægter nu og rette modellen undervejs. Så skal samme fejl findes og rettes i flere bøger på én gang.
+- **Uændret:** 7b er det aktive mål, og tillægget til præsenslisterne (#883) er næste mål efter 7b's første import.
+
 ## BESLUTTET: en præsensliste både opdaterer kendte personer og opretter nye; næste mål efter 7b's første import (#883, 2026-12-25)
 
 > Projektejeren 25/12: »ja, tillægget skal være næste mål«, og idealet er »en kombination af tillæg og import, sådan at allerede eksisterende personer bliver opdateret
