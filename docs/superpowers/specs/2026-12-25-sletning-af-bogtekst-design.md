@@ -46,7 +46,7 @@ En UPDATE på disse tabeller genkontrolleres ikke af andre triggere (de er `BEFO
 | **En andens post uden klausul om personen** | Omtalen selv, og posten kommer på kontrollisten |
 
 - **Kontrollisten.** Forhåndsvisningen viser de poster, hvor et af personens navne stadig står efter dækningen, og de kildepersonas i lister, der ligner personen, men ikke er bundet. Redaktøren kan
-  vælge at dække en hel post. Valget indgår i forhåndsvisningens kontrolsum.
+  vælge at dække en hel post. Det er et særskilt skridt med egen bekræftelse (afsnit 5), og forhåndsvisningen hentes igen bagefter.
 - **Flere udgaver af teksten.** Er en post rettet (`source_observation_text`), dækkes den gældende tekst efter reglerne ovenfor, og alle ældre udgaver og ældre klausulsæt helt.
 
 **Stederne tages fra personsletningens eget inventar.** Hver række i `person_purge_inventar()` og `person_purge_undtagelser()`, der kan bære bogtekst, får én af tre handlinger: dækkes, slettes allerede, eller
@@ -80,16 +80,16 @@ Summer inde i en dækket JSON-værdi dækkes med resten.
 - **Godkendelsen får et værn.** `reimport_authorization` rummer hele listens tekst i én række og har i dag ingen spærring mod ændring. Den får en trigger, der vogter de to
   kolonner med tekst: `authorized_elements` må kun dækkes, og `import_metadata` må udfyldes én gang, som importens egen udstedelse gør i dag, og derefter kun dækkes. Øvrige kolonner ændres som hidtil.
 - **En dækket post tager kun imod sin egen dækkede tekst,** også når kun en del er dækket. En ny forekomst, observation, tekstudgave, omtale eller klausul under posten, der ikke er tegn for tegn den dækkede
-  tekst på samme sted, afvises med `BOGTEKST_DAEKKET`. Det er nødvendigt: genåbnes en fortrudt import og
+  tekst på samme sted, afvises med `BOGTEKST_DAEKKET`. Det gælder også en ny **godkendelse** med teksten, for den gemmer hele listen og kan kaldes for sig. En helt dækket klausul kan ikke være bevis for en ny fortolkning. Det er nødvendigt: genåbnes en fortrudt import og
   køres igen med samme manifest, springer skriveren forekomsten over, men skriver observation og omtale på ny med den fulde tekst (`ensure_reimport_source_evidence`).
-  Skal listen køres igen, laves et nyt manifest: personens egen post er ikke med, og andres delvist dækkede poster skrives med databasens dækkede tekst. Så beholder ægtefællen sin post som kilde.
+  Skal listen køres igen, laves et nyt manifest: personens egen post er ikke med, og andres delvist dækkede poster skrives med databasens dækkede tekst. Databasen giver kun tegnpositionerne, og dækningen lægges på det lokale udtræk, så ingen tekst hentes ud. Så beholder ægtefællen sin post som kilde.
 
 ## 5. Indgange
 
 | Funktion | Ændring |
 |---|---|
 | `red_slet_person_helt_preview`, `red_slet_person_helt` | Forhåndsvisningen får en del om bogens tekst: antal dækkede poster pr. liste, kontrollisten og **hvad der bliver stående fra bøger, der ikke er mærket**. Dækningen sker i samme transaktion som sletningen |
-| Ny: `red_slet_kildeperson_tekst_preview`, `red_slet_kildeperson_tekst` | For en person uden profil. Kun redaktion; afviser, hvis kildepersonaen er bundet til en profil |
+| Ny: `red_slet_kildetekst_preview`, `red_slet_kildetekst` | For en person uden profil, og for en hel post fra kontrollisten. Kun redaktion; afviser, hvis kildepersonaen er bundet til en profil |
 
 - **Låsene er dem, personsletningen allerede tager**, udvidet med de berørte lister og poster i samme orden. Andres poster er nye i låsemængden.
 - **Åben import.** Er listens import skrevet, men ikke udgivet, afvises sletningen med besked om at fortryde importen først. Efter udgivelsen lukker
@@ -116,7 +116,7 @@ En slettet nulevende står også i de andre præsenslister. Uden en regel kommer
 | **Stamtavler** | Bogens tekst om personen, efter beslutningen 2026-11-14 | Åbent, se afsnit 9. Forhåndsvisningen siger det tydeligt |
 | Databasens sikkerhedskopier | Den gamle tekst | Ældes ud (højst 90 dage for egne kopier). Står i vejledningen |
 | Databasens egne filer | Den gamle række, til PostgreSQL har ryddet op | Vejledningen kører `VACUUM` på de berørte tabeller |
-| Projektejerens computer | `work_praesensliste_*`, arket og basis til næste liste | Et lille lokalt værktøj fjerner personen fra dem; en opgave i planen for B1 |
+| Projektejerens computer | `work_praesensliste_*`, arket og basis til næste liste | Et lille lokalt værktøj viser, hvilke filer der bærer spor. Projektejeren sletter listens mappe, når importen er færdig; bogen kan læses igen uden personen |
 | Den trykte bog og PDF'en | Alt | Uden for vores rækkevidde |
 | Databasen | **Kontrolsummer** af de slettede rækker (`after_sha256`, `physical_fingerprint`, `structural_fingerprint`, `interpretation_key`). Teksten kan ikke læses ud af dem, men de kan bruges til at bekræfte et gæt | Bevidst rest. Fingeraftryk og `after_sha256` ligger kun i `private`. `interpretation_key` sendes også med til redaktionens kort, så en redaktør kan i princippet bekræfte et gæt på en enkelt værdi |
 | Databasen | At en post er dækket, dens længde og sidetal, og at kildepersonaen er afvist | Kan kun ses af redaktionen |
