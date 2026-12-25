@@ -12,19 +12,22 @@ export function LoginSheet({ visible, onClose }: { visible: boolean; onClose: ()
   const [fejl, setFejl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Felterne må ikke blive stående til den næste, der åbner arket (#552). E-mailen består, til login er lykkedes.
+  function luk() { setPw(''); onClose(); }
+
   async function submit() {
     setBusy(true); setFejl(null);
-    try { await doSignIn(email.trim(), pw); onClose(); }
+    try { await doSignIn(email.trim(), pw); setEmail(''); luk(); }
     catch (e) { setFejl(oversaetLaeseFejl(e instanceof Error ? e.message : String(e))); }
     finally { setBusy(false); }
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={luk}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Pressable style={styles.backdrop} onPress={onClose} />
+        <Pressable style={styles.backdrop} onPress={luk} />
         <View style={styles.sheet}>
           <View style={styles.handle} />
           <Serif size={22} style={{ marginBottom: 14 }}>Log ind</Serif>
