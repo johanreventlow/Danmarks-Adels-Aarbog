@@ -62,6 +62,22 @@ def test_tvivl_parkeres(raw):
     assert navn(raw) is None
 
 
+@pytest.mark.parametrize("raw, forventet", [
+    ("Ole von der Prøve", "Ole von der Prøve"), ("g. m. Else von den Prøve, f. 1580", "Else von den Prøve"),
+    ("Ole Prøve genannt von der Digt", "Ole Prøve genannt von der Digt"),
+    ("Else Prøve von der Mark til Prøvegaard", "Else Prøve von der Mark"),
+    ("August Prøve", "August Prøve"), ("August von Prøve", "August von Prøve"), ("Maj Fiktiv", "Maj Fiktiv"),
+    ("Else Prøve (Prøven)", "Else Prøve"), ("Else Prøve (?)", "Else Prøve")])
+def test_hele_navnet_eller_intet(raw, forventet):
+    assert navn(raw) == forventet
+
+
+@pytest.mark.parametrize("raw", ["Ole (Olle) Prøve", "Ole (Olle) von der Prøve", "Ole (Olle) Greve Prøve", "Else Fik tiv"])
+def test_et_navn_der_fortsaetter_parkeres(raw):
+    """Et navn, der er klippet over, ligner et rigtigt; en parkeret vielse gør ikke."""
+    assert navn(raw) is None
+
+
 def test_et_patronym_er_et_navn():
     assert navn("g. m. Karen Jensdatter") == "Karen Jensdatter"
 

@@ -23,6 +23,8 @@ _MAANED = (r"(?:Jan(?:uar)?|Feb(?:r|ruar)?|Marts|Mar|Apr(?:il)?|Maj|Mai|Jun[ii]?
            r"|Oct(?:br|ober)?|Nov(?:br|ember)?|Dec(?:br|ember)?)\b\.?")
 #: Vielsens begyndelse: vielsesord, nummer, dato og »sst.«, i vilkårlig orden.
 _HOVED = re.compile(r"\s*(?:(?:(?:gift|viet|kopuleret)\b|g\.|sst\.|\d{1,2}\s*[°º]|\d{1,4}\b[./]?|ca\.|o\.|" + _MAANED + r")[\s,]*)+", re.I)
+#: Et månedsnavn uden dag eller år er et fornavn (»August«, »Maj«, »Jan«).
+_KUN_MAANED = re.compile(r"\s*(?:" + _MAANED + r"[\s,]*)+", re.I)
 _NUMMER = re.compile(r"(\d{1,2})\s*[°º]")
 _BINDEORD = re.compile(r"(?<!\w)(?:m\.|med\b)\s*")
 _STED = re.compile(r"(?:i|paa|på|ved)\s")
@@ -43,13 +45,26 @@ def _er_titel(ord_: str) -> bool:
 def navnestart(raw: str) -> int | None:
     """Første tegn efter vielsens dato og bindeord; 0, når teksten begynder med navnet."""
     hoved = _HOVED.match(raw)
-    if not hoved:
+    if not hoved or _KUN_MAANED.fullmatch(hoved[0]):     # »August Prøve«: et fornavn, ingen dato
         return len(raw) - len(raw.lstrip())
     rest = raw[hoved.end():]
     bind = _BINDEORD.search(uden_parenteser(rest)[0])    # »i Kbh. (B) m. …«: kirken står i en parentes
     if bind and (bind.start() == 0 or _STED.match(rest)):
         return hoved.end() + bind.end()
     return None if bind or _STED.match(rest) else hoved.end()
+
+
+def _partikler_foer_navn(ord_: list, i: int) -> bool:
+    """Følger der et navn, eventuelt efter flere partikler (»von der Prøve«)?"""
+    while i < len(ord_) and ord_[i][1] in v3.PARTICLES:
+        i += 1
+    return i < len(ord_) and CAP.fullmatch(ord_[i][1].rstrip(",.;:?")) is not None
+
+
+def _efter_parentes(tekst: str) -> str:
+    """Teksten lige efter parentesen, når kun mellemrum skiller dem; ellers tom."""
+    slut = tekst.find(")")
+    return tekst[slut + 1:].lstrip() if slut >= 0 and tekst[slut + 1:slut + 2].isspace() else ""
 
 
 def navn(raw: str) -> tuple[int, int] | None:
@@ -67,6 +82,9 @@ def navn(raw: str) -> tuple[int, int] | None:
     for i, (pos, o) in enumerate(ord_):
         bare = o.split("(")[0].rstrip(",.;:?")
         naeste = ord_[i + 1][1] if i + 1 < len(ord_) else ""
+        efter = _efter_parentes(raw[pos:]) if til and o.startswith("(") else ""
+        if efter[:1].isupper() or efter.split(" ")[0] in v3.PARTICLES:
+            return None                                  # »Ole (Olle) Prøve«: navnet fortsætter efter parentesen
         if i and bare.lower() in _SLAEGTSORD and bare[:1].isupper():
             return None                                  # »Anna Prøve Datter af …«: hvor navnet slutter, kan ikke afgøres
         if CAP.fullmatch(bare):
@@ -78,9 +96,9 @@ def navn(raw: str) -> tuple[int, int] | None:
                 continue                                 # en initial
             if o != bare:
                 break
-        elif bare.lower() in v3.PARTICLES and o == bare and CAP.fullmatch(naeste.rstrip(",.;:?")):
+        elif bare.lower() in v3.PARTICLES and o == bare and _partikler_foer_navn(ord_, i + 1):
             continue
-        elif bare.isalpha() and bare.islower() and bare not in _EFTER_NAVN and o == bare and naeste[:1].isupper():
+        elif bare.isalpha() and bare.islower() and bare not in _EFTER_NAVN and o == bare and (not naeste or naeste[:1].isupper()):
             return None                                  # navnet kan fortsætte efter et ukendt ord
         else:
             break
