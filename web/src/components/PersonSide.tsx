@@ -16,7 +16,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
-import { personPath, estatePath, slaegtPath, stamtraePath, slaegtskabPath, findSlaegt, STANDARD_SLAEGT } from '../data/nav';
+import { personPath, estatePath, slaegtPath, stamtraePath, slaegtskabPath } from '../data/nav';
 import { konfTekst } from '../data/format';
 import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
@@ -32,6 +32,9 @@ import { byggFokusRaekker } from '../data/fokusTrae';
 import { Lightbox } from './Lightbox';
 import { Tilstand, tilstandSekundaer } from './Tilstand';
 import { usePersonVisning } from './personVisning';
+import { ikkeUdgivne, personSlaegter, traeSlug, type PersonSlaegt } from '../data/slaegter';
+import { useSlaegter } from '../data/useSlaegter';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { SlaegtsMaerke } from './SlaegtsMaerke';
 import { ExpandableMiniMap, MapFallback } from './lazyMaps';
 import { KortFejl } from './KortFejl';
@@ -64,6 +67,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   meId?: string | null; // »Det er mig« (kanonisk, vælges på Min side); null → ingen slægtskabslinje over navnet
 }) {
   const v = usePersonVisning(model, focusId, detail);
+  const { slaegter } = useSlaegter();
   const [visAlleEmbeder, setVisAlleEmbeder] = useState(false);
   const [visAlleGodser, setVisAlleGodser] = useState(false);
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -141,14 +145,18 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
     return !v.vaelger.chips.some((c) => k.kunISourceIds.includes(c.sourceId));
   };
 
-  // Slægten: personer med en linje i stamtavlen hører til slægten (i dag kun Reventlow). Ægtefæller uden linje
+  // Slægten: personer med en linje i stamtavlen hører til linjens slægt; er de født i flere, nævnes alle. Ægtefæller uden linje
   // står uden slægt i etiketten, frem for at blive tilskrevet en slægt, de ikke tilhører.
-  const slaegt = v.linjer.length ? findSlaegt(STANDARD_SLAEGT) : null;
+  const egneSlaegter = personSlaegter(model, focusId, slaegter);
+  const slaegtnavne = egneSlaegter.map((s) => s.navn).join(', ');
+  const slaegt = egneSlaegter.length === 1 ? egneSlaegter[0].slaegt : null; // våbnet vises kun, når der er præcis én
+  const slaegtLink = (s: PersonSlaegt, tekst: string, style: CSSProperties) =>
+    <Link href={slaegtPath(s.slaegt.slug)} onNavigate={() => onSlaegt(s.slaegt.slug)} style={style}>{tekst}</Link>;
   const linjeNavne = v.hovedLinjer;
   // Bogens nummer (»V, nr. 1«) kun fra stamtavlens opslag — samme regel som feedets kilde-§ (bogensNummer).
   // Fuldt linjenavn i etiketten uden romertal foran navnet (»Den grevelige linje af 1673 · V, nr. 1«, decisions 2026-12-23).
   const nr = bogensNummer(model.sourcesBy, focusId, 'fuld');
-  const etiket = [slaegt?.navn, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
+  const etiket = [slaegtnavne, ...(nr ? [nr] : linjeNavne)].filter(Boolean).join(' · ');
   const statuslinje = ramme ? null : byggStatuslinje(model, focusId, hofKilder);
   const harVaelger = v.vaelger.form === 'chips' || v.vaelger.form === 'skift';
   const skiltTekst = (spId: string) => { const sk = parSkilsmisse(model, focusId, spId); return sk ? fmtSkilt(sk, 'dag') : undefined; };
@@ -187,7 +195,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   const handlinger = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {!smal && bogmaerke}
-      <Link href={stamtraePath(slaegt?.slug ?? STANDARD_SLAEGT, focusId)} style={{ ...knap, background: T.bordeaux, color: T.onBordeaux, border: 0, textDecoration: 'none' }}>Vis i stamtræet</Link>
+      <Link href={stamtraePath(traeSlug(model, focusId, slaegter), focusId)} style={{ ...knap, background: T.bordeaux, color: T.onBordeaux, border: 0, textDecoration: 'none' }}>Vis i stamtræet</Link>
       <div style={{ display: 'flex', gap: 10 }}>
         {/* Knap, ikke link: personen kommer først i slægtskabets adresse i fase 6. */}
         <Link href={slaegtskabPath(focusId)} onNavigate={onFindSlaegtskab} style={{ ...knap, flex: 1, textDecoration: 'none' }}>Find slægtskab</Link>
@@ -210,7 +218,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
     <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '16px 16px 48px' : '24px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 16 : 24 }}>
       <nav aria-label="Brødkrumme" style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>
         <Link href="/" style={{ color: T.bordeaux, textDecoration: 'underline' }}>Aarbogen</Link>
-        {slaegt && <> / <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onSlaegt(slaegt.slug)} style={{ color: T.bordeaux, textDecoration: 'underline' }}>{slaegt.navn}</Link></>}
+        {egneSlaegter.map((s, i) => <span key={s.navn}>{i ? ', ' : ' / '}{slaegtLink(s, s.navn, { color: T.bordeaux, textDecoration: 'underline' })}</span>)}
         {linjeNavne.length > 0 && <> / {linjeNavne.join(', ')}</>}
         {' / '}<span aria-current="page">{p.name}</span>
       </nav>
@@ -220,6 +228,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
           <header style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
               {etiket ? <p style={{ ...etiketStil, color: T.goldInk }}>{etiket}</p> : <span />}
+              {ikkeUdgivne(model, focusId, slaegter).map((navn) => <IkkeUdgivet key={navn} navn={navn} />)}
               {harVaelger ? <Udgavevaelger chips={v.vaelger.chips} valgt={v.valgtIdx} onVaelg={v.vaelgChip} />
                 : henter && nokFlereUdgaver(model, focusId) && <span data-testid="udgave-pladsholder" aria-hidden="true" style={{ width: 190, height: 36 }} />}
             </div>
@@ -475,13 +484,15 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
             </figcaption>
           </figure>}
 
-          {slaegt && (
+          {egneSlaegter.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, padding: 20 }}>
-              <SlaegtsMaerke slaegt={slaegt} linjeIder={v.hovedLinjeIder} size={56} monogram={
+              {slaegt && <SlaegtsMaerke slaegt={slaegt} linjeIder={v.hovedLinjeIder} size={56} monogram={
                 <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', border: '1px solid rgba(136,26,51,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 20, fontWeight: 600, color: T.bordeaux }}>{slaegt.navn[0]}</span>
-              } />
-              <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkSecondary }}>Slægten {slaegt.navn}{linjeNavne.length ? ` · ${linjeNavne.join(', ')}` : ''}</p>
-              <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onSlaegt(slaegt.slug)} style={{ fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til slægtens forside</Link>
+              } />}
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkSecondary }}>{egneSlaegter.length > 1 ? 'Slægterne' : 'Slægten'} {slaegtnavne}{linjeNavne.length ? ` · ${linjeNavne.join(', ')}` : ''}</p>
+              {egneSlaegter.map((s) => (
+                <div key={s.navn}>{slaegtLink(s, egneSlaegter.length > 1 ? `Til slægten ${s.navn}` : 'Til slægtens forside', { fontSize: 14, fontWeight: 600, color: T.bordeaux })}</div>
+              ))}
             </div>
           )}
 

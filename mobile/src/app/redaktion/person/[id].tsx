@@ -140,7 +140,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const person = id && redaktionModel ? redaktionModel.byId[id] : null;
 
   // Kontakten »Privat« viser den værdi, databasen sidst svarede (R39-14): en lokal kopi blev stående, når redaktøren
-  // fortrød, og modellen hentes ikke igen efter et gem. Derfor hentes værdien også, når skærmen får fokus igen (fx efter
+  // fortrød, og modellen hentes først igen i baggrunden. Derfor hentes værdien også, når skærmen får fokus igen (fx efter
   // »Fortryd« i Historik); første fokus springes over, fordi useHentning selv henter ved åbning. Mens der hentes igen,
   // kan den gamle værdi være forkert, så da vises »Henter…« (useHentning beholder ellers de gamle data).
   const privatH = useHentning<boolean>(noegle, useCallback(() => fetchPersonPrivat(id!), [id]));
@@ -150,11 +150,14 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     setPrivatHentes((n) => n + 1);
     void genhentPrivatRaa().finally(() => setPrivatHentes((n) => n - 1));
   }, [genhentPrivatRaa]);
+  const genhentOplysninger = evH.genhent;
+  const genhentHaendelser = haendelserH.genhent;
   const harHaftFokus = useRef(false);
   useFocusEffect(useCallback(() => {
-    if (harHaftFokus.current) genhentPrivat();
+    // Oplysninger og hændelser kan også være ændret af »Fortryd«; ellers modsiger de det navn, overskriften viser.
+    if (harHaftFokus.current) { genhentPrivat(); void genhentOplysninger(); void genhentHaendelser(); }
     harHaftFokus.current = true;
-  }, [genhentPrivat]));
+  }, [genhentPrivat, genhentOplysninger, genhentHaendelser]));
 
   // Kan læserne ikke se personen, eller vides det ikke (heller ikke mens »Privat« hentes), ser de heller ikke oplysningerne.
   const skjult = privatHentes > 0 || privatH.data !== false || ev?.kanSes !== true;
@@ -175,7 +178,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     setMarkKilde(markering.kilde ?? '');
   }
 
-  const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, redaktionAux), [id, redaktionAux]));
+  // Navnene læses fra storen, når der hentes: gem-arket kan holde en ældre genhent-funktion, som ellers lagde gamle navne
+  // tilbage. `??` holder modellen som ægte afhængighed (også for React Compiler), så der hentes igen, når den skifter.
+  const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, useStore.getState().redaktionAux ?? redaktionAux), [id, redaktionAux]));
   const relationer = relationerH.data ?? INGEN_RELATIONER;
   const [pickerType, setPickerType] = useState<'estate' | 'organisation' | null>(null);
   // »Tilføj hverv«: arket venter på forhåndsvisningen; hvervSvar siger, om der blev skrevet.
@@ -203,7 +208,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const ssKanter: SameAsEdge[] | null | 'fejl' = ssKanterH.status === 'fejl' ? 'fejl' : ssKanterH.data;
 
   // Familie (2C-2b): redigerbar partner+barn-sektion.
-  const familieH = useHentning<PersonFamilie>(noegle, useCallback(() => fetchPersonFamilie(id!, redaktionModel), [id, redaktionModel]));
+  const familieH = useHentning<PersonFamilie>(noegle, useCallback(() => fetchPersonFamilie(id!, useStore.getState().redaktionModel ?? redaktionModel), [id, redaktionModel]));
   const familie = familieH.data ?? INGEN_FAMILIE;
 
   // Add-flow state for familie:
@@ -333,7 +338,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   }
 
   // Efter en skrivning, og efter et kald uden svar (ændringen kan være gemt).
-  function genhentEfterSkrivning(applied: Change | null) {
+  function genhentEfterSkrivning(applied: Change | null, uafklaret = false) {
+    void genindlaesRedaktion(undefined, { uafklaret }); // navn og årstal kommer fra modellen (R39-10); skærmen og ugemt tekst bliver stående
     if (applied?.art === 'setPrivat') genhentPrivat();
     // Genindlæsningerne kasserer selv ældre svar; en fejl vises i sektionen med »Prøv igen«.
     void evH.genhent();
@@ -476,11 +482,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           </Mono>
         ) : null}
         <SektionGraense navn="Oplysninger" tegn={() => (<>
-        {evH.status === 'fejl' ? (
-          <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} />
-        ) : ev === null ? (
+        {/* Fejler en genhentning, bliver kortene stående under fejlen: de holder tekst, der ikke er gemt. */}
+        {evH.status === 'fejl' ? <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} /> : null}
+        {ev === null ? (evH.status === 'fejl' ? null : (
           <Mono size={9} color={Colors.inkMuted} style={{ marginVertical: 8 }}>Henter oplysninger…</Mono>
-        ) : (<>
+        )) : (<>
         {FELTER.map((felt) => {
           const facts = ev?.felter[felt] ?? [];
           return (
@@ -981,7 +987,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             hvervSvar.current?.afvis(new Error('Vi fik intet svar. Gem igen: står hvervet der allerede, bliver det ikke gemt to gange.'));
             hvervSvar.current = null;
           }
-          genhentEfterSkrivning(pending);
+          genhentEfterSkrivning(pending, true);
         }}
         onApplied={async (result) => {
           const applied = pending;
@@ -1027,6 +1033,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           onDeleted={() => {
             setConfirmDeleteOpen(false);
             router.back();
+            void genindlaesRedaktion(); // ellers står den slettede person stadig i listerne
           }}
           onUafklaret={() => {
             setConfirmDeleteOpen(false);

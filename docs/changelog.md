@@ -2,7 +2,19 @@
 
 ## 2026-12-25 — Læsereglen for fakta følger konklusionens status
 
-Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, verify-enhed af samme navn.
+Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, i prod 26/12 ([§115](database-historik.md)).
+
+## 2026-12-25 — Hastighedsarbejdet er færdigt for nu (#622)
+
+Den nye app er installeret og prøvet på projektejerens telefon, og login er prøvet på hjemmesiden. Målt på hjemmesiden på en telefon med langsomt net
+hopper siderne typisk ikke (CLS højst 0,04 i median). Forsiden og »Er vi i familie?« med to valgte personer når ikke målet på 2,5 s; tallene står i #622.
+Færdigbyggede sider og en løsning for mange flere slægter venter, se [beslutningen](decisions.md).
+
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
+
+Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person, efter en fortrydelse og
+efter en sletning, også når svaret på et gem går tabt.
+Det gælder også »Til gennemsyn« på forsiden og navnene i sletteboksen. Tekst, der ikke er gemt, bliver stående imens. Kan data ikke hentes, siger appen det og tilbyder »Prøv igen«.
 
 ## 2026-12-25 — Tre huller i redaktionen lukket (etape 2e, #552)
 

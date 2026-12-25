@@ -18,6 +18,7 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted, onUafklaret }:
 }) {
   const dryRun = useStore((s) => s.dryRun);
   const model = useStore((s) => s.model);
+  const redaktionModel = useStore((s) => s.redaktionModel); // hentes igen efter et gem, læsernes model gør ikke
   const [preview, setPreview] = useState<SletPreview | null>(null);
   const [bekraeftet, setBekraeftet] = useState(false);
   const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'err'>('idle');
@@ -114,7 +115,7 @@ export function SletBekraeftSheet({ personId, onClose, onDeleted, onUafklaret }:
             {preview.relationer.length > 0 ? (
               <ScrollView style={{ maxHeight: 100, marginTop: 6 }}>
                 {preview.relationer.map((r, i) => {
-                  const modpartNavn = model?.byId[String(r.modpartId)]?.name ?? `#${r.modpartId}`;
+                  const modpartNavn = (redaktionModel?.byId[String(r.modpartId)] ?? model?.byId[String(r.modpartId)])?.name ?? `#${r.modpartId}`;
                   return (
                     <Mono key={i} size={10} color={Colors.inkSecondary} style={{ marginBottom: 2 }}>
                       {r.rolle} ({r.retning}) → {modpartNavn}

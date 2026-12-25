@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { vaabenOversigt, type VaabenOversigt, type VaabenRaekke } from '@daa/core';
 import { supabase } from '../supabase';
 import type { MediaItem } from './media';
+import { STANDARD_SLAEGT } from './nav';
 import { fetchVaabenGrundlag, fetchVaabenRaekker, TOMT_VAABENGRUNDLAG, type VaabenGrundlag } from './public';
 
 let brugerId: string | null | undefined;
@@ -73,5 +74,6 @@ export function useSlaegtsVaaben(slug: string): VaabenOversigt<MediaItem> | null
     ...data,
     slaegtId: data.slaegtIdBySlug[slug] ?? null,
     brugbar: (m) => !!m.url,
+    medOevrige: slug === STANDARD_SLAEGT, // våben uden kobling hører ikke til en bestemt slægt (spec 2.1 D)
   }) : null, [data, slug]);
 }

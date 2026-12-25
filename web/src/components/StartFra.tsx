@@ -3,7 +3,9 @@
 // fokuserer søgefeltet), så der kun findes én måde at søge på. data-overlay: Følgesvends Esc-lytter lader panelet lukke
 // sig selv uden også at lukke detaljepanelet.
 import { useEffect, useRef, useState } from 'react';
-import { linjernesStamfaedre, linjernesYngste, slaegtensStamfader, synligeSenestSet } from '@daa/core';
+import { linjernesStamfaedre, linjernesYngste, slaegtensStamfader, slaegtIdAfNoegle, synligeSenestSet } from '@daa/core';
+import { medSlaegt } from '../data/slaegter';
+import { useSlaegter } from '../data/useSlaegter';
 import type { Model } from '../data/types';
 import { radius, shadow } from '@daa/theme';
 import { T } from '../theme';
@@ -31,9 +33,16 @@ export function StartFra({ model, focusId, meId, senestSet, onVaelg, onSoeg }: P
   // … og i samme blok: linjens yngste (senest fødte, man må se), så man kan starte i toppen eller bunden af linjen.
   const yngste = linjernesYngste(model);
   const aarTekst = (id: string) => (model.byId[id]?.years ? ` · ${model.byId[id].years}` : '');
-  const linjer = linjernesStamfaedre(model).map((f) => {
+  // Træet uden slægt rummer flere slægters linjer: så samles de pr. slægt, og hver siger sin slægt.
+  const { slaegter } = useSlaegter();
+  const plads = (noegle: string) => slaegter.findIndex((s) => s.id != null && s.id === slaegtIdAfNoegle(noegle));
+  const faedre = linjernesStamfaedre(model);
+  const flere = new Set(faedre.map((f) => plads(f.noegle))).size > 1;
+  if (flere) faedre.sort((a, b) => plads(a.noegle) - plads(b.noegle));
+  const linjer = faedre.map((f) => {
     const y = yngste[f.noegle];
-    return { linje: f.linje, valg: [
+    const slaegt = flere ? slaegter[plads(f.noegle)]?.navn : null;
+    return { linje: (slaegt && medSlaegt([slaegt], f.linje)) || f.linje, valg: [
       { id: f.id, etiket: '▲ Stamfader', under: navn(f.id) },
       ...(y && y !== f.id ? [{ id: y, etiket: '▼ Yngste', under: `${navn(y)}${aarTekst(y)}` }] : []),
     ] };
