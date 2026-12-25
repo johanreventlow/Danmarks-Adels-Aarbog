@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #556: familiearket — liste med navne, vielsesår og udgave; arket med parter, vielse og skilsmisse, børn og
 // tvillinger; børn kan ordnes, have tillid og tilføjes, og arket genhentes efter en LIVE-ændring. Opdigtede data.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import type { FamilieArk } from '../data/familieArk';
@@ -10,6 +10,7 @@ import { buildRpcCall, type Change } from '../data/redaktionWrite';
 const mocks = vi.hoisted(() => ({
   currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchSammeSomPar: vi.fn(),
   fetchForaeldreKonfliktAntal: vi.fn(), fetchFamilieArk: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(),
+  hentStedRegister: vi.fn(), hentFaktaDetaljer: vi.fn(), hentNavneformer: vi.fn(),
 }));
 vi.mock('../data/personPurge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personPurge')>()),
@@ -25,6 +26,10 @@ vi.mock('../data/familieArk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/familieArk')>()),
   fetchFamilieArk: mocks.fetchFamilieArk,
 }));
+vi.mock('../data/kortredaktoer', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
+  hentStedRegister: mocks.hentStedRegister, hentFaktaDetaljer: mocks.hentFaktaDetaljer, hentNavneformer: mocks.hentNavneformer,
+}));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
@@ -33,13 +38,15 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
 
 import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
+import { navigate } from '../router';
+import { FamilieArkVisning } from '../components/FamilieArkVisning';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
 const p = (id: string, navn: string, aar = '') => ({ id, navn, aar, born: null, levende: false, privat: false, efternavnAfledt: false });
 const medlem = (personId: string, rolle = 'barn', ordinal: number | null = null) => ({ personId, rolle, ordinal, konfidens: null });
 const ark = (): FamilieArk[] => [
   { familyId: '5', type: 'vielse', partnere: [medlem('1', 'partner'), medlem('2', 'partner')], boern: [medlem('3', 'barn', 10), medlem('4', 'barn', 20)],
-    begivenheder: [{ factId: '90', faktatype: 'vielse', sted: 'Prøvested Kirke', tilbagetrukket: false, paastande: [
+    begivenheder: [{ factId: '90', faktatype: 'vielse', stedId: 101, sted: 'Prøvested Kirke', tilbagetrukket: false, paastande: [
       { assertionId: '91', dateRaw: '3.5.1801', dateMin: '1801-05-03', dateMax: '1801-05-03', valgt: true, sourceIds: [3], sideTrykt: '55', uforanderlig: true },
       { assertionId: '92', dateRaw: '1802', dateMin: '1802-01-01', dateMax: '1802-12-31', valgt: false, sourceIds: [1], sideTrykt: null, uforanderlig: false }] }],
     sourceIds: [3] },
@@ -60,6 +67,12 @@ beforeEach(() => {
   mocks.fetchForaeldreKonfliktAntal.mockResolvedValue(0);
   mocks.fetchFamilieArk.mockResolvedValue(ark());
   mocks.loadModel.mockResolvedValue(null);
+  mocks.hentStedRegister.mockResolvedValue([
+    { id: '101', navn: 'Prøvested Kirke', type: 'kirke', parent_id: null, lat: null, lon: null, wikidata_qid: null },
+    { id: '900002', navn: 'Eksempel Kapel', type: 'kirke', parent_id: null, lat: null, lon: null, wikidata_qid: null },
+  ]);
+  mocks.hentFaktaDetaljer.mockResolvedValue(new Map());
+  mocks.hentNavneformer.mockResolvedValue([]);
   mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => (o.dryRun
     ? { dryRun: true, call: { fn: 'x', args: {} }, direkte: true } : { dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null }));
 });
@@ -72,7 +85,7 @@ test('arket viser parter, vielse med alle påstande og sted, børn i rækkefølg
   expect(screen.getByText('3.5.1801')).toBeTruthy();
   expect(screen.getByText('1802')).toBeTruthy();
   expect(screen.getByText(/forskellige datoer/)).toBeTruthy();
-  expect(screen.getByText('Stedet kan endnu ikke rettes her.')).toBeTruthy();
+  expect(screen.queryByText('Stedet kan endnu ikke rettes her.')).toBeNull();
   const boern = screen.getAllByRole('link').map((a) => a.textContent).filter((x) => x?.startsWith('Barn'));
   expect(boern).toEqual(['Barn Et', 'Barn To']);
   expect(screen.getByRole('link', { name: 'Familie #6' }).getAttribute('href')).toBe('/redaktion/family/6');
@@ -269,4 +282,166 @@ test('fjern barn spørger først: barnets og forældrenes navne vises, og fortry
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern barnet' }));
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
   expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sletFamilieLink', subjektType: 'person', subjektId: '4', familyId: '5', personId: '4', rolle: 'barn' });
+});
+
+// 2e (#552): stedet for en vielse eller skilsmisse kan skiftes, når der allerede er et (red_flyt_fakta_sted).
+async function aabnSkiftSted(felt: 'vielse' | 'skilsmisse' = 'vielse') {
+  fireEvent.click(await screen.findByRole('button', { name: `Skift sted for ${felt}` }, { timeout: 5000 }));
+  return screen.findByRole('dialog');
+}
+async function vaelgOgSkift(dialog: HTMLElement) {
+  fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'Eksempel' } });
+  fireEvent.click(within(dialog).getByText(/Eksempel Kapel/, { selector: '[role="option"]' }));
+  const knap = within(dialog).getByRole('button', { name: 'Skift sted' }) as HTMLButtonElement;
+  await waitFor(() => expect(knap.disabled).toBe(false));
+  fireEvent.click(knap);
+}
+
+test('skift_sted_sender_faktum: ét flytFaktaSted med begivenhedens faktum', async () => {
+  render(<Redaktion />);
+  const dialog = await aabnSkiftSted();
+  expect(dialog.textContent).toContain('Vielse: nu Prøvested Kirke.');
+  await vaelgOgSkift(dialog);
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect(mocks.submitChange.mock.calls[0][0]).toEqual({
+    art: 'flytFaktaSted', subjektType: 'place', subjektId: '900002',
+    payload: { factIds: ['90'], tilId: '900002', navneform: 'Prøvested Kirke', detalje: null },
+  });
+});
+
+test('skilsmissens sted skiftes med skilsmissens faktum og etiket', async () => {
+  const a = ark();
+  a[0].begivenheder.push({ factId: '93', faktatype: 'skilsmisse', stedId: 101, sted: 'Prøvested Kirke', tilbagetrukket: false, paastande: [] });
+  a[0].begivenheder[0].stedId = null;
+  a[0].begivenheder[0].sted = null;
+  mocks.fetchFamilieArk.mockResolvedValue(a);
+  render(<Redaktion />);
+  const dialog = await aabnSkiftSted('skilsmisse');
+  expect(dialog.textContent).toContain('Skilsmisse: nu Prøvested Kirke.');
+  await vaelgOgSkift(dialog);
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect(mocks.submitChange.mock.calls[0][0].payload.factIds).toEqual(['93']);
+});
+
+test('uden_sted_forklares: ingen knap, men en forklaring', async () => {
+  const a = ark();
+  a[0].begivenheder[0].stedId = null;
+  a[0].begivenheder[0].sted = null;
+  mocks.fetchFamilieArk.mockResolvedValue(a);
+  render(<Redaktion />);
+  expect(await screen.findByText('Stedet mangler. Det kan ikke tilføjes endnu.', {}, { timeout: 5000 })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Skift sted/ })).toBeNull();
+});
+
+test('tilbagetrukket_ingen_knap', async () => {
+  const a = ark();
+  a[0].begivenheder[0].tilbagetrukket = true;
+  mocks.fetchFamilieArk.mockResolvedValue(a);
+  render(<Redaktion />);
+  await screen.findByText('TRUKKET TILBAGE', {}, { timeout: 5000 });
+  expect(screen.queryByRole('button', { name: /^Skift sted/ })).toBeNull();
+  expect(screen.queryByText(/Stedet mangler/)).toBeNull();
+});
+
+test('tilbagetrukket uden sted: hverken knap eller »Stedet mangler«', async () => {
+  const a = ark();
+  a[0].begivenheder[0] = { ...a[0].begivenheder[0], tilbagetrukket: true, stedId: null, sted: null };
+  mocks.fetchFamilieArk.mockResolvedValue(a);
+  render(<Redaktion />);
+  await screen.findByText('TRUKKET TILBAGE', {}, { timeout: 5000 });
+  expect(screen.queryByRole('button', { name: /^Skift sted/ })).toBeNull();
+  expect(screen.queryByText(/Stedet mangler/)).toBeNull();
+});
+
+const medBegge = () => {
+  const a = ark();
+  a[0].begivenheder.push({ factId: '93', faktatype: 'skilsmisse', stedId: 101, sted: 'Prøvested Kirke', tilbagetrukket: false, paastande: [] });
+  return a;
+};
+
+test('to begivenheder med sted har hver sin knap, og hver sender sit eget faktum', async () => {
+  mocks.fetchFamilieArk.mockResolvedValue(medBegge());
+  render(<Redaktion />);
+  for (const [felt, factId] of [['skilsmisse', '93'], ['vielse', '90']] as const) {
+    mocks.submitChange.mockClear();
+    await vaelgOgSkift(await aabnSkiftSted(felt));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0].payload.factIds).toEqual([factId]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+});
+
+const gaaTil = (sti: string) => act(async () => { navigate(sti); });
+
+test('familie 5 → 6 → 5 med dialogen åben: den følger hverken med eller dukker op igen', async () => {
+  render(<Redaktion />);
+  await aabnSkiftSted();
+  await gaaTil('/redaktion/family/6');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await gaaTil('/redaktion/family/5');
+  await screen.findByRole('button', { name: 'Skift sted for vielse' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('et sent svar lukker ikke en dialog, der er åbnet siden', async () => {
+  let loes!: (v: unknown) => void;
+  mocks.submitChange.mockReturnValueOnce(new Promise((r) => { loes = r; }));
+  mocks.fetchFamilieArk.mockResolvedValue(medBegge());
+  render(<Redaktion />);
+  await vaelgOgSkift(await aabnSkiftSted('vielse'));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  await gaaTil('/redaktion/family/6');
+  await gaaTil('/redaktion/family/5');
+  const ny = await aabnSkiftSted('skilsmisse');
+  await act(async () => { loes({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null }); });
+  await waitFor(() => expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('dialog')).toBe(ny);
+});
+
+test('praecisering_henviser: en præcisering henviser til Steder, og intet sendes', async () => {
+  mocks.hentFaktaDetaljer.mockResolvedValue(new Map([['90', 'i koret']]));
+  render(<Redaktion />);
+  const dialog = await aabnSkiftSted();
+  expect(await within(dialog).findByText(/præciseringen ›i koret‹\. Skift sted i Steder-redaktionen/)).toBeTruthy();
+  expect(within(dialog).getByRole('link', { name: 'Åbn Steder-redaktionen' })).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: 'Skift sted' })).toBeNull();
+  expect(mocks.submitChange).not.toHaveBeenCalled();
+});
+
+test('laeser_ingen_knap: uden redigeringsret hverken knap, forklaring eller opslag', () => {
+  const a = ark()[0];
+  a.begivenheder.push({ factId: '93', faktatype: 'skilsmisse', stedId: null, sted: null, tilbagetrukket: false, paastande: [] });
+  const onSkiftSted = vi.fn();
+  render(<FamilieArkVisning ark={a} tvillinger={[]} personInfo={(id) => ({ navn: `Eksempel ${id}`, aar: '' })} kildeNavn={String}
+    link={(_e, _id, tekst) => tekst} kanRedigere={false} run={vi.fn()} spoerg={vi.fn()} onTilfoejBarn={vi.fn()} onAendret={vi.fn()}
+    onSkiftSted={onSkiftSted} />);
+  expect(screen.getByText(/Vielse · Prøvested Kirke/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Skift sted/ })).toBeNull();
+  expect(screen.queryByText(/Stedet mangler/)).toBeNull();
+  expect(mocks.hentStedRegister).not.toHaveBeenCalled();
+  expect(mocks.hentFaktaDetaljer).not.toHaveBeenCalled();
+});
+
+test('oevetilstand_intet_kald: kun et øvekald, dialogen bliver stående, og arket genhentes ikke', async () => {
+  render(<Redaktion />);
+  await slaaOevetilstandTil();
+  const dialog = await aabnSkiftSted();
+  await vaelgOgSkift(dialog);
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
+  await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Øvetilstand: ville/));
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(1);
+});
+
+test('ark_genhentes: efter »Skift sted« lukker dialogen, og det nye sted står på arket', async () => {
+  const nyt = ark();
+  nyt[0].begivenheder[0].stedId = 900002;
+  nyt[0].begivenheder[0].sted = 'Eksempel Kapel';
+  mocks.fetchFamilieArk.mockResolvedValueOnce(ark()).mockResolvedValue(nyt);
+  render(<Redaktion />);
+  await vaelgOgSkift(await aabnSkiftSted());
+  expect(await screen.findByText(/Vielse · Eksempel Kapel/)).toBeTruthy();
+  expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

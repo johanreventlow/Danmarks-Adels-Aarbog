@@ -70,7 +70,6 @@ const RPCER: Record<string, Post> = {
 // Skrivninger bygget som `fn: '…'` i redaktionWrite.ts og sendt gennem submitChange: RPCER ovenfor ser kun .rpc('…').
 // Her står dem, der bevidst kun findes i den ene app; får den anden dem også, fejler testen, og posten skal væk.
 const SKRIVEKALD: Record<string, Post> = {
-  red_tilfoej_embede: web('hverv tilføjes kun på web, med kilde og bogens ordlyd, indtil redaktionens etape 2e (#552)'),
   red_ret_embede: web('embeder rettes kun på web indtil redaktionens etape 7 (#552)'),
   red_ret_ejerforhold: web('ejerforhold rettes kun på web indtil redaktionens etape 7 (#552)'),
 };

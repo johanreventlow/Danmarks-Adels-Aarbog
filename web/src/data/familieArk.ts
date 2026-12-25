@@ -13,8 +13,9 @@ export type FamiliePaastand = { assertionId: string; dateRaw: string | null; dat
   valgt: boolean; sourceIds: number[]; sideTrykt: string | null; uforanderlig: boolean };
 // tilbagetrukket: konklusionen er trukket tilbage (#587). Læserne ser ikke begivenheden, og ingen påstand er valgt;
 // »Vælg« gør den gældende igen (red_set_konklusion sætter status 'afklaret').
-export type FamilieBegivenhed = { factId: string; faktatype: 'vielse' | 'skilsmisse'; sted: string | null; tilbagetrukket: boolean;
-  paastande: FamiliePaastand[] };
+// stedId: faktummets sted (fact.sted_id); null når begivenheden intet sted har.
+export type FamilieBegivenhed = { factId: string; faktatype: 'vielse' | 'skilsmisse'; stedId: number | null; sted: string | null;
+  tilbagetrukket: boolean; paastande: FamiliePaastand[] };
 export type FamilieMedlem = { personId: string; rolle: string; ordinal: number | null; konfidens: string | null };
 export type FamilieArk = {
   familyId: string;
@@ -27,7 +28,8 @@ export type FamilieArk = {
 
 type RawFamily = { id: number; type: string | null };
 type RawMember = { family_id: number; person_id: number; rolle: string; ordinal: number | null; konfidens: string | null };
-type RawFact = { id: number; subjekt_id: number; faktatype: string; place: { navn: string | null } | null };
+type RawFact = { id: number; subjekt_id: number; faktatype: string; sted_id?: number | null;
+  place: { navn: string | null } | null };
 type RawAssert = { id: number; target_id: number; date_raw: string | null; date_min?: string | null; date_max?: string | null;
   uforanderlig?: boolean | null };
 type RawConc = { target_id: number; valgt_assertion_id: number | null; status?: string | null };
@@ -73,7 +75,7 @@ export function byggFamilieArk(rows: {
       uforanderlig: a.uforanderlig !== false,
     }));
     const liste = begivenhederAfFamilie.get(f.subjekt_id) ?? [];
-    liste.push({ factId: String(f.id), faktatype: f.faktatype, sted: f.place?.navn ?? null, tilbagetrukket: tilbagetrukne.has(f.id), paastande });
+    liste.push({ factId: String(f.id), faktatype: f.faktatype, stedId: f.sted_id ?? null, sted: f.place?.navn ?? null, tilbagetrukket: tilbagetrukne.has(f.id), paastande });
     begivenhederAfFamilie.set(f.subjekt_id, liste);
   }
   const medlemmerAfFamilie = new Map<number, RawMember[]>();
@@ -138,7 +140,7 @@ export async function fetchFamilieArk(): Promise<FamilieArk[]> {
     getAll<RawFamily>(() => supabase.from('family').select('id,type').order('id') as never),
     getAll<RawMember>(() => supabase.from('family_member').select('family_id,person_id,rolle,ordinal,konfidens')
       .order('family_id').order('person_id').order('rolle') as never),
-    getAll<RawFact>(() => supabase.from('fact').select('id,subjekt_id,faktatype,place(navn)')
+    getAll<RawFact>(() => supabase.from('fact').select('id,subjekt_id,faktatype,sted_id,place(navn)')
       .eq('subjekt_type', 'family').in('faktatype', ['vielse', 'skilsmisse']).order('id') as never),
     getAll<RawExt>(() => supabase.from('person_external_id').select('person_id,source_id').order('person_id').order('source_id') as never),
   ]);
