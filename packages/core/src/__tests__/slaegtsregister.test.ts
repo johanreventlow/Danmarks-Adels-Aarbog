@@ -1,0 +1,175 @@
+// Flere slægter i samme register. Opdigtede slægter og personer.
+import { describe, expect, it } from 'vitest';
+import {
+  buildModel, buildLineage, buildSources, byggAboutSections, byggLinjeRaekker, bogensNummer, foedtISlaegten, ingenForbindelseTekst, kunModellensPersoner, linjerPrSlaegt,
+  linjernesStamfaedre, medSynligeSlaegter, modelForSlaegt, personensSlaegter, slaegtensPersoner, slaegtensStamfader, slaegtsnavnePrSlaegt,
+  slaegtsnavnFor, stamtavleSkemaOpslag, byggStatuslinje, synligeLinjer, synligeSlaegter, vaabenOversigt, visesUnder, type AppPerson, type Db, type Model, type RawExtId, type RawLineageContext,
+} from '../index';
+
+describe('synligeSlaegter', () => {
+  const raekker = [
+    { id: 1, navn: 'Ask', slug: 'ask', sorteringsnavn: null, status: 'active' },
+    { id: 2, navn: 'von Birk', slug: 'birk', sorteringsnavn: 'Birk', status: 'historical' },
+    { id: 3, navn: 'Ahorn', slug: 'ahorn', sorteringsnavn: 'Ahorn', status: 'inactive' },
+    { id: 4, navn: 'Ny', slug: 'ny', sorteringsnavn: null, status: 'afventer' },
+  ];
+  it('læseren ser udgivne, alfabetisk efter sorteringsnavn', () =>
+    expect(synligeSlaegter([...raekker].reverse(), false, 'ask')?.map((s) => s.slug)).toEqual(['ask', 'birk']));
+  it('redaktøren ser også ikke udgivne, mærket; en ukendt status vises for ingen', () => {
+    const s = synligeSlaegter(raekker, true, 'ask')!;
+    expect(s.map((x) => [x.slug, x.ikkeUdgivet])).toEqual([['ahorn', true], ['ask', false], ['birk', false]]);
+  });
+  it('tom liste eller liste uden standardslægten er en fejl', () => {
+    expect(synligeSlaegter([], false, 'ask')).toBeNull();
+    expect(synligeSlaegter(raekker.slice(1), true, 'ask')).toBeNull();
+  });
+});
+
+// Ask (1): linje A og B. Birk (2): én linje med eget navn. Revn (10): én linje, der hedder som slægten (kode S9).
+const LINJER: RawLineageContext[] = [
+  { id: 11, source_id: 5, kode: null as unknown as string, navn: 'Ask', slaegt_id: 1, slaegtsnavn: 'Ask' },
+  { id: 12, source_id: 5, kode: 'I', navn: 'Den gamle linje', slaegt_id: 1, parent_lineage_id: 11 },
+  { id: 13, source_id: 5, kode: 'II', navn: 'Den unge linje', slaegt_id: 1, parent_lineage_id: 11 },
+  { id: 21, source_id: 5, kode: null as unknown as string, navn: 'Birk', slaegt_id: 2, slaegtsnavn: 'Birk' },
+  { id: 22, source_id: 5, kode: 'VIII', navn: 'Birk til Skov', slaegt_id: 2, parent_lineage_id: 21 },
+  { id: 101, source_id: 5, kode: null as unknown as string, navn: 'Revn', slaegt_id: 10, slaegtsnavn: 'Revn' },
+  { id: 102, source_id: 5, kode: 'S9', navn: 'Revn', slaegt_id: 10, parent_lineage_id: 101 },
+];
+const SKEMA = {
+  schemes: [{ id: 1, slaegt_id: 1, source_id: 5, kind: 'stamtavle' }],
+  entries: LINJER.filter((l) => l.kode).map((l) => ({ id: Number(l.id) * 10, scheme_id: 1, code: l.kode!, label: `${l.kode}. ${l.navn}` })),
+  mappings: LINJER.filter((l) => l.kode).map((l) => ({ entry_id: Number(l.id) * 10, lineage_id: l.id!, relation_kind: 'canonical' })),
+};
+const KILDER = [{ id: 5, slags: 'DAA-udgave', titel: 'Bog', udgave: 'Bog 1', aar: 2000, ekstern: null }];
+const P = (id: string): AppPerson => ({ id, name: `Person ${id}`, born: null, died: null, years: '', title: '', bio: '', privat: false, koen: null });
+
+function byg(steder: Record<string, string>, par: [string, string][] = [], boern: [string, string][] = [], ekstra: string[] = []): Model {
+  const ider = [...new Set([...Object.keys(steder), ...par.flat(), ...boern.flat(), ...ekstra])];
+  const ext: RawExtId[] = Object.entries(steder).flatMap(([p, koder]) => koder.split(',').map((linje, i) => ({ person_id: p, source_id: 5, linje, nr: Number(p.replace(/\D/g, '')) || i + 1 }) as unknown as RawExtId));
+  const db: Db = {
+    persons: ider.map(P),
+    unions: par.map(([a, b], i) => ({ id: `f${i}`, p1: a, p2: b, p2_name: null, year: null })),
+    parentChild: boern.map(([child, parent]) => ({ child, parent, union: `x${parent}` })),
+  };
+  // Hver slægt har sit eget skema i databasen; testens koder er forskellige, så nøglerne bygges af linjerækkerne.
+  return {
+    ...buildModel(db), lineage: buildLineage(ext, LINJER), slaegtsnavne: slaegtsnavnePrSlaegt(LINJER), slaegtsnavn: 'Ask',
+    sourcesBy: buildSources(ext, KILDER, {}, stamtavleSkemaOpslag(SKEMA)), linjeRaekkerBy: byggLinjeRaekker(ext, KILDER, {}, SKEMA),
+  };
+}
+
+describe('personens slægt', () => {
+  const m = byg({ a1: 'I', b1: 'VIII', r1: 'S9', ab: 'II,VIII' }, [['a1', 'g'], ['b1', 'g'], ['b1', 'h']], [], ['fri']);
+  it('findes gennem linjen, også når personen har flere', () => {
+    expect(personensSlaegter(m, 'a1')).toEqual(['1']);
+    expect(personensSlaegter(m, 'ab')).toEqual(['1', '2']);
+    expect(personensSlaegter(m, 'g')).toEqual([]);
+  });
+  it('slægtsnavnet er personens eget, ikke registrets første', () => {
+    expect(slaegtsnavnFor(m, 'b1')).toBe('Birk');
+    expect(slaegtsnavnFor(m, 'r1')).toBe('Revn');
+    expect(slaegtsnavnFor(m, 'h')).toBe('Birk'); // indgift: ægtefællens
+    expect(slaegtsnavnFor(m, 'ab')).toBeNull(); // to slægter: intet gæt
+  });
+  it('en model uden navne pr. slægt beholder det ene navn', () =>
+    expect(slaegtsnavnFor({ ...m, slaegtsnavne: undefined }, 'b1')).toBe('Ask'));
+  it('statuslinjen: »gift grevinde Birk«, uden tilføjet »von«', () => {
+    const med: Model = { ...m, byId: { ...m.byId, h: { ...m.byId.h, koen: 'kvinde' }, b1: { ...m.byId.b1, koen: 'mand', title: 'Greve' } }, skilsmisser: {} };
+    expect(byggStatuslinje(med, 'h', null)).toBe('Gift grevinde Birk');
+  });
+});
+
+describe('personerne på en slægts sider', () => {
+  // a1 ⚭ g ⚭ b1; g's bror er ukendt; b1's barn b2 er ikke i Ask.
+  const m = byg({ a1: 'I', b1: 'VIII', b2: 'VIII' }, [['a1', 'g'], ['b1', 'g']], [['b2', 'b1'], ['g', 'gfar']], ['fri']);
+  it('familien følges til og med første medlem af en anden slægt', () => {
+    expect([...slaegtensPersoner(m, '1')].sort()).toEqual(['a1', 'b1', 'g', 'gfar']);
+    expect([...slaegtensPersoner(m, '2')].sort()).toEqual(['a1', 'b1', 'b2', 'g', 'gfar']);
+  });
+  it('visesUnder: egen slægt, ellers dem familien fører til, ellers ingen', () => {
+    expect(visesUnder(m, 'b1')).toEqual(['2']);
+    expect(visesUnder(m, 'g').sort()).toEqual(['1', '2']);
+    expect(visesUnder(m, 'gfar').sort()).toEqual(['1', '2']);
+    expect(visesUnder(m, 'fri')).toEqual([]);
+  });
+  it('modelForSlaegt: kun slægtens personer og linjer i listerne, men hele familien i opslagene', () => {
+    const b = modelForSlaegt(m, '2');
+    expect(b.persons.map((p) => p.id).sort()).toEqual(['a1', 'b1', 'b2', 'g', 'gfar']);
+    expect(b.lineage!.list.map((l) => l.navn)).toEqual(['Birk til Skov']);
+    expect(b.byId.fri).toBeDefined();
+    expect(b.slaegtsnavn).toBe('Birk');
+    expect(personensSlaegter(b, 'a1')).toEqual(['1']); // en indgift beholder sin egen slægt
+    expect(modelForSlaegt(m, '2')).toBe(b); // regnes én gang
+    expect(kunModellensPersoner(b).byId.fri).toBeUndefined();
+  });
+  it('slægt nr. 10 kommer ikke før nr. 1 som startperson', () => {
+    const x = byg({ a1: 'I', r1: 'S9' });
+    expect(slaegtensStamfader(modelForSlaegt(x, '1'))).toBe('a1');
+    expect(slaegtensStamfader(modelForSlaegt(x, '10'))).toBe('r1');
+  });
+});
+
+describe('medSynligeSlaegter', () => {
+  const m = byg({ a1: 'I', b1: 'VIII', r1: 'S9' });
+  it('en skjult slægts linje er væk overalt, også hvis personen er synlig', () => {
+    const v = medSynligeSlaegter(m, new Set(['1']));
+    expect(foedtISlaegten(v, 'b1')).toBe(false);
+    expect(v.lineage!.list.map((l) => l.navn)).toEqual(['Den gamle linje']);
+    expect(v.sourcesBy!.b1).toBeUndefined();
+    expect(v.linjeRaekkerBy!.b1).toBeUndefined();
+    expect(v.slaegtsnavne).toEqual({ 1: 'Ask' });
+    expect(v.persons).toBe(m.persons);
+  });
+  it('intet at skjule og ingen linje, der kun er slægten: samme model', () => {
+    const kunEn = byg({ a1: 'I', a2: 'II' });
+    const uden = { ...kunEn, lineage: { ...kunEn.lineage!, raekker: kunEn.lineage!.raekker!.filter((r) => r.slaegtId === '1') } };
+    expect(medSynligeSlaegter(uden, new Set(['1']))).toBe(uden);
+  });
+  it('listen er ikke hentet: intet skjules', () =>
+    expect(personensSlaegter(medSynligeSlaegter(m, null), 'b1')).toEqual(['2']));
+  it('linjen, der kun er slægten selv, er ikke en linje at vælge, men personen er født i slægten', () => {
+    const v = medSynligeSlaegter(m, new Set(['1', '2', '10']));
+    expect(synligeLinjer(v.lineage!.list).map((l) => l.navn)).toEqual(['Den gamle linje', 'Birk til Skov']);
+    expect(foedtISlaegten(v, 'r1')).toBe(true);
+    expect(linjernesStamfaedre(v).map((s) => s.id)).toContain('r1');
+    expect(bogensNummer(v.sourcesBy, 'r1', 'fuld')).toBe('nr. 1');
+    expect(bogensNummer(v.sourcesBy, 'b1', 'fuld')).toBe('Birk til Skov · VIII, nr. 1');
+  });
+  it('navnet fra tabellen tæller også, og to linjerækker slår reglen fra', () => {
+    const uden = { ...m, slaegtsnavne: { 1: 'Ask', 2: 'Birk' } };
+    expect(medSynligeSlaegter(uden, null).lineage!.list.some((l) => l.kunSlaegten)).toBe(false);
+    expect(medSynligeSlaegter(uden, null, { 10: 'revn' }).lineage!.list.filter((l) => l.kunSlaegten).map((l) => l.navn)).toEqual(['Revn']);
+    const to = { ...m, lineage: { ...m.lineage!, raekker: [...m.lineage!.raekker!, { id: '103', slaegtId: '10', navne: ['Revn'] }] } };
+    expect(medSynligeSlaegter(to, null).lineage!.list.some((l) => l.kunSlaegten)).toBe(false);
+  });
+});
+
+it('linjerPrSlaegt: grupper i slægternes orden, uden slægter der ingen linje har at vise', () => {
+  const m = medSynligeSlaegter(byg({ a1: 'I', b1: 'VIII', r1: 'S9' }), null);
+  const g = linjerPrSlaegt([{ id: '2', navn: 'Birk' }, { id: '1', navn: 'Ask' }, { id: '10', navn: 'Revn' }], m.lineage!.list);
+  expect(g.map((x) => [x.slaegt.navn, x.linjer.map((l) => l.navn)])).toEqual([['Birk', ['Birk til Skov']], ['Ask', ['Den gamle linje']]]);
+});
+
+it('»Er vi i familie?« uden forbindelse nævner slægterne, når de er fra hver sin', () =>
+  expect(ingenForbindelseTekst(byg({ a1: 'I', b1: 'VIII' }), 'a1', 'b1').tekst)
+    .toBe('Person a1 hører til slægten Ask og Person b1 til slægten Birk. Det er ikke registreret, hvordan slægterne hænger sammen.'));
+
+it('»Om slægten« viser kun slægtens egne tekster', () => {
+  const r = (id: number, type: string, sid: number, tekst: string) => ({ id, subjekt_type: type, subjekt_id: sid, source_id: 5, tekst, source: { slags: 'DAA-udgave', aar: 2000, udgave: 'Bog 1' } });
+  const rows = [r(1, 'slaegt', 2, 'Om Birk'), r(2, 'slaegt', 1, 'Om Ask'), r(3, 'lineage', 22, 'Om skoven')];
+  const linjer = [{ id: 12, navn: 'Den gamle linje', kode: 'I', slaegt_id: 1 }, { id: 22, navn: 'Birk til Skov', kode: 'VIII', slaegt_id: 2 }];
+  expect(byggAboutSections(rows, linjer, '1').map((s) => s.tekst)).toEqual(['Om Ask']);
+  expect(byggAboutSections(rows, linjer, '2').map((s) => s.tekst)).toEqual(['Om Birk', 'Om skoven']);
+  expect(byggAboutSections(rows, linjer, '10')).toEqual([]);
+});
+
+it('våbenoversigten: kun slægtens linjer, og ukoblede våben kun når der bedes om dem', () => {
+  const v = vaabenOversigt({
+    vaaben: [{ id: 'v1', blasonering: '', note: '' }, { id: 'v2', blasonering: '', note: '' }, { id: 'v3', blasonering: '', note: '' }],
+    koblinger: [{ ejerType: 'lineage', ejerId: '12', vaabenId: 'v1' }, { ejerType: 'lineage', ejerId: '22', vaabenId: 'v2' }],
+    medierPrVaaben: {}, slaegtId: '2', medOevrige: false,
+    linjer: [{ id: '12', navn: 'Den gamle linje', slaegtId: '1' }, { id: '22', navn: 'Birk til Skov', slaegtId: '2' }],
+  });
+  expect(v.linjer.map((l) => l.vaaben.vaaben.id)).toEqual(['v2']);
+  expect(v.oevrige).toEqual([]);
+});
