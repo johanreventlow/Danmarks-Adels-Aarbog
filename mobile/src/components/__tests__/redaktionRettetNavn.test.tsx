@@ -149,7 +149,7 @@ test('forsidens »Til gennemsyn« og sletteboksen viser redaktionens navn, ikke 
   expect(await screen.findByText('Eksempel Ny')).toBeTruthy();
   forside.unmount();
   mockSletPreview.mockResolvedValue(sletPreview);
-  render(<SletBekraeftSheet personId="-2" onClose={jest.fn()} onDeleted={jest.fn()} />);
+  render(<SletBekraeftSheet personId="-2" onClose={jest.fn()} onDeleted={jest.fn()} onUafklaret={jest.fn()} />);
   expect(await screen.findByText(/Eksempel Ny/)).toBeTruthy();
 });
 
@@ -180,6 +180,10 @@ test.each([['personskærmen', PersonEditor], ['historikken', HistorikSkaerm]])('
   mockLoad.mockResolvedValue(svar('Eksempel Ny'));
   await act(async () => { mockUdenSvar(); });
   await waitFor(() => expect(navnIStoren()).toBe('Eksempel Ny'));
+  mockLoad.mockRejectedValue(new Error('net'));
+  await act(async () => { mockUdenSvar(); });
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+  expect((Alert.alert as jest.Mock).mock.calls[0][1]).not.toMatch(/er gemt/); // det ved appen ikke
 });
 
 test('efter en sletning hentes listerne igen', async () => {
