@@ -67,6 +67,8 @@ const EMPTY_CANONICAL_IDS: Record<string, string> = {};
 
 const brugerNoegle = (s: RedSession | null) => (s ? `${s.userId}:${s.role}` : null);
 
+const kunStandard = (m: AppModel | FamilieModel) => new Set([standardSlaegtId(m)].filter((x): x is string => x != null));
+
 export default function Folgesvend() {
   const loc = useLocation();
   // Den hentede model med alt, databasen giver brugeren; siderne viser `model` nedenfor, hvor ikke-synlige slægters linjer er væk.
@@ -347,11 +349,11 @@ export default function Folgesvend() {
   // Før slægtslisten er hentet, vises kun standardslægten; personsiden viser dog slægten, som den står i personens kreds, så navnet er der straks.
   const synlige = useMemo(() => (slaegtsliste.klar ? new Set(slaegter.map((s) => s.id!)) : null), [slaegtsliste.klar, slaegter]);
   const slaegtNavne = useMemo(() => Object.fromEntries(slaegter.flatMap((s) => (s.id ? [[s.id, s.navn]] : []))), [slaegter]);
-  const kunStandard = (m: AppModel | FamilieModel) => synlige ?? new Set([standardSlaegtId(m)].filter((x): x is string => x != null));
-  const model = useMemo(() => raaModel && medSynligeSlaegter(raaModel, kunStandard(raaModel), slaegtNavne), [raaModel, synlige, slaegtNavne]);
-  const iKreds = <M extends FamilieModel>(m: M): M => medSynligeSlaegter(m, slaegtsliste.fejl ? kunStandard(m) : synlige, slaegtNavne);
-  const kreds = useMemo(() => kredsen.kreds && iKreds(kredsen.kreds), [kredsen.kreds, synlige, slaegtNavne, slaegtsliste.fejl]);
-  const ramme = useMemo(() => kredsen.ramme && iKreds(kredsen.ramme), [kredsen.ramme, synlige, slaegtNavne, slaegtsliste.fejl]);
+  const model = useMemo(() => raaModel && medSynligeSlaegter(raaModel, synlige ?? kunStandard(raaModel), slaegtNavne), [raaModel, synlige, slaegtNavne]);
+  const iKreds = useCallback(<M extends FamilieModel>(m: M): M =>
+    medSynligeSlaegter(m, slaegtsliste.fejl ? synlige ?? kunStandard(m) : synlige, slaegtNavne), [synlige, slaegtNavne, slaegtsliste.fejl]);
+  const kreds = useMemo(() => kredsen.kreds && iKreds(kredsen.kreds), [kredsen.kreds, iKreds]);
+  const ramme = useMemo(() => kredsen.ramme && iKreds(kredsen.ramme), [kredsen.ramme, iKreds]);
   // Slægtens egne sider: kun dens personer, linjer, besiddelser og steder. Med én synlig slægt opdeles intet.
   const sideSlaegt = findSlaegt(parsed.slaegt, slaegter);
   const slaegtPersoner = useMemo(() => (model && slaegter.length > 1
