@@ -278,7 +278,7 @@ _FORAELDRES_VIELSE = r"(?<![\w.])g\.(?=\s*\d)|;\s*\d°"
 _FDATO = (r"(?:(?:ca|o|omkr|før|efter)\.?\s+)?(?:\d{1,2}\.\s*)?"
          r"(?:(?:jan|febr?|marts?|mar|apr(?:il)?|maj|juni?|juli?|aug|sept?|okt|nov|dec)\.?\s*)?\d{4}")
 _FPARENTES_STED = r"\((?:b\.v\.|(?![MmGg]\.|[Mm]ed\s)[A-ZÆØÅ][\w .-]*\s(?:K|S|Sogn|Kirke|Amt)\.?)\)"
-_FSTEDORD = r"(?!(?:M\.?|Med)\s)[A-ZÆØÅ][\w.'-]*"
+_FSTEDORD = rf"(?!(?:M\.?|Med|Dr\.?|{TITEL})\s)[A-ZÆØÅ][\w.'-]*"
 _FSTED = rf"(?:sst\.?|(?:i|på|ved)\s+{_FSTEDORD}(?:\s(?:(?:i|på|ved|am|an|der|de|la)\s)?{_FSTEDORD})*)"
 _FDATO_STED = rf"{_FDATO}(?:\s+{_FSTED})?(?:\s*{_FPARENTES_STED})*"
 #: alt, der må stå mellem en forælders navn og hans eller hendes eget dødskors: fødslen og højst én vielse uden ægtefælle
@@ -286,7 +286,7 @@ _FOER_EGET_KORS = re.compile(rf"(?:[,\s]*\*\s*{_FDATO_STED})?(?:[,\s]*g\.\s*(?:\
 #: selve korset: dato og sted, og derefter ikke en ægtefælle
 _EGET_KORS = re.compile(rf"†\s*(?:{_FDATO_STED}|\.\.\.|…)?[\s.]*(?:$|g\.\s*\d|[,;](?!\s*(?:m\b|med\s+[A-ZÆØÅ]|og\b)))")
 #: »læge, greve Ole Lund til Prøvegård«: stillinger uden stort begyndelsesbogstav og så ét navn
-_ET_NAVN = re.compile(rf"(?:[^,A-ZÆØÅÖÜ;:&\d]+,\s*)*(?:[a-zæøåöü][\w.-]*\s+)*(?:[A-ZÆØÅÖÜ][\w.'-]*|\([^()]*\))"
+_ET_NAVN = re.compile(rf"(?:[^,A-ZÆØÅÖÜ;:&\d]+,)*\s*(?:[a-zæøåöü][\w.-]*\s+)*(?:[A-ZÆØÅÖÜ][\w.'-]*|\([^()]*\))"
                       rf"(?:\s+(?:født\s+)?(?:(?:{TITEL})\s+)?(?:(?:til|af|von|van|de|der|dem|zu|zum|zur)\s+)*(?:[A-ZÆØÅÖÜ][\w.'-]*|\([^()]*\)))*[\s,]*")
 #: ord i navnet, der viser, at det handler om en anden eller om to
 _ANDEN_PERSON = re.compile(r"(?<![\w.])(?:g|m|med|og|samt|gift|viet|enke\w*|skilt|manden?|hustru\w*|ægtefælle\w*|han|hun|søn|datter|søster|broder|bror|f\.:)(?!\w)", re.I)

@@ -270,7 +270,7 @@ _TVIVL = [f"g. 2. nov. 1932{x}, † 1998" for x in (
               " m. Bo Vang", " m.Bo Vang", " med Bo Vang", ", m.{sp:Bo} Vang", " {sp:Bo} Vang", " (m. Bo Vang)", " [m. Bo Vang]", " Bo Vang",
               " M. Bo Vang", " Med Bo Vang", " m Bo Vang", " til Bo Vang", " & Bo Vang", " (Bo Vang)", " i Prøveby, Bo Vang",
               " i Prøveby m. Bo Vang", " i Prøveby {sp:Bo} Vang", " i Prøveby M. Bo Vang", " i Prøveby Med Bo Vang",
-              " i Prøveby og Bo Vang", " (Bo H.)", " (M. Bo K.)", " og Ida, * 3. maj 1910 og Bo Vang", ", 2° 1950", "; 2° 1950 med Bo Vang", ", g. 3. maj 1950", ", * 1899")] \
+              " i Prøveby og Bo Vang", " i Prøveby Dr. Bo Vang", " i Prøveby Greve Bo Vang", " (Bo H.)", " (M. Bo K.)", " og Ida, * 3. maj 1910 og Bo Vang", ", 2° 1950", "; 2° 1950 med Bo Vang", ", g. 3. maj 1950", ", * 1899")] \
     + [f"{x}, † 1998" for x in (
         "g. nov. 1932 m. Bo Vang", "g. ca. 1932 m. Bo Vang", "g. før 1932 m. Bo Vang", "g. ... m. Bo Vang", "g. (b.v.) 2. nov. 1932 m. Bo Vang",
         "g. Prøveby 1932 m. Bo Vang", "g. m. Bo Vang", "g.m. Bo Vang", "gift 1932 m. Bo Vang", "G. 2. nov. 1932 m. Bo Vang", "viet 1932 til Bo Vang",
@@ -321,6 +321,11 @@ def test_tvivl_om_den_ene_foraelder_skjuler_ikke_den_anden():
     ("søn af Ole (søn af Per, * 1870, † 1930), * 1900", [(None, False)])])
 def test_navn_og_sted_foran_en_foraelders_kors(note, ventet):
     assert [(q["doed"] and q["doed"]["raa"], q["foraeldre_kors_tvivl"]) for q in pp._foraeldre(note, " " * len(note))] == ventet
+
+
+def test_mange_stillinger_goer_ikke_laesningen_langsom():
+    note = "søn af " + "læge, " * 400 + "!, * 1900, † 1998"
+    assert [q["afdoed"] for q in pp._foraeldre(note, " " * len(note))] == [False]
 
 
 def test_skarp_parentes_i_foraeldrenes_note():
