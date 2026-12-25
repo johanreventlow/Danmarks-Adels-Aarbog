@@ -218,7 +218,7 @@ FAR = basis(person("far"))
 def test_kendt_og_ny():
     p = plan(liste(post("a", foraelder="far")), FAR)
     assert (af(p, "far")["udfald"], af(p, "far")["basis_id"], af(p, "far")["levende"]) == ("kendt", "S#I-1", None)
-    assert (af(p, "a")["udfald"], af(p, "a")["id"], af(p, "a")["basis_id"], p["kort"]) == ("ny", "L1#a", None, [])
+    assert (af(p, "a")["udfald"], af(p, "a")["id"], af(p, "a")["basis_id"], af(p, "a")["grund"]) == ("ny", "L1#a", None, None)
 
 
 def test_ny_uden_doedstegn_er_levende_uanset_alder():
@@ -246,7 +246,7 @@ def test_naesten_traef_er_et_kort_og_kan_besvares():
     assert af(plan(l, b, {k["id"]: "ny"}), "a")["udfald"] == "ny"
     assert af(plan(l, b, {k["id"]: "ikke_oprettet"}), "a")["udfald"] == "ikke_oprettet"
     p = plan(l, b, samme=[("L1#a", "S#I-2")])
-    assert (af(p, "a")["basis_id"], p["kort"]) == ("S#I-2", [])
+    assert (af(p, "a")["basis_id"], kort(p, "MULIGT_TRAEF")) == ("S#I-2", [])
     for valg in ("kobling", "andet"):
         with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
             plan(l, b, {k["id"]: valg})
@@ -280,7 +280,7 @@ def test_samme_nye_person_i_to_poster_uden_kobling_er_et_kort():
     assert {r["udfald"] for r in plan(l, b)["personer"] if r["udfald"] != "kendt"} == {"kort"}
     assert [af(plan(l, b, {k["id"]: "ny"}), x)["udfald"] for x in ("e", "a/v1")] == ["ny", "ny"]
     p = plan(l, b, samme=[("L1#e", "L1#a/v1")])
-    assert (af(p, "e")["noegler"], p["kort"]) == (["L1#a/v1", "L1#e"], [])
+    assert (af(p, "e")["noegler"], kort(p, "MULIG_DUBLET")) == (["L1#a/v1", "L1#e"], [])
 
 
 def test_samme_foedselsdag_og_navn_i_basis_er_et_kort_ogsaa_for_en_fravalgt():
@@ -339,3 +339,168 @@ def test_aegtefaelle_uden_navn_oprettes_ikke():
 def test_svar_uden_kort_stopper():
     with pytest.raises(pb.TillaegFejl, match="SVAR_RAMMER_IKKE:1"):
         plan(liste(post("far")), FAR, {"UDEN_BAAND:L1#far": "ny"})
+
+
+# --- A3: familier
+
+PAR = basis(person("far", gift=[hustru("Mor")]))                                                    # S#I-1 og S#I-1/v1
+TO = basis(person("far", gift=[hustru("Mor"), hustru("Ny", "1985-01-01")]))
+G1, G2 = aegte("Mor"), aegte("Ny", "1985-01-01")
+
+
+def fam(p, udfald):
+    return [f for f in p["familier"] if f["udfald"] == udfald]
+
+
+def boern(f):
+    return [b["id"] for b in f["boern"]]
+
+
+def rel(p, fra, til=None):
+    return next(r for r in p["relationer"] if r["fra"] == f"L1#{fra}" and til in (None, r["til"] and r["til"][3:]))
+
+
+def test_barn_af_et_kendt_par_foejes_til_familien():
+    p = plan(liste(post("far", gift=[G1]), post("a", foraelder="far")), PAR)
+    f, = fam(p, "udvid")
+    assert (f["familie_id"], f["boern"], p["kort"]) == ("S#I-1/v1", [{"id": "L1#a", "rolle": "barn", "slaegt": "Prøve"}], [])
+    assert f["bevis"] == [{"noegle": "L1#a", "regel": "eneste ægteskab", "grundlag": ["bogens opstilling"]}]
+    assert (rel(p, "far")["udfald"], rel(p, "a")["udfald"], rel(p, "a")["familie_id"]) == ("findes", "udvid", "S#I-1/v1")
+    assert f["relationer"] == [0, 1] and f["virkning"] == ["ny_levende_i_familien"]
+
+
+def test_kuld_vaelger_aegteskabet():
+    p = plan(liste(post("far", gift=[G1, G2]), post("a", foraelder="far", kuld=2)), TO)
+    f, = fam(p, "udvid")
+    assert (f["familie_id"], f["bevis"][0]["regel"]) == ("S#I-1/v2", "kuld")
+
+
+def test_foraeldrenote_med_begge_gaar_forud():
+    noter = [_person("Far"), _person("Ny")]
+    p = plan(liste(post("far", gift=[G1, G2]), post("a", noter=noter)), TO)
+    f, = fam(p, "udvid")
+    assert (f["familie_id"], f["bevis"][0]["regel"], f["relationer"]) == ("S#I-1/v2", "forældrenote", [1, 2, 3])
+
+
+def test_flere_aegteskaber_uden_kuld_er_et_kort():
+    l = liste(post("far", gift=[G1, G2]), post("a", foraelder="far"))
+    k, = plan(l, TO)["kort"]
+    assert (k["grund"], k["noegler"], k["mod"]) == ("ANDEN_FORAELDER_UVIS", ["L1#a", "S#I-1"], ["S#I-1/v1", "S#I-1/v2"])
+    f, = fam(plan(l, TO, {k["id"]: {"valg": "familie", "vaerdi": "S#I-1/v2"}}), "udvid")
+    assert (f["familie_id"], boern(f), f["boern"][0]["slaegt"]) == ("S#I-1/v2", ["L1#a"], "Prøve")
+    p = plan(l, TO, {k["id"]: "kun_oplysning"})
+    assert (rel(p, "a")["udfald"], p["kort"], fam(p, "udvid")) == ("kun_oplysning", [], [])
+    with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
+        plan(l, TO, {k["id"]: {"valg": "familie", "vaerdi": "S#I-9"}})
+
+
+def test_ny_aegtefaelle_og_to_nye_soeskende_giver_en_ny_familie():
+    p = plan(liste(post("far", gift=[aegte("Eva")]), post("a", foraelder="far"), post("b", foraelder="far")), FAR)
+    f, = p["familier"]
+    assert (f["udfald"], f["familie_id"], f["partnere"], boern(f)) == ("opret", "L1#far/v1", ["S#I-1", "L1#far/v1"], ["L1#a", "L1#b"])
+    assert f["virkning"] == ["ny_levende_i_familien", "ny_familie_hos_kendt"] and {r["udfald"] for r in p["relationer"]} == {"opret"}
+
+
+def test_barn_i_et_nyt_aegteskab_ved_siden_af_et_med_boern():
+    b = basis(person("far", gift=[hustru("Mor")], boern=(2, 2)), person("ole"))
+    p = plan(liste(post("far", gift=[G1, G2]), post("a", foraelder="far", kuld=2)), b)
+    assert "foraelder_faar_flere_familier_med_boern" in fam(p, "opret")[0]["virkning"]
+    p = plan(liste(post("far", gift=[G1]), post("a", foraelder="far")), b)
+    assert fam(p, "udvid")[0]["virkning"] == ["ny_levende_i_familien"]
+
+
+def test_begge_kendt_men_ikke_et_par_er_et_kort():
+    b = basis(person("far"), person("mor", koen="kvinde"))
+    l = liste(post("far", gift=[G1]), post("a", foraelder="far"))
+    p = plan(l, b)
+    k, = p["kort"]                                  # vielsen og barnet deler kortet
+    assert (k["grund"], [r["udfald"] for r in p["relationer"]]) == ("IKKE_ET_PAR", ["kort", "kort"])
+    f, = plan(l, b, {k["id"]: "opret"})["familier"]
+    assert (f["udfald"], boern(f)) == ("opret", ["L1#a"])
+
+
+def test_barnebarn_faar_slaegten_gennem_en_ny_far():
+    p = plan(liste(post("far", gift=[G1]), post("a", foraelder="far", gift=[aegte("Eva")]), post("b", foraelder="a")), PAR)
+    assert [(boern(f), f["boern"][0]["slaegt"]) for f in p["familier"]] == [(["L1#a"], "Prøve"), (["L1#b"], "Prøve")]
+    assert p["kort"] == []
+
+
+def test_baand_gennem_moren_er_et_kort():
+    b = basis(person("mor", koen="kvinde"))
+    l = liste(post("mor", koen="kvinde", gift=[aegte("Eva Fremmed")]), post("a", foraelder="mor"))
+    k, = plan(l, b)["kort"]
+    assert k["grund"] == "SLAEGT_IKKE_GENNEM_FAREN"
+    for valg, slaegt in (("med_slaegt", "Prøve"), ("uden_slaegt", None)):
+        assert fam(plan(l, b, {k["id"]: valg}), "opret")[0]["boern"][0]["slaegt"] == slaegt
+
+
+def test_foraelder_uden_egen_post_kan_ikke_baere_beviset():
+    p = plan(liste(post("a", noter=[_person("Far"), _person("Mor")])), PAR)
+    assert [k["grund"] for k in p["kort"]] == ["FORAELDER_UDEN_POST"]
+    p = plan(liste(post("a", noter=[_person("Far"), _person("Mor")])), PAR, {p["kort"][0]["id"]: "godkend"})
+    assert boern(fam(p, "udvid")[0]) == ["L1#a"]
+
+
+def test_adoptivbarn_er_et_kort_og_faar_sin_egen_rolle():
+    l = liste(post("far", gift=[G1]), post("a", foraelder="far", tekst="Adoptivsøn."))
+    k, = plan(l, PAR)["kort"]
+    assert k["grund"] == "IKKE_ALMINDELIGT_BARN"
+    for rolle, slaegt in (("adoptivbarn", "Prøve"), ("plejebarn", None)):
+        assert fam(plan(l, PAR, {k["id"]: rolle}), "udvid")[0]["boern"] == [{"id": "L1#a", "rolle": rolle, "slaegt": slaegt}]
+
+
+@pytest.mark.parametrize("a,grund", [(aegte(None), "AEGTEFAELLE_IKKE_NAEVNT"), (aegte(None, enke="enke 2. jan. 1990"), "AEGTEFAELLE_UDEN_NAVN")])
+def test_aegteskab_uden_navn_er_kun_en_oplysning(a, grund):
+    p = plan(liste(post("far", gift=[a])), FAR)
+    assert (rel(p, "far")["udfald"], rel(p, "far")["grund"], p["familier"]) == ("kun_oplysning", grund, [])
+
+
+def test_kendt_barn_findes_ogsaa_naar_aegteskabet_er_uvist():
+    def b(*koner):
+        return basis(person("far", gift=koner, boern=(2, 2)), person("a"))
+    l = liste(post("far", gift=[G1, G2]), post("a", foraelder="far"))
+    p = plan(l, b(hustru("Mor"), hustru("Ny", "1985-01-01")))
+    assert (rel(p, "a")["udfald"], rel(p, "a")["grund"], p["kort"]) == ("findes", "AEGTESKAB_UVIST", [])
+    p = plan(liste(post("far", gift=[G1, G2]), post("a", foraelder="far", kuld=2)), b(hustru("Mor"), hustru("Ny", "1985-01-01")))
+    assert (rel(p, "a")["udfald"], rel(p, "a")["familie_id"]) == ("findes", "S#I-1/v2")
+    # basis har barnet hos den første hustru, og listen siger den anden
+    p = plan(liste(post("far", gift=[G1, G2]), post("a", foraelder="far", kuld=2)), b(hustru("Mor")))
+    assert [k["grund"] for k in p["kort"]] == ["NYT_BAAND_TIL_KENDT"]
+
+
+def test_nyt_baand_mellem_to_kendte_er_et_kort():
+    l, b = liste(post("far", gift=[G1]), post("a", foraelder="far")), basis(person("far", gift=[hustru("Mor")]), person("a"))
+    k, = plan(l, b)["kort"]
+    assert k["grund"] == "NYT_BAAND_TIL_KENDT"
+    assert boern(fam(plan(l, b, {k["id"]: "godkend"}), "udvid")[0]) == ["S#I-2"]
+
+
+def test_overhovedets_mor_og_soeskende_giver_baand_og_resten_er_oplysninger():
+    l = liste(post("h", foraelder="far"), post("m", "Mor", afsnit=("mor", 1, "h"), koen="kvinde"),
+              post("s", afsnit=("søskende", 1, "h")), post("far", gift=[G1]), post("k", "Far bror", afsnit=("søskende", 2, "h")))
+    p = plan(l, PAR, {"UDEN_BAAND:L1#k": "ny"})
+    assert boern(fam(p, "udvid")[0]) == ["L1#h", "L1#s"] and fam(p, "udvid")[0]["bevis"][0]["regel"] == "flere bånd"
+    assert [(rel(p, x)["udfald"], rel(p, x)["grund"]) for x in "msk"] == [("udvid", None), ("udvid", None), ("kun_oplysning", "FJERNT_SLAEGTSKAB")]
+
+
+def test_loes_person_kan_saettes_ind_i_en_familie():
+    p = plan(liste(post("far"), post("x")), PAR, {"UDEN_BAAND:L1#x": {"valg": "ny", "vaerdi": "S#I-1/v1"}})
+    assert fam(p, "udvid")[0]["boern"] == [{"id": "L1#x", "rolle": "barn", "slaegt": "Prøve"}]
+    with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
+        plan(liste(post("far"), post("x")), PAR, {"UDEN_BAAND:L1#x": {"valg": "ny", "vaerdi": "S#I-7"}})
+
+
+def test_familien_venter_paa_kortet_om_personen():
+    b = basis(person("far"), person("anton", foedt="1950-01-02"))
+    l = liste(post("far", gift=[aegte("Børge", foedt="1950-01-02")]), post("a", foraelder="far"))
+    p = plan(l, b)
+    assert [k["grund"] for k in p["kort"]] == ["MULIGT_TRAEF"]
+    assert [(f["udfald"], f["grund"], f["partnere"], boern(f)) for f in p["familier"]] == [
+        ("kort", "VENTER_PAA_KORT", ["S#I-1", "L1#far/v1"], []), ("kort", "VENTER_PAA_KORT", ["S#I-1"], ["L1#a"])]
+    p = plan(l, b, {p["kort"][0]["id"]: "ikke_oprettet"})
+    assert rel(p, "far")["udfald"] == "ikke_oprettet" and [k["grund"] for k in p["kort"]] == ["ANDEN_FORAELDER_UVIS"]
+
+
+def test_vi_har_boernene_men_ikke_den_anden_foraelder():
+    b = basis(person("far", boern=(2, 2)), person("a"))
+    assert [k["grund"] for k in plan(liste(post("far", gift=[G1])), b)["kort"]] == ["FAMILIE_MED_EN_PARTNER"]
