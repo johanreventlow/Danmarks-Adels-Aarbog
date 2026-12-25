@@ -11,6 +11,20 @@ Intet er ændret i databasen. Læsere mærker intet.
   når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
 - Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
 
+## 2026-12-25 — Rettelse: bogens tekst om en slettet person bliver stående efter en tidligere beslutning (#883)
+
+Kun dokumentation. [Designet](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) kaldte det et hul, at bogens ordrette tekst ikke slettes sammen med personen. Projektejeren
+besluttede det 14. november, også for en GDPR-slettet person. Designet viser nu tre muligheder for præsenslister, og hvad hver af dem kræver.
+
+## 2026-12-25 — En præsensliste kan blive til ét ark, der godkendes samlet (#883)
+
+Kun lokale værktøjer. Intet er ændret i databasen eller appen, og en godkendt plan kan endnu ikke importeres.
+
+- Værktøjerne sammenligner en liste med det, vi har, og foreslår, hvem der er kendt eller ny, hvilken familie de hører til, og hvilke oplysninger der er nye.
+- Tvivl bliver altid et spørgsmål i arket, fx mulige dubletter, modstrid og uenighed om, hvorvidt en person er død. Resten godkendes i samlede dele, og næste liste bygger kun på det, der er godkendt.
+- Kørt på Reventlows seks lister, som om kun stamtavlen fra 1939 fandtes: ingen person blev oprettet to gange. Mod stamtavlen fra 2018-20 var alle kendt.
+- Bopæl kommer ikke med. Kommandoerne står i [vejledningen](../.claude/skills/daa-presens/SKILL.md), og databasedelen venter efter [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md).
+
 ## 2026-12-25 — En fejl ét sted fjerner ikke længere hele redaktionen eller appen (#860 R39-11)
 
 Fejlede ét panel, forsvandt hele webredaktionen eller hele telefonappen, også tekst, der ikke var gemt. Nu står der en besked med »Prøv igen« dér, hvor
