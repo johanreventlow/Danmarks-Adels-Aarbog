@@ -390,6 +390,7 @@ def test_flere_aegteskaber_uden_kuld_er_et_kort():
     assert (f["familie_id"], boern(f), f["boern"][0]["slaegt"]) == ("S#I-1/v2", ["L1#a"], "Prøve")
     p = plan(l, TO, {k["id"]: "kun_oplysning"})
     assert (rel(p, "a")["udfald"], p["kort"], fam(p, "udvid")) == ("kun_oplysning", [], [])
+    assert (p["optaelling"]["nye_uden_familie"], plan(l, TO)["optaelling"]["nye_uden_familie"]) == (1, 0)
     with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
         plan(l, TO, {k["id"]: {"valg": "familie", "vaerdi": "S#I-9"}})
 
@@ -693,3 +694,126 @@ def test_regnskabet_stopper_naar_noget_mangler():
     for del_ in ("personer", "relationer", "paastande"):
         with pytest.raises(pb.TillaegFejl, match="TILLAEG_REGNSKAB"):
             pt.regnskab(e, p | {del_: p[del_][1:]})
+
+
+# --- A5: hele kæden fra kommandolinjen
+
+STAM = stamtavle(person("far", gift=[hustru("Mor")], boern=(2, 2), prosa="Født i Prøveby."), person("søn", gift=[hustru("Ida")]),
+                 person("onkel"), person("clara", koen="kvinde"))
+
+
+def _slaegten(udgave, **extra):
+    """Barn af kendte (a), af en ny (c), ægtefæller til en kendt og en ny, et nyt ægteskab (sønnens andet), et adoptivbarn, en mulig
+    dublet (onklens Clara uden fødselsdag) og en løs person (x)."""
+    return liste(post("far", gift=[G1], bopael="Hemmelig Allé 7, 4321 Fjernby"), post("son", "Søn", foraelder="far", gift=[
+        aegte("Ida"), aegte("Eva", "1990-01-01")]), post("a", foraelder="far", gift=[aegte("Dora")], **extra),
+        post("b", foraelder="son", kuld=2), post("c", foraelder="a", sted="Prøveby"), post("d", foraelder="a", tekst="Adoptivsøn."),
+        post("onkel", gift=[aegte("Clara", foedt=None)]), post("x"), udgave=udgave)
+
+
+LISTER = [_slaegten("L1"), _slaegten("L2", stilling=["smed"]), _slaegten("L3", stilling=["smed"], doed="2010-01-01")]
+
+
+def _fil(sti, v):
+    sti.write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8")
+    return str(sti)
+
+
+def _forbered(tmp, lister=LISTER):
+    """Stamtavle, lister, sammenligning, eksport og den første basis, lavet af de rigtige kommandoer."""
+    stam, l = _fil(tmp / "stam", STAM), [_fil(tmp / f"{x['udgave']}.json", x) for x in lister]
+    assert ps.main([*l, "--gammel-stamtavle", stam, "--gammel-udgave", "S", "--slaegtsnavn", "Prøve", "--ud", str(tmp / "s")]) == 0
+    for x, f in zip(lister, l):
+        assert pe.main([f, "--pdf-sha256", "0", "--ud", str(tmp / f"{x['udgave']}.eks")]) == 0
+    assert pb.main([stam, "--udgave", "S", "--sammenligning", str(tmp / "s"), "--slaegtsnavn", "Prøve", "--ud", str(tmp / "S.basis")]) == 0
+
+
+def _koer(tmp, u, basis_, svar=None, ny=True):
+    arg = [str(tmp / f"{u}.eks"), "--poster", str(tmp / f"{u}.json"), "--basis", str(tmp / f"{basis_}.basis"),
+           "--sammenligning", str(tmp / "s"), "--ud", str(tmp / f"{u}.plan")]
+    if svar is not None:
+        p = json.loads((tmp / f"{u}.plan").read_text(encoding="utf-8"))
+        arg += ["--svar", _fil(tmp / f"{u}.svar", {k: p[k] for k in ("basis_sha256", "eksport_sha256")} | {"kort": svar})]
+    kode = pt.main(arg + (["--ny-basis", str(tmp / f"{u}.basis")] if ny else []))
+    return kode, json.loads((tmp / f"{u}.plan").read_text(encoding="utf-8"))
+
+
+SVAR = {"MULIG_DUBLET": "ny", "UDEN_BAAND": "ikke_oprettet", "IKKE_ALMINDELIGT_BARN": "adoptivbarn"}
+
+
+def _besvar(tmp, u, basis_):
+    """Svarer på kortene i runder, som et menneske ville."""
+    svar, (kode, p) = {}, _koer(tmp, u, basis_)
+    assert (kode == 2) is any(k["grund"] in SVAR for k in p["kort"])
+    while nye := {k["id"]: {"valg": SVAR[k["grund"]]} for k in p["kort"]}:
+        svar |= nye
+        kode, p = _koer(tmp, u, basis_, svar)
+    assert kode == 0
+    return p
+
+
+def test_en_slaegt_gennem_tre_lister(tmp_path, capsys):
+    _forbered(tmp_path)
+    p1, p2, p3 = (_besvar(tmp_path, *x) for x in (("L1", "S"), ("L2", "L1"), ("L3", "L2")))
+    def a(p, u):
+        return next(r for r in p["personer"] if f"{u}#a" in r["noegler"])
+    assert [(a(p, u)["udfald"], a(p, u)["id"], a(p, u)["doedsfald"]) for p, u in ((p1, "L1"), (p2, "L2"), (p3, "L3"))] == [
+        ("ny", "L1#a", False), ("kendt", "L1#a", False), ("kendt", "L1#a", True)]
+    assert {f["familie_id"]: boern(f) for f in fam(p1, "opret")} == {
+        "L1#son/v2": ["L1#b"], "L1#a/v1": ["L1#c", "L1#d"], "L1#onkel/v1": []}
+    assert boern(fam(p1, "udvid")[0]) == ["L1#a"]
+    for p in (p2, p3):      # ingen ny, ingen kort, og den fravalgte bliver ikke spurgt igen
+        assert p["optaelling"]["personer"] == {"kendt": 12, "ikke_oprettet": 1} and p["kort"] == []
+    smed = [next(r for r in p["paastande"] if r["type"] == "stilling") for p in (p2, p3)]
+    assert [(r["udfald"], r["mod"]) for r in smed] == [("nyt_faktum", None), ("bekraeftet", "L2#a")]
+    b = json.loads((tmp_path / "L3.basis").read_text(encoding="utf-8"))
+    assert len(b["personer"]) == 13 and [x["id"] for x in b["fravalgte"]] == ["L1#x"]
+    dage = [(ps._dag(q["noder"][0]["foedsel"]) or q["id"]) for q in b["personer"]]
+    assert len(set(dage)) == len(dage) and paa_id(b["personer"])["L1#a"]["doed"]
+    ude = "".join(capsys.readouterr())
+    assert not any(x in ude for x in ("Eva", "Dora", "Hemmelig", "2010"))
+    assert {stat.S_IMODE((tmp_path / f).stat().st_mode) for f in ("L1.plan", "L1.basis")} == {0o600}
+
+
+def test_bopael_naar_hverken_planen_eller_basis(tmp_path):
+    _forbered(tmp_path)
+    _besvar(tmp_path, "L1", "S")
+    for f in ("L1.plan", "L1.basis"):
+        ud = (tmp_path / f).read_text(encoding="utf-8")
+        assert not any(x in ud for x in ("Hemmelig", "Allé", "4321", "Fjernby")) and "Far" in ud
+
+
+@pytest.mark.parametrize("sted", ["plan", "node"])
+def test_bopael_i_en_uddata_stopper(sted):
+    res = _slaegten("L1")
+    e, noder = pe.eksport(res), ps.noder_af_liste(res)
+    p = {"paastande": [{"noegle": "L1#a", "trykt": "smed"}]}
+    pt.kontrol_bopael(res, e, p, noder)
+    if sted == "plan":
+        p["paastande"][0]["trykt"] = "smed i Fjernby"
+    else:
+        noder[0]["stilling"] = ["ejer af Hemmelig Allé"]
+    with pytest.raises(pb.TillaegFejl, match="BOPAEL_I_TILLAEG:L1#(a|far)"):
+        pt.kontrol_bopael(res, e, p, noder)
+
+
+def test_foraeldet_svar_og_forkerte_filer_stopper(tmp_path, capsys):
+    _forbered(tmp_path)
+    assert _koer(tmp_path, "L1", "S")[0] == 2 and "KORT_UBESVARET" in capsys.readouterr().err
+    assert not (tmp_path / "L1.basis").exists()
+    p = json.loads((tmp_path / "L1.plan").read_text(encoding="utf-8"))
+    arg = [str(tmp_path / "L1.eks"), "--poster", str(tmp_path / "L1.json"), "--basis", str(tmp_path / "S.basis"),
+           "--sammenligning", str(tmp_path / "s"), "--ud", str(tmp_path / "L1.plan")]
+    svar = _fil(tmp_path / "svar", {"basis_sha256": "0", "eksport_sha256": p["eksport_sha256"], "kort": {}})
+    assert pt.main([*arg, "--svar", svar]) == 2 and "SVAR_FORAELDET" in capsys.readouterr().err
+    arg[2] = str(tmp_path / "L2.json")
+    assert pt.main(arg) == 2 and "LISTE_OG_EKSPORT_PASSER_IKKE" in capsys.readouterr().err
+
+
+def test_planens_kontrolsum_foelger_svarene(tmp_path):
+    _forbered(tmp_path)
+    _, foer = _koer(tmp_path, "L1", "S", ny=False)
+    _, igen = _koer(tmp_path, "L1", "S", {}, ny=False)
+    k = kort(foer, "UDEN_BAAND")[0]["id"]
+    ny, fra = (_koer(tmp_path, "L1", "S", {k: {"valg": v}}, ny=False)[1]["plan_sha256"] for v in ("ny", "ikke_oprettet"))
+    assert foer["plan_sha256"] == igen["plan_sha256"] and len({foer["plan_sha256"], ny, fra}) == 3

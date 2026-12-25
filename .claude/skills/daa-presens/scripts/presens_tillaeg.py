@@ -1,15 +1,34 @@
 #!/usr/bin/env python3
-"""Afgør, hvad en præsensliste betyder for dem, vi har: hvem er kendt eller ny, hvilken familie hører de til, og hvad er nyt om dem.  Ingen database."""
+"""Afgør, hvad en præsensliste betyder for dem, vi har: hvem er kendt eller ny, hvilken familie hører de til, og hvad er nyt om dem.
+
+  presens_tillaeg.py importklar.json --poster poster.json --basis basis.json --sammenligning sammenligning.json
+                     [--svar svar.json] --ud tillaeg.json [--ny-basis basis2.json]
+
+Ingen database og ingen model.  Planen (`daa-presens-tillaeg/1`) giver hver person, relation og påstand i listen netop ét udfald.
+Tvivl er et **kort**, og et kort bliver aldrig til »ny« uden et svar.
+
+`svar.json` er {basis_sha256, eksport_sha256, kort: {id: {valg, vaerdi?}}}; ret den, og kør igen, til der ingen kort er.  »Det er
+samme person som …« skrives kun i `kobling.json`; kør så `presens_sammenlign.py` igen, og kortet er væk.  `--ny-basis` skriver det,
+næste liste skal holdes op mod, og kræver, at alle kort om personer og familier er besvaret.  Stdout er kun antal; filerne skrives
+privat (0600), og bopæl kommer aldrig med.
+"""
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
 import re
+import sys
 from collections import Counter
+from pathlib import Path
 
-from presens_basis import TillaegFejl, paa_identitet
-from presens_eksport import _glat
+from presens_basis import FORMAT as BASIS_FORMAT
+from presens_basis import TillaegFejl, laeg_til, paa_identitet, skriv
+from presens_eksport import FORMAT as EKSPORT_FORMAT
+from presens_eksport import UDELADT, _aabne_ord, _bopaele, _bopaelsord, _glat, _ord, _roerer
 from presens_parser import laes_dato
 from presens_sammenlign import (_TITEL, _TITELORD, _aarsafstand, _dag, _faelles_navn, _i_prosa, _med_foedenavn, _stilling_noegle,
-                                bedoem, fakta, fold, lydnoegle, navneled)
+                                bedoem, fakta, fold, lydnoegle, navneled, noder_af_liste)
 
 FORMAT = "daa-presens-tillaeg/1"
 
@@ -631,6 +650,30 @@ def regnskab(eksport: dict, plan: dict) -> None:
         raise TillaegFejl("TILLAEG_REGNSKAB")
 
 
+def kontrolsum(v: dict) -> str:
+    return hashlib.sha256(json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def kontrol_bopael(res: dict, eksport: dict, plan: dict, noder: list[dict]) -> None:
+    """Sidste værn, med eksportens egne regler: ord, der kun er trykt i en adresse, må hverken nå planen eller den næste basis."""
+    aabent = _ord(" ".join(q["tekst"].replace(UDELADT, " ") for q in eksport["poster"]))
+    naboer = {x for p in res["poster"] for x in _bopaelsord(p)} - aabent
+    tekster: dict[str, list[str]] = {}
+    for u in plan["paastande"]:
+        tekster.setdefault(u["noegle"].split("/")[0], []).append(u["trykt"])
+    for n in noder:
+        # `sted_udledt` er en anden posts fødested, som »sst.« peger på, og må gerne også være en adresse
+        b = [n["foedsel"], n["doed"], n.get("viet"), *(v["dato"] for v in n["vielser"])]
+        tekster.setdefault(n["id"].split("/")[0], []).extend(
+            [n["navn"], n["kaldenavn"], n["titel"], n["foedenavn"], *n["stilling"], *((x or {}).get(k) for x in b for k in ("raa", "sted", "sogn"))])
+    for p, q in zip(res["poster"], eksport["poster"]):
+        trykt = q["tekst"].replace(UDELADT, " ")
+        lukkede, glat = naboer | _bopaelsord(p) - _ord(trykt), _glat(trykt)
+        adresser = [m for m in _bopaele(p) if m not in glat]
+        if any(_roerer(lukkede, v, _aabne_ord(q["tekst"])) or any(m in _glat(v) for m in adresser) for v in tekster.get(p["id"], []) if v):
+            raise TillaegFejl(f"BOPAEL_I_TILLAEG:{p['id']}")
+
+
 def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, svar: dict | None = None) -> dict:
     svar = svar or {}
     personer = afgoer_personer(eksport, sammenligning, basis, svar)
@@ -643,10 +686,50 @@ def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict
     for r in raekker:
         if "kort" in r:
             kort.setdefault(r["kort"]["id"], r.pop("kort"))
-    plan = {"format": FORMAT, "udgave": eksport["udgave"], "personer": personer, "familier": familier,
+    # et svar kan tage det eneste bånd fra en ny person; det skal kunne ses (N3)
+    med = {i for f in familier for i in [*f["partnere"], *(b["id"] for b in f["boern"])]}
+    loese = sum(r["udfald"] == "ny" and r["id"] not in med for r in personer)
+    plan = {"format": FORMAT, "udgave": eksport["udgave"], "basis_sha256": kontrolsum(basis), "eksport_sha256": kontrolsum(eksport),
+            "personer": personer, "familier": familier,
             "relationer": relationer, "paastande": paastande, "kort": [kort[k] for k in sorted(kort)],
             "optaelling": {k: dict(Counter(r["udfald"] for r in v)) for k, v in (
                 ("personer", personer), ("familier", familier), ("relationer", relationer),
-                ("paastande", [r for r in paastande if "relation" not in r]), ("vielser", [r for r in paastande if r["type"] == "vielse"]))}}
+                ("paastande", [r for r in paastande if "relation" not in r]), ("vielser", [r for r in paastande if r["type"] == "vielse"]))} | {"nye_uden_familie": loese}}
     regnskab(eksport, plan)
-    return plan
+    return plan | {"plan_sha256": kontrolsum(plan)}         # svarene står på rækkerne og er dermed med i kontrolsummen
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("eksport", type=Path)
+    for navn in ("poster", "basis", "sammenligning", "ud"):
+        ap.add_argument(f"--{navn}", type=Path, required=True)
+    ap.add_argument("--svar", type=Path)
+    ap.add_argument("--ny-basis", type=Path)
+    a = ap.parse_args(argv)
+    eksport, res, basis, sammenligning = (json.loads(f.read_text(encoding="utf-8")) for f in (a.eksport, a.poster, a.basis, a.sammenligning))
+    svar = json.loads(a.svar.read_text(encoding="utf-8")) if a.svar else None
+    try:
+        if (eksport.get("format"), basis.get("format")) != (EKSPORT_FORMAT, BASIS_FORMAT):
+            raise TillaegFejl("UKENDT_FORMAT")
+        if [res[k] for k in ("udgave", "tekst_sha256")] != [eksport[k] for k in ("udgave", "tekst_sha256")] \
+                or [p["id"] for p in res["poster"]] != [p["record_key"] for p in eksport["poster"]]:
+            raise TillaegFejl("LISTE_OG_EKSPORT_PASSER_IKKE")
+        if svar and (svar["basis_sha256"], svar["eksport_sha256"]) != (kontrolsum(basis), kontrolsum(eksport)):
+            raise TillaegFejl("SVAR_FORAELDET")
+        noder = noder_af_liste(res)
+        plan = laeg_plan(eksport, noder, sammenligning, basis, svar and svar["kort"])
+        kontrol_bopael(res, eksport, plan, noder)
+        skriv(a.ud, plan)
+        print(json.dumps({"udgave": plan["udgave"]} | plan["optaelling"] | {"kort": dict(Counter(k["grund"] for k in plan["kort"]))},
+                         ensure_ascii=False))
+        if a.ny_basis:
+            skriv(a.ny_basis, laeg_til(basis, plan, noder, sammenligning["identitet"]))
+    except TillaegFejl as e:
+        print(f"FEJL {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

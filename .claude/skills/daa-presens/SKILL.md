@@ -41,8 +41,23 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
 3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.
 4. `presens_sammenlign.py` kobler personer på tværs af lister og stamtavle og fordeler forskellene på fem udfald. Afgørelser og
    forklarede forskelle står i `kobling.json`.
-5. `presens_eksport.py` skriver importklare filer uden bopæl. **Her slutter vejen i dag:** importvejen kan hverken skrive om nulevende eller om personer, vi allerede har
-   (udkast til en løsning: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`).
+5. `presens_eksport.py` skriver importklare filer uden bopæl.
+6. Tillægget (design: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`) afgør, hvad listen betyder for dem, vi
+   har. Listerne tages én ad gangen, den ældste først, og `sammenligning.json` skal rumme stamtavlen (`--gammel-stamtavle`) og alle listerne:
+
+   ```bash
+   S=.claude/skills/daa-presens/scripts
+   python3 $S/presens_basis.py clean.json --udgave daa:1939 --sammenligning sammenligning.json --ud basis-0.json
+   python3 $S/presens_tillaeg.py <liste>/importklar.json --poster <liste>/poster.json --basis basis-0.json \
+     --sammenligning sammenligning.json --ud <liste>/tillaeg.json
+   # kort? svar i svar.json, og kør igen med --svar, til der ingen er. »Samme person« skrives kun i kobling.json; kør så trin 4 igen
+   python3 $S/presens_tillaeg.py <liste>/importklar.json --poster <liste>/poster.json --basis basis-0.json \
+     --sammenligning sammenligning.json --svar svar.json --ud <liste>/tillaeg.json --ny-basis basis-1.json
+   # næste liste holdes op mod basis-1.json
+   ```
+
+   **Her slutter vejen i dag:** arket til at godkende planen er ikke bygget, og importvejen kan hverken skrive om nulevende eller om
+   personer, vi allerede har.
 
 **GDPR-ramme:** kun Claude læser siderne, og kun dem på allowlisten. Listen handler om nulevende, så intet af den må i git, issues, PR'er eller
 tests, og hvem der kan se nulevende i appen, ændres ikke (invariant 8).
