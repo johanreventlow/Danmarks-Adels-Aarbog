@@ -35,16 +35,22 @@ Kør alle tests: `python3 -m pytest .claude/skills/daa-presens/scripts -q`.
 ### Formater
 
 **`basis.json`** (`daa-presens-basis/1`):
-- `personer: [{id, noder: [node], slaegt, koen, doed, foedsel, navne: [str], prosa}]`. Én person pr. identitet, også når vedkommende både har sin egen post og står som ægtefælle.
+- `personer: [{id, slaegt, doed, noder: [hel node], titler: [str]}]`. Én person pr. identitet, også når vedkommende både har sin egen post og står som ægtefælle. En *hel node* er den, `noder_af_stamtavle`
+  og `noder_af_liste` giver, med navn, datoer, steder, titel, stilling, vielser og prosa. `titler` er alle postens titler; noden har kun den første.
 - `familier: [{id, partnere: [id], boern: [id], boern_uvist: [id]}]`. Stamtavlens udtræk siger ikke, hvilket ægteskab et barn er af; har forælderen flere, står barnet i `boern_uvist` i hver.
+  Et kendt barn i `boern_uvist` hos den rigtige forælder tæller som `findes`.
+- `fravalgte: [{id, noder}]`: personer, et svar har sagt ikke skal oprettes.
 - `id` er en tekst, der ikke skifter, når flere lister kommer til: personens første node i udgaveordenen (`daa:1939#…`, `daa:1997-99#…`). I del B er den databasens person-id.
 
 Synlighed, faktum-id, konklusioner og vielsesfakta findes kun i databasen. Det, der kræver dem, beregnes i B7 og ikke her.
 
-**`tillaeg.json`** (`daa-presens-tillaeg/1`): `udgave`, `basis_sha256`, `eksport_sha256`, `plan_sha256` (beregnet **uden** svar, så svarene ikke ændrer den), `personer`, `familier`,
-`relationer`, `paastande`, `kort: [{id, grund, noegler, valg: [kode]}]`, `optaelling`.
+**`tillaeg.json`** (`daa-presens-tillaeg/1`): `udgave`, `basis_sha256`, `eksport_sha256`, `plan_sha256`, `personer`, `familier`, `relationer`, `paastande`,
+`kort: [{id, grund, noegler, valg: [kode]}]`, `optaelling`. Et kort-id er grund + de sorterede nøgler, så det er det samme næste gang.
 
-**`svar.json`:** `plan_sha256`, `dele: {del: "godkendt"|"afvist"}`, `kort: {id: {valg, vaerdi?}}`. Et kort-id er grund + de sorterede nøgler, så det er det samme næste gang.
+**Svar gives i to skridt,** fordi et svar på et kort kan flytte en person til en anden del eller give et nyt kort:
+1. **Kortene:** `svar.json` har `basis_sha256`, `eksport_sha256` og `kort: {id: {valg, vaerdi?}}`. Planen laves igen med svarene, til der ingen ubesvarede kort er. »Det er samme person som …« skrives i
+   `kobling.json`, og sammenligningen køres igen.
+2. **Delene:** `godkendelse.json` har `plan_sha256` for den færdige plan, svarene medregnet, og `dele: {del: "godkendt"|"afvist"}`. Ændres et svar bagefter, gælder godkendelsen ikke længere.
 
 ## Del A
 
@@ -54,7 +60,8 @@ Synlighed, faktum-id, konklusioner og vielsesfakta findes kun i databasen. Det, 
 opretter, bliver kendte i den næste liste).
 
 - [ ] Test først, med en opdigtet stamtavle: en person med egen post, der også er ægtefælle i en anden, bliver én person med to noder; en forælder med ét ægteskab får børnene i `boern`, en med to i
-  `boern_uvist`; `laeg_til` ændrer ikke sit input; et ukendt id i en familie giver `BASIS_UKENDT_PERSON`.
+  `boern_uvist`; en person med to titler har begge i `titler`; en person, der ikke skal oprettes, havner i
+  `fravalgte`; `laeg_til` ændrer ikke sit input; et ukendt id i en familie giver `BASIS_UKENDT_PERSON`.
 - [ ] Byg på `noder_af_stamtavle` i `presens_sammenlign.py`; læs ikke stamtavlen på en ny måde.
 - [ ] Commit: `feat(presens): saml det, vi har, i ét format til tillægget (#883)`
 
@@ -70,7 +77,7 @@ Hver række har `noegler`, `udfald`, `basis_id`, `grund`, `levende`.
 | `kort` `MULIG_DUBLET` | Samme fødselsdato som en anden i **hele** basis eller som en anden ny i listen, og `_faelles_navn` siger ja; uden fødselsdato: samme navn |
 | `kort` `UDEN_BAAND` | Ingen vej til en person i basis gennem forælder eller ægtefælle (N3) |
 | `ny` | Alt andet |
-| `ikke_oprettet` | Kun gennem et svar |
+| `ikke_oprettet` | Et svar siger det, nu eller i en tidligere liste (`fravalgte`). Tælles for sig og vises i arket |
 
 - [ ] Tests, én pr. række, og disse:
 
@@ -90,7 +97,7 @@ def test_samme_nye_person_i_to_poster_uden_kobling_er_et_kort():
 
 def test_loes_person_gennem_en_anden_loes_er_stadig_loes():
     p = plan(liste(post("x"), post("y", foraelder="x")), basis(person("a")))
-    assert {k["grund"] for k in p["kort"]} == {"UDEN_BAAND"}
+    assert {x["grund"] for x in p["personer"] if x["udfald"] == "kort"} == {"UDEN_BAAND"}
 ```
 
 - [ ] Dødstegn i listen giver `levende: false`; for en kendt person er feltet altid `null` (vi rører det ikke).
@@ -123,33 +130,40 @@ Regel 1-3 dækker alle 41 nye børn, når kun 1939 er kendt (målt 2026-12-25).
 
 ### Opgave A4: Oplysninger (T3, T4, N7)
 
-**Interface:** `afgoer_paastande(eksport, sammenligning, personer, familier) -> list[dict]`; hver række har `noegle`, `type`, `udfald`, `trykt`, `grundlag`, `mod` (det, vi havde).
+**Interface:** `afgoer_paastande(eksport, noder: list[dict], identitet, personer, familier, basis) -> list[dict]`; hver række har `noegle`, `type`, `udfald`, `trykt`, `grundlag`, `mod` (den node i basis,
+oplysningen er holdt op mod). `noder` er `noder_af_liste` af samme liste; nodens id er eksportens `noegle`.
 
-Sammenligningen har allerede et udfald for hver normaliseret oplysning om en kendt person (`sammenligning["udfald"]`, pr. udgave og node). Oversæt det; skriv ikke en ny sammenligning:
+Udfaldene i `sammenligning.json` kan **ikke** bruges: `sammenlign()` holder en liste op mod de tidligere lister, ikke mod det, vi har. Genbrug i stedet dens to dele: `fakta([node], …)` giver én nodes
+oplysninger normaliseret, og `bedoem(k, gammel, ny)` sammenligner to værdier. Hver oplysning i listen holdes op mod **hver** af personens noder i basis, og det bedste svar gælder:
 
-| `sammenlign` | Tillæggets udfald |
-|---|---|
-| `bekraeftet` | `bekraeftet`; med nuancen »i prosaen« `nyt_faktum` (T3) |
-| `nyt`, nuance »mere præcis« eller »mere fuldstændigt« | `mere_praecis`: påstand på det gamle faktum, aldrig et nyt faktum |
-| `nyt` uden nuance | `nyt_faktum` |
-| `aendret` | `aendret` |
-| `modstrid` | kort |
-| `ikke_genfundet` | Kun til regnskabet: listen siger intet |
+| Rang | `bedoem` | Tillæggets udfald |
+|---|---|---|
+| 1 | `bekraeftet` | `bekraeftet`, på den node, der har værdien |
+| 2 | `nyt`, »mere præcis« eller »mere fuldstændigt« | `mere_praecis`: påstand på det gamle faktum, aldrig et nyt faktum |
+| 3 | `modstrid` | kort |
+| 4 | `aendret` | `aendret` |
+| | Ingen node har oplysningen, men den står i stamtavlens prosa (`_i_prosa`) | `nyt_faktum`, mærket »i prosaen« (T3) |
+| | Ingen har den | `nyt_faktum` |
 
-- [ ] Tests: én pr. række; dødsdato på en person, basis ikke har som død → `doedsfald` og ingen ændring af `levende`; ny adelstitel → kort; vielse uden netop én familie → kort.
+- **Fødsel, død og vielse er én påstand med dato, sted og sogn.** Datoen afgør udfaldet, og stedet følger med som tekst. Er stedet i modstrid, bliver det et kort. Er der ingen dato, afgør stedet det.
+- **Stillinger og titler afgøres hver for sig.** Har vi A og B, og listen siger B og C, er B bekræftet, og kun C er `aendret`. Stilling holdes op mod både stilling og `titler`, normaliseret med `_stilling_noegle`.
+- **Står personen i to poster i samme liste,** holdes posterne også op mod hinanden. Er de uenige, bliver det et kort.
+
+- [ ] Tests: én pr. række og én pr. punkt ovenfor; to noder i basis, hvor kun den ene har værdien → `bekraeftet`; dødsdato på en person, basis ikke har som død → `doedsfald` og ingen ændring af `levende`;
+  ny adelstitel → kort; vielse uden netop én familie → kort.
 - [ ] En ny persons oplysninger er alle `nyt_faktum`. Fødested kommer kun med som tekst, aldrig i datofeltet.
 - [ ] `fødenavn`, `kaldenavn`, skilsmisse, `til` og ordener følger tabellen »Hvad der kommer med« i designet og får `kun_i_teksten` med grund.
-- [ ] Hver oplysning i eksporten rammer netop ét udfald. Flere af eksportens påstande kan dele ét (to stillinger er én oplysning i sammenligningen); de får samme udfald hver for sig.
+- [ ] Hver påstand i eksporten får netop ét udfald.
 - [ ] Regnskab: antal personer, relationer og påstande i eksporten er lig summen af udfald, ellers `TILLAEG_REGNSKAB`.
 - [ ] Commit: `feat(presens): afgør hver oplysning i listen (#883)`
 
 ### Opgave A5: Kommandoen og facit
 
-- [ ] `presens_tillaeg.py importklar.json --basis basis.json --sammenligning s.json [--svar svar.json] --ud tillaeg.json --ny-basis basis2.json`. Udskriften er kun antal. `--ny-basis` kræver, at alle
+- [ ] `presens_tillaeg.py importklar.json --poster poster.json --basis basis.json --sammenligning s.json [--svar svar.json] --ud tillaeg.json --ny-basis basis2.json`. Udskriften er kun antal. `--ny-basis` kræver, at alle
   kort om personer og familier er besvaret (`KORT_UBESVARET`); ellers ville en person på et kort blive ny igen i næste liste.
 - [ ] En opdigtet slægt med stamtavle og tre lister ligger som fixture i testen: en person er ny i liste 1, kendt i liste 2 og død i liste 3. Ingen person findes to gange i den sidste basis.
 - [ ] **Facit, lokalt:** de seks Reventlow-lister med 1939 som eneste stamtavle og en privat svarfil. `ny` + `kort`, talt før svarene, skal pr. liste give 54, 0, 0, 21, 1, 4 og fordelingen i designets
-  afsnit 8. En afvigelse forklares post for post, før tallet i designet rettes.
+  afsnit 8; `ikke_oprettet` tælles for sig. En afvigelse forklares post for post, før tallet i designet rettes.
 - [ ] **Facit 2:** samme lister mod 2018-20: alle personer er `kendt`, 0 `ny` og 0 kort om personer.
 - [ ] Commit: `feat(presens): kør tillæggets plan fra kommandolinjen (#883)`
 
@@ -159,8 +173,9 @@ Sammenligningen har allerede et udfald for hver normaliseret oplysning om en ken
 
 - [ ] Seks dele: bekræftet, mere præcist, nyt, ændret, nye personer, dødsfald. Hver del godkendes samlet. Hvert kort har postens tekst (uden bopæl), side og valgmuligheder i almindeligt dansk.
 - [ ] Øverst: antal pr. del og de familier, listen føjer nogen til. I B7 kommer det, databasen ved, til: visningen før og efter (T3) og hvad gæster mister (N6).
-- [ ] Valg træffes i arket og hentes som `svar.json`. Passer `plan_sha256` ikke, stopper `laes_svar` med `ARK_FORAELDET`.
-- [ ] Tests: hvert kort i planen findes i arket netop én gang; en værdi med `<script>` vises som tekst; et ubesvaret kort giver `KORT_UBESVARET`; samme plan med svar har samme `plan_sha256`.
+- [ ] Valg træffes i arket og hentes som `svar.json`; delene kan først godkendes, når planen ingen ubesvarede kort har, og hentes som `godkendelse.json`. Passer kontrolsummen ikke, stopper `laes_svar` med
+  `ARK_FORAELDET`.
+- [ ] Tests: hvert kort i planen findes i arket netop én gang; en værdi med `<script>` vises som tekst; et ubesvaret kort giver `KORT_UBESVARET`; et ændret svar gør godkendelsen af delene ugyldig.
 - [ ] Et enkelt HTML-ark uden eksterne filer. Se det i en browser med den opdigtede slægt.
 - [ ] Commit: `feat(presens): vis tillægget som ét ark med samlet godkendelse (#883)`
 
@@ -180,7 +195,7 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 | B2 | **Udgivelsen i ét stykke** (T7): serverfunktion, der tager importens række, fortryd/slet-låsen og stedstrukturens lås; importprogrammet kører batch, `skrevet` og aktivering på én forbindelse | B3 | [Prøverne](../../evidensbaseret-genimport/praesenslister-forundersoegelse/proever/README.md) som tests, nu gennem `apply_reimport.R` og mod et rigtigt `red_fortryd_change_set`. Fejl midtvejs efterlader intet synligt. Tælling som gæst og medlem før commit (designets afsnit 6) | DDL + program |
 | B3 | **Importart og binding** (T1, T2): `tillaeg` i profilen, `kendt_person`, egne regler for vielser og dækning | | Levende, privat, afdød, kladde og `samme_som`-gruppe giver de rigtige svar | DDL |
 | B4 | **Forslag fra listen** (T8): klausuler, overskrifter som kildested, `relation.parent` | B3 | Hver påstand kan føres tilbage til bogens linje. Hver post har mindst én klausul, ellers standser dækningen | DDL |
-| B5 | **Skriverne** `tillaeg_faktum` og vielser (T3, T4), regel for `person.occupation` | B3, B4 | Ingen konklusion er ændret; udfaldstabellen i T3. Kontrolsummen af det, databasen havde, prøves ved skrivning (T5) | DDL |
+| B5 | **Skriverne** `tillaeg_faktum` og vielser (T3, T4), regel for `person.occupation` | B3, B4 | Ingen konklusion er ændret; udfaldstabellen i T3. Stilling prøves mod både `erhverv` og `titel`; et faktum uden gældende konklusion bliver et kort. Kontrolsummen af det, databasen havde, prøves ved skrivning (T5) | DDL |
 | B6 | **Fortrydelse** (T6): skjul og fortryd samlet; vinduet ser kun på importens egne rækker i en kendt familie | B2, B5 | Indholds-hash før og efter er ens, og den gamle binding på børneflokken gælder igen. Omvendt rækkefølge håndhæves | DDL + program |
 | B7 | **Basis og ark fra databasen:** læsende script, der kun viser antal og id'er. Giver faktum-id, `samme_som`-gruppen, visningen før og efter og det, gæster mister | B5 | Samme plan som fra udtrækket på Reventlow, eller en forklaret forskel | Kun læsning |
 | B8 | **Prøve af 2012-14** på en frisk lokal kopi. Varighed og låse måles | B1-B7 | Designets afsnit 9 for opdatering, også tællingen som gæst og medlem | Nej |
