@@ -211,6 +211,12 @@ B1 skal være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 
 
 **Rækkefølge:** B1 → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B9 når en liste med nye personer står for tur.
 
+**Fra Bardenfleth-sporet** (gennemlæsning 2026-12-25, ikke prøvet):
+- D2, D3 og D8 støder ikke sammen med tillægget. Udkastet er `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` på `feat/klassisk-importvaerktoejer` og merges først efter 7b i prod.
+- »Kan leve« gælder dér kun hovedposter. Skal et sådant kort også dække ægtefæller, er det en udvidelse i B9, ikke en ændring af deres regel.
+- D8's `samme_som`-skriver tager også gruppens lås i batchen, så fortryd/slet-låsen først (B2) er rigtig også dér.
+- Dødsreglen læser kun årstal med en kendt form (`private.sikkert_aar`), valgt i profilen.
+
 ## Åbent
 
 - Projektejerens tre svar (designets afsnit 10) og de 7 forskelle i det lokale ark.
