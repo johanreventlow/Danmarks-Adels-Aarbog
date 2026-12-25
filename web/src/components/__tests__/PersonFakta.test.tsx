@@ -2,7 +2,7 @@
 // B11 (spec 2026-10-29 §4.4) + 6e-1 (spec 2026-11-12 §5.2-5.3): fakta-sektionen i persondetaljen med kildetekster
 // (uden arbejdsgangsmærker, decisions 2026-11-12) og noter om den anden udgave.
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { Udgave, UdgaveFaktaLinje, UdgaveFaktaVisning } from '@daa/core';
+import { byggUdgaveFakta, type Udgave, type UdgaveFaktaLinje, type UdgaveFaktaVisning } from '@daa/core';
 import { describe, expect, it } from 'vitest';
 import { PersonFakta, VURDERING_INFO_NAVN } from '../PersonFakta';
 
@@ -321,6 +321,31 @@ describe('PersonFakta — redaktionens oplysning (#552)', () => {
     const c = vis({ erRedaktionens: [KIRKEBOG] });
     raekkefoelge(c.textContent!, ['1741', 'Redaktionens oplysning. Kilde: kirkebogen for Eksempelby']);
     expect(c.textContent).not.toContain('Redaktionens oplysning:');
+  });
+  it('mærke_uden_punktum: uden kilde står mærket alene på sin linje', () => {
+    vis({ erRedaktionens: [] });
+    expect(screen.getByText('Redaktionens oplysning').textContent).toBe('Redaktionens oplysning');
+  });
+  it('uden registreret kilde er der ingen kildelinje under oplysningen', () => {
+    vis({ redaktionens: [{ vaerdi: '1747', kilder: [] }] });
+    expect(screen.getByText('Redaktionens oplysning: 1747').parentElement!.children).toHaveLength(1);
+  });
+  it('note_vises_aldrig: på linjen, under bogens ord, under »Andre udsagn« og under »Kun i …«', () => {
+    const p = (id: number, person: number, fakt: number, type: string, v: string, o: object = {}) => ({ person_id: person, fact_id: fakt, faktatype: type,
+      conclusion_status: 'afklaret', assertion_id: id, chosen: true, vaerdi_tekst: v, date_raw: null, date_min: null, date_max: null, date_qualifier: null,
+      date_certainty: null, source_id: person === -1 ? 1 : 3, source_label: person === -1 ? 'DAA 2018-20' : 'DAA 1939', side: null, record_ref: null,
+      record_label: null, citation_label: null, ...o });
+    const egen = { source_id: null, source_label: null };
+    const rows = [p(1, -1, 10, 'død', '1741', { chosen: false }), p(2, -1, 10, 'død', '1747', egen), p(3, -1, 11, 'dåb', '1701', egen),
+      p(4, -1, 12, 'begravelse', '1742'), p(5, -1, 12, 'begravelse', '1743', { ...egen, chosen: false }),
+      p(6, -2, 13, 'titel', 'greve', { chosen: false }), p(7, -2, 13, 'titel', 'lensgreve', egen)];
+    const egne = ['2', '3', '5', '7'];
+    const v = byggUdgaveFakta({ rows, udgaver: [D39, { sourceId: '1', label: 'DAA 2018-20', aar: 2018 }], udgaveForPersonRaekke: { '-1': '1', '-2': '3' },
+      egneUdenKilde: new Set(egne), fritekstKilde: Object.fromEntries(egne.map((x) => [x, ['HEMMELIG note']])) }, '1');
+    const c = render(<PersonFakta error={false} visning={v} />).container;
+    for (const t of ['Redaktionens oplysning: 1747', 'Redaktionens oplysning: lensgreve']) expect(screen.getByText(t)).toBeTruthy();
+    expect(screen.getAllByText('Redaktionens oplysning')).toHaveLength(2); // dåbens egen linje og begravelsens andet udsagn
+    expect(c.textContent).not.toMatch(/HEMMELIG|Kilde/);
   });
   it('under_kun_i: under den række, den hører til', () => {
     const c = vis({}, [

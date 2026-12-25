@@ -241,7 +241,8 @@ function offentligeFakta(t: RedMock['tabeller'], personer: number[]): Raekke[] {
     return t.assertion.filter((a) => a.target_type === 'fact' && a.target_id === f.id).flatMap((a) => {
       const citationer = t.citation.filter((c) => c.assertion_id === a.id);
       return (citationer.length ? citationer : [null]).map((c) => {
-        const label = (c?.source as { udgave?: string } | undefined)?.udgave ?? null;
+        const kilde = c?.source as { udgave: string | null; titel: string | null } | null | undefined;
+        const label = kilde?.udgave ?? kilde?.titel ?? null;
         return {
           person_id: f.subjekt_id, fact_id: f.id, faktatype: f.faktatype, conclusion_status: k?.status ?? 'omstridt', assertion_id: a.id,
           chosen: k?.valgt_assertion_id === a.id, vaerdi_tekst: a.vaerdi_tekst, date_raw: a.date_raw, date_min: a.date_min, date_max: a.date_max,

@@ -2,10 +2,10 @@
 // personen har typen (ingen tomme kort), og manglende typer tilføjes via ét samlet valg »+ Tilføj anden oplysning«.
 // En orden kan forekomme flere gange (»Endnu en orden/dekoration«) — hver er sit eget fakta.
 import { useState } from 'react';
-import { KILDE_OFFENTLIG } from '@daa/core';
+import { kildefeltTekst } from '@daa/core';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { FeltEvidens } from '../../data/redaktionRead';
-import { EKSTRA_FELT_DEFS, MANGE_FELT, TEKST_DATO_FELT } from '../../data/redaktionWrite';
+import { EKSTRA_FELT_DEFS, FELT_FAKTATYPE, MANGE_FELT, TEKST_DATO_FELT } from '../../data/redaktionWrite';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import { Body, BtnLabel, Mono } from '../Typography';
 import { FaktaKort, type FaktaAction } from './FaktaKort';
@@ -34,6 +34,7 @@ export function EkstraOplysninger({ felter, onAction, onOpret }: {
     setNy(null);
   }
 
+  const laeserne = kildefeltTekst({ faktatype: ny ? FELT_FAKTATYPE[ny] ?? ny : '', kilde: 'ingen' });
   return (
     <View style={{ marginTop: 6 }}>
       {EKSTRA_FELT_DEFS.flatMap(([felt, lbl]) =>
@@ -51,9 +52,9 @@ export function EkstraOplysninger({ felter, onAction, onOpret }: {
               onChangeText={(v) => setScratch((s) => ({ ...s, dato: v }))} />
           ) : null}
           <TextInput style={[styles.field, { marginTop: 6 }]} value={scratch.kilde}
-            placeholder="Kilde (valgfri)" placeholderTextColor={Colors.inkMuted} accessibilityHint={KILDE_OFFENTLIG}
+            placeholder="Kilde (valgfri)" placeholderTextColor={Colors.inkMuted} accessibilityHint={laeserne}
             onChangeText={(v) => setScratch((s) => ({ ...s, kilde: v }))} />
-          <Body size={12} color={Colors.inkMuted} style={{ marginTop: 4 }}>{KILDE_OFFENTLIG}</Body>
+          <Body size={12} color={Colors.inkMuted} style={{ marginTop: 4 }}>{laeserne}</Body>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
             <Pressable style={[styles.gemBtn, { flex: 1 }]} onPress={opret}><BtnLabel color="#fff">Registrér</BtnLabel></Pressable>
             <Pressable style={[styles.annullerBtn, { flex: 1 }]} onPress={() => setNy(null)}><BtnLabel color={Colors.ink}>Annullér</BtnLabel></Pressable>

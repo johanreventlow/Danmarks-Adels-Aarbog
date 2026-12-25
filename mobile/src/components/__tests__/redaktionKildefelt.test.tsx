@@ -31,7 +31,7 @@ jest.mock('../../data/redaktionRead', () => {
 import PersonEditor from '../../app/redaktion/person/[id]';
 import { useStore } from '../../store/useStore';
 
-test('kildefelt_siger_offentlig: »forældre ukendt« og »+ Ny …«', async () => {
+test('to_tekster_ved_kildefelt: »forældre ukendt« og »+ Ny …«', async () => {
   useStore.setState({
     session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
     redaktionModel: buildModel({
@@ -41,10 +41,17 @@ test('kildefelt_siger_offentlig: »forældre ukendt« og »+ Ny …«', async ()
   });
   await render(<PersonEditor />);
   expect(await screen.findByPlaceholderText('Kilde (fx DAA 1939 s.97)')).toBeTruthy();
-  expect(screen.getAllByText('Kilden kan ses af læserne')).toHaveLength(1);
-  await fireEvent.press((await screen.findAllByText(/^\+ Ny /))[0]);
-  expect(screen.getAllByText('Kilden kan ses af læserne')).toHaveLength(2);
-  for (const felt of ['Kilde (fx DAA 1939 s.97)', 'Kilde (valgfri)']) {
-    expect(screen.getByPlaceholderText(felt).props.accessibilityHint).toBe('Kilden kan ses af læserne');
-  }
+  expect(screen.getAllByText('Læserne ser oplysningen, men ikke noten')).toHaveLength(1);
+  const siger = (felt: string, tekst: string) => {
+    expect(screen.getByPlaceholderText(felt).props.accessibilityHint).toBe(tekst);
+    expect(screen.getAllByText(tekst).length).toBeGreaterThan(0);
+  };
+  siger('Kilde (fx DAA 1939 s.97)', 'Læserne ser oplysningen, men ikke noten');
+  const nye = await screen.findAllByText(/^\+ Ny /);
+  await fireEvent.press(nye[0]); // navnet, som ikke får et mærke hos læserne
+  siger('Kilde (valgfri)', 'Læserne ser ikke noten');
+  await fireEvent.press(screen.getByText('Annullér'));
+  await fireEvent.press((await screen.findAllByText(/^\+ Ny .*(titel|død)/i))[0]);
+  siger('Kilde (valgfri)', 'Læserne ser oplysningen, men ikke noten');
+  expect(screen.getAllByText('Læserne ser oplysningen, men ikke noten')).toHaveLength(2);
 });

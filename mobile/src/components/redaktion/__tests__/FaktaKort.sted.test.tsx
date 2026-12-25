@@ -43,17 +43,23 @@ describe('FaktaKort — sted (#775)', () => {
   });
 });
 
-describe('FaktaKort — kildefelt_siger_offentlig (#552)', () => {
-  it('både »Ret« og »Tilføj oplysning« siger, at læserne kan se kilden', () => {
+describe('FaktaKort — to_tekster_ved_kildefelt (#552)', () => {
+  it('både »Ret« og »Tilføj oplysning« siger, hvad læserne ser', () => {
     const view = render(<FaktaKort felt="foedt" evidens={fe()} onAction={jest.fn()} label="Født" />);
     aabn(view);
-    expect(view.queryByText('Kilden kan ses af læserne')).toBeNull();
+    expect(view.queryByText('Læserne ser oplysningen, men ikke noten')).toBeNull();
     const hint = () => view.getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint;
     fireEvent.press(view.getByText('✎'));
-    expect(view.getByText('Kilden kan ses af læserne')).toBeTruthy();
-    expect(hint()).toBe('Kilden kan ses af læserne');
+    expect(view.getByText('Læserne ser oplysningen, men ikke noten')).toBeTruthy();
+    expect(hint()).toBe('Læserne ser oplysningen, men ikke noten');
     fireEvent.press(view.getByText('+ Tilføj oplysning'));
-    expect(view.getByText('Kilden kan ses af læserne')).toBeTruthy();
-    expect(hint()).toBe('Kilden kan ses af læserne');
+    expect(view.getByText('Læserne ser oplysningen, men ikke noten')).toBeTruthy();
+    expect(hint()).toBe('Læserne ser oplysningen, men ikke noten');
+  });
+  it('navne har intet mærke hos læserne: kun, at noten ikke ses', () => {
+    const view = render(<FaktaKort felt="foedenavn" evidens={fe()} onAction={jest.fn()} label="Fødenavn" />);
+    aabn(view);
+    fireEvent.press(view.getByText('+ Tilføj oplysning'));
+    expect(view.getByText('Læserne ser ikke noten')).toBeTruthy();
   });
 });

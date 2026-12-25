@@ -21,7 +21,7 @@ import { ENKELTVAERDI_TYPER, erTomFaktaVaerdi, faktaVaerdierEns, normaliserFakta
 import { erRelativDato, indeholderDato, oploesRelativDato, type OploesValg } from './relativeDates';
 import { postFrase, type Koordinat, type PostMarkering } from './postMarkeringer';
 import {
-  REDAKTION_UNDTAGET, erRedaktionens, redaktionensKilde, redaktionensKilder, udenKildeOgBogpost, unikkeKilder,
+  REDAKTIONENS, erRedaktionens, redaktionensKilder, unikkeKilder,
   type RedaktionensKilde,
 } from './redaktionensOplysning';
 import { stedEtiket } from './stedEtiket';
@@ -148,7 +148,7 @@ export type UdgaveFaktaLinje = {
   // ikke allerede står i værdien; aldrig på dæmpede linjer, tomme linjer eller linjer, hvor stedet selv er værdien.
   sted?: string;
   redaktionens?: RedaktionensOplysning[]; // #552: vises under linjen; `vaerdi` er stadig bogens
-  erRedaktionens?: RedaktionensKilde[]; // #552: linjens egen værdi er redaktionens; alle dens kilder, aldrig tom
+  erRedaktionens?: RedaktionensKilde[]; // #552: linjens egen værdi er redaktionens; dens registrerede kilder, tom = ingen
 };
 export type KunIUdgave = {
   udgave: Udgave; faktatype: string; vaerdier: string[]; steder?: (string | null)[]; redaktionens?: RedaktionensOplysning[];
@@ -243,19 +243,16 @@ const raaVaerdi: VaerdiFor = (r, form) => factValue(r, undefined, form);
 const formerFor = (r: PublicPersonFactRow, vaerdiFor: VaerdiFor): Dobbeltform =>
   ({ vaerdi: vaerdiFor(r, 'vist'), kildeVaerdi: vaerdiFor(r, 'kilde') });
 
-// Kilden ved et af »Andre udsagn«. Redaktionens påstande skriver den efter `redaktionensKilde`, én pr. citation, så ingen
-// kilde går tabt; bogens, importens og navnenes er som `factSource`. Kunne kildeteksten ikke hentes, siges det (#552).
-function udsagnsKilde(p: Paastand, r: PublicPersonFactRow, input: UdgaveFaktaInput): PersonFactSource {
-  const ukendt = input.kildeopslagFejlet && !REDAKTION_UNDTAGET.has(r.faktatype) && udenKildeOgBogpost(p.rows);
-  if (!ukendt && !erRedaktionens(p.rows, input)) return factSource(r);
-  const { kind, recordRef } = factSource(r);
-  const { tekst, vurdering } = redaktionensKilde([r], input);
-  return { kind, label: tekst, recordRef, ...(vurdering ? { vurdering: true as const } : {}) };
+// Påstanden som »Andre udsagn«, ét pr. henvisning, så ingen kilde går tabt; bogens, importens og navnenes kilde er som
+// `factSource`. Redaktionens har kun dens registrerede kilder; uden nogen siger etiketten, at den er redaktionens (#552).
+function udsagnAf(p: Paastand, vaerdiFor: VaerdiFor, input: UdgaveFaktaInput): PersonFactStatement[] {
+  const udsagn = (r: PublicPersonFactRow, source: PersonFactSource): PersonFactStatement =>
+    ({ assertionId: p.assertionId, value: vaerdiFor(r, 'vist'), source });
+  if (!erRedaktionens(p.rows, input)) return p.rows.map((r) => udsagn(r, factSource(r)));
+  const medKilde = p.rows.flatMap((r) => redaktionensKilder([r], input).map(({ tekst, vurdering }) =>
+    udsagn(r, { ...factSource(r), label: tekst, vurdering: vurdering || undefined })));
+  return medKilde.length ? medKilde : [udsagn(p.rows[0], { ...factSource(p.rows[0]), label: REDAKTIONENS })];
 }
-
-const statement = (p: Paastand, r: PublicPersonFactRow, vaerdiFor: VaerdiFor, input: UdgaveFaktaInput): PersonFactStatement => ({
-  assertionId: String(r.assertion_id), value: vaerdiFor(r, 'vist'), source: udsagnsKilde(p, r, input),
-});
 
 const unikkeEfterLabel = (kilder: PersonFactSource[]) => {
   const seen = new Set<string>();
@@ -632,7 +629,7 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
         const bog = erTomFaktaVaerdi(p.vaerdi) ? undefined : bogFor(p);
         return bog ? [{ assertionId: p.assertionId, vaerdi: p.vaerdi, kildeVaerdi: p.kildeVaerdi, udgave: bog }] : [];
       }) };
-    const ikkeTomme = (ps: Paastand[]) => ps.flatMap((p) => p.rows.map((r) => statement(p, r, vaerdiFor, input))).filter((s) => !erTomFaktaVaerdi(s.value));
+    const ikkeTomme = (ps: Paastand[]) => ps.flatMap((p) => udsagnAf(p, vaerdiFor, input)).filter((s) => !erTomFaktaVaerdi(s.value));
 
     // Udgavens egne, ikke-tomme udsagn blandt ps — kun de kan indgå i en anden udgaves noter.
     const egneVaerdier = (ps: Paastand[]) => (udgave

@@ -2,6 +2,7 @@
 import { byggRedaktionsLinjer, byggUdgaveFakta, faktaTypeNavn, ogsaaSomTekst, udgaveNoteTekst,
   type RedaktionsLinje, type UdgaveFaktaInput, type UdgaveFaktaVisning } from '@daa/core';
 import { Link } from '../Link';
+import { noteAf } from '../data/kildeAf';
 import { redaktionPersonPath } from '../data/nav';
 import { T } from '../theme';
 import { laeserTekster, type LaeserGrundlag } from './laeserneSer';
@@ -17,10 +18,14 @@ function bogensOrdTekst(l: RedaktionsLinje, valgt: string | null): string[] {
   return l.bogensOrd.map((b, i) => `${uenige && i === 0 ? 'Udgaverne er uenige. ' : ''}${b.udgave.label} skriver: ${b.vaerdi}`);
 }
 
+// Læserne ser aldrig redaktørens note (projektejeren 2026-12-25), så den skal kunne læses her.
+type MedNote = (tekst: string, assertionId: string | null) => string;
+const noteTekst = (note: string) => `Note, som læserne ikke ser: ${note}`;
+
 // Redaktionens oplysninger på linjens øvrige fakta (typisk en anden udgaves række); den, linjen selv viser, står der allerede.
-function andreEgne(l: RedaktionsLinje): string[] {
+function andreEgne(l: RedaktionsLinje, medNote: MedNote): string[] {
   return [...new Set(l.maal.filter((m) => m.egen && m.valgtVaerdi !== null && m.valgtAssertionId !== l.redaktionens?.assertionId)
-    .map((m) => `Redaktionens oplysning${m.udgave ? ` (${m.udgave.label})` : ''}: ${m.valgtVaerdi}`))];
+    .map((m) => medNote(`Redaktionens oplysning${m.udgave ? ` (${m.udgave.label})` : ''}: ${m.valgtVaerdi}`, m.valgtAssertionId)))];
 }
 
 const spaerredeAndre = (l: RedaktionsLinje): string[] =>
@@ -37,9 +42,10 @@ export const tilRettelse = (l: RedaktionsLinje, valgt: string | null, kunDenne: 
 export const linjeNavn = (l: RedaktionsLinje, foedtISlaegten: boolean, laeser?: LaeserLinje): string =>
   faktaTypeNavn(l.faktatype, { foedtISlaegten, fornavne: laeser?.fornavne != null, medSlaegtsnavn: laeser?.valgtNavn?.medSlaegtsnavn === true });
 
-function Linje({ l, onRet, deltNavn, laeser, grundlag, input, valgt, kunDenne, flereUdgaver, toUdgaver, gammelId, onGammel }: {
+function Linje({ l, noter: egneNoter, onRet, deltNavn, laeser, grundlag, input, valgt, kunDenne, flereUdgaver, toUdgaver, gammelId, onGammel }: {
   onRet: ((knap: HTMLElement, navn: string) => void) | null; // null = intet på linjen kan rettes her
   deltNavn: boolean; // flere linjer hedder det samme: så står værdien med i knappens og panelets navn
+  noter: ReadonlyMap<string, string>; // redaktørens noter pr. påstand
   l: RedaktionsLinje; laeser: LaeserLinje | undefined; grundlag: LaeserGrundlag | null; input: UdgaveFaktaInput;
   valgt: string | null; kunDenne: boolean; flereUdgaver: boolean; toUdgaver: boolean;
   gammelId: string; onGammel: (id: string) => void;
@@ -55,9 +61,14 @@ function Linje({ l, onRet, deltNavn, laeser, grundlag, input, valgt, kunDenne, f
   const andre = spaerredeAndre(l);
   const kanIkkeRettesHer = l.spaerret !== null || andre.length > 0 || feltForFaktatype(l.faktatype) === null;
   const spaerretMaal = l.maal.find((m) => m.spaerret) ?? l.maal[0];
+  const medNote: MedNote = (t, id) => { const n = id === null ? undefined : egneNoter.get(id); return n ? `${t}. ${noteTekst(n)}` : t; };
+  // Noten til linjens egen oplysning, også når redaktøren har skrevet den som bogens ord; resten står i `andreEgne` og `laeser.andre`.
+  const linjensEgne = [l.redaktionens?.assertionId, ...(l.spaerret ? [] : l.maal.filter((m) => !m.egen).map((m) => m.valgtAssertionId))];
+  const egneNoterHer = new Set(linjensEgne.flatMap((id) => (id && egneNoter.get(id)) || []));
   const noter = [
+    ...[...egneNoterHer].map(noteTekst),
     // Et omstridt eller uvalgt faktum har ingen værdi: så står alle udsagn med deres kilde.
-    ...(l.spaerret && laeser ? laeser.andre.map((u) => `${u.value} (${u.source.label})`) : bogensOrdTekst(l, valgt)),
+    ...(l.spaerret && laeser ? laeser.andre.map((u) => medNote(`${u.value} (${u.source.label})`, u.assertionId)) : bogensOrdTekst(l, valgt)),
     ...(laeser?.noter ?? []).filter((n) => n.art === 'sted').map((n) => udgaveNoteTekst(n)),
     ...(laeser?.ogsaaSom ?? []).map((o) => ogsaaSomTekst(o, input.koen)),
   ];
@@ -78,7 +89,7 @@ function Linje({ l, onRet, deltNavn, laeser, grundlag, input, valgt, kunDenne, f
           {flereUdgaver && l.kunI && <Maerke>{`Kun i ${l.kunI.label}`}</Maerke>}
           {flereUdgaver && enige && <span style={NOTE}>{enige}</span>}
         </div>
-        {[...tekster, ...noter, ...andreEgne(l)].map((t, i) => <div key={`${i}:${t}`} style={NOTE}>{t}</div>)}
+        {[...tekster, ...noter, ...andreEgne(l, medNote)].map((t, i) => <div key={`${i}:${t}`} style={NOTE}>{t}</div>)}
         {kanIkkeRettesHer && (
           <div><Link href={redaktionPersonPath(spaerretMaal?.personId ?? gammelId)} onNavigate={() => onGammel(spaerretMaal?.personId ?? gammelId)} style={LINK}>Se den i den gamle visning</Link></div>
         )}
@@ -99,11 +110,13 @@ export function LinjeListe({ input, egne, grundlag, valgt, kunDenne, antalUdgave
   const laeserens = new Map(byggUdgaveFakta(input, valgt).linjer.map((l) => [l.noegle, l]));
   const navnAf = (l: RedaktionsLinje) => linjeNavn(l, input.foedtISlaegten === true, l.visesForLaesere ? laeserens.get(l.noegle) : undefined);
   const navne = linjer.map(navnAf);
+  const noter = new Map([...(evidens?.values() ?? [])].flat().flatMap((f) => f.oplysninger)
+    .flatMap((o): [string, string][] => { const n = noteAf(o); return n === null ? [] : [[String(o.assertionId), n]]; }));
   if (!linjer.length) return <p style={{ ...NOTE, margin: 0 }}>Ingen oplysninger.</p>;
   return (
     <ul style={LISTE}>
       {linjer.map((l) => (
-        <Linje key={l.noegle} l={l} deltNavn={navne.filter((n) => n === navnAf(l)).length > 1} onRet={rettemaalMedEvidens(tilRettelse(l, valgt, kunDenne), evidens).length ? (knap, navn) => onRet(l, knap, navn) : null} laeser={l.visesForLaesere ? laeserens.get(l.noegle) : undefined}
+        <Linje key={l.noegle} l={l} noter={noter} deltNavn={navne.filter((n) => n === navnAf(l)).length > 1} onRet={rettemaalMedEvidens(tilRettelse(l, valgt, kunDenne), evidens).length ? (knap, navn) => onRet(l, knap, navn) : null} laeser={l.visesForLaesere ? laeserens.get(l.noegle) : undefined}
           grundlag={grundlag} input={input} valgt={valgt} kunDenne={kunDenne}
           flereUdgaver={antalUdgaver > 1} toUdgaver={antalUdgaver === 2} gammelId={gammelId} onGammel={onGammel} />
       ))}

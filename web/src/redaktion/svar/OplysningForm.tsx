@@ -180,7 +180,7 @@ export function OplysningForm(p: SideProps & {
             <DatoHint felt={maal.felt} vaerdi={vaerdi} dato={dato} skilt={skilt}
               gammel={maal.gammel ? { dateRaw: maal.gammel.date_raw, min: maal.gammel.date_min, max: maal.gammel.date_max } : undefined} />
             {relativ && <p role="alert" style={{ margin: '6px 0 0', color: T.danger }}>Skriv hele datoen, fx 3. juni 1747.</p>}
-            <KildeFelt personkilde sources={kontrakt.sources} kildelisteFejl={kontrakt.kildelisteFejl} vaerdi={kilde} fejl={kildeFejl} dryRun={kontrakt.dryRun}
+            <KildeFelt personkilde={{ faktatype: maal.faktatype, skjult: !grundlag?.raekker.some((r) => r.id === maal.personId) }} sources={kontrakt.sources} kildelisteFejl={kontrakt.kildelisteFejl} vaerdi={kilde} fejl={kildeFejl} dryRun={kontrakt.dryRun}
               onChange={(k) => { setKildeFejl(null); if (!p.vedKilde?.(k, { vaerdi, dato: egetDatofelt ? dato : '' })) saet({ kilde: k }); }} />
           </fieldset>
           {spaerret && <div role="alert" style={{ marginTop: 10, color: T.danger }}>{spaerret}</div>}

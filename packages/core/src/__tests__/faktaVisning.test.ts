@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KILDE_OFFENTLIG, REDAKTIONENS, redaktionensMaerke, redaktionensTekst, bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten } from '../faktaVisning';
+import { kildefeltTekst, redaktionensMaerke, redaktionensTekst, bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten } from '../faktaVisning';
 import type { UdgaveFaktaLinje } from '../editionFacts';
 
 const U20 = { sourceId: '20', label: 'DAA 2018-20', aar: 2018 };
@@ -126,7 +126,6 @@ describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
 describe('redaktionens oplysning (#552)', () => {
   const kilde = { tekst: 'Kilde: kirkebogen for Eksempelby', vurdering: false };
   it('teksten under bogens ord, med og uden »til«', () => {
-    expect(REDAKTIONENS).toBe('Redaktionens oplysning');
     expect(redaktionensTekst({ vaerdi: '1747', kilder: [kilde] })).toBe('Redaktionens oplysning: 1747');
     expect(redaktionensTekst({ vaerdi: 'lensgreve', ved: 'greve', kilder: [kilde] })).toBe('Redaktionens oplysning til »greve«: lensgreve');
   });
@@ -136,7 +135,23 @@ describe('redaktionens oplysning (#552)', () => {
       { tekst: 'jf. DAA 1939', vurdering: true },
     ]);
   });
-  it('teksten ved frie kildefelter', () => expect(KILDE_OFFENTLIG).toBe('Kilden kan ses af læserne'));
+  it('mærke_uden_punktum: uden kilde står mærket alene', () => {
+    expect(redaktionensMaerke([])).toEqual([{ tekst: 'Redaktionens oplysning', vurdering: false }]);
+  });
+  it('to_tekster_ved_kildefelt', () => {
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'anden' })).toBe('Læserne ser kilden');
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'vurdering' })).toBe('Læserne ser kilden');
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'ingen' })).toBe('Læserne ser oplysningen, men ikke noten');
+  });
+  it('kildefeltet lover ikke et mærke, hvor læserne ikke ser et', () => {
+    for (const faktatype of ['navn', 'fødenavn', 'tilnavn']) {
+      for (const kilde of ['ingen', 'anden', 'vurdering'] as const) expect(kildefeltTekst({ faktatype, kilde })).toBe('Læserne ser ikke noten');
+    }
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'bogens-ord' })).toBe('Læserne ser ikke noten');
+    expect(kildefeltTekst({ faktatype: 'død', kilde: 'anden', skjult: true })).toBe('Læserne ser ikke noten');
+    // stamtræet viser den bundne bog ved »forældre ukendt«, hvis ord det end er
+    expect(kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'bogens-ord' })).toBe('Læserne ser kilden');
+  });
   it('født i slægten bevarer redaktionens felter på linjer og »Kun i …«', () => {
     const l: UdgaveFaktaLinje = { noegle: '1', faktatype: 'død', vaerdi: '1741', kilder: [], omstridt: false, andre: [], noter: [],
       redaktionens: [{ vaerdi: '1747', kilder: [kilde] }], erRedaktionens: [kilde] };

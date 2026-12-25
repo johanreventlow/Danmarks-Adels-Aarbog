@@ -54,13 +54,17 @@ describe('EkstraOplysninger (#558)', () => {
     expect(onOpret).toHaveBeenCalledWith('dekoration', 'Opdigtet Orden', '1801', 'side 3');
   });
 
-  it('kildefeltet siger, at læserne kan se kilden', () => {
+  it('kildefeltet siger, hvad læserne ser', () => {
     const { getByText, queryByText, getByPlaceholderText } = render(<EkstraOplysninger felter={{}} onAction={jest.fn()} onOpret={jest.fn()} />);
-    expect(queryByText('Kilden kan ses af læserne')).toBeNull();
+    expect(queryByText('Læserne ser oplysningen, men ikke noten')).toBeNull();
     fireEvent.press(getByText('+ Tilføj anden oplysning'));
-    fireEvent.press(getByText('Tilnavn'));
-    expect(getByText('Kilden kan ses af læserne')).toBeTruthy();
-    expect(getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint).toBe('Kilden kan ses af læserne');
+    fireEvent.press(getByText('Tilnavn')); // får ikke et mærke hos læserne
+    expect(getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint).toBe('Læserne ser ikke noten');
+    fireEvent.press(getByText('Annullér'));
+    fireEvent.press(getByText('+ Tilføj anden oplysning'));
+    fireEvent.press(getByText('Dødsårsag'));
+    expect(getByText('Læserne ser oplysningen, men ikke noten')).toBeTruthy();
+    expect(getByPlaceholderText('Kilde (valgfri)').props.accessibilityHint).toBe('Læserne ser oplysningen, men ikke noten');
   });
 
   it('tilnavn har intet datofelt, og tom værdi opretter intet', () => {

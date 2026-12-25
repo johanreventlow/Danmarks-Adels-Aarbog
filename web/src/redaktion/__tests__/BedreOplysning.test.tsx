@@ -123,12 +123,14 @@ const DOED_GL = dato(GAMMEL, 'død', '1741', 900202);
 const TITEL = tekst(NY, 'titel', 'lensgreve', 900203);
 
 describe('hvad rettelsen rammer', () => {
-  test('noteetiketten siger, hvor noten vises: uden bog er den kilden, med bog vises den ikke på siden', async () => {
+  test('to_tekster_ved_kildefelt: noten ses aldrig, og en registreret kilde ses', async () => {
     vis([DOED, DOED_GL]);
     await bedre('Død');
-    expect(panel().getByLabelText('Note (Kilden kan ses af læserne — ingen interne bemærkninger)')).toBeTruthy();
+    expect(panel().getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
+    expect(panel().getByText('Læserne ser oplysningen, men ikke noten')).toBeTruthy();
     fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '900011' } });
     expect(panel().getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
+    expect(panel().getByText('Læserne ser kilden')).toBeTruthy();
   });
   test('kalder_den_valgte: red_edit_oplysning på den valgte påstand, med datogrænser og kilde', async () => {
     vis([DOED, DOED_GL]);
@@ -872,6 +874,13 @@ describe('hvad læserne ser', () => {
         expect(sig('titel', gammel, nyKilde, 'greve')).toBe(SAMME);
         expect(sig('død', gammel, nyKilde, '1743', liv([{ doed: '1743' }]))).toBe(SAMME);
       });
+    test('ændret_note_ingen_forskel: den nye note står intet sted i det, læserne ser', () => {
+      for (const erstatEgen of [true, false]) {
+        for (const type of ['begravelse', 'titel'] as const) {
+          expect(sig(type, NOTE, { note: 'En helt anden note' }, type === 'titel' ? 'greve' : '1743', undefined, { erstatEgen })).toBe(SAMME);
+        }
+      }
+    });
     test.each(KILDER)('en ny tekst, %s: ses under bogens ord, og intet forsvinder', (_n, k) => {
       expect(sig('begravelse', SOM_UDGAVEN, k, '1747')).toBe(LAESER_TEKST.side);
       expect(sig('titel', SOM_UDGAVEN, k, 'lensgreve')).toBe(LAESER_TEKST['side-og-titel']);

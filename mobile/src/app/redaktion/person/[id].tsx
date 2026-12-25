@@ -59,9 +59,9 @@ import {
 } from '../../../data/redaktionRead';
 import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, KILDE_OFFENTLIG, type SameAsEdge } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, kildefeltTekst, type SameAsEdge } from '@daa/core';
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
-import { MANGE_FELT, type Change } from '../../../data/redaktionWrite';
+import { FELT_FAKTATYPE, MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
 import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
@@ -384,9 +384,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
               </Pressable>
             ))}
           </View>
-          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted} accessibilityHint={KILDE_OFFENTLIG}
+          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted} accessibilityHint={kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'ingen' })}
             style={{ fontSize: 13, paddingHorizontal: 10, paddingVertical: 8, borderRadius: Radius.field, borderWidth: 1, borderColor: Border.light, backgroundColor: Colors.surfaceRaised, color: Colors.ink, marginBottom: 8 }} />
-          <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{KILDE_OFFENTLIG}</Body>
+          <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'ingen' })}</Body>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable onPress={() => setPending({ art: 'markerForaeldreUkendt', subjektType: 'person', subjektId: id!, vaerdi: markGrade, kildeFritekst: markKilde.trim() || undefined })}
               style={{ flex: 1, paddingVertical: 9, borderRadius: Radius.field, backgroundColor: Colors.bordeaux, alignItems: 'center' }}>
@@ -445,12 +445,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   <TextInput
                     style={personEditorSheetStyles.addInput}
                     placeholder="Kilde (valgfri)"
-                    accessibilityHint={KILDE_OFFENTLIG}
+                    accessibilityHint={kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen' })}
                     placeholderTextColor={Colors.inkMuted}
                     value={addScratch.kilde}
                     onChangeText={(v) => setAddScratch((s) => ({ ...s, kilde: v }))}
                   />
-                  <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{KILDE_OFFENTLIG}</Body>
+                  <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen' })}</Body>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Pressable
                       style={personEditorSheetStyles.addOpret}

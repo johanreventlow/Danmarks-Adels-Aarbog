@@ -121,6 +121,8 @@ const FORMULARER: Form[] = [
     fireEvent.click(await screen.findByTitle('Redigér'));
   } },
 ];
+// »Navn« får intet mærke hos læserne.
+const laeserneSer = (i: number) => (FORMULARER[i].art === 'fakta' ? 'Læserne ser ikke noten' : 'Læserne ser oplysningen, men ikke noten');
 
 async function aabn(form: Form) {
   render(<Redaktion />);
@@ -406,9 +408,9 @@ describe('Redaktion — medlemmer (forslag til staging) beholder fritekst-kilden
     expect(call.args).not.toHaveProperty('p_source_id');
   });
 
-  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefelt_siger_offentlig: fritekstfeltet (%s)', async (_art, i) => {
+  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('to_tekster_ved_kildefelt: fritekstfeltet (%s)', async (_art, i) => {
     const g = await aabn(FORMULARER[i]);
-    expect(within(g).getByText('Kilden kan ses af læserne')).toBeTruthy();
+    expect(within(g).getByText(laeserneSer(i)).id).toBe(within(g).getByLabelText('Kildeangivelse').getAttribute('aria-describedby'));
   });
 
   test('tilføj oplysning viser fritekstfeltet som før', async () => {
@@ -579,12 +581,14 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     expect(sendt()).toMatchObject({ art: 'markerForaeldreUkendt', kildeSourceId: BOG, kildeSideTrykt: '97', kildeBogensOrd: true, kildeFritekst: 'nr. 5' });
   });
 
-  test('kildefelt_siger_offentlig: noten uden bog ses af læserne, med bog vises den ikke på siden', async () => {
+  test('to_tekster_ved_kildefelt: noten ses aldrig af læserne', async () => {
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering({ kilde: null, kildeSourceId: null, kildeSideTrykt: null, kildeKvalitet: null }));
     const g = await fu();
-    expect(within(g).getByLabelText('Note (Kilden kan ses af læserne — ingen interne bemærkninger)')).toBeTruthy();
+    expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
+    expect(within(g).getByText('Læserne ser oplysningen, men ikke noten')).toBeTruthy();
     vaelgBog(g);
     expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
+    expect(within(g).queryByText('Læserne ser oplysningen, men ikke noten')).toBeNull();
   });
 
   test('en fritekst-markering forudfylder noten', async () => {
@@ -719,12 +723,14 @@ describe('Redaktion — »Forstået som …« under datoen', () => {
   });
 });
 
-describe('Redaktion — kildefelt_siger_offentlig (#552)', () => {
-  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefeltet (%s): læserne ser noten uden bog; med bog vises den ikke på siden', async (_art, i) => {
+describe('Redaktion — to_tekster_ved_kildefelt (#552)', () => {
+  test.each(FORMULARER.map((f, i) => [f.art, i] as const))('kildefeltet (%s): noten ses aldrig af læserne', async (_art, i) => {
     const g = await aabn(FORMULARER[i]);
     vaelgBog(g, 0);
-    expect(within(g).getByLabelText('Note (Kilden kan ses af læserne — ingen interne bemærkninger)')).toBeTruthy();
+    expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
+    expect(within(g).getByText(laeserneSer(i))).toBeTruthy();
     vaelgBog(g);
     expect(within(g).getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
+    expect(within(g).queryByText('Læserne ser oplysningen, men ikke noten')).toBeNull();
   });
 });

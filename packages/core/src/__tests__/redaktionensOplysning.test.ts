@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import type { PublicPersonFactRow } from '../personFacts';
 import { byggUdgaveFakta, type Udgave, type UdgaveFaktaInput } from '../editionFacts';
-import { REDAKTION_UNDTAGET, egneKilderFraSvar, erRedaktionens, kildeopslagIder, redaktionensKilde } from '../redaktionensOplysning';
+import { REDAKTION_UNDTAGET, egneKilderFraSvar, erRedaktionens, kildeopslagIder, redaktionensKilder } from '../redaktionensOplysning';
 
 let next = -1;
 const row = (o: Partial<PublicPersonFactRow> = {}): PublicPersonFactRow => {
@@ -25,31 +25,32 @@ const uden = { source_id: null, source_label: null };
 const kirkebog = { source_id: 99, source_label: 'Kirkebog for Eksempelby', side: '12', udgavens_ord: false };
 const NAVNETYPER = ['navn', 'fødenavn', 'tilnavn'];
 
-describe('erRedaktionens og redaktionensKilde', () => {
+describe('erRedaktionens og redaktionensKilder', () => {
   it('vurdering_er_redaktionens', () => {
     const r = row({ source_id: 3, source_label: 'DAA 1939', side: '55', udgavens_ord: false });
     expect(erRedaktionens([r], input([r]))).toBe(true);
-    expect(redaktionensKilde([r], input([r]))).toEqual({ tekst: 'jf. DAA 1939, s. 55', vurdering: true });
+    expect(redaktionensKilder([r], input([r]))).toEqual([{ tekst: 'jf. DAA 1939, s. 55', vurdering: true }]);
   });
 
   it('kirkebog_uden_forklaring', () => {
     const r = row(kirkebog);
     expect(erRedaktionens([r], input([r]))).toBe(true);
-    expect(redaktionensKilde([r], input([r]))).toEqual({ tekst: 'Kilde: Kirkebog for Eksempelby, s. 12', vurdering: false });
+    expect(redaktionensKilder([r], input([r]))).toEqual([{ tekst: 'Kilde: Kirkebog for Eksempelby, s. 12', vurdering: false }]);
     const udenSide = row({ ...kirkebog, side: null });
-    expect(redaktionensKilde([udenSide], input([udenSide])).tekst).toBe('Kilde: Kirkebog for Eksempelby');
+    expect(redaktionensKilder([udenSide], input([udenSide])).map((x) => x.tekst)).toEqual(['Kilde: Kirkebog for Eksempelby']);
   });
 
   it('sidetallet skrives som ved bogens kilder', () => {
     const r = row({ ...kirkebog, source_label: 'Eksempelbogen side 14', side: null });
-    expect(redaktionensKilde([r], input([r])).tekst).toBe('Kilde: Eksempelbogen, s. 14');
+    expect(redaktionensKilder([r], input([r])).map((x) => x.tekst)).toEqual(['Kilde: Eksempelbogen, s. 14']);
   });
 
   it('udgaven går forud for en anden kilde på samme påstand', () => {
     const a = row(kirkebog);
     const b = { ...a, source_id: 3, source_label: 'DAA 1939', side: '55' };
     expect(erRedaktionens([a, b], input([a, b]))).toBe(true);
-    expect(redaktionensKilde([a, b], input([a, b]))).toEqual({ tekst: 'jf. DAA 1939, s. 55', vurdering: true });
+    expect(redaktionensKilder([a, b], input([a, b]))).toEqual([
+      { tekst: 'jf. DAA 1939, s. 55', vurdering: true }, { tekst: 'Kilde: Kirkebog for Eksempelby, s. 12', vurdering: false }]);
   });
 
   it('er én af kilderne bogens egne ord, er påstanden ikke redaktionens', () => {
@@ -58,13 +59,18 @@ describe('erRedaktionens og redaktionensKilde', () => {
     expect(erRedaktionens([a, b], input([a, b]))).toBe(false);
   });
 
-  it('egen_fritekst', () => {
+  it('kun_note_giver_mærke_uden_kilde: noten vises ikke, og ingen kilde er en tom liste', () => {
     const r = row(uden);
-    const inp = input([r], { egneUdenKilde: egen(r), fritekstKilde: { [String(r.assertion_id)]: ['brev, 1747'] } });
-    expect(erRedaktionens([r], inp)).toBe(true);
-    expect(redaktionensKilde([r], inp)).toEqual({ tekst: 'Kilde: brev, 1747', vurdering: false });
-    const flere = { ...inp, fritekstKilde: { [String(r.assertion_id)]: ['brev, 1747', '(kilde mangler)', 'gravsten'] } };
-    expect(redaktionensKilde([r], flere).tekst).toBe('Kilde: brev, 1747; gravsten');
+    for (const tekster of [['brev, 1747'], ['Kilde: brev, 1747', 'gravsten'], ['(kilde mangler)'], []]) {
+      const inp = input([r], { egneUdenKilde: egen(r), fritekstKilde: { [String(r.assertion_id)]: tekster } });
+      expect(erRedaktionens([r], inp)).toBe(true);
+      expect(redaktionensKilder([r], inp)).toEqual([]);
+    }
+  });
+
+  it('en registreret kilde uden navn er heller ikke en kilde, læserne kan se', () => {
+    const r = row({ ...kirkebog, source_label: null });
+    expect(redaktionensKilder([r], input([r]))).toEqual([]);
   });
 
   it('import_uden_kilde', () => {
@@ -85,37 +91,14 @@ describe('erRedaktionens og redaktionensKilde', () => {
     }
   });
 
-  it('standardtekst_er_tom', () => {
-    const r = row(uden);
-    for (const tekster of [['(kilde mangler)'], [' (kilde mangler) ', '  '], []]) {
-      const inp = input([r], { egneUdenKilde: egen(r), fritekstKilde: { [String(r.assertion_id)]: tekster } });
-      expect(redaktionensKilde([r], inp)).toEqual({ tekst: 'Kilde ikke registreret', vurdering: false });
-    }
-  });
-
-  it.each([['Kilde: brev, 1747'], ['kilde:brev, 1747'], ['  KILDE :  brev, 1747 '], ['Kilde: Kilde: brev, 1747']])('et ledende »Kilde:« gentages ikke: %s', (tekst) => {
-    const r = row(uden);
-    const med = (...t: string[]) => redaktionensKilde([r], input([r], { egneUdenKilde: egen(r), fritekstKilde: { [String(r.assertion_id)]: t } })).tekst;
-    expect(med(tekst)).toBe('Kilde: brev, 1747');
-    expect(med('gravsten', tekst)).toBe('Kilde: gravsten; brev, 1747');
-  });
-
-  it('»Kilde:« uden tekst er tom, og ordet inde i teksten bliver stående', () => {
-    const r = row(uden);
-    const med = (t: string) => redaktionensKilde([r], input([r], { egneUdenKilde: egen(r), fritekstKilde: { [String(r.assertion_id)]: [t] } })).tekst;
-    expect(med('Kilde:')).toBe('Kilde ikke registreret');
-    expect(med('Kilde: (kilde mangler)')).toBe('Kilde ikke registreret');
-    expect(med('Kildeskrift: side 2')).toBe('Kilde: Kildeskrift: side 2');
-  });
-
   it('opslag_fejlet', () => {
     const r = row(uden);
     const inp = input([r], { kildeopslagFejlet: true });
     expect(erRedaktionens([r], inp)).toBe(false);
-    expect(redaktionensKilde([r], inp)).toEqual({ tekst: 'Kilden kunne ikke hentes', vurdering: false });
+    expect(redaktionensKilder([r], inp)).toEqual([]);
     // en registreret kilde kommer med selve oplysningen og er kendt, selv om opslaget fejlede
     const k = row(kirkebog);
-    expect(redaktionensKilde([k], input([k], { kildeopslagFejlet: true })).tekst).toBe('Kilde: Kirkebog for Eksempelby, s. 12');
+    expect(redaktionensKilder([k], input([k], { kildeopslagFejlet: true })).map((x) => x.tekst)).toEqual(['Kilde: Kirkebog for Eksempelby, s. 12']);
   });
 
   it('navne_undtaget', () => {
@@ -186,7 +169,13 @@ describe('kilden under »Andre udsagn«', () => {
       .toEqual([{ kind: 'import', label: 'jf. DAA 1939, s. 55', recordRef: null, vurdering: true }]);
     const { a, inp } = med(uden);
     expect(kilder({ ...inp, egneUdenKilde: egen(a), fritekstKilde: { [String(a.assertion_id)]: ['brev, 1747'] } }))
-      .toEqual([{ kind: 'ingen', label: 'Kilde: brev, 1747', recordRef: null }]);
+      .toEqual([{ kind: 'ingen', label: 'Redaktionens oplysning', recordRef: null }]);
+  });
+
+  it('note_vises_aldrig: en kildeløs henvisning siger intet ved siden af en registreret kilde', () => {
+    const { a, inp } = med(kirkebog);
+    const to = { ...inp, rows: [...inp.rows, { ...a, ...uden, udgavens_ord: true }], fritekstKilde: { [String(a.assertion_id)]: ['brev, 1747'] } };
+    expect(kilder(to).map((k) => k.label)).toEqual(['Kilde: Kirkebog for Eksempelby, s. 12']);
   });
 
   it('en påstand med to kilder viser dem begge', () => {
@@ -201,9 +190,9 @@ describe('kilden under »Andre udsagn«', () => {
       .toEqual([{ kind: 'ingen', label: 'Kilde ikke registreret', recordRef: null }]);
   });
 
-  it('et fejlet opslag siges ved påstande uden kilde og bogpost, og kun ved dem', () => {
+  it('fejler opslaget, vides det ikke, hvem der har skrevet udsagnet: intet mærke, kun at kilden ikke er registreret', () => {
     const fejlet = (o: Partial<PublicPersonFactRow>) => kilder({ ...med(o).inp, kildeopslagFejlet: true }).map((k) => k.label);
-    expect(fejlet(uden)).toEqual(['Kilden kunne ikke hentes']);
+    expect(fejlet(uden)).toEqual(['Kilde ikke registreret']);
     expect(fejlet({ source_id: 3, source_label: 'DAA 1939', side: '55' })).toEqual(['DAA 1939, s. 55']);
     expect(fejlet({ ...uden, record_ref: 'rec-eksempel', citation_label: 'DAA 1939, s. 55' })).toEqual(['DAA 1939, s. 55']);
   });

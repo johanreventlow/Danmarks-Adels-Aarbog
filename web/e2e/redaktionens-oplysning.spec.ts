@@ -2,13 +2,14 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { logIndSomRedaktoer, mockRedaktion, personKreds, SAMLET, tilfoejSamletPerson, type RedMock } from './fixtures';
 
 // Hele vejen (#552, etape 2c, spec 2026-12-23 §6.1): redaktøren giver en bedre begravelsesdato på den samlede side, og læserne ser
-// den på personsiden under bogens ord, uanset udgaven. Alle Supabase-kald er mocket, og personen, datoerne og kilden er opdigtede.
+// den på personsiden under bogens ord, uanset udgaven. En registreret kilde ses, redaktørens note aldrig. Alle Supabase-kald er mocket, og personen, datoerne og kilden er opdigtede.
 // Læsersiden regner sine fakta af de samme tabeller, som skrivningen ændrer.
 
 const BEGRAVELSE = { ny: 900117, gammel: 900116 };
 const NY_PAASTAND = 900500;
 const DATO = { ny: '2. maj 1781', gammel: '3. maj 1781', redaktionens: '4. maj 1781' };
-const KILDE = 'Kirkebogen for Eksempelby';
+const KIRKEBOG = { id: 900011, titel: 'Kirkebogen for Eksempelby', udgave: null, slags: 'kirkebog', aar: null };
+const NOTE = 'Eksempelnote fra redaktøren';
 
 // Begge udgaver har en begravelsesdato, og de er uenige. Kun prøvens egne tabeller ændres.
 function medBegravelser(mock: RedMock): void {
@@ -22,13 +23,14 @@ function medBegravelser(mock: RedMock): void {
   t.citation = [...t.citation, { ...t.citation.find((c) => c.assertion_id === SAMLET.doedPaastand)!, assertion_id: BEGRAVELSE.ny + 300 }];
 }
 
-// Som databasen: redaktørens påstand bliver den valgte, og kildeteksten bliver en citation uden registreret kilde.
+// Som databasen: redaktørens påstand bliver den valgte, og kilden og noten bliver dens citation.
 function tilladRet(mock: RedMock): void {
   mock.tillad.red_edit_oplysning = (b) => {
     const t = mock.tabeller;
     t.assertion = [...t.assertion, { id: NY_PAASTAND, target_type: 'fact', target_id: BEGRAVELSE.ny, vaerdi_tekst: b.p_vaerdi, date_raw: b.p_date_raw,
       date_min: b.p_date_min, date_max: b.p_date_max, date_qualifier: null, uforanderlig: false }];
-    t.citation = [...t.citation, { assertion_id: NY_PAASTAND, source_id: null, side: null, side_trykt: null, citat_tekst: b.p_kilde_fritekst, citat_dato: null, kvalitet: 'sekundær', source: null }];
+    t.citation = [...t.citation, { assertion_id: NY_PAASTAND, source_id: b.p_source_id ?? null, side: b.p_side_trykt ?? null, side_trykt: b.p_side_trykt ?? null, citat_tekst: b.p_kilde_fritekst,
+      citat_dato: null, kvalitet: b.p_source_id ? 'sekundær' : null, source: b.p_source_id ? KIRKEBOG : null }];
     t.conclusion = t.conclusion.map((k) => (k.target_type === 'fact' && k.target_id === BEGRAVELSE.ny ? { ...k, valgt_assertion_id: NY_PAASTAND } : k));
     return { body: { ny_assertion_id: NY_PAASTAND, citation_id: 900700 } };
   };
@@ -48,12 +50,13 @@ async function medPersonside(page: Page, mock: RedMock): Promise<void> {
 
 const oplysning = (page: Page): Locator => page.getByText(`Redaktionens oplysning: ${DATO.redaktionens}`, { exact: true });
 
-// Bogens dato, redaktionens oplysning og kilden står i den rækkefølge under hinanden, alle inden for skærmens bredde.
-async function staarUnder(page: Page, bogensDato: string): Promise<void> {
+// Bogens dato, redaktionens oplysning og en registreret kilde står i den rækkefølge under hinanden, alle inden for skærmens bredde.
+async function staarUnder(page: Page, bogensDato: string, kilde: string | null): Promise<void> {
   const bog = page.getByText(bogensDato, { exact: true });
-  const kilde = page.getByText(`Kilde: ${KILDE}`, { exact: true });
+  await expect(page.getByText(NOTE)).toHaveCount(0);
+  if (!kilde) await expect(page.getByText(/^Kilde: |ikke registreret/)).toHaveCount(0);
   const top: number[] = [];
-  for (const l of [bog, oplysning(page), kilde]) {
+  for (const l of [bog, oplysning(page), ...(kilde ? [page.getByText(kilde, { exact: true })] : [])]) {
     await expect(l).toHaveCount(1);
     await expect(l).toBeVisible();
     const b = (await l.boundingBox())!;
@@ -62,16 +65,18 @@ async function staarUnder(page: Page, bogensDato: string): Promise<void> {
     expect(b.x + b.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   }
   expect(top).toEqual([...top].sort((a, b) => a - b));
-  expect(new Set(top).size).toBe(3);
+  expect(new Set(top).size).toBe(top.length);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
-for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['telefon', { width: 390, height: 844 }]] as const) {
-  test(`bedre_oplysning_ses_paa_siden, ${navn}`, async ({ page }) => {
+for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['telefon', { width: 390, height: 844 }]] as const) for (const registreret of [true, false]) {
+  const kilde = registreret ? `Kilde: ${KIRKEBOG.titel}, s. 12` : null;
+  test(`bedre_oplysning_ses_paa_siden, ${navn}, ${registreret ? 'registreret kilde' : 'kun en note'}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const mock = await mockRedaktion(page);
     tilfoejSamletPerson(mock);
     medBegravelser(mock);
+    mock.tabeller.source = [...mock.tabeller.source, KIRKEBOG];
     tilladRet(mock);
     await medPersonside(page, mock);
     await logIndSomRedaktoer(page, `/redaktion/person/${SAMLET.ny}/samlet`);
@@ -80,22 +85,31 @@ for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['te
     const panel = page.getByRole('dialog', { name: 'Ret: Begravet' });
     await panel.getByRole('radio', { name: 'Jeg har en bedre oplysning' }).check();
     await panel.getByLabel('Oplysning', { exact: true }).fill(DATO.redaktionens);
-    await panel.getByLabel(/^Note \(Kilden kan ses af læserne/).fill(KILDE);
+    await expect(panel.getByText('Læserne ser oplysningen, men ikke noten')).toBeVisible();
+    if (registreret) {
+      await panel.getByLabel('Kilde', { exact: true }).selectOption(String(KIRKEBOG.id));
+      await panel.getByLabel('Trykt side').fill('12');
+      await expect(panel.getByText('Læserne ser kilden')).toBeVisible();
+    }
+    await panel.getByLabel('Note (vises ikke på siden — skriv intet fortroligt)').fill(NOTE);
     await panel.getByRole('button', { name: 'Gem', exact: true }).click();
     await expect(panel).toHaveCount(0);
     expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_edit_oplysning']);
-    expect(mock.skrivninger[0].body).toMatchObject({ p_assertion_id: BEGRAVELSE.ny + 300, p_vaerdi: DATO.redaktionens, p_kilde_fritekst: KILDE });
+    expect(mock.skrivninger[0].body).toMatchObject({ p_assertion_id: BEGRAVELSE.ny + 300, p_vaerdi: DATO.redaktionens, p_kilde_fritekst: NOTE,
+      ...(registreret ? { p_source_id: KIRKEBOG.id, p_side_trykt: '12' } : {}) });
+    // Redaktøren kan stadig læse noten.
+    await expect(page.getByText(`Note, som læserne ikke ser: ${NOTE}`)).toBeVisible();
 
     // Læserens side: den nyeste udgave først.
     await page.goto(`/person/${SAMLET.ny}`);
     await expect(oplysning(page)).toBeVisible({ timeout: 10_000 });
-    await staarUnder(page, DATO.ny);
+    await staarUnder(page, DATO.ny, kilde);
     await expect(page.getByText(`DAA Eksempel 1920 skriver: ${DATO.gammel}`)).toBeVisible();
 
     // Den ældre udgave: dens egen dato øverst, og redaktionens står der stadig.
     await page.getByRole('button', { name: 'DAA Eksempel 1920', exact: true }).click();
     await expect(page.getByText(`DAA Eksempel 1950 skriver: ${DATO.ny}`)).toBeVisible();
-    await staarUnder(page, DATO.gammel);
+    await staarUnder(page, DATO.gammel, kilde);
 
     expect(mock.skrivekald).toHaveLength(1);
     expect(mock.ukendte).toEqual([]);

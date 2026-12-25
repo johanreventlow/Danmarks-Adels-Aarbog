@@ -247,14 +247,14 @@ describe('værdien og kilden', () => {
     expect(byg(rows).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [JF, KB] }]);
   });
 
-  it('en kildeløs citation ved siden af en registreret kilde: kun en rigtig kildetekst er med', () => {
+  it('registreret_kilde_vises, og note_vises_aldrig: også når påstanden har begge dele', () => {
     const [bog, r] = med(r18(), '1747');
     const rows = [bog, r, { ...r, ...UDEN, udgavens_ord: true }];
     const kilder = (o: Partial<UdgaveFaktaInput>) => byg(rows, '1', o).linjer[0].redaktionens![0].kilder;
     expect(kilder({})).toEqual([KB]);
     expect(kilder({ kildeopslagFejlet: true })).toEqual([KB]);
     expect(kilder({ fritekstKilde: { [String(r.assertion_id)]: ['(kilde mangler)', 'brev, 1747'] } }))
-      .toEqual([KB, { tekst: 'Kilde: brev, 1747', vurdering: false }]);
+      .toEqual([KB]);
   });
 
   it('blandet påstand: en kildetekst, der nævner udgaven, gør den ikke til bogens ord', () => {
@@ -262,14 +262,46 @@ describe('værdien og kilden', () => {
     const rows = [bog, r, { ...r, ...UDEN, udgavens_ord: true }];
     const [l] = byg(rows, '1', { fritekstKilde: { [String(r.assertion_id)]: ['DAA 2018-20 har trykfejl'] } }).linjer;
     expect(l.vaerdi).toBe('1741');
-    expect(l.redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB, { tekst: 'Kilde: DAA 2018-20 har trykfejl', vurdering: false }] }]);
+    expect(l.redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB] }]);
   });
 
-  it('egen kildetekst uden registreret kilde', () => {
-    const rows = med(r18(), '1747', UDEN);
-    const r = String(rows[1].assertion_id);
-    expect(byg(rows, '1', { egneUdenKilde: new Set([r]), fritekstKilde: { [r]: ['brev, 1747'] } }).linjer[0].redaktionens)
-      .toEqual([{ vaerdi: '1747', kilder: [{ tekst: 'Kilde: brev, 1747', vurdering: false }] }]);
+  // redaktørens påstande uden registreret kilde, hver med sin note
+  const medNoter = (rows: PublicPersonFactRow[]): Partial<UdgaveFaktaInput> => {
+    const egne = rows.filter((r) => r.chosen && r.source_id == null).map((r) => String(r.assertion_id));
+    return { egneUdenKilde: new Set(egne), fritekstKilde: Object.fromEntries(egne.map((x, i) => [x, [`HEMMELIG note ${i}`]])) };
+  };
+
+  it('kun_note_giver_mærke_uden_kilde: under bogens ord, som egen linje og under »Kun i …«', () => {
+    const under18 = med(r18(), '1747', UDEN), alene = kunR(r18(), '1747', UDEN), kunI39 = med(r39(), '1747', UDEN);
+    expect(byg(under18, '1', medNoter(under18)).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [] }]);
+    for (const valgt of ['1', '3', null]) expect(byg(alene, valgt, medNoter(alene)).linjer[0].erRedaktionens).toEqual([]);
+    expect(byg(kunI39, '1', medNoter(kunI39)).kunI[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [] }]);
+  });
+
+  it('note_vises_aldrig, heller ikke ved et andet udsagn', () => {
+    const bog = r18();
+    const andet = { ...med(bog, '1747', UDEN)[1], chosen: false };
+    for (const rows of [med(r18(), '1747', UDEN), kunR(r39(), '1747', UDEN), med(r39(), '1747', UDEN), [bog, andet]]) {
+      const id = String(rows[rows.length - 1].assertion_id);
+      for (const valgt of ['1', '3', null]) {
+        if (valgt === '3' && rows[0] === bog) continue; // et ikke-valgt udsagn står kun i sin egen udgave
+        const v = JSON.stringify(byg(rows, valgt, { egneUdenKilde: new Set([id]), fritekstKilde: { [id]: ['HEMMELIG note'] } }));
+        expect(v).toContain('1747');
+        expect(v).not.toContain('HEMMELIG');
+      }
+    }
+  });
+
+  it('ens_værdi_samles_trods_note', () => {
+    const rows = [...med(r18(), '1747', UDEN), ...med(r39(), '1747', UDEN)];
+    for (const valgt of ['1', '3']) expect(byg(rows, valgt, medNoter(rows)).linjer.map((l) => l.redaktionens)).toEqual([[{ vaerdi: '1747', kilder: [] }]]);
+    const alene = [...kunR(r18(), '1747', UDEN), ...kunR(r39(), '1747', UDEN), ...kunR(r18(), '1747')];
+    for (const valgt of ['1', '3']) expect(byg(alene, valgt, medNoter(alene)).linjer.map((l) => l.erRedaktionens)).toEqual([[KB]]);
+  });
+
+  it('en ny linje uden kilde er vært som en med kilde: en anden oplysning står under den', () => {
+    const rows = [...kunR(r18(), '1747', UDEN), ...kunR(r39(), '1748', UDEN)];
+    expect(kort(rows, '1', medNoter(rows))).toEqual([['1747', ['1748'], true]]);
   });
 
   it('sted_er_bogens', () => {
@@ -429,11 +461,11 @@ describe('den rigtige linje, og alle kilder', () => {
     }
   });
 
-  it('»Kilde ikke registreret« nævnes ikke ved siden af en kendt kilde', () => {
+  it('en registreret kilde uden navn nævnes ikke', () => {
     const [bog, r] = med(r18(), '1747');
     const ukendt = { ...r, source_id: 98, source_label: null, side: null };
     expect(byg([bog, r, ukendt]).linjer[0].redaktionens).toEqual([{ vaerdi: '1747', kilder: [KB] }]);
-    expect(byg([bog, ukendt]).linjer[0].redaktionens![0].kilder).toEqual([{ tekst: 'Kilde ikke registreret', vurdering: false }]);
+    expect(byg([bog, ukendt]).linjer[0].redaktionens![0].kilder).toEqual([]);
   });
 
   it('bogens linjer, noter og rækkefølge er uændrede, når en oplysning hægtes på', () => {
