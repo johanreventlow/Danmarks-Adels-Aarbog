@@ -4,7 +4,7 @@
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Leverer det, databasen kan give: `doedsgrundlag` for importens egne hovedpost-personaer uden identitet (record_key; ægtefællerne
 -- afgøres af led B og tillægsgodkendelsen; `tekster` er postens ordrette tekst fra den accepterede forankring, uden overskriftsforekomster, til dødskortet: kun når
--- dødsreglen ikke er opfyldt, uddata må kun gemmes i private filer og aldrig logges) og `slaegt` for poster uden accepteret record-placering (kandidater: slægter, importen selv har indsat, med et slægtskema i
+-- dødsreglen ikke er opfyldt, uddata må kun gemmes i private filer og aldrig logges) og `slaegt` for poster helt uden record-placering (kandidater: slægter, importen selv har indsat, med et slægtskema i
 -- kildens navn).
 -- `s3_manifester` er importens finaliserede S3-batches som [{batch_id, manifest_text_sha256}] (serverens egen S3-mængde, som
 -- import_godkendelse kræver; manifestteksten gemmes kun som sha, så driveren parrer batchene med de S3-manifester, den får som filer).
@@ -15,6 +15,7 @@
 -- markørregel (private.aegteskab_markoerer): alle importens egne poster (også slægtsteksterne) uden hovedpost-persona (`uden_person`) eller uden
 -- klausuler (`uden_klausuler`), og pr. forekomst de `frie` ægteskabsmarkører, dvs. dem uden et ikke-afvist forslag på klausulen. `klausuler` er
 -- bogens tekst (kun til private filer).
+-- `findes` er de af importens poster, der har en person (person_external_id) eller et narrativ (kladde eller udgivet) i forvejen: S5 opretter dem ikke.
 -- `noegler` er de nøgler, redaktørens dispositioner kan pege på (kun nøgler og antal, ingen tekst): importens poster, deres forekomster med antallet
 -- af frie markører (også 0) og de ikke-afviste vielser med den nøgle, tillægget og dækningen slår op (import_vielse_noegle). Vielserne findes ad
 -- støtteobservationens forekomst: ægtefællepersonaerne kommer først efter hovedgodkendelsen i kørsel 1, så `aegtefaeller` er tom der.
@@ -64,7 +65,8 @@ s AS (SELECT p.noegle AS record_key,
                  AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'slaegt'
                                 AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', sl.id))) AS slugs
         FROM p JOIN private.source_record r ON r.source_id = (SELECT source_id FROM i) AND r.record_key = p.noegle
-       WHERE p.felt = 'record_key' AND NOT EXISTS (SELECT 1 FROM private.source_record_placement_current c WHERE c.source_record_id = r.id AND c.decision_status = 'accepted')),
+       -- som S5: en post med en placering, også en, der ikke er accepteret, hører i stamtavlen og kan ikke oprettes på et slægtskort
+       WHERE p.felt = 'record_key' AND NOT EXISTS (SELECT 1 FROM private.source_record_placement c WHERE c.source_record_id = r.id)),
 rec AS (SELECT r.id, r.record_key FROM private.source_record r
          WHERE r.source_id = (SELECT source_id FROM i)
            AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'private.source_record'
@@ -110,6 +112,9 @@ SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci
   's3_manifester', coalesce((SELECT jsonb_agg(jsonb_build_object('batch_id', s3.batch_id, 'manifest_text_sha256', s3.manifest_text_sha256)
                                                ORDER BY s3.batch_id) FROM s3), '[]'::jsonb),
   'stamtavle_personas', coalesce((SELECT jsonb_agg(pl.persona_key ORDER BY pl.persona_key COLLATE "C") FROM pl), '[]'::jsonb),
+  'findes', coalesce((SELECT jsonb_agg(rec.record_key ORDER BY rec.record_key COLLATE "C") FROM rec
+                       WHERE EXISTS (SELECT 1 FROM public.person_external_id x WHERE x.source_id = (SELECT source_id FROM i) AND x.record_key = rec.record_key)
+                          OR EXISTS (SELECT 1 FROM private.narrative_record_publication n WHERE n.source_record_id = rec.id AND n.status IN ('draft', 'published'))), '[]'::jsonb),
   'noegler', jsonb_build_object(
       'poster', coalesce((SELECT jsonb_agg(rec.record_key ORDER BY rec.record_key COLLATE "C") FROM rec), '[]'::jsonb),
       'forekomster', coalesce((SELECT jsonb_object_agg(fo.occurrence_key, fo.frie) FROM fo), '{}'::jsonb),

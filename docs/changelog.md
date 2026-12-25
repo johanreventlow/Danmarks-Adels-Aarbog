@@ -1,5 +1,65 @@
 # Changelog
 
+## 2026-12-25 — »Privat« i telefonens redaktion viser det, der er gemt (#860 R39-14)
+
+Fortrød redaktøren i bekræftelsen, blev kontakten stående på »privat«, selv om intet var gemt. Efter et rigtigt gem eller en fortrydelse i Historik
+kunne den også vise en gammel værdi. Nu læser kontakten den gemte værdi i databasen ved åbning, efter hvert gem og når skærmen vises igen. Kan den ikke
+hentes, står der en fejl med »Prøv igen« i stedet for en kontakt. Hjemmesiden havde ikke fejlen.
+
+## 2026-12-25 — Plan og prøver for tillægget fra præsenslister (#883)
+
+Kun dokumentation. Intet er ændret i databasen eller appen.
+
+- [Planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md) deler arbejdet i lokale værktøjer, som kan bygges nu, og databasedelen, som venter på 7b's import og Bardenfleths ændringer.
+- [Prøver](evidensbaseret-genimport/praesenslister-forundersoegelse/proever/README.md) med opdigtede personer viser, at en liste kan udgives og fortrydes samlet, når låsene tages i fast rækkefølge.
+
+## 2026-12-25 — Én præsensliste skal både opdatere kendte personer og oprette nye (#883)
+
+Kun et design. Intet er ændret i databasen eller appen.
+
+- Projektejeren har valgt [tillægget](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) som næste mål efter 7b's første import. Designet er udvidet, så hver liste
+  både opdaterer dem, vi har, og opretter nye børn og ægtefæller i én import med ét ark.
+- Målt på Reventlow, som om kun stamtavlen fra 1939 fandtes: de seks lister ville give op til 80 nye personer, heraf 54 fra den første liste.
+
+## 2026-12-24 — Importen af de tre nye slægter kan køres trin for trin (7b)
+
+Intet er ændret i prod, og importen er ikke startet. Læsere og redaktører mærker intet.
+
+- Ét script fører operatøren gennem hele importen i fast rækkefølge. Det sammenligner antal med kopiprøven, stopper ved afvigelse og spørger om ja før hver skrivning.
+  En afbrudt kørsel kan fortsættes, og importen kan fortrydes. Kommandoerne står i [runbooken](runbooks/2026-12-20-7b-l1b-import-ddl.md) §8.7.
+- Importen skrives først skjult. Udgivelsen er en særskilt del med sit eget ja, og de nye personer kan skjules igen med én kommando, også når noget er gået galt.
+- Projektejerens svar gives på én samlet side (»klik-arket«), også om køn. Et forslag, ingen har godkendt, kan ikke bruges i prod.
+- Finder importen ikke det sted i bogen, hvor børnene nævnes, stopper den nu, før hovedgodkendelsen låses.
+
+## 2026-12-24 — Forsiden og slægtssiden vises hurtigere (#622 trin 6)
+
+- Første blad på forsiden vises efter 4,1 s mod 5,6 s, og slægtssidens indledning efter 1,8 s mod 2,3 s (lokalt byg med prods data, telefon med langsomt net,
+  median af 5). »Er vi i familie?« og personsiden er uændrede.
+- Forsidens færdigpakkede fil er 141 kB mod 324: den bærer kun de biografier, datoer og hændelser, som bladene kan vise de nærmeste dage. Bladene
+  er de samme.
+- Sidens første kald sendes, så snart appens fil er hentet, og slægtssidens indledning helt fra start.
+- Logoet fylder 8 kB mod 36.
+- Slægtssiden henter våbentegningen i den størrelse, den vises i (26 kB mod 130), så feedet under den begynder tidligere. Billeder i feedet, på våbensiden,
+  besiddelserne og personsiden hentes først, når læseren nærmer sig dem; våbensiden henter 1,0 MB mod 1,45, når den åbnes.
+- Besiddelsens tekst og billeder hentes igen, når læseren logger ind eller ud på siden. Før blev de stående fra den tidligere læser.
+
+## 2026-12-24 — Præsenslister kan læses, kobles og sammenlignes (#883)
+
+Seks præsenslister for Reventlow (1997-2014) er læst, delt op og holdt op mod hinanden og mod stamtavlen 2018-20. Alle 114 personer blev genfundet, og
+96 % af datoerne stemmer. Syv forskelle venter på projektejeren. Der er tre nye værktøjer i `/daa-presens`. Intet er importeret, og databasen er ikke
+ændret: importvejen kan endnu ikke skrive om nulevende eller om personer, vi allerede har. Der er et udkast til en løsning
+([tillægget](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md)).
+
+## 2026-12-24 — Embeder kan tilføjes, rettes og fjernes med kilde (#552 etape 2b)
+
+Databaseændring: blokken `redaktion-etape2`, i prod 24/12, se [§114](database-historik.md).
+
+- På den samlede personside i redaktionen kan et embede tilføjes med kilde og bogens ordlyd, rettes, når bogen er læst forkert, og fjernes, når
+  redaktionen selv har tilføjet det. Bogens embeder kan rettes, men ikke fjernes, og det, der stod før rettelsen, kan ses.
+- Ejerforhold til godser kan rettes samme sted.
+- Rettes en oplysning, som redaktionen selv har skrevet, afløser den nye den gamle, medmindre den er skrevet som bogens ord. Alt kan fortrydes.
+- »+ Tilføj hverv« i den gamle visning kræver nu kilde og vises kun for redaktionen. På telefonen er den erstattet af »Tilføjes på web med kilde«.
+
 ## 2026-12-24 — Siden om databasen i prod er kort og viser nutiden (#860 R39-37)
 
 `docs/database-current-state.md` var på 3.658 linjer, åbnede med tal fra september og anbefalede en lukket loader. Den er nu en kort side med tal målt

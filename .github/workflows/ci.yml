@@ -383,6 +383,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -d ci_k36_laase -f tests/sql/test-portraet-primaer.sql
           psql -v ON_ERROR_STOP=1 -d ci_k36_laase -f tests/sql/test-fortryd-raekkelaas.sql
           psql -v ON_ERROR_STOP=1 -d ci_k36_laase -f tests/sql/test-review37-d9-laaseorden.sql
+          psql -v ON_ERROR_STOP=1 -d ci_k36_laase -f tests/sql/test-redaktion-erstat-samtidig.sql
           sed -n '/^-- BEGIN 5a-cutover/,/^-- END 5a-cutover/p' db-migrations.sql > /tmp/cutover-5a.sql
           psql -v ON_ERROR_STOP=1 -v cutover=/tmp/cutover-5a.sql -f tests/sql/test-identity-cutover.sql
           python3 .claude/skills/daa-extract/scripts/check_interpretation_predicates.py
@@ -990,7 +991,8 @@ jobs:
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
       # fortryd), redaktion-etape1, fortryd-d9-694, steder-slet, fortryd-kaskade, person-navn-i-log, adgangsregel-622, import-l1b-rester, slaegtled-gemt-622, navn-rens, person-kreds-622 og import-maaling er pensioneret
       # (tests/ikke-i-ci.txt): deres ændringer er i prod, og skemaet har ændret sig efter dem. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen
-      # upgrade-test. Testen af slaegt-samlet-622 nedenfor bygger på prods SQL efter PR #864 (import-maaling).
+      # upgrade-test. To upgrade-tests af de nyeste blokke kører nedenfor: slaegt-samlet-622 på prods SQL efter
+      # PR #864 (import-maaling) og redaktion-etape2 på prods SQL efter PR #871 (slaegt-samlet-622).
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1003,6 +1005,10 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # fe9be2c5 = main efter PR #864: prods SQL efter 23/12 §112.
         run: bash tests/sql/test-slaegt-samlet-622-upgrade.sh ci_slaegt_samlet_622 fe9be2c5d1c69e617b296feaa759f3a36b407ca2
+      - name: Opgradering fra prods skema (redaktion-etape2 · tilbagerulning og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Prods SQL (PROD_SQL) står i testen; den stopper, når HEAD har en blok, som prods SQL ikke har.
+        run: bash tests/sql/test-redaktion-etape2-upgrade.sh ci_redaktion_etape2
       - name: Personens kreds og hele slægten · samme rækker som tabellerne, facitfil og lofter (#622 trin 4)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-person-kreds-622.sh ci_kreds
@@ -1236,6 +1242,14 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-redaktion-laeservirkning.sql)
           grep -qx 'OK test-redaktion-laeservirkning' <<<"$out"
+      - name: "Redaktion: erstat redaktørens egen oplysning"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-redaktion-erstat-egen.sql)
+          grep -qx 'OK test-redaktion-erstat-egen' <<<"$out"
+      - name: "Redaktion: tilføj, ret og fjern embeder"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-redaktion-embeder.sql)
+          grep -qx 'OK test-redaktion-embeder' <<<"$out"
       - name: Datolæsning af 1939 (#409)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)

@@ -132,7 +132,7 @@ class Psql:
         self.kald: list = [] if log is None else log
         self.klasser = {t["udvaelger"]: t["klasser"] for t in rc.RYGRAD_TRIN if t.get("udvaelger")}
 
-    def svar(self, navn):
+    def svar(self, navn, variabler=None):
         if navn in self.over:
             v = self.over[navn]
             return v() if callable(v) else v
@@ -150,14 +150,21 @@ class Psql:
             return {"eksport": 1}
         if navn == "write-candidates.sql":
             return 1
+        if navn == rc.ANVENDT_SQL:
+            return {"batches": int((variabler["manifest_sha"], variabler["preview_sha"]) in self.runner.batches)}
         if navn == rc.MAALPERSON_KONTROL:
-            return {"ikke_afdoede": []}
+            return {"ikke_afdoede": [], "skjulte": []}
+        if navn == rc.NAVNEPAR_TEKSTER:
+            par = json.loads(variabler["navnepar"])
+            return {"tekster": {k: [f"opdigtet tekst om {k}"] for x in par for k in x.values()}}
         if navn == rc.NAVNEPAR_KONTROL:
             return {"ukendte": []}
+        if navn == "boerneklausul_kontrol.sql":
+            return {"fejl": []}
         base = {"import_id": self.import_id, "koersel": self.koersel, "kort": []}
         if navn == "udvaelg_godkendelse.sql":
             return {**base, "doedsgrundlag": [], "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},
-                    "s3_manifester": [], "stamtavle_personas": [], "huller": [], "noegler": noegler()}
+                    "s3_manifester": [], "stamtavle_personas": [], "huller": [], "findes": [], "noegler": noegler()}
         if navn == "udvaelg_tillaeg.sql":
             return {**base, **tillaeg_data()}
         klasser = self.klasser[navn]
@@ -166,7 +173,7 @@ class Psql:
 
     def __call__(self, fil, variabler):
         self.kald.append((fil.name, dict(variabler)))
-        return 0, json.dumps(self.svar(fil.name)), ""
+        return 0, json.dumps(self.svar(fil.name, variabler)), ""
 
 
 class Runner:
@@ -174,7 +181,7 @@ class Runner:
     IMPORT_REPLAY_GAMMEL_KOERSEL på prøven."""
 
     def __init__(self, gammel=lambda m: False, log=None):
-        self.anvendt, self.kald, self.gammel = set(), [] if log is None else log, gammel
+        self.anvendt, self.batches, self.kald, self.gammel = set(), set(), [] if log is None else log, gammel
 
     def __call__(self, argv):
         sti = Path(argv[argv.index("--manifest") + 1])
@@ -187,6 +194,7 @@ class Runner:
             return 0, json.dumps({"status": "already_applied"}), ""
         if not dry:
             self.anvendt.add(sha)
+            self.batches.add((json.loads(sti.read_text(encoding="utf-8")).get("manifest_content_sha256"), argv[argv.index("--preview-sha256") + 1]))
         return 0, json.dumps({"status": "finalized"}), ""
 
     def anvendte(self):
@@ -217,11 +225,12 @@ class Miljoe:
         """Godkendelsens inputfil, som byg_godkendelse_input.py skriver den: med grundlaget (importen og krydstjekkets afgørelsesfil)."""
         return self.fil(navn, {**data, "grundlag": {"import_id": IMPORT_ID, "krydstjek_afgoerelser_sha256": krydstjek}})
 
-    def pakke(self, afg=(), navn="l1b-pakke.json"):
+    def pakke(self, afg=(), navn="l1b-pakke.json", proeve=False, forseglet=True):
         pkg = {"schema_version": ap.SCHEMA_VERSION, "import_key": "test-l1b", "runner_output": [], "afgoerelser": list(afg),
                "profiles": [{"profile_id": KP["profile_id"], "profile_sha256": KP["profile_sha256"]},
                             {"profile_id": RELATION_PROFIL["profile_id"], "profile_sha256": RELATION_PROFIL["profile_sha256"]}]}
-        self.afg = write(self.mappe / navn, pkg)
+        # Uden for en lokal kopi tager kæden kun svar fra en forseglet pakke, som kort_ark.py indlaes skriver den.
+        self.afg = write(self.mappe / navn, rc.forsegl_svarpakke(pkg, proeve=proeve, svarfiler=[H("5")]) if forseglet else pkg)
         self.sha = hashlib.sha256(self.afg.read_bytes()).hexdigest()
 
     def kort_afg(self, noegle, sha, valg="ja"):
@@ -229,6 +238,8 @@ class Miljoe:
                 "begrundelse": "opdigtet"}
 
     def koer(self, modus, runner, psql, gate=None, **kw):
+        if isinstance(psql, Psql):
+            psql.runner = runner   # samme »database«: anvendte manifester
         filer = {"s3_manifester": self.s3, "godkendelse_input": self.godkendelse_input[0], "godkendelse_input_sha": self.godkendelse_input[1],
                  "relationspersona_manifest": self.relationspersona[0], "relationspersona_manifest_sha": self.relationspersona[1]}
         return rc.koer_rygrad(self.kaede, modus=modus, runner=runner, psql=psql, afgoerelser=self.afg,
@@ -259,6 +270,20 @@ def _disp_afg(m, record_key, valg, praedikat="hovedpost"):
                       ap.input_sha256("kort", {"art": praedikat, "noegle": record_key}), valg)
 
 
+def _navnepar_sha(barn, foraelder, tekst="opdigtet tekst om {}"):
+    return ap.input_sha256("kort", {"art": "navnepar", "noegle": f"{barn}:{foraelder}", "tekster": {"barn": [tekst.format(barn)], "foraelder": [tekst.format(foraelder)]}})
+
+
+def _navnepar_afg(m, barn, foraelder, valg="uden_foraelder_i_importen", sha=None):
+    return m.kort_afg({"record_key": f"{barn}:{foraelder}", "praedikat": "navnepar", "klasse": "disposition"}, sha or _navnepar_sha(barn, foraelder), valg)
+
+
+def _udtaget_navnepar(m, navn, foraelder="a/1"):
+    """Et navnepar, hvis barn er taget ud: det stilles ikke som kort og er det eneste, der når S8 (et besvaret par gør ikke)."""
+    m.pakke([_disp_afg(m, "h-1", "ikke_oprettet")])
+    m.godkendelse_input = m.inp(navn, {"disposition": [_hoved_element("h-1")], "par": [], "navnepar": [{"foraelder": foraelder, "barn": "h-1"}]})
+
+
 def forventet_forloeb(til=None, *, tillaeg=True, skrevet=True):
     """Det forventede psql- og runnerforløb i RYGRAD_TRIN's orden (apply, én gang pr. trin)."""
     ud = [("psql", "rygrad_tilstand.sql")]
@@ -284,6 +309,56 @@ def norm(log):
 
 
 # --- rækkefølgen -------------------------------------------------------------------------------------------------------
+
+def test_proeven_gentages_ikke_naar_det_frosne_trin_er_autoriseret(tmp_path):
+    """Målekørslen 23/12: prøven af 163 fakta tog længere end autorisationens 10 minutter, og `--apply` fejlede. Manifestet er prøvet, da det blev
+    frosset; er det autoriseret og ikke skrevet, går kæden lige til `--apply` (én transaktion, der rulles tilbage ved en fejl)."""
+    m, runner, psql = Miljoe(tmp_path), Runner(), Psql(IMPORT_ID)
+    res = m.koer("apply", runner, psql)
+    assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "godkendelse"
+    post = res["trin"][-1]
+    write(m.mappe / rc.RYGRAD_AUTORISATIONER, {"godkendelse": {"manifest_sha256": post["manifest_sha256"], "authorization": {"id": str(uuid.uuid4())}}})
+    runner.kald.clear()
+    res = m.koer("apply", runner, psql)
+    assert [k for k in runner.kald if k[1] == "01-godkendelse"] == [("runner", "01-godkendelse", "apply")]
+    skrevet = next(p for p in res["trin"] if p["navn"] == "godkendelse")
+    assert skrevet["proeve"] == rc.PROEVET_VED_FRYSNING and skrevet["status"] == "finalized", res
+    # er trinnet skrevet, afgør prøven igen, at det er færdigt; den brugte autorisation sendes ikke
+    runner.kald.clear()
+    m.koer("apply", runner, psql)
+    assert [k for k in runner.kald if k[1] == "01-godkendelse"] == [("runner", "01-godkendelse", "dry")]
+
+
+@pytest.mark.parametrize("aendret", ["pakke", "grundlag"])
+def test_kontrollerne_koeres_ogsaa_naar_proeven_springes_over(tmp_path, aendret):
+    m, runner, psql = Miljoe(tmp_path), Runner(), Psql(IMPORT_ID)
+    res = m.koer("apply", runner, psql)
+    m.autoriser(res)
+    if aendret == "pakke":
+        m.pakke([m.kort_afg({"persona_key": "rygrad:p-1", "klasse": "koen_rule"}, H("5"), "mand")])
+    else:
+        psql.over["udvaelg_godkendelse.sql"] = lambda: {**Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql"), "stamtavle_personas": ["rygrad:p-7"]}
+    runner.kald.clear()
+    res = m.koer("apply", runner, psql)
+    assert res["status"] == "stoppet" and res["fejl"].startswith({"pakke": "KAEDE_PAKKE_AENDRET", "grundlag": "KAEDE_GODKENDELSE_GRUNDLAG_AENDRET"}[aendret]), res
+    assert runner.kald == []
+
+
+def test_en_ugyldig_autorisation_siger_det_naeste_skridt(tmp_path):
+    m, psql = Miljoe(tmp_path), Psql(IMPORT_ID)
+
+    class Udloebet(Runner):
+        def __call__(self, argv):
+            if "--apply" in argv:
+                return 1, "", "REIMPORT_WRITER_AUTHORIZATION_INVALID\n"
+            return super().__call__(argv)
+
+    runner = Udloebet()
+    m.autoriser(m.koer("apply", runner, psql))
+    res = m.koer("apply", runner, psql)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("RUNNER_FEJL") and "REIMPORT_WRITER_AUTHORIZATION_INVALID" in res["fejl"]
+    assert "udsted en ny" in res["fejl"] and "10 minutter" in res["fejl"], res
+
 
 def test_kaede_raekkefoelge(tmp_path):
     m = Miljoe(tmp_path)
@@ -557,6 +632,7 @@ def test_relationspersona_manifestet_valideres_mod_form_profil_og_taelling(tmp_p
     m.pakke([], "uden-relationsprofil.json")
     pkg = read(m.afg)
     pkg["profiles"] = pkg["profiles"][:1]
+    del pkg[rc.SVARKILDE]   # ellers er seglet brudt; en pakke uden svar må mangle feltet
     m.afg = write(tmp_path / "uden.json", pkg)
     m.sha = hashlib.sha256(m.afg.read_bytes()).hexdigest()
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_PROFIL_AFVIGER")
@@ -989,7 +1065,7 @@ def test_uden_statistik_maales_daekningen_ikke(tmp_path, monkeypatch):
 
 
 def test_laesende_sql_er_laese_kun():
-    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql", rc.MAALPERSON_KONTROL, rc.NAVNEPAR_KONTROL):
+    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql", rc.MAALPERSON_KONTROL, rc.NAVNEPAR_KONTROL, rc.NAVNEPAR_TEKSTER, rc.ANVENDT_SQL, "boerneklausul_kontrol.sql"):
         assert "BEGIN READ ONLY;" in (HER / fil).read_text(encoding="utf-8"), fil
 
 
@@ -1118,6 +1194,8 @@ def test_va_aendret_godkendelse_input_afvises_og_kan_bygges_igen(tmp_path):
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_INPUT_AENDRET")
     assert "slet rygrad/k1/01-godkendelse.json" in res["fejl"]
     (_frossen(tmp_path) / "01-godkendelse.json").unlink()
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_navnepar"      # det nye par skal besvares før frysningen (målekørslen 23/12)
+    m.pakke([_navnepar_afg(m, "b-1", "a-1")])
     assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
     assert read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["input_sha256"]["godkendelse_input"] != foer["godkendelse_input"]
 
@@ -1206,11 +1284,11 @@ def _familie_svar(elementer):
 def test_20h_navneparrene_fra_inputfilen_gives_kun_s8_som_psql_variabel(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
     m = Miljoe(tmp_path)
-    m.godkendelse_input = m.inp("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/1"}]})
+    _udtaget_navnepar(m, "g-np.json")   # et par uden udtagne poster stilles nu som kort før godkendelsen og når ikke hertil
     log: list = []
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, log=log))["status"] == "faerdig"
     ved_fil = {n: v for n, v in log if n.endswith(".sql") and n.startswith("udvaelg_")}
-    assert ved_fil["udvaelg_familie.sql"]["navnepar"] == '[{"barn":"b/1","foraelder":"a/1"}]'      # kanonisk, deterministisk
+    assert ved_fil["udvaelg_familie.sql"]["navnepar"] == '[{"barn":"h-1","foraelder":"a/1"}]'      # kanonisk, deterministisk
     assert not any("navnepar" in v for n, v in log if n not in ("udvaelg_familie.sql", rc.NAVNEPAR_KONTROL))
     navne = [n for n, _ in log]
     assert navne.index(rc.NAVNEPAR_KONTROL) < navne.index("udvaelg_familie.sql")      # MINDRE 6: kontrollen før udvælgeren
@@ -1227,7 +1305,7 @@ def _kald_uden_navnepar(tmp_path):
 def test_mindre6_navnepar_med_ukendt_record_stopper_foer_udvaelgeren(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
     m = Miljoe(tmp_path)
-    m.godkendelse_input = m.inp("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/findes-ikke"}]})
+    _udtaget_navnepar(m, "g-np.json", foraelder="b/findes-ikke")
     log: list = []
     res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, log=log, **{rc.NAVNEPAR_KONTROL: {"ukendte": ["b/findes-ikke"]}}))
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "s8-familie", res
@@ -1235,7 +1313,7 @@ def test_mindre6_navnepar_med_ukendt_record_stopper_foer_udvaelgeren(tmp_path, m
     assert "udvaelg_familie.sql" not in [n for n, _ in log]
     # en kontrol med forkert form er en udvælgerfejl, ikke en stille accept
     n = Miljoe(tmp_path / "x")
-    n.godkendelse_input = n.inp("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/1"}]})
+    _udtaget_navnepar(n, "g-np.json")
     res = n.koer("dry-run", Runner(), Psql(IMPORT_ID, **{rc.NAVNEPAR_KONTROL: {"andet": []}}))
     assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_UDVAELG_FEJL")
 
@@ -1259,6 +1337,83 @@ def test_20h_barn_med_kun_et_navnepar_giver_kortet_navnepar_i_stedet_for_at_bliv
     # uden navneparret (som før 20h) blev barnet udeladt og familien skrevet uden det: der var intet kort
     res = Miljoe(tmp_path / "uden").koer("dry-run", Runner(), Psql(IMPORT_ID, **_familie_svar([_familie_element(born=[_barn()])])))
     assert res["status"] == "faerdig", res
+
+
+def _navnepar_miljoe(tmp_path, *afg_par, par=(("b/1", "a/1"), ("b/2", "a/1"))):
+    m = Miljoe(tmp_path)
+    m.pakke([_navnepar_afg(m, b, f) for b, f in afg_par])
+    m.godkendelse_input = m.inp("g-np.json", {"disposition": [], "par": [], "navnepar": [{"barn": b, "foraelder": f} for b, f in par]})
+    return m
+
+
+def test_navnepar_stilles_som_kort_foer_hovedgodkendelsen_fryses(tmp_path):
+    """Målekørslen 23/12: to børn med kun et navnepar stoppede S8 (MANIFEST_ELEMENT_KORT), efter at godkendelsen var anvendt, og intet svar kunne lukke
+    det. Nu afgør redaktøren det, mens godkendelsen kan bygges om."""
+    m, runner = _navnepar_miljoe(tmp_path, ("b/2", "a/1")), Runner()
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["status"] == "venter_paa_navnepar" and res["stoppet_ved"] == "godkendelse" and rc.EXIT[res["status"]] == 13, res
+    fil = "rygrad/k1-proeve/navnepar-kort.json"
+    assert res["aabne_kort"] == [{"art": "navnepar", "noegle": {"record_key": "b/1:a/1", "praedikat": "navnepar", "klasse": "disposition"},
+                                  "input_sha256": _navnepar_sha("b/1", "a/1"), "valg": ["uden_foraelder_i_importen"], "fil": fil}]
+    assert "opdigtet tekst" not in json.dumps(res) and runner.kald == [] and not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+    kort = read(tmp_path / fil)
+    assert (tmp_path / fil).stat().st_mode & 0o777 == 0o600 and len(kort) == 1
+    assert kort[0]["barn"] == {"record_key": "b/1", "tekster": ["opdigtet tekst om b/1"]} and kort[0]["foraelder"]["record_key"] == "a/1"
+    # et svar på en ældre tekst eller med et andet valg lukker ikke kortet
+    for ugyldig in (_navnepar_afg(m, "b/1", "a/1", sha=_navnepar_sha("b/1", "a/1", "ældre tekst om {}")), _navnepar_afg(m, "b/1", "a/1", valg="ja")):
+        m.pakke([_navnepar_afg(m, "b/2", "a/1"), ugyldig])
+        assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "venter_paa_navnepar"
+
+
+def test_besvarede_navnepar_naar_ikke_s8_og_staar_som_opgaver(tmp_path, med_tillaeg):
+    m, runner, log = _navnepar_miljoe(tmp_path, ("b/1", "a/1"), ("b/2", "a/1")), Runner(), []
+    res = m.koer_alle(runner, Psql(IMPORT_ID, log=log))
+    opgaver = [{"art": "foraelder_mangler", "barn": b, "foraelder": "a/1"} for b in ("b/1", "b/2")]
+    assert res["status"] == "faerdig" and res["opgaver"] == opgaver, res
+    assert {v["navnepar"] for n, v in log if n == "udvaelg_familie.sql"} == {"[]"}
+    # også når importen er skrevet, og kæden ikke kører noget
+    igen = m.koer("apply", runner, Psql(IMPORT_ID, status="skrevet"))
+    assert igen["allerede_skrevet"] is True and igen["opgaver"] == opgaver
+    # og et svar, der fjernes, efter at godkendelsen er frosset, bliver ikke overset
+    m.pakke([_navnepar_afg(m, "b/1", "a/1")])
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_GODKENDELSE_AENDRET") and "b/2:a/1" in res["fejl"], res
+
+
+def test_navnepar_svar_uden_modpart_og_udtaget_par(tmp_path):
+    m = _navnepar_miljoe(tmp_path, ("b/9", "a/1"), par=())
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_SVAR_UKENDT_NOEGLE") and "b/9:a/1" in res["fejl"], res
+    # er barnet taget ud, stilles kortet ikke, og et svar vises som ubrugt
+    m = Miljoe(tmp_path / "ude")
+    _udtaget_navnepar(m, "g-np.json")
+    m.pakke([_disp_afg(m, "h-1", "ikke_oprettet"), _navnepar_afg(m, "h-1", "a/1")])
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    post = next(p for p in res["trin"] if p["navn"] == "godkendelse")
+    assert [(u["art"], u["noegle"]["record_key"]) for u in post["ubrugte_svar"]] == [("navnepar", "h-1:a/1")] and "opgaver" not in res, res
+
+
+def test_navnepar_kortet_stilles_ogsaa_for_en_post_disponeret_prod_person(tmp_path):
+    """En `prod_person`-post kan være bundet af kort_samme; S8 ville så stoppe på navneparret. Kun `ikke_oprettet` tager den ud."""
+    m = Miljoe(tmp_path)
+    r = rc._Rygrad.__new__(rc._Rygrad)
+    r.pakke_a, r.ubrugte, r.psql, r.import_id, r.actor, r.proeve, r.basis = {"afgoerelser": []}, {}, Psql(IMPORT_ID), IMPORT_ID, "x", m.mappe / "proeve", m.mappe
+    par = [{"barn": "h-1", "foraelder": "a/1"}]
+    assert r.tjek_navnepar(par, [{"art": "hovedpost", "noegle": "h-1", "vaerdi": {"grund": "ikke_oprettet"}}]) == []
+    with pytest.raises(rc._Venter) as v:
+        r.tjek_navnepar(par, [{"art": "hovedpost", "noegle": "h-1", "vaerdi": {"grund": "prod_person"}}])
+    assert v.value.status == "venter_paa_navnepar"
+
+
+def test_navnepar_uden_bogens_tekst_stopper_og_ny_tekst_forælder_det_frosne(tmp_path):
+    m = _navnepar_miljoe(tmp_path, ("b/1", "a/1"), par=(("b/1", "a/1"),))
+    for tekster in ({"b/1": ["opdigtet"]}, {"b/1": ["opdigtet"], "a/1": [" "]}):
+        res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{rc.NAVNEPAR_TEKSTER: {"tekster": tekster}}))
+        assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_NAVNEPAR_TEKST_MANGLER") and "opdigtet" not in res["fejl"], res
+    runner = Runner()
+    m.autoriser(m.koer("apply", runner, Psql(IMPORT_ID)))
+    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.NAVNEPAR_TEKSTER: {"tekster": {"b/1": ["rettet"], "a/1": ["opdigtet tekst om a/1"]}}}))
+    assert res["fejl"].startswith("KAEDE_GODKENDELSE_GRUNDLAG_AENDRET") and runner.anvendte() == [], res
 
 
 def test_20h_familie_element_og_accept_foelger_family_create_byggerens_udfald(monkeypatch):
@@ -1377,6 +1532,28 @@ def _kort_gate(*prod):
     return gd, kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gd, gd["klynger"][0])
 
 
+def test_et_forslag_uden_godkendelse_stopper_kaeden_uden_for_en_lokal_kopi(tmp_path, monkeypatch):
+    # En prøvepakke (kort_ark.py --proeve-uden-godkendelse) må aldrig nå prod, heller ikke som dry-run. Begrundelsen siger intet; feltet afgør det.
+    gd, noegle, sha = _kort_gate(101, 202)
+    m = Miljoe(tmp_path)
+    p, r = Psql(IMPORT_ID), Runner()
+    for kw, kode in (({"forseglet": False}, "KAEDE_SVARKILDE_MANGLER"), ({"proeve": True}, "KAEDE_FORSLAG_IKKE_GODKENDT")):
+        m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")], **kw)
+        for modus in ("dry-run", "apply"):
+            with pytest.raises(rc.KaedeFejl) as e:
+                m.koer(modus, r, p, FastGate(gd))
+            assert e.value.kode == kode and p.kald == [] and r.kald == []
+
+    def ikke_lokal():
+        raise rc.KaedeFejl(rc.lk.KODE, "serveren er ikke lokal")
+    monkeypatch.setattr(rc, "lokal_kopi_kald", ikke_lokal)   # flaget mod en fremmed server: vagten på forbindelsen stopper, før pakken læses
+    with pytest.raises(rc.KaedeFejl, match=rc.lk.KODE):
+        m.koer("apply", r, p, FastGate(gd), lokal_kopi=True)
+    assert p.kald == [] and r.kald == []
+    monkeypatch.setattr(rc, "lokal_kopi_kald", lambda: (Psql(IMPORT_ID), Runner()))
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID), FastGate(gd), lokal_kopi=True)["status"] in ("faerdig", "venter_paa_tillaeg")
+
+
 def test_codex2_kortafgoerelse_under_en_anden_profil_stopper_kaeden(tmp_path):
     # Fund 2: et kort_samme med rigtig nøgle og sha, men under relationsprofilen, lukkede kortet (pakken kræver kun, at profilen er listet).
     gd, noegle, sha = _kort_gate(101, 202)
@@ -1396,7 +1573,7 @@ def test_kort_samme_til_en_person_der_ikke_er_afdoed_stopper_foer_godkendelsen(t
     gd, noegle, sha = _kort_gate(101, 202)
     m = Miljoe(tmp_path)
     m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")])
-    psql = Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [202]}})
+    psql = Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [202], "skjulte": []}})
     res = m.koer("apply", Runner(), psql, FastGate(gd))
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse", res
     assert "KAEDE_MAALPERSON_IKKE_AFDOED" in res["fejl"] and "202" in res["fejl"]
@@ -1616,7 +1793,7 @@ def test_maalpersonen_kontrolleres_igen_foer_en_frossen_godkendelse_skrives(tmp_
     m.pakke([m.kort_afg(noegle, sha, "kort_samme:101")])
     assert m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] == "venter_paa_autorisation"
     runner = Runner()
-    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [101]}}), FastGate(gd))
+    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [101], "skjulte": []}}), FastGate(gd))
     assert res["fejl"].startswith("KAEDE_MAALPERSON_IKKE_AFDOED") and runner.anvendte() == []
 
 
@@ -1993,6 +2170,54 @@ def test_et_svar_om_en_aegtefaelle_uden_for_tillaegget_stopper(tmp_path, med_til
         assert res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_SVAR_UKENDT_NOEGLE"), res
 
 
+@pytest.mark.parametrize("noegle, valg", [(kg.persona_noegle("rygrad:r-1#rel"), "ny_person"), ({"persona_key": "rygrad:r-1#rel", **DOED_P}, "afdoed"),
+                                          (None, "familie")])
+def test_en_toer_koersel_kender_ikke_aegtefaellerne_foer_relationspersonaerne_er_skrevet(tmp_path, med_tillaeg, noegle, valg):
+    """Målekørslen 23/12: hovedgodkendelsen er anvendt, relationspersonaerne ikke. Svarene om ægtefællerne har endnu ingen modpart, og det er ingen fejl i dem."""
+    m, runner = Miljoe(tmp_path), Runner()
+    m.pakke([_vielse_afg(m, valg) if noegle is None else m.kort_afg(noegle, H("5"), valg)])
+    if noegle is None:
+        m.godkendelse_input = m.inp("gi.json", {"disposition": rc.dispositioner_fra_afgoerelser(read(m.afg), KP, None), "par": [], "navnepar": []})
+    tom_b = lambda e, led, t: {**Gate()(e, led, t), **({"klynger": [], "registrering": []} if led == "B" else {})}  # noqa: E731
+    psql = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(), "aegtefaeller": []}})
+    res = m.koer("dry-run", runner, psql, tom_b)
+    assert res["status"] == "faerdig", res
+    t = next(p for p in res["trin"] if p["navn"] == "tillaeg")
+    assert t["status"] == "trin_tomt" and t["svar_ikke_kontrolleret"] == 1   # vist, ikke overset
+    # når de tidligere trin er skrevet, stopper det samme svar, også i en tør kørsel
+    assert _til_tillaeg(m, runner, psql, tom_b)["status"] == "stoppet"
+    res = m.koer("dry-run", runner, psql, tom_b)
+    assert res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_SVAR_MODSIGES" if noegle is None else "KAEDE_SVAR_UKENDT_NOEGLE"), res
+
+
+@pytest.mark.parametrize("aar", [1700, 1950])
+def test_to_aegtefaeller_i_samme_klausul_vises_paa_kortene_og_i_rapporten(tmp_path, med_tillaeg, aar):
+    """Målekørslen 23/12: bogen nævnte to mulige ægtefæller i én klausul, og et ja til begge gav to ægteskaber. Om det er »eller«, kan teksten ikke
+    afgøre sikkert, så kæden viser altid, at klausulen deles."""
+    ens = [aegtefaelle(p, aar=(aar,), klausul="opdigtet, gift med A eller B", vielse=v) for p, v in (("rygrad:p-9#rel", VIELSE), ("rygrad:p-9#rel2", VIELSE[:-1] + "0"))]
+    alene = aegtefaelle("rygrad:p-9#rel3", aar=(aar,), klausul="en anden klausul", vielse=VIELSE[:-1] + "1")
+    alle = [a["persona_key"] for a in (*ens, alene)]
+    gb = {**gate_dict("B"), "klynger": [_klynge([p], "kort", klynge_id=H(str(i + 4))) for i, p in enumerate(alle)]}
+    gate = lambda e, led, t: gb if led == "B" else Gate()(e, led, t)  # noqa: E731
+    m, runner = Miljoe(tmp_path), Runner()
+    ubesvaret = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(*ens, alene)}})
+    res = _til_tillaeg(m, runner, ubesvaret, gate)   # identitetskortene i led B viser det også
+    assert res["stoppet_ved"] == "klynge-b" and res["status"] == "venter_paa_identitet", res
+    assert {k["persona_key"]: k.get("deler_klausul_med") for k in res["aabne_kort"]} == {alle[0]: [alle[1]], alle[1]: [alle[0]], alle[2]: None}
+    m.pakke([m.kort_afg(kg.persona_noegle(k["medlemmer"][0]), kg.persona_input_sha256(gb, k), "ny_person") for k in gb["klynger"]])
+    psql = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(*ens, alene)}})
+    res = _til_tillaeg(m, runner, psql, gate)
+    if aar == 1700:   # dødsreglen er opfyldt: intet kort, men rapporten viser det, også fra det frosne tillæg
+        for _ in range(2):
+            assert res["status"] == "venter_paa_autorisation" and res["trin"][-1]["delte_klausuler"] == [alle[:2]], res
+            res = _til_tillaeg(m, runner, psql, gate)
+    else:
+        assert res["status"] == "venter_paa_doedsgrundlag", res
+        assert {k["noegle"]["persona_key"]: k.get("deler_klausul_med") for k in res["aabne_kort"]} == {alle[0]: [alle[1]], alle[1]: [alle[0]], alle[2]: None}
+        fil = read(tmp_path / res["aabne_kort"][0]["fil"])
+        assert [k.get("deler_klausul_med") for k in fil] == [[alle[1]], [alle[0]], None] and "gift med" not in json.dumps(res)
+
+
 def test_tillaegget_kraever_den_anvendte_hovedgodkendelse(tmp_path, med_tillaeg):
     for base in (None, {"afgoerelse_sha256": H("9"), "s3_pakke_sha256": H("7")}):
         mappe = tmp_path / ("a" if base is None else "b")
@@ -2212,3 +2437,251 @@ def test_psql_giver_sqlstate(monkeypatch):
     monkeypatch.setattr(rc.subprocess, "run", lambda argv, **kw: kald.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
     rc.standard_psql(Path("x.sql"), {})
     assert "VERBOSITY=verbose" in kald[0]
+
+
+# --- klik-arkets review, fund 1: forbindelser til en person, der findes i forvejen ---------------------------------------------------
+
+def _ident(persona, grundlag="ny_person", **ekstra):
+    v = {"grundlag": grundlag, **({"klynge": H("e"), "oprettelsespost": ekstra.pop("post")} if "post" in ekstra else {})}
+    return {"art": "identitet", "noegle": persona, "vaerdi": v, **ekstra}
+
+
+def _par(barn, foraelder, klausul=40, **ref):
+    return {"art": "foraeldre_par", "noegle": f"{barn}:{foraelder}", "vaerdi": {"input_sha256": H("a"), "konfidens": "sikker", "kuld": None, "klausuler": [
+        {"occurrence_key": "occ-1", "char_from": klausul, "char_to": klausul + 10, "ref": {"count": 1, "sex": None, **ref}}]}}
+
+
+def _dg_poster(*poster):
+    return [{"noegle": {"record_key": rk, "klasse": "person_from_persona"}, "grundlag": {"persona_key": f"r:{rk}"}} for rk in poster]
+
+
+def _mangler(barn, foraelder, *findes):
+    return {"art": "foraelder_mangler", "barn": barn, "foraelder": foraelder, "findes": list(findes)}
+
+
+@pytest.mark.parametrize("raekker, opgaver", [
+    ([_ident("r:f"), _ident("r:b"), _ident("r:c")], []),
+    # forælderen findes i forvejen: begge børn mister leddet
+    ([_ident("r:f", "kort_samme", person_id=7), _ident("r:b"), _ident("r:c")], [_mangler("b", "f", "f"), _mangler("c", "f", "f")]),
+    # kun det ene barn findes i forvejen: søskende er ikke berørt
+    ([_ident("r:f"), _ident("r:b", "kort_samme", person_id=7), _ident("r:c")], [_mangler("b", "f", "b")]),
+    ([_ident("r:f", "kort_samme", person_id=7), _ident("r:b", "kort_samme", person_id=8), _ident("r:c")], [_mangler("b", "f", "b", "f"), _mangler("c", "f", "f")]),
+    # en udtaget part giver ingen opgave: den har ingen side
+    ([_ident("r:f"), _ident("r:c")], []),
+    ([_ident("r:b", "kort_samme", person_id=7), _ident("r:c")], []),
+    # b og c er samme person, oprettet af c: c's eget led bærer forælderen
+    ([_ident("r:f"), _ident("r:b", "klynge", post="r:c"), _ident("r:c", "klynge", post="r:c")], []),
+    # ... og findes forælderen i forvejen, er det ét led, ikke to
+    ([_ident("r:f", "kort_samme", person_id=7), _ident("r:b", "klynge", post="r:c"), _ident("r:c", "klynge", post="r:c")], [_mangler("c", "f", "f")]),
+])
+def test_familie_udfald(raekker, opgaver):
+    ud = rc.familie_udfald([*raekker, _par("b", "f"), _par("c", "f")], _dg_poster("b", "c", "f"))
+    assert ud == {"opgaver": opgaver, "uens_klausuler": []}
+
+
+def test_familie_udfald_klyngemedlem_uden_oprettelsespostens_par():
+    """b er samme person som d, oprettet af d; kun b's post nævner forælderen, og serveren tager kun et barn fra dets egen post."""
+    raekker = [_ident("r:f"), _ident("r:b", "klynge", post="r:d"), _ident("r:d", "klynge", post="r:d"), _par("b", "f")]
+    assert rc.familie_udfald(raekker, _dg_poster("b", "d", "f"))["opgaver"] == [_mangler("b", "f")]
+
+
+def test_familie_udfald_uens_klausuler_forudses():
+    """Byggerens stop `flere_klausuler` (B37o) kom først i S8. Klausulen er det første barns, også når det er taget ud (som udvaelg_familie.sql)."""
+    dg, f, b, c = _dg_poster("b", "c", "f"), _ident("r:f"), _ident("r:b"), _ident("r:c")
+    uens = [_par("b", "f"), _par("c", "f", klausul=80)]
+    assert rc.familie_udfald([f, b, c, *uens], dg)["uens_klausuler"] == ["f"]
+    assert rc.familie_udfald([f, c, *uens], dg)["uens_klausuler"] == ["f"]
+    assert rc.familie_udfald([f, b, *uens], dg)["uens_klausuler"] == []
+    assert rc.familie_udfald([f, b, c, _par("b", "f"), _par("c", "f", count=2)], dg)["uens_klausuler"] == ["f"]
+    assert rc.familie_udfald([_ident("r:f", "kort_samme", person_id=7), b, c, *uens], dg)["uens_klausuler"] == []   # familien skrives slet ikke
+
+
+@pytest.mark.parametrize("raekker, par, ventet", [
+    # barnet og forælderen er samme person: i samme gruppe, eller bundet til den samme person i databasen
+    ([_ident("r:f", "klynge", post="r:b"), _ident("r:b", "klynge", post="r:b")], [_par("b", "f")], {"samme_person": [["b", "f"]], "to_foraeldre": []}),
+    ([_ident("r:f", "kort_samme", person_id=7), _ident("r:b", "kort_samme", person_id=7)], [_par("b", "f")], {"samme_person": [["b", "f"]], "to_foraeldre": []}),
+    # barnet ville blive skrevet i to familier: to forældre med hver sin post, også når de to er samme person
+    ([_ident("r:f"), _ident("r:g"), _ident("r:b")], [_par("b", "f"), _par("b", "g")], {"samme_person": [], "to_foraeldre": [["b", "f", "g"]]}),
+    ([_ident("r:f", "klynge", post="r:g"), _ident("r:g", "klynge", post="r:g"), _ident("r:b")], [_par("b", "f"), _par("b", "g")],
+     {"samme_person": [], "to_foraeldre": [["b", "f", "g"]]}),
+    # kun det ene led bliver skrevet: den anden forælder findes i forvejen eller er taget ud
+    ([_ident("r:f"), _ident("r:g", "kort_samme", person_id=7), _ident("r:b")], [_par("b", "f"), _par("b", "g")], {"samme_person": [], "to_foraeldre": []}),
+    ([_ident("r:f"), _ident("r:b")], [_par("b", "f"), _par("b", "g")], {"samme_person": [], "to_foraeldre": []}),
+])
+def test_familiens_umulige_svar(raekker, par, ventet):
+    """Serveren afviser begge dele med FAMILY_CREATE_BARN_KONFLIKT, men først i S8, når hovedgodkendelsen er låst."""
+    assert rc.familie_fejl(rc.familie_led([*raekker, *par], _dg_poster("b", "f", "g"))) == ventet
+
+
+def test_barn_med_to_foraeldre_stopper_foer_godkendelsen_fryses(tmp_path):
+    m, gate, psql = _findes_miljoe(tmp_path, _par("h-1", "b/1"), _par("h-1", "c/1", klausul=80))
+    m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gate.gd, gate.gd["klynger"][0]), "ny_person")])
+    dg = json.loads(json.dumps(psql().over["udvaelg_godkendelse.sql"]))
+    dg["doedsgrundlag"].append({"noegle": {"record_key": "c/1", "klasse": "person_from_persona"},
+                                "grundlag": bim.doedsgrundlag("rygrad:p-3", [1700], False, KP["doedsgraense"]), "tekster": []})
+    dg["stamtavle_personas"].append("rygrad:p-3")
+    gate.gd["klynger"].append(_klynge(["rygrad:p-3"], "ny_person", klynge_id=H("4")))
+    res = m.koer("apply", Runner(), psql(**{"udvaelg_godkendelse.sql": dg}), gate)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_FAMILIE_TO_FORAELDRE") and "h-1" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+
+
+@pytest.mark.parametrize("person_id", [101, 303])
+def test_aegtefaelle_som_er_hovedpersonens_barn_stopper_foer_tillaegget_fryses(tmp_path, med_tillaeg, person_id):
+    """h-1 er barn af b/1, og ægtefællen til b/1 er besvaret »samme person« som h-1's person: FAMILY_CREATE_BARN_KONFLIKT eller FAMILY_MARRIAGE_AFVIGER i S8."""
+    m, gate, psql = _findes_miljoe(tmp_path, _par("h-1", "b/1"))
+    a = tillaeg_data()["aegtefaeller"][0]
+    a = {**a, "vielser": [{**v, "hovedperson": "rygrad:p-2"} for v in a["vielser"]]}
+    b = gate_dict("B", (a["persona_key"],), "kort", [(101, 0.6), (303, 0.6)])
+    m.pakke([*read(m.afg)["afgoerelser"], m.kort_afg(kg.persona_noegle(a["persona_key"]), kg.persona_input_sha256(b, b["klynger"][0]), f"kort_samme:{person_id}")])
+    ps = psql(**{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(a, hovedposter={
+        "rygrad:p-1": {"grundlag": "kort_samme", "person_id": 101}, "rygrad:p-2": {"grundlag": "ny_person"}})}})
+    res = m.koer_alle(Runner(), ps, lambda eksport, led, t: b if led == "B" else gate.gd)
+    if person_id == 303:
+        assert res["status"] == "faerdig", res
+        return
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_FAMILIE_SAMME_PERSON") and "h-1" in res["fejl"], res
+    assert not list(_frossen(tmp_path).glob("*-tillaeg.json"))
+
+
+def test_aegteskab_opgaver_for_en_hovedperson_der_findes_i_forvejen():
+    v = lambda n, h: {"noegle": n, "hovedperson": h, "klausul": "opdigtet"}  # noqa: E731
+    data = {"hovedposter": {"r:f": {"grundlag": "kort_samme", "person_id": 7}, "r:b": {"grundlag": "ny_person"}},
+            "aegtefaeller": [{"persona_key": "f#1", "vielser": [v("n1", "r:f")]}, {"persona_key": "f#2", "vielser": [v("n2", "r:f")]},
+                             {"persona_key": "b#1", "vielser": [v("n3", "r:b")]}]}
+    assert rc.aegteskab_opgaver(data, _dg_poster("b", "f")) == [{"art": "aegteskab_mangler", "post": "f", "antal": 2}]
+
+
+def _findes_miljoe(tmp_path, *par):
+    """Gate A med h-1 (rygrad:p-1), der kan være prod-person 101, og b/1 (rygrad:p-2), der er barnet i parret b/1:h-1."""
+    gd = gate_dict("A", ("rygrad:p-1",), "kort", [(101, 0.6)])
+    gd["klynger"].append(_klynge(["rygrad:p-2"], "ny_person", klynge_id=H("3")))
+    m = Miljoe(tmp_path)
+    sha = kg.persona_input_sha256(gd, gd["klynger"][0])
+    m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), sha, "kort_samme:101")])
+    m.godkendelse_input = m.inp("g-par.json", {"disposition": [], "par": list(par) or [_par("b/1", "h-1")], "navnepar": []})
+    dg = [{"noegle": {"record_key": rk, "klasse": "person_from_persona"}, "grundlag": bim.doedsgrundlag(pk, [1700], False, KP["doedsgraense"]), "tekster": []}
+          for rk, pk in (("h-1", "rygrad:p-1"), ("b/1", "rygrad:p-2"))]
+    base = {"import_id": IMPORT_ID, "koersel": 1, "kort": []}
+    psql = lambda **o: Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": dg, "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},  # noqa: E731
+                                          "s3_manifester": [], "stamtavle_personas": ["rygrad:p-1", "rygrad:p-2"], "huller": [], "findes": [], "noegler": noegler(poster=["h-1", "b/1", "rygrad:p-9"])},
+                                          "udvaelg_tillaeg.sql": {**base, **tillaeg_data(hovedposter={"rygrad:p-1": {"grundlag": "kort_samme", "person_id": 101}})}, **o})
+    return m, FastGate(gd), psql
+
+
+def test_samme_person_paa_foraelderen_giver_opgaver_foer_frysningen_og_en_faerdig_import(tmp_path, med_tillaeg):
+    """Klik-arkets review, fund 1: før stoppede S8 med MANIFEST_ELEMENT_KORT (prod_person), efter at godkendelsen var låst."""
+    m, gate, psql = _findes_miljoe(tmp_path)
+    led = {"art": "foraelder_mangler", "barn": "b/1", "foraelder": "h-1", "findes": ["h-1"]}
+    res = m.koer("apply", Runner(), psql(), gate)
+    assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "godkendelse" and res["opgaver"] == [led], res
+    # ægtefællen i tillægget kan ikke oprettes hos en person, der findes i forvejen: hun tages ud, og ægteskabet bliver en opgave
+    a = tillaeg_data()["aegtefaeller"][0]
+    b = gate_dict("B", (a["persona_key"],))
+    m.pakke([*read(m.afg)["afgoerelser"], m.kort_afg(kg.persona_noegle(a["persona_key"]), kg.persona_input_sha256(b, b["klynger"][0]), kg.OPRET_IKKE)])
+    ps = psql(**{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data({**a, "hovedperson_egen": False},
+                                                                                                         hovedposter={"rygrad:p-1": {"grundlag": "kort_samme", "person_id": 101}})}})
+    n = Miljoe(tmp_path / "ny")
+    n.afg, n.sha, n.godkendelse_input = m.afg, m.sha, m.godkendelse_input
+    res = n.koer_alle(Runner(), ps, gate)
+    opgaver = [led, {"art": "aegteskab_mangler", "post": "h-1", "antal": 1}]
+    assert res["status"] == "faerdig" and res["opgaver"] == opgaver, res
+    ps.status = "skrevet"   # en genkørsel af den skrevne import viser dem stadig, læst af de frosne filer
+    igen = n.koer("apply", Runner(), ps, gate)
+    assert igen["allerede_skrevet"] is True and igen["opgaver"] == opgaver
+
+
+def test_foraelder_i_en_gruppe_beholder_sine_boern():
+    """udvaelg_familie.sql's `foraelder_egen` er sand for enhver post, hvis person importen har oprettet, også et gruppemedlem, der ikke er oprettelsesposten:
+    børnene skrives, så de må ikke stå som opgave. Kun barnets egen post kræves (FAMILY_CREATE_BARN_PERSONA)."""
+    dg = [{"noegle": {"record_key": x, "klasse": "person_from_persona"}, "grundlag": {"persona_key": "rygrad:" + x}} for x in ("f1", "f2", "b1", "b2")]
+    k = {"occurrence_key": "o", "char_from": 0, "char_to": 5, "ref": {"sex": "mand"}}
+    klynge = {"grundlag": "klynge", "klynge": "k" * 64, "oprettelsespost": "rygrad:f1"}
+    raekker = [{"art": "identitet", "noegle": "rygrad:f1", "vaerdi": klynge}, {"art": "identitet", "noegle": "rygrad:f2", "vaerdi": klynge},
+               {"art": "identitet", "noegle": "rygrad:b1", "vaerdi": {"grundlag": "ny_person"}}, {"art": "identitet", "noegle": "rygrad:b2", "vaerdi": {"grundlag": "ny_person"}},
+               *({"art": "foraeldre_par", "noegle": n, "vaerdi": {"klausuler": [k]}} for n in ("b1:f2", "f2:b2"))]
+    assert rc.familie_udfald(raekker, dg) == {"opgaver": [{"art": "foraelder_mangler", "barn": "f2", "foraelder": "b2", "findes": []}], "uens_klausuler": []}
+
+
+@pytest.mark.parametrize("svar, stopper", [("ny_person", True), ("kort_samme:101", False)])
+def test_post_der_har_en_person_i_forvejen_stopper_foer_godkendelsen_fryses(tmp_path, svar, stopper):
+    """S5 opretter ingen person for en post, der har en i forvejen (PERSON_FROM_PERSONA_PERSON_FINDES); da var godkendelsen låst."""
+    m, gate, psql = _findes_miljoe(tmp_path)
+    m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gate.gd, gate.gd["klynger"][0]), svar)])
+    data = {**psql().over["udvaelg_godkendelse.sql"], "findes": ["h-1"]}
+    res = m.koer("apply", Runner(), psql(**{"udvaelg_godkendelse.sql": data}), gate)
+    if not stopper:
+        assert res["status"] == "venter_paa_autorisation", res
+        return
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_POST_HAR_PERSON") and "h-1" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+
+
+def test_uens_boerneklausuler_stopper_foer_godkendelsen_fryses(tmp_path):
+    m, gate, psql = _findes_miljoe(tmp_path, _par("h-1", "b/1"), _par("c/1", "b/1", klausul=80))
+    m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gate.gd, gate.gd["klynger"][0]), "ny_person")])
+    dg = json.loads(json.dumps(psql().over["udvaelg_godkendelse.sql"]))
+    dg["doedsgrundlag"].append({"noegle": {"record_key": "c/1", "klasse": "person_from_persona"},
+                                "grundlag": bim.doedsgrundlag("rygrad:p-3", [1700], False, KP["doedsgraense"]), "tekster": []})
+    dg["stamtavle_personas"].append("rygrad:p-3")
+    gate.gd["klynger"].append(_klynge(["rygrad:p-3"], "ny_person", klynge_id=H("4")))
+    res = m.koer("apply", Runner(), psql(**{"udvaelg_godkendelse.sql": dg}), gate)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_FAMILIE_UENS_KLAUSULER") and "b/1" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+
+
+@pytest.mark.parametrize("grund", ["fremmed", "ukendt", "flertydig", "tekst", None])
+def test_en_boerneklausul_s8_ikke_kan_bruge_stopper_foer_godkendelsen_fryses(tmp_path, grund):
+    """FAMILY_CREATE_KLAUSUL_*: serveren finder klausulen med samme regel; den findes før låsen, så svarene stadig kan ændres."""
+    m, gate, psql = _findes_miljoe(tmp_path, _par("h-1", "b/1"))
+    m.pakke([m.kort_afg(kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gate.gd, gate.gd["klynger"][0]), "ny_person")])
+    p = psql(**{"boerneklausul_kontrol.sql": {"fejl": [{"record_key": "b/1", "grund": grund}] if grund else []}})
+    res = m.koer("apply", Runner(), p, gate)
+    spurgt = [json.loads(v["klausuler"]) for n, v in p.kald if n == "boerneklausul_kontrol.sql"]
+    assert spurgt[0] == [{"record_key": "b/1", "persona_key": "rygrad:p-2", **{f: v for f, v in _par("h-1", "b/1")["vaerdi"]["klausuler"][0].items() if f != "ref"}}]
+    if grund is None:
+        assert res["status"] == "venter_paa_autorisation", res
+        return
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_FAMILIE_KLAUSUL") and f"b/1 ({grund})" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+
+
+def test_boerneklausuler_er_kun_dem_s8_skriver():
+    b, c, f = _ident("r:b"), _ident("r:c"), _ident("r:f")
+    dg = _dg_poster("b", "c", "f")
+    ud = rc.boerneklausuler([f, b, c, _par("c", "f", klausul=80), _par("b", "f")], dg)
+    assert [(x["record_key"], x["char_from"]) for x in ud] == [("f", _par("b", "f")["vaerdi"]["klausuler"][0]["char_from"])]   # det første barns, som S8's
+    assert rc.boerneklausuler([_ident("r:f", "kort_samme", person_id=7), b, _par("b", "f")], dg) == []
+
+
+def test_samme_person_som_en_skjult_person_stopper_foer_tillaegget_fryses(tmp_path, med_tillaeg):
+    """Klik-arkets review, fund 2: importen må ikke gifte sig ind i en person, der er skjult for læserne; det stopper, før tillægget låses."""
+    a = tillaeg_data()["aegtefaeller"][0]
+    b = gate_dict("B", (a["persona_key"],), "kort", [(303, 0.6)])
+    m = Miljoe(tmp_path)
+    m.pakke([m.kort_afg(kg.persona_noegle(a["persona_key"]), kg.persona_input_sha256(b, b["klynger"][0]), "kort_samme:303")])
+    gate = lambda eksport, led, t: b if led == "B" else gate_dict("A")  # noqa: E731
+    runner, skjult = Runner(), {rc.MAALPERSON_KONTROL: {"ikke_afdoede": [], "skjulte": [303]}}
+    res = m.koer_alle(runner, Psql(IMPORT_ID, **skjult), gate)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "tillaeg" and res["fejl"].startswith("KAEDE_MAALPERSON_SKJULT") and "303" in res["fejl"], res
+    assert not list(_frossen(tmp_path).glob("*-tillaeg.json"))
+    assert m.koer_alle(runner, Psql(IMPORT_ID), gate)["status"] == "faerdig"   # personen er gjort synlig i Redaktionen
+
+
+def test_samme_person_som_en_skjult_person_stopper_foer_hovedgodkendelsen_fryses(tmp_path):
+    """Vendt 23/12: serveren kræver person_offentlig af enhver målperson, også en hovedposts. Kæden siger det selv, med personens nummer og en vej videre."""
+    gd, noegle, sha = _kort_gate(101, 202)
+    m = Miljoe(tmp_path)
+    m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")])
+    runner = Runner()
+    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [], "skjulte": [202]}}), FastGate(gd))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_MAALPERSON_SKJULT") and "202" in res["fejl"], res
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists() and not runner.kald
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] == "venter_paa_autorisation"   # personen er gjort synlig
+
+
+@pytest.mark.parametrize("fil,kald", [("rygrad_daekning.sql", "red_import_daekning("), ("rygrad_skrevet.sql", "red_import_skrevet(")])
+def test_daekningen_beregnes_uden_indlejrede_loekker(fil, kald):
+    """Øvelsen på en kopi af prod: med planlæggerens egen plan tog dækningen 27-95 s af prods 120 s. Indstillingen skal stå i transaktionen, før kaldet."""
+    sql = "\n".join(l for l in (rc.HER / fil).read_text(encoding="utf-8").splitlines() if not l.startswith("--"))
+    assert sql.index("BEGIN") < sql.index("SET LOCAL enable_nestloop = off;") < sql.index("FROM public." + kald if "daekning(" in kald else "SELECT public." + kald)

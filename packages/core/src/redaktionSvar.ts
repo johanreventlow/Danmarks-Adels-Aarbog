@@ -9,10 +9,11 @@ import type { LivsRaekke, Mistet } from './leveaar';
 import type { PublicPersonFactRow } from './personFacts';
 
 export type BedreMaal =
-  | { slags: 'ret'; personId: string; factId: string; assertionId: string; udgave: Udgave | null }
+  // erstatEgen: den valgte påstand er redaktørens egen, så det nye svar afløser den
+  | { slags: 'ret'; personId: string; factId: string; assertionId: string; udgave: Udgave | null; erstatEgen?: true }
   | { slags: 'opret'; personId: string; faktatype: string }
   | { slags: 'vaelg'; maal: Rettemaal[] } // flere mulige mål: redaktøren vælger og kalder igen med valgtFactId
-  | { slags: 'lukket'; grund: 'egen' | 'omstridt' | 'uden-valg' | 'findes-paa-nyeste' };
+  | { slags: 'lukket'; grund: 'omstridt' | 'uden-valg' | 'findes-paa-nyeste' };
 
 // `alt` = alle personens linjer og rækker: en fødsel eller død, den nyeste række allerede har, må aldrig oprettes igen.
 export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string,
@@ -41,9 +42,8 @@ export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string,
   if (kandidater.length !== 1) return { slags: 'vaelg', maal: kandidater };
   const [m] = kandidater;
   if (m.spaerret) return { slags: 'lukket', grund: m.spaerret };
-  if (m.egen) return { slags: 'lukket', grund: 'egen' };
   if (m.valgtAssertionId == null) return { slags: 'lukket', grund: 'uden-valg' };
-  return { slags: 'ret', personId: m.personId, factId: m.factId, assertionId: m.valgtAssertionId, udgave: m.udgave };
+  return { slags: 'ret', personId: m.personId, factId: m.factId, assertionId: m.valgtAssertionId, udgave: m.udgave, ...(m.egen ? { erstatEgen: true as const } : {}) };
 }
 
 export type LaeserVirkning = 'navn' | 'titel' | 'leveaar' | 'leveaar-maaske' | 'side' | 'side-og-leveaar' | 'ikke-endnu';

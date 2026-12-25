@@ -30,7 +30,7 @@ RAMME = {"import_id", "koersel", "kort"}
 FORM_NOEGLER = {"elementer": {"elementer"}, "manifest": {"manifest"},
                 "tillaeg": {"base", "hovedposter", "aegtefaeller", "udeladt"},
                 "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester", "stamtavle_personas",
-                                "huller", "noegler"}}
+                                "huller", "findes", "noegler"}}
 #: Nøgler ud over rammen, som kun hører til en klasse i elementformen.
 #: `udeladt` (person_from_persona, V4): antallet af poster uden gyldig placering eller dødsgrundlag, som udvælgeren ikke tager med (kun et antal).
 KLASSE_NOEGLER = {"fact_create": {"personer"}, "koen_rule": {"antal_kilder"}, "person_from_persona": {"udeladt"}}
@@ -158,7 +158,7 @@ def valider_udvaelg(klasse: "str | tuple[str, ...]", data: Any, *, form: str = "
     elif form == "tillaeg":
         _tillaeg(data)
     else:
-        _krav(all(isinstance(data[f], list) for f in ("doedsgrundlag", "slaegt", "disposition", "par", "s3_manifester", "stamtavle_personas", "huller"))
+        _krav(all(isinstance(data[f], list) for f in ("doedsgrundlag", "slaegt", "disposition", "par", "s3_manifester", "stamtavle_personas", "huller", "findes"))
               and isinstance(data["oprettelsesposter"], dict), "godkendelsens inputlister er ugyldige")
         # Fejlen nævner kun pladsen: teksten er bogens ordrette passage til hovedpostens dødskort.
         for i, d in enumerate(data["doedsgrundlag"]):
@@ -180,7 +180,7 @@ def valider_udvaelg(klasse: "str | tuple[str, ...]", data: Any, *, form: str = "
         # SQL giver S3-batchene som {batch_id, manifest_text_sha256} (teksten har serveren kun som sha); driveren parrer dem med filer.
         _krav(all(isinstance(b, dict) and set(b) == {"batch_id", "manifest_text_sha256"} and bim._uuid(b["batch_id"])
                   and bim._hex(b["manifest_text_sha256"]) for b in data["s3_manifester"]), "s3_manifester er ugyldig")
-        _krav(all(_tekst(p) for p in data["stamtavle_personas"]), "stamtavle_personas er ugyldig")
+        _krav(all(_tekst(p) for p in (*data["stamtavle_personas"], *data["findes"])), "stamtavle_personas eller findes er ugyldig")
     return data["kort"]
 
 

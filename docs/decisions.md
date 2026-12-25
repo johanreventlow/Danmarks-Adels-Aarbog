@@ -2,6 +2,98 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: tre importer færdige, fast godkendelsesprøve og genkendelse på tværs af slægter, før en ny stamtavle begynder (2026-12-25)
+
+> Projektejeren spurgte, om modellen er stærk nok til at tage flere slægter selvstændigt, og bad om at få anbefalingen skrevet ind her og i roadmappet.
+
+- **Vurderingen:** næsten, men ikke endnu. Læsning, opdeling og udtræk kan køre stort set selvstændigt. Importen kan ikke: hver ny årbog har krævet nye
+  regler, og ingen stamtavle er kommet hele vejen gennem den nye kæde i prod.
+- **Rækkefølgen** står i [roadmappet](evidensbaseret-genimport/roadmap.md) (»Før en ny stamtavle begynder«): de tre igangværende importer, godkendelsesprøven,
+  genkendelsen på tværs af slægter og så én slægt mere fra DAA 1929 eller 1948 som gentagelsesprøve.
+- **Hvorfor en fast prøve:** de farligste fejl er stille. I lokale prøver af DAA 1929 gav navnereglen 23 ægtefæller et halvt navn, og dækningskontrollen godkendte
+  en kørsel, hvor alle ægtefæller manglede på grund af en fejl i et hjælpeprogram. Kun et facit lavet i hånden viste det. Begge er fundet før import.
+- **Hvorfor genkendelse på tværs:** slægterne giftede sig ind i hinanden. Problemet vokser med hver slægt og afgør, om »er vi i familie?« svarer rigtigt. Det er
+  ikke målt endnu, hvor mange der bliver oprettet to gange.
+- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 90 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (66 på grund af en
+  titel i navnet), og ægtefællen skal oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
+- **Fravalgt:** at begynde på flere slægter nu og rette modellen undervejs. Så skal samme fejl findes og rettes i flere bøger på én gang.
+- **Uændret:** 7b er det aktive mål, og tillægget til præsenslisterne (#883) er næste mål efter 7b's første import.
+
+## BESLUTTET: en præsensliste både opdaterer kendte personer og opretter nye; næste mål efter 7b's første import (#883, 2026-12-25)
+
+> Projektejeren 25/12: »ja, tillægget skal være næste mål«, og idealet er »en kombination af tillæg og import, sådan at allerede eksisterende personer bliver opdateret
+> med nye data for hver ny præsensliste, og at nytilkomne børn og ægtefæller oprettes«.
+
+- **Én liste, ét ark, én import.** Fravalgt: to importer pr. liste, først opdatering og så oprettelse. Det giver to ark og to fortrydelser for den samme side i bogen.
+- **Rækkefølge:** 7b's første import er stadig det aktive mål. Tillægget bygges oven på Bardenfleths databaseændringer, fordi begge rører de samme funktioner.
+- **Ikke afgjort endnu:** om bogens ordrette tekst om nulevende må gemmes, og de øvrige punkter i
+  [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 10. Hver databaseændring og hver import kræver sit eget ja.
+
+## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
+
+- **Filens indhold (version 3).** De bladtyper, der er slået til, er portrætter, »på denne dag« og samlede blade. Teksten til en biografi klippes derfor
+  til det, bladet viser, og datoer og hændelser begrænses til måneder omkring dagen (`web/src/data/forside/slank.ts`). Tændes en anden bladtype, slår
+  slankningen selv fra, og filen er hel igen. Et fastgjort blad vises, selv om typen er slukket: redaktionens skærm kan fastgøre portrætter og
+  historier, og begge virker som før. Andre slags kan kun fastgøres uden om skærmen og understøttes ikke af filen. Kortene vælges stadig i browseren; udvælgelse på serveren er fortsat fravalgt.
+- **Tidlige kald (`web/src/data/tidligeKald.ts`).** Appens spørgsmål er uændrede. Klienten bruger startfilens svar, når både adresse og login er præcis
+  det samme, højst én gang og højst 30 s gammelt. Databasens fejl gives videre, så en presset database ikke spørges ekstra. Ingen nye flader.
+  Slægtssidens indledning spørges dermed fra to filer, men `public.ts` er stadig læseren af `narrative`; en test låser de to til samme forespørgsel.
+  Listen over direkte narrativ-læsere er derfor uændret.
+- **Rækkefølgen er målt.** Sendes slægtens kald samtidig med appens fil, vises toppen 1 s senere på et langsomt net. De venter derfor på filen. Kun
+  slægtssidens indledning (få kB) sendes med det samme.
+- **Fravalgt efter måling:** at vente med at forhåndshente de andre siders filer (ingen forskel), og at give forsidens fil længere tid, når svaret er
+  begyndt (ingen forskel, når filen er slank).
+- **Målet på 2,5 s nås ikke på forsiden.** Et blad kræver appen, stilark og skrifter (ca. 300 kB), slægten (ca. 85 kB) og filen (141 kB). Alene de
+  tager ca. 2,6 s på 1,6 Mbit/s, før ventetid og regnetid er talt med. Overskriften står efter 1,8 s.
+
+## BESLUTTET: Claude må læse og udtrække de trykte præsenslister; Reventlow først (#883, #630, 2026-12-24)
+
+> Projektejeren 24/12: »Ja, claude må læse og udtrække de trykte præsenslister.« Afløser E2's spærring af rekonstruktionen (2026-11-20) for den
+> trykte tekst og afgør #423 punkt 2.
+
+- **Hvorfor:** listerne er trykt og ligger offentligt på nettet. De kan give nye oplysninger og kontrollere dem, vi har, for slægter, hvis stamtavle er gammel.
+- **Kun Claude**, også som subagenter. Teksten må ikke sendes til andre leverandører, heller ikke i reviews.
+- **Omfang nu:** Reventlow i DAA 1997-99 (PDF 374-378), 2000-02 (258-261), 2003-05 (310-313), 2006-08 (343-346), 2009-11 (341-345) og 2012-14
+  (358-362). Projektejeren valgte 2006-08 og 2012-14 »og flere udgaver«; de fire andre er de nyere lister, der ligger lokalt. De yderste sider rummer også
+  lidt af naboslægterne; det udtrækkes ikke.
+- **Andre slægter venter**, til databehandleraftale, region og lagring/træning er afklaret (#630 punkt 1). At bogen er offentlig, besvarer ikke de spørgsmål.
+- **Synligheden er uændret:** `person.levende` og RLS afgør stadig, hvem der ser nulevende. Tilladelsen gælder bogens tekst, ikke nulevendes rækker i prod.
+- **Børn med, bopæl ikke:** børn gøres klar til import, fordi stamtræet ellers mangler et led. Bopæl bliver kun i det lokale udtræk; den forældes hurtigt og
+  er mest følsom.
+- **Håndhævelse:** `MODEL_TILLADTE_SIDER` i `ocr_forbered.py` (sha256 + sideinterval, fail-closed). Spærringen af de gamle mapper `work_presens*/` i
+  `.claude/settings.json` er bevidst uændret; nye udtræk ligger i den gitignorerede `work_praesensliste_reventlow/`.
+- **Ikke ændret:** eligibility-politikkerne i `evidence_runner.py` og `export_model_eligibility_policy.R`. De styrer modelkørsler på poster i databasen, og
+  præsenslisterne er ikke registreret dér. En politik for dem hører til, når kæden skal køre på en præsensliste.
+- **Rammer:** ingen DDL eller import. Roadmappets aktive mål (7b) er uændret. Repoet er offentligt: ingen navne eller datoer fra listerne i repo, issues eller PR'er.
+
+## BESLUTTET: Ahlefeldt (DAA 1929) klargøres til import efter 7b og Bardenfleth (2026-12-24)
+
+> Projektejeren vil have Ahlefeldt bragt så langt mod import, som det er fagligt muligt. Intet af det er i prod.
+
+- **Planlagt rækkefølge:** 7b's første import, så Bardenfleths databaseudkast, så Ahlefeldt. Ahlefeldt genbruger begges vej og bygger kun nyt, hvor 1929
+  er anderledes.
+- **Flere sider må læses:** PDF-side 879-892 (»Henvisninger« og »Tilføjelser og Rettelser«) i samme fil, kun for det, der handler om Ahlefeldt. Samme
+  regler som for 499-722: kun Claude, ingen bogtekst i repoet. `MODEL_TILLADTE_SIDER` spærrer for andre sider; at kun Ahlefeldt læses på siderne, er
+  en arbejdsregel.
+- **Listerne gennemgås af Claude selv,** som ved Bardenfleth, med bogens tekst som grundlag. Hver afgørelse gemmes med sin grund, så den kan rettes.
+- **Forhåndsgodkendt, kun for Ahlefeldt i DAA 1929:**
+  - Merge af egne PR'er, der hverken ændrer databasen eller appen, når tests er grønne, og et uafhængigt review ikke har alvorlige fund.
+  - En backup og en lokal prøvekopi af prod, når 7b's og Bardenfleths databaseændringer er på plads. Kopien rummer nulevende; deres data læses ikke.
+    Egne kopier slettes bagefter, backupfilen gør ikke.
+  - Et nyt udtræk med Claude, hvis det nuværende ikke kan omsættes til importens form.
+- **Kræver stadig særskilt ja:** enhver ændring i prod, herunder DDL, profil og kilderække, og selve importen.
+
+## BESLUTTET: redaktørens egne oplysninger kan erstattes, og embeder kan rettes, uden at bogens påstande røres (#552 etape 2b, 2026-12-24)
+
+> Udmønter reglerne fra 22/12 (»redaktionen bygges om efter arbejdet«). Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
+> I prod siden 24/12, se §114 i [databasens historik](database-historik.md).
+
+- **Egen oplysning:** `red_edit_oplysning` med `p_erstat_egen` sletter redaktørens egen valgte påstand og lægger den nye i ét ændringssæt, som kan
+  fortrydes. Er den gamle mærket som en bogs egne ord (`citation.kvalitet = 'primær'`), bliver den stående, og formularen siger det på forhånd.
+- **Embede:** `red_ret_embede` lægger en ny påstand med kopi af kildehenvisningen og flytter konklusionen. Den gamle påstand bliver stående, så
+  redaktøren kan se »Før rettelsen stod der: …« ved »Ret«. Organisationen vises ikke dér: den står på relationen og ikke i påstanden.
+- Bogens påstande røres aldrig ad de to veje (invariant 1).
+
 ## BESLUTTET: Ahlefeldt-stamtavlen i DAA 1929 må læses af Claude og undersøges som mulig kommende slægt (2026-12-24)
 
 > En forundersøgelse efter samme metode som Bardenfleth (2026-12-02 og 2026-12-22). Ingen import og ingen databaseændring.

@@ -344,17 +344,17 @@ describe('embeder, godser, familie og bøgernes ord', () => {
     fireEvent.click(screen.getByRole('button', { name: 'DAA 2018-20' }));
     expect(sektion('Godser').queryByText(/forpagter/)).toBeNull();
   });
-  test('embeder_uden_ret: embeder og historiske begivenheder uden »Ret«, med link til den gamle visning', async () => {
+  test('embeder: embedet kan rettes, historiske begivenheder kan ikke; med link til den gamle visning', async () => {
     mocks.hentSamlet.mockResolvedValue(samlet([], { relationer: [
-      relation(900401, NY, { art: 'hverv', objektType: 'organisation', objektId: '900060', navn: 'Eksempelamt', rolle: 'amtmand', periode: '1730–47' }),
+      relation(900401, NY, { art: 'hverv', objektType: 'organisation', objektId: '900060', navn: 'Eksempelamt', rolle: 'amtmand', periode: '1730–47', valgtAssertionId: '900901' }),
       relation(900402, NY, { art: 'event', objektType: 'historical_event', objektId: '900070', navn: 'Begivenhed #900070', rolle: 'deltager' })] }));
     vis();
     await screen.findByText('amtmand · Eksempelamt');
     const s = sektion('Embeder');
     expect(s.getByText('Historisk begivenhed · deltager')).toBeTruthy();
     expect(s.queryByText(/900070/)).toBeNull();
-    expect(s.queryByRole('button')).toBeNull();
-    expect(s.getByRole('link', { name: 'Tilføj eller ret embeder i den gamle visning' }).getAttribute('href')).toBe(`/redaktion/person/${NY}`);
+    expect(s.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Ret amtmand · Eksempelamt, 1730–47', 'Tilføj et embede']);
+    expect(s.getByRole('link', { name: 'Se embederne i den gamle visning' }).getAttribute('href')).toBe(`/redaktion/person/${NY}`);
   });
   test('familien linker til de andres samlede sider og viser usikkerhed', async () => {
     const m = model({}, { unions: [{ id: 'f1', p1: '900003', p2: '900004', p2_name: null, year: null }],
