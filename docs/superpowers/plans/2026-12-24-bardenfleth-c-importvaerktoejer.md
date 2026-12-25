@@ -149,3 +149,5 @@ En vielse, der er parkeret på grund af navnet, får sin `aegteskab`-disposition
 relationsudtrækket (`navn_uklart`), ikke navnereglen på det tidspunkt: `principal_ok` er da falsk for alle vielser. I 1948 er det to.
 Efter prøveimporten ses en lokal liste igennem over alle, der regnes for døde alene på fødselsår eller `vielse_senest`, og børn uden den anden
 forælder, når personen står i to poster. Kendt rest: intet værn mod at erklære et barn og dets forælder som samme person; det kræver et forkert svar.
+Dækningskontrollen alene beviser ikke, at alt er med (decisions 2026-12-25). Resultatet holdes derfor op mod tal, der ikke kommer fra importen: opdelingens
+poster, floknumre og børnetal, `vielser_klassisk.py`s vielser og ægtefæller, og de to parkerede vielser. En forskel forklares, før importen kan foreslås til prod.
