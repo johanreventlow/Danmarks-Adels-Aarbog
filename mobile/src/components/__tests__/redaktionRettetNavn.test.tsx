@@ -5,10 +5,13 @@ import { Alert } from 'react-native';
 const mockLoad = jest.fn();
 const mockFamilie = jest.fn();
 let mockGemt: (result?: unknown) => unknown;
+let mockFokus: () => void;
+const mockEvidens = jest.fn();
+const mockSletPreview = jest.fn();
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '-1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
-  useFocusEffect: jest.fn(),
+  useFocusEffect: (f: () => void) => { mockFokus = f; },
 }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../redaktion/SkrivePreviewSheet', () => ({
@@ -25,17 +28,21 @@ jest.mock('../../data/redaktionRead', () => {
   const venter = () => new Promise(() => undefined);
   return {
     ...jest.requireActual('../../data/redaktionRead'),
-    fetchPersonEvidence: venter, fetchPersonRelationer: venter, fetchHaendelserForPerson: venter,
+    fetchPersonEvidence: (...a: unknown[]) => mockEvidens(...a), fetchPersonRelationer: venter, fetchHaendelserForPerson: venter,
     fetchStoriesForPerson: venter, fetchForaeldreUkendtMarkering: venter, fetchSammeSomLinks: venter,
     fetchForaeldreSlot: venter, fetchBarnFamilie: venter, fetchPersonMedia: venter, fetchPersonPrivat: venter,
     fetchPersonFamilie: (...a: unknown[]) => mockFamilie(...a),
     fetchNarrativeEditorState: () => Promise.resolve({ kind: 'editable', sourceId: 1, tekst: 'Gemt tekst', privat: false, side: '' }),
+    fetchKonflikter: () => Promise.resolve([{ personId: '-1', factId: 1, felt: 'navn' }]),
+    fetchSletPreview: (...a: unknown[]) => mockSletPreview(...a),
     fetchHistorik: () => Promise.resolve([]), fetchDoedeLinks: () => Promise.resolve([]),
   };
 });
 
 import PersonEditor from '../../app/redaktion/person/[id]';
 import HistorikSkaerm from '../../app/redaktion/historik/[id]';
+import Dashboard from '../../app/redaktion/(red-tabs)/index';
+import { SletBekraeftSheet } from '../redaktion/SletBekraeftSheet';
 import { useStore } from '../../store/useStore';
 
 const svar = (name: string) => ({
@@ -47,6 +54,7 @@ const navnIStoren = () => useStore.getState().redaktionModel?.byId['-1']?.name;
 
 beforeEach(async () => {
   jest.spyOn(Alert, 'alert').mockReset();
+  mockEvidens.mockReset().mockReturnValue(new Promise(() => undefined));
   mockFamilie.mockReset().mockResolvedValue({ somPartner: [], somBarn: [] });
   mockLoad.mockReset().mockResolvedValue(svar('Eksempel Gammel'));
   useStore.setState({ session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
@@ -94,4 +102,39 @@ test('en fortrydelse i historikken henter også navnet igen', async () => {
   mockLoad.mockResolvedValue(svar('Eksempel Fortrudt'));
   await act(async () => { await mockGemt(); });
   await waitFor(() => expect(navnIStoren()).toBe('Eksempel Fortrudt'));
+});
+
+test('trykkes der på et ark fra før hentningen landede, hentes »Familie« stadig med det nyeste navn', async () => {
+  render(<PersonEditor />);
+  await screen.findByText('Eksempel Gammel');
+  const gammeltArk = mockGemt;
+  mockLoad.mockResolvedValue(svar('Eksempel Ny'));
+  await act(async () => { await mockGemt(); });
+  await screen.findByText('Eksempel Ny');
+  mockLoad.mockReturnValue(new Promise(() => undefined));
+  await act(async () => { await gammeltArk(); });
+  expect(mockFamilie.mock.lastCall![1].byId['-1'].name).toBe('Eksempel Ny');
+});
+
+test('når skærmen får fokus igen, hentes oplysningerne også', async () => {
+  render(<PersonEditor />);
+  await screen.findByText('Eksempel Gammel');
+  act(() => mockFokus()); // første fokus ved åbningen
+  const foer = mockEvidens.mock.calls.length;
+  act(() => mockFokus());
+  expect(mockEvidens.mock.calls.length).toBe(foer + 1);
+});
+
+test('forsidens »Til gennemsyn« og sletteboksen viser redaktionens navn, ikke læsernes ældre', async () => {
+  const laeser = { persons: [], byId: { '-1': { id: '-1', name: 'Eksempel Gammel' } } } as never;
+  useStore.setState({ model: laeser });
+  mockLoad.mockResolvedValue(svar('Eksempel Ny'));
+  await useStore.getState().loadRedaktionModel(true);
+  const forside = render(<Dashboard />);
+  expect(await screen.findByText('Eksempel Ny')).toBeTruthy();
+  forside.unmount();
+  mockSletPreview.mockResolvedValue({ antalRelationer: 1, antalFacts: 0, antalNarrativer: 0, antalBindinger: 0, antalMedlemskaber: 0,
+    relationer: [{ rolle: 'partner', retning: 'ud', modpartId: -1 }], kanFortrydes: true, aarsag: null, sletningBlokeret: false });
+  render(<SletBekraeftSheet personId="-2" onClose={jest.fn()} onDeleted={jest.fn()} />);
+  expect(await screen.findByText(/Eksempel Ny/)).toBeTruthy();
 });

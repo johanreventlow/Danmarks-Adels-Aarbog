@@ -3,7 +3,7 @@
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
 
 Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person og efter en fortrydelse.
-Tekst, der ikke er gemt, bliver stående imens. Kan data ikke hentes, siger appen det og tilbyder »Prøv igen«.
+Det gælder også »Til gennemsyn« på forsiden og navnene i sletteboksen. Tekst, der ikke er gemt, bliver stående imens. Kan data ikke hentes, siger appen det og tilbyder »Prøv igen«.
 
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
 

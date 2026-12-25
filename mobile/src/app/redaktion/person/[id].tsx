@@ -132,7 +132,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const person = id && redaktionModel ? redaktionModel.byId[id] : null;
 
   // Kontakten »Privat« viser den værdi, databasen sidst svarede (R39-14): en lokal kopi blev stående, når redaktøren
-  // fortrød, og modellen hentes ikke igen efter et gem. Derfor hentes værdien også, når skærmen får fokus igen (fx efter
+  // fortrød, og modellen hentes først igen i baggrunden. Derfor hentes værdien også, når skærmen får fokus igen (fx efter
   // »Fortryd« i Historik); første fokus springes over, fordi useHentning selv henter ved åbning. Mens der hentes igen,
   // kan den gamle værdi være forkert, så da vises »Henter…« (useHentning beholder ellers de gamle data).
   const privatH = useHentning<boolean>(noegle, useCallback(() => fetchPersonPrivat(id!), [id]));
@@ -142,11 +142,14 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     setPrivatHentes((n) => n + 1);
     void genhentPrivatRaa().finally(() => setPrivatHentes((n) => n - 1));
   }, [genhentPrivatRaa]);
+  const genhentOplysninger = evH.genhent;
+  const genhentHaendelser = haendelserH.genhent;
   const harHaftFokus = useRef(false);
   useFocusEffect(useCallback(() => {
-    if (harHaftFokus.current) genhentPrivat();
+    // Oplysninger og hændelser kan også være ændret af »Fortryd«; ellers modsiger de det navn, overskriften viser.
+    if (harHaftFokus.current) { genhentPrivat(); void genhentOplysninger(); void genhentHaendelser(); }
     harHaftFokus.current = true;
-  }, [genhentPrivat]));
+  }, [genhentPrivat, genhentOplysninger, genhentHaendelser]));
 
   // Kan læserne ikke se personen, eller vides det ikke (heller ikke mens »Privat« hentes), ser de heller ikke oplysningerne.
   const skjult = privatHentes > 0 || privatH.data !== false || ev?.kanSes !== true;
@@ -167,7 +170,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     setMarkKilde(markering.kilde ?? '');
   }
 
-  const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, redaktionAux), [id, redaktionAux]));
+  // Navnene læses fra storen, når der hentes: gem-arket kan holde en ældre genhent-funktion, som ellers lagde gamle navne
+  // tilbage. Modellen er stadig afhængighed, så der hentes igen, når den skifter.
+  const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, useStore.getState().redaktionAux), [id, redaktionAux]));
   const relationer = relationerH.data ?? INGEN_RELATIONER;
   const [pickerType, setPickerType] = useState<'estate' | null>(null);
   const valgtEntitet = useRef<{ objektType: string; objektId: string; navn: string } | null>(null);
@@ -191,7 +196,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const ssKanter: SameAsEdge[] | null | 'fejl' = ssKanterH.status === 'fejl' ? 'fejl' : ssKanterH.data;
 
   // Familie (2C-2b): redigerbar partner+barn-sektion.
-  const familieH = useHentning<PersonFamilie>(noegle, useCallback(() => fetchPersonFamilie(id!, redaktionModel), [id, redaktionModel]));
+  const familieH = useHentning<PersonFamilie>(noegle, useCallback(() => fetchPersonFamilie(id!, useStore.getState().redaktionModel), [id, redaktionModel]));
   const familie = familieH.data ?? INGEN_FAMILIE;
 
   // Add-flow state for familie:
