@@ -84,7 +84,7 @@ type StoryDraft = {
   kilder: { sourceId: number; side: string }[];
   /** Gemmet fik intet svar: udkastet må ikke forsvinde, før det gemmes eller kasseres. */
   uafklaret?: boolean;
-  /** Teksten er gemt, men kilderne mangler stadig. */
+  /** Teksten er gemt, men den ændrede kildeliste er ikke. */
   kilderMangler?: boolean;
 };
 
@@ -993,7 +993,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             setStoryKilderEfterGem(null);
             if (Number.isFinite(storyId)) {
               // Historien findes nu: et nyt gem af udkastet skal rette den, ikke oprette en til.
-              setStoryEditor((d) => d && { ...d, storyId, uafklaret: false, kilderMangler: storyKilderEfterGem.length > 0 });
+              const liste = (kilder: StoryDraft['kilder']) => JSON.stringify(kilder.map((k) => [k.sourceId, k.side.trim()]));
+              const gemte = stories.find((s) => s.id === storyId)?.kilder ?? [];
+              const aendret = liste(storyKilderEfterGem) !== liste(gemte.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })));
+              setStoryEditor((d) => d && { ...d, storyId, uafklaret: false, kilderMangler: aendret });
               setPending({ art: 'setStoryKilder', subjektType: 'person', subjektId: id!, storyId,
                 kilder: storyKilderEfterGem.map((k) => ({ sourceId: k.sourceId,
                   ...(k.side.trim() ? { side: k.side.trim() } : {}) })) });
@@ -1067,7 +1070,9 @@ function StoryEditorSheet({ draft, sources, skjult, onChange, onClose, onGem }: 
                 Vi fik intet svar. Se efter på listen, om historien er der, før du gemmer igen. Er den der, så kontrollér kilderne.
               </Body>
             ) : draft.kilderMangler ? (
-              <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>Historien er gemt, kilderne mangler.</Body>
+              <Body size={12} color={Colors.danger} style={{ marginBottom: 8 }}>
+                Teksten er gemt, men kildelisten her er ikke gemt. Tryk »Gem historie« for at gemme den.
+              </Body>
             ) : null}
             <TextInput style={storySheetStyles.input} value={draft.titel} placeholder="Titel (valgfri)"
               placeholderTextColor={Colors.inkMuted} onChangeText={(titel) => onChange({ ...draft, titel })} />

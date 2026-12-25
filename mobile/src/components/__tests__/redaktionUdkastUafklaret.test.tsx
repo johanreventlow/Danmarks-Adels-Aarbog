@@ -43,6 +43,7 @@ import PersonEditor from '../../app/redaktion/person/[id]';
 import { useStore } from '../../store/useStore';
 
 const HISTORIE_BESKED = 'Vi fik intet svar. Se efter på listen, om historien er der, før du gemmer igen. Er den der, så kontrollér kilderne.';
+const KILDER_IKKE_GEMT = 'Teksten er gemt, men kildelisten her er ikke gemt. Tryk »Gem historie« for at gemme den.';
 const post = { klausul: 'Eksempel: en opdigtet historie', haendelseId: null, sourceId: 900001, side: '12',
   dato: { min: null, max: null, qualifier: null, raw: null } };
 
@@ -143,6 +144,31 @@ test('lykkes gemmet bagefter, og annulleres kildetrinnet, siger arket, at kun ki
   await tryk('Gem historie');
   await act(async () => { await mockArk.onApplied(900042); });
   await act(async () => { mockArk.onClose(); });
-  expect(screen.getByText('Historien er gemt, kilderne mangler.')).toBeTruthy();
+  expect(screen.getByText(KILDER_IKKE_GEMT)).toBeTruthy();
   expect(screen.queryByText(HISTORIE_BESKED)).toBeNull();
+});
+
+const historie = { id: 900007, titel: 'Eksempeltitel', tekst: 'Eksempeltekst', privat: false, status: 'kladde', haendelseId: null,
+  dato: { min: null, max: null, qualifier: null, raw: null }, kilder: [{ sourceId: 900001, side: '12' }] };
+
+async function retHistorie(foerGem: () => Promise<void>) {
+  mockStories.mockResolvedValue([historie]);
+  render(<PersonEditor />);
+  await screen.findByText('Eksempeltitel');
+  await tryk('Redigér');
+  await foerGem();
+  await tryk('Gem historie');
+  await act(async () => { await mockArk.onApplied(); });
+  await act(async () => { mockArk.onClose(); });
+}
+
+test('er alle kilder fjernet, og annulleres kildetrinnet, siger arket, at kildelisten ikke er gemt', async () => {
+  await retHistorie(() => tryk('Fjern kilde'));
+  expect(screen.getByText(KILDER_IKKE_GEMT)).toBeTruthy();
+});
+
+test('er kildelisten uændret, siger arket intet om den', async () => {
+  await retHistorie(async () => {});
+  expect(screen.getByDisplayValue('Eksempeltekst')).toBeTruthy();
+  expect(screen.queryByText(KILDER_IKKE_GEMT)).toBeNull();
 });

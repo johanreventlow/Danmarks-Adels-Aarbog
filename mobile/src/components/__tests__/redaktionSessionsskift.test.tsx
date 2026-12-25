@@ -17,7 +17,8 @@ jest.mock('expo-router', () => ({
   }),
 }));
 let mockTilfoej: () => void;
-let mockArk: { onUafklaret?: () => void; onClose: () => void };
+let mockArk: { change?: unknown; onUafklaret?: () => void; onClose: () => void };
+let mockDetalje: { onGemMetadata: (p: Record<string, unknown>) => void };
 let mockNyHistorie: (post: unknown) => void;
 const mockVaelger = jest.fn((_props: unknown) => null);
 jest.mock('../redaktion/EntitetPicker', () => ({ EntitetPicker: (p: unknown) => mockVaelger(p) }));
@@ -27,6 +28,15 @@ jest.mock('../redaktion/SkrivePreviewSheet', () => ({ SkrivePreviewSheet: (p: ty
 jest.mock('../redaktion/LoginSheet', () => ({ LoginSheet: () => null }));
 jest.mock('../redaktion/ForaeldrePaastandePanel', () => ({ ForaeldrePaastandePanel: () => null }));
 jest.mock('../redaktion/MaterialeSektion', () => ({ MaterialeSektion: () => null }));
+jest.mock('../../lib/media', () => ({ useMediaAndThumbUris: () => ({ uris: {}, thumbUris: {}, klar: true }) }));
+jest.mock('../redaktion/MediaDetaljeSheet', () => ({ MediaDetaljeSheet: (p: typeof mockDetalje) => { mockDetalje = p; return null; } }));
+// Ejersektionen holder sit udkast og sin ventende ændring i egen tilstand.
+jest.mock('../redaktion/EjereSektion', () => ({ EjereSektion: () => {
+  const { useState } = jest.requireActual('react') as typeof import('react');
+  const { TextInput } = jest.requireActual('react-native') as typeof import('react-native');
+  const [tekst, setTekst] = useState('');
+  return <TextInput accessibilityLabel="Ejerudkast" value={tekst} onChangeText={setTekst} />;
+} }));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../data/load', () => ({ loadFromSupabase: jest.fn(() => new Promise(() => undefined)) }));
 jest.mock('../../lib/supabase', () => ({
@@ -52,6 +62,8 @@ jest.mock('../../data/redaktionRead', () => ({
   fetchHaendelserForPerson: () => Promise.resolve([]),
   fetchStoriesForPerson: () => Promise.resolve([]),
   fetchSources: () => Promise.resolve([]),
+  fetchMediaBibliotek: () => Promise.resolve([{ id: '900001', titel: 'Eksempelbillede', uploadStatus: 'klar', storagePath: 'x', thumbStoragePath: null }]),
+  fetchMediaAnvendelse: () => new Promise(() => undefined),
   fetchNarrativeEditorState: () => Promise.resolve({ kind: 'legacy', tekst: '', privat: false, side: '', narrativer: [] }),
 }));
 
@@ -60,6 +72,8 @@ import PersonEditor from '../../app/redaktion/person/[id]';
 import Dashboard from '../../app/redaktion/(red-tabs)/index';
 import RedTabsLayout from '../../app/redaktion/(red-tabs)/_layout';
 import SlaegtNarrativ from '../../app/redaktion/entitet/slaegt-narrativ';
+import MedieDetalje from '../../app/redaktion/entitet/medie/[id]';
+import ObjektMateriale from '../../app/redaktion/entitet/materiale';
 import { useStore } from '../../store/useStore';
 
 // Skærmenes hentninger svarer straks: lad dem lande inde i act lige efter tegningen.
@@ -210,4 +224,31 @@ test('slægtsbiografiens udkast kasseres, når brugeren skifter', async () => {
     await nyBruger();
     expect(screen.queryByDisplayValue('Udkast til slægtsbiografi')).toBeNull();
   } finally { router.useLocalSearchParams = foer; }
+});
+
+async function medParametre(params: Record<string, string>, krop: () => Promise<void>) {
+  const router = jest.requireMock('expo-router') as { useLocalSearchParams: () => unknown; useFocusEffect: jest.Mock };
+  const foer = router.useLocalSearchParams;
+  router.useLocalSearchParams = () => params;
+  router.useFocusEffect.mockImplementation((fn: () => void) => { jest.requireActual('react').useEffect(fn, [fn]); });
+  try { await krop(); } finally { router.useLocalSearchParams = foer; router.useFocusEffect.mockReset(); }
+}
+
+test('en ventende ændring på filsiden overlever ikke et brugerskift', async () => {
+  await medParametre({ id: '900001' }, async () => {
+    await tegn(<MedieDetalje />);
+    await act(async () => { mockDetalje.onGemMetadata({ titel: 'Ny titel' }); });
+    expect(mockArk.change).toMatchObject({ art: 'opdaterMedia' });
+    await nyBruger();
+    expect(mockArk.change).toBeNull();
+  });
+});
+
+test('ejersektionens udkast på materialeskærmen overlever ikke et brugerskift', async () => {
+  await medParametre({ type: 'gods', id: '900001' }, async () => {
+    await tegn(<ObjektMateriale />);
+    fireEvent.changeText(screen.getByLabelText('Ejerudkast'), 'Udkast til ejer');
+    await nyBruger();
+    expect(screen.queryByDisplayValue('Udkast til ejer')).toBeNull();
+  });
 });

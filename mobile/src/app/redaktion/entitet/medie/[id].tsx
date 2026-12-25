@@ -87,6 +87,12 @@ function MediaTilknytPicker({ mediaId, udelukkedeMaal, onClose, onVaelg }: {
 }
 
 export default function MedieDetalje() {
+  // Nøglen: en ventende ændring hører til brugeren og må ikke overleve et brugerskift (#552).
+  const brugerId = useStore((s) => s.session?.user?.id);
+  return <MedieDetaljeVisning key={brugerId ?? ''} />;
+}
+
+function MedieDetaljeVisning() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const rolle = useStore((s) => s.rolle);
