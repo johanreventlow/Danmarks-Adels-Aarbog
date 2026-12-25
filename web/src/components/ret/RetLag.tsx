@@ -34,7 +34,8 @@ function leveaar(aar: string, linjer: UdgaveFaktaLinje[]): Extract<RetPlads, { s
 
 export default function RetKnap({ plads: valgtPlads, personId, udgave }: { plads: RetPlads; personId: string; udgave: string | null }) {
   const smal = useSmalSkaerm();
-  const stil: CSSProperties = smal ? { ...KNAP, minHeight: 44, minWidth: 44 } : KNAP;
+  // På telefon står ordet øverst i trykfladen, så det flugter med linjen ved siden af.
+  const stil: CSSProperties = smal ? { ...KNAP, alignItems: 'flex-start', minHeight: 44, minWidth: 44 } : KNAP;
   const [aaben, setAaben] = useState(false);
   const boks = useId();
   const plads = valgtPlads.slags === 'leveaar' ? leveaar(valgtPlads.aar, valgtPlads.linjer) : valgtPlads;
@@ -46,7 +47,7 @@ export default function RetKnap({ plads: valgtPlads, personId, udgave }: { plads
           Hvor kommer det fra?
         </button>
         {aaben && (
-          <span id={boks} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 14px' }}>
+          <span id={boks} style={{ display: 'flex', flexWrap: 'wrap', alignItems: smal ? 'flex-start' : 'center', gap: '4px 14px' }}>
             <span style={TEKST}>{plads.forklaring}</span>
             {plads.kilder.map((k) => <Link key={k.ider.join(',')} href={retAdresse(personId, { udgave, fakta: k.ider })} style={stil}>{k.navn}</Link>)}
           </span>
