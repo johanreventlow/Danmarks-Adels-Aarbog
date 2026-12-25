@@ -145,12 +145,19 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 Først når 7b er kørt i prod. Rækkefølge, vagter og stop følger 7b's prøvekopi. Kun antal og fejlkoder vises. De to tjek fra opgave 9 køres mod kopien.
 Udtrækkets svar bruges igen: manifestet bygges om med den endelige kode og det endelige kilde-id (`genbind_svar.py`), og kørslen skal give nul modelkald.
 Relationsudtrækket (`relation_persona_extract_v3.py`) skal have `--profile` med kildens relationsprofil; ellers stopper byggeren med `RELPERS_PROFIL_AFVIGER`.
-En vielse, der er parkeret på grund af navnet, får sin `aegteskab`-disposition skrevet i afgørelsespakken før hovedgodkendelsen. Brug listen fra
-relationsudtrækket (`navn_uklart`), ikke navnereglen på det tidspunkt: `principal_ok` er da falsk for alle vielser. I 1948 er det to.
+**Alle** vielser, relationsudtrækket parkerer, uanset grunden, får en `aegteskab`-disposition i afgørelsespakken før hovedgodkendelsen; ellers står de som huller i
+dækningen. Brug listen fra relationsudtrækket, ikke navnereglen på det tidspunkt: `principal_ok` er da falsk for alle vielser. I 1948 er det 9 af 56:
+to `navn_uklart` (BF-A.4.I-1, BF-B.8.II-1) og syv `titel_i_navn`, hvor titlen står inde i navnet (»Else Baronesse Prøve«): BF-A.3.I-5, BF-B.6.I-1, BF-B.6.I-4b, BF-B.6.I-5,
+BF-B.7.I-5, BF-B.7.I-9 (første vielse) og BF-B.8.II-2. Grunden er `ikke_oprettet`; `nn` og `uden_navn` ville sige, at bogen intet navn har.
+Kendt grænse (decisions 2026-12-25): importen opretter ingen med en titel som navn, og navnet uden titlen er ikke ét sammenhængende stykke tekst. De ni ægtefæller
+oprettes i Redaktionen bagefter, og deres børn står med én forælder indtil da. Gøres det inden for de 14 dage, kan importen ikke længere fortrydes. `name_override` bruges
+ikke: det ville give et halvt navn.
+**BF-B.1.0-U** har børn, men intet vielsesord i teksten. Dækningskontrollen tæller 0 vielser og siger intet, hvis vielsen mangler. Efter prøveimporten slås den derfor op for
+sig: ægtefællen findes, og vielsen er `sandsynlig` (D9). `vielser_klassisk.py` melder posten i `boern_uden_vielse`; den er den eneste.
 Efter prøveimporten ses en lokal liste igennem over alle, der regnes for døde alene på fødselsår eller `vielse_senest`, og børn uden den anden
 forælder, når personen står i to poster. Kendt rest: intet værn mod at erklære et barn og dets forælder som samme person; det kræver et forkert svar.
 Dækningskontrollen alene beviser ikke, at alt er med (decisions 2026-12-25). Resultatet holdes derfor op mod tal, der ikke kommer fra importen: opdelingens
-poster, floknumre og børnetal, `vielser_klassisk.py`s vielser og ægtefæller, og de to parkerede vielser. En forskel forklares, før importen kan foreslås til prod.
+poster, floknumre og børnetal, `vielser_klassisk.py`s vielser og ægtefæller (55 med vielsesord hos de 89 poster og BF-B.1.0-U, i alt 56), og de ni parkerede vielser. En forskel forklares, før importen kan foreslås til prod.
 **Identitetsportens tærskel er `rygrad.klynge.sikker = "1"` i bogens rygradsprofil** (7b har `"0.7"`). Med 0,7 er ens navn og ét fælles årstal nok. En ægtefælle, der
 ligner en af importens egne personer, bliver da slået sammen med vedkommende uden et kort (`samme_klynge`, led B). Med `"1"` skal navn, fødselsår, dødsår og køn alle
 passe; resten er kort. Efter prøveimporten tælles grupper med flere medlemmer og udfaldet `ny_person` eller `samme_klynge` i begge led, og hver af dem læses efter i bogen.

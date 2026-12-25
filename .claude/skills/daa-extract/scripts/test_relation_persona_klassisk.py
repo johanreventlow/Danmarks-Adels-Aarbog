@@ -107,6 +107,17 @@ def test_dagens_regel_laeser_maaneden_som_navn():
     assert TEKST[p["name_from"]:p["name_to"]] == "Maj"
 
 
+@pytest.mark.parametrize("hele, tok", [("Else v. Prøve", "D"), ("Else v. d. Prøve", "D"), ("Else von Prøve", "D"), ("Else Baronesse Prøve", "U"),
+                                      ("Else Baronesse v. Prøve", "U")])
+def test_en_forkortet_partikel_er_ingen_titel(hele, tok):
+    """En titel inde i navnet spærrer stadig: databasen opretter ingen med en titel som navn."""
+    t = f"Gift 4 Maj 1860 m. {hele}, f. 1840 † 1870;"
+    p = k.propose(row(t, hele), 1906)
+    assert (p["tok"], t[p["name_from"]:p["name_to"]]) == (tok, hele)
+    assert p["reason"] == ("titel_i_navn" if tok == "U" else "aldersregel")
+    assert k.propose(row(t, hele), 1850)["tok"] == ("U" if tok == "U" else "N")
+
+
 def test_v3s_regler_gaelder_stadig():
     raw = "Gift 1° 4 Maj 1860 m. Anna Beate Prøve"
     assert k.propose(row(TEKST, raw, [partner(7, "Anna Prøve")]), 1906)["partner_person_id"] == 7

@@ -9,6 +9,7 @@ forældre, ægtefællens andre ægteskaber og henvisninger til andre årgange.
 Hver ægtefælle får en grund til at være død eller står som `mulig_nulevende` (fail-closed).  Et dødskors kan høre til en
 anden, der nævnes i teksten (»Enke efter …«), og er derfor kun en grund, når et årstal peger samme vej; ellers er status
 `doedskors_skal_ses`.  Vielserne tælles desuden uafhængigt af opdelingen, og en forskel gør posten ulæst.
+En post med børn, men uden et vielsesord (»N N og N N. Søn:«), står i `boern_uden_vielse`: ægteskabet kan stå uden »g. m.«.
 
 `betegnelse` er bogens ord om ægtefællen med titel og gods, ikke et rent navn.  Stdout er kun antal, adresser og
 kontrolsummer; `--ud` skrives privat (0600).
@@ -115,7 +116,7 @@ def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | 
 
 def opgoer(poster: list[dict]) -> dict:
     tekst = {p["adresse"]: p["tekst"] for p in poster}
-    ud, ulaeste = [], []
+    ud, ulaeste, boern_uden_vielse = [], [], []
     for p in poster:
         hoved = hovedpersonens_aar(p["tekst"])
         far = p.get("foraelder")
@@ -124,6 +125,8 @@ def opgoer(poster: list[dict]) -> dict:
         if [v["nr"] for v in fundne] != list(range(1, len(fundne) + 1)) or any(not v["betegnelse"] for v in fundne) \
                 or len(fundne) != forventet_antal(p["tekst"]):
             ulaeste.append(p["adresse"])
+        if not fundne and _BOERN.search(uden_parenteser(p["tekst"])[0]):
+            boern_uden_vielse.append(p["adresse"])
         ud += [{"adresse": p["adresse"], **v, "status": status(v, hoved, far_doed)} for v in fundne]
     rapport = {
         "poster_med_vielse": len({v["adresse"] for v in ud}), "vielser": len(ud),
@@ -131,6 +134,7 @@ def opgoer(poster: list[dict]) -> dict:
         "status": dict(sorted(Counter(v["status"] for v in ud).items())),
         "seneste_foedselsaar": max((v["foedt"] for v in ud if v["foedt"]), default=None),
         "uafsluttede_parenteser": [p["adresse"] for p in poster if uden_parenteser(p["tekst"])[1]], "ulaeste": ulaeste,
+        "boern_uden_vielse": boern_uden_vielse,
         "vielser_sha256": hashlib.sha256(json.dumps(ud, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()}
     return {"vielser": ud, "rapport": rapport}
 
@@ -146,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.ud:
         write_private_replace(a.ud, json.dumps(r["vielser"], ensure_ascii=False, indent=1) + "\n")
     fejl = bool(r["rapport"]["ulaeste"])
-    if not a.facit and (r["rapport"]["uafsluttede_parenteser"] or r["rapport"]["status"].get("doedskors_skal_ses")):
+    if not a.facit and (r["rapport"]["uafsluttede_parenteser"] or r["rapport"]["boern_uden_vielse"] or r["rapport"]["status"].get("doedskors_skal_ses")):
         print("SKAL_SES_OG_LAASES", file=sys.stderr)
         fejl = True
     if a.facit and json.loads(a.facit.read_text(encoding="utf-8")) != r["rapport"]:

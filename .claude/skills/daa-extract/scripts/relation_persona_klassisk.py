@@ -109,6 +109,11 @@ def navn(raw: str) -> tuple[int, int] | None:
     return (fra, til) if til and hele else None
 
 
+def _uden_forkortede_partikler(navnet: str) -> str:
+    """Navnet uden »v.« og »d.«: `navn` har godkendt dem som partikler, men v3's titelspærring kender kun de udskrevne."""
+    return " ".join(o for o in navnet.split() if o not in ("v.", "d."))
+
+
 def bogens_nummer(raw: str) -> int | None:
     """Ægteskabets nummer, når det står i vielsens begyndelse."""
     hoved = _HOVED.match(raw or "")
@@ -146,6 +151,9 @@ def _propose(row: dict, cutoff: int, name_override: str | None) -> dict:
         if p["name_from"] != fra + fundet[0]:            # samme navn et andet sted i klausulen
             return {"tok": "U", "reason": "tvetydigt_vindue"}
         p = {**p, "span_from": fra, "span_to": til, "name_basis": "sheet" if name_override else "rule"}
+        if p["reason"] == "titel_i_navn" and v3.title_free(_uden_forkortede_partikler(tekst[p["name_from"]:p["name_to"]])):
+            aar = p["clause_years"]                      # som v3's sidste skridt
+            p.update({"tok": "D", "reason": "aldersregel"} if aar and max(aar) <= cutoff else {"tok": "N", "reason": "kan_ikke_erklaeres_afdoed"})
     return p
 
 
