@@ -2,6 +2,7 @@
 // skifter brugeren, skal de væk straks, og den nye brugers svar skal hentes forfra.
 import { buildModel } from '@daa/core';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '1' }),
@@ -24,6 +25,8 @@ jest.mock('../redaktion/HaendelseTidslinje', () => ({ HaendelseTidslinje: (p: { 
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../redaktion/SkrivePreviewSheet', () => ({ SkrivePreviewSheet: (p: typeof mockArk) => { mockArk = p; return null; } }));
 jest.mock('../redaktion/LoginSheet', () => ({ LoginSheet: () => null }));
+jest.mock('../redaktion/ForaeldrePaastandePanel', () => ({ ForaeldrePaastandePanel: () => null }));
+jest.mock('../redaktion/MaterialeSektion', () => ({ MaterialeSektion: () => null }));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../data/load', () => ({ loadFromSupabase: jest.fn(() => new Promise(() => undefined)) }));
 jest.mock('../../lib/supabase', () => ({
@@ -39,6 +42,13 @@ jest.mock('../../data/redaktionRead', () => ({
   fetchDoedeLinks: () => Promise.resolve([]),
   fetchKonflikter: () => mockKonflikter(),
   fetchPersonEvidence: () => mockEvidens(),
+  // De øvrige hentninger svarer aldrig: prøverne rører dem ikke, og den rigtige hentning støjer mod attrappen.
+  fetchPersonPrivat: () => new Promise(() => undefined),
+  fetchForaeldreUkendtMarkering: () => new Promise(() => undefined),
+  fetchPersonRelationer: () => new Promise(() => undefined),
+  fetchPersonFamilie: () => new Promise(() => undefined),
+  fetchSammeSomLinks: () => new Promise(() => undefined),
+  fetchPersonMedia: () => new Promise(() => undefined),
   fetchHaendelserForPerson: () => Promise.resolve([]),
   fetchStoriesForPerson: () => Promise.resolve([]),
   fetchSources: () => Promise.resolve([]),
@@ -52,6 +62,8 @@ import RedTabsLayout from '../../app/redaktion/(red-tabs)/_layout';
 import SlaegtNarrativ from '../../app/redaktion/entitet/slaegt-narrativ';
 import { useStore } from '../../store/useStore';
 
+// Skærmenes hentninger svarer straks: lad dem lande inde i act lige efter tegningen.
+const tegn = async (el: ReactElement) => { render(el); await act(async () => {}); };
 const sess = (id: string) => ({ user: { id, email: `${id}@example.dk` } }) as never;
 const post = { id: '5', resume: 'Skjult ændring', hvem: 'Prøve', hvornaar: '1. januar', reverteret: false, erFortryd: false, renset: false };
 
@@ -70,14 +82,14 @@ beforeEach(() => {
 
 test('historik: en renset ændring (#783) har ingen fortryd-knap', async () => {
   mockHistorik.mockResolvedValue([post, { ...post, id: '6', resume: 'Renset ændring', renset: true }]);
-  await render(<HistorikSkaerm />);
+  await tegn(<HistorikSkaerm />);
   await screen.findByText('Renset ændring');
   expect(screen.getByText('Kan ikke fortrydes: en tekst er fjernet')).toBeTruthy();
   expect(screen.getAllByText('Fortryd')).toHaveLength(1);
 });
 
 test('historik: logout fjerner posterne straks', async () => {
-  await render(<HistorikSkaerm />);
+  await tegn(<HistorikSkaerm />);
   expect(await screen.findByText('Skjult ændring')).toBeTruthy();
   await act(async () => { useStore.getState().haandterAuthEvent('SIGNED_OUT', null); });
   expect(screen.queryByText('Skjult ændring')).toBeNull();
@@ -85,7 +97,7 @@ test('historik: logout fjerner posterne straks', async () => {
 });
 
 test('historik: en anden bruger får sit eget svar, ikke den forriges', async () => {
-  await render(<HistorikSkaerm />);
+  await tegn(<HistorikSkaerm />);
   await screen.findByText('Skjult ændring');
   mockHistorik.mockReturnValue(new Promise(() => undefined));
   await act(async () => { useStore.setState({ session: sess('u2'), rolle: 'medlem' }); });
@@ -94,7 +106,7 @@ test('historik: en anden bruger får sit eget svar, ikke den forriges', async ()
 });
 
 test('historik: tokenfornyelse for samme bruger henter intet igen', async () => {
-  await render(<HistorikSkaerm />);
+  await tegn(<HistorikSkaerm />);
   await screen.findByText('Skjult ændring');
   await act(async () => { useStore.getState().haandterAuthEvent('TOKEN_REFRESHED', sess('u1')); });
   expect(screen.getByText('Skjult ændring')).toBeTruthy();
@@ -102,7 +114,7 @@ test('historik: tokenfornyelse for samme bruger henter intet igen', async () => 
 });
 
 test('personredaktøren lukkes ved logout', async () => {
-  await render(<PersonEditor />);
+  await tegn(<PersonEditor />);
   expect((await screen.findAllByText(/Skjulte Anna/)).length).toBeGreaterThan(0);
   await act(async () => { useStore.getState().haandterAuthEvent('SIGNED_OUT', null); });
   expect(screen.queryByText(/Skjulte Anna/)).toBeNull();
@@ -111,7 +123,7 @@ test('personredaktøren lukkes ved logout', async () => {
 
 test('oversigten viser ikke den forrige brugers konflikter til den næste', async () => {
   mockKonflikter.mockResolvedValue([{ personId: '1', factId: 9, felt: 'prøvefelt' }]);
-  await render(<Dashboard />);
+  await tegn(<Dashboard />);
   expect(await screen.findByText(/prøvefelt/)).toBeTruthy();
   mockKonflikter.mockReturnValue(new Promise(() => undefined));
   await act(async () => { useStore.setState({ session: sess('u2'), rolle: 'medlem' }); });
@@ -119,7 +131,7 @@ test('oversigten viser ikke den forrige brugers konflikter til den næste', asyn
 });
 
 test('personredaktøren henter forfra for en anden bruger på samme person', async () => {
-  await render(<PersonEditor />);
+  await tegn(<PersonEditor />);
   expect(mockEvidens).toHaveBeenCalledTimes(1);
   await act(async () => { useStore.setState({ session: sess('u2'), rolle: 'medlem' }); });
   expect(mockEvidens).toHaveBeenCalledTimes(2);
@@ -128,7 +140,7 @@ test('personredaktøren henter forfra for en anden bruger på samme person', asy
 test('oversigten: den forrige brugers sene svar fylder ikke den nyes kø', async () => {
   let sen!: (k: unknown) => void;
   mockKonflikter.mockReturnValueOnce(new Promise((r) => { sen = r; }));
-  await render(<Dashboard />);
+  await tegn(<Dashboard />);
   await act(async () => { useStore.setState({ session: sess('u2'), rolle: 'medlem' }); });
   await act(async () => { sen([{ personId: '1', factId: 9, felt: 'prøvefelt' }]); });
   expect(mockKonflikter).toHaveBeenCalledTimes(2);
@@ -140,7 +152,7 @@ const nyBruger = () => act(async () => { useStore.setState({ session: sess('u2')
 const logUd = () => act(async () => { useStore.getState().haandterAuthEvent('SIGNED_OUT', null); });
 
 async function udfyldOpretUdenSvar() {
-  await render(<RedTabsLayout />);
+  await tegn(<RedTabsLayout />);
   await act(async () => { mockTilfoej(); });
   fireEvent.press(screen.getByText('Person'));
   fireEvent.changeText(screen.getByPlaceholderText('Navn'), 'Eksempel Udkast');
@@ -162,7 +174,7 @@ test.each([['logout', logUd], ['brugerskift', nyBruger]])('opret-arkets udkast k
 
 test.each([['logout', logUd], ['brugerskift', nyBruger]])('personskærmens udkast kasseres ved %s', async (_navn, skift) => {
   mockEvidens.mockReturnValue(Promise.resolve({ felter: {} }));
-  await render(<PersonEditor />);
+  await tegn(<PersonEditor />);
   await act(async () => {});
   // Ny oplysning
   await act(async () => { fireEvent.press(screen.getAllByText(/^\+ Ny /)[0]); });
@@ -193,7 +205,7 @@ test('slægtsbiografiens udkast kasseres, når brugeren skifter', async () => {
   const foer = router.useLocalSearchParams;
   router.useLocalSearchParams = () => ({ subjektType: 'lineage', subjektId: '900001' });
   try {
-    await render(<SlaegtNarrativ />);
+    await tegn(<SlaegtNarrativ />);
     fireEvent.changeText(await screen.findByPlaceholderText('Skriv biografi her…'), 'Udkast til slægtsbiografi');
     await nyBruger();
     expect(screen.queryByDisplayValue('Udkast til slægtsbiografi')).toBeNull();
