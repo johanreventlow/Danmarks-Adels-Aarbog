@@ -345,3 +345,43 @@ def test_flere_faste_koblinger_paa_samme_person_gaelder_alle():
     ident, *_ = koer([node("A", 1, "Anton"), node("A", 2, "Børge"), node("A", 3, "Carl")],
                      rettelser={"samme": [{"a": "A#1", "b": "A#2"}, {"a": "A#1", "b": "A#3"}]})
     assert ident["A#1"] == ident["A#2"] == ident["A#3"]
+
+
+@pytest.mark.parametrize("par", [[(1, 3), (2, 3)], [(1, 2), (2, 3)], [(3, 2), (1, 3)]])
+def test_faste_koblinger_er_en_gruppe_uanset_raekkefoelgen(par):
+    def ens(*udg):
+        return len(set(koer(*udg, rettelser={"samme": [{"a": f"{x}#{a}", "b": f"{y}#{b}"} for (x, a), (y, b) in kanter]})[0].values()))
+    kanter = [(("A", a), ("A", b)) for a, b in par]
+    assert ens([node("A", 1, "Anton"), node("A", 2, "Børge"), node("A", 3, "Carl")]) == 1
+    # to i den første udgave er kun bundet sammen gennem den i den næste
+    kanter = [(("A", 1), ("B", 1)), (("A", 2), ("B", 1))]
+    assert ens([node("A", 1, "Anton"), node("A", 2, "Børge")], [node("B", 1, "Carl")]) == 1
+
+
+@pytest.mark.parametrize("raekke", [(1, 2, 3, 4, 5), (1, 3, 2, 4, 5), (1, 2, 4, 5, 3)])
+def test_boern_og_aegtefaeller_venter_paa_en_udsat_post(raekke):
+    """B#2 er kun kendt gennem den faste kobling til B#3; hans søn, sønnesøn og kone skal genkendes, når han er sat."""
+    gl = [node("A", 1, "Anton Emil", "1950-01-02"), node("A", 2, "Ole", foraelder="A#1"), node("A", 4, "Per", foraelder="A#2"),
+          node("A", 5, "Svend", foraelder="A#4")]
+    ny = {1: node("B", 1, "Anton Emil", "1950-01-02"), 2: node("B", 2, "Kaldet"), 3: node("B", 3, "Ole", foraelder="B#1"),
+          4: node("B", 4, "Per", foraelder="B#2"), 5: node("B", 5, "Svend", foraelder="B#4")}
+    for m, n in ((gl[1], "A#2/v1"), (ny[2], "B#2/v1")):
+        m["vielser"] = [{"nr": 1, "partner": n, "dato": {}, "skilt": False}]
+    def kone(u, til):
+        return node(u, 0, "Ida Holm") | {"id": f"{til}/v1", "rolle": "partner", "partner_til": til, "viet": {}}
+    ident, *_ = koer([*gl, kone("A", "A#2")], [*(ny[x] for x in raekke), kone("B", "B#2")],
+                     rettelser={"samme": [{"a": "B#2", "b": "B#3"}]})
+    assert [ident[f"B#{x}"] for x in (2, 4, 5, "2/v1")] == [ident[f"A#{x}"] for x in (2, 4, 5, "2/v1")]
+
+
+def test_en_kobling_der_strider_mod_forskellige_stopper():
+    a, b = [node("A", 1, "Anton"), node("A", 2, "Børge")], {"a": "A#1", "b": "A#2"}
+    with pytest.raises(ps.SammenligningsFejl, match="FAST_KOBLING_UDEN_VIRKNING"):
+        koer(a, rettelser={"samme": [b], "forskellige": [b]})
+    assert len(set(koer(a, rettelser={"samme": [{"a": "A#1", "b": "A#9"}]})[0].values())) == 2      # en node, der ikke er med nu
+
+
+def test_boern_i_ring_stopper_ikke_programmet():
+    ny = [node("B", 1, "Anton", foraelder="B#2"), node("B", 2, "Ole", foraelder="B#1"), node("B", 3, "Per")]
+    ident, *_ = koer([node("A", 1, "Finn")], ny, rettelser={"samme": [{"a": "B#1", "b": "B#3"}]})
+    assert ident["B#1"] == ident["B#3"]

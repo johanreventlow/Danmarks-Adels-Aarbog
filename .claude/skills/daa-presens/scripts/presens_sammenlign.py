@@ -224,12 +224,20 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
     grunde: list[dict] = []
     mulige: list[dict] = []
     samme = [(k["a"], k["b"]) for k in (rettelser or {}).get("samme", [])]
-    faste: dict[str, list[str]] = {}
-    for a, b in samme + [(b, a) for a, b in samme]:
-        faste.setdefault(a, []).append(b)
+    faste: dict[str, list[str]] = {}        # node → hele dens gruppe: er a = c og b = c, er a = b, også før c er læst
+    for a, b in samme:
+        gruppe = list(dict.fromkeys([*faste.get(a, [a]), *faste.get(b, [b])]))
+        faste |= dict.fromkeys(gruppe, gruppe)
 
     def fast(n: dict) -> int | None:
         return next((ident[x] for x in faste.get(n["id"], []) if x in ident), None)
+
+    def bundet_til(n: dict) -> str | None:
+        """Den post, noden genkendes gennem: barnets forælder, ægtefællens mand eller kone, notens barn."""
+        if n["rolle"] == "partner":
+            return n["partner_til"]
+        ejer = n["id"].rsplit("/", 1)[0]
+        return ejer if n["rolle"] == "foraelder" else n["foraelder"] if not (n["foraelder"] or "").startswith(f"{ejer}/") else None
     forskellige = {frozenset((k["a"], k["b"])) for k in (rettelser or {}).get("forskellige", [])}
     partner_af: dict[str, str] = {}
     for u in udgaver:
@@ -272,9 +280,15 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
             else:
                 rest.append(n)
         udsat: set[str] = set()
+        ventet: Counter = Counter()
         for n in rest:          # listen vokser, når en post må vente på den, den er koblet til
             if (j := fast(n)) is not None:
                 saet(n, j, "AFGJORT")
+                continue
+            # hans familie venter med; loftet gælder kun poster, der er bundet til hinanden i ring
+            if (p := bundet_til(n)) not in ident and (p in udsat or p in ventet) and ventet[n["id"]] < len(u):
+                ventet[n["id"]] += 1
+                rest.append(n)
                 continue
             i = regel = None
             if n["rolle"] == "partner" and n["partner_til"] in ident:
@@ -310,7 +324,7 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
                                              abs(int(aar) - int(m["foedsel"]["min"][:4])) <= 1) for m in medl[x])}
                 if len(h) == 1:
                     i, regel = h.pop(), "BARN_OG_NAVN"
-            if i is None and n["id"] not in udsat and any(m["id"] in faste.get(n["id"], []) for m in rest):
+            if i is None and n["id"] not in udsat and any(m["id"] in faste.get(n["id"], []) and m is not n for m in rest):
                 udsat.add(n["id"])      # den anden kan være kendt gennem sin familie; ellers mødes de, når den er sat
                 rest.append(n)
                 continue
@@ -343,7 +357,8 @@ def kobl(udgaver: list[list[dict]], rettelser: dict | None = None) -> tuple[dict
             naer = {(m["id"], ident[a]) for m in medl[j] for a, b, d in par if ident[b] == ident.get(m.get("partner_til"))
                     and ident[a] in navngivet and _aarsafstand(m.get("viet"), d) == 1 and ok(ident[a], m)}
             mulige += [{"node": n, "identitet": i, "hvorfor": "ENKENS_VIELSE_NAER"} for n, i in sorted(naer)]
-    if any(a in ident and b in ident and ident[a] != ident[b] for a, b in samme):
+    if any(a in ident and b in ident and (ident[a] == ident[b]) is not ens
+           for par, ens in ((samme, True), ([tuple(sorted(x)) for x in forskellige if len(x) == 2], False)) for a, b in par):
         raise SammenligningsFejl("FAST_KOBLING_UDEN_VIRKNING")      # et menneskes svar må ikke forsvinde stille
     return ident, grunde, mulige
 
