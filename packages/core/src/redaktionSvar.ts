@@ -145,12 +145,15 @@ export function medNyPaastand(input: UdgaveFaktaInput, ny: NyPaastand): UdgaveFa
   };
 }
 
+// Nøglerne i læserens visning, der kun er interne id'er. To visninger, der kun skiller sig her, ser ens ud for læserne.
+export const INTERNE_ID_NOEGLER: ReadonlySet<string> = new Set(['noegle', 'assertionId', 'factIds']);
+
 // Ses den NYE oplysning på siden, når den åbner på udgaven `valgt`? Visningen skal både være ændret og afhænge af den
 // nye værdi: at den gamle værdi nu står som andet udsagn, er ikke nok. Det sidste prøves ved at bytte den nye værdi
 // ud med en opdigtet (datogrænserne beholdes, så rækkefølgen er uændret). Interne id'er tæller ikke.
 export function sesPaaSiden(input: UdgaveFaktaInput, ny: NyPaastand, valgt: string | null): boolean {
   const vist = (i: UdgaveFaktaInput) =>
-    JSON.stringify(byggUdgaveFakta(i, valgt), (k: string, v: unknown) => (k === 'noegle' || k === 'assertionId' || k === 'factIds' ? undefined : v));
+    JSON.stringify(byggUdgaveFakta(i, valgt), (k: string, v: unknown) => (INTERNE_ID_NOEGLER.has(k) ? undefined : v));
   const efter = medNyPaastand(input, ny);
   const opdigtet = (vaerdi: string | null, erstatning: string) => (vaerdi == null ? null : erstatning);
   const byttet = efter.rows.map((r) => (r.assertion_id === NY_ID
