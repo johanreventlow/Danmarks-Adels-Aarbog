@@ -52,6 +52,9 @@ def pg_restore(arg, t):
 
 def psql(arg, t):
     sql = arg[arg.index("-c") + 1]
+    if "server_version_num" in sql:
+        print(t.get("server_version", "170006"))
+        return 0
     print(t.get("antal_nu", "2|4") if "change_event" in sql else t["ur"] if "clock_timestamp" in sql else "1")
     return 2 if t.get("psql_fejl") else 0
 
@@ -82,11 +85,27 @@ def age(arg, t):
     return 1 if t.get("age_fejl") else 0
 
 
+def brud(t, ord_):
+    """Sand de første `antal` gange, kommandoen kommer. Hver gang tæller én byte i filen »brud«."""
+    b = t.get("sftp_brud")
+    if not b or b["ord"] != ord_:
+        return False
+    with open(Path(sys.argv[2]) / "brud", "ab") as f:
+        f.write(b"x")
+        return f.tell() <= b.get("antal", 1)
+
+
 def sftp(arg, t):
-    if t.get("sftp_nede"):
+    b = t.get("sftp_brud", {})
+    if t.get("sftp_nede") or b.get("derefter_nede") and (Path(sys.argv[2]) / "brud").exists():
         return 255
     for linje in sys.stdin.read().splitlines():
+        if t.get("sftp_haenger") and linje.startswith(t["sftp_haenger"]):
+            time.sleep(60)
         ord_, *a = [(x[1] or x[2]).replace('\\"', '"') for x in re.finditer(r'"((?:[^"\\]|\\")*)"|(\S+)', linje)]
+        brudt = brud(t, ord_)
+        if brudt and not t["sftp_brud"].get("efter"):
+            return 255
         if t.get("sftp_fejl") and any(ord_ == o and a[-1].endswith(e) for o, e in t["sftp_fejl"]):
             if ord_ == "put":
                 Path(a[1]).write_bytes(Path(a[0]).read_bytes()[:50])
@@ -119,6 +138,8 @@ def sftp(arg, t):
                 return 1
         except OSError:
             return 1
+        if brudt:  # kommandoen er udført, men svaret nåede ikke frem
+            return 255
 
 
 def tmutil(arg, t):
@@ -128,6 +149,49 @@ def tmutil(arg, t):
 
 def caffeinate(arg, t):
     time.sleep(60)
+
+
+def osascript(arg, t):
+    return 1 if t.get("osascript_fejl") else 0
+
+
+def uden_osascript(argumenter, i_stedet="echo RIGTIG DIALOG"):
+    """Plistens miljø har ingen testflag, så en fejl i vagten ville ellers vise en rigtig dialog. Står navnet der stadig, køres intet."""
+    ud = [x.replace("/usr/bin/osascript", i_stedet) for x in argumenter]
+    if any("osascript" in x for x in ud):
+        raise AssertionError("osascript kan stadig nås")
+    return ud
+
+
+def launchctl(arg, t):
+    """Indlæste opgaver er filer i <mappe>/launchd. Prøven startes med de argumenter og det miljø, dens plist har."""
+    import plistlib
+    import subprocess
+    mappe = Path(sys.argv[2]) / "launchd"
+    mappe.mkdir(exist_ok=True)
+    if t.get("launchd_haenger") == arg[0]:
+        time.sleep(60)
+    if t.get("launchd_nede"):
+        return 1
+    fil = mappe / arg[1].rsplit("/", 1)[1]
+    if arg[0] == "print":
+        return 0 if arg[1].count("/") == 1 or fil.exists() else 113
+    if arg[0] == "bootout":
+        if not fil.exists() or any(fil.name.endswith(x) for x in t.get("launchd_slipper_ikke", [])):
+            return 3
+        fil.unlink()
+    elif arg[0] == "bootstrap":
+        plist = plistlib.loads(Path(arg[2]).read_bytes())
+        if any(plist["Label"].endswith(x) for x in t.get("launchd_afviser", [])) or (mappe / plist["Label"]).exists():
+            return 5
+        (mappe / plist["Label"]).write_bytes(Path(arg[2]).read_bytes())
+        if plist.get("RunAtLoad") and plist["Label"].endswith(".proeve"):
+            (Path(sys.argv[2]) / "proeve_svar").write_text(t.get("proeve_svar", "BEMÆRK START: x\nOK proeve\n"))
+            with open(plist["StandardOutPath"], "ab") as ud:  # launchd venter ikke på opgaven
+                subprocess.Popen(uden_osascript(plist["ProgramArguments"]), env=plist["EnvironmentVariables"], cwd=plist["WorkingDirectory"],
+                                 stdin=subprocess.DEVNULL, stdout=ud, stderr=ud, start_new_session=True)
+    else:
+        return 1
 
 
 def git(arg, t):
@@ -140,5 +204,10 @@ if __name__ == "__main__":
         f.write(json.dumps({"navn": navn, "arg": arg, "pid": os.getpid(), "miljoe": dict(os.environ), "env": {
             k: v for k, v in os.environ.items() if k.startswith(("PG", "SUPABASE_", "SFTP_"))}}) + "\n")
     tilstand = json.loads((Path(mappe) / "tilstand.json").read_text())
+    if arg == ["--version"]:
+        if tilstand.get("kan_ikke_starte") == navn:
+            sys.exit(1)
+        print(f"{navn} (PostgreSQL) {tilstand.get('klient', '17.6')} (Homebrew)")
+        sys.exit(0)
     print(STDERR, tilstand.get("stderr", {}).get(navn, ""), STDERR, file=sys.stderr)
     sys.exit(globals()[navn.replace("-", "_")](arg, tilstand) or 0)

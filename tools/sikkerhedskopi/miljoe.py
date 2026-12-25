@@ -10,6 +10,7 @@ import hashlib
 import os
 import pwd
 import re
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +31,7 @@ class Fejl(Exception):
     """Et stop med en kode. Teksten må aldrig rumme hemmeligheder, Storage-stier eller URL'er.
 
     `varig`: et nyt forsøg om lidt hjælper ikke (login, certifikat, ukendt vært, forkert ur).
+    `slutkode`: programmets, når det er et program, der har fejlet.
     """
 
     def __init__(self, kode: str, tekst: str, varig: bool = False):
@@ -37,6 +39,7 @@ class Fejl(Exception):
         self.kode = kode
         self.tekst = tekst
         self.varig = varig
+        self.slutkode: int | None = None
 
 
 @dataclass(frozen=True)
@@ -222,8 +225,16 @@ def _prod(hjem: str, arv: dict[str, str], kun_kopier: bool) -> Miljoe:
     )
 
 
-def laes(environ: Mapping[str, str], kun_kopier: bool = False) -> Miljoe:
-    """`kun_kopier` (udpak): kun nøglen og SFTP. Database og Storage læses ikke, så en ny Mac kan klare sig uden."""
+def _kun_rod(rod: Path, test: bool, arv: dict[str, str]) -> Miljoe:
+    return Miljoe(rod=rod, test=test, pg={}, storage_url="", storage_noegle="", sftp=Sftp("", "", 22, "", Path()),
+                  age_noeglefil=Path(), arv=arv)
+
+
+def laes(environ: Mapping[str, str], kun_kopier: bool = False, kun_rod: bool = False) -> Miljoe:
+    """`kun_kopier` (udpak): kun nøglen og SFTP. Database og Storage læses ikke, så en ny Mac kan klare sig uden.
+
+    `kun_rod` (oprydning og afinstaller): ingen opsætning læses, så de også virker, når den mangler.
+    """
     hjem = environ.get("HOME")
     if not hjem:
         raise Fejl("HOME", "HOME er ikke sat")
@@ -232,22 +243,32 @@ def laes(environ: Mapping[str, str], kun_kopier: bool = False) -> Miljoe:
     if flag is not None or rod is not None:  # et sat, men tomt flag må aldrig give prod
         if flag != "1" or not rod:
             raise Fejl("TESTFLAG", "testtilstand kræver både SIKKERHEDSKOPI_TEST=1 og SIKKERHEDSKOPI_ROD")
+        if kun_rod:
+            _uden_for_private({"SIKKERHEDSKOPI_ROD": Path(rod)}, hjem)
+            return _kun_rod(Path(rod), True, arv)
         return _test(environ, arv, kun_kopier)
+    if kun_rod:
+        return _kun_rod(Path(hjem) / ".private" / "sikkerhedskopi", False, arv)
     return _prod(hjem, arv, kun_kopier)
 
 
 @contextmanager
-def laas(m: Miljoe) -> Iterator[None]:
-    """Én kørsel ad gangen. flock slipper af sig selv ved kill -9; filen slettes aldrig."""
+def laas(m: Miljoe, navn: str = "laas", vent: float = 0) -> Iterator[None]:
+    """Én kørsel ad gangen. flock slipper af sig selv ved kill -9; filen slettes aldrig. `vent` er sekunder til at få den."""
     m.rod.mkdir(mode=0o700, parents=True, exist_ok=True)
     m.rod.chmod(0o700)
-    fd = os.open(m.rod / "laas", os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(m.rod / navn, os.O_CREAT | os.O_RDWR, 0o600)
     try:
         os.fchmod(fd, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Fejl("LAAST", "en anden kørsel er i gang") from None
+        slut = time.monotonic() + vent
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= slut:
+                    raise Fejl("LAAST", f"en anden {'kørsel' if navn == 'laas' else navn} er i gang") from None
+            time.sleep(0.2)
         yield
     finally:
         os.close(fd)

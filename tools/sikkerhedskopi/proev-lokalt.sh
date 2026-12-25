@@ -220,6 +220,40 @@ grep -qx 'ANTAL lokalt 2' "$UD" && grep -qx 'ANTAL server 2' "$UD" || stop "stat
 sk 0 'OK kopi_frisk: ' kraev-frisk
 ok "to kopier, status og kraev-frisk"
 
+# ---------- Den faste rytme uden launchd (i testtilstand skrives beskeder og dialoger som BEMÆRK-linjer) ----------
+sk 0 'OK tjek' tjek
+! grep -qE 'BESKED|DIALOG' "$UD" || stop "tjek sagde til, selv om kopien er frisk"
+[ "$(ls -A "$LOKAL" | wc -l | tr -d ' ')" = 4 ] || stop "tjek tog en kopi, selv om den nyeste er frisk"
+mkdir -p "$T/rod/arbejde/draebt"; echo klartekst > "$T/rod/arbejde/draebt/db.dump"
+sk 0 'OK tjek' tjek
+ingen_klartekst
+sk 0 'OK proeve' proeve
+grep -q '^BEMÆRK BESKED: Prøve' "$UD" || stop "proeve viste ingen besked"
+[ -z "$(ls -A "$FJERN" | grep '\.del$')" ] || stop "proeve efterlod en fil på serveren"
+ingen_klartekst
+# Som launchd starter dem: gennem vagten i plisten, og med en udgave, der er skadet, mangler eller ikke har en Python.
+# Uden den rigtige osascript: heller ikke en fejl i vagten må kunne vise en dialog.
+VAGT=$($B/python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import attrap, planlaeg; print(*attrap.uden_osascript([planlaeg.VAGT]))' "$REPO/tools/sikkerhedskopi")
+vagten() { START=(/usr/bin/env -u SSH_AUTH_SOCK /bin/sh -c "$VAGT" sikkerhedskopi "$1"); }
+vagten "$SK"
+sk 0 'OK tjek' tjek
+sk 0 'OK proeve' proeve
+mkdir "$T/skadet"
+sed 's|^python=.*|python=/findes/ikke|' "$SK" > "$T/skadet/uden-python.zsh"
+cp "$SK" "$REPO/tools/sikkerhedskopi/cli.py" "$T/skadet"; chmod 700 "$T/skadet/"*.zsh
+KAN_IKKE='BEMÆRK DIALOG: Sikkerhedskopien kan ikke starte'
+vagten "$T/skadet/uden-python.zsh"; sk 1 "$KAN_IKKE" tjek
+grep -q '^STOP PYTHON: ' "$UD" || stop "det fremgår ikke, at Python mangler"
+vagten "$T/skadet/sikkerhedskopi.zsh"; sk 1 "$KAN_IKKE" ugentlig
+grep -qx 'STOP SKADET: ModuleNotFoundError' "$UD" || stop "en skadet udgave skrev ikke kun fejltypen"
+vagten "$T/skadet/findes-ikke.zsh"; sk 127 "$KAN_IKKE" ugentlig
+: > "$T/skadet/cli.py"
+vagten "$T/skadet/sikkerhedskopi.zsh"; sk 1 "$KAN_IKKE" tjek
+grep -qx 'STOP SKADET: cli.py er ikke hel' "$UD" || stop "en tom cli.py blev taget for en kørsel"
+START=(/bin/zsh "$SK")
+hel "$k1" "$s1"; hel "$k2" "$s2"
+ok "tjek på en frisk kopi, tjek rydder rester, proeve og vagten"
+
 # ---------- Udpakning og gendannelse ----------
 sk 0 "OK udpak: $k2" udpak "$k2" "$T/udpak"
 cat > "$T/tjek_udpak.py" <<'PY'
@@ -275,17 +309,38 @@ q "$a" -c "INSERT INTO change_set(operation) VALUES ('opdigtet')"
 sk 1 'STOP KOPI_NYE_DATA' kraev-frisk
 ok "kraev-frisk ser nye ændringer"
 
+# ---------- launchd stopper opgaven midt i en kopi ----------
+vent_paa_billeder() {
+  for _ in $(seq 600); do
+    [ -f "$T/venter" ] && return
+    kill -0 "$KOPI_PID" 2>/dev/null || stop "kopien sluttede, før den kunne stoppes"
+    sleep 0.2
+  done
+  stop "kopien nåede ikke til billederne"
+}
+sleep 1
+touch "$T/langsom"
+vagten "$SK"
+env -i "${MILJOE[@]}" "${START[@]}" ugentlig > "$T/ud-stoppet.txt" 2>&1 &
+KOPI_PID=$!
+START=(/bin/zsh "$SK")
+vent_paa_billeder
+kill -TERM "$KOPI_PID"
+rc=0; wait "$KOPI_PID" 2>/dev/null || rc=$?
+KOPI_PID=''
+rm "$T/langsom" "$T/venter"
+[ "$rc" = 1 ] && grep -q '^STOP AFBRUDT: ' "$T/ud-stoppet.txt" || stop "signalet nåede ikke frem til kopien"
+! grep -q DIALOG "$T/ud-stoppet.txt" || stop "en stoppet opgave viste en dialog"
+ingen_klartekst
+hel "$k1" "$s1"; hel "$k2" "$s2"
+ok "en opgave, launchd stopper, rydder sin klartekst"
+
 # ---------- kill -9 midt i en kopi ----------
 sleep 1
 touch "$T/langsom"
 env -i "${MILJOE[@]}" /bin/zsh "$SK" kopi > "$T/ud-draebt.txt" 2>&1 &
 KOPI_PID=$!
-for _ in $(seq 600); do
-  [ -f "$T/venter" ] && break
-  kill -0 "$KOPI_PID" 2>/dev/null || stop "kopien sluttede, før den kunne dræbes"
-  sleep 0.2
-done
-[ -f "$T/venter" ] || stop "kopien nåede ikke til billederne"
+vent_paa_billeder
 kill -9 "$KOPI_PID"
 wait "$KOPI_PID" 2>/dev/null || true
 KOPI_PID=''
@@ -330,6 +385,8 @@ hel "$k4" "$s4"; hel "$k1" "$s1"; hel "$k3" "$s3"; ingen_klartekst
 grep -qx "BEMÆRK FORRIGE: $k3" "$UD" && grep -qx 'ANTAL fact 40' "$UD" && grep -qx 'ANTAL forrige_fact 80' "$UD" \
   || stop "tallene til sammenligning stod ikke før STOP"
 sk 0 "BEMÆRK IKKE_GODKENDT: $k4" status
+sk 0 "BEMÆRK DIALOG: Den nyeste kopi, $k4" tjek
+hel "$k4" "$s4"; [ "$(ls -A "$LOKAL" | wc -l | tr -d ' ')" = 8 ] || stop "tjek tog en ny kopi, mens en venter på et ja"
 sk 0 "OK godkend: $k4 er godkendt begge steder" godkend "$k4"
 hel "$k4" "$s4"
 grep -q '"godkendt": true' "$FJERN/$k4.json" || stop "serverens kvittering blev ikke overskrevet"
