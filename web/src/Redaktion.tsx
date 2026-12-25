@@ -4487,6 +4487,15 @@ const annoBox: React.CSSProperties = { border: '1px dashed rgba(136,26,51,.4)', 
 // angiver en forbindelse opad. Skriver via red_upsert_fakta (grad) / red_tilbagetraek_fakta (fjern —
 // retract af konklusionen, review 26 HIGH 2) gennem det almindelige `run`/submitChange-flow (dry-run/
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
+function HentFejlLinje({ onProevIgen, style, children }: { onProevIgen: () => void; style?: React.CSSProperties; children: React.ReactNode }) {
+  return (
+    <div role="alert" style={{ fontSize: 13, color: T.danger, ...style }}>
+      {children}{' '}
+      <button type="button" onClick={onProevIgen} style={{ font: 'inherit', fontWeight: 600, color: T.bordeaux, background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline' }}>Prøv igen</button>
+    </div>
+  );
+}
+
 function ForaeldreUkendtControl({ personId, revision, run, spoerg, sources, kildelisteFejl, dryRun, binder }: {
   personId: string;
   revision: number; // stiger efter en fortrydelse: markeringen hentes igen
@@ -4579,9 +4588,11 @@ function ForaeldreUkendtControl({ personId, revision, run, spoerg, sources, kild
       </div>
       {mk === undefined ? (
         <div style={{ fontSize: 13, color: T.inkMuted }}>Henter markering…</div>
+      ) : hentFejl ? (
+        // Uden den gemte markering vises felterne ikke: standardgraden kunne blive gemt oven i den. Ugemt tekst består.
+        <HentFejlLinje onProevIgen={genindlaes}>Kunne ikke hente, om personen er markeret.</HentFejlLinje>
       ) : (
         <>
-          {hentFejl && <div role="alert" style={{ fontSize: 13, color: T.danger, marginBottom: 9 }}>Kunne ikke hente, om personen er markeret. Hent siden igen, før du ændrer her.</div>}
           {mk && (
             <div style={{ fontSize: 13.5, color: T.inkSecondary, marginBottom: 9, lineHeight: 1.45 }}>
               Markeret: <b>{gradeLabel(mk.grade)}</b>{markeretKilde ? <> · kilde: <i>{markeretKilde}</i></> : ''}.
@@ -4617,16 +4628,22 @@ function ForaeldrePaastandeControl({ personId, run, sammeSom }: { personId: stri
   const [slot, setSlot] = useState<ForaeldreSlot | null | undefined>(undefined);
   const [egen, setEgen] = useState<BarnFamilie | null>(null); // personens EGEN fødselsfamilie + udgave
   const [rivaler, setRivaler] = useState<{ fraId: string; fam: BarnFamilie }[]>([]);
+  const [fejl, setFejl] = useState(false);
   const [konfidens, setKonfidens] = useState('sikker');
   const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
-    let alive = true; setSlot(undefined); setRivaler([]); setEgen(null);
-    fetchForaeldreSlot(personId).then((s) => { if (alive) setSlot(s); }).catch(() => { if (alive) setSlot(null); });
-    fetchBarnFamilie(personId).then((f) => { if (alive) setEgen(f); }).catch(() => {});
+    let alive = true; setSlot(undefined); setRivaler([]); setEgen(null); setFejl(false);
     // §6 trin (a): hent samme_som-linkede personers fødselsfamilier (rival-udgavers forældre).
     // Ekskludér reflexive self-links (samme_som bruges også til within-udgave-dubletter).
-    Promise.all(sammeSom.filter((l) => l.modpartId !== personId).map((l) => fetchBarnFamilie(l.modpartId).then((f) => f ? { fraId: l.modpartId, fam: f } : null)))
-      .then((rs) => { if (alive) setRivaler(rs.filter((r): r is { fraId: string; fam: BarnFamilie } => r != null)); }).catch(() => {});
+    // Fejler ét af opslagene, siges det: et tomt felt ville ligne »ingen uenighed« (#860 R39-12).
+    Promise.all([
+      fetchForaeldreSlot(personId),
+      fetchBarnFamilie(personId),
+      Promise.all(sammeSom.filter((l) => l.modpartId !== personId).map((l) => fetchBarnFamilie(l.modpartId).then((f) => f ? { fraId: l.modpartId, fam: f } : null))),
+    ]).then(([s, f, rs]) => {
+      if (!alive) return;
+      setSlot(s); setEgen(f); setRivaler(rs.filter((r): r is { fraId: string; fam: BarnFamilie } => r != null));
+    }).catch((e) => { console.warn('[redaktion] forældre kunne ikke hentes:', e); if (alive) setFejl(true); });
     return () => { alive = false; };
   }, [personId, reloadKey, sammeSom]);
   // Genindlæs først når skrivningen er afsluttet (run afventes) — ingen gæt-timer på skrive-latens.
@@ -4640,6 +4657,9 @@ function ForaeldrePaastandeControl({ personId, run, sammeSom }: { personId: stri
       payload: { barnId: personId, familyId: fam.familyId, sourceId: fam.sourceId ?? undefined, citat: fam.udgave ? `Importeret fra ${fam.udgave} (samme_som)` : undefined } }, 'Importér forældre-påstand');
     if (res && !res.dryRun) genindlaes();
   };
+  if (fejl) {
+    return <HentFejlLinje onProevIgen={genindlaes} style={{ marginTop: 14 }}>Kunne ikke hente, om kilderne er uenige om forældrene.</HentFejlLinje>;
+  }
   const kendteFams = new Set((slot?.paastande ?? []).map((p) => p.familyId));
   // Kun ægte tværudgave-rivaler: anden familie end personens egen, ikke allerede på slottet, OG en
   // anden KILDE (samme_som dækker også within-udgave-dubletter → ellers evidens-teater). Kræver at

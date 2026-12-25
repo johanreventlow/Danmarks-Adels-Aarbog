@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(), currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(), fetchVaabenEjere: vi.fn(), fetchMediaBibliotek: vi.fn(),
   fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentKortredaktoerListe: vi.fn(), fetchHaendelserForPerson: vi.fn(),
-  fetchNarrativer: vi.fn(), fetchRedObjectMedia: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
+  fetchNarrativer: vi.fn(), fetchRedObjectMedia: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(), fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(),
   fetchStoriesForPerson: vi.fn(), fetchExistingMediaBySha: vi.fn(), fetchMediaLinked: vi.fn(), performUpload: vi.fn(),
   authCb: null as null | ((event: string, userId: string | null) => void), loggetUd: [] as string[],
 }));
@@ -35,8 +35,8 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchStoriesForPerson: mocks.fetchStoriesForPerson, fetchNarrativer: mocks.fetchNarrativer,
   fetchPersonFamilie: vi.fn(async () => ({ somPartner: [], somBarn: [] })), fetchPersonRelationer: vi.fn(async () => []),
   fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: mocks.fetchRedPersonMedia, fetchRedObjectMedia: mocks.fetchRedObjectMedia,
-  fetchForaeldreUkendtMarkering: mocks.fetchForaeldreUkendtMarkering, fetchForaeldreSlot: vi.fn(async () => null),
-  fetchBarnFamilie: vi.fn(async () => null), fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
+  fetchForaeldreUkendtMarkering: mocks.fetchForaeldreUkendtMarkering, fetchForaeldreSlot: mocks.fetchForaeldreSlot,
+  fetchBarnFamilie: mocks.fetchBarnFamilie, fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
   fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: vi.fn(async () => ({ bySource: new Map(), byNarrative: new Map() })),
   fetchEntityRecords: mocks.fetchEntityRecords, fetchLineages: mocks.fetchLineages, fetchVaabenEjere: mocks.fetchVaabenEjere,
   fetchHoererUnder: vi.fn(async () => []), fetchMediaBibliotek: mocks.fetchMediaBibliotek,
@@ -155,6 +155,7 @@ beforeEach(() => {
   mocks.fetchRedObjectMedia.mockResolvedValue([]);
   mocks.fetchRedPersonMedia.mockResolvedValue([]);
   mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(null);
+  mocks.fetchForaeldreSlot.mockResolvedValue(null); mocks.fetchBarnFamilie.mockResolvedValue(null);
   mocks.fetchStoriesForPerson.mockResolvedValue([]);
   mocks.fetchExistingMediaBySha.mockResolvedValue(null);
   mocks.fetchMediaLinked.mockResolvedValue(false);
@@ -484,6 +485,35 @@ describe('A5: »Forældre ukendt« efter »Fortryd«', () => {
     await fortrydFraKvitteringen();
     await waitFor(() => expect(fjernKnap()).toBeTruthy());
     expect(felt().textContent).toMatch(/s\. 97/);
+  });
+});
+
+describe('R39-12: hentefejl i »Forældre«-felterne', () => {
+  const felt = () => screen.getByRole('group', { name: 'Forældre ukendt' });
+
+  test('»Forældre ukendt«: ingen felter eller gem-knap, før den gemte markering er hentet', async () => {
+    mocks.fetchForaeldreUkendtMarkering.mockRejectedValue(new Error('eksempelfejl'));
+    await vis();
+    const fejl = await within(felt()).findByRole('alert');
+    expect(fejl.textContent).toMatch(/Kunne ikke hente, om personen er markeret/);
+    expect(within(felt()).queryByText(/^(Markér|Opdatér)$/)).toBeNull();
+    expect(within(felt()).queryByRole('combobox')).toBeNull();
+    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: 900301, assertionId: 900302, grade: 'ingen_forbindelse', kilde: 'Opdigtet note' });
+    fireEvent.click(within(felt()).getByRole('button', { name: 'Prøv igen' }));
+    await waitFor(() => expect(within(felt()).getByText('Opdatér')).toBeTruthy());
+    expect(felt().textContent).toMatch(/Bogen forbinder ikke personen opad.*Opdigtet note/);
+  });
+
+  test.each(['fetchForaeldreSlot', 'fetchBarnFamilie'] as const)('uenige forældre: fejler %s, siges det, og Prøv igen henter feltet', async (opslag) => {
+    mocks.fetchForaeldreSlot.mockResolvedValue({ factId: 900311, status: 'omstridt', paastande: [
+      { assertionId: 900312, familyId: 900313, foraeldre: [{ personId: 900314, navn: 'Prøvefar' }], udgave: 'Bog A', side: null, sideTrykt: null, citat: null, valgt: false }] });
+    mocks[opslag].mockRejectedValueOnce(new Error('eksempelfejl'));
+    await vis();
+    const fejl = (await screen.findByText(/om kilderne er uenige om forældrene/)).closest('[role=alert]') as HTMLElement;
+    expect(screen.queryByText('Vælg denne')).toBeNull();
+    fireEvent.click(within(fejl).getByRole('button', { name: 'Prøv igen' }));
+    expect(await screen.findByText('Vælg denne')).toBeTruthy();
+    expect(screen.queryByText(/om kilderne er uenige om forældrene/)).toBeNull();
   });
 });
 

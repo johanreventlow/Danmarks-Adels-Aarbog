@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Body, BtnLabel, Mono } from '../Typography';
+import { HenteFejl } from './HenteFejl';
 import { KonfidensVaelger } from './KonfidensVaelger';
 import { fetchForaeldreSlot, fetchBarnFamilie, type ForaeldreSlot, type BarnFamilie, type SammeSomLink } from '../../data/redaktionRead';
 import { type Change } from '../../data/redaktionWrite';
@@ -16,16 +17,25 @@ export function ForaeldrePaastandePanel({ personId, onChange, sammeSom, reloadKe
   const [slot, setSlot] = useState<ForaeldreSlot | null | undefined>(undefined);
   const [egen, setEgen] = useState<BarnFamilie | null>(null); // personens EGEN fødselsfamilie + udgave
   const [rivaler, setRivaler] = useState<{ fraId: string; fam: BarnFamilie }[]>([]);
+  const [fejl, setFejl] = useState(false);
+  const [forsoeg, setForsoeg] = useState(0);
   const [konfidens, setKonfidens] = useState<string | null>('sikker');
   useEffect(() => {
-    let alive = true; setSlot(undefined); setRivaler([]); setEgen(null);
-    fetchForaeldreSlot(personId).then((s) => { if (alive) setSlot(s); }).catch(() => { if (alive) setSlot(null); });
-    fetchBarnFamilie(personId).then((f) => { if (alive) setEgen(f); }).catch(() => {});
+    let alive = true; setSlot(undefined); setRivaler([]); setEgen(null); setFejl(false);
     // ekskludér reflexive self-links (samme_som dækker også within-udgave-dubletter)
-    Promise.all(sammeSom.filter((l) => l.modpartId !== personId).map((l) => fetchBarnFamilie(l.modpartId).then((f) => f ? { fraId: l.modpartId, fam: f } : null)))
-      .then((rs) => { if (alive) setRivaler(rs.filter((r): r is { fraId: string; fam: BarnFamilie } => r != null)); }).catch(() => {});
+    // Fejler ét af opslagene, siges det: et tomt felt ville ligne »ingen uenighed« (#860 R39-12).
+    Promise.all([
+      fetchForaeldreSlot(personId),
+      fetchBarnFamilie(personId),
+      Promise.all(sammeSom.filter((l) => l.modpartId !== personId).map((l) => fetchBarnFamilie(l.modpartId).then((f) => f ? { fraId: l.modpartId, fam: f } : null))),
+    ]).then(([s, f, rs]) => {
+      if (!alive) return;
+      setSlot(s); setEgen(f); setRivaler(rs.filter((r): r is { fraId: string; fam: BarnFamilie } => r != null));
+    }).catch((e) => { console.warn('[redaktion] forældre kunne ikke hentes:', e); if (alive) setFejl(true); });
     return () => { alive = false; };
-  }, [personId, reloadKey, sammeSom]);
+  }, [personId, reloadKey, sammeSom, forsoeg]);
+
+  if (fejl) return <HenteFejl hvad="kildernes forældre" onProevIgen={() => setForsoeg((n) => n + 1)} />;
 
   const kendteFams = new Set((slot?.paastande ?? []).map((p) => p.familyId));
   // Kun ægte tværudgave-rivaler (anden familie + anden KILDE, ikke allerede på slottet). Kræver at
