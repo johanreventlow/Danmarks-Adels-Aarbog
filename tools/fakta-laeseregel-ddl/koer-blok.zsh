@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 # Læsereglen for fakta: prod-scriptet for blokken fakta-laeseregel i db-migrations.sql. Embederne fra §114 skal være i prod først. Køres
 # efter projektejerens ja, fra et rent checkout af det godkendte commit. Runbook: docs/runbooks/2026-12-25-fakta-laeseregel-ddl.md.
-# Bygget efter tools/fakta-laeseregel-ddl/koer-blok.zsh.
+# Bygget efter tools/slaegt-samlet-622-ddl/koer-blok.zsh.
 #
 #   zsh tools/fakta-laeseregel-ddl/koer-blok.zsh                                TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
 #   zsh tools/fakta-laeseregel-ddl/koer-blok.zsh --backup                       pg_dump -Fc af prod til ~/.private/fakta-laeseregel/ (0600)
