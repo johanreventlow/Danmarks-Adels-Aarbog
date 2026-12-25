@@ -81,8 +81,7 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
 
   async function efterOpret(result?: unknown) {
     const t = type; // bevares før nulstil
-    await useStore.getState().loadRedaktionModel(true);
-    if (useStore.getState().redaktionStatus !== 'ready') {
+    if (await useStore.getState().loadRedaktionModel(true) !== 'ok') {
       Alert.alert('Oprettet', 'Posten blev oprettet, men listen kunne ikke opdateres. Genindlæs appen for at se den.');
       luk();
       return;

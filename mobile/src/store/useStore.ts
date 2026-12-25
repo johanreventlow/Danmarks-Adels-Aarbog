@@ -498,7 +498,9 @@ export type State = TraeTilstand & {
   redaktionModel: import('../data/types').Model | null;
   redaktionAux: import('../data/types').Aux | null;
   redaktionStatus: 'idle' | 'loading' | 'ready' | 'error';
-  loadRedaktionModel: (force?: boolean) => Promise<void>;
+  // Svaret siger, hvad der skete: 'fejl' kræver en besked, når en model bliver stående (se genindlaesRedaktion);
+  // 'afbrudt' = logout, brugerskift eller en nyere hentning overtog.
+  loadRedaktionModel: (force?: boolean) => Promise<'ok' | 'fejl' | 'afbrudt'>;
 
   // Auth actions
   doSignIn: (email: string, password: string) => Promise<void>;
@@ -1194,9 +1196,11 @@ export const useStore = create<State>((set, get) => ({
   setRelB: (id) => set({ relB: id }),
 
   loadRedaktionModel: async (force?: boolean) => {
-    if (!force && (get().redaktionStatus === 'loading' || get().redaktionStatus === 'ready')) return;
+    if (!force && (get().redaktionStatus === 'loading' || get().redaktionStatus === 'ready')) return 'afbrudt';
     const gen = ++redaktionGeneration; // bind svaret til DENNE indlæsning (se redaktionGeneration)
-    set({ redaktionStatus: 'loading' });
+    // Har vi allerede en model, bliver den stående, mens der hentes igen: 'loading' fjerner skærmene og dermed tekst,
+    // redaktøren ikke har gemt (R39-13).
+    if (!get().redaktionModel) set({ redaktionStatus: 'loading' });
     try {
       // Redaktion collapser IKKE: en redaktør skal se de separate DB-poster for at forvalte
       // samme_som-links (spec §8 — redaktions-modellen holdes eksplicit separat).
@@ -1204,12 +1208,14 @@ export const useStore = create<State>((set, get) => ({
       // Review 37 M11: fold-prognosen skal se det rå grundlag (ægteskaber + alle forældrekanter), som
       // buildModel ikke bevarer.
       const model = { ...buildModel(res.db), ...res.udgaveLag, grundlagDb: res.db };
-      if (gen !== redaktionGeneration) return; // logout/brugerskift/nyere reload imens → kassér
+      if (gen !== redaktionGeneration) return 'afbrudt'; // logout/brugerskift/nyere reload imens → kassér
       set({ redaktionModel: model, redaktionAux: res.aux, redaktionStatus: 'ready' });
+      return 'ok';
     } catch {
-      if (gen !== redaktionGeneration) return; // en forældet fejl må ikke overskrive nyere tilstand
-      // Redaktion skal VIDE hvis det fejler — ingen fallback. Kaldere tjekker redaktionStatus.
-      set({ redaktionStatus: 'error' });
+      if (gen !== redaktionGeneration) return 'afbrudt'; // en forældet fejl må ikke overskrive nyere tilstand
+      // Redaktion skal VIDE hvis det fejler — ingen fallback. Uden model viser skærmene fejlen; ellers siger kalderen det.
+      if (!get().redaktionModel) set({ redaktionStatus: 'error' });
+      return 'fejl';
     }
   },
 
