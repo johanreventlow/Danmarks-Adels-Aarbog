@@ -99,11 +99,12 @@ def baand(eksport: dict) -> list[dict]:
     return ud
 
 
-def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict) -> list[dict]:
+def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict, loese: frozenset = frozenset()) -> list[dict]:
     """Én række pr. person i listen: `kendt`, `ny`, `kort`, `ikke_oprettet` eller `kun_oplysning` (en ægtefælle uden navn).
 
     `id` er personens id i basis, også for den, der først kommer til nu.  `levende` er listens svar for en ny og null for alle
-    andre: hos en, vi har, røres feltet ikke.  Siger listen, at en kendt er død, og ved vi det ikke, er `doedsfald` sand (N7)."""
+    andre: hos en, vi har, røres feltet ikke.  Siger listen, at en kendt er død, og ved vi det ikke, er `doedsfald` sand (N7).
+    `loese` er dem, hvis bånd til en kendt faldt væk ved et svar om familien."""
     identitet = sammenligning["identitet"]
     alle = _personer(eksport)
     if set(alle) - set(identitet):
@@ -181,7 +182,7 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict)
             faste.add(i)
             koe += naboer.get(i, ())
     for i, r in ud.items():
-        if r["udfald"] == "ny" and i not in faste:
+        if r["udfald"] == "ny" and (i not in faste or r["id"] in loese):
             levende = r["levende"]
             r["levende"] = None
             s = _spoerg(r, svar, "UDEN_BAAND", grupper[i], ["ny", "ikke_oprettet", "kobling"])
@@ -212,6 +213,7 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
            for nr, r in enumerate(eksport["relationer"])]
     fam: dict[str, dict] = {}
     ny_slaegt: dict[str, str | None] = {}
+    aabne: dict[str, dict] = {}         # nye, hvis eget bånd er et kort: deres børns slægt kan ikke afgøres endnu
 
     def familie(fid: str) -> dict:
         if fid not in fam:
@@ -349,6 +351,8 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
                 return None
             rolle = s["valg"] if s["valg"] != "godkend" else rolle
         if bid not in vores and rolle in ("barn", "adoptivbarn") and not (slaegt := faderens(par)):
+            if venter := next((aabne[p] for p in par if p in aabne), None):
+                return _venter(r, venter)
             s = _spoerg(r, svar, "SLAEGT_IKKE_GENNEM_FAREN", [bid, *ps], ["med_slaegt", "uden_slaegt", "kun_oplysning"])
             if not s or s["valg"] == "kun_oplysning":
                 r["udfald"] = r["udfald"] or "kun_oplysning"
@@ -370,6 +374,8 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
         b = person[bid]
         if not uden_for(r, b) and (f := barnets(r, b, xs)):
             r["familie_id"] = f["familie_id"]
+        if r["udfald"] == "kort":
+            aabne[bid] = r
         for x in xs:
             rel[x["nr"]] |= r
 
@@ -650,6 +656,16 @@ def regnskab(eksport: dict, plan: dict) -> None:
         raise TillaegFejl("TILLAEG_REGNSKAB")
 
 
+def _uden_baand(personer: list[dict], familier: list[dict]) -> set[str]:
+    """Nye uden en vej til en kendt gennem de familier, planen har.  Den, et menneske selv har sagt ja til, tæller ikke med."""
+    grupper = [{*f["partnere"], *(b["id"] for b in f["boern"])} for f in familier]
+    med = {r["id"] for r in personer if r["udfald"] == "kendt"}
+    while flere := [g for g in grupper if g & med and g - med]:
+        med = med.union(*flere)
+    return {r["id"] for r in personer if r["udfald"] == "ny" and r["id"] not in med
+            and not any(s["id"].startswith("UDEN_BAAND:") for s in r["svar"])}
+
+
 def kontrolsum(v: dict) -> str:
     return hashlib.sha256(json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
@@ -676,25 +692,29 @@ def kontrol_bopael(res: dict, eksport: dict, plan: dict, noder: list[dict]) -> N
 
 def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, svar: dict | None = None) -> dict:
     svar = svar or {}
-    personer = afgoer_personer(eksport, sammenligning, basis, svar)
-    familier, relationer = afgoer_familier(eksport, personer, basis, svar)
+    loese: frozenset = frozenset()
+    brugt: set[str] = set()
+    while True:         # et svar om familien kan tage det eneste bånd fra en ny person; så er hun et kort (N3)
+        personer = afgoer_personer(eksport, sammenligning, basis, svar, loese)
+        familier, relationer = afgoer_familier(eksport, personer, basis, svar)
+        brugt |= {s["id"] for r in [*personer, *relationer] for s in r["svar"]}
+        if not (nye := _uden_baand(personer, familier) - loese):
+            break
+        loese |= nye
     paastande = afgoer_paastande(eksport, noder, sammenligning["identitet"], personer, familier, basis, svar)
     raekker = [*personer, *relationer, *paastande]
-    if tabt := set(svar) - {s["id"] for r in raekker for s in r["svar"]}:
+    if tabt := set(svar) - brugt - {s["id"] for r in raekker for s in r["svar"]}:
         raise TillaegFejl(f"SVAR_RAMMER_IKKE:{len(tabt)}")
     kort: dict[str, dict] = {}
     for r in raekker:
         if "kort" in r:
             kort.setdefault(r["kort"]["id"], r.pop("kort"))
-    # et svar kan tage det eneste bånd fra en ny person; det skal kunne ses (N3)
-    med = {i for f in familier for i in [*f["partnere"], *(b["id"] for b in f["boern"])]}
-    loese = sum(r["udfald"] == "ny" and r["id"] not in med for r in personer)
     plan = {"format": FORMAT, "udgave": eksport["udgave"], "basis_sha256": kontrolsum(basis), "eksport_sha256": kontrolsum(eksport),
             "personer": personer, "familier": familier,
             "relationer": relationer, "paastande": paastande, "kort": [kort[k] for k in sorted(kort)],
             "optaelling": {k: dict(Counter(r["udfald"] for r in v)) for k, v in (
                 ("personer", personer), ("familier", familier), ("relationer", relationer),
-                ("paastande", [r for r in paastande if "relation" not in r]), ("vielser", [r for r in paastande if r["type"] == "vielse"]))} | {"nye_uden_familie": loese}}
+                ("paastande", [r for r in paastande if "relation" not in r]), ("vielser", [r for r in paastande if r["type"] == "vielse"]))}}
     regnskab(eksport, plan)
     return plan | {"plan_sha256": kontrolsum(plan)}         # svarene står på rækkerne og er dermed med i kontrolsummen
 

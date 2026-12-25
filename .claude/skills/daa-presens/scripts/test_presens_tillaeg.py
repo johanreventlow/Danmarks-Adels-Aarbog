@@ -389,10 +389,21 @@ def test_flere_aegteskaber_uden_kuld_er_et_kort():
     f, = fam(plan(l, TO, {k["id"]: {"valg": "familie", "vaerdi": "S#I-1/v2"}}), "udvid")
     assert (f["familie_id"], boern(f), f["boern"][0]["slaegt"]) == ("S#I-1/v2", ["L1#a"], "Prøve")
     p = plan(l, TO, {k["id"]: "kun_oplysning"})
-    assert (rel(p, "a")["udfald"], p["kort"], fam(p, "udvid")) == ("kun_oplysning", [], [])
-    assert (p["optaelling"]["nye_uden_familie"], plan(l, TO)["optaelling"]["nye_uden_familie"]) == (1, 0)
+    assert ([x["grund"] for x in p["kort"]], fam(p, "udvid")) == (["UDEN_BAAND"], [])      # svaret tog det eneste bånd
+    ud = {k["id"]: "kun_oplysning", "UDEN_BAAND:L1#a": "ikke_oprettet"}
+    assert (af(plan(l, TO, ud), "a")["udfald"], plan(l, TO, ud)["kort"]) == ("ikke_oprettet", [])
+    p = plan(l, TO, ud | {"UDEN_BAAND:L1#a": "ny"})
+    assert (af(p, "a")["udfald"], rel(p, "a")["udfald"], p["kort"]) == ("ny", "kun_oplysning", [])
     with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
         plan(l, TO, {k["id"]: {"valg": "familie", "vaerdi": "S#I-9"}})
+
+
+def test_en_ny_familie_uden_forbindelse_til_en_kendt_er_ogsaa_loes():
+    l = liste(post("far", gift=[G1, G2]), post("a", foraelder="far", gift=[aegte("Eva")]), post("b", foraelder="a"))
+    k, = plan(l, TO)["kort"]                    # b venter på sin fars kort, for slægten går gennem ham
+    assert rel(plan(l, TO), "b")["grund"] == "VENTER_PAA_KORT"
+    p = plan(l, TO, {k["id"]: "kun_oplysning"})
+    assert sorted(x["id"] for x in p["kort"]) == ["UDEN_BAAND:L1#a", "UDEN_BAAND:L1#a/v1", "UDEN_BAAND:L1#b"]
 
 
 def test_ny_aegtefaelle_og_to_nye_soeskende_giver_en_ny_familie():
@@ -768,8 +779,9 @@ def test_en_slaegt_gennem_tre_lister(tmp_path, capsys):
     assert [(r["udfald"], r["mod"]) for r in smed] == [("nyt_faktum", None), ("bekraeftet", "L2#a")]
     b = json.loads((tmp_path / "L3.basis").read_text(encoding="utf-8"))
     assert len(b["personer"]) == 13 and [x["id"] for x in b["fravalgte"]] == ["L1#x"]
-    dage = [(ps._dag(q["noder"][0]["foedsel"]) or q["id"]) for q in b["personer"]]
-    assert len(set(dage)) == len(dage) and paa_id(b["personer"])["L1#a"]["doed"]
+    ens = pb.paa_identitet(b["personer"] + b["fravalgte"], json.loads((tmp_path / "s").read_text(encoding="utf-8"))["identitet"])
+    assert {len(v) for v in ens.values()} == {1} and len(ens) == 14             # ingen findes to gange
+    assert paa_id(b["personer"])["L1#a"]["doed"]
     ude = "".join(capsys.readouterr())
     assert not any(x in ude for x in ("Eva", "Dora", "Hemmelig", "2010"))
     assert {stat.S_IMODE((tmp_path / f).stat().st_mode) for f in ("L1.plan", "L1.basis")} == {0o600}
