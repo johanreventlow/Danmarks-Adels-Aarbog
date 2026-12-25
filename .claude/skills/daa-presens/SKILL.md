@@ -87,6 +87,16 @@ er med.
   gives med `--slaegtsnavn`. Rettelser og trykfejlsnoter følger ikke med i en post, der er taget noget ud af.
 - En færdig fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.
 
+**Efter en sletning: find sporene på computeren.** Værktøjet læser kun og sletter aldrig noget selv; det viser sti og `navn`, `noegle` eller
+`side` (alle filer for postens PDF-side, fordi en scannet læsning kan have stavet navnet anderledes), aldrig navne eller tekst:
+
+```bash
+python3 $S/presens_spor.py <arbejdsmappe> <basisfiler uden for mappen> --noegle <record_key> [--noegle …]
+```
+
+Står personen i flere lister, gives nøglen fra hver. Projektejeren sletter listens mappe, når listen er importeret og dens fortrydelse
+lukket; bogen kan læses igen med `udelad.json`.
+
 **GDPR-ramme:** kun Claude læser siderne, og kun dem på allowlisten. Listen handler om nulevende, så intet af den må i git, issues, PR'er eller
 tests, og hvem der kan se nulevende i appen, ændres ikke (invariant 8).
 
