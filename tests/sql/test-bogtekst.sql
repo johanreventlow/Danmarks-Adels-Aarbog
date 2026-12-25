@@ -1205,14 +1205,14 @@ BEGIN
 END $t$;
 \echo OK genkoersel_fortolkning
 
--- (e) Overskriften om A på ny afvises, både ved godkendelsen og på selve observationen. Siden kan kun få det, der allerede står dér;
--- den kan altså heller ikke få en ny eller rettet overskrift (kendt følge). Andre sider er uberørte.
+-- (e) Overskriften om A på ny afvises, både ved godkendelsen og på selve observationen. Kilden kan kun få en
+-- overskrift, der allerede står synligt, eller en beregnet; altså heller ikke en ny eller rettet overskrift (kendt følge).
 DO $t$
 DECLARE f record; v_el jsonb; v text;
 BEGIN
-  FOR f IN SELECT * FROM (VALUES ('om_a','Zaxaria og hans søskende',20,'BOGTEKST_DAEKKET|private.'),('ny','Tredje led',20,'BOGTEKST_DAEKKET|private.'),
+  FOR f IN SELECT * FROM (VALUES ('om_a','Zaxaria og hans søskende',20,'BOGTEKST_DAEKKET|private.'),('om_a_kun_navnet','Zaxaria',20,'BOGTEKST_DAEKKET|private.'),('ny','Zuhrs linje',20,'BOGTEKST_DAEKKET|private.'),('beregnet','Tredje led',20,'OK'),
       ('naesten','Andet led.',20,'BOGTEKST_DAEKKET|private.'),('daekket',repeat('█',24),20,'OK'),('for_kort',repeat('█',23),20,'BOGTEKST_DAEKKET|private.'),
-      ('den_anden','Andet led',20,'OK'),('anden_side','Tredje led',21,'OK'),('sort_paa_anden_side','█████ led',21,'BOGTEKST_DAEKKET|private.')) x(navn,tekst,side,vil) LOOP
+      ('den_anden','Andet led',20,'OK'),('anden_side','Zuhrs linje',21,'BOGTEKST_DAEKKET|private.'),('sort_paa_anden_side','█████ led',21,'BOGTEKST_DAEKKET|private.')) x(navn,tekst,side,vil) LOOP
     v_el:=pg_temp.gk_overskrift(f.tekst,900,'gk-2',f.side);
     v:=pg_temp.gk_sql('gk-overskrift-2','header_evidence','red_apply_reimport_header_evidence',v_el);
     IF f.vil='OK' THEN PERFORM pg_temp.skal('genkoersel_overskrift_'||f.navn,pg_temp.forsoeg(v),'OK');
@@ -1221,8 +1221,8 @@ BEGIN
       PERFORM pg_temp.skal('genkoersel_overskrift_evidens_'||f.navn,pg_temp.afvist_efter_godkendelse(v),f.vil||'source_observation');
     END IF;
   END LOOP;
-  -- Uden sidetal i godkendelsen regnes overskriften for at stå på alle sider.
-  v_el:=pg_temp.gk_overskrift('Tredje led',900,'gk-2');
+  -- Sidetallet betyder intet for reglen.
+  v_el:=pg_temp.gk_overskrift('Zuhrs linje',900,'gk-2');
   SELECT jsonb_object_agg(key,value#-'{header,page_from}'#-'{header,page_to}') INTO v_el FROM jsonb_each(v_el);
   PERFORM pg_temp.skal('genkoersel_overskrift_uden_side',pg_temp.afvist(pg_temp.gk_sql('gk-overskrift-3','header_evidence','red_apply_reimport_header_evidence',v_el)),'BOGTEKST_DAEKKET|private.reimport_authorization');
 END $t$;
@@ -1283,8 +1283,7 @@ BEGIN
    WHERE r.record_key='gk-f' AND r.source_id=-990061 AND o.parent_observation_id IS NULL ORDER BY o.created_at,o.id LIMIT 1;
   SELECT id INTO STRICT v_p FROM private.source_record WHERE source_id=-990061 AND record_key='gk-f';
   SELECT tekst INTO v_tekst FROM gk_post WHERE rolle='F';
-  -- Overskriften har den dækkede tekst og går derfor igennem; derefter prøves den fulde tekst.
-  EXECUTE format(v_ins,v_o.occurrence_id,'header_linje',v_o.char_from,v_o.char_to,v_o.verbatim_text,v_o.extraction_run_id);
+  PERFORM pg_temp.uden_triggere(format(v_ins,v_o.occurrence_id,'header_linje',v_o.char_from,v_o.char_to,v_o.verbatim_text,v_o.extraction_run_id));
   PERFORM pg_temp.skal('luk_overskrift_paa_posten',private.bogtekst_post_daekket(v_p)::text,'true');
   PERFORM pg_temp.skal('luk_overskrift_paa_posten_tekst',pg_temp.afvist(format(v_ins,v_o.occurrence_id,'person_post',v_o.char_from,v_o.char_to,v_tekst,v_o.extraction_run_id)),'BOGTEKST_DAEKKET|private.source_observation');
   PERFORM pg_temp.skal('luk_overskrift_paa_posten_godkendelse',pg_temp.afvist(pg_temp.gk_sql('gk-luk-1','source_evidence','red_apply_reimport_source_evidence',
@@ -1293,14 +1292,15 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
 \echo OK luk_overskrift_paa_posten
 
--- 1b. Det samme gennem skriveren: posten køres med kategorien »header_linje« og den dækkede tekst (det er lovligt), og så igen med navnet.
--- Og en post, der KUN er skrevet som overskrift, er også en post: den dækkes og måles som de andre.
+-- 1b. Det samme gennem skriveren: postens tekst med kategorien »header_linje« er en overskrift og følger reglen for overskrifter.
+-- Og en post, der KUN er skrevet som overskrift, er også en post: den dækkes som de andre.
 DO $t$
-DECLARE v_tekst text:=(SELECT tekst FROM gk_post WHERE rolle='F'); v_el jsonb; v_p uuid; f record;
+DECLARE v_tekst text:=(SELECT tekst FROM gk_post WHERE rolle='F'); v_t text; v_p uuid; f record;
 BEGIN
-  SELECT jsonb_object_agg(key,value||'{"category":"header_linje"}') INTO v_el FROM jsonb_each(pg_temp.gk_s1(jsonb_build_object('F',pg_temp.daekket(v_tekst))));
-  PERFORM pg_temp.gk_koer('gk-luk-1b','source_evidence','red_apply_reimport_source_evidence',v_el);
-  PERFORM pg_temp.skal('luk_kategori',pg_temp.afvist(pg_temp.gk_sql('gk-luk-1c','source_evidence','red_apply_reimport_source_evidence',pg_temp.gk_s1(jsonb_build_object('F',v_tekst)))),'BOGTEKST_DAEKKET|private.reimport_authorization');
+  FOREACH v_t IN ARRAY ARRAY[v_tekst,pg_temp.daekket(v_tekst)] LOOP
+    PERFORM pg_temp.skal('luk_kategori',pg_temp.afvist(pg_temp.gk_sql('gk-luk-1b','source_evidence','red_apply_reimport_source_evidence',
+      (SELECT jsonb_object_agg(key,value||'{"category":"header_linje"}') FROM jsonb_each(pg_temp.gk_s1(jsonb_build_object('F',v_t)))))),'BOGTEKST_DAEKKET|private.reimport_authorization');
+  END LOOP;
   SELECT r.id INTO STRICT v_p FROM private.source_record r WHERE r.source_id=-990061 AND r.record_key='a/1';
   -- Først som den er: en tekstforekomst og en lille overskrift for sig. Dækkes kun overskriften, er posten udækket.
   PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation SET verbatim_text='████' WHERE observation_kind='header' AND occurrence_id IN (SELECT occurrence_id FROM private.source_record_anchor_event WHERE source_record_id=%L)$q$,v_p));
@@ -1308,7 +1308,7 @@ BEGIN
   PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation SET observation_kind='header_linje' WHERE occurrence_id IN (SELECT occurrence_id FROM private.source_record_anchor_event WHERE source_record_id=%L)$q$,v_p));
   SELECT count(*) AS n,count(*) FILTER (WHERE o.observation_kind LIKE 'header%') AS h INTO f FROM private.source_observation o JOIN private.source_record_anchor_event a ON a.occurrence_id=o.occurrence_id WHERE a.source_record_id=v_p AND o.parent_observation_id IS NULL;
   PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation SET verbatim_text='██st' WHERE occurrence_id IN (SELECT occurrence_id FROM private.source_record_anchor_event WHERE source_record_id=%L)$q$,v_p));
-  PERFORM pg_temp.skal('luk_kun_overskrift',(f.n>0 AND f.n=f.h)::text||private.bogtekst_post_daekket(v_p)::text||private.bogtekst_post_tager_imod(v_p,'Post')::text||private.bogtekst_post_tager_imod(v_p,'██st')::text,'truetruefalsetrue');
+  PERFORM pg_temp.skal('luk_kun_overskrift',(f.n>0 AND f.n=f.h)::text||private.bogtekst_post_daekket(v_p)::text||private.bogtekst_post_tager_imod(v_p,'Post')::text||private.bogtekst_post_tager_imod(v_p,'██st')::text,'truetruefalsefalse');
   RAISE EXCEPTION 'RUL_TILBAGE';
 EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
 \echo OK luk_kategori
@@ -1329,15 +1329,55 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
 \echo OK luk_overskrift_skjuler_ikke
 
--- En mærket kilde, hvor ingen overskrift eller etiket er dækket: nye etiketter er frie, men sorte felter kan ikke opdigtes.
+-- Én regel for alle overskrifter og etiketter i kilden. Her er alt i kilden først gjort udækket; så dækkes ét sted ad gangen: en
+-- overskrift, der er koblet til en post som sin egen forekomst, og derefter kun en posts tekst.
 DO $t$
+DECLARE v_p uuid; v_o private.source_observation%ROWTYPE; v_ins text; f record; v_t text;
 BEGIN
-  PERFORM pg_temp.skal('luk_etiket_daekket_kilde',private.bogtekst_etiket_tager_imod(-990061,'Ny etiket',false)::text||private.bogtekst_etiket_tager_imod(-990061,'Ny etiket',true)::text,'falsefalse');
-  PERFORM pg_temp.uden_triggere($q$UPDATE private.source_observation SET verbatim_text=translate(verbatim_text,'█','x') WHERE observation_kind LIKE 'header%' AND strpos(verbatim_text,'█')>0$q$);
-  PERFORM pg_temp.skal('luk_etiket_udaekket_kilde',private.bogtekst_etiket_tager_imod(-990061,'Ny etiket',false)::text||private.bogtekst_etiket_tager_imod(-990061,'Børn af ████',false)::text||private.bogtekst_etiket_tager_imod(-990061,'████',true)::text,'truefalsefalse');
+  SELECT id INTO STRICT v_p FROM private.source_record WHERE source_id=-990061 AND record_key='a/1';
+  PERFORM pg_temp.uden_triggere($q$UPDATE private.source_observation SET verbatim_text=translate(verbatim_text,'█','x') WHERE strpos(verbatim_text,'█')>0$q$);
+  SELECT o.* INTO STRICT v_o FROM private.source_observation o JOIN private.source_record_anchor_event a ON a.occurrence_id=o.occurrence_id WHERE a.source_record_id=v_p AND o.observation_kind='header';
+  v_ins:=format($q$INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,extraction_run_id)
+    SELECT occurrence_id,observation_kind,page_from,page_to,char_from,char_to,%%L,'clear','fixture',extraction_run_id FROM private.source_observation WHERE id=%L$q$,v_o.id);
+  PERFORM pg_temp.skal('een_intet_daekket',pg_temp.forsoeg(format(v_ins,'Børn af Zaxaria'))||private.bogtekst_element_afvises(-990061,'{"kuld_label":"Børn af Zaxaria"}')::text||private.bogtekst_element_afvises(-990061,'{"kuld_label":"Børn af ████"}')::text,'OKfalsetrue');
+  FOR f IN SELECT * FROM (VALUES ('koblet_overskrift','header'),('kun_en_post','person_post')) x(navn,art) LOOP
+    PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation o SET verbatim_text=CASE WHEN o.observation_kind=%L THEN '████' ELSE 'Post' END
+      WHERE occurrence_id IN (SELECT occurrence_id FROM private.source_record_anchor_event WHERE source_record_id=%L)$q$,f.art,v_p));
+    FOREACH v_t IN ARRAY ARRAY['Børn af Zaxaria','Zaxaria','██████'] LOOP
+      PERFORM pg_temp.skal('een_'||f.navn||'_observation',pg_temp.afvist(format(v_ins,v_t)),'BOGTEKST_DAEKKET|private.source_observation');
+      PERFORM pg_temp.skal('een_'||f.navn||'_overskrift',private.bogtekst_element_afvises(-990061,jsonb_build_object('header',jsonb_build_object('page_from',20,'page_to',20,'verbatim_text',v_t)))::text,'true');
+      PERFORM pg_temp.skal('een_'||f.navn||'_etiket',private.bogtekst_element_afvises(-990061,jsonb_build_object('source_record_key','b/1','kuld_label',v_t))::text,'true');
+      PERFORM pg_temp.skal('een_'||f.navn||'_kategori',private.bogtekst_element_afvises(-990061,jsonb_build_object('source_record_key','b/1','category','header','verbatim_text',v_t))::text,'true');
+    END LOOP;
+    -- Det, der står synligt i en anden overskrift, og en beregnet etiket går stadig igennem, også på den dækkede post selv.
+    PERFORM pg_temp.skal('een_'||f.navn||'_synlig',pg_temp.forsoeg(format(v_ins,'Post'))||pg_temp.forsoeg(format(v_ins,'Andet led')),'OKOK');
+  END LOOP;
   RAISE EXCEPTION 'RUL_TILBAGE';
 EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
-\echo OK luk_etiket_udaekket_kilde
+\echo OK een_regel
+
+-- En overskrift, der kobles til en dækket post, følger samme regel: den synlige kan kobles, men ikke en forekomst, hvis egen tekst er om A. En rettet udgave af en
+-- udækket overskrift er også en ny overskrift.
+DO $t$
+DECLARE v_kobl text; v_o uuid; f record;
+BEGIN
+  FOR f IN SELECT * FROM (VALUES ('synlig','Andet led','OK'),('om_a','Zaxaria','BOGTEKST_DAEKKET|private.source_record_anchor_event')) x(navn,tekst,vil) LOOP
+    v_o:=gen_random_uuid();
+    PERFORM pg_temp.uden_triggere(format($q$INSERT INTO private.source_record_occurrence(id,rendition_id,occurrence_key,page_from,page_to,char_from,char_to,verbatim_text,physical_fingerprint,structural_fingerprint,extraction_run_id)
+      SELECT %L,o.rendition_id,%L,o.page_from,o.page_to,o.char_from,o.char_to,%L,o.physical_fingerprint,o.structural_fingerprint,o.extraction_run_id FROM private.source_record_occurrence o
+        JOIN private.source_record_anchor_event a ON a.occurrence_id=o.id JOIN private.source_record r ON r.id=a.source_record_id WHERE r.source_id=-990061 AND r.record_key='gk-f' LIMIT 1$q$,v_o,'een-'||f.navn,f.tekst));
+    PERFORM pg_temp.uden_triggere(format($q$INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,extraction_run_id)
+      SELECT id,'header',page_from,page_to,char_from,char_to,'Andet led','clear','fixture',extraction_run_id FROM private.source_record_occurrence WHERE id=%L$q$,v_o));
+    v_kobl:=format($q$INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+      SELECT %L,id,'accepted','{"fixture":"x"}',1,%L,'fixtur' FROM private.source_record WHERE source_id=-990061 AND record_key='gk-f'$q$,v_o,bogtekst_test.uid('redaktoer'));
+    PERFORM pg_temp.skal('een_kobling_'||f.navn,CASE WHEN f.vil='OK' THEN pg_temp.forsoeg(v_kobl) ELSE pg_temp.afvist(v_kobl) END,f.vil);
+  END LOOP;
+  PERFORM pg_temp.skal('een_rettet_overskrift',pg_temp.afvist($q$INSERT INTO private.source_observation_text(observation_id,rendition_id,version,verbatim_text,char_from,char_to)
+    SELECT b.id,o.rendition_id,1,'Zaxaria',b.char_from,b.char_to FROM private.source_observation b JOIN private.source_record_occurrence o ON o.id=b.occurrence_id WHERE b.verbatim_text='Andet led' AND b.observation_kind='header_linje' LIMIT 1$q$),
+    'BOGTEKST_DAEKKET|private.source_observation_text');
+  RAISE EXCEPTION 'RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
+\echo OK een_kobling
 
 -- 3. Fortolkninger af en dækket post: hvert citat skal være et heltal, der peger på en gældende klausul, som ikke er dækket. Skriveren
 -- omsætter selv »03« til 3, så godkendelsen må ikke sammenligne tekst.
@@ -1360,6 +1400,22 @@ BEGIN
   -- KENDT GRÆNSE: citerer fortolkningen en udækket klausul, kan databasen ikke se, om værdien nævner den slettede. Det samme gælder en
   -- klausul, der kun er dækket delvist. Det lokale værktøj (»udelad«) bærer den.
   PERFORM pg_temp.skal('luk_citat_kendt_graense',private.bogtekst_element_afvises(-990061,pg_temp.gk_s3('F',2,v_kl[2],'Zaxaria')->v_k)::text,'false');
+END $t$;
+-- En klausul, der kun er dækket delvist, kan citeres: godkendelsen og skriverens bevis sætter grænsen samme sted (helt dækket eller ej).
+DO $t$
+DECLARE v_kl text[]:=pg_temp.gk_dele_f(); v_p uuid; v_m int; f record; v_q text;
+BEGIN
+  SELECT id INTO STRICT v_p FROM private.source_record WHERE source_id=-990061 AND record_key='gk-f';
+  FOR f IN SELECT * FROM (VALUES ('delvist',left(v_kl[2],-4)||'████','OK'),('helt',repeat('█',char_length(v_kl[2])),'BOGTEKST_DAEKKET|private.reimport_authorization')) x(navn,tekst,vil) LOOP
+    BEGIN
+      PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation SET verbatim_text=%L WHERE clause_ordinal=2 AND verbatim_text=%L AND occurrence_id IN (SELECT occurrence_id FROM private.source_record_anchor_event WHERE source_record_id=%L)$q$,f.tekst,v_kl[2],v_p));
+      SELECT count(*) INTO v_m FROM private.source_observation WHERE clause_ordinal=2 AND verbatim_text=f.tekst;
+      PERFORM pg_temp.skal('luk_citat_'||f.navn||'_lagt',(v_m>0)::text,'true');
+      v_q:=pg_temp.gk_sql('gk-luk-4','interpretation_proposals','red_apply_reimport_interpretation_proposal',pg_temp.gk_s3('F',2,f.tekst,'Zmand'));
+      PERFORM pg_temp.skal('luk_citat_'||f.navn||'_daekket',CASE WHEN f.vil='OK' THEN pg_temp.forsoeg(v_q) ELSE pg_temp.afvist(v_q) END,f.vil);
+      RAISE EXCEPTION 'RUL_TILBAGE';
+    EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END;
+  END LOOP;
 END $t$;
 \echo OK luk_citater
 
@@ -1389,7 +1445,7 @@ DECLARE v_o private.source_observation%ROWTYPE; v_f text;
 BEGIN
   SELECT o.* INTO STRICT v_o FROM private.source_observation o JOIN private.source_record_anchor_event a ON a.occurrence_id=o.occurrence_id
    WHERE a.source_record_id=bogtekst_test.uid('record3_F') AND o.parent_observation_id IS NULL;
-  FOREACH v_f IN ARRAY ARRAY['bogtekst_post_tager_imod(uuid,text)','bogtekst_side_tager_imod(bigint,int,int,text)','bogtekst_element_afvises(bigint,jsonb)','bogtekst_sorte_felter(text)','bogtekst_etiketter_tager_imod(bigint,uuid,text,text,text[])','bogtekst_etiket_tager_imod(bigint,text,boolean)'] LOOP
+  FOREACH v_f IN ARRAY ARRAY['bogtekst_post_tager_imod(uuid,text)','bogtekst_overskrift_tager_imod(bigint,text)','bogtekst_element_afvises(bigint,jsonb)','bogtekst_sorte_felter(text)'] LOOP
     EXECUTE regexp_replace(pg_get_functiondef(('private.'||v_f)::regprocedure),'AS \$function\$.*\$function\$',CASE v_f WHEN 'bogtekst_sorte_felter(text)' THEN 'AS $x$ SELECT ARRAY[1/0] $x$'
       WHEN 'bogtekst_element_afvises(bigint,jsonb)' THEN 'AS $x$ BEGIN RETURN 1/0=1; END $x$' ELSE 'AS $x$ SELECT 1/0=1 $x$' END);
   END LOOP;
@@ -1585,8 +1641,8 @@ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF
 \echo OK redaktion_koblet_overskrift
 
 -- Etiketterne på en placering (»Børn af …«) er overskrifter afskrevet fra bogen. Liste 1's overskrift er dækket, og B's placering er
--- dækket i alle tre felter; F's er det ikke. Beregnede etiketter (tal, romertal, »Andet led«, »header:100«) går altid igennem dér, hvor
--- feltet ikke er dækket; alt andet skal stå synligt i kildens overskrifter eller etiketter i forvejen.
+-- dækket i alle tre felter; F's er det ikke. Beregnede etiketter (tal, romertal, »Andet led«, »header:100«) går altid igennem;
+-- alt andet skal stå synligt i kildens overskrifter eller etiketter i forvejen.
 CREATE FUNCTION pg_temp.re_placering(p_rolle text,p_gen text,p_kuld text,p_sti text[]) RETURNS text LANGUAGE sql AS $$
   SELECT format($q$WITH p AS (INSERT INTO private.source_record_placement(source_record_id,scheme_entry_id,generation_label_raw,kuld_label,section_path,header_observation_id,supersedes_placement_id,initial_status)
       SELECT source_record_id,scheme_entry_id,%L,%L,%L::text[],header_observation_id,NULL,'proposed' FROM private.source_record_placement WHERE source_record_id=%L LIMIT 1 RETURNING id)
@@ -1600,17 +1656,18 @@ BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('b_uaendret','B',v_g,v_kuld,v_sti,true),('b_tom','B',NULL,NULL,'{}'::text[],true),
       ('b_led_igen','B','Zaxaria og hans søskende',v_kuld,v_sti,false),('b_kuld_igen','B',v_g,'Zaxarias kuld',v_sti,false),('b_sti_igen','B',v_g,v_kuld,ARRAY['Linje A','Zaxaria og hans søskende'],false),
-      ('b_kuld_beregnet','B',v_g,'IV',v_sti,false),('b_kuld_kortere','B',v_g,'█████',v_sti,false),('b_sti_flyttet','B',v_g,v_kuld,ARRAY[v_g,'Linje A'],true),
+      ('b_kuld_beregnet','B',v_g,'IV',v_sti,true),('b_kuld_kortere','B',v_g,'█████',v_sti,false),('b_sti_flyttet','B',v_g,v_kuld,ARRAY[v_g,'Linje A'],true),
       ('f_beregnet','F','Andet led','IV',ARRAY['header:100','2. slægtled'],true),('f_synlig','F','Første led',NULL,ARRAY['Linje A'],true),('f_daekket_som_i_forvejen','F',v_g,NULL,'{}',true),
       ('f_led','F','Børn af Zaxaria',NULL,'{}',false),('f_kuld','F',NULL,'Zaxarias kuld','{}',false),('f_sti','F',NULL,NULL,ARRAY['Linje A','Zaxaria'],false),('f_ny_etiket','F','Helt ny etiket',NULL,'{}',false),
-      ('f_sort_opdigtet','F',NULL,repeat('█',40),'{}',false),('f_tal_og_navn','F',NULL,'IV Zaxaria','{}',false),('f_linjeskift','F',NULL,E'IV\nZaxaria','{}',false)) x(navn,rolle,g,k,s,vil) LOOP
+      ('f_sort_opdigtet','F',NULL,repeat('█',40),'{}',false),('f_tal_og_navn','F',NULL,'IV Zaxaria','{}',false),('f_linjeskift','F',NULL,E'IV\nZaxaria','{}',false),
+      ('f_navn_liv','F',NULL,'Liv','{}',false),('f_navn_versaler','F',NULL,'LIV','{}',false),('f_navn_vi','F',NULL,'Vi','{}',false),('f_romertal','F',NULL,'XXIX. kuld','{}',true)) x(navn,rolle,g,k,s,vil) LOOP
     PERFORM pg_temp.skal('redaktion_etiket_'||f.navn,CASE WHEN f.vil THEN pg_temp.forsoeg(pg_temp.re_placering(f.rolle,f.g,f.k,f.s)) ELSE pg_temp.afvist(pg_temp.re_placering(f.rolle,f.g,f.k,f.s)) END,
       CASE WHEN f.vil THEN 'OK' ELSE 'BOGTEKST_DAEKKET|private.source_record_placement' END);
     v_el:=jsonb_build_object('source_record_key',CASE f.rolle WHEN 'B' THEN 'L1#3' ELSE 'L1#1' END,'generation_label_raw',f.g,'kuld_label',f.k,'section_path',to_jsonb(f.s));
     PERFORM pg_temp.skal('redaktion_etiket_godkendelse_'||f.navn,private.bogtekst_element_afvises(-883001,v_el)::text,(NOT f.vil)::text);
     v_n:=v_n+1;
   END LOOP;
-  PERFORM pg_temp.skal('redaktion_etiketter_antal',v_n::text,'18');
+  PERFORM pg_temp.skal('redaktion_etiketter_antal',v_n::text,'22');
   v_el:=jsonb_build_object('source_record_key','L1#3','generation_label_raw',v_g,'kuld_label','Zaxarias kuld','section_path',to_jsonb(v_sti));
   PERFORM pg_temp.skal('redaktion_etiket_godkendelse',pg_temp.afvist(format('SELECT bogtekst_test.batch(%L,%L,%L,%L)','re-placering','record_placement','red_apply_reimport_record_placement',jsonb_build_object('record-placement:L1#3',v_el))),
     'BOGTEKST_DAEKKET|private.reimport_authorization');
@@ -1639,19 +1696,32 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
 \echo OK redaktion_koordinat
 
--- Linjenavne: også dem afskriver strukturskriveren fra overskrifterne. Er en linjeoverskrift dækket, kan kilden kun få linjenavne, der
--- allerede står synligt.
+-- Linjernes og inddelingens navne er også afskrevet fra overskrifterne og følger samme regel. Slægtens eget navn dækkes aldrig.
 DO $t$
 DECLARE f record; v_el jsonb;
 BEGIN
   FOR f IN SELECT * FROM (VALUES ('synlig','Linje A',true),('navn','Zaxarias linje',false),('ny','Linje B',false)) x(navn,l,vil) LOOP
     PERFORM pg_temp.skal('redaktion_linje_'||f.navn,CASE WHEN f.vil THEN pg_temp.forsoeg(s.q) ELSE pg_temp.afvist(s.q) END,CASE WHEN f.vil THEN 'OK' ELSE 'BOGTEKST_DAEKKET' END)
       FROM (VALUES (format('INSERT INTO public.lineage(source_id,kode,navn,slaegt_id) VALUES (-883001,%L,%L,-883001)','RE',f.l)),(format('INSERT INTO public.lineage(source_id,kode,navn,canonical_label,slaegt_id) VALUES (-883001,%L,%L,%L,-883001)','RE','Linje A',f.l)),
-        (format('INSERT INTO public.lineage_scheme_entry(scheme_id,slaegt_id,code,label,sort_order) VALUES (-883001,-883001,%L,%L,99)','RE',f.l))) s(q);
+        (format('INSERT INTO public.lineage_scheme_entry(scheme_id,slaegt_id,code,label,sort_order) VALUES (-883001,-883001,%L,%L,99)','RE',f.l)),
+        (format('INSERT INTO public.lineage_scheme(slaegt_id,source_id,kind,label) VALUES (-883001,-883001,%L,%L)','presensliste',f.l))) s(q);
     v_el:=jsonb_build_object('linjer',jsonb_build_array(jsonb_build_object('kode','A','navn','Linje A','canonical_label',f.l,'sort_order',1)));
     PERFORM pg_temp.skal('redaktion_linje_godkendelse_'||f.navn,private.bogtekst_element_afvises(-883001,v_el)::text,(NOT f.vil)::text);
+    PERFORM pg_temp.skal('redaktion_rod_og_skema_'||f.navn,private.bogtekst_element_afvises(-883001,jsonb_build_object('rod',jsonb_build_object('navn',f.l,'slaegtsnavn','Zaxaria')))::text
+      ||private.bogtekst_element_afvises(-883001,jsonb_build_object('skema',jsonb_build_object('label',f.l)))::text||private.bogtekst_element_afvises(-883001,jsonb_build_object('slaegt',jsonb_build_object('navn',f.l),'linjer','[]'::jsonb))::text,
+      (NOT f.vil)::text||(NOT f.vil)::text||'false');
   END LOOP;
 END $t$;
+-- KENDT GRÆNSE: værnet ser nye rækker. Ingen skriver retter et linjenavn; det kan kun gøres direkte i databasen, som redaktørens øvrige
+-- frie tekst. Placeringens etiketter kan slet ikke rettes.
+DO $t$
+DECLARE v_l bigint;
+BEGIN
+  INSERT INTO public.lineage(source_id,kode,navn,slaegt_id) VALUES (-883001,'REU','Linje A',-883001) RETURNING id INTO v_l;
+  PERFORM pg_temp.skal('redaktion_linje_rettes_kendt_graense',pg_temp.forsoeg(format('UPDATE public.lineage SET navn=%L WHERE id=%s','Zaxarias linje',v_l)),'OK');
+  PERFORM pg_temp.skal('redaktion_etiket_rettes_ikke',pg_temp.forsoeg(format('UPDATE private.source_record_placement SET kuld_label=%L WHERE source_record_id=%L','Zaxarias kuld',bogtekst_test.uid('record1_B'))),'EVIDENCE_APPEND_ONLY');
+  RAISE EXCEPTION 'RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
 \echo OK redaktion_linjenavne
 
 -- Posten er nu både rettet og dækket. Bogens tekst (uden rettelserne) med A dækket kan køres igen; med A's navn kan den ikke.

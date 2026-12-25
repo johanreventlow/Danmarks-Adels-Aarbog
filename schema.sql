@@ -31506,8 +31506,8 @@ $bogtekst_sorte_felter$;
 -- om postens tekst og udelades. Men kun når ALLE forekomstens hele observationer er overskrifter, og posten også har en anden
 -- forekomst: en overskrift lagt på postens egen forekomst, eller en post, der kun er skrevet som overskrift, skjuler ikke en dækning.
 CREATE OR REPLACE FUNCTION private.bogtekst_postens_forekomster(p_source_record_id uuid)
-RETURNS TABLE(occurrence_id uuid, kun_overskrift boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_postens_forekomster$
-  SELECT x.id,x.kun FROM (SELECT f.id,f.kun,bool_and(f.kun) OVER () AS alle FROM (
+RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_postens_forekomster$
+  SELECT x.id FROM (SELECT f.id,f.kun,bool_and(f.kun) OVER () AS alle FROM (
     SELECT o.id,coalesce((SELECT bool_and(b.observation_kind LIKE 'header%') FROM private.source_observation b WHERE b.occurrence_id=o.id AND b.parent_observation_id IS NULL),false) AS kun
       FROM private.source_record_occurrence o
      WHERE o.id IN (SELECT a.occurrence_id FROM private.source_record_anchor_event a WHERE a.source_record_id=p_source_record_id AND a.decision_status='accepted')) f) x
@@ -31517,7 +31517,7 @@ $bogtekst_postens_forekomster$;
 -- Er noget af postens tekst dækket? Alle dens forekomster tæller, også deres ældre tekstudgaver.
 CREATE OR REPLACE FUNCTION private.bogtekst_post_daekket(p_source_record_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_post_daekket$
-  SELECT EXISTS (SELECT 1 FROM private.bogtekst_postens_forekomster(p_source_record_id) f
+  SELECT EXISTS (SELECT 1 FROM private.bogtekst_postens_forekomster(p_source_record_id) f(occurrence_id)
     CROSS JOIN LATERAL (SELECT o.verbatim_text FROM private.source_record_occurrence o WHERE o.id=f.occurrence_id
       UNION ALL SELECT b.verbatim_text FROM private.source_observation b WHERE b.occurrence_id=f.occurrence_id
       UNION ALL SELECT t.verbatim_text FROM private.source_observation b JOIN private.source_observation_text t ON t.observation_id=b.id WHERE b.occurrence_id=f.occurrence_id) x(tekst)
@@ -31530,57 +31530,37 @@ $bogtekst_post_daekket$;
 CREATE OR REPLACE FUNCTION private.bogtekst_post_tager_imod(p_source_record_id uuid, p_tekst text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_post_tager_imod$
   SELECT CASE WHEN NOT private.bogtekst_post_daekket(p_source_record_id) THEN private.bogtekst_sorte_felter(p_tekst)='{}'
-    ELSE EXISTS (SELECT 1 FROM private.bogtekst_postens_forekomster(p_source_record_id) f
-           JOIN private.source_observation b ON b.occurrence_id=f.occurrence_id AND b.parent_observation_id IS NULL AND (f.kun_overskrift OR b.observation_kind NOT LIKE 'header%')
+    ELSE EXISTS (SELECT 1 FROM private.bogtekst_postens_forekomster(p_source_record_id) f(occurrence_id)
+           JOIN private.source_observation b ON b.occurrence_id=f.occurrence_id AND b.parent_observation_id IS NULL AND b.observation_kind NOT LIKE 'header%'
           CROSS JOIN LATERAL private.helpost_text_current(b.id) c
           WHERE strpos(c.verbatim_text,'█')>0 AND private.bogtekst_sorte_felter(c.verbatim_text)=private.bogtekst_sorte_felter(p_tekst)) END
 $bogtekst_post_tager_imod$;
 
--- Må siden få denne overskrift? En overskrift er en forekomst uden post. Er en overskrift på en af siderne dækket, skal den nye være
--- lig en, der allerede står dér, tegn for tegn; siden kan altså hverken få en ny eller en rettet overskrift. Ellers må den ikke have
--- sorte felter. Et ukendt sidetal regnes for alle sider.
-CREATE OR REPLACE FUNCTION private.bogtekst_side_tager_imod(p_source_id bigint, p_side_fra int, p_side_til int, p_tekst text)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_side_tager_imod$
-  SELECT CASE WHEN coalesce(bool_or(strpos(b.verbatim_text,'█')>0),false) THEN bool_or(b.verbatim_text IS NOT DISTINCT FROM p_tekst)
-              ELSE private.bogtekst_sorte_felter(p_tekst)='{}' END
-    FROM private.source_rendition r JOIN private.source_record_occurrence o ON o.rendition_id=r.id
-    JOIN private.source_observation b ON b.occurrence_id=o.id
-   WHERE r.source_id=p_source_id AND coalesce(b.page_from<=p_side_til AND b.page_to>=p_side_fra,true)
-     AND NOT EXISTS (SELECT 1 FROM private.source_record_anchor_event a WHERE a.occurrence_id=o.id AND a.decision_status='accepted')
-$bogtekst_side_tager_imod$;
-
--- Overskrifter gemmes også som etiketter: placeringens led, kuld og sti (»Børn af …«) og linjernes navne. Må kilden få denne etiket?
--- En beregnet etiket (tal, romertal, »Andet led«, »header:100«) bærer ingen tekst fra bogen. Alt andet skal, når en overskrift eller
--- en etiket i kilden er dækket, i forvejen stå synligt i en af kildens overskrifter eller etiketter; så kan den ikke bringe noget
--- tilbage. Det samme gælder altid en etiket med sorte felter. p_kun_linjer: linjenavne afhænger kun af, om en linjes navn er dækket.
-CREATE OR REPLACE FUNCTION private.bogtekst_etiket_tager_imod(p_source_id bigint, p_etiket text, p_kun_linjer boolean)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_etiket_tager_imod$
-  WITH kendt(tekst,stykke,linje) AS (
-    SELECT b.verbatim_text,true,b.observation_kind='header_linje' FROM private.source_rendition r JOIN private.source_record_occurrence o ON o.rendition_id=r.id
-      JOIN private.source_observation b ON b.occurrence_id=o.id AND b.observation_kind LIKE 'header%'
-     WHERE r.source_id=p_source_id AND NOT EXISTS (SELECT 1 FROM private.source_record_anchor_event a WHERE a.occurrence_id=o.id AND a.decision_status='accepted')
-    UNION ALL SELECT e.tekst,false,false FROM private.source_record r JOIN private.source_record_placement p ON p.source_record_id=r.id
+-- Den ene regel for overskrifter og etiketter. Overskrifterne (»Børn af …«) står i observationer af arten header…, koblet til en post
+-- eller ej, og er skrevet af som etiketter: placeringens led, kuld og sti, linjernes navne og inddelingens navn. Må kilden få denne?
+--   En beregnet etiket (tal, romertal, »Andet led«, »header:100«) bærer ingen tekst fra bogen og må altid.
+--   Står den i forvejen synligt i en overskrift eller etiket i kilden, bringer den ikke noget tilbage. Med sorte felter: kun magen til.
+--   Ellers kun, når intet i kilden er dækket; heller ikke en posts tekst, for den kunne ellers komme igen som »overskrift«.
+-- Reglen er med vilje streng: efter en dækning kan kilden ikke få nye eller rettede overskrifter og linjenavne.
+-- slaegt.navn, slaegt.sorteringsnavn og lineage.slaegtsnavn prøves ikke: slægtens eget navn dækkes aldrig (»bliver« i registret).
+CREATE OR REPLACE FUNCTION private.bogtekst_overskrift_tager_imod(p_source_id bigint, p_tekst text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_overskrift_tager_imod$
+  WITH kendt(tekst,overskrift) AS (
+    SELECT b.verbatim_text,b.observation_kind LIKE 'header%' FROM private.source_rendition r JOIN private.source_record_occurrence o ON o.rendition_id=r.id
+      JOIN private.source_observation b ON b.occurrence_id=o.id AND b.parent_observation_id IS NULL WHERE r.source_id=p_source_id
+    UNION ALL SELECT e.tekst,true FROM private.source_record r JOIN private.source_record_placement p ON p.source_record_id=r.id
       CROSS JOIN LATERAL unnest(ARRAY[p.generation_label_raw,p.kuld_label]||p.section_path) e(tekst) WHERE r.source_id=p_source_id
-    UNION ALL SELECT e.label,false,true FROM public.lineage_scheme s JOIN public.lineage_scheme_entry e ON e.scheme_id=s.id WHERE s.source_id=p_source_id
-    UNION ALL SELECT e.tekst,false,true FROM public.lineage l CROSS JOIN LATERAL (VALUES (l.navn),(l.canonical_label)) e(tekst) WHERE l.source_id=p_source_id)
-  SELECT CASE WHEN btrim(coalesce(p_etiket,''))='' THEN true
-    WHEN p_etiket ~* '^(header:[0-9]{1,9}|([0-9]{1,3}|[ivxlc]{1,8}|første|anden|andet|tredje|fjerde|femte|sjette|syvende|ottende|niende|tiende|ellevte|tolvte|trettende|fjortende|femtende|sekstende|syttende|attende|nittende|tyvende)[.]?( (slægtled|led|kuld|ægteskab))?)$'
-      AND p_etiket !~ '[\n\r]' THEN true
-    WHEN strpos(p_etiket,'█')=0 AND NOT EXISTS (SELECT 1 FROM kendt k WHERE strpos(k.tekst,'█')>0 AND (k.linje OR NOT p_kun_linjer)) THEN true
-    ELSE EXISTS (SELECT 1 FROM kendt k WHERE k.tekst=p_etiket OR (k.stykke AND strpos(lower(k.tekst),lower(p_etiket))>0)) END
-$bogtekst_etiket_tager_imod$;
-
--- Må posten få en placering med disse etiketter? Er et felt dækket i en af postens placeringer, skal den nye værdi have de samme sorte
--- felter eller være tom. Desuden skal hver etiket kunne tages imod af kilden.
-CREATE OR REPLACE FUNCTION private.bogtekst_etiketter_tager_imod(p_source_id bigint, p_source_record_id uuid, p_led text, p_kuld text, p_sti text[])
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_etiketter_tager_imod$
-  SELECT NOT EXISTS (SELECT 1 FROM (VALUES ('led',p_led),('kuld',p_kuld),('sti',array_to_string(p_sti,E'\n'))) n(felt,tekst)
-      JOIN (SELECT v.felt,array_agg(private.bogtekst_sorte_felter(v.tekst)::text) AS moenstre FROM private.source_record_placement p
-             CROSS JOIN LATERAL (VALUES ('led',p.generation_label_raw),('kuld',p.kuld_label),('sti',array_to_string(p.section_path,E'\n'))) v(felt,tekst)
-             WHERE p.source_record_id=p_source_record_id AND strpos(v.tekst,'█')>0 GROUP BY v.felt) g USING (felt)
-      WHERE coalesce(n.tekst,'')<>'' AND private.bogtekst_sorte_felter(n.tekst)::text<>ALL(g.moenstre))
-    AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY[p_led,p_kuld]||p_sti) e(tekst) WHERE NOT private.bogtekst_etiket_tager_imod(p_source_id,e.tekst,false))
-$bogtekst_etiketter_tager_imod$;
+    UNION ALL SELECT e.tekst,true FROM public.lineage_scheme s LEFT JOIN public.lineage_scheme_entry n ON n.scheme_id=s.id
+      CROSS JOIN LATERAL (VALUES (s.label),(n.label)) e(tekst) WHERE s.source_id=p_source_id
+    UNION ALL SELECT e.tekst,true FROM public.lineage l LEFT JOIN public.lineage rod ON rod.id=l.parent_lineage_id
+      CROSS JOIN LATERAL (VALUES (l.navn),(l.canonical_label),(rod.navn),(rod.canonical_label)) e(tekst) WHERE l.source_id=p_source_id)
+  SELECT CASE WHEN btrim(coalesce(p_tekst,''))='' THEN true
+    WHEN p_tekst ~ '^X{0,3}(IX|IV|V?I{0,3})[.]?( (slægtled|led|kuld|ægteskab))?$' THEN true
+    WHEN p_tekst ~* '^(header:[0-9]{1,9}|([0-9]{1,3}|første|anden|andet|tredje|fjerde|femte|sjette|syvende|ottende|niende|tiende|ellevte|tolvte|trettende|fjortende|femtende|sekstende|syttende|attende|nittende|tyvende)[.]?( (slægtled|led|kuld|ægteskab))?)$' THEN true
+    WHEN strpos(p_tekst,'█')>0 THEN EXISTS (SELECT 1 FROM kendt k WHERE k.overskrift AND k.tekst=p_tekst)
+    ELSE EXISTS (SELECT 1 FROM kendt k WHERE k.overskrift AND strpos(lower(k.tekst),lower(p_tekst))>0)
+      OR NOT EXISTS (SELECT 1 FROM kendt k WHERE strpos(k.tekst,'█')>0) END
+$bogtekst_overskrift_tager_imod$;
 
 -- De dele af et element, der kan bære en posts tekst, også når de ligger inde i andre: godkendelsen af en import gemmer de gamle
 -- manifester som JSON i en tekst (s3_manifester[].manifest_text), og den skal ikke være en bagdør til den slettede tekst.
@@ -31589,7 +31569,7 @@ RETURNS SETOF jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = p
 DECLARE v_t text;
 BEGIN
   RETURN QUERY SELECT x FROM jsonb_path_query(p_v,'strict $.**') x
-    WHERE jsonb_typeof(x)='object' AND x ?| ARRAY['source_record_key','header','generation_label_raw','kuld_label','section_path','linjer'];
+    WHERE jsonb_typeof(x)='object' AND x ?| ARRAY['source_record_key','header','generation_label_raw','kuld_label','section_path','linjer','rod','skema'];
   FOR v_t IN SELECT x#>>'{}' FROM jsonb_path_query(p_v,'strict $.** ? (@.type() == "string")') x WHERE x#>>'{}' ~ '^\s*[[{"]' LOOP
     IF pg_input_is_valid(v_t,'jsonb') THEN RETURN QUERY SELECT * FROM private.bogtekst_element_dele(v_t::jsonb); END IF;
   END LOOP;
@@ -31597,37 +31577,32 @@ END
 $bogtekst_element_dele$;
 
 -- Bærer elementet tekst, som en dækket post eller overskrift ikke må få igen? Delene er skrivernes egne payloads:
---   source_record_key + verbatim_text eller narrative.text   postens tekst (kildetekst, tekstrettelse, gammel persontekst)
+--   source_record_key + verbatim_text eller narrative.text   postens tekst (kildetekst, tekstrettelse, gammel persontekst); med
+--                                                            kategorien header… er teksten en overskrift
 --   source_record_key + claims                               fortolkninger af en dækket post
 --   header                                                   en overskrift
 --   generation_label_raw, kuld_label, section_path           en placerings etiketter
---   linjer                                                   linjernes navne
+--   linjer, rod, skema                                       linjernes og inddelingens navne
 -- En ukendt form afvises: værnet omsætter ikke, for skriveren kan omsætte anderledes (»03« bliver til 3).
 CREATE OR REPLACE FUNCTION private.bogtekst_element_afvises(p_source_id bigint, p_element jsonb)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_element_afvises$
-DECLARE d jsonb; v_h jsonb; v_post uuid; v_tekst text; v_aabne text[];
+DECLARE d jsonb; v_post uuid; v_tekst text; v_aabne text[];
 BEGIN
   FOR d IN SELECT * FROM private.bogtekst_element_dele(p_element) LOOP
-    v_h:=d->'header';
-    IF jsonb_typeof(v_h)='object' AND v_h ? 'verbatim_text' AND NOT private.bogtekst_side_tager_imod(p_source_id,
-         CASE WHEN v_h->>'page_from' ~ '^[0-9]{1,9}$' THEN (v_h->>'page_from')::int END,
-         CASE WHEN v_h->>'page_to' ~ '^[0-9]{1,9}$' THEN (v_h->>'page_to')::int END,v_h->>'verbatim_text') THEN
-      RETURN true;
-    END IF;
-    IF jsonb_path_exists(d,'lax $.linjer[*].*') AND EXISTS (SELECT 1 FROM jsonb_path_query(d,'lax $.linjer[*].keyvalue()') l
-         WHERE l->>'key' IN ('navn','canonical_label') AND NOT private.bogtekst_etiket_tager_imod(p_source_id,l->>'value',true)) THEN
+    IF EXISTS (SELECT 1 FROM unnest(ARRAY['$.header.verbatim_text.**','$.generation_label_raw.**','$.kuld_label.**','$.section_path.**','$.linjer[*].navn.**',
+           '$.linjer[*].canonical_label.**','$.rod.navn.**','$.skema.label.**']::jsonpath[]) sti CROSS JOIN LATERAL jsonb_path_query(d,sti) t
+         WHERE jsonb_typeof(t)='string' AND NOT private.bogtekst_overskrift_tager_imod(p_source_id,t#>>'{}')) THEN
       RETURN true;
     END IF;
     v_post:=NULL;
     IF d->>'source_record_key' IS NOT NULL THEN
       SELECT id INTO v_post FROM private.source_record WHERE source_id=p_source_id AND record_key=d->>'source_record_key';
     END IF;
-    IF d ?| ARRAY['generation_label_raw','kuld_label','section_path'] AND NOT private.bogtekst_etiketter_tager_imod(p_source_id,v_post,d->>'generation_label_raw',d->>'kuld_label',
-         CASE jsonb_typeof(d->'section_path') WHEN 'array' THEN ARRAY(SELECT x.value FROM jsonb_array_elements_text(d->'section_path') WITH ORDINALITY x(value,nr) ORDER BY x.nr)
-           ELSE ARRAY[d->>'section_path'] END) THEN
-      RETURN true;
-    END IF;
     CONTINUE WHEN d->>'source_record_key' IS NULL;
+    IF d->>'category' LIKE 'header%' THEN
+      IF NOT private.bogtekst_overskrift_tager_imod(p_source_id,d->>'verbatim_text') THEN RETURN true; END IF;
+      d:=d-'verbatim_text';
+    END IF;
     FOREACH v_tekst IN ARRAY ARRAY[d->>'verbatim_text',d#>>'{narrative,text}'] LOOP
       IF v_tekst IS NOT NULL AND NOT private.bogtekst_post_tager_imod(v_post,v_tekst) THEN RETURN true; END IF;
     END LOOP;
@@ -31653,21 +31628,22 @@ $bogtekst_element_afvises$;
 -- Værnet ved INSERT i de tabeller, hvor teksten kan komme ind. En umærket kilde slås op på sin nøgle og går videre med det samme.
 --   source_record_anchor_event  her kobles forekomstens tekst til posten; en forekomst for sig kan ikke kendes. Et nyt trin i en
 --                               kobling, der allerede er godkendt, er ikke ny tekst. Observationer, der er skrevet før koblingen, prøves her.
---   source_observation          hele observationer, målt mod hver post, forekomsten er koblet til (også en foreslået kobling), ellers siden.
+--   source_observation          hele observationer, målt mod hver post, forekomsten er koblet til (også en foreslået kobling). En overskrift følger
+--                               altid reglen for overskrifter, også når den er koblet til en post.
 --                               En klausul er et udsnit af sin forælder; det prøver private.validate_clause_observation, ligesom
 --                               private.validate_evidence_scope prøver en omtale.
 --   source_observation_text     en redaktør må rette resten af teksten; de sorte felter skal være de samme som i den gældende
 --   interpretation_observation  kun nye fortolkninger (version 1). Når redaktøren afgør, retter eller genåbner en gammel, kopieres dens
 --                               beviser til næste version.
---   source_record_placement     etiketterne; også lineage og lineage_scheme_entry, hvis navne er afskrevet fra overskrifterne
+--   source_record_placement     etiketterne; også lineage, lineage_scheme og lineage_scheme_entry. Rodlinjen har ingen
+--                               kilde; dens navn prøves i godkendelsen
 --   reimport_authorization      godkendelsen gemmer teksten, før nogen kildetekst skrives
 CREATE OR REPLACE FUNCTION private.bogtekst_vaern_indsaet()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_vaern_indsaet$
 DECLARE v_kilde bigint; v_ok boolean:=true;
 BEGIN
   CASE TG_TABLE_NAME
-  WHEN 'reimport_authorization' THEN v_kilde:=NEW.source_id;
-  WHEN 'lineage' THEN v_kilde:=NEW.source_id;
+  WHEN 'reimport_authorization','lineage','lineage_scheme' THEN v_kilde:=NEW.source_id;
   WHEN 'lineage_scheme_entry' THEN SELECT source_id INTO v_kilde FROM public.lineage_scheme WHERE id=NEW.scheme_id;
   WHEN 'source_record_anchor_event','source_record_placement' THEN SELECT source_id INTO v_kilde FROM private.source_record WHERE id=NEW.source_record_id;
   WHEN 'interpretation_observation' THEN SELECT source_id INTO v_kilde FROM private.interpretation WHERE id=NEW.interpretation_id;
@@ -31684,24 +31660,30 @@ BEGIN
       v_ok:=NOT EXISTS (SELECT 1 FROM jsonb_each(NEW.authorized_elements) e WHERE private.bogtekst_element_afvises(v_kilde,e.value));
     END IF;
   WHEN 'lineage' THEN
-    v_ok:=private.bogtekst_etiket_tager_imod(v_kilde,NEW.navn,true) AND private.bogtekst_etiket_tager_imod(v_kilde,NEW.canonical_label,true);
-  WHEN 'lineage_scheme_entry' THEN
-    v_ok:=private.bogtekst_etiket_tager_imod(v_kilde,NEW.label,true);
+    v_ok:=private.bogtekst_overskrift_tager_imod(v_kilde,NEW.navn) AND private.bogtekst_overskrift_tager_imod(v_kilde,NEW.canonical_label);
+  WHEN 'lineage_scheme','lineage_scheme_entry' THEN
+    v_ok:=private.bogtekst_overskrift_tager_imod(v_kilde,NEW.label);
   WHEN 'source_record_placement' THEN
-    v_ok:=private.bogtekst_etiketter_tager_imod(v_kilde,NEW.source_record_id,NEW.generation_label_raw,NEW.kuld_label,NEW.section_path);
+    SELECT bool_and(private.bogtekst_overskrift_tager_imod(v_kilde,e.tekst)) INTO v_ok FROM unnest(ARRAY[NEW.generation_label_raw,NEW.kuld_label]||NEW.section_path) e(tekst);
   WHEN 'source_record_anchor_event' THEN
     IF NOT EXISTS (SELECT 1 FROM private.source_record_anchor_event a WHERE a.occurrence_id=NEW.occurrence_id AND a.source_record_id=NEW.source_record_id AND a.decision_status='accepted') THEN
-      SELECT bool_and(private.bogtekst_post_tager_imod(NEW.source_record_id,x.tekst)) INTO v_ok FROM (
-        SELECT o.verbatim_text FROM private.source_record_occurrence o WHERE o.id=NEW.occurrence_id
-        UNION ALL SELECT b.verbatim_text FROM private.source_observation b WHERE b.occurrence_id=NEW.occurrence_id AND b.parent_observation_id IS NULL) x(tekst);
+      -- En overskrift er bedømt, da observationen blev skrevet; forekomstens egen tekst er ikke.
+      SELECT CASE WHEN bool_and(b.observation_kind LIKE 'header%') THEN private.bogtekst_overskrift_tager_imod(v_kilde,o.verbatim_text)
+                  ELSE private.bogtekst_post_tager_imod(NEW.source_record_id,o.verbatim_text)
+                       AND coalesce(bool_and(private.bogtekst_post_tager_imod(NEW.source_record_id,b.verbatim_text)) FILTER (WHERE b.observation_kind NOT LIKE 'header%'),true) END INTO v_ok
+        FROM private.source_record_occurrence o LEFT JOIN private.source_observation b ON b.occurrence_id=o.id AND b.parent_observation_id IS NULL
+       WHERE o.id=NEW.occurrence_id GROUP BY o.id,o.verbatim_text;
     END IF;
   WHEN 'source_observation' THEN
-    SELECT bool_and(private.bogtekst_post_tager_imod(a.post,NEW.verbatim_text)) INTO v_ok
-      FROM (SELECT DISTINCT source_record_id FROM private.source_record_anchor_event WHERE occurrence_id=NEW.occurrence_id AND decision_status IN ('accepted','proposed')) a(post);
-    v_ok:=coalesce(v_ok,private.bogtekst_side_tager_imod(v_kilde,NEW.page_from,NEW.page_to,NEW.verbatim_text));
+    IF NEW.observation_kind LIKE 'header%' THEN v_ok:=private.bogtekst_overskrift_tager_imod(v_kilde,NEW.verbatim_text);
+    ELSE
+      SELECT bool_and(private.bogtekst_post_tager_imod(a.post,NEW.verbatim_text)) INTO v_ok
+        FROM (SELECT DISTINCT source_record_id FROM private.source_record_anchor_event WHERE occurrence_id=NEW.occurrence_id AND decision_status IN ('accepted','proposed')) a(post);
+    END IF;
   WHEN 'source_observation_text' THEN
-    SELECT private.bogtekst_sorte_felter(NEW.verbatim_text)=private.bogtekst_sorte_felter(c.verbatim_text) INTO v_ok
-      FROM private.helpost_text_current(NEW.observation_id) c;
+    SELECT private.bogtekst_sorte_felter(NEW.verbatim_text)=private.bogtekst_sorte_felter(c.verbatim_text)
+           AND (b.observation_kind NOT LIKE 'header%' OR private.bogtekst_overskrift_tager_imod(v_kilde,NEW.verbatim_text)) INTO v_ok
+      FROM private.source_observation b CROSS JOIN LATERAL private.helpost_text_current(b.id) c WHERE b.id=NEW.observation_id;
   WHEN 'interpretation_observation' THEN
     v_ok:=NOT EXISTS (SELECT 1 FROM private.interpretation i CROSS JOIN LATERAL private.helpost_text_current(NEW.observation_id) c
                        WHERE i.id=NEW.interpretation_id AND i.version=1 AND c.verbatim_text ~ '^█+$');
@@ -31717,7 +31699,7 @@ DO $bogtekst_vaern$
 DECLARE v_t text;
 BEGIN
   FOREACH v_t IN ARRAY ARRAY['private.source_record_anchor_event','private.source_observation','private.source_observation_text','private.interpretation_observation',
-      'private.source_record_placement','private.reimport_authorization','public.lineage','public.lineage_scheme_entry'] LOOP
+      'private.source_record_placement','private.reimport_authorization','public.lineage','public.lineage_scheme','public.lineage_scheme_entry'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_bogtekst_indsaet ON %s',v_t);
     EXECUTE format('CREATE TRIGGER trg_bogtekst_indsaet BEFORE INSERT ON %s FOR EACH ROW EXECUTE FUNCTION private.bogtekst_vaern_indsaet()',v_t);
   END LOOP;
@@ -31728,9 +31710,8 @@ REVOKE ALL ON FUNCTION private.bogtekst_steder(), private.bogtekst_behold_noegle
   private.bogtekst_daek_json(jsonb,boolean), private.bogtekst_daek_strenge(jsonb), private.bogtekst_er_daekning(text,text),
   private.bogtekst_er_daekning_json(jsonb,jsonb), private.bogtekst_kilde(text,jsonb), private.bogtekst_daekning_tilladt(text,jsonb,jsonb),
   private.bogtekst_vaern_godkendelse(), private.bogtekst_sorte_felter(text), private.bogtekst_post_daekket(uuid),
-  private.bogtekst_post_tager_imod(uuid,text), private.bogtekst_side_tager_imod(bigint,int,int,text), private.bogtekst_element_afvises(bigint,jsonb),
-  private.bogtekst_postens_forekomster(uuid), private.bogtekst_etiket_tager_imod(bigint,text,boolean),
-  private.bogtekst_etiketter_tager_imod(bigint,uuid,text,text,text[]), private.bogtekst_element_dele(jsonb), private.bogtekst_vaern_indsaet() FROM PUBLIC,anon,authenticated,service_role;
+  private.bogtekst_post_tager_imod(uuid,text), private.bogtekst_overskrift_tager_imod(bigint,text), private.bogtekst_element_afvises(bigint,jsonb),
+  private.bogtekst_postens_forekomster(uuid), private.bogtekst_element_dele(jsonb), private.bogtekst_vaern_indsaet() FROM PUBLIC,anon,authenticated,service_role;
 -- END bogtekst
 
 -- BEGIN review37-y3
