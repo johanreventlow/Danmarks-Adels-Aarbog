@@ -2,6 +2,12 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: læsereglen for fakta følger konklusionens status, og anon får EXECUTE på én private-funktion (2026-12-25)
+
+- Et faktum, hvis konklusion er `tilbagetrukket`, læses kun af redaktøren. Påstande, konklusion, kilder og noter arver reglen. Projektejeren har godkendt målet.
+- **Anon-grant:** `private.fakta_tilbagetrukne()` har EXECUTE for `anon` og `authenticated`, fordi politikkerne på `fact` kalder den, og et politikudtryk udføres med kalderens rettigheder.
+  Funktionen står i `private`, som klientrollerne ikke har USAGE på, så den kan hverken kaldes med navn eller gennem PostgREST. Den giver kun id'er. SECURITY DEFINER, fordi `conclusion`'s egen politik spørger `fact`.
+
 ## BESLUTTET: bogens tekst fra en præsensliste skal kunne slettes, og det bygges før den første import (#883, 2026-12-25)
 
 > Projektejeren valgte B i [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 6.
