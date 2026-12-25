@@ -758,10 +758,15 @@ def _fil(sti, v):
     return str(sti)
 
 
-def _forbered(tmp, lister=LISTER):
+def _sammenlign(tmp, lister, *rettelser):
+    assert ps.main([*(str(tmp / f"{x['udgave']}.json") for x in lister), "--gammel-stamtavle", str(tmp / "stam"), "--gammel-udgave", "S",
+                    "--slaegtsnavn", "Prøve", "--ud", str(tmp / "s"), *rettelser]) == 0
+
+
+def _forbered(tmp, lister=LISTER, stam=STAM):
     """Stamtavle, lister, sammenligning, eksport og den første basis, lavet af de rigtige kommandoer."""
-    stam, l = _fil(tmp / "stam", STAM), [_fil(tmp / f"{x['udgave']}.json", x) for x in lister]
-    assert ps.main([*l, "--gammel-stamtavle", stam, "--gammel-udgave", "S", "--slaegtsnavn", "Prøve", "--ud", str(tmp / "s")]) == 0
+    stam, l = _fil(tmp / "stam", stam), [_fil(tmp / f"{x['udgave']}.json", x) for x in lister]
+    _sammenlign(tmp, lister)
     for x, f in zip(lister, l):
         assert pe.main([f, "--pdf-sha256", "0", "--ud", str(tmp / f"{x['udgave']}.eks")]) == 0
     assert pb.main([stam, "--udgave", "S", "--sammenligning", str(tmp / "s"), "--slaegtsnavn", "Prøve", "--ud", str(tmp / "S.basis")]) == 0

@@ -30,7 +30,7 @@ DELE = {
     "mere_praecis": ("Mere præcist", "Bogen er mere præcis end os. Bogens ord lægges ved siden af vores; det, der vises, ændres ikke."),
     "nyt": ("Nyt om dem, vi har", "Vi har ikke oplysningen i forvejen. Den kommer til med bogen som kilde."),
     "aendret": ("Ændret", "Stilling eller titel er en anden end den, vi har. Den nye kommer til, og den gamle bliver stående."),
-    "besvaret": ("Dine svar", "Det, du har svaret på kortene."),
+    "besvaret": ("Oplysninger, du har svaret om", "Det, der skrives efter dine svar om dem, vi har."),
     "nye": ("Nye personer og familiebånd", "Personerne oprettes. Står personen ikke som død i listen, kan kun redaktionen se personen."),
     "doedsfald": ("Dødsfald", "Listen siger, at personen er død, og det ved vi ikke. Datoen kommer med; en redaktør skal selv registrere personen som død."),
 }
@@ -69,12 +69,18 @@ _VIRKNING = {
 }
 
 
+def valg_tekst(grund: str, valg: str) -> str:
+    if valg == "kun_oplysning" and grund in ("MULIGT_TRAEF", "MULIG_DUBLET"):
+        return "Kun en oplysning: opret ikke"
+    return _VALG.get(valg, valg)
+
+
 def spoergsmaal(grund: str) -> str:
     for start, slut in (("MODSTRID_", "Bogen og vi er uenige om {}. Hvad gør vi?"),
                         ("POSTERNE_ER_UENIGE_", "Personen står to steder i listen, og de er uenige om {}. Hvad gør vi?")):
         if grund.startswith(start):
             return slut.format(_NAVN_PAA_MODSTRID[grund[len(start):]])
-    return _SPOERGSMAAL[grund]
+    return _SPOERGSMAAL.get(grund, grund)       # et gammelt svar kan være på et spørgsmål, vi ikke længere stiller
 
 
 def oplysningernes_dele(plan: dict) -> list[str | None]:
@@ -139,15 +145,17 @@ class _Opslag:
         self.familie = {f["id"]: f["partnere"] for f in basis["familier"]} | {
             f["familie_id"]: f["partnere"] for f in plan["familier"] if f["familie_id"]}
 
-    def paastand(self, noegle: str, type_: str) -> str | None:
-        return next((a["trykt"] or a["vaerdi"] for a in self.liste[noegle]["paastande"] if a["type"] == type_), None)
+    def paastand(self, noegle: str, type_: str) -> dict:
+        return next((a for a in self.liste[noegle]["paastande"] if a["type"] == type_), {"trykt": None})
 
     def navn(self, i: str) -> str:
         if i in self.familie and i not in self.liste and i not in self.node:
             return self.par(i)
         noegler = [n["id"] for n in self.person[i]["noder"]] if i in self.person else self.raekke[i]["noegler"] if i in self.raekke else [i]
+        if noegler == [i] and i not in self.node and i not in self.liste:
+            return i                    # et gammelt svar kan nævne en, der ikke længere er her
         for k in noegler:
-            n = self.node[k] if k in self.node else {"navn": self.paastand(k, "navn"), "foedsel": {"raa": self.paastand(k, "fødsel")}}
+            n = self.node[k] if k in self.node else {"navn": self.paastand(k, "navn")["trykt"], "foedsel": {"raa": self.paastand(k, "fødsel")["trykt"]}}
             if n["navn"]:
                 f = (n["foedsel"].get("raa") or "").lstrip("* ")
                 return n["navn"] + (f" ({f})" if f else "")
@@ -162,11 +170,22 @@ class _Opslag:
         x = self.eksport["relationer"][u["relation"]]
         return " og ".join(self.navn(k) for k in (x["fra"], x["til"]) if k)
 
+    def om(self, grund: str, noegler: list[str]) -> str:
+        """Hvem et kort gælder; et om en vielse nævner familien, og den hedder det samme som den ene ægtefælle."""
+        return " · ".join(dict.fromkeys(self.par(x) if grund.endswith("_VIELSE") and x in self.familie else self.navn(x) for x in noegler))
+
+    def svar(self, kid: str, s: dict) -> tuple[str, str, str]:
+        """(spørgsmålet, hvem det gælder, svaret i ord)"""
+        grund, _, noegler = kid.partition(":")
+        v, familie = s.get("vaerdi"), grund.startswith("UDEN_BAAND")
+        paa = "" if not v else f"{', barn af' if familie else ':'} {self.par(v) if v in self.familie and s['valg'] != 'kendt' else self.navn(v)}"
+        return spoergsmaal(grund), self.om(grund, noegler.split("+")), valg_tekst(grund, s["valg"]) + paa
+
     def kendt(self, i: str) -> str:
         """Det, vi har om en person, så to kan sammenlignes."""
         noder = self.person[i]["noder"]
         def foerst(k):
-            return next((x for n in noder if (x := _begivenhed(n[k]))), "")
+            return next((x for n in noder if (x := _noden(n[k]))), "")
         fam = [f for f in self.basis["familier"] if i in f["partnere"]]
         dele = [("født", foerst("foedsel")), ("død", foerst("doed")),
                 ("gift med", ", ".join(self.navn(x) for f in fam for x in f["partnere"] if x != i)),
@@ -175,12 +194,18 @@ class _Opslag:
         return self.navn(i) + "".join(f"; {k} {v}" for k, v in dele if v)
 
     def bogens(self, u: dict) -> str:
-        """Det trykte, med stedet: det kan være stedet, der er i modstrid."""
+        """Det trykte, med sted og sogn: det kan være dem, der er i modstrid."""
         if u["type"] == "vielse":
-            sted = self.eksport["relationer"][u["relation"]]["sted"]
-        else:
-            sted = next((a.get("sted_trykt") for a in self.liste[u["noegle"]]["paastande"] if a["type"] == u["type"]), None)
-        return ", ".join(x for x in (u["trykt"], sted if sted != u["trykt"] else None) if x)
+            return self.viet(self.eksport["relationer"][u["relation"]])
+        return self.listens(u["noegle"], u["type"]) if u["type"] in ("fødsel", "død") else u["trykt"] or ""
+
+    def listens(self, noegle: str, type_: str) -> str:
+        a = self.paastand(noegle, type_)
+        return _begivenhed(a["trykt"], a.get("sted_trykt"), a.get("sted"), a.get("sogn"))
+
+    @staticmethod
+    def viet(x: dict) -> str:
+        return _begivenhed(x["trykt"], x["sted"], None, x["sogn"])
 
     def vores(self, u: dict) -> str:
         """Det, oplysningen er holdt op mod."""
@@ -188,17 +213,19 @@ class _Opslag:
         if not k:
             return ""
         if t == "vielse":
-            x = self.eksport["relationer"][u["relation"]]
-            if k not in self.node:
-                return next((r["trykt"] or "" for r in self.eksport["relationer"] if r["type"] == "ægteskab" and r["fra"] == k), "")
-            parret = {n for p in self.raekke.values() if {x["fra"], x["til"]} & set(p["noegler"]) and p["id"] in self.person
-                      for n in (m["id"] for m in self.person[p["id"]]["noder"])}
-            return "; ".join(_begivenhed(v["dato"]) for v in self.node[k]["vielser"] if v["partner"] in parret and v["dato"])
+            hvem = {n: r["id"] for r in self.raekke.values() for n in r["noegler"]}         # node → person, i listen og hos os
+            hvem |= {n["id"]: p for p in self.person for n in self.person[p]["noder"]}
+            def par(r):
+                return {hvem.get(r["fra"]), hvem.get(r["til"])}
+            x = par(self.eksport["relationer"][u["relation"]])
+            if k not in self.node:      # listens egen anden post: den vielse mellem de samme to, der står der
+                return next((self.viet(r) for r in self.eksport["relationer"] if r["type"] == "ægteskab" and r["fra"] == k and par(r) == x), "")
+            return "; ".join(_noden(v["dato"]) for v in self.node[k]["vielser"] if v["dato"] and par({"fra": k, "til": v["partner"]}) == x)
         if k not in self.node:
-            return self.paastand(k, t) or ""
+            return self.listens(k, t) if t in ("fødsel", "død") else self.paastand(k, t)["trykt"] or ""
         n = self.node[k]
         if t in ("fødsel", "død"):
-            return _begivenhed(n[{"fødsel": "foedsel", "død": "doed"}[t]])
+            return _noden(n[{"fødsel": "foedsel", "død": "doed"}[t]])
         if t == "navn":
             return n["navn"] or ""
         ejer = next(p for p in self.person.values() if any(m["id"] == k for m in p["noder"]))
@@ -206,8 +233,15 @@ class _Opslag:
                          | dict.fromkeys(ejer.get("titler") or []))
 
 
-def _begivenhed(b: dict) -> str:
-    return ", ".join(x for x in (b.get("raa"), b.get("sted")) if x)
+def _begivenhed(raa: str | None, sted: str | None, udledt: str | None, sogn: str | None) -> str:
+    """Dato, sted og sogn; »sst.« med det sted, det peger på."""
+    if udledt and udledt != sted:
+        sted = f"{sted} (dvs. {udledt})" if sted else udledt
+    return ", ".join(x for x in (raa if raa != sted else None, sted, sogn and f"sogn: {sogn}") if x)
+
+
+def _noden(b: dict) -> str:
+    return _begivenhed(b.get("raa"), b.get("sted"), b.get("sted_udledt"), b.get("sogn"))
 
 
 def _tabel(o: _Opslag, raekker: list[dict]) -> str:
@@ -224,7 +258,8 @@ def _nye(o: _Opslag, plan: dict, raekker: list[dict]) -> str:
     ud = ["<table><tr><th>Ny person</th><th>Status</th><th>Oplysninger</th><th>Side</th></tr>"]
     egne: dict[str, list] = {}
     for u in plan["paastande"]:
-        if u["udfald"] == "nyt_faktum" and u["type"] not in ("vielse", "navn"):
+        # den anden posts bekræftelse gentager kun; er posterne uenige, skal begge ord ses
+        if u["udfald"] in SKREVET and u["udfald"] != "bekraeftet" and u["type"] != "vielse" and (u["type"], u["udfald"]) != ("navn", "nyt_faktum"):
             egne.setdefault(u["noegle"], []).append(f"{_ART[u['type']]}: {o.bogens(u)}")
     viede = {u["relation"]: u for u in plan["paastande"] if u["type"] == "vielse" and u["udfald"] == "nyt_faktum"}
     for r in [r for r in raekker if "noegler" in r]:
@@ -237,6 +272,17 @@ def _nye(o: _Opslag, plan: dict, raekker: list[dict]) -> str:
         ud.append(f"<tr><td>{escape(o.par(f['familie_id']))}{' (ny familie)' if f['udfald'] == 'opret' else ''}</td>"
                   f"<td>{escape(viet)}</td><td>{escape(boern)}</td><td>{' '.join(_VIRKNING[v] for v in f['virkning'])}</td></tr>")
     return "".join(ud) + "</table>"
+
+
+def _fravalgte(o: _Opslag, raekker: list[dict]) -> str:
+    return "<table><tr><th>Person</th><th>Hvornår</th><th>Side</th></tr>" + "".join(
+        f"<tr><td>{escape(o.navn(r['id']))}</td><td>{'fravalgt ved en tidligere liste' if r['grund'] == 'FRAVALGT_TIDLIGERE' else 'dit svar nu'}</td>"
+        f"<td>{o.post[r['noegler'][0]]['pdfside']}</td></tr>" for r in raekker) + "</table>"
+
+
+def _svarene(o: _Opslag, svar: dict[str, dict]) -> str:
+    return "<table><tr><th>Spørgsmål</th><th>Hvem</th><th>Dit svar</th></tr>" + "".join(
+        "<tr>" + "".join(f"<td>{escape(x)}</td>" for x in o.svar(i, s)) + "</tr>" for i, s in svar.items()) + "</table>"
 
 
 def _doede(o: _Opslag, raekker: list[dict]) -> str:
@@ -254,7 +300,7 @@ def _valg(o: _Opslag, k: dict) -> list[tuple[str, str]]:
         if v in ("kendt", "kobling", "familie"):
             ud += [(f"{v}|{m}", f"{_VALG[v]}: {o.par(m) if v == 'familie' else o.navn(m)}") for m in mod]
         else:
-            ud.append((v, "Kun en oplysning: opret ikke" if v == "kun_oplysning" and k["grund"] in ("MULIGT_TRAEF", "MULIG_DUBLET") else _VALG[v]))
+            ud.append((v, valg_tekst(k["grund"], v)))
     return ud
 
 
@@ -263,7 +309,7 @@ def _kort(o: _Opslag, k: dict, raekker: list[dict]) -> str:
     noegler += [x for i in k["noegler"] if i in o.raekke for x in o.raekke[i]["noegler"]]
     noegler += [r["noegle"] for r in raekker if "noegle" in r]
     poster = list({o.post[x]["record_key"]: o.post[x] for x in noegler if x in o.post}.values())
-    hvem = " · ".join(dict.fromkeys(o.navn(x) for x in k["noegler"]))
+    hvem = o.om(k["grund"], k["noegler"])
     tal = [u for u in raekker if "noegle" in u]
     felter = "".join(f'<label><input type="radio" name="{escape(k["id"])}" value="{escape(v)}"> {escape(t)}</label>' for v, t in _valg(o, k))
     return (f'<section class="kort" data-kort="{escape(k["id"])}"><h3>{escape(spoergsmaal(k["grund"]))}</h3><p>{escape(hvem)}</p>'
@@ -285,18 +331,26 @@ def byg_ark(plan: dict, eksport: dict, basis: dict) -> str:
     kort = "".join(_kort(o, k, raekker.get(k["id"], [])) for k in plan["kort"])
     har_kort = bool(plan["kort"])
     ud = [f"<h1>Tillæg fra præsenslisten {escape(plan['udgave'])}</h1>",
-          "<p>Privat: rummer oplysninger om nulevende. Del ikke filen.</p><ul>",
-          *(f"<li>{DELE[d][0]}: {n}</li>" for d, (_, n) in brugte.items()), "</ul>"]
+          "<p>Privat: rummer oplysninger om nulevende. Del ikke filen.</p>"]
+    if gamle := plan["overfloedige_svar"]:
+        ud.append(f"<h2>{len(gamle)} tidligere svar gælder ikke længere</h2><p>Spørgsmålet er væk eller stilles på ny.</p>{_svarene(o, gamle)}")
+    ud += ["<ul>", *(f"<li>{DELE[d][0]}: {n}</li>" for d, (_, n) in brugte.items()), "</ul>"]
     if har_kort:
         ud.append(f"<h2>Tvivl: {len(plan['kort'])} kort</h2><p>Svar på kortene, og hent svarene. Derefter laves arket igen, og delene kan godkendes."
                   f"{f' {venter} oplysninger venter på et svar.' if venter else ''}</p>{kort}")
+    if plan["svar"]:
+        ud.append(f"<h2>Dine svar: {len(plan['svar'])}</h2><p>Personer og familier, du har svaret om, godkendes sammen med de nye.</p>"
+                  + _svarene(o, plan["svar"]))
+    if fravalgte := [r for r in plan["personer"] if r["udfald"] == "ikke_oprettet"]:
+        ud.append(f"<h2>Oprettes ikke: {len(fravalgte)}</h2>{_fravalgte(o, fravalgte)}")
     for d, (html, n) in brugte.items():
         felt = "" if har_kort else (f'<fieldset data-del="{d}"><label><input type="radio" name="{d}" value="godkendt"> Godkend delen</label>'
                                     f'<label><input type="radio" name="{d}" value="afvist"> Afvis delen</label></fieldset>')
         ud.append(f"<h2>{DELE[d][0]}: {n}</h2><p>{DELE[d][1]}</p>{felt}<details><summary>Vis alle</summary>{html}</details>")
     ud.append('<div id="bund"><span id="status"></span> <button id="hent">Hent ' + ("svarene" if har_kort else "godkendelsen") + "</button></div>")
     fil, noegle = ("arksvar.json", "kort") if har_kort else ("godkendelse.json", "dele")
-    return (_SIDE.replace("%KROP%", "".join(ud)).replace("%SUM%", plan["plan_sha256"]).replace("%FIL%", fil).replace("%NOEGLE%", noegle))
+    # kroppen til sidst, så bogens ord aldrig selv bliver til en erstatning
+    return _SIDE.replace("%SUM%", plan["plan_sha256"]).replace("%FIL%", fil).replace("%NOEGLE%", noegle).replace("%KROP%", "".join(ud))
 
 
 _SIDE = """<!DOCTYPE html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

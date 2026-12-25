@@ -147,7 +147,7 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
             return True
         if foraeldre.get(i, set()) & foraeldre.get(j, set()) and any(_faelles_navn(a, b) for a in noder[i] for b in samlet[j]):
             return True
-        return bool(gift.get(i, set()) & gift.get(j, set())) and any(n["navn"] for n in noder[i]) and any(n["navn"] for n in samlet[j])
+        return bool(gift.get(i, set()) & gift.get(j, set()))
 
     def ref(i: int) -> list[str]:
         return [p["id"] for p in kendte.get(i, []) + fravalgte.get(i, [])] or grupper.get(i, [])[:1]

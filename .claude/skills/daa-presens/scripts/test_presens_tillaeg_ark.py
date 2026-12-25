@@ -1,4 +1,5 @@
 """Alle personer her er opdigtede (repoet er offentligt)."""
+import ast
 import json
 import re
 import stat
@@ -10,8 +11,8 @@ import presens_eksport as pe
 import presens_sammenlign as ps
 import presens_tillaeg as pt
 import presens_tillaeg_ark as pa
-from test_presens_tillaeg import (FAR, G1, G2, LISTER, PAR, SVAR, TO, _besvar, _fil, _forbered, _godkend, _koer, _person, aegte, basis,
-                                  hustru, kort, laeg, liste, opdeling, person, plan, post)
+from test_presens_tillaeg import (FAR, G1, G2, LISTER, PAR, SVAR, TO, _besvar, _fil, _forbered, _godkend, _koer, _person, _sammenlign, aegte, basis,
+                                  hustru, kort, laeg, liste, opdeling, person, plan, post, stamtavle)
 
 
 def alt(res, b, svar=None, samme=()):
@@ -30,9 +31,10 @@ def _om(p, **nyt):
     return p | {"plan_sha256": pt.kontrolsum(p)}
 
 
-B = basis(person("far", foedt="1920-01-01", sted="Prøveby", gift=[hustru("Mor")], boern=(2, 2)), person("anton", foedt="1950-01-02", titler=["kammerherre"]))
-L = liste(post("far", foedt="1920-01-01", sted="Fjernby"), post("a", "Børge", foedt="1950-01-02", foraelder="far", stilling=["<script>smed</script>"], bopael="Hemmelig Allé 7"),
-          post("x", tekst="Teksten om X."))
+B = basis(person("far", foedt="1920-01-01", sted="Prøveby", gift=[hustru("Mor")], boern=(2, 2)),
+          person("anton", foedt="1950-01-02", titler=["kammerherre"]))
+L = liste(post("far", foedt="1920-01-01", sted="Fjernby"),
+          post("a", "Børge", foedt="1950-01-02", foraelder="far", stilling=["<script>smed</script>"], bopael="Hemmelig Allé 7"), post("x", tekst="Teksten om X."))
 
 
 def test_hvert_kort_findes_netop_en_gang_med_tekst_side_og_valg():
@@ -187,6 +189,37 @@ def test_hele_vejen_fra_kommandolinjen(tmp_path, capsys):
     assert not any(x in ude for x in ("Eva", "Dora", "Hemmelig")) and LISTER
 
 
+def test_en_kobling_valgt_i_arket_gaar_hele_vejen_til_naeste_liste(tmp_path):
+    """byg → svar → presens_sammenlign igen → plan → byg → godkend → ny basis → næste liste, alt fra kommandolinjen."""
+    t = tmp_path
+    lister = [liste(post("far", gift=[G1]), post("bo", "Børge", foedt="1950-01-02", foraelder="far"), post("x"), udgave=u) for u in ("L1", "L2")]
+    _forbered(t, lister, stamtavle(person("far", gift=[hustru("Mor")]), person("anton", foedt="1950-01-02")))
+    _fil(t / "k", {"forklaret": []})
+
+    def byg(u, b):
+        assert pa.main(["byg", str(t / f"{u}.plan"), "--eksport", str(t / f"{u}.eks"), "--basis", str(t / f"{b}.basis"), "--ud", str(t / "ark")]) == 0
+        return json.loads((t / f"{u}.plan").read_text(encoding="utf-8")), (t / "ark").read_text(encoding="utf-8")
+
+    def svar(p, valg):
+        _fil(t / "arksvar", svarfil(p, valg))
+        assert pa.main(["svar", str(t / "L1.plan"), str(t / "arksvar"), "--kobling", str(t / "k"), "--ud-svar", str(t / "sv"), "--ud-kobling", str(t / "k")]) == 0
+        _sammenlign(t, lister, "--rettelser", str(t / "k"))
+        return _koer(t, "L1", "S", json.loads((t / "sv").read_text(encoding="utf-8"))["kort"])
+    _koer(t, "L1", "S")
+    p, h = byg("L1", "S")
+    assert 'value="kobling|S#I-2"' in h
+    p = svar(p, {"MULIGT_TRAEF": "kobling|S#I-2", "UDEN_BAAND": "ikke_oprettet"})
+    assert [k["grund"] for k in p["kort"]] == ["MODSTRID_NAVN", "NYT_BAAND_TIL_KENDT"] and list(p["svar"]) == ["UDEN_BAAND:L1#x"]
+    p = svar(p, {"NYT_BAAND_TIL_KENDT": "godkend", "MODSTRID_NAVN": "modstrid"})
+    assert p["kort"] == [] and len(p["svar"]) == 3
+    byg("L1", "S")
+    assert _godkend(t, "L1", "S", p) == 0
+    q = _koer(t, "L2", "L1")
+    assert (q["kort"], {r["id"]: r["udfald"] for r in q["personer"]}) == ([], {
+        "S#I-1": "kendt", "S#I-1/v1": "kendt", "S#I-2": "kendt", "L1#x": "ikke_oprettet"})
+    assert "Oprettes ikke: 1" in byg("L2", "L1")[1]
+
+
 # --- den næste basis er kun det, der bliver skrevet (#883)
 
 def kaede(b, l1, l2, svar=None, dele=None, samme=()):
@@ -283,12 +316,126 @@ def test_en_afvist_del_kommer_ikke_med_og_naeste_liste_siger_det_samme_igen(del_
 def test_post_nummer_to_foelger_den_del_oplysningen_hoerer_til():
     l = liste(post("far", doed="1999-01-01", stilling=["smed"]), post("a", noter=[_person("Far", doed="1999-01-01", stilling=["smed"]), _person("Mor")]))
     b = basis(person("far", gift=[hustru("Mor")], boern=(2, 2)), person("a"))
-    p1, b1, p2 = kaede(b, l, l, {}, {"doedsfald": "afvist", "nyt": "afvist"})
-    assert {r["type"] for r in pa.dele_i(p1)["bekraeftet"]} == {"navn", "fødsel"}
-    assert (ud(p2)["død"][0], ud(p2)["stilling"][0], b1["personer"][0]["doed"]) == ("doedsfald", "nyt_faktum", False)
+    for afvist, doed, smed in (("doedsfald", "doedsfald", "bekraeftet"), ("nyt", "bekraeftet", "nyt_faktum")):
+        p1, b1, p2 = kaede(b, l, l, {}, {afvist: "afvist"})
+        assert {r["type"] for r in pa.dele_i(p1)["bekraeftet"]} == {"navn", "fødsel"}
+        assert (ud(p2)["død"][0], ud(p2)["stilling"][0], b1["personer"][0]["doed"]) == (doed, smed, afvist == "nyt")
+
+
+def test_en_afvist_vielse_er_ude_af_begges_noder():
+    l = liste(post("far", gift=[aegte("Mor", "1976-07-07")]), post("mor", koen="kvinde", gift=[aegte("Far", "1976-07-07")]))
+    for valg, med in (("kun_i_teksten", False), ("modstrid", True)):
+        _, b1, p2 = kaede(PAR, l, l, {"MODSTRID_VIELSE": valg})
+        assert ("1976" in json.dumps(b1), len(p2["kort"])) == (med, 0 if med else 1)
+
+
+def test_en_fravalgt_aegtefaelle_genkendes_paa_vielsen_under_et_andet_navn():
+    l1, l2 = (liste(post("far", gift=[aegte(n, foedt=None)])) for n in ("Kis Holm", "Kirsten Holm"))
+    b = basis(person("far"), person("anton", foedt="1950-01-02"))
+    l1["poster"][0]["aegteskaber"][0]["partner"]["foedsel"] = {"raa": "1950-01-02", "min": "1950-01-02", "max": "1950-01-02"}
+    _, b1, p2 = kaede(b, l1, l2, {"MULIGT_TRAEF": "ikke_oprettet"})
+    assert ([f["id"] for f in b1["fravalgte"]], [(k["grund"], k["mod"]) for k in p2["kort"]]) == (["L1#far/v1"], [("MULIG_DUBLET", ["L1#far/v1"])])
 
 
 def test_alle_paastande_om_en_ny_hoerer_til_delen_nye():
     l = liste(post("far", gift=[aegte("Eva", sted="Prøveby")]), post("e", "Eva", sted="Andenstad", koen="kvinde", gift=[aegte("Far")]))
     p1, b1, _ = kaede(FAR, l, l, {"POSTERNE_ER_UENIGE_FOEDSEL": "modstrid"}, {}, [("L1#far/v1", "L1#e"), ("L2#far/v1", "L2#e")])
     assert {d: {r.get("noegle") for r in v} for d, v in pa.dele_i(p1).items()} == {"bekraeftet": {"L1#far", "L1#e/v1"}, "nye": {None}}
+
+
+# --- det, arket viser (#883)
+
+def celler(h, art):
+    """(bogen, vi har) i rækkerne om én slags oplysning."""
+    return re.findall(rf"<td>{art}</td><td>([^<]*)</td><td>([^<]*)", h)
+
+
+def test_den_vielse_der_er_i_modstrid_er_den_der_vises():
+    l = liste(post("far", gift=[aegte("Ida", "1960-06-06"), aegte("Eva", "1975-05-05")]), post("e", "Eva", koen="kvinde", gift=[aegte("Far", "1976-07-07")]))
+    p, e = alt(l, FAR, samme=[("L1#far/v2", "L1#e")])
+    assert [k["grund"] for k in p["kort"]] == ["POSTERNE_ER_UENIGE_VIELSE"]
+    assert ("1976-07-07", "1975-05-05") in celler(pa.byg_ark(p, e, FAR), "Vielse")
+    p, e = alt(liste(post("far", gift=[G1, aegte("Ny", "1986-01-01")])), TO)
+    h = pa.byg_ark(p, e, TO)
+    assert ("1986-01-01", "1985-01-01") in celler(h, "Vielse") and "<p>Far (" in h and ") og Ny (" in h
+
+
+def test_sognet_vises_paa_begge_sider():
+    b = basis(person("far", sted="Prøveby"))
+    b["personer"][0]["noder"][0]["foedsel"]["sogn"] = "Nørre Prøve"
+    p, e = alt(liste(post("far", sted="Prøveby", sogn="Vester Anden")), b)
+    d = b["personer"][0]["noder"][0]["foedsel"]["raa"]
+    assert celler(pa.byg_ark(p, e, b), "Fødsel") == [(f"{d}, Prøveby, sogn: Vester Anden", f"{d}, Prøveby, sogn: Nørre Prøve")]
+
+
+def test_et_sted_der_er_trykt_som_sst_vises_med_sin_betydning():
+    l = liste(post("far", sted="sst."))
+    l["poster"][0]["foedsel"]["sted_udledt"] = "Andenstad"
+    b = basis(person("far", sted="Prøveby"))
+    p, e = alt(l, b)
+    assert "sst. (dvs. Andenstad)" in pa.byg_ark(p, e, b)
+
+
+def test_de_fravalgte_staar_i_arket_uden_godkendelse():
+    b = basis(person("far"), person("anton"))
+    b["fravalgte"] = [b["personer"].pop(1)]
+    p, e = alt(liste(post("far"), post("anton", foraelder="far"), post("x")), b, {"UDEN_BAAND:L1#x": {"valg": "ikke_oprettet"}})
+    h = pa.byg_ark(p, e, b)
+    afsnit = h.split("<h2>Oprettes ikke: 2</h2>")[1].split("<h2>")[0]
+    assert "Anton (" in afsnit and "tidligere liste" in afsnit and "X (" in afsnit and "data-del" not in afsnit
+
+
+@pytest.mark.parametrize("valg,ord_", [("med_slaegt", "Ja, med slægten"), ("uden_slaegt", "Nej, uden slægt"), ("kun_oplysning", "Nej, lad det blive i bogens tekst")])
+def test_alle_svar_vises_med_spoergsmaal_og_svar_i_ord(valg, ord_):
+    b = basis(person("mor", koen="kvinde"))
+    l = liste(post("mor", koen="kvinde", gift=[aegte("Eva Fremmed")]), post("a", "Anton", foraelder="mor"))
+    k, = alt(l, b)[0]["kort"]
+    p, e = alt(l, b, {k["id"]: {"valg": valg}})
+    h = pa.byg_ark(p, e, b)
+    afsnit = h.split("<h2>Dine svar: 1</h2>")[1].split("<h2>")[0]
+    assert pa.spoergsmaal("SLAEGT_IKKE_GENNEM_FAREN") in afsnit and "Anton (" in afsnit and "Mor (" in afsnit and ord_ in afsnit
+    assert 'data-del="besvaret"' not in h       # svar om personer og familier godkendes under de nye
+
+
+def test_svar_der_peger_paa_en_familie_naevner_parret():
+    p, _ = alt(liste(post("far", gift=[G1, G2]), post("a", foraelder="far")), TO)
+    p, e = alt(liste(post("far", gift=[G1, G2]), post("a", foraelder="far")), TO, {p["kort"][0]["id"]: {"valg": "familie", "vaerdi": "S#I-1/v2"}})
+    assert re.search(r"Familien: Far \([^)]*\) og Ny \(", pa.byg_ark(p, e, TO).split("<h2>Dine svar")[1])
+
+
+def test_overfloedige_svar_staar_oeverst_med_tekst():
+    svar = {"UDEN_BAAND:L1#a": {"valg": "ikke_oprettet"}, "NYT_BAAND_TIL_KENDT:L9#væk+S#I-1": {"valg": "godkend"},
+            "MODSTRID_VIELSE:S#I-1/v1": {"valg": "modstrid"}, "GAMMEL_GRUND:L1#a": {"valg": "noget"}}
+    p, e = alt(liste(post("far", gift=[G1]), post("a", "Anton", foraelder="far")), PAR, svar)
+    h = pa.byg_ark(p, e, PAR)
+    afsnit = h.split("4 tidligere svar gælder ikke længere")[1].split("<h2>")[0]
+    assert "Anton (" in afsnit and "Opret ikke personen" in afsnit and "Far (" in afsnit and "Mor (" in afsnit
+    assert h.index("4 tidligere svar") < h.index("<ul>")
+
+
+def test_alt_fra_bogen_og_basis_er_tekst():
+    b = basis(person("far", foedt="1950-01-02"), person("anton", foedt="1960-01-02", titler=["<b>titel"], gift=[hustru("<b>Kone")]))
+    b["personer"][0]["noder"][0]["navn"], b["personer"][1]["noder"][0]["navn"] = "Far <b>Vores", "Anton <b>"
+    b["fravalgte"] = [{"id": "S#I-9", "noder": [b["personer"][0]["noder"][0] | {"id": "S#I-9", "navn": "<b>Fravalgt", "foedsel": {}, "vielser": []}]}]
+    l = liste(post("far", "Far <b>Bogens", foedt="1950-01-03", sted="<b>by", sogn="<b>sogn", gift=[aegte("Eva <b>Ny", viet_sted="<b>by")], tekst="<b>tekst"),
+              post("a", "Børge <b>", foedt="1960-01-02", foraelder="far", stilling=["<b>smed"]), post("x", "X <b>x", stilling=["%SUM%", "%KROP%"]))
+    kob = [("L1#far", "S#I-1")]
+    p, e = alt(l, b, samme=kob)
+    h = pa.byg_ark(p, e, b)
+    assert "Vi har: Anton" in h and "&lt;b&gt;titel" in h and "&lt;b&gt;Kone" in h and "<b>" not in h
+    assert "Samme person som: Anton &lt;b&gt;" in h
+    valg = {"UDEN_BAAND": "ikke_oprettet", "MULIGT_TRAEF": "ny"}
+    svar = {k["id"]: {"valg": valg.get(k["grund"], "modstrid")} for k in p["kort"]} | {"<b>:L1#far+<b>": {"valg": "<b>"}}
+    p, _ = alt(l, b, svar, kob)
+    h = pa.byg_ark(p, e, b)
+    assert p["kort"] == [] and "Stilling: &lt;b&gt;smed" in h and h.count("Børge &lt;b&gt;") == 3      # svaret, personen og barnet
+    assert "<b>" not in h and "Oprettes ikke" in h and h.count(p["plan_sha256"]) == 1
+    p, _ = alt(l, b, {"UDEN_BAAND:L1#x": {"valg": "ny"}}, kob)
+    assert "%SUM%; Stilling: %KROP%" in pa.byg_ark(p, e, b)
+
+
+def test_hvert_valg_har_en_tekst():
+    kald = [n for n in ast.walk(ast.parse(open(pt.__file__, encoding="utf-8").read()))
+            if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_spoerg"]
+    valg = {x.value for n in kald for x in ast.walk(n.args[4]) if isinstance(x, ast.Constant) and isinstance(x.value, str)}
+    assert len(kald) > 10 and len(valg) > 12 and valg <= set(pa._VALG)

@@ -51,15 +51,18 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    python3 $S/presens_tillaeg.py <liste>/importklar.json --poster <liste>/poster.json --basis basis-0.json \
      --sammenligning sammenligning.json --ud <liste>/tillaeg.json
    python3 $S/presens_tillaeg_ark.py byg <liste>/tillaeg.json --eksport <liste>/importklar.json --basis basis-0.json --ud <liste>/tillaeg-ark.html
-   # kort? svar i arket, og del svarene; »samme person« lander i kobling.json, og så køres trin 4 igen
+   # kort? svar i arket, og del svarene; blev »samme person« valgt, står det i kobling.json: kør da trin 4 igen med --rettelser kobling.json
    python3 $S/presens_tillaeg_ark.py svar <liste>/tillaeg.json arksvar.json --kobling kobling.json --ud-svar svar.json --ud-kobling kobling.json
-   # lav planen igen med svarene, til der ingen kort er
+   # lav planen igen med svarene, og byg arket igen; gentag, til der ingen kort er
    python3 $S/presens_tillaeg.py <liste>/importklar.json --poster <liste>/poster.json --basis basis-0.json \
-     --sammenligning sammenligning.json --svar svar.json --ud <liste>/tillaeg.json --ny-basis basis-1.json
-   # byg arket igen, godkend hver del, og prøv, at godkendelsen gælder netop denne plan
-   python3 $S/presens_tillaeg_ark.py godkend <liste>/tillaeg.json godkendelse.json
-   # næste liste holdes op mod basis-1.json
+     --sammenligning sammenligning.json --svar svar.json --ud <liste>/tillaeg.json
+   # godkend eller afvis hver del i arket; først da laves det, næste liste holdes op mod
+   python3 $S/presens_tillaeg_ark.py godkend <liste>/tillaeg.json godkendelse.json --eksport <liste>/importklar.json \
+     --poster <liste>/poster.json --basis basis-0.json --sammenligning sammenligning.json --ny-basis basis-1.json
    ```
+
+   Basis-1 rummer kun det, der bliver skrevet: en afvist person eller oplysning findes ikke i den, så næste liste spørger igen. Et svar, der ikke
+   længere rammer et kort, stopper ikke planen, men står øverst i arket. Planen må ikke rettes i hånden (`PLAN_AENDRET`).
 
    **Her slutter vejen i dag:** en godkendt plan kan ikke skrives i databasen; importvejen kan hverken skrive om nulevende eller om
    personer, vi allerede har.
