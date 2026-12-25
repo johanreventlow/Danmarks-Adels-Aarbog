@@ -157,3 +157,24 @@ test('gaest_ser_intet', async ({ page }) => {
   expect(mock.skrivekald).toEqual([]);
   expect(mock.ukendte).toEqual([]);
 });
+
+// Slutreview F2: øvetilstand holder hele turen ud på læsersiden og tilbage.
+test('oevetilstand_holder_paa_turen_til_laesersiden', async ({ page }) => {
+  const mock = await klargoer(page);
+  tilladRetDoed(mock);
+  await logIndSomRedaktoer(page, `/redaktion/person/${SAMLET.ny}/samlet`);
+  await expect(page.getByRole('region', { name: 'Liv' })).toBeVisible();
+  await page.getByRole('button', { name: 'Øvetilstand', exact: true }).click();
+  await page.goto(SIDE);
+  await kontakt(page).click();
+  await page.getByRole('link', { name: 'Ret Død', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Øvetilstand' })).toBeVisible();
+  const panel = page.getByRole('dialog', { name: 'Ret: Død' });
+  await panel.getByLabel('Oplysning', { exact: true }).fill('1782');
+  await panel.getByLabel('Kilde', { exact: true }).selectOption({ label: 'DAA Eksempel 1950' });
+  await panel.getByLabel('Trykt side').fill('12');
+  await panel.getByRole('button', { name: 'Gem', exact: true }).click();
+  await expect(page.getByText(/Øvetilstand: ville/).first()).toBeVisible();
+  expect(mock.skrivekald).toEqual([]);
+  expect(mock.kald.filter((k) => k.includes('red_edit_oplysning'))).toEqual([]);
+});

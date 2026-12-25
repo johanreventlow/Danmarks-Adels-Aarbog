@@ -6,7 +6,11 @@ const NOEGLE = 'daa.ret-til';
 // Fanens lager kan være slået fra; så huskes valget kun, til siden forlades.
 const lager = <T,>(f: (s: Storage) => T): T | null => { try { return f(window.sessionStorage); } catch { return null; } };
 
-export const glemRet = (): void => { lager((s) => s.removeItem(NOEGLE)); };
+export const glemRet = (): void => { lager((s) => { s.removeItem(NOEGLE); s.removeItem(OEVE); }); };
+// Arbejdsbordets øvetilstand huskes i fanen (værdien er brugerens id), så en tur til læsersiden ikke slår den fra.
+const OEVE = 'daa.oeve';
+export const erOevende = (userId: string): boolean => lager((s) => s.getItem(OEVE)) === userId;
+export const huskOeve = (userId: string | null): void => { lager((s) => (userId ? s.setItem(OEVE, userId) : s.removeItem(OEVE))); };
 
 /** Et logout i fanen slår kontakten fra, også når personsiden ikke vises. */
 export function useGlemRetVedLogud(erRedaktoer: boolean, efter?: () => void): void {

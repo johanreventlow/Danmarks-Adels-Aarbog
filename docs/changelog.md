@@ -5,6 +5,7 @@
 - På en personside har redaktører nu kontakten »Ret denne side«. Slås den til, står der »Ret« ved linjerne: fakta, embeder, besiddelser, vielser,
   biografi og billeder. Et tryk åbner arbejdsbordet på netop den linje, og »Tilbage til siden« fører tilbage til samme udgave.
 - Ved leveår, statuslinje og slægtskab står »Hvor kommer det fra?«, som viser, hvad de bygger på.
+- Har redaktøren slået øvetilstand til, holder den nu, når hun går ud på personsiden og tilbage igen, indtil hun slår den fra eller logger ud.
 - Noget rettes stadig i de gamle skærme, på telefon står der så »Rettes på computer«.
 - Det er kun for redaktører. Læserne og medlemmerne mærker intet, og der er ikke ændret i databasen. Appen får det senere (#781).
 

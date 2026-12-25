@@ -80,7 +80,7 @@ import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
 import { laesRetMaal, tilbageSti } from './data/retAdresse';
-import { glemRet } from './components/ret/useRetTil';
+import { erOevende, glemRet, huskOeve } from './components/ret/useRetTil';
 import { SamletPerson, type Gemt, type SamletKontrakt } from './redaktion/SamletPerson';
 import { findGruppe } from './redaktion/samletData';
 import { TilfoejEmbede } from './redaktion/svar/EmbedeForm';
@@ -461,8 +461,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     }
   }, []);
   // Redaktøren gemmer med det samme (det gemte kan fortrydes) og vælger selv øvetilstand til; andre roller starter i den
-  // (#552). Valget huskes ikke. Rollen er kendt, før arbejdsbordet monteres, og et nyt login giver et nyt arbejdsbord.
-  const [dryRun, setDryRun] = useState(() => session.role !== 'redaktion');
+  // (#552). Valget huskes i fanen for den samme bruger. Rollen er kendt, før arbejdsbordet monteres.
+  const [dryRun, setDryRun] = useState(() => session.role !== 'redaktion' || erOevende(session.userId));
+  useEffect(() => { huskOeve(dryRun && session.role === 'redaktion' ? session.userId : null); }, [dryRun, session]);
   const [showAnno, setShowAnno] = useState(true);
   // Personers OCR-kvalitetsark (Task 9b) — kun for entity==='person' && role==='redaktion'
   // (håndhæves ved render, ikke her). Grid-rækkerne caches for sessionen (kvGridFetchedRef),
