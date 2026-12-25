@@ -28054,6 +28054,10 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
       'indholdsadresseret Storage-udbakke; ingen personreference eller klientadgang (Task 8a)'),
     ('private.person_purge_manifest', ARRAY['xid','backend_pid','person_id','tabel','pk','grund','forrige_version'],
       'internt transaktionsmanifest; tømmes af sletningen, ingen klientadgang (Task 5)'),
+    ('private.bogtekst_sletbar', ARRAY['source_id','grund','oprettet_at'],
+      'mærke på en kilde, hvis tekst må dækkes (#883); om udgaven, intet person-id, ingen klientadgang'),
+    ('private.bogtekst_tilladelse', ARRAY['xid','backend_pid','tabel','pk'],
+      'transaktionsbevis for dækning af bogens tekst (#883): rækkens nøgle; slettes i samme transaktion, ingen klientadgang'),
     ('private.creation_import_slettetilladelse', ARRAY['xid','backend_pid','batch_id','tabel'],
       'transaktionsbevis for importens sletning (B48, B48c): xid, backend, batch og tabelnavn; slettes i samme transaktion, ingen klientadgang'),
     ('private.creation_import_fortrydelse', ARRAY['id','import_id','batch_id','change_set_id','preview_sha256','foer_sha256','efter_sha256','antal'],
@@ -30834,6 +30838,526 @@ DROP TRIGGER IF EXISTS trg_media_variant_person_purge_udbakke_genbrug ON public.
 CREATE TRIGGER trg_media_variant_person_purge_udbakke_genbrug AFTER INSERT OR UPDATE OF storage_path ON public.media_variant
   FOR EACH ROW EXECUTE FUNCTION private.person_purge_udbakke_genbrug();
 
+-- BEGIN bogtekst (#883, designet 2026-12-25)
+-- Sletning af bogens tekst om en slettet nulevende. Bogens lag slettes ikke og omskrives ikke: ordene dækkes med █ (U+2588),
+-- ét tegn for ét tegn, så alle positioner, længder og nøgler holder. Kun kilder i private.bogtekst_sletbar kan berøres.
+-- Denne del er registret over steder, mærket på kilderne og selve dækningen. Vagterne, planen og sletningen bygger ovenpå.
+
+-- Kilder, hvis tekst må dækkes (trykte lister over nulevende). Tilføj-kun: et mærke kan hverken ændres eller fjernes, så en
+-- senere rettelse ikke kan gøre en allerede dækket kilde urørlig igen eller skjule, at den har været mærket.
+CREATE TABLE IF NOT EXISTS private.bogtekst_sletbar (
+  source_id    bigint PRIMARY KEY REFERENCES public.source(id),
+  grund        text NOT NULL CHECK (btrim(grund)<>''),
+  oprettet_at  timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+DROP TRIGGER IF EXISTS trg_bogtekst_sletbar_append_only ON private.bogtekst_sletbar;
+CREATE TRIGGER trg_bogtekst_sletbar_append_only BEFORE UPDATE OR DELETE ON private.bogtekst_sletbar
+  FOR EACH ROW EXECUTE FUNCTION private.reject_evidence_mutation();
+DROP TRIGGER IF EXISTS trg_bogtekst_sletbar_append_only_truncate ON private.bogtekst_sletbar;
+CREATE TRIGGER trg_bogtekst_sletbar_append_only_truncate BEFORE TRUNCATE ON private.bogtekst_sletbar
+  FOR EACH STATEMENT EXECUTE FUNCTION private.reject_evidence_mutation();
+ALTER TABLE private.bogtekst_sletbar ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.bogtekst_sletbar FROM PUBLIC,anon,authenticated,service_role;
+
+-- Transaktionsbevis pr. række, som sletningen må dække (forbillede: private.creation_import_slettetilladelse). Skrives og
+-- slettes i samme transaktion; vagterne godtager kun en række med nøjagtig denne transaktion og backend.
+CREATE TABLE IF NOT EXISTS private.bogtekst_tilladelse (
+  xid          xid8 NOT NULL,
+  backend_pid  int NOT NULL,
+  tabel        text NOT NULL CHECK (btrim(tabel)<>''),
+  pk           jsonb NOT NULL CHECK (jsonb_typeof(pk)='object'),
+  PRIMARY KEY (xid,backend_pid,tabel,pk)
+);
+ALTER TABLE private.bogtekst_tilladelse ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.bogtekst_tilladelse FROM PUBLIC,anon,authenticated,service_role;
+
+-- Registret: hver gemt kolonne i public og private, der kan bære fri tekst (text, text[], json, jsonb), med præcis én handling.
+--   daek_tekst  teksten dækkes med █ (text[]: hvert element)
+--   daek_json   alt i JSON-værdien dækkes, undtagen den lukkede liste i bogtekst_behold_noegler()
+--   slettes     personsletningen sletter rækken om personen (står som »slet« i person_purge_inventar)
+--   bliver      kolonnen bærer ikke bogens ord; begrundelsen siger hvorfor
+-- Handlingen siger, hvad der MÅ ske med kolonnen, ikke at den altid dækkes: planen vælger rækkerne. I tvivl er valget at dække.
+-- Testen register_daekker_katalog (tests/sql/test-bogtekst.sql) sammenligner med kataloget, så en ny kolonne kræver et valg her.
+-- Kontrolsummer bliver (designets afsnit 7): de kan ikke læses tilbage til tekst og binder godkendelser og kvitteringer.
+CREATE OR REPLACE FUNCTION private.bogtekst_steder()
+RETURNS TABLE(tabel text, kolonne text, handling text, begrundelse text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_steder$
+  SELECT v.tabel, k.kolonne, v.handling, v.begrundelse FROM (VALUES
+    -- ---------- Bogens lag: teksten selv ----------
+    ('private.source_record_occurrence', ARRAY['verbatim_text'], 'daek_tekst', 'postens tekst, ordret'),
+    ('private.source_observation', ARRAY['verbatim_text'], 'daek_tekst', 'helpostens, klausulens og overskriftens tekst, ordret'),
+    ('private.source_observation_text', ARRAY['verbatim_text'], 'daek_tekst', 'en rettet eller ny læsning af samme tekst'),
+    ('private.source_mention', ARRAY['verbatim_text'], 'daek_tekst', 'omtalens tekst, ordret (ofte et navn)'),
+    ('private.source_record_occurrence', ARRAY['column_label'], 'daek_tekst', 'spaltens mærke; fri tekst fra siden, i tvivl dækkes den'),
+    ('private.source_observation', ARRAY['column_label'], 'daek_tekst', 'spaltens mærke; fri tekst fra siden, i tvivl dækkes den'),
+    ('private.source_record_placement', ARRAY['generation_label_raw','kuld_label','section_path'], 'daek_tekst', 'overskrifter afskrevet fra bogen; kan nævne en person (»Børn af …«)'),
+    ('private.person_kilde_koordinat', ARRAY['kuld_label'], 'daek_tekst', 'afledt kopi af placeringens kuldoverskrift'),
+    ('private.source_observation', ARRAY['clause_flags'], 'daek_json', 'segmenteringens flag; kan citere klausulen'),
+    ('private.source_observation_text', ARRAY['evidence'], 'daek_json', 'grundlaget for den nye læsning; kan citere teksten'),
+    ('private.source_rendition', ARRAY['metadata'], 'daek_json', 'gengivelsens metadata; fri JSON fra udtrækket'),
+    ('private.extraction_run', ARRAY['manifest'], 'daek_json', 'udtrækkets manifest; fri JSON, kan bære uddrag'),
+    ('private.source_record_anchor_event', ARRAY['evidence'], 'daek_json', 'grundlaget for forankringen; kan citere posten'),
+    ('private.source_record_revision_event', ARRAY['evidence'], 'daek_json', 'grundlaget for revisionen; kan citere posten'),
+    ('private.source_record_placement_decision', ARRAY['evidence'], 'daek_json', 'grundlaget for placeringen; kan citere overskriften'),
+    ('private.source_persona_placement_decision', ARRAY['evidence'], 'daek_json', 'grundlaget for personaens placering; kan citere posten'),
+    ('private.clause_disposition', ARRAY['evidence'], 'daek_json', 'grundlaget for klausulens afgørelse; kan citere klausulen'),
+    -- ---------- Fortolkning, identitet og relationer ----------
+    ('private.interpretation', ARRAY['value','decision_evidence'], 'daek_json', 'den læste værdi (navn, dato, ægteskab) og grundlaget for afgørelsen'),
+    ('private.interpretation_promotion', ARRAY['evidence'], 'daek_json', 'grundlaget for overførslen til personen; kan bære den læste værdi'),
+    ('private.source_persona_identity', ARRAY['evidence'], 'daek_json', 'grundlaget for identiteten; kan bære navne'),
+    ('private.source_persona_identity_event', ARRAY['evidence'], 'daek_json', 'grundlaget for identiteten; kan bære navne'),
+    ('private.source_persona_identity_candidate', ARRAY['basis'], 'daek_json', 'kandidatens sammenligningsgrundlag; kan bære navne og år'),
+    ('private.source_persona_identity_candidate_run', ARRAY['config','input_spec'], 'daek_json', 'kørslens opsætning og input; fri JSON, i tvivl dækkes den'),
+    ('private.relation_classification_event', ARRAY['evidence'], 'daek_json', 'grundlaget for klassifikationen; kan citere klausulen'),
+    ('private.relation_reopen', ARRAY['context'], 'daek_json', 'arkets reference ved genåbningen; fri JSON'),
+    ('private.relation_reopen', ARRAY['note'], 'daek_tekst', 'redaktørens note om genåbningen; kan nævne personen'),
+    ('private.marriage_ordinal_correction', ARRAY['evidence'], 'daek_json', 'grundlaget for det rettede ægteskabsnummer, med redaktørens note'),
+    ('private.legacy_placement_disposition', ARRAY['evidence'], 'daek_json', 'grundlaget for den ældre placeringsafgørelse; fri JSON'),
+    ('private.text_revision_reconciliation', ARRAY['context'], 'daek_json', 'grundlaget for afstemningen efter en tekstrettelse; kan bære svaret'),
+    ('private.identity_control_run', ARRAY['cause'], 'daek_tekst', 'fri tekst om anledningen til kontrollen'),
+    ('private.identity_control_event', ARRAY['reason'], 'daek_tekst', 'fri tekst om udfaldet; kan nævne personen'),
+    ('private.identity_control_parent_event', ARRAY['note'], 'daek_tekst', 'fri tekst om afvigelsen; kan nævne personen'),
+    ('private.identity_control_sample', ARRAY['mapping'], 'daek_json', 'svarmulighedernes nøgler; fri JSON'),
+    ('private.identity_control_sample', ARRAY['expected'], 'daek_tekst', 'det forventede svar; fri tekst'),
+    -- ---------- Importens og redaktionens spor ----------
+    ('private.reimport_authorization', ARRAY['authorized_elements','import_metadata'], 'daek_json', 'de godkendte elementer rummer hele posternes tekst'),
+    ('private.reimport_event', ARRAY['payload'], 'daek_json', 'det skrevne element med postens tekst, klausuler og værdier'),
+    ('private.reimport_case_authorization', ARRAY['authorized_elements'], 'daek_json', 'de godkendte sager; kan bære tekst'),
+    ('private.reimport_case_event', ARRAY['payload'], 'daek_json', 'den skrevne sag; kan bære tekst'),
+    ('private.creation_import_disposition', ARRAY['noegle'], 'daek_tekst', 'afgørelsens nøgle er fri tekst (slægt, post, klausul); i tvivl dækkes den'),
+    ('private.creation_import_disposition', ARRAY['vaerdi'], 'daek_json', 'afgørelsens indhold; kan bære navn og grundlag'),
+    ('private.creation_import_fortrydelse_raekke', ARRAY['raekke'], 'daek_json', 'fuld kopi af hver række, en fortrudt import slettede'),
+    ('private.creation_import_write', ARRAY['foer','efter'], 'daek_json', 'de ændrede værdier i en opdateret række; i tvivl dækkes de'),
+    ('private.narrative_publication_event', ARRAY['decision_basis'], 'daek_tekst', 'fri tekst om grundlaget for udgivelsen'),
+    ('private.narrative_publication_event', ARRAY['before_state','after_state'], 'daek_json', 'biografiens tilstand før og efter; kan bære tekst og etiketter'),
+    ('private.narrative_legacy_publication', ARRAY['baseline_state'], 'daek_json', 'den ældre biografis tilstand; kan bære tekst'),
+    ('private.narrative_record_cutover_receipt', ARRAY['result'], 'daek_json', 'kvitteringen for overgangen; fri JSON'),
+    ('private.entity_description_source', ARRAY['citation_note'], 'daek_tekst', 'fri note om kilden; kan citere bogen'),
+    -- ---------- Personsiden: rækker om ANDRE kan bære den slettedes ord ----------
+    ('public.narrative', ARRAY['tekst'], 'daek_tekst', 'biografiens tekst; en andens biografi kan nævne den slettede'),
+    ('public.assertion', ARRAY['vaerdi_tekst','date_raw'], 'daek_tekst', 'påstandens ord fra bogen'),
+    ('public.citation', ARRAY['citat_tekst'], 'daek_tekst', 'ordret uddrag af kilden'),
+    ('public.relation', ARRAY['periode_raw'], 'daek_tekst', 'perioden, som bogen skriver den'),
+    ('public.relation', ARRAY['kvalifikator'], 'daek_json', 'relationens tillæg; fri JSON, i tvivl dækkes den'),
+    ('public.haendelse', ARRAY['klausul','noegle','date_raw'], 'daek_tekst', 'hændelsens klausul; nøglen er den normaliserede klausul, altså også bogens ord'),
+    ('public.story', ARRAY['titel','tekst','date_raw'], 'daek_tekst', 'fortælling skrevet over biografien; kan gengive bogens ord'),
+    ('public.note', ARRAY['indhold'], 'daek_tekst', 'redaktørens note; kan citere bogen'),
+    ('public.entity_description', ARRAY['tekst'], 'daek_tekst', 'beskrivelse af et sted eller en slægt; kan citere bogen'),
+    ('public.suggestion', ARRAY['vaerdi','note','kilde_fritekst'], 'daek_tekst', 'brugerens forslag; kan citere bogen'),
+    ('public.suggestion', ARRAY['payload'], 'daek_json', 'brugerens forslag; kan citere bogen'),
+    ('public.coat_of_arms', ARRAY['blasonering','note'], 'daek_tekst', 'våbenbeskrivelse; kan være afskrevet fra bogen'),
+    ('public.lineage', ARRAY['navn','canonical_label'], 'daek_tekst', 'linjens navn kan være bogens overskrift med et personnavn'),
+    ('public.lineage_scheme', ARRAY['label'], 'daek_tekst', 'inddelingens navn; kan være bogens overskrift'),
+    ('public.lineage_scheme_entry', ARRAY['label'], 'daek_tekst', 'linjens overskrift i bogen; kan bære et personnavn'),
+    ('public.person_external_id', ARRAY['linje','kuld'], 'daek_tekst', 'linje- og kuldmærke afskrevet fra bogen; en andens række kan nævne den slettede'),
+    ('public.import_korrektion', ARRAY['importeret','korrigeret'], 'daek_json', 'bogens læsning og rettelsen af den'),
+    ('public.paastand_korrektion', ARRAY['foer','efter'], 'daek_json', 'påstanden før og efter rettelsen'),
+    ('public.change_event', ARRAY['foer','efter'], 'daek_json', 'fulde kopier af rækker; en andens række kan bære den slettedes ord'),
+    ('public.change_set', ARRAY['summary'], 'daek_tekst', 'ændringens overskrift; kan nævne personen'),
+    -- ---------- Rækker om personen, som personsletningen sletter ----------
+    ('public.person', ARRAY['visning_navn','visning_foedt','visning_doed','visning_titel','visning_efternavn','visning_fuldt_navn','visning_floruit'],
+      'slettes', 'personens egen visningscache; rækken slettes (inventar S1)'),
+    ('public.person_lineage_membership', ARRAY['source_basis'], 'slettes', 'personens eget medlemskab; rækken slettes (inventar S8)'),
+    ('public.person_slaegt_membership', ARRAY['source_basis'], 'slettes', 'personens eget medlemskab; rækken slettes (inventar S7)'),
+    ('private.narrative_record_publication', ARRAY['record_label','citation_label'], 'slettes', 'etiketter på personens egen biografi; rækken slettes (inventar S22)'),
+    -- ---------- Bliver: bogens lag ----------
+    ('private.clause_disposition', ARRAY['decided_by_kind','disposition'], 'bliver', 'fast ord: CHECK-liste og private.vocab'),
+    ('private.clause_disposition', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.extraction_run', ARRAY['extractor_version','profile_version','schema_version'], 'bliver', 'programmernes versionsnavne'),
+    ('private.extraction_run', ARRAY['input_sha256'], 'bliver', 'kontrolsum af input'),
+    ('private.extraction_run', ARRAY['run_key'], 'bliver', 'kørslens nøgle: præfiks og kontrolsum'),
+    ('private.source_mention', ARRAY['mention_kind'], 'bliver', 'omtalens art, sat af skriveren (person_post, person)'),
+    ('private.source_observation', ARRAY['bbox'], 'bliver', 'koordinater på siden, kun tal'),
+    ('private.source_observation', ARRAY['clause_classification','observation_kind','quality_status'], 'bliver', 'fast ord: private.vocab og CHECK-liste'),
+    ('private.source_observation', ARRAY['extraction_method'], 'bliver', 'udtræksmetodens navn, sat af profilen'),
+    ('private.source_observation_text', ARRAY['bbox'], 'bliver', 'koordinater på siden, kun tal'),
+    ('private.source_observation_text', ARRAY['method'], 'bliver', 'læsemetodens navn'),
+    ('private.source_persona', ARRAY['persona_key'], 'bliver', 'postens nøgle (udgave#nummer) med programmets præfiks; intet navn'),
+    ('private.source_persona_mention', ARRAY['mention_role'], 'bliver', 'omtalens rolle, sat af skriveren (primary, spouse)'),
+    ('private.source_persona_placement', ARRAY['initial_status','placement_role'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.source_persona_placement_decision', ARRAY['decision_origin','decision_status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.source_persona_placement_decision', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.source_record', ARRAY['record_key'], 'bliver', 'postens nøgle: udgave#nummer eller record-uuid; intet navn'),
+    ('private.source_record', ARRAY['record_kind'], 'bliver', 'postens art, sat af skriveren (person_post)'),
+    ('private.source_record_anchor_event', ARRAY['decision_status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.source_record_anchor_event', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.source_record_occurrence', ARRAY['bbox'], 'bliver', 'koordinater på siden, kun tal'),
+    ('private.source_record_occurrence', ARRAY['occurrence_key'], 'bliver', 'forekomstens nøgle, dannet af postens nøgle og position'),
+    ('private.source_record_occurrence', ARRAY['physical_fingerprint','structural_fingerprint'], 'bliver', 'kontrolsummer af forekomsten'),
+    ('private.source_record_placement', ARRAY['initial_status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.source_record_placement', ARRAY['printed_number'], 'bliver', 'postens trykte nummer; et tal eller tal med bogstav'),
+    ('private.source_record_placement_decision', ARRAY['decision_origin','decision_status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.source_record_placement_decision', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.source_record_revision_event', ARRAY['decision_status','relation_kind'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.source_record_revision_event', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.source_rendition', ARRAY['content_sha256'], 'bliver', 'kontrolsum af gengivelsen'),
+    ('private.source_rendition', ARRAY['rendition_key','rendition_kind'], 'bliver', 'gengivelsens nøgle og art fra skriverprofilen'),
+    ('private.person_kilde_koordinat', ARRAY['legacy_line_code','printed_number_label','printed_page','provenance_kind'], 'bliver', 'linjekode, trykt nummer, sidetal og herkomst; ingen navne'),
+    ('private.koordinat_tilstand', ARRAY['version'], 'bliver', 'projektionens versionsnavn'),
+    -- ---------- Bliver: fortolkning, identitet og kontrol ----------
+    ('private.interpretation', ARRAY['derivation_kind','interpretation_kind','predicate','status'], 'bliver', 'fast ord: CHECK-liste og private.interpretation_predicate'),
+    ('private.interpretation', ARRAY['method','model_version','prompt_version','schema_version'], 'bliver', 'metodens, modellens og formatets versionsnavne'),
+    ('private.interpretation', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.interpretation_observation', ARRAY['evidence_role'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.interpretation_party', ARRAY['origin','party_role'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.interpretation_predicate', ARRAY['category','interpretation_kind','introduced_in','predicate','status','value_kind'], 'bliver', 'prædikatkatalogets faste ord; konfiguration'),
+    ('private.interpretation_promotion', ARRAY['rule_key','target_type'], 'bliver', 'regelnøgle fra regeltabellen og fast ord fra CHECK-liste'),
+    ('private.interpretation_promotion', ARRAY['promoted_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.interpretation_promotion_batch', ARRAY['items_sha256','preview_hash','rule_profile_hash'], 'bliver', 'kontrolsummer af kørslen'),
+    ('private.interpretation_promotion_batch', ARRAY['promoted_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.interpretation_promotion_rule', ARRAY['expected_fact_type','interpretation_kind','predicate','rule_key','rule_mode','status','target_type','value_kind'],
+      'bliver', 'regelkatalogets faste ord; konfiguration'),
+    ('private.interpretation_promotion_rule_line', ARRAY['predicate','rule_key'], 'bliver', 'regelkatalogets faste ord; konfiguration'),
+    ('private.relation_persona_profile', ARRAY['predicate_forms','profile','text_form'], 'bliver', 'skriverens profiler; konfiguration fra en migration'),
+    ('private.source_persona_identity', ARRAY['decision_status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.source_persona_identity', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.source_persona_identity_event', ARRAY['decision_status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.source_persona_identity_event', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.source_persona_identity_candidate', ARRAY['family_context_sha256'], 'bliver', 'kontrolsum af familiesammenhængen'),
+    ('private.source_persona_identity_candidate', ARRAY['tier'], 'bliver', 'kandidatens trin, sat af generatoren'),
+    ('private.source_persona_identity_candidate_run', ARRAY['candidates_sha256','config_sha256','input_sha256'], 'bliver', 'kontrolsummer af kørslen'),
+    ('private.source_persona_identity_candidate_run', ARRAY['generator_version'], 'bliver', 'generatorens versionsnavn'),
+    ('private.source_persona_identity_candidate_run', ARRAY['created_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.identity_control_run', ARRAY['excluded_sha256','identity_population_sha256','input_list_sha256','relation_population_sha256'], 'bliver', 'kontrolsummer af kontrollens grundlag'),
+    ('private.identity_control_event', ARRAY['rows_sha256','sheet_sha256'], 'bliver', 'kontrolsummer af arket'),
+    ('private.identity_control_event', ARRAY['status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.identity_control_exclusion', ARRAY['reason'], 'bliver', 'fast ord: CHECK-liste med to værdier'),
+    ('private.identity_control_parent_event', ARRAY['outcome'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.identity_control_parent_event', ARRAY['rows_sha256','sheet_sha256'], 'bliver', 'kontrolsummer af arket'),
+    ('private.identity_control_sample', ARRAY['sample_kind','stratum'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.identity_relation_update_prelock', ARRAY['current_signature','target_signature'], 'bliver', 'transaktionsbevis: relationens id, rolle og ender; slettes i samme transaktion'),
+    ('private.relation_classification_event', ARRAY['classification'], 'bliver', 'fast ord: skriverens lukkede liste'),
+    ('private.relation_classification_event', ARRAY['state_sha256'], 'bliver', 'kontrolsum af relationens tilstand'),
+    ('private.relation_reopen', ARRAY['reopened_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.legacy_placement_disposition', ARRAY['disposition'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.legacy_placement_disposition', ARRAY['legacy_sha256'], 'bliver', 'kontrolsum af den ældre række'),
+    ('private.legacy_placement_disposition', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.text_revision_reconciliation', ARRAY['outcome'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.text_revision_reconciliation', ARRAY['revision_element_id'], 'bliver', 'elementets nøgle: operation og postens nøgle'),
+    ('private.text_revision_reconciliation', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    -- ---------- Bliver: importens drift ----------
+    ('private.creation_import', ARRAY['import_key','status'], 'bliver', 'importens nøgle og faste status'),
+    ('private.creation_import', ARRAY['profiles'], 'bliver', 'profilernes navne og kontrolsummer; bundet af profiles_sha256'),
+    ('private.creation_import', ARRAY['profiles_sha256'], 'bliver', 'kontrolsum af profilerne'),
+    ('private.creation_import', ARRAY['vindue_lukket_grund'], 'bliver', 'hvorfor fortrydelsesvinduet lukkede; tekst fra programmet om importen'),
+    ('private.creation_import_disposition', ARRAY['art'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.creation_import_disposition', ARRAY['pakke_sha256'], 'bliver', 'kontrolsum af pakken'),
+    ('private.creation_import_fortrydelse', ARRAY['antal'], 'bliver', 'antal rækker pr. tabel, kun tabelnavne og tal'),
+    ('private.creation_import_fortrydelse', ARRAY['efter_sha256','foer_sha256','preview_sha256'], 'bliver', 'kontrolsummer af fortrydelsen'),
+    ('private.creation_import_fortrydelse_raekke', ARRAY['pk','tabel'], 'bliver', 'den slettede rækkes nøgle og tabelnavn; kun id''er'),
+    ('private.creation_import_godkendelse', ARRAY['afgoerelse_sha256','payload_sha256','s3_pakke_sha256'], 'bliver', 'kontrolsummer af godkendelsen'),
+    ('private.creation_import_slettetilladelse', ARRAY['pk','tabel'], 'bliver', 'transaktionsbevis med rækkens nøgle; slettes i samme transaktion'),
+    ('private.creation_import_udskudt', ARRAY['element_id'], 'bliver', 'elementets nøgle: operation og kontrolsum eller postnøgle'),
+    ('private.creation_import_udskudt', ARRAY['konfidens','rolle','status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.creation_import_udskudt', ARRAY['person_sha256'], 'bliver', 'kontrolsum af personens tilstand'),
+    ('private.creation_import_write', ARRAY['after_sha256'], 'bliver', 'kontrolsum af den skrevne række'),
+    ('private.creation_import_write', ARRAY['element_id'], 'bliver', 'elementets nøgle: operation og kontrolsum eller postnøgle'),
+    ('private.creation_import_write', ARRAY['klasse','kolonner','op','tabel'], 'bliver', 'tabel- og kolonnenavne og faste ord'),
+    ('private.creation_import_write', ARRAY['pk'], 'bliver', 'den skrevne rækkes nøgle; kun id''er'),
+    ('private.reimport_authorization', ARRAY['manifest_sha256','manifest_text_sha256','preview_sha256','profile_sha256'], 'bliver', 'kontrolsummer, der binder godkendelsen'),
+    ('private.reimport_authorization', ARRAY['database_identity'], 'bliver', 'databasens navn og systemnummer eller batchens id'),
+    ('private.reimport_authorization', ARRAY['expected_counts'], 'bliver', 'forventede antal pr. operation, kun tal'),
+    ('private.reimport_authorization', ARRAY['operation','profile_id','status'], 'bliver', 'fast ord: CHECK-liste, og profilens navn'),
+    ('private.reimport_batch', ARRAY['expected_counts','observed_counts'], 'bliver', 'antal pr. operation, kun tal'),
+    ('private.reimport_batch', ARRAY['manifest_sha256','preview_sha256','profile_sha256'], 'bliver', 'kontrolsummer, der binder kørslen'),
+    ('private.reimport_batch', ARRAY['profile_id','status'], 'bliver', 'profilens navn og fast ord fra CHECK-liste'),
+    ('private.reimport_event', ARRAY['after_sha256','before_sha256'], 'bliver', 'kontrolsummer af elementet'),
+    ('private.reimport_event', ARRAY['element_id','source_record_key'], 'bliver', 'operation og postens nøgle (udgave#nummer); intet navn'),
+    ('private.reimport_event', ARRAY['operation'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.reimport_case_authorization', ARRAY['approval_sha256','decisions_sha256','manifest_sha256','preview_sha256','state_sha256','text_bundle_sha256'],
+      'bliver', 'kontrolsummer, der binder godkendelsen'),
+    ('private.reimport_case_authorization', ARRAY['database_name','system_identifier'], 'bliver', 'databasens navn og systemnummer'),
+    ('private.reimport_case_authorization', ARRAY['expected_counts'], 'bliver', 'forventede antal, kun tal'),
+    ('private.reimport_case_authorization', ARRAY['operation','phase','status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.reimport_case_batch', ARRAY['expected_counts','observed_counts'], 'bliver', 'antal pr. handling, kun tal'),
+    ('private.reimport_case_batch', ARRAY['manifest_sha256','preview_sha256'], 'bliver', 'kontrolsummer, der binder kørslen'),
+    ('private.reimport_case_batch', ARRAY['operation','phase','status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.reimport_case_event', ARRAY['action','payload_schema_version','phase'], 'bliver', 'fast ord: CHECK-liste, og formatets version'),
+    ('private.reimport_case_event', ARRAY['after_sha256','before_sha256'], 'bliver', 'kontrolsummer af sagen'),
+    ('private.reimport_case_event', ARRAY['element_id'], 'bliver', 'sagens nummer og postens nøgle; intet navn'),
+    ('private.reimport_name_completion_result', ARRAY['element_id'], 'bliver', 'operation og postens nøgle; intet navn'),
+    ('private.reimport_name_completion_result', ARRAY['payload_sha256','result_sha256'], 'bliver', 'kontrolsummer af navnefuldførelsen'),
+    ('private.reimport_writer_profile', ARRAY['profile_id','profile_version'], 'bliver', 'profilens navn og version'),
+    ('private.reimport_writer_profile', ARRAY['profile_sha256'], 'bliver', 'kontrolsum af profilen'),
+    ('private.reimport_writer_profile', ARRAY['writer_config'], 'bliver', 'skriverens opsætning; bundet til profile_sha256 af en CHECK, ingen bogtekst'),
+    -- ---------- Bliver: udgivelse og teknik ----------
+    ('private.narrative_legacy_publication', ARRAY['baseline_sha256'], 'bliver', 'kontrolsum af tilstanden'),
+    ('private.narrative_legacy_publication', ARRAY['status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.narrative_publication_event', ARRAY['after_state_sha256','before_state_sha256'], 'bliver', 'kontrolsummer af tilstanden'),
+    ('private.narrative_publication_event', ARRAY['event_type'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.narrative_publication_event', ARRAY['decided_by_name'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('private.narrative_record_cutover_receipt', ARRAY['approval_sha256','inventory_sha256','legacy_candidates_sha256','legacy_manifest_sha256',
+      'record_candidates_sha256','record_manifest_sha256','result_sha256'], 'bliver', 'kontrolsummer af overgangen'),
+    ('private.narrative_record_cutover_receipt', ARRAY['database_name','system_identifier'], 'bliver', 'databasens navn og systemnummer'),
+    ('private.narrative_record_publication', ARRAY['status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('private.feed_cursor_noegle', ARRAY['noegle'], 'bliver', 'tilfældig krypteringsnøgle til feedets bladremærke'),
+    ('private.person_purge_manifest', ARRAY['grund','pk','tabel'], 'bliver', 'personsletningens transaktionsmanifest: koder, tabelnavne og id''er; tømmes af sletningen'),
+    ('private.person_purge_udbakke', ARRAY['bucket','sti'], 'bliver', 'filens plads i lageret; stien er dannet af indholdets kontrolsum'),
+    ('private.vocab', ARRAY['code','label','scheme'], 'bliver', 'kontrolleret vokabular; konfiguration'),
+    ('private.bogtekst_sletbar', ARRAY['grund'], 'bliver', 'hvorfor kilden er mærket; om udgaven, ikke om en person'),
+    ('private.bogtekst_tilladelse', ARRAY['pk','tabel'], 'bliver', 'transaktionsbevis med rækkens nøgle; slettes i samme transaktion'),
+    -- ---------- Bliver: public ----------
+    ('public.assertion', ARRAY['calendar','date_certainty','date_qualifier','objekt_type','target_type'], 'bliver', 'kontrollerede værdier'),
+    ('public.change_event', ARRAY['op','tabel'], 'bliver', 'fast ord og tabelnavn'),
+    ('public.change_event', ARRAY['row_pk'], 'bliver', 'rækkens nøgle; kun id''er'),
+    ('public.change_set', ARRAY['actor_navn'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('public.change_set', ARRAY['actor_rolle','operation','subjekt_synlighed','subjekt_type'], 'bliver', 'kontrollerede værdier og funktionsnavn'),
+    ('public.citation', ARRAY['citat_dato','kvalitet','side'], 'bliver', 'kildens dato, kvalitet og sidetal; ikke postens tekst'),
+    ('public.conclusion', ARRAY['blaastemplet_af'], 'bliver', 'udgave eller beslutning bag godkendelsen; ikke en person fra bogen'),
+    ('public.conclusion', ARRAY['status','target_type'], 'bliver', 'kontrollerede værdier'),
+    ('public.entity_description', ARRAY['kind','language_code','status','subjekt_type'], 'bliver', 'kontrollerede værdier og sprogkode'),
+    ('public.estate', ARRAY['navn','slags'], 'bliver', 'ejendommens navn og art; et stedopslag, ikke en person'),
+    ('public.fact', ARRAY['faktatype','subjekt_type'], 'bliver', 'kontrollerede værdier fra vokabularet'),
+    ('public.family', ARRAY['type'], 'bliver', 'kontrolleret værdi'),
+    ('public.family_member', ARRAY['konfidens','rolle'], 'bliver', 'kontrollerede værdier'),
+    ('public.feed_pin', ARRAY['handling','kort_noegle'], 'bliver', 'fast ord og kortets nøgle: art, id og år; ingen navne'),
+    ('public.haendelse', ARRAY['date_qualifier','feed_status','kategori','pass_version','subjekt_type'], 'bliver', 'kontrollerede værdier og programversion'),
+    ('public.historical_event', ARRAY['navn'], 'bliver', 'den historiske begivenheds navn; et opslag, ikke en person fra bogen'),
+    ('public.import_korrektion', ARRAY['actor_navn'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('public.import_korrektion', ARRAY['felt','status'], 'bliver', 'fast ord: CHECK-liste'),
+    ('public.import_korrektion', ARRAY['import_key','record_key'], 'bliver', 'kildens og postens nøgle; intet navn'),
+    ('public.import_korrektion', ARRAY['input_fingerprint'], 'bliver', 'kontrolsum af den importerede værdi'),
+    ('public.lineage', ARRAY['kode','presens_kode','status'], 'bliver', 'linjens koder og status'),
+    ('public.lineage', ARRAY['slaegtsnavn'], 'bliver', 'slægtens efternavn for hele linjen; ikke en enkelt persons navn'),
+    ('public.lineage_scheme', ARRAY['kind'], 'bliver', 'kontrolleret værdi'),
+    ('public.lineage_scheme_entry', ARRAY['code'], 'bliver', 'linjens kode i inddelingen'),
+    ('public.lineage_scheme_entry_lineage', ARRAY['relation_kind'], 'bliver', 'fast ord: CHECK-liste'),
+    ('public.media', ARRAY['bucket','mime_type','sha256','storage_path'], 'bliver', 'filens plads, type og kontrolsum'),
+    ('public.media', ARRAY['datering','kunstner','original_filnavn','titel'], 'bliver', 'arkivets oplysninger om billedet; ikke afskrevet fra en mærket liste'),
+    ('public.media', ARRAY['rettigheder_status','slags','upload_status'], 'bliver', 'kontrollerede værdier'),
+    ('public.media_variant', ARRAY['mime_type','storage_path','tier'], 'bliver', 'filens plads, type og størrelse'),
+    ('public.narrative', ARRAY['side','subjekt_type'], 'bliver', 'sidetal og kontrolleret værdi'),
+    ('public.note', ARRAY['target_type'], 'bliver', 'kontrolleret værdi'),
+    ('public.organisation', ARRAY['navn','slags'], 'bliver', 'organisationens navn og art; et opslag, ikke en person'),
+    ('public.paastand_korrektion', ARRAY['actor_navn'], 'bliver', 'redaktørens navn, ikke en person fra bogen'),
+    ('public.paastand_korrektion', ARRAY['grund'], 'bliver', 'fast ord: CHECK-liste'),
+    ('public.person', ARRAY['koen','status'], 'bliver', 'kontrollerede værdier'),
+    ('public.person_external_id', ARRAY['record_key'], 'bliver', 'postens nøgle: udgave#nummer eller record-uuid; intet navn'),
+    ('public.person_lineage_membership', ARRAY['role'], 'bliver', 'kontrolleret værdi'),
+    ('public.person_slaegt_membership', ARRAY['membership_kind'], 'bliver', 'kontrolleret værdi'),
+    ('public.place', ARRAY['koord_kilde','koord_sikkerhed','type','wikidata_qid'], 'bliver', 'stedets koordinatkilde, type og Wikidata-nummer'),
+    ('public.place', ARRAY['navn'], 'bliver', 'stedets navn; et opslag, ikke en person'),
+    ('public.place_navneform', ARRAY['detalje','navneform','oprindelse'], 'bliver', 'stedets skrivemåder og præcisering; et opslag, ikke en person'),
+    ('public.profiles', ARRAY['email','navn','rolle'], 'bliver', 'brugerkonto, ikke en person fra bogen'),
+    ('public.relation', ARRAY['ejerperiode_type','erhvervelsesmaade','konfidens','objekt_type','period_type','rolle','subjekt_type'], 'bliver', 'kontrollerede værdier'),
+    ('public.repository', ARRAY['adresse','navn'], 'bliver', 'arkivets navn og adresse; et opslag'),
+    ('public.slaegt', ARRAY['navn','slug','sorteringsnavn','status'], 'bliver', 'slægtens navn og status; ikke en enkelt person'),
+    ('public.source', ARRAY['import_key','slags','titel','udgave'], 'bliver', 'udgavens titel, nøgle og art; ikke postens tekst'),
+    ('public.source', ARRAY['sidekort'], 'bliver', 'omregning fra PDF-side til trykt side, kun tal'),
+    ('public.story', ARRAY['date_qualifier','oprindelse','status','subjekt_type'], 'bliver', 'kontrollerede værdier'),
+    ('public.story', ARRAY['llm_model','llm_promptversion'], 'bliver', 'modellens og vejledningens versionsnavn'),
+    ('public.story_kilde', ARRAY['side'], 'bliver', 'kildens sidetal'),
+    ('public.suggestion', ARRAY['art','felt','status','subjekt_type'], 'bliver', 'kontrollerede værdier og feltnavn'),
+    ('public.text_mention', ARRAY['kilde_type','maal_type'], 'bliver', 'kontrollerede værdier'),
+    ('public.version_pk_registry', ARRAY['pk_cols','skip_cols','tabel'], 'bliver', 'tabel- og kolonnenavne; konfiguration'),
+    ('public.vocab', ARRAY['code','label','scheme'], 'bliver', 'kontrolleret vokabular; konfiguration')
+  ) v(tabel, kolonner, handling, begrundelse)
+  CROSS JOIN LATERAL unnest(v.kolonner) k(kolonne)
+$bogtekst_steder$;
+
+-- Den lukkede liste (designets afsnit 4). I JSON dækkes alt som udgangspunkt; kun værdien under en nøgle på listen overlever,
+-- og kun når værdien har den angivne form. En nøgle kan stå med to former (id er både uuid og tal). `rule` og `family_id` er
+-- med, fordi private.import_fortryd_saet læser dem og ellers ville slette noget andet, når en import fortrydes.
+--   uuid        en uuid                                        heltal     et helt tal (også skrevet som tekst)
+--   fast_ord    et ord fra bogtekst_faste_ord()                postnoegle en post- eller personanøgle, der findes i databasen
+--   dato_tid    et fuldt tidsstempel; en ren dato dækkes, for den kan være en fødselsdag
+-- Bevidst udeladt: ordinal og marriage_ordinal (ægteskabets nummer er personligt), årstal, kontrolsummer og `method`.
+CREATE OR REPLACE FUNCTION private.bogtekst_behold_noegler()
+RETURNS TABLE(noegle text, form text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_behold$
+  SELECT k.noegle, v.form FROM (VALUES
+    ('uuid', ARRAY['id','source_persona_id','principal_source_persona_id','spouse_source_persona_id','child_source_persona_id','mention_id',
+      'observation_id','clause_observation_id','parent_observation_id','occurrence_id','source_record_id','source_record_placement_id',
+      'record_placement_id','persona_placement_id','placement_id','supersedes_placement_id','interpretation_id','interpretation_key',
+      'promotion_id','supersedes_promotion_id','binding_id','event_id','draft_event_id','published_event_id','legacy_event_id',
+      'latest_event_id','source_person_create_event_id','text_id','before_text_id','batch_id','source_batch_id','persona_batch_id',
+      'reversed_batch_id','import_id','run_id','extraction_run_id','candidate_run_id','control_run_id','candidate_id','authorization_id',
+      'superseded_keys','expected_superseded_keys','personas_on_old_set',
+      -- private.placement_header_violations læser overskrifternes id'er pr. niveau (header_ids).
+      'linje','slaegtled','kuld','aegteskab']),
+    ('heltal', ARRAY['id','person_id','canonical_person_id','target_person_id','principal_person_id','family_id','source_id','narrative_id',
+      'fact_id','assertion_id','conclusion_id','citation_id','version','interpretation_version','identity_version','text_version',
+      'key_version','clause_set_seq','replaces_clause_set_seq','link_ordinal','clause_ordinal','char_from','char_to',
+      'rendition_char_from','rendition_char_to','page_from','page_to','header_char_from']),
+    ('fast_ord', ARRAY['predicate','rule','classification','disposition','status','decision_status','interpretation_kind','evidence_role',
+      'party_role','placement_role','target_type','operation']),
+    ('postnoegle', ARRAY['source_record_key','record_key','persona_key','foraelder_persona_key','aegtefaelle_persona_key','element_id',
+      'source_person_create_element_id']),
+    ('dato_tid', ARRAY['created_at','decided_at','published_at','withdrawn_at','expires_at','consumed_at','finalized_at'])
+  ) v(form, noegler)
+  CROSS JOIN LATERAL unnest(v.noegler) k(noegle)
+$bogtekst_behold$;
+
+-- De faste ord pr. nøgle: værdier fra prædikattabellen, fra vokabularet og fra CHECK-listerne. »Ser ud som et ord« er ikke nok.
+-- `rule` har ingen CHECK; ordene er regelkonstanterne i importens skrivere. Testen register_faste_ord holder listen op mod dem.
+CREATE OR REPLACE FUNCTION private.bogtekst_faste_ord()
+RETURNS TABLE(noegle text, ord text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_faste_ord$
+  SELECT 'predicate',p.predicate FROM private.interpretation_predicate p
+  UNION ALL
+  SELECT CASE w.scheme WHEN 'clause_classification' THEN 'classification' ELSE 'disposition' END,w.code FROM private.vocab w
+   WHERE w.scheme IN ('clause_classification','clause_disposition_machine','clause_disposition_human')
+  UNION ALL
+  SELECT v.noegle,o.ord FROM (VALUES
+    ('rule', ARRAY['familie-accept-v1','boerneklausul-v1','relationspersona-accept-v1','pakke-accept-v1','relationspersona-navn-v1',
+      'import-klynge-v1','koen-v1','identity-per-actor-v1']),
+    ('status', ARRAY['proposed','accepted','rejected','unresolved','superseded','draft','published','withdrawn']),
+    ('decision_status', ARRAY['proposed','accepted','rejected','unresolved','superseded']),
+    ('interpretation_kind', ARRAY['property','relation','event','mention']),
+    ('evidence_role', ARRAY['supporting','context','contradicting']),
+    ('party_role', ARRAY['principal','spouse','child','parent']),
+    ('placement_role', ARRAY['principal_member','co_principal','mentioned_spouse','child_reference']),
+    ('target_type', ARRAY['person','family','fact','assertion','relation','narrative','haendelse','lineage','source','coat_of_arms',
+      'historical_event']),
+    ('operation', ARRAY['reimport','reversal','cutover','name_completion','person_create','source_evidence','clause_evidence','clause_revision',
+      'source_text_revision','interpretation_proposal','relation_persona','relation_person_create','relation_disposition'])
+  ) v(noegle, ordliste)
+  CROSS JOIN LATERAL unnest(v.ordliste) o(ord)
+$bogtekst_faste_ord$;
+
+-- Er værdien en kendt nøgle for en post eller persona? Elementets nøgle er operationen, kolon og nøglen; præfikserne er dem,
+-- autorisationen kender (private.validate_reimport_authorization_payload), og resten skal findes i databasen eller være et
+-- id eller en kontrolsum. En nøgle, der ikke findes, er ikke en nøgle, og så dækkes den.
+CREATE OR REPLACE FUNCTION private.bogtekst_er_postnoegle(p_vaerdi text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_er_postnoegle$
+  SELECT coalesce(bool_or(k.noegle ~ '^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64})$' AND k.uden_praefiks
+      -- Opslag pr. kilde, så det unikke indeks (source_id, nøgle) bruges.
+      OR EXISTS (SELECT 1 FROM public.source s JOIN private.source_record r ON r.source_id=s.id AND r.record_key=k.noegle)
+      OR EXISTS (SELECT 1 FROM public.source s JOIN private.source_persona sp ON sp.source_id=s.id AND sp.persona_key=k.noegle)),false)
+    FROM (SELECT p_vaerdi AS noegle,false AS uden_praefiks
+          UNION ALL
+          SELECT substr(p_vaerdi,strpos(p_vaerdi,':')+1),true
+           WHERE p_vaerdi ~ ('^(person-create|source-evidence|clause-evidence|clause-revision|source-text-revision|interpretation-proposal|'
+             ||'interpretation-accept|relation-persona|relation-person-create|relation-disposition|name-completion|record-persona|'
+             ||'record-persona-create|record-placement|publication-persona|publication-identity|publication-identity-reversal|'
+             ||'legacy-migration|legacy-migration-reversal|activation|membership-create|spouse-name|spouse-create|person-from-persona|'
+             ||'identity-rule|koen-rule|fact-create|family_create|family_marriage|structure-create):.')) k
+$bogtekst_er_postnoegle$;
+
+-- Dæk et stykke af en tekst: hvert tegn i [p_fra, p_til) bliver til █, også mellemrum og linjeskift. Positionerne er
+-- nulbaserede, »til« er eksklusiv, og enheden er tegn, som i bogens lag (char_from/char_to). NULL,NULL dækker det hele.
+-- Et stykke uden for teksten er en fejl (BOGTEKST_STYKKE_UGYLDIGT), aldrig en stille forkortelse: planen er da forældet.
+CREATE OR REPLACE FUNCTION private.bogtekst_daek(p_tekst text, p_fra int, p_til int)
+RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_daek$
+DECLARE v_laengde int:=char_length(p_tekst); v_fra int:=p_fra; v_til int:=p_til;
+BEGIN
+  IF p_tekst IS NULL THEN RETURN NULL; END IF;
+  IF p_fra IS NULL AND p_til IS NULL THEN v_fra:=0; v_til:=v_laengde; END IF;
+  IF v_fra IS NULL OR v_til IS NULL OR v_fra<0 OR v_til<v_fra OR v_til>v_laengde THEN
+    RAISE EXCEPTION 'BOGTEKST_STYKKE_UGYLDIGT';
+  END IF;
+  RETURN left(p_tekst,v_fra)||repeat('█',v_til-v_fra)||substr(p_tekst,v_til+1);
+END
+$bogtekst_daek$;
+
+-- Dæk en JSON-værdi. Nøgler og opbygning står altid uændret.
+--   p_kun_tekst=false  alt dækkes: tekst bliver til █, tal og sandt/falsk bliver til null. Kun den lukkede liste overlever.
+--   p_kun_tekst=true   kun postens tekst dækkes: strenge under verbatim_text og under narrative.text (en post, hvor kun et
+--                      stykke handler om den slettede, beholder resten af sit element).
+CREATE OR REPLACE FUNCTION private.bogtekst_daek_json(p_v jsonb, p_kun_tekst boolean)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_daek_json$
+BEGIN
+  IF p_v IS NULL THEN RETURN NULL; END IF;
+  IF p_kun_tekst IS NULL THEN RAISE EXCEPTION 'BOGTEKST_VALG_MANGLER'; END IF;
+  CASE jsonb_typeof(p_v)
+  WHEN 'object' THEN
+    RETURN (SELECT coalesce(jsonb_object_agg(e.key,
+        CASE WHEN p_kun_tekst AND e.key='verbatim_text' THEN private.bogtekst_daek_strenge(e.value)
+             WHEN p_kun_tekst AND e.key='narrative' AND jsonb_typeof(e.value)='object' AND e.value ? 'text' THEN
+               private.bogtekst_daek_json(e.value,true)||jsonb_build_object('text',private.bogtekst_daek_strenge(e.value->'text'))
+             WHEN p_kun_tekst OR jsonb_typeof(e.value)='object' THEN private.bogtekst_daek_json(e.value,p_kun_tekst)
+             -- En liste under en tilladt nøgle prøves element for element; indlejrede beholdere dækkes efter deres egne nøgler.
+             WHEN jsonb_typeof(e.value)='array' THEN (SELECT coalesce(jsonb_agg(
+                    CASE WHEN jsonb_typeof(x.value) NOT IN ('object','array') AND private.bogtekst_beholdes(e.key,x.value) THEN x.value
+                         ELSE private.bogtekst_daek_json(x.value,false) END ORDER BY x.nr),'[]'::jsonb)
+                  FROM jsonb_array_elements(e.value) WITH ORDINALITY x(value,nr))
+             WHEN private.bogtekst_beholdes(e.key,e.value) THEN e.value
+             ELSE private.bogtekst_daek_json(e.value,false) END),'{}'::jsonb)
+      FROM jsonb_each(p_v) e);
+  WHEN 'array' THEN
+    RETURN (SELECT coalesce(jsonb_agg(private.bogtekst_daek_json(x.value,p_kun_tekst) ORDER BY x.nr),'[]'::jsonb)
+              FROM jsonb_array_elements(p_v) WITH ORDINALITY x(value,nr));
+  WHEN 'string' THEN
+    RETURN CASE WHEN p_kun_tekst THEN p_v ELSE to_jsonb(private.bogtekst_daek(p_v#>>'{}',NULL,NULL)) END;
+  ELSE
+    RETURN CASE WHEN p_kun_tekst THEN p_v ELSE 'null'::jsonb END;
+  END CASE;
+END
+$bogtekst_daek_json$;
+
+-- Alle strenge i værdien dækkes, uanset dybde; tal og sandt/falsk står (bruges kun af den smalle form).
+CREATE OR REPLACE FUNCTION private.bogtekst_daek_strenge(p_v jsonb)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_daek_strenge$
+BEGIN
+  RETURN CASE jsonb_typeof(p_v)
+    WHEN 'object' THEN (SELECT coalesce(jsonb_object_agg(e.key,private.bogtekst_daek_strenge(e.value)),'{}'::jsonb) FROM jsonb_each(p_v) e)
+    WHEN 'array' THEN (SELECT coalesce(jsonb_agg(private.bogtekst_daek_strenge(x.value) ORDER BY x.nr),'[]'::jsonb)
+                         FROM jsonb_array_elements(p_v) WITH ORDINALITY x(value,nr))
+    WHEN 'string' THEN to_jsonb(private.bogtekst_daek(p_v#>>'{}',NULL,NULL))
+    ELSE p_v END;
+END
+$bogtekst_daek_strenge$;
+
+-- Overlever en enkelt værdi (ikke en beholder) under nøglen? Kun hvis nøglen står på den lukkede liste, og værdien har formen.
+CREATE OR REPLACE FUNCTION private.bogtekst_beholdes(p_noegle text, p_v jsonb)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_beholdes$
+DECLARE v_type text:=jsonb_typeof(p_v); v_t text:=p_v#>>'{}'; v_form text;
+BEGIN
+  IF v_type NOT IN ('string','number') THEN RETURN false; END IF;
+  FOR v_form IN SELECT n.form FROM private.bogtekst_behold_noegler() n WHERE n.noegle=p_noegle LOOP
+    IF (CASE v_form
+         WHEN 'heltal' THEN v_t ~ '^-?[0-9]{1,18}$'
+         WHEN 'uuid' THEN v_type='string' AND v_t ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+         WHEN 'dato_tid' THEN v_type='string' AND v_t ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'
+         WHEN 'fast_ord' THEN v_type='string' AND EXISTS (SELECT 1 FROM private.bogtekst_faste_ord() o WHERE o.noegle=p_noegle AND o.ord=v_t)
+         WHEN 'postnoegle' THEN v_type='string' AND private.bogtekst_er_postnoegle(v_t)
+         ELSE false END) THEN RETURN true; END IF;
+  END LOOP;
+  RETURN false;
+END
+$bogtekst_beholdes$;
+
+-- Er p_ny den samme tekst, hvor hvert tegn enten er uændret eller blevet til █? Aldrig den anden vej: et dækket tegn kan ikke
+-- blive til noget andet. Vagterne bruger den til at skelne en dækning fra en omskrivning. Giver altid sandt eller falsk.
+CREATE OR REPLACE FUNCTION private.bogtekst_er_daekning(p_gl text, p_ny text)
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_er_daekning$
+  SELECT CASE WHEN p_gl IS NULL OR p_ny IS NULL THEN p_gl IS NULL AND p_ny IS NULL
+              WHEN p_gl=p_ny THEN true
+              WHEN char_length(p_gl)<>char_length(p_ny) THEN false
+              ELSE NOT EXISTS (SELECT 1 FROM unnest(string_to_array(p_gl,NULL),string_to_array(p_ny,NULL)) t(gl,ny)
+                                WHERE t.ny<>t.gl AND t.ny<>'█') END
+$bogtekst_er_daekning$;
+
+-- Det samme for JSON: samme nøgler, samme antal elementer i samme rækkefølge, og hver værdi er uændret, dækket eller null.
+-- En beholder kan ikke blive til null: så ville dens nøgler forsvinde.
+CREATE OR REPLACE FUNCTION private.bogtekst_er_daekning_json(p_gl jsonb, p_ny jsonb)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_er_daekning_json$
+DECLARE v_type text:=jsonb_typeof(p_gl);
+BEGIN
+  IF p_gl IS NULL OR p_ny IS NULL THEN RETURN p_gl IS NULL AND p_ny IS NULL; END IF;
+  IF p_gl=p_ny THEN RETURN true; END IF;
+  IF v_type NOT IN ('object','array') AND jsonb_typeof(p_ny)='null' THEN RETURN true; END IF;
+  IF jsonb_typeof(p_ny)<>v_type THEN RETURN false; END IF;
+  IF v_type='object' THEN
+    RETURN NOT EXISTS (SELECT 1 FROM jsonb_each(p_gl) g FULL JOIN jsonb_each(p_ny) n USING (key)
+                        WHERE g.value IS NULL OR n.value IS NULL OR NOT private.bogtekst_er_daekning_json(g.value,n.value));
+  ELSIF v_type='array' THEN
+    RETURN jsonb_array_length(p_gl)=jsonb_array_length(p_ny)
+       AND NOT EXISTS (SELECT 1 FROM generate_series(0,jsonb_array_length(p_gl)-1) i
+                        WHERE NOT private.bogtekst_er_daekning_json(p_gl->i,p_ny->i));
+  ELSIF v_type='string' THEN
+    RETURN private.bogtekst_er_daekning(p_gl#>>'{}',p_ny#>>'{}');
+  END IF;
+  RETURN false;
+END
+$bogtekst_er_daekning_json$;
+
+REVOKE ALL ON FUNCTION private.bogtekst_steder(), private.bogtekst_behold_noegler(), private.bogtekst_faste_ord(),
+  private.bogtekst_er_postnoegle(text), private.bogtekst_beholdes(text,jsonb), private.bogtekst_daek(text,int,int),
+  private.bogtekst_daek_json(jsonb,boolean), private.bogtekst_daek_strenge(jsonb), private.bogtekst_er_daekning(text,text),
+  private.bogtekst_er_daekning_json(jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+-- END bogtekst
+
 -- BEGIN review37-y3
 -- Review 37 Y3 (spec 2026-11-21 §4.2): feedets hændelser i bidder under anon-grænsen 3 s. Gaten kaldes én gang pr.
 -- narrativ i bidden; filtrene gælder hver række (samme regel som haendelse.anon_read) for ALLE roller, også
@@ -31163,6 +31687,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.koordinat_foraeldet', 'midlertidig', 'mærket slettes af genopbygningen ved commit; skrives uden om skrivelisten (#622)'),
     ('private.person_create_receipt', 'midlertidig', 'personoprettelseskvitteringen slettes igen i samme transaktion'),
     ('private.creation_import_slettetilladelse', 'midlertidig', 'slettetilladelse til en DELETE på append-only-evidens (B48); skrives og slettes i samme transaktion'),
+    ('private.bogtekst_tilladelse', 'midlertidig', 'tilladelse til at dække en række i bogens lag (#883); skrives og slettes i samme transaktion'),
     -- aldrig: en importwriter må ikke røre tabellen (redaktionelt indhold, formidling, konfiguration, andre writeres spor).
     ('profiles', 'aldrig', 'brugerprofiler'),
     ('bookmark', 'aldrig', 'brugernes bogmærker'),
@@ -31207,6 +31732,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.reimport_case_authorization', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
     ('private.reimport_case_batch', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
     ('private.reimport_case_event', 'aldrig', 'sagsbaseret reimport (red_apply_reimport_cases); en anden writer end oprettelsen; tvivl'),
+    ('private.bogtekst_sletbar', 'aldrig', 'mærket på kilder, hvis tekst må dækkes (#883); sættes af projektejeren, ikke af en import'),
     ('private.person_purge_manifest', 'aldrig', 'personsletningens manifest'),
     ('private.person_purge_udbakke', 'aldrig', 'personsletningens udbakke')
   ) v(tabel, klasse, begrundelse)
