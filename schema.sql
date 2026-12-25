@@ -984,6 +984,10 @@ BEGIN
       RETURN OLD;
     END IF;
   END IF;
+  -- Dækning af bogens tekst (#883): en UPDATE, der kun gør tegn til █, med en tilladelse til rækken og i en mærket kilde.
+  IF TG_OP='UPDATE' AND TG_LEVEL='ROW' AND TG_TABLE_SCHEMA='private' THEN
+    IF private.bogtekst_daekning_tilladt(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,to_jsonb(OLD),to_jsonb(NEW)) THEN RETURN NEW; END IF;
+  END IF;
   RAISE EXCEPTION 'EVIDENCE_APPEND_ONLY: %.% kan ikke %',TG_TABLE_SCHEMA,TG_TABLE_NAME,TG_OP;
 END $$;
 
@@ -5085,6 +5089,10 @@ BEGIN
       to_jsonb(OLD)) THEN
       RETURN OLD;
     END IF;
+  END IF;
+  -- Dækning af bogens tekst (#883): en UPDATE, der kun gør tegn til █, med en tilladelse til rækken og i en mærket kilde.
+  IF TG_OP='UPDATE' AND TG_LEVEL='ROW' AND TG_TABLE_SCHEMA='private' THEN
+    IF private.bogtekst_daekning_tilladt(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,to_jsonb(OLD),to_jsonb(NEW)) THEN RETURN NEW; END IF;
   END IF;
   IF TG_TABLE_NAME='reimport_writer_profile' THEN RAISE EXCEPTION 'REIMPORT_WRITER_PROFILE_APPEND_ONLY'; END IF;
   IF TG_TABLE_NAME='reimport_event' THEN RAISE EXCEPTION 'REIMPORT_EVENT_APPEND_ONLY'; END IF;
@@ -13062,6 +13070,10 @@ BEGIN
       RETURN OLD;
     END IF;
   END IF;
+  -- Dækning af bogens tekst (#883): en UPDATE, der kun gør tegn til █, med en tilladelse til rækken og i en mærket kilde.
+  IF TG_OP='UPDATE' AND TG_LEVEL='ROW' AND TG_TABLE_SCHEMA='private' THEN
+    IF private.bogtekst_daekning_tilladt(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,to_jsonb(OLD),to_jsonb(NEW)) THEN RETURN NEW; END IF;
+  END IF;
   RAISE EXCEPTION 'REIMPORT_CASE_EVENT_APPEND_ONLY';
 END $$;
 CREATE TRIGGER trg_reimport_case_event_append_only
@@ -19700,6 +19712,10 @@ BEGIN
       RETURN OLD;
     END IF;
   END IF;
+  -- Dækning af bogens tekst (#883): en UPDATE, der kun gør tegn til █, med en tilladelse til rækken og i en mærket kilde.
+  IF TG_OP='UPDATE' AND TG_LEVEL='ROW' AND TG_TABLE_SCHEMA='private' THEN
+    IF private.bogtekst_daekning_tilladt(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,to_jsonb(OLD),to_jsonb(NEW)) THEN RETURN NEW; END IF;
+  END IF;
   RAISE EXCEPTION 'NARRATIVE_PUBLICATION_EVENT_APPEND_ONLY';
 END
 $$;
@@ -19729,7 +19745,10 @@ BEGIN
     OR NEW.baseline_sha256 IS DISTINCT FROM OLD.baseline_sha256
     OR NEW.created_at IS DISTINCT FROM OLD.created_at
   ) THEN
-    RAISE EXCEPTION 'NARRATIVE_LEGACY_PUBLICATION_BASELINE_IMMUTABLE';
+    -- Dækning af bogens tekst (#883): baseline_state må dækkes, men ikke ændres; se private.bogtekst_daekning_tilladt.
+    IF NOT private.bogtekst_daekning_tilladt('private.narrative_legacy_publication',to_jsonb(OLD),to_jsonb(NEW)) THEN
+      RAISE EXCEPTION 'NARRATIVE_LEGACY_PUBLICATION_BASELINE_IMMUTABLE';
+    END IF;
   END IF;
 
   IF NEW.latest_event_id IS NOT NULL THEN
@@ -30841,7 +30860,7 @@ CREATE TRIGGER trg_media_variant_person_purge_udbakke_genbrug AFTER INSERT OR UP
 -- BEGIN bogtekst (#883, designet 2026-12-25)
 -- Sletning af bogens tekst om en slettet nulevende. Bogens lag slettes ikke og omskrives ikke: ordene dækkes med █ (U+2588),
 -- ét tegn for ét tegn, så alle positioner, længder og nøgler holder. Kun kilder i private.bogtekst_sletbar kan berøres.
--- Denne del er registret over steder, mærket på kilderne og selve dækningen. Vagterne, planen og sletningen bygger ovenpå.
+-- Denne del er registret over steder, mærket på kilderne, selve dækningen og værnet, der kun lader en ren dækning igennem.
 
 -- Kilder, hvis tekst må dækkes (trykte lister over nulevende). Tilføj-kun: et mærke kan hverken ændres eller fjernes, så en
 -- senere rettelse ikke kan gøre en allerede dækket kilde urørlig igen eller skjule, at den har været mærket.
@@ -31352,10 +31371,124 @@ BEGIN
 END
 $bogtekst_er_daekning_json$;
 
+-- Hvilken kilde hører en række til? Udledes af rækken selv, aldrig af tilladelsen, så en tilladelse ikke kan vælge en anden kilde.
+-- Hver tabel i bogens lag, der har en kolonne med handlingen daek_*, har sin vej her; testen vaern_kilde følger fremmednøglerne og
+-- sammenligner. NULL betyder »ingen kilde«, og så kan rækken ikke dækkes. Kvitteringen for narrativkontraktens overgang hører til
+-- hele databasen og ikke til én kilde, så den kan aldrig dækkes ad denne vej.
+CREATE OR REPLACE FUNCTION private.bogtekst_kilde(p_tabel text, p_raekke jsonb)
+RETURNS bigint LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_kilde$
+BEGIN
+  RETURN CASE
+    WHEN p_tabel IN ('private.extraction_run','private.source_rendition','private.interpretation','private.identity_control_run',
+        'private.source_persona_identity_candidate_run','private.legacy_placement_disposition','private.person_kilde_koordinat',
+        'private.reimport_authorization','private.reimport_case_authorization','private.reimport_case_event',
+        'private.narrative_publication_event','private.narrative_legacy_publication') THEN (p_raekke->>'source_id')::bigint
+    WHEN p_tabel='private.source_record_occurrence' THEN
+      (SELECT r.source_id FROM private.source_rendition r WHERE r.id=(p_raekke->>'rendition_id')::uuid)
+    WHEN p_tabel='private.source_observation' THEN
+      (SELECT r.source_id FROM private.source_record_occurrence o JOIN private.source_rendition r ON r.id=o.rendition_id
+        WHERE o.id=(p_raekke->>'occurrence_id')::uuid)
+    WHEN p_tabel IN ('private.source_observation_text','private.source_mention','private.clause_disposition') THEN
+      (SELECT r.source_id FROM private.source_observation ob JOIN private.source_record_occurrence o ON o.id=ob.occurrence_id
+         JOIN private.source_rendition r ON r.id=o.rendition_id WHERE ob.id=(p_raekke->>'observation_id')::uuid)
+    WHEN p_tabel IN ('private.source_record_anchor_event','private.source_record_placement','private.entity_description_source') THEN
+      (SELECT s.source_id FROM private.source_record s WHERE s.id=(p_raekke->>'source_record_id')::uuid)
+    -- En revision går mellem to poster i samme kilde (private.validate_source_record_revision_event).
+    WHEN p_tabel='private.source_record_revision_event' THEN
+      (SELECT s.source_id FROM private.source_record s WHERE s.id=(p_raekke->>'predecessor_record_id')::uuid)
+    WHEN p_tabel='private.source_record_placement_decision' THEN
+      (SELECT s.source_id FROM private.source_record_placement p JOIN private.source_record s ON s.id=p.source_record_id
+        WHERE p.id=(p_raekke->>'placement_id')::uuid)
+    WHEN p_tabel IN ('private.source_persona_identity','private.source_persona_identity_event','private.source_persona_identity_candidate') THEN
+      (SELECT s.source_id FROM private.source_persona s WHERE s.id=(p_raekke->>'source_persona_id')::uuid)
+    WHEN p_tabel='private.source_persona_placement_decision' THEN
+      (SELECT s.source_id FROM private.source_persona_placement p JOIN private.source_persona s ON s.id=p.source_persona_id
+        WHERE p.id=(p_raekke->>'placement_id')::uuid)
+    WHEN p_tabel IN ('private.interpretation_promotion','private.marriage_ordinal_correction','private.relation_classification_event') THEN
+      (SELECT i.source_id FROM private.interpretation i WHERE i.id=(p_raekke->>'interpretation_id')::uuid)
+    WHEN p_tabel='private.relation_reopen' THEN
+      (SELECT i.source_id FROM private.interpretation i WHERE i.id=(p_raekke->>'to_interpretation_id')::uuid)
+    WHEN p_tabel IN ('private.identity_control_event','private.identity_control_sample') THEN
+      (SELECT k.source_id FROM private.identity_control_run k WHERE k.id=(p_raekke->>'control_run_id')::uuid)
+    WHEN p_tabel='private.identity_control_parent_event' THEN
+      (SELECT k.source_id FROM private.identity_control_parent_card c JOIN private.identity_control_run k ON k.id=c.control_run_id
+        WHERE c.id=(p_raekke->>'card_id')::uuid)
+    WHEN p_tabel='private.reimport_event' THEN
+      (SELECT b.source_id FROM private.reimport_batch b WHERE b.id=(p_raekke->>'batch_id')::uuid)
+    WHEN p_tabel='private.text_revision_reconciliation' THEN
+      (SELECT b.source_id FROM private.reimport_batch b WHERE b.id=(p_raekke->>'revision_batch_id')::uuid)
+    WHEN p_tabel IN ('private.creation_import_write','private.creation_import_disposition') THEN
+      (SELECT c.source_id FROM private.creation_import c WHERE c.id=(p_raekke->>'import_id')::uuid)
+    WHEN p_tabel='private.creation_import_fortrydelse_raekke' THEN
+      (SELECT c.source_id FROM private.creation_import_fortrydelse f JOIN private.creation_import c ON c.id=f.import_id
+        WHERE f.id=(p_raekke->>'fortrydelse_id')::uuid)
+  END;
+END
+$bogtekst_kilde$;
+
+-- Må denne UPDATE af en række i bogens lag gå igennem? Værnene (private.reject_evidence_mutation m.fl.) spørger, før de afviser.
+--   false                        ingen tilladelse til netop denne række fra denne transaktion og forbindelse, eller kilden er ikke
+--                                mærket: kalderen afviser med sin egen, uændrede fejlkode
+--   BOGTEKST_IKKE_REN_DAEKNING   der er en tilladelse, men ændringen er noget andet end en dækning
+--   true                         hver kolonne med handlingen daek_* er uændret eller dækket, og alle andre kolonner er uændrede
+-- Tilladelsen slås op på rækkens gamle nøgle. Uændret måles på teksten, så 0.9 og 0.90 er to forskellige værdier.
+CREATE OR REPLACE FUNCTION private.bogtekst_daekning_tilladt(p_tabel text, p_gl jsonb, p_ny jsonb)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_daekning_tilladt$
+DECLARE v_pk jsonb:=private.creation_import_pk(p_tabel,p_gl); k record; v_gl jsonb; v_ny jsonb; v_daek int:=0;
+BEGIN
+  IF v_pk IS NULL OR NOT EXISTS (SELECT 1 FROM private.bogtekst_tilladelse t
+       WHERE t.xid=pg_current_xact_id() AND t.backend_pid=pg_backend_pid() AND t.tabel=p_tabel AND t.pk=v_pk) THEN
+    RETURN false;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.bogtekst_sletbar s WHERE s.source_id=private.bogtekst_kilde(p_tabel,p_gl)) THEN RETURN false; END IF;
+  FOR k IN SELECT a.attname::text AS kolonne,a.attnotnull,s.handling FROM pg_attribute a
+             LEFT JOIN private.bogtekst_steder() s ON s.tabel=p_tabel AND s.kolonne=a.attname AND s.handling IN ('daek_tekst','daek_json')
+            -- En beregnet kolonne har endnu ingen værdi i en BEFORE-trigger; den følger af de andre.
+            WHERE a.attrelid=to_regclass(p_tabel) AND a.attnum>0 AND NOT a.attisdropped AND a.attgenerated='' ORDER BY s.handling NULLS LAST LOOP
+    v_daek:=v_daek+(k.handling IS NOT NULL)::int;
+    IF v_daek=0 THEN RETURN false; END IF;   -- ingen kolonne med bogens tekst: tabellen kan ikke dækkes
+    v_gl:=p_gl->k.kolonne; v_ny:=p_ny->k.kolonne;
+    CONTINUE WHEN v_gl::text=v_ny::text;
+    IF NOT coalesce(CASE
+        WHEN k.handling='daek_tekst' AND jsonb_typeof(v_gl)='string' AND jsonb_typeof(v_ny)='string' THEN
+          private.bogtekst_er_daekning(v_gl#>>'{}',v_ny#>>'{}')
+        -- text[]: element for element; et element kan hverken komme til, forsvinde eller blive NULL.
+        WHEN k.handling='daek_tekst' AND jsonb_typeof(v_gl)='array' AND jsonb_typeof(v_ny)='array' THEN
+          jsonb_array_length(v_gl)=jsonb_array_length(v_ny) AND NOT EXISTS (SELECT 1 FROM generate_series(0,jsonb_array_length(v_gl)-1) i
+            WHERE NOT private.bogtekst_er_daekning(v_gl->>i,v_ny->>i))
+        -- I rækkens JSON ligner en tom kolonne og værdien JSON-null hinanden. Et tal må blive til null, men kun hvor tabellen
+        -- selv forbyder, at kolonnen tømmes.
+        WHEN k.handling='daek_json' THEN private.bogtekst_er_daekning_json(v_gl,v_ny) AND (jsonb_typeof(v_ny)<>'null' OR k.attnotnull)
+        ELSE false END,false) THEN
+      RAISE EXCEPTION 'BOGTEKST_IKKE_REN_DAEKNING' USING DETAIL=p_tabel||'.'||k.kolonne;
+    END IF;
+  END LOOP;
+  RETURN v_daek>0;
+END
+$bogtekst_daekning_tilladt$;
+
+-- Godkendelsen (private.reimport_authorization) bærer hele listens tekst, men havde intet værn, fordi den forbruges ved en UPDATE.
+-- Teksten i den kan ikke ændres, kun dækkes. Forbruget (status, consumed_at) og importens ene udfyldning af import_metadata, som
+-- private.red_authorize_import_reimport laver lige efter udstedelsen, går igennem for alle kilder. UPDATE OF gør, at forbruget slet
+-- ikke kalder funktionen.
+CREATE OR REPLACE FUNCTION private.bogtekst_vaern_godkendelse()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_vaern_godkendelse$
+BEGIN
+  IF NEW.authorized_elements IS NOT DISTINCT FROM OLD.authorized_elements
+     AND (OLD.import_metadata IS NULL OR NEW.import_metadata IS NOT DISTINCT FROM OLD.import_metadata) THEN
+    RETURN NEW;
+  END IF;
+  IF private.bogtekst_daekning_tilladt(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,to_jsonb(OLD),to_jsonb(NEW)) THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'EVIDENCE_APPEND_ONLY: %.% kan ikke %',TG_TABLE_SCHEMA,TG_TABLE_NAME,TG_OP;
+END
+$bogtekst_vaern_godkendelse$;
+-- Triggeren trg_reimport_authorization_tekst oprettes efter 7b L1b's kolonner (blokken bogtekst-godkendelse).
+
 REVOKE ALL ON FUNCTION private.bogtekst_steder(), private.bogtekst_behold_noegler(), private.bogtekst_faste_ord(),
   private.bogtekst_er_postnoegle(text), private.bogtekst_beholdes(text,jsonb), private.bogtekst_daek(text,int,int),
   private.bogtekst_daek_json(jsonb,boolean), private.bogtekst_daek_strenge(jsonb), private.bogtekst_er_daekning(text,text),
-  private.bogtekst_er_daekning_json(jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+  private.bogtekst_er_daekning_json(jsonb,jsonb), private.bogtekst_kilde(text,jsonb), private.bogtekst_daekning_tilladt(text,jsonb,jsonb),
+  private.bogtekst_vaern_godkendelse() FROM PUBLIC,anon,authenticated,service_role;
 -- END bogtekst
 
 -- BEGIN review37-y3
@@ -33453,6 +33586,13 @@ ALTER TABLE private.reimport_authorization
 -- genkørt migrationsfil giver samme view.
 CREATE OR REPLACE VIEW private.reimport_1939_authorization AS
   SELECT * FROM private.reimport_authorization;
+
+-- BEGIN bogtekst-godkendelse (#883): værnet på godkendelsens tekst. Funktionen står i blokken bogtekst; triggeren nævner
+-- import_metadata og kan derfor først oprettes her.
+DROP TRIGGER IF EXISTS trg_reimport_authorization_tekst ON private.reimport_authorization;
+CREATE TRIGGER trg_reimport_authorization_tekst BEFORE UPDATE OF authorized_elements,import_metadata ON private.reimport_authorization
+  FOR EACH ROW EXECUTE FUNCTION private.bogtekst_vaern_godkendelse();
+-- END bogtekst-godkendelse
 
 CREATE TABLE IF NOT EXISTS private.creation_import_godkendelse (
   import_id uuid NOT NULL REFERENCES private.creation_import(id),
