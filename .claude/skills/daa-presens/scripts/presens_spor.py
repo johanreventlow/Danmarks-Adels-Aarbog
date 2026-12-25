@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from presens_basis import SLAEGTSNAVNE
-from presens_udelad import _moenster, _norm, _ord_i, flad
+from presens_udelad import _delt, _norm, _ord_i, flad
 
 #: et kaldenavn eller en titel mellem to navneled; hellere en fil for meget end en for lidt
 _MELLEM = r"(?:[\W_]+[^\W_]+){0,3}?[\W_]+"
@@ -38,10 +38,11 @@ def _navne(post: dict, noegle: str) -> list[str]:
 
 
 def _former(navn: str | None, slaegt: set[str]) -> list[list[str]]:
-    led = _ord_i(navn)
-    fornavne = [x for x in led if x not in slaegt]
-    ud = [led, fornavne] + ([led[:-1]] if len(led) > 2 else [])
-    return [x for x in ud if len(x) > 1] or ([led] if led else [])
+    ud = []
+    for led in (_ord_i(navn), _ord_i(re.sub(r"[-‐‑]", "", navn or ""))):       # »Anne-Marie« også som ét ord
+        former = [led, [x for x in led if x not in slaegt]] + ([led[:-1]] if len(led) > 2 else [])
+        ud += [x for x in former if len(x) > 1] or ([led] if led else [])
+    return ud
 
 
 def _strenge(v):
@@ -92,7 +93,7 @@ def spor(mappe: Path, andre: list[Path], noegler: list[str], slaegtsnavne=SLAEGT
                     if hvem:
                         fundet.add(k)
                         sider += [(f.parent, s) for s in range(p["pdfside"], max(p["pdfside"], naeste) + 1)]
-                        navne.update(_moenster(x, _MELLEM) for n in hvem for x in _former(n, slaegt))
+                        navne.update(r"(?<!\w)" + _MELLEM.join(map(_delt, x)) + r"(?:['’]?s)?(?!\w)" for n in hvem for x in _former(n, slaegt))
     if ukendt := sorted(set(noegler) - fundet):
         raise SporFejl("SPOR_UKENDT:" + ",".join(ukendt))
     navn_re = re.compile("|".join(sorted(navne))) if navne else None

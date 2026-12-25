@@ -169,6 +169,72 @@ def test_bindestreg_og_spatiering_skjuler_ikke_navnet(navn, skrevet):
         fjern(res, ["L1#b"], poster=["L1#a"])
 
 
+@pytest.mark.parametrize("res,ude,hvor", [
+    # en, der kun er nævnt, kan være den slettede; hendes navn står også i postens tekst
+    (liste(post("a", "Eva Marie", foedt="1981-02-03"), post("c", "Carl", foedt="1983-05-06", gift=[aegte("Eva Nord")], tekst="g. m. Eva Nord.")), "L1#a", "L1#c"),
+    # navnet står en gang mere, end ejeren selv hedder det
+    (liste(post("a", "Annine Oda", foedt="1981-02-03"), post("b", "Annine", foedt="1983-05-06", tekst="Opkaldt efter Annine.")), "L1#a", "L1#b"),
+    # to poster kan være den samme, når de er født samme dag
+    (liste(post("a", "Annine", foedt="1981-02-03"), post("b", "Annine", foedt="1981-02-03", tekst="f. 1981-02-03.")), "L1#a", "L1#b")])
+def test_det_ejeren_ikke_selv_forklarer_skal_ses_efter(res, ude, hvor):
+    with pytest.raises(pe.EksportFejl, match=f"GENNEMSYN:{hvor}$"):
+        fjern(res, poster=[ude])
+    assert fjern(res, [hvor], poster=[ude])
+
+
+def test_et_klip_i_prosa_skal_altid_ses_efter():
+    res = liste(post("a", "Annine Oda", foedt="1981-02-03"), post("b", "Bo", foedt="1983-05-06", tekst="Tvilling: Annine Oda, skilt 3. okt."))
+    kw = {"poster": ["L1#a"], "stykker": {"L1#b": [stykke(eksport_af(res), "L1#b", "Annine Oda")]}}
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
+        fjern(res, **kw)
+    assert fjern(res, ["L1#b"], **kw)
+
+
+def test_en_kun_naevnt_kan_ogsaa_have_sin_egen_post():
+    res = liste(post("far", foedt="1950-01-01", gift=[aegte("Eva Nord")], tekst="g. m. Eva Nord."), post("b", "Eva", foedt="1957-07-07"))
+    kw = {"personer": [MORN], "stykker": {FARP: [stykke(eksport_af(res), FARP, "g. m. Eva Nord")]}}
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
+        fjern(res, [FARP], **kw)
+
+
+def test_skilsmissedatoen_hoerer_med_til_stykket_og_maa_ikke_staa_halvt():
+    eva = aegte("Eva Nord", "1980-02-02", foedt="1957-07-07")
+    res = liste(post("far", foedt="1950-01-01", gift=[eva], tekst="g. 1980-02-02 m. Eva Nord, f. 1957-07-07 (skilt 3. okt. 1990)."))
+    ud = eksport_af(res)
+    ud["relationer"] = [x | {"skilt_trykt": "3. okt. 1990"} if x["type"] == "ægteskab" else x for x in ud["relationer"]]
+    tekst = post_i(ud, FARP)["tekst"]
+    assert "3. okt. 1990" in [tekst[a:b] for a, b in pu.find_stykker(ud, MORN)[FARP]]
+    fra, _ = stykke(ud, FARP, "g. 1980-02-02 m. Eva")
+    _, til = stykke(ud, FARP, "skilt 3.")
+    with pytest.raises(pe.EksportFejl, match=f"STYKKE:{FARP}"):
+        pu.udelad(ud, valg(ud, personer=[MORN], stykker={FARP: [[fra, til]]}), [FARP], NAVNE)
+
+
+def test_en_note_forklares_ikke_af_ejerens_navn():
+    ud = eksport_af(liste(post("a", "Annine Oda", foedt="1981-02-03"), post("b", "Annine", foedt="1983-05-06")))
+    v = valg(ud, poster=["L1#a"])
+    assert pu.udelad(ud, v, (), NAVNE)
+    post_i(ud, "L1#b")["rettelser"] = [{"felt": "x", "grund": "forvekslet med Annine"}]
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
+        pu.udelad(ud, v, (), NAVNE)
+
+
+def test_en_skilsmissedato_fra_den_udeladte_skal_ses_efter():
+    ud = eksport_af(liste(post("a", "Annine", foedt="1981-02-03", gift=[aegte("Hans Sønder")]),
+                          post("b", "Bo", foedt="1983-05-06", tekst="Samme dag, 3. okt. 1990.")))
+    v = valg(ud, poster=["L1#a"])
+    assert pu.udelad(ud, v, (), NAVNE)
+    ud["relationer"] = [r | {"skilt_trykt": "3. okt. 1990"} if r["type"] == "ægteskab" else r for r in ud["relationer"]]
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
+        pu.udelad(ud, v, (), NAVNE)
+
+
+def test_mange_parenteser_goer_ikke_proeven_langsom():
+    res = liste(post("a", "Anna Oda", foedt="1981-02-03", kaldenavn="Ninne"), post("b", "Bo", foedt="1983-05-06", tekst="Anna " + "(x) " * 200))
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
+        fjern(res, poster=["L1#a"])
+
+
 @pytest.mark.parametrize("navn,skrevet", [("Annemarie", "Anne-Marie"), ("Anne-Marie", "Annemarie")])
 def test_et_fornavn_med_eller_uden_bindestreg_skal_ses_efter(navn, skrevet):
     res = liste(post("a", navn, foraelder="far", foedt="1981-02-03"), post("b", "Bo", foraelder="far", foedt="1983-05-06", tekst=f"Hos {skrevet}."))
@@ -220,7 +286,7 @@ def test_daekkede_stykker_har_samme_laengde():          # også med "é" som to 
     res = liste(post("far", tekst=f"Hos {del_} her."))
     foer = post_i(eksport_af(res), "L1#far")["tekst"]
     fra, til = stykke(eksport_af(res), "L1#far", del_)
-    ny = post_i(fjern(res, daekkede={"L1#far": [[fra, til]]}), "L1#far")["tekst"]
+    ny = post_i(fjern(res, [FARP], daekkede={"L1#far": [[fra, til]]}), "L1#far")["tekst"]
     assert len(ny) == len(foer) and ny == foer[:fra] + "█" * len(del_) + foer[til:] and len(del_) == 7
 
 
@@ -266,12 +332,19 @@ def test_efterproev_proever_en_faerdig_fil(tmp_path):
 @pytest.mark.parametrize("indhold,kode", [
     ({"raekker": [{"record_key": A}]}, f"NOEGLE:{A}"), ({"svar": {f"NY:{A}+x": 1}}, f"NOEGLE:{A}"),
     ({"poster": [{"id": BODIL, "x": "Annine Oda"}]}, f"FULDT_NAVN:{BODIL}"), ({"Annine Oda": 1}, "FULDT_NAVN:fil"),
-    ({"grundlag": "hos Annine Oda"}, "FULDT_NAVN:fil"), ({"udeladt": {"poster": [], "note": "Annine Oda"}}, "FULDT_NAVN:fil")])
+    ({"grundlag": "hos Annine Oda"}, "FULDT_NAVN:fil"),  ({"udeladt": {"poster": [], "note": "Annine Oda"}}, "FULDT_NAVN:fil")])
 def test_efterproev_ser_ogsaa_noegler_og_maskinfelter(tmp_path, indhold, kode):
     fil = tmp_path / "manifest.json"
     _fil(fil, indhold)
     with pytest.raises(pe.EksportFejl, match=kode):
         pu.efterproev(eksport_af(), fjern(poster=[A]), fil, ["fil", BODIL], NAVNE)
+
+
+def test_efterproev_ser_et_navn_paa_en_maskinvaerdis_plads(tmp_path):
+    fil = tmp_path / "manifest.json"
+    _fil(fil, {"fra": "Oda", "til": BODIL, "koen": "kvinde"})
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:fil$"):
+        pu.efterproev(eksport_af(), fjern(poster=[A]), fil, (), NAVNE)
 
 
 def test_efterproev_laeser_jsonl_og_datoer_uden_post(tmp_path):

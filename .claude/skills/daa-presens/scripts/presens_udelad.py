@@ -34,6 +34,7 @@ UDELADT_TEKST = "[udeladt]"
 DAEK = "█"
 NAVNE = {"navn", "kaldenavn", "andet_kaldenavn", "foedenavn"}
 STOP = ("FULDT_NAVN", "DATO", "STYKKE", "NOEGLE")
+NOTER = {"trykfejl", "rettelser"}
 #: nøgler, der kun rummer maskinværdier
 _MASKINE = {"record_key", "noegle", "fra", "foreslaaet_samme_som", "udeladt", "format", "udgave", "tekst_sha256", "pdf_sha256",
             "grundlag", "rolle", "koen"}
@@ -92,9 +93,10 @@ def udelad(ud: dict, valg: dict, set_efter=(), slaegtsnavne=SLAEGTSNAVNE, navneb
     ny["udeladt"] = {"poster": [k for k in poster if k in vaek], "personer": sorted(personer), "valgte": sorted(vaek | valgte),
                      "foer_sha256": kontrolsum(ud)}
     fund = _fund(ud, ny["udeladt"], _haystack(ny), _tekst_af(ny), slaegtsnavne)
+    # det, parseren ikke har læst (en skilsmisse, forældre, en omtale i prosa), kan kun ses i teksten
+    fund["GENNEMSYN"].update(k for k in _tekst_af(ny) if stykker.get(k) or daekkede.get(k))
     for n in sorted(valgte - vaek):
         k = post_for[n]
-        fund["GENNEMSYN"].add(k)        # det, parseren ikke har læst (en skilsmisse, forældre), kan kun ses i teksten
         if _for_kort(ud, poster[k], n, [*(stykker.get(k) or []), *(daekkede.get(k) or [])]):
             fund["STYKKE"].add(k)
     try:
@@ -137,7 +139,8 @@ def _moenster(led: list[str], mellem: str = r"[\W_]+") -> str:
 def _i_et_navn(kaldenavne: list[str]) -> str:
     """Det, der kan stå mellem to led i et fuldt navn: en parentes, en titel eller personens eget kaldenavn."""
     ord_ = "|".join([f"(?i:{TITEL})", *map(re.escape, kaldenavne)])
-    return rf"(?:[\W_]*\([^()]{{0,60}}\)|[\W_]+(?:{ord_}))*[\W_]+"
+    # mellemrummet før en parentes må ikke selv tage parenteser, og højst otte led: ellers vokser tiden eksponentielt
+    return rf"(?:(?:[^\w()]|_)*\([^()]{{0,60}}\)|[\W_]+(?:{ord_})){{0,8}}[\W_]+"
 
 
 def _datoer(foer: dict, udeladt: dict) -> dict[str, set[str]]:
@@ -211,10 +214,10 @@ def _tekster(v) -> list[str]:
     return []
 
 
-def _haystack(ud: dict) -> list[tuple[str, str]]:
-    """(record_key, tekst) for alt i en eksport."""
-    return [(p["record_key"], t) for p in ud["poster"] for t in _tekster(p)] + [
-        (r["fra"], t) for r in ud["relationer"] for t in _tekster({k: v for k, v in r.items() if k != "type"})]
+def _haystack(ud: dict) -> list[tuple[str, str, bool]]:
+    """(record_key, tekst, er det en note?) for alt i en eksport."""
+    return [(p["record_key"], t, k in NOTER) for p in ud["poster"] for k, v in p.items() if k not in _MASKINE for t in _tekster(v)] + [
+        (r["fra"], t, False) for r in ud["relationer"] for t in _tekster({k: v for k, v in r.items() if k != "type"})]
 
 
 def _tekst_af(ud: dict) -> dict[str, str]:
@@ -224,14 +227,20 @@ def _tekst_af(ud: dict) -> dict[str, str]:
 def _forklaret(foer: dict, udeladt: dict) -> dict[tuple[str, str], list[str]]:
     """(record_key, `navn`|`andet`) → de ordret trykte ord, der er postens ejers egne.
 
-    Bogen giver hver person højst én post.  To med hver sin post er derfor to mennesker, og navnebroderens navn, titel og fødested er
-    hans.  En, der kun er nævnt i en andens post, kan være den udeladte selv og forklarer intet; er den udeladte kun nævnt, forklarer
-    ingen noget."""
+    To med hver sin post er som regel to mennesker, og navnebroderens navn, titel og fødested er hans.  Har de samme fødselsdato, kan
+    det være den samme, og så forklarer posten intet.  En, der kun er nævnt i en andens post, kan være den udeladte selv og forklarer
+    intet; er den udeladte kun nævnt, forklarer ingen noget."""
     if set(udeladt["valgte"]) - set(udeladt["poster"]):
         return {}
     ud: dict[tuple[str, str], list[str]] = {}
+
+    def foedt(q: dict) -> set[tuple]:
+        return {(a["date_min"], a.get("date_max")) for a in q["paastande"] if a["type"] == "fødsel" and a.get("date_min")}
+    udeladte = set().union(*(foedt(q) for p in foer["poster"] for q in p["personer"] if q["noegle"] in udeladt["valgte"]))
     for p in foer["poster"]:
         if p["record_key"] in udeladt["poster"]:
+            continue
+        if any(q["noegle"] == p["record_key"] and foedt(q) & udeladte for q in p["personer"]):
             continue
         for q in p["personer"]:
             if q["noegle"] != p["record_key"]:
@@ -254,11 +263,11 @@ def _uforklaret(moenster: re.Pattern, tekst: str, egne: list[str]) -> bool:
     return antal > sum(len(moenster.findall(v)) for v in egne if _glat(v) in glat)
 
 
-def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], tekst_af: dict[str, str], slaegtsnavne) -> dict[str, set[str]]:
+def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str, bool]], tekst_af: dict[str, str], slaegtsnavne) -> dict[str, set[str]]:
     """Fejlkode → poster.  Prøverne er uafhængige, så det ene fund ikke skjuler det andet.
 
     I postens tekst tælles der.  Et andet felt er læst ud af teksten, så et ord, der også står dér, er allerede talt; et ord, der
-    ikke gør, er et fund."""
+    ikke gør, er et fund.  En note er skrevet til og prøves altid for sig."""
     datoer = {k: [re.compile(x) for x in sorted(v)] for k, v in _datoer(foer, udeladt).items()}
     datoer["fil"] = [x for v in datoer.values() for x in v]
     fulde, se = _naale(foer, udeladt, slaegtsnavne)
@@ -270,7 +279,7 @@ def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], tekst_af: 
         # både som skrevet og som parseren læser det; hver for sig, så slutningen af den ene ikke danner et navn med den anden
         return {_norm(t), _norm(flad(t))}
     postens = {k: former(t) for k, t in tekst_af.items()}
-    for noegle, t in haystack:
+    for noegle, t, note in haystack:
         f = former(t)
         if any(m.search(x) for m in fulde for x in f):
             ud["FULDT_NAVN"].add(noegle)
@@ -279,7 +288,7 @@ def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], tekst_af: 
         if f == postens.get(noegle):
             rammer = any(_uforklaret(m, x, forklaret.get((noegle, art), [])) for m, art in se for x in f)
         else:
-            rammer = any(m.search(x) and not any(map(m.search, postens.get(noegle, ()))) for m, _ in se for x in f)
+            rammer = any(m.search(x) and (note or not any(map(m.search, postens.get(noegle, ())))) for m, _ in se for x in f)
         if rammer:
             ud["GENNEMSYN"].add(noegle)
     return ud
@@ -293,20 +302,21 @@ def _meld(fund: dict[str, set[str]], set_efter, navnebroedre=()) -> None:
         raise EksportFejl("UDELADT_STAAR_STADIG:GENNEMSYN:" + ",".join(sorted(rest)))
 
 
-def _i_filen(v, noegle: str = "fil"):
-    """(record_key, tekst) for hver værdi og hver nøgle i en JSON-fil."""
+def _i_filen(v, noegle: str = "fil", note: bool = False):
+    """(record_key, tekst, er det en note?) for hver værdi og hver nøgle i en JSON-fil."""
     if isinstance(v, str):
-        yield noegle, v
+        yield noegle, v, note
     elif isinstance(v, list):
         for x in v:
-            yield from _i_filen(x, noegle)
+            yield from _i_filen(x, noegle, note)
     elif isinstance(v, dict):
         egen = next((str(v[k]) for k in ("record_key", "noegle", "id") if "#" in str(v.get(k))), noegle)
         noegle = egen.split("/")[0]
         for k, x in v.items():
-            yield noegle, str(k)
-            if k not in _MASKINE or not isinstance(x, str) or re.search(r"\s", x):
-                yield from _i_filen(x, noegle)
+            yield noegle, str(k), note
+            # en maskinværdi er en nøgle (»L1#a«) eller med småt; et navn på det sted er en fejl og skal ses
+            if k not in _MASKINE or not isinstance(x, str) or re.search(r"\s", x) or not ("#" in x or x == x.lower() or x == noegle):
+                yield from _i_filen(x, noegle, note or k in NOTER)
 
 
 def _uden_udeladt(v, udeladt: dict):

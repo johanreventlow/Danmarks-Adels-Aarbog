@@ -89,7 +89,7 @@ er med.
     altid i `udelad.json`.
   - `GENNEMSYN`: et fornavn, årstal eller sted står i posten, eller der er klippet i dens tekst (en skilsmissedato eller forældre læses
     ikke som egne værdier og kan kun ses). `presens_eksport.py … --gennemsyn <privat fil>` skriver teksten i de berørte poster. Læs den, og
-    kør igen med `--set-efter <record_key>` for hver, der er i orden. Regn med 5-7 poster pr. person i en liste som Reventlows.
+    kør igen med `--set-efter <record_key>` for hver, der er i orden. Slet filen bagefter; den kan rumme netop det navn, der skal væk. Regn med 5-7 poster pr. person i en liste som Reventlows.
   Andre slægtsnavne end de faste gives med `--slaegtsnavn`. Rettelser og trykfejlsnoter følger ikke med i en post, der er klippet i.
 - `UDELADT_ANDEN_NODE:<noegle>` fra planen: personen står også i en andens post og ville komme ind som ny. Udelad den node også.
 - En færdig JSON- eller JSONL-fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.

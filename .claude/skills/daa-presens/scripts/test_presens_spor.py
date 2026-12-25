@@ -131,3 +131,10 @@ def test_udgavens_kilde_vises_altid(tmp_path, capsys):
     rod = _mappe(tmp_path)
     (rod / "L1/verificeret.txt").write_text("1) Annine, rettet siden.", encoding="utf-8")
     assert _fund(capsys, str(rod), "--noegle", "L1#a")["L1/verificeret.txt"] == "side"
+
+
+@pytest.mark.parametrize("skrevet", ["Annemarie Oda", "Anne-Marie Oda", "A n n e m a r i e  O d a"])
+def test_bindestreg_og_spatiering_skjuler_ikke_navnet(tmp_path, skrevet):
+    (tmp_path / "poster.json").write_text(json.dumps(liste(post("a", "Anne-Marie Oda"))), encoding="utf-8")
+    (tmp_path / "x.txt").write_text(skrevet, encoding="utf-8")
+    assert "x.txt" in dict(sp.spor(tmp_path, [], ["L1#a"]))
