@@ -65,7 +65,7 @@ Tallene kommer fra opdelingen og det første udtræk. Dem, der hviler på udtræ
 
 | Forhold | Antal | I importen | Bagefter |
 |---|---|---|---|
-| Ægtepar, hvor begge har en post | 43 | Ægtefællen peger på den andens post (`klynge`). Vielsen tages fra den post, der har børnene, ellers mandens; den anden vielse får `opret_ikke` | Intet |
+| Ægtepar, hvor begge har en post | 43 | Ægtefællen peger på den andens post (`klynge`), når porten tilbyder den. Vielsen tages fra den post, der har børnene, ellers mandens; den anden vielse får `opret_ikke` | 10 kræver intet; ca. 33 forbindes som »samme person«, se nedenfor |
 | Ægtefælle uden et navn, importen kan bruge | 31 | Vielsen får `uden_navn`; børnene får kun den ene forælder | Oprettes i Redaktionen fra listen. 7 har intet fornavn i bogen, og for dem ændres intet |
 | Samme mand gift to gange med samme kvinde, i én post | 1 | Den første vielse bæres, den anden får `opret_ikke` | Den anden vielse tilføjes |
 | Ægtefælle uden egen post, der står i to poster | 11 | To personer. En klynge kræver en hovedpost, og D8 finder personen gennem posten | 11 »samme person« |
@@ -83,8 +83,13 @@ Tallene kommer fra opdelingen og det første udtræk. Dem, der hviler på udtræ
 **Dødskort for ægtefæller.** Værktøjets grænse er en vielse senest 1920 (mindst 14 år gammel, altså født senest 1906). Fem mænd er gift 1921-1924. De
 regnes for døde, fordi en brudgom var mindst 18, og de derfor også er født senest 1906. Det er en ny regel, som projektejeren godkender med listen.
 
-**Par, som kandidatgaten ikke finder.** `klynge` kan kun vælges, når gaten selv har stillet den anden post op som kandidat. Prøvekopien tæller, hvor mange
-af de 43 par og 14 stamfædre den finder. For resten oprettes ægtefællen ikke i den ene post, og forbindelsen laves i Redaktionen.
+**Par, som kandidatgaten ikke finder.** `klynge` kan kun vælges, når gaten selv har stillet den anden post op som kandidat. I den lokale prøve gjorde den det
+for 10 af de 43 par: posten bærer kun fornavnet, mens vielsen har det fulde navn. For de øvrige ca. 33 oprettes ægtefællen som `ny_person` i den post, der har
+børnene, og `opret_ikke` i den anden. Så er familien hel med det samme, og de to rækker for ægtefællen forbindes som samme person bagefter. En regel, der
+finder dem af sig selv, hører til roadmappets punkt om genkendelse på tværs af slægter.
+
+**Tærsklen for en sikker klynge er 1** i 1929-rygradsprofilen (`rygrad.klynge.sikker`), som i de to opdigtede bøger. Slægten gentager få fornavne, så en
+klynge må aldrig samles uden et svar. Profilerne skrives, når kilderækken findes, for de bærer kildens nummer.
 
 En vielse uden dato, eller hvor de to poster giver forskellig dato, følger den bærende post; to kendte uenigheder i bogen (IV.3.-.3 og VIII.7.-.1)
 noteres på listen.
