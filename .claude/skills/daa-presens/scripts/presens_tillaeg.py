@@ -309,11 +309,12 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
     for x in baand(eksport):
         af_barn.setdefault(raekke[x["barn"]]["id"], []).append(x)
 
-    def anden(xs: list[dict], ps: list[str]) -> tuple[dict | None, str | None]:
-        """(den anden forælders række, reglen).  Rækken kan selv være et kort."""
+    def anden(xs: list[dict], ps: list[str], tabt: bool) -> tuple[dict | None, str | None]:
+        """(den anden forælders række, reglen).  Rækken kan selv være et kort.  Nævner bogen en forælder, der ikke kommer med
+        (`tabt`), er det ham eller hende, der er den anden; så må ægteskaberne ikke pege på en tredje."""
         if len(ps) == 2:
             return person[ps[1]], "forældrenote" if all(x["regel"] == "forældrenote" for x in xs) else "flere bånd"
-        if len(ps) > 2:
+        if tabt or len(ps) > 2:
             return None, None
         kuld = next((x for x in xs if x["kuld"]), None)
         viet = [r for r in eksport["relationer"] if r["type"] == "ægteskab" and (
@@ -323,10 +324,10 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
             return None, None
         return p, "kuld" if kuld else "eneste ægteskab"
 
-    def barnets(r: dict, b: dict, xs: list[dict]) -> dict | None:
+    def barnets(r: dict, b: dict, xs: list[dict], tabt: bool) -> dict | None:
         """Familien, barnet hører til; None, når r er et kort, kun en oplysning eller allerede findes."""
         bid, ps = b["id"], list(dict.fromkeys(raekke[x["foraelder"]]["id"] for x in xs))
-        p2, regel = anden(xs, ps)
+        p2, regel = anden(xs, ps, tabt)
         if uden_for(r, *[person[p] for p in ps], *([p2] if p2 else [])):
             return None
         par = list(dict.fromkeys(ps + ([p2["id"]] if p2 else [])))
@@ -381,12 +382,13 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
         xs = af_barn.pop(bid, [])
         for x in xs:                # en ny fars slægt skal være afgjort før barnets
             behandl(raekke[x["foraelder"]]["id"])
+        alle_baand = len(xs)
         xs = [x for x in xs if raekke[x["foraelder"]]["udfald"] not in _UDEN_FOR or not uden_for(rel[x["nr"]], raekke[x["foraelder"]])]
         if not xs:
             return
         r: dict = {"udfald": None, "grund": None, "familie_id": None, "svar": []}
         b = person[bid]
-        if not uden_for(r, b) and (f := barnets(r, b, xs)):
+        if not uden_for(r, b) and (f := barnets(r, b, xs, len(xs) < alle_baand)):
             r["familie_id"] = f["familie_id"]
         if r["udfald"] == "kort":
             aabne[bid] = r

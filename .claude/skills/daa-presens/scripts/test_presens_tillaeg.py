@@ -911,3 +911,16 @@ def test_ny_adelstitel_i_begge_poster_er_et_kort_med_et_svar():
     for valg, udfald in (("kun_i_teksten", {"kun_i_teksten"}), ("nyt_faktum", {"nyt_faktum"})):
         p = plan(l, PAR, {k["id"]: valg})
         assert {r["udfald"] for r in p["paastande"] if r["trykt"] in ("greve", "smed, greve")} == udfald and p["kort"] == []
+
+
+@pytest.mark.parametrize("mor", [_person("Mor"), _person(None, foedt=None)])
+def test_falder_en_foraelder_i_noten_vaek_gaettes_der_ikke_paa_aegteskabet(mor):
+    b = basis(person("far"), person("mor", koen="kvinde"))
+    b["fravalgte"] = [b["personer"].pop(1)]
+    l = liste(post("far", gift=[aegte("Ny", "1985-01-01")]), post("a", noter=[_person("Far"), mor]))
+    k, = kort(plan(l, b), "ANDEN_FORAELDER_UVIS")
+    assert (k["noegler"], k["mod"]) == (["L1#a", "S#I-1"], ["L1#far/v1"])
+    p = plan(l, b, {k["id"]: {"valg": "familie", "vaerdi": "L1#far/v1"}})
+    assert boern(fam(p, "opret")[0]) == ["L1#a"]
+    kuld = plan(liste(post("far", gift=[aegte("Ny", "1985-01-01")]), post("a", noter=[_person("Far"), mor], foraelder="far", kuld=1)), b)
+    assert [k["grund"] for k in kuld["kort"]] == ["ANDEN_FORAELDER_UVIS"]
