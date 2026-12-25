@@ -124,6 +124,19 @@ Fixturerne i importtestene bygger nu spændet som eksporten: i postens tekst og 
 **Kendt rest (ikke rettet her):** eksportens mønster er grådigt. Står der to henvisninger i samme post uden en lang tankestreg imellem (fx »Søn: … nr. 6 … 2 børn: … nr. 7«),
 bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. Intet bliver forkert, men der kan komme flere kort end nødvendigt.
 
+## BESLUTTET: fast, ugentlig sikkerhedskopi af database og billeder (2026-12-23)
+
+> Design: [fast sikkerhedskopi](superpowers/specs/2026-12-23-fast-sikkerhedskopi-design.md). Brug: [runbook](runbooks/sikkerhedskopi.md).
+
+- **Svaret på (#423 punkt 26): ét script på projektejerens Mac, ugentligt.** En betalt Supabase-plan er ikke valgt nu; den kan komme oveni
+  og dækker ikke billederne. Kopien tager database og billeder, krypteres og lægges to steder.
+- **Rytmen er onsdag kl. 22, når den er på plads.** Den første udgave startes i hånden; intet kører endnu af sig selv.
+- **Gamle kopier slettes automatisk:** alle gode gemmes i 30 dage (24/12: så kopien før en prod-ændring overlever). Derefter den nyeste gode pr. uge i 8 uger og den første pr. måned, til de er
+  højst 90 dage gamle (24/12, i stedet for et halvt år, så løftet om slettede navne i #783 holder; grænsen i koden er 83 dage, fordi der
+  kun slettes ved ugens nye kopi). Aldrig den nyeste gode. Kun efter en ny, kontrolleret kopi. Godkendelsen af designet er godkendelsen af sletningen.
+- **Forbindelsen til databasen bruger `verify-full`** med Supabases rodcertifikat i mappen, ikke `require`: jobbet kører uden opsyn. Skiftes
+  certifikatet, stopper kopien med besked.
+
 ## REVIEW 39: teknisk helhedsreview af kode, database og drift (2026-12-23)
 
 > Rapport: [review 39](reviews/39-teknisk-helhedsreview-2026-12-23.md). Fundene følges i #860.
