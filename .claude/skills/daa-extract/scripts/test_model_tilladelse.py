@@ -96,14 +96,16 @@ def test_afgoerelse_gaelder_kun_teksten_og_grundene():
     ("Ole Prøve, f. 1870 † 1945; Børn hos Ib, f.3/5 1931.", ["foedt_efter_graensen"]),            # uden mellemrum
     ("Ole Prøve, f. 1870 † 1945; Børn hos Ib (Prøve), f. (Testby) 1931.", ["foedt_efter_graensen"]),
     ("Ole Prøve, f. 1870 † 1945; Børn hos Ib, f. (jf. 1850) 1931.", ["foedt_efter_graensen"]),    # et tidligere år foran
-    ("Ole Prøve, f. 1870 † 1945; Børn: Ib, f. 1890, Bo, f. 1931.", ["foedt_efter_graensen"]),     # hver markør for sig
+    ("Ole Prøve, f. 1870 † 1945; Børn: Ib, f. 1890, Bo, f. 1931.", ["boern_uden_vielse", "foedt_efter_graensen"]),     # hver markør for sig
     ("Ole Prøve, f. 1870 † 1945; Ib, f. (tvilling med Bo, f. 1890) 1931.", ["foedt_efter_graensen"]),
-    ("Ole Prøve, f. 1870 † 1945; Børn: Ib, født 1890 og Bo, født 1931.", ["foedt_efter_graensen"]),
+    ("Ole Prøve, f. 1870 † 1945; Børn: Ib, født 1890 og Bo, født 1931.", ["boern_uden_vielse", "foedt_efter_graensen"]),
     ("Ole Prøve, f. 1870 i Testby, 1910 Kaptajn † 1945.", []),                                    # året lige efter »f.« afgør
     ("Ole Prøve, f. 1870 † 1945; g. 1900 m. Eva Digt, f. 1875 † 1946 (se S. 4.", ["parentes_uafsluttet"]),
     ("Ole Prøve, f. 1912 † 1918.", ["foedt_efter_graensen"]),
     ("Ole Prøve til Testgaard, levede 1543; g. m. Eva Digt.", []),            # hele posten er for gammel
     ("Ole Prøve til Testgaard; g. m. Eva Digt.", ["aegtefaelle_ikke_doed"]),  # uden årstal: ingen antagelse
+    ("Ole Prøve, f. 1870 † 1945, og Eva Digt. Søn: Tredje Slægtled.", ["boern_uden_vielse"]),      # ingen regel har set Eva Digt
+    ("Ole Prøve, levede 1543, og Eva Digt. Søn: Tredje Slægtled.", []),
     ("Slægten uddøde. En gren lever endnu ved Ib Prøve, født 1931.", ["foedt_efter_graensen"])])
 def test_andre_i_teksten(tekst, grunde):
     assert mt.andre_i_teksten(tekst) == grunde
@@ -189,6 +191,29 @@ def test_slaegtstekst_med_sent_aarstal_skal_afgoeres():
 def test_ulaest_vielse_skal_afgoeres():
     ps = _poster(TEKST.replace("Gift 1670 m. Else Fiktiv", "Gift 1670 Else Fiktiv"))
     assert "vielse_ulaest" in ps["PX-A.2.0-2"]["andre"]
+
+
+@pytest.mark.parametrize("aar, forventet", [("1670", False), ("1870", True)])
+def test_boern_uden_vielsesord_skal_afgoeres(monkeypatch, aar, forventet):
+    """Den anden forælder står uden »g. m.«: posten stopper, til den er afgjort, medmindre alt i den er gammelt nok."""
+    noegle = "PX-A.2.0-2"
+    tekst = f"Ole Prøve, levede {aar}, og Else Fiktiv. Søn: Tredje Slægtled."
+    s1, segmenter = mt.flok_s1.s1_poster, segment_flok.segmenter
+
+    def ret(poster, felt):
+        for p in poster:
+            if p["adresse"] == "A.2.-.2":
+                p[felt] = tekst
+    def ny_s1(*a, **k):
+        ud = s1(*a, **k); ret(ud["poster"], "raw_text"); return ud
+    def ny_segmenter(*a, **k):
+        ud = segmenter(*a, **k); ret(ud["poster"], "tekst"); return ud
+    monkeypatch.setattr(mt.flok_s1, "s1_poster", ny_s1)
+    monkeypatch.setattr(mt.segment_flok, "segmenter", ny_segmenter)
+    p = _poster(TEKST)[noegle]
+    assert p["tekst"] == tekst and p["andre"] == (["boern_uden_vielse"] if forventet else [])
+    if forventet:
+        assert kode(mt.byg_liste, [{**p, "status": "doed_i_bogen"}], {}, kilde=KILDE) == "MODEL_POST_SKAL_AFGOERES"
 
 
 def test_usikker_opdeling_kraever_facit(monkeypatch):
