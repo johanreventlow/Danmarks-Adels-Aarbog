@@ -8,6 +8,7 @@
 * `familier`  – {id, partnere, boern, boern_uvist}.  Udtrækket siger ikke, hvilket ægteskab et barn er af: har forælderen flere,
                 står barnet i `boern_uvist` i hver.  En forælder uden et kendt ægteskab får en familie med én partner.
 * `fravalgte` – {id, noder}: personer, et svar har sagt ikke skal oprettes.
+* `slettede`  – valgfri; {kendt, rolle, udgave}: en tekst om en `barn|ægtefælle|forælder` (set fra den kendte) er slettet i den udgave.
 
 `id` er personens første node i udgaveordenen og skifter ikke, når flere lister kommer til.  Identitetsnumrene skifter fra kørsel
 til kørsel og skrives aldrig i filen.  Stdout er kun antal; filen skrives privat (0600).
@@ -54,6 +55,9 @@ def kontrol(basis: dict) -> dict:
         raise TillaegFejl("BASIS_DOBBELT_PERSON")
     if any(x not in kendte for f in basis["familier"] for k in ("partnere", "boern", "boern_uvist") for x in f[k]):
         raise TillaegFejl("BASIS_UKENDT_PERSON")
+    if any(s.get("kendt") not in kendte or s.get("rolle") not in ("barn", "ægtefælle", "forælder")
+           or not isinstance(s.get("udgave"), str) for s in basis.get("slettede", [])):
+        raise TillaegFejl("BASIS_SLETTET_UGYLDIG")
     return basis
 
 

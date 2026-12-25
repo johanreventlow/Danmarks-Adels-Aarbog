@@ -119,6 +119,7 @@ En slettet nulevende står også i de andre præsenslister. Uden en regel kommer
 | Databasens sikkerhedskopier | Den gamle tekst | Ældes ud (højst 90 dage for egne kopier). Står i vejledningen |
 | Databasens egne filer | Den gamle række, til PostgreSQL har ryddet op | Vejledningen kører `VACUUM` på de berørte tabeller |
 | Projektejerens computer | `work_praesensliste_*`, arket og basis til næste liste | Et lille lokalt værktøj viser, hvilke filer der bærer spor. Projektejeren sletter listens mappe, når importen er færdig; bogen kan læses igen uden personen |
+| Det private kilderepo på GitHub | En kopi af `work_praesensliste_*`, og alle tidligere udgaver i git's historik | Sporværktøjet køres også dér. Filerne slettes, **og historikken renses**; at slette den nyeste udgave er ikke nok. Projektejeren gør det selv |
 | Den trykte bog og PDF'en | Alt | Uden for vores rækkevidde |
 | Databasen | **Kontrolsummer** af de slettede rækker (`after_sha256`, `physical_fingerprint`, `structural_fingerprint`, `interpretation_key`). Teksten kan ikke læses ud af dem, men de kan bruges til at bekræfte et gæt | Bevidst rest. Fingeraftryk og `after_sha256` ligger kun i `private`. `interpretation_key` sendes også med til redaktionens kort, så en redaktør kan i princippet bekræfte et gæt på en enkelt værdi |
 | Databasen | At en post er dækket, dens længde og sidetal, og at kildepersonaen er afvist | Kan kun ses af redaktionen |

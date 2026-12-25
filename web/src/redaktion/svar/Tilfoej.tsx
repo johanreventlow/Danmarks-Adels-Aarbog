@@ -17,10 +17,11 @@ import { kildebogensUdsagn, modsigerBogen } from './kildebogen';
 import { BogenStaarMed } from './BogenStaarMed';
 import { OplysningForm, type Skrevet, type Skrivemaal } from './OplysningForm';
 
-/** Felterne, der kan tilføjes: dem, den gamle skærm kan oprette, og som hverken den nyeste række eller en skjult linje har. */
+/** Felterne, der kan tilføjes: dem, den gamle skærm kan oprette, og som hverken den nyeste række, en skjult linje eller en linje, der
+ *  er redaktionens, har: den rettes fra sin linje. */
 export function tilfoejbareFelter(a: { linjer: RedaktionsLinje[]; rows: PublicPersonFactRow[] }, nyesteId: string, grundlag: LaeserGrundlag | null, foedtISlaegten: boolean): string[] {
   const optaget = new Set(a.rows.filter((r) => String(r.person_id) === nyesteId).map((r) => r.faktatype));
-  for (const l of a.linjer) if (!optaget.has(l.faktatype) && (!l.visesForLaesere || laeserTekster(l, grundlag, foedtISlaegten).raaMaerke)) optaget.add(l.faktatype);
+  for (const l of a.linjer) if (!optaget.has(l.faktatype) && ((l.redaktionens !== null && l.kunI === null) || laeserTekster(l, grundlag, foedtISlaegten).raaMaerke)) optaget.add(l.faktatype);
   // Navnet rettes, det tilføjes ikke.
   return [...FELT_DEFS, ...EKSTRA_FELT_DEFS].map(([felt]) => felt).filter((felt) => felt !== 'navn' && !optaget.has(FELT_FAKTATYPE[felt]));
 }

@@ -11,6 +11,21 @@ Intet er ændret i databasen. Læsere mærker intet.
   når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
 - Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
 
+## 2026-12-25 — Læserne ser redaktionens oplysninger (#552 etape 2c)
+
+- Har redaktionen en bedre kilde end bogen, vises oplysningen nu under bogens ord med mærket »Redaktionens oplysning«, på web og i appen.
+  Bogens ord står stadig øverst og ændres ikke. Har bogen intet om sagen, står redaktionens oplysning som linjen selv. Navne er undtaget.
+- Redaktionen siger før »Gem« præcist, hvad læserne kommer til at se, og i hvilken udgave. Kan det ikke afgøres, siger den det.
+- Læserne ser kilden, når den er valgt på kildelisten. Redaktørens noter vises ikke på siden, heller ikke ved »Forældre ukendt« i stamtræet.
+  De kan læses i Redaktionen, nu også på den samlede side, og kildefelterne siger, hvad læserne ser.
+- Appens gemte kopi af slægten hentes på ny én gang, så stamtræet står ens på web og i appen.
+- Databasen er ikke ændret.
+
+## 2026-12-25 — En slettet person kan holdes ude af næste præsensliste (#883)
+
+To lokale værktøjer, ingen database. `presens_udelad.py` tager en person ud af en listes eksport og efterprøver den færdige fil for navn, datoer og steder. `presens_spor.py` viser, hvilke lokale filer der stadig
+bærer spor af en slettet person; det sletter intet selv. Arket spørger, når en ny person kan være en, der er slettet før.
+
 ## 2026-12-25 — »Forældre«-felterne i redaktionen siger til, når en hentning fejler (#860 R39-12)
 
 Kunne redaktionen ikke hente, om kilderne er uenige om en persons forældre, forsvandt feltet, som om alt var i orden. Ved »Forældre ukendt« kunne en

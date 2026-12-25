@@ -63,9 +63,9 @@ import {
 } from '../../../data/redaktionRead';
 import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, type SameAsEdge } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, kildefeltTekst, type SameAsEdge } from '@daa/core';
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
-import { MANGE_FELT, type Change } from '../../../data/redaktionWrite';
+import { FELT_FAKTATYPE, MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
 import { genindlaesRedaktion } from '../../../store/genindlaesRedaktion';
 import { useStore } from '../../../store/useStore';
@@ -155,6 +155,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     if (harHaftFokus.current) genhentPrivat();
     harHaftFokus.current = true;
   }, [genhentPrivat]));
+
+  // Kan læserne ikke se personen, eller vides det ikke (heller ikke mens »Privat« hentes), ser de heller ikke oplysningerne.
+  const skjult = privatHentes > 0 || privatH.data !== false || ev?.kanSes !== true;
+  const markeringLaeserne = kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'ingen', skjult });
 
   // Sektion-niveau "opret nyt fact"-form (operation B): hvilket felt + scratch-værdier.
   const [addFelt, setAddFelt] = useState<string | null>(null);
@@ -441,8 +445,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
               </Pressable>
             ))}
           </View>
-          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted}
+          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted} accessibilityHint={markeringLaeserne}
             style={{ fontSize: 13, paddingHorizontal: 10, paddingVertical: 8, borderRadius: Radius.field, borderWidth: 1, borderColor: Border.light, backgroundColor: Colors.surfaceRaised, color: Colors.ink, marginBottom: 8 }} />
+          <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{markeringLaeserne}</Body>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable onPress={() => setPending({ art: 'markerForaeldreUkendt', subjektType: 'person', subjektId: id!, vaerdi: markGrade, kildeFritekst: markKilde.trim() || undefined })}
               style={{ flex: 1, paddingVertical: 9, borderRadius: Radius.field, backgroundColor: Colors.bordeaux, alignItems: 'center' }}>
@@ -487,7 +492,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                 <Mono size={9} color={Colors.inkMuted} style={{ marginBottom: 8 }}>— ingen oplysninger</Mono>
               ) : (
                 facts.map((fe) => (
-                  <FaktaKort key={fe.factId} felt={felt} evidens={fe} hideFeltLabel label={FELT_LABEL[felt] ?? felt} onAction={onAction} />
+                  <FaktaKort skjult={skjult} key={fe.factId} felt={felt} evidens={fe} hideFeltLabel label={FELT_LABEL[felt] ?? felt} onAction={onAction} />
                 ))
               )}
               {/* Operation B: opret nyt distinkt fact under feltet (fx ny titel). */}
@@ -504,10 +509,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   <TextInput
                     style={personEditorSheetStyles.addInput}
                     placeholder="Kilde (valgfri)"
+                    accessibilityHint={kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen', skjult })}
                     placeholderTextColor={Colors.inkMuted}
                     value={addScratch.kilde}
                     onChangeText={(v) => setAddScratch((s) => ({ ...s, kilde: v }))}
                   />
+                  <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen', skjult })}</Body>
                   {addUafklaret ? (
                     <Body size={12} color={Colors.danger}>Vi fik intet svar. Se efter på listen, før du gemmer igen.</Body>
                   ) : null}
@@ -539,7 +546,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         })}
 
         {/* #558: dekoration, tilnavn, adling, klosterindgang, dødsårsag — kun når personen har dem. */}
-        <EkstraOplysninger felter={ev?.felter ?? {}} onAction={onAction} onOpret={opretEkstra} />
+        <EkstraOplysninger skjult={skjult} felter={ev?.felter ?? {}} onAction={onAction} onOpret={opretEkstra} />
 
         {/* Køn (redigerbart — arbejdsværdi, ikke et fact) */}
         <View style={{ marginBottom: 6 }}>
