@@ -175,7 +175,13 @@ opdelingens dødstegn eller bogens dødsord, og hvert fødselsår med opdelingen
 (`unresolved`). Den tæller ikke som bevis i databasen, så serveren selv kræver et kort. Version 2 må kun vælges i en profil, der har den kontrol;
 databasen afviser andre profiler og afviser en fødsels- eller dødsoplysning, der mangler krydstjekkets svar.
 Bekræftelsen gemmes på selve oplysningen. Et dødsfaktum tæller kun i punkt 1, når det bærer den eller er et menneskes læsning; en maskinel
-godkendelse er ikke nok. En ægtefælles dødsår læses uden krydstjek og beviser derfor intet alene. Målt på vielserne uden for de 6 koster det 0 ekstra kort.
+godkendelse er ikke nok. En ægtefælles dødsår læses uden krydstjek og beviser derfor intet alene.
+
+Tilføjet efter faktaudtrækket: modellen gengiver kun ægtefællens navn, så fødselsåret og vielsens nummer læses af klausulen med en regel,
+som serveren selv gentager. En ægtefælle uden kendt fødselsår er desuden død, når vielsen senest skete i 1906: det tidligste af vielsens
+år og hovedpersonens bekræftede dødsår. Et årstal tæller kun, når teksten om det har en kendt form (»4 Maj 1840 i
+Prøveby«); ethvert ukendt ord, forbehold eller ekstra årstal giver et kort, og et navn inde i en parentes er en andens ægtefælle og parkeres. Målt på udtrækkets 56 vielser giver det 9 kort (uden vielsesreglen 20) og to vielser, hvis navn
+reglen ikke kan læse helt; et halvt navn oprettes aldrig. Specens tidligere tal, 0 ekstra kort, var forkert.
 
 **11. Samme person to steder (DDL).** Posten bliver sin egen personrække og forbindes med `samme_som`. Det er sådan udgaver forbindes i
 dag; læseren ser én person, og begge tekster bevares. To tilfælde:
@@ -199,6 +205,8 @@ dag; læseren ser én person, og begge tekster bevares. To tilfælde:
 - Findes personen i prod, peger den nye række på gruppens kanoniske række. Kortet får svaret »ny række, samme person«, så det ikke
   forveksles med en ny person.
 - En klynge blev fravalgt: driveren afviser to placerede poster i samme klynge, og den ene posts tekst og linje ville gå tabt.
+- Identitetsporten må ikke selv slå to personer sammen på navn og ét årstal. Bogens rygradsprofil sætter derfor tærsklen `klynge.sikker` til `"1"`; alt andet end fuldt
+  sammenfald bliver et kort.
 - Forundersøgelsens »må ikke oprettes igen« læses som: læseren må ikke se to personer. Udgavens egen vielse oprettes også, som for
   1939; klienten samler familier med samme par.
 - Vielsen, der er afgjort som sandsynlig, får konfidensen fra sin egen godkendte disposition (D9). Kun »sandsynlig«

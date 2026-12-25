@@ -132,15 +132,25 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 
 **Files:** Create `tests/sql/test-ny-udgave-kaede.py`; Modify `tools/ny-udgave/proev_udkast.py`
 
-- [ ] En opdigtet flok-stamtavle med linje, ældre følge, dublet, to ægteskaber, en levende, delte ord og en person i to poster går fra korrekturlæst tekst
+- [x] En opdigtet flok-stamtavle med linje, ældre følge, dublet, to ægteskaber, en levende, delte ord og en person i to poster går fra korrekturlæst tekst
   til `red_import_skrevet` gennem den rigtige driver på en base med udkastet. Driveren har ingen aktivering, skjul eller fortryd; de prøves med
   SQL-fixturerne (`ak_overgang`, `fo_fortryd`).
-- [ ] Facit er personer, familier, børn pr. mor, placeringer og forbindelser, skrevet i hånden.
-- [ ] Specens to tjek i afsnit 7 er scripts, som prøven kører, og som falder på en bevidst fejl: navnetællingen af de udelukkede i alle tekster før
+- [x] Facit er personer, familier, børn pr. mor, placeringer og forbindelser, skrevet i hånden.
+- [x] Specens to tjek i afsnit 7 er scripts, som prøven kører, og som falder på en bevidst fejl: navnetællingen af de udelukkede i alle tekster før
   aktivering, og RLS set som gæst og som medlem efter aktivering.
-- [ ] 7b's egen kæde er grøn på samme base, før og efter (`proev_udkast.py --fuld`).
+- [x] 7b's egen kæde er grøn på samme base, før og efter (`proev_udkast.py --fuld`: 322 tests, 0 fejl, 2026-12-25).
 
 ### Opgave 10: Prøveimport af bogen på en lokal kopi
 
 Først når 7b er kørt i prod. Rækkefølge, vagter og stop følger 7b's prøvekopi. Kun antal og fejlkoder vises. De to tjek fra opgave 9 køres mod kopien.
 Udtrækkets svar bruges igen: manifestet bygges om med den endelige kode og det endelige kilde-id (`genbind_svar.py`), og kørslen skal give nul modelkald.
+Relationsudtrækket (`relation_persona_extract_v3.py`) skal have `--profile` med kildens relationsprofil; ellers stopper byggeren med `RELPERS_PROFIL_AFVIGER`.
+En vielse, der er parkeret på grund af navnet, får sin `aegteskab`-disposition skrevet i afgørelsespakken før hovedgodkendelsen. Brug listen fra
+relationsudtrækket (`navn_uklart`), ikke navnereglen på det tidspunkt: `principal_ok` er da falsk for alle vielser. I 1948 er det to.
+Efter prøveimporten ses en lokal liste igennem over alle, der regnes for døde alene på fødselsår eller `vielse_senest`, og børn uden den anden
+forælder, når personen står i to poster. Kendt rest: intet værn mod at erklære et barn og dets forælder som samme person; det kræver et forkert svar.
+Dækningskontrollen alene beviser ikke, at alt er med (decisions 2026-12-25). Resultatet holdes derfor op mod tal, der ikke kommer fra importen: opdelingens
+poster, floknumre og børnetal, `vielser_klassisk.py`s vielser og ægtefæller, og de to parkerede vielser. En forskel forklares, før importen kan foreslås til prod.
+**Identitetsportens tærskel er `rygrad.klynge.sikker = "1"` i bogens rygradsprofil** (7b har `"0.7"`). Med 0,7 er ens navn og ét fælles årstal nok. En ægtefælle, der
+ligner en af importens egne personer, bliver da slået sammen med vedkommende uden et kort (`samme_klynge`, led B). Med `"1"` skal navn, fødselsår, dødsår og køn alle
+passe; resten er kort. Efter prøveimporten tælles grupper med flere medlemmer og udfaldet `ny_person` eller `samme_klynge` i begge led, og hver af dem læses efter i bogen.

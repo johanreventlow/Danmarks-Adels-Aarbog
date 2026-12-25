@@ -56,9 +56,31 @@ def test_en_beskrivelse_er_ikke_et_navn(raw):
     "Gift 1860 m. Ejer af Prøvegaard Ole Prøve",
     "Gift 1860 m. Else kaldet Fiktiv",                   # navnet kan fortsætte
     "Gift 1860 m. Carl Fr. Prøve",
+    "Anna Prøve Datter af Per Prøve", "Hans Søsterdatter Else Fiktiv", "Brodersøn Ole Prøve",
     "Gift 4 Maj 1860.", "Gift 1860 m.", "Gift 1860 i Prøveby", "Gift 1860 Karen Prøve m. noget", "m. N. N.", "", "?", "Gift 1860 m. en Datter"])
 def test_tvivl_parkeres(raw):
     assert navn(raw) is None
+
+
+@pytest.mark.parametrize("raw, forventet", [
+    ("Ole von der Prøve", "Ole von der Prøve"), ("g. m. Else von den Prøve, f. 1580", "Else von den Prøve"),
+    ("Ole Prøve genannt von der Digt", "Ole Prøve genannt von der Digt"),
+    ("Else Prøve von der Mark til Prøvegaard", "Else Prøve von der Mark"),
+    ("Else v. Prøve, f. 1870", "Else v. Prøve"), ("Else v. d. Prøve", "Else v. d. Prøve"), ("August Prøve", "August Prøve"), ("August von Prøve", "August von Prøve"), ("Maj Fiktiv", "Maj Fiktiv"),
+    ("Else Prøve (Prøven)", "Else Prøve"), ("Else Prøve (?)", "Else Prøve")])
+def test_hele_navnet_eller_intet(raw, forventet):
+    assert navn(raw) == forventet
+
+
+@pytest.mark.parametrize("raw", ["Ole (Olle) Prøve", "Ole (Olle) von der Prøve", "Ole (Olle) Greve Prøve", "Else Fik tiv", "Else Marg. Prøve", "Else [Prøve]", "Else »Pip« Prøve", "Else — Prøve",
+                                 "Else d'Prøve", "Skuespillerinde Else Prøve", "Hustru Else Prøve", "Kusinen Else Prøve"])
+def test_et_navn_der_fortsaetter_parkeres(raw):
+    """Et navn, der er klippet over, ligner et rigtigt; en parkeret vielse gør ikke."""
+    assert navn(raw) is None
+
+
+def test_et_patronym_er_et_navn():
+    assert navn("g. m. Karen Jensdatter") == "Karen Jensdatter"
 
 
 def test_titellisten_dækker_v3():
@@ -107,3 +129,19 @@ def test_rettet_navn():
     assert p["name_basis"] == "sheet" and TEKST[p["name_from"]:p["name_to"]] == "Anna Beate"
     with pytest.raises(v3.NameOverrideError):
         k.propose(row(raw, raw), 1906, "Ole Prøve")
+
+
+def test_foedselsaaret_laeses_efter_navnet_ogsaa_uden_for_modellens_citat():
+    """Modellen gengiver kun navnet, så året ligger altid uden for spændet.  Reglens egne tilfælde står i klassiske-regler.json."""
+    for raw in ("Anna Beate Prøve", "Gift 1° 4 Maj 1860 m. Anna Beate Prøve"):
+        assert k.propose(row(TEKST, raw), 1906)["birth_raw"] == "1840"
+        assert "birth_raw" not in v3.propose(row(TEKST, raw), 1906)
+    uden = "Gift 1° 4 Maj 1860 m. Anna Beate Prøve, Datter af Per Prøve, f. 1799;"
+    assert "birth_raw" not in k.propose(row(uden, "Anna Beate Prøve"), 1906)
+
+
+def test_en_aegtefaelles_eget_andet_aegteskab_parkeres():
+    """»Cia Ceta« er gift med Bo Beta, ikke med hovedpersonen; hovedpersonens død siger intet om hans."""
+    tekst = "Gift 1900 m. Else Beta (g. 2° 1925 m. Carl Ceta) † 1904."
+    assert k.propose(row(tekst, "Carl Ceta", ordinal=2), 1960)["reason"] == "navn_i_parentes"
+    assert k.propose(row(tekst, "Else Beta"), 1960)["tok"] == "D"

@@ -75,7 +75,7 @@ export default function ArmsScreen() {
             {hovedBillede ? (
               <Pressable onPress={() => setAabentMedieId(hovedBillede.id)} accessibilityRole="imagebutton"
                 accessibilityLabel={hovedBillede.media.titel ? String(hovedBillede.media.titel) : 'Slægtens våben'}>
-                <SignedImage uri={hovedBillede.uri} style={{ width: 150, height: 185, borderRadius: 10 }} contentFit="contain" />
+                <SignedImage uri={hovedBillede.thumbUri || hovedBillede.uri} style={{ width: 150, height: 185, borderRadius: 10 }} contentFit="contain" />
               </Pressable>
             ) : (
               <StripedPlaceholder width={150} height={185} radius={10} label="våbenskjold" />

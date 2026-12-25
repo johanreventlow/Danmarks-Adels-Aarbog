@@ -1,0 +1,249 @@
+"""Tests for presens_parser.py. Alle personer og steder er opdigtede (repoet er offentligt)."""
+import json
+import stat
+
+import pytest
+
+import presens_parser as pp
+
+LISTE = """#pdfside 10
+**TESTSLÆGT**
+{k:Opdigtet slægt. – Stamtavle, se DAA 1901.}
+#tavle Anders 1700-1750
+**I LINJE**
+**1. GREN**
+{sp:Hans} Peter lensgreve Testslægt°, * 1. maj 1950 i Prøveby (Prøve K.) (søn af greve {sp:Ole}, * 2. juni
+1920, † 3. juli 1990), skovrider, g. 4. aug. 1975 i Prøveby K. m. {sp:Karen} Holm (F.: smed A. Holm og
+Else B.), * 5. sept. 1952. [Prøveby, Fyn]. Børn:
+a. Greve {sp:Emil} Hans, * 6. okt. 1977 i Eksempelby (Eks K.), cand.mag., g. 1° 7. nov. 2004 m. Ida Lund, * 8.
+dec. 1978, skilt 2010; 2° 9. jan. 2012 i Eksempelby (b.v.) m. {sp:Lise} Vang, * 10. febr. 1980. Børn:
+{k:af 1. ægteskab:}
+1) Komtesse {sp:Alma}, * 11. marts 2005.
+{k:af 2. ægteskab:}
+2) Greve {sp:Bo}, * 12. april 2013 i Eksem-
+pelby.
+b. Komtesse {sp:Nina}, * 13. maj 1980, g. 2001 m. Per Dam, * 14. juni 1979. Søn:
+Greve {sp:Otto} Per, * 15. juli 2003.
+**SØSTER**
+Komtesse {sp:Vera}, * 16. aug. 1953.
+**FARFARS FARBROR**
+{k:Greve }{spk:Knud}{k: Anton, * 17. sept. 1870, † 18. okt. 1940, g. 19. nov. 1900 m. }{spk:Anna}{k: Berg, * 20. dec. 1875, † 21. jan. 1950.} Søn:
+{k:Greve }{spk:Axel}{k:, * 22. febr. 1905, † 23. marts 1980, læge, g. 24. april 1935 m.} {sp:Ruth} Kjær, * 25. maj 1910. [Prøveby]. Døtre:
+1. Komtesse {sp:Tove}, * 26. juni 1936.
+2. Komtesse {sp:Rie}, * 27. juli 1938 sst.
+#side 12
+"""
+
+
+def _parse(tekst=LISTE):
+    return pp.parse(tekst, "daa:test", ("TESTSLÆGT",))
+
+
+def _navne(res):
+    return {p["kaldenavn"]: p for p in res["poster"]}
+
+
+def test_hele_listen_opdeles_uden_afvigelser():
+    res = _parse()
+    assert res["ulaeste_linjer"] == [] and res["afvigelser"] == []
+    k = pp.kontrol(res)
+    assert (k["poster"], k["afdoede"], k["overhoveder"], k["vielser"]) == (11, 2, 1, 6)
+    assert res["indledning"].startswith("Opdigtet slægt") and res["tavlelinjer"] == 1
+
+
+def test_foraeldre_kommer_af_boern_og_nummerstil():
+    n = _navne(_parse())
+    hoved = n["Hans"]["id"]
+    assert n["Hans"]["overhoved"] and n["Hans"]["foraelder"] is None
+    assert {n["Emil"]["foraelder"], n["Nina"]["foraelder"]} == {hoved}
+    assert {n["Alma"]["foraelder"], n["Bo"]["foraelder"]} == {n["Emil"]["id"]}
+    assert (n["Alma"]["kuld"], n["Bo"]["kuld"]) == (1, 2)
+    assert n["Otto"]["foraelder"] == n["Nina"]["id"]
+    assert n["Axel"]["foraelder"] == n["Knud"]["id"]
+    assert {n["Tove"]["foraelder"], n["Rie"]["foraelder"]} == {n["Axel"]["id"]}
+
+
+def test_overskriften_er_relativ_til_overhovedet():
+    n = _navne(_parse())
+    assert n["Vera"]["slaegtskab"] == {"led_op": 1, "art": "søskende"}
+    assert n["Knud"]["slaegtskab"] == {"led_op": 4, "art": "søskende"}
+    assert n["Knud"]["overhoved_id"] == n["Hans"]["id"]
+    assert n["Axel"]["slaegtskab"] is None
+
+
+@pytest.mark.parametrize("o,ventet", [
+    ("MOR", (1, "mor")), ("BRØDRE", (1, "søskende")), ("FARS SØSTRE", (2, "søskende")), ("FARBROR", (2, "søskende")),
+    ("FARFARS BROR", (3, "søskende")), ("FARFARS FARBROR", (4, "søskende")), ("FARS FARBROR", (3, "søskende")),
+    ("FARFARS FARFARS BROR", (5, "søskende")), ("HALVSØSTER", (1, "halvsøskende")),
+])
+def test_slaegtskabsord(o, ventet):
+    assert pp.slaegtskab(o) == dict(zip(("led_op", "art"), ventet))
+
+
+@pytest.mark.parametrize("o", ["", "BRORS ENKE", "MORS BROR", "TESTSLÆGT"])
+def test_ukendt_slaegtskab_gaettes_ikke(o):
+    assert pp.slaegtskab(o) is None
+
+
+def test_felter():
+    n = _navne(_parse())
+    h = n["Hans"]
+    assert (h["navn"], h["titel"], h["koen"]) == ("Hans Peter Testslægt", "lensgreve", "mand")
+    assert h["foedsel"] == {"raa": "1. maj 1950", "min": "1950-05-01", "max": "1950-05-01", "sted": "Prøveby",
+                            "sogn": "Prøve K."}
+    assert h["foraeldre_note"].startswith("søn af greve Ole") and h["oevrigt"] == ["skovrider"]
+    assert h["bopael"] == ["Prøveby, Fyn"] and h["boern_ord"] == "Børn"
+    g = h["aegteskaber"][0]
+    assert (g["nr"], g["vielse"]["min"], g["vielse"]["sted"]) == (1, "1975-08-04", "Prøveby K.")
+    assert g["partner"]["navn"] == "Karen Holm" and g["partner"]["kaldenavn"] == "Karen"
+    assert g["partner"]["foraeldre_note"].startswith("F.: smed A. Holm")
+    e = n["Emil"]["aegteskaber"]
+    assert [(x["nr"], x["skilt"], x["borgerlig"]) for x in e] == [(1, True, False), (2, False, True)]
+    assert e[0]["skilt_raa"] == "skilt 2010" and e[0]["partner"]["foedsel"]["min"] == "1978-12-08"
+    assert n["Bo"]["foedsel"]["sted"] == "Eksempelby"
+    assert n["Rie"]["foedsel"]["sted"] == "sst." and n["Rie"]["foedsel"]["sted_udledt"] is None
+    assert [(f["kaldenavn"], f["doed"] and f["doed"]["min"], f["stilling_foran"]) for f in h["foraeldre"]] == [
+        ("Ole", "1990-07-03", None)]
+
+
+def test_kursiv_og_doedskors():
+    n = _navne(_parse())
+    assert n["Axel"]["afdoed"] and not n["Axel"]["aegteskaber"][0]["partner"]["afdoed"]
+    res = _parse(LISTE.replace("{sp:Vera}, * 16. aug. 1953.", "{sp:Vera}, * 16. aug. 1953, † 1. jan. 2010."))
+    assert [a["kode"] for a in res["afvigelser"]] == ["KURSIV_OG_DOEDSKORS_UENIGE"]
+
+
+def test_dato_ved_linjestart_er_ikke_et_nummer():
+    """»* 8.« / »dec. 1978« og en linje, der begynder med en dag, er fortsættelser."""
+    res = _parse(LISTE.replace("* 13. maj 1980, g. 2001", "*\n13. maj 1980, g. 2001"))
+    assert res["afvigelser"] == [] and len(res["poster"]) == 11
+    assert _navne(res)["Nina"]["foedsel"]["min"] == "1980-05-13"
+
+
+def test_nummer_uden_plads_og_loes_post_stopper():
+    res = _parse(LISTE.replace("b. Komtesse {sp:Nina}", "c. Komtesse {sp:Nina}"))
+    assert [a["kode"] for a in res["afvigelser"]] == ["NUMMER_UDEN_PLADS"]
+    res = _parse(LISTE.replace("**SØSTER**", "Komtesse {sp:Gerda}, * 1. jan. 1930 i Prøveby.\n**SØSTER**"))
+    assert [a["kode"] for a in res["afvigelser"]] == ["LOES_POST"]
+    assert _navne(res)["Gerda"]["foraelder"] is None
+
+
+def test_boern_uden_poster_og_ukendt_overskrift_stopper():
+    res = _parse(LISTE.replace("{sp:Vera}, * 16. aug. 1953.", "{sp:Vera}, * 16. aug. 1953. Børn:"))
+    assert [a["kode"] for a in res["afvigelser"]] == ["BOERN_MANGLER"]
+    res = _parse(LISTE.replace("**SØSTER**", "**NOGET ANDET**"))
+    assert len(res["ulaeste_linjer"]) == 1
+
+
+def test_rettelse_bevarer_den_trykte_placering():
+    tekst = LISTE.replace("**SØSTER**", "Komtesse {sp:Gerda}, * 1. jan. 1930 i Prøveby.\n**SØSTER**")
+    res = _parse(tekst)
+    gerda = _navne(res)["Gerda"]["id"]
+    rettelser = {"tekst_sha256": res["tekst_sha256"], "placering": [
+        {"post": gerda, "slaegtskab": {"led_op": 2, "art": "søskende"}, "grund": "opdigtet: står rigtigt i næste udgave"}]}
+    res = pp.anvend_rettelser(res, rettelser)
+    p = _navne(res)["Gerda"]
+    assert res["afvigelser"] == [] and p["slaegtskab"]["led_op"] == 2
+    assert p["trykt_placering"]["slaegtskab"] is None and p["trykt_placering"]["grund"]
+    with pytest.raises(pp.ParserFejl, match="RETTELSER_ANDEN_TEKST"):
+        pp.anvend_rettelser(_parse(), rettelser)
+
+
+@pytest.mark.parametrize("raa,mi,ma", [
+    ("12. febr. 1900", "1900-02-12", "1900-02-12"), ("1901", "1901-01-01", "1901-12-31"),
+    ("febr. 2000", "2000-02-01", "2000-02-29"), ("...", None, None), ("31. febr. 1901", None, None),
+])
+def test_dato(raa, mi, ma):
+    d = pp.laes_dato(raa)
+    assert (d["raa"], d["min"], d["max"]) == (raa, mi, ma)
+
+
+def test_cli_skriver_privat_og_viser_ingen_navne(tmp_path, capsys):
+    ind, ud = tmp_path / "t.txt", tmp_path / "ud.json"
+    ind.write_text(LISTE.replace("b. Komtesse", "c. Komtesse"), encoding="utf-8")
+    assert pp.main([str(ind), "--udgave", "daa:test", "--slaegtsnavn", "Testslægt", "--ud", str(ud)]) == 1
+    skaerm = capsys.readouterr().out
+    assert "Nina" not in skaerm and "Testslægt" not in skaerm and "NUMMER_UDEN_PLADS" in skaerm
+    assert stat.S_IMODE(ud.stat().st_mode) == 0o600
+    assert json.loads(ud.read_text(encoding="utf-8"))["udgave"] == "daa:test"
+
+
+AELDRE = """**TESTSLÆGT**
+{k:Opdigtet slægt.}
+**DEN ÆLDRE LINIE (TESTSLÆGT)**
+Se »En anden bog«, 1939.
+**DEN YNGRE LINIE (TESTSLÆGT)**
+{sp:Hans} greve Testslægt, f. 1. maj 1950 i Nyby, New York, U.S.A. (søn af læge, greve {sp:Ole}, f.
+2. juni 1920, † 3. juli 1990 og Eva komtesse Prøve, f. 4. aug. 1922), cand. mag., g. 5. sept. 1975 i Prøvekirke,
+Holsten m. læge, mag. scient. Birgitte {sp:Karen} Holm, f. 6. okt. 1952 i Prøveby (g. 1° m. Per Dam, †). [Prøveby.].
+**FADERS SØSTER**
+Komtesse {sp:Vera}, d. 7. nov. 1925, g. 8. dec. 1950 m. Chief Prøve Officer {sp:Bo} Vang, f. ... .
+**FARFADERS FARBRODER**
+{k:Greve }{spk:Knud}{k:, f. 9. jan. 1870, † 10. febr. 2040.}
+"""
+
+
+def test_aeldre_udgavers_form():
+    res = pp.parse(AELDRE, "daa:test", ("TESTSLÆGT",))
+    n = _navne(res)
+    assert res["henvisninger"] == ["Se »En anden bog«, 1939."] and res["ulaeste_linjer"] == []
+    h = n["Hans"]
+    assert h["foedsel"]["sted"] == "Nyby, New York, U.S.A." and h["oevrigt"] == ["cand. mag."]
+    assert [(f["navn"], f["foedsel"]["min"], f["afdoed"]) for f in h["foraeldre"]] == [
+        ("Ole", "1920-06-02", True), ("Eva Prøve", "1922-08-04", False)]
+    v = h["aegteskaber"][0]
+    assert v["vielse"]["sted"] == "Prøvekirke, Holsten" and v["partner"]["navn"] == "Birgitte Karen Holm"
+    assert v["partner"]["stilling_foran"] == "læge, mag. scient." and v["partner"]["tidligere_vielse"].startswith("g. 1°")
+    assert v["partner"]["foedsel"]["sted"] == "Prøveby"
+    assert (n["Vera"]["slaegtskab"]["led_op"], n["Knud"]["slaegtskab"]["led_op"]) == (2, 4)
+    assert {a["kode"] for a in res["afvigelser"]} == {"NAVN_ELLER_FOEDSEL_MANGLER", "PARTNERNAVN_USIKKERT"}
+
+
+def test_trykfejl_og_feltrettelser_kan_spores():
+    sha = pp.hashlib.sha256(AELDRE.encode()).hexdigest()
+    ret = {"tekst_sha256": sha, "trykfejl": [
+        {"tekstlinje": 10, "trykt": "d. 7. nov.", "rettet": "f. 7. nov.", "grund": "opdigtet"},
+        {"tekstlinje": 12, "trykt": "2040", "rettet": "1940", "grund": "opdigtet"}],
+        "felter": [{"post": "daa:test#002", "felt": "aegteskaber.0.partner.navn", "vaerdi": "Bo Vang", "grund": "opdigtet"}]}
+    res = pp.parse(pp.ret_trykfejl(AELDRE, ret), "daa:test", ("TESTSLÆGT",))
+    res["trykt_sha256"] = sha
+    n = _navne(pp.anvend_rettelser(res, ret))
+    assert res["afvigelser"] == []
+    assert n["Vera"]["foedsel"]["min"] == "1925-11-07" and n["Vera"]["trykfejl"][0]["trykt"] == "d. 7. nov."
+    assert n["Knud"]["doed"]["min"] == "1940-02-10"
+    assert n["Vera"]["feltrettelser"][0]["maskinelt"] == "Chief Prøve Officer Bo Vang"
+    with pytest.raises(pp.ParserFejl, match="TRYKFEJL_PASSER_IKKE"):
+        pp.ret_trykfejl(AELDRE, {"trykfejl": [{"tekstlinje": 1, "trykt": "x", "rettet": "y", "grund": "z"}]})
+
+
+def test_tabt_foraelder_meldes():
+    t = AELDRE.replace("Eva komtesse Prøve, f. 4. aug. 1922", "Eva komtesse Prøve")
+    assert "FORAELDER_TABT" in {a["kode"] for a in pp.parse(t, "daa:test", ("TESTSLÆGT",))["afvigelser"]}
+
+
+def test_to_godser_er_ikke_to_foraeldre():
+    note = "søn af Ole til Prøvegård og Nygård, * 2. juni 1920"
+    assert not pp._tabt_foraelder(note, [{}]) and pp._tabt_foraelder("søn af Ole, * 2. juni 1920 og Eva Prøve", [{}])
+
+
+@pytest.mark.parametrize("vielse,doed,usikker", [
+    ("g. 1. maj 1950, enke 2. juni 1990.", "1990-06-02", False),
+    ("enke 2. juni 1990, g. 1. maj 1950.", None, True),                                     # noten står ikke ved en vielse
+    ("g. 1° 1. maj 1950, enke 2. juni 1960; 2° 3. juli 1970.", "1960-06-02", False),        # anden mand må ikke blive død
+    ("g. 1. maj 1950 m. {sp:Bo} Vang, * 3. marts 1925, enke 2. juni 1990.", None, True),    # navngiven mand
+    ("g. 1° 1. maj 1950; 2° 3. juli 1970, enke 2. juni 1960.", "1960-06-02", True)])        # død før vielsen
+def test_enkenoten_gaelder_kun_den_vielse_den_staar_ved(vielse, doed, usikker):
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrevinde {sp:Clara}, * 1. jan. 1930 i Prøveby, " + vielse + "\n"
+    res = pp.parse(t, "daa:test", ("TESTSLÆGT",))
+    p, = res["poster"]
+    q = [x for a in p["aegteskaber"] if (x := pp.navnloes_aegtefaelle(p, a))]
+    assert [x["doed"]["min"] for x in q] == ([doed] if doed else [])
+    assert ("ENKENOTE_USIKKER" in {a["kode"] for a in res["afvigelser"]}) == usikker
+
+
+def test_moderen_med_titel_faar_sin_egen_doed():
+    note = "søn af greve Ole, * 2. juni 1920 og komtesse Eva, * 4. aug. 1922, † 3. juli 1990"
+    far, mor = pp._foraeldre(note, " " * len(note))
+    assert (far["navn"], far["afdoed"], mor["navn"], mor["afdoed"]) == ("Ole", False, "Eva", True)
+    for tvetydig in ("søn af Ole, * 2. juni 1920 og komtesse Eva, † 3. juli 1990", "søn af Ole til Prøvegård og Eva, † 3. juli 1990, † 4. juli 1991"):
+        assert pp._tabt_foraelder(tvetydig, pp._foraeldre(tvetydig, " " * len(tvetydig)))

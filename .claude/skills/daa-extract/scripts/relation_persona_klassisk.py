@@ -14,6 +14,7 @@ from pathlib import Path
 
 import relation_persona_extract_v3 as v3
 from relation_persona_extract_v2 import CAP, fold_raw_text, windows
+from klassiske_regler import aegtefaelle_foedselsaar, i_aaben_parentes, vielse_nummer
 from segment_flok import uden_parenteser
 
 _LISTE = json.loads((Path(__file__).resolve().parents[1] / "references" / "klassiske-titler.json").read_text(encoding="utf-8"))
@@ -22,14 +23,23 @@ _MAANED = (r"(?:Jan(?:uar)?|Feb(?:r|ruar)?|Marts|Mar|Apr(?:il)?|Maj|Mai|Jun[ii]?
            r"|Oct(?:br|ober)?|Nov(?:br|ember)?|Dec(?:br|ember)?)\b\.?")
 #: Vielsens begyndelse: vielsesord, nummer, dato og »sst.«, i vilkårlig orden.
 _HOVED = re.compile(r"\s*(?:(?:(?:gift|viet|kopuleret)\b|g\.|sst\.|\d{1,2}\s*[°º]|\d{1,4}\b[./]?|ca\.|o\.|" + _MAANED + r")[\s,]*)+", re.I)
+#: Et månedsnavn uden dag eller år er et fornavn (»August«, »Maj«, »Jan«).
+_KUN_MAANED = re.compile(r"\s*(?:" + _MAANED + r"[\s,]*)+", re.I)
 _NUMMER = re.compile(r"(\d{1,2})\s*[°º]")
 _BINDEORD = re.compile(r"(?<!\w)(?:m\.|med\b)\s*")
 _STED = re.compile(r"(?:i|paa|på|ved)\s")
 _ORD = re.compile(r"\S+")
 #: Ord, der beskriver personen i stedet for at navngive hende, også med stort begyndelsesbogstav.
-_IKKE_NAVN = frozenset({"datter", "datteren", "enke", "enken", "frøken", "søn", "sønnen", "søster", "broder"})
+_IKKE_NAVN = frozenset({"datter", "datteren", "enke", "enken", "frøken", "søn", "sønnen", "søster", "broder", "hustru", "hustruen", "kusine", "kusinen",
+                         "fætter", "fætteren", "veninde", "veninden"})
+#: Slægtsord, der også som sammensætning beskriver.  Et patronym (»Jensdatter«) er et navn og er ikke med.
+_SLAEGTSORD = _IKKE_NAVN | {a + b for a in ("søster", "broder", "sted", "stif", "pleje", "adoptiv", "sviger", "sønne", "datter", "halv")
+                            for b in ("datter", "søn", "søster", "broder")} | {"niece", "nevø"}
 #: Et lille ord, der altid ligger efter navnet.
-_EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og"})
+_EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og", "f", "født"})
+#: Fornavne, bogen forkorter midt i navnet.
+_FORKORTET = frozenset({"marg", "cathr", "cath", "kath", "magd", "christ", "elis", "soph", "charl", "carol", "fred", "wilh", "vilh", "ferd", "alex", "henr", "kirst"})
+_PARTIKLER = v3.PARTICLES | {"v.", "d."}
 
 
 def _er_titel(ord_: str) -> bool:
@@ -39,13 +49,26 @@ def _er_titel(ord_: str) -> bool:
 def navnestart(raw: str) -> int | None:
     """Første tegn efter vielsens dato og bindeord; 0, når teksten begynder med navnet."""
     hoved = _HOVED.match(raw)
-    if not hoved:
+    if not hoved or _KUN_MAANED.fullmatch(hoved[0]):     # »August Prøve«: et fornavn, ingen dato
         return len(raw) - len(raw.lstrip())
     rest = raw[hoved.end():]
     bind = _BINDEORD.search(uden_parenteser(rest)[0])    # »i Kbh. (B) m. …«: kirken står i en parentes
     if bind and (bind.start() == 0 or _STED.match(rest)):
         return hoved.end() + bind.end()
     return None if bind or _STED.match(rest) else hoved.end()
+
+
+def _partikler_foer_navn(ord_: list, i: int) -> bool:
+    """Følger der et navn, eventuelt efter flere partikler (»von der Prøve«)?"""
+    while i < len(ord_) and ord_[i][1] in _PARTIKLER:
+        i += 1
+    return i < len(ord_) and CAP.fullmatch(ord_[i][1].rstrip(",.;:?")) is not None
+
+
+def _efter_parentes(tekst: str) -> str:
+    """Teksten lige efter parentesen, når kun mellemrum skiller dem; ellers tom."""
+    slut = tekst.find(")")
+    return tekst[slut + 1:].lstrip() if slut >= 0 and tekst[slut + 1:slut + 2].isspace() else ""
 
 
 def navn(raw: str) -> tuple[int, int] | None:
@@ -55,7 +78,7 @@ def navn(raw: str) -> tuple[int, int] | None:
     ord_ = [(m.start(), m[0]) for m in _ORD.finditer(raw, start)]
     while ord_ and _er_titel(ord_[0][1].rstrip(",")):
         ord_.pop(0)
-    if not ord_ or not CAP.fullmatch(ord_[0][1].rstrip(",.;:?")) or ord_[0][1].rstrip(",.;:?").lower() in _IKKE_NAVN:
+    if not ord_ or not CAP.fullmatch(ord_[0][1].rstrip(",.;:?")) or ord_[0][1].rstrip(",.;:?").lower() in _SLAEGTSORD:
         return None
     if len(ord_) > 1 and ord_[0][1].lower().endswith(ENDELSER):
         return None                                      # ligner en titel, listen ikke kender
@@ -63,21 +86,26 @@ def navn(raw: str) -> tuple[int, int] | None:
     for i, (pos, o) in enumerate(ord_):
         bare = o.split("(")[0].rstrip(",.;:?")
         naeste = ord_[i + 1][1] if i + 1 < len(ord_) else ""
+        efter = _efter_parentes(raw[pos:]) if til and o.startswith("(") else ""
+        if efter[:1].isupper() or efter.split(" ")[0] in _PARTIKLER:
+            return None                                  # »Ole (Olle) Prøve«: navnet fortsætter efter parentesen
+        if i and bare.lower() in _SLAEGTSORD and bare[:1].isupper():
+            return None                                  # »Anna Prøve Datter af …«: hvor navnet slutter, kan ikke afgøres
         if CAP.fullmatch(bare):
             punktum = o == bare + "."
-            if punktum and len(bare) > 1 and len(bare) <= 3 and naeste[:1].isupper():
+            if punktum and len(bare) > 1 and (len(bare) <= 3 or bare.lower() in _FORKORTET) and naeste[:1].isupper():
                 return None                              # »Fr. Prøve« eller en ny sætning: kan ikke afgøres
             til, hele = pos + len(bare), hele + (len(bare) > 1)
             if punktum and len(bare) == 1 and CAP.fullmatch(naeste.rstrip(",.;:?")):
                 continue                                 # en initial
             if o != bare:
                 break
-        elif bare.lower() in v3.PARTICLES and o == bare and CAP.fullmatch(naeste.rstrip(",.;:?")):
+        elif (o == bare and bare.lower() in v3.PARTICLES or o in ("v.", "d.")) and _partikler_foer_navn(ord_, i + 1):
             continue
-        elif bare.isalpha() and bare.islower() and bare not in _EFTER_NAVN and o == bare and naeste[:1].isupper():
-            return None                                  # navnet kan fortsætte efter et ukendt ord
-        else:
+        elif o[0] in "(†," or bare in _EFTER_NAVN:
             break
+        else:
+            return None                                  # navnet kan fortsætte efter et ukendt ord eller tegn
     return (fra, til) if til and hele else None
 
 
@@ -94,17 +122,19 @@ def _propose(row: dict, cutoff: int, name_override: str | None) -> dict:
     foer = v3.propose({**row, "raw": ""}, cutoff)
     if foer["reason"] != "intet_vindue":
         return foer
-    nummer = bogens_nummer(raw)
-    if nummer is not None and nummer != row["marriage_ordinal"]:
-        return {"tok": "U", "reason": "nummer_modsiger_bog"}
     tekst = row["clauses"][0]["verbatim_text"]
     vinduer = windows(tekst, raw, "folded")
+    nummer = bogens_nummer(raw) or (vielse_nummer(tekst[:vinduer[0][0]], raw) if len(vinduer) == 1 else None)
+    if nummer is not None and nummer != row["marriage_ordinal"]:
+        return {"tok": "U", "reason": "nummer_modsiger_bog"}
     if len(vinduer) != 1:
         return {"tok": "U", "reason": "intet_vindue" if not vinduer else "tvetydigt_vindue"}
     fra, til = vinduer[0]
     fundet = navn(tekst[fra:til])
     if fundet is None:
         return {"tok": "U", "reason": "navn_uklart"}
+    if i_aaben_parentes(tekst[:fra + fundet[0]]):
+        return {"tok": "U", "reason": "navn_i_parentes"}     # ægtefællens eget andet ægteskab, ikke hovedpersonens
     regel = tekst[fra + fundet[0]:fra + fundet[1]]
     try:
         p = v3.propose({**row, "raw": regel}, cutoff, name_override or regel)
@@ -127,6 +157,8 @@ def propose(row: dict, cutoff: int, name_override: str | None = None, text_form:
                       "clauses": [{**row["clauses"][0], "verbatim_text": tekst}]}, cutoff, name_override)
         p.update({k: org[p[k]] for k in ("span_from", "name_from") if k in p})
         p.update({k: org[p[k] - 1] + 1 for k in ("span_to", "name_to") if k in p})
+        if "name_to" in p and p["tok"] in ("S", "D", "N") and (aar := aegtefaelle_foedselsaar(row["clauses"][0]["verbatim_text"][p["name_to"]:])):
+            p["birth_raw"] = aar
     else:
         p = _propose(row, cutoff, name_override)
     if name_override is not None and "name_from" not in p:

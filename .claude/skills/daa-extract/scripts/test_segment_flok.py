@@ -148,6 +148,15 @@ def test_krydshenvisninger_meldes():
     ("Per, f. 1920 (Tvillingbroder † 1921).", "mulig_nulevende"),
     ("Per, f. 1920, 1945 Amtmand—†.", "mulig_nulevende"),
     ("Per, f. efter 1900.", "uden_eget_aarstal"),
+    *((f"Per, f. {t}.", "uden_eget_aarstal") for t in ("tidligst 1900", "Tidligst 1900", "1900-10", "1900—10", "1905/06", "1905?", "1905 (?)", "1905 el. 1915",
+                                                      "1900 ell. senere", "siden 1900", "ikke før 1900", "i 1900'erne", "1900, rettere 1930", "1900 (rettere 1930)", "i By omkr. 1905", "o. 1905", "O. 1905", "omtr. 1905", "circa 1905", "Ca. 1905", "c. 1897", "1905 (formentlig)", "1905 (Aar 1908)", "1905 (vist (el. 1908))",
+                                                      "mellem 1900 og 1915", "i det 1900 opførte Hus 1925", "vistnok 1905", "1905 eller senere")),
+    ("Per, f. efter 1900, Broder til Bo, f. 1890.", "uden_eget_aarstal"),        # den næste »f.« er en andens
+    ("Per, f. o. 1550.", "foedt_senest_graense"),
+    *((f"Per, f. {t}.", "foedt_senest_graense") for t in ("før 1700", "1850 smst", "7. Juni 1850, indskr. 1868 i Prøveby", "1850, 1870 Student")),
+    ("Per, f. c. 1896.", "foedt_senest_graense"),
+    ("Per, f. 1850 (Tvilling) i Elling.", "foedt_senest_graense"),
+    ("Per, f. 4 Maj 1850 i Elling.", "foedt_senest_graense"),
 ])
 def test_livsstatus_laeser_kun_personens_egen_del(tekst, status):
     assert sf.livsstatus(tekst)["status"] == status
@@ -288,3 +297,8 @@ def test_fortloebende_kraever_at_nummerspring_laases(tmp_path):
 def test_fortloebende_formen_paavirker_ikke_standarden():
     assert sf.segmenter(TEKST) == sf.segmenter(TEKST, "klassisk")
     assert sf.segmenter(TEKST_FORTL)["poster"] == []
+
+
+@pytest.mark.parametrize("tekst", ["Per (Pi), f. 1905 (?) i By", "1905 (vist (el. 1908)) x (y", "f. 1850 (Kbh.) (o. 1)", "(a) ) (b"])
+def test_uden_parenteser_bevarer_laengden(tekst):
+    assert len(sf.uden_parenteser(tekst)[0]) == len(tekst)

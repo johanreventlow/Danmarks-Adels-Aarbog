@@ -46,6 +46,8 @@ test('index.html: stilark, forhåndshentning af appen, preconnect og intet kørb
   assert.ok(links('stylesheet').length > 0, 'intet stilark');
   const forud = links('modulepreload').map((l) => fil(attr(l, 'href')));
   for (const f of app) if (f !== start) assert.ok(forud.includes(f), `${f} forhåndshentes ikke`);
+  // start.ts venter på netop dette link, før den sender slægtens første kald (tidligeKald.ts).
+  assert.ok(links('modulepreload').some((l) => attr(l, 'href')?.includes('/app-')), 'appens fil hedder ikke længere app-…');
   const [preconnect] = links('preconnect');
   assert.ok(preconnect, 'intet preconnect (mangler VITE_SUPABASE_URL ved bygget?)');
   assert.match(new URL(attr(preconnect, 'href')).protocol, /^https?:$/);

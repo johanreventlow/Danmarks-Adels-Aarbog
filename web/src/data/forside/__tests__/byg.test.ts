@@ -35,7 +35,7 @@ const klient = (o: { haendelseFejl?: boolean; bioFejlFor?: number; medieFejl?: b
 describe('forside/byg', () => {
   it('personIder og genereret står i filen', async () => {
     const fd = await byggForsideData(klient() as never, NU);
-    expect(fd.version).toBe(2);
+    expect(fd.version).toBe(3);
     expect(fd.billeder).toEqual({ komplet: true, data: [] });
     expect(fd.genereret).toBe(NU.toISOString());
     expect(fd.personIder).toEqual(['1', '2']);
@@ -47,7 +47,7 @@ describe('forside/byg', () => {
     expect(svar.status).toBe(200);
     expect(svar.headers['cache-control']).toBe('public, s-maxage=3600, stale-while-revalidate=86400');
     expect(svar.headers['content-type']).toBe('application/json; charset=utf-8');
-    expect(JSON.parse(svar.body).version).toBe(2);
+    expect(JSON.parse(svar.body).version).toBe(3);
   });
 
   it('en fejlet hændelsesbladring: nævnt ufuldstændig, 200 med kun fem minutters cache (ikke 503 ved hvert besøg)', async () => {
@@ -91,6 +91,21 @@ describe('forside/byg', () => {
 
   // Hændelserne starter før personlisten (#607 pkt 1c). Fejler begge (en presset base), må hændelsernes fejl ikke blive
   // en ubehandlet afvisning, når personlistens fejl afbryder byggeriet (målt mod prod 3/12).
+  it('en publiceret histories hændelse følger med, selv om bladene ellers ikke bruger den (slank.ts)', async () => {
+    const sb = klient();
+    const { from, rpc } = sb;
+    const haendelse = (id: number) => ({ id, subjekt_id: 1, narrative_id: 4, klausul: 'Opdigtet.', date_min: '1740-03-02', date_max: '1740-03-02', feed_status: 'kandidat', fact_id: 7, relation_id: null });
+    sb.from = (table: string) => {
+      const b = from(table);
+      if (table === 'story') b.range = async () => ({ data: [{ id: 3, subjekt_id: 1, haendelse_id: 50 }], error: null });
+      return b;
+    };
+    sb.rpc = async (navn, args) => (navn === 'public_haendelse_feed'
+      ? { data: { rows: [haendelse(50), haendelse(51)], narrativer: [], sources: [], naeste: null }, error: null } : rpc(navn, args));
+    const fd = await byggForsideData(sb as never, NU);
+    expect(fd.haendelser.data?.rows.map((r) => r.id)).toEqual([50]);
+  });
+
   it('fejler personlisten og hændelserne, giver det 503 uden ubehandlet afvisning', async () => {
     const ubehandlet: unknown[] = [];
     const lyt = (e: unknown) => { ubehandlet.push(e); };
@@ -153,6 +168,6 @@ describe('forside/byg', () => {
     expect(fd.personIder).toEqual(['1', '3']);
     expect(bioIder).toEqual([1]);
     expect(konklusionsIder).toEqual([11]);
-    expect(fd.livsdato.data?.facts).toEqual([{ id: 11, subjekt_id: 1, faktatype: 'død' }]);
+    expect(fd.livsdato).toMatchObject({ komplet: true, data: { facts: [] } }); // ingen dag i måneden (slank.test.ts)
   });
 });

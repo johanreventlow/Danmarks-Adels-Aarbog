@@ -4,6 +4,9 @@
 \set ON_ERROR_STOP on
 \set QUIET on
 BEGIN;
+-- Uden indlejrede løkker: planlæggeren gætter på én række i private.import_daekning og læste ellers fortolkningerne 2.500 gange på en kopi af prod
+-- (27 s på en ledig maskine, 95 s på en travl; prods grænse er 120 s). Med indstillingen: 0,1 s og samme svar. Den gælder kun denne transaktion.
+SET LOCAL enable_nestloop = off;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
 SELECT public.red_import_skrevet(:'import_id'::uuid)::text;
 COMMIT;
