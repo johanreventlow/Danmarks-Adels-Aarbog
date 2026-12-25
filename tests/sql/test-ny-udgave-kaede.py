@@ -309,7 +309,7 @@ class Import(T.Kaede):
         s1, s2 = manifester["source_evidence", "person_post"], manifester["clause_evidence", "person_post"]
         hri = bcm.udskaer(s1, s2, bog.kildetekst, liste, source_id=bog.kilde, persona_key_prefix=PREFIX, udelukkede=True)
         profil = laes(m / "px-forslag-haand.json")
-        manifest, svar = haandark.laes_svar({"schema_version": "haand-svar-1.0", "ark_sha256": bcm.input_sha256(hri),
+        manifest, svar = haandark.laes_svar({"schema_version": "haand-svar-1.0", "ark_sha256": haandark.ark_sha256(hri),
                                              "svar": {JENS: {"person.name": "Jens", "person.birth": "f. 1910"}}}, hri, forslagsprofil=profil, restore_identity="px")
         ud.append((profil["profile_id"], skriv(m / "haand-svar.json", svar), manifest, hri))
         return ud

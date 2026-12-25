@@ -59,6 +59,13 @@ class HaandFejl(ValueError):
     """Beskeden er kun en kode."""
 
 
+def ark_sha256(runner_input: dict) -> str:
+    """Binder svarene til det, mennesket så: postnøgler, tekst og felter.  Kildens og personernes id er ikke med, for arket kan være
+    udfyldt, før kilden er oprettet i databasen.  Det rigtige input er bundet i manifestet, og hvert svar prøves igen mod klausulerne."""
+    tekster = {k: r["post_verbatim_text"] for k, r in runner_input["records"].items()}
+    return sha256_text(json.dumps([VERSION, [p for p, _ in FELTER], tekster], ensure_ascii=False, sort_keys=True))
+
+
 def byg_ark(runner_input: dict) -> str:
     dele = []
     for noegle, rec in runner_input["records"].items():
@@ -67,7 +74,7 @@ def byg_ark(runner_input: dict) -> str:
                     f'<blockquote>{html.escape(rec["post_verbatim_text"])}</blockquote>{felter}</section>')
     return ('<!doctype html><html lang="da"><head><meta charset="utf-8"><title>Indtastning</title>'
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\">"
-            f'<style>{_STIL}</style></head><body data-ark="{bcm.input_sha256(runner_input)}"><h1>Poster, der ikke må sendes til en model</h1>'
+            f'<style>{_STIL}</style></head><body data-ark="{ark_sha256(runner_input)}"><h1>Poster, der ikke må sendes til en model</h1>'
             '<p class="advarsel">Arket viser personer, der kan leve i dag. Åbn det i Safari, ikke i Claude-appens browser eller i Chrome med '
             "Claude-udvidelsen. Skriv kun det, der står i teksten, bogstav for bogstav. Tomme felter er i orden, undtagen navnet.</p>"
             f'{"".join(dele)}<button type="button">Gem svarfil</button><p id="status"></p><script>{_SCRIPT}</script></body></html>')
@@ -105,7 +112,7 @@ def _claims(rec: dict, felter: dict) -> list[dict]:
 def laes_svar(svar: dict, runner_input: dict, *, forslagsprofil: dict, restore_identity: str) -> tuple[dict, dict]:
     """(manifest, output) i modelkørslens form."""
     records, sha = runner_input["records"], bcm.input_sha256(runner_input)
-    if svar.get("schema_version") != "haand-svar-1.0" or svar.get("ark_sha256") != sha:
+    if svar.get("schema_version") != "haand-svar-1.0" or svar.get("ark_sha256") != ark_sha256(runner_input):
         raise HaandFejl("HAAND_SVAR_FRA_ANDET_ARK")
     if set(svar["svar"]) != set(records):
         raise HaandFejl("HAAND_SVAR_DAEKNING")

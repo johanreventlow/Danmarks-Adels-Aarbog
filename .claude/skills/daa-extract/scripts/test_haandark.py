@@ -26,7 +26,7 @@ def svar(ri, **felter):
     """Alle poster får det første ord som navn; Finn får `felter`."""
     ud = {k: {"person.name": r["post_verbatim_text"].split()[0].rstrip(",")} for k, r in ri["records"].items()}
     ud[FINN] = {"person.name": "Finn", **{p.replace("_", "."): v for p, v in felter.items()}}
-    return {"schema_version": "haand-svar-1.0", "ark_sha256": bcm.input_sha256(ri), "svar": ud}
+    return {"schema_version": "haand-svar-1.0", "ark_sha256": h.ark_sha256(ri), "svar": ud}
 
 
 def laes(s, ri):
@@ -87,6 +87,22 @@ def test_forkerte_svar_afvises(aendr, forventet):
     s = svar(ri)
     aendr(s)
     assert kode(laes, s, ri) == forventet
+
+
+def test_svarene_gaelder_ogsaa_efter_at_kilden_har_faaet_sit_endelige_id():
+    """Arket udfyldes med et foreløbigt kilde-id; ens tekst er nok, en ændret tekst er ikke."""
+    ri, _ = data()
+    s = svar(ri, person_birth="f. 3 Maj 1910")
+    nyt = json.loads(json.dumps(ri))
+    nyt["source_id"] = SOURCE + 1
+    for i, r in enumerate(nyt["records"].values()):
+        r["persona_id"] = f"00000000-0000-4000-8000-{i:012d}"
+    m, ud = h.laes_svar(s, nyt, forslagsprofil={**FORSLAG, "source_id": SOURCE + 1}, restore_identity="px")
+    assert m["source_id"] == SOURCE + 1 and m["runner_input_sha256"] == bcm.input_sha256(nyt) != bcm.input_sha256(ri)
+    ider = {c["source_persona_id"] for r in ud["runner_output"] for c in r["forslag"]}
+    assert ider == {r["persona_id"] for r in nyt["records"].values()}
+    nyt["records"][FINN]["post_verbatim_text"] += " x"
+    assert kode(laes, s, nyt) == "HAAND_SVAR_FRA_ANDET_ARK"
 
 
 def test_svarfil_med_aabne_rettigheder_afvises(tmp_path):
