@@ -90,3 +90,10 @@ Afhænger af plan C, opgave 9.
 ## Ikke i planen
 
 Prøvekopi af prod, dubletter mod databasen, DDL og importstart. De venter på 7b's og Bardenfleths import; prøvekopien er forhåndsgodkendt, resten er ikke.
+
+## Krav til importstart (til den, der bygger den for de nye bøger)
+
+- **15 minutters tidsgrænse på alle trin.** `tools/7b-importstart/importstart.py` giver den kun til `skjul` og `fortryd`; dens egne skrivninger og `udgiv` kører med prods 2 minutter.
+  Kædens egen runner har fået grænsen, men `importstart.py` kalder `apply_reimport.R` direkte. Målt på en belastet maskine: afslutningen af et batch op til 79 sekunder.
+- **7b's fil rettes ikke, før 7b er udgivet.** Udgivelsen er bundet til kodens sum, og `run_import_chain.py` er med i den.
+- **Bagefter i Redaktionen:** ægtefæller uden brugbart navn, forældre til 10 børn (overskriften nævner begge, faderens post gør ikke), mødre fra fede titler og forbindelser mellem dubletter.
