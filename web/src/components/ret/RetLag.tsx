@@ -1,7 +1,7 @@
 // »Ret« på læsernes personside (#552, spec 2026-12-23 §6.2). Kun for redaktionen: filen hentes først, når kontakten slås til.
 // Valget af, hvilken post eller familie en knap fører til, bor her, så gæster ikke henter det.
 import { useId, useState, type CSSProperties } from 'react';
-import {
+import { leveaarForGruppe, samlingsRaekkefoelge, vaelgTitelKilde,
   byggStatuslinje, faktaTypeNavn, udgaveForKilder, type FamilieModel, type KunIUdgave, type ParKilder, type PublicPersonFactRow,
   type Udgave, type UdgaveChip, type UdgaveFaktaLinje,
 } from '@daa/core';
@@ -23,8 +23,8 @@ export type RetPlads =
   | { slags: 'billeder'; navn: string; media: { personId?: string }[]; model: FamilieModel }
   | { slags: 'vielse'; navn: string; familier: string[]; valgt?: string; kilder: Record<string, ParKilder>; udgaver: readonly Udgave[] }
   | { slags: 'beregnet'; kilder: Kilde[]; forklaring: string; navn: string }
-  | { slags: 'leveaar'; aar: string; linjer: UdgaveFaktaLinje[]; kunI: KunIUdgave[]; tilstand?: 'henter' | 'fejl' }
-  | { slags: 'statuslinje'; linje: string; model: FamilieModel; hofKilder: readonly string[] | null; linjer: UdgaveFaktaLinje[]; kunI: KunIUdgave[]; embeder: { label?: string; rolle: string | null; relationIds?: string[] }[] };
+  | { slags: 'leveaar'; aar: string; raekker?: PublicPersonFactRow[]; tilstand?: 'henter' | 'fejl' }
+  | { slags: 'statuslinje'; linje: string; model: FamilieModel; hofKilder: readonly string[] | null; raekker?: PublicPersonFactRow[]; embeder: { label?: string; rolle: string | null; relationIds?: string[] }[] };
 
 /** De slags, redaktionens formularer kender (FELT_FAKTATYPE; en test holder dem ens uden at hente skrivelaget hertil). */
 export const KENDTE_FAKTATYPER: ReadonlySet<string> = new Set(['navn', 'fødenavn', 'fødsel', 'død', 'titel', 'dåb', 'begravelse',
@@ -35,30 +35,43 @@ const TEKST: CSSProperties = { alignSelf: 'flex-start', fontFamily: T.sans, font
 
 type Beregnet = Extract<RetPlads, { slags: 'beregnet' }>;
 
-// De viste poster af en slags: linjerne og »Kun i …«.
-function poster(linjer: UdgaveFaktaLinje[], kunI: KunIUdgave[]) {
-  return [
-    ...linjer.map((l) => ({ faktatype: l.faktatype, navn: faktaTypeNavn(l.faktatype, {}), tekst: l.vaerdi, ider: l.factIds ?? [] })),
-    ...kunI.map((k) => ({
-      faktatype: k.faktatype, navn: `${faktaTypeNavn(k.faktatype, {})}, kun i ${k.udgave.label}`, tekst: k.vaerdier.join('; '),
-      ider: k.factIds?.length ? k.factIds : (k.redaktionens ?? []).flatMap((o) => o.factIds ?? []),
-    })),
-  ].filter((x) => x.ider.length);
+// Årene og titlen ved navnet følger ikke udgavevælgeren: de tages fra den samme person-række uanset valget. Rækken findes
+// med kernens regel, og linkene går til dens fakta; står den i en anden udgave end den valgte, nævnes udgaven.
+function postensRaekker(raekker: PublicPersonFactRow[], personId: string) {
+  const valgte = raekker.filter((r) => r.chosen);
+  return samlingsRaekkefoelge(personId, valgte.map((r) => String(r.person_id)))
+    .map((id) => ({ id, egne: valgte.filter((r) => String(r.person_id) === id) }));
+}
+const vaerdi = (r?: PublicPersonFactRow) => r?.vaerdi_tekst || r?.date_raw || r?.date_min || null;
+function linksTil(raekker: PublicPersonFactRow[], udgave: string | null): Kilde[] {
+  const prType = new Map<string, PublicPersonFactRow[]>();
+  for (const r of raekker) prType.set(r.faktatype, [...(prType.get(r.faktatype) ?? []), r]);
+  return [...prType].map(([type, rows]) => {
+    const anden = rows.find((r) => r.source_id != null && String(r.source_id) !== udgave);
+    return { navn: `${faktaTypeNavn(type, {})}${anden?.source_label ? `, i ${anden.source_label}` : ''}`, ider: [...new Set(rows.map((r) => String(r.fact_id)))] };
+  });
 }
 
 // Leveårene bygger på fødsels- og dødsposterne; er de kun »nævnt«, på de daterede. Uden fakta påstås intet.
-function leveaar(p: Extract<RetPlads, { slags: 'leveaar' }>): Beregnet {
+function leveaar(p: Extract<RetPlads, { slags: 'leveaar' }>, id: string, udgave: string | null): Beregnet {
   const svar = (kilder: Kilde[], forklaring: string): Beregnet => ({ slags: 'beregnet', navn: 'Leveår', kilder, forklaring });
   if (p.tilstand) return svar([], p.tilstand === 'henter' ? 'Henter …' : 'Oplysningerne kunne ikke hentes.');
-  const alle = poster(p.linjer, p.kunI);
-  const liv = alle.filter((x) => x.faktatype === 'fødsel' || x.faktatype === 'død');
+  const poster = postensRaekker(p.raekker ?? [], id);
+  const { kildeId } = leveaarForGruppe(poster.map(({ id: personId, egne }) => {
+    const af = (type: string) => vaerdi(egne.find((r) => r.faktatype === type));
+    const foedt = af('fødsel'), doed = af('død');
+    // Uden fødsel og død regner databasen floruit ud af rækkens øvrige datoer.
+    return { id: personId, foedt, doed, floruit: foedt || doed ? null : af('floruit') ?? vaerdi(egne.find((r) => r.date_raw || r.date_min)) };
+  }));
+  const egne = poster.find((x) => x.id === kildeId)!.egne;
+  const liv = linksTil(egne.filter((r) => r.faktatype === 'fødsel' || r.faktatype === 'død'), udgave);
   if (liv.length) return svar(liv, 'Årene bygger på:');
-  if (/^Nævn/.test(p.aar)) return svar(alle.filter((x) => /\d{3}/.test(x.tekst)), 'Årene er de første og sidste, personen er nævnt i.');
+  if (/^Nævn/.test(p.aar)) return svar(linksTil(egne.filter((r) => /\d{3}/.test(vaerdi(r) ?? '')), udgave), 'Årene er de første og sidste, personen er nævnt i.');
   return svar([], 'Årene står ikke på en linje på siden.');
 }
 
 // Statuslinjens dele findes ved at spørge byggStatuslinje uden den enkelte kilde; reglen står kun dér.
-function statusforklaring(p: Extract<RetPlads, { slags: 'statuslinje' }>, id: string): Beregnet {
+function statusforklaring(p: Extract<RetPlads, { slags: 'statuslinje' }>, id: string, udgave: string | null): Beregnet {
   const med = (hof: readonly string[] | null, model: FamilieModel = p.model) => byggStatuslinje(model, id, hof);
   const uden = med(null);
   const harHof = uden !== p.linje;
@@ -71,11 +84,20 @@ function statusforklaring(p: Extract<RetPlads, { slags: 'statuslinje' }>, id: st
     andet({ lineage: undefined }) ? 'linje' : andet({ slaegtsnavn: undefined, foedenavne: undefined }) && 'navn',
     /(^|, )gift /i.test(p.linje) && 'ægteskab',
   ].filter((x): x is string => !!x);
+  // Titlen ved navnet tages fra én række; en hoftitel kan stå på en anden.
+  const titler = postensRaekker(p.raekker ?? [], id).map((x) => {
+    const rows = x.egne.filter((r) => r.faktatype === 'titel');
+    return { rows, title: vaerdi(rows[0]) };
+  });
+  const titelRaekker = !titel ? [] : [
+    ...(egen ? vaelgTitelKilde(titler)?.rows ?? [] : []),
+    ...(harHof && !embeder.length ? titler.flatMap((x) => x.rows).filter((r) => med([vaerdi(r)!]) === p.linje) : []),
+  ];
   return {
     slags: 'beregnet', navn: 'Statuslinje',
     forklaring: `Sat sammen af ${dele.length > 1 ? `${dele.slice(0, -1).join(', ')} og ${dele[dele.length - 1]}` : dele[0] ?? 'oplysningerne på siden'}.`,
     kilder: [
-      ...(titel ? poster(p.linjer, p.kunI).filter((x) => x.faktatype === 'titel') : []),
+      ...linksTil(titelRaekker, udgave),
       ...embeder.filter((o) => o.label && o.relationIds?.length).map((o) => ({ navn: o.label!, ider: o.relationIds!, relation: true })),
     ],
   };
@@ -137,7 +159,7 @@ export default function RetKnap({ plads: valgt, personId, udgave }: { plads: Ret
       id, udgave: navne[i] && navne.indexOf(navne[i]) === navne.lastIndexOf(navne[i]) ? navne[i]! : `familie ${i + 1}`,
     })));
   }
-  const beregnet = plads.slags === 'leveaar' ? leveaar(plads) : plads.slags === 'statuslinje' ? statusforklaring(plads, personId)
+  const beregnet = plads.slags === 'leveaar' ? leveaar(plads, personId, udgave) : plads.slags === 'statuslinje' ? statusforklaring(plads, personId, udgave)
     : plads.slags === 'beregnet' ? plads : null;
   if (beregnet) {
     return (

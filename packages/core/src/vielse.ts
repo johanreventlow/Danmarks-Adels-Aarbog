@@ -142,7 +142,7 @@ export function datoTeksterUenige(a: string, b: string): boolean {
   return afstand > 0 || (dag(a) && dag(b));
 }
 
-// `familyId`: familien bag den viste dato, når parret står i flere (redaktionens »Ret vielsen«, #552).
+// `familyId`: familien bag dato og sted, når parret står i flere (redaktionens »Ret vielsen«, #552).
 export type VielseVisning = { tekst: string; noter: string[]; familyId?: string };
 
 type Post = { familyId: string; dato: string; datoUdgave: { udgave: Udgave; rang: number } | null; sted: StedForFaktum | null; udgave: Udgave | null; rang: number | null };
@@ -209,7 +209,9 @@ export function vielseVisningPrAegtefaelle(
     }
     const noter = [...noterPrRang].sort((a, b) => a[0] - b[0]).map(([, n]) => n);
     const tekst = dato && hoved ? `${dato} · ${hoved.sted.navn}` : dato || (hoved ? `⚭ ${hoved.sted.navn}` : '');
-    if (tekst || noter.length) ud[spouse] = { tekst, noter, ...(poster.length > 1 && dato ? { familyId: datoHoved.familyId } : {}) };
+    if (tekst || noter.length) ud[spouse] = { tekst, noter, 
+      // Kommer stedet eller en note fra en anden familie end datoen, udpeges ingen: redaktionen får et link til hver.
+      ...(poster.length > 1 && dato && !noter.length && (!hoved || datoHoved.sted?.navn === hoved.sted.navn) ? { familyId: datoHoved.familyId } : {}) };
   }
   return ud;
 }

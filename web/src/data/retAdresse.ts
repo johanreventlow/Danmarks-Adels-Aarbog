@@ -1,4 +1,5 @@
-// Adressen, »Ret« på læsersiden peger på (#552, etape 2d). Læsersiden henter filen, så den importerer intet fra redaktionen.
+// Adressen, »Ret« på læsersiden peger på (#552, etape 2d). RetLag, som læsersiden henter, bruger filen,
+// så den importerer intet fra redaktionen.
 import { personPath, redaktionSamletPath } from './nav';
 
 /** `fakta`: fakta-id'er fra læserens linje. `relation`: id'er på embeder og ejerforhold. */

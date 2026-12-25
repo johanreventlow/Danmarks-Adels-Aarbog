@@ -1,6 +1,6 @@
 // Personen samlet på én side for redaktionen (#552, etape 2): alle trykte udgaver af samme person i læserens rækkefølge, med
 // bøgernes egne ord ved siden af. Siden viser; rettelserne sker gennem kontrakten med arbejdsbordet (Redaktion.tsx).
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { kanFortrydesTekst, leveaarForGruppe, type BioSourceVersionV2, type RedaktionsLinje } from '@daa/core';
 import { Link } from '../Link';
 import { navigate } from '../router';
@@ -142,11 +142,11 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
   const [vaelg, setVaelg] = useState<Kandidat[] | null>(null); // flere linjer passer på adressen
   const [besked, setBesked] = useState<{ tekst: string; gammel: string | null } | null>(null); // hvorfor intet blev åbnet
   const valgliste = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (vaelg) valgliste.current?.focus(); }, [vaelg]);
+  useLayoutEffect(() => { if (vaelg) valgliste.current?.focus(); }, [vaelg]);
   // Beskeden om, hvorfor intet blev åbnet, får fokus; lukkes den (eller valglisten), går fokus til linjen eller overskriften.
   const beskedBoks = useRef<HTMLDivElement>(null);
   const rullet = useRef<HTMLElement | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!besked) return;
     beskedBoks.current?.focus();
     beskedBoks.current?.scrollIntoView?.({ block: 'nearest' });

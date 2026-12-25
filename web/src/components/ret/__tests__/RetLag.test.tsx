@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersonDetailData } from '../../../data/public';
 import type { Model } from '../../../data/types';
 
-const lag = vi.hoisted(() => ({ hentet: 0, fejl: false, datoer: {} as Record<string, string>, kilder: {} as Record<string, unknown> }));
+const lag = vi.hoisted(() => ({ hentet: 0, fejl: false, datoer: {} as Record<string, string>, kilder: {} as Record<string, unknown>, steder: {} as Record<string, unknown> }));
 vi.mock('../RetLag', async (orig) => {
   lag.hentet += 1;
   if (lag.fejl) throw new Error('Failed to fetch dynamically imported module');
@@ -15,7 +15,7 @@ vi.mock('../RetLag', async (orig) => {
 vi.mock('../../../router', () => ({ navigate: vi.fn() }));
 vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 vi.mock('../../../data/vielser', () => ({
-  hentVielsesDatoer: vi.fn(async () => lag.datoer), hentVielsesSteder: vi.fn(async () => ({})), hentParKilder: vi.fn(async () => lag.kilder),
+  hentVielsesDatoer: vi.fn(async () => lag.datoer), hentVielsesSteder: vi.fn(async () => lag.steder), hentParKilder: vi.fn(async () => lag.kilder),
 }));
 
 const { PersonSide } = await import('../../PersonSide');
@@ -86,8 +86,16 @@ const href = (navn: string) => screen.getByRole('link', { name: navn }).getAttri
 const vis = async (p: Props = {}) => { const r = render(side(p)); await ro(); return r; };
 const telefon = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), addEventListener() {}, removeEventListener() {} }));
 
-beforeEach(() => { window.sessionStorage.clear(); window.history.replaceState(null, '', `/person/${P}`); lag.fejl = false; lag.datoer = { '900050': '⚭ 1. maj 1720' }; lag.kilder = {}; });
+beforeEach(() => { window.sessionStorage.clear(); window.history.replaceState(null, '', `/person/${P}`); lag.fejl = false; lag.datoer = { '900050': '⚭ 1. maj 1720' }; lag.kilder = {}; lag.steder = {}; });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+const toFamilier = () => {
+  const model = bygModel();
+  const ix = (model as unknown as { indexes: { unionById: Record<string, object> } }).indexes;
+  ix.unionById.f900051 = { id: 'f900051', p1: P, p2: '900003', p2_name: null, year: 1720 };
+  lag.kilder = { '900050': { vielse: ['8'], skilsmisse: [] }, '900051': { vielse: ['7'], skilsmisse: [] } };
+  return model;
+};
 
 // Står først: modulet må ikke være hentet af en anden test.
 describe('hvem ser kontakten', () => {
@@ -102,11 +110,13 @@ describe('hvem ser kontakten', () => {
     const genindlaes = vi.spyOn(sideHandling, 'genindlaes').mockImplementation(() => {});
     await vis();
     fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
+    // Skærmlæsere annoncerer kun tekst, der sættes ind i et område, som allerede findes.
+    const [status] = screen.getAllByRole('status').filter((e) => e.getAttribute('aria-live') === 'polite');
     lag.fejl = true;
     await act(async () => { fireEvent.click(kontakt()!); });
     const fejl = () => screen.queryByText('Kunne ikke hentes.');
     await waitFor(() => expect(fejl()).toBeTruthy());
-    expect(fejl()!.closest('[role="status"]')).toBeTruthy();
+    expect(fejl()!.closest('[role="status"]')).toBe(status);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Henrik Eksempel');
     expect(retLinks()).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'Ret denne side' }));
@@ -237,7 +247,9 @@ describe('knapperne', () => {
     await taend();
     fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
     await ro();
-    const faktisk = Object.fromEntries(retLinks().map((l) => [l.getAttribute('aria-label'), l.getAttribute('href')]));
+    const par = retLinks().map((l) => [l.getAttribute('aria-label'), l.getAttribute('href')]);
+    const faktisk = Object.fromEntries(par);
+    expect(Object.keys(faktisk)).toHaveLength(par.length); // to links med samme navn
     const samlet = (q: string) => `/redaktion/person/${P}/samlet?udgave=7&${q}`;
     expect(faktisk).toEqual({
       'Ret Født': samlet('fakta=900502'),
@@ -253,6 +265,19 @@ describe('knapperne', () => {
       'Ret livsrejsen': `/redaktion/steder`,
     });
   });
+  it('ingen_blindgyde på nyeste udgave: portræt og noter', async () => {
+    // En markeret post (henvisning til hovedopslaget) giver den dæmpede note.
+    const d = detalje([...ROWS, row('900005', 'titel', 'junker', { fact_id: 900509 })]);
+    Object.assign(d.faktaInput!, { udgaveForPersonRaekke: { [P]: '8', [GL]: '7', '900005': '8' } });
+    const model = Object.assign(bygModel(), { postMarkeringer: [{ fra: '900005', til: P, rolle: 'henviser_til' as const }] }) as Model;
+    d.media = [{ id: '900070', personId: GL, primaer: true, slags: 'foto', titel: 'Portræt', url: 'https://example.test/a.jpg' } as never];
+    await taendt({ detail: d, model });
+    const par = retLinks().map((l) => [l.getAttribute('aria-label'), l.getAttribute('href')]);
+    const faktisk = Object.fromEntries(par);
+    expect(Object.keys(faktisk)).toHaveLength(par.length);
+    expect(faktisk['Ret portrættet']).toBe(`/redaktion/person/${GL}`);
+    expect(faktisk['Ret noten om Titel i DAA 2018-20']).toBe(`/redaktion/person/${P}/samlet?udgave=8&fakta=900509`);
+  });
   it('biografi og billeder fører til den viste posts række', async () => {
     const d = detalje();
     d.media = [{ id: '900070', personId: P, slags: 'foto', titel: 'A', url: 'https://example.test/a.jpg' } as never,
@@ -262,13 +287,6 @@ describe('knapperne', () => {
     expect(href('Ret billederne, DAA 2018-20')).toBe(`/redaktion/person/${P}`);
     expect(href('Ret billederne, DAA 1939')).toBe(`/redaktion/person/${GL}`);
   });
-  const toFamilier = () => {
-    const model = bygModel();
-    const ix = (model as unknown as { indexes: { unionById: Record<string, object> } }).indexes;
-    ix.unionById.f900051 = { id: 'f900051', p1: P, p2: '900003', p2_name: null, year: 1720 };
-    lag.kilder = { '900050': { vielse: ['8'], skilsmisse: [] }, '900051': { vielse: ['7'], skilsmisse: [] } };
-    return model;
-  };
   it('to familier for samme par: »Ret vielsen« åbner den, den viste dato kommer fra', async () => {
     const model = toFamilier();
     lag.datoer = { '900050': '⚭ 1720', '900051': '⚭ 1. maj 1720' };
@@ -372,10 +390,56 @@ describe('hvor kommer det fra?', () => {
     expect(screen.getByText('Komtesse Eksempel, gift grevinde Prøve')).toBeTruthy();
     expect((await aabn('Statuslinje')).getByText('Sat sammen af titel, navn og ægteskab.')).toBeTruthy();
   });
-  it('leveårene tager »Kun i …«-poster med', async () => {
-    await vis({ detail: detalje([row(P, 'fødsel', '1702', { fact_id: 900501 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });
+  // Slutreview F1: årene og titlen ved navnet følger ikke udgavevælgeren, så linkene må heller ikke.
+  const samlet = () => Object.assign(bygModel(), { canonicalIdById: { [GL]: P } }) as Model;
+  const links = async (navn: string) => (await aabn(navn)).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')]);
+  const til = (udgave: string, fakta: string) => `/redaktion/person/${P}/samlet?udgave=${udgave}&fakta=${fakta}`;
+  it('ældre udgave valgt og uenige fødselsår: leveårene peger på den post, årene kommer fra', async () => {
+    await vis({ model: samlet(), detail: detalje([row(P, 'fødsel', '1702', { fact_id: 900501 }), row(GL, 'fødsel', '1704', { fact_id: 900502 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });
     await taend();
-    expect((await aabn('Leveår')).getAllByRole('link').map((l) => l.textContent)).toEqual(['Født', 'Død, kun i DAA 1939']);
+    fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
+    await ro();
+    expect(await links('Leveår')).toEqual([['Født, i DAA 2018-20', til('7', '900501')]]);
+  });
+  it('siger den kanoniske post intet om årene, peger linkene på den ældre', async () => {
+    await vis({ model: samlet(), detail: detalje([row(P, 'titel', 'kammerherre', { fact_id: 900508 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });
+    await taend();
+    expect(await links('Leveår')).toEqual([['Død, i DAA 1939', til('8', '900541')]]);
+  });
+  it('ældre udgave valgt: statuslinjens titellink peger på den post, titlen kommer fra', async () => {
+    const model = samlet() as unknown as { byId: Record<string, { title: string }> };
+    model.byId[P].title = 'greve';
+    await vis({ model: model as unknown as Model, detail: detalje([row(P, 'titel', 'greve', { fact_id: 900508 }), row(GL, 'titel', 'baron', { fact_id: 900509 })]) });
+    await taend();
+    fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
+    await ro();
+    expect((await links('Statuslinje')).filter(([n]) => n!.startsWith('Titel'))).toEqual([['Titel, i DAA 2018-20', til('7', '900508')]]);
+  });
+  it('står vielsens sted i en anden familie end datoen: et link pr. familie', async () => {
+    const model = toFamilier();
+    lag.datoer = { '900050': '⚭ 1. maj 1720' };
+    lag.steder = { '900051': { sted: { faktatype: 'vielse', stedId: 900063, navn: 'Eksempelkirken' }, kilder: ['7'] } };
+    await vis({ model }); await taend();
+    expect(screen.getAllByRole('link', { name: /Ret vielsen/ }).map((a) => a.getAttribute('href'))).toEqual(['/redaktion/family/900050', '/redaktion/family/900051']);
+  });
+  it('kontakten ser anderledes ud, når den er til, og ikke kun på farven', async () => {
+    await vis();
+    const fra = kontakt()!.textContent;
+    await taend();
+    expect(kontakt()!.textContent).not.toBe(fra);
+    expect(screen.getByRole('button', { name: 'Ret denne side' }).getAttribute('aria-pressed')).toBe('true');
+    expect(kontakt()!.style.border).toContain('solid');
+  });
+  it('et nyt valg i vælgeren følger med i adressens ?udgave=', async () => {
+    window.history.replaceState(null, '', `/person/${P}?udgave=7`);
+    await vis();
+    fireEvent.click(screen.getByRole('button', { name: 'DAA 2018-20' }));
+    expect(window.location.search).toBe('?udgave=8');
+  });
+  it('uden ?udgave= i adressen skrives intet', async () => {
+    await vis();
+    fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
+    expect(window.location.search).toBe('');
   });
   it.each([['mens der hentes', 'Henter …', { detail: null }], ['efter fejl', 'Oplysningerne kunne ikke hentes.', { detail: { ...detalje(), faktaInput: null, factsError: true } }]])(
     'leveårene påstår intet %s', async (_n, tekst, p) => {

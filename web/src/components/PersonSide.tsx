@@ -133,7 +133,14 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   const udgaveFraAdressen = useRef<string | null | undefined>(undefined);
   if (udgaveFraAdressen.current === undefined) udgaveFraAdressen.current = new URLSearchParams(window.location.search).get('udgave');
   // Udgaverne kan komme med et senere svar; et valg i vælgeren går forud.
-  const vaelgUdgave = (i: number) => { udgaveFraAdressen.current = null; v.vaelgChip(i); };
+  const vaelgUdgave = (i: number) => {
+    udgaveFraAdressen.current = null;
+    v.vaelgChip(i);
+    const soeg = new URLSearchParams(window.location.search), ny = v.vaelger.chips[i]?.sourceId;
+    if (!soeg.has('udgave') || !ny) return;
+    soeg.set('udgave', ny);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}?${soeg}`);
+  };
   useEffect(() => {
     const oensket = udgaveFraAdressen.current;
     if (!oensket) return;
@@ -176,7 +183,6 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
   const visteGodser = visAlleGodser ? v.godser : v.godser.slice(0, FOERSTE_GODSER);
   // Slået fra giver alle pladser null, så siden er uændret, og intet monteres på ny, når de slås til.
   const ret = (plads: RetPlads) => (RetKnap ? <RetKnap plads={plads} personId={focusId} udgave={v.valgtUdgave} /> : null);
-  const fakta = { linjer: v.faktaVisning?.linjer ?? [], kunI: v.faktaVisning?.kunI ?? [] };
   const billeder = (navn: string) => ret({ slags: 'billeder', navn, media: v.lightboxItems, model });
   const portrait = v.portrait?.url ? v.portrait : null; // kun et portræt, der kan vises, får billedtekst
   const billedFejl = !!detail?.mediaFejl && !portrait;
@@ -191,9 +197,9 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
     <>
       <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 32 : 44, lineHeight: 1.05, fontWeight: 500, color: T.ink, textWrap: 'balance' } as CSSProperties}>{p.name}</h1>
       {p.years && <p style={{ margin: 0, fontFamily: T.mono, fontSize: smal ? 13 : 14, lineHeight: '20px', color: T.inkMuted }}>{p.years}</p>}
-      {p.years ? ret({ slags: 'leveaar', aar: p.years, ...fakta, tilstand: henter ? 'henter' : !detail || detail.factsError || !detail.faktaInput ? 'fejl' : undefined }) : null}
+      {p.years ? ret({ slags: 'leveaar', aar: p.years, raekker: detail?.faktaInput?.rows, tilstand: henter ? 'henter' : !detail || detail.factsError || !detail.faktaInput ? 'fejl' : undefined }) : null}
       {statuslinje && <p style={{ margin: 0, fontSize: 15, color: T.bordeaux, fontWeight: 600 }}>{statuslinje}</p>}
-      {statuslinje ? ret({ slags: 'statuslinje', linje: statuslinje, model, hofKilder, ...fakta, embeder }) : null}
+      {statuslinje ? ret({ slags: 'statuslinje', linje: statuslinje, model, hofKilder, raekker: detail?.faktaInput?.rows, embeder }) : null}
     </>
   );
   // Handlingerne: højre spalte på bred skærm, lige under navnet på telefonen (fase 9, tegningen »Mobil – personside«).
@@ -223,18 +229,17 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
       )}
       {redaktionHref && (
         <button type="button" aria-pressed={retKontakt.til} onClick={retKontakt.skift}
-          style={{ ...tekstKnap, alignSelf: 'flex-start', ...(smal ? { minHeight: 44 } : null) }}>
-          Ret denne side
+          style={{ ...tekstKnap, alignSelf: 'flex-start', ...(smal ? { minHeight: 44 } : null), ...(retKontakt.til ? { padding: '6px 10px', border: `1px solid ${T.bordeaux}`, borderRadius: radius.card, background: T.bordeauxTint, textDecoration: 'none' } : null) }}>
+          Ret denne side{retKontakt.til && <span aria-hidden="true">: til</span>}
         </button>
       )}
-      {retFejl && (
-        <p role="status" style={{ margin: 0, fontSize: 13.5, color: T.danger }}>
-          <span>Kunne ikke hentes.</span>{' '}
-          <button type="button" onClick={() => retIgen(v.valgtUdgave)} style={{ ...tekstKnap, fontSize: 13.5, ...(smal ? { minHeight: 44 } : null) }}>Prøv igen</button>
-        </p>
-      )}
       <p role="status" aria-live="polite" style={{ margin: 0, minHeight: 20, fontSize: 13, color: kopieret === 'fejl' ? T.danger : T.inkMuted }}>
-        {kopieret === 'kopieret' ? 'Linket er kopieret.' : kopieret === 'fejl' ? 'Linket kunne ikke kopieres. Kopiér adressen fra browserens adresselinje.' : ''}
+        {retFejl ? (
+          <span style={{ color: T.danger, fontSize: 13.5 }}>
+            <span>Kunne ikke hentes.</span>{' '}
+            <button type="button" onClick={() => retIgen(v.valgtUdgave)} style={{ ...tekstKnap, fontSize: 13.5, ...(smal ? { minHeight: 44 } : null) }}>Prøv igen</button>
+          </span>
+        ) : kopieret === 'kopieret' ? 'Linket er kopieret.' : kopieret === 'fejl' ? 'Linket kunne ikke kopieres. Kopiér adressen fra browserens adresselinje.' : ''}
       </p>
     </div>
   );
