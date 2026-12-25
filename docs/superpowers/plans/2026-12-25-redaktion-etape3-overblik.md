@@ -46,10 +46,10 @@ I en cloudsession bruges den gren, sessionen har fået, i stedet for navnene ove
 5. **To redaktørers handlinger ligger flettet.** Hver handling er én række på præcis én side (Task 5, `flettede_handlinger`).
 6. **»Fortryd« fra Overblik giver konflikt eller mister svaret.** Samme spørgsmål og svar som i postens egen historik, og rækken bliver ikke stående som gemt (Task 8, `konflikt`, `tabt_svar`).
 
-## Tal, der mangler
+## Tallene fra prod
 
-Forespørgslerne i `docs/superpowers/specs/2026-12-25-redaktion-etape3-tal.sql` er ikke kørt i prod. 3a kan bygges uden dem. **Før Task 5** skal svar 10-11 (svartid) og svar 4
-(kildepersonaer) være kendt, og **før Task 9** svar 1 (antal poster). Er der over ca. 5.000 af én slags, eller er svartiden over 700 ms, stoppes der, og planen ændres med projektejerens ja.
+Kørt 25/12; svarene står i designets afsnit 9. Antallene ændrer ikke planen. **Svartiden gør:** det første kald tog 1.473 ms mod kravet på 700 ms, de næste 164-182 ms, målt på kun 2 sæt.
+**Task 5 begynder derfor ikke, før projektejeren har besluttet kravet til det første kald.**
 
 ## Filer
 
@@ -315,8 +315,8 @@ GRANT EXECUTE ON FUNCTION public.red_sted_navneformer_alle() TO authenticated;
 ```
 
 Blokken følger etape 2's ramme (`SET LOCAL lock_timeout`, `statement_timeout`, `search_path`, nulstilling, `NOTIFY pgrst, 'reload schema'`, ingen BEGIN/COMMIT). Begge funktioner står på de tre lister over `red_*`-funktioner.
-Verify-enheden kontrollerer krop, SECURITY DEFINER, STABLE, `search_path` og EXECUTE. Der oprettes ingen tabel, kolonne eller indeks. Viser Mac-tallene, at en af køerne i Kildepersonaer
-er langt over 100, spørges projektejeren, om en optælling skal med i blokken.
+Verify-enheden kontrollerer krop, SECURITY DEFINER, STABLE, `search_path` og EXECUTE. Der oprettes ingen tabel, kolonne eller indeks. Køen i Kildepersonaer er under 100, så
+der kommer ingen optælling med i blokken.
 
 - [ ] **Step 1: Skriv testen** i `tests/sql/test-redaktion-seneste.sql` efter mønsteret i `test-tillid-historik.sql`, med opdigtede sæt i egen transaktion: `gaest_afvist` og `medlem_afvist` (42501); `graenser` (0, 51 og NULL giver 22023); `uden_nummer_ikke_med`; `fortrydelse_ikke_egen_raekke`; `flettede_handlinger` (A, B, A, B giver to rækker, hver på én side, med rigtigt `antal`); `alle_sider_uden_overlap`; `udfoldning_viser_alle`, også en anden redaktørs; `delvist_fortrudt`; `familie_og_kilde_i_andre_poster`; `slettet_post_findes_falsk`; `hoejst_ti_andre_poster`; `summary_ikke_i_svaret`; `ingen_saet` giver tom liste og `naeste_foer_id` null; `tekstfortrydelse_er_egen_raekke`; `andre_poster_kun_for_vist_saet`. For navneformerne: `navneformer_gaest_og_medlem_afvist`; `navneformer_pr_sted`; `ingen_navneformer` giver `{}`.
 - [ ] **Step 2:** Expected: FAIL (funktionerne findes ikke). **Step 3:** Læg funktionerne i `schema.sql` og blokken, og opdatér listerne, verify og CI-trinnet.
@@ -394,9 +394,9 @@ export async function hentSenesteAendringer(o?: { foerId?: number | null; noegle
 - Posten nævnes altid, også når der kun er én. Andre poster skrives »En familie«, »En kilde«, »Et våben«, »En linje« og »En slægt«, med link, når posten findes. Er der ingen post, står kun, hvad der skete.
 - `antal` over 1: »12 ændringer i samme handling« og »3 af 12 fortrudt«, uden »Fortryd«. Udfoldning henter med `noegle`, 20 ad gangen med »Vis flere«, og hver ændring har sin egen »Fortryd«.
 - »Vis ældre« lægger til og fjerner gengangere på `noegle`. Efter en fortrydelse, også en uafklaret, hentes de viste rækker igen.
-- Mangler funktionen i databasen, viser delen »Kunne ikke hentes«, og resten af Overblik virker. Under listen står, at ændringer fra appen kommer med, når den nye app er installeret.
+- Mangler funktionen i databasen, viser delen »Kunne ikke hentes«, og resten af Overblik virker. Listen er næsten tom ved starten. Under den står, at kun ændringer gemt med en knap siden 25/12 er med, og at ændringer fra appen kommer med, når den nye app er installeret.
 
-- [ ] **Step 1: Skriv testene:** `posten_naevnes_altid`; `familie_med_link`; `slettet_post_uden_link`; `flere_aendringer_foldes_ud`; `ingen_fortryd_paa_samlet_raekke`; `delvist_fortrudt`; `vis_aeldre_uden_gengangere`; `fortryd_gemt`; `konflikt`; `allerede_fortrudt`; `tabt_svar`; `oevetilstand_intet_kald`; `ugemt_spoerger_ved_link`; `manglende_funktion`; `teknisk_navn_vises_ikke`.
+- [ ] **Step 1: Skriv testene:** `posten_naevnes_altid`; `familie_med_link`; `slettet_post_uden_link`; `flere_aendringer_foldes_ud`; `ingen_fortryd_paa_samlet_raekke`; `delvist_fortrudt`; `vis_aeldre_uden_gengangere`; `fortryd_gemt`; `konflikt`; `allerede_fortrudt`; `tabt_svar`; `oevetilstand_intet_kald`; `ugemt_spoerger_ved_link`; `manglende_funktion`; `tom_liste_forklares`; `teknisk_navn_vises_ikke`.
 - [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** `npm run test -w web` og `npm run test -w @daa/core -- paritet`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(redaktion): se og fortryd de seneste ændringer (#552)`.
 

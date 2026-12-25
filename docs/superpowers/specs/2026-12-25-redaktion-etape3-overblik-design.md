@@ -255,6 +255,22 @@ psql -X -d <base> -f docs/superpowers/specs/2026-12-25-redaktion-etape3-tal.sql
 | 9 | Hvor mange ændringer har et nummer, pr. slags? Hvor mange kan én handling have? | Bekræfter reglen og sammenlægningen i afsnit 6 |
 | 10-11 | Hvor hurtig er »Seneste ændringer«? | Kravet på 700 ms |
 
+**Svar fra prod 25/12** (kørt af projektejeren fra Mac'en):
+
+| Nr. | Svar | Følge |
+|---|---|---|
+| 1 | 2.362 personer, 924 steder, 863 familier, 450 godser, 323 organisationer, 5 kilder, 3 våben | Alt er under 5.000, så søgningen kan ske i browseren |
+| 2 | 140 ikke publicerede, hovedsagelig en skjult import | Mærket er kun oplysning. Importen må ikke rettes endnu, så Overblik tæller den ikke som en opgave |
+| 3 | 80 personer med flere forældrepar, alle afklaret | Linjen viser »Ingen lige nu« |
+| 4 | 45 forslag og 4 uafklarede | Ingen optælling i 3b |
+| 5 | 208 af 217 billeder: 205 er offentliggjort med ukendte rettigheder, 3 er ikke offentliggjort | Linjen er reelt arbejde; bevidst skjulte billeder fylder næsten intet |
+| 6 | 1 | En opgave, ikke støj |
+| 7, 8 | Ingen organisationer med samme navn, ingen ventende filer, ingen forslag | Linjen om filer er skjult |
+| 9 | 2 handlinger med nummer, hver med ét sæt | »Seneste ændringer« er næsten tom ved starten og siger hvorfor |
+| 10-11 | 1.473 ms første gang, derefter 182 og 164 ms, målt på kun 2 sæt | **Første kald er over kravet på 700 ms.** Målingen siger intet om en fuld side |
+
+Lokalt koster en side med 20 ændringer 68 ms og en med 2 ændringer 43 ms, så det meste af tiden er fast. Det langsomme første kald i prod kunne ikke gentages lokalt (106 ms efter genstart af serveren).
+
 Uenige datoer kan ikke tælles i SQL, fordi reglen ligger i `@daa/core`. Skønnet fra 22/12 er 22 fødsler og 26 dødsfald; tællingen hører til etape 6.
 
 ## 10. Spørgsmål til projektejeren
