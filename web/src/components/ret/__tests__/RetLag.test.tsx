@@ -21,6 +21,7 @@ vi.mock('../../../data/vielser', () => ({
 const { PersonSide } = await import('../../PersonSide');
 const { PersonFakta } = await import('../../PersonFakta');
 const { sideHandling } = await import('../useRetTil');
+const { SlaegterProvider } = await import('../../../data/useSlaegter');
 const { FELT_FAKTATYPE } = await import('../../../data/redaktionWrite');
 
 const D18: Udgave = { sourceId: '8', label: 'DAA 2018-20', aar: 2018 };
@@ -400,6 +401,18 @@ describe('hvor kommer det fra?', () => {
     expect(screen.getByText('Komtesse Eksempel, gift grevinde Prøve')).toBeTruthy();
     expect((await aabn('Statuslinje')).getByText('Sat sammen af titel, navn og ægteskab.')).toBeTruthy();
   });
+  it.each([[true, 'navn'], [false, 'linje']])('anden slægt, linjen er kun slægten selv: %s → forklaringen siger »%s«', async (kunSlaegten, ord) => {
+    const model = bygModel() as unknown as { byId: Record<string, { koen?: string; title: string }>; [k: string]: unknown };
+    Object.assign(model.byId[P], { koen: 'kvinde', title: '' });
+    Object.assign(model.byId['900003'], { koen: 'mand', title: 'greve' });
+    const linje = 'slaegt:900002:lineage:900005';
+    model.lineage = { byPerson: { '900003': [linje] }, list: [{ linje, count: 1, headId: '900003', navn: 'Prøveslægt', kunSlaegten }], navn: { [linje]: 'Prøveslægt' } };
+    model.slaegtsnavne = { '900002': 'Prøveslægt' };
+    model.skilsmisser = {};
+    await vis({ model: model as unknown as Model, detail: detalje(ROWS.filter((x) => x.faktatype !== 'titel')) }); await taend();
+    expect(screen.getByText('Gift grevinde Prøveslægt')).toBeTruthy();
+    expect((await aabn('Statuslinje')).getByText(`Sat sammen af ${ord} og ægteskab.`)).toBeTruthy();
+  });
   // Slutreview F1: årene og titlen ved navnet følger ikke udgavevælgeren, så linkene må heller ikke.
   const samlet = (years?: string) => Object.assign(bygModel(years), { canonicalIdById: { [GL]: P } }) as Model;
   const links = async (navn: string) => (await aabn(navn)).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')]);
@@ -492,6 +505,22 @@ describe('hvor kommer det fra?', () => {
       expect(boks.getByText(tekst)).toBeTruthy();
       expect(boks.queryByText(/Årene/)).toBeNull();
     });
+});
+
+// Flere slægter (#916): mærket på en slægt, der ikke er udgivet, og »Ret« står på samme side.
+describe('flere slægter', () => {
+  it('en person fra to slægter, hvoraf den ene ikke er udgivet: mærke, begge slægter og »Ret« på linjerne', async () => {
+    const model = bygModel() as unknown as { lineage: object };
+    model.lineage = { byPerson: { [P]: ['slaegt:900001:lineage:900005', 'slaegt:900002:lineage:900006'] }, list: [], navn: {} };
+    const slaegter = [{ id: '900001', slug: 'reventlow', navn: 'Reventlow' }, { id: '900002', slug: 'proeve', navn: 'Prøveslægt', ikkeUdgivet: true }];
+    render(<SlaegterProvider value={{ slaegter, klar: true, fejl: false, proevIgen: () => {} }}>{side({ model: model as unknown as Model })}</SlaegterProvider>);
+    await ro(); await taend();
+    expect(screen.getByText('Prøveslægt: ikke udgivet')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Til slægten Prøveslægt' })).toBeTruthy();
+    expect(retLinks().length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'DAA 1939' }));
+    await waitFor(() => expect(retLinks().some((l) => l.getAttribute('href')!.includes('udgave=7'))).toBe(true));
+  });
 });
 
 describe('udgave_fra_adressen', () => {

@@ -2,7 +2,7 @@
 // Valget af, hvilken post eller familie en knap fører til, bor her, så gæster ikke henter det.
 import { useId, useState, type CSSProperties } from 'react';
 import {
-  byggStatuslinje, faktaTypeNavn, leveaarForGruppe, samlingsRaekkefoelge, udgaveForKilder, vaelgTitelKilde, type FamilieModel, type ParKilder, type PublicPersonFactRow,
+  byggStatuslinje, erKunSlaegten, faktaTypeNavn, leveaarForGruppe, samlingsRaekkefoelge, udgaveForKilder, vaelgTitelKilde, type FamilieModel, type ParKilder, type PublicPersonFactRow,
   type Udgave, type UdgaveChip, type UdgaveFaktaLinje,
 } from '@daa/core';
 import { Link } from '../../Link';
@@ -91,9 +91,12 @@ function statusforklaring(p: Extract<RetPlads, { slags: 'statuslinje' }>, id: st
   const egen = !!uden && !/^Gift /.test(uden);
   const titel = egen || (harHof && !embeder.length);
   const andet = (over: Partial<FamilieModel>) => med(p.hofKilder, { ...p.model, ...over }) !== p.linje;
+  // En linje, der kun er slægten selv, vises ikke på siden: dér er det navnet, delen kommer fra.
+  const linjer = [id, ...(p.model.indexes.spousesBy[id] ?? []).flatMap((s) => s.id ?? [])].flatMap((x) => p.model.lineage?.byPerson[x] ?? []);
+  const linjeOrd = linjer.length && linjer.every((k) => erKunSlaegten(p.model.lineage, k)) ? 'navn' : 'linje';
   const dele = [
     titel && 'titel', embeder.length > 0 && 'embede',
-    andet({ lineage: undefined }) ? 'linje' : andet({ slaegtsnavn: undefined, foedenavne: undefined }) && 'navn',
+    andet({ lineage: undefined }) ? linjeOrd : andet({ slaegtsnavn: undefined, slaegtsnavne: undefined, foedenavne: undefined }) && 'navn',
     /(^|, )gift /i.test(p.linje) && 'ægteskab',
   ].filter((x): x is string => !!x);
   // Titlen ved navnet tages fra én række; en hoftitel kan stå på en anden.
