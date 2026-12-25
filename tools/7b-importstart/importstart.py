@@ -36,7 +36,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import termios
 import time
+import traceback
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -86,6 +89,7 @@ OVERGANGE = {"udgiv": (("skrevet", "skjult igen"), "publiceret", "import_activat
 TILBAGE = ("skjul", "fortryd")
 #: Fortrydelsen er ét stort kald (18-70 sekunder på kopien). Prods grænse på 2 minutter må ikke spærre den, når serveren har travlt. Også i fortryd_preview.sql.
 TIDSGRAENSE_MIN = "15"
+SVARTID_SEK = 120   #: et ja, der kommer senere, udløser en ny kontrol før skrivningen
 KODER = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 
 
@@ -169,9 +173,10 @@ def spoerg_ja(spoergsmaal: str) -> None:
     tjek_terminal()
     try:
         with open("/dev/tty", "r+b", buffering=0) as tty:
+            termios.tcflush(tty, termios.TCIFLUSH)   # det, der er tastet før spørgsmålet, er ikke et svar på det
             tty.write(f"{spoergsmaal}\nSkriv ja for at fortsætte: ".encode())
             svar = tty.readline().decode("utf-8", "replace").strip()
-    except OSError:
+    except (OSError, termios.error):
         raise Stop("IMPSTART_INGEN_TERMINAL", "der er ingen terminal at spørge i; intet er ændret") from None
     krav(svar == "ja", "IMPSTART_NEJ", "der blev ikke svaret ja; intet er ændret i dette trin")
 
@@ -199,12 +204,29 @@ class Importstart:
     def __init__(self, maal: str, forventet: "dict | None", privat: Path, maaling: "Path | None" = None):
         self.prod, self.base = maal == "prod", None if maal == "prod" else maal.split(":", 1)[1]
         self.f, self.maaling = forventet, maaling
-        self.rod = privat / ("prod" if self.prod else f"lokal-{self.base}")
-        self.kilder, self.log, self.k1, self.k2 = self.rod / "kilder", self.rod / "log", self.rod / "fase1", self.rod / "fase2"
+        self.brug_rod(privat / ("prod" if self.prod else f"lokal-{self.base}"))
         self.lokalflag = [] if self.prod else ["--lokal-kopi"]
         self.env: dict = {}
         self.maal: dict = {}
+        self.ja: "tuple | None" = None   # et ja, der venter på en ny kontrol (skriv_trin)
         self.maalt: dict = {}
+
+    def brug_rod(self, rod: Path) -> None:
+        self.rod, self.kilder, self.log, self.k1, self.k2 = rod, rod / "kilder", rod / "log", rod / "fase1", rod / "fase2"
+
+    def aabn_rod(self, tilbage: bool) -> Any:
+        """Låsefilen i den private mappe. Kan mappen ikke skrives, kører vejen tilbage videre i en ny midlertidig mappe; alt andet stopper."""
+        for sidste in (False, True):
+            try:
+                self.log.mkdir(parents=True, exist_ok=True, mode=0o700)
+                for m in (self.rod, self.log):
+                    with tempfile.TemporaryFile(dir=m) as f:
+                        f.write(b"x")
+                return open(self.rod / "laas", "w")
+            except OSError as fejl:
+                krav(tilbage and not sidste, "IMPSTART_PRIVAT_MAPPE", f"den private mappe kan ikke skrives ({type(fejl).__name__}); intet er ændret")
+                self.brug_rod(Path(tempfile.mkdtemp(prefix="7b-importstart-")))
+                self.advar(f"den private mappe kan ikke skrives; der fortsættes, og logge og filer ligger i {self.rod}")
 
     # --- underprocesser -------------------------------------------------------------------------------------------------
     def koer(self, navn: str, argv: list, *, ok: tuple = (0,), env: "dict | None" = None) -> subprocess.CompletedProcess:
@@ -276,7 +298,7 @@ class Importstart:
     def tjek_antal(self, trin: str) -> dict:
         """Importens egen skriveliste, som den skal se ud lige før `trin` (eller efter det sidste: `skrevet`)."""
         t = self.tilstand()
-        for felt in ("importens_levende", "importens_synlige", "importens_fremmede_medlemskaber"):
+        for felt in ("importens_levende", "importens_synlige", "importens_udgivne_biografier", "importens_aktive_slaegter", "importens_fremmede_medlemskaber"):
             krav(t[felt] == 0, "IMPSTART_IMPORTEN_BRYDER_REGEL", f"{felt} er {t[felt]}, skal være 0. Kør intet mere; se {RUNBOOK}")
         krav(t["aabne_batches"] == 0, "IMPSTART_AABEN_SKRIVNING", "et skrivetrin er ikke afsluttet")
         if self.maaling:
@@ -299,18 +321,29 @@ class Importstart:
             krav(antal == ventet, "IMPSTART_ANTAL_AFVIGER", f"{trin} vil skrive {antal}; kopiprøven skrev {ventet}. Trinnet er ikke kørt")
         return ", ".join(f"{k} {v}" for k, v in antal.items())
 
-    def autoriser(self, trin: str, manifest: Path, preview: str) -> dict:
-        """Kontrollér antal, spørg operatøren, og udsted først derefter autorisationen (den lever i 10 minutter)."""
-        self.tjek_antal(trin)
+    def skriv_trin(self, trin: str, manifest: Path, preview: str) -> bool:
+        """Kontrollér antal, spørg operatøren, udsted autorisationen, og brug den med det samme: den lever kun i 10 minutter, og en gentaget kæde
+        imellem tog op til 6 af dem. Kom svaret sent, er kædens kontroller blevet gamle: False betyder kør dem igen; derefter skrives der uden
+        et nyt spørgsmål, hvis manifest og prøve er de samme."""
+        t, noegle, t0 = self.tjek_antal(trin), (trin, sha(manifest), preview), time.monotonic()
         hvad = self.tjek_operationer(trin, manifest)
-        print(f"NÆSTE {trin}: {hvad}; manifest {sha(manifest)[:12]}")
-        if self.prod:
-            spoerg_ja(f"PROD: skriv {trin} ({hvad})?")
-        return self.udsted(trin, manifest, preview)
+        if self.ja != noegle:
+            print(f"NÆSTE {trin}: {hvad}; manifest {noegle[1][:12]}")
+            if self.prod:
+                spoerg_ja(f"PROD: skriv {trin} ({hvad})?")
+            if time.monotonic() - t0 > SVARTID_SEK:
+                self.ja = noegle
+                print(f"BEMÆRK svaret er noteret; {trin} kontrolleres igen, før der skrives, for der er gået mere end {SVARTID_SEK // 60} minutter")
+                return False
+        self.ja = None
+        krav(self.tilstand()["import"] == t["import"], "IMPSTART_STATUS", "importens status er ændret, mens der blev spurgt; intet er skrevet i dette kædetrin")
+        r = self.r(f"{trin}-skriv", *self.apply_arg(manifest, preview), "--apply", "--authorization", json.dumps(self.udsted(trin, manifest, preview)))
+        krav(any(f'"{s}"' in r.stdout for s in ric.OK_STATUS), "IMPSTART_DELTRIN", f"{trin} blev ikke afsluttet")
+        return True
 
     def apply_arg(self, manifest: Path, preview: str, tilbage: bool = False) -> list:
         return [S / "apply_reimport.R", "--manifest", manifest, "--manifest-sha256", sha(manifest), "--preview-sha256", preview, *self.lokalflag,
-                "--forventet-maal", json.dumps({k: self.maal[k] for k in sorted(ric.MAAL_FELTER)}, separators=(",", ":")),
+                "--forventet-maal", self.maal_json(),
                 *(("--tidsgraense-min", TIDSGRAENSE_MIN) if tilbage else ())]
 
     def udsted(self, trin: str, manifest: Path, preview: str) -> dict:
@@ -354,6 +387,37 @@ class Importstart:
         ens = all(tal.get(k) == str(t["basen"][k]) for k in ("change_set", "change_event"))
         return "" if ens else "der er gemt noget siden sidste backup; tag en ny (runbookens trin 3)"
 
+    def checkout(self) -> str:
+        """Arbejdsmappen skal være HEAD, bortset fra netop de to vagter sat til True (§8.7): den ændring er lokal og committes aldrig. Nye filer,
+        importen bruger, fanges af kodesummen."""
+        kaede = (S / "run_import_chain.py").relative_to(REPO).as_posix()
+        try:
+            aendret = [linje[3:] for linje in self.koer("git-status", ["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=no"]).stdout.splitlines()]
+            head = self.koer("git-head", ["git", "show", f"HEAD:{kaede}"]).stdout
+        except Stop:
+            return "arbejdsmappen er ikke et git-checkout"
+        if andre := [f for f in aendret if f != kaede]:
+            return f"{len(andre)} filer er ændret i arbejdsmappen; den skal være ren"
+        aaben = re.sub(rf"(?m)^({'|'.join(VAGTER)}) = False$", r"\1 = True", head)
+        nu = (REPO / kaede).read_text(encoding="utf-8")
+        return "" if nu in (head, aaben) else "run_import_chain.py er ændret i andet end de to vagter, eller kun den ene er sat til True"
+
+    def r_forbindelse(self) -> str:
+        """Skrivningerne går gennem R, ikke psql: prøv runnerens egen forbindelse med en ren læsning, før noget er skrevet. Også at den lange
+        tidsgrænse til skjul og fortryd slår igennem dér."""
+        try:
+            r = self.r("proev-forbindelse", S / "apply_reimport.R", "--proev-forbindelse", *self.lokalflag, "--forventet-maal", self.maal_json(), "--tidsgraense-min", TIDSGRAENSE_MIN)
+            svar = json.loads(r.stdout)
+        except (Stop, ValueError) as fejl:
+            print(f"STOP R-forbindelsen virker ikke: {fejl if isinstance(fejl, Stop) else 'uventet svar'}", file=sys.stderr)
+            return "R-forbindelsen"
+        ok = svar == {"status": "forbindelse_ok", "tidsgraense": f"{TIDSGRAENSE_MIN}min", "maa_skrive": True}
+        print(f"{'OK' if ok else 'STOP'} R-forbindelsen: tidsgrænse {svar.get('tidsgraense')}, ret til at skrive {svar.get('maa_skrive')}")
+        return "" if ok else "R-forbindelsen"
+
+    def maal_json(self) -> str:
+        return json.dumps({k: self.maal[k] for k in sorted(ric.MAAL_FELTER)}, separators=(",", ":"))
+
     def foer(self) -> dict:
         t, fejl = self.tilstand(), []
         for ok, tekst in ((t["andre_aabne_importer"] == 0, f"{t['andre_aabne_importer']} andre åbne importer"),
@@ -366,7 +430,10 @@ class Importstart:
         print("ANTAL " + ", ".join(f"{k} {v}" for k, v in t["basen"].items()))
         b = self.backup(t)
         print("OK backup: den passer med antallet af ændringssæt" if not b else f"{'STOP' if self.prod else 'BEMÆRK'} backup: {b}")
-        fejl += [b] if b and self.prod else []
+        c = self.checkout()
+        print("OK checkout: arbejdsmappen er det commit, du står på, bortset fra højst de to vagter" if not c else f"{'STOP' if self.prod else 'BEMÆRK'} checkout: {c}")
+        fejl += [x for x in (b, c) if x and self.prod]
+        fejl += [x for x in (self.r_forbindelse(),) if x]
         print("VAGTER " + ", ".join(f"{v}={getattr(ric, v)}" for v in VAGTER) + ("" if self.prod else " (lokal kopi: --lokal-kopi åbner dem)"))
         krav(not fejl, "IMPSTART_FOER", f"{len(fejl)} ting er ikke på plads; intet er ændret")
         print("OK før-kontrol: kode, kilder, svar, cache, importer og rettigheder")
@@ -436,8 +503,8 @@ class Importstart:
         return laes(kvit)
 
     def l1a(self, mappe: Path, gruppe: str, slut: tuple, *arg: Any) -> dict:
-        """L1a-kæden, til den når en af slut-tilstandene. Autorisationerne ligger i kædefilens kopi."""
-        kaede, fornyet = mappe / "kaede-koersel.json", 0
+        """L1a-kæden, til den når en af slut-tilstandene. Kæden prøver hvert trin og venter; skriv_trin skriver det."""
+        kaede = mappe / "kaede-koersel.json"
         if not kaede.exists():
             skriv(kaede, (mappe / "kaede.json").read_bytes())
         while True:
@@ -445,17 +512,10 @@ class Importstart:
             ved = res.get("stoppet_ved")
             if res["status"] in slut:
                 return res
-            k = laes(kaede)
-            step = next((s for s in k["steps"] if s["navn"] == ved), None)
-            if step and res["status"] == "stoppet" and "AUTHORIZATION" in str(res.get("fejl")) and fornyet < 2:
-                fornyet += 1
-                step.pop("authorization", None)
-                print(f"BEMÆRK autorisationen til {ved} er udløbet eller brugt; der spørges igen")
-            else:
-                krav(res["status"] == "venter_paa_autorisation" and step, "IMPSTART_KAEDEN_STOPPET", self.kaedefejl(res))
-                krav(ved in GRUPPER[gruppe], "IMPSTART_RAEKKEFOELGE", f"kæden venter ved {ved}, som ikke hører til {gruppe}")
-                step["authorization"] = self.autoriser(ved, mappe / step["manifest"], step["preview_sha256"])
-            skriv(kaede, json.dumps(k, ensure_ascii=False, indent=2) + "\n")
+            step = next((s for s in laes(kaede)["steps"] if s["navn"] == ved), None)
+            krav(res["status"] == "venter_paa_autorisation" and step, "IMPSTART_KAEDEN_STOPPET", self.kaedefejl(res))
+            krav(ved in GRUPPER[gruppe], "IMPSTART_RAEKKEFOELGE", f"kæden venter ved {ved}, som ikke hører til {gruppe}")
+            self.skriv_trin(ved, mappe / step["manifest"], step["preview_sha256"])
 
     def kaede(self, navn: str, kaede: Path, *arg: Any) -> dict:
         self.analyser()
@@ -533,14 +593,13 @@ class Importstart:
         self.anvend(f"s3-{art}", m, (self.rod / f"s3-preview-{art}.txt").read_text().strip())
 
     def anvend(self, trin: str, manifest: Path, preview: str) -> None:
-        """Ét manifest uden for kæden: prøve, ja, autorisation, skrivning. Et manifest, der allerede er skrevet, røres ikke."""
-        basis = self.apply_arg(manifest, preview)
-        if '"already_applied"' in self.r(f"{trin}-proeve", *basis, "--dry-run").stdout:
-            print(f"OK {trin}: er allerede skrevet")
-            return
-        auth = self.autoriser(trin, manifest, preview)
-        r = self.r(f"{trin}-skriv", *basis, "--apply", "--authorization", json.dumps(auth))
-        krav('"finalized"' in r.stdout, "IMPSTART_DELTRIN", f"{trin} blev ikke afsluttet")
+        """Ét manifest uden for kæden: prøve, ja, skrivning. Et manifest, der allerede er skrevet, røres ikke."""
+        while True:
+            if '"already_applied"' in self.r(f"{trin}-proeve", *self.apply_arg(manifest, preview), "--dry-run").stdout:
+                print(f"OK {trin}: er allerede skrevet")
+                return
+            if self.skriv_trin(trin, manifest, preview):
+                return
 
     def s3_arg(self) -> list:
         return [x for a in ARTER for x in ("--s3-manifest", self.rod / f"s3-manifest-{a}.json")] + ["--s3-pakke-sha256", laes(self.rod / "s3-frosset.json")["package_sha256"]]
@@ -594,13 +653,12 @@ class Importstart:
         alle = [t for g in GRUPPER.values() for t in g]
         senere = set(alle[max((alle.index(t) for t in GRUPPER[gruppe]), default=alle.index("godkendelse") - 1) + 1:])
         f1, f2 = self.fsha()
-        auth, fornyet = self.k2 / ric.RYGRAD_AUTORISATIONER, 0
         while True:
             inp, rel = self.rod / "godkendelse-input.json", self.rod / "relationspersona.json"
             res = self.kaede("l1b", self.k2 / "kaede-koersel.json", "--fase1-sha256", f1, "--fase2-sha256", f2, *self.s3_arg(), "--rygrad", "--afgoerelser", self.pakke,
                              "--afgoerelser-sha256", sha(self.pakke), "--godkendelse-input", inp, "--godkendelse-input-sha256", sha(inp),
                              *(["--relationspersona-manifest", rel, "--relationspersona-manifest-sha256", sha(rel)] if rel.exists() else []))
-            ved, st, fejl = res.get("stoppet_ved"), res["status"], str(res.get("fejl") or "")
+            ved, st = res.get("stoppet_ved"), res["status"]
             if st == "faerdig":
                 krav(gruppe == "familier", "IMPSTART_RAEKKEFOELGE", "importen er allerede skrevet")
                 return
@@ -610,18 +668,11 @@ class Importstart:
                 krav(ved in GRUPPER[gruppe], "IMPSTART_RAEKKEFOELGE", f"kæden venter ved {ved}, som ikke hører til {gruppe}")
                 nr = sorted(self.k2.glob("rygrad/k[0-9]*"))[-1]
                 m = next(nr.glob(f"[0-9][0-9]-{ved}.json"))
-                a = laes(auth) if auth.exists() else {}
-                a[ved] = {"manifest_sha256": sha(m), "authorization": self.autoriser(ved, m, laes(m)["provenance"]["database_preview_sha256"])}
-                skriv_json(auth, a)
+                krav(sha(m) == res["trin"][-1]["manifest_sha256"], "IMPSTART_KAEDEN_STOPPET", f"{ved}: manifestet er ikke det, kæden lige har prøvet")
+                self.skriv_trin(ved, m, laes(m)["provenance"]["database_preview_sha256"])
             elif st.startswith("venter_paa_") and res.get("aabne_kort"):
                 krav(self.indlaes_svar(), "IMPSTART_KORT_AABNE", f"{len(res['aabne_kort'])} kort ved {ved} har ikke et gyldigt svar i denne base. Personer er ikke gættet; "
                      f"projektejeren skal svare i det nye ark (seneste ark-mappe i den private mappe), og kopiprøven gentages; se {RUNBOOK}")
-            elif st == "stoppet" and "AUTHORIZATION" in fejl and fornyet < 2 and auth.exists():
-                fornyet += 1
-                a = laes(auth)
-                a.pop(ved, None)
-                skriv_json(auth, a)
-                print(f"BEMÆRK autorisationen til {ved} er udløbet eller brugt; der spørges igen")
             elif ved == "relationspersona" and not rel.exists():
                 self.relationspersona()
             else:
@@ -662,8 +713,13 @@ class Importstart:
 
     def fortryd(self) -> None:
         t = self.tilstand()
-        st = t["import"] and t["import"]["status"]
-        krav(st in ("delvist skrevet", "skrevet", "skjult igen"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; en publiceret import skal først skjules, og en fortrudt kan ikke fortrydes igen")
+        st, intet = t["import"] and t["import"]["status"], {"personer": 0, "biografier": 0, "slægter": 0}
+        if st == "fortrudt":   # fx en forbindelse, der røg, efter at databasen havde skrevet
+            self.efterkontrol("fortryd", t, intet)
+            print("OK fortryd: er allerede sket; importen er fortrudt, og der er ikke skrevet noget igen")
+            return
+        krav(st in ("delvist skrevet", "skrevet", "skjult igen"), "IMPSTART_FORTRYD_STATUS", f"importen har status {st}; "
+             + ("den er oprettet, men har ikke skrevet noget, så der er intet at fortryde" if st == "forberedt" else "en publiceret import skal først skjules") + ". Intet er ændret")
         self.analyser(tilbage=True)
         p = self.preview()
         krav(p["afvigelser"] == 0, "IMPSTART_FORTRYD_AFVIGELSE", f"{p['afvigelser']} rækker er ændret eller brugt af andre siden importen ({p['grunde']}); intet er fortrudt")
@@ -673,6 +729,7 @@ class Importstart:
         self.r("fortryd", *self.apply_arg(fil, p["preview_sha256"], tilbage=True), "--apply", "--authorization", json.dumps(self.udsted("fortryd", fil, p["preview_sha256"])))
         t = self.tilstand()
         krav(t["import"]["status"] == "fortrudt", "IMPSTART_FORTRYD_STATUS", "importen er ikke fortrudt")
+        self.efterkontrol("fortryd", t, intet)
         print("OK fortryd: importen er fortrudt. Det, der bliver tilbage, står i runbookens §8.7")
         self.vis_basen(t)
 
@@ -702,9 +759,13 @@ class Importstart:
         foer, efter, klasse = OVERGANGE[navn]
         udgiv, t = navn == "udgiv", self.tilstand()
         st = t["import"] and t["import"]["status"]
-        krav(st in foer, "IMPSTART_STATUS", f"importen har status {st}; {navn} kræver {' eller '.join(foer)}. Intet er ændret")
+        krav(st in (*foer, efter), "IMPSTART_STATUS", f"importen har status {st}; {navn} kræver {' eller '.join(foer)}. Intet er ændret")
         n = {"personer": t["skriv"].get("INSERT person", 0), "biografier": t["skriv"].get("INSERT narrative", 0), "slægter": t["skriv"].get("INSERT slaegt", 0)}
         intet = dict.fromkeys(n, 0)
+        if st == efter:   # fx en forbindelse, der røg, efter at databasen havde skrevet: kontrollér, og skriv ikke igen
+            self.efterkontrol(navn, t, n if udgiv else intet)
+            print(f"OK {navn}: er allerede sket; importens status er {st}, og der er ikke skrevet noget igen")
+            return
         if udgiv:
             krav(self.faerdige() == list(GRUPPER), "IMPSTART_RAEKKEFOELGE", "importens trin er ikke alle færdige; intet er udgivet")
             if st == "skrevet":
@@ -731,11 +792,15 @@ class Importstart:
         self.r(f"{navn}-skriv", *self.apply_arg(fil, preview, tilbage=not udgiv), "--apply", "--authorization", json.dumps(self.udsted(navn, fil, preview)))
         t = self.tilstand()
         krav(t["import"]["status"] == efter, "IMPSTART_STATUS", f"importen har status {t['import']['status']}, ventede {efter}")
-        for kode, tekst in self.afvigelser(t, n if udgiv else intet):
-            krav(not udgiv and kode != "IMPSTART_SYNLIGHED", kode, f"{tekst}. {'Kør skjul' if udgiv else 'Noget er stadig synligt'}; se {RUNBOOK}")
-            self.advar(f"{kode}: {tekst}. Importen er skjult")
+        self.efterkontrol(navn, t, n if udgiv else intet)
         print(f"OK {navn}: importens status er {efter}; {hvad}")
         self.vis_basen(t)
+
+    def efterkontrol(self, navn: str, t: dict, ventet: dict) -> None:
+        """Hvad kan læserne se nu? Efter udgiv standser enhver afvigelse; efter skjul og fortryd kun, at noget stadig er synligt."""
+        for kode, tekst in self.afvigelser(t, ventet):
+            krav(navn != "udgiv" and kode != "IMPSTART_SYNLIGHED", kode, f"{tekst}. {'Kør skjul' if navn == 'udgiv' else 'Noget er stadig synligt'}; se {RUNBOOK}")
+            self.advar(f"{kode}: {tekst}. Importen er {t['import']['status']}")
 
     def roerte_biografier(self) -> None:
         """Serveren skjuler ikke, når en af importens biografier er udgivet på ny, eller personen er ændret (fx til levende). Personerne skrives i den private mappe."""
@@ -814,8 +879,7 @@ def main(argv: "list[str] | None" = None) -> int:
             i.tjek_vagter()
         if a.skriv_maaling and a.skriv_maaling.exists():
             i.maalt = laes(a.skriv_maaling)["trin"]
-        i.log.mkdir(parents=True, exist_ok=True, mode=0o700)
-        laas = open(i.rod / "laas", "w")
+        laas = i.aabn_rod(a.trin in TILBAGE)
         try:
             fcntl.flock(laas, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -838,6 +902,10 @@ def main(argv: "list[str] | None" = None) -> int:
         return 1
     except KeyboardInterrupt:
         print("STOP IMPSTART_AFBRUDT: kør --status og derefter samme trin igen; det, der er skrevet, skrives ikke to gange", file=sys.stderr)
+        return 1
+    except Exception as fejl:   # kun fejlens art og stedet i koden: beskeden kan rumme data
+        sted = next((f"{Path(r.filename).name}:{r.lineno}" for r in reversed(traceback.extract_tb(fejl.__traceback__)) if Path(r.filename).parent in (HER, S)), "ukendt sted")
+        print(f"STOP IMPSTART_UVENTET: {type(fejl).__name__} i {sted}. Kør --status, og derefter samme trin igen; sker det igen, så stop, og vis linjen", file=sys.stderr)
         return 1
     finally:
         if a.skriv_maaling and i is not None and i.kilder.is_dir():

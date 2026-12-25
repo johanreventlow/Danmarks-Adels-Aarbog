@@ -1,11 +1,16 @@
-// Startfilen (#622 trin 4): stilark og skrifter (så de ligger som <link> i siden), personens kreds, adressens sidefiler og derefter appen.
+// Startfilen (#622 trin 4): stilark og skrifter (så de ligger som <link> i siden), personens kreds eller slægtens første kald, adressens sidefiler og derefter appen.
 // import('./app') er dens eneste import(): hentes sider.ts herfra, deler Rollup det fælles i mange små filer.
 import './fonts';
 import './base.css';
 import { sidensFiler } from './data/sidefiler';
+import { begyndSiden, spoergIndledning } from './data/tidligeKald';
 import { begynd } from './data/tidligKreds';
 
 begynd();
+spoergIndledning(window.location.pathname, window.location.search);
+// Resten først, når appens fil er hentet: på et langsomt net ville svarene ellers dele linjen med den, og siden vise sig senere. Kommer hændelsen ikke
+// (filen lå i browserens lager), begynder appen selv.
+document.querySelector('link[rel="modulepreload"][href*="/app-"]')?.addEventListener('load', begyndSiden);
 
 const data = document.querySelector<HTMLMetaElement>('meta[name="daa-sidefiler"]')?.content;
 for (const href of sidensFiler(window.location.pathname, window.location.search, data)) {

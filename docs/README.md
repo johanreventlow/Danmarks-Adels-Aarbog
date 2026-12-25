@@ -37,6 +37,7 @@ i historiske planer og afsluttede reviews.
 | [`../db-rls.sql`](../db-rls.sql) | RLS-lag (anon + almindelig authenticated fail-closed; se `database-current-state.md`). |
 | [`../db-verify.sql`](../db-verify.sql) | Adfærds-verifikation (asserts efter deploy). |
 | [`runbooks/`](runbooks/) | Prod-ceremonier (DDL/data-overførsler, rehearsal, fortrydelse). Nyeste mønster: [`2026-12-23-slaegt-samlet-622-ddl.md`](runbooks/2026-12-23-slaegt-samlet-622-ddl.md). |
+| [`runbooks/sikkerhedskopi.md`](runbooks/sikkerhedskopi.md) | Den faste, krypterede sikkerhedskopi af database og billeder: kommandoer, fejlkoder og lokal gendannelse. |
 
 ## 🔧 Data-pipelines
 
@@ -45,6 +46,7 @@ i historiske planer og afsluttede reviews.
 | [`daa-extraction-archetype.md`](daa-extraction-archetype.md) | `/daa-extract` — parser DAA-stamtavle-PDF → datamodel. |
 | [`../.claude/skills/daa-haendelser/SKILL.md`](../.claude/skills/daa-haendelser/SKILL.md) | `/daa-haendelser` — GDPR-filtreret narrativ-eksport → LLM-udtræk → H1–H8-validering → bevarelses-mergende hændelses-load. |
 | [`daa-presens-archetype.md`](daa-presens-archetype.md) | `/daa-presens` — parser præsensliste (nulevende medlemmer). |
+| [`evidensbaseret-genimport/praesenslister-forundersoegelse/`](evidensbaseret-genimport/praesenslister-forundersoegelse/README.md) | Præsenslister 1997-2014 (Reventlow): resultat, mangelliste og slægter med gammel stamtavle. [Koncept](superpowers/specs/2026-12-24-praesenslister-koncept-design.md) · [Tillæg til kendte personer](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) (udkast). |
 | [`../tools/dataaudit/README.md`](../tools/dataaudit/README.md) | Skrivebeskyttet dataaudit af hele basen; køres efter hver import. Første rapport: [`reviews/2026-12-20-dataaudit.md`](reviews/2026-12-20-dataaudit.md). |
 | [`tng-qa-koersel.md`](tng-qa-koersel.md) | TNG-QA-pipeline (`R/tng-qa/`): read-only QA af relationer/datoer mod et TNG-dump. |
 

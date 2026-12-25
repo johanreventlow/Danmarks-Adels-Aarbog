@@ -479,7 +479,7 @@ Kommandoerne til selve importen står i 8.7.
 
 1. Projektejeren skal **udtrykkeligt sige ja til netop dette**, før importen startes i prod første gang. Et ja til blokken (trin 6) er ikke et ja til importen.
 2. Kæden lader det være fra: `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET` i `run_import_chain.py` (PR #786) står på `False` og sættes først til `True` efter `OK efter`
-   (trin 7) og ja'et i punkt 1.
+   (trin 7) og ja'et i punkt 1. Det sker kun lokalt hos den, der kører importen, og committes ikke (kommandoerne står i 8.7).
    På en lokal kopi åbner kædens flag `--lokal-kopi` dem uden at røre konstanterne. Kopiens kædemappe bruges aldrig i prod: den rigtige import starter i en ny mappe, og kæden afviser den gamle med
    `KAEDE_FROSSEN_AFVIGER`.
 3. **`ANALYZE` før dækningen.** Databasen gemmer tal om, hvor store tabellerne er. Er de forkerte lige efter en stor indlæsning, kan dækningskontrollen (`red_import_daekning`,
@@ -583,7 +583,8 @@ Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
 ### 8.7 Importstart: kommandoerne i rækkefølge
 
 Hele importen køres med ét script, både på en kopi og i prod: `tools/7b-importstart/importstart.py`. Det skriver selv ingen data; det kalder kæden, holder rækkefølgen, sammenligner antal med
-kopiprøven (`forventet.json`) og spørger om et ja før hver skrivning. **Kun projektejeren kører det mod prod.** Et ja kan kun skrives i et terminalvindue; der er ingen anden vej.
+kopiprøven (`forventet.json`) og spørger om et ja før hver skrivning. **Kun projektejeren kører det mod prod.** Et ja skrives i et terminalvindue. Scriptet tager det ikke fra et rør eller en variabel,
+og det, der er tastet, før spørgsmålet står der, tæller ikke: et dobbelt tryk godkender ikke det næste. Det beskytter mod fejl, ikke mod en, der bevidst går uden om scriptet.
 Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat. Linjerne på skærmen er kun koder og antal og må gerne vises.
 
 **To dele med hver sit ja.** Projektejeren giver ja til hver del for sig:
@@ -594,15 +595,32 @@ Send aldrig filer fra `~/.private/7b-importstart/` til nogen eller ind i en chat
 **Før du begynder**
 
 1. PR'en er merget, og projektejeren har sagt udtrykkeligt ja til importstarten, del 1 (8.4, punkt 1).
-2. Koordinatoren sætter de to vagter til `True` i en særskilt ændring, som projektejeren har sagt ja til. De står i `.claude/skills/daa-extract/scripts/run_import_chain.py`, linje 1247
-   (`TILLAEG_UNDERSTOETTET`) og 1248 (`GATE_REGISTRERING_UNDERSTOETTET`). Står en af dem på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`; kun `skjul` og `fortryd` er altid åbne. Efter del 2 sættes de tilbage til `False`.
-3. Du står i et rent checkout af netop det commit, og `npm ci` er kørt. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først. Det gælder kun den kode, importen bruger; dokumentation, hjemmeside og andre bøgers værktøj må gerne være ændret.
-4. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, mens trin 3-14 kører. Mellem de to dele må der gerne arbejdes i Redaktionen, men ikke på de nye personer. Sæt strøm til computeren, og lad låget stå åbent.
+2. Du står i et rent checkout af det commit på `main`, der er godkendt, og `npm ci` er kørt.
+3. Åbn de to vagter i din egen arbejdsmappe. Ændringen er kun lokal og **må aldrig committes**; på `main` bliver begge ved `False`:
+
+   ```sh
+   sed -i '' -E 's/^(TILLAEG_UNDERSTOETTET|GATE_REGISTRERING_UNDERSTOETTET) = False$/\1 = True/' .claude/skills/daa-extract/scripts/run_import_chain.py
+   git diff -U0
+   ```
+
+   `git diff` skal vise netop to linjer med `-` og to med `+`: `TILLAEG_UNDERSTOETTET` og `GATE_REGISTRERING_UNDERSTOETTET`, fra `False` til `True`. Trin 4 kontrollerer det samme og stopper, hvis arbejdsmappen er ændret i andet. Den åbne vagt må aldrig committes, og trin 4 opdager det ikke: `git status --short` skal vise ` M` (mellemrum først) ud for filen, aldrig `M `, og `git diff origin/main` skal vise de samme to linjer og intet andet.
+   Står en af vagterne på `False`, stopper hvert skrivende trin med `IMPSTART_VAGT_LUKKET`; kun `skjul` og `fortryd` er altid åbne. Lad ændringen stå til og med trin 17, for `udgiv` kræver den også. Luk derefter vagterne igen:
+
+   ```sh
+   git restore .claude/skills/daa-extract/scripts/run_import_chain.py
+   git status --short
+   ```
+
+   Den sidste skal ikke vise noget.
+4. Er koden en anden end den, kopiprøven brugte, stopper scriptet med `IMPSTART_KODE`; så skal kopiprøven køres igen først. Det gælder kun den kode, importen bruger; dokumentation, hjemmeside og andre bøgers værktøj må gerne være ændret.
+5. Ingen andre ændrer databasen, og ingen gemmer i Redaktionen, mens trin 3-14 kører. Det er vigtigt: kontrollen af, om en person findes i forvejen, kan være op til 2 minutter gammel, når der skrives, så en person, der oprettes imens, kan blive dobbelt. Mellem de to dele må der gerne arbejdes i Redaktionen, men ikke på de nye personer. Sæt strøm til computeren, og lad låget stå åbent.
 
 **Del 1: skrevet, men skjult.** Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står der.
 
+Skriv først denne linje én gang i det vindue, du bruger; `imp` er derefter kommandoen i tabellen:
+
 ```sh
-imp() { caffeinate -i /usr/bin/python3 tools/7b-importstart/importstart.py "$@"; }      # én gang i det vindue, du bruger
+imp() { caffeinate -i /usr/bin/python3 tools/7b-importstart/importstart.py "$@"; }
 ```
 
 | Trin | Kommando | Skal slutte med | Importen har derefter |
@@ -610,7 +628,7 @@ imp() { caffeinate -i /usr/bin/python3 tools/7b-importstart/importstart.py "$@";
 | 1. Kilder, svar og cache | `klargoer`, se kommandoen under tabellen | `OK klargoer` | rører ikke databasen |
 | 2. Er blokkene uændrede? | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --efter` og `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --efter` | `OK efter` begge gange | |
 | 3. Backup | `zsh tools/7b-maaling-ddl/koer-blok.zsh prod --backup` | `OK backup` | |
-| 4. Før-kontrol, læser kun | `imp prod --foer` | `OK før-kontrol` og begge `VAGTER` `True` | |
+| 4. Før-kontrol, læser kun | `imp prod --foer` | `OK checkout`, begge `VAGTER` `True` og `OK før-kontrol` | |
 | 5. Opret importen | `imp prod opret --jeg-mener-det` | `OK opret er færdigt` | 14 profiler, 0 rækker |
 | 6. Bogens poster | `imp prod kilder --jeg-mener-det` | `OK kilder er færdigt` | 3 slægter, 104 poster, 101 personaer (8 gange ja) |
 | 7. Maskinlæsningen, fra cachen | `imp prod laesning --jeg-mener-det` | `OK laesning er færdigt` | 1.409 fortolkninger (2 gange ja) |
@@ -647,24 +665,66 @@ Er noget galt, tager `imp prod skjul --jeg-mener-det` udgivelsen tilbage, så st
 for at fortsætte. Alt andet standser uden at skrive. Efter hvert trin vises basens antal før og efter. Der sammenlignes kun det, importen selv skriver, så det gør ikke noget, at prod har fået
 flere personer siden kopien.
 
-**Tid** (øvet på en kopi med 40 ms svartid og prods grænse på 2 minutter pr. kald): del 1 tager omkring 1¼ time plus den tid, du bruger på at svare. De lange trin er `kilder`, `personer`, `aegtefaeller` og
-`familier` med 12-21 minutter hver; resten tager 2-5 minutter eller mindre. Længste enkelte lås er godt et minut, på ændringsloggen, under trin 10-12: så længe venter den, der prøver at gemme i Redaktionen.
-Gæster kan læse hele tiden. `udgiv` og `skjul` tager under et minut. `fortryd` tager 1-3 minutter. De to sidste har deres egen grænse på 15 minutter, så en travl server ikke spærrer vejen tilbage; så længe kan
-den, der gemmer i Redaktionen, i værste fald vente.
+**Tid** (øvet på kopier med prods grænse på 2 minutter pr. kald): del 1 tager omkring 25 minutter på en rolig maskine og op til godt 1½ time med 40 ms svartid og stærk belastning, plus den tid, du bruger på at svare.
+De lange trin er `kilder`, `personer`, `aegtefaeller` og `familier` med op til 16-21 minutter hver. Længste enkelte lås på ændringsloggen er 9 sekunder på en rolig maskine og op til 2½ minut i den langsomme øvelse, under trin 10-12:
+så længe venter den, der prøver at gemme i Redaktionen, og efter 2 minutter bliver det afvist. Derfor må ingen gemme der, mens del 1 kører. Gæster kan læse hele tiden. `udgiv` og `skjul` tager under et minut, og `fortryd` tager 1-3 minutter.
 
-**Stop-regler.** Gå aldrig videre efter et `STOP`, som ikke står her, og prøv ikke at rette noget i den private mappe.
+Længste enkelte databasekald pr. trin mod grænsen på 120 sekunder. På kopien kører databasen på samme maskine som scriptet, så den sidste kolonne viser især, hvad en overbelastet maskine gør:
+
+| Trin | Rolig maskine | Værste i alle øvelser (40 ms svartid eller stærkt belastet maskine) |
+|---|---|---|
+| `kilder` | 5 s | 39 s |
+| `laesning` | 2 s | 88 s |
+| `placering` | 3 s | 36 s |
+| `kandidater` | 8 s | over 120 s én gang, da maskinen var belastet 30 gange over sin kapacitet: trinnet stoppede (`KAEDE_GATE_EKSPORT_FEJL`, `57014`), intet var skrevet, og samme kommando lykkedes bagefter |
+| `personer` | 5 s | 61 s |
+| `aegtefaeller` | 22 s | 103 s |
+| `familier` | 2 s | 95 s |
+| `udgiv` | 2 s | 11 s |
+| `skjul` | 2 s | 8 s |
+| `fortryd` | 9 s | 70 s; over 120 s én gang, før den fik sin egen grænse |
+
+`skjul` og `fortryd` har deres egen grænse på 15 minutter, så en travl server ikke spærrer vejen tilbage; så længe kan den, der gemmer i Redaktionen, i værste fald vente. Prøvet med basens grænse sat ned til 5 sekunder: begge blev færdige,
+selv om deres længste kald tog 7 og 58 sekunder.
+
+Et ja bliver til en tilladelse, der gælder i 10 minutter. Den bruges med det samme: i øvelserne gik der højst 8 sekunder.
+
+**Stop-regler.** Gå aldrig videre efter et `STOP`, som ikke står her, og prøv ikke at rette noget i den private mappe. »Stop, og vis linjerne« betyder: kør intet mere, og send skærmens linjer til koordinatoren. De
+rummer kun koder og antal. `STOP` fra `koer-blok.zsh` (trin 2, 3, 14 og 15) står i [målingens runbook](2026-12-23-7b-maaling-ddl.md) og i 8.3.
 
 | Kode | Hvad er sket | Hvad gør du |
 |---|---|---|
-| `IMPSTART_AFBRUDT`, mistet forbindelse, lukket vindue, computeren sov | Kun hele kædetrin bliver skrevet; et halvt rulles tilbage af databasen | Kør `--status`, og derefter samme trin igen. Det, der er skrevet, skrives ikke to gange |
-| `BEMÆRK autorisationen … er udløbet` | Et ja gælder i 10 minutter og kun for ét kædetrin | Svar igen, når der spørges |
-| `IMPSTART_NEJ`, `IMPSTART_INGEN_TERMINAL` | Der blev ikke svaret ja ved en terminal | Intet er skrevet. Kør trinnet igen, når du vil |
-| `IMPSTART_ANTAL_AFVIGER`, `IMPSTART_IMPORTEN_BRYDER_REGEL` | Importen vil skrive eller har skrevet noget andet end i kopiprøven | Stop. Vis linjerne. Importen kan fortrydes |
-| `IMPSTART_SYNLIGHED` | Noget af importen er synligt, og noget er ikke | Stop. Kør `skjul`, og vis linjerne |
-| `IMPSTART_KORT_AABNE` | Prod har fået en person eller en oplysning, som gør et svar forældet | Stop. Projektejeren svarer på kortet, og kopiprøven gentages med det nye svar |
-| `IMPSTART_S3_INPUT`, `IMPSTART_MODELKALD` | Cachen svarer ikke til teksterne. Der er ikke sendt noget til en model | Stop, og vis linjerne |
-| `IMPSTART_KODE`, `IMPSTART_KILDER`, `IMPSTART_VAGT_LUKKET`, `IMPSTART_FORKERT_BASE`, `IMPSTART_RAEKKEFOELGE`, `IMPSTART_FOER` | Noget er ikke på plads. Intet er kørt | Følg linjen; er du i tvivl, så stop |
-| `IMPSTART_KAEDEN_STOPPET`, `IMPSTART_DELTRIN` | Kæden eller et delprogram afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`. Er koden `KAEDE_ANALYSE_FEJL` eller en tidsgrænse (`57014`), så kør samme trin én gang til: scriptet opdaterer databasens tal om tabellerne (`ANALYZE`) før hvert tungt opslag. Sker det igen, eller er koden en anden, så stop, og vis linjerne |
+| **Du kan selv komme videre** | | |
+| `IMPSTART_AFBRUDT`, mistet forbindelse, lukket vindue, computeren sov | Kun hele kædetrin bliver skrevet; et halvt rulles tilbage af databasen | Kør `--status`, og derefter samme trin igen. Det, der er skrevet, skrives ikke to gange. Det gælder også `udgiv`, `skjul` og `fortryd`: er det allerede sket, kontrolleres kun, hvad læserne kan se, og linjen siger `er allerede sket` |
+| `BEMÆRK svaret er noteret` | Der gik mere end 2 minutter, før du svarede. Kontrollerne køres igen, og så skrives der uden et nyt spørgsmål | Intet; vent |
+| `IMPSTART_NEJ`, `IMPSTART_INGEN_TERMINAL` | Der blev ikke svaret ja ved en terminal | Intet er skrevet. Kør trinnet igen i et almindeligt terminalvindue, når du vil |
+| `IMPSTART_FLAG_MANGLER` | Kommandoen mangler `--jeg-mener-det` | Intet er kørt. Kør kommandoen, som den står i tabellen |
+| `IMPSTART_TESTFLAG` | En indstilling til øvelser er sat i vinduet | Intet er kørt. Åbn et nyt terminalvindue |
+| `IMPSTART_KOERER_ALLEREDE` | Et andet vindue kører importen | Find det andet vindue, og vent på det |
+| `IMPSTART_VAGT_LUKKET` | En af de to vagter står på `False` | »Før du begynder«, punkt 3 |
+| `IMPSTART_IKKE_KLARGJORT` | Trin 1 er ikke kørt | Kør `klargoer` |
+| `IMPSTART_RAEKKEFOELGE` | Et trin er sprunget over, eller importen er begyndt, før `klargoer` blev kørt igen | Kør det trin, linjen nævner. Nævner den ikke et, så stop, og vis linjerne |
+| `IMPSTART_FOER` | Før-kontrollen fandt noget. Linjerne `STOP …` lige over siger hvad: backup, checkout, R-forbindelsen, rettigheder eller en anden import | Mangler backuppen, så tag en ny (trin 3 eller 15). Er arbejdsmappen ændret, så ret den til (punkt 2 og 3). Ellers stop, og vis linjerne |
+| `IMPSTART_FORBINDELSE` | Forbindelsen til prod mangler eller er ikke den rigtige | Intet er kørt. Ret `~/.Renviron` selv; vis aldrig indholdet til nogen |
+| `IMPSTART_PRIVAT_MAPPE` | Der kan ikke skrives i `~/.private/7b-importstart`, fx fordi disken er fuld | Skaf plads, og kør trinnet igen. Mangler mappen eller retten til at skrive i den, bruger `skjul` og `fortryd` en midlertidig mappe og fortsætter; er disken helt fuld, stopper de også. Flyt den midlertidige mappe (stien står i linjen `BEMÆRK`) til `~/.private` bagefter, for computeren sletter den efter få dage |
+| `IMPSTART_DELTRIN` | Et delprogram fejlede. Koden og logfilens navn står i linjen | Kør `--status`, og derefter samme trin én gang til. Fejler det igen, så stop, og vis linjerne. For `skjul`: se nedenfor |
+| `IMPSTART_KAEDEN_STOPPET` | Kæden afviste. Koden står i linjen (oversigt: `docs/superpowers/plans/7b-l1b/task20-delplan.md` §8) | Kør `--status`, og derefter samme trin én gang til; det er altid ufarligt, for det, der er skrevet, skrives ikke igen. En travl server er den almindelige årsag (`KAEDE_GATE_EKSPORT_FEJL`, `KAEDE_UDVAELG_FEJL`, `KAEDE_ANALYSE_FEJL`, `KAEDE_DAEKNING_FEJL`, `KAEDE_SKREVET_FEJL`). Sker det igen, så stop, og vis linjerne |
+| `IMPSTART_UVENTET` | En fejl, scriptet ikke kender. Kun fejlens art og sted vises | Som `IMPSTART_DELTRIN` |
+| **Stop, og vis linjerne** | | |
+| `IMPSTART_KODE`, `IMPSTART_KILDER` | Koden, bogens tekst eller svarene er ikke dem, kopiprøven kørte med | Er du på det godkendte commit? Ellers skal kopiprøven gentages |
+| `IMPSTART_FORKERT_BASE` | Den private mappe hører til en anden database | Intet er ændret. Slet ikke mappen |
+| `IMPSTART_REDAKTOER` | Der er ikke præcis én redaktør i basen | Intet er skrevet i trinnet. En ny redaktør skal aftales først |
+| `IMPSTART_OPRET`, `IMPSTART_PROFILER`, `IMPSTART_PROFIL_DRIFT` | Importen eller dens profiler kunne ikke oprettes som ventet | Intet af bogen er skrevet |
+| `IMPSTART_STATUS` | Importens status passer ikke til trinnet, eller den blev ændret undervejs | Kør `--status`, og vis linjerne |
+| `IMPSTART_AABEN_SKRIVNING` | Et kædetrin er begyndt, men ikke afsluttet | Kør `--status` efter nogle minutter; er det der stadig, så vis linjerne |
+| `IMPSTART_ANTAL_AFVIGER`, `IMPSTART_UKENDT_TRIN`, `IMPSTART_IKKE_SKREVET` | Importen vil skrive eller har skrevet noget andet end i kopiprøven | Importen kan fortrydes |
+| `IMPSTART_IMPORTEN_BRYDER_REGEL` | En af importens personer er nulevende, synlig for tidligt eller lagt i en forkert slægt, eller en biografi eller slægt er aktiv før udgivelsen | Er importen udgivet, så kør `skjul`. Vis linjerne. Importen kan fortrydes |
+| `IMPSTART_SYNLIGHED` | Noget af importen er synligt, og noget er ikke | Kør `skjul`, og vis linjerne |
+| `IMPSTART_KORT_AABNE` | Prod har fået en person eller en oplysning, som gør et svar forældet | Projektejeren svarer på kortet, og kopiprøven gentages med det nye svar |
+| `KAEDE_FORSLAG_IKKE_GODKENDT`, `KAEDE_SVARKILDE_BRUDT`, `KAEDE_SVARKILDE_MANGLER` | Svarene er et forslag, ingen har godkendt, eller de er ændret, siden de blev læst ind | Intet er skrevet med dem |
+| `IMPSTART_S3_INPUT`, `IMPSTART_MODELKALD` | Cachen svarer ikke til teksterne. Der er ikke sendt noget til en model | Kopiprøven skal gentages |
+| `IMPSTART_FORTRYD_STATUS` | Importen kan ikke fortrydes fra den status, den har. Linjen siger hvorfor | Er den udgivet, så kør `skjul` først |
+| `IMPSTART_FORTRYD_AFVIGELSE` | Nogen har ændret eller brugt importens rækker, eller de 14 dage er gået | Intet er fortrudt. Er importen udgivet, kan den stadig skjules |
 
 **Når skjul bliver afvist.** `skjul` kræver kun den rigtige base, en udgivet import, flaget og et ja. Antal, der ikke passer, bliver til linjer med `BEMÆRK` og standser ikke. To ting kan databasen selv afvise:
 en biografi, som en redaktør har udgivet på ny (`IMPORT_SKJUL_NARRATIV_AENDRET`), og en person, der er sat til nulevende eller privat, mens biografien er udgivet (`NARRATIVE_PUBLICATION_EVENT_STATE_DRIFT`).
@@ -680,18 +740,17 @@ Er en person ændret på den måde, kan importen skjules, men ikke længere fort
 
 | Hvornår | Kan databaseændringen (blokken) rulles tilbage? | Kan importen fortrydes? |
 |---|---|---|
-| Til og med trin 8 | Ja (8.5), når importen er fortrudt | Ja |
+| Efter trin 5 (kun `opret`) | Ikke med det samme: blokken `import-maaling` skal rulles tilbage først, og den afviser, så længe en import er oprettet (`IMPORT_MAALING_FORTRYD_DATA`). Kør trin 6, fortryd importen, og rul så begge blokke tilbage (prøvet på en kopi). Trin 6 efterlader de tre slægters navne | Der er intet at fortryde: importen har kun sin egen række og 14 profiler, og databasen afviser `fortryd` (`IMPSTART_FORTRYD_STATUS`). Lad den stå, eller fortsæt senere |
+| Fra trin 6 til og med trin 8 | Ja (8.5), når importen er fortrudt | Ja |
 | Fra trin 9 | **Nej, aldrig mere.** Fejl i blokken rettes fremad | Ja |
 | Når nogen har ændret eller brugt en af importens personer (rettelse, bogmærke, note, forslag) | Nej | **Nej**, ikke før det, der peger på personen, er væk; en redaktionel ændring lukker for fortrydelsen for altid |
 | Importen er udgivet (trin 17) | Nej | Ja, i 14 dage fra første udgivelse, og kun efter `skjul`. Fristen kører videre, mens den er skjult |
 
-Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Det gælder også forældreforbindelser, som importen ikke selv kan sætte (prøvet på kopien: spærringen bliver, selv om forbindelserne fortrydes igen). Kommandoerne er:
+Lav derfor ingen redaktionelle opgaver på de nye personer, før importen er godkendt. Det gælder også forældreforbindelser, som importen ikke selv kan sætte (prøvet på kopien: spærringen bliver, selv om forbindelserne fortrydes igen). Kommandoerne er, i denne rækkefølge:
 
-```sh
-imp prod --status                       # skal vise `afvigelser 0`
-imp prod skjul --jeg-mener-det          # kun hvis importen er udgivet
-imp prod fortryd --jeg-mener-det
-```
+1. `imp prod skjul --jeg-mener-det`, kun hvis importen er udgivet.
+2. `imp prod --status`, som skal vise `afvigelser 0`.
+3. `imp prod fortryd --jeg-mener-det`.
 
 **Det, der bliver tilbage efter en fortrydelse** (målt på kopien): alle personer, familier, oplysninger, tekster og medlemskaber fra importen er væk, og basens antal er som før. Tilbage er
 - de tre slægters navne og syv tomme linjer med deres opdeling. De tomme slægter kan ses af gæster (B62),
@@ -701,5 +760,5 @@ imp prod fortryd --jeg-mener-det
 
 En ny kørsel kræver, at importen genåbnes (`red_genaabn_import`), en ny privat mappe og en ny kopiprøve. Det kan scriptet ikke, og det er en ny aftale.
 
-**Hvad øvelsen ikke har vist:** kopien køres som superbruger over en lokal forbindelse. Prods rolle, TLS-forbindelsen og prods tidsgrænser bruges første gang i trin 4, som kun læser. Trin 4 tæller også, om
-rollen mangler rettigheder. Fortrydelsens kontrolsum (`FORTRYD preview`) bør sammenlignes med en frisk kopi af prod, før fortrydelsen bruges i prod (8.6).
+**Hvad øvelsen ikke har vist:** kopien køres som superbruger over en lokal forbindelse. Prods rolle, TLS-forbindelsen og prods tidsgrænser bruges første gang i trin 4, som kun læser. Trin 4 tæller, om
+rollen mangler rettigheder, og prøver begge forbindelser: `psql`, som bruges til opslag, og R, som skriver importen fra trin 6. For R vises også, at den lange tidsgrænse på 15 minutter til `skjul` og `fortryd` slår igennem. Fortrydelsens kontrolsum (`FORTRYD preview`) bør sammenlignes med en frisk kopi af prod, før fortrydelsen bruges i prod (8.6).
