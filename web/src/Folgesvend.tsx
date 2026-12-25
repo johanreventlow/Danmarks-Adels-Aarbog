@@ -6,6 +6,7 @@
 // + korroboration fra den porterede finder). Godser/Våben/Om/Kort/Bogmærker følger.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, useLocation } from './router';
+import { useGlemRetVedLogud } from './components/ret/useRetTil';
 import { Link } from './Link';
 import { loadModel } from './data/model';
 import { gemMigId, laesMigId } from './data/migLager';
@@ -119,6 +120,7 @@ export default function Folgesvend() {
   // hentes til personsiden imens. Det viste bliver stående bag dialogen.
   const [skifterBruger, setSkifterBruger] = useState(false);
   const erRedaktoer = session?.role === 'redaktion';
+  useGlemRetVedLogud(erRedaktoer);
   const [loginOpen, setLoginOpen] = useState(false);
   const [login, setLogin] = useState<{ email: string; pw: string; err: string; busy: boolean }>(
     { email: '', pw: '', err: '', busy: false },
@@ -764,7 +766,7 @@ export default function Folgesvend() {
       huskPrev();
       setFocusId(kredsFokus);
       noterSet(kredsFokus);
-      if (kredsFokus !== p.personId) navigate(personPath(kredsFokus), { replace: true, state: window.history.state });
+      if (kredsFokus !== p.personId) navigate(personPath(kredsFokus) + window.location.search, { replace: true, state: window.history.state }); // ?udgave= følger med
       return;
     }
     if (tilstand === 'findesIkke') { setFocusId(null); return; }
@@ -779,7 +781,7 @@ export default function Folgesvend() {
       if (model.byId[cid]) {
         setFocusId(cid);
         noterSet(cid);
-        if (cid !== p.personId) navigate(personPath(cid), { replace: true, state: window.history.state });
+        if (cid !== p.personId) navigate(personPath(cid) + window.location.search, { replace: true, state: window.history.state });
       } else setFocusId(null);
       return;
     }

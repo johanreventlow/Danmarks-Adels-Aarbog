@@ -35,7 +35,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
-import { fetchMediaAfSlags } from '../media';
+import { fetchMediaAfSlags, fetchPersonMedia } from '../media';
 import { fetchVaabenGalleri } from '../public';
 
 beforeEach(() => {
@@ -77,4 +77,20 @@ it('boggalleriet udelader aktuelle våbenafbildninger uden et tidligere sessions
 it('boggalleriet er tomt, hvis de aktuelle våbenafbildninger ikke kan læses', async () => {
   afbildningerFejler = true;
   await expect(fetchVaabenGalleri()).resolves.toEqual([]);
+});
+
+// #552: redaktionens »Ret billederne« skal ramme den personrække, billedet hører til.
+describe('fetchPersonMedia mærker billedet med sin række', () => {
+  beforeEach(() => {
+    byTable.relation = [{ subjekt_id: 900001, objekt_id: 185, kvalifikator: null }, { subjekt_id: 900002, objekt_id: 190, kvalifikator: null }];
+  });
+  it('to sammenlagte rækker: hvert billede får sin egen', async () => {
+    const media = await fetchPersonMedia([900001, 900002]);
+    expect(media.map((m) => [m.id, m.personId])).toEqual([['185', '900001'], ['190', '900002']]);
+  });
+  it('én række: intet mærke', async () => {
+    const media = await fetchPersonMedia([900001]);
+    expect(media).toHaveLength(1);
+    expect(media[0]).not.toHaveProperty('personId');
+  });
 });

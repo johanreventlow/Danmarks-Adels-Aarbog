@@ -803,6 +803,14 @@ describe('hvad læserne ser', () => {
     expect(svarTekst(p, g(rows, raekker), navn)).toEqual({ kanSes: true, tekst: forventet, mistet: [] });
   });
   const ALLEREDE = 'Læserne ser den allerede på siden';
+  test.each([
+    ['bogens ord fra samme bog', {}, { sourceId: 8, sideTrykt: '', bogensOrd: true, note: '' }],
+    ['redaktionens oplysning med samme kilde', { source_id: 900011, source_label: 'Eksempel Kirkebog', udgavens_ord: false }, { sourceId: 900011, sideTrykt: '', bogensOrd: null, note: '' }],
+  ])('en ny oplysning, der allerede står på siden med samme kilde, er »allerede«: %s', (_n, over, kilde) => {
+    // det nye faktum får sit eget id på linjen; det er ikke en ændring for læserne
+    const foer = [tekst(NY, 'tilnavn', 'den lange', 900250, over)];
+    expect(svarTekst(ny('tilnavn', { vaerdiTekst: 'den lange', kilde }), g(foer), navn).tekst).toBe(ALLEREDE);
+  });
   test('værdien står på siden i forvejen, og siden ændres ikke: »allerede«', () => {
     // Redaktionens skjulte tilnavn på den ældre række byttes ud med det, den nyeste bog selv står med.
     const foer = [tekst(NY, 'tilnavn', 'den lange', 900240), tekst(GAMMEL, 'tilnavn', 'den korte', 900241, { chosen: false }),
