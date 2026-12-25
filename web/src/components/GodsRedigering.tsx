@@ -243,7 +243,8 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
   const liste = useRef<HTMLDivElement>(null);
   const formular = useRef<HTMLDivElement>(null);
   const overskrift = useRef<HTMLDivElement>(null);
-  const senest = useRef<string | null>(null); // den række, formularen sidst stod åben for
+  const senest = useRef<string | null>(null); // den række, der skal have fokus tilbage
+  const gemtMed = useRef<{ rows: GodsEjerforhold[] | null } | null>(null); // efter »Gem«: listen, som den så ud ved trykket
   const [rows, setRows] = useState<GodsEjerforhold[] | null>(null);
   const [fejl, setFejl] = useState(false);
   useEffect(() => {
@@ -254,9 +255,26 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
   }, [gods.id, revision]);
   const rolleLabel = (kode: string) => EJERFORHOLD_ROLLER.find((r) => r.kode === kode)?.label ?? kode;
   const personNavn = (id: string) => personer.find((x) => x.id === id)?.navn ?? `#${id}`;
-  // Står personen flere gange på godset, siger rolle og periode, hvilket forhold der rettes.
-  const forholdNavn = (r: GodsEjerforhold) => ((rows?.filter((x) => x.personId === r.personId).length ?? 0) > 1
-    ? [personNavn(r.personId), rolleLabel(r.rolle), r.periode].filter(Boolean).join(', ') : personNavn(r.personId));
+  // Står samme navn flere gange på godset, føjes det til, der skiller forholdene ad: levetid (to personer), rolle og periode,
+  // udgave og til sidst et nummer. Der tælles på det viste navn, så far og søn med samme navn også skelnes.
+  const visteNavne = (() => {
+    let navne = (rows ?? []).map((r) => ({ r, navn: personNavn(r.personId) }));
+    const skil = (tilfoej: (x: (typeof navne)[number], ens: typeof navne) => string) => {
+      navne = navne.map((x) => {
+        const ens = navne.filter((y) => y.navn === x.navn);
+        return ens.length > 1 ? { r: x.r, navn: tilfoej(x, ens) } : x;
+      });
+    };
+    skil(({ r, navn }, ens) => {
+      const aar = personer.find((p) => p.id === r.personId)?.aar;
+      return aar && ens.some((y) => y.r.personId !== r.personId) ? `${navn} (${aar})` : navn;
+    });
+    skil(({ r, navn }) => [navn, rolleLabel(r.rolle), r.periode].filter(Boolean).join(', '));
+    skil(({ r, navn }) => (r.udgave ? `${navn} (${r.udgave})` : navn));
+    skil(({ r, navn }, ens) => `${navn}, nr. ${ens.findIndex((y) => y.r === r) + 1}`);
+    return new Map(navne.map((x) => [x.r.relationId, x.navn]));
+  })();
+  const forholdNavn = (r: GodsEjerforhold) => visteNavne.get(r.relationId) ?? personNavn(r.personId);
   // Fokus ind i formularen, når den åbner; tilbage til rækkens »Ret« (eller overskriften, hvis den er væk), når den lukker.
   const aabenId = aaben?.relationId;
   useEffect(() => {
@@ -265,10 +283,14 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
     (formular.current?.querySelector<HTMLElement>('select, input') ?? formular.current)?.focus();
   }, [aabenId]);
   useEffect(() => {
-    if (aabenId) { senest.current = aabenId; return; }
-    // Kun et tabt fokus flyttes: også når rækken først forsvinder ved den næste hentning.
-    if (!senest.current || (document.activeElement && document.activeElement !== document.body)) return;
-    (liste.current?.querySelector<HTMLElement>(`[data-ret="${senest.current}"]`) ?? overskrift.current)?.focus();
+    if (aabenId) { senest.current = aabenId; gemtMed.current = null; return; }
+    if (!senest.current) return;
+    // Kun et tabt fokus flyttes.
+    if (!document.activeElement || document.activeElement === document.body) {
+      (liste.current?.querySelector<HTMLElement>(`[data-ret="${senest.current}"]`) ?? overskrift.current)?.focus();
+    }
+    // Efter »Gem« ventes på den første nye liste (rækken kan være væk i den); derefter rører en hentning ikke fokus.
+    if (!gemtMed.current || gemtMed.current.rows !== rows) senest.current = null;
   }, [aabenId, rows]);
   const formNoegle = (relationId: string) => `gods:${gods.id}:ejerforhold:${relationId}`;
   const aabn = (r: GodsEjerforhold) => {
@@ -324,7 +346,7 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
                   onAendret(); // her, ikke i onGemt: den springes over, når gemmet besvarer et ventende »forlad siden?«
                   return true;
                 }}
-                onGemt={() => setAaben(null)} onAnnuller={() => forladSikkert(() => setAaben(null), formNoegle(id))}
+                onGemt={() => { gemtMed.current = { rows }; setAaben(null); }} onAnnuller={() => forladSikkert(() => setAaben(null), formNoegle(id))}
                 over={() => (
                   <>
                     <p style={{ margin: '6px 0 0', fontSize: 12.5, color: T.inkMuted }}>Her kan kun læsefejl rettes.</p>

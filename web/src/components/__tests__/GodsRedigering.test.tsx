@@ -4,7 +4,7 @@
 // Eksempeldata er opdigtede.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GodsRedigering } from '../GodsRedigering';
 import { UgemtDialog } from '../UgemtDialog';
 import type { EntityRecord, GodsEjerforhold, SourceRow } from '../../data/redaktionRead';
@@ -388,11 +388,12 @@ describe('Ret en ejer fra godsets side (2e, #552)', () => {
   const ejer = (o: Partial<GodsEjerforhold> = {}): GodsEjerforhold => ({ relationId: '900402', personId: '70', rolle: 'ejer', periode: '1780-1800',
     udgave: 'Prøveudgave 1900', kanRettes: true, spaerretFordi: null, ...o });
   // Som i appen: en ændring får revisionen til at skifte, og listen hentes igen.
-  function Side({ slags = 'gård' }: { slags?: string }) {
+  function Side({ slags = 'gård', folk = personer }: { slags?: string; folk?: typeof personer }) {
     const [revision, setRevision] = useState(0);
-    return <GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags }} side="estate" godser={godser} sources={sources} personer={personer}
+    return <GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags }} side="estate" godser={godser} sources={sources} personer={folk}
       revision={revision} run={run} onAendret={() => { onAendret(); setRevision((v) => v + 1); }} onSammenlagt={onSammenlagt} />;
   }
+  afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView; });
   const form = () => screen.getByRole('group', { name: 'Ret ejerforholdet for Anna Prøvesen' });
   const periode = () => within(form()).getByLabelText('Periode, som bogen skriver den (valgfri)') as HTMLInputElement;
   const gemKnap = () => within(form()).getByRole('button', { name: 'Gem' });
@@ -528,7 +529,6 @@ describe('Ret en ejer fra godsets side (2e, #552)', () => {
     expect(rul).toHaveBeenCalledWith({ block: 'nearest' });
     fireEvent.click(within(form()).getByRole('button', { name: 'Annullér' }));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ret Anna Prøvesen' }));
-    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
   it('er rækken væk efter gem, går fokus til listens overskrift', async () => {
@@ -579,5 +579,50 @@ describe('Ret en ejer fra godsets side (2e, #552)', () => {
     expect(screen.getByRole('button', { name: 'Ret Anna Prøvesen, Ejer, 1780-1800' })).toBeTruthy();
     const gruppe = screen.getByRole('group', { name: 'Ret ejerforholdet for Anna Prøvesen, Lejer, 1800-1810' });
     expect(within(gruppe).getByText('Ret: Anna Prøvesen, Lejer, 1800-1810')).toBeTruthy();
+  });
+
+  const medRevision = (revision: number) => <GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser} sources={sources}
+    personer={personer} revision={revision} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />;
+  const taben = () => act(async () => { (document.activeElement as HTMLElement).blur(); });
+
+  it.each([['Annullér', 0], ['Gem', 1]] as const)('efter »%s« flytter en senere genhentning ikke fokus', async (knap, gemt) => {
+    hentEjere.mockImplementation(async () => [ejer()]);
+    const { rerender } = render(medRevision(0));
+    await aabn();
+    if (gemt) {
+      fireEvent.change(periode(), { target: { value: '1781-1800' } });
+      await klikGem();
+      await act(async () => { rerender(medRevision(1)); }); // det gemtes egen genhentning
+    } else fireEvent.click(within(form()).getByRole('button', { name: knap }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ret Anna Prøvesen' }));
+    await taben();
+    const foer = hentEjere.mock.calls.length;
+    await act(async () => { rerender(medRevision(2)); });
+    expect(hentEjere.mock.calls.length).toBe(foer + 1);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  const navne = () => screen.getAllByRole('button', { name: /^Ret / }).map((b) => b.getAttribute('aria-label'));
+
+  it('skelner rolle og periode ikke, nævnes udgaven og derefter et nummer', async () => {
+    hentEjere.mockResolvedValue([ejer(), ejer({ relationId: '900403', udgave: 'Prøveudgave 1939' }), ejer({ relationId: '900404', udgave: 'Prøveudgave 1939' })]);
+    render(<Side />);
+    await screen.findAllByRole('button', { name: /^Ret / });
+    const faelles = 'Ret Anna Prøvesen, Ejer, 1780-1800';
+    expect(navne()).toEqual([`${faelles} (Prøveudgave 1900)`, `${faelles} (Prøveudgave 1939), nr. 1`, `${faelles} (Prøveudgave 1939), nr. 2`]);
+  });
+
+  it('to personer med samme navn skelnes med levetiden', async () => {
+    hentEjere.mockResolvedValue([ejer(), ejer({ relationId: '900403', personId: '71' })]);
+    render(<Side folk={[{ id: '70', navn: 'Anna Prøvesen', aar: '1750-1810' }, { id: '71', navn: 'Anna Prøvesen', aar: '1780-1840' }]} />);
+    await screen.findAllByRole('button', { name: /^Ret / });
+    expect(navne()).toEqual(['Ret Anna Prøvesen (1750-1810)', 'Ret Anna Prøvesen (1780-1840)']);
+  });
+
+  it('to personer med samme navn og uden levetid skelnes også', async () => {
+    hentEjere.mockResolvedValue([ejer(), ejer({ relationId: '900403', personId: '71' })]);
+    render(<Side folk={[{ id: '70', navn: 'Anna Prøvesen', aar: '' }, { id: '71', navn: 'Anna Prøvesen', aar: '' }]} />);
+    await screen.findAllByRole('button', { name: /^Ret / });
+    expect(new Set(navne()).size).toBe(2);
   });
 });
