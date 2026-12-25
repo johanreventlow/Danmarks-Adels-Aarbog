@@ -148,7 +148,18 @@ def main():
             k = K.Import.__new__(K.Import)
             k.db = db
             K.facit(k)
-            koer(db, h, 0, '"status": "skrevet"')
+            koer(db, h, 0, f"OK forbindelser: 10 børn har bogens forælder, og 8 har også den anden; uden den anden: {', '.join(sorted((K.BENT, K.OLE)))}")
+            koer(db, h, 0, "OK ægteskabsoverskrifter: 4 af 4 børn står hos den, overskriften nævner")
+            byt = "SET session_replication_role=replica; UPDATE public.person SET visning_navn=CASE visning_navn WHEN 'Else Fiktiv' THEN 'Ida Opdigtet' ELSE 'Else Fiktiv' END WHERE visning_navn IN ('Else Fiktiv','Ida Opdigtet')"
+            K.psql(db, byt)
+            koer(db, h, 4, f"4 børn står hos en anden end den, overskriften nævner: {', '.join(sorted((K.ANNA, K.IB, K.BO, K.EJLER_A)))}")
+            K.psql(db, byt)
+            barn = """m.rolle='barn' AND m.person_id=(SELECT DISTINCT canonical_person_id FROM private.reimport_event WHERE operation='person_from_persona' AND payload->>'record_key'='%s')"""
+            K.psql(db, f"SET session_replication_role=replica; UPDATE public.family_member m SET family_id=(SELECT m.family_id FROM public.family_member m WHERE {barn % K.ANNA}) WHERE {barn % K.BO}")
+            koer(db, h, 4, f"4 børn følger ikke bogens ægteskabsoverskrifter: {', '.join(sorted((K.ANNA, K.IB, K.BO, K.EJLER_A)))}")
+            K.psql(db, f"SET session_replication_role=replica; DELETE FROM public.family_member m WHERE {barn % K.BO}")
+            koer(db, h, 4, f"1 børn har ikke netop den forælder, bogen siger: {K.BO}")
+            T.ok("et barn i det forkerte ægteskab og et barn uden forælder bliver fundet, også når kæden er tilfreds")
             K.skriv(rod / "udkast-sha.txt", "x")
             koer(db, h, 1, "PROEVE_ANDET_UDKAST")
             aabne = [f for f in rod.rglob("*") if f.is_file() and f.stat().st_mode & 0o077]

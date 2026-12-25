@@ -38,6 +38,7 @@ import build_claude_manifest as bcm  # noqa: E402
 import claude_profil  # noqa: E402
 import evidence_runner as er  # noqa: E402
 import flok_profiler  # noqa: E402
+import flok_s1  # noqa: E402
 import genbind_svar  # noqa: E402
 import haandark  # noqa: E402
 import importstart as ims  # noqa: E402
@@ -46,6 +47,7 @@ import krydstjek_placering as kt  # noqa: E402
 import model_tilladelse  # noqa: E402
 import run_evidence_claude  # noqa: E402
 import run_import_chain as ric  # noqa: E402
+import segment_flok  # noqa: E402
 from afgoerelsespakke import SCHEMA_VERSION  # noqa: E402
 from importstart import Stop, krav, laes, sha, skriv, skriv_json  # noqa: E402
 from reimport_profile import load_profile  # noqa: E402
@@ -381,6 +383,38 @@ class Proeve(ims.Importstart):
             else:
                 raise Stop("PROEVE_KAEDEN_STOPPET", self.kaedefejl(res))
 
+    def forbindelser(self) -> None:
+        """Bogens opdeling mod familierne i kopien, uden om kædens egne regler: har hvert barn den forælder, bogen siger, og følger børnene ægteskabsoverskrifterne?"""
+        poster = segment_flok.segmenter(self.fil("verificeret").read_text(encoding="utf-8"))["poster"]
+        rk = {a: f"{n['linje']}-{n['nr_label']}" for a, n in flok_s1.noegler([p["adresse"] for p in poster], slaegtskode=self.bog["slaegtskode"]).items()}
+        ventet = {rk[p["adresse"]]: rk[p["foraelder"]] for p in poster if p["foraelder"]} | {b: f for b, f, *_ in self.o.get("par") or []}
+        overskrift = {rk[p["adresse"]]: p["aegteskab"] for p in poster}
+        fundet: dict = {}
+        for r in json.loads(self.psql("forbindelser", HER / "forbindelser.sql", noegle=self.bog["noegle"])):
+            fundet.setdefault(r["barn"], []).append(r)
+        forkerte = sorted(b for b in ventet.keys() | fundet.keys() if len(fundet.get(b, [])) != 1 or ventet.get(b) not in fundet[b][0]["foraeldre"])
+        krav(not forkerte, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet i kopien, men {len(forkerte)} børn har ikke netop den forælder, bogen siger: {', '.join(forkerte[:20])}")
+        ene = sorted(b for b, (r,) in fundet.items() if len(r["foraeldre"]) < 2)
+        grupper: dict = {}   # (forælder, overskrift) skal svare til én familie og omvendt
+        for b, (r,) in fundet.items():
+            if b not in ene:
+                grupper.setdefault((ventet[b], overskrift.get(b)), {}).setdefault(r["familie"], []).append(b)
+        delt = {b for g in grupper.values() if len(g) > 1 for x in g.values() for b in x}
+        familier: dict = {}
+        for g in grupper.values():
+            for f, x in g.items():
+                familier.setdefault(f, []).append(x)
+        delt |= {b for g in familier.values() if len(g) > 1 for x in g for b in x}
+        krav(not delt, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet i kopien, men {len(delt)} børn følger ikke bogens ægteskabsoverskrifter: {', '.join(sorted(delt)[:20])}")
+        # Overskriften nævner moderen (»af første Ægteskab med Else Fiktiv«).  Efternavnet skal passe; fornavne staves forskelligt.
+        sidste = lambda navn: "".join(c for c in navn.split()[-1].casefold() if c.isalpha()) if navn and navn.split() else ""  # noqa: E731
+        med = {b: re.search(r"(?:med|m\.) (.+)", o) for b, o in overskrift.items() if o}
+        krav(all(med.values()), "PROEVE_OVERSKRIFT_UKENDT", f"{sum(m is None for m in med.values())} ægteskabsoverskrifter nævner ingen ægtefælle")
+        anden = sorted(b for b, m in med.items() if b not in ene and sidste(m[1]) not in {sidste(n) for n in fundet[b][0]["aegtefaeller"]})
+        krav(not anden, "PROEVE_FORAELDRE_AFVIGER", f"importen er skrevet i kopien, men {len(anden)} børn står hos en anden end den, overskriften nævner: {', '.join(anden[:20])}")
+        print(f"OK ægteskabsoverskrifter: {len(med.keys() - set(ene))} af {len(med)} børn står hos den, overskriften nævner")
+        print(f"OK forbindelser: {len(ventet)} børn har bogens forælder, og {len(ventet) - len(ene)} har også den anden; uden den anden: {', '.join(ene) or 'ingen'}")
+
     def koer_alt(self) -> dict:
         self.log.mkdir(parents=True, exist_ok=True, mode=0o700)
         ric._tjek_privat_mappe(self.rod)
@@ -410,6 +444,7 @@ class Proeve(ims.Importstart):
                           "kan_leve": t["importens_levende"], "synlige": t["importens_synlige"]}, ensure_ascii=False))
         krav(tal["aegtefaeller"] == vielser - uden and tal["aegtefaeller"] > 0, "PROEVE_AEGTEFAELLER_AFVIGER", "importen er skrevet i kopien, men antallet af ægtefæller passer ikke med "
              "vielserne, eller der er ingen.  Svar som »samme person« og »opret ikke« kan være grunden; ellers er det en fejl")
+        self.forbindelser()
         return t
 
 
@@ -423,7 +458,7 @@ def main(argv: "list[str] | None" = None, klasse: type = Proeve) -> int:
         klasse(a.base, a.opsaetning).koer_alt()
     except Stop as fejl:
         print(f"STOP {fejl}", file=sys.stderr)
-        return {"PROEVE_KORT_VENTER": 3, "PROEVE_HAANDARK_MANGLER": 3, "PROEVE_AEGTEFAELLER_AFVIGER": 4}.get(fejl.kode, 1)
+        return {"PROEVE_KORT_VENTER": 3, "PROEVE_HAANDARK_MANGLER": 3, "PROEVE_AEGTEFAELLER_AFVIGER": 4, "PROEVE_FORAELDRE_AFVIGER": 4}.get(fejl.kode, 1)
     except KeyboardInterrupt:
         print("STOP PROEVE_AFBRUDT: kør samme kommando igen for at fortsætte", file=sys.stderr)
         return 130

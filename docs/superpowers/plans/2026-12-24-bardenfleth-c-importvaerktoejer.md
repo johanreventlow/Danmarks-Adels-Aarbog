@@ -151,6 +151,16 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 - [x] Et kørselsprogram til de rigtige filer: `tools/ny-udgave/proeveimport.py --base <kopi> --opsaetning work_1948_bardenfleth/opsaetning.json`, med `PGHOST` = mappen med den lokale
   socket. Kun antal og koder på skærmen, alt andet i `kaede/`. Den stopper ved håndarket og ved kort, og samme kommando fortsætter. Den holder også antal ægtefæller op mod antal vielser.
 - [ ] En ny kopi af prod efter 7b's import. Kopier tages fra projektejerens backup, som ingen agent må åbne; aftal, hvem der gendanner den.
+- [x] Forældre og ægteskaber holdes op mod bogens opdeling, uden om kæden (7b's fund 25/12: overskrifterne over søskendeflokkene blev ikke læst, og 15 personer manglede
+  forældre). Bogen har 39 overskrifter: 17 flokke, 13 slægtled, 6 ægteskaber og 3 linjer. 93 børn skal have en forælder (86 af opdelingen og 7 erklærede). 21 børn af 5 forældre har en
+  ægteskabsoverskrift, og kun `BF-B.7.I-9` har børn i to ægteskaber. `proeveimport.py` stopper, hvis et barn mangler sin forælder, eller hvis to ægteskaber er blandet.
+- [ ] Mål `private.import_daekning` på prøvekopien med `EXPLAIN (ANALYZE, BUFFERS)`, før importstart foreslås (7b's råd 25/12: prods `statement_timeout` er 2 min., og en testgruppe tog
+  52-196 s på en belastet maskine). Notér også det langsomste skrivetrin og den tidsgrænse, hvert trin kører med.
+- [ ] Forventet uden den anden forælder efter prøveimporten: 19 børn uden D10 (de 7 erklærede par; 10 børn af `BF-B.6.I-4b`, 1 af `BF-B.8.II-1` og `BF-B.8.III-1`, hvis anden forælder
+  ikke har et brugbart navn). Med D10 falder de 10 og `BF-B.8.III-1` væk. En parkeret vielse giver aldrig en forkert mor: overskriften kræver både nummer og efternavn, og ingen børn
+  uden overskrift har en forælder med flere ægteskaber (Ahlefeldts fund 25/12 i `private.foraelder_vielser`).
+- [x] Programmet kontrollerer også, at de 21 børn står hos den mor, overskriften nævner (på efternavnet). Hos 7b blev overskrifterne læst, men familietrinnet brugte dem ikke; her retter
+  udkastet reglen (`mor_af_overskrift`). Alle 22 »Børn:«-henvisninger inde i posterne peger på en læst flok.
 - [x] Første skridt på kopien: md5 af pinlistens 19 funktioner mod kolonnen »Før« (gøres af `proeveimport.py`). Udkastet er kun prøvet på en base bygget af `schema.sql`, mens prod er bygget af migrationer.
   En afvigelse stopper.
 - Identitetskort på en kopi af prod kan vise basens egne personer. En agent må kun se antallet, så dem svarer projektejeren på.
@@ -192,3 +202,11 @@ kædeprøven køres igen, når 7b's import er færdig, og **før** prøveimporte
 **Ægtefæller, der allerede findes:** identitetsporten sammenligner det trykte navn alene. En post hedder tit kun »Jørgen«, mens han som ægtefælle hedder »Jørgen Prøve«; uden et fælles
 årstal bliver de aldrig et par, og der kommer intet kort. I denne bog bærer ingen ægtefælle bogens eget slægtsnavn (målt 25/12 på de 90 tilladte poster). Ved prøveimporten holdes
 ægtefæller med et slægtsnavn, basen allerede har, op mod basens personer i hånden (kun antal og nøgler vises, aldrig nulevende).
+
+## Opgave 11: importstart til nye bøger (aftalt med 1929-sessionen 25/12; begynder, når prøveimporten er grøn)
+
+- [ ] Byg oven på klassen i `tools/ny-udgave/proeveimport.py`, med samme `opsaetning.json`. Rør ikke 7b's `importstart.py`. Kørsel mod prod kræver projektejerens særskilte ja og en ny beslutning.
+- [ ] Alle skrivetrin kører med 15 minutters tidsgrænse; i dag mangler den i `apply_arg` uden `tilbage` (gælder også prøveimporten).
+- [ ] `par`: et valgfrit femte felt med stedet i forælderens post, `[[fra, til]]`; ellers hele posten som nu.
+- [ ] `ikke_par`: `[[barn, begrundelse]]` bliver til svaret `par_forkert`; programmet henter selv `input_sha256` fra krydstjekket.
+- [ ] Bogens form og trykfejl i henvisningerne (`{"form": "fortloebende", "rettelser": {…}}`) skal kunne stå i opsætningen eller bogfilen. Kontrollen af forældre læser også opdelingen og skal bruge det samme.
