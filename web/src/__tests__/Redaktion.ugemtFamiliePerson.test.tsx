@@ -58,7 +58,7 @@ const paastand = (assertionId: string, dateRaw: string, over: Partial<FamiliePaa
 const medlem = (personId: string, rolle: string, ordinal: number | null = null) => ({ personId, rolle, ordinal, konfidens: null });
 const familie = (familyId: string, paastande: FamiliePaastand[], over: Partial<FamilieArk> = {}): FamilieArk => ({
   familyId, type: 'vielse', partnere: [medlem('-1', 'partner')], boern: [medlem('-3', 'barn', 10), medlem('-4', 'barn', 20)], sourceIds: [],
-  begivenheder: paastande.length ? [{ factId: `-9${familyId.slice(1)}`, faktatype: 'vielse', sted: null, tilbagetrukket: false, paastande }] : [], ...over,
+  begivenheder: paastande.length ? [{ factId: `-9${familyId.slice(1)}`, faktatype: 'vielse', stedId: null, sted: null, tilbagetrukket: false, paastande }] : [], ...over,
 });
 const ALLE = () => [familie('-5', [paastand('-81', '1702'), paastand('-82', '1704')]), familie('-6', [paastand('-83', '1750')])];
 

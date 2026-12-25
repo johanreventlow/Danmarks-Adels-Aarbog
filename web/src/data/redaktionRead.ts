@@ -919,13 +919,22 @@ export type SletPreview = {
 };
 
 // Redaktørlæsning af ét godses ejerforhold med udgave (#749). Kun til redaktionsskærme.
-export type GodsEjerforhold = { relationId: string; personId: string; rolle: string; periode: string | null; udgave: string | null };
+// kanRettes spejler red_ret_ejerforhold; spaerretFordi er grunden, når den er falsk.
+export type GodsEjerforhold = { relationId: string; personId: string; rolle: string; periode: string | null; udgave: string | null;
+  kanRettes: boolean; spaerretFordi: string | null };
 type RawRel = { id: number; subjekt_type: string; subjekt_id: number; objekt_type: string; objekt_id: number; rolle: string; periode_raw: string | null };
 type RawAssertion = { id: number; target_type: string; target_id: number };
 type RawCitation = { assertion_id: number; source_id: number | null };
 type RawSource = { id: number; titel: string | null; udgave: string | null; aar: number | null };
+type RawKonklusion = { target_id: number; valgt_assertion_id: number | null; status: string | null };
 
-export function mapGodsEjerforhold(rels: RawRel[], assertions: RawAssertion[], citations: RawCitation[], sources: RawSource[]): GodsEjerforhold[] {
+const EJER_INGEN_KILDE = 'Ejerforholdet har ingen kilde. Fjern det, og tilføj det igen med kilde.';
+const EJER_FLERE_KILDER = 'Ejerforholdet har flere kilder og kan ikke rettes her.';
+const EJER_UAFKLARET = 'Ejerforholdet er ikke afklaret og kan ikke rettes her.';
+const EJER_IKKE_GODS = 'Rettes ikke, fordi det er markeret som ikke et gods.';
+
+export function mapGodsEjerforhold(rels: RawRel[], assertions: RawAssertion[], citations: RawCitation[], sources: RawSource[],
+  konklusioner: RawKonklusion[], ikkeGods = false): GodsEjerforhold[] {
   const roller: readonly string[] = GODS_ROLLER;
   const sourceById = new Map(sources.map((s) => [s.id, s]));
   const relByAssertion = new Map<number, number>();
@@ -947,11 +956,24 @@ export function mapGodsEjerforhold(rels: RawRel[], assertions: RawAssertion[], c
     const m = p ? /\d{3,4}/.exec(p) : null;
     return m ? Number(m[0]) : Infinity;
   };
+  // Samme krav som databasen: en afklaret konklusion, hvis valgte påstand hører til forholdet og har præcis én citation.
+  const spaerretFordi = (relId: number): string | null => {
+    if (ikkeGods) return EJER_IKKE_GODS;
+    if (!citations.some((c) => relByAssertion.get(c.assertion_id) === relId)) return EJER_INGEN_KILDE;
+    const valgt = konklusioner.find((k) => k.target_id === relId && k.status === 'afklaret')?.valgt_assertion_id;
+    if (valgt == null || relByAssertion.get(valgt) !== relId) return EJER_UAFKLARET;
+    const antal = citations.filter((c) => c.assertion_id === valgt).length;
+    return antal === 1 ? null : antal === 0 ? EJER_INGEN_KILDE : EJER_FLERE_KILDER;
+  };
   return rels
     .filter((r) => r.subjekt_type === 'person' && r.objekt_type === 'estate' && roller.includes(r.rolle))
     .map((r) => ({ r, y: aar(r.periode_raw) }))
     .sort((a, b) => (a.y === b.y ? 0 : a.y < b.y ? -1 : 1) || a.r.id - b.r.id)
-    .map(({ r }) => ({ relationId: String(r.id), personId: String(r.subjekt_id), rolle: r.rolle, periode: r.periode_raw, udgave: udgaveFor(r.id) }));
+    .map(({ r }) => {
+      const grund = spaerretFordi(r.id);
+      return { relationId: String(r.id), personId: String(r.subjekt_id), rolle: r.rolle, periode: r.periode_raw, udgave: udgaveFor(r.id),
+        kanRettes: grund === null, spaerretFordi: grund };
+    });
 }
 
 // Kaster ved fejl: en fejlet hentning må ikke ligne »ingen ejere«.
@@ -960,18 +982,26 @@ export async function fetchGodsEjerforhold(estateId: string): Promise<GodsEjerfo
     .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').in('rolle', [...GODS_ROLLER])
     .order('id'), 'fetchGodsEjerforhold/relation') as RawRel[];
   if (!rels.length) return [];
-  const assertions = orThrow(await supabase.from('assertion').select('id,target_type,target_id')
-    .eq('target_type', 'relation').in('target_id', rels.map((r) => r.id)), 'fetchGodsEjerforhold/assertion') as RawAssertion[];
-  const citations = assertions.length
-    ? orThrow(await supabase.from('citation').select('assertion_id,source_id').in('assertion_id', assertions.map((a) => a.id)),
-      'fetchGodsEjerforhold/citation') as RawCitation[]
-    : [];
+  const [assertions, godsRaekker] = await Promise.all([
+    (async () => orThrow(await supabase.from('assertion').select('id,target_type,target_id')
+      .eq('target_type', 'relation').in('target_id', rels.map((r) => r.id)), 'fetchGodsEjerforhold/assertion') as RawAssertion[])(),
+    (async () => orThrow(await supabase.from('estate').select('slags').eq('id', Number(estateId)),
+      'fetchGodsEjerforhold/estate') as { slags: string | null }[])(),
+  ]);
+  const [citations, konklusioner] = await Promise.all([
+    (async () => assertions.length
+      ? orThrow(await supabase.from('citation').select('assertion_id,source_id').in('assertion_id', assertions.map((a) => a.id)),
+        'fetchGodsEjerforhold/citation') as RawCitation[]
+      : [])(),
+    (async () => orThrow(await supabase.from('conclusion').select('target_id,valgt_assertion_id,status')
+      .eq('target_type', 'relation').in('target_id', rels.map((r) => r.id)), 'fetchGodsEjerforhold/conclusion') as RawKonklusion[])(),
+  ]);
   const sourceIds = [...new Set(citations.map((c) => c.source_id).filter((x): x is number => x != null))];
   const sources = sourceIds.length
     ? orThrow(await supabase.from('source').select('id,titel,udgave,aar').in('id', sourceIds),
       'fetchGodsEjerforhold/source') as RawSource[]
     : [];
-  return mapGodsEjerforhold(rels, assertions, citations, sources);
+  return mapGodsEjerforhold(rels, assertions, citations, sources, konklusioner, godsRaekker[0]?.slags === 'ikke_gods');
 }
 
 // Kaster ved fejl (P11): et tomt overblik må ikke se ud som »intet at slette« eller vælge en vej.

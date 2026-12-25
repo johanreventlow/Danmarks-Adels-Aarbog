@@ -379,8 +379,10 @@ begin
     'coat_of_arms','slaegt','lineage','lineage_scheme','lineage_scheme_entry',
     'lineage_scheme_entry_lineage','family','historical_event'
   ] loop
-    execute format('grant select on table public.%I to anon, authenticated;', t);
+    -- ALTER før GRANT: GRANT ændrer tabellens pg_class-række uden at låse tabellen, og en samtidig (auto)ANALYZE
+    -- deadlocker så med ALTER (40P01).
     execute format('alter table public.%I enable row level security;', t);
+    execute format('grant select on table public.%I to anon, authenticated;', t);
     execute format('drop policy if exists anon_read on public.%I;', t);
     execute format('create policy anon_read on public.%I for select to anon using (true);', t);
     -- authenticated (medlem/forsker/redaktion): samme offentlige adgang som anon — disse
