@@ -82788,3 +82788,24 @@ SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 NOTIFY pgrst, 'reload schema';
 -- END redaktion-etape2
+
+-- BEGIN import-dato-omkring
+-- Ældre årbøger skriver »o. 1550« for omkring 1550 og »falden 1500«, »dræbt 1603« eller »druknet 1872« i stedet for »†«.  Datolæseren læser dem
+-- rigtigt, men »kun dato«-grammatikken kendte dem ikke, så importen sprang datoen over.  Udvidelsen er tegn for tegn den samme som
+-- FACT_CREATE_DATO_ALENE i build_import_manifest.py; tests/sql/import-kontrol/fact-create-har-sted.json læses af begge sider.
+-- Kun en funktionskrop: ingen tabeller låses, ingen data ændres, og signatur, SECURITY, search_path og rettigheder er som før.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+CREATE OR REPLACE FUNCTION private.fact_create_har_sted(p_tekst text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_tok text:='(?:[0-9(][0-9/.?()–-]*|(?:jan(?:uar)?|feb(?:r(?:uar)?)?|mar(?:ts)?|apr(?:il)?|maj|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)[.]?|(?:ca[.]|o[.]|omkr[.]|før|efter|mellem|og))';
+BEGIN
+  -- B34h: lukket »kun dato«-grammatik, tegn for tegn som Pythons fact_create_har_sted. NULL og alt andet end en ren dato er sted.
+  RETURN p_tekst IS NULL OR p_tekst !~* ('^(?:(?:f[.]|fød[.]|født|[*]|†|d[.]|død|døde|falden|faldt|dræbt|druknet|druknede|skudt) ?)?'||v_tok||'(?: '||v_tok||')*$');
+END $$;
+REVOKE ALL ON FUNCTION private.fact_create_har_sted(text) FROM PUBLIC,anon,authenticated,service_role;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END import-dato-omkring
