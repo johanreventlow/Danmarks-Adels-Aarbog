@@ -44,6 +44,7 @@ import type { HistorikType } from './data/historik';
 import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
 } from './data/personKvalitetsark';
+import { PanelGraense } from './components/PanelGraense';
 import { PersonKvalitetsark } from './components/PersonKvalitetsark';
 import { OcrKildepanel, type RetOcrFeltInput } from './components/OcrKildepanel';
 import { createStorySaveGuard, saveStoryWithSources, storySaveClosesEditor } from './data/storySave';
@@ -2041,7 +2042,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const historikAfsnit = (type: HistorikType, id: string) => (role === 'redaktion' ? (
     <>
       <div id="historik" tabIndex={-1} style={sectionHeader(24)}>Ændringshistorik</div>
-      <HistorikPanel key={`${type}:${id}`} type={type} id={id} revision={skriveRevision} fortryd={fortryd} />
+      <PanelGraense navn="Ændringshistorik" noegle={`${type}:${id}`}><HistorikPanel key={`${type}:${id}`} type={type} id={id} revision={skriveRevision} fortryd={fortryd} /></PanelGraense>
     </>
   ) : undefined);
 
@@ -2264,7 +2265,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // ============ RENDER ============
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
-      {renderTopBar()}
+      <PanelGraense navn="Topbjælken" tegn={renderTopBar} />
       {dryRun && (
         <div role="region" aria-label="Øvetilstand" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '7px 26px', background: '#f6e6bd', borderBottom: '1px solid #e0c98a', fontSize: 13.5, color: T.ink }}>
           <span>Øvetilstand: intet bliver gemt</span>
@@ -2272,9 +2273,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         </div>
       )}
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        {renderSidebar()}
+        <PanelGraense navn="Menuen" tegn={renderSidebar} />
         {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
+            <PanelGraense navn="Siden" noegle={entity}>
             {entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} spoerg={spoerg} revision={aendringsRevision} />
               : entity === 'sammenlign'
@@ -2300,17 +2302,20 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortryd} aendringsRevision={aendringsRevision + uklareFortrydelser} spaerre={stedSpaerre} laast={fortrydelserUdefra > 0} onBegynd={begyndSkrivning} onSvar={visSvar}
                   onske={stedOnske} onOnskeBrugt={() => setStedOnske(null)} />
               : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
+            </PanelGraense>
           </div>
         ) : visSamlet ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
+            <PanelGraense navn="Personen" noegle={recordId}>
             <SamletPerson id={recordId} model={samletModel.model} modelFejl={samletModel.fejl} onProevIgen={samletModel.proevIgen}
               kontrakt={samletKontrakt} historikRaekke={historikMaal?.entity === 'person' ? historikMaal.id : null} onGammel={aabnGammel} />
+            </PanelGraense>
           </div>
         ) : visKvalitetsark ? (
-          renderKvalitetsark()
+          <PanelGraense navn="Kvalitetsarket" tegn={renderKvalitetsark} />
         ) : (
           <>
-            {renderList()}
+            <PanelGraense navn="Listen" noegle={entity} tegn={renderList} />
             <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
               {entity === 'person' && recordId && foraeldet && (
                 <div role="alert" style={foraeldetBjaelke}>
@@ -2328,16 +2333,17 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               )}
               {fortrudtBesked && !recordId ? <div role="status" style={{ margin: 18, fontSize: 14, color: T.ink }}>{fortrudtBesked}</div> : null}
               {loadErr && <pre style={{ margin: 18, color: T.danger, fontSize: 13, whiteSpace: 'pre-wrap' }}>{loadErr}</pre>}
-              {entity === 'person' ? renderPersonEditor() : entity === 'slaegt' ? renderSlaegtEditor() : entity === 'media' ? renderMediaBibliotekEditor() : renderGenericEditor()}
+              <PanelGraense navn="Posten" noegle={`${entity}:${recordId}`}
+                tegn={entity === 'person' ? renderPersonEditor : entity === 'slaegt' ? renderSlaegtEditor : entity === 'media' ? renderMediaBibliotekEditor : renderGenericEditor} />
             </div>
           </>
         )}
       </div>
-      {skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
+      <PanelGraense navn="Skift sted" noegle={skiftSted?.pid === recordId ? skiftSted : null} skriver onLuk={() => setSkiftSted(null)} tegn={() => skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
         factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
         send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
-        onLuk={() => setSkiftSted(null)} />}
-      {sletPerson && <SletPersonDialog key={sletPerson.id}
+        onLuk={() => setSkiftSted(null)} />} />
+      <PanelGraense navn="Slet person" noegle={sletPerson} skriver onLuk={() => setSletPerson(null)} tegn={() => sletPerson && <SletPersonDialog key={sletPerson.id}
         personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
         sletFortrydeligt={() => run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true })}
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
@@ -2352,20 +2358,22 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           setRecCache({}); fetchedRef.current.clear(); setPurgeRevision((n) => n + 1);
           rydSammenlignCache();
           loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
-        }} />}
-      {renderFejlVindue()}
-      <SkriveKvittering kvittering={kvittering} onLuk={() => saetKvittering(null)}
-        onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} onProevIgen={proevOpslagIgen} />
-      {renderPicker()}
-      {opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
-        onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}
-      {renderSammeSomConfirm()}
-      {renderFlytBarnPicker()}
-      {renderMediaPicker()}
-      {renderMediaTilknytPicker()}
-      {renderVaelgEksisterendeMedie()}
-      {renderMediaDetalje()}
-      {renderMediaDedupDialog()}
+        }} />} />
+      <PanelGraense navn="Fejlbeskeden" noegle={fejlVindue} onLuk={() => setFejlVindue(null)} tegn={renderFejlVindue} />
+      <PanelGraense navn="Kvitteringen" noegle={kvittering} onLuk={() => saetKvittering(null)}>
+        <SkriveKvittering kvittering={kvittering} onLuk={() => saetKvittering(null)}
+          onFortryd={fortrydFraKvittering} onSeHistorik={seHistorik} onVis={(p) => gaaTilSted(p.id, false)} onProevIgen={proevOpslagIgen} />
+      </PanelGraense>
+      <PanelGraense navn="Vælgeren" noegle={picker} onLuk={() => { setPicker(null); setPickQuery(''); }} tegn={renderPicker} />
+      <PanelGraense navn="Opret person" noegle={opretPerson} skriver onLuk={() => setOpretPerson(null)} tegn={() => opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
+        onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />} />
+      <PanelGraense navn="Samme person" noegle={ssConfirm} onLuk={() => setSsConfirm(null)} tegn={renderSammeSomConfirm} />
+      <PanelGraense navn="Flyt barn" noegle={flytBarn} onLuk={() => setFlytBarn(null)} tegn={renderFlytBarnPicker} />
+      <PanelGraense navn="Billedvælgeren" noegle={mediaPickerOpen} onLuk={() => setMediaPickerOpen(false)} tegn={renderMediaPicker} />
+      <PanelGraense navn="Tilknyt billede" noegle={mediaTilknytPicker} onLuk={() => { setMediaTilknytPicker(null); setMediaTilknytQuery(''); }} tegn={renderMediaTilknytPicker} />
+      <PanelGraense navn="Vælg billede" noegle={vaelgEksisterende} onLuk={() => { setVaelgEksisterende(null); setVaelgEksisterendeQuery(''); }} tegn={renderVaelgEksisterendeMedie} />
+      <PanelGraense navn="Billedet" noegle={mediaDetalje} skriver onLuk={() => setMediaDetalje(null)} tegn={renderMediaDetalje} />
+      <PanelGraense navn="Billedet findes allerede" noegle={mediaDedup} onLuk={() => setMediaDedup(null)} tegn={renderMediaDedupDialog} />
       {bekraeftDialog}
       {fortrydDialog}
       <UgemtDialog />
@@ -2707,8 +2715,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         </div>
 
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
+        <PanelGraense navn="Forældre" noegle={p.id}>
         <ForaeldreUkendtControl key={p.id} personId={p.id} skjult={skjultForLaesere(p.id)} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
         <ForaeldrePaastandeControl personId={p.id} run={run} sammeSom={sammeSom} />
+        </PanelGraense>
 
         {showAnno && (
           <div style={{ marginTop: 16, ...annoBox }}>
@@ -2719,12 +2729,15 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
         <div style={sectionHeader(22)}>Kerne-fakta · konklusion ← oplysninger</div>
         {!evidence && <div style={{ color: T.inkMuted, fontSize: 13.5 }}>Henter evidens…</div>}
+        <PanelGraense navn="Kerne-fakta" noegle={p.id} tegn={() => <>
         {evidence && FELT_DEFS.flatMap(([felt, label]) => (evidence.felter[felt] ?? [{ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false, stedId: null, stedNavn: null } as FeltEvidens]).map((f) => renderFactCard(p.id, label, f)))}
         {evidence && renderEkstraFelter(p.id, evidence)}
         {evidence?.ukendte?.length ? renderUkendteFelter(evidence.ukendte) : null}
+        </>} />
 
         <div style={sectionHeader(22)}>Hændelser · tidslinje fra prosaen</div>
         {haendelseNotice && <div style={{ ...annoBox, color: T.bordeaux, fontSize: 12.5, marginBottom: 8 }}>{haendelseNotice}</div>}
+        <PanelGraense navn="Hændelser" noegle={p.id} tegn={() => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {tidslinje.map((post) => {
             const dato = post.dato.raw ?? (post.dato.min && post.dato.max && post.dato.min !== post.dato.max
@@ -2781,8 +2794,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           })}
           {!tidslinje.length && <div style={{ color: T.inkMuted, fontSize: 13 }}>Ingen daterede poster endnu.</div>}
         </div>
+        )} />
 
         <div style={sectionHeader(18)}>Minihistorier · alle statusser</div>
+        <PanelGraense navn="Minihistorier" noegle={p.id} tegn={() => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {stories.map((story) => (
             <div key={story.id} style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 10, padding: '10px 12px' }}>
@@ -2812,8 +2827,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           ))}
           {!stories.length && <div style={{ color: T.inkMuted, fontSize: 13 }}>Ingen historier endnu.</div>}
         </div>
+        )} />
 
-        {storyEditor && (
+        <PanelGraense navn="Historien" noegle={p.id} tegn={() => storyEditor && (
           <div aria-busy={storySaving} style={{ marginTop: 10, background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' }}>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
               <span style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600 }}>{storyEditor.storyId == null ? 'Ny minihistorie' : `Redigér historie #${storyEditor.storyId}`}</span>
@@ -2880,14 +2896,16 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             </div>
             </fieldset>
           </div>
-        )}
+        )} />
 
-        {renderFamilieRelationer(p.id)}
+        <PanelGraense navn="Familie og relationer" noegle={p.id} tegn={() => renderFamilieRelationer(p.id)} />
 
+        <PanelGraense navn="Biografien" noegle={p.id}>
         <PersonNarrativeRecordEditor key={`kildeposter:${p.id}`} personId={Number(p.id)} revision={personNarrativeRefresh + aendringsRevision} advar={role === 'redaktion'} onChange={submitNarrativeRecordChange}
           fokus={narrativFokus} onFokus={vedNarrativFokus} spoerg={spoerg} />
+        </PanelGraense>
 
-        {renderMateriale({ subjektType: 'person', subjektId: p.id, uploadTarget: { afbildetPersonId: p.id } })}
+        <PanelGraense navn="Materiale" noegle={p.id} tegn={() => renderMateriale({ subjektType: 'person', subjektId: p.id, uploadTarget: { afbildetPersonId: p.id } })} />
 
         {historikAfsnit('person', String(p.id))}
       </div>
@@ -2998,11 +3016,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             Narrativet kunne ikke hentes: {narrativFejl}{' '}
             <span onClick={() => loadNarrativer(slaegtSubjekt.type, slaegtSubjekt.id)} style={{ fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>Prøv igen</span>
           </div>
-        ) : renderNarrativEditor(slaegtSubjekt)}
-        {slaegtSubjekt.type === 'lineage' && renderMateriale({
+        ) : <PanelGraense navn="Biografien" noegle={slaegtSubjekt.id} tegn={() => renderNarrativEditor(slaegtSubjekt)} />}
+        {slaegtSubjekt.type === 'lineage' && <PanelGraense navn="Materiale" noegle={slaegtSubjekt.id} tegn={() => renderMateriale({
           subjektType: 'lineage', subjektId: String(slaegtSubjekt.id),
           uploadTarget: { objektType: 'lineage', objektId: String(slaegtSubjekt.id) },
-        })}
+        })} />}
         {historikAfsnit(slaegtSubjekt.type, String(slaegtSubjekt.id))}
       </div>
     );
@@ -4396,6 +4414,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         )}
         {erGodsSide && renderHoererUnder(entity === 'majorat' ? 'majorat' : 'gaard')}
         {erGodsSide && role === 'redaktion' && (
+          <PanelGraense navn="Godset" noegle={curRecord.id}>
           <GodsRedigering
             gods={{ id: curRecord.id, navn: curRecord.navn !== undefined ? curRecord.navn : curRecord.label === UDEN_NAVN ? null : curRecord.label, slags: curRecord.slags ?? null }}
             side={entity === 'majorat' ? 'majorat' : 'estate'}
@@ -4411,6 +4430,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             onOpenPerson={(id) => openRecord('person', id)}
             onSammenlagt={(tilId) => openRecord('estate', tilId)}
           />
+          </PanelGraense>
         )}
         {erGodsSide && historikAfsnit('estate', curRecord.id)}
         {vaabenId != null && (
@@ -4431,7 +4451,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         {/* Objekt-foto (Slice 0h): kun estate/arms har et materiale-galleri — øvrige generiske
             entiteter (kilder, organisationer, …) har endnu intet naturligt sted at hænge det op. */}
         {HAR_OBJEKT_MATERIALE.has(entity)
-          ? renderMateriale({ subjektType: db.type, subjektId: curRecord.id, uploadTarget: { objektType: db.type, objektId: curRecord.id } })
+          ? <PanelGraense navn="Materiale" noegle={curRecord.id} tegn={() => renderMateriale({ subjektType: db.type, subjektId: curRecord.id, uploadTarget: { objektType: db.type, objektId: curRecord.id } })} />
           : null}
         {entity === 'arms' && historikAfsnit('coat_of_arms', curRecord.id)}
       </div>
