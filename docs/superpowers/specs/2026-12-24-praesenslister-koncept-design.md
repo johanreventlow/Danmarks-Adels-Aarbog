@@ -4,7 +4,7 @@ Status: **foreslået**; venter på projektejeren. Sag: #883. Tal og metode: [for
 
 **Anbefaling: fortsæt, men justér rækkefølgen.** Udtræk og sammenligning virker på alle seks lister for Reventlow (1997-2014). Det, der mangler, er
 importvejen: den kan i dag hverken skrive om nulevende eller om personer, vi allerede har. Næste skridt er derfor
-[tillægget](2026-12-24-praesenslister-kendte-personer-design.md) (udkast) efter 7b's første import, ikke flere udtræk.
+[tillægget](2026-12-24-praesenslister-kendte-personer-design.md) efter 7b's første import, ikke flere udtræk.
 
 **Rettet 2026-12-24 efter merge:** den første udgave overså, at importvejen ikke kan skrive om kendte personer, og sagde, at alt fra en liste er usynligt, til det
 publiceres. Begge dele er rettet her og i mangellisten.
@@ -59,7 +59,7 @@ kun over ældre lister.
 ## Nulevende
 
 - **Synligheden ændres ikke.** `person.levende` og RLS afgør den. En påstand har intet kladdefelt: om en afdød, synlig person er den synlig, så snart den er
-  skrevet. Derfor godkendes hele arket før skrivningen, og før commit tælles der som gæst: 0 levende.
+  skrevet. Derfor godkendes hele arket først, og alt, der kan ses, udgives i én transaktion, hvor der før commit tælles som gæst: 0 levende.
 - **Børn med, bopæl ikke** (projektejeren 2026-12-24). Eksporten stopper, hvis en del af en bopæl står andre steder end der, hvor den også er trykt.
   Værnet kan kun kende en bopæl, der står i `[ ]`, som bogen skriver den; det gjorde den hver gang i de seks lister. Det fanger også bøjede, i to delte,
   spatierede og de fleste sammensatte former, men ikke et postnummer delt i to grupper.
@@ -72,16 +72,16 @@ kun over ældre lister.
 ## Rækkefølge
 
 1. **7b's første import** (aktivt mål, uændret).
-2. **Tillægget:** [listens påstande på personer, vi har](2026-12-24-praesenslister-kendte-personer-design.md). Dækker mangel 0, 2, 2a, 6 og 8 i
-   [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste). Mangel 9 skal løses først. Tillægget har ikke brug for Bardenfleths ændringer.
+2. **Tillægget:** [én import pr. liste, der opdaterer dem, vi har, og opretter nye](2026-12-24-praesenslister-kendte-personer-design.md). Dækker mangel 0, 2, 2a, 3, 3a, 5, 6 og 8 i
+   [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste). Mangel 9 skal løses først. Oprettelsen bygger oven på Bardenfleths ændringer.
 3. **Reventlow 2012-14** som første liste. Alle 89 personer i den findes i stamtavlen 2018-20, så importen skal ikke oprette nogen,
    men den kræver punkt 2. Derefter de fem ældre.
-4. **Bardenfleth:** stamtavlen 1948 først, så dens lister ovenpå. Listerne kræver også, at nye børn og ægtefæller kan oprettes i en slægt, vi har (mangel 3 og 3a). Listerne kan måske også vise, hvem af de seks mulige nulevende der lever.
+4. **Bardenfleth:** stamtavlen 1948 først, så dens lister ovenpå. Listerne kræver tillæggets anden del, hvor nye børn og ægtefæller oprettes. Listerne kan måske også vise, hvem af de seks mulige nulevende der lever.
    Kræver, at databehandlingen er afklaret (#630).
 
 ## Det skal projektejeren afgøre
 
-1. **Placering:** skal punkt 2-3 være næste mål efter 7b? Det kræver en post i `docs/decisions.md`.
+1. **Placering:** afgjort 2026-12-25: punkt 2-3 er næste mål efter 7b (`docs/decisions.md`).
 2. **Databehandling (#630 punkt 1):** aftale, region og lagring/træning, før andre slægter end Reventlow læses.
 3. **Dødslisterne:** bøgerne fra 2003-05 og frem har også en samlet liste over døde. Den ville forklare, hvem der er faldet ud. Den er ikke frigivet til læsning.
 
