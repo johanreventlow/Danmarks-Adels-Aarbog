@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
+
+- **Problemet:** DAA 1929 skriver »o.« for omkring og ofte »falden«, »dræbt«, »druknet« eller »skudt« i stedet for »†«. Datolæseren læste dem rigtigt,
+  men importens »kun dato«-regel kendte dem ikke. Personen blev oprettet uden årstal; intet blev forkert.
+- **Målt på Ahlefeldt:** 144 datoer mere (92 fødsler, 52 dødsfald). Alle 144 er læst rigtigt. DAA 1948 bruger ikke »o.« og får én dato mere.
+- **Reglen er stadig lukket.** Alt andet end en ren dato springes over som før, fx et sted, »var † 1470« (en grænse, ikke en dødsdato) og
+  »† o. 1575, før 1578«. De ord står kun i postens tekst og kan sættes i Redaktionen.
+- **Python og databasen har samme udtryk** og prøves mod samme eksempelfil. Blokken er ikke kørt i prod; den skal være det, før en kilde med de former importeres.
+
 ## BESLUTTET: tre importer færdige, fast godkendelsesprøve og genkendelse på tværs af slægter, før en ny stamtavle begynder (2026-12-25)
 
 > Projektejeren spurgte, om modellen er stærk nok til at tage flere slægter selvstændigt, og bad om at få anbefalingen skrevet ind her og i roadmappet.
