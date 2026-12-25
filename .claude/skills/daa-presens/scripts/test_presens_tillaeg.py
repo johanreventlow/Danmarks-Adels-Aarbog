@@ -9,6 +9,7 @@ import pytest
 import presens_basis as pb
 import presens_eksport as pe
 import presens_sammenlign as ps
+import presens_tillaeg as pt
 
 NAVNE = ("Prøve", "Prøwe")
 
@@ -179,3 +180,162 @@ def test_basis_fra_kommandolinjen_er_privat_og_viser_kun_antal(tmp_path, capsys)
     assert pb.main([str(tmp_path / "c"), "--udgave", "S", "--sammenligning", str(tmp_path / "s"), "--ud", str(tmp_path / "b")]) == 0
     assert json.loads(capsys.readouterr().out) == {"personer": 2, "familier": 1, "fravalgte": 0}
     assert stat.S_IMODE((tmp_path / "b").stat().st_mode) == 0o600
+
+
+# --- A2: kendt, ny eller kort
+
+def opdeling(b, res, rettelser=None):
+    """Kobler listen til alt, basis har, udgave for udgave, som `presens_sammenlign.py` gør."""
+    udg = {}
+    for n in [n for p in b["personer"] + b["fravalgte"] for n in p["noder"]]:
+        udg.setdefault(n["udgave"], []).append(n)
+    noder = ps.noder_af_liste(res)
+    identitet, _, mulige = ps.kobl([*udg.values(), noder], rettelser)
+    return pe.eksport(res), noder, {"identitet": identitet, "mulige": mulige}
+
+
+def plan(res, b, svar=None, samme=()):
+    """`svar` er {kort-id: valg} eller {kort-id: {valg, vaerdi}}."""
+    e, noder, s = opdeling(b, res, {"samme": [{"a": x, "b": y} for x, y in samme]})
+    return laeg(e, noder, s, b, {k: v if isinstance(v, dict) else {"valg": v} for k, v in (svar or {}).items()})
+
+
+def laeg(e, noder, s, b, svar):
+    return pt.laeg_plan(e, s, b, svar)
+
+
+def af(p, noegle):
+    return next(r for r in p["personer"] if f"L1#{noegle}" in r["noegler"])
+
+
+def kort(p, grund):
+    return [k for k in p["kort"] if k["grund"] == grund]
+
+
+FAR = basis(person("far"))
+
+
+def test_kendt_og_ny():
+    p = plan(liste(post("a", foraelder="far")), FAR)
+    assert (af(p, "far")["udfald"], af(p, "far")["basis_id"], af(p, "far")["levende"]) == ("kendt", "S#I-1", None)
+    assert (af(p, "a")["udfald"], af(p, "a")["id"], af(p, "a")["basis_id"], p["kort"]) == ("ny", "L1#a", None, [])
+
+
+def test_ny_uden_doedstegn_er_levende_uanset_alder():
+    p = plan(liste(post("a", foedt="1890-01-01", foraelder="far")), FAR)
+    assert [(x["udfald"], x["levende"]) for x in p["personer"] if "L1#a" in x["noegler"]] == [("ny", True)]
+
+
+def test_aegtefaelle_uden_doedstegn_er_levende_og_med_doedstegn_doed():
+    p = plan(liste(post("far", gift=[aegte("Eva"), aegte("Ida", "1980-01-01", doed="1990-01-01")])), FAR)
+    assert (af(p, "far/v1")["levende"], af(p, "far/v2")["levende"]) == (True, False)
+
+
+def test_doedstegn_paa_en_kendt_er_et_doedsfald_og_aendrer_ikke_levende():
+    p = plan(liste(post("far", doed="1999-01-01")), FAR)
+    assert (af(p, "far")["udfald"], af(p, "far")["levende"], af(p, "far")["doedsfald"]) == ("kendt", None, True)
+    p = plan(liste(post("far", doed="1999-01-01")), basis(person("far", doed="1999-01-01")))
+    assert af(p, "far")["doedsfald"] is False
+
+
+def test_naesten_traef_er_et_kort_og_kan_besvares():
+    b = basis(person("far"), person("anton", foedt="1950-01-02"))
+    l = liste(post("a", "Børge", foedt="1950-01-02", foraelder="far"))       # samme dag, intet fælles navn
+    k, = kort(plan(l, b), "MULIGT_TRAEF")
+    assert (k["noegler"], k["mod"], k["valg"]) == (["L1#a", "S#I-2"], ["S#I-2"], ["ny", "ikke_oprettet", "kobling"])
+    assert af(plan(l, b, {k["id"]: "ny"}), "a")["udfald"] == "ny"
+    assert af(plan(l, b, {k["id"]: "ikke_oprettet"}), "a")["udfald"] == "ikke_oprettet"
+    p = plan(l, b, samme=[("L1#a", "S#I-2")])
+    assert (af(p, "a")["basis_id"], p["kort"]) == ("S#I-2", [])
+    for valg in ("kobling", "andet"):
+        with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
+            plan(l, b, {k["id"]: valg})
+
+
+def test_naesten_traef_fra_en_nyere_stamtavle_er_ogsaa_et_kort():
+    l = liste(post("a", "Børge", foedt="1950-01-02", foraelder="far"))
+    b = basis(person("far"), person("anton", foedt="1950-01-02"))
+    e, noder, _ = opdeling(b, l)
+    i, _, mulige = ps.kobl([noder, [n for p in b["personer"] for n in p["noder"]]])     # listen først
+    assert [m["node"] for m in mulige] == ["S#I-2"]
+    assert kort(laeg(e, noder, {"identitet": i, "mulige": mulige}, b, {}), "MULIGT_TRAEF")
+
+
+def test_en_person_der_passer_paa_to_i_basis_er_et_kort():
+    b = basis(person("far"), person("anton"))
+    e, noder, s = opdeling(b, liste(post("far")))
+    s["identitet"]["S#I-2"] = s["identitet"]["S#I-1"]
+    k, = laeg(e, noder, s, b, {})["kort"]
+    assert (k["grund"], k["mod"]) == ("MULIGT_TRAEF", ["S#I-1", "S#I-2"])
+    assert af(laeg(e, noder, s, b, {k["id"]: {"valg": "kendt", "vaerdi": "S#I-2"}}), "far")["basis_id"] == "S#I-2"
+    with pytest.raises(pb.TillaegFejl, match="SVAR_UGYLDIGT"):
+        laeg(e, noder, s, b, {k["id"]: {"valg": "kendt"}})
+
+
+def test_samme_nye_person_i_to_poster_uden_kobling_er_et_kort():
+    l = liste(post("a", gift=[aegte("Eva Prøve", foedt="1950-02-03")]), post("e", "Eva Prøve", foedt="1950-02-03", foraelder="far"))
+    b = basis(person("a"), person("far"))
+    k, = kort(plan(l, b), "MULIG_DUBLET")            # ét kort for parret, og det kan ikke fravælge dem begge
+    assert (k["noegler"], k["valg"]) == (["L1#a/v1", "L1#e"], ["ny", "kobling"])
+    assert {r["udfald"] for r in plan(l, b)["personer"] if r["udfald"] != "kendt"} == {"kort"}
+    assert [af(plan(l, b, {k["id"]: "ny"}), x)["udfald"] for x in ("e", "a/v1")] == ["ny", "ny"]
+    p = plan(l, b, samme=[("L1#e", "L1#a/v1")])
+    assert (af(p, "e")["noegler"], p["kort"]) == (["L1#a/v1", "L1#e"], [])
+
+
+def test_samme_foedselsdag_og_navn_i_basis_er_et_kort_ogsaa_for_en_fravalgt():
+    l = liste(post("a", "Anton Emil", foedt="1950-01-02", foraelder="far"))
+    b = basis(person("far"), person("anton emil", foedt="1950-01-02"))
+    e, noder, s = opdeling(b, l)
+    s["identitet"]["L1#a"] = 99                     # et menneske har sagt »forskellige«
+    assert kort(laeg(e, noder, s, b, {}), "MULIG_DUBLET")[0]["mod"] == ["S#I-2"]
+    b["fravalgte"] = [b["personer"].pop(1)]
+    assert kort(laeg(e, noder, s, b, {}), "MULIG_DUBLET")[0]["mod"] == ["S#I-2"]
+
+
+@pytest.mark.parametrize("ny,gammel,svar", [
+    ({"foedt": None}, {}, True), ({}, {"foedt": None}, True), ({"foedt": "1950"}, {"foedt": "1951"}, True),
+    ({"foedt": "1950"}, {"foedt": "1953"}, False), ({"foedt": "1950"}, {"foedt": None, "doed": "1900-01-01"}, False)])
+def test_uden_foedselsdato_er_samme_navn_nok(ny, gammel, svar):
+    b = basis(person("far"), person("anton emil", **gammel))
+    e, noder, s = opdeling(b, liste(post("a", "Anton Emil Prøve", foraelder="far", **ny)))
+    s["identitet"]["L1#a"], s["mulige"] = 99, []
+    assert bool(kort(laeg(e, noder, s, b, {}), "MULIG_DUBLET")) is svar
+
+
+def test_loes_person_gennem_en_anden_loes_er_stadig_loes():
+    l = liste(post("x"), post("y", foraelder="x"))
+    p = plan(l, FAR)
+    assert {x["grund"] for x in p["personer"] if x["udfald"] == "kort"} == {"UDEN_BAAND"} and len(p["kort"]) == 2
+    p = plan(l, FAR, {"UDEN_BAAND:L1#x": "ny"})
+    assert (af(p, "x")["udfald"], af(p, "x")["levende"], af(p, "y")["udfald"]) == ("ny", True, "kort")
+
+
+@pytest.mark.parametrize("afsnit,loes", [(("søskende", 1, "h"), False), (("mor", 1, "h"), False), (("søskende", 2, "h"), True)])
+def test_baand_fra_en_overskrift(afsnit, loes):
+    p = plan(liste(post("h", foraelder="far"), post("x", afsnit=afsnit)), FAR)
+    assert (af(p, "x")["grund"] == "UDEN_BAAND") is loes
+
+
+def test_et_baand_gennem_en_der_ikke_oprettes_taeller_ikke():
+    b = basis(person("far"), person("anton", foedt="1950-01-02"))
+    l = liste(post("a", "Børge", foedt="1950-01-02", foraelder="far"), post("y", foraelder="a"))
+    k, = plan(l, b)["kort"]
+    p = plan(l, b, {k["id"]: "ikke_oprettet"})
+    assert (af(p, "y")["udfald"], af(p, "y")["grund"]) == ("kort", "UDEN_BAAND")
+
+
+def test_fravalgt_i_en_tidligere_liste_oprettes_ikke_nu():
+    b = basis(person("far"), person("anton"))
+    b["fravalgte"] = [b["personer"].pop(1)]
+    assert af(plan(liste(post("anton", foraelder="far")), b), "anton")["udfald"] == "ikke_oprettet"
+
+
+def test_aegtefaelle_uden_navn_oprettes_ikke():
+    p = plan(liste(post("far", gift=[aegte(None, enke="enke 2. jan. 1990")])), FAR)
+    assert (af(p, "far/v1")["udfald"], p["kort"]) == ("kun_oplysning", [])
+
+
+def test_svar_uden_kort_stopper():
+    with pytest.raises(pb.TillaegFejl, match="SVAR_RAMMER_IKKE:1"):
+        plan(liste(post("far")), FAR, {"UDEN_BAAND:L1#far": "ny"})
