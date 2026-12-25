@@ -54,11 +54,16 @@ _HENVISNING = re.compile(
     r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):(?:\s*(\w+) Slægte?led\b(?:\s+([IVX]+)\b)?)?")
 #: Herfra kan oplysningerne være en andens: vielse (også »g.m.«, »gift«, »viet«) eller en forældreparentes.
 _ANDRE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|[Gg]\.(?=\s|m\.|\d))|\((?:F\.|Forældre)\s*:")
+#: Ord og tegn, der gør et årstal til andet end et sikkert årstal; samme liste som private.sikkert_aar.
+FORBEHOLD = re.compile(r"[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtr|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig"
+                       r"|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé])", re.I)
 #: Fødselsåret står før første komma efter tekstens første »f.«; »f. i Testby, 1704 Fændrik« har intet fødselsår.  Et år med en åben øvre
-#: grænse er ikke et fødselsår (»efter 1900«, »tidligst«, »1900-10«, »el. 1915«, »1905?«, to årstal): så kan personen leve i dag.
+#: grænse er ikke et fødselsår (»efter 1900«, »tidligst«, »1900-10«, »el. 1915«, »1905?«, to årstal): så kan personen leve i dag.  »Omkring«
+#: tæller kun, når året ligger mindst ti år før grænsen (»f. o. 1550«).
 FOEDT = re.compile(
     r"\A(?:(?!(?<!\w)f\.).)*(?<!\w)f\.(?!\s*(?:ca\b|omkr))"
     r"(?![^†;,]*(?:\?|(?<!\w)(?i:efter|eft|tidligst|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller)(?!\w)|\b1\d{3} *[-–—/] *\d))"
+    rf"(?![^†;,]*(?<!\w)(?i:o|c|ca|circa|omkring|omtr|omtrent)(?!\w)[^†;,]*\b(?:{'|'.join(map(str, range(FOEDT_GRAENSE - 9, 2000)))})\b)"
     r"(?=[^†;,]*?\b(1\d{3})\b)(?![^†;,]*\b(?!\1)1\d{3}\b)", re.S)
 #: Personens dødskors; »—†« er slutningen på et embede.
 DOED = re.compile(r"(?<![—–-])†(?:[^;,†]*?\b(1\d{3})\b)?")
@@ -178,22 +183,26 @@ def saml(linjer: list[str]) -> str:
     return ud
 
 
-#: »1905 (?)« og »1905 (el. 1908)«: en parentes, der tager forbehold for det, der står før den.
-TVIVL_I_PARENTES = re.compile(r"\( *(?:\?|(?:el|eller|c|ca|o|omkr|vistnok|maaske|måske)(?![a-zæøåé]))[^()]*\)", re.I)
-_TVIVL_OM_TAL = re.compile(r"(?<=[0-9]) *" + TVIVL_I_PARENTES.pattern, re.I)
+#: »1905 (?)«, »1905 (formentlig)« og »1905 (1908)«: en parentes, der tager forbehold for det, der står før den.
+#: Den begynder med forbeholdet eller et årstal, eller den står lige efter et tal og har forbeholdet et sted.
+TVIVL_I_PARENTES = re.compile(rf"\( *(?:(?:Aar|År)(?:et)? *)?(?:{FORBEHOLD.pattern}|(?:1[0-9]{{3}}|20[0-9]{{2}})(?![0-9]))[^()]*\)"
+                              rf"|(?<=[0-9]) *\([^()]*(?:{FORBEHOLD.pattern})[^()]*\)", re.I)
 
 
 def uden_parenteser(tekst: str) -> tuple[str, bool]:
     """Teksten med parentesers indhold som mellemrum (samme længde), og om en parentes mangler sin slutning.  Et forbehold for et tal
     (»1905 (?)«) bliver til et spørgsmålstegn, så det ikke forsvinder."""
-    tekst = _TVIVL_OM_TAL.sub(lambda m: "?".ljust(len(m[0])), tekst)
-    ud, dybde = [], 0
-    for tegn in tekst:
+    ud, dybde, start = [], 0, 0
+    for i, tegn in enumerate(tekst):
         if tegn == "(":
+            start = start if dybde else i
             dybde += 1
         ud.append(" " if dybde else tegn)
         if tegn == ")" and dybde:
             dybde -= 1
+            ved_tal = re.search(r"[0-9]\s*\Z", tekst[:start]) or re.match(r"\s*[0-9]", tekst[i + 1:])
+            if not dybde and ved_tal and TVIVL_I_PARENTES.search("0(" + re.sub("[()]", " ", tekst[start:i]) + ")"):
+                ud[start] = "?"
     return "".join(ud), dybde > 0
 
 

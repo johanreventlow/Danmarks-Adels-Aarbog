@@ -354,11 +354,15 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
     FROM regexp_matches(p_tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
 $$;
 
--- En parentes, der tager forbehold for det, der står før den (»1905 (?)«, »1905 (el. 1908)«), bliver til et spørgsmålstegn.
+-- En parentes, der tager forbehold for det, der står før den (»1905 (?)«, »1905 (formentlig)«, »1905 (1908)«), bliver til et spørgsmålstegn.
 CREATE FUNCTION private.tvivl_i_parentes(p_tekst text) RETURNS text
-LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
-  SELECT regexp_replace(p_tekst,'[(] *(?:[?]|(?:el|eller|c|ca|o|omkr|vistnok|maaske|måske)(?![a-zæøåé]))[^()]*[)]',' ? ','gi')
-$$;
+LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+DECLARE v text:=p_tekst; c constant text:='[(] *(?:(?:aar|år)(?:et)? *)?(?:[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtr|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé])|(?:1[0-9]{3}|20[0-9]{2})(?![0-9]))[^()]*[)]'
+    ||'|(?<=[0-9]) *[(][^()]*(?:[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtr|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé]))[^()]*[)]';
+BEGIN
+  WHILE v ~* c LOOP v:=regexp_replace(v,c,' ? ','gi'); END LOOP;   -- også når forbeholdet står i en parentes i parentesen
+  RETURN v;
+END $$;
 
 -- Slutter teksten inde i en parentes? Navnet efter den er så en andens ægtefælle (»Gift m. A. B. (g. 2° m. C. D.)«).
 CREATE FUNCTION private.i_aaben_parentes(p_foer text) RETURNS boolean
@@ -373,11 +377,11 @@ END $$;
 -- dødstegn (også i en parentes), en parentes uden slutning, eller at en anden ægtefælle allerede er nævnt efter vielsesordet.
 CREATE FUNCTION private.vielse_aar_klassisk(p_foer text) RETURNS integer
 LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,private AS $$
-DECLARE v text:=private.tvivl_i_parentes(translate(lower(p_foer),chr(160)||chr(8239),'  ')); c_liv constant text:='†|(?<![a-zæøåé])(?:f|d|født|død)(?![a-zæøåé])';
+DECLARE v text:=translate(lower(p_foer),chr(160)||chr(8239),'  '); c_liv constant text:='†|(?<![a-zæøåé])(?:f|d|født|død)(?![a-zæøåé])';
 BEGIN
   FOR i IN 1..5 LOOP
     v:=regexp_replace(v,'[(][^()]*(?:'||c_liv||')[^()]*[)]',' † ','g');
-    v:=regexp_replace(v,'[(][^()]*[)]',' ','g');
+    v:=regexp_replace(private.tvivl_i_parentes(v),'[(][^()]*[)]',' ','g');
   END LOOP;
   IF v ~ '[()]' THEN RETURN NULL; END IF;
   v:=(regexp_match(v,'^.*(?:(?<![a-zæøåé])(?:gift|viet|kopuleret|g[.])|[0-9] *[°º]|[.] *gang(?![a-zæøåé]))(.*)$'))[1];
@@ -417,9 +421,9 @@ $$;
 -- ud, teksten må kun have ét »f.«, og året skal være sikkert; ellers er svaret NULL.
 CREATE FUNCTION private.aegtefaelle_foedselsaar(p_tekst text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog,private AS $$
-DECLARE v text:=private.tvivl_i_parentes(translate(p_tekst,chr(160)||chr(8239),'  ')); v_stykke text; v_aar integer;
+DECLARE v text:=translate(p_tekst,chr(160)||chr(8239),'  '); v_stykke text; v_aar integer;
 BEGIN
-  FOR i IN 1..5 LOOP v:=regexp_replace(v,'[(][^()]*[)]',' ','g'); END LOOP;
+  FOR i IN 1..5 LOOP v:=regexp_replace(private.tvivl_i_parentes(v),'[(][^()]*[)]',' ','g'); END LOOP;   -- indefra: et forbehold bliver til »?«
   -- Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
   v_stykke:=(regexp_match(v,'^(?:[[:space:]]+(?:til|paa|på|af|von|v[.]|de|van)[[:space:]](?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|[[:space:]]og[[:space:]]))'
                             '[^,;†]*(?=,))?[[:space:],]*f[.]([^†;,]*)'))[1];
