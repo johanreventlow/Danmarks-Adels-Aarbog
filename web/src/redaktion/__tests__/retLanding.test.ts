@@ -52,6 +52,12 @@ describe('læserens egne id’er', () => {
     expect(Object.keys(alle).length).toBeGreaterThan(2);
     for (const [navn, maal] of Object.entries(alle)) expect(`${navn} = ${maal}`).toMatch(/→ (Samlet|7|8): [^|]+$/);
   });
+  test.each(['8', '7'])('udgave %s: også noternes og redaktionens id’er rammer en linje', (valgt) => {
+    const { input, i } = opsaet(ROWS);
+    const v = byggUdgaveFakta(input, valgt);
+    const ekstra = [...v.linjer.flatMap((l) => [...(l.ogsaaSom ?? []), ...(l.redaktionens ?? [])]), ...v.kunI.flatMap((k) => k.redaktionens ?? [])];
+    for (const x of ekstra) expect(findLanding({ udgave: valgt, fakta: x.factIds! }, valgt, i).kandidater.length).toBeGreaterThan(0);
+  });
   test('et embede i begge udgaver lander på én linje i Samlet; et i én udgave bliver i udgaven', () => {
     const embede = (id: number, personId: string) => relation(id, personId, { art: 'hverv', objektType: 'organisation', objektId: '900060', navn: 'Eksempelamt', rolle: 'amtmand', valgtAssertionId: '900901' });
     const { i } = opsaet(ROWS, [embede(900021, NY), embede(900022, GAMMEL)]);
