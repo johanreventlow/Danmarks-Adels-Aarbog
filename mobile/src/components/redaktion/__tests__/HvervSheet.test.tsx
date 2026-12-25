@@ -6,6 +6,7 @@ const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '900001' }),
   useRouter: () => ({ push: mockPush, back: jest.fn(), navigate: jest.fn() }),
+  useFocusEffect: jest.fn(),
 }));
 jest.mock('../../TopBar', () => ({ TopBar: () => null }));
 type Vaelger = { type: string; onValg: (v: { objektType: string; objektId: string; navn: string }) => void; onLukket: () => void };
@@ -47,7 +48,7 @@ beforeEach(() => {
   mockRelationer.mockReset().mockResolvedValue([]);
   useStore.setState({
     session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null, dryRun: false,
-    loadRedaktionModel: jest.fn(async () => undefined),
+    loadRedaktionModel: jest.fn(async () => 'ok' as const),
     redaktionModel: buildModel({
       persons: [{ id: '900001', name: 'Eksempel Anna', born: null, died: null, years: '', title: '', bio: '', privat: false }],
       unions: [], parentChild: [],

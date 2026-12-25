@@ -2,6 +2,33 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: tre importer færdige, fast godkendelsesprøve og genkendelse på tværs af slægter, før en ny stamtavle begynder (2026-12-25)
+
+> Projektejeren spurgte, om modellen er stærk nok til at tage flere slægter selvstændigt, og bad om at få anbefalingen skrevet ind her og i roadmappet.
+
+- **Vurderingen:** næsten, men ikke endnu. Læsning, opdeling og udtræk kan køre stort set selvstændigt. Importen kan ikke: hver ny årbog har krævet nye
+  regler, og ingen stamtavle er kommet hele vejen gennem den nye kæde i prod.
+- **Rækkefølgen** står i [roadmappet](evidensbaseret-genimport/roadmap.md) (»Før en ny stamtavle begynder«): de tre igangværende importer, godkendelsesprøven,
+  genkendelsen på tværs af slægter og så én slægt mere fra DAA 1929 eller 1948 som gentagelsesprøve.
+- **Hvorfor en fast prøve:** de farligste fejl er stille. I lokale prøver af DAA 1929 gav navnereglen 23 ægtefæller et halvt navn, og dækningskontrollen godkendte
+  en kørsel, hvor alle ægtefæller manglede på grund af en fejl i et hjælpeprogram. Kun et facit lavet i hånden viste det. Begge er fundet før import.
+- **Hvorfor genkendelse på tværs:** slægterne giftede sig ind i hinanden. Problemet vokser med hver slægt og afgør, om »er vi i familie?« svarer rigtigt. Det er
+  ikke målt endnu, hvor mange der bliver oprettet to gange.
+- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 90 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (66 på grund af en
+  titel i navnet), og ægtefællen skal oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
+- **Fravalgt:** at begynde på flere slægter nu og rette modellen undervejs. Så skal samme fejl findes og rettes i flere bøger på én gang.
+- **Uændret:** 7b er det aktive mål, og tillægget til præsenslisterne (#883) er næste mål efter 7b's første import.
+
+## BESLUTTET: en præsensliste både opdaterer kendte personer og opretter nye; næste mål efter 7b's første import (#883, 2026-12-25)
+
+> Projektejeren 25/12: »ja, tillægget skal være næste mål«, og idealet er »en kombination af tillæg og import, sådan at allerede eksisterende personer bliver opdateret
+> med nye data for hver ny præsensliste, og at nytilkomne børn og ægtefæller oprettes«.
+
+- **Én liste, ét ark, én import.** Fravalgt: to importer pr. liste, først opdatering og så oprettelse. Det giver to ark og to fortrydelser for den samme side i bogen.
+- **Rækkefølge:** 7b's første import er stadig det aktive mål. Tillægget bygges oven på Bardenfleths databaseændringer, fordi begge rører de samme funktioner.
+- **Ikke afgjort endnu:** om bogens ordrette tekst om nulevende må gemmes, og de øvrige punkter i
+  [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 10. Hver databaseændring og hver import kræver sit eget ja.
+
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
 
 - **Filens indhold (version 3).** De bladtyper, der er slået til, er portrætter, »på denne dag« og samlede blade. Teksten til en biografi klippes derfor
@@ -123,6 +150,24 @@ Fixturerne i importtestene bygger nu spændet som eksporten: i postens tekst og 
 
 **Kendt rest (ikke rettet her):** eksportens mønster er grådigt. Står der to henvisninger i samme post uden en lang tankestreg imellem (fx »Søn: … nr. 6 … 2 børn: … nr. 7«),
 bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. Intet bliver forkert, men der kan komme flere kort end nødvendigt.
+
+## BESLUTTET: fast, ugentlig sikkerhedskopi af database og billeder (2026-12-23)
+
+> Design: [fast sikkerhedskopi](superpowers/specs/2026-12-23-fast-sikkerhedskopi-design.md). Brug: [runbook](runbooks/sikkerhedskopi.md).
+
+- **Svaret på (#423 punkt 26): ét script på projektejerens Mac, ugentligt.** En betalt Supabase-plan er ikke valgt nu; den kan komme oveni
+  og dækker ikke billederne. Kopien tager database og billeder, krypteres og lægges to steder.
+- **Rytmen er onsdag kl. 22**, med et tjek kl. 9, 13, 17, 21 og ved login. Tjekket siger til, når noget er galt, og tager selv en kopi, når den nyeste
+  er over 7 dage. Det gælder først, når projektejeren har kørt `installer`; indtil da startes kopien i hånden.
+- **Mac'en kører en installeret udgave, ikke repoet,** så en gren under arbejde aldrig kan ændre kopien. Den tages fra main, og en ny udgave skal
+  installeres igen. Prisen er en besked, hver gang værktøjet er ændret på main.
+- **Kan værktøjet ikke starte, viser `launchd`-opgaven selv et vindue.** Kendt hul: er Mac'en slukket, eller er opgaverne slået fra under »Tillad i
+  baggrunden«, kommer der hverken kopi eller besked.
+- **Gamle kopier slettes automatisk:** alle gode gemmes i 30 dage (24/12: så kopien før en prod-ændring overlever). Derefter den nyeste gode pr. uge i 8 uger og den første pr. måned, til de er
+  højst 90 dage gamle (24/12, i stedet for et halvt år, så løftet om slettede navne i #783 holder; grænsen i koden er 83 dage, fordi der
+  kun slettes ved ugens nye kopi). Aldrig den nyeste gode. Kun efter en ny, kontrolleret kopi. Godkendelsen af designet er godkendelsen af sletningen.
+- **Forbindelsen til databasen bruger `verify-full`** med Supabases rodcertifikat i mappen, ikke `require`: jobbet kører uden opsyn. Skiftes
+  certifikatet, stopper kopien med besked.
 
 ## REVIEW 39: teknisk helhedsreview af kode, database og drift (2026-12-23)
 
