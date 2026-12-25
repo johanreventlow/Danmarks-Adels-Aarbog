@@ -1,14 +1,5 @@
 # Changelog
 
-## 2026-12-25 — Hjemmesiden kan vise flere slægter (7b L4)
-
-Nye slægter blev vist som linjer under Reventlow. Nu læses slægterne fra databasen, og hver får sin egen forside med stamtræ, besiddelser, kort og våben.
-
-- Læsere ser kun udgivne slægter, så der er intet nyt at se for dem, før en slægt udgives. Redaktører ser også de andre, mærket »Ikke udgivet«.
-- Personsiden siger personens egen slægt; er en person født i to, nævnes begge. »Vis i stamtræet« går til den rigtige slægts træ, også for en ægtefælle uden linje.
-- Søgningen deler linjerne efter slægt og siger slægten ved hvert fund, når der er flere.
-- Redaktionens linjevælgere og telefonen følger i egne PR'er.
-
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i telefonens redaktion (#860 R39-10)
 
 Telefonen viste det gamle navn, til appen blev genstartet. Nu hentes redaktionens data igen efter hvert gem på en person, efter en fortrydelse og
