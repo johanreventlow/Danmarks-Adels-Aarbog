@@ -2278,12 +2278,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
       <PanelGraense navn="Topbjælken" tegn={renderTopBar} />
-      {foraeldede.length > 0 && (
+      <PanelGraense navn="Beskeden om forældede linjer" noegle={foraeldede} tegn={() => foraeldede.length > 0 && (
         <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
           <span style={{ flex: 1 }}>Ændringen er gemt, men personens linje kunne ikke hentes igen for {foraeldede.map((id) => `»${persons.find((p) => p.id === id)?.navn ?? `person ${id}`}«`).join(', ')}. Navn, årstal, »Levende« og »Privat« kan være forældet.</span>
           <button type="button" onClick={() => foraeldede.forEach(hentPersonLinje)}>Hent linjen igen</button>
         </div>
-      )}
+      )} />
       {dryRun && (
         <div role="region" aria-label="Øvetilstand" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '7px 26px', background: '#f6e6bd', borderBottom: '1px solid #e0c98a', fontSize: 13.5, color: T.ink }}>
           <span>Øvetilstand: intet bliver gemt</span>
