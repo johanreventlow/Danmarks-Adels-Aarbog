@@ -185,7 +185,8 @@ _FORKORT = re.compile(r"(?:^|[\s.(])(?:sst|K|Kr|sg|Kbh|Frbg|Chbg|A|m|H|D)\.$")
 #: »cand.mag.«, »dr. phil.«, »Dr.ing.« beholder punktummet, »skovrider.« gør ikke
 _TITELFORKORT = re.compile(r"(?:^|\s)(?:cand|dr|lic|mag|stud|af)\.?\s?[a-zæøå.]{2,8}\.$", re.I)
 #: Led efter et stednavn, der hører til stedet: »i Prøveby, New York, U.S.A.«
-_REGION = {"New Jersey", "New York", "California", "Connecticut", "U.S.A", "USA", "England", "Skotland", "Irland", "Tyskland",
+_REGION = {"New Jersey", "New York", "California", "Calif", "CA", "Wash", "Connecticut", "U.S.A", "USA",
+           "England", "Skotland", "Irland", "Tyskland",
            "Holsten", "Slesvig", "Mecklenburg", "Bayern", "Østrig", "Schweiz", "Frankrig", "Italien", "Spanien", "Portugal",
            "Belgien", "Holland", "Norge", "Sverige", "Finland", "Polen", "Rusland", "Canada", "Australien", "Argentina",
            "Brasilien", "Sydafrika", "Kenya", "Fyn", "Jylland", "Sjælland", "Lolland", "Falster", "Skåne"}
@@ -381,9 +382,10 @@ def _person(t: str, stil: str, partner: bool = False) -> dict:
             p["doed"] = _begivenhed(x[1:])
             sidst = p["doed"] if p["doed"]["sted"] else None
             continue
-        elif x.rstrip(" .") in _REGION and sidst is not None:
-            # efter »i Prøveby« er »New York« en del af stedet, ikke en stilling
-            sidst["sted"] += ", " + (x.rstrip(" ") if x.count(".") > 1 else x.rstrip(" ."))
+        elif sidst is not None and (r := re.fullmatch(r"([^()]+?)[ .]*(?:\(([^()]*)\)[ .]*)?", x)) and r[1] in _REGION:
+            # efter »i Prøveby« er »New York« en del af stedet, ikke en stilling; sognet kan stå efter: »CA. (Test K.)«
+            sidst["sted"] += ", " + (x.rstrip(" ") if x.count(".") > 1 and not r[2] else r[1])
+            sidst["sogn"] = sidst["sogn"] or r[2]
             continue
         elif re.match(r"født\s+\S", x) and p["foedenavn"] is None:
             p["foedenavn"] = x[5:].strip(" .")
@@ -641,8 +643,11 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
         aaben.pop("_boern")
         afvig.append({"kode": "BOERN_MANGLER", "post": aaben["id"], "tekstlinje": aaben["tekstlinje"]})
     luk()
-    sidste_sted = None
+    sidste_sted, partner_sted, forrige = None, None, None
     for p in poster:
+        # barnets »sst.« lige efter forældrenes post er den sidst nævnte forælders fødested; ellers er to steder tvetydigt
+        if partner_sted and partner_sted != sidste_sted:
+            sidste_sted = partner_sted if p["foraelder"] == forrige else None
         steder = [p["foedsel"], p["doed"]]
         for a in p["aegteskaber"]:
             steder += [a["vielse"], *([a["partner"]["foedsel"]] if a["partner"] else [])]
@@ -660,6 +665,9 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
         # kun den umiddelbart foregående post; ellers er stedet ukendt
         f = steder[0] or {}
         sidste_sted = f.get("sted_udledt") if f.get("sted") == "sst." else f.get("sted")
+        partner = [a["partner"]["foedsel"] or {} for a in p["aegteskaber"] if a["partner"]]
+        partner_sted = (partner[-1].get("sted_udledt") or partner[-1].get("sted")) if partner else None
+        forrige = p["id"]
     boern = Counter(p["foraelder"] for p in poster if p["foraelder"])
     for p in poster:
         p.pop("_boern", None)
