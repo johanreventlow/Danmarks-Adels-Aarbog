@@ -11,6 +11,7 @@ import { SkrivePreviewSheet } from '../../../components/redaktion/SkrivePreviewS
 import { Body, BtnLabel, Mono, Serif } from '../../../components/Typography';
 import { fetchHistorik, fetchDoedeLinks, type HistPost, type DoedLink } from '../../../data/redaktionRead';
 import { type Change, oversaetFejl, erFortrydKonflikt } from '../../../data/redaktionWrite';
+import { genindlaesRedaktion } from '../../../store/genindlaesRedaktion';
 import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 
@@ -107,7 +108,7 @@ function HistorikVisning({ id }: { id: string | undefined }) {
       <SkrivePreviewSheet
         change={pending}
         onClose={() => setPending(null)}
-        onApplied={() => { setPending(null); indlæs(); }}
+        onApplied={() => { setPending(null); indlæs(); void genindlaesRedaktion(); }}
         onError={handleError}
       />
     </View>

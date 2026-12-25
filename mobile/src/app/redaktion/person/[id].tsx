@@ -910,6 +910,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         onError={() => { if (pending?.art === 'setPrivat') genhentPrivat(); }}
         onApplied={async (result) => {
           const applied = pending;
+          void genindlaesRedaktion(); // navn og årstal kommer fra modellen (R39-10); skærmen og ugemt tekst bliver stående
           if (applied?.art === 'setPrivat') genhentPrivat();
           const storageWarning = applied?.art === 'udrensMedia'
             ? await cleanupUdrensStorage(result, async (bucket, stier) => {
