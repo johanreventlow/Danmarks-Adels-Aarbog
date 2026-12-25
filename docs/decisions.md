@@ -81,8 +81,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Rækkefølge:** 7b's første import er stadig det aktive mål. Tillægget bygges oven på Bardenfleths databaseændringer, fordi begge rører de samme funktioner.
 - **Bekræftelser gemmes** (projektejeren 25/12): gentager listen noget, databasen har, skrives det som endnu en påstand med kildehenvisning på det
   samme faktum, så man kan se, hvor mange bøger der er enige. Konklusionen ændres ikke.
-- **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. **Ikke afgjort endnu:** det sidste punkt i
-  [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 10 (nye bånd, N6). Hver databaseændring og hver import kræver sit eget ja.
+- **Et nyt barn skjuler ikke forældrenes vielse** (projektejeren 25/12: »Nej, behold den synlig«): er begge ægtefæller offentlige, ser gæster vielse og
+  skilsmisse, også når et barn lever. I dag skjuler ét ikke-offentligt medlem dem (`family_offentlig`). Barnet, familiens billeder og kilder er fortsat
+  skjult, og en levende ægtefælle skjuler stadig vielsen. Fravalgt: at beholde reglen og kun vise de ramte familier på arket. Reglen kommer til at gælde
+  alle familier og skal være i prod, før en liste opretter nye personer; lister med kun kendte personer venter ikke på den. Opgave B0 i
+  [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md); hænger sammen med #909. Intet er bygget.
+- **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. Hver databaseændring og hver import kræver sit eget ja.
 
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
 
