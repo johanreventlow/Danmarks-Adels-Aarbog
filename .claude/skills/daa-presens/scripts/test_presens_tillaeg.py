@@ -642,6 +642,12 @@ def test_vielse_holdes_op_mod_begge_aegtefaellers_noder():
     assert [k["grund"] for k in p["kort"]] == ["MODSTRID_VIELSE"]
 
 
+@pytest.mark.parametrize("trykt,udfald", [("5. maj 1975", "bekraeftet"), ("6. maj 1975", "kort"), ("1975", "mere_praecis")])
+def test_stamtavlens_trykte_dato_gaelder_naar_graenserne_kun_er_aaret(trykt, udfald):
+    b = basis(person("far", gift=[hustru("Mor", dato_raw=trykt, date_min="1975-01-01", date_max="1975-12-31")]))
+    assert en(plan(liste(post("far", gift=[G1])), b), "vielse")[0] == udfald
+
+
 def test_samme_vielse_i_begge_poster_er_kun_ny_en_gang():
     l = liste(post("far", gift=[aegte("Eva")]), post("e", "Eva", koen="kvinde", gift=[aegte("Far")]))
     p = plan(l, FAR, samme=[("L1#far/v1", "L1#e")])

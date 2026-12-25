@@ -7,6 +7,7 @@ from collections import Counter
 
 from presens_basis import TillaegFejl, paa_identitet
 from presens_eksport import _glat
+from presens_parser import laes_dato
 from presens_sammenlign import (_TITEL, _TITELORD, _aarsafstand, _dag, _faelles_navn, _i_prosa, _med_foedenavn, _stilling_noegle,
                                 bedoem, fakta, fold, lydnoegle, navneled)
 
@@ -420,9 +421,13 @@ def _doem(k: str, gammel, ny, node: str) -> tuple:
 
 
 def _led(b: dict) -> dict:
-    """En begivenheds dele.  En dato, vi ikke kan læse, er stadig en dato; »...« er det ikke."""
+    """En begivenheds dele.  En dato, vi ikke kan læse, er stadig en dato; »...« er det ikke.  Udtrækket af 1939 har ofte kun året
+    som grænser, selv om dagen er trykt; så gælder den trykte dag, ellers kunne en modstrid gemme sig som »mere præcis«."""
     raa, sted = b.get("raa") or "", b.get("sted_udledt") or b.get("sted")
-    return {"dato": (b["min"], b["max"]) if b.get("min") else None, "sted": sted if sted != "sst." else None, "sogn": b.get("sogn"),
+    dato, trykt = (b["min"], b["max"]) if b.get("min") else None, laes_dato(raa.lower().lstrip("*† "))
+    if dato and trykt["min"] and dato[0] <= trykt["min"] and trykt["max"] <= dato[1]:
+        dato = trykt["min"], trykt["max"]
+    return {"dato": dato, "sted": sted if sted != "sst." else None, "sogn": b.get("sogn"),
             "ulaest": fold(raa) if not b.get("min") and re.search(r"\d", raa) else None}
 
 
