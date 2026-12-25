@@ -349,23 +349,39 @@ END $$;
 -- Det ene årstal i teksten, når det er sikkert. NULL ved flere årstal, et spænd (»1850-60«) eller et forbehold: »efter 1900« er kun en nedre grænse.
 CREATE FUNCTION private.sikkert_aar(p_tekst text) RETURNS integer
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
-  SELECT CASE WHEN p_tekst !~* '[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé])'
-                   AND p_tekst !~ '[0-9]{4} *[-–/] *[0-9]' AND count(DISTINCT m[1])=1 THEN min(m[1])::integer END
+  SELECT CASE WHEN p_tekst !~* '[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtr|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé])'
+                   AND p_tekst !~ '[0-9]{4} *[-–—/] *[0-9]' AND count(DISTINCT m[1])=1 THEN min(m[1])::integer END
     FROM regexp_matches(p_tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
 $$;
+
+-- En parentes, der tager forbehold for det, der står før den (»1905 (?)«, »1905 (el. 1908)«), bliver til et spørgsmålstegn.
+CREATE FUNCTION private.tvivl_i_parentes(p_tekst text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+  SELECT regexp_replace(p_tekst,'[(] *(?:[?]|(?:el|eller|c|ca|o|omkr|vistnok|maaske|måske)(?![a-zæøåé]))[^()]*[)]',' ? ','gi')
+$$;
+
+-- Slutter teksten inde i en parentes? Navnet efter den er så en andens ægtefælle (»Gift m. A. B. (g. 2° m. C. D.)«).
+CREATE FUNCTION private.i_aaben_parentes(p_foer text) RETURNS boolean
+LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+DECLARE v text:=p_foer;
+BEGIN
+  WHILE v ~ '[(][^()]*[)]' LOOP v:=regexp_replace(v,'[(][^()]*[)]',' ','g'); END LOOP;
+  RETURN strpos(v,'(')>0;
+END $$;
 
 -- Vielsens år i teksten før ægtefællens navn: det sikre årstal efter det sidste vielsesord eller nummer. NULL ved tvivl: et fødsels- eller
 -- dødstegn (også i en parentes), en parentes uden slutning, eller at en anden ægtefælle allerede er nævnt efter vielsesordet.
 CREATE FUNCTION private.vielse_aar_klassisk(p_foer text) RETURNS integer
 LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,private AS $$
-DECLARE v text:=translate(lower(p_foer),chr(160)||chr(8239),'  '); c_liv constant text:='†|(?<![a-zæøåé])(?:f|d|født|død)(?![a-zæøåé])';
+DECLARE v text:=private.tvivl_i_parentes(translate(lower(p_foer),chr(160)||chr(8239),'  ')); c_liv constant text:='†|(?<![a-zæøåé])(?:f|d|født|død)(?![a-zæøåé])';
 BEGIN
   FOR i IN 1..5 LOOP
     v:=regexp_replace(v,'[(][^()]*(?:'||c_liv||')[^()]*[)]',' † ','g');
     v:=regexp_replace(v,'[(][^()]*[)]',' ','g');
   END LOOP;
+  IF v ~ '[()]' THEN RETURN NULL; END IF;
   v:=(regexp_match(v,'^.*(?:(?<![a-zæøåé])(?:gift|viet|kopuleret|g[.])|[0-9] *[°º]|[.] *gang(?![a-zæøåé]))(.*)$'))[1];
-  IF v IS NULL OR v ~ ('[(;]|(?<![a-zæøåé])og(?![a-zæøåé])|'||c_liv) OR (SELECT count(*) FROM regexp_matches(v,'(?<![a-zæøåé])(?:m[.]|med(?![a-zæøåé]))','g'))>1 THEN RETURN NULL; END IF;
+  IF v IS NULL OR v ~ (';|(?<![a-zæøåé])og(?![a-zæøåé])|'||c_liv) OR (SELECT count(*) FROM regexp_matches(v,'(?<![a-zæøåé])(?:m[.]|med(?![a-zæøåé]))','g'))>1 THEN RETURN NULL; END IF;
   RETURN private.sikkert_aar(v);
 END $$;
 
@@ -398,21 +414,22 @@ $$;
 
 -- Ægtefællens fødselsår i klausulens tekst efter navnet. Modellen gengiver kun navnet i en vielse, så året står uden for dens citat, og
 -- dødsreglen ville kræve et kort for hver ægtefælle. Året må aldrig være en andens: »f.« skal følge lige efter navnet, når parenteser er taget
--- ud, og teksten må kun have ét »f.«; ellers er svaret NULL.
+-- ud, teksten må kun have ét »f.«, og året skal være sikkert; ellers er svaret NULL.
 CREATE FUNCTION private.aegtefaelle_foedselsaar(p_tekst text) RETURNS text
-LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
-DECLARE v text:=translate(p_tekst,chr(160)||chr(8239),'  '); v_stykke text;
+LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog,private AS $$
+DECLARE v text:=private.tvivl_i_parentes(translate(p_tekst,chr(160)||chr(8239),'  ')); v_stykke text; v_aar integer;
 BEGIN
   FOR i IN 1..5 LOOP v:=regexp_replace(v,'[(][^()]*[)]',' ','g'); END LOOP;
   -- Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
   v_stykke:=(regexp_match(v,'^(?:[[:space:]]+(?:til|paa|på|af|von|v[.]|de|van)[[:space:]](?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|[[:space:]]og[[:space:]]))'
                             '[^,;†]*(?=,))?[[:space:],]*f[.]([^†;,]*)'))[1];
-  IF v_stykke IS NULL OR v ~ '[()]' OR v_stykke ~ '^[[:space:]]*(?:efter|ca|omkr)'
+  IF v_stykke IS NULL OR v ~ '[()]'
      OR (SELECT count(*) FROM regexp_matches(v,'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f[.]','g'))<>1 THEN RETURN NULL; END IF;
-  RETURN (regexp_match(v_stykke,'(?<![0-9])(1[0-9]{3})(?![0-9])'))[1];
+  v_aar:=private.sikkert_aar(v_stykke);
+  RETURN CASE WHEN v_aar<2000 THEN v_aar::text END;
 END $$;
 REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),private.aegtefaelle_foedselsaar(text),
-  private.vielse_nummer_klassisk(text,text),private.sikkert_aar(text),private.vielse_aar_klassisk(text),
+  private.vielse_nummer_klassisk(text,text),private.sikkert_aar(text),private.tvivl_i_parentes(text),private.i_aaben_parentes(text),private.vielse_aar_klassisk(text),
   private.vielse_senest(uuid),  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
 
 SELECT pg_temp.ret('private.import_daekning(uuid)',
@@ -431,6 +448,12 @@ $q$    v_book:=private.relation_book_ordinal(v_raw);
 $q$,
 $q$    v_book:=CASE WHEN private.kildens_vielsesform(v_batch.source_id)='klassisk' THEN private.vielse_nummer_klassisk(left(v_clause.verbatim_text,v_from),v_raw)
                  ELSE private.relation_book_ordinal(v_raw) END;
+$q$);
+SELECT pg_temp.ret('private.write_relation_persona(uuid,text,jsonb)',
+$q$       OR v_name_from<v_from OR v_name_to>v_to OR v_name_to<=v_name_from THEN
+$q$,
+$q$       OR v_name_from<v_from OR v_name_to>v_to OR v_name_to<=v_name_from
+       OR (private.kildens_vielsesform(v_batch.source_id)='klassisk' AND private.i_aaben_parentes(left(v_clause.verbatim_text,v_name_from))) THEN
 $q$);
 SELECT pg_temp.ret('private.write_relation_persona(uuid,text,jsonb)',
 $q$      IF strpos(substr(v_clause.verbatim_text,v_name_to+1,v_to-v_name_to),v_year)=0 THEN
@@ -465,7 +488,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
    WHERE r.source_id=p_source_id AND r.record_key=p_record_key
 $$;
 
--- Forælderens ikke-afviste ægteskaber: {ordinal, valg} som family_barn_ordinal bruger dem, plus bogens nummer og ægtefællens navn i bogen.
+-- Forælderens ikke-afviste ægteskaber: {ordinal, valg} som family_barn_ordinal bruger dem, plus bogens nummer, ægtefællens navn i bogen og `overset`: har
+-- posten flere vielser i teksten, end der er læst?
 -- p_ja er en vielse, der skal regnes som et »ja«, før rækken er skrevet (tillægget).
 CREATE FUNCTION private.foraelder_vielser(p_import_id uuid,p_persona uuid,p_ja text DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
@@ -473,6 +497,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
            'bogens_nummer',CASE WHEN private.kildens_vielsesform(ic.source_id)='klassisk'
                                 THEN private.vielse_nummer_klassisk(left(oc.verbatim_text,mo.post_offset-oc.post_char_from),ic.value->>'raw')
                                 ELSE private.relation_book_ordinal(ic.value->>'raw') END,
+           'overset',private.kildens_vielsesform(ic.source_id)='klassisk'
+                     AND (SELECT sum(private.aegteskab_markoerer_klassisk(a.verbatim_text)) FROM private.clause_observation_current a WHERE a.occurrence_id=oc.occurrence_id)
+                         >(SELECT count(*) FROM private.relation_marriage_ordinals(oc.occurrence_id)),
            'navn',(SELECT string_agg(sm.verbatim_text,' ' ORDER BY sm.id) FROM private.interpretation_party_current sp
                      JOIN private.source_persona_mention pm ON pm.persona_id=sp.source_persona_id AND pm.mention_role='spouse'
                      JOIN private.source_mention sm ON sm.id=pm.mention_id
@@ -491,14 +518,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
    WHERE i.id=p_import_id
 $$;
 
--- Barnets familie: vielsen med overskriftens nummer. Nummer 1 er også den ene vielse uden nummer, når en anden har 2, eller når der kun er den.
+-- Barnets familie: vielsen med overskriftens nummer. Nummer 1 er også den ene vielse uden nummer, når en anden har 2, eller når der kun er den
+-- (og teksten ikke har en vielse mere, medmindre overskriften nævner hendes navn).
 -- Nævner overskriften et navn, skal dets sidste ord (efternavnet) stå i ægtefællens navn; fornavne staves forskelligt og prøves ikke. Uden læseligt
 -- nummer gælder dagens regel. Peger overskriften ikke på præcis én vielse, der bliver til en familie, får barnet ingen mor (0): hellere det
 -- end den eneste kendte, når bogen siger en anden.
 CREATE FUNCTION private.barn_ordinal_af_overskrift(p_aegteskaber jsonb,p_nummer integer,p_navn text) RETURNS integer
 LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
   WITH v AS (
-    SELECT x->>'valg' AS valg,(x->>'ordinal')::integer AS ordinal,(x->>'bogens_nummer')::integer AS nr,
+    SELECT x->>'valg' AS valg,(x->>'ordinal')::integer AS ordinal,(x->>'bogens_nummer')::integer AS nr,coalesce((x->>'overset')::boolean,false) AS overset,
            regexp_split_to_array(lower(coalesce(x->>'navn','')),'[ .,:;()-]+') AS ord
       FROM jsonb_array_elements(p_aegteskaber) x
   ), efternavn AS (
@@ -506,7 +534,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
   ), m AS (
     SELECT v.* FROM v,efternavn e
      WHERE (v.nr=p_nummer OR (p_nummer=1 AND v.nr IS NULL AND (SELECT count(*) FROM v u WHERE u.nr IS NULL)=1
-                              AND ((SELECT count(*) FROM v u)=1 OR EXISTS (SELECT 1 FROM v u WHERE u.nr=2))))
+                              AND ((SELECT count(*) FROM v u)=1 AND (e.w IS NOT NULL OR NOT v.overset) OR EXISTS (SELECT 1 FROM v u WHERE u.nr=2))))
        AND (e.w IS NULL OR e.w=ANY(v.ord))
   )
   SELECT CASE WHEN p_nummer IS NULL THEN private.family_barn_ordinal(p_aegteskaber)

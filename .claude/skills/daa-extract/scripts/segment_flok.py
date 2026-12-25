@@ -54,8 +54,12 @@ _HENVISNING = re.compile(
     r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):(?:\s*(\w+) Slægte?led\b(?:\s+([IVX]+)\b)?)?")
 #: Herfra kan oplysningerne være en andens: vielse (også »g.m.«, »gift«, »viet«) eller en forældreparentes.
 _ANDRE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|[Gg]\.(?=\s|m\.|\d))|\((?:F\.|Forældre)\s*:")
-#: Fødselsåret står før første komma; »f. i Testby, 1704 Fændrik« har intet fødselsår, og »f. efter 1900« er ikke et år.
-FOEDT = re.compile(r"(?<!\w)f\.(?!\s*(?:efter|ca\b|omkr))[^†;,]*?\b(1\d{3})\b")
+#: Fødselsåret står før første komma efter tekstens første »f.«; »f. i Testby, 1704 Fændrik« har intet fødselsår.  Et år med en åben øvre
+#: grænse er ikke et fødselsår (»efter 1900«, »tidligst«, »1900-10«, »el. 1915«, »1905?«, to årstal): så kan personen leve i dag.
+FOEDT = re.compile(
+    r"\A(?:(?!(?<!\w)f\.).)*(?<!\w)f\.(?!\s*(?:ca\b|omkr))"
+    r"(?![^†;,]*(?:\?|(?<!\w)(?i:efter|eft|tidligst|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller)(?!\w)|\b1\d{3} *[-–—/] *\d))"
+    r"(?=[^†;,]*?\b(1\d{3})\b)(?![^†;,]*\b(?!\1)1\d{3}\b)", re.S)
 #: Personens dødskors; »—†« er slutningen på et embede.
 DOED = re.compile(r"(?<![—–-])†(?:[^;,†]*?\b(1\d{3})\b)?")
 AAR = re.compile(r"\b(1\d{3})\b")
@@ -174,8 +178,15 @@ def saml(linjer: list[str]) -> str:
     return ud
 
 
+#: »1905 (?)« og »1905 (el. 1908)«: en parentes, der tager forbehold for det, der står før den.
+TVIVL_I_PARENTES = re.compile(r"\( *(?:\?|(?:el|eller|c|ca|o|omkr|vistnok|maaske|måske)(?![a-zæøåé]))[^()]*\)", re.I)
+_TVIVL_OM_TAL = re.compile(r"(?<=[0-9]) *" + TVIVL_I_PARENTES.pattern, re.I)
+
+
 def uden_parenteser(tekst: str) -> tuple[str, bool]:
-    """Teksten med parentesers indhold som mellemrum (samme længde), og om en parentes mangler sin slutning."""
+    """Teksten med parentesers indhold som mellemrum (samme længde), og om en parentes mangler sin slutning.  Et forbehold for et tal
+    (»1905 (?)«) bliver til et spørgsmålstegn, så det ikke forsvinder."""
+    tekst = _TVIVL_OM_TAL.sub(lambda m: "?".ljust(len(m[0])), tekst)
     ud, dybde = [], 0
     for tegn in tekst:
         if tegn == "(":

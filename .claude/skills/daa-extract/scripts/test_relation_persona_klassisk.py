@@ -121,3 +121,10 @@ def test_foedselsaaret_laeses_efter_navnet_ogsaa_uden_for_modellens_citat():
         assert "birth_raw" not in v3.propose(row(TEKST, raw), 1906)
     uden = "Gift 1° 4 Maj 1860 m. Anna Beate Prøve, Datter af Per Prøve, f. 1799;"
     assert "birth_raw" not in k.propose(row(uden, "Anna Beate Prøve"), 1906)
+
+
+def test_en_aegtefaelles_eget_andet_aegteskab_parkeres():
+    """»Cia Ceta« er gift med Bo Beta, ikke med hovedpersonen; hovedpersonens død siger intet om hans."""
+    tekst = "Gift 1900 m. Else Beta (g. 2° 1925 m. Carl Ceta) † 1904."
+    assert k.propose(row(tekst, "Carl Ceta", ordinal=2), 1960)["reason"] == "navn_i_parentes"
+    assert k.propose(row(tekst, "Else Beta"), 1960)["tok"] == "D"

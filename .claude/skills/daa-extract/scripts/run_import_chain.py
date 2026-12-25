@@ -1677,7 +1677,7 @@ class _Rygrad:
         """Et kort er lukket af en afgørelse i pakken (art kort, samme nøgle og input_sha256 og et gyldigt valg for kortets art);
         en forældet eller en med ugyldigt valg lukker det ikke."""
         def gyldigt(art: str, valg: Any) -> bool:
-            return isinstance(valg, str) and (valg in KORT_VALG[art] or (art == "disposition" and bool(bim.SLUG_RE.fullmatch(valg)))
+            return isinstance(valg, str) and (valg in KORT_VALG[art] and (valg != bim.KAN_LEVE or valg in bim.doedsvalg(self.kp.get("valg") or {})) or (art == "disposition" and bool(bim.SLUG_RE.fullmatch(valg)))
                                            or (art == "identitet" and kg.valg_gyldigt(valg)))
         aabne = [k for k in kort if not any(a["art"] == kg.KORT_ART and a["noegle"] == k["noegle"]
                                             and a["input_sha256"] == k["input_sha256"] and gyldigt(k["art"], a.get("valg"))

@@ -121,7 +121,7 @@ BEGIN
   FOR v IN SELECT value FROM jsonb_array_elements('[["f. 1750 † 1810; g. 1780 m. ",1780],["Gift 1° 1812 m. A. B., f. 1790 † 1820; 2° 1822 m. ",1822],["1602 g. m. ",null],
       ["Gift 4 Maj 1860 i Prøveby (S. Mikkel 1901) m. ",1860],["Gift m. ",null],["f. 1850, g. m. ",null],["Gift 1850 el. 1851 m. ",null],["g. 1850 m. A. B. † 1870, og m. ",null],
       ["g. 1850 m. A. B., f. 1830, og m. ",null],["Udgift 1850 til ",null],["",null],[null,null],["Gift efter 1900 m. ",null],["g. ca. 1905 m. ",null],
-      ["g. 1850? m. ",null],["Gift 1850-60 m. ",null],["Gift 1850 m. A. B., anden Gang m. ",null],["Gift 1850 med A. B. m. ",null],["Gift (f. 1850) m. ",null],["Gift 1850 (Kbh.) m. Kaptajn ",1850],
+      ["g. 1850? m. ",null],["Gift 1850-60 m. ",null],["Gift 1850 m. A. B., anden Gang m. ",null],["Gift 1850 med A. B. m. ",null],["Gift (f. 1850) m. ",null],["Gift 1850 (Kbh.) m. Kaptajn ",1850],["Gift 1900 m. A. B. (g. 2° 1945 m. ",null],["Gift 1850 (?) m. ",null],["Gift 1850 (el. 1851) m. ",null],["E. F.) Gift 1850 m. ",null],
       ["Gift før 1850 m. ",null],["Gift o. 1850 m. ",null]]') LOOP
     PERFORM pg_temp.kl_tjek('vielsens aar: '||coalesce(v->>0,'NULL'),private.vielse_aar_klassisk(v->>0) IS NOT DISTINCT FROM (v->>1)::integer);
   END LOOP;
@@ -504,6 +504,19 @@ BEGIN
   UPDATE private.relation_persona_profile SET vielsesform='moderne' WHERE source_id=-24411;
   PERFORM pg_temp.f5b_write(-24411,v_actor,jsonb_build_object('relation-persona:'||(c->>'key'),e));
   RAISE NOTICE 'OK moderne_laeser_det_ikke_som_nummer';
+  -- »Gift m. Bo Beta (g. 2° 1925 m. Cia Ceta)«: Cia Ceta er ikke hovedpersonens ægtefælle, uanset hvad modellen siger.
+  v_raw:='Gift 1900 m. Bo Beta (g. 2° 1925 m. Cia Ceta).'; v_err:=NULL;
+  p:=pg_temp.f5b_post(-24411,s,'V-2','Anna Delta, f. 1800. '||v_raw,ARRAY['Anna Delta, f. 1800.',v_raw],-24411,v_actor);
+  c:=pg_temp.f5b_claim(-24411,s,'relation.marriage',(p->'clauses'->>1)::uuid,v_raw);
+  e:=pg_temp.f5b_payload(p,c,(p->'clauses'->>1)::uuid,v_raw,'Cia Ceta');
+  UPDATE private.relation_persona_profile SET vielsesform='klassisk' WHERE source_id=-24411;
+  BEGIN
+    PERFORM pg_temp.f5b_write(-24411,v_actor,jsonb_build_object('relation-persona:'||(c->>'key'),e));
+  EXCEPTION WHEN OTHERS THEN v_err:=split_part(SQLERRM,':',1); END;
+  PERFORM pg_temp.kl_tjek('navn_i_parentes_afvises',v_err IS NOT DISTINCT FROM 'REIMPORT_WRITER_RELATION_PERSONA_SPAN_INVALID');
+  UPDATE private.relation_persona_profile SET vielsesform='moderne' WHERE source_id=-24411;
+  PERFORM pg_temp.f5b_write(-24411,v_actor,jsonb_build_object('relation-persona:'||(c->>'key'),e));
+  RAISE NOTICE 'OK moderne_uaendret_med_parentes';
 END $test$;
 ROLLBACK;
 \endif
@@ -525,13 +538,15 @@ BEGIN
       WHEN 'aegteskab_markoerer' THEN to_jsonb(private.aegteskab_markoerer_klassisk(r.tekst))
       WHEN 'vielse_nummer' THEN to_jsonb(private.vielse_nummer_klassisk(r.ind->>0,r.ind->>1))
       WHEN 'aegtefaelle_foedselsaar' THEN to_jsonb(private.aegtefaelle_foedselsaar(r.tekst))
+      WHEN 'sikkert_aar' THEN to_jsonb(private.sikkert_aar(r.tekst))
+      WHEN 'i_aaben_parentes' THEN to_jsonb(private.i_aaben_parentes(r.tekst))
       WHEN 'book_ordinal' THEN to_jsonb(private.relation_book_ordinal_klassisk(r.tekst))
       WHEN 'aegteskabsoverskrift' THEN private.aegteskabsoverskrift(r.tekst)
       WHEN 'barn_ordinal' THEN to_jsonb(private.barn_ordinal_af_overskrift(r.ind->0,(r.ind->>1)::integer,r.ind->>2)) END;
     PERFORM pg_temp.kl_tjek(format('%s %s',r.regel,r.ind),coalesce(v_fik,'null'::jsonb)=r.ud);
     v_antal:=v_antal+1;
   END LOOP;
-  PERFORM pg_temp.kl_tjek('alle_regler_laest',v_antal>=60);
+  PERFORM pg_temp.kl_tjek('alle_regler_laest',v_antal>=100);
 END $test$;
 ROLLBACK;
 \endif

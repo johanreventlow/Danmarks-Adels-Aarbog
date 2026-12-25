@@ -132,11 +132,11 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 
 **Files:** Create `tests/sql/test-ny-udgave-kaede.py`; Modify `tools/ny-udgave/proev_udkast.py`
 
-- [ ] En opdigtet flok-stamtavle med linje, ældre følge, dublet, to ægteskaber, en levende, delte ord og en person i to poster går fra korrekturlæst tekst
+- [x] En opdigtet flok-stamtavle med linje, ældre følge, dublet, to ægteskaber, en levende, delte ord og en person i to poster går fra korrekturlæst tekst
   til `red_import_skrevet` gennem den rigtige driver på en base med udkastet. Driveren har ingen aktivering, skjul eller fortryd; de prøves med
   SQL-fixturerne (`ak_overgang`, `fo_fortryd`).
-- [ ] Facit er personer, familier, børn pr. mor, placeringer og forbindelser, skrevet i hånden.
-- [ ] Specens to tjek i afsnit 7 er scripts, som prøven kører, og som falder på en bevidst fejl: navnetællingen af de udelukkede i alle tekster før
+- [x] Facit er personer, familier, børn pr. mor, placeringer og forbindelser, skrevet i hånden.
+- [x] Specens to tjek i afsnit 7 er scripts, som prøven kører, og som falder på en bevidst fejl: navnetællingen af de udelukkede i alle tekster før
   aktivering, og RLS set som gæst og som medlem efter aktivering.
 - [ ] 7b's egen kæde er grøn på samme base, før og efter (`proev_udkast.py --fuld`).
 
@@ -144,3 +144,4 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 
 Først når 7b er kørt i prod. Rækkefølge, vagter og stop følger 7b's prøvekopi. Kun antal og fejlkoder vises. De to tjek fra opgave 9 køres mod kopien.
 Udtrækkets svar bruges igen: manifestet bygges om med den endelige kode og det endelige kilde-id (`genbind_svar.py`), og kørslen skal give nul modelkald.
+Relationsudtrækket (`relation_persona_extract_v3.py`) skal have `--profile` med kildens relationsprofil; ellers stopper byggeren med `RELPERS_PROFIL_AFVIGER`.

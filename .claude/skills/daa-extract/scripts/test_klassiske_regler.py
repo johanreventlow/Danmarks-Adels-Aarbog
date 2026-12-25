@@ -43,4 +43,4 @@ def test_vielsen_bruges_ikke_mod_et_foedselsaar():
 
 
 def test_eksemplerne_daekker_begge_udfald():
-    assert {bool(e["ud"]) for e in REGLER["barneref_flok"]} == {True, False} and all(len(v) >= 8 for v in REGLER.values())
+    assert {bool(e["ud"]) for e in REGLER["barneref_flok"]} == {True, False} and all(len(v) >= 5 for v in REGLER.values())

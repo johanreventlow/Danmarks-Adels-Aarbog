@@ -148,6 +148,11 @@ def test_krydshenvisninger_meldes():
     ("Per, f. 1920 (Tvillingbroder † 1921).", "mulig_nulevende"),
     ("Per, f. 1920, 1945 Amtmand—†.", "mulig_nulevende"),
     ("Per, f. efter 1900.", "uden_eget_aarstal"),
+    *((f"Per, f. {t}.", "uden_eget_aarstal") for t in ("tidligst 1900", "Tidligst 1900", "1900-10", "1900—10", "1905/06", "1905?", "1905 (?)", "1905 el. 1915",
+                                                      "mellem 1900 og 1915", "i det 1900 opførte Hus 1925", "vistnok 1905", "1905 eller senere")),
+    ("Per, f. efter 1900, Broder til Bo, f. 1890.", "uden_eget_aarstal"),        # den næste »f.« er en andens
+    ("Per, f. o. 1550.", "foedt_senest_graense"),
+    ("Per, f. 4 Maj 1850 i Elling.", "foedt_senest_graense"),
 ])
 def test_livsstatus_laeser_kun_personens_egen_del(tekst, status):
     assert sf.livsstatus(tekst)["status"] == status

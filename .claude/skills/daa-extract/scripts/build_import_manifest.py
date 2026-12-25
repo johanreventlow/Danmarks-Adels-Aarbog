@@ -953,7 +953,7 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         Kæden viser de udeladte led i rapportens `opgaver` (run_import_chain.familie_udfald), før godkendelsen fryses;
       - ægtefællen er en skjult prod-person: kort `prod_person` (fail-closed; kæden afviser svaret, før tillægget fryses);
       - med profilvalget mor_af_overskrift bærer hvert barn `overskrift` ({observation_id, nummer, navn} eller None) og hvert ægteskab desuden
-        {bogens_nummer, navn}: hvert barn hører til den vielse, bogens overskrift peger på (klassiske_regler.barn_ordinal), og klausulen er
+        {bogens_nummer, navn, overset}: hvert barn hører til den vielse, bogens overskrift peger på (klassiske_regler.barn_ordinal), og klausulen er
         den første, denne families børn har fælles;
       - et barn med kun et navnepar, eller børn der ikke deler den ene klausul og ref (FAMILY_CREATE_BARN_KLAUSUL): kort `navnepar` /
         `flere_klausuler` for hele familien, aldrig et delvist familieled (B37o).
@@ -977,7 +977,7 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
     mor = any("overskrift" in b for b in g["born"] if isinstance(b, dict)) if isinstance(g["born"], list) else False
     _grundlag_krav(mor == ("mor_af_overskrift" in profil.get("valg", {})) or not g["born"],
                    "børnenes overskrift skal med, netop når profilen har valgt mor_af_overskrift")
-    aegteskab_felter = {"ordinal", "valg"} | ({"bogens_nummer", "navn"} if mor else set())
+    aegteskab_felter = {"ordinal", "valg"} | ({"bogens_nummer", "navn", "overset"} if mor else set())
     _grundlag_krav(isinstance(g["aegteskaber"], list) and all(
         isinstance(a, dict) and (set(a) == aegteskab_felter or not g["born"]) and _tal(a["ordinal"]) and (a["valg"] is None or isinstance(a["valg"], str))
         for a in g["aegteskaber"]), "aegteskaber er ugyldig")

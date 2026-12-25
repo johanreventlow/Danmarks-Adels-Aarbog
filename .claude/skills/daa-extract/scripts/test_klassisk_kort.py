@@ -160,6 +160,18 @@ def test_listen_og_importen_skal_have_samme_noegler():
             _kilder(["I-1"], alle)
 
 
+@pytest.mark.parametrize("valg, lukket", [({}, False), (VALG, True)])
+def test_kan_leve_lukker_kun_kortet_med_profilvalget(valg, lukket):
+    r = object.__new__(ric._Rygrad)
+    kort = {"art": "doedsgrundlag", "noegle": {"record_key": "I-2"}, "input_sha256": "a" * 64}
+    r.kp, r.pakke = {"valg": valg}, {"afgoerelser": [{**kort, "art": ka.kg.KORT_ART, "valg": "kan_leve"}]}
+    if lukket:
+        r.tjek_kort([kort])
+    else:
+        with pytest.raises(Exception):
+            r.tjek_kort([kort])
+
+
 def test_koenskortet_viser_ikke_en_skjult_posts_titler():
     element = tk._koen_element(P + "I-1", "Ridder", "Fru")
     aaben, skjult = _kilder(), _kilder(["I-1"])
@@ -259,7 +271,7 @@ def test_driveren_skriver_aldrig_teksten_til_en_kortfil(tmp_path):
 # --- mor pr. barn -------------------------------------------------------------------------------------------------------------
 
 OBS = "33333333-3333-4333-8333-333333333333"
-TO = [{"ordinal": 1, "valg": "familie", "bogens_nummer": 1, "navn": "Anna Alfa"}, {"ordinal": 2, "valg": "familie", "bogens_nummer": 2, "navn": "Bodil Beta"}]
+TO = [{"ordinal": 1, "valg": "familie", "bogens_nummer": 1, "navn": "Anna Alfa", "overset": False}, {"ordinal": 2, "valg": "familie", "bogens_nummer": 2, "navn": "Bodil Beta", "overset": False}]
 MOR = {**fc.PROFIL, "valg": {"mor_af_overskrift": True}}
 
 
@@ -370,7 +382,7 @@ def test_konfidens_paa_en_fravalgt_vielse_er_en_modstrid():
 
 def test_boern_uden_mor_trods_overskrift_taelles_en_gang():
     def aeg(ordinal, nummer, valg="familie"):
-        return {"ordinal": ordinal, "valg": valg, "bogens_nummer": nummer, "navn": None}
+        return {"ordinal": ordinal, "valg": valg, "bogens_nummer": nummer, "navn": None, "overset": False}
 
     def familie(ordinal, vielser):
         born = [{"record_key": rk, "overskrift": o and {"observation_id": OBS, "nummer": o, "navn": None}} for rk, o in (("b/1", 1), ("b/2", 2), ("b/3", 3), ("b/4", None))]

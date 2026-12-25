@@ -31,7 +31,42 @@
   {"ind": ", f. 1840, Søster til Bo Prøve, f. 1850", "ud": null},
   {"ind": " (F.: Per Prøve, f. 1840", "ud": null},
   {"ind": ", f. 1840; 2° 1870 m. Else Fiktiv, f. 1850", "ud": null},
-  {"ind": ", F. 1840", "ud": null}
+  {"ind": ", F. 1840", "ud": null},
+  {"ind": ", f. tidligst 1900", "ud": null},
+  {"ind": ", f. mellem 1900 og 1910", "ud": null},
+  {"ind": ", f. 1905 el. 1908", "ud": null},
+  {"ind": ", f. 1905?", "ud": null},
+  {"ind": ", f. 1905 (?)", "ud": null},
+  {"ind": ", f. 1905 (el. 1908)", "ud": null},
+  {"ind": ", f. c. 1905", "ud": null},
+  {"ind": ", f. o. 1905", "ud": null},
+  {"ind": ", f. vistnok 1905", "ud": null},
+  {"ind": ", f. 1900-10", "ud": null},
+  {"ind": ", f. 1905/06", "ud": null},
+  {"ind": ", f. omtr. 1905", "ud": null},
+  {"ind": ", f. Efter 1905", "ud": null},
+  {"ind": ", f. i det 1900 opførte Hus 1925", "ud": null},
+  {"ind": ", f. 2001", "ud": null}
+ ],
+ "sikkert_aar": [
+  {"ind": "4 Maj 1738", "ud": 1738},
+  {"ind": "efter 1790", "ud": null},
+  {"ind": "1790 el. 1791", "ud": null},
+  {"ind": "1790, begr. 1790", "ud": 1790},
+  {"ind": "levede endnu 1700", "ud": null},
+  {"ind": "", "ud": null},
+  {"ind": "1790/91", "ud": null},
+  {"ind": "1850—60", "ud": null},
+  {"ind": "Tidligst 1900", "ud": null},
+  {"ind": "2001", "ud": 2001},
+  {"ind": "1850 i Colding", "ud": 1850}
+ ],
+ "i_aaben_parentes": [
+  {"ind": "Gift 1900 m. Bo Beta (g. 2° 1925 m. ", "ud": true},
+  {"ind": "Gift 1900 m. Bo Beta (F.: Per) og ", "ud": false},
+  {"ind": "Gift m. A. (g. 1° m. B. (F.: C.); 2° m. ", "ud": true},
+  {"ind": "E. F.) † 1700. Gift m. ", "ud": false},
+  {"ind": "", "ud": false}
  ],
  "barneref_flok": [
   {"ind": "Børn: Sjette Slægtled II.", "ud": {"form": "flok", "count": null, "sex": null, "uncertain": false, "gen_local": 6, "gen_through": null, "section": "II", "nr_from": null, "nr_to": null}},
@@ -119,6 +154,9 @@
   {"ind": [[{"ordinal": 1, "valg": "familie", "bogens_nummer": null, "navn": "Anna Alfa"}], 2, null], "ud": 0},
   {"ind": [[{"ordinal": 1, "valg": "familie", "bogens_nummer": null, "navn": "Anna Alfa"}], 1, "Cia Ceta"], "ud": 0},
   {"ind": [[], 1, null], "ud": 0},
+  {"ind": [[{"ordinal": 1, "valg": "familie", "bogens_nummer": null, "navn": "Anna Alfa", "overset": true}], 1, null], "ud": 0},
+  {"ind": [[{"ordinal": 1, "valg": "familie", "bogens_nummer": null, "navn": "Anna Alfa", "overset": true}], 1, "Anna Alfa"], "ud": 1},
+  {"ind": [[{"ordinal": 1, "valg": "familie", "bogens_nummer": null, "navn": "Anna Alfa", "overset": false}], 1, null], "ud": 1},
   {"ind": [[{"ordinal": 1, "valg": "familie", "bogens_nummer": 2, "navn": "Anna Alfa"}, {"ordinal": 2, "valg": "familie", "bogens_nummer": 1, "navn": "Bo v. Beta-Gam"}], 1, null], "ud": 2},
   {"ind": [[{"ordinal": 1, "valg": "familie", "bogens_nummer": 3, "navn": "Anna Alfa"}, {"ordinal": 2, "valg": "familie", "bogens_nummer": 2, "navn": "Bo v. Beta-Gam"}], 1, null], "ud": 0}
  ]

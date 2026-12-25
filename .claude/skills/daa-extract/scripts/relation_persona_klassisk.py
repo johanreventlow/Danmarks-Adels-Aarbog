@@ -14,7 +14,7 @@ from pathlib import Path
 
 import relation_persona_extract_v3 as v3
 from relation_persona_extract_v2 import CAP, fold_raw_text, windows
-from klassiske_regler import aegtefaelle_foedselsaar, vielse_nummer
+from klassiske_regler import aegtefaelle_foedselsaar, i_aaben_parentes, vielse_nummer
 from segment_flok import uden_parenteser
 
 _LISTE = json.loads((Path(__file__).resolve().parents[1] / "references" / "klassiske-titler.json").read_text(encoding="utf-8"))
@@ -111,6 +111,8 @@ def _propose(row: dict, cutoff: int, name_override: str | None) -> dict:
     fundet = navn(tekst[fra:til])
     if fundet is None:
         return {"tok": "U", "reason": "navn_uklart"}
+    if i_aaben_parentes(tekst[:fra + fundet[0]]):
+        return {"tok": "U", "reason": "navn_i_parentes"}     # ægtefællens eget andet ægteskab, ikke hovedpersonens
     regel = tekst[fra + fundet[0]:fra + fundet[1]]
     try:
         p = v3.propose({**row, "raw": regel}, cutoff, name_override or regel)
