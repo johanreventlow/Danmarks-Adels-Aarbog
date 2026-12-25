@@ -9,7 +9,7 @@
 // foldet person uden biografi i hver udgave ingen vælger, mens fakta hentes (eller offline), og hovedet viste
 // linjerne fra begge udgaver side om side.
 import {
-  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, foedtISlaegten, linjerForUdgave, sorterKilder, udgaverKunMedStedfakta, udgaverMedFakta,
+  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erKunSlaegten, erTekniskLinje, foedtISlaegten, linjerForUdgave, slaegtsnavnFor, sorterKilder, udgaverKunMedStedfakta, udgaverMedFakta,
   unikkeKildelinjer,
   type BioSourceVersion, type BioSourceVersionV2, type SourceRef, type UdgaveChip, type UdgaveFaktaInput,
   type UdgaveFaktaVisning, type UdgaveVaelger,
@@ -68,7 +68,7 @@ export function byggPersonUdgave(
 
   // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post) — som web
   const faktaVisning = faktaInput ? byggUdgaveFakta({
-    ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
+    ...faktaInput, slaegtsnavn: slaegtsnavnFor(model, personId),
     // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter) — som web
     postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: model.byId[personId]?.koen ?? null,
     // #543: født i slægten → redaktørens rensede navn på navnelinjen — som web
@@ -76,7 +76,7 @@ export function byggPersonUdgave(
   }, valgtUdgave) : null;
 
   // Linjerne i hovedet (6e-2, spec §12.4) — samme regel som web.
-  const linjer = (model.lineage?.byPerson[personId] ?? []).filter((lk) => !erTekniskLinje(lk));
+  const linjer = (model.lineage?.byPerson[personId] ?? []).filter((lk) => !erTekniskLinje(lk) && !erKunSlaegten(model.lineage, lk));
   const linjeRaekker = model.linjeRaekkerBy?.[personId] ?? [];
   const raekkeKilder = [...new Set(linjeRaekker.map((r) => r.sourceId))];
   const hovedKilde = valgtUdgave ?? (raekkeKilder.length === 1 ? raekkeKilder[0] : null);

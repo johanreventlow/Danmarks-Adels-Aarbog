@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SignedImage } from '@/components/SignedImage';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   fmtSkilt,
   groupByLinje,
@@ -28,6 +28,7 @@ import {
   fetchPresensLinjer,
   type PresensLinjeInfo,
 } from '@/data/presensLinjer';
+import { findSlaegt } from '@/data/slaegter';
 import type { Model } from '@/data/types';
 import { useStore } from '@/store/useStore';
 import { usePraesensGrundlag } from '@/navigation/PraesensGrundlag';
@@ -270,6 +271,9 @@ export default function PraesensScreen() {
   const router = useRouter();
   const { model, grundlag, data, fejl } = usePraesensGrundlag();
   const rolle = useStore((state) => state.rolle);
+  const { slug } = useLocalSearchParams<{ slug: string }>();
+  const slaegt = useStore((state) => findSlaegt(slug, state.slaegter));
+  const slaegtId = useStore((state) => findSlaegt(slug, state.slaegter)?.id ?? state.aux?.slaegtIdBySlug[slug] ?? null);
   const liste = data?.liste;
   const alleIds = data?.alleIds;
   const [linjeInfo, setLinjeInfo] = useState<Record<string, PresensLinjeInfo>>({});
@@ -284,11 +288,11 @@ export default function PraesensScreen() {
     fetchPresensLinjer()
       .then((resultat) => { if (aktiv) setLinjeInfo(resultat); })
       .catch(() => { if (aktiv) setLinjeInfo({}); });
-    fetchPresensIntro()
+    fetchPresensIntro(slaegtId)
       .then((resultat) => { if (aktiv) setIntro(resultat); })
       .catch(() => { if (aktiv) setIntro(null); });
     return () => { aktiv = false; };
-  }, [rolle]);
+  }, [rolle, slaegtId]);
 
   const linjer = useMemo(
     () => (liste ? groupByLinje(liste.grene) : []),
@@ -366,7 +370,7 @@ export default function PraesensScreen() {
             }}
           >
             <View style={{ alignItems: 'center' }}>
-              <Kicker color={Colors.inkMuted}>Slægten Reventlow</Kicker>
+              <Kicker color={Colors.inkMuted}>Slægten {slaegt?.navn}</Kicker>
               <Body
                 size={12.5}
                 color={Colors.inkMuted}

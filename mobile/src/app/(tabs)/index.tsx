@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { SignedImage } from '../../components/SignedImage';
 import { CrestRing } from '../../components/CrestRing';
+import { IkkeUdgivet } from '../../components/IkkeUdgivet';
 import { LoadGate } from '../../components/LoadGate';
 import { Rise } from '../../components/Rise';
 import { useAabnSlaegtArk } from '../../components/SlaegtArk';
@@ -19,7 +20,7 @@ import {
 } from '@daa/feed';
 import { useAarbogFeedgrundlag } from '../../data/aarbog';
 import { useSlaegtsVaaben } from '../../data/vaaben';
-import { SLAEGTER, type Slaegt } from '../../data/slaegter';
+import { STANDARD_SLAEGT, type Slaegt } from '../../data/slaegter';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { beholdGyldige, FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, frisktKortgrundlag, genoptag, naesteSide } from '../../lib/feedUddeling';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
@@ -29,7 +30,6 @@ import { Border, Colors, Fonts, HomeSize, NavigationSize, Radius, Space, Type } 
 
 const AARBOGEN = 'Danmarks Adels Aarbog';
 const DAF_LOGO = require('../../../assets/daf-logo.png');
-const TILGAENGELIGE_SLAEGTER = SLAEGTER.filter((slaegt) => slaegt.tilgaengelig);
 const PAGE_SIZE = 12;
 // Kort af disse kinds er positionslåst (slaegt) eller rent talbaseret uden
 // egen identitet (samle) — registreres ikke i set-hukommelsen (spec §5.3).
@@ -39,7 +39,7 @@ let foersteKortLogget = false; // én målelinje pr. appproces
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { harModel, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
+  const { harModel, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort, vaabenTilSlug } = useAarbogFeedgrundlag();
   const meId = useStore(selectMeId);
   // Forsiden følger kun Dit stamtræ, aldrig slægtens stamtræ.
   const focusId = useStore(selectDitFokus);
@@ -260,7 +260,7 @@ export default function HomeScreen() {
           router.push(`/besiddelse/${card.estateId}`);
           break;
         case 'vaaben':
-          router.push('/slaegt/reventlow/vaaben');
+          router.push(`/slaegt/${vaabenTilSlug(card.armsId) ?? STANDARD_SLAEGT}/vaaben`);
           break;
         case 'slaegt':
           router.push({ pathname: '/slaegtskab', params: { a: card.aId, b: card.bId } });
@@ -271,18 +271,18 @@ export default function HomeScreen() {
           break;
       }
     },
-    [router],
+    [router, vaabenTilSlug],
   );
 
   const renderItem = useCallback<ListRenderItem<FeedCard>>(
     ({ item }) => {
       const pid = bookmarkPersonId(item);
-      const { person, rawMedia, linjeIder } = personTilKort(pid);
+      const { person, rawMedia, linjeIder, slaegtSlug } = personTilKort(pid);
       return (
         <View style={styles.row}>
           <FeedCardView
             card={item}
-            person={person ? { name: person.name, years: person.years, linjeIder } : undefined}
+            person={person ? { name: person.name, years: person.years, linjeIder, slaegtSlug } : undefined}
             rawMedia={rawMedia}
             bookmarked={pid ? has(pid) : false}
             onSave={saveOrPrompt}
@@ -370,6 +370,7 @@ function AarbogensHoved() {
 function DineSlaegter() {
   const router = useRouter();
   const aabnArk = useAabnSlaegtArk();
+  const slaegter = useStore((s) => s.slaegter);
 
   return (
     <View style={styles.families}>
@@ -380,11 +381,12 @@ function DineSlaegter() {
         </Pressable>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.familyRow}>
-        {TILGAENGELIGE_SLAEGTER.map((slaegt) => (
+        {slaegter.map((slaegt) => (
           <Pressable key={slaegt.slug} accessibilityRole="link" accessibilityLabel={slaegt.navn}
             onPress={() => router.push(`/slaegt/${slaegt.slug}`)} style={styles.familyCard}>
             <SlaegtsMaerke slaegt={slaegt} />
             <Serif size={HomeSize.familyName} style={styles.familyName}>{slaegt.navn}</Serif>
+            {slaegt.ikkeUdgivet && <IkkeUdgivet />}
           </Pressable>
         ))}
         <Pressable accessibilityRole="button" onPress={aabnArk} style={[styles.familyCard, styles.pinCard]}>

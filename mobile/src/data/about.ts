@@ -10,17 +10,18 @@ import { byggAboutSections, indledningKilde, type AboutSection, type RawAboutLin
 export { byggAboutSections, indledningKilde };
 export type { AboutSection, RawAboutRow, RawAboutLineage };
 
-export async function fetchAbout(): Promise<AboutSection[]> {
+// slaegtId: kun den slægts egne tekster (null: den eneste slægt, som før).
+export async function fetchAbout(slaegtId?: string | null): Promise<AboutSection[]> {
   if (!supabase) return [];
   // Håndfuld rækker (6 subjekter × få udgaver) — ingen paginering nødvendig. Rå cast: Supabases
   // genererede typer for et embedded source_id(...)-join matcher ikke automatisk to-en-kardinalitet.
   const [narr, lin] = await Promise.all([
     supabase.from('narrative').select('id,subjekt_type,subjekt_id,source_id,tekst,privat,source:source_id(slags,titel,aar,udgave)').in('subjekt_type', ['slaegt', 'lineage']),
-    supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }),
+    supabase.from('lineage').select('id,navn,kode,slaegt_id').order('kode', { ascending: true }),
   ]);
   if (narr.error) throw new Error(narr.error.message);
   if (lin.error) throw new Error(lin.error.message);
-  return byggAboutSections((narr.data ?? []) as unknown as RawAboutRow[], (lin.data ?? []) as RawAboutLineage[]);
+  return byggAboutSections((narr.data ?? []) as unknown as RawAboutRow[], (lin.data ?? []) as RawAboutLineage[], slaegtId ?? undefined);
 }
 
 // Godsets historie (første offentlige narrativ på godset) til gods-detaljen (besiddelser.ts, hentBesiddelseInfo).

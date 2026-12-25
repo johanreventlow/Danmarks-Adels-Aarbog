@@ -54,10 +54,10 @@ function res(over: Partial<LoadResult> = {}): LoadResult {
 const bios = { bioBy: { p1: 'bio' }, komplet: true };
 
 describe('byggKopi', () => {
-  it('fastholder data- og aux-nøglerne i kopiformat version 3', () => {
+  it('fastholder data- og aux-nøglerne i kopiformat version 4', () => {
     const k = byggKopi(res(), bios, null, NU)!;
     // Ændringer i nøglerne, og i felterne i det, der kopieres råt (fx LinjeRaekke), kræver en ny KOPI_FORMAT_VERSION.
-    expect(KOPI_FORMAT_VERSION).toBe(3);
+    expect(KOPI_FORMAT_VERSION).toBe(4);
     expect(k.version).toBe(KOPI_FORMAT_VERSION);
     expect(Object.keys(k.data).sort()).toEqual([
       'aux', 'bioBy', 'canonicalIdById', 'db', 'feedPins', 'focusId', 'genCoordsByPerson', 'geo',
@@ -67,7 +67,7 @@ describe('byggKopi', () => {
     expect(Object.keys(k.data.aux).sort()).toEqual([
       'estateById', 'estateList', 'estatesBy', 'godsListe', 'kildeListe', 'mediaBy', 'mediaById',
       'mediaByObjekt', 'medieKoeTaellere', 'medieListe', 'officesBy', 'orgListe', 'ownersByEstate',
-      'slaegtIdBySlug', 'sourcesBy', 'vaaben', 'vaabenKoblinger', 'vaabenLinjer', 'vaabenListe',
+      'slaegtIdBySlug', 'slaegter', 'sourcesBy', 'vaaben', 'vaabenKoblinger', 'vaabenLinjer', 'vaabenListe',
     ]);
   });
 

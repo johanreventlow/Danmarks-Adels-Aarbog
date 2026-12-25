@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-25 — Telefonen kan vise flere slægter (7b L4)
+
+Telefonen følger nu hjemmesiden: hver slægt har sin egen forside, sit eget stamtræ, sine egne besiddelser og sit eget kort. For læsere er der intet nyt at
+se, før en slægt udgives. Redaktører ser de skjulte slægter, mærket »Ikke udgivet«.
+
+- Søgning, kort, personvælger og bogmærker siger slægten ved linjer og personer, når der er flere.
+- Reglerne er flyttet til `@daa/core`, så hjemmesiden og telefonen bruger de samme.
+- Telefonens gemte kopi får et nyt format; første opstart efter opdateringen henter alt forfra.
+- Telefonens redaktørskærme følger senere.
+
 ## 2026-12-25 — Hjemmesiden kan vise flere slægter (7b L4)
 
 Nye slægter blev vist som linjer under Reventlow. Nu læses slægterne fra databasen, og hver får sin egen forside med stamtræ, besiddelser, kort og våben.
@@ -7,7 +17,7 @@ Nye slægter blev vist som linjer under Reventlow. Nu læses slægterne fra data
 - Læsere ser kun udgivne slægter, så der er intet nyt at se for dem, før en slægt udgives. Redaktører ser også de andre, mærket »Ikke udgivet«.
 - Personsiden siger personens egen slægt; er en person født i to, nævnes begge. »Vis i stamtræet« går til den rigtige slægts træ, også for en ægtefælle uden linje.
 - Søgningen deler linjerne efter slægt og siger slægten ved hvert fund, når der er flere.
-- Redaktionens linjevælgere og telefonen følger i egne PR'er.
+- Redaktionens linjevælgere følger i en egen PR.
 
 ## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
 

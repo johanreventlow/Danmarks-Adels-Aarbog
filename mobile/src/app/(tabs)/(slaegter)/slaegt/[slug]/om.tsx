@@ -4,6 +4,7 @@
 // pickPreferredBio vælger én pr. subjekt. NarrativRenderer (Slice C1) giver ##-overskrifter/
 // linjeskift/indlejrede billeder i selve prosaen, ikke kun rå tekst. 6e: hvert afsnit nævner sin udgave (»§ Kilde:
 // DAA 2018-20«), så linjeafsnit fra forskellige udgaver ikke står umærkede side om side (som web's AboutView).
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { LoadGate } from '@/components/LoadGate';
@@ -11,12 +12,18 @@ import { TopBar } from '@/components/TopBar';
 import { NarrativRenderer } from '@/components/NarrativRenderer';
 import { Body, BtnLabel, Mono, Serif } from '@/components/Typography';
 import { fetchAbout, indledningKilde, type AboutSection } from '@/data/about';
+import { findSlaegt } from '@/data/slaegter';
+import { useStore } from '@/store/useStore';
 import { Border, Colors, Radius } from '@/theme/tokens';
 
-const SLAEGT = 'Reventlow';
 const LANGSOMT_MS = 10_000;
 
 export default function AboutScreen() {
+  const { slug } = useLocalSearchParams<{ slug: string }>();
+  const slaegt = useStore((s) => findSlaegt(slug, s.slaegter));
+  // Listen kan mangle (fejl): så er der kun standardslægten, hvis id koblingen til våbnene kender.
+  const slaegtId = useStore((s) => findSlaegt(slug, s.slaegter)?.id ?? s.aux?.slaegtIdBySlug[slug] ?? null);
+  const klar = useStore((s) => s.status === 'ready');
   const [sections, setSections] = useState<AboutSection[] | null>(null);
   // En fejlet hentning er ikke »ingen indledning« (#820, R38-12).
   const [fejl, setFejl] = useState<string | null>(null);
@@ -25,6 +32,7 @@ export default function AboutScreen() {
   const faerdig = useRef(false); // et sent svar er landet: intet forsøg må melde fejl bagefter
   useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
   useEffect(() => {
+    if (!klar) return;
     let nyeste = true; // en fejl fra et ældre forsøg tæller ikke, men et sent svar gør
     const meld = (tekst: string) => {
       if (!nyeste || faerdig.current) return;
@@ -33,19 +41,19 @@ export default function AboutScreen() {
     };
     setFejl(null);
     const t = setTimeout(() => meld('Det tager længere end normalt at hente indledningen.'), LANGSOMT_MS);
-    fetchAbout().then(
+    fetchAbout(slaegtId).then(
       (s) => { clearTimeout(t); faerdig.current = true; if (monteret.current) { setSections(s); setFejl(null); } },
       () => { clearTimeout(t); meld('Indledningen kunne ikke hentes.'); },
     );
     return () => { nyeste = false; clearTimeout(t); };
-  }, [forsoeg]);
+  }, [forsoeg, klar, slaegtId]);
 
   return (
     <View style={{ flex: 1 }}>
       <TopBar title="Om slægten" />
       <LoadGate>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 22, paddingBottom: 40 }}>
-          <Serif size={34} style={{ lineHeight: 35 }}>Slægten {SLAEGT}</Serif>
+          <Serif size={34} style={{ lineHeight: 35 }}>Slægten {slaegt?.navn}</Serif>
           <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 8, letterSpacing: 10 * 0.1, textTransform: 'uppercase' }}>
             Indledning til stamtavlen · Danmarks Adels Aarbog
           </Mono>
@@ -63,11 +71,8 @@ export default function AboutScreen() {
           ) : sections.length === 0 ? (
             <View style={styles.placeholder}>
               <Body size={13} color={Colors.inkMuted} style={{ lineHeight: 13 * 1.5 }}>
-                Ingen slægts-narrativ registreret endnu. Indledningen indlæses fra stamtavlen.
+                Der er endnu ikke lagt en indledning ind for slægten.
               </Body>
-              <Mono size={9} color={Colors.goldInk} style={{ marginTop: 9, letterSpacing: 9 * 0.1, textTransform: 'uppercase' }}>
-                Indlæses fra stamtavlen
-              </Mono>
             </View>
           ) : (
             sections.map((s) => (

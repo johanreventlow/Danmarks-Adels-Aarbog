@@ -1,8 +1,9 @@
 import { slaegtensStamfader } from '@daa/core';
+import { slaegtsmodel } from './slaegter';
 import type { MeRolle, State, TraeNoegle, TraeTilstand } from '@/store/useStore';
 import type { GaaTilForslag } from './gaaTilForslag';
 
-type HjemMaalGrundlag = Pick<State, 'meId' | 'canonicalIdById' | 'model' | 'rootId'>;
+type HjemMaalGrundlag = Pick<State, 'meId' | 'canonicalIdById' | 'model' | 'rootId'> & Partial<Pick<State, 'slaegter' | 'slaegtTraeSlug'>>;
 type HjemForslagsgrundlag = HjemMaalGrundlag & Pick<State, 'meRolle'>;
 
 export function hjemEtiket(trae: TraeNoegle, meRolle: MeRolle): '★ Til dig' | '★ Til din forfar' | 'Til stamfaderen' {
@@ -16,7 +17,7 @@ export function traeSlot(s: State, trae: TraeNoegle): TraeTilstand {
 
 export function hjemMaal(s: HjemMaalGrundlag, trae: TraeNoegle): string | null {
   if (trae === 'dit') return s.meId ? (s.canonicalIdById[s.meId] ?? s.meId) : null;
-  return (s.model && slaegtensStamfader(s.model)) ?? s.rootId;
+  return (s.model && slaegtensStamfader(slaegtsmodel(s.model, s.slaegter ?? [], s.slaegtTraeSlug))) ?? s.rootId;
 }
 
 export function hjemForslag(s: HjemForslagsgrundlag, trae: TraeNoegle, fokus: string | null): GaaTilForslag | null {

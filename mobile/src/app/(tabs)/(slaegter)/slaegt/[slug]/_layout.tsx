@@ -4,7 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { skaermLayout } from '@/components/Fejlgraense';
 import { useAabnSlaegtArk } from '@/components/SlaegtArk';
 import { BtnLabel, Serif } from '@/components/Typography';
+import { LoadGate } from '@/components/LoadGate';
+import { TopBar } from '@/components/TopBar';
 import { findSlaegt } from '@/data/slaegter';
+import { useStore } from '@/store/useStore';
 import { PraesensProvider } from '@/navigation/PraesensGrundlag';
 import { Colors, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
 
@@ -12,7 +15,10 @@ export const unstable_settings = { initialRouteName: 'index' };
 
 export default function SlaegtLayout() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
-  if (!findSlaegt(slug)) return <UkendtSlaegt />;
+  const slaegter = useStore((s) => s.slaegter);
+  const hentet = useStore((s) => s.status === 'ready');
+  // En anden slægt end standardslægten kendes først, når data er hentet; indtil da er den hverken fundet eller ukendt.
+  if (!findSlaegt(slug, slaegter)) return hentet ? <UkendtSlaegt /> : <LoadGate header={<TopBar title="Slægt" />}>{null}</LoadGate>;
 
   return (
     <PraesensProvider>
@@ -27,7 +33,7 @@ function UkendtSlaegt() {
   return (
     <View style={[styles.tomt, { paddingTop: top + Space[5] }]}>
       <Serif accessibilityRole="header" size={Type.displayLg.fontSize} style={styles.besked}>
-        Slægten findes ikke i appen endnu
+        Slægten findes ikke her
       </Serif>
       <Pressable accessibilityRole="button" onPress={aabnArk} style={styles.vaelg}>
         <BtnLabel color={Colors.inkOnInverse}>Vælg en slægt</BtnLabel>
