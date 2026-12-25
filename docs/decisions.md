@@ -2,6 +2,19 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## FORESLÅET: en titel midt i ægtefællens navn tages ud, når en ældre udgave importeres (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger som D10 i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql`.
+
+- **Problemet:** de ældre årbøger skriver »Else Baronesse von Prøve«. Importen opretter ingen med en titel som navn, så ægtefællen skulle oprettes i hånden, og
+  børnene manglede så længe den ene forælder. Det gælder 76 af 827 vielser i Ahlefeldt og syv i Bardenfleth.
+- **Reglen:** præcis ét adelstitelord midt i navnet tages ud, så personen hedder »Else von Prøve«. Er der to titler, står titlen først eller sidst, eller
+  rummer navnet »til«, »og« eller »af«, parkeres ægtefællen som hidtil. Den gælder kun kilder med den klassiske vielsesform; andre udgaver er uændrede.
+- **Bogens ord bevares:** omtalen i kildelaget er stadig ordret. Navnets bevis bærer en egen regel (`relationspersona-navn-v2`) og det udeladte ord.
+- **Virkningen** på hele Ahlefeldt: 71 navne bliver brugbare, set igennem enkeltvis, og 31 ægtefæller er tilbage til Redaktionen.
+- **Ændrer** Bardenfleths kendte grænse fra samme dato (importen opretter ingen med en titel i navnet), hvis de henter ændringen ind.
+- **Fravalgt:** et script, der opretter ægtefællerne gennem Redaktionens funktioner bagefter. Det ville gå uden om importens kontrol af dubletter, levende og kilde.
+
 ## BESLUTTET: importen forstår de ældre årbøgers »o. 1550« og »falden 1500« (blokken `import-dato-omkring`, 2026-12-25)
 
 - **Problemet:** DAA 1929 skriver »o.« for omkring og ofte »falden«, »dræbt«, »druknet« eller »skudt« i stedet for »†«. Datolæseren læste dem rigtigt,
@@ -23,8 +36,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   en kørsel, hvor alle ægtefæller manglede på grund af en fejl i et hjælpeprogram. Kun et facit lavet i hånden viste det. Begge er fundet før import.
 - **Hvorfor genkendelse på tværs:** slægterne giftede sig ind i hinanden. Problemet vokser med hver slægt og afgør, om »er vi i familie?« svarer rigtigt. Det er
   ikke målt endnu, hvor mange der bliver oprettet to gange.
-- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 91 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (65 på grund af en
-  titel i navnet), og ægtefællen skal oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
+- **Andre kendte flaskehalse:** nye skrivemåder kan kræve en databaseændring; 102 af Ahlefeldts 827 vielser mangler et navn, importen kan bruge (76 på grund af en
+  titel i navnet), og med forslaget om titler midt i navnet (samme dato) er der 31 tilbage, som oprettes i Redaktionen; ændringer i prod sker én ad gangen; nyere årbøger har flere nulevende.
 - **Fravalgt:** at begynde på flere slægter nu og rette modellen undervejs. Så skal samme fejl findes og rettes i flere bøger på én gang.
 - **Uændret:** 7b er det aktive mål, og tillægget til præsenslisterne (#883) er næste mål efter 7b's første import.
 

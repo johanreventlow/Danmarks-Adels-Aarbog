@@ -17,7 +17,8 @@ Bogtekst, navne og adresser på mulige nulevende står ikke her.
 
 ## 2. Bærende valg
 
-1. **Ingen ny databasekode ud over Bardenfleths D1-D9.** Det, importen ikke kan udtrykke, rettes i Redaktionen ud fra en navngiven liste. En
+1. **Kun én ny databaseregel ud over Bardenfleths D1-D9:** D10, titel midt i ægtefællens navn (decisions 2026-12-25). Den fjerner 71 håndoprettelser her og
+   gælder alle ældre udgaver. Det øvrige, importen ikke kan udtrykke, rettes i Redaktionen ud fra en navngiven liste. En
    databaseregel til hver ville koste mere end arbejdet.
 2. **Ingen post udelades stiltiende.** Alt, der ikke kommer med i selve importen, står i afsnit 4 med antal.
 3. **Listerne afgøres af Claude** med bogens tekst som bevis. Projektejeren godkender dem samlet ved sha256 og får kun de reelle tvivl (afsnit 5).
@@ -65,6 +66,7 @@ Tallene kommer fra opdelingen og det første udtræk. Dem, der hviler på udtræ
 | Forhold | Antal | I importen | Bagefter |
 |---|---|---|---|
 | Ægtepar, hvor begge har en post | 43 | Ægtefællen peger på den andens post (`klynge`). Vielsen tages fra den post, der har børnene, ellers mandens; den anden vielse får `opret_ikke` | Intet |
+| Ægtefælle uden et navn, importen kan bruge | 31 | Vielsen får `uden_navn`; børnene får kun den ene forælder | Oprettes i Redaktionen fra listen. 7 har intet fornavn i bogen, og for dem ændres intet |
 | Samme mand gift to gange med samme kvinde, i én post | 1 | Den første vielse bæres, den anden får `opret_ikke` | Den anden vielse tilføjes |
 | Ægtefælle uden egen post, der står i to poster | 11 | To personer. En klynge kræver en hovedpost, og D8 finder personen gennem posten | 11 »samme person« |
 | Stamfader med kort post i den ældre linje og fuld post i sin egen | 14 | D8: den korte peger på den fulde | Intet |
