@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Viser et tillægs plan som ét ark, og læser svarene fra det.  Ingen database, ingen eksterne filer.
+
+  presens_tillaeg_ark.py byg tillaeg.json --eksport importklar.json --basis basis.json --ud ark.html
+  presens_tillaeg_ark.py svar tillaeg.json arksvar.json --kobling kobling.json --ud-svar svar.json --ud-kobling kobling.json
+  presens_tillaeg_ark.py godkend tillaeg.json godkendelse.json
+
+Arket har to skridt.  Er der **kort** (tvivl), hentes svarene som `arksvar.json`, `svar` deler dem i `svar.json` og `kobling.json`, og
+planen laves igen.  Er der ingen, godkendes hver **del** samlet i `godkendelse.json`, som er bundet til planens kontrolsum.  Intet er
+valgt på forhånd.  Arket rummer bogens tekst om nulevende uden bopæl: det skrives privat (0600), og stdout er kun antal.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from html import escape
+from pathlib import Path
+
+from presens_basis import TillaegFejl, skriv, write_private_replace
+from presens_tillaeg import kontrolsum
+
+#: del → (overskrift, hvad en godkendelse betyder)
+DELE = {
+    "bekraeftet": ("Bekræftet", "Bogen siger det samme som os. Bogen kommer på som ekstra kilde."),
+    "mere_praecis": ("Mere præcist", "Bogen er mere præcis end os. Bogens ord lægges ved siden af vores; det, der vises, ændres ikke."),
+    "nyt": ("Nyt om dem, vi har", "Vi har ikke oplysningen i forvejen. Den kommer til med bogen som kilde."),
+    "aendret": ("Ændret", "Stilling eller titel er en anden end den, vi har. Den nye kommer til, og den gamle bliver stående."),
+    "besvaret": ("Dine svar", "Det, du har svaret på kortene."),
+    "nye": ("Nye personer og familiebånd", "Personerne oprettes. Står personen ikke som død i listen, kan kun redaktionen se personen."),
+    "doedsfald": ("Dødsfald", "Listen siger, at personen er død, og det ved vi ikke. Datoen kommer med; en redaktør skal selv registrere personen som død."),
+}
+_ART = {"navn": "Navn", "fødsel": "Fødsel", "død": "Død", "titel": "Titel", "stilling": "Stilling", "vielse": "Vielse"}
+_NAVN_PAA_MODSTRID = {"FOEDSEL": "fødslen", "DOED": "dødsfaldet", "NAVN": "navnet", "VIELSE": "vielsen", "TITEL": "titlen", "STILLING": "stillingen"}
+_SPOERGSMAAL = {
+    "MULIGT_TRAEF": "Er det en, vi allerede har?",
+    "MULIG_DUBLET": "Er det den samme person som en anden?",
+    "UDEN_BAAND": "Personen har ingen forbindelse til nogen, vi har. Skal personen oprettes?",
+    "FLERE_FAMILIER": "Vi har parret i flere familier. Hvilken gælder det?",
+    "IKKE_ET_PAR": "Vi har begge, men ikke som et par. Skal de have en familie?",
+    "FAMILIE_MED_EN_PARTNER": "Vi har børnene, men ikke hvem de er med. Skal parret have sin egen familie?",
+    "NYT_BAAND_TIL_KENDT": "Vi har begge, men ikke som forælder og barn. Er båndet rigtigt?",
+    "ANDEN_FORAELDER_UVIS": "Listen siger ikke, hvem den anden forælder er. Hvilken familie hører barnet til?",
+    "FORAELDER_UDEN_POST": "Forælderen er kun nævnt i barnets post. Er båndet rigtigt?",
+    "IKKE_ALMINDELIGT_BARN": "Teksten kan tyde på adoption, pleje- eller stedbarn. Hvad er barnet?",
+    "SLAEGT_IKKE_GENNEM_FAREN": "Båndet går ikke gennem en far fra slægten. Hører barnet til slægten?",
+    "DATO_KAN_IKKE_LAESES": "En dato kan ikke læses. Hvad gør vi?",
+    "NAVN_KAN_IKKE_SAMMENLIGNES": "Navnene kan ikke sammenlignes. Hvad gør vi?",
+    "NY_ADELSTITEL": "Bogen giver en adelstitel, vi ikke har. Skal den med?",
+}
+_VALG = {
+    "ny": "En ny person: opret", "ikke_oprettet": "Opret ikke personen", "kendt": "Ja, det er", "kobling": "Samme person som",
+    "familie": "Familien", "opret": "Ja, opret familien", "godkend": "Ja, båndet er rigtigt", "kun_oplysning": "Nej, lad det blive i bogens tekst",
+    "barn": "Almindeligt barn", "adoptivbarn": "Adoptivbarn", "plejebarn": "Plejebarn", "stedbarn": "Stedbarn",
+    "med_slaegt": "Ja, med slægten", "uden_slaegt": "Nej, uden slægt", "modstrid": "Gem bogens oplysning ved siden af vores",
+    "modstrid_vaelg_om": "Gem den, og bed redaktøren vælge om: bogen har nok ret", "kun_i_teksten": "Tag den ikke med",
+    "aendret": "Ja, tag titlen med", "nyt_faktum": "Ja, tag titlen med",
+}
+_VIRKNING = {
+    "ny_levende_i_familien": "Får et medlem, der står som levende, og er derfor skjult for gæster og medlemmer.",
+    "ny_familie_hos_kendt": "En, vi har, får en ny familie. Kan gæster se personen, kan de også se en familie uden navne.",
+    "foraelder_faar_flere_familier_med_boern": "Forælderen får børn i flere familier. Bogens kilde på de ældre børn kan forsvinde for gæster.",
+}
+
+
+def spoergsmaal(grund: str) -> str:
+    for start, slut in (("MODSTRID_", "Bogen og vi er uenige om {}. Hvad gør vi?"),
+                        ("POSTERNE_ER_UENIGE_", "Personen står to steder i listen, og de er uenige om {}. Hvad gør vi?")):
+        if grund.startswith(start):
+            return slut.format(_NAVN_PAA_MODSTRID[grund[len(start):]])
+    return _SPOERGSMAAL[grund]
+
+
+def del_af(u: dict) -> str | None:
+    """Den del, en oplysning godkendes i; None, når den ikke skrives eller venter på et kort."""
+    if u["udfald"] not in ("bekraeftet", "mere_praecis", "nyt_faktum", "aendret", "modstrid", "doedsfald"):
+        return None
+    if u["svar"]:
+        return "besvaret"
+    return {"nyt_faktum": "nyt"}.get(u["udfald"], u["udfald"])
+
+
+def dele_i(plan: dict) -> dict[str, list[dict]]:
+    """Delene i planen med de oplysninger, personer og familier, hver af dem skriver.  En ny persons oplysninger og en ny families
+    vielse godkendes sammen med personen og familien."""
+    nye = {k for r in plan["personer"] if r["udfald"] == "ny" for k in r["noegler"]}
+    nye_par = {r["nr"] for r in plan["relationer"] if r["udfald"] == "opret"}
+    ud: dict[str, list[dict]] = {d: [] for d in DELE}
+    for u in plan["paastande"]:
+        d = del_af(u)
+        if d and not (d == "nyt" and (u["relation"] in nye_par if "relation" in u else u["noegle"] in nye)):
+            ud[d].append(u)
+    ud["nye"] = [r for r in plan["personer"] if r["udfald"] == "ny"] + [f for f in plan["familier"] if f["udfald"] in ("opret", "udvid")]
+    meldt = {u["noegle"] for u in ud["doedsfald"]}
+    ud["doedsfald"] += [r for r in plan["personer"] if r["doedsfald"] and not meldt & set(r["noegler"])]
+    return {d: v for d, v in ud.items() if v}
+
+
+class _Opslag:
+    """Navne og værdier til visning, fra listen og fra det, vi har."""
+
+    def __init__(self, plan: dict, eksport: dict, basis: dict):
+        if (plan["basis_sha256"], plan["eksport_sha256"]) != (kontrolsum(basis), kontrolsum(eksport)):
+            raise TillaegFejl("ARK_FORAELDET")
+        self.eksport, self.basis = eksport, basis
+        self.liste = {q["noegle"]: q for p in eksport["poster"] for q in p["personer"]}
+        self.post = {q["noegle"]: p for p in eksport["poster"] for q in p["personer"]}
+        self.node = {n["id"]: n for k in ("personer", "fravalgte") for p in basis[k] for n in p["noder"]}
+        self.person = {p["id"]: p for k in ("personer", "fravalgte") for p in basis[k]}
+        self.raekke = {r["id"]: r for r in plan["personer"]}
+        self.familie = {f["id"]: f["partnere"] for f in basis["familier"]} | {
+            f["familie_id"]: f["partnere"] for f in plan["familier"] if f["familie_id"]}
+
+    def paastand(self, noegle: str, type_: str) -> str | None:
+        return next((a["trykt"] or a["vaerdi"] for a in self.liste[noegle]["paastande"] if a["type"] == type_), None)
+
+    def navn(self, i: str) -> str:
+        if i in self.familie and i not in self.liste and i not in self.node:
+            return self.par(i)
+        noegler = [n["id"] for n in self.person[i]["noder"]] if i in self.person else self.raekke[i]["noegler"] if i in self.raekke else [i]
+        for k in noegler:
+            n = self.node[k] if k in self.node else {"navn": self.paastand(k, "navn"), "foedsel": {"raa": self.paastand(k, "fødsel")}}
+            if n["navn"]:
+                f = (n["foedsel"].get("raa") or "").lstrip("* ")
+                return n["navn"] + (f" ({f})" if f else "")
+        return "uden navn"
+
+    def par(self, fid: str) -> str:
+        return " og ".join(self.navn(p) for p in self.familie[fid])
+
+    def hvem(self, u: dict) -> str:
+        if "relation" not in u:
+            return self.navn(u["noegle"])
+        x = self.eksport["relationer"][u["relation"]]
+        return " og ".join(self.navn(k) for k in (x["fra"], x["til"]) if k)
+
+    def kendt(self, i: str) -> str:
+        """Det, vi har om en person, så to kan sammenlignes."""
+        noder = self.person[i]["noder"]
+        def foerst(k):
+            return next((x for n in noder if (x := _begivenhed(n[k]))), "")
+        fam = [f for f in self.basis["familier"] if i in f["partnere"]]
+        dele = [("født", foerst("foedsel")), ("død", foerst("doed")),
+                ("gift med", ", ".join(self.navn(x) for f in fam for x in f["partnere"] if x != i)),
+                ("barn af", "; ".join(self.par(f["id"]) for f in self.basis["familier"] if i in f["boern"] + f["boern_uvist"])),
+                ("titel og stilling", ", ".join(dict.fromkeys([*self.person[i].get("titler", []), *(x for n in noder for x in n["stilling"])])))]
+        return self.navn(i) + "".join(f"; {k} {v}" for k, v in dele if v)
+
+    def bogens(self, u: dict) -> str:
+        """Det trykte, med stedet: det kan være stedet, der er i modstrid."""
+        if u["type"] == "vielse":
+            sted = self.eksport["relationer"][u["relation"]]["sted"]
+        else:
+            sted = next((a.get("sted_trykt") for a in self.liste[u["noegle"]]["paastande"] if a["type"] == u["type"]), None)
+        return ", ".join(x for x in (u["trykt"], sted if sted != u["trykt"] else None) if x)
+
+    def vores(self, u: dict) -> str:
+        """Det, oplysningen er holdt op mod."""
+        k, t = u["mod"], u["type"]
+        if not k:
+            return ""
+        if t == "vielse":
+            x = self.eksport["relationer"][u["relation"]]
+            if k not in self.node:
+                return next((r["trykt"] or "" for r in self.eksport["relationer"] if r["type"] == "ægteskab" and r["fra"] == k), "")
+            parret = {n for p in self.raekke.values() if {x["fra"], x["til"]} & set(p["noegler"]) and p["id"] in self.person
+                      for n in (m["id"] for m in self.person[p["id"]]["noder"])}
+            return "; ".join(_begivenhed(v["dato"]) for v in self.node[k]["vielser"] if v["partner"] in parret and v["dato"])
+        if k not in self.node:
+            return self.paastand(k, t) or ""
+        n = self.node[k]
+        if t in ("fødsel", "død"):
+            return _begivenhed(n[{"fødsel": "foedsel", "død": "doed"}[t]])
+        if t == "navn":
+            return n["navn"] or ""
+        ejer = next(p for p in self.person.values() if any(m["id"] == k for m in p["noder"]))
+        return "; ".join(dict.fromkeys(x for m in ejer["noder"] for x in [m["titel"], *m["stilling"]] if x)
+                         | dict.fromkeys(ejer.get("titler") or []))
+
+
+def _begivenhed(b: dict) -> str:
+    return ", ".join(x for x in (b.get("raa"), b.get("sted")) if x)
+
+
+def _tabel(o: _Opslag, raekker: list[dict]) -> str:
+    ud = ["<table><tr><th>Person</th><th>Oplysning</th><th>Bogen</th><th>Vi har</th><th>Side</th></tr>"]
+    for u in raekker:
+        note = " <small>(står i den løbende tekst hos os)</small>" if u["nuance"] == "i prosaen" else ""
+        note += "".join(f"<br><small>Dit svar: {_VALG[s['valg']]}</small>" for s in u["svar"])
+        ud.append(f"<tr><td>{escape(o.hvem(u))}</td><td>{_ART[u['type']]}</td><td>{escape(o.bogens(u))}</td>"
+                  f"<td>{escape(o.vores(u))}{note}</td><td>{o.post[u['noegle']]['pdfside']}</td></tr>")
+    return "".join(ud) + "</table>"
+
+
+def _nye(o: _Opslag, plan: dict, raekker: list[dict]) -> str:
+    ud = ["<table><tr><th>Ny person</th><th>Status</th><th>Oplysninger</th><th>Side</th></tr>"]
+    egne: dict[str, list] = {}
+    for u in plan["paastande"]:
+        if u["udfald"] == "nyt_faktum" and u["type"] not in ("vielse", "navn"):
+            egne.setdefault(u["noegle"], []).append(f"{_ART[u['type']]}: {o.bogens(u)}")
+    viede = {u["relation"]: u for u in plan["paastande"] if u["type"] == "vielse" and u["udfald"] == "nyt_faktum"}
+    for r in [r for r in raekker if "noegler" in r]:
+        ud.append(f"<tr><td>{escape(o.navn(r['id']))}</td><td>{'levende, skjult' if r['levende'] else 'død'}</td>"
+                  f"<td>{escape('; '.join(x for k in r['noegler'] for x in egne.get(k, [])))}</td><td>{o.post[r['noegler'][0]]['pdfside']}</td></tr>")
+    ud.append("</table><table><tr><th>Familie</th><th>Vielse</th><th>Børn, der kommer til</th><th>Hvad det betyder</th></tr>")
+    for f in [r for r in raekker if "partnere" in r]:
+        viet = "; ".join(o.bogens(viede[nr]) for nr in f["relationer"] if nr in viede)
+        boern = "; ".join(o.navn(b["id"]) + ("" if b["rolle"] == "barn" else f", {b['rolle']}") for b in f["boern"])
+        ud.append(f"<tr><td>{escape(o.par(f['familie_id']))}{' (ny familie)' if f['udfald'] == 'opret' else ''}</td>"
+                  f"<td>{escape(viet)}</td><td>{escape(boern)}</td><td>{' '.join(_VIRKNING[v] for v in f['virkning'])}</td></tr>")
+    return "".join(ud) + "</table>"
+
+
+def _doede(o: _Opslag, raekker: list[dict]) -> str:
+    uden = [r for r in raekker if "noegler" in r]
+    return _tabel(o, [r for r in raekker if "noegle" in r]) + "".join(
+        f"<p>{escape(o.navn(r['id']))}: dødstegn i listen; en dato, hvis der er en, står i en anden del eller på et kort. "
+        f"PDF-side {o.post[r['noegler'][0]]['pdfside']}</p>" for r in uden)
+
+
+def _valg(o: _Opslag, k: dict) -> list[tuple[str, str]]:
+    """(værdi, tekst); et valg, der peger på nogen, står én gang pr. mulighed."""
+    mod = k.get("mod") or []
+    ud = []
+    for v in k["valg"]:
+        if v in ("kendt", "kobling", "familie"):
+            ud += [(f"{v}|{m}", f"{_VALG[v]}: {o.par(m) if v == 'familie' else o.navn(m)}") for m in mod]
+        else:
+            ud.append((v, "Kun en oplysning: opret ikke" if v == "kun_oplysning" and k["grund"] in ("MULIGT_TRAEF", "MULIG_DUBLET") else _VALG[v]))
+    return ud
+
+
+def _kort(o: _Opslag, k: dict, raekker: list[dict]) -> str:
+    noegler = [x for x in k["noegler"] if x in o.liste] or [x for r in raekker for x in r.get("noegler", [r.get("noegle") or r.get("fra")])]
+    noegler += [x for i in k["noegler"] if i in o.raekke for x in o.raekke[i]["noegler"]]
+    noegler += [r["noegle"] for r in raekker if "noegle" in r]
+    poster = list({o.post[x]["record_key"]: o.post[x] for x in noegler if x in o.post}.values())
+    hvem = " · ".join(dict.fromkeys(o.navn(x) for x in k["noegler"]))
+    tal = [u for u in raekker if "noegle" in u]
+    felter = "".join(f'<label><input type="radio" name="{escape(k["id"])}" value="{escape(v)}"> {escape(t)}</label>' for v, t in _valg(o, k))
+    return (f'<section class="kort" data-kort="{escape(k["id"])}"><h3>{escape(spoergsmaal(k["grund"]))}</h3><p>{escape(hvem)}</p>'
+            + (_tabel(o, tal) if tal else "")
+            + "".join(f"<p>Vi har: {escape(o.kendt(i))}</p>" for i in dict.fromkeys([*k["noegler"], *(k.get("mod") or [])] if not tal else []) if i in o.person)
+            + "".join(f"<blockquote>{escape(p['tekst'])}<footer>PDF-side {p['pdfside']}</footer></blockquote>" for p in poster)
+            + f"<fieldset>{felter}</fieldset></section>")
+
+
+def byg_ark(plan: dict, eksport: dict, basis: dict) -> str:
+    o = _Opslag(plan, eksport, basis)
+    brugte = {d: (_nye(o, plan, r) if d == "nye" else _doede(o, r) if d == "doedsfald" else _tabel(o, r), len(r))
+              for d, r in dele_i(plan).items()}
+    raekker: dict[str, list[dict]] = {}
+    for r in [*plan["personer"], *plan["relationer"], *plan["paastande"]]:
+        if r.get("kort_id") and r["grund"] != "VENTER_PAA_KORT":
+            raekker.setdefault(r["kort_id"], []).append(r)
+    venter = sum(r["grund"] == "VENTER_PAA_KORT" for r in plan["paastande"])
+    kort = "".join(_kort(o, k, raekker.get(k["id"], [])) for k in plan["kort"])
+    har_kort = bool(plan["kort"])
+    ud = [f"<h1>Tillæg fra præsenslisten {escape(plan['udgave'])}</h1>",
+          "<p>Privat: rummer oplysninger om nulevende. Del ikke filen.</p><ul>",
+          *(f"<li>{DELE[d][0]}: {n}</li>" for d, (_, n) in brugte.items()), "</ul>"]
+    if har_kort:
+        ud.append(f"<h2>Tvivl: {len(plan['kort'])} kort</h2><p>Svar på kortene, og hent svarene. Derefter laves arket igen, og delene kan godkendes."
+                  f"{f' {venter} oplysninger venter på et svar.' if venter else ''}</p>{kort}")
+    for d, (html, n) in brugte.items():
+        felt = "" if har_kort else (f'<fieldset data-del="{d}"><label><input type="radio" name="{d}" value="godkendt"> Godkend delen</label>'
+                                    f'<label><input type="radio" name="{d}" value="afvist"> Afvis delen</label></fieldset>')
+        ud.append(f"<h2>{DELE[d][0]}: {n}</h2><p>{DELE[d][1]}</p>{felt}<details><summary>Vis alle</summary>{html}</details>")
+    ud.append('<div id="bund"><span id="status"></span> <button id="hent">Hent ' + ("svarene" if har_kort else "godkendelsen") + "</button></div>")
+    fil, noegle = ("arksvar.json", "kort") if har_kort else ("godkendelse.json", "dele")
+    return (_SIDE.replace("%KROP%", "".join(ud)).replace("%SUM%", plan["plan_sha256"]).replace("%FIL%", fil).replace("%NOEGLE%", noegle))
+
+
+_SIDE = """<!DOCTYPE html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tillæg fra præsensliste</title><style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:auto;padding:1rem 1rem 6rem;color:#222;background:#fbfaf7}
+table{border-collapse:collapse;width:100%;margin:.5rem 0}td,th{text-align:left;vertical-align:top;border-bottom:1px solid #ddd;padding:.35rem;overflow-wrap:anywhere}
+.kort{background:#fff;border:1px solid #ccc;border-radius:.5rem;padding:1rem;margin:1rem 0}.kort.svaret{border-color:#3a7d44}h3{margin:0}
+blockquote{margin:.5rem 0;padding:.5rem 1rem;background:#f3f0e8}footer,small{color:#666}fieldset{border:0;padding:0;margin:.5rem 0}
+label{display:block;padding:.35rem 0}details{overflow-x:auto}button{font:inherit;padding:.5rem 1rem}
+#bund{position:fixed;inset:auto 0 0 0;background:#fff;border-top:1px solid #ccc;padding:.75rem 1rem}</style></head><body>%KROP%<script>
+const sum="%SUM%",gemt="tillaeg-"+sum;let svar={};try{svar=JSON.parse(localStorage.getItem(gemt))||{}}catch(e){}
+const navne=[...new Set([...document.querySelectorAll("input[type=radio]")].map(i=>i.name))];
+function vis(){const n=navne.filter(x=>svar[x]).length;document.getElementById("status").textContent=n+" af "+navne.length+" besvaret";
+document.getElementById("hent").disabled=n<navne.length;document.querySelectorAll(".kort").forEach(k=>k.classList.toggle("svaret",!!svar[k.dataset.kort]))}
+document.querySelectorAll("input[type=radio]").forEach(i=>{i.checked=svar[i.name]===i.value;i.addEventListener("change",()=>{svar[i.name]=i.value;
+try{localStorage.setItem(gemt,JSON.stringify(svar))}catch(e){}vis()})});
+document.getElementById("hent").addEventListener("click",()=>{const v={plan_sha256:sum,"%NOEGLE%":Object.fromEntries(navne.map(x=>[x,svar[x]]))};
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(v,null,1)],{type:"application/json"}));a.download="%FIL%";a.click()});vis();
+</script></body></html>
+"""
+
+
+def _passer(plan: dict, fil: dict) -> None:
+    if fil.get("plan_sha256") != plan["plan_sha256"]:
+        raise TillaegFejl("ARK_FORAELDET")
+
+
+def laes_svar(plan: dict, fil: dict) -> tuple[dict, list[dict]]:
+    """Arkets svar → (`svar.json`, nye par til `kobling.json`).  Tidligere svar følger med fra planen.  En kobling samler to personer,
+    og kortene om dem får nye id'er; tidligere svar om dem udgår derfor og stilles igen."""
+    _passer(plan, fil)
+    kort = {k["id"]: k for k in plan["kort"]}
+    if set(fil["kort"]) - set(kort):
+        raise TillaegFejl("SVAR_RAMMER_IKKE")
+    if any(not fil["kort"].get(i) for i in kort):
+        raise TillaegFejl("KORT_UBESVARET")
+    svar = {s["id"]: {k: v for k, v in s.items() if k != "id"}
+            for d in ("personer", "relationer", "paastande") for r in plan[d] for s in r["svar"]}
+    samme: list[dict] = []
+    for i, v in fil["kort"].items():
+        valg, _, vaerdi = v.partition("|")
+        k = kort[i]
+        if valg not in k["valg"] or (valg in ("kendt", "kobling", "familie")) != bool(vaerdi) or vaerdi and vaerdi not in (k.get("mod") or []):
+            raise TillaegFejl(f"SVAR_UGYLDIGT:{i}")
+        if valg == "kobling":
+            samme.append({"a": next(x for x in k["noegler"] if x != vaerdi and x not in (k.get("mod") or [])), "b": vaerdi})
+        else:
+            svar[i] = {"valg": valg} | ({"vaerdi": vaerdi} if vaerdi else {})
+    beroerte = {x for s in samme for x in s.values()}
+    svar = {i: s for i, s in svar.items() if not beroerte & {*i.partition(":")[2].split("+"), s.get("vaerdi")}}
+    return {"basis_sha256": plan["basis_sha256"], "eksport_sha256": plan["eksport_sha256"], "kort": svar}, samme
+
+
+def laes_godkendelse(plan: dict, fil: dict) -> dict[str, str]:
+    """Del → godkendt eller afvist.  Gælder kun netop denne plan, og kun når ingen kort er åbne."""
+    _passer(plan, fil)
+    if plan["kort"]:
+        raise TillaegFejl("KORT_UBESVARET")
+    if set(fil["dele"]) != set(dele_i(plan)) or set(fil["dele"].values()) - {"godkendt", "afvist"}:
+        raise TillaegFejl("GODKENDELSE_UGYLDIG")
+    return fil["dele"]
+
+
+def _laes(sti: Path) -> dict:
+    return json.loads(sti.read_text(encoding="utf-8"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="hvad", required=True)
+    b, s, g = (sub.add_parser(x) for x in ("byg", "svar", "godkend"))
+    for x in (b, s, g):
+        x.add_argument("plan", type=Path)
+    for navn in ("--eksport", "--basis", "--ud"):
+        b.add_argument(navn, type=Path, required=True)
+    s.add_argument("fil", type=Path)
+    for navn in ("--kobling", "--ud-svar", "--ud-kobling"):
+        s.add_argument(navn, type=Path, required=True)
+    g.add_argument("fil", type=Path)
+    a = ap.parse_args(argv)
+    try:
+        plan = _laes(a.plan)
+        if a.hvad == "byg":
+            write_private_replace(a.ud, byg_ark(plan, _laes(a.eksport), _laes(a.basis)))
+            print(json.dumps({"kort": len(plan["kort"])}))
+        elif a.hvad == "svar":
+            svar, samme = laes_svar(plan, _laes(a.fil))
+            kobling = _laes(a.kobling)
+            kobling["samme"] = kobling.get("samme", []) + [x for x in samme if x not in kobling.get("samme", [])]
+            skriv(a.ud_svar, svar)
+            skriv(a.ud_kobling, kobling)
+            print(json.dumps({"svar": len(svar["kort"]), "koblinger": len(samme)}))
+        else:
+            print(json.dumps(dict(Counter(laes_godkendelse(plan, _laes(a.fil)).values()))))
+    except TillaegFejl as e:
+        print(f"FEJL {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

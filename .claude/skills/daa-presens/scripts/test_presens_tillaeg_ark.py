@@ -1,0 +1,156 @@
+"""Alle personer her er opdigtede (repoet er offentligt)."""
+import json
+import re
+import stat
+
+import pytest
+
+import presens_basis as pb
+import presens_tillaeg as pt
+import presens_tillaeg_ark as pa
+from test_presens_tillaeg import (LISTER, SVAR, _besvar, _fil, _forbered, _koer, aegte, basis, hustru, kort, laeg, liste, opdeling, person, plan,
+                                  post)
+
+
+def alt(res, b, svar=None, samme=()):
+    e, noder, s = opdeling(b, res, {"samme": [{"a": x, "b": y} for x, y in samme]})
+    return laeg(e, noder, s, b, svar or {}), e
+
+
+def svarfil(p, valg):
+    """Det, arket henter: hvert kort med samme grund får samme valg."""
+    return {"plan_sha256": p["plan_sha256"], "kort": {k["id"]: valg[k["grund"]] for k in p["kort"]}}
+
+
+B = basis(person("far", foedt="1920-01-01", sted="Prøveby", gift=[hustru("Mor")], boern=(2, 2)), person("anton", foedt="1950-01-02", titler=["kammerherre"]))
+L = liste(post("far", foedt="1920-01-01", sted="Fjernby"), post("a", "Børge", foedt="1950-01-02", foraelder="far", stilling=["<script>smed</script>"], bopael="Hemmelig Allé 7"),
+          post("x", tekst="Teksten om X."))
+
+
+def test_hvert_kort_findes_netop_en_gang_med_tekst_side_og_valg():
+    p, e = alt(L, B)
+    h = pa.byg_ark(p, e, B)
+    assert {k["grund"] for k in p["kort"]} == {"MODSTRID_FOEDSEL", "MULIGT_TRAEF", "UDEN_BAAND"}
+    assert sorted(re.findall(r'data-kort="([^"]+)"', h)) == sorted(k["id"] for k in p["kort"])
+    assert "Teksten om X." in h and "PDF-side 1" in h
+    assert 'value="kobling|S#I-2"> Samme person som: Anton (1950-01-02)' in h
+    assert "<td>1920-01-01, Fjernby</td><td>1920-01-01, Prøveby</td>" in h        # bogen og os ved siden af hinanden
+    assert "Vi har: Anton (1950-01-02); født 1950-01-02; barn af Far (1920-01-01) og Mor (" in h
+    assert "checked" not in h.split("<script>")[0] and "data-del" not in h      # intet er valgt, og delene kan ikke godkendes endnu
+
+
+def test_bogens_ord_er_tekst_og_bopael_er_ude():
+    p, e = alt(L, B)
+    h = pa.byg_ark(p, e, B)
+    assert h.count("<script>") == 1 and "&lt;script&gt;smed" in h and "Hemmelig" not in h
+
+
+def test_alle_grunde_og_valg_har_en_dansk_tekst():
+    kilde = open(pt.__file__, encoding="utf-8").read()
+    grunde = set(re.findall(r'svar, "([A-Z_]+)", |\(\("([A-Z_]+)", ', kilde))
+    grunde = {x for t in grunde for x in t if x} | {"MULIGT_TRAEF", "FORAELDER_UDEN_POST", "IKKE_ALMINDELIGT_BARN"}
+    assert len(grunde) >= 11 and all(pa.spoergsmaal(g) for g in grunde)
+    for n in ("FOEDSEL", "DOED", "NAVN", "VIELSE", "TITEL", "STILLING"):
+        assert pa.spoergsmaal(f"MODSTRID_{n}") and pa.spoergsmaal(f"POSTERNE_ER_UENIGE_{n}")
+    assert pa.spoergsmaal("DATO_KAN_IKKE_LAESES") and pa.spoergsmaal("NAVN_KAN_IKKE_SAMMENLIGNES")
+
+
+def test_svar_deles_i_svar_og_kobling():
+    p, e = alt(L, B)
+    s, samme = pa.laes_svar(p, svarfil(p, {"MODSTRID_FOEDSEL": "modstrid", "MULIGT_TRAEF": "kobling|S#I-2", "UDEN_BAAND": "ikke_oprettet"}))
+    assert samme == [{"a": "L1#a", "b": "S#I-2"}]
+    assert (s["basis_sha256"], sorted(v["valg"] for v in s["kort"].values())) == (p["basis_sha256"], ["ikke_oprettet", "modstrid"])
+    q, _ = alt(L, B, s["kort"], [("L1#a", "S#I-2")])       # koblingen fjerner kortet, og de øvrige svar rammer stadig
+    assert not [k for k in q["kort"] if k["grund"] == "MULIGT_TRAEF"]
+    assert {r["grund"] for r in q["personer"] if r["udfald"] == "ikke_oprettet"} <= {None, "UDEN_BAAND"}
+
+
+def test_tidligere_svar_foelger_med_men_ikke_om_en_koblet():
+    b = basis(person("far"), person("anton", foedt="1950-01-02"))
+    l = liste(post("a", "Børge", foedt="1950-01-02", foraelder="far"), post("x"))
+    p, _ = alt(l, b)
+    p, _ = alt(l, b, {k["id"]: {"valg": "ikke_oprettet"} for k in kort(p, "UDEN_BAAND")})
+    s, _ = pa.laes_svar(p, svarfil(p, {"MULIGT_TRAEF": "ny"}))
+    assert sorted(v["valg"] for v in s["kort"].values()) == ["ikke_oprettet", "ny"]
+    p["personer"][0]["svar"].append({"id": "MODSTRID_NAVN:L1#a", "valg": "modstrid"})
+    s, _ = pa.laes_svar(p, svarfil(p, {"MULIGT_TRAEF": "kobling|S#I-2"}))
+    assert [v["valg"] for v in s["kort"].values()] == ["ikke_oprettet"]
+
+
+@pytest.mark.parametrize("ret, fejl", [
+    (lambda f: f["kort"].popitem(), "KORT_UBESVARET"),
+    (lambda f: f.update(plan_sha256="0"), "ARK_FORAELDET"),
+    (lambda f: f["kort"].update({"X:y": "ny"}), "SVAR_RAMMER_IKKE"),
+    (lambda f: f["kort"].update({k: "kobling|S#I-1" for k in f["kort"] if k.startswith("MULIGT")}), "SVAR_UGYLDIGT"),
+    (lambda f: f["kort"].update({k: "kobling" for k in f["kort"] if k.startswith("MULIGT")}), "SVAR_UGYLDIGT"),
+])
+def test_forkerte_svar_stopper(ret, fejl):
+    p, _ = alt(L, B)
+    f = svarfil(p, {"MODSTRID_FOEDSEL": "modstrid", "MULIGT_TRAEF": "ny", "UDEN_BAAND": "ny"})
+    pa.laes_svar(p, f)
+    ret(f)
+    with pytest.raises(pb.TillaegFejl, match=fejl):
+        pa.laes_svar(p, f)
+
+
+def test_godkendelsen_gaelder_kun_netop_den_plan():
+    l = liste(post("anton", foedt="1950-01-02", stilling=["smed"]), post("x"))
+    p, e = alt(l, B)
+    k, = p["kort"]
+    with pytest.raises(pb.TillaegFejl, match="KORT_UBESVARET"):
+        pa.laes_godkendelse(p, {"plan_sha256": p["plan_sha256"], "dele": {}})
+    q, _ = alt(l, B, {k["id"]: {"valg": "ny"}})
+    h = pa.byg_ark(q, e, B)
+    dele = dict.fromkeys(re.findall(r'data-del="(\w+)"', h), "godkendt")
+    assert list(dele) == ["bekraeftet", "nyt", "nye"] and "levende, skjult" in h
+    f = {"plan_sha256": q["plan_sha256"], "dele": dele}
+    assert pa.laes_godkendelse(q, f) == dele
+    z, _ = alt(l, B, {k["id"]: {"valg": "ikke_oprettet"}})
+    with pytest.raises(pb.TillaegFejl, match="ARK_FORAELDET"):
+        pa.laes_godkendelse(z, f)
+    for forkert in (dele | {"nyt": "måske"}, {k: v for k, v in dele.items() if k != "nyt"}, dele | {"doedsfald": "godkendt"}):
+        with pytest.raises(pb.TillaegFejl, match="GODKENDELSE_UGYLDIG"):
+            pa.laes_godkendelse(q, f | {"dele": forkert})
+
+
+def test_doedsfald_uden_dato_og_virkning_for_gaester_staar_i_arket():
+    p, e = alt(liste(post("far", foedt="1920-01-01", afdoed=True, gift=[aegte("Mor")]), post("a", "Ny", foraelder="far")), B)
+    h = pa.byg_ark(p, e, B)
+    assert "Dødsfald: 1" in h and "skjult for gæster og medlemmer" in h and "Far (1920-01-01) og Mor" in h
+
+
+def test_en_ny_families_vielse_godkendes_med_familien_og_svaret_vises():
+    l = liste(post("far", foedt="1920-01-01", sted="Fjernby", gift=[aegte("Ny Hustru", "1960-06-06")]))
+    p, _ = alt(l, B)
+    p, e = alt(l, B, {k["id"]: {"valg": "modstrid_vaelg_om"} for k in p["kort"]})
+    assert list(pa.dele_i(p)) == ["bekraeftet", "besvaret", "nye"]
+    h = pa.byg_ark(p, e, B)
+    assert "<td>1960-06-06</td>" in h and "Dit svar: Gem den, og bed redaktøren" in h
+
+
+def test_gammelt_ark_kan_ikke_bygges_af_en_anden_basis():
+    p, e = alt(L, B)
+    with pytest.raises(pb.TillaegFejl, match="ARK_FORAELDET"):
+        pa.byg_ark(p, e, basis(person("far")))
+
+
+def test_hele_vejen_fra_kommandolinjen(tmp_path, capsys):
+    _forbered(tmp_path)
+    _koer(tmp_path, "L1", "S")
+    def ark(*x):
+        return pa.main([str(y) for y in x])
+    t = tmp_path
+    assert ark("byg", t / "L1.plan", "--eksport", t / "L1.eks", "--basis", t / "S.basis", "--ud", t / "ark.html") == 0
+    assert stat.S_IMODE((t / "ark.html").stat().st_mode) == 0o600
+    p = json.loads((t / "L1.plan").read_text(encoding="utf-8"))
+    _fil(t / "ark.json", svarfil(p, SVAR))
+    _fil(t / "k", {"forklaret": []})
+    assert ark("svar", t / "L1.plan", t / "ark.json", "--kobling", t / "k", "--ud-svar", t / "sv", "--ud-kobling", t / "k2") == 0
+    assert json.loads((t / "k2").read_text(encoding="utf-8")) == {"forklaret": [], "samme": []}
+    p = _besvar(tmp_path, "L1", "S")
+    assert ark("byg", t / "L1.plan", "--eksport", t / "L1.eks", "--basis", t / "S.basis", "--ud", t / "ark.html") == 0
+    dele = dict.fromkeys(re.findall(r'data-del="(\w+)"', (t / "ark.html").read_text(encoding="utf-8")), "godkendt")
+    _fil(t / "g", {"plan_sha256": p["plan_sha256"], "dele": dele})
+    assert ark("godkend", t / "L1.plan", t / "g") == 0
+    ude = "".join(capsys.readouterr())
+    assert not any(x in ude for x in ("Eva", "Dora", "Hemmelig")) and LISTER
