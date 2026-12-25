@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25 — »Privat« i telefonens redaktion viser det, der er gemt (#860 R39-14)
+
+Fortrød redaktøren i bekræftelsen, blev kontakten stående på »privat«, selv om intet var gemt. Efter et rigtigt gem eller en fortrydelse i Historik
+kunne den også vise en gammel værdi. Nu læser kontakten den gemte værdi i databasen ved åbning, efter hvert gem og når skærmen vises igen. Kan den ikke
+hentes, står der en fejl med »Prøv igen« i stedet for en kontakt. Hjemmesiden havde ikke fejlen.
+
 ## 2026-12-25 — Én præsensliste skal både opdatere kendte personer og oprette nye (#883)
 
 Kun et design. Intet er ændret i databasen eller appen.
