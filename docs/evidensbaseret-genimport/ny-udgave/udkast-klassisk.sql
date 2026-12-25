@@ -666,11 +666,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
          ORDER BY mo.marriage_ordinal),'[]'::jsonb)
     FROM private.creation_import i
     JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
-    JOIN private.interpretation_party_current pr ON pr.party_role='principal' AND pr.source_persona_id=p_persona
-    JOIN private.interpretation_current ic ON ic.interpretation_key=pr.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
+    -- Forælderens poster er dem, hvor mindst én vielse har fået parter. Alle vielser i posten er mulige: en uden brugbart navn har ingen parter, men er
+    -- stadig en mulig mor. Taltes den ikke, fik børnene den anden hustru som mor, uden at bogen siger det.
+    JOIN LATERAL (SELECT DISTINCT o.occurrence_id FROM private.interpretation_party_current pr
+                    JOIN private.interpretation_current x ON x.interpretation_key=pr.interpretation_key AND x.predicate='relation.marriage' AND x.status<>'rejected'
+                    JOIN private.interpretation_observation io ON io.interpretation_id=x.id AND io.evidence_role='supporting' AND io.ordinal=1
+                    JOIN private.clause_observation_current o ON o.id=io.observation_id
+                   WHERE pr.party_role='principal' AND pr.source_persona_id=p_persona) post ON true
+    JOIN LATERAL private.relation_marriage_ordinals(post.occurrence_id) mo ON true
+    JOIN private.interpretation_current ic ON ic.interpretation_key=mo.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
+     AND NOT EXISTS (SELECT 1 FROM private.interpretation_party_current pr
+                      WHERE pr.interpretation_key=ic.interpretation_key AND pr.party_role='principal' AND pr.source_persona_id IS DISTINCT FROM p_persona)
     JOIN LATERAL (SELECT o.occurrence_id,o.verbatim_text,o.post_char_from FROM private.interpretation_observation io JOIN private.clause_observation_current o ON o.id=io.observation_id
                    WHERE io.interpretation_id=ic.id AND io.evidence_role='supporting' AND io.ordinal=1) oc ON true
-    JOIN LATERAL private.relation_marriage_ordinals(oc.occurrence_id) mo ON mo.interpretation_key=ic.interpretation_key
     CROSS JOIN LATERAL (SELECT private.import_vielse_noegle(ic.id) AS noegle) n
     LEFT JOIN private.creation_import_disposition d ON d.import_id=i.id AND d.koersel=i.koersel AND d.art='aegteskab' AND d.noegle=n.noegle
                                                    AND d.pakke_sha256=g.s3_pakke_sha256

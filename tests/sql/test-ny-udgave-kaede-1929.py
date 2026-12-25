@@ -36,7 +36,8 @@ Slægtled I.
 3. **Ib til Prøvegaard.** f. 1788 † 1860. Efterslægt, **II,** S. 4.
 4. {sp:Rud}, f. 1790 † 1855. Gift 1816 m. Lone Skrevet, f. 1795 † 1866. — Brøn: Tredje Slægtled II.
 5. {sp:Asger}, f. 1792 † 1861. Gift 1° 1818 m. Signe Digt, f. 1797 † 1819; 2° 1821 m. Tora Baronesse von der Vers, f. 1799 † 1875.
-6. {sp:Holger}, f. 1794 † 1864; g. 1° 1820 m. Mette Rim, f. 1798 † 1880; (Ægteskabet opløst 1825); 2° 1830 m. Sofie Prinsesse af Rim, f. 1800 † 1881.
+6. {sp:Holger}, f. 1794 † 1864; g. 1° 1820 m. Mette Rim, f. 1798 † 1880; (Ægteskabet opløst 1825); 2° 1830 m. Sofie Prinsesse af Rim, f. 1800 † 1881. — Børn:
+Tredje Slægtled IV.
 #side 2
 
 #pdfside 22
@@ -54,6 +55,9 @@ II.
 III.
 **Asger Prøves Søn.**
 {sp:Gorm}, f. 1822 † 1899.
+IV.
+**Holger Prøves Søn.**
+{sp:Nils}, f. 1823 † 1888.
 #side 3
 
 #pdfside 23
@@ -80,13 +84,13 @@ Fjerde Slægtled.
 RETTELSER = {"foraeldre": {"I.3.II": "I.2.-.4", "I.3.III": "I.2.-.5"}}
 
 OLE, KAREN, PER, IB_KORT, RUD, ASGER, HOLGER = (f"PX-I.{x}" for x in ("1.0-U", "2.0-1", "2.0-2", "2.0-3", "2.0-4", "2.0-5", "2.0-6"))
-ANNA, VAGN, FINN, GORM = (f"PX-I.3.{x}" for x in ("I-1", "I-2", "II-1", "III-U"))
+ANNA, VAGN, FINN, GORM, NILS = (f"PX-I.3.{x}" for x in ("I-1", "I-2", "II-1", "III-U", "IV-U"))
 IB, BO, KAJ, EJLER, JENS = (f"PX-II.{x}" for x in ("1.0-U", "2.0-1", "2.0-2", "3.I-1", "4.0-U"))
-POSTER = {OLE, KAREN, PER, IB_KORT, RUD, ASGER, HOLGER, ANNA, VAGN, FINN, GORM, IB, BO, KAJ, EJLER, JENS}
+POSTER = {OLE, KAREN, PER, IB_KORT, RUD, ASGER, HOLGER, ANNA, VAGN, FINN, GORM, NILS, IB, BO, KAJ, EJLER, JENS}
 
 LIV = {OLE: ("Ole Prøve", "f. 1750", "† 1810"), KAREN: ("Karen", "f. 1782", "† 1840"), PER: ("Per", "f. 1785", "† 1850"), IB_KORT: ("Ib", "f. 1788", "† 1860"),
        RUD: ("Rud", "f. 1790", "† 1855"), ASGER: ("Asger", "f. 1792", "† 1861"), HOLGER: ("Holger", "f. 1794", "† 1864"), ANNA: ("Anna", "f. 1814", "† 1880"),
-       VAGN: ("Vagn", "f. 1824", "† 1890"), FINN: ("Finn", "f. 1817", "† 1870"), GORM: ("Gorm", "f. 1822", "† 1899"), IB: ("Ib Prøve", "f. 1788", "† 1860"),
+       VAGN: ("Vagn", "f. 1824", "† 1890"), FINN: ("Finn", "f. 1817", "† 1870"), GORM: ("Gorm", "f. 1822", "† 1899"), NILS: ("Nils", "f. 1823", "† 1888"), IB: ("Ib Prøve", "f. 1788", "† 1860"),
        BO: ("Bo Prøve", "f. 1818", "† 1881"), KAJ: ("Kaj", "f. 1820", "† 1885"), EJLER: ("Ejler", "f. 1845", "† 1920")}
 VIELSER = {OLE: [("g. 1780 m. Ane Eksempel", "Ane Eksempel")], PER: [("Gift 1° 1812 m. Else Fiktiv", "Else Fiktiv"), ("2° 1822 m. Ida Opdigtet", "Ida Opdigtet")],
            RUD: [("Gift 1816 m. Lone Skrevet", "Lone Skrevet")], ASGER: [("Gift 1° 1818 m. Signe Digt", "Signe Digt"), ("2° 1821 m. Tora Baronesse von der Vers", "Tora Baronesse von der Vers")],
@@ -192,12 +196,13 @@ K.Import, K.vaelg = Import, vaelg
 #: uden titlen midt i navnet; Holgers har et fyrstenavn, som reglen ikke deler, og oprettes ikke; Tove Kvad er to.
 AEGTEFAELLER = ["Ane Eksempel", "Else Fiktiv", "Ida Opdigtet", "Lone Skrevet", "Signe Digt", "Tora von der Vers", "Mette Rim", "Eva Stub", "Tove Kvad", "Tove Kvad", "Lis Tekst"]
 #: ([forældre], [børn]).  Vagns mor mangler, fordi bogen staver hendes navn på to måder; Gorms forældre siger bogen ikke.
+#: Bogen siger heller ikke, hvem af Holgers to hustruer der er mor til Nils; den ene kan ikke oprettes, og så må den anden ikke blive det i stedet.
 FAMILIER = [(["Ane Eksempel", OLE], [KAREN, PER, IB_KORT, RUD, ASGER, HOLGER]), (["Else Fiktiv", PER], [ANNA]), (["Ida Opdigtet", PER], []), ([PER], [VAGN]),
-            (["Lone Skrevet", RUD], [FINN]), (["Signe Digt", ASGER], []), (["Tora von der Vers", ASGER], []), (["Mette Rim", HOLGER], []), (["Tove Kvad", FINN], []),
+            (["Lone Skrevet", RUD], [FINN]), (["Signe Digt", ASGER], []), (["Tora von der Vers", ASGER], []), (["Mette Rim", HOLGER], []), ([HOLGER], [NILS]), (["Tove Kvad", FINN], []),
             (["Eva Stub", IB], [BO, KAJ]), ([ANNA, BO], [EJLER]), (["Tove Kvad", KAJ], []), (["Lis Tekst", EJLER], [JENS])]
 #: post: (linje, bogens nummer, slægtled)
 PLACERINGER = {OLE: ["I", None, 1], KAREN: ["I", "1", 2], PER: ["I", "2", 2], IB_KORT: ["I", "3", 2], RUD: ["I", "4", 2], ASGER: ["I", "5", 2], HOLGER: ["I", "6", 2],
-               ANNA: ["I", "1", 3], VAGN: ["I", "2", 3], FINN: ["I", "1", 3], GORM: ["I", None, 3],
+               ANNA: ["I", "1", 3], VAGN: ["I", "2", 3], FINN: ["I", "1", 3], GORM: ["I", None, 3], NILS: ["I", None, 3],
                IB: ["II", None, 1], BO: ["II", "1", 2], KAJ: ["II", "2", 2], EJLER: ["II", "1", 3], JENS: ["II", None, 4]}
 
 

@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## FORESLÅET: et ægteskab, hvis ægtefælle ikke kan navngives, tæller med, når bogen ikke siger, hvem der er mor (2026-12-25)
+
+**Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (`private.foraelder_vielser`).
+
+- **Fejlen:** Var en forælder gift to gange, og kunne importen kun navngive den ene ægtefælle, blev hun mor til alle børnene, også når bogen ikke siger, hvilket ægteskab de er af. Vielsen uden brugbart navn har ingen parter og blev derfor ikke talt.
+- **Reglen:** Alle ikke-afviste vielser i forælderens post tælles. Er der mere end én, og siger bogen ikke hvilken, får barnet kun den kendte forælder, og moderen kan vælges i Redaktionen.
+- **Måling:** I den hele Ahlefeldt-bog skifter 12 børn i to flokke fra en mor, bogen ikke angiver, til ingen mor. Ingen andre børn ændres. Den opdigtede 1929-bog har fået en post, der er rød uden rettelsen.
+- **Kendte begrænsninger:** (1) Tager modellen ægtefællens eget andet ægteskab i en parentes med, tæller det også; børnene mister da moderen, men får aldrig en forkert. (2) Er en vielse slet ikke læst, og svarer redaktøren »ja, et ægteskab« på dækningskortet, får børn uden overskrift stadig den læste ægtefælle. Ahlefeldt har ingen af delene for poster med børn uden overskrift: de tre poster med et ulæst sted og ni sådanne børn er alle hustruens eget senere ægteskab. En regel, der altid fjernede moderen ved et ulæst sted, ville tage den rigtige mor fra dem.
+- **Den almindelige vej i prod** (`public.red_apply_reimport_family_create` uden profilvalget `mor_af_overskrift`) har samme hul og er ikke rettet her.
+
 ## FORESLÅET: importen leder kun efter en ægtefælle at genbruge, når kilden har en tekstrevision (2026-12-25)
 
 **Ikke indført.** Databaseændringen kræver projektejerens ja og ligger i `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` (»Hastighed«).
