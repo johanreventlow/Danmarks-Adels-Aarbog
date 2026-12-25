@@ -124,6 +124,16 @@ describe('»Stedet er forkert«', () => {
     expect(mocks.hentSamlet).toHaveBeenCalledTimes(2);
   });
 
+  const FLYTTES = 'Stedet flyttes for alle bøger, og det gamle vises ikke mere.';
+  test('sted_forklares: før »Gem« siges det, at stedet flyttes for alle bøger; holdes en ude, er det ikke sandt', async () => {
+    await forkertSted();
+    expect(panel().getByText(FLYTTES)).toBeTruthy();
+    await hold('DAA 1939');
+    expect(panel().queryByText(FLYTTES)).toBeNull();
+    await hold('DAA 1939');
+    expect(panel().getByText(FLYTTES)).toBeTruthy();
+  });
+
   test('navneformen er tom fra start, for det forkerte steds navn hører ikke til det rigtige; det skrevne sendes', async () => {
     await forkertSted();
     const form = () => panel().getByLabelText(/Navneform/) as HTMLInputElement;
@@ -170,6 +180,7 @@ describe('»Stedet er forkert«', () => {
     await forkertSted();
     expect(navne()).toEqual(['DAA 2018-20: 1702, Eksempelby Kirke']);
     expect(panel().getByText('DAA 1939 (Eksempelkloster) flyttes ikke herfra. Vælg udgaven øverst på siden for at rette den.')).toBeTruthy();
+    expect(panel().queryByText(FLYTTES)).toBeNull();
     await vaelg();
     await gemNu();
     expect(flytninger()).toEqual([expect.objectContaining({ p_fact_ids: [NY_FAKTUM] })]);

@@ -35,9 +35,19 @@ describe('redaktionRead — orThrow', () => {
 
   it('fetchPersonEvidence returnerer tom evidens, når der reelt ingen fakta er', async () => {
     mockTabelSvar.fact = { data: [], error: null };
-    mockTabelSvar.person = { data: { koen: 'M' }, error: null };
-    await expect(fetchPersonEvidence('7')).resolves.toEqual({ felter: {}, koen: 'M' });
+    mockTabelSvar.person = { data: { koen: 'M', levende: false, privat: null, staged: null }, error: null };
+    await expect(fetchPersonEvidence('7')).resolves.toEqual({ felter: {}, koen: 'M', kanSes: true });
   });
+
+  it.each([['ikke publiceret', { staged: true }], ['ukendt levende-status', { levende: null }], ['levende', { levende: true }], ['privat', { privat: true }]])(
+    'fetchPersonEvidence: læserne kan ikke se personen (%s), med og uden fakta', async (_navn, over) => {
+      mockTabelSvar.person = { data: { koen: 'M', levende: false, privat: false, staged: false, ...over }, error: null };
+      for (const fakta of [[], [{ id: 1, faktatype: 'fødsel' }]]) {
+        mockTabelSvar.fact = { data: fakta, error: null };
+        mockTabelSvar.assertion = mockTabelSvar.conclusion = { data: [], error: null };
+        expect((await fetchPersonEvidence('7')).kanSes).toBe(false);
+      }
+    });
 
   it('fetchSammeSomLinks kaster ved fejl i stedet for at melde »ingen links«', async () => {
     mockTabelSvar.relation = { data: null, error: { message: 'timeout' } };
