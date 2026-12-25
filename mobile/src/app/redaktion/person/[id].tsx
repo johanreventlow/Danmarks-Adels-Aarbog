@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { InitialBadge } from '../../../components/InitialBadge';
@@ -42,6 +42,7 @@ import {
   fetchSammeSomLinks,
   fetchSammeSomPar,
   fetchForaeldreUkendtMarkering,
+  fetchPersonPrivat,
   fetchMediaAnvendelse,
   fetchUdrensPreview,
   nudgeOrdinal,
@@ -126,12 +127,16 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const person = id && redaktionModel ? redaktionModel.byId[id] : null;
 
-  // privat: initialiseres fra redaktionModel.byId[id].privat
-  // Følger modellen, når den ændres (genindlæsning efter en skrivning); nulstilles under render, ikke i en effekt.
-  const modelPrivat = Boolean(person?.privat);
-  const [privat, setPrivat] = useState(modelPrivat);
-  const [forrigeModelPrivat, setForrigeModelPrivat] = useState(modelPrivat);
-  if (modelPrivat !== forrigeModelPrivat) { setForrigeModelPrivat(modelPrivat); setPrivat(modelPrivat); }
+  // Kontakten »Privat« viser altid databasens værdi (R39-14): en lokal kopi blev stående, når redaktøren fortrød, og
+  // modellen hentes ikke igen efter et gem. Derfor hentes værdien også, når skærmen får fokus igen (fx efter »Fortryd«
+  // i Historik); første fokus springes over, fordi useHentning selv henter ved åbning.
+  const privatH = useHentning<boolean>(noegle, useCallback(() => fetchPersonPrivat(id!), [id]));
+  const genhentPrivat = privatH.genhent;
+  const harHaftFokus = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (harHaftFokus.current) void genhentPrivat();
+    harHaftFokus.current = true;
+  }, [genhentPrivat]));
 
   // Sektion-niveau "opret nyt fact"-form (operation B): hvilket felt + scratch-værdier.
   const [addFelt, setAddFelt] = useState<string | null>(null);
@@ -340,21 +345,25 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         {/* Handlingsrække: Privat-toggle + Slet-knap */}
         <View style={editorStyles.handlingsraekke}>
           <View style={editorStyles.privatRow}>
-            <Body size={13} style={{ marginRight: 8 }}>Privat</Body>
-            <Switch
-              value={privat}
-              onValueChange={(nyVaerdi) => {
-                setPrivat(nyVaerdi);
-                setPending({
-                  art: 'setPrivat',
-                  subjektType: 'person',
-                  subjektId: id!,
-                  payload: { privat: nyVaerdi },
-                });
-              }}
-              thumbColor={privat ? Colors.bordeaux : Colors.inkMuted}
-              trackColor={{ false: Colors.surfaceSunken, true: Colors.bordeauxFillLight2 }}
-            />
+            {privatH.status === 'fejl' ? (
+              <HenteFejl hvad="om personen er privat" onProevIgen={genhentPrivat} />
+            ) : (<>
+              <Body size={13} style={{ marginRight: 8 }}>Privat</Body>
+              {privatH.data === null ? <Mono size={9} color={Colors.inkMuted}>Henter…</Mono> : (
+                <Switch
+                  accessibilityLabel="Privat"
+                  value={privatH.data}
+                  onValueChange={(nyVaerdi) => setPending({
+                    art: 'setPrivat',
+                    subjektType: 'person',
+                    subjektId: id!,
+                    payload: { privat: nyVaerdi },
+                  })}
+                  thumbColor={privatH.data ? Colors.bordeaux : Colors.inkMuted}
+                  trackColor={{ false: Colors.surfaceSunken, true: Colors.bordeauxFillLight2 }}
+                />
+              )}
+            </>)}
           </View>
           <Pressable
             style={editorStyles.sletKnap}
@@ -857,8 +866,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       <SkrivePreviewSheet
         change={pending}
         onClose={() => setPending(null)}
+        // Et fejlet gem kan være nået frem, uden at svaret kom tilbage: spørg databasen, hvad der står.
+        onError={() => { if (pending?.art === 'setPrivat') void genhentPrivat(); }}
         onApplied={async (result) => {
           const applied = pending;
+          // Vent på den gemte værdi, så kontakten ikke viser den gamle, når arket lukkes.
+          if (applied?.art === 'setPrivat') await genhentPrivat();
           const storageWarning = applied?.art === 'udrensMedia'
             ? await cleanupUdrensStorage(result, async (bucket, stier) => {
                 if (!supabase) return { error: { message: 'Supabase ikke konfigureret' } };
@@ -1019,6 +1032,8 @@ const editorStyles = StyleSheet.create({
   privatRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
+    marginRight: 12,
   },
   sletKnap: {
     borderWidth: 1,
