@@ -83,17 +83,24 @@ def _foedselsaar(tekst: str) -> list[int]:
     return ud
 
 
+def _kun_gamle_aar(tekst: str) -> bool:
+    """Alt i posten er mindst et langt liv ældre end grænsen.  Uden et eneste årstal vides det ikke."""
+    aar = [int(a) for a in _AAR.findall(tekst)]
+    return bool(aar) and max(aar) <= vielser_klassisk.HOVEDPERSON_FOEDT_GRAENSE
+
+
 def andre_i_teksten(tekst: str, vielser: list[dict] | None = None) -> list[str]:
     """Grunde til, at teksten kan nævne en anden, der lever i dag.  Hovedpersonens egen status afgøres for sig."""
-    aar = [int(a) for a in _AAR.findall(tekst)]
-    if aar and max(aar) <= vielser_klassisk.HOVEDPERSON_FOEDT_GRAENSE:
-        return []                                       # alt i posten er mindst et langt liv ældre end grænsen
+    if _kun_gamle_aar(tekst):
+        return []
     grunde = []
     if vielser is None:
         r = vielser_klassisk.opgoer([{"adresse": "-", "tekst": tekst}])
         vielser = r["vielser"]
         if r["rapport"]["ulaeste"]:
             grunde.append("vielse_ulaest")
+        if r["rapport"]["boern_uden_vielse"]:
+            grunde.append("boern_uden_vielse")          # børnenes anden forælder står uden vielsesord, så ingen regel har set personen
     if uden_parenteser(tekst)[1]:                        # resten af teksten er skjult for reglerne nedenfor
         grunde.append("parentes_uafsluttet")
     if any(v["status"] in _IKKE_DOED for v in vielser):
@@ -198,6 +205,8 @@ def poster_af_kilden(verificeret: str, indledning: list[dict], *, slaegtskode: s
         andre = andre_i_teksten(p["raw_text"], vielser.get(a, []) if a in delt else None)
         if a in opgjort["rapport"]["ulaeste"]:
             andre.append("vielse_ulaest")
+        if a in opgjort["rapport"]["boern_uden_vielse"] and not _kun_gamle_aar(p["raw_text"]):
+            andre.append("boern_uden_vielse")
         if a in delt and delt[a]["liv"]["kun_doedskors"]:
             andre.append("kun_doedskors")                # sen fødsel og et kors, der kan være en andens
         ud.append({"record_key": f"{p['linje']}-{p['nr_label']}", "adresse": a, "tekst": p["raw_text"],
