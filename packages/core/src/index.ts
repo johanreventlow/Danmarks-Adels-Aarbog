@@ -31,6 +31,7 @@ export * from './sammeSomPreflight';
 export * from './buildFamilyGraph';
 export * from './familier';
 export * from './buildGeo';
+export * from './tomGeo';
 export * from './stedEtiket';
 export * from './stedRelativ';
 export * from './stedForenelighed';

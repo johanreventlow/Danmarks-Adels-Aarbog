@@ -11,7 +11,7 @@ import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
 import { hentSlaegtRaekker } from './slaegtRaekker';
-import { hentGeoDetaljer, hentPersonDetaljer } from './geoDatoer';
+import { hentGeoDetaljer, hentPersonDetaljer } from './stedDetaljer';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
 
 // Rå narrativ-række med source-join (PostgREST embedded resource).
