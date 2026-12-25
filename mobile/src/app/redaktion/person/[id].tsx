@@ -127,14 +127,20 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const person = id && redaktionModel ? redaktionModel.byId[id] : null;
 
-  // Kontakten »Privat« viser altid databasens værdi (R39-14): en lokal kopi blev stående, når redaktøren fortrød, og
-  // modellen hentes ikke igen efter et gem. Derfor hentes værdien også, når skærmen får fokus igen (fx efter »Fortryd«
-  // i Historik); første fokus springes over, fordi useHentning selv henter ved åbning.
+  // Kontakten »Privat« viser den værdi, databasen sidst svarede (R39-14): en lokal kopi blev stående, når redaktøren
+  // fortrød, og modellen hentes ikke igen efter et gem. Derfor hentes værdien også, når skærmen får fokus igen (fx efter
+  // »Fortryd« i Historik); første fokus springes over, fordi useHentning selv henter ved åbning. Mens der hentes igen,
+  // kan den gamle værdi være forkert, så da vises »Henter…« (useHentning beholder ellers de gamle data).
   const privatH = useHentning<boolean>(noegle, useCallback(() => fetchPersonPrivat(id!), [id]));
-  const genhentPrivat = privatH.genhent;
+  const genhentPrivatRaa = privatH.genhent;
+  const [privatHentes, setPrivatHentes] = useState(0);
+  const genhentPrivat = useCallback(() => {
+    setPrivatHentes((n) => n + 1);
+    void genhentPrivatRaa().finally(() => setPrivatHentes((n) => n - 1));
+  }, [genhentPrivatRaa]);
   const harHaftFokus = useRef(false);
   useFocusEffect(useCallback(() => {
-    if (harHaftFokus.current) void genhentPrivat();
+    if (harHaftFokus.current) genhentPrivat();
     harHaftFokus.current = true;
   }, [genhentPrivat]));
 
@@ -345,11 +351,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         {/* Handlingsrække: Privat-toggle + Slet-knap */}
         <View style={editorStyles.handlingsraekke}>
           <View style={editorStyles.privatRow}>
-            {privatH.status === 'fejl' ? (
+            {privatH.status === 'fejl' && !privatHentes ? (
               <HenteFejl hvad="om personen er privat" onProevIgen={genhentPrivat} />
             ) : (<>
               <Body size={13} style={{ marginRight: 8 }}>Privat</Body>
-              {privatH.data === null ? <Mono size={9} color={Colors.inkMuted}>Henter…</Mono> : (
+              {privatH.data === null || privatHentes ? <Mono size={9} color={Colors.inkMuted}>Henter…</Mono> : (
                 <Switch
                   accessibilityLabel="Privat"
                   value={privatH.data}
@@ -867,11 +873,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         change={pending}
         onClose={() => setPending(null)}
         // Et fejlet gem kan være nået frem, uden at svaret kom tilbage: spørg databasen, hvad der står.
-        onError={() => { if (pending?.art === 'setPrivat') void genhentPrivat(); }}
+        onError={() => { if (pending?.art === 'setPrivat') genhentPrivat(); }}
         onApplied={async (result) => {
           const applied = pending;
-          // Vent på den gemte værdi, så kontakten ikke viser den gamle, når arket lukkes.
-          if (applied?.art === 'setPrivat') await genhentPrivat();
+          if (applied?.art === 'setPrivat') genhentPrivat();
           const storageWarning = applied?.art === 'udrensMedia'
             ? await cleanupUdrensStorage(result, async (bucket, stier) => {
                 if (!supabase) return { error: { message: 'Supabase ikke konfigureret' } };

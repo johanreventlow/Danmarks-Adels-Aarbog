@@ -1,7 +1,7 @@
 // R39-14 (#860): kontakten »Privat« viser altid det, der er gemt i databasen — ikke det, redaktøren trykkede på og
 // fortrød. Ellers kan en person se skjult ud, mens læserne stadig ser den. Personen er opdigtet.
 import { buildModel } from '@daa/core';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 type ArkProps = { change: { art: string; payload?: unknown } | null; onClose: () => void;
   onApplied: (r?: unknown) => unknown; onError?: (m: string) => void };
@@ -63,30 +63,45 @@ test('fortrydes ændringen i bekræftelsen, står kontakten på det gemte', asyn
   expect(await vist()).toBe(false);
 });
 
-test('efter et gem viser kontakten den nye værdi, før arket lukkes', async () => {
+// Svaret holdes tilbage, så det ses, hvad skærmen viser imens: aldrig den gamle værdi.
+const holdSvar = () => {
+  let svar!: (v: boolean) => void;
+  mockGemt.mockImplementation(() => new Promise((r) => { svar = r; }));
+  return (v: boolean) => act(async () => { svar(v); });
+};
+
+test('efter et gem vises »Henter…«, til databasen har svaret med den nye værdi', async () => {
   render(<PersonEditor />);
   fireEvent(await kontakt(), 'valueChange', true);
-  mockGemt.mockResolvedValue(true);
+  expect(mockGemt).toHaveBeenCalledTimes(1);
+  const svar = holdSvar();
   await act(async () => { await mockArk.onApplied(); });
   expect(mockArk.change).toBeNull();
+  expect(screen.queryByLabelText('Privat')).toBeNull();
+  await svar(true);
   expect(await vist()).toBe(true);
 });
 
 test('fejler et gem, spørges databasen igen: svaret kan være tabt, efter at ændringen blev gemt', async () => {
   render(<PersonEditor />);
   fireEvent(await kontakt(), 'valueChange', true);
-  mockGemt.mockResolvedValue(true);
+  const svar = holdSvar();
   await act(async () => { mockArk.onError?.('Network request failed'); });
-  await waitFor(async () => expect(await vist()).toBe(true));
+  act(() => mockArk.onClose());
+  expect(screen.queryByLabelText('Privat')).toBeNull();
+  await svar(true);
+  expect(await vist()).toBe(true);
 });
 
 test('vendes der tilbage til skærmen, fx fra Historik, hentes den gemte værdi igen', async () => {
   mockGemt.mockResolvedValue(true);
   render(<PersonEditor />);
   expect(await vist()).toBe(true);
-  mockGemt.mockResolvedValue(false);
+  const svar = holdSvar();
   await act(async () => { mockFokus?.(); });
-  await waitFor(async () => expect(await vist()).toBe(false));
+  expect(screen.queryByLabelText('Privat')).toBeNull();
+  await svar(false);
+  expect(await vist()).toBe(false);
 });
 
 test('kan værdien ikke hentes, vises en fejl i stedet for en kontakt', async () => {
