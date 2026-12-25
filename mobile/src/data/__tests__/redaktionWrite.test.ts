@@ -907,3 +907,20 @@ describe('buildRpcCall — flytFaktaSted (#775)', () => {
     expect(oversaetFejl('PLACE_DETALJE_UDENFOR_ORDLYD: x')).toBe('Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.');
   });
 });
+
+describe('buildRpcCall — tilfoejEmbede (#552)', () => {
+  const payload = { organisationId: '900002', rolle: ' formand ', periodeRaw: ' ', naevntSom: false,
+    sourceId: 900003, sideTrykt: '', citat: ' Formand for rådet. ' };
+  const byg = (p: Record<string, unknown>) => buildRpcCall({ art: 'tilfoejEmbede', subjektType: 'person', subjektId: '900001', payload: p });
+
+  it('sender alle otte argumenter; tom periode og side bliver null', () => {
+    expect(byg(payload)).toEqual({ fn: 'red_tilfoej_embede', args: { p_person_id: 900001, p_organisation_id: 900002,
+      p_rolle: 'formand', p_periode_raw: null, p_naevnt_som: false, p_source_id: 900003, p_side_trykt: null,
+      p_citat: 'Formand for rådet.' } });
+    expect(byg({ ...payload, periodeRaw: '1900-1910', naevntSom: true, sideTrykt: '12' })?.args)
+      .toMatchObject({ p_periode_raw: '1900-1910', p_naevnt_som: true, p_side_trykt: '12' });
+  });
+  it('uden organisation, rolle, kilde eller ordlyd bygges intet kald', () => {
+    for (const felt of ['organisationId', 'rolle', 'sourceId', 'citat']) expect(byg({ ...payload, [felt]: '' })).toBeNull();
+  });
+});

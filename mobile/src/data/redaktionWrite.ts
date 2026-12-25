@@ -61,7 +61,7 @@ function opretPersonDatoArgs(args: Record<string, unknown>, felt: 'foedt' | 'doe
 export type Change = {
   art: 'fakta' | 'narrativ' | 'relation' | 'gods' | 'hverv'
      | 'redigerOplysning' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'sletPerson'
-     | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'tilfoejRelation' | 'tilfoejEjerforhold'
+     | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'tilfoejRelation' | 'tilfoejEjerforhold' | 'tilfoejEmbede'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
      | 'setFamilieOrdinal' | 'flytBarn'
      | 'sammeSom' | 'fjernSammeSom' // redaktionel identitets-sammenkædning (samme_som)
@@ -327,6 +327,17 @@ export function buildRpcCall(c: Change): RpcCall | null {
     const side = typeof p.sideTrykt === 'string' ? p.sideTrykt.trim() : '';
     return { fn: 'red_tilfoej_ejerforhold', args: { p_person_id: person, p_estate_id: gods, p_rolle: rolle,
       p_periode_raw: periode || null, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
+  }
+  if (c.art === 'tilfoejEmbede') {
+    // #552: et nyt hverv med kilde og bogens ord (red_tilfoej_embede). Spejler web.
+    const p = c.payload || {};
+    const person = parsePostgresBigintId(c.subjektId);
+    const organisation = parsePostgresBigintId(p.organisationId);
+    const kilde = parsePostgresBigintId(p.sourceId);
+    const [rolle, periode, side, citat] = [p.rolle, p.periodeRaw, p.sideTrykt, p.citat].map((v) => (typeof v === 'string' ? v.trim() : ''));
+    if (person == null || organisation == null || kilde == null || !rolle || !citat) return null;
+    return { fn: 'red_tilfoej_embede', args: { p_person_id: person, p_organisation_id: organisation, p_rolle: rolle,
+      p_periode_raw: periode || null, p_naevnt_som: p.naevntSom === true, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
   }
   if (c.art === 'sletRelation') {
     const rid = parsePostgresBigintId(c.relationId);

@@ -9,6 +9,7 @@ import { HaendelseTidslinje } from '../../../components/redaktion/HaendelseTidsl
 import { SletBekraeftSheet } from '../../../components/redaktion/SletBekraeftSheet';
 import { SkrivePreviewSheet } from '../../../components/redaktion/SkrivePreviewSheet';
 import { EntitetPicker } from '../../../components/redaktion/EntitetPicker';
+import { HvervSheet } from '../../../components/redaktion/HvervSheet';
 import { PersonPicker } from '../../../components/redaktion/PersonPicker';
 import { NarrativEditor } from '../../../components/redaktion/NarrativEditor';
 import { MediaUploadSheet } from '../../../components/redaktion/MediaUploadSheet';
@@ -150,7 +151,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
 
   const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, redaktionAux), [id, redaktionAux]));
   const relationer = relationerH.data ?? INGEN_RELATIONER;
-  const [pickerType, setPickerType] = useState<'estate' | null>(null);
+  const [pickerType, setPickerType] = useState<'estate' | 'organisation' | null>(null);
+  // »Tilføj hverv«: arket venter på forhåndsvisningen; hvervSvar siger, om der blev skrevet.
+  const [hvervOrg, setHvervOrg] = useState<{ id: string; navn: string } | null>(null);
+  const hvervSvar = useRef<((gemt: boolean) => void) | null>(null);
+  const svarHverv = (gemt: boolean) => { hvervSvar.current?.(gemt); hvervSvar.current = null; };
   const valgtEntitet = useRef<{ objektType: string; objektId: string; navn: string } | null>(null);
 
   // Samme person (identitets-links, samme_som).
@@ -656,10 +661,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   ) : null}
                 </View>
               ))}
-              {/* Et hverv kræver kilde og bogens ordlyd, som kun web kan tage imod (#552). */}
-              <View style={{ paddingVertical: 6 }}>
-                <Mono size={9} color={Colors.inkMuted}>Tilføjes på web med kilde</Mono>
-              </View>
+              <Pressable style={{ paddingVertical: 6 }} onPress={() => setPickerType('organisation')}>
+                <Mono size={9} color={Colors.bordeaux}>+ Tilføj hverv</Mono>
+              </Pressable>
 
               {/* GODSER (redigerbart) */}
               <Mono size={9} color={Colors.goldInk} style={editorStyles.relLabel}>GODSER</Mono>
@@ -716,8 +720,19 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             valgtEntitet.current = null;
             setPickerType(null);
             if (!v) return;
+            if (v.objektType === 'organisation') { setHvervOrg({ id: v.objektId, navn: v.navn }); return; }
             router.push(godsRuteMedForvalg(id!, v) as never);
           }} />
+      ) : null}
+      {hvervOrg ? (
+        <HvervSheet organisation={hvervOrg} kilder={redaktionAux?.kildeListe ?? []}
+          onClose={() => setHvervOrg(null)}
+          onGem={(v) => new Promise<boolean>((resolve) => {
+            hvervSvar.current = resolve;
+            setPending({ art: 'tilfoejEmbede', subjektType: 'person', subjektId: id!, payload: {
+              organisationId: hvervOrg.id, rolle: v.rolle, periodeRaw: v.periode, naevntSom: v.naevntSom,
+              sourceId: v.sourceId, sideTrykt: v.sideTrykt, citat: v.citat } });
+          })} />
       ) : null}
       {skiftSted ? (
         <SkiftStedSheet factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
@@ -856,9 +871,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       ) : null}
       <SkrivePreviewSheet
         change={pending}
-        onClose={() => setPending(null)}
+        onClose={() => { setPending(null); svarHverv(false); }}
         onApplied={async (result) => {
           const applied = pending;
+          if (applied?.art === 'tilfoejEmbede') { setHvervOrg(null); svarHverv(true); }
           const storageWarning = applied?.art === 'udrensMedia'
             ? await cleanupUdrensStorage(result, async (bucket, stier) => {
                 if (!supabase) return { error: { message: 'Supabase ikke konfigureret' } };

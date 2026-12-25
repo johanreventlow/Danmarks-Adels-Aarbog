@@ -1,4 +1,4 @@
-// Et hverv kræver kilde og tilføjes kun på web (#552): mobilen viser en besked, hvor knappen var.
+// Hverv på mobilens personside (#552): de nuværende vises, og knappen åbner organisationsvælgeren. Selve arket: HvervSheet.test.
 import { buildModel } from '@daa/core';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -38,15 +38,13 @@ beforeEach(() => {
   });
 });
 
-test('hverv: en besked i stedet for knappen; nuværende hverv vises som før', async () => {
+test('hverv: knappen åbner organisationsvælgeren; nuværende hverv vises som før', async () => {
   await render(<PersonEditor />);
   expect(await screen.findByText('Eksempelrådet · formand')).toBeTruthy();
   expect(screen.getByText('1900-1910')).toBeTruthy();
   expect(screen.getByText('🗑')).toBeTruthy();
-  const besked = screen.getByText('Tilføjes på web med kilde');
-  expect(screen.queryByText('+ Tilføj hverv')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Tilføjes på web med kilde' })).toBeNull();
-  await fireEvent.press(besked);
+  expect(screen.queryByText('Tilføjes på web med kilde')).toBeNull();
   expect(mockVaelger).not.toHaveBeenCalled();
-  expect(screen.queryByText('Tilføj relation')).toBeNull();
+  await fireEvent.press(screen.getByText('+ Tilføj hverv'));
+  expect(mockVaelger.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'organisation' });
 });
