@@ -36,6 +36,7 @@ export function ForaeldrePaastandePanel({ personId, onChange, sammeSom, reloadKe
   }, [personId, reloadKey, sammeSom, forsoeg]);
 
   if (fejl) return <HenteFejl hvad="kildernes forældre" onProevIgen={() => setForsoeg((n) => n + 1)} />;
+  if (slot === undefined && forsoeg > 0) return <Mono size={9} color={Colors.inkMuted}>Henter…</Mono>;
 
   const kendteFams = new Set((slot?.paastande ?? []).map((p) => p.familyId));
   // Kun ægte tværudgave-rivaler (anden familie + anden KILDE, ikke allerede på slottet). Kræver at

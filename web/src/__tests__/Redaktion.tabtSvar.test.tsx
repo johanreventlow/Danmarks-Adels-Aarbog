@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(), currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(), fetchVaabenEjere: vi.fn(), fetchMediaBibliotek: vi.fn(),
   fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentKortredaktoerListe: vi.fn(), fetchHaendelserForPerson: vi.fn(),
-  fetchNarrativer: vi.fn(), fetchRedObjectMedia: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(), fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(),
+  fetchNarrativer: vi.fn(), fetchRedObjectMedia: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(), fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), fetchSammeSomLinks: vi.fn(),
   fetchStoriesForPerson: vi.fn(), fetchExistingMediaBySha: vi.fn(), fetchMediaLinked: vi.fn(), performUpload: vi.fn(),
   authCb: null as null | ((event: string, userId: string | null) => void), loggetUd: [] as string[],
 }));
@@ -34,7 +34,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchPersonEvidence: vi.fn(async () => ({ felter: {}, koen: null })), fetchHaendelserForPerson: mocks.fetchHaendelserForPerson,
   fetchStoriesForPerson: mocks.fetchStoriesForPerson, fetchNarrativer: mocks.fetchNarrativer,
   fetchPersonFamilie: vi.fn(async () => ({ somPartner: [], somBarn: [] })), fetchPersonRelationer: vi.fn(async () => []),
-  fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: mocks.fetchRedPersonMedia, fetchRedObjectMedia: mocks.fetchRedObjectMedia,
+  fetchSammeSomLinks: mocks.fetchSammeSomLinks, fetchRedPersonMedia: mocks.fetchRedPersonMedia, fetchRedObjectMedia: mocks.fetchRedObjectMedia,
   fetchForaeldreUkendtMarkering: mocks.fetchForaeldreUkendtMarkering, fetchForaeldreSlot: mocks.fetchForaeldreSlot,
   fetchBarnFamilie: mocks.fetchBarnFamilie, fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
   fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: vi.fn(async () => ({ bySource: new Map(), byNarrative: new Map() })),
@@ -155,7 +155,7 @@ beforeEach(() => {
   mocks.fetchRedObjectMedia.mockResolvedValue([]);
   mocks.fetchRedPersonMedia.mockResolvedValue([]);
   mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(null);
-  mocks.fetchForaeldreSlot.mockResolvedValue(null); mocks.fetchBarnFamilie.mockResolvedValue(null);
+  mocks.fetchForaeldreSlot.mockResolvedValue(null); mocks.fetchBarnFamilie.mockResolvedValue(null); mocks.fetchSammeSomLinks.mockResolvedValue([]);
   mocks.fetchStoriesForPerson.mockResolvedValue([]);
   mocks.fetchExistingMediaBySha.mockResolvedValue(null);
   mocks.fetchMediaLinked.mockResolvedValue(false);
@@ -498,10 +498,34 @@ describe('R39-12: hentefejl i »Forældre«-felterne', () => {
     expect(fejl.textContent).toMatch(/Kunne ikke hente, om personen er markeret/);
     expect(within(felt()).queryByText(/^(Markér|Opdatér)$/)).toBeNull();
     expect(within(felt()).queryByRole('combobox')).toBeNull();
-    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: 900301, assertionId: 900302, grade: 'ingen_forbindelse', kilde: 'Opdigtet note' });
+    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: 900301, assertionId: 900302, grade: 'ingen forbindelse angivet', kilde: 'Opdigtet note' });
     fireEvent.click(within(felt()).getByRole('button', { name: 'Prøv igen' }));
     await waitFor(() => expect(within(felt()).getByText('Opdatér')).toBeTruthy());
     expect(felt().textContent).toMatch(/Bogen forbinder ikke personen opad.*Opdigtet note/);
+    expect((within(felt()).getAllByRole('combobox')[0] as HTMLSelectElement).value).toBe('ingen forbindelse angivet');
+  });
+
+  test('ugemt tekst består gennem en fejl', async () => {
+    const markering = { factId: 900301, assertionId: 900302, grade: 'ingen forbindelse angivet', kilde: null, kildeSourceId: 7, kildeSideTrykt: '97' };
+    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering);
+    await gemLive();
+    await waitFor(() => expect(within(felt()).getByText('Opdatér')).toBeTruthy());
+    fireEvent.change(within(felt()).getByLabelText(/Trykt side/), { target: { value: '98' } });
+    mocks.fetchForaeldreUkendtMarkering.mockRejectedValueOnce(new Error('eksempelfejl'));
+    await waitFor(() => expect(fortrydKnap()).toBeTruthy());
+    fireEvent.click(fortrydKnap()!); // en fortrydelse henter markeringen igen
+    fireEvent.click(await within(felt()).findByRole('button', { name: 'Prøv igen' }));
+    expect((await within(felt()).findByLabelText(/Trykt side/) as HTMLInputElement).value).toBe('98');
+  });
+
+  test('fejler samme-person-koblingerne, siges det i begge felter, og Prøv igen henter dem', async () => {
+    mocks.fetchSammeSomLinks.mockRejectedValueOnce(new Error('eksempelfejl'));
+    await vis();
+    const fejl = (await screen.findByText(/om kilderne er uenige om forældrene/)).closest('[role=alert]') as HTMLElement;
+    expect(await screen.findByText(/Kunne ikke hente koblingerne til samme person/)).toBeTruthy();
+    fireEvent.click(within(fejl).getByRole('button', { name: 'Prøv igen' }));
+    await waitFor(() => expect(screen.queryByText(/Kunne ikke hente/)).toBeNull());
+    expect(mocks.fetchSammeSomLinks).toHaveBeenCalledTimes(2);
   });
 
   test.each(['fetchForaeldreSlot', 'fetchBarnFamilie'] as const)('uenige forældre: fejler %s, siges det, og Prøv igen henter feltet', async (opslag) => {

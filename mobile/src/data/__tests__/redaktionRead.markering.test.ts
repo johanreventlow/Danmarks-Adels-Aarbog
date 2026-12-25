@@ -16,10 +16,10 @@ jest.mock('../../lib/supabase', () => {
 
 import { fetchForaeldreUkendtMarkering } from '../redaktionRead';
 
-beforeEach(() => { mockFejlTabel = null; mockPaastand = { vaerdi_tekst: 'ingen_forbindelse' }; });
+beforeEach(() => { mockFejlTabel = null; mockPaastand = { vaerdi_tekst: 'ingen forbindelse angivet' }; });
 
 test('den gemte markering hentes med grad og kilde', async () => {
-  expect(await fetchForaeldreUkendtMarkering('900300')).toMatchObject({ factId: 900301, grade: 'ingen_forbindelse', kilde: 'Opdigtet note' });
+  expect(await fetchForaeldreUkendtMarkering('900300')).toMatchObject({ factId: 900301, grade: 'ingen forbindelse angivet', kilde: 'Opdigtet note' });
 });
 test.each(['fact', 'conclusion', 'assertion', 'citation'])('en fejl i %s kaster', async (tabel) => {
   mockFejlTabel = tabel;
