@@ -81,6 +81,7 @@ Web og mobil taler **direkte** med Supabase med den offentlige anon-nøgle, så 
 
 ## Levende dokumentation (status/backlog bor IKKE her)
 
+- `docs/cloud-sessioner.md` — **læses først i en cloudsession** (`CLAUDE_CODE_REMOTE=true`): regler og fordeling mellem skyen og Mac'en
 - `docs/README.md` — dokumentationsindeks (start her)
 - `docs/database-current-state.md` — hvad der er i prod nu + deploy-procedure (kort, overskrives)
 - `docs/database-historik.md` — hver ændring i prod med paragrafnummer; ny ændring skrives her
