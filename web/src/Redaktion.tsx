@@ -13,7 +13,7 @@ import { SammenlignUdgaver, rydSammenlignCache } from './components/SammenlignUd
 import { FeedStyring } from './components/FeedStyring';
 import { signIn, signOut, currentSession, onAuthChange, loginFejlTekst, type RedSession } from './data/auth';
 import {
-  buildTidslinje, fetchHaendelserForPerson, fetchStoriesForPerson, storyPrefillFraPost, fetchRedaktionPersoner, fetchPersonEvidence, fetchNarrativer, fetchSources, fetchLineages,
+  buildTidslinje, fetchHaendelserForPerson, fetchStoriesForPerson, storyPrefillFraPost, fetchPersonEvidence, fetchNarrativer, fetchSources, fetchLineages,
   fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
@@ -21,10 +21,10 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, kanFortrydesTekst, UDEN_NAVN, kildefeltTekst, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
+import { submitChange as sendAendring, describeCall, erAlleredeFortrudt, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, FELT_FAKTATYPE, TEKST_DATO_FELT, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
 import { SkriveKvittering, byggKvittering, kvitteringFraSvar, medTabtSvar, type Kvittering, type KvitteringPost } from './components/SkriveKvittering';
 import { tekniskKald } from './data/aendringTekst';
 import { Dialog } from './components/kortredaktoer/Dialog';
@@ -44,6 +44,7 @@ import type { HistorikType } from './data/historik';
 import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
 } from './data/personKvalitetsark';
+import { usePersonListe } from './usePersonListe';
 import { PanelGraense } from './components/PanelGraense';
 import { PersonKvalitetsark } from './components/PersonKvalitetsark';
 import { OcrKildepanel, type RetOcrFeltInput } from './components/OcrKildepanel';
@@ -235,10 +236,16 @@ function retKildeStart(o: Oplysning): KildeValg {
 const retFritekstStart = (o: Oplysning): KildeValg => ({ ...TOM_KILDE, note: kildeAf(o) === 'ingen kilde' ? '' : kildeAf(o) });
 
 // Fritekst-kildefeltet fra før #389 (til medlemmer): kun noten bruges; uden bog sendes den som p_kilde_fritekst.
-function FritekstKilde({ vaerdi, onChange, placeholder, style }: {
-  vaerdi: KildeValg; onChange: (v: KildeValg) => void; placeholder: string; style: React.CSSProperties;
+function FritekstKilde({ faktatype, skjult, vaerdi, onChange, placeholder, style }: {
+  faktatype: string; skjult: boolean; vaerdi: KildeValg; onChange: (v: KildeValg) => void; placeholder: string; style: React.CSSProperties;
 }) {
-  return <input value={vaerdi.note} onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} placeholder={placeholder} aria-label="Kildeangivelse" style={style} />;
+  const id = useId();
+  return (
+    <>
+      <input value={vaerdi.note} onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} placeholder={placeholder} aria-label="Kildeangivelse" aria-describedby={id} style={style} />
+      <div id={id} style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 4 }}>{kildefeltTekst({ faktatype, kilde: 'ingen', skjult })}</div>
+    </>
+  );
 }
 // Kunne den gemte side ikke omregnes (side_trykt mangler, PDF-siden findes), siges det ved feltet, så længe redaktøren
 // står på samme bog uden at have skrevet en trykt side — aldrig lydløst tab.
@@ -486,7 +493,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [activeLetter, setActiveLetter] = useState<string | null>(null);
   const [activeLinje, setActiveLinje] = useState<string | null>(null);
 
-  const [persons, setPersons] = useState<RedPerson[]>([]);
+  const { persons, setPersons, foraeldede, hentPersonLinje, hentAllePersoner, fjernPerson } = usePersonListe();
   const [recCache, setRecCache] = useState<Record<string, EntityRecord[]>>({});
   const [evidence, setEvidence] = useState<PersonEvidence | null>(null);
   const [haendelser, setHaendelser] = useState<HaendelsePost[]>([]);
@@ -958,6 +965,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         svarTabt = true; // gemt: rækken, svaret skulle have givet, hentes i stedet
         return fetchPersonKvalitetsarkRaekke(input.personId).catch(() => null);
       });
+      hentPersonLinje(input.personId);
       if (!updated) {
         visFejl('Ændringen er gemt', 'OCR-rettelsen er gemt, men rækken kunne ikke hentes igen. Hent siden igen, før du retter mere i den.');
         return;
@@ -975,7 +983,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     } finally {
       setKvBusy(false);
     }
-  }, [begyndSkrivning, visKvittering, visFejl]);
+  }, [begyndSkrivning, visKvittering, visFejl, hentPersonLinje]);
   // Stale-fingerprint-genindlæsning af ÉN kilderække (klik på "Genindlæs kilderække" i panelet ved
   // OCR_FINGERPRINT_STALE). Review 37 Y1: henter kun den persons række og erstatter den, som ved gemning.
   const handleKvRefreshRow = useCallback(async (personId: string): Promise<PersonKvalitetsarkRow> => {
@@ -994,11 +1002,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     });
   }, []);
   useEffect(() => {
-    fetchRedaktionPersoner().then((ps) => {
-      setPersons(ps);
+    hentAllePersoner().then((ps) => {
       setRecordId((cur) => cur ?? ps[0]?.id ?? null);
     }).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
-  }, []);
+  }, [hentAllePersoner]);
   // Kilde-liste (udgave-picker) er person-uafhængig → hentes én gang. opretUdgave refresher selv.
   useEffect(() => {
     fetchSources().then((s) => { setSources(s); setKildelisteFejl(false); })
@@ -1562,6 +1569,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         const ny = change.payload?.[felt];
         if (typeof ny === 'boolean') setPersons((ps) => ps.map((p) => (p.id === change.subjektId ? { ...p, [felt]: ny } : p)));
       }
+      if (!dryRun && res.direkte && change.subjektType === 'person' && change.subjektId
+        && change.art !== 'sletPerson' && change.art !== 'sletPersonHelt') hentPersonLinje(change.subjektId);
       // sletRelation dækker også ikke-media unlinks (hverv/gods) — en ekstra, harmløs medie-refetch
       // for dem er billigere end at holde to separate art-lister i sync (/simplify-fund).
       const mediaChanged = MEDIA_ARTER.has(change.art);
@@ -1607,7 +1616,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       }
       return undefined;
     }
-  }, [dryRun, role, entity, recordId, hentPerson, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
+  }, [dryRun, role, entity, recordId, hentPerson, hentPersonLinje, setPersons, hentRelationer, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
 
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
@@ -1849,7 +1858,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (!nyId && ctx?.derefter) {
       visFejl(OPRETTET_IKKE_KOBLET, `»${input.navn}« er oprettet, men svaret gik tabt, så personen er ikke koblet${ctx.kobling ? ` ${ctx.kobling}` : ''}. ${FIND_OPRETTET}`);
     } else if (!nyId && erValgt(fra.entity, fra.recordId)) setQuery('');
-    try { setPersons(await fetchRedaktionPersoner()); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
+    try { await hentAllePersoner(); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     loadModel({ collapse: false }).then(setModel).catch(() => {});
     if (!nyId) return;
     if (ctx?.derefter) ctx.derefter(nyId, noegle, input.navn);
@@ -1873,9 +1882,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     let personer: RedPerson[] | undefined;
     if (s.poster.some((p) => p.type === 'person')) {
       try {
-        personer = await fetchRedaktionPersoner();
-        setPersons(personer);
-      } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
+        personer = await hentAllePersoner();
+      } catch { s.poster.forEach((p) => { if (p.type === 'person') hentPersonLinje(String(p.id)); }); } // fejler det også, siger banneret det
     }
     // En fortrudt »Ny udgave« har slettet en kilde. Udgave-listen er global, så den hentes uanset, hvor man står.
     if (s.handling === 'red_opret_kilde') {
@@ -2258,6 +2266,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           kvGridFetchedRef.current = false; // kvalitetsarket viser samme felter
         }
         if (!erAktuelRef.current() || !monteretRef.current) throw new LoggetUdFejl(true);
+        hentPersonLinje(input.personId);
       }
       return gemtMed(visKvittering(dryRun ? 'oevelse' : 'gemt', medTabtSvar(tekst.udfoert, svarTabt), tekst.villeGoere, teknisk, { noegle, post: { entity: 'person', id: input.personId } }));
     },
@@ -2269,6 +2278,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
       <PanelGraense navn="Topbjælken" tegn={renderTopBar} />
+      <PanelGraense navn="Beskeden om forældede linjer" noegle={foraeldede} tegn={() => foraeldede.length > 0 && (
+        <div role="alert" style={{ ...foraeldetBjaelke, position: 'static', flex: 'none' }}>
+          <span style={{ flex: 1 }}>Ændringen er gemt, men personens linje kunne ikke hentes igen for {foraeldede.map((id) => `»${persons.find((p) => p.id === id)?.navn ?? `person ${id}`}«`).join(', ')}. Navn, årstal, »Levende« og »Privat« kan være forældet.</span>
+          <button type="button" onClick={() => foraeldede.forEach(hentPersonLinje)}>Hent linjen igen</button>
+        </div>
+      )} />
       {dryRun && (
         <div role="region" aria-label="Øvetilstand" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '7px 26px', background: '#f6e6bd', borderBottom: '1px solid #e0c98a', fontSize: 13.5, color: T.ink }}>
           <span>Øvetilstand: intet bliver gemt</span>
@@ -2296,7 +2311,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   if (!kunDryRun) {
                     efterFortrydelse();
                     // Den genskabte person skal straks stå i personlisten og modellen igen.
-                    fetchRedaktionPersoner().then(setPersons).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
+                    hentAllePersoner().catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
                     loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
                   }
                   return { dryRun: kunDryRun };
@@ -2347,14 +2362,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
         onLuk={() => setSkiftSted(null)} />} />
       <PanelGraense navn="Slet person" noegle={sletPerson} skriver onLuk={() => setSletPerson(null)} tegn={() => sletPerson && <SletPersonDialog key={sletPerson.id}
-        personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
+        personId={sletPerson.id} navn={persons.find((p) => p.id === sletPerson.id)?.navn ?? sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
         sletFortrydeligt={() => run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true })}
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
         executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
         rensHelt={(opts) => { begyndSkrivning(); return executeRensNavnILog({ ...opts, role }, (c, o) => submitChange(c, { ...o, erAktuel: () => erAktuelRef.current() })); }}
         oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
-          setPersons((ps) => ps.filter((p) => p.id !== sletPerson.id));
+          fjernPerson(sletPerson.id);
           setKvRows((rs) => rs.filter((r) => r.personId !== sletPerson.id));
           setRecordId((id) => id === sletPerson.id ? null : id);
           // Tøm også »hentet«-markeringen, ellers genhentes tidligere besøgte entitetslister aldrig (Codex-review P2).
@@ -2719,7 +2734,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
         <PanelGraense navn="Forældre" noegle={p.id}>
-        <ForaeldreUkendtControl key={`ukendt-${p.id}`} personId={p.id} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
+        <ForaeldreUkendtControl key={`ukendt-${p.id}`} personId={p.id} skjult={skjultForLaesere(p.id)} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
         <ForaeldrePaastandeControl key={`paastande-${p.id}`} personId={p.id} run={run} sammeSom={sammeSom} koblinger={sammeSomHentning} hentKoblinger={() => hentSammeSomIgen(p.id)} />
         </PanelGraense>
 
@@ -3494,11 +3509,20 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     return <div onClick={gemmer ? undefined : luk} aria-disabled={gemmer} style={{ ...btnGhost, opacity: gemmer ? 0.45 : 1, cursor: gemmer ? 'not-allowed' : 'pointer' }}>Annullér</div>;
   }
 
+  // Kan læserne ikke se personen, eller vides det ikke, ser de heller ikke oplysningerne. Knapperne »Privat« og »Levende« slår igennem
+  // med det samme (persons); resten følger personens egen indlæsning (evidence).
+  function skjultForLaesere(pid: string): boolean {
+    const p = persons.find((x) => x.id === pid);
+    return !p || p.levende || p.privat || evidence?.kanSes !== true;
+  }
+
   function renderFactCard(pid: string, label: string, f: FeltEvidens) {
     const konk = konklusionAf(f);
     const ek = pid + ':' + f.factId + ':' + label;
     const open = !!expanded[ek];
     const addKey = 'add:' + f.factId;
+    const skjult = skjultForLaesere(pid);
+    const faktatype = FELT_FAKTATYPE[f.felt] ?? f.faktatype; // et felt uden faktum har kun feltets nøgle
     const nyKey = 'ny:' + pid + ':' + f.felt;
     // Kun redaktionen binder kilder (KildeFelt); medlemmer sender fritekst-forslag, som ikke spærres af kildeValgKlar.
     const binder = role === 'redaktion';
@@ -3534,8 +3558,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 {datoFelt('add:' + f.factId + ':d', f.felt)}
                 {datoHint('add:' + f.factId + ':v', 'add:' + f.factId + ':d', f.felt)}
                 {binder
-                  ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
-                  : <FritekstKilde vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
+                  ? <KildeFelt personkilde={{ faktatype, skjult }} sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
+                  : <FritekstKilde faktatype={faktatype} skjult={skjult} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 </fieldset>
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
                   <div onClick={() => {
@@ -3559,8 +3583,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 {datoFelt('ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {datoHint('ny:' + pid + ':' + f.felt + ':v', 'ny:' + pid + ':' + f.felt + ':d', f.felt)}
                 {binder
-                  ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
-                  : <FritekstKilde vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
+                  ? <KildeFelt personkilde={{ faktatype, skjult }} sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
+                  : <FritekstKilde faktatype={faktatype} skjult={skjult} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
                 </fieldset>
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
                   {/* MANGE_FELT (dekoration): altid et nyt faktum (red_opret_fakta) — red_upsert_fakta ville overskrive den viste orden. */}
@@ -3666,9 +3690,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             {datoHint('ed:' + o.assertionId + ':v', 'ed:' + o.assertionId + ':d', f.felt,
               { vFallback: o.vaerdi, dFallback: o.dateRaw ?? '', skilt: o.vaerdi !== (o.dateRaw ?? ''), gammel: o })}
             {binder
-              ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
+              ? <KildeFelt personkilde={{ faktatype: f.faktatype, skjult: skjultForLaesere(pid) }} sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
-              : <FritekstKilde vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />}
+              : <FritekstKilde faktatype={f.faktatype} skjult={skjultForLaesere(pid)} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />}
             </fieldset>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
               <div onClick={() => {
@@ -4508,8 +4532,8 @@ function HentFejlLinje({ onProevIgen, style, children }: { onProevIgen: () => vo
 // angiver en forbindelse opad. Skriver via red_upsert_fakta (grad) / red_tilbagetraek_fakta (fjern —
 // retract af konklusionen, review 26 HIGH 2) gennem det almindelige `run`/submitChange-flow (dry-run/
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
-function ForaeldreUkendtControl({ personId, revision, run, spoerg, sources, kildelisteFejl, dryRun, binder }: {
-  personId: string;
+function ForaeldreUkendtControl({ personId, skjult, revision, run, spoerg, sources, kildelisteFejl, dryRun, binder }: {
+  personId: string; skjult: boolean; // læserne kan ikke se personen, eller det vides ikke
   revision: number; // stiger efter en fortrydelse: markeringen hentes igen
   run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<{ dryRun: boolean } | undefined>;
   spoerg: (valg: BekraeftValg) => void;
@@ -4619,8 +4643,8 @@ function ForaeldreUkendtControl({ personId, revision, run, spoerg, sources, kild
             </select>
           </div>
           {binder
-            ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
-            : <FritekstKilde vaerdi={kilde} onChange={setKilde} placeholder="Kilde (fx DAA 1939 s.97)"
+            ? <KildeFelt personkilde={{ faktatype: 'forældre_ukendt', skjult }} sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
+            : <FritekstKilde faktatype="forældre_ukendt" skjult={skjult} vaerdi={kilde} onChange={setKilde} placeholder="Kilde (fx DAA 1939 s.97)"
                 style={{ marginTop: 8, width: '100%', fontFamily: T.sans, fontSize: 13, padding: '6px 9px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />}
           </fieldset>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 9 }}>

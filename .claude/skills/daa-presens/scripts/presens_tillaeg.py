@@ -366,7 +366,9 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
         return False
 
     def koen(p: str) -> str | None:
-        kilder = [n["koen"] for n in vores[p]["noder"]] if p in vores else [alle[k]["koen"] for k in person[p]["noegler"]]
+        # det, vi har, går forud; listen svarer, når vi ikke kender kønnet
+        kilder = [n["koen"] for n in vores[p]["noder"]] if p in vores else []
+        kilder += [alle[k]["koen"] for k in person[p]["noegler"]] if p in person else []
         return next((k for k in kilder if k in ("mand", "kvinde")), None)
 
     def slaegt_af(p: str) -> str | None:

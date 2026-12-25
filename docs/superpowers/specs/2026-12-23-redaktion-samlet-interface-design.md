@@ -153,6 +153,10 @@ ellers bortfalder punktet sammen med skærmen.
 
 ### 6.1 Læserne ser redaktionens oplysning (etape 2c)
 
+> **Ændret 2026-12-25 (projektejeren):** læserne ser kun kilden, når den er valgt på kildelisten. Redaktørens egen kildetekst er en arbejdsnote og
+> vises ikke på siden; uden registreret kilde står mærket »Redaktionens oplysning« alene. Det går forud for teksten herunder, også for
+> »Kilde ikke registreret«, »Kilden kunne ikke hentes«, gennemsynet af kildetekster og »Kilden kan ses af læserne«. Se `docs/decisions.md` (2026-12-24, etape 2c).
+
 Ændrer beslutningen fra 12/11 om, at redaktionens valg kun ses i navnet øverst og uden markering.
 
 ```
@@ -199,7 +203,7 @@ Det kræver en ændring af datamodellen (#424). Formularen siger det.
   egne påstande. Navne er undtaget, så navnelinjerne ikke skifter.
 - Web og app henter allerede kildeteksten for valgte påstande. Opslaget udvides med `uforanderlig` og bruges også til »Andre udsagn«. Ingen
   ændring af `public_person_facts`, og intet opslag for personer uden sådanne påstande.
-- En note på en registreret kilde vises ikke for læserne; den hører til redaktionen (valg 1A, 1/12).
+- En note på en registreret kilde vises ikke på siden; den hører til redaktionen (valg 1A, 1/12).
 - Fejler opslaget, vises linjen som i dag uden mærke, med »Kilden kunne ikke hentes«. Bogens og redaktionens må aldrig bytte plads ved en fejl.
 - **Gennemsyn (invariant 8):** Alle eksisterende kildetekster på personers oplysninger gennemses af projektejeren snarest og senest før 2c, uanset om personen kan ses i
   dag, og om oplysningen er valgt. Listen laves af et script, som projektejeren selv kører; en model læser den ikke. Der er få forskellige
