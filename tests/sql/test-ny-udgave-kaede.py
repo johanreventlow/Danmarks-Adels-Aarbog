@@ -44,7 +44,15 @@ import segment_flok  # noqa: E402
 from flok_s4 import overskrifter  # noqa: E402
 
 rc, krav, psql, ROD = T.rc, T.krav, T.psql, T.ROD
+BEHOLD: list = []   #: ord, der beholder bindestregen ved linjeskift
 KLASSISK, CLI, PREFIX, NOEGLE, RELATIONSPROFIL = "daa-1948-klassisk-v1", "2.1.357", "px:", "px", "relation-persona-px-v3"
+#: Stamtavlens opstilling (`form` og `rettelser` som i segment_flok.segmenter) og dens linjer: (kode, navn).
+FORMVALG: dict = {}
+#: Datoen, hvis alle kildens poster må læses (model-leverandoerer.json); så er der intet håndark.
+ALLE_POSTER = None
+#: Faren til den, der kan leve: et fornavn alene søges kun hos den nærmeste familie.
+FAR = "Finn"
+LINJER = (("I", "Ældre slægtsfølge"), ("A", "Den ældre linje"), ("B", "Linje B"))
 
 BOG = """#pdfside 10
 **Prøveslægten.**
@@ -95,6 +103,7 @@ LED = [{"adresse": "I.1", "linjenumre": [5, 5], "pdfsider": [10]}, {"adresse": "
 AAGE, BENT, OLE, KAREN, PER = "PX-I.1.0-U", "PX-I.2.0-U", "PX-A.1.0-U", "PX-A.2.0-1", "PX-A.2.0-2"
 ANNA, IB, BO, EJLER_A = "PX-A.3.II-1", "PX-A.3.II-2a", "PX-A.3.II-2b", "PX-A.3.II-3"
 EJLER_B, FINN, JENS = "PX-B.1.0-U", "PX-B.2.0-U", "PX-B.3.0-U"
+AFVIGER = [BENT]   #: krydstjekket stopper her, før forældreparrene er erklæret
 POSTER = {AAGE, BENT, OLE, KAREN, PER, ANNA, IB, BO, EJLER_A, EJLER_B, FINN, JENS}
 
 #: Ane og Eva har intet fødselsår: Ole døde 1810, og Eva blev gift 1875, så ingen af dem kan leve.
@@ -169,21 +178,23 @@ class Bog:
 
     def __init__(self, m, kilde):
         self.m, self.kilde = m, kilde
-        r = flok_s1.s1_poster(BOG, LED, slaegtskode="PX", behold_bindestreg=[])
+        r = flok_s1.s1_poster(BOG, LED, slaegtskode="PX", behold_bindestreg=BEHOLD, **FORMVALG)
         krav({f"{p['linje']}-{p['nr_label']}" for p in r["poster"]} == POSTER, "opdelingen giver ikke bogens poster")
         self.kildetekst, sha = r["kildetekst"], r["kildetekst_sha256"]
         for navn, tekst in (("verificeret.txt", BOG), ("rendition.txt", self.kildetekst)):
             (m / navn).write_text(tekst, encoding="utf-8")
         skriv(m / "indledning.json", {"poster": LED})
-        skriv(m / "samlede.json", {"behold_bindestreg": []})
+        skriv(m / "samlede.json", {"behold_bindestreg": BEHOLD})
         sider = [int(x) for x in re.findall(r"(?m)^### PAGE (\d+) ###$", self.kildetekst)]
         cfg = {"citation_label_template": "Prøvebogen side {page_from}", "extractor_version": "px", "observation_extraction_method": "deterministic_segment_v1",
                "rendition_key": "px-tekst", "rendition_kind": "ocr_text", "run_key_prefix": "px:", "schema_version": "px",
                "rendition_metadata": {"edition": "px", "kilde_sha256": hashlib.sha256(BOG.encode()).hexdigest(), "pages": sider}}
+        if FORMVALG:
+            cfg["rendition_metadata"] |= {"flok_form": FORMVALG["form"], "flok_rettelser_sha256": fil_sha(skriv(m / "rettelser.json", FORMVALG["rettelser"]))}
         forslag_cfg = {**cfg, "observation_extraction_method": "clause_segment_v1", "schema_version": "interpretation-proposal-manifest-v1"}
         base = {"source_id": kilde, "profile_version": "px-v1"}
-        regler = laes(evidence_extract.REFERENCES / "klausulregler-klassisk.json")["clause_rules"]["version"]
-        n, koder = len(r["poster"]), ["A", "B", "I"]
+        regler = claude_profil.klausulregler(claude_profil.load_profile(KLASSISK))["version"]
+        n, koder = len(r["poster"]), sorted(k for k, _ in LINJER)
         self.stier: list = []
 
         def add(slot, navn, **felter):
@@ -194,7 +205,7 @@ class Bog:
             struktur={"slaegt": {"slug": "px", "navn": "Prøve", "sorteringsnavn": "Prøve"}, "rod": {"navn": "Prøve", "slaegtsnavn": "Prøve"},
                       "skema": {"kind": "stamtavle", "label": "Stamtavle, Prøvebogen"},
                       "linjer": [{"kode": k, "canonical_label": k, "navn": navn, "sort_order": i} for i, (k, navn) in
-                                 enumerate((("I", "Ældre slægtsfølge"), ("A", "Den ældre linje"), ("B", "Linje B")), 1)]})
+                                 enumerate(LINJER, 1)]})
         for kind, antal in (("person_post", n), ("slaegt_tekst", 1)):
             w = {**cfg, "helpost_observation_kind": kind}
             add("kilde", f"px-kilde-{kind}", profile_schema_version=rp.PROFILE_SCHEMA_VERSION, raw_text_sha256=sha, segment_version="px",
@@ -206,11 +217,13 @@ class Bog:
         for navn, skabelon, over in (("model", "interpretation-proposal-v3", {"helpost_observation_kind": "person_post", "uafklarede_forslag": True}),
                                      ("slaegtstekst", "slaegt-tekst-interpretation-proposal-v3", {"helpost_observation_kind": "slaegt_tekst"}),
                                      ("haand", "interpretation-proposal-v3", {"helpost_observation_kind": "person_post", "forslag_ophav": "menneske"})):
+            if navn == "haand" and ALLE_POSTER:
+                continue
             p = laes(T.PROFILER / f"daa-2018-20-r2-{skabelon}.json")
             add("forslag", f"px-forslag-{navn}", **{k: v for k, v in p.items() if k not in base and k != "profile_id"}
                 | {"edition": "px", "writer_config": {**forslag_cfg, **over}})
-        alle = sorted([*LED, *segment_flok.segmenter(BOG)["poster"]], key=lambda p: p["linjenumre"])
-        antal_h = len(overskrifter(BOG, ko.omform(BOG, behold_bindestreg=[], poster=alle))) + 1
+        alle = sorted([*LED, *segment_flok.segmenter(BOG, **FORMVALG)["poster"]], key=lambda p: p["linjenumre"])
+        antal_h = len(overskrifter(BOG, ko.omform(BOG, behold_bindestreg=BEHOLD, poster=alle), FORMVALG.get("form", "klassisk"))) + bool(LED)
         for slot, klasse, antal, w in (("persona", "record_persona_create", n, {"helpost_observation_kind": "person_post", "persona_key_prefix": PREFIX}),
                                        ("header", "header_evidence", antal_h, {}), ("placering", "record_placement", n, {})):
             ekstra = {"header_profile": {"grammar": "flok", "entry_codes": koder, "run_key": "px-h", "slaegtskode": "PX"}} if slot == "header" else {}
@@ -235,14 +248,14 @@ class Bog:
     def fase1(self, ud, import_id):
         stille(pic.main, ["--rendition", str(self.m / "rendition.txt"), "--verificeret", str(self.m / "verificeret.txt"), "--indledning", str(self.m / "indledning.json"),
                           "--saml-orddeling", str(self.m / "samlede.json"), "--fortolkningsprofil", KLASSISK, "--import-id", import_id, "--import-key", NOEGLE,
-                          *self.stier, "--ud-mappe", str(ud)])
+                          *(["--flok-form", FORMVALG["form"], "--flok-rettelser", str(self.m / "rettelser.json")] if FORMVALG else []), *self.stier, "--ud-mappe", str(ud)])
         return fil_sha(ud / rc.FASE1_GRUNDLAG)
 
     def positivliste(self):
-        poster = mt.poster_af_kilden(BOG, LED, slaegtskode="PX", slug="px", segment_facit=segment_flok.segmenter(BOG)["rapport"], behold_bindestreg=[])
+        poster = mt.poster_af_kilden(BOG, LED, slaegtskode="PX", slug="px", segment_facit=segment_flok.segmenter(BOG, **FORMVALG)["rapport"], behold_bindestreg=BEHOLD, **FORMVALG)
         afg = {p["record_key"]: {"tekst_sha256": er.sha256_text(p["tekst"]), "grunde": p["andre"]} for p in poster if p["andre"]}
-        liste = mt.byg_liste(poster, afg, kilde="px")
-        krav([u["record_key"] for u in liste["udelukkede"]] == [JENS], f"udelukket: {[u['record_key'] for u in liste['udelukkede']]}")
+        liste = mt.byg_liste(poster, afg, kilde="px", alle_poster=bool(ALLE_POSTER))
+        krav([u["record_key"] for u in liste["udelukkede"]] == ([] if ALLE_POSTER else [JENS]), f"udelukket: {[u['record_key'] for u in liste['udelukkede']]}")
         return liste
 
 
@@ -287,7 +300,7 @@ class Import(T.Kaede):
                 manifester[trin["klasse"], art] = x
         lev = {"schema_version": "model-leverandoerer-1.0", "kilder": {"px": {
             "leverandoerer": ["anthropic"], "liste_sha256": liste["liste_sha256"], "antal_tilladte": len(liste["tilladte"]),
-            "antal_udelukkede": len(liste["udelukkede"]), "koersel_godkendt": {"dato": "2026-01-01", "manifester": []}}}}
+            "antal_udelukkede": len(liste["udelukkede"]), "koersel_godkendt": {"dato": "2026-01-01", "manifester": []}, **({"alle_poster": ALLE_POSTER} if ALLE_POSTER else {})}}}
         skriv(m / "positivliste.json", liste)
         ud, self.s3_input = [], {}
         for art in ("person_post", "slaegt_tekst"):
@@ -304,8 +317,10 @@ class Import(T.Kaede):
             stille(run_evidence_claude.main, [*(x for n in filer for x in (f"--{n}", str(m / f"{art}-{n}.json"))), "--positivliste", str(m / "positivliste.json"),
                                               "--cache-dir", str(m / f"lager-{art}"), "--ud", str(m / f"{art}-svar.json"), "--approved-sha256", manifest["manifest_sha256"]],
                    kald=klient, cli_version=lambda: CLI, leverandoerfil=m / "leverandoerer.json")
-            krav(JENS not in klient.kald and set(klient.kald) == set(ri["records"]), "modellen blev spurgt om de forkerte poster")
+            krav((ALLE_POSTER or JENS not in klient.kald) and set(klient.kald) == set(ri["records"]), "modellen blev spurgt om de forkerte poster")
             ud.append((forslag["profile_id"], m / f"{art}-svar.json", manifest, ri))
+        if ALLE_POSTER:
+            return ud
         s1, s2 = manifester["source_evidence", "person_post"], manifester["clause_evidence", "person_post"]
         hri = bcm.udskaer(s1, s2, bog.kildetekst, liste, source_id=bog.kilde, persona_key_prefix=PREFIX, udelukkede=True)
         profil = laes(m / "px-forslag-haand.json")
@@ -381,7 +396,7 @@ class Import(T.Kaede):
         stille(kort_ark.main, ["byg", "--kaede", str(self.kaedefil), "--godkendelse-input", str(self.m / "godkendelse-input.json"), "--ud", str(ny),
                                "--udelukkede", str(self.m / "positivliste.json"), "--erklaeringer", str(self.m / "erklaeringer.json")], psql=self.psql)
         for fil in ny.iterdir():
-            krav(not re.search(r"\bJens\b|1910", fil.read_text(encoding="utf-8")), f"{fil.name} viser den, der kan leve")
+            krav(ALLE_POSTER or not re.search(r"\bJens\b|1910", fil.read_text(encoding="utf-8")), f"{fil.name} viser den, der kan leve")
         ark, sha = laes(ny / "ark.json"), kort_ark.ark_sha256(laes(ny / "ark.json"))
         svar = {q["id"]: {"valg": vaelg(q), "tid": 0, "binding": q["binding_sha256"]} for kort in ark["kort"] for q in kort["spoergsmaal"]}
         skriv(ny / "svar.json", {"skema": kort_ark.SVAR_SKEMA, "ark_sha256": sha, "opdigtet": False, "svar": svar, "bekraeftelser": {}})
@@ -394,7 +409,7 @@ class Import(T.Kaede):
 
 def opret_import(db, m):
     """Kilden, relationsprofilen, skriverprofilerne og importen, med de rigtige scripts.  Giver (Bog, import-id)."""
-    sidekort = flok_s1.s1_poster(BOG, LED, slaegtskode="PX", behold_bindestreg=[])["sidekort"]
+    sidekort = flok_s1.s1_poster(BOG, LED, slaegtskode="PX", behold_bindestreg=BEHOLD, **FORMVALG)["sidekort"]
     skriv(m / "sidekort.json", sidekort)
     kilde = int(psql(db, ROD / "tools/ny-udgave/opret-kilde.sql", "-v", f"import_key={NOEGLE}", "-v", "titel=Prøvebogen", "-v", "udgave=1900", "-v", "aar=1900",
                      "-v", f"sidekort_fil={m / 'sidekort.json'}").splitlines()[-1])
@@ -456,7 +471,7 @@ def l1a(db, m):
     k.l1a_kald = {"s3_manifester": k.s3, "s3_pakke_sha": k.s3_pakke}
     r = k.l1a(k.fase2, k.sha1, k.sha2, **k.l1a_kald)
     afviger = [a["record_key"] for a in r.get("krydstjek", {}).get("afviger", [])]
-    krav(r["status"] == "venter_paa_krydstjek" and afviger == [BENT], f"krydstjekket: {json.dumps(r, ensure_ascii=False)[-900:]}")
+    krav(r["status"] == "venter_paa_krydstjek" and sorted(afviger) == AFVIGER, f"krydstjekket: {json.dumps(r, ensure_ascii=False)[-900:]}")
     k.erklaer_par()
     r = k.l1a(k.fase2, k.sha1, k.sha2, **k.l1a_kald, **k.par_kald)
     krav(r["status"] == "faerdig" and not r["krydstjek"]["afviger"], f"S4: {json.dumps(r, ensure_ascii=False)[-900:]}")
@@ -587,15 +602,15 @@ VEJE = ("person=", "family_member=", "fact=", "assertion=", "conclusion=", "cita
 def aktivering(k):
     imp, person = f"'{k.import_id}'", lambda navn: f"(SELECT id FROM public.person WHERE visning_navn LIKE '{navn}%' AND id=ANY(private.import_personer('{k.import_id}')) LIMIT 1)"
     tjek(k, "navne")
-    tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST", saml=f"UPDATE public.narrative SET tekst=tekst||' Søn: Jens.' WHERE subjekt_type='person' AND subjekt_id={person('Finn')};")
-    for saetning in (" Jens's Fader.", " Forældre til Jens Peter."):
+    tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST", saml=f"UPDATE public.narrative SET tekst=tekst||' Søn: Jens.' WHERE subjekt_type='person' AND subjekt_id={person(FAR)};")
+    for saetning in (" Jenss Fader.", " Forældre til Jens Peter."):
         tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST: 1", saml=f"UPDATE public.person SET visning_navn='Jens Peter Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')}; "
-             f"UPDATE public.narrative SET tekst=tekst||'{saetning.replace("'", "")}' WHERE subjekt_type='person' AND subjekt_id={person('Finn')};")
+             f"UPDATE public.narrative SET tekst=tekst||'{saetning}' WHERE subjekt_type='person' AND subjekt_id={person(FAR)};")
     tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST: 1", saml=f"UPDATE public.person SET visning_navn='Bo Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')}; "
-         f"UPDATE public.narrative SET tekst=tekst||' Fader til Bo.' WHERE subjekt_type='person' AND subjekt_id={person('Finn')};")
+         f"UPDATE public.narrative SET tekst=tekst||' Fader til Bo.' WHERE subjekt_type='person' AND subjekt_id={person(FAR)};")
     tjek(k, "navne", "UDELUKKEDE_UDEN_NAVN: 1", saml=f"UPDATE public.person SET visning_navn='B. Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')};")
     tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST: 1", saml=f"UPDATE public.citation SET citat_tekst='Peters Fader' WHERE id=(SELECT min(c.id) FROM public.citation c JOIN public.assertion a ON a.id=c.assertion_id "
-         f"JOIN public.fact f ON a.target_type='fact' AND f.id=a.target_id WHERE f.subjekt_type='person' AND f.subjekt_id={person('Finn')}); "
+         f"JOIN public.fact f ON a.target_type='fact' AND f.id=a.target_id WHERE f.subjekt_type='person' AND f.subjekt_id={person(FAR)}); "
          f"UPDATE public.person SET visning_navn='Jens Peter Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')};")
     tjek(k, "synlighed", "UDELUKKEDE_IKKE_AKTIVERET", saml="SELECT 1;")
     T.ok("navnet på den, der kan leve, står ikke i en tekst, der udgives; et indsat navn bliver fundet")
