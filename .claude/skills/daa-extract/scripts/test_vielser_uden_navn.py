@@ -67,3 +67,17 @@ def test_filen(tmp_path, capsys):
 def test_filer_fra_to_importer_stopper():
     with pytest.raises(ValueError, match="I-2"):
         vun.erklaeringer(vun.parkerede(raekker(*BOG)), {"k1": VIELSER["k1"]})
+
+
+def test_navn_i_parentes_kraever_et_svar_i_haanden():
+    """»(gift 2° m. Per Digt)« er som regel ægtefællens andet ægteskab; et automatisk »uden navn« ville gøre det til personens."""
+    v = raekker(("Gift 1° 1860 m. Else Prøve (gift 2° 1870 m. Per Digt)", "Per Digt"))
+    v["rows"][0]["marriage_ordinal"] = 2
+    parkeret = vun.parkerede(v)
+    assert parkeret == [("k1", "I-1", "navn_i_parentes")]
+    with pytest.raises(ValueError, match="parentes.*I-1 " + VIELSER["k1"][:8]):
+        vun.erklaeringer(parkeret, VIELSER)
+    svar = {"praedikat": "aegteskab", "record_key": VIELSER["k1"], "valg": "disposition", "begrundelse": "Læst i bogen."}
+    assert vun.erklaeringer(parkeret, VIELSER, [svar]) == []
+    with pytest.raises(ValueError, match="parentes"):
+        vun.erklaeringer(parkeret, VIELSER, [{**svar, "praedikat": "vielse_konfidens"}])

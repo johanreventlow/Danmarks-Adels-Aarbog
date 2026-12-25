@@ -29,6 +29,10 @@ BEGRUNDELSER = {"titel_i_navn": "Navnet har en titel i sig, og importen opretter
                 "intet_navn": "Bogen giver ikke ægtefællen noget navn.",
                 "tvetydigt_vindue": "Ægtefællens navn står flere steder i samme sætning, og programmet kan ikke afgøre, hvilket der gælder."}
 
+#: Navnet står inde i en parentes: som regel er det ægtefællens eget andet ægteskab og ikke personens.  Bogen skal læses, så svaret gives i hånden
+#: (--erklaeringer), og scriptet stopper, til det er der.
+I_HAANDEN = ("navn_i_parentes",)
+
 
 def parkerede(v3: dict) -> list:
     """[(interpretation_key, record_key, grund)] for de vielser, relationsudtrækket ikke vil give en ægtefælle."""
@@ -40,17 +44,23 @@ def parkerede(v3: dict) -> list:
         p = regel({**r, "principal_ok": True, "principal_person_id": r.get("principal_person_id") or 0}, graense, text_form="raw")
         if p["tok"] not in ("S", "D", "N"):
             ud.append((r["interpretation_key"], r["record_key"], p["reason"]))
-    andre = sorted({f"{rk} ({g})" for _, rk, g in ud if g not in BEGRUNDELSER})
+    andre = sorted({f"{rk} ({g})" for _, rk, g in ud if g not in (*BEGRUNDELSER, *I_HAANDEN)})
     if andre:
         raise ValueError(f"{len(andre)} vielser parkeres af en grund, der ikke handler om navnet: {', '.join(andre[:5])}")
     return ud
 
 
-def erklaeringer(parkeret: list, vielser: dict) -> list:
+def erklaeringer(parkeret: list, vielser: dict, andre: "list | tuple" = ()) -> list:
+    """Erklæringer for de parkerede, der ikke er svaret på i hånden (`andre`): det svar går forud."""
     mangler = [rk for ik, rk, _ in parkeret if ik not in vielser]
     if mangler:
         raise ValueError(f"{len(mangler)} vielser har ingen nøgle; de to filer er ikke fra samme import: {', '.join(mangler[:3])}")
-    return [{"praedikat": "aegteskab", "record_key": vielser[ik], "valg": "uden_navn", "begrundelse": BEGRUNDELSER[grund]} for ik, _, grund in parkeret]
+    kendt = {e["record_key"] for e in andre if e["praedikat"] == "aegteskab"}
+    aabne = [(ik, rk, grund) for ik, rk, grund in parkeret if vielser[ik] not in kendt]
+    i_haanden = sorted(f"{rk} {vielser[ik]}" for ik, rk, grund in aabne if grund in I_HAANDEN)
+    if i_haanden:
+        raise ValueError(f"{len(i_haanden)} vielser har ægtefællens navn i en parentes; læs bogen, og svar i --erklaeringer: {', '.join(i_haanden)}")
+    return [{"praedikat": "aegteskab", "record_key": vielser[ik], "valg": "uden_navn", "begrundelse": BEGRUNDELSER[grund]} for ik, _, grund in aabne]
 
 
 def main(argv: "list[str] | None" = None) -> int:
@@ -64,9 +74,7 @@ def main(argv: "list[str] | None" = None) -> int:
     laes = lambda sti: json.loads(sti.read_text(encoding="utf-8"))  # noqa: E731
     try:
         parkeret, andre = parkerede(laes(a.v3_input)), laes(a.erklaeringer) if a.erklaeringer else []
-        nye = erklaeringer(parkeret, laes(a.vielser))
-        kendt = {(e["praedikat"], e["record_key"]) for e in andre}
-        nye = [e for e in nye if (e["praedikat"], e["record_key"]) not in kendt]      # en afgørelse i hånden går forud
+        nye = erklaeringer(parkeret, laes(a.vielser), andre)
         write_private_replace(a.ud, (json.dumps([*andre, *nye], ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
     except (OSError, ValueError, KeyError) as fejl:
         print(f"VIELSER_UDEN_NAVN_FEJL {fejl}", file=sys.stderr)
