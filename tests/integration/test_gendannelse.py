@@ -494,7 +494,7 @@ def test_kun_det_tomme_projekt_maerkes(pg, tomt, sql):
 
 
 def test_det_supabase_selv_laegger_i_et_nyt_projekt_er_i_orden(pg, tomt):
-    pg.sql("tomt", "CREATE EXTENSION citext SCHEMA public; CREATE FUNCTION public.supabases_egen() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+    pg.sql("tomt", "CREATE EXTENSION citext SCHEMA public; ALTER FUNCTION public.citext_eq(citext,citext) OWNER TO postgres; CREATE FUNCTION public.supabases_egen() RETURNS int LANGUAGE sql AS 'SELECT 1'")
     assert ok(zsh(pg, tomt, "tomt", "gendan maerk && gendan luk")) == ["mærket", "standardrettigheder"]
 
 
