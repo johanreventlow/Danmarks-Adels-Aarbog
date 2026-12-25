@@ -77,6 +77,20 @@ async function mock(page: Page, status: Status, listen: 'ok' | 'tom' | 'fejl' = 
   return tilstand;
 }
 
+// Forsidens fil fra dengang, slægten var udgivet: den må ikke vise dens personer, når den er skjult igen.
+const bio = (id: number, tekst: string) => ({ person_id: id, source_id: 1, source_year: 2012, record_order: 1, source_record_ref: `r${id}`, source_label: 'DAA 2012-14',
+  record_label: 'Post', narrative_text: tekst, citation_label: 'DAA 2012-14', provenance_kind: 'source_record' });
+const GAMMEL_FIL = {
+  version: 3, genereret: new Date().toISOString(), personIder: PERSONER.map((p) => String(p.id)),
+  bios: { komplet: true, data: { kontrakt: 2, fejlede: [], rows: [
+    bio(1, 'Otto drev en opdigtet mølle ved en opdigtet å og skrev breve om vejret til sine naboer gennem mange år.'),
+    bio(11, 'Asger af slægten Ask byggede en opdigtet bro over en opdigtet å og førte regnskab med alle, der gik over den.')] } },
+  haendelser: { komplet: true, data: { rows: [], narrativer: [], sources: [] } },
+  livsdato: { komplet: true, data: { facts: [], conclusions: [], assertions: [] } },
+  historier: { komplet: true, data: { rows: [], kilder: [], sources: [] } },
+  naevnt: { komplet: true, data: [[], [], []] }, billeder: { komplet: true, data: [] },
+};
+
 const register = (page: Page) => page.getByRole('region', { name: 'Slægtsregistret' });
 async function logInd(page: Page) {
   await page.getByRole('button', { name: 'Log ind' }).first().click();
@@ -90,10 +104,12 @@ async function logInd(page: Page) {
 for (const status of ['inactive', 'afventer'] as const) {
   test(`${status}, gæst: siden er som før, og den skjulte slægt nævnes ingen steder`, async ({ page }) => {
     await mock(page, status);
+    await page.route('**/api/forside-data', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GAMMEL_FIL) }));
     await page.goto('/');
+    await expect(page.getByText(/opdigtet mølle/).first()).toBeVisible({ timeout: 30_000 });
     await expect(register(page).getByText('3 personer · 2 linjer')).toBeVisible({ timeout: 30_000 });
     await expect(register(page).getByRole('link', { name: /Reventlow/ })).toBeVisible();
-    await expect(page.locator('body')).not.toContainText(/\bAsk\b|S9/);
+    await expect(page.locator('body')).not.toContainText(/\bAsk\b|Asger|S9/);
     await page.goto('/slaegt/reventlow/stamtrae');
     await expect(page.getByRole('heading', { level: 1, name: 'Stamtræ' })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('body')).not.toContainText(/\bAsk\b|S9/);
