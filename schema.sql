@@ -31735,10 +31735,11 @@ END $bogtekst_vaern$;
 -- Planen (opgave 7): hvor står bogens tekst om en person? Alt herfra læser kun. Personerne gives som kildepersonas, så en person uden
 -- profil findes på samme måde som en med; en profil bruges kun til kontrollisten, aldrig til at vælge, hvad der dækkes.
 
--- Navneordene i en eller flere kildepersonas navne: fornavne, slægtsnavn, fødenavn og kaldenavn som enkeltord på mindst tre tegn, der
--- ikke begynder med lille bogstav (»von«, »født«). Fra navnefortolkningerne; mangler de, fra omtalens tekst indtil første komma eller
--- punktum, for omtalen kan være hele posten. Er navnet dækket, er der ingen ord.
-CREATE OR REPLACE FUNCTION private.bogtekst_navne(p_personaer uuid[])
+-- Navneordene i en eller flere kildepersonas navne: fornavne, slægtsnavn, fødenavn og kaldenavn som enkeltord, der ikke begynder med
+-- lille bogstav (»von«, »født«). Et ord på to tegn er kun et navn, når det er skrevet som et (»Bo«, ikke »II«). p_korte: i stedet de ord,
+-- der er for korte til at søge på (»B.«, »II«), så kontrollisten kan sige det. Fra navnefortolkningerne; mangler de, fra omtalens tekst
+-- indtil første komma eller punktum, for omtalen kan være hele posten. Er navnet dækket, er der ingen ord.
+CREATE OR REPLACE FUNCTION private.bogtekst_navne(p_personaer uuid[], p_korte boolean DEFAULT false)
 RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_navne$
   WITH navne AS MATERIALIZED (
     SELECT i.source_persona_id AS persona,v#>>'{}' AS tekst FROM private.interpretation i CROSS JOIN LATERAL jsonb_path_query(i.value,'strict $.** ? (@.type() == "string")') v
@@ -31747,15 +31748,18 @@ RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
       SELECT tekst FROM navne
       UNION ALL SELECT substring(m.verbatim_text FROM '^[^,.;:(\n]*') FROM private.source_persona_mention x JOIN private.source_mention m ON m.id=x.mention_id
         WHERE x.persona_id=ANY(p_personaer) AND NOT EXISTS (SELECT 1 FROM navne n WHERE n.persona=x.persona_id AND n.tekst !~ '^█*$')) t
-    CROSS JOIN LATERAL regexp_matches(t.tekst,'[^[:space:][:punct:][:digit:]█]{3,}','g') o(ord)
-   WHERE o.ord[1] !~ '^[a-zæøåäöüéß]'
+    CROSS JOIN LATERAL regexp_matches(t.tekst,'[^[:space:][:punct:][:digit:]█]+','g') o(ord)
+   WHERE o.ord[1] !~ '^[a-zæøåäöüéß]' AND (o.ord[1] ~ '^(.{3,}|.[a-zæøåäöüéß])$')<>p_korte
 $bogtekst_navne$;
 
--- Et søgemønster for hele ord uden forskel på store og små bogstaver (kaldes med flaget i) og med ejefalds-s, som navn_i_log_traef.
--- NULL uden ord, så en søgning uden navne aldrig finder alt.
+-- Et søgemønster for hele ord uden forskel på store og små bogstaver og med ejefalds-s, som navn_i_log_traef. Et ord på to tegn skal stå
+-- som et navn (»Bo«, »BO«), ellers rammer det småord. Derfor (?c), der går forud for ~* og flaget i, og begge former af hvert bogstav;
+-- (?c) skal stå forrest i et mønster. NULL uden ord, så en søgning uden navne aldrig finder alt.
 CREATE OR REPLACE FUNCTION private.bogtekst_ordmoenster(p_ord text[])
 RETURNS text LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $bogtekst_ordmoenster$
-  SELECT '(?<![[:alpha:]])(?:'||string_agg(regexp_replace(o,'([^[:alnum:]])','\\\1','g'),'|' ORDER BY o COLLATE "C")||')(?=s?(?:[^[:alpha:]]|$))' FROM unnest(p_ord) o
+  SELECT '(?c)(?<![[:alpha:]])(?:'||string_agg(m,'|' ORDER BY o COLLATE "C")||')(?=[sS]?(?:[^[:alpha:]]|$))' FROM unnest(p_ord) o CROSS JOIN LATERAL (
+    SELECT CASE WHEN char_length(o)=2 THEN regexp_replace(o,'([^[:alnum:]])','\\\1','g')||'|'||regexp_replace(upper(o),'([^[:alnum:]])','\\\1','g')
+      ELSE (SELECT string_agg(CASE WHEN upper(c)<>lower(c) THEN '['||upper(c)||lower(c)||']' ELSE regexp_replace(c,'([^[:alnum:]])','\\\1') END,'' ORDER BY nr) FROM regexp_split_to_table(o,'') WITH ORDINALITY x(c,nr)) END) y(m)
 $bogtekst_ordmoenster$;
 
 -- Omfanget: hvilke poster, fortolkninger og kildepersonas er berørt i de mærkede kilder (p_maerkede=false: i de andre kilder)?
@@ -32004,7 +32008,7 @@ BEGIN
   SELECT string_agg(DISTINCT x::text,'|') INTO v_ids FROM (SELECT unnest(p_personaer||v_egne||v_hel||v_fort) UNION SELECT id FROM private.interpretation WHERE interpretation_key=ANY(v_fort)
       UNION SELECT mention_id FROM private.source_persona_mention WHERE persona_id=ANY(p_personaer)) q(x);
   SELECT coalesce(array_agg(record_key) FILTER (WHERE id=ANY(v_egne)),'{}'),coalesce(array_agg(record_key) FILTER (WHERE id=ANY(v_andre)),'{}') INTO v_noegler,v_andres FROM private.source_record WHERE id=ANY(v_egne||v_andre);
-  SELECT concat_ws('|',v_ids,v_proeve,private.bogtekst_ordmoenster(nullif(v_navne,'{}')),private.bogtekst_ordmoenster(nullif(v_noegler||v_andres,'{}'))) INTO v_proeve;
+  SELECT replace(concat_ws('|',v_ids,v_proeve,private.bogtekst_ordmoenster(nullif(v_navne,'{}')),private.bogtekst_ordmoenster(nullif(v_noegler||v_andres,'{}'))),'(?c)','') INTO v_proeve;
   FOREACH v_kilde IN ARRAY v_kilder LOOP
     SELECT coalesce(array_agg(n),'{}') INTO v_saer FROM unnest(v_navne) n
      WHERE lower(n)<>ALL(SELECT lower(x) FROM unnest(private.bogtekst_navne(ARRAY(SELECT id FROM private.source_persona WHERE source_id=v_kilde AND id<>ALL(coalesce(p_personaer,'{}'))))) x);
@@ -32149,6 +32153,7 @@ $bogtekst_plan_sum$;
 --            ligner_ikke_bundet   en anden post i listen med mindst to af fornavnene
 --            omtale_uden_klausul  kun selve omtalen er dækket, for posten er ikke delt i klausuler
 --            intet_navn           der er intet navn at søge på: listen er ikke undersøgt
+--            navn_delvist_soegt   et af navnene er et enkelt bogstav eller et romertal og er ikke søgt; de andre er
 --            fri_tekst            redaktørens eller en brugers egne ord om en af de nærmeste nævner et fornavn; de er ikke bogens tekst og
 --                                 dækkes ikke. Linjen har tabel og pk i stedet for en post.
 --   plan_sha256  planens rækker som sum, så en ændring mellem forhåndsvisning og sletning ses. Den rummer id'er og positioner, ingen tekst.
@@ -32190,7 +32195,7 @@ BEGIN
     SELECT e.id,e.source_id,e.page_from,CASE WHEN n.id IS NOT NULL THEN 'navn_staar_stadig' ELSE 'ligner_ikke_bundet' END,NULL::text,NULL::jsonb FROM efter e LEFT JOIN naer n ON n.id=e.id
      WHERE e.id<>ALL(v_egne) AND (SELECT count(*) FROM unnest(v_navne) x WHERE e.tekst ~* private.bogtekst_ordmoenster(ARRAY[x]))>=CASE WHEN n.id IS NULL THEN 2 ELSE 1 END
     UNION SELECT p.id,p.source_id,p.page_from,'omtale_uden_klausul',NULL,NULL FROM post p WHERE p.id=ANY(v_andre) AND NOT EXISTS (SELECT 1 FROM private.source_observation b WHERE b.parent_observation_id=p.helpost)
-    UNION SELECT NULL,s,NULL,'intet_navn',NULL,NULL FROM unnest(v_kilder) s WHERE v_et IS NULL
+    UNION SELECT NULL,s,NULL,CASE WHEN v_et IS NULL THEN 'intet_navn' ELSE 'navn_delvist_soegt' END,NULL,NULL FROM unnest(v_kilder) s WHERE v_et IS NULL OR private.bogtekst_navne(p_personaer,true)<>'{}'
     UNION SELECT NULL,NULL,NULL,'fri_tekst',f.tabel,f.pk FROM fri f)
   SELECT coalesce(jsonb_agg(jsonb_build_object('source_record_id',source_record_id,'source_id',source_id,'side',side,'grund',grund)||CASE WHEN tabel IS NULL THEN '{}' ELSE jsonb_build_object('tabel',tabel,'pk',pk) END
            ORDER BY grund COLLATE "C",source_id,side,source_record_id,tabel COLLATE "C",pk::text COLLATE "C"),'[]') INTO v_kontrol FROM k;
@@ -32339,7 +32344,7 @@ REVOKE ALL ON FUNCTION private.bogtekst_steder(), private.bogtekst_behold_noegle
   private.bogtekst_vaern_godkendelse(), private.bogtekst_sorte_felter(text), private.bogtekst_post_daekket(uuid),
   private.bogtekst_post_tager_imod(uuid,text), private.bogtekst_overskrift_tager_imod(bigint,text), private.bogtekst_element_afvises(bigint,jsonb),
   private.bogtekst_postens_forekomster(uuid), private.bogtekst_element_dele(jsonb), private.bogtekst_vaern_indsaet(),
-  private.bogtekst_navne(uuid[]), private.bogtekst_ordmoenster(text[]), private.bogtekst_omfang(uuid[],uuid[],boolean), private.bogtekst_fund(jsonb,text[]),
+  private.bogtekst_navne(uuid[],boolean), private.bogtekst_ordmoenster(text[]), private.bogtekst_omfang(uuid[],uuid[],boolean), private.bogtekst_fund(jsonb,text[]),
   private.bogtekst_spor(bigint[],text), private.bogtekst_tekstmoenster(text), private.bogtekst_plan(uuid[],uuid[]), private.bogtekst_log(text[]),
   private.bogtekst_afskrifter(bigint[],uuid[],text[]), private.bogtekst_import_aaben(uuid), private.bogtekst_plan_sum(jsonb), private.bogtekst_daekket_raekke(text,jsonb,jsonb), private.bogtekst_preview(uuid[],uuid[]),
   private.bogtekst_samme_raekke(text), private.bogtekst_laas_raekker(jsonb), private.bogtekst_gyldige_udgivelser(jsonb), private.bogtekst_udgiv_igen(uuid[]), private.bogtekst_udfoer(jsonb), private.bogtekst_laasemaengde(bigint), private.bogtekst_laas_importer(jsonb,text) FROM PUBLIC,anon,authenticated,service_role;

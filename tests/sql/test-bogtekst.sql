@@ -1823,6 +1823,18 @@ BEGIN
   PERFORM set_config('session_replication_role','origin',true);
   RETURN v;
 END $$;
+-- Et ord skrevet om i hver tekst i basen, også med små bogstaver. Det nye fyldes ud med mellemrum, så alle gemte positioner passer.
+CREATE FUNCTION pg_temp.omdoeb(p_fra text,p_til text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE c record; v_til text:=rpad(p_til,char_length(p_fra));
+BEGIN
+  IF char_length(v_til)<>char_length(p_til||repeat(' ',char_length(p_fra)-char_length(p_til))) THEN RAISE EXCEPTION 'TEST_FEJL omdoeb: for langt'; END IF;
+  PERFORM set_config('session_replication_role','replica',true);
+  FOR c IN SELECT a.attrelid::regclass AS t,a.attname AS k,format_type(a.atttypid,NULL) AS ty FROM pg_attribute a JOIN pg_class r ON r.oid=a.attrelid JOIN pg_namespace n ON n.oid=r.relnamespace
+            WHERE n.nspname IN ('public','private') AND r.relkind='r' AND a.attnum>0 AND NOT a.attisdropped AND a.attgenerated='' AND a.atttypid IN ('text'::regtype,'jsonb'::regtype,'text[]'::regtype) LOOP
+    EXECUTE format('UPDATE %s SET %2$I=replace(replace(%2$I::text,$1,$2),lower($1),lower($2))::%3$s WHERE %2$I::text ILIKE ''%%''||$1||''%%''',c.t,c.k,c.ty) USING p_fra,v_til;
+  END LOOP;
+  PERFORM set_config('session_replication_role','origin',true);
+END $$;
 CREATE TEMP TABLE pl AS SELECT pg_temp.plan(pg_temp.personaer('A')) AS plan,private.bogtekst_preview(pg_temp.personaer('A'),'{}') AS vis;
 \endif
 
@@ -1974,11 +1986,11 @@ DECLARE v jsonb:=(SELECT vis FROM pl);
 BEGIN
   IF v::text ~* (SELECT string_agg(ord,'|') FROM bogtekst_test.ord) OR v::text ~* 'malurth' THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: navn'; END IF;
   PERFORM pg_temp.skal('intet_navn_i_svaret felter',(SELECT string_agg(k,',' ORDER BY k) FROM jsonb_object_keys(v) k),'aabne_importer,aabne_koersler,bliver,kontrol,lister,plan_sha256');
-  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'kontrol') k WHERE k->>'grund' NOT IN ('navn_staar_stadig','ligner_ikke_bundet','omtale_uden_klausul','intet_navn','fri_tekst')) THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: ukendt grund'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'kontrol') k WHERE k->>'grund' NOT IN ('navn_staar_stadig','ligner_ikke_bundet','omtale_uden_klausul','intet_navn','navn_delvist_soegt','fri_tekst')) THEN RAISE EXCEPTION 'TEST_FAILED intet_navn_i_svaret: ukendt grund'; END IF;
 END $t$;
 \echo OK intet_navn_i_svaret
 
--- navne: personens fornavne og slægtsnavn som enkeltord; »f. 1730« og korte ord er ikke med. Uden navnefortolkninger bruges omtalen.
+-- navne: personens fornavne og slægtsnavn som enkeltord; »f. 1730« og enkelte bogstaver er ikke med. Uden navnefortolkninger bruges omtalen.
 DO $t$
 BEGIN
   PERFORM pg_temp.skal('navne',private.bogtekst_navne(ARRAY[bogtekst_test.uid('persona1_A')])::text,'{Malurthøj,Zaxaria,Zvita}');
@@ -1986,6 +1998,38 @@ BEGIN
   PERFORM pg_temp.skal('navne tom',private.bogtekst_navne('{}')::text,'{}');
 END $t$;
 \echo OK navne
+
+-- korte_navne: et navn på to bogstaver søges, når det er skrevet som et navn. Det kræver stort begyndelsesbogstav i teksten (»Zo«, »ZO«),
+-- så et småord ikke rammes. Enkelte bogstaver og romertal søges ikke, og så siger kontrollisten det, også når andre navne er søgt.
+CREATE FUNCTION pg_temp.navnegrunde() RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(k->>'grund'||' '||i.navn,',' ORDER BY i.navn)
+    FROM jsonb_array_elements(private.bogtekst_preview(pg_temp.personaer('A'),'{}')->'kontrol') k JOIN bogtekst_test.ids i ON i.vaerdi=k->>'source_id' AND i.navn LIKE 'liste_' WHERE k->>'grund' IN ('intet_navn','navn_delvist_soegt') $$;
+CREATE FUNCTION pg_temp.a_navne(p_korte boolean) RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(n,',' ORDER BY n COLLATE "C") FROM unnest(private.bogtekst_navne(ARRAY[bogtekst_test.uid('persona1_A')],p_korte)) n $$;
+CREATE FUNCTION pg_temp.fundet(p_ord text[],p_tekst text) RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(substr(p_tekst,fra+1,til-fra),',' ORDER BY fra) FROM private.bogtekst_fund(to_jsonb(p_tekst),ARRAY[private.bogtekst_ordmoenster(p_ord)]) $$;
+DO $t$
+BEGIN
+  PERFORM pg_temp.skal('korte_navne fund',pg_temp.fundet('{Zo}','Zo og zo, ZOS hus, Zos hus, Zo-Erik, Zone, zoom og Muzo'),'Zo,ZO,Zo,Zo');
+  PERFORM pg_temp.skal('korte_navne lange ord som før',pg_temp.fundet('{Zæo,Zvita}','zæo ZÆOS Zæone zvitas'),'zæo,ZÆO,zvita');
+  PERFORM pg_temp.skal('korte_navne uden mangler',pg_temp.navnegrunde(),NULL);
+END $t$;
+BEGIN;
+DO $t$
+BEGIN
+  PERFORM pg_temp.omdoeb('Zaxaria','Zo Æa');
+  PERFORM pg_temp.skal('korte_navne to bogstaver',pg_temp.a_navne(false),'Malurthøj,Zo,Zvita,Æa');
+  PERFORM pg_temp.skal('korte_navne intet mangler',pg_temp.navnegrunde(),NULL);
+  PERFORM pg_temp.omdoeb('Zo Æa  ','Z. III');
+  PERFORM pg_temp.skal('korte_navne tre tegn',pg_temp.a_navne(false),'III,Malurthøj,Zvita');
+  PERFORM pg_temp.omdoeb('Z. III ','Z. IV');
+  PERFORM pg_temp.skal('korte_navne bogstav og romertal',concat_ws(' ',pg_temp.a_navne(false),pg_temp.a_navne(true)),'Malurthøj,Zvita IV,Z');
+  PERFORM pg_temp.skal('korte_navne nogle mangler',pg_temp.navnegrunde(),'navn_delvist_soegt liste1,navn_delvist_soegt liste2');
+  PERFORM pg_temp.omdoeb('Zvita','X.');
+  PERFORM pg_temp.skal('korte_navne kun slægtsnavnet',pg_temp.navnegrunde(),'intet_navn liste1,intet_navn liste2');
+END $t$;
+ROLLBACK;
+\echo OK korte_navne
 
 -- fjern_slaegtning: en post uden binding til A. Ét fælles fornavn er ikke nok, to er. Hverken den ene eller den anden dækkes, og heller
 -- ikke en overskrift dér med ét fornavn og slægtsnavnet, som hele listen deler.
@@ -2228,6 +2272,14 @@ END $t$;
 ROLLBACK;
 \echo OK foraeldet
 
+-- kort_navn: hedder A »Zo«, dækkes det samme som med det lange navn, og det samme står på kontrollisten. Sammenlignes nedenfor.
+BEGIN;
+SELECT pg_temp.omdoeb('Zaxaria','Zo') \g /dev/null
+SELECT pg_temp.vis('A')->'bogtekst'->'kontrol' AS kort_kontrol,pg_temp.vis('A')->>'sha256' AS kort_sha \gset
+SELECT pg_temp.slet('A',:'kort_sha') AS kort_svar \gset
+SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_array(tabel,pk)),'[]') AS kort_tilbage FROM pg_temp.med_ord('zo     ') \gset
+ROLLBACK;
+
 -- Sletningen. Den committes, så de udskudte kontroller kører som i drift.
 CREATE TEMP TABLE svar AS SELECT pg_temp.vis('A') AS vis,NULL::jsonb AS res,NULL::text AS laase,clock_timestamp() AS t0,NULL::timestamptz AS t1;
 BEGIN;
@@ -2250,6 +2302,10 @@ CREATE TEMP TABLE tilbage AS SELECT * FROM pg_temp.med_ord('Zaxaria');
 SELECT 'står stadig: '||coalesce(string_agg(tabel||' '||n,', ' ORDER BY tabel),'intet') AS linje FROM (SELECT tabel,count(*) AS n FROM tilbage GROUP BY 1) x \gset
 \echo :linje
 CREATE TEMP TABLE kontrol AS SELECT k.* FROM svar,jsonb_to_recordset(vis->'bogtekst'->'kontrol') k(source_record_id uuid,grund text,tabel text,pk jsonb);
+SELECT pg_temp.skal('kort_navn sletning',:'kort_svar','OK'),pg_temp.skal('kort_navn kontrol',:'kort_kontrol',(SELECT (vis->'bogtekst'->'kontrol')::text FROM svar)),
+  pg_temp.skal('kort_navn står stadig',(SELECT string_agg(DISTINCT x->>0,' ') FROM jsonb_array_elements(:'kort_tilbage') x WHERE x NOT IN (SELECT jsonb_build_array(tabel,pk) FROM tilbage)),NULL),
+  pg_temp.skal('kort_navn antal',jsonb_array_length(:'kort_tilbage')::text,(SELECT count(*)::text FROM tilbage)) \g /dev/null
+\echo OK kort_navn
 CREATE TEMP TABLE ubundet AS SELECT array_agg(DISTINCT x.persona_id) AS personaer FROM kontrol k JOIN private.source_record_anchor_event a ON a.source_record_id=k.source_record_id JOIN private.source_observation b ON b.occurrence_id=a.occurrence_id
   JOIN private.source_mention m ON m.observation_id=b.id JOIN private.source_persona_mention x ON x.mention_id=m.id AND x.mention_role='primary' WHERE k.grund='ligner_ikke_bundet' AND 'Zaxaria'=ANY(private.bogtekst_navne(ARRAY[x.persona_id]));
 DO $t$
