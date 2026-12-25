@@ -28,6 +28,7 @@ def test_flok_bliver_til_stamtavleform_som_sammenligningen_laeser():
     ud = fc.byg(POSTER, VIELSER)
     assert [(p["linje"], p["nr"], p["nr_label"]) for p in ud] == [
         ("A", 1, "1(A.1.-.U)"), ("B", 1, "1(B.1.I.1)"), ("A", 2, "2(A.2.I.1)"), ("A", 3, "3(A.2.I.2)")]
+    assert [p["koen"] for p in ud] == ["mand", "ukendt", "ukendt", "ukendt"]
     ole = {f["faktatype"]: (f["date_min"], f["sted"]) for f in ud[0]["facts"]}
     assert ole == {"fødsel": ("1850-02-19", "Kbhvn"), "død": ("1910-03-03", "Prøvegaard")}
     a = ud[0]["aegteskaber"][0]     # datoerne i parentesen er den næste mands

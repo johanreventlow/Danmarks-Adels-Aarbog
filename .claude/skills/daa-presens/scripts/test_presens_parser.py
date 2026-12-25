@@ -63,6 +63,15 @@ def test_foraeldre_kommer_af_boern_og_nummerstil():
     assert {n["Tove"]["foraelder"], n["Rie"]["foraelder"]} == {n["Axel"]["id"]}
 
 
+def test_den_der_staar_boern_under_er_en_mand_hvis_koennet_ikke_er_trykt():
+    uden_titel = LISTE.replace("Greve {sp:Emil} Hans,", "{sp:Emil} Hans,").replace("Greve {sp:Bo},", "{sp:Bo},")
+    n = _navne(_parse(uden_titel))
+    assert (n["Emil"]["koen"], n["Bo"]["koen"]) == ("mand", "ukendt")
+    assert n["Nina"]["koen"] == "kvinde"        # titlen går forud
+    n = _navne(_parse(uden_titel.replace("{sp:Emil} Hans,", "{sp:Emil} Hans, født Dal,")))
+    assert n["Emil"]["koen"] == "ukendt"
+
+
 def test_overskriften_er_relativ_til_overhovedet():
     n = _navne(_parse())
     assert n["Vera"]["slaegtskab"] == {"led_op": 1, "art": "søskende"}

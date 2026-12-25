@@ -671,6 +671,9 @@ def parse(tekst: str, udgave: str, slaegtsnavne: tuple[str, ...] = ("REVENTLOW",
     boern = Counter(p["foraelder"] for p in poster if p["foraelder"])
     for p in poster:
         p.pop("_boern", None)
+        # årbogen sætter kun børn op under slægtens mænd
+        if p["koen"] == "ukendt" and boern[p["id"]] and not p["foedenavn"]:
+            p["koen"] = "mand"
         if p["boern_ord"] and not boern[p["id"]]:
             afvig.append({"kode": "BOERN_MANGLER", "post": p["id"], "tekstlinje": p["tekstlinje"]})
         p["afdoed"] = p["doed"] is not None

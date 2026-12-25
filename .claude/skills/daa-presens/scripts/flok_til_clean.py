@@ -4,7 +4,8 @@
     flok_til_clean.py <poster.json> <vielser.json> --ud clean.json
 
 Bogens numre begynder forfra i hver flok, så hver linje får fortløbende numre; bogens egen adresse står i `nr_label`.  Kun fødsel, død
-og vielser læses ud af teksten; resten bliver i `narrative`.  Bogen siger sjældent kønnet direkte, så det er `ukendt`.
+og vielser læses ud af teksten; resten bliver i `narrative`.  Kønnet er `mand` for den, der står børn under (årbogen følger kun slægtens
+mænd), ellers `ukendt`.
 """
 from __future__ import annotations
 
@@ -65,7 +66,7 @@ def byg(poster: list[dict], vielser: list[dict]) -> list[dict]:
         if b and b != list(range(b[0], b[-1] + 1)):
             raise ValueError(f"BOERN_IKKE_FORTLOEBENDE {p['adresse']}")
         ud.append({"linje": p["linje"], "nr": nr[p["adresse"]], "nr_label": f"{nr[p['adresse']]}({p['adresse']})", "navn": p["navn"],
-                   "koen": "ukendt", "facts": fakta, "aegteskaber": aeg,
+                   "koen": "mand" if b else "ukendt", "facts": fakta, "aegteskaber": aeg,
                    "boern": {"antal": len(b), "nr_range": [b[0], b[-1]]} if b else None, "narrative": p["tekst"]})
     return ud
 
