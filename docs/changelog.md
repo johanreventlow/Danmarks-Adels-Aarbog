@@ -6,6 +6,13 @@ Fortrød redaktøren i bekræftelsen, blev kontakten stående på »privat«, se
 kunne den også vise en gammel værdi. Nu læser kontakten den gemte værdi i databasen ved åbning, efter hvert gem og når skærmen vises igen. Kan den ikke
 hentes, står der en fejl med »Prøv igen« i stedet for en kontakt. Hjemmesiden havde ikke fejlen.
 
+## 2026-12-25 — Plan og prøver for tillægget fra præsenslister (#883)
+
+Kun dokumentation. Intet er ændret i databasen eller appen.
+
+- [Planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md) deler arbejdet i lokale værktøjer, som kan bygges nu, og databasedelen, som venter på 7b's import og Bardenfleths ændringer.
+- [Prøver](evidensbaseret-genimport/praesenslister-forundersoegelse/proever/README.md) med opdigtede personer viser, at en liste kan udgives og fortrydes samlet, når låsene tages i fast rækkefølge.
+
 ## 2026-12-25 — Én præsensliste skal både opdatere kendte personer og oprette nye (#883)
 
 Kun et design. Intet er ændret i databasen eller appen.
