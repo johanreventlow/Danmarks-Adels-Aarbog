@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorgIcon } from '../../components/BorgIcon';
+import { skaermLayout } from '../../components/Fejlgraense';
 import { MenuDrawer } from '../../components/MenuDrawer';
 import { SkjoldIcon } from '../../components/SkjoldIcon';
 import { AabnSlaegtArk, SlaegtArk } from '../../components/SlaegtArk';
@@ -45,6 +46,7 @@ export default function TabsLayout() {
     <AabnSlaegtArk.Provider value={aabnArk}>
       <AabnMenu.Provider value={aabnMenu}>
         <Tabs
+          screenLayout={skaermLayout}
           screenListeners={{
             state: ({ data: { state } }) => {
               const valgt = state.routes[state.index];

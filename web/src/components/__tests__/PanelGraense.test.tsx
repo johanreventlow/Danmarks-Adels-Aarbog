@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { useState } from 'react';
+import { navigate } from '../../router';
+import { PanelGraense } from '../PanelGraense';
+import { hentSide, lavSide } from '../Side';
+
+let i: { fejler: boolean };
+const panel = () => { if (i.fejler) throw new Error('eksempelfejl'); return <p>panelet</p>; };
+beforeEach(() => { i = { fejler: true }; vi.spyOn(console, 'error').mockImplementation(() => {}); });
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe('PanelGraense (#860 R39-11)', () => {
+  it('en fejl i en tegnefunktion rammer kun panelet; ugemt tekst ved siden af består, og Prøv igen viser det igen', () => {
+    render(<><input aria-label="Tekst" /><PanelGraense navn="Familie" tegn={panel} /></>);
+    fireEvent.change(screen.getByLabelText('Tekst'), { target: { value: 'ugemt' } });
+    expect(screen.getByRole('alert').textContent).toContain('»Familie« kunne ikke vises');
+    expect(screen.queryByText(/eksempelfejl/)).toBeNull();
+    i.fejler = false;
+    fireEvent.click(screen.getByText('Prøv igen'));
+    expect(screen.getByText('panelet')).toBeTruthy();
+    expect((screen.getByLabelText('Tekst') as HTMLInputElement).value).toBe('ugemt');
+  });
+
+  it('en ny nøgle viser det nye indhold; samme nøgle beholder beskeden', () => {
+    const { rerender } = render(<PanelGraense navn="Familie" noegle="1" tegn={panel} />);
+    i.fejler = false;
+    rerender(<PanelGraense navn="Familie" noegle="1" tegn={panel} />);
+    expect(screen.getByRole('alert')).toBeTruthy();
+    rerender(<PanelGraense navn="Familie" noegle="2" tegn={panel} />);
+    expect(screen.getByText('panelet')).toBeTruthy();
+  });
+
+  it('en fejl i det nye indhold løber ikke i ring', () => {
+    i.fejler = false;
+    const { rerender } = render(<PanelGraense navn="Familie" noegle="1" tegn={panel} />);
+    i.fejler = true;
+    rerender(<PanelGraense navn="Familie" noegle="2" tegn={panel} />);
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it('beskeden om et vindue kan lukkes og kommer igen med næste vindue', () => {
+    const { rerender } = render(<PanelGraense navn="Vinduet" flydende noegle={1} tegn={panel} />);
+    fireEvent.click(screen.getByText('Luk'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(<PanelGraense navn="Vinduet" flydende noegle={2} tegn={panel} />);
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it('et panel, der tegnes igen, beholder sin tilstand', () => {
+    const Felt = () => { const [v, s] = useState(''); return <input aria-label="Felt" value={v} onChange={(e) => s(e.target.value)} />; };
+    const { rerender } = render(<PanelGraense navn="Familie" tegn={() => <Felt />} />);
+    fireEvent.change(screen.getByLabelText('Felt'), { target: { value: 'ugemt' } });
+    rerender(<PanelGraense navn="Familie" tegn={() => <Felt />} />);
+    expect((screen.getByLabelText('Felt') as HTMLInputElement).value).toBe('ugemt');
+  });
+
+  it('en side, der fejler, lader sidehovedet stå, og næste side vises', async () => {
+    window.history.replaceState(null, '', '/eksempel/a');
+    const hent = () => Promise.resolve({ Side: panel });
+    await hentSide(hent);
+    const Side = lavSide(hent, (m) => m.Side);
+    render(<><header>Aarbogen</header><Side /></>);
+    expect(screen.getByRole('alert').textContent).toContain('Siden kunne ikke vises');
+    expect(screen.getByText('Aarbogen')).toBeTruthy();
+    i.fejler = false;
+    act(() => navigate('/eksempel/b'));
+    expect(screen.getByText('panelet')).toBeTruthy();
+  });
+
+  // Et panel, der kaldes direkte i rammen, tager hele redaktionen med sig, når det fejler.
+  it('redaktionens ramme kalder ingen tegnefunktion uden om en grænse', () => {
+    const kode = readFileSync(path.resolve(__dirname, '../../Redaktion.tsx'), 'utf8');
+    const fra = kode.indexOf('// ============ RENDER ============');
+    const ramme = kode.slice(fra, kode.indexOf('// ---- Top bar ----', fra));
+    expect(ramme.length).toBeGreaterThan(2000);
+    expect(ramme.match(/render[A-Z]\w*\(/g) ?? []).toEqual([]);
+    expect((ramme.match(/tegn=\{/g) ?? []).length).toBeGreaterThanOrEqual(14);
+  });
+});

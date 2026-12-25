@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { kanFortrydesTekst, leveaarForGruppe, type BioSourceVersionV2, type RedaktionsLinje } from '@daa/core';
 import { Link } from '../Link';
 import { navigate } from '../router';
+import { PanelGraense } from '../components/PanelGraense';
 import { bekraeftLinje, useBekraeft } from '../components/BekraeftDialog';
 import { HistorikPanel } from '../components/HistorikPanel';
 import { NarrativRenderer } from '../components/NarrativRenderer';
@@ -326,6 +327,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
         {/* Mens der rettes, følger formularen og bogens ord med ned ad siden. Uden formular er ordene gitterets egen spalte. */}
         {panelAabent ? (
           <div style={panelVedSiden ? { position: 'sticky', top: 0, maxHeight: 'calc(100vh - 110px)', overflowY: 'auto' } : undefined}>
+            <PanelGraense navn="Formularen" noegle={aabent?.nr}>
             {ret && retLinje && <HvadErGalt key={ret.nr} {...sideProps} navn={ret.navn} linje={retLinje} />}
             {tilfoejer && <Tilfoej key={aabent.nr} {...sideProps} felter={felter} />}
             {retForhold?.slags === 'retEmbede' && forholdRaekker.length > 0 && <RetEmbede key={retForhold.nr} {...sideProps} raekker={forholdRaekker} navn={retForhold.navn} synlige={synlige} />}
@@ -335,6 +337,7 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
                 findes={samlet.relationer.filter((r) => r.art === 'hverv' && r.personId === nyeste)} laeserne={(vist) => embedeTekst(nyeste, synlige, udgaveFor(nyeste)?.label ?? null, vist)}
                 onGemt={sideProps.onGemt} onLuk={sideProps.onLuk} />
             )}
+            </PanelGraense>
             {boegernesOrd}
           </div>
         ) : boegernesOrd}

@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs, useRouter } from 'expo-router';
 import { useState } from 'react';
 import type { ColorValue } from 'react-native';
+import { skaermLayout } from '../../../components/Fejlgraense';
 import { OpretSheet } from '../../../components/redaktion/OpretSheet';
 import { Border, Colors, Fonts } from '../../../theme/tokens';
 
@@ -18,6 +19,7 @@ export default function RedTabsLayout() {
   return (
     <>
       <Tabs
+        screenLayout={skaermLayout}
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: Colors.bordeaux,
