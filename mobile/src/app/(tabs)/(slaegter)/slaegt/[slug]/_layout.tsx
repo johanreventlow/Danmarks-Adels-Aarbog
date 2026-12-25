@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { skaermLayout } from '@/components/Fejlgraense';
 import { useAabnSlaegtArk } from '@/components/SlaegtArk';
-import { BtnLabel, Serif } from '@/components/Typography';
+import { Body, BtnLabel, Serif } from '@/components/Typography';
 import { LoadGate } from '@/components/LoadGate';
 import { TopBar } from '@/components/TopBar';
 import { findSlaegt } from '@/data/slaegter';
@@ -16,9 +16,14 @@ export const unstable_settings = { initialRouteName: 'index' };
 export default function SlaegtLayout() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const slaegter = useStore((s) => s.slaegter);
-  const hentet = useStore((s) => s.status === 'ready');
+  // En gemt kopi kan være ældre end udgivelsen: vent på de friske data, før slægten kaldes ukendt.
+  const hentet = useStore((s) => s.status === 'ready' && (s.source !== 'cache' || s.friskFejl));
   // En anden slægt end standardslægten kendes først, når data er hentet; indtil da er den hverken fundet eller ukendt.
-  if (!findSlaegt(slug, slaegter)) return hentet ? <UkendtSlaegt /> : <LoadGate header={<TopBar title="Slægt" />}>{null}</LoadGate>;
+  if (!findSlaegt(slug, slaegter)) return hentet ? <UkendtSlaegt /> : (
+    <LoadGate header={<TopBar title="Slægt" />}>
+      <View style={styles.tomt}><Body color={Colors.inkMuted}>Henter…</Body></View>
+    </LoadGate>
+  );
 
   return (
     <PraesensProvider>

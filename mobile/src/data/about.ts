@@ -10,8 +10,8 @@ import { byggAboutSections, indledningKilde, type AboutSection, type RawAboutLin
 export { byggAboutSections, indledningKilde };
 export type { AboutSection, RawAboutRow, RawAboutLineage };
 
-// slaegtId: kun den slægts egne tekster (null: den eneste slægt, som før).
-export async function fetchAbout(slaegtId?: string | null): Promise<AboutSection[]> {
+// Kun den ene slægts egne tekster. Id'et er påkrævet: uden det ville alle slægters tekster komme med.
+export async function fetchAbout(slaegtId: string): Promise<AboutSection[]> {
   if (!supabase) return [];
   // Håndfuld rækker (6 subjekter × få udgaver) — ingen paginering nødvendig. Rå cast: Supabases
   // genererede typer for et embedded source_id(...)-join matcher ikke automatisk to-en-kardinalitet.
@@ -21,7 +21,7 @@ export async function fetchAbout(slaegtId?: string | null): Promise<AboutSection
   ]);
   if (narr.error) throw new Error(narr.error.message);
   if (lin.error) throw new Error(lin.error.message);
-  return byggAboutSections((narr.data ?? []) as unknown as RawAboutRow[], (lin.data ?? []) as RawAboutLineage[], slaegtId ?? undefined);
+  return byggAboutSections((narr.data ?? []) as unknown as RawAboutRow[], (lin.data ?? []) as RawAboutLineage[], slaegtId);
 }
 
 // Godsets historie (første offentlige narrativ på godset) til gods-detaljen (besiddelser.ts, hentBesiddelseInfo).

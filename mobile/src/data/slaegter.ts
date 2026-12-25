@@ -46,7 +46,19 @@ export function findSlaegt(slug: string | undefined, slaegter: readonly Slaegt[]
 /** Modellen til en slægts egne sider. Med én synlig slægt opdeles intet, så ingen kan forsvinde ved en manglende kobling. */
 export function slaegtsmodel(model: Model, slaegter: readonly Slaegt[], slug: string | undefined): Model {
   const id = slaegter.length > 1 ? findSlaegt(slug, slaegter)?.id : undefined;
-  return id == null ? model : modelForSlaegt(model, id);
+  if (id == null) return model;
+  let delt = modeller.get(model);
+  if (!delt) modeller.set(model, delt = new Map());
+  let ud = delt.get(id);
+  if (!ud) delt.set(id, ud = modelForSlaegt(model, id));
+  return ud;
+}
+// Udregnes én gang pr. model og slægt: flere skærme og selectors spørger ved hver tegning.
+const modeller = new WeakMap<Model, Map<string, Model>>();
+
+/** Slægtens id i databasen: fra listen, ellers fra modellen for standardslægten; null = kendes ikke, så hentes intet for slægten. */
+export function slaegtsId(model: Model | null, slaegter: readonly Slaegt[], slug: string): string | null {
+  return findSlaegt(slug, slaegter)?.id ?? (model && slug === STANDARD_SLAEGT ? standardSlaegtId(model) : null);
 }
 
 /** Den slægt, hvis våben personen kan føre: personens egen, når der er præcis én. */

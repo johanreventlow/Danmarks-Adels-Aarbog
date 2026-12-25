@@ -2765,4 +2765,32 @@ describe('flere slægter (opdigtede)', () => {
     await act(async () => useStore.setState({ status: 'ready' }));
     expect(view.getByRole('header', { name: 'Ask' })).toBeOnTheScreen();
   }, 30_000);
+
+  test('en slægt uden præsensliste viser ikke Reventlows, heller ikke på en direkte adresse', async () => {
+    saet('inactive', 'redaktion');
+    const view = await vis('/slaegt/ask/praesens');
+    expect(view.getByText('Slægten har ingen præsensliste.')).toBeOnTheScreen();
+  }, 30_000);
+
+  test('gemt kopi uden slægten: vent på de friske data, før den kaldes ukendt', async () => {
+    saet('inactive', 'medlem');
+    useStore.setState({ source: 'cache', friskFejl: false });
+    const view = await vis('/slaegt/ask');
+    expect(view.queryByText('Slægten findes ikke her')).toBeNull();
+    await act(async () => useStore.setState({ friskFejl: true }));
+    expect(view.getByText('Slægten findes ikke her')).toBeOnTheScreen();
+  }, 30_000);
+
+  test('skjult og gæst: et våben, der kun hører til den skjulte slægt, står ikke hos Reventlow', async () => {
+    saet('inactive', 'medlem');
+    const aux = buildAux({
+      sources: [], relations: [], estates: [], orgs: [], media: [],
+      arms: [{ id: 3, blasonering: 'Tre askeblade', note: '' }],
+      slaegter: [{ id: 1, slug: 'reventlow', navn: 'Reventlow', status: 'active' }, { id: 2, slug: 'ask', navn: 'Ask', status: 'inactive' }],
+      vaabenRelationer: [{ subjekt_type: 'slaegt', subjekt_id: 2, objekt_type: 'coat_of_arms', objekt_id: 3, rolle: 'vaaben' }],
+    });
+    useStore.setState({ aux });
+    const view = await vis('/slaegt/reventlow/vaaben');
+    expect(view.queryByText(/askeblade/)).toBeNull();
+  }, 30_000);
 });

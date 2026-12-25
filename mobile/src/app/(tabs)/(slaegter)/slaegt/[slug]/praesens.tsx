@@ -28,7 +28,7 @@ import {
   fetchPresensLinjer,
   type PresensLinjeInfo,
 } from '@/data/presensLinjer';
-import { findSlaegt } from '@/data/slaegter';
+import { findSlaegt, harPraesens, slaegtsId } from '@/data/slaegter';
 import type { Model } from '@/data/types';
 import { useStore } from '@/store/useStore';
 import { usePraesensGrundlag } from '@/navigation/PraesensGrundlag';
@@ -273,7 +273,9 @@ export default function PraesensScreen() {
   const rolle = useStore((state) => state.rolle);
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const slaegt = useStore((state) => findSlaegt(slug, state.slaegter));
-  const slaegtId = useStore((state) => findSlaegt(slug, state.slaegter)?.id ?? state.aux?.slaegtIdBySlug[slug] ?? null);
+  const slaegtId = useStore((state) => slaegtsId(state.model, state.slaegter, slug));
+  // Listen er ikke delt efter slægt, så den vises kun hos en slægt, der har en (også når adressen skrives direkte).
+  const harListe = useStore((state) => !slaegt || harPraesens(state.model, slaegt));
   const liste = data?.liste;
   const alleIds = data?.alleIds;
   const [linjeInfo, setLinjeInfo] = useState<Record<string, PresensLinjeInfo>>({});
@@ -328,7 +330,9 @@ export default function PraesensScreen() {
           paddingBottom: 42,
         }}
       >
-        {rolle !== 'redaktion' ? (
+        {!harListe ? (
+          <Body size={13} color={Colors.inkMuted} style={{ marginTop: 24 }}>Slægten har ingen præsensliste.</Body>
+        ) : rolle !== 'redaktion' ? (
           <View style={{ marginTop: 24, paddingHorizontal: 4 }}>
             <Body size={13} color={Colors.inkMuted}>
               Præsenslisten kræver redaktør-login (v1 er redaktion-only).

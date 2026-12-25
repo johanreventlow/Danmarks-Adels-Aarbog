@@ -12,7 +12,7 @@ import { TopBar } from '@/components/TopBar';
 import { NarrativRenderer } from '@/components/NarrativRenderer';
 import { Body, BtnLabel, Mono, Serif } from '@/components/Typography';
 import { fetchAbout, indledningKilde, type AboutSection } from '@/data/about';
-import { findSlaegt } from '@/data/slaegter';
+import { findSlaegt, slaegtsId } from '@/data/slaegter';
 import { useStore } from '@/store/useStore';
 import { Border, Colors, Radius } from '@/theme/tokens';
 
@@ -21,8 +21,7 @@ const LANGSOMT_MS = 10_000;
 export default function AboutScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const slaegt = useStore((s) => findSlaegt(slug, s.slaegter));
-  // Listen kan mangle (fejl): så er der kun standardslægten, hvis id koblingen til våbnene kender.
-  const slaegtId = useStore((s) => findSlaegt(slug, s.slaegter)?.id ?? s.aux?.slaegtIdBySlug[slug] ?? null);
+  const slaegtId = useStore((s) => slaegtsId(s.model, s.slaegter, slug));
   const klar = useStore((s) => s.status === 'ready');
   const [sections, setSections] = useState<AboutSection[] | null>(null);
   // En fejlet hentning er ikke »ingen indledning« (#820, R38-12).
@@ -32,7 +31,7 @@ export default function AboutScreen() {
   const faerdig = useRef(false); // et sent svar er landet: intet forsøg må melde fejl bagefter
   useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
   useEffect(() => {
-    if (!klar) return;
+    if (!klar || slaegtId === null) return;
     let nyeste = true; // en fejl fra et ældre forsøg tæller ikke, men et sent svar gør
     const meld = (tekst: string) => {
       if (!nyeste || faerdig.current) return;
@@ -59,7 +58,15 @@ export default function AboutScreen() {
           </Mono>
           <View style={styles.rule} />
 
-          {fejl && !sections ? (
+          {klar && slaegtId === null ? (
+            // Hverken listen eller modellen siger, hvilken slægt det er: hent intet frem for alle slægters tekster.
+            <View>
+              <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite">Slægterne kunne ikke hentes.</Body>
+              <Pressable accessibilityRole="button" onPress={() => { void useStore.getState().load(); }} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+                <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
+              </Pressable>
+            </View>
+          ) : fejl && !sections ? (
             <View>
               <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite">{fejl}</Body>
               <Pressable accessibilityRole="button" onPress={() => setForsoeg((n) => n + 1)} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
