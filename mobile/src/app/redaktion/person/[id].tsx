@@ -4,6 +4,7 @@ import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, Vie
 import { InitialBadge } from '../../../components/InitialBadge';
 import { TopBar } from '../../../components/TopBar';
 import { SektionGraense } from '../../../components/Fejlgraense';
+import { HenteFejl } from '../../../components/redaktion/HenteFejl';
 import { CenterMsg } from '../../../components/CenterMsg';
 import { FaktaKort, type FaktaAction } from '../../../components/redaktion/FaktaKort';
 import { HaendelseTidslinje } from '../../../components/redaktion/HaendelseTidslinje';
@@ -959,18 +960,6 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   );
 }
 
-// En læsefejl i en sektion: siges som fejl med »Prøv igen« — aldrig som tom sektion (review 37 W2).
-function HenteFejl({ hvad, onProevIgen }: { hvad: string; onProevIgen: () => void }) {
-  return (
-    <View style={editorStyles.henteFejl}>
-      <Body size={12.5} color={Colors.danger} style={{ flex: 1 }}>Kunne ikke hente {hvad}.</Body>
-      <Pressable onPress={onProevIgen} accessibilityRole="button" hitSlop={8}>
-        <BtnLabel size={12} color={Colors.bordeaux}>Prøv igen</BtnLabel>
-      </Pressable>
-    </View>
-  );
-}
-
 function StoryEditorSheet({ draft, sources, onChange, onClose, onGem }: {
   draft: StoryDraft;
   sources: { id: string; titel: string; slags: string; udgave: string }[];
@@ -1132,17 +1121,5 @@ const editorStyles = StyleSheet.create({
   },
   sekRad: {
     paddingVertical: 4,
-  },
-  henteFejl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: Colors.danger,
-    borderRadius: Radius.field,
-    backgroundColor: Colors.dangerTint,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginVertical: 8,
   },
 });
