@@ -2,6 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: hvilke slægter siden viser, afgøres af `slaegt.status` i databasen (7b L4, 2026-12-25)
+
+> Projektejeren: »Slægterne ser ud til at blive oprettet som linjer under slægten reventlow i stedet for egne slægter.«
+
+- **Synlig for alle:** status `active` eller `historical`. **Kun for redaktører, mærket »Ikke udgivet«:** `inactive`. Enhver anden status vises for ingen.
+  Bardenfleth og Ahlefeldt kræver derfor ikke ny kode for at få egne sider. `historical` betyder ikke, at slægten er uddød, og siden siger det aldrig.
+- **Reventlow står stadig i koden**, så siden kan tegnes, før listen er hentet. En tom liste eller en liste uden Reventlow er en fejl: så vises kun Reventlow, med »Prøv igen«.
+- **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
+  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+- **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
+- **Ingen databaseændring.** Design, kendte rester og rækkefølgen kode → gennemsyn → udgivelse: [designet](superpowers/specs/2026-12-25-flere-slaegter-visning-design.md).
+
 ## BESLUTTET: Claude må læse præsenslister for alle slægter, mens projektet er privat (#630, 2026-12-25)
 
 > Projektejeren udvikler indtil videre alene og til eget privat brug og vil ikke vente på en afklaring af #630 punkt 1.

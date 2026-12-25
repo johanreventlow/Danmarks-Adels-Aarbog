@@ -250,9 +250,9 @@ Målene i #622 og grænsen i `web/e2e/personside-kald.spec.ts` (højst 19 kald p
 
 | Side | Ændring i kald |
 |---|---|
-| Forside, Reventlows sider | 0: slægtskaldet flyttes fra våbenhentningen og deles med den. Siden venter ikke på det |
-| Personside | 0 efter kodelæsning (måles i PR 1): slægtens id og navn ligger i svaret om personens kreds; adressen til slægtens side kommer med det samme slægtskald |
-| Side uden våben | Højst ét lille kald, efter siden er vist |
+| Forside, slægtens forside, våben | 0: slægtskaldet flyttes fra våbenhentningen og deles med den. Siden venter ikke på det |
+| Personside | 0 før siden er vist: slægtens navn ligger i svaret om personens kreds. Har personen eller familien en linje, hentes slægtslisten bagefter (det samme kald som våbnets), og så følger adressen og våbnet. Ellers hentes den ikke. Målt: 19 kald, som før |
+| Andre sider (stamtræ, besiddelser, kort, søgning, slægtskab) | Ét lille kald, sendt samtidig med sidens øvrige; siden venter ikke på det |
 | Direkte link til en ny slægt | Venter på slægtslisten, før slægtens data hentes: ét kald først, og de tidlige kald, der gør de andre sider hurtige, bruges ikke dér. Slægtslisten sendes fra startfilens første linje. En opdigtet slægtsadresse koster ét lille kald (i dag intet), men henter fortsat ikke slægtens data (#462) |
 
 Opdelingen pr. slægt beregnes én gang pr. indlæst model. Hele registret hentes stadig på én gang; 137 personer flytter ikke meget, men Ahlefeldt gør.
