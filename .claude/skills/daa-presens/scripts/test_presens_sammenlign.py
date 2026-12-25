@@ -321,3 +321,27 @@ def test_sognet_fra_en_aeldre_liste_slaas_op_i_stamtavlens_prosa():
     _, r, *_ = koer([y("A", "Prøve K.")], [y("B", None)], [y("C", None, prosa="Døbt i Prøve Kirke.")], prosa="C")
     assert [x[0] for x in udfald(r, "foedsel_sogn")] == ["B", "C"]      # meldt væk i B, og alligevel holdt op mod C
     assert udfald(r, "foedsel_sogn")[1][1] == "bekraeftet"
+
+
+# --- faste koblinger uden fødselsdato (#883)
+
+def test_fast_kobling_i_samme_liste_uden_foedselsdato():
+    ident, _, grunde, _ = koer([node("A", 1, "Anton"), node("A", 2, "Anton Emil")],
+                               rettelser={"samme": [{"a": "A#1", "b": "A#2"}]})
+    assert ident["A#1"] == ident["A#2"] and [g["regel"] for g in grunde] == ["NY", "AFGJORT"]
+
+
+@pytest.mark.parametrize("a,b", [("B#2", "B#3"), ("B#3", "B#2")])
+def test_fast_kobling_foelger_den_af_de_to_der_er_kendt(a, b):
+    # B#3 er kendt gennem sin far; B#2 staar foerst og er kun koblet til B#3
+    far = [node(u, 1, "Anton Emil", "1950-01-02") for u in "AB"]
+    ident, *_ = koer([far[0], node("A", 2, "Ole", foraelder="A#1")],
+                     [far[1], node("B", 2, "Ole Prøve"), node("B", 3, "Ole", foraelder="B#1")],
+                     rettelser={"samme": [{"a": a, "b": b}]})
+    assert ident["A#2"] == ident["B#2"] == ident["B#3"]
+
+
+def test_flere_faste_koblinger_paa_samme_person_gaelder_alle():
+    ident, *_ = koer([node("A", 1, "Anton"), node("A", 2, "Børge"), node("A", 3, "Carl")],
+                     rettelser={"samme": [{"a": "A#1", "b": "A#2"}, {"a": "A#1", "b": "A#3"}]})
+    assert ident["A#1"] == ident["A#2"] == ident["A#3"]
