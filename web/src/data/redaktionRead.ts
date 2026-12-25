@@ -219,11 +219,14 @@ export async function fetchForaeldreUkendtMarkering(personId: string): Promise<F
   const aid = conc?.valgt_assertion_id;
   const fid = conc?.target_id;
   if (aid == null || fid == null) return null;
-  const [{ data: a }, { data: cit }] = await Promise.all([
+  const [{ data: a, error: aErr }, { data: cit, error: citErr }] = await Promise.all([
     supabase.from('assertion').select('vaerdi_tekst').eq('id', aid).maybeSingle(),
     supabase.from('citation').select('citat_tekst,source_id,side_trykt,kvalitet').eq('assertion_id', aid).limit(1).maybeSingle(),
   ]);
-  return { factId: Number(fid), assertionId: Number(aid), grade: a?.vaerdi_tekst ?? '', kilde: cit?.citat_tekst ?? null,
+  // En fejl her må ikke ligne en markering uden grad og kilde: standardgraden kunne blive gemt oven i den rigtige (#860 R39-12).
+  if (aErr ?? citErr) throw aErr ?? citErr;
+  if (!a) throw new Error('Markeringens oplysning blev ikke fundet');
+  return { factId: Number(fid), assertionId: Number(aid), grade: a.vaerdi_tekst ?? '', kilde: cit?.citat_tekst ?? null,
     kildeSourceId: cit?.source_id ?? null, kildeSideTrykt: cit?.side_trykt ?? null, kildeKvalitet: cit?.kvalitet ?? null };
 }
 

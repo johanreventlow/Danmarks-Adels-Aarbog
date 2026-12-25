@@ -59,6 +59,7 @@ jest.mock('../../data/redaktionRead', () => ({
   fetchPersonFamilie: () => new Promise(() => undefined),
   fetchSammeSomLinks: () => new Promise(() => undefined),
   fetchPersonMedia: () => new Promise(() => undefined),
+  fetchForaeldreSlot: () => new Promise(() => undefined), fetchBarnFamilie: () => new Promise(() => undefined),
   fetchHaendelserForPerson: () => Promise.resolve([]),
   fetchStoriesForPerson: () => Promise.resolve([]),
   fetchSources: () => Promise.resolve([]),

@@ -16,6 +16,7 @@ jest.mock('../redaktion/SkrivePreviewSheet', () => ({
   SkrivePreviewSheet: (p: { onApplied: typeof mockGemt }) => { mockGemt = p.onApplied; return null; },
 }));
 let mockTidslinjeFejler = false;
+let mockMarkering: () => Promise<unknown> = () => new Promise(() => undefined);
 jest.mock('../redaktion/HaendelseTidslinje', () => ({
   HaendelseTidslinje: () => { if (mockTidslinjeFejler) throw new Error('eksempelfejl'); return null; },
 }));
@@ -30,7 +31,8 @@ jest.mock('../../data/redaktionRead', () => {
   return {
     ...jest.requireActual('../../data/redaktionRead'),
     fetchPersonEvidence: venter, fetchPersonRelationer: venter, fetchHaendelserForPerson: venter,
-    fetchStoriesForPerson: venter, fetchForaeldreUkendtMarkering: venter, fetchSammeSomLinks: venter,
+    fetchStoriesForPerson: venter, fetchForaeldreUkendtMarkering: () => mockMarkering(), fetchSammeSomLinks: venter,
+    fetchForaeldreSlot: venter, fetchBarnFamilie: venter,
     fetchPersonFamilie: venter, fetchPersonMedia: venter, fetchPersonPrivat: venter,
     fetchNarrativeEditorState: () => Promise.resolve({ kind: 'editable', sourceId: 1, tekst: 'Gemt tekst', privat: false, side: '' }),
   };
@@ -54,6 +56,7 @@ beforeEach(async () => {
   jest.spyOn(Alert, 'alert').mockReset();
   mockPush.mockReset();
   mockTidslinjeFejler = false;
+  mockMarkering = () => new Promise(() => undefined);
   mockLoad.mockReset().mockResolvedValue(svar());
   useStore.setState({ session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
     redaktionModel: null, redaktionAux: null, redaktionStatus: 'idle' });
@@ -100,6 +103,20 @@ test('en fejl i ét afsnit rammer kun afsnittet; den ugemte biografi består (R3
   fireEvent.press(screen.getByText('Prøv igen'));
   expect(screen.queryByText(/kunne ikke vises/)).toBeNull();
   expect(screen.getByDisplayValue('Ugemt tekst')).toBeTruthy();
+  log.mockRestore();
+});
+
+test('»Forældre ukendt«: en hentefejl siges, og der kan ikke gemmes, før den gemte markering er hentet (R39-12)', async () => {
+  const log = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  mockMarkering = () => Promise.reject(new Error('eksempelfejl'));
+  await useStore.getState().loadRedaktionModel();
+  render(<PersonEditor />);
+  expect(await screen.findByText(/Kunne ikke hente markeringen/)).toBeTruthy();
+  expect(screen.queryByText(/^(Markér|Opdatér markering)$/)).toBeNull();
+  mockMarkering = () => Promise.resolve({ factId: 1, assertionId: 2, grade: 'ingen forbindelse angivet', kilde: 'Opdigtet note' });
+  fireEvent.press(screen.getByText('Prøv igen'));
+  expect(await screen.findByText('Opdatér markering')).toBeTruthy();
+  expect(screen.getByDisplayValue('Opdigtet note')).toBeTruthy();
   log.mockRestore();
 });
 

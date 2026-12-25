@@ -36,6 +36,7 @@ jest.mock('../../data/redaktionRead', () => {
     fetchHaendelserForPerson: () => Promise.resolve([]), fetchStoriesForPerson: () => mockStories(),
     fetchForaeldreUkendtMarkering: venter, fetchSammeSomLinks: venter, fetchPersonFamilie: venter,
     fetchPersonMedia: venter, fetchPersonPrivat: venter,
+    fetchForaeldreSlot: venter, fetchBarnFamilie: venter,
   };
 });
 

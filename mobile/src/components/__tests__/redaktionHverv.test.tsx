@@ -20,6 +20,7 @@ jest.mock('../../lib/supabase', () => ({
 jest.mock('../../data/redaktionRead', () => ({
   ...jest.requireActual('../../data/redaktionRead'),
   fetchPersonEvidence: () => new Promise(() => undefined),
+  fetchForaeldreSlot: () => new Promise(() => undefined), fetchBarnFamilie: () => new Promise(() => undefined),
   fetchPersonRelationer: () => Promise.resolve([
     { relationId: -5, art: 'hverv', navn: 'Eksempelrådet', rolle: 'formand', periode: '1900-1910' },
   ]),
