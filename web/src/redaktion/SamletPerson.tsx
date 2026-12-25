@@ -161,11 +161,13 @@ function Person({ id, model, gruppe, kontrakt, historikRaekke, onGammel, onProev
     const uden = udenRetIder(id, window.location.search);
     if (uden) navigate(uden, { replace: true, forbiVagt: true });
   };
+  const fjernRetIderRef = useRef(fjernRetIder); // effekten herunder skal kun køre, når panelet skifter
+  fjernRetIderRef.current = fjernRetIder;
   useEffect(() => { // lukket: fokus tilbage til den knap, der åbnede (efter dialogens egen tilbagegivelse)
     // Redaktøren har selv en formular åben: valget og beskeden fra »Ret« er overhalet.
     if (aabent) { harVaeretAaben.current = true; setVaelg(null); setBesked(null); return; }
     // Formularen er lukket: id'erne fra »Ret« fjernes, så en genindlæsning ikke åbner den igen.
-    if (harVaeretAaben.current) fjernRetIder();
+    if (harVaeretAaben.current) fjernRetIderRef.current();
     // Er der skiftet til Samlet imens, er knappen tegnet på ny: så får linjens nye knap fokus.
     const knap = udloeser.current?.isConnected ? udloeser.current
       : udloeser.current && [...(side.current?.querySelectorAll<HTMLElement>('[data-ret]') ?? [])].find((k) => k.dataset.ret === senestRettet.current);
