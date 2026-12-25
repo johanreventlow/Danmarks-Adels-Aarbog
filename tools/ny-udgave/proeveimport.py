@@ -114,6 +114,10 @@ class Proeve(ims.Importstart):
     def tilstand(self) -> dict:
         return json.loads(self.psql("tilstand", ims.HER / "tilstand.sql", noegle=self.bog["noegle"]))
 
+    def apply_arg(self, manifest: Path, preview: str, tilbage: bool = False) -> list:
+        """Alle trin får 15 minutter; 7b's udgave giver dem kun til vejen tilbage, og basens egen grænse er 2 minutter."""
+        return super().apply_arg(manifest, preview, tilbage=True)
+
     def skriv_trin(self, trin: str, manifest: Path, preview: str) -> bool:
         """Som 7b's, uden spørgsmål og facit: målet er en kopi, og bogens tal kendes først efter denne prøve."""
         r = self.r(f"{trin}-skriv", *self.apply_arg(manifest, preview), "--apply", "--authorization", json.dumps(self.udsted(trin, manifest, preview)))
