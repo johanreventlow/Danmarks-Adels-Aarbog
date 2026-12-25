@@ -1,6 +1,6 @@
 # Redaktionens etape 3: Overblik, fælles søgning og ny menu
 
-**Status:** udkast 2026-12-25, uafhængigt gennemgået (GO med rettelser, indarbejdet); afventer projektejerens svar (afsnit 10) og ja. Udfylder afsnit 4, 5, 6.3 og 7 i det godkendte
+**Status:** udkast 2026-12-25, uafhængigt gennemgået (GO med rettelser, indarbejdet); projektejeren har svaret på de tre spørgsmål (afsnit 10); designet som helhed afventer projektejerens ja. Udfylder afsnit 4, 5, 6.3 og 7 i det godkendte
 [paraplydesign](2026-12-23-redaktion-samlet-interface-design.md). Issue #552. Optællingen er læst i koden på `main` (`bd3093018`).
 Den rigtige database er ikke målt; de manglende tal står i afsnit 9.
 
@@ -216,7 +216,7 @@ læsernes tests er grønne. Prøven på den fælles beskrivelse er etape 4: gods
 
 - **#916 (flere slægter):** dets kommende redaktions-del grupperer linjefiltre pr. slægt og fjerner det faste »Reventlow«. Den, der kommer
   sidst, bygger oven på den første; de to må ikke bygges samtidig.
-- **#918 (rettet navn i lister)** skal være merget før 3a, som bygger listerne om.
+- **#918 (rettet navn i lister)** er merget 25/12; 3a bygger listerne om oven på den.
 - **#860:** R39-10, R39-11, R39-12 og resten af R39-08 er dækket her. R39-09 (over 1.000 henvisninger) kommer ikke op, fordi listen over kilder ikke
   viser et antal. R39-19 (appens tal er andre end hjemmesidens) hører til etape 7.
 - **mobil:** kun nummeret på handlinger. Overblik og søgning i appen er etape 7.
@@ -247,13 +247,13 @@ Uenige datoer kan ikke tælles i SQL, fordi reglen ligger i `@daa/core`. Skønne
 
 ## 10. Spørgsmål til projektejeren
 
-Stilles ét ad gangen. Svarene skrives her og i `docs/decisions.md`.
+Alle er besvaret 25/12 og står også i `docs/decisions.md`.
 
 | Nr. | Spørgsmål | Anbefaling | Svar |
 |---|---|---|---|
 | 1 | Hvad skal »Seneste ændringer« vise? | Kun det, nogen har gemt med en knap på hjemmesiden eller i appen | **Som anbefalet** (25/12) |
 | 2 | Skal uenige datoer på Overblik nu? | Nej, først i etape 6, hvor de også kan afgøres | **Som anbefalet** (25/12) |
-| 3 | Hvilken rækkefølge skal etape 3-6 have? | Brug etape 2 nogle dage; derefter 3, 4, 5, 6 som planlagt | afventer |
+| 3 | Hvilken rækkefølge skal etape 3-6 have? | Brug etape 2 nogle dage; derefter 3, 4, 5, 6 som planlagt | **Rækkefølgen 3, 4, 5, 6** (25/12) |
 
 **Valg truffet i designet; sig til, hvis de skal være anderledes**
 

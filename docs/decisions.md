@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: tre valg til redaktionens Overblik (#552, 2026-12-25)
+
+> Projektejerens svar til [designet af etape 3](superpowers/specs/2026-12-25-redaktion-etape3-overblik-design.md). Designet som helhed er ikke godkendt endnu.
+
+- **»Seneste ændringer« viser kun det, nogen har gemt med en knap** på hjemmesiden eller i appen (`change_set.handling_noegle`). Fravalgt: også importer og store
+  rettelser fra Mac'en, fordi én af dem kan skubbe alt andet ud af listen. De står fortsat i historikken på den enkelte post.
+- **Datoer, som udgaverne er uenige om, kommer først på Overblik i etape 6,** hvor de også kan afgøres.
+- **Rækkefølgen 3, 4, 5, 6 fastholdes.** Fravalgt: etape 6 lige efter 3.
+
 ## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
 
 > Projektejeren spurgte, hvorfor siderne blev læst to gange, og sagde ja til at skifte, hvis metoden bestod en prøve.
