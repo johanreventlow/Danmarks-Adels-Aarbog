@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
+
+Rettede redaktøren en persons navn eller årstal, viste listen, overskriften og sletteboksen det gamle, til siden blev genindlæst. Nu hentes personens
+linje igen efter hvert gem. Kan den ikke hentes, står der en besked med »Hent igen«.
+
 ## 2026-12-25 — »Forældre«-felterne i redaktionen siger til, når en hentning fejler (#860 R39-12)
 
 Kunne redaktionen ikke hente, om kilderne er uenige om en persons forældre, forsvandt feltet, som om alt var i orden. Ved »Forældre ukendt« kunne en

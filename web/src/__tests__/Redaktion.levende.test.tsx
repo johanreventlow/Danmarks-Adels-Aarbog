@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   fetchForaeldreUkendtMarkering: vi.fn(),
   fetchForaeldreSlot: vi.fn(),
   fetchBarnFamilie: vi.fn(),
+  fetchSletPreview: vi.fn(),
   loadModel: vi.fn(),
   submitChange: vi.fn(),
 }));
@@ -46,7 +47,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchRedPersonMedia: mocks.fetchRedPersonMedia,
   fetchForaeldreUkendtMarkering: mocks.fetchForaeldreUkendtMarkering,
   fetchForaeldreSlot: mocks.fetchForaeldreSlot,
-  fetchBarnFamilie: mocks.fetchBarnFamilie,
+  fetchBarnFamilie: mocks.fetchBarnFamilie, fetchSletPreview: mocks.fetchSletPreview,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
@@ -59,14 +60,15 @@ import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
 
+let linje: { id: string; navn: string; aar: string; born: null; levende: boolean; privat: boolean; efternavnAfledt: boolean }; // personens linje i databasen
+
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   window.history.pushState(null, '', '/redaktion/person/1559');
   mocks.currentSession.mockResolvedValue(session('redaktion'));
-  mocks.fetchRedaktionPersoner.mockResolvedValue([
-    { id: '1559', navn: 'Sophie von Sperling', aar: '', born: null, levende: true, privat: false, efternavnAfledt: false },
-  ]);
+  linje = { id: '1559', navn: 'Sophie von Sperling', aar: '', born: null, levende: true, privat: false, efternavnAfledt: false };
+  mocks.fetchRedaktionPersoner.mockImplementation(async () => [linje]);
   mocks.fetchSources.mockResolvedValue([]);
   mocks.fetchPersonEvidence.mockResolvedValue({ felter: {}, koen: null });
   mocks.fetchHaendelserForPerson.mockResolvedValue([]);
@@ -79,10 +81,13 @@ beforeEach(() => {
   mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(null);
   mocks.fetchForaeldreSlot.mockResolvedValue(null);
   mocks.fetchBarnFamilie.mockResolvedValue(null);
+  mocks.fetchSletPreview.mockResolvedValue({ fakta: 0, paastande: 0, narrativer: 0, relationer: 0, familier: 0, kanFortrydes: true });
   mocks.loadModel.mockResolvedValue(null);
-  mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => (
-    o.dryRun ? { dryRun: true, call: { fn: 'red_set_levende', args: {} }, direkte: true }
-      : { dryRun: false, call: { fn: 'red_set_levende', args: {} }, direkte: true, result: null }));
+  mocks.submitChange.mockImplementation(async (c: { payload?: object }, o: { dryRun: boolean }) => {
+    if (!o.dryRun) linje = { ...linje, ...c.payload };
+    return o.dryRun ? { dryRun: true, call: { fn: 'red_set_levende', args: {} }, direkte: true }
+      : { dryRun: false, call: { fn: 'red_set_levende', args: {} }, direkte: true, result: null };
+  });
 });
 
 // LevendeKnap nulstiller sin bekræftelse i en effekt efter første tegning. findByRole kan svare før den, og så lukkede
@@ -116,4 +121,51 @@ test('i dry-run ændres knappens tilstand ikke', async () => {
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
   expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
   expect(screen.getByRole('button', { name: 'Levende' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+// R39-10 (#860): navn og år kommer fra personlisten, som kun blev hentet én gang. Et gem her står for enhver rettelse af personen.
+const gem = () => fireEvent.click(screen.getByRole('button', { name: 'Levende' }));
+const etGem = async () => {
+  linje = { ...linje, levende: false };
+  render(<Redaktion />);
+  await screen.findByRole('button', { name: 'Levende' });
+  await act(async () => {});
+};
+
+test('efter et gem viser listen, overskriften og sletteboksen det nye navn og årstal', async () => {
+  await etGem();
+  linje = { ...linje, navn: 'Eksempel Rettet', aar: '1701–1750' };
+  gem();
+  await waitFor(() => expect(screen.queryByText('Sophie von Sperling')).toBeNull());
+  expect(mocks.fetchRedaktionPersoner).toHaveBeenLastCalledWith('1559');
+  expect(screen.getAllByText('Eksempel Rettet').length).toBeGreaterThanOrEqual(2);
+  expect(screen.getAllByText(/1701–1750/).length).toBeGreaterThanOrEqual(1);
+  fireEvent.click(screen.getByRole('button', { name: /Slet person…/ }));
+  expect((await screen.findByText(/Du er ved at slette/)).textContent).toContain('Eksempel Rettet');
+});
+
+test('kan linjen ikke hentes igen, siges det, og »Hent igen« henter den', async () => {
+  await etGem();
+  linje = { ...linje, navn: 'Eksempel Rettet' };
+  mocks.fetchRedaktionPersoner.mockRejectedValueOnce(new Error('eksempelfejl'));
+  gem();
+  fireEvent.click(await screen.findByRole('button', { name: 'Hent igen' }));
+  expect((await screen.findAllByText('Eksempel Rettet')).length).toBeGreaterThanOrEqual(2);
+});
+
+test('et ældre svar overskriver ikke et nyere', async () => {
+  await etGem();
+  let land!: (v: unknown) => void;
+  mocks.fetchRedaktionPersoner.mockReturnValueOnce(new Promise((r) => { land = r; }));
+  gem();
+  await waitFor(() => expect(mocks.fetchRedaktionPersoner).toHaveBeenLastCalledWith('1559'));
+  const gammel = { ...linje, navn: 'Eksempel Forældet' };
+  const foer = mocks.fetchRedaktionPersoner.mock.calls.length;
+  linje = { ...linje, navn: 'Eksempel Nyest' };
+  await act(async () => { gem(); });
+  if (screen.queryByRole('button', { name: 'Ja, sæt som afdød' })) fireEvent.click(screen.getByRole('button', { name: 'Ja, sæt som afdød' }));
+  await waitFor(() => expect(mocks.fetchRedaktionPersoner.mock.calls.length).toBe(foer + 1));
+  await screen.findAllByText('Eksempel Nyest');
+  await act(async () => { land([gammel]); });
+  expect(screen.queryByText('Eksempel Forældet')).toBeNull();
 });
