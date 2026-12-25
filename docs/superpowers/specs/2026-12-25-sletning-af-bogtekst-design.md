@@ -54,13 +54,15 @@ dér er det dækningsfunktionen selv, der prøver hver række.
 | **En overskrift** | Kun når personens omtale er bundet til netop den overskrift. Ellers kontrollisten: et navn i en overskrift er oftest en stamfader eller en navnefælle |
 | **En andens post uden klausul om personen** | Omtalen selv, og posten kommer på kontrollisten |
 
-- **Biografien** er bundet til sin post (`narrative_record_publication`). Er den tegn for tegn lig en udgave af postens tekst, dækkes de samme positioner. Er den rettet, ledes der efter det dækkede stykke **i netop den biografi**, hvor kun
-  bogstaver og tal sammenlignes; så gør et komma, et linjeskift eller en orddeling ingen forskel. Stykket dækkes kun, når det har mindst 12 bogstaver og tal og står der præcis én gang. Ellers kommer biografien på kontrollisten med
-  grunden `stykke_ikke_fundet`, også når intet navn står i den (»F. 3. maj 1988.«). En biografi uden binding dækkes aldrig af sig selv.
-- **Hændelsen** (`haendelse`) følger sin biografi: ligger dens klausul i et dækket stykke og ingen andre steder i biografien, dækkes den helt. Ellers kontrollisten.
+- **Rettet post.** Klausulernes positioner gælder kun den udgave, klausulsættet hører til (`parent_text_id`). Har den gældende udgaves klausuler ingen binding til personen, dækkes intet i den gældende tekst; posten kommer på kontrollisten
+  (`rettet_uden_binding`). At en klausul har samme ordlyd som en bundet i et ældre sæt, er ikke en binding.
+- **Biografien** er bundet til sin post (`narrative_record_publication`). Er den tegn for tegn lig **den udgave, klausulsættet hører til**, dækkes de samme positioner. Ellers, eller uden binding, dækkes intet af sig selv;
+  den er altid en linje på kontrollisten (`biografi_aendret`, `biografi_uden_binding`), også når intet navn står i den. Der ledes aldrig efter stykket med ordsammenligning: to søskende kan have samme linje, og den ene kan allerede være fjernet.
+- **Hændelsen** (`haendelse`) dækkes, når dens biografi dækkes på position, dens spænd overlapper et dækket stykke, og teksten på spændet stadig er lig klausulen. Ellers kontrollisten (`haendelse_uden_position`).
 - **Godkendelser og importhændelser** slås op på elementets nøgle (post, kildepersona, fortolkning eller observation), ikke ved at læse hele teksten igennem. Et element om to personer (`family_*`) hører til begge.
 - **Påstande og kildehenvisninger** følger den fortolkning, de er skrevet fra (`interpretation_promotion`).
-- **Ændringsloggen** følger rækken: dækkes en række, dækkes de samme stykker i dens tidligere udgaver efter samme regel.
+- **Ændringsloggen** følger rækken: en tidligere udgave, der er lig den udgave, positionerne gælder, dækkes på samme positioner. Andre tidligere udgaver samles i rækkens linje på kontrollisten (`aeldre_udgave`) og dækkes helt, hvis redaktøren vælger det.
+  Loggen slås kun op på rækkens nøgle, aldrig ved at læse alle biografiers historik.
 - **Andres noter og begrundelser** (»søster til …«) dækkes ikke af sig selv. De kommer på kontrollisten.
 - **Flere udgaver af teksten.** Er en post rettet (`source_observation_text`), dækkes den gældende tekst efter reglerne ovenfor, og alle ældre udgaver og ældre klausulsæt helt.
 
@@ -70,13 +72,25 @@ Den laves på databasen, som den ser ud **efter** dækningen, og dækker **alle 
 
 - **Navnene** kommer både fra profilen og fra kildepersonaerne: fornavne, kaldenavn, fødenavn og slægtsnavn. Begge sider gøres ens først: samme tegnform, uden accenter, store bogstaver, bløde bindestreger og orddeling;
   »Karl-Johan«, »Karl Johan« og »Karljohan« er ens, og ejefald tæller med. Et navn på to bogstaver (»Bo«) søges som helt ord.
-- **Hvad der vises:** i den nærmeste families poster, biografier og noter er ét navn nok. Andre steder kræves to af disse: et fornavn, et andet fornavn, slægtsnavnet, fødselsåret. Står kun ét fornavn, vises **antallet** af sådanne
-  steder pr. liste, så listen hverken bliver ulæselig eller ser undersøgt ud, når den ikke er det.
-- **Én linje pr. post eller biografi,** ikke pr. kopi. Linjen har id, sidetal og grund, aldrig navn eller tekst. Ligner en ubundet kildepersona personen, står dens id der, så netop teksten om den kan dækkes.
-- **Feltet er der altid,** når der findes en mærket kilde, også med en tom liste. Er der intet navn at søge på, eller faldt nogle af navnene væk, står det som en linje (`intet_navn`, `navn_ikke_soegt`).
-- **Redaktørens valg** for hver linje: dæk teksten om den ubundne kildeperson, dæk navnet her, dæk hele feltet, dæk hele posten, eller lad den stå. En valgt overskrift dækkes også, hvor den står ordret i samme kildes linjenavne.
-  Det sker, **før** profilen slettes (afsnit 5), for bagefter findes navnet ikke mere at søge på.
+- **Hvad der vises:** i den nærmeste families poster, biografier og noter er ét navn nok. Andre steder kræves to af disse: et fornavn, et andet fornavn, et slægtsnavn, der **ikke** er listens eget, fødselsåret. Står kun ét fornavn, vises
+  stederne som linjer, når der er højst fem i listen. Er der flere, vises én linje `navn_for_almindeligt` med antallet, og skærmen siger, at de **ikke er set efter**. For den nærmeste familie erstatter et antal aldrig linjerne.
+- **Hvor der søges:** postens gældende tekst, noter og begrundelser i mærkede kilder og de offentlige rækker. Kopierne i hændelser og godkendelser søges ikke for sig: de følger posten på nøgle.
+- **Én linje pr. post eller biografi,** ikke pr. kopi. Linjen har id, sidetal, grund og positioner, aldrig navn eller tekst. Skærmen viser stedet med et opslag på id (afsnit 5), for redaktøren kan ikke vælge uden at se det.
+- **Feltet er der altid,** når der findes en mærket kilde, også med en tom liste.
+- **»Lad den stå« gemmes ikke,** for så stod der noget om en slettet. Det er skærmen, der kræver, at alle linjer er set.
 - **Redaktørens og brugernes egne ord** (note, historie, forslag) vises, men dækkes ikke; de rettes, hvor de er skrevet.
+
+Grundene er en lukket liste, og hver har sine valg ud over at lade stedet stå:
+
+| Grund | Valg |
+|---|---|
+| `navn_staar_stadig`, `omtale_uden_klausul`, `rettet_uden_binding`, `ligner_ikke_bundet` | dæk stedet · dæk hele posten |
+| `ubundet_person` (en kildepersona, der ligner; med dens id) | dæk teksten om den |
+| `overskrift`, `overskrift_kopi` (linjenavn, kuld eller etiket med samme ordlyd som en dækket overskrift) | dæk hele feltet |
+| `biografi_aendret`, `biografi_uden_binding`, `haendelse_uden_position`, `aeldre_udgave`, `andens_note`, `anden_oplysning` | dæk stedet · dæk hele feltet |
+| `fri_tekst`, `navn_for_almindeligt`, `intet_navn`, `navn_ikke_soegt` | kun oplysning |
+
+»Dæk stedet« gælder **én position** fra linjen, ikke alle træf i feltet: i broderens post kan samme navn også være hans eget mellemnavn. Vælges et sted i en post, regnes posten som berørt, så dens kopier i hændelser og godkendelser følger 3c.
 
 ### 3c. Stederne
 
@@ -121,9 +135,10 @@ Summer inde i en dækket JSON-værdi dækkes med resten.
 | Funktion | Ændring |
 |---|---|
 | `red_slet_person_helt_preview`, `red_slet_person_helt` | Forhåndsvisningen får en del om bogens tekst: antal dækkede poster pr. liste, kontrollisten og **hvad der bliver stående fra bøger, der ikke er mærket**. Dækningen sker i samme transaktion som sletningen |
-| Ny: `red_slet_kildetekst_preview`, `red_slet_kildetekst` | Dækker det, redaktøren har valgt: en kildeperson uden profil, en hel post eller et fund på kontrollisten (navnet eller hele feltet). Personens id kan gives med; det bruges kun til navnene og til at finde familien. Et fund, der ikke står på kontrollisten i samme kald, afvises. Kun redaktion; en kildeperson, der er bundet til en profil, afvises |
+| Ny: `red_slet_kildetekst_preview`, `red_slet_kildetekst` | Dækker det, redaktøren har valgt: en kildeperson uden profil, en hel post eller et fund på kontrollisten (én position eller hele feltet). Personens id kan gives med; det bruges kun til navnene og til at finde familien. Fundet prøves mod kontrollisten regnet **uden** valg; står det der ikke, afvises det. Kun redaktion; en kildeperson, der er bundet til en profil, afvises |
+| Ny: `red_slet_kildetekst_uddrag` | Læser teksten omkring ét sted, så redaktøren kan se, hvad valget gælder. Kun redaktion, kun registrets kolonner, kun mærkede kilder og de offentlige rækker derfra. Skriver intet |
 
-- **Rækkefølgen for redaktøren:** se forhåndsvisningen, tag stilling til hver linje på kontrollisten, slet derefter profilen. Kontrollisten er med i den sum, sletningen kræver, så en ny linje standser den. Sletteboksen siger, at resten ikke kan findes igen bagefter.
+- **Rækkefølgen for redaktøren:** se forhåndsvisningen, tag stilling til hver linje på kontrollisten, slet derefter profilen. Kontrollisten er med i den sum, sletningen kræver, så en ny linje standser den. Sletteboksen siger, at resten ikke kan findes igen bagefter, og ved det første valg, at en dækning ikke kan fortrydes, heller ikke hvis profilen alligevel ikke slettes. Hvert kald er helt eller intet; afbrydes redaktøren, regnes listen på ny.
 - **Planen regnes én gang pr. kald,** under låsene, og gives videre til forhåndsvisning, kontrol og udførelse.
 - **Låsene er dem, personsletningen allerede tager**, udvidet med de berørte lister og poster i samme orden. Andres poster er nye i låsemængden. Dertil kommer listens importrække, fordi dækningen lukker dens fortrydelse. Den tages tidligt og i samme orden som importprogrammet, så de to ikke kan låse hinanden.
 - **Åben import.** Er listens import skrevet, men ikke udgivet, afvises sletningen med besked om at fortryde importen først. Efter udgivelsen lukker
@@ -171,11 +186,11 @@ Alt med opdigtede personer i en syntetisk testbase:
    Det gælder især læsere, der tæller vielser i teksten eller tager alle fortolkninger, der ikke er afvist. Listen laves fra kataloget.
 6. **Samtidighed.** Sletning mod udgivelse af et tillæg, mod en tekstrettelse og mod en anden sletning i samme post. Ingen baglås.
 7. **Næste liste.** Den slettede person giver et kort. Efter svaret »nej« er personen ikke oprettet, og søgningen i 1 finder intet fra den nye liste.
-8. **Tid.** Under 5 sekunders CPU som redaktør, både på en liste med 500 poster og for en person med egen post i seks lister, med en ændringslog i prods størrelse. Redaktørens grænse er 8 sekunder.
+8. **Tid.** Under 5 sekunders CPU som redaktør, både på en liste med 500 poster og for en person med egen post i seks lister, med en ændringslog i prods størrelse. Tallet er i alt, med resten af personsletningen. Redaktørens grænse er 8 sekunder.
 9. **7b uændret.** 7b's tests og testvektorer er ens, og `person_purge_tilladte_tabeller()` er uændret.
 
-10. **Reviewets eksempler.** Hvert af reviewets fund fra 2026-12-26 er en fast test, der var rød på den første udgave. Dertil: »Bo« dækker ikke »Boede« eller »Nibo«, og en fremmed med ordret samme sætning er uændret.
-11. **Aldrig stille.** For hvert sted, hvor søgningen i 1 stadig finder et af personens ord efter en sletning **uden** valg, skal kontrollisten før sletningen have haft en linje eller et antal. Prøvens søgning deler ikke kode med kontrollisten.
+10. **Reviewets eksempler.** Hvert af reviewets fund fra 2026-12-26 er en fast test, der var rød på den første udgave. Dertil: »Bo« dækker ikke »Boede« eller »Nibo«, en fremmed med ordret samme sætning er uændret, og en søskende med samme fødselslinje er uændret, også når redaktøren selv har fjernet personens.
+11. **Aldrig stille.** For hvert sted, hvor søgningen i 1 stadig finder et af personens ord efter en sletning **uden** valg, skal kontrollisten før sletningen have haft en linje. Et antal (`navn_for_almindeligt`) gælder kun uden for den nærmeste familie. Prøvens søgning deler ikke kode med kontrollisten.
 
 Ændringen i prod kræver sit eget ja, efter en prøve på en lokal kopi.
 
