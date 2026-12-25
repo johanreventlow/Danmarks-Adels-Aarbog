@@ -171,7 +171,10 @@ laves af prøveimportens egne afgørelser (`private.doedsgrundlag_for_persona`),
 
 **Kendte rester i dødsreglen** (uafhængig kontrol 25/12; listen skal fange dem): databasen ser kun vielsens egen klausul, så et forbehold i næste sætning (»f. 1905. Fødselsaaret er
 usikkert.«) tæller kun i Python; et forbehold efter »Børn:« eller i næste ægteskab tæller ingen steder; et ukendt ord med stort kan ligne et sted; og et dødskors efter en anden, der er
-nævnt uden slægtsord (»opdraget hos Per Digt † 1901«), kan ligne personens eget.
+nævnt uden slægtsord (»opdraget hos Per Digt † 1901«), kan ligne personens eget. Fjerde kontrol (25/12) gav fire rettelser: et »født« tæller som »f.«, og et sent »født« gør
+et tidligt »f.« usikkert; forkortede slægtsord (»D. af«, »skilt fra«) er en anden person; flere former for børnelinjen meldes; og »Else Cathr. v. Prøve« parkeres. Bogens tal er
+uændrede. Rest: en andens vielse (»hvis Søster var gift m. …«) kan skjule, at posten selv ingen vielse har, og »; Andre har 1926« læses ikke som tvivl. SQL-delen
+(`aegtefaelle_foedselsaar`, `foedt_efter`) **skal prøves i en testbase, før udkastet bruges**; det venter på, at 7b's import er færdig.
 **Ægtefæller, der allerede findes:** identitetsporten sammenligner det trykte navn alene. En post hedder tit kun »Jørgen«, mens han som ægtefælle hedder »Jørgen Prøve«; uden et fælles
 årstal bliver de aldrig et par, og der kommer intet kort. I denne bog bærer ingen ægtefælle bogens eget slægtsnavn (målt 25/12 på de 90 tilladte poster). Ved prøveimporten holdes
 ægtefæller med et slægtsnavn, basen allerede har, op mod basens personer i hånden (kun antal og nøgler vises, aldrig nulevende).
