@@ -6,6 +6,7 @@ import {
   type Udgave, type UdgaveChip, type UdgaveFaktaLinje,
 } from '@daa/core';
 import { Link } from '../../Link';
+import type { RetSted } from '../PersonFakta';
 import { retAdresse, retVejForAfsnit } from '../../data/retAdresse';
 import { T } from '../../theme';
 import { useSmalSkaerm } from '../../useSmalSkaerm';
@@ -14,6 +15,7 @@ type Afsnit = Parameters<typeof retVejForAfsnit>[0];
 type Kilde = { navn: string; ider: string[]; relation?: boolean };
 
 export type RetPlads =
+  | { slags: 'sted'; sted: RetSted; linjer: UdgaveFaktaLinje[]; foedt: boolean; raekker?: PublicPersonFactRow[] }
   | { slags: 'fakta'; ider: string[]; navn: string; faktatype?: string; raekker?: PublicPersonFactRow[] }
   | { slags: 'relation'; ider: string[]; navn: string }
   | { slags: 'afsnit'; afsnit: Afsnit; id: string; navn: string; tekst?: string }
@@ -79,7 +81,26 @@ function statusforklaring(p: Extract<RetPlads, { slags: 'statuslinje' }>, id: st
   };
 }
 
-export default function RetKnap({ plads, personId, udgave }: { plads: RetPlads; personId: string; udgave: string | null }) {
+// Linjen, noten, »Kun i«-rækken eller redaktionens oplysning: fakta og navnet til skærmlæsere (unikt på siden).
+function fraSted({ sted: { linje: l, note: o, kunI: k, egen }, linjer, foedt, raekker }: Extract<RetPlads, { slags: 'sted' }>): Extract<RetPlads, { slags: 'fakta' }> {
+  const linjeNavn = (x: UdgaveFaktaLinje) => faktaTypeNavn(x.faktatype, { foedtISlaegten: foedt, fornavne: x.fornavne != null, medSlaegtsnavn: x.valgtNavn?.medSlaegtsnavn === true });
+  const faktatype = (l ?? k!).faktatype;
+  // Værdien kommer kun med, når navnet ellers ville gå igen.
+  let navn = l ? linjeNavn(l) : `${faktaTypeNavn(faktatype, { foedtISlaegten: foedt })}, kun i ${k!.udgave.label}`;
+  if (l && !o && linjer.filter((x) => linjeNavn(x) === navn).length > 1) navn = `${navn}: ${l.vaerdi}`;
+  if (o) {
+    const flere = l!.ogsaaSom!.filter((x) => x.udgave.sourceId === o.udgave.sourceId).length > 1;
+    return { slags: 'fakta', faktatype, raekker, ider: o.factIds ?? [], navn: `noten om ${navn} i ${o.udgave.label}${flere ? `, ${o.vaerdi}` : ''}` };
+  }
+  const flere = !!egen && (!!l?.erRedaktionens || (l ?? k!).redaktionens!.length > 1);
+  return {
+    slags: 'fakta', faktatype, raekker, ider: (egen ?? l ?? k!).factIds ?? [],
+    navn: egen || l?.erRedaktionens ? `redaktionens oplysning: ${navn}${flere && egen?.vaerdi ? `, ${egen.vaerdi}` : ''}` : navn,
+  };
+}
+
+export default function RetKnap({ plads: valgt, personId, udgave }: { plads: RetPlads; personId: string; udgave: string | null }) {
+  const plads = valgt.slags === 'sted' ? fraSted(valgt) : valgt;
   const smal = useSmalSkaerm();
   // På telefon står ordet øverst i trykfladen, så det flugter med linjen ved siden af.
   const stil: CSSProperties = smal ? { ...KNAP, alignItems: 'flex-start', minHeight: 44, minWidth: 44 } : KNAP;

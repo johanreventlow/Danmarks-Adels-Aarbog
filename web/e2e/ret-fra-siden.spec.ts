@@ -80,6 +80,20 @@ for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['te
   });
 }
 
+test('tilbage_til_siden_viser_den_udgave_ret_blev_trykket_i', async ({ page }) => {
+  const mock = await klargoer(page);
+  await somRedaktoer(page);
+  const gammel = page.getByRole('button', { name: 'DAA Eksempel 1920', exact: true });
+  await gammel.click();
+  await expect(gammel).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('link', { name: 'Ret Født', exact: true }).click();
+  await page.getByRole('link', { name: 'Tilbage til siden' }).first().click();
+  await expect(page).toHaveURL(new RegExp(`${SIDE}\\?udgave=${SAMLET.kildeGammel}$`));
+  await expect(gammel).toHaveAttribute('aria-pressed', 'true');
+  expect(mock.skrivekald).toEqual([]);
+  expect(mock.ukendte).toEqual([]);
+});
+
 test('ret_embede', async ({ page }) => {
   const mock = await klargoer(page);
   tilladEmbeder(mock);
@@ -94,8 +108,8 @@ test('ret_embede', async ({ page }) => {
   await panel.getByRole('button', { name: 'Gem', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await page.locator('[data-kvittering]').getByRole('link', { name: 'Tilbage til siden' }).click();
-  await expect(page.getByRole('link', { name: /^Ret .*overamtmand|^Ret .*Eksempelregimentet/ })).toBeVisible();
-  await expect(page.getByText(/overamtmand/i).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Ret overamtmand · Eksempelregimentet, 1730–47', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Ret amtmand · Eksempelregimentet, 1730–47', exact: true })).toHaveCount(0);
   expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_ret_embede']);
   expect(mock.ukendte).toEqual([]);
 });

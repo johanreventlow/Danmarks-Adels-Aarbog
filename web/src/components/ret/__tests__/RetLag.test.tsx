@@ -118,6 +118,12 @@ describe('hvem ser kontakten', () => {
     expect(genindlaes).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('?udgave=7');
     expect(window.sessionStorage.getItem('daa.ret-til')).toBe('1');
+    // Lykkes hentningen bagefter, står fejlen ikke ved siden af knapperne.
+    lag.fejl = false;
+    fireEvent.click(kontakt()!);
+    await taend();
+    expect(fejl()).toBeNull();
+    expect(retLinks().length).toBeGreaterThan(0);
   });
 });
 
@@ -184,11 +190,12 @@ describe('knapperne', () => {
     expect(href('Ret biografien')).toBe(`/redaktion/person/${P}`);
     expect(href('Ret billederne')).toBe(`/redaktion/person/${P}`);
   });
-  it('redaktionens oplysninger og dæmpede noter får hver sin »Ret« med egne fakta', () => {
+  it('redaktionens oplysninger og dæmpede noter får hver sin »Ret« med egne fakta', async () => {
+    const { default: RetKnap } = await import('../RetLag');
     const egen = (vaerdi: string, id: string) => ({ vaerdi, kilder: [], factIds: [id] });
     const linje = (o: object) => ({ noter: [], andre: [], ...o });
-    const kald: [string[], string][] = [];
-    render(<PersonFakta error={false} renderRet={(ider, navn) => { kald.push([ider, navn]); return null; }} visning={{
+    let kald = 0;
+    render(<PersonFakta error={false} renderRet={(sted, linjer) => <RetKnap key={kald++} plads={{ slags: 'sted', sted, linjer, foedt: false }} personId={P} udgave="8" />} visning={{
       linjer: [
         linje({ noegle: 'a', faktatype: 'begravelse', vaerdi: 'Eksempelkirken', factIds: ['900701'], redaktionens: [egen('Eksempelhaven', '900702')] }),
         linje({ noegle: 'b', faktatype: 'død', vaerdi: '1747', factIds: ['900703'], erRedaktionens: { kilder: [] }, redaktionens: [egen('1748', '900704')] }),
@@ -196,14 +203,14 @@ describe('knapperne', () => {
       ],
       kunI: [{ udgave: D39, faktatype: 'dåb', vaerdier: [], steder: [], factIds: [], redaktionens: [egen('Eksempeldåb', '900707')] }],
     } as never} />);
-    expect(kald).toEqual(expect.arrayContaining([
-      [['900701'], 'Begravet'],
-      [['900702'], 'redaktionens oplysning: Begravet'], // under bogens linje
-      [['900703'], 'redaktionens oplysning: Død'], // linjen selv
-      [['900704'], 'redaktionens oplysning: Død, 1748'], // to med samme navn: værdien med
-      [['900707'], 'redaktionens oplysning: Døbt, kun i DAA 1939'], // »Kun i …«
-      [['900706'], 'noten om Titel i DAA 1939'],
-    ]));
+    for (const [fakta, navn] of [
+      ['900701', 'Begravet'],
+      ['900702', 'redaktionens oplysning: Begravet'], // under bogens linje
+      ['900703', 'redaktionens oplysning: Død'], // linjen selv
+      ['900704', 'redaktionens oplysning: Død, 1748'], // to med samme navn: værdien med
+      ['900707', 'redaktionens oplysning: Døbt, kun i DAA 1939'], // »Kun i …«
+      ['900706', 'noten om Titel i DAA 1939'],
+    ]) expect(href(`Ret ${navn}`)).toBe(`/redaktion/person/${P}/samlet?udgave=8&fakta=${fakta}`);
   });
   it('et gods i begge udgaver sender kun den viste udgaves id’er, og et embede uden id’er fører til den gamle skærm', async () => {
     const d = detalje();
@@ -276,14 +283,16 @@ describe('knapperne', () => {
     expect(href('Ret vielsen med Anna Eksempel, DAA 2018-20')).toBe('/redaktion/family/900050');
     expect(href('Ret vielsen med Anna Eksempel, DAA 1939')).toBe('/redaktion/family/900051');
   });
-  it('to noter fra samme udgave får værdien med i navnet', () => {
-    const navne: string[] = [];
+  it('to noter fra samme udgave får værdien med i navnet', async () => {
+    const { default: RetKnap } = await import('../RetLag');
+    let navne = 0;
     const note = (vaerdi: string, id: string) => ({ udgave: D39, frase: 'nævner', vaerdi, fejl: false, factIds: [id] });
-    render(<PersonFakta error={false} renderRet={(_i, navn) => { navne.push(navn); return null; }} visning={{
+    render(<PersonFakta error={false} renderRet={(sted, linjer) => <RetKnap key={navne++} plads={{ slags: 'sted', sted, linjer, foedt: false }} personId={P} udgave="8" />} visning={{
       linjer: [{ noegle: 'c', faktatype: 'titel', vaerdi: 'kammerherre', factIds: ['900705'], noter: [], andre: [], ogsaaSom: [note('junker', '900706'), note('ridder', '900707')] }],
       kunI: [],
     } as never} />);
-    expect(navne).toEqual(expect.arrayContaining(['noten om Titel i DAA 1939, junker', 'noten om Titel i DAA 1939, ridder']));
+    expect(href('Ret noten om Titel i DAA 1939, junker')).toContain('fakta=900706');
+    expect(href('Ret noten om Titel i DAA 1939, ridder')).toContain('fakta=900707');
   });
   it('en slags uden felt fører til faktummets egen række', async () => {
     const d = detalje([...ROWS, row(GL, 'kendetegn', 'rødt hår', { fact_id: 900510 })]);
@@ -299,6 +308,8 @@ describe('knapperne', () => {
     const med = detalje(); med.media = [med.media![0]];
     await taendt({ detail: med });
     expect(screen.getAllByText('Rettes på computer')).toHaveLength(antal + 1);
+    // Ved miniaturen, ikke løst nede under siden.
+    expect(screen.getByRole('button', { name: /^Vis portrættet af / }).parentElement!.textContent).toContain('Rettes på computer');
   });
   it('telefon_gammel_skaerm: den gamle skærm vises som »Rettes på computer«, formularerne har knapper på 44 px', async () => {
     telefon();
@@ -350,6 +361,16 @@ describe('hvor kommer det fra?', () => {
     const boks = await aabn('Statuslinje');
     expect(boks.getByText('Sat sammen af titel.')).toBeTruthy();
     expect(boks.getByRole('link', { name: 'Titel' }).getAttribute('href')).toBe(`/redaktion/person/${P}/samlet?udgave=8&fakta=900508`);
+  });
+  it('statuslinje med tre dele nævner netop dem', async () => {
+    const model = bygModel() as unknown as { byId: Record<string, { koen?: string; title: string }>; foedenavne: Record<string, string> };
+    Object.assign(model.byId[P], { koen: 'kvinde', title: 'komtesse' });
+    Object.assign(model.byId['900003'], { koen: 'mand', title: 'greve' });
+    model.foedenavne = { [P]: 'Eksempel', '900003': 'Prøve' };
+    (model as { skilsmisser?: object }).skilsmisser = {};
+    await vis({ model: model as unknown as Model }); await taend();
+    expect(screen.getByText('Komtesse Eksempel, gift grevinde Prøve')).toBeTruthy();
+    expect((await aabn('Statuslinje')).getByText('Sat sammen af titel, navn og ægteskab.')).toBeTruthy();
   });
   it('leveårene tager »Kun i …«-poster med', async () => {
     await vis({ detail: detalje([row(P, 'fødsel', '1702', { fact_id: 900501 }), row(GL, 'død', '1747', { fact_id: 900541 })]) });

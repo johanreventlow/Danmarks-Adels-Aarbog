@@ -274,6 +274,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
                   {(!portrait || billedtekst(portrait)) && (
                     <p style={miniatureTekst}>{portrait ? `Portræt: ${billedtekst(portrait)}` : billedFejl ? 'Billederne kunne ikke hentes.' : 'Henter billedet …'}</p>
                   )}
+                  {portrait && !v.gallery.length ? billeder('portrættet') : null}
                 </div>
               </div>
             ) : navneblok}
@@ -308,7 +309,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
               {henter && <div><FaktaPladsholder raekker={Math.max(2, 1 + [p.foedtTekst, p.doedTekst, p.title].filter(Boolean).length)} /></div>}
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
                 <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null}
-                  renderRet={RetKnap ? (ider, navn, faktatype) => ret({ slags: 'fakta', ider, navn, faktatype, raekker: detail?.faktaInput?.rows }) : undefined} /></div>
+                  renderRet={RetKnap ? (sted, linjer) => ret({ slags: 'sted', sted, linjer, foedt: foedtISlaegten(model, focusId), raekker: detail?.faktaInput?.rows }) : undefined} /></div>
               )}
               {/* Under hentning: overskriften står fast på bred skærm (#607 pkt 3a). På telefonen ville den blive skubbet ned,
                   når fakta med noter fylder mere end anslået, så dér står kun »Henter …« (R38-21). */}
@@ -515,7 +516,7 @@ export function PersonSide({ model, slaegtModel = null, slaegtskabVenter = false
               {henter || billederPaaVej ? 'Henter billeder …' : portrait ? (billedtekst(portrait) || 'Uden billedtekst.') : billedFejl ? 'Billederne kunne ikke hentes.' : 'Intet portræt i Aarbogen.'}
             </figcaption>
           </figure>}
-          {portrait && !v.gallery.length ? billeder('portrættet') : null}
+          {!smal && portrait && !v.gallery.length ? billeder('portrættet') : null}
 
           {slaegt && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, padding: 20 }}>

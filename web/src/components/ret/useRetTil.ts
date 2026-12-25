@@ -37,7 +37,7 @@ export function useRetLag(til: boolean): { RetKnap: Lag['default'] | null; fejl:
   useEffect(() => {
     if (til && !knap) import('./RetLag').then((m) => setKnap({ Knap: m.default }), () => setFejl(true));
   }, [til, knap]);
-  return { RetKnap: til && knap ? (knap.Knap as Lag['default']) : null, fejl: til && fejl, proevIgen: (udgave) => {
+  return { RetKnap: til && knap ? (knap.Knap as Lag['default']) : null, fejl: til && fejl && !knap, proevIgen: (udgave) => {
     // Genindlæsningen må ikke skifte udgave under redaktøren.
     if (udgave) window.history.replaceState(window.history.state, '', `${window.location.pathname}?udgave=${encodeURIComponent(udgave)}`);
     sideHandling.genindlaes();

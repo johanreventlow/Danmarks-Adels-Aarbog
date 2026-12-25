@@ -6,7 +6,7 @@
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
 import { useId, useState, type ReactNode } from 'react';
 import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, ogsaaSomTekst, redaktionensMaerke, redaktionensTekst, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten, VURDERING_FORKLARING } from '@daa/core';
-import type { PersonFactStatement, RedaktionensKilde, RedaktionensOplysning, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
+import type { KunIUdgave, OgsaaSom, PersonFactStatement, RedaktionensKilde, RedaktionensOplysning, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
 
@@ -114,7 +114,9 @@ export function FaktaPladsholder({ raekker }: { raekker: number }) {
 // `foedtISlaegten`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,
 // `l.fornavne`; fødenavnet står da i egen række), ellers »Navn« (core faktaTypeNavn).
 // `renderRet` (#552): redaktionens »Ret« ved linjen, »Kun i«-rækken, noten og redaktionens oplysning. Udeladt = uændret.
-export type RenderRet = (ider: string[], navn: string, faktatype?: string) => ReactNode;
+// Hvad »Ret« står ved; navnet til skærmlæsere dannes i RetLag, så læserne ikke henter det.
+export type RetSted = { linje?: UdgaveFaktaLinje; note?: OgsaaSom; kunI?: KunIUdgave; egen?: RedaktionensOplysning };
+export type RenderRet = (sted: RetSted, linjer: UdgaveFaktaLinje[]) => ReactNode;
 
 export function PersonFakta({ visning, error, foedtISlaegten = false, koen = null, renderRet }: {
   visning: UdgaveFaktaVisning | null; error: boolean; foedtISlaegten?: boolean; koen?: string | null; renderRet?: RenderRet;
@@ -134,15 +136,8 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
   // »Kun i …« grupperet pr. udgave i core's rækkefølge (nyeste udgave først).
   const kunI = grupperKunI(visning.kunI);
   const linjeNavn = (l: UdgaveFaktaLinje) => typeNavn(l.faktatype, { foedtISlaegten, fornavne: l.fornavne != null, medSlaegtsnavn: l.valgtNavn?.medSlaegtsnavn === true });
-  const navne = visning.linjer.map(linjeNavn);
-  // Navnet til skærmlæsere: værdien med, når flere linjer hedder det samme.
-  const retNavn = (l: UdgaveFaktaLinje) => {
-    const navn = linjeNavn(l);
-    return navne.filter((n) => n === navn).length > 1 ? `${navn}: ${l.vaerdi}` : navn;
-  };
-  // Værdien kommer kun med, når navnet ellers ville gå igen.
-  const redaktionensRet = (navn: string, faktatype: string, flere: boolean) => renderRet
-    && ((o: RedaktionensOplysning) => renderRet(o.factIds ?? [], `redaktionens oplysning: ${navn}${flere && o.vaerdi ? `, ${o.vaerdi}` : ''}`, faktatype));
+  const linjer = visning.linjer;
+  const egenRet = (sted: RetSted) => renderRet && ((egen: RedaktionensOplysning) => renderRet({ ...sted, egen }, linjer));
   return (
     <>
       <Label>Fakta</Label>
@@ -176,7 +171,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
               {l.ogsaaSom?.map((o) => (
                 <div key={`${o.udgave.sourceId}:${o.frase}:${o.vaerdi}`} style={DAEMPET}>
                   {ogsaaSomTekst(o, koen)}
-                  {o.factIds && renderRet && <> {renderRet(o.factIds, `noten om ${linjeNavn(l)} i ${o.udgave.label}${l.ogsaaSom!.filter((x) => x.udgave.sourceId === o.udgave.sourceId).length > 1 ? `, ${o.vaerdi}` : ''}`, l.faktatype)}</>}
+                  {o.factIds && renderRet && <> {renderRet({ linje: l, note: o }, linjer)}</>}
                 </div>
               ))}
               {/* Kun uenighed vises (»… skriver: …«); enighed (»✓ også i …«) er støj (projektejeren 2026-11-19). */}
@@ -187,9 +182,9 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
                   {l.andre.map((o, i) => <Udsagn key={`${o.assertionId}:${i}`} st={o} />)}
                 </div>
               )}
-              {l.redaktionens && <Redaktionens oplysninger={l.redaktionens} ret={redaktionensRet(retNavn(l), l.faktatype, !!l.erRedaktionens || l.redaktionens.length > 1)} />}
+              {l.redaktionens && <Redaktionens oplysninger={l.redaktionens} ret={egenRet({ linje: l })} />}
             </div>
-            {renderRet?.(l.factIds ?? [], l.erRedaktionens ? `redaktionens oplysning: ${retNavn(l)}` : retNavn(l), l.faktatype)}
+            {renderRet?.({ linje: l }, linjer)}
           </div>
         ))}
         {kunI.map((g) => (
@@ -200,10 +195,10 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
               const raekke = (
                 <div key={k.faktatype} style={{ fontSize: 13, color: T.inkSecondary, lineHeight: 1.35 }}>
                   {`${navn}: ${vaerdierMedSted(k.vaerdier, k.steder).join('; ')}`}
-                  {renderRet && !!k.factIds?.length && <> {renderRet(k.factIds, `${navn}, kun i ${g.udgave.label}`, k.faktatype)}</>}
+                  {renderRet && !!k.factIds?.length && <> {renderRet({ kunI: k }, linjer)}</>}
                 </div>
               );
-              return k.redaktionens ? <div key={k.faktatype}>{raekke}<Redaktionens oplysninger={k.redaktionens} ret={redaktionensRet(`${navn}, kun i ${g.udgave.label}`, k.faktatype, k.redaktionens.length > 1)} /></div> : raekke;
+              return k.redaktionens ? <div key={k.faktatype}>{raekke}<Redaktionens oplysninger={k.redaktionens} ret={egenRet({ kunI: k })} /></div> : raekke;
             })}
           </div>
         ))}
