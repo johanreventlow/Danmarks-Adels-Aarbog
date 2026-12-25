@@ -9,6 +9,7 @@ import { Link } from '../Link';
 import { useFletning } from '../data/fletning';
 import { andetUgemt, forladSikkert, kasserUgemt, useMeldGemt, useUgemt } from '../data/ugemt';
 import { EjerforholdForm } from '../redaktion/svar/EjerforholdForm';
+import { PanelGraense } from './PanelGraense';
 import { AendretImens } from './AendretImens';
 import { bekraeftUgemt } from './BekraeftDialog';
 import { redaktionPersonPath } from '../data/nav';
@@ -324,7 +325,8 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
               </div>
             );
           })}
-        {aaben && (() => {
+        {/* Formularen gemmer selv (#860, R39-11): en fejl i den tilbyder kun »Luk«. */}
+        <PanelGraense navn="Formularen" noegle={aaben?.relationId} skriver onLuk={() => setAaben(null)} tegn={() => aaben && (() => {
           const id = aaben.relationId;
           const r = rows?.find((x) => x.relationId === id);
           const navn = r ? forholdNavn(r) : aaben.navn;
@@ -356,7 +358,7 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
                 )} />
             </div>
           );
-        })()}
+        })()} />
       </div>
     </>
   );

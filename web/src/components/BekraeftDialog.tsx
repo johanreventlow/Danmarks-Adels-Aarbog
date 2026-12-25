@@ -9,6 +9,7 @@ import { T } from '../theme';
 import { skriveFejlTitel } from '../data/handling';
 import { oversaetFejl } from '../data/redaktionWrite';
 import { Dialog } from './kortredaktoer/Dialog';
+import { PanelGraense } from './PanelGraense';
 
 export type BekraeftValg = {
   titel: string;
@@ -137,25 +138,27 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
   // En dialog åbnet under en anden nøgle vises aldrig (før effekten har nået at lukke den).
   const synlig = aaben && aaben.noegle === noegle ? aaben.valg : null;
   const dialog = synlig ? (
-    <Dialog titel={synlig.titel} onLuk={luk} startFokus={annullerRef} oeverst
-      beskrevetAf={`${tekstId} ${fortrydId}`}>
-      <div ref={indholdRef} tabIndex={-1} style={{ outline: 'none' }}>
-      <div id={tekstId} style={{ fontSize: 14, marginTop: 10 }}>{synlig.tekst}</div>
-      <p id={fortrydId} style={{ fontSize: 13, margin: '10px 0 0', color: T.inkMuted }}>{synlig.fortrydelse}</p>
-      {fejl ? <p role="alert" style={{ fontSize: 13, margin: '10px 0 0', color: T.danger }}>{fejl}</p> : null}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-        <button ref={annullerRef} type="button" disabled={korer} onClick={luk}
-          style={{ opacity: korer ? 0.5 : 1, cursor: korer ? 'default' : 'pointer' }}>Annullér</button>
-        <button type="button" disabled={korer} onClick={() => void bekraeft()}
-          style={{
-            ...(synlig.farlig ? { background: T.danger, color: '#fff', border: `1px solid ${T.danger}`, borderRadius: 6 } : {}),
-            opacity: korer ? 0.5 : 1, cursor: korer ? 'default' : 'pointer',
-          }}>
-          {synlig.knap}
-        </button>
-      </div>
-      </div>
-    </Dialog>
+    <PanelGraense navn={synlig.titel} noegle={synlig} skriver={korer} onLuk={nulstil}>
+      <Dialog titel={synlig.titel} onLuk={luk} startFokus={annullerRef} oeverst
+        beskrevetAf={`${tekstId} ${fortrydId}`}>
+        <div ref={indholdRef} tabIndex={-1} style={{ outline: 'none' }}>
+        <div id={tekstId} style={{ fontSize: 14, marginTop: 10 }}>{synlig.tekst}</div>
+        <p id={fortrydId} style={{ fontSize: 13, margin: '10px 0 0', color: T.inkMuted }}>{synlig.fortrydelse}</p>
+        {fejl ? <p role="alert" style={{ fontSize: 13, margin: '10px 0 0', color: T.danger }}>{fejl}</p> : null}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+          <button ref={annullerRef} type="button" disabled={korer} onClick={luk}
+            style={{ opacity: korer ? 0.5 : 1, cursor: korer ? 'default' : 'pointer' }}>Annullér</button>
+          <button type="button" disabled={korer} onClick={() => void bekraeft()}
+            style={{
+              ...(synlig.farlig ? { background: T.danger, color: '#fff', border: `1px solid ${T.danger}`, borderRadius: 6 } : {}),
+              opacity: korer ? 0.5 : 1, cursor: korer ? 'default' : 'pointer',
+            }}>
+            {synlig.knap}
+          </button>
+        </div>
+        </div>
+      </Dialog>
+    </PanelGraense>
   ) : null;
 
   return { spoerg, dialog };

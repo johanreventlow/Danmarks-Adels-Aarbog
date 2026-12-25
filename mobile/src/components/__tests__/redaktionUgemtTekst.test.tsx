@@ -15,6 +15,10 @@ jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../redaktion/SkrivePreviewSheet', () => ({
   SkrivePreviewSheet: (p: { onApplied: typeof mockGemt }) => { mockGemt = p.onApplied; return null; },
 }));
+let mockTidslinjeFejler = false;
+jest.mock('../redaktion/HaendelseTidslinje', () => ({
+  HaendelseTidslinje: () => { if (mockTidslinjeFejler) throw new Error('eksempelfejl'); return null; },
+}));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
 jest.mock('../../lib/supabase', () => ({
@@ -49,6 +53,7 @@ const svar = () => ({
 beforeEach(async () => {
   jest.spyOn(Alert, 'alert').mockReset();
   mockPush.mockReset();
+  mockTidslinjeFejler = false;
   mockLoad.mockReset().mockResolvedValue(svar());
   useStore.setState({ session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
     redaktionModel: null, redaktionAux: null, redaktionStatus: 'idle' });
@@ -82,6 +87,20 @@ test('fejler genindlæsningen, bliver teksten stående, og redaktøren får besk
   await act(async () => { knapper.find((k) => k.text === 'Prøv igen')!.onPress!(); });
   expect(mockLoad).toHaveBeenCalledTimes(1);
   expect(Alert.alert).toHaveBeenCalledTimes(1);
+});
+
+test('en fejl i ét afsnit rammer kun afsnittet; den ugemte biografi består (R39-11)', async () => {
+  await skriv();
+  const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  mockTidslinjeFejler = true;
+  await act(async () => { await genindlaesRedaktion(); });
+  expect(screen.getByText(/»Hændelser« kunne ikke vises/)).toBeTruthy();
+  expect(screen.getByDisplayValue('Ugemt tekst')).toBeTruthy();
+  mockTidslinjeFejler = false;
+  fireEvent.press(screen.getByText('Prøv igen'));
+  expect(screen.queryByText(/kunne ikke vises/)).toBeNull();
+  expect(screen.getByDisplayValue('Ugemt tekst')).toBeTruthy();
+  log.mockRestore();
 });
 
 test('logout under genindlæsningen giver ingen fejlbesked', async () => {
