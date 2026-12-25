@@ -1,8 +1,8 @@
 // Slægterne på læserens sider. Opdigtede slægter og personer.
 import { describe, expect, it } from 'vitest';
-import { EMPTY_GEO, slaegtsnavnePrSlaegt, type GeoPoint } from '@daa/core';
+import { EMPTY_GEO, slaegtsnavnePrSlaegt, STANDARDSLAEGT, type GeoPoint } from '@daa/core';
 import { besiddelsensSlaegter, ikkeUdgivne, synligeVaaben, personSlaegter, slaegtensGeo, slaegtOgLinje, standardSlaegtId, traeSlug, vaabensSlaegter } from '../slaegter';
-import { SLAEGTER, type Slaegt } from '../nav';
+import { SLAEGTER, STANDARD_SLAEGT, type Slaegt } from '../nav';
 import type { EstateItem } from '../public';
 import type { Model } from '../types';
 
@@ -119,4 +119,9 @@ it('kortet på en slægts side: dens personer, vielser og besiddelser', () => {
   const p = (x: Partial<GeoPoint>) => ({ personId: null, estateId: null, ...x }) as GeoPoint;
   const geo = { ...EMPTY_GEO, points: [p({ placeId: '1', personId: 'a' }), p({ placeId: '2', personId: 'r' }), p({ placeId: '3', partnere: ['r', 'a'] }), p({ placeId: '4', estateId: '7' }), p({ placeId: '5', estateId: '8' })] };
   expect(slaegtensGeo(geo, new Set(['a']), new Set(['7'])).points.map((x) => x.placeId)).toEqual(['1', '3', '4']);
+});
+
+it('standardslægten er den samme i web (nav.ts, som startpakken bruger) og i kernen', () => {
+  expect(SLAEGTER).toEqual([STANDARDSLAEGT]);
+  expect(STANDARD_SLAEGT).toBe(STANDARDSLAEGT.slug);
 });
