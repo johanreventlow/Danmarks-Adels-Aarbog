@@ -41,7 +41,7 @@ Bestående funktioner, som udkastet ændrer. Ved indførelsen skal deres md5 ski
 | `private.validate_reimport_authorization_payload(jsonb,jsonb)` | `3bcffd7e69bc2510c8d6e361f4e88911` | `7f6196d2408bed8154775d874f8e1e3d` |
 | `private.validate_reimport_writer_config(jsonb)` | `3f55d47412a203c076812c7048a5ef9a` | `122b5b62576067716f6458488722f115` |
 | `private.write_interpretation_proposal(uuid,text,jsonb)` | `98c6f9b3dea1582e5ddf23a6709affe4` | `38f45a9b673c54258c6d3960d9c2418c` |
-| `private.write_relation_persona(uuid,text,jsonb)` | `82afd3f0a72ac255bf85c5132bd9cb01` | `f772466ac27d79c2b2eed83d9e533bac` |
+| `private.write_relation_persona(uuid,text,jsonb)` | `82afd3f0a72ac255bf85c5132bd9cb01` | `c70cf95c60b0c5d8a6127e51622bc621` |
 | `public.red_apply_reimport_family_create(uuid,text,jsonb)` | `01d36253acc3f4f196f947643c7ab231` | `681c707992709741b1b29c62d7dea54b` |
 | `public.red_apply_reimport_family_marriage(uuid,text,jsonb)` | `1800f86342d04a5961f14fe2e325f09f` | `47207c41f5834841b8a207897e7b4fdb` |
 | `public.red_apply_reimport_import_activate(uuid,text,jsonb)` | `68cbe5549b42517b61b0e7582a76a5fe` | `e9cb09bc56947da83b7fd81ea78a37ea` |
