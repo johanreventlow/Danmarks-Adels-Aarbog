@@ -39,6 +39,7 @@ i historiske planer og afsluttede reviews.
 | [`../db-verify.sql`](../db-verify.sql) | Adfærds-verifikation (asserts efter deploy). |
 | [`runbooks/`](runbooks/) | Prod-ceremonier (DDL/data-overførsler, rehearsal, fortrydelse). Nyeste mønster: [`2026-12-23-slaegt-samlet-622-ddl.md`](runbooks/2026-12-23-slaegt-samlet-622-ddl.md). |
 | [`runbooks/sikkerhedskopi.md`](runbooks/sikkerhedskopi.md) | Den faste, krypterede sikkerhedskopi af database og billeder: kommandoer, fejlkoder og lokal gendannelse. |
+| [`runbooks/gendan-fra-sikkerhedskopi.md`](runbooks/gendan-fra-sikkerhedskopi.md) | Når noget er slettet ved en fejl, eller hele Supabase-projektet er væk: gendan uden at åbne for nulevende, skjulte eller slettede. |
 
 ## 🔧 Data-pipelines
 
