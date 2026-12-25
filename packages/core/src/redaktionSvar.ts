@@ -150,7 +150,7 @@ export function medNyPaastand(input: UdgaveFaktaInput, ny: NyPaastand): UdgaveFa
 // ud med en opdigtet (datogrænserne beholdes, så rækkefølgen er uændret). Interne id'er tæller ikke.
 export function sesPaaSiden(input: UdgaveFaktaInput, ny: NyPaastand, valgt: string | null): boolean {
   const vist = (i: UdgaveFaktaInput) =>
-    JSON.stringify(byggUdgaveFakta(i, valgt), (k: string, v: unknown) => (k === 'noegle' || k === 'assertionId' ? undefined : v));
+    JSON.stringify(byggUdgaveFakta(i, valgt), (k: string, v: unknown) => (k === 'noegle' || k === 'assertionId' || k === 'factIds' ? undefined : v));
   const efter = medNyPaastand(input, ny);
   const opdigtet = (vaerdi: string | null, erstatning: string) => (vaerdi == null ? null : erstatning);
   const byttet = efter.rows.map((r) => (r.assertion_id === NY_ID
