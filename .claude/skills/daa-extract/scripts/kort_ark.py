@@ -23,7 +23,7 @@ hvor mange svarfiler den bygger på: det står i dens forseglede felt `svarkilde
 
 »Ved ikke« om en person betyder, at personen ikke oprettes; om alt andet, at kortet stilles igen. Hver afgørelse bærer arkets hash i `begrundelse`.
 Kandidater, der ikke er registreret som afdøde, vises kun med nummer (maskeret i SQL og igen her) og kan ikke vælges. Rapporten har kun antal og koder.
-Kønskort er ikke med (målekørslen gav ingen): de opstår først efter S5, og kæden stiller dem selv.
+Kønskort opstår først efter S5: standser kæden ved dem, så byg arket igen (de andre svar gælder stadig), og indlæs begge svarfiler.
 Exit 0 = skrevet, 2 = stoppet med en kode (stderr).
 """
 from __future__ import annotations
@@ -47,6 +47,7 @@ import bogtekst_vaern as bv  # noqa: E402
 import build_import_manifest as bim  # noqa: E402
 import kandidatgate as kg  # noqa: E402
 import run_import_chain as ric  # noqa: E402
+import rygrad_udvaelg as ru  # noqa: E402
 from afgoerelsespakke import SCHEMA_VERSION, PakkeFejl, input_sha256, validate_package  # noqa: E402
 from private_io import PrivateIOError, write_private_replace  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
@@ -54,7 +55,7 @@ from reimport_profile import ProfileError, load_profile  # noqa: E402
 ARK_SKEMA, SVAR_SKEMA = "kort-ark-v2", "kort-ark-svar-v2"
 SKABELON = HER / "kort_ark.html"
 VISNING_SQL = HER / "kort_ark_visning.sql"
-ARTER = ("identitet", "doedsgrundlag", "slaegt", "navnepar", "hovedpost", "klausul")
+ARTER = ("identitet", "doedsgrundlag", "slaegt", "navnepar", "hovedpost", "klausul", "koen")
 PERSON_ARTER = ("identitet", "doedsgrundlag")
 VED_IKKE = "ved_ikke"
 UDE = (kg.OPRET_IKKE, VED_IKKE)      #: svar på identitet, der tager personen ud
@@ -455,6 +456,19 @@ class _Bygger:
                                                            "direkte. Importen må derfor ikke selv lave forbindelsen."], poster=[n["barn"], n["foraelder"]],
                     ekstra_tekster=[_tekst(f"Den mulige forælder: post {_rk_vis(n['foraelder'])}", x, navne=[self.navn(self.persona.get(n["barn"], ""))]) for x in t["foraelder"]])
 
+    def koenskort(self, persona: str) -> "dict | None":
+        """Kædens kort af arten koen (rygrad_udvaelg.koen_kort): titlerne om personen er uenige om kønnet, eller en af dem kan ikke læses. Kun ét svar lukker det."""
+        element = next((e for e in self.k.get("koen", []) if e["noegle"]["persona_key"] == persona), None)
+        kort = ru.koen_kort([element]) if element else []
+        if not kort:
+            return None
+        titler = [] if self.er_skjult(persona) else sorted({t for x in element["grundlag"]["kilder"] if x["status"] != "rejected" and isinstance(
+            t := x["vaerdi"].get("raw") if isinstance(x["vaerdi"], dict) else x["vaerdi"], str) and t.strip()})
+        hvorfor = "Bogens titler om personen peger på hvert sit køn" if kort[0]["grund"] == "uenig" else "Programmet kan ikke læse kønnet ud af bogens titler"
+        return _spm("koen", kort[0]["noegle"], kort[0]["input_sha256"], "Må kønnet stå tomt?",
+                    [_valg("lad_staa_tom", "Ja, importer uden køn", "Personen får intet køn ved importen. Det kan sættes i Redaktionen bagefter."), _valg(VED_IKKE, "Ved ikke", STILLES_IGEN)],
+                    self.tekster(self.postnoegle(persona)), hjaelp=[hvorfor + (": " + "; ".join(titler) if titler else "") + "."], foelger={"titler": titler})
+
     def klausulkort(self, rk: str, f: dict) -> dict:
         noegle, n = f["occurrence_key"], f["frie"]
         ukendt = any(re.search(r"\bN\.? ?N\b", x) for x in f["klausuler"])
@@ -485,7 +499,7 @@ class _Bygger:
             par = navnepar.pop(rk, [])
             ident = self.identitetskort(m, alt)
             q = [ident, self.doedskort(d["noegle"], d["grundlag"], t, self.nabo_aar(rk), ident=ident), self.slaegtskort(slaegt[rk]) if rk in slaegt else None,
-                 *(self.navneparkort(n) for n in par)]
+                 *(self.navneparkort(n) for n in par), self.koenskort(m)]
             if any(q):
                 # navnepar: det navn i barnets tekst, som peger på forælderen (fornavnet, for bogen skriver sjældent hele navnet)
                 peger = [(self.navn(next((x for x, r in self.rk.items() if r == n["foraelder"]), "")) or "").split(" ")[0] for n in par]
@@ -525,12 +539,15 @@ class _Bygger:
             ident = self.identitetskort(m, klausuler)
             q = [ident, self.doedskort({"persona_key": m, "klasse": "person_from_persona"}, a["doedsgrundlag"], klausuler,
                                                                    self.hovedpersonens_aar(h) or self.nabo_aar(rk),
-                                                                   delt=ident is None and any(m in g["personer"] for g in grupper), ident=ident)]
+                                                                   delt=ident is None and any(m in g["personer"] for g in grupper), ident=ident), self.koenskort(m)]
             if not any(q):
                 continue
             hele = [_tekst(f"Bogens tekst hos {self.navn(h) or 'hovedpersonen'}", x, passager=klausuler, navne=[self.navn(m)]) for x in self.tekster(rk)]
             hustruer.append(((self.v["poster"].get(rk) or {}).get("side_fra") or 0, [str(x).zfill(6) for x in _naturlig(rk)], m,
                              self.post(m, rk, "aegtefaelle", self.navn(m) or "Ægtefælle uden læseligt navn", q, hele, hovedperson_navn=self.navn(h) or "uden navn", deler=[g["id"] for g in grupper if m in g["personer"]])))
+        ukendte = {e["noegle"]["persona_key"] for e in self.k.get("koen", [])} - self.dg.keys() - self.aegtefaeller.keys()
+        _krav(not any(ru.koen_kort([e]) for e in self.k.get("koen", []) if e["noegle"]["persona_key"] in ukendte), "ARK_KOEN_UKENDT",
+              "et kønskort er om en person, arket ikke kender som hovedpost eller ægtefælle")
         par = [[self.persona[b], self.persona[f]] for b, f in self.par]
         for g in self.samme_person(poster, par):
             grupper.append(g)
@@ -915,6 +932,8 @@ def proev(kilder: dict, pakke: dict, opgaver: "list | None" = None) -> list:
     udelader, fordi en af personerne findes i forvejen (kædens egen liste; kun postnumre)."""
     opgaver = [] if opgaver is None else opgaver
     kp = {**kilder["profiler"][0], "doedsgraense": kilder["doedsgraense"]}
+    besvaret = {(_kanonisk(a["noegle"]), a["input_sha256"]) for a in pakke["afgoerelser"]}
+    koen = [c for c in ru.koen_kort(kilder.get("koen", [])) if (_kanonisk(c["noegle"]), c["input_sha256"]) not in besvaret]
     r = object.__new__(ric._Rygrad)
     r.kp, r.ubrugte, r.delte, r.pakke = {**kp, **({"valg": kilder["valg"]} if kilder.get("valg") else {})}, {}, [], pakke
     r.vaern, r.praefiks = bv.Vaern(frozenset(kilder.get("udelukkede") or ())), (kilder.get("valg") or {}).get("persona_key_prefix", "")
@@ -934,7 +953,7 @@ def proev(kilder: dict, pakke: dict, opgaver: "list | None" = None) -> list:
             r.tjek_navnepar(kilder["navnepar"], raekker)
             opgaver += r.familie_opgaver
             if not kilder["gate_b"] or not kilder["tillaeg"]:
-                return []
+                return koen
             hovedposter = {d["noegle"]: {**d["vaerdi"], **({"person_id": d["person_id"]} if "person_id" in d else {})} for d in raekker if d["art"] == "identitet"}
             tilbage = [{**a, "hovedperson_egen": all((hovedposter.get(v["hovedperson"]) or {}).get("grundlag") in ("ny_person", "klynge") for v in a["vielser"])}
                        for a in kilder["tillaeg"]["aegtefaeller"] if all(v["hovedperson"] in hovedposter for v in a["vielser"])]
@@ -951,7 +970,7 @@ def proev(kilder: dict, pakke: dict, opgaver: "list | None" = None) -> list:
             if fejl.kode != "MANIFEST_KORT_AABENT":
                 raise
             return fejl.aabne_kort
-    return []
+    return koen
 
 
 # --- HTML, filer og kommandolinje ----------------------------------------------------------------------------------------------------
@@ -989,11 +1008,13 @@ def _laes(sti: Path, kode: str) -> Any:
         raise ArkFejl(fejl.kode, str(sti.name)) from None
 
 
-def laes_kilder(kaede: Path, godkendelse_input: Path, psql, udelukkede: "Path | None" = None, erklaeringer: "Path | None" = None) -> dict:
+def laes_kilder(kaede: Path, godkendelse_input: Path, psql, lokal_kopi: bool = False, *, udelukkede: "Path | None" = None,
+                erklaeringer: "Path | None" = None) -> dict:
     basis = Path(kaede).parent
     import_id = _laes(kaede, "ARK_KAEDE_UGYLDIG").get("import_id")
     tilstand = ric._laes_tilstand(psql, import_id)
     frossen = basis / ric.RYGRAD_MAPPE / f"k{tilstand['koersel']}"
+    ric._tjek_maal(frossen, {**tilstand["maal"], "lokal_kopi": lokal_kopi})   # de frosne kort og databasens tekster skal være fra samme base
     profiler = [load_profile(basis / p) for p in (ric.RYGRAD_PROFIL, ric.RELATIONSPERSONA_PROFIL)]
     kp = ric._rygrad_profil(basis)
     valg = kp.get("valg") or {}
@@ -1006,16 +1027,25 @@ def laes_kilder(kaede: Path, godkendelse_input: Path, psql, udelukkede: "Path | 
     gate = {led: _laes(sti, "ARK_GATE_UGYLDIG") if (sti := frossen / f"gate-{led}.json").exists() else None for led in "AB"}
     _krav(gate["A"], "ARK_GATE_MANGLER", "gate-A.json er ikke frosset; kør kæden med --apply, til den stopper ved kortene")
 
-    def grundlag(filnavn: str, udvaelger: str) -> dict:
-        if (frossen / filnavn).exists():
-            return _laes(frossen / filnavn, "ARK_GRUNDLAG_UGYLDIGT")
+    def udvaelg(udvaelger: str) -> dict:
         aktoer = ric.os.environ.get("DAA_REIMPORT_ACTOR_ID")
         _krav(aktoer, "KAEDE_AKTOER_MANGLER", "DAA_REIMPORT_ACTOR_ID mangler")
         return ric._psql_json(psql, HER / udvaelger, {"import_id": import_id, "actor": aktoer, "koersel": str(tilstand["koersel"]), "rygrad_profil": kp["profile_id"]},
                               "KAEDE_UDVAELG_FEJL", udvaelger)
-    g = grundlag(ric.GODKENDELSE_GRUNDLAG, "udvaelg_godkendelse.sql")
+
+    def grundlag(filnavn: str, manifest: str, udvaelger: str) -> dict:
+        # Kun sammen med sit manifest er grundlaget frosset: sletter operatøren manifestet, spørger kæden databasen igen, og filen her er forældet.
+        if (frossen / filnavn).exists() and (frossen / manifest).exists():
+            return _laes(frossen / filnavn, "ARK_GRUNDLAG_UGYLDIGT")
+        return udvaelg(udvaelger)
+    g = grundlag(ric.GODKENDELSE_GRUNDLAG, ric._Rygrad._godkendelse_fil(), "udvaelg_godkendelse.sql")
+    tillaeg = grundlag(ric.TILLAEG_GRUNDLAG, ric._Rygrad._tillaeg_fil(), "udvaelg_tillaeg.sql") if gate["B"] and gate["B"]["klynger"] else None
     g = g.get("udvaelg", g)
-    tillaeg = grundlag(ric.TILLAEG_GRUNDLAG, "udvaelg_tillaeg.sql") if gate["B"] and gate["B"]["klynger"] else None
+    koen = udvaelg("udvaelg_koen_rule.sql")   # tom, til S5 har oprettet personerne
+    try:
+        ru.valider_udvaelg("koen_rule", koen)
+    except ru.UdvaelgFejl:
+        raise ArkFejl("KAEDE_UDVAELG_UGYLDIG", "kønsudvælgeren") from None
     inp = _laes(godkendelse_input, "ARK_GODKENDELSE_INPUT_UGYLDIG")
     _krav((inp.get("grundlag") or {}).get("import_id") == import_id, "ARK_GODKENDELSE_INPUT_UGYLDIG", "filen er ikke skrevet for denne import")
     personer = sorted({c["person_id"] for x in gate.values() if x for k in x["klynger"] for c in k["prod_kandidater"]})
@@ -1028,7 +1058,7 @@ def laes_kilder(kaede: Path, godkendelse_input: Path, psql, udelukkede: "Path | 
         except bv.VaernFejl as fejl:
             raise ArkFejl("ARK_" + fejl.kode) from None
     return {"import_id": import_id, "koersel": tilstand["koersel"], "base": tilstand["maal"]["base"], "gate_a": gate["A"], "gate_b": gate["B"], "tillaeg": tillaeg,
-            "godkendelse": g, "par": inp["par"], "navnepar": inp["navnepar"], "visning": visning, "doedsgraense": kp["doedsgraense"],
+            "koen": koen["elementer"], "godkendelse": g, "par": inp["par"], "navnepar": inp["navnepar"], "visning": visning, "doedsgraense": kp["doedsgraense"],
             "profiler": [{"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in profiler],
             **({"valg": valg} if valg else {}), **({"erklaeringer": erklaeret} if erklaeret else {}), **({"udelukkede": sorted(skjulte)} if skjulte else {})}
 
@@ -1105,7 +1135,7 @@ def main(argv: "list[str] | None" = None, psql=None) -> int:
             if psql is None:
                 psql = ric.lokal_kopi_kald()[0] if a.lokal_kopi else ric.standard_psql
             tidligere = tidligere_svar(_laes_runder(a.tidligere_ark, a.tidligere_ark_sha256, a.tidligere_svar))
-            rapport = skriv_ark(a.ud, {**laes_kilder(a.kaede, a.godkendelse_input, psql, a.udelukkede, a.erklaeringer), "tidligere": tidligere})
+            rapport = skriv_ark(a.ud, {**laes_kilder(a.kaede, a.godkendelse_input, psql, a.lokal_kopi, udelukkede=a.udelukkede, erklaeringer=a.erklaeringer), "tidligere": tidligere})
         else:
             _krav(a.aktuelt, "ARK_AKTUELT_MANGLER", "angiv --aktuelt: arket for den base, pakken skal bruges i (samme mappe som --ark, hvis det er den samme)")
             runder, aktuelt = _laes_runder(a.ark, a.ark_sha256, a.svar), _laes_ark(a.aktuelt)

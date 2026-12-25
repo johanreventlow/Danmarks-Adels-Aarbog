@@ -1033,6 +1033,31 @@ test_that("CLI: en ændret manifestfil med nyt ydre filhash stoppes af den indre
   expect_false(any(grepl("connection|findes-ikke|REIMPORT_MANIFEST_HASH_INVALID", ud)), info = paste(ud, collapse = "\n"))
 })
 
+test_that("CLI: tidsgrænsen til vejen tilbage er 1-30 hele minutter; alt andet afvises før forbindelse", {
+  sti <- fixture_sti("import-manifest-python.json")
+  koer <- function(graense) suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+    c("--no-environ", shQuote(file.path(root, ".claude/skills/daa-extract/scripts/apply_reimport.R")),
+      "--manifest", shQuote(sti), "--manifest-sha256", digest::digest(file = sti, algo = "sha256"), "--preview-sha256", sha("e"), "--dry-run",
+      "--tidsgraense-min", shQuote(graense)),
+    stdout = TRUE, stderr = TRUE, env = c("PGHOST=/findes-ikke", "PGDATABASE=findes_ikke", "PGCONNECT_TIMEOUT=1")))
+  for (g in c("0", "31", "15min", "5'; SELECT 1 --")) expect_true(any(grepl("REIMPORT_CLI_INVALID", koer(g), fixed = TRUE)), info = g)
+  expect_false(any(grepl("REIMPORT_CLI_INVALID", koer("15"), fixed = TRUE)))
+})
+
+test_that("CLI: --proev-forbindelse kræver målet og kan aldrig kombineres med et manifest eller en skrivning", {
+  koer <- function(...) suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+    c("--no-environ", shQuote(file.path(root, ".claude/skills/daa-extract/scripts/apply_reimport.R")), "--proev-forbindelse", ...),
+    stdout = TRUE, stderr = TRUE, env = c("PGHOST=/findes-ikke", "PGDATABASE=findes_ikke", "PGCONNECT_TIMEOUT=1")))
+  maal <- c("--forventet-maal", shQuote('{"base":"x","base_oid":"1","system_identifier":"2"}'))
+  afvist <- function(ud) any(grepl("REIMPORT_CLI_INVALID", ud, fixed = TRUE))
+  expect_true(afvist(koer()))
+  for (flag in list("--apply", "--dry-run", c("--authorization", "x"), c("--manifest", "x"))) expect_true(afvist(koer(maal, flag)), info = flag[[1L]])
+  ud <- koer(maal)
+  expect_false(afvist(ud))
+  expect_false(any(grepl("forbindelse_ok", ud, fixed = TRUE)))   # serveren findes ikke
+  expect_true(attr(ud, "status") != 0L)
+})
+
 # DBI-mock med svar pr. sætning, så den rigtige new_reimport_dbi_gateway kan køre hele importstien.
 import_dbi_gateway <- function(manifest, log, profiler = "11111111-1111-4111-8111-111111111111") {
   claim <- ""

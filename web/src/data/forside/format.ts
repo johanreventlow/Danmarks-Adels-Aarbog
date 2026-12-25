@@ -4,7 +4,7 @@ import type { BioRaekker } from '../feedAux';
 import type { HaendelseRowsResult } from '../haendelser';
 import type { LivsdatoRows, StoryRowsResult, SubjektRow } from './kilder';
 
-export const FORSIDE_DATA_VERSION = 2; // 2: billed-delen (spor 2)
+export const FORSIDE_DATA_VERSION = 3; // 2: billed-delen (spor 2). 3: kun det, bladene kan vise (slank.ts)
 
 // En del af filen: `data: null` = delen kunne slet ikke hentes; `komplet: false` med data = noget mangler (fx en bid
 // biografier). Et ufuldstændigt resultat er aldrig bevis for fravær.

@@ -17,6 +17,7 @@ import type { Change } from '../../../../data/redaktionWrite';
 import { useMediaAndThumbUris } from '../../../../lib/media';
 import { buildVariants, pickImage } from '../../../../lib/mediaUpload';
 import { supabase } from '../../../../lib/supabase';
+import { genindlaesRedaktion } from '../../../../store/genindlaesRedaktion';
 import { useStore } from '../../../../store/useStore';
 import { Border, Colors, Radius } from '../../../../theme/tokens';
 
@@ -89,7 +90,6 @@ export default function MedieDetalje() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const rolle = useStore((s) => s.rolle);
-  const loadRedaktionModel = useStore((s) => s.loadRedaktionModel);
   const [media, setMedia] = useState<MediaBibliotekPost | null>(null);
   const [anvendelse, setAnvendelse] = useState<MediaAnvendelse | undefined>();
   const [anvendelseFejl, setAnvendelseFejl] = useState('');
@@ -194,12 +194,12 @@ export default function MedieDetalje() {
           return supabase.storage.from(bucket).remove(stier);
         });
         setPending(null);
-        loadRedaktionModel(true).catch(() => {});
+        void genindlaesRedaktion();
         if (warning) Alert.alert('Storage-advarsel', warning);
         router.back();
         return;
       }
-      setPending(null); hent(); loadRedaktionModel(true).catch(() => {});
+      setPending(null); hent(); void genindlaesRedaktion();
     }} />
   </View>;
 }

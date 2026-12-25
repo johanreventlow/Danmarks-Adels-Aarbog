@@ -578,7 +578,7 @@ function BilledKnap({ m, onClick }: { m: MediaItem; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} aria-label={`Vis ${m.titel || m.slags || 'billedet'} større`}
       style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in', display: 'block' }}>
-      <SignedImg src={m.thumbUrl ?? m.url} alt={m.altTekst || m.titel || m.slags || 'billede'}
+      <SignedImg loading="lazy" src={m.thumbUrl ?? m.url} alt={m.altTekst || m.titel || m.slags || 'billede'}
         style={{ display: 'block', width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: radius.field, border: `1px solid ${T.line}` }} />
     </button>
   );

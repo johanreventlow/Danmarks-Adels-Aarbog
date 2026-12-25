@@ -22,6 +22,13 @@ describe('FeedMediaStrip — alt-tekst', () => {
   });
 });
 
+it('billedet hentes først, når læseren nærmer sig, og holder sin højde imens (#622)', () => {
+  render(<FeedMediaStrip media={[item({})]} />);
+  const billede = screen.getByRole<HTMLImageElement>('img');
+  expect(billede.getAttribute('loading')).toBe('lazy');
+  expect(billede.style.height).toBe('240px');
+});
+
 describe('FeedMediaStrip — årbogsfoto', () => {
   it('lægger årbogstonen på alle billedtyper i striben, også våben og ukendt type', () => {
     render(<FeedMediaStrip media={[

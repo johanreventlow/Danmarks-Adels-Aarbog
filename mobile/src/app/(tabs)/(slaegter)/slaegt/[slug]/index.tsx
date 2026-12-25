@@ -57,7 +57,7 @@ export default function SlaegtensSide() {
     const billede = vaaben?.[slags];
     return billede ? (
       <SignedImage
-        uri={slags === 'farve' ? billede.uri : billede.thumbUri}
+        uri={billede.thumbUri || billede.uri}
         style={{ width: size, height: size }}
         contentFit="contain"
         accessible={slags === 'farve'}

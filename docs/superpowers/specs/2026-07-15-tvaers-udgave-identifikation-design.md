@@ -1,5 +1,8 @@
 # Tværudgave-personidentifikation ("Sammenlign udgaver") — Design
 
+> **Delvist afløst 2026-12-24** af [konceptet for præsenslister](2026-12-24-praesenslister-koncept-design.md) (#883, foreslået). Koblingen via `samme_som`
+> er erstattet af kobling i evidenskæden. Resten er idégrundlag.
+
 **Dato:** 2026-07-15
 **Status:** Udkast — afventer PDF af anden DAA-udgave + brugergodkendelse før implementering
 **Relateret:** `docs/flere-daa-udgaver-roadmap.md` (Problem 3 — dette spec; foundational for Problem 1 og 2, som

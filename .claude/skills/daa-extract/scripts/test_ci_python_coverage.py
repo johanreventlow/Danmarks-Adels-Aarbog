@@ -175,3 +175,11 @@ def test_kort_wikidata_tests_er_med():
     assert "tools/kort-wikidata" in paths
     filer = {str(f.relative_to(REPO)) for f in _test_files()}
     assert "tools/kort-wikidata/test_match.py" in filer
+
+
+def test_sikkerhedskopi_tests_er_med():
+    """Sikkerhedskopien: reglerne for sletning og kontrol (tools/sikkerhedskopi) køres af python-jobbet."""
+    paths, _, _ = _ci_command()
+    assert "tools/sikkerhedskopi" in paths
+    filer = {str(f.relative_to(REPO)) for f in _test_files()}
+    assert {"tools/sikkerhedskopi/test_regler.py", "tools/sikkerhedskopi/test_dumplaeser.py"} <= filer

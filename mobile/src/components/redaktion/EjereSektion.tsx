@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 import { EJERFORHOLD_ROLLER } from '@daa/core';
 import { Body, BtnLabel, Mono } from '../Typography';
 import { Colors } from '../../theme/tokens';
+import { genindlaesRedaktion } from '../../store/genindlaesRedaktion';
 import { useStore } from '../../store/useStore';
 import { fetchGodsEjerforhold, type GodsEjerforhold } from '../../data/redaktionRead';
 import { type Change } from '../../data/redaktionWrite';
@@ -13,7 +14,6 @@ import { TilfoejEjerSheet } from './TilfoejEjerSheet';
 export function EjereSektion({ godsId, forvalgtPersonId }: { godsId: string; forvalgtPersonId?: string }) {
   const slags = useStore((s) => s.redaktionAux?.godsListe?.find((g) => g.id === godsId)?.slags);
   const model = useStore((s) => s.redaktionModel);
-  const loadRedaktionModel = useStore((s) => s.loadRedaktionModel);
   const navnFor = (id: string) => model?.byId?.[id]?.name ?? `#${id}`;
   // Som web: navn (år) #id · privat. Ukendt person: kun #id. (levende sættes kun på web, så »nulevende« udelades her.)
   const personTekst = (id: string) => {
@@ -73,7 +73,7 @@ export function EjereSektion({ godsId, forvalgtPersonId }: { godsId: string; for
       setPending(null);
       setAaben(false);
       setTilfoejet(true);
-      loadRedaktionModel(true).catch(() => {});
+      void genindlaesRedaktion();
       void hent();
     }} />
   </>;

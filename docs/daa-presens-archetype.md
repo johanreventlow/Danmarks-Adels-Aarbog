@@ -5,6 +5,9 @@
 > datamodellen. Anderledes end stamtavlen (se `daa-extraction-archetype.md`):
 > relations-træ per gren-hoved, ingen global løbenr, OCR-støjet kilde.
 
+> **Fra 2026-12-24 (#883)** læses listerne efter »Gældende vej« i `.claude/skills/daa-presens/SKILL.md`. Beskrivelsen af formatet
+> nedenfor gælder stadig; JSON-kontrakten hører til den ældre pipeline.
+
 ## 1. Formatets struktur
 
 ```

@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { hentMedTidlige } from "./data/tidligeKald";
 
 // Læses fra .env.local (Vite eksponerer kun VITE_-prefiksede vars til klienten).
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -12,4 +13,4 @@ if (!url || !anonKey) {
 }
 
 // Kun den offentlige anon-nøgle. RLS styrer hvad denne rolle må læse.
-export const supabase = createClient(url, anonKey);
+export const supabase = createClient(url, anonKey, { global: { fetch: hentMedTidlige } });

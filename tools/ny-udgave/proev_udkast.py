@@ -184,10 +184,14 @@ def tillaeg(b: Base, tilstand: str, mappe: Path) -> list[str]:
         r = b.koer("npm", "ci", "-w", "@daa/identity-candidates", "--ignore-scripts", cwd=mappe)
         if r.returncode:
             return [f"{tilstand} tillæg: npm ci"]
-    r = b.koer(sys.executable, "tests/sql/test-import-tillaeg.py", tilstand, f"t_{tilstand}", cwd=mappe)
-    if r.returncode:
-        print(f"RØD  {tilstand} tillæg\n     " + (r.stdout[-1500:] + r.stderr[-2500:]).replace("\n", "\n     "), flush=True)
-    return [f"{tilstand} tillæg"] if r.returncode else []
+    roede = []
+    # Den ældre bogs kæde findes kun med udkastet.
+    for navn, fil in (("tillæg", "test-import-tillaeg.py"), *([("ældre bog", "test-ny-udgave-kaede.py")] if tilstand == "efter" else [])):
+        r = b.koer(sys.executable, f"tests/sql/{fil}", tilstand, f"{'t' if navn == 'tillæg' else 'k'}_{tilstand}", cwd=mappe)
+        if r.returncode:
+            print(f"RØD  {tilstand} {navn}\n     " + (r.stdout[-1500:] + r.stderr[-2500:]).replace("\n", "\n     "), flush=True)
+            roede.append(f"{tilstand} {navn}")
+    return roede
 
 
 def grupper() -> list[str]:

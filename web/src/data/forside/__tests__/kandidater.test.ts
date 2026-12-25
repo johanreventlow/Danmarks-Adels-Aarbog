@@ -54,7 +54,7 @@ describe('hentForsideKandidater', () => {
       person: { data: [p(12, '1700', '1760'), { ...BARN, id: '3' }, p(7, null, null)], error: null },
       relation: { data: [{ subjekt_id: 7, objekt_id: 12 }], error: null },
     });
-    expect(await hentForsideKandidater(sb as never, 2027)).toEqual({ personIder: [3, 7, 12], kandidater: [7, 12] });
+    expect(await hentForsideKandidater(sb as never, 2027)).toEqual({ personIder: [3, 7, 12], kandidater: [7, 12], gruppe: expect.any(Function) });
   });
 
   it('fejler samme_som-relationerne, hentes der for alle', async () => {
@@ -63,7 +63,7 @@ describe('hentForsideKandidater', () => {
       person: { data: [VOKSEN, BARN], error: null },
       relation: { data: null, error: { message: 'timeout' } },
     });
-    expect(await hentForsideKandidater(sb as never, 2027)).toEqual({ personIder: [1, 2], kandidater: [1, 2] });
+    expect(await hentForsideKandidater(sb as never, 2027)).toEqual({ personIder: [1, 2], kandidater: [1, 2], gruppe: null });
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });

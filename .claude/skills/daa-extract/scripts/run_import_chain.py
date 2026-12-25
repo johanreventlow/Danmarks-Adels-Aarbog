@@ -351,13 +351,20 @@ def _profil_for_trin(basis: Path, step: dict) -> dict:
     return kp
 
 
-def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict) -> dict:
+def _tjek_svarkilde(pakke: dict, lokal_kopi: bool) -> None:
+    """L1a's pakke og krydstjekkets afgørelsesfil laves ikke af kort_ark.py og må mangle feltet; står det der, gælder det (tjek_svarpakke)."""
+    if SVARKILDE in pakke:
+        tjek_svarpakke(pakke, lokal_kopi)
+
+
+def _pakke_for_kaeden(basis: Path, kaede: dict, profiler: dict, lokal_kopi: bool = False) -> dict:
     """Kæden skal have præcis et trin pr. profil i pakken, med samme sha (fund 7)."""
     pkg = _laes_json(basis / kaede["pakke"], "KAEDE_PAKKE_ULAESELIG")
     try:
         validate_package(pkg)
     except PakkeFejl as fejl:
         raise KaedeFejl("KAEDE_PAKKE_ULAESELIG", str(fejl)) from None
+    _tjek_svarkilde(pkg, lokal_kopi)
     i_pakken = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
     i_kaeden = {kp["profile_id"]: kp["profile_sha256"] for kp in profiler.values()}
     for pid, sha in sorted(i_kaeden.items()):
@@ -743,7 +750,7 @@ def _tjek_eksport(eksport: Any, kaede: dict, elementer: list, flok: bool = False
         krav(any(r["predicate"] == "person.name" for r in eksport["s3_navne"]), "ingen person.name-rækker (tom eksport)")
 
 
-def _laes_afgoerelser(sti, sha, pakke: dict, flok: bool = False) -> dict:
+def _laes_afgoerelser(sti, sha, pakke: dict, flok: bool = False, lokal_kopi: bool = False) -> dict:
     """Krydstjekkets afgørelsesfil: en afgørelsespakke med kun hold_tilbage/par_forkert på record_placement (og med flokformen erklærede par)."""
     if sti is None:
         _krav(sha is None, AFGOERELSER_UGYLDIG, "sha uden fil")
@@ -755,6 +762,7 @@ def _laes_afgoerelser(sti, sha, pakke: dict, flok: bool = False) -> dict:
         validate_package(afg)
     except PakkeFejl as fejl:
         raise KaedeFejl(AFGOERELSER_UGYLDIG, str(fejl)) from None
+    _tjek_svarkilde(afg, lokal_kopi)
     registreret = {p["profile_id"]: p["profile_sha256"] for p in pakke["profiles"]}
     _krav(all(registreret.get(p["profile_id"]) == p["profile_sha256"] for p in afg["profiles"]),
           AFGOERELSER_UGYLDIG, "profil uden for kædens pakke")
@@ -847,7 +855,7 @@ def _frisk_eksport(psql: PsqlKalder, kaede: dict, flok: bool = False) -> "tuple[
 
 
 def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstrin: dict, psql: PsqlKalder,
-               afgoerelser_sti, afgoerelser_sha) -> dict:
+               afgoerelser_sti, afgoerelser_sha, lokal_kopi: bool = False) -> dict:
     """Porten mellem S3 og S4 (7b L1b): placeringerne er de verificerede S4-operationers grundlag (``placeringstrin``:
     {trinnavn: (filsha, manifest)}), holdt op mod kædens hash-bundne preview; klausuler og S3-navne fra en eksport, der
     køres mod databasen lige nu (efter S3), menneskets valg fra den godkendte afgørelsesfil. Resultatet er
@@ -861,7 +869,7 @@ def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstri
     flok = _flokform(basis, kaede)
     eksport, eksport_sha = _frisk_eksport(psql, kaede, flok)
     _tjek_eksport(eksport, kaede, elementer, flok)
-    data, afg = _krydstjek_data(eksport, _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke, flok))
+    data, afg = _krydstjek_data(eksport, _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke, flok, lokal_kopi))
     placeringer, oevrige = _placeringer_i_s4(placeringstrin, elementer)
     resultat = krydstjek_port(data, placeringer, afg, oevrige)
     allerede = sorted(set(resultat["hold_tilbage"]) & set(eksport["placerede"]))
@@ -979,7 +987,7 @@ def _forbered_placeringstrin(basis, kaede, placeringstrin, holdt, profiler, pakk
 
 def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql,
                stop_foer_s4: bool = False, s3_manifester=(), s3_pakke_sha=None, fase1_sha=None, fase2_sha=None,
-               krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None, s3_sha_valgfri: bool = False) -> dict:
+               krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None, s3_sha_valgfri: bool = False, lokal_kopi: bool = False) -> dict:
     """Kør kæden. Returnerer {"status": "faerdig"|"klar_til_s3"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation"
     |"venter_paa_krydstjek", "trin": [...], "stoppet_ved"?, "fejl"?, "krydstjek"?}. En KaedeFejl betyder, at intet er
     kørt. Med S3-kontrol (--apply til og med S4) kræves krydstjekket mellem S3 og S4; ``venter_paa_krydstjek`` stopper
@@ -991,7 +999,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
     _brug_fejlmappe(basis)
     kaede, filer = _godkendt_kaede(sti, fase1_sha, fase2_sha)
     profiler = {s["navn"]: _profil_for_trin(basis, s) for s in kaede["steps"]}
-    pakke = _pakke_for_kaeden(basis, kaede, profiler)
+    pakke = _pakke_for_kaeden(basis, kaede, profiler, lokal_kopi)
     pakke_sha = package_sha256(pakke)
     s3_profiler = _registrerede_s3_profiler(basis, pakke, filer)
     krav_s3 = modus == "apply" and bool(s3_profiler) and not stop_foer_s4
@@ -1038,7 +1046,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
                     placeringstrin[ps["navn"]] = _tjek_manifest_bytes(
                         rå, kaede, ps, profiler[ps["navn"]], pakke_sha, filer[ps["manifest"]], pakke)
                 krydstjek = _krydstjek(basis, filer, kaede, pakke, placeringstrin, psql,
-                                       krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
+                                       krydstjek_afgoerelser, krydstjek_afgoerelser_sha, lokal_kopi)
                 if krydstjek["afviger"]:
                     return stop("venter_paa_krydstjek", s)
                 # Et »hold_tilbage« uden en aktuel afvigelse ville lade S4 placere posten alligevel.
@@ -1259,6 +1267,7 @@ NAVNEPAR_KONTROL = "navnepar_kontrol.sql"   #: læse-kun: navneparrenes record_k
 ANVENDT_SQL = "rygrad_anvendt.sql"   #: læse-kun: er et frosset manifest allerede skrevet
 PROEVET_VED_FRYSNING = "ved_frysningen"   #: rapportens `proeve`, når det frosne, autoriserede manifest ikke prøves igen
 MAALPERSON_KONTROL = "maalperson_kontrol.sql"   #: læse-kun: kort_samme-personer, som ikke er registreret som afdøde
+BOERNEKLAUSUL_KONTROL = "boerneklausul_kontrol.sql"   #: læse-kun: de børneklausuler, S8 ikke kan finde i klausulobservationerne
 NAVNEPAR_TEKSTER = "navnepar_tekster.sql"   #: læse-kun: bogens tekst til de to poster på navnepar-kortet
 NAVNEPAR_KORT_FIL = "navnepar-kort.json"   #: de åbne navnepar-kort med bogens tekst, i prøvemappen (0600)
 NAVNEPAR_MAKS = 100_000   #: bytes: navneparrene gives udvælgeren som ét `psql -v` (en enkelt argv-streng har et loft på 128 KiB)
@@ -1487,6 +1496,28 @@ def familie_fejl(led: list) -> dict:
             "to_foraeldre": [[b, *f] for b, f in sorted(skrives.items()) if len(f) > 1]}
 
 
+def _klausuler_pr_foraelder(raekker: list, poster: set) -> dict:
+    """{forælder: {barn: klausulerne}} for alle hovedgodkendelsens forældrepar med klausuler."""
+    ud: dict = {}
+    for r in sorted((r for r in raekker if r["art"] == "foraeldre_par" and r["vaerdi"]["klausuler"]), key=lambda r: r["noegle"]):
+        if delt := _opdel_par(r["noegle"], poster):
+            ud.setdefault(delt[1], {})[delt[0]] = r["vaerdi"]["klausuler"]
+    return ud
+
+
+def _s8_klausul(boern: dict) -> dict:
+    """Familiens ene klausul, som S8 får den: det første barns blandt alle parrene (udvaelg_familie.sql), uden ref."""
+    return {f: v for f, v in boern[min(boern)][0].items() if f != "ref"}
+
+
+def boerneklausuler(raekker: list, doedsgrundlag: list) -> list:
+    """[{record_key, persona_key, occurrence_key, char_from, char_to}]: den klausul, S8 sender for hver forælder, den skriver børn hos."""
+    persona = {d["noegle"]["record_key"]: d["grundlag"]["persona_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
+    klausul = _klausuler_pr_foraelder(raekker, set(persona))
+    skrives = {x["foraelder"] for x in familie_led(raekker, doedsgrundlag) if x["egen_post"] and x["foraelder"] not in x["findes"]}
+    return [{"record_key": f, "persona_key": persona[f], **_s8_klausul(klausul[f])} for f in sorted(skrives)]
+
+
 def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     """Hvad S8 gør med hovedgodkendelsens forældrepar, regnet af rækkerne alene, før godkendelsen låses: {opgaver, uens_klausuler}.
 
@@ -1497,11 +1528,8 @@ def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     `flere_klausuler`; klausulen er det første barns blandt alle parrene, som i udvaelg_familie.sql)."""
     poster = {d["noegle"]["record_key"] for d in doedsgrundlag if "record_key" in d["noegle"]}
     skrives: dict = {}
-    klausul: dict = {}
+    klausul = _klausuler_pr_foraelder(raekker, poster)
     mangler: dict = {}
-    for r in sorted((r for r in raekker if r["art"] == "foraeldre_par" and r["vaerdi"]["klausuler"]), key=lambda r: r["noegle"]):
-        if delt := _opdel_par(r["noegle"], poster):
-            klausul.setdefault(delt[1], []).append((delt[0], r["vaerdi"]["klausuler"]))
     for x in familie_led(raekker, doedsgrundlag):
         if x["egen_post"] and x["foraelder"] not in x["findes"]:
             skrives.setdefault(x["foraelder"], {})[x["barn"]] = x["personer"]
@@ -1510,9 +1538,9 @@ def familie_udfald(raekker: list, doedsgrundlag: list) -> dict:
     faerdige = {led for b in skrives.values() for led in b.values()}
     uens = []
     for foraelder, boern in skrives.items():
-        alle = dict(klausul[foraelder])
+        alle = klausul[foraelder]
         uden_ref = lambda k: {f: v for f, v in k.items() if f != "ref"}  # noqa: E731
-        faelles = uden_ref(alle[min(alle)][0])
+        faelles = _s8_klausul(alle)
         refs = [next((_kanonisk(k["ref"]) for k in alle[b] if uden_ref(k) == faelles), None) for b in boern]
         if None in refs or len(set(refs)) != 1:
             uens.append(foraelder)
@@ -1649,7 +1677,7 @@ class _Rygrad:
         """Et kort er lukket af en afgørelse i pakken (art kort, samme nøgle og input_sha256 og et gyldigt valg for kortets art);
         en forældet eller en med ugyldigt valg lukker det ikke."""
         def gyldigt(art: str, valg: Any) -> bool:
-            return isinstance(valg, str) and (valg in KORT_VALG[art] or (art == "disposition" and bool(bim.SLUG_RE.fullmatch(valg)))
+            return isinstance(valg, str) and (valg in KORT_VALG[art] and (valg != bim.KAN_LEVE or valg in bim.doedsvalg(self.kp.get("valg") or {})) or (art == "disposition" and bool(bim.SLUG_RE.fullmatch(valg)))
                                            or (art == "identitet" and kg.valg_gyldigt(valg)))
         aabne = [k for k in kort if not any(a["art"] == kg.KORT_ART and a["noegle"] == k["noegle"]
                                             and a["input_sha256"] == k["input_sha256"] and gyldigt(k["art"], a.get("valg"))
@@ -2012,6 +2040,7 @@ class _Rygrad:
             raise fil_fejl
         self.tjek_maalpersoner(dispositioner)
         self.tjek_familier(dispositioner, data["doedsgrundlag"])
+        self.tjek_boerneklausuler(dispositioner, data["doedsgrundlag"])
         self.tjek_poster_findes(data, dispositioner)
         self.tjek_huller(data, dispositioner)
         self.navnepar_svar = self.tjek_navnepar(inp["navnepar"], dispositioner)
@@ -2035,6 +2064,21 @@ class _Rygrad:
         self.familie_opgaver, self.hoveddata = ud["opgaver"], doedsgrundlag
         _krav(not ud["uens_klausuler"], "KAEDE_FAMILIE_UENS_KLAUSULER", f"børnene hos {', '.join(ud['uens_klausuler'][:3])} står i forskellige steder i bogens tekst, og S8 "
               "kan kun skrive børn fra ét sted; afgør parret som par_forkert i krydstjekket, eller tag barnet ud med opret_ikke")
+
+    def tjek_boerneklausuler(self, raekker: list, doedsgrundlag: list) -> None:
+        """S8 finder børneklausulens observation med private.boerneklausul_observation og standser, når der ikke er præcis én med samme tekst på stedet.
+        Det samme opslag laves her, før godkendelsen låses. Fejlen nævner kun forældreposten og et ord for grunden."""
+        klausuler = boerneklausuler(raekker, doedsgrundlag)
+        if not klausuler:
+            return
+        res = _psql_json(self.psql, HER / BOERNEKLAUSUL_KONTROL, self.vars(klausuler=json.dumps(klausuler, ensure_ascii=False, separators=(",", ":"))),
+                         "KAEDE_UDVAELG_FEJL", "børneklausul-kontrol")
+        _krav(isinstance(res, dict) and set(res) == {"fejl"} and isinstance(res["fejl"], list)
+              and all(isinstance(x, dict) and set(x) == {"record_key", "grund"} and all(isinstance(v, str) for v in x.values()) for x in res["fejl"]),
+              "KAEDE_UDVAELG_FEJL", "børneklausul-kontrol: uddata har forkert form")
+        fejl = [f"{x['record_key']} ({x['grund']})" for x in res["fejl"]]
+        _krav(not fejl, "KAEDE_FAMILIE_KLAUSUL", f"databasen har ikke præcis én klausul med børnenes tekst for {len(fejl)} forældre, fx {', '.join(fejl[:3])}; S8 ville standse på "
+              "det. Ret kildens klausuler, eller tag børnene ud med opret_ikke")
 
     def _navnepar_shaer(self, navnepar: list) -> "tuple[dict, dict]":
         """({(barn, forælder): kortets sha}, {record_key: bogens tekst}). Teksten indgår i sha'en, så en rettet tekst forælder svaret."""
@@ -2342,9 +2386,8 @@ class _Rygrad:
         self.tjek_tillaeg_svar(grundlag, frosne)   # et svar uden række (en ukendt ægtefælle, et `familie`) er ikke set af sammenligningen
 
     def _tillaeg_filer(self) -> str:
-        nr = next(i for i, t in enumerate(RYGRAD_TRIN) if t.get("tillaeg"))
         rel = self.frossen.relative_to(self.basis)
-        return f"{rel}/{nr:02d}-tillaeg.json og {rel}/{TILLAEG_GRUNDLAG}"
+        return f"{rel}/{self._tillaeg_fil()} og {rel}/{TILLAEG_GRUNDLAG}"
 
     def tjek_tillaeg_grundlag(self, trin: dict) -> None:
         """Et frosset tillæg, der ikke er anvendt: databasen skal stadig give det grundlag, rækkerne og dødskortene er afgjort af (ægtefællerne,
@@ -2433,6 +2476,10 @@ class _Rygrad:
     @staticmethod
     def _godkendelse_fil() -> str:
         return f"{next(i for i, t in enumerate(RYGRAD_TRIN) if t['navn'] == 'godkendelse'):02d}-godkendelse.json"
+
+    @staticmethod
+    def _tillaeg_fil() -> str:
+        return f"{next(i for i, t in enumerate(RYGRAD_TRIN) if t.get('tillaeg')):02d}-tillaeg.json"
 
     def tjek_godkendelse_grundlag(self, trin: dict) -> None:
         """Codex' slutreview af #786, fund 3: før en frossen, ikke anvendt hovedgodkendelse skrives, skal databasen stadig give det grundlag,
@@ -2776,7 +2823,7 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
                               s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256,
                               krydstjek_afgoerelser=args.krydstjek_afgoerelser,
-                              krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256, s3_sha_valgfri=args.rygrad)
+                              krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256, s3_sha_valgfri=args.rygrad, lokal_kopi=args.lokal_kopi)
         if args.rygrad and resultat["status"] == "faerdig":
             # STUB: at L1a er færdig (S4 kørt) sikres kun her; koer_rygrad kender ikke L1a-status (delplan §8, KAEDE_RYGRAD_FOER_S4).
             l1a = {k: resultat[k] for k in ("trin", "s3_batch_ids", "krydstjek") if k in resultat}

@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { synligeLinjer } from '@daa/core';
+import { CenterMsg } from '../../../components/CenterMsg';
 import { TopBar } from '../../../components/TopBar';
 import { Body, Serif } from '../../../components/Typography';
 import { useStore } from '../../../store/useStore';
@@ -10,15 +11,16 @@ export default function Entiteter() {
   const router = useRouter();
   const rolle = useStore((s) => s.rolle);
   const status = useStore((s) => s.redaktionStatus);
+  const loadRedaktionModel = useStore((s) => s.loadRedaktionModel);
   const model = useStore((s) => s.redaktionModel);
   const aux = useStore((s) => s.redaktionAux);
 
   if (rolle !== 'redaktion')
-    return <View style={s.wrap}><TopBar title="Entiteter" showBack={false} /><Body color={Colors.inkMuted} style={{ padding: 24 }}>Kræver redaktør-rolle.</Body></View>;
+    return <CenterMsg title="Entiteter" showBack={false}>Kræver redaktør-rolle.</CenterMsg>;
   if (status === 'error')
-    return <View style={s.wrap}><TopBar title="Entiteter" showBack={false} /><Body color={Colors.inkMuted} style={{ padding: 24 }}>Kunne ikke hente redaktion-data.</Body></View>;
+    return <CenterMsg title="Entiteter" showBack={false} onProevIgen={() => { void loadRedaktionModel(); }}>Kunne ikke hente redaktion-data.</CenterMsg>;
   if (status !== 'ready')
-    return <View style={s.wrap}><TopBar title="Entiteter" showBack={false} /><Body color={Colors.inkMuted} style={{ padding: 24 }}>Henter…</Body></View>;
+    return <CenterMsg title="Entiteter" showBack={false}>Henter…</CenterMsg>;
 
   const celler = [
     { n: model?.persons.length ?? 0, label: 'Personer', rute: '/redaktion/entitet/person' },

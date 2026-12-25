@@ -85,8 +85,9 @@ Verificér altid: antal poster ≈ forventet, og at `nr` er sammenhængende per 
 ### ③ Struktureret fakta-udtræk (LLM — det eneste model-trin)
 
 > **GDPR-forbehold (review 37, E8; CLAUDE.md invariant 8).** En model må kun få poster,
-> der ikke rummer levende personer. `work/` (2018-20) og `work_presens/` rummer levende
-> og må **aldrig** sendes til en model — heller ikke via subagents. Trin ③ og ④b over
+> der ikke rummer levende personer (de trykte sider, `ocr_forbered.py` har frigivet til Claude, er undtaget, og
+> kun for Claude). `work_presens/` rummer levende og må **aldrig** sendes til en model — heller ikke via subagents;
+> `work/` (2018-20) er udtræk af en trykt udgave og må læses (`CLAUDE.md`, 2026-11-21). Trin ③ og ④b over
 > `work/posts.json` er historik: 2018-20 blev udtrukket, før reglen blev skrevet.
 > En ny modelkørsel på en udgave med levende personer går kun gennem evidens-runneren,
 > hvor `check_eligibility` mod udgavens ledger udelukker poster om levende

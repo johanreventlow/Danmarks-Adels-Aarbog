@@ -148,7 +148,7 @@ def persona_manifest(lines: list[Line], rows: dict, *, sheet_sha256: str, profil
             continue
         c = r["clauses"][0]
         elements["relation-persona:" + r["interpretation_key"]] = {
-            "birth_raw": None, "clause_observation_id": c["observation_id"], "clause_set_seq": c["clause_set_seq"],
+            "birth_raw": p.get("birth_raw"), "clause_observation_id": c["observation_id"], "clause_set_seq": c["clause_set_seq"],
             "clause_set_sha256": c["clause_set_sha256"], "death_raw": None,
             "interpretation_key": r["interpretation_key"], "interpretation_version": r["interpretation_version"],
             "marriage_ordinal": r["marriage_ordinal"], "name_basis": p["name_basis"], "name_from": p["name_from"],

@@ -728,6 +728,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   | `FAMILY_CREATE_BARN_KONFLIKT`, `_AFVIGER`: barn og forælder er blevet én person | H, T | `KAEDE_FAMILIE_SAMME_PERSON`; ark `barn_er_foraelder`, `barn_som_aegtefaelle` **(nyt)** | `test_familiens_umulige_svar`, `test_aegtefaelle_som_er_hovedpersonens_barn_*`; ark |
   | `FAMILY_CREATE_BARN_KONFLIKT`: barnet i to familier | H | `KAEDE_FAMILIE_TO_FORAELDRE`; ark `barn_to_gange` **(nyt)** | `test_barn_med_to_foraeldre_stopper_foer_godkendelsen_fryses`; ark |
   | `FAMILY_CREATE_BARN_KLAUSUL`, `_PAR_MANGLER`, `INTERPRETATION_ACCEPT_FAMILIE*` (tekstdel) | H | `KAEDE_FAMILIE_UENS_KLAUSULER`; navneparrene besvares før låsen | `test_uens_boerneklausuler_*`, `test_navnepar_stilles_som_kort_foer_hovedgodkendelsen_fryses` |
+  | `FAMILY_CREATE_KLAUSUL_UKENDT`, `_FLERTYDIG`, `_TEKST`, `_FREMMED`: databasen har ingen, flere eller en anden klausul, hvor børnene står | H | `KAEDE_FAMILIE_KLAUSUL` med forældreposten og grunden **(nyt)**: `boerneklausul_kontrol.sql` slår op som S8, for hver familie, S8 skriver | `test_en_boerneklausul_s8_ikke_kan_bruge_*`; udvælg |
   | `IMPORT_PERSON_FREMMED` (S7, S8: posten er bundet til en person, der findes i forvejen) | H, T | leddet udelades og vises som opgave før låsen | DB `findes_i_forvejen`, `aegtefaellen_findes_i_forvejen` |
   | `FAMILY_MARRIAGE_PROMOTION_UGYLDIG`, `_IKKE_AEGTEFAELLE`, `_AFVIGER`: samme par to gange, eller gift med sig selv | T | kortet »samme par« (`_dobbeltpar_kort`); ark `samme_par`, `gift_med_sig_selv` | gm `test_samme_par_*`; ark; DB `fuld` |
   | `FAMILY_CREATE_VIELSE_UDEN_FAMILIE`, `FAMILY_MARRIAGE_VIELSE_UDEN_FAMILIE` | H, T | udvælgeren tager kun vielser med rækken `familie` | DB `fuld`, `svar` |
@@ -794,7 +795,7 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    | Parkerede vielser pr. årsag | linjen `RELATION_EXTRACT_OK … parkeret={…}`, kun importens egne poster (træk `udeladt_fremmede` fra) |
    | Udeladte | `udeladt` ved `s5` (uden placering eller dødsgrundlag) og `tillaeg` (ægtefæller uden for tillægget) |
    | Vielser overladt til tillægget | `vielser_til_tillaeg` ved `godkendelse` |
-   | Hårde stop, de fem i »Før Task 21« punkt 2 | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`; `co_principal` først ved `s8-medlemskab`. Fejlen nævner kun det første element: tæl som nedenfor |
+   | Hårde stop, de to i »Før Task 21« punkt 2 og byggernes øvrige | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`; `co_principal` først ved `s8-medlemskab`. Fejlen nævner kun det første element: tæl som nedenfor |
    | Dækningshuller, der er tilbage | `daekning`; hvert er en disposition, hovedgodkendelsen mangler |
    | VII-3: står de to alternativer som to vielser eller som `dublet`? | målt: to vielser. `delte_klausuler` i tillæggets rapport og `deler_klausul_med` på kortene |
    | Tid pr. trin | loggen; `daekning` især |
@@ -822,7 +823,7 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    forældet (`ARK_GODKENDELSE_FORAELDET`). Uden godkendelse afvises filen (`ARK_FORSLAG_IKKE_GODKENDT`), undtagen med `--proeve-uden-godkendelse`. Så er **hele** pakken en prøve, også når
    andre svarfiler er projektejerens egne: det står i pakkens felt `svarkilde` {proeve, svarfiler, segl_sha256}, som seglet binder til resten af pakken. Uden for `--lokal-kopi` afviser kæden en
    prøve (`KAEDE_FORSLAG_IKKE_GODKENDT`), en pakke med svar uden feltet (`KAEDE_SVARKILDE_MANGLER`) og en ændret pakke (`KAEDE_SVARKILDE_BRUDT`, også på en kopi). En pakke uden svar må mangle
-   feltet; den bruges til de første kort. Følge: svar på kønskort, som arket ikke har, kan ikke føjes til pakken i hånden. Et forslag kan ikke forudfylde et nyt ark (`ARK_FORSLAG_IKKE_HANS`).
+   feltet; den bruges til de første kort. Svarer man på kønskort, sker det også i arket: de opstår først efter S5, så byg et nyt ark, og indlæs begge svarfiler. Et forslag kan ikke forudfylde et nyt ark (`ARK_FORSLAG_IKKE_HANS`).
 
    *Kan svar fra kopien bruges i prod?* Ja, for alle arter, når bogens tekst, S3-pakken og profilerne er de samme. Ingen sha rummer import-id, kørsel, batch-id eller id'er på importens egne personer.
 

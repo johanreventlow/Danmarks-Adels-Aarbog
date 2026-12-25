@@ -20,6 +20,9 @@ Projektejeren får 118 kort, flest dødskort (67). Ingen kandidat på et kort er
 | S7a: prøven af 163 fakta brugte autorisationens 10 minutter | `REIMPORT_WRITER_AUTHORIZATION_INVALID` | Python: prøven gentages ikke, når det frosne trin er autoriseret |
 | S8: 1 familie (VI-6) med 2 børn (VI-9, VI-10), der kun er parret af navne | `MANIFEST_ELEMENT_KORT` (`navnepar`) | Python: kort før hovedgodkendelsen (`venter_paa_navnepar`) |
 
+Note 24/12: de sidste to DDL-rettelser blev lavet om, før de kom i prod (#864; `docs/database-current-state.md` §112). Prod har `red_apply_reimport_family_create` med md5 `01d36253…` og
+`assertion_binding_current` med `460d531c…`; tabellens `0d920e17…` og `f6ebdc26…` var målekørslens foreløbige udgaver. `foraeldre_par_vaerdi_ok` er den samme. Kopiprøven 24/12 kørte med prods udgaver.
+
 De øvrige hårde stop var 0: `flere_klausuler`, `prod_person`, `co_principal`, `klyngebarn`, `MANIFEST_OPRETTELSESPOST_MANGLER`. Kørslen brugte rettelserne på kopien. Navneparrene blev holdt ude af S8 med et
 målescript; kortet er bygget bagefter og efterprøvet med tests og mod kopiens tekster (3 poster, alle med tekst), ikke i en fuld kørsel.
 

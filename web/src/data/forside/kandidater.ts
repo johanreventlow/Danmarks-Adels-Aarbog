@@ -22,12 +22,8 @@ export type SammeSomRaekke = { subjekt_id: number | string; objekt_id: number | 
 const somTal = (ider: Iterable<number | string>): number[] =>
   [...ider].map(Number).filter(Number.isFinite).sort((a, b) => a - b);
 
-export function forsideKandidater(
-  personer: readonly PersonDatoRaekke[],
-  sammeSom: readonly SammeSomRaekke[] | null,
-  dagsAar: number,
-): number[] {
-  if (sammeSom === null) return somTal(personer.map((p) => p.id));
+// Navnet på den samme_som-gruppe, en person hører til (personen selv, hvis den står alene).
+export function gruppeAf(sammeSom: readonly SammeSomRaekke[]): (id: number | string) => string {
   const far = new Map<string, string>();
   const rod = (id: string): string => {
     let r = id;
@@ -39,16 +35,29 @@ export function forsideKandidater(
     const b = rod(String(k.objekt_id));
     if (a !== b) far.set(a, b);
   }
+  return (id) => rod(String(id));
+}
+
+export function forsideKandidater(
+  personer: readonly PersonDatoRaekke[],
+  sammeSom: readonly SammeSomRaekke[] | null,
+  dagsAar: number,
+): number[] {
+  if (sammeSom === null) return somTal(personer.map((p) => p.id));
+  const gruppe = gruppeAf(sammeSom);
   const godeGrupper = new Set(personer
     .filter((p) => forsideLivsdatoOk(livsdatoFelter(p.visning_foedt, p.visning_doed), dagsAar))
-    .map((p) => rod(String(p.id))));
-  return somTal(personer.filter((p) => godeGrupper.has(rod(String(p.id)))).map((p) => p.id));
+    .map((p) => gruppe(p.id)));
+  return somTal(personer.filter((p) => godeGrupper.has(gruppe(p.id))).map((p) => p.id));
 }
 
 // personIder: alle person-id'er, gæsten (RLS) kan se — filen bærer dem, så browseren kan se, om filen dækker dens
 // model. kandidater: dem, filen henter biografier og livsdatoer for. Personlisten kaster ved fejl (filen kan ikke
-// bygges uden); samme_som-relationerne er kun en indsnævring og falder tilbage til alle personer.
-export async function hentForsideKandidater(sb: Sb, dagsAar: number): Promise<{ personIder: number[]; kandidater: number[] }> {
+// bygges uden); samme_som-relationerne er kun en indsnævring og falder tilbage til alle personer. gruppe: null, når
+// grupperne ikke kendes.
+export async function hentForsideKandidater(sb: Sb, dagsAar: number): Promise<{
+  personIder: number[]; kandidater: number[]; gruppe: ((id: number | string) => string) | null;
+}> {
   const [personer, sammeSom] = await Promise.all([
     getAll<PersonDatoRaekke>(() => sb.from('person').select('id,visning_foedt,visning_doed').order('id')),
     getAll<SammeSomRaekke>(() => sb.from('relation').select('subjekt_id,objekt_id')
@@ -58,5 +67,9 @@ export async function hentForsideKandidater(sb: Sb, dagsAar: number): Promise<{ 
         return null;
       }),
   ]);
-  return { personIder: somTal(personer.map((p) => p.id)), kandidater: forsideKandidater(personer, sammeSom, dagsAar) };
+  return {
+    personIder: somTal(personer.map((p) => p.id)),
+    kandidater: forsideKandidater(personer, sammeSom, dagsAar),
+    gruppe: sammeSom && gruppeAf(sammeSom),
+  };
 }

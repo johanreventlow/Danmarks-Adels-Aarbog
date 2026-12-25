@@ -26,6 +26,7 @@ export default function EntitetListe() {
   const router = useRouter();
   const rolle = useStore((s) => s.rolle);
   const redaktionStatus = useStore((s) => s.redaktionStatus);
+  const loadRedaktionModel = useStore((s) => s.loadRedaktionModel);
   const aux = useStore((s) => s.redaktionAux);
   const [query, setQuery] = useState('');
   const [mediaKoe, setMediaKoe] = useState<MedieKoe | 'alle'>('alle');
@@ -61,7 +62,7 @@ export default function EntitetListe() {
   if (!TITLER[type ?? '']) return <CenterMsg title="Entiteter">Ukendt entitetstype.</CenterMsg>;
   // Auth-state (spec §4b): "Henter…" ALDRIG permanent for ikke-redaktører.
   if (rolle !== 'redaktion') return <CenterMsg title={titel}>Kræver redaktør-rolle.</CenterMsg>;
-  if (redaktionStatus === 'error') return <CenterMsg title={titel}>Kunne ikke hente redaktion-data.</CenterMsg>;
+  if (redaktionStatus === 'error') return <CenterMsg title={titel} onProevIgen={() => { void loadRedaktionModel(); }}>Kunne ikke hente redaktion-data.</CenterMsg>;
   if (redaktionStatus !== 'ready') return <CenterMsg title={titel}>Henter…</CenterMsg>;
 
   return (

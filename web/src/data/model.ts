@@ -36,7 +36,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // 5c-2: koordinater fra public_person_source_coordinates (placement ved gældende membership, ellers legacy).
     // Bevidst intet fald tilbage til legacy-viewet: en fejlslagen deploy skal ses som manglende linjer, ikke skjules.
     // Kodereview 36 P2: ét kald (samlet jsonb); fald tilbage til rækkefunktionen via getAll, hvis DDL'en mangler.
-    fetchPublicCoordinates(() => supabase.rpc(COORDINATES_RPC_SAMLET), () => supabase.rpc(COORDINATES_RPC_RAEKKER))
+    fetchPublicCoordinates(() => supabase.rpc(COORDINATES_RPC_SAMLET, {}, { get: true }), () => supabase.rpc(COORDINATES_RPC_RAEKKER))
       .then((rows) => rows.map(coordinateRowToExtId))
       .catch(tomtVedFejl<RawExtId>('[loadModel] public_person_source_coordinates utilgængelig — linjer/kilder degraderet:')),
     // Linje-navne — lineage-tabellen findes måske ikke endnu (fallback til 'Linje {kode}').

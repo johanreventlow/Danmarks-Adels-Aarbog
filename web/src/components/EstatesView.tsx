@@ -173,7 +173,7 @@ function BesiddelseSide({ estate, estates, hoererUnder, onOpen, info, ejere, onR
             {billeder.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                 {billeder.map((m, i) => (
-                  <MediaThumb key={m.id} m={m} w={i === 0 ? '100%' : 96} h={i === 0 ? 240 : 72} radius={14} onClick={() => setLightbox(i)} />
+                  <MediaThumb key={m.id} loading={i === 0 ? 'eager' : 'lazy'} m={m} w={i === 0 ? '100%' : 96} h={i === 0 ? 240 : 72} radius={14} onClick={() => setLightbox(i)} />
                 ))}
               </div>
             )}

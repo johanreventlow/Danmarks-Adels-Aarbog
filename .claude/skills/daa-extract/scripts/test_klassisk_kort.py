@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -159,6 +160,28 @@ def test_listen_og_importen_skal_have_samme_noegler():
             _kilder(["I-1"], alle)
 
 
+@pytest.mark.parametrize("valg, lukket", [({}, False), (VALG, True)])
+def test_kan_leve_lukker_kun_kortet_med_profilvalget(valg, lukket):
+    r = object.__new__(ric._Rygrad)
+    kort = {"art": "doedsgrundlag", "noegle": {"record_key": "I-2"}, "input_sha256": "a" * 64}
+    r.kp, r.pakke = {"valg": valg}, {"afgoerelser": [{**kort, "art": ka.kg.KORT_ART, "valg": "kan_leve"}]}
+    if lukket:
+        r.tjek_kort([kort])
+    else:
+        with pytest.raises(Exception):
+            r.tjek_kort([kort])
+
+
+def test_koenskortet_viser_ikke_en_skjult_posts_titler():
+    element = tk._koen_element(P + "I-1", "Ridder", "Fru")
+    aaben, skjult = _kilder(), _kilder(["I-1"])
+    for k in (aaben, skjult):
+        k["koen"] = [copy.deepcopy(element)]
+    a, s = (tk.spm(tk.ark(k), "koen", persona_key=P + "I-1")[0] for k in (aaben, skjult))
+    assert "Ridder" in json.dumps(a, ensure_ascii=False) and not re.search("Ridder|Fru", json.dumps(s, ensure_ascii=False))
+    assert a["input_sha256"] == s["input_sha256"]
+
+
 def test_et_skjult_navn_giver_samme_svar_paa_navnereglen():
     data = {"aegtefaeller": [{"persona_key": "I-1#x", "navn": n, "vielser": []} for n in ("Marine Eksempel", "Komtesse Marine Eksempel", None, " ")]}
     ud = [a["navn"] for a in bv.tillaeg(data, frozenset(["I-1"]), P)["aegtefaeller"]]
@@ -248,7 +271,7 @@ def test_driveren_skriver_aldrig_teksten_til_en_kortfil(tmp_path):
 # --- mor pr. barn -------------------------------------------------------------------------------------------------------------
 
 OBS = "33333333-3333-4333-8333-333333333333"
-TO = [{"ordinal": 1, "valg": "familie", "bogens_nummer": 1, "navn": "Anna Alfa"}, {"ordinal": 2, "valg": "familie", "bogens_nummer": 2, "navn": "Bodil Beta"}]
+TO = [{"ordinal": 1, "valg": "familie", "bogens_nummer": 1, "navn": "Anna Alfa", "overset": False}, {"ordinal": 2, "valg": "familie", "bogens_nummer": 2, "navn": "Bodil Beta", "overset": False}]
 MOR = {**fc.PROFIL, "valg": {"mor_af_overskrift": True}}
 
 
@@ -359,7 +382,7 @@ def test_konfidens_paa_en_fravalgt_vielse_er_en_modstrid():
 
 def test_boern_uden_mor_trods_overskrift_taelles_en_gang():
     def aeg(ordinal, nummer, valg="familie"):
-        return {"ordinal": ordinal, "valg": valg, "bogens_nummer": nummer, "navn": None}
+        return {"ordinal": ordinal, "valg": valg, "bogens_nummer": nummer, "navn": None, "overset": False}
 
     def familie(ordinal, vielser):
         born = [{"record_key": rk, "overskrift": o and {"observation_id": OBS, "nummer": o, "navn": None}} for rk, o in (("b/1", 1), ("b/2", 2), ("b/3", 3), ("b/4", None))]
@@ -521,3 +544,8 @@ def test_manifestet_baerer_kun_postens_noegle():
     e = {"noegle": {"record_key": "II-8"}, "dependency_class": "samme_som", "grundlag": {"record_key": "II-8"}}
     assert bim.byg_samme_som(e, None, {"source_id": 7}) == {"record_key": "II-8", "source_id": 7}
     assert bim._element_id(e) == "samme-som:II-8" and frozenset({"samme_som"}) in bim.TILLADTE_TAELLINGER
+
+
+def test_manifestbyggeren_tager_profilen_med_valgene():
+    """Driveren sender hele kædeprofilen til build_manifest; feltet `valg` må ikke stoppe den."""
+    assert bim._valider_profil({"source_id": 1, "profile_id": "p", "profile_sha256": "0" * 64, "doedsgraense": G, "valg": VALG})

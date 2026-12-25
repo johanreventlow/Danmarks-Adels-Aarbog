@@ -1,5 +1,8 @@
 # Præsensliste som tidsserie ("som-af"-semantik + snapshot-diff) — Design
 
+> **Delvist afløst 2026-12-24** af [konceptet for præsenslister](2026-12-24-praesenslister-koncept-design.md) (#883, foreslået). Koblingen (»load-then-link«)
+> er erstattet af kobling i evidenskæden. Resten er idégrundlag.
+
 **Dato:** 2026-07-15
 **Status:** Udkast — afventer PDF af anden DAA-udgave + brugergodkendelse før implementering
 **Relateret:** `docs/flere-daa-udgaver-roadmap.md` (Problem 1 — dette spec; Problem 3 er forudsætningen),

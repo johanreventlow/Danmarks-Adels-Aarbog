@@ -3,6 +3,9 @@
 # hvis en testfil hverken køres af ci.yml eller står her, eller hvis en linje her er forældet
 # (filen findes ikke, eller CI kører den alligevel). "Målt" = kørt lokalt 2026-11-15 på HEAD.
 
+# Fast sikkerhedskopi: hele forløbet med rigtige programmer.
+tools/sikkerhedskopi/proev-lokalt.sh | tager, gendanner, afbryder (kill -9) og godkender kopier af en lokal base med opdigtede data med rigtige pg_dump, pg_restore, age og sftp-server. Kræver macOS (tmutil, caffeinate), age og en lokal superbruger over unix-socket; opretter og fjerner to sk_test_-baser. Grøn lokalt 23/12 (OK proev-lokalt)
+
 # C3-identitetens deploybeviser: kræver en base fra før C3, som prod for længst har passeret.
 tests/sql/test-1939-v50-c3-identity-sequence-acl.sql | kræver base uden C3's identitetssekvenser; målt: C3_IDENTITY_SEQUENCE_PRE_ARTIFACT_PRESENT på nuværende skema
 tests/sql/test-1939-v50-c3-identity-sequence-drift.sql | kræver pre-identity-base og -v task3_fixture_id; målt: C3_SEQUENCE_DRIFT_REQUIRES_PRE_IDENTITY_BASELINE

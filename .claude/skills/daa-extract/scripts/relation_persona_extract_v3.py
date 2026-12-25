@@ -279,7 +279,7 @@ def _v3_element(r: dict, line: int, *, profile: str, text_form: str, cutoff: int
     if p["tok"] not in ("S", "D", "N"):
         return None, p["reason"]
     c = r["clauses"][0]
-    return {"birth_raw": None, "clause_observation_id": c["observation_id"], "clause_set_seq": c["clause_set_seq"],
+    return {"birth_raw": p.get("birth_raw"), "clause_observation_id": c["observation_id"], "clause_set_seq": c["clause_set_seq"],
             "clause_set_sha256": c["clause_set_sha256"], "death_raw": None,
             "interpretation_key": r["interpretation_key"], "interpretation_version": r["interpretation_version"],
             "marriage_ordinal": r["marriage_ordinal"], "name_basis": p["name_basis"], "name_from": p["name_from"],

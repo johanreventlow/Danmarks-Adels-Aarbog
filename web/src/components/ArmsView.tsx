@@ -53,7 +53,7 @@ export function ArmsView({ oversigt, galleri = null, fejl = false, onProevIgen }
         <>
           <div data-flade-moerk style={{ background: T.surfaceInverse, borderRadius: 16, padding: 26, display: 'flex', gap: 24, alignItems: 'center' }}>
             {mainCrest ? (
-              <div style={{ flex: 'none' }}><MediaThumb m={mainCrest} w={150} h={185} radius={10} onClick={() => setAabentMedieId(mainCrest.id)} /></div>
+              <div style={{ flex: 'none' }}><MediaThumb loading="eager" m={mainCrest} w={150} h={185} radius={10} onClick={() => setAabentMedieId(mainCrest.id)} /></div>
             ) : (
               <div style={{ width: 150, height: 185, borderRadius: 10, background: 'repeating-linear-gradient(45deg,#3a352c 0 9px,#322d25 9px 18px)', border: '1px solid rgba(231,201,143,.2)', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><span style={{ fontFamily: T.mono, fontSize: 11, color: T.goldInk }}>våbenskjold</span></div>
             )}

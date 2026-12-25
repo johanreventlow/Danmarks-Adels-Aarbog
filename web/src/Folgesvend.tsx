@@ -399,6 +399,7 @@ export default function Folgesvend() {
     glemKreds();
     detaljeCache.ryd();
     setDetailFor(null);
+    setEstateInfo(null);
   }, [glemKreds, detaljeCache]);
   // Henter modellen igen, mens den viste side bliver stående (#444 §3). Kun en komplet model tages i brug; er den
   // stadig ufuldstændig, eller fejler hentningen, beholdes den viste. Generationstælleren kasserer svaret ved log ind/ud.
@@ -508,13 +509,14 @@ export default function Folgesvend() {
     ? estates.map((e) => (e.ejerIds ? { ...e, ownerCount: antalEjere(e.ejerIds, model) } : e)) : estates), [estates, model]);
   const ejere: EjereTilstand = useMemo(() => (estateOwners.status !== 'ok' ? estateOwners
     : model ? { status: 'ok', raekke: byggEjerraekke(estateOwners.rel, model) } : { status: 'henter' }), [estateOwners, model]);
+  // Hentes igen for en ny læser (modelGlemt): hendes rettigheder kan være andre, og den tidligeres billedadresser kan ikke fornys.
   useEffect(() => {
     if (!estateId) return;
     let cancelled = false;
     setEstateInfo(null);
     fetchEstateInfo(estateId).then((info) => { if (!cancelled) setEstateInfo(info); }).catch(() => { if (!cancelled) setEstateInfo({ narrativ: '', sted: '', media: [] }); });
     return () => { cancelled = true; };
-  }, [estateId]);
+  }, [estateId, modelGlemt]);
   // Detalje (bio/embeder/godser) for fokus-personen — til højre-panelet.
   // Review 36 P1: hentes ÉN gang pr. (fokus, forsøg, rolle), efter modellen er landet — før den mangler
   // medlems-id'erne og bog-nummeret (manglerBogNummer ville fejlagtigt være sand). Effekten afhænger af de delfelter,

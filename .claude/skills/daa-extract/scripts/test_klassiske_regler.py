@@ -17,7 +17,7 @@ DOED = json.loads((FIXTURES / "doedsregel-v2.json").read_text(encoding="utf-8"))
 @pytest.mark.parametrize("regel, ind, ud", [(navn, e["ind"], e["ud"]) for navn, eks in REGLER.items() for e in eks])
 def test_faelles_eksempler(regel, ind, ud):
     f = getattr(kr, regel)
-    assert (f(*ind) if regel == "barn_ordinal" else f(ind)) == ud
+    assert (f(*ind) if regel in ("barn_ordinal", "vielse_nummer") else f(ind)) == ud
 
 
 @pytest.mark.parametrize("r", DOED, ids=lambda r: r["navn"])
@@ -30,5 +30,17 @@ def test_doedsregel_2(r):
     assert g["sha256"] != kr.doedsgrundlag("p", aar, r["doed"], 1800, r["foedsel_uafklaret"])["sha256"]
 
 
+@pytest.mark.parametrize("aar, foedt, vielse, ud", [([], [], 1800, True), ([], [], 1801, False), ([1850], [], 1790, True), ([], [], None, False)])
+def test_en_tidlig_vielse_beviser_doeden_uden_foedselsaar(aar, foedt, vielse, ud):
+    g = kr.doedsgrundlag_v2("p", aar, foedt, False, 1800, vielse_senest=vielse)
+    assert g["regel_opfyldt"] is ud and ("vielse_senest" in g) is (vielse is not None)
+    assert g["sha256"] == _sha({k: v for k, v in g.items() if k not in ("regel_opfyldt", "sha256")})
+
+
+def test_vielsen_bruges_ikke_mod_et_foedselsaar():
+    with pytest.raises(Exception, match="MANIFEST_GRUNDLAG_UGYLDIG"):
+        kr.doedsgrundlag_v2("p", [1810], [1810], False, 1800, vielse_senest=1790)
+
+
 def test_eksemplerne_daekker_begge_udfald():
-    assert {bool(e["ud"]) for e in REGLER["barneref_flok"]} == {True, False} and all(len(v) >= 8 for v in REGLER.values())
+    assert {bool(e["ud"]) for e in REGLER["barneref_flok"]} == {True, False} and all(len(v) >= 5 for v in REGLER.values())

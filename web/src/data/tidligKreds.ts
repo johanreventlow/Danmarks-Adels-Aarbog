@@ -30,7 +30,7 @@ const MARGEN_MS = 90_000; // klienten fornyer selv et login, der har kortere tid
 
 // null: gæst. undefined: ved ikke, og så hentes hverken person eller rolle her. Det gælder et loginsvar i adressen, et login, der er udløbet, delt i
 // flere nøgler eller midt i et forløb, og et lager, der ikke kan læses. Startfilen fornyer aldrig et login; det kan kun klienten.
-function gemtLogin(): { userId: string; token: string } | null | undefined {
+export function gemtLogin(): { userId: string; token: string } | null | undefined {
   if (/[#&]access_token=|[?&]code=/.test(window.location.search + window.location.hash)) return undefined;
   try {
     const noegler = Object.keys(window.localStorage).filter((n) => /^sb-.+-auth-token/.test(n));
