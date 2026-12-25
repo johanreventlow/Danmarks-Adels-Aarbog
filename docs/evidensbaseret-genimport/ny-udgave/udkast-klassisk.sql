@@ -408,7 +408,15 @@ BEGIN
   RETURN CASE WHEN cardinality(v_dele)=2 AND v_dele[2] !~ '[0-9]' THEN private.sikkert_aar(v_dele[1]) END;
 END $$;
 
--- Senest hvilket år blev ægtefællen gift? Det tidligste af vielsens år og hovedpersonens bekræftede død. NULL for alle andre personaer.
+-- Står der ved et »f.« et årstal efter det givne, sikkert eller ej (»f. 1930 i Prøveby (?)«)? Teksten læses til næste vielse.
+CREATE FUNCTION private.foedt_efter(p_tekst text,p_aar integer) RETURNS boolean
+LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,private AS $$
+  SELECT EXISTS (SELECT 1 FROM regexp_matches((regexp_split_to_array(p_tekst,'[2-9][[:space:]]*[°º]'))[1],'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f[.]([^†;,]*)','g') f
+    CROSS JOIN LATERAL regexp_matches(f[1],'(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])','g') a WHERE a[1]::integer>p_aar)
+$$;
+
+-- Senest hvilket år blev ægtefællen gift? Det tidligste af vielsens år og hovedpersonens bekræftede død. NULL for alle andre personaer, og når
+-- ægtefællens egen tekst nævner et fødselsår, der ikke passer med en voksen (14 år) ved vielsen: så kan personen leve, og et kort afgør det.
 CREATE FUNCTION private.vielse_senest(p_persona uuid) RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
   WITH v AS (
@@ -417,13 +425,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
       JOIN private.interpretation_current ic ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
       JOIN private.interpretation_party_current pr ON pr.interpretation_key=ic.interpretation_key AND pr.party_role='principal'
      WHERE sp.source_persona_id=p_persona AND sp.party_role='spouse' AND private.kildens_vielsesform(ic.source_id)='klassisk'
-  ), aar AS (
-    SELECT private.vielse_aar_klassisk(left(co.verbatim_text,mo.post_offset-co.post_char_from+strpos(v.raw,sm.verbatim_text)-1)) AS y
+  ), stykke AS (
+    SELECT co.verbatim_text AS tekst,mo.post_offset-co.post_char_from+strpos(v.raw,sm.verbatim_text)-1 AS foer,length(sm.verbatim_text) AS navn
       FROM v JOIN private.interpretation_observation io ON io.interpretation_id=v.id AND io.evidence_role='supporting' AND io.ordinal=1
       JOIN private.clause_observation_current co ON co.id=io.observation_id
       JOIN LATERAL private.relation_marriage_ordinals(co.occurrence_id) mo ON mo.interpretation_key=v.interpretation_key
       JOIN private.source_persona_mention pm ON pm.persona_id=p_persona AND pm.mention_role='spouse'
       JOIN private.source_mention sm ON sm.id=pm.mention_id AND strpos(v.raw,sm.verbatim_text)>0
+  ), aar AS (
+    SELECT private.vielse_aar_klassisk(left(tekst,foer)) AS y FROM stykke
     UNION ALL
     -- Er hovedpersonens død omtalt flere gange, gælder den seneste, og kun når alle årstal er sikre.
     SELECT CASE WHEN bool_and(x.y IS NOT NULL) THEN max(x.y) END
@@ -432,7 +442,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
      WHERE d.derivation_kind='human_judgement' OR EXISTS (SELECT 1 FROM private.interpretation b
              WHERE b.interpretation_key=d.interpretation_key AND b.decision_evidence->'bekraeftet'='true'::jsonb AND b.value=d.value)
      GROUP BY v.interpretation_key)
-  SELECT min(y) FROM aar
+  SELECT m.y FROM (SELECT min(y) AS y FROM aar) m
+   WHERE (SELECT bool_and(NOT private.foedt_efter(substr(tekst,foer+navn+1),m.y-14)) FROM stykke)
 $$;
 
 -- Ægtefællens fødselsår i klausulens tekst efter navnet. Modellen gengiver kun navnet i en vielse, så året står uden for dens citat, og
@@ -456,7 +467,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),private.aegtefaelle_foedselsaar(text),
   private.vielse_nummer_klassisk(text,text),private.sikkert_aar(text),private.uden_klammer(text),private.tvivl_i_parentes(text),private.i_aaben_parentes(text),private.vielse_aar_klassisk(text),
-  private.vielse_senest(uuid),  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
+  private.vielse_senest(uuid),private.foedt_efter(text,integer),  private.relation_book_ordinal_klassisk(text) FROM PUBLIC,anon,authenticated,service_role;
 
 SELECT pg_temp.ret('private.import_daekning(uuid)',
 $q$  WITH imp AS (SELECT i.id,i.koersel,i.source_id FROM private.creation_import i WHERE i.id=p_import_id),

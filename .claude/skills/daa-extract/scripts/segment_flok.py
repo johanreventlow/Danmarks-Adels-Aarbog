@@ -86,7 +86,7 @@ FORBEHOLD_EFTER = rf"^ *(?:[a-zæøå][^,]*)?¤|^ *(?!{_SMAA_ORD}(?![a-zæøå])
 TVIVL_ORD = (r"[?]|(?<![A-Za-zæøå])(?:[Rr]ettere|[Uu]sikk|[Uu]vis|[Tt]vivl|[Ff]ormentlig|[Ff]ormodentlig|[Vv]istnok|[Mm]aaske|[Mm]åske|[Mm]uligvis|[Rr]imeligvis|[Ss]andsynlig|[Aa]ntagelig"
              r"|[Aa]ngivelig|[Aa]nslaa|[Ss]kønsm|[Gg]ætning|[Ii]følge|[Kk]ilder|[Aa]ttest|[Kk]irkebog|[Ff]ødselsaar|[Gg]ravsten|[Hh]enved|[Ee]ll[.])")
 #: Herfra kan et »f.« eller et dødskors være en andens (»Datter af Per Prøve, f. 1799«, »Adoptivsøn af Per † 1901«).
-ANDEN_PERSON = (r"(?<![Ee]n )(?<![Ee]t )(?<![A-Za-zæøå])(?:[A-Za-zæøå]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]roder|[Bb]ror|[Ee]nke|[Ee]nkemand|[Hh]ustru|[Mm]yndling|[Bb]arn|[Ff]ader|[Mm]oder|[Ff]orældre)(?:en|n|ne|s)?"
+ANDEN_PERSON = (r"(?<![A-Za-zæøå])(?:[A-Za-zæøå]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]roder|[Bb]ror|[Ee]nke|[Ee]nkemand|[Hh]ustru|[Mm]yndling|[Bb]arn|[Ff]ader|[Mm]oder|[Ff]orældre)(?:en|n|ne|s)?"
                 r"|[Nn]iece|[Nn]evø|[Kk]usine|[Ff]ætter|[Oo]nkel|[Tt]ante|[Aa]dopt[a-z]*|[Ff]orlovet|F[.]:)(?![a-zæøå])")
 MOENSTRE = {"led_aar": _LED_AAR, "led_uden": _LED_UDEN, "forbehold": _FORBEHOLD_STORT, "god_parentes": GOD_PARENTES, "god_klamme": GOD_KLAMME,
             "udsagnsord": _UDSAGNSORD, "forbehold_efter": FORBEHOLD_EFTER, "tvivl_ord": TVIVL_ORD}
@@ -121,6 +121,12 @@ def sikkert_aar(tekst: str) -> int | None:
     return int(aar.pop()) if len(aar) == 1 else None
 
 
+def _anden_foer(foran: str) -> bool:
+    """Nævner teksten en anden person?  Kun et barn uden navn, der åbner posten (»En Søn, f. 1860«), er personen selv."""
+    selv = re.match(r"[ ¤]*(?:[0-9]+[.] *)?[Ee][nt] (?:[a-zæøå]+ )?(?:[Ss]øn|[Dd]atter|[Bb]arn)(?= *(?:[,.†]|$))", foran)
+    return bool(re.search(ANDEN_PERSON, foran[selv.end():] if selv else foran))
+
+
 def foedselsaar(egen: str) -> int | None:
     """Fødselsåret efter personens eget »f.« og før næste komma (»f. i Testby, 1704 Fændrik« har intet).  `egen` er personens egen ordrette
     tekst med parenteser.  »f.« skal følge efter navnet; None ved den mindste tvivl i teksten, og når »f.« kan være en andens."""
@@ -130,7 +136,7 @@ def foedselsaar(egen: str) -> int | None:
     if not m or uafsluttet or re.search(TVIVL_ORD, egen) or re.search(FORBEHOLD_EFTER, m[2] or ""):
         return None
     foran = t[:m.start()].rstrip()
-    if re.search(ANDEN_PERSON, foran) or re.search("[;†]", foran) or foran and not re.search(r"(?:,|(?<![^\s.])[A-ZÆØÅÄÖÜ][^\s¤]*)$", foran):
+    if _anden_foer(foran) or re.search("[;†]", foran) or foran and not re.search(r"(?:,|(?<![^\s.])[A-ZÆØÅÄÖÜ][^\s¤]*)$", foran):
         return None                                     # »Else, vistnok f. 1905«
     if (aar := sikkert_aar(m[1])) is not None:
         return aar
@@ -149,7 +155,7 @@ def sikkert_doedsaar(egen: str) -> int | None:
     """Personens dødsår, når korset er personens eget, og året er sikkert (»† efter 1918« og »† 1918 (rettere 1948)« er det ikke)."""
     t = uden_klammer(_enkle_mellemrum(uden_parenteser(egen)[0]))
     m = re.search(r"(?<![—–-])†([^†;,]*)", t)
-    return sikkert_aar(m[1]) if m and not re.search(TVIVL_ORD, egen) and not re.search(ANDEN_PERSON, t[:m.start()]) else None
+    return sikkert_aar(m[1]) if m and not re.search(TVIVL_ORD, egen) and not _anden_foer(t[:m.start()]) else None
 
 
 _LIGNER_POST = re.compile(r"^\s*(?:\d{1,3}\s*(?:[.,)—–-]|\{|$)|\{(?:spk?|k):)")
@@ -297,7 +303,7 @@ def livsstatus(tekst: str) -> dict:
     else:
         status = "foedt_senest_graense" if foedt <= FOEDT_GRAENSE else "mulig_nulevende"
     seneste = foedt if foedt is not None else max(map(int, AAR.findall(egen)), default=FOEDT_GRAENSE + 1)
-    andens = bool(kors and re.search(ANDEN_PERSON, egen[:kors.start()]))
+    andens = bool(kors and _anden_foer(egen[:kors.start()]))
     return {"status": status, "foedt": foedt, "kun_doedskors": status == "doed_i_bogen" and (seneste > FOEDT_GRAENSE or andens),
             "kors_efter_vielse": "†" in resten,
             "bolig_i_bogen": bool(re.search(r"\[[^\]]+\]", tekst))}

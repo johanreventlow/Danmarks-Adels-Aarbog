@@ -54,6 +54,7 @@ def test_uafsluttet_parentes_meldes_og_goer_ingen_doed():
     ("Per. Gift m. Eva Digt, f. efter 1900.", None, "mulig_nulevende"),
     ("Per. Gift 1940 m. Eva Digt, f. 1906.", None, "foedt_senest_graense"),
     ("Per. Gift 1918 m. Eva Digt, f. 1930 i Testby (?).", None, "mulig_nulevende"),
+    ("Per. Gift 1940 m. Eva Digt, en Datter af Bo Digt, f. 1860.", None, "mulig_nulevende"),
     ("Per, f. 1890 † 1918. Gift m. Eva Digt, f. 1925, formentlig.", None, "mulig_nulevende"),
     ("Per, f. 1890 † efter 1918. Gift m. Eva Digt.", None, "mulig_nulevende"),
     ("Per, f. 1890 † 1918 (rettere 1948). Gift m. Eva Digt.", None, "mulig_nulevende"),

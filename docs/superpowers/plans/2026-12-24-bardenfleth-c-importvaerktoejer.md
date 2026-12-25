@@ -157,3 +157,9 @@ passe; resten er kort. Efter prøveimporten tælles grupper med flere medlemmer 
 **Ingen regel kan alene bevise, at et ord med stort er et sted og ikke et forbehold.** Før prod ser projektejeren derfor listen over alle, der regnes for døde uden en sikker
 dødsdato, med hele posten ordret. Øverst står dem, hvor teksten har et tvivlsord, en ukendt parentes eller en anden person foran årstallet, derefter de yngste. En person med et
 bekræftet dødsår, men et usikkert fødselsår, er også med. Godkendelsen bindes til listens sha256; ændres teksten, reglen eller listen, skal den ses igen. Ved en ny bog ses den tilsvarende liste, **før** positivlisten til modellen låses.
+Listen søger tvivlsord og ukendte parenteser i **hele** posten, også efter vielsen og børnene, og sætter dem øverst, hvor databasens og Pythons regel er uenige. Den endelige liste
+laves af prøveimportens egne afgørelser (`private.doedsgrundlag_for_persona`), ikke af en efterligning.
+
+**Kendte rester i dødsreglen** (uafhængig kontrol 25/12; listen skal fange dem): databasen ser kun vielsens egen klausul, så et forbehold i næste sætning (»f. 1905. Fødselsaaret er
+usikkert.«) tæller kun i Python; et forbehold efter »Børn:« eller i næste ægteskab tæller ingen steder; et ukendt ord med stort kan ligne et sted; og et dødskors efter en anden, der er
+nævnt uden slægtsord (»opdraget hos Per Digt † 1901«), kan ligne personens eget.

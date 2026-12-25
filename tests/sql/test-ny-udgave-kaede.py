@@ -531,6 +531,19 @@ def facit(k):
     T.ok("facit: 17 personer, 7 familier med hver mors egne børn, 12 placeringer og én forbindelse")
 
 
+def vielsesaaret(k):
+    """Eva Digt har intet fødselsår, så vielsen i 1875 beviser, at hun er død.  Nævner hendes egen tekst et senere fødselsår, også et usikkert, må den ikke."""
+    persona = ("(SELECT DISTINCT p.source_persona_id FROM private.interpretation_party_current p JOIN private.interpretation_current i USING (interpretation_key) "
+               "WHERE p.party_role='spouse' AND i.predicate='relation.marriage' AND i.value->>'raw' LIKE '%Eva Digt%')")
+    grundlag = f"""SELECT private.doedsgrundlag_for_persona({persona},(SELECT writer_config FROM private.reimport_writer_profile WHERE profile_id='px-rygrad'))"""
+    for i, (tilfoejet, opfyldt) in enumerate((("", True), (", f. 1930 i Prøveby (?)", False), (" (f. 1930)", False), (", f. 1850 (?)", True), ("; 2° 1890 m. Ida Prøve, f. 1870", True))):
+        db = k.baser.kopi(k.db, f"v{i}")
+        psql(db, f"SET session_replication_role=replica; UPDATE private.source_observation SET verbatim_text=replace(verbatim_text,'Eva Digt','Eva Digt{tilfoejet}')")
+        g = json.loads(psql(db, grundlag))
+        krav(g["regel_opfyldt"] is opfyldt and ("vielse_senest" in g) is opfyldt, f"vielsesåret med »{tilfoejet}«: {g}")
+    T.ok("vielsen beviser kun, at en ægtefælle er død, når hendes egen tekst ikke nævner et senere fødselsår")
+
+
 # --- persondata, aktivering og fortrydelse ----------------------------------------------------------------------------
 
 MEDLEM = "15300000-0000-4000-8000-00000000ca02"
@@ -632,6 +645,7 @@ def main() -> None:
             k.baser = baser
             rygrad(k)
             facit(k)
+            vielsesaaret(k)
             aktivering(k)
         finally:
             baser.ryd()
