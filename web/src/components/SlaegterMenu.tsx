@@ -10,7 +10,10 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from '../Link';
 import { slaegtPath, type Slaegt } from '../data/nav';
+import { useSlaegter } from '../data/useSlaegter';
 import { T } from '../theme';
+import { IkkeUdgivet } from './IkkeUdgivet';
+import { KortFejl } from './KortFejl';
 import { shadow } from '@daa/theme';
 
 export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVaelg, opener }: {
@@ -42,7 +45,8 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
   }, [open, onClose, opener]);
 
-  const sorteret = useMemo(() => [...slaegter].sort((a, b) => a.navn.localeCompare(b.navn, 'da')), [slaegter]);
+  const { fejl, proevIgen } = useSlaegter();
+  const sorteret = slaegter; // allerede efter sorteringsnavn (synligeSlaegter)
   const bogstaver = useMemo(() => [...new Set(sorteret.map((s) => s.navn[0].toLocaleUpperCase('da')))], [sorteret]);
   const vist = sorteret.filter((s) =>
     (!soeg.trim() || s.navn.toLocaleLowerCase('da').includes(soeg.trim().toLocaleLowerCase('da')))
@@ -56,6 +60,7 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: stor ? '8px' : '9px 0', margin: stor ? '0 -8px' : 0, borderRadius: stor ? 11 : 0,
         borderBottom: stor ? 'none' : `1px solid ${T.line}`, textDecoration: 'none', color: T.ink, background: s.slug === aktiv && stor ? T.bordeauxTint : 'transparent' }}>
       <span style={{ fontFamily: T.serif, fontSize: stor ? 22 : 19, fontWeight: 600, lineHeight: 1.1 }}>{s.navn}</span>
+      {s.ikkeUdgivet && <IkkeUdgivet />}
     </Link>
   );
 
@@ -99,6 +104,7 @@ export function SlaegterMenu({ id, open, onClose, slaegter, senest, aktiv, onVae
             ) : (
               <p style={{ margin: 0, fontSize: 14, color: T.inkSecondary }}>Ingen slægt her hedder »{soeg.trim()}«.</p>
             )}
+            {fejl && <KortFejl tekst="De øvrige slægter kunne ikke hentes." onProevIgen={proevIgen} />}
           </section>
         </div>
         <Link href="/" onNavigate={() => onClose(false)} style={{ alignSelf: 'flex-start', fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Hele registret →</Link>

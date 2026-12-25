@@ -39,7 +39,7 @@ const feed = {
   onOpenArms: vi.fn(), onOpenSlaegt: vi.fn(), onBrowseAll: vi.fn(),
 };
 const vis = (o: Partial<Parameters<typeof AboutView>[0]> = {}) =>
-  render(<AboutView slaegt={SLAEGT} model={model} about={about} personCount={673} estateCount={186} onPick={vi.fn()} feed={feed} {...o} />);
+  render(<AboutView slaegt={SLAEGT} model={model} about={about} estateCount={186} onPick={vi.fn()} feed={feed} {...o} />);
 
 beforeEach(() => { pins.value = []; brugSlaegtsVaaben.mockReturnValue(null); });
 

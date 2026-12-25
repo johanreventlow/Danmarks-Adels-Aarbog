@@ -23,6 +23,17 @@ export const raekker = (r: Partial<Raekker>): Raekker => ({
   linjer: [], skemaer: [], skemaindgange: [], skemalinjer: [], kilder: [], ...r,
 });
 
+/** Stamtavleskemaer til linjerækkerne, som importen skriver dem: ét pr. slægt med én indgang pr. linje med kode. */
+export function skemaFor(linjer: readonly { id: number; source_id: number; kode: string | null; navn: string; slaegt_id: number }[]) {
+  const med = linjer.filter((l) => l.kode);
+  return {
+    linjer: linjer as unknown as Raekker['linjer'],
+    skemaer: [...new Set(med.map((l) => l.slaegt_id))].map((s) => ({ id: s * 100, slaegt_id: s, source_id: med.find((l) => l.slaegt_id === s)!.source_id, kind: 'stamtavle' })) as unknown as Raekker['skemaer'],
+    skemaindgange: med.map((l) => ({ id: l.id * 10, scheme_id: l.slaegt_id * 100, code: l.kode, label: l.navn })) as unknown as Raekker['skemaindgange'],
+    skemalinjer: med.map((l) => ({ entry_id: l.id * 10, lineage_id: l.id, relation_kind: 'canonical' })) as unknown as Raekker['skemalinjer'],
+  };
+}
+
 type Koordinat = Raekker['koordinater'][number];
 const nr = (x: number | string | null | undefined) => (x == null ? null : Number(x));
 const stifterOrden = (a: Koordinat, b: Koordinat): number => {
@@ -98,10 +109,18 @@ export const kredsRpc = (alt: Raekker) => async (fn: string, a?: { p_person_id?:
   ({ data: fn === 'public_person_kreds' ? kredsSvar(alt, a!.p_person_id!) : [], error: null });
 /** Funktionen findes ikke endnu: siden bruger hele slægtens model, som før kredsen. */
 export const UDEN_KREDS = async (fn: string) => (fn === 'public_person_kreds' ? { data: null, error: { code: 'PGRST202', message: 'opdigtet' } } : { data: [], error: null });
-/** En klient, hvor kun funktionerne svarer med noget; tabellerne er tomme. */
-export function klientMed(rpc: (fn: string, a?: never) => unknown) {
-  const q: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'neq', 'is', 'in', 'not', 'or', 'order', 'limit', 'range']) q[m] = () => q;
-  q.then = (ja: (v: unknown) => unknown, nej: (e: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ja, nej);
-  return { rpc, from: () => q, auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } };
+/** Slægtslisten med standardslægten alene, som i databasen, før en ny slægt er udgivet. */
+export const KUN_REVENTLOW = [{ id: 1, slug: 'reventlow', navn: 'Reventlow', sorteringsnavn: null, status: 'active' }];
+const auth: ((haendelse: string, session: null) => void)[] = [];
+/** Som efter logout: det, klienten har husket for brugeren (fx slægtslisten), glemmes. */
+export const glemBrugeren = () => auth.forEach((cb) => cb('SIGNED_OUT', null));
+/** En klient, hvor kun funktionerne og slægtslisten svarer med noget; de andre tabeller er tomme. `fejler` siger, hvilke tabelkald der fejler. */
+export function klientMed(rpc: (fn: string, a?: never) => unknown, fejler: (tabel: string) => boolean = () => false) {
+  const tabel = (navn: string, data: object[]) => {
+    const q: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'neq', 'is', 'in', 'not', 'or', 'order', 'limit', 'range']) q[m] = () => q;
+    q.then = (ja: (v: unknown) => unknown, nej: (e: unknown) => unknown) => Promise.resolve(fejler(navn) ? { data: null, error: { message: 'opdigtet fejl' } } : { data, error: null }).then(ja, nej);
+    return q;
+  };
+  return { rpc, from: (t: string) => tabel(t, t === 'slaegt' ? KUN_REVENTLOW : []), auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: (cb: typeof auth[number]) => { auth.push(cb); return { data: { subscription: { unsubscribe: () => {} } } }; } } };
 }

@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
+import { glemBrugeren } from '../test/kredsSvar';
 
 const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(),
@@ -33,7 +34,8 @@ vi.mock('../router', () => ({
   },
 }));
 const locCache = vi.hoisted(() => ({ v: null as { path: string; search: string } | null }));
-vi.mock('../supabase', async () => ({ supabase: (await import('../test/kredsSvar')).klientMed(mocks.rpc) }));
+const tabelfejl = vi.hoisted(() => ({ navn: null as string | null }));
+vi.mock('../supabase', async () => ({ supabase: (await import('../test/kredsSvar')).klientMed(mocks.rpc, (t) => t === tabelfejl.navn) }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
@@ -101,9 +103,23 @@ beforeEach(() => {
   mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchVaabenGrundlag.mockResolvedValue({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} });
   mocks.fetchVaabenGalleri.mockResolvedValue([]);
-  mocks.fetchAbout.mockResolvedValue([]);
+  mocks.fetchAbout.mockResolvedValue({ rows: [], lineageRows: [] });
   mocks.fetchEstateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
   mocks.fetchEstateOwners.mockResolvedValue([]);
+});
+
+test('Om slægten: kendes slægtens id hverken fra listen eller modellen, vises en fejl og ingen andre slægters tekst', async () => {
+  window.history.replaceState({}, '', '/slaegt/reventlow');
+  mocks.fetchAbout.mockResolvedValue({
+    rows: [{ id: 1, subjekt_type: 'slaegt', subjekt_id: 2, source_id: null, tekst: 'Opdigtet indledning for en anden slægt.', source: null }], lineageRows: [],
+  });
+  tabelfejl.navn = 'slaegt';
+  try {
+    glemBrugeren();
+    render(<Folgesvend />);
+    expect(await screen.findByRole('button', { name: 'Prøv igen' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Opdigtet indledning');
+  } finally { tabelfejl.navn = null; glemBrugeren(); }
 });
 
 test('Våben kan åbnes direkte, mens fællesgrundlaget stadig hentes', async () => {
@@ -289,6 +305,28 @@ test('ukendt person siger det neutralt, ikke træet', async () => {
   render(<Folgesvend />);
   expect(await screen.findByText('Personen kan ikke vises')).toBeTruthy();
   expect(screen.getByText(/vises kun for indloggede/)).toBeTruthy();
+});
+
+test('kan slægtslisten ikke hentes, kan menuen stadig åbnes, prøves igen og lukkes med Esc', async () => {
+  tabelfejl.navn = 'slaegt';
+  glemBrugeren();
+  try {
+    window.history.replaceState({}, '', '/slaegt/reventlow');
+    render(<Folgesvend />);
+    const nav = await screen.findByRole('navigation', { name: 'Hovedmenu' });
+    const knap = within(nav).getByRole('button', { name: /Slægter/ });
+    fireEvent.click(knap);
+    const panel = document.getElementById(knap.getAttribute('aria-controls')!)!;
+    expect(within(panel).getAllByRole('link', { name: 'Reventlow' }).length).toBeGreaterThan(0);
+    expect(await within(panel).findByText('De øvrige slægter kunne ikke hentes.')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(knap);
+    fireEvent.click(knap);
+    tabelfejl.navn = null;
+    const igen = document.getElementById(knap.getAttribute('aria-controls')!)!; // panelet tegnes forfra, når det åbnes
+    fireEvent.click(await within(igen).findByRole('button', { name: /Prøv igen/ }));
+    await waitFor(() => expect(screen.queryByText('De øvrige slægter kunne ikke hentes.')).toBeNull());
+  } finally { tabelfejl.navn = null; }
 });
 
 test('Esc giver fokus til en knap, der stadig findes: Menu → Slægter, skift til bred skærm, Esc → Slægter-knappen', async () => {

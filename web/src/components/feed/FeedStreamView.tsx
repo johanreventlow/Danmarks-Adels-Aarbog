@@ -29,6 +29,8 @@ import {
 } from '../../data/feedMedia';
 import { T } from '../../theme';
 import { personPath, estatePath, pathForMode } from '../../data/nav';
+import { personSlaegter } from '../../data/slaegter';
+import { useSlaegter } from '../../data/useSlaegter';
 import type { ArmsItem, EstateItem } from '../../data/public';
 import type { Model } from '../../data/types';
 import { AarbogsfotoFilter } from './AarbogsfotoFilter';
@@ -44,13 +46,13 @@ export const FEED_FOERSTE_UDDELING_FRIST_MS = 2500;
 // Hvor peger et feed-kort hen, som en adresserbar sti? null = målet ligger bevidst uden for
 // URL-grammatikken (Slægtskabsfanens A/B-par, browse-tilstand), og så får kortet intet anker —
 // et href ville love en side der ikke findes.
-export function hrefForCard(card: FeedCard): string | null {
+export function hrefForCard(card: FeedCard, vaabenSlug?: string): string | null {
   switch (card.kind) {
     case 'portrait': case 'citat': case 'arkiv': case 'historie': case 'embede':
     case 'jubilaeum': case 'paadennedag': case 'dagensperson': case 'naevnt':
       return personPath(card.personId);
     case 'gods': return estatePath(card.estateId);
-    case 'vaaben': return pathForMode('arms');
+    case 'vaaben': return pathForMode('arms', vaabenSlug);
     case 'slaegt': case 'forbundet': case 'samle': return null;
   }
 }
@@ -80,10 +82,11 @@ export function FeedStreamView({
   onSaveBookmark: (id: string) => void;
   onOpenPerson: (id: string) => void;
   onOpenEstate: (id: string) => void;
-  onOpenArms: () => void;
+  onOpenArms: (slug?: string) => void;
   onOpenSlaegt: (aId: string, bId: string) => void;
   onBrowseAll: () => void;
 }) {
+  const { slaegter } = useSlaegter();
   const aux = useMemo(() => buildWebFeedAux(estates, arms), [estates, arms]);
   const today = useMemo(() => todayISO(), []);
   const [seed] = useState(() => newSeed(today));
@@ -437,16 +440,17 @@ export function FeedStreamView({
     if (el) observerRef.current?.observe(el);
   }, []);
 
+  const slugForVaaben = useCallback((id: string) => arms?.find((v) => v.id === id)?.slaegtSlug, [arms]);
   const openCard = useCallback((card: FeedCard) => {
     switch (card.kind) {
       case 'portrait': case 'citat': case 'arkiv': case 'historie': case 'embede': case 'jubilaeum': case 'paadennedag': case 'dagensperson': case 'naevnt':
         onOpenPerson(card.personId); break;
       case 'gods': onOpenEstate(card.estateId); break;
-      case 'vaaben': onOpenArms(); break;
+      case 'vaaben': onOpenArms(slugForVaaben(card.armsId)); break;
       case 'slaegt': onOpenSlaegt(card.aId, card.bId); break;
       case 'forbundet': case 'samle': onBrowseAll(); break;
     }
-  }, [onOpenPerson, onOpenEstate, onOpenArms, onOpenSlaegt, onBrowseAll]);
+  }, [slugForVaaben, onOpenPerson, onOpenEstate, onOpenArms, onOpenSlaegt, onBrowseAll]);
 
   return (
     <div ref={feedRef}>
@@ -464,6 +468,8 @@ export function FeedStreamView({
         {shown.map((card, i) => {
           const pid = bookmarkPersonId(card);
           const modelPerson = 'personId' in card ? model.byId[card.personId] : null;
+          const personId = 'personId' in card ? model.canonicalIdById?.[card.personId] ?? card.personId : null;
+          const egne = personId ? personSlaegter(model, personId, slaegter) : [];
           const fallbackName = 'personId' in card && 'name' in card ? card.name : ('personId' in card ? `#${card.personId}` : '');
           const fallbackYears = 'personId' in card && 'years' in card ? card.years : '';
           return (
@@ -474,13 +480,14 @@ export function FeedStreamView({
                 person={'personId' in card ? {
                   name: modelPerson?.name ?? fallbackName,
                   years: modelPerson?.years ?? fallbackYears,
-                  linjeIder: vaabenLinjeIder(model, model.canonicalIdById?.[card.personId] ?? card.personId),
+                  linjeIder: vaabenLinjeIder(model, personId!),
+                  slaegt: egne.length === 1 ? egne[0].slaegt : null,
                 } : undefined}
                 media={mediaByCard[card.id] ?? []}
                 bookmarked={pid ? hasBookmark(pid) : false}
                 onSave={onSaveBookmark}
                 onOpen={openCard}
-                href={hrefForCard(card)}
+                href={hrefForCard(card, card.kind === 'vaaben' ? slugForVaaben(card.armsId) : undefined)}
               />
             </div>
           );
