@@ -35,8 +35,8 @@ Andet Slægtled.
 Slægtled I.
 3. **Ib til Prøvegaard.** f. 1788 † 1860. Efterslægt, **II,** S. 4.
 4. {sp:Rud}, f. 1790 † 1855. Gift 1816 m. Lone Skrevet, f. 1795 † 1866. — Brøn: Tredje Slægtled II.
-5. {sp:Asger}, f. 1792 † 1861. Gift 1° 1818 m. Signe Digt, f. 1797 † 1819; 2° 1821 m. Tora von der Vers, f. 1799 † 1875.
-6. {sp:Holger}, f. 1794 † 1864; g. 1° 1820 m. Mette Rim, f. 1798 † 1880; (Ægteskabet opløst 1825); 2° 1830 m. Sofie Baronesse Rim, f. 1800 † 1881.
+5. {sp:Asger}, f. 1792 † 1861. Gift 1° 1818 m. Signe Digt, f. 1797 † 1819; 2° 1821 m. Tora Baronesse von der Vers, f. 1799 † 1875.
+6. {sp:Holger}, f. 1794 † 1864; g. 1° 1820 m. Mette Rim, f. 1798 † 1880; (Ægteskabet opløst 1825); 2° 1830 m. Sofie Prinsesse af Rim, f. 1800 † 1881.
 #side 2
 
 #pdfside 22
@@ -89,8 +89,8 @@ LIV = {OLE: ("Ole Prøve", "f. 1750", "† 1810"), KAREN: ("Karen", "f. 1782", "
        VAGN: ("Vagn", "f. 1824", "† 1890"), FINN: ("Finn", "f. 1817", "† 1870"), GORM: ("Gorm", "f. 1822", "† 1899"), IB: ("Ib Prøve", "f. 1788", "† 1860"),
        BO: ("Bo Prøve", "f. 1818", "† 1881"), KAJ: ("Kaj", "f. 1820", "† 1885"), EJLER: ("Ejler", "f. 1845", "† 1920")}
 VIELSER = {OLE: [("g. 1780 m. Ane Eksempel", "Ane Eksempel")], PER: [("Gift 1° 1812 m. Else Fiktiv", "Else Fiktiv"), ("2° 1822 m. Ida Opdigtet", "Ida Opdigtet")],
-           RUD: [("Gift 1816 m. Lone Skrevet", "Lone Skrevet")], ASGER: [("Gift 1° 1818 m. Signe Digt", "Signe Digt"), ("2° 1821 m. Tora von der Vers", "Tora von der Vers")],
-           HOLGER: [("g. 1° 1820 m. Mette Rim", "Mette Rim"), ("2° 1830 m. Sofie Baronesse Rim", "Sofie Baronesse Rim")],
+           RUD: [("Gift 1816 m. Lone Skrevet", "Lone Skrevet")], ASGER: [("Gift 1° 1818 m. Signe Digt", "Signe Digt"), ("2° 1821 m. Tora Baronesse von der Vers", "Tora Baronesse von der Vers")],
+           HOLGER: [("g. 1° 1820 m. Mette Rim", "Mette Rim"), ("2° 1830 m. Sofie Prinsesse af Rim", "Sofie Prinsesse af Rim")],
            ANNA: [("g. 1840 m. Bo Prøve", "Bo Prøve")], FINN: [("g. 1845 m. Tove Kvad", "Tove Kvad")], IB: [("g. 1816 m. Eva Stub", "Eva Stub")],
            BO: [("g. 1840 m. Anna Prøve", "Anna Prøve")], KAJ: [("g. 1872 m. Tove Kvad", "Tove Kvad")], EJLER: [("g. 1878 m. Lis Tekst", "Lis Tekst")]}
 SVAR = {k: [("person.name", n), ("person.birth", f), ("person.death", d)] + [x for v, a in VIELSER.get(k, ()) for x in (("event.marriage", v), ("relation.marriage", a))]
@@ -188,7 +188,8 @@ def vaelg(q):
 K.Import, K.vaelg = Import, vaelg
 
 
-#: Uden de to poster, der peger på hinanden: Anna og Bo findes én gang hver.  Holgers anden hustru har en titel i navnet og oprettes ikke; Tove Kvad er to.
+#: Uden de to poster, der peger på hinanden: Anna og Bo findes én gang hver.  Asgers anden hustru oprettes
+#: uden titlen midt i navnet; Holgers har et fyrstenavn, som reglen ikke deler, og oprettes ikke; Tove Kvad er to.
 AEGTEFAELLER = ["Ane Eksempel", "Else Fiktiv", "Ida Opdigtet", "Lone Skrevet", "Signe Digt", "Tora von der Vers", "Mette Rim", "Eva Stub", "Tove Kvad", "Tove Kvad", "Lis Tekst"]
 #: ([forældre], [børn]).  Vagns mor mangler, fordi bogen staver hendes navn på to måder; Gorms forældre siger bogen ikke.
 FAMILIER = [(["Ane Eksempel", OLE], [KAREN, PER, IB_KORT, RUD, ASGER, HOLGER]), (["Else Fiktiv", PER], [ANNA]), (["Ida Opdigtet", PER], []), ([PER], [VAGN]),

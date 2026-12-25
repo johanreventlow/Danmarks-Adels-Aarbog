@@ -20,7 +20,12 @@
   {"ind": "Hans von Greve Prøve", "ud": null},
   {"ind": "Else Friherreinde-Prøve Test", "ud": null},
   {"ind": "Hans Greve 2 Prøve", "ud": null},
-  {"ind": "", "ud": null}
+  {"ind": "", "ud": null},
+  {"ind": "Else Prinsesse von Prøveland", "ud": null},
+  {"ind": "Else Hertuginde zu Prøveland", "ud": null},
+  {"ind": "Else Baronesse Af Prøve", "ud": null},
+  {"ind": "Else Freiin von Prøve", "ud": "Else von Prøve"},
+  {"ind": "Else Baronesse Freiin Prøve", "ud": null}
  ],
  "vielse_nummer": [
   {"ind": ["Gift 1° 1812 m. ", "Anna Alfa"], "ud": 1},
