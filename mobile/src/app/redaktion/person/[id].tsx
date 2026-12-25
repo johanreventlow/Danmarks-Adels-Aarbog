@@ -132,8 +132,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const [privat, setPrivat] = useState(modelPrivat);
   const [forrigeModelPrivat, setForrigeModelPrivat] = useState(modelPrivat);
   if (modelPrivat !== forrigeModelPrivat) { setForrigeModelPrivat(modelPrivat); setPrivat(modelPrivat); }
-  // Levende og private personer kan læserne ikke se; så ser de heller ikke oplysningerne.
-  const skjult = !person || Boolean(person.levende) || privat;
+  // Kan læserne ikke se personen, eller vides det ikke, ser de heller ikke oplysningerne.
+  const skjult = privat || ev?.kanSes !== true;
   const markeringLaeserne = kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'ingen', skjult });
 
   // Sektion-niveau "opret nyt fact"-form (operation B): hvilket felt + scratch-værdier.

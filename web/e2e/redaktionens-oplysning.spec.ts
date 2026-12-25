@@ -89,7 +89,7 @@ for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['te
     if (registreret) {
       await panel.getByLabel('Kilde', { exact: true }).selectOption(String(KIRKEBOG.id));
       await panel.getByLabel('Trykt side').fill('12');
-      await expect(panel.getByText('Læserne ser kilden')).toBeVisible();
+      await expect(panel.getByText('Læserne ser kilden, når oplysningen står som redaktionens')).toBeVisible();
     }
     await panel.getByLabel('Note (vises ikke på siden — skriv intet fortroligt)').fill(NOTE);
     await panel.getByRole('button', { name: 'Gem', exact: true }).click();

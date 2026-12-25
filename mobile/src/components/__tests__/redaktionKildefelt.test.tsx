@@ -2,6 +2,9 @@
 import { buildModel } from '@daa/core';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+let mockKanSes: boolean | undefined = true;
+beforeEach(() => { mockKanSes = true; });
+
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '-1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
@@ -23,7 +26,7 @@ jest.mock('../../data/redaktionRead', () => {
   const aldrig = () => new Promise(() => undefined);
   return {
     ...Object.fromEntries(Object.entries(rigtig).map(([navn, v]) => [navn, navn.startsWith('fetch') ? aldrig : v])),
-    fetchPersonEvidence: () => Promise.resolve({ koen: 'ukendt', felter: {} }),
+    fetchPersonEvidence: () => Promise.resolve({ koen: 'ukendt', felter: {}, kanSes: mockKanSes }),
     fetchForaeldreUkendtMarkering: () => Promise.resolve(null),
   };
 });
@@ -31,7 +34,7 @@ jest.mock('../../data/redaktionRead', () => {
 import PersonEditor from '../../app/redaktion/person/[id]';
 import { useStore } from '../../store/useStore';
 
-const visPerson = async (over: { privat?: boolean; levende?: boolean } = {}) => {
+const visPerson = async (over: { privat?: boolean } = {}) => {
   useStore.setState({
     session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
     redaktionModel: buildModel({
@@ -60,7 +63,9 @@ test('to_tekster_ved_kildefelt: »forældre ukendt« og »+ Ny …«', async () 
   expect(screen.getAllByText('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.')).toHaveLength(2);
 });
 
-test.each([['levende', { levende: true }], ['privat', { privat: true }]])('en person, der er %s: det loves ikke, at læserne ser oplysningen', async (_navn, over) => {
+test.each([['kan ikke ses (levende, ikke publiceret eller ukendt)', false, {}], ['vides det ikke', undefined, {}], ['er lige gjort privat', true, { privat: true }]] as const)(
+  'personen %s: det loves ikke, at læserne ser oplysningen', async (_navn, kanSes, over) => {
+  mockKanSes = kanSes;
   await visPerson(over);
   siger('Kilde (fx DAA 1939 s.97)', 'Noten vises ikke på siden — skriv intet fortroligt.');
   await fireEvent.press((await screen.findAllByText(/^\+ Ny .*(titel|død)/i))[0]);

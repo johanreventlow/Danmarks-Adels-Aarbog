@@ -88,7 +88,7 @@ const foedt = (o: Oplysning): FeltEvidens => ({
   felt: 'foedt', faktatype: 'fødsel', factId: 90311, // positiv: factId <= 0 er Redaktions pladsholder for »intet fakta endnu«
   konklusionAssertionId: o.assertionId, oplysninger: [o], uenig: false, stedId: null, stedNavn: null,
 });
-const medFoedt = (o: Oplysning) => mocks.fetchPersonEvidence.mockResolvedValue({ felter: { foedt: [foedt(o)] }, koen: null });
+const medFoedt = (o: Oplysning) => mocks.fetchPersonEvidence.mockResolvedValue({ felter: { foedt: [foedt(o)] }, koen: null, kanSes: true });
 
 // Standardsvaret følger det sendte, som den rigtige skriver gør (#552).
 const somSendt = async (_c: unknown, o: { dryRun: boolean }) => ({ dryRun: o.dryRun, call: { fn: 'red_x', args: {} }, direkte: true, result: null });
@@ -754,7 +754,9 @@ describe('Redaktion — to_tekster_ved_kildefelt (#552)', () => {
     const g = await waitFor(() => gruppe('Forældre ukendt'));
     advarer(rolle === 'redaktion' ? note(g) : within(g).getByLabelText('Kildeangivelse'));
   });
-  test.each([['levende', { levende: true }], ['privat', { privat: true }]])('en person, der er %s: det loves ikke, at læserne ser oplysningen', async (_navn, over) => {
+  test.each([['levende', { levende: true }, true], ['privat', { privat: true }, true], ['skjult af andre grunde (ikke publiceret, ukendt levende-status)', {}, false],
+    ['uden kendt synlighed', {}, undefined]] as const)('en person, der er %s: det loves ikke, at læserne ser oplysningen', async (_navn, over, kanSes) => {
+    mocks.fetchPersonEvidence.mockImplementation(((hent) => async (...a: unknown[]) => ({ ...(await hent(...a)), kanSes }))(mocks.fetchPersonEvidence.getMockImplementation()!));
     mocks.fetchRedaktionPersoner.mockResolvedValue([{ id: '-1559', navn: 'Opdigtet Person', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false, ...over }]);
     const g = await aabn(FORMULARER[0]);
     expect(advarer(note(g))).toBe('Noten vises ikke på siden.');

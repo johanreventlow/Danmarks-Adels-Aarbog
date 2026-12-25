@@ -172,9 +172,9 @@ describe('to_tekster_ved_kildefelt', () => {
   });
   it('med en registreret kilde ser læserne den', () => {
     vis({ personkilde: { faktatype: 'død' }, vaerdi: { ...TOM_KILDE, sourceId: 1 } });
-    siger('Læserne ser kilden');
+    siger('Læserne ser kilden, når oplysningen står som redaktionens');
   });
-  it.each([[false, 'Læserne ser kilden'], [true, 'Noten vises ikke på siden.'], [null, 'Noten vises ikke på siden.']])(
+  it.each([[false, 'Læserne ser kilden, når oplysningen står som redaktionens'], [true, 'Noten vises ikke på siden.'], [null, 'Noten vises ikke på siden.']])(
     'en udgave vises kun som kilde ved min vurdering: bogens ord = %s', (bogensOrd, tekst) => {
       vis({ personkilde: { faktatype: 'død' }, vaerdi: { ...TOM_KILDE, sourceId: 2, bogensOrd } });
       siger(tekst);

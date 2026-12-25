@@ -2707,7 +2707,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         </div>
 
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
-        <ForaeldreUkendtControl key={p.id} personId={p.id} skjult={p.levende || p.privat} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
+        <ForaeldreUkendtControl key={p.id} personId={p.id} skjult={skjultForLaesere(p.id)} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
         <ForaeldrePaastandeControl personId={p.id} run={run} sammeSom={sammeSom} />
 
         {showAnno && (
@@ -3473,10 +3473,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     return <div onClick={gemmer ? undefined : luk} aria-disabled={gemmer} style={{ ...btnGhost, opacity: gemmer ? 0.45 : 1, cursor: gemmer ? 'not-allowed' : 'pointer' }}>Annullér</div>;
   }
 
-  // Levende og private personer kan læserne ikke se; så ser de heller ikke oplysningerne.
+  // Kan læserne ikke se personen, eller vides det ikke, ser de heller ikke oplysningerne. Knapperne »Privat« og »Levende« slår igennem
+  // med det samme (persons); resten følger personens egen indlæsning (evidence).
   function skjultForLaesere(pid: string): boolean {
     const p = persons.find((x) => x.id === pid);
-    return !p || p.levende || p.privat;
+    return !p || p.levende || p.privat || evidence?.kanSes !== true;
   }
 
   function renderFactCard(pid: string, label: string, f: FeltEvidens) {
@@ -4482,7 +4483,7 @@ const annoBox: React.CSSProperties = { border: '1px dashed rgba(136,26,51,.4)', 
 // retract af konklusionen, review 26 HIGH 2) gennem det almindelige `run`/submitChange-flow (dry-run/
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
 function ForaeldreUkendtControl({ personId, skjult, revision, run, spoerg, sources, kildelisteFejl, dryRun, binder }: {
-  personId: string; skjult: boolean; // skjult for læserne (levende eller privat)
+  personId: string; skjult: boolean; // læserne kan ikke se personen, eller det vides ikke
   revision: number; // stiger efter en fortrydelse: markeringen hentes igen
   run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<{ dryRun: boolean } | undefined>;
   spoerg: (valg: BekraeftValg) => void;

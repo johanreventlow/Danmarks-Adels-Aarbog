@@ -130,7 +130,7 @@ describe('hvad rettelsen rammer', () => {
     expect(panel().getByText('Læserne ser oplysningen. Noten vises ikke på siden.')).toBeTruthy();
     fireEvent.change(panel().getByLabelText('Kilde'), { target: { value: '900011' } });
     expect(panel().getByLabelText('Note (vises ikke på siden — skriv intet fortroligt)')).toBeTruthy();
-    expect(panel().getByText('Læserne ser kilden')).toBeTruthy();
+    expect(panel().getByText('Læserne ser kilden, når oplysningen står som redaktionens')).toBeTruthy();
   });
   test('kalder_den_valgte: red_edit_oplysning på den valgte påstand, med datogrænser og kilde', async () => {
     vis([DOED, DOED_GL]);
