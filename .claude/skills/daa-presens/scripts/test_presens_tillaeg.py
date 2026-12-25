@@ -201,7 +201,7 @@ def plan(res, b, svar=None, samme=()):
 
 
 def laeg(e, noder, s, b, svar):
-    return pt.laeg_plan(e, s, b, svar)
+    return pt.laeg_plan(e, noder, s, b, svar)
 
 
 def af(p, noegle):
@@ -504,3 +504,186 @@ def test_familien_venter_paa_kortet_om_personen():
 def test_vi_har_boernene_men_ikke_den_anden_foraelder():
     b = basis(person("far", boern=(2, 2)), person("a"))
     assert [k["grund"] for k in plan(liste(post("far", gift=[G1])), b)["kort"]] == ["FAMILIE_MED_EN_PARTNER"]
+
+
+# --- A4: oplysninger
+
+def opl(p, type_, noegle="far"):
+    return [r for r in p["paastande"] if r["type"] == type_ and r["noegle"] == f"L1#{noegle}"]
+
+
+def en(p, type_, noegle="far"):
+    r, = opl(p, type_, noegle)
+    return r["udfald"], r["nuance"], r["mod"]
+
+
+def far(**kw):
+    return plan(liste(post("far", **kw)), FAR)
+
+
+def med_node(b, pid="S#I-1", nid="L0#far", **kw):
+    """Basis med endnu en node på personen, som en tidligere liste ville have givet den."""
+    b = copy.deepcopy(b)
+    p = paa_id(b["personer"])[pid]
+    p["noder"].append(p["noder"][0] | {"id": nid, "udgave": "L0", "prosa": "", "vielser": []} | kw)
+    return b
+
+
+def test_bekraeftet_mere_praecis_og_modstrid():
+    p = plan(liste(post("far", foedt="1950-01-02")), basis(person("far", foedt="1950-01-02")))
+    assert (en(p, "navn"), en(p, "fødsel"), p["kort"]) == (("bekraeftet", None, "S#I-1"),) * 2 + ([],)
+    b = basis(person("far", foedt="1950"))
+    assert en(plan(liste(post("far", foedt="1950-01-02")), b, samme=[("L1#far", "S#I-1")]), "fødsel") == ("mere_praecis", "mere præcis", "S#I-1")
+    l, b = liste(post("far", foedt="1950-01-02")), basis(person("far", foedt="1950-01-03"))
+    p = plan(l, b, samme=[("L1#far", "S#I-1")])
+    k, = p["kort"]
+    assert (en(p, "fødsel"), k["grund"]) == (("kort", None, "S#I-1"), "MODSTRID_FOEDSEL")
+    for valg, udfald in (("modstrid", "modstrid"), ("modstrid_vaelg_om", "modstrid"), ("kun_i_teksten", "kun_i_teksten")):
+        assert en(plan(l, b, {k["id"]: valg}, samme=[("L1#far", "S#I-1")]), "fødsel")[0] == udfald
+
+
+def test_to_noder_hvor_den_ene_har_vaerdien_er_bekraeftet():
+    b = med_node(basis(person("far", foedt="1950-01-03")), foedsel=dato("1950-01-02"))
+    p = plan(liste(post("far", foedt="1950-01-02")), b, samme=[("L0#far", "S#I-1")])
+    assert (en(p, "fødsel"), p["kort"]) == (("bekraeftet", None, "L0#far"), [])
+
+
+def test_en_foedsel_vi_kun_har_stedet_paa_bliver_mere_praecis_og_ikke_et_nyt_faktum():
+    b = basis(person("far", foedt=None))
+    b["personer"][0]["noder"][0]["foedsel"] = dato(None, "Prøveby")
+    p = plan(liste(post("far", foedt="1950-01-02", sted="Prøveby")), b, samme=[("L1#far", "S#I-1")])
+    assert en(p, "fødsel") == ("mere_praecis", "dato", "S#I-1")
+
+
+@pytest.mark.parametrize("sted,udfald", [("Prøveby", ("bekraeftet", None)), ("Andenstad", ("kort", "sted")), (None, ("bekraeftet", None))])
+def test_stedet_foelger_datoen_men_modstrid_er_et_kort(sted, udfald):
+    b = basis(person("far", sted="Prøveby"))
+    assert en(plan(liste(post("far", sted=sted)), b), "fødsel")[:2] == udfald
+
+
+def test_nyt_sted_paa_en_kendt_dato_er_kun_en_note():
+    r, = opl(far(sted="Prøveby"), "fødsel")
+    assert (r["udfald"], r["nuance"], r["trykt"]) == ("bekraeftet", "nyt sted", _foedt("Far"))
+
+
+def test_uden_dato_afgoer_stedet():
+    b = basis(person("far", sted="Prøveby"))
+    for sted, udfald in (("Prøveby", "bekraeftet"), ("Andenstad", "kort")):
+        assert en(plan(liste(post("far", foedt=None, sted=sted)), b, samme=[("L1#far", "S#I-1")]), "fødsel")[0] == udfald
+
+
+def test_ulaeselig_dato_er_et_kort_medmindre_den_er_trykt_ens():
+    b = basis(person("far"))
+    b["personer"][0]["noder"][0]["doed"] = {"raa": "31. febr. 1990", "min": None, "max": None}
+    b["personer"][0]["doed"] = True
+    assert [k["grund"] for k in plan(liste(post("far", doed="1990-02-28")), b)["kort"]] == ["DATO_KAN_IKKE_LAESES"]
+    l = liste(post("far", doed="1990-02-28"))
+    l["poster"][0]["doed"] = {"raa": "31. febr. 1990", "min": None, "max": None, "sted": None, "sogn": None}
+    assert en(plan(l, b), "død")[0] == "bekraeftet"
+    l["poster"][0]["doed"]["raa"] = "..."           # bogen ved det ikke
+    assert opl(plan(l, b), "død")[0]["grund"] == "UDEN_DATO_OG_STED"
+
+
+def test_foedenavn_giver_ikke_falsk_modstrid():
+    b = basis(person("clara mølleby", koen="kvinde", foedt="1950-01-02"))
+    p = plan(liste(post("clara", "Clara Smed", foedt="1950-01-02", foedenavn="Mølleby", koen="kvinde")), b)
+    assert en(p, "navn", "clara") == ("bekraeftet", "fødenavn", "S#I-1")
+    assert (opl(p, "foedenavn", "clara")[0]["udfald"], opl(p, "foedenavn", "clara")[0]["grund"]) == ("kun_i_teksten", "INGEN_PLADS_I_MODELLEN")
+
+
+def test_stillinger_afgoeres_hver_for_sig():
+    b = med_node(FAR, stilling=["smed", "møller"])
+    p = plan(liste(post("far", stilling=["møller", "bager"])), b)
+    assert [(r["trykt"], r["udfald"], r["mod"]) for r in opl(p, "stilling")] == [("møller", "bekraeftet", "L0#far"), ("bager", "aendret", "L0#far")]
+
+
+def test_stilling_foran_navnet_med_komma_er_en_paastand_med_to_dele():
+    b = med_node(FAR, stilling=["smed"])
+    r, = opl(plan(liste(post("far", stilling_foran="smed, bager")), b), "stilling")
+    assert (r["udfald"], r["nuance"]) == ("aendret", "delvis bekræftet (1 af 2)")
+
+
+def test_stilling_genkendes_i_titlerne_og_i_prosaen():
+    b = basis(person("far", titler=["greve", "kammerherre"], prosa="Var i mange år smed i Prøveby."))
+    p = plan(liste(post("far", titel="greve", stilling=["Kammerherre", "smed", "bager"])), b)
+    assert [(r["udfald"], r["nuance"], r["mod"]) for r in opl(p, "stilling")] == [
+        ("bekraeftet", None, "S#I-1"), ("nyt_faktum", "i prosaen", None), ("nyt_faktum", None, None)]
+    assert en(p, "titel") == ("bekraeftet", None, "S#I-1")
+
+
+def test_ny_adelstitel_er_et_kort():
+    l = liste(post("far", titel="grevinde"))
+    for b, udfald in ((basis(person("far", titler=["Comtesse"])), "aendret"), (FAR, "nyt_faktum")):
+        k, = plan(l, b)["kort"]
+        assert (k["grund"], k["valg"]) == ("NY_ADELSTITEL", [udfald, "kun_i_teksten"])
+        assert en(plan(l, b, {k["id"]: udfald}), "titel")[0] == udfald
+    assert en(plan(liste(post("far", titel="komtesse")), basis(person("far", titler=["Comtesse"]))), "titel")[0] == "bekraeftet"
+
+
+def test_doedsdato_paa_en_vi_ikke_har_som_doed_er_et_doedsfald():
+    p = far(doed="1999-01-01")
+    assert en(p, "død") == ("doedsfald", None, None) and af(p, "far")["levende"] is None
+    p = plan(liste(post("far", doed="1999-01-01")), basis(person("far", doed="1999")))
+    assert en(p, "død")[0] == "mere_praecis"
+
+
+def test_en_ny_persons_oplysninger_er_nye_fakta():
+    p = plan(liste(post("far", gift=[G1]), post("a", foraelder="far", titel="greve", stilling=["smed"], sted="Prøveby", doed="1999-01-01")), PAR)
+    assert {(r["type"], r["udfald"]) for r in p["paastande"] if r["noegle"] == "L1#a"} == {
+        (t, "nyt_faktum") for t in ("navn", "fødsel", "død", "titel", "stilling")}
+
+
+def test_vielse_holdes_op_mod_begge_aegtefaellers_noder():
+    # listen har hustruens post; i basis er det mandens post, der bærer vielsen
+    p = plan(liste(post("mor", koen="kvinde", gift=[aegte("Far", viet_sted="Prøveby")])), PAR)
+    r, = opl(p, "vielse", "mor")
+    assert (r["udfald"], r["nuance"], r["mod"], r["relation"]) == ("bekraeftet", "nyt sted", "S#I-1", 0)
+    p = plan(liste(post("far", gift=[aegte("Mor", "1975-05-06")])), PAR)
+    assert [k["grund"] for k in p["kort"]] == ["MODSTRID_VIELSE"]
+
+
+def test_samme_vielse_i_begge_poster_er_kun_ny_en_gang():
+    l = liste(post("far", gift=[aegte("Eva")]), post("e", "Eva", koen="kvinde", gift=[aegte("Far")]))
+    p = plan(l, FAR, samme=[("L1#far/v1", "L1#e")])
+    assert [(r["noegle"], r["udfald"], r["mod"]) for r in p["paastande"] if r["type"] == "vielse"] == [
+        ("L1#far", "nyt_faktum", None), ("L1#e", "bekraeftet", "L1#far")]
+    assert [f["udfald"] for f in p["familier"]] == ["opret"]
+
+
+def test_vielse_uden_netop_en_familie_foelger_familiens_kort():
+    p = plan(liste(post("far", gift=[G1])), basis(person("far"), person("mor", koen="kvinde")))
+    r, = opl(p, "vielse")
+    assert (r["udfald"], r["kort_id"], len(p["kort"])) == ("kort", p["kort"][0]["id"], 1)
+    r, = opl(far(gift=[aegte(None)]), "vielse")
+    assert (r["udfald"], r["grund"]) == ("kun_i_teksten", "INGEN_FAMILIE")
+
+
+def test_skilsmisse_kaldenavn_og_orden_bliver_i_teksten():
+    p = plan(liste(post("far", kaldenavn="Far", ordener=["P*"], til="Prøvegård", gift=[aegte("Mor", skilt=True)])), PAR)
+    assert {t: opl(p, t)[0]["udfald"] for t in ("kaldenavn", "orden", "til", "skilsmisse")} == dict.fromkeys(
+        ("kaldenavn", "orden", "til", "skilsmisse"), "kun_i_teksten")
+
+
+def test_to_poster_om_samme_person_holdes_op_mod_hinanden():
+    def l(**kw):
+        return liste(post("far", doed="1999-01-01"), post("a", noter=[_person("Far", **kw)]))
+    p = plan(l(doed="1999-01-01"), FAR)
+    assert (en(p, "død")[0], en(p, "død", "a/f1")) == ("doedsfald", ("bekraeftet", None, "L1#far"))
+    p = plan(l(doed="1999-01-02"), FAR)
+    assert "POSTERNE_ER_UENIGE_DOED" in [k["grund"] for k in p["kort"]]
+
+
+def test_oplysninger_om_en_der_venter_eller_ikke_oprettes_foelger_personen():
+    l = liste(post("x", stilling=["smed"]))
+    assert {(r["udfald"], r["grund"]) for r in plan(l, FAR)["paastande"]} == {("kort", "VENTER_PAA_KORT")}
+    assert {r["udfald"] for r in plan(l, FAR, {"UDEN_BAAND:L1#x": "ikke_oprettet"})["paastande"]} == {"ikke_oprettet"}
+
+
+def test_regnskabet_stopper_naar_noget_mangler():
+    l = liste(post("far", stilling=["smed", "smed"]), post("a", foraelder="far"))
+    e, noder, s = opdeling(FAR, l)
+    p = laeg(e, noder, s, FAR, {})
+    assert sum(p["optaelling"]["paastande"].values()) == sum(len(q["paastande"]) for x in e["poster"] for q in x["personer"])
+    for del_ in ("personer", "relationer", "paastande"):
+        with pytest.raises(pb.TillaegFejl, match="TILLAEG_REGNSKAB"):
+            pt.regnskab(e, p | {del_: p[del_][1:]})

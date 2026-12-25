@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Afgør, hvad en præsensliste betyder for dem, vi har: hvem er kendt eller ny, og hvilken familie hører de til.  Ingen database."""
+"""Afgør, hvad en præsensliste betyder for dem, vi har: hvem er kendt eller ny, hvilken familie hører de til, og hvad er nyt om dem.  Ingen database."""
 from __future__ import annotations
 
 import re
 from collections import Counter
 
 from presens_basis import TillaegFejl, paa_identitet
-from presens_sammenlign import _aarsafstand, _dag, _faelles_navn, fold, lydnoegle, navneled
+from presens_eksport import _glat
+from presens_sammenlign import (_TITEL, _TITELORD, _aarsafstand, _dag, _faelles_navn, _i_prosa, _med_foedenavn, _stilling_noegle,
+                                bedoem, fakta, fold, lydnoegle, navneled)
 
 FORMAT = "daa-presens-tillaeg/1"
 
@@ -394,20 +396,252 @@ def _virkning(f: dict, person: dict[str, dict], basis: dict) -> list[str]:
     return ud
 
 
+# ---------------------------------------------------------------- oplysninger (T3, T4, N7)
+
+_KUN_I_TEKSTEN = ("kaldenavn", "andet_kaldenavn", "foedenavn", "til", "orden")
+_KODE = {"fødsel": "FOEDSEL", "død": "DOED"}
+_RANG = ("bekraeftet", "mere_praecis", "modstrid", "aendret")
+#: (udfald, nuance, den node, oplysningen er holdt op mod, grund)
+Dom = tuple[str, "str | None", "str | None", "str | None"]
+NYT: Dom = ("nyt_faktum", None, None, None)
+
+
+def _bedst(domme: list[tuple]) -> Dom | None:
+    """Det bedste svar gælder; ved ens rang det uden forbehold, og er alt ændret, den seneste node."""
+    def rang(x):
+        nr, d = x
+        return _RANG.index(d[0]), d[1] is not None, -nr if d[0] == "aendret" else nr
+    return (*min(enumerate(domme), key=rang)[1], None) if domme else None
+
+
+def _doem(k: str, gammel, ny, node: str) -> tuple:
+    udfald, nuance = bedoem(k, gammel, ny)
+    return "mere_praecis" if udfald == "nyt" else udfald, nuance, node
+
+
+def _led(b: dict) -> dict:
+    """En begivenheds dele.  En dato, vi ikke kan læse, er stadig en dato; »...« er det ikke."""
+    raa, sted = b.get("raa") or "", b.get("sted_udledt") or b.get("sted")
+    return {"dato": (b["min"], b["max"]) if b.get("min") else None, "sted": sted if sted != "sst." else None, "sogn": b.get("sogn"),
+            "ulaest": fold(raa) if not b.get("min") and re.search(r"\d", raa) else None}
+
+
+def _begivenhed(ny: dict, gamle: list[tuple[str, dict]]) -> Dom:
+    """Fødsel, død og vielse er én påstand: datoen afgør udfaldet, og stedet følger med, medmindre det er i modstrid."""
+    n = _led(ny)
+    gl = [(i, g) for i, g in ((i, _led(b)) for i, b in gamle) if any(g.values())]
+    if not any(n.values()):
+        return "kun_i_teksten", None, None, "UDEN_DATO_OG_STED"
+    if not gl:
+        return NYT
+    dom = None
+    med = [(i, g) for i, g in gl if g["dato"]]
+    if n["ulaest"] or n["dato"] and not med and any(g["ulaest"] for _, g in gl):
+        dom = next((("bekraeftet", None, i, None) for i, g in gl if n["ulaest"] and g["ulaest"] == n["ulaest"]), None)
+        if dom is None:
+            return "modstrid", None, gl[0][0], "DATO_KAN_IKKE_LAESES"
+    elif n["dato"]:
+        # har vi begivenheden uden dato, hører datoen til det faktum, vi har
+        dom = _bedst([_doem("foedsel_dato", g["dato"], n["dato"], i) for i, g in med]) or ("mere_praecis", "dato", gl[0][0], None)
+    for k in ("sted", "sogn"):
+        if n[k] and (dom is None or dom[0] != "modstrid"):
+            d = _bedst([_doem(f"foedsel_{k}", g[k], n[k], i) for i, g in gl if g[k]])
+            if d and d[0] == "modstrid":
+                return "modstrid", k, d[2], None
+            if dom is None:
+                dom = d or ("mere_praecis", k, gl[0][0], None)
+            elif not d and dom[1] is None:
+                dom = (dom[0], f"nyt {k}", dom[2], None)
+    return dom
+
+
+def _navnet(ny: dict, gamle: list[dict], identitet: dict[str, int], slaegt: set[str]) -> Dom:
+    n = fakta([ny], identitet, slaegt).get("navn")
+    gl = [(m["id"], g) for m in gamle if (g := fakta([m], identitet, slaegt).get("navn"))]
+    if not gl:
+        return NYT
+    if not n:
+        return "modstrid", None, gl[0][0], "NAVN_KAN_IKKE_SAMMENLIGNES"
+    domme = []
+    for i, g in gl:
+        d = _doem("navn", g["v"], n["v"], i)
+        if d[0] == "modstrid" and (samme := _med_foedenavn(g, n)):
+            d = (*samme, i)
+        domme.append(d)
+    return _bedst(domme)
+
+
+def _titel_noegle(t: str) -> str:
+    t = fold(t).replace("lens", "")
+    return lydnoegle(_TITELORD.get(t, t))
+
+
+def _skiftende(vaerdi: str, titel: bool, gamle: list[dict], titler: list[tuple[str, str]]) -> Dom:
+    """Én titel eller stilling.  En stilling kan også stå som titel hos os; den er kun »ændret«, når vi har en anden stilling."""
+    titler = [(m["id"], m["titel"]) for m in gamle if m["titel"]] + titler
+    stillinger = [(m["id"], x) for m in gamle for x in m["stilling"]]
+    noegle = _titel_noegle if titel else _stilling_noegle
+    for i, x in titler if titel else stillinger + titler:
+        if noegle(x) == noegle(vaerdi) and fold(x):
+            return "bekraeftet", None, i, None
+    stam = [m for m in gamle if m.get("prosa") and m["navn"]]
+    prosa = _i_prosa("stilling", {"raa": vaerdi}, stam)[0] == "bekraeftet" or titel and _i_prosa(
+        "titel", {"v": fold(vaerdi), "raa": vaerdi}, stam)[0] == "bekraeftet"
+    har = titler if titel else stillinger
+    return ("aendret" if har else "nyt_faktum", "i prosaen" if prosa else None, har[-1][0] if har else None, None)
+
+
+def _dele(vaerdi: str, node: dict, gamle: list[dict], titler: list[tuple[str, str]]) -> Dom:
+    """En stilling foran navnet kan være flere (»smed, bager«), men er én påstand og får det svar, der ændrer mest."""
+    dele = [vaerdi] if vaerdi in node["stilling"] else [x.strip() for x in vaerdi.split(",") if x.strip()]
+    domme = [_skiftende(x, bool(re.fullmatch(_TITEL, x)), gamle, titler) for x in dele]
+    nye = [d for d in domme if d[0] != "bekraeftet"]
+    if not nye or len(nye) == len(dele) == 1:
+        return domme[0]
+    udfald, nuance, mod, _ = next((d for d in nye if d[0] == "aendret"), nye[0])
+    antal = len(dele) - len(nye)
+    return udfald, f"delvis bekræftet ({antal} af {len(dele)})" if antal else nuance, mod, None
+
+
+def _saml(b: Dom, e: Dom, titel: bool, kode: str) -> Dom:
+    """Basis' svar (b) og svaret fra personens andre poster i den samme liste (e)."""
+    if e[0] == "modstrid" or titel and e[0] == "aendret":
+        return "modstrid", e[1], e[2], f"POSTERNE_ER_UENIGE_{kode}"
+    return e if b[0] in ("nyt_faktum", "aendret") and e[0] in ("bekraeftet", "mere_praecis") else b
+
+
+def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int], personer: list[dict], familier: list[dict],
+                     basis: dict, svar: dict | None = None) -> list[dict]:
+    """Én række pr. påstand i eksporten, derefter én pr. vielse og en pr. skilsmisse, som eksporten har på relationerne.
+
+    `mod` er den node, oplysningen er holdt op mod: i basis, eller i den samme liste, når personen står i to poster."""
+    svar = svar or {}
+    raekke = {k: r for r in personer for k in r["noegler"]}
+    vores = {p["id"]: p for p in basis["personer"]}
+    paa_node = {n["id"]: n for n in noder}
+    slaegt = slaegtsord(basis)
+    ud: list[dict] = []
+
+    def ny(noegle: str, type_: str, trykt: str | None, grundlag: str, **mere) -> dict:
+        ud.append({"noegle": noegle, "type": type_, "udfald": None, "trykt": trykt, "grundlag": grundlag, "mod": None, "nuance": None,
+                   "grund": None, "svar": []} | mere)
+        return ud[-1]
+
+    def saet(u: dict, dom: Dom, noegler: list[str]) -> None:
+        """Skriver dommen; en modstrid er et kort, til et menneske har svaret."""
+        u |= dict(zip(("udfald", "nuance", "mod", "grund"), dom))
+        if dom[0] == "modstrid":
+            grund = dom[3] or f"MODSTRID_{_KODE.get(u['type'], u['type'].upper())}"
+            s = _spoerg(u, svar, grund, noegler, ["modstrid", "modstrid_vaelg_om", "kun_i_teksten"], mod=dom[2])
+            if s:
+                u |= {"udfald": s["valg"].removesuffix("_vaelg_om"), "grund": grund}
+
+    def personens(u: dict, r: dict) -> bool:
+        """Kommer personen ikke med, eller venter den på et kort, følger oplysningen med."""
+        if r["udfald"] == "kort":
+            _venter(u, r)
+        elif r["udfald"] in _UDEN_FOR:
+            u |= {"udfald": r["udfald"], "grund": "PERSON_IKKE_OPRETTET" if r["udfald"] == "ikke_oprettet" else "UDEN_NAVN"}
+        return u["udfald"] is not None
+
+    for q in _personer(eksport).values():
+        k = q["noegle"]
+        r, node = raekke[k], paa_node[k]
+        kendt = vores.get(r["id"])
+        gamle = kendt["noder"] if kendt else []
+        titler = [(kendt["id"], t) for t in kendt["titler"]] if kendt else []
+        egne = [paa_node[x] for x in r["noegler"][:r["noegler"].index(k)]]
+        for a in q["paastande"]:
+            t = a["type"]
+            u = ny(k, t, a["trykt"], a["grundlag"])
+            if personens(u, r):
+                continue
+            if t in _KUN_I_TEKSTEN:
+                u |= {"udfald": "kun_i_teksten", "grund": "INGEN_PLADS_I_MODELLEN"}
+                continue
+            titel = t == "titel" or t == "stilling" and bool(re.fullmatch(_TITEL, a["vaerdi"]))
+            if t == "navn":
+                b, e = (_navnet(node, m, identitet, slaegt) for m in (gamle, egne))
+            elif t in ("fødsel", "død"):
+                f = {"fødsel": "foedsel", "død": "doed"}[t]
+                b, e = (_begivenhed(node[f], [(m["id"], m[f]) for m in ms]) for ms in (gamle, egne))
+            elif titel:
+                b, e = _skiftende(a["vaerdi"], True, gamle, titler), _skiftende(a["vaerdi"], True, egne, [])
+            elif t == "stilling":
+                b, e = _dele(a["vaerdi"], node, gamle, titler), _dele(a["vaerdi"], node, egne, [])
+            else:
+                raise TillaegFejl(f"UKENDT_PAASTAND:{k}")
+            if t == "død" and kendt and not kendt["doed"] and b[0] == "nyt_faktum":
+                b = ("doedsfald", *b[1:]) if e[0] not in ("bekraeftet", "mere_praecis") else b
+            dom = _saml(b, e, titel, _KODE.get(t, t.upper()))
+            saet(u, dom, r["noegler"])
+            if titel and kendt and dom[0] in ("aendret", "nyt_faktum") and re.fullmatch(_TITEL, a["vaerdi"]):
+                s = _spoerg(u, svar, "NY_ADELSTITEL", r["noegler"], [dom[0], "kun_i_teksten"], mod=dom[2])
+                if s:
+                    u |= {"udfald": s["valg"], "grund": "NY_ADELSTITEL"}
+
+    familie = {nr: f for f in familier for nr in f["relationer"]}
+    tekst = {p["record_key"]: _glat(p["tekst"]) for p in eksport["poster"]}
+    foer: dict[str, list[tuple[str, dict]]] = {}        # familie → vielser, listen allerede har nævnt
+    for nr, x in enumerate(eksport["relationer"]):
+        if x["type"] != "ægteskab":
+            continue
+        u = ny(x["fra"], "vielse", x["trykt"], "ordret" if x["trykt"] and _glat(x["trykt"]) in tekst[x["fra"]] else "udledt", relation=nr)
+        par = [raekke[x[k]] for k in ("fra", "til") if x[k]]
+        f = familie.get(nr)
+        if f and f["udfald"] == "kort":
+            _venter(u, f)
+        elif not f:
+            u |= {"udfald": "ikke_oprettet", "grund": "PERSON_IKKE_OPRETTET"} if any(r["udfald"] == "ikke_oprettet" for r in par) else {
+                "udfald": "kun_i_teksten", "grund": "INGEN_FAMILIE"}
+        else:
+            # kun den med egen post bærer vielsen i sin node, så begge ægtefællers noder spørges
+            hos = [vores[r["id"]]["noder"] if r["id"] in vores else [] for r in par]
+            gamle = [(n["id"], v["dato"]) for mine, hendes in (hos, hos[::-1]) for n in mine for v in n["vielser"]
+                     if v["partner"] in {m["id"] for m in hendes} and v["dato"]]
+            vielse = {"raa": x["trykt"], "min": x["date_min"], "max": x["date_max"], "sted": x["sted"], "sogn": x["sogn"]}
+            egne = foer.setdefault(f["familie_id"], [])
+            saet(u, _saml(_begivenhed(vielse, gamle), _begivenhed(vielse, egne), False, "VIELSE"), [f["familie_id"]])
+            egne.append((x["fra"], vielse))
+        if x["skilt"]:
+            ny(x["fra"], "skilsmisse", x["skilt_trykt"], "ordret", relation=nr).update(
+                udfald="kun_i_teksten", grund="INGEN_PLADS_I_MODELLEN")
+    return ud
+
+
 # ---------------------------------------------------------------- planen
 
-def laeg_plan(eksport: dict, sammenligning: dict, basis: dict, svar: dict | None = None) -> dict:
+def regnskab(eksport: dict, plan: dict) -> None:
+    """Hver person, relation og påstand i eksporten har netop ét udfald.  Vielser og skilsmisser tælles for sig, én pr. relation:
+    eksporten har dem på relationerne og ikke blandt påstandene."""
+    alle = _personer(eksport)
+    viet = {nr: r for nr, r in enumerate(eksport["relationer"]) if r["type"] == "ægteskab"}
+    paa = [r for r in plan["paastande"] if "relation" not in r]
+    ens = (sorted(k for r in plan["personer"] for k in r["noegler"]) == sorted(alle)
+           and [r["nr"] for r in plan["relationer"]] == list(range(len(eksport["relationer"])))
+           and Counter((r["noegle"], r["type"]) for r in paa) == Counter((k, a["type"]) for k, q in alle.items() for a in q["paastande"])
+           and [r["relation"] for r in plan["paastande"] if r["type"] == "vielse"] == list(viet)
+           and [r["relation"] for r in plan["paastande"] if r["type"] == "skilsmisse"] == [nr for nr, r in viet.items() if r["skilt"]])
+    if not ens or any(r["udfald"] is None for k in ("personer", "familier", "relationer", "paastande") for r in plan[k]):
+        raise TillaegFejl("TILLAEG_REGNSKAB")
+
+
+def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, svar: dict | None = None) -> dict:
     svar = svar or {}
     personer = afgoer_personer(eksport, sammenligning, basis, svar)
     familier, relationer = afgoer_familier(eksport, personer, basis, svar)
-    raekker = [*personer, *relationer]
+    paastande = afgoer_paastande(eksport, noder, sammenligning["identitet"], personer, familier, basis, svar)
+    raekker = [*personer, *relationer, *paastande]
     if tabt := set(svar) - {s["id"] for r in raekker for s in r["svar"]}:
         raise TillaegFejl(f"SVAR_RAMMER_IKKE:{len(tabt)}")
     kort: dict[str, dict] = {}
     for r in raekker:
         if "kort" in r:
             kort.setdefault(r["kort"]["id"], r.pop("kort"))
-    return {"format": FORMAT, "udgave": eksport["udgave"], "personer": personer, "familier": familier,
-            "relationer": relationer, "kort": [kort[k] for k in sorted(kort)],
+    plan = {"format": FORMAT, "udgave": eksport["udgave"], "personer": personer, "familier": familier,
+            "relationer": relationer, "paastande": paastande, "kort": [kort[k] for k in sorted(kort)],
             "optaelling": {k: dict(Counter(r["udfald"] for r in v)) for k, v in (
-                ("personer", personer), ("familier", familier), ("relationer", relationer))}}
+                ("personer", personer), ("familier", familier), ("relationer", relationer),
+                ("paastande", [r for r in paastande if "relation" not in r]), ("vielser", [r for r in paastande if r["type"] == "vielse"]))}}
+    regnskab(eksport, plan)
+    return plan
