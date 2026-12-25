@@ -408,10 +408,11 @@ BEGIN
   RETURN CASE WHEN cardinality(v_dele)=2 AND v_dele[2] !~ '[0-9]' THEN private.sikkert_aar(v_dele[1]) END;
 END $$;
 
--- Står der ved et »f.« et årstal efter det givne, sikkert eller ej (»f. 1930 i Prøveby (?)«)? Teksten læses til næste vielse.
+-- Står der ved et »f.« et årstal efter det givne, sikkert eller ej (»f. 1930 i Prøveby (?)«)? Hele resten af teksten læses,
+-- også parenteser og en senere ægtefælle: et årstal for meget koster et kort, et for lidt kan gøre en levende person offentlig.
 CREATE FUNCTION private.foedt_efter(p_tekst text,p_aar integer) RETURNS boolean
 LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,private AS $$
-  SELECT EXISTS (SELECT 1 FROM regexp_matches((regexp_split_to_array(p_tekst,'[2-9][[:space:]]*[°º]'))[1],'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f[.]([^†;,]*)','g') f
+  SELECT EXISTS (SELECT 1 FROM regexp_matches(p_tekst,'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:f[.]|[Ff]ødt)([^†;,]*)','g') f
     CROSS JOIN LATERAL regexp_matches(f[1],'(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])','g') a WHERE a[1]::integer>p_aar)
 $$;
 

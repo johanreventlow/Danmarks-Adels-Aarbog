@@ -536,7 +536,8 @@ def vielsesaaret(k):
     persona = ("(SELECT DISTINCT p.source_persona_id FROM private.interpretation_party_current p JOIN private.interpretation_current i USING (interpretation_key) "
                "WHERE p.party_role='spouse' AND i.predicate='relation.marriage' AND i.value->>'raw' LIKE '%Eva Digt%')")
     grundlag = f"""SELECT private.doedsgrundlag_for_persona({persona},(SELECT writer_config FROM private.reimport_writer_profile WHERE profile_id='px-rygrad'))"""
-    for i, (tilfoejet, opfyldt) in enumerate((("", True), (", f. 1930 i Prøveby (?)", False), (" (f. 1930)", False), (", f. 1850 (?)", True), ("; 2° 1890 m. Ida Prøve, f. 1870", True))):
+    for i, (tilfoejet, opfyldt) in enumerate((("", True), (", f. 1930 i Prøveby (?)", False), (" (f. 1930)", False), (", f. 1850 (?)", True), ("; 2° 1890 m. Ida Prøve, f. 1850", True),
+                                                  (" (g. 2° 1950 m. Per Prøve), f. 1930 (?)", False))):
         db = k.baser.kopi(k.db, f"v{i}")
         psql(db, f"SET session_replication_role=replica; UPDATE private.source_observation SET verbatim_text=replace(verbatim_text,'Eva Digt','Eva Digt{tilfoejet}')")
         g = json.loads(psql(db, grundlag))

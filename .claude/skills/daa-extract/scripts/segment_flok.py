@@ -148,7 +148,7 @@ def foedselsaar(egen: str) -> int | None:
 
 def sen_foedsel(egen: str) -> bool:
     """Står der et årstal efter grænsen ved et »f.«, som ikke kan læses sikkert (»f. 1930 i Prøveby (?)«)?  Så kan personen leve."""
-    return any(int(a) > FOEDT_GRAENSE for m in re.finditer(r"(?<!\w)f\.([^†;]*)", egen) for a in re.findall(_ET_AAR, m[1].split(",")[0]))
+    return any(int(a) > FOEDT_GRAENSE for m in re.finditer(r"(?<!\w)(?:f\.|[Ff]ødt)([^†;,]*)", egen) for a in re.findall(_ET_AAR, m[1]))
 
 
 def sikkert_doedsaar(egen: str) -> int | None:

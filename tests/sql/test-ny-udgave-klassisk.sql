@@ -129,8 +129,8 @@ BEGIN
   FOR v IN SELECT value FROM jsonb_array_elements('[["† 4 Maj 1738",1738],["† efter 1790",null],["† 1790 el. 1791",null],["† 1790, begr. 1790",1790],["levede endnu 1700",null],["†",null],["† 1790/91",null]]') LOOP
     PERFORM pg_temp.kl_tjek('sikkert aar: '||(v->>0),private.sikkert_aar(v->>0) IS NOT DISTINCT FROM (v->>1)::integer);
   END LOOP;
-  FOR v IN SELECT value FROM jsonb_array_elements('[[", f. 1930 i Prøveby (?). ",true],[" (F.: Bo Digt), f. 4 Maj 1930",true],[", f. 1850 † 1930",false],[", f. i Prøveby, 1930 Lærer",false],
-      ["; 2° 1932 m. Ida Prøve, f. 1910",false],[" (Datter af Bo, f. 1860), f. 1930",true],["",false]]') LOOP
+  FOR v IN SELECT value FROM jsonb_array_elements('[[", f. 1930 i Prøveby (?). ",true],[" (F.: Bo Digt), f. 4 Maj 1930",true],[" (F.: Bo Digt og Ida Prøve) f. 1930 (?)",true],[", f. 1850 † 1930",false],[", f. i Prøveby, 1930 Lærer",false],
+      ["; 2° 1932 m. Ida Prøve, f. 1910",true],[" (g. 2° 1950 m. Bo Prøve), f. 1930 (?)",true],[", født 1930 (?)",true],[" (g. 2° 1950 m. Bo Prøve, f. 1930",true],[" (Datter af Bo, f. 1860), f. 1930",true],["",false]]') LOOP
     PERFORM pg_temp.kl_tjek('foedt efter: '||(v->>0),private.foedt_efter(v->>0,1891)=(v->>1)::boolean);
   END LOOP;
   PERFORM pg_temp.kl_tjek('uden_graense_er_reglen_aldrig_opfyldt',
