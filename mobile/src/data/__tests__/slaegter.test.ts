@@ -78,6 +78,12 @@ test('våbenkort: et skjult våben er ikke med, og et kort går til sin egen sl�
   expect(kort('historical')).toEqual([{ id: 'r1', slug: 'reventlow' }, { id: 'a1', slug: 'ask' }, { id: 'fri', slug: 'reventlow' }]);
 });
 
+test('våbenkort: et våben på en linje, der ikke er hentet, står ikke hos Reventlow', () => {
+  const vaaben = [{ id: 'a1', blasonering: '', note: '' }];
+  const { model, slaegter } = slaegtslag(raa, { slaegter: raekker('inactive') }, 'medlem');
+  expect(feedVaaben({ vaaben, vaabenListe: vaaben, vaabenLinjer: [], vaabenKoblinger: [{ ejerType: 'lineage', ejerId: '21', vaabenId: 'a1' }] }, model, slaegter)).toEqual([]);
+});
+
 test.each([[[]], [[{ id: 2, slug: 'ask', navn: 'Ask', status: 'historical' }]], [undefined]])('listen er tom, mangler standardslægten eller blev ikke hentet: kun Reventlow', (slaegter) => {
   const lag = slaegtslag(raa, { slaegter }, 'redaktion');
   expect(lag.slaegter).toBe(SLAEGTER);

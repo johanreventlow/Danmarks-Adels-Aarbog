@@ -84,13 +84,13 @@ describe('standardslægtens id, før listen er hentet', () => {
     expect(standardSlaegtId({ slaegtsnavne: slaegtsnavnePrSlaegt([{ id: 1, slaegt_id: 9, slaegtsnavn: 'Ask' }, { id: 2, slaegt_id: 4, slaegtsnavn: 'Reventlow' }]) })).toBe('4'));
 });
 
-it('våben: gennem slægten eller en linje; en linje uden kendt slægt siger intet', () => {
+it('våben: gennem slægten eller en linje; en linje uden kendt slægt giver en kobling uden slægt', () => {
   const m = vaabensSlaegter({
     koblinger: [{ vaabenId: 'v1', ejerType: 'slaegt', ejerId: '1' }, { vaabenId: 'v1', ejerType: 'lineage', ejerId: '20' }, { vaabenId: 'v2', ejerType: 'lineage', ejerId: '99' }] as never,
     linjer: [{ id: '20', slaegtId: '2' }, { id: '99' }],
   });
   expect([...m.get('v1')!]).toEqual(['1', '2']);
-  expect(m.has('v2')).toBe(false);
+  expect([...m.get('v2')!]).toEqual([]);
 });
 
 it('våbenkort: kun synlige slægters; standardslægtens bliver, når listen ikke kunne hentes', () => {

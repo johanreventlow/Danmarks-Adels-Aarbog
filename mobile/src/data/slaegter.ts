@@ -83,10 +83,9 @@ export function linjensSlug(model: Model, lineageId: string | null, slaegter: re
 export function feedVaaben(
   aux: Pick<Aux, 'vaaben' | 'vaabenListe' | 'vaabenKoblinger' | 'vaabenLinjer'>, model: Model, slaegter: readonly Slaegt[],
 ): { id: string; slug: string }[] {
-  // Koblingerne kunne ikke hentes (buildAux): et våben kan være en skjult slægts, så ingen vises.
-  if (aux.vaabenListe.length > 0 && aux.vaaben.length === 0) return [];
+  const ikkeHentet = aux.vaabenListe.length > 0 && aux.vaaben.length === 0; // buildAux tømmer våbenlisten, når koblingerne mangler
   return synligeVaaben({
-    grundlag: { koblinger: aux.vaabenKoblinger ?? [], linjer: aux.vaabenLinjer ?? [], medierPrVaaben: {} }, vaaben: aux.vaabenListe,
+    grundlag: { koblinger: ikkeHentet ? null : aux.vaabenKoblinger ?? [], linjer: aux.vaabenLinjer ?? [], medierPrVaaben: {} }, vaaben: aux.vaabenListe,
   }, slaegter, standardSlaegtId(model)).map((v) => ({ id: v.id, slug: v.slaegtSlug ?? STANDARD_SLAEGT }));
 }
 

@@ -81,25 +81,29 @@ export function besiddelsensSlaegter(e: { ejerIds?: readonly string[] | null }, 
   return fundne.length ? fundne : slaegtPersoner.filter((s) => s.slaegt.slug === STANDARDSLAEGT.slug).map((s) => s.slaegt);
 }
 
-/** Våben-id → de slægter, det er koblet til (selv eller gennem en linje). En linje uden kendt slægt siger intet om, hvem våbnet hører til. */
+/** Våben-id → de slægter, det er koblet til (selv eller gennem en linje). Tomt sæt: koblet, men slægten kendes ikke. */
 export function vaabensSlaegter(grundlag: { koblinger: readonly VaabenKobling[]; linjer: readonly { id: string; slaegtId?: string | null }[] }): Map<string, Set<string>> {
   const slaegtAf = new Map(grundlag.linjer.map((l) => [l.id, l.slaegtId ?? null]));
   const ud = new Map<string, Set<string>>();
   for (const k of grundlag.koblinger) {
     const s = k.ejerType === 'slaegt' ? k.ejerId : slaegtAf.get(k.ejerId) ?? null;
-    if (s != null) ud.set(k.vaabenId, (ud.get(k.vaabenId) ?? new Set()).add(s));
+    const slaegter = ud.get(k.vaabenId) ?? new Set();
+    if (s != null) slaegter.add(s);
+    ud.set(k.vaabenId, slaegter); // også uden slægt: et koblet våben er ikke ukoblet
   }
   return ud;
 }
 
 /**
  * Våbnene til forsidens kort. Et våben, der kun er koblet til slægter, brugeren ikke kan se, er ikke med; på en slægts forside
- * (`kunSlug`) kun dens egne. De ukoblede er standardslægtens. `standardId`: dens id, når slægtslisten ikke kunne hentes.
+ * (`kunSlug`) kun dens egne. De ukoblede er standardslægtens. Er koblingerne ikke hentet (`null`), vises ingen, og kan en
+ * koblings slægt ikke findes, vises våbnet ikke: det kan være en skjult slægts. `standardId`: dens id, når slægtslisten ikke kunne hentes.
  */
 export function synligeVaaben<M>(
-  { grundlag, vaaben }: { grundlag: { koblinger: readonly VaabenKobling[]; linjer: readonly VaabenLinje[]; medierPrVaaben: Record<string, M[]> }; vaaben: readonly VaabenRaekke[] }, slaegter: readonly LaeserSlaegt[], standardId: string | null, kunSlug: string | null = null,
+  { grundlag, vaaben }: { grundlag: { koblinger: readonly VaabenKobling[] | null; linjer: readonly VaabenLinje[]; medierPrVaaben: Record<string, M[]> }; vaaben: readonly VaabenRaekke[] }, slaegter: readonly LaeserSlaegt[], standardId: string | null, kunSlug: string | null = null,
 ): (VaabenRaekke & { media: M[]; slaegtSlug?: string })[] {
-  const koblet = vaabensSlaegter(grundlag);
+  if (!grundlag.koblinger) return [];
+  const koblet = vaabensSlaegter({ koblinger: grundlag.koblinger, linjer: grundlag.linjer });
   return vaaben.flatMap((v) => {
     const slugs = !koblet.has(v.id) ? [STANDARDSLAEGT.slug] : slaegter.filter((s) => koblet.get(v.id)!.has(s.id ?? standardId ?? '')).map((s) => s.slug);
     const slaegtSlug = slugs.find((s) => kunSlug === null || s === kunSlug);
