@@ -2,6 +2,7 @@
 """Gør én parset præsensliste klar til import: kildeposter, personer, påstande og relationer.  Skriver ikke i nogen database.
 
   presens_eksport.py poster.json --sammenligning sammenligning.json --pdf-sha256 <sha> --ud importklar.json
+                     [--udelad udelad.json [--set-efter <record_key>] [--navnebror <record_key>] [--slaegtsnavn <navn>]]
 
 Bopæl kommer ikke med (projektejeren 2026-12-24): feltet udelades, og `[…]` i den ordrette tekst bliver til `[bopæl udeladt]`.
 Hver påstand bærer den trykte form.  Står den ikke ordret i posten (»sst.«, et familiebånd fra en overskrift, en rettet
@@ -222,17 +223,29 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sammenligning", type=Path)
     ap.add_argument("--pdf-sha256", required=True)
     ap.add_argument("--ud", type=Path, required=True)
+    ap.add_argument("--udelad", type=Path, help="udelad.json: slettede personer, der ikke må komme med")
+    ap.add_argument("--set-efter", action="append", default=[], help="post, hvor gennemsynsfundene er godkendt")
+    ap.add_argument("--gennemsyn", type=Path, help="privat fil med teksten i de poster, der skal ses efter")
+    ap.add_argument("--navnebror", action="append", default=[], help="post, hvor det fulde navn er en andens")
+    ap.add_argument("--slaegtsnavn", action="append", default=[])
     a = ap.parse_args(argv)
+    import presens_udelad                # her: presens_udelad bruger selv dette modul
     res = json.loads(a.poster.read_text(encoding="utf-8"))
     ident = json.loads(a.sammenligning.read_text(encoding="utf-8"))["identitet"] if a.sammenligning else None
     try:
         ud = eksport(res, ident) | {"pdf_sha256": a.pdf_sha256}
-    except EksportFejl as e:
+        if a.udelad:
+            ud = presens_udelad.udelad(ud, json.loads(a.udelad.read_text(encoding="utf-8")), a.set_efter,
+                                       tuple(a.slaegtsnavn) or presens_udelad.SLAEGTSNAVNE, a.navnebror)
+    except (EksportFejl, presens_udelad.EksportFejl) as e:      # to klasser, når filen køres direkte
+        if a.gennemsyn and getattr(e, "gennemsyn", None):
+            write_private_replace(a.gennemsyn, json.dumps(e.gennemsyn, ensure_ascii=False, indent=1) + "\n")
         print(f"FEJL {e}", file=sys.stderr)
         return 2
     write_private_replace(a.ud, json.dumps(ud, ensure_ascii=False, indent=1) + "\n")
     pers = [q for p in ud["poster"] for q in p["personer"]]
-    print(json.dumps({"udgave": ud["udgave"], "poster": len(ud["poster"]), "personer": len(pers),
+    ude = {k: len(ud["udeladt"][k]) for k in ("poster", "personer")} if "udeladt" in ud else None
+    print(json.dumps(({"udeladt": ude} if ude else {}) | {"udgave": ud["udgave"], "poster": len(ud["poster"]), "personer": len(pers),
                       "levende": dict(Counter(str(q["levende_pr_udgave"]) for q in pers)),
                       "genfundet_i_stamtavlen": sum(bool(q["foreslaaet_samme_som"]) for q in pers),
                       "paastande": dict(Counter(x["grundlag"] for q in pers for x in q["paastande"])),

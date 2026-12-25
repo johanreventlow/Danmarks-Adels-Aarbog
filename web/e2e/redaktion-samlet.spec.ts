@@ -77,7 +77,7 @@ for (const [navn, viewport] of [['computer', { width: 1280, height: 800 }], ['te
     await panel.getByLabel('Kilde', { exact: true }).selectOption({ label: 'DAA Eksempel 1950' });
     await panel.getByLabel('Trykt side').fill('12');
     await panel.getByRole('radio', { name: 'Min vurdering, med henvisning til bogen' }).check();
-    await expect(panel.getByTestId('laeserne-ser')).toHaveText('Læserne ser den i leveårene');
+    await expect(panel.getByTestId('laeserne-ser')).toHaveText('Læserne ser den på siden og i leveårene');
     await panel.getByRole('button', { name: 'Gem', exact: true }).click();
 
     // Panelet lukker, og siden viser databasens nye svar ved siden af bogens ord.

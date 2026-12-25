@@ -4,6 +4,7 @@ import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, Vie
 import { InitialBadge } from '../../../components/InitialBadge';
 import { TopBar } from '../../../components/TopBar';
 import { SektionGraense } from '../../../components/Fejlgraense';
+import { HenteFejl } from '../../../components/redaktion/HenteFejl';
 import { CenterMsg } from '../../../components/CenterMsg';
 import { FaktaKort, type FaktaAction } from '../../../components/redaktion/FaktaKort';
 import { HaendelseTidslinje } from '../../../components/redaktion/HaendelseTidslinje';
@@ -61,9 +62,9 @@ import {
 } from '../../../data/redaktionRead';
 import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, type SameAsEdge } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, kildefeltTekst, type SameAsEdge } from '@daa/core';
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
-import { MANGE_FELT, type Change } from '../../../data/redaktionWrite';
+import { FELT_FAKTATYPE, MANGE_FELT, type Change } from '../../../data/redaktionWrite';
 import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
 import { genindlaesRedaktion } from '../../../store/genindlaesRedaktion';
 import { useStore } from '../../../store/useStore';
@@ -146,6 +147,10 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
     if (harHaftFokus.current) genhentPrivat();
     harHaftFokus.current = true;
   }, [genhentPrivat]));
+
+  // Kan læserne ikke se personen, eller vides det ikke (heller ikke mens »Privat« hentes), ser de heller ikke oplysningerne.
+  const skjult = privatHentes > 0 || privatH.data !== false || ev?.kanSes !== true;
+  const markeringLaeserne = kildefeltTekst({ faktatype: 'forældre_ukendt', kilde: 'ingen', skjult });
 
   // Sektion-niveau "opret nyt fact"-form (operation B): hvilket felt + scratch-værdier.
   const [addFelt, setAddFelt] = useState<string | null>(null);
@@ -408,8 +413,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
               </Pressable>
             ))}
           </View>
-          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted}
+          <TextInput value={markKilde} onChangeText={setMarkKilde} placeholder="Kilde (fx DAA 1939 s.97)" placeholderTextColor={Colors.inkMuted} accessibilityHint={markeringLaeserne}
             style={{ fontSize: 13, paddingHorizontal: 10, paddingVertical: 8, borderRadius: Radius.field, borderWidth: 1, borderColor: Border.light, backgroundColor: Colors.surfaceRaised, color: Colors.ink, marginBottom: 8 }} />
+          <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{markeringLaeserne}</Body>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable onPress={() => setPending({ art: 'markerForaeldreUkendt', subjektType: 'person', subjektId: id!, vaerdi: markGrade, kildeFritekst: markKilde.trim() || undefined })}
               style={{ flex: 1, paddingVertical: 9, borderRadius: Radius.field, backgroundColor: Colors.bordeaux, alignItems: 'center' }}>
@@ -454,7 +460,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                 <Mono size={9} color={Colors.inkMuted} style={{ marginBottom: 8 }}>— ingen oplysninger</Mono>
               ) : (
                 facts.map((fe) => (
-                  <FaktaKort key={fe.factId} felt={felt} evidens={fe} hideFeltLabel label={FELT_LABEL[felt] ?? felt} onAction={onAction} />
+                  <FaktaKort skjult={skjult} key={fe.factId} felt={felt} evidens={fe} hideFeltLabel label={FELT_LABEL[felt] ?? felt} onAction={onAction} />
                 ))
               )}
               {/* Operation B: opret nyt distinkt fact under feltet (fx ny titel). */}
@@ -471,10 +477,12 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                   <TextInput
                     style={personEditorSheetStyles.addInput}
                     placeholder="Kilde (valgfri)"
+                    accessibilityHint={kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen', skjult })}
                     placeholderTextColor={Colors.inkMuted}
                     value={addScratch.kilde}
                     onChangeText={(v) => setAddScratch((s) => ({ ...s, kilde: v }))}
                   />
+                  <Body size={12} color={Colors.inkMuted} style={{ marginBottom: 8 }}>{kildefeltTekst({ faktatype: FELT_FAKTATYPE[felt] ?? felt, kilde: 'ingen', skjult })}</Body>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Pressable
                       style={personEditorSheetStyles.addOpret}
@@ -505,7 +513,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         })}
 
         {/* #558: dekoration, tilnavn, adling, klosterindgang, dødsårsag — kun når personen har dem. */}
-        <EkstraOplysninger felter={ev?.felter ?? {}} onAction={onAction} onOpret={opretEkstra} />
+        <EkstraOplysninger skjult={skjult} felter={ev?.felter ?? {}} onAction={onAction} onOpret={opretEkstra} />
 
         {/* Køn (redigerbart — arbejdsværdi, ikke et fact) */}
         <View style={{ marginBottom: 6 }}>
@@ -952,18 +960,6 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   );
 }
 
-// En læsefejl i en sektion: siges som fejl med »Prøv igen« — aldrig som tom sektion (review 37 W2).
-function HenteFejl({ hvad, onProevIgen }: { hvad: string; onProevIgen: () => void }) {
-  return (
-    <View style={editorStyles.henteFejl}>
-      <Body size={12.5} color={Colors.danger} style={{ flex: 1 }}>Kunne ikke hente {hvad}.</Body>
-      <Pressable onPress={onProevIgen} accessibilityRole="button" hitSlop={8}>
-        <BtnLabel size={12} color={Colors.bordeaux}>Prøv igen</BtnLabel>
-      </Pressable>
-    </View>
-  );
-}
-
 function StoryEditorSheet({ draft, sources, onChange, onClose, onGem }: {
   draft: StoryDraft;
   sources: { id: string; titel: string; slags: string; udgave: string }[];
@@ -1125,17 +1121,5 @@ const editorStyles = StyleSheet.create({
   },
   sekRad: {
     paddingVertical: 4,
-  },
-  henteFejl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: Colors.danger,
-    borderRadius: Radius.field,
-    backgroundColor: Colors.dangerTint,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginVertical: 8,
   },
 });

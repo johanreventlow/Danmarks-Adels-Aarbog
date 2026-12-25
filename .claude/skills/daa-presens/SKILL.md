@@ -6,7 +6,7 @@ description: >-
   Brug ALTID når brugeren vil udtrække/parse/importere en præsensliste,
   nulevende-medlemsliste, "presens", eller en almindelig årbogs-families-
   opslag (modsat den store stamtavle — brug /daa-extract til stamtavler).
-  Pipeline: to Claude-læsninger af sider på allowlisten i `ocr_forbered.py`
+  Pipeline: én Claude-læsning af sider på allowlisten i `ocr_forbered.py`
   (listen handler om nulevende, invariant 8), deterministisk parser, kobling og
   sammenligning med stamtavlen og eksport uden bopæl. Import til databasen
   kræver en ændret importvej og er ikke mulig endnu.
@@ -31,17 +31,25 @@ hvad der IKKE udtrækkes. Skema: `references/presens-schema.json`.
 
 ## Gældende vej (fra 2026-12-24, #883)
 
+**I en cloudsession:** bøger, stamtavlefiler og udtræk ligger i det private repo `johanreventlow/danmarks-adels-aarbog-kilder` (`boeger/`,
+`stamtavle/`, `work_praesensliste_*/`). Tilføj det med `add_repo` (adgang `push`), læs dets `CLAUDE.md`, brug dets mapper i kommandoerne nedenfor, og
+push til dets `main` efter hvert trin. Import til databasen sker kun fra projektejerens Mac.
+
 Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. Resultat og mangelliste:
 `docs/evidensbaseret-genimport/praesenslister-forundersoegelse/README.md`.
 
-1. `ocr_forbered.py` (daa-extract) laver sidebilleder af siderne på allowlisten. To Claude-læsere læser hver for sig efter
-   `ocr_laesning_brief.md` og `references/laesning-tillaeg.md`; uenighed og `⟨?…⟩` afgøres på scanningen → `verificeret.txt`.
+1. `ocr_forbered.py` (daa-extract) laver sidebilleder af siderne på allowlisten. Én Claude-læser (Opus) læser dem efter
+   `ocr_laesning_brief.md` og `references/laesning-tillaeg.md` til `laesning/opus/`. `presens_tekstlag.py <liste> --ud <liste>/kontrol` holder
+   læsningen op mod PDF'ens tekstlag; Claude ser de udpegede linjer (og `⟨?…⟩`) efter på `ark-N.png` → `verificeret.txt`. Tjek selv, at
+   afsnittets første og sidste linje er med. Skal over 30 % af linjerne ses efter, er tekstlaget for dårligt: brug to læsere (`ocr_sammenlign.py`).
 2. `presens_parser.py` deler teksten i poster med familiebånd. Bogens trykfejl og fejlplacerede poster rettes kun i
    `rettelser.json`, hver med en grund. Den skal ende med 0 ulæste linjer og 0 afvigelser.
 3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.
 4. `presens_sammenlign.py` kobler personer på tværs af lister og stamtavle og fordeler forskellene på fem udfald. Afgørelser og
    forklarede forskelle står i `kobling.json`. `ubrugte_koblinger` er dem, der nævner en post uden for kørslen; andet end 0 er som regel et
    forkert id eller en liste, der mangler.
+   **Dødslister** (`work_doedslister/`) læses på samme måde som i trin 1. `doedsliste_parser.py 1997-99=<fil> … --ud doedslister.json` tager alle
+   årbøger på én gang, så en person, der står under to slægter eller i to årbøger, får ét nummer (`person`).
 5. `presens_eksport.py` skriver importklare filer uden bopæl.
 6. Tillægget (design: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`) afgør, hvad listen betyder for dem, vi
    har. Listerne tages én ad gangen, den ældste først, og `sammenligning.json` skal rumme stamtavlen (`--gammel-stamtavle`) og alle listerne:
@@ -69,6 +77,44 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
 
    **Her slutter vejen i dag:** en godkendt plan kan ikke skrives i databasen; importvejen kan hverken skrive om nulevende eller om
    personer, vi allerede har.
+
+### Holde en slettet person ude af en liste (#883)
+
+Design: `docs/superpowers/specs/2026-12-25-sletning-af-bogtekst-design.md` afsnit 6. `poster.json` ændres ikke; eksporten bestemmer, hvem der
+er med.
+
+- Arket spørger (`TIDLIGERE_SLETTET`), når en ny står i samme rolle til en kendt som en slettet tekst (`basis.slettede`). Svaret »Nej, hold
+  personen helt ude« er intet svar i `svar.json`: kør `presens_tillaeg_ark.py svar … --eksport <liste>/importklar.json --udelad
+  <liste>/udelad.json`, og kør derefter eksporten igen med `--udelad <liste>/udelad.json`. De øvrige svar gælder stadig.
+- `udelad.json` er `{format: "daa-presens-udelad/1", udgave, tekst_sha256, poster, personer, stykker, daekkede}`. En person med egen post tager
+  hele posten med sig. Står personen kun i en andens post, skal dens stykke i `stykker` (bliver til `[udeladt]`):
+  `python3 $S/presens_udelad.py <liste>/importklar.json --find <noegle>` giver positionerne (lav filen uden `--udelad` først). Ved
+  `UDELAD_FLERTYDIG` sættes stykket i hånden ud fra bogen. `daekkede` bliver til `█` med samme længde.
+- `UDELADT_STAAR_STADIG:<kode>:<poster>` standser, til det er rettet eller set efter:
+  - `FULDT_NAVN`: personens fulde navn står der endnu. Ret stykkerne, eller udelad også den node, hvor personen er nævnt. Kun når bogen
+    viser, at det er en anden med samme navn, gives posten med `--navnebror <record_key>`.
+  - `DATO`: en af personens fulde datoer står i den post, personen stod i. `STYKKE`: et stykke tager ikke hele værdien med. Begge rettes
+    altid i `udelad.json`.
+  - `GENNEMSYN`: et fornavn, årstal eller sted står i posten, eller der er klippet i dens tekst (en skilsmissedato eller forældre læses
+    ikke som egne værdier og kan kun ses). `presens_eksport.py … --gennemsyn <privat fil>` skriver teksten i de berørte poster. Læs den, og
+    kør igen med `--set-efter <record_key>` for hver, der er i orden. Slet filen bagefter; den kan rumme netop det navn, der skal væk. Regn med 5-7 poster pr. person i en liste som Reventlows.
+  Andre slægtsnavne end de faste gives med `--slaegtsnavn`. Rettelser og trykfejlsnoter følger ikke med i en post, der er klippet i.
+- `UDELADT_ANDEN_NODE:<noegle>` fra planen: personen står også i en andens post og ville komme ind som ny. Udelad den node også.
+- En færdig JSON- eller JSONL-fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.
+  `NOEGLE` betyder, at personens nøgle står i filen. Arket (HTML) laves af planen; prøv planen, og byg arket igen.
+- **Kendt grænse:** forbogstaver (»A.O.«) og helt andre stavemåder findes ikke. Læs bogens side, når nogen slettes.
+
+**Efter en sletning: find sporene på computeren.** Værktøjet læser kun og sletter aldrig noget selv; det viser sti og `navn`, `noegle` eller
+`side` (alle filer for de PDF-sider, posten kan stå på, og udgavens `verificeret.txt` og `rettelser.json`, fordi en scannet læsning kan have stavet
+navnet anderledes), aldrig navne eller tekst:
+
+```bash
+python3 $S/presens_spor.py <arbejdsmappe> <basisfiler uden for mappen> --noegle <record_key> [--noegle …]
+```
+
+Står personen i flere lister, gives nøglen fra hver. Kør det på hver kopi af mappen: projektmappen, eventuelle worktrees
+og det private kilderepo. I kilderepoet gemmer git også de gamle udgaver, så dér skal historikken renses, ikke kun filen. Projektejeren sletter listens mappe, når listen er importeret og dens fortrydelse
+lukket; bogen kan læses igen med `udelad.json`.
 
 **GDPR-ramme:** kun Claude læser siderne, og kun dem på allowlisten. Listen handler om nulevende, så intet af den må i git, issues, PR'er eller
 tests, og hvem der kan se nulevende i appen, ændres ikke (invariant 8).
@@ -98,8 +144,8 @@ sektions-headers (SØSTRE …) bevares i blok-teksten — LLM'en bruger dem.
 
 > **GDPR-ramme (decisions 2026-12-24, #883; CLAUDE.md invariant 8).** Den trykte præsensliste må læses og udtrækkes af
 > Claude (også Claude-subagenter), men **ingen anden leverandør**, heller ikke Codex i et review.
-> - Kun sider, der står på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`. En ny slægt kræver en ny post i
->   `docs/decisions.md`, og før andre slægter end Reventlow skal databehandlingen være afklaret (#630).
+> - Kun sider, der står på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`. Alle slægters
+>   præsenslister og dødslisterne i de seks årbøger 1997-99 til 2012-14 er frigivet (decisions 2026-12-25, #630); en ny årbog kræver en ny post i `docs/decisions.md`.
 > - Udtræk ligger i `work_praesensliste_*/` (gitignoreret, 0600). `work_presens*/` er fortsat spærret og røres ikke.
 > - Tilladelsen gælder bogens tekst, ikke nulevendes rækker i prod. En sammenligning med prod viser kun antal og id'er.
 > - Bopæl bliver i det lokale udtræk og gøres ikke klar til import. Børn kommer med.
