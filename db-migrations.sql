@@ -82805,12 +82805,20 @@ RETURNS bigint[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 REVOKE ALL ON FUNCTION private.fakta_tilbagetrukne() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.fakta_tilbagetrukne() TO anon, authenticated;
-drop policy if exists anon_read on public.fact;
-create policy anon_read on public.fact for select to anon
-  using (public.entitet_offentlig(subjekt_type, subjekt_id)
-    and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
-drop policy if exists auth_read on public.fact;
-create policy auth_read on public.fact for select to authenticated
-  using (public.entitet_offentlig(subjekt_type, subjekt_id)
-    and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+-- På en frisk base uden db-rls.sql (rækkefølgen schema → migrations → rls) findes entitet_offentlig ikke endnu; db-rls.sql opretter
+-- da politikkerne. Prod har den, og verify-enheden fakta-laeseregel fejler, hvis politikkerne ikke blev sat.
+DO $fakta_laeseregel_politikker$
+BEGIN
+  IF to_regprocedure('public.entitet_offentlig(text,bigint)') IS NOT NULL THEN
+    drop policy if exists anon_read on public.fact;
+    create policy anon_read on public.fact for select to anon
+      using (public.entitet_offentlig(subjekt_type, subjekt_id)
+        and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+    drop policy if exists auth_read on public.fact;
+    create policy auth_read on public.fact for select to authenticated
+      using (public.entitet_offentlig(subjekt_type, subjekt_id)
+        and not (id = any ((select private.fakta_tilbagetrukne())::bigint[])));
+  END IF;
+END
+$fakta_laeseregel_politikker$;
 -- END fakta-laeseregel
