@@ -83,7 +83,8 @@ er med.
   `python3 $S/presens_udelad.py <liste>/importklar.json --find <noegle>` giver positionerne (lav filen uden `--udelad` først). Ved
   `UDELAD_FLERTYDIG` sættes stykket i hånden ud fra bogen. `daekkede` bliver til `█` med samme længde.
 - `UDELADT_STAAR_STADIG:FULDT_NAVN:<poster>` eller `…:DATO:<poster>`: navnet eller en fuld dato står der endnu; ret stykkerne. `…:GENNEMSYN:<poster>`: et fornavn, et årstal eller et sted
-  står også der; se posterne efter, og kør igen med `--set-efter <record_key>` for hver, der hører til en anden. Andre slægtsnavne end de faste
+  står også der; se posterne efter, og kør igen med `--set-efter <record_key>` for hver, der hører til en anden. Det, de tilbageværende selv hedder, er født og er gift, tæller ikke med. Er et `FULDT_NAVN` en navnebrors, og er hans navn rettet for
+  en trykfejl, så tag posten med `--navnebror <record_key>`, men først når bogen er set efter. Andre slægtsnavne end de faste
   gives med `--slaegtsnavn`. Rettelser og trykfejlsnoter følger ikke med i en post, der er taget noget ud af.
 - En færdig fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.
 
@@ -95,7 +96,8 @@ navnet anderledes), aldrig navne eller tekst:
 python3 $S/presens_spor.py <arbejdsmappe> <basisfiler uden for mappen> --noegle <record_key> [--noegle …]
 ```
 
-Står personen i flere lister, gives nøglen fra hver. Projektejeren sletter listens mappe, når listen er importeret og dens fortrydelse
+Står personen i flere lister, gives nøglen fra hver. Kør det på hver kopi af mappen: projektmappen, eventuelle worktrees
+og det private kilderepo. I kilderepoet gemmer git også de gamle udgaver, så dér skal historikken renses, ikke kun filen. Projektejeren sletter listens mappe, når listen er importeret og dens fortrydelse
 lukket; bogen kan læses igen med `udelad.json`.
 
 **GDPR-ramme:** kun Claude læser siderne, og kun dem på allowlisten. Listen handler om nulevende, så intet af den må i git, issues, PR'er eller

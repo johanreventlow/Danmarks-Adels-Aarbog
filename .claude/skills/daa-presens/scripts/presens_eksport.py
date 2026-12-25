@@ -2,7 +2,7 @@
 """Gør én parset præsensliste klar til import: kildeposter, personer, påstande og relationer.  Skriver ikke i nogen database.
 
   presens_eksport.py poster.json --sammenligning sammenligning.json --pdf-sha256 <sha> --ud importklar.json
-                     [--udelad udelad.json [--set-efter <record_key>] [--slaegtsnavn <navn>]]
+                     [--udelad udelad.json [--set-efter <record_key>] [--navnebror <record_key>] [--slaegtsnavn <navn>]]
 
 Bopæl kommer ikke med (projektejeren 2026-12-24): feltet udelades, og `[…]` i den ordrette tekst bliver til `[bopæl udeladt]`.
 Hver påstand bærer den trykte form.  Står den ikke ordret i posten (»sst.«, et familiebånd fra en overskrift, en rettet
@@ -225,6 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ud", type=Path, required=True)
     ap.add_argument("--udelad", type=Path, help="udelad.json: slettede personer, der ikke må komme med")
     ap.add_argument("--set-efter", action="append", default=[], help="post, hvor gennemsynsfundene er godkendt")
+    ap.add_argument("--navnebror", action="append", default=[], help="post, hvor det fulde navn er en andens")
     ap.add_argument("--slaegtsnavn", action="append", default=[])
     a = ap.parse_args(argv)
     import presens_udelad                # her: presens_udelad bruger selv dette modul
@@ -234,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
         ud = eksport(res, ident) | {"pdf_sha256": a.pdf_sha256}
         if a.udelad:
             ud = presens_udelad.udelad(ud, json.loads(a.udelad.read_text(encoding="utf-8")), a.set_efter,
-                                       tuple(a.slaegtsnavn) or presens_udelad.SLAEGTSNAVNE)
+                                       tuple(a.slaegtsnavn) or presens_udelad.SLAEGTSNAVNE, a.navnebror)
     except (EksportFejl, presens_udelad.EksportFejl) as e:      # to klasser, når filen køres direkte
         print(f"FEJL {e}", file=sys.stderr)
         return 2

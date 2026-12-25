@@ -2,12 +2,14 @@
 """Holder en slettet person ude af en præsenslistes eksport, efter valgene i `udelad.json`.  Skriver ikke i nogen database.
 
   presens_udelad.py importklar.json --find <noegle>
-  presens_udelad.py importklar.json --udelad udelad.json --efterproev <fil> [--set-efter <record_key>] [--slaegtsnavn <navn>]
+  presens_udelad.py importklar.json --udelad udelad.json --efterproev <fil> [--set-efter <record_key>]
+                    [--navnebror <record_key>] [--slaegtsnavn <navn>]
 
 `udelad.json` (`daa-presens-udelad/1`) er {format, udgave, tekst_sha256, poster, personer, stykker, daekkede}.  `stykker` bliver til
 `[udeladt]`, `daekkede` til `█` med samme længde; positionerne er i eksportens tekst, og til er eksklusiv.  `importklar.json` er her
 eksporten UDEN `--udelad`.  Bagefter må den udeladtes fulde navn ikke findes nogen steder og personens fulde datoer ikke i den post,
-personen stod i; et enkelt fornavn, et årstal eller et sted hos en anden ses efter og godkendes med `--set-efter`.  Udskrift er kun nøgler, positioner og fejlkoder.
+personen stod i; et enkelt fornavn, et årstal eller et sted hos en anden ses efter og godkendes med `--set-efter`.  Det, en person, der bliver,
+selv hedder eller er født, tæller ikke med.  Er et fuldt navn en andens, men trykt med en fejl, siges det med `--navnebror`.  Udskrift er kun nøgler, positioner og fejlkoder.
 """
 from __future__ import annotations
 
@@ -48,8 +50,9 @@ def _stykker(tekst: str, stykker: list, daekkede: list) -> str:
     return tekst
 
 
-def udelad(ud: dict, valg: dict, set_efter=(), slaegtsnavne=SLAEGTSNAVNE) -> dict:
-    """Eksporten uden de valgte.  `set_efter` er de poster, hvor gennemsynsfundene er set og godkendt."""
+def udelad(ud: dict, valg: dict, set_efter=(), slaegtsnavne=SLAEGTSNAVNE, navnebroedre=()) -> dict:
+    """Eksporten uden de valgte.  `set_efter` er de poster, hvor gennemsynsfundene er set og godkendt, `navnebroedre` dem, hvor det fulde
+    navn er en andens."""
     if valg.get("format") != FORMAT:
         raise EksportFejl("UDELAD_FORMAT")
     if valg.get("udgave") != ud["udgave"]:
@@ -82,7 +85,7 @@ def udelad(ud: dict, valg: dict, set_efter=(), slaegtsnavne=SLAEGTSNAVNE) -> dic
         ny["poster"].append(p | {"tekst": tekst, "personer": kvar})
     ny["relationer"] = [r for r in ud["relationer"] if r["fra"] not in personer and r["til"] not in personer]
     ny["udeladt"] = {"poster": [k for k in poster if k in vaek], "personer": sorted(personer), "foer_sha256": kontrolsum(ud)}
-    _meld(_fund(ud, ny["udeladt"], _haystack(ny), slaegtsnavne), set_efter)
+    _meld(_fund(ud, ny["udeladt"], _haystack(ny), slaegtsnavne), set_efter, navnebroedre)
     return ny
 
 
@@ -193,25 +196,66 @@ def _haystack(ud: dict) -> list[tuple[str, str]]:
         (r["fra"], t) for r in ud["relationer"] for t in _tekster({k: v for k, v in r.items() if k != "type"})]
 
 
+def _forklaret(foer: dict, udeladt: dict) -> tuple[dict[str, list[list[str]]], dict[str, set[str]]]:
+    """(record_key → pr. person eller vielse, der bliver: de trykte ord, der er deres egne; record_key → deres læste værdier).  Et ord, der ligger inde i et andet af
+    samme persons (kaldenavnet i navnet), er ikke med, så det ikke tæller to gange."""
+    vaek = set(udeladt["personer"])
+    ud: dict[str, list[list[str]]] = {}
+    laest: dict[str, set[str]] = {}
+
+    def laeg(noegle: str, vaerdier, felter: list[dict]) -> None:
+        laest.setdefault(noegle, set()).update(_norm(v) for a in felter for k, v in a.items() if k not in _MASKINE and isinstance(v, str))
+        alle = {_norm(v) for v in vaerdier if isinstance(v, str) and v not in ("sst.", "")}
+        ud.setdefault(noegle, []).append([v for v in alle if not any(v != x and v in x for x in alle)])
+
+    for p in foer["poster"]:
+        for q in p["personer"]:
+            if q["noegle"] not in vaek:
+                laeg(p["record_key"], [a.get(k) for a in q["paastande"] for k in ("trykt", "sted_trykt", "sogn")
+                                       if a["type"] != "stilling" and a["grundlag"] == "ordret"], [a for a in q["paastande"] if a["type"] != "stilling"])
+    for x in foer["relationer"]:
+        if x["type"] == "ægteskab" and not {x["fra"], x["til"]} & vaek:
+            laeg(x["fra"].split("/")[0], [x.get(k) for k in ("trykt", "sted", "sogn")], [x])
+    return ud, laest
+
+
+def _uforklaret(moenster: re.Pattern, tekst: str, egne: list[list[str]]) -> bool:
+    """Står det flere gange i teksten, end de, der bliver, selv bærer det?  Er det en navnebror, eller er »greve« hans egen titel, er
+    det forklaret; en omtale oveni er ikke."""
+    if not (antal := len(moenster.findall(tekst))):
+        return False
+    glat = _glat(tekst)             # bogens mellemrum og linjeskift kan være andre i det trykte navn end i postens tekst
+    return antal > sum(len(moenster.findall(v)) for person in egne for v in person if _glat(v) in glat)
+
+
 def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], slaegtsnavne) -> tuple[set[str], set[str], set[str]]:
     """(poster med det fulde navn, poster med en fuld dato, poster med noget, der skal ses efter)."""
-    datoer = {k: re.compile("|".join(sorted(v))) for k, v in _datoer(foer, udeladt).items() if v}
-    fulde, se = (re.compile("|".join(sorted(x))) if x else None for x in _naale(foer, udeladt, slaegtsnavne))
+    datoer = {k: [re.compile(x) for x in sorted(v)] for k, v in _datoer(foer, udeladt).items()}
+    fulde, se = ([re.compile(x) for x in sorted(v)] for v in _naale(foer, udeladt, slaegtsnavne))
+    forklaret, laest = _forklaret(foer, udeladt)
     hele, dato, ord_ = set(), set(), set()
     for noegle, t in haystack:
+        if _norm(t) in laest.get(noegle, ()):
+            continue                    # hele værdien er en andens egen, fx navnebroderens navn
         # både som skrevet og som parseren læser det; hver for sig, så slutningen af den ene ikke danner et navn med den anden
         former = {_norm(t), _norm(flad(t))}
-        if fulde and any(map(fulde.search, former)):
+        egne = forklaret.get(noegle, [])
+
+        def rammer(moenstre) -> bool:
+            return any(_uforklaret(m, f, egne) for m in moenstre for f in former)
+        if rammer(fulde):
             hele.add(noegle)
-        elif noegle in datoer and any(map(datoer[noegle].search, former)):
+        elif rammer(datoer.get(noegle, [])):
             dato.add(noegle)
-        elif se and any(map(se.search, former)):
+        elif rammer(se):
             ord_.add(noegle)
     return hele, dato, ord_
 
 
-def _meld(fund: tuple[set[str], set[str], set[str]], set_efter) -> None:
+def _meld(fund: tuple[set[str], set[str], set[str]], set_efter, navnebroedre=()) -> None:
     hele, dato, ord_ = fund
+    ord_ = ord_ | hele & set(navnebroedre)          # resten af posten skal stadig ses efter
+    hele = hele - set(navnebroedre)
     for kode, poster in (("FULDT_NAVN", hele), ("DATO", dato)):
         if poster:
             raise EksportFejl(f"UDELADT_STAAR_STADIG:{kode}:" + ",".join(sorted(poster)))
@@ -232,7 +276,7 @@ def _i_filen(v, noegle: str = "fil"):
                 yield from _i_filen(x, noegle)
 
 
-def efterproev(foer: dict, ud: dict, fil: Path, set_efter=(), slaegtsnavne=SLAEGTSNAVNE) -> None:
+def efterproev(foer: dict, ud: dict, fil: Path, set_efter=(), slaegtsnavne=SLAEGTSNAVNE, navnebroedre=()) -> None:
     """Samme prøve på en færdig fil: JSON meldes pr. `record_key`, alt andet som »fil«."""
     if not ud.get("udeladt"):
         return
@@ -241,7 +285,7 @@ def efterproev(foer: dict, ud: dict, fil: Path, set_efter=(), slaegtsnavne=SLAEG
         haystack = list(_i_filen(json.loads(raa)))
     except ValueError:
         haystack = [("fil", raa)]
-    _meld(_fund(foer, ud["udeladt"], haystack, slaegtsnavne), set_efter)
+    _meld(_fund(foer, ud["udeladt"], haystack, slaegtsnavne), set_efter, navnebroedre)
 
 
 # ---------------------------------------------------------------- find stykkerne
@@ -289,6 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     hvad.add_argument("--efterproev", type=Path)
     ap.add_argument("--udelad", type=Path)
     ap.add_argument("--set-efter", action="append", default=[])
+    ap.add_argument("--navnebror", action="append", default=[])
     ap.add_argument("--slaegtsnavn", action="append", default=[])
     a = ap.parse_args(argv)
     navne = tuple(a.slaegtsnavn) or SLAEGTSNAVNE
@@ -300,8 +345,8 @@ def main(argv: list[str] | None = None) -> int:
         if not a.udelad:
             raise EksportFejl("UDELAD_FIL_MANGLER")
         # filen prøves for sig: eksporten selv blev prøvet, da den blev lavet
-        ny = udelad(ud, json.loads(a.udelad.read_text(encoding="utf-8")), [p["record_key"] for p in ud["poster"]], navne)
-        efterproev(ud, ny, a.efterproev, a.set_efter, navne)
+        ny = udelad(ud, json.loads(a.udelad.read_text(encoding="utf-8")), [p["record_key"] for p in ud["poster"]], navne, a.navnebror)
+        efterproev(ud, ny, a.efterproev, a.set_efter, navne, a.navnebror)
         print(json.dumps({"efterproevet": 1}))
     except EksportFejl as e:
         print(f"FEJL {e}", file=sys.stderr)

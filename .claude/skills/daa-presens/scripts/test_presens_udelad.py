@@ -96,7 +96,7 @@ def test_find_stykker_afviser_en_eksport_hvor_nogen_er_ude():
 
 
 def test_faelles_fornavn_kan_godkendes_men_ikke_det_fulde_navn():
-    res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Anna", foraelder="far"))
+    res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Bo", foraelder="far", tekst="Bo. Boede hos Anna."))
     with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
         fjern(res, poster=["L1#a"])
     assert fjern(res, ["L1#b"], poster=["L1#a"])
@@ -104,6 +104,28 @@ def test_faelles_fornavn_kan_godkendes_men_ikke_det_fulde_navn():
         res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Bo", foraelder="far", tekst=f"Hos {anden}."))
         with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b"):
             fjern(res, ["L1#b"], poster=["L1#a"])
+
+
+def test_det_andre_selv_hedder_er_intet_fund():
+    # en navnebror og en med samme fornavn; begge navne er deres egne
+    res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Anna Oda", foraelder="far"), post("c", "Anna", foraelder="far"))
+    assert [p["record_key"] for p in fjern(res, poster=["L1#a"])["poster"]] == ["L1#b", "L1#c", "L1#far"]
+
+
+def test_en_omtale_ud_over_navnebroderens_eget_navn_standser():
+    res = liste(post("a", "Anna Oda", foraelder="far"),
+                post("b", "Anna Oda", foraelder="far", tekst="Anna Oda, opkaldt efter Anna Oda."))
+    with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b"):
+        fjern(res, ["L1#b"], poster=["L1#a"])
+
+
+def test_navnebror_er_et_udtrykkeligt_valg_og_resten_skal_stadig_ses():
+    res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Bo", foraelder="far", tekst="Hos Anna Oda."))
+    ud = eksport_af(res)
+    v = valg(ud, poster=["L1#a"])
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
+        pu.udelad(ud, v, (), NAVNE, ["L1#b"])
+    assert pu.udelad(ud, v, ["L1#b"], NAVNE, ["L1#b"])
 
 
 def test_et_fornavn_med_slaegtsnavn_er_det_fulde_navn():
