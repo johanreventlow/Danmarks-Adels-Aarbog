@@ -18,7 +18,7 @@ export type SammenlignSvar =
   | { art: 'samme'; til: ModelPerson; svar: string }
   | { art: 'blod'; til: ModelPerson; svar: string; trin: SammenlignTrin[]; uenighed?: string }
   | { art: 'aegteskab'; til: ModelPerson; svar: string; trin: SammenlignTrin[] }
-  | { art: 'ingen'; til: ModelPerson; svar: 'Ingen blodsforbindelse i Aarbogen' };
+  | { art: 'ingen'; til: ModelPerson; svar: 'Ingen blodsforbindelse registreret' };
 
 export function selvSvar(startEtiket: StartEtiket): string {
   switch (startEtiket) {
@@ -73,5 +73,5 @@ export function sammenlignSvar(
       return { art: 'aegteskab', til, svar: linjeTekst(linje), trin };
     }
   }
-  return { art: 'ingen', til, svar: 'Ingen blodsforbindelse i Aarbogen' };
+  return { art: 'ingen', til, svar: 'Ingen blodsforbindelse registreret' };
 }
