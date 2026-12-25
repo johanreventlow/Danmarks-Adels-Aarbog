@@ -11,9 +11,10 @@
  ],
  "status": {
   "doed_i_bogen": 35,
-  "foedt_senest_graense": 10,
+  "foedt_senest_graense": 9,
   "foraelderens_levetid": 2,
-  "hovedpersonens_levetid": 3,
+  "hovedpersonens_levetid": 2,
+  "mulig_nulevende": 2,
   "voksen_ved_vielsen": 3
  },
  "seneste_foedselsaar": 1902,
@@ -21,5 +22,8 @@
   "B.8.II.1"
  ],
  "ulaeste": [],
- "vielser_sha256": "84db2c81c65e557abce308a9adfc94e2cb59a6910b8fb19ac8dbaef3e2ef5e26"
+ "boern_uden_vielse": [
+  "B.1.-.U"
+ ],
+ "vielser_sha256": "7de3ef7ddcbe83108c9d8c2a88e91216cd262345af00b4959f9d9fd231302c59"
 }
