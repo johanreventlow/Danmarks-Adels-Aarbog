@@ -1,6 +1,7 @@
--- SKRIVER KUN PLANNER-STATISTIK, ingen data (7b L1b). Kaldes af driveren med --apply lige før dækningen måles.
+-- SKRIVER KUN PLANNER-STATISTIK, ingen data (7b L1b). Kaldes af driveren med --apply før en tung læsning, når der er skrevet siden sidst.
 -- Hvorfor: private.import_daekning (dækningsgaten og red_import_skrevet) gik i stå i over 5 minutter på en base uden statistik lige efter store
 -- indsættelser og tog sekunder efter ANALYZE; prods statement_timeout er 2 minutter, og autovacuum når det ikke altid.
+-- Samme liste rækker til udvælgerne: efter S5 med 1.380 poster gav udvaelg_fact_create.sql ikke svar på 55 minutter uden statistik og på 6 sekunder med.
 -- Rettigheder: rollen skal eje tabellerne (i prod postgres, som også kører udvælgerne) eller være superuser. Uden dem springer ANALYZE kun over
 -- med en WARNING; derfor kontrolleres ejerskabet først, og kæden stopper (KAEDE_ANALYSE_FEJL). Ét udsagn pr. tabel, så tidsgrænsen gælder pr. tabel.
 -- Listen er basistabellerne bag import_daekning; tests/sql/test-import-udvaelg.py holder den mod funktionens krop.

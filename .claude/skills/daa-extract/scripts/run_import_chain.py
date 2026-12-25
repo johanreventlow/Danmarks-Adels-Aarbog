@@ -1606,6 +1606,7 @@ class _Rygrad:
         self.proeve = basis / RYGRAD_MAPPE / f"k{koersel}-proeve"
         self.maal = {**maal, "lokal_kopi": lokal_kopi}
         _tjek_maal(self.frossen, self.maal)
+        self.statistik_gammel = modus == "apply"   #: der kan være skrevet, siden databasen sidst fik frisk statistik (frisk_statistik)
         self.autor = self._laes_autorisationer()
         self.indeks = self._laes_indeks()
 
@@ -1763,6 +1764,7 @@ class _Rygrad:
         """Ledets eksport (A: primary-personaer, B: ægtefæller) og gatens udfald for den. Uden uafgjorte personaer på leddet svarer
         eksporten {led, tom: true} uden serverens kandidatkald (som afviser en tom liste): gaten køres ikke, udfaldet er en tom gate."""
         _krav(self.gate is not None, "KAEDE_GATE_MANGLER", "angiv en gate-funktion")
+        self.frisk_statistik()
         eksport = _psql_json(self.psql, HER / "kandidatgate_eksport.sql", {**self.vars(), "led": led}, "KAEDE_GATE_EKSPORT_FEJL", hvad)
         if eksport != {"led": led, "tom": True}:
             return self.gate(eksport, led, self.kp["gate"])
@@ -1834,6 +1836,7 @@ class _Rygrad:
         if trin.get("fil") == "relationspersona":
             raa, m = self.relationspersona_manifest(trin)
             return (raa, m) if m["operations"] else None   # 0 operationer: intet skrives (trin_tomt)
+        self.frisk_statistik()
         variabler = self.vars(koersel=str(self.koersel), rygrad_profil=self.kp["profile_id"])   # V2: udvælgerne vælger rygradsprofilen, ikke "den første med præfiks"
         if trin["navn"] == "s8-familie":   # navneparrene står ikke i databasen: de kommer i godkendelsens inputfil (krydstjek_placering.foraeldre_navnepar)
             self.tjek_godkendelse_input_som_godkendelsen()
@@ -2358,7 +2361,18 @@ class _Rygrad:
         except ValueError:
             raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", filnavn) from None
 
+    def frisk_statistik(self) -> None:
+        """Kaldes før hver tung læsning og skriver kun, når der kan være skrevet siden sidst. Uden statistik lige efter store indsættelser vælger
+        databasen en kvadratisk plan: med 1.380 poster gav udvælgeren efter S5 ikke svar på 55 minutter, og på 5 sekunder med. Autovacuum når det
+        ikke altid, og prods tidsgrænse er 2 minutter. En tør kørsel skriver heller ikke statistik."""
+        if not self.statistik_gammel:
+            return
+        a = _psql_json(self.psql, HER / "rygrad_analyse.sql", self.vars(), "KAEDE_ANALYSE_FEJL", "frisk statistik")
+        _krav(isinstance(a, dict) and _heltal(a.get("analyseret")), "KAEDE_ANALYSE_FEJL", "uddata har forkert form")
+        self.statistik_gammel = False
+
     def udvaelg_igen(self, trin: dict) -> dict:
+        self.frisk_statistik()
         data = _psql_json(self.psql, HER / trin["udvaelger"], self.vars(koersel=str(self.koersel), rygrad_profil=self.kp["profile_id"]),
                           "KAEDE_UDVAELG_FEJL", trin["navn"])
         self.valider_udvaelg(trin, data)
@@ -2609,6 +2623,7 @@ class _Rygrad:
             post["status"] = None
             raise _Venter("venter_paa_autorisation")
         self.tjek_tilstand_uaendret(navn)
+        self.statistik_gammel = True
         kode, stdout, stderr = self.runner([*argv, "--apply", "--authorization", json.dumps(a["authorization"], separators=(",", ":"))])
         status = _runner_status(stdout)
         post.update(exit=kode, status=status)
@@ -2617,9 +2632,7 @@ class _Rygrad:
 
     # -- dækning og skrevet ------------------------------------------------------------------------------------------
     def daekning(self, trin: dict) -> None:
-        if self.modus == "apply":   # frisk statistik: ellers kan dækningen ramme prods tidsgrænse lige efter store indsættelser
-            a = _psql_json(self.psql, HER / "rygrad_analyse.sql", self.vars(), "KAEDE_ANALYSE_FEJL", "statistik før dækningen")
-            _krav(isinstance(a, dict) and _heltal(a.get("analyseret")), "KAEDE_ANALYSE_FEJL", "uddata har forkert form")
+        self.frisk_statistik()
         d = _psql_json(self.psql, HER / "rygrad_daekning.sql", self.vars(), "KAEDE_DAEKNING_FEJL", "dækning")
         _krav(isinstance(d, dict) and _heltal(d.get("hul")) and d["hul"] >= 0 and isinstance(d.get("raekker"), list),
               "KAEDE_DAEKNING_FEJL", "uddata har forkert form")
