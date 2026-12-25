@@ -41,9 +41,12 @@ export function mapRedPerson(r: RawRedPerson): RedPerson {
   };
 }
 
-export async function fetchRedaktionPersoner(): Promise<RedPerson[]> {
-  const rows = await getAll<RawRedPerson>(() =>
-    supabase.from('person').select('id,visning_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat').order('id'));
+// Uden id: alle. Med id: kun den persons linje, efter en rettelse (#860 R39-10).
+export async function fetchRedaktionPersoner(id?: string): Promise<RedPerson[]> {
+  const rows = await getAll<RawRedPerson>(() => {
+    const q = supabase.from('person').select('id,visning_navn,visning_efternavn,visning_foedt,visning_doed,levende,privat');
+    return (id == null ? q : q.eq('id', id)).order('id');
+  });
   return rows.map(mapRedPerson);
 }
 
