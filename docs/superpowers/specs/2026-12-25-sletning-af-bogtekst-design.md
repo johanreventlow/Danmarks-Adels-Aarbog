@@ -80,11 +80,11 @@ Summer inde i en dækket JSON-værdi dækkes med resten.
   omskrives. DELETE og TRUNCATE er uændrede.
 - **Godkendelsen får et værn.** `reimport_authorization` rummer hele listens tekst i én række og har i dag ingen spærring mod ændring. Den får en trigger, der vogter de to
   kolonner med tekst: `authorized_elements` må kun dækkes, og `import_metadata` må udfyldes én gang, som importens egen udstedelse gør i dag, og derefter kun dækkes. Øvrige kolonner ændres som hidtil.
-- **En dækket post tager kun imod sin egen dækkede tekst,** også når kun en del er dækket. En ny forekomst, observation, omtale eller klausul under posten, der ikke er tegn for tegn den dækkede
-  tekst på samme sted, afvises med `BOGTEKST_DAEKKET`. En redaktør kan stadig rette resten af posten, når de sorte felter er de samme. Dækkede overskrifter har en tilsvarende regel. Det gælder også en ny **godkendelse** med teksten, for den gemmer hele listen og kan kaldes for sig. En helt dækket klausul kan ikke være bevis for et nyt forslag, men redaktøren kan stadig afgøre og rette ægtefællens og barnets gamle forslag. Værnet er nødvendigt: genåbnes en fortrudt import og
+- **En dækket post tager kun imod sin egen dækkede tekst,** også når kun en del er dækket. En ny forekomst, observation, omtale eller klausul under posten, der ikke har de samme
+  sorte felter, afvises med `BOGTEKST_DAEKKET`. En redaktør kan derfor stadig rette resten af posten. Dækkede overskrifter har en tilsvarende regel. Det gælder også en ny **godkendelse** med teksten, for den gemmer hele listen og kan kaldes for sig. En helt dækket klausul kan ikke være bevis for en ny fortolkning, men redaktøren kan stadig afgøre og rette ægtefællens og barnets gamle forslag. Værnet er nødvendigt: genåbnes en fortrudt import og
   køres igen med samme manifest, springer skriveren forekomsten over, men skriver observation og omtale på ny med den fulde tekst (`ensure_reimport_source_evidence`).
   Skal listen køres igen, laves et nyt manifest: personens egen post er ikke med, og andres delvist dækkede poster skrives med databasens dækkede tekst. Databasen giver kun tegnpositionerne, og dækningen lægges på det lokale udtræk, så ingen tekst hentes ud. Så beholder ægtefællen sin post som kilde.
-- **Grænsen:** databasen kan genkende en dækket tekst, men ikke et navn, den ikke længere har. Nævner et nyt manifest personen i en oplysning om en anden, fanger databasen det ikke. Det gør det lokale værktøj, som fjerner personen, før manifestet laves, og søgningen efter en prøveimport.
+- **Grænsen:** databasen kan genkende en dækket tekst, men ikke et navn, den ikke længere har. Nævner et nyt manifest personen i en oplysning om en anden, fanger databasen det ikke. Det bæres alene af det lokale værktøj, som fjerner personen, før manifestet laves, og efterprøver det færdige manifest. En redaktør kan også selv skrive navnet igen i en tekstrettelse.
 
 ## 5. Indgange
 
@@ -93,7 +93,7 @@ Summer inde i en dækket JSON-værdi dækkes med resten.
 | `red_slet_person_helt_preview`, `red_slet_person_helt` | Forhåndsvisningen får en del om bogens tekst: antal dækkede poster pr. liste, kontrollisten og **hvad der bliver stående fra bøger, der ikke er mærket**. Dækningen sker i samme transaktion som sletningen |
 | Ny: `red_slet_kildetekst_preview`, `red_slet_kildetekst` | For en person uden profil, og for en hel post fra kontrollisten. Kun redaktion; afviser, hvis kildepersonaen er bundet til en profil |
 
-- **Låsene er dem, personsletningen allerede tager**, udvidet med de berørte lister og poster i samme orden. Andres poster er nye i låsemængden. Dertil kommer én ny lås, allerførst: listens importrække, fordi dækningen lukker dens fortrydelse, og importen selv tager den først.
+- **Låsene er dem, personsletningen allerede tager**, udvidet med de berørte lister og poster i samme orden. Andres poster er nye i låsemængden. Dertil kommer listens importrække, fordi dækningen lukker dens fortrydelse. Den tages tidligt og i samme orden som importprogrammet, så de to ikke kan låse hinanden.
 - **Åben import.** Er listens import skrevet, men ikke udgivet, afvises sletningen med besked om at fortryde importen først. Efter udgivelsen lukker
   dækningen selv listens fortrydelse (`vindue_lukket_at` med grund). Det sker ikke af sig selv: i dag lukker den, fordi en række er væk, og ved dækning er alle rækker der stadig.
 - **En fortrudt import** lader i dag teksten stå. Den kan derfor også slettes gennem funktionen for personer uden profil. Om en fortrudt liste skal kunne dækkes samlet, er udeladt, til der er et behov.

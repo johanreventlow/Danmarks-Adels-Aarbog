@@ -68,8 +68,8 @@ Eksporten bestemmer, hvem der er med; `poster.json` ændres ikke.
 - `udelad(ud: dict, valg: dict) -> dict` i `presens_udelad.py`, kaldt i `presens_eksport.main` med `--udelad` **efter** `eksport()` og dens `_kontrol`. `stykker` bliver til `[udeladt]`; `daekkede` bliver til `█` med samme længde. Resultatet får `udeladt: {poster, personer, foer_sha256}`,
   hvor `foer_sha256` er `kontrolsum` af eksporten før. Uden `--udelad` er eksporten byte for byte som i dag.
 - `find_stykker(ud: dict, noegle: str) -> dict[str, list]`, også som `presens_udelad.py <eksport> --find <noegle>`: finder personens `trykt`-værdier i posten. Står en værdi ikke netop én gang, standser den med `UDELAD_FLERTYDIG`, og stykket sættes i hånden ud fra bogen.
-- `presens_tillaeg.laes_noder` kræver, at postlisten er eksportens plus `udeladt.poster`, og fjerner udeladte noder og alle henvisninger til dem (`foraelder`, `partner_til`, `vielser[].partner`). `kontrol_bopael` parrer på `record_key` i stedet for med `zip`.
-- `svar_sum(eksport) -> str`: `udeladt.foer_sha256`, ellers `kontrolsum(eksport)`. `svar.json` bindes til den i `main` og `laes_svar`, så de andre svar overlever, at en person udelades. Planens egen `eksport_sha256` er stadig den fulde eksports.
+- `presens_tillaeg.laes_noder` kræver, at postlisten er eksportens plus `udeladt.poster`, og fjerner udeladte noder og alle henvisninger til dem (`foraelder`, også den, søskende får gennem overhovedet, `overhoved`, `partner_til`, `vielser[].partner`). `kontrol_bopael` parrer på `record_key` i stedet for med `zip`.
+- `svar_sum(eksport) -> str`: `udeladt.foer_sha256`, ellers `kontrolsum(eksport)`. `svar.json` bindes til den i `main` og `laes_svar`, så de andre svar overlever, at en person udelades. Planen får feltet `svar_sum`, så arket kan skrive det i `svar.json`. Planens `eksport_sha256` er `kontrolsum` af netop den eksport, planen er lavet af (efter `udelad`), så `passer_til` er uændret.
 - `basis["slettede"]: [{kendt, rolle, udgave}]`, `rolle` ∈ `barn|ægtefælle|forælder` set fra den kendte. Mangler feltet, er det `[]`; formatnavnet er uændret.
 - Kortet `TIDLIGERE_SLETTET`, valg `["ny","udelad"]`. `udelad` er som `kobling` intet svar: `laes_svar` giver nøglerne som en tredje værdi `(svar, samme, udelad)`, arket skriver dem i `udelad.json`, eksporten køres igen, og kortet findes ikke længere. `_spoerg` tager `udelad` fra de gyldige svar, som den gør med `kobling`.
   `UDEN_BAAND` får også valget `udelad`. En udeladt person må **aldrig** komme i `fravalgte`, for dér gemmes bogens oplysninger.
@@ -111,7 +111,8 @@ def test_ny_i_samme_rolle_giver_kort_og_andre_goer_ikke(): ...
 ```
 
 - [ ] **Trin 2:** `python3 -m pytest .claude/skills/daa-presens/scripts/test_presens_udelad.py -q` fejler med `ModuleNotFoundError`.
-- [ ] **Trin 3: Byg.** Stykker lægges på bagfra, så positionerne holder. `UDELADT_STAAR_STADIG` prøver hver `trykt` og `vaerdi` fra den udeladte persons påstande mod postens nye tekst. `udelad.json` med en anden `tekst_sha256` afvises, for så er positionerne forældede.
+- [ ] **Trin 3: Byg.** Stykker lægges på bagfra, så positionerne holder. `UDELADT_STAAR_STADIG` prøver de udeladte personers `trykt` og `vaerdi` mod **hele** den nye eksport, også andre poster, relationer, trykfejl og rettelser. Det er en liste til gennemsyn, ikke kun en afvisning: et fælles fornavn eller årstal hos en anden er lovligt og godkendes med `--set-efter <record_key>`,
+  mens det fulde navn altid standser. `efterproev(foer: dict, ud, fil: Path)` er samme prøve som selvstændig kommando til det færdige manifest. `udelad.json` med en anden `tekst_sha256` afvises, for så er positionerne forældede.
 - [ ] **Trin 4:** `python3 -m pytest .claude/skills/daa-presens/scripts -q` er grøn, og de eksisterende tests er uændrede.
 - [ ] **Trin 5: Commit** `feat(genimport): en slettet person kan holdes ude af næste præsensliste (#883)`.
 
@@ -206,23 +207,23 @@ ASSERT private.bogtekst_daek_json('{"a":1,"verbatim_text":"Zax"}',true) = '{"a":
 **Bruger:** opgave 4-5. **Giver:** `private.bogtekst_post_daekket(p_source_record_id uuid) RETURNS boolean` og indsættelsestriggere, der giver `BOGTEKST_DAEKKET`.
 
 **Grænsen for værnet:** databasen kan kende en dækket posts eller overskrifts tekst igen, men ikke et navn. Et nyt manifest, der nævner personen i et fortolknings-, ægtefælle- eller relationselement for en *anden* post, kan den ikke fange. Det bæres af `udelad` (opgave 1),
-som fjerner personen før manifestet, og af B8's søgning i den færdige import. Skriv grænsen i runbooken.
+som fjerner personen før manifestet og efterprøver **hele** eksporten og det færdige manifest for personens ord. Efter en rigtig sletning kender databasen dem ikke, så en søgning dér kan ikke erstatte prøven. Grænsen gælder også en redaktør, der i en tekstrettelse skriver navnet uden for de sorte felter. Skriv den i runbooken.
 
 | Tabel | Regel ved INSERT |
 |---|---|
-| `source_record_anchor_event` | Forekomstens tekst skal være lig den dækkede tekst, posten har. **Her og ikke på `source_record_occurrence`:** forekomsten skrives, før den er koblet til sin post |
-| `source_observation`, `source_mention` | Under en dækket post: teksten skal være lig den gældende tekst på samme sted |
+| `source_record_anchor_event` | Forekomstens tekst skal have de samme sorte felter som posten (samme regel som for en tekstrettelse, så en post, der både er rettet og dækket, kan køres igen fra bogens tekst). **Her og ikke på `source_record_occurrence`:** forekomsten skrives, før den er koblet til sin post |
 | `source_observation_text` | En redaktør må stadig rette en delvist dækket post. Den nye tekst skal have de samme sorte felter: lige mange, i samme rækkefølge og med samme længder |
-| Overskrifter (forekomst uden post, `private.write_header_evidence`) | Har kilden en dækket overskrift på samme side, skal den nye være lig en, der findes på siden i forvejen, tegn for tegn; ellers afvises den |
-| `interpretation_observation` | En helt dækket observation kan ikke være bevis for et **nyt forslag** (`version=1`, `method='model'`). Nye versioner af gamle fortolkninger går igennem, for når en redaktør afgør, retter eller genåbner ægtefællens forslag, kopieres beviserne |
-| `reimport_authorization` | Intet element må have en dækket posts `source_record_key` med en anden `verbatim_text` end den dækkede. **Nødvendig:** godkendelsen gemmer hele listens tekst og kan kaldes for sig, før nogen kildetekst skrives |
+| `source_observation`, `source_mention` | Følger af forælderens tekst: de eksisterende kontroller kræver, at teksten er et udsnit af den. Under en dækket post må der ikke skrives en hel observation uden de sorte felter |
+| Overskrifter (forekomst uden post, `private.write_header_evidence`) | Har kilden en dækket overskrift på samme side, skal den nye være lig en, der findes på siden i forvejen, tegn for tegn; ellers afvises den. Værnet sidder på `source_observation`, for en forekomst uden anker kan ikke kendes fra en post. Kendt følge: siden kan ikke få en ny eller rettet overskrift |
+| `interpretation_observation` | En helt dækket observation kan ikke være bevis for en **ny fortolkning** (`version=1`), uanset hvilken skriver den kommer fra. Nye versioner af gamle fortolkninger går igennem, for når en redaktør afgør, retter eller genåbner ægtefællens forslag, kopieres beviserne |
+| `reimport_authorization` | Et element med en dækket posts `source_record_key` skal have de samme sorte felter i `verbatim_text`. **Nødvendig:** godkendelsen gemmer hele listens tekst og kan kaldes for sig, før nogen kildetekst skrives |
 | Alle ovenfor | `█` i en post, der *ikke* er dækket, afvises |
 
 - [ ] **Trin 1: Tests** (gruppe `genkoersel`): (a) import → fortryd → dæk A → genåbn → samme manifest gennem importprogrammets trin, som udsteder en ny godkendelse: `BOGTEKST_DAEKKET`; (b) kun `red_authorize_reimport` med samme manifest, for sig selv: `BOGTEKST_DAEKKET`, og ingen ny
   godkendelsesrække; (c) nyt manifest uden A's post og med F's post i databasens dækkede tekst: importen går igennem, F har sin kilde, og den dækkede klausul har en disposition, men ingen fortolkning; (d) samme som (c), men med en
   relationsfortolkning på den dækkede klausul: afvist; (e) samme som (c), men med overskriften om A på ny: afvist. **Efter hver af dem** køres søgningen fra opgave 8 og finder intet. (f) samme som (c), men med ét ægtefælleelement, der nævner A: går igennem i dag.
   Testen fastholder den kendte grænse med en kommentar, så den ikke forveksles med dækning.
-- [ ] **Trin 1b: Tests** (gruppe `redaktion`), efter at A er dækket: redaktøren godkender, afviser, retter og genåbner et forslag om M med bevis i A's post · redaktøren retter en stavefejl i F's post uden for det sorte felt · en rettelse, der fjerner, flytter sammen eller forkorter et sort felt, afvises.
+- [ ] **Trin 1b: Tests** (gruppe `redaktion`), efter at A er dækket: redaktøren godkender, afviser, retter og genåbner et forslag om M med bevis i A's post · redaktøren retter en stavefejl i F's post før det sorte felt, så det rykker · posten køres derefter igen fra den lokale tekst · en rettelse, der fjerner, flytter sammen eller forkorter et sort felt, afvises.
 - [ ] **Trin 2:** (b) fejler ved at gå igennem. **Trin 3: Byg.** Umærket kilde returnerer straks, så 7b ikke bliver langsommere.
 - [ ] **Trin 4:** Grøn, også 7b's suiter. **Commit** `feat(db): en dækket post kan ikke få teksten tilbage (#883)`.
 
@@ -255,7 +256,7 @@ Har personen ingen kildepersona i en mærket kilde, udelades feltet helt, og sum
 
 - [ ] **Trin 1: Tests** (gruppe `slet`):
   - `ingen_steder`: A slettes. For hver tabel i `public` og `private` søges `to_jsonb(t)::text` for alle A's særlige ord, også i nøgler. Nul træf i de mærkede lister. Søgningen læser kataloget, **ikke** `bogtekst_steder()`.
-  - `kun_planen`: de tegn, der er dækket bagefter, er **præcis** planens, hverken flere eller færre, talt pr. tabel, række og kolonne. F's, K's og B's særlige ord findes lige så mange gange som før, bortset fra i A's egen post.
+  - `kun_planen`: for hver række, der findes bagefter, er værdien præcis planens dækning lagt på værdien før; rækker uden for planen er uændrede; de planrækker, der mangler, står i personsletningens egen plan som slettet. F's, K's og B's særlige ord findes lige så mange gange som før, bortset fra i A's egen post.
   - `aendret_imens`: rettes teksten i F's post, eller udgives en liste, mellem forhåndsvisning og sletning: `PURGE_PREVIEW_AENDRET`.
   - `de_andre`: alle rækker, der ikke er slettet, er ens før og efter, når dækkede tegn regnes for ens. `public_person_facts`, `public_family_sources` og narrativer for F, K, B, M og C er ens som gæst, medlem og redaktør.
   - `vindue`: den udgivne liste har `vindue_lukket_at` og grunden `bogtekst_daekket`. En åben import på kilden (`forberedt` med batcher, `delvist skrevet`, `skrevet`, `skjult igen`) giver blokeringen `bogtekst_import_aaben`, og intet er ændret.
@@ -263,8 +264,9 @@ Har personen ingen kildepersona i en mærket kilde, udelades feltet helt, og sum
   - `afbrudt`: en fejl efter dækningen (testkrog) ruller alt tilbage, og `bogtekst_tilladelse` og `person_purge_manifest` er tomme.
 - [ ] **Trin 2:** `ingen_steder` fejler og nævner tabellerne. Gem listen; den skal passe med registret.
 - [ ] **Trin 3: Byg** i denne orden:
-  - **L0, nyt:** før L1 låses `creation_import`-rækkerne for personens mærkede kilder `FOR UPDATE` i id-orden. Det er P1 i »GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE«, som `red_luk_import_vindue` tager først; tages den sent, kan sletning og udgivelse låse hinanden. Status for åbne importer læses under den lås.
-    Ret kommentaren om, at kun importfunktioner låser rækken. Umærkede kilder har ingen rækker her.
+  - **Nyt låsetrin for mærkede kilder, i importprogrammets orden** (`apply_reimport_helpers.R`: ydre lås, kontrakt, skriverlås, importrække, alt i én transaktion): `daa-reimport:<kilde>:<profil>` → kontraktlåsen (L1) → `daa-reimport-writer:<kilde>:<profil>` (i dag L4) → `creation_import`-rækkerne
+    `FOR UPDATE` → fortryd/slet (L1a) og resten som i dag. Alt i stigende kilde, profil og id. Rækkefølgen passer også med `red_luk_import_vindue`, der tager importrækken før fortryd/slet. Status for åbne importer læses under låsen, og mængden af importer genberegnes ved L12.
+    Ret kommentaren »GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE«: sletningen låser nu også importrækken. For umærkede kilder er ordenen uændret.
   - Berørte poster og kilder føjes til `person_purge_laasemaengder`, så de tages i L4, L5 og L5b.
   - Planen beregnes ved L13, mens identiteten stadig findes. Dens poster og importer skal ligge i de låste mængder, ellers `PURGE_LOCKSET_DRIFT`; der tages aldrig en ny lås her.
   - Den udføres **efter fase 13 og før Forløb 7a**. En række, sletningen selv har fjernet, springes over og er ikke en rest. Til sidst prøves de øvrige rækker igen, ellers `BOGTEKST_REST`.
@@ -281,8 +283,8 @@ public.red_slet_kildetekst(p_personaer uuid[], p_hele_poster uuid[], p_preview_s
 
 - [ ] **Trin 1: Tests** (gruppe `kildetekst`): kun redaktion · højst 50 i hver liste, ellers `22023` · bundet persona: `BOGTEKST_BUNDET` · umærket kilde: `BOGTEKST_IKKE_SLETBAR` · ændret siden forhåndsvisning: `BOGTEKST_PREVIEW_AENDRET` · person fra den fortrudte
   import dækkes, og `ingen_steder` er grøn · hel post fra kontrollisten dækkes, og postens person beholder profil og oplysninger · bagefter er den væk fra kontrollisten i personsletningens forhåndsvisning.
-- [ ] **Trin 2: Tests** (`test-bogtekst-samtidig.sh`, to rigtige sessioner i begge rækkefølger): sletning mod udgivelse, mod `red_luk_import_vindue` og `red_genaabn_import`, mod tekstrettelse i samme post, mod en anden sletning i samme post og mod en ny godkendelse af listen. Ingen `40P01`; taberen får en kendt fejlkode, og `ingen_steder` holder.
-- [ ] **Trin 3: Byg** med samme låseorden som personsletningen, også L0, men uden personlåsene. Føj de to til `red_*`-listerne i `db-rls.sql`, `db-verify.sql` og `db-migrations.sql`.
+- [ ] **Trin 2: Tests** (`test-bogtekst-samtidig.sh`, to rigtige sessioner i begge rækkefølger): sletning mod udgivelse, mod `red_luk_import_vindue` og `red_genaabn_import`, mod importprogrammets fulde orden (ydre lås, preflight, begin) på samme liste, mod tekstrettelse i samme post, mod en anden sletning i samme post og mod en ny godkendelse af listen. Ingen `40P01`; taberen får en kendt fejlkode, og `ingen_steder` holder.
+- [ ] **Trin 3: Byg** med samme låseorden som personsletningen, også det nye låsetrin, men uden personlåsene. Føj de to til `red_*`-listerne i `db-rls.sql`, `db-verify.sql` og `db-migrations.sql`.
 - [ ] **Trin 4:** Grøn. **Commit** `feat(db): dæk teksten om en kildeperson uden profil (#883)`.
 
 ### Opgave 10: Læsere, tid, migration og verify
