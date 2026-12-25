@@ -226,6 +226,8 @@ class Bog:
                     sted["relation_profile"] = RELATIONSPROFIL
             w = {**cfg, **{k: gammel[k] for k in ("observation_extraction_method", "schema_version")}, "rendition_metadata": meta}
             if slot == "rygrad":
+                # Porten slår kun to personer sammen af sig selv ved fuldt sammenfald; med 7b's 0,7 er navnet og ét årstal nok.
+                meta["rygrad"]["klynge"]["sikker"] = "1"
                 w |= {"helpost_observation_kind": "person_post", "persona_key_prefix": PREFIX, "doedsgraense": 1906, "doedsregel_version": 2, "uafklarede_forslag": True, "kan_leve": True,
                       "mor_af_overskrift": True}
             add(slot, f"px-{slot}", profile_schema_version=p["profile_schema_version"], raw_text_sha256=sha, writer_config=w, expected_counts=p["expected_counts"])
