@@ -2,6 +2,12 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: Claude må læse Bardenfleths præsenslister (#630, 2026-12-25)
+
+- **Projektejerens ja 25/12 til 13 PDF-sider:** 1997-99 (66-68), 2000-02 (51-52), 2003-05 (63-64), 2006-08 (73-74), 2009-11 (69-70) og 2012-14 (77-78).
+  Siderne er fundet med et script på slægternes overskrifter. De yderste sider rummer også naboslægter; det udtrækkes ikke.
+- **Rammerne** er dem i beslutningen nedenfor. Ingen import. Roadmappets rækkefølge er uændret, og Bardenfleths stamtavle fra 1948 er en af de tre igangværende.
+
 ## BESLUTTET: Claude må læse præsenslister for alle slægter, mens projektet er privat (#630, 2026-12-25)
 
 > Projektejeren udvikler indtil videre alene og til eget privat brug og vil ikke vente på en afklaring af #630 punkt 1.
