@@ -2,6 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: færdigbyggede sider venter på betalingen, og søgning og stamtræ gøres klar til flere slægter senere (#622, 2026-12-25)
+
+> Projektejeren 25/12. #622 bliver stående åbent med det, der venter.
+
+- **Betaling kommer ikke foreløbig,** men kan blive aktuel senere. Afgørelsen om forside og smagsprøve (2026-12-23) står ved magt til den tid.
+- **Færdigbyggede sider for afdøde og jobbet til forsidens fil er udskudt**, til betalingen tages op. *Hvorfor:* siderne ville ligge åbent og skulle
+  laves om, hvis de kommer bag betaling, og personsiden viser allerede navnet efter ca. 2 s på en telefon med langsomt net. *Pris:* de første
+  besøgende efter en udgivelse kan vente ca. 11 s på forsidens blade. Betalt Supabase er også udskudt.
+- **Søgning, stamtræ og »Er vi i familie?« henter fortsat hele slægten** (punkt 1b). Målt lokalt med opdigtede personer: klar efter ca. 3,3 s ved
+  2.000 personer og ca. 10-11 s ved 20.000. Med dagens ca. 1.800 personer haster det ikke, men det skal løses, før basen vokser væsentligt.
+  Mål igen efter hver større import. Personsiden er ikke berørt: den henter det samme ved 2.000 og 20.000 personer.
+
 ## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
 
 > Projektejeren spurgte, hvorfor siderne blev læst to gange, og sagde ja til at skifte, hvis metoden bestod en prøve.
