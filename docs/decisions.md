@@ -12,6 +12,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Rækkefølgen 3, 4, 5, 6 fastholdes.** Fravalgt: etape 6 lige efter 3.
 - **[Planen](superpowers/plans/2026-12-25-redaktion-etape3-overblik.md) er godkendt samme dag,** med to nye læsefunktioner kun for redaktører: `red_seneste_aendringer` og `red_sted_navneformer_alle`. Den sidste
   er tilføjet, fordi steder ellers kun kan søges på hovednavnet. Ingen anon-adgang. Hver merge og databaseændringen kræver fortsat særskilt ja.
+- **»Seneste ændringer« må tage op til 2 sekunder ved det første kald** i en ny forbindelse og højst 700 ms ved de næste. Første kald blev målt til 1.473 ms i prod. Fravalgt: at holde fast i 700 ms
+  for alle kald, fordi årsagen så først skulle findes med flere målinger i prod.
 
 ## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
 

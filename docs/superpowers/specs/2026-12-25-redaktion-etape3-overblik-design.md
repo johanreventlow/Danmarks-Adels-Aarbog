@@ -180,7 +180,7 @@ knapperne, så funktionens navn kan ikke skille dem ad, og én rettelse på fler
   og sættets eget subjekt. Klienten skriver »En familie«, »En kilde« osv. med link, når posten findes (`private.historik_post_findes`). Er der slet ingen post, står kun, hvad der skete.
 - `change_set.summary` returneres aldrig, for den kan bære en slettet persons navn. Svaret kan nævne nulevende, præcis som `red_historik` i dag, og kun for redaktører.
 - **Målt lokalt** med foreløbige forespørgsler på opdigtede data i prods størrelse fra 20/12 (6.000 sæt, 25.000 hændelser): 53-87 ms for en side og 51 ms for de 20 største
-  sæt. Det allerførste kald i en ny forbindelse tog 578 ms. Krav: højst 700 ms, som etape 1, også for det første kald. Den færdige funktion måles igen i 3b.
+  sæt. Det allerførste kald i en ny forbindelse tog 578 ms. Krav (projektejeren 25/12, efter målingen i prod): højst 2 sekunder for det første kald i en ny forbindelse og højst 700 ms for de næste. Funktionen måles i prod, når den er lagt ind, og før Overblik bygges.
 
 Blokken følger `docs/database-current-state.md`: `schema.sql`, navngiven blok i `db-migrations.sql`, `red_*`-listen i `db-rls.sql`, verify-enhed, opgraderingstest,
 tilbagerulning og runbook. Kørslen i prod kræver særskilt ja. Findes funktionen ikke, viser del B »Kunne ikke hentes«; resten af siden virker.
@@ -267,7 +267,7 @@ psql -X -d <base> -f docs/superpowers/specs/2026-12-25-redaktion-etape3-tal.sql
 | 6 | 1 | En opgave, ikke støj |
 | 7, 8 | Ingen organisationer med samme navn, ingen ventende filer, ingen forslag | Linjen om filer er skjult |
 | 9 | 2 handlinger med nummer, hver med ét sæt | »Seneste ændringer« er næsten tom ved starten og siger hvorfor |
-| 10-11 | 1.473 ms første gang, derefter 182 og 164 ms, målt på kun 2 sæt | **Første kald er over kravet på 700 ms.** Målingen siger intet om en fuld side |
+| 10-11 | 1.473 ms første gang, derefter 182 og 164 ms, målt på kun 2 sæt | Første kald må tage op til 2 sekunder, de næste højst 700 ms (besluttet 25/12). Målingen siger intet om en fuld side |
 
 Lokalt koster en side med 20 ændringer 68 ms og en med 2 ændringer 43 ms, så det meste af tiden er fast. Det langsomme første kald i prod kunne ikke gentages lokalt (106 ms efter genstart af serveren).
 

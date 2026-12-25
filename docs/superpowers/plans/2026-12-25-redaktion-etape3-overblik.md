@@ -48,8 +48,9 @@ I en cloudsession bruges den gren, sessionen har fået, i stedet for navnene ove
 
 ## Tallene fra prod
 
-Kørt 25/12; svarene står i designets afsnit 9. Antallene ændrer ikke planen. **Svartiden gør:** det første kald tog 1.473 ms mod kravet på 700 ms, de næste 164-182 ms, målt på kun 2 sæt.
-**Task 5 begynder derfor ikke, før projektejeren har besluttet kravet til det første kald.**
+Kørt 25/12; svarene står i designets afsnit 9. Antallene ændrer ikke planen. Svartiden var 1.473 ms for det første kald og 164-182 ms for de næste, målt på kun 2 sæt.
+**Kravet er derfor ændret af projektejeren 25/12:** i prod højst 2 sekunder for det første kald i en ny forbindelse og højst 700 ms for de næste. Lokalt gælder 700 ms for alle kald.
+Overholdes kravet i prod ikke efter Task 6, stoppes der, før Task 8 bygges.
 
 ## Filer
 
@@ -339,7 +340,7 @@ de to funktioner. Før-kontrollen stopper, hvis en af dem allerede findes med en
 - [ ] **Step 1:** Skriv opgraderingstesten: blokken to gange på prods SQL svarer til en frisk base; tilbagerulning giver prods katalog; hele `db-verify.sql` er rød før og grøn efter.
 - [ ] **Step 2:** Hele lokal CI. Expected: grøn. Uafhængigt review af SQL, rettigheder og persondata.
 - [ ] **Step 3: Commit** `feat(db): opgradering, tilbagerulning og runbook til etape 3 (#552)`, push og draft-PR `[MERGE IKKE – prod-DDL først]`.
-- [ ] **Step 4: Prod, fra Mac'en og kun efter projektejerens udtrykkelige ja:** `kopi`, generalprøve på kopien, før-kontrol, blokken, efterkontrol som gæst, medlem og redaktør, og svartid. Notér i `docs/database-current-state.md` og `docs/database-historik.md`. Merge efter ja.
+- [ ] **Step 4: Prod, fra Mac'en og kun efter projektejerens udtrykkelige ja:** `kopi`, generalprøve på kopien, før-kontrol, blokken, efterkontrol som gæst, medlem og redaktør, og svartid i en ny forbindelse: første kald højst 2 sekunder, medianen af de næste højst 700 ms. Notér i `docs/database-current-state.md` og `docs/database-historik.md`. Merge efter ja.
 
 ---
 
