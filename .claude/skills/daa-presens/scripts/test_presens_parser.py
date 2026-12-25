@@ -254,6 +254,9 @@ def test_moderen_med_titel_faar_sin_egen_doed():
     note = "søn af greve Ole, * 2. juni 1920 og komtesse Eva, * 4. aug. 1922, † 3. juli 1990"
     far, mor = pp._foraeldre(note, " " * len(note))
     assert (far["navn"], far["afdoed"], mor["navn"], mor["afdoed"]) == ("Ole", False, "Eva", True)
+    note = "søn af greve Ole, * 2. juni 1920, † 1985 og Eva, * 4. aug. 1922, g. 2. nov. 1932, † 3. juli 1990"
+    far, mor = pp._foraeldre(note, " " * len(note))
+    assert (far["doed"]["raa"], mor["doed"]["raa"]) == ("1985", "3. juli 1990")
     for tvetydig in ("søn af Ole, * 2. juni 1920 og komtesse Eva, † 3. juli 1990", "søn af Ole til Prøvegård og Eva, † 3. juli 1990, † 4. juli 1991"):
         assert pp._tabt_foraelder(tvetydig, pp._foraeldre(tvetydig, " " * len(tvetydig)))
 

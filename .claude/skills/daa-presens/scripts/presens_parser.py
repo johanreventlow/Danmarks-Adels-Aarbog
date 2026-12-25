@@ -281,7 +281,9 @@ def _foraeldre(t: str, stil: str) -> list[dict]:
     t, stil = t[m.end():], stil[m.end():]
     g = _del(t, r"(?<![\w.])g\.(?=\s*\d)|;\s*\d°")
     if g:
-        t, stil = t[:g[0]], stil[:g[0]]
+        # »og Eva, * …, g. 2. nov. 1932, † 1998«: korset efter vielsen er den sidst nævntes; efter »m.« er det ægtefællens
+        k = t.find("†", g[0]) if not re.search(r"\bm\.\s", t[g[0]:]) else -1
+        t, stil = (t[:g[0]] + t[k:], stil[:g[0]] + stil[k:]) if k > 0 else (t[:g[0]], stil[:g[0]])
     # et dødskors efter »og« er kun sikkert moderens, når hun har egen fødsel, eller faderen har sit eget kors
     skel = next((i for i in _og_navn(t, stil) if "*" in t[:i] and ("*" in t[i:] or "†" in t[:i] and "†" in t[i:])), None)
     dele = [(t, stil)] if skel is None else [(t[:skel], stil[:skel]), (t[skel + 4:], stil[skel + 4:])]
