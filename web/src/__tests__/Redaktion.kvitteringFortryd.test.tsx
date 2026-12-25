@@ -651,7 +651,8 @@ describe('»Fortryd« efter stedskift på en familie (2e, #552)', () => {
       { familyId: '6', type: 'vielse', partnere: [], boern: [], sourceIds: [], begivenheder: [] }]);
     mocks.hentStedRegister.mockResolvedValue([
       { id: '900002', navn: 'Eksempel Kapel', type: 'kirke', parent_id: null, lat: null, lon: null, wikidata_qid: null }]);
-    opslag = [fundet(saet({ id: CS, handling: 'sted_flyt_fakta', poster: [post(5, 'Eksempelfamilien', 'family')] }))];
+    // Databasen giver »family«-poster; kernens HistorikPostRef mangler typen (derfor castet).
+    opslag = [fundet(saet({ id: CS, handling: 'sted_flyt_fakta', poster: [{ ...post(5, 'Eksempelfamilien'), type: 'family' as never }] }))];
     window.history.pushState(null, '', '/redaktion/family/5');
     render(<Redaktion />);
     await klar();
