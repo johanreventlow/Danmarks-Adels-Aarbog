@@ -3,10 +3,12 @@ import { buildModel } from '@daa/core';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockKanSes: boolean | undefined = true;
-beforeEach(() => { mockKanSes = true; });
+let mockPrivat: Promise<boolean> = Promise.resolve(false); // den gemte værdi af »Privat«
+beforeEach(() => { mockKanSes = true; mockPrivat = Promise.resolve(false); });
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '-1' }),
+  useFocusEffect: () => undefined,
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
 }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
@@ -20,7 +22,7 @@ jest.mock('../../lib/supabase', () => ({
   sessionsloesKlient: () => null,
   supabase: { auth: { getSession: () => new Promise(() => undefined), onAuthStateChange: jest.fn() } },
 }));
-// kun de to hentninger, felterne venter på, svarer; resten bliver stående som »henter«
+// kun de tre hentninger, felterne venter på, svarer; resten bliver stående som »henter«
 jest.mock('../../data/redaktionRead', () => {
   const rigtig = jest.requireActual('../../data/redaktionRead');
   const aldrig = () => new Promise(() => undefined);
@@ -28,17 +30,18 @@ jest.mock('../../data/redaktionRead', () => {
     ...Object.fromEntries(Object.entries(rigtig).map(([navn, v]) => [navn, navn.startsWith('fetch') ? aldrig : v])),
     fetchPersonEvidence: () => Promise.resolve({ koen: 'ukendt', felter: {}, kanSes: mockKanSes }),
     fetchForaeldreUkendtMarkering: () => Promise.resolve(null),
+    fetchPersonPrivat: () => mockPrivat,
   };
 });
 
 import PersonEditor from '../../app/redaktion/person/[id]';
 import { useStore } from '../../store/useStore';
 
-const visPerson = async (over: { privat?: boolean } = {}) => {
+const visPerson = async () => {
   useStore.setState({
     session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
     redaktionModel: buildModel({
-      persons: [{ id: '-1', name: 'Eksempel Anna', born: null, died: null, years: '', title: '', bio: '', privat: false, ...over }],
+      persons: [{ id: '-1', name: 'Eksempel Anna', born: null, died: null, years: '', title: '', bio: '', privat: false }],
       unions: [], parentChild: [],
     }) as never, redaktionStatus: 'ready',
   });
@@ -63,10 +66,13 @@ test('to_tekster_ved_kildefelt: »forældre ukendt« og »+ Ny …«', async () 
   expect(screen.getAllByText('Læserne ser oplysningen. Noten vises ikke på siden — skriv intet fortroligt.')).toHaveLength(2);
 });
 
-test.each([['kan ikke ses (levende, ikke publiceret eller ukendt)', false, {}], ['vides det ikke', undefined, {}], ['er lige gjort privat', true, { privat: true }]] as const)(
-  'personen %s: det loves ikke, at læserne ser oplysningen', async (_navn, kanSes, over) => {
+test.each([['kan ikke ses (levende, ikke publiceret eller ukendt)', false, () => Promise.resolve(false)],
+  ['vides det ikke', undefined, () => Promise.resolve(false)], ['er lige gjort privat', true, () => Promise.resolve(true)],
+  ['kan ses, men »Privat« hentes endnu', true, () => new Promise<boolean>(() => undefined)]] as const)(
+  'personen %s: det loves ikke, at læserne ser oplysningen', async (_navn, kanSes, privat) => {
   mockKanSes = kanSes;
-  await visPerson(over);
+  mockPrivat = privat();
+  await visPerson();
   siger('Kilde (fx DAA 1939 s.97)', 'Noten vises ikke på siden — skriv intet fortroligt.');
   await fireEvent.press((await screen.findAllByText(/^\+ Ny .*(titel|død)/i))[0]);
   siger('Kilde (valgfri)', 'Noten vises ikke på siden — skriv intet fortroligt.');
