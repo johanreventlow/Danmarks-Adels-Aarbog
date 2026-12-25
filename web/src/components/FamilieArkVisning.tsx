@@ -156,7 +156,7 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
             <div style={{ fontSize: 13, fontWeight: 600, color: T.inkSecondary }}>{BEGIVENHED_TEKST[b.faktatype]}{b.sted ? ` · ${b.sted}` : ''}
               {b.tilbagetrukket && <span style={{ fontFamily: T.mono, fontSize: 10, color: T.danger, marginLeft: 8 }}>TRUKKET TILBAGE</span>}
               {kanRedigere && !b.tilbagetrukket && b.stedId != null && onSkiftSted && (
-                <button type="button" disabled={spaerret} style={{ ...lilleKnap(!spaerret), fontSize: 12.5, marginLeft: 8 }}
+                <button type="button" aria-label={`Skift sted for ${b.faktatype}`} disabled={spaerret} style={{ ...lilleKnap(!spaerret), fontSize: 12.5, marginLeft: 8 }}
                   onClick={() => onSkiftSted({ ...b, stedId: b.stedId! })}>Skift sted</button>
               )}</div>
             {kanRedigere && !b.tilbagetrukket && b.stedId == null && <div style={{ fontSize: 12, color: T.inkMuted, padding: '2px 0 0 10px' }}>

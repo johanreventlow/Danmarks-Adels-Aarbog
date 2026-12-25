@@ -1033,7 +1033,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     setEditingAssert(null); setLaesefejlAssert(null); setAddingFact(null); setAddingNyFelt(null);
     setScratch({}); setKildeValg({}); setKildeFejl({});
     setStoryEditor(null); setRetKildeHaendelse(null);
-    setNyUdgave(null); setOpretPerson(null); setEmbedePaa(null);
+    setNyUdgave(null); setOpretPerson(null); setEmbedePaa(null); setSkiftSted(null);
     setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM);
     if (entity !== 'media') setMediaDetalje(null); // mediebiblioteket åbner selv det valgte billede
     if (recordId) setFortrudtBesked('');
@@ -2330,7 +2330,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       </div>
       {skiftSted && skiftSted.pid === recordId && !!skiftSted.familie === (entity === 'family') && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
         factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
-        send={(change) => runOgLuk(change, 'Skift sted', () => { setSkiftSted(null); if (skiftSted.familie) genhentFamilier(); })}
+        send={(change) => runOgLuk(change, 'Skift sted', () => {
+          setSkiftSted((nu) => (nu === skiftSted ? null : nu)); // et sent svar må ikke lukke en dialog, der er åbnet siden
+          if (skiftSted.familie) genhentFamilier();
+        })}
         onLuk={() => setSkiftSted(null)} />}
       {sletPerson && <SletPersonDialog key={sletPerson.id}
         personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role} direkteHelt={sletPerson.direkteHelt}
