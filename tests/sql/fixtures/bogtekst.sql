@@ -67,6 +67,51 @@ BEGIN
   v_res:=public.red_slet_person_helt(v_id,v_sha)::text;
   RETURN jsonb_build_object('person',v_id,'resultat',v_res IS NOT NULL);
 END $$;
+-- Klausulerne som skriveren vil have dem: ingen tekst, kun positioner og hashes (start = helpostens plads i gengivelsen).
+CREATE FUNCTION bogtekst_test.klausuler(p_tekst text,p_dele text[],p_start int) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_pos int:=0; v_fra int; v jsonb:='[]'; i int;
+BEGIN
+  FOR i IN 1..cardinality(p_dele) LOOP
+    v_fra:=strpos(substr(p_tekst,v_pos+1),p_dele[i])+v_pos-1;
+    IF v_fra<v_pos THEN RAISE EXCEPTION 'BOGTEKST_FIXTUR: klausul % står ikke i teksten',i; END IF;
+    v_pos:=v_fra+char_length(p_dele[i]);
+    v:=v||jsonb_build_array(jsonb_build_object('ordinal',i,'char_from',v_fra,'char_to',v_pos,'rendition_char_from',p_start+v_fra,
+      'rendition_char_to',p_start+v_pos,'classification','record_text','flags','[]'::jsonb,'verbatim_sha256',encode(sha256(convert_to(p_dele[i],'UTF8')),'hex')));
+  END LOOP;
+  RETURN v;
+END $$;
+
+-- Én batch gennem de rigtige skrivere: godkendelse (service_role), begin, ét kald pr. element, finalize (redaktøren). Samme p_tag
+-- er samme manifest. Med p_import går den gennem importprogrammets indgange (egen godkendelse, importbatch og importens finalize);
+-- fortolkningsforslag godkendes dog med den almindelige funktion, for importens egen kræver hele manifestets tekst.
+CREATE FUNCTION bogtekst_test.batch(p_tag text,p_antal text,p_skriver text,p_elementer jsonb,p_kilde bigint DEFAULT -883001,
+  p_profil text DEFAULT 't5-source-text-revision',p_import uuid DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_m text:=encode(sha256(convert_to('bogtekst:'||p_tag,'UTF8')),'hex'); v_p text:=repeat('7',64); v_auth uuid; v_batch uuid; e record;
+  v_prof private.reimport_writer_profile%ROWTYPE; v_db text; v_n jsonb;
+BEGIN
+  SELECT * INTO STRICT v_prof FROM private.reimport_writer_profile WHERE source_id=p_kilde AND profile_id=p_profil;
+  PERFORM set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),true);
+  v_db:=jsonb_build_object('database_name',current_database(),'system_identifier',(SELECT system_identifier::text FROM pg_control_system()))::text;
+  v_n:='{"person_creates":0,"source_evidence":0}'::jsonb||jsonb_build_object(p_antal,(SELECT count(*) FROM jsonb_object_keys(p_elementer)));
+  SET LOCAL ROLE service_role;
+  IF p_import IS NULL OR p_antal='interpretation_proposals' THEN
+    v_auth:=public.red_authorize_reimport(v_m,v_p,v_db,p_kilde,v_prof.profile_id,v_prof.profile_sha256,v_n,p_elementer,
+      gen_random_uuid(),clock_timestamp()+interval '5 minutes');
+  ELSE
+    v_auth:=public.red_authorize_import_reimport(v_m,v_p,v_db,p_kilde,v_prof.profile_id,v_prof.profile_sha256,v_n,p_elementer,
+      gen_random_uuid(),clock_timestamp()+interval '5 minutes',p_import,NULL,NULL);
+  END IF;
+  SET LOCAL ROLE authenticated;
+  v_batch:=CASE WHEN p_import IS NULL THEN public.red_begin_reimport(v_auth,v_m,v_p) ELSE public.red_begin_import_batch(p_import,v_auth,v_m,v_p) END;
+  FOR e IN SELECT key,value FROM jsonb_each(p_elementer) ORDER BY key LOOP
+    IF p_import IS NOT NULL THEN PERFORM set_config('app.creation_import_element',e.key,true); END IF;
+    EXECUTE format('SELECT public.%I($1,$2,$3)',p_skriver) USING v_batch,e.key,e.value;
+  END LOOP;
+  IF p_import IS NULL THEN PERFORM public.red_finalize_reimport(v_batch); ELSE PERFORM public.red_finalize_import_batch(v_batch); END IF;
+  RESET ROLE;
+  PERFORM set_config('app.creation_import_batch','',true),set_config('app.creation_import_element','',true);
+  RETURN v_batch;
+END $$;
 -- Opslagene bruges også midt i kald som redaktøren. Kun testskemaet; public og private er urørt.
 GRANT USAGE ON SCHEMA bogtekst_test TO authenticated;
 GRANT EXECUTE ON FUNCTION bogtekst_test.tekst(text),bogtekst_test.id(text),bogtekst_test.uid(text) TO authenticated;
@@ -184,57 +229,20 @@ INSERT INTO bt_post(rolle,noegle,start,dele) VALUES
   ('B','L1#3',3000,ARRAY['Zbodil Zvita Malurthøj, f. 1732.',E'Ke\u0301mnerske\ni Nordby.']);
 UPDATE bt_post SET tekst=array_to_string(dele,' ');
 
--- Klausulerne som skriveren vil have dem: ingen tekst, kun positioner og hashes (start = helpostens plads i gengivelsen).
-CREATE FUNCTION pg_temp.bt_klausuler(p_tekst text,p_dele text[],p_start int) RETURNS jsonb LANGUAGE plpgsql AS $$
-DECLARE v_pos int:=0; v_fra int; v jsonb:='[]'; i int;
-BEGIN
-  FOR i IN 1..cardinality(p_dele) LOOP
-    v_fra:=strpos(substr(p_tekst,v_pos+1),p_dele[i])+v_pos-1;
-    IF v_fra<v_pos THEN RAISE EXCEPTION 'BOGTEKST_FIXTUR: klausul % står ikke i teksten',i; END IF;
-    v_pos:=v_fra+char_length(p_dele[i]);
-    v:=v||jsonb_build_array(jsonb_build_object('ordinal',i,'char_from',v_fra,'char_to',v_pos,'rendition_char_from',p_start+v_fra,
-      'rendition_char_to',p_start+v_pos,'classification','record_text','flags','[]'::jsonb,'verbatim_sha256',encode(sha256(convert_to(p_dele[i],'UTF8')),'hex')));
-  END LOOP;
-  RETURN v;
-END $$;
-
--- Én batch gennem de rigtige skrivere: godkendelse (service_role), begin, ét kald pr. element, finalize (redaktøren).
-CREATE FUNCTION pg_temp.bt_batch(p_tag text,p_antal text,p_skriver text,p_elementer jsonb) RETURNS uuid LANGUAGE plpgsql AS $$
-DECLARE v_m text:=encode(sha256(convert_to('bogtekst:'||p_tag,'UTF8')),'hex'); v_p text:=repeat('7',64); v_auth uuid; v_batch uuid; e record;
-  v_prof private.reimport_writer_profile%ROWTYPE;
-BEGIN
-  SELECT * INTO STRICT v_prof FROM private.reimport_writer_profile WHERE source_id=-883001 AND profile_id='t5-source-text-revision';
-  PERFORM set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),true);
-  SET LOCAL ROLE service_role;
-  v_auth:=public.red_authorize_reimport(v_m,v_p,
-    jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
-    -883001,v_prof.profile_id,v_prof.profile_sha256,
-    '{"person_creates":0,"source_evidence":0}'::jsonb||jsonb_build_object(p_antal,(SELECT count(*) FROM jsonb_object_keys(p_elementer))),
-    p_elementer,gen_random_uuid(),clock_timestamp()+interval '5 minutes');
-  SET LOCAL ROLE authenticated;
-  v_batch:=public.red_begin_reimport(v_auth,v_m,v_p);
-  FOR e IN SELECT key,value FROM jsonb_each(p_elementer) ORDER BY key LOOP
-    EXECUTE format('SELECT public.%I($1,$2,$3)',p_skriver) USING v_batch,e.key,e.value;
-  END LOOP;
-  PERFORM public.red_finalize_reimport(v_batch);
-  RESET ROLE;
-  RETURN v_batch;
-END $$;
-
 DO $liste1_evidens$
 DECLARE r record; v_run uuid; v_help uuid; v_rec uuid; v_persona uuid; v_mention uuid; v_krav text;
 BEGIN
   -- Kildetekst: hele listen i én godkendelse, så én række i reimport_authorization bærer alle posternes tekst.
-  PERFORM pg_temp.bt_batch('kildetekst','source_evidence','red_apply_reimport_source_evidence',
+  PERFORM bogtekst_test.batch('kildetekst','source_evidence','red_apply_reimport_source_evidence',
     (SELECT jsonb_object_agg('source-evidence:'||noegle,jsonb_build_object('source_record_key',noegle,'source_id',-883001,'category','person_post',
        'disposition','retain_source_only','rendition_content_sha256',repeat('2',64),
        'source_span',jsonb_build_object('char_from',start,'char_to',start+char_length(tekst)),'page_evidence','{"page_from":10,"page_to":10}'::jsonb,
        'verbatim_text',tekst,'verbatim_sha256',encode(sha256(convert_to(tekst,'UTF8')),'hex'),'anchor_method','deterministic-segment','segment_version','fixture')) FROM bt_post));
-  PERFORM pg_temp.bt_batch('klausuler','clause_evidence','red_apply_reimport_clause_evidence',
+  PERFORM bogtekst_test.batch('klausuler','clause_evidence','red_apply_reimport_clause_evidence',
     (SELECT jsonb_object_agg('clause-evidence:'||noegle,jsonb_build_object('source_record_key',noegle,'rendition_content_sha256',repeat('2',64),
        'parent_verbatim_sha256',encode(sha256(convert_to(tekst,'UTF8')),'hex'),'clause_rules_version','clause-rules-fixture-v1','segmenter_version','clause_segment.py@fixture',
        'ledger_sha256',repeat('d',64),'rendition_projection_sha256',repeat('e',64),'gap_charset','[" "]'::jsonb,
-       'clauses',pg_temp.bt_klausuler(tekst,dele,start))) FROM bt_post));
+       'clauses',bogtekst_test.klausuler(tekst,dele,start))) FROM bt_post));
   -- Direkte: hovedpersonens persona og omtale. Skriveren for dem (record_persona) kræver profilen og udtrækket fra 2018-20-kæden
   -- og et ark; her tæller kun, at rækkerne har den rigtige form og bærer postens tekst.
   SELECT id INTO STRICT v_run FROM private.extraction_run WHERE source_id=-883001 ORDER BY created_at,id LIMIT 1;
@@ -270,7 +278,7 @@ BEGIN
           ('A','aegteskab','relation','other','relation.marriage',2,'{"raw":"Gift m. Zmogens Timmerdug f. 1731.","normalized":"Gift m. Zmogens Timmerdug f. 1731."}'),
           ('B','navn','property','principal','person.name',1,'"Zbodil Zvita Malurthøj"')) x(rolle,id,art,hvem,praedikat,klausul,vaerdi)
        WHERE x.rolle=p.rolle) c ON true;
-  PERFORM pg_temp.bt_batch('fortolkning','interpretation_proposals','red_apply_reimport_interpretation_proposal',v_el);
+  PERFORM bogtekst_test.batch('fortolkning','interpretation_proposals','red_apply_reimport_interpretation_proposal',v_el);
 END $liste1_fortolkning$;
 INSERT INTO bogtekst_test.trin(navn) VALUES ('liste1_evidens');
 

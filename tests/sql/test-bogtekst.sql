@@ -10,8 +10,9 @@
   \echo 'BOGTEKST_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('register','daek','vaern') AS gruppe_kendt, :'gruppe'='register' AS g_register, :'gruppe'='daek' AS g_daek,
-       :'gruppe'='vaern' AS g_vaern \gset
+SELECT :'gruppe' IN ('register','daek','vaern','genkoersel','redaktion') AS gruppe_kendt, :'gruppe'='register' AS g_register, :'gruppe'='daek' AS g_daek,
+       :'gruppe'='vaern' AS g_vaern, :'gruppe'='genkoersel' AS g_genkoersel, :'gruppe'='redaktion' AS g_redaktion,
+       :'gruppe' IN ('genkoersel','redaktion') AS g_daekket, :'gruppe' IN ('vaern','genkoersel','redaktion') AS g_forsoeg \gset
 \if :gruppe_kendt
 \else
   \echo 'BOGTEKST_TEST_FEJL: ukendt gruppe'
@@ -418,13 +419,8 @@ END $t$;
 \echo OK daek_beslutninger_overlever
 \endif
 
--- =====================================================================================================================
--- Gruppe vaern (opgave 5): bogens tekst kan dækkes med en tilladelse, men aldrig omskrives, afdækkes eller slettes.
--- Tabellerne findes i kataloget (registrets daek_*-kolonner og triggere ved UPDATE), ikke i en skreven liste, så et nyt værn
--- skal med. Hvert forsøg kører i en undertransaktion, der altid rulles tilbage.
--- =====================================================================================================================
-\if :g_vaern
-
+-- Fælles hjælpere for grupperne, der prøver ændringer og indsættelser.
+\if :g_forsoeg
 -- Kører en ændring, lader de udskudte kontroller sige til, ruller tilbage og giver 'OK' eller fejlkoden (første led).
 CREATE FUNCTION pg_temp.forsoeg(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v_n bigint;
@@ -449,6 +445,14 @@ CREATE FUNCTION pg_temp.hvor(p_pk jsonb) RETURNS text LANGUAGE sql AS $$
   SELECT string_agg(format('%I::text=%L',key,value),' AND ' ORDER BY key) FROM jsonb_each_text(p_pk) $$;
 CREATE FUNCTION pg_temp.giv(p_tabel text,p_pk jsonb) RETURNS void LANGUAGE sql AS $$
   INSERT INTO private.bogtekst_tilladelse(xid,backend_pid,tabel,pk) VALUES (pg_current_xact_id(),pg_backend_pid(),p_tabel,p_pk) ON CONFLICT DO NOTHING $$;
+\endif
+
+-- =====================================================================================================================
+-- Gruppe vaern (opgave 5): bogens tekst kan dækkes med en tilladelse, men aldrig omskrives, afdækkes eller slettes.
+-- Tabellerne findes i kataloget (registrets daek_*-kolonner og triggere ved UPDATE), ikke i en skreven liste, så et nyt værn
+-- skal med. Hvert forsøg kører i en undertransaktion, der altid rulles tilbage.
+-- =====================================================================================================================
+\if :g_vaern
 
 -- Rækkens kilder, fundet ved at følge fremmednøglerne til en række med source_id: uafhængigt af private.bogtekst_kilde.
 CREATE FUNCTION pg_temp.kilder(p_tabel text,p_r jsonb) RETURNS SETOF bigint LANGUAGE plpgsql AS $$
@@ -895,4 +899,563 @@ END $t$;
 \echo OK vaern_kilde
 SELECT 'værnede tabeller: '||count(*) AS linje FROM prove \gset
 \echo :linje
+\endif
+
+-- =====================================================================================================================
+-- Fælles for grupperne genkoersel og redaktion: A er dækket. Sletningen selv bygges i opgave 7-8, så dækningen lægges her af en
+-- hjælper, gennem den rigtige tilladelse og de rigtige værn, med planens regler: A's egen post helt, i F's post kun klausulen om A,
+-- ældre tekstudgaver helt, overskriften helt og JSON efter den lukkede liste. Søgningen efter A's ord kan derfor kun vise, at intet
+-- er kommet IGEN; at sletningen finder alle steder, er opgave 8's prøve.
+-- =====================================================================================================================
+\if :g_daekket
+CREATE FUNCTION pg_temp.a_ord() RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'Zaxaria|Zmogens|Zcelia' $$;
+CREATE FUNCTION pg_temp.klausul_om_a() RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT E'Børn: Zaxaria Zvita\nog Zbodil Zvita.'::text $$;
+-- Teksten, som dækningen gør den til: kun klausulen, når den er et stykke af noget større, ellers det hele.
+CREATE FUNCTION pg_temp.daekket(p_tekst text,p_helt boolean DEFAULT false) RETURNS text LANGUAGE sql AS $$
+  SELECT CASE WHEN p_tekst !~* pg_temp.a_ord() THEN p_tekst
+              WHEN NOT p_helt AND strpos(p_tekst,pg_temp.klausul_om_a())>0 THEN private.bogtekst_daek(p_tekst,strpos(p_tekst,pg_temp.klausul_om_a())-1,
+                     strpos(p_tekst,pg_temp.klausul_om_a())-1+char_length(pg_temp.klausul_om_a()))
+              ELSE private.bogtekst_daek(p_tekst,NULL,NULL) END $$;
+CREATE FUNCTION pg_temp.daekket_json(p_v jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v jsonb:=private.bogtekst_daek_json(p_v,true);
+BEGIN
+  IF p_v::text !~* pg_temp.a_ord() THEN RETURN p_v; END IF;
+  IF v::text ~* pg_temp.a_ord() THEN v:=private.bogtekst_daek_json(p_v,false); END IF;
+  -- En familiebinding skal beholde sin kontrolsum (tabellens CHECK); nøglen står ikke på den lukkede liste.
+  RETURN CASE WHEN jsonb_typeof(p_v)='object' AND p_v ? 'state_sha256' THEN v||jsonb_build_object('state_sha256',p_v->'state_sha256') ELSE v END;
+END $$;
+CREATE FUNCTION pg_temp.daek_a() RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE k record; c record; r record; v jsonb; v_ny jsonb; v_pk jsonb; v_helt boolean; v_n bigint:=0;
+BEGIN
+  FOR k IN SELECT s.tabel,jsonb_object_agg(s.kolonne,s.handling) AS kolonner,string_agg(quote_ident(s.kolonne),',' ORDER BY s.kolonne) AS liste
+             FROM private.bogtekst_steder() s WHERE s.handling IN ('daek_tekst','daek_json') AND s.tabel LIKE 'private.%' GROUP BY s.tabel ORDER BY s.tabel LOOP
+    FOR r IN EXECUTE format('SELECT to_jsonb(t) AS j FROM %s t WHERE t::text ~* $1',k.tabel) USING pg_temp.a_ord() LOOP
+      CONTINUE WHEN NOT EXISTS (SELECT 1 FROM private.bogtekst_sletbar s WHERE s.source_id=private.bogtekst_kilde(k.tabel,r.j));
+      v_ny:=r.j;
+      -- Ældre udgaver: helpostens grundtekst, når den er rettet, omtalen skåret af den, og en rettelse, der selv er rettet.
+      v_helt:=CASE k.tabel WHEN 'private.source_observation' THEN EXISTS (SELECT 1 FROM private.source_observation_text t WHERE t.observation_id=(r.j->>'id')::uuid)
+        WHEN 'private.source_mention' THEN EXISTS (SELECT 1 FROM private.source_observation_text t WHERE t.observation_id=(r.j->>'observation_id')::uuid)
+        WHEN 'private.source_observation_text' THEN NOT EXISTS (SELECT 1 FROM private.source_observation_text_current t WHERE t.id=(r.j->>'id')::uuid) ELSE false END;
+      FOR c IN SELECT key,value#>>'{}' AS handling FROM jsonb_each(k.kolonner) LOOP
+        v:=r.j->c.key;
+        CONTINUE WHEN v::text !~* pg_temp.a_ord();
+        v_ny:=v_ny||jsonb_build_object(c.key,CASE
+          WHEN c.key='authorized_elements' THEN (SELECT jsonb_object_agg(e.key,pg_temp.daekket_json(e.value)) FROM jsonb_each(v) e)
+          WHEN c.handling='daek_json' THEN pg_temp.daekket_json(v)
+          WHEN jsonb_typeof(v)='array' THEN (SELECT jsonb_agg(pg_temp.daekket(e.value) ORDER BY e.nr) FROM jsonb_array_elements_text(v) WITH ORDINALITY e(value,nr))
+          ELSE to_jsonb(pg_temp.daekket(v#>>'{}',v_helt)) END);
+      END LOOP;
+      CONTINUE WHEN v_ny=r.j;
+      v_pk:=pg_temp.pk(k.tabel,r.j);
+      PERFORM pg_temp.giv(k.tabel,v_pk);
+      EXECUTE format('UPDATE %1$s t SET (%2$s)=(SELECT %2$s FROM jsonb_populate_record(NULL::%1$s,$1)) WHERE %3$s',k.tabel,k.liste,pg_temp.hvor(v_pk)) USING v_ny;
+      v_n:=v_n+1;
+    END LOOP;
+  END LOOP;
+  DELETE FROM private.bogtekst_tilladelse;
+  RETURN v_n;
+END $$;
+-- Alle steder i public og private, hvor et af A's ord står, målt med den uafhængige søgning. Sammenlignes før og efter hvert forsøg.
+CREATE FUNCTION pg_temp.spor() RETURNS jsonb LANGUAGE sql AS $$
+  SELECT coalesce(jsonb_object_agg(tabel||'.'||kolonne,antal),'{}') FROM bogtekst_test.find_ord(string_to_array(pg_temp.a_ord(),'|')) $$;
+-- Kør et forsøg, der skal afvises, og se, at A's ord står præcis de samme steder som før. Alt, forsøget skrev, er rullet tilbage;
+-- giver fejlkoden og (efter »|«) tabellen, værnet nævner.
+CREATE FUNCTION pg_temp.afvist(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text; v_d text; v_foer jsonb:=pg_temp.spor(); v_n bigint:=(SELECT count(*) FROM private.reimport_authorization);
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+    SET CONSTRAINTS ALL IMMEDIATE;
+    SET CONSTRAINTS ALL DEFERRED;   -- valget overlever, at kalderen ruller tilbage, når denne blok er lykkedes
+    RETURN 'GIK IGENNEM';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_d=PG_EXCEPTION_DETAIL; v:=split_part(SQLERRM,':',1)||CASE WHEN v_d LIKE 'private.%' THEN '|'||v_d ELSE '' END;
+  END;
+  IF pg_temp.spor() IS DISTINCT FROM v_foer OR (SELECT count(*) FROM private.reimport_authorization)<>v_n THEN RETURN v||' MEN TEKSTEN ER KOMMET IGEN'; END IF;
+  RETURN v;
+END $$;
+-- Som afvist(), men uden godkendelsens værn: en godkendelse, der er udstedt, før A blev dækket. Så skal evidenstabellernes værn bære.
+CREATE FUNCTION pg_temp.afvist_efter_godkendelse(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  ALTER TABLE private.reimport_authorization DISABLE TRIGGER trg_bogtekst_indsaet;
+  v:=pg_temp.afvist(p_sql);
+  ALTER TABLE private.reimport_authorization ENABLE TRIGGER trg_bogtekst_indsaet;
+  RETURN v;
+END $$;
+CREATE FUNCTION pg_temp.skal(p_navn text,p_fik text,p_vil text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF p_fik IS DISTINCT FROM p_vil THEN RAISE EXCEPTION 'TEST_FAILED %: fik %, ventede %',p_navn,p_fik,p_vil; END IF; END $$;
+\endif
+
+-- =====================================================================================================================
+-- genkoersel (opgave 6): en dækket post eller overskrift tager ikke imod teksten igen, heller ikke når importen køres igen.
+-- Import »bt-genkoersel« på den mærkede liste 2: posterne (S1) og to overskrifter gennem importprogrammets indgange, fortrudt, A
+-- dækket, genåbnet. S2 (klausuler) mangler endnu, så den kan prøves på den dækkede tekst.
+-- =====================================================================================================================
+\if :g_genkoersel
+SELECT set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),false) \g /dev/null
+CREATE TEMP TABLE gk_post AS SELECT x.rolle,'gk-'||lower(x.rolle) AS noegle,x.start,x.dele,array_to_string(x.dele,' ') AS tekst FROM (VALUES
+  ('F',1000,ARRAY['Zfabian Malurthøj, f. 1700.','Gift m. Zkirsten Alfa f. 1702.',E'Børn: Zaxaria Zvita\nog Zbodil Zvita.']),
+  ('A',2000,ARRAY[E'Zaxaria Zvita Malurthøj, f. 1730, kapte\u0301n.','Gift m. Zmogens Timmerdug f. 1731.','Datter: Zcelia.']),
+  ('B',3000,ARRAY['Zbodil Zvita Malurthøj, f. 1732.','Gift m. Zulrik Beta.'])) x(rolle,start,dele);
+CREATE FUNCTION pg_temp.gk_imp() RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM private.creation_import WHERE import_key='bt-genkoersel' $$;
+-- Postens tekst, som en maskine ville skrive den: postens nøgle, plads og tekst.
+CREATE FUNCTION pg_temp.gk_s1(p_poster jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_object_agg('source-evidence:'||p.noegle,jsonb_build_object('source_record_key',p.noegle,'category','person_post','rendition_content_sha256',repeat('5',64),
+    'source_span',jsonb_build_object('char_from',p.start,'char_to',p.start+char_length(e.value)),'page_evidence','{"page_from":20,"page_to":20}'::jsonb,'verbatim_text',e.value))
+    FROM jsonb_each_text(p_poster) e JOIN gk_post p ON p.rolle=e.key $$;
+CREATE FUNCTION pg_temp.gk_overskrift(p_tekst text,p_plads int,p_koersel text,p_side int DEFAULT 20) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('header-evidence:'||p_koersel||':'||p_plads,jsonb_build_object('run_key',p_koersel,'rendition_content_sha256',repeat('5',64),'header',
+    jsonb_build_object('kind','header_linje','element_id','header:'||p_plads,'char_from',p_plads,'char_to',p_plads+char_length(p_tekst),'page_from',p_side,'page_to',p_side,
+      'verbatim_text',p_tekst,'verbatim_sha256',encode(sha256(convert_to(p_tekst,'UTF8')),'hex')))) $$;
+CREATE FUNCTION pg_temp.gk_s2(p_rolle text,p_dele text[]) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('clause-evidence:'||p.noegle,jsonb_build_object('source_record_key',p.noegle,'rendition_content_sha256',repeat('5',64),
+    'parent_verbatim_sha256',encode(sha256(convert_to(array_to_string(p_dele,' '),'UTF8')),'hex'),'clause_rules_version','clause-rules-fixture-v1','segmenter_version','fixture',
+    'ledger_sha256',repeat('d',64),'rendition_projection_sha256',repeat('e',64),'gap_charset','[" "]'::jsonb,'clauses',bogtekst_test.klausuler(array_to_string(p_dele,' '),p_dele,p.start)))
+    FROM gk_post p WHERE p.rolle=p_rolle $$;
+CREATE FUNCTION pg_temp.gk_s3(p_rolle text,p_nr int,p_klausul text,p_raa text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('interpretation-proposal:'||p.noegle,jsonb_build_object('source_record_key',p.noegle,'model_version','fixture','prompt_version','fixture',
+    'runner_manifest_sha256',repeat('a',64),'claims',jsonb_build_array(jsonb_build_object('claim_id','k','confidence',0.9,'interpretation_kind','relation','persona_role','other',
+      'predicate','relation.marriage','value',jsonb_build_object('raw',p_raa,'normalized',p_raa),
+      'cited_clauses',jsonb_build_array(jsonb_build_object('ordinal',p_nr,'verbatim_sha256',encode(sha256(convert_to(p_klausul,'UTF8')),'hex')))))))
+    FROM gk_post p WHERE p.rolle=p_rolle $$;
+CREATE FUNCTION pg_temp.gk_koer(p_tag text,p_antal text,p_skriver text,p_el jsonb) RETURNS uuid LANGUAGE sql AS $$
+  SELECT bogtekst_test.batch(p_tag,p_antal,p_skriver,p_el,-990061,'bt-genkoersel',pg_temp.gk_imp()) $$;
+-- Det samme som tekst, til afvist().
+CREATE FUNCTION pg_temp.gk_sql(p_tag text,p_antal text,p_skriver text,p_el jsonb) RETURNS text LANGUAGE sql AS $$
+  SELECT format('SELECT pg_temp.gk_koer(%L,%L,%L,%L)',p_tag,p_antal,p_skriver,p_el) $$;
+
+BEGIN;
+DO $t$
+DECLARE v_cfg jsonb:='{"run_key_prefix":"bt-genkoersel:","schema_version":"fixture-v1","extractor_version":"fixture-v1","rendition_key":"bt-r9","rendition_kind":"ocr_text",
+    "rendition_metadata":{},"observation_extraction_method":"clause_segment_v1","citation_label_template":"Side {page_from}","helpost_observation_kind":"person_post"}';
+  v_imp uuid; v_m text:=encode(sha256('gk-fortryd'),'hex'); v_p text; v_auth uuid; v_b uuid; v_sha text; v_el jsonb;
+BEGIN
+  v_sha:=private.reimport_canonical_json_sha256(v_cfg);
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config) VALUES (-990061,'bt-genkoersel','v1',v_sha,v_cfg);
+  v_imp:=public.red_create_import('bt-genkoersel',-990061,jsonb_build_array(jsonb_build_object('profile_id','bt-genkoersel','profile_sha256',v_sha)));
+  PERFORM pg_temp.gk_koer('gk-s1','source_evidence','red_apply_reimport_source_evidence',pg_temp.gk_s1((SELECT jsonb_object_agg(rolle,tekst) FROM gk_post)));
+  PERFORM pg_temp.gk_koer('gk-overskrifter','header_evidence','red_apply_reimport_header_evidence',
+    pg_temp.gk_overskrift('Zaxaria og hans søskende',900,'gk-1')||pg_temp.gk_overskrift('Andet led',950,'gk-1'));
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;
+  -- Fortrydelsen gennem sine rigtige indgange (som pg_temp.fo_fortryd i 7b's prøver).
+  v_p:=public.red_fortryd_import_preview(v_imp)->>'preview_sha256';
+  v_el:=jsonb_build_object('import-reverse:bt-genkoersel','{"status_foer":"skrevet","overgang_nr":0}'::jsonb);
+  v_auth:=public.red_authorize_import_reimport(v_m,v_p,jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,
+    -990061,'bt-genkoersel',v_sha,'{"person_creates":0,"source_evidence":0,"import_reverse":1}',v_el,gen_random_uuid(),clock_timestamp()+interval '5 minutes',v_imp,NULL,NULL);
+  v_b:=public.red_begin_import_overgang(v_imp,v_auth,v_m,v_p);
+  PERFORM public.red_apply_reimport_import_reverse(v_b,'import-reverse:bt-genkoersel',v_el->'import-reverse:bt-genkoersel');
+  PERFORM public.red_finalize_import_batch(v_b);
+  PERFORM pg_temp.skal('genkoersel_opsaetning',(SELECT status FROM private.creation_import WHERE id=v_imp),'fortrudt');
+END $t$;
+COMMIT;
+BEGIN;
+SELECT pg_temp.daek_a() AS daekkede \gset
+COMMIT;
+-- Dækningen er på plads: i de private tabeller står A's ord kun i den umærkede stamtavle.
+DO $t$
+DECLARE r record; v_n bigint;
+BEGIN
+  FOR r IN SELECT DISTINCT tabel FROM bogtekst_test.find_ord(string_to_array(pg_temp.a_ord(),'|')) WHERE tabel LIKE 'private.%' LOOP
+    EXECUTE format('SELECT count(*) FROM %s t WHERE t::text ~* $1 AND private.bogtekst_kilde($2,to_jsonb(t)) IS DISTINCT FROM $3',r.tabel)
+      INTO v_n USING pg_temp.a_ord(),r.tabel,bogtekst_test.id('stamtavle');
+    IF v_n<>0 THEN RAISE EXCEPTION 'TEST_FAILED genkoersel_daekket: % rækker i %',v_n,r.tabel; END IF;
+  END LOOP;
+END $t$;
+SELECT pg_temp.skal('genkoersel_opsaetning',(:daekkede>=50)::text,'true') \g /dev/null
+\echo OK genkoersel_opsaetning
+BEGIN;
+SELECT public.red_genaabn_import(pg_temp.gk_imp()) \g /dev/null
+COMMIT;
+
+-- (a) og (b): samme manifest igen. Den fulde tekst standses allerede ved godkendelsen, også når godkendelsen udstedes for sig.
+DO $t$
+DECLARE v_alt jsonb:=pg_temp.gk_s1((SELECT jsonb_object_agg(rolle,tekst) FROM gk_post)); v_sql text; v_f text;
+BEGIN
+  v_sql:=pg_temp.gk_sql('gk-s1','source_evidence','red_apply_reimport_source_evidence',v_alt);
+  PERFORM pg_temp.skal('genkoersel_samme_manifest',pg_temp.afvist(v_sql),'BOGTEKST_DAEKKET|private.reimport_authorization');
+  PERFORM pg_temp.skal('genkoersel_kun_godkendelsen',pg_temp.afvist(format($q$SELECT public.red_authorize_reimport(encode(sha256(convert_to('bogtekst:gk-s1','UTF8')),'hex'),repeat('7',64),
+      jsonb_build_object('database_name',current_database(),'system_identifier',(pg_control_system()).system_identifier::text)::text,-990061,'bt-genkoersel',
+      (SELECT profile_sha256 FROM private.reimport_writer_profile WHERE source_id=-990061 AND profile_id='bt-genkoersel'),'{"person_creates":0,"source_evidence":3}',%L,
+      gen_random_uuid(),clock_timestamp()+interval '5 minutes')$q$,v_alt)),'BOGTEKST_DAEKKET|private.reimport_authorization');
+  -- Kun F's post med den fulde tekst er nok, og kun A's.
+  FOREACH v_f IN ARRAY ARRAY['F','A'] LOOP
+    PERFORM pg_temp.skal('genkoersel_kun_godkendelsen_'||v_f,pg_temp.afvist(pg_temp.gk_sql('gk-s1-'||v_f,'source_evidence','red_apply_reimport_source_evidence',
+      pg_temp.gk_s1((SELECT jsonb_build_object(rolle,tekst) FROM gk_post WHERE rolle=v_f)))),'BOGTEKST_DAEKKET|private.reimport_authorization');
+    -- En godkendelse, der er udstedt før dækningen: evidensen har sit eget værn, dér hvor forekomsten kobles til posten.
+    PERFORM pg_temp.skal('genkoersel_evidensen_'||v_f,pg_temp.afvist_efter_godkendelse(pg_temp.gk_sql('gk-s1-'||v_f,'source_evidence','red_apply_reimport_source_evidence',
+      pg_temp.gk_s1((SELECT jsonb_build_object(rolle,tekst) FROM gk_post WHERE rolle=v_f)))),'BOGTEKST_DAEKKET|private.source_record_anchor_event');
+  END LOOP;
+END $t$;
+\echo OK genkoersel_samme_manifest
+
+-- Hullet, designet nævner: skriveren springer forekomsten og koblingen over, når de findes, men skriver observationen på ny. Her gør
+-- vi det direkte på den gamle, dækkede forekomst, og prøver også et stykke, NULL og den samme tekst med felterne lavet om.
+DO $t$
+DECLARE v_o private.source_observation%ROWTYPE; v_tekst text; f record; v_sql text:=$q$INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,
+    verbatim_text,quality_status,extraction_method,extraction_run_id) VALUES (%L,%L,%s,%s,%s,%s,%L,'clear','fixture',%L)$q$;
+BEGIN
+  SELECT o.* INTO STRICT v_o FROM private.source_observation o JOIN private.source_record_anchor_event a ON a.occurrence_id=o.occurrence_id
+    JOIN private.source_record r ON r.id=a.source_record_id WHERE r.record_key='gk-f' AND r.source_id=-990061 AND o.parent_observation_id IS NULL;
+  SELECT tekst INTO v_tekst FROM gk_post WHERE rolle='F';
+  PERFORM pg_temp.skal('genkoersel_moenster',private.bogtekst_sorte_felter(v_o.verbatim_text)::text,format('{%s}',char_length(pg_temp.klausul_om_a())));
+  FOR f IN SELECT * FROM (VALUES ('fuld',v_tekst),('udsnit',pg_temp.klausul_om_a()),('uden_felt',split_part(v_o.verbatim_text,'█',1)),
+      ('kortere',overlay(v_o.verbatim_text placing 'x' from strpos(v_o.verbatim_text,'█') for 1)),('laengere',v_o.verbatim_text||'█'),
+      ('delt',overlay(v_o.verbatim_text placing ' ' from strpos(v_o.verbatim_text,'█')+7 for 1)),('to',v_o.verbatim_text||' █')) x(navn,tekst) LOOP
+    PERFORM pg_temp.skal('genkoersel_observation_'||f.navn,pg_temp.afvist(format(v_sql,v_o.occurrence_id,'person_post',v_o.page_from,v_o.page_to,v_o.char_from,v_o.char_to,f.tekst,v_o.extraction_run_id)),
+      'BOGTEKST_DAEKKET|private.source_observation');
+  END LOOP;
+  PERFORM pg_temp.skal('genkoersel_observation_dens_egen',pg_temp.forsoeg(format(v_sql,v_o.occurrence_id,'person_post',v_o.page_from,v_o.page_to,v_o.char_from,v_o.char_to,v_o.verbatim_text,v_o.extraction_run_id)),'OK');
+  -- Koblingen prøver også det, der blev skrevet før den: en forekomst med dækket tekst og en fuld observation. Ukoblet og på en anden
+  -- side kan databasen ikke kende den, så den sidste prøve er kendt grænse for netop det trin.
+  FOR f IN SELECT * FROM (VALUES ('foerst_observationen','accepted','BOGTEKST_DAEKKET|private.source_record_anchor_event'),('kun_foreslaaet','proposed','BOGTEKST_DAEKKET|private.source_record_anchor_event'),
+      ('uden_kobling',NULL,'GIK IGENNEM')) x(navn,status,vil) LOOP
+    BEGIN
+      PERFORM pg_temp.skal('genkoersel_kobling_'||f.navn,pg_temp.afvist(format($q$DO $d$ DECLARE v uuid; BEGIN
+        INSERT INTO private.source_record_occurrence(rendition_id,occurrence_key,page_from,page_to,char_from,char_to,verbatim_text,physical_fingerprint,structural_fingerprint,extraction_run_id)
+          SELECT rendition_id,'gk-foer',30,30,char_from,char_to,verbatim_text,physical_fingerprint,structural_fingerprint,extraction_run_id FROM private.source_record_occurrence WHERE id=%1$L RETURNING id INTO v;
+        INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,extraction_run_id)
+          SELECT v,observation_kind,30,30,char_from,char_to,%2$L,quality_status,extraction_method,extraction_run_id FROM private.source_observation WHERE id=%3$L;
+        IF %4$L<>'' THEN INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+          SELECT v,source_record_id,%4$L,evidence,1,decided_by,decided_by_name FROM private.source_record_anchor_event WHERE occurrence_id=%1$L; END IF; END $d$ $q$,
+        v_o.occurrence_id,v_tekst,v_o.id,coalesce(f.status,''))),f.vil);
+      RAISE EXCEPTION 'RUL_TILBAGE';
+    EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END;
+  END LOOP;
+  PERFORM pg_temp.skal('genkoersel_nyt_trin_i_koblingen',pg_temp.forsoeg(format($q$INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+    SELECT occurrence_id,source_record_id,'rejected',evidence,2,decided_by,decided_by_name FROM private.source_record_anchor_event WHERE occurrence_id=%L$q$,v_o.occurrence_id)),'OK');
+  -- Omtaler og klausuler er udsnit af forælderen: de afvises af de kontroller, der har været der hele tiden.
+  PERFORM pg_temp.skal('genkoersel_omtale',pg_temp.afvist(format($q$INSERT INTO private.source_mention(observation_id,mention_kind,char_from,char_to,verbatim_text,created_run_id)
+    VALUES (%L,'person',0,%s,%L,%L)$q$,v_o.id,char_length(v_tekst),v_tekst,v_o.extraction_run_id)),'EVIDENCE_MENTION_SPAN_INVALID');
+  PERFORM pg_temp.skal('genkoersel_klausul',pg_temp.afvist_efter_godkendelse(pg_temp.gk_sql('gk-s2-fuld','clause_evidence','red_apply_reimport_clause_evidence',
+    (SELECT pg_temp.gk_s2('F',dele) FROM gk_post WHERE rolle='F'))),'CLAUSE_EVIDENCE_PARENT_TEXT_DRIFT');
+END $t$;
+\echo OK genkoersel_evidens
+
+-- (c) Et nyt manifest uden A's post og med F's post i databasens dækkede tekst går igennem.
+-- Rækkefølgen her er den, skriverne tillader: klausulerne lægges på den helpost, der findes. Kommer der en ny forekomst af en post, der
+-- allerede har en, siger klausulskriveren RECORD_HELPOST_AMBIGUOUS, med eller uden dækning.
+CREATE FUNCTION pg_temp.gk_ny_s1() RETURNS jsonb LANGUAGE sql AS $$ SELECT pg_temp.gk_s1(jsonb_build_object('F',(SELECT pg_temp.daekket(tekst) FROM gk_post WHERE rolle='F'),'B',(SELECT tekst FROM gk_post WHERE rolle='B'))) $$;
+CREATE FUNCTION pg_temp.gk_dele_f() RETURNS text[] LANGUAGE sql AS $$ SELECT ARRAY(SELECT pg_temp.daekket(d) FROM unnest(dele) WITH ORDINALITY u(d,n) ORDER BY n) FROM gk_post WHERE rolle='F' $$;
+BEGIN;
+DO $t$
+DECLARE v_foer jsonb:=pg_temp.spor(); v_f uuid; v_n int;
+BEGIN
+  SELECT id INTO STRICT v_f FROM private.source_record WHERE source_id=-990061 AND record_key='gk-f';
+  PERFORM pg_temp.skal('genkoersel_nyt_manifest_skitse',private.bogtekst_post_daekket(v_f)::text||private.bogtekst_post_daekket((SELECT id FROM private.source_record
+     WHERE source_id=-990061 AND record_key='gk-a'))::text||private.bogtekst_post_daekket((SELECT id FROM private.source_record WHERE source_id=-990061 AND record_key='gk-b'))::text,'truetruefalse');
+  -- Klausulerne på den dækkede tekst.
+  PERFORM pg_temp.gk_koer('gk-s2-f','clause_evidence','red_apply_reimport_clause_evidence',pg_temp.gk_s2('F',pg_temp.gk_dele_f()));
+  PERFORM pg_temp.gk_koer('gk-s2-b','clause_evidence','red_apply_reimport_clause_evidence',(SELECT pg_temp.gk_s2('B',dele) FROM gk_post WHERE rolle='B'));
+  PERFORM pg_temp.skal('genkoersel_daekket_klausul',(SELECT string_agg(k.clause_ordinal||':'||(k.verbatim_text ~ '^█+$')::text||':'||d.disposition||':'
+      ||(SELECT count(*) FROM private.interpretation_observation io WHERE io.observation_id=k.id),' ' ORDER BY k.clause_ordinal) FROM private.clause_observation_current k
+     JOIN private.source_record_anchor_event a ON a.occurrence_id=k.occurrence_id JOIN private.clause_disposition_current d ON d.observation_id=k.id WHERE a.source_record_id=v_f),
+    '1:false:afventer_fortolkning:0 2:false:afventer_fortolkning:0 3:true:afventer_fortolkning:0');
+  SELECT count(*) INTO v_n FROM private.source_record_anchor_current WHERE source_record_id=v_f AND decision_status='accepted';
+  PERFORM pg_temp.skal('genkoersel_spor_efter_klausuler',pg_temp.spor()::text,v_foer::text);
+  PERFORM pg_temp.skal('genkoersel_nyt_manifest',pg_temp.forsoeg(pg_temp.gk_sql('gk-s1-ny','source_evidence','red_apply_reimport_source_evidence',pg_temp.gk_ny_s1())),'OK');
+  -- Hvad (c) skrev, set i en transaktion, der rulles tilbage: F har sin kilde, og A's ord er ikke kommet igen.
+  BEGIN
+    PERFORM pg_temp.gk_koer('gk-s1-ny','source_evidence','red_apply_reimport_source_evidence',pg_temp.gk_ny_s1());
+    PERFORM pg_temp.skal('genkoersel_f_har_kilde',((SELECT count(*) FROM private.source_record_anchor_current WHERE source_record_id=v_f AND decision_status='accepted')-v_n)::text,'1');
+    PERFORM pg_temp.skal('genkoersel_spor_efter_nyt_manifest',pg_temp.spor()::text,v_foer::text);
+    PERFORM pg_temp.skal('genkoersel_stadig_daekket',pg_temp.afvist(pg_temp.gk_sql('gk-s1-igen','source_evidence','red_apply_reimport_source_evidence',
+      pg_temp.gk_s1((SELECT jsonb_build_object(rolle,tekst) FROM gk_post WHERE rolle='F')))),'BOGTEKST_DAEKKET|private.reimport_authorization');
+    -- Kendt fra før: to helposter i samme post kan ikke få nye klausuler.
+    PERFORM pg_temp.skal('genkoersel_to_helposter',pg_temp.afvist(pg_temp.gk_sql('gk-s2-igen','clause_evidence','red_apply_reimport_clause_evidence',pg_temp.gk_s2('F',pg_temp.gk_dele_f()))),'RECORD_HELPOST_AMBIGUOUS');
+    RAISE EXCEPTION 'RUL_TILBAGE';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END;
+END $t$;
+COMMIT;
+\echo OK genkoersel_nyt_manifest
+
+-- (d) En relationsfortolkning på den dækkede klausul afvises, også når den ikke selv nævner A; på en udækket klausul går den igennem.
+DO $t$
+DECLARE v_kl text[]:=pg_temp.gk_dele_f(); v_raa text;
+BEGIN
+  FOREACH v_raa IN ARRAY ARRAY[pg_temp.klausul_om_a(),'Børn: to'] LOOP
+    PERFORM pg_temp.skal('genkoersel_fortolkning',pg_temp.afvist(pg_temp.gk_sql('gk-s3-f','interpretation_proposals','red_apply_reimport_interpretation_proposal',pg_temp.gk_s3('F',3,v_kl[3],v_raa))),
+      'BOGTEKST_DAEKKET|private.reimport_authorization');
+    PERFORM pg_temp.skal('genkoersel_fortolkning_evidens',pg_temp.afvist_efter_godkendelse(pg_temp.gk_sql('gk-s3-f','interpretation_proposals','red_apply_reimport_interpretation_proposal',
+      pg_temp.gk_s3('F',3,v_kl[3],v_raa))),'BOGTEKST_DAEKKET|private.interpretation_observation');
+  END LOOP;
+  -- A's post er dækket helt; den har ingen klausuler endnu, men en godkendelse med fortolkninger af den ville gemme teksten.
+  PERFORM pg_temp.skal('genkoersel_fortolkning_hel_post',pg_temp.afvist(pg_temp.gk_sql('gk-s3-a','interpretation_proposals','red_apply_reimport_interpretation_proposal',
+    pg_temp.gk_s3('A',2,'Gift m. Zmogens Timmerdug f. 1731.','Gift m. Zmogens Timmerdug f. 1731.'))),'BOGTEKST_DAEKKET|private.reimport_authorization');
+  PERFORM pg_temp.skal('genkoersel_fortolkning_udaekket',pg_temp.forsoeg(pg_temp.gk_sql('gk-s3-f2','interpretation_proposals','red_apply_reimport_interpretation_proposal',
+    pg_temp.gk_s3('F',2,v_kl[2],v_kl[2]))),'OK');
+END $t$;
+\echo OK genkoersel_fortolkning
+
+-- (e) Overskriften om A på ny afvises, både ved godkendelsen og på selve observationen. Siden kan kun få det, der allerede står dér;
+-- den kan altså heller ikke få en ny eller rettet overskrift (kendt følge). Andre sider er uberørte.
+DO $t$
+DECLARE f record; v_el jsonb; v text;
+BEGIN
+  FOR f IN SELECT * FROM (VALUES ('om_a','Zaxaria og hans søskende',20,'BOGTEKST_DAEKKET|private.'),('ny','Tredje led',20,'BOGTEKST_DAEKKET|private.'),
+      ('naesten','Andet led.',20,'BOGTEKST_DAEKKET|private.'),('daekket',repeat('█',24),20,'OK'),('for_kort',repeat('█',23),20,'BOGTEKST_DAEKKET|private.'),
+      ('den_anden','Andet led',20,'OK'),('anden_side','Tredje led',21,'OK'),('sort_paa_anden_side','█████ led',21,'BOGTEKST_DAEKKET|private.')) x(navn,tekst,side,vil) LOOP
+    v_el:=pg_temp.gk_overskrift(f.tekst,900,'gk-2',f.side);
+    v:=pg_temp.gk_sql('gk-overskrift-2','header_evidence','red_apply_reimport_header_evidence',v_el);
+    IF f.vil='OK' THEN PERFORM pg_temp.skal('genkoersel_overskrift_'||f.navn,pg_temp.forsoeg(v),'OK');
+    ELSE
+      PERFORM pg_temp.skal('genkoersel_overskrift_'||f.navn,pg_temp.afvist(v),f.vil||'reimport_authorization');
+      PERFORM pg_temp.skal('genkoersel_overskrift_evidens_'||f.navn,pg_temp.afvist_efter_godkendelse(v),f.vil||'source_observation');
+    END IF;
+  END LOOP;
+  -- Uden sidetal i godkendelsen regnes overskriften for at stå på alle sider.
+  v_el:=pg_temp.gk_overskrift('Tredje led',900,'gk-2');
+  SELECT jsonb_object_agg(key,value#-'{header,page_from}'#-'{header,page_to}') INTO v_el FROM jsonb_each(v_el);
+  PERFORM pg_temp.skal('genkoersel_overskrift_uden_side',pg_temp.afvist(pg_temp.gk_sql('gk-overskrift-3','header_evidence','red_apply_reimport_header_evidence',v_el)),'BOGTEKST_DAEKKET|private.reimport_authorization');
+END $t$;
+\echo OK genkoersel_overskrift
+
+-- (f) KENDT GRÆNSE, ikke dækning: et ægteskab i B's post, der nævner A ved navn, går igennem. Databasen kender ikke navnet mere og kan
+-- ikke se, at det er den slettede. Testen holder grænsen fast, så den ikke forveksles med et værn. Det lokale værktøj (»udelad«) bærer den.
+DO $t$
+DECLARE v_foer jsonb:=pg_temp.spor(); v_kl text:=(SELECT dele[2] FROM gk_post WHERE rolle='B');
+BEGIN
+  PERFORM pg_temp.gk_koer('gk-s3-b','interpretation_proposals','red_apply_reimport_interpretation_proposal',pg_temp.gk_s3('B',2,v_kl,'Gift m. Zaxarias fætter Zulrik Beta.'));
+  PERFORM pg_temp.skal('genkoersel_kendt_graense',(pg_temp.spor()=v_foer)::text,'false');
+  RAISE EXCEPTION 'RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
+\echo OK genkoersel_kendt_graense
+
+-- Sorte felter i en post, der ikke er dækket, afvises alle steder; ellers kunne en post se dækket ud uden at være det.
+DO $t$
+DECLARE v_o private.source_observation%ROWTYPE; v_sort text; v_el jsonb;
+BEGIN
+  SELECT overlay(tekst placing '█████' from 1 for 5) INTO v_sort FROM gk_post WHERE rolle='B';
+  v_el:=pg_temp.gk_s1(jsonb_build_object('B',v_sort));
+  PERFORM pg_temp.skal('genkoersel_sort_godkendelse',pg_temp.afvist(pg_temp.gk_sql('gk-sort','source_evidence','red_apply_reimport_source_evidence',v_el)),'BOGTEKST_DAEKKET|private.reimport_authorization');
+  PERFORM pg_temp.skal('genkoersel_sort_evidens',pg_temp.afvist_efter_godkendelse(pg_temp.gk_sql('gk-sort','source_evidence','red_apply_reimport_source_evidence',v_el)),'BOGTEKST_DAEKKET|private.source_record_anchor_event');
+  -- En post, databasen slet ikke kender.
+  SELECT jsonb_build_object('source-evidence:gk-ny',value||'{"source_record_key":"gk-ny"}') INTO v_el FROM jsonb_each(v_el);
+  PERFORM pg_temp.skal('genkoersel_sort_ny_post',pg_temp.afvist(pg_temp.gk_sql('gk-sort-ny','source_evidence','red_apply_reimport_source_evidence',v_el)),'BOGTEKST_DAEKKET|private.reimport_authorization');
+  SELECT o.* INTO STRICT v_o FROM private.source_observation o JOIN private.source_record_anchor_event a ON a.occurrence_id=o.occurrence_id
+    JOIN private.source_record r ON r.id=a.source_record_id WHERE r.record_key='gk-b' AND r.source_id=-990061 AND o.parent_observation_id IS NULL;
+  PERFORM pg_temp.skal('genkoersel_sort_tekstudgave',pg_temp.afvist(format($q$INSERT INTO private.source_observation_text(observation_id,rendition_id,version,verbatim_text,char_from,char_to)
+    SELECT %L,o.rendition_id,1,%L,%s,%s FROM private.source_record_occurrence o WHERE o.id=%L$q$,v_o.id,v_sort,v_o.char_from,v_o.char_to,v_o.occurrence_id)),'BOGTEKST_DAEKKET|private.source_observation_text');
+  -- Postens persontekst i den ældre form (narrative.text) og en liste, hvor kun ét element er forkert.
+  PERFORM pg_temp.skal('genkoersel_narrativ',private.bogtekst_element_afvises(-990061,jsonb_build_object('source_record_key','gk-f','narrative',jsonb_build_object('text',(SELECT tekst FROM gk_post WHERE rolle='F'))))::text
+    ||private.bogtekst_element_afvises(-990061,jsonb_build_object('source_record_key','gk-f','narrative',jsonb_build_object('text',array_to_string(pg_temp.gk_dele_f(),' '))))::text,'truefalse');
+END $t$;
+\echo OK genkoersel_sort_uden_daekning
+
+-- Er posten dækket, uden at dens gældende tekst viser det, er svaret nej, og databasen siger ikke hvorfor i teksten.
+DO $t$
+DECLARE v_f uuid:=(SELECT id FROM private.source_record WHERE source_id=-990061 AND record_key='gk-f'); v_o uuid;
+BEGIN
+  SELECT o.id INTO STRICT v_o FROM private.source_observation o JOIN private.source_record_anchor_event a ON a.occurrence_id=o.occurrence_id WHERE a.source_record_id=v_f AND o.parent_observation_id IS NULL;
+  PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation SET verbatim_text=translate(verbatim_text,'█','x') WHERE id=%L$q$,v_o));
+  PERFORM pg_temp.skal('genkoersel_uden_moenster',private.bogtekst_post_tager_imod(v_f,array_to_string(pg_temp.gk_dele_f(),' '))::text||private.bogtekst_post_tager_imod(v_f,'Zfabian')::text,'falsefalse');
+  RAISE EXCEPTION 'RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
+\echo OK genkoersel_uden_moenster
+
+-- En umærket kilde er som før: stamtavlen kan få samme tekst igen, sorte felter, nye overskrifter og fortolkninger, uden at nogen
+-- af hjælperne bliver kaldt. (Her fejler de med vilje, hvis de gør.)
+DO $t$
+DECLARE v_o private.source_observation%ROWTYPE; v_f text;
+BEGIN
+  SELECT o.* INTO STRICT v_o FROM private.source_observation o JOIN private.source_record_anchor_event a ON a.occurrence_id=o.occurrence_id
+   WHERE a.source_record_id=bogtekst_test.uid('record3_F') AND o.parent_observation_id IS NULL;
+  FOREACH v_f IN ARRAY ARRAY['bogtekst_post_tager_imod(uuid,text)','bogtekst_side_tager_imod(bigint,int,int,text)','bogtekst_element_afvises(bigint,jsonb)','bogtekst_sorte_felter(text)'] LOOP
+    EXECUTE regexp_replace(pg_get_functiondef(('private.'||v_f)::regprocedure),'AS \$function\$.*\$function\$',CASE v_f WHEN 'bogtekst_sorte_felter(text)' THEN 'AS $x$ SELECT ARRAY[1/0] $x$'
+      WHEN 'bogtekst_element_afvises(bigint,jsonb)' THEN 'AS $x$ BEGIN RETURN 1/0=1; END $x$' ELSE 'AS $x$ SELECT 1/0=1 $x$' END);
+  END LOOP;
+  INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,extraction_run_id)
+    VALUES (v_o.occurrence_id,'person_post',v_o.page_from,v_o.page_to,v_o.char_from,v_o.char_to,'█████ Zaxaria','clear','fixture',v_o.extraction_run_id);
+  INSERT INTO private.source_observation_text(observation_id,rendition_id,version,verbatim_text,char_from,char_to)
+    SELECT v_o.id,o.rendition_id,1,'█████ Zaxaria',v_o.char_from,v_o.char_to FROM private.source_record_occurrence o WHERE o.id=v_o.occurrence_id;
+  WITH ny AS (INSERT INTO private.source_record_occurrence(rendition_id,occurrence_key,page_from,page_to,char_from,char_to,verbatim_text,physical_fingerprint,structural_fingerprint,extraction_run_id)
+    SELECT rendition_id,'gk-umaerket',page_from,page_to,char_from,char_to,'█████ Zaxaria',physical_fingerprint,structural_fingerprint,extraction_run_id FROM private.source_record_occurrence WHERE id=v_o.occurrence_id RETURNING id)
+  INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+    SELECT id,bogtekst_test.uid('record3_F'),'accepted','{"fixture":"x"}',1,bogtekst_test.uid('redaktoer'),'fixtur' FROM ny;
+  INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config) SELECT bogtekst_test.id('stamtavle'),profile_id,profile_version,profile_sha256,writer_config
+    FROM private.reimport_writer_profile WHERE source_id=bogtekst_test.id('liste1') AND profile_id='t5-source-text-revision';
+  INSERT INTO private.reimport_authorization(operation,manifest_sha256,preview_sha256,database_identity,source_id,profile_id,profile_sha256,expected_counts,authorized_elements,principal_id,nonce,expires_at)
+    SELECT operation,repeat('9',64),preview_sha256,database_identity,bogtekst_test.id('stamtavle'),profile_id,profile_sha256,expected_counts,
+      '{"source-evidence:x":{"source_record_key":"S#F","verbatim_text":"█████ Zaxaria"},"h":{"header":{"verbatim_text":"█"}}}',principal_id,gen_random_uuid(),expires_at
+      FROM private.reimport_authorization WHERE source_id=bogtekst_test.id('liste1') AND profile_id='t5-source-text-revision' ORDER BY created_at LIMIT 1;
+  RAISE EXCEPTION 'RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
+\echo OK genkoersel_umaerket
+\endif
+
+-- =====================================================================================================================
+-- redaktion (opgave 6): efter at A er dækket, kan redaktøren stadig arbejde med det, der er tilbage: ægtefællens og barnets forslag,
+-- hvis bevis er den dækkede klausul, og resten af F's post. De sorte felter kan hverken fjernes, flyttes sammen eller laves om.
+-- =====================================================================================================================
+\if :g_redaktion
+SELECT set_config('request.jwt.claim.sub',bogtekst_test.tekst('redaktoer'),false) \g /dev/null
+BEGIN;
+\ir fixtures/relation-5b.sql
+\ir fixtures/relation-2a.sql
+\ir fixtures/source-text-revision.sql
+-- Et forslag om M's fødsel, med klausulen i A's post som bevis (direkte: skriveren for ægtefællens årstal kører kun ved oprettelsen).
+WITH i AS (INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+  SELECT gen_random_uuid(),1,-883001,bogtekst_test.uid('persona1_M'),'property','person.birth','"f. 1731"','fixture','deterministic',1,'proposed','fixture',extraction_run_id
+    FROM private.interpretation WHERE interpretation_key=bogtekst_test.uid('aegteskab1_noegle') AND version=1 RETURNING id,interpretation_key)
+, o AS (INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+  SELECT i.id,io.observation_id,'supporting',1 FROM i,private.interpretation_observation io JOIN private.interpretation g ON g.id=io.interpretation_id
+   WHERE g.interpretation_key=bogtekst_test.uid('aegteskab1_noegle') AND g.version=1)
+INSERT INTO bogtekst_test.ids SELECT 'forslag_M',interpretation_key::text FROM i;
+SET CONSTRAINTS ALL IMMEDIATE;
+COMMIT;
+BEGIN;
+SELECT pg_temp.daek_a() AS daekkede \gset
+SELECT pg_temp.skal('redaktion_opsaetning',(:daekkede>=50)::text,'true') \g /dev/null
+COMMIT;
+
+-- M's forslag: rettet, godkendt, rettet igen (genåbnet) og afvist. Hver ny version bærer det samme, helt dækkede bevis.
+BEGIN;
+DO $t$
+DECLARE i private.interpretation%ROWTYPE; v_run uuid; v_ark jsonb; v_trin text; v_foer jsonb:=pg_temp.spor();
+BEGIN
+  SELECT extraction_run_id INTO v_run FROM private.interpretation WHERE interpretation_key=bogtekst_test.uid('forslag_M');
+  v_ark:=jsonb_build_object('basis','menneske-laesning-v1','manifest_a_sha256',repeat('a',64),'ark_sha256',repeat('b',64),'ref','kort 1','svar','FORSLAG_FEJL','billede','bekraefter');
+  PERFORM set_config('daa.extraction_run_id',v_run::text,true);
+  PERFORM pg_temp.skal('redaktion_bevis_daekket',(SELECT bool_and(o.verbatim_text ~ '^█+$')::text FROM private.interpretation_observation io JOIN private.source_observation o ON o.id=io.observation_id
+    JOIN private.interpretation g ON g.id=io.interpretation_id WHERE g.interpretation_key=bogtekst_test.uid('forslag_M')),'true');
+  SET LOCAL ROLE authenticated;
+  FOREACH v_trin IN ARRAY ARRAY['ret','accepted','genaabn','rejected'] LOOP
+    RESET ROLE;
+    SELECT * INTO STRICT i FROM private.interpretation_current WHERE interpretation_key=bogtekst_test.uid('forslag_M');
+    SET LOCAL ROLE authenticated;
+    IF v_trin IN ('ret','genaabn') THEN PERFORM public.red_ret_forslag(i.id,i.version,CASE v_trin WHEN 'ret' THEN 'f. 1733' ELSE 'f. 1734' END,v_ark);
+    ELSE PERFORM public.red_decide_interpretation(i.id,i.version,v_trin,'{"basis":"fixture"}'); END IF;
+  END LOOP;
+  RESET ROLE;
+  PERFORM pg_temp.skal('redaktion_forslag_om_m',(SELECT string_agg(g.version||':'||g.status||':'||(SELECT count(*) FROM private.interpretation_observation io WHERE io.interpretation_id=g.id),' ' ORDER BY g.version)
+    FROM private.interpretation g WHERE g.interpretation_key=bogtekst_test.uid('forslag_M')),'1:proposed:1 2:proposed:1 3:accepted:1 4:proposed:1 5:rejected:1');
+  -- En NY fortolkning på det samme bevis afvises.
+  PERFORM pg_temp.skal('redaktion_ny_fortolkning',pg_temp.afvist(format($q$WITH i AS (INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+      SELECT gen_random_uuid(),1,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,'proposed',method,extraction_run_id FROM private.interpretation WHERE interpretation_key=%1$L AND version=1 RETURNING id)
+    INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) SELECT i.id,io.observation_id,'supporting',1 FROM i,private.interpretation_observation io
+      JOIN private.interpretation g ON g.id=io.interpretation_id WHERE g.interpretation_key=%1$L AND g.version=1$q$,bogtekst_test.uid('forslag_M'))),'BOGTEKST_DAEKKET|private.interpretation_observation');
+  PERFORM pg_temp.skal('redaktion_spor',pg_temp.spor()::text,v_foer::text);
+END $t$;
+SET CONSTRAINTS ALL IMMEDIATE;
+COMMIT;
+\echo OK redaktion_forslag
+
+-- Ægteskabet A og M, som er afgjort og bundet, kan genåbnes, når parret står i en anden familie end den afgjorte (M flyttes
+-- uden historik, som i fixturen); beviset er A's dækkede klausul.
+BEGIN;
+DO $t$
+DECLARE i private.interpretation%ROWTYPE; v_ctx jsonb:=jsonb_build_object('basis','human_sheet','sheet_sha256',repeat('b',64),'rows_sha256',repeat('c',64),'line',1);
+BEGIN
+  PERFORM pg_temp.uden_triggere(format('UPDATE public.family_member SET family_id=%s WHERE family_id=%s AND person_id=%s',bogtekst_test.id('fam_gammel'),bogtekst_test.id('fam_A'),bogtekst_test.id('M')));
+  SELECT * INTO STRICT i FROM private.interpretation_current WHERE interpretation_key=bogtekst_test.uid('aegteskab1_noegle');
+  SET LOCAL ROLE authenticated;
+  PERFORM public.red_genaabn_relation_interpretation(i.id,i.version,'Afgøres igen',v_ctx);
+  RESET ROLE;
+  PERFORM pg_temp.skal('redaktion_genaabnet_relation',(SELECT status||(version-i.version) FROM private.interpretation_current WHERE interpretation_key=i.interpretation_key),'proposed1');
+END $t$;
+ROLLBACK;
+\echo OK redaktion_relation
+
+-- F's post: en stavefejl før det sorte felt rettes, så feltet rykker. Derefter køres posten igen fra bogens tekst (som det lokale udtræk
+-- har den, med A dækket), og rettelser, der laver om på feltet, afvises; både ved godkendelsen og på selve tekstudgaven.
+CREATE FUNCTION pg_temp.re_f(p_tekst text,p_dele text[]) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE fx jsonb;
+BEGIN
+  fx:=jsonb_build_object('source',-883001,'record_key','L1#1','helpost',bogtekst_test.tekst('helpost1_F'),'actor',bogtekst_test.tekst('redaktoer'),'profile',pg_temp.t5_profile(-883001));
+  RETURN format('SELECT pg_temp.t5_apply(%L,%L,%L)',fx,pg_temp.t5_payload(fx,p_tekst,p_dele),'redaktion:'||md5(p_tekst));
+END $$;
+BEGIN;
+DO $t$
+DECLARE v_felt text:=repeat('█',char_length(pg_temp.klausul_om_a())); v_foer jsonb:=pg_temp.spor(); v_dele text[]; f record; v_sql text; v_h uuid:=bogtekst_test.uid('helpost1_F');
+BEGIN
+  PERFORM pg_temp.skal('redaktion_gaeldende_tekst',(SELECT verbatim_text FROM private.helpost_text_current(v_h)),'Zfabian Malurthøj f. 1700. Gift m. Zkirsten Alfa f. 1702. '||v_felt);
+  v_dele:=ARRAY['Zfabian Malurthøj f 1700.','Gift m. Zkirsten Alfa f. 1702.',v_felt];
+  EXECUTE pg_temp.re_f(array_to_string(v_dele,' '),v_dele);
+  PERFORM pg_temp.skal('redaktion_stavefejl',(SELECT verbatim_text FROM private.helpost_text_current(v_h)),array_to_string(v_dele,' '));
+  PERFORM pg_temp.skal('redaktion_stavefejl_klausuler',(SELECT string_agg(verbatim_text,'|' ORDER BY clause_ordinal) FROM private.clause_observation_current WHERE parent_observation_id=v_h),array_to_string(v_dele,'|'));
+  FOR f IN SELECT * FROM (VALUES
+      ('fjernet',ARRAY['Zfabian Malurthøj f. 1700.','Gift m. Zkirsten Alfa f. 1702.']),
+      ('navnet_igen',ARRAY['Zfabian Malurthøj f. 1700.','Gift m. Zkirsten Alfa f. 1702.',pg_temp.klausul_om_a()]),
+      ('kortere',ARRAY['Zfabian Malurthøj f. 1700.','Gift m. Zkirsten Alfa f. 1702.',substr(v_felt,2)]),
+      ('laengere',ARRAY['Zfabian Malurthøj f. 1700.','Gift m. Zkirsten Alfa f. 1702.',v_felt||'█']),
+      ('delt',ARRAY['Zfabian Malurthøj f. 1700.','Gift m. Zkirsten Alfa f. 1702.',overlay(v_felt placing ' ' from 9 for 1)]),
+      ('et_felt_til',ARRAY['Zfabian █████████ f. 1700.','Gift m. Zkirsten Alfa f. 1702.',v_felt])) x(navn,dele) LOOP
+    v_sql:=pg_temp.re_f(array_to_string(f.dele,' '),f.dele);
+    PERFORM pg_temp.skal('redaktion_'||f.navn,pg_temp.afvist(v_sql),'BOGTEKST_DAEKKET|private.reimport_authorization');
+    PERFORM pg_temp.skal('redaktion_evidens_'||f.navn,pg_temp.afvist_efter_godkendelse(v_sql),'BOGTEKST_DAEKKET|private.source_observation_text');
+  END LOOP;
+  PERFORM pg_temp.skal('redaktion_spor_f',pg_temp.spor()::text,v_foer::text);
+END $t$;
+SET CONSTRAINTS ALL IMMEDIATE;
+COMMIT;
+\echo OK redaktion_tekstrettelse
+
+-- To felter i samme post: byttes de om, eller flyttes de sammen, er det ikke den samme tekst.
+DO $t$
+DECLARE v_h uuid:=bogtekst_test.uid('helpost1_B'); v_p uuid:=bogtekst_test.uid('record1_B'); f record;
+BEGIN
+  PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation SET verbatim_text='███ Malurthøj, █████ i Nordby.' WHERE id=%L$q$,v_h));
+  -- Kun observationen er dækket (forekomsten ikke): posten tæller som dækket. Det samme gælder en tekstudgave.
+  PERFORM pg_temp.skal('redaktion_kun_observationen_daekket',private.bogtekst_post_daekket(v_p)::text,'true');
+  FOR f IN SELECT * FROM (VALUES ('samme','███ Malurthøj, █████ i Nordby.',true),('rykket','█████',false),('ny_tekst_imellem','x ███ født Malurt, i alt █████.',true),
+      ('byttet','█████ Malurthøj, ███ i Nordby.',false),('flyttet_sammen','████████ Malurthøj, i Nordby.',false),('kun_det_ene','███ Malurthøj, i Nordby.',false),('ingen','Malurthøj',false),('tom',NULL,false)) x(navn,tekst,vil) LOOP
+    PERFORM pg_temp.skal('redaktion_to_felter_'||f.navn,private.bogtekst_post_tager_imod(v_p,f.tekst)::text,f.vil::text);
+  END LOOP;
+  -- Kun en ældre tekstudgave er dækket: posten er dækket, og ingen gældende tekst viser hvordan, så svaret er nej til alt.
+  PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation SET verbatim_text='Zbodil' WHERE id=%L$q$,v_h));
+  PERFORM pg_temp.uden_triggere(format($q$INSERT INTO private.source_observation_text(observation_id,rendition_id,version,verbatim_text,char_from,char_to)
+    SELECT b.id,o.rendition_id,g.n,g.t,b.char_from,b.char_to FROM private.source_observation b JOIN private.source_record_occurrence o ON o.id=b.occurrence_id,(VALUES (1,'██████'),(2,'Zbodil')) g(n,t) WHERE b.id=%L$q$,v_h));
+  PERFORM pg_temp.skal('redaktion_kun_aeldre_udgave_daekket',private.bogtekst_post_daekket(v_p)::text||private.bogtekst_post_tager_imod(v_p,'Zbodil')::text||private.bogtekst_post_tager_imod(v_p,'██████')::text,'truefalsefalse');
+  RAISE EXCEPTION 'RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
+\echo OK redaktion_to_felter
+
+-- Er postens første ordlyd dækket helt, og viser den rettede tekst ét felt, er kun den rettede tekst mønstret. Et nyt trin i den
+-- kobling, forekomsten allerede har, er ikke ny tekst og går igennem, selv om forekomstens ordlyd ikke er mønstret.
+DO $t$
+DECLARE v_h uuid:=bogtekst_test.uid('helpost1_B'); v_p uuid:=bogtekst_test.uid('record1_B'); v_sort text:=repeat('█',30);
+BEGIN
+  PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_observation SET verbatim_text=%L WHERE id=%L$q$,v_sort,v_h));
+  PERFORM pg_temp.uden_triggere(format($q$UPDATE private.source_record_occurrence SET verbatim_text=%L WHERE id=(SELECT occurrence_id FROM private.source_observation WHERE id=%L)$q$,v_sort,v_h));
+  PERFORM pg_temp.uden_triggere(format($q$INSERT INTO private.source_observation_text(observation_id,rendition_id,version,verbatim_text,char_from,char_to)
+    SELECT b.id,o.rendition_id,1,'Zbodil █████',b.char_from,b.char_to FROM private.source_observation b JOIN private.source_record_occurrence o ON o.id=b.occurrence_id WHERE b.id=%L$q$,v_h));
+  PERFORM pg_temp.skal('redaktion_aeldre_ordlyd',private.bogtekst_post_tager_imod(v_p,v_sort)::text||private.bogtekst_post_tager_imod(v_p,'Zbodil f. █████')::text,'falsetrue');
+  PERFORM pg_temp.skal('redaktion_nyt_trin_i_koblingen',pg_temp.forsoeg(format($q$INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+    SELECT a.occurrence_id,a.source_record_id,'rejected',a.evidence,a.version+1,a.decided_by,a.decided_by_name FROM private.source_record_anchor_event a
+      JOIN private.source_observation b ON b.occurrence_id=a.occurrence_id WHERE b.id=%L ORDER BY a.version DESC LIMIT 1$q$,v_h)),'OK');
+  RAISE EXCEPTION 'RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
+\echo OK redaktion_aeldre_ordlyd
+
+-- En dækket overskrift, der er koblet til en post som sin egen lille forekomst, siger intet om postens tekst: posten er stadig udækket.
+DO $t$
+DECLARE v_h uuid:=bogtekst_test.uid('helpost1_B'); v_p uuid:=bogtekst_test.uid('record1_B'); v_o uuid:=gen_random_uuid();
+BEGIN
+  PERFORM pg_temp.uden_triggere(format($q$INSERT INTO private.source_record_occurrence(id,rendition_id,occurrence_key,page_from,page_to,char_from,char_to,verbatim_text,physical_fingerprint,structural_fingerprint,extraction_run_id)
+    SELECT %L,o.rendition_id,'red-overskrift',o.page_from,o.page_to,o.char_from,o.char_to,'██████',o.physical_fingerprint,o.structural_fingerprint,o.extraction_run_id
+      FROM private.source_record_occurrence o JOIN private.source_observation b ON b.occurrence_id=o.id WHERE b.id=%L$q$,v_o,v_h));
+  PERFORM pg_temp.uden_triggere(format($q$INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,extraction_run_id)
+    SELECT %L,'header_linje',page_from,page_to,char_from,char_to,'██████',quality_status,extraction_method,extraction_run_id FROM private.source_observation WHERE id=%L$q$,v_o,v_h));
+  PERFORM pg_temp.uden_triggere(format($q$INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+    SELECT %L,source_record_id,'accepted',evidence,1,decided_by,decided_by_name FROM private.source_record_anchor_event WHERE source_record_id=%L ORDER BY version LIMIT 1$q$,v_o,v_p));
+  PERFORM pg_temp.skal('redaktion_koblet_overskrift',(SELECT count(*) FROM private.source_record_anchor_event WHERE occurrence_id=v_o)::text||private.bogtekst_post_daekket(v_p)::text
+    ||private.bogtekst_post_tager_imod(v_p,'Zbodil')::text||private.bogtekst_post_tager_imod(v_p,'██████')::text,'1falsetruefalse');
+  RAISE EXCEPTION 'RUL_TILBAGE';
+EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RUL_TILBAGE' THEN RAISE; END IF; END $t$;
+\echo OK redaktion_koblet_overskrift
+
+-- Posten er nu både rettet og dækket. Bogens tekst (uden rettelserne) med A dækket kan køres igen; med A's navn kan den ikke.
+DO $t$
+DECLARE v_bog text:=E'Zfabian Malurthøj, f. 1700. Gift m. Zkirsten Alfa f. 1702. '||pg_temp.klausul_om_a(); v_t text; v_sql text[];
+BEGIN
+  FOREACH v_t IN ARRAY ARRAY[pg_temp.daekket(v_bog),v_bog] LOOP
+    v_sql:=v_sql||format('SELECT bogtekst_test.batch(%L,%L,%L,%L)','redaktion-igen','source_evidence','red_apply_reimport_source_evidence',jsonb_build_object('source-evidence:L1#1',
+      jsonb_build_object('source_record_key','L1#1','category','person_post','rendition_content_sha256',repeat('2',64),'source_span',jsonb_build_object('char_from',1000,'char_to',1000+char_length(v_t)),
+        'page_evidence','{"page_from":10,"page_to":10}'::jsonb,'verbatim_text',v_t)));
+  END LOOP;
+  PERFORM pg_temp.skal('redaktion_bogens_tekst_daekket',pg_temp.forsoeg(v_sql[1]),'OK');
+  PERFORM pg_temp.skal('redaktion_bogens_tekst',pg_temp.afvist(v_sql[2]),'BOGTEKST_DAEKKET|private.reimport_authorization');
+  PERFORM pg_temp.skal('redaktion_bogens_tekst_evidens',pg_temp.afvist_efter_godkendelse(v_sql[2]),'BOGTEKST_DAEKKET|private.source_record_anchor_event');
+END $t$;
+\echo OK redaktion_koert_igen
 \endif
