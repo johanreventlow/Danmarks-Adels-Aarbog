@@ -501,6 +501,72 @@ $q$      IF (CASE WHEN v_pred='person.birth' AND private.kildens_vielsesform(v_b
               ELSE strpos(substr(v_clause.verbatim_text,v_name_to+1,v_to-v_name_to),v_year)=0 END) THEN
 $q$);
 
+-- ===== D10 En titel midt i ægtefællens navn ===========================================================================
+-- De ældre årbøger skriver »Else Baronesse von Prøve«. Navnet er »Else von Prøve«; titlen er ikke en del af det. Mentionen er stadig
+-- bogens ordrette tekst. Kun præcis ét titelord med et navn før og efter tages ud; alt andet giver NULL, og titelspærringen gælder som før.
+-- Ord med »til«, »og« eller »af« er steder eller fyrstenavne og røres ikke. Python-tvilling: klassiske_regler.navn_uden_titel.
+CREATE FUNCTION private.er_titelord(p_ord text) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,private AS $$
+  SELECT private.relation_name_has_title(p_ord) OR lower(p_ord) IN ('comtesse','friin')
+$$;
+CREATE FUNCTION private.navn_uden_titel(p_navn text) RETURNS text LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog,private AS $$
+DECLARE v_ord text[]:=string_to_array(p_navn,' '); v_antal integer:=cardinality(v_ord); v_nr integer; v_o text; i integer;
+BEGIN
+  FOR i IN 1..v_antal LOOP
+    v_o:=v_ord[i];
+    IF v_o !~ '^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ''’-]*[.]?$' OR v_o IN ('til','og','af') THEN RETURN NULL; END IF;
+    IF private.er_titelord(v_o) THEN
+      IF v_nr IS NOT NULL OR v_o ~ '[^A-Za-zÀ-ÖØ-öø-ÿ]' THEN RETURN NULL; END IF;
+      v_nr:=i;
+    END IF;
+  END LOOP;
+  IF v_nr IS NULL OR v_nr=1 OR v_nr=v_antal OR v_ord[1] !~ '^[A-ZÀ-ÖØ-Þ]' OR v_ord[v_nr-1] !~ '^[A-ZÀ-ÖØ-Þ]' OR v_ord[v_antal] !~ '^[A-ZÀ-ÖØ-Þ]' THEN
+    RETURN NULL;
+  END IF;
+  RETURN array_to_string(v_ord[:v_nr-1]||v_ord[v_nr+1:],' ');
+END $$;
+-- Navnet, importen skriver for en ægtefælle; udvælgerne bruger samme funktion.
+CREATE FUNCTION private.aegtefaelle_navn(p_source_id bigint,p_tekst text) RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,private AS $$
+  SELECT CASE WHEN private.kildens_vielsesform(p_source_id)='klassisk' THEN coalesce(private.navn_uden_titel(p_tekst),p_tekst) ELSE p_tekst END
+$$;
+REVOKE ALL ON FUNCTION private.er_titelord(text),private.navn_uden_titel(text),private.aegtefaelle_navn(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+-- Er et ord taget ud, er værdien ikke bogens ordrette tekst: så gælder regel v2, og beviset bærer ordet.
+SELECT pg_temp.ret('public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
+$q$  v_person bigint; v_evidence jsonb;
+$q$,
+$q$  v_person bigint; v_evidence jsonb; v_regel text:='relationspersona-navn-v1'; v_titel text;
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
+$q$to_jsonb(v_navn),'relationspersona-navn-v1',
+            'deterministic',1,'proposed','relationspersona-navn-v1',$q$,
+$q$to_jsonb(v_navn),v_regel,
+            'deterministic',1,'proposed',v_regel,$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
+$q$jsonb_build_object('rule','relationspersona-navn-v1','package_sha256',v_godkendelse.s3_pakke_sha256,'batch_id',p_batch_id);$q$,
+$q$jsonb_build_object('rule',v_regel,'package_sha256',v_godkendelse.s3_pakke_sha256,'batch_id',p_batch_id)
+                ||CASE WHEN v_titel IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('udeladt_ord',v_titel) END;$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
+$q$v_cur.method IS DISTINCT FROM 'relationspersona-navn-v1'$q$,
+$q$v_cur.method IS DISTINCT FROM v_regel$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
+$q$v_cur.decision_evidence->>'rule' IS DISTINCT FROM 'relationspersona-navn-v1'$q$,
+$q$v_cur.decision_evidence->>'rule' IS DISTINCT FROM v_regel OR v_cur.decision_evidence->>'udeladt_ord' IS DISTINCT FROM v_titel$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
+$q$  IF private.relation_name_has_title(v_navn) THEN RAISE EXCEPTION 'SPOUSE_NAME_TITLE'; END IF;
+$q$,
+$q$  v_navn:=private.aegtefaelle_navn(v_batch.source_id,v_navn);
+  IF v_navn<>v_mention.verbatim_text THEN
+    v_regel:='relationspersona-navn-v2';
+    SELECT o INTO STRICT v_titel FROM regexp_split_to_table(v_mention.verbatim_text,' ') o WHERE private.er_titelord(o);
+  END IF;
+  IF private.relation_name_has_title(v_navn) THEN RAISE EXCEPTION 'SPOUSE_NAME_TITLE'; END IF;
+$q$);
+SELECT pg_temp.ret('public.red_apply_reimport_spouse_create(uuid,text,jsonb)',
+$q$  IF private.relation_name_has_title(v_navn) THEN RAISE EXCEPTION 'SPOUSE_CREATE_NAME_TITLE'; END IF;
+$q$,
+$q$  v_navn:=private.aegtefaelle_navn(v_batch.source_id,v_navn);
+  IF private.relation_name_has_title(v_navn) THEN RAISE EXCEPTION 'SPOUSE_CREATE_NAME_TITLE'; END IF;
+$q$);
+
 -- ===== D5 Mor pr. barn ================================================================================================
 -- Har forælderen flere ægteskaber, siger bogens overskrift over barnet, hvilket det er af (»af andet Ægteskab med …«). Overskriften læses af
 -- barnets godkendte placering, aldrig af payloaden, og nummeret holdes op mod bogens egne numre på vielserne, ikke mod rækkefølgen.

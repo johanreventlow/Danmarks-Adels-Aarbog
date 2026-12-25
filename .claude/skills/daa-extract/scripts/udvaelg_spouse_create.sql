@@ -13,6 +13,13 @@ SELECT to_regprocedure('private.doedsgrundlag_for_persona(uuid,jsonb)') IS NOT N
 \else
   \set doedsgrundlag '(SELECT private.person_from_persona_grundlag(a.persona_key, af.aar, af.faktum, pr.graense) FROM private.persona_aar_og_faktum(a.persona_id) af)'
 \endif
+-- En ældre udgave kan have en titel midt i navnet; databasen siger selv, hvilket navn den vil skrive. Uden databaseændringen er det mentionens tekst.
+SELECT to_regprocedure('private.aegtefaelle_navn(bigint,text)') IS NOT NULL AS har_navn \gset
+\if :har_navn
+  \set mentionnavn 'private.aegtefaelle_navn(sp.source_id, m.verbatim_text)'
+\else
+  \set mentionnavn 'm.verbatim_text'
+\endif
 BEGIN READ ONLY;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
 WITH i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid),
@@ -22,7 +29,7 @@ pr AS (SELECT w.writer_config AS konfig, (w.writer_config->>'doedsgraense')::int
           AND w.profile_sha256 = e->>'profile_sha256'
         WHERE w.profile_id = :'rygrad_profil'),
 a AS (SELECT DISTINCT ON (sp.id) sp.id AS persona_id, sp.persona_key, pp.persona_key AS principal_key, pp.id AS principal_id,
-            c.id AS vielse_id, m.observation_id, m.char_from, m.char_to, m.verbatim_text AS navn
+            c.id AS vielse_id, m.observation_id, m.char_from, m.char_to, :mentionnavn AS navn
         FROM i JOIN private.interpretation_current c ON c.source_id = i.source_id AND c.predicate = 'relation.marriage' AND c.status IN ('proposed', 'accepted')
         JOIN private.interpretation_party_current ps ON ps.interpretation_key = c.interpretation_key AND ps.party_role = 'spouse'
         JOIN private.interpretation_party_current pr2 ON pr2.interpretation_key = c.interpretation_key AND pr2.party_role = 'principal'

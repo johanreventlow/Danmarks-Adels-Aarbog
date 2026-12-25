@@ -14,7 +14,7 @@ from pathlib import Path
 
 import relation_persona_extract_v3 as v3
 from relation_persona_extract_v2 import CAP, fold_raw_text, windows
-from klassiske_regler import aegtefaelle_foedselsaar, i_aaben_parentes, vielse_nummer
+from klassiske_regler import GAMLE_ADELSTITLER, aegtefaelle_foedselsaar, i_aaben_parentes, navn_uden_titel, vielse_nummer
 from segment_flok import uden_parenteser
 
 _LISTE = json.loads((Path(__file__).resolve().parents[1] / "references" / "klassiske-titler.json").read_text(encoding="utf-8"))
@@ -39,8 +39,6 @@ _SLAEGTSORD = _IKKE_NAVN | {a + b for a in ("søster", "broder", "sted", "stif",
 _EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og", "f", "født"})
 #: Fornavne, bogen forkorter midt i navnet.
 _FORKORTET = frozenset({"marg", "cathr", "cath", "kath", "magd", "christ", "elis", "soph", "charl", "carol", "fred", "wilh", "vilh", "ferd", "alex", "henr", "kirst"})
-#: Adelstitler inde i navnet, som v3's liste (og databasens) ikke kender i den gamle stavemåde.
-_GAMLE_ADELSTITLER = frozenset({"comtesse", "friin"})
 _PARTIKLER = v3.PARTICLES | {"v.", "d."}
 
 
@@ -156,10 +154,11 @@ def _propose(row: dict, cutoff: int, name_override: str | None) -> dict:
             return {"tok": "U", "reason": "tvetydigt_vindue"}
         p = {**p, "span_from": fra, "span_to": til, "name_basis": "sheet" if name_override else "rule"}
         navnet = tekst[p["name_from"]:p["name_to"]]
+        navnet = navn_uden_titel(navnet) or navnet           # som databasen: »Else Baronesse Prøve« oprettes som »Else Prøve«
         if p["reason"] == "titel_i_navn" and v3.title_free(_uden_forkortede_partikler(navnet)):
             aar = p["clause_years"]                      # som v3's sidste skridt
             p.update({"tok": "D", "reason": "aldersregel"} if aar and max(aar) <= cutoff else {"tok": "N", "reason": "kan_ikke_erklaeres_afdoed"})
-        if p["tok"] in ("D", "N") and _GAMLE_ADELSTITLER & set(navnet.lower().split()):
+        if p["tok"] in ("D", "N") and GAMLE_ADELSTITLER & set(navnet.lower().split()):
             p.update(tok="U", reason="titel_i_navn")
     return p
 

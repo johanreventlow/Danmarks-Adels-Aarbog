@@ -1,4 +1,27 @@
 {
+ "navn_uden_titel": [
+  {"ind": "Else Baronesse von Prøve", "ud": "Else von Prøve"},
+  {"ind": "Else Marie Comtesse Prøve-Test", "ud": "Else Marie Prøve-Test"},
+  {"ind": "Hans Lensgreve Prøve", "ud": "Hans Prøve"},
+  {"ind": "Hans Rigsfriherre v. Prøve", "ud": "Hans v. Prøve"},
+  {"ind": "Else Friin Prøve", "ud": "Else Prøve"},
+  {"ind": "Hans Greve von der Prøve", "ud": "Hans von der Prøve"},
+  {"ind": "Anna Prøve", "ud": null},
+  {"ind": "Baronesse Else Prøve", "ud": null},
+  {"ind": "Else Baronesse", "ud": null},
+  {"ind": "Hertug Hans af Prøveland", "ud": null},
+  {"ind": "Else Prinsesse af Prøveland", "ud": null},
+  {"ind": "Hans Greve til Prøvegaard", "ud": null},
+  {"ind": "Hans Baron Prøve til Prøvegaard", "ud": null},
+  {"ind": "Hans Greve Prøve og Test", "ud": null},
+  {"ind": "Hans Greve Baron Prøve", "ud": null},
+  {"ind": "Hans (Per) Greve Prøve", "ud": null},
+  {"ind": "Hans Greve Prøve, Test", "ud": null},
+  {"ind": "Hans von Greve Prøve", "ud": null},
+  {"ind": "Else Friherreinde-Prøve Test", "ud": null},
+  {"ind": "Hans Greve 2 Prøve", "ud": null},
+  {"ind": "", "ud": null}
+ ],
  "vielse_nummer": [
   {"ind": ["Gift 1° 1812 m. ", "Anna Alfa"], "ud": 1},
   {"ind": ["Gift 1° 1812 m. Anna Alfa, f. 1790; 2° 1822 m. ", "Bo Beta"], "ud": 2},

@@ -108,10 +108,11 @@ def test_dagens_regel_laeser_maaneden_som_navn():
     assert TEKST[p["name_from"]:p["name_to"]] == "Maj"
 
 
-@pytest.mark.parametrize("hele, tok", [("Else v. Prøve", "D"), ("Else v. d. Prøve", "D"), ("Else von Prøve", "D"), ("Else Baronesse Prøve", "U"),
-                                      ("Else Baronesse v. Prøve", "U"), ("Else Comtesse v. Prøve", "U"), ("Else Comtesse Prøve", "U"), ("Else Friin Prøve", "U")])
+@pytest.mark.parametrize("hele, tok", [("Else v. Prøve", "D"), ("Else v. d. Prøve", "D"), ("Else von Prøve", "D"), ("Else Baronesse Prøve", "D"),
+                                      ("Else Baronesse v. Prøve", "D"), ("Else Comtesse Prøve", "D"), ("Else Friin v. d. Prøve", "D"),
+                                      ("Else Baronesse Comtesse Prøve", "U"), ("Else Prinsesse af Prøve", "U")])
 def test_en_forkortet_partikel_er_ingen_titel(hele, tok):
-    """En titel inde i navnet spærrer stadig: databasen opretter ingen med en titel som navn."""
+    """Én titel midt i navnet tages ud, når navnet skrives; mentionen er stadig bogens tekst.  Kan titlen ikke tages ud, spærrer den."""
     t = f"Gift 4 Maj 1860 m. {hele}, f. 1840 † 1870;"
     p = k.propose(row(t, hele), 1906)
     assert (p["tok"], t[p["name_from"]:p["name_to"]]) == (tok, hele)

@@ -22,6 +22,13 @@ SELECT to_regprocedure('private.doedsgrundlag_for_persona(uuid,jsonb)') IS NOT N
 \else
   \set doedsgrundlag '(SELECT private.person_from_persona_grundlag(a.persona_key, af.aar, af.faktum, (SELECT graense FROM pr)) FROM private.persona_aar_og_faktum(a.persona_id) af)'
 \endif
+-- En ældre udgave kan have en titel midt i navnet; databasen siger selv, hvilket navn den vil skrive. Uden databaseændringen er det mentionens tekst.
+SELECT to_regprocedure('private.aegtefaelle_navn(bigint,text)') IS NOT NULL AS har_navn \gset
+\if :har_navn
+  \set mentionnavn 'private.aegtefaelle_navn((SELECT source_id FROM i), m.verbatim_text)'
+\else
+  \set mentionnavn 'm.verbatim_text'
+\endif
 BEGIN READ ONLY;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
 WITH i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid),
@@ -77,7 +84,7 @@ SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci
                             WHERE EXISTS (SELECT 1 FROM private.source_persona_mention pm WHERE pm.persona_id = sp.id AND pm.mention_role = 'primary')), '{}'::jsonb),
   'udeladt', (SELECT count(*) FROM ud),
   'aegtefaeller', coalesce((SELECT jsonb_agg(jsonb_build_object('persona_key', a.persona_key,
-      'navn', (SELECT m.verbatim_text FROM private.source_persona_mention pm JOIN private.source_mention m ON m.id = pm.mention_id
+      'navn', (SELECT :mentionnavn FROM private.source_persona_mention pm JOIN private.source_mention m ON m.id = pm.mention_id
                 WHERE pm.persona_id = a.persona_id AND pm.mention_role = 'spouse' AND pm.ordinal = 1),
       'hovedperson_egen', a.hovedperson_egen,
       'doedsgrundlag', :doedsgrundlag,
