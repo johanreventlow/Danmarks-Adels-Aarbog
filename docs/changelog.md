@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-25 — Tre huller i redaktionen lukket (etape 2e, #552)
+
+Intet er ændret i databasen. Læsere mærker intet.
+
+- Stedet for en vielse eller skilsmisse kan skiftes direkte fra familiearket på web.
+- Et ejerforholds rolle og periode kan rettes fra godsets side på web. Her rettes kun læsefejl.
+- Appen kan tilføje et hverv fra personsiden med organisation, rolle, kilde og bogens ordlyd. Det kan prøves i øvetilstand først.
+- Mister appen forbindelsen, står det nu på dansk.
+- Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
+
 ## 2026-12-24 — Importen af de tre nye slægter kan køres trin for trin (7b)
 
 Intet er ændret i prod, og importen er ikke startet. Læsere og redaktører mærker intet.
