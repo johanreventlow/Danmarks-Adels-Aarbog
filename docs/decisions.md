@@ -166,6 +166,12 @@ bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. In
 - **Gamle kopier slettes automatisk:** alle gode gemmes i 30 dage (24/12: så kopien før en prod-ændring overlever). Derefter den nyeste gode pr. uge i 8 uger og den første pr. måned, til de er
   højst 90 dage gamle (24/12, i stedet for et halvt år, så løftet om slettede navne i #783 holder; grænsen i koden er 83 dage, fordi der
   kun slettes ved ugens nye kopi). Aldrig den nyeste gode. Kun efter en ny, kontrolleret kopi. Godkendelsen af designet er godkendelsen af sletningen.
+- **Kravet om et restorepunkt i to kopier, den ene krypteret uden for maskinen (2026-10-27, B1), opfyldes af `kopi`.** Nye prod-scripts kalder
+  `kraev-frisk`, før de skriver, og stopper uden en frisk kopi. Scripts, der allerede har kørt, ændres ikke. »Slet helt« er først færdig, når der
+  er taget en ny kopi.
+- **Projektejeren 25/12: et nyt projekt gendannes altid fra den nyeste kopi, der kan læses.** Er noget i den ødelagt, hentes kun det
+  fra en ældre. Designet tillod at lægge en ældre kopi op og lukke forskellene bagefter; tre kontroller i træk fandt veje, hvor slettede eller
+  skjulte oplysninger kom frem igen. Prisen: er meget ødelagt i den nyeste, tager det længere tid.
 - **Forbindelsen til databasen bruger `verify-full`** med Supabases rodcertifikat i mappen, ikke `require`: jobbet kører uden opsyn. Skiftes
   certifikatet, stopper kopien med besked.
 
