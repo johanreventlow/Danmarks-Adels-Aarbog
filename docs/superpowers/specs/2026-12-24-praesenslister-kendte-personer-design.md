@@ -1,6 +1,6 @@
 # Præsenslister: én import, der opdaterer dem, vi har, og opretter dem, der er kommet til
 
-Status: **retningen er godkendt af projektejeren 2026-12-25** (`docs/decisions.md`); punkterne i afsnit 10 er åbne. Sag: #883. Bygger på
+Status: **retningen er godkendt af projektejeren 2026-12-25** (`docs/decisions.md`); punkterne i afsnit 10 er afgjort samme dag. Sag: #883. Bygger på
 [konceptet](2026-12-24-praesenslister-koncept-design.md) og
 [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste).
 Ingen DDL, SQL-udkast eller import, før 7b's første import er kørt i prod, og projektejeren har sagt særskilt ja.
