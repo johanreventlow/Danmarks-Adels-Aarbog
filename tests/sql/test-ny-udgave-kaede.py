@@ -535,13 +535,13 @@ MEDLEM = "15300000-0000-4000-8000-00000000ca02"
 
 
 def tjek(k, navn, *fejl, saml="", db=None):
-    """Et af persondatatjekkene.  Med fejl: falder det på den bevidste fejl `saml`, som lægges i en kopi af basen?"""
+    """Et af persondatatjekkene.  Med fejl: falder det på den bevidste fejl `saml`, som lægges i en kopi af basen, og nævner det alle ordene?"""
     db = db or k.db
     db = k.baser.kopi(db, f"t{len(k.baser.egne)}") if saml else db
     if saml:
         psql(db, f"SET session_replication_role=replica; {saml}")
     r = T.sh("psql", "-X", "-v", f"import_key={NOEGLE}", "-v", "antal=1", "-v", f"medlem={MEDLEM}", "-f", ROD / f"tools/ny-udgave/udelukkede-{navn}.sql", db=db)
-    krav((r.returncode != 0 and fejl[0] in r.stderr) if fejl else r.returncode == 0, f"{navn} ventede {fejl or 'OK'}: {r.stderr[-400:]}")
+    krav((r.returncode != 0 and all(f in r.stderr for f in fejl)) if fejl else r.returncode == 0, f"{navn} ventede {fejl or 'OK'}: {r.stderr[-400:]}")
     krav("Jens" not in r.stdout + r.stderr, f"{navn} viser navnet")
 
 
@@ -558,17 +558,54 @@ def overgange(k, navn, *trin):
     return db
 
 
+#: Mere om den levende, end bogen har: vielse med en afdød, med faktum, påstand, konklusion og henvisning, en biografi og en hændelse.
+FYLD = """SET session_replication_role=replica;
+DO $f$ DECLARE v_jens bigint:=:jens; v_ida bigint:=:ida; v_fam bigint; v_fakt bigint; v_paa bigint; v_nar bigint; v_kilde bigint:=(SELECT max(source_id) FROM private.creation_import); BEGIN
+  INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_fam;
+  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_fam,v_jens,'partner',1),(v_fam,v_ida,'partner',2);
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype) VALUES ('family',v_fam,'vielse') RETURNING id INTO v_fakt;
+  INSERT INTO public.assertion(target_type,target_id,date_raw) VALUES ('fact',v_fakt,'1935') RETURNING id INTO v_paa;
+  INSERT INTO public.conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_fakt,v_paa,'afklaret');
+  INSERT INTO public.citation(assertion_id,source_id) VALUES (v_paa,v_kilde);
+  INSERT INTO public.narrative(subjekt_type,subjekt_id,source_id,tekst,privat) VALUES ('person',v_jens,v_kilde,'x',false) RETURNING id INTO v_nar;
+  INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul) VALUES ('person',v_jens,v_nar,'px','x');
+END $f$;"""
+#: Alle læseregler og synlighedshjælpere åbnes for én rolle.
+HUL = """UPDATE public.person SET privat=false,levende=true,status='published' WHERE levende;
+DO $h$ DECLARE t record; BEGIN
+  FOR t IN SELECT c.relname FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r' AND c.relname=ANY(ARRAY['person','family','family_member','fact','assertion','conclusion','citation','narrative']) LOOP
+    EXECUTE format('CREATE POLICY px_hul ON public.%I FOR SELECT TO :rolle USING (true)',t.relname); EXECUTE format('GRANT SELECT ON public.%I TO :rolle',t.relname);
+  END LOOP;
+END $h$;"""
+#: De veje, tjekket mindst skal nævne, når HUL er åbent.
+VEJE = ("person=", "family_member=", "fact=", "assertion=", "conclusion=", "citation=", "narrative=", "public_slaegt_personer()=", "public_slaegt_familier()=",
+        "public_person_kreds(levende)=", "public_person_kreds(afdoede)=")
+
+
 def aktivering(k):
     imp, person = f"'{k.import_id}'", lambda navn: f"(SELECT id FROM public.person WHERE visning_navn LIKE '{navn}%' AND id=ANY(private.import_personer('{k.import_id}')) LIMIT 1)"
     tjek(k, "navne")
     tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST", saml=f"UPDATE public.narrative SET tekst=tekst||' Søn: Jens.' WHERE subjekt_type='person' AND subjekt_id={person('Finn')};")
+    for saetning in (" Jens's Fader.", " Forældre til Jens Peter."):
+        tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST: 1", saml=f"UPDATE public.person SET visning_navn='Jens Peter Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')}; "
+             f"UPDATE public.narrative SET tekst=tekst||'{saetning.replace("'", "")}' WHERE subjekt_type='person' AND subjekt_id={person('Finn')};")
+    tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST: 1", saml=f"UPDATE public.citation SET citat_tekst='Peters Fader' WHERE id=(SELECT min(c.id) FROM public.citation c JOIN public.assertion a ON a.id=c.assertion_id "
+         f"JOIN public.fact f ON a.target_type='fact' AND f.id=a.target_id WHERE f.subjekt_type='person' AND f.subjekt_id={person('Finn')}); "
+         f"UPDATE public.person SET visning_navn='Jens Peter Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')};")
     tjek(k, "synlighed", "UDELUKKEDE_IKKE_AKTIVERET", saml="SELECT 1;")
     T.ok("navnet på den, der kan leve, står ikke i en tekst, der udgives; et indsat navn bliver fundet")
     aktiv = overgange(k, "aktiv", f"ak_overgang({imp},'activate','px-1')")
     tjek(k, "synlighed", db=aktiv)
-    tjek(k, "synlighed", "UDELUKKEDE_SYNLIGE", db=aktiv, saml=f"UPDATE public.person SET privat=false,status='published' WHERE levende; INSERT INTO public.narrative(subjekt_type,subjekt_id,tekst,privat) "
-         f"VALUES ('person',{person('Jens')},'x',false); DROP POLICY IF EXISTS px_hul ON public.person; CREATE POLICY px_hul ON public.person FOR SELECT TO anon USING (true);")
-    T.ok("efter aktivering ser hverken gæst eller medlem noget om den, der kan leve; et hul i adgangen bliver fundet")
+    # Den levende får en ægtefælle, et vielsesfaktum, en biografi og en hændelse: det må heller ikke ses.
+    fyldt = k.baser.kopi(aktiv, "fyldt")
+    psql(fyldt, FYLD.replace(":jens", person("Jens")).replace(":ida", person("Ida")))
+    tjek(k, "synlighed", db=fyldt)
+    # Hver vej ind lukkes op, for én rolle ad gangen: tjekket skal nævne dem alle.
+    for rolle in ("anon", "authenticated"):
+        tjek(k, "synlighed", f"UDELUKKEDE_SYNLIGE: {rolle}", *VEJE, db=fyldt, saml=HUL.replace(":rolle", rolle))
+    tjek(k, "synlighed", "UDELUKKEDE_FUNKTION_UKENDT: public_px_ny", db=aktiv,
+         saml="CREATE FUNCTION public.public_px_ny() RETURNS integer LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION public.public_px_ny() TO anon;")
+    T.ok("efter aktivering ser hverken gæst eller medlem noget om den, der kan leve, heller ikke hans ægteskab; åbnes en vej ind, bliver den fundet")
     vaek = overgange(k, "vaek", f"ak_overgang({imp},'activate','px-1')", f"ak_overgang({imp},'hide','px-2')", f"fo_fortryd({imp},'px-3')")
     rest = psql(vaek, f"SELECT status||':'||cardinality(private.import_personer(id)) FROM private.creation_import WHERE id={imp}")
     krav(rest == "fortrudt:0", f"efter fortrydelsen: {rest}")
