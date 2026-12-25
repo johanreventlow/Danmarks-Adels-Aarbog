@@ -231,6 +231,15 @@ def test_cli_med_to_stamtavler_og_forklaret_forskel(tmp_path, capsys):
     assert ps.main(arg) == 2 and "AFGOERELSE_RAMMER_IKKE" in capsys.readouterr().err
 
 
+def test_cli_viser_hvor_mange_koblinger_der_ikke_blev_brugt(tmp_path, capsys):
+    k, filer = tmp_path / "k", _filer(tmp_path, _liste("A"), _liste("B"))
+    for par, antal in (([], 0), ([("A#001", "B#001"), ("A#001", "C#001"), ("C#001", "C#002")], 2)):
+        k.write_text(json.dumps({"samme": [{"a": a, "b": b} for a, b in par], "forskellige": [{"a": "A#001", "b": "C#009"}][:len(par)]}), encoding="utf-8")
+        assert ps.main([*filer, "--rettelser", str(k)]) == 0
+        ude = capsys.readouterr().out
+        assert json.loads(ude.splitlines()[0])["ubrugte_koblinger"] == (antal and antal + 1) and "#" not in ude
+
+
 # --- fund fra slutreviewet
 
 def _gift(udg, *koner):

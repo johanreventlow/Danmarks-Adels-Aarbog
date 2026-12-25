@@ -16,7 +16,8 @@ Listerne gives i trykt rækkefølge.  Hver udgave holdes op mod det, de tidliger
 Bopæl sammenlignes ikke og kommer ikke med ud (projektejeren 2026-12-24).  En kobling kræver samme fulde fødselsdato og
 et fælles navneled, eller et familiebånd og et fælles navneled.  Næsten-træf står i `mulige` og kobles ikke.
 `kobling.json`: `samme`/`forskellige` ({a, b}) og `forklaret` ({node, oplysning, udfald, grund}).
-Stdout er kun antal; `--ud` skrives privat (0600).
+Stdout er kun antal; `ubrugte_koblinger` er dem i `kobling.json`, der nævner en post, som ikke er med i kørslen.  `--ud` skrives
+privat (0600).
 """
 from __future__ import annotations
 
@@ -577,10 +578,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.ud:
         write_private_replace(a.ud, json.dumps({"udgaver": [u for u, _ in udg], "udfald": r, "koblinger": grunde,
                                                 "mulige": mulige, "identitet": ident}, ensure_ascii=False, indent=1) + "\n")
+    ubrugte = sum(not {k["a"], k["b"]} <= set(ident) for art in ("samme", "forskellige") for k in (ret or {}).get(art, []))
     print(json.dumps({"identiteter": len({ident[n["id"]] for _, ns in udg for n in ns}),
                       "regler": dict(Counter(g["regel"] for g in grunde if g["node"] in
                                              {n["id"] for _, ns in udg for n in ns})),
-                      "mulige": len(mulige)}, ensure_ascii=False))
+                      "mulige": len(mulige), "ubrugte_koblinger": ubrugte}, ensure_ascii=False))
     for u, _ in udg[1:]:
         for art, flt in (("personer", True), ("oplysninger", False)):
             c = Counter(x["udfald"] for x in r if x["udgave"] == u and (x["oplysning"] == "person") == flt)

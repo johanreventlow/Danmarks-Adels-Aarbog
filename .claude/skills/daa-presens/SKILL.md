@@ -40,7 +40,8 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    `rettelser.json`, hver med en grund. Den skal ende med 0 ulæste linjer og 0 afvigelser.
 3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.
 4. `presens_sammenlign.py` kobler personer på tværs af lister og stamtavle og fordeler forskellene på fem udfald. Afgørelser og
-   forklarede forskelle står i `kobling.json`.
+   forklarede forskelle står i `kobling.json`. `ubrugte_koblinger` er dem, der nævner en post uden for kørslen; andet end 0 er som regel et
+   forkert id eller en liste, der mangler.
 5. `presens_eksport.py` skriver importklare filer uden bopæl.
 6. Tillægget (design: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`) afgør, hvad listen betyder for dem, vi
    har. Listerne tages én ad gangen, den ældste først, og `sammenligning.json` skal rumme stamtavlen (`--gammel-stamtavle`) og alle listerne:
@@ -62,7 +63,9 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    ```
 
    Basis-1 rummer kun det, der bliver skrevet: en afvist person eller oplysning findes ikke i den, så næste liste spørger igen. Et svar, der ikke
-   længere rammer et kort, stopper ikke planen, men står øverst i arket. Planen må ikke rettes i hånden (`PLAN_AENDRET`).
+   længere rammer et kort, eller som peger på noget, der er væk, stopper ikke planen, men står øverst i arket, og kortet stilles igen. Det gælder
+   også alle svar om en person, hvis kobling er rettet. Planen må ikke rettes i hånden (`PLAN_AENDRET`). `KOBLET_MED_SIN_EGEN_FAMILIE:<post>`
+   betyder, at en person er koblet sammen med sin egen forælder, søskende eller ægtefælle: ret `kobling.json` (`samme` eller `forskellige`).
 
    **Her slutter vejen i dag:** en godkendt plan kan ikke skrives i databasen; importvejen kan hverken skrive om nulevende eller om
    personer, vi allerede har.
