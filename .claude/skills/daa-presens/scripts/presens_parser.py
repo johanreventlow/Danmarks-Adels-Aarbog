@@ -275,28 +275,37 @@ def _og_navn(t: str, stil: str) -> list[int]:
 #: ægtefællen i en vielse: »g. … m. X«, »m.X«, »med X«
 _MED = r"(?<!\S)(?:m\.(?=\s|[A-ZÆØÅ])|med\s)"
 _FORAELDRES_VIELSE = r"(?<![\w.])g\.(?=\s*\d)|;\s*\d°"
+_FDATO = (r"(?:(?:ca|o|omkr|før|efter)\.?\s+)?(?:\d{1,2}\.\s*)?"
+         r"(?:(?:jan|febr?|marts?|mar|apr(?:il)?|maj|juni?|juli?|aug|sept?|okt|nov|dec)\.?\s*)?\d{4}")
+_FPARENTES_STED = r"\((?:b\.v\.|(?!m\.|g\.)[A-ZÆØÅ][\w .-]*\s(?:K|S|A|H|Sogn|Kirke|Amt)\.?)\)"
+_FSTED = r"(?:sst\.?|(?:i|på|ved)\s+[A-ZÆØÅ][\w.'-]*(?:\s(?:(?:og|i|på|ved|am|an|der|de|la)\s)?[A-ZÆØÅ][\w.'-]*)*)"
+_FDATO_STED = rf"{_FDATO}(?:\s+{_FSTED})?(?:\s*{_FPARENTES_STED})*"
+#: alt, der må stå mellem en forælders navn og hans eller hendes eget dødskors: fødslen og højst én vielse uden ægtefælle
+_FOER_EGET_KORS = re.compile(rf"(?:[,\s]*\*\s*{_FDATO_STED})?(?:[,\s]*g\.\s*(?:\(b\.v\.\)\s*)?{_FDATO_STED})?[,\s]*")
+#: ord i navnet, der viser, at det handler om en anden
+_ANDEN_PERSON = re.compile(r"(?<![\w.])(?:g|m|med|gift|viet|enke\w*|skilt|manden?|hustru\w*|han|hun)\b", re.I)
 
 
-def _kors_efter_vielse(t: str, stil: str) -> tuple[int | None, bool]:
-    """(stedet, tvivl) for dødskorset i forældrenes note efter vielsen, som `t` begynder med.
+def _eget_kors(t: str, stil: str) -> tuple[int | None, bool]:
+    """(stedet, tvivl) for én forælders dødskors.
 
-    »og Eva, * …, g. 2. nov. 1932, † 1998« er den sidst nævntes kors.  Det gælder kun, når der er ét kors, uden for
-    parenteser, og kun dato og sted står imellem.  Er en ægtefælle, en anden person eller en vielse mere nævnt, kan korset
-    være en andens: så tages det ikke, for en levende forælder må aldrig blive læst som død."""
-    if "†" not in t:
+    En levende forælder må aldrig blive læst som død.  Derfor tæller korset kun, når alt foran det er genkendt som
+    forælderens egne oplysninger; i alle andre tilfælde kan det være ægtefællens, og et menneske ser posten."""
+    uden = re.sub(r"\((?:søn|datter) af [^()]*\)", lambda m: " " * len(m[0]), t)  # bedsteforældrene
+    if "†" not in uden:
         return None, False
-    k = t.index("†")
-    og = re.search(r"\sog\.?\s", t[k:])  # »…, † 1998 og Eva, * …, † …«: moderen har sit eget
-    egne = t[:k + og.start()] if og else t
-    if _del(egne, "†") != [k] or egne.count("†") != 1 or re.search(r"\*|\sog\.?\s", egne) or re.search("[sS]", stil[:k]) \
-            or re.search(r"\bm\.|\bmed\b", t) or len(_del(t, _FORAELDRES_VIELSE)) != 1:
+    d, k = _dybde(uden), uden.index("†")
+    # »læge, greve Ole, * …«: alt før fødslen er stilling og navn; uden fødsel slutter navnet ved første komma
+    navn = next((i for i in _del(uden[:k], r"\*")), None)
+    if navn is None:
+        navn = next(i for i, c in enumerate(uden) if d[i] == 0 and c == "," or i == k)
+    egne = [x for x in re.split(r",\s*", uden[navn:k])]
+    while (i := next((i for i, x in enumerate(egne) if i and x.strip(" .") in _REGION), None)) is not None:
+        del egne[i]
+    if d[k] or uden.count("†") != 1 or "*" in uden[k:] or _ANDEN_PERSON.search(uden[:navn]) or not _FOER_EGET_KORS.fullmatch(", ".join(egne)) \
+            or any(s in "sS" and d[i] == 0 for i, s in enumerate(stil[navn:k], navn)):
         return None, True
     return k, False
-
-
-def _tvivl_om_kors(note: str, stil: str) -> bool:
-    g = _del(note, _FORAELDRES_VIELSE) if re.match(r"(?:søn|datter) af\s", note) else []
-    return bool(g) and _kors_efter_vielse(note[g[0]:], stil[g[0]:])[1]
 
 
 def _foraeldre(t: str, stil: str) -> list[dict]:
@@ -306,18 +315,22 @@ def _foraeldre(t: str, stil: str) -> list[dict]:
     if not m:
         return []
     t, stil = t[m.end():], stil[m.end():]
-    g = _del(t, _FORAELDRES_VIELSE)
-    if g:
-        k = _kors_efter_vielse(t[g[0]:], stil[g[0]:])[0]
-        hale, halestil = (t[g[0] + k:], stil[g[0] + k:]) if k is not None else ("", "")
-        t, stil = t[:g[0]] + hale, stil[:g[0]] + halestil
     # et dødskors efter »og« er kun sikkert moderens, når hun har egen fødsel, eller faderen har sit eget kors
     skel = next((i for i in _og_navn(t, stil) if "*" in t[:i] and ("*" in t[i:] or "†" in t[:i] and "†" in t[i:])), None)
     dele = [(t, stil)] if skel is None else [(t[:skel], stil[:skel]), (t[skel + 4:], stil[skel + 4:])]
     ud = []
     for a, b in dele:
+        k, tvivl = _eget_kors(a, b)
+        g = _del(a, _FORAELDRES_VIELSE)
+        if g and (k is None or g[0] < k):  # »g. 2. nov. 1932, † 1998«: vielsen er ikke forælderens oplysning, men korset er
+            a, b = a[:g[0]] + (a[k:] if k is not None else ""), b[:g[0]] + (b[k:] if k is not None else "")
+        elif g:
+            a, b = a[:g[0]], b[:g[0]]
         q = _person(a, b, partner=True)
+        if k is None:
+            q["doed"] = None
         q["afdoed"] = q["doed"] is not None
+        q["foraeldre_kors_tvivl"] |= tvivl
         ud.append(q)
     return ud
 
@@ -393,10 +406,9 @@ def _person(t: str, stil: str, partner: bool = False) -> dict:
     p["foraeldre"], p["foraeldre_kors_tvivl"] = [], False
     if p["foraeldre_note"]:
         i = foer[0].index(p["foraeldre_note"])
-        notestil = foer[1][i:i + len(p["foraeldre_note"])]
-        p["foraeldre"] = _foraeldre(p["foraeldre_note"], notestil)
+        p["foraeldre"] = _foraeldre(p["foraeldre_note"], foer[1][i:i + len(p["foraeldre_note"])])
         # mærket er kun til afvigelsen i parse(); det må ikke blive hængende på forældrene
-        p["foraeldre_kors_tvivl"] = any([q.pop("foraeldre_kors_tvivl") for q in p["foraeldre"]]) or _tvivl_om_kors(p["foraeldre_note"], notestil)
+        p["foraeldre_kors_tvivl"] = any([q.pop("foraeldre_kors_tvivl") for q in p["foraeldre"]])
     d = _dybde(t)
     slut = next((i for i, c in enumerate(t) if d[i] == 0 and c in ",*†"), len(t))
     p.update(_navn(t[:slut], stil[:slut]))
@@ -461,7 +473,8 @@ def laes_post(t: str, stil: str) -> dict:
         t, stil = t[:m.start()], stil[:m.start()]
     bopael = []
     while True:
-        m = re.search(r"\s*\[([^\[\]]*)\]\.?", t)
+        d = _dybde(t)  # kun uden for parenteser: »(søn af …, g. 1932 [m. Bo Vang], † 1998)« er ikke en bopæl
+        m = next((m for m in re.finditer(r"\s*\[([^\[\]]*)\]\.?", t) if d[m.start(1) - 1] == 1), None)
         if not m:
             break
         bopael.append(m[1].strip())

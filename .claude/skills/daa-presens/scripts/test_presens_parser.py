@@ -261,33 +261,61 @@ def test_moderen_med_titel_faar_sin_egen_doed():
         assert pp._tabt_foraelder(tvetydig, pp._foraeldre(tvetydig, " " * len(tvetydig)))
 
 
-@pytest.mark.parametrize("hale,doed", [
-    ("g. 2. nov. 1932, † 1998", "1998"), ("g. 2. nov. 1932 i Prøveby, † 1998", "1998"), ("g. 2. nov. 1932", False),
-    ("g. 2. nov. 1932 m. Bo Vang", False),
-    # herfra kan korset være en andens
-    ("g. 2. nov. 1932 m. Bo Vang, † 1998", None), ("g. 2. nov. 1932 m.Bo Vang, † 1998", None),
-    ("g. 2. nov. 1932 med Bo Vang, † 1998", None), ("g. 2. nov. 1932, m.{sp:Bo} Vang, † 1998", None),
-    ("g. 2. nov. 1932 {sp:Bo} Vang, † 1998", None), ("g. 2. nov. 1932 (m. Bo Vang), † 1998", None),
-    ("g. 2. nov. 1932 (Bo Vang † 1998)", None), ("g. 2. nov. 1932, † 1998, † 1999", None),
-    ("g. 2. nov. 1932 og Ida, * 3. maj 1910, † 1998", None), ("g. 1° 2. nov. 1932, 2° 3. maj 1940 med Bo Vang, † 1998", None)])
-def test_kors_efter_foraeldrenes_vielse_goer_ingen_levende_doed(hale, doed):
-    """doed: datoen, False (intet kors) eller None (tvivl: ingen bliver død, og et menneske ser posten)."""
-    t = "**TESTSLÆGT**\n**I LINJE**\nGrev {sp:Hans} (søn af greve Ole, * 2. juni 1900 og Eva, * 4. aug. 1902, " + hale + "), * 1. jan. 1940 i Prøveby.\n"
+_EGET = ["g. 2. nov. 1932, † 1998", "g. 2. nov. 1932 i Prøveby, † 1998", "g. 1932 i Prøveby (Test K.), † 1998", "g. ca. 1932, † 1998",
+         "g. nov. 1932 (b.v.), † 1998", "† 1998", "† 1998, g. 2. nov. 1932 m. Bo Vang",
+         "g. 1932, † 1998, sygeplejerske, uddannet med udmærkelse", "g. 1932 i Nyby, CA., † 1998"]
+_INTET = ["g. 2. nov. 1932", "g. 2. nov. 1932 m. Bo Vang", "g. nov. 1932 med Bo Vang"]
+#: korset kan være en andens
+_TVIVL = [f"g. 2. nov. 1932{x}, † 1998" for x in (
+              " m. Bo Vang", " m.Bo Vang", " med Bo Vang", ", m.{sp:Bo} Vang", " {sp:Bo} Vang", " (m. Bo Vang)", " [m. Bo Vang]", " Bo Vang",
+              " M. Bo Vang", " Med Bo Vang", " m Bo Vang", " til Bo Vang", " & Bo Vang", " (Bo Vang)", " i Prøveby, Bo Vang",
+              " i Prøveby m. Bo Vang", " i Prøveby {sp:Bo} Vang", " og Ida, * 3. maj 1910 og Bo Vang", ", 2° 1950", "; 2° 1950 med Bo Vang", ", g. 3. maj 1950", ", * 1899")] \
+    + [f"{x}, † 1998" for x in (
+        "g. nov. 1932 m. Bo Vang", "g. ca. 1932 m. Bo Vang", "g. før 1932 m. Bo Vang", "g. ... m. Bo Vang", "g. (b.v.) 2. nov. 1932 m. Bo Vang",
+        "g. Prøveby 1932 m. Bo Vang", "g. m. Bo Vang", "g.m. Bo Vang", "gift 1932 m. Bo Vang", "G. 2. nov. 1932 m. Bo Vang", "viet 1932 til Bo Vang",
+        "enke efter Bo Vang", "enke")] \
+    + ["g. 1932, manden † 1998", "g. 1932, han † 1998", "g. 1932 (Bo Vang † 1998)", "(g. 1932 m. Bo Vang, † 1998)", "g. 1932, † 1998, † 1999",
+       "† 1950, g. 1932 m. Bo Vang, † 1998"]
+
+
+@pytest.mark.parametrize("hale,doed", [(x, "1998") for x in _EGET] + [(x, False) for x in _INTET] + [(x, None) for x in _TVIVL])
+@pytest.mark.parametrize("foerst", [False, True])
+def test_kun_en_foraelders_eget_kors_goer_den_doed(hale, doed, foerst):
+    """doed: datoen, False (intet kors) eller None (tvivl: ingen bliver død, og et menneske ser posten).  foerst: noten står ved
+    den første forælder, så den andens oplysninger kommer bagefter."""
+    note = f"greve Ole, * 2. juni 1900, {hale} og Eva, * 4. aug. 1902" if foerst else f"greve Ole, * 2. juni 1900 og Eva, * 4. aug. 1902, {hale}"
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrev {sp:Hans} (søn af " + note + "), * 1. jan. 1940 i Prøveby.\n"
     res = pp.parse(t, "daa:test", ("TESTSLÆGT",))
     p, = res["poster"]
-    assert len(p["foraeldre"]) == 2 and [q["afdoed"] for q in p["foraeldre"]] == [False, bool(doed)]
-    assert not doed or p["foraeldre"][1]["doed"]["raa"] == doed
+    assert len(p["foraeldre"]) == 2 and [q["afdoed"] for q in p["foraeldre"]] == [bool(doed) and i != foerst for i in (0, 1)]
+    if doed:
+        assert p["foraeldre"][not foerst]["doed"]["min"][:4] == doed
     assert ("FORAELDERS_DOEDSKORS_TVIVL" in {a["kode"] for a in res["afvigelser"]}) == (doed is None)
     assert "kors_tvivl" not in str(res["poster"])
 
 
-def test_faderens_kors_efter_vielsen_og_moderens_eget():
-    def laes(note):
-        return [(q["navn"], q["doed"] and q["doed"]["raa"]) for q in pp._foraeldre(note, " " * len(note))]
-    far = "søn af Ole, * 2. juni 1900, g. 2. nov. 1932, † 1990 og Eva, * 4. aug. 1902"
-    assert laes(far) == [("Ole", "1990"), ("Eva", None)]
-    assert laes(far + ", † 1998") == [("Ole", "1990"), ("Eva", "1998")]
-    assert all(d is None for _, d in laes(far + ", g. 3. maj 1950 med Bo Vang, † 1998"))
+def test_tvivl_om_den_ene_foraelder_skjuler_ikke_den_anden():
+    note = "søn af Ole, * 2. juni 1900, g. 1932, † 1990 og Eva, * 4. aug. 1902, g. 3. maj 1950 med Bo Vang, † 1998"
+    assert [(q["navn"], q["doed"] and q["doed"]["raa"]) for q in pp._foraeldre(note, " " * len(note))] == [("Ole", "1990"), ("Eva", None)]
+
+
+@pytest.mark.parametrize("note,ventet", [
+    ("søn af læge, cand.med. greve Mandrup Lund, * 1900, † 1990 og Eva, * 1902", [("1990", False), (None, False)]),
+    ("søn af Ole, * 1900 og Eva, * 1902, g. 1932 i Vig og Eg, † 1998", [(None, False), ("1998", False)]),
+    # her ligner »Eg« en person: så er korset tvivl, også selv om opdelingen er forkert
+    ("søn af Ole, * 1900, g. 1932 i Vig og Eg, † 1998 og Eva, * 1902", [(None, False), (None, True)]),
+    ("søn af Ole, enke efter Bo Vang, * 1900, † 1990", [(None, True)]), ("søn af Ole (Bo Vang † 1990)", [(None, True)]),
+    ("søn af Ole (søn af Per, * 1870, † 1930), * 1900, † 1990", [("1990", False)]),
+    ("søn af Ole (søn af Per, * 1870, † 1930), * 1900", [(None, False)])])
+def test_navn_og_sted_foran_en_foraelders_kors(note, ventet):
+    assert [(q["doed"] and q["doed"]["raa"], q["foraeldre_kors_tvivl"]) for q in pp._foraeldre(note, " " * len(note))] == ventet
+
+
+def test_tvivl_om_en_aegtefaelles_foraeldre_bliver_meldt():
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrev {sp:Hans}, * 1. jan. 1940 i Prøveby, g. 1. maj 1960 m. {sp:Ida} Vang (datter af Ole, * 1900 og Eva, * 1902, g. nov. 1932 m. Bo Lund, † 1998), * 1. jan. 1941.\n"
+    res = pp.parse(t, "daa:test", ("TESTSLÆGT",))
+    assert not any(q["afdoed"] for q in res["poster"][0]["aegteskaber"][0]["partner"]["foraeldre"])
+    assert "FORAELDERS_DOEDSKORS_TVIVL" in {a["kode"] for a in res["afvigelser"]}
 
 
 def test_delstat_og_sogn_efter_stedet_er_ikke_en_stilling():
