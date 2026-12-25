@@ -21,6 +21,7 @@ from pathlib import Path
 
 from presens_basis import SLAEGTSNAVNE
 from presens_eksport import UDELADT, EksportFejl, _glat
+from presens_parser import _MARK, TITEL, saml
 from presens_tillaeg import kontrolsum
 
 FORMAT = "daa-presens-udelad/1"
@@ -91,12 +92,27 @@ def _norm(t: str) -> str:
     return unicodedata.normalize("NFC", t).replace("\u00ad", "").casefold()
 
 
+def flad(t: str) -> str:
+    """Bogens rå linjer som løbende tekst: mærkerne foldet ud, sidemærker væk og orddelte ord samlet, som parseren gør det."""
+    dele = [x.strip() for x in _MARK.sub(r"\2", t).splitlines()]
+    dele = [x for x in dele if x and not re.match(r"#(?:pdfside|side|tavle|hoved)\b", x)]
+    while len(dele) > 1:            # i bundter: `saml` på mange tusinde linjer ad gangen er langsom
+        dele = [saml([(x, " " * len(x)) for x in dele[i:i + 50]])[0] for i in range(0, len(dele), 50)]
+    return "".join(dele).replace("°", "")
+
+
 def _ord_i(t) -> list[str]:
     return re.findall(r"[^\W_]+", _norm(t or ""))
 
 
-def _moenster(led: list[str]) -> str:
-    return r"(?<!\w)" + r"[\W_]+".join(map(re.escape, led)) + r"(?:['’]?s)?(?!\w)"
+def _moenster(led: list[str], mellem: str = r"[\W_]+") -> str:
+    return r"(?<!\w)" + mellem.join(map(re.escape, led)) + r"(?:['’]?s)?(?!\w)"
+
+
+def _i_et_navn(kaldenavne: list[str]) -> str:
+    """Det, der kan stå mellem to led i et fuldt navn: en parentes, en titel eller personens eget kaldenavn."""
+    ord_ = "|".join([f"(?i:{TITEL})", *map(re.escape, kaldenavne)])
+    return rf"(?:[\W_]*\([^()]{{0,60}}\)|[\W_]+(?:{ord_}))*[\W_]+"
 
 
 def _datoer(foer: dict, udeladt: dict) -> dict[str, set[str]]:
@@ -136,6 +152,7 @@ def _naale(foer: dict, udeladt: dict, slaegtsnavne) -> tuple[set[str], set[str]]
                 continue
             egen = q["noegle"] == p["record_key"] or p["record_key"] not in hele_poster
             foedenavne = [x for a in q["paastande"] if a["type"] == "foedenavn" for x in _ord_i(a["vaerdi"])]
+            mellem = _i_et_navn([x for a in q["paastande"] if a["type"].endswith("kaldenavn") for x in _ord_i(a["vaerdi"])])
             for a in q["paastande"]:
                 for k in ("trykt", "vaerdi", "date_min", "date_max", "sted", "sted_trykt", "sogn"):
                     if not (a["type"] == "navn" and k in ("trykt", "vaerdi")):
@@ -150,7 +167,7 @@ def _naale(foer: dict, udeladt: dict, slaegtsnavne) -> tuple[set[str], set[str]]
                 former = [led, fornavne, *([*fornavne, n] for n in [*slaegt, *foedenavne])]
                 if q["rolle"] != "post" and len(led) > 2:
                     former.append(led[:-1])         # en ægtefælle eller forælder: det sidste ord er som regel slægtsnavnet
-                fulde.update(_moenster(x) for x in former if len(x) > 1 and set(x) - slaegt)
+                fulde.update(_moenster(x, mellem) for x in former if len(x) > 1 and set(x) - slaegt)
     for r in foer["relationer"]:
         if r["fra"] in personer or r["til"] in personer:
             for k in ("trykt", "date_min", "date_max", "sted", "sogn"):
@@ -181,7 +198,7 @@ def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], slaegtsnav
     fulde, se = (re.compile("|".join(sorted(x))) if x else None for x in _naale(foer, udeladt, slaegtsnavne))
     hele, dato, ord_ = set(), set(), set()
     for noegle, t in haystack:
-        t = _norm(t)
+        t = _norm(t) + "\n\n" + _norm(flad(t))        # både som skrevet og som parseren læser det
         if fulde and fulde.search(t):
             hele.add(noegle)
         elif noegle in datoer and datoer[noegle].search(t):

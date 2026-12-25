@@ -7,13 +7,14 @@ import pytest
 import presens_spor as sp
 from test_presens_tillaeg import aegte, liste, post
 
-UD = liste(post("a", "Annine Oda", gift=[aegte("Eva Nord")]), post("b", "Bodil Kirk"))
-UD["poster"][0]["pdfside"], UD["poster"][1]["pdfside"] = 7, 70
+# posten efter a begynder på samme side, så a fylder kun side 7
+UD = liste(post("a", "Annine Oda", gift=[aegte("Eva Nord")]), post("c", "Carl Ege"), post("b", "Bodil Kirk"))
+UD["poster"][0]["pdfside"], UD["poster"][1]["pdfside"], UD["poster"][2]["pdfside"] = 7, 7, 70
 
 #: sti → (indhold, det ventede fund for L1#a)
 FILER = {
     "L1/poster.json": (json.dumps(UD, ensure_ascii=False), "navn,noegle"),
-    "L1/verificeret.txt": ("1) Annine\nOda, f. 1981.", "navn"),
+    "L1/verificeret.txt": ("1) Annine\nOda, f. 1981.", "navn,side"),
     "L1/abbyy/s7.txt": ("Anmne Oda", "side"),                    # læst forkert: kun siden røber den
     "L1/abbyy/s70.txt": ("Bodil Kirk", ""),
     "L1/laesning/a/s007.txt": ("intet", "side"),
@@ -79,3 +80,49 @@ def test_en_ukendt_noegle_eller_mappe_stopper(tmp_path, capsys, mappe, noegle, k
     assert sp.main([str(tmp_path / mappe), "--noegle", noegle]) == 2       # »ingen spor« må ikke kunne skyldes en tastefejl
     ud = capsys.readouterr()
     assert ud.err.strip() == f"FEJL {kode}" and ud.out == ""
+
+
+def _fund(capsys, *arg):
+    assert sp.main(list(arg)) == 0
+    return dict(x.split("\t") for x in capsys.readouterr().out.splitlines())
+
+
+def test_en_post_over_et_sideskift_finder_begge_sider(tmp_path, capsys):
+    ud = liste(post("a", "Annine Oda"), post("b", "Bodil Kirk"))
+    ud["poster"][0]["pdfside"], ud["poster"][1]["pdfside"] = 7, 8
+    rod = tmp_path / "work" / "L1"
+    (rod / "sider").mkdir(parents=True)
+    (rod / "poster.json").write_text(json.dumps(ud), encoding="utf-8")
+    for s in (6, 7, 8, 9, 10):
+        (rod / "sider" / f"s{s}.png").write_bytes(b"x")
+    a = _fund(capsys, str(tmp_path / "work"), "--noegle", "L1#a")
+    assert [s for s in (6, 7, 8, 9, 10) if f"L1/sider/s{s}.png" in a] == [7, 8]
+    b = _fund(capsys, str(tmp_path / "work"), "--noegle", "L1#b")            # den sidste post: også siden efter
+    assert [s for s in (6, 7, 8, 9, 10) if f"L1/sider/s{s}.png" in b] == [8, 9]
+
+
+@pytest.mark.parametrize("raa", [
+    "1) {spk:Annine}{k: Oda}, f. 1981.", "1) Annine {sp:Ninne} Oda", "1) {spk:Annine} ({sp:Ninne}) {k:Oda}",
+    "1) Komtesse Annine komtesse Oda", "Hos An-\nnine Oda.", "Hos {spk:An-}\n{spk:nine} O-\n#pdfside 8\nda.", "Annine° Oda",
+    '{"raa": "Hos An-\\nnine\\n{k:Oda}"}'])
+def test_navnet_findes_gennem_bogens_maerker_og_orddeling(tmp_path, capsys, raa):
+    rod = _mappe(tmp_path)
+    (rod / "raa.txt").write_text(raa, encoding="utf-8")
+    assert _fund(capsys, str(rod), "--noegle", "L1#a")["raa.txt"] == "navn"
+
+
+def test_et_bindestregsnavn_findes_ogsaa_delt_over_to_linjer(tmp_path, capsys):
+    ud = liste(post("a", "Anna-Sofie Oda"))
+    rod = tmp_path / "work"
+    (rod / "L1").mkdir(parents=True)
+    (rod / "L1/poster.json").write_text(json.dumps(ud), encoding="utf-8")
+    for nr, raa in enumerate(("{spk:Anna-}\n{spk:Sofie} Oda", "Anna-So-\nfie Oda", "Anna Sofie Oda")):
+        (rod / f"{nr}.txt").write_text(raa, encoding="utf-8")
+    fundet = _fund(capsys, str(rod), "--noegle", "L1#a")
+    assert [fundet.get(f"{nr}.txt") for nr in range(3)] == ["navn"] * 3
+
+
+def test_udgavens_kilde_vises_altid(tmp_path, capsys):
+    rod = _mappe(tmp_path)
+    (rod / "L1/verificeret.txt").write_text("1) Annine, rettet siden.", encoding="utf-8")
+    assert _fund(capsys, str(rod), "--noegle", "L1#a")["L1/verificeret.txt"] == "side"

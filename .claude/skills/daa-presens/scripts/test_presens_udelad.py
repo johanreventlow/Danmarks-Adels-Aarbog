@@ -404,3 +404,21 @@ def test_kommandolinjen_viser_kun_noegler_og_antal(tmp_path, capsys):
     assert pu.main(arg) == 2 and capsys.readouterr().err.strip() == f"FEJL UDELADT_STAAR_STADIG:GENNEMSYN:{BODIL}"
     assert pu.main([*arg, "--set-efter", BODIL]) == 0
     assert "Annine" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("skrevet", ["Anna (Ninne) Oda", "Anna komtesse Oda", "Anna Ninne Oda", "{spk:Anna}{k: Oda}", "An-\nna Oda",
+                                     "Anna° Oda"])
+def test_det_fulde_navn_findes_med_kaldenavn_titel_maerker_og_orddeling(tmp_path, skrevet):
+    res = liste(post("a", "Anna Oda", foraelder="far", kaldenavn="Ninne"), post("b", "Bo", foraelder="far", tekst=f"Hos {skrevet}."))
+    with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b"):
+        fjern(res, ["L1#b"], poster=["L1#a"])
+    fil = tmp_path / "raa.txt"
+    fil.write_text(f"Hos {skrevet}.", encoding="utf-8")
+    ren = liste(post("a", "Anna Oda", foraelder="far", kaldenavn="Ninne"), post("b", "Bo", foraelder="far"))
+    with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:fil"):
+        pu.efterproev(eksport_af(ren), fjern(ren, poster=["L1#a"]), fil, ["fil"], NAVNE)
+
+
+def test_to_personer_i_samme_saetning_er_ikke_et_fuldt_navn():
+    res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Bo", foraelder="far", tekst="Anna og Oda var der."))
+    assert fjern(res, ["L1#b"], poster=["L1#a"])

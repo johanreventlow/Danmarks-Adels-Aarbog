@@ -88,7 +88,8 @@ er med.
 - En færdig fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.
 
 **Efter en sletning: find sporene på computeren.** Værktøjet læser kun og sletter aldrig noget selv; det viser sti og `navn`, `noegle` eller
-`side` (alle filer for postens PDF-side, fordi en scannet læsning kan have stavet navnet anderledes), aldrig navne eller tekst:
+`side` (alle filer for de PDF-sider, posten kan stå på, og udgavens `verificeret.txt`, fordi en scannet læsning kan have stavet
+navnet anderledes), aldrig navne eller tekst:
 
 ```bash
 python3 $S/presens_spor.py <arbejdsmappe> <basisfiler uden for mappen> --noegle <record_key> [--noegle …]
