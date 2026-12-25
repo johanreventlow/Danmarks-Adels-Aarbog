@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-25 — Importvejen kan læse de ældre årbøger (Bardenfleth, DAA 1948)
+
+Intet er ændret i prod, og ingen slægt er importeret. Læsere og redaktører mærker intet.
+
+- Stamtavler delt i slægtled og flokke kan læses, deles op og føres gennem importen. De nye regler vælges i en udgaves profil; uden valget er importen af de tre
+  2018-20-slægter uændret.
+- Et årstal beviser kun, at en person er død, når teksten om det har en kendt form. Alt andet giver et kort. Personer, der kan leve i dag, sendes aldrig til en model og
+  kan hverken ses af gæster eller medlemmer.
+- Én person, der står to steder i bogen, bliver to poster, som er forbundet, så læseren ser én person.
+- Databaseændringerne er et [udkast](evidensbaseret-genimport/ny-udgave/README.md), prøvet i en engangsdatabase med opdigtede personer.
+
 ## 2026-12-25 — Telefonens redaktion beholder ugemt tekst, når data hentes igen (#860 R39-13)
 
 Tilføjede redaktøren fx en ejer til et gods, hentede appen alt igen og fjernede imens de åbne skærme. En biografi, der ikke var gemt, forsvandt. Nu
