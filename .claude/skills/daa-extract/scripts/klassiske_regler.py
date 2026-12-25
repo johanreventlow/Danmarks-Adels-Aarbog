@@ -30,7 +30,7 @@ FOEDT_FOERST = (r"^(?:[ ¤]+(?:til|paa|på|af|von|v[.]|de|van) (?![^,;†]*(?:[D
 #: Et årstal mere kan være en rettelse, undtagen efter et udsagnsord (»f. 1596, levede 1625«).
 AAR_MERE = rf"(?:^|,)(?! *{_UDSAGNSORD}(?![a-zæøå]))[^,]*[0-9]{{4}}"
 _NUMMER_FOER = re.compile(rf"(?<![0-9])([1-9][0-9]?){_NUMMER}")
-_FOEDT_HVER = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f\.")
+_FOEDT_HVER = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])(?:f[.]|[Ff]ødt)")
 _ORDSKEL = re.compile(r"[ .,:;()-]+")
 
 
@@ -87,7 +87,7 @@ def aegtefaelle_foedselsaar(tekst: str) -> str | None:
     """Ægtefællens fødselsår i klausulens tekst efter navnet, eller None.
 
     Året er bevis for, at ægtefællen er død, så det må aldrig være en andens: »f.« skal følge lige efter navnet, når parenteser er taget ud,
-    teksten må kun have ét »f.«, og året skal være sikkert.  Modellen gengiver kun navnet; serveren læser selv året igen, før den tager imod det."""
+    teksten må kun have ét »f.« eller »født«, og året skal være sikkert.  Modellen gengiver kun navnet; serveren læser selv året igen, før den tager imod det."""
     t = re.sub(r"[ \t\n\r]", " ", _mellemrum(tekst))
     for _ in range(5):                                  # indefra: et muligt forbehold bliver til ¤, andet til mellemrum
         t = inderste_parenteser(t)
