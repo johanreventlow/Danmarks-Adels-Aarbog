@@ -36,6 +36,7 @@ import PersonEditor from '../../app/redaktion/person/[id]';
 import EntitetListe from '../../app/redaktion/entitet/[type]';
 import Entiteter from '../../app/redaktion/(red-tabs)/entiteter';
 import { OpretSheet } from '../redaktion/OpretSheet';
+import { SkrivePreviewSheet } from '../redaktion/SkrivePreviewSheet';
 import { genindlaesRedaktion } from '../../store/genindlaesRedaktion';
 import { useStore } from '../../store/useStore';
 
@@ -158,3 +159,14 @@ test.each([['personen', PersonEditor], ['listen', EntitetListe], ['oversigten', 
     expect(screen.queryByText('Kunne ikke hente redaktion-data.')).toBeNull();
     expect(useStore.getState().redaktionStatus).toBe('ready');
   });
+
+test('fik oprettelsen intet svar, siger den udfyldte formular det', async () => {
+  render(<OpretSheet visible onClose={() => {}} />);
+  fireEvent.press(screen.getByText('Person'));
+  fireEvent.changeText(screen.getByPlaceholderText('Navn'), 'Eksempel Bo');
+  fireEvent.press(screen.getByText('Gennemse & opret'));
+  const ark = screen.UNSAFE_getByType(SkrivePreviewSheet).props as { onUafklaret: () => void; onClose: () => void };
+  await act(async () => { ark.onUafklaret(); ark.onClose(); });
+  expect(screen.getByDisplayValue('Eksempel Bo')).toBeTruthy();
+  expect(screen.getByText('Vi fik intet svar. Se efter på listen, før du opretter igen.')).toBeTruthy();
+});

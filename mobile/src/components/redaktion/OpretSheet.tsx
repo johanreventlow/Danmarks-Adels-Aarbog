@@ -47,10 +47,11 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
   const [udgave, setUdgave] = useState('');
   const [ekstern, setEkstern] = useState(false);
   const [pending, setPending] = useState<Change | null>(null);
+  const [uafklaret, setUafklaret] = useState(false);
 
   function nulstil() {
     setType(null); setNavn(''); setKoen(null); setLevende(false); setFoedt('');
-    setDoed(''); setTitel(''); setSlags(null); setUdgave(''); setEkstern(false); setPending(null);
+    setDoed(''); setTitel(''); setSlags(null); setUdgave(''); setEkstern(false); setPending(null); setUafklaret(false);
   }
   function luk() { nulstil(); onClose(); }
 
@@ -156,6 +157,11 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
               </>
             )}
 
+            {uafklaret ? (
+              <Body size={12} color={Colors.danger} style={{ marginTop: 10 }}>
+                Vi fik intet svar. Se efter på listen, før du opretter igen.
+              </Body>
+            ) : null}
             <Pressable style={[styles.btn, !kanGemme && styles.btnDisabled]} disabled={!kanGemme}
               onPress={() => { const c = byg(); if (c) setPending(c); }}>
               <BtnLabel color="#fff">Gennemse & opret</BtnLabel>
@@ -168,7 +174,7 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
       </View>
     </Modal>
     <SkrivePreviewSheet change={pending} onClose={() => setPending(null)} onApplied={efterOpret}
-      onUafklaret={() => { void genindlaesRedaktion(); }} />
+      onUafklaret={() => { setUafklaret(true); void genindlaesRedaktion(undefined, { uafklaret: true }); }} />
     </>
   );
 }

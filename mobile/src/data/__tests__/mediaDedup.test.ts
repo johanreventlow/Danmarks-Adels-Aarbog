@@ -208,3 +208,12 @@ describe('mediaDedup — confirm-last, dry-run og idempotent link', () => {
     })).rejects.toThrow('forbindelse tabt');
   });
 });
+
+// Arket er låst, mens der tilknyttes: en opfriskning, der aldrig svarer, må ikke holde det låst.
+it('venter ikke på genhentningen efter en vellykket tilknytning', async () => {
+  const faerdig = ensureExistingMediaLinked({ mediaId: '900001', target: { maalType: 'person', maalId: '-1' }, alreadyLinked: false }, {
+    link: async () => {}, refresh: () => new Promise<void>(() => undefined),
+  }).then(() => 'færdig');
+  const vent = new Promise<string>((r) => setTimeout(() => r('låst'), 50));
+  expect(await Promise.race([faerdig, vent])).toBe('færdig');
+});

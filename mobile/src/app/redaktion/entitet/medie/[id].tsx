@@ -187,7 +187,7 @@ export default function MedieDetalje() {
     {picker ? <MediaTilknytPicker mediaId={media.id} udelukkedeMaal={tilknyttedeMaal}
       onClose={() => setPicker(false)} onVaelg={(change) => { setPicker(false); setPending(change); }} /> : null}
     <SkrivePreviewSheet change={pending} onClose={() => setPending(null)}
-      onUafklaret={() => { hent(); void genindlaesRedaktion(); }} onApplied={async (result) => {
+      onUafklaret={() => { hent(); void genindlaesRedaktion(undefined, { uafklaret: true }); }} onApplied={async (result) => {
       const applied = pending;
       if (applied?.art === 'udrensMedia') {
         const warning = await cleanupUdrensStorage(result, async (bucket, stier) => {

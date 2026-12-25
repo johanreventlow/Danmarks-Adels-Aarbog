@@ -162,7 +162,8 @@ export async function ensureExistingMediaLinked(
     const message = String((error as Error)?.message ?? error);
     if (!/allerede tilknyttet dette subjekt/i.test(message)) throw error;
   }
-  await deps.refresh();
+  // Tilknytningen er gemt. Arket venter ikke på genhentningen, for så kunne et udeblevet svar holde det låst.
+  void deps.refresh().catch(() => {});
 }
 
 export type ResumeMediaUploadStep =

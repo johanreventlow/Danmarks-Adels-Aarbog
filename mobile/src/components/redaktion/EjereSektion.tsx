@@ -70,7 +70,7 @@ export function EjereSektion({ godsId, forvalgtPersonId }: { godsId: string; for
         }} />
     ) : null}
     <SkrivePreviewSheet change={pending} onClose={() => setPending(null)}
-      onUafklaret={() => { void genindlaesRedaktion(); void hent(); }} onApplied={() => {
+      onUafklaret={() => { void genindlaesRedaktion(undefined, { uafklaret: true }); void hent(); }} onApplied={() => {
       setPending(null);
       setAaben(false);
       setTilfoejet(true);
