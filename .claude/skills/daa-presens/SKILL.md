@@ -31,6 +31,10 @@ hvad der IKKE udtrækkes. Skema: `references/presens-schema.json`.
 
 ## Gældende vej (fra 2026-12-24, #883)
 
+**I en cloudsession:** bøger, stamtavlefiler og udtræk ligger i det private repo `johanreventlow/danmarks-adels-aarbog-kilder` (`boeger/`,
+`stamtavle/`, `work_praesensliste_*/`). Tilføj det med `add_repo` (adgang `push`), læs dets `CLAUDE.md`, brug dets mapper i kommandoerne nedenfor, og
+push til dets `main` efter hvert trin. Import til databasen sker kun fra projektejerens Mac.
+
 Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. Resultat og mangelliste:
 `docs/evidensbaseret-genimport/praesenslister-forundersoegelse/README.md`.
 

@@ -12,6 +12,8 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Hver ny slægt tilføjes stadig bevidst:** siderne skal på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`, med en post her.
 - **Træning og lagring er afklaret:** projektejeren har slået træning på sine data fra (oplyst 25/12). Så gemmer Anthropic som udgangspunkt data i 30 dage
   ([data-usage](https://code.claude.com/docs/en/data-usage)). Undtaget er feedback, man selv sender, og samtaler, der markeres til sikkerhedsgennemgang.
+- **Bøger og udtræk deles med skyen** gennem det private GitHub-repo `danmarks-adels-aarbog-kilder`, så udtræk ikke afhænger af Mac'en. GitHub opbevarer dermed
+  teksten, men ingen anden AI-tjeneste må få den. Repoet må aldrig gøres offentligt, og en fuld sletning af en person omfatter også dets git-historik.
 - **Ikke afklaret:** databehandleraftale, region og retsgrundlag. De tages op med juridisk rådgivning, **før** ét af disse sker:
   andre end projektejeren får adgang til oplysninger om nulevende; der åbnes for tilmelding, eller appen udgives; nogen beder om at blive slettet eller
   skjult; eller projektet bliver en del af adelsforeningens arbejde.
