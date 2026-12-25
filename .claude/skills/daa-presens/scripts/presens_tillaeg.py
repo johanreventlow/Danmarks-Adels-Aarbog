@@ -7,7 +7,8 @@
 Ingen database og ingen model.  Planen (`daa-presens-tillaeg/1`) giver hver person, relation og påstand i listen netop ét udfald.
 Tvivl er et **kort**, og et kort bliver aldrig til »ny« uden et svar.
 
-`svar.json` er {basis_sha256, eksport_sha256, kort: {id: {valg, vaerdi?}}}; ret den, og kør igen, til der ingen kort er.  »Det er
+`svar.json` er {basis_sha256, eksport_sha256, kort: {id: {valg, vaerdi?}}}; ret den, og kør igen, til der ingen kort er.  Er nogen holdt
+ude med `presens_eksport.py --udelad`, bindes svarene til eksporten uden valgene (`svar_sum`), så de overlever.  »Det er
 samme person som …« skrives kun i `kobling.json`; kør så `presens_sammenlign.py` igen, og kortet er væk.  Det, næste liste skal holdes
 op mod, laves først af `presens_tillaeg_ark.py godkend`.  Stdout er kun antal; filerne skrives privat (0600), og bopæl kommer aldrig med.
 """
@@ -52,7 +53,7 @@ def _spoerg(r: dict, svar: dict, grund: str, noegler: list[str], valg: list[str]
     if s is None:
         r |= {"udfald": "kort", "grund": grund, "kort_id": kid, "kort": {"id": kid, "grund": grund, "noegler": noegler, "valg": valg} | mere}
         return None
-    if s.get("valg") not in {*valg, *_SKIFTENDE_VALG.get(grund, ())} - {"kobling"}:
+    if s.get("valg") not in {*valg, *_SKIFTENDE_VALG.get(grund, ())} - {"kobling", "udelad"}:      # begge skrives i egne filer
         raise TillaegFejl(f"SVAR_UGYLDIGT:{kid}")
     if s["valg"] not in valg or s["valg"] in ("kendt", "familie") and s.get("vaerdi") not in mere["mod"]:
         raise _Udgaaet(kid)
@@ -179,8 +180,12 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
         return [p["id"] for p in kendte.get(i, []) + fravalgte.get(i, [])] or grupper.get(i, [])[:1]
 
     muligt: dict[int, set[str]] = {}
+    udeladte = _udeladte(eksport)
+    ude = {j for j in set(identitet.values()) if udeladte and {k for k, v in identitet.items() if v == j} <= udeladte}
     for m in sammenligning["mulige"]:
         i, j = identitet[m["node"]], m["identitet"]
+        if m["node"] in udeladte or j in ude:
+            continue
         if i != j and m["node"] in alle:
             muligt.setdefault(i, set()).update(ref(j))
         elif i != j and m["node"] in vores and j in grupper:
@@ -233,6 +238,10 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
             doed = er_doed(r)
             if r["udfald"] == "ny":
                 r["levende"] = not doed
+    slettede = basis.get("slettede", [])
+    if slettede:
+        _tidligere_slettet(eksport, identitet, ud, kendte, slettede, svar)
+    fravaelg = ["udelad"] if slettede else []
     # et bånd gennem en, der ikke oprettes, tæller ikke; et bånd gennem en anden løs gør ingen af dem faste
     naboer: dict[int, set[int]] = {}
     for a, b in [(x["barn"], x["foraelder"]) for x in baand(eksport)] + [
@@ -251,10 +260,36 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
         if r["udfald"] == "ny" and (i not in faste or r["id"] in loese):
             levende = r["levende"]
             r["levende"] = None
-            s = _spoerg(r, svar, "UDEN_BAAND", grupper[i], ["ny", "ikke_oprettet", "kobling"])
+            s = _spoerg(r, svar, "UDEN_BAAND", grupper[i], ["ny", "ikke_oprettet", "kobling", *fravaelg])
             if s:
                 r |= {"udfald": s["valg"], "levende": levende if s["valg"] == "ny" else None}
     return list(ud.values())
+
+
+def _tidligere_slettet(eksport: dict, identitet: dict[str, int], raekker: dict[int, dict], kendte: dict, slettede: list[dict],
+                       svar: dict) -> None:
+    """En ny, der står i samme rolle til en kendt som en slettet tekst, er altid et kort.  Vi husker ikke, hvem der blev slettet."""
+    gift = [x for x in eksport["relationer"] if x["type"] == "ægteskab" and x["til"]]
+    boern = [(x["barn"], x["foraelder"]) for x in baand(eksport)]
+    # også forælderens ægtefælle (kuldets, når bogen siger det): hellere et kort for meget end en slettet, der kommer igen
+    boern += [(x["barn"], v["til"]) for x in baand(eksport) for v in gift
+              if v["fra"] == x["foraelder"] and x["kuld"] in (None, v["nr"])]
+    par = [(a, "barn", b) for a, b in boern] + [(b, "forælder", a) for a, b in boern]
+    par += [(a, "ægtefælle", b) for x in gift for a, b in ((x["fra"], x["til"]), (x["til"], x["fra"]))]
+    for i, r in raekker.items():
+        if r["udfald"] != "ny":
+            continue
+        hits = [(p["id"], rolle, s["udgave"]) for a, rolle, b in par if identitet[a] == i for p in kendte.get(identitet[b], [])
+                for s in slettede if (s["kendt"], s["rolle"]) == (p["id"], rolle)]
+        if not hits:
+            continue
+        levende = r["levende"]
+        r["levende"] = None
+        kendt = sorted({h[0] for h in hits})
+        s = _spoerg(r, svar, "TIDLIGERE_SLETTET", [*_noegler(r), *kendt], ["ny", "udelad"], egne=list(r["noegler"]), kendt=kendt,
+                    rolle=sorted(h[1] for h in hits)[0], udgaver=sorted({h[2] for h in hits}))
+        if s:
+            r |= {"udfald": "ny", "levende": levende}
 
 
 # ---------------------------------------------------------------- familier (N4, N5, N6)
@@ -272,6 +307,7 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
     raekke = {k: r for r in personer for k in r["noegler"]}
     person = {r["id"]: r for r in personer}
     vores = {p["id"]: p for p in basis["personer"]}
+    udeladte = _udeladte(eksport)
     vore_familier = {f["id"]: f for f in basis["familier"]}
     alle = _personer(eksport)
     tekst = {p["record_key"]: p["tekst"] for p in eksport["poster"]}
@@ -370,6 +406,9 @@ def afgoer_familier(eksport: dict, personer: list[dict], basis: dict, svar: dict
         kuld = next((x for x in xs if x["kuld"]), None)
         viet = [r for r in eksport["relationer"] if r["type"] == "ægteskab" and (
             (r["fra"], r["nr"]) == (kuld["foraelder"], kuld["kuld"]) if kuld else r["fra"] in person[ps[0]]["noegler"])]
+        # er et af forælderens ægteskaber taget ud, kan det være den anden forælder; så gættes der ikke på et andet
+        if not kuld and any(k.startswith(f"{n}/v") for n in person[ps[0]]["noegler"] for k in udeladte):
+            return None, None
         med = {raekke[r["til"]]["id"] if r["til"] else None for r in viet}
         if len(med) != 1 or None in med or (p := person[med.pop()])["udfald"] in _UDEN_FOR:
             return None, None
@@ -760,7 +799,10 @@ def kontrol_bopael(res: dict, eksport: dict, plan: dict, noder: list[dict]) -> N
         b = [n["foedsel"], n["doed"], n.get("viet"), *(v["dato"] for v in n["vielser"])]
         tekster.setdefault(n["id"].split("/")[0], []).extend(
             [n["navn"], n["kaldenavn"], n["titel"], n["foedenavn"], *n["stilling"], *((x or {}).get(k) for x in b for k in ("raa", "sted", "sogn"))])
-    for p, q in zip(res["poster"], eksport["poster"]):
+    paa_noegle = {q["record_key"]: q for q in eksport["poster"]}
+    for p in res["poster"]:
+        if not (q := paa_noegle.get(p["id"])):
+            continue
         trykt = q["tekst"].replace(UDELADT, " ")
         lukkede, glat = naboer | _bopaelsord(p) - _ord(trykt), _glat(trykt)
         adresser = [m for m in _bopaele(p) if m not in glat]
@@ -768,17 +810,50 @@ def kontrol_bopael(res: dict, eksport: dict, plan: dict, noder: list[dict]) -> N
             raise TillaegFejl(f"BOPAEL_I_TILLAEG:{p['id']}")
 
 
+def _udeladte(eksport: dict) -> set[str]:
+    return set((eksport.get("udeladt") or {}).get("personer", []))
+
+
+def svar_sum(eksport: dict) -> str:
+    """Det, `svar.json` bindes til: eksporten, før nogen blev udeladt, så de andre svar overlever."""
+    return (eksport.get("udeladt") or {}).get("foer_sha256") or kontrolsum(eksport)
+
+
+def _naevner(kid: str, s: dict, udeladte: set[str]) -> bool:
+    """Peger svaret på en udeladt, eller på en familie opkaldt efter en (»<node>/f«, »<node>/u«)?"""
+    dele = [*kid.partition(":")[2].split("+"), str(s.get("vaerdi") or "")]
+    return any(x in udeladte or x.endswith(("/f", "/u")) and x[:-2] in udeladte for x in dele)
+
+
 def laes_noder(res: dict, eksport: dict) -> list[dict]:
+    """Listens noder uden de udeladte og uden henvisninger til dem."""
+    ude = set((eksport.get("udeladt") or {}).get("poster", []))
+    alle = [p["id"] for p in res["poster"]]
     if [res[k] for k in ("udgave", "tekst_sha256")] != [eksport[k] for k in ("udgave", "tekst_sha256")] \
-            or [p["id"] for p in res["poster"]] != [p["record_key"] for p in eksport["poster"]]:
+            or ude - set(alle) or [k for k in alle if k not in ude] != [p["record_key"] for p in eksport["poster"]]:
         raise TillaegFejl("LISTE_OG_EKSPORT_PASSER_IKKE")
-    return noder_af_liste(res)
+    noder, vaek = noder_af_liste(res), _udeladte(eksport)
+    if not vaek:
+        return noder
+    # søskende har fået overhovedets forælder; er overhovedet ude, ved vi ikke længere, hvem den er
+    mistet = {p["id"] for p in res["poster"] if p.get("overhoved_id") in vaek
+              and (p["slaegtskab"] or {}).get("art") == "søskende" and p["slaegtskab"]["led_op"] == 1}
+    ud = [n for n in noder if n["id"] not in vaek]
+    for n in ud:
+        if n["id"] in mistet or n["foraelder"] in vaek:
+            n["foraelder"] = None
+        n["vielser"] = [v for v in n["vielser"] if v["partner"] not in vaek
+                        and not (n["rolle"] == "post" and f"{n['id']}/v{v['nr']}" in vaek)]
+        if n.get("partner_til") in vaek:
+            n["partner_til"], n["viet"] = None, None
+    return ud
 
 
 def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, svar: dict | None = None) -> dict:
     """Planen for listen.  `svar` er de svar, der blev brugt; `overfloedige_svar` er dem, der ikke længere rammer et kort, dem, en
     kobling har gjort forældede (`udgaaet`), og dem, der peger på noget, der er væk.  Arket viser dem, så intet svar forsvinder stille."""
-    alle_svar = svar or {}
+    udeladte = _udeladte(eksport)
+    alle_svar = {k: s for k, s in (svar or {}).items() if not (udeladte and _naevner(k, s, udeladte))}
     svar = {k: s for k, s in alle_svar.items() if not s.get("udgaaet")}
     while True:
         try:
@@ -812,6 +887,8 @@ def _planen(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, 
             "optaelling": {k: dict(Counter(r["udfald"] for r in v)) for k, v in (
                 ("personer", personer), ("familier", familier), ("relationer", relationer),
                 ("paastande", [r for r in paastande if "relation" not in r]), ("vielser", [r for r in paastande if r["type"] == "vielse"]))}}
+    if "udeladt" in eksport:
+        plan["svar_sum"] = svar_sum(eksport)
     regnskab(eksport, plan)
     return plan | {"plan_sha256": kontrolsum(plan)}         # svarene er med i kontrolsummen
 
@@ -829,13 +906,14 @@ def main(argv: list[str] | None = None) -> int:
         if (eksport.get("format"), basis.get("format")) != (EKSPORT_FORMAT, BASIS_FORMAT):
             raise TillaegFejl("UKENDT_FORMAT")
         noder = laes_noder(res, eksport)
-        if svar and (svar["basis_sha256"], svar["eksport_sha256"]) != (kontrolsum(basis), kontrolsum(eksport)):
+        if svar and (svar["basis_sha256"], svar["eksport_sha256"]) != (kontrolsum(basis), svar_sum(eksport)):
             raise TillaegFejl("SVAR_FORAELDET")
         plan = laeg_plan(eksport, noder, sammenligning, basis, svar and svar["kort"])
         kontrol_bopael(res, eksport, plan, noder)
         skriv(a.ud, plan)
-        print(json.dumps({"udgave": plan["udgave"]} | plan["optaelling"] | {"kort": dict(Counter(k["grund"] for k in plan["kort"]))},
-                         ensure_ascii=False))
+        droppet = sum(_naevner(k, s, _udeladte(eksport)) for k, s in (svar["kort"] if svar else {}).items())
+        print(json.dumps({"udgave": plan["udgave"]} | plan["optaelling"] | {"kort": dict(Counter(k["grund"] for k in plan["kort"]))}
+                         | ({"udeladte_svar": droppet} if droppet else {}), ensure_ascii=False))
     except TillaegFejl as e:
         print(f"FEJL {e}", file=sys.stderr)
         return 2

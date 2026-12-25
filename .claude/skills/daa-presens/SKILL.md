@@ -70,6 +70,23 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    **Her slutter vejen i dag:** en godkendt plan kan ikke skrives i databasen; importvejen kan hverken skrive om nulevende eller om
    personer, vi allerede har.
 
+### Holde en slettet person ude af en liste (#883)
+
+Design: `docs/superpowers/specs/2026-12-25-sletning-af-bogtekst-design.md` afsnit 6. `poster.json` ændres ikke; eksporten bestemmer, hvem der
+er med.
+
+- Arket spørger (`TIDLIGERE_SLETTET`), når en ny står i samme rolle til en kendt som en slettet tekst (`basis.slettede`). Svaret »Nej, hold
+  personen helt ude« er intet svar i `svar.json`: kør `presens_tillaeg_ark.py svar … --eksport <liste>/importklar.json --udelad
+  <liste>/udelad.json`, og kør derefter eksporten igen med `--udelad <liste>/udelad.json`. De øvrige svar gælder stadig.
+- `udelad.json` er `{format: "daa-presens-udelad/1", udgave, tekst_sha256, poster, personer, stykker, daekkede}`. En person med egen post tager
+  hele posten med sig. Står personen kun i en andens post, skal dens stykke i `stykker` (bliver til `[udeladt]`):
+  `python3 $S/presens_udelad.py <liste>/importklar.json --find <noegle>` giver positionerne (lav filen uden `--udelad` først). Ved
+  `UDELAD_FLERTYDIG` sættes stykket i hånden ud fra bogen. `daekkede` bliver til `█` med samme længde.
+- `UDELADT_STAAR_STADIG:FULDT_NAVN:<poster>`: navnet står der endnu; ret stykkerne. `…:GENNEMSYN:<poster>`: et fornavn, et årstal eller et sted
+  står også der; se posterne efter, og kør igen med `--set-efter <record_key>` for hver, der hører til en anden. Andre slægtsnavne end de faste
+  gives med `--slaegtsnavn`. Rettelser og trykfejlsnoter følger ikke med i en post, der er taget noget ud af.
+- En færdig fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.
+
 **GDPR-ramme:** kun Claude læser siderne, og kun dem på allowlisten. Listen handler om nulevende, så intet af den må i git, issues, PR'er eller
 tests, og hvem der kan se nulevende i appen, ændres ikke (invariant 8).
 
