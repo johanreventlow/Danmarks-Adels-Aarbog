@@ -1,15 +1,28 @@
 // #763: personredaktøren og ændringshistorikken holder hentede data i skærmens egen tilstand. Logges der ud, eller
 // skifter brugeren, skal de væk straks, og den nye brugers svar skal hentes forfra.
 import { buildModel } from '@daa/core';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), navigate: jest.fn() }),
   useFocusEffect: jest.fn(),
+  // Fanerne tegnes ikke; kun »Tilføj«-knappens tryk fanges.
+  Tabs: Object.assign(({ children }: { children: unknown }) => children, {
+    Screen: ({ name, listeners }: { name: string; listeners?: { tabPress: (e: { preventDefault: () => void }) => void } }) => {
+      if (name === 'tilfoej') mockTilfoej = () => listeners!.tabPress({ preventDefault: () => {} });
+      return null;
+    },
+  }),
 }));
+let mockTilfoej: () => void;
+let mockArk: { onUafklaret?: () => void; onClose: () => void };
+let mockNyHistorie: (post: unknown) => void;
+const mockVaelger = jest.fn((_props: unknown) => null);
+jest.mock('../redaktion/EntitetPicker', () => ({ EntitetPicker: (p: unknown) => mockVaelger(p) }));
+jest.mock('../redaktion/HaendelseTidslinje', () => ({ HaendelseTidslinje: (p: { onNyHistorie: (post: unknown) => void }) => { mockNyHistorie = p.onNyHistorie; return null; } }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
-jest.mock('../redaktion/SkrivePreviewSheet', () => ({ SkrivePreviewSheet: () => null }));
+jest.mock('../redaktion/SkrivePreviewSheet', () => ({ SkrivePreviewSheet: (p: typeof mockArk) => { mockArk = p; return null; } }));
 jest.mock('../redaktion/LoginSheet', () => ({ LoginSheet: () => null }));
 jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
 jest.mock('../../data/load', () => ({ loadFromSupabase: jest.fn(() => new Promise(() => undefined)) }));
@@ -26,11 +39,17 @@ jest.mock('../../data/redaktionRead', () => ({
   fetchDoedeLinks: () => Promise.resolve([]),
   fetchKonflikter: () => mockKonflikter(),
   fetchPersonEvidence: () => mockEvidens(),
+  fetchHaendelserForPerson: () => Promise.resolve([]),
+  fetchStoriesForPerson: () => Promise.resolve([]),
+  fetchSources: () => Promise.resolve([]),
+  fetchNarrativeEditorState: () => Promise.resolve({ kind: 'legacy', tekst: '', privat: false, side: '', narrativer: [] }),
 }));
 
 import HistorikSkaerm from '../../app/redaktion/historik/[id]';
 import PersonEditor from '../../app/redaktion/person/[id]';
 import Dashboard from '../../app/redaktion/(red-tabs)/index';
+import RedTabsLayout from '../../app/redaktion/(red-tabs)/_layout';
+import SlaegtNarrativ from '../../app/redaktion/entitet/slaegt-narrativ';
 import { useStore } from '../../store/useStore';
 
 const sess = (id: string) => ({ user: { id, email: `${id}@example.dk` } }) as never;
@@ -114,4 +133,69 @@ test('oversigten: den forrige brugers sene svar fylder ikke den nyes kø', async
   await act(async () => { sen([{ personId: '1', factId: 9, felt: 'prøvefelt' }]); });
   expect(mockKonflikter).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(/prøvefelt/)).toBeNull();
+});
+
+// Etape 2e (#552): udkast, der bevares efter et gem uden svar, må aldrig følge med til den næste bruger.
+const nyBruger = () => act(async () => { useStore.setState({ session: sess('u2'), rolle: 'redaktion' }); });
+const logUd = () => act(async () => { useStore.getState().haandterAuthEvent('SIGNED_OUT', null); });
+
+async function udfyldOpretUdenSvar() {
+  await render(<RedTabsLayout />);
+  await act(async () => { mockTilfoej(); });
+  fireEvent.press(screen.getByText('Person'));
+  fireEvent.changeText(screen.getByPlaceholderText('Navn'), 'Eksempel Udkast');
+  fireEvent.press(screen.getByText('Gennemse & opret'));
+  await act(async () => { mockArk.onUafklaret!(); mockArk.onClose(); });
+  expect(screen.getByDisplayValue('Eksempel Udkast')).toBeTruthy();
+}
+
+test.each([['logout', logUd], ['brugerskift', nyBruger]])('opret-arkets udkast kasseres ved %s, og arket lukkes', async (_navn, skift) => {
+  await udfyldOpretUdenSvar();
+  await skift();
+  expect(screen.queryByDisplayValue('Eksempel Udkast')).toBeNull();
+  expect(screen.queryByText('Opret ny post')).toBeNull();
+  await act(async () => { useStore.setState({ session: sess('u2'), rolle: 'redaktion' }); });
+  await act(async () => { mockTilfoej(); });
+  expect(screen.getByText('Opret ny post')).toBeTruthy();
+  expect(screen.queryByDisplayValue('Eksempel Udkast')).toBeNull();
+});
+
+test.each([['logout', logUd], ['brugerskift', nyBruger]])('personskærmens udkast kasseres ved %s', async (_navn, skift) => {
+  mockEvidens.mockReturnValue(Promise.resolve({ felter: {} }));
+  await render(<PersonEditor />);
+  await act(async () => {});
+  // Ny oplysning
+  await act(async () => { fireEvent.press(screen.getAllByText(/^\+ Ny /)[0]); });
+  fireEvent.changeText(screen.getByPlaceholderText(/^Ny .*…$/), 'Udkast til oplysning');
+  // Biografi
+  fireEvent.changeText(screen.getByPlaceholderText('Skriv biografi her…'), 'Udkast til biografi');
+  // Historie uden svar, lagt på listen
+  await act(async () => { mockNyHistorie({ klausul: 'Udkast til historie', haendelseId: null, sourceId: null,
+    dato: { min: null, max: null, qualifier: null, raw: null } }); });
+  await act(async () => { fireEvent.press(screen.getByText('Gem historie')); });
+  await act(async () => { mockArk.onUafklaret!(); mockArk.onClose(); });
+  // Hverv
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: '+ Tilføj hverv' })); });
+  const vaelger = () => mockVaelger.mock.calls.at(-1)![0] as { onValg: (v: unknown) => void; onLukket: () => void };
+  await act(async () => { vaelger().onValg({ objektType: 'organisation', objektId: '900031', navn: 'Eksempelrådet' }); });
+  await act(async () => { vaelger().onLukket(); });
+  fireEvent.changeText(screen.getByLabelText('Bogens ordlyd for hvervet'), 'Udkast til hverv');
+  mockEvidens.mockReturnValue(new Promise(() => undefined));
+  await skift();
+  for (const tekst of ['Udkast til oplysning', 'Udkast til biografi', 'Udkast til historie', 'Udkast til hverv']) {
+    expect(screen.queryByDisplayValue(tekst)).toBeNull();
+  }
+  expect(screen.queryByText(/Udkast, der måske ikke er gemt/)).toBeNull();
+});
+
+test('slægtsbiografiens udkast kasseres, når brugeren skifter', async () => {
+  const router = jest.requireMock('expo-router') as { useLocalSearchParams: () => unknown };
+  const foer = router.useLocalSearchParams;
+  router.useLocalSearchParams = () => ({ subjektType: 'lineage', subjektId: '900001' });
+  try {
+    await render(<SlaegtNarrativ />);
+    fireEvent.changeText(await screen.findByPlaceholderText('Skriv biografi her…'), 'Udkast til slægtsbiografi');
+    await nyBruger();
+    expect(screen.queryByDisplayValue('Udkast til slægtsbiografi')).toBeNull();
+  } finally { router.useLocalSearchParams = foer; }
 });
