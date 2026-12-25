@@ -30,12 +30,16 @@ _BINDEORD = re.compile(r"(?<!\w)(?:m\.|med\b)\s*")
 _STED = re.compile(r"(?:i|paa|på|ved)\s")
 _ORD = re.compile(r"\S+")
 #: Ord, der beskriver personen i stedet for at navngive hende, også med stort begyndelsesbogstav.
-_IKKE_NAVN = frozenset({"datter", "datteren", "enke", "enken", "frøken", "søn", "sønnen", "søster", "broder"})
+_IKKE_NAVN = frozenset({"datter", "datteren", "enke", "enken", "frøken", "søn", "sønnen", "søster", "broder", "hustru", "hustruen", "kusine", "kusinen",
+                         "fætter", "fætteren", "veninde", "veninden"})
 #: Slægtsord, der også som sammensætning beskriver.  Et patronym (»Jensdatter«) er et navn og er ikke med.
 _SLAEGTSORD = _IKKE_NAVN | {a + b for a in ("søster", "broder", "sted", "stif", "pleje", "adoptiv", "sviger", "sønne", "datter", "halv")
                             for b in ("datter", "søn", "søster", "broder")} | {"niece", "nevø"}
 #: Et lille ord, der altid ligger efter navnet.
-_EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og"})
+_EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og", "f", "født"})
+#: Fornavne, bogen forkorter midt i navnet.
+_FORKORTET = frozenset({"marg", "cathr", "cath", "kath", "magd", "christ", "elis", "soph", "charl", "carol", "fred", "wilh", "vilh", "ferd", "alex", "henr", "kirst"})
+_PARTIKLER = v3.PARTICLES | {"v.", "d."}
 
 
 def _er_titel(ord_: str) -> bool:
@@ -56,7 +60,7 @@ def navnestart(raw: str) -> int | None:
 
 def _partikler_foer_navn(ord_: list, i: int) -> bool:
     """Følger der et navn, eventuelt efter flere partikler (»von der Prøve«)?"""
-    while i < len(ord_) and ord_[i][1] in v3.PARTICLES:
+    while i < len(ord_) and ord_[i][1] in _PARTIKLER:
         i += 1
     return i < len(ord_) and CAP.fullmatch(ord_[i][1].rstrip(",.;:?")) is not None
 
@@ -83,25 +87,25 @@ def navn(raw: str) -> tuple[int, int] | None:
         bare = o.split("(")[0].rstrip(",.;:?")
         naeste = ord_[i + 1][1] if i + 1 < len(ord_) else ""
         efter = _efter_parentes(raw[pos:]) if til and o.startswith("(") else ""
-        if efter[:1].isupper() or efter.split(" ")[0] in v3.PARTICLES:
+        if efter[:1].isupper() or efter.split(" ")[0] in _PARTIKLER:
             return None                                  # »Ole (Olle) Prøve«: navnet fortsætter efter parentesen
         if i and bare.lower() in _SLAEGTSORD and bare[:1].isupper():
             return None                                  # »Anna Prøve Datter af …«: hvor navnet slutter, kan ikke afgøres
         if CAP.fullmatch(bare):
             punktum = o == bare + "."
-            if punktum and len(bare) > 1 and len(bare) <= 3 and naeste[:1].isupper():
+            if punktum and len(bare) > 1 and (len(bare) <= 3 or bare.lower() in _FORKORTET) and naeste[:1].isupper():
                 return None                              # »Fr. Prøve« eller en ny sætning: kan ikke afgøres
             til, hele = pos + len(bare), hele + (len(bare) > 1)
             if punktum and len(bare) == 1 and CAP.fullmatch(naeste.rstrip(",.;:?")):
                 continue                                 # en initial
             if o != bare:
                 break
-        elif bare.lower() in v3.PARTICLES and o == bare and _partikler_foer_navn(ord_, i + 1):
+        elif (o == bare and bare.lower() in v3.PARTICLES or o in ("v.", "d.")) and _partikler_foer_navn(ord_, i + 1):
             continue
-        elif bare.isalpha() and bare.islower() and bare not in _EFTER_NAVN and o == bare and (not naeste or naeste[:1].isupper()):
-            return None                                  # navnet kan fortsætte efter et ukendt ord
-        else:
+        elif o[0] in "(†," or bare in _EFTER_NAVN:
             break
+        else:
+            return None                                  # navnet kan fortsætte efter et ukendt ord eller tegn
     return (fra, til) if til and hele else None
 
 

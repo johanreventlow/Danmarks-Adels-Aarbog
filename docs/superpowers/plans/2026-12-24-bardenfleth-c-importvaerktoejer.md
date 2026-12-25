@@ -145,3 +145,7 @@ Flokformens læsning ligger i egne moduler, og de fælles filer får kun det ste
 Først når 7b er kørt i prod. Rækkefølge, vagter og stop følger 7b's prøvekopi. Kun antal og fejlkoder vises. De to tjek fra opgave 9 køres mod kopien.
 Udtrækkets svar bruges igen: manifestet bygges om med den endelige kode og det endelige kilde-id (`genbind_svar.py`), og kørslen skal give nul modelkald.
 Relationsudtrækket (`relation_persona_extract_v3.py`) skal have `--profile` med kildens relationsprofil; ellers stopper byggeren med `RELPERS_PROFIL_AFVIGER`.
+En vielse, der er parkeret på grund af navnet, får sin `aegteskab`-disposition skrevet i afgørelsespakken før hovedgodkendelsen. Brug listen fra
+relationsudtrækket (`navn_uklart`), ikke navnereglen på det tidspunkt: `principal_ok` er da falsk for alle vielser. I 1948 er det to.
+Efter prøveimporten ses en lokal liste igennem over alle, der regnes for døde alene på fødselsår eller `vielse_senest`, og børn uden den anden
+forælder, når personen står i to poster. Kendt rest: intet værn mod at erklære et barn og dets forælder som samme person; det kræver et forkert svar.

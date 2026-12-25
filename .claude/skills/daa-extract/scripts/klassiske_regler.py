@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from build_import_manifest import _grundlag_krav, _heltal, _sha, barn_familie_ordinal, doedsgrundlag
-from segment_flok import FORBEHOLD, TVIVL_I_PARENTES, uden_parenteser
+from segment_flok import TVIVL_I_PARENTES, sikkert_aar, uden_parenteser
 
 _LED = ("første", "andet", "tredje", "fjerde", "femte", "sjette", "syvende", "ottende", "niende", "tiende", "ellevte", "tolvte",
         "trettende", "fjortende", "femtende", "sekstende", "syttende", "attende", "nittende", "tyvende")
@@ -25,11 +25,9 @@ _VIELSE = re.compile(
 _BOGENS_NUMMER = re.compile(rf" *(?:[0-9]{{4}} +)?(?:(?:g\.|gift|viet) *)?([1-9][0-9]?){_NUMMER}")
 _OVERSKRIFT = re.compile(rf"(?:[Bb]ørn +)?[Aa]f (?:({_B}+|[1-9])\.? +)?[ÆæÄä]gteskab(?: +(?:med|m\.) *([^:]+))? *[:.]?")
 #: Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
-_FOEDT_FOERST = re.compile(r"(?:\s+(?:til|paa|på|af|von|v\.|de|van)\s(?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|\sog\s))[^,;†]*(?=,))?[\s,]*f\.([^†;,]*)")
+_FOEDT_FOERST = re.compile(r"(?:\s+(?:til|paa|på|af|von|v\.|de|van)\s(?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|gteskab|\s(?:og|med|m\.)\s))[^,;†]*(?=,))?[\s,]*f\.([^†;,]*)([^†;]*)")
 _NUMMER_FOER = re.compile(rf"(?<![0-9])([1-9][0-9]?){_NUMMER}")
 _FOEDT_HVER = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f\.")
-_SPAEND = re.compile(r"[0-9]{4} *[-–—/] *[0-9]")
-_ET_AAR = re.compile(r"(?<![0-9])(?:1[0-9]{3}|20[0-9]{2})(?![0-9])")
 _ORDSKEL = re.compile(r"[ .,:;()-]+")
 
 
@@ -77,13 +75,6 @@ def vielse_nummer(foer: str, raw: str) -> int | None:
     return int(fund[-1]) if fund else None
 
 
-def sikkert_aar(tekst: str) -> int | None:
-    """Det ene årstal i teksten, når det er sikkert.  None ved flere årstal, et spænd (»1850-60«) eller et forbehold: »efter 1900« er kun en
-    nedre grænse."""
-    aar = set(_ET_AAR.findall(tekst))
-    return int(aar.pop()) if len(aar) == 1 and not FORBEHOLD.search(tekst) and not _SPAEND.search(tekst) else None
-
-
 def i_aaben_parentes(foer: str) -> bool:
     """Slutter teksten inde i en parentes?  Navnet efter den er så en andens ægtefælle (»Gift m. A. B. (g. 2° m. C. D.)«)."""
     return uden_parenteser(foer)[1]
@@ -100,8 +91,8 @@ def aegtefaelle_foedselsaar(tekst: str) -> str | None:
             t = ny
         t = _PARENTES.sub(" ", t)
     m = _FOEDT_FOERST.match(t)
-    if not m or "(" in t or ")" in t or len(_FOEDT_HVER.findall(t)) != 1:
-        return None
+    if not m or "(" in t or ")" in t or len(_FOEDT_HVER.findall(t)) != 1 or re.search("[0-9]{4}", m[2]):
+        return None                                     # et årstal mere kan være en rettelse (»f. 1900, rettere 1930«)
     aar = sikkert_aar(m[1])
     return str(aar) if aar and aar < 2000 else None
 

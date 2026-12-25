@@ -179,8 +179,8 @@ godkendelse er ikke nok. En ægtefælles dødsår læses uden krydstjek og bevis
 
 Tilføjet efter faktaudtrækket: modellen gengiver kun ægtefællens navn, så fødselsåret og vielsens nummer læses af klausulen med en regel,
 som serveren selv gentager. En ægtefælle uden kendt fødselsår er desuden død, når vielsen senest skete i 1906: det tidligste af vielsens
-år og hovedpersonens bekræftede dødsår. Kun ét sikkert årstal tæller: »efter 1900«, »ca.«, »o.«, »1900-10«, »1905?« og »el. 1908« giver et
-kort, og et navn inde i en parentes er en andens ægtefælle og parkeres. Målt på udtrækkets 56 vielser giver det 8 kort (uden vielsesreglen 20) og to vielser, hvis navn
+år og hovedpersonens bekræftede dødsår. Et årstal tæller kun, når teksten om det har en kendt form (»4 Maj 1840 i
+Prøveby«); ethvert ukendt ord, forbehold eller ekstra årstal giver et kort, og et navn inde i en parentes er en andens ægtefælle og parkeres. Målt på udtrækkets 56 vielser giver det 9 kort (uden vielsesreglen 20) og to vielser, hvis navn
 reglen ikke kan læse helt; et halvt navn oprettes aldrig. Specens tidligere tal, 0 ekstra kort, var forkert.
 
 **11. Samme person to steder (DDL).** Posten bliver sin egen personrække og forbindes med `samme_som`. Det er sådan udgaver forbindes i

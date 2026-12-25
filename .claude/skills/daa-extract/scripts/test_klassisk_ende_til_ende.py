@@ -153,10 +153,10 @@ def test_forbyttet_doed_findes_af_krydstjekket(forloeb):
         k = row["noegle"]["record_key"]
         for i in livskrydstjek.uafklarede(row["forslag"], poster[k]):
             fund.setdefault(k, []).append(row["forslag"][i]["value"])
-    assert fund == {PER: ["† 1710"]}
+    assert fund == {PER: ["f. 1640", "† 1710"]}   # »1640 (fejres 21. Marts 1641)«: to årstal
     # Forslagsbyggeren giver samme svar af den posttekst, inputtet er bundet til.
     svar = {(op["source_record_key"], c["predicate"], c["value"]): c["uafklaret"] for op in forloeb["model"]["s3"]["operations"] for c in op["claims"] if "uafklaret" in c}
-    assert svar == {(PER, "person.birth", "f. 1640"): False, (PER, "person.death", "† 1710"): True, (EJLER, "person.birth", "f. 1870 i Testby"): False}
+    assert svar == {(PER, "person.birth", "f. 1640"): True, (PER, "person.death", "† 1710"): True, (EJLER, "person.birth", "f. 1870 i Testby"): False}
     assert not any("uafklaret" in c for op in forloeb["haand"]["s3"]["operations"] for c in op["claims"])
 
 

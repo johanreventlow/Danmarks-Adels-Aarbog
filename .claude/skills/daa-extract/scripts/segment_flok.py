@@ -54,20 +54,46 @@ _HENVISNING = re.compile(
     r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):(?:\s*(\w+) Slægte?led\b(?:\s+([IVX]+)\b)?)?")
 #: Herfra kan oplysningerne være en andens: vielse (også »g.m.«, »gift«, »viet«) eller en forældreparentes.
 _ANDRE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|[Gg]\.(?=\s|m\.|\d))|\((?:F\.|Forældre)\s*:")
-#: Ord og tegn, der gør et årstal til andet end et sikkert årstal; samme liste som private.sikkert_aar.
-FORBEHOLD = re.compile(r"[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtr|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig"
-                       r"|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé])", re.I)
-#: Fødselsåret står før første komma efter tekstens første »f.«; »f. i Testby, 1704 Fændrik« har intet fødselsår.  Et år med en åben øvre
-#: grænse er ikke et fødselsår (»efter 1900«, »tidligst«, »1900-10«, »el. 1915«, »1905?«, to årstal): så kan personen leve i dag.  »Omkring«
-#: tæller kun, når året ligger mindst ti år før grænsen (»f. o. 1550«).
-FOEDT = re.compile(
-    r"\A(?:(?!(?<!\w)f\.).)*(?<!\w)f\.(?!\s*(?:ca\b|omkr))"
-    r"(?![^†;,]*(?:\?|(?<!\w)(?i:efter|eft|tidligst|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller)(?!\w)|\b1\d{3} *[-–—/] *\d))"
-    rf"(?![^†;,]*(?<!\w)(?i:o|c|ca|circa|omkring|omtr|omtrent)(?!\w)[^†;,]*\b(?:{'|'.join(map(str, range(FOEDT_GRAENSE - 9, 2000)))})\b)"
-    r"(?=[^†;,]*?\b(1\d{3})\b)(?![^†;,]*\b(?!\1)1\d{3}\b)", re.S)
+#: Et sikkert årstal: »4 Maj 1840 i Prøveby«.  Kun kendte former tæller; et ukendt ord ved årstallet gør det usikkert, for året kan bevise, at
+#: nogen er død.  Samme mønster som private.sikkert_aar.
+_STORT = r"[A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.'’-]*"
+_STEDET = rf"(?:i|paa|på|ved)(?: (?:{_STORT}|i|paa|på|ved|og|af|v[.]|pr[.]|du|de|la|der|am|an))* {_STORT}"
+_MD = r"(?:[Jj]an|[Ff]eb|[Mm]ar|[Aa]pr|[Mm]a[ji]|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ep|[Oo][kc]t|[Nn]ov|[Dd]ec)[a-z]*[.]?"
+_DATO = rf"(?:(?:d[.] ?)?[0-9]{{1,2}}(?:[.]|/[0-9]{{1,2}}[.]?)?(?: {_MD})?|{_MD})"
+_MAERKE = r"(?:†|d[.]|død|begr[.]|begravet|bisat|døbt)"
+_ET_AAR = r"(?:1[0-9]{3}|20[0-9]{2})"
+_LED_AAR = rf" ?(?:{_MAERKE} ?)?(?:sm?st[.] )?(?:{_STEDET} )?(?:{_DATO} )?{_ET_AAR}(?: {_STEDET}| sm?st[.])? ?(?:[.] ?(?:[\[—–][^0-9?,]*)?)?"
+_LED_UDEN = rf" ?(?:{_MAERKE} ?)?(?:{_STEDET}|sm?st[.])? ?"
+SIKKERT = re.compile(rf"(?:{_LED_AAR}|{_LED_UDEN})(?:,(?:{_LED_AAR}|{_LED_UDEN}))*")
+#: Et forbehold skrevet med stort ligner et sted.
+_FORBEHOLD_STORT = r"(?:Ca|O|C|Omkr|Omkring|Omtr|Omtrent|Vistnok|Maaske|Måske|Formentlig|Muligvis|Senere|Senest|Tidligst|Efter|El|Eller|Før|Ikke|Rettere|Mellem)(?![A-Za-zæøå])"
+#: »Omkring« flytter kun året lidt og tæller, når det ligger mindst ti år før grænsen; »før 1700« er en øvre grænse.
+_OMKRING = re.compile(rf" ?(?:o|c|ca|circa|omkr|omkring|omtr|omtrent)[.]? ({_ET_AAR})(?: {_STEDET})?[.]? ?", re.I)
+_SENEST = re.compile(rf" ?(?:før|inden|senest) ({_ET_AAR})(?: {_STEDET})?[.]? ?", re.I)
 #: Personens dødskors; »—†« er slutningen på et embede.
 DOED = re.compile(r"(?<![—–-])†(?:[^;,†]*?\b(1\d{3})\b)?")
 AAR = re.compile(r"\b(1\d{3})\b")
+
+
+def sikkert_aar(tekst: str) -> int | None:
+    """Det ene årstal i teksten, når hele teksten har en kendt form.  None ved flere årstal eller et ukendt ord (»1900 ell. senere«)."""
+    t = re.sub(r"[ \t\n\r\u00a0\u202f]+", " ", tekst)
+    aar = set(re.findall(_ET_AAR, t)) if SIKKERT.fullmatch(t) and not re.search(rf"(?<![A-Za-zæøå]){_FORBEHOLD_STORT}", t) else set()
+    return int(aar.pop()) if len(aar) == 1 else None
+
+
+def foedselsaar(egen: str) -> int | None:
+    """Fødselsåret efter tekstens første »f.« og før næste komma (»f. i Testby, 1704 Fændrik« har intet), uden parenteser.  En rettelse lige
+    efter kommaet (»f. 1900, rettere 1930«) gør det usikkert."""
+    m = re.search(r"(?<!\w)f\.([^†;,]*)(?:,([^†;,]*))?", egen)
+    if not m or (m[2] and re.match(r"\s*(?!(?:i|paa|på|ved|g|d|gift|viet|død|døbt|dbt|sst|smst|indskr|immatr|stud|student|konf|dimit)\b)[a-zæøå]", m[2]) and AAR.search(m[2])):
+        return None
+    if (aar := sikkert_aar(m[1])) is not None:
+        return aar
+    if n := _SENEST.fullmatch(re.sub(r"\s+", " ", m[1])):
+        return int(n[1])
+    n = _OMKRING.fullmatch(re.sub(r"\s+", " ", m[1]))
+    return int(n[1]) if n and int(n[1]) <= FOEDT_GRAENSE - 10 else None
 _LIGNER_POST = re.compile(r"^\s*(?:\d{1,3}\s*(?:[.,)—–-]|\{|$)|\{(?:spk?|k):)")
 _KRYDSHENVISNING = re.compile(r"\b[Ss]e (?:videre )?S\. ?\d")
 
@@ -183,11 +209,10 @@ def saml(linjer: list[str]) -> str:
     return ud
 
 
-#: »1905 (?)«, »1905 (formentlig)« og »1905 (1908)«: en parentes, der tager forbehold for det, der står før den.
-#: Den begynder med forbeholdet eller et årstal, eller den står lige efter et tal og har forbeholdet et sted.
-TVIVL_I_PARENTES = re.compile(rf"\( *(?:(?:Aar|År)(?:et)? *)?(?:{FORBEHOLD.pattern}|(?:1[0-9]{{3}}|20[0-9]{{2}})(?![0-9]))[^()]*\)"
-                              rf"|(?<=[0-9]) *\([^()]*(?:{FORBEHOLD.pattern})[^()]*\)", re.I)
-
+#: En parentes lige ved et tal tager forbehold for det (»1905 (?)«, »1905 (formentlig)«, »1905 (1908)«), medmindre den nævner et sted eller en
+#: anden persons død (»1840 (Tvilling)«, »1920 (Broder † 1921)«).
+_GOD_PARENTES = rf"(?! *{_FORBEHOLD_STORT}) *[A-ZÆØÅÄÖÜ](?:[^()?0-9]*|[^()?]*†[^()?]*)\)"
+TVIVL_I_PARENTES = re.compile(rf"(?<=[0-9]) *\((?!{_GOD_PARENTES})[^()]*\)|\((?!{_GOD_PARENTES})[^()]*\)(?= *[0-9])")
 
 def uden_parenteser(tekst: str) -> tuple[str, bool]:
     """Teksten med parentesers indhold som mellemrum (samme længde), og om en parentes mangler sin slutning.  Et forbehold for et tal
@@ -211,8 +236,7 @@ def livsstatus(tekst: str) -> dict:
     m = _ANDRE.search(tekst)
     egen, resten = (tekst[:m.start()], tekst[m.start():]) if m else (tekst, "")
     egen = uden_parenteser(egen)[0]
-    f = FOEDT.search(egen)
-    foedt = int(f.group(1)) if f else None
+    foedt = foedselsaar(egen)
     if DOED.search(egen) or re.search(r"\bdødfødt\b", egen):
         status = "doed_i_bogen"
     elif foedt is None:

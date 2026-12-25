@@ -122,7 +122,8 @@ BEGIN
       ["Gift 4 Maj 1860 i Prøveby (S. Mikkel 1901) m. ",1860],["Gift m. ",null],["f. 1850, g. m. ",null],["Gift 1850 el. 1851 m. ",null],["g. 1850 m. A. B. † 1870, og m. ",null],
       ["g. 1850 m. A. B., f. 1830, og m. ",null],["Udgift 1850 til ",null],["",null],[null,null],["Gift efter 1900 m. ",null],["g. ca. 1905 m. ",null],
       ["g. 1850? m. ",null],["Gift 1850-60 m. ",null],["Gift 1850 m. A. B., anden Gang m. ",null],["Gift 1850 med A. B. m. ",null],["Gift (f. 1850) m. ",null],["Gift 1850 (Kbh.) m. Kaptajn ",1850],["Gift 1900 m. A. B. (g. 2° 1945 m. ",null],["Gift 1850 (?) m. ",null],["Gift 1850 (formentlig) m. ",null],["Gift 1850 (1851) m. ",null],["Gift 1850 (el. 1851) m. ",null],["E. F.) Gift 1850 m. ",null],
-      ["Gift før 1850 m. ",null],["Gift o. 1850 m. ",null]]') LOOP
+      ["Gift før 1850 m. ",null],["Gift i den 1742 opførte Slotskirke m. ",null],["Gift paa Testgaard, som han arvede 1890, m. ",null],["Gift, 1890 Løjtnant, m. ",null],["Gift 1890 (borgerligt 1950) m. ",null],
+      ["Gift 1890‑91 m. ",null],["Gift 1900''erne m. ",null],["Gift 1890 m. 1950 ",null],["Gift 3. Maj 1890 paa Testgaard m. Frk. ",1890],["Gift o. 1850 m. ",null]]') LOOP
     PERFORM pg_temp.kl_tjek('vielsens aar: '||coalesce(v->>0,'NULL'),private.vielse_aar_klassisk(v->>0) IS NOT DISTINCT FROM (v->>1)::integer);
   END LOOP;
   FOR v IN SELECT value FROM jsonb_array_elements('[["† 4 Maj 1738",1738],["† efter 1790",null],["† 1790 el. 1791",null],["† 1790, begr. 1790",1790],["levede endnu 1700",null],["†",null],["† 1790/91",null]]') LOOP

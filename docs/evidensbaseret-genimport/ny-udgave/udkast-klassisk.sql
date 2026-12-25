@@ -346,21 +346,32 @@ BEGIN
                  WITH ORDINALITY x(m,n) ORDER BY n DESC LIMIT 1);
 END $$;
 
--- Det ene årstal i teksten, når det er sikkert. NULL ved flere årstal, et spænd (»1850-60«) eller et forbehold: »efter 1900« er kun en nedre grænse.
+-- Det ene årstal i teksten, når hele teksten har en kendt form (»4 Maj 1840 i Prøveby«). NULL ved flere årstal eller et ukendt ord ved årstallet
+-- (»1900 ell. senere«): året kan bevise, at nogen er død. Mønstrene er segment_flok.py's og prøves med samme eksempler.
 CREATE FUNCTION private.sikkert_aar(p_tekst text) RETURNS integer
-LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
-  SELECT CASE WHEN p_tekst !~* '[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtr|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé])'
-                   AND p_tekst !~ '[0-9]{4} *[-–—/] *[0-9]' AND count(DISTINCT m[1])=1 THEN min(m[1])::integer END
-    FROM regexp_matches(p_tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
-$$;
+LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
+DECLARE v text:=regexp_replace(translate(p_tekst,chr(160)||chr(8239),'  '),E'[ \t\n\r]+',' ','g');
+  c_stort constant text:='[A-ZÆØÅÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.''’-]*';
+  c_sted constant text:='(?:i|paa|på|ved)(?: (?:'||c_stort||'|i|paa|på|ved|og|af|v[.]|pr[.]|du|de|la|der|am|an))* '||c_stort;
+  c_md constant text:='(?:[Jj]an|[Ff]eb|[Mm]ar|[Aa]pr|[Mm]a[ji]|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ep|[Oo][kc]t|[Nn]ov|[Dd]ec)[a-z]*[.]?';
+  c_dato constant text:='(?:(?:d[.] ?)?[0-9]{1,2}(?:[.]|/[0-9]{1,2}[.]?)?(?: '||c_md||')?|'||c_md||')';
+  c_maerke constant text:='(?: ?(?:†|d[.]|død|begr[.]|begravet|bisat|døbt))? ?';
+  c_aar constant text:='(?:1[0-9]{3}|20[0-9]{2})';
+BEGIN
+  IF v IS NULL OR v ~ '(?<![A-Za-zæøå])(?:Ca|O|C|Omkr|Omkring|Omtr|Omtrent|Vistnok|Maaske|Måske|Formentlig|Muligvis|Senere|Senest|Tidligst|Efter|El|Eller|Før|Ikke|Rettere|Mellem)(?![A-Za-zæøå])' OR EXISTS (SELECT 1 FROM regexp_split_to_table(v,',') l
+       WHERE l !~ ('^'||c_maerke||'(?:sm?st[.] )?(?:'||c_sted||' )?(?:'||c_dato||' )?'||c_aar||'(?: '||c_sted||'| sm?st[.])? ?(?:[.] ?(?:(?:[[]|—|–)[^0-9?,]*)?)?$')
+         AND l !~ ('^'||c_maerke||'(?:'||c_sted||'|sm?st[.])? ?$')) THEN RETURN NULL; END IF;
+  RETURN (SELECT CASE WHEN count(DISTINCT m[1])=1 THEN min(m[1])::integer END FROM regexp_matches(v,'('||c_aar||')','g') m);
+END $$;
 
--- En parentes, der tager forbehold for det, der står før den (»1905 (?)«, »1905 (formentlig)«, »1905 (1908)«), bliver til et spørgsmålstegn.
+-- En parentes lige ved et tal tager forbehold for det (»1905 (?)«, »1905 (formentlig)«, »1905 (1908)«) og bliver til et spørgsmålstegn, medmindre den
+-- nævner et sted eller en anden persons død (»1840 (Tvilling)«, »1920 (Broder † 1921)«).
 CREATE FUNCTION private.tvivl_i_parentes(p_tekst text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
-DECLARE v text:=p_tekst; c constant text:='[(] *(?:(?:aar|år)(?:et)? *)?(?:[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtr|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé])|(?:1[0-9]{3}|20[0-9]{2})(?![0-9]))[^()]*[)]'
-    ||'|(?<=[0-9]) *[(][^()]*(?:[?]|(?<![a-zæøåé])(?:efter|eft|før|inden|ca|circa|c|o|omkr|omkring|omtr|omtrent|tidligst|senest|mellem|vistnok|maaske|måske|formentlig|sandsynligvis|antagelig|el|eller|endnu|siden)(?![a-zæøåé]))[^()]*[)]';
+DECLARE v text:=p_tekst; c_god constant text:='(?! *(?:Ca|O|C|Omkr|Omkring|Omtr|Omtrent|Vistnok|Maaske|Måske|Formentlig|Muligvis|Senere|Senest|Tidligst|Efter|El|Eller|Før|Ikke|Rettere|Mellem)(?![A-Za-zæøå])) *[A-ZÆØÅÄÖÜ](?:[^()?0-9]*|[^()?]*†[^()?]*)[)]';
+  c text:='(?<=[0-9]) *[(](?!'||c_god||')[^()]*[)]|[(](?!'||c_god||')[^()]*[)](?= *[0-9])';
 BEGIN
-  WHILE v ~* c LOOP v:=regexp_replace(v,c,' ? ','gi'); END LOOP;   -- også når forbeholdet står i en parentes i parentesen
+  WHILE v ~ c LOOP v:=regexp_replace(v,c,' ? ','g'); END LOOP;
   RETURN v;
 END $$;
 
@@ -377,16 +388,18 @@ END $$;
 -- dødstegn (også i en parentes), en parentes uden slutning, eller at en anden ægtefælle allerede er nævnt efter vielsesordet.
 CREATE FUNCTION private.vielse_aar_klassisk(p_foer text) RETURNS integer
 LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,private AS $$
-DECLARE v text:=translate(lower(p_foer),chr(160)||chr(8239),'  '); c_liv constant text:='†|(?<![a-zæøåé])(?:f|d|født|død)(?![a-zæøåé])';
+DECLARE v text:=translate(p_foer,chr(160)||chr(8239),'  '); v_dele text[]; c_liv constant text:='†|(?<![a-zæøåé])(?:f|d|født|død)(?![a-zæøåé])';
 BEGIN
   FOR i IN 1..5 LOOP
-    v:=regexp_replace(v,'[(][^()]*(?:'||c_liv||')[^()]*[)]',' † ','g');
+    v:=regexp_replace(v,'[(][^()]*(?:'||c_liv||')[^()]*[)]',' † ','gi');
     v:=regexp_replace(private.tvivl_i_parentes(v),'[(][^()]*[)]',' ','g');
   END LOOP;
   IF v ~ '[()]' THEN RETURN NULL; END IF;
-  v:=(regexp_match(v,'^.*(?:(?<![a-zæøåé])(?:gift|viet|kopuleret|g[.])|[0-9] *[°º]|[.] *gang(?![a-zæøåé]))(.*)$'))[1];
-  IF v IS NULL OR v ~ (';|(?<![a-zæøåé])og(?![a-zæøåé])|'||c_liv) OR (SELECT count(*) FROM regexp_matches(v,'(?<![a-zæøåé])(?:m[.]|med(?![a-zæøåé]))','g'))>1 THEN RETURN NULL; END IF;
-  RETURN private.sikkert_aar(v);
+  v:=(regexp_match(v,'^.*(?:(?<![a-zæøåé])(?:gift|viet|kopuleret|g[.])|[0-9] *[°º]|[.] *gang(?![a-zæøåé]))(.*)$','i'))[1];
+  IF v IS NULL OR v ~* (';|(?<![a-zæøåé])og(?![a-zæøåé])|'||c_liv) THEN RETURN NULL; END IF;
+  -- Året står mellem vielsesordet og »m.«; efter det kommer kun ægtefællens titel.
+  v_dele:=regexp_split_to_array(v,'(?<![a-zæøåé])(?:m[.]|med(?![a-zæøåé]))','i');
+  RETURN CASE WHEN cardinality(v_dele)=2 AND v_dele[2] !~ '[0-9]' THEN private.sikkert_aar(v_dele[1]) END;
 END $$;
 
 -- Senest hvilket år blev ægtefællen gift? Det tidligste af vielsens år og hovedpersonens bekræftede død. NULL for alle andre personaer.
@@ -421,15 +434,15 @@ $$;
 -- ud, teksten må kun have ét »f.«, og året skal være sikkert; ellers er svaret NULL.
 CREATE FUNCTION private.aegtefaelle_foedselsaar(p_tekst text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog,private AS $$
-DECLARE v text:=translate(p_tekst,chr(160)||chr(8239),'  '); v_stykke text; v_aar integer;
+DECLARE v text:=translate(p_tekst,chr(160)||chr(8239),'  '); v_dele text[]; v_aar integer;
 BEGIN
   FOR i IN 1..5 LOOP v:=regexp_replace(private.tvivl_i_parentes(v),'[(][^()]*[)]',' ','g'); END LOOP;   -- indefra: et forbehold bliver til »?«
   -- Resten af navnet må stå imellem (»til Prøvegaard«, »von Prøve«), men ikke en ny person.
-  v_stykke:=(regexp_match(v,'^(?:[[:space:]]+(?:til|paa|på|af|von|v[.]|de|van)[[:space:]](?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|[[:space:]]og[[:space:]]))'
-                            '[^,;†]*(?=,))?[[:space:],]*f[.]([^†;,]*)'))[1];
-  IF v_stykke IS NULL OR v ~ '[()]'
+  v_dele:=regexp_match(v,'^(?:[[:space:]]+(?:til|paa|på|af|von|v[.]|de|van)[[:space:]](?![^,;†]*(?:[Dd]atter|[Ss]øn|[Ss]øster|[Bb]ro[dr]|[Ee]nke|[Gg]ift|gteskab'
+                         '|[[:space:]](?:og|med|m[.])[[:space:]]))[^,;†]*(?=,))?[[:space:],]*f[.]([^†;,]*)([^†;]*)');
+  IF v_dele IS NULL OR v ~ '[()]' OR v_dele[2] ~ '[0-9]{4}'   -- et årstal mere kan være en rettelse (»f. 1900, rettere 1930«)
      OR (SELECT count(*) FROM regexp_matches(v,'(?<![A-Za-zÀ-ÖØ-öø-ÿ0-9])f[.]','g'))<>1 THEN RETURN NULL; END IF;
-  v_aar:=private.sikkert_aar(v_stykke);
+  v_aar:=private.sikkert_aar(v_dele[1]);
   RETURN CASE WHEN v_aar<2000 THEN v_aar::text END;
 END $$;
 REVOKE ALL ON FUNCTION private.kildens_vielsesform(bigint),private.aegteskab_markoerer_klassisk(text),private.aegtefaelle_foedselsaar(text),

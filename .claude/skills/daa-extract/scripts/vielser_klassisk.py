@@ -24,7 +24,7 @@ from collections import Counter
 from pathlib import Path
 
 from private_io import write_private_replace
-from segment_flok import AAR, DOED, FOEDT, FOEDT_GRAENSE, uden_parenteser
+from segment_flok import DOED, FOEDT_GRAENSE, foedselsaar, sikkert_aar, uden_parenteser
 
 #: Var personen voksen (mindst 14 år) senest dette år, er fødslen senest FOEDT_GRAENSE.
 VOKSEN_GRAENSE = FOEDT_GRAENSE + 14
@@ -65,13 +65,13 @@ def vielser(tekst: str) -> list[dict]:
             ud.append({"nr": nr, "betegnelse": None, "vielsesaar": None, "foedt": None, "doedsaar": None, "doed": False,
                        "uafsluttet_parentes": uafsluttet, "tekst": tekst[fra:til].strip()})
             continue
-        foer = AAR.search(maske, fra, med.start())
-        if not foer and nr == 1:                        # »1602 g. m. N N«: året står foran markøren
-            foer = re.search(r"(?<!f)[;,.]\s*(1\d{3})\s*$", maske[:start.start()])
+        vielsesaar = sikkert_aar(maske[fra:med.start()])
+        if vielsesaar is None and nr == 1 and not re.search("[0-9]{4}", maske[fra:med.start()]):                        # »1602 g. m. N N«: året står foran markøren
+            vielsesaar = _aar(re.search(r"(?<!f)[;,.]\s*(1\d{3})\s*$", maske[:start.start()]))
         navn_slut = _NAVN_SLUT.search(tekst, med.end(), til)
         egen = maske[med.end():til]
         ud.append({"nr": nr, "betegnelse": tekst[med.end():navn_slut.start() if navn_slut else til].strip(" ,.;—"),
-                   "vielsesaar": _aar(foer), "foedt": _aar(FOEDT.search(egen)), "doedsaar": _aar(DOED.search(egen)),
+                   "vielsesaar": vielsesaar, "foedt": foedselsaar(egen), "doedsaar": _aar(DOED.search(egen)),
                    "doed": bool(DOED.search(egen)), "uafsluttet_parentes": uafsluttet, "tekst": tekst[fra:til].strip(" ;—")})
     return ud
 
@@ -81,7 +81,7 @@ def hovedpersonens_aar(tekst: str) -> tuple[int | None, int | None]:
     maske, _ = uden_parenteser(tekst)
     m = _VIELSE.search(maske)
     egen = maske[:m.start()] if m else maske
-    return _aar(FOEDT.search(egen)), _aar(DOED.search(egen))
+    return foedselsaar(egen), _aar(DOED.search(egen))
 
 
 def forventet_antal(tekst: str) -> int:
