@@ -4,6 +4,11 @@
 
 Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, verify-enhed af samme navn.
 
+## 2026-12-25 — Et rettet navn eller årstal vises med det samme i webredaktionen (#860 R39-10)
+
+Rettede redaktøren en persons navn eller årstal, viste listen, overskriften og sletteboksen det gamle, til siden blev genindlæst. Nu hentes personens
+linje igen efter hvert gem, også efter en rettet læsefejl. Kan den ikke hentes, står der en besked øverst, til det lykkes.
+
 ## 2026-12-25 — Mangler en oplysning, siger siden kun, at den ikke er registreret
 
 Tomme felter skrev flere steder, at oplysningen »ikke er angivet i bogen«. Det ved siden ikke: oplysningen kan stå i bogen uden at være lagt ind.
