@@ -9,6 +9,12 @@
 - Noget rettes stadig i de gamle skærme, på telefon står der så »Rettes på computer«.
 - Det er kun for redaktører. Læserne og medlemmerne mærker intet, og der er ikke ændret i databasen. Appen får det senere (#781).
 
+## 2026-12-25 — Redaktionens næste etaper kan bygges i skyen (#552)
+
+Kun dokumentation. [Reglerne for cloudsessioner](cloud-sessioner.md) siger, hvad der kan køre i skyen, og hvad der kræver Mac'en.
+[Overdragelsen](superpowers/plans/2026-12-25-redaktion-sky-overdragelse.md) siger, hvilke dele af redaktionens etape 3-7 der kan begynde
+hvornår, med startbeskeder. GitHub tager nu kun ændringer på main gennem en PR.
+
 ## 2026-12-25 — Læserne ser redaktionens oplysninger (#552 etape 2c)
 
 - Har redaktionen en bedre kilde end bogen, vises oplysningen nu under bogens ord med mærket »Redaktionens oplysning«, på web og i appen.
@@ -18,6 +24,11 @@
   De kan læses i Redaktionen, nu også på den samlede side, og kildefelterne siger, hvad læserne ser.
 - Appens gemte kopi af slægten hentes på ny én gang, så stamtræet står ens på web og i appen.
 - Databasen er ikke ændret.
+
+## 2026-12-25 — En slettet person kan holdes ude af næste præsensliste (#883)
+
+To lokale værktøjer, ingen database. `presens_udelad.py` tager en person ud af en listes eksport og efterprøver den færdige fil for navn, datoer og steder. `presens_spor.py` viser, hvilke lokale filer der stadig
+bærer spor af en slettet person; det sletter intet selv. Arket spørger, når en ny person kan være en, der er slettet før.
 
 ## 2026-12-25 — »Forældre«-felterne i redaktionen siger til, når en hentning fejler (#860 R39-12)
 

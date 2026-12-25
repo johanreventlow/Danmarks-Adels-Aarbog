@@ -2,6 +2,31 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
+
+> Projektejeren spurgte, hvorfor siderne blev læst to gange, og sagde ja til at skifte, hvis metoden bestod en prøve.
+
+- **Afløser** kravet om to læsere for præsenslister og dødslister. Stamtavler er ikke omfattet: de er ikke prøvet, og deres tekstlag er dårligere belyst.
+- **Hvorfor:** i 1.217 linjer (Reventlow og Bardenfleth) førte den anden læsning ikke til én rettelse af bogstaver eller tal i Opus' læsning.
+- **Prøven** på de samme sider: `presens_tekstlag.py` udpeger 17 % af linjerne. Af kunstige fejl fanger den 7.160 af 7.161 ændrede cifre, 99,2 % af
+  ændrede bogstaver, 96,3 % af tabte ord, alle 166 tabte dødskors og alle 64 oversprungne linjer. Den fanger også begge de bogstavfejl, Sonnet lavede.
+- **Det ser den ikke:** skilletegn, kursiv og en linje, der mangler yderst i afsnittet. Parseren stopper, når kursiv og dødsdato ikke passer sammen.
+  Læser både Claude og tekstlaget forkert på samme måde, opdages det heller ikke.
+- **Første brug** (dødslisterne, 69 sider, 2.684 linjer): 200 linjer blev set efter på scanningen, og læsningen holdt i dem alle. 1.764 poster er 1.699
+  personer. Alle 15, der også står i Reventlows eller Bardenfleths præsenslister, har samme dødsdato begge steder.
+- **Sider, der mangler i PDF'erne:** 2006-08 trykt s. 470-471 (dødslisten, L til O) og 2009-11 trykt s. 402-403 (præsenslisten, Skeel til Sperling).
+- **Uændret:** det uafhængige syn på familiebåndene (trin 3 i `/daa-presens`).
+
+## BESLUTTET: alle præsenslister og dødslister i de seks årbøger 1997-99 til 2012-14 er frigivet til Claude (#630, 2026-12-25)
+
+- **Afløser** kravet nedenfor om at tilføje hver slægt for sig. Projektejeren godkendte først Bardenfleths 13 sider og derefter alle slægter på én gang.
+- **PDF-sider:** 1997-99 (36-498), 2000-02 (32-342), 2003-05 (40-406), 2006-08 (48-454), 2009-11 (44-457) og 2012-14 (51-481). Det er hele afsnittet
+  »Fortegnelse over slægternes nulevende medlemmer«, fra første slægt til siden før Vallø Stift. Grænserne er fundet med et script på overskrifterne.
+- **Dødslisterne** er godkendt samme dag: 1997-99 (502-515), 2000-02 (345-354), 2003-05 (409-422), 2006-08 (458-470), 2009-11 (461-469) og 2012-14
+  (485-493). De viser, hvem der er død siden sidste årbog. Der findes endnu ingen parser til dem.
+- **Ikke med:** Vallø Stift, foreningens medlemsliste, stamtavlerne i samme bøger og andre årbøger. De kræver en ny beslutning.
+- **Rammerne** er ellers dem i beslutningen nedenfor. Ingen import, og roadmappets rækkefølge er uændret.
+
 ## BESLUTTET: Claude må læse præsenslister for alle slægter, mens projektet er privat (#630, 2026-12-25)
 
 > Projektejeren udvikler indtil videre alene og til eget privat brug og vil ikke vente på en afklaring af #630 punkt 1.
