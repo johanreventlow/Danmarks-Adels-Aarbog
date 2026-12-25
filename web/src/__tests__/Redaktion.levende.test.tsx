@@ -81,7 +81,8 @@ beforeEach(() => {
   mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(null);
   mocks.fetchForaeldreSlot.mockResolvedValue(null);
   mocks.fetchBarnFamilie.mockResolvedValue(null);
-  mocks.fetchSletPreview.mockResolvedValue({ fakta: 0, paastande: 0, narrativer: 0, relationer: 0, familier: 0, kanFortrydes: true });
+  mocks.fetchSletPreview.mockResolvedValue({ antalRelationer: 0, antalFacts: 0, antalNarrativer: 0, antalBindinger: 0, antalMedlemskaber: 0,
+    relationer: [], kanFortrydes: true, aarsag: null, sletningBlokeret: false });
   mocks.loadModel.mockResolvedValue(null);
   mocks.submitChange.mockImplementation(async (c: { payload?: object }, o: { dryRun: boolean }) => {
     if (!o.dryRun) linje = { ...linje, ...c.payload };
