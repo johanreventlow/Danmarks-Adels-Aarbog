@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
-  loadModel: vi.fn(), currentSession: vi.fn(), signOut: vi.fn(), signIn: vi.fn(),
+  loadModel: vi.fn(), estateInfo: vi.fn(), currentSession: vi.fn(), signOut: vi.fn(), signIn: vi.fn(),
   authCb: null as null | ((event: string, userId: string | null) => void),
 }));
 
@@ -32,12 +32,12 @@ vi.mock('../router', () => ({
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
-  fetchEstates: async () => ({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] }), fetchVaabenGrundlag: async () => ({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} }), fetchAbout: async () => [],
-  fetchEstateInfo: async () => ({ narrativ: '', sted: '', media: [] }),
+  fetchEstates: async () => ({ estates: [{ id: '7', navn: 'Eksempelgård', slags: 'gods', ownerCount: 0 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] }), fetchVaabenGrundlag: async () => ({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} }), fetchAbout: async () => [],
+  fetchEstateInfo: mocks.estateInfo,
   fetchEstateOwners: async () => [],
   fetchPersonDetail: async () => ({ bio: '', offices: [] }),
 }));
-vi.mock('../data/media', () => ({ fetchPersonMedia: async () => [], fetchObjectMedia: async () => new Map() }));
+vi.mock('../data/media', () => ({ withUrl: (m: unknown[]) => m, fetchPersonMedia: async () => [], fetchObjectMedia: async () => new Map() }));
 vi.mock('../data/auth', () => ({
   LOGIN_UDFALD: 'LOGIN_UDFALD',
   currentSession: mocks.currentSession, signIn: mocks.signIn, loginFejlTekst: () => 'x', signOut: mocks.signOut,
@@ -76,6 +76,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=1');
   mocks.currentSession.mockResolvedValue({ email: 'red@example.dk', role: 'redaktion', userId: 'u1' });
   mocks.signOut.mockResolvedValue(undefined);
+  mocks.estateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
   mocks.authCb = null;
 });
 
@@ -89,6 +90,22 @@ test('logout rydder den indlæste model med levende personer, før den offentlig
   expect(screen.queryByText(/Levende Lars/)).toBeNull();
   await act(async () => { offentlig.resolve(model('Afdød Anna')); });
   expect(await screen.findByText(/Afdød Anna/)).toBeTruthy();
+});
+
+// Billedadresserne udløber, og en tidligere læsers kan ikke fornys: uden en ny hentning gik billeder længere nede i stykker (#622).
+test('logout på en besiddelse glemmer dens tekst og billeder og henter dem igen som gæst', async () => {
+  window.history.replaceState({}, '', '/besiddelse/7');
+  mocks.loadModel.mockResolvedValue(model('Afdød Anna'));
+  const somGaest = udsat<unknown>();
+  mocks.estateInfo.mockResolvedValueOnce({ narrativ: 'Kun for redaktøren.', sted: '', media: [] }).mockReturnValueOnce(somGaest.promise);
+  render(<Folgesvend />);
+  expect(await screen.findByText(/Kun for redaktøren/)).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Log ud' }));
+  await waitFor(() => expect(mocks.estateInfo).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText(/Kun for redaktøren/)).toBeNull();
+  await act(async () => { somGaest.resolve({ narrativ: 'For alle.', sted: '', media: [] }); });
+  expect(await screen.findByText(/For alle/)).toBeTruthy();
+  expect(mocks.estateInfo).toHaveBeenCalledTimes(2);
 });
 
 test('et sent svar fra den tidligere (redaktør-)hentning overskriver ikke den nyeste model', async () => {

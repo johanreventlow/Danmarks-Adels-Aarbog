@@ -33,7 +33,8 @@ import persona_kort as pk
 from private_io import write_private_replace
 
 #: Udgaver, hvis bogtekst må sendes til en model: DAA 1939's personer lever ikke (decisions 2026-11-05, »tekst fra
-#: DAA 1939 må sendes til en model«). 2018-20 og præsenslisterne rummer levende og må aldrig stå her.
+#: DAA 1939 må sendes til en model«). 2018-20 og præsenslisterne rummer levende og må aldrig stå her: denne vej viser
+#: også databasens værdier. Læsning af trykte præsenslister (decisions 2026-12-24) går gennem `ocr_forbered.py`.
 #: Værdien er sha256 af den PDF, hele 1939-kæden er bygget på (»Dansk Adels Aarbog - Reventlow 1939.pdf«, 680 sider;
 #: samme hash i alle 1939-rapporternes `pdf_sha256`).
 MODEL_TILLADTE_UDGAVER = {"daa:1939": "5711975512a2b14a2ce49eee404cc9796c9020343ca67d64b99606035deba0b7"}

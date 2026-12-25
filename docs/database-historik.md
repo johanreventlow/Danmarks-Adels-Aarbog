@@ -4,7 +4,7 @@
 > [`database-current-state.md`](database-current-state.md). Her står hver udrulning med tal, SHA-256, kontroller og tilbagerulning.
 >
 > - **Paragrafnumrene er uændrede.** Henviser et ældre dokument til `database-current-state.md` §76, er det §76 her.
-> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§113 står med den nyeste øverst; §1-§49 og §50 står,
+> - **Ny ændring:** næste ledige nummer, sat ind lige over det højeste nummer. §51-§114 står med den nyeste øverst; §1-§49 og §50 står,
 >   hvor de blev skrevet.
 > - **Teksten under stregen er den gamle side, ordret** (delt 2026-12-24, #860 R39-37). Dens §1-§6 beskriver sommeren og efteråret 2026.
 >   Følg dem ikke: §2 anbefaler en loader, der er lukket, og §4 kalder ting udskudt, som siden er bygget.
@@ -541,6 +541,22 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 - **Advisors (security, CLI):** 48 → 60; de 12 nye er `rls_enabled_no_policy` på de nye `private`-tabeller (med vilje).
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
+
+## 114. Tilføj, ret og fjern embeder i Redaktionen (#552 etape 2b): blokken `redaktion-etape2` — LIVE i prod (2026-12-24)
+
+PR #877. Kun funktioner; ingen data, tabeller eller politikker er ændret. Den hidtidige hjemmeside virker uændret; de nye funktioner bruges
+først, når PR'en er merget.
+
+- **Nye:** `public.red_tilfoej_embede` og `public.red_ret_embede`. `SECURITY DEFINER`; EXECUTE kun til `authenticated`, og de kræver redaktørrollen.
+- **Erstattet:** `public.red_edit_oplysning` (nyt 11. argument `p_erstat_egen`, standard `false`), `private.relationers_oprindelse`,
+  `private.historik_handling_regel` og `private.historik_linjer_for`. Klienterne kan ikke kalde de tre private.
+- **Udrulning:** fra commit `36eb718e` oven på `6207b77d`: før-kontrol, blok (2,1 s), optælling og seks verify-enheder i én transaktion; hele turen
+  4,4 s. De fire erstattede funktioner er gemt i `~/.private/redaktion-etape2/funktioner-foer-20261224145608.sql` (sha256 `921ed1b7…`). Scriptet
+  tager ingen backup af hele databasen, da blokken ikke ændrer data.
+- **Tal, ens før og efter:** 6776 ændringssæt, 32641 hændelser, 506 embeder fra bogen og 0 fra redaktionen, 794 ejerforhold fra bogen og 4 fra redaktionen.
+- **Kontrol efter:** alle seks verify-enheder er grønne ved `--efter`. Historikkens langsomste median er 575 ms (grænsen er 1000 ms). Supabases
+  sikkerhedsråd nævner de to nye funktioner én gang hver, `authenticated_security_definer_function_executable`, som ventet.
+- **Tilbagerulning:** `docs/runbooks/2026-12-23-redaktion-etape2-ddl.md`, afsnit 6. Egne embeder skal fjernes først.
 
 ## 113. Hele slægten i to kald (#622 trin 4, del C): blokken `slaegt-samlet-622` — LIVE i prod (2026-12-24)
 

@@ -501,7 +501,9 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     `barn`/`foraelder`, som ikke er records importen selv har indsat; ellers `KAEDE_GODKENDELSE_INPUT_NAVNEPAR_UKENDT`.
   - **Gatens version:** `GATE_VERSION` i `packages/identity-candidates/src/klynge.ts` er `import-gate-2` og begynder med `import-gate-`
     (serveren sorterer gatekørsler fra på præfikset; DDL på en anden gren). Kontrakttest i `klynge.test.ts` og i `test_rygrad_kaede.py`.
-  - **Før Task 21 (MINDRE 7):** `kort: navnepar` giver `MANIFEST_ELEMENT_KORT`, et hårdt `stoppet`, og der er ingen kortart, redaktøren kan lukke det
+  - **Lukket 23/12 (MINDRE 7; målt til 2 børn i 1 familie):** kæden stiller nu et kort pr. navnepar, før hovedgodkendelsen fryses (`venter_paa_navnepar`, exit 13), med bogens tekst til begge poster i
+    `navnepar-kort.json`. Svaret `uden_foraelder_i_importen` ligger i L1b-pakken med nøglen `{record_key: "<barn>:<forælder>", praedikat: "navnepar", klasse: "disposition"}` og er bundet til teksterne. Barnet oprettes uden
+    forælderled, og leddet står i rapportens `opgaver`. Før rettelsen: `kort: navnepar` giver `MANIFEST_ELEMENT_KORT`, et hårdt `stoppet`, og der er ingen kortart, redaktøren kan lukke det
     med (B37o/B37r). **Antallet af bundne børn, der kun har et navnepar, skal måles (B37o) før kørslen**; er det over 0, sidder Reventlow-kørslen
     fast i `s8-familie`, til de børn får en klausul eller udelades af et nyt valg. Ingen kode ændret.
 - **Slutreview, K1 og K2 (21/12).** K1: relationspersona-manifestets `expected_counts` er profilens to basistællinger + `canonical_delta: 0` +
@@ -572,8 +574,16 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 - **Før Task 21 (tilstand 23/12).** Koden er klar; det, der mangler, er data og svar. Målekørslen (§9) giver tallene.
   1. **Dækningshullerne skal høstes på en engangskopi først.** Hovedgodkendelsen kan ikke ændres bagefter (`IMPORT_GODKENDELSE_DRIFT`), og et hul, der først ses ved `daekning`, koster fortryd,
      genåbning og kørsel 2. Kæden viser nu de huller, kun hovedgodkendelsen kan lukke, før den fryses; parkerede vielser og `udeladt` ses stadig først senere.
-  2. **Seks hårde stop, som intet kort lukker, skal være 0** (eller posten skal have en disposition): `navnepar` (børn, der kun har et navnepar), `flere_klausuler`, `prod_person`, `co_principal` og
-     `klyngebarn` (alle `MANIFEST_ELEMENT_KORT`) og `MANIFEST_OPRETTELSESPOST_MANGLER` (en sikker klynge med nul eller flere stamtavleplacerede medlemmer).
+  2. **De hårde stop, som intet kort lukker, skal være 0** (eller posten skal have en disposition; målt 0, 23/12): `co_principal` (`MANIFEST_ELEMENT_KORT`) og
+     `MANIFEST_OPRETTELSESPOST_MANGLER` (en sikker klynge med nul eller flere stamtavleplacerede medlemmer). **Rettet 23/12 (klik-arkets review):** svaret »samme person« på en
+     hovedpost stopper ikke længere S8. Importen skriver intet på en person, der findes i forvejen, så familien hos en sådan hovedperson udelades, og et sådant barn (eller et
+     klyngemedlem, der ikke er oprettelsesposten) udelades af familien; søskende og andre familier skrives. Leddene står i rapportens `opgaver`, også før godkendelsen fryses:
+     `{art: foraelder_mangler, barn, foraelder, findes}` og `{art: aegteskab_mangler, post, antal}`. Serveren kræver ikke leddene: `red_import_skrevet` ser kun på dækningen
+     (hovedposter og ægteskaber), godkendelsen, batches og køen. `flere_klausuler` findes nu før frysningen (`KAEDE_FAMILIE_UENS_KLAUSULER`). En post, hovedpost eller
+     ægtefælle, bundet til en person, der er **skjult for læserne**, standser før frysningen i begge led (`KAEDE_MAALPERSON_SKJULT`; `maalperson_kontrol.sql` giver `skjulte`
+     efter `public.person_offentlig`, som serveren kræver af enhver målperson). Skjules personen, efter at godkendelsen er låst, stopper identitetsreglen
+     (`IMPORT_REGEL_ORIGIN_INVALID`), og kæden går videre, når personen er synlig igen. Bevist gennem driver, R og server i forløbet `svar` (`tests/sql/test-import-tillaeg.py`).
+     Projektejerens klik-ark (`kort_ark.py`) spærrer valget og nævner på kortet de forbindelser, importen udelader.
   3. **Prod:** projektejerens særskilte ja, før vagterne slås til. Task 21 på en kopi kræver det ikke.
   4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og alle 14 profiler registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
      Kopi 3's import har kun de 12 fra L1a og kan derfor ikke genbruges.
@@ -581,8 +591,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   6. **Dispositioner, der skal ligge klar (målt på kopi 3, 22/12):** ti personposter har én ægteskabsmarkør og intet relationsforslag, alle »Gift med NN«: VI-4, VI-6,
      VI-7, VI-8, VI-15, VI-24, VI-25, VI-27, VIII-8 og VIII-13. De skal hver have en klausuldisposition; redaktøren vælger mellem `overset_godkendt-1` og `ikke_aegteskab-1`. De tre
      slægtstekster skal have hovedpostdispositionen `ikke_oprettet` (Walstorps har også en markør uden forslag). **VII-3** har to forslag på én markør (to alternative
-     ægtefæller): sig »nej« til mindst det ene, ellers skrives begge som ægteskaber, og mål på kopien (§9), om de to forslag har samme citat (så parkeres begge, og det ene skal
-     disponeres i hovedgodkendelsen). Kæden viser de ti poster og slægtsteksterne før hovedgodkendelsen, men ikke VII-3.
+     ægtefæller). Målt 23/12: de står som to vielser, og et ja til begge giver to ægteskaber. Sig »nej« (`opret_ikke`) til mindst det ene. Kæden viser de ti poster og slægtsteksterne før
+     hovedgodkendelsen og VII-3 i tillægget (`deler_klausul_med` på kortet, `delte_klausuler` i rapporten); VI-30 deler også klausul, men dér er begge ægteskaber rigtige.
 - **Reviewfund i importkæden (22/12; numrene er dommens, ikke dem fra Codex' #786-runde).** Ingen DDL; serverdelen er i prod (§108).
   - **1:** R's S5-gren nøgler `person_id_map` på payloadens `record_key` (S5 rullede tilbage på første person). Alle tolv fixturer køres nu gennem `execute_reimport`.
   - **2:** `par` må kun bære `foraeldre_par` (`KAEDE_GODKENDELSE_INPUT_UGYLDIG` i driveren, `MANIFEST_GRUNDLAG_UGYLDIG` i byggeren).
@@ -599,8 +609,9 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **9:** gate-eksporten får `-v led=` (A: `primary`, B: `spouse` uden `primary`). Tom mængde giver `{led, tom: true}` uden serverkald, og trinnet meldes
     `trin_tomt`. Ægtefæller står aldrig i hovedgodkendelsen; de hører til led B og tillægget, også i kørsel 2.
   - **10:** `main --rygrad` læser tilstanden før L1a og svarer `allerede_skrevet` på en skrevet import.
-  - **11:** et barn, hvis person ikke er oprettet af barnets egen post (klyngemedlem), giver familiekortet **`klyngebarn`** (`MANIFEST_ELEMENT_KORT`, hårdt
-    stop) i stedet for en payload, serveren afviser. At lade barnet komme med er en kendt rest (server-DDL). Er med i målingen af de hårde stop.
+  - **11:** et barn, hvis person ikke er oprettet af barnets egen post (klyngemedlem), gav familiekortet **`klyngebarn`** (`MANIFEST_ELEMENT_KORT`, hårdt
+    stop) i stedet for en payload, serveren afviser. Siden 23/12 udelades barnet og står i `opgaver`, medmindre personens oprettelsespost selv har forælderen. At lade barnet
+    komme med er en kendt rest (server-DDL).
   - **12:** kønsudvælgeren læser titler fra alle personaer på personen og prøver skrivelisten på alle versioner af `interpretation_key`.
   - **Ny fejl 1:** `--relationspersona-manifest` kræves først, når kæden når trinnet (udtrækket kan først laves efter S5).
 - **Tillægstrinnet (22/12).** Dækker også dommens fund 8 og klausulteksten på ægtefællens dødskort (fund 13).
@@ -649,7 +660,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **10:** serverens genafspilning af S5 giver et tomt `person_id_map`. Intet i kæden læser det (kun 1939-værktøjet `build_name_completion_manifest_1939_v50.py`,
     som ikke bruger S5); testen genkører efter S5 og når samme slutresultat.
   - **Målt på en lokal kopi 22/12:** 0 af importens 41 vielser er mellem de tre slægter, og 0 af 101 automatiske klynger har flere medlemmer. Samme par med egen post på
-    begge sider og `klyngebarn` rammer derfor ikke denne import, men skal løses, før en slægt med indbyrdes gifte slægtninge importeres.
+    begge sider og klyngemedlemmer som børn rammer derfor ikke denne import, men skal løses, før en slægt med indbyrdes gifte slægtninge importeres.
 - **Dækningshuller før hovedgodkendelsen (22/12).** `udvaelg_godkendelse.sql` leverer `huller`: det i dækningsgaten, som kun hovedgodkendelsens dispositioner kan lukke
   (samme poster og samme `private.aegteskab_markoerer` som `import_daekning`). Er noget åbent, stopper kæden, før godkendelsen fryses (også ved prøvekørsel), med
   `venter_paa_daekning` ved trinnet `godkendelse`: `record_key`, art, antal og de svar, der lukker hullet. Klausulteksten står kun i
@@ -694,8 +705,60 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     `KAEDE_GODKENDELSE_AENDRET`; er den ikke skrevet, slettes de frosne filer, og den bygges igen.
   - Tages en post med `prod_person` ud af en klynge, oprettes klyngens øvrige medlemmer stadig. Er de samme person som den i databasen, skal de også have `kort_samme`.
   - **Test:** forløbet `svar` i `test-import-tillaeg.py`: ingen dublet og ingen ægtefælle, og begge udgange af kortet fører til en skrevet import.
+- **Serverens krav til et svar, ét for ét (23/12).** Tre gange kunne et svar stoppe importen, efter en godkendelse var låst. Derfor er alle afvisninger i de skrivere, der læser svarene, gennemgået.
+  Reglen er: kravet kontrolleres, før manifestet fryses, eller valget kan ikke træffes i klik-arket.
+  - **Grundvagten:** driveren kører serverens rigtige skriver i en prøve, før et manifest fryses (`test_manifest_fryses_foerst_efter_en_proeve`). Alle koder fra `import_godkendelse` og
+    `import_godkendelse_tillaeg` ses derfor altid før låsen, også en skjult målperson. Et hul kan kun ligge i det, de senere skrivere kræver: tabellen.
+  - **Lås:** H = hovedgodkendelsen, T = tillægget. Tests uden filnavn står i `test_rygrad_kaede.py`; »ark« = `test_kort_ark.py`, »gm« = `test_godkendelse_manifest.py`, »sm« = `test_spouse_manifest.py`,
+    »DB« = `tests/sql/test-import-tillaeg.py`, »udvælg« = `tests/sql/test-import-udvaelg.py`.
 
-## 9. Målekørslen på en kopi (køreplan, ikke kørt)
+  | Serverkode | Lås | Fanges før låsen af | Test |
+  |---|---|---|---|
+  | `IMPORT_REGEL_ORIGIN_INVALID`: målpersonen er skjult | H, T | `KAEDE_MAALPERSON_SKJULT`; valget er spærret i arket i begge led **(nyt for H)** | `test_samme_person_som_en_skjult_person_stopper_foer_*`; DB `findes_i_forvejen`, `aegtefaellen_findes_i_forvejen` |
+  | `IMPORT_REGEL_ORIGIN_INVALID`: klyngens oprettelsespost er ikke oprettet; `IDENTITY_RULE_OPRETTELSESPOST*` | H, T | `MANIFEST_OPRETTELSESPOST_MANGLER`; ark `klynge_alene`, `klynge_uden_post`, `post_optaget` | `test_oprettelsespost_er_klyngens_medlem_med_stamtavleplacering`; ark |
+  | `IMPORT_REGEL_MAALPERSON_IKKE_AFDOED` | H, T | `KAEDE_MAALPERSON_IKKE_AFDOED` | `test_kort_samme_til_en_person_der_ikke_er_afdoed_stopper_foer_godkendelsen` |
+  | `IMPORT_REGEL_DOEDSGRUNDLAG`, `*_DOEDSGRUNDLAG`, `*_KORT_MANGLER`, `*_KORT_FORAELDET` (S5, S6) | H, T | `venter_paa_doedsgrundlag`; kortets sha binder grundlag og bogens tekst; grundlaget læses igen før skrivning | `test_nej_paa_hovedpostens_doedskort_afgoeres_foer_godkendelsen_fryses`; DB »forældet dødskort« |
+  | `IMPORT_VIELSE_IKKE_FAMILIE` | T | tillægget skriver selv `familie` på alle hendes vielser; `MANIFEST_TILLAEG_VIELSE_MANGLER` | `test_familie_paa_en_aegtefaelle_der_ikke_oprettes_stopper_tillaegget` |
+  | `IDENTITY_RULE_DISPOSITION`, `_IDENTITET_*`, `PERSON_FROM_PERSONA_IDENTITET_DRIFT`, `SPOUSE_CREATE_IDENTITET_DRIFT` | H, T | rækken bygges af den låste godkendelse; et ændret svar stopper med `KAEDE_IDENTITET_AENDRET` eller `KAEDE_TILLAEG_AENDRET` | `test_codex1_*`, `test_frosset_tillaeg_foelger_databasen_*` |
+  | `PERSON_FROM_PERSONA_PERSON_FINDES` | H | `KAEDE_POST_HAR_PERSON` **(nyt)** | `test_post_der_har_en_person_i_forvejen_stopper_foer_godkendelsen_fryses`; udvælg |
+  | `PERSON_FROM_PERSONA_PLACERING` | H | udvælgeren stiller kun slægtskort efter S5's eget krav **(skærpet)**; en post, S5 ikke kan oprette, giver `venter_paa_daekning` | `test_en_hovedpost_s5_ikke_kan_oprette_vises_foer_godkendelsen_fryses`; udvælg |
+  | `PERSON_FROM_PERSONA_SLAEGTSKORT_MANGLER`, `_SLAEGT_*`; `MEMBERSHIP_CREATE_SLAEGT*` | H | slægtskortet er en del af hovedgodkendelsen; kun importens egne slægter kan vælges | `test_aabent_doedsgrundlag_og_slaegtkort_fra_godkendelsen_venter` |
+  | `SPOUSE_CREATE_HOVEDPERSON_*`, `SPOUSE_CREATE_NAME_TITLE` | T | »opret ny« er spærret (`kan_ikke`) | sm; ark `test_aegtefaelle_med_titel_*` |
+  | `SPOUSE_CREATE_NAVN_MANGLER` | T | »opret ny« er spærret uden navn **(nyt)** | ark `test_aegtefaelle_uden_navn_kan_ikke_oprettes` |
+  | `FAMILY_CREATE_BARN_KONFLIKT`, `_AFVIGER`: barn og forælder er blevet én person | H, T | `KAEDE_FAMILIE_SAMME_PERSON`; ark `barn_er_foraelder`, `barn_som_aegtefaelle` **(nyt)** | `test_familiens_umulige_svar`, `test_aegtefaelle_som_er_hovedpersonens_barn_*`; ark |
+  | `FAMILY_CREATE_BARN_KONFLIKT`: barnet i to familier | H | `KAEDE_FAMILIE_TO_FORAELDRE`; ark `barn_to_gange` **(nyt)** | `test_barn_med_to_foraeldre_stopper_foer_godkendelsen_fryses`; ark |
+  | `FAMILY_CREATE_BARN_KLAUSUL`, `_PAR_MANGLER`, `INTERPRETATION_ACCEPT_FAMILIE*` (tekstdel) | H | `KAEDE_FAMILIE_UENS_KLAUSULER`; navneparrene besvares før låsen | `test_uens_boerneklausuler_*`, `test_navnepar_stilles_som_kort_foer_hovedgodkendelsen_fryses` |
+  | `FAMILY_CREATE_KLAUSUL_UKENDT`, `_FLERTYDIG`, `_TEKST`, `_FREMMED`: databasen har ingen, flere eller en anden klausul, hvor børnene står | H | `KAEDE_FAMILIE_KLAUSUL` med forældreposten og grunden **(nyt)**: `boerneklausul_kontrol.sql` slår op som S8, for hver familie, S8 skriver | `test_en_boerneklausul_s8_ikke_kan_bruge_*`; udvælg |
+  | `IMPORT_PERSON_FREMMED` (S7, S8: posten er bundet til en person, der findes i forvejen) | H, T | leddet udelades og vises som opgave før låsen | DB `findes_i_forvejen`, `aegtefaellen_findes_i_forvejen` |
+  | `FAMILY_MARRIAGE_PROMOTION_UGYLDIG`, `_IKKE_AEGTEFAELLE`, `_AFVIGER`: samme par to gange, eller gift med sig selv | T | kortet »samme par« (`_dobbeltpar_kort`); ark `samme_par`, `gift_med_sig_selv` | gm `test_samme_par_*`; ark; DB `fuld` |
+  | `FAMILY_CREATE_VIELSE_UDEN_FAMILIE`, `FAMILY_MARRIAGE_VIELSE_UDEN_FAMILIE` | H, T | udvælgeren tager kun vielser med rækken `familie` | DB `fuld`, `svar` |
+  | `FACT_CREATE_IKKE_OPRETTELSESPERSONA`, `KOEN_RULE_IKKE_OPRETTELSESPERSONA`, `MEMBERSHIP_CREATE_IKKE_OPRETTELSESPERSONA` | H | udvælgerne tager kun de poster, importen opretter en person af | udvælg; DB `fuld` |
+  | `IMPORT_SKREVET_DAEKNING_MANGLER` | H, T | `venter_paa_daekning` (hullerne vises før låsen) | `test_daekningshuller_*`; DB `huller` |
+
+  - **De øvrige koder udløses ikke af et svar.** Listen er regnet af `schema.sql`: alle afvisninger i de 15 funktioner (skrivere og hjælpere) minus tabellen.
+    - Form, opsætning og ændret database: alt på `_IMPORT_KRAEVET`, `_ISOLATION`, `_PAYLOAD_UGYLDIG`, `_PROFIL_UGYLDIG`, `_UKENDT`, `_FREMMED`, `_DRIFT` og `_GODKENDELSE_MANGLER`, samt
+      `REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED`, `EVIDENCE_ACTOR_REQUIRED`, `KOEN_RULE_FOREIGN_CHANGE_SET`, `IMPORT_STATUS_UGYLDIG`, `IMPORT_SKREVET_BATCH_AABEN`. Trinnets egen prøve afviser dem.
+    - Udvælgeren eller byggeren laver elementet efter samme krav, så rækken aldrig sendes: `PERSON_FROM_PERSONA_OPRETTELSESGATE`, `_RECORD_MANGLER`; `SPOUSE_CREATE_OPRETTELSESGATE`, `_IKKE_AEGTEFAELLE`;
+      `SPOUSE_NAME_IKKE_AEGTEFAELLE`, `_TITLE`, `_KLAUSUL_FORAELDET`, `_DISPOSITION` (en vielse disponeret `nn` eller `uden_navn` springes over), `_ANDEN_AFGOERELSE`;
+      `FAMILY_CREATE_PERSONA_UBUNDET`, `_ORDINAL`, `_AEGTEFAELLE_MANGLER`, `_IKKE_AEGTEFAELLE`, `_BARN_FAMILIE`, `_BARN_PERSONA`, `_BINDING_UGYLDIG`;
+      `FAMILY_MARRIAGE_PERSONA_UBUNDET`, `_FAMILIE_MANGLER`, `_FAMILIE_HOVEDPERSON`, `_IKKE_ACCEPTERET`, `_ANDEN_FAMILIE`, `_ORDINAL`;
+      `INTERPRETATION_ACCEPT_PAKKE`, `_PRAEDIKAT`, `_VAERDI`, `_OPRINDELSE`, `_VIELSESNUMMER_MANGLER`, `_REDAKTOER_AFGOERELSE`, `_ANDEN_AFGOERELSE`;
+      `MEMBERSHIP_CREATE_IDENTITET_MANGLER`, `_PLACERING`, `_KONFLIKT`; `FACT_CREATE_RECORD_MANGLER`, `_IKKE_ACCEPTERET`, `_REGEL`, `_IDENTITET_MANGLER`, `_VAERDI_FORM`, `_VAERDI`, `_DATO_RAW`, `_HAR_STED`,
+      `_DATO_UGYLDIG`, `_SIDE`, `_PROMOTION`, `_CACHE_INVALID`; `IMPORT_UDSKUDT_UGYLDIG`, `UDSKUDT_FORTOLKNING_IKKE_GAELDENDE`, `UDSKUDT_FORTOLKNING_FORKERT_FAMILIE`, `IMPORT_SKREVET_UDSKUDT_IKKE_FORBEREDT`.
+    - Køn: `KOEN_RULE_IDENTITET_MANGLER`, `_KILDE_ART_IKKE_VERIFICERBAR`, `_KILDE_FREMMED_PERSONA`, `_KILDE_PRAEDIKAT`, `_KILDE_STATUS`, `_KILDE_VAERDI_FORM`, `_KILDE_UDEN_KOEN`, `_KILDE_UENIG`, `_SKRIV_INVALID`. Kortets
+      eneste svar er at lade kønnet stå tomt, og det sender ingen række; det kan gives efter låsen.
+    - Bogens data, ikke svaret, og ikke kontrolleret før låsen: en post med to navne, to fødsler eller to dødsfald (`FACT_CREATE_FAKTUM_FINDES`), en post uden brødtekst
+      (`PERSON_FROM_PERSONA_NARRATIV_UGYLDIG`) og en fremmed stamtavleplads på personaen (`PERSON_FROM_PERSONA_PLACERING_KONFLIKT`). Målekørslen gik igennem uden dem.
+  - **Det, kun serveren kan sige:** ændres databasen efter låsen (en person skjules, sættes til levende eller får en person fra anden side), stopper trinnet hos serveren. Skjules en person, går kæden videre, når
+    hun er synlig igen (DB `findes_i_forvejen`).
+  - **To kendte rester, som ikke kan opstå med de nuværende skrivere:** (1) gate A og dødsgrundlagene læser hver sin population; de er ens, fordi en identitet aldrig skrives som `proposed` (målt på kopien: 101 og 101).
+    (2) En ægtefælle-persona i to vielser, hvor den ene er disponeret i hovedgodkendelsen, ville mangle i tillægget; `relation_persona` laver én persona pr. vielse.
+  - **Arkets bekræftelse** af, at to poster er samme person i databasen, håndhæves kun ved indlæsning af klik-arket. Kæden kender den ikke, for serveren tager imod begge bindinger (DB `to_poster_til_samme_person`, til
+    skrevet import); forælder og barn stopper begge steder.
+
+## 9. Målekørslen på en kopi (køreplan)
+
+**Kørt 23/12.** Resultatet står i `maalekoersel.md`. Tallene nedenfor er rettet efter kørslen; planen kan bruges igen til generalprøven.
 
 Formålet er **kun tal**: hvor mange kort projektejeren får, og hvad der ville standse den rigtige kørsel. Intet svar herfra genbruges. Controlleren kører den fra repo-roden; mapper og logge er 0700/0600
 uden for repoet (`KAEDE_MAPPE_I_GIT` stopper en kædemappe i et repo, der ikke ignorerer den; fejlteksterne står i kædemappens `sidste-fejl.txt`), og bogens tekst må hverken i chat, commits eller issues. **Rør ikke prod**, `ie_l1a_*` eller andres baser.
@@ -711,15 +774,16 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
 3. **L1a** som kopi 3 (samme plan, trin 2-2b, og `7b-l1a/kopibevis.md`): fase 1, S0-S2, fase 2, S2b, S3 fra cachen, S4. Nye modelkald er et tegn på, at input er ændret: stop og find årsagen.
    Resultatet skal være kopi 3's tal: 101 personaer, 104 poster, 93 placeringer. Krydstjekkets åbne afvigelser besvares i dets egen afgørelsesfil.
 4. **Første L1b-prøve, uden svar.** Skriv en L1b-pakke uden afgørelser, byg inputfilen med `byg_godkendelse_input.py`, og kør kæden med `--dry-run --rygrad`. Den skal stoppe ved `klynge-a` med
-   identitetskortene. **Tæl:** identitetskort (ventet ca. 14, `gate-maaling.md`).
+   identitetskortene. **Tæl:** identitetskort (målt 18: 14 med en prod-kandidat, som i `gate-maaling.md`, og 4 uden navn eller fra en usikker klynge).
    Hvert trin i svaret viser `udeladt` (udvælgerens antal) og `sprunget_over` (`{klasse: {grund: antal}}`: det, byggeren ikke sender). Notér begge for alle trin på kopien; et uventet
    stort tal er en fejl i input eller regler, og det skal ses, før den rigtige kørsel fryser noget.
 5. **De næste kort uden at svare.** Kæden viser én kortart ad gangen. Kør derfor også `udvaelg_godkendelse.sql` direkte (kun læsning, til en 0600-fil) og tæl kun: poster i `doedsgrundlag` med
-   `regel_opfyldt = false` (dødskort for hovedposter, ventet ca. 29), kort for slægter, og `huller`: poster uden person (ventet 3, slægtsteksterne) og frie markører (ventet 10, »Gift med NN«,
-   plus Walstorps ene). **Her er hovedgodkendelsens kort talt. Vis projektejeren tallene, og stop.**
+   `regel_opfyldt = false` (dødskort for hovedposter, målt 26), kort for slægter (målt 8), og `huller`: poster uden person (målt 3, slægtsteksterne) og frie markører (målt 11: de ti »Gift med NN«
+   og Walstorps ene). Navneparrene står i inputfilens `navnepar` (målt 2); kæden stiller dem som kort (`venter_paa_navnepar`), når dækningskortene er besvaret. **Her er hovedgodkendelsens kort talt. Vis projektejeren tallene, og stop.**
 6. **Resten kræver svar og skriver i basen.** Fortsæt på den samme kopi i den samme kædemappe: L1a's `--apply` har bundet dem til hinanden, så kædemappen kan ikke flyttes til en anden base
    (`KAEDE_FROSSEN_AFVIGER`). Tag først en urørt kopi til opslag (`createdb -T l1bm_<dato> l1bm_<dato>_foer`). Skal punktet køres om, er det en ny restore, en ny kædemappe og L1a igen. Giv foreløbige svar, mærket »måling« i begrundelsen: »afdoed« på dødskort,
-   `ny_person` på identitet, `ikke_oprettet` på slægtsteksterne og `overset_godkendt-1` på »Gift med NN«. Autorisér trin for trin med `--apply`. Ved `relationspersona`: `relation_persona_input.sql`,
+   `ny_person` på identitet, `ikke_oprettet` på slægtsteksterne, `overset_godkendt-1` på »Gift med NN« og `uden_foraelder_i_importen` på navneparrene. Kør `--apply`, til trinnet er frosset og venter på
+   autorisation; udsted den til manifestets sha, og kør igen med det samme. Prøven gentages ikke, så de 10 minutter bruges kun på kontrollerne og skrivningen. Ved `relationspersona`: `relation_persona_input.sql`,
    `relation_v3_rows.sql`, `relation_persona_extract_v3.py`, `byg_relationspersona_manifest.py`.
 7. **Tæl undervejs:**
 
@@ -731,12 +795,12 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    | Parkerede vielser pr. årsag | linjen `RELATION_EXTRACT_OK … parkeret={…}`, kun importens egne poster (træk `udeladt_fremmede` fra) |
    | Udeladte | `udeladt` ved `s5` (uden placering eller dødsgrundlag) og `tillaeg` (ægtefæller uden for tillægget) |
    | Vielser overladt til tillægget | `vielser_til_tillaeg` ved `godkendelse` |
-   | Hårde stop, de seks i »Før Task 21« punkt 2 | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`; `co_principal` først ved `s8-medlemskab`. Fejlen nævner kun det første element: tæl som nedenfor |
+   | Hårde stop, de to i »Før Task 21« punkt 2 og byggernes øvrige | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`; `co_principal` først ved `s8-medlemskab`. Fejlen nævner kun det første element: tæl som nedenfor |
    | Dækningshuller, der er tilbage | `daekning`; hvert er en disposition, hovedgodkendelsen mangler |
-   | VII-3: står de to alternativer som to vielser eller som `dublet`? | udtrækkets `parkeret` og ægtefællekortene |
+   | VII-3: står de to alternativer som to vielser eller som `dublet`? | målt: to vielser. `delte_klausuler` i tillæggets rapport og `deler_klausul_med` på kortene |
    | Tid pr. trin | loggen; `daekning` især |
 
-   De hårde stop tælles for sig, når `daekning` er 0: kør `udvaelg_familie.sql` (`-v navnepar=` er `navnepar` fra inputfilen) og `udvaelg_membership_create.sql` til hver sin 0600-fil, og giv
+   De hårde stop tælles for sig, når `daekning` er 0: kør `udvaelg_familie.sql` (`-v navnepar=` er `navnepar` fra inputfilen uden de besvarede par) og `udvaelg_membership_create.sql` til hver sin 0600-fil, og giv
    elementerne til byggerne. Det skriver kun antal pr. stop:
 
    ```python
@@ -752,10 +816,31 @@ kun L1a har kørt i den (`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de f
    ```
 
    Stopper kæden på et hårdt stop, så notér antallet, og afslut. Ret ikke data for at komme videre.
-8. **Hvor de rigtige kort besvares.** Ikke her og ikke i chatten. I Task 21 får projektejeren ét interaktivt HTML-ark pr. kortsæt (radioknapper, filter, gem/eksport), bygget lokalt af driverens kort og
-   de private filer `rygrad/k<n>-proeve/godkendelse-kort.json`, `godkendelse-huller.json` og `tillaeg-kort.json`. Arket findes ikke endnu; målingens tal afgør, hvor meget det skal kunne. Eksporten
-   bliver til kortafgørelser i L1b-pakken (nøgle og `input_sha256` fra kortet, rygradsprofilens `profile_id`), og pakkens sha godkendes, før kæden kører. Rækkefølgen er kædens: identitet A,
-   dødsgrundlag, slægt, dækningshuller; efter S5 køn; efter udtrækket identitet B og ægtefællernes dødskort.
+8. **Hvor de rigtige kort besvares.** Ikke her og ikke i chatten: projektejeren får ét klikbart HTML-ark (`kort_ark.py`; ingen eksterne kald, 0600, intet forvalgt) med alle kort, samlet pr. person.
+   `byg` laver det af kædens frosne filer og en læse-kun visning (`kort_ark_visning.sql`, som selv maskerer enhver, der ikke er registreret som afdød); `indlaes` kontrollerer svarene og skriver
+   L1b-pakken. Pakken prøves mod kædens egne funktioner, før den skrives, og bærer arkets hash i hver `begrundelse`. Pakkens sha godkendes som før.
+   Er svarene et forslag fra en anden, står det i svarfilens valgfrie felt `afsender` {foreslaaet_af, godkendelse}. Godkendelsen {af, dato, svar_sha256} gælder netop de svar; ændres ét, er den
+   forældet (`ARK_GODKENDELSE_FORAELDET`). Uden godkendelse afvises filen (`ARK_FORSLAG_IKKE_GODKENDT`), undtagen med `--proeve-uden-godkendelse`. Så er **hele** pakken en prøve, også når
+   andre svarfiler er projektejerens egne: det står i pakkens felt `svarkilde` {proeve, svarfiler, segl_sha256}, som seglet binder til resten af pakken. Uden for `--lokal-kopi` afviser kæden en
+   prøve (`KAEDE_FORSLAG_IKKE_GODKENDT`), en pakke med svar uden feltet (`KAEDE_SVARKILDE_MANGLER`) og en ændret pakke (`KAEDE_SVARKILDE_BRUDT`, også på en kopi). En pakke uden svar må mangle
+   feltet; den bruges til de første kort. Svarer man på kønskort, sker det også i arket: de opstår først efter S5, så byg et nyt ark, og indlæs begge svarfiler. Et forslag kan ikke forudfylde et nyt ark (`ARK_FORSLAG_IKKE_HANS`).
+
+   *Kan svar fra kopien bruges i prod?* Ja, for alle arter, når bogens tekst, S3-pakken og profilerne er de samme. Ingen sha rummer import-id, kørsel, batch-id eller id'er på importens egne personer.
+
+   | Kort | Sha'en binder | Stilles igen i prod, når |
+   |---|---|---|
+   | Dødskort | årstal, dødsfaktum, grænse, bogens tekst | en af dem er ændret |
+   | Slægt | postens nøgle og slægterne, **ikke teksten** | arkets egen binding afviger |
+   | Dækning (hovedpost, klausul) | **kun nøglen** | arkets egen binding afviger |
+   | Navnepar | nøglen og begge posters tekst | en af dem er ændret |
+   | Identitet A og B | navn, årstal, score og person-id for kandidaterne i basen | en kandidat er kommet til, ændret eller fjernet (kopiens person-id'er er prods) |
+
+   Kædens sha er altså ikke nok for slægt og dækning. Den mindste sikre ændring er arkets `binding_sha256` (nøgle, sha, bogens tekst, svarmuligheder, kandidater); kæden og databasen er uændrede.
+   I prod bygges arket igen, og `indlaes --ark <projektejerens> --aktuelt <prods>` tager kun de svar, hvor alt er ens. Resten tælles og stilles igen. En pakke fra kopien må ikke lægges direkte ind i prod.
+   Det sker to gange: når kæden stopper ved de første kort, og når den stopper ved ægtefællerne (deres kort findes først dér, og de afhænger af svarene om hovedposterne).
+
+   »Ved ikke« om en person bliver til `opret_ikke`; om alt andet bliver kortet stående åbent. »Samme person« på en hovedpost betyder, at importen ikke kan oprette hendes eller hans ægtefæller
+   (`hovedperson_egen`): arket siger det på svaret, og ægteskabet skal tilføjes i Redaktionen. Målesvarene læses aldrig: arket bygges med en tom pakke.
 9. **Renset tekst og fortrydelse (#783, §110), på endnu en kopi** (`createdb -T l1bm_<dato> l1bm_<dato>_rens`, når importen er skrevet). Prøven viser, at en tekst, der er fjernet fra ændringsloggen, ikke
    kommer igen, når importen fortrydes bagefter. Kør den i psql; notér kun tal.
    1. *Kan den rigtige rensning ramme importen?* `red_rens_navn_i_log` på et sted i en af importens tekster (fra `red_person_navn_i_log`) skal give `RENS_KAN_IKKE: publiceringshistorik`.

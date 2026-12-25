@@ -170,9 +170,15 @@ def freeze_s3(previous, paths, fase2_sha):
     preview = bim._valider_preview(read_json(previous / "preview.json", code))
     kinds = s3_record_kinds(preview)
     registered = read_json(previous / ric.IMPORT_PROFILER_FIL, code)
-    require(registered == package["profiles"] + [
-        {k: p[k] for k in ("profile_id", "profile_sha256")} for p in profiles.values()
-    ] and not package["runner_output"], code)
+    s3_registered = package["profiles"] + [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in profiles.values()]
+    # L1b's profiler er registreret på importen, når de er bundet i den godkendte fase 2, men hører ikke til S3-pakken: de afgøres i L1b's egen pakke.
+    l1b = []
+    for navn, skema in L1B_PROFILER.values():
+        if navn in approved:
+            p = ric._laes_json(previous / navn, code, sha=approved[navn])
+            require(isinstance(p, dict) and p.get("profile_schema_version") == skema and isinstance(p.get("writer_config"), dict), code)
+            l1b.append({"profile_id": p.get("profile_id"), "profile_sha256": rp.canonical_json_sha256(p["writer_config"])})
+    require(len(l1b) in (0, len(L1B_PROFILER)) and registered == s3_registered + l1b and not package["runner_output"], code)
     rows = {}
     for path in paths:
         result = read_json(path, code)
@@ -187,7 +193,7 @@ def freeze_s3(previous, paths, fase2_sha):
             rows[key] = {**row, "profile_id": profiles[kinds[key]]["profile_id"],
                          "runner_manifest_sha256": result["manifest_sha256"]}
     require(rows.keys() == kinds.keys(), "FORBEREDELSE_S3_OUTPUT_DAEKNING_AFVIGER")
-    frozen = {**package, "profiles": registered, "runner_output": [rows[key] for key in sorted(rows)]}
+    frozen = {**package, "profiles": s3_registered, "runner_output": [rows[key] for key in sorted(rows)]}
     ukendte = [row.get("antal_ukendte_praedikater") for row in rows.values()]
     require(all(type(n) is int and n >= 0 for n in ukendte), "FORBEREDELSE_S3_PRAEDIKATTAELLING_UGYLDIG")
     frozen["antal_ukendte_praedikater"] = sum(ukendte)

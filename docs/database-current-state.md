@@ -1,6 +1,6 @@
 # Databasen i prod — nutid
 
-> **Målt i prod 2026-12-24**, kun læsning og kun antal. Seneste ændring: [§113](database-historik.md).
+> **Målt i prod 2026-12-24**, kun læsning og kun antal. Seneste ændring: [§114](database-historik.md).
 >
 > - **Siden overskrives.** Ret tal og dato efter hver ændring i prod, og skriv selve ændringen i [`database-historik.md`](database-historik.md).
 >   Læg aldrig et tillæg her.
@@ -31,7 +31,7 @@
 
 - **Alle 45 tabeller i `public` har RLS**, med 89 politikker. De 73 tabeller i `private` er til databasens egne funktioner.
 - **Gæster (`anon`) kan kun læse.** Den eneste tabel, en indlogget kan skrive direkte i, er `bookmark`.
-- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 217 af de 233 kan kaldes af indloggede. Undtagelsen er
+- **Redaktionen skriver gennem `red_*`-funktioner,** som selv tjekker rollen `redaktion`. 219 af de 235 kan kaldes af indloggede. Undtagelsen er
   `red_suggest`: den kræver kun login og lægger et forslag til redaktionen. Redaktionen kan desuden skrive filer direkte i bucketen `media`.
 - **En indlogget uden rollen `redaktion` ser det samme som en gæst,** plus sine egne bogmærker, forslag og profil. Medlemsadgang med samtykke er ikke bygget; der findes ingen
   samtykkekolonne.

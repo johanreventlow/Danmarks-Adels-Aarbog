@@ -4,7 +4,7 @@ import { forhaandsHentForsideData, hentForsideData } from '../klient';
 const NU = Date.parse('2026-11-24T10:00:00.000Z');
 const del = (data: unknown) => ({ komplet: true, data });
 const gyldig = (o: Record<string, unknown> = {}) => ({
-  version: 2, genereret: new Date(NU - 3600_000).toISOString(), personIder: ['1'],
+  version: 3, genereret: new Date(NU - 3600_000).toISOString(), personIder: ['1'],
   bios: del({ kontrakt: 2, rows: [], fejlede: [] }), haendelser: del({ rows: [], narrativer: [], sources: [] }),
   livsdato: del({ facts: [], conclusions: [], assertions: [] }), historier: del({ rows: [], kilder: [], sources: [] }),
   naevnt: del([[], [], []]), billeder: del([]), ...o,
@@ -17,7 +17,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe('hentForsideData', () => {
   it('gyldig fil returneres', async () => {
     const fd = await hentForsideData({ fetchFn: svar(JSON.stringify(gyldig())), nu: () => NU });
-    expect(fd?.version).toBe(2);
+    expect(fd?.version).toBe(3);
     expect(fd?.personIder).toEqual(['1']);
   });
 
@@ -101,7 +101,7 @@ describe('hentForsideData', () => {
   it('fil inden for fristen: naarSent kaldes ikke (filen er allerede returneret)', async () => {
     const naarSent = vi.fn();
     const fd = await hentForsideData({ fetchFn: svar(JSON.stringify(gyldig())), nu: () => NU, naarSent });
-    expect(fd?.version).toBe(2);
+    expect(fd?.version).toBe(3);
     expect(naarSent).not.toHaveBeenCalled();
   });
 
@@ -150,9 +150,9 @@ describe('forhaandsHentForsideData', () => {
     const forhaand = svar(JSON.stringify(gyldig()));
     forhaandsHentForsideData('/', '', { fetchFn: forhaand });
     const senere = svar(JSON.stringify(gyldig()));
-    expect((await hentForsideData({ fetchFn: senere, nu: () => NU }))?.version).toBe(2);
+    expect((await hentForsideData({ fetchFn: senere, nu: () => NU }))?.version).toBe(3);
     expect(senere).not.toHaveBeenCalled();
-    expect((await hentForsideData({ fetchFn: senere, nu: () => NU }))?.version).toBe(2);
+    expect((await hentForsideData({ fetchFn: senere, nu: () => NU }))?.version).toBe(3);
     expect(senere).toHaveBeenCalledTimes(1);
     expect(forhaand).toHaveBeenCalledTimes(1);
   });

@@ -192,7 +192,7 @@ def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_
     testen); par_forkert: kun den afgjorte afvigelse lukkes (parret med forælderen fra netop de klausuler eller det
     navn, eller barnets plads i netop den klausul); barnets andre afvigelser, også fra en anden klausul fra samme
     forælder, står stadig. En afgørelse uden en aktuel afvigelse at passe til er forældet og
-    står i ``forældede_afgoerelser`` (den stille forsvinder ikke). Hver afviger har ``par_kilde`` og den
+    står i ``forældede_afgoerelser`` (den stille forsvinder ikke; de tilbageholdte også i ``forældede_hold_tilbage``). Hver afviger har ``par_kilde`` og den
     ``input_sha256``, en afgørelse skal bære. Resultatet har desuden ``hold_tilbage`` og ``par_forkert`` (afgjorte
     records) og ``uparret``-tællinger.
     """
@@ -208,7 +208,7 @@ def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_
     for a in uafgjort:
         pr_record.setdefault(a["record_key"], {})[a["input_sha256"]] = a
     profiler = {p["profile_id"]: p["profile_sha256"] for p in pakke["profiles"]}
-    gyldige, forældede = [], []
+    gyldige, forældede, forældede_hold = [], [], set()
     # Hver afgørelse afspilles for sig mod sin records afvigelser: aktuel er den afvigelse, den passer til (ellers en
     # anden af recordens, eller ingen), så replay afgør gyldig/forældet på input og profil som for andre afgørelser.
     for afg in pakke["afgoerelser"]:
@@ -220,6 +220,8 @@ def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_
         gyldige += [(a, shaer[a["input_sha256"]]) for a in afspilning.gyldige
                     if a["noegle"].get("klasse") == PLACERING_KLASSE]
         forældede += afspilning.forældede
+        if afspilning.forældede and afg["valg"] == PLACERING_HOLD_TILBAGE:
+            forældede_hold.add(rk)
     i_s4 = set(grundlag)
     holdt = {a["noegle"]["record_key"] for a, _ in gyldige
              if a["valg"] == PLACERING_HOLD_TILBAGE and a["noegle"]["record_key"] in i_s4}
@@ -230,6 +232,7 @@ def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_
     res["hold_tilbage"] = sorted(holdt)
     res["par_forkert"] = sorted({b for b, _, _, _ in forkert} & i_s4)
     res["forældede_afgoerelser"] = sorted({a["noegle"]["record_key"] for a in forældede})
+    res["forældede_hold_tilbage"] = sorted(forældede_hold)
     res["uparret"] = _tael(udledt["uparret"])
     return res, udledt, holdt, forkert
 
