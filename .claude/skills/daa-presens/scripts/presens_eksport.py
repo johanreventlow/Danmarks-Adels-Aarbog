@@ -225,6 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ud", type=Path, required=True)
     ap.add_argument("--udelad", type=Path, help="udelad.json: slettede personer, der ikke må komme med")
     ap.add_argument("--set-efter", action="append", default=[], help="post, hvor gennemsynsfundene er godkendt")
+    ap.add_argument("--gennemsyn", type=Path, help="privat fil med teksten i de poster, der skal ses efter")
     ap.add_argument("--navnebror", action="append", default=[], help="post, hvor det fulde navn er en andens")
     ap.add_argument("--slaegtsnavn", action="append", default=[])
     a = ap.parse_args(argv)
@@ -237,6 +238,8 @@ def main(argv: list[str] | None = None) -> int:
             ud = presens_udelad.udelad(ud, json.loads(a.udelad.read_text(encoding="utf-8")), a.set_efter,
                                        tuple(a.slaegtsnavn) or presens_udelad.SLAEGTSNAVNE, a.navnebror)
     except (EksportFejl, presens_udelad.EksportFejl) as e:      # to klasser, når filen køres direkte
+        if a.gennemsyn and getattr(e, "gennemsyn", None):
+            write_private_replace(a.gennemsyn, json.dumps(e.gennemsyn, ensure_ascii=False, indent=1) + "\n")
         print(f"FEJL {e}", file=sys.stderr)
         return 2
     write_private_replace(a.ud, json.dumps(ud, ensure_ascii=False, indent=1) + "\n")

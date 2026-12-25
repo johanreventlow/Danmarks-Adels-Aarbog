@@ -54,13 +54,15 @@ def test_posten_og_dens_relationer_er_vaek():
     assert [p["record_key"] for p in ud["poster"]] == [FARP, BODIL]
     assert not [r for r in ud["relationer"] if A in (r["fra"], r["til"])]
     assert "Annine" not in json.dumps(ud, ensure_ascii=False)
-    assert ud["udeladt"] == {"poster": [A], "personer": [A], "foer_sha256": pt.kontrolsum(eksport_af())}
+    assert ud["udeladt"] == {"poster": [A], "personer": [A], "valgte": [A], "foer_sha256": pt.kontrolsum(eksport_af())}
     assert fjern(personer=[A]) == ud                    # en person med egen post: hele posten
     assert fjern() == eksport_af()                      # intet valgt: intet ændret
 
 
 def test_omtale_i_andens_post_fjernes_og_posten_bliver():
-    ud = fjern(**uden_vielsen())
+    with pytest.raises(pe.EksportFejl, match=f"GENNEMSYN:{FARP}$"):      # teksten skal altid ses, når der er klippet i den
+        fjern(**uden_vielsen())
+    ud = fjern(set_efter=[FARP], **uden_vielsen())
     assert "[udeladt]" in post_i(ud, FARP)["tekst"]
     assert [q["noegle"] for q in post_i(ud, FARP)["personer"]] == [FARP]
     tekst = json.dumps(ud, ensure_ascii=False)
@@ -82,12 +84,13 @@ def test_person_hvis_ord_staar_tilbage_standser():      # stykket er for kort
             fjern(set_efter=[FARP], personer=[MORN], stykker={FARP: [stykke(eksport_af(), FARP, del_)]})
 
 
-def test_en_dato_som_postens_ejer_selv_har_kan_godkendes():
+def test_begges_faelles_dato_skal_tages_med_i_stykket():
     res = liste(post("far", foedt="1955-09-09", gift=[MOR], tekst=f"f. 1955-09-09, {VIELSE}"))
     kw = {"personer": [MORN], "stykker": {FARP: [stykke(eksport_af(res), FARP, "g. 1976-03-04 m. Mor Prøvine")]}}
-    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#far"):
-        fjern(res, **kw)
-    assert fjern(res, [FARP], **kw)
+    with pytest.raises(pe.EksportFejl, match="STYKKE:L1#far"):       # hendes egen dato står halvt tilbage
+        fjern(res, [FARP], **kw)
+    hele = {"personer": [MORN], "stykker": {FARP: [stykke(eksport_af(res), FARP, VIELSE)]}}
+    assert fjern(res, [FARP], **hele)
 
 
 def test_find_stykker_afviser_en_eksport_hvor_nogen_er_ude():
@@ -106,10 +109,71 @@ def test_faelles_fornavn_kan_godkendes_men_ikke_det_fulde_navn():
             fjern(res, ["L1#b"], poster=["L1#a"])
 
 
-def test_det_andre_selv_hedder_er_intet_fund():
-    # en navnebror og en med samme fornavn; begge navne er deres egne
-    res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Anna Oda", foraelder="far"), post("c", "Anna", foraelder="far"))
-    assert [p["record_key"] for p in fjern(res, poster=["L1#a"])["poster"]] == ["L1#b", "L1#c", "L1#far"]
+def test_det_andre_med_egen_post_selv_hedder_er_intet_fund():
+    # c har fornavnet, og b er en navnebror; hans fulde navn skal der siges god for
+    res = liste(post("a", "Anna Oda", foraelder="far", foedt="1981-02-03"), post("b", "Anna Oda", foraelder="far", foedt="1983-05-06"),
+                post("c", "Anna", foraelder="far", foedt="1985-06-07"))
+    with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b$"):
+        fjern(res, poster=["L1#a"])
+    ud = eksport_af(res)
+    assert len(pu.udelad(ud, valg(ud, poster=["L1#a"]), (), NAVNE, ["L1#b"])["poster"]) == 3
+
+
+@pytest.mark.parametrize("hvor", ["foraelder", "aegtefaelle"])
+def test_den_slettede_i_en_andens_post_forklarer_ikke_sig_selv(hvor):
+    nord = aegte("Eva Nord", foedt="1957-07-07")
+    res = liste(post("eva", "Eva Nord", foedt="1957-07-07"), post("far", gift=[nord] if hvor == "aegtefaelle" else []),
+                post("b", "Bo", tekst="Søn af Eva Nord."))
+    with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b" + (",L1#far" if hvor == "aegtefaelle" else "")):
+        fjern(res, ["L1#b", "L1#far"], poster=["L1#eva"])
+
+
+def test_et_fornavn_hos_en_kun_naevnt_skal_ses_efter():      # hun kan være den slettede under et kortere navn
+    res = liste(post("eva", "Eva Marie", foraelder="b"), post("b", "Bo"), post("c", "Carl", gift=[aegte("Eva Nord")]))
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#c$"):
+        fjern(res, poster=["L1#eva"])
+
+
+@pytest.mark.parametrize("type_", ["til", "orden", "stilling", "fødsel"])
+def test_et_fuldt_navn_i_et_andet_felt_standser_altid(type_):
+    ud = eksport_af(liste(post("a", "Anna Oda", foraelder="far"), post("b", "Anna Oda", foraelder="far")))
+    b = post_i(ud, "L1#b")
+    b["personer"][0]["paastande"].append({"type": type_, "trykt": "med Anna Oda", "vaerdi": "med Anna Oda", "sted": "Anna Oda", "grundlag": "ordret"})
+    b["tekst"] = "Bo."
+    with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b"):
+        pu.udelad(ud, valg(ud, poster=["L1#a"]), ["L1#b"], NAVNE)
+
+
+def test_et_navn_skjuler_ikke_en_dato():
+    ud = eksport_af(liste(post("far", foedt="1950-01-01", gift=[MOR], tekst=f"f. 1950-01-01, {VIELSE}")))
+    fra, til = stykke(ud, FARP, VIELSE)
+    ud["poster"][-1]["tekst"] += " Mor Prøvine, f. 1955-09-09"
+    with pytest.raises(pe.EksportFejl, match=f"DATO:{FARP}"):
+        pu.udelad(ud, valg(ud, personer=[MORN], stykker={FARP: [[fra, til]]}), [FARP], NAVNE, [FARP])
+
+
+def test_et_halvt_stykke_standser():
+    ud = eksport_af()
+    fra, til = stykke(ud, FARP, VIELSE)
+    halvt = post_i(ud, FARP)["tekst"].index("1955-09-09") + 4
+    assert fra < halvt < til
+    with pytest.raises(pe.EksportFejl, match=f"STYKKE:{FARP}"):
+        pu.udelad(ud, valg(ud, personer=[MORN], stykker={FARP: [[fra, halvt]]}), [FARP], NAVNE)
+
+
+@pytest.mark.parametrize("navn,skrevet", [("Annemarie Oda", "Anne-Marie Oda"), ("Anne-Marie Oda", "Annemarie Oda"),
+                                          ("Anna Oda", "A n n a  O d a")])
+def test_bindestreg_og_spatiering_skjuler_ikke_navnet(navn, skrevet):
+    res = liste(post("a", navn, foraelder="far"), post("b", "Bo", foraelder="far", tekst=f"Hos {skrevet}."))
+    with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b"):
+        fjern(res, ["L1#b"], poster=["L1#a"])
+
+
+@pytest.mark.parametrize("navn,skrevet", [("Annemarie", "Anne-Marie"), ("Anne-Marie", "Annemarie")])
+def test_et_fornavn_med_eller_uden_bindestreg_skal_ses_efter(navn, skrevet):
+    res = liste(post("a", navn, foraelder="far", foedt="1981-02-03"), post("b", "Bo", foraelder="far", foedt="1983-05-06", tekst=f"Hos {skrevet}."))
+    with pytest.raises(pe.EksportFejl, match="GENNEMSYN:L1#b$"):
+        fjern(res, poster=["L1#a"])
 
 
 def test_en_omtale_ud_over_navnebroderens_eget_navn_standser():
@@ -177,7 +241,7 @@ def test_rettelser_i_en_beroert_post_foelger_ikke_med():
     ud = eksport_af()
     for p in ud["poster"]:
         p["rettelser"] = [{"felt": "x", "grund": "Mor Prøvine" if p["record_key"] == FARP else "trykfejl"}]
-    ny = pu.udelad(ud, valg(ud, **uden_vielsen()), (), NAVNE)
+    ny = pu.udelad(ud, valg(ud, **uden_vielsen()), [FARP], NAVNE)
     assert [(p["record_key"], bool(p["rettelser"])) for p in ny["poster"]] == [(A, True), (FARP, False), (BODIL, True)]
 
 
@@ -190,8 +254,34 @@ def test_efterproev_proever_en_faerdig_fil(tmp_path):
     with pytest.raises(pe.EksportFejl, match=f"FULDT_NAVN:{BODIL}"):
         pu.efterproev(foer, ud, fil, [BODIL], NAVNE)
     fil.write_text("<p>Annine</p>", encoding="utf-8")
+    with pytest.raises(pe.EksportFejl, match="UDELAD_FIL_IKKE_JSON"):
+        pu.efterproev(foer, ud, fil, slaegtsnavne=NAVNE)
+    _fil(fil, ["Annine"])
     with pytest.raises(pe.EksportFejl, match="GENNEMSYN:fil"):
         pu.efterproev(foer, ud, fil, slaegtsnavne=NAVNE)
+    with pytest.raises(pe.EksportFejl, match="UDELAD_UKENDT"):
+        pu.efterproev(foer, ud, fil, ["fil"], NAVNE, ["fil"])
+
+
+@pytest.mark.parametrize("indhold,kode", [
+    ({"raekker": [{"record_key": A}]}, f"NOEGLE:{A}"), ({"svar": {f"NY:{A}+x": 1}}, f"NOEGLE:{A}"),
+    ({"poster": [{"id": BODIL, "x": "Annine Oda"}]}, f"FULDT_NAVN:{BODIL}"), ({"Annine Oda": 1}, "FULDT_NAVN:fil"),
+    ({"grundlag": "hos Annine Oda"}, "FULDT_NAVN:fil"), ({"udeladt": {"poster": [], "note": "Annine Oda"}}, "FULDT_NAVN:fil")])
+def test_efterproev_ser_ogsaa_noegler_og_maskinfelter(tmp_path, indhold, kode):
+    fil = tmp_path / "manifest.json"
+    _fil(fil, indhold)
+    with pytest.raises(pe.EksportFejl, match=kode):
+        pu.efterproev(eksport_af(), fjern(poster=[A]), fil, ["fil", BODIL], NAVNE)
+
+
+def test_efterproev_laeser_jsonl_og_datoer_uden_post(tmp_path):
+    fil = tmp_path / "m.jsonl"
+    fil.write_text(json.dumps({"t": "ok"}) + "\n" + json.dumps({"t": "Hos\nAnnine\nOda"}) + "\n", encoding="utf-8")
+    with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:fil"):
+        pu.efterproev(eksport_af(), fjern(poster=[A]), fil, ["fil"], NAVNE)
+    _fil(fil, ["f. 1955-09-09"])
+    with pytest.raises(pe.EksportFejl, match="DATO:fil"):
+        pu.efterproev(eksport_af(), fjern(set_efter=[FARP], **uden_vielsen()), fil, ["fil"], NAVNE)
 
 
 # --- hele vejen gennem kommandoerne
@@ -282,7 +372,10 @@ def test_hele_vejen_er_en_kun_naevnt_aegtefaelle_vaek(tmp_path):
     _forbered(tmp_path, res, stamtavle(person("far", foedt="1950-01-01")))
     ud = _laes(tmp_path, "L1.eks")
     fundet = pu.find_stykker(ud, MORN)[FARP]
-    assert _eksporter(tmp_path, valg(ud, personer=[MORN], stykker={FARP: [[fundet[0][0], fundet[-1][1]]]})) == 0
+    v = valg(ud, personer=[MORN], stykker={FARP: [[fundet[0][0], fundet[-1][1]]]})
+    assert _eksporter(tmp_path, v, "--gennemsyn", str(tmp_path / "se.json")) == 2
+    assert list(_laes(tmp_path, "se.json")) == [FARP] and "Eva" not in (tmp_path / "se.json").read_text(encoding="utf-8")
+    assert _eksporter(tmp_path, v, "--set-efter", FARP) == 0
     p = _koer(tmp_path, "L1", "S")
     ark = _ark(tmp_path)
     assert p["kort"] == [] and _godkend(tmp_path, "L1", "S", p) == 0
@@ -318,6 +411,17 @@ def test_en_udeladt_aegtefaelle_giver_ikke_barnet_til_den_anden():
     t = post_i(eksport_af(res), "L1#far")["tekst"]
     p = _plan_af(res, TO, set_efter=["L1#far", "L1#a"], personer=["L1#far/v2"], daekkede={"L1#far": [[len(t) - 1, len(t)]]})
     assert [k["grund"] for k in kort(p, "ANDEN_FORAELDER_UVIS")] == ["ANDEN_FORAELDER_UVIS"]
+
+
+def test_samme_person_som_en_udeladt_standser_planen():
+    nord = aegte("Eva Nord", foedt="1957-07-07")
+    res = liste(post("far", gift=[nord]), post("eva", "Eva", foedt="1957-07-07"))
+    ud = eksport_af(res)
+    e = pu.udelad(ud, valg(ud, poster=["L1#eva"]), ["L1#far"], NAVNE)
+    _, _, s = opdeling(FAR, res)
+    s["identitet"]["L1#eva"] = s["identitet"]["L1#far/v1"]
+    with pytest.raises(pt.TillaegFejl, match="UDELADT_ANDEN_NODE:L1#far/v1"):
+        pt.laeg_plan(e, pt.laes_noder(res, e), s, FAR, {})
 
 
 def test_et_muligt_traef_paa_en_udeladt_giver_intet_kort():
@@ -434,8 +538,8 @@ def test_det_fulde_navn_findes_med_kaldenavn_titel_maerker_og_orddeling(tmp_path
     res = liste(post("a", "Anna Oda", foraelder="far", kaldenavn="Ninne"), post("b", "Bo", foraelder="far", tekst=f"Hos {skrevet}."))
     with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b"):
         fjern(res, ["L1#b"], poster=["L1#a"])
-    fil = tmp_path / "raa.txt"
-    fil.write_text(f"Hos {skrevet}.", encoding="utf-8")
+    fil = tmp_path / "raa.json"
+    _fil(fil, [f"Hos {skrevet}."])
     ren = liste(post("a", "Anna Oda", foraelder="far", kaldenavn="Ninne"), post("b", "Bo", foraelder="far"))
     with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:fil"):
         pu.efterproev(eksport_af(ren), fjern(ren, poster=["L1#a"]), fil, ["fil"], NAVNE)

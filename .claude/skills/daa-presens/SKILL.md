@@ -82,14 +82,22 @@ er med.
   hele posten med sig. Står personen kun i en andens post, skal dens stykke i `stykker` (bliver til `[udeladt]`):
   `python3 $S/presens_udelad.py <liste>/importklar.json --find <noegle>` giver positionerne (lav filen uden `--udelad` først). Ved
   `UDELAD_FLERTYDIG` sættes stykket i hånden ud fra bogen. `daekkede` bliver til `█` med samme længde.
-- `UDELADT_STAAR_STADIG:FULDT_NAVN:<poster>` eller `…:DATO:<poster>`: navnet eller en fuld dato står der endnu; ret stykkerne. `…:GENNEMSYN:<poster>`: et fornavn, et årstal eller et sted
-  står også der; se posterne efter, og kør igen med `--set-efter <record_key>` for hver, der hører til en anden. Det, de tilbageværende selv hedder, er født og er gift, tæller ikke med. Er et `FULDT_NAVN` en navnebrors, og er hans navn rettet for
-  en trykfejl, så tag posten med `--navnebror <record_key>`, men først når bogen er set efter. Andre slægtsnavne end de faste
-  gives med `--slaegtsnavn`. Rettelser og trykfejlsnoter følger ikke med i en post, der er taget noget ud af.
-- En færdig fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.
+- `UDELADT_STAAR_STADIG:<kode>:<poster>` standser, til det er rettet eller set efter:
+  - `FULDT_NAVN`: personens fulde navn står der endnu. Ret stykkerne, eller udelad også den node, hvor personen er nævnt. Kun når bogen
+    viser, at det er en anden med samme navn, gives posten med `--navnebror <record_key>`.
+  - `DATO`: en af personens fulde datoer står i den post, personen stod i. `STYKKE`: et stykke tager ikke hele værdien med. Begge rettes
+    altid i `udelad.json`.
+  - `GENNEMSYN`: et fornavn, årstal eller sted står i posten, eller der er klippet i dens tekst (en skilsmissedato eller forældre læses
+    ikke som egne værdier og kan kun ses). `presens_eksport.py … --gennemsyn <privat fil>` skriver teksten i de berørte poster. Læs den, og
+    kør igen med `--set-efter <record_key>` for hver, der er i orden. Regn med 5-7 poster pr. person i en liste som Reventlows.
+  Andre slægtsnavne end de faste gives med `--slaegtsnavn`. Rettelser og trykfejlsnoter følger ikke med i en post, der er klippet i.
+- `UDELADT_ANDEN_NODE:<noegle>` fra planen: personen står også i en andens post og ville komme ind som ny. Udelad den node også.
+- En færdig JSON- eller JSONL-fil prøves for sig: `presens_udelad.py <eksport uden --udelad> --udelad udelad.json --efterproev <fil>`.
+  `NOEGLE` betyder, at personens nøgle står i filen. Arket (HTML) laves af planen; prøv planen, og byg arket igen.
+- **Kendt grænse:** forbogstaver (»A.O.«) og helt andre stavemåder findes ikke. Læs bogens side, når nogen slettes.
 
 **Efter en sletning: find sporene på computeren.** Værktøjet læser kun og sletter aldrig noget selv; det viser sti og `navn`, `noegle` eller
-`side` (alle filer for de PDF-sider, posten kan stå på, og udgavens `verificeret.txt`, fordi en scannet læsning kan have stavet
+`side` (alle filer for de PDF-sider, posten kan stå på, og udgavens `verificeret.txt` og `rettelser.json`, fordi en scannet læsning kan have stavet
 navnet anderledes), aldrig navne eller tekst:
 
 ```bash

@@ -181,6 +181,10 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
 
     muligt: dict[int, set[str]] = {}
     udeladte = _udeladte(eksport)
+    # den slettede kan også stå i en andens post; bliver den node tilbage, kommer personen ind igen som ny
+    valgte = {identitet[k] for k in (eksport.get("udeladt") or {}).get("valgte", []) if k in identitet}
+    if ogsaa := sorted(k for k in alle if identitet[k] in valgte):
+        raise TillaegFejl("UDELADT_ANDEN_NODE:" + ",".join(ogsaa))
     ude = {j for j in set(identitet.values()) if udeladte and {k for k, v in identitet.items() if v == j} <= udeladte}
     for m in sammenligning["mulige"]:
         i, j = identitet[m["node"]], m["identitet"]

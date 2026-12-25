@@ -17,6 +17,11 @@ FILER = {
     "L1/verificeret.txt": ("1) Annine\nOda, f. 1981.", "navn,side"),
     "L1/abbyy/s7.txt": ("Anmne Oda", "side"),                    # læst forkert: kun siden røber den
     "L1/abbyy/s70.txt": ("Bodil Kirk", ""),
+    "L1/laesning/s6-8.txt": ("intet", "side"),
+    "L1/laesning/s07/a.txt": ("intet", "side"),
+    "L1/rettelser.json": ('{"trykfejl": [{"tekstlinje": 3, "trykt": "1918"}]}', "side"),
+    "sider/L1_s7.png": (b"\x89PNG\xff\x00", "side"),
+    "L1/linjer.jsonl": ('{"t": "Hos\\nAnnine\\nOda"}\n{"t": "x"}\n', "navn"),
     "L1/laesning/a/s007.txt": ("intet", "side"),
     "L1/laes/kort.json": ('{"noegle": "L1#a/v1"}', "noegle"),
     "L1/sider/s7.png": (b"\x89PNG\xff\x00", "side"),

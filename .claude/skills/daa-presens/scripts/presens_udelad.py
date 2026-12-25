@@ -7,9 +7,12 @@
 
 `udelad.json` (`daa-presens-udelad/1`) er {format, udgave, tekst_sha256, poster, personer, stykker, daekkede}.  `stykker` bliver til
 `[udeladt]`, `daekkede` til `█` med samme længde; positionerne er i eksportens tekst, og til er eksklusiv.  `importklar.json` er her
-eksporten UDEN `--udelad`.  Bagefter må den udeladtes fulde navn ikke findes nogen steder og personens fulde datoer ikke i den post,
-personen stod i; et enkelt fornavn, et årstal eller et sted hos en anden ses efter og godkendes med `--set-efter`.  Det, en person, der bliver,
-selv hedder eller er født, tæller ikke med.  Er et fuldt navn en andens, men trykt med en fejl, siges det med `--navnebror`.  Udskrift er kun nøgler, positioner og fejlkoder.
+eksporten UDEN `--udelad`.
+
+Hellere et stop for meget end et spor for lidt.  Bagefter standser disse altid: det fulde navn (`FULDT_NAVN`, kun `--navnebror` slipper
+det igennem), personens fulde datoer i den post, personen stod i (`DATO`), et stykke, der ikke tager hele ordet med (`STYKKE`), og i en
+færdig fil personens nøgle (`NOEGLE`).  Alt andet, der ligner, ses efter og godkendes med `--set-efter` (`GENNEMSYN`), og det gør hver
+post, der er taget et stykke ud af.  Udskrift er kun nøgler, positioner og fejlkoder.
 """
 from __future__ import annotations
 
@@ -29,6 +32,8 @@ from presens_tillaeg import kontrolsum
 FORMAT = "daa-presens-udelad/1"
 UDELADT_TEKST = "[udeladt]"
 DAEK = "█"
+NAVNE = {"navn", "kaldenavn", "andet_kaldenavn", "foedenavn"}
+STOP = ("FULDT_NAVN", "DATO", "STYKKE", "NOEGLE")
 #: nøgler, der kun rummer maskinværdier
 _MASKINE = {"record_key", "noegle", "fra", "foreslaaet_samme_som", "udeladt", "format", "udgave", "tekst_sha256", "pdf_sha256",
             "grundlag", "rolle", "koen"}
@@ -84,8 +89,19 @@ def udelad(ud: dict, valg: dict, set_efter=(), slaegtsnavne=SLAEGTSNAVNE, navneb
             p["trykfejl"], p["rettelser"] = [], []      # en note kan gentage det, der tages ud; hellere en tabt note
         ny["poster"].append(p | {"tekst": tekst, "personer": kvar})
     ny["relationer"] = [r for r in ud["relationer"] if r["fra"] not in personer and r["til"] not in personer]
-    ny["udeladt"] = {"poster": [k for k in poster if k in vaek], "personer": sorted(personer), "foer_sha256": kontrolsum(ud)}
-    _meld(_fund(ud, ny["udeladt"], _haystack(ny), slaegtsnavne), set_efter, navnebroedre)
+    ny["udeladt"] = {"poster": [k for k in poster if k in vaek], "personer": sorted(personer), "valgte": sorted(vaek | valgte),
+                     "foer_sha256": kontrolsum(ud)}
+    fund = _fund(ud, ny["udeladt"], _haystack(ny), _tekst_af(ny), slaegtsnavne)
+    for n in sorted(valgte - vaek):
+        k = post_for[n]
+        fund["GENNEMSYN"].add(k)        # det, parseren ikke har læst (en skilsmisse, forældre), kan kun ses i teksten
+        if _for_kort(ud, poster[k], n, [*(stykker.get(k) or []), *(daekkede.get(k) or [])]):
+            fund["STYKKE"].add(k)
+    try:
+        _meld(fund, set_efter, navnebroedre)
+    except EksportFejl as e:
+        e.gennemsyn = {p["record_key"]: p["tekst"] for p in ny["poster"] if any(p["record_key"] in v for v in fund.values())}
+        raise
     return ny
 
 
@@ -107,6 +123,11 @@ def flad(t: str) -> str:
 
 def _ord_i(t) -> list[str]:
     return re.findall(r"[^\W_]+", _norm(t or ""))
+
+
+def _delt(ord_: str) -> str:
+    """Ordet, også når det er spatieret eller delt med bindestreg (»A n n a«, »Anne-Marie« for Annemarie)."""
+    return r"[\s\-‐‑]*".join(map(re.escape, ord_))
 
 
 def _moenster(led: list[str], mellem: str = r"[\W_]+") -> str:
@@ -135,47 +156,47 @@ def _datoer(foer: dict, udeladt: dict) -> dict[str, set[str]]:
     return {k: v - bliver.get(k, set()) for k, v in ude.items()}
 
 
-def _naale(foer: dict, udeladt: dict, slaegtsnavne) -> tuple[set[str], set[str]]:
-    """(fulde navne, der altid standser; ord, årstal og steder, et menneske skal se).
+def _naale(foer: dict, udeladt: dict, slaegtsnavne) -> tuple[set[str], dict[str, str]]:
+    """(fulde navne, der altid standser; mønster → `navn` eller `andet` for ord, årstal og steder, et menneske skal se).
 
     Det fulde navn prøves kun for dem, der selv er taget ud.  En forælder eller ægtefælle, der blot stod i en udeladt post, kan have
     sin egen post, så de giver kun fund til gennemsyn."""
-    personer, hele_poster = set(udeladt["personer"]), set(udeladt["poster"])
+    personer, valgte = set(udeladt["personer"]), set(udeladt["valgte"])
     slaegt = {x for n in slaegtsnavne for x in _ord_i(n)}
     fulde: set[str] = set()
-    se: set[str] = set()
+    se: dict[str, str] = {}
 
     def vaerdi(v) -> None:
         if isinstance(v, str) and v not in ("sst.", "") and (led := _ord_i(v)) and not (len(led) == 1 and len(led[0]) < 2):
-            se.add(_moenster(led))
-            se.update(_moenster([x]) for x in led if re.fullmatch(r"\d{4}", x))
+            for x in [led, *([y] for y in led if re.fullmatch(r"\d{4}", y))]:
+                se.setdefault(_moenster(x), "andet")
 
     for p in foer["poster"]:
         for q in p["personer"]:
             if q["noegle"] not in personer:
                 continue
-            egen = q["noegle"] == p["record_key"] or p["record_key"] not in hele_poster
-            foedenavne = [x for a in q["paastande"] if a["type"] == "foedenavn" for x in _ord_i(a["vaerdi"])]
-            mellem = _i_et_navn([x for a in q["paastande"] if a["type"].endswith("kaldenavn") for x in _ord_i(a["vaerdi"])])
+            samlet = [(a["type"], _ord_i(re.sub(r"[-‐‑]", "", a["vaerdi"]))) for a in q["paastande"] if a["type"] in NAVNE]
+            foedenavne = [x for t, led in samlet if t == "foedenavn" for x in led]
+            mellem = _i_et_navn([x for t, led in samlet if t.endswith("kaldenavn") for x in led])
             for a in q["paastande"]:
+                if a["type"] in NAVNE:
+                    hele = {*_ord_i(a["vaerdi"]), *_ord_i(re.sub(r"[-‐‑]", "", a["vaerdi"]))}
+                    se.update({rf"(?<!\w){_delt(x)}(?:['’]?s)?(?!\w)": "navn" for x in hele if len(x) > 1 and x not in slaegt})
                 for k in ("trykt", "vaerdi", "date_min", "date_max", "sted", "sted_trykt", "sogn"):
-                    if not (a["type"] == "navn" and k in ("trykt", "vaerdi")):
+                    if a["type"] not in NAVNE or k not in ("trykt", "vaerdi"):
                         vaerdi(a.get(k))
-                if a["type"] != "navn":
-                    continue
-                led = _ord_i(a["vaerdi"])
-                se.update(_moenster([x]) for x in led if len(x) > 1 and x not in slaegt)
-                if not egen:
+            for t, led in samlet:
+                if t != "navn" or q["noegle"] not in valgte:
                     continue
                 fornavne = [x for x in led if x not in slaegt and x not in foedenavne]
                 former = [led, fornavne, *([*fornavne, n] for n in [*slaegt, *foedenavne])]
                 if q["rolle"] != "post" and len(led) > 2:
                     former.append(led[:-1])         # en ægtefælle eller forælder: det sidste ord er som regel slægtsnavnet
-                fulde.update(_moenster(x, mellem) for x in former if len(x) > 1 and set(x) - slaegt)
-    for r in foer["relationer"]:
-        if r["fra"] in personer or r["til"] in personer:
-            for k in ("trykt", "date_min", "date_max", "sted", "sogn"):
-                vaerdi(r.get(k))
+                fulde.update(r"(?<!\w)" + mellem.join(map(_delt, x)) + r"(?:['’]?s)?(?!\w)" for x in former if len(x) > 1 and set(x) - slaegt)
+    for x in foer["relationer"]:
+        if x["fra"] in personer or x["til"] in personer:
+            for k in ("trykt", "date_min", "date_max", "sted", "sogn", "skilt_trykt"):
+                vaerdi(x.get(k))
     return fulde, se
 
 
@@ -196,99 +217,165 @@ def _haystack(ud: dict) -> list[tuple[str, str]]:
         (r["fra"], t) for r in ud["relationer"] for t in _tekster({k: v for k, v in r.items() if k != "type"})]
 
 
-def _forklaret(foer: dict, udeladt: dict) -> tuple[dict[str, list[list[str]]], dict[str, set[str]]]:
-    """(record_key → pr. person eller vielse, der bliver: de trykte ord, der er deres egne; record_key → deres læste værdier).  Et ord, der ligger inde i et andet af
-    samme persons (kaldenavnet i navnet), er ikke med, så det ikke tæller to gange."""
-    vaek = set(udeladt["personer"])
-    ud: dict[str, list[list[str]]] = {}
-    laest: dict[str, set[str]] = {}
+def _tekst_af(ud: dict) -> dict[str, str]:
+    return {p["record_key"]: p["tekst"] for p in ud["poster"]}
 
-    def laeg(noegle: str, vaerdier, felter: list[dict]) -> None:
-        laest.setdefault(noegle, set()).update(_norm(v) for a in felter for k, v in a.items() if k not in _MASKINE and isinstance(v, str))
-        alle = {_norm(v) for v in vaerdier if isinstance(v, str) and v not in ("sst.", "")}
-        ud.setdefault(noegle, []).append([v for v in alle if not any(v != x and v in x for x in alle)])
 
+def _forklaret(foer: dict, udeladt: dict) -> dict[tuple[str, str], list[str]]:
+    """(record_key, `navn`|`andet`) → de ordret trykte ord, der er postens ejers egne.
+
+    Bogen giver hver person højst én post.  To med hver sin post er derfor to mennesker, og navnebroderens navn, titel og fødested er
+    hans.  En, der kun er nævnt i en andens post, kan være den udeladte selv og forklarer intet; er den udeladte kun nævnt, forklarer
+    ingen noget."""
+    if set(udeladt["valgte"]) - set(udeladt["poster"]):
+        return {}
+    ud: dict[tuple[str, str], list[str]] = {}
     for p in foer["poster"]:
+        if p["record_key"] in udeladt["poster"]:
+            continue
         for q in p["personer"]:
-            if q["noegle"] not in vaek:
-                laeg(p["record_key"], [a.get(k) for a in q["paastande"] for k in ("trykt", "sted_trykt", "sogn")
-                                       if a["type"] != "stilling" and a["grundlag"] == "ordret"], [a for a in q["paastande"] if a["type"] != "stilling"])
-    for x in foer["relationer"]:
-        if x["type"] == "ægteskab" and not {x["fra"], x["til"]} & vaek:
-            laeg(x["fra"].split("/")[0], [x.get(k) for k in ("trykt", "sted", "sogn")], [x])
-    return ud, laest
+            if q["noegle"] != p["record_key"]:
+                continue
+            for art, typer in (("navn", NAVNE), ("andet", {"fødsel", "død", "titel"})):
+                alle = {_norm(a[k]) for a in q["paastande"] if a["type"] in typer and a["grundlag"] == "ordret"
+                        for k in ("trykt", "sted_trykt", "sogn") if isinstance(a.get(k), str) and a[k] not in ("sst.", "")}
+                # kaldenavnet inde i navnet tæller ikke to gange
+                ud[p["record_key"], art] = [v for v in alle if not any(v != x and v in x for x in alle)]
+        vielser = {_norm(x["trykt"]) for x in foer["relationer"] if x["type"] == "ægteskab" and x["fra"] == p["record_key"] and x.get("trykt")}
+        ud.setdefault((p["record_key"], "andet"), []).extend(sorted(vielser))
+    return ud
 
 
-def _uforklaret(moenster: re.Pattern, tekst: str, egne: list[list[str]]) -> bool:
-    """Står det flere gange i teksten, end de, der bliver, selv bærer det?  Er det en navnebror, eller er »greve« hans egen titel, er
-    det forklaret; en omtale oveni er ikke."""
+def _uforklaret(moenster: re.Pattern, tekst: str, egne: list[str]) -> bool:
+    """Står det flere gange i postens tekst, end ejeren selv bærer det?"""
     if not (antal := len(moenster.findall(tekst))):
         return False
     glat = _glat(tekst)             # bogens mellemrum og linjeskift kan være andre i det trykte navn end i postens tekst
-    return antal > sum(len(moenster.findall(v)) for person in egne for v in person if _glat(v) in glat)
+    return antal > sum(len(moenster.findall(v)) for v in egne if _glat(v) in glat)
 
 
-def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], slaegtsnavne) -> tuple[set[str], set[str], set[str]]:
-    """(poster med det fulde navn, poster med en fuld dato, poster med noget, der skal ses efter)."""
+def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], tekst_af: dict[str, str], slaegtsnavne) -> dict[str, set[str]]:
+    """Fejlkode → poster.  Prøverne er uafhængige, så det ene fund ikke skjuler det andet.
+
+    I postens tekst tælles der.  Et andet felt er læst ud af teksten, så et ord, der også står dér, er allerede talt; et ord, der
+    ikke gør, er et fund."""
     datoer = {k: [re.compile(x) for x in sorted(v)] for k, v in _datoer(foer, udeladt).items()}
-    fulde, se = ([re.compile(x) for x in sorted(v)] for v in _naale(foer, udeladt, slaegtsnavne))
-    forklaret, laest = _forklaret(foer, udeladt)
-    hele, dato, ord_ = set(), set(), set()
-    for noegle, t in haystack:
-        if _norm(t) in laest.get(noegle, ()):
-            continue                    # hele værdien er en andens egen, fx navnebroderens navn
+    datoer["fil"] = [x for v in datoer.values() for x in v]
+    fulde, se = _naale(foer, udeladt, slaegtsnavne)
+    fulde, se = [re.compile(x) for x in sorted(fulde)], [(re.compile(x), art) for x, art in sorted(se.items())]
+    forklaret = _forklaret(foer, udeladt)
+    ud: dict[str, set[str]] = {k: set() for k in (*STOP, "GENNEMSYN")}
+
+    def former(t: str) -> set[str]:
         # både som skrevet og som parseren læser det; hver for sig, så slutningen af den ene ikke danner et navn med den anden
-        former = {_norm(t), _norm(flad(t))}
-        egne = forklaret.get(noegle, [])
+        return {_norm(t), _norm(flad(t))}
+    postens = {k: former(t) for k, t in tekst_af.items()}
+    for noegle, t in haystack:
+        f = former(t)
+        if any(m.search(x) for m in fulde for x in f):
+            ud["FULDT_NAVN"].add(noegle)
+        if any(m.search(x) for m in datoer.get(noegle, []) for x in f):
+            ud["DATO"].add(noegle)
+        if f == postens.get(noegle):
+            rammer = any(_uforklaret(m, x, forklaret.get((noegle, art), [])) for m, art in se for x in f)
+        else:
+            rammer = any(m.search(x) and not any(map(m.search, postens.get(noegle, ()))) for m, _ in se for x in f)
+        if rammer:
+            ud["GENNEMSYN"].add(noegle)
+    return ud
 
-        def rammer(moenstre) -> bool:
-            return any(_uforklaret(m, f, egne) for m in moenstre for f in former)
-        if rammer(fulde):
-            hele.add(noegle)
-        elif rammer(datoer.get(noegle, [])):
-            dato.add(noegle)
-        elif rammer(se):
-            ord_.add(noegle)
-    return hele, dato, ord_
 
-
-def _meld(fund: tuple[set[str], set[str], set[str]], set_efter, navnebroedre=()) -> None:
-    hele, dato, ord_ = fund
-    ord_ = ord_ | hele & set(navnebroedre)          # resten af posten skal stadig ses efter
-    hele = hele - set(navnebroedre)
-    for kode, poster in (("FULDT_NAVN", hele), ("DATO", dato)):
-        if poster:
+def _meld(fund: dict[str, set[str]], set_efter, navnebroedre=()) -> None:
+    for kode in STOP:
+        if poster := fund.get(kode, set()) - (set(navnebroedre) if kode == "FULDT_NAVN" else set()):
             raise EksportFejl(f"UDELADT_STAAR_STADIG:{kode}:" + ",".join(sorted(poster)))
-    if rest := ord_ - set(set_efter):
+    if rest := fund["GENNEMSYN"] - set(set_efter):
         raise EksportFejl("UDELADT_STAAR_STADIG:GENNEMSYN:" + ",".join(sorted(rest)))
 
 
 def _i_filen(v, noegle: str = "fil"):
+    """(record_key, tekst) for hver værdi og hver nøgle i en JSON-fil."""
     if isinstance(v, str):
         yield noegle, v
     elif isinstance(v, list):
         for x in v:
             yield from _i_filen(x, noegle)
     elif isinstance(v, dict):
-        noegle = str(v.get("record_key") or v.get("noegle") or noegle).split("/")[0]
+        egen = next((str(v[k]) for k in ("record_key", "noegle", "id") if "#" in str(v.get(k))), noegle)
+        noegle = egen.split("/")[0]
         for k, x in v.items():
-            if k not in _MASKINE:
+            yield noegle, str(k)
+            if k not in _MASKINE or not isinstance(x, str) or re.search(r"\s", x):
                 yield from _i_filen(x, noegle)
 
 
+def _uden_udeladt(v, udeladt: dict):
+    """Filen uden eksportens egen liste over de udeladte nøgler."""
+    if isinstance(v, dict):
+        return {k: _uden_udeladt(x, udeladt) for k, x in v.items() if not (k == "udeladt" and x == udeladt)}
+    return [_uden_udeladt(x, udeladt) for x in v] if isinstance(v, list) else v
+
+
 def efterproev(foer: dict, ud: dict, fil: Path, set_efter=(), slaegtsnavne=SLAEGTSNAVNE, navnebroedre=()) -> None:
-    """Samme prøve på en færdig fil: JSON meldes pr. `record_key`, alt andet som »fil«."""
+    """Samme prøve på en færdig JSON- eller JSONL-fil, fx planen eller manifestet.  Arket (HTML) er lavet af planen; prøv den."""
     if not ud.get("udeladt"):
-        return
+        raise EksportFejl("UDELAD_INGEN_VALGT")
+    if "fil" in navnebroedre:
+        raise EksportFejl("UDELAD_UKENDT")          # et navn uden en post kan ingen sige god for
     raa = Path(fil).read_text(encoding="utf-8")
     try:
-        haystack = list(_i_filen(json.loads(raa)))
+        indhold = json.loads(raa)
     except ValueError:
-        haystack = [("fil", raa)]
-    _meld(_fund(foer, ud["udeladt"], haystack, slaegtsnavne), set_efter, navnebroedre)
+        try:
+            indhold = [json.loads(x) for x in raa.splitlines() if x.strip()]
+        except ValueError:
+            raise EksportFejl("UDELAD_FIL_IKKE_JSON") from None
+    indhold = _uden_udeladt(indhold, ud["udeladt"])
+    fund = _fund(foer, ud["udeladt"], list(_i_filen(indhold)), _tekst_af(ud), slaegtsnavne)
+    noegler = [k for k in ud["udeladt"]["personer"] if re.search(re.escape(k) + r"(?!\w)", json.dumps(indhold, ensure_ascii=False))]
+    fund["NOEGLE"].update(noegler)
+    _meld(fund, set_efter, navnebroedre)
 
 
 # ---------------------------------------------------------------- find stykkerne
+
+def _vaerdier(ud: dict, post: dict, noegle: str) -> list[tuple[str, bool]]:
+    """(trykt værdi, skal den findes i teksten?) for en person, der er nævnt i posten.  Et sted kan være udledt af en anden post."""
+    q = next(q for q in post["personer"] if q["noegle"] == noegle)
+    vielser = [x for x in ud["relationer"] if x["type"] == "ægteskab" and (x["fra"], x["til"]) == (post["record_key"], noegle)]
+    alle = [(a["trykt"], True) for a in q["paastande"] if a["grundlag"] == "ordret"] + [(x["trykt"], True) for x in vielser]
+    alle += [(x.get(k), False) for x, k in [(a, "sted_trykt") for a in q["paastande"]] + [(a, "sogn") for a in q["paastande"]]
+             + [(x, k) for x in vielser for k in ("sted", "sogn", "skilt_trykt")]]
+    return [(v, krav) for v, krav in alle if v and v != "sst." and _glat(v)]
+
+
+def _steder(tekst: str, v: str) -> list[tuple[int, int]]:
+    glat = _glat(v)
+    moenster = r"[\s°]*".join(map(re.escape, glat))
+    moenster = (r"(?<!\w)" if glat[0].isalnum() else "") + moenster + (r"(?!\w)" if glat[-1].isalnum() else "")
+    return [(m.start(1), m.end(1)) for m in re.finditer(f"(?=({moenster}))", tekst)]
+
+
+def _saml(stykker) -> list[list[int]]:
+    ud: list[list[int]] = []
+    for fra, til in sorted(stykker):
+        if ud and fra <= ud[-1][1]:
+            ud[-1][1] = max(ud[-1][1], til)
+        else:
+            ud.append([fra, til])
+    return ud
+
+
+def _for_kort(ud: dict, post: dict, noegle: str, stykker) -> bool:
+    """Er en af personens trykte værdier slet ikke taget med, eller kun halvt (»* 9. sept.« står tilbage)?"""
+    samlet = _saml(stykker)
+    for v, krav in _vaerdier(ud, post, noegle):
+        steder = _steder(post["tekst"], v)
+        hele = [x for x in steder if any(a <= x[0] and x[1] <= b for a, b in samlet)]
+        if krav and steder and not hele or any(x not in hele and any(a < x[1] and x[0] < b for a, b in samlet) for x in steder):
+            return True
+    return False
+
 
 def find_stykker(ud: dict, noegle: str) -> dict[str, list]:
     """Personens trykte ord i posten.  Står en værdi ikke netop én gang, sættes stykket i hånden ud fra bogen."""
@@ -297,32 +384,13 @@ def find_stykker(ud: dict, noegle: str) -> dict[str, list]:
     post = next((p for p in ud["poster"] if any(q["noegle"] == noegle for q in p["personer"])), None)
     if not post:
         raise EksportFejl("UDELAD_UKENDT")
-    tekst = post["tekst"]
-    q = next(q for q in post["personer"] if q["noegle"] == noegle)
-    vielser = [r for r in ud["relationer"] if r["type"] == "ægteskab" and (r["fra"], r["til"]) == (post["record_key"], noegle)]
-    # (værdi, skal den findes?): et sted kan være udledt af en anden post
-    vaerdier = [(a["trykt"], True) for a in q["paastande"] if a["grundlag"] == "ordret"]
-    vaerdier += [(r["trykt"], True) for r in vielser]
-    vaerdier += [(x.get(k), False) for x, k in [(a, "sted_trykt") for a in q["paastande"]] + [(a, "sogn") for a in q["paastande"]]
-                 + [(r, k) for r in vielser for k in ("sted", "sogn")]]
-    fundet: list[list[int]] = []
-    for v, krav in vaerdier:
-        glat = _glat(v or "")
-        if not glat or v == "sst.":
-            continue
-        moenster = r"[\s°]*".join(map(re.escape, glat))
-        moenster = (r"(?<!\w)" if glat[0].isalnum() else "") + moenster + (r"(?!\w)" if glat[-1].isalnum() else "")
-        steder = [(m.start(1), m.end(1)) for m in re.finditer(f"(?=({moenster}))", tekst)]
+    fundet: list[tuple[int, int]] = []
+    for v, krav in _vaerdier(ud, post, noegle):
+        steder = _steder(post["tekst"], v)
         if len(steder) > 1 or krav and not steder:
             raise EksportFejl(f"UDELAD_FLERTYDIG:{noegle}")
-        fundet += map(list, steder)
-    samlet: list[list[int]] = []
-    for fra, til in sorted(fundet):
-        if samlet and fra < samlet[-1][1]:
-            samlet[-1][1] = max(samlet[-1][1], til)
-        else:
-            samlet.append([fra, til])
-    return {post["record_key"]: samlet} if samlet else {}
+        fundet += steder
+    return {post["record_key"]: _saml(fundet)} if fundet else {}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -58,10 +58,20 @@ def _udgaver(data: bytes) -> str:
     if b"\0" in data:           # et billede
         return _norm(raa)
     try:
-        dele = [raa, flad("\n".join(_strenge(json.loads(raa))))]
+        vaerdier = json.loads(raa)
     except ValueError:
-        dele = [raa, flad(raa)]
+        try:
+            vaerdier = [json.loads(x) for x in raa.splitlines() if x.strip()]       # JSONL
+        except ValueError:
+            vaerdier = raa
+    dele = [raa, flad("\n".join(_strenge(vaerdier)))]
     return _norm("\n\n".join(dele))
+
+
+def _er_side(sti: str, side: int) -> bool:
+    """Står siden i stien: `s12.png`, `s12-a.png`, `s12/a.txt`, `2099-01-s012-3.png` eller et interval som `s11-13.txt`?"""
+    return any(int(m[1]) == side or m[2] and int(m[1]) <= side <= int(m[2])
+               for m in re.finditer(r"(?<![^\W_])s(\d+)(?:-s?(\d+))?(?!\d)", sti, re.I))
 
 
 def spor(mappe: Path, andre: list[Path], noegler: list[str], slaegtsnavne=SLAEGTSNAVNE) -> list[tuple[str, list[str]]]:
@@ -95,7 +105,7 @@ def spor(mappe: Path, andre: list[Path], noegler: list[str], slaegtsnavne=SLAEGT
         fund = ["navn"] if navn_re and navn_re.search(tekst) else []
         if noegle_re.search(tekst):
             fund.append("noegle")
-        if any(f == rod / "verificeret.txt" or rod in f.parents and re.search(rf"(?<![^\W_])s0*{side}(?!\d)", f.name, re.I)
+        if any(f in (rod / "verificeret.txt", rod / "rettelser.json") or (rod in f.parents or rod.name in sti) and _er_side(sti, side)
                for rod, side in sider):
             fund.append("side")
         if fund:
