@@ -88,7 +88,7 @@ test('ret_embede', async ({ page }) => {
     p_source_id: SAMLET.kildeNy, p_side_trykt: '14', p_citat: 'Eksempelamtmand 1730–47',
   });
   await somRedaktoer(page);
-  await page.getByRole('link', { name: /^Ret .*Eksempelregimentet/ }).click();
+  await page.getByRole('link', { name: 'Ret amtmand · Eksempelregimentet, 1730–47', exact: true }).click();
   const panel = page.getByRole('dialog', { name: /^Ret: amtmand · Eksempelregimentet/ });
   await panel.getByLabel('Rolle', { exact: true }).fill('overamtmand');
   await panel.getByRole('button', { name: 'Gem', exact: true }).click();
@@ -110,6 +110,22 @@ test('hvor_kommer_det_fra', async ({ page }) => {
   await page.getByRole('link', { name: 'Født', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/redaktion/person/${SAMLET.ny}/samlet`));
   await expect(page.getByRole('dialog', { name: 'Ret: Født' })).toBeVisible();
+  expect(mock.skrivekald).toEqual([]);
+  expect(mock.ukendte).toEqual([]);
+});
+
+// Den ældre udgaves biografi hører til den ældre post: »Ret« må ikke åbne hovedpostens.
+test('ret_biografien_aeldre_udgave', async ({ page }) => {
+  const mock = await klargoer(page);
+  await somRedaktoer(page);
+  const ret = page.getByRole('link', { name: 'Ret biografien', exact: true });
+  await expect(ret).toHaveAttribute('href', `/redaktion/person/${SAMLET.ny}`);
+  await page.getByRole('button', { name: 'DAA Eksempel 1920', exact: true }).click();
+  await expect(page.getByText(/Opdigtet tekst fra DAA Eksempel 1920/)).toBeVisible();
+  await expect(ret).toHaveAttribute('href', `/redaktion/person/${SAMLET.gammel}`);
+  await ret.click();
+  await expect(page).toHaveURL(new RegExp(`/redaktion/person/${SAMLET.gammel}$`));
+  await expect(page.getByText(`id ${SAMLET.gammel}`, { exact: true })).toBeVisible();
   expect(mock.skrivekald).toEqual([]);
   expect(mock.ukendte).toEqual([]);
 });
