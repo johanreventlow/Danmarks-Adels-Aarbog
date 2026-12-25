@@ -11,6 +11,12 @@ Intet er ændret i databasen. Læsere mærker intet.
   når du lukker beskeden. Et billede, der ikke kan sendes, låser ikke længere appen.
 - Endnu ikke i appen: skift af vielsessted og ret af ejerforhold (etape 7, #781).
 
+## 2026-12-25 — Redaktionens næste etaper kan bygges i skyen (#552)
+
+Kun dokumentation. [Reglerne for cloudsessioner](cloud-sessioner.md) siger, hvad der kan køre i skyen, og hvad der kræver Mac'en.
+[Overdragelsen](superpowers/plans/2026-12-25-redaktion-sky-overdragelse.md) siger, hvilke dele af redaktionens etape 3-7 der kan begynde
+hvornår, med startbeskeder. GitHub tager nu kun ændringer på main gennem en PR.
+
 ## 2026-12-25 — Læserne ser redaktionens oplysninger (#552 etape 2c)
 
 - Har redaktionen en bedre kilde end bogen, vises oplysningen nu under bogens ord med mærket »Redaktionens oplysning«, på web og i appen.
