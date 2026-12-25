@@ -28,6 +28,11 @@ describe('TilfoejEjerSheet (#749)', () => {
     expect(view.UNSAFE_getByType(Modal).props.visible).toBe(false);
   });
 
+  it('arket står oven på tastaturet', () => {
+    const view = render(<TilfoejEjerSheet onClose={jest.fn()} onGem={jest.fn()} />);
+    expect(view.getByTestId('tastatur-ramme')).toBeTruthy();
+  });
+
   it('rolle og kilde er radioknapper med valgt tilstand og ●-markør', () => {
     const view = render(<TilfoejEjerSheet onClose={jest.fn()} onGem={jest.fn()} />);
     const kilde = view.getByRole('radio', { name: /DAA 1900/ });

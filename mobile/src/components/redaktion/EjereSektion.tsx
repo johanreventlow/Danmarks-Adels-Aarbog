@@ -69,7 +69,8 @@ export function EjereSektion({ godsId, forvalgtPersonId }: { godsId: string; for
           setPending({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId: godsId, payload });
         }} />
     ) : null}
-    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)} onApplied={() => {
+    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)}
+      onUafklaret={() => { void genindlaesRedaktion(undefined, { uafklaret: true }); void hent(); }} onApplied={() => {
       setPending(null);
       setAaben(false);
       setTilfoejet(true);

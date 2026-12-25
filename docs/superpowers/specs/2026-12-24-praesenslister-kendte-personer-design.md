@@ -1,6 +1,6 @@
 # Præsenslister: én import, der opdaterer dem, vi har, og opretter dem, der er kommet til
 
-Status: **retningen er godkendt af projektejeren 2026-12-25** (`docs/decisions.md`); punkterne i afsnit 10 er åbne. Sag: #883. Bygger på
+Status: **retningen er godkendt af projektejeren 2026-12-25** (`docs/decisions.md`); punkterne i afsnit 10 er afgjort samme dag. Sag: #883. Bygger på
 [konceptet](2026-12-24-praesenslister-koncept-design.md) og
 [mangellisten](../../evidensbaseret-genimport/praesenslister-forundersoegelse/README.md#mangelliste).
 Ingen DDL, SQL-udkast eller import, før 7b's første import er kørt i prod, og projektejeren har sagt særskilt ja.
@@ -185,7 +185,8 @@ familien, eller posten sættes på listen over ikke oprettede.
 **N6. Nye bånd kan ændre det, andre ser.** Virkningerne tælles **i databasen**, før og efter, og står i arket, familie for familie:
 
 - **Familien lukkes for gæster og medlemmer.** `family_offentlig` kræver, at alle medlemmer er offentlige. Er barnet levende, skjules forældrenes vielse, familiens kilder og
-  billeder af familien, og forældrenes »nævnt«-år (`visning_floruit`) kan skifte. Det er den gældende regel og ændres ikke her.
+  billeder af familien, og forældrenes »nævnt«-år (`visning_floruit`) kan skifte. Det er den gældende regel. **Den ændres for vielsen** (projektejeren 2026-12-25, afsnit 10): er begge
+  ægtefæller offentlige, bliver vielsen stående for gæster. Ændringen er opgave B0 i planen og skal være i prod før N1-N7.
 - **En afdød kan ses med en ny, tom familie.** En medlemsrække vises, når personen i rækken er offentlig, også når familien er skjult. Får en kendt, afdød person en levende ægtefælle eller
   et levende barn i en ny familie, kan gæster se, at familien findes, og dens nummer i rækken, men ikke hvem den er med. Sådan er det i dag for alle familier med en levende.
 - **Stamtavlens kilde på børneflokken kan forsvinde.** For 2018-20 og 1939 (`relation-child-v1`) kræver reglen, at forælderen har netop én familie med børn, og den sammenligner alle
@@ -351,8 +352,8 @@ Læst i `schema.sql`. Rækkerne om udgivelse og aktivering er også kørt i en e
 |---|---|
 | Skal tillægget være næste mål efter 7b, og skal det både opdatere og oprette? | **Afgjort 2026-12-25: ja** |
 | **Afgjort 2026-12-25: B.** Gælder beslutningen fra 2026-11-14, om at bogens tekst bliver stående efter en sletning, også præsenslister (A, B eller C i afsnit 6)? | B. En liste handler næsten kun om nulevende. Svaret rammer også den første liste: 48 af de 89 i 2012-14 står som levende |
-| Skal bekræftelser skrives, eller kun det nye og ændrede? | Skriv dem: det er dem, der viser, hvor sikker en dato er |
-| Må nye bånd ændre det, gæster ser (N6): en vielse, der skjules, og en afdød med en ny, tom familie? | Ja: det er de regler, der gælder i dag, og arket viser hver familie |
+| Skal bekræftelser skrives, eller kun det nye og ændrede? | **Afgjort 2026-12-25: skriv dem.** Grunden: det er dem, der viser, hvor sikker en dato er |
+| Må nye bånd ændre det, gæster ser (N6): en vielse, der skjules, og en afdød med en ny, tom familie? | **Afgjort 2026-12-25: vielsen skal blive ved med at være synlig**, når begge ægtefæller er offentlige. Den tomme familie følger reglen i dag |
 
 ## 11. Forslag til linje i `docs/decisions.md`, når punkterne i afsnit 10 er afgjort
 

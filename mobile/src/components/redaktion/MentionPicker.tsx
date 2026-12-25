@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { fetchRedaktionPersoner, type RedPerson } from '../../data/redaktionRead';
-import { oversaetFejl } from '../../data/redaktionWrite';
+import { oversaetLaeseFejl } from '../../data/redaktionWrite';
 import { searchPool } from '../../data/selectors';
 import { makeToken } from '@daa/core';
 import { Colors } from '../../theme/tokens';
@@ -27,7 +27,7 @@ export function MentionPicker({ onVælg, onClose }: {
     setStatus('loading');
     fetchRedaktionPersoner()
       .then((p) => { setPersoner(p); setStatus('ready'); })
-      .catch((e: any) => { setFejl(oversaetFejl(e.message)); setStatus('error'); });
+      .catch((e: any) => { setFejl(oversaetLaeseFejl(e.message)); setStatus('error'); });
   }, []);
   useEffect(() => { indlæs(); }, [indlæs]);
 
