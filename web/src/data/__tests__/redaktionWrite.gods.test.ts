@@ -70,12 +70,12 @@ describe('tilfoejEjerforhold (byejendom-ejerforhold)', () => {
   });
   it('databasens fejl vises som danske forklaringer uden kode', () => {
     expect(oversaetFejl('ESTATE_IKKE_GODS: gods 12 er markeret »ikke et gods« og kan ikke få ejerforhold'))
-      .toBe('Gods 12 er markeret »ikke et gods« og kan ikke få ejerforhold.');
-    expect(oversaetFejl('EJERFORHOLD_PERIODE: perioden »x« indeholder intet årstal')).toBe('Perioden »x« indeholder intet årstal.');
+      .toBe('Posten er markeret »ikke et gods«, så det kan ikke lade sig gøre. Intet er gemt.');
+    expect(oversaetFejl('EJERFORHOLD_PERIODE: perioden »x« indeholder intet årstal')).toBe('Perioden mangler et årstal. Skriv et årstal, eller lad feltet stå tomt.');
     expect(oversaetFejl('EJERFORHOLD_CITAT_TOMT: et ejerforhold skal have bogens formulering som citat'))
       .toBe('Et ejerforhold skal have bogens formulering som citat.');
     expect(oversaetFejl('EJERFORHOLD_ROLLE: rollen »x« er ikke ejer, medejer, panthaver, forpagter eller lejer'))
-      .toBe('Rollen »x« er ikke ejer, medejer, panthaver, forpagter eller lejer.');
+      .toBe('Kun forholdene ejer, medejer, panthaver, forpagter og lejer kan rettes her. Intet er gemt.');
     expect(oversaetFejl('PERSON_FINDES_IKKE: person 7 findes ikke')).toBe('Person 7 findes ikke.');
     expect(oversaetFejl('KILDE_SIDE_UDEN_FOR_SIDEKORT: side 999 (af »999«) findes ikke i sidekortet for X'))
       .toBe('Side 999 (af »999«) findes ikke i sidekortet for X.');
