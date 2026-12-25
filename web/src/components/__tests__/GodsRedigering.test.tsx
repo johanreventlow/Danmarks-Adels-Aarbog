@@ -514,4 +514,70 @@ describe('Ret en ejer fra godsets side (2e, #552)', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(form()).toBeTruthy();
   });
+
+  const to = () => [ejer(), ejer({ relationId: '900403', personId: '71', periode: '1800-1810' })];
+  const andenKnap = () => screen.getAllByRole('button', { name: /^Ret / }).find((b) => b.textContent === 'Ret')!;
+
+  it('fokus går ind i formularen, som rulles frem, og tilbage til »Ret« ved lukning', async () => {
+    const rul = vi.fn();
+    Element.prototype.scrollIntoView = rul;
+    hentEjere.mockResolvedValue([ejer()]);
+    render(<Side />);
+    await aabn();
+    expect(document.activeElement).toBe(within(form()).getByLabelText('Rolle'));
+    expect(rul).toHaveBeenCalledWith({ block: 'nearest' });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Annullér' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ret Anna Prøvesen' }));
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it('er rækken væk efter gem, går fokus til listens overskrift', async () => {
+    hentEjere.mockResolvedValueOnce([ejer()]).mockResolvedValueOnce([ejer()]).mockResolvedValue([]);
+    render(<Side />);
+    await aabn();
+    fireEvent.change(periode(), { target: { value: '1781-1800' } });
+    await klikGem();
+    await screen.findByText('Ingen ejere registreret.');
+    expect(document.activeElement).toBe(screen.getByText('Ejere'));
+  });
+
+  it('»Prøv igen« efter »ændret imens«: mens listen hentes, står der ikke, at siden er hentet igen', async () => {
+    let loes!: (r: GodsEjerforhold[]) => void;
+    hentEjere.mockResolvedValueOnce([ejer()]).mockResolvedValueOnce([ejer({ rolle: 'lejer' })]).mockRejectedValueOnce(new Error('nede'))
+      .mockReturnValue(new Promise<GodsEjerforhold[]>((r) => { loes = r; }));
+    render(<Side />);
+    await aabn();
+    fireEvent.change(periode(), { target: { value: '1781-1800' } });
+    await klikGem();
+    fireEvent.click(await screen.findByRole('button', { name: 'Prøv igen' }));
+    expect(screen.getByText('Henter ejere…')).toBeTruthy();
+    expect(form().textContent).toContain('Ejerforholdet er ændret imens. Siden hentes igen…');
+    expect(form().textContent).not.toContain('Siden er hentet igen');
+    await act(async () => { loes([ejer({ rolle: 'lejer' })]); });
+    expect(form().textContent).toContain('Siden er hentet igen');
+  });
+
+  it.each([['Bliv', 'Anna Prøvesen', '1781-1800'], ['Forlad uden at gemme', 'Annelise Testesen', '1800-1810']])(
+    'skift til en anden ejer med ugemt tekst: »%s«', async (svar, navn, vaerdi) => {
+      hentEjere.mockResolvedValue(to());
+      render(<><Side /><UgemtDialog /></>);
+      await screen.findByRole('button', { name: 'Ret Anna Prøvesen' });
+      await aabn();
+      fireEvent.change(periode(), { target: { value: '1781-1800' } });
+      fireEvent.click(andenKnap());
+      await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: svar })); });
+      const gruppe = screen.getByRole('group', { name: `Ret ejerforholdet for ${navn}` });
+      expect((within(gruppe).getByLabelText('Periode, som bogen skriver den (valgfri)') as HTMLInputElement).value).toBe(vaerdi);
+      expect(ugemteFormularer()).toHaveLength(svar === 'Bliv' ? 1 : 0);
+      expect(run).not.toHaveBeenCalled();
+    });
+
+  it('står samme person flere gange, nævner knap og overskrift rolle og periode', async () => {
+    hentEjere.mockResolvedValue([ejer(), ejer({ relationId: '900403', rolle: 'lejer', periode: '1800-1810' })]);
+    render(<Side />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ret Anna Prøvesen, Lejer, 1800-1810' }));
+    expect(screen.getByRole('button', { name: 'Ret Anna Prøvesen, Ejer, 1780-1800' })).toBeTruthy();
+    const gruppe = screen.getByRole('group', { name: 'Ret ejerforholdet for Anna Prøvesen, Lejer, 1800-1810' });
+    expect(within(gruppe).getByText('Ret: Anna Prøvesen, Lejer, 1800-1810')).toBeTruthy();
+  });
 });

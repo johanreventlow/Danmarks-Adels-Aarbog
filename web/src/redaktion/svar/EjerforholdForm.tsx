@@ -37,7 +37,7 @@ export type EjerforholdMaal = Forhold & { relationId: number; aftryk: string };
 const kladdeFor = ({ relationId, aftryk, rolle, periode }: EjerforholdMaal): Kladde =>
   ({ rolle, periode, start: { rolle, periode }, relationId, aftryk });
 
-export function EjerforholdForm({ noegle, navn, maal, nuStaar, vist, genlaes, genhent, genhentFejl = false, gem, virkning, over, onGemt, onAnnuller }: {
+export function EjerforholdForm({ noegle, navn, maal, nuStaar, vist, genlaes, genhent, genhentFejl = false, henter = false, gem, virkning, over, onGemt, onAnnuller }: {
   noegle: string; // i registret over ugemt tekst
   navn: string; // formularens navn i samme register
   maal: EjerforholdMaal | null; // null: intet valgt, eller forholdet kan ikke (længere) rettes
@@ -46,6 +46,7 @@ export function EjerforholdForm({ noegle, navn, maal, nuStaar, vist, genlaes, ge
   genlaes: () => Promise<'uaendret' | 'aendret'>; // frisk læsning, før noget sendes
   genhent: () => void; // forholdet er ændret imens
   genhentFejl?: boolean;
+  henter?: boolean; // kalderen henter lige nu, og `vist` rummer imens hverken det gamle eller det nye
   gem: (f: Forhold, onKonflikt: () => boolean) => Promise<boolean>; // sand: gemt (ikke øvetilstand eller fejl)
   virkning?: (f: Forhold) => string; // hvad læserne kommer til at se
   over?: (laast: boolean, nulstil: () => void) => ReactNode; // det, kalderen viser over felterne
@@ -53,6 +54,7 @@ export function EjerforholdForm({ noegle, navn, maal, nuStaar, vist, genlaes, ge
 }) {
   const [kladde, setKladde] = useState<Kladde | null>(() => (maal ? kladdeFor(maal) : null));
   const g = useGem(vist);
+  const venter = g.venter || (g.aendret && henter);
   const id = maal?.relationId ?? null;
   const nu = maal?.aftryk ?? null;
   useEffect(() => {
@@ -92,8 +94,8 @@ export function EjerforholdForm({ noegle, navn, maal, nuStaar, vist, genlaes, ge
   return (
     <>
       {over?.(g.gemmer, () => { setKladde(null); g.nulstil(); })}
-      {g.aendret && <div role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(genhentFejl, g.venter, 'Ejerforholdet')}</div>}
-      {g.aendret && !g.venter && nuStaar && <p style={{ margin: '4px 0 0' }}>Nu står der: {forholdNavn(nuStaar)}</p>}
+      {g.aendret && <div role="alert" style={{ margin: '10px 0 0', color: T.bordeaux }}>{aendretImens(genhentFejl, venter, 'Ejerforholdet')}</div>}
+      {g.aendret && !venter && nuStaar && <p style={{ margin: '4px 0 0' }}>Nu står der: {forholdNavn(nuStaar)}</p>}
       {!aktuel && aendret && <p style={{ margin: '8px 0 0', userSelect: 'text' }}>Det, du skrev: {skrevet}</p>}
       {aktuel && (
         <>

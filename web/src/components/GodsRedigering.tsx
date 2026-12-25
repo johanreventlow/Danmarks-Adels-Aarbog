@@ -75,8 +75,8 @@ export function GodsRedigering({ gods, side, godser, sources, personer, forvalgt
   );
 }
 
-const sektion = (titel: string) => (
-  <div style={{ marginTop: 24, fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 10 }}>{titel}</div>
+const sektion = (titel: string, ref?: React.Ref<HTMLDivElement>) => (
+  <div ref={ref} tabIndex={ref ? -1 : undefined} style={{ marginTop: 24, fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 10 }}>{titel}</div>
 );
 const boks: React.CSSProperties = { background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '14px 15px' };
 const felt: React.CSSProperties = { width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px' };
@@ -239,7 +239,11 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
   run: Koer; onAendret: () => void;
 }) {
   // Den række, der rettes. Formularen står under listen, så det skrevne ikke forsvinder, hvis listen ikke kan hentes igen.
-  const [aaben, setAaben] = useState<{ relationId: string; personId: string } | null>(null);
+  const [aaben, setAaben] = useState<{ relationId: string; personId: string; navn: string } | null>(null);
+  const liste = useRef<HTMLDivElement>(null);
+  const formular = useRef<HTMLDivElement>(null);
+  const overskrift = useRef<HTMLDivElement>(null);
+  const senest = useRef<string | null>(null); // den række, formularen sidst stod åben for
   const [rows, setRows] = useState<GodsEjerforhold[] | null>(null);
   const [fejl, setFejl] = useState(false);
   useEffect(() => {
@@ -250,15 +254,31 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
   }, [gods.id, revision]);
   const rolleLabel = (kode: string) => EJERFORHOLD_ROLLER.find((r) => r.kode === kode)?.label ?? kode;
   const personNavn = (id: string) => personer.find((x) => x.id === id)?.navn ?? `#${id}`;
+  // Står personen flere gange på godset, siger rolle og periode, hvilket forhold der rettes.
+  const forholdNavn = (r: GodsEjerforhold) => ((rows?.filter((x) => x.personId === r.personId).length ?? 0) > 1
+    ? [personNavn(r.personId), rolleLabel(r.rolle), r.periode].filter(Boolean).join(', ') : personNavn(r.personId));
+  // Fokus ind i formularen, når den åbner; tilbage til rækkens »Ret« (eller overskriften, hvis den er væk), når den lukker.
+  const aabenId = aaben?.relationId;
+  useEffect(() => {
+    if (!aabenId) return;
+    formular.current?.scrollIntoView?.({ block: 'nearest' }); // jsdom har ingen scrollIntoView
+    (formular.current?.querySelector<HTMLElement>('select, input') ?? formular.current)?.focus();
+  }, [aabenId]);
+  useEffect(() => {
+    if (aabenId) { senest.current = aabenId; return; }
+    // Kun et tabt fokus flyttes: også når rækken først forsvinder ved den næste hentning.
+    if (!senest.current || (document.activeElement && document.activeElement !== document.body)) return;
+    (liste.current?.querySelector<HTMLElement>(`[data-ret="${senest.current}"]`) ?? overskrift.current)?.focus();
+  }, [aabenId, rows]);
   const formNoegle = (relationId: string) => `gods:${gods.id}:ejerforhold:${relationId}`;
   const aabn = (r: GodsEjerforhold) => {
-    const skift = () => setAaben({ relationId: r.relationId, personId: r.personId });
+    const skift = () => setAaben({ relationId: r.relationId, personId: r.personId, navn: forholdNavn(r) });
     if (aaben) forladSikkert(skift, formNoegle(aaben.relationId)); else skift();
   };
   return (
     <>
-      {sektion('Ejere')}
-      <div style={boks} data-ejerliste>
+      {sektion('Ejere', overskrift)}
+      <div ref={liste} style={boks} data-ejerliste>
         {fejl ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Kunne ikke hente ejerne{' '}
           <button type="button" onClick={() => onAendret()}>Prøv igen</button></div>
           : rows === null ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter ejere…</div>
@@ -274,7 +294,7 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
                 <div style={{ fontSize: 12.5, color: T.inkMuted }}>
                   {rolleLabel(r.rolle)}{r.periode ? ` · ${r.periode}` : ''} · Udgave: {r.udgave ?? '—'}
                   {r.kanRettes && aaben?.relationId !== r.relationId && (
-                    <button type="button" aria-label={`Ret ${personNavn(r.personId)}`} onClick={() => aabn(r)}
+                    <button type="button" aria-label={`Ret ${forholdNavn(r)}`} data-ret={r.relationId} onClick={() => aabn(r)}
                       style={{ border: 0, background: 'transparent', padding: '0 3px', marginLeft: 8, fontSize: 13, color: T.bordeaux, cursor: 'pointer' }}>Ret</button>
                   )}
                 </div>
@@ -285,12 +305,12 @@ function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
         {aaben && (() => {
           const id = aaben.relationId;
           const r = rows?.find((x) => x.relationId === id);
-          const navn = personNavn(aaben.personId);
+          const navn = r ? forholdNavn(r) : aaben.navn;
           const forhold = r ? { rolle: r.rolle, periode: r.periode ?? '' } : null;
           return (
-            <div key={id} role="group" aria-label={`Ret ejerforholdet for ${navn}`} style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${T.line}`, fontSize: 13.5 }}>
+            <div key={id} ref={formular} tabIndex={-1} role="group" aria-label={`Ret ejerforholdet for ${navn}`} style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${T.line}`, fontSize: 13.5 }}>
               <div style={{ fontWeight: 600 }}>Ret: {navn}</div>
-              <EjerforholdForm noegle={formNoegle(id)} navn={`Ejerforholdet for ${navn}`} vist={rows} genhentFejl={fejl}
+              <EjerforholdForm noegle={formNoegle(id)} navn={`Ejerforholdet for ${navn}`} vist={rows} genhentFejl={fejl} henter={rows === null && !fejl}
                 maal={r?.kanRettes ? { relationId: Number(id), ...forhold!, aftryk: JSON.stringify([r.rolle, r.periode, r.kanRettes]) } : null}
                 nuStaar={forhold} genhent={() => onAendret()}
                 genlaes={async () => {
