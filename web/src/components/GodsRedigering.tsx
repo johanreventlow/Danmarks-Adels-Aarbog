@@ -7,7 +7,8 @@ import { EJERFORHOLD_ROLLER, ejerforholdKanGemmes, UDEN_NAVN } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { useFletning } from '../data/fletning';
-import { andetUgemt, kasserUgemt, useMeldGemt, useUgemt } from '../data/ugemt';
+import { andetUgemt, forladSikkert, kasserUgemt, useMeldGemt, useUgemt } from '../data/ugemt';
+import { EjerforholdForm } from '../redaktion/svar/EjerforholdForm';
 import { AendretImens } from './AendretImens';
 import { bekraeftUgemt } from './BekraeftDialog';
 import { redaktionPersonPath } from '../data/nav';
@@ -65,7 +66,7 @@ export function GodsRedigering({ gods, side, godser, sources, personer, forvalgt
       <fieldset disabled={laast} style={FELTGRUPPE}>
       <NavnOgArt key={`na:${gods.id}`} gods={gods} foraeldet={foraeldet} run={run} onAendret={onAendret} />
       <HoererUnderForm key={`hu:${gods.id}`} gods={gods} side={side} godser={godser} sources={sources} run={run} onAendret={onAendret} />
-      <EjerListe key={`el:${gods.id}`} gods={gods} personer={personer} revision={revision} onOpenPerson={onOpenPerson} />
+      <EjerListe key={`el:${gods.id}`} gods={gods} personer={personer} revision={revision} onOpenPerson={onOpenPerson} run={run} onAendret={onAendret} />
       <TilfoejEjerForm key={`te:${gods.id}`} gods={gods} sources={sources} personer={personer} forvalgtPersonId={forvalgtPersonId} run={run} onAendret={onAendret} onEjerTilfoejet={onEjerTilfoejet} />
       </fieldset>
       <Sammenlaeg key={`sl:${gods.id}`} gods={gods} godser={godser} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt}
@@ -233,9 +234,12 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
 
 // Ejerne af godset i dag (kun redaktionen): person, rolle, periode og den udgave, påstanden er hentet fra (#749).
 // En fejlet hentning vises som fejl, aldrig som en tom liste.
-function EjerListe({ gods, personer, revision, onOpenPerson }: {
+function EjerListe({ gods, personer, revision, onOpenPerson, run, onAendret }: {
   gods: { id: string; slags: string | null }; personer: GodsPerson[]; revision: number; onOpenPerson?: (personId: string) => void;
+  run: Koer; onAendret: () => void;
 }) {
+  // Den række, der rettes. Formularen står under listen, så det skrevne ikke forsvinder, hvis listen ikke kan hentes igen.
+  const [aaben, setAaben] = useState<{ relationId: string; personId: string } | null>(null);
   const [rows, setRows] = useState<GodsEjerforhold[] | null>(null);
   const [fejl, setFejl] = useState(false);
   useEffect(() => {
@@ -245,11 +249,18 @@ function EjerListe({ gods, personer, revision, onOpenPerson }: {
     return () => { aktuel = false; };
   }, [gods.id, revision]);
   const rolleLabel = (kode: string) => EJERFORHOLD_ROLLER.find((r) => r.kode === kode)?.label ?? kode;
+  const personNavn = (id: string) => personer.find((x) => x.id === id)?.navn ?? `#${id}`;
+  const formNoegle = (relationId: string) => `gods:${gods.id}:ejerforhold:${relationId}`;
+  const aabn = (r: GodsEjerforhold) => {
+    const skift = () => setAaben({ relationId: r.relationId, personId: r.personId });
+    if (aaben) forladSikkert(skift, formNoegle(aaben.relationId)); else skift();
+  };
   return (
     <>
       {sektion('Ejere')}
       <div style={boks} data-ejerliste>
-        {fejl ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Kunne ikke hente ejerne</div>
+        {fejl ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Kunne ikke hente ejerne{' '}
+          <button type="button" onClick={() => onAendret()}>Prøv igen</button></div>
           : rows === null ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter ejere…</div>
           : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen ejere registreret.</div>
           : rows.map((r) => {
@@ -262,10 +273,48 @@ function EjerListe({ gods, personer, revision, onOpenPerson }: {
                 </Link>
                 <div style={{ fontSize: 12.5, color: T.inkMuted }}>
                   {rolleLabel(r.rolle)}{r.periode ? ` · ${r.periode}` : ''} · Udgave: {r.udgave ?? '—'}
+                  {r.kanRettes && aaben?.relationId !== r.relationId && (
+                    <button type="button" aria-label={`Ret ${personNavn(r.personId)}`} onClick={() => aabn(r)}
+                      style={{ border: 0, background: 'transparent', padding: '0 3px', marginLeft: 8, fontSize: 13, color: T.bordeaux, cursor: 'pointer' }}>Ret</button>
+                  )}
                 </div>
+                {r.spaerretFordi && <div style={{ fontSize: 12, color: T.inkMuted }}>{r.spaerretFordi}</div>}
               </div>
             );
           })}
+        {aaben && (() => {
+          const id = aaben.relationId;
+          const r = rows?.find((x) => x.relationId === id);
+          const navn = personNavn(aaben.personId);
+          const forhold = r ? { rolle: r.rolle, periode: r.periode ?? '' } : null;
+          return (
+            <div key={id} role="group" aria-label={`Ret ejerforholdet for ${navn}`} style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${T.line}`, fontSize: 13.5 }}>
+              <div style={{ fontWeight: 600 }}>Ret: {navn}</div>
+              <EjerforholdForm noegle={formNoegle(id)} navn={`Ejerforholdet for ${navn}`} vist={rows} genhentFejl={fejl}
+                maal={r?.kanRettes ? { relationId: Number(id), ...forhold!, aftryk: JSON.stringify([r.rolle, r.periode, r.kanRettes]) } : null}
+                nuStaar={forhold} genhent={() => onAendret()}
+                genlaes={async () => {
+                  const nu = (await fetchGodsEjerforhold(gods.id)).find((x) => x.relationId === id);
+                  return r && nu && nu.rolle === r.rolle && nu.periode === r.periode && nu.kanRettes === r.kanRettes ? 'uaendret' : 'aendret';
+                }}
+                gem={async (f, onKonflikt) => {
+                  const res = await run({ art: 'retEjerforhold', subjektType: 'person', subjektId: aaben.personId, relationId: id,
+                    payload: { rolle: f.rolle, periodeRaw: f.periode } }, 'Ret ejerforhold', { onKonflikt });
+                  if (!res || res.dryRun) return false;
+                  onAendret(); // her, ikke i onGemt: den springes over, når gemmet besvarer et ventende »forlad siden?«
+                  return true;
+                }}
+                onGemt={() => setAaben(null)} onAnnuller={() => forladSikkert(() => setAaben(null), formNoegle(id))}
+                over={() => (
+                  <>
+                    <p style={{ margin: '6px 0 0', fontSize: 12.5, color: T.inkMuted }}>Her kan kun læsefejl rettes.</p>
+                    {rows && !r && <p role="alert" style={{ color: T.danger }}>Det valgte ejerforhold står her ikke længere.</p>}
+                    {r && !r.kanRettes && <p role="alert" style={{ color: T.danger }}>{r.spaerretFordi}</p>}
+                  </>
+                )} />
+            </div>
+          );
+        })()}
       </div>
     </>
   );
