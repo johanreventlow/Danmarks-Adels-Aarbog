@@ -39,6 +39,8 @@ _SLAEGTSORD = _IKKE_NAVN | {a + b for a in ("søster", "broder", "sted", "stif",
 _EFTER_NAVN = frozenset({"til", "paa", "på", "i", "fra", "ved", "levede", "død", "enke", "datter", "søn", "og", "f", "født"})
 #: Fornavne, bogen forkorter midt i navnet.
 _FORKORTET = frozenset({"marg", "cathr", "cath", "kath", "magd", "christ", "elis", "soph", "charl", "carol", "fred", "wilh", "vilh", "ferd", "alex", "henr", "kirst"})
+#: Adelstitler inde i navnet, som v3's liste (og databasens) ikke kender i den gamle stavemåde.
+_GAMLE_ADELSTITLER = frozenset({"comtesse", "friin"})
 _PARTIKLER = v3.PARTICLES | {"v.", "d."}
 
 
@@ -95,8 +97,10 @@ def navn(raw: str) -> tuple[int, int] | None:
             punktum = o == bare + "."
             if punktum and len(bare) > 1 and (len(bare) <= 3 or bare.lower() in _FORKORTET) and naeste[:1].isupper():
                 return None                              # »Fr. Prøve« eller en ny sætning: kan ikke afgøres
+            if punktum and len(bare) > 1 and naeste in _PARTIKLER and _partikler_foer_navn(ord_, i + 1):
+                return None                              # »Else Cathr. v. Prøve«: navnet fortsætter efter forkortelsen
             til, hele = pos + len(bare), hele + (len(bare) > 1)
-            if punktum and len(bare) == 1 and CAP.fullmatch(naeste.rstrip(",.;:?")):
+            if punktum and len(bare) == 1 and (CAP.fullmatch(naeste.rstrip(",.;:?")) or naeste in _PARTIKLER and _partikler_foer_navn(ord_, i + 1)):
                 continue                                 # en initial
             if o != bare:
                 break
@@ -151,9 +155,12 @@ def _propose(row: dict, cutoff: int, name_override: str | None) -> dict:
         if p["name_from"] != fra + fundet[0]:            # samme navn et andet sted i klausulen
             return {"tok": "U", "reason": "tvetydigt_vindue"}
         p = {**p, "span_from": fra, "span_to": til, "name_basis": "sheet" if name_override else "rule"}
-        if p["reason"] == "titel_i_navn" and v3.title_free(_uden_forkortede_partikler(tekst[p["name_from"]:p["name_to"]])):
+        navnet = tekst[p["name_from"]:p["name_to"]]
+        if p["reason"] == "titel_i_navn" and v3.title_free(_uden_forkortede_partikler(navnet)):
             aar = p["clause_years"]                      # som v3's sidste skridt
             p.update({"tok": "D", "reason": "aldersregel"} if aar and max(aar) <= cutoff else {"tok": "N", "reason": "kan_ikke_erklaeres_afdoed"})
+        if p["tok"] in ("D", "N") and _GAMLE_ADELSTITLER & set(navnet.lower().split()):
+            p.update(tok="U", reason="titel_i_navn")
     return p
 
 
