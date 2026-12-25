@@ -93,8 +93,9 @@ def _norm(t: str) -> str:
 
 
 def flad(t: str) -> str:
-    """Bogens rå linjer som løbende tekst: mærkerne foldet ud, sidemærker væk og orddelte ord samlet, som parseren gør det."""
-    dele = [x.strip() for x in _MARK.sub(r"\2", t).splitlines()]
+    """Bogens rå linjer som løbende tekst: mærker og tvivlstegn (`⟨?…⟩`) foldet ud, sidemærker væk og orddelte ord samlet, som
+    parseren gør det."""
+    dele = [x.strip() for x in _MARK.sub(r"\2", re.sub(r"⟨\?([^⟨⟩]*)⟩", r"\1", t)).splitlines()]
     dele = [x for x in dele if x and not re.match(r"#(?:pdfside|side|tavle|hoved)\b", x)]
     while len(dele) > 1:            # i bundter: `saml` på mange tusinde linjer ad gangen er langsom
         dele = [saml([(x, " " * len(x)) for x in dele[i:i + 50]])[0] for i in range(0, len(dele), 50)]
@@ -198,12 +199,13 @@ def _fund(foer: dict, udeladt: dict, haystack: list[tuple[str, str]], slaegtsnav
     fulde, se = (re.compile("|".join(sorted(x))) if x else None for x in _naale(foer, udeladt, slaegtsnavne))
     hele, dato, ord_ = set(), set(), set()
     for noegle, t in haystack:
-        t = _norm(t) + "\n\n" + _norm(flad(t))        # både som skrevet og som parseren læser det
-        if fulde and fulde.search(t):
+        # både som skrevet og som parseren læser det; hver for sig, så slutningen af den ene ikke danner et navn med den anden
+        former = {_norm(t), _norm(flad(t))}
+        if fulde and any(map(fulde.search, former)):
             hele.add(noegle)
-        elif noegle in datoer and datoer[noegle].search(t):
+        elif noegle in datoer and any(map(datoer[noegle].search, former)):
             dato.add(noegle)
-        elif se and se.search(t):
+        elif se and any(map(se.search, former)):
             ord_.add(noegle)
     return hele, dato, ord_
 

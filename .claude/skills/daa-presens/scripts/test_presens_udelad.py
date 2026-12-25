@@ -407,7 +407,7 @@ def test_kommandolinjen_viser_kun_noegler_og_antal(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("skrevet", ["Anna (Ninne) Oda", "Anna komtesse Oda", "Anna Ninne Oda", "{spk:Anna}{k: Oda}", "An-\nna Oda",
-                                     "Anna° Oda"])
+                                     "Anna° Oda", "An⟨?n⟩a Oda"])
 def test_det_fulde_navn_findes_med_kaldenavn_titel_maerker_og_orddeling(tmp_path, skrevet):
     res = liste(post("a", "Anna Oda", foraelder="far", kaldenavn="Ninne"), post("b", "Bo", foraelder="far", tekst=f"Hos {skrevet}."))
     with pytest.raises(pe.EksportFejl, match="FULDT_NAVN:L1#b"):
@@ -421,4 +421,9 @@ def test_det_fulde_navn_findes_med_kaldenavn_titel_maerker_og_orddeling(tmp_path
 
 def test_to_personer_i_samme_saetning_er_ikke_et_fuldt_navn():
     res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Bo", foraelder="far", tekst="Anna og Oda var der."))
+    assert fjern(res, ["L1#b"], poster=["L1#a"])
+
+
+def test_tekst_og_navn_hver_for_sig_bliver_ikke_til_et_fuldt_navn():
+    res = liste(post("a", "Anna Oda", foraelder="far"), post("b", "Oda", foraelder="far", tekst="Søster til Anna"))
     assert fjern(res, ["L1#b"], poster=["L1#a"])

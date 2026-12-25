@@ -103,7 +103,7 @@ def test_en_post_over_et_sideskift_finder_begge_sider(tmp_path, capsys):
 
 @pytest.mark.parametrize("raa", [
     "1) {spk:Annine}{k: Oda}, f. 1981.", "1) Annine {sp:Ninne} Oda", "1) {spk:Annine} ({sp:Ninne}) {k:Oda}",
-    "1) Komtesse Annine komtesse Oda", "Hos An-\nnine Oda.", "Hos {spk:An-}\n{spk:nine} O-\n#pdfside 8\nda.", "Annine° Oda",
+    "1) Komtesse Annine komtesse Oda", "Hos An-\nnine Oda.", "Hos {spk:An-}\n{spk:nine} O-\n#pdfside 8\nda.", "Annine° Oda", "Anni⟨?n⟩e Oda",
     '{"raa": "Hos An-\\nnine\\n{k:Oda}"}'])
 def test_navnet_findes_gennem_bogens_maerker_og_orddeling(tmp_path, capsys, raa):
     rod = _mappe(tmp_path)
