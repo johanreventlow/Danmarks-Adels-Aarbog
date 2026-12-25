@@ -49,12 +49,16 @@ def kontrol(basis: dict) -> dict:
 
 
 def paa_identitet(raekker: list[dict], identitet: dict[str, int]) -> dict[int, list[dict]]:
-    """identitet → personerne i basis.  Flere end én betyder, at sammenligningen siden har samlet to, vi har hver for sig."""
+    """identitet → personerne i basis.  Flere end én betyder, at sammenligningen siden har samlet to, vi har hver for sig.  Har den
+    omvendt delt en, vi har som én, kan ingen vide, hvem af dem listen taler om; så passer basis og sammenligning ikke sammen."""
     ud: dict[int, list[dict]] = {}
     for r in raekker:
         if any(n["id"] not in identitet for n in r["noder"]):
             raise TillaegFejl(f"NODE_UDEN_IDENTITET:{r['id']}")
-        for i in sorted({identitet[n["id"]] for n in r["noder"]}):
+        flere = {identitet[n["id"]] for n in r["noder"]}
+        if len(flere) > 1:
+            raise TillaegFejl(f"BASIS_FLERE_IDENTITETER:{r['id']}")
+        for i in flere:
             ud.setdefault(i, []).append(r)
     return ud
 

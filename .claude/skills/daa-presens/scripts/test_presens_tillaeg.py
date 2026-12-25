@@ -837,3 +837,28 @@ def test_planens_kontrolsum_foelger_svarene(tmp_path):
     k = kort(foer, "UDEN_BAAND")[0]["id"]
     ny, fra = (_koer(tmp_path, "L1", "S", {k: {"valg": v}}, ny=False)[1]["plan_sha256"] for v in ("ny", "ikke_oprettet"))
     assert foer["plan_sha256"] == igen["plan_sha256"] and len({foer["plan_sha256"], ny, fra}) == 3
+
+
+# --- fund fra gennemgangen (#883)
+
+def test_en_person_i_basis_med_noder_i_to_identiteter_stopper():
+    b = basis(person("far"), person("ole"))
+    e, noder, s = opdeling(b, liste(post("far")))
+    b["personer"][0]["noder"].append(b["personer"].pop(1)["noder"][0])
+    with pytest.raises(pb.TillaegFejl, match="BASIS_FLERE_IDENTITETER:S#I-1"):
+        laeg(e, noder, s, b, {})
+
+
+@pytest.mark.parametrize("felt,type_,k", [("foedt", "fødsel", "foedsel"), ("doed", "død", "doed")])
+def test_modstrid_med_en_kilde_gaar_forud_for_mere_praecis_mod_en_anden(felt, type_, k):
+    b = med_node(basis(person("far", **{felt: "1950"})), **{k: dato("1950-01-02")})
+    kob = [("L0#far", "S#I-1"), ("L1#far", "S#I-1")]
+    p = plan(liste(post("far", **{felt: "1950-03-04"})), b, samme=kob)
+    assert (en(p, type_), len(p["kort"])) == (("kort", None, "L0#far"), 1)
+    assert en(plan(liste(post("far", **{felt: "1950-01-02"})), b, samme=kob), type_)[0] == "bekraeftet"
+
+
+def test_modstrid_gaar_ogsaa_forud_for_navnet():
+    b = med_node(basis(person("anton", foedt="1950-01-02")), navn="Anton Bo")
+    p = plan(liste(post("far", "Anton Carl", foedt="1950-01-02")), b, samme=[("L0#far", "S#I-1")])
+    assert (en(p, "navn")[::2], [k["grund"] for k in p["kort"]]) == (("kort", "L0#far"), ["MODSTRID_NAVN"])

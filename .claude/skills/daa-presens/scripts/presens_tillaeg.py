@@ -426,7 +426,7 @@ def _virkning(f: dict, person: dict[str, dict], basis: dict) -> list[str]:
 
 _KUN_I_TEKSTEN = ("kaldenavn", "andet_kaldenavn", "foedenavn", "til", "orden")
 _KODE = {"fødsel": "FOEDSEL", "død": "DOED"}
-_RANG = ("bekraeftet", "mere_praecis", "modstrid", "aendret")
+_RANG = ("bekraeftet", "modstrid", "mere_praecis", "aendret")       # en modstrid med én kilde må ikke skjules af en, der ved mindre
 #: (udfald, nuance, den node, oplysningen er holdt op mod, grund)
 Dom = tuple[str, "str | None", "str | None", "str | None"]
 NYT: Dom = ("nyt_faktum", None, None, None)
