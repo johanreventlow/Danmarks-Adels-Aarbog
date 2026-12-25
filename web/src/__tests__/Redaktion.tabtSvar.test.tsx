@@ -494,7 +494,7 @@ describe('R39-12: hentefejl i »Forældre«-felterne', () => {
   test('»Forældre ukendt«: ingen felter eller gem-knap, før den gemte markering er hentet', async () => {
     mocks.fetchForaeldreUkendtMarkering.mockRejectedValue(new Error('eksempelfejl'));
     await vis();
-    const fejl = await within(felt()).findByRole('alert');
+    const fejl = await within(await screen.findByRole('group', { name: 'Forældre ukendt' })).findByRole('alert');
     expect(fejl.textContent).toMatch(/Kunne ikke hente, om personen er markeret/);
     expect(within(felt()).queryByText(/^(Markér|Opdatér)$/)).toBeNull();
     expect(within(felt()).queryByRole('combobox')).toBeNull();

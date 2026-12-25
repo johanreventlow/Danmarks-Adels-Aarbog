@@ -2720,7 +2720,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
         <PanelGraense navn="Forældre" noegle={p.id}>
         <ForaeldreUkendtControl key={p.id} personId={p.id} revision={aendringsRevision} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
-        <ForaeldrePaastandeControl personId={p.id} run={run} sammeSom={sammeSom} koblinger={sammeSomHentning} hentKoblinger={() => hentSammeSomIgen(p.id)} />
+        <ForaeldrePaastandeControl key={p.id} personId={p.id} run={run} sammeSom={sammeSom} koblinger={sammeSomHentning} hentKoblinger={() => hentSammeSomIgen(p.id)} />
         </PanelGraense>
 
         {showAnno && (
