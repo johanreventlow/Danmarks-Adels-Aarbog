@@ -171,8 +171,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   }
 
   // Navnene læses fra storen, når der hentes: gem-arket kan holde en ældre genhent-funktion, som ellers lagde gamle navne
-  // tilbage. Modellen er stadig afhængighed, så der hentes igen, når den skifter.
-  const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, useStore.getState().redaktionAux), [id, redaktionAux]));
+  // tilbage. `??` holder modellen som ægte afhængighed (også for React Compiler), så der hentes igen, når den skifter.
+  const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, useStore.getState().redaktionAux ?? redaktionAux), [id, redaktionAux]));
   const relationer = relationerH.data ?? INGEN_RELATIONER;
   const [pickerType, setPickerType] = useState<'estate' | null>(null);
   const valgtEntitet = useRef<{ objektType: string; objektId: string; navn: string } | null>(null);
@@ -196,7 +196,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const ssKanter: SameAsEdge[] | null | 'fejl' = ssKanterH.status === 'fejl' ? 'fejl' : ssKanterH.data;
 
   // Familie (2C-2b): redigerbar partner+barn-sektion.
-  const familieH = useHentning<PersonFamilie>(noegle, useCallback(() => fetchPersonFamilie(id!, useStore.getState().redaktionModel), [id, redaktionModel]));
+  const familieH = useHentning<PersonFamilie>(noegle, useCallback(() => fetchPersonFamilie(id!, useStore.getState().redaktionModel ?? redaktionModel), [id, redaktionModel]));
   const familie = familieH.data ?? INGEN_FAMILIE;
 
   // Add-flow state for familie:
@@ -449,11 +449,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           </Mono>
         ) : null}
         <SektionGraense navn="Oplysninger" tegn={() => (<>
-        {evH.status === 'fejl' ? (
-          <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} />
-        ) : ev === null ? (
+        {/* Fejler en genhentning, bliver kortene stående under fejlen: de holder tekst, der ikke er gemt. */}
+        {evH.status === 'fejl' ? <HenteFejl hvad="personens oplysninger" onProevIgen={evH.genhent} /> : null}
+        {ev === null ? (evH.status === 'fejl' ? null : (
           <Mono size={9} color={Colors.inkMuted} style={{ marginVertical: 8 }}>Henter oplysninger…</Mono>
-        ) : (<>
+        )) : (<>
         {FELTER.map((felt) => {
           const facts = ev?.felter[felt] ?? [];
           return (

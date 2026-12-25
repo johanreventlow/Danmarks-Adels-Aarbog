@@ -7,6 +7,8 @@ const mockFamilie = jest.fn();
 let mockGemt: (result?: unknown) => unknown;
 let mockFokus: () => void;
 const mockEvidens = jest.fn();
+const mockHaendelser = jest.fn();
+const mockRelationer = jest.fn();
 const mockSletPreview = jest.fn();
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '-1' }),
@@ -28,7 +30,8 @@ jest.mock('../../data/redaktionRead', () => {
   const venter = () => new Promise(() => undefined);
   return {
     ...jest.requireActual('../../data/redaktionRead'),
-    fetchPersonEvidence: (...a: unknown[]) => mockEvidens(...a), fetchPersonRelationer: venter, fetchHaendelserForPerson: venter,
+    fetchPersonEvidence: (...a: unknown[]) => mockEvidens(...a), fetchPersonRelationer: (...a: unknown[]) => mockRelationer(...a),
+    fetchHaendelserForPerson: (...a: unknown[]) => mockHaendelser(...a),
     fetchStoriesForPerson: venter, fetchForaeldreUkendtMarkering: venter, fetchSammeSomLinks: venter,
     fetchForaeldreSlot: venter, fetchBarnFamilie: venter, fetchPersonMedia: venter, fetchPersonPrivat: venter,
     fetchPersonFamilie: (...a: unknown[]) => mockFamilie(...a),
@@ -55,6 +58,8 @@ const navnIStoren = () => useStore.getState().redaktionModel?.byId['-1']?.name;
 beforeEach(async () => {
   jest.spyOn(Alert, 'alert').mockReset();
   mockEvidens.mockReset().mockReturnValue(new Promise(() => undefined));
+  mockHaendelser.mockReset().mockResolvedValue([]);
+  mockRelationer.mockReset().mockResolvedValue([]);
   mockFamilie.mockReset().mockResolvedValue({ somPartner: [], somBarn: [] });
   mockLoad.mockReset().mockResolvedValue(svar('Eksempel Gammel'));
   useStore.setState({ session: { user: { id: 'u1', email: 'u1@example.dk' } } as never, rolle: 'redaktion', model: null,
@@ -104,7 +109,7 @@ test('en fortrydelse i historikken henter også navnet igen', async () => {
   await waitFor(() => expect(navnIStoren()).toBe('Eksempel Fortrudt'));
 });
 
-test('trykkes der på et ark fra før hentningen landede, hentes »Familie« stadig med det nyeste navn', async () => {
+test('trykkes der på et ark fra før hentningen landede, hentes »Familie« og relationer stadig med de nyeste navne', async () => {
   render(<PersonEditor />);
   await screen.findByText('Eksempel Gammel');
   const gammeltArk = mockGemt;
@@ -114,15 +119,16 @@ test('trykkes der på et ark fra før hentningen landede, hentes »Familie« sta
   mockLoad.mockReturnValue(new Promise(() => undefined));
   await act(async () => { await gammeltArk(); });
   expect(mockFamilie.mock.lastCall![1].byId['-1'].name).toBe('Eksempel Ny');
+  expect(mockRelationer.mock.lastCall![1]).toBe(useStore.getState().redaktionAux);
 });
 
-test('når skærmen får fokus igen, hentes oplysningerne også', async () => {
+test('når skærmen får fokus igen, hentes oplysninger og hændelser også', async () => {
   render(<PersonEditor />);
   await screen.findByText('Eksempel Gammel');
   act(() => mockFokus()); // første fokus ved åbningen
-  const foer = mockEvidens.mock.calls.length;
-  act(() => mockFokus());
-  expect(mockEvidens.mock.calls.length).toBe(foer + 1);
+  const foer = [mockEvidens.mock.calls.length, mockHaendelser.mock.calls.length];
+  await act(async () => { mockFokus(); });
+  expect([mockEvidens.mock.calls.length, mockHaendelser.mock.calls.length]).toEqual(foer.map((n) => n + 1));
 });
 
 test('forsidens »Til gennemsyn« og sletteboksen viser redaktionens navn, ikke læsernes ældre', async () => {
@@ -137,4 +143,25 @@ test('forsidens »Til gennemsyn« og sletteboksen viser redaktionens navn, ikke 
     relationer: [{ rolle: 'partner', retning: 'ud', modpartId: -1 }], kanFortrydes: true, aarsag: null, sletningBlokeret: false });
   render(<SletBekraeftSheet personId="-2" onClose={jest.fn()} onDeleted={jest.fn()} />);
   expect(await screen.findByText(/Eksempel Ny/)).toBeTruthy();
+});
+
+test('fejler genhentningen ved fokus, bliver ugemt tekst i et faktakort stående, også efter »Prøv igen«', async () => {
+  const log = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const evidens = { koen: null, kanSes: true, felter: { titel: [{ felt: 'titel', faktatype: 'titel', factId: 5, konklusionAssertionId: 6,
+    oplysninger: [{ assertionId: 6, vaerdi: 'Eksempeltitel', kilder: [], erKonklusion: true }], uenig: false, stedId: null, stedNavn: null }] } };
+  mockEvidens.mockResolvedValue(evidens);
+  render(<PersonEditor />);
+  fireEvent.press((await screen.findAllByText('Eksempeltitel'))[0]);
+  fireEvent.press(screen.getByText('+ Tilføj oplysning'));
+  fireEvent.changeText(screen.getByPlaceholderText('Værdi'), 'Ugemt titel');
+  act(() => mockFokus()); // første fokus ved åbningen
+  mockEvidens.mockRejectedValue(new Error('net'));
+  await act(async () => { mockFokus(); });
+  expect(await screen.findByText(/Kunne ikke hente personens oplysninger/)).toBeTruthy();
+  expect(screen.getByDisplayValue('Ugemt titel')).toBeTruthy();
+  mockEvidens.mockResolvedValue(evidens);
+  await act(async () => { fireEvent.press(screen.getAllByText('Prøv igen')[0]); });
+  await waitFor(() => expect(screen.queryByText(/Kunne ikke hente personens oplysninger/)).toBeNull());
+  expect(screen.getByDisplayValue('Ugemt titel')).toBeTruthy();
+  log.mockRestore();
 });
