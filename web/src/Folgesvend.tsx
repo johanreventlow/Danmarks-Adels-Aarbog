@@ -521,7 +521,9 @@ export default function Folgesvend() {
   }, [mode, vaabenGrundlag, vaabenGalleri]);
   useEffect(() => { if (mode === 'about' && !aboutRaekker && !aboutFejl) fetchAbout().then(setAboutRaekker).catch(() => setAboutFejl(true)); }, [mode, aboutRaekker, aboutFejl]);
   // Slægtens egne tekster; id'et kommer fra listen, før den fra modellen. Kendes det ikke endnu, er indledningen stadig på vej.
-  const aboutId = sideSlaegt?.id ?? (model && standardSlaegtId(model)) ?? (slaegtsliste.fejl && model ? undefined : null);
+  const aboutId = sideSlaegt?.id ?? (model && standardSlaegtId(model)) ?? null;
+  // Hverken listen eller modellen siger, hvilken slægt siden er: en fejl med »Prøv igen«, aldrig alle slægters tekster.
+  const aboutUkendt = aboutId === null && slaegtsliste.fejl && model !== null;
   const about = useMemo<AboutSection[] | null>(() => (aboutRaekker && aboutId !== null ? byggAboutSections(aboutRaekker.rows, aboutRaekker.lineageRows, aboutId) : null), [aboutRaekker, aboutId]);
   // Gods-detalje-fetches (review 15 M3): cancelled-guard så en sen resolver for gods A ikke
   // permanent overskriver gods B's data, når man skifter gods hurtigt.
@@ -1123,7 +1125,7 @@ export default function Folgesvend() {
               besiddelserHref={pathForMode('estates', besiddelsesSlug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', besiddelsesSlug)); }}
               slaegtensKortHref={pathForMode('kort', besiddelsesSlug)} onSlaegtensKort={() => goToMode('kort', besiddelsesSlug)} />
             : mode === 'arms' ? <SlaegtensArmsView slaegt={sideSlaegt ?? SLAEGTER[0]} galleri={vaabenGalleri && vaabenGalleri.grundlag === vaabenGrundlag ? vaabenGalleri.billeder : null} />
-            : mode === 'about' ? <AboutView key={slug} slaegt={sideSlaegt ?? SLAEGTER[0]} model={slaegtModel} feedModel={feedModel} about={about} aboutFejl={aboutFejl} onProevAboutIgen={() => setAboutFejl(false)} estateCount={estatesFejl ? null : estatesHer?.length ?? null} onPick={visPerson}
+            : mode === 'about' ? <AboutView key={slug} slaegt={sideSlaegt ?? SLAEGTER[0]} model={slaegtModel} feedModel={feedModel} about={about} aboutFejl={aboutFejl || aboutUkendt} onProevAboutIgen={() => { setAboutFejl(false); if (aboutUkendt) slaegtsliste.proevIgen(); }} estateCount={estatesFejl ? null : estatesHer?.length ?? null} onPick={visPerson}
                 feed={{ estates: estatesHer, arms, meId: meCanon, focusId, bookmarkedIds: bookmarkIds,
                   bookmarksReady: bookmarks.ready, bookmarkHydrationVersion: bookmarks.hydrationVersion,
                   bookmarkOwnerId: session?.userId ?? null, hasBookmark: bookmarks.has, onSaveBookmark: saveOrPrompt,
