@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from build_import_manifest import _grundlag_krav, _heltal, _sha, barn_familie_ordinal, doedsgrundlag
+from build_import_manifest import _grundlag_krav, _heltal, _navn_har_titel, _sha, barn_familie_ordinal, doedsgrundlag
 from segment_flok import FORBEHOLD_EFTER, TVIVL_ORD, _UDSAGNSORD, inderste_parenteser, sen_foedsel, sikkert_aar, uden_klammer, uden_parenteser
 
 _LED = ("første", "andet", "tredje", "fjerde", "femte", "sjette", "syvende", "ottende", "niende", "tiende", "ellevte", "tolvte",
@@ -17,6 +17,9 @@ _KOEN = {"sønner": "mand", "søn": "mand", "døtre": "kvinde", "datter": "kvind
 _B = "[A-Za-zÀ-ÖØ-öø-ÿ]"
 _BARNEREF = re.compile(rf"([Bb]ørn|[Ss]ønner|[Dd]øtre|[Ss]øn|[Dd]atter)( ?\(\?\)|\?)?:"
                        rf"(?: *({_B}+) [Ss]lægte?led(?: +([IVX]+))?( ?\(\?\)|\?)?| *([0-9]{{1,3}})(?: *[-‑–—] *([0-9]{{1,3}}))?)?\.?")
+#: Adelstitler, som databasens titelliste ikke kender i den gamle stavemåde.
+GAMLE_ADELSTITLER = frozenset({"comtesse", "friin"})
+_NAVNEORD, _STORT = re.compile(rf"{_B}[A-Za-zÀ-ÖØ-öø-ÿ'’-]*\.?"), re.compile("[A-ZÀ-ÖØ-Þ]")
 _PARENTES = re.compile(r"\([^()]*\)")
 _NUMMER = r"(?: *[°º]|\. *gang(?![a-zæøåé]))"
 _VIELSE = re.compile(
@@ -47,6 +50,21 @@ def barneref_flok(raw: str | None) -> dict | None:
     return {"form": "flok", "count": None, "sex": _KOEN.get(m[1].lower()), "uncertain": bool(m[2] or m[5]),
             "gen_local": _LED.index(m[3].lower()) + 1 if m[3] else None, "gen_through": None, "section": m[4],
             "nr_from": int(m[6]) if m[6] else None, "nr_to": int(m[7] or m[6]) if m[6] else None}
+
+
+def navn_uden_titel(navn: str) -> str | None:
+    """»Else Baronesse von Prøve« -> »Else von Prøve«: præcis ét titelord med et navn før og efter.  Ellers None; med »til«, »og« og »af« er det
+    et sted eller et fyrstenavn, der ikke kan deles.  Mentionen i databasen er stadig bogens ordrette tekst."""
+    ord_ = navn.split(" ")
+    if any(not _NAVNEORD.fullmatch(o) or o in ("til", "og", "af") for o in ord_):
+        return None
+    titler = [i for i, o in enumerate(ord_) if _navn_har_titel(o) or o.lower() in GAMLE_ADELSTITLER]
+    if len(titler) != 1:
+        return None
+    i = titler[0]
+    if i in (0, len(ord_) - 1) or re.search(rf"[^{_B[1:-1]}]", ord_[i]) or not all(_STORT.match(ord_[j]) for j in (0, i - 1, -1)):
+        return None
+    return " ".join(ord_[:i] + ord_[i + 1:])
 
 
 def aegteskab_markoerer(tekst: str | None) -> int:

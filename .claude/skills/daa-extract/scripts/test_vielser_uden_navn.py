@@ -19,7 +19,8 @@ def raekker(*vielser, form="klassisk"):
     return {"deceased_cutoff_year": 1906, "rows": r, **({"vielsesform": form} if form else {})}
 
 
-BOG = [("Gift 1860 m. Else von der Prøve, f. 1840", "Else von der Prøve"), ("Gift 1860 m. Else Baronesse Prøve, f. 1840", "Else Baronesse Prøve"),
+BOG = [("Gift 1860 m. Else Baronesse von der Prøve, f. 1840", "Else Baronesse von der Prøve"),
+       ("Gift 1860 m. Else Prinsesse af Prøve, f. 1840", "Else Prinsesse af Prøve"),
        ("Gift 1860 m. N. N. Prøve", "N. N. Prøve"), ("Gift 1860 m. Else (Ilse) Prøve", "Else (Ilse) Prøve")]
 VIELSER = {f"k{i}": f"0000000{i}-0000-4000-8000-000000000000{SHA}" for i in range(1, 5)}
 
