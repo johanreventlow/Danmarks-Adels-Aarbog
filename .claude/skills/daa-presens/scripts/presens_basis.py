@@ -17,13 +17,17 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
+from presens_parser import TITEL
 from presens_sammenlign import noder_af_stamtavle, write_private_replace
 
 FORMAT = "daa-presens-basis/1"
 SLAEGTSNAVNE = ("Reventlow", "Reventlou")
+#: de udfald, hvor bogens oplysning bliver skrevet
+SKREVET = ("bekraeftet", "mere_praecis", "nyt_faktum", "aendret", "modstrid", "doedsfald")
 
 
 class TillaegFejl(Exception):
@@ -36,6 +40,11 @@ def _doed(n: dict) -> bool:
 
 def _foej(liste: list, *nye) -> None:
     liste += [x for x in dict.fromkeys(nye) if x and x not in liste]
+
+
+def adelstitler(t: str) -> list[str]:
+    """»smed, greve« og »greve til Prøvegård« giver begge »greve«."""
+    return [m[0] for x in t.split(",") if (m := re.match(rf"(?:{TITEL})(?![\w-])", x.strip()))]
 
 
 def kontrol(basis: dict) -> dict:
@@ -98,9 +107,37 @@ def basis_af_stamtavle(poster: list[dict], udgave: str, identitet: dict[str, int
                     "familier": list(familier.values()), "fravalgte": []})
 
 
+def _kun_skrevet(plan: dict, noder: list[dict], navn: str | None) -> tuple[list[dict], list[str]]:
+    """(en persons noder uden det, planen ikke skriver, og de titler, den skriver).  Ellers ville næste liste blive holdt op mod noget,
+    ingen har.  Et afvist navn bliver til det, vi har; kaldenavn og fødenavn bliver, for de bruges kun til at genkende."""
+    paa: dict[str, list[dict]] = {}
+    viede = set()
+    for u in plan["paastande"]:
+        if u["udfald"] in SKREVET and u["type"] == "vielse":
+            viede.add(frozenset(plan["relationer"][u["relation"]][k] for k in ("fra", "til")))
+        elif u["udfald"] in SKREVET:
+            paa.setdefault(u["noegle"], []).append(u)
+    navn = navn or next((n["navn"] for n in noder if any(u["type"] == "navn" for u in paa.get(n["id"], []))), None)
+    ud, alle_titler = [], []
+    for n in noder:
+        egne = {k: [u["trykt"] for u in paa.get(n["id"], []) if u["type"] == k] for k in ("navn", "fødsel", "død", "titel", "stilling")}
+        stillinger = {y for x in egne["stilling"] for y in (x, *(z.strip() for z in x.split(",")))}
+        titler = egne["titel"] + [y for x in egne["stilling"] for y in adelstitler(x)]
+        alle_titler += titler
+        n = copy.deepcopy(n) | {"navn": n["navn"] if egne["navn"] else navn, "titel": titler[0] if titler else None,
+                                "stilling": [x for x in n["stilling"] if x in stillinger],
+                                "foedsel": n["foedsel"] if egne["fødsel"] else {}, "doed": n["doed"] if egne["død"] else {},
+                                "vielser": [v for v in n["vielser"] if frozenset((n["id"], v["partner"])) in viede]}
+        if n.get("viet") and frozenset((n["id"], n["partner_til"])) not in viede:
+            n["viet"] = {}
+        ud.append(n)
+    return ud, alle_titler
+
+
 def laeg_til(basis: dict, plan: dict, noder: list[dict], identitet: dict[str, int]) -> dict:
-    """Basis, som den ser ud for den næste liste, når planen er udført.  Listens noder kommer på både nye og kendte personer."""
-    if any(r["udfald"] == "kort" for r in plan["personer"] + plan["familier"]):
+    """Basis, som den ser ud for den næste liste, når planen er udført.  Listens noder kommer på både nye og kendte personer, men kun
+    med det, der bliver skrevet.  Et eneste åbent kort stopper; det kan også stå om en kendt person."""
+    if plan["kort"] or any(r["udfald"] == "kort" for k in ("personer", "familier", "relationer", "paastande") for r in plan[k]):
         raise TillaegFejl("KORT_UBESVARET")
     kontrol(basis)
     ny = copy.deepcopy(basis)
@@ -120,13 +157,16 @@ def laeg_til(basis: dict, plan: dict, noder: list[dict], identitet: dict[str, in
         elif r["udfald"] == "kendt":
             q = person[r["id"]]
         else:
-            continue        # en ægtefælle uden navn er kun en oplysning
-        egne = copy.deepcopy([paa_node[k] for k in r["noegler"]])
+            continue        # en ægtefælle uden navn er kun en oplysning, og en afvist person findes ikke
+        egne = [paa_node[k] for k in r["noegler"]]
         if len({identitet[n["id"]] for n in egne}) != 1:
             raise TillaegFejl(f"PLAN_PASSER_IKKE:{r['id']}")
-        q["noder"] += egne
-        if "titler" in q:
-            _foej(q["titler"], *[n["titel"] for n in egne])
+        if "titler" not in q:
+            q["noder"] += copy.deepcopy(egne)       # en fravalgt huskes, som bogen har personen, så den kan genkendes
+        else:
+            egne, titler = _kun_skrevet(plan, egne, next((n["navn"] for n in q["noder"] if n["navn"]), None))
+            q["noder"] += egne
+            _foej(q["titler"], *titler)
             q["doed"] = q["doed"] or any(_doed(n) for n in egne) or r["levende"] is False or r.get("doedsfald", False)
     familie = {f["id"]: f for f in ny["familier"]}
     for f in plan["familier"]:

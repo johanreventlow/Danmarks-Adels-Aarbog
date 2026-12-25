@@ -3,23 +3,26 @@
 
   presens_tillaeg_ark.py byg tillaeg.json --eksport importklar.json --basis basis.json --ud ark.html
   presens_tillaeg_ark.py svar tillaeg.json arksvar.json --kobling kobling.json --ud-svar svar.json --ud-kobling kobling.json
-  presens_tillaeg_ark.py godkend tillaeg.json godkendelse.json
+  presens_tillaeg_ark.py godkend tillaeg.json godkendelse.json --eksport importklar.json --poster poster.json --basis basis.json
+                                 --sammenligning sammenligning.json --ny-basis basis2.json
 
 Arket har to skridt.  Er der **kort** (tvivl), hentes svarene som `arksvar.json`, `svar` deler dem i `svar.json` og `kobling.json`, og
 planen laves igen.  Er der ingen, godkendes hver **del** samlet i `godkendelse.json`, som er bundet til planens kontrolsum.  Intet er
-valgt på forhånd.  Arket rummer bogens tekst om nulevende uden bopæl: det skrives privat (0600), og stdout er kun antal.
+valgt på forhånd.  `godkend` prøver, at godkendelsen gælder netop denne plan, og skriver det, næste liste skal holdes op mod: kun det, der er
+godkendt.  Arket rummer bogens tekst om nulevende uden bopæl: det skrives privat (0600), og stdout er kun antal.
 """
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 from collections import Counter
 from html import escape
 from pathlib import Path
 
-from presens_basis import TillaegFejl, skriv, write_private_replace
-from presens_tillaeg import kontrolsum, uroert
+from presens_basis import SKREVET, TillaegFejl, laeg_til, skriv, write_private_replace
+from presens_tillaeg import kontrol_bopael, kontrolsum, laeg_plan, laes_noder, uroert
 
 #: del → (overskrift, hvad en godkendelse betyder)
 DELE = {
@@ -74,24 +77,26 @@ def spoergsmaal(grund: str) -> str:
     return _SPOERGSMAAL[grund]
 
 
-def del_af(u: dict) -> str | None:
-    """Den del, en oplysning godkendes i; None, når den ikke skrives eller venter på et kort."""
-    if u["udfald"] not in ("bekraeftet", "mere_praecis", "nyt_faktum", "aendret", "modstrid", "doedsfald"):
-        return None
-    if u["svar"]:
-        return "besvaret"
-    return {"nyt_faktum": "nyt"}.get(u["udfald"], u["udfald"])
+def oplysningernes_dele(plan: dict) -> list[str | None]:
+    """For hver påstand den del, den godkendes i; None, når den ikke skrives eller venter på et kort.  Alt om en ny person og vielsen i
+    en ny familie godkendes sammen med dem; ellers afgør det, vi har i forvejen, og ikke listens egen anden post."""
+    nye = {k for r in plan["personer"] if r["udfald"] == "ny" for k in r["noegler"]}
+    nye_par = {r["nr"] for r in plan["relationer"] if r["udfald"] == "opret"}
+
+    def en(u: dict) -> str | None:
+        if u["udfald"] not in SKREVET:
+            return None
+        if u["noegle"] in nye or u.get("relation") in nye_par:
+            return "nye"
+        return "besvaret" if u["svar"] else {"nyt_faktum": "nyt"}.get(u["udfald_mod_basis"], u["udfald_mod_basis"])
+    return [en(u) for u in plan["paastande"]]
 
 
 def dele_i(plan: dict) -> dict[str, list[dict]]:
-    """Delene i planen med de oplysninger, personer og familier, hver af dem skriver.  En ny persons oplysninger og en ny families
-    vielse godkendes sammen med personen og familien."""
-    nye = {k for r in plan["personer"] if r["udfald"] == "ny" for k in r["noegler"]}
-    nye_par = {r["nr"] for r in plan["relationer"] if r["udfald"] == "opret"}
+    """Delene i planen med de oplysninger, personer og familier, hver af dem skriver.  En ny persons oplysninger står hos personen."""
     ud: dict[str, list[dict]] = {d: [] for d in DELE}
-    for u in plan["paastande"]:
-        d = del_af(u)
-        if d and not (d == "nyt" and (u["relation"] in nye_par if "relation" in u else u["noegle"] in nye)):
+    for u, d in zip(plan["paastande"], oplysningernes_dele(plan)):
+        if d and d != "nye":
             ud[d].append(u)
     ud["nye"] = [r for r in plan["personer"] if r["udfald"] == "ny"] + [f for f in plan["familier"] if f["udfald"] in ("opret", "udvid")]
     meldt = {u["noegle"] for u in ud["doedsfald"]}
@@ -99,13 +104,32 @@ def dele_i(plan: dict) -> dict[str, list[dict]]:
     return {d: v for d, v in ud.items() if v}
 
 
+def det_godkendte(plan: dict, dele: dict[str, str]) -> dict:
+    """Planen, som den bliver udført: det, der er afvist, har udfaldet `afvist` og bliver ikke skrevet."""
+    plan = copy.deepcopy(plan)
+    nej = {d for d, v in dele.items() if v == "afvist"}
+    raekker = [u for u, d in zip(plan["paastande"], oplysningernes_dele(plan)) if d in nej]
+    if "nye" in nej:
+        raekker += dele_i(plan)["nye"]
+    if "doedsfald" in nej:
+        for r in plan["personer"]:
+            r["doedsfald"] = False
+    for r in raekker:
+        r["udfald"] = "afvist"
+    return plan
+
+
+def passer_til(plan: dict, eksport: dict, basis: dict) -> None:
+    uroert(plan)
+    if (plan["basis_sha256"], plan["eksport_sha256"]) != (kontrolsum(basis), kontrolsum(eksport)):
+        raise TillaegFejl("ARK_FORAELDET")
+
+
 class _Opslag:
     """Navne og værdier til visning, fra listen og fra det, vi har."""
 
     def __init__(self, plan: dict, eksport: dict, basis: dict):
-        uroert(plan)
-        if (plan["basis_sha256"], plan["eksport_sha256"]) != (kontrolsum(basis), kontrolsum(eksport)):
-            raise TillaegFejl("ARK_FORAELDET")
+        passer_til(plan, eksport, basis)
         self.eksport, self.basis = eksport, basis
         self.liste = {q["noegle"]: q for p in eksport["poster"] for q in p["personer"]}
         self.post = {q["noegle"]: p for p in eksport["poster"] for q in p["personer"]}
@@ -336,6 +360,16 @@ def laes_godkendelse(plan: dict, fil: dict) -> dict[str, str]:
     return fil["dele"]
 
 
+def naeste_basis(plan: dict, dele: dict[str, str], eksport: dict, res: dict, basis: dict, sammenligning: dict) -> dict:
+    """Det, næste liste skal holdes op mod.  Planen laves igen af filerne; bliver den en anden, hører filerne ikke til den."""
+    passer_til(plan, eksport, basis)
+    noder = laes_noder(res, eksport)
+    if laeg_plan(eksport, noder, sammenligning, basis, plan["svar"] | plan["overfloedige_svar"])["plan_sha256"] != plan["plan_sha256"]:
+        raise TillaegFejl("PLAN_PASSER_IKKE")
+    kontrol_bopael(res, eksport, plan, noder)
+    return laeg_til(basis, det_godkendte(plan, dele), noder, sammenligning["identitet"])
+
+
 def _laes(sti: Path) -> dict:
     return json.loads(sti.read_text(encoding="utf-8"))
 
@@ -352,6 +386,8 @@ def main(argv: list[str] | None = None) -> int:
     for navn in ("--kobling", "--ud-svar", "--ud-kobling"):
         s.add_argument(navn, type=Path, required=True)
     g.add_argument("fil", type=Path)
+    for navn in ("--eksport", "--poster", "--basis", "--sammenligning", "--ny-basis"):
+        g.add_argument(navn, type=Path, required=True)
     a = ap.parse_args(argv)
     try:
         plan = _laes(a.plan)
@@ -366,7 +402,9 @@ def main(argv: list[str] | None = None) -> int:
             skriv(a.ud_kobling, kobling)
             print(json.dumps({"svar": len(svar["kort"]), "koblinger": len(samme)}))
         else:
-            print(json.dumps(dict(Counter(laes_godkendelse(plan, _laes(a.fil)).values()))))
+            dele = laes_godkendelse(plan, _laes(a.fil))
+            skriv(a.ny_basis, naeste_basis(plan, dele, *(_laes(x) for x in (a.eksport, a.poster, a.basis, a.sammenligning))))
+            print(json.dumps(dict(Counter(dele.values()))))
     except TillaegFejl as e:
         print(f"FEJL {e}", file=sys.stderr)
         return 2

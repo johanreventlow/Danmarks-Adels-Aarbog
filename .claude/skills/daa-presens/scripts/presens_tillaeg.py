@@ -2,15 +2,14 @@
 """Afgør, hvad en præsensliste betyder for dem, vi har: hvem er kendt eller ny, hvilken familie hører de til, og hvad er nyt om dem.
 
   presens_tillaeg.py importklar.json --poster poster.json --basis basis.json --sammenligning sammenligning.json
-                     [--svar svar.json] --ud tillaeg.json [--ny-basis basis2.json]
+                     [--svar svar.json] --ud tillaeg.json
 
 Ingen database og ingen model.  Planen (`daa-presens-tillaeg/1`) giver hver person, relation og påstand i listen netop ét udfald.
 Tvivl er et **kort**, og et kort bliver aldrig til »ny« uden et svar.
 
 `svar.json` er {basis_sha256, eksport_sha256, kort: {id: {valg, vaerdi?}}}; ret den, og kør igen, til der ingen kort er.  »Det er
-samme person som …« skrives kun i `kobling.json`; kør så `presens_sammenlign.py` igen, og kortet er væk.  `--ny-basis` skriver det,
-næste liste skal holdes op mod, og kræver, at alle kort om personer og familier er besvaret.  Stdout er kun antal; filerne skrives
-privat (0600), og bopæl kommer aldrig med.
+samme person som …« skrives kun i `kobling.json`; kør så `presens_sammenlign.py` igen, og kortet er væk.  Det, næste liste skal holdes
+op mod, laves først af `presens_tillaeg_ark.py godkend`.  Stdout er kun antal; filerne skrives privat (0600), og bopæl kommer aldrig med.
 """
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ from collections import Counter
 from pathlib import Path
 
 from presens_basis import FORMAT as BASIS_FORMAT
-from presens_basis import TillaegFejl, laeg_til, paa_identitet, skriv
+from presens_basis import TillaegFejl, adelstitler, paa_identitet, skriv
 from presens_eksport import FORMAT as EKSPORT_FORMAT
 from presens_eksport import UDELADT, _aabne_ord, _bopaele, _bopaelsord, _glat, _ord, _roerer
 from presens_parser import TITEL, laes_dato
@@ -550,11 +549,6 @@ def _titel_noegle(t: str) -> str:
     return lydnoegle(_TITELORD.get(t, t))
 
 
-def _adelstitler(t: str) -> list[str]:
-    """»smed, greve« og »greve til Prøvegård« giver begge »greve«."""
-    return [m[0] for x in t.split(",") if (m := re.match(rf"(?:{TITEL})(?![\w-])", x.strip()))]
-
-
 def _skiftende(vaerdi: str, titel: bool, gamle: list[dict], titler: list[tuple[str, str]]) -> Dom:
     """Én titel eller stilling.  En stilling kan også stå som titel hos os; den er kun »ændret«, når vi har en anden stilling."""
     titler = [(m["id"], x) for m in gamle for x in [m["titel"], *(x for x in m["stilling"] if re.fullmatch(TITEL, x))] if x] + titler
@@ -586,14 +580,15 @@ def _saml(b: Dom, e: Dom, titel: bool, kode: str) -> Dom:
     """Basis' svar (b) og svaret fra personens andre poster i den samme liste (e)."""
     if e[0] == "modstrid" or titel and e[0] == "aendret":
         return "modstrid", e[1], e[2], f"POSTERNE_ER_UENIGE_{kode}"
-    return e if b[0] in ("nyt_faktum", "aendret") and e[0] in ("bekraeftet", "mere_praecis") else b
+    return e if b[0] in ("nyt_faktum", "aendret", "doedsfald") and e[0] in ("bekraeftet", "mere_praecis") else b
 
 
 def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int], personer: list[dict], familier: list[dict],
                      basis: dict, svar: dict | None = None) -> list[dict]:
     """Én række pr. påstand i eksporten, derefter én pr. vielse og en pr. skilsmisse, som eksporten har på relationerne.
 
-    `mod` er den node, oplysningen er holdt op mod: i basis, eller i den samme liste, når personen står i to poster."""
+    `mod` er den node, oplysningen er holdt op mod: i basis, eller i den samme liste, når personen står i to poster.  Post nummer to
+    bekræfter kun den første; `udfald_mod_basis` siger, om oplysningen er ny for os, og dermed hvilken del den godkendes i."""
     svar = svar or {}
     raekke = {k: r for r in personer for k in r["noegler"]}
     vores = {p["id"]: p for p in basis["personer"]}
@@ -603,12 +598,12 @@ def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int]
 
     def ny(noegle: str, type_: str, trykt: str | None, grundlag: str, **mere) -> dict:
         ud.append({"noegle": noegle, "type": type_, "udfald": None, "trykt": trykt, "grundlag": grundlag, "mod": None, "nuance": None,
-                   "grund": None, "svar": []} | mere)
+                   "udfald_mod_basis": None, "grund": None, "svar": []} | mere)
         return ud[-1]
 
-    def saet(u: dict, dom: Dom, noegler: list[str]) -> None:
+    def saet(u: dict, dom: Dom, mod_basis: str, noegler: list[str]) -> None:
         """Skriver dommen; en modstrid er et kort, til et menneske har svaret."""
-        u |= dict(zip(("udfald", "nuance", "mod", "grund"), dom))
+        u |= dict(zip(("udfald", "nuance", "mod", "grund"), dom)) | {"udfald_mod_basis": mod_basis}
         if dom[0] == "modstrid":
             grund = dom[3] or f"MODSTRID_{_KODE.get(u['type'], u['type'].upper())}"
             s = _spoerg(u, svar, grund, noegler, ["modstrid", "modstrid_vaelg_om", "kun_i_teksten"], mod=dom[2])
@@ -654,11 +649,11 @@ def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int]
             else:
                 raise TillaegFejl(f"UKENDT_PAASTAND:{k}")
             if t == "død" and kendt and not kendt["doed"] and b[0] == "nyt_faktum":
-                b = ("doedsfald", *b[1:]) if e[0] not in ("bekraeftet", "mere_praecis") else b
+                b = ("doedsfald", *b[1:])
             dom = _saml(b, e, titel, _KODE.get(t, t.upper()))
-            saet(u, dom, r["noegler"])
+            saet(u, dom, b[0], r["noegler"])
             # titlen holdes op mod basis alene, så begge listens poster får samme svar, og én ny titel gør hele påstanden til et kort
-            adel = [a["vaerdi"]] if t == "titel" else _adelstitler(a["vaerdi"]) if t == "stilling" else []
+            adel = [a["vaerdi"]] if t == "titel" else adelstitler(a["vaerdi"]) if t == "stilling" else []
             domme = [d for x in adel if kendt and dom[0] != "modstrid" and (d := _skiftende(x, True, gamle, titler))[0] != "bekraeftet"]
             if domme and (s := _spoerg(u, svar, "NY_ADELSTITEL", r["noegler"], [domme[0][0], "kun_i_teksten"], mod=dom[2])):
                 u |= {"grund": "NY_ADELSTITEL"} | ({"udfald": "kun_i_teksten"} if s["valg"] == "kun_i_teksten" else {})
@@ -684,7 +679,8 @@ def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int]
                      if v["partner"] in {m["id"] for m in hendes} and v["dato"]]
             vielse = {"raa": x["trykt"], "min": x["date_min"], "max": x["date_max"], "sted": x["sted"], "sogn": x["sogn"]}
             egne = foer.setdefault(f["familie_id"], [])
-            saet(u, _saml(_begivenhed(vielse, gamle), _begivenhed(vielse, egne), False, "VIELSE"), [f["familie_id"]])
+            b = _begivenhed(vielse, gamle)
+            saet(u, _saml(b, _begivenhed(vielse, egne), False, "VIELSE"), b[0], [f["familie_id"]])
             egne.append((x["fra"], vielse))
         if x["skilt"]:
             ny(x["fra"], "skilsmisse", x["skilt_trykt"], "ordret", relation=nr).update(
@@ -749,6 +745,13 @@ def kontrol_bopael(res: dict, eksport: dict, plan: dict, noder: list[dict]) -> N
             raise TillaegFejl(f"BOPAEL_I_TILLAEG:{p['id']}")
 
 
+def laes_noder(res: dict, eksport: dict) -> list[dict]:
+    if [res[k] for k in ("udgave", "tekst_sha256")] != [eksport[k] for k in ("udgave", "tekst_sha256")] \
+            or [p["id"] for p in res["poster"]] != [p["record_key"] for p in eksport["poster"]]:
+        raise TillaegFejl("LISTE_OG_EKSPORT_PASSER_IKKE")
+    return noder_af_liste(res)
+
+
 def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, svar: dict | None = None) -> dict:
     """Planen for listen.  `svar` er de svar, der blev brugt; `overfloedige_svar` er dem, der ikke længere rammer et kort, og dem, en
     kobling har gjort forældede (`udgaaet`).  Arket viser dem, så intet svar forsvinder stille."""
@@ -788,26 +791,20 @@ def main(argv: list[str] | None = None) -> int:
     for navn in ("poster", "basis", "sammenligning", "ud"):
         ap.add_argument(f"--{navn}", type=Path, required=True)
     ap.add_argument("--svar", type=Path)
-    ap.add_argument("--ny-basis", type=Path)
     a = ap.parse_args(argv)
     eksport, res, basis, sammenligning = (json.loads(f.read_text(encoding="utf-8")) for f in (a.eksport, a.poster, a.basis, a.sammenligning))
     svar = json.loads(a.svar.read_text(encoding="utf-8")) if a.svar else None
     try:
         if (eksport.get("format"), basis.get("format")) != (EKSPORT_FORMAT, BASIS_FORMAT):
             raise TillaegFejl("UKENDT_FORMAT")
-        if [res[k] for k in ("udgave", "tekst_sha256")] != [eksport[k] for k in ("udgave", "tekst_sha256")] \
-                or [p["id"] for p in res["poster"]] != [p["record_key"] for p in eksport["poster"]]:
-            raise TillaegFejl("LISTE_OG_EKSPORT_PASSER_IKKE")
+        noder = laes_noder(res, eksport)
         if svar and (svar["basis_sha256"], svar["eksport_sha256"]) != (kontrolsum(basis), kontrolsum(eksport)):
             raise TillaegFejl("SVAR_FORAELDET")
-        noder = noder_af_liste(res)
         plan = laeg_plan(eksport, noder, sammenligning, basis, svar and svar["kort"])
         kontrol_bopael(res, eksport, plan, noder)
         skriv(a.ud, plan)
         print(json.dumps({"udgave": plan["udgave"]} | plan["optaelling"] | {"kort": dict(Counter(k["grund"] for k in plan["kort"]))},
                          ensure_ascii=False))
-        if a.ny_basis:
-            skriv(a.ny_basis, laeg_til(basis, plan, noder, sammenligning["identitet"]))
     except TillaegFejl as e:
         print(f"FEJL {e}", file=sys.stderr)
         return 2

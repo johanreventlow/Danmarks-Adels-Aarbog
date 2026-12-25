@@ -6,10 +6,12 @@ import stat
 import pytest
 
 import presens_basis as pb
+import presens_eksport as pe
+import presens_sammenlign as ps
 import presens_tillaeg as pt
 import presens_tillaeg_ark as pa
-from test_presens_tillaeg import (G1, G2, LISTER, SVAR, TO, _besvar, _fil, _forbered, _koer, aegte, basis, hustru, kort, laeg, liste, opdeling, person, plan,
-                                  post)
+from test_presens_tillaeg import (FAR, G1, G2, LISTER, PAR, SVAR, TO, _besvar, _fil, _forbered, _godkend, _koer, _person, aegte, basis,
+                                  hustru, kort, laeg, liste, opdeling, person, plan, post)
 
 
 def alt(res, b, svar=None, samme=()):
@@ -180,7 +182,113 @@ def test_hele_vejen_fra_kommandolinjen(tmp_path, capsys):
     p = _besvar(tmp_path, "L1", "S")
     assert ark("byg", t / "L1.plan", "--eksport", t / "L1.eks", "--basis", t / "S.basis", "--ud", t / "ark.html") == 0
     dele = dict.fromkeys(re.findall(r'data-del="(\w+)"', (t / "ark.html").read_text(encoding="utf-8")), "godkendt")
-    _fil(t / "g", {"plan_sha256": p["plan_sha256"], "dele": dele})
-    assert ark("godkend", t / "L1.plan", t / "g") == 0
+    assert dele == dict.fromkeys(pa.dele_i(p), "godkendt") and _godkend(tmp_path, "L1", "S", p) == 0
     ude = "".join(capsys.readouterr())
     assert not any(x in ude for x in ("Eva", "Dora", "Hemmelig")) and LISTER
+
+
+# --- den næste basis er kun det, der bliver skrevet (#883)
+
+def kaede(b, l1, l2, svar=None, dele=None, samme=()):
+    """To lister i træk: (første plan, basis efter godkendelsen, næste plan).  `dele`: dem, der ikke er godkendt."""
+    svar, l2 = svar or {}, json.loads(json.dumps(l2, ensure_ascii=False).replace("L1", "L2"))
+    n1, n2 = ps.noder_af_liste(l1), ps.noder_af_liste(l2)
+    i, _, m = ps.kobl([[n for q in b["personer"] for n in q["noder"]], n1, n2], {"samme": [{"a": x, "b": y} for x, y in samme]})
+    s = {"identitet": i, "mulige": m}
+    def besvaret(e, n, b):
+        p = laeg(e, n, s, b, {})
+        while p["kort"] and all(k["grund"] in svar for k in p["kort"]):
+            p = laeg(e, n, s, b, p["svar"] | {k["id"]: svar[k["grund"]] if isinstance(svar[k["grund"]], dict) else {"valg": svar[k["grund"]]}
+                                              for k in p["kort"]})
+        return p
+    p1 = besvaret(pe.eksport(l1), n1, b)
+    d = pa.laes_godkendelse(p1, {"plan_sha256": p1["plan_sha256"], "dele": dict.fromkeys(pa.dele_i(p1), "godkendt") | (dele or {})})
+    b1 = pb.laeg_til(b, pa.det_godkendte(p1, d), n1, i)
+    return p1, b1, laeg(pe.eksport(l2), n2, s, b1, {})
+
+
+def ud(p, noegle="far"):
+    return {r["type"]: (r["udfald"], r["nuance"]) for r in p["paastande"] if r["noegle"].endswith(f"#{noegle}")}
+
+
+@pytest.mark.parametrize("ny,gammel,grund", [
+    ({"titel": "greve"}, {}, "NY_ADELSTITEL"), ({"stilling_foran": "smed, greve"}, {}, "NY_ADELSTITEL"),
+    ({"sted": "Andenstad"}, {"sted": "Prøveby"}, "MODSTRID_FOEDSEL"),
+    ({"doed": "1999-01-02"}, {"doed": "1999-05-06"}, "MODSTRID_DOED")])
+def test_det_afviste_svar_huskes_ikke_og_naeste_liste_spoerger_igen(ny, gammel, grund):
+    b, l = basis(person("far", **gammel)), liste(post("far", **ny))
+    p1, b1, p2 = kaede(b, l, l, {grund: "kun_i_teksten"})
+    assert (p1["kort"], [k["grund"] for k in p2["kort"]]) == ([], [grund])
+    n = b1["personer"][0]["noder"][-1]
+    assert (n["titel"], b1["personer"][0]["titler"], n["stilling"]) == (None, [], [])
+    ja = {"NY_ADELSTITEL": "nyt_faktum"}.get(grund, "modstrid")
+    p1, b1, p2 = kaede(b, l, l, {grund: ja})
+    assert p2["kort"] == []             # sagt ja: så har vi den nu
+
+
+def test_afvist_navn_giver_basis_navnet_men_kaldenavnet_bliver():
+    b = basis(person("anton", foedt="1950-01-02"))
+    l = liste(post("anton", "Anton Carl", foedt="1950-01-02", kaldenavn="Anton"))
+    b = {**b, "personer": [b["personer"][0] | {"noder": [b["personer"][0]["noder"][0] | {"navn": "Anton Bo"}]}]}
+    p1, b1, p2 = kaede(b, l, l, {"MODSTRID_NAVN": "kun_i_teksten"})
+    n = b1["personer"][0]["noder"][-1]
+    assert (n["navn"], n["kaldenavn"], n["foedsel"]["min"], [k["grund"] for k in p2["kort"]]) == ("Anton Bo", "Anton", "1950-01-02", ["MODSTRID_NAVN"])
+
+
+def test_svaret_levende_holder_doedsdatoen_ude_af_den_naeste_basis():
+    for b, l, i in ((FAR, liste(post("far", gift=[aegte("Eva", doed="1999-01-01")]), post("e", "Eva", koen="kvinde", gift=[aegte("Far")])), "L1#far/v1"),
+                    (PAR, liste(post("far", gift=[aegte("Mor", doed="1999-01-01")]), post("mor", koen="kvinde", gift=[aegte("Far")])), "S#I-1/v1")):
+        kob = [("L1#far/v1", "L1#e"), ("L2#far/v1", "L2#e")] if b is FAR else []
+        for valg, doed in (("levende", False), ("doed", True)):
+            _, b1, p2 = kaede(b, l, l, {"LEVENDE_ELLER_DOED": valg}, samme=kob)
+            q = next(q for q in b1["personer"] if q["id"] == i)
+            assert q["doed"] is doed and any(n["doed"] and n["doed"]["min"] for n in q["noder"]) is doed
+            assert [k["grund"] for k in p2["kort"]] == ([] if doed else ["LEVENDE_ELLER_DOED"])
+
+
+def test_et_aabent_kort_om_en_kendt_stopper_den_naeste_basis():
+    l = liste(post("far", gift=[aegte("Mor", doed="1999-01-01")]), post("mor", koen="kvinde", gift=[aegte("Far")]))
+    e, n, s = opdeling(PAR, l)
+    p = laeg(e, n, s, PAR, {})
+    assert {r["udfald"] for r in p["personer"]} == {"kendt"} and len(p["kort"]) == 1
+    with pytest.raises(pb.TillaegFejl, match="KORT_UBESVARET"):
+        pb.laeg_til(PAR, p, n, s["identitet"])
+
+
+def test_afviste_nye_findes_slet_ikke_i_den_naeste_basis():
+    b, l = basis(person("far")), liste(post("far", gift=[aegte("Eva")], stilling=["smed"]), post("a", foraelder="far"), post("x"))
+    p1, b1, p2 = kaede(b, l, l, {"UDEN_BAAND": "ikke_oprettet"}, {"nye": "afvist"})
+    assert ([q["id"] for q in b1["personer"]], b1["familier"], [q["id"] for q in b1["fravalgte"]]) == (["S#I-1"], [], ["L1#x"])
+    n = b1["personer"][0]["noder"][-1]
+    assert "Eva" not in json.dumps(b1["personer"]) and (n["vielser"], n["stilling"]) == ([], ["smed"])
+    assert {r["noegler"][0]: r["udfald"] for r in p2["personer"]} == {"L2#far": "kendt", "L2#far/v1": "ny", "L2#a": "ny", "L2#x": "ikke_oprettet"}
+
+
+@pytest.mark.parametrize("del_,ny,gammel,type_", [
+    ("nyt", {"stilling": ["smed"]}, {}, "stilling"),
+    ("aendret", {"titel": "greve", "stilling": ["smed"]}, {"titler": ["greve"], "vores": ["bager"]}, "stilling"),
+    ("mere_praecis", {"foedt": "1950-01-02"}, {"foedt": "1950"}, "fødsel"), ("doedsfald", {"doed": "1999-01-02"}, {}, "død"),
+    ("besvaret", {"sted": "Andenstad"}, {"sted": "Prøveby"}, "fødsel")])
+def test_en_afvist_del_kommer_ikke_med_og_naeste_liste_siger_det_samme_igen(del_, ny, gammel, type_):
+    b, l = basis(person("far", **{k: v for k, v in gammel.items() if k != "vores"})), liste(post("far", **ny))
+    b["personer"][0]["noder"][0]["stilling"] = gammel.get("vores", [])
+    kob = [("L1#far", "S#I-1"), ("L2#far", "S#I-1")]
+    p1, b1, p2 = kaede(b, l, l, {"MODSTRID_FOEDSEL": "modstrid"}, {del_: "afvist"}, kob)
+    assert del_ in pa.dele_i(p1) and b1["personer"][0]["doed"] is False
+    assert ud(p2)[type_] == (("kort", "sted") if del_ == "besvaret" else ud(p1)[type_])
+    p1, b1, p2 = kaede(b, l, l, {"MODSTRID_FOEDSEL": "modstrid"}, {}, kob)
+    assert ud(p2)[type_][0] == "bekraeftet"
+
+
+def test_post_nummer_to_foelger_den_del_oplysningen_hoerer_til():
+    l = liste(post("far", doed="1999-01-01", stilling=["smed"]), post("a", noter=[_person("Far", doed="1999-01-01", stilling=["smed"]), _person("Mor")]))
+    b = basis(person("far", gift=[hustru("Mor")], boern=(2, 2)), person("a"))
+    p1, b1, p2 = kaede(b, l, l, {}, {"doedsfald": "afvist", "nyt": "afvist"})
+    assert {r["type"] for r in pa.dele_i(p1)["bekraeftet"]} == {"navn", "fødsel"}
+    assert (ud(p2)["død"][0], ud(p2)["stilling"][0], b1["personer"][0]["doed"]) == ("doedsfald", "nyt_faktum", False)
+
+
+def test_alle_paastande_om_en_ny_hoerer_til_delen_nye():
+    l = liste(post("far", gift=[aegte("Eva", sted="Prøveby")]), post("e", "Eva", sted="Andenstad", koen="kvinde", gift=[aegte("Far")]))
+    p1, b1, _ = kaede(FAR, l, l, {"POSTERNE_ER_UENIGE_FOEDSEL": "modstrid"}, {}, [("L1#far/v1", "L1#e"), ("L2#far/v1", "L2#e")])
+    assert {d: {r.get("noegle") for r in v} for d, v in pa.dele_i(p1).items()} == {"bekraeftet": {"L1#far", "L1#e/v1"}, "nye": {None}}

@@ -10,6 +10,7 @@ import presens_basis as pb
 import presens_eksport as pe
 import presens_sammenlign as ps
 import presens_tillaeg as pt
+import presens_tillaeg_ark as pa
 
 NAVNE = ("Prøve", "Prøwe")
 
@@ -134,19 +135,24 @@ def test_alle_titler_og_doed_kommer_med():
     assert (a["titler"], a["doed"], c["titler"], c["doed"]) == (["greve", "kammerherre"], True, ["baronesse"], False)
 
 
-def _plan(personer=(), familier=()):
-    """En færdig plan, skrevet i hånden."""
-    return {"personer": [{"udfald": "ny", "levende": True, "noegler": [p["id"]]} | p for p in personer],
-            "familier": [{"boern": []} | f for f in familier]}
+def _plan(res, personer=(), familier=()):
+    """En færdig plan, skrevet i hånden, hvor alt i listen er godkendt som nyt."""
+    e = pe.eksport(res)
+    return {"kort": [], "personer": [{"udfald": "ny", "levende": True, "noegler": [p["id"]]} | p for p in personer],
+            "familier": [{"boern": []} | f for f in familier],
+            "relationer": [{"udfald": "opret", "fra": r["fra"], "til": r["til"]} for r in e["relationer"]],
+            "paastande": [{"noegle": q["noegle"], "type": a["type"], "trykt": a["trykt"], "udfald": "nyt_faktum"}
+                          for p in e["poster"] for q in p["personer"] for a in q["paastande"]]}
 
 
 def test_laeg_til_bygger_videre_uden_at_aendre_sit_input():
     b = basis(person("anton", gift=[hustru("Clara")]), person("børge"))
-    n = ps.noder_af_liste(liste(post("anton", titel="greve", stilling=["smed"]), post("ole", foraelder="anton"),
-                                post("eva"), post("ida", gift=[aegte("Finn")], foraelder="anton")))
+    l = liste(post("anton", titel="greve", stilling=["smed"]), post("ole", foraelder="anton"), post("eva"),
+              post("ida", gift=[aegte("Finn")], foraelder="anton"))
+    n = ps.noder_af_liste(l)
     i = ident(ps.noder_af_stamtavle(stamtavle(person("anton", gift=[hustru("Clara")]), person("børge")), "S"), n)
     foer = copy.deepcopy(b)
-    c = pb.laeg_til(b, _plan([{"udfald": "kendt", "id": "S#I-1", "noegler": ["L1#anton"], "levende": None}, {"id": "L1#ole"},
+    c = pb.laeg_til(b, _plan(l, [{"udfald": "kendt", "id": "S#I-1", "noegler": ["L1#anton"], "levende": None}, {"id": "L1#ole"},
                               {"udfald": "ikke_oprettet", "id": "L1#eva", "levende": None}, {"id": "L1#ida"}, {"id": "L1#ida/v1", "levende": False}], [
         {"udfald": "udvid", "familie_id": "S#I-1/v1", "partnere": ["S#I-1", "S#I-1/v1"], "boern": [{"id": "L1#ole", "slaegt": "Prøve"}]},
         {"udfald": "opret", "familie_id": "L1#ida/v1", "partnere": ["L1#ida", "L1#ida/v1"]}]), n, i)
@@ -157,14 +163,15 @@ def test_laeg_til_bygger_videre_uden_at_aendre_sit_input():
     assert [f["id"] for f in c["fravalgte"]] == ["L1#eva"] and "L1#eva" not in p
     assert paa_id(c["familier"])["S#I-1/v1"]["boern"] == ["L1#ole"] and paa_id(c["familier"])["L1#ida/v1"]["boern"] == []
     with pytest.raises(pb.TillaegFejl, match="BASIS_DOBBELT_PERSON"):       # samme liste to gange
-        pb.laeg_til(c, _plan([{"udfald": "kendt", "id": "S#I-1", "noegler": ["L1#anton"], "levende": None}]), n, i)
+        pb.laeg_til(c, _plan(l, [{"udfald": "kendt", "id": "S#I-1", "noegler": ["L1#anton"], "levende": None}]), n, i)
 
 
 def test_doedstegn_uden_dato_huskes_til_den_naeste_liste():
     b = basis(person("anton"))
-    n = ps.noder_af_liste(liste(post("anton", afdoed=True)))
+    l = liste(post("anton", afdoed=True))
+    n = ps.noder_af_liste(l)
     i = ident(ps.noder_af_stamtavle(stamtavle(person("anton")), "S"), n)
-    c = pb.laeg_til(b, _plan([{"udfald": "kendt", "id": "S#I-1", "noegler": ["L1#anton"], "levende": None, "doedsfald": True}]), n, i)
+    c = pb.laeg_til(b, _plan(l, [{"udfald": "kendt", "id": "S#I-1", "noegler": ["L1#anton"], "levende": None, "doedsfald": True}]), n, i)
     assert c["personer"][0]["doed"] is True
 
 
@@ -172,13 +179,20 @@ def test_ukendt_id_i_en_familie_stopper():
     b = basis(person("anton"))
     b["familier"].append({"id": "x", "partnere": ["S#I-9"], "boern": [], "boern_uvist": []})
     with pytest.raises(pb.TillaegFejl, match="BASIS_UKENDT_PERSON"):
-        pb.laeg_til(b, _plan(), [], {})
+        pb.laeg_til(b, _plan(liste()), [], {})
 
 
-@pytest.mark.parametrize("del_", ["personer", "familier"])
+@pytest.mark.parametrize("del_", ["personer", "familier", "relationer", "paastande", "kort"])
 def test_ubesvaret_kort_stopper_den_naeste_basis(del_):
     with pytest.raises(pb.TillaegFejl, match="KORT_UBESVARET"):
-        pb.laeg_til(basis(person("anton")), {"personer": [], "familier": []} | {del_: [{"udfald": "kort"}]}, [], {})
+        pb.laeg_til(basis(person("anton")), _plan(liste()) | {del_: [{"udfald": "kort"}]}, [], {})
+
+
+def test_en_plan_der_ikke_passer_til_sammenligningen_stopper():
+    l = liste(post("anton", foraelder="far"), post("ole", foraelder="far"))
+    n = ps.noder_af_liste(l)
+    with pytest.raises(pb.TillaegFejl, match="PLAN_PASSER_IKKE:L1#anton"):
+        pb.laeg_til(FAR, _plan(l, [{"id": "L1#anton", "noegler": ["L1#anton", "L1#ole"]}]), n, ident(n))
 
 
 def test_basis_fra_kommandolinjen_er_privat_og_viser_kun_antal(tmp_path, capsys):
@@ -753,14 +767,21 @@ def _forbered(tmp, lister=LISTER):
     assert pb.main([stam, "--udgave", "S", "--sammenligning", str(tmp / "s"), "--slaegtsnavn", "Prøve", "--ud", str(tmp / "S.basis")]) == 0
 
 
-def _koer(tmp, u, basis_, svar=None, ny=True):
+def _koer(tmp, u, basis_, svar=None):
     arg = [str(tmp / f"{u}.eks"), "--poster", str(tmp / f"{u}.json"), "--basis", str(tmp / f"{basis_}.basis"),
            "--sammenligning", str(tmp / "s"), "--ud", str(tmp / f"{u}.plan")]
     if svar is not None:
         p = json.loads((tmp / f"{u}.plan").read_text(encoding="utf-8"))
         arg += ["--svar", _fil(tmp / f"{u}.svar", {k: p[k] for k in ("basis_sha256", "eksport_sha256")} | {"kort": svar})]
-    kode = pt.main(arg + (["--ny-basis", str(tmp / f"{u}.basis")] if ny else []))
-    return kode, json.loads((tmp / f"{u}.plan").read_text(encoding="utf-8"))
+    assert pt.main(arg) == 0
+    return json.loads((tmp / f"{u}.plan").read_text(encoding="utf-8"))
+
+
+def _godkend(tmp, u, basis_, p, **valg):
+    """Godkender alle dele, undtagen dem i `valg`, og skriver det, næste liste holdes op mod."""
+    fil = _fil(tmp / f"{u}.godkendt", {"plan_sha256": p["plan_sha256"], "dele": dict.fromkeys(pa.dele_i(p), "godkendt") | valg})
+    return pa.main(["godkend", str(tmp / f"{u}.plan"), fil, "--eksport", str(tmp / f"{u}.eks"), "--poster", str(tmp / f"{u}.json"),
+                    "--basis", str(tmp / f"{basis_}.basis"), "--sammenligning", str(tmp / "s"), "--ny-basis", str(tmp / f"{u}.basis")])
 
 
 SVAR = {"MULIG_DUBLET": "ny", "UDEN_BAAND": "ikke_oprettet", "IKKE_ALMINDELIGT_BARN": "adoptivbarn"}
@@ -768,12 +789,11 @@ SVAR = {"MULIG_DUBLET": "ny", "UDEN_BAAND": "ikke_oprettet", "IKKE_ALMINDELIGT_B
 
 def _besvar(tmp, u, basis_):
     """Svarer på kortene i runder, som et menneske ville."""
-    svar, (kode, p) = {}, _koer(tmp, u, basis_)
-    assert (kode == 2) is any(k["grund"] in SVAR for k in p["kort"])
+    svar, p = {}, _koer(tmp, u, basis_)
     while nye := {k["id"]: {"valg": SVAR[k["grund"]]} for k in p["kort"]}:
         svar |= nye
-        kode, p = _koer(tmp, u, basis_, svar)
-    assert kode == 0
+        p = _koer(tmp, u, basis_, svar)
+    assert _godkend(tmp, u, basis_, p) == 0
     return p
 
 
@@ -825,9 +845,9 @@ def test_bopael_i_en_uddata_stopper(sted):
 
 def test_foraeldet_svar_og_forkerte_filer_stopper(tmp_path, capsys):
     _forbered(tmp_path)
-    assert _koer(tmp_path, "L1", "S")[0] == 2 and "KORT_UBESVARET" in capsys.readouterr().err
+    p = _koer(tmp_path, "L1", "S")
+    assert _godkend(tmp_path, "L1", "S", p) == 2 and "KORT_UBESVARET" in capsys.readouterr().err
     assert not (tmp_path / "L1.basis").exists()
-    p = json.loads((tmp_path / "L1.plan").read_text(encoding="utf-8"))
     arg = [str(tmp_path / "L1.eks"), "--poster", str(tmp_path / "L1.json"), "--basis", str(tmp_path / "S.basis"),
            "--sammenligning", str(tmp_path / "s"), "--ud", str(tmp_path / "L1.plan")]
     svar = _fil(tmp_path / "svar", {"basis_sha256": "0", "eksport_sha256": p["eksport_sha256"], "kort": {}})
@@ -836,12 +856,45 @@ def test_foraeldet_svar_og_forkerte_filer_stopper(tmp_path, capsys):
     assert pt.main(arg) == 2 and "LISTE_OG_EKSPORT_PASSER_IKKE" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("fil,fejl", [("L1.json", "LISTE_OG_EKSPORT_PASSER_IKKE"), ("S.basis", "ARK_FORAELDET"), ("s", "PLAN_PASSER_IKKE")])
+def test_godkendelsen_stopper_naar_filerne_er_andre_end_planens(tmp_path, capsys, fil, fejl):
+    _forbered(tmp_path)
+    p = _besvar(tmp_path, "L1", "S")
+    (tmp_path / "L1.basis").unlink()
+    v = json.loads((tmp_path / fil).read_text(encoding="utf-8"))
+    if fil == "L1.json":
+        v["poster"].pop()
+    elif fil == "S.basis":
+        v["personer"][0]["doed"] = True
+    else:
+        v["identitet"]["L1#x"] = v["identitet"]["S#I-1"]
+    _fil(tmp_path / fil, v)
+    assert _godkend(tmp_path, "L1", "S", p) == 2 and fejl in capsys.readouterr().err and not (tmp_path / "L1.basis").exists()
+
+
+def test_begge_kommandoer_kontrollerer_bopaelen(tmp_path, capsys, monkeypatch):
+    _forbered(tmp_path)
+    p = _besvar(tmp_path, "L1", "S")
+    for f in ("L1.plan", "L1.basis"):
+        (tmp_path / f).rename(tmp_path / f"{f}-gammel")
+
+    def stop(*_):
+        raise pb.TillaegFejl("BOPAEL_I_TILLAEG:L1#far")
+    monkeypatch.setattr(pt, "kontrol_bopael", stop)
+    monkeypatch.setattr(pa, "kontrol_bopael", stop)
+    arg = [str(tmp_path / "L1.eks"), "--poster", str(tmp_path / "L1.json"), "--basis", str(tmp_path / "S.basis"),
+           "--sammenligning", str(tmp_path / "s"), "--ud", str(tmp_path / "L1.plan")]
+    assert pt.main(arg) == 2 and not (tmp_path / "L1.plan").exists()
+    (tmp_path / "L1.plan-gammel").rename(tmp_path / "L1.plan")
+    assert _godkend(tmp_path, "L1", "S", p) == 2 and not (tmp_path / "L1.basis").exists()
+    assert capsys.readouterr().err.count("BOPAEL_I_TILLAEG") == 2
+
+
 def test_planens_kontrolsum_foelger_svarene(tmp_path):
     _forbered(tmp_path)
-    _, foer = _koer(tmp_path, "L1", "S", ny=False)
-    _, igen = _koer(tmp_path, "L1", "S", {}, ny=False)
+    foer, igen = _koer(tmp_path, "L1", "S"), _koer(tmp_path, "L1", "S", {})
     k = kort(foer, "UDEN_BAAND")[0]["id"]
-    ny, fra = (_koer(tmp_path, "L1", "S", {k: {"valg": v}}, ny=False)[1]["plan_sha256"] for v in ("ny", "ikke_oprettet"))
+    ny, fra = (_koer(tmp_path, "L1", "S", {k: {"valg": v}})["plan_sha256"] for v in ("ny", "ikke_oprettet"))
     assert foer["plan_sha256"] == igen["plan_sha256"] and len({foer["plan_sha256"], ny, fra}) == 3
 
 
