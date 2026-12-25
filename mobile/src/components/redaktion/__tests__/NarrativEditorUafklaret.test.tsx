@@ -98,3 +98,16 @@ test('nåede eget gem frem, og der er skrevet videre, gemmes oven i det', async 
   await gemIgen();
   expect(mockArk.change).toMatchObject({ vaerdi: 'Min nye tekst og lidt til', expectedStateSha256: 'hash-2' });
 });
+
+test('oprettes en ny udgave, og kladden tømmes, forsvinder beskeden', async () => {
+  mockHent.mockReset().mockResolvedValue({ kind: 'legacy', tekst: '', privat: false, side: '', narrativer: [] });
+  render(<NarrativEditor {...props} subjektType="lineage" />);
+  fireEvent.changeText(await screen.findByPlaceholderText('Skriv biografi her…'), 'Min nye tekst');
+  fireEvent.press(screen.getByText('Gem narrativ'));
+  act(() => { mockArk.onUafklaret!(); mockArk.onClose(); });
+  fireEvent.press(screen.getByText('+ Ny udgave'));
+  fireEvent.changeText(screen.getByPlaceholderText('Titel'), 'Eksempeludgave');
+  fireEvent.press(screen.getByText('Opret'));
+  await act(async () => { mockArk.onApplied(900002); });
+  expect(screen.queryByText(BESKED)).toBeNull();
+});

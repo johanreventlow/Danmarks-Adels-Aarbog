@@ -136,3 +136,13 @@ test('efter en sletning uden svar går siden tilbage og påstår ikke, at noget 
   await act(async () => { (knapper as { text: string; onPress?: () => void }[]).find((k) => k.text === 'Prøv igen')!.onPress!(); });
   expect((Alert.alert as jest.Mock).mock.calls[1][1]).toBe('De nyeste data kunne ikke hentes, så du ser de hidtidige.');
 });
+
+test('lykkes gemmet bagefter, og annulleres kildetrinnet, siger arket, at kun kilderne mangler', async () => {
+  await gemHistorie();
+  await udenSvar();
+  await tryk('Gem historie');
+  await act(async () => { await mockArk.onApplied(900042); });
+  await act(async () => { mockArk.onClose(); });
+  expect(screen.getByText('Historien er gemt, kilderne mangler.')).toBeTruthy();
+  expect(screen.queryByText(HISTORIE_BESKED)).toBeNull();
+});

@@ -53,7 +53,8 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
     setType(null); setNavn(''); setKoen(null); setLevende(false); setFoedt('');
     setDoed(''); setTitel(''); setSlags(null); setUdgave(''); setEkstern(false); setPending(null); setUafklaret(false);
   }
-  function luk() { nulstil(); onClose(); }
+  // Fik oprettelsen intet svar, bliver formularen stående, så redaktøren kan se efter på listen og komme tilbage.
+  function luk() { if (!uafklaret) nulstil(); onClose(); }
 
   function byg(): Change | null {
     if (type === 'person') {
@@ -85,7 +86,8 @@ export function OpretSheet({ visible, onClose }: { visible: boolean; onClose: ()
     await genindlaesRedaktion(() => {
       if (t === 'person' && result != null) router.push(`/redaktion/person/${result}` as never);
     });
-    luk();
+    nulstil();
+    onClose();
   }
 
   const navnLabel = type === 'kilde' ? 'Titel' : 'Navn';

@@ -307,6 +307,8 @@ export function NarrativEditor({ subjektType, subjektId, media, mediaThumbUris }
             setNyUdgave(null);
             setAktivSourceId(Number(result));
             setUdkast({ tekst: '', privat: false, side: '' });
+            setUafklaret(false);
+            setGemNote(null);
           } else if (art === 'narrativ' || art === 'narrativRecord') {
             indlæs();
           }

@@ -1,7 +1,7 @@
 // R39-13 (#860): en genindlæsning af redaktionens data må ikke fjerne skærmen og dermed tekst, der ikke er gemt; og en
 // fejlet hentning skal kunne prøves igen. Personen er opdigtet.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, Modal } from 'react-native';
 
 const mockLoad = jest.fn();
 const mockPush = jest.fn();
@@ -188,4 +188,32 @@ test('fik oprettelsen intet svar, siger den udfyldte formular det', async () => 
   await act(async () => { ark.onUafklaret(); ark.onClose(); });
   expect(screen.getByDisplayValue('Eksempel Bo')).toBeTruthy();
   expect(screen.getByText('Vi fik intet svar. Se efter på listen, før du opretter igen.')).toBeTruthy();
+});
+
+async function opretUdenSvar() {
+  const luk = jest.fn();
+  const view = render(<OpretSheet visible onClose={luk} />);
+  fireEvent.press(screen.getByText('Person'));
+  fireEvent.changeText(screen.getByPlaceholderText('Navn'), 'Eksempel Bo');
+  fireEvent.press(screen.getByText('Gennemse & opret'));
+  const ark = () => screen.UNSAFE_getByType(SkrivePreviewSheet).props as
+    { onUafklaret: () => void; onClose: () => void; onApplied: (r?: unknown) => Promise<void> };
+  await act(async () => { ark().onUafklaret(); ark().onClose(); });
+  return { view, ark, luk };
+}
+const lukArket = (view: ReturnType<typeof render>) => act(async () => { view.UNSAFE_getByType(Modal).props.onRequestClose(); });
+
+test('lukkes opret-arket for at se efter på listen, står formularen der stadig bagefter', async () => {
+  const { view, luk } = await opretUdenSvar();
+  await lukArket(view);
+  expect(luk).toHaveBeenCalled();
+  view.rerender(<OpretSheet visible={false} onClose={luk} />);
+  view.rerender(<OpretSheet visible onClose={luk} />);
+  expect(screen.getByDisplayValue('Eksempel Bo')).toBeTruthy();
+});
+
+test('lykkes oprettelsen ved et nyt forsøg, tømmes formularen', async () => {
+  const { ark } = await opretUdenSvar();
+  await act(async () => { await ark().onApplied(); });
+  expect(screen.queryByDisplayValue('Eksempel Bo')).toBeNull();
 });
