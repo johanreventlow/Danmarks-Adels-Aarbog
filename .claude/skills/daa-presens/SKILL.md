@@ -6,7 +6,7 @@ description: >-
   Brug ALTID når brugeren vil udtrække/parse/importere en præsensliste,
   nulevende-medlemsliste, "presens", eller en almindelig årbogs-families-
   opslag (modsat den store stamtavle — brug /daa-extract til stamtavler).
-  Pipeline: to Claude-læsninger af sider på allowlisten i `ocr_forbered.py`
+  Pipeline: én Claude-læsning af sider på allowlisten i `ocr_forbered.py`
   (listen handler om nulevende, invariant 8), deterministisk parser, kobling og
   sammenligning med stamtavlen og eksport uden bopæl. Import til databasen
   kræver en ændret importvej og er ikke mulig endnu.
@@ -38,14 +38,18 @@ push til dets `main` efter hvert trin. Import til databasen sker kun fra projekt
 Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. Resultat og mangelliste:
 `docs/evidensbaseret-genimport/praesenslister-forundersoegelse/README.md`.
 
-1. `ocr_forbered.py` (daa-extract) laver sidebilleder af siderne på allowlisten. To Claude-læsere læser hver for sig efter
-   `ocr_laesning_brief.md` og `references/laesning-tillaeg.md`; uenighed og `⟨?…⟩` afgøres på scanningen → `verificeret.txt`.
+1. `ocr_forbered.py` (daa-extract) laver sidebilleder af siderne på allowlisten. Én Claude-læser (Opus) læser dem efter
+   `ocr_laesning_brief.md` og `references/laesning-tillaeg.md` til `laesning/opus/`. `presens_tekstlag.py <liste> --ud <liste>/kontrol` holder
+   læsningen op mod PDF'ens tekstlag; Claude ser de udpegede linjer (og `⟨?…⟩`) efter på `ark-N.png` → `verificeret.txt`. Tjek selv, at
+   afsnittets første og sidste linje er med. Skal over 30 % af linjerne ses efter, er tekstlaget for dårligt: brug to læsere (`ocr_sammenlign.py`).
 2. `presens_parser.py` deler teksten i poster med familiebånd. Bogens trykfejl og fejlplacerede poster rettes kun i
    `rettelser.json`, hver med en grund. Den skal ende med 0 ulæste linjer og 0 afvigelser.
 3. Et uafhængigt syn: læsere, der ikke ser parserens svar, bestemmer forælder, kuld og ægtefæller for alle poster.
 4. `presens_sammenlign.py` kobler personer på tværs af lister og stamtavle og fordeler forskellene på fem udfald. Afgørelser og
    forklarede forskelle står i `kobling.json`. `ubrugte_koblinger` er dem, der nævner en post uden for kørslen; andet end 0 er som regel et
    forkert id eller en liste, der mangler.
+   **Dødslister** (`work_doedslister/`) læses på samme måde som i trin 1. `doedsliste_parser.py 1997-99=<fil> … --ud doedslister.json` tager alle
+   årbøger på én gang, så en person, der står under to slægter eller i to årbøger, får ét nummer (`person`).
 5. `presens_eksport.py` skriver importklare filer uden bopæl.
 6. Tillægget (design: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`) afgør, hvad listen betyder for dem, vi
    har. Listerne tages én ad gangen, den ældste først, og `sammenligning.json` skal rumme stamtavlen (`--gammel-stamtavle`) og alle listerne:
@@ -140,8 +144,8 @@ sektions-headers (SØSTRE …) bevares i blok-teksten — LLM'en bruger dem.
 
 > **GDPR-ramme (decisions 2026-12-24, #883; CLAUDE.md invariant 8).** Den trykte præsensliste må læses og udtrækkes af
 > Claude (også Claude-subagenter), men **ingen anden leverandør**, heller ikke Codex i et review.
-> - Kun sider, der står på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`. En ny slægt kræver en ny post i
->   `docs/decisions.md`. Alle slægter må læses, mens projektet er privat (decisions 2026-12-25, #630).
+> - Kun sider, der står på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`. Alle slægters
+>   præsenslister og dødslisterne i de seks årbøger 1997-99 til 2012-14 er frigivet (decisions 2026-12-25, #630); en ny årbog kræver en ny post i `docs/decisions.md`.
 > - Udtræk ligger i `work_praesensliste_*/` (gitignoreret, 0600). `work_presens*/` er fortsat spærret og røres ikke.
 > - Tilladelsen gælder bogens tekst, ikke nulevendes rækker i prod. En sammenligning med prod viser kun antal og id'er.
 > - Bopæl bliver i det lokale udtræk og gøres ikke klar til import. Børn kommer med.
