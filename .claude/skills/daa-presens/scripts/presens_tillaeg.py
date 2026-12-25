@@ -99,6 +99,24 @@ def baand(eksport: dict) -> list[dict]:
     return ud
 
 
+def _naere(eksport: dict, basis: dict, identitet: dict[str, int]) -> tuple[dict[int, set[int]], dict[int, set[tuple[int, str]]]]:
+    """(barn → forældre, ægtefælle → {(gift med, år)}), i identiteter og af både basis og listen."""
+    foraeldre: dict[int, set[int]] = {}
+    gift: dict[int, set[tuple[int, str]]] = {}
+    paa_id = {p["id"]: identitet[p["noder"][0]["id"]] for p in basis["personer"]}
+    baandene = [(b, p) for f in basis["familier"] for b in f["boern"] + f["boern_uvist"] for p in f["partnere"]]
+    for b, p in [(paa_id[b], paa_id[p]) for b, p in baandene] + [(identitet[x["barn"]], identitet[x["foraelder"]]) for x in baand(eksport)]:
+        foraeldre.setdefault(b, set()).add(p)
+    vielser = [(n["partner_til"], n["id"], n["viet"].get("min")) for k in ("personer", "fravalgte") for p in basis[k] for n in p["noder"]
+               if n.get("viet") and n["navn"]]
+    vielser += [(r["fra"], r["til"], r["date_min"]) for r in eksport["relationer"] if r["type"] == "ægteskab" and r["til"]]
+    for a, b, dag in vielser:
+        if dag and a in identitet:
+            for x, y in ((a, b), (b, a)):
+                gift.setdefault(identitet[x], set()).add((identitet[y], dag[:4]))
+    return foraeldre, gift
+
+
 def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict, loese: frozenset = frozenset()) -> list[dict]:
     """Én række pr. person i listen: `kendt`, `ny`, `kort`, `ikke_oprettet` eller `kun_oplysning` (en ægtefælle uden navn).
 
@@ -115,9 +133,22 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
         grupper.setdefault(identitet[k], []).append(k)
     kendte, fravalgte = (paa_identitet(basis[k], identitet) for k in ("personer", "fravalgte"))
     noder = {i: [_som_node(alle[k]) for k in ks] for i, ks in grupper.items()}
-    nye = [i for i in grupper if i not in kendte]
     slaegt = slaegtsord(basis)
     vores = {n["id"] for p in basis["personer"] for n in p["noder"]}
+    samlet: dict[int, list[dict]] = {}          # alt, vi ved om hver: basis og listens egne poster, hvor en kendt kan have fået et nyt navn
+    for i, ps in [*kendte.items(), *fravalgte.items()]:
+        samlet.setdefault(i, []).extend(n for p in ps for n in p["noder"])
+    for i, ns in noder.items():
+        samlet.setdefault(i, []).extend(ns)
+    foraeldre, gift = _naere(eksport, basis, identitet)
+
+    def dublet(i: int, j: int) -> bool:
+        """Er det muligvis den samme?  Navn og dato, et fælles navn med et andet barn af samme forælder, eller samme vielse."""
+        if any(_ligner(a, b, slaegt) for a in noder[i] for b in samlet[j]):
+            return True
+        if foraeldre.get(i, set()) & foraeldre.get(j, set()) and any(_faelles_navn(a, b) for a in noder[i] for b in samlet[j]):
+            return True
+        return bool(gift.get(i, set()) & gift.get(j, set())) and any(n["navn"] for n in noder[i]) and any(n["navn"] for n in samlet[j])
 
     def ref(i: int) -> list[str]:
         return [p["id"] for p in kendte.get(i, []) + fravalgte.get(i, [])] or grupper.get(i, [])[:1]
@@ -156,10 +187,7 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
             r |= {"udfald": "ikke_oprettet", "grund": "FRAVALGT_TIDLIGERE"}
             continue
         navnloes = not any(n["navn"] for n in noder[i])
-        dubletter = [p["id"] for p in basis["personer"] + basis["fravalgte"] if any(
-            _ligner(a, b, slaegt) for a in noder[i] for b in p["noder"])]
-        dubletter += [grupper[j][0] for j in nye if j != i and j not in fravalgte and any(
-            _ligner(a, b, slaegt) for a in noder[i] for b in noder[j])]
+        dubletter = [x for j in samlet if j != i and dublet(i, j) for x in ref(j)]
         naer = sorted(muligt.get(i, ()))
         spoergsmaal = [("MULIGT_TRAEF", naer)] if i in muligt else []
         if dubletter := [x for x in dubletter if x not in naer]:

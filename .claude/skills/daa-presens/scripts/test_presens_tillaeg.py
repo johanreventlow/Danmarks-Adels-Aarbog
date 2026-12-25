@@ -924,3 +924,35 @@ def test_falder_en_foraelder_i_noten_vaek_gaettes_der_ikke_paa_aegteskabet(mor):
     assert boern(fam(p, "opret")[0]) == ["L1#a"]
     kuld = plan(liste(post("far", gift=[aegte("Ny", "1985-01-01")]), post("a", noter=[_person("Far"), mor], foraelder="far", kuld=1)), b)
     assert [k["grund"] for k in kuld["kort"]] == ["ANDEN_FORAELDER_UVIS"]
+
+
+@pytest.mark.parametrize("navn,foedt,er_kort", [("Anna", "1950-01-03", True), ("Anna Marie", "1960-01-02", True), ("Bodil", "1950-01-03", False)])
+def test_faelles_navn_med_et_andet_barn_af_samme_foraelder_er_et_kort(navn, foedt, er_kort):
+    b = basis(person("far", gift=[hustru("Mor")], boern=(2, 2)), person("anna marie", foedt="1950-01-02", koen="kvinde"))
+    for l in (liste(post("far", gift=[G1]), post("a", navn, foedt=foedt, foraelder="far", koen="kvinde")),
+              liste(post("mor", koen="kvinde", gift=[aegte("Far")]), post("a", navn, foedt=foedt, foraelder="mor", koen="kvinde"))):
+        assert [k["noegler"] for k in kort(plan(l, b), "MULIG_DUBLET")] == ([["L1#a", "S#I-2"]] if er_kort else [])
+    # og inden for listen, også når forælderen selv er ny
+    l = liste(post("ny", foraelder="far"), post("x", "Anna Marie", foedt="1950-01-02", foraelder="ny"), post("a", navn, foedt=foedt, foraelder="ny"))
+    assert [k["noegler"] for k in kort(plan(l, FAR), "MULIG_DUBLET")] == ([["L1#a", "L1#x"]] if er_kort else [])
+
+
+def test_faelles_navn_med_et_barn_af_en_anden_er_intet_kort():
+    b = basis(person("far"), person("onkel", boern=(3, 3)), person("anna marie", foedt="1950-01-02", koen="kvinde"))
+    assert kort(plan(liste(post("a", "Anna", foedt="1960-01-02", foraelder="far")), b), "MULIG_DUBLET") == []
+
+
+@pytest.mark.parametrize("viet,er_kort", [("1975-05-05", True), ("1975", True), ("1975-09-09", True), ("1976-05-05", False)])
+def test_samme_vielse_med_samme_person_er_et_kort(viet, er_kort):
+    l = liste(post("far", gift=[aegte("Kis Holm", viet, foedt=None)]))
+    assert [k["mod"] for k in kort(plan(l, basis(person("far", gift=[hustru("Kirsten Holm")]))), "MULIG_DUBLET")] == ([["S#I-1/v1"]] if er_kort else [])
+    l = liste(post("far", gift=[aegte("Kis Holm", viet, foedt=None)]), post("k", "Kirsten Holm", koen="kvinde", gift=[aegte("Far")]))
+    assert [k["noegler"] for k in kort(plan(l, FAR, samme=[("L1#far", "S#I-1"), ("L1#k/v1", "S#I-1")]), "MULIG_DUBLET")] == (
+        [["L1#far/v1", "L1#k"]] if er_kort else [])
+
+
+def test_en_kendts_nye_navn_i_listen_sammenlignes_med_de_nye():
+    b = basis(person("b"), person("eva mølleby", foedt="1950-02-03", koen="kvinde"))
+    l = liste(post("b", gift=[aegte("Eva Smed", foedt=None)]), post("e", "Eva Smed", foedt="1950-02-03", koen="kvinde"))
+    k, = kort(plan(l, b), "MULIG_DUBLET")
+    assert (k["noegler"], k["valg"]) == (["L1#b/v1", "S#I-2"], ["ny", "ikke_oprettet", "kobling"])
