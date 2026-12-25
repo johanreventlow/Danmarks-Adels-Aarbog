@@ -219,7 +219,9 @@ transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
 }
 laeg_paa() {  # <navn>: foer.sql, blokken, verify-enheden og gæstekontrollen i én transaktion
   slut_tid blok
-  transaktion $1 -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql
+  # Låsene holdes til COMMIT, altså også mens verify-enheden og gæstekontrollen kører: blok_til_commit er tiden, læsere kan vente.
+  transaktion $1 -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql \
+    -c "SELECT 'MAAL blok_til_commit ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('flddl.start')::timestamptz), 1) || ' ms'"
   grep -qF 'OK gaest: ' $UD/$1-$STEMPEL.txt || stop FL_OK_MANGLER "gæstekontrollens OK-linje mangler i $1. $SE_EFTER"
   grep -qF 'OK: fakta-laeseregel — ' $UD/$1-$STEMPEL.fejl.txt || stop FL_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }

@@ -4,7 +4,10 @@ Blokken `fakta-laeseregel` i `db-migrations.sql`: et faktum, hvis konklusion er 
 konklusion, kilder og noter arver reglen. Ingen data ændres. Kræver projektejerens ja og §114 i prod.
 
 Ændringen rummer ét delvist indeks på `conclusion`, funktionen `private.fakta_tilbagetrukne()` og politikkerne `anon_read` og `auth_read`
-på `fact`. Mens transaktionen kører, er `fact` låst, og der kan ikke skrives i `conclusion` (under to sekunders ventetid, ellers afbrydes).
+på `fact`. Fra politikskiftet til COMMIT er `fact` låst, også for læsning (og dermed læsning af påstande, konklusioner, kilder og noter), og
+der kan ikke skrives i `conclusion`. Holdetiden omfatter verify-enheden og gæstekontrollen; generalprøven udskriver den som
+`MAAL blok_til_commit`. Gæsten har 3 sekunder pr. kald, så er tallet i nærheden af det, så kør uden for brugstiden. Kan låsen ikke tages
+inden for 2 sekunder, afbrydes transaktionen.
 
 ## Forløb
 

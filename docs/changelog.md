@@ -2,7 +2,7 @@
 
 ## 2026-12-25 — Læsereglen for fakta følger konklusionens status
 
-Databaseændring, ikke i prod. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, verify-enhed af samme navn.
+Databaseændring. Et tilbagetrukket faktum ses kun af redaktøren; fortryd bringer det tilbage. Blok `fakta-laeseregel`, verify-enhed af samme navn.
 
 ## 2026-12-25 — Beslutning: bogens tekst fra en præsensliste skal kunne slettes (#883)
 
