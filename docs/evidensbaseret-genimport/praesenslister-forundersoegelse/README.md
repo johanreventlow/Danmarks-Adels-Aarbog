@@ -98,7 +98,7 @@ Alle tre viser kun antal og stopper ved ulæste linjer, flertydige koblinger og 
 
 Tre af dem deles med [Bardenfleth](../bardenfleth-forundersoegelse/README.md) og bør løses én gang: 2a svarer til Bardenfleths 4 (dødsreglen), 3 til 2 og 3
 (oprettes som døde) og 4 til 5 (udtrækspolitik). Mangel 0, 2 og 3a har ingen modpart dér, for Bardenfleth opretter en ny slægt.
-Tillægget løser 0, 2, 2a, 3, 3a, 5 og 6 i én import pr. liste (projektejeren 2026-12-25): det både opdaterer kendte personer og opretter nye børn og ægtefæller.
+Tillægget løser 0 og 2-8 i én import pr. liste (projektejeren 2026-12-25): det både opdaterer kendte personer og opretter nye børn og ægtefæller.
 
 ## Slægter med gammel stamtavle
 
