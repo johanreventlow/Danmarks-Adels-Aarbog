@@ -159,6 +159,10 @@ Runner = Callable[[list], "tuple[int, str, str]"]
 PsqlKalder = Callable[[Path, dict], "tuple[int, str, str]"]
 
 
+#: Prod afbryder et kald efter 2 minutter; identitetsportens opslag tager længere for en slægt med over 1.000 personer.
+PSQL_TIDSGRAENSE_MIN = 15
+
+
 def standard_psql(fil: Path, variabler: dict, lokal: "dict | None" = None) -> "tuple[int, str, str]":
     # Forbindelsen kommer kun fra libpq-miljøet (PGHOST/PGDATABASE/… eller PGSERVICE/~/.pgpass), som runnerens.
     # `lokal` (--lokal-kopi) er det kontrollerede miljø; vagten kører da først i samme session.
@@ -167,7 +171,8 @@ def standard_psql(fil: Path, variabler: dict, lokal: "dict | None" = None) -> "t
         argv += ["-v", f"{navn}={vaerdi}"]
     if lokal is not None:
         argv += ["-f", str(lk.VAGT)]
-    r = subprocess.run([*argv, "-f", str(fil)], capture_output=True, text=True, encoding="utf-8", **({} if lokal is None else {"env": lokal}))
+    # SET efter vagten: PGOPTIONS når ikke gennem Supabases pooler.
+    r = subprocess.run([*argv, "-c", f"SET statement_timeout = '{PSQL_TIDSGRAENSE_MIN}min'", "-f", str(fil)], capture_output=True, text=True, encoding="utf-8", **({} if lokal is None else {"env": lokal}))
     return r.returncode, r.stdout, r.stderr
 
 
