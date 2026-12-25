@@ -862,3 +862,26 @@ def test_modstrid_gaar_ogsaa_forud_for_navnet():
     b = med_node(basis(person("anton", foedt="1950-01-02")), navn="Anton Bo")
     p = plan(liste(post("far", "Anton Carl", foedt="1950-01-02")), b, samme=[("L0#far", "S#I-1")])
     assert (en(p, "navn")[::2], [k["grund"] for k in p["kort"]]) == (("kort", "L0#far"), ["MODSTRID_NAVN"])
+
+
+@pytest.mark.parametrize("valg,levende", [("levende", True), ("doed", False)])
+def test_poster_der_er_uenige_om_doedstegnet_er_et_kort(valg, levende):
+    l = liste(post("far", gift=[aegte("Eva", doed="1999-01-01")]), post("e", "Eva", koen="kvinde", gift=[aegte("Far")]))
+    kob = [("L1#far/v1", "L1#e")]
+    k, = plan(l, FAR, samme=kob)["kort"]
+    assert (k["id"], k["valg"]) == ("LEVENDE_ELLER_DOED:L1#e+L1#far/v1", ["levende", "doed"])
+    p = plan(l, FAR, {k["id"]: valg}, samme=kob)
+    assert (af(p, "e")["udfald"], af(p, "e")["levende"], p["kort"]) == ("ny", levende, [])
+    # den, der er levende, har ingen dødsdato
+    assert opl(p, "død", "far/v1")[0]["udfald"] == ("kun_i_teksten" if levende else "nyt_faktum")
+
+
+def test_uenighed_om_doedstegnet_paa_en_kendt_afgoer_kun_doedsfaldet():
+    l = liste(post("far", gift=[aegte("Mor", doed="1999-01-01")]), post("mor", koen="kvinde", gift=[aegte("Far")]))
+    k, = plan(l, PAR)["kort"]
+    assert k["grund"] == "LEVENDE_ELLER_DOED" and af(plan(l, PAR), "mor")["udfald"] == "kendt"
+    for valg, doed in (("levende", False), ("doed", True)):
+        r = af(plan(l, PAR, {k["id"]: valg}), "mor")
+        assert (r["udfald"], r["levende"], r["doedsfald"]) == ("kendt", None, doed)
+    doed = basis(person("far", gift=[hustru("Mor", doed="1999-01-01")]))
+    assert plan(l, doed)["kort"] == []              # vi ved det allerede; listens tavshed er ingen modstrid

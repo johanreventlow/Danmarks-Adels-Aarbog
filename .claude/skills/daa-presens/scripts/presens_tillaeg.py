@@ -104,6 +104,7 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
 
     `id` er personens id i basis, også for den, der først kommer til nu.  `levende` er listens svar for en ny og null for alle
     andre: hos en, vi har, røres feltet ikke.  Siger listen, at en kendt er død, og ved vi det ikke, er `doedsfald` sand (N7).
+    Har den ene af to poster et dødstegn og den anden ikke, er det et kort; en kendt er stadig `kendt`, for det er kun tegnet, der er uvist.
     `loese` er dem, hvis bånd til en kendt faldt væk ved et svar om familien."""
     identitet = sammenligning["identitet"]
     alle = _personer(eksport)
@@ -128,10 +129,16 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
             muligt.setdefault(i, set()).update(ref(j))
         elif i != j and m["node"] in vores and j in grupper:
             muligt.setdefault(j, set()).update(ref(i))
+
+    def er_doed(r: dict) -> bool:
+        tegn = {alle[k]["levende_pr_udgave"] for k in r["noegler"]}
+        if not {True, False} <= tegn:
+            return False in tegn
+        s = _spoerg(r, svar, "LEVENDE_ELLER_DOED", r["noegler"], ["levende", "doed"])
+        return bool(s) and s["valg"] == "doed"
     ud: dict[int, dict] = {}
     for i, ks in grupper.items():
         vi = kendte.get(i, [])
-        doed = any(alle[k]["levende_pr_udgave"] is False for k in ks)
         r = ud[i] = {"id": (ref(i) or ks)[0], "noegler": ks, "udfald": None, "basis_id": None, "grund": None, "levende": None,
                      "doedsfald": False, "svar": []}
         if vi:
@@ -142,7 +149,8 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
                 vi = [p for p in vi if p["id"] == s.get("vaerdi")]
                 if not vi:
                     raise TillaegFejl(f"SVAR_UGYLDIGT:{r['svar'][-1]['id']}")
-            r |= {"id": vi[0]["id"], "udfald": "kendt", "basis_id": vi[0]["id"], "doedsfald": doed and not vi[0]["doed"]}
+            r["doedsfald"] = not vi[0]["doed"] and er_doed(r)
+            r |= {"id": vi[0]["id"], "udfald": "kendt", "basis_id": vi[0]["id"]}
             continue
         if i in fravalgte:
             r |= {"udfald": "ikke_oprettet", "grund": "FRAVALGT_TIDLIGERE"}
@@ -166,7 +174,13 @@ def afgoer_personer(eksport: dict, sammenligning: dict, basis: dict, svar: dict,
                 r["udfald"] = "ikke_oprettet"
                 break
         else:
-            r |= {"udfald": "kun_oplysning", "grund": "UDEN_NAVN"} if navnloes else {"udfald": "ny", "levende": not doed}
+            if navnloes:
+                r |= {"udfald": "kun_oplysning", "grund": "UDEN_NAVN"}
+                continue
+            r["udfald"] = "ny"
+            doed = er_doed(r)
+            if r["udfald"] == "ny":
+                r["levende"] = not doed
     # et bånd gennem en, der ikke oprettes, tæller ikke; et bånd gennem en anden løs gør ingen af dem faste
     naboer: dict[int, set[int]] = {}
     for a, b in [(x["barn"], x["foraelder"]) for x in baand(eksport)] + [
@@ -588,6 +602,9 @@ def afgoer_paastande(eksport: dict, noder: list[dict], identitet: dict[str, int]
                 continue
             if t in _KUN_I_TEKSTEN:
                 u |= {"udfald": "kun_i_teksten", "grund": "INGEN_PLADS_I_MODELLEN"}
+                continue
+            if t == "død" and any(s["id"].startswith("LEVENDE_ELLER_DOED:") and s["valg"] == "levende" for s in r["svar"]):
+                u |= {"udfald": "kun_i_teksten", "grund": "LEVENDE_ELLER_DOED"}
                 continue
             titel = t == "titel" or t == "stilling" and bool(re.fullmatch(_TITEL, a["vaerdi"]))
             if t == "navn":

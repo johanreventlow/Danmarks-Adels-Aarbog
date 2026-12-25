@@ -37,6 +37,7 @@ _SPOERGSMAAL = {
     "MULIGT_TRAEF": "Er det en, vi allerede har?",
     "MULIG_DUBLET": "Er det den samme person som en anden?",
     "UDEN_BAAND": "Personen har ingen forbindelse til nogen, vi har. Skal personen oprettes?",
+    "LEVENDE_ELLER_DOED": "Personen står to steder i listen, det ene sted som død og det andet uden dødstegn. Var personen død, da bogen udkom?",
     "FLERE_FAMILIER": "Vi har parret i flere familier. Hvilken gælder det?",
     "IKKE_ET_PAR": "Vi har begge, men ikke som et par. Skal de have en familie?",
     "FAMILIE_MED_EN_PARTNER": "Vi har børnene, men ikke hvem de er med. Skal parret have sin egen familie?",
@@ -55,6 +56,7 @@ _VALG = {
     "barn": "Almindeligt barn", "adoptivbarn": "Adoptivbarn", "plejebarn": "Plejebarn", "stedbarn": "Stedbarn",
     "med_slaegt": "Ja, med slægten", "uden_slaegt": "Nej, uden slægt", "modstrid": "Gem bogens oplysning ved siden af vores",
     "modstrid_vaelg_om": "Gem den, og bed redaktøren vælge om: bogen har nok ret", "kun_i_teksten": "Tag den ikke med",
+    "levende": "Nej, levende", "doed": "Ja, død",
     "aendret": "Ja, tag titlen med", "nyt_faktum": "Ja, tag titlen med",
 }
 _VIRKNING = {
