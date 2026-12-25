@@ -5,6 +5,12 @@
 To lokale værktøjer, ingen database. `presens_udelad.py` tager en person ud af en listes eksport og efterprøver den færdige fil for navn, datoer og steder. `presens_spor.py` viser, hvilke lokale filer der stadig
 bærer spor af en slettet person; det sletter intet selv. Arket spørger, når en ny person kan være en, der er slettet før.
 
+## 2026-12-25 — »Forældre«-felterne i redaktionen siger til, når en hentning fejler (#860 R39-12)
+
+Kunne redaktionen ikke hente, om kilderne er uenige om en persons forældre, forsvandt feltet, som om alt var i orden. Ved »Forældre ukendt« kunne en
+standardværdi stå i stedet for den gemte og blive gemt ved en fejl. Nu står der en besked med »Prøv igen«, og der kan ikke gemmes, før den rigtige
+værdi er hentet. Gælder hjemmesiden og telefonen. På hjemmesiden siger »Samme person« det også, hvis koblingerne ikke kunne hentes.
+
 ## 2026-12-25 — Beslutning: bogens tekst fra en præsensliste skal kunne slettes (#883)
 
 Kun dokumentation. Projektejeren har valgt, at bogens tekst om en nulevende skal kunne slettes sammen med profilen, og at det bygges, før den første præsensliste importeres. For stamtavler
