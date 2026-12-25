@@ -125,4 +125,4 @@ Tallene er undergrænser, også i 2012-14, hvor registret selv nævner 142: teks
 
 **Forslag til rækkefølge.** Bardenfleth (1948) og Ahlefeldt er allerede undersøgt som stamtavler og bør tages først. Derefter slægter, hvor det seneste bind
 ligger lokalt og er fra før 1960. Slægter fra før ca. 1920 er sværere: opstillingen er en anden, og der er flere led mellem stamtavlen og listerne.
-Ingen andre slægter end Reventlow må læses, før #630 punkt 1 er afklaret.
+Andre slægter må også læses, når deres sider er på allowlisten (`docs/decisions.md` 2026-12-25, #630).
