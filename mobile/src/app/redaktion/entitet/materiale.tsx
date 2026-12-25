@@ -18,6 +18,7 @@ const OBJEKT_TYPE: Record<string, string> = { gods: 'estate', vaaben: 'coat_of_a
 export default function ObjektMateriale() {
   const { type, id, navn, forvalgtPersonId } = useLocalSearchParams<{ type: string; id: string; navn?: string; forvalgtPersonId?: string }>();
   const rolle = useStore((s) => s.rolle);
+  const brugerId = useStore((s) => s.session?.user?.id);
   const objektType = OBJEKT_TYPE[type ?? ''];
   const titel = navn ?? '(uden navn)';
 
@@ -25,7 +26,8 @@ export default function ObjektMateriale() {
   if (rolle !== 'redaktion') return <CenterMsg title={titel}>Kræver redaktør-rolle.</CenterMsg>;
 
   return (
-    <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
+    // Nøglen: en ventende ændring eller et udkast hører til brugeren og må ikke overleve et brugerskift (#552).
+    <View key={brugerId ?? ''} style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
       <TopBar title={titel} />
       <ScrollView contentContainerStyle={{ padding: 16 }}>
         <Serif size={20} style={{ marginBottom: 4 }}>{titel}</Serif>

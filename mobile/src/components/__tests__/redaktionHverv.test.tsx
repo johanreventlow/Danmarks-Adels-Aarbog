@@ -1,6 +1,6 @@
-// Et hverv kræver kilde og tilføjes kun på web (#552): mobilen viser en besked, hvor knappen var.
+// Hverv på mobilens personside (#552): de nuværende vises, og knappen åbner organisationsvælgeren. Selve arket: HvervSheet.test.
 import { buildModel } from '@daa/core';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '-1' }),
@@ -20,12 +20,14 @@ jest.mock('../../lib/supabase', () => ({
 jest.mock('../../data/redaktionRead', () => ({
   ...jest.requireActual('../../data/redaktionRead'),
   fetchPersonEvidence: () => new Promise(() => undefined),
+  fetchForaeldreSlot: () => new Promise(() => undefined), fetchBarnFamilie: () => new Promise(() => undefined),
   fetchPersonRelationer: () => Promise.resolve([
     { relationId: -5, art: 'hverv', navn: 'Eksempelrådet', rolle: 'formand', periode: '1900-1910' },
   ]),
 }));
 
 import PersonEditor from '../../app/redaktion/person/[id]';
+import { loadFromSupabase } from '../../data/load';
 import { useStore } from '../../store/useStore';
 
 beforeEach(() => {
@@ -39,15 +41,35 @@ beforeEach(() => {
   });
 });
 
-test('hverv: en besked i stedet for knappen; nuværende hverv vises som før', async () => {
+test('hverv: knappen åbner organisationsvælgeren; nuværende hverv vises som før', async () => {
   await render(<PersonEditor />);
   expect(await screen.findByText('Eksempelrådet · formand')).toBeTruthy();
   expect(screen.getByText('1900-1910')).toBeTruthy();
   expect(screen.getByText('🗑')).toBeTruthy();
-  const besked = screen.getByText('Tilføjes på web med kilde');
-  expect(screen.queryByText('+ Tilføj hverv')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Tilføjes på web med kilde' })).toBeNull();
-  await fireEvent.press(besked);
+  expect(screen.queryByText('Tilføjes på web med kilde')).toBeNull();
   expect(mockVaelger).not.toHaveBeenCalled();
-  expect(screen.queryByText('Tilføj relation')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: '+ Tilføj hverv' }));
+  expect(mockVaelger.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'organisation' });
+});
+
+// #899: en genhentning må ikke tage skærmen ned, for så er det skrevne i et åbent ark tabt.
+test('et genhentet datasæt lukker ikke det åbne hverv-ark: det skrevne står, imens og bagefter', async () => {
+  await render(<PersonEditor />);
+  await fireEvent.press(await screen.findByRole('button', { name: '+ Tilføj hverv' }));
+  const vaelger = () => mockVaelger.mock.calls.at(-1)![0] as { onValg: (v: unknown) => void; onLukket: () => void };
+  await act(async () => { vaelger().onValg({ objektType: 'organisation', objektId: '900031', navn: 'Eksempelrådet' }); });
+  await act(async () => { vaelger().onLukket(); });
+  await fireEvent.changeText(screen.getByLabelText('Bogens ordlyd for hvervet'), 'skrevet, ikke gemt');
+
+  let svar!: (v: unknown) => void;
+  jest.mocked(loadFromSupabase).mockReturnValueOnce(new Promise((ok) => { svar = ok; }) as never);
+  let hentning!: Promise<unknown>;
+  await act(async () => { hentning = useStore.getState().loadRedaktionModel(true); });
+  expect(screen.getByLabelText('Bogens ordlyd for hvervet').props.value).toBe('skrevet, ikke gemt');
+  await act(async () => {
+    svar({ db: { persons: [{ id: '-1', name: 'Eksempel Anna', born: null, died: null, years: '', title: '', bio: '', privat: false }],
+      unions: [], parentChild: [] }, udgaveLag: {}, aux: { kildeListe: [], sourcesBy: {} } });
+    expect(await hentning).toBe('ok');
+  });
+  expect(screen.getByLabelText('Bogens ordlyd for hvervet').props.value).toBe('skrevet, ikke gemt');
 });

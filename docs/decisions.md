@@ -15,6 +15,19 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **»Seneste ændringer« må tage op til 2 sekunder ved det første kald** i en ny forbindelse og højst 700 ms ved de næste. Første kald blev målt til 1.473 ms i prod. Fravalgt: at holde fast i 700 ms
   for alle kald, fordi årsagen så først skulle findes med flere målinger i prod.
 
+## BESLUTTET: hvilke slægter siden viser, afgøres af `slaegt.status` i databasen (7b L4, 2026-12-25)
+
+> Projektejeren: »Slægterne ser ud til at blive oprettet som linjer under slægten reventlow i stedet for egne slægter.«
+
+- **Synlig for alle:** status `active` eller `historical`. **Kun for redaktører, mærket »Ikke udgivet«:** `inactive`. Enhver anden status vises for ingen.
+  Bardenfleth og Ahlefeldt kræver derfor ikke ny kode for at få egne sider. `historical` betyder ikke, at slægten er uddød, og siden siger det aldrig.
+- **Reventlow står stadig i koden**, så siden kan tegnes, før listen er hentet. En tom liste eller en liste uden Reventlow er en fejl: så vises kun Reventlow, med »Prøv igen«.
+- **En anden slægt nævnes aldrig, før listen har bekræftet, at læseren må se den**, heller ikke på en personside. Databasens svar om en person kan rumme en skjult slægts linje.
+- **Hvem hører til en slægts sider:** personer med en linje i slægten og deres nærmeste familie. En ægtefælle uden linje står under familiens slægt; er der flere, vises stamtræet uden
+  slægt. Slægtens navn og våben står kun ved dem, der selv har en linje i den.
+- **En linje, der kun er slægten selv** (slægtens eneste linje med kode, og den hedder som slægten), vises ikke som linje. Reglen er generel; der står ingen koder eller id'er i programmet.
+- **Ingen databaseændring.** Design, kendte rester og rækkefølgen kode → gennemsyn → udgivelse: [designet](superpowers/specs/2026-12-25-flere-slaegter-visning-design.md).
+
 ## BESLUTTET: præsenslister læses af én Claude-læser og kontrolleres mod PDF'ens tekstlag (2026-12-25)
 
 > Projektejeren spurgte, hvorfor siderne blev læst to gange, og sagde ja til at skifte, hvis metoden bestod en prøve.
@@ -92,8 +105,14 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - **Én liste, ét ark, én import.** Fravalgt: to importer pr. liste, først opdatering og så oprettelse. Det giver to ark og to fortrydelser for den samme side i bogen.
 - **Rækkefølge:** 7b's første import er stadig det aktive mål. Tillægget bygges oven på Bardenfleths databaseændringer, fordi begge rører de samme funktioner.
-- **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. **Ikke afgjort endnu:** de øvrige punkter i
-  [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 10. Hver databaseændring og hver import kræver sit eget ja.
+- **Bekræftelser gemmes** (projektejeren 25/12): gentager listen noget, databasen har, skrives det som endnu en påstand med kildehenvisning på det
+  samme faktum, så man kan se, hvor mange bøger der er enige. Konklusionen ændres ikke.
+- **Et nyt barn skjuler ikke forældrenes vielse** (projektejeren 25/12: »Nej, behold den synlig«): er begge ægtefæller offentlige, ser gæster vielse og
+  skilsmisse, også når et barn lever. I dag skjuler ét ikke-offentligt medlem dem (`family_offentlig`). Barnet, familiens billeder og kilder er fortsat
+  skjult, og en levende ægtefælle skjuler stadig vielsen. Fravalgt: at beholde reglen og kun vise de ramte familier på arket. Reglen kommer til at gælde
+  alle familier og skal være i prod, før en liste opretter nye personer; lister med kun kendte personer venter ikke på den. Opgave B0 i
+  [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md); hænger sammen med #909. Intet er bygget.
+- **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. Hver databaseændring og hver import kræver sit eget ja.
 
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
 

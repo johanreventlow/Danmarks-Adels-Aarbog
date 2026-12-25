@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { supabase } from '../../supabase';
-import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from '../geoDatoer';
+import { hentGeoDatoer, hentGeoEjerskaber } from '../geoDatoer';
+import { hentGeoDetaljer } from '../stedDetaljer';
 
 const dato = {
   date_min: '1710-01-01', date_max: '1710-12-31',

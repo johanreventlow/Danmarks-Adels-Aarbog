@@ -83,7 +83,8 @@ export function MaterialeSektion({ objektType, objektId, onMediaChange }: {
     {uploadSheetOpen ? <MediaUploadSheet target={{ objektType, objektId }} onClose={() => setUploadSheetOpen(false)}
       onApplied={refreshMedia}
       onGem={(payload) => { setPending({ art: 'uploadMedia', subjektType: objektType, subjektId: objektId, payload }); setUploadSheetOpen(false); }} /> : null}
-    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)} onApplied={() => {
+    <SkrivePreviewSheet change={pending} onClose={() => setPending(null)}
+      onUafklaret={() => { void refreshMedia().catch(() => {}); }} onApplied={() => {
       setPending(null);
       void refreshMedia().catch(() => {});
     }} />

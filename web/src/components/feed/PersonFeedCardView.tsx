@@ -6,12 +6,13 @@ import type { WebFeedMediaItem } from '../../data/feedMedia';
 import { FeedMediaStrip } from './FeedMediaStrip';
 import { PersonVaaben } from './PersonVaaben';
 import { Link } from '../../Link';
-import { personPath } from '../../data/nav';
+import { personPath, type Slaegt } from '../../data/nav';
 
 export type PersonCard = Extract<FeedCard, { personId: string }>;
 // Ingen bogplacering (§) på forsidens kort: den hører til personsiden (projektejeren 2026-11-24).
-// linjeIder: vaabenLinjeIder i @daa/core; null/udeladt = intet våben (fx en indgift), så står navnet alene.
-export type PersonIdentity = { name: string; years: string; linjeIder?: readonly string[] | null };
+// linjeIder: vaabenLinjeIder i @daa/core; slaegt: personens egen slægt. Mangler en af dem (en indgift, eller født i flere
+// slægter) = intet våben, så står navnet alene.
+export type PersonIdentity = { name: string; years: string; linjeIder?: readonly string[] | null; slaegt?: Slaegt | null };
 
 export function PersonFeedCardView({ card, href, person, media, onOpen, onSave, bookmarked }: {
   card: PersonCard;
@@ -30,7 +31,7 @@ export function PersonFeedCardView({ card, href, person, media, onOpen, onSave, 
       <Link href={href ?? personPath(card.personId)} onNavigate={() => onOpen(card)} stopPropagation
         style={{ display: 'block', width: '100%' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 11, paddingRight: 26 }}>
-          {person.linjeIder ? <PersonVaaben linjeIder={person.linjeIder} /> : null}
+          {person.linjeIder && person.slaegt ? <PersonVaaben slaegt={person.slaegt} linjeIder={person.linjeIder} /> : null}
           <div style={{ minWidth: 0 }}>
             <div style={{ fontFamily: T.serif, fontSize: 22, lineHeight: 1.08, fontWeight: 600, color: T.ink }}>{person.name}</div>
             {person.years ? <div style={{ fontFamily: T.mono, fontSize: 11, color: T.inkMuted, marginTop: 3 }}>{person.years}</div> : null}

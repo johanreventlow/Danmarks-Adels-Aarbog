@@ -60,7 +60,11 @@ export const ARMS = [
 // relation, conclusion, fact, media, media_variant) besvares tolerant med en tom liste — hele
 // vejen igennem den rigtige kode er disse enten .catch()-hærdede eller degraderer gracefully
 // til en tom liste/tomt map, matcher den etablerede "aldrig et brud på siden"-invariant.
+// Uden standardslægten er slægtslisten en fejl (useSlaegter.ts), så den er altid med.
+export const SLAEGT = { id: 1, slug: 'reventlow', navn: 'Reventlow', sorteringsnavn: null, status: 'active' };
+
 export const TABLE_FIXTURES: Record<string, unknown[]> = {
+  slaegt: [SLAEGT],
   person: PERSONS,
   family_member: FAMILY_MEMBERS,
   narrative: NARRATIVES,

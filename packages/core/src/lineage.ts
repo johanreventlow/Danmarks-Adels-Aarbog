@@ -19,7 +19,13 @@ const sourceCodeKey = (sourceId: string | number, code: string) => `${String(sou
 // Tekniske linjenøgler (en uafklaret legacy-kildekoordinat, se keyFor nedenfor) vises aldrig i læseren — hverken i
 // persondetaljens linjemærker eller i søge-/kortfladens linjechips (spec §5.7, final review C7).
 export const erTekniskLinje = (key: string): boolean => key.startsWith('legacy-source:');
-export const synligeLinjer = <T extends { linje: string }>(list: readonly T[]): T[] => list.filter((l) => !erTekniskLinje(l.linje));
+// En linje, der kun er slægten selv (LinjeEntry.kunSlaegten), er heller ikke en linje at vælge.
+export const synligeLinjer = <T extends { linje: string; kunSlaegten?: boolean }>(list: readonly T[]): T[] =>
+  list.filter((l) => !erTekniskLinje(l.linje) && !l.kunSlaegten);
+
+/** Er nøglen (også en udgaves egen) en linje, der kun er slægten selv? Så nævnes den ikke: slægtens navn står der allerede. */
+export const erKunSlaegten = (lineage: Pick<Lineage, 'list' | 'kanonisk'> | undefined, noegle: string): boolean =>
+  !!lineage?.list.some((l) => l.kunSlaegten && l.linje === (lineage.kanonisk?.[noegle] ?? noegle));
 
 export type LineageSchemeRows = {
   schemes: RawLineageScheme[];
@@ -47,10 +53,17 @@ export function stamtavleEntries(schemeRows?: LineageSchemeRows): Map<string, Ra
 export function stamtavleSkemaOpslag(schemeRows?: LineageSchemeRows): SkemaOpslag {
   const m = stamtavleEntries(schemeRows);
   const kilderMedSkema = new Set([...m.keys()].map((k) => k.slice(0, k.indexOf(':'))));
+  const linjer = new Map<string, Set<string>>();
+  (schemeRows?.mappings ?? []).forEach((x) => {
+    if (x.relation_kind !== 'canonical') return;
+    linjer.set(String(x.entry_id), (linjer.get(String(x.entry_id)) ?? new Set()).add(String(x.lineage_id)));
+  });
   return (sourceId, code) => {
     if (!kilderMedSkema.has(String(sourceId))) return undefined;
     const e = m.get(sourceCodeKey(sourceId, code));
-    return e ? { code: e.code, label: e.label } : null;
+    if (!e) return null;
+    const ids = linjer.get(String(e.id));
+    return { code: e.code, label: e.label, ...(ids?.size === 1 ? { lineageId: [...ids][0] } : {}) };
   };
 }
 
@@ -203,7 +216,10 @@ export function buildLineage(
     .sort()
     .map((l) => ({ linje: l, count: medlemmer.get(l)!.size, headId: hovedFor(l)?.id ?? null, navn: navn[l] ?? null }));
 
-  return { byPerson, list, navn, kanonisk };
+  const raekker = [...rowsById.values()].filter((r) => r.slaegt_id != null).map((r) => ({
+    id: String(r.id), slaegtId: String(r.slaegt_id), navne: [r.navn, r.canonical_label].filter((n): n is string => !!n),
+  }));
+  return { byPerson, list, navn, kanonisk, ...(raekker.length ? { raekker } : {}) };
 }
 
 // Listefladernes linjer for en person (slutreview I-1): kanoniske nøgler (list[].linje), uden tekniske, i byPersons

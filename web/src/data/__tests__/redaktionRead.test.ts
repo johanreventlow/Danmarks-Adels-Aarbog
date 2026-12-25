@@ -594,9 +594,10 @@ describe('mapGodsEjerforhold (#749)', () => {
       rel(6, 15, 'ejer', '1800', { subjekt_type: 'organisation' }),
       rel(7, 16, 'ejer', '1800', { objekt_type: 'place' }),
     ];
-    const out = mapGodsEjerforhold(rels, [], [], []);
+    const out = mapGodsEjerforhold(rels, [], [], [], []);
     expect(out.map((o) => o.relationId)).toEqual(['1', '2', '3']);
-    expect(out[1]).toEqual({ relationId: '2', personId: '11', rolle: 'forpagter', periode: '1811-1820', udgave: null });
+    expect(out[1]).toEqual({ relationId: '2', personId: '11', rolle: 'forpagter', periode: '1811-1820', udgave: null,
+      kanRettes: false, spaerretFordi: 'Ejerforholdet har ingen kilde. Fjern det, og tilføj det igen med kilde.' });
   });
 
   it('udgave via assertion → citation → source, distinkte, sorteret efter aar', () => {
@@ -612,13 +613,13 @@ describe('mapGodsEjerforhold (#749)', () => {
       { id: 3, titel: 'Opdigtet C', udgave: 'Udg. 1939', aar: 1939 },
       { id: 4, titel: 'Opdigtet D', udgave: 'Udg. 2020', aar: 2020 },
     ];
-    expect(mapGodsEjerforhold(rels, asserts, cits, sources)[0].udgave).toBe('Opdigtet B, Udg. 1939, Udg. 2020');
+    expect(mapGodsEjerforhold(rels, asserts, cits, sources, [])[0].udgave).toBe('Opdigtet B, Udg. 1939, Udg. 2020');
   });
 
   it('uden assertion/citation → udgave null', () => {
-    expect(mapGodsEjerforhold([rel(1, 10, 'ejer', '1800')], [], [], [])[0].udgave).toBeNull();
+    expect(mapGodsEjerforhold([rel(1, 10, 'ejer', '1800')], [], [], [], [])[0].udgave).toBeNull();
     expect(mapGodsEjerforhold([rel(1, 10, 'ejer', '1800')],
-      [{ id: 100, target_type: 'relation', target_id: 1 }], [], [])[0].udgave).toBeNull();
+      [{ id: 100, target_type: 'relation', target_id: 1 }], [], [], [])[0].udgave).toBeNull();
   });
 
   it('sorterer på første årstal; uden årstal sidst; tie-break relationId', () => {
@@ -626,6 +627,6 @@ describe('mapGodsEjerforhold (#749)', () => {
       rel(5, 1, 'ejer', null), rel(4, 1, 'ejer', 'ukendt'), rel(3, 1, 'ejer', '1850-1860'),
       rel(2, 1, 'ejer', 'fra 1700'), rel(1, 1, 'ejer', '1850'),
     ];
-    expect(mapGodsEjerforhold(rels, [], [], []).map((o) => o.relationId)).toEqual(['2', '1', '3', '4', '5']);
+    expect(mapGodsEjerforhold(rels, [], [], [], []).map((o) => o.relationId)).toEqual(['2', '1', '3', '4', '5']);
   });
 });

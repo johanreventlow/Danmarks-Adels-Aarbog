@@ -37,6 +37,12 @@ function kildeLabel(src: SourceRow): string {
 }
 
 export default function SammenlignUdgaver() {
+  // Nøglen: en ventende ændring hører til brugeren og må ikke overleve et brugerskift (#552).
+  const brugerId = useStore((s) => s.session?.user?.id);
+  return <SammenlignVisning key={brugerId ?? ''} />;
+}
+
+function SammenlignVisning() {
   const rolle = useStore((s) => s.rolle);
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [personer, setPersoner] = useState<RedMatchPerson[]>([]);
@@ -242,6 +248,7 @@ export default function SammenlignUdgaver() {
         change={pending}
         onClose={() => setPending(null)}
         onApplied={() => { setPending(null); setRefresh((r) => r + 1); }}
+        onUafklaret={() => setRefresh((r) => r + 1)}
       />
     </View>
   );
