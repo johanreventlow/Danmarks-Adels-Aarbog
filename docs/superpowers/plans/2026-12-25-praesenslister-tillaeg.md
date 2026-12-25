@@ -215,6 +215,8 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 
 **Fra B1's plan til B7:** basis fra databasen giver også `slettede` (kendt person, rolle, udgave) og de dækkede tegnpositioner pr. post. Stadig kun nøgler, id og tal, ingen tekst.
 
+**Fra B1's plan til B4, B5 og B9:** hver ny skriver føjes til B1's prøveliste (`tests/sql/fixtures/bogtekst.sql`), og B1's prøver `ingen_steder`, `kun_planen` og `de_andre` køres igen. Ellers kan en liste lægge tekst et sted, sletningen ikke finder. B10 begynder ikke uden.
+
 B1 skal være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende.
 
 **Rækkefølge:** B1 → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B9 når en liste med nye personer står for tur.
