@@ -2,6 +2,34 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: Claude må læse præsenslister for alle slægter, mens projektet er privat (#630, 2026-12-25)
+
+> Projektejeren udvikler indtil videre alene og til eget privat brug og vil ikke vente på en afklaring af #630 punkt 1.
+
+- **Afløser** »Andre slægter venter« i beslutningen 2026-12-24 (#883). Resten af den gælder stadig: kun Claude må få teksten, bopæl gøres ikke klar til
+  import, og intet fra listerne må i repo, issues eller PR'er.
+- **Synligheden er uændret:** nulevende ses kun af redaktionen. Det er forudsætningen for beslutningen, for hjemmesiden ligger offentligt på nettet.
+- **Hver ny slægt tilføjes stadig bevidst:** siderne skal på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`, med en post her.
+- **Træning og lagring er afklaret:** projektejeren har slået træning på sine data fra (oplyst 25/12). Så gemmer Anthropic som udgangspunkt data i 30 dage
+  ([data-usage](https://code.claude.com/docs/en/data-usage)). Undtaget er feedback, man selv sender, og samtaler, der markeres til sikkerhedsgennemgang.
+- **Bøger og udtræk deles med skyen** gennem det private GitHub-repo `danmarks-adels-aarbog-kilder`, så udtræk ikke afhænger af Mac'en. GitHub opbevarer dermed
+  teksten, men ingen anden AI-tjeneste må få den. Repoet må aldrig gøres offentligt, og en fuld sletning af en person omfatter også dets git-historik.
+- **Ikke afklaret:** databehandleraftale, region og retsgrundlag. De tages op med juridisk rådgivning, **før** ét af disse sker:
+  andre end projektejeren får adgang til oplysninger om nulevende; der åbnes for tilmelding, eller appen udgives; nogen beder om at blive slettet eller
+  skjult; eller projektet bliver en del af adelsforeningens arbejde.
+
+## BESLUTTET: bogens tekst fra en præsensliste skal kunne slettes, og det bygges før den første import (#883, 2026-12-25)
+
+> Projektejeren valgte B i [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 6.
+
+- **Ændrer** beslutningen 2026-11-14 for præsenslister: slettes en person helt, skal bogens tekst om personen også forsvinde. For stamtavler er den uændret.
+- **Hvorfor:** en præsensliste handler næsten kun om nulevende. Bliver teksten liggende, kan en redaktør stadig læse navn, datoer og familie efter sletningen.
+- **Fravalgt:** at lade teksten stå (A), og først at bygge sletningen, når nogen beder om det (C).
+- **Følge:** opgave B1 i [planen](superpowers/plans/2026-12-25-praesenslister-tillaeg.md) skal være i prod, før en liste importeres. Selve databaseændringen kræver sit eget ja.
+- **Hvordan (design, ikke bygget):** teksten dækkes med `█`, og rækkerne bliver. Det er en undtagelse fra, at kilderækker aldrig ændres: databasen tillader kun dækning, kun i en mærket bog og kun under en sletning.
+- **Grænse:** står personen også i en stamtavle, bliver den tekst stående. Stamtavlen 2018-20 har egne poster om 46 nulevende. Om reglen også skal gælde dem, er ikke afgjort
+  ([designet](superpowers/specs/2026-12-25-sletning-af-bogtekst-design.md) afsnit 9).
+
 ## BESLUTTET: tre importer færdige, fast godkendelsesprøve og genkendelse på tværs af slægter, før en ny stamtavle begynder (2026-12-25)
 
 > Projektejeren spurgte, om modellen er stærk nok til at tage flere slægter selvstændigt, og bad om at få anbefalingen skrevet ind her og i roadmappet.
@@ -26,7 +54,7 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
 - **Én liste, ét ark, én import.** Fravalgt: to importer pr. liste, først opdatering og så oprettelse. Det giver to ark og to fortrydelser for den samme side i bogen.
 - **Rækkefølge:** 7b's første import er stadig det aktive mål. Tillægget bygges oven på Bardenfleths databaseændringer, fordi begge rører de samme funktioner.
-- **Ikke afgjort endnu:** om beslutningen 2026-11-14 (bogens tekst bliver stående efter en sletning) også skal gælde præsenslister (A, B eller C i designets afsnit 6), og de øvrige punkter i
+- **Bogens tekst** er afgjort samme dag, se afsnittet om sletning ovenfor. **Ikke afgjort endnu:** de øvrige punkter i
   [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 10. Hver databaseændring og hver import kræver sit eget ja.
 
 ## BESLUTTET: forsidens fil bærer kun det, bladene kan vise, og startfilen sender sidens første kald (#622 trin 6, 2026-12-24)
@@ -180,6 +208,12 @@ bliver de til ét stykke, som ikke kan læses, og børnene ender på et kort. In
 - **Gamle kopier slettes automatisk:** alle gode gemmes i 30 dage (24/12: så kopien før en prod-ændring overlever). Derefter den nyeste gode pr. uge i 8 uger og den første pr. måned, til de er
   højst 90 dage gamle (24/12, i stedet for et halvt år, så løftet om slettede navne i #783 holder; grænsen i koden er 83 dage, fordi der
   kun slettes ved ugens nye kopi). Aldrig den nyeste gode. Kun efter en ny, kontrolleret kopi. Godkendelsen af designet er godkendelsen af sletningen.
+- **Kravet om et restorepunkt i to kopier, den ene krypteret uden for maskinen (2026-10-27, B1), opfyldes af `kopi`.** Nye prod-scripts kalder
+  `kraev-frisk`, før de skriver, og stopper uden en frisk kopi. Scripts, der allerede har kørt, ændres ikke. »Slet helt« er først færdig, når der
+  er taget en ny kopi.
+- **Projektejeren 25/12: et nyt projekt gendannes altid fra den nyeste kopi, der kan læses.** Er noget i den ødelagt, hentes kun det
+  fra en ældre. Designet tillod at lægge en ældre kopi op og lukke forskellene bagefter; tre kontroller i træk fandt veje, hvor slettede eller
+  skjulte oplysninger kom frem igen. Prisen: er meget ødelagt i den nyeste, tager det længere tid.
 - **Forbindelsen til databasen bruger `verify-full`** med Supabases rodcertifikat i mappen, ikke `require`: jobbet kører uden opsyn. Skiftes
   certifikatet, stopper kopien med besked.
 

@@ -10,6 +10,19 @@
 - Appens gemte kopi af slægten hentes på ny én gang, så stamtræet står ens på web og i appen.
 - Databasen er ikke ændret.
 
+## 2026-12-25 — »Forældre«-felterne i redaktionen siger til, når en hentning fejler (#860 R39-12)
+
+Kunne redaktionen ikke hente, om kilderne er uenige om en persons forældre, forsvandt feltet, som om alt var i orden. Ved »Forældre ukendt« kunne en
+standardværdi stå i stedet for den gemte og blive gemt ved en fejl. Nu står der en besked med »Prøv igen«, og der kan ikke gemmes, før den rigtige
+værdi er hentet. Gælder hjemmesiden og telefonen. På hjemmesiden siger »Samme person« det også, hvis koblingerne ikke kunne hentes.
+
+## 2026-12-25 — Beslutning: bogens tekst fra en præsensliste skal kunne slettes (#883)
+
+Kun dokumentation. Projektejeren har valgt, at bogens tekst om en nulevende skal kunne slettes sammen med profilen, og at det bygges, før den første præsensliste importeres. For stamtavler
+bliver bogens tekst stående som hidtil.
+
+[Byggeplanen](superpowers/plans/2026-12-25-sletning-af-bogtekst.md) er skrevet. De to lokale opgaver kan laves nu; databasedelen venter på 7b's første import.
+
 ## 2026-12-25 — Rettelse: bogens tekst om en slettet person bliver stående efter en tidligere beslutning (#883)
 
 Kun dokumentation. [Designet](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) kaldte det et hul, at bogens ordrette tekst ikke slettes sammen med personen. Projektejeren
@@ -123,6 +136,14 @@ paragrafnumre. Databasen er ikke ændret.
   i stedet for en slægt, der mangler dem.
 - Kan databasen ikke længere svare en gammel udgave af appen, slettes den lokale kopi, og appen skriver »Appen skal opdateres«. Ellers kunne en
   person, der siden er blevet skjult, blive stående i kopien i op til 30 dage.
+
+## 2026-12-24 — Fast, krypteret sikkerhedskopi af database og billeder (#423 punkt 26)
+
+- `tools/sikkerhedskopi/` tager hele databasen og alle billedfiler, krypterer dem og lægger dem på Mac'en og på en server. Den første rigtige kopi er taget og
+  gendannet lokalt med de samme antal som i prod.
+- Når projektejeren har kørt `installer`, tager Mac'en selv en kopi hver onsdag kl. 22 og siger til, når noget er galt.
+- Der er en vejledning til at genskabe siden i et nyt Supabase-projekt. Den er prøvet lokalt på opdigtede data; øvelsen i et rigtigt projekt mangler.
+- Hjemmesiden, appen og databasen er ikke ændret.
 
 ## 2026-12-24 — Lange lister hentes altid i fast rækkefølge (#860 R39-08)
 
