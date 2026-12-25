@@ -1,7 +1,8 @@
 // Fejlgrænser (#860, R39-11): en fejl i ét afsnit eller én skærm må ikke fjerne resten af appen og dermed ugemt tekst.
 // SkaermGraense lægges om hver skærm med navigatorens `screenLayout`; SektionGraense om et afsnit på en skærm. En
 // fejlgrænse fanger kun fejl i komponenter under sig, så et afsnit, der er skrevet direkte i skærmen, gives som `tegn`.
-import React, { useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
+import { router } from 'expo-router';
+import React, { type ErrorInfo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Border, Colors, Radius } from '../theme/tokens';
 import { Body, BtnLabel, Serif } from './Typography';
@@ -31,9 +32,9 @@ function Knap({ tekst, onPress }: { tekst: string; onPress: () => void }) {
 type Nav = { canGoBack(): boolean; goBack(): void };
 /** Hele skærmen er væk; de andre skærme i stakken står der stadig. Bruges også af rod-layoutet. */
 export function SkaermFejl({ onProevIgen, nav }: { onProevIgen: () => void; nav?: Nav }) {
-  // Fejler skærmen, idet den åbnes, kender navigationen den endnu ikke; først efter visningen er svaret rigtigt.
-  const [kanTilbage, setKanTilbage] = useState(false);
-  useEffect(() => { setKanTilbage(!!nav?.canGoBack()); }, [nav]);
+  // Om der er noget at gå tilbage til, afgøres først ved trykket: fejler skærmen, idet den åbnes, kender navigationen
+  // den endnu ikke. Er der intet, går vejen til forsiden, og er det den, der fejlede, prøves den igen.
+  const tilbage = () => { if (nav?.canGoBack()) nav.goBack(); else { router.replace('/'); onProevIgen(); } };
   return (
     <View accessibilityRole="alert" style={s.skaerm}>
       <Serif size={22} style={s.midt}>Skærmen kunne ikke vises</Serif>
@@ -41,7 +42,7 @@ export function SkaermFejl({ onProevIgen, nav }: { onProevIgen: () => void; nav?
       <Pressable accessibilityRole="button" onPress={onProevIgen} style={s.primaer}>
         <BtnLabel color={Colors.inkOnInverse}>Prøv igen</BtnLabel>
       </Pressable>
-      {nav && kanTilbage ? <Knap tekst="Tilbage" onPress={() => nav.goBack()} /> : null}
+      {nav ? <Knap tekst="Tilbage" onPress={tilbage} /> : null}
     </View>
   );
 }
