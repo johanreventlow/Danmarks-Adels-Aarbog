@@ -269,13 +269,15 @@ _INTET = ["g. 2. nov. 1932", "g. 2. nov. 1932 m. Bo Vang", "g. nov. 1932 med Bo 
 _TVIVL = [f"g. 2. nov. 1932{x}, † 1998" for x in (
               " m. Bo Vang", " m.Bo Vang", " med Bo Vang", ", m.{sp:Bo} Vang", " {sp:Bo} Vang", " (m. Bo Vang)", " [m. Bo Vang]", " Bo Vang",
               " M. Bo Vang", " Med Bo Vang", " m Bo Vang", " til Bo Vang", " & Bo Vang", " (Bo Vang)", " i Prøveby, Bo Vang",
-              " i Prøveby m. Bo Vang", " i Prøveby {sp:Bo} Vang", " og Ida, * 3. maj 1910 og Bo Vang", ", 2° 1950", "; 2° 1950 med Bo Vang", ", g. 3. maj 1950", ", * 1899")] \
+              " i Prøveby m. Bo Vang", " i Prøveby {sp:Bo} Vang", " i Prøveby M. Bo Vang", " i Prøveby Med Bo Vang",
+              " i Prøveby og Bo Vang", " (Bo H.)", " (M. Bo K.)", " og Ida, * 3. maj 1910 og Bo Vang", ", 2° 1950", "; 2° 1950 med Bo Vang", ", g. 3. maj 1950", ", * 1899")] \
     + [f"{x}, † 1998" for x in (
         "g. nov. 1932 m. Bo Vang", "g. ca. 1932 m. Bo Vang", "g. før 1932 m. Bo Vang", "g. ... m. Bo Vang", "g. (b.v.) 2. nov. 1932 m. Bo Vang",
         "g. Prøveby 1932 m. Bo Vang", "g. m. Bo Vang", "g.m. Bo Vang", "gift 1932 m. Bo Vang", "G. 2. nov. 1932 m. Bo Vang", "viet 1932 til Bo Vang",
         "enke efter Bo Vang", "enke")] \
     + ["g. 1932, manden † 1998", "g. 1932, han † 1998", "g. 1932 (Bo Vang † 1998)", "(g. 1932 m. Bo Vang, † 1998)", "g. 1932, † 1998, † 1999",
-       "† 1950, g. 1932 m. Bo Vang, † 1998"]
+       "† 1950, g. 1932 m. Bo Vang, † 1998", "g. 1932, † 1998 m. Bo Vang", "g. 1932, † 1998, m. Bo Vang", "† Bo Vang 1998",
+       "† hendes mand 1998", "† (manden) 1998", "† 1998 med Bo Vang", "† 1998, med Bo Vang", "g. 1932 i Vig og Eg, † 1998"]
 
 
 @pytest.mark.parametrize("hale,doed", [(x, "1998") for x in _EGET] + [(x, False) for x in _INTET] + [(x, None) for x in _TVIVL])
@@ -301,7 +303,17 @@ def test_tvivl_om_den_ene_foraelder_skjuler_ikke_den_anden():
 
 @pytest.mark.parametrize("note,ventet", [
     ("søn af læge, cand.med. greve Mandrup Lund, * 1900, † 1990 og Eva, * 1902", [("1990", False), (None, False)]),
-    ("søn af Ole, * 1900 og Eva, * 1902, g. 1932 i Vig og Eg, † 1998", [(None, False), ("1998", False)]),
+    # to personer i navnet: korset kan være den andens
+    *[(f"søn af {x}, * 1902, † 1998", [(None, True)]) for x in (
+        "greve Ole til Prøvegård og Eva", "greve Ole til Prøvegård og grevinde Eva Vang", "læge Ole Lund og sygeplejerske Eva Vang",
+        "Ole Lund & Eva Vang", "Ole Lund samt Eva Vang", "Ole Lund, Eva Vang", "Eva, datter af Bo Vang", "Eva, F.: Bo Vang",
+        "Eva, søster til Bo Vang", "Eva, ægtefælle Bo Vang", "Ole Lund sygeplejerske Eva Vang")],
+    ("søn af greve Ole (Bob) Lund til Prøvegård, * 1900 i Vig (Test K.), † 1998 sst.", [("1998", False)]),
+    ("søn af Ole Lund til Prøvegård og Nygård, * 1900, † 1998 g. 2. nov. 1932 og Eva Vang født baronesse von dem Lund-Vang, * 1902, † 1999",
+     [("1998", False), ("1999", False)]),
+    ("søn af Ole Lund til Prøvegård og Nygård, * 1900, † 1998", [("1998", False)]),
+    ("søn af Ole Lund til Prøvegård og Nyby, * 1900, † 1998", [(None, True)]),
+    ("søn af Ole, * 1900, † 1998, Eva Vang, * 1902", [(None, True)]), ("søn af enke efter Bo Vang, * 1900, † 1998", [(None, True)]),
     # her ligner »Eg« en person: så er korset tvivl, også selv om opdelingen er forkert
     ("søn af Ole, * 1900, g. 1932 i Vig og Eg, † 1998 og Eva, * 1902", [(None, False), (None, True)]),
     ("søn af Ole, enke efter Bo Vang, * 1900, † 1990", [(None, True)]), ("søn af Ole (Bo Vang † 1990)", [(None, True)]),
@@ -309,6 +321,18 @@ def test_tvivl_om_den_ene_foraelder_skjuler_ikke_den_anden():
     ("søn af Ole (søn af Per, * 1870, † 1930), * 1900", [(None, False)])])
 def test_navn_og_sted_foran_en_foraelders_kors(note, ventet):
     assert [(q["doed"] and q["doed"]["raa"], q["foraeldre_kors_tvivl"]) for q in pp._foraeldre(note, " " * len(note))] == ventet
+
+
+def test_skarp_parentes_i_foraeldrenes_note():
+    """En bopæl fjernes også dér; den må ikke ende i et felt, der eksporteres."""
+    t = "**TESTSLÆGT**\n**I LINJE**\nGrev {sp:Hans} (søn af Ole, * 2. juni 1900 [Prøvevej 7, Andenby] og Eva, * 1902), * 1. jan. 1940 i Prøveby.\n"
+    p, = pp.parse(t, "daa:test", ("TESTSLÆGT",))["poster"]
+    assert "Prøvevej" not in str(p["foraeldre"]) and p["bopael"] == ["Prøvevej 7, Andenby"]
+
+
+def test_foraelderens_vielse_bliver_ikke_en_stilling():
+    note = "søn af Ole, * 1900 og Eva, * 1902, sygeplejerske, g. nov. 1932 m. Bo Vang"
+    assert [q["oevrigt"] for q in pp._foraeldre(note, " " * len(note))] == [[], ["sygeplejerske"]]
 
 
 def test_tvivl_om_en_aegtefaelles_foraeldre_bliver_meldt():

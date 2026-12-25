@@ -277,13 +277,19 @@ _MED = r"(?<!\S)(?:m\.(?=\s|[A-ZÆØÅ])|med\s)"
 _FORAELDRES_VIELSE = r"(?<![\w.])g\.(?=\s*\d)|;\s*\d°"
 _FDATO = (r"(?:(?:ca|o|omkr|før|efter)\.?\s+)?(?:\d{1,2}\.\s*)?"
          r"(?:(?:jan|febr?|marts?|mar|apr(?:il)?|maj|juni?|juli?|aug|sept?|okt|nov|dec)\.?\s*)?\d{4}")
-_FPARENTES_STED = r"\((?:b\.v\.|(?!m\.|g\.)[A-ZÆØÅ][\w .-]*\s(?:K|S|A|H|Sogn|Kirke|Amt)\.?)\)"
-_FSTED = r"(?:sst\.?|(?:i|på|ved)\s+[A-ZÆØÅ][\w.'-]*(?:\s(?:(?:og|i|på|ved|am|an|der|de|la)\s)?[A-ZÆØÅ][\w.'-]*)*)"
+_FPARENTES_STED = r"\((?:b\.v\.|(?![MmGg]\.|[Mm]ed\s)[A-ZÆØÅ][\w .-]*\s(?:K|S|Sogn|Kirke|Amt)\.?)\)"
+_FSTEDORD = r"(?!(?:M\.?|Med)\s)[A-ZÆØÅ][\w.'-]*"
+_FSTED = rf"(?:sst\.?|(?:i|på|ved)\s+{_FSTEDORD}(?:\s(?:(?:i|på|ved|am|an|der|de|la)\s)?{_FSTEDORD})*)"
 _FDATO_STED = rf"{_FDATO}(?:\s+{_FSTED})?(?:\s*{_FPARENTES_STED})*"
 #: alt, der må stå mellem en forælders navn og hans eller hendes eget dødskors: fødslen og højst én vielse uden ægtefælle
 _FOER_EGET_KORS = re.compile(rf"(?:[,\s]*\*\s*{_FDATO_STED})?(?:[,\s]*g\.\s*(?:\(b\.v\.\)\s*)?{_FDATO_STED})?[,\s]*")
-#: ord i navnet, der viser, at det handler om en anden
-_ANDEN_PERSON = re.compile(r"(?<![\w.])(?:g|m|med|gift|viet|enke\w*|skilt|manden?|hustru\w*|han|hun)\b", re.I)
+#: selve korset: dato og sted, og derefter ikke en ægtefælle
+_EGET_KORS = re.compile(rf"†\s*(?:{_FDATO_STED}|\.\.\.|…)?[\s.]*(?:$|g\.\s*\d|[,;](?!\s*(?:m\b|med\s+[A-ZÆØÅ]|og\b)))")
+#: »læge, greve Ole Lund til Prøvegård«: stillinger uden stort begyndelsesbogstav og så ét navn
+_ET_NAVN = re.compile(rf"(?:[^,A-ZÆØÅÖÜ;:&\d]+,\s*)*(?:[a-zæøåöü][\w.-]*\s+)*(?:[A-ZÆØÅÖÜ][\w.'-]*|\([^()]*\))"
+                      rf"(?:\s+(?:født\s+)?(?:(?:{TITEL})\s+)?(?:(?:til|af|von|van|de|der|dem|zu|zum|zur)\s+)*(?:[A-ZÆØÅÖÜ][\w.'-]*|\([^()]*\)))*[\s,]*")
+#: ord i navnet, der viser, at det handler om en anden eller om to
+_ANDEN_PERSON = re.compile(r"(?<![\w.])(?:g|m|med|og|samt|gift|viet|enke\w*|skilt|manden?|hustru\w*|ægtefælle\w*|han|hun|søn|datter|søster|broder|bror|f\.:)(?!\w)", re.I)
 
 
 def _eget_kors(t: str, stil: str) -> tuple[int | None, bool]:
@@ -302,7 +308,10 @@ def _eget_kors(t: str, stil: str) -> tuple[int | None, bool]:
     egne = [x for x in re.split(r",\s*", uden[navn:k])]
     while (i := next((i for i, x in enumerate(egne) if i and x.strip(" .") in _REGION), None)) is not None:
         del egne[i]
-    if d[k] or uden.count("†") != 1 or "*" in uden[k:] or _ANDEN_PERSON.search(uden[:navn]) or not _FOER_EGET_KORS.fullmatch(", ".join(egne)) \
+    # »Ole til Prøvegård og Nygård« er to godser, »Ole til Prøvegård og Eva« er to personer
+    hvem = re.sub(r"(\btil\s+[A-ZÆØÅ][\w-]*) og (?=[A-ZÆØÅ][\w-]*(?:g(?:aa|å)rd|holm|slot|hus|hoff?|skov|sted|feld)[\s,]*$)", r"\1 til ", uden[:navn])
+    if uden.count("†") != 1 or "*" in uden[k:] or _ANDEN_PERSON.search(hvem) \
+            or not _ET_NAVN.fullmatch(hvem) or not _EGET_KORS.match(uden, k) or not _FOER_EGET_KORS.fullmatch(", ".join(egne)) \
             or any(s in "sS" and d[i] == 0 for i, s in enumerate(stil[navn:k], navn)):
         return None, True
     return k, False
@@ -321,7 +330,7 @@ def _foraeldre(t: str, stil: str) -> list[dict]:
     ud = []
     for a, b in dele:
         k, tvivl = _eget_kors(a, b)
-        g = _del(a, _FORAELDRES_VIELSE)
+        g = _del(a, _FORAELDRES_VIELSE + r"|(?<![\w.])(?:g\.|gift\b|viet\b)")
         if g and (k is None or g[0] < k):  # »g. 2. nov. 1932, † 1998«: vielsen er ikke forælderens oplysning, men korset er
             a, b = a[:g[0]] + (a[k:] if k is not None else ""), b[:g[0]] + (b[k:] if k is not None else "")
         elif g:
@@ -473,8 +482,9 @@ def laes_post(t: str, stil: str) -> dict:
         t, stil = t[:m.start()], stil[:m.start()]
     bopael = []
     while True:
-        d = _dybde(t)  # kun uden for parenteser: »(søn af …, g. 1932 [m. Bo Vang], † 1998)« er ikke en bopæl
-        m = next((m for m in re.finditer(r"\s*\[([^\[\]]*)\]\.?", t) if d[m.start(1) - 1] == 1), None)
+        d = _dybde(t)  # »(søn af …, g. 1932 [m. Bo Vang], † 1998)« er ikke en bopæl og må ikke forsvinde
+        m = next((m for m in re.finditer(r"\s*\[([^\[\]]*)\]\.?", t)
+                  if d[m.start(1) - 1] == 1 or not re.search(r"\bm\.|\bmed\b|†", m[1], re.I)), None)
         if not m:
             break
         bopael.append(m[1].strip())
