@@ -224,6 +224,8 @@ export type Model = {
   slaegtsnavn?: string | null;
   // Slægtens id → navnet på dens rod, når registret rummer flere slægter (slaegtsregister.ts). Kun web.
   slaegtsnavne?: Record<string, string>;
+  // Slægter (id) med en præsensliste. Kun web.
+  presensSlaegter?: string[];
   // "Kilde i Aarbogen"-referencer pr. person (§ + trykt værk + "Linje X, nr. N"). Valgfrit.
   sourcesBy?: Record<string, SourceRef[]>;
   // samme_som-collapse: ethvert medlems-id → kanonisk id. Bor på modellen (én kilde), så

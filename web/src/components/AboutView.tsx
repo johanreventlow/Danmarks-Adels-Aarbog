@@ -10,7 +10,7 @@
 // - »Læs hele indledningen« folder teksten ud på stedet i stedet for at føre til en ny side.
 // - »Redaktionen foreslår« vises kun, når redaktionen har fastgjort portrætter (redaktionensForslag);
 //   uden dem er der intet forslag, og stamfædrene står allerede under linjerne.
-// - Feedet er Aarbogens feed, ikke filtreret pr. slægt (kun én slægt i dag); overskriften siger det.
+// - Feedet viser slægtens egne personer, når der er flere slægter (feedModel: kunModellensPersoner).
 import { useEffect, useId, useMemo, useState, type ComponentProps } from 'react';
 import { groupBlocks, indledningKilde, parseNarrativ } from '@daa/core';
 import { T } from '../theme';
@@ -28,6 +28,7 @@ import { useKlarEllerVent } from '../useKlarEllerVent';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { Link } from '../Link';
 import { NarrativRenderer } from './NarrativRenderer';
+import { IkkeUdgivet } from './IkkeUdgivet';
 import { Avatar } from './primitives';
 import { FeedStreamView } from './feed/FeedStreamView';
 
@@ -45,14 +46,14 @@ export function indledningHarMere(tekst: string): boolean {
 
 type FeedProps = Omit<ComponentProps<typeof FeedStreamView>, 'model' | 'feedPins'>;
 
-export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAboutIgen, personCount, estateCount, onPick, feed }: {
+export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAboutIgen, estateCount, onPick, feed, feedModel = model }: {
   slaegt: Slaegt;
-  model: Model | null;
+  model: Model | null; // kun slægtens personer og linjer (modelForSlaegt), når der er flere slægter
   about: AboutSection[] | null;
   aboutFejl?: boolean;
   onProevAboutIgen?: () => void;
-  personCount: number;
   estateCount: number | null;
+  feedModel?: Model | null;
   onPick: (id: string) => void;
   feed: FeedProps;
 }) {
@@ -103,11 +104,12 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
         <div style={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={etiket}>Slægt i Danmarks Adels Aarbog</p>
           <h1 id="slaegt-titel" style={{ margin: 0, fontFamily: T.serif, fontSize: 'clamp(40px, 7vw, 64px)', lineHeight: 1, fontWeight: 500, color: T.ink }}>{slaegt.navn}</h1>
+          {slaegt.ikkeUdgivet && <span><IkkeUdgivet /></span>}
           <span aria-hidden="true" style={{ display: 'block', width: 44, height: 1.5, background: T.gold }} />
           {/* Linjen har sin plads, før tallene kendes. */}
           <p style={{ margin: 0, minHeight: 20, fontFamily: T.sans, fontSize: 13.5, lineHeight: '20px', color: T.inkMuted }}>
-            {model && [`${personCount.toLocaleString('da')} personer`, estateCount != null ? `${estateCount.toLocaleString('da')} besiddelser` : null,
-                linjer.length ? `${linjer.length} linjer` : null].filter(Boolean).join(' · ')}
+            {model && [`${model.persons.length.toLocaleString('da')} ${model.persons.length === 1 ? 'person' : 'personer'}`, estateCount != null ? `${estateCount.toLocaleString('da')} besiddelser` : null,
+                linjer.length ? `${linjer.length} ${linjer.length === 1 ? 'linje' : 'linjer'}` : null].filter(Boolean).join(' · ')}
           </p>
           {aboutFejl ? (
             <KortFejl tekst="Indledningen kunne ikke hentes." onProevIgen={onProevAboutIgen} />
@@ -195,8 +197,8 @@ export function AboutView({ slaegt, model, about, aboutFejl = false, onProevAbou
 
       {(resten || !model) && <section aria-labelledby="slaegt-feed">
         <h2 id="slaegt-feed" style={{ ...etiket, marginBottom: 14 }}>Fra Aarbogen</h2>
-        {model && feedPins ? (
-          <FeedStreamView model={model} feedPins={feedPins} {...feed} />
+        {feedModel && feedPins ? (
+          <FeedStreamView model={feedModel} feedPins={feedPins} {...feed} />
         ) : (
           <p role="status" style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter blade fra Aarbogen …</p>
         )}

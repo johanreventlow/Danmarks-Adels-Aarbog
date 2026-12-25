@@ -23,6 +23,17 @@ export const raekker = (r: Partial<Raekker>): Raekker => ({
   linjer: [], skemaer: [], skemaindgange: [], skemalinjer: [], kilder: [], ...r,
 });
 
+/** Stamtavleskemaer til linjerækkerne, som importen skriver dem: ét pr. slægt med én indgang pr. linje med kode. */
+export function skemaFor(linjer: readonly { id: number; source_id: number; kode: string | null; navn: string; slaegt_id: number }[]) {
+  const med = linjer.filter((l) => l.kode);
+  return {
+    linjer: linjer as unknown as Raekker['linjer'],
+    skemaer: [...new Set(med.map((l) => l.slaegt_id))].map((s) => ({ id: s * 100, slaegt_id: s, source_id: med.find((l) => l.slaegt_id === s)!.source_id, kind: 'stamtavle' })) as unknown as Raekker['skemaer'],
+    skemaindgange: med.map((l) => ({ id: l.id * 10, scheme_id: l.slaegt_id * 100, code: l.kode, label: l.navn })) as unknown as Raekker['skemaindgange'],
+    skemalinjer: med.map((l) => ({ entry_id: l.id * 10, lineage_id: l.id, relation_kind: 'canonical' })) as unknown as Raekker['skemalinjer'],
+  };
+}
+
 type Koordinat = Raekker['koordinater'][number];
 const nr = (x: number | string | null | undefined) => (x == null ? null : Number(x));
 const stifterOrden = (a: Koordinat, b: Koordinat): number => {

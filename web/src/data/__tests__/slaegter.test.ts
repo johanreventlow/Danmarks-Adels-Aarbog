@@ -1,0 +1,108 @@
+// Slægterne på læserens sider. Opdigtede slægter og personer.
+import { describe, expect, it } from 'vitest';
+import { EMPTY_GEO, slaegtsnavnePrSlaegt, type GeoPoint } from '@daa/core';
+import { besiddelsensSlaegter, ikkeUdgivne, personSlaegter, slaegtensGeo, slaegtOgLinje, standardSlaegtId, traeSlug, vaabensSlaegter } from '../slaegter';
+import { SLAEGTER, type Slaegt } from '../nav';
+import type { EstateItem } from '../public';
+import type { Model } from '../types';
+
+const R: Slaegt = { id: '1', slug: 'reventlow', navn: 'Reventlow' };
+const ASK: Slaegt = { id: '2', slug: 'ask', navn: 'Ask' };
+const BIRK: Slaegt = { id: '3', slug: 'birk', navn: 'Birk', ikkeUdgivet: true };
+const ALLE = [ASK, BIRK, R];
+
+// r: Reventlow · a: Ask · b: Birk (ikke udgivet) · ra: født i Reventlow og Ask. Uden linje: gr ⚭ r · ga ⚭ a · gb ⚭ b · begge ⚭ r og a · fri.
+const linje = (s: number) => `slaegt:${s}:lineage:${s}0`;
+const model = {
+  byId: Object.fromEntries(['r', 'a', 'b', 'ra', 'gr', 'ga', 'gb', 'begge', 'fri'].map((id) => [id, { id }])),
+  lineage: { byPerson: { r: [linje(1)], a: [linje(2)], b: [linje(3)], ra: [linje(1), linje(2)] }, list: [], navn: {}, raekker: [] },
+  slaegtsnavne: { 1: 'Reventlow', 2: 'Ask', 3: 'Birk' },
+  indexes: {
+    spousesBy: Object.fromEntries(Object.entries({ r: ['gr', 'begge'], a: ['ga', 'begge'], b: ['gb'], gr: ['r'], ga: ['a'], gb: ['b'], begge: ['r', 'a'] })
+      .map(([k, v]) => [k, v.map((id) => ({ id }))])),
+    parentsByChild: {}, childIdx: {},
+  },
+} as unknown as Model;
+
+describe('personens slægter', () => {
+  const navne = (id: string, slaegter: readonly Slaegt[] = ALLE) => personSlaegter(model, id, slaegter).map((s) => [s.navn, s.slaegt?.slug ?? null]);
+  it('egne slægter i slægternes orden; en ægtefælle uden linje har ingen', () => {
+    expect(navne('ra')).toEqual([['Ask', 'ask'], ['Reventlow', 'reventlow']]);
+    expect(navne('ga')).toEqual([]);
+  });
+  it('før slægtslisten er hentet: navnet fra kredsen, uden adresse; standardslægten har altid sin', () => {
+    expect(navne('a', SLAEGTER)).toEqual([['Ask', null]]);
+    expect(navne('r', SLAEGTER)).toEqual([['Reventlow', 'reventlow']]);
+    const kreds = { ...model, slaegtsnavne: { 2: 'Ask' }, lineage: { ...model.lineage, byPerson: { a: [linje(2)] } } } as unknown as Model;
+    expect(personSlaegter(kreds, 'a', SLAEGTER)).toEqual([{ navn: 'Ask', slaegt: null }]);
+  });
+  it('mærket »ikke udgivet« følger personen, og en ægtefælle familien', () => {
+    expect(ikkeUdgivne(model, 'b', ALLE)).toEqual(['Birk']);
+    expect(ikkeUdgivne(model, 'gb', ALLE)).toEqual(['Birk']);
+    expect(ikkeUdgivne(model, 'begge', ALLE)).toEqual([]);
+    expect(ikkeUdgivne(model, 'r', ALLE)).toEqual([]);
+  });
+  it('slægt og linje under et navn: kun når der er flere, og ikke samme navn to gange', () => {
+    expect(slaegtOgLinje(model, 'a', 'Den unge linje', [R])).toBe('Den unge linje');
+    expect(slaegtOgLinje(model, 'a', 'Den unge linje', ALLE)).toBe('Ask · Den unge linje');
+    expect(slaegtOgLinje(model, 'a', 'Ask', ALLE)).toBe('Ask');
+    expect(slaegtOgLinje(model, 'fri', null, ALLE)).toBeNull();
+  });
+});
+
+describe('»Vis i stamtræet«', () => {
+  const mål = (id: string, slaegter: readonly Slaegt[] = ALLE) => traeSlug(model, id, slaegter);
+  it('egen slægt; født i to: den første i alfabetet', () => {
+    expect(mål('a')).toBe('ask');
+    expect(mål('ra')).toBe('ask');
+  });
+  it('ægtefælle uden linje: familiens slægt, når der er præcis én; ellers træet uden slægt', () => {
+    expect(mål('ga')).toBe('ask');
+    expect(mål('begge')).toBeNull();
+    expect(mål('fri')).toBeNull();
+  });
+  it('læseren bliver i den slægt, hun står i, når personen er på dens sider', () => {
+    expect(traeSlug(model, 'ra', ALLE, { slug: 'reventlow', personer: new Set(['ra']) })).toBe('reventlow');
+    expect(traeSlug(model, 'a', ALLE, { slug: 'reventlow', personer: new Set(['r']) })).toBe('ask');
+  });
+  it('med én slægt er alt som før; er listen på vej, vises en ny slægts person i træet uden slægt', () => {
+    expect(mål('gr', SLAEGTER)).toBe('reventlow');
+    expect(mål('fri', SLAEGTER)).toBe('reventlow');
+    expect(mål('a', SLAEGTER)).toBeNull();
+  });
+});
+
+describe('standardslægtens id, før listen er hentet', () => {
+  it('findes på navnet, eller som den eneste slægt', () => {
+    expect(standardSlaegtId(model)).toBe('1');
+    expect(standardSlaegtId({ lineage: { byPerson: { x: [linje(7)] }, list: [], navn: {} } })).toBe('7');
+    expect(standardSlaegtId({ slaegtsnavne: { 7: 'Ask' }, lineage: { byPerson: { x: [linje(7)] }, list: [], navn: {} } })).toBeNull(); // en ny slægts kreds
+    expect(standardSlaegtId({ lineage: { byPerson: { x: [linje(7), linje(8)] }, list: [], navn: {} } })).toBeNull();
+  });
+  it('en skjult slægts rod forveksles ikke', () =>
+    expect(standardSlaegtId({ slaegtsnavne: slaegtsnavnePrSlaegt([{ id: 1, slaegt_id: 9, slaegtsnavn: 'Ask' }, { id: 2, slaegt_id: 4, slaegtsnavn: 'Reventlow' }]) })).toBe('4'));
+});
+
+it('våben: gennem slægten eller en linje; en linje uden kendt slægt siger intet', () => {
+  const m = vaabensSlaegter({
+    koblinger: [{ vaabenId: 'v1', ejerType: 'slaegt', ejerId: '1' }, { vaabenId: 'v1', ejerType: 'lineage', ejerId: '20' }, { vaabenId: 'v2', ejerType: 'lineage', ejerId: '99' }] as never,
+    linjer: [{ id: '20', slaegtId: '2' }, { id: '99' }],
+  });
+  expect([...m.get('v1')!]).toEqual(['1', '2']);
+  expect(m.has('v2')).toBe(false);
+});
+
+it('besiddelser følger ejerne (også en, der er lagt sammen); uden ejere står de hos standardslægten', () => {
+  const pr = ALLE.map((slaegt) => ({ slaegt, personer: new Set(slaegt === ASK ? ['a', 'ra'] : slaegt === R ? ['r', 'ra'] : ['b']) }));
+  const af = (ejerIds?: string[]) => besiddelsensSlaegter({ ejerIds } as unknown as EstateItem, { canonicalIdById: { gammel: 'a' } }, pr).map((s) => s.slug);
+  expect(af(['gammel'])).toEqual(['ask']);
+  expect(af(['ra'])).toEqual(['ask', 'reventlow']);
+  expect(af([])).toEqual(['reventlow']);
+  expect(af()).toEqual(['reventlow']);
+});
+
+it('kortet på en slægts side: dens personer, vielser og besiddelser', () => {
+  const p = (x: Partial<GeoPoint>) => ({ personId: null, estateId: null, ...x }) as GeoPoint;
+  const geo = { ...EMPTY_GEO, points: [p({ placeId: '1', personId: 'a' }), p({ placeId: '2', personId: 'r' }), p({ placeId: '3', partnere: ['r', 'a'] }), p({ placeId: '4', estateId: '7' }), p({ placeId: '5', estateId: '8' })] };
+  expect(slaegtensGeo(geo, new Set(['a']), new Set(['7'])).points.map((x) => x.placeId)).toEqual(['1', '3', '4']);
+});

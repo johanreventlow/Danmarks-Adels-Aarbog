@@ -10,6 +10,7 @@ import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLi
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
+import { hentSlaegtRaekker } from './slaegtRaekker';
 import { hentGeoDetaljer, hentPersonDetaljer } from './geoDatoer';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
 
@@ -87,7 +88,7 @@ function dedupBy<T>(arr: T[], key: (t: T) => string): T[] {
 
 // ejerIds: rå person-id'er med en besiddelsesrolle (ejer, medejer, panthaver; før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
 export type EstateItem = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: string[] };
-export type ArmsItem = VaabenRaekke & { media: MediaItem[] };
+export type ArmsItem = VaabenRaekke & { media: MediaItem[]; slaegtSlug?: string }; // slaegtSlug: den slægt, våbnet er koblet til; udeladt = standardslægten
 export type EstateInfo = { narrativ: string; sted: string; media: MediaItem[] };
 
 type RawEstate = { id: number; navn: string | null; slags: string | null };
@@ -183,9 +184,9 @@ export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
       getAll<{ subjekt_type: VaabenKobling['ejerType']; subjekt_id: number; objekt_id: number }>(() =>
         supabase.from('relation').select('subjekt_type,subjekt_id,objekt_id')
           .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id')),
-      getAll<{ id: number; navn: string | null; kode: string | null }>(() =>
-        supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }).order('id')),
-      getAll<{ id: number; slug: string }>(() => supabase.from('slaegt').select('id,slug').order('id')),
+      getAll<{ id: number; navn: string | null; kode: string | null; slaegt_id: number | null }>(() =>
+        supabase.from('lineage').select('id,navn,kode,slaegt_id').order('kode', { ascending: true }).order('id')),
+      hentSlaegtRaekker(),
     ]);
     // Galleriet må kun vises, når mærkekoblingerne kunne læses.
     const medier = await fetchObjectMedia('coat_of_arms', vaaben.map((v) => Number(v.id)), { kastVedFejl: true });
@@ -193,8 +194,8 @@ export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
       vaaben,
       koblinger: relationer.map((r) => ({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
       medierPrVaaben: Object.fromEntries(medier),
-      linjer: linjer.map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn', kode: l.kode })),
-      slaegtIdBySlug: Object.fromEntries(slaegter.map((s) => [s.slug, String(s.id)])),
+      linjer: linjer.map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn', kode: l.kode, slaegtId: l.slaegt_id == null ? null : String(l.slaegt_id) })),
+      slaegtIdBySlug: Object.fromEntries(slaegter.flatMap((s) => (s.slug ? [[s.slug, String(s.id)]] : []))),
     };
   }, TOMT_VAABENGRUNDLAG, 'fetchVaabenGrundlag');
 }
@@ -635,7 +636,10 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
 export { byggAboutSections };
 export type { AboutSection, RawAboutRow, RawAboutLineage };
 
-export async function fetchAbout(): Promise<AboutSection[]> {
+// Alle slægters rækker i ét svar; siden vælger sin egen slægts med byggAboutSections.
+export type AboutRaekker = { rows: RawAboutRow[]; lineageRows: RawAboutLineage[] };
+
+export async function fetchAbout(): Promise<AboutRaekker> {
   // Håndfuld rækker (6 subjekter × få udgaver) — ingen getAll-paginering nødvendig. Rå cast
   // (samme mønster som RawNarr ovenfor): Supabases genererede typer for et embedded
   // source_id(...)-join matcher ikke automatisk to-en-kardinalitet.
@@ -643,9 +647,9 @@ export async function fetchAbout(): Promise<AboutSection[]> {
     // privat filtreres i query (matcher fetchPersonDetail/fetchEstateInfo); RLS gater også
     // privat for anon+auth — empirisk verificeret mod prod 2026-07-12.
     supabase.from('narrative').select('id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)').in('subjekt_type', ['slaegt', 'lineage']).eq('privat', false),
-    supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }),
+    supabase.from('lineage').select('id,navn,kode,slaegt_id').order('kode', { ascending: true }),
   ]);
   const rows = (orThrow(narr, 'fetchAbout/narrative') ?? []) as unknown as RawAboutRow[];
   const lineageRows = (orThrow(lin, 'fetchAbout/lineage') ?? []) as RawAboutLineage[];
-  return byggAboutSections(rows, lineageRows);
+  return { rows, lineageRows };
 }

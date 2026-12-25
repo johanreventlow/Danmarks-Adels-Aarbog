@@ -11,7 +11,7 @@ import { erTekniskLinje } from '../data/lineage';
 import {
   byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
   udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
-  sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter, type UdgaveFaktaInput,
+  slaegtsnavnFor, sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter, type UdgaveFaktaInput,
 } from '@daa/core';
 
 // Fakta-reglernes grundlag: detaljens rækker med det, modellen ved om personen. Delt med redaktionens samlede side (#552).
@@ -20,7 +20,7 @@ export function byggFaktaInput(model: FamilieModel, focusId: string, detail: Sid
   if (!faktaInput) return null;
   return {
     // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post)
-    ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
+    ...faktaInput, slaegtsnavn: slaegtsnavnFor(model, focusId),
     // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter)
     postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: model.byId[focusId]?.koen ?? null,
     // #543: født i slægten → redaktørens rensede navn på navnelinjen
@@ -66,8 +66,10 @@ export function usePersonVisning(model: FamilieModel, focusId: string, detail: S
   const linjeRaekker = model.linjeRaekkerBy?.[focusId] ?? [];
   const raekkeKilder = [...new Set(linjeRaekker.map((r) => r.sourceId))];
   const hovedKilde = valgtUdgave ?? (raekkeKilder.length === 1 ? raekkeKilder[0] : null);
+  // En linje, der kun er slægten selv, nævnes ikke: slægtens navn står der allerede.
+  const kunSlaegten = new Set((model.lineage?.list ?? []).filter((l) => l.kunSlaegten).map((l) => l.linje));
   const hovedLinjer = linjeRaekker.length === 0
-    ? linjer.map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`)
+    ? linjer.filter((lk) => !kunSlaegten.has(model.lineage?.kanonisk?.[lk] ?? lk)).map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`)
     : [...new Set((hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => linjerForUdgave(linjeRaekker, sid)))];
   const linjeNoter = hovedKilde ? b6Noter(linjeRaekker, hovedKilde) : [];
   // De viste linjers kanoniske lineage-id'er (samme udgavevalg som hovedLinjer) — slægtskortets mærke følger dem.

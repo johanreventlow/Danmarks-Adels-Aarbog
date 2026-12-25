@@ -1,0 +1,99 @@
+// Slægterne på læserens sider (docs/superpowers/specs/2026-12-25-flere-slaegter-visning-design.md): hvilken slægt en person, et våben eller en
+// besiddelse hører til. Reglerne om personer og linjer bor i @daa/core (slaegtsregister.ts); her kobles de til adresserne.
+import { erTekniskLinje, personensSlaegter, sammeSlaegtsnavn, slaegtIdAfNoegle, visesUnder, type VaabenKobling } from '@daa/core';
+import { SLAEGTER, STANDARD_SLAEGT, type Slaegt } from './nav';
+import type { EstateItem } from './public';
+import type { FamilieModel, Geo, Model } from './types';
+
+/** `slaegt: null` = kun navnet kendes (slægtslisten er ikke hentet endnu): ingen adresse og intet våben. */
+export type PersonSlaegt = { navn: string; slaegt: Slaegt | null };
+
+/** Standardslægtens id, før slægtslisten er hentet: rodens navn; siger ingen rod et navn, den eneste slægt, modellen rummer. */
+export function standardSlaegtId(model: Pick<FamilieModel, 'lineage' | 'slaegtsnavne'>): string | null {
+  const navn = SLAEGTER[0].navn;
+  const navne = Object.entries(model.slaegtsnavne ?? {});
+  if (navne.length) return navne.find(([, n]) => sammeSlaegtsnavn(n, navn))?.[0] ?? null; // en kreds kan rumme en ny slægt alene
+  const ider = new Set([
+    ...(model.lineage?.raekker ?? []).map((r) => r.slaegtId),
+    ...Object.values(model.lineage?.byPerson ?? {}).flat().map(slaegtIdAfNoegle),
+  ].filter((x): x is string => x != null));
+  return ider.size === 1 ? [...ider][0] : null;
+}
+
+/** Personens egne slægter i slægternes orden. En ægtefælle uden linje har ingen. */
+export function personSlaegter(model: FamilieModel, id: string, slaegter: readonly Slaegt[]): PersonSlaegt[] {
+  const ider = personensSlaegter(model, id);
+  if (ider.length === 0) {
+    // Linjer uden slægt i nøglen (ældre rækker uden skema) har altid været standardslægtens.
+    const uden = (model.lineage?.byPerson[id] ?? []).some((k) => !erTekniskLinje(k));
+    return uden ? [{ navn: SLAEGTER[0].navn, slaegt: slaegter.find((s) => s.slug === STANDARD_SLAEGT) ?? SLAEGTER[0] }] : [];
+  }
+  const standard = slaegter.some((s) => s.id == null) ? standardSlaegtId(model) : null;
+  const kendte = slaegter.filter((s) => ider.includes(s.id ?? standard ?? ''));
+  const ukendte = ider.filter((x) => !slaegter.some((s) => (s.id ?? standard) === x));
+  return [
+    ...kendte.map((slaegt) => ({ navn: slaegt.navn, slaegt })),
+    ...ukendte.flatMap((x) => (model.slaegtsnavne?.[x] ? [{ navn: model.slaegtsnavne[x], slaegt: null }] : [])),
+  ];
+}
+
+/** Navnene på personens slægter, der ikke er udgivet (kun redaktøren har dem i listen); en ægtefælle følger familiens. */
+export function ikkeUdgivne(model: FamilieModel, id: string, slaegter: readonly Slaegt[]): string[] {
+  if (!slaegter.some((s) => s.ikkeUdgivet)) return [];
+  const egne = visesUnder(model, id);
+  const fundne = slaegter.filter((s) => s.id != null && egne.includes(s.id));
+  return personensSlaegter(model, id).length || fundne.every((s) => s.ikkeUdgivet) ? fundne.filter((s) => s.ikkeUdgivet).map((s) => s.navn) : [];
+}
+
+/**
+ * Den slægt, hvis stamtræ personen vises i: den, læseren står i, når personen er på dens sider; ellers personens egen (den
+ * første i alfabetet); ellers den eneste, familien fører til. null = træet uden slægt.
+ */
+export function traeSlug(model: Model | FamilieModel | null, id: string, slaegter: readonly Slaegt[], her: { slug: string; personer: ReadonlySet<string> } | null = null): string | null {
+  if (slaegter.length <= 1) {
+    // Listen er ikke hentet: hører personen til en slægt, vi ikke kender endnu, vises træet uden slægt, til vi gør.
+    const egne = model ? personSlaegter(model, id, slaegter) : [];
+    return egne.length && !egne.some((s) => s.slaegt) ? null : STANDARD_SLAEGT;
+  }
+  if (her?.personer.has(id)) return her.slug;
+  if (!model) return her?.slug ?? STANDARD_SLAEGT;
+  const egne = personSlaegter(model, id, slaegter);
+  if (egne.length) return egne.find((s) => s.slaegt)?.slaegt?.slug ?? null;
+  const under = visesUnder(model, id);
+  return under.length === 1 ? slaegter.find((s) => s.id === under[0])?.slug ?? null : null;
+}
+
+/** Slægt og linje under et navn, når der er flere slægter at skelne. En linje, der hedder som slægten, nævnes ikke to gange. */
+export function slaegtOgLinje(model: FamilieModel | null, id: string, linje: string | null, slaegter: readonly Slaegt[]): string | null {
+  if (!model || slaegter.length <= 1) return linje;
+  const navne = personSlaegter(model, id, slaegter).map((s) => s.navn);
+  return [navne.join(', '), linje && navne.some((n) => sammeSlaegtsnavn(n, linje)) ? null : linje].filter(Boolean).join(' · ') || null;
+}
+
+/** De slægter, en besiddelse hører til gennem sine ejere. Uden kobling til nogen slægt står den hos standardslægten. */
+export function besiddelsensSlaegter(e: EstateItem, model: Pick<Model, 'canonicalIdById'>, slaegtPersoner: readonly { slaegt: Slaegt; personer: ReadonlySet<string> }[]): Slaegt[] {
+  const ejere = (e.ejerIds ?? []).map((id) => model.canonicalIdById?.[id] ?? id);
+  const fundne = slaegtPersoner.filter((s) => ejere.some((id) => s.personer.has(id))).map((s) => s.slaegt);
+  return fundne.length ? fundne : slaegtPersoner.filter((s) => s.slaegt.slug === STANDARD_SLAEGT).map((s) => s.slaegt);
+}
+
+/** Våben-id → de slægter, det er koblet til (selv eller gennem en linje). En linje uden kendt slægt siger intet om, hvem våbnet hører til. */
+export function vaabensSlaegter(grundlag: { koblinger: readonly VaabenKobling[]; linjer: readonly { id: string; slaegtId?: string | null }[] }): Map<string, Set<string>> {
+  const slaegtAf = new Map(grundlag.linjer.map((l) => [l.id, l.slaegtId ?? null]));
+  const ud = new Map<string, Set<string>>();
+  for (const k of grundlag.koblinger) {
+    const s = k.ejerType === 'slaegt' ? k.ejerId : slaegtAf.get(k.ejerId) ?? null;
+    if (s != null) ud.set(k.vaabenId, (ud.get(k.vaabenId) ?? new Set()).add(s));
+  }
+  return ud;
+}
+
+/** Kortets punkter på en slægts sider: dens personers og ægteskabers steder og dens besiddelser. */
+export function slaegtensGeo(geo: Geo, personer: ReadonlySet<string>, besiddelser: ReadonlySet<string>): Geo {
+  return {
+    ...geo,
+    points: geo.points.filter((p) => (p.estateId != null ? besiddelser.has(p.estateId)
+      : p.personId != null ? personer.has(p.personId) : (p.partnere ?? []).some((id) => personer.has(id)))),
+    byEstate: Object.fromEntries(Object.entries(geo.byEstate).filter(([id]) => besiddelser.has(id))),
+  };
+}
