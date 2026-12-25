@@ -118,6 +118,7 @@ Har familien intet vielsesfaktum, oprettes det med konklusion som »nyt«. Eller
 
 **T5. Ét ark.** Arket har en del for hvert udfald: bekræftet, mere præcist, nyt, ændret, nye personer og dødsfald. Hver del godkendes samlet. Hver modstrid og hver tvivl om en ny
 person er sit eget kort. Godkendelsen bærer arkets kontrolsum og en kontrolsum af det, databasen havde, da arket blev lavet. Er en af dem ændret, stopper importen.
+En afvist del skrives ikke, og den næste liste holdes kun op mod det, der er godkendt.
 
 **T6. Fortrydelse.** Et tillæg består kun af nye rækker, og 7b's fortrydelse sletter netop importens nye rækker. Det skal bevises (afsnit 9) og har fire grænser:
 
@@ -155,17 +156,18 @@ begge dele undervejs, ville gæster se halve resultater. Derfor deles skrivninge
 
 **N1. Er personen ny?** En dublet er den dyreste fejl. »Ny« kræver, at ingen passer, hverken i **hele** databasen, også skjulte personer, kladder og andre slægter, eller blandt listens
 andre nye personer (samme person kan have sin egen post og være nævnt som ægtefælle i en anden). Der prøves på fødselsdato, på navn hos samme forælder og på ægtefælle til samme
-person. Et træf bliver et kort. Mangler fødselsdatoen, prøves også navnet alene. Prøven gentages ved skrivningen. En fejl nævner kun postnøglen.
+person. Et træf bliver et kort, også når fødselsdatoerne er forskellige: en trykfejl på én dag må ikke give en dublet. Mangler fødselsdatoen, prøves også navnet alene. Prøven gentages ved skrivningen. En fejl nævner kun postnøglen.
 
 **N2. Levende er udgangspunktet.** En ny person oprettes som levende og privat, medmindre **listen selv viser en død** (dødstegn eller dødsdato). Det gælder børn, ægtefæller og
 forældre og kræver ikke et kort pr. person. Det er tillæggets egen regel. Bardenfleths dødsregel (D1) kan ikke bruges: den regner også en person født før en grænse for død, og så ville en
 105-årig, som listen fører som levende, blive synlig. `kan_leve` (D2) er et svar pr. person og gælder ikke ægtefæller. Skrivningen af levende og privat genbruges.
+Står personen i to poster, og kun den ene har et dødstegn, er det et kort. Ellers kunne én fejl i bogen gøre en nulevende synlig.
 
 **N3. Ingen løse personer.** En ny person skal have et bånd til en, vi har, direkte eller gennem en anden ny person i samme liste. Ellers er det et kort: redaktøren peger på
 familien, eller posten sættes på listen over ikke oprettede.
 
 **N4. Nyt barn.** Listen siger, hvem begge forældre er, når barnets post har en forældrenote, når bogen angiver, hvilket af forælderens ægteskaber barnet er af, eller når forælderen kun har ét
-ægteskab i sin post. Det gælder alle 41 nye børn i afsnit 8. Familien vælges sådan:
+ægteskab i sin post. Det gælder alle 41 nye børn i afsnit 8. Nævner noten en forælder, der ikke kommer med, er det et kort; ægteskabet må ikke pege på en anden. Familien vælges sådan:
 
 | Det, listen siger om forældrene | Familien |
 |---|---|

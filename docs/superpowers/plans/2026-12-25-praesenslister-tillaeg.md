@@ -45,12 +45,15 @@ Kør alle tests: `python3 -m pytest .claude/skills/daa-presens/scripts -q`.
 Synlighed, faktum-id, konklusioner og vielsesfakta findes kun i databasen. Det, der kræver dem, beregnes i B7 og ikke her.
 
 **`tillaeg.json`** (`daa-presens-tillaeg/1`): `udgave`, `basis_sha256`, `eksport_sha256`, `plan_sha256`, `personer`, `familier`, `relationer`, `paastande`,
-`kort: [{id, grund, noegler, valg: [kode]}]`, `optaelling`. Et kort-id er grund + de sorterede nøgler, så det er det samme næste gang.
+`kort: [{id, grund, noegler, valg: [kode]}]`, `svar`, `overfloedige_svar`, `optaelling`. Et kort-id er grund + de sorterede nøgler, så det er det samme næste gang. Nøglerne er både listens poster og personens id i basis: rettes en kobling, gælder det gamle svar ikke den nye person.
+Et svar, der ikke længere rammer et kort, eller som peger på noget, der er væk, standser ikke kørslen: det lander i `overfloedige_svar` og vises øverst i arket. Kontrolsummen regnes efter igen, hver gang planen læses (`PLAN_AENDRET`).
 
 **Svar gives i to skridt,** fordi et svar på et kort kan flytte en person til en anden del eller give et nyt kort:
 1. **Kortene:** `svar.json` har `basis_sha256`, `eksport_sha256` og `kort: {id: {valg, vaerdi?}}`. Planen laves igen med svarene, til der ingen ubesvarede kort er. »Det er samme person som …« skrives **kun** i
    `kobling.json`, og sammenligningen køres igen; kortet findes så ikke længere. De øvrige svar bliver i `svar.json` og gælder også i næste runde.
 2. **Delene:** `godkendelse.json` har `plan_sha256` for den færdige plan, svarene medregnet, og `dele: {del: "godkendt"|"afvist"}`. Ændres et svar bagefter, gælder godkendelsen ikke længere.
+3. **Den næste basis** laves først af `presens_tillaeg_ark.py godkend … --ny-basis`. Den kræver, at der ingen kort er, og tager kun det med, der er godkendt og bliver skrevet. Ellers ville en afvist
+   oplysning være »bekræftet« i den næste liste.
 
 ## Del A
 
@@ -58,7 +61,8 @@ Synlighed, faktum-id, konklusioner og vielsesfakta findes kun i databasen. Det, 
 
 **Interface:** `basis_af_stamtavle(poster: list[dict], udgave: str, identitet: dict[str,int]) -> dict` · `laeg_til(basis: dict, plan: dict, noder: list[dict], identitet: dict[str,int]) -> dict`.
 `laeg_til` gør basis klar til den næste liste: nye personer og familier kommer til, og listens noder (`noder_af_liste`) føjes til **både** nye og kendte personer, så en stilling fra denne liste er kendt i den
-næste. `titler` og `doed` følger med.
+næste. `titler` og `doed` følger med. Kun det, der bliver skrevet, kommer med, og ethvert åbent kort giver `KORT_UBESVARET`. Har sammenligningen delt en person, basis har som én, stopper
+kørslen med `BASIS_FLERE_IDENTITETER`; er en person koblet sammen med sin egen ægtefælle eller forælder eller med overhovedets søskende, er det `KOBLET_MED_SIN_EGEN_FAMILIE`.
 
 - [ ] Test først, med en opdigtet stamtavle: en person med egen post, der også er ægtefælle i en anden, bliver én person med to noder; en forælder med ét ægteskab får børnene i `boern`, en med to i
   `boern_uvist`; en person med to titler har begge i `titler`; en person, der ikke skal oprettes, havner i
@@ -75,7 +79,8 @@ Hver række har `noegler`, `udfald`, `basis_id`, `grund`, `levende`.
 |---|---|
 | `kendt` | Identitetens noder hører til netop én person i basis |
 | `kort` `MULIGT_TRAEF` | Personen står i `mulige`, eller noderne peger på flere i basis |
-| `kort` `MULIG_DUBLET` | Samme fødselsdato som en anden i **hele** basis eller som en anden ny i listen, og `_faelles_navn` siger ja; uden fødselsdato: samme navn |
+| `kort` `MULIG_DUBLET` | Samme fødselsdato som en anden i **hele** basis eller i listen, og `_faelles_navn` siger ja; uden fødselsdato: samme navn. Også samme fulde navn med højst ét års forskel i fødsel, og uanset datoen: et fælles navn med et andet barn af samme forælder eller med en anden, der er gift med den samme, eller samme ægtefælle og samme vielsesår. En kendts poster i denne liste tæller med |
+| `kort` `LEVENDE_ELLER_DOED` | Personen står i to poster, og kun den ene har et dødstegn. En kendt er stadig `kendt`, men kortet skal besvares. Ved svaret »levende« kommer dødstegn og dødsdato ikke videre |
 | `kort` `UDEN_BAAND` | Ingen vej til en person i basis gennem forælder eller ægtefælle (N3) |
 | `ny` | Alt andet |
 | `ikke_oprettet` | Et svar siger det, nu eller i en tidligere liste (`fravalgte`). Tælles for sig og vises i arket |
@@ -104,7 +109,7 @@ def test_loes_person_gennem_en_anden_loes_er_stadig_loes():
 - [ ] Kobling af to personer uden fødselsdato i samme liste skal virke, når den står i `kobling.json`. `kobl()` prøver kun de faste koblinger i sit første gennemløb; ret det i `presens_sammenlign.py`
   med en test, og vis, at Reventlows tal er uændrede.
 - [ ] Dødstegn i listen giver `levende: false`; for en kendt person er feltet altid `null` (vi rører det ikke).
-- [ ] Et kort uden svar bliver aldrig til `ny`. Et svar uden kort giver `SVAR_RAMMER_IKKE`.
+- [ ] Et kort uden svar bliver aldrig til `ny`. Et svar uden kort lander i `overfloedige_svar`.
 - [ ] Commit: `feat(presens): afgør, hvem i listen der er ny (#883)`
 
 ### Opgave A3: Familier (N4, N5, N6)
@@ -116,7 +121,7 @@ def test_loes_person_gennem_en_anden_loes_er_stadig_loes():
 1. En forældrenote i barnets post nævner begge.
 2. `kuld` er nummeret på forælderens ægteskab.
 3. Forælderen har netop ét ægteskab i sin post: ægtefællen dér.
-4. Ellers kort `ANDEN_FORAELDER_UVIS`.
+4. Ellers kort `ANDEN_FORAELDER_UVIS`. Det gælder også, når noten nævner en forælder, der ikke kommer med: så må regel 2 og 3 ikke pege på en tredje.
 
 Regel 1-3 dækker alle 41 nye børn, når kun 1939 er kendt (målt 2026-12-25).
 
@@ -143,8 +148,8 @@ en falsk modstrid. Hver oplysning i listen holdes op mod **hver** af personens n
 | Rang | `bedoem` | Tillæggets udfald |
 |---|---|---|
 | 1 | `bekraeftet` | `bekraeftet`, på den node, der har værdien |
-| 2 | `nyt`, »mere præcis« eller »mere fuldstændigt« | `mere_praecis`: påstand på det gamle faktum, aldrig et nyt faktum |
-| 3 | `modstrid` | kort |
+| 2 | `modstrid` | kort. Står før »mere præcis«: har vi både et år og en præcis dato, må året ikke skjule, at datoen er en anden |
+| 3 | `nyt`, »mere præcis« eller »mere fuldstændigt« | `mere_praecis`: påstand på det gamle faktum, aldrig et nyt faktum |
 | 4 | `aendret` | `aendret` |
 | | Ingen node har oplysningen, men den står i stamtavlens prosa (`_i_prosa`) | `nyt_faktum`, mærket »i prosaen« (T3) |
 | | Ingen har den | `nyt_faktum` |
@@ -155,7 +160,7 @@ en falsk modstrid. Hver oplysning i listen holdes op mod **hver** af personens n
 - **Står personen i to poster i samme liste,** holdes posterne også op mod hinanden. Er de uenige, bliver det et kort.
 
 - [ ] Tests: én pr. række og én pr. punkt ovenfor; to noder i basis, hvor kun den ene har værdien → `bekraeftet`; dødsdato på en person, basis ikke har som død → `doedsfald` og ingen ændring af `levende`;
-  ny adelstitel → kort; vielse uden netop én familie → kort.
+  ny adelstitel → kort, også når den er en del af en stilling; vielse uden netop én familie → kort.
 - [ ] En ny persons oplysninger er alle `nyt_faktum`. Fødested kommer kun med som tekst, aldrig i datofeltet.
 - [ ] `fødenavn`, `kaldenavn`, skilsmisse, `til` og ordener følger tabellen »Hvad der kommer med« i designet og får `kun_i_teksten` med grund.
 - [ ] Hver påstand i eksporten får netop ét udfald.
@@ -164,8 +169,8 @@ en falsk modstrid. Hver oplysning i listen holdes op mod **hver** af personens n
 
 ### Opgave A5: Kommandoen og facit
 
-- [ ] `presens_tillaeg.py importklar.json --poster poster.json --basis basis.json --sammenligning s.json [--svar svar.json] --ud tillaeg.json --ny-basis basis2.json`. Udskriften er kun antal. `--ny-basis` kræver, at alle
-  kort om personer og familier er besvaret (`KORT_UBESVARET`); ellers ville en person på et kort blive ny igen i næste liste.
+- [ ] `presens_tillaeg.py importklar.json --poster poster.json --basis basis.json --sammenligning s.json [--svar svar.json] --ud tillaeg.json`. Udskriften er kun antal. Den næste
+  basis laves af `godkend` (skridt 3 ovenfor).
 - [ ] En opdigtet slægt med stamtavle og tre lister ligger som fixture i testen: en person er ny i liste 1, kendt i liste 2 og død i liste 3. Ingen person findes to gange i den sidste basis.
 - [ ] **Facit, lokalt:** de seks Reventlow-lister med 1939 som eneste stamtavle og en privat svarfil. `ny` + `kort`, talt før svarene, skal pr. liste give 54, 0, 0, 21, 1, 4 og fordelingen i designets
   afsnit 8; `ikke_oprettet` tælles for sig. En afvigelse forklares post for post, før tallet i designet rettes.
@@ -181,6 +186,7 @@ en falsk modstrid. Hver oplysning i listen holdes op mod **hver** af personens n
 - [ ] Valg træffes i arket og hentes som `svar.json`; delene kan først godkendes, når planen ingen ubesvarede kort har, og hentes som `godkendelse.json`. Passer kontrolsummen ikke, stopper `laes_svar` med
   `ARK_FORAELDET`.
 - [ ] Tests: hvert kort i planen findes i arket netop én gang; en værdi med `<script>` vises som tekst; et ubesvaret kort giver `KORT_UBESVARET`; et ændret svar gør godkendelsen af delene ugyldig.
+- [ ] Alt, der skrives om en ny person eller familie, står i delen »nye personer«. Personer, et svar har valgt fra, står under »Oprettes ikke«, og alle svar vises.
 - [ ] Et enkelt HTML-ark uden eksterne filer. Se det i en browser med den opdigtede slægt.
 - [ ] Commit: `feat(presens): vis tillægget som ét ark med samlet godkendelse (#883)`
 
@@ -210,6 +216,12 @@ Gælder hver opgave: ny tabel klassificeres i `creation_import_tabelklasse()`; e
 B1 skal være i prod før B10 og før enhver oprettelse: 48 af de 89 personer i 2012-14 står som levende, så også en ren opdatering gemmer tekst om nulevende.
 
 **Rækkefølge:** B1 → B3 → B4 → B5 → B2 → B6 → B7 → B8 → B10, og B9 når en liste med nye personer står for tur.
+
+**Fra Bardenfleth-sporet** (gennemlæsning 2026-12-25, ikke prøvet):
+- D2, D3 og D8 støder ikke sammen med tillægget. Udkastet er `docs/evidensbaseret-genimport/ny-udgave/udkast-klassisk.sql` på `feat/klassisk-importvaerktoejer` og merges først efter 7b i prod.
+- »Kan leve« gælder dér kun hovedposter. Skal et sådant kort også dække ægtefæller, er det en udvidelse i B9, ikke en ændring af deres regel.
+- D8's `samme_som`-skriver tager også gruppens lås i batchen, så fortryd/slet-låsen først (B2) er rigtig også dér.
+- Dødsreglen læser kun årstal med en kendt form (`private.sikkert_aar`), valgt i profilen.
 
 ## Åbent
 
