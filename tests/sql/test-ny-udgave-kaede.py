@@ -589,6 +589,9 @@ def aktivering(k):
     for saetning in (" Jens's Fader.", " Forældre til Jens Peter."):
         tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST: 1", saml=f"UPDATE public.person SET visning_navn='Jens Peter Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')}; "
              f"UPDATE public.narrative SET tekst=tekst||'{saetning.replace("'", "")}' WHERE subjekt_type='person' AND subjekt_id={person('Finn')};")
+    tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST: 1", saml=f"UPDATE public.person SET visning_navn='Bo Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')}; "
+         f"UPDATE public.narrative SET tekst=tekst||' Fader til Bo.' WHERE subjekt_type='person' AND subjekt_id={person('Finn')};")
+    tjek(k, "navne", "UDELUKKEDE_UDEN_NAVN: 1", saml=f"UPDATE public.person SET visning_navn='B. Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')};")
     tjek(k, "navne", "UDELUKKEDE_NAVN_I_TEKST: 1", saml=f"UPDATE public.citation SET citat_tekst='Peters Fader' WHERE id=(SELECT min(c.id) FROM public.citation c JOIN public.assertion a ON a.id=c.assertion_id "
          f"JOIN public.fact f ON a.target_type='fact' AND f.id=a.target_id WHERE f.subjekt_type='person' AND f.subjekt_id={person('Finn')}); "
          f"UPDATE public.person SET visning_navn='Jens Peter Eksempel',visning_efternavn='Eksempel' WHERE id={person('Jens')};")

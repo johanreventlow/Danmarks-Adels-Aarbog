@@ -1,6 +1,6 @@
 -- Før aktivering: står navnet på en af dem, der kan leve i dag, i en tekst, som udgives sammen med importen?  Viser kun antal, aldrig navne.
 -- Brug: psql -X -v import_key=… -v antal=<antal udelukkede på positivlisten> -f tools/ny-udgave/udelukkede-navne.sql
--- Fejler, hvis antallet af levende ikke passer, hvis en af dem mangler navn (så er intet efterprøvet), eller hvis et navn findes.
+-- Fejler, hvis antallet af levende ikke passer, hvis en af dem mangler et fornavn, der kan søges på (så er intet efterprøvet), eller hvis et navn findes.
 -- Et navn på flere ord søges i alle importens tekster; hvert fornavn for sig kun hos den nærmeste familie, hvor det ikke kan være en anden.  Også med
 -- ejefalds-s.  Hedder den, teksten handler om, selv det samme, kan fornavnet være hans eget: de tekster tælles som `skal_ses` og skal ses af et menneske.
 \set ON_ERROR_STOP on
@@ -23,7 +23,7 @@ BEGIN
   ), fornavn AS (
     SELECT DISTINCT p.id,w AS n FROM public.person p CROSS JOIN LATERAL regexp_split_to_table(btrim(regexp_replace(lower(
         CASE WHEN p.visning_navn LIKE '% '||p.visning_efternavn THEN left(p.visning_navn,-char_length(p.visning_efternavn)-1) ELSE p.visning_navn END),'[^[:alpha:]]+',' ','g')),' ') w
-     WHERE p.id=ANY(v_levende) AND char_length(w)>=3
+     WHERE p.id=ANY(v_levende) AND char_length(w)>=2 AND NOT w=ANY('{af,de,den,der,og,paa,på,til,van,von,zu}')   -- »Bo« tæller med: hellere et forkert stop end et overset navn
   ), naer AS (
     SELECT DISTINCT a.person_id AS id,b.person_id AS naer FROM public.family_member a JOIN public.family_member b ON b.family_id=a.family_id WHERE a.person_id=ANY(v_levende)
   ), emne AS (   -- alt, der kan bære tekst: (emnets art, id, den person teksten hører til)
@@ -46,7 +46,7 @@ BEGIN
     UNION ALL
     SELECT ren.kilde,(' '||regexp_replace(lower(concat_ws(' ',p.visning_navn,p.visning_fuldt_navn)),'[^[:alpha:]]+',' ','g')||' ') ~ (' '||f.n||' ')
       FROM ren JOIN naer ON naer.naer=ren.person JOIN fornavn f ON f.id=naer.id AND ren.t ~ (' '||f.n||'s? ') JOIN public.person p ON p.id=ren.person)
-  SELECT (SELECT count(*) FROM unnest(v_levende) l WHERE NOT EXISTS (SELECT 1 FROM navn WHERE navn.id=l)),(SELECT count(DISTINCT kilde) FROM ren),
+  SELECT (SELECT count(*) FROM unnest(v_levende) l WHERE NOT EXISTS (SELECT 1 FROM fornavn WHERE fornavn.id=l)),(SELECT count(DISTINCT kilde) FROM ren),
          (SELECT count(DISTINCT kilde) FROM traef WHERE NOT eget),(SELECT count(DISTINCT kilde) FROM traef WHERE eget)
     INTO v_uden,v_tekster,v_traef,v_ses;
   IF v_uden>0 THEN RAISE EXCEPTION 'UDELUKKEDE_UDEN_NAVN: %',v_uden; END IF;
