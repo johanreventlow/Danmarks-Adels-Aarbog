@@ -161,6 +161,7 @@ test('udgivet, gæst: slægten har sine egne sider, og Reventlow sine', async ({
   await expect(register(page).getByRole('link', { name: /Reventlow/ })).toContainText('3 personer · 2 linjer');
   await expect(page.locator('body')).not.toContainText(/uddød|Ikke udgivet/i);
 
+  await page.goto('about:blank'); // så forsidens sene kald ikke tælles med
   t.kald.length = 0;
   await page.goto('/slaegt/ask/stamtrae');
   await expect(page.getByRole('heading', { level: 1, name: 'Stamtræ' })).toBeVisible({ timeout: 30_000 });
