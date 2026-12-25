@@ -265,8 +265,8 @@ Har personen ingen kildepersona i en mærket kilde, udelades feltet helt, og sum
 - [ ] **Trin 2:** `ingen_steder` fejler og nævner tabellerne. Gem listen; den skal passe med registret.
 - [ ] **Trin 3: Byg** i denne orden:
   - **Nyt låsetrin for mærkede kilder, i importprogrammets orden** (`apply_reimport_helpers.R`: ydre lås, kontrakt, skriverlås, importrække, alt i én transaktion): `daa-reimport:<kilde>:<profil>` → kontraktlåsen (L1) → `daa-reimport-writer:<kilde>:<profil>` (i dag L4) → `creation_import`-rækkerne
-    `FOR UPDATE` → fortryd/slet (L1a) og resten som i dag. Alt i stigende kilde, profil og id. Rækkefølgen passer også med `red_luk_import_vindue`, der tager importrækken før fortryd/slet. Status for åbne importer læses under låsen, og mængden af importer genberegnes ved L12.
-    Ret kommentaren »GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE«: sletningen låser nu også importrækken. For umærkede kilder er ordenen uændret.
+    `FOR UPDATE` → fortryd/slet (L1a) og resten som i dag. Ét trin ad gangen for alle kilder (alle ydre låse før den første skriverlås), hver i stigende kilde, profil og id. Rækkefølgen passer også med `red_luk_import_vindue`, der tager importrækken før fortryd/slet. Status for åbne importer læses under låsen, og mængden af importer genberegnes ved L12.
+    Ret kommentaren »GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE«: sletningen låser nu også importrækken, og den kendte undtagelse (en import startet direkte i SQL uden importprogrammet) gælder også mod sletningen. For umærkede kilder er ordenen uændret.
   - Berørte poster og kilder føjes til `person_purge_laasemaengder`, så de tages i L4, L5 og L5b.
   - Planen beregnes ved L13, mens identiteten stadig findes. Dens poster og importer skal ligge i de låste mængder, ellers `PURGE_LOCKSET_DRIFT`; der tages aldrig en ny lås her.
   - Den udføres **efter fase 13 og før Forløb 7a**. En række, sletningen selv har fjernet, springes over og er ikke en rest. Til sidst prøves de øvrige rækker igen, ellers `BOGTEKST_REST`.
