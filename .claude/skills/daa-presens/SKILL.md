@@ -50,6 +50,7 @@ Koncept: `docs/superpowers/specs/2026-12-24-praesenslister-koncept-design.md`. R
    forkert id eller en liste, der mangler.
    **Dødslister** (`work_doedslister/`) læses på samme måde som i trin 1. `doedsliste_parser.py 1997-99=<fil> … --ud doedslister.json` tager alle
    årbøger på én gang, så en person, der står under to slægter eller i to årbøger, får ét nummer (`person`).
+   En ældre stamtavle med børneflokke (1948, 1929) oversættes først: `flok_til_clean.py poster.json vielser.json --ud clean.json`.
 5. `presens_eksport.py` skriver importklare filer uden bopæl.
 6. Tillægget (design: `docs/superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md`) afgør, hvad listen betyder for dem, vi
    har. Listerne tages én ad gangen, den ældste først, og `sammenligning.json` skal rumme stamtavlen (`--gammel-stamtavle`) og alle listerne:
