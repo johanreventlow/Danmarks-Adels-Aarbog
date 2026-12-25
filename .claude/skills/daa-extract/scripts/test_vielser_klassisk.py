@@ -102,6 +102,16 @@ def test_uafsluttet_parentes_foer_vielsen_meldes(tmp_path):
     assert vk.main([str(kilde)]) == 1
 
 
+def test_boern_uden_vielsesord_meldes(tmp_path):
+    poster = [{"adresse": "A", "tekst": "Per Prøve og Else Fiktiv. Søn: Andet Slægtled."}, {"adresse": "B", "tekst": "Ole. Gift 1900 m. Eva Digt. — Børn:"},
+              {"adresse": "C", "tekst": "Ida Prøve."}]
+    r = vk.opgoer(poster)["rapport"]
+    assert (r["boern_uden_vielse"], r["ulaeste"]) == (["A"], [])
+    kilde = tmp_path / "p.json"
+    kilde.write_text(json.dumps(poster), encoding="utf-8")
+    assert vk.main([str(kilde)]) == 1
+
+
 def test_facit_binder_indholdet_og_ikke_kun_antal():
     def sha(navn):
         return vk.opgoer([{"adresse": "A", "tekst": f"Per. Gift 1900 m. {navn}."}])["rapport"]["vielser_sha256"]
