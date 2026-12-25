@@ -175,7 +175,8 @@ def test_bindestreg_og_spatiering_skjuler_ikke_navnet(navn, skrevet):
     # navnet står en gang mere, end ejeren selv hedder det
     (liste(post("a", "Annine Oda", foedt="1981-02-03"), post("b", "Annine", foedt="1983-05-06", tekst="Opkaldt efter Annine.")), "L1#a", "L1#b"),
     # to poster kan være den samme, når de er født samme dag
-    (liste(post("a", "Annine", foedt="1981-02-03"), post("b", "Annine", foedt="1981-02-03", tekst="f. 1981-02-03.")), "L1#a", "L1#b")])
+    (liste(post("a", "Annine", foedt="1981-02-03"), post("b", "Annine", foedt="1981-02-03", tekst="f. 1981-02-03.")), "L1#a", "L1#b"),
+    (liste(post("a", "Annine", foedt="1981-02-03"), post("b", "Annine", foedt="1981", tekst="f. 1981.")), "L1#a", "L1#b")])
 def test_det_ejeren_ikke_selv_forklarer_skal_ses_efter(res, ude, hvor):
     with pytest.raises(pe.EksportFejl, match=f"GENNEMSYN:{hvor}$"):
         fjern(res, poster=[ude])

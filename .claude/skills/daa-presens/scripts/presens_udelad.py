@@ -227,7 +227,7 @@ def _tekst_af(ud: dict) -> dict[str, str]:
 def _forklaret(foer: dict, udeladt: dict) -> dict[tuple[str, str], list[str]]:
     """(record_key, `navn`|`andet`) → de ordret trykte ord, der er postens ejers egne.
 
-    To med hver sin post er som regel to mennesker, og navnebroderens navn, titel og fødested er hans.  Har de samme fødselsdato, kan
+    To med hver sin post er som regel to mennesker, og navnebroderens navn, titel og fødested er hans.  Kan de være født samme dag, kan
     det være den samme, og så forklarer posten intet.  En, der kun er nævnt i en andens post, kan være den udeladte selv og forklarer
     intet; er den udeladte kun nævnt, forklarer ingen noget."""
     if set(udeladt["valgte"]) - set(udeladt["poster"]):
@@ -235,12 +235,12 @@ def _forklaret(foer: dict, udeladt: dict) -> dict[tuple[str, str], list[str]]:
     ud: dict[tuple[str, str], list[str]] = {}
 
     def foedt(q: dict) -> set[tuple]:
-        return {(a["date_min"], a.get("date_max")) for a in q["paastande"] if a["type"] == "fødsel" and a.get("date_min")}
+        return {(a["date_min"], a.get("date_max") or a["date_min"]) for a in q["paastande"] if a["type"] == "fødsel" and a.get("date_min")}
     udeladte = set().union(*(foedt(q) for p in foer["poster"] for q in p["personer"] if q["noegle"] in udeladt["valgte"]))
     for p in foer["poster"]:
         if p["record_key"] in udeladt["poster"]:
             continue
-        if any(q["noegle"] == p["record_key"] and foedt(q) & udeladte for q in p["personer"]):
+        if any(q["noegle"] == p["record_key"] and any(a <= d and c <= b for a, b in foedt(q) for c, d in udeladte) for q in p["personer"]):
             continue
         for q in p["personer"]:
             if q["noegle"] != p["record_key"]:
