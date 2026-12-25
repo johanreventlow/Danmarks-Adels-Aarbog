@@ -2,6 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: Claude må læse præsenslister for alle slægter, mens projektet er privat (#630, 2026-12-25)
+
+> Projektejeren udvikler indtil videre alene og til eget privat brug og vil ikke vente på en afklaring af #630 punkt 1.
+
+- **Afløser** »Andre slægter venter« i beslutningen 2026-12-24 (#883). Resten af den gælder stadig: kun Claude må få teksten, bopæl gøres ikke klar til
+  import, og intet fra listerne må i repo, issues eller PR'er.
+- **Synligheden er uændret:** nulevende ses kun af redaktionen. Det er forudsætningen for beslutningen, for hjemmesiden ligger offentligt på nettet.
+- **Hver ny slægt tilføjes stadig bevidst:** siderne skal på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`, med en post her.
+- **Træning og lagring er afklaret:** projektejeren har slået træning på sine data fra (oplyst 25/12). Så gemmer Anthropic som udgangspunkt data i 30 dage
+  ([data-usage](https://code.claude.com/docs/en/data-usage)). Undtaget er feedback, man selv sender, og samtaler, der markeres til sikkerhedsgennemgang.
+- **Ikke afklaret:** databehandleraftale, region og retsgrundlag. De tages op med juridisk rådgivning, **før** ét af disse sker:
+  andre end projektejeren får adgang til oplysninger om nulevende; der åbnes for tilmelding, eller appen udgives; nogen beder om at blive slettet eller
+  skjult; eller projektet bliver en del af adelsforeningens arbejde.
+
 ## BESLUTTET: bogens tekst fra en præsensliste skal kunne slettes, og det bygges før den første import (#883, 2026-12-25)
 
 > Projektejeren valgte B i [designets](superpowers/specs/2026-12-24-praesenslister-kendte-personer-design.md) afsnit 6.

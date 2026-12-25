@@ -99,7 +99,7 @@ sektions-headers (SØSTRE …) bevares i blok-teksten — LLM'en bruger dem.
 > **GDPR-ramme (decisions 2026-12-24, #883; CLAUDE.md invariant 8).** Den trykte præsensliste må læses og udtrækkes af
 > Claude (også Claude-subagenter), men **ingen anden leverandør**, heller ikke Codex i et review.
 > - Kun sider, der står på allowlisten `MODEL_TILLADTE_SIDER` i `ocr_forbered.py`. En ny slægt kræver en ny post i
->   `docs/decisions.md`, og før andre slægter end Reventlow skal databehandlingen være afklaret (#630).
+>   `docs/decisions.md`. Alle slægter må læses, mens projektet er privat (decisions 2026-12-25, #630).
 > - Udtræk ligger i `work_praesensliste_*/` (gitignoreret, 0600). `work_presens*/` er fortsat spærret og røres ikke.
 > - Tilladelsen gælder bogens tekst, ikke nulevendes rækker i prod. En sammenligning med prod viser kun antal og id'er.
 > - Bopæl bliver i det lokale udtræk og gøres ikke klar til import. Børn kommer med.
