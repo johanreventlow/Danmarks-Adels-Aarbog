@@ -19,7 +19,7 @@ from html import escape
 from pathlib import Path
 
 from presens_basis import TillaegFejl, skriv, write_private_replace
-from presens_tillaeg import kontrolsum
+from presens_tillaeg import kontrolsum, uroert
 
 #: del → (overskrift, hvad en godkendelse betyder)
 DELE = {
@@ -103,6 +103,7 @@ class _Opslag:
     """Navne og værdier til visning, fra listen og fra det, vi har."""
 
     def __init__(self, plan: dict, eksport: dict, basis: dict):
+        uroert(plan)
         if (plan["basis_sha256"], plan["eksport_sha256"]) != (kontrolsum(basis), kontrolsum(eksport)):
             raise TillaegFejl("ARK_FORAELDET")
         self.eksport, self.basis = eksport, basis
@@ -295,21 +296,21 @@ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.st
 
 
 def _passer(plan: dict, fil: dict) -> None:
+    uroert(plan)
     if fil.get("plan_sha256") != plan["plan_sha256"]:
         raise TillaegFejl("ARK_FORAELDET")
 
 
 def laes_svar(plan: dict, fil: dict) -> tuple[dict, list[dict]]:
     """Arkets svar → (`svar.json`, nye par til `kobling.json`).  Tidligere svar følger med fra planen.  En kobling samler to personer,
-    og kortene om dem får nye id'er; tidligere svar om dem udgår derfor og stilles igen."""
+    og et tidligere svar om dem kan nu betyde noget andet: det mærkes `udgaaet`, og kortet stilles igen, hvis det stadig findes."""
     _passer(plan, fil)
     kort = {k["id"]: k for k in plan["kort"]}
     if set(fil["kort"]) - set(kort):
         raise TillaegFejl("SVAR_RAMMER_IKKE")
     if any(not fil["kort"].get(i) for i in kort):
         raise TillaegFejl("KORT_UBESVARET")
-    svar = {s["id"]: {k: v for k, v in s.items() if k != "id"}
-            for d in ("personer", "relationer", "paastande") for r in plan[d] for s in r["svar"]}
+    svar = dict(plan["svar"])
     samme: list[dict] = []
     for i, v in fil["kort"].items():
         valg, _, vaerdi = v.partition("|")
@@ -321,7 +322,7 @@ def laes_svar(plan: dict, fil: dict) -> tuple[dict, list[dict]]:
         else:
             svar[i] = {"valg": valg} | ({"vaerdi": vaerdi} if vaerdi else {})
     beroerte = {x for s in samme for x in s.values()}
-    svar = {i: s for i, s in svar.items() if not beroerte & {*i.partition(":")[2].split("+"), s.get("vaerdi")}}
+    svar = {i: s | ({"udgaaet": True} if beroerte & {*i.partition(":")[2].split("+"), s.get("vaerdi")} else {}) for i, s in svar.items()}
     return {"basis_sha256": plan["basis_sha256"], "eksport_sha256": plan["eksport_sha256"], "kort": svar}, samme
 
 

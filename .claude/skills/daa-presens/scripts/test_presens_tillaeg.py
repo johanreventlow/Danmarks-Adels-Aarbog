@@ -344,9 +344,15 @@ def test_aegtefaelle_uden_navn_oprettes_ikke():
     assert (af(p, "far/v1")["udfald"], p["kort"]) == ("kun_oplysning", [])
 
 
-def test_svar_uden_kort_stopper():
-    with pytest.raises(pb.TillaegFejl, match="SVAR_RAMMER_IKKE:1"):
-        plan(liste(post("far")), FAR, {"UDEN_BAAND:L1#far": "ny"})
+def test_planen_har_sine_svar_og_viser_dem_der_ikke_rammer_et_kort():
+    p = plan(liste(post("far"), post("x")), FAR, {"UDEN_BAAND:L1#far": "ny", "UDEN_BAAND:L1#x": "ny"})
+    assert p["svar"] == {"UDEN_BAAND:L1#x": {"valg": "ny"}} and p["overfloedige_svar"] == {"UDEN_BAAND:L1#far": {"valg": "ny"}}
+    uden = plan(liste(post("far"), post("x")), FAR, {"UDEN_BAAND:L1#x": "ny"})
+    assert uden["plan_sha256"] != p["plan_sha256"] and uden["personer"] == p["personer"]
+    # et svar, der tog det eneste bånd fra en ny person, bliver i planen, selv om rækken nu siger noget andet
+    l = liste(post("far", gift=[G1, G2]), post("a", foraelder="far"))
+    ud = {"ANDEN_FORAELDER_UVIS:L1#a+S#I-1": "kun_oplysning", "UDEN_BAAND:L1#a": "ikke_oprettet"}
+    assert set(plan(l, TO, ud)["svar"]) == set(ud) and plan(l, TO, ud)["overfloedige_svar"] == {}
 
 
 # --- A3: familier

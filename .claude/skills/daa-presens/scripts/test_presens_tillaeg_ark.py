@@ -8,7 +8,7 @@ import pytest
 import presens_basis as pb
 import presens_tillaeg as pt
 import presens_tillaeg_ark as pa
-from test_presens_tillaeg import (LISTER, SVAR, _besvar, _fil, _forbered, _koer, aegte, basis, hustru, kort, laeg, liste, opdeling, person, plan,
+from test_presens_tillaeg import (G1, G2, LISTER, SVAR, TO, _besvar, _fil, _forbered, _koer, aegte, basis, hustru, kort, laeg, liste, opdeling, person, plan,
                                   post)
 
 
@@ -20,6 +20,12 @@ def alt(res, b, svar=None, samme=()):
 def svarfil(p, valg):
     """Det, arket henter: hvert kort med samme grund får samme valg."""
     return {"plan_sha256": p["plan_sha256"], "kort": {k["id"]: valg[k["grund"]] for k in p["kort"]}}
+
+
+def _om(p, **nyt):
+    """Planen med andre felter og sin rigtige kontrolsum."""
+    p = {k: v for k, v in (p | nyt).items() if k != "plan_sha256"}
+    return p | {"plan_sha256": pt.kontrolsum(p)}
 
 
 B = basis(person("far", foedt="1920-01-01", sted="Prøveby", gift=[hustru("Mor")], boern=(2, 2)), person("anton", foedt="1950-01-02", titler=["kammerherre"]))
@@ -72,9 +78,33 @@ def test_tidligere_svar_foelger_med_men_ikke_om_en_koblet():
     p, _ = alt(l, b, {k["id"]: {"valg": "ikke_oprettet"} for k in kort(p, "UDEN_BAAND")})
     s, _ = pa.laes_svar(p, svarfil(p, {"MULIGT_TRAEF": "ny"}))
     assert sorted(v["valg"] for v in s["kort"].values()) == ["ikke_oprettet", "ny"]
-    p["personer"][0]["svar"].append({"id": "MODSTRID_NAVN:L1#a", "valg": "modstrid"})
-    s, _ = pa.laes_svar(p, svarfil(p, {"MULIGT_TRAEF": "kobling|S#I-2"}))
-    assert [v["valg"] for v in s["kort"].values()] == ["ikke_oprettet"]
+    p = _om(p, svar=p["svar"] | {"MODSTRID_NAVN:L1#a": {"valg": "modstrid"}})
+    s, samme = pa.laes_svar(p, svarfil(p, {"MULIGT_TRAEF": "kobling|S#I-2"}))
+    assert s["kort"] == {"UDEN_BAAND:L1#x": {"valg": "ikke_oprettet"}, "MODSTRID_NAVN:L1#a": {"valg": "modstrid", "udgaaet": True}}
+    q, _ = alt(l, b, s["kort"], [(x["a"], x["b"]) for x in samme])
+    assert (list(q["svar"]), list(q["overfloedige_svar"])) == (["UDEN_BAAND:L1#x"], ["MODSTRID_NAVN:L1#a"])
+
+
+def test_en_blindgyde_kan_besvares_gennem_arket():
+    """Svaret »kun en oplysning« tager det eneste bånd; begge svar skal følge med gennem alle runder."""
+    l = liste(post("far", gift=[G1, G2]), post("a", foraelder="far"))
+    p, _ = alt(l, TO)
+    for valg in ("kun_oplysning", "ny"):
+        s, _ = pa.laes_svar(p, svarfil(p, dict.fromkeys(("ANDEN_FORAELDER_UVIS", "UDEN_BAAND"), valg)))
+        p, _ = alt(l, TO, s["kort"])
+    assert (p["kort"], p["overfloedige_svar"], len(p["svar"])) == ([], {}, 2)
+
+
+@pytest.mark.parametrize("ret", [lambda p: p["personer"][0].update(levende=False), lambda p: p.update(svar={"X:y": {"valg": "ny"}}), lambda p: p.update(kort=[])])
+def test_en_aendret_plan_stopper(ret):
+    p, e = alt(L, B)
+    f = svarfil(p, {"MODSTRID_FOEDSEL": "modstrid", "MULIGT_TRAEF": "ny", "UDEN_BAAND": "ny"})
+    q = json.loads(json.dumps(p, ensure_ascii=False))
+    assert pa.laes_svar(q, f)
+    ret(q)
+    for kald in (lambda: pa.byg_ark(q, e, B), lambda: pa.laes_svar(q, f), lambda: pa.laes_godkendelse(q, f)):
+        with pytest.raises(pb.TillaegFejl, match="PLAN_AENDRET"):
+            kald()
 
 
 @pytest.mark.parametrize("ret, fejl", [

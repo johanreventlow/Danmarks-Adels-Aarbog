@@ -723,6 +723,12 @@ def kontrolsum(v: dict) -> str:
     return hashlib.sha256(json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def uroert(plan: dict) -> None:
+    """Planens egen kontrolsum passer stadig: ingen har rettet i filen, siden den blev lavet."""
+    if kontrolsum({k: v for k, v in plan.items() if k != "plan_sha256"}) != plan.get("plan_sha256"):
+        raise TillaegFejl("PLAN_AENDRET")
+
+
 def kontrol_bopael(res: dict, eksport: dict, plan: dict, noder: list[dict]) -> None:
     """Sidste værn, med eksportens egne regler: ord, der kun er trykt i en adresse, må hverken nå planen eller den næste basis."""
     aabent = _ord(" ".join(q["tekst"].replace(UDELADT, " ") for q in eksport["poster"]))
@@ -744,7 +750,10 @@ def kontrol_bopael(res: dict, eksport: dict, plan: dict, noder: list[dict]) -> N
 
 
 def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict, svar: dict | None = None) -> dict:
-    svar = svar or {}
+    """Planen for listen.  `svar` er de svar, der blev brugt; `overfloedige_svar` er dem, der ikke længere rammer et kort, og dem, en
+    kobling har gjort forældede (`udgaaet`).  Arket viser dem, så intet svar forsvinder stille."""
+    alle_svar = svar or {}
+    svar = {k: s for k, s in alle_svar.items() if not s.get("udgaaet")}
     loese: frozenset = frozenset()
     brugt: set[str] = set()
     while True:         # et svar om familien kan tage det eneste bånd fra en ny person; så er hun et kort (N3)
@@ -756,8 +765,7 @@ def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict
         loese |= nye
     paastande = afgoer_paastande(eksport, noder, sammenligning["identitet"], personer, familier, basis, svar)
     raekker = [*personer, *relationer, *paastande]
-    if tabt := set(svar) - brugt - {s["id"] for r in raekker for s in r["svar"]}:
-        raise TillaegFejl(f"SVAR_RAMMER_IKKE:{len(tabt)}")
+    brugt |= {s["id"] for r in raekker for s in r["svar"]}
     kort: dict[str, dict] = {}
     for r in raekker:
         if "kort" in r:
@@ -765,11 +773,13 @@ def laeg_plan(eksport: dict, noder: list[dict], sammenligning: dict, basis: dict
     plan = {"format": FORMAT, "udgave": eksport["udgave"], "basis_sha256": kontrolsum(basis), "eksport_sha256": kontrolsum(eksport),
             "personer": personer, "familier": familier,
             "relationer": relationer, "paastande": paastande, "kort": [kort[k] for k in sorted(kort)],
+            "svar": {k: alle_svar[k] for k in sorted(brugt)},
+            "overfloedige_svar": {k: alle_svar[k] for k in sorted(set(alle_svar) - brugt)},
             "optaelling": {k: dict(Counter(r["udfald"] for r in v)) for k, v in (
                 ("personer", personer), ("familier", familier), ("relationer", relationer),
                 ("paastande", [r for r in paastande if "relation" not in r]), ("vielser", [r for r in paastande if r["type"] == "vielse"]))}}
     regnskab(eksport, plan)
-    return plan | {"plan_sha256": kontrolsum(plan)}         # svarene står på rækkerne og er dermed med i kontrolsummen
+    return plan | {"plan_sha256": kontrolsum(plan)}         # svarene er med i kontrolsummen
 
 
 def main(argv: list[str] | None = None) -> int:
